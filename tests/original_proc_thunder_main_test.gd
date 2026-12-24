@@ -66,7 +66,10 @@ func flash_mark() -> void:
 		if not world._skill_zone_blocked(): break
 		var spot: Vector2 = world._random_walkable_position(world.player.global_position, 96, 600)
 		if spot.is_finite(): world.player.global_position = spot
+	# Every dash starts there: four in a row could end in the village again.
+	var home: Vector2 = world.player.global_position
 	for with_mark: bool in [false, true]:
+		world.player.global_position = home
 		prepare(["플래시"] + (["썬더 마크"] if with_mark else []))
 		var flash: Dictionary = catalog.record_for("플래시")
 		var target: TwilightMonster = spawn(Vector2(40, 0))
@@ -79,7 +82,8 @@ func flash_mark() -> void:
 		for press: int in 2:
 			world.skill_cooldowns.clear()
 			world.skill_global_cooldown = 0.0
-			target.global_position = world.player.global_position + world.player.global_position.direction_to(target.global_position) * 130.0
+			world.player.global_position = home
+			target.global_position = home + home.direction_to(target.global_position) * 130.0
 			if not check(skills.cast(flash), "플래시 is cast: %s" % world.hud.message_label.text): return
 			for i: int in 60:
 				skills.tick(0.05)
