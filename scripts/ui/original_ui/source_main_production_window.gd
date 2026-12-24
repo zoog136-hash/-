@@ -280,12 +280,29 @@ func _kept_order(world: Node) -> Array[String]:
 var _order_key: Array=[]
 var _order_ids: Array[String]=[]
 
+## Sort answers per recipe for one state of the character: another category,
+## tab or order of the open window asks only the recipes not asked yet.
+var _ready_key: Array=[]
+var _ready_answers: Dictionary={}
+
+func _ready_sorted(world: Node, ids: Array[String]) -> Array[String]:
+	var key: Array=_character_inputs(world)
+	if key!=_ready_key:
+		_ready_key=key
+		_ready_answers={}
+	return ready_first(ids,func(id: String) -> bool:
+		if not _ready_answers.has(id):_ready_answers[id]=_craftable(world,id)
+		return _ready_answers[id])
+
 func _order_inputs(world: Node) -> Array:
+	return [_tab,_category,_sub2,_pinned,_query,_search_kind,_ready_first,_source_ids.hash(),_favorites(world).hash() if _tab=="favorites" else 0]+_character_inputs(world)
+
+## What the 제작 가능 우선 sort of any list reads from the character.
+func _character_inputs(world: Node) -> Array:
 	var preferences: Variant=world.get("ui_preferences")
 	var locks: Variant=preferences.get("item_locks",{}) if preferences is Dictionary else {}
-	return [_tab,_category,_sub2,_pinned,_query,_search_kind,_ready_first,_source_ids.hash(),
-		(world.inventory as Dictionary).hash(),int(world.gold),int(world.level),
-		(locks as Dictionary).hash() if locks is Dictionary else 0,_favorites(world).hash(),
+	return [(world.inventory as Dictionary).hash(),int(world.gold),int(world.level),
+		(locks as Dictionary).hash() if locks is Dictionary else 0,
 		(world.get("patch523_owned_material_choices") as Dictionary).hash() if world.get("patch523_owned_material_choices") is Dictionary else 0,
 		(world.get("patch523_crafting_usage") as Dictionary).hash() if world.get("patch523_crafting_usage") is Dictionary else 0,
 		(world.crafting.recipes as Dictionary).size()]
@@ -369,14 +386,14 @@ func _recipes(world: Node, sort: bool=true) -> Array[String]:
 			if _tab=="favorites":
 				if favorites.get(id)==true:ids.append(id)
 			elif _matches_recipe(registry[id],id,needle,_search_kind):ids.append(id)
-		if _ready_first and sort:ids=ready_first(ids,func(id: String) -> bool:return _craftable(world,id))
+		if _ready_first and sort:ids=_ready_sorted(world,ids)
 		return ids
 	var views: Dictionary=CraftTabs.view_categories(registry)
 	for id: String in _tab_pool(world,views):
 		if not _category.is_empty() and _category_key(registry,views,id)!=_category:continue
 		if _sub2>0 and (not views.has(id) or int(views[id][2])!=_sub2):continue
 		ids.append(id)
-	if _ready_first and sort:ids=ready_first(ids,func(id: String) -> bool:return _craftable(world,id))
+	if _ready_first and sort:ids=_ready_sorted(world,ids)
 	if not _pinned.is_empty() and registry.has(_pinned) and not ids.has(_pinned):ids.push_front(_pinned)
 	return ids
 
@@ -430,6 +447,7 @@ static func ready_first(ids: Array[String], craftable: Callable) -> Array[String
 func _toggle_ready_first() -> Dictionary:
 	if _moved():return {"ok":true,"ignored_after_drag":true}
 	_ready_first=not _ready_first
+	_in_place="lists"
 	(_scrolls.items as ListScroll).y=0.0
 	return _stage()
 
@@ -561,6 +579,8 @@ func _stage_built(quantity_only: bool) -> Dictionary:
 		quantity_only=false
 		_reuse_by_state=false
 		_reuse_except.clear()
+	var in_place: String=_in_place
+	_in_place=""
 	var started: int=FRAME_HITCH.now()
 	var ids: Array[String]=_kept_order(world)
 	if ids.is_empty():ids=_cached_order(world)
@@ -586,6 +606,11 @@ func _stage_built(quantity_only: bool) -> Dictionary:
 				FRAME_HITCH.detail("craft.quantity_nodes",started)
 				return _publish_stage(ids.size(),materials.size(),quote,int(updated.pictures),_item_rows.size())
 		_reuse_by_state=true
+	elif not in_place.is_empty() and _can_refresh_list(ids,in_place):
+		var updated: Dictionary=_refresh_list(world,ids,recipe,quantity,materials,in_place=="lists")
+		if updated.get("ok",false):
+			FRAME_HITCH.detail("craft.quantity_nodes",started)
+			return _publish_stage(ids.size(),materials.size(),quote,int(updated.get("pictures",0)),int(updated.get("reused",0)))
 	var spec: Dictionary=_spec(world,ids,recipe,quantity)
 	var out: Dictionary={}
 	# Root projects and rows can share read-only source geometry this stage.
@@ -662,6 +687,53 @@ func _can_refresh_quantity(world: Node, ids: Array[String], recipe: Dictionary) 
 		if bool(row.get_meta("row_ok",false))!=_craftable(world,ids[index]) or bool(row.get_meta("row_favorite",false))!=(favorites.get(ids[index])==true):_stale_rows.append(index)
 	return true
 
+## What the next stage may change in the open window: "select" (another recipe
+## of the same list) or "lists" (another category or order); "" rebuilds it.
+var _in_place: String=""
+
+func _can_refresh_list(ids: Array[String], change: String) -> bool:
+	if not is_open() or _selected.is_empty() or str(last_result.get("selected","")).is_empty() or last_result.get("tab")!=_tab:return false
+	if not is_instance_valid(_item_content) or _shown_quantity.is_empty():return false
+	return change=="lists" or ids==_item_ids
+
+## Shows the selected recipe (and, for `lists`, the category and recipe lists)
+## in the kept window: only the changed rows, texts and pictures are made.
+func _refresh_list(world: Node, ids: Array[String], recipe: Dictionary, quantity: Dictionary, materials: Array[Dictionary], lists: bool) -> Dictionary:
+	var fields: Dictionary={}
+	for part: Dictionary in [_order_spec(),_recipe_spec(world,recipe),quantity]:
+		for path: String in part:
+			if part[path].has("exclude"):continue
+			if part[path].has("text") or part[path].has("visible") or part[path].has("displaystate"):fields[path]=part[path]
+	if not _write_quantity_fields(fields):return {"ok":false}
+	var product: Dictionary=recipe.get("result",{})
+	var icon: String="Slot_Gauge/Slot_Gauge/Production_List_Slot/Sp_IconSample"
+	var pictures: int=int(_picture(_scene,_last_out,icon,_record(world,str(product.get("item","")),str(product.get("source_id",""))),str(product.get("item",""))))
+	var filled: Dictionary=_fill(_scene,_last_out,P_PROD+"Material/ListView_Material","materials",_material_set_rows(world,materials))
+	if not filled.get("ok",false):return filled
+	pictures+=int(filled.get("pictures",0))
+	_shown_recipe=recipe.duplicate(true)
+	_shown_quantity=quantity
+	_reuse_except=[]
+	if not lists:
+		_stale_rows.clear()
+		for index: int in _item_rows:
+			if bool((_item_rows[index] as Node).get_meta("row_chosen",false))!=(_item_ids[index]==_selected):_stale_rows.append(index)
+		return _rebuild_stale_rows({"ok":true,"pictures":pictures})
+	var old: Array=_item_rows.values()
+	var sorted: Dictionary=_windows.get("sort",{})
+	if is_instance_valid(sorted.get("content")):old.append_array((sorted.mounted as Dictionary).values())
+	_reuse_by_state=true
+	var listed: Dictionary=_fill_items(_scene,_last_out,ids,{})
+	if not listed.get("ok",false):return listed
+	var categories: Dictionary=_fill_windowed(_scene,_last_out,P_LIST+"Nd_List/ListView_Sort","sort",_sort_rows(world))
+	if not categories.get("ok",false):return categories
+	var kept: Array=_item_rows.values()
+	for row: Variant in old:
+		if is_instance_valid(row) and not kept.has(row):
+			(row as Node).get_parent().remove_child(row)
+			(row as Node).queue_free()
+	return {"ok":true,"pictures":pictures+int(listed.pictures),"reused":int(listed.get("reused",0))}
+
 ## Mounted rows _can_refresh_quantity found out of date.
 var _stale_rows: Array[int]=[]
 
@@ -733,11 +805,7 @@ func _spec(world: Node, ids: Array[String], recipe: Dictionary, quantity: Dictio
 	# Tab_List: lists.
 	for name: String in ["Nd_Block","Btn_Back","Nd_List/Nd_Button_List","Nd_ItemList/Common_ButtonSet_Class"]:spec[P_LIST+name]={"exclude":true}
 	spec[P_LIST+"Nd_ItemList/Btn_Sort"]={"activate":Callable(self,"_toggle_ready_first")}
-	# Sort / selected recipe changes stage a new root; these branches are
-	# never revealed on the existing scene. Quantity controls below are
-	# intentionally kept because we change those in place.
-	spec[P_LIST+"Nd_ItemList/Btn_Sort/Normal"]={"visible":not _ready_first,"exclude":_ready_first}
-	spec[P_LIST+"Nd_ItemList/Btn_Sort/Enable"]={"visible":_ready_first,"exclude":not _ready_first}
+	spec.merge(_order_spec())
 	# The caption names the order the button holds (its authored text is the
 	# class filter's 전체; the button is the 제작 가능 우선 toggle here).
 	spec[P_LIST+"Nd_ItemList/Btn_Sort/Normal/Text_Class"]={"role":"source_text","text":"전체"}
@@ -754,6 +822,17 @@ func _spec(world: Node, ids: Array[String], recipe: Dictionary, quantity: Dictio
 		spec[P_LIST+"Nd_Production"]={"exclude":true}
 		return spec
 	spec[P_LIST+"Nd_Production"]={"visible":true}
+	spec.merge(_recipe_spec(world,recipe))
+	spec.merge(quantity)
+	return spec
+
+## The order button. It and the selected recipe's nodes are written in place
+## when the order or the selection changes, so both faces stay mounted.
+func _order_spec() -> Dictionary:
+	return {P_LIST+"Nd_ItemList/Btn_Sort/Normal":{"visible":not _ready_first},P_LIST+"Nd_ItemList/Btn_Sort/Enable":{"visible":_ready_first}}
+
+func _recipe_spec(world: Node, recipe: Dictionary) -> Dictionary:
+	var spec: Dictionary={}
 	for name: String in ["Panel_Limited","Label_Limited_Level","Label_Limited_Class","Nd_Storage_Charge","Btn_DetailInfo"]:spec[P_PROD+name]={"exclude":true}
 	# The client's 제작 중 presentation, built hidden; _start_progress shows
 	# and plays it after a committed craft.
@@ -778,11 +857,10 @@ func _spec(world: Node, ids: Array[String], recipe: Dictionary, quantity: Dictio
 	var outcomes: bool=recipe.has("outcomes")
 	# UITextData 60588 "제작 실패 확률이 존재하는 아이템입니다.": only then.
 	var can_fail: bool=recipe.has("missing_failure_policy") or recipe.get("outcomes",[]).any(func(row: Dictionary) -> bool:return bool(row.get("empty_result",false)) or str(row.get("label",""))=="실패")
-	spec[P_PROD+"Material/Label_Notice"]={"visible":can_fail,"exclude":not can_fail}
+	spec[P_PROD+"Material/Label_Notice"]={"visible":can_fail}
 	spec[P_PROD+"Material/ListView_Material"]={"input":Callable(_scrolls.materials,"input")}
-	spec[P_PROD+"Btn_Probability"]={"visible":outcomes,"exclude":not outcomes,"activate":Callable(self,"_probability")}
+	spec[P_PROD+"Btn_Probability"]={"visible":outcomes,"activate":Callable(self,"_probability")}
 	spec[P_PROD+"Btn_Production/Normal/Sp_Block"]={"visible":false}
-	spec.merge(quantity)
 	return spec
 
 func _search_spec() -> Dictionary:
@@ -1309,6 +1387,9 @@ func _toggle_favorite(id: String) -> Dictionary:
 	else:favorites[id]=true
 	world.ui_preferences[FAVORITES_KEY]=favorites
 	world._request_deferred_save()
+	if _tab!="favorites" and is_open():
+		_stale_rows=[_item_ids.find(id)]
+		return _rebuild_stale_rows(last_result)
 	_reuse_except=[id]
 	return _stage()
 
@@ -1324,6 +1405,7 @@ static func source_tab_ids(world: Node, tab_name: String, reader: RefCounted=nul
 
 func _set_category(value: String) -> Dictionary:
 	if _moved():return {"ok":true,"ignored_after_drag":true}
+	_in_place="lists"
 	_category=value
 	_sub2=0
 	_pinned=""
@@ -1336,6 +1418,7 @@ func _set_category(value: String) -> Dictionary:
 ## the whole category again.
 func _set_sub2(value: int) -> Dictionary:
 	if _moved():return {"ok":true,"ignored_after_drag":true}
+	_in_place="lists"
 	_sub2=value
 	_selected=""
 	_count=1
@@ -1344,6 +1427,8 @@ func _set_sub2(value: int) -> Dictionary:
 
 func _select(id: String) -> Dictionary:
 	if _moved():return {"ok":true,"ignored_after_drag":true}
+	if id==_selected and is_open() and last_result.get("selected")==id:return last_result
+	_in_place="select"
 	_reuse_except=[_selected,id]
 	if id!=_selected:
 		_fresh_detail_choices(_world.get_ref() if _world!=null else null,id)
@@ -1606,7 +1691,9 @@ func _craft_confirmed(_amount: int, recipe: String, count: int) -> void:
 		if waited:refresh()
 		return
 	_drop_spent_choices(world,recipe)
-	_progress={"entry":entry,"deferred":true,"report":_progress.get("report",[])}
+	var report: Array=_progress.get("report",[])
+	_progress={"entry":entry,"deferred":true}
+	_progress["report"]=report
 	if not _start_progress():_end_progress()
 
 ## --- 제작 중 (the client's own presentation) -------------------------------
