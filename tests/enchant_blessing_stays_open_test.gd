@@ -154,6 +154,7 @@ func _bless_once(world: Node, window: RefCounted, bless: String, want: bool) -> 
 		if (world.rng.randf_range(0.0, 100.0) < float(entry.success_chance)) == want:
 			world.rng.seed = value
 			break
+	var logged: int = world.hud.log_history.size()
 	for i: int in 6: await _touch(start)
 	check(not _review_shown(world.hud), label + ": no confirmation is asked")
 	check(int(world.inventory.get(bless, 0)) == scrolls - 1, "%s: six quick touches use one scroll (%d -> %d)" % [label, scrolls, int(world.inventory.get(bless, 0))])
@@ -163,9 +164,12 @@ func _bless_once(world: Node, window: RefCounted, bless: String, want: bool) -> 
 		await process_frame
 	var screen: RefCounted = window.result_screen()
 	if not check(screen.is_open() and screen.is_waiting(), label + ": then the 강화 결과 screen: 결과 확인"): return
+	check(world.hud.log_history.size() == logged, label + ": the log does not tell it before the touch: " + str(world.hud.log_history.slice(logged)))
 	check(str(screen.result.text) == "축복 부여 " + label, "%s: its words are the client's (%s)" % [label, str(screen.result.text)])
 	await _touch(root.get_visible_rect().size * 0.5)
 	check(screen.is_revealed(), label + ": a touch shows the result")
+	await process_frame
+	check(world.hud.log_history.slice(logged).any(func(line: String) -> bool: return line.begins_with("축복 부여 " + ("성공" if want else "실패"))), label + ": then the log has it")
 	for i: int in range(600):
 		if screen.is_held(): break
 		await process_frame

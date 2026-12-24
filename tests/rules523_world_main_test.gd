@@ -13,6 +13,8 @@ const DEF = preload("res://scripts/resources/current523_definition_rows.gd")
 const RETURNS = preload("res://scripts/maps/current523_return_destination.gd")
 const TOWN = preload("res://scripts/npc/source523_town_npcs.gd")
 const DROPS = preload("res://scripts/loot/patch523_monster_drops.gd")
+const IDLE_DROPS = preload("res://scripts/maps/idle_drop_read.gd")
+const VITALS = preload("res://scripts/ui/original_ui/source_main_vitals_bindings.gd")
 const LOOT = preload("res://scripts/loot_drop.gd")
 const CARDS = preload("res://scripts/card_draw_fusion.gd")
 const DAY := 86400
@@ -286,6 +288,11 @@ func level_limit() -> void:
 	check(world.level == 160, "level 159 rises to 160 and no further: %d" % world.level)
 	check(not world.death_recovery._exp_gain(1000).has("level"), "a recovered loss gives no level above 160")
 	check(int(world.monsterbook523_runtime.economy.experience_state(1000).level) == 160, "nor does a monster book reward")
+	# The bar stays full at the limit while experience goes on.
+	var controller: Object = world.hud.original_main_ui_controller
+	if controller != null and controller.get("_pack") != null:
+		var bar: Dictionary = VITALS.build_exp(controller._pack, 500, 100)
+		check(not bar.get("ok", false) or float(bar.percent) == 100.0, "the experience bar is full, not above 100%%: %s" % bar.get("percent"))
 	world.level = before[0]; world.experience = before[1]; world.exp_need = before[2]; world.max_hp = before[3]; world.max_mp = before[4]
 	world.attack_power = before[5]; world.defense = before[6]; world.stat_points = before[7]
 
@@ -300,6 +307,10 @@ func boss_cards() -> void:
 		if not check(DROPS.native(identity), "a native drop identity"): continue
 		var rng := RandomNumberGenerator.new()
 		rng.seed = 1
+		# The idle warm-up of the map reads the boss first; the kill reuses it.
+		DROPS._current_documents.clear(); DROPS._definition_lru.clear(); DROPS._roll_memo.clear()
+		var warmed: Dictionary = IDLE_DROPS.finish({"identity":identity}, world.loot_catalog, 540)
+		check(warmed.has(str(pair[1])), "%s: the idle warm-up already lists the card" % npc.Name)
 		LOOT.roll_detailed([], true, world.loot_catalog, rng, "", identity)
 		var groups: Dictionary = DROPS.candidates_for_roll(identity, world.loot_catalog, true)
 		check(groups.has(str(pair[1])), "%s can drop %s: %s" % [npc.Name, DEF.row("ItemClass", pair[1]).Name, DROPS.diagnostics.get("source_condition_evidence", {}).get(str(pair[1]), {}).get("reason", "")])
@@ -374,6 +385,8 @@ func revenge() -> void:
 	check(not refused.get("ok", true) and int(world.inventory["다이아"]) == 29, "the third costs 30, 29 are not enough: %s" % refused.get("reason"))
 	world.inventory["다이아"] = 100
 	check(service.revenge(id).get("ok", false) and int(world.inventory["다이아"]) == 70 and not service.revenge(id).get("ok", true), "the third costs 30 and there is no fourth")
+	service.state.on_kill("player", id, 90)
+	check(int(service.state.revenge_record(id).get("revenge", 0)) == 3, "a kill in between does not change the count")
 	var copy: Object = service.STATE.new()
 	copy.import_state(service.state.export_state())
 	check(int(copy.revenge_record(id).get("revenge", 0)) == 3, "the used tries are saved")

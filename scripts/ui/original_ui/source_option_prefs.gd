@@ -62,10 +62,9 @@ const WARN_ATTACK_KEY="notice/Nd_Attack"
 ## 게임 프레임 조절: 낮음 30, 보통 60 (the TWILIGHT cap), 높음 0 (no cap: the
 ## display's own refresh rate).
 const FPS_CAPS={"Low":30,"Normal":60,"High":0}
-## 탐색 범위 (Lineage M cells): the TWILIGHT auto-hunt radius is 10 cells
-## (60 셀, the authored default); 30 셀 halves it, 90 셀 is 15 cells, Off has
-## no range limit (the whole map's reachable monsters).
-const SEARCH_RADIUS={"30":5,"60":10,"90":15,"off":0}
+## 탐색 범위 in source cells around the AUTO start point (hunt_range.gd); Off has
+## no limit. 60 셀 is the authored default.
+const SEARCH_RADIUS={"30":30,"60":60,"90":90,"off":0}
 ## 자동 절전모드: minutes without a touch during auto hunting before the frame
 ## cap drops to the idle cap (frame_hitch_probe).
 const POWER_SAVE_MSEC={"5m":300000,"30m":1800000,"60m":3600000}
@@ -157,10 +156,8 @@ static func active_fps() -> int:
 	return int(FPS_CAPS.get(str(value(FPS_KEY,"Normal")),60))
 
 ## Chebyshev cells of the auto-hunt search (0: no limit).
-static func search_radius_cells(default_cells: int) -> int:
-	var choice: String=str(value(SEARCH_KEY,"60"))
-	if not SEARCH_RADIUS.has(choice):return default_cells
-	return int(SEARCH_RADIUS[choice])
+static func search_radius_cells() -> int:
+	return int(SEARCH_RADIUS.get(str(value(SEARCH_KEY,"60")),60))
 
 ## The ticked ranks of 버추얼 패드 대상 선택, in order.
 static func pad_ranks() -> Array[int]:

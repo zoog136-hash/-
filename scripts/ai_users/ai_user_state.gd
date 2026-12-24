@@ -369,12 +369,13 @@ const REVENGE_LIMIT := 3
 const REVENGE_GEM_COST := 10
 
 ## The player's latest death to `id` that can still be avenged (the live
-## record), {} after 12 hours or once the player killed them.
+## record), {} after 12 hours. A kill in between does not end it: the original
+## counts only the time and the three tries.
 func revenge_record(id: String) -> Dictionary:
 	for index: int in range(state.pvp_book.size()-1,-1,-1):
 		var entry: Dictionary = state.pvp_book[index]
-		if str(entry.id) != id: continue
-		if str(entry.kind) != "death" or now() - int(entry.at) >= REVENGE_SECONDS: return {}
+		if str(entry.id) != id or str(entry.kind) != "death": continue
+		if now() - int(entry.at) >= REVENGE_SECONDS: return {}
 		return entry
 	return {}
 

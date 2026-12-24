@@ -53,6 +53,28 @@ static func display_name(full: String) -> Dictionary:
 static func actions_for_class(class_id: int) -> Array[String]:
 	return INPUTS.actions_for_class(class_id)
 
+## 화염의 성소 (Land 51191) and its 핵 (51201) have monsters and portals of their
+## own (EarthObjectClass 10381 "정시생성", 10391 "듀펠게넌"; 100,000 adena, level
+## 80), which the server creates in 숨겨진 결계의 숲 by the clock and when 듀펠게넌
+## falls. The tables do not say when, so they always stand at the authored
+## places 화염의 성소 포탈 1-3 (user decision 2026-12-24, TWILIGHT approximation).
+## [EarthObjectSpawn ID unused in the original, EarthObjectClass, Territories].
+const STANDING_PORTALS: Array = [[30402,10381,289311],[30403,10391,289321],[30404,10381,289331]]
+
+## Their records on this Land, in the shape of INPUTS.region(); none when the
+## original spawns that class itself.
+static func standing_portals(land_id: int) -> Array:
+	var out: Array = []
+	if land_id != MAINLAND: return out
+	var categories: Dictionary = {}
+	for row: Dictionary in DEF.rows("EarthObjectCategory"): categories[int(row.ID)] = str(row.Name)
+	for entry: Array in STANDING_PORTALS:
+		var territory: Dictionary = _first("Territories", int(entry[2]))
+		if int(territory.get("LandID", -1)) != land_id or not DEF.related("EarthObjectSpawn", "EarthObjectClassID", int(entry[1])).is_empty(): continue
+		out.append(INPUTS._project({"ID": int(entry[0]), "Name": "", "EarthObjectClassID": int(entry[1]), "DirectionID": 6, "TerritoriesID": int(entry[2]), "ServerLimitSetID": 0},
+			territory, land_id, categories, INPUTS._action_names()))
+	return out
+
 ## Rebuilds field.data.npc_spawn from the original town NPC rows of its Land.
 static func apply(field: Object, memo: Variant = null) -> Dictionary:
 	var summary: Dictionary = {"ok": false, "placed": 0, "skipped": {}, "placement_policy": PLACEMENT}
@@ -87,6 +109,8 @@ static func apply(field: Object, memo: Variant = null) -> Dictionary:
 			if not scope.is_empty() and not candidates.is_empty() and INPUTS.REQUIRED_TABLES.all(func(table: String) -> bool:return DEF.row_count(table)>0):
 				memo.scope=scope
 				memo.rows=candidates
+	var standing: Array = standing_portals(land_id)
+	if not standing.is_empty(): candidates = candidates + standing
 	var bounds: Rect2i = field.get("source_bounds") if field.get("source_bounds") is Rect2i else Rect2i()
 	var cells: Dictionary = {}
 	var placed: Array = []
@@ -268,6 +292,11 @@ static func portal_in_range(field: Object, npc: Dictionary, point: Vector2) -> b
 			return LAND_TRAVEL.cell_distance([floori(pos.x),floori(pos.y)],placed)<=int(row.Value)
 	return true
 
+## The 용오름 to 기억의 섬 asks for a world boss raid the server has to clear
+## first (RequiredWorldBossRaid 431, 441). TWILIGHT has no world boss raid, so
+## nobody could ever pass (user decision 2026-12-24). Its level and price stay.
+const WAIVED_PREREQUISITES: Array[String] = ["RequiredWorldBossRaid"]
+
 ## An EarthObject's RequestTeleport has its own tariff and destination.
 ## AllowMapTeleport=false keeps it out of the generic world map/Hadin list.
 static func portal_quote(world: Node, npc_id: String) -> Dictionary:
@@ -290,7 +319,7 @@ static func portal_quote(world: Node, npc_id: String) -> Dictionary:
 		return {"ok":false,"reason":"원본 도착 지점이 여러 곳이라 이 포털의 이동 조건을 확인할 수 없습니다."}
 	if route.is_empty() or route.territory.is_empty() or _first("Land",int(route.land_id)).is_empty():
 		return {"ok":false,"reason":"포털에 연결된 원본 목적지가 없습니다."}
-	if not route.other_prerequisites.is_empty(): return {"ok":false,"reason":"포털의 원본 입장 조건을 확인할 수 없습니다." if portal else MAP_TELEPORT.arrival_refusal("native_")}
+	if not route.other_prerequisites.all(func(condition: Dictionary) -> bool: return condition.type in WAIVED_PREREQUISITES): return {"ok":false,"reason":"포털의 원본 입장 조건을 확인할 수 없습니다." if portal else MAP_TELEPORT.arrival_refusal("native_")}
 	if world.level<int(route.min_level): return {"ok":false,"reason":"이 포털은 %d레벨부터 이용할 수 있습니다." % int(route.min_level) if portal else MAP_TELEPORT.arrival_refusal("actor_level_requirement_not_met:MinLevel")}
 	if int(route.max_level)>0 and world.level>int(route.max_level): return {"ok":false,"reason":"이 포털은 %d레벨까지 이용할 수 있습니다." % int(route.max_level) if portal else MAP_TELEPORT.arrival_refusal("native_")}
 	var price: int = int(route.cost)

@@ -274,11 +274,12 @@ func clan_action(kind: String, id: String, value: int = 0) -> Dictionary:
 
 # ------------------------------------------------------------------ population
 
-## A hunting field: a playable field map that is not a dungeon instance.
+## A hunting field: a playable field map that is not a dungeon instance. A 특수
+## 던전 is an open Land whose hours run (dungeon_play_service.timed_land).
 func hunting_field() -> bool:
 	if world == null or world.field_map == null: return false
 	var dungeon: Variant = world.get("dungeon_play")
-	if dungeon != null and dungeon.state.get("active",{}) is Dictionary and not (dungeon.state.active as Dictionary).is_empty(): return false
+	if dungeon != null and dungeon.state.get("active",{}) is Dictionary and not (dungeon.state.active as Dictionary).is_empty() and str(dungeon.state.active.get("kind","")) != "special": return false
 	return true
 
 func clear_actors() -> void:

@@ -16,6 +16,9 @@
   "ai_user_critical_effect_main_test": {
    "reason": "AI 유저 치명타가 몬스터와 같은 원본 치명타 그림을 그리는지 실제 Main에서 확인"
   },
+  "gunner_spells523_main_test": {
+   "reason": "총사 523 스킬 11개의 습득·비용·확률·효과·해제를 원본 행과 실제 Main에서 확인"
+  },
   "original_proc_warrior_main_test": {
    "reason": "투사 발동 패시브의 확률·위력·효과를 원본 행과 실제 Main에서 확인"
   },
@@ -50,13 +53,22 @@
    "args": ["--runtime"],
    "reason": "The original-table and actual Main part runs only with --runtime; without it the check reports SKIPPED."
   },
+  "effect_rows523_main_test": {
+   "reason": "아이템 사용·장비 발동·보호막 그림이 자기 원본 행의 스프라이트로 나오는지 실제 Main에서 표 전체로 확인"
+  },
   "current523_bless_rate_test": {
    "args": ["--runtime-weapons=250,251,248,249,27"],
    "reason": "A small fixed sample of original items for the actual Main part; without these arguments the check reports SKIPPED."
   },
+  "player_turnback_main_test": {
+   "reason": "플레이어가 벽을 도는 길에서 앞으로 갔다가 되돌아오지 않는지 상아탑 7층의 실제 Main에서 14개 길로 확인"
+  },
   "current523_buff_effect_test": {
    "args": ["--buff-ids=317,335,1186,119392,136214,269002", "--runtime"],
    "reason": "A small fixed sample of original items for the actual Main part; without these arguments the check reports SKIPPED."
+  },
+  "status_pictures523_main_test": {
+   "reason": "스턴·홀드·침묵·슬로우와 버프 오라가 원본 StatusEffect 그림으로 지속되는지 실제 Main에서 스킬 목록 전체로 확인"
   },
   "original_proc_berserker_main_test": {
    "reason": "광전사 발동 패시브의 확률·위력·효과를 원본 행과 실제 Main에서 확인"
@@ -153,6 +165,9 @@
    "args": ["--actual-source"],
    "reason": "The original ammo cast on actual Main runs only with --actual-source; without it the check reports SKIPPED."
   },
+  "elemental_weapon_original_main_test": {
+   "reason": "요정 패시브 엘리멘탈 웨폰의 원본 속성·치명타·대미지 감소 무시·무형 화살을 실제 Main에서 확인하려면 원본 523 표와 그림이 필요"
+  },
   "original_proc_dark_main_test": {
    "reason": "암흑기사 발동 패시브의 확률·위력·효과를 원본 행과 실제 Main에서 확인"
   },
@@ -178,8 +193,15 @@
   "held_passives_original_main_test": {
    "reason": "Original class passive effects on actual Main need the original 523 tables."
   },
+  "blocked_original_skills_main_test": {
+   "reason": "네 직업 스킬(체인 라이트닝·미스틱, 컨트롤 오라, 임페리얼 디펜스, 데스 스나이핑)이 원본 523 행대로 발동·적용되는지 원본 표와 직접 대조"
+  },
   "static_field_original_main_test": {
    "reason": "스태틱 필드's debuff and 기가 드라이브's field come from the original 523 tables."
+  },
+  "spawn_kind_share_test": {
+   "args": ["--kind-share"],
+   "reason": "Require every kind of the original packs in Lands that missed some, with an unchanged number of monsters."
   },
   "basic_passives_original_main_test": {
    "reason": "basic class passives give the original BuffBonus numbers, once, and old saves with more HP load"
@@ -244,6 +266,9 @@
   "joystick_stalled_center_tap_main_test": {
    "reason": "Also run with the original pack: a touch tap on the pad centre at 2000x897 rotates three selected targets when a 0/400/900 ms frame falls between press and release, and a real hold does not."
   },
+  "auto_far_ground_test": {
+   "reason": "AUTO's far search over original Aden ground: chunks are read on a worker, routes equal the field's own, nothing is left to the main thread."
+  },
   "small_obstacle_worker_test": {
    "timeout": 1800,
    "reason": "Runs the rule on a worker thread for every chunk of four original Lands in three load orders and compares each walk grid with the main-thread grid byte for byte (local pack run: about 4 min)."
@@ -261,6 +286,10 @@
   "small_obstacle_walk_main_test": {
    "reason": "Needs the original terrain: walks through freed obstacles in five Aden areas through the loading entry and checks every held navigation chunk against the main-thread grid. Without the pack it reports skipped."
   },
+  "tower_walls_main_test": {
+   "timeout": 1800,
+   "reason": "Needs the original terrain: on the 16 floors of 오만의 탑 and 신념의 탑 only cells inside the listed walls close, every floor stays one area, every monster, boss and arrival place keeps its ground, and a character saved on a cell that is a wall now reopens beside it on actual Main. Without the pack it checks the rule on synthetic chunks and reports skipped."
+  },
   "warehouse_wallet_currency_main_test": {
    "reason": "Needs the original pack for its touch part: 모두 맡기기 and 모두 찾기 in the original storage window on actual Main at 2000x897 leave 다이아, 마일리지 and 수호석 in the wallet, over save and reload."
   },
@@ -274,6 +303,9 @@
   "merchant_cart_weight_main_test": {
    "args": ["--combined-cart"],
    "reason": "Require original definitions, NPC touch, MAX and quantity editing and a second Main restoring the same two-item payment."
+  },
+  "toggle_skills_original_main_test": {
+   "reason": "슈팅 스타, 디그니티, 블러디 크로우, 아쿠아 프리즌의 원본 표와 실제 Main 발동은 원본 팩이 있어야 읽을 수 있다"
   },
   "craft_button_reason_main_test": {
    "reason": "Needs the original pack: 제 작 is touched in the original 제작 window on actual Main at 2000x897 without materials, without 아데나 and with everything held. Without the pack it reports skipped."
@@ -312,6 +344,9 @@
   },
   "death_stat_native_items_main_test": {
    "reason": "Needs the original pack: worn 523 gear with the original KarmaDeath stat (ItemBonus BonusType 3103) reduces the experience lost on a real death (same death with and without the gear), counts once per worn item, stays capped, keeps the plain-number match, shows 손실 방어 in the original popup, and item loss stays off with the roll forced."
+  },
+  "event_pictures523_main_test": {
+   "reason": "순간이동·막기·터치·묘비·부활 등 한 번 나오는 원본 그림이 게임의 해당 사건에서 나오는지 실제 Main에서 확인"
   },
   "resume_saved_spot_lands_main_test": {
    "reason": "Needs the original 523 Lands: a character saved in 클라우디아 (Land 7783) and in a 특수 던전 (Land 22701) reopens there after Main is closed, 이계의 균열 (47111, BlockLoginEnter) still opens in Giran, and every map destination that can be entered can be resumed."
@@ -371,13 +406,29 @@
   "content_reward_items_usable_main_test": {
    "reason": "패스·출석·우편으로 받은 아이템이 원본 정의의 일반 묶음으로 들어와 원본 가방에서 터치로 사용되는지, 옛 보상 물품이 재접속 때 한 번만 바뀌는지 원본 팩으로 확인한다."
   },
+  "land_time_every_way_main_test": {
+   "args": ["--land-time"],
+   "reason": "특수 던전의 이용 시간이 하딘·아도니스·계단·스케줄로 들어가도 한 번만 줄고, 다 쓰면 어느 길로도 못 들어가는지 실제 Main에서 확인한다."
+  },
+  "dungeon_time_spent_main_test": {
+   "args": ["--dungeon-time"],
+   "reason": "상아탑으로 가는 모든 길과, 하루 이용 시간을 다 썼을 때 카드 표시·이유·충전 창을 실제 Main에서 확인한다."
+  },
   "kent_castle_war_main_test": {
    "args": ["--kent-castle"],
    "reason": "켄트 성 공성전 1단계(선포, 성문·서문·동문·수호탑, 면류관, 수성, 놓친 일요일, 저장)를 원본 아덴 필드의 실제 Main에서 확인한다."
   },
+  "monster_without_picture_test": {
+   "args": ["--without-picture"],
+   "reason": "Require that a monster whose original body cannot be drawn neither strikes nor pays, and returns with its body, on actual Main."
+  },
   "original_second_form_main_test": {
    "args": ["--second-forms"],
    "reason": "Require the original changes of beaten monsters (야히, 발록, 타이탄 골렘, 에이션트 가디언, 감시자 리퍼, 오만 정상 히든 보스) on actual Main."
+  },
+  "summit_scroll_drop_main_test": {
+   "args": ["--summit-scroll"],
+   "reason": "Require the 오만의 탑 정상 scroll from a real 10층 monster: floor, pickup, use and the way home."
   },
   "boss_route_main_test": {
    "reason": "Lead a real boss of 오만의 탑 to places whose bounded route search fails (going home, chasing the player, answering an AI user) and measure on actual Main that it never stands still."
@@ -402,13 +453,27 @@
    "args": ["--verify-portals"],
    "reason": "Require every original Portal cell and arrival box on the original terrain, with the exact list of cells inside walls."
   },
+  "scattered_landing523_main_test": {
+   "args": ["--scattered-landing"],
+   "reason": "Require arrivals in every room of 무너지는 섬 1라운드 and the four rooms of 듀펠게넌 잔당 토벌 on the original terrain."
+  },
   "npc_own_destination_main_test": {
    "args": ["--own-destination"],
    "reason": "Require real travel through RequestTeleport NPCs and walk-in stairs, with the original price and level."
   },
+  "quest_gear_adena_only523_main_test": {
+   "reason": "착용했던 영웅 등급 퀘스트 장비가 상인 창 터치로 원본 아데나 가격에만 팔리고 다이아로는 팔리지 않는지, 일반 영웅 장비는 그대로 다이아로 매입되는지 원본 정의로 확인한다."
+  },
+  "npc_effect_budget523_test": {
+   "reason": "몬스터 주문 이펙트의 텍스처 예산이 한 방향 페이지만 세는지 확인"
+  },
   "hero_buyback523_test": {
    "args": ["--hero-sale"],
    "reason": "Require real Store_All touch sales and price coverage on the private original inventory."
+  },
+  "clan_original_touch_main_test": {
+   "timeout": 600,
+   "reason": "혈맹원·신청자·임명 창은 원본 장면에만 있다. 실제 Main에서 창설, 승인, 거절, 임명, 추방을 터치하고 임명 창이 실제로 그려지는지 본다."
   },
   "quickslot_empty_tap_register_main_test": {
    "reason": "Require the original skill window and bag: a vacant quick slot takes the tapped skill or item only while its name shows, by touch on actual Main at 2000x897, and keeps it over a reload."
@@ -469,6 +534,9 @@
   "combat_log_original_list_main_test": {
    "reason": "Needs the original UI pack: on actual Main, real touches open 전투 기록 from the HUD chat button and the menu tile, check Chat_All and 채팅 설정 against their FloatingUiScene places, scroll and filter the original ListView_ChatPanel and close it, and compare the save before and after. Without the pack it reports skipped."
   },
+  "elemental_weapon_auto_hunt_main_test": {
+   "reason": "원본 523 표와 활이 필요합니다: 화살이 없거나 사냥 중 다 떨어져도 평타와 트리플 애로우가 무형 화살로 이어지고 AUTO가 멈추지 않는지 실제 Main 자동 사냥으로 봅니다."
+  },
   "ui_pointer_transfer_test": {
    "reason": "With the original bag: real touches lift, cancel, register, move and clear items between the bag and the quick slots; the worn-slot and locked-gear checks need the original gear definitions. The pack-free bag runs the same gestures in core CI."
   },
@@ -477,6 +545,12 @@
   },
   "original_bag_linked_actions_main_test": {
    "reason": "Needs the original UI pack and definitions: from the item card, enhance, collection, delete, recipe and skill detail open on the exact item and change nothing by themselves."
+  },
+  "bless_glint_screens_main_test": {
+   "reason": "The blessed glint needs the original UI, item tables and crafts: a worn accessory is blessed, one is crafted blessed, and the original 캐릭터 정보, bag and 제작 결과 of the actual Main must show and stop it."
+  },
+  "source_item_bless_fx_test": {
+   "reason": "The panels of Fx_Item_Bless and the Grade colours come from the original pack; without it only the bless state rules are checked."
   },
   "character_card_page_main_test": {
    "reason": "원본523 UI 전체 매니페스트의 CharacterInfo_EquipSlotSet_D와 카드·아이템 원본 팩으로 실제 Main의 변신/마법인형/성물 장비 화면을 검사합니다"
@@ -567,11 +641,18 @@
   "enchant_window_redraw_main_test": {
    "reason": "Needs the original 523 tables and UI pack: after every tap, roll and 다중 강화 round the original Enchant window, changed in place, equals a window built from nothing in the same state (texts, pictures, places, button actions), and a roll writes the save once."
   },
+  "alchemy_redraw_main_test": {
+   "reason": "Needs the original 523 tables and UI pack: after every tap the 질서의 연금 and 혼돈의 연금 pages, changed in place, equal pages built from nothing in the same state (places, colours, texts, pictures, button actions), and an old 혼돈 question starts nothing."
+  },
   "enchant_multi_round_main_test": {
    "reason": "Needs the original 523 tables: one 다중 강화 round of 35 original rings on actual Main is one save and one HUD update with the results, scrolls, Adena and random state of 35 single rolls, a refused save takes the whole round back, and the 안전 구간 of original gloves runs through in one save."
   },
   "enhancement_roll_reuse_main_test": {
    "reason": "Needs the original 523 tables: 14 original rings enhanced with original scrolls on actual Main. After every roll the enchant list equals one built without kept rules, no other item gets a new record, and a refused save restores items, scrolls, Adena and the random state. Without the pack only the reuse conditions run (partial)."
+  },
+  "flame_sanctuary_portals_main_test": {
+   "args": ["--flame-sanctuary"],
+   "reason": "Require the 화염의 성소 and 화염의 핵 portals in 숨겨진 결계의 숲: the walk there, level, price, a monster inside and the way home."
   },
   "belief_tower_portal_main_test": {
    "reason": "Needs the original 523 tables, terrain and portal sprite: places the supplied 신념의 탑 1층 포털 (EarthObjectClass 5091 @ Territories 200341) in the 오만과 신념의 탑 village on actual Main, touches it with 299,999 and 1,000,000 아데나 (original refusal, then LandTeleport 14051 300,000 -> Territories 199524) and re-checks the 오만 1층 포털. Without the pack it reports skipped."
@@ -588,8 +669,18 @@
   "death_levelup_save_main_test": {
    "reason": "사망 중 레벨업 뒤 저장·재접속·부활을 원본 지도(재시작 마을)에서 확인한다."
   },
+  "orim_entry_main_test": {
+   "timeout": 900,
+   "reason": "오림의 흔적 입장 화면을 실제 Main에서 2000x897 터치로 확인한다: 장 배경 10장과 슬라이드, 원본 영웅 선택 팝업(카드 6장·이야기·뒤로 가기), 입장 전에 고른 준비 강화와 입장 비용의 한 번 저장, 도전 횟수·도전 불가 문구, 그림이 없는 휴대폰 팩. 원본 정의·UI·전체 UI 목록·이미지·지도가 필요하다."
+  },
+  "orim_skill_cards_main_test": {
+   "reason": "오림 스킬 288레벨의 그림·글·색과 원본 카드 창, 시너지·확률 팝업을 실제 Main에서 터치로 확인하므로 원본 정의·그림·UI가 필요하다."
+  },
   "orim_return_home_main_test": {
    "reason": "오림을 숨겨진 결계의 숲과 월드 던전 대기실에서 시작해 끝낸 뒤 원래 자리로 돌아오는지 실제 Main에서 확인하므로 원본 지도와 던전 정의가 필요하다."
+  },
+  "orim523_rules_main_test": {
+   "reason": "오림의 흔적을 실제 Main에서 터치로 입장해 시계, 몬스터 속도·피해, 회복 구슬, 상자, 세 가지 결과와 옛 진행 저장을 확인하므로 원본 지도·던전 정의·몸 그림이 필요하다."
   },
   "orim523_bodies_test": {
    "reason": "오림의 흔적 등장 대상 전부가 원본 몸으로 그려지고 상자·구슬·보스 대체 몸이 구운 파일과 같은 요청을 하는지 원본 정의와 은행으로 확인한다."
@@ -599,6 +690,9 @@
   },
   "enchant_rank_options_main_test": {
    "reason": "무기·방어구 강화 단계 옵션이 원본 행 값만큼 한 번씩 실제 Main의 능력치·타격에 더해지는지 확인"
+  },
+  "quest_gear_dispose523_main_test": {
+   "reason": "착용했던 퀘스트 보상 장비가 원본 가방 터치로 해제·재착용되고 삭제·판매되는지, 이미 착용한 세이브·강화·축복·장비 SET에서도 같은지, 회복·마법 감소가 두 번 들어가지 않는지 원본 정의로 확인한다."
   },
   "warehouse_batch_one_save_main_test": {
    "reason": "모두 맡기기/찾기를 원본 창고 창에서 터치해 한 번의 저장으로 끝나는지, 재접속 후 수량·개체가 같은지 원본 정의로 확인한다."

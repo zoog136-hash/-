@@ -6,8 +6,10 @@ const UI = preload("res://scripts/ui/renewal_theme.gd")
 const NativeList = preload("res://scripts/ui/native_touch_list.gd")
 const NativeButton = preload("res://scripts/ui/native_touch_button.gd")
 const TOWN_NPCS = preload("res://scripts/npc/source523_town_npcs.gd")
+const EVENT_PICTURES = preload("res://scripts/animation/event_pictures523.gd")
 ## Ground tap marker drawn in code (user-approved self-drawn effect,
-## 2026-12-07): Lineage M's touch-move marker is not in any installed pack.
+## 2026-12-07), for a pack without the original touch-move marker
+## (SpecialSprite MovementTouchSelector 13758).
 const GROUND_CLICK_FX = preload("res://scripts/input/ground_click_fx.gd")
 const CLICK_FX_LIFETIME := GROUND_CLICK_FX.LIFETIME
 ## Holding the finger/button on the ground repeats the ground tap each second.
@@ -124,6 +126,7 @@ func ground_click(point: Vector2) -> void:
 	world._set_click_destination(clicked,"",true)
 
 func play_click_effect(world_point: Vector2) -> Dictionary:
+	if EVENT_PICTURES.touch_ground(world, world_point): return {"ok": true, "kind": "original_touch_selector"}
 	var fx: Node2D = GROUND_CLICK_FX.new()
 	fx.name = "GroundClickFx"
 	fx.z_index = 10
@@ -406,7 +409,7 @@ func _refresh() -> void:
 func _all_targets() -> Array[Dictionary]:
 	var targets: Array[Dictionary] = []
 	for actor: Node in world.monsters_root.get_children():
-		if actor is TwilightMonster and not actor.dead and not actor.concealed523 and actor.is_visible_in_tree() and not actor.is_queued_for_deletion(): targets.append(monster_entry(actor))
+		if actor is TwilightMonster and not actor.dead and not actor.concealed523 and not actor.hero_magic_only and actor.is_visible_in_tree() and not actor.is_queued_for_deletion(): targets.append(monster_entry(actor))
 	targets.append_array(npc_entries())
 	return targets
 
@@ -465,7 +468,7 @@ func _target_at(point: Vector2) -> Dictionary:
 		index=_local_index
 	var bounds:=Rect2(at,Vector2.ZERO).grow(maxf(1024.0,pad))
 	for monster: TwilightMonster in index.candidates(world.monsters_root,bounds):
-		if monster.dead or monster.concealed523 or not monster.is_visible_in_tree() or monster.is_queued_for_deletion():continue
+		if monster.dead or monster.concealed523 or monster.hero_magic_only or not monster.is_visible_in_tree() or monster.is_queued_for_deletion():continue
 		if not PICK.front(monster,front):continue
 		var hit:=PICK.actor(monster,point)
 		if hit==PICK.HIT:
