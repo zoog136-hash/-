@@ -15,9 +15,16 @@ const CAMP: int = 190531
 ## [기르타스] 이계의 제단 입장 포탈 (EarthObjectClass).
 const PORTAL: int = 4272
 const ARRIVED: String = "다크엘프의 성지에 도착했습니다. 군왕을 모두 쓰러뜨리면 이계의 제단으로 가는 포탈이 열립니다."
+## Said before the price is taken.
+const OFFER: String = "군왕과 기르타스를 상대하는 실제 전투입니다. 쓰러뜨린 보스는 24시간 뒤에 다시 나타납니다."
 const KINGS: Array[int] = [64762,64772,64782,64792]
 const GIRTAS: int = 64852
 const TRUE_GIRTAS: int = 64862
+
+## AI users stay out: they strike a boss down by its share of HP, and the day's
+## raid the player paid for would be over (ai_user_service.hunting_field).
+static func raid_ground(field: Object) -> bool:
+	return field != null and field.get("data") is Dictionary and int(field.data.get("source_land_id",-1)) in [CASTLE,LAIR]
 
 static func _director(world: Object) -> Object:
 	var population: Variant = world.get("field_population") if world != null else null

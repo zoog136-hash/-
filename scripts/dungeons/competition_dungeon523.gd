@@ -86,7 +86,7 @@ static func _projection() -> Dictionary:
 			"original": original, "view": view, "category": categories[category_id],
 			"arrival": move, "tariff": tariff, "levels": levels,
 			"asset_id": asset_id, "asset_type": asset_type, "asset_path": image_path,
-			"currency_name": _currency_name(currency_id), "wallet_key": _currency_wallet(currency_id), "local_block": "", "arrival_text": GIRTAS.ARRIVED if raid else ""}
+			"currency_name": _currency_name(currency_id), "wallet_key": _currency_wallet(currency_id), "local_block": "", "arrival_text": GIRTAS.ARRIVED if raid else "", "offer_text": GIRTAS.OFFER if raid else ""}
 		row.local_block = _local_block(row)
 		rows[id] = row
 	var lobbies: Dictionary = {}
