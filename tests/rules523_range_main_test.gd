@@ -156,7 +156,7 @@ func forms() -> void:
 		# 해방된 할파스: the 다크엘프 row says 2, the card itself 3.
 		["다크엘프", SCYTHE, HALPAS, 1, 2], ["다크엘프", SCYTHE, HALPAS, 2, 2],
 		# 신화변신: only the class rows of 사신, 뇌신 and 마검사 have a cap.
-		["뇌신", SCYTHE, MYTH, 1, 2], ["기사", SPEAR, MYTH, 1, 0], ["마검사", RUNE_SWORD, BUGBEAR, 1, 1],
+		["뇌신", SPEAR, MYTH, 1, 2], ["기사", SPEAR, MYTH, 1, 0], ["마검사", RUNE_SWORD, BUGBEAR, 1, 1],
 		# Shooting weapons keep their range, with or without a row.
 		["요정", BOW, ORC_ARCHER, 1, 0], ["요정", BOW, HALPAS, 1, 0], ["총사", RIFLE, HALPAS, 1, 0]]:
 		transform(0)

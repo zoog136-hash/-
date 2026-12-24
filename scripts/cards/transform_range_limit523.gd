@@ -77,7 +77,8 @@ func lifted(weapon_type_id: int) -> bool:
 	return false
 
 func _refresh_lifting(catalog: Object) -> void:
-	var context: Array = [catalog.learned.size(), SOURCE.cache_generation(), world.job_class]
+	# The revision also changes when a loaded state holds as many skills.
+	var context: Array = [catalog.revision, catalog.learned.size(), SOURCE.cache_generation(), world.job_class]
 	if _lifting_context == context: return
 	passive_reads += 1
 	_lifting_context = context
