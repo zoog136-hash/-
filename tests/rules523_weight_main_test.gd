@@ -142,6 +142,12 @@ func spells() -> void:
 	settle()
 	world.active_skill_buffs.clear()
 	check(refusal(lighter).is_empty(), "디크리즈 웨이트 stays castable: " + message())
+	# The other three exempt skills a player casts; an ordinary one is refused.
+	if world.has_method("skill_weight_refusal"):
+		for name: String in ["고스트 셰이프", "고스트 마리오네트", "고스트 렐릭"]:
+			var ghost: Dictionary = catalog.record_for(name)
+			check(not ghost.is_empty() and world.skill_weight_refusal(ghost).is_empty(), name + " ignores the weight")
+		check(world.skill_weight_refusal(catalog.record_for("에너지 볼트")) == SPELL_TEXT, "에너지 볼트 does not")
 	var before: float = share()
 	check(world._cast_job_skill(DECREASE, true), "and is cast: " + message())
 	evidence["decrease"] = [before, share()]

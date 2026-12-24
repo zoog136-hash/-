@@ -22,11 +22,15 @@ const UNABLE_LABEL := [TEXT.TEXT_TABLE, 31443, "행동불가"]
 const FREE_KEY: String = "attack_over_weight"
 ## BonusType 331 AttackAbleOverWeight: the collection stat key
 ## (item_book523_runtime) of item collection 28172, and 헤라클레스 113902,
-## whose learned passive (113962 -> BuffClass 89372) carries it.
+## whose learned passive (113962 -> BuffClass 89372) carries it. Its other rows
+## have no owner here: a test armour (2341), the top 10 of the server's EXP
+## ranking and three raid/tower forms (71602, 78784, 91331).
 const FREE_COLLECTION_KEY: String = "attack_over_weight:flag"
 const FREE_SPELLS: Array[int] = [113902]
-## SpellBonus rows of BonusType 6984 IgnoreWeightOver: spells cast at any
-## weight (디크리즈 웨이트, 고스트 셰이프, 고스트 마리오네트, 고스트 렐릭 ...).
+## SpellBonus rows of BonusType 6984 IgnoreWeightOver. The player casts four:
+## 디크리즈 웨이트 74, 고스트 셰이프 62714, 고스트 마리오네트 62734 and
+## 고스트 렐릭 92903. The others are effects a skill sets off (고스트 카운터,
+## 타이탄, 패러독스, 드래곤 아머(임팩트)) and never ask for a cast.
 const IGNORING_SPELLS: Array[int] = [74, 62714, 62734, 62774, 63184, 63194, 92903, 93233, 114292, 114302, 114312, 123802]
 static var _percent: int = 0
 

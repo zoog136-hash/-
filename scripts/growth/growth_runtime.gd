@@ -541,8 +541,6 @@ func quote(action: String, id: String = "", count: int = 1) -> Dictionary:
 			if world==null or world.hp<=0:return fail("살아 있을 때 사용할 수 있습니다")
 			if world.has_method("_skill_zone_blocked") and world._skill_zone_blocked():return fail("이 지역에서는 스킬을 사용할 수 없습니다")
 			if world.has_method("_skill_state_blocked") and world._skill_state_blocked():return fail(REFUSAL.original(REFUSAL.SPELL_STATE))
-			var too_heavy: String=world.skill_weight_refusal({}) if world.has_method("skill_weight_refusal") else ""
-			if not too_heavy.is_empty():return fail(too_heavy)
 			var reward: Dictionary=guardian_rewards(id)[0]
 			var spell: Dictionary=guardian_combat.profile(int(reward.spell.ID))
 			var remaining: float=float(state.get("guardian_cast_until",{}).get(str(int(reward.spell.CastGroupID)),0))-Time.get_unix_time_from_system()
