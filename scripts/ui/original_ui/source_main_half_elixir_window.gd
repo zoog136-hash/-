@@ -1,5 +1,6 @@
 extends "res://scripts/ui/original_ui/source_main_elixir_window.gd"
 const STACK=preload("res://scripts/loot/current523_native_stack.gd")
+const DOSES=preload("res://scripts/growth/half_elixir_doses523.gd")
 const FeatureReview=preload("res://scripts/ui/original_ui/source_main_awakening_review.gd")
 const WindowTexts=preload("res://scripts/ui/original_ui/source_main_compose_probability_window.gd")
 ## The 능력치 page of the original 523 엘릭서 window (하프 엘릭서): Elixir_All with
@@ -370,7 +371,7 @@ func _take_rows() -> Array:
 func _use_dose(id: String, count: int) -> Dictionary:
 	if id.is_empty() or not _context_ready():return _refused()
 	var held: Dictionary=_held(id)
-	var result: Dictionary=STACK.use_half_elixir_doses(world(),held.uid,maxi(1,count)) if not held.is_empty() \
+	var result: Dictionary=DOSES.use(world(),held.uid,maxi(1,count)) if not held.is_empty() \
 		else _runtime().execute(_runtime().request("charge",id,clampi(count,1,100)))
 	_message(str(result.get("message",result.get("reason",""))))
 	if result.get("ok",false):
