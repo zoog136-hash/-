@@ -6,6 +6,8 @@ extends SceneTree
 const LIST = preload("res://scripts/resources/table_effect_sprites523.gd")
 const SOURCE = preload("res://scripts/resources/current523_source_bank.gd")
 const PRESENCE = preload("res://tests/pack_presence.gd")
+const EFFECT = preload("res://scripts/resources/current523_source_effect_selection.gd")
+const COOKED = preload("res://scripts/resources/cooked_actor_store.gd")
 const COOK_TOOL := "res://tools/cook/cook_actors.gd"
 var checks: int = 0
 var failures: Array[String] = []
@@ -45,3 +47,27 @@ func original() -> void:
 	for sprite: int in sources: check(asked.has(sprite), "sprite %d is asked of the cook tool" % sprite)
 	check(asked.get(15873) == [-1] and asked.get(18953) == [0, 3] and asked.get(13758) == [-1], "sole action by itself, body aura walking and standing")
 	tool.free()
+	same_pictures()
+
+## A sprite listed as drawing the same in its two actions really does: every
+## facing, frame, layer, place and time of the original files.
+func same_pictures() -> void:
+	var folder: String = str(SOURCE.options({}).options.manifest_path).get_base_dir().path_join("actors")
+	for sprite: int in EFFECT.SAME_PICTURE_ACTIONS:
+		var drawn: Array = []
+		for action: int in [0, 3]:
+			var path: String = folder.path_join("%d/action-%d.json" % [sprite, action])
+			if not FileAccess.file_exists(path): continue
+			var roles: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(path)).actor.roles
+			drawn.append(JSON.stringify(picture(roles["source_action:%d" % action].directions)))
+		if drawn.size() == 2: check(drawn[0] == drawn[1], "sprite %d draws the same in actions 0 and 3" % sprite)
+		check(int(EFFECT._action(SOURCE.options({}).options, sprite).get("action_id", -1)) == 0 or not COOKED.available(), "sprite %d is asked as action 0" % sprite)
+
+## A role without the names that only say which action it belongs to.
+func picture(value: Variant) -> Variant:
+	if value is Array: return value.map(picture)
+	if not value is Dictionary: return value
+	var out: Dictionary = {}
+	for key: String in value:
+		if not ["binding", "instance", "action", "line", "declaration"].any(func(word: String) -> bool: return key.contains(word)): out[key] = picture(value[key])
+	return out

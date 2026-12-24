@@ -1172,7 +1172,7 @@ const RESUME_WAIVE: Array[String] = ["NoTeleportCome","NoTeleport","NeverTelepor
 	"NoPurplePushOnDie","NpcBuff","ObjectLazyLoad","LandPlayerSocketTimeoutSecond","IdleTime","UsableCallClan","LandCondition",
 	"CompetitionDungeonLand","NoDropItem","NoLoseExperience","NoBookmark","Underground","Underwarter","FlagTerritory",
 	"TakeDeathPenaltyFromNPC","NoSpell","NoBuffGroup","NoHellVirtuePoint","KillStreakClassID","AlwaysWakeNpc","WeaponDisable",
-	"GivenSpellClassID","NoReusableSoloLand"]
+	"GivenSpellClassID","NoReusableSoloLand","TheberasBoss","RemoveEarthObjectUserCountOnLeave"]
 ## Geographic restrictions ignored during normal teleport and return.
 const TELEPORT_AREA_WAIVE: Array[String] = ["NoTeleport", "NoTeleportCome", "NeverTeleport", "CannotEscape"]
 ## Names of the original LandAttribute declarations in force at a position
@@ -1275,12 +1275,15 @@ var last_walk_in_portal: Dictionary={}
 ## DUNGEON523_ENTRY_WAIVE): the castle dungeons' stairs (NoSpell), 이계의 균열
 ## (BlockLoginEnter, a login rule) and 에바왕국 61 -> 63 (Underwarter) refused a
 ## walking player. OkPVPRevengeTeleport (잊혀진 섬) and NoHellKillCount (공허의
-## 사원) likewise only name what happens there. MinLevel / MaxLevel, CloseTime,
+## 사원) likewise only name what happens there. TheberasBoss (the three boss
+## Lands of 시간의 균열) and RemoveEarthObjectUserCountOnLeave (a count kept when
+## leaving 포세이돈 신전) refused every player at 쿠쿨칸의 제단 and 포세이돈 신전,
+## whose only way in is an NPC of the Land before them. MinLevel / MaxLevel, CloseTime,
 ## PccheckLog and every other declaration still hold.
 const WALK_IN_WAIVE := ["NoTeleport","TurnOffAutoForTeleport","NoPurplePushOnDie","NpcBuff","NoTeleportCome","LandPlayerSocketTimeoutSecond","ObjectLazyLoad","IdleTime","UsableCallClan","LandCondition","CompetitionDungeonLand",
 	"NoDropItem","NoLoseExperience","NoBookmark","Underground","Underwarter","FlagTerritory","TakeDeathPenaltyFromNPC","BlockLoginEnter",
 	"NoSpell","NoBuffGroup","NoHellVirtuePoint","KillStreakClassID","AlwaysWakeNpc","WeaponDisable","GivenSpellClassID","NoReusableSoloLand",
-	"OkPVPRevengeTeleport","NoHellKillCount"]
+	"OkPVPRevengeTeleport","NoHellKillCount","TheberasBoss","RemoveEarthObjectUserCountOnLeave"]
 ## Cells per trigger tick still counted as walking (2.5x speed cap x 0.2 s ~ 1.2).
 const WALK_IN_MAX_STEP: int=4
 
