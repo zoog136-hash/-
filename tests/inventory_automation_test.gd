@@ -92,6 +92,14 @@ func run() -> void:
 	var sales: int = host.writes
 	plan = service.preview("sell")
 	check(plan.ok and int(plan.payment) == 2000000*40 and service.execute("sell",plan.stamp).ok and host.inventory["HP 물약"] == 2 and host.gold == wallet_before+2000000*40 and host.writes == sales+1,"automatic selling takes 2,000,000 at once in one save")
+	host.inventory["HP 물약"] = 99999999
+	check(service.set_target("sell","HP 물약","",true,5000000).ok,"keeping 5,000,000 is accepted")
+	service.restore(JSON.parse_string(JSON.stringify(host.saved[AUTO.KEY])))
+	check(service.state.sell.any(func(rule: Dictionary) -> bool: return rule.name == "HP 물약" and rule.keep == 5000000),"keeping 5,000,000 survives the save")
+	plan = service.preview("sell")
+	check(plan.ok and service.execute("sell",plan.stamp).ok and host.inventory["HP 물약"] == 5000000,"automatic selling keeps 5,000,000 of 99,999,999")
+	check(not service.set_target("sell","HP 물약","",true,STORAGE.MAX_STORED+1).ok and service.set_target("sell","HP 물약","",true,2).ok,"a keep count the save cannot hold exactly is refused")
+	host.inventory["HP 물약"] = 2
 	check(service.set_target("sell","수정 단검","c",true).ok,"exact sale gear target")
 	host.item_instances.c.level = 1
 	check(service.preview("sell").cart.is_empty(),"changed equipment metadata requires re-selection")

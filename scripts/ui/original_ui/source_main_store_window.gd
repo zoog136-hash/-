@@ -936,7 +936,10 @@ func _bag_tapped(at: int = -1) -> Dictionary:
 		return {"ok":true,"refused":str(quote.get("reason",""))}
 	# The keypad edits the selected row's quantity, including the older remainder.
 	var limit: int=maxi(1,int(row.get("movable",row.get("count",1))))
-	var opened: Dictionary=calculator.open(parent,limit,Callable(self,"sell").bind(name,id,original_sale))
+	_sale_ticket+=1
+	# Common_Calculator holds only the count, no total: a stack asks once more.
+	var gear: bool=not (id.is_empty() or row.get("native_stack",false) or name.begins_with(HELD_TRADE.PREFIX))
+	var opened: Dictionary=calculator.open(parent,limit,Callable(self,"sell").bind(name,id,original_sale)) if gear else calculator.open(parent,limit,Callable(self,"_sale_review").bind(name,id,original_sale,_sale_ticket))
 	if opened.get("handled",false):return {"ok":true,"requested_sale":name,"calculator":true,"maximum":limit}
 	hud._report_original_window_unavailable("판매 수량 입력",opened)
 	return opened
@@ -969,6 +972,34 @@ func _diamond_sell(_amount: int, row: Dictionary, q: Dictionary, ticket: int) ->
 	world._update_hud()
 	hud.refresh_inventory(world.inventory)
 	if is_open():_refresh_grid(world)
+
+func _sale_quote(world: Object, amount: int, name: String, id: String, original_sale: bool) -> Dictionary:
+	if original_sale:return world.get("source_shop").call("sale_quote",name,amount,id)
+	return world.get("inventory_automation").call("sale_quote",name,amount,id,world.get("inventory"),world.get("item_instances"),int(world.get("gold")),false)
+
+## TWILIGHT choice: the original box shows item, count and total before a stack
+## sells, as the diamond sale does. The pack has no scene for this step.
+func _sale_review(amount: int, name: String, id: String, original_sale: bool, ticket: int) -> void:
+	if not is_open() or not sells() or ticket!=_sale_ticket:return
+	var hud: Node=_hud.get_ref()
+	if hud==null:return
+	var quote: Dictionary=_sale_quote(hud.get_parent(),amount,name,id,original_sale)
+	if not quote.get("ok",false):
+		hud.show_message(str(quote.get("reason","판매할 수 없는 아이템입니다")))
+		return
+	var body: String="%s ×%s\n총 %s 아데나에 판매합니다" % [name,price_text(amount),price_text(int(quote.payment))]
+	hud.confirm_source_action("판매 확인",body,"판매",Callable(self,"_sale_confirmed").bind(amount,int(quote.payment),name,id,original_sale,ticket),true)
+
+func _sale_confirmed(_count: int, amount: int, payment: int, name: String, id: String, original_sale: bool, ticket: int) -> void:
+	if not is_open() or not sells() or ticket!=_sale_ticket:return
+	_sale_ticket+=1
+	var hud: Node=_hud.get_ref()
+	if hud==null:return
+	var quote: Dictionary=_sale_quote(hud.get_parent(),amount,name,id,original_sale)
+	if quote.get("ok",false) and int(quote.payment)!=payment:
+		hud.show_message("판매 조건이 변경되었습니다. 다시 선택하세요")
+		return
+	sell(amount,name,id,original_sale)
 
 ## Sells `amount` of `name` (equipment: its physical `id`) for adena.
 func sell(amount: int, name: String, id: String, original_sale: bool) -> Dictionary:

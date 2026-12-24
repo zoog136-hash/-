@@ -119,6 +119,10 @@ func _fitting(item: String, wanted: int) -> int:
 		if room < 0: fit = 0
 		elif each > 0: fit = mini(fit, room/each)
 		if fit < wanted: reason = "소지 무게 한도를 초과합니다"
+		var countable: int = store.MAX_STORED-int(inventory.get(item,0))
+		if countable < fit:
+			fit = countable
+			reason = "소지 수량 한도 초과"
 		if item == world.titles.source.powder_record.get("name",""):
 			var most: int = int(world.titles.source.powder_record.source_item_row.MaxStackAmount)-int(inventory.get(item,0))
 			if most < fit:

@@ -16,6 +16,7 @@ extends RefCounted
 ## Left out (no rule here): the 1 / 10 / 100 / 직접 입력
 ## batch buttons, 자동 보관 and its settings, the cart (weight / cost), list
 ## mode, 이동 / 정렬, help, tooltips and every effect layer.
+const HELD_TRADE=preload("res://scripts/quests/quest_held_trade523.gd")
 const NamedTree=preload("res://scripts/ui/original_ui/source_main_named_tree.gd")
 const SourceImages=preload("res://scripts/ui/source523_image_assets.gd")
 const NativeIcons=preload("res://scripts/ui/original_ui/source_native_icon_scenes.gd")
@@ -419,7 +420,7 @@ func move_all(side: String, listing: Array) -> Dictionary:
 				while held_index<held_ids.size() and not world.item_instances.has(held_ids[held_index]):held_index+=1
 				if held_index>=held_ids.size():stopped=item;break
 				id=str(held_ids[held_index])
-			var amount: int=mini(left,int(row.get("movable",left)))
+			var amount: int=left if held_ids.is_empty() else mini(left,int(HELD_TRADE.quote(world,item,id,1,side=="bag").get("maximum",left)))
 			var balance_id: String=id if held_ids.is_empty() else ""
 			var before: int=_held(world,side,item,balance_id)
 			hud.emit_signal("warehouse_transfer_requested",item,amount,direction,id)

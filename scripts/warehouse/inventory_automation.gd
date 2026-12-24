@@ -61,7 +61,7 @@ static func valid(raw: Variant) -> bool:
 			if not rule.get("id", "") is String or not rule.get("identity") is String: return false
 			if rule.identity.length() != 64 or not str(rule.identity).is_valid_hex_number(): return false
 			var keep: Variant = rule.get("keep", 0)
-			if not (keep is int or keep is float) or not is_finite(float(keep)) or float(keep) != floor(float(keep)) or keep < 0 or keep > 1000000: return false
+			if not (keep is int or keep is float) or not is_finite(float(keep)) or float(keep) != floor(float(keep)) or keep < 0 or keep > STORAGE.MAX_STORED: return false
 			var reference: String = str(rule.name) + "@@@" + str(rule.get("id", ""))
 			if seen.has(reference): return false
 			seen[reference] = true
@@ -117,7 +117,7 @@ func contains(mode: String, name: String, id: String) -> bool:
 	return false
 
 func set_target(mode: String, name: String, id: String, selected: bool, keep: int = 0) -> Dictionary:
-	if busy or mode not in ["deposit", "sell"] or keep < 0 or keep > 1000000:
+	if busy or mode not in ["deposit", "sell"] or keep < 0 or keep > STORAGE.MAX_STORED:
 		return {"ok":false,"reason":"자동 처리 설정이 유효하지 않습니다"}
 	var next: Dictionary = state.duplicate(true)
 	var rules: Array = next[mode]

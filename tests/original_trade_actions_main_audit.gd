@@ -97,6 +97,7 @@ func _sell_from_slot(window: RefCounted, item: String, id: String, qty: int, max
 	var point: Vector2 = center(confirm)
 	if not await _hit(confirm, "merchant confirm"): return false
 	if repeat: await tap(point)
+	await SALE_REVIEW.confirm_sale(self, world.hud)
 	await frames()
 	return check(not calc.is_open(), "merchant confirmation closes the keypad")
 

@@ -11,6 +11,7 @@ extends "res://tests/original_held_potion_trade_audit.gd"
 ## original BuyList, older held quest rewards, and the same numbers after a
 ## restart. `--shots=<absolute dir>` keeps pictures (GL only).
 const VAULT := preload("res://scripts/warehouse/local_warehouse.gd")
+const BATCH := preload("res://scripts/warehouse/warehouse_batch.gd")
 const SALE := preload("res://scripts/shop/local_buyback.gd")
 const KEYPAD := preload("res://scripts/ui/original_ui/source_main_calculator.gd")
 ## [일반] 약탈한 금화: MaxStackAmount 99,999,999, Weight 1, Cost 50,000 × 100%.
@@ -69,6 +70,11 @@ func _owners() -> void:
 	carried = {"물약":6}
 	check(not heavy.store("물약", 6, "", carried, {}, {}, false).ok and carried["물약"] == 6 and heavy.stacks["물약"] == VAULT.MAX_STORED - 5, "a count the save cannot keep exactly is refused untouched")
 	check(heavy.store("물약", 5, "", carried, {}, {}, false).ok, "the last exact count is accepted")
+	# A weightless stack: only the exact save count limits the bag.
+	heavy.stacks = {"물약":10}
+	carried = {"물약":VAULT.MAX_STORED - 5}
+	check(not heavy.retrieve("물약", 6, "", carried, {}, false, 0, 100, 0).ok and carried["물약"] == VAULT.MAX_STORED - 5 and heavy.stacks["물약"] == 10, "a withdrawal over the exact bag count is refused untouched")
+	check(heavy.retrieve("물약", 5, "", carried, {}, false, 0, 100, 0).ok and carried["물약"] == VAULT.MAX_STORED and heavy.stacks["물약"] == 5, "the last exact bag count is accepted")
 	var gear: Dictionary = {"a":{"name":"검"}, "b":{"name":"검"}}
 	check(not VAULT.new().store("검", 2, "a", {"검":2}, gear, {}, true).ok and gear.size() == 2, "selected equipment still moves one by one")
 	var records: Dictionary = {"재료":{"name":"재료", "slot":"material", "grade":"일반"}, "검":{"name":"검", "slot":"weapon", "grade":"일반"}, "각인품":{"name":"각인품", "slot":"material", "grade":"일반", "bound":true}}
@@ -122,6 +128,16 @@ func _pack_free() -> void:
 		await tap(center(dialog.confirm_button))
 		await frames()
 		check(_stock_pair(item) == step[2], "%s of %d: %s %s" % [step[0], step[1], _stock_pair(item), world.hud.message_label.text])
+	# 모두 찾기 of a weightless stack stops at the exact bag count.
+	world.inventory[item] = VAULT.MAX_STORED - 5
+	world.warehouse.stacks[item] = 10
+	world.mark_ownership_changed()
+	var batch: Dictionary = BATCH.move(world, world.hud.get("transaction_view").rows_for(false), 0, "withdraw")
+	check(batch.stopped_at == item and _stock_pair(item) == [VAULT.MAX_STORED, 5] and str(world.hud.message_label.text).contains("소지 수량"), "the batch fills the exact bag count and says why it stopped: %s %s" % [_stock_pair(item), world.hud.message_label.text])
+	world.inventory[item] = 100000
+	world.warehouse.stacks.erase(item)
+	world.mark_ownership_changed()
+	check(world._save_game(true) == OK, "saved")
 	world._load_game(true)
 	await frames()
 	check(_stock_pair(item) == [100000, 0], "the same count is loaded: " + str(_stock_pair(item)))
@@ -179,7 +195,7 @@ func _move(side: String, item: String, amount: int, label: String = "") -> bool:
 	return true
 
 ## Bag slot touch -> 원본 키패드 -> 확 인 at the merchant.
-func _sell_amount(window: RefCounted, item: String, uid: String, amount: int, label: String = "") -> bool:
+func _sell_amount(window: RefCounted, item: String, uid: String, amount: int, label: String = "", cancel: bool = false) -> bool:
 	var index: int = _exact_bag_index(window, item, uid)
 	if not check(index >= 0, "the merchant lists " + item): return false
 	if not await _hit(await _bag_slot(window, index), "merchant slot of " + item): return false
@@ -195,9 +211,21 @@ func _sell_amount(window: RefCounted, item: String, uid: String, amount: int, la
 	if not check(calc.value == amount, "the sale keypad shows %d (%d)" % [amount, calc.value]): return false
 	if not label.is_empty(): await shot(label + "-keypad")
 	var select: Vector2 = center(_calc_button(calc, "Btn_Select"))
+	var kept: Array = [_count(item), world.gold]
 	await tap(select)
 	await tap(select)
-	if calc.is_open(): calc.cancel() # The second tap reached a bag slot below.
+	# A double tap on the keypad's 확 인 must not also accept the total.
+	var asks: Node = world.hud.get_node_or_null("Root/TwilightConfirmation")
+	if not check(is_instance_valid(asks) and [_count(item), world.gold] == kept, "the total is asked before %d sell: %s" % [amount, world.hud.message_label.text]): return false
+	var unit: int = int(world.source_shop.sale_quote(item, 1, uid).unit)
+	var asked: String = "".join(asks._pages).replace("\n", "").replace(" ", "")
+	check(asked.contains("×" + STORE.price_text(amount)) and asked.contains("총" + STORE.price_text(amount * unit) + "아데나"), "the box names count and total: " + asked)
+	if not label.is_empty(): await shot(label + "-review")
+	if cancel:
+		await SALE_REVIEW.confirm_sale(self, world.hud, false)
+		return check([_count(item), world.gold] == kept and not is_instance_valid(world.hud.get_node_or_null("Root/TwilightConfirmation")), "취소 sells nothing")
+	await SALE_REVIEW.confirm_sale(self, world.hud)
+	await frames()
 	await _save_worker()
 	if not label.is_empty(): await shot(label + "-done")
 	evidence["sell %s %d" % [item.get_slice(" · ", 0), amount]] = [_count(item), world.gold, window.last_sale.get("payment", 0), world.hud.message_label.text]
@@ -248,6 +276,7 @@ func _storage() -> void:
 	world.equipment_collections.test_save_writer = Callable()
 	check(asked and _ledger(coin) == before, "a failed save keeps both sides")
 	if await _move("bag", coin, -1): check(_stock_pair(coin) == [0, COIN_STACK] and _lots(coin, world.warehouse.instances).max() <= COIN_STACK, "all of them go back at once: " + str(_lots(coin, world.warehouse.instances)))
+	await _wide_counts()
 	# Stacks join only up to the original limit; nothing is cut off above it.
 	for amount: int in [6000, 7000]:
 		if not await _give(POTION, amount): return
@@ -258,6 +287,19 @@ func _storage() -> void:
 	evidence["potion_lots"] = lots
 	check(_stock_pair(potion) == [0, 13000] and lots.max() <= POTION_STACK, "6,000 + 7,000 potions keep stacks within 10,000: %s" % [lots])
 	if await _move("store", potion, 500): check(_stock_pair(potion) == [500, 12500], "500 come back")
+
+## Pictures of wide counts. Label_Volume is 110 wide between − and +: ten
+## digits fit (the largest storable original stack, 국왕의 코인 1,500,000,000);
+## the sixteen digits of the save limit run over the two buttons.
+func _wide_counts() -> void:
+	for count: int in [COIN_STACK, 1500000000, VAULT.MAX_STORED]:
+		if not check(ui.try_open_storage_transfer("약탈한 금화", SOURCE.row("ItemClass", COIN), count, func(_n: int) -> void: pass, "deposit").get("handled", false), "keypad for %d" % count): return
+		var popup: RefCounted = ui.drop_confirm_popup()
+		await _hit(_popup_button(popup, "Btn_Max"), "MAX")
+		await shot("wide-%d-keypad" % count)
+		await _hit(_popup_button(popup, "Btn_Select"), "확인")
+		await shot("wide-%d-confirm" % count)
+		await _hit(_popup_button(popup, "Btn_Cancel"), "취소")
 
 func _restart(step: String) -> bool:
 	var kept: Array = [_stock_pair(coin), _stock_pair(potion), world.gold, _lots(coin, world.warehouse.instances), _lots(coin, world.item_instances)]
@@ -290,6 +332,7 @@ func _merchant() -> void:
 	if not await _give(COIN, COIN_STACK) or not await _trade_tab(window, "etc"): return
 	var uid: String = str(_ids(coin)[0])
 	world.gold = 7
+	if not await _sell_amount(window, coin, uid, -1, "", true): return
 	for amount: int in [100, 1000, 100000]:
 		var held: int = _count(coin)
 		var gold: int = world.gold
@@ -300,7 +343,10 @@ func _merchant() -> void:
 	world.gold = SALE.MAX_WALLET - left * COIN_PRICE + 1
 	world._save_game(true)
 	var before: Array = _ledger(coin)
-	if await _sell_amount(window, coin, uid, -1): check(_ledger(coin) == before and not window.last_sale.ok, "a sale over the Adena limit is refused untouched: " + str(world.hud.message_label.text))
+	if await _hit(await _bag_slot(window, _exact_bag_index(window, coin, uid)), "merchant slot over the Adena limit"):
+		await _hit(_calc_button(window.calculator, "Nd_Keypad/Btn_Max"), "최대")
+		await _hit(_calc_button(window.calculator, "Btn_Select"), "확 인")
+		check(_ledger(coin) == before and world.hud.get_node_or_null("Root/TwilightConfirmation") == null and str(world.hud.message_label.text).contains("범위 초과"), "a sale over the Adena limit is refused untouched: " + str(world.hud.message_label.text))
 	world.gold = 7
 	world._save_game(true)
 	before = _ledger(coin)

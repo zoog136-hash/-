@@ -95,6 +95,8 @@ func retrieve(item_name: String, quantity: int, specific_id: String, inventory: 
 		return fail("찾는 수량이 유효하지 않습니다")
 	if int(stacks.get(item_name,0)) < quantity:
 		return fail("창고에 아이템이 부족합니다")
+	if int(inventory.get(item_name,0)) > MAX_STORED - quantity:
+		return fail("소지 수량 한도 초과")
 	# The carried total saturates at INT64_MAX. Compare against remaining
 	# space so adding another stack cannot wrap an overweight bag.
 	if unit_weight < 0 or carried_weight < 0 or carried_weight > carrying_capacity or quantity > room(carried_weight,carrying_capacity,unit_weight):
