@@ -7973,8 +7973,8 @@ func _attempt_enhancement_timed(scroll_name: String, target_name: String) -> voi
 	if powder_amount>0:logs.append("축복의 가루 %d개를 획득했습니다" % powder_amount)
 	var note_powder: Callable=func() -> void:
 		if powder_amount<=0:return
+		# The 새 아이템 mark lives in this session only: the roll's save has all.
 		preload("res://scripts/loot/patch523_item_inventory.gd").note_committed_acquisitions(self,powder_acquisitions)
-		_request_general_save()
 	if batched or enhancement_series_quiet:
 		for line: String in logs:_after_enhancement(_tell_enhancement.bind(line))
 	# Before the bag is published below, which marks the new stack.
@@ -8027,7 +8027,7 @@ var enhancement_series_last: Dictionary={}
 const ENHANCEMENT_FAILURE_RESULTS: Array[String]=["maintain","decrease","destroy","fail"]
 ## The roll itself is already on disk with everything it changed, so no other
 ## save follows it (each roll used to write the whole file a second time in the
-## next frame). Only 축복의 가루 marks its bag row as new after that save.
+## next frame).
 func _note_enhancement_failure(result: String, _name: String, _record: Dictionary, _from_level: int, _to_level: int, _elemental: bool) -> void:
 	if result in ENHANCEMENT_FAILURE_RESULTS:enhancement_failures += 1
 
@@ -8928,7 +8928,7 @@ func _patch523_attempt_seal(item_id: String, scroll_id: String, scroll_uid: Stri
 		item_instances=staged.item_instances
 		if staged.has("consumable_state"):consumable_service.import_state(staged.consumable_state)
 	_update_hud()
-	var seal_log: String="원본 인장 강화 · %s +%d · %s" % [target_name,int(quote.level),result_type]
+	var seal_log: String={"success":"강화 성공 · +%d %s","destroy":"강화 실패(소실) · +%d %s"}.get(result_type,"강화 실패(유지) · +%d %s") % [result_level if result_type=="success" else int(quote.level),target_name]
 	var single: bool=_enhancement_batch.is_empty() and not enhancement_series_quiet
 	if not single:_after_enhancement(_tell_enhancement.bind(seal_log))
 	_note_enhancement_failure(result_type,target_name,{},int(quote.level),result_level,false)
