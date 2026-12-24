@@ -103,7 +103,8 @@ func run() -> void:
 	var start: Vector2i = FIRE - field.coordinates.origin
 	for h: int in [0,2,4,6]:
 		check(nav.can_step(start,h) and field.can_step(start,h), "pathfinder agrees at fire")
-	var wall: Vector2 = field.coordinates.to_world(Vector2(FIRE + Vector2i(5,2)))
+	check(field.walkable(field.coordinates.to_world(Vector2(FIRE + Vector2i(5,2)))), "the listed prop beside the fire (19 edges) is walked through")
+	var wall: Vector2 = field.coordinates.to_world(Vector2(FIRE + Vector2i(15,0)))
 	check(not field.walkable(wall) and world.find_world_path(world.player.global_position,wall).is_empty(), "neighbor barrier")
 	var seen := false
 	for holder in world.find_children("*","Node2D",true,false):
