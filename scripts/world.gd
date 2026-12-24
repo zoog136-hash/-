@@ -9824,6 +9824,7 @@ func _return_to_spawn() -> void:
 
 func _on_auto_toggled(enabled: bool) -> void:
 	inventory_automation.maintenance.mode_changed(enabled)
+	_auto_over_weight_since_ms = -1
 	loot_pickup.cancel()
 	hud.set_auto(enabled)
 	_auto_target_was_explicit = false

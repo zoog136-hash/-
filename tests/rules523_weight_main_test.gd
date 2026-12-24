@@ -202,6 +202,10 @@ func auto_stops() -> void:
 	check(world.player.auto_enabled, "still inside the wait")
 	world._run_auto_hunt(102500)
 	check(not world.player.auto_enabled and message() == ATTACK_TEXT, "then AUTO ends with the reason: " + message())
+	world.player.set_auto_enabled(true)
+	world._run_auto_hunt(102600)
+	check(world.player.auto_enabled, "AUTO switched on again waits its moment again")
+	world.player.set_auto_enabled(false)
 	# The bag was emptied in time: AUTO goes on and the next wait starts anew.
 	world.player.set_auto_enabled(true)
 	world._run_auto_hunt(200000)
