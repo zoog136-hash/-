@@ -41,7 +41,7 @@ func apply_status(actor: Node, kind: String, duration: float) -> bool:
 		if actor.has_method("cancel_attack"):actor.cancel_attack()
 		elif actor is TwilightMonster:actor.motion.cancel_attack()
 		if actor==world().get("player"):world().pending_attack.clear();world()._clear_skill_charge();cancel_charge()
-	actor.show_status_text("암흑 · 자체" if kind=="dark" else "동빙 · 자체")
+	actor.show_status_text("암흑" if kind=="dark" else "동빙")
 	return true
 func incoming(attacker: TwilightMonster) -> void:
 	if not enabled():return
@@ -80,8 +80,8 @@ func restore_player() -> void:
 		var time: float=float(pending_player.get(kind,0))
 		if time>0:apply_status(world().player,kind,time)
 	pending_player.clear()
-func step_seconds(source_msec: float) -> float:
-	var percent: float=float(owner.effects(int(owner.progress.level)).get("charge_time_reduction_pct",0)) if owner.active() else 0.0
+func step_seconds(source_msec: float,more_percent: float=0.0) -> float:
+	var percent: float=more_percent+(float(owner.effects(int(owner.progress.level)).get("charge_time_reduction_pct",0)) if owner.active() else 0.0)
 	if world()!=null and world().has_method("_equipped_numeric_sum"):percent+=float(world()._equipped_numeric_sum("source_card_charge_reduction_pct"))
 	# Custom reciprocal rule remains positive above100%; source min100ms.
 	if owner.settings.get("custom_combat",{}).get("charge_time_formula")=="linear_percent_with_source_minimum":return maxf(.1,source_msec/1000.0*(1.0-maxf(0.0,percent)/100.0))
@@ -93,8 +93,8 @@ func charge_view() -> Dictionary:
 		if elapsed>=total:reached=int(step.Step)
 	return {"active":not charge.is_empty(),"elapsed":elapsed,"stage":reached,"total":total}
 func start_charge() -> Dictionary:
-	if not enabled() or not owner.active():return owner.fail("charge_disabled","할파스 장착·자체 전투·활성 조건이 필요합니다")
-	if not charge.is_empty():return owner.fail("charging","이미 자체 차징 중입니다")
+	if not enabled() or not owner.active():return owner.fail("charge_disabled","할파스로 변신한 상태에서 사용할 수 있습니다")
+	if not charge.is_empty():return owner.fail("charging","이미 차징 중입니다")
 	var record: Dictionary=world().original_skills.catalog.record_for("쇼크 스턴")
 	if record.is_empty() or not world().original_skills.ready(record,true):return owner.fail("skill","습득한 쇼크 스턴의 직업·레벨·무기·MP·재사용 조건이 필요합니다")
 	var skill: Dictionary=world().original_skills.catalog.resolve(record)
@@ -104,7 +104,7 @@ func start_charge() -> Dictionary:
 	return {"ok":true}
 func release_charge() -> Dictionary:
 	var info: Dictionary=charge_view()
-	if not info.active or int(info.stage)<1:return owner.fail("charge_stage","자체 차징1단계가 필요합니다")
+	if not info.active or int(info.stage)<1:return owner.fail("charge_stage","1단계 이상 차징해야 합니다")
 	var current: Dictionary=charge.duplicate();var target: Node=current.target.get_ref()
 	if not is_instance_valid(target) or target.dead or target.life_id!=current.life or current.generation!=world().combat_generation or not owner.active():cancel_charge();return owner.fail("target","차징 대상·생명이 변경됐습니다")
 	var skill: Dictionary=current.skill.duplicate(true)
