@@ -100,10 +100,10 @@ func status_applied(service, skill: Dictionary, target: TwilightMonster) -> void
 	if execute > 0 and service.world.rng.randf() < .25 and not target.dead:
 		target.take_damage(execute + mini(100, int(float(target.max_hp - target.hp) * .06)), false, "skill_status")
 
-static func _pull(world: Node, target: TwilightMonster) -> void:
+static func _pull(world: Node, target: TwilightMonster, reach: float = 135.0, stop: float = 30.0) -> void:
 	var start: Vector2 = target.global_position
 	var toward: Vector2 = world.player.global_position
-	var landing: Vector2 = start.move_toward(toward, clampf(start.distance_to(toward) - 30.0, 0, 135))
+	var landing: Vector2 = start.move_toward(toward, clampf(start.distance_to(toward) - stop, 0, reach))
 	if not world._is_walkable_world(landing) or (world.field_map != null and not world.field_map.point_clear(landing, 4.0)): return
 	if world._has_line_of_sight_world(start, landing): target.global_position = landing
 

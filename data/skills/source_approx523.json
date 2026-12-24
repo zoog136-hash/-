@@ -23,6 +23,7 @@
   "spell_bonus_note": "SpellAttackType·UISpellSelectTypeID·CannotUseSiegeZone·SpellLevelFrom은 패시브 상시 수치에 영향이 없어 무시한다. 그 밖의 주문 보너스(하위 주문, 토글, 스킬 변환 등)가 있으면 계속 보류.",
   "receivers": {
     "DamageReduction": {"stat": "damageReduction", "unit": "Value", "scale": 1},
+    "Invulnerable": {"stat": "invulnerable", "unit": "TrueFalse", "scale": 1, "note": "임페리얼 배리어 55671. skill_service.incoming_damage가 읽는다."},
     "PVEDamageReduction": {"stat": "pveDamageReduction", "unit": "Value", "scale": 1},
     "PVPDamageReduction": {"stat": "pvpDamageReduction", "unit": "Value", "scale": 1, "note": "원본 의미(2026-12-10): PvP 대미지 감소는 AI 유저(플레이어 전투원)의 공격에만 적용한다. world._pvp_stat(pvp_damage_reduction)이 읽는다. 몬스터 공격에는 적용하지 않는다."},
     "PVPDamageReductionPercent": {"stat": "pvpDamageReductionPct", "unit": "Percentage", "scale": 0.0001, "note": "AI 유저의 공격에만 적용. world._pvp_stat(pvp_damage_reduction_pct)이 읽는다."},
@@ -525,6 +526,8 @@
       }
     }
   },
+  "keep_public_profile_note": "후속 주문·대체 주문 행(NextSpellClassID 1/1·5/1, SpellTransformID)만으로 새로 열리는 스킬 가운데 아직 공개 프로필·original_procs523이 더 많은 효과를 주는 것(엔진 A, 2026-12-24). 여기서 ID를 빼면 원본 행 경로로 열린다. 배운 대체(SpellTransformID)는 이 목록과 상관없이 적용된다.",
+  "keep_public_profile": {"lmref_06b79b4f5692974e": "쉐도우 스텝", "lmref_0c3194d7420a7cb5": "리프 어택", "lmref_baceceade9ac9560": "데스페라도(라이징)", "lmref_5ad0a5d9b15a2c3f": "트루 타겟 (마스터)", "lmref_337e26c7fd4dc51c": "쇼크 스턴(마스터)", "lmref_8f99ab805f8c4638": "그랜드 마스터: 카운터", "lmref_1dcc276df6cb4efa": "썬더 아머(아케인)", "lmref_2adf0ea0f42f617e": "썬더 마크(미스틱)", "lmref_e3759ae83efca414": "오버 차지(미스틱)", "lmref_5a981b54f9671b9d": "베놈 마스터리(데스티니)", "lmref_7589512308d91630": "아머 브레이크", "lmref_89030fe64bc819fe": "아머 브레이크 (데스티니)", "lmref_d52478b4eaae3ca7": "더블 브레이크 (데스티니)", "lmref_9368f2053631093f": "팔랑크스(레전드)", "lmref_9cae7f276b950b3d": "트리니티(에이스)", "lmref_ab66894616f753f9": "에테르 웨폰(에이스)", "lmref_c7dcc4b5602e190c": "일루전 카운터(레전드)", "lmref_d9ef9654aaf2862c": "소닉 블레이드", "lmref_dedd85c53d93c5c4": "팔랑크스(에이스)", "lmref_eda895598cfefeaf": "룬 스턴(에이스)", "lmref_0f6716fc637ac929": "셰이프 체인지", "lmref_2766d61ec233f038": "고스트 카운터(레퀴엠)", "lmref_624f29271aa2d434": "데스 브레이커", "lmref_95dda73ee68e32bf": "패러독스", "lmref_afd472b5d2824a41": "고스트 카운터 (이클립스)", "lmref_bd6c944f9db2b192": "제노사이드(레퀴엠)", "lmref_cbe6dc16cbba5463": "세인트 스톰", "lmref_e8e529f76a774db3": "저지먼트(디바인)", "lmref_096abac2369747bf": "칼립소", "lmref_114ca183187d5706": "다크 블레이드(어벤져)", "lmref_45075b09227cb1da": "다크 미러(어벤져)", "lmref_5ca5e8fc8ccf6f11": "다크 소울(어벤져)", "lmref_cb65a259671abeb2": "다크 웨이브", "lmref_208ee185093e84c2": "버닝 드라이브", "lmref_45b30c7bd4f08eb0": "스트라이크 블로우", "lmref_55d14b18db11893e": "피닉스", "lmref_8d35ed15be816721": "사이클론", "lmref_66ee12f1915f0eb5": "멀티 샷", "lmref_b2ca1ce993dfa529": "대시(트루퍼)", "lmref_3f4824ec6a090ede": "체인 플레임(임팩트)", "lmref_42430b8b7121347d": "할파스", "lmref_4460f363814d0aef": "포우 슬레이어(임팩트)", "lmref_816e9fd2e2e8a4e8": "아우라키아", "lmref_ae29874cfae91405": "드래곤 아머(임팩트)", "lmref_bdc88fea2b571fee": "팬텀 체인", "lmref_ec268d4ee2d85006": "체인 플레임"},
   "receiver_units_note": "Percentage = 원본 UIUnit Denominator 10000 (50000 → 5%). ValuePercent = 이미 % 값. 받는 피해 % 감소는 공격 종류별(receivedMelee/Ranged/MagicReductionPct)·일반(receivedReductionPct)·몬스터 전용(receivedPveReductionPct)으로 나눠 그 공격에 해당하는 것만 더한다. 합계 상한 80%는 기존 값이며 원본 MaxBonusByCharacterClass 연결(전투 감사 C)로 교체 대상이다. moveSpeedPct는 이동 속도 배수.",
   "invokes": {
     "chance_scale": 0.000001,

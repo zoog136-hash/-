@@ -32,6 +32,7 @@ func cases() -> void:
 	pictures = skills.status_pictures
 	rows()
 	listed()
+	chain_keys()
 	await controls()
 	await auras()
 	await player_states()
@@ -50,6 +51,15 @@ func rows() -> void:
 	check(sprites(PICTURES.status_rows(21)) == [15873] and sprites(PICTURES.status_rows(1002)) == [18953] and sprites(PICTURES.status_rows(2031)) == [2177], "stun, slow and silence rows")
 	check(sprites(PICTURES.status_rows(41)).is_empty(), "a tint-only state has no sprite")
 	check(PICTURES.buff_statuses(86) == [21] and PICTURES.buff_statuses(87).is_empty(), "NPC_stun names its picture, NPC_hold has none")
+
+## A follow-up chain's key: its own BuffClass first, else the skill's picture.
+func chain_keys() -> void:
+	var stun: String = "lm_43e9715d967ef3cb" # 쇼크 스턴, BuffClass 82011
+	var own: Array = sprites(pictures.debuff_rows(stun, "stun"))
+	var other: int = 53862
+	check(not own.is_empty() and sprites(pictures._key_rows("approx523:0:" + stun, "stun")) == own and sprites(pictures._key_rows(stun, "stun")) == own, "a buff without a picture shows the skill's: %s" % [own])
+	check(sprites(pictures._key_rows("approx523:%d:%s" % [other, stun], "stun")) == sprites(PICTURES.status_rows(PICTURES.buff_statuses(other)[0])), "BuffClass %d shows its own" % other)
+	check(skills._child_key(stun, {"buff_id":other}) == "approx523:%d:%s" % [other, stun], "the key skill_service writes")
 
 func live(body: Node) -> Array:
 	return body.get_children().filter(func(node: Node) -> bool: return node is PREVIEW and node._is_overlay and node._reference_overlay_parent.get("source_reference", {}).get("table") == PICTURES.ATTR and not node.is_queued_for_deletion())

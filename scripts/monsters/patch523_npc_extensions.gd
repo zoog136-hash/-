@@ -121,6 +121,18 @@ func release(actor: Node, spell: Dictionary, already_paid: bool = false) -> bool
 	last_event = {"kind":"cancel","spell":id,"removed":removed,"scope":"source-managed buffs only; source group/immunity respected"}
 	return true
 
+## A player cleanse takes the monster spells' buffs of these groups, by the
+## same rule as an original cancel spell.
+func cancel_player_groups(groups: Array) -> void:
+	if groups.is_empty(): return
+	var removed: bool = false
+	for buff_id: int in service.player_buffs.keys():
+		var source: Dictionary = service.catalog.row("BuffClass",buff_id)
+		if bool(source.get("IsImmuneToCancellation",false)) or not groups.has(int(source.get("BuffGroupID",0))): continue
+		service.player_buffs.erase(buff_id)
+		removed = true
+	if removed: service.sync_restrictions()
+
 func cancel_quest_regen(groups: Array)->int:
 	return preload("res://scripts/quests/quest_regen523.gd").cancel(service.world,groups)
 
@@ -179,13 +191,14 @@ func bind_current(attribute_id: int) -> bool:
 	own_attribute = attribute_id; own_map = str(service.world.active_map_id); own_center = service.world.player.global_position
 	return true
 
-func dispel_reference_target(actor: TwilightMonster) -> void:
+## `groups`: only those original BuffGroups (세인트 퍼니셔 61234); [] all of them.
+func dispel_reference_target(actor: TwilightMonster, groups: Array = []) -> void:
 	if not enabled or not is_instance_valid(actor) or actor.dead: return
 	var id := actor.get_instance_id()
 	if not actor_buffs.has(id): return
 	var kept: Array = actor_buffs[id].filter(func(entry: Dictionary) -> bool:
 		return int(entry.life) == actor.life_id and int(entry.generation) == service.world.combat_generation \
-			and not bool(entry.source.get("IsGood", false)))
+			and not (bool(entry.source.get("IsGood", false)) and (groups.is_empty() or groups.has(int(entry.source.get("BuffGroupID", 0))))))
 	if kept.is_empty(): actor_buffs.erase(id)
 	else: actor_buffs[id] = kept
 
