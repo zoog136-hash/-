@@ -272,6 +272,17 @@ func kills() -> void:
 	check(w.ai_users.state.alignment(PLAYER)==100,"an AI user's kill gives the player nothing")
 	await frames(2)
 
+## --abuff-shots=<absolute dir>: pictures with a display (never committed).
+func picture(name: String) -> void:
+	for arg: String in OS.get_cmdline_user_args():
+		if arg.begins_with("--abuff-shots=") and DisplayServer.get_name()!="headless":
+			await frames(6)
+			w.hud.open_buff_info("alignment")
+			await frames(30)
+			await RenderingServer.frame_post_draw
+			root.get_texture().get_image().save_png(arg.trim_prefix("--abuff-shots=").path_join(name+".png"))
+			w.hud._close_workspace()
+
 func controller_text() -> String:
 	var shown: RefCounted=w.hud.original_main_ui_controller._alignment
 	return str(shown.shown_value) if shown!=null else ""
@@ -300,6 +311,7 @@ func player_kill() -> void:
 	check(w.ai_users.state.alignment(PLAYER)==-(1000+50*int(actor.monster_level)),"the loss for a PK is as before")
 	check(w._effective_ac()==ac+2 and w.hud_publish_counts.full>full,"the PK stage applies at once (AC %d -> %d)" % [ac,w._effective_ac()])
 	check(str(w.hud.passive_buff_rows().get("alignment",{}).get("display_name","")).contains("카오틱 1단계"),"and the effect row follows")
+	await picture("chaotic_effect")
 	var info: Script=preload("res://scripts/ui/original_ui/source_main_buff_info_window.gd")
 	evidence["effect_text"]=[info._effect_description(rows.alignment),info._effect_description(w.hud.passive_buff_rows().alignment)]
 	check(str(evidence.effect_text[0]).begins_with("AC -1") and str(evidence.effect_text[1]).begins_with("AC +1") and str(evidence.effect_text[1]).contains("물약 회복량 -2%"),"버프 정보 states the applied values: "+str(evidence.effect_text))
