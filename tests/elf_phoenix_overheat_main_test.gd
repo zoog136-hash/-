@@ -479,7 +479,8 @@ func detour() -> void:
 	target = spawn(to - from)
 	if from.distance_to(to) <= 256.0:
 		check(cast(PHOENIX, target), "the dash goes round it: " + said)
-		pass_time(1.5)
+		for i: int in 80: # at its original share of the walk
+			if not fire.dancing(): pass_time(0.05)
 		check(fire.dancing(), "and arrives")
 	fire.clear()
 
