@@ -76,9 +76,11 @@ var source_523_movement_blocked: bool = false
 var source_523_spell_blocked: bool = false
 var source_523_stunned: bool = false
 var source_523_attack_blocked: bool = false
+var source_523_poisoned: bool = false
 
 func set_source_523_restrictions(flags: Dictionary) -> void:
 	source_523_spell_blocked = bool(flags.get("spell",false)); source_523_stunned = bool(flags.get("stunned",false)); source_523_attack_blocked = bool(flags.get("attack",false))
+	source_523_poisoned = bool(flags.get("poisoned",false))
 	if motion.active and (source_523_stunned or (source_523_spell_blocked and motion.attack_style == "magic") or source_523_attack_blocked): cancel_attack()
 var class_index: int = 0
 var facing: int = 0 # 0 down, 1 up, 2 left, 3 right
@@ -759,7 +761,7 @@ func _tick_poison(delta: float) -> void:
 		poison_tick_damage = 0
 
 func is_poisoned() -> bool:
-	return poison_remaining > 0.0 and poison_tick_damage > 0
+	return source_523_poisoned or (poison_remaining > 0.0 and poison_tick_damage > 0)
 
 func apply_poison(duration: float, damage: int, interval: float = 1.0) -> void:
 	var safe_duration: float = maxf(0.0, duration)
@@ -774,7 +776,9 @@ func apply_poison(duration: float, damage: int, interval: float = 1.0) -> void:
 		poison_tick_clock = minf(poison_tick_clock, safe_interval)
 	show_status_text("POISON")
 
+## Every cure ends the poison of a monster's spell too.
 func clear_poison() -> void:
+	if source_523_poisoned and get_parent() != null and get_parent().get("patch523_npc_spells") != null: get_parent().patch523_npc_spells.cleanse(["poison"])
 	poison_remaining = 0.0
 	poison_tick_clock = 0.0
 	poison_tick_damage = 0

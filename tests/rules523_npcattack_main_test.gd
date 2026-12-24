@@ -1,0 +1,388 @@
+extends SceneTree
+## Monster attacks as the original rows have them, on actual Main with the
+## original pack (2026-12-24 user decision "몬스터 공격력 원본대로해"): one
+## NpcAttack row per attack by its Prob weight, that row's dice or spell and its
+## own Range, NextAttack after it, and no local multiplier on hit or damage.
+## Before: three quarters of the monsters hit for a fixed 8 (doubled twice), at
+## the melee distance, and no monster ever cast a spell.
+const QA = preload("res://tests/qa_class_selection.gd")
+const PRESENCE = preload("res://tests/pack_presence.gd")
+const DEF = preload("res://scripts/resources/current523_definition_rows.gd")
+const ROSTER = preload("res://scripts/monsters/base508_source_roster.gd")
+const SPAWNS = preload("res://scripts/maps/current523_source_spawns.gd")
+const WARD = preload("res://scripts/loot/native_manual_scrolls523.gd")
+const STATUS = preload("res://scripts/skills/status_service.gd")
+const CELL := 58.0
+const WEREWOLF := 248
+const ZOMBIE := 280
+const ORC_ARCHER := 258
+const SKELETON_ARCHER := 282
+const DARK_ELF := 334
+const GHOUL := 285 # casts 272, 석화
+const VENOM := 92392 # 스콜피온, casts 95452, a poison
+const SANDMAN := 92302
+const SHELOB := 265
+## [npc, view, territory link]: the fixed bosses, five without a physical row.
+const FIXED := [[47734, 277482, 136562], [47744, 277472, 136572], [63981, 262251, 131021], [64852, 268442, 134152], [71684, 351404, 155534], [89102, 505382, 192332]]
+class Arena extends OriginalPlayableField:
+	var safe: bool = false
+	func walkable(_p: Vector2) -> bool: return true
+	func point_clear(_p: Vector2, _radius: float = 18.0) -> bool: return true
+	func line_clear(_a: Vector2, _b: Vector2) -> bool: return true
+	func is_safe(_p: Vector2) -> bool: return safe
+	func path(_from: Vector2, _to: Vector2) -> PackedVector2Array: return PackedVector2Array()
+var world: Node
+var land: Object
+var service
+var keys: Dictionary = {}
+var checks: int = 0
+var failures: Array[String] = []
+var evidence: Dictionary = {}
+
+func _initialize() -> void: run.call_deferred()
+
+func check(ok: bool, label: String) -> bool:
+	checks += 1
+	if not ok:
+		failures.append(label)
+		printerr("RULES523_NPCATTACK_FAIL: ", label)
+	return ok
+
+func run() -> void:
+	if PRESENCE.absent(self, "RULES523_NPCATTACK_RESULT", "original monster attacks on actual Main"): return
+	world = load("res://Main.tscn").instantiate()
+	root.add_child(world)
+	current_scene = world
+	for i: int in 6: await process_frame
+	if check(QA.enter_game(world, "기사"), "character ready"):
+		await QA.wait_for_aden_source(self, world)
+		world.save_timer = -100000
+		world.set_process(false)
+		world.player.set_physics_process(false)
+		world.field_population.set_process(false)
+		world.background_transactions_enabled = false
+		world._clear_monsters()
+		for i: int in 3: await process_frame
+		for region: Dictionary in world.field_map.data.monster_spawn:
+			var key: String = str(region.get("source_m_key", ""))
+			if key.contains(":npc:"): keys[int(key.get_slice(":npc:", 1).get_slice(":", 0))] = key
+		service = world.patch523_npc_spells
+		land = world.field_map
+		world.level = 80
+		if check(service.get("attack_rows") != null and service.host_enabled and service.extensions.enabled, "monster spells are part of play"):
+			await every_class()
+			multipliers()
+			world.field_map = Arena.new()
+			choice_and_dice()
+			ranges()
+			live_cast()
+			timed_effects()
+			poison()
+			counter_magic()
+			healing_and_haste()
+			fixed_bosses()
+			world.field_map = land
+			death_and_reload()
+	world.queue_free()
+	for i: int in 4: await process_frame
+	print("RULES523_NPCATTACK_RESULT ", JSON.stringify({"checks":checks, "failures":failures, "evidence":evidence}))
+	quit(0 if failures.is_empty() else 1)
+
+func rows(npc: int) -> Array: return DEF.related("NpcAttack", "NpcClassID", npc)
+
+func spawn(npc: int, key: String = "") -> TwilightMonster:
+	# The roster and the setup read the Land; the fight itself needs no walls.
+	var arena: Object = world.field_map
+	world.field_map = land
+	var monster: TwilightMonster = _spawn(npc, key)
+	world.field_map = arena
+	return monster
+
+func _spawn(npc: int, key: String) -> TwilightMonster:
+	var monster: TwilightMonster = world.MONSTER_SCENE.instantiate()
+	world.monsters_root.add_child(monster)
+	monster.global_position = world.player.global_position + Vector2(40, 0)
+	var found: Dictionary = ROSTER.for_spawn(key, str(land.data.map_id)) if not key.is_empty() else ROSTER.for_spawn_lookup(str(keys.get(npc, "")), str(land.data.map_id), true).record
+	if found.is_empty() or not monster.setup(found, world.player, world, null):
+		monster.free()
+		return null
+	monster.apply_hunt_balance()
+	monster.set_physics_process(false)
+	return monster
+
+## One attack from the choice to its result; {} when none started.
+func strike(monster: TwilightMonster, attack: int = -1) -> Dictionary:
+	monster.motion.active = false
+	monster.motion.released = false
+	monster.attack_cooldown = 0.0
+	if not service.try_begin(monster, true, attack): return {}
+	var used: Dictionary = service.pending[monster.get_instance_id()].duplicate()
+	monster.motion.released = true
+	service.release(monster, monster.motion.sequence)
+	monster.motion.active = false
+	return used
+
+func every_class() -> void:
+	var checked: int = 0
+	var wrong: Array = []
+	var stopped: Array = []
+	for npc: int in keys:
+		var monster: TwilightMonster = spawn(npc)
+		if monster == null: continue
+		checked += 1
+		var plan: Dictionary = service.attack_rows.plan(service, npc)
+		var hits: Array = rows(npc).filter(func(row: Dictionary) -> bool: return not bool(row.IsSpell) and (int(row.DiceCount) > 0 or int(row.DiceBonus) > 0))
+		if hits.is_empty() and plan.is_empty(): stopped.append(npc)
+		elif not service.owns_actor(monster): wrong.append(npc)
+		for i: int in plan.get("picks", []).size():
+			var kept: Dictionary = plan.picks[i]
+			var source: Dictionary = DEF.row("NpcAttack", int(kept.id))
+			if plan.weights[i] != int(source.Prob) or not is_equal_approx(kept.reach, maxi(1, int(source.Range)) * CELL): wrong.append(kept.id)
+			if not bool(source.IsSpell) and kept.dice != {"base":int(source.DiceBonus), "count":int(source.DiceCount), "spots":int(source.DiceSpots)}: wrong.append(kept.id)
+		monster.free()
+		if checked % 20 == 0: await process_frame
+	evidence["classes"] = {"checked":checked, "without_original_attack":stopped, "compile_ms":service.attack_rows.compile_usec / 1000.0}
+	check(checked > 150 and wrong.is_empty(), "every Aden class attacks with its own rows, weights, dice and ranges: %d, wrong %s" % [checked, wrong])
+	# A class without any row that can run keeps the game's basic strike.
+	for npc: int in stopped:
+		var monster: TwilightMonster = spawn(npc)
+		check(not service.owns_actor(monster) and monster.attack_power > 0, "#%d keeps the basic strike" % npc)
+		monster.free()
+
+func multipliers() -> void:
+	var wolf: TwilightMonster = spawn(WEREWOLF)
+	check(world.monster_hit_multiplier(wolf) == 1.0 and world.monster_damage_multiplier(wolf) == 1.0 and wolf.hunt_physical_roll(10) == 10 and wolf.attack_power == 8, "no multiplier on an ordinary monster")
+	check(is_equal_approx(world._monster_chance_for_accuracy(wolf, "melee", 40), world._physical_hit_chance(40, world._effective_ac(), world._avoidance_for_attack_type("melee"))), "its hit chance is the base formula")
+	check(wolf.ai_user_power() == 16, "an AI user takes the same strike as before: %d" % wolf.ai_user_power())
+	wolf.field_boss_presentation = true
+	check(world.monster_hit_multiplier(wolf) == 1.0 and world.monster_damage_multiplier(wolf) == 1.0, "nor on a boss")
+	# Hosts the game balances itself keep theirs: raid, siege guard, helpers.
+	wolf.local_power = true
+	check(world.monster_hit_multiplier(wolf) == 5.0 and world.monster_damage_multiplier(wolf) == 2.0 and wolf.hunt_physical_roll(10) == 20 and not service.owns_actor(wolf), "a raid boss keeps x5 and x2")
+	wolf.field_boss_presentation = false
+	check(world.monster_hit_multiplier(wolf) == 3.0, "a siege guard keeps x3")
+	wolf.local_power = false
+	wolf.set_meta("is_player_combatant", true)
+	check(world.monster_hit_multiplier(wolf) == 3.0 and world.monster_damage_multiplier(wolf) == 1.0, "an AI user keeps x3 on its hit chance only")
+	wolf.free()
+
+## Rows come out in the proportion of Prob and hit with their own dice.
+func choice_and_dice() -> void:
+	for npc: int in [WEREWOLF, ZOMBIE, SHELOB]:
+		var monster: TwilightMonster = spawn(npc)
+		if not check(monster != null, "#%d stands" % npc): continue
+		var plan: Dictionary = service.attack_rows.plan(service, npc)
+		service.row_rng.seed = 523
+		var seen: Dictionary = {}
+		var tries: int = 6000
+		for i: int in tries:
+			var row: Dictionary = service._pick(monster, plan)
+			seen[row.id] = int(seen.get(row.id, 0)) + 1
+		var far: Array = []
+		for i: int in plan.picks.size():
+			var expected: float = float(plan.weights[i]) / float(plan.total)
+			if absf(float(seen.get(plan.picks[i].id, 0)) / tries - expected) > 0.03: far.append([plan.picks[i].id, expected, seen.get(plan.picks[i].id, 0)])
+		check(far.is_empty(), "#%d chooses by Prob: %s" % [npc, far])
+		monster.free()
+	var wolf: TwilightMonster = spawn(WEREWOLF)
+	world.max_hp = 100000000
+	var low: Dictionary = {}
+	var high: Dictionary = {}
+	for i: int in 400:
+		world.hp = world.max_hp
+		var used: Dictionary = strike(wolf)
+		if used.is_empty(): check(false, "늑대인간 strikes"); break
+		var raw: int = int(service.last_event.get("raw", -1))
+		low[used.attack.ID] = mini(int(low.get(used.attack.ID, 1000000)), raw)
+		high[used.attack.ID] = maxi(int(high.get(used.attack.ID, 0)), raw)
+	for id: Variant in low:
+		var source: Dictionary = DEF.row("NpcAttack", int(id))
+		var least: int = int(source.DiceBonus) + int(source.DiceCount)
+		var most: int = int(source.DiceBonus) + int(source.DiceCount) * int(source.DiceSpots)
+		check(low[id] >= least and high[id] <= most and high[id] > least, "늑대인간 row %d rolls %d~%d: %d~%d" % [id, least, most, low[id], high[id]])
+	check(low.size() == 2, "both of its rows are used: %s" % [low.keys()])
+	wolf.free()
+
+func ranges() -> void:
+	for pair: Array in [[ORC_ARCHER, 8], [SKELETON_ARCHER, 9], [DARK_ELF, 9]]:
+		var archer: TwilightMonster = spawn(pair[0])
+		if not check(archer != null, "#%d stands" % pair[0]): continue
+		var plan: Dictionary = service.attack_rows.plan(service, pair[0])
+		var bow: Dictionary = plan.picks.filter(func(row: Dictionary) -> bool: return not bool(row.native) and is_equal_approx(row.reach, pair[1] * CELL))[0]
+		archer.global_position = world.player.global_position + Vector2(pair[1] * CELL - 4.0, 0)
+		service.choices[archer.get_instance_id()] = {"life":archer.life_id, "row":bow, "at":int(service._clock_msec)}
+		check(is_equal_approx(service.reach(archer, 400.0), pair[1] * CELL), "#%d stands off at its bow's range %d" % pair)
+		archer.attack_cooldown = 0.0
+		check(service.try_begin(archer, true) and service.pending[archer.get_instance_id()].attack.ID == bow.id, "#%d shoots from there" % pair[0])
+		service.clear()
+		# A row that does not reach is walked up to, never used from afar.
+		var close: Array = plan.picks.filter(func(row: Dictionary) -> bool: return row.reach < 4 * CELL)
+		service.choices[archer.get_instance_id()] = {"life":archer.life_id, "row":close[0], "at":int(service._clock_msec)}
+		archer.motion.active = false
+		check(not service.try_begin(archer, true) and service.reach(archer, 400.0) < 4 * CELL, "#%d walks up for its close row" % pair[0])
+		# A body that cannot walk takes a row that reaches.
+		archer.apply_hold(5.0)
+		check(is_equal_approx(service.reach(archer, 400.0), pair[1] * CELL), "#%d shoots when held" % pair[0])
+		archer.free()
+		service.clear()
+
+## The monster's own AI step, not the test, starts and lands the spell.
+func live_cast() -> void:
+	var zombie: TwilightMonster = spawn(ZOMBIE)
+	var plan: Dictionary = service.attack_rows.plan(service, ZOMBIE)
+	var spell: Dictionary = plan.by_id[74932]
+	zombie.aggro_remaining = 100.0
+	service.choices[zombie.get_instance_id()] = {"life":zombie.life_id, "row":spell, "at":int(service._clock_msec)}
+	world.hp = world.max_hp
+	var landed: bool = false
+	for i: int in 200:
+		world.hp = world.max_hp
+		zombie._physics_step(1.0 / 60.0)
+		if service.last_event.get("phase") == "impact": landed = int(service.last_event.spell_id) == 1572; break
+	check(landed, "좀비 casts its poison by itself: %s" % [service.last_event])
+	zombie.free()
+	service.clear()
+
+func land_status(monster: TwilightMonster, spell: int) -> bool:
+	for i: int in 200:
+		if service.apply_status(monster, spell): return true
+	return false
+
+func timed_effects() -> void:
+	var ghoul: TwilightMonster = spawn(GHOUL)
+	if not check(ghoul != null, "구울 stands"): return
+	# 석화: a first effect, then the locking one for its own 10 s.
+	check(land_status(ghoul, 272) and service.player_buffs.has(302) and not service.blocks("CannotMove"), "석화 starts with its warning effect: %s" % [service.player_buffs.keys()])
+	service.tick(float(service.player_buffs.get(302, {}).get("remaining", 0.0)) + 0.01)
+	check(service.player_buffs.has(115) and is_equal_approx(float(service.player_buffs[115].remaining), 10.0) and service.blocks("CannotMove") and service.blocks("CannotUseItem") and world.player.source_523_movement_blocked, "then holds the player for its 10 s: %s" % [service.player_buffs])
+	service.tick(10.01)
+	check(service.player_buffs.is_empty() and not world.player.source_523_movement_blocked and not world.player.source_523_attack_blocked, "and ends by itself")
+	# Ends on a cleanse, a map change, death and a load; it is never saved.
+	land_status(ghoul, 272)
+	check(STATUS.needs_cleanse(world.player, ["lapidification"]) and not STATUS.needs_cleanse(world.player, ["poison"]), "a cleanse sees its kind")
+	STATUS.cleanse(world.player, ["lapidification"])
+	check(service.player_buffs.is_empty(), "a cleanse of that kind ends it, without the lock after it")
+	service.apply_player_buff(115, 10.0, service.buff_values(115))
+	world.combat_generation += 1
+	service.tick(0.0)
+	check(service.player_buffs.is_empty() and not world.player.source_523_movement_blocked, "a map change ends it")
+	service.apply_player_buff(115, 10.0, service.buff_values(115))
+	world._clear_combat_actions()
+	check(service.player_buffs.is_empty() and not world.player.source_523_movement_blocked, "death and loading a save end it")
+	# In a safe zone nothing starts and nothing in flight lands.
+	service.clear()
+	ghoul.motion.active = false
+	ghoul.attack_cooldown = 0.0
+	check(service.try_begin(ghoul, true, 74472), "the cast begins")
+	world.field_map.safe = true
+	ghoul.motion.released = true
+	service.release(ghoul, ghoul.motion.sequence)
+	check(service.player_buffs.is_empty() and service.last_event.get("phase") == "cast", "a spell in flight does not reach a safe zone")
+	ghoul.motion.active = false
+	ghoul.attack_cooldown = 0.0
+	check(not service.try_begin(ghoul, true), "and none starts there")
+	service.apply_player_buff(115, 2.0, service.buff_values(115))
+	service.tick(2.1)
+	check(service.player_buffs.is_empty(), "one already there still runs out")
+	world.field_map.safe = false
+	# 100% resistance of that kind is an immunity (the lock carries its own).
+	service.apply_player_buff(302, 5.0, service.buff_values(302))
+	var again: int = 0
+	for i: int in 60: again += int(service.apply_status(ghoul, 272))
+	check(again == 0, "no second 석화 during the first: %d of 60" % again)
+	service.clear()
+	# The numbers a debuff names reach the player's own.
+	var before: Array = [world._effective_mr(), world._effective_ac(), world._damage_reduction_stat(), world._melee_accuracy_stat(), world._effective_move_speed_multiplier()]
+	service.apply_player_buff(115, 5.0, {"MagicResist":-20, "ArmorClassBonus":-12, "MeleeHit":-6, "MoveSpeedDecrease":300000})
+	var during: Array = [world._effective_mr(), world._effective_ac(), world._damage_reduction_stat(), world._melee_accuracy_stat(), world._effective_move_speed_multiplier()]
+	check(during[0] == before[0] - 20 and during[1] == before[1] + 12 and during[3] == before[3] - 6 and is_equal_approx(during[4], maxf(0.5, before[4] * 0.7)), "MR -20, AC +12, hit -6, 30%% slower: %s -> %s" % [before, during])
+	check(is_equal_approx(world.player.equipment_move_speed_multiplier, during[4]), "the player walks at that speed")
+	service.tick(5.1)
+	check(is_equal_approx(world.player.equipment_move_speed_multiplier, before[4]), "and at the former one afterwards")
+	ghoul.free()
+
+## The real death and the real save: no debuff outlives them, none is stored.
+func death_and_reload() -> void:
+	service.apply_player_buff(115, 600.0, service.buff_values(115))
+	check(world._save_game(true) == OK and not FileAccess.get_file_as_string(world.save_path()).contains("player_buffs"), "a debuff is not part of the save")
+	world._load_game(true)
+	world.field_population.set_process(false)
+	check(service.player_buffs.is_empty() and not world.player.source_523_movement_blocked and not world.player.source_523_attack_blocked, "loading a save starts without it")
+	service.apply_player_buff(115, 600.0, service.buff_values(115))
+	world.hp = 0
+	world._respawn_player("검증 사망")
+	check(service.player_buffs.is_empty() and not world.player.source_523_movement_blocked, "death ends it")
+
+func poison() -> void:
+	var scorpion: TwilightMonster = spawn(VENOM)
+	if not check(scorpion != null, "스콜피온 stands"): return
+	check(land_status(scorpion, 95452), "its poison lands")
+	world.hp = world.max_hp
+	service.tick(1.0)
+	service.tick(1.0)
+	check(world.hp < world.max_hp and world.player.is_poisoned(), "poison hurts every second: %d" % (world.max_hp - world.hp))
+	world.player.clear_poison()
+	check(service.player_buffs.is_empty() and not world.player.is_poisoned(), "a cure ends it")
+	scorpion.free()
+
+func counter_magic() -> void:
+	var ghoul: TwilightMonster = spawn(GHOUL)
+	ghoul.magic_accuracy = 1000 # A level 17 caster rarely gets past the MR of level 80.
+	var stopped: bool = false
+	for i: int in 40:
+		service.clear()
+		world.active_item_buffs[WARD.COUNTER_MAGIC_KEY] = {"source_counter_magic":true, "source_item_class_id":WARD.COUNTER_MAGIC, "remaining":16.0}
+		strike(ghoul, 74472)
+		if not world.active_item_buffs.has(WARD.COUNTER_MAGIC_KEY): stopped = service.player_buffs.is_empty(); break
+	check(stopped, "카운터 매직 stops a spell that deals no damage too")
+	world.active_item_buffs.erase(WARD.COUNTER_MAGIC_KEY)
+	ghoul.free()
+	service.clear()
+
+## A heal or a buff goes to the monster or its allies, never to the player.
+func healing_and_haste() -> void:
+	var healer: TwilightMonster = spawn(ZOMBIE)
+	var ally: TwilightMonster = spawn(ZOMBIE)
+	service.catalog._admit_original_actor(DEF.row("NpcClass", 71924))
+	service.catalog._admit_original_actor(DEF.row("NpcClass", 314))
+	var heal: Dictionary = service.catalog.row("SpellClass", 61894)
+	for one: TwilightMonster in [healer, ally]: one.source_523_base_max_hp = 1000000; one.hp = 500000
+	ally.hp = 1000
+	world.hp = 1000
+	check(service.extensions.handles(heal) and service.extensions.release(healer, heal, true), "a company heal runs")
+	check(world.hp == 1000 and ally.hp >= 1000 + 675 + 20 and ally.hp <= 1000 + 675 + 20 * 44 and healer.hp == 500000, "it heals the most hurt ally: %d" % ally.hp)
+	var haste: Dictionary = service.catalog.row("SpellClass", 205)
+	check(service.extensions.release(healer, haste, true) and service.player_buffs.is_empty(), "헤이스트 is not the player's")
+	check(is_equal_approx(healer.attack_speed_factor(), 1.33) and is_equal_approx(healer.source_523_speed_factor(), 1.33) and is_equal_approx(ally.attack_speed_factor(), 1.0), "the caster walks and strikes 33%% faster: %.2f" % healer.attack_speed_factor())
+	service.extensions.tick_environment(service.attack_rows.duration(205).x + 0.1)
+	check(is_equal_approx(healer.attack_speed_factor(), 1.0), "until it ends")
+	healer.free()
+	ally.free()
+
+func fixed_bosses() -> void:
+	var used: Dictionary = {}
+	for boss: Array in FIXED:
+		var actor: TwilightMonster = spawn(boss[0], SPAWNS.context_key(boss[0], boss[1], boss[2]))
+		if not check(actor != null, "fixed boss #%d stands" % boss[0]): continue
+		actor.source_host_stationary = true
+		check(service.owns_actor(actor), "fixed boss #%d uses its original attacks" % boss[0])
+		var spells: Dictionary = {}
+		for i: int in 60:
+			world.hp = world.max_hp
+			service.player_buffs.clear()
+			var action: Dictionary = strike(actor)
+			if action.is_empty(): check(false, "fixed boss #%d attacks every time" % boss[0]); break
+			spells[int(action.attack.ID)] = true
+		check(spells.size() > 1, "fixed boss #%d varies its attacks: %d" % [boss[0], spells.size()])
+		# Far away it only takes rows that reach there.
+		actor.global_position = world.player.global_position + Vector2(9.5 * CELL, 0)
+		var short: Array = []
+		for i: int in 30:
+			world.hp = world.max_hp
+			var action: Dictionary = strike(actor)
+			if not action.is_empty() and float(action.reach) < 9.5 * CELL: short.append(action.attack.ID)
+		check(short.is_empty(), "fixed boss #%d never reaches past a row's range: %s" % [boss[0], short])
+		used[boss[0]] = spells.size()
+		actor.free()
+		service.clear()
+	evidence["fixed_boss_rows_used"] = used

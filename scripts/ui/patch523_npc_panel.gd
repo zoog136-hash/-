@@ -187,7 +187,7 @@ func _ready() -> void:
 		var property: String = spec[1]
 		toggle.toggled.connect(func(value: bool) -> void:
 			if not update_extension(property,value): toggle.set_pressed_no_signal(not value))
-	var target := OptionButton.new(); target.name = "BossExt_heal_target"; target.add_item("자체 회복 대상: 플레이어 · 원문 Enemy 축"); target.add_item("자체 회복 대상: 시전자"); target.add_item("자체 회복 대상: 현재 선택 NPC"); target.select(service.extensions.heal_target); extra.add_child(target)
+	var target := OptionButton.new(); target.name = "BossExt_heal_target"; target.add_item("자체 회복 대상: 주문 대상(시전자·아군)"); target.add_item("자체 회복 대상: 시전자"); target.add_item("자체 회복 대상: 현재 선택 NPC"); target.select(service.extensions.heal_target); extra.add_child(target)
 	target.item_selected.connect(func(value: int) -> void:
 		if not update_extension("heal_target",value): target.select(service.extensions.heal_target))
 	for spec: Array in [["자체 독 간격(초)","poison_interval",.1,10,.1],["자체 문맥 반경(px)","own_radius",16,2048,16],["자체 반사 배율","reaction_scale",0,10,.1]]:

@@ -382,6 +382,7 @@ func _post_guard(post: Dictionary) -> void:
 	var guard: Node = _actor(null,{"name":"근위병","lv":int(post.level),"hp":int(npc.get("HP",1)),"atk":maxi(1,attack),"ac":int(npc.get("AC",0)),"mr":int(npc.get("MR",0)),"speed":70,"ai":{"aggressive":true}},cell_point(post.cell),RULES.GUARD_NPC)
 	if guard == null: return
 	guard.set_meta(SIDE,"guard")
+	guard.local_power = true
 	guard.home_position = guard.global_position
 	guard.player_hit.connect(world()._on_player_hit)
 	guard.died.connect(world()._on_monster_died)

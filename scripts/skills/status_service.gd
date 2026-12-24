@@ -213,14 +213,19 @@ func apply(skill: Dictionary, target: TwilightMonster, world: Node) -> bool:
 	set_modifiers(target, "status:" + str(skill.get("id", kind)), duration, skill.get("debuff", {}))
 	return true
 
-## Read the same player timers that cleanse can clear. Separate NPC spell
-## restrictions must not repeatedly consume an AUTO slot's MP.
+## A cleanse ends the player's own timers and the debuffs of monster spells
+## (patch523_npc_combat.gd player_buffs, each kept with its kind).
 const CLEANSE_TIMERS := ["stun", "hold", "fear", "silence", "poison", "bleed"]
+
+static func _monster_debuffs(player: TwilightPlayer) -> RefCounted:
+	var host: Node = player.get_parent()
+	return host.get("patch523_npc_spells") if host != null else null
 
 static func needs_cleanse(player: TwilightPlayer, kinds: Array) -> bool:
 	for kind: String in kinds:
 		if kind in CLEANSE_TIMERS and float(player.get(kind + "_remaining")) > 0.0: return true
-	return false
+	var debuffs: RefCounted = _monster_debuffs(player)
+	return debuffs != null and debuffs.has_kind(kinds)
 
 static func cleanse(player: TwilightPlayer, kinds: Array) -> void:
 	for kind: String in kinds:
@@ -228,4 +233,5 @@ static func cleanse(player: TwilightPlayer, kinds: Array) -> void:
 		if kind == "poison": player.clear_poison()
 		elif kind == "bleed": player.clear_bleed()
 		elif kind in CLEANSE_TIMERS: player.set(kind + "_remaining", 0.0)
-
+	var debuffs: RefCounted = _monster_debuffs(player)
+	if debuffs != null: debuffs.cleanse(kinds)
