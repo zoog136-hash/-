@@ -1406,9 +1406,9 @@ func _held_impact(skill: Dictionary, primary: TwilightMonster, expected_life: in
 			else:
 				_emit_fx(presentation_id(skill), "resist", target.combat_hit_position())
 				_emit_verified_source_effect(skill, "fail", target.combat_hit_position())
+				elf523.after_failed_status(skill, target)
 			if skill.has("approx_tail523"): run_chain(str(skill.id), skill.approx_tail523, target, cast_shared)
 			_open_change(skill, status_applied)
-				elf523.after_failed_status(skill, target)
 			continue
 		if skill.has("approx_child"):
 			# TWILIGHT 근사 active: the original spell (and its follow-ups) as damage/debuff.
