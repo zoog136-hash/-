@@ -60,6 +60,9 @@ func escaros() -> void:
 	var model: Dictionary = Content.models().escaros
 	if not check(model.get("ok", false) and model.artifacts.size() == 5, "five original artifacts"): return
 	world.level = 90
+	# The HP this level really has: every level-up gives 45 (_check_level_up).
+	world.max_hp += 45 * 89
+	world.hp = world.max_hp
 	world.original_population.set_process(false)
 	var first: Dictionary = model.artifacts[0]
 	var last: Dictionary = model.artifacts[-1]
