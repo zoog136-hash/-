@@ -139,7 +139,7 @@ func _confirmation() -> void:
 	var emitted: Array=[]
 	host.craft_requested.connect(func(id: String, count: int) -> void: emitted.append([id,count]))
 	check(CRAFT.confirm_craft(host,game,"r1",3),"제 작 asks through the existing confirmation")
-	check(host.asked.size()==1 and host.asked[0][0]=="제작 확인" and str(host.asked[0][1]).contains("×3"),"the confirmation names the amount")
+	check(host.asked.size()==1 and host.asked[0][0]=="제작 확인" and str(host.asked[0][1]).contains("시험 물약 6개를 제작 하시겠습니까?"),"the confirmation names the amount")
 	check(emitted==[["r1",3]],"accepting emits the existing craft request")
 	game.ok=false
 	check(not CRAFT.confirm_craft(host,game,"r1",1) and host.asked.size()==1,"a refused quote asks nothing")

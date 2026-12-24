@@ -78,7 +78,7 @@ func hunt(setup: Array) -> void:
 	var start: Vector2 = w.player.global_position
 	var last: int = -1; var t: float = 0.0; var gone: float = 0.0 if int(setup[2]) == 0 or label.begins_with("carried") else -1.0
 	var seen: Dictionary = {"평타":0,TRIPLE:0,"hits":0,"off":0,"far":0.0}
-	var notes: Dictionary = {}; var sprites: Dictionary = {}; var hps: Dictionary = {}
+	var notes: Dictionary = {}; var sprites: Dictionary = {}; var stopped: Dictionary = {}; var hps: Dictionary = {}
 	while t < float(setup[3]):
 		await process_frame
 		var d: float = root.get_process_delta_time(); t += d
@@ -98,21 +98,31 @@ func hunt(setup: Array) -> void:
 			var name: String = str(w.pending_attack.get("original_skill",{}).get("name",""))
 			seen[TRIPLE if name == TRIPLE else "평타"] += 1
 			if name == TRIPLE: continue
+			var action: Dictionary = w.pending_attack
+			# The flight writes its picture here: without the mark a shot that was
+			# stopped would count as the one before it, the first of all as 0.
+			EW_FLIGHT.last_status = {"not released":last}
 			await _flown(last)
+			if EW_FLIGHT.last_status.has("not released"):
+				var why: String = _stopped(action)
+				stopped[why] = int(stopped.get(why,0))+1
+				continue
 			var id: int = int(EW_FLIGHT.last_status.get("flight",{}).get("sprite_id",0))
+			if id != arrow_sprite: print("ELEMENTAL_AUTO_SHOT ",label," ",seen["평타"]," ",JSON.stringify(EW_FLIGHT.last_status))
 			sprites[id] = int(sprites.get(id,0))+1
 		for mob: Node in w.monsters_root.get_children():
 			if not mob is TwilightMonster: continue
 			var key: String = "%d:%s" % [mob.get_instance_id(),str(mob.life_id)]
 			if hps.has(key) and int(mob.hp) < int(hps[key]): seen.hits += 1
 			hps[key] = int(mob.hp)
-	evidence_ew[label] = {"seen":seen,"notes":notes.keys(),"sprites":sprites,"gone_at":snappedf(gone,0.1),"left":int(w.inventory.get(setup[1],0))}
+	evidence_ew[label] = {"seen":seen,"notes":notes.keys(),"sprites":sprites,"stopped":stopped,"gone_at":snappedf(gone,0.1),"left":int(w.inventory.get(setup[1],0))}
 	print("ELEMENTAL_AUTO ",label," ",JSON.stringify(evidence_ew[label]))
 	ok(gone >= 0.0,label+": the arrows are used up")
 	ok(seen["평타"] > 0,label+": normal attacks go on")
 	ok(seen[TRIPLE] > 0,label+": 트리플 애로우 goes on")
 	ok(seen.hits > 0,label+": they hit")
 	ok(sprites.size() == 1 and sprites.has(arrow_sprite),label+": normal attacks fly as 무형 화살 %s" % [sprites])
+	ok(not stopped.has("") and int(stopped.values().reduce(func(sum: int, count: int) -> int: return sum+count,0)) <= maxi(2,int(seen["평타"]*0.2)),label+": a shot leaves the bow unless the game stops it: %s" % [stopped])
 	ok(seen.off == 0,label+": AUTO stays on")
 	ok(notes.is_empty(),label+": no arrow notice %s" % [notes.keys()])
 	if label.begins_with("carried"): ok(int(w.inventory[setup[1]]) == int(setup[2]),label+": those arrows are kept")
@@ -122,6 +132,19 @@ func _flown(action: int) -> void:
 	for i: int in 60:
 		if w.pending_attack.is_empty() or int(w.pending_attack.get("id",-1)) != action: return
 		await process_frame
+
+## Why world._on_player_attack_marker let no arrow fly ("" = no reason found).
+func _stopped(action: Dictionary) -> String:
+	if w.player.is_stunned() or w.player.is_feared(): return "stunned or feared"
+	if int(action.generation) != w.combat_generation: return "moved to another place"
+	if w.player.global_position.distance_to(action.start) > 12.0: return "walked on"
+	var target: TwilightMonster = action.target.get_ref() as TwilightMonster
+	if not is_instance_valid(target) or target.dead or target.life_id != int(action.get("target_life_id",target.life_id)): return "target gone"
+	if not w._target_in_current_weapon_range(target): return "target out of range"
+	if not w._has_line_of_sight_world(w.player.global_position,target.global_position): return "target out of sight"
+	if not w.pending_attack.is_empty(): return "another action"
+	print("ELEMENTAL_AUTO_STOPPED ",{"motion":w.player.motion.state if "state" in w.player.motion else "","hp":w.hp,"kind":action.get("kind"),"held":w.player.is_held(),"silenced":w.player.is_silenced()})
+	return ""
 
 func finish() -> void:
 	print("ELEMENTAL_AUTO_RESULT ",JSON.stringify({"checks":checks_done,"evidence":evidence_ew,"failures":bad}))

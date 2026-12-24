@@ -172,11 +172,12 @@ func runtime() -> void:
 		world.queue_free(); await process_frame; return
 	world.save_timer = -100000
 	var reads_before: int = POLICY.settings_reads
-	HITCH.take_window(12)
+	HITCH.take_window()
 	var result: Dictionary = world.content523_enter_land(4, [CROSSROADS[0] - 2, CROSSROADS[1] - 2, CROSSROADS[0] + 2, CROSSROADS[1] + 2], WAIVE)
 	check(bool(result.get("ok", false)), "teleport to 용의 계곡 삼거리 (%s)" % str(result.get("reason", "")))
 	var spawn_usec: int = 0
 	var spawn_calls: int = 0
+	var counted: Array = [0, 0]
 	var frames: int = 0
 	var worst_ms: float = 0.0
 	var last: int = Time.get_ticks_usec()
@@ -187,19 +188,19 @@ func runtime() -> void:
 		if frame > 2: worst_ms = maxf(worst_ms, float(now - last) / 1000.0)
 		last = now
 		frames += 1
-		if frame % 60 == 59:
-			var window: Dictionary = HITCH.take_window(12)
-			for part: String in str(window.get("detail_top", "")).split(","):
-				if part.begins_with("spawn.total:"):
-					var values: PackedStringArray = part.trim_prefix("spawn.total:").split("*")
-					spawn_usec += int(values[0]) * 1000
-					spawn_calls += int(values[1])
+		# Every attempt, straight from the log's row: its printed top twelve
+		# dropped the attempts of seconds with other, larger work (36 of 59).
+		var row: Array = HITCH._window_details.get("spawn.total", [0, 0])
+		if int(row[1]) < int(counted[1]): counted = [0, 0] # the game's own heartbeat emptied it
+		spawn_usec += int(row[0]) - int(counted[0])
+		spawn_calls += int(row[1]) - int(counted[1])
+		counted = row.duplicate()
 	var alive: int = 0
 	for monster: Node in world.monsters_root.get_children():
 		if monster is TwilightMonster and not monster.dead: alive += 1
 	var reads: int = POLICY.settings_reads - reads_before
 	var average_ms: float = float(spawn_usec) / 1000.0 / maxf(1.0, float(spawn_calls))
-	evidence["runtime"] = {"alive": alive, "spawn_calls_per_s_sum": spawn_calls, "spawn_avg_ms": snappedf(average_ms, 0.1),
+	evidence["runtime"] = {"alive": alive, "spawn_calls": spawn_calls, "spawn_avg_ms": snappedf(average_ms, 0.1),
 		"settings_reads": reads, "worst_frame_ms": snappedf(worst_ms, 0.1), "frames": frames}
 	check(alive >= 20, "the crossroads fills its dense population (%d alive)" % alive)
 	# Attempts include frame-budget/bank deferrals; actor setups outside a

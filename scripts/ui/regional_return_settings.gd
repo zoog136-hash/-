@@ -15,7 +15,7 @@ func configure(hud: Node) -> void:
 	toggle.toggled.connect(func(value: bool) -> void: world.set_regional_return_enabled(value))
 	add_child(toggle)
 	add_child(UI.section("잊혀진 섬에서 귀환 슬롯을 지역 전용 주문서로 전환합니다. 원래 슬롯은 보존되며 전용 주문서가 없으면 사용할 수 없습니다.", 12))
-	add_child(UI.section("기존 잊혀진 섬 지도는 TWILIGHT 대응: 지역 시작 지점으로 귀환합니다.", 12))
+	add_child(UI.section("잊혀진 섬에서는 지역 시작 지점으로 귀환합니다.", 12))
 	status = UI.section("", 12)
 	status.name = "RegionalReturnStatus"
 	add_child(status)

@@ -119,6 +119,9 @@ var stop_at_hero: bool=false
 var auto_running: bool=false
 ## The opened page has been shown for AUTO_SHOW.
 var _auto_shown: bool=false
+## The mounted 자동 사용 controls (_mount_auto) of the shown page.
+var _auto_scene: Node2D
+var _auto_out: Dictionary={}
 const HERO_GRADES: Array[String]=["영웅","전설","신화","유일"]
 ## A new step makes an older pending one void.
 var _auto_step: int=0
@@ -228,6 +231,7 @@ func _locked() -> bool:
 
 func _stage() -> Dictionary:
 	_pending_faces.clear()
+	_auto_scene=null
 	var result: Dictionary=super._stage()
 	# Older scopes may lack optional controls. Try each fallback separately
 	# so a missing fusion icon does not suppress a supported retry.
@@ -242,7 +246,10 @@ func _stage() -> Dictionary:
 		if not result.get("ok",false) and not _retry_key.is_empty():
 			_retry_key=""
 			result=super._stage()
-	if is_open():_scene.z_index=Z
+	if is_open():
+		_scene.z_index=Z
+		# A run going on (its stop button) or a restaged open page.
+		_show_pack_controls()
 	return result
 
 func is_opened(index: int) -> bool:
@@ -302,24 +309,10 @@ func _spec() -> Dictionary:
 	if not _retry_key.is_empty():
 		var stock:=_remaining()
 		var enabled: bool=stock>0 and not _locked()
-		var actions: Dictionary={RETRY_BUTTON:Callable(self,"_retry").bind(_guard_id),AUTO_BUTTON:Callable(self,"_auto_start"),AUTO_STOP_BUTTON:Callable(self,"_auto_stop")}
-		var shown: Dictionary=_pack_controls()
-		for button: String in actions:
-			var on: bool=enabled or button==AUTO_STOP_BUTTON
-			spec[button]={"visible":shown[button],"displaystate":on,"activate":actions[button]}
-			for state: String in ["Normal","Disabled"]:
-				spec[button+"/"+state]={"visible":on==(state=="Normal")}
-				# UIStaticTextData_Korean BM_GACHA (the CSB's own text of
-				# Btn_Retry differs; the table is what the client shows).
-				spec[button+"/"+state+"/Label_Num"]={"role":"source_text","text":("(소지수량 %d)" if button==RETRY_BUTTON else "잔여 소지 수량 : %d개") % stock}
-		spec[OPTION]={"visible":shown[OPTION]}
-		spec[OPTION+"/Nd_Auto/Btn_Help"]={"activate":Callable(self,"_auto_help")}
-		for node: String in ["Nd_Auto","Nd_Auto_Option"]:
-			for state: String in ["On","Off"]:
-				spec[OPTION+"/%s/Btn_%s" % [node,state]]={"visible":shown[OPTION+"/%s/Btn_%s" % [node,state]],"activate":Callable(self,"_toggle_auto").bind(node)}
-			spec[OPTION+"/%s/Btn_On/Fx_CheckBox" % node]={"exclude":true}
-	else:
-		for name: String in [RETRY_BUTTON,AUTO_BUTTON,AUTO_STOP_BUTTON,OPTION]:spec[name]={"exclude":true}
+		_button_spec(spec,RETRY_BUTTON,_pack_controls()[RETRY_BUTTON],enabled,Callable(self,"_retry").bind(_guard_id),"(소지수량 %d)" % stock)
+	else:spec[RETRY_BUTTON]={"exclude":true}
+	# 자동 사용 comes with its own scene once it can be shown (_mount_auto).
+	for name: String in [AUTO_BUTTON,AUTO_STOP_BUTTON,OPTION]:spec[name]={"exclude":true}
 	if title.is_empty():spec["Nd_ButtonSet/Label_Title"]={"exclude":true}
 	else:spec["Nd_ButtonSet/Label_Title"]={"role":"source_text","text":title}
 	for name: String in ["FullFrameType_A/Fx_Img_BG_Particle","Nd_ButtonSet_Collection","Nd_Btn_Change","Fx_Screen"]:spec[name]={"exclude":true}
@@ -623,10 +616,54 @@ func _pack_controls() -> Dictionary:
 		shown[OPTION+"/%s/Btn_Off" % pair[0]]=not pair[1]
 	return shown
 
+## A pack button: UIStaticTextData_Korean BM_GACHA (the CSB's own text of
+## Btn_Retry differs; the table is what the client shows).
+func _button_spec(spec: Dictionary, button: String, shown: bool, on: bool, action: Callable, count: String) -> void:
+	spec[button]={"visible":shown,"displaystate":on,"activate":action}
+	for state: String in ["Normal","Disabled"]:
+		spec[button+"/"+state]={"visible":on==(state=="Normal")}
+		spec[button+"/"+state+"/Label_Num"]={"role":"source_text","text":count}
+
+## The 자동 사용 buttons and options of the same root, mounted over the page when
+## they are first shown (every card open, or a run going on): the result itself
+## opens without their nodes.
+func _mount_auto() -> bool:
+	if is_instance_valid(_auto_scene):return true
+	var spec: Dictionary={}
+	var previous: Variant=_stage_trees
+	_stage_trees=_window_trees()
+	for branch: Dictionary in _read_stage_tree(ROOT).get("children",[]):
+		var options: Dictionary=branch.get("options",{})
+		var branch_name: String=str(options.get("widgetOptions",options.get("nodeOptions",options)).get("name",""))
+		if branch_name!="Nd_ButtonSet":spec[branch_name]={"exclude":true}
+	for name: String in ["Label_Title","Payment","Btn_Repeat","Btn_Retry","Btn_Open","Btn_Fusion"]:spec["Nd_ButtonSet/"+name]={"exclude":true}
+	var shown: Dictionary=_pack_controls()
+	var stock:=_remaining()
+	_button_spec(spec,AUTO_BUTTON,shown[AUTO_BUTTON],stock>0 and not _locked(),Callable(self,"_auto_start"),"잔여 소지 수량 : %d개" % stock)
+	_button_spec(spec,AUTO_STOP_BUTTON,shown[AUTO_STOP_BUTTON],true,Callable(self,"_auto_stop"),"잔여 소지 수량 : %d개" % stock)
+	spec[OPTION]={"visible":shown[OPTION]}
+	spec[OPTION+"/Nd_Auto/Btn_Help"]={"activate":Callable(self,"_auto_help")}
+	for node: String in ["Nd_Auto","Nd_Auto_Option"]:
+		for state: String in ["On","Off"]:
+			spec[OPTION+"/%s/Btn_%s" % [node,state]]={"visible":shown[OPTION+"/%s/Btn_%s" % [node,state]],"activate":Callable(self,"_toggle_auto").bind(node)}
+		spec[OPTION+"/%s/Btn_On/Fx_CheckBox" % node]={"exclude":true}
+	var out: Dictionary={}
+	var built: Dictionary=_scene_of(ROOT,spec,out)
+	_stage_trees=previous
+	# An older pack without them keeps the result and its 재사용.
+	if not built.get("ok",false):return false
+	_auto_scene=built.scene
+	_auto_out=out
+	_scene.add_child(_auto_scene)
+	return true
+
 func _show_pack_controls() -> void:
 	if not is_open() or _retry_key.is_empty():return
 	var shown: Dictionary=_pack_controls()
-	for node: String in shown:_set_bound_visible(_scene,_out,node,shown[node])
+	_set_bound_visible(_scene,_out,RETRY_BUTTON,shown[RETRY_BUTTON])
+	if (shown[OPTION] or is_instance_valid(_auto_scene)) and _mount_auto():
+		for node: String in shown:
+			if node!=RETRY_BUTTON:_set_bound_visible(_auto_scene,_auto_out,node,shown[node])
 	_set_bound_visible(_scene,_out,OPEN_BUTTON,not page_open() and not auto_running)
 	if _fusion_available and page==pages()-1:_set_bound_visible(_scene,_out,FUSION_BUTTON,page_open() and _pending_faces.is_empty() and not auto_running)
 
