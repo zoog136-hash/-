@@ -14,6 +14,12 @@ var shard: String = ""
 var boots: String = ""
 var unit: int = 0
 
+class AutoHost extends Control:
+	var world: Node
+	var hud: Node
+	var selected: int = 0
+	var entries: Array = []
+
 func run() -> void:
 	root.size = Vector2i(1280, 720)
 	snapshot_user("user://")
@@ -85,12 +91,31 @@ func _exercise() -> void:
 	boots = str(world.source_item_definition(BOOTS).native_record.name)
 	unit = int(world.source_shop.buy_list_price(SHARD, 1).get("unit", 0))
 	if not await _loot(SHARD) or not await _give(SHARD, 99) or not check(_sides(shard) == [100, 100, 0, 0] and unit > 0, "100 receipted shards at %d adena: %s" % [unit, _sides(shard)]): return
+	_register_from_row()
 	evidence["boots in the older loot table"] = world.loot_catalog.by_name.has(boots)
 	await _whole_plan()
 	await _sale()
 	await _deposit()
 	await _together()
 	await _refused_write()
+
+## The sale list's row of a stack carries the receipted stack's ID; the rule
+## is made for the name, or the next pickup's stack would be left out.
+func _register_from_row() -> void:
+	var host := AutoHost.new()
+	host.world = world
+	host.hud = world.hud
+	host.entries = [{"name":shard, "instance_id":_ids(shard)[0]}]
+	var row: Control = preload("res://scripts/ui/renewal_auto_inventory.gd").new()
+	host.add_child(row)
+	root.add_child(host)
+	row.configure(host, "sell")
+	row.keep.value = 40
+	row.select_button.pressed.emit()
+	check(row.keep.editable and auto.state.sell.size() == 1 and auto.state.sell[0].id == "" and int(auto.state.sell[0].keep) == 40 and row.selected_label.text.contains("자동 대상"), "자동 대상 등록 on a dropped stack makes a rule for its name: %s %s" % [auto.state.sell, world.hud.message_label.text])
+	row.remove_button.pressed.emit()
+	check(auto.state.sell.is_empty(), "대상 해제 removes it")
+	host.queue_free()
 
 ## Gear by ID and a receipted stack in one plan.
 func _whole_plan() -> void:
