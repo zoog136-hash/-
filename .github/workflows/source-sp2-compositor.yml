@@ -16,6 +16,7 @@ on:
       - 'scripts/ui/original_ui/source_destination_copy.gd'
       - 'scripts/ui/original_ui/source_sprite_back_buffer.gd'
       - 'scripts/ui/original_ui/source_particle.gd'
+      - 'scripts/ui/original_ui/source_radial_fill.gd'
       - 'scripts/ui/original_ui/source_panel.gd'
       - 'scripts/ui/original_ui/source_text.gd'
       - 'tests/source_ui_draw_refresh_test.gd'
@@ -85,7 +86,7 @@ jobs:
               'source_sp2_compositor_test': ('SOURCE_SP2_COMPOSITOR', 152, 'render_checks'),
               'source_preview_copy_free_test': ('SOURCE_PREVIEW_COPY_FREE_RESULT', 12, 'render_checks'),
               'lobby_spine_android_blend_test': ('LOBBY_SPINE_ANDROID_BLEND', 8, 'render_checks'),
-              'source_ui_copy_policy_gl_test': ('SOURCE_UI_COPY_POLICY_GL_RESULT', 120, 'pixel_comparisons'),
+              'source_ui_copy_policy_gl_test': ('SOURCE_UI_COPY_POLICY_GL_RESULT', 210, 'pixel_comparisons'),
               'source_particle_vertex_color_gl_test': ('PARTICLE_VERTEX_COLOR_GL_RESULT', 18, 'checks'),
               'source_particle_one_item_test': ('SOURCE_PARTICLE_ONE_ITEM_RESULT', 30, 'pixel_comparisons'),
               'current523_bank_object_layers_test': ('CURRENT523_BANK_OBJECT_LAYERS_RESULT', 36, 'pixel_comparisons'),
