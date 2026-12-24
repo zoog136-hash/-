@@ -1349,15 +1349,16 @@ func _open_luckybag(bag_id: int, request: Dictionary, context: Dictionary, next:
 		var rng := RandomNumberGenerator.new()
 		rng.seed = 52338039
 		rng.state = int(next.rng_state)
-		# TWILIGHT policy: one weighted draw; retain the exact source weights.
-		var roll := rng.randi_range(1, total)
+		# TWILIGHT policy: one weighted draw; retain the exact source weights,
+		# out of 10,000,000: the unfilled part gives no random reward.
+		var roll := rng.randi_range(1, maxi(total, 10000000))
 		for entity in random_entries:
 			roll -= int(entity.Probability)
 			if roll <= 0:
 				guaranteed.append(entity)
 				break
 		next.rng_state = str(rng.state)
-	if guaranteed.is_empty():
+	if guaranteed.is_empty() and random_entries.is_empty():
 		return _failure("수령 가능한 원문 상자 보상이 없습니다.")
 	var rewards: Array = []
 	for entity in guaranteed:

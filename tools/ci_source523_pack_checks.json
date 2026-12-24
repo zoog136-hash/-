@@ -26,6 +26,9 @@
   "original_proc_warrior_main_test": {
    "reason": "투사 발동 패시브의 확률·위력·효과를 원본 행과 실제 Main에서 확인"
   },
+  "rules523_boxes_main_test": {
+   "reason": "상자의 원본 확률(빈 몫은 꽝, 월드 보스 상자의 다이아·명예 코인)과 희귀 제작 비법서·상자 12종의 드랍을 원본 행과 실제 Main의 수량·단일·AUTO 개봉으로 확인"
+  },
   "skill_original_effects_main_test": {
    "reason": "13개 직업의 스킬 효과를 원본 523 행·설명문과 실제 Main에서 한 번에 대조 (tests/skill_effects523/)"
   },
