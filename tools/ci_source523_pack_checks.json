@@ -393,6 +393,10 @@
    "args": ["--live-hotspots"],
    "reason": "Require immediate refill of real original monsters in view on the original terrain."
   },
+  "past_talking_island_main_test": {
+   "args": ["--past-island"],
+   "reason": "Require the monsters of 과거의 말하는 섬 (Land 49362, server set 1304) on the original terrain: entry, bodies, a kill and the way home."
+  },
   "field_hotspots523_test": {
    "args": ["--verify-hunt-territories"],
    "reason": "Require verified Land and Territory joins for the field hunting hotspot census."
@@ -413,7 +417,7 @@
   },
   "kent_castle_war_main_test": {
    "args": ["--kent-castle"],
-   "reason": "켄트 성 공성전 1단계(선포, 성문·서문·동문·수호탑, 면류관, 수성, 놓친 일요일, 저장)를 원본 아덴 필드의 실제 Main에서 확인한다."
+   "reason": "켄트 성 공성전(선포, 성문·서문·동문·수호탑, 면류관, 수성, 놓친 일요일, 저장, 원본 공성 창, 3분 안내)을 원본 아덴 필드의 실제 Main에서 확인한다."
   },
   "monster_without_picture_test": {
    "args": ["--without-picture"],
@@ -514,6 +518,13 @@
     "TWILIGHT_CHARACTER_REGRESSION_ISOLATED": "1"
    }
   },
+  "domination_dismantle_main_test": {
+   "timeout": 600,
+   "reason": "원본 팩과 추가 팩 a9의 분해 탭 기록이 필요하다: 실제 Main에서 터치로 지배석을 등록·분해하고, 파편 수·저장·잠긴 지배석이 남는지 본다. 자기만의 빈 프로필(ISOLATED_CHECKS)에서 돌므로 그 표시를 켠다.",
+   "env": {
+    "TWILIGHT_DISPOSABLE_DOMINATION_TEST": "1"
+   }
+  },
   "player_notice_wording_main_test": {
    "reason": "원본 묶음을 바닥에 내려놓을 때의 안내 문구를 실제 원본 아이템으로 확인한다."
   },
@@ -545,6 +556,9 @@
   },
   "original_bag_linked_actions_main_test": {
    "reason": "Needs the original UI pack and definitions: from the item card, enhance, collection, delete, recipe and skill detail open on the exact item and change nothing by themselves."
+  },
+  "alignment_hud_main_test": {
+   "reason": "The alignment icon and number are original Hud_CharInfo nodes of the complete pack; without it only the original ranges are checked."
   },
   "bless_glint_screens_main_test": {
    "reason": "The blessed glint needs the original UI, item tables and crafts: a worn accessory is blessed, one is crafted blessed, and the original 캐릭터 정보, bag and 제작 결과 of the actual Main must show and stop it."

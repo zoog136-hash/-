@@ -88,6 +88,7 @@ CHECKS = [
     ('world_tree_craft_main_test', []),
     ('save_refusal_recovers_main_test', []),
     ('field_hotspots523_test', []),
+    ('past_talking_island_main_test', []),
     ('field_hotspot_landing_main_test', []),
     ('field_hotspots523_instant_test', []),
     ('field_hotspots523_main_test', []),
@@ -973,6 +974,7 @@ CHECKS = [
     ('awakening_result_ui_pack_test', []),
     ('enchant_awakening_tap_reveal_test', []),
     ('hud_charinfo_route_test', []),
+    ('alignment_hud_main_test', []),
     ('stat_points_original_route_test', []),
     ('character_stat_page_complete_test', []),
     ('character_nickname_tab_test', []),
@@ -1014,6 +1016,7 @@ CHECKS = [
     ('combat_vfx_test', []),
     ('flight_lifecycle_test', []),
     ('original_ui_domination_inventory_test', []),
+    ('domination_dismantle_main_test', []),
     ('original_ui_orim_skill_test', []),
     ('routine523_test', []),
     ('routine523_approx_test', []),
@@ -1519,6 +1522,8 @@ ISOLATED_CHECKS = frozenset({
     'boot_loading_path_memory_main_test',
     # Changes its bakes' files and the definitions ZIP's mtime between passes.
     'loading_tables_memo_test',
+    # Requires an empty profile and reloads its own save.
+    'domination_dismantle_main_test',
     # The craft test requires an empty profile and reloads its own receipts.
     'world_tree_craft_main_test',
     'save_refusal_recovers_main_test',
@@ -1634,6 +1639,8 @@ ISOLATED_CHECKS = frozenset({
     'craft_button_reason_main_test',
     'critical_effect_undrawn_notice_test',
     'character_equipped_tap_detail_main_test',
+    # Saves and reloads on the actual Main.
+    'alignment_hud_main_test',
     # Wears, blesses, crafts, saves and reloads on the actual Main.
     'bless_glint_screens_main_test',
     'current523_bank_object_static_attributes_test',
@@ -2703,6 +2710,7 @@ def main():
                       'world_tree_craft_main_test':'WORLD_TREE_CRAFT_RESULT',
                       'save_refusal_recovers_main_test':'SAVE_REFUSAL_RESULT',
                       'field_hotspots523_test':'FIELD_HOTSPOTS_RESULT',
+                      'past_talking_island_main_test':'PAST_ISLAND_RESULT',
                       'field_hotspot_landing_main_test':'HUNT_LIVE_RESULT',
                       'field_hotspots523_instant_test':'FIELD_HOTSPOT_INSTANT_RESULT',
                       'field_hotspots523_main_test':'FIELD_HOTSPOT_MAIN_RESULT',
@@ -3594,6 +3602,7 @@ def main():
                       'awakening_result_ui_pack_test':'AWAKENING_RESULT_UI_PACK_RESULT',
                       'enchant_awakening_tap_reveal_test':'ENCHANT_AWAKENING_TAP_REVEAL_RESULT',
                       'hud_charinfo_route_test':'HUD_CHARINFO_ROUTE_RESULT',
+                      'alignment_hud_main_test':'ALIGNMENT_HUD_RESULT',
                       'stat_points_original_route_test':'STAT_POINTS_ROUTE_RESULT',
                       'character_stat_page_complete_test':'CHARACTER_STAT_PAGE_RESULT',
                       'character_nickname_tab_test':'CHARACTER_NICKNAME_TAB_RESULT',
@@ -3636,6 +3645,7 @@ def main():
                       'combat_vfx_test':'COMBAT_VFX_RESULT',
                       'flight_lifecycle_test':'FLIGHT_LIFECYCLE_RESULT',
                       'original_ui_domination_inventory_test':'ORIGINAL_UI_DOMINATION_INVENTORY_RESULT',
+                      'domination_dismantle_main_test':'DOMINATION_DISMANTLE_RESULT',
                       'original_ui_orim_skill_test':'ORIGINAL_UI_ORIM_SKILL_RESULT',
                       'routine523_test':'ROUTINE523_RESULT',
                       'archived_exact_rows523_main_test':'ARCHIVED_EXACT_ROWS523_RESULT',

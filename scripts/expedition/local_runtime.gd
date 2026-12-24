@@ -234,7 +234,7 @@ func prepare(spot_id: int, identities: Array, buff_ids: Array = []) -> Dictionar
 	result.profile = profile; result.buffs = buffs; result.entry_cost = int(result.cost)
 	result.cost = int(result.cost)+int(buffs.cost)
 	if int(world.gold) < int(result.cost): return _fail("입장비·선택 버프 아데나 부족")
-	if diamond_balance()<int(buffs.diamonds):return _fail("TWILIGHT 탐험 로컬다이아 부족 · 원본 버프 비용은10다이아입니다.").merged({"diamonds_needed":int(buffs.diamonds)})
+	if diamond_balance()<int(buffs.diamonds):return _fail("다이아가 부족합니다 (버프 비용 %d)" % int(buffs.diamonds)).merged({"diamonds_needed":int(buffs.diamonds)})
 	return result
 
 func _commit(next: Dictionary, overrides: Dictionary = {}) -> bool:
@@ -281,7 +281,7 @@ func start(spot_id: int, identities: Array, buff_ids: Array = []) -> Dictionary:
 	next.rng_state = str(rng.state); next.jobs.append(job); next.attempts[p.deck] = int(next.attempts.get(p.deck, 0))+1
 	if not _commit(next, {"gold": int(world.gold)-int(p.cost)}): return _fail(last_error)
 	world.gold -= int(p.cost); world.call_deferred("_update_hud")
-	return {"ok": true, "cost": int(p.cost), "message": "출발 완료 · 원본 수치 + TWILIGHT 추정 규칙 적용"}
+	return {"ok": true, "cost": int(p.cost), "message": "출발했습니다"}
 
 func tick(delta: float) -> void:
 	if state.jobs.is_empty() or save_blocked or busy or world == null: return
@@ -331,7 +331,7 @@ func resurrection_preview(job_id: int) -> Dictionary:
 		var dispatch: bool = int(job.deck_id) == 1
 		var adena: int = 0 if dispatch else int(job.cost)*int(job.sim.policy.resurrection_cost_multiplier_permyriad)/10000
 		var diamonds: int = 50 if dispatch else 0
-		if diamond_balance() < diamonds: return _fail("원본 파견 부활50다이아 · TWILIGHT 탐험 로컬다이아 부족").merged({"diamonds_needed":diamonds})
+		if diamond_balance() < diamonds: return _fail("다이아가 부족합니다 (부활 비용 50)").merged({"diamonds_needed":diamonds})
 		if int(world.gold) < adena: return _fail("부활 아데나 부족")
 		return {"ok":true,"dispatch":dispatch,"adena":adena,"diamonds":diamonds,"max_hp":int(job.sim.max_hp),
 			"hp":maxi(1,int(job.sim.max_hp)*int(job.sim.policy.resurrection_hp_permyriad)/10000)}
@@ -349,7 +349,7 @@ func resurrect(job_id: int) -> Dictionary:
 		next.revision = int(next.revision)+1
 		if not _commit(next, {"gold": int(world.gold)-int(offer.adena)}): return _fail(last_error)
 		world.gold -= int(offer.adena); world.call_deferred("_update_hud")
-		return {"ok": true, "message": "부활 완료 · 원본 비용50 로컬다이아" if offer.dispatch else "부활 완료 · 추정 비용 아데나 %d" % int(offer.adena)}
+		return {"ok": true, "message": "부활 완료 · 파견 다이아 50 소모" if offer.dispatch else "부활 완료 · 아데나 %d 소모" % int(offer.adena)}
 	return _fail("해당 탐험이 없습니다.")
 
 func settlement_view(job_id: int) -> Dictionary:
@@ -410,7 +410,7 @@ func claim(job_id: int, abort: bool = false) -> Dictionary:
 	next.receipts[str(job_id)] = receipt; next.revision = int(next.revision)+1
 	if not _commit(next, {"card_skill_awakening": skill.state}): return _fail(last_error)
 	world.skill_awakening.progress = skill.state; world.equipment_records_dirty = true; world.call_deferred("_update_hud")
-	return {"ok": true, "message": "중단 보상 수령 완료 · 추정 회수율%.1f%%" % (float(job.sim.policy.abort_recovery_permyriad)/100.0) if abort else "완주 보상 수령 완료", "receipt": receipt}
+	return {"ok": true, "message": "중단 보상 수령 완료 · 회수율 %.1f%%" % (float(job.sim.policy.abort_recovery_permyriad)/100.0) if abort else "완주 보상 수령 완료", "receipt": receipt}
 
 func storage_view(include_box_actions:bool=true) -> Array:
 	var result: Array = []

@@ -410,6 +410,9 @@ const CODE_EXTERNAL_TEXTURE_NODES := {
 	"UI/Mastery/Mastery_List_Weapon.csb":[3640],
 	# Original card pictures (source_main_change_window): CardSample sprites.
 	"UI/Change/Change_DetailView.csb":[38328],
+	# 용병 파견 buff icons and the pictures of the currencies they cost.
+	"UI/Change/Change_Popup_Dispatch_Set.csb":[31344,30600,26580,25836,21904,21160],
+	"UI/Change/Change_List_Explore_Buff.csb":[1436],
 	"UI/Change/Change_Card_A_Common.csb":[2256],
 	"UI/Change/Change_Card_A_Rare.csb":[2260],
 	"UI/Change/Change_Card_A_Unique.csb":[2304],
