@@ -1041,6 +1041,8 @@ func sell(amount: int, name: String, id: String, original_sale: bool) -> Diction
 		var sold: Dictionary=world.get("source_shop").call("sell_to_merchant",name,amount,id)
 		hud.show_message(Texts.original(SOLD) if sold.get("ok",false) else str(sold.get("reason","판매할 수 없습니다")))
 		if sold.get("ok",false):
+			# The client's sentence names no amount: the log keeps it.
+			hud.append_log(str(sold.get("reason","")))
 			world.call("_update_hud")
 			hud.refresh_inventory(world.get("inventory"))
 	else:world.call("_sell_shop_item",name,amount,id)

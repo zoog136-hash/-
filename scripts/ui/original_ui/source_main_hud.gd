@@ -1119,8 +1119,10 @@ func _back_system_message(text: String) -> void:
 	# Wider and taller only for a long or several-line message.
 	_message_band.scale=Vector2(maxf(1.0,(block.size.x+80.0)/600.0),maxf(1.0,(block.size.y+8.0)/30.0))
 	_message_band.position=centre-(_message_band.source_nodes[124] as Node2D).position*_message_band.scale
-	# Under the text: both stand at SYSTEM_MESSAGE_Z.
-	_coordinates.move_child(_message_band,_system_message_scene.get_index())
+	# Under the text: both stand at SYSTEM_MESSAGE_Z. A band already before the
+	# text stays; moving it to the text's place would put it over the text.
+	var at: int=_system_message_scene.get_index()
+	if _message_band.get_index()>at:_coordinates.move_child(_message_band,at)
 
 func show_collection_notice(title: String, effects: String = "", finished: Callable = Callable()) -> bool:
 	var result: Dictionary = preload("res://scripts/ui/original_ui/source_main_collection_notice.gd").mount(_pack,_coordinates,title,effects)
@@ -1356,7 +1358,7 @@ func inventory_is_topmost() -> bool:
 			after=true
 			continue
 		# Passing notices are drawn over every window and are not windows.
-		if is_same(scene,_system_message_scene) or is_same(scene,_loot_notice) or is_same(scene,_collection_notice) or (_siege_hud!=null and is_same(scene,_siege_hud.notice())):continue
+		if is_same(scene,_system_message_scene) or is_same(scene,_message_band) or is_same(scene,_loot_notice) or is_same(scene,_collection_notice) or (_siege_hud!=null and is_same(scene,_siege_hud.notice())):continue
 		if not scene is CanvasItem or scene.is_queued_for_deletion() or not (scene as CanvasItem).is_visible_in_tree():continue
 		var z: int=(scene as CanvasItem).z_index
 		if z>=CHROME_Z_LIMIT and (z>bag_z or (z==bag_z and after)):return false
