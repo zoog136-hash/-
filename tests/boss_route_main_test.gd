@@ -576,7 +576,7 @@ func ordinary_far() -> void:
 		field.path_search_limit_override=TwilightMonster.PATH_SEARCH_NODES
 		var near: bool=not field.path(from,goal).is_empty()
 		field.path_search_limit_override=-1
-		if not check(field.walkable(from) and not near and not field.path(from,goal).is_empty(),"a way past the bounded search: %s"%place): continue
+		if not check(field.walkable(from) and not near and not field.path(from,goal).is_empty(),"a way past the bounded search: %s"%[place]): continue
 		if not check(await world.prepare_map_point(goal),"the player's place is ready"): continue
 		jump(goal)
 		monster.home_position=from
