@@ -9,12 +9,13 @@ extends SceneTree
 ##  - live: each admitted former hold is learned by its own class and casts on
 ##    a monster with a visible effect (damage, debuff, status, buff, counter,
 ##    passive stat or the base skill's upgrade patch).
-## ALLOWLIST: rows that truly cannot run offline, each with its reason (empty now).
+## ALLOWLIST: rows that truly cannot run offline, each with its reason.
 const QA := preload("res://tests/qa_class_selection.gd")
 const MONSTER := preload("res://scenes/Monster.tscn")
 const RULES := preload("res://scripts/skill_rules.gd")
 const PROFILES := preload("res://scripts/skills/reference_profiles523.gd")
-const ALLOWLIST: Dictionary = {}
+const ALLOWLIST: Dictionary = {"m523:spell:17744":"클리어 샷: TargetKind 601 is a party member other than the caster; there is no party"}
+const GUNNER := preload("res://scripts/skills/gunner_spells523.gd")
 const PASSIVE_MODES: Array[String] = ["stats", "proc", "mark", "stack_attack", "stack_defense", "upgrade", "amplify", "recovery", "local_passive"]
 const LOCAL_ACTIVE_MODES: Array[String] = ["local_buff", "local_heal", "local_toggle"]
 
@@ -105,6 +106,9 @@ func passive_has_effect(record: Dictionary, res: Dictionary) -> bool:
 	if not steps.is_empty(): return steps.rows.all(func(rows: Array) -> bool: return not rows.is_empty())
 	if not res.get("source_direct523",{}).get("rows",[]).is_empty(): return true
 	if replaces_a_cast_effect(str(record.id)): return true
+	# 브레이크 샷: 배리어 / 카운터 add buff groups to what 브레이크 샷 removes.
+	var breaks: Dictionary = {GUNNER.BREAK_BARRIER:67471, GUNNER.BREAK_COUNTER:67721}
+	if breaks.has(GUNNER.spell_of(str(record.id))): return not GUNNER.numbers(int(breaks[GUNNER.spell_of(str(record.id))]), "SpellBuffGroup").is_empty()
 	if mode == "upgrade":
 		var parent: Variant = service.catalog.relations.get(str(record.id),{}).get("upgrades_from")
 		return parent != null and not service.catalog.record_for(str(parent)).is_empty()
@@ -145,7 +149,8 @@ func effect_problem(record: Dictionary) -> String:
 	match mode:
 		"attack":
 			var any: bool = int(res.get("power",0)) > 0 or int(res.get("hits",0)) > 0 or not res.get("reference_debuff",{}).is_empty() \
-				or int(res.get("reference_dot",0)) > 0 or not res.get("approx_child",{}).is_empty() or res.has("damage_dice") or res.has("source523")
+				or int(res.get("reference_dot",0)) > 0 or not res.get("approx_child",{}).is_empty() or res.has("damage_dice") or res.has("source523") \
+				or (str(res.get("gunner523","")) in ["break"] and not GUNNER.numbers(67461, "SpellBuffGroup").is_empty())
 			if not any: return "attack without damage or debuff"
 		"status":
 			if str(res.get("status","")).is_empty() and res.get("debuff",{}).is_empty(): return "status without status"
@@ -349,6 +354,7 @@ func cast_once(record: Dictionary) -> Dictionary:
 		if thp - target.hp > 0 or target.dead: out.changed.append("damage")
 		if not service.status.debuffs.get(target.get_instance_id(),{}).get("sources",{}).is_empty(): out.changed.append("debuff")
 		if target.stun_remaining > 0 or target.hold_remaining > 0 or target.fear_remaining > 0 or target.slow_remaining > 0 or target.bleed_remaining > 0 or target.silence_remaining > 0 or target.poison_remaining > 0: out.changed.append("status")
+		if service.gunner.enemies.has(target.get_instance_id()): out.changed.append("cold_or_broken_buff")
 		if target.aggro_remaining > 2.0: out.changed.append("taunt")
 	elif cast: out.changed.append("damage")
 	for key: String in before:
