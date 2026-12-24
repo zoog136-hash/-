@@ -65,6 +65,15 @@ func unsupported() -> void:
 		window.choose(key, "off" if shown == "on" else "on")
 		check(shown == WINDOW.UNSUPPORTED[key] and window.row_value(key, "on") == shown and not Prefs.has(key), key + " keeps showing what the game does")
 		check(str(world.hud.message_label.text).contains("지원하지"), key + " says why")
+	for key: String in WINDOW.UNSUPPORTED:
+		if not WINDOW.POPUPS.has(key): continue
+		world.hud.message_label.text = ""
+		window._choice_pressed(key)
+		check(window._popup.is_empty() and str(world.hud.message_label.text).contains("지원하지"), key + " opens no popup, says why")
+	# The hunt tab's party rows are the same settings: 거부, not the authored 전체.
+	for key: String in ["control/ListView_AutoControl/Panel_9", "control/ListView_AutoControl/Panel_10"]:
+		window.choose(key, "All")
+		check(window.row_value(key, "All") == "Reject" and not Prefs.has(key), key + " shows 거부")
 	check(window.slider_percent("sound/Content_0/AmbientSound") == 0 and window.slider_percent("sound/Content_1/WarningSound") == 0, "the silent sounds read 0")
 	for row: Array in [[Prefs.CHARACTER_NICKNAMES_KEY, "on"], [Prefs.TARGET_MARK_KEY, "on"], [Prefs.INVOKE_FX_KEY, "All"], [Prefs.WARN_ATTACK_KEY, "off"]]:
 		check(window.row_value(row[0], "All" if row[1] == "All" else "on") == row[1], "untouched: " + str(row))

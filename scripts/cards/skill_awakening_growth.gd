@@ -68,7 +68,6 @@ static func _material(core: Variant,card_state: Dictionary,target: Dictionary,id
 	if not _owned(owned,str(card.category),identity):return _fail("material_not_owned","보유 첫 카드는 소모할 수 없습니다")
 	var available: Dictionary=core.eligibility(identity)
 	if not available.ok:return available
-	if bool(card.source_card.get("IsNoMergeOut",false)):return _fail("material_restricted","합성 재료 사용이 제한된 카드입니다")
 	var values: Variant=spare.get(card.category,{})
 	if not values is Dictionary:return _fail("material_quantity","중복 카드 수량 형식 오류")
 	var quantity: Variant=values.get(identity,0)

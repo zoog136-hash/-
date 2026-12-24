@@ -1,5 +1,5 @@
 extends SceneTree
-const Cards = preload("res://scripts/card_draw_fusion.gd")
+const Cards = preload("res://scripts/cards/card_fusion523.gd")
 const Fusion = preload("res://scripts/ui/card_fusion_view.gd")
 var failures: Array[String] = []
 

@@ -268,6 +268,7 @@ func _production() -> void:
 		if await touch(action_area(production._scene,"_collection_pressed"),"컬렉션 이동"):
 			var item_book: RefCounted=c.feature_window("item_book")
 			ck(item_book!=null and item_book.is_open(),"컬렉션 이동 opens the product's original collection page")
+			ck(not c.production_window_is_open(),"the craft window does not stay under the collection")
 			c.close_feature_windows("")
 	h._close_workspace()
 	await frames()

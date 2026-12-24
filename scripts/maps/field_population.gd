@@ -429,6 +429,7 @@ func _prewarm_kind_drops(kinds: Array[Dictionary], catalog: Variant, at: Vector2
 			if IDLE_DROPS.append_kind(_idle_drop_queue, identity):
 				summary["queued"] = int(summary.get("queued", 0)) + 1
 			continue
+		preload("res://scripts/loot/reward_row_drops523.gd").prepare(identity)
 		var groups: Dictionary = PATCH523_DROPS.prewarm(identity, loot_catalog)
 		if PATCH523_DROPS.membership_cached(npc_id): summary.warmed += 1
 		for group: Variant in groups.values():
@@ -968,6 +969,7 @@ func _spawn_slot_measured(slot: Dictionary) -> void:
 		return
 	if not fell.is_finite() and bool(slot.get("has_spawned",false)) and region.has("respawn_on_screen") and not bool(region.respawn_on_screen) and _source_visible(p):
 		slot.remaining=3.0
+		slot.in_view_wait=true
 		return
 	var names: Array = _slot_kinds(slot)
 	var name_value: String = str(names[int(slot.index)%names.size()])
@@ -1604,6 +1606,9 @@ func _wake_slots(delta: float, refresh: bool) -> void:
 				FRAME_HITCH.detail("population.wake_spawn", search_started)
 				if not boss_slot:search_spent += Time.get_ticks_usec()-search_started
 				if slot.has("patch523_spawn_hold"): continue
+				# Its place is in view: it asks again after the same short wait.
+				# Counted as a failed search, it stayed away up to a minute more.
+				if slot.erase("in_view_wait"): continue
 				# Full/blocked regions can fail all 64–160 candidate probes. Do not
 				# repeat that costly search at every 0.4s wake until a later retry.
 				# Successful spawns and boss cooldown semantics remain unchanged.
@@ -1695,7 +1700,8 @@ func _drain_initial_spawns() -> void:
 		pending_spawn_ids.erase(int(pending.slot_id))
 		if _zone_active(pending.region):
 			_spawn_slot(pending)
-			if not is_instance_valid(pending.monster) and not pending.has("patch523_spawn_hold"):pending.remaining=maxf(_spawn_retry_delay(pending),float(pending.remaining))
+			if pending.erase("in_view_wait"):pass
+			elif not is_instance_valid(pending.monster) and not pending.has("patch523_spawn_hold"):pending.remaining=maxf(_spawn_retry_delay(pending),float(pending.remaining))
 			else:pending.spawn_failures=0
 		initial_count+=1
 

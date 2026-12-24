@@ -34,11 +34,17 @@
   "gunner_spells523_main_test": {
    "reason": "총사 523 스킬 11개의 습득·비용·확률·효과·해제를 원본 행과 실제 Main에서 확인"
   },
+  "rules523_newrules_main_test": {
+   "reason": "혈맹 레이드 S등급 토벌 상자의 지급·대기·개봉과 회상의 촛불 스탯 초기화(스탯 창·가방·저장 실패·재시작)를 원본 팩의 실제 Main에서 확인"
+  },
   "original_proc_warrior_main_test": {
    "reason": "투사 발동 패시브의 확률·위력·효과를 원본 행과 실제 Main에서 확인"
   },
   "pvp_ranking_main_test": {
    "reason": "PVP 랭킹의 순위대·버프 값·규칙 글을 원본 행과 비교하고, 실제 Main의 PVP북에서 목록·상세·도움말을 터치하고 수요일 경계 뒤 랭커 버프(AI 유저 상대 무기 치명타 포함)와 순위 100개 목록을 확인"
+  },
+  "pvp_revenge_main_test": {
+   "reason": "PVP북의 복수 이동을 실제 Main에서 터치로 확인: 확인 창, 취소, 10/20/30 다이아, 네 번째 거절, 12시간, 거절마다 비용 없음, 저장 실패, 필드에 없는 상대, 재시작"
   },
   "skill_original_effects_main_test": {
    "reason": "13개 직업의 스킬 효과를 원본 523 행·설명문과 실제 Main에서 한 번에 대조 (tests/skill_effects523/)"
@@ -48,6 +54,9 @@
   },
   "item_book_pvp_main_test": {
    "reason": "원본 523 팩이 있어야 실제 Main의 아이템 컬렉션 PvP 보상(26/12/23/22/8/8행)을 실물 등록·AI 유저 타격·재시작으로 검사합니다. 가이드 컬렉션과 연결돼도 한 번만 더해지고 몬스터 전투는 그대로인지 봅니다."
+  },
+  "rules523_collect_main_test": {
+   "reason": "아이템·카드 컬렉션 보상, PVP 대미지 증가·회피, 선공 인식 불가, PVE 전용 옵션, 유일의 증표 효과가 원본 수치대로 읽히고 예전 저장에도 적용되는지 원본 팩의 실제 Main에서 확인"
   },
   "acceleration523_potion_test": {
    "args": ["--runtime"],
@@ -118,6 +127,9 @@
   "item_use523_boxes_test": {
    "args": ["--runtime"],
    "reason": "The original-table and actual Main part runs only with --runtime; without it the check reports SKIPPED."
+  },
+  "rules523_boxes_main_test": {
+   "reason": "상자의 원본 확률(빈 몫은 꽝, 월드 보스 상자의 다이아·명예 코인)과 희귀 제작 비법서·상자 12종의 드랍을 원본 행과 실제 Main의 수량·단일·AUTO 개봉으로 확인"
   },
   "missing_original_skills_main_test": {
    "reason": "없던 원본 스킬 3개(아머 피어싱·크리티컬 크래쉬·익스플로전)의 습득·발동·이펙트를 원본 행과 실제 Main에서 확인"
@@ -270,6 +282,12 @@
   },
   "card_fusion_probability_main_test": {
    "reason": "Require the installed 523 tables, UI pack and complete UI: 합성 확률 of the card fusion window opens the original Common_Compose popup by touch at 2000x897 on actual Main for 변신, 마법인형 and 성물 and every material grade; its cards and shares are fuse()'s own draw, the reward half lists the point rewards' real weights, only rows in view are mounted and a fusion still gives a listed card."
+  },
+  "rules523_fusion_main_test": {
+   "reason": "카드 합성 결과가 원본 IsMergeOut 카드로만 나오고 모든 중복 카드가 재료로 쓰이는지, 합성 확률 창이 같은 목록을 보이는지 원본 팩의 실제 Main에서 확인"
+  },
+  "rules523_mystery_main_test": {
+   "reason": "미스터리 카드가 원본 확률(희귀·영웅 1%, 전설 2%)로 한 등급 위에 도전하고, 성공과 실패 모두 합성으로 나오는 카드만 주는지 실제 Main에서 확인"
   },
   "skill_detail_original_main_test": {
    "reason": "Require the installed 523 tables and original UI pack: 상세 보기 opens the original skill detail by touch at 2000x897 on actual Main, names the 마법 상인 for unlearned merchant books, keeps scroll, selection and quick-slot dragging, and a fixed-price class book still reaches its purchase."
@@ -774,6 +792,10 @@
   "orim_run_hud_main_test": {
    "timeout": 900,
    "reason": "오림의 흔적 진행 화면을 실제 Main에서 2000x897 터치로 확인한다: 경험치 막대·남은 시간·초상화와 HP·스킬 9칸·증표 연출·미니맵 표시, 진행 중 숨긴 HUD가 여섯 가지 끝과 불러오기 뒤에 그대로 돌아오는지, 새로고침 뒤 카드를 기다리는 동안 아무것도 움직이지 않는지. 원본 정의·UI·전체 UI 목록·그림·지도가 필요하다."
+  },
+  "orim_result_main_test": {
+   "timeout": 900,
+   "reason": "오림의 흔적이 끝난 뒤의 원본 결과 화면(행운 보상 상자, Mission_Result)과 장 잠금을 실제 Main에서 2000x897 터치로 확인한다: 보스·생존·사망·포기·30분, 닫을 때 한 번 지급, 불러오기와 저장 실패, 두 번 누르기, 일반·하드 어느 쪽으로도 열리는 다음 장, 옛 저장. 원본 정의·UI·전체 UI 목록·그림·지도가 필요하다."
   },
   "orim_return_home_main_test": {
    "reason": "오림을 숨겨진 결계의 숲과 월드 던전 대기실에서 시작해 끝낸 뒤 원래 자리로 돌아오는지 실제 Main에서 확인하므로 원본 지도와 던전 정의가 필요하다."

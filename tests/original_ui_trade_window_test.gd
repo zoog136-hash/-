@@ -284,6 +284,11 @@ func _real_pack(pack_dir: String) -> void:
 	window._editor.text="검"
 	var searched: Dictionary=window._apply_query()
 	check(searched.get("handled",false) and window.query=="검" and window.popup=="" and int(searched.filled.items)==2,"검색 applies the name and lists the matches")
+	# Right after a purchase no offer opens (AFTER_PURCHASE_MSEC).
+	window._listing_pressed("approx:40001:0")
+	check(window.popup=="" or Time.get_ticks_msec()-window._bought_at>=WINDOW.AFTER_PURCHASE_MSEC,"a quick tap after the purchase opens no other offer")
+	window._close_popup()
+	while Time.get_ticks_msec()-window._bought_at<=WINDOW.AFTER_PURCHASE_MSEC:await process_frame
 	_popups(window)
 	var reclaim: Dictionary=window._set_tab("sell")
 	check(reclaim.get("handled",false) and int(reclaim.filled.mine)==2 and not reclaim.filled.has("bag"),"existing escrow uses the authored list without the inventory grid")
