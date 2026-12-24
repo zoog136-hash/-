@@ -16,6 +16,9 @@ var _title: String
 var _title_label: Node2D
 var _body_label: Node2D
 var _action_label: Node2D
+var _action: String = "확인"
+var _refused: Callable
+var _cancel_label: Node2D
 
 ## Fixed-count original feature actions share the HUD's checked 523
 ## Common_MessageBox and its modal guard. Never retry a refused request
@@ -40,6 +43,7 @@ func configure(pack: RefCounted, design: Vector2, title: String, body: String, a
 	if not built.get("ok",false): return false
 	_scene = built.scene
 	add_child(_scene)
+	_cancel_label = _node(offsets, "Btn_Cancel").get_meta("source_button")._title
 	confirm_button = _button(offsets, "Btn_Yes")
 	cancel_button = _button(offsets, "Btn_Cancel")
 	if confirm_button == null or cancel_button == null: return false
@@ -80,7 +84,7 @@ func _node(offsets: Dictionary, suffix: String) -> Node2D:
 
 func _show_page() -> bool:
 	var title: String = _title if _pages.size() == 1 else "%s (%d/%d)" % [_title, _page+1, _pages.size()]
-	return _title_label.set_source_text(title).ok and _body_label.set_source_text(_pages[_page]).ok and _action_label.set_source_text("다음" if _page+1 < _pages.size() else "확인").ok
+	return _title_label.set_source_text(title).ok and _body_label.set_source_text(_pages[_page]).ok and _action_label.set_source_text("다음" if _page+1 < _pages.size() else _action).ok
 
 func _fit() -> void:
 	var scale_factor: float = minf(size.x/_design.x, size.y/_design.y)
@@ -93,8 +97,17 @@ func dismiss() -> void:
 	name = "CompletedConfirmation"
 	queue_free()
 
+## A question with two answers: the last page's right button reads `action`, the
+## left one `other` and calls `refused`. Escape and the back key call neither.
+func relabel(action: String, other: String, refused: Callable) -> void:
+	_action = action
+	_refused = refused
+	if is_instance_valid(_cancel_label): _cancel_label.set_source_text(other)
+	_show_page()
+
 func _cancel() -> Dictionary:
 	dismiss()
+	if _refused.is_valid(): _refused.call()
 	return {"ok":true}
 
 func _accept() -> Dictionary:

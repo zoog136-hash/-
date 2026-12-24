@@ -1,5 +1,6 @@
 extends "res://scripts/hud_v20.gd"
 const BACK_KEY = preload("res://scripts/ui/back_key.gd")
+const AUTO_SALE_QUESTION = preload("res://scripts/ui/auto_sale_question.gd")
 const FixedReview = preload("res://scripts/ui/original_ui/source_main_awakening_review.gd")
 const QuantityReview = preload("res://scripts/ui/original_ui/source_main_quantity_review.gd")
 const GRADE_COLORS = preload("res://scripts/loot/current523_item_grade.gd")
@@ -1847,6 +1848,7 @@ func open_npc_shop(npc_id: String = "") -> void:
 			if pointer_transfer != null: pointer_transfer.cancel()
 			workspace.hide()
 			_sync_screen_focus()
+			if original_main_ui_controller.store_window_is_open() and original_main_ui_controller.store_window().sells(): AUTO_SALE_QUESTION.window_opened(self)
 			return
 	# The TWILIGHT shop panel is built only when the original store window
 	# did not open (it was built and hidden on every original store visit).
@@ -2099,13 +2101,15 @@ func open_item_sell(npc_id: String="") -> void:
 	screen.configure(self)
 	transaction_view = screen
 	show_companion_bag()
+	AUTO_SALE_QUESTION.window_opened(self)
 
-func open_inventory_automation_settings(mode: String) -> void:
+func open_inventory_automation_settings(mode: String, ask: bool = true) -> void:
 	_open_window("inventory_automation","자동 정비","자동으로 보관하거나 판매할 아이템")
 	var screen := preload("res://scripts/ui/inventory_automation_settings.gd").new()
 	workspace.mount(screen)
 	screen.configure(self,mode)
 	transaction_view = screen
+	if ask: AUTO_SALE_QUESTION.window_opened(self)
 
 func open_equipment_category_settings(selector_id: int = 45011) -> void:
 	_open_window("equipment_category","장비 범주 선택","가지고 있는 장비만 · 미리 보기 후 확인")
@@ -2229,8 +2233,8 @@ func open_pvp_book() -> void:
 
 func open_schedule() -> void:
 	_open_window("auto","자동사냥","")
-	if _open_original_feature("schedule"):return
-	open_macro_info()
+	if not _open_original_feature("schedule"): open_macro_info()
+	AUTO_SALE_QUESTION.window_opened(self)
 
 func open_macro_info() -> void:
 	_open_window("auto","자동사냥","사냥 상태 · 전투와 습득")
@@ -2869,14 +2873,15 @@ func open_siege523() -> void:
 	_open_window("siege523","성 관리","")
 	if not _open_original_feature("siege"): open_ai_users()
 
-## 켄트 성 관리 (castle_panel.gd): what the castle gives its holder.
-func open_kent_castle523() -> void:
-	_open_window("kent_castle523","켄트 성","성주 혜택")
+## 성 관리 (castle_panel.gd): what a castle gives its holder.
+func open_kent_castle523(castle: int = 3) -> void:
+	_open_window("kent_castle523",{3:"켄트 성",54:"기란 성",68:"아덴 성"}[castle],"성주 혜택")
 	var scroll := ScrollContainer.new()
 	scroll.name = "KentCastleScroll"
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	workspace.mount(scroll)
 	var view := preload("res://scripts/siege523/castle_panel.gd").new()
+	view.castle = castle
 	scroll.add_child(view)
 	view.configure(self, scroll)
 
