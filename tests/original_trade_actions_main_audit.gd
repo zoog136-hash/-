@@ -60,7 +60,7 @@ func _open_trade() -> bool:
 	if not check(npc.get("placement_policy") == TOWN.PLACEMENT and "buyback" in npc.get("source523_actions", []), "placed original Aden merchant with BuyList"): return false
 	world.hud.open_npc_shop(BUYER)
 	await frames()
-	return check(ui.store_window_is_open() and ui._store_window.sells(), "starts in the authored merchant window")
+	return check(ui.store_window_is_open() and ui._store_window.sells() and await SALE_REVIEW.bag_ready(self, ui._store_window), "starts in the authored merchant window")
 
 func _open_storage() -> bool:
 	var npc: Dictionary = TOWN.record(world, KEEPER)

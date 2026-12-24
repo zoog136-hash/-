@@ -46,7 +46,7 @@ func _exercise(world: TwilightWorld) -> void:
 	var window: RefCounted = await _open(world)
 	if window == null: return
 	check(world.hud.shop_view == null and world.hud.workspace.content.get_children().filter(func(n: Node) -> bool: return not n.is_queued_for_deletion()).is_empty(),"the original store opens without building the TWILIGHT shop panel")
-	check(window._tab == "all" and not window.bag_rows().is_empty(),"the original All category is open from the start")
+	check(await preload("res://tests/shop_purchase523_test.gd").bag_ready(self,window) and window._tab == "all" and not window.bag_rows().is_empty(),"the original All category opens by itself")
 	var lines: int = window._bag_line_count()
 	var bag: RefCounted = window._bag
 	check(lines > STORE.BAG_FIRST_LINES * 2,"the bag needs more lines than are built at first: %d" % lines)

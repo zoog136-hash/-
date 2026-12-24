@@ -49,7 +49,7 @@ func open_store() -> void:
 	await frames()
 	var store: Object=window()
 	if store!=null and store.is_open():
-		check(store._tab=="all","the original All category is open from the start")
+		check(await preload("res://tests/shop_purchase523_test.gd").bag_ready(self,store) and store._tab=="all","the original All category opens by itself")
 		print("SHOP_LIST_BENCH ",JSON.stringify({"pack":true,"open_us":opened,"work":store.line_stats}))
 	if store!=null and store.is_open():
 		# The bag paints its icons in per-frame time slices (BAG_ICON_US); a

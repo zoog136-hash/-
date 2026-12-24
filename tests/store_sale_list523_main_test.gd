@@ -57,8 +57,16 @@ func _open(npc: String, label: String) -> bool:
 	var started: int = Time.get_ticks_usec()
 	world.hud.open_npc_shop(npc)
 	metrics["open_us " + label] = Time.get_ticks_usec() - started
-	await frames(12)
 	store = ui._store_window
+	metrics["frames to the bag " + label] = 0
+	var longest: int = 0
+	while store != null and store._loading and int(metrics["frames to the bag " + label]) < 600:
+		metrics["frames to the bag " + label] += 1
+		started = Time.get_ticks_usec()
+		await process_frame
+		longest = maxi(longest, Time.get_ticks_usec() - started)
+	metrics["longest_us " + label] = longest
+	await frames(12)
 	return check(not npc.is_empty() and store != null and store.is_open(), label + " opens: " + ("" if store == null or store.is_open() else str(store.last_result).left(400)))
 
 func _tap_item(item: String, id: String = "") -> void:

@@ -77,6 +77,14 @@ const BAG_FIRST_LINES: int=8
 var _shown_first: int=-1
 var _shown_end: int=-1
 var _bag_revision: int=-1
+const OPEN_US:=8000
+const OPEN_LINES: int=2
+## The 전체 tab of a store just opened is still being filled.
+var _loading:=false
+## {rows, next}: the bag rows whose sale the merchant has still to be asked.
+var _opening: Dictionary={}
+## Bag lines shown so far while the tab fills (0: no limit).
+var _line_cap: int=0
 const BAG_ICON_US:=1500
 var _icon_frame: int=-1
 var _icons_pending:=false
@@ -145,8 +153,11 @@ func open(parent: Node, npc_id: String) -> Dictionary:
 	npc_class=int(npc.get("source523_earth_object_class_id",0))
 	npc_name=str(npc.get("name",""))
 	_npc_buyback="buyback" in npc.get("source523_actions",[])
-	# Store_Inventory is authored with Btn_All_On.
-	_tab="all"
+	# Store_Inventory is authored with Btn_All_On. Its grid fills over the next
+	# frames (_open_bag): with 300 kinds the first opening took 160 ms more.
+	_tab=""
+	_opening={}
+	_loading=true
 	if Time.get_ticks_msec()-_sellable_since>600000:
 		_sellable.clear()
 		_sellable_since=Time.get_ticks_msec()
@@ -172,6 +183,9 @@ func close() -> void:
 	_icons_pending=false
 	order.reset()
 	sell_list.reset()
+	_loading=false
+	_line_cap=0
+	_opening={}
 	_manual=false
 	_catalog_rows=[]
 	weight_max.reset()
@@ -469,7 +483,7 @@ func _stage(filter_only: bool=false) -> Dictionary:
 	for name: String in OTHER:spec[name]={"exclude":true}
 	spec["Nd_TopMenu/Btn_Close"]={"activate":Callable(self,"_close_requested")}
 	for tab_name: String in TAB_NODES:
-		var on: bool=_tab==tab_name
+		var on: bool=_tab==tab_name or _loading and _tab.is_empty() and tab_name=="all"
 		spec[P_BAG+"Tab/"+TAB_NODES[tab_name]+"_On"]={"visible":on}
 		spec[P_BAG+"Tab/"+TAB_NODES[tab_name]+"_Off"]={"visible":not on,"activate":Callable(self,"_set_tab").bind(tab_name)}
 	spec[P_BAG+"Nd_Number/Label_Count"]={"role":"source_text","text":_slot_text(world)}
@@ -681,13 +695,44 @@ func _reveal() -> void:
 		var tree: SceneTree=Engine.get_main_loop() as SceneTree
 		if tree!=null and tree.process_frame.is_connected(_reveal):tree.process_frame.disconnect(_reveal)
 		return
-	if not _tab.is_empty():
+	if _loading:_open_bag()
+	elif not _tab.is_empty():
 		var owner: Node=_bag_world.get_ref() if _bag_world!=null else null
 		if owner!=null and owner.ownership_revision!=_bag_revision and not calculator.is_open():
 			_refresh_grid(owner)
 		else:_ensure_bag_lines()
 		if _icons_pending:_paint_bag_icons()
 	_ensure_goods_rows()
+
+## One frame's share of filling the 전체 tab: first the merchant's answers for
+## the bag (kept in _sellable), then a few lines of the grid at a time.
+func _open_bag() -> void:
+	var world: Node=_bag_world.get_ref() if _bag_world!=null else null
+	if world==null or calculator.is_open():return
+	if _tab.is_empty():
+		if sells():
+			if _opening.is_empty():_opening={"rows":rows_of(world.get("inventory"),world.get("item_instances"),world),"next":0}
+			var until: int=Time.get_ticks_usec()+OPEN_US
+			while int(_opening.next)<_opening.rows.size():
+				var first: int=_opening.next
+				_opening.next=mini(first+SET_SLOTS.size()*2,_opening.rows.size())
+				_prime_rows(world,_opening.rows,first,_opening.next,true)
+				for at: int in range(first,int(_opening.next)):
+					var row: Dictionary=_opening.rows[at]
+					var held: Dictionary=world.item_instances.get(str(row.instance_id),{})
+					if str(row.instance_id).is_empty() or not held.is_empty():_buys(world,row)
+				if Time.get_ticks_usec()>=until:return
+		_line_cap=OPEN_LINES
+		_tab="all"
+		_refresh_grid(world)
+	elif world.ownership_revision!=_bag_revision:_refresh_grid(world)
+	else:
+		_line_cap+=OPEN_LINES
+		_ensure_bag_lines()
+	if _line_cap>=mini(_bag_line_count(),BAG_FIRST_LINES):
+		_line_cap=0
+		_loading=false
+		_opening={}
 
 ## Keep the original Store_All and its goods list mounted on tab changes.
 ## Rebind only the visible bag lines. A touched row is quoted again on sale.
@@ -742,6 +787,7 @@ func _ensure_bag_lines() -> Dictionary:
 	var scrolled: float=maxf(0.0,_bag.top-(content as Node2D).position.y)
 	var first: int=maxi(0,floori(scrolled/Storage.ROW_PITCH)-1)
 	var end: int=mini(_bag_line_count(),BAG_FIRST_LINES+ceili(scrolled/Storage.ROW_PITCH))
+	if _line_cap>0:end=maxi(first,mini(end,_line_cap))
 	if first==_shown_first and end==_shown_end:return {"ok":true,"pictures":0}
 	var world: Object=_bag_world.get_ref() if _bag_world!=null else null
 	if world==null:return {"ok":true,"pictures":0}
@@ -1365,6 +1411,8 @@ func _set_tab(tab_name: String) -> Dictionary:
 	if not TAB_NODES.has(tab_name):return _fail("source_store_unknown_tab")
 	if not is_open() or _bag_world==null or _bag_world.get_ref()==null:return _fail("source_store_window_host_unavailable")
 	_sale_ticket+=1
+	_loading=false
+	_line_cap=0
 	_tab=tab_name
 	_bag.content.position.y=_bag.top
 	return _refresh_grid(_bag_world.get_ref())

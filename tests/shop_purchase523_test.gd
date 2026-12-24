@@ -469,6 +469,14 @@ static func confirm_sale(tree: SceneTree, hud: Node, accept: bool = true) -> boo
 		await _press(tree, dialog.confirm_button if accept else dialog.cancel_button)
 	return asked
 
+## The bag of a store just opened fills over a few frames.
+static func bag_ready(tree: SceneTree, store: Variant) -> bool:
+	for turn: int in 600:
+		if store == null or not store.is_open(): return false
+		if not store._loading: return true
+		await tree.process_frame
+	return false
+
 static func _press(tree: SceneTree, button: Control) -> void:
 	var point: Vector2 = button.get_global_transform_with_canvas() * (button.size * 0.5)
 	for down: bool in [true,false]:
