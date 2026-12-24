@@ -5,6 +5,7 @@ const MEMORY_PRESSURE = preload("res://scripts/boot/memory_pressure.gd")
 const REPORT := preload("res://scripts/boot/performance_report_session.gd")
 const FRAME_HITCH := preload("res://scripts/boot/frame_hitch_log.gd")
 const BANDS := preload("res://scripts/boot/frame_hitch_bands.gd")
+const DRAWS := preload("res://scripts/boot/frame_hitch_draws.gd")
 const BOOT_LOG := preload("res://scripts/boot/boot_progress_log.gd")
 const DEFINITIONS := preload("res://scripts/resources/current523_definition_rows.gd")
 const SP2_ASSETS := preload("res://scripts/resources/reference_sp2_asset_service.gd")
@@ -113,6 +114,7 @@ func _process(_delta: float) -> void:
 	var host: Node = get_parent()
 	var map_id: String = str(host.get("active_map_id")) if host != null else ""
 	var previous_frame_usec: int = FRAME_HITCH._last_frame
+	DRAWS.close_frame(host)
 	BANDS.close_frame()
 	FRAME_HITCH.frame(map_id)
 	if previous_frame_usec > 0:

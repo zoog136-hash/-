@@ -57,6 +57,8 @@ class FakeTravel extends RefCounted:
 	var runtime:=FakeGrowthRuntime.new()
 	var list: Array=[{"name":"용의 계곡 입구","map_id":"m1"},{"name":"사냥터","map_id":"m2"}]
 	var calls: Array=[]
+	func remember_refusal() -> String:
+		return "장소 기억이 불가능한 지역입니다."
 	func marks() -> Array:
 		return list.duplicate(true)
 	func quote(index: int, source: Dictionary, origin: String, revision: int) -> Dictionary:
@@ -148,6 +150,10 @@ func _run() -> void:
 	check(not window._rename().get("ok",true),"이름 변경 needs a selection")
 	window.selected=0
 	check(window._rename().get("rename_index",-1)==0 and travel.calls[-1]==["open_native","scroll",0],"이름 변경 opens the existing page on the selected mark: "+str(travel.calls[-1]))
+	# 기억 (the minimap icon, 편집 without a teleport source).
+	check(WINDOW.ask_remember(host.hud,travel) and host.hud.messages[-1]=="장소 기억이 불가능한 지역입니다." and not host.hud.has_node("Root"),"a place that cannot be remembered says so before any name is asked")
+	var place: Callable=WINDOW.NameInput.top_for
+	check(place.call(720.0,250.0,0.0)==235.0 and place.call(720.0,250.0,390.0)==40.0 and place.call(720.0,250.0,600.0)==0.0,"the name box stands above the phone's keyboard")
 	var growth: String=FileAccess.get_file_as_string("res://scripts/growth/symbol_travel.gd")
 	var renewal: String=FileAccess.get_file_as_string("res://scripts/ui/renewal_hud.gd")
 	check(growth.contains("open_memory_places") and growth.contains("func open_native") and renewal.contains("_open_original_feature(\"memory_places\",[source])"),"growth.travel.open tries the original window first")
