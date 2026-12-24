@@ -7,6 +7,8 @@ func result_marker() -> String:return "MARKET_REVIEW_RESULT"
 func pack_part_ran(source: String) -> bool:return not source.is_empty()
 func pack_part() -> String:return "523 original shop purchase"
 const Result=preload("res://scripts/ui/original_ui/source_market_purchase_result.gd")
+## 110142 is the eighth of its tab; 1471 before it is not listed (2026-12-24).
+const BOX_CARD: int = 6
 func fallback() -> void:
 	ck(Result.record("res://project.godot").is_empty(),"missing original record")
 	var item: Dictionary={"unit_id":4,"class_id":549,"amount":10}
@@ -29,7 +31,7 @@ func exact(_source: String) -> void:
 	view=controller._shop_window
 	if not ck(view!=null and view.is_open(),"original shop"):return
 	var id:=110142
-	if not ck(view.products.size()>7 and view.products[7].id==id,"original shop order"):return
+	if not ck(view.products.size()>BOX_CARD and view.products[BOX_CARD].id==id,"original shop order"):return
 	var quote: Dictionary=w.source_shop.quote(id,2)
 	if not ck(quote.ok and int(quote.payment.amount)==900000 and quote.payment_binding.gold,"in-game currency only"):return
 	var goods: Dictionary=quote.goods[0]
@@ -75,7 +77,7 @@ func exact(_source: String) -> void:
 	ck(view.is_open() and not h.has_node("Root/TwilightConfirmation"),"no replay on reopen")
 
 func order(mode: String) -> bool:
-	var point:=ShopQA.button_point(ShopQA.routable_button(view._cards[7]))
+	var point:=ShopQA.button_point(ShopQA.routable_button(view._cards[BOX_CARD]))
 	if not ck(point.is_finite() and root.get_visible_rect().has_point(point),"visible buy button"):return false
 	for pressed: bool in [true,false]:
 		var event:=InputEventScreenTouch.new()
@@ -90,6 +92,7 @@ func order(mode: String) -> bool:
 	if mode=="missing":OS.set_environment("TWILIGHT_SOURCE523_UI_ICONS","user://missing/selection.json")
 	if mode=="failure":w.equipment_collections.test_save_writer=func(_p: String,_v: Dictionary)->Error:return ERR_CANT_CREATE
 	var ok:=await tap(popup_button(view.calculator,"Btn_Cancel" if mode=="cancel" else "Btn_Select"),mode)
+	if mode!="cancel":ck(await ShopQA.confirm_sale(self,h),"asked once more "+mode)
 	if mode=="missing":OS.set_environment("TWILIGHT_SOURCE523_UI_ICONS",original)
 	w.equipment_collections.test_save_writer=Callable()
 	await frames()
