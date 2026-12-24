@@ -134,7 +134,7 @@ func refresh() -> void:
 ## 켄트 성 공성전 (scripts/siege523/castle_war.gd): declaration, course and travel.
 func _castle_section() -> void:
 	for war: RefCounted in service().wars:_castle(war,"" if war.castle==3 else "_%d"%war.castle)
-	_label("선포(일 19:00~20:00) → 성문 파괴(기란·아덴은 외성문과 내성문) → 아덴은 석상 4개 → 수호탑 파괴 → 변신을 풀고 면류관 획득 → 20분 수호. 성을 가진 쪽이 그대로 30분을 지키면 수성입니다. 성문과 탑은 한 번 맞을 때마다 HP가 1씩 줄어듭니다.",body,12,UI.MUTED)
+	_label("선포(일 19:00~20:00) → 성문 파괴(기란·아덴은 외성문과 내성문) → 아덴은 석상 4개 → 수호탑 파괴 → 변신을 풀고 면류관 획득 → 20분 수호. 성을 가진 쪽이 그대로 30분을 지키면 수성입니다. 성문과 탑은 한 번 맞을 때마다 HP가 1씩(아덴 성은 4씩) 줄어듭니다.",body,12,UI.MUTED)
 
 func _castle(war: RefCounted, tag: String) -> void:
 	var now: Dictionary=war.status()

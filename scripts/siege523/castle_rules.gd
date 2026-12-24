@@ -22,6 +22,10 @@ const PLACE_NAMES: Dictionary = {"left":"좌측","center":"중앙","right":"우�
 ## seals: what must also fall before the tower can be struck. wards: for each
 ## wall the cells behind it (켄트 성: everything east of its 성문). front: for each
 ## gate the cell it is reached from, seen from the gate.
+## hit: what a landed hit takes (TWILIGHT, siege_object.gd). 아덴 성's own HP, 3200
+## + 8000 + 4x800 + 1200 on the way to the crown, is for the clans of all servers:
+## at the measured 5 hits a second of a player with four AI users 1 a hit is the
+## whole 50 minutes; with 4 it is about as long as 기란 성.
 ## every_weeks / week: which Sundays (week 0: 1970-01-04). The original's own help
 ## (Siege_Popup_HelpBox): 기란 성 every other week in turn with 켄트 성, 아덴 성
 ## every five weeks; which weeks is TWILIGHT's. start: second of the day.
@@ -33,14 +37,14 @@ const PLACE_NAMES: Dictionary = {"left":"좌측","center":"중앙","right":"우�
 ## seal_buffs: seal -> BuffClass of the side that broke it, for that siege; the
 ## four are one original buff group, so one of them counts.
 const OWN_GROUND_WAIVE: Array = ["SiegeItemDrop","SiegeItemDropGrade3","SiegeItemDropGrade4","SiegeItemDropGrade5","SiegeItemDropGrade6","SiegeItemDropGrade7","RemoveBuffOnLeave","PccheckLog"]
-const CASTLES: Dictionary = {KENT:{"key":"kent_castle","land":4,"inner":22803,"own_ground":false,
+const CASTLES: Dictionary = {KENT:{"key":"kent_castle","land":4,"inner":22803,"own_ground":false,"hit":1,
 	"kinds":{13:"main",23:"west",33:"east",3:"tower",43:"flag"},
 	"titles":{"main":"성문","west":"서문","east":"동문","tower":"수호탑"},
 	"layers":[["main","west","east"]],"seals":[],"wards":[[Rect2i(33111,0,1000000,1000000)]],
 	"front":{"main":Vector2i(-1,0),"west":Vector2i(-1,0),"east":Vector2i(-1,0)},"guard_npc":17213,
 	"every_weeks":2,"week":1,"start":START_SECOND,
 	"owner_free":false,"needs_castle":0,"entry_waive":[],"death_exempt":true,"seal_buffs":{},"mark":157974},
-	GIRAN:{"key":"giran_castle","land":45194,"inner":45204,"own_ground":true,
+	GIRAN:{"key":"giran_castle","land":45194,"inner":45204,"own_ground":true,"hit":1,
 	"kinds":{81:"left",13:"right",23:"side_left",33:"side_right",64:"inner",3:"tower"},
 	"titles":{"left":"외성문(좌)","right":"외성문(우)","side_left":"쪽문(좌)","side_right":"쪽문(우)","inner":"내성문","tower":"수호탑"},
 	"layers":[["left","right","side_left","side_right"],["inner"]],"seals":[],
@@ -48,7 +52,7 @@ const CASTLES: Dictionary = {KENT:{"key":"kent_castle","land":4,"inner":22803,"o
 	"front":{"left":Vector2i(-2,0),"right":Vector2i(0,1),"side_left":Vector2i(0,1),"side_right":Vector2i(0,1),"inner":Vector2i(0,2)},"guard_npc":0,
 	"every_weeks":2,"week":0,"start":START_SECOND,
 	"owner_free":true,"needs_castle":0,"entry_waive":OWN_GROUND_WAIVE,"death_exempt":true,"seal_buffs":{},"mark":181304},
-	ADEN:{"key":"aden_castle","land":49128,"inner":47311,"own_ground":true,
+	ADEN:{"key":"aden_castle","land":49128,"inner":47311,"own_ground":true,"hit":4,
 	"kinds":{13:"outer",64:"inner_right",178:"inner_left",148:["atun","jow","gillian","crister"],3:"tower"},
 	"titles":{"outer":"외성문","inner_right":"내성문(우)","inner_left":"내성문(좌)","atun":"아툰의 석상","jow":"조우의 석상","gillian":"질리언의 석상","crister":"크리스터의 석상","tower":"수호탑"},
 	"layers":[["outer"],["inner_right","inner_left"]],"seals":["atun","jow","gillian","crister"],

@@ -180,7 +180,15 @@ func siege(war: RefCounted,start: int) -> void:
 	check(war.plan.layers[1].has(war._objective(outside).siege_kind),"%s: then an inner one"%title)
 	route(war,war.plan.layers[0][0],"")
 	break_object(war,war.plan.layers[1][0])
-	route(war,war.plan.layers[0][0],war.plan.layers[1][0])
+	# Through every outer gate, each broken alone, and every inner one.
+	var hp: Dictionary=war.state.war.hp.duplicate()
+	for outer: String in war.plan.layers[0]:
+		for inner: String in war.plan.layers[1]:
+			for kind: String in war.gates():war.state.war.hp[kind]=0 if kind in [outer,inner] else 1
+			war._close_gates()
+			route(war,outer,inner)
+	war.state.war.hp=hp
+	war._close_gates()
 	if not war.plan.seals.is_empty():
 		var before: int=world._active_item_buff_total("melee_damage")
 		check(war.plan.seals.has(war._objective(outside).siege_kind),"%s: then a seal"%title)
@@ -289,7 +297,7 @@ func route(war: RefCounted,first: String,second: String) -> void:
 			field.path_search_limit_override=-1
 			if gone:ally.global_position=next
 			steps+=1
-			if next==goal:break
+			if ally.global_position==goal:break
 		check(gone and ally.global_position==goal,"%s: from the %s camp through %s %s: %d steps to %s"%[own.name,camp,first,second,steps,field.coordinates.to_source(ally.global_position)])
 	ally.global_position=stood
 

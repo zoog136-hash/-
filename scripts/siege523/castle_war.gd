@@ -566,9 +566,17 @@ func way(actor: Node2D, goal: Vector2) -> Vector2:
 		var stand: Vector2 = cell_point(rules().objects[kind].cell + plan.front[kind])
 		if not best.is_finite() or actor.global_position.distance_squared_to(stand) < actor.global_position.distance_squared_to(best):
 			best = stand
-			if absi(from-to) > 1: beyond = cell_point(rules().objects[kind].cell - plan.front[kind]) if from < to else stand
+			if absi(from-to) > 1: beyond = _behind(kind,from+1) if from < to else stand
 	if not best.is_finite(): return goal
 	return beyond if (_field.coordinates.to_source(actor.global_position) - _field.coordinates.to_source(best)).length() <= 2.5 else best
+
+## The first cell behind a gate that lies in the ward it opens.
+func _behind(kind: String, ward: int) -> Vector2:
+	var cell: Vector2i = rules().objects[kind].cell
+	for _step: int in 8:
+		cell -= (plan.front[kind] as Vector2i).sign()
+		if RULES.ward(rules(),Vector2(cell)) >= ward: break
+	return cell_point(cell)
 
 func broken(object: Node) -> void:
 	var kind: String = object.siege_kind
