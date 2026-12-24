@@ -4435,7 +4435,7 @@ func _on_catalog_item_selected(index: int) -> void:
 	if catalog_category=="아이템":
 		var owned := int(lineage_inventory_ui.inventory.get(item_name,0)) if lineage_inventory_ui!=null else 0
 		catalog_detail.text+="\n보유 수량: %d" % owned
-		var native_details: String = preload("res://scripts/loot/patch523_monster_drops.gd").item_details(selected_catalog_record) + preload("res://scripts/loot/box_original_chance523.gd").text(selected_catalog_record)
+		var native_details: String = preload("res://scripts/cards/mystery_card523.gd").described(preload("res://scripts/loot/patch523_monster_drops.gd").item_details(selected_catalog_record) + preload("res://scripts/loot/box_original_chance523.gd").text(selected_catalog_record), selected_catalog_record)
 		if not native_details.is_empty(): catalog_detail.text += "\n\n" + UI.safe(native_details)
 		var developer: bool = developer_tools_visible()
 		if developer: catalog_detail.text += "\n\n" + UI.safe(preload("res://scripts/loot/patch523_monster_drops.gd").source_text(selected_catalog_record))
