@@ -4167,6 +4167,12 @@ func _run_auto_hunt(now_ms: int = -1) -> void:
 	if not is_instance_valid(auto_target):
 		_stable_auto_route.clear()
 		selected_monster = null
+		# 아이템 우선 획득 Off: floor items wait until nothing is left to attack.
+		if automatic and not loot_pickup.rules.loot_first and (loot_pickup.mode == "auto" or auto_search_candidates.is_empty()) \
+			and loot_pickup.run_auto(true):
+			_cancel_auto_roam()
+			FRAME_HITCH.detail("auto.pickup", auto_stage)
+			return
 		if automatic:
 			_run_auto_roam(now)
 			FRAME_HITCH.detail("auto.roam", auto_stage)
@@ -4174,6 +4180,7 @@ func _run_auto_hunt(now_ms: int = -1) -> void:
 			player.clear_click_path()
 		return
 	_cancel_auto_roam()
+	if not loot_pickup.rules.loot_first and loot_pickup.mode == "auto": loot_pickup.cancel()
 	selected_monster = auto_target
 	var can_see: bool = _has_line_of_sight_world(player.global_position, auto_target.global_position)
 	auto_stage = FRAME_HITCH.detail_next("auto.sight", auto_stage)
