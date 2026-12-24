@@ -6,6 +6,7 @@ const BUYBACK = preload("res://scripts/shop/local_buyback.gd")
 const STORAGE = preload("res://scripts/warehouse/local_warehouse.gd")
 const SOURCE_RULES = preload("res://scripts/warehouse/inventory_source523.gd")
 const EQUIPMENT_CATEGORIES = preload("res://scripts/warehouse/equipment_category_selection.gd")
+const STACK = preload("res://scripts/loot/current523_native_stack.gd")
 const HELD_TRADE = preload("res://scripts/quests/quest_held_trade523.gd")
 const MAINTENANCE = preload("res://scripts/warehouse/inventory_maintenance.gd")
 const BLESSED_STACKS = preload("res://scripts/loot/patch523_monster_drops.gd")
@@ -137,6 +138,8 @@ func set_target(mode: String, name: String, id: String, selected: bool, keep: in
 		if mode == "sell":
 			var quote: Dictionary = sale_quote(name,1,id,world.inventory,world.item_instances,world.gold)
 			if not quote.get("ok", false): return quote
+			var refusal: String = sale_refusal(name,id)
+			if not refusal.is_empty(): return {"ok":false,"reason":refusal}
 		if state.get("source_only",false):
 			var resolved: Dictionary = source_rules.resolve(record,world.item_instances.get(id,{}) if id != "" else {})
 			if not source_rules.eligible(resolved,mode): return {"ok":false,"reason":"자동으로 처리할 수 없는 아이템입니다"}
@@ -180,6 +183,21 @@ func set_source_only(enabled: bool) -> Dictionary:
 func set_native_price(_id: String, _price: int) -> Dictionary:
 	return {"ok":false,"reason":"판매 가격은 바꿀 수 없습니다"}
 
+## Units of a stack no physical receipt claims. A sale or deposit by name moves
+## only the count: with a receipt behind it the owner refuses the save, and with it the
+## whole plan.
+func _unreceipted(name: String, inventory: Dictionary, physical: Dictionary, deposit: bool) -> int:
+	var ids: Array = physical.keys().filter(func(id: Variant) -> bool: return physical[id] is Dictionary and physical[id].get("name") == name and physical[id].has(STACK.RECEIPT))
+	return int(inventory.get(name,0)) if ids.is_empty() else STACK.warehouse_legacy_quantity(world,name,inventory.get(name,0),physical,ids,deposit)
+
+## The merchant list's decision (sellable523.gd): what an NPC would not take by
+## hand, automatic and schedule sale do not take either. Which currency an
+## automatic sale pays is not decided here.
+func sale_refusal(name: String, id: String) -> String:
+	if not world.has_method("_is_instance_equipped"): return "" # A test host without the world's marks.
+	var decision: Dictionary = preload("res://scripts/shop/sellable523.gd").decide(world,{"name":name,"instance_id":id},null,true)
+	return "" if decision.ok else (str(decision.reason) if not str(decision.reason).is_empty() else "판매할 수 없는 아이템입니다")
+
 func sale_quote(name: String, quantity: int, id: String, inventory: Dictionary, physical: Dictionary, wallet: int, enforce_selection: bool = true) -> Dictionary:
 	if HELD_TRADE.is_gear(world, name, id):
 		if enforce_selection and state.get("source_only",false): return {"ok":false,"reason":"원본 자동 판매 대상이 아닙니다"}
@@ -221,7 +239,7 @@ func original_buy_price(record: Dictionary, id: String, physical: Dictionary) ->
 	if class_id <= 0 and str(owned.get("sourceId","")).is_valid_int(): class_id = int(str(owned.sourceId))
 	# PR247's registered engraved shop stack names its ItemClass this way.
 	if class_id <= 0 and owned.get("source") == "twilight-shop523-consumable": class_id = int(owned.get("source523_shop_item_id",0))
-	return shop.buy_list_price(class_id,int(owned.get("source_bless_raw",1)))
+	return shop.buy_list_price(class_id,preload("res://scripts/shop/source523_shop_runtime.gd").owned_bless(owned,entry if entry is Dictionary else {}))
 
 ## A validated sale quote priced at the original BuyList unit. The original
 ## buys equipment at +0 only (BuyList rows are Enchant 0).
@@ -281,11 +299,21 @@ func preview(mode: String, base: Dictionary = {}, configuration: Dictionary = {}
 		var count: int = 1 if id != "" else maxi(0,available-int(rule.get("keep",0)))
 		if id != "" and int(rule.get("keep",0)) > 0: count = 0
 		if count == 0: continue
+		if id == "":
+			var free: int = _unreceipted(name,inventory,physical,mode == "deposit")
+			if free < 1:
+				skipped.append(name + (" · 원본 묶음은 자동으로 팔 수 없습니다 · 상인에게 직접 판매하세요" if mode == "sell" else " · 원본 묶음은 자동으로 맡길 수 없습니다 · 창고에서 직접 맡기세요"))
+				continue
+			count = mini(count,free)
 		if count > STORAGE.MAX_STORED: return {"ok":false,"reason":"소지 수량 범위를 확인해주세요"}
 		var before: int = wallet
 		var price_basis: String = ""
 		var result: Dictionary
 		if mode == "sell":
+			var refusal: String = sale_refusal(name,id)
+			if not refusal.is_empty():
+				skipped.append(name + " · " + refusal)
+				continue
 			var quote: Dictionary = sale_quote(name,count,id,inventory,physical,wallet,false)
 			if not quote.get("ok",false): return {"ok":false,"reason":name+" · "+str(quote.get("reason","매입 불가"))}
 			price_basis = str(quote.get("price_basis",""))

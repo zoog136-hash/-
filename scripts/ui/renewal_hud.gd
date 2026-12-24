@@ -2844,6 +2844,14 @@ func open_clan_manage523(section: String = "all") -> void:
 	scroll.add_child(view)
 	view.configure(self, scroll, section)
 
+## The original 혈맹 레이드 popup (source_main_clan_raid_window); without its
+## records the 레이드 list of 혈맹 관리.
+func open_clan_raid523() -> void:
+	if get_parent().clan523.has_clan():
+		_open_window("clan_raid523","혈맹 레이드","")
+		if _open_original_feature("clan_raid"):return
+	open_clan_manage523("raids")
+
 func open_clan523() -> void:
 	_open_window("clan523","혈맹","혈맹 정보 · 기부 · 혈맹 관리")
 	if is_instance_valid(original_main_ui_controller) and original_main_ui_controller.has_method("try_open_clan_window"):
