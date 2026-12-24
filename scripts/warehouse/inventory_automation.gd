@@ -136,10 +136,10 @@ func set_target(mode: String, name: String, id: String, selected: bool, keep: in
 		if gear != (id != "") or (gear and (not world.item_instances.has(id) or str(world.item_instances[id].get("name", "")) != name)):
 			return {"ok":false,"reason":"장비 고유 ID를 확인해주세요"}
 		if mode == "sell":
-			var quote: Dictionary = sale_quote(name,1,id,world.inventory,world.item_instances,world.gold)
-			if not quote.get("ok", false): return quote
 			var refusal: String = sale_refusal(name,id)
 			if not refusal.is_empty(): return {"ok":false,"reason":refusal}
+			var quote: Dictionary = sale_quote(name,1,id,world.inventory,world.item_instances,world.gold)
+			if not quote.get("ok", false): return quote
 		if state.get("source_only",false):
 			var resolved: Dictionary = source_rules.resolve(record,world.item_instances.get(id,{}) if id != "" else {})
 			if not source_rules.eligible(resolved,mode): return {"ok":false,"reason":"원본 자동 대상·ID·축복 상태를 확인해주세요"}
