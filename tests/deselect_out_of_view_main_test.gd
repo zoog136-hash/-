@@ -133,6 +133,42 @@ func play() -> void:
 	await npc(view)
 	await automatic(view)
 	await loose(view)
+	await hud_places()
+
+## The list of chosen targets lies under the left buttons, as tall as its rows
+## (five at most); the field's log lines stay whole above the system message
+## and leave; the region line names the region alone.
+func hud_places() -> void:
+	var actors: Array[TwilightMonster] = []
+	var tall: Array[float] = []
+	for i: int in 7:
+		actors.append(spawn("row%d" % i, home + Vector2(60 + i * 20, 0)))
+		picks.append_target(picks.monster_entry(actors[i]))
+		await process_frame
+		await process_frame
+		tall.append(picks.panel.size.y)
+	check(picks.panel.position.y >= 240.0 and tall[0] < tall[2] and tall[2] < tall[4] and is_equal_approx(tall[4], tall[6]), "the target list grows with its rows up to five: " + str(tall))
+	check(picks.panel.position.y + tall[6] < 446.0, "and ends above the movement pad")
+	picks.clear_selection()
+	for actor: TwilightMonster in actors: actor.free()
+	var log: RichTextLabel = world.hud.log_label
+	for i: int in 6: world.hud.append_log("기록 %d" % i)
+	await process_frame
+	check(log.offset_bottom <= 560.0 and log.autowrap_mode == TextServer.AUTOWRAP_OFF, "the log lines end above the system message, one row each")
+	check(not world.hud._log_rest.is_stopped(), "a new line restarts the rest time")
+	world.hud._log_rest.timeout.emit()
+	check(log.get_parsed_text().is_empty() and "기록 5" in str(world.hud.log_history[-1]), "old lines leave the field and stay in the history")
+	var field: Variant = world.field_map
+	world.field_map = CombatField.new()
+	world.field_map.data = {"portal":[]}
+	world.region_id = ""
+	await world._update_field_triggers()
+	check(world.hud.v20_map_name.text == "오크 부락", "the region line has no continent after the name: " + world.hud.v20_map_name.text)
+	world.field_map = field
+	world.region_id = ""
+
+class CombatField extends PlayableField:
+	func region_at(_point: Vector2) -> Dictionary: return {"id":"qa-combat", "name":"오크 부락", "type":"combat"}
 
 ## A stand-in for the drawn original body: 200 x 300 px above the foot.
 class DrawnBody extends Node2D:

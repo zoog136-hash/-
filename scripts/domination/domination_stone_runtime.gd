@@ -357,7 +357,9 @@ func divination_grade(result_grade: int, min_input_grade: int) -> int:
 
 func _roll_week() -> void:
 	var week: int = week_key(_now())
-	if int(state.week) == week: return
+	# Forward only, as the routine missions: a clock set back keeps the week's
+	# quest, its count and its taken reward.
+	if week <= int(state.week): return
 	state.week = week
 	state.rerolls = 0
 	state.accepted = {}

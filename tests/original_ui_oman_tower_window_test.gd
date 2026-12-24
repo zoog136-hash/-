@@ -30,7 +30,7 @@ func _run() -> void:
 	check(WINDOW.floors(null).is_empty(),"no world, no floors")
 	world.free()
 	var teleport: String=FileAccess.get_file_as_string("res://scripts/ui/original_ui/source_main_teleport_window.gd")
-	check(teleport.contains("\"Nd_TabMenu/Btn_Dungeon_Off/Label\"]={\"role\":\"source_text\",\"text\":\"오만의 탑\"}") and teleport.contains("try_open_overlay_window(\"oman_tower\",[Callable(self,\"_select_oman\")])"),"the teleport window's 오만의 탑 tab opens the list")
+	check(teleport.contains("rows.push_front({\"id\":OMAN_ROW,\"name\":\"오만의 탑\"") and teleport.contains("if map_id==OMAN_ROW:return _open_oman()") and teleport.contains("try_open_overlay_window(\"oman_tower\",[Callable(self,\"_select_oman\")])"),"the teleport window's 오만의 탑 row opens the list")
 	var pack_dir: String=""
 	for value: String in OS.get_cmdline_user_args():
 		if value.begins_with("--pack="):pack_dir=value.trim_prefix("--pack=")
