@@ -268,7 +268,7 @@ func _input(event: InputEvent) -> void:
 		if mode != "pending":
 			reset_tap_history()
 			# Moved off the slot: the release casts nothing any more.
-			if source.has("charge"): hint.hide()
+			if source.has("charge_seconds"): hint.hide()
 		if mode == "scroll" and skill_window:
 			hud.original_skill_window_gesture_scroll(int(source.skill_window_epoch),scroll_delta)
 		elif mode == "scroll":
@@ -380,8 +380,8 @@ func _charge_seconds() -> float:
 
 func _show_charge() -> void:
 	if hint.visible: return
-	if not source.has("charge"): source["charge"] = _charge_seconds()
-	if float(source.charge) <= 0.0 or elapsed < float(source.charge): return
+	if not source.has("charge_seconds"): source["charge_seconds"] = _charge_seconds()
+	if float(source.charge_seconds) <= 0.0 or elapsed < float(source.charge_seconds): return
 	hint.text = "차징 · 손을 떼면 발동"
 	hint.position = origin-Vector2(60,65)
 	hint.show()
