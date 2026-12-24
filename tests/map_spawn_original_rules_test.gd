@@ -75,7 +75,12 @@ func synthetic() -> void:
 		3:{"NpcSpawnPackSchedulePeriod":[{"NpcSpawnPackID":3,"WeeklyOpenTimeGroupID":991,"NaturallyDisappear":false}],"DaynightSpawnPack":[{"NpcSpawnPackID":3}],"weekly":{"entities":[{"WeekTypeID":2,"Hours":18,"Minutes":0,"DurationMinutes":15,"ServiceRegionCode":"KR"}]}}}
 	var weekly: Dictionary = SPAWNS.weekly_schedule(catalog, 1)
 	check(weekly.get("windows") == [[2, 1080, 15]] and weekly.get("disappear") == true, "a weekly pack gets its KR window and NaturallyDisappear: " + str(weekly))
-	check(SPAWNS.weekly_schedule(catalog, 2).is_empty() and SPAWNS.weekly_schedule(catalog, 3).is_empty(), "group 0 and day/night packs stay held")
+	check(SPAWNS.weekly_schedule(catalog, 2).is_empty() and SPAWNS.weekly_schedule(catalog, 3).is_empty(), "group 0 packs and a day/night pack with a schedule stay held")
+	catalog.conditions[4] = {"DaynightSpawnPack":[{"NpcSpawnPackID":4}]}
+	var daily: Dictionary = SPAWNS.weekly_schedule(catalog, 4)
+	check(not daily.is_empty() and daily.get("disappear") == false and range(0, 7 * 24).all(func(hour: int) -> bool: return SPAWNS.seconds_until_open(daily.windows, kst(2026, 12, 7, 0, 0) + hour * 3600) == 0), "a pack held only by day/night is open at every hour of the week")
+	catalog.conditions[4]["WorldBossRaidView"] = [{"NpcSpawnPackID":4}]
+	check(SPAWNS.weekly_schedule(catalog, 4).is_empty(), "a world boss pack stays held")
 	check(SPAWNS.local_server_set({52:true}, 0) and SPAWNS.local_server_set({52:true}, 52) and not SPAWNS.local_server_set({52:true}, 53), "a server set spawns when it names the KR world 1 profile")
 	# RemoveBuffOnLeave ends that BuffClass only.
 	var fake := FakeWorld.new()

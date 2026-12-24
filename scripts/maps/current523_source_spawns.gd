@@ -181,7 +181,8 @@ static func boss_drop_npc(npc_id: int) -> int:
 ## rows): [[WeekTypeID, start minute, DurationMinutes], ...] and whether its
 ## actors leave when the window closes (NaturallyDisappear). {} keeps the pack
 ## held: group 0 (no open time: 454 packs, a trigger the tables do not
-## carry), DaynightSpawnPack and WorldBossRaidView packs, or no KR window.
+## carry), WorldBossRaidView packs, a day/night pack that also has a schedule,
+## or no KR window. A pack held only by DaynightSpawnPack is always open.
 ## WeekTypeID 1 is Sunday … 7 Saturday: the most common multi-day set is
 ## (2,3,4,5,6), the weekdays (20 groups), and (1..7) the whole week.
 static func weekly_schedule(catalog: RefCounted, pack_id: int) -> Dictionary:
@@ -189,9 +190,11 @@ static func weekly_schedule(catalog: RefCounted, pack_id: int) -> Dictionary:
 
 ## Admission already resolved this pack's conditions for its server gate.
 static func weekly_schedule_from_conditions(conditions: Dictionary) -> Dictionary:
-	if not (conditions.get("DaynightSpawnPack", []) as Array).is_empty() or not (conditions.get("WorldBossRaidView", []) as Array).is_empty(): return {}
+	if not (conditions.get("WorldBossRaidView", []) as Array).is_empty(): return {}
+	var daynight: bool = not (conditions.get("DaynightSpawnPack", []) as Array).is_empty()
 	var periods: Array = conditions.get("NpcSpawnPackSchedulePeriod", [])
-	if periods.is_empty(): return {}
+	if periods.is_empty(): return {"windows": ALL_WEEK.duplicate(true), "disappear": false} if daynight else {}
+	if daynight: return {}
 	var disappear: bool = false
 	for row: Dictionary in periods:
 		if int(row.get("WeeklyOpenTimeGroupID", 0)) == 0: return {}
@@ -205,6 +208,11 @@ static func weekly_schedule_from_conditions(conditions: Dictionary) -> Dictionar
 	if windows.is_empty(): return {}
 	return {"windows": windows, "disappear": disappear}
 
+## The 43 DaynightSpawnPack packs (어둠의 수련 던전 1~4층 and its two passages in
+## 아덴) name the [낮] classes only. Each floor kind has a [밤] twin
+## (NpcAttribute 671), but the tables do not say which clock changes them, so
+## the day classes stand all day; holding the packs left the floors empty.
+const ALL_WEEK: Array = [[1, 0, WEEK_MINUTES]]
 const WEEK_MINUTES: int = 7 * 1440
 ## Minute of the KST week (Sunday 00:00 = 0) at a unix time.
 static func week_minute(unix_time: int) -> int:
