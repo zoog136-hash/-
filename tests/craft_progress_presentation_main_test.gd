@@ -222,7 +222,7 @@ func touch(point: Vector2) -> void:
 func press(method: String, arguments: Array=[]) -> bool:
 	for n: Node in window()._scene.find_children("*","Node2D",true,false):
 		if not n.has_meta("source_button") or not n.is_visible_in_tree():continue
-		var b: Control=n.get_meta("source_button")
+		var b: Node2D=n.get_meta("source_button")
 		if b._activation.get_method()!=method or not b._input_available():continue
 		if not arguments.is_empty() and b._activation.get_bound_arguments()!=arguments:continue
 		var area: Control=b._input_area
@@ -245,16 +245,16 @@ func window_details() -> void:
 	world.level=maxi(80,world.level)
 	w.refresh()
 	await frames(2)
-	for count: int in [1,3,20]:
+	var bag: int=int(world.inventory.get("최고급 철 · 원본#3672",0))
+	for count: int in [20,3,1]:
 		w._change_count(count)
 		var held: Array=w._material_rows(world,w._shown_quote(world,STAFF,count)).map(func(row: Dictionary) -> int:return int(row.get("held",row.available)))
-		check(held[0]==int(grants[0].amount) and held[-1]==20000000 and held.size()==4,"보유 is the bag's amount at count %d: %s" % [count,held])
+		check(held[0]==bag and bag>=16 and held[-1]==20000000 and held.size()==4,"보유 is the bag's amount at count %d: %s" % [count,held])
 		check(bool(w.last_result.quote_ok)==(count<=4),"제 작 is on while the bag holds %d" % count)
 	world.gold=0
 	var short: Array=w._material_rows(world,world._craft_quote(STAFF,1))
 	check(str(short[-1].item)=="아데나" and str(short[-1].source_id)=="26" and int(short[-1].required)==500000,"the adena row stays when it is short")
 	world.gold=20000000
-	w._change_count(1)
 	w._scrolls.items.moved=0.0
 	var opened: Dictionary=w._material_info(0)
 	check(opened.get("handled",false) and controller.acquisition_is_open() and int(opened.get("rows",0))>0,"a material opens its sources")
@@ -288,6 +288,6 @@ func window_details() -> void:
 	check(await press("_select",[other]) and w.selected()==other and w.tab()=="equip","its item opens in its own tab")
 	w._set_tab("favorites")
 	w._toggle_favorite(other)
-	var notices: Dictionary=w._spec(world,[],{},{})
+	var notices: Dictionary=w._spec(world,[] as Array[String],{},{})
 	check(not notices[w.P_ALL+"Nd_Notice"].exclude and notices[w.P_LIST+"Nd_ItemList/Label_Notice"].exclude,"an empty list has one notice")
 	w.close()
