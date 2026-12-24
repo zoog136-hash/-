@@ -328,13 +328,15 @@ func load_to(part: float) -> void:
 	world._invalidate_equipment_static()
 	world._refresh_equipment_effects()
 
-## HP and MP one 30-second recovery gives.
-func recovered() -> Array:
+## HP and MP one 30-second recovery gives. The natural MP recovery of WIS and
+## level (stat_effects523) has its own 15-second clock: held back unless asked.
+func recovered(natural: bool = false) -> Array:
 	world.hp = 1
 	world.mp = 0
 	world.source_item_regen_elapsed = 0.0
 	world.hp_recovery_elapsed = 0.0
 	world.mp_recovery_elapsed = 0.0
+	world.natural_mp_elapsed = 0.0 if natural else -1000.0
 	world._tick_catalog_recovery(30.0)
 	return [world.hp - 1, world.mp]
 
@@ -357,6 +359,13 @@ func weight() -> void:
 	evidence["리치 로브 MP at 30%, 60%"] = [light[1], heavy[1]]
 	same(light[1], row(530, "RegenMP"), "리치 로브 MP under half weight")
 	same(heavy[1], floorf(row(530, "RegenMP") * row(530, "MPRegenOverWeightProbability") / 1000000.0), "리치 로브 keeps 20%% above half weight")
+	# Both sources together. The kept share is of the character's MP recovery
+	# (DescData 434874 "술자의 MP회복량 중 일부 회복"), natural part included.
+	var natural: int = 2 * int(world._character_stats_snapshot().mp_regen)
+	var both: Array = [recovered(true)[1]]
+	load_to(0.3)
+	both.push_front(recovered(true)[1])
+	check(natural > 0 and both == [light[1] + natural, heavy[1] + int(floorf(natural * row(530, "MPRegenOverWeightProbability") / 1000000.0))], "리치 로브 and the natural MP %d of 30 s: %s, alone %s, %s" % [natural, both, light[1], heavy[1]])
 	# A worn card's AbsoluteRegenMP has no weight limit (마법인형 아이리스).
 	bare("마법사")
 	var doll: Dictionary = {}

@@ -24,6 +24,8 @@ var potions: int = 30
 var potion_cooldown: float = 0.0
 var pvp_damage: int = 0
 var pvp_reduction: int = 0
+## 랭커 버프 'PVP 무기 크리티컬 확률': its weapon attacks on the player only.
+var pvp_weapon_critical: int = 0
 ## 죽음 (KarmaDeath): raises the experience a player loses to this killer.
 var death_stat: int = 0
 var damage_reduction: int = 0
@@ -78,6 +80,7 @@ func configure(owner_service: Object, world_ref: Node, entry: Dictionary, stats:
 	pvp_damage = int(stats.get("pvp_damage",0))
 	death_stat = int(stats.get("death_stat",0))
 	pvp_reduction = int(stats.get("pvp_reduction",0))
+	pvp_weapon_critical = int(stats.get("pvp_weapon_critical",0))
 	attack_type = str(class_record.get("attack_type","melee"))
 	committed_attack_type = attack_type
 	configured_attack_range = float(class_record.get("range",70.0))
@@ -234,6 +237,10 @@ func combat_hit_position() -> Vector2:
 func combat_caption_position() -> Vector2:
 	return global_position + Vector2(0, -70)
 
+## Read by world._on_player_hit for a hit on the player.
+func critical_rate_for_type(kind: String) -> int:
+	return super(kind) + (pvp_weapon_critical if kind in ["melee", "ranged"] else 0)
+
 func hp_ratio() -> float:
 	return float(hp) / maxf(1.0, float(max_hp))
 
@@ -271,6 +278,7 @@ func receive_monster_hit(attacker: TwilightMonster) -> void:
 
 func _apply_damage(amount: int, critical: bool, final_blow: bool, attacker_id: String, _damage_kind: String) -> void:
 	damage_hit_count += 1
+	if service != null and attacker_id != "monster" and service.battle() == null: service.state.add_damage(user_id, attacker_id, mini(amount, hp))
 	hp = maxi(0, hp - amount)
 	hp_bar.value = hp
 	_show_damage_number(amount, critical, final_blow)
