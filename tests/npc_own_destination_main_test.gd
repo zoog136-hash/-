@@ -5,6 +5,9 @@ extends SceneTree
 ## level reads as the original sentence. Levels and prices still decide.
 ## Travel to the NPC's own Land is scripted; the NPC function itself, the
 ## portal and the charge are the game's.
+## 시간의 균열: 쿠쿨칸의 제단 and 포세이돈 신전 are entered from the NPC of the Land
+## before them at the original level 80, their bosses stand there, the saved
+## spot reopens and the player can leave.
 const FRESH = preload("res://tests/support/fresh_start.gd")
 const QA=preload("res://tests/qa_class_selection.gd")
 const PRESENCE=preload("res://tests/pack_presence.gd")
@@ -17,6 +20,9 @@ const ROUTES: Array=[
 	[47323,4423,47313,50000],[47323,4731,47651,50000],[47804,4954,47734,500000],[47804,4904,47814,500000],
 	[44624,3601,44544,50000],[4,4892,47742,100000]]
 const MORE_ROUTES: Array=[[47954,0,47964,100000],[49373,0,49383,100000],[50842,0,43974,0],[50852,0,44004,0],[48161,0,48171,50000]]
+## [Land of the NPC, EarthObjectClass, boss Land, its original bosses].
+const ALTARS: Array=[[44004,4342,44014,[47734,47744]],[48171,5661,48181,[]],[48171,5671,48181,[]],[48171,5681,48181,[]],[48171,5691,48181,[]]]
+const ALTAR_LEVEL: int=80
 ## Portal rows: 켄트 성 던전 1 -> 2, 기란감옥 1 -> 2, 야수 훈련장 -> 마수군왕의
 ## 집무실 and back.
 const STAIRS: Array=[[43892,15083,43902],[47742,19552,47752],[61,0,63],[47583,18373,47513],[47513,18493,47583]]
@@ -104,6 +110,7 @@ func play() -> void:
 		await places()
 		var full: bool="--full" in OS.get_cmdline_user_args()
 		for route: Array in (ROUTES+MORE_ROUTES if full else ROUTES): await by_npc(route)
+		for altar: Array in ALTARS: await by_altar(altar)
 		for stair: Array in STAIRS: await by_stair(stair)
 		await summit()
 	world.queue_free();await process_frame
@@ -210,6 +217,52 @@ func summit() -> void:
 	world.portal_cooldown=0.0
 	var back: Dictionary=await world.return_current523_source_to_aden_loading({},world.DUNGEON523_ENTRY_WAIVE.duplicate())
 	check(back.get("ok",false) and here()==4,"and back to the village: %s"%back.get("reason",""))
+
+func by_altar(altar: Array) -> void:
+	var listed: Dictionary=spot(altar[1],altar[0],altar[2],0)
+	if not check(not listed.is_empty(),"NPC %d of Land %d goes to Land %d"%[altar[1],altar[0],altar[2]]): return
+	var at: Array=listed.source_position
+	world.level=95
+	if not await go(altar[0],[int(at[0])-3,int(at[1])-3,int(at[0])+3,int(at[1])+3]): return
+	var npc: Dictionary=TOWN.record(world,str(listed.id))
+	if not check(not npc.is_empty(),"%s stands there"%listed.name): return
+	world.portal_cooldown=0.0
+	world.level=ALTAR_LEVEL-1
+	await world._open_town_npc_function(npc)
+	check(here()==int(altar[0]) and review()==null and world.hud.message_label.text=="캐릭터 레벨이 낮아 입장할 수 없습니다.","%s: level %d is refused: %s"%[listed.name,ALTAR_LEVEL-1,world.hud.message_label.text])
+	world.level=ALTAR_LEVEL
+	world.portal_cooldown=0.0
+	await world._open_town_npc_function(npc)
+	if review()!=null: review()._accept()
+	for frame: int in 900:
+		if here()==int(altar[2]): break
+		await process_frame
+	await process_frame
+	var controller: RefCounted=world._aden_play_controller()
+	if not check(here()==int(altar[2]),"%s: level %d enters Land %d: %s"%[listed.name,ALTAR_LEVEL,altar[2],world.hud.message_label.text]): return
+	var bosses: Array=world.field_map.data.monster_spawn.filter(func(region: Dictionary) -> bool:return region.mode=="boss")
+	var ids: Array=bosses.map(func(region: Dictionary) -> int:return int(str(region.source_m_key).split(":")[2]))
+	ids.sort()
+	check(not ids.is_empty() and (altar[3].is_empty() or ids==altar[3]),"Land %d places its bosses: %s"%[altar[2],ids])
+	for region: Dictionary in bosses:
+		var box: Rect2i=region.source_rect
+		var near: Dictionary=world.field_map.nearest_clear_point(world.field_map.coordinates.to_world(Vector2(box.get_center())))
+		if not check(near.ok and not world.field_map.path(world.player.global_position,near.position).is_empty(),"boss %s can be walked to from the arrival"%region.boss_id): continue
+		var alive: bool=false
+		world.player.global_position=near.position
+		for frame: int in 900:
+			await process_frame
+			alive=world.field_population.slots.any(func(slot: Dictionary) -> bool:return slot.region.id==region.id and is_instance_valid(slot.monster) and not slot.monster.dead)
+			if alive: break
+		check(alive,"boss %s stands in Land %d"%[region.boss_id,altar[2]])
+	var cell: Array=world.orim_current_land().cell
+	var held: String=controller.entry_refusal(altar[2],[cell[0],cell[1],cell[0],cell[1]],controller.RESUME_WAIVE)
+	check(held.is_empty(),"a saved spot in Land %d reopens: %s"%[altar[2],held])
+	world.portal_cooldown=0.0
+	var left: Dictionary=world.return_current523_source_to_aden()
+	await process_frame
+	evidence.append([listed.name,altar[0],altar[2],ids,here()])
+	check(left.get("ok",false) and here()==4,"the player leaves Land %d for the village: %s"%[altar[2],left.get("reason","")])
 
 func by_stair(stair: Array) -> void:
 	world.level=95
