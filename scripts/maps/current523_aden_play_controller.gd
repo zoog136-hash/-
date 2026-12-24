@@ -1445,6 +1445,14 @@ func _enter_source_land(land_id: int, bounds: Array, save_changes: Dictionary={}
 	# This branch never yields. Keep existing synchronous consumers/fixtures.
 	return call("_enter_source_land_impl",land_id,bounds,save_changes,false)
 
+## {} except for the few arrival boxes that cover several closed rooms.
+const SCATTERED_LANDING=preload("res://scripts/maps/scattered_landing523.gd")
+func _scattered_landing(proposed: OriginalPlayableField, land_id: int, bounds: Array) -> Dictionary:
+	if SCATTERED_LANDING.box_for(land_id,bounds).is_empty():return {}
+	var random:=RandomNumberGenerator.new()
+	random.randomize()
+	return SCATTERED_LANDING.choose(proposed,land_id,bounds,random)
+
 func _enter_source_land_impl(land_id: int, bounds: Array, save_changes: Dictionary, loading: bool, prioritize_atlases: bool=false) -> bool:
 	problem=""
 	if not valid_landing_bounds(bounds):
@@ -1462,7 +1470,8 @@ func _enter_source_land_impl(land_id: int, bounds: Array, save_changes: Dictiona
 		var verified: bool=proposed.configure_verified_catalog(catalog,settings.source_manifest_sha256,land_id,{"attribute_rule":str(settings.get("attribute_rule","client523_attr_bit0")),"allowed_raw_words":settings.allowed_raw_words,"path_search_limit":settings.get("path_search_limit",8192),"aden_inferred_placement_enabled":settings.get("aden_inferred_placement_enabled",true)})
 		mark=FRAME_HITCH.detail_next("land.field_verify",mark)
 		if verified:
-			var landing: Dictionary=proposed.choose_source_landing(bounds,"OWN_FIRST_CLEAR_IN_DECLARED_REGION_V1" if bounds[0]!=bounds[2] or bounds[1]!=bounds[3] else "EXACT_POINT_ONLY")
+			var landing: Dictionary=_scattered_landing(proposed,land_id,bounds)
+			if landing.is_empty():landing=proposed.choose_source_landing(bounds,"OWN_FIRST_CLEAR_IN_DECLARED_REGION_V1" if bounds[0]!=bounds[2] or bounds[1]!=bounds[3] else "EXACT_POINT_ONLY")
 			FRAME_HITCH.detail("land.choose_landing",mark)
 			if landing.get("ok",false):
 				if loading:
