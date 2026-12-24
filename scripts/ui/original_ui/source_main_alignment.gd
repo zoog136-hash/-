@@ -1,12 +1,12 @@
 extends RefCounted
-## The player's alignment (성향치) on the original HUD, display only:
+## The player's alignment (성향치) on the original HUD:
 ## Hud_CharInfo Nd_Stat holds one group per state, each with its icon and its
 ## Text_Stat_Value number, above the HP bar.
 ##
 ## Stage: the original 523 AlignmentSection rows. The table is on the user's
 ## cut list (current523_cut_tables.gd, 2026-11-10) and stays there; its ranges
-## are written out here only to choose a picture. No row's BuffClass (62-68) is
-## applied. AI users go on judging with their own rule (ai_user_rules.json:
+## are written out here to choose the picture; the stage effects are in
+## scripts/ai_users/alignment_buff523.gd. AI users go on judging with their own rule (ai_user_rules.json:
 ## -500 and below is chaotic), so -1 to -499 shows the chaotic icon here while
 ## the name colour and AI users still treat the player as neutral.
 ##

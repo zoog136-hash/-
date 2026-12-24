@@ -148,6 +148,8 @@ var clan523 = CLAN523.new()
 const AI_USERS = preload("res://scripts/ai_users/ai_user_service.gd")
 const AI_USER_STATE = preload("res://scripts/ai_users/ai_user_state.gd")
 var ai_users = AI_USERS.new()
+## The original stage effects of the player's alignment (성향치).
+var alignment_buff = preload("res://scripts/ai_users/alignment_buff523.gd").new()
 const CONTENT523 = preload("res://scripts/content523/content523.gd")
 var content523 = CONTENT523.new()
 var escaros_artifact_move = preload("res://scripts/content523/escaros_artifact_move.gd").new()
@@ -1019,6 +1021,7 @@ func _ready() -> void:
 	add_child(world_interactions)
 	world_interactions.configure(self)
 	ai_users.configure(self)
+	alignment_buff.configure(self)
 	if creating_character and CHARACTER_ACCOUNT.session.is_empty() and DisplayServer.get_name() != "headless":
 		hud.call("open_class_selection",true)
 	elif CHARACTER_ACCOUNT.session.is_empty() and _source_gender_needed() and DisplayServer.get_name() != "headless":
@@ -5113,6 +5116,9 @@ func _on_monster_died_timed(monster: TwilightMonster) -> void:
 	if bool(card_growth.get("changed",false)):
 		_request_deferred_save("on_monster_died_timed")
 		if hud.has_method("refresh_card_skill_awakening_growth"):hud.call_deferred("refresh_card_skill_awakening_growth")
+	# TWILIGHT rule: hunt experience also raises the alignment. It is saved with
+	# the kill's own save; stats are published again only at a new stage.
+	var alignment_stage_changed: bool = gained_experience > 0 and alignment_buff.on_player_kill(monster.monster_level)
 	phase = FRAME_HITCH.detail_next("kill.rewards", phase)
 	_queue_event_ui("%s 처치 · EXP %d · 아데나 %d" % [monster.monster_name, gained_experience, gained_adena])
 	phase = FRAME_HITCH.detail_next("kill.log", phase)
@@ -5133,10 +5139,10 @@ func _on_monster_died_timed(monster: TwilightMonster) -> void:
 	# Ordinary kills only change rewards/vitals/blessing. Rebuilding every
 	# equipment, skill, collection and inventory surface here stalls the very
 	# frame in which loot appears. Level changes still publish all new stats.
-	if level != level_before or card_leveled or clan_leveled:
+	if level != level_before or card_leveled or clan_leveled or alignment_stage_changed:
 		# A level-up with stat points already rebuilt every HUD surface this
 		# frame (523.882: kill.level 615 ms + kill.hud 364 ms for one level).
-		if _level_up_hud_frame != Engine.get_process_frames() or card_leveled or clan_leveled: _update_hud()
+		if _level_up_hud_frame != Engine.get_process_frames() or card_leveled or clan_leveled or alignment_stage_changed: _update_hud()
 		else:
 			_refresh_combat_hud()
 			_update_ain_hud()
@@ -5374,6 +5380,8 @@ func _flush_event_ui() -> void:
 	if vitals:
 		_refresh_combat_hud()
 		_update_ain_hud()
+		var controller: Variant = hud.get("original_main_ui_controller")
+		if is_instance_valid(controller) and controller.has_method("refresh_alignment"): controller.refresh_alignment()
 	FRAME_HITCH.detail("event_ui.flush", started)
 
 var _inventory_hud_queued: bool = false
@@ -6932,7 +6940,7 @@ func _active_item_buff_total(key: String, item_buff_override: Variant = null) ->
 	# clan exists, like an always-on buff, and is not part of the timed set.
 	# 성주의 위엄 is held while the player holds 켄트 성 (kent_war.gd).
 	# Escaros artifact buff (BuffClass bonuses, user decision 2026-11-13: 15 minutes).
-	return total + clan523.buff_value(key) + content523.buff_value(key) + item_possession523.buff_value(key) + item_appellation523.buff_value(key) + equipment_buff523.buff_value(key) + dungeon_extras523.buff_value(key) + ENCHANT_AURA523.buff_value(self, key) + ai_users.war.lord_value(key)
+	return total + clan523.buff_value(key) + content523.buff_value(key) + item_possession523.buff_value(key) + item_appellation523.buff_value(key) + equipment_buff523.buff_value(key) + dungeon_extras523.buff_value(key) + ENCHANT_AURA523.buff_value(self, key) + ai_users.war.lord_value(key) + alignment_buff.buff_value(key)
 
 ## _active_item_buff_total for a percent that may hold a fraction of a point
 ## (original 엘븐 와퍼 MoveSpeedBonus 125000 = 12.5 %); the other sources
