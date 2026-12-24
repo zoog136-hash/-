@@ -36,6 +36,7 @@ const MEMBERS: Dictionary={
 	"refine523":"UI/CsbFile/MainMenu/MainMenu_Alchemy.csb",
 	"memory_places":"UI/CsbFile/MainMenu/MainMenu_Memory.csb",
 	"restart":"UI/CsbFile/MainMenu/MainMenu_Restart.csb",
+	"siege523":"UI/CsbFile/MainMenu/MainMenu_SiegeManage.csb",
 	"auto":"UI/CsbFile/MainMenu/MainMenu_Schedule.csb",
 	"settings":"UI/CsbFile/MainMenu/MainMenu_Option.csb",
 }
@@ -111,6 +112,7 @@ static func _fail(code: String) -> Dictionary:
 const EXTRA_TILES: Dictionary={
 	"UI/CsbFile/MainMenu/MainMenu_Restart.csb":[62466960,7108,"86d9744d0e6ae65639a53f6331fc9f7a616dd50e40728bd69d9edae41061caae"],
 	"UI/CsbFile/MainMenu/MainMenu_Schedule.csb":[62474113,8335,"e7a8dbce61337d5bf9ba7c7cda95fb72a7dc78d19ab913980386da08df673b24"],
+	"UI/CsbFile/MainMenu/MainMenu_SiegeManage.csb":[62482496,8295,"5e14b5ce6885a62dda13a1815193aad364eb9ecb50647b7f17838a7c9cac9858"],
 }
 var _selection: String=""
 var _extra: Dictionary={}

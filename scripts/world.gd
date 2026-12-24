@@ -1966,10 +1966,12 @@ func _deal_held_player_hit(target: TwilightMonster, normal_damage: int, critical
 	var prior_hp: int=hp;var prior_mp: int=mp
 	# Source flat elemental amounts use separate channels; legacy element_bonus is percent.
 	var source_records: Array[Dictionary] = _all_equipped_records()
+	var element_weapon: Dictionary = original_skills.elemental_weapon_for_hit(ordinary_attack) if original_skills != null else {}
 	var source_resistance: Dictionary = {}
 	for element_channel: String in EQUIPMENT523_COMBAT.CHANNELS:
 		source_resistance[element_channel] = target.elemental_resistance_percent(element_channel)
-	var equipment523_extra: int = EQUIPMENT523_COMBAT.elemental_extra(source_records+[_elemental_weapon()] if not _elemental_weapon().is_empty() else source_records,source_resistance,rng,float(equipment523.policy.get("elemental_critical_multiplier",2.0)),float(target.get_meta("equipment523_element_critical_resistance",0.0)),_equipment_runtime_typed_sum("equipment523_element_crit_pct")+float(_elemental_weapon().get("element_crit_pct",0.0)))
+	var elemental_criticals: Array = []
+	var equipment523_extra: int = EQUIPMENT523_COMBAT.elemental_extra(source_records+[element_weapon] if not element_weapon.is_empty() else source_records,source_resistance,rng,float(equipment523.policy.get("elemental_critical_multiplier",2.0)),float(target.get_meta("equipment523_element_critical_resistance",0.0)),_equipment_runtime_typed_sum("equipment523_element_crit_pct")+float(_elemental_weapon().get("element_crit_pct",0.0)),elemental_criticals)
 	equipment523_extra += EQUIPMENT523_COMBAT.death_extra(source_records,float(equipment523.policy.get("death_damage_per_point",0.0)))
 	patch523_npc_spells.extensions.begin_incoming(target,int(final.damage)+equipment523_extra+stolen,kind,by_spell)
 	target.set_meta("title523_direct_life",target.life_id)
@@ -1977,6 +1979,7 @@ func _deal_held_player_hit(target: TwilightMonster, normal_damage: int, critical
 	var critical_weapon_type: int = int(context.get("critical_weapon_type",0)) if ordinary_attack and critical else 0
 	var hits_before: int = target.damage_hit_count
 	target.take_damage(int(final.damage) + equipment523_extra + stolen, critical or bool(final.triggered), "", critical_weapon_type, bool(final.triggered))
+	if not elemental_criticals.is_empty(): EVENT_PICTURES.elemental_critical(self,str(elemental_criticals[0]),target.global_position)
 	# Return the direct hit to the skill log before equipment can add another
 	# damage number. An absorbed hit cannot reuse a previous hit's value.
 	if by_spell and context.has("skill_damage") and target.damage_hit_count > hits_before:
@@ -3120,16 +3123,18 @@ func _open_town_npc_function(npc: Dictionary) -> void:
 		"restore": death_recovery.open_ui()
 		_: hud.show_message(str(npc.get("name","")))
 
-## A placed portal takes the player at once. A teleport NPC names its
-## destination and price first and asks; the refusals come before the question,
+## A placed portal takes the player at once (user request 2026-11-19), one that
+## costs PORTAL_ASKS_FROM or more (지배의 탑 입구, 에오딘 성채, 공허의 성역) asks
+## as a teleport NPC does. That one names its destination and price first; the refusals come before the question,
 ## and the accepted trip is judged and priced again.
+const PORTAL_ASKS_FROM: int = 500000
 func _open_npc_destination(npc_id: String) -> void:
-	if TOWN_NPCS.is_placed_portal(TOWN_NPCS.record(self,npc_id)):
-		await _open_placed_portal(npc_id)
-		return
 	var offer: Dictionary = _npc_travel_quote(npc_id)
 	if not offer.get("ok",false):
 		hud.show_message(str(offer.reason))
+		return
+	if int(offer.route.cost)<PORTAL_ASKS_FROM and TOWN_NPCS.is_placed_portal(TOWN_NPCS.record(self,npc_id)):
+		await _open_placed_portal(npc_id)
 		return
 	var review: Dictionary = TOWN_NPCS.travel_review(offer.route,int(field_map.data.get("source_land_id",-1)))
 	hud.confirm_source_action(review.title,review.body,review.action,func(_count: int) -> void: await _open_placed_portal(npc_id))
@@ -8119,8 +8124,8 @@ func _attempt_enhancement_timed(scroll_name: String, target_name: String) -> voi
 	if powder_amount>0:logs.append("축복의 가루 %d개를 획득했습니다" % powder_amount)
 	var note_powder: Callable=func() -> void:
 		if powder_amount<=0:return
+		# The 새 아이템 mark lives in this session only: the roll's save has all.
 		preload("res://scripts/loot/patch523_item_inventory.gd").note_committed_acquisitions(self,powder_acquisitions)
-		_request_general_save()
 	if batched or enhancement_series_quiet:
 		for line: String in logs:_after_enhancement(_tell_enhancement.bind(line))
 	# Before the bag is published below, which marks the new stack.
@@ -8173,7 +8178,7 @@ var enhancement_series_last: Dictionary={}
 const ENHANCEMENT_FAILURE_RESULTS: Array[String]=["maintain","decrease","destroy","fail"]
 ## The roll itself is already on disk with everything it changed, so no other
 ## save follows it (each roll used to write the whole file a second time in the
-## next frame). Only 축복의 가루 marks its bag row as new after that save.
+## next frame).
 func _note_enhancement_failure(result: String, _name: String, _record: Dictionary, _from_level: int, _to_level: int, _elemental: bool) -> void:
 	if result in ENHANCEMENT_FAILURE_RESULTS:enhancement_failures += 1
 
@@ -8416,7 +8421,13 @@ func _sell_shop_item(item_name: String, quantity: int, instance_id: String) -> v
 	var source_restriction:String=expedition_local.transfer_restriction(item_name,"sell")
 	if not source_restriction.is_empty():hud.show_message(source_restriction);return
 	if item_name.begins_with("[원본 보상] "):
-		hud.show_message("이 퀘스트 보상은 이 판매 화면에서 팔 수 없습니다.")
+		# Reward gear the original buys is sold as at the NPC, reward ledger included.
+		var sold: Dictionary = source_shop.sell_to_merchant(item_name,quantity,instance_id) if preload("res://scripts/quests/quest_held_trade523.gd").is_gear(self,item_name,instance_id) else {}
+		hud.show_message(str(sold.get("reason","이 퀘스트 보상은 이 판매 화면에서 팔 수 없습니다.")))
+		if sold.get("ok",false):
+			_update_hud()
+			hud.refresh_inventory(inventory)
+			if hud.has_method("refresh_service"): hud.call("refresh_service")
 		return
 	if _item_locked(item_name,instance_id):
 		hud.show_message("잠긴 아이템은 판매할 수 없습니다")
@@ -9074,7 +9085,7 @@ func _patch523_attempt_seal(item_id: String, scroll_id: String, scroll_uid: Stri
 		item_instances=staged.item_instances
 		if staged.has("consumable_state"):consumable_service.import_state(staged.consumable_state)
 	_update_hud()
-	var seal_log: String="원본 인장 강화 · %s +%d · %s" % [target_name,int(quote.level),result_type]
+	var seal_log: String={"success":"강화 성공 · +%d %s","destroy":"강화 실패(소실) · +%d %s"}.get(result_type,"강화 실패(유지) · +%d %s") % [result_level if result_type=="success" else int(quote.level),target_name]
 	var single: bool=_enhancement_batch.is_empty() and not enhancement_series_quiet
 	if not single:_after_enhancement(_tell_enhancement.bind(seal_log))
 	_note_enhancement_failure(result_type,target_name,{},int(quote.level),result_level,false)
@@ -9370,7 +9381,7 @@ func _warehouse_transfer(item_name: String, quantity: int, direction: String, in
 			hud.show_message(str(held_transfer.get("reason",provider.NO_TRADE)))
 		return
 	var record: Dictionary = _warehouse_row_record(item_name,direction,instance_id)
-	if int(quantity) < 1 or int(quantity) > 99:
+	if int(quantity) < 1:
 		hud.show_message("창고 아이템 또는 수량이 유효하지 않습니다")
 		return
 	var native_owner: Script=preload("res://scripts/loot/current523_native_stack.gd")
@@ -9656,8 +9667,8 @@ func _dual_potion_count(item_class_id: int, held: int, roller: RandomNumberGener
 	var count: int = int(original_skills.stat("dualPotion%d" % item_class_id))
 	if count < 2 or held < count: return 1
 	if roller.randf() * 100.0 >= original_skills.stat("dualPotionPct"): return 1
-	# 더블 포션: BuffBonus BuffChainingEffect 21.
-	original_skills.show_table_picture("BuffChainingEffect", 21, "EffectSpriteId", 3)
+	# 더블 포션: BuffBonus BuffChainingEffect 21; action 3 is its walking one.
+	original_skills.show_table_picture("BuffChainingEffect", 21, "EffectSpriteId", 0)
 	return count
 
 func _source_hp_potion_parameters(heal_amount: int) -> Dictionary:
@@ -16029,6 +16040,7 @@ func _player_critical_damage(raw_damage: int, attack_type: String) -> int:
 			final_damage += int(monsterbook523_runtime.extra_stats().get("magic_critical_damage",0))
 		_:
 			option_key = "melee_critical_damage"
+	if original_skills != null: final_damage += int(original_skills.stat("meleeCritDamage")) if option_key == "melee_critical_damage" else 0
 	return maxi(1, final_damage + int(round(_equipped_numeric_sum(option_key))))
 
 func _effective_ac() -> int:
@@ -17459,7 +17471,7 @@ func _competition523_enter_impl(id: int, ticket: Dictionary, loading: bool) -> D
 		_update_hud()
 	if player.auto_enabled:player.set_auto_enabled(false)
 	return {"ok":true,"saved":true,"land_id":row.arrival.land_id,"cost":row.tariff.TeleportCost,
-		"reason":str(row.name)+" 원본 입구로 이동했습니다 · 오프라인 탐방"}
+		"reason":str(row.arrival_text) if not str(row.get("arrival_text","")).is_empty() else str(row.name)+" 원본 입구로 이동했습니다 · 오프라인 탐방"}
 
 func competition523_return() -> Dictionary:
 	var model: Script=preload("res://scripts/dungeons/competition_dungeon523.gd")
