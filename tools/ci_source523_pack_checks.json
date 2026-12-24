@@ -528,6 +528,10 @@
     "TWILIGHT_CHARACTER_REGRESSION_ISOLATED": "1"
    }
   },
+  "title_result_original_main_test": {
+   "timeout": 600,
+   "reason": "원본 팩과 추가 팩 a9의 빛 그림이 필요하다: 실제 Main에서 기부 심사의 실패와 성공이 원본 편지 창으로 나오고, 터치로 펼치고 닫히며, 저장된 결과와 같은지 본다."
+  },
   "domination_dismantle_main_test": {
    "timeout": 600,
    "reason": "원본 팩과 추가 팩 a9의 분해 탭 기록이 필요하다: 실제 Main에서 터치로 지배석을 등록·분해하고, 파편 수·저장·잠긴 지배석이 남는지 본다. 자기만의 빈 프로필(ISOLATED_CHECKS)에서 돌므로 그 표시를 켠다.",
