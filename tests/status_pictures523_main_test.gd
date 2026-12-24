@@ -7,8 +7,12 @@ extends "res://tests/original_proc_main_base.gd"
 const PICTURES = preload("res://scripts/skills/status_pictures523.gd")
 const PREVIEW = preload("res://scripts/animation/original_source_preview.gd")
 const EFFECT = preload("res://scripts/resources/current523_source_effect_selection.gd")
+const GROUP_VIEW = preload("res://scripts/animation/sprite_group_view523.gd")
 const COOKED = preload("res://scripts/resources/cooked_actor_store.gd")
 var pictures: RefCounted
+
+## SpriteGroups whose pictures were not seen to follow each other: not shown.
+const UNSEEN_GROUPS := [113, 123, 251, 402, 424]
 
 func job() -> String: return "기사"
 func marker() -> String: return "STATUS_PICTURES523"
@@ -31,6 +35,11 @@ func cases() -> void:
 	COOKED.COMPOSITOR.screen_copy_available = kept[1]
 
 func sprites(list: Array) -> Array: return list.map(func(row: Dictionary) -> int: return int(row.Value))
+
+func all_parts(list: Array) -> Array:
+	var out: Array = []
+	for row: Dictionary in list: out.append_array(row.Parts.map(func(sprite: Variant) -> int: return int(sprite)))
+	return out
 
 func rows() -> void:
 	check(sprites(PICTURES.status_rows(21)) == [15873] and sprites(PICTURES.status_rows(1002)) == [18953] and sprites(PICTURES.status_rows(2031)) == [2177], "stun, slow and silence rows")
@@ -139,8 +148,9 @@ func listed() -> void:
 	for row: Dictionary in SOURCE.rows("StatusEffectAttr"):
 		if int(row.GenderID) != 0 or int(row.Value) <= 0: continue
 		if int(row.StatusEffectAttrType) in [8, 48, 193, 232]: statuses.get_or_add(int(row.StatusEffectID), []).append(int(row.Value))
-		if int(row.StatusEffectAttrType) in [213, 261]: statuses.get_or_add(int(row.StatusEffectID), []).append_array(groups.get(int(row.Value), []).map(func(entry: Array) -> int: return entry[1]))
-	check(statuses.size() == PICTURES.data().statuses.size() and statuses.keys().all(func(id: int) -> bool: return sprites(PICTURES.status_rows(id)) == statuses[id]), "every status sprite row")
+		var parts: Array = groups.get(int(row.Value), []).map(func(entry: Array) -> int: return entry[1])
+		if int(row.StatusEffectAttrType) in [213, 261] and not parts.is_empty() and not int(row.Value) in UNSEEN_GROUPS: statuses.get_or_add(int(row.StatusEffectID), []).append_array(parts)
+	check(statuses.size() == PICTURES.data().statuses.size() and statuses.keys().all(func(id: int) -> bool: return all_parts(PICTURES.status_rows(id)) == statuses[id]), "every status sprite row, a group's parts in Order")
 	var kinds: Dictionary = {}
 	for bonus: Dictionary in SOURCE.related("Bonus", "BonusTypeID", 191): kinds[int(bonus.ID)] = int(bonus.Value)
 	var buffs: Dictionary = {}
@@ -180,20 +190,38 @@ func auras() -> void:
 	pictures.tick(0.1)
 	check(live(world.player).is_empty(), "the aura ends with the buff")
 
-## A state may name a SpriteGroup: all its pictures stand on the body together.
+## A state may name a SpriteGroup: its pictures are the parts of one longer turn,
+## shown one at a time in Order, over and over.
 func groups_of_pictures() -> void:
-	var wanted: Dictionary = {76862:[28291, 28310], 76882:[28306, 28308], 83041:[27310, 27314], 84823:[27976, 27977, 27978], 83891:[27640, 27642], 88904:[28128, 28124, 28126]}
+	var wanted: Dictionary = {76862:[28291, 28310], 76882:[28306, 28308], 83041:[27310, 27314], 84823:[27976, 27977, 27978], 88904:[28128, 28124, 28126]}
 	for buff: int in wanted:
 		world.patch523_npc_spells.player_buffs = {buff:{"id":buff, "remaining":50.0, "values":{}}}
-		var seen: Dictionary = {}
-		for i: int in 200:
-			seen = await shown(world.player, 0.05)
-			if seen.size() >= wanted[buff].size() or not pictures._absent.is_empty(): break
-		check(seen.keys() == wanted[buff] or pictures._absent.keys().any(func(sprite: int) -> bool: return wanted[buff].has(sprite)), "BuffClass %d shows its group: %s absent %s" % [buff, seen, pictures._absent])
-		if COOKED.available(): evidence["group_%d" % buff] = [seen.keys(), pictures._absent.duplicate()]
+		var group: Node2D = null
+		for i: int in 300:
+			pictures.tick(0.1)
+			await process_frame
+			var found: Array = world.player.get_children().filter(func(node: Node) -> bool: return node is GROUP_VIEW and not node.is_queued_for_deletion())
+			if not found.is_empty(): group = found[0]
+			if group != null or not pictures._absent.is_empty(): break
+		if group == null:
+			check(not pictures._absent.is_empty(), "BuffClass %d shows its group" % buff)
+			world.patch523_npc_spells.player_buffs = {}
+			pictures.tick(0.1)
+			continue
+		group.set_process(false)
+		var order: Array = [group.current_sprite()]
+		var one: bool = true
+		for i: int in 600:
+			group._process(1.0 / 60.0)
+			if i % 4 == 0: await process_frame
+			one = one and group.get_children().filter(func(part: Node) -> bool: return part.visible).size() == 1
+			if order[-1] != group.current_sprite(): order.append(group.current_sprite())
+			if order.size() > wanted[buff].size(): break
+		check(one, "BuffClass %d shows one part at a time" % buff)
+		check(order == wanted[buff] + [wanted[buff][0]], "BuffClass %d plays its parts in order and again: %s" % [buff, order])
 		world.patch523_npc_spells.player_buffs = {}
 		pictures.tick(0.1)
-		check(live(world.player).is_empty(), "and ends with BuffClass %d" % buff)
+		check(not is_instance_valid(group) or group.is_queued_for_deletion(), "and ends with BuffClass %d" % buff)
 
 func player_states() -> void:
 	world.player.apply_stun(5.0)

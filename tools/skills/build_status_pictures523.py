@@ -28,9 +28,16 @@ OUTPUT = ROOT / 'data/skills/status_pictures523.json'
 CHILDREN = ('SpellClassID', 'NextSpellClassID')
 CAST_NODE = 201
 # StatusEffectAttrType: 8 the state's own picture, 48 an aura, 193 and 232 one
-# sprite each; 213 and 261 name a SpriteGroup whose pictures all lie on the body.
+# sprite each; 213 and 261 name a SpriteGroup. A body aura holds 8 frames, and the
+# pictures of a group are the following parts of one longer turn, by Order.
 SPRITE_KINDS = (8, 48, 193, 232)
 GROUP_KINDS = (213, 261)
+# The groups whose pictures were seen to follow each other: from the last frame of
+# one to the first of the next is no more than an ordinary step, while the same
+# frame of two pictures differs clearly more (263: one shared layer in all three;
+# 392: equal pictures). Not seen, so left out: 113 데스 레이븐, 123 패러독스,
+# 251 아이스 런처, 402 하울 with 버서커(라이징), 424 저지먼트(디바인).
+FOLLOWING_GROUPS = (103, 133, 162, 178, 191, 201, 211, 221, 241, 263, 273, 284, 302, 342, 352, 362, 372, 392, 414)
 # 총사's rebuilt 매지컬 샷 puts the same debuffs on under these skill IDs.
 SAME_AS = {'m523:spell:17504': 'lmref_964e41aa9b3083bc', 'm523:spell:17274': 'lmref_050018bd28f1dfd0',
            'm523:spell:17494': 'lmref_ad190c228820dd8a'}
@@ -58,7 +65,9 @@ def build(archive: Path) -> dict:
         grouped[r['SpriteGroupID']].append(r['SpriteID'])
     for r in rows('StatusEffectAttr'):
         if r['StatusEffectAttrType'] in GROUP_KINDS and not r['GenderID']:
-            pictured[r['StatusEffectID']] += [[r['ID'], r['StatusEffectAttrType'], sprite] for sprite in grouped[int(r['Value'])]]
+            parts = grouped[int(r['Value'])]
+            if len(parts) == 1 or int(r['Value']) in FOLLOWING_GROUPS:
+                pictured[r['StatusEffectID']].append([r['ID'], r['StatusEffectAttrType'], *parts])
         if r['StatusEffectAttrType'] in SPRITE_KINDS and not r['GenderID'] and int(r['Value']) > 0:
             pictured[r['StatusEffectID']].append([r['ID'], r['StatusEffectAttrType'], int(r['Value'])])
     states = collections.defaultdict(set)

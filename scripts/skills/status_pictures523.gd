@@ -9,6 +9,7 @@ const EFFECT = preload("res://scripts/resources/current523_source_effect_selecti
 const COOKED = preload("res://scripts/resources/cooked_actor_store.gd")
 const EVENTS = preload("res://scripts/animation/event_pictures523.gd")
 const PREWARM = preload("res://scripts/animation/effect_prewarm523.gd")
+const GROUP_VIEW = preload("res://scripts/animation/sprite_group_view523.gd")
 const ATTR := "StatusEffectAttr"
 ## StatusEffectAttrType of a state's own picture; 48 is an aura on the body.
 const OWN_PICTURE: int = 8
@@ -62,9 +63,10 @@ static func data() -> Dictionary:
 
 static func skills() -> Dictionary: return data().get("skills", {})
 
-## The sprite rows of one StatusEffectID, in table order.
+## The sprite rows of one StatusEffectID, in table order. `Parts`: the sprites of
+## a SpriteGroup in playing order; `Value` is the first.
 static func status_rows(status_id: int) -> Array:
-	return data().statuses.get(str(status_id), []).map(func(row: Array) -> Dictionary: return {"ID":int(row[0]), "StatusEffectID":status_id, "StatusEffectAttrType":int(row[1]), "Value":int(row[2])})
+	return data().statuses.get(str(status_id), []).map(func(row: Array) -> Dictionary: return {"ID":int(row[0]), "StatusEffectID":status_id, "StatusEffectAttrType":int(row[1]), "Value":int(row[2]), "Parts":row.slice(2)})
 
 ## The StatusEffectIDs with a picture that a buff's own BuffBonus rows name.
 static func buff_statuses(buff_id: int) -> Array:
@@ -281,7 +283,7 @@ func _show(world: Node, body: Node2D, row: Dictionary, picture: Dictionary) -> v
 	if not picture.has(action) or not is_instance_valid(picture[action]):
 		if _starts <= 0: return
 		_starts -= 1
-		var view: Node2D = world.player.original_source_preview.make_looping_table_effect(ATTR, row, "Value", action)
+		var view: Node2D = _make(world, row, action)
 		if view == null:
 			_absent[sprite] = str(world.player.original_source_preview.source_effect_status.get("reason", ""))
 			return
@@ -295,6 +297,19 @@ func _show(world: Node, body: Node2D, row: Dictionary, picture: Dictionary) -> v
 		if not picture.has(other) or not is_instance_valid(picture[other]): continue
 		picture[other].visible = other == action
 		picture[other].set_process(other == action and body.is_visible_in_tree())
+
+func _make(world: Node, row: Dictionary, action: int) -> Node2D:
+	var preview: Node2D = world.player.original_source_preview
+	var parts: Array = row.get("Parts", [])
+	if parts.size() < 2: return preview.make_looping_table_effect(ATTR, row, "Value", action)
+	var of_part := func(sprite: int) -> Node2D:
+		var part: Dictionary = row.duplicate()
+		part["Value"] = sprite
+		return preview.make_looping_table_effect(ATTR, part, "Value", action)
+	var group: Node2D = GROUP_VIEW.new()
+	if group.configure(parts, of_part): return group
+	group.free()
+	return null
 
 func _end(picture: Dictionary) -> void:
 	for action: int in [-1, WALK_ACTION, STAND_ACTION]:
