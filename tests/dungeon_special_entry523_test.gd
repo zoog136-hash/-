@@ -198,6 +198,12 @@ func fixture() -> void:
 	host.level = 54
 	check(play.special_refusal(rules.special_by_id[41], now + 86400) == "캐릭터 레벨이 낮아 입장할 수 없습니다.", "a low level is refused in the original words")
 	host.level = 60
+	var idle: Dictionary = play.state
+	play.state = idle.duplicate(true)
+	play.state.active = {"kind": "orim", "status": "cleared"}
+	var waiting: String = play.special_refusal(rules.special_by_id[41], now + 86400)
+	check(waiting.contains("오림의 흔적") and play.begin("special", 41, now + 86400).get("reason", "") == waiting, "an unclaimed 오림 reward names itself: %s" % waiting)
+	play.state = idle
 	now += 1000
 	# Leaving the Land (귀환 주문서, death) ends the session without a return.
 	check(play.begin("special", 51, now).get("ok", false), "entry before leaving")

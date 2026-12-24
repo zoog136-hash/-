@@ -230,6 +230,7 @@ func check_idle() -> String:
 	if not state.settings.enabled:return "자체 던전 실행을 켜 주세요."
 	if save_blocked:return problem
 	if not pending.is_empty():return "실패한 저장 재시도를 먼저 처리하세요."
+	if state.active.get("kind","")=="orim":return "오림의 흔적 도전 또는 보상 수령을 먼저 마쳐 주세요."
 	if not state.active.is_empty():return "현재 실행 또는 보상 수령을 먼저 처리하세요."
 	if not world.source_dungeon_runs.state.active.is_empty() and world.source_dungeon_runs.state.active.status in ["active","cleared"]:return "시련탑 도전을 먼저 처리하세요."
 	return ""
@@ -366,6 +367,8 @@ func special_time_left(entry: Dictionary, identifier: int, now: int) -> bool:
 ## report 2026-12-23 "상아탑은 갑자기 안들어가진다"). begin() judges again.
 func special_refusal(entry: Dictionary, now: int=-1) -> String:
 	if now<0:now=int(Time.get_unix_time_from_system())
+	var busy:=check_idle()
+	if not busy.is_empty():return busy
 	var level_refusal:=_level_refusal(entry)
 	if not level_refusal.is_empty():return level_refusal
 	var blocked: String=special_block(entry)
