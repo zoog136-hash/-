@@ -1281,6 +1281,7 @@ func _process_second(delta: float) -> void:
 	dungeon_play.tick(delta)
 	var dungeon_split: int = FRAME_HITCH.detail_next("dungeon.play", hitch_5)
 	content523.tick(delta)
+	domination_stones.tick(delta)
 	escaros_artifact_move.tick()
 	FRAME_HITCH.detail("dungeon.content523", dungeon_split)
 	FRAME_HITCH.add("dungeon", hitch_5)
@@ -5056,6 +5057,7 @@ func _on_monster_died_timed(monster: TwilightMonster) -> void:
 	quest_service.record_kill(monster.monster_name, monster.is_boss)
 	phase = FRAME_HITCH.detail_next("kill.rec_quests", phase)
 	titles.record_last_hit(monster.source_m_npc_id,"%s:%d"%[str(monster.get_instance_id()),monster.life_id],int(monster.get_meta("title523_direct_life",-1))==monster.life_id,monster.source_m_original)
+	domination_stones.record_kill(monster.source_m_npc_id,int(monster.get_meta("title523_direct_life",-1))==monster.life_id)
 	phase = FRAME_HITCH.detail_next("kill.records", phase)
 	if hud.has_method("refresh_quests"):
 		hud.call("refresh_quests")

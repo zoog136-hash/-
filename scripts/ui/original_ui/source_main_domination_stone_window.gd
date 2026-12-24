@@ -58,8 +58,9 @@ const SLOT_ICON=15012
 const SLOT_SELECT=9004
 const SLOT_LOCK=7304
 ## Common_Slot keeps its button, frame, item picture and the (authored
-## hidden) selection and lock marks.
-const MEMBER_SCOPES={SLOT:[SLOT_BUTTON,SLOT_BACKGROUND,SLOT_ICON,SLOT_SELECT,SLOT_LOCK]}
+## hidden) selection and lock marks and amount.
+const SLOT_AMOUNT=6880
+const MEMBER_SCOPES={SLOT:[SLOT_BUTTON,SLOT_BACKGROUND,SLOT_ICON,SLOT_SELECT,SLOT_LOCK,SLOT_AMOUNT]}
 const SET="UI/FloatingUi/Inventory_Slot_Set.csb"
 const SET_SLOTS: Array[String]=["Slot_1","Slot_2","Slot_3","Slot_4"]
 ## DominationStone_Inventory ScrollView/SlotSet (offset 26168, left out of
@@ -100,6 +101,9 @@ var _result: Dictionary={}
 var _tower: int=-1
 var _floor: int=-1
 var _quest_slot: int=1
+## The mounted rows of the 퀘스트 tab: [{scene, out, floor_id | slot}].
+var _floor_rows: Array=[]
+var _quest_rows: Array=[]
 var _inventory_tab: String="Btn_All"
 var _inventory_stones: Array[Dictionary]=[]
 var _inventory_scroller=Storage.Scroller.new()
@@ -719,32 +723,41 @@ func _quest_spec(runtime: Object) -> Dictionary:
 		var button: String=P_QUEST+"Nd_List_Quest/Btn_Refresh/"+state+"/"
 		spec[button+"Label_Money"]={"role":"source_text","text":_number(int(cost.get("amount",0))) if not cost.is_empty() else "-"}
 		spec[button+"Label"]={"role":"source_text","text":"새로 고침(%d)" % left}
-		spec[button+"Sp_Icon"]={"visible":int(cost.get("currency_id",0))==4}
+		# Authored as the diamond; an adena price shows the adena coin (_fill_quest).
+		spec[button+"Sp_Icon"]={"visible":not cost.is_empty()}
 	spec[P_QUEST+"Nd_List_Quest/Btn_Refresh"]={"activate":Callable(self,"_reroll")}
 	spec[P_QUEST+"Nd_List_Quest/Btn_Refresh/Normal"]={"visible":can_reroll}
 	spec[P_QUEST+"Nd_List_Quest/Btn_Refresh/Disabled"]={"visible":not can_reroll}
 	_disabled[P_QUEST+"Nd_List_Quest/Btn_Refresh"]=not can_reroll
-	var can_accept: bool=accepted.is_empty() and _floor>0
-	spec[P_QUEST+"Nd_List_Quest/Btn_Quest"]={"activate":Callable(self,"_accept")}
-	spec[P_QUEST+"Nd_List_Quest/Btn_Quest/Normal"]={"visible":can_accept}
-	spec[P_QUEST+"Nd_List_Quest/Btn_Quest/Disabled"]={"visible":not can_accept}
-	_disabled[P_QUEST+"Nd_List_Quest/Btn_Quest"]=not can_accept
-	spec[P_QUEST+"Nd_List_Quest/Btn_Reward"]={"visible":false}
-	spec[P_QUEST+"Nd_List_Quest/Btn_Complete"]={"visible":false}
+	# 퀘스트 수락, then 보상 받기 (disabled until the goal is met), then 완 료.
+	var claimed: bool=bool(runtime.state.get("quest_claimed",false))
+	var done: bool=not accepted.is_empty() and runtime.quest_done()
+	for button: Array in [["Btn_Quest",Callable(self,"_accept"),accepted.is_empty(),_floor>0],["Btn_Reward",Callable(self,"_claim"),not accepted.is_empty() and not claimed,done]]:
+		var path: String=P_QUEST+"Nd_List_Quest/"+str(button[0])
+		spec[path]={"activate":button[1],"visible":button[2]}
+		spec[path+"/Normal"]={"visible":button[3]}
+		spec[path+"/Disabled"]={"visible":not button[3]}
+		_disabled[path]=not button[3]
+	spec[P_QUEST+"Nd_List_Quest/Btn_Complete"]={"visible":claimed}
 	var days: int=maxi(1,7-posmod(floori(float(runtime._now()+4*3600)/86400.0)-runtime.week_key(runtime._now()),7))
 	spec[P_QUEST+"Nd_List_Quest/Label_Time"]={"role":"source_text","text":"%d일" % days}
 	spec[P_QUEST+"Nd_List_Quest/Label_Time_R"]={"visible":false}
-	spec[P_QUEST+"Nd_List_Quest/Label_Title"]={"role":"source_text","text":"퀘스트 선택" if accepted.is_empty() else "이번 주 수락한 퀘스트"}
-	var selected_rewards: Array=_selected_rewards(runtime)
-	var reward_count: int=selected_rewards.size()
+	spec[P_QUEST+"Nd_List_Quest/Label_Title"]={"role":"source_text","text":"퀘스트 선택"}
+	# Five slots, as the original draws them; the pictures and amounts follow the
+	# selected quest (_show_rewards).
 	for index: int in range(1,6):
-		spec[P_QUEST+"Nd_List_Reward/Quest_Slot_Set/Slot_%d/Sp_SlotBg" % index]={"visible":index<=reward_count}
-		# A tap on a reward opens its original item information popup.
-		if index<=reward_count:
-			# This bespoke scene binding bypasses NamedTree. Only populated
-			# preview slots belong to the feature router, never bag transfers.
-			spec[P_QUEST+"Nd_List_Reward/Quest_Slot_Set/Slot_%d/Btn" % index]={"activate":Callable(self,"_reward_info").bind(int(selected_rewards[index-1].get("item_class_id",0))),"route_feature_slot":true}
+		var slot: String=P_QUEST+"Nd_List_Reward/Quest_Slot_Set/Slot_%d/" % index
+		spec[slot+"Sp_SlotBg"]={"visible":true}
+		spec[slot+"Text_Amount"]={"role":"source_text","visible":false,"text":""}
+		# A tap on a reward opens its original item information popup. This bespoke
+		# scene binding bypasses NamedTree: these slots belong to the feature
+		# router, never to bag transfers.
+		spec[slot+"Btn"]={"activate":Callable(self,"_reward_pressed").bind(index-1),"route_feature_slot":true}
 	return spec
+
+func _reward_pressed(index: int) -> Dictionary:
+	var rewards: Array=_selected_rewards(_runtime())
+	return _reward_info(int(rewards[index].get("item_class_id",0))) if index<rewards.size() else {"ok":true,"empty_slot":true}
 
 func _reward_info(item_class_id: int) -> Dictionary:
 	return preload("res://scripts/ui/original_ui/source_reward_item_info.gd").toggle(_hud.get_ref() if _hud!=null else null,item_class_id)
@@ -766,12 +779,13 @@ func _fill_quest(root: Node2D, out: Dictionary, runtime: Object) -> Dictionary:
 	if _tower not in towers:_tower=towers[0]
 	var floors: Array[Dictionary]=[]
 	for floor: Dictionary in board:
-		if int(floor.tower)==_tower:floors.append(floor)
+		# The top floor stands on top.
+		if int(floor.tower)==_tower:floors.push_front(floor)
 	var selected: Dictionary={}
 	for floor: Dictionary in floors:
 		if int(floor.floor_id)==_floor:selected=floor
 	if selected.is_empty():
-		selected=floors[0]
+		selected=floors[-1]
 		_floor=int(selected.floor_id)
 	var accepted: Dictionary=runtime.state.get("accepted",{})
 	if not accepted.is_empty() and int(accepted.floor_id)==_floor:_quest_slot=int(accepted.slot)
@@ -793,42 +807,82 @@ func _fill_quest(root: Node2D, out: Dictionary, runtime: Object) -> Dictionary:
 					rows.append({"member":ROW_TOWER,"spec":{"Panel/Btn_Normal":{"visible":not on,"activate":Callable(self,"_select_tower").bind(tower)},"Panel/Btn_Pressed":{"visible":on,"activate":Callable(self,"_select_tower").bind(tower)},"Btn_Normal/Label":{"role":"source_text","text":name},"Btn_Pressed/Label":{"role":"source_text","text":name},"Panel/Sp_New":{"visible":false}}})
 			"Nd_List_Floor/ListView_Floor":
 				for floor: Dictionary in floors:
-					var on: bool=int(floor.floor_id)==_floor
 					var done: bool=not accepted.is_empty() and int(accepted.floor_id)==int(floor.floor_id)
-					rows.append({"member":ROW_FLOOR,"spec":{"Panel/Label_Number":{"role":"source_text","text":"%d층" % int(floor.floor)},"Panel/Btn_Select":{"activate":Callable(self,"_select_floor").bind(int(floor.floor_id))},"Panel/Img_Select":{"visible":on},"Panel/Fx_Glow":{"visible":false},"Panel/Panel_Mask":{"visible":false},"Panel/Sp_New":{"visible":done}}})
+					rows.append({"member":ROW_FLOOR,"floor_id":int(floor.floor_id),"spec":{"Panel/Label_Number":{"role":"source_text","text":"%d층" % int(floor.floor)},"Panel/Btn_Select":{"activate":Callable(self,"_select_floor").bind(int(floor.floor_id))},"Panel/Sp_New":{"visible":done}}})
 			"Nd_List_Quest/ListView_Quest":
-				for slot: Dictionary in selected.slots:
-					var quest: Dictionary=slot.quest
-					var is_accepted: bool=not accepted.is_empty() and int(accepted.quest_id)==int(quest.get("quest_id",-1)) and int(accepted.floor_id)==_floor
-					var other_accepted: bool=not accepted.is_empty() and not is_accepted
-					var on: bool=int(slot.slot)==_quest_slot
-					var title: String=str(quest.get("title",""))
-					var goal_parts: PackedStringArray=[]
-					for goal: Dictionary in quest.get("goals",[]):goal_parts.append("%s (0/%d)" % [str(goal.text),int(goal.amount)])
-					var detail: String=" · ".join(goal_parts) if not goal_parts.is_empty() else str(quest.get("level_text",""))
-					detail+=" · "+str(quest.get("level_text",""))+(" · 수락함" if is_accepted else "")
-					var row_spec: Dictionary={"Panel/Nd_Normal":{"visible":not other_accepted and not is_accepted},"Panel/Nd_Disabled":{"visible":other_accepted},"Panel/Nd_Complete":{"visible":is_accepted},"Nd_Disabled/Label_Fail":{"visible":false},"Nd_Complete/Label_Complete":{"visible":false},"Panel/Nd_CheckBox":{"visible":on},"Panel/Btn_Select":{"activate":Callable(self,"_select_quest").bind(int(slot.slot))},"Panel/Img_Select":{"visible":on},"Panel/Fx_Glow":{"visible":false},"Panel/Panel_Mask":{"visible":false}}
-					for state: String in ["Nd_Normal","Nd_Disabled","Nd_Complete"]:
-						row_spec[state+"/Label"]={"role":"source_text","text":title}
-						row_spec[state+"/Label_Amount"]={"role":"source_text","text":detail}
-					rows.append({"member":ROW_QUEST,"spec":row_spec})
+				rows=_quest_row_specs(runtime,selected)
 		for index: int in range(rows.size()):
-			var built: Dictionary=_scene_of(str(rows[index].member),rows[index].spec,{})
+			var row_out: Dictionary={}
+			var built: Dictionary=_scene_of(str(rows[index].member),rows[index].spec,row_out)
 			if not built.get("ok",false):return built
 			_add_row(content,str(rows[index].member),built.scene,index,size,3.0)
+			rows[index].merge({"scene":built.scene,"out":row_out})
 		placed[list_suffix]=rows.size()
-	# Reward items of the selected quest (original Quest_Slot_Set slots).
-	var quest: Dictionary={}
-	for slot: Dictionary in selected.slots:
-		if int(slot.slot)==_quest_slot:quest=slot.quest
+		if list_suffix.ends_with("ListView_Floor"):_floor_rows=rows
+		elif list_suffix.ends_with("ListView_Quest"):_quest_rows=rows
+	_mark_rows()
+	for state: String in ["Normal","Disabled"]:
+		var coin: Dictionary=_locate(root,out,"Btn_Refresh/"+state+"/Sp_Icon")
+		if int(runtime.next_reroll_cost().get("currency_id",0))==1 and coin.get("ok",false):
+			_show_coin(coin.player.source_nodes.get(coin.offset))
+	return {"ok":true,"towers":towers.size(),"floors":floors.size(),"rows":placed,"floor_id":_floor,"slot":_quest_slot,"reward_pictures":_show_rewards(root,out)}
+
+const ADENA_ICON={"path":"Com_Icn_Adena.png","plistFile":"UI_Resource/Atlas_Common.plist","resourceType":1}
+
+## Swaps the authored diamond for the adena coin of the same atlas, as the
+## teleport window does (source_main_teleport_window._price_icon).
+func _show_coin(node: Variant) -> void:
+	var sprite: Variant=node.get_meta("source_sprite") if node is Node2D and node.has_meta("source_sprite") else null
+	var icon: Texture2D=_pack.texture(ADENA_ICON,true)
+	if not sprite is Sprite2D or icon==null:return
+	sprite.texture=icon
+	sprite.position.y=-icon.get_height()
+	(node.get_meta("source_origin") as Node2D).position=Vector2(-0.5*icon.get_width(),0.5*icon.get_height())
+
+## The three quests of a floor; a goal shows its count as "( 0/180 )".
+func _quest_row_specs(runtime: Object, floor: Dictionary) -> Array[Dictionary]:
+	var rows: Array[Dictionary]=[]
+	var accepted: Dictionary=runtime.state.get("accepted",{})
+	for slot: Dictionary in floor.slots:
+		var quest: Dictionary=slot.quest
+		var is_accepted: bool=not accepted.is_empty() and int(accepted.quest_id)==int(quest.get("quest_id",-1)) and int(accepted.floor_id)==int(floor.floor_id)
+		var claimed: bool=is_accepted and bool(runtime.state.get("quest_claimed",false))
+		var goals: PackedStringArray=[]
+		for goal: Dictionary in quest.get("goals",[]):goals.append("%s ( %d/%d )" % [str(goal.text),mini(int(runtime.state.get("quest_progress",0)),int(goal.amount)) if is_accepted else 0,int(goal.amount)])
+		var row_spec: Dictionary={"Panel/Nd_Normal":{"visible":accepted.is_empty() or (is_accepted and not claimed)},"Panel/Nd_Disabled":{"visible":not accepted.is_empty() and not is_accepted},"Panel/Nd_Complete":{"visible":claimed},
+			"Nd_Disabled/Label_Fail":{"visible":false},"Nd_Complete/Label_Complete":{"visible":claimed},"Panel/Nd_CheckBox":{"visible":true},
+			"Nd_CheckBox/Fx_DominationStone_Quest_CheckBox":{"visible":is_accepted},"Panel/Btn_Select":{"activate":Callable(self,"_select_quest").bind(int(slot.slot))}}
+		for state: String in ["Nd_Normal","Nd_Disabled","Nd_Complete"]:
+			row_spec["Panel/"+state+"/Label"]={"role":"source_text","text":str(quest.get("title",""))}
+			row_spec["Panel/"+state+"/Label_Amount"]={"role":"source_text","text":" · ".join(goals)}
+		rows.append({"member":ROW_QUEST,"spec":row_spec,"slot":int(slot.slot)})
+	return rows
+
+## The original selection of the rows: a floor runs its Select_Loop clip, a
+## quest stands at the end of its Click clip, the others at Normal.
+func _mark_rows() -> void:
+	for row: Dictionary in _floor_rows:
+		if int(row.floor_id)==_floor:row.scene.play("Select_Loop",true)
+		else:row.scene.play("Normal",false)
+	for row: Dictionary in _quest_rows:row.scene.seek_frame(50.0 if int(row.slot)==_quest_slot else 5.0)
+
+## Pictures and amounts of the selected quest's rewards.
+func _show_rewards(root: Node2D, out: Dictionary) -> int:
 	var world: Object=_world.get_ref()
+	var rewards: Array=_selected_rewards(_runtime())
 	var pictures: int=0
-	var rewards: Array=quest.get("rewards",[])
-	for index: int in range(mini(rewards.size(),5)):
-		var record: Dictionary=world._catalog_item_from_source_id("m523:item:%d" % int(rewards[index].item_class_id)) if world!=null else {}
-		var located: Dictionary=_locate(root,out,"Quest_Slot_Set/Slot_%d/Sp_IconSample" % (index+1))
-		if located.get("ok",false) and _picture(located.player,located.offset,record):pictures+=1
-	return {"ok":true,"towers":towers.size(),"floors":floors.size(),"rows":placed,"floor_id":_floor,"slot":_quest_slot,"reward_pictures":pictures}
+	for index: int in 5:
+		var slot: String="Quest_Slot_Set/Slot_%d/" % (index+1)
+		var icon: Dictionary=_locate(root,out,slot+"Sp_IconSample")
+		var amount: Dictionary=_locate(root,out,slot+"Text_Amount")
+		var used: bool=index<rewards.size()
+		if icon.get("ok",false):
+			icon.player.set_bound_visible(icon.offset,false)
+			if used and _picture(icon.player,icon.offset,world._catalog_item_from_source_id("m523:item:%d" % int(rewards[index].item_class_id))):pictures+=1
+		if amount.get("ok",false):
+			amount.player.set_bound_text(amount.offset,_number(int(rewards[index].amount)) if used else "")
+			amount.player.set_bound_visible(amount.offset,used)
+	return pictures
 
 func _select_tower(tower: int) -> Dictionary:
 	_tower=tower
@@ -836,15 +890,54 @@ func _select_tower(tower: int) -> Dictionary:
 	_stage()
 	return {"ok":true,"tower":tower}
 
+## A floor changes the marks, the three quest rows and the rewards.
 func _select_floor(floor_id: int) -> Dictionary:
+	if floor_id==_floor and is_open():return {"ok":true,"floor_id":floor_id}
 	_floor=floor_id
-	_stage()
+	var runtime: Object=_runtime()
+	var list: Dictionary=_locate(_scene,_last_out,"Nd_Quest/Nd_List_Quest/ListView_Quest") if is_open() else {}
+	var node: Variant=list.player.source_nodes.get(list.offset) if list.get("ok",false) else null
+	var content: Variant=node.get_meta("source_list_content") if is_instance_valid(node) and node.has_meta("source_list_content") else null
+	var rows: Array[Dictionary]=[]
+	for floor: Dictionary in runtime.board() if content is Node2D else []:
+		if int(floor.floor_id)==floor_id:rows=_quest_row_specs(runtime,floor)
+	if rows.is_empty():
+		_stage()
+		return {"ok":true,"floor_id":floor_id}
+	for row: Dictionary in _quest_rows:
+		row.scene.hide()
+		row.scene.queue_free()
+	_quest_rows=[]
+	var accepted: Dictionary=runtime.state.get("accepted",{})
+	if not accepted.is_empty() and int(accepted.floor_id)==floor_id:_quest_slot=int(accepted.slot)
+	var size: Vector2=_list_size(_last_out,_pack,TAB_QUEST,"Nd_Quest/Nd_List_Quest/ListView_Quest")
+	for index: int in rows.size():
+		var row_out: Dictionary={}
+		var built: Dictionary=_scene_of(ROW_QUEST,rows[index].spec,row_out)
+		if not built.get("ok",false):return built
+		_add_row(content,ROW_QUEST,built.scene,index,size,3.0)
+		rows[index].merge({"scene":built.scene,"out":row_out})
+	_quest_rows=rows
+	_mark_rows()
+	_show_rewards(_scene,_last_out)
 	return {"ok":true,"floor_id":floor_id}
 
 func _select_quest(slot: int) -> Dictionary:
 	_quest_slot=slot
-	_stage()
+	if not is_open() or _quest_rows.is_empty():
+		_stage()
+		return {"ok":true,"slot":slot}
+	_mark_rows()
+	_show_rewards(_scene,_last_out)
 	return {"ok":true,"slot":slot}
+
+## 보상 받기: the runtime grants the original reward items and saves the claim.
+func _claim() -> Dictionary:
+	var runtime: Object=_runtime()
+	var result: Dictionary=runtime.claim() if runtime!=null else {"ok":false}
+	_notify(result,"%s 보상을 받았습니다" % str(result.get("title","")))
+	_stage()
+	return result
 
 func _reroll() -> Dictionary:
 	var runtime: Object=_runtime()

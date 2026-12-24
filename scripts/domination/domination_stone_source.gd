@@ -77,7 +77,7 @@ static func load_contract() -> Dictionary:
 	var quest_ids: Dictionary = {}
 	for row: Dictionary in tables.DominationStoneQuest: quest_ids[int(row.get("QuestID",0))] = true
 	tables["QuestView"] = SOURCE.rows_matching("QuestView","ID",quest_ids)
-	# Goals and rewards of those quests (shown; progress is not connected).
+	# Goals and rewards of those quests (domination_stone_runtime.gd counts them).
 	tables["QuestGoal"] = SOURCE.rows_matching("QuestGoal","QuestID",quest_ids)
 	tables["QuestReward"] = SOURCE.rows_matching("QuestReward","QuestID",quest_ids)
 	var goal_ids: Dictionary = {}
@@ -225,7 +225,7 @@ static func build(tables: Dictionary) -> Dictionary:
 		var goal: Dictionary = goal_rows.get(int(row.get("GoalID",0)),{})
 		if goal.is_empty(): continue
 		if not goals.has(int(row.get("QuestID",0))): goals[int(row.get("QuestID",0))] = []
-		(goals[int(row.get("QuestID",0))] as Array).append({"text":str(desc.get(int(goal.get("DescID",0)),"")),"amount":int(goal.get("Amount",0)),"goal_type_id":int(goal.get("GoalTypeID",0))})
+		(goals[int(row.get("QuestID",0))] as Array).append({"text":str(desc.get(int(goal.get("DescID",0)),"")),"amount":int(goal.get("Amount",0)),"goal_type_id":int(goal.get("GoalTypeID",0)),"class_id":int(goal.get("GoalClassID",0))})
 	var reward_rows: Dictionary = {}
 	for row: Dictionary in tables.get("Reward",[]): reward_rows[int(row.get("ID",0))] = row
 	var rewards: Dictionary = {}
