@@ -86,7 +86,7 @@ func original_values() -> void:
 	check([int(parts[0].arrow.item_class_id), int(parts[0].arrow.small_damage), int(parts[0].arrow.large_damage)] == [int(arrow.item_class_id), int(arrow.WeaponSmallDamage), int(arrow.WeaponLargeDamage)], "무형 화살 %s" % [arrow])
 	var text: String = str(record.desc)
 	for part: String in ["%d%%" % int(crit), "%d%%" % int(ignore.ranged), "선택한 속성", "무형 화살"]: check(text.contains(part), "the description names " + part)
-	check(TEXT.runtime_text(record).contains("원본 523 수치, 일부 추정") and not TEXT.runtime_text(record).contains("원작 수치 아님"), "and not self-made numbers")
+	check(TEXT.runtime_text(record).contains("원본 523 수치 · 일부 추정") and not TEXT.runtime_text(record).contains("원작 수치 아님"), "and not self-made numbers")
 	evidence["original"] = {"crit":crit, "ignore":ignore, "arrow":arrow, "types":types}
 
 ## HP lost to `count` landed normal attacks with fixed rolls.
