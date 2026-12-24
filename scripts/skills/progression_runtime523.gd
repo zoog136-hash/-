@@ -49,7 +49,7 @@ func toggle(record: Dictionary) -> bool:
 	if result!=OK:service.world.hud.show_message("스킬 ON/OFF 저장 실패 · 기존 상태 보존");return false
 	on=next
 	clocks.erase(id)
-	service.world.hud.show_message(str(record.name)+(" ON" if bool(on[id]) else " OFF"))
+	service.world.hud.show_message(str(record.name)+(" ON"+service.original_procs.on_notice(record) if bool(on[id]) else " OFF"))
 	service.world._update_hud()
 	return true
 
