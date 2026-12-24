@@ -84,7 +84,7 @@ func _process(_delta: float) -> void:
 		if d < distance: distance = d; nearest = monster
 	# The boss the player chose comes first (raid 군왕 share one spot); it also
 	# names a boss a stone brought, whose slot is not a boss slot.
-	var chosen: Variant = controller.world.get("selected_monster")
+	var chosen: Variant = controller.world.get("selected_monster") if is_instance_valid(controller.world) else null
 	if is_instance_valid(chosen) and chosen is TwilightMonster and not chosen.dead and chosen.shows_boss_marker(): nearest = chosen
 	# Read by the frame record of a slow frame; nothing is written otherwise.
 	if near > 0: FRAME_HITCH.count_untrailed("boss.near", near)
