@@ -463,6 +463,9 @@
    "args": ["--stone-restart"],
    "reason": "소환석 보스와 싸우다 저장하고 다시 켜도 보스가 남은 HP로 이어지고, 소환석이 두 번 쓰이거나 사라지지 않으며, 24시간 대기가 이어지는지 원본 팩의 실제 Main에서 확인한다. 보스 HP 막대가 선택한 보스를 보여 주는지도 확인한다."
   },
+  "dungeon_card_list_main_test": {
+   "reason": "Needs the original UI pack, definitions and entrance pictures on actual Main: every 월드 던전 and 마스터 던전 card of the original 던전 window shows its own picture and the coin it is paid with, one card for each dungeon name, 마스터 던전 on its own page, 특수 던전 without the six same-named 듀펠게넌 cards, and no retired 시간 충전석 for sale. Without the pack only the rows run and it reports skipped."
+  },
   "girtas_raid523_main_test": {
    "args": ["--girtas-raid"],
    "reason": "기르타스 레이드(200만 아데나 입장, 네 군왕, 이계의 제단 포탈, 기르타스와 진 기르타스, 보스가 없을 때 비용 보호)를 원본 팩의 실제 Main에서 확인한다."
@@ -596,6 +599,9 @@
   },
   "original_bag_linked_actions_main_test": {
    "reason": "Needs the original UI pack and definitions: from the item card, enhance, collection, delete, recipe and skill detail open on the exact item and change nothing by themselves."
+  },
+  "alignment_buffs_main_test": {
+   "reason": "Compares the written-out alignment stage rows with the original tables and measures AC with real monster hits on the actual Main; without the pack only the ranges are checked."
   },
   "alignment_hud_main_test": {
    "reason": "The alignment icon and number are original Hud_CharInfo nodes of the complete pack; without it only the original ranges are checked."

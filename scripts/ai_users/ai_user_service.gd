@@ -330,8 +330,11 @@ func stats_for(entry: Dictionary) -> Dictionary:
 	var max_hp: int = maxi(30, int(player_hp * float(STATE.rule("combat","hp_per_player_hp",0.9)) * float(cls.get("hp_scale",1.0)) * gear * level_factor))
 	var player_reduction: int = maxi(0, int(world._damage_reduction_stat()))
 	var attack: int = maxi(1, int(float(player_hp) / float(STATE.rule("combat","attack_hits_to_kill_player",14.0)) * float(cls.get("damage_scale",1.0)) * gear * level_factor) + player_reduction)
+	# Their power follows the player's gear, not the player's own alignment stage.
+	var stages: Variant = world.get("alignment_buff")
+	var player_ac: int = world._effective_ac() + (stages.buff_value("def") if stages is Object else 0)
 	return {"max_hp":max_hp,"attack_power":attack,
-		"armor_class":int(world._effective_ac() * gear),"magic_resistance":int(world._effective_mr() * gear),
+		"armor_class":int(player_ac * gear),"magic_resistance":int(world._effective_mr() * gear),
 		"accuracy":int(world._melee_accuracy_stat() * level_factor),
 		"damage_reduction":int(player_reduction * gear * 0.5),
 		"pvp_damage":int(round(float(STATE.rule("combat","pvp_damage_per_gear",6)) * gear)),
@@ -600,8 +603,12 @@ func on_ai_died(actor: TwilightAiUser, killer_id: String) -> void:
 	if battle()!=null and actor.has_meta(siege.KEY):return
 	var lost: int = state.apply_death_exp_loss(actor.user_id)
 	if killer_id == PLAYER or (killer_id != "monster" and state.state.roster.has(killer_id)):
+		var stages: Variant = world.get("alignment_buff") if killer_id == PLAYER else null
+		var stage: int = stages.stage() if stages != null else 0
 		var result: Dictionary = state.on_kill(killer_id, actor.user_id, actor.monster_level)
 		if killer_id == PLAYER:
+			# A new alignment stage changes AC: publish the stats once.
+			if stages != null and stages.stage() != stage and world.has_method("_update_hud"): world._update_hud()
 			if world.get("original_skills") != null: world.original_skills.original_procs.on_player_kill(actor)
 			var text: String = "%s 처치(PvP)" % actor.monster_name
 			if result.innocent:

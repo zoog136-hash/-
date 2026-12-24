@@ -85,6 +85,9 @@ var _error := ""
 ## The checked packet between normalize() and commit().
 var _pending: Dictionary = {}
 var _draw_updates := 0
+var _place := Vector4()
+var _fade := 0.0
+var _lower_fade := 1.0
 
 func _ready() -> void:
 	set_process(_playing)
@@ -358,30 +361,41 @@ func _color(value: Variant) -> Color:
 			_error = "spine_mesh_color_nonfinite_or_range";return Color()
 	return Color(float(value[0]),float(value[1]),float(value[2]),float(value[3]))
 
+## Colour and alpha as the original drew them: Cocos multiplies a PNG's colours
+## by its alpha when it loads it, so its Spine factors (normal ONE : 1-A,
+## additive ONE : ONE, multiply DST_COLOR : 1-A, screen ONE : 1-SRC_COLOR) all
+## work on weighted colours. These pages hold plain colours, so the shader
+## weights them. Screen and multiply used the plain ones: a glow's transparent
+## edge was then drawn as a solid disc over the body.
+##
+## Without a screen copy (Android) every blend is still exact, from the fixed
+## canvas blends: multiply is D * (S + 1-A); screen is D * (1-S) and then + S,
+## two draws of the same mesh (SCREEN_FIRST, then the piece itself).
+const SCREEN_FIRST := "screen_first"
 func _shader(blend: String) -> Shader:
-	var key: String = blend + ":" + str(_pma) + ":" + str(SOURCE_BLEND.screen_copy_available)
+	var key: String = blend + ":" + str(SOURCE_BLEND.screen_copy_available)
 	if _shaders.has(key): return _shaders[key]
-	var source_factor: String = "vec4(1.0)" if _pma else "vec4(source.a)"
-	var destination_factor := "vec4(1.0-source.a)"
-	if blend == "additive": destination_factor = "vec4(1.0)"
-	elif blend == "multiply": source_factor = "destination"
-	elif blend == "screen": source_factor = "vec4(1.0)";destination_factor = "vec4(1.0)-source"
 	var shader := Shader.new()
 	var render_mode := "blend_disabled"
 	var destination_uniform := "uniform sampler2D mesh_destination : hint_screen_texture, repeat_disable, filter_nearest;"
-	var output: String = "vec4 destination = textureLod(mesh_destination, SCREEN_UV, 0.0);\n    COLOR = clamp(source * %s + destination * %s, vec4(0.0), vec4(1.0));" % [source_factor,destination_factor]
+	var output: String = str({"normal":"source + destination * (1.0-source.a)","additive":"source + destination",
+		"multiply":"source * destination + destination * (1.0-source.a)","screen":"source + destination * (vec4(1.0)-source)"}[blend if blend != SCREEN_FIRST else "screen"])
+	output = "vec4 destination = textureLod(mesh_destination, SCREEN_UV, 0.0);\n    COLOR = clamp(%s, vec4(0.0), vec4(1.0));" % output
 	if not SOURCE_BLEND.screen_copy_available:
 		destination_uniform = ""
-		render_mode = "blend_premul_alpha" if _pma else "blend_mix"
-		output = "COLOR = clamp(source, vec4(0.0), vec4(1.0));"
-		if blend == "additive" or blend == "screen":
-			# Screen has no exact canvas fixed blend: additive is a host approximation.
-			render_mode = "blend_add"
-			# PMA/additive and screen's ONE source factor must not gain another alpha weight.
-			if _pma or blend == "screen": output = "COLOR = vec4(clamp(source.rgb, vec3(0.0), vec3(1.0)), 1.0);"
-		elif blend == "multiply":
-			render_mode = "blend_mul"
-			output = "COLOR = vec4(clamp(source.rgb + vec3(1.0-source.a), vec3(0.0), vec3(1.0)), 1.0);"
+		match blend:
+			"normal":
+				render_mode = "blend_premul_alpha"
+				output = "COLOR = clamp(source, vec4(0.0), vec4(1.0));"
+			"multiply":
+				render_mode = "blend_mul"
+				output = "COLOR = vec4(clamp(source.rgb + vec3(1.0-source.a), vec3(0.0), vec3(1.0)), 1.0);"
+			SCREEN_FIRST:
+				render_mode = "blend_mul"
+				output = "COLOR = vec4(vec3(1.0) - clamp(source.rgb, vec3(0.0), vec3(1.0)), 1.0);"
+			_:
+				render_mode = "blend_add"
+				output = "COLOR = vec4(clamp(source.rgb, vec3(0.0), vec3(1.0)), 1.0);"
 	# Light/dark equation follows the Spine 3.6 two-colour reference. D.a is
 	# the preview's PMA flag, not the source slot's otherwise unused dark alpha.
 	shader.code = """shader_type canvas_item;
@@ -390,8 +404,12 @@ render_mode unshaded, %s;
 uniform vec4 mesh_light = vec4(1.0);
 uniform vec4 mesh_dark = vec4(0.0);
 uniform bool mesh_pma = false;
+uniform vec4 mesh_place = vec4(0.0);
+uniform float mesh_fade = 0.0;
+uniform float mesh_lower_fade = 1.0;
 varying vec4 mesh_modulation;
-void vertex() { mesh_modulation = COLOR; }
+varying vec2 mesh_point;
+void vertex() { mesh_modulation = COLOR; mesh_point = VERTEX; }
 void fragment() {
     vec4 texel = texture(TEXTURE, UV);
     vec4 light = mesh_light * mesh_modulation;
@@ -401,6 +419,8 @@ void fragment() {
     vec4 source;
     source.a = texel.a * light.a;
     source.rgb = ((texel.a - 1.0) * dark_alpha + 1.0 - texel.rgb) * dark + texel.rgb * light.rgb;
+    if (!mesh_pma) source.rgb *= source.a;
+    if (mesh_fade > 0.0) source *= clamp(min(min(min(mesh_point.x - mesh_place.x, mesh_place.z - mesh_point.x), mesh_point.y - mesh_place.y) / mesh_fade, (mesh_place.w - mesh_point.y) / mesh_lower_fade), 0.0, 1.0);
     %s
 }
 """ % [render_mode,destination_uniform,output]
@@ -417,7 +437,44 @@ func _refresh_blend_policy() -> void:
 		var item: MeshInstance2D = entry.item
 		var shader: Shader = _shader(entry.blend)
 		if item.material.shader != shader: item.material.shader = shader
+		_sync_first(entry)
 		entry.copy._sync()
+
+## Pieces fade out over `width` at the left, right and upper side of `place`
+## (in this node's coordinates) and over `lower` at its lower one; 0: no fade.
+func set_fade(place: Rect2, width: float, lower: float) -> void:
+	_place = Vector4(place.position.x,place.position.y,place.end.x,place.end.y)
+	_fade = width
+	_lower_fade = maxf(lower,0.001)
+	for entry: Dictionary in _pool:
+		for item: MeshInstance2D in [entry.item,entry.first]:
+			if item != null and item.material != null: _fade_material(item.material)
+
+func _fade_material(material: ShaderMaterial) -> void:
+	material.set_shader_parameter("mesh_place",_place)
+	material.set_shader_parameter("mesh_fade",_fade)
+	material.set_shader_parameter("mesh_lower_fade",_lower_fade)
+
+## The first of the two draws of a screen piece without a screen copy.
+func _sync_first(entry: Dictionary) -> void:
+	var item: MeshInstance2D = entry.item
+	var wanted: bool = entry.blend == "screen" and not SOURCE_BLEND.screen_copy_available
+	var first: MeshInstance2D = entry.first
+	if not wanted:
+		if first != null: first.hide()
+		return
+	if first == null:
+		first = MeshInstance2D.new()
+		first.material = ShaderMaterial.new()
+		_fade_material(first.material)
+		entry.first = first
+		entry.group.add_child(first)
+		entry.group.move_child(first,item.get_index())
+	if first.material.shader != _shader(SCREEN_FIRST): first.material.shader = _shader(SCREEN_FIRST)
+	for name: String in ["mesh_light","mesh_dark","mesh_pma"]: first.material.set_shader_parameter(name,item.material.get_shader_parameter(name))
+	first.mesh = item.mesh
+	first.texture = item.texture
+	first.visible = item.visible
 
 func _new_entry() -> Dictionary:
 	var group := Node2D.new()
@@ -427,7 +484,7 @@ func _new_entry() -> Dictionary:
 	copy.target = item
 	group.add_child(copy);group.add_child(item)
 	add_child(group)
-	return {"group":group,"copy":copy,"item":item,"points":PackedVector2Array(),"uvs":PackedVector2Array(),"indices":PackedInt32Array(),"blend":"","geometry_key":"","mesh":null}
+	return {"group":group,"copy":copy,"item":item,"first":null,"points":PackedVector2Array(),"uvs":PackedVector2Array(),"indices":PackedInt32Array(),"blend":"","geometry_key":"","mesh":null}
 
 func _apply_pose(pose: Dictionary) -> void:
 	var batches: Array = pose.batches
@@ -437,6 +494,7 @@ func _apply_pose(pose: Dictionary) -> void:
 		var item: MeshInstance2D = entry.item
 		if index >= batches.size():
 			item.hide();entry.copy.copy_mode=BackBufferCopy.COPY_MODE_DISABLED
+			if entry.first != null: entry.first.hide()
 			continue
 		var batch: Array = batches[index]
 		var geometry: Dictionary = batch[GEOMETRY]
@@ -447,6 +505,7 @@ func _apply_pose(pose: Dictionary) -> void:
 			var material := ShaderMaterial.new()
 			material.shader = _shader(batch[BLEND])
 			material.set_shader_parameter("mesh_pma",_pma)
+			_fade_material(material)
 			item.material = material
 			entry.blend = batch[BLEND]
 		item.material.set_shader_parameter("mesh_light",batch[COLOR])
@@ -463,6 +522,7 @@ func _apply_pose(pose: Dictionary) -> void:
 			item.mesh = mesh;entry.mesh = mesh
 		elif entry.points != batch[POINTS]:
 			entry.mesh.surface_update_vertex_region(0,0,batch[POINTS].to_byte_array())
+		_sync_first(entry)
 		entry.points=batch[POINTS];entry.uvs=geometry.uvs;entry.indices=geometry.indices;entry.geometry_key=geometry.key
 	_bounds = pose.bounds
 	_has_bounds = pose.has_bounds

@@ -239,16 +239,23 @@ func claim_overflow(w: Node) -> void:
 	await _tap(claim)
 	w._finish_background_save(true)
 	DirAccess.remove_absolute(path+".tmp")
-	check(FileAccess.get_sha256(path)==sha and cards.pity["변신"]["희귀"]==20 and CARD_GAIN.added(cards_base,cards.export_state())==1,
-		"worker failure leaves the old file intact and keeps the in-session debit and grant together")
+	# The reward is given only with its save (a27cd436): a refused write leaves the
+	# file, the points and every card as they were, and opens no result.
+	check(FileAccess.get_sha256(path)==sha and cards.pity["변신"]["희귀"]==40 and JSON.stringify(cards.export_state())==JSON.stringify(cards_base) and w.hud.message_label.text.contains("저장"),
+		"a refused write gives nothing, takes nothing and says so")
 	var result: RefCounted=controller.feature_window("card_gacha_result")
+	check(result==null or not result.is_open(),"a refused claim opens no result")
+	await _tap(claim)
+	w._finish_background_save(true)
+	check(FileAccess.get_sha256(path)!=sha and cards.pity["변신"]["희귀"]==20 and CARD_GAIN.added(cards_base,cards.export_state())==1,"the same button then pays 20 points for one card")
+	result=controller.feature_window("card_gacha_result")
 	if not check(result!=null and result.is_open() and result.results.size()==1,"one original reward opens one result"):return
 	_pointer(at,true)
 	await process_frame
 	_pointer(at,false)
 	await settle()
 	check(cards.pity["변신"]["희귀"]==20 and CARD_GAIN.added(cards_base,cards.export_state())==1,"another touch at the reward position cannot spend the next 20 under the result")
-	check(w._save_game(true)==OK,"retry saves the existing debit and reward together")
+	check(w._save_game(true)==OK,"the debit and the reward are saved together")
 	if result.is_open():await _tap(_hit(_node(result,"Nd_TopMenu/Btn_Close")))
 	_check_points(page,20)
 	await _tap(_hit(_node(page,MILEAGE+"Btn_Reward")))
