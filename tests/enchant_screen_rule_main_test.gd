@@ -107,7 +107,7 @@ func single() -> void:
 	window._enchant_requested()
 	check(int(world.inventory[scroll])==left-1,"a second tap under the streak rolls nothing")
 	await beam_over()
-	check(not screen.is_open() and not window.is_presenting() and window.banner_text()=="+1 강화 성공" and shown("Enchant_Popup_Message") and not shown("Nd_Common/Tab"),"반지 +0 success: the banner in the window, no screen, no touch asked: "+window.banner_text())
+	check(not screen.is_open() and not window.is_presenting() and window.banner_text()=="강화에 성공하였습니다." and shown("Enchant_Popup_Message") and not shown("Nd_Common/Tab"),"반지 +0 success: the banner in the window, no screen, no touch asked: "+window.banner_text())
 	await create_timer(0.6).timeout
 	await shot("20")
 	check(world.hud.message_label.text.contains("강화 성공"),"the message comes with the banner: "+world.hud.message_label.text)
@@ -122,7 +122,7 @@ func single() -> void:
 	target=at(0)[0]
 	await press(target,99.6)
 	await beam_over()
-	check(ring_level(target)==-1 and not screen.is_open() and window.banner_text().contains("소실"),"반지 +0 소실: the banner says so: "+window.banner_text())
+	check(ring_level(target)==-1 and not screen.is_open() and window.banner_text()=="강화에 실패하여 장비가 증발했습니다.","반지 +0 소실: the banner says so: "+window.banner_text())
 	await create_timer(0.6).timeout
 	await shot("21")
 	check(world.hud.message_label.text.contains("소실") and world.hud.message_label.text.contains("축복의 가루"),"the message names the 소실 and the 가루: "+world.hud.message_label.text)
@@ -134,19 +134,75 @@ func single() -> void:
 	world.presentation_settings["reduced_motion"]=true
 	await press(at(0)[0],1.0)
 	await frames(2)
-	check(not window.is_presenting() and window.banner_text()=="+1 강화 성공" and shown("Enchant_Popup_Message"),"축소 연출: the banner at once")
+	check(not window.is_presenting() and window.banner_text()=="강화에 성공하였습니다." and shown("Enchant_Popup_Message"),"축소 연출: the banner at once")
 	world.presentation_settings["reduced_motion"]=false
 	await create_timer(WINDOW.BANNER_SECONDS+0.3).timeout
 	# From the level on.
+	await chance_box()
 	for percent: float in [1.0,99.6]:
+		var before: int=world.hud.log_history.size()
+		world.hud.message_label.text=""
 		await press(at(4)[0],percent)
 		await beam_over()
+		check(world.hud.log_history.size()==before and world.hud.message_label.text.is_empty(),"nothing tells the result before the touch: %s %s" % [world.hud.log_history.slice(before),world.hud.message_label.text])
 		check(screen.is_open() and screen.is_waiting() and window.banner_text().is_empty(),"반지 +4: the full screen (%s)" % screen.result.get("outcome",""))
+		screen.advance_or_dismiss()
+		await frames()
+		check(world.hud.log_history.slice(before).any(func(line: String) -> bool:return line.contains("강화")),"the log follows the shown result: "+str(world.hud.log_history.slice(before)))
+		if percent>50.0:check(world.hud.message_label.text.contains("축복의 가루"),"then the 가루 is told: "+world.hud.message_label.text)
+		await shot("22_%d" % int(percent))
 		window.end_presentation()
 		await frames()
 
+## 강화 확률: the client's sentence in its message box with the one 확인.
+func chance_box() -> void:
+	window.select_target(at(4)[0])
+	await frames()
+	var state: int=world.rng.state
+	await tap_button("_probability")
+	check(window.confirming() and str(window._confirm.get("notice","")).contains("강화 성공 확률은") and button_of("_confirm_cancel")!=null,"the box with the chance: "+str(window._confirm))
+	await shot("23")
+	await tap_button("_confirm_cancel")
+	check(not window.confirming() and world.rng.state==state and window.selected()==at(4)[0],"확인 closes it and nothing is rolled")
+
+func button_of(method: String, node: Node=null) -> Control:
+	if node==null:node=window._scene
+	if node is CanvasItem and not node.is_visible_in_tree():return null
+	if node.has_meta("source_button"):
+		var source: Variant=node.get_meta("source_button")
+		if is_instance_valid(source) and source._activation.is_valid() and str(source._activation.get_method())==method and source._input_available():return source._input_area
+	for child: Node in node.get_children():
+		var found: Control=button_of(method,child)
+		if found!=null:return found
+	return null
+
+func tap_button(method: String) -> void:
+	var target: Control=button_of(method)
+	if not check(target!=null,method+" is on the screen"):return
+	for pressed: bool in [true,false]:
+		var event:=InputEventScreenTouch.new()
+		event.pressed=pressed
+		event.position=target.get_global_transform_with_canvas()*(target.size*0.5)
+		root.push_input(event,true)
+		await process_frame
+	await frames()
+
 func multi_page() -> void:
 	var screen: RefCounted=window.result_screen()
+	# Everything picked is at the goal: 강화 시작 is off and rolls nothing.
+	window._set_multi(true)
+	await frames()
+	window._picked.assign([at(4)[0]])
+	for goal: int in [5,4]:
+		window._goal=goal
+		window._restage()
+		await frames()
+		check(shown("Nd_Enchant/Btn_Enchant/Normal")==(goal==5) and shown("Nd_Enchant/Btn_Enchant/Disabled")==(goal==4),"+4 for +%d: 강화 시작 is %s" % [goal,"on" if goal==5 else "off"])
+	var held: int=int(world.inventory[scroll])
+	check(window._enchant_requested().get("goal_reached",false) and int(world.inventory[scroll])==held and window._series==null,"a tap at the goal starts no series")
+	window._picked.clear()
+	window._set_multi(false)
+	await frames()
 	for step: Array in [[0,1,false],[4,5,true]]:
 		window._set_multi(true)
 		window._reset_multi()
@@ -154,11 +210,19 @@ func multi_page() -> void:
 		check(window.picked().size()>=1,"다중 picks at +%d" % step[0])
 		window._set_goal(step[1])
 		lucky=_seed(1.0)
+		await frames(3)
+		var logged: int=world.hud.log_history.size()
+		world.hud.message_label.text=""
 		window._multi_requested()
 		hold()
 		while window.running():roll(lucky)
 		await frames()
 		check(screen.is_open()==step[2],"다중 +%d: %s" % [step[0],"one full screen at the end" if step[2] else "no full screen"])
+		if step[2]:
+			check(world.hud.log_history.size()==logged and world.hud.message_label.text.is_empty(),"다중: nothing tells the end before the touch: %s %s" % [world.hud.log_history.slice(logged),world.hud.message_label.text])
+			screen.advance_or_dismiss()
+			await frames(3)
+			check(world.hud.log_history.slice(logged).any(func(line: String) -> bool:return line.contains("목표 달성")) and world.hud.message_label.text.contains("목표 달성"),"다중: then the total is told")
 		if not step[2]:check(window.banner_text().begins_with("다중 강화 완료 · 목표 달성"),"the banner counts the goals: "+window.banner_text())
 		await create_timer(0.6).timeout
 		await shot("22" if not step[2] else "23")
@@ -174,12 +238,12 @@ func others() -> void:
 	check(not window.multi,"다중 cannot be opened with it")
 	await press(at(0)[0],99.0)
 	await beam_over()
-	check(not screen.is_open() and window.banner_text().contains("유지"),"오림 +0 유지: banner: "+window.banner_text())
+	check(not screen.is_open() and window.banner_text()=="아무일도 일어나지 않았습니다.","오림 +0 유지: banner: "+window.banner_text())
 	await use(CURSED)
 	var weapon: String=at(2)[0]
 	await press(weapon,1.0)
 	await beam_over()
-	check(ring_level(weapon)==1 and not screen.is_open() and window.banner_text().contains("+2 → +1"),"저주 주문서 below +6: banner: "+window.banner_text())
+	check(ring_level(weapon)==1 and not screen.is_open() and window.banner_text()=="강화에 실패하여 강화 수치가 감소했습니다.","저주 주문서 below +6: banner: "+window.banner_text())
 	# 속성 강화: its own step, never read as the item's +N.
 	await use(FIRE)
 	weapon=str(window._candidates[0].target_id)

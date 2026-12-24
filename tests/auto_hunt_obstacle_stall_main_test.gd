@@ -389,10 +389,14 @@ func chosen_unreachable(rect: Rect2i, turn: int, tapped: bool) -> Dictionary:
 		if live(node) and not node.is_boss: monster = node; break
 	if monster == null: return {}
 	var landing: Vector2 = p.global_position
+	var again: Array[Vector2] = []
 	for attempt: int in 3000:
 		var a := Vector2(random.randf_range(rect.position.x, rect.end.x), random.randf_range(rect.position.y, rect.end.y))
 		var start: Vector2 = field.coordinates.to_world(a)
 		var foe: Vector2 = field.coordinates.to_world(a + Vector2(random.randf_range(-9, 9), random.randf_range(-9, 9)))
+		if not again.is_empty():
+			start = again[0]
+			foe = again[1]
 		if not body_fits(start) or not body_fits(foe) or world._has_line_of_sight_world(start, foe) or not world.find_world_path(start, foe).is_empty(): continue
 		# The monster stands in a closed pocket, never the player.
 		if world.find_world_path(landing, start).is_empty(): continue
@@ -409,7 +413,28 @@ func chosen_unreachable(rect: Rect2i, turn: int, tapped: bool) -> Dictionary:
 		var began: int = Time.get_ticks_msec()
 		var before: int = landed
 		hunted_ids = {}
+		chosen_one = monster if tapped else null
+		chosen_id = monster.get_instance_id()
+		released = {}
 		var row: Dictionary = await observe(20.0, false, landed)
+		chosen_one = null
+		if not released.is_empty() and not released.on_screen and off_screen_runs < OFF_SCREEN_RETRIES:
+			# Walked out of view (loot, a side step): the player's pick is let go
+			# there by rule, so this run says nothing about an unreachable one.
+			# Same place again; it must still have hunted nobody else.
+			off_screen_runs += 1
+			again = [start, foe]
+			print("AUTO_HUNT_OBSTACLE_OFF_SCREEN ", JSON.stringify(released))
+			check(released.others == 0, "AUTO hunts nobody else before the pick leaves the screen %s" % str(released))
+			p.set_auto_enabled(false)
+			world.world_interactions.clear_selection()
+			if is_instance_valid(monster): monster.set_physics_process(true)
+			p.global_position = landing
+			await physics_frame
+			if not live(monster):
+				monster = await first_monster(600)
+				if not check(monster != null, "another monster after one left the screen"): return {}
+			continue
 		row["landed"] = landed - before
 		row["others_hunted"] = hunted_ids.keys().filter(func(id: int) -> bool: return id != monster.get_instance_id()).size()
 		row["left"] = world.auto_target != monster
@@ -419,7 +444,26 @@ func chosen_unreachable(rect: Rect2i, turn: int, tapped: bool) -> Dictionary:
 		world.world_interactions.clear_selection()
 		if is_instance_valid(monster): monster.set_physics_process(true)
 		return row
+	check(again.is_empty(), "the place is tried again after a pick left the screen")
 	return {}
+
+## A tapped monster, and what was true when it stopped being the player's pick.
+const OFF_SCREEN_RETRIES: int = 6
+var chosen_one: TwilightMonster = null
+var chosen_id: int = 0
+var released: Dictionary = {}
+var off_screen_runs: int = 0
+
+## Measured here, not asked of the rule under test.
+func on_screen(monster: TwilightMonster) -> bool:
+	var foot: Vector2 = root.get_canvas_transform() * monster.global_position
+	return Rect2(Vector2.ZERO, root.get_visible_rect().size).intersects(Rect2(foot - Vector2(20, 56), Vector2(40, 56)))
+
+func watch_choice() -> bool:
+	if chosen_one == null or world.world_interactions.primary_monster() == chosen_one: return false
+	var there: bool = live(chosen_one)
+	released = {"on_screen":there and on_screen(chosen_one), "gone":not there, "others":hunted_ids.keys().filter(func(id: int) -> bool: return id != chosen_id).size()}
+	return true
 
 ## Instance ids AUTO aimed at while observe() ran.
 var hunted_ids: Dictionary[int, bool] = {}
@@ -443,6 +487,7 @@ func observe(seconds: float, until_hit: bool, landed_before: int) -> Dictionary:
 		world.mp = maxi(int(world.mp), 200)
 		await process_frame
 		frames += 1
+		if watch_choice(): break
 		if not until_hit and live(world.auto_target) and world.auto_target.hp > KILL_ASSIST_HP: world.auto_target.hp = KILL_ASSIST_HP
 		auto_usec.append(int(FRAME_HITCH._sections.get("auto_hunt", 0)))
 		watch_attacks()

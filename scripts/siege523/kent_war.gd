@@ -373,14 +373,20 @@ func _actor(script: Script, record: Dictionary, at: Vector2, npc: int, offset: V
 	return actor
 
 ## One of the two 근위병 of the original gate posts (level 50, their own stats).
-func _post_guard(post: Dictionary) -> void:
-	var npc: Dictionary = RULES.SOURCE.row("NpcClass",RULES.GUARD_NPC)
+## A guard whose body cannot be drawn (a phone without the add-on that holds it)
+## is not posted: nobody is struck by someone unseen.
+func _post_guard(post: Dictionary, npc_id: int = RULES.GUARD_NPC) -> void:
+	var npc: Dictionary = RULES.SOURCE.row("NpcClass",npc_id)
 	var hit: Dictionary = {}
 	for row: Dictionary in RULES.SOURCE.related("NpcAttack","NpcClassID",RULES.GUARD_NPC):
 		if row.get("IsSpell") != true: hit = row; break
 	var attack: int = int(round(float(hit.get("DiceCount",0))*(float(hit.get("DiceSpots",0))+1.0)/2.0+float(hit.get("DiceBonus",0))))
-	var guard: Node = _actor(null,{"name":"근위병","lv":int(post.level),"hp":int(npc.get("HP",1)),"atk":maxi(1,attack),"ac":int(npc.get("AC",0)),"mr":int(npc.get("MR",0)),"speed":70,"ai":{"aggressive":true}},cell_point(post.cell),RULES.GUARD_NPC)
+	var guard: Node = _actor(null,{"name":"근위병","lv":int(post.level),"hp":int(npc.get("HP",1)),"atk":maxi(1,attack),"ac":int(npc.get("AC",0)),"mr":int(npc.get("MR",0)),"speed":70,"ai":{"aggressive":true}},cell_point(post.cell),npc_id)
 	if guard == null: return
+	if not is_instance_valid(guard.source_m_view):
+		world().monsters_root.remove_child(guard)
+		guard.queue_free()
+		return
 	guard.set_meta(SIDE,"guard")
 	guard.home_position = guard.global_position
 	guard.player_hit.connect(world()._on_player_hit)

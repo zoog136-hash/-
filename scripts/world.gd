@@ -1103,6 +1103,8 @@ func _process_frame(delta: float) -> void:
 	# _patch523_craft_items_for_ids): no background warm build.
 	if _boot_static_indexes_loaded and not static_index_repair.done(): static_index_repair.tick(self, delta)
 	step = FRAME_HITCH.detail_next("world.begin", step)
+	dungeon_play.frame(delta)
+	step = FRAME_HITCH.detail_next("dungeon.orim_frame", step)
 	_slow_tick_delta += delta
 	_slow_tick_clock -= delta
 	if _slow_tick_clock <= 0.0:
@@ -1172,7 +1174,7 @@ func _process_frame(delta: float) -> void:
 	# the heal spell pass). Auto hunt itself keeps its per-frame cadence.
 	var heal_tick: Dictionary = ORIGINAL_AUTOSLOT.timer_step(auto_heal_sweep_elapsed, delta)
 	auto_heal_sweep_elapsed = float(heal_tick.elapsed)
-	var auto_active: bool = player.auto_enabled and not player.is_stunned() and charge_skill.is_empty()
+	var auto_active: bool = player.auto_enabled and not dungeon_play.hero_run() and not player.is_stunned() and charge_skill.is_empty()
 	if bool(heal_tick.fired):
 		ORIGINAL_AUTOSLOT.manager_callback(auto_active, true, _auto_quickslot_queued_pass, _auto_quickslot_spell_pass, _auto_quickslot_aux_pass)
 		FRAME_HITCH.detail("world.auto_slots", step)
@@ -3833,7 +3835,7 @@ func _cast_combat_skill_from_hud(skill_id: String) -> void:
 			hud.show_message("알 수 없는 스킬입니다")
 
 func _attack(automatic_acquisition: bool = false) -> void:
-	if death_recovery.blocked(): return
+	if death_recovery.blocked() or dungeon_play.hero_run(): return
 	if patch523_npc_spells.blocks("CannotAttack"): return
 	if _source_combat_targets_hidden(): return
 	if is_instance_valid(world_interactions) and world_interactions.primary_is_npc(): return
@@ -4947,7 +4949,7 @@ func _nearest_reachable_monster(max_distance: float, force_refresh: bool = false
 	return null
 
 func _select_monster(monster: TwilightMonster) -> void:
-	if not equipment523_can_detect(monster): return
+	if not equipment523_can_detect(monster) or monster.hero_magic_only: return
 	var locked: TwilightMonster = _equipment523_locked_target()
 	if locked != null and monster != locked:
 		hud.show_message("세트 효과가 유지되는 동안 공격 대상을 바꿀 수 없습니다")
@@ -6172,6 +6174,7 @@ func _play_original_level_up(reached: Array) -> void:
 	controller.play_level_up(int(reached[-1]), guidance)
 
 func _select_nearest_target() -> void:
+	if dungeon_play.hero_run(): return
 	# An explicit tap must retry even if AUTO recently cached a failed route.
 	var target: TwilightMonster = _nearest_reachable_monster(600.0, true)
 	if target == null:
@@ -7462,6 +7465,7 @@ func _enhancement_candidate_rows(kind: String, mode: String, scroll_name: String
 			"seal":seal,
 			"level": level_value,
 			"safe_level": int(chance.get("safe_level",_safe_enhancement_level(kind))),
+			"elemental":elemental,
 			"success_chance": float(chance.get("success", 0.0)),
 			"no_change_chance": float(chance.get("no_change", 0.0)),
 			"destroy_chance": float(chance.get("destroy", 0.0)),
@@ -8091,12 +8095,16 @@ func _attempt_enhancement_timed(scroll_name: String, target_name: String) -> voi
 		banner="속성 강화 성공 · "+step if result_type=="success" else "속성 강화 실패"+(" · %s 유지" % step if not step.is_empty() else "")
 		result_message="%s · %s" % [banner,target_name]
 		result_log=result_message
-	_after_enhancement(hud.append_log.bind(result_log))
-	if powder_amount>0:
-		_after_enhancement(func() -> void:
-			preload("res://scripts/loot/patch523_item_inventory.gd").note_committed_acquisitions(self,powder_acquisitions)
-			hud.append_log("축복의 가루 %d개를 획득했습니다" % powder_amount)
-			_request_general_save())
+	var logs: PackedStringArray=[result_log]
+	if powder_amount>0:logs.append("축복의 가루 %d개를 획득했습니다" % powder_amount)
+	var note_powder: Callable=func() -> void:
+		if powder_amount<=0:return
+		preload("res://scripts/loot/patch523_item_inventory.gd").note_committed_acquisitions(self,powder_acquisitions)
+		_request_general_save()
+	if batched or enhancement_series_quiet:
+		for line: String in logs:_after_enhancement(_tell_enhancement.bind(line))
+	# Before the bag is published below, which marks the new stack.
+	_after_enhancement(note_powder)
 	var phase_usec: int = Time.get_ticks_usec()
 	# _update_hud already redraws an open bag; a second full redraw is wasted.
 	if not batched:
@@ -8112,6 +8120,8 @@ func _attempt_enhancement_timed(scroll_name: String, target_name: String) -> voi
 			"screen":ENHANCEMENT_SCREEN.shows_screen(result_type,current_level,result_level,chance)}
 		return
 	_present_enhancement(result_type,target_name,current_level,result_level,powder_amount,chance,result_message,banner)
+	# The log and the 가루 line must not tell the outcome before the player sees it.
+	for line: String in logs:_tell_enhancement(line)
 
 	phase_usec = Time.get_ticks_usec()
 	if int(inventory.get(scroll_name, 0)) > 0:
@@ -8167,6 +8177,11 @@ func _equipped_instance(item_id: String) -> bool:
 func _after_enhancement(note: Callable) -> void:
 	if _enhancement_batch.is_empty():note.call()
 	else:_enhancement_batch.after.append(note)
+
+## A roll's log line, once the player has seen its result.
+func _tell_enhancement(line: String) -> void:
+	if hud.has_method("after_enhancement_reveal"):hud.after_enhancement_reveal(hud.append_log.bind(line))
+	else:hud.append_log(line)
 
 ## False when a save is not possible now (nothing is rolled then).
 func enhancement_batch_begin() -> bool:
@@ -9039,7 +9054,9 @@ func _patch523_attempt_seal(item_id: String, scroll_id: String, scroll_uid: Stri
 		item_instances=staged.item_instances
 		if staged.has("consumable_state"):consumable_service.import_state(staged.consumable_state)
 	_update_hud()
-	_after_enhancement(hud.append_log.bind("원본 인장 강화 · %s +%d · %s" % [target_name,int(quote.level),result_type]))
+	var seal_log: String="원본 인장 강화 · %s +%d · %s" % [target_name,int(quote.level),result_type]
+	var single: bool=_enhancement_batch.is_empty() and not enhancement_series_quiet
+	if not single:_after_enhancement(_tell_enhancement.bind(seal_log))
 	_note_enhancement_failure(result_type,target_name,{},int(quote.level),result_level,false)
 	# The quote has no group row of its own: 빛나는 장비 보호 주문서 (protected) is
 	# the original group 781, 빛나는 장비 강화 주문서 group 81.
@@ -9051,6 +9068,7 @@ func _patch523_attempt_seal(item_id: String, scroll_id: String, scroll_uid: Stri
 	if forge_scroll_name.is_empty(): hud.open_patch523_equipment_info(scroll_id,scroll_uid)
 	_present_enhancement(result_type,target_name,int(quote.level),result_level,0,group,
 		"강화 실패 · %s 소실" % target_name if result_type=="destroy" else ("강화 성공! +%d %s" if result_type=="success" else "강화 실패 · +%d %s 유지") % [result_level,target_name])
+	if single:_tell_enhancement(seal_log)
 	if not forge_scroll_name.is_empty():
 		hud.open_enhancement(forge_scroll_name,_enhancement_candidates("source",_scroll_mode(forge_scroll_name),forge_scroll_name) if int(inventory.get(forge_scroll_name,0))>0 else [])
 
@@ -13802,6 +13820,7 @@ func _active_skill_buff_total(key: String) -> int:
 
 func _active_skill_speed_multiplier() -> float:
 	var multiplier: float = 1.0
+	if dungeon_play.hero_run(): return multiplier
 	for value: Variant in active_skill_buffs.values():
 		if value is Dictionary:
 			multiplier = maxf(multiplier, float((value as Dictionary).get("speed", 1.0)))
@@ -15577,6 +15596,8 @@ func _effective_move_speed_multiplier() -> float:
 	return _stat_memo[memo_key]
 
 func _effective_move_speed_multiplier_uncached() -> float:
+	# 오림의 흔적: every ability is reset; only the run's own bonuses count.
+	if dungeon_play.hero_run(): return clampf(1.0+dungeon_play.modifier("move_speed")/100.0, 0.5, 2.5)
 	var multiplier: float = 1.0
 	var awakening_percent: float = 0.0
 	for record: Dictionary in _all_equipped_records():
