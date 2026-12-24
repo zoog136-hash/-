@@ -70,6 +70,7 @@ const TEXT_LEVELUP_SUCCESS: Array=["UITextData_Korean",47204,"스킬 강화에 �
 const TEXT_LEVELUP_FAILURE: Array=["UITextData_Korean",47214,"스킬 강화에 실패하였습니다."]
 const TEXT_MAX_LEVEL: Array=["UITextData_Korean",47184,"스킬카드가 최대 레벨에 도달했습니다."]
 const TEXT_LOCKED: Array=["UITextData_Korean",48382,"잠금 상태에서는 합성 및 스킬 강화 재료로 사용할 수 없습니다."]
+const TEXT_UNLOCKED: Array=["UITextData_Korean",48392,"잠금이 해제되어 합성 및 스킬 강화 재료로 사용할 수 있습니다."]
 const TEXT_MERGE_SHORT: Array=["UIErrorTextData_Korean",30078,"합성에 필요한 재료가 부족합니다."]
 const PAGE_SIZE: int=9
 const PAGE_ROWS: Array[String]=["ListView_1","ListView_2","ListView_3"]
@@ -349,9 +350,9 @@ func _enchant_spec() -> Dictionary:
 	var full: bool=exp_after>=need and not maxed
 	var n: String=s+"Nd_Enchant/"
 	spec[n+"Panel_Exp_Before/Label_Level"]={"role":"source_text","text":"Lv.%d" % level}
-	spec[n+"Panel_Exp_Before/Label_Exp_0"]={"role":"source_text","text":"%.4f%%" % (100.0*exp_now/need)}
+	spec[n+"Panel_Exp_Before/Label_Exp_0"]={"role":"source_text","text":exp_text(100.0*exp_now/need)}
 	spec[n+"Panel_Exp_After/Label_Level"]={"role":"source_text","text":"Lv.%d" % (level+1 if full else level)}
-	spec[n+"Panel_Exp_After/Label_Exp_0"]={"role":"source_text","text":"%.4f%%" % (100.0*minf(exp_after,need)/need)}
+	spec[n+"Panel_Exp_After/Label_Exp_0"]={"role":"source_text","text":exp_text(100.0*minf(exp_after,need)/need)}
 	spec[n+"Panel_Exp_After/Label_Max_On"]={"visible":maxed}
 	spec[n+"Panel_Exp_After/Label_Max_Off"]={"visible":false}
 	spec[n+"Panel_Exp_After/Fx_Levelup"]={"exclude":true}
@@ -1123,7 +1124,13 @@ func _change_lock(locked: bool) -> Dictionary:
 		return result
 	# No deck rebuild or stage-list read for a change of just these faces.
 	_apply_content_bindings({DETAIL+"Btn_Lock":{"visible":locked},DETAIL+"Btn_Unlock":{"visible":not locked}})
+	_message(original_text(TEXT_LOCKED if locked else TEXT_UNLOCKED))
 	return result
+
+## The label's place fits "00.0000%" and "Exp" hangs on its left edge: a full
+## bar is written 100%, or both overlap.
+static func exp_text(value: float) -> String:
+	return "100%" if value>=100.0 else "%.4f%%" % value
 
 func _toggle_stage_details(enabled: bool) -> Dictionary:
 	if not is_open() or tab!="skill":return {"ok":false}

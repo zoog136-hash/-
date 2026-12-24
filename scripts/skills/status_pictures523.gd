@@ -8,6 +8,7 @@ extends RefCounted
 const EFFECT = preload("res://scripts/resources/current523_source_effect_selection.gd")
 const COOKED = preload("res://scripts/resources/cooked_actor_store.gd")
 const EVENTS = preload("res://scripts/animation/event_pictures523.gd")
+const PREWARM = preload("res://scripts/animation/effect_prewarm523.gd")
 const ATTR := "StatusEffectAttr"
 ## StatusEffectAttrType of a state's own picture; 48 is an aura on the body.
 const OWN_PICTURE: int = 8
@@ -150,6 +151,7 @@ func tick(delta: float) -> void:
 	_clock += delta
 	if _clock < STEP: return
 	_clock = 0.0
+	PREWARM.pump()
 	_starts = STARTS_PER_FRAME
 	var world: Node = _world()
 	if world == null or not is_instance_valid(world.player): return
