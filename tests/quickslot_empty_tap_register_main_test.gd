@@ -156,6 +156,17 @@ func _covered(ctl: Object) -> void:
 		check(hud.blocks_world_input(root.get_visible_rect().get_center()), "the field below %s takes no press" % key)
 		ctl.close_feature_windows("")
 		await frames(4)
+	# A window that opens while the finger is down takes the release too.
+	var held: int = int(world.inventory.get(item,0))
+	hud.message_label.text = ""
+	touch(filled,true)
+	await process_frame
+	check(bool(ctl.try_open_feature_window("titles",[]).get("ok",false)), "a window opens over the held slot")
+	touch(filled,false)
+	await frames(4)
+	check(str(hud.message_label.text).is_empty() and int(world.inventory.get(item,0)) == held, "the held slot below it is not used: "+hud.message_label.text)
+	ctl.close_feature_windows("")
+	await frames(4)
 	hud.message_label.text = ""
 	await quick_tap(vacant)
 	check(hud.workspace.visible or not str(hud.message_label.text).is_empty(), "with the windows closed the slot answers again")

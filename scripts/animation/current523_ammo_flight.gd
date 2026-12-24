@@ -20,14 +20,18 @@ static func _original(record: Dictionary) -> Dictionary:
 
 ## Complete ItemClass rows: worn weapon, then ammunition in the existing order
 ## (worn quiver equipment, then the stack the shot consumes).
-static func rows(world: Node) -> Dictionary:
+## `shot`: the ammunition the shot was paid with ("" = none); null = the next one.
+static func rows(world: Node, shot: Variant = null) -> Dictionary:
 	var weapon: Dictionary = _original(world._equipped_weapon_record())
 	var ammo: Array = []
+	# 엘리멘탈 웨폰's 무형 화살 is drawn as itself, like a bow's own arrow.
+	if world.has_method("_shoots_invisible_arrow") and (world._shoots_invisible_arrow() if shot == null else shot == "" and world._elemental_weapon().has("arrow")):
+		return {"weapon":weapon,"ammo":[SELECT.SOURCE.table_row("ItemClass",int(world._elemental_weapon().arrow.item_class_id))]}
 	var quiver: Variant = world.equipped_items.get("offhand",{})
 	if quiver is Dictionary and "Quiver" in FIELDS.full(quiver).get("source_equip_slots",[]):
 		var row: Dictionary = _original(quiver)
 		if not row.is_empty(): ammo.append(row)
-	var stack: Dictionary = load("res://scripts/loot/current523_native_stack.gd").call("ammo_record",world,world._current_ammo_name())
+	var stack: Dictionary = load("res://scripts/loot/current523_native_stack.gd").call("ammo_record",world,world._current_ammo_name() if shot == null else str(shot))
 	var stack_row: Dictionary = _original(stack)
 	if not stack_row.is_empty() and not ammo.has(stack_row): ammo.append(stack_row)
 	return {"weapon":weapon,"ammo":ammo}
@@ -92,10 +96,10 @@ static func npc_arrow_options(flights: Node2D, origin: Vector2, aim: Vector2, sp
 
 ## Flight options for TwilightCombatFlights.launch ({} for a non-native weapon).
 ## The original explosion, when present, can play independently of the flight sprite.
-static func options(world: Node, origin: Vector2, target: Node2D) -> Dictionary:
+static func options(world: Node, origin: Vector2, target: Node2D, shot: Variant = null) -> Dictionary:
 	last_status = {}
 	if world.combat_flights == null or not is_instance_valid(target): return {}
-	var inputs: Dictionary = rows(world)
+	var inputs: Dictionary = rows(world, shot)
 	if inputs.weapon.is_empty(): last_status["flight"] = {"ok":false,"reason":"current523_ammo_effect_native_weapon_required"}; return {}
 	var aim: Vector2 = target.combat_hit_position() if target.has_method("combat_hit_position") else target.global_position
 	var flight_node: Node2D = _make(world,inputs,"flight",_facing(aim-origin))

@@ -1265,11 +1265,6 @@
         "proc_items": {},
         "weapons": [],
         "stats": {},
-        "passive_stats": {
-          "rangedHit": 5,
-          "meleeHit": 5
-        },
-        "power": 20,
         "range": 240,
         "targets": 1,
         "radius": 128,
@@ -1291,14 +1286,36 @@
         "mp": 0,
         "duration": 0,
         "cooldown": 0,
-        "proc_chance": 0.2,
-        "proc_cooldown": 2,
-        "proc_mp": 1,
-        "debuff": {
-          "dg": -5
-        },
-        "debuff_duration": 2,
-        "cost_application_phase": "passive_proc_only"
+        "desc": "일반 공격이 선택한 속성의 공격이 됩니다. 선택한 속성 대미지가 15 증가하고, 속성 치명타 확률이 20% 증가합니다.\n활 착용 시 원거리 대미지 감소 무시가 10% 증가하고, 화살이 없으면 '무형 화살'을 쏩니다.\n한손검, 단검, 도끼, 창 착용 시 근거리 대미지 감소 무시가 10% 증가합니다.",
+        "weapon_effects": [
+          {
+            "spell_class_id": 120632,
+            "buff_class_id": 73251,
+            "weapon_types": [
+              3
+            ],
+            "element_crit_pct": 20,
+            "ranged_reduction_ignore_pct": 10,
+            "arrow": {
+              "item_class_id": 240901,
+              "small_damage": 14,
+              "large_damage": 13
+            }
+          },
+          {
+            "spell_class_id": 120642,
+            "buff_class_id": 94722,
+            "weapon_types": [
+              1,
+              2,
+              4,
+              6
+            ],
+            "element_crit_pct": 20,
+            "melee_reduction_ignore_pct": 10
+          }
+        ],
+        "element_flat": 15
       },
       "fields": {
         "runtime_blocked": {
@@ -1384,27 +1401,6 @@
         },
         "stats": {
           "value": {},
-          "status": "local_design",
-          "basis": {
-            "skill": "트리플 애로우",
-            "id": "lm_b9f1605d690c64f7",
-            "grade": "일반"
-          }
-        },
-        "passive_stats": {
-          "value": {
-            "rangedHit": 5,
-            "meleeHit": 5
-          },
-          "status": "local_design",
-          "basis": {
-            "skill": "트리플 애로우",
-            "id": "lm_b9f1605d690c64f7",
-            "grade": "일반"
-          }
-        },
-        "power": {
-          "value": 20,
           "status": "local_design",
           "basis": {
             "skill": "트리플 애로우",
@@ -1593,61 +1589,47 @@
             "grade": "일반"
           }
         },
-        "proc_chance": {
-          "value": 0.2,
-          "status": "local_design",
-          "basis": {
-            "skill": "트리플 애로우",
-            "id": "lm_b9f1605d690c64f7",
-            "grade": "일반"
-          }
+        "desc": {
+          "value": "일반 공격이 선택한 속성의 공격이 됩니다. 선택한 속성 대미지가 15 증가하고, 속성 치명타 확률이 20% 증가합니다.\n활 착용 시 원거리 대미지 감소 무시가 10% 증가하고, 화살이 없으면 '무형 화살'을 쏩니다.\n한손검, 단검, 도끼, 창 착용 시 근거리 대미지 감소 무시가 10% 증가합니다.",
+          "status": "original523",
+          "basis": "SpellClass 77821 -> 120632 (WeaponType 3) / 120642 (WeaponGroup 321)"
         },
-        "proc_cooldown": {
-          "value": 2,
-          "status": "local_design",
-          "basis": {
-            "skill": "트리플 애로우",
-            "id": "lm_b9f1605d690c64f7",
-            "grade": "일반"
-          }
+        "weapon_effects": {
+          "value": [
+            {
+              "spell_class_id": 120632,
+              "buff_class_id": 73251,
+              "weapon_types": [
+                3
+              ],
+              "element_crit_pct": 20,
+              "ranged_reduction_ignore_pct": 10,
+              "arrow": {
+                "item_class_id": 240901,
+                "small_damage": 14,
+                "large_damage": 13
+              }
+            },
+            {
+              "spell_class_id": 120642,
+              "buff_class_id": 94722,
+              "weapon_types": [
+                1,
+                2,
+                4,
+                6
+              ],
+              "element_crit_pct": 20,
+              "melee_reduction_ignore_pct": 10
+            }
+          ],
+          "status": "original523",
+          "basis": "SpellClass 77821 -> 120632 (WeaponType 3) / 120642 (WeaponGroup 321)"
         },
-        "proc_mp": {
-          "value": 1,
-          "status": "local_design",
-          "basis": {
-            "skill": "트리플 애로우",
-            "id": "lm_b9f1605d690c64f7",
-            "grade": "일반"
-          }
-        },
-        "debuff": {
-          "value": {
-            "dg": -5
-          },
-          "status": "local_design",
-          "basis": {
-            "skill": "트리플 애로우",
-            "id": "lm_b9f1605d690c64f7",
-            "grade": "일반"
-          }
-        },
-        "debuff_duration": {
-          "value": 2,
-          "status": "local_design",
-          "basis": {
-            "skill": "트리플 애로우",
-            "id": "lm_b9f1605d690c64f7",
-            "grade": "일반"
-          }
-        },
-        "cost_application_phase": {
-          "value": "passive_proc_only",
-          "status": "local_design",
-          "basis": {
-            "skill": "트리플 애로우",
-            "id": "lm_b9f1605d690c64f7",
-            "grade": "일반"
-          }
+        "element_flat": {
+          "value": 15,
+          "status": "approximate",
+          "basis": "원본 표에 수치 없음. 2026-12-23 결정으로 넣은 이용자 실측 추정: inven.co.kr/board/lineagem/5056/26960 (2026-07-24). 원본 값을 찾으면 runtime.element_flat 한 곳만 바꾼다."
         }
       },
       "comparison": {
@@ -1655,7 +1637,7 @@
         "id": "lm_b9f1605d690c64f7",
         "grade": "일반"
       },
-      "rationale": "공개 레벨/비용/지속 유지. 미공개 운용·계수·입수는 사용자 승인 TWILIGHT 동급/유사 역할 비교 설계. 기본 125 값은 변경하지 않음."
+      "rationale": "원본 523 표의 기본 단계 값. '선택한 속성 대미지 증가'는 표에 수치가 없어 이용자 실측 15를 적용(추정). 추정: 착용한 화살이 있으면 그 화살을 먼저 사용."
     },
     "lmref_cc767c7cb4df7ea5": {
       "name": "엘븐 윙 슈즈",
