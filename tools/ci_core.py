@@ -1726,6 +1726,8 @@ ISOLATED_CHECKS = frozenset({
     'warehouse_batch_one_save_main_test',
     'player_notice_names_test',
     'orim_return_home_main_test',
+    'orim_entry_main_test',
+    'orim523_rules_main_test',
     'blocked_original_skills_main_test',
     'death_levelup_save_main_test',
     'floor_expiry_save_main_test',
