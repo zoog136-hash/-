@@ -27,6 +27,7 @@ func cases() -> void:
 	await skill_pictures()
 	await buff_pictures()
 	flights()
+	await criticals_and_cards()
 	await death()
 	EFFECT.raw_effects_in_play = kept[0]
 	COOKED.COMPOSITOR.screen_copy_available = kept[1]
@@ -139,6 +140,24 @@ func flights() -> void:
 		if not check(view != null, "flight %d is drawn: %s" % [sprite, preview.source_effect_status.get("reason", "")]): continue
 		check(view._playback_tracks.idle.loop == false, "flight %d plays once" % sprite)
 		view.free()
+
+## Elemental criticals by channel, and a card's skill awakening by deck and grade.
+func criticals_and_cards() -> void:
+	var combat: GDScript = preload("res://scripts/equipment523/combat.gd")
+	var random := RandomNumberGenerator.new()
+	var struck: Array = []
+	check(combat.elemental_extra([{"equipment523_element_flat_water":10}], {}, random, 2.0, 0.0, 100.0, struck) == 20 and struck == ["water"], "a critical names its channel")
+	struck.clear()
+	check(combat.elemental_extra([{"equipment523_element_flat_water":10}], {}, random, 2.0, 0.0, 0.0, struck) == 10 and struck.is_empty(), "an ordinary hit names none")
+	var sprites: Dictionary = {"fire":23543, "water":23545, "earth":23539, "wind":23541}
+	for channel: String in combat.CHANNELS:
+		var shown: Dictionary = await asked(func() -> void: PICTURES.elemental_critical(world, channel, world.player.global_position))
+		check(shown.has(sprites[channel]), "%s critical: %s" % [channel, shown])
+	for card: Array in [[1, 3, 16309], [2, 4, 16601], [1, 5, 16605], [2, 32, 16794], [1, 52, 24759], [98, 3, 24718], [98, 4, 24720], [98, 52, 26709]]:
+		var shown: Dictionary = await asked(func() -> void: PICTURES.skill_awakening(world, {"BuffCardDeckID":card[0], "GradeID":card[1]}))
+		check(shown.has(card[2]) or not COOKED.available() or world.player.original_source_preview.source_effect_status.get("reason") == "current523_item_effect_cooked_overlay_missing", "deck %d grade %d awakening: %s" % [card[0], card[1], shown])
+		evidence["awaken_%d_%d" % [card[0], card[1]]] = shown.keys()
+	check(PICTURES.awaken_row({"BuffCardDeckID":1, "GradeID":1}).is_empty(), "a grade without skill awakening has no picture")
 
 func death() -> void:
 	skills.status_pictures.lie_dead()

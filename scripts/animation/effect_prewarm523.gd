@@ -40,6 +40,7 @@ static func selections(world: Node) -> Array:
 	for kind: String in kinds: EFFECT.bonus_row(kind, 0, context)
 	for sprite: int in POTION_SPRITES:
 		result.append(["potion_%d" % sprite, EFFECT.select_table_effect("Bonus", EFFECT.bonus_row("ItemConsumeEffectSpriteID", sprite, context), "Value", context)])
+	EVENTS.awaken_row({}) # its table only
 	for kind: String in status.COMMON_STATUS:
 		for row: Dictionary in status.status_rows(int(status.COMMON_STATUS[kind])):
 			var alone: Dictionary = EFFECT.select_table_effect(status.ATTR, row, "Value", context)

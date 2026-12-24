@@ -4,6 +4,7 @@ extends RefCounted
 ## ground touched to walk there and the grave of a dead character (SpecialSprite).
 ## Display only; a picture the installed pack lacks is simply not drawn.
 const SOURCE = preload("res://scripts/resources/current523_source_bank.gd")
+const ROWS = preload("res://scripts/resources/current523_definition_rows.gd")
 const REVIVE := "ResurrcetionSpriteID" # the original's own spelling
 
 static func _play(world: Node, table: String, row: Dictionary, field: String, point: Vector2) -> bool:
@@ -35,6 +36,23 @@ static func special_row(name: String) -> Dictionary:
 	for row: Dictionary in SOURCE.table_rows("SpecialSprite"):
 		if row.get("Name") == name: return row
 	return {}
+
+## "Elemental Critical" over the struck body, in the colour of its element.
+static func elemental_critical(world: Node, channel: String, point: Vector2) -> bool:
+	return _play(world, "SpecialSprite", special_row(channel.capitalize() + "_Critical"), "SpriteID", point)
+
+## The value kind that holds a card's own picture by deck and grade (crossed
+## swords of its colour). Kind 32 repeats the lowest grade's; when the original
+## shows that one is not known.
+const AWAKEN_KIND: int = 42
+static func awaken_row(card: Dictionary) -> Dictionary:
+	for row: Dictionary in ROWS.rows("BuffCardSkillAwakenValue"):
+		if int(row.BuffCardSkillAwakenValueTypeID) == AWAKEN_KIND and int(row.BuffCardDeckID) == int(card.get("BuffCardDeckID", 0)) and int(row.GradeID) == int(card.get("GradeID", 0)): return row
+	return {}
+
+## A worn card's skill awakening going off, on its owner.
+static func skill_awakening(world: Node, card: Dictionary) -> bool:
+	return _play(world, "BuffCardSkillAwakenValue", awaken_row(card), "Value", world.player.global_position)
 
 static func touch_ground(world: Node, point: Vector2) -> bool:
 	return _play(world, "SpecialSprite", special_row("MovementTouchSelector"), "SpriteID", point)
