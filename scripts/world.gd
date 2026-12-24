@@ -17743,6 +17743,7 @@ func resolve_patch523_npc_hit(actor: TwilightMonster, raw: int, spell: Dictionar
 	# Keep one authoritative hit/crit/counter/resistance/death call. Suppress
 	# unrelated legacy status fields for this exact source spell only.
 	if not is_instance_valid(actor): return false
+	raw = patch523_npc_spells.attack_rows.boss_damage(actor,raw)
 	var life: int = actor.life_id
 	var before_hp: int = hp
 	var old: Dictionary = {}

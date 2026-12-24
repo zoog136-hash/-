@@ -432,7 +432,6 @@ func _release_timed(actor: Node, sequence: int) -> bool:
 		var dice: Dictionary = row.dice if not action.has("spell_override") else damage_spec(attack,spell)
 		if not dice.is_empty():
 			raw = CATALOG.roll_damage(dice,world.rng)
-			if native_spell and float(row.ratio) != 1.0: raw = maxi(1,roundi(float(raw)*float(row.ratio)))
 			if not native_spell and str(action.kind) == "ranged" and int(row.ammo) > 0 and actor is TwilightMonster and world.get("combat_flights") != null:
 				# The arrow owns this hit from here on.
 				actor.fire_npc_arrow(raw,int(row.ammo))

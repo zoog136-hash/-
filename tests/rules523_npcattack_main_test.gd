@@ -141,7 +141,7 @@ func every_class() -> void:
 			if plan.weights[i] != int(source.Prob) or not is_equal_approx(kept.reach, maxi(1, int(source.Range)) * CELL): wrong.append(kept.id)
 			var native: Dictionary = DEF.row("SpellClass", int(source.SpellID)) if bool(source.IsSpell) else {}
 			var area: float = int(native.get("TargetAreaRadius", 0)) * CELL if int(native.get("TargettingTypeID", 0)) == 1 else 0.0
-			if kept.change_target != int(source.ChangeTarget) or not is_equal_approx(kept.area, area) or kept.wait_msec != int(source.FixedDelayTime) or kept.ratio != 1.0: wrong.append(kept.id)
+			if kept.change_target != int(source.ChangeTarget) or not is_equal_approx(kept.area, area) or kept.wait_msec != int(source.FixedDelayTime): wrong.append(kept.id)
 			if not bool(source.IsSpell) and kept.dice != {"base":int(source.DiceBonus), "count":int(source.DiceCount), "spots":int(source.DiceSpots)}: wrong.append(kept.id)
 		monster.free()
 		if checked % 20 == 0: await process_frame
@@ -414,23 +414,33 @@ func areas_and_ratio() -> void:
 			check(touched == inside, "spell %d (range %d px, area %d px) %s" % [row.spell.ID, row.reach, row.area, "hits inside its area" if inside else "misses outside it"])
 	actor.free()
 	service.clear()
-	var ratios: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://data/monsters/fixed_boss_spell_damage523.json")).spell_damage_ratio
-	check(ratios.size() == 5 and ratios.values().all(func(value: float) -> bool: return value == 1.0), "the five fixed bosses deal their original spell damage: %s" % ratios)
-	boss = FIXED[3]
-	actor = spawn(boss[0], SPAWNS.context_key(boss[0], boss[1], boss[2]))
-	var hurt: Array = service.attack_rows.plan(service, boss[0]).picks.filter(func(row: Dictionary) -> bool: return bool(row.native) and not row.dice.is_empty() and int(row.spell.SpellCategoryID) == 1)
-	var raws: Array = []
-	for ratio: float in [1.0, 0.5]:
-		service.attack_rows._ratios[str(boss[0])] = ratio
-		service.attack_rows.reset()
-		service.clear()
-		world.hp = world.max_hp
-		world.rng.seed = 523
-		strike(actor, int(hurt[0].id))
-		raws.append(int(service.last_event.get("raw", -1)))
-	service.attack_rows._ratios[str(boss[0])] = 1.0
-	service.attack_rows.reset()
-	var dice: Dictionary = hurt[0].dice
-	check(raws[0] >= int(dice.base) + int(dice.count) and raws[1] == roundi(raws[0] * 0.5), "ratio 1.0 keeps the original roll, 0.5 halves it once: %s" % [raws])
+	boss_ratio()
+
+## data/monsters/boss_damage_ratio523.json is the one place for a weaker boss.
+func boss_ratio() -> void:
+	var rows: RefCounted = service.attack_rows
+	var kept: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://data/monsters/boss_damage_ratio523.json"))
+	check(kept.boss == 1.0 and kept.by_npc_class.is_empty(), "every boss deals its original damage")
+	var actor: TwilightMonster = spawn(FIXED[3][0], SPAWNS.context_key(FIXED[3][0], FIXED[3][1], FIXED[3][2]))
+	var other: TwilightMonster = spawn(WOLF)
+	check(actor.shows_boss_marker() and not other.shows_boss_marker(), "a boss and an ordinary monster")
+	check(rows.boss_damage(actor, 1001) == 1001 and rows.boss_damage(other, 1001) == 1001, "1.0 keeps the roll")
+	var native: Dictionary = service.attack_rows.plan(service, FIXED[3][0]).picks.filter(func(row: Dictionary) -> bool: return bool(row.native) and not row.dice.is_empty() and int(row.spell.SpellCategoryID) == 1)[0].spell
+	for case: Array in [["melee", {}], ["ranged", {}], ["magic", native]]:
+		var lost: Array = []
+		for ratio: float in [1.0, 0.5]:
+			rows._ratios.boss = ratio
+			for monster: TwilightMonster in [actor, other]:
+				monster.melee_accuracy = 100000; monster.ranged_accuracy = 100000; monster.magic_accuracy = 100000
+				service.clear()
+				world.hp = world.max_hp
+				world.rng.seed = 523
+				world.resolve_patch523_npc_hit(monster, 100000, case[1], case[0])
+				lost.append(world.max_hp - world.hp)
+		check(lost[0] > 0 and lost[2] < lost[0] * 0.6 and lost[2] > lost[0] * 0.4 and lost[3] == lost[1], "%s: 0.5 halves the boss once and leaves the other alone: %s" % [case[0], lost])
+	rows._ratios.by_npc_class = {str(WOLF):0.25, str(FIXED[3][0]):1.0}
+	check(rows.boss_damage(other, 1000) == 250 and rows.boss_damage(actor, 1000) == 1000, "a named class goes before the boss value")
+	rows._ratios = {}
 	actor.free()
+	other.free()
 	service.clear()
