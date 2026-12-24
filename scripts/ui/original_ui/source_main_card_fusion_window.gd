@@ -12,7 +12,7 @@ extends "res://scripts/ui/original_ui/source_main_change_page.gd"
 ## showing results. Not connected (no TWILIGHT rule): 확정 합성, the
 ## fourth mileage gauge (no verified point lane).
 ## 합성 확률 opens the original Common_Compose popup over this window with the
-## chance and the cards card_draw_fusion.fuse draws from. The ? beside 합성
+## chance and the cards card_fusion523.fuse draws from. The ? beside 합성
 ## 시도 보상 opens its other half with the reward's real cards and shares
 ## (source_fusion_points523.reward); which button shows that half is 미확인.
 ## The page's own content sits under its Nd_Card_Change node.
@@ -85,10 +85,13 @@ func _catalog() -> Array:
 	var owner: Object=hud()
 	return owner.get("catalog_data").get(category,[]) if owner!=null else []
 
-static func _eligible(record: Dictionary) -> bool:
-	# CardDrawFusion.configure omits pending draw-pool entries. fuse also
-	# skips NoMerge cards. Both may still have a permanent roster entry.
-	return not record.get("source_draw_pool_pending",false) and not record.get("source_merge_out_disabled",false)
+## The copies a fusion may spend: a copy held for a quest is not one.
+func _spare(id: String, member_category: String="") -> int:
+	var count: int=super._spare(id,member_category)
+	if count<1 or hud()==null:return count
+	var state: Dictionary=hud().get("card_collection_state")
+	if (state.get("source_card_receipts",[]) as Array).is_empty():return count
+	return maxi(0,count-Cards.quest_reserved_spare(state,member_category if not member_category.is_empty() else category,id))
 
 ## A locked card is no material (UITextData 439).
 func _locked(identity: String) -> bool:
@@ -103,7 +106,7 @@ func _available(current: String) -> int:
 		var identity: String=Cards.card_id(raw)
 		if identity.is_empty() or seen.has(identity):continue
 		seen[identity]=true
-		if str(raw.get("grade",""))==current and _eligible(raw) and _owned(identity) and not _locked(identity):
+		if str(raw.get("grade",""))==current and _owned(identity) and not _locked(identity):
 			total+=_spare(identity)
 	return total
 
@@ -118,7 +121,7 @@ func _collect() -> void:
 		if identity.is_empty() or seen.has(identity):continue
 		seen[identity]=true
 		var current: String=str(raw.get("grade",""))
-		if not Cards.FUSION_MATERIALS.has(current) or not _eligible(raw) or not _owned(identity) or _spare(identity)<=0 or _locked(identity):continue
+		if not Cards.FUSION_MATERIALS.has(current) or not _owned(identity) or _spare(identity)<=0 or _locked(identity):continue
 		if current==grade:eligible[identity]=raw
 		if filter_grade=="전체" or current==filter_grade:_owned_records.append(raw)
 	var kept: Array[String]=[]
@@ -225,7 +228,7 @@ func _fill(root: Node2D, out: Dictionary) -> Dictionary:
 	var cards: Array=[]
 	for record: Dictionary in _owned_records:
 		var identity: String=Cards.card_id(record)
-		var selectable: bool=Cards.FUSION_MATERIALS.has(record.get("grade")) and _eligible(record) and _owned(identity) and _spare(identity)>_registered.count(identity)
+		var selectable: bool=Cards.FUSION_MATERIALS.has(record.get("grade")) and _owned(identity) and _spare(identity)>_registered.count(identity)
 		var card: Dictionary=_card_row(record,selected_ids.has(identity),Callable(self,"_card_pressed").bind(str(record.get("grade","")),identity))
 		if card.is_empty():continue
 		card.spec["Panel_Root/CB_Check"].displaystate=selectable
@@ -298,7 +301,7 @@ func _auto_register() -> Dictionary:
 	var seen: Dictionary={}
 	for record: Dictionary in _catalog():
 		var identity: String=Cards.card_id(record)
-		if record.get("grade")!=grade or not _owned(identity) or not _eligible(record) or _locked(identity) or seen.has(identity):continue
+		if record.get("grade")!=grade or not _owned(identity) or _locked(identity) or seen.has(identity):continue
 		seen[identity]=true
 		var remaining: int=mini(_spare(identity)-_registered.count(identity),cap-_registered.size())
 		for copy: int in range(remaining):_registered.append(identity)
@@ -333,15 +336,15 @@ func _probability() -> Dictionary:
 func _fusion_rules() -> Object:
 	var owner: Object=world()
 	var rules: Variant=owner.get("card_draw_fusion") if owner!=null else null
-	return rules if rules is Object and rules.get("pools") is Dictionary else null
+	return rules if rules is Object and rules.get("fusion_pools") is Dictionary else null
 
 ## What a successful fuse() of `material` gives: the grade, the chance out of
 ## 10,000 and the cards it draws one of ({id, record}); {} without a fusion.
-## Reads the pools fuse() draws from and rolls nothing.
+## Reads the pools fuse() draws from (card_fusion523.fusion_pools) and rolls nothing.
 static func fusion_target(rules: Object, category_name: String, material: String) -> Dictionary:
-	if rules==null or not Cards.FUSION_NEXT.has(material) or not (rules.pools as Dictionary).has(category_name):return {}
+	if rules==null or not Cards.FUSION_NEXT.has(material) or not (rules.fusion_pools as Dictionary).has(category_name):return {}
 	var target: String=Cards.FUSION_NEXT[material]
-	return {"grade":target,"chance":int(Cards.FUSION_WEIGHTS[material]),"cards":(rules.pools[category_name] as Dictionary).get(target,[])}
+	return {"grade":target,"chance":int(Cards.FUSION_WEIGHTS[material]),"cards":(rules.fusion_pools[category_name] as Dictionary).get(target,[])}
 
 ## The popup's red notice lies on this window's point gauges, as both scenes
 ## are authored; the gauges are hidden while it is open (TWILIGHT approximation).

@@ -81,6 +81,20 @@ func bag_rolls() -> void:
 	var result: Dictionary = CASH.roll_bag({"entries":[keep,removed]},1,random)
 	check(not result.ok and random.state==prior,"mixed random cash bag refuses before a roll")
 	check(CASH.roll_bag({"entries":[keep]},1,random).get("rewards")==[keep], "unchanged approved reward count")
+	# The original chance is out of 10,000,000: 5% beside a fixed row is 5%.
+	var fixed: Dictionary = keep.merged({"given":true,"probability":0},true)
+	var rare: Dictionary = keep.merged({"probability":500000},true)
+	var share := func(entries: Array, gone: Array) -> float:
+		var count := 0
+		for index: int in 20000:
+			var rewards: Array = CASH.roll_bag({"entries":entries,"removed_entries":gone},1,random).rewards
+			if rewards[0]!=fixed or rewards.size()>2: return -1.0
+			count += int(rewards.size()==2)
+		return count/20000.0
+	check(absf(share.call([fixed,rare],[])-0.05)<0.01,"a 5% row beside a fixed row comes at 5%, the fixed row always")
+	check(absf(share.call([fixed,rare],[keep.merged({"probability":1000000},true)])-0.05)<0.01,"a removed row keeps its share and gives nothing")
+	check(share.call([fixed,keep.merged({"probability":10000000},true)],[])==1.0,"a full row always comes")
+	check(share.call([fixed,rare],[keep.merged({"probability":9500000},true)])==1.0,"a box that only lacks removed rows still gives one of its own")
 
 class DungeonInventory extends Node:
 	var inventory: Dictionary = {"명예 코인":4}
