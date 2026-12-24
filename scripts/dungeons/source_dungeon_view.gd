@@ -195,9 +195,9 @@ func _update_play() -> void:
 	play_buttons.recharge.visible=_kind()=="rechargers"
 	play_buttons.buy_charge.visible=_kind()=="rechargers" and _dev()
 	play_buttons.buy_charge.text="자체 충전석 %d아데나" % int(service.state.settings.recharger_price)
-	play_buttons.buy_charge.disabled=not service.check_idle().is_empty() or rows.is_empty()
+	play_buttons.buy_charge.disabled=not service.charge_refusal().is_empty() or rows.is_empty()
 	play_buttons.begin.disabled=not service.check_idle().is_empty() or rows.is_empty()
-	play_buttons.recharge.disabled=not service.check_idle().is_empty() or rows.is_empty()
+	play_buttons.recharge.disabled=not service.charge_refusal().is_empty() or rows.is_empty()
 	play_buttons.claim.disabled=service.state.active.is_empty() or service.state.active.get("status","")!="cleared" or service.save_blocked
 	play_buttons.stop.disabled=service.state.active.is_empty() or service.save_blocked
 	play_buttons.retry.disabled=service.pending.is_empty() or service.save_blocked

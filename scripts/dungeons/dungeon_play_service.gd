@@ -239,7 +239,7 @@ func time_block(groups: Array, now: int = -1) -> String:
 		var timed: bool=group.is_empty() or int(group.row.TimeLimit)>0
 		var parts: Array[String]=[refusal_text(TIME_REFUSAL_TEXT_ID,"던전 이용 시간을 모두 사용하여 이동할 수 없습니다.").trim_suffix(".") if timed else "던전 이용 시간이 없습니다"]
 		if timed and (reset!="Specific" or state.settings.specific_daily):parts.append("%s에 다시 채워집니다" % RESET_TEXT.get(reset,"매일 05:00"))
-		if rules.get("recharge_by_item") is Dictionary and rules.recharge_by_item.values().any(func(item: Dictionary) -> bool:return int(item.group_id)==group_id):parts.append("시간 충전석으로 채울 수 있습니다")
+		if rules.get("recharge_groups") is Dictionary and rules.recharge_groups.has(group_id):parts.append("시간 충전석으로 채울 수 있습니다")
 		return " · ".join(parts)
 	return ""
 
@@ -327,6 +327,11 @@ const ORIM_BUSY_TEXT: String="오림의 흔적 도전 또는 보상 수령을 �
 func _fresh_run(kind: String, identifier: int, now: int, groups: Array) -> Dictionary:
 	var rng:=RandomNumberGenerator.new();rng.randomize()
 	return {"kind":kind,"id":kind+":"+str(int(state.next)),"stage_id":identifier,"map_id":world.active_map_id,"status":"active","started":now,"last":now,"duration":int(state.settings.duration) if kind=="orim" else 0,"seed":rng.randi_range(1,2000000000),"cursor":0,"remaining_count":0,"groups":groups,"buffs":{},"events":{},"rewards":[],"issued":{},"rerolls":0,"reroll_stat":""}
+
+## Hours can be charged while they run, too: the seconds not yet booked are taken
+## at the next accounting step.
+func charge_refusal() -> String:
+	return "" if state.active.get("kind","")=="special" and state.settings.enabled and not save_blocked and pending.is_empty() else check_idle()
 
 func check_idle() -> String:
 	if not state.settings.enabled:return "자체 던전 실행을 켜 주세요."
@@ -660,6 +665,13 @@ func _orim_return_impl(loading: bool) -> void:
 	if home.is_empty() or not world.has_method("orim_enter_land"):return
 	var here: Dictionary=world.orim_current_land()
 	if here.is_empty() or int(here.land_id)==int(home.land_id):return
+	if not timed_land(int(home.land_id)).is_empty():
+		# Started inside a 특수 던전: a finished run would stand there uncounted.
+		var back: Dictionary
+		if loading: back = await world.dungeon523_return_to_village_loading()
+		else: back = world.dungeon523_return_to_village()
+		orim_return_note="귀환 완료" if back.get("ok",false) else "귀환 실패: "+str(back.get("reason",""))
+		return
 	var c: Array=home.cell
 	var bounds := [maxi(0,int(c[0])-3),maxi(0,int(c[1])-3),int(c[0])+3,int(c[1])+3]
 	var moved: Dictionary
@@ -689,7 +701,7 @@ func consume_source(item_id: int, amount: int) -> Dictionary:
 ## stack, current523_native_stack.use_time_recharge); only the pool is charged.
 func recharge(item_id: int, now: int = -1, consume: bool = true) -> Dictionary:
 	if now<0:now=int(Time.get_unix_time_from_system())
-	var error:=check_idle()
+	var error:=charge_refusal()
 	if not error.is_empty():return {"ok":false,"reason":error}
 	var item: Dictionary=rules.recharge_by_item.get(item_id,{})
 	if item.is_empty() or bool(item.item.row.TestItem) or world.level<int(item.item.row.LevelLimitMin) or (int(item.item.row.LevelLimitMax)>0 and world.level>int(item.item.row.LevelLimitMax)):return {"ok":false,"reason":"충전석 종류·레벨 조건 불충족"}
@@ -1228,7 +1240,7 @@ func own_physical(name: String, declared_id: int) -> String:
 	return ""
 
 func buy_recharger(item_id: int) -> Dictionary:
-	var error:=check_idle()
+	var error:=charge_refusal()
 	if not error.is_empty():return {"ok":false,"reason":error}
 	var charger: Dictionary=rules.recharge_by_item.get(item_id,{})
 	if charger.is_empty() or charger.item.row.TestItem:return {"ok":false,"reason":"구입할 충전석 정의 없음"}

@@ -5586,7 +5586,11 @@ func _respawn_player(message_text: String) -> void:
 	preload("res://scripts/loot/patch523_item_use.gd").clear_on_death(self)
 
 	equipment523.on_death(self)
-	if not dungeon_play.state.active.is_empty() and dungeon_play.state.active.status=="active": dungeon_play.stop()
+	# Read before anything below can turn AUTO off. A 특수 던전 hour only ends
+	# here: the restart moves the character, no village return is tried.
+	var schedule_hunting: bool = player.auto_enabled
+	var schedule_record: Dictionary = auto_schedule_position()
+	if not dungeon_play.state.active.is_empty() and dungeon_play.state.active.status=="active": dungeon_play.stop(-1,dungeon_play.state.active.kind!="special")
 	if source_dungeon_runs.state.active.get("host_kind","") == "twilight_local" and source_dungeon_runs.state.active.get("status","") == "active":
 		local_dungeon_failure_pending = true
 		LOCAL_TOWER.tick(self)
@@ -5603,8 +5607,6 @@ func _respawn_player(message_text: String) -> void:
 	var death_offset: Vector2 = death_sprite.position
 	# The schedule route (ReturnByDead / CancelByDead) learns where and whether
 	# AUTO hunting was on before the existing death runtime turns AUTO off.
-	var schedule_hunting: bool = player.auto_enabled
-	var schedule_record: Dictionary = auto_schedule_position()
 	death_recovery.begin_death(message_text)
 	inventory_automation.maintenance.schedule_after_death(schedule_hunting,schedule_record)
 	if player.original_source_preview.current523_source_only_presentation():

@@ -29,6 +29,17 @@ func run() -> void:
 	print("LAND_TIME_RESULT ",JSON.stringify(PRESENCE.skipped({"checks":checks,"failures":failures},installed,"special dungeon hours on actual Main")))
 	quit(0 if failures.is_empty() else 1)
 
+class Told extends RefCounted:
+	var seen: Array
+	var paused: bool=false
+	var status: String=""
+	func _init(list: Array) -> void: seen=list
+	func user_stopped(_schedule: Dictionary) -> void: pass
+	func start_buy(_schedule: Dictionary) -> void: pass
+	func on_death(_schedule: Dictionary,hunting: bool,record: Dictionary) -> bool:
+		seen.append([hunting,record])
+		return false
+
 func land() -> int:return int(world.orim_current_land().get("land_id",-1))
 func left() -> int:
 	var pool: Dictionary=play_service.pool(int(POOL),now)
@@ -95,6 +106,31 @@ func play() -> void:
 	check(world.auto_schedule_reenter(spot).ok and land()==281,"a schedule returns to 5층")
 	pass_time(30)
 	check(after-left()>=19,"its hour runs as well: %d"%(after-left()))
+	check(world.ai_users.hunting_field(),"AI users and clan raids still see a hunting field there")
+	# A charge while the hour runs.
+	var stone: int=0
+	for id: int in play_service.rules.recharge_by_item:
+		if int(play_service.rules.recharge_by_item[id].group_id)==10332 and not play_service.rules.recharge_by_item[id].item.row.TestItem:stone=id;break
+	var uncharged: int=left()
+	var charged: Dictionary=play_service.recharge(stone,now,false)
+	check(charged.ok and left()==uncharged+3600,"an hour is charged inside: %s"%charged.get("reason",""))
+	set_time(1800)
+	# Death on AUTO: the schedule still learns that it was hunting.
+	var schedule: Object=world.inventory_automation.maintenance
+	var told: Array=[]
+	var machine: Object=schedule.schedule_machine
+	schedule.schedule_machine=Told.new(told)
+	world.player.set_auto_enabled(true)
+	world.hp=0
+	world._respawn_player("시험")
+	schedule.schedule_machine=machine
+	check(told.size()==1 and told[0][0]==true and int(told[0][1].get("land_id",-1))==281,"a death there is told to the schedule as a hunting one: %s"%[told])
+	check(play_service.state.active.is_empty(),"and ends the hour")
+	world.death_recovery.state.dead_id=""
+	world.player.set_auto_enabled(false)
+	ready_to_move()
+	if land()!=281:check(world.auto_schedule_reenter(spot).ok,"back in 5층")
+	pass_time(3)
 	# Over the save.
 	var saved: Dictionary=JSON.parse_string(JSON.stringify(play_service.snapshot()))
 	check(play_service.valid(saved).is_empty() and play_service.restore(saved),"the running hour is a valid save")
