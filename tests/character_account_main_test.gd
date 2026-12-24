@@ -5,6 +5,8 @@ extends SceneTree
 const ACCOUNT = preload("res://scripts/characters/account_store.gd")
 const CATALOG = preload("res://scripts/characters/class_catalog.gd")
 const CARDS = preload("res://scripts/card_draw_fusion.gd")
+const PRESENCE = preload("res://tests/pack_presence.gd")
+const TRIM = preload("res://scripts/loot/save_provenance_trim.gd")
 var checks: int = 0
 var failures: Array[String] = []
 
@@ -74,6 +76,7 @@ func finish() -> void:
 	quit(0 if failures.is_empty() else 1)
 
 func run() -> void:
+	if PRESENCE.absent(self, "CHARACTER_MAIN_RESULT", "two characters saved and reloaded on actual Main"): return
 	if OS.get_environment("TWILIGHT_CHARACTER_REGRESSION_ISOLATED") != "1" or FileAccess.file_exists(ACCOUNT.DEFAULT_PATH):
 		printerr("CHARACTER_MAIN_FAIL explicit fresh isolated XDG profile required; existing player save untouched")
 		quit(2)
@@ -157,7 +160,20 @@ func run() -> void:
 	check(world.job_class == "기사", "class cannot mutate into another character")
 	check(world._save_game(true) == OK, "first reload re-saves whole account")
 	var payload: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(world.save_path()))
+	# On disk the selected character's state is the save body itself, once, with
+	# a marker in its record; every reader puts it back before it looks (#707).
+	for entry: Dictionary in payload[ACCOUNT.KEY].characters:
+		check(ACCOUNT._marked(entry.state) == (entry.id == first), "the file keeps only the selected state in its body")
+	ACCOUNT.expand(payload)
 	check(ACCOUNT.validate(payload).is_empty(), "real complete account file validates")
+	var saved: Dictionary = {}
+	for entry: Dictionary in payload[ACCOUNT.KEY].characters: saved[entry.id] = entry.state
+	check(saved.size() == 2 and int(saved[first].gold) == 4321 and int(saved[second].gold) == 2468, "both characters keep their own gold in the file")
+	check(saved[first].original_skill_state.learned.has(first_skill) and not saved[first].original_skill_state.learned.has(second_skill) and saved[second].original_skill_state.learned.has(second_skill) and not saved[second].original_skill_state.learned.has(first_skill), "and their own learned skills")
+	# An item's record is stored without what its original row gives back.
+	var items: Dictionary = saved[first].item_instances.duplicate(true)
+	for uid: String in items: items[uid].record = TRIM.expand_record(items[uid].record)
+	check(same(items, expected_items), "and the first its physical items")
 	check(payload[ACCOUNT.KEY].get("shared") is Dictionary and same(payload[ACCOUNT.KEY].shared.get("card_draw_fusion"), payload.get("card_draw_fusion")), "canonical account shared state matches selected compatibility view")
 	for entry: Dictionary in payload[ACCOUNT.KEY].characters:
 		check(not entry.state.has("card_draw_fusion") and entry.state.has("original_skill_state"), "shared cards and individual learned state have distinct account owners")
