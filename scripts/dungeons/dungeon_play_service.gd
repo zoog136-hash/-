@@ -385,7 +385,7 @@ func _start_land_session(now: int) -> void:
 	next.active.land=int(here.land_id)
 	next.active.home={}
 	next.next=int(next.next)+1;next.day=day(now)
-	if commit(next).get("ok",false):special_last_tick=now;special_skip=0;special_note=""
+	if _entered(commit(next)).get("ok",false):special_last_tick=now;special_skip=0;special_note=""
 
 const ORIM_BUSY_TEXT: String="오림의 흔적 도전 또는 보상 수령을 먼저 마쳐 주세요."
 func _fresh_run(kind: String, identifier: int, now: int, groups: Array) -> Dictionary:
@@ -500,13 +500,18 @@ func orim_entry_status(identifier: int, now: int = -1) -> Dictionary:
 ## how long a bought buff stays; a refused entry then costs nothing).
 func begin(kind: String, identifier: int, now: int = -1, character_id: int = 0, buffs: Array = []) -> Dictionary:
 	if _begin_loading_busy: return {"ok":false,"reason":"던전 이동을 준비하고 있습니다."}
-	return call("_begin_impl",kind,identifier,now,character_id,false,buffs)
+	return _entered(call("_begin_impl",kind,identifier,now,character_id,false,buffs))
 
 func begin_loading(kind: String, identifier: int, now: int = -1, character_id: int = 0, buffs: Array = []) -> Dictionary:
 	if _begin_loading_busy: return {"ok":false,"reason":"던전 이동을 준비하고 있습니다."}
 	_begin_loading_busy=true
 	var result: Dictionary=await _begin_impl(kind,identifier,now,character_id,true,buffs)
 	_begin_loading_busy=false
+	return _entered(result)
+
+## A dungeon was entered: the 일간 party dungeon mission counts it (routine523).
+func _entered(result: Dictionary) -> Dictionary:
+	if result.get("ok",false) and world.get("routines")!=null:world.routines.record("dungeon_enter",{"amount":1})
 	return result
 
 func _begin_impl(kind: String, identifier: int, now: int, character_id: int, loading: bool, buffs: Array = []) -> Dictionary:
@@ -1353,7 +1358,7 @@ func spawn_actor(row: Dictionary, source_id: int, token: String) -> bool:
 	monster.set_meta("dungeon_play_run",str(state.active.id));monster.set_meta("dungeon_play_token",token)
 	state.active.issued[token]={"row":row.duplicate(true),"source_id":source_id,"hp":monster.hp,"mp":monster.mp}
 	monster.set_meta("dungeon_play_role",role);monster.set_meta("declared_npc",source_id)
-	monster.name_label.text=str(definition.get("name","오림"))+("" if view!=null else " · 자체 외형")
+	monster.name_label.text=str(definition.get("name","오림"))+("" if view!=null or not preload("res://scripts/boot/build_flags.gd").developer_ui() else " · 자체 외형")
 	if monster.is_boss: monster._attach_boss_overhead(source_id)
 	monster.died.connect(world._on_monster_died);monster.player_hit.connect(actor_hit)
 	actors[token]=monster
@@ -1637,7 +1642,7 @@ func buy_buff(buff_id: int) -> Dictionary:
 	return {"ok":false,"reason":"준비 강화 원본 없음"}
 
 func reroll() -> Dictionary:
-	if state.active.is_empty() or state.active.kind!="orim" or state.active.status!="active":return {"ok":false,"reason":"실행 중에만 자체 능력 재선택 가능"}
+	if state.active.is_empty() or state.active.kind!="orim" or state.active.status!="active":return {"ok":false,"reason":"던전 안에서만 능력을 다시 고를 수 있습니다"}
 	var count:=int(state.active.get("rerolls",0))+1;var amount: int=-1
 	for row: Dictionary in rules.data.declarations.OrimsTrailRerollCurrencyCost:
 		if int(row.RerollCount)==count:amount=int(row.Cost)
@@ -1722,12 +1727,12 @@ func buy_recharger(item_id: int) -> Dictionary:
 	var error:=charge_refusal()
 	if not error.is_empty():return {"ok":false,"reason":error}
 	var charger: Dictionary=rules.recharge_by_item.get(item_id,{})
-	if charger.is_empty() or charger.item.row.TestItem:return {"ok":false,"reason":"구입할 충전석 정의 없음"}
+	if charger.is_empty() or charger.item.row.TestItem:return {"ok":false,"reason":"지금은 구입할 수 없는 충전석입니다"}
 	var name: String="TWILIGHT · "+str(charger.item.name)
 	if RETIRED_ITEMS.item(item_id) or RETIRED_ITEMS.display_name(str(charger.item.name)):return {"ok":false,"reason":RETIRED_ITEMS.REASON}
-	if not state.settings.preserve_items and expired(charger.item,int(Time.get_unix_time_from_system())):return {"ok":false,"reason":"원본 날짜 기준 만료된 충전석 · 자체 상점 구입 거부"}
+	if not state.settings.preserve_items and expired(charger.item,int(Time.get_unix_time_from_system())):return {"ok":false,"reason":"기간이 끝난 충전석입니다"}
 	var amount:=int(state.settings.recharger_price)
-	if world.gold<amount:return {"ok":false,"reason":"자체 상점 아데나 부족"}
+	if world.gold<amount:return {"ok":false,"reason":"아데나가 부족합니다"}
 	var inventory: Dictionary=world.inventory.duplicate(true);var instances: Dictionary=world.item_instances.duplicate(true)
 	inventory[name]=int(inventory.get(name,0))+1
 	instances["dungeon:"+Crypto.new().generate_random_bytes(16).hex_encode()]={"name":name,"level":0,"element":"","element_level":0,"record":local_item(name,item_id,1)}
@@ -1740,7 +1745,7 @@ func consume_own_recharger(item_id: int) -> Dictionary:
 	var charger: Dictionary=rules.recharge_by_item.get(item_id,{})
 	if charger.is_empty():return {"ok":false,"reason":"충전석 없음"}
 	var name: String="TWILIGHT · "+str(charger.item.name);var id:=own_physical(name,item_id)
-	if id.is_empty() or ECONOMY.count(world.inventory.get(name,0))<1:return {"ok":false,"reason":"원본 확인 충전석 또는 자체 충전석 부족"}
+	if id.is_empty() or ECONOMY.count(world.inventory.get(name,0))<1:return {"ok":false,"reason":"충전석이 부족합니다"}
 	var inventory: Dictionary=world.inventory.duplicate(true);var instances: Dictionary=world.item_instances.duplicate(true)
 	inventory[name]=int(inventory[name])-1;instances.erase(id)
 	if int(inventory[name])==0:inventory.erase(name)
@@ -1773,7 +1778,7 @@ func try_use_item(name: String, requested_id: String = "") -> bool:
 	var result:=commit(next,changes)
 	if not result.get("ok",false):defer_candidate(next,changes)
 	else:world._check_level_up();world._request_deferred_save()
-	world.hud.show_message("TWILIGHT 성수 사용 · EXP %d · 자체 환산 아인 %d" % [experience_gain,int(state.settings.holy_ain)] if result.get("ok",false) else str(result.reason));return true
+	world.hud.show_message("성수 사용 · EXP %d · 아인하사드의 축복 %d" % [experience_gain,int(state.settings.holy_ain)] if result.get("ok",false) else str(result.reason));return true
 
 ## Dungeon-play records are kept to the minimum (사용자 결정 2026-12-08 "던전
 ## 기록도 필요 없으면 전부 삭제해"): the one active run, today's tries per mode,
@@ -1949,14 +1954,15 @@ func status_text(now: int = -1) -> String:
 	if now<0:now=int(Time.get_unix_time_from_system())
 	if state.active.is_empty():return "실행 없음"
 	var run: Dictionary=state.active
+	var progress: String="진행 중" if str(run.get("status",""))=="active" else "종료"
 	if run.kind=="orim" and run.has("orim"):
 		var o: Dictionary=orim_status()
 		var at2: int=int(run.get("completed_at",now)) if run.status!="active" else now
-		return "오림의 흔적 · %s · %s HP %d/%d · 오림 Lv %d (%d/%d) · 스킬 %d · 남은 %d초 · 웨이브 %d · %s" % [str(run.status),str(o.hero),int(o.hp),int(o.max),int(o.level),int(o.exp),int(o.next),(o.skills as Array).size(),maxi(0,int(run.started)+int(run.duration)-at2),int(run.cursor),str(o.land) if not str(o.land).is_empty() else "현재 지역"]
+		return "오림의 흔적 · %s · %s HP %d/%d · 오림 Lv %d (%d/%d) · 스킬 %d · 남은 %d초 · 웨이브 %d · %s" % [progress,str(o.hero),int(o.hp),int(o.max),int(o.level),int(o.exp),int(o.next),(o.skills as Array).size(),maxi(0,int(run.started)+int(run.duration)-at2),int(run.cursor),str(o.land) if not str(o.land).is_empty() else "현재 지역"]
 	if run.kind=="orim":
 		var at: int=int(run.get("completed_at",now)) if run.status!="active" else now
 		var ability: String={"move_speed":"이동속도","attack_speed":"공격속도","boss_damage":"기본공격 보스피해"}.get(str(run.get("reroll_stat","")),"없음")
-		return "오림 자체 실행 · %s · 남은 %d초 · 웨이브 %d · 외형 대체 %d · 이동+%d%% 공격+%d%% · 능력 %s%s%s" % [str(run.status),maxi(0,int(run.started)+int(run.duration)-at),int(run.cursor),actors.size(),int(modifier("move_speed")),int(modifier("attack_speed")),ability," · 배치 공간 대기" if placement_blocked else "","" if ability=="없음" else " +%d%%" % int(state.settings.reroll_percent)]
+		return "오림의 흔적 · %s · 남은 %d초 · 웨이브 %d · 이동+%d%% 공격+%d%% · 능력 %s%s%s" % [progress,maxi(0,int(run.started)+int(run.duration)-at),int(run.cursor),int(modifier("move_speed")),int(modifier("attack_speed")),ability," · 배치 공간 대기" if placement_blocked else "","" if ability=="없음" else " +%d%%" % int(state.settings.reroll_percent)]
 	return "특수 던전 · 남은 시간 %d초" % special_left(now)
 
 # --- 오림의 흔적: hero, skill cards, auto-cast -------------------------------

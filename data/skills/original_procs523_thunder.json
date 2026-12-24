@@ -40,7 +40,7 @@
    "summary": "번개 표식을 다섯 번 남기면 5초 동안 초당 HP 110을 회복하고 공격 속도와 이동 속도가 10%, 근거리 치명타가 10 오릅니다. 그 뒤 12초 동안은 표식을 세지 않습니다.",
    "set": {"proc_cooldown": 12, "reference_self_buff": {"duration": 5, "stats": {"hpRegen": 110, "attackSpeed": 10, "speed": 1.1, "meleeCrit": 10}}},
    "drop": ["duration"],
-   "upgrades": {"lmref_e3759ae83efca414": {"proc_cooldown": 10, "reset_cast_group": 681, "reference_self_buff": {"duration": 7, "stats": {"hpRegen": 230, "attackSpeed": 20, "speed": 1.15, "meleeCrit": 20}}}},
+   "upgrades": {"lmref_e3759ae83efca414": {"proc_cooldown": 10, "reset_cast_group": 681, "reference_self_buff": {"duration": 7, "stats": {"hpRegen": 230, "attackSpeed": 20, "speed": 1.15, "meleeCrit": 20, "ignoreDamageMotion": 1}}}},
    "mark_count": 5,
    "options": [
    ]
