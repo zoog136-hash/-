@@ -450,6 +450,10 @@ func main_world() -> void:
 	if war_button != null:
 		war_button.pressed.emit()
 		await process_frame
+		var question: Control = hud.get_node_or_null("Root/TwilightConfirmation")
+		check(question != null and not service.state.declared("wind"), "the button asks before the war")
+		if question != null: question.call("_accept")
+		await process_frame
 		check(service.state.declared("wind"), "the button declares war on the clan")
 		var undo: Button = hud.workspace.find_child("AiClanWar_wind", true, false) as Button
 		if undo != null: undo.pressed.emit()
