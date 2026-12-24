@@ -3933,8 +3933,8 @@ func _confirm_card_fusion_request(category: String, grade_name: String, selectio
 	if not selection.is_empty(): available = mini(available,selection.size())
 	var batch_limit: int = mini(available / required,CARD_RULES.MAX_FUSION_BATCH)
 	if batch_limit<1:return
-	var rules := "최초 획득 1장은 보존됩니다. 실패하면 같은 등급 카드 1장을 획득합니다."
-	var body := "%s %s 중복 카드 %d장을 소모하시겠습니까? %s" % [category,grade_name,required,rules]
+	var rules := "최초 획득 1장은 보존됩니다.\n실패하면 같은 등급 카드 1장을 획득합니다."
+	var body := "%s %s 중복 카드 %d장을 소모하시겠습니까?\n%s" % [category,grade_name,required,rules]
 	if $Root.get_node_or_null("TwilightConfirmation") != null: return
 	var commit := func(count: int) -> void:
 		var attempts: int = clampi(count,1,batch_limit)
