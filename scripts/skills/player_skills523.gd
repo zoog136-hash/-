@@ -1865,7 +1865,6 @@ func apply_to(record: Dictionary, job: String, upgraded: bool) -> Dictionary:
 		"targeting_type":profile.targeting_type.Name, "cast_range_raw":row.CastRange,
 		"min_cast_range_raw":row.MinCastRange, "area_radius_raw":row.TargetAreaRadius,
 		"cast_delay_raw":row.CastDelay, "cast_group_id":row.CastGroupID,
-		"casting_motion":int(row.CastingMotionType),
 		"hp_cost_raw":row.HPCost, "mp_cost_raw":row.MPCost,
 		"distance_policy":"EXISTING_TWILIGHT", "time_policy":"EXISTING_TWILIGHT",
 		"combat_formula":"EXISTING_TWILIGHT", "applied":[]}

@@ -629,7 +629,8 @@ func _commit_cast(skill: Dictionary, mode: String, target: TwilightMonster, dash
 ## not in the cooked bodies, so those casts show their effect only.
 const CASTING_MOTION_ATTACK: int = 2
 func pose_cast(skill: Dictionary) -> void:
-	if int(skill.get("source523", {}).get("casting_motion", 0)) == CASTING_MOTION_ATTACK: world.player.pulse_attack()
+	var row: Dictionary = catalog.source523.profiles.get(str(skill.get("id", "")), {}).get("row", {})
+	if int(row.get("CastingMotionType", 0)) == CASTING_MOTION_ATTACK: world.player.pulse_attack()
 
 func _commit_held_cast(skill: Dictionary, mode: String, target: TwilightMonster, dash_only: bool, dash_end: Vector2, teleport_landing: Vector2, area_quote: Dictionary = {}) -> bool:
 	# Validation ends here. Order: register the attack motion (cancellable)
