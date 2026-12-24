@@ -53,11 +53,21 @@ func control_at(scene: Node2D, names: Dictionary, path: String) -> Control:
 func current_outcome(window: RefCounted) -> Node2D:
 	return window.outcome_input_scene() if window.has_method("outcome_input_scene") else null
 
-func attempt(window: RefCounted) -> void:
+## 연금 시작 asks with the client's sentence first; `accept` answers it.
+func attempt(world: Node, window: RefCounted, accept: bool = true) -> void:
+	var before: Array = [FileAccess.get_sha256(world.save_path()), world.gold, world.rng.state]
 	var button: Control = control_at(window._scene, window.node_keys(), ALCHEMY)
 	check(button != null and button.is_visible_in_tree(), "authored alchemy button is tappable")
 	if button != null: tap(button)
 	await process_frame
+	var dialog: Control = world.hud.get_node_or_null("Root/TwilightConfirmation")
+	if not expect(is_instance_valid(dialog), "연금 시작 asks before anything is spent"): return
+	check(dialog._pages.size() == 1 and dialog._pages[0] == "연금을 진행하시겠습니까?\n주의! 연금 성공 시 대상 아이템은 사라집니다.", "the client's question on one page: " + str(dialog._pages))
+	check(before == [FileAccess.get_sha256(world.save_path()), world.gold, world.rng.state] and current_outcome(window) == null, "the question spends, rolls and saves nothing")
+	tap(dialog.confirm_button if accept else dialog.cancel_button)
+	await process_frame
+	check(not is_instance_valid(world.hud.get_node_or_null("Root/TwilightConfirmation")), "the answer closes the question")
+	if not accept: check(before == [FileAccess.get_sha256(world.save_path()), world.gold, world.rng.state] and current_outcome(window) == null, "취소 leaves everything as it was")
 
 func expect(ok: bool, label: String) -> bool:
 	check(ok,label)
@@ -122,7 +132,7 @@ func confirm_outcome(world: Node, window: RefCounted, clip: String) -> void:
 	if "--require-result-images" in OS.get_cmdline_user_args():
 		check(window.last_result.get("outcome_item_icon",false), "the exact result item art is visible when supplied")
 	var label: Node2D = effect.source_nodes[ROULETTE_LABEL].get_meta("source_text")
-	var expected: String = IDENTITY.clean_message(window.last_result.refine.detail)
+	var expected: String = REFINE._item_name(int(window.last_result.refine.output_item_class_id)) if clip == "Roulette_Success" else "연금술이 실패하였습니다."
 	# The adapted source block is positioned inside the fixed authored
 	# node. Assert the drawn line's centre, including its local pen offset.
 	var lines: Array = label.line_placements()
@@ -304,10 +314,11 @@ func exercise(world: Node, archive: String) -> void:
 			"older original UI uses its readable notice for the actual result and writes no save")
 
 	var checkpoint: String = FileAccess.get_sha256(world.save_path())
+	await attempt(world, window, false)
 	world.rng.seed = seed_for(int(entry.input.MinProbability), true)
 	var rng: int = world.rng.state
 	world.equipment_collections.test_save_writer = func(_path: String, _payload: Dictionary) -> Error: return ERR_CANT_CREATE
-	await attempt(window)
+	await attempt(world, window)
 	world.equipment_collections.test_save_writer = Callable()
 	check(not window.last_result.refine.get("ok",true) and current_outcome(window) == null and int(SERVICE.powder_owned(world).total) == 3*amount and
 		FileAccess.get_sha256(world.save_path()) == checkpoint and world.rng.state == rng and world.gold == gold_start and world.item_instances.has(target),
@@ -315,13 +326,13 @@ func exercise(world: Node, archive: String) -> void:
 
 	world.rng.seed = seed_for(int(entry.input.MinProbability), false)
 	hud.show_message("이전 안내")
-	await attempt(window)
+	await attempt(world, window)
 	check(window.last_result.refine.get("ok",false) and not window.last_result.refine.get("success",true) and
 		world.gold == gold_start - int(entry.cost) and int(SERVICE.powder_owned(world).total) == 2*amount and world.item_instances.has(target),
 		"committed failure returns equipment and charges one attempt")
 	await confirm_outcome(world, window, "Roulette_Fail")
 	world.rng.seed = seed_for(int(entry.input.MinProbability), true)
-	await attempt(window)
+	await attempt(world, window)
 	var outputs: Array = physical_of(world, output_id)
 	check(window.last_result.refine.get("success",false) and outputs.size() == 1 and not world.item_instances.has(target) and
 		world.gold == gold_start - 2*int(entry.cost) and int(SERVICE.powder_owned(world).total) == amount, "original success produces exactly the owned RefineOutput once")
@@ -340,7 +351,7 @@ func exercise(world: Node, archive: String) -> void:
 	var held: Variant = window._pack.manifest.scenes.get(OUTCOME)
 	window._pack.manifest.scenes.erase(OUTCOME)
 	world.rng.seed = seed_for(int(entry.input.MinProbability), false)
-	await attempt(window)
+	await attempt(world, window)
 	window._pack.manifest.scenes[OUTCOME] = held
 	var original_notice: Dictionary = NAMED.locate(window._scene, window.node_keys(), REFINE.P_ALL+"Label_Notice")
 	check(current_outcome(window) == null and window.last_result.refine.get("ok",false) and
