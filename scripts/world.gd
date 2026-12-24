@@ -12871,7 +12871,7 @@ func _quickslot_toggle_state(skill: Dictionary) -> int:
 	var resolved: Dictionary = original_skills.catalog.resolve(skill) if skill.get("origin","") in ORIGINAL_SKILL_ORIGINS else skill
 	match str(resolved.get("mode","")):
 		"source_toggle": return 1 if original_skills.progression.is_on(skill) else 0
-		"toggle_proc", "local_toggle": return 1 if bool(original_skills.toggles.get(str(resolved.get("id", skill.get("id",""))),false)) else 0
+		"toggle_proc": return 1 if bool(original_skills.toggles.get(str(resolved.get("id", skill.get("id",""))),false)) else 0
 	return -1
 
 ## The AUTO pull of an ON/OFF skill slot switches the skill itself with the
@@ -15452,7 +15452,11 @@ func _is_ammo_record(record: Dictionary) -> bool:
 func _roll_source_ammo_damage(target: TwilightMonster, paid: bool = false) -> int:
 	if target == null: return 0
 	var ammo: String = _current_ammo_name()
-	if ammo.is_empty(): return 0 if paid else _roll_ammo_profile(_elemental_weapon().get("arrow", {}), target)
+	if ammo.is_empty():
+		if paid: return 0
+		# 무형 화살 of 엘리멘탈 웨폰, else the arrow of the bow itself.
+		var arrow: Dictionary = _elemental_weapon().get("arrow", {})
+		return _roll_ammo_profile(arrow if not arrow.is_empty() else preload("res://scripts/loot/weapon_own_arrow523.gd").profile(_equipped_weapon_record()), target)
 	return _roll_ammo_profile(preload("res://scripts/loot/patch523_ammo.gd").profile(_find_catalog_item_record(ammo)), target)
 
 func _roll_ammo_profile(profile: Dictionary, target: TwilightMonster) -> int:

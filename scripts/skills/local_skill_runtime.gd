@@ -2,13 +2,11 @@ extends RefCounted
 ## Specialized TWILIGHT proc/toggle behavior; generic spells use SkillService.
 ## All damage observes real gameplay events; texture/animation callbacks are absent.
 const OPTION_PREFS = preload("res://scripts/ui/original_ui/source_option_prefs.gd")
-const LINKED_EFFECTS = preload("res://scripts/skills/linked_effect_rows523.gd")
 
 var owner_ref: WeakRef
 var service: RefCounted:
 	get: return owner_ref.get_ref()
 var world: Node
-var windows: Dictionary = {}
 var cooldowns: Dictionary = {}
 var depth := 0
 var proc_events: Dictionary = {}
@@ -43,45 +41,18 @@ func row_named(name_value: String) -> Dictionary:
 func active(row: Dictionary) -> bool:
 	return bool(row.get("local_design",false)) and service.catalog.enabled(row)
 
-func is_on(row: Dictionary) -> bool:
-	return bool(service.toggles.get(str(row.id),false)) and float(windows.get(str(row.id),0)) > 0
-
-func can_disable(row: Dictionary) -> bool:
-	return bool(row.get("local_design",false)) and str(row.get("mode")) == "local_toggle" and bool(service.toggles.get(str(row.id),false))
-
-func turn_off(row: Dictionary) -> void:
-	if not service.toggles.has(str(row.id)) and not windows.has(str(row.id)) and not world.active_skill_buffs.has(str(row.name)): return
-	service.toggles[str(row.id)] = false
-	windows.erase(str(row.id))
-	world.active_skill_buffs.erase(str(row.name))
-	service.vfx.remove_persistent(str(row.id))
-
 func tick(delta: float) -> void:
 	for id: String in cooldowns.keys():
 		cooldowns[id] = maxf(0,float(cooldowns[id])-delta)
 		if float(cooldowns[id]) <= 0: cooldowns.erase(id)
-	for id: String in windows.keys():
-		windows[id] = float(windows[id])-delta
-		var row: Dictionary = service.catalog.record_for(id)
-		if row.is_empty() or not active(row) or world.hp <= 0 or float(windows[id]) <= 0:
-			if not row.is_empty() and world.hp > 0 and float(windows[id]) > 0: service.original_procs.weapon_ended(row)
-			turn_off(row)
 
 func suspend() -> void:
 	depth = 0
-	for row: Dictionary in rows():
-		if str(row.mode)=="local_toggle" and (world.hp<=0 or not active(row)): turn_off(row)
 
 ## `manual`: a player's press says why it did nothing (no silent quick slot).
 func cast(row: Dictionary, manual: bool = false) -> bool:
-	if can_disable(row):
-		turn_off(row)
-		# A buff toggle may lose its last few seconds on a crash; it is not a
-		# transaction. A synchronous save here stalled every cast.
-		world._update_hud(); world._request_deferred_save()
-		return true
 	var kind := str(row.local_kind)
-	if kind not in ["pride","berserk","aqua_heal","guardian","shooting","dignity","bloody"]: return false
+	if kind not in ["pride","berserk","aqua_heal","guardian"]: return false
 	if kind == "aqua_heal" and world.hp >= world._effective_max_hp():
 		if manual: world.hud.show_message("HP가 가득 차 있습니다")
 		return false
@@ -109,12 +80,6 @@ func cast(row: Dictionary, manual: bool = false) -> bool:
 		"aqua_heal": service.heal(row,int(row.heal))
 		"guardian":
 			if not service.summons.spawn(row,prepared_landing): return false
-		"shooting","dignity","bloody":
-			service.toggles[str(row.id)] = true
-			windows[str(row.id)] = float(row.duration)
-			service.apply_buff(row)
-			var notice: String = service.original_procs.on_notice(row)
-			if not notice.is_empty(): world.hud.show_message(str(row.name) + " ON" + notice)
 	world.player.pulse_attack()
 	world._update_hud();world._request_deferred_save()
 	return true
@@ -179,7 +144,7 @@ func auto_wants(row: Dictionary) -> bool:
 		"aqua_heal": return float(world.hp)/maxf(1,world._effective_max_hp()) <= float(row.auto_hp_threshold)
 		"pride","berserk": return not world.active_skill_buffs.has(str(row.name))
 		"guardian": return not service.summons.active()
-	return false # AUTO must never alternate a toggle every polling frame.
+	return false
 
 func attempt(row: Dictionary, channel: String = "") -> bool:
 	var key := str(row.id)+channel
@@ -194,53 +159,7 @@ func attempt(row: Dictionary, channel: String = "") -> bool:
 	proc_events[str(row.id)] = int(proc_events.get(str(row.id),0))+1
 	return true
 
-## 디그니티 "더블 스탭" hits per target from the installed original rows:
-## OFF (single) 87338 SpellAttackMultiple 2; ON (area) 87368 #1타 with its
-## unconditional NextSpellClassID 87758 #2타 (BonusApplicationType 0), i.e.
-## the damage rows of that chain. 1 without the pack (no evidence to read).
-const DIGNITY_SINGLE := 87338
-const DIGNITY_AREA := 87368
-var _dignity_hits: Dictionary = {}
-var _dignity_generation: int = -1
-
-func dignity_hits(area: bool) -> int:
-	var source523 = service.catalog.source523
-	var generation: int = source523.SOURCE_ROWS.cache_generation()
-	if source523.SOURCE_ROWS.not_installed(): return 1
-	if generation != _dignity_generation:
-		_dignity_generation = generation
-		_dignity_hits = {"single":source523.source_attack_multiple(DIGNITY_SINGLE), "area":_damage_chain(DIGNITY_AREA)}
-	return int(_dignity_hits.get("area" if area else "single", 1))
-
-## Damage rows reached from `spell_id` through unconditional NextSpellClassID.
-func _damage_chain(spell_id: int) -> int:
-	var count: int = 0
-	var current: int = spell_id
-	var seen: Dictionary = {}
-	while current > 0 and not seen.has(current) and seen.size() < 8:
-		seen[current] = true
-		var next: int = 0
-		var damage_row: bool = false
-		for entry: Dictionary in service.catalog.source523.SOURCE_SPELLS.describe(current).get("bonuses", []):
-			if int(entry.link.get("MinSpellLevel", 0)) != 0: continue
-			var name: String = str(entry.type.get("Name", ""))
-			if name in ["SpellDamageBase", "SpellDamageDiceNumber"]: damage_row = true
-			if name == "NextSpellClassID" and int(entry.bonus.get("BonusApplicationTypeID", -1)) == 0: next = int(entry.bonus.Value)
-		count += int(damage_row)
-		current = next
-	return maxi(1, count)
-
-## These two rows are peers, not alternate art for the same event. The
-## verified links bind the single-target and area procs to the learned root.
-func _dignity_hit_visual(row: Dictionary, area: bool) -> Dictionary:
-	var id: String = str(row.id)
-	var spell_id: int = 87368 if area else 87338
-	for linked: Dictionary in LINKED_EFFECTS.rows_for(id, service._own_source_effect_row(row)):
-		if int(linked.ID) == spell_id:
-			return {"row":linked, "stage":"impact" if area else "success"}
-	return {}
-
-func damage(row: Dictionary, target: TwilightMonster, power: int, from: Vector2 = Vector2.INF, original_impact: Dictionary = {}) -> int:
+func damage(row: Dictionary, target: TwilightMonster, power: int, from: Vector2 = Vector2.INF) -> int:
 	if not is_instance_valid(target) or target.dead: return 0
 	var before: int = target.hp
 	var amount: int = world._elemental_damage_to_monster(maxi(1,power),str(row.get("element","physical")),target)
@@ -249,11 +168,7 @@ func damage(row: Dictionary, target: TwilightMonster, power: int, from: Vector2 
 	target.take_damage(amount,false,"local_skill:"+str(row.id))
 	_emit_fx(service.presentation_id(row),"impact",target.combat_hit_position(),from)
 	var dealt: int = maxi(0,before-target.hp)
-	if original_impact.is_empty():
-		_emit_source(row,"impact",target.combat_hit_position())
-	elif dealt > 0 and not _fx_hidden():
-		world.player.original_source_preview.notify_current_source_spell_event(
-			original_impact.row, original_impact.stage, target.combat_hit_position(), world.player.motion.facing8)
+	_emit_source(row,"impact",target.combat_hit_position())
 	service.event_counts[str(row.id)] = int(service.event_counts.get(str(row.id),0))+1
 	return dealt
 
@@ -261,39 +176,14 @@ func on_hit(target: TwilightMonster, source_skill: Dictionary) -> void:
 	if depth > 0 or not source_skill.is_empty() or not is_instance_valid(target) or target.dead: return
 	depth += 1
 	for base: Dictionary in job_rows():
-		var kind := str(base.local_kind)
-		if kind not in ["shooting","dignity","bloody","prison","wings"] or not active(base): continue
-		if kind in ["shooting","bloody"] and not is_on(base): continue
-		if not attempt(base): continue
+		if str(base.local_kind) != "wings" or not active(base) or not attempt(base): continue
 		var row: Dictionary = service.catalog.resolve(base)
-		match kind:
-			"shooting","dignity","bloody":
-				var area := row.duplicate(true)
-				area.shape = "area" if kind != "dignity" or is_on(base) else "single"
-				var victims: Array[TwilightMonster] = service.targets(area,target)
-				var primary_dealt := 0
-				var dignity_visual: Dictionary = _dignity_hit_visual(row, area.shape == "area") if kind == "dignity" else {}
-				var strikes: int = dignity_hits(area.shape == "area") if kind == "dignity" else 1
-				for enemy: TwilightMonster in victims:
-					for _strike: int in strikes:
-						if not is_instance_valid(enemy) or enemy.dead: break
-						var dealt := damage(row,enemy,int(row.power),world.player.global_position,dignity_visual)
-						if enemy == target: primary_dealt += dealt
-				if kind=="bloody" and primary_dealt>0: service.heal(row,mini(primary_dealt,int(row.heal_on_hit)))
-			"prison":
-				if service.status.apply(row,target,world):
-					_emit_fx(service.presentation_id(row),"impact",target.combat_hit_position())
-					_emit_source(row,"success",target.combat_hit_position())
-					if row.has("shark_power"):
-						var dealt := damage(row,target,int(row.shark_power),world.player.global_position)
-						service.heal(row,mini(dealt,int(row.heal_on_hit)))
-			"wings":
-				var start: Vector2 = world.player.global_position
-				var end: Vector2 = start.move_toward(target.global_position,float(row.dash_distance))
-				if world._is_walkable_world(end) and world.field_map.point_clear(end,4.0) and world._has_line_of_sight_world(start,end):
-					world.player.clear_click_path();world.player.global_position=end
-				_emit_fx(str(row.id),"impact",world.player.global_position)
-				_emit_source(row,"success",world.player.global_position)
+		var start: Vector2 = world.player.global_position
+		var end: Vector2 = start.move_toward(target.global_position,float(row.dash_distance))
+		if world._is_walkable_world(end) and world.field_map.point_clear(end,4.0) and world._has_line_of_sight_world(start,end):
+			world.player.clear_click_path();world.player.global_position=end
+		_emit_fx(str(row.id),"impact",world.player.global_position)
+		_emit_source(row,"success",world.player.global_position)
 	depth -= 1
 
 func incoming(attacker: TwilightMonster, kind: String, amount: int) -> int:
@@ -325,22 +215,17 @@ func buy_reagents(_row: Dictionary) -> bool:
 	return false
 
 func export_state() -> Dictionary:
-	return {"windows":windows.duplicate(true),"cooldowns":cooldowns.duplicate(true)}
+	return {"cooldowns":cooldowns.duplicate(true)}
 
+## Older saves also hold "windows", the self-made ON time of four switches that
+## now stay as the player left them (service.toggles).
 func restore(saved: Dictionary) -> void:
-	windows.clear();cooldowns.clear();depth=0
+	cooldowns.clear();depth=0
 	for row: Dictionary in rows():
 		var id := str(row.id)
 		for key: String in [id,id+":wing"]:
 			var left := clampf(float(saved.get("cooldowns",{}).get(key,0)),0,float(row.get("proc_cooldown",0)))
 			if left>0:cooldowns[key]=left
-		if str(row.mode)!="local_toggle":continue
-		var left := clampf(float(saved.get("windows",{}).get(id,0)),0,float(row.duration))
-		if bool(service.toggles.get(id,false)) and active(row) and world.hp>0 and left>0:
-			windows[id]=left
-			service.apply_buff(row)
-			world.active_skill_buffs[str(row.name)].remaining=left
-		else:turn_off(row)
 	for row: Dictionary in rows():
 		if str(row.local_kind)=="berserk" and world.active_skill_buffs.has(str(row.name)):
 			var stats: Dictionary = row.stats.duplicate(true)
@@ -352,9 +237,9 @@ func attack_range_bonus() -> int:
 	if not active(row) or not world.active_skill_buffs.has(str(row.name)): return 0
 	return int(row.stats.get("attackRangeCells",0))
 
-## A trigger's picture under 발동형 스킬 이펙트 출력 범위 (depth > 0: on_hit, incoming).
+## A trigger's picture under 발동형 스킬 이펙트 출력 범위 (on_hit, incoming, procs).
 func _fx_hidden() -> bool:
-	return depth > 0 and not OPTION_PREFS.invoke_effects()
+	return (depth > 0 or service.proc_depth > 0) and not OPTION_PREFS.invoke_effects()
 
 func _emit_fx(id: String, stage: String, point: Vector2, from: Vector2 = Vector2.INF) -> void:
 	if not _fx_hidden(): service.vfx.emit_skill(id, stage, point, from)
