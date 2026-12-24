@@ -345,18 +345,11 @@ func old_save() -> void:
 
 ## Kill time of the same character against ordinary monsters of this field.
 func kill_times(count: int) -> void:
-	var foes: Array = []
-	var keys: Dictionary = {}
-	for region: Dictionary in world.field_map.data.get("monster_spawn", []):
-		var key: String = str(region.get("source_key", ""))
-		if key.is_empty() or keys.has(key): continue
-		keys[key] = true
+	var chosen: Array = []
+	for key: String in ["lineagem_base508:npc:355:spawn:1785:territory:774", "lineagem_base508:npc:720:spawn:423781:territory:1257", "lineagem_base508:npc:733:spawn:3230:territory:1257"]:
 		var got: Dictionary = ROSTER.for_spawn_lookup(key, str(world.field_map.data.map_id), true)
-		if got.record.is_empty() or str(got.record.get("grade", "일반")) != "일반": continue
-		if int(got.record.get("lv", 0)) >= 25 and int(got.record.get("lv", 0)) <= 60 and int(got.record.get("hp", 0)) >= 200: foes.append(got.record)
-	foes.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return [int(a.lv), str(a.name)] < [int(b.lv), str(b.name)])
-	var chosen: Array = [foes[foes.size() / 4], foes[foes.size() / 2], foes[foes.size() * 3 / 4]] if foes.size() > 3 else foes
-	evidence["foes"] = chosen.map(func(row: Dictionary) -> Array: return [row.name, row.lv, row.hp])
+		if check(not got.record.is_empty(), "%s: %s" % [key, got.reason]): chosen.append(got.record)
+	evidence["foes"] = chosen.map(func(row: Dictionary) -> Array: return [row.get("name"), row.get("lv"), row.get("hp")])
 	var ground: Vector2 = open_line(HEADINGS[1], 13)
 	for row: Array in [["기사", 346, "창"], ["투사", CHAIN_SWORD, "체인소드"]]:
 		be(row[0], row[1], [], 7)
