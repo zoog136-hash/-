@@ -730,7 +730,14 @@ static func material_status(game: Node, id: String, count: int, quote: Dictionar
 			available+=int(preview_stock.get(int(material.get("row_id",0)),0))
 		else:
 			available = available_material_of(game,item_name,items)
-		rows.append({"item":item_name,"available":available,"required":int(material.get("quantity",0))*count,"record":items.get(item_name,{}),"source_id":str(material.get("source_id","")),"material":material.duplicate(true)})
+		# A payable quote counts a receipted stack only up to this craft's use:
+		# "held" is what the bag has of it, for the shown 보유 / 필요.
+		var held: int=available
+		if source_recipe and not bool(material.get("physical",false)) and not material.get("wallet",false):
+			var key: String=game.patch523_equipment.ownership_key(material)
+			var locks: Dictionary=game.ui_preferences.get("item_locks",{})
+			if not bool(locks.get(item_name,false)) and not bool(locks.get(key,false)):held=maxi(available,int(game.inventory.get(key,0)))
+		rows.append({"item":item_name,"available":available,"held":held,"required":int(material.get("quantity",0))*count,"record":items.get(item_name,{}),"source_id":str(material.get("source_id","")),"material":material.duplicate(true)})
 	return rows
 
 static func available_material_of(game: Node, item_name: String, items: Dictionary) -> int:

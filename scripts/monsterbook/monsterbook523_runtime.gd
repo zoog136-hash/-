@@ -308,7 +308,7 @@ func stat_record() -> Dictionary:
 func catalog_bonus(key: String) -> int:
 	var stats := extra_stats()
 	if key == "pve_damage_reduction_pct": return int(stats.get(key,0)) + int(stats.get("damage_reduction_pct",0))
-	return int(stats.get(key,0)) if key in ["weightBonus","pve_damage_reduction"] else 0
+	return int(stats.get(key,0)) if key in ["weightBonus","pve_damage_reduction","damage_reduction_pct"] else 0
 
 func incoming_damage(amount: int, kind: String) -> int:
 	if economy.settings.get("typed_damage_policy") != "existing_flat_then_percent": return amount

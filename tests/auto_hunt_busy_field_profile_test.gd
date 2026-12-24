@@ -223,7 +223,17 @@ func real_main(base: String) -> Dictionary:
 	check(QA.enter_game(world), "class chosen (game entered)")
 	await _wait_for(func() -> bool: return world.player.original_source_preview.installed(), 600)
 	for i: int in 120: await process_frame
-	world.level = maxi(int(world.level), 60)
+	var gained: int = maxi(int(world.level), 60) - int(world.level)
+	world.level += gained
+	# The HP this level really has (45 a level, _check_level_up), refilled from
+	# here on: the hunter waits among the monsters while the field fills. It
+	# died there and the whole profile measured a dead hunter (2026-12-24:
+	# 2,677 frames without a target, 0 kills, passed).
+	world.max_hp += 45 * gained
+	var refill: Callable = func() -> void:
+		if is_instance_valid(world): world.hp = world.max_hp
+	process_frame.connect(refill)
+	physics_frame.connect(refill)
 	world.save_timer = -100000.0
 	# The phone's save mode (headless runs default to a synchronous save per
 	# request): play saves ride the deferred window and are written by the
@@ -288,6 +298,7 @@ func real_main(base: String) -> Dictionary:
 	if not world.player.auto_enabled: world.player.set_auto_enabled(true)
 	check(world.player.auto_enabled, "AUTO on")
 	var result: Dictionary = await profile()
+	check(not world.death_recovery.blocked(), "the hunter lived through the profile")
 	result["land"] = world.field_map.native_land.get("ID") if world.field_map.get("native_land") is Dictionary else -1
 	result["spot_monsters"] = int(spot.count)
 	result["monsters_total"] = world.monsters_root.get_child_count()

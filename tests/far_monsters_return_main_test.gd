@@ -46,6 +46,7 @@ class Pop extends OriginalSourcePopulation:
 		monster.set_meta("field_slot",int(slot.slot_id))
 		monster.set_meta("population_generation",generation)
 		slot.monster=monster
+		slot.has_spawned=true
 		made+=1
 class PlainWorld extends Node2D:
 	var player: Node2D
@@ -113,6 +114,7 @@ func fixture() -> void:
 		step.call(3.0)
 		await process_frame
 		check(slots[0].monster==null and not is_instance_valid(boss) and deaths.is_empty(),"the boss is taken back without a death")
+		check(slots[1].has_spawned==false,"an ordinary place left behind waits for a first body, not for a respawn out of view")
 		check(not is_instance_valid(servant) and population.summons.is_empty(),"what it called leaves with it")
 		check(stage.selected_monster==null and stage.auto_target==null,"neither stays a target")
 		check(not is_instance_valid(common) and population.available.is_empty(),"nobody can go on striking a body that waits for its next life")
