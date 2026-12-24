@@ -170,7 +170,11 @@ func _route_between_validated_cells(from: Vector2,to: Vector2,start: Vector2i,go
 	var navigator: OriginalSourceNavigation = _new_path_navigator()
 	navigator.loaded=true
 	navigator.coordinates.configure(Vector2i(width,height),Vector2i.ZERO,Transform2D.IDENTITY)
-	return _finish_cell_path(from,to,navigator.find_path(start,goal,_path_node_limit()))
+	if not nearest_wanted: return _finish_cell_path(from,to,navigator.find_path(start,goal,_path_node_limit()))
+	var search: OriginalSourceNavigation.PathSearch = navigator.begin_search(start,goal,_path_node_limit())
+	navigator.advance_search(search)
+	if search.result.is_empty(): nearest_cells = navigator.nearest_route(search)
+	return _finish_cell_path(from,to,search.result)
 
 func _path_node_limit() -> int:
 	var limit: int=navigation_search_limit()
@@ -192,6 +196,10 @@ func navigation_search_limit() -> int: return 8192
 ## A caller may lower (never raise) the A* node budget for one search, e.g.
 ## a monster chase, which must not stall a physics step; -1 = field policy.
 var path_search_limit_override: int=-1
+## Set around one path() by a monster chase: a search without a result then
+## leaves the way to the reached cell nearest its goal in `nearest_cells`.
+var nearest_wanted: bool=false
+var nearest_cells: Array[Vector2i]=[]
 func region_at(p: Vector2) -> Dictionary:
 	return {"id":"source_safe" if is_safe(p) else "source_field","name":data.map_name,"type":"safe" if is_safe(p) else "combat","color":"738e81"}
 func is_safe(p: Vector2) -> bool: return (value_at(world_to_cell(p))&48)==16

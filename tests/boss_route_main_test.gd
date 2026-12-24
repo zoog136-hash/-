@@ -61,6 +61,30 @@ class Host extends Node2D:
 			field_map.searches+=1
 			return field_map.near_route
 		return PackedVector2Array()
+## A floor of 48x24 diamond cells with real searches; `shut` cells are walls.
+class FloorField extends OriginalPlayableField:
+	var shut: Dictionary={}
+	var searches: int=0
+	func _init(size: Vector2i) -> void:
+		coordinates.configure([0,0],[size.x,size.y],{})
+		width=size.x
+		height=size.y
+	func wall(box: Rect2i) -> void:
+		for y: int in range(box.position.y,box.end.y):
+			for x: int in range(box.position.x,box.end.x): shut[Vector2i(x,y)]=true
+	func value_at(cell: Vector2i,_mask: bool=false) -> int:
+		return 0 if not in_bounds(cell) or shut.has(cell) else 255
+	func can_step(cell: Vector2i,heading: int) -> bool:
+		var step: Vector2i=DIRECTIONS[heading]
+		return value_at(cell)!=0 and value_at(cell+step)!=0 and value_at(cell+Vector2i(step.x,0))!=0 and value_at(cell+Vector2i(0,step.y))!=0
+	func path(from: Vector2,to: Vector2) -> PackedVector2Array:
+		searches+=1
+		return super.path(from,to)
+class WalkHost extends Host:
+	func constrain_original_motion(actor: CharacterBody2D) -> void:
+		if not field_map.line_clear(actor.global_position,actor.global_position+actor.velocity/60.0): actor.velocity=Vector2.ZERO
+	func find_world_path(a: Vector2,b: Vector2) -> PackedVector2Array:
+		return field_map.path(a,b)
 class Foe extends Node2D:
 	var dead: bool=false
 
@@ -180,6 +204,7 @@ func fixture() -> void:
 	check(not boss.returning_home,"a field without a sliced search still decides")
 	refused_corner(host,boss)
 	host.queue_free()
+	await far_goal()
 	await process_frame
 
 ## A diagonal step the map refuses: the boss goes round over the open side cell
@@ -202,6 +227,127 @@ func refused_corner(host: Host,boss: TwilightMonster) -> void:
 		waited+=1.0/30.0
 	check(boss.path.size()==3 and boss.path[0]==Vector2(10,30),"a refused corner step goes round over the open cell after %.2f s: %s"%[waited,boss.path])
 	check(boss.repath_cooldown>=0.6,"no new search turns it back on the way")
+	# The same on a stroll, without a fight.
+	boss.path=PackedVector2Array([Vector2(30,30),Vector2(90,30)])
+	boss.path_index=0
+	boss.path_stuck_elapsed=0.0
+	boss.roam_clock=5.0
+	waited=0.0
+	while boss.path.size()<3 and waited<1.0:
+		boss._roam_field(1.0/30.0)
+		boss.global_position=Vector2(18,18)
+		waited+=1.0/30.0
+	check(boss.path.size()==3 and boss.path[0]==Vector2(10,30),"a stroll goes round a refused corner too, after %.2f s: %s"%[waited,boss.path])
+
+## Walks an ordinary monster for `seconds` as its own physics step does.
+func walk(monster: TwilightMonster,act: Callable,seconds: float,until: Callable) -> Dictionary:
+	var dt: float=1.0/60.0
+	var walked: float=0.0
+	var turns: int=0
+	var heading:=Vector2.ZERO
+	var steps: int=int(seconds*60.0)
+	for i: int in steps:
+		if i%8==0: await physics_frame
+		monster.repath_cooldown-=dt
+		monster._missing_wait=maxf(0.0,monster._missing_wait-dt)
+		var before: Vector2=monster.global_position
+		act.call(dt)
+		var moved: Vector2=monster.global_position-before
+		walked+=moved.length()
+		if moved.length()>0.1:
+			if heading.dot(moved)<-0.7*heading.length()*moved.length(): turns+=1
+			heading=moved
+		if until.call(): return {"seconds":snappedf(i*dt,0.1),"walked":int(walked),"turns":turns,"done":true}
+	return {"seconds":seconds,"walked":int(walked),"turns":turns,"done":false}
+
+## An ordinary monster whose way round is past the bounded search walks to the
+## nearest cell it reached and on from there; in a dead end it stands still.
+func far_goal() -> void:
+	var host:=WalkHost.new()
+	root.add_child(host)
+	var monster: TwilightMonster=MONSTER.instantiate()
+	host.add_child(monster)
+	monster.set_physics_process(false)
+	monster.world_controller=host
+	monster.move_speed=140.0
+	var player: Node2D=load("res://scenes/Player.tscn").instantiate()
+	player.process_mode=Node.PROCESS_MODE_DISABLED
+	host.add_child(player)
+	monster.target_player=player
+	var never: Callable=func() -> bool:return false
+	# A wall between them, open only far to one side.
+	var field:=FloorField.new(Vector2i(90,90))
+	host.field_map=field
+	field.wall(Rect2i(0,40,70,2))
+	var home: Vector2=field.cell_to_world(Vector2i(38,30))
+	var goal: Vector2=field.cell_to_world(Vector2i(38,50))
+	field.path_search_limit_override=TwilightMonster.PATH_SEARCH_NODES
+	check(field.path(home,goal).is_empty(),"the bounded search does not find the far way")
+	field.path_search_limit_override=-1
+	check(not field.path(home,goal).is_empty(),"a way exists")
+	check(field.nearest_cells.is_empty(),"other callers get no nearest cells")
+	monster.global_position=home
+	monster.home_position=home
+	player.global_position=goal
+	var result: Dictionary=await walk(monster,monster._chase_player,8.0,never)
+	check(monster.global_position.distance_to(goal)<home.distance_to(goal)-100.0,"it walks to the nearest cell it can reach: %s"%result)
+	# It has reached the wall: the way round leads away from the player.
+	field.searches=0
+	result=await walk(monster,monster._chase_player,12.0,never)
+	check(result.walked<=2 and result.turns==0,"in front of the wall it stands still: %s"%result)
+	check(field.searches<=5,"and searches at most every 3 s: %d"%field.searches)
+	result=await walk(monster,monster._walk_home,20.0,func() -> bool:return monster.global_position.distance_to(home)<30.0)
+	check(result.done,"it walks home again: %s"%result)
+	# A pocket open towards the monster, closed towards the player.
+	field=FloorField.new(Vector2i(90,90))
+	host.field_map=field
+	field.wall(Rect2i(20,44,41,2)); field.wall(Rect2i(20,20,2,26)); field.wall(Rect2i(59,20,2,26))
+	monster._forget_routes()
+	monster.path=PackedVector2Array(); monster.path_index=0; monster.repath_cooldown=0.0
+	home=field.cell_to_world(Vector2i(40,24))
+	goal=field.cell_to_world(Vector2i(40,52))
+	monster.global_position=home
+	player.global_position=goal
+	await walk(monster,monster._chase_player,12.0,never)
+	check(monster.global_position.distance_to(goal)<home.distance_to(goal)-100.0,"it walks into the pocket")
+	result=await walk(monster,monster._chase_player,20.0,never)
+	check(result.walked<=2 and result.turns==0,"at its end it stands and does not pace: %s"%result)
+	# The player moves about behind the wall.
+	var clock: Array=[0.0]
+	result=await walk(monster,func(dt: float) -> void:
+		clock[0]+=dt
+		player.global_position=goal+Vector2(48,24)*sin(clock[0]*2.0)
+		monster._chase_player(dt),20.0,never)
+	check(result.turns<=2,"a player pacing behind the wall does not make it pace: %s"%result)
+	# Where the nearest cell brings a way within the search, it arrives.
+	home=field.cell_to_world(Vector2i(38,10))
+	goal=field.cell_to_world(Vector2i(38,50))
+	for reach: int in range(44,70):
+		field=FloorField.new(Vector2i(90,90))
+		field.wall(Rect2i(0,40,reach,2))
+		field.path_search_limit_override=TwilightMonster.PATH_SEARCH_NODES
+		if field.path(home,goal).is_empty(): break
+	check(field.path(home,goal).is_empty(),"the bounded search does not find the way round")
+	field.path_search_limit_override=-1
+	host.field_map=field
+	monster._forget_routes()
+	monster.path=PackedVector2Array(); monster.path_index=0; monster.repath_cooldown=0.0
+	monster.global_position=home
+	player.global_position=goal
+	var length: float=walk_length(home,field.path(home,goal))
+	result=await walk(monster,monster._chase_player,length/monster.move_speed*1.6+4.0,func() -> bool:return monster.global_position.distance_to(goal)<40.0)
+	check(result.done,"it reaches a player past the bounded search: %s, %d px"%[result,int(length)])
+	evidence.far=result
+	# A boss keeps its own long search.
+	monster.field_boss_presentation=true
+	monster._forget_routes()
+	monster.path=PackedVector2Array(); monster.repath_cooldown=0.0
+	monster.global_position=home
+	field.nearest_cells.clear()
+	monster._chase_player(1.0/60.0)
+	check(not monster._nearest_walk and field.nearest_cells.is_empty(),"a boss does not use the nearest cell")
+	host.queue_free()
+	await process_frame
 
 func missing(boss: TwilightMonster,act: Callable,done: Callable) -> void:
 	boss.path=PackedVector2Array(); boss.path_index=0; boss.repath_cooldown=0.0
@@ -297,6 +443,8 @@ func play() -> void:
 	Engine.time_scale=4.0
 	await chases(boss)
 	await missing_routes(boss)
+	boss.set_physics_process(false)
+	await ordinary_far()
 	Engine.time_scale=1.0
 	Engine.physics_ticks_per_second=60
 	world.queue_free()
@@ -375,6 +523,43 @@ func missing_routes(boss: TwilightMonster) -> void:
 	evidence.ai_user=result
 	check(result.still<=MAX_STILL and result.strikes>0,"a boss reaches an AI user behind the walls: %s"%result)
 	foe.free()
+
+## Ordinary monsters of this floor whose way to the player is past the bounded
+## search: one place the walk from cell to cell arrives at, one dead end.
+func ordinary_far() -> void:
+	var field: Object=world.field_map
+	var monster: TwilightMonster=null
+	for other: Node in world.monsters_root.get_children():
+		if other is TwilightMonster and not other.dead and not other.shows_boss_marker(): monster=other
+	if not check(is_instance_valid(monster),"an ordinary monster stands on the floor"): return
+	for place: Array in [[Vector2(3961,1921),Vector2(4186,1531),true],[Vector2(3848,1228),Vector2(3414,1112),false]]:
+		var from: Vector2=place[0]
+		var goal: Vector2=place[1]
+		field.path_search_limit_override=TwilightMonster.PATH_SEARCH_NODES
+		var near: bool=not field.path(from,goal).is_empty()
+		field.path_search_limit_override=-1
+		if not check(field.walkable(from) and not near and not field.path(from,goal).is_empty(),"a way past the bounded search: %s"%place): continue
+		if not check(await world.prepare_map_point(goal),"the player's place is ready"): continue
+		jump(goal)
+		monster.home_position=from
+		start(monster,from)
+		monster.set_physics_process(true)
+		var result: Dictionary=await fight(monster,45.0 if place[2] else 20.0,func() -> bool:return monster.motion.active)
+		if place[2]:
+			check(result.strikes>0,"an ordinary monster reaches the player: %s"%result)
+		else:
+			check(monster.global_position.distance_to(goal)<from.distance_to(goal)-60.0,"an ordinary monster comes nearer")
+			var spot: Vector2=monster.global_position
+			var strayed: float=0.0
+			for i: int in 600:
+				await physics_frame
+				world.hp=100000
+				if i%40==0: monster.take_damage(1); monster.hp=monster.max_hp
+				strayed=maxf(strayed,monster.global_position.distance_to(spot))
+			result.strayed=strayed
+			check(strayed<=2.0,"and stands there without pacing: %.1f px"%strayed)
+		evidence["ordinary_%s"%("arrives" if place[2] else "dead_end")]=result
+		monster.set_physics_process(false)
 
 func bring() -> TwilightMonster:
 	var population: Node=world.field_population
