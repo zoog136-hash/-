@@ -322,18 +322,7 @@ func _extend() -> Dictionary:
 	if next.is_empty():
 		_message("더 이상 확장할 수 없습니다")
 		return {"ok":false}
-	var least: int=runtime.source.constant("HalfElixirMinimumPointForExtend",runtime.state.context)
-	if int(runtime.state.points)<least:
-		_message(WindowTexts.original_text(TEXT_EXTEND_LATER).replace("{}",str(least)))
-		return {"ok":false,"code":"extend_later"}
-	var chance: float=100.0*float(next.Probability)/float(runtime.policy.probability_divisor)
-	var body: String=WindowTexts.original_text(TEXT_EXTEND).replace("{1}",WindowTexts.chance_value(chance)).replace("\\n","\n")
-	return _quote(runtime.request("extend"),"%s\n비용: %s %s" % [body,_cost_name(int(next.CurrencyID)),_number(int(next.Cost))])
-
-func _cost_name(currency: int) -> String:
-	for member: Dictionary in _runtime().source.currencies[currency].members:
-		if int(member.UnitID)==4 and not bool(member.ForGive) and not str(member.get("name","")).is_empty():return str(member.name)
-	return "아데나"
+	return _quote(runtime.request("extend"),"확장 %d → %d · 비용 %d · 성공 확률 %.2f%%" % [int(runtime.state.extension),int(next.AfterExtendPoint),int(next.Cost),100.0*float(next.Probability)/float(runtime.policy.probability_divisor)])
 
 func _reset() -> Dictionary:
 	if not _context_ready():return _refused()

@@ -438,15 +438,15 @@ func quote_craft(item_id: int) -> Dictionary:
 	if state.crafted.has(str(recipe_id)): return fail("이미 제작한 가호입니다 · 캐릭터당 1회")
 	for log: Dictionary in world.crafting_log:
 		if str(log.get("recipe_id","")) in [str(recipe_id),"patch523:%d" % recipe_id]:
-			return fail("기존 일반 제작 이력이 있습니다 · 중복 제작 보류")
+			return fail("이미 제작한 가호입니다 · 캐릭터당 1회")
 	# The independent generic PR owns its own ledger. If installed later, a
 	# pre-existing record for this exact recipe is not silently reset.
 	var extra_value: Variant = world.equipment_collections.extra_save_fields.get("patch523_crafting_usage",{})
-	if not extra_value is Dictionary: return fail("기존 일반 제작 제한 장부 손상 · 재료 보존")
+	if not extra_value is Dictionary: return fail("지금은 제작할 수 없습니다")
 	var extra: Dictionary = extra_value
 	if not extra.is_empty():
-		if int(extra.get("schema",0)) != 1 or not extra.get("recipes") is Dictionary or bool(extra.get("blocked",false)): return fail("기존 일반 제작 제한 장부 확인 필요")
-		if extra.recipes.has(str(recipe_id)) or extra.recipes.has("patch523:%d" % recipe_id): return fail("일반 제작 제한 이력 확인 필요")
+		if int(extra.get("schema",0)) != 1 or not extra.get("recipes") is Dictionary or bool(extra.get("blocked",false)): return fail("지금은 제작할 수 없습니다")
+		if extra.recipes.has(str(recipe_id)) or extra.recipes.has("patch523:%d" % recipe_id): return fail("이미 제작한 가호입니다 · 캐릭터당 1회")
 	if not owned_key(item_id,world.inventory).is_empty(): return fail("이미 보유한 가호입니다")
 	var materials := material_keys(d.inputs)
 	if not bool(materials.ok): return materials
@@ -459,7 +459,7 @@ func material_keys(inputs: Array) -> Dictionary:
 	for input: Dictionary in inputs:
 		if int(input.Amount) != 1 or int(input.Enchant) != 0 or int(input.ItemBlessCodeID) != 1 or int(input.get("ItemHoningEpithetID",0)) != 0: return fail("미지원 가호 재료 상태")
 		var key := owned_key(int(input.ItemClassID),world.inventory)
-		if key.is_empty() or locked(key): return fail("정확한 재료 ID%d 1개가 필요합니다 · 잠금·중복 소지키 확인" % int(input.ItemClassID))
+		if key.is_empty() or locked(key): return fail("%s 1개가 필요합니다 · 잠금을 확인하세요" % str(preload("res://scripts/ui/source523_item_identity.gd").original_name(int(input.ItemClassID))))
 		for instance: Dictionary in world.item_instances.values():
 			if str(instance.get("name","")) == key and not bool(instance.get("record",{}).get("source_pending_use",false)): return fail("물리 장비로 저장된 재료는 별도 정체 확인이 필요합니다")
 		keys.append(key)

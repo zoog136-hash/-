@@ -59,7 +59,7 @@ func _run() -> void:
 		check(row.physical_slot==pair[1] and BINDINGS.PHYSICAL_SLOTS.has(pair[1]),"523 physical slot "+pair[1])
 		check(bindings.empty_slot(row.physical_slot,row.source_name).get("opened")=="inventory","empty "+pair[1])
 	var other: Dictionary=bindings.empty_slot("","Slot_Etc")
-	check(other.get("notice")=="no_twilight_slot" and hud.bag_opened==9 and hud.messages[-1]=="기타 칸에 장착할 장비는 TWILIGHT에 없습니다","unmapped slot still explains and does not open bag")
+	check(other.get("notice")=="no_twilight_slot" and hud.bag_opened==9 and hud.messages[-1]=="기타 칸에 장착할 수 있는 장비가 없습니다","unmapped slot still explains and does not open bag")
 	for slots: Dictionary in BINDINGS.PAGES.values():
 		for offset: int in slots.slots:
 			check(BINDINGS.SLOT_TITLES.has(str(slots.slots[offset].source_name)),"every original slot has a title: "+str(slots.slots[offset].source_name))

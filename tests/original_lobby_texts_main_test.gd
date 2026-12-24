@@ -3,7 +3,7 @@ extends SceneTree
 ## store: 캐릭터 생성 shows its title on screen (CharacterCreateLayout Title's
 ## own end position), each class's original sentence (Class.SummaryDescID) and
 ## the one difficulty bar of its Class.DifficultyID; 캐릭터 선택 shows the clan
-## name in that character's save.
+## name and the alignment in that character's save.
 ##   -- --source523-pack=<pack> [--shots=<dir>]
 const LOBBY := preload("res://scripts/characters/character_lobby.gd")
 const CREATE := preload("res://scripts/characters/original_lobby_create_window.gd")
@@ -12,6 +12,7 @@ const PACK := preload("res://scripts/ui/original_ui/source_pack.gd")
 const SCOPE := preload("res://scripts/ui/original_ui/source_lobby_scope.gd")
 const ROWS := preload("res://scripts/resources/current523_definition_rows.gd")
 const SENTENCES := preload("res://scripts/characters/lobby_class_sentences.gd")
+const AI_USERS := preload("res://scripts/ai_users/ai_user_state.gd")
 const PRESENCE := preload("res://tests/pack_presence.gd")
 ## Read from the pinned 523 tables for this check: class -> bar number.
 const BARS := {1: 1, 2: 1, 3: 3, 4: 1, 5: 1, 7: 1, 8: 2, 34: 1, 52: 1, 81: 1, 94: 1, 111: 1, 142: 1}
@@ -22,7 +23,8 @@ var shots: String = ""
 
 class ClanStore extends RefCounted:
 	var clan: String = ""
-	func open() -> Dictionary: return {"ok": true, "characters": [{"id": "a", "name": "가나", "class_id": 1, "gender_id": 1, "level": 1, "clan": clan}, {"id": "b", "name": "다라", "class_id": 2, "gender_id": 2, "level": 1}], "selected": "a", "legacy": false, "upgrade": false}
+	var alignment: int = 0
+	func open() -> Dictionary: return {"ok": true, "characters": [{"id": "a", "name": "가나", "class_id": 1, "gender_id": 1, "level": 1, "clan": clan, "alignment": alignment}, {"id": "b", "name": "다라", "class_id": 2, "gender_id": 2, "level": 1}], "selected": "a", "legacy": false, "upgrade": false}
 
 func check(ok: bool, label: String) -> bool:
 	checks += 1
@@ -90,6 +92,27 @@ func store_checks() -> void:
 			check(brief.get("clan", "") == ("여명단" if brief.id == selected else ""), "the clan name of the save, none without a clan")
 		check(not listed.characters[0].has("state"), "the list still carries no saved state")
 	check(FileAccess.get_sha256(store.path) == before, "reading the list writes nothing")
+	# 성향, written by the game's own state object: the list shows what the game
+	# itself loads, also for a save from before it existed or with a broken value.
+	for value: Variant in [25000, 600, 0, -1, -31000, 99999, null, "x"]:
+		var payload: Dictionary = store._loaded.duplicate(true)
+		var users = AI_USERS.new()
+		if value is int: users.state.player.alignment = value
+		payload[AI_USERS.SAVE_KEY] = users.export_state()
+		if value == null: payload.erase(AI_USERS.SAVE_KEY)
+		elif value is String: payload[AI_USERS.SAVE_KEY].player.alignment = [value]
+		for record: Dictionary in payload[STORE.KEY].characters:
+			if record.id != selected: record.state.erase(AI_USERS.SAVE_KEY)
+		check(store._write_sealed(payload).get("ok", false), "alignment %s is saved" % str(value))
+		before = FileAccess.get_sha256(store.path)
+		listed = store.open()
+		var expected: int = {25000: 25000, 600: 600, 0: 0, -1: -1, -31000: -31000, 99999: 32767}.get(value, 0)
+		var game = AI_USERS.new()
+		game.import_state(payload.get(AI_USERS.SAVE_KEY))
+		check(game.alignment(AI_USERS.PLAYER) == expected, "the game loads %s as %d" % [str(value), expected])
+		for brief: Dictionary in listed.get("characters", []):
+			check(brief.get("alignment") == (expected if brief.id == selected else 0) and not brief.has("state"), "the list has that character's own alignment: %s of %s" % [str(brief.get("alignment")), str(value)])
+		check(listed.get("characters", []).size() == 2 and FileAccess.get_sha256(store.path) == before, "listing %s writes nothing" % str(value))
 	DirAccess.remove_absolute(store.path)
 
 func screens(ui: String, sha: String) -> void:
@@ -104,10 +127,20 @@ func screens(ui: String, sha: String) -> void:
 	var skin: Control = lobby.original_skin
 	if not check(skin != null and skin.active(), "the original 캐릭터 선택 shows"): return
 	check(text_of(skin._select, "TextPledge") == "여명단", "혈맹 명 is the saved clan name")
+	check(text_of(skin._select, "TextKarma") == "0", "a neutral character shows 0")
 	await shot("select_clan")
+	for value: int in [25000, -31000]:
+		lobby.store.alignment = value
+		lobby.snapshot.characters[0]["alignment"] = value
+		lobby._select("b")
+		lobby._select("a")
+		await frames(3)
+		check(text_of(skin._select, "TextKarma") == str(value), "성향 is the saved number: " + text_of(skin._select, "TextKarma"))
+		await shot("select_alignment_%d" % value)
 	lobby._select("b")
 	await frames(3)
 	check(text_of(skin._select, "TextPledge") == "-", "a character without a clan shows -")
+	check(text_of(skin._select, "TextKarma") == "-", "a list without an alignment shows -")
 	lobby._show_creation()
 	var create: RefCounted = skin._create
 	# A class tapped before the sentences are read (no frame has passed): the

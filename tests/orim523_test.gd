@@ -10,6 +10,7 @@ extends SceneTree
 ## counted too.
 const MODEL = preload("res://scripts/orim523/orim523.gd")
 const NPC_RULES = preload("res://scripts/orim523/orim523_npc_rules.gd")
+const SKILL_RULES = preload("res://scripts/orim523/orim523_skill_rules.gd")
 const PRESENCE = preload("res://tests/pack_presence.gd")
 const RUN = preload("res://scripts/orim523/orim523_run.gd")
 const SOURCE = preload("res://scripts/resources/current523_definition_rows.gd")
@@ -74,8 +75,8 @@ func synthetic() -> Rows:
 		"SpellClass":[{"ID":76512.0,"Name":"[오림의 흔적] 회복 구슬 힐","CastRange":15.0,"TargettingTypeID":2.0},
 			{"ID":74442.0,"Name":"[오림의 흔적] 파이어 볼 (lv 0)","CastDelay":2000.0,"TargetAreaRadius":2.0,"CastRange":7.0,"TargettingTypeID":2.0,"EffectSpriteID":0.0,"IconID":0.0},
 			{"ID":74452.0,"Name":"[오림의 흔적] 파이어 볼 (lv 1)","CastDelay":1800.0,"TargetAreaRadius":2.0,"CastRange":7.0,"TargettingTypeID":2.0,"EffectSpriteID":0.0,"IconID":0.0},
-			{"ID":75602.0,"Name":"[오림의 흔적] 최대 HP (Lv 0)","CastDelay":0.0,"TargetAreaRadius":0.0,"CastRange":0.0,"TargettingTypeID":1.0,"EffectSpriteID":0.0,"IconID":0.0},
-			{"ID":75662.0,"Name":"[오림의 흔적] 스킬 쿨타임 감소 (lv 0)","CastDelay":0.0,"TargetAreaRadius":0.0,"CastRange":0.0,"TargettingTypeID":1.0,"EffectSpriteID":0.0,"IconID":0.0}],
+			{"ID":75602.0,"Name":"[오림의 흔적] 최대 HP (Lv 0)","SpellTypeID":3.0,"CastDelay":0.0,"TargetAreaRadius":0.0,"CastRange":0.0,"TargettingTypeID":1.0,"EffectSpriteID":0.0,"IconID":0.0},
+			{"ID":75662.0,"Name":"[오림의 흔적] 스킬 쿨타임 감소 (lv 0)","SpellTypeID":3.0,"CastDelay":0.0,"TargetAreaRadius":0.0,"CastRange":0.0,"TargettingTypeID":1.0,"EffectSpriteID":0.0,"IconID":0.0}],
 		"BonusType":[{"ID":1.0,"Name":"SpellDamageBase","UnitID":1.0},{"ID":2.0,"Name":"BuffClassID","UnitID":1.0},{"ID":3.0,"Name":"HPPlus","UnitID":1.0},
 			{"ID":4.0,"Name":"OrimsTrailSpellCastDelayDecreasePercent","UnitID":3.0},{"ID":5.0,"Name":"MoveSpeedBonus","UnitID":3.0},{"ID":6.0,"Name":"AttackSpeedBonus","UnitID":3.0},
 			{"ID":9.0,"Name":"MoveSpeedDecrease","UnitID":3.0},{"ID":10.0,"Name":"MeleeDamage","UnitID":1.0},
@@ -122,7 +123,7 @@ func synthetic() -> Rows:
 
 func rules() -> Dictionary:
 	var source: Variant = synthetic()
-	var data: Dictionary = NPC_RULES.extend(source,MODEL.build(source))
+	var data: Dictionary = SKILL_RULES.extend(source,NPC_RULES.extend(source,MODEL.build(source)))
 	if not check(data.get("ok",false),"synthetic model builds: "+str(data.get("problem",""))): return data
 	var stage: Dictionary = data.stages[2]
 	check(int(stage.land_id)==48752 and str(stage.asset_path)=="13459/" and int(stage.territory.StartX)==10 and int(stage.time_limit)==420 and not bool(stage.hard),"stage -> Territory -> Land 48752 (13459/)")
@@ -184,12 +185,13 @@ func flow(data: Dictionary) -> void:
 	check(not RUN.candidates(data,orim).has(12) or orim.spells.has("12"),"attack MaxCount 2 respected")
 	orim.spells.erase("12")
 	var casters: Array = RUN.casters(data,orim)
-	check(casters.size()==1 and int(casters[0].cooldown_ms)==2000,"파이어 볼 casts every 2000 ms")
+	check(casters.size()==1 and int(casters[0].period)==2000 and casters[0].steps==[[0.0,74442,12]],"파이어 볼 casts every 2000 ms")
 	orim.spells["62"] = 0
 	casters = RUN.casters(data,orim)
-	check(casters.size()==1 and int(casters[0].cooldown_ms)==1000,"쿨타임 감소 50% -> 1000 ms")
+	check(casters.size()==1 and int(casters[0].period)==1000,"쿨타임 감소 50% -> 1000 ms")
 	orim.spells["2"] = 1
-	check(RUN.casters(data,orim).size()==2,"Lv1 cast group casts both of its entries")
+	casters = RUN.casters(data,orim)
+	check(casters.size()==1 and int(casters[0].period)==1000 and casters[0].steps==[[0.0,74442,12],[100.0,74452,12]],"Lv1 cast group is one chain: both entries in Order, NextSpellDelay apart, on the first one's CastDelay")
 	check(is_equal_approx(float(RUN.buff_effects(data,{"71672":true}).move_speed),25.0) and float(RUN.buff_effects(data,{}).move_speed)==0.0,"bought preparation buff only")
 	check(RUN.valid(data,orim),"run state validates")
 	var bad: Dictionary = orim.duplicate(true); bad.spells["2"] = 9
@@ -214,7 +216,7 @@ func runtime() -> void:
 
 func installed() -> void:
 	MODEL.release()
-	var data: Dictionary = NPC_RULES.installed()
+	var data: Dictionary = SKILL_RULES.installed()
 	if not check(data.get("ok",false),"original Orim tables: "+str(data.get("problem",""))): return
 	evidence["original"] = data.counts
 	check(int(data.counts.stages)==20 and int(data.counts.characters)==6 and int(data.counts.groups)==48 and int(data.counts.spell_levels)==288,"20 stages, 6 heroes, 48 skill groups, 288 skill levels")
@@ -232,10 +234,10 @@ func installed() -> void:
 	evidence["without_effect"] = idle
 	var orim: Dictionary = RUN.start(data,2)
 	var pool: Array = RUN.candidates(data,orim)
-	check(pool.size()>=20 and not pool.any(func(gid: int)->bool:return gid in idle),"no card without an effect: "+str(pool))
+	check(idle==[262] and pool.size()>=37 and not pool.has(262),"only 고스트 바디 has no effect to build here: "+str(idle))
 	for hero: Dictionary in data.characters: check(RUN.works(data,int(hero.start_group),int(hero.start_level)),str(hero.name)+" starts with a skill that works")
-	orim.spells["282"] = 0
-	check(RUN.valid(data,orim) and not RUN.candidates(data,orim).has(282),"a run that already owns one stays valid; its upgrade is not offered")
+	orim.spells["262"] = 0
+	check(RUN.valid(data,orim) and not RUN.candidates(data,orim).has(262),"a run that already owns one stays valid; its upgrade is not offered")
 	MODEL.release()
 
 func run() -> void:
