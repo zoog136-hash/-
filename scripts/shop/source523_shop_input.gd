@@ -344,7 +344,6 @@ func _activate(tables: Dictionary, indices: Dictionary, actual: String, input_id
 	_tables = kept
 	_indices = kept_indices
 	_links = links
-	_server_allowed = {}
 	_join_bytes = join_bytes
 	_join_offsets = join_offsets
 	_retired_offers.clear()
@@ -435,18 +434,6 @@ func _selected_has(table: String, id: int) -> bool:
 		var at: int = (ids as PackedInt64Array).bsearch(id)
 		return at < (ids as PackedInt64Array).size() and (ids as PackedInt64Array)[at] == id
 	return ids is Dictionary and (ids as Dictionary).has(str(id))
-
-## Whether ServerLimit set `id` names this server; `rows_allow` answers for the
-## set's rows (current523_server_profile.rows_allow). The packed rows never change
-## while the table is loaded, so each set is read once per server: opening the
-## market asked for 576 offers and unpacked 102,660 rows of a few sets.
-var _server_allowed: Dictionary = {}
-func server_set_allows(id: int, region: String, world_no: int, rows_allow: Callable) -> bool:
-	if not _links.get("ServerLimit", {}).get(str(id), []) is PackedInt32Array:
-		return rows_allow.call(_related("ServerLimit", id), region, world_no)
-	var key: String = "%d|%s|%d" % [id, region, world_no]
-	if not _server_allowed.has(key): _server_allowed[key] = rows_allow.call(_related("ServerLimit", id), region, world_no)
-	return _server_allowed[key]
 
 func _related(table: String, id: int) -> Array:
 	var group: Variant = _links.get(table, {}).get(str(id), [])
