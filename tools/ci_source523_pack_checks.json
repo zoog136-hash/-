@@ -16,6 +16,9 @@
   "ai_user_critical_effect_main_test": {
    "reason": "AI 유저 치명타가 몬스터와 같은 원본 치명타 그림을 그리는지 실제 Main에서 확인"
   },
+  "gunner_spells523_main_test": {
+   "reason": "총사 523 스킬 11개의 습득·비용·확률·효과·해제를 원본 행과 실제 Main에서 확인"
+  },
   "original_proc_warrior_main_test": {
    "reason": "투사 발동 패시브의 확률·위력·효과를 원본 행과 실제 Main에서 확인"
   },
@@ -53,6 +56,9 @@
   "current523_bless_rate_test": {
    "args": ["--runtime-weapons=250,251,248,249,27"],
    "reason": "A small fixed sample of original items for the actual Main part; without these arguments the check reports SKIPPED."
+  },
+  "player_turnback_main_test": {
+   "reason": "플레이어가 벽을 도는 길에서 앞으로 갔다가 되돌아오지 않는지 상아탑 7층의 실제 Main에서 14개 길로 확인"
   },
   "current523_buff_effect_test": {
    "args": ["--buff-ids=317,335,1186,119392,136214,269002", "--runtime"],
@@ -253,6 +259,9 @@
   "joystick_stalled_center_tap_main_test": {
    "reason": "Also run with the original pack: a touch tap on the pad centre at 2000x897 rotates three selected targets when a 0/400/900 ms frame falls between press and release, and a real hold does not."
   },
+  "auto_far_ground_test": {
+   "reason": "AUTO's far search over original Aden ground: chunks are read on a worker, routes equal the field's own, nothing is left to the main thread."
+  },
   "small_obstacle_worker_test": {
    "timeout": 1800,
    "reason": "Runs the rule on a worker thread for every chunk of four original Lands in three load orders and compares each walk grid with the main-thread grid byte for byte (local pack run: about 4 min)."
@@ -383,6 +392,10 @@
   "content_reward_items_usable_main_test": {
    "reason": "패스·출석·우편으로 받은 아이템이 원본 정의의 일반 묶음으로 들어와 원본 가방에서 터치로 사용되는지, 옛 보상 물품이 재접속 때 한 번만 바뀌는지 원본 팩으로 확인한다."
   },
+  "dungeon_time_spent_main_test": {
+   "args": ["--dungeon-time"],
+   "reason": "상아탑으로 가는 모든 길과, 하루 이용 시간을 다 썼을 때 카드 표시·이유·충전 창을 실제 Main에서 확인한다."
+  },
   "kent_castle_war_main_test": {
    "args": ["--kent-castle"],
    "reason": "켄트 성 공성전 1단계(선포, 성문·서문·동문·수호탑, 면류관, 수성, 놓친 일요일, 저장)를 원본 아덴 필드의 실제 Main에서 확인한다."
@@ -417,6 +430,9 @@
   "npc_own_destination_main_test": {
    "args": ["--own-destination"],
    "reason": "Require real travel through RequestTeleport NPCs and walk-in stairs, with the original price and level."
+  },
+  "npc_effect_budget523_test": {
+   "reason": "몬스터 주문 이펙트의 텍스처 예산이 한 방향 페이지만 세는지 확인"
   },
   "hero_buyback523_test": {
    "args": ["--hero-sale"],
