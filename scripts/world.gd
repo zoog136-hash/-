@@ -9806,6 +9806,24 @@ func _try_publish_bag_change_hud() -> bool:
 	FRAME_HITCH.detail("hud.bag_change_views", phase)
 	return true
 
+## After a saved card draw. Cards that were already owned only add spares, which
+## no stat reads: then the bag and the card displays are published. A new card
+## can complete a collection or open a card condition: everything is.
+func publish_drawn_cards_hud(new_card: bool) -> void:
+	if new_card or not _try_publish_bag_change_hud(): _update_hud()
+	else: _publish_card_section()
+
+func _publish_card_section() -> void:
+	if hud.has_method("set_card_collection_state"):
+		_publish_card_collection_state()
+	if hud.has_method("set_option_awakening_state"):
+		hud.call("set_option_awakening_state", option_awakening.export_state())
+	var completed_cards: Array[String] = card_collections.reconcile()
+	if not completed_cards.is_empty():
+		hud.append_log("카드 컬렉션 자동 완성 · %d개" % completed_cards.size())
+		hud.note_card_collection_completion(completed_cards)
+	if hud.has_method("refresh_normal_card_collections"):hud.call("refresh_normal_card_collections")
+
 ## Every worn slot holds the entry of the last full publish, and its physical
 ## item (record, level, options, blessing) is unchanged since the shown state.
 func _worn_items_as_published(before: Dictionary) -> bool:
@@ -9887,15 +9905,7 @@ func _publish_player_hud(fold_native_stacks:bool, timed_buff:bool=false, refresh
 	hud.set_character_state(character_state)
 	phase=FRAME_HITCH.detail_next("item.buff_hud_sheet" if timed_buff else "hud.publish_sheet",phase)
 	if not timed_buff and not growth_only:
-		if hud.has_method("set_card_collection_state"):
-			_publish_card_collection_state()
-		if hud.has_method("set_option_awakening_state"):
-			hud.call("set_option_awakening_state", option_awakening.export_state())
-		var completed_cards: Array[String] = card_collections.reconcile()
-		if not completed_cards.is_empty():
-			hud.append_log("카드 컬렉션 자동 완성 · %d개" % completed_cards.size())
-			hud.note_card_collection_completion(completed_cards)
-		if hud.has_method("refresh_normal_card_collections"):hud.call("refresh_normal_card_collections")
+		_publish_card_section()
 		phase=FRAME_HITCH.detail_next("hud.publish_cards",phase)
 	# Use the loaded physical records and stack counts together. The final
 	# quickslot feed sees the same inventory and cannot trigger another bag publish.
