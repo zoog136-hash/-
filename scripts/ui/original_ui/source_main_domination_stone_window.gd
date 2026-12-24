@@ -24,6 +24,7 @@ const InventoryImages=preload("res://scripts/ui/original_ui/source_main_inventor
 const Storage=preload("res://scripts/ui/original_ui/source_main_storage_window.gd")
 const SRC=preload("res://scripts/domination/domination_stone_source.gd")
 const ExtendedPack=preload("res://scripts/ui/original_ui/source_extended_scene_pack.gd")
+const Quest=preload("res://scripts/domination/domination_stone_quest.gd")
 const Dismantle=preload("res://scripts/domination/domination_stone_dismantle.gd")
 const TAB_DISMANTLE="UI/DominationStone/DominationStone_Tab_Dismantle.csb"
 const DISMANTLE_BOX="UI/DominationStone/DominationStone_DismantleBox.csb"
@@ -730,8 +731,8 @@ func _quest_spec(runtime: Object) -> Dictionary:
 	spec[P_QUEST+"Nd_List_Quest/Btn_Refresh/Disabled"]={"visible":not can_reroll}
 	_disabled[P_QUEST+"Nd_List_Quest/Btn_Refresh"]=not can_reroll
 	# 퀘스트 수락, then 보상 받기 (disabled until the goal is met), then 완 료.
-	var claimed: bool=bool(runtime.state.get("quest_claimed",false))
-	var done: bool=not accepted.is_empty() and runtime.quest_done()
+	var claimed: bool=Quest.claimed(runtime)
+	var done: bool=Quest.done(runtime)
 	for button: Array in [["Btn_Quest",Callable(self,"_accept"),accepted.is_empty(),_floor>0],["Btn_Reward",Callable(self,"_claim"),not accepted.is_empty() and not claimed,done]]:
 		var path: String=P_QUEST+"Nd_List_Quest/"+str(button[0])
 		spec[path]={"activate":button[1],"visible":button[2]}
@@ -846,9 +847,9 @@ func _quest_row_specs(runtime: Object, floor: Dictionary) -> Array[Dictionary]:
 	for slot: Dictionary in floor.slots:
 		var quest: Dictionary=slot.quest
 		var is_accepted: bool=not accepted.is_empty() and int(accepted.quest_id)==int(quest.get("quest_id",-1)) and int(accepted.floor_id)==int(floor.floor_id)
-		var claimed: bool=is_accepted and bool(runtime.state.get("quest_claimed",false))
+		var claimed: bool=is_accepted and Quest.claimed(runtime)
 		var goals: PackedStringArray=[]
-		for goal: Dictionary in quest.get("goals",[]):goals.append("%s ( %d/%d )" % [str(goal.text),mini(int(runtime.state.get("quest_progress",0)),int(goal.amount)) if is_accepted else 0,int(goal.amount)])
+		for goal: Dictionary in quest.get("goals",[]):goals.append("%s ( %d/%d )" % [str(goal.text),mini(Quest.progress(runtime),int(goal.amount)) if is_accepted else 0,int(goal.amount)])
 		var row_spec: Dictionary={"Panel/Nd_Normal":{"visible":accepted.is_empty() or (is_accepted and not claimed)},"Panel/Nd_Disabled":{"visible":not accepted.is_empty() and not is_accepted},"Panel/Nd_Complete":{"visible":claimed},
 			"Nd_Disabled/Label_Fail":{"visible":false},"Nd_Complete/Label_Complete":{"visible":claimed},"Panel/Nd_CheckBox":{"visible":true},
 			"Nd_CheckBox/Fx_DominationStone_Quest_CheckBox":{"visible":is_accepted},"Panel/Btn_Select":{"activate":Callable(self,"_select_quest").bind(int(slot.slot))}}
@@ -934,7 +935,7 @@ func _select_quest(slot: int) -> Dictionary:
 ## 보상 받기: the runtime grants the original reward items and saves the claim.
 func _claim() -> Dictionary:
 	var runtime: Object=_runtime()
-	var result: Dictionary=runtime.claim() if runtime!=null else {"ok":false}
+	var result: Dictionary=Quest.claim(runtime) if runtime!=null else {"ok":false}
 	_notify(result,"%s 보상을 받았습니다" % str(result.get("title","")))
 	_stage()
 	return result

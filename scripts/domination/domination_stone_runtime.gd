@@ -29,7 +29,7 @@ var now_override: int = -1
 var _blocked_raw: Variant = null
 
 static func fresh() -> Dictionary:
-	return {"schema":SCHEMA,"slots":["",""],"week":-1,"board":{},"rerolls":0,"accepted":{},"merges":0,"quest_progress":0,"quest_seconds":0,"quest_claimed":false}
+	return {"schema":SCHEMA,"slots":["",""],"week":-1,"board":{},"rerolls":0,"accepted":{},"merges":0}
 
 func configure(world: Object) -> void:
 	_world = weakref(world)
@@ -101,10 +101,6 @@ func import_state(value: Variant) -> void:
 		var accepted: Dictionary = {}
 		for key: Variant in loaded.accepted: accepted[str(key)] = int(loaded.accepted[key])
 		loaded.accepted = accepted
-		# Added with the quest's progress: an older save starts it at 0.
-		loaded.quest_progress = maxi(0,int(loaded.quest_progress))
-		loaded.quest_seconds = clampi(int(loaded.quest_seconds),0,59)
-		loaded.quest_claimed = bool(loaded.quest_claimed)
 	state = loaded
 	_drop_missing_slots()
 
@@ -366,7 +362,6 @@ func _roll_week() -> void:
 	state.rerolls = 0
 	state.accepted = {}
 	state.board = {}
-	_reset_progress()
 
 ## {floor_id: {slot: quest}} of the current week (defaults until rerolled).
 func board() -> Array[Dictionary]:
@@ -448,118 +443,8 @@ func accept(floor_id: int, slot_index: int) -> Dictionary:
 	var quest: Dictionary = _board_quest(floor_id,slot_index,c.quest_groups[int(c.floors[floor_id].slots[slot_index])])
 	if quest.is_empty(): return _fail("퀘스트가 없습니다")
 	state.accepted = {"floor_id":floor_id,"slot":slot_index,"quest_id":int(quest.quest_id)}
-	_reset_progress()
 	_after_change()
 	return {"ok":true,"accepted":state.accepted.duplicate(),"title":str(quest.title)}
-
-## --- Progress and reward of the accepted quest ------------------------------
-## Every weekly quest has one original goal of one of three types:
-## LastAttackNpcGroupKill (the player's own last hit on a NpcGroup member),
-## NpcGroupKill (such a kill, as every rewarded kill) and LandStay (whole
-## minutes alive on that Land). Its rewards are the original Reward items.
-const GOAL_KILL: int = 72
-const GOAL_LAST_HIT: int = 574
-const GOAL_STAY: int = 863
-var _members: Dictionary = {}
-var _stay_clock: float = 0.0
-
-func _reset_progress() -> void:
-	state.quest_progress = 0
-	state.quest_seconds = 0
-	state.quest_claimed = false
-
-func accepted_quest() -> Dictionary:
-	if (state.accepted as Dictionary).is_empty(): return {}
-	for group: Dictionary in contract().get("quest_groups",{}).values():
-		for quest: Dictionary in group.quests:
-			if int(quest.quest_id) == int(state.accepted.quest_id): return quest
-	return {}
-
-func _goal() -> Dictionary:
-	var goals: Array = accepted_quest().get("goals",[])
-	return goals[0] if goals.size() == 1 else {}
-
-func quest_done() -> bool:
-	var goal: Dictionary = _goal()
-	return not goal.is_empty() and int(state.quest_progress) >= int(goal.amount)
-
-## True when a kill of `npc_class_id` counts for `goal`.
-func _counts(goal: Dictionary, npc_class_id: int) -> bool:
-	var group: int = int(goal.get("class_id",0))
-	if not _members.has(group):
-		_members[group] = {}
-		for row: Dictionary in SRC.SOURCE.rows_matching("NpcClassForNpcGroup","NpcGroupID",{group:true}):
-			if int(row.get("ServerLimitSetID",-1)) == 0: _members[group][int(row.NpcClassID)] = true
-	return _members[group].has(npc_class_id)
-
-func record_kill(npc_class_id: int, last_hit: bool) -> void:
-	if (state.accepted as Dictionary).is_empty() or save_blocked or bool(state.quest_claimed): return
-	_roll_week()
-	var goal: Dictionary = _goal()
-	if goal.is_empty() or int(goal.goal_type_id) not in [GOAL_KILL,GOAL_LAST_HIT] or (int(goal.goal_type_id) == GOAL_LAST_HIT and not last_hit): return
-	if _counts(goal,npc_class_id): _progress(goal)
-
-## Once a frame: a second alive on the goal's land.
-func tick(delta: float) -> void:
-	if (state.accepted as Dictionary).is_empty() or save_blocked or bool(state.quest_claimed): return
-	_stay_clock += delta
-	if _stay_clock < 1.0: return
-	var seconds: int = floori(_stay_clock)
-	_stay_clock -= float(seconds)
-	var goal: Dictionary = _goal()
-	if int(goal.get("goal_type_id",0)) != GOAL_STAY or quest_done(): return
-	var world: Object = _w()
-	if world == null or int(world.hp) <= 0 or _land() != int(goal.class_id): return
-	_roll_week()
-	if (state.accepted as Dictionary).is_empty(): return
-	# A long stall (a loading screen) is not time spent on the land.
-	state.quest_seconds = int(state.quest_seconds) + mini(seconds,5)
-	if int(state.quest_seconds) >= 60:
-		state.quest_seconds = int(state.quest_seconds) - 60
-		_progress(goal)
-		if world.has_method("_request_deferred_save"): world._request_deferred_save()
-
-func _land() -> int:
-	var world: Object = _w()
-	var map: Variant = world.get("field_map") if world != null else null
-	var definition: Variant = map.get("definition") if map is Object else null
-	return int(definition.get("source_land_id",0)) if definition is Dictionary else 0
-
-func _progress(goal: Dictionary) -> void:
-	var before: int = int(state.quest_progress)
-	if before >= int(goal.amount): return
-	state.quest_progress = before + 1
-	var world: Object = _w()
-	if before + 1 < int(goal.amount) or world == null: return
-	if world.get("hud") != null: world.hud.show_message("%s 완료 · 지배석 퀘스트에서 보상을 받으세요" % str(accepted_quest().get("title","")))
-	if world.has_method("_request_deferred_save"): world._request_deferred_save()
-
-## The finished quest's original reward items, granted with the claim in one save.
-func claim() -> Dictionary:
-	if save_blocked: return _fail("지배석 저장을 읽지 못해 변경을 막았습니다: "+problem)
-	_roll_week()
-	var quest: Dictionary = accepted_quest()
-	if quest.is_empty(): return _fail("이번 주에 수락한 퀘스트가 없습니다")
-	if bool(state.quest_claimed): return _fail("이미 받은 보상입니다")
-	if not quest_done(): return _fail("퀘스트 목표를 아직 달성하지 않았습니다")
-	var world: Object = _w()
-	if world == null: return _fail("월드 없음")
-	var grants: Array = []
-	for reward: Dictionary in quest.get("rewards",[]): grants.append({"item_class_id":int(reward.item_class_id),"amount":int(reward.amount),"bless_raw":1,"enchant":0})
-	if grants.is_empty(): return _fail("원본 보상이 없는 퀘스트입니다")
-	var supply: GDScript = preload("res://scripts/loot/patch523_item_inventory.gd")
-	var issued: Dictionary = supply.stage(world,grants,{"kind":"domination_stone_quest523","quest_id":int(quest.quest_id)})
-	if not issued.get("ok",false): return _fail(str(issued.get("error","보상 지급 준비 실패"))+" · 퀘스트 보상 보존")
-	state.quest_claimed = true
-	if world._save_game(true,issued.overrides) != OK:
-		state.quest_claimed = false
-		return _fail("퀘스트 보상 저장 실패 · 보상 보존")
-	world.inventory = issued.overrides.inventory
-	world.item_instances = issued.overrides.item_instances
-	supply.note_committed_acquisitions(world,issued.acquired_classes)
-	if world.get("hud") != null: world.hud.refresh_inventory(world.inventory)
-	world._update_hud()
-	return {"ok":true,"title":str(quest.title),"rewards":grants}
 
 static func _fail(message: String) -> Dictionary:
 	return {"ok":false,"error":message}
