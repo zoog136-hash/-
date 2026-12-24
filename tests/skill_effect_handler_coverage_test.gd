@@ -245,8 +245,9 @@ func learn_one(record: Dictionary) -> bool:
 ## weapons: a weapon equipped for one weapon-bound skill must not stay on for
 ## the next skill (its original weapon range and detection would change).
 func unequip_weapon() -> void:
-	if world.equipped_items.has("weapon"):
+	if world.equipped_items.has("weapon") or world.equipped_items.has("offhand"):
 		world.equipped_items.erase("weapon")
+		world.equipped_items.erase("offhand")
 		world._invalidate_equipment_static()
 
 var weapon_by_type: Dictionary = {}
@@ -259,6 +260,8 @@ func equip_for(record: Dictionary) -> void:
 			if rec is Dictionary and str(rec.get("slot","")) == "weapon" and not str(rec.get("name","")).is_empty():
 				var t: String = world._normalized_weapon_type(str(rec.get("type","")))
 				if not t.is_empty() and not weapon_by_type.has(t): weapon_by_type[t] = rec
+	# Original RequiredEquipSlotID 19: 다크 스턴 34842, 다크 미러 34872.
+	if bool(record.get("requires_shield523", false)): world.equipped_items["offhand"] = {"name":"검사 방패","type":"방패","slot":"offhand"}
 	for t: String in weapon_by_type:
 		var rec: Dictionary = weapon_by_type[t]
 		world.equipped_items["weapon"] = {"name":str(rec.name),"type":str(rec.get("type","")),"slot":"weapon"}
@@ -280,6 +283,13 @@ func equip_for(record: Dictionary) -> void:
 		else:
 			groups.state.classes[str(world.job_class)] = {"group":group,"count":0}
 		service.catalog.revision += 1
+		# With its group chosen, the weapon of its WeaponType row (아쿠아 애로우
+		# 77881: 3, the bow).
+		if not record.get("approx_weapon_types", []).is_empty():
+			for t: String in weapon_by_type:
+				world.equipped_items["weapon"] = {"name":str(weapon_by_type[t].name),"type":str(weapon_by_type[t].get("type","")),"slot":"weapon"}
+				world._invalidate_equipment_static()
+				if service.catalog.enabled(record): return
 
 func player_state() -> Dictionary:
 	return {"buffs":hash(world.active_skill_buffs),"shields":hash(service.shields),"toggles":hash(service.toggles),"progression":hash(service.progression.on),
@@ -400,6 +410,9 @@ func live_admitted() -> void:
 			var patch: Dictionary = c.relations[str(r.id)].get("patch",{})
 			var applied: bool = bool(patched.get("reference_upgrade523",false))
 			for key: String in patch: applied = applied and patched.get(key) == patch[key]
+			# A base open on its original rows runs the replacing spell instead
+			# (데스페라도 48671 -> 115192).
+			applied = applied or (patched.has("approx_transform") and patched.has("source_approx523_active"))
 			check(applied, "upgrade patch reaches its base " + name + " -> " + str(base.name))
 			results[name] = "upgrade"
 			continue

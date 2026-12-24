@@ -1279,7 +1279,9 @@ func replace_cast(record: Dictionary, spell_id: int, swap: Dictionary, job: Stri
 		record.source523["cast_range_raw"] = row.CastRange
 		record.source523["replaced_by"] = spell_id
 	var mode: String = str(record.get("mode",""))
-	if not spec.has("child"):
+	# A base kept on its public profile (아머 브레이크: its main row has no
+	# receiver yet) keeps that effect and its upgrade patch.
+	if not spec.has("child") or approx_rules().get("keep_public_profile",{}).has(str(record.get("id",""))):
 		var seconds: int = _spell_value(spell_id, "SpellBuffDuration")
 		if mode in ["buff","counter","stealth"] and seconds > 0: record["duration"] = float(seconds)
 		if mode == "convert" and _spell_value(spell_id, "MPRestoration") > 0: record["mana"] = _spell_value(spell_id, "MPRestoration")
