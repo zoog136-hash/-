@@ -79,7 +79,7 @@ func import_state(raw: Variant) -> void:
 				state.roster[str(key)] = clean
 	var player_value: Variant = data.get("player", {})
 	if player_value is Dictionary:
-		for field: String in ["alignment","pk","pvp_kills","pvp_deaths"]:
+		for field: String in ["pk","pvp_kills","pvp_deaths"]:
 			state.player[field] = int((player_value as Dictionary).get(field, 0))
 		state.player.alignment = saved_alignment(data)
 	for field: String in ["grudges","declared","clan_grudges","requests","left","allies"]:
