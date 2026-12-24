@@ -11882,7 +11882,7 @@ func _load_game_steps(quiet: bool, boot_frames: bool) -> void:
 	if equipped_value is Dictionary:
 		equipped_catalog = equipped_value as Dictionary
 	for category: String in PRIMARY_CARD_SCROLL.expired_categories(equipped_catalog, int(Time.get_unix_time_from_system())):
-		equipped_catalog[category] = {}
+		equipped_catalog[category] = PRIMARY_CARD_SCROLL.previous_card(self, category, equipped_catalog[category])
 	var equipped_items_value: Variant = data.get("equipped_items", equipped_items)
 	if equipped_items_value is Dictionary:
 		equipped_items = equipped_items_value as Dictionary
@@ -14381,24 +14381,17 @@ func _confirm_primary_card_scroll(record: Dictionary, selection: Dictionary) -> 
 
 
 func _expire_primary_card_scrolls() -> void:
-	# AutoBuffOverlapDuration 5000 ms of the three scrolls: the next held one
-	# is read for the same card 5 seconds before the running one ends.
-	# One that has already run out only takes its card off, as before.
-	var now: int = int(Time.get_unix_time_from_system())
-	for category: String in PRIMARY_CARD_SCROLL.expired_categories(equipped_catalog, now + PRIMARY_CARD_SCROLL.OVERLAP):
-		if category in PRIMARY_CARD_SCROLL.expired_categories(equipped_catalog, now) or MAP_LOADING.busy(self) or death_recovery.blocked() or source_save_blocked or quest_service.save_blocked: continue
-		var next_scroll: Dictionary = PRIMARY_CARD_SCROLL.held_selection(self, category)
-		if not next_scroll.is_empty(): _select_catalog_card(category, equipped_catalog[category], next_scroll)
+	# The card worn before the scroll comes back; no scroll is read by itself.
 	var expired: Array[String] = PRIMARY_CARD_SCROLL.expired_categories(equipped_catalog, int(Time.get_unix_time_from_system()))
 	if expired.is_empty():return
 	for category: String in expired:
-		equipped_catalog[category] = {}
+		equipped_catalog[category] = PRIMARY_CARD_SCROLL.previous_card(self, category, equipped_catalog[category])
 	_invalidate_equipment_static()
 	for category: String in expired:
 		match category:
-			"변신": _apply_transform_visual({})
-			"마법인형": _apply_doll_visual({})
-			"성물": _apply_relic_visual({})
+			"변신": _apply_transform_visual(equipped_catalog[category])
+			"마법인형": _apply_doll_visual(equipped_catalog[category])
+			"성물": _apply_relic_visual(equipped_catalog[category])
 	_refresh_speed_modifiers()
 	hp = mini(hp, _effective_max_hp())
 	mp = mini(mp, _effective_max_mp())
@@ -14433,6 +14426,9 @@ func _select_catalog_card(category: String, record: Dictionary, scroll: Dictiona
 			return false
 		record = record.duplicate()
 		record[PRIMARY_CARD_SCROLL.EXPIRES] = int(Time.get_unix_time_from_system()) + int(rule.seconds)
+		var worn: Dictionary = equipped_catalog[category]
+		if category == "변신" and ORIGINAL_ITEM_USES.form_active(self): worn = ORIGINAL_ITEM_USES.state_of(self).get("paused_transform", {})
+		record[PRIMARY_CARD_SCROLL.PREVIOUS] = PRIMARY_CARD_SCROLL.previous_identity(worn)
 	if category == "변신" and record.is_empty() and ORIGINAL_ITEM_USES.form_active(self):
 		ORIGINAL_ITEM_USES.end_form(self,false)
 		hud.show_message("변신 해제");hud.append_log("변신 해제");_update_hud()

@@ -55,7 +55,7 @@ func run() -> void:
 	quit(0 if failures.is_empty() else 1)
 
 ## All parts, or only those named by `--cases=a,b`.
-const CASES := ["weights", "oracle", "potion_blessing", "priorities", "reveals", "cure", "detections", "insights", "forms", "card_scroll_renewal", "weight_scroll_overlap", "blessed_teleport", "hideout", "old_save", "land_bound", "merchant", "arrivals", "medals", "saved_file", "chapel_amulets"]
+const CASES := ["weights", "oracle", "potion_blessing", "priorities", "reveals", "cure", "detections", "insights", "forms", "card_scroll_return", "weight_scroll_overlap", "blessed_teleport", "hideout", "old_save", "land_bound", "merchant", "arrivals", "medals", "saved_file", "chapel_amulets"]
 func cases() -> void:
 	var only: PackedStringArray = []
 	for argument: String in OS.get_cmdline_user_args():
@@ -388,32 +388,73 @@ func clear_and_form(id: int) -> void:
 	world.active_item_buffs = {}
 	grant(id, 1)
 
-# --- 36: AutoBuffOverlapDuration 5000 -----------------------------------------
+# --- 36: a finished summon scroll returns the card worn before it -----------------
 
-func card_scroll_renewal() -> void:
+func scroll_card(category: String, id: int, skip: int) -> int:
+	# The scroll's own path: pick a card in the 카드 선택 window and pay one scroll.
+	var stack: String = ""
+	for uid: String in world.item_instances:
+		if world.item_instances[uid].get("name") == item_name(id) and world.item_instances[uid].has(STACK.RECEIPT): stack = uid
+	for card: Dictionary in world.catalog_db.get(category, []):
+		if card.get("source_snapshot") != "patch523" or int(card.get("source_card_id", 0)) in [0, skip]: continue
+		var key: String = world.CARD_DRAW_FUSION.card_id(card)
+		var owned: bool = world.card_draw_fusion.owned[category].has(key)
+		world.card_draw_fusion.owned[category][key] = true
+		if world._confirm_primary_card_scroll(card, {"item_class_id":id, "name":item_name(id), "uid":stack, "save_path":world.save_path()}): return int(card.source_card_id)
+		if not owned: world.card_draw_fusion.owned[category].erase(key)
+	return 0
+
+func worn_id(category: String) -> int: return int((world.equipped_catalog[category] as Dictionary).get("source_card_id", 0))
+
+func card_scroll_return() -> void:
 	clear_buffs()
-	var key: String = "source_primary_scroll_expires_utc"
+	var SCROLL: Script = world.PRIMARY_CARD_SCROLL
 	for case: Array in [["변신", 421], ["마법인형", 844], ["성물", 245768]]:
 		var category: String = case[0]
-		var card: Dictionary = own_card(category)
-		if not check(not card.is_empty(), "a worn %s card" % category): continue
-		var id: int = card.source_card_id
-		for name: String in world.inventory.keys():
-			if name == item_name(case[1]): world.inventory.erase(name)
-		grant(case[1])
+		var before: Dictionary = own_card(category).duplicate(true)
+		if not check(not before.is_empty() and not before.has(SCROLL.EXPIRES), "a worn %s card" % category): continue
+		var id: int = before.source_card_id
+		world.inventory.erase(item_name(case[1]))
+		grant(case[1], 4)
+		var other: int = scroll_card(category, case[1], id)
+		if not check(other > 0 and worn_id(category) == other and held(case[1]) == 3, "%s: #%d wears another card" % [category, case[1]]): continue
 		var now: int = int(Time.get_unix_time_from_system())
-		world.equipped_catalog[category][key] = now + 60
+		world.equipped_catalog[category][SCROLL.EXPIRES] = now + 4
 		world._expire_primary_card_scrolls()
-		check(held(case[1]) == 2 and int(world.equipped_catalog[category][key]) == now + 60, "%s: no scroll is read a minute before the end" % category)
-		world.equipped_catalog[category][key] = now + 4
+		check(held(case[1]) == 3 and worn_id(category) == other and int(world.equipped_catalog[category][SCROLL.EXPIRES]) == now + 4, "%s: no scroll is read by itself before the end" % category)
+		check(scroll_card(category, case[1], id) == other and held(case[1]) == 2 and int(world.equipped_catalog[category][SCROLL.EXPIRES]) >= now + 1799, "%s: a scroll read by hand before the end renews it" % category)
+		world.equipped_catalog[category][SCROLL.EXPIRES] = now - 1
+		var running: Dictionary = world.equipped_catalog[category].duplicate(true)
 		world._expire_primary_card_scrolls()
-		var left: int = int(world.equipped_catalog[category].get(key, 0)) - now
-		check(held(case[1]) == 1 and left >= 1799 and world.equipped_catalog[category].get("source_card_id") == id, "%s: the next #%d is read 5 s before the end: held %d, %d s" % [category, case[1], held(case[1]), left])
-		world._set_item_locked(item_name(case[1]), true)
-		world.equipped_catalog[category][key] = now - 1
+		check(held(case[1]) == 2 and worn_id(category) == id and not world.equipped_catalog[category].has(SCROLL.EXPIRES), "%s: the end spends nothing and the card worn before returns" % category)
+		check(SCROLL.expired_categories(world.equipped_catalog, now + 999999).is_empty(), "%s: it stays, without an end" % category)
+		# The scroll ran out while the game was closed.
+		world.equipped_catalog[category] = running.duplicate(true)
+		if check(world._save_game(true) == OK, "%s: saved" % category):
+			world._load_game(true)
+			for i: int in 5: await process_frame
+			check(worn_id(category) == id and not world.equipped_catalog[category].has(SCROLL.EXPIRES), "%s: after loading the card worn before is on: %d" % [category, worn_id(category)])
+		var key: String = world.CARD_DRAW_FUSION.card_id(before)
+		world.equipped_catalog[category] = running.duplicate(true)
+		world.card_draw_fusion.owned[category].erase(key)
 		world._expire_primary_card_scrolls()
-		check(held(case[1]) == 1 and (world.equipped_catalog[category] as Dictionary).is_empty(), "%s: a locked scroll is not read and the card leaves" % category)
-		world._set_item_locked(item_name(case[1]), false)
+		check(worn_id(category) == 0, "%s: a card no longer owned does not return" % category)
+		world.card_draw_fusion.owned[category][key] = true
+		check(scroll_card(category, case[1], id) == other, "%s: read with nothing worn" % category)
+		world.equipped_catalog[category][SCROLL.EXPIRES] = now - 1
+		world._expire_primary_card_scrolls()
+		check(worn_id(category) == 0 and held(case[1]) == 1, "%s: nothing worn before, nothing after" % category)
+	# A form over a scroll card whose time ends meanwhile.
+	var first: int = int(own_card("변신").get("source_card_id", 0))
+	if check(first > 0 and scroll_card("변신", 421, first) > 0, "a 변신 scroll over a worn card"):
+		await use_buff(189584, 600.0)
+		var state: Dictionary = world.consumable_service.original_item_uses
+		check(state.has("paused_transform"), "the scroll card waits while the form runs")
+		state["paused_transform"][SCROLL.EXPIRES] = int(Time.get_unix_time_from_system()) - 1
+		for name: String in world.active_item_buffs: world.active_item_buffs[name]["remaining"] = 0.5
+		world._tick_item_buffs(1.0)
+		world._tick_item_buffs(1.0)
+		check(worn_id("변신") == first, "after the form the card worn before the scroll returns")
 
 func weight_scroll_overlap() -> void:
 	clear_buffs()
@@ -551,7 +592,10 @@ func merchant() -> void:
 	var island: Array = arrival(51001)
 	if not check(island.size() == 4, "기억의 섬 arrival") or not await go(51001, island): return
 	world.inventory["명예 코인"] = 90000000
-	for goods: int in [51991, 52001, 52061]:
+	var hidden: Dictionary = world.source_shop.catalog.record("MerchantGoods", 51991)
+	check(int(hidden.get("ItemClassID", 0)) == 344221 and not world.source_shop.merchant_class_problem(hidden, {}).is_empty() and not world.source_shop.quote_merchant(51991, 1).get("ok", false), "벨크 does not list or sell 마리엘라의 축복, which does nothing here")
+	check(str(world.source_shop.quote_merchant(51991, 1).get("reason", "")) == world.source_shop.RETIRED_ITEMS.REASON, "for that reason")
+	for goods: int in [52001, 52061]:
 		var quote: Dictionary = world.source_shop.quote_merchant(goods, 1)
 		check(quote.get("ok", false), "벨크 sells %d: %s" % [goods, quote.get("reason", "")])
 	clear_buffs()

@@ -552,13 +552,15 @@ static func _use_form(world: Node, use: Dictionary) -> Dictionary:
 	return result
 
 ## The form ended or another card was chosen. `restore` wears the waiting card
-## again when it is still owned and its scroll has not run out.
+## again when it is still owned; after its scroll has run out, the card before it.
 static func end_form(world: Node, restore: bool = true) -> void:
 	var state: Dictionary = state_of(world).duplicate(true)
 	var paused: Dictionary = state.get("paused_transform", {})
 	state.erase("paused_transform")
 	world.consumable_service.original_item_uses = state
 	world.active_item_buffs.erase(FORM_KEY)
+	if "변신" in world.PRIMARY_CARD_SCROLL.expired_categories({"변신":paused}, int(Time.get_unix_time_from_system())):
+		paused = world.PRIMARY_CARD_SCROLL.previous_card(world, "변신", paused)
 	var card: Dictionary = paused if restore and _wearable(world, paused) else {}
 	if not card.is_empty(): world.equipped_catalog["변신"] = card
 	_stats_changed(world)
@@ -567,8 +569,7 @@ static func end_form(world: Node, restore: bool = true) -> void:
 
 static func _wearable(world: Node, card: Dictionary) -> bool:
 	if card.is_empty() or not (world.equipped_catalog.get("변신", {}) as Dictionary).is_empty(): return false
-	if card.get("source_snapshot", "") == "patch523" and not world._patch523_card_available("변신", card): return false
-	return "변신" not in world.PRIMARY_CARD_SCROLL.expired_categories({"변신":card}, int(Time.get_unix_time_from_system()))
+	return card.get("source_snapshot", "") != "patch523" or world._patch523_card_available("변신", card)
 
 ## Once per second (world._tick_item_buffs) and after a use: ends the buffs
 ## bound to a Land the player has left, returns the waiting 변신 card and tells

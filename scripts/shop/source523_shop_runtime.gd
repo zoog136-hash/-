@@ -1231,8 +1231,14 @@ func book_own_skill_problem(item_id: int) -> String:
 	if skill.get("id") != skill_id or catalog.original_spell_bound(skill): return ""
 	return preload("res://scripts/skills/current_official_skills.gd").blocked_reason(skill)
 
+## Goods not listed or sold: the item does nothing in this game (decision
+## 2026-12-24). MerchantGoods ID → why. An item already owned stays.
+const HIDDEN_USELESS_GOODS: Dictionary = {
+	51991:"마리엘라의 축복 #344221: underwater breathing, and there is no drowning rule",
+}
 func merchant_class_problem(sale: Dictionary, item: Dictionary) -> String:
 	if sale.get("DialogActionTypeID") != 1: return ""
+	if HIDDEN_USELESS_GOODS.has(int(sale.get("ID", 0))): return RETIRED_ITEMS.REASON
 	var merchant_id: int = int(sale.get("MerchantsID", 0))
 	var item_id: int = int(sale.get("ItemClassID", 0))
 	var book: bool = item.get("CategoryID") == SkillBooks.BOOK_CATEGORY_ID

@@ -7,8 +7,8 @@ const USE = preload("res://scripts/loot/patch523_item_use.gd")
 const ITEMS := {421: ["변신", 1], 844: ["마법인형", 2], 245768: ["성물", 98]}
 const DURATION := 1800
 const EXPIRES := "source_primary_scroll_expires_utc"
-## AutoBuffOverlapDuration 5000 ms, checked in _read_spec.
-const OVERLAP := 5
+## sourceId of the card worn before the scroll, worn again when it ends.
+const PREVIOUS := "source_primary_scroll_previous"
 
 static var _generation := -1
 static var _specs: Dictionary = {}
@@ -101,19 +101,24 @@ static func stage_payment(world: Node, selection: Dictionary) -> Dictionary:
 	return {"ok": true, "overrides": {"inventory": bag}}
 
 
-## A held unlocked scroll of the category for world._select_catalog_card, or {}.
-static func held_selection(world: Node, category: String) -> Dictionary:
-	for id: int in ITEMS:
-		if ITEMS[id][0] != category: continue
-		var key: String = str(world._catalog_item_from_source_id("m523:item:%d" % id).get("name", ""))
-		if key.is_empty() or int(world.inventory.get(key, 0)) < 1 or world._item_locked(key): return {}
-		var stack: Script = load("res://scripts/loot/current523_native_stack.gd")
-		var selection: Dictionary = {"item_class_id": id, "name": key, "uid": "", "save_path": world.save_path()}
-		for uid: String in world.item_instances:
-			var entry: Dictionary = world.item_instances[uid]
-			if entry.get("name") == key and entry.has(stack.RECEIPT) and not world._item_locked(key, uid): selection["uid"] = uid; break
-		return selection if prepare(world, selection).get("ok", false) else {}
+## The card worn before the scroll, or {}: none was worn, or it can no longer be
+## worn (not owned any more, or away on an expedition).
+static func previous_card(world: Node, category: String, card: Dictionary) -> Dictionary:
+	var identity: String = str(card.get(PREVIOUS, ""))
+	if identity.is_empty(): return {}
+	for record: Dictionary in world.catalog_db.get(category, []):
+		if str(record.get("sourceId", "")) != identity: continue
+		var current: Dictionary = world.BASE508.canonical(record) if world.BASE508.native(record) else record
+		if current.is_empty() or world.expedition_local.reserved(world.CARD_DRAW_FUSION.card_id(current)): return {}
+		if current.get("source_snapshot", "") == "patch523" and not world._patch523_card_available(category, current): return {}
+		return current.duplicate(true)
 	return {}
+
+
+## What a scroll read now returns to: the worn card, or the one waiting behind
+## a scroll card that is still running.
+static func previous_identity(worn: Dictionary) -> String:
+	return str(worn.get(PREVIOUS, "")) if worn.has(EXPIRES) else str(worn.get("sourceId", ""))
 
 
 static func expired_categories(equipped: Dictionary, now: int) -> Array[String]:
