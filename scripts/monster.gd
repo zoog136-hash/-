@@ -2172,7 +2172,7 @@ func configure_totem_venom(origin: String, interval: float, raw_percent: int, mi
 func prune_source_option_debuffs(enabled: Dictionary, origin_prefix: String = "") -> void:
 	var speed_changed: bool=false
 	for origin: String in source_option_debuffs.keys():
-		if origin_prefix.is_empty() and (origin == URAKAN_SLOW or origin.begins_with("totem:")): continue
+		if origin_prefix.is_empty() and (origin.begins_with("skill:") or origin.begins_with("totem:")): continue
 		if not origin_prefix.is_empty() and not origin.begins_with(origin_prefix): continue
 		if dead or not enabled.has(origin):
 			speed_changed=source_option_debuffs[origin].has("movement") or speed_changed

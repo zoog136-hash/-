@@ -16,6 +16,9 @@
   "ai_user_critical_effect_main_test": {
    "reason": "AI 유저 치명타가 몬스터와 같은 원본 치명타 그림을 그리는지 실제 Main에서 확인"
   },
+  "gunner_spells523_main_test": {
+   "reason": "총사 523 스킬 11개의 습득·비용·확률·효과·해제를 원본 행과 실제 Main에서 확인"
+  },
   "original_proc_warrior_main_test": {
    "reason": "투사 발동 패시브의 확률·위력·효과를 원본 행과 실제 Main에서 확인"
   },
@@ -53,6 +56,9 @@
   "current523_bless_rate_test": {
    "args": ["--runtime-weapons=250,251,248,249,27"],
    "reason": "A small fixed sample of original items for the actual Main part; without these arguments the check reports SKIPPED."
+  },
+  "player_turnback_main_test": {
+   "reason": "플레이어가 벽을 도는 길에서 앞으로 갔다가 되돌아오지 않는지 상아탑 7층의 실제 Main에서 14개 길로 확인"
   },
   "current523_buff_effect_test": {
    "args": ["--buff-ids=317,335,1186,119392,136214,269002", "--runtime"],
@@ -253,6 +259,9 @@
   "joystick_stalled_center_tap_main_test": {
    "reason": "Also run with the original pack: a touch tap on the pad centre at 2000x897 rotates three selected targets when a 0/400/900 ms frame falls between press and release, and a real hold does not."
   },
+  "auto_far_ground_test": {
+   "reason": "AUTO's far search over original Aden ground: chunks are read on a worker, routes equal the field's own, nothing is left to the main thread."
+  },
   "small_obstacle_worker_test": {
    "timeout": 1800,
    "reason": "Runs the rule on a worker thread for every chunk of four original Lands in three load orders and compares each walk grid with the main-thread grid byte for byte (local pack run: about 4 min)."
@@ -425,6 +434,9 @@
   "npc_own_destination_main_test": {
    "args": ["--own-destination"],
    "reason": "Require real travel through RequestTeleport NPCs and walk-in stairs, with the original price and level."
+  },
+  "npc_effect_budget523_test": {
+   "reason": "몬스터 주문 이펙트의 텍스처 예산이 한 방향 페이지만 세는지 확인"
   },
   "hero_buyback523_test": {
    "args": ["--hero-sale"],
@@ -636,6 +648,9 @@
   },
   "enchant_rank_options_main_test": {
    "reason": "무기·방어구 강화 단계 옵션이 원본 행 값만큼 한 번씩 실제 Main의 능력치·타격에 더해지는지 확인"
+  },
+  "quest_gear_dispose523_main_test": {
+   "reason": "착용했던 퀘스트 보상 장비가 원본 가방 터치로 해제·재착용되고 삭제·판매되는지, 이미 착용한 세이브·강화·축복·장비 SET에서도 같은지, 회복·마법 감소가 두 번 들어가지 않는지 원본 정의로 확인한다."
   },
   "warehouse_batch_one_save_main_test": {
    "reason": "모두 맡기기/찾기를 원본 창고 창에서 터치해 한 번의 저장으로 끝나는지, 재접속 후 수량·개체가 같은지 원본 정의로 확인한다."

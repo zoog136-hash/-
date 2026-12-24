@@ -287,7 +287,7 @@ func _play_action(action: String) -> Dictionary:
 		"retry":service.tick(1.0);result={"ok":service.pending.is_empty(),"reason":service.problem if not str(service.problem).is_empty() else "저장 실패 · 기존 상태 보존"}
 		"cancel":result=service.cancel_pending()
 		_:result={"ok":false,"reason":"알 수 없는 작업"}
-	_update_play();notice.text="처리를 저장했습니다." if result.get("ok",false) else str(result.get("reason","실패"))
+	_update_play();notice.text="처리되었습니다." if result.get("ok",false) else str(result.get("reason","실패"))
 	return result
 
 func _choose_pack() -> void:
@@ -559,4 +559,4 @@ func _perform(action: String) -> void:
 	if action == "begin": result = await world.run_dungeon_loading(_entry_operation())
 	else: result = world.source_dungeon_action(action,int(rows[selected].stage.ID))
 	_select(selected)
-	notice.text = "처리를 저장했습니다." if result.get("ok",false) else str(result.get("reason"," ".join(result.get("reasons",[]))))
+	notice.text = "처리되었습니다." if result.get("ok",false) else str(result.get("reason"," ".join(result.get("reasons",[]))))

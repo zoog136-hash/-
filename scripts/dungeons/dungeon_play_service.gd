@@ -410,7 +410,9 @@ func check_idle() -> String:
 func payment(currency: int, amount: int) -> Dictionary:
 	if amount==0:return {"ok":true}
 	if currency==1:return {"ok":world.gold>=amount,"gold":world.gold-amount,"reason":"아데나 부족"}
-	return ECONOMY.payment(world,currency,amount)
+	var paid: Dictionary=ECONOMY.payment(world,currency,amount)
+	if currency==4 and not paid.get("ok",false):paid["reason"]="다이아가 부족합니다."
+	return paid
 
 var _begin_loading_busy: bool = false
 
