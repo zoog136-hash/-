@@ -222,6 +222,12 @@ func _input(event: InputEvent) -> void:
 		cancel()
 		get_viewport().set_input_as_handled()
 		return
+	# A window that opened over the held quick slot (a level-up, another finger's
+	# tap) hides it: its release must not use the potion or skill below.
+	if (move or release) and source.get("from") == "quick" and hud.has_method("original_window_covers_point") and hud.original_window_covers_point(origin):
+		cancel()
+		get_viewport().set_input_as_handled()
+		return
 	if move:
 		# A move after a busy frame keeps the wall-clock hold: a real
 		# stationary hold must not need a timer tick (skill scroll drag test).
@@ -461,6 +467,7 @@ func _tap(open_skill_detail: bool = false) -> void:
 					else:bag._activate_selected()
 					if bag.has_method("disarm_item_action"):bag.disarm_item_action()
 					return
+			if bag.has_method("answer_unusable_tap"):bag.answer_unusable_tap(reference)
 			var activate: bool = not bag.has_method("item_action_armed") and last_tap_id == reference and now-last_tap_at <= DOUBLE_TAP_MS and position.distance_to(last_tap_position) <= 24.0 and last_tap_touch == (pointer >= 0) and bag.selected_item == reference
 			if native:
 				var selected: Dictionary=hud.original_inventory_select(reference)

@@ -173,7 +173,11 @@ static func body_sprite(sprite_id: int, manifest_path: String, manifest_sha: Str
 ## (사용자 결정 2026-12-08: "퀘스트는 얻자마자 완료 조건이야, 이건 건드리지 마";
 ## bodiless_quest_goals_complete_test).
 static func bodiless_spawn_held(sprite_id: int, context: Dictionary = {}) -> bool:
-	return body_absent_in_bank(sprite_id, context)
+	return sprite_id in UNREAD_BODIES or body_absent_in_bank(sprite_id, context)
+
+## Bodies the SP2 decoder still refuses: the werewolf 33 (two death frames of
+## 33-24 store a right edge that wrapped past 127). It would stand unseen.
+const UNREAD_BODIES: Array[int] = [33]
 
 static func body_absent_in_bank(sprite_id: int, context: Dictionary = {}) -> bool:
 	var supplied: Dictionary = SOURCE.options(context)
@@ -231,7 +235,7 @@ static func fail(reason: String, source_only: bool = false) -> Dictionary:
 const SERVER_PROFILE = preload("res://scripts/loot/current523_server_profile.gd")
 static func _admitted_server_set(value: Variant) -> bool:
 	if not BANK.integer(value,0): return false
-	if int(value) == 0: return true
+	if int(value) == 0 or int(value) in preload("res://scripts/monsters/spawn_server_sets523.gd").OPENED: return true
 	var local: Dictionary = SERVER_PROFILE.MAP_CONTEXT.OFFLINE_PROFILE
 	return SERVER_PROFILE.rows_allow(SOURCE.DEF.related("ServerLimit","ServerLimitSetID",int(value)),str(local.ServiceRegionCode),int(local.WorldNo))
 

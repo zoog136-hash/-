@@ -1,5 +1,5 @@
 {
- "comment": "Original pictures of 오림의 흔적 (chapters 3-10, heroes, effects) and the ranking screens that game-47cdd35e lacks; for make-addon.yml members (from_tag pack-bdc7c281). List: docs/orim523_pack_missing_files.tsv of d4717fea, required rows.",
+ "comment": "Original pictures of 오림의 흔적 (chapters 3-10, heroes, effects) and the ranking screens that game-47cdd35e lacks; for make-addon.yml members (from_tag pack-bdc7c281). List: docs/orim523_pack_missing_files.tsv of d4717fea, required rows. Also the lights of the 작위 심사 result (UI/Title/Title_Result.csb, Fx_Light.csb) and the decoded scene of the 지배석 분해 tab, which no phone manifest holds (docs/ui/domination-dismantle.md).",
  "members": [
   "images/originals/Image/UIImage/Cutscene_OrimBoss_Berith.png",
   "images/originals/Image/UIImage/Cutscene_OrimBoss_DeathK.png",
@@ -33,6 +33,7 @@
   "images/originals/Image/UIImage/Img_Orim_Character03_Melchior.png",
   "images/originals/Image/UIImage/Img_Orim_Character04_Sema.png",
   "images/originals/Image/UIImage/Img_Orim_Character05_Random.png",
+  "ui_icons/complete_pack/originals/UI/Effect/CharSelectEffect_LightBall.png",
   "ui_icons/complete_pack/originals/UI/Effect/Common_Effect_texture/Fx_Slot_Mecro_Line.png",
   "ui_icons/complete_pack/originals/UI/Effect/Sprite/FX_Hud_BarEnd_001.png",
   "ui_icons/complete_pack/originals/UI/Effect/Sprite/FX_Hud_BarEnd_002.png",
@@ -103,10 +104,18 @@
   "ui_icons/complete_pack/originals/UI/Effect/Sprite/FX_Hud_Bar_033.png",
   "ui_icons/complete_pack/originals/UI/Effect/Sprite/FX_Hud_Bar_034.png",
   "ui_icons/complete_pack/originals/UI/MainImg/Hud_quest_BG.png",
+  "ui_icons/complete_pack/originals/UI/UI_Resource/Atlas_Z_Fx_Seet_Aura_Fire.plist",
+  "ui_icons/complete_pack/originals/UI/UI_Resource/Atlas_Z_Fx_Seet_Aura_Fire.png",
   "ui_icons/complete_pack/originals/UI/UI_Resource/Atlas_Z_Fx_Seet_Cutscene_Orim.plist",
   "ui_icons/complete_pack/originals/UI/UI_Resource/Atlas_Z_Fx_Seet_Cutscene_Orim.png",
   "ui_icons/complete_pack/originals/UI/UI_Resource/Atlas_Z_Fx_Seet_OrimSoul.plist",
   "ui_icons/complete_pack/originals/UI/UI_Resource/Atlas_Z_Fx_Seet_OrimSoul.png",
   "ui_icons/inputs/members/UI/Main/Set_T_Top_TracesOrim.csb"
- ]
+ ],
+ "decoded_scenes": {
+  "ui_icons/extra_scenes/UI/DominationStone/DominationStone_Tab_Dismantle.json": [
+   "ui_icons/inputs/members/UI/DominationStone/DominationStone_Tab_Dismantle.csb",
+   "42f2c79f1e253c38b09dd4cf2eaac67b7fe2acea1c6b10067d50d247f0e8c778"
+  ]
+ }
 }

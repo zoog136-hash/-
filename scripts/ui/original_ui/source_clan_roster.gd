@@ -132,8 +132,19 @@ func mount(host: RefCounted, parent: Node2D, scroll: RefCounted) -> Dictionary:
 	if appoint>0:
 		var popup:=Tree523.locate(root,out,"Clan_Popup_Join_Appoint/Text_Title")
 		if not popup.get("ok",false):return popup
-		popup.player.activate_authored_component_opacity()
+		_show_component(popup.player)
 	return {"ok":true}
+
+## Clan_Member_All mounts the 임명 popup transparent; the popup's own root is
+## opaque (alpha 255). This scene comes from the pinned records above, not the
+## pack manifest, so activate_authored_component_opacity() refuses it.
+static func _show_component(player: Node2D) -> void:
+	var node: Variant=player.source_nodes.get(int(player.source_tree.nodeTree._offset))
+	if not is_instance_valid(node):return
+	var rgba: Array=node.get_meta("source_rgba",[255,255,255,255]).duplicate()
+	rgba[3]=255
+	node.set_meta("source_rgba",rgba)
+	player._sync_source_display(player,player._source_parent_display())
 
 func _member_spec(spec: Dictionary) -> void:
 	for name: String in ["Img_Deco","Nd_TitleBar_Siege","Btn_Sort","Nd_Contact","Nd_TabMenu","Btn_Clan_Benefit","Label_Notice","Btn_NickName","Btn_Friend","Btn_Voice","Fx_Click_01","Bg_Black","Sp_Block"]:

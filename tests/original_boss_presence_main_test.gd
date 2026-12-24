@@ -4,7 +4,7 @@ extends SceneTree
 ## the offline world had its region built and then no slot, so it never
 ## appeared. Table part: every such boss of every Land has a roster now. Main
 ## part: the ten floors of 오만의 탑, 신념의 탑 2층, 에스카로스, 화염던전 2층,
-## 상아탑 7·8층 and 아덴 on the original pack; each boss is spawned and marked.
+## 상아탑 7·8층, 나그바스의 예배당, 지배의 탑 정상 and 아덴 on the original pack; each boss is spawned and marked.
 const QA=preload("res://tests/qa_class_selection.gd")
 const PRESENCE=preload("res://tests/pack_presence.gd")
 const PROFILE=preload("res://tests/pack_profile.gd")
@@ -16,7 +16,7 @@ const LOOT=preload("res://scripts/loot_drop.gd")
 ## Land -> the bosses the original places there for this server.
 const EXPECTED: Dictionary={
 	22792:[17152],22802:[17162],22812:[17172],22822:[18221],22832:[18311],22842:[18371],22852:[28751],22862:[40114],22872:[50164],22882:[53703],
-	48274:[74764],47964:[71774,71784,71794,71804,71814],46411:[60963],283:[18582],284:[60643]}
+	48274:[74764],48482:[76782,76792,76802,76812,76822,76992],47223:[64613],47964:[71774,71784,71794,71804,71814],46411:[60963],283:[18582],284:[60643]}
 const ADEN: Array[int]=[714,50562]
 ## Ordinary monsters that a boss territory's label used to turn into bosses.
 const ORDINARY: Dictionary={283:18603,284:18613}
@@ -123,9 +123,13 @@ func appears(slot: Dictionary) -> String:
 	world.refresh_map_after_jump()
 	for _i: int in 30:await process_frame
 	population.set_process(false)
-	if is_instance_valid(slot.monster):
-		slot.monster.dead=true
-		slot.monster.free()
+	# One life for all places of a boss (제사장 나그바스 has five rooms).
+	for other: Dictionary in population.slots:
+		if other.region.get("boss_id")!=slot.region.get("boss_id") or not is_instance_valid(other.monster):continue
+		other.monster.dead=true
+		other.monster.free()
+		other.monster=null
+		other.remaining=INF
 	slot.monster=null
 	population.boss_director.states.clear()
 	population.boss_director.state_for(str(field.data.map_id),slot.region).ready_at=0.0
@@ -144,6 +148,23 @@ func appears(slot: Dictionary) -> String:
 	if boss.loot_source_identity.get("current_source_admitted")!=true:return "no original drops"
 	evidence["%s"%boss.source_m_npc_id]=[boss.monster_name,boss.monster_level,boss.max_hp,Vector2i(field.coordinates.to_source(boss.global_position))]
 	return ""
+
+## Every kind placed on this Land: only a slot of a boss may have boss drops and
+## a boss mark. A shown name alone never makes one (흑장로, 2026-12-23).
+func by_name(where: String) -> int:
+	var kinds: Dictionary={}
+	var wrong: Array=[]
+	for slot: Dictionary in world.field_population.slots:
+		var key: String=str(slot.region.get("source_m_key",""))
+		if not key.contains(":npc:"):continue
+		var npc: int=int(key.split(":")[2])
+		if kinds.has(npc):continue
+		kinds[npc]=true
+		var record: Dictionary=ROSTER.for_spawn_lookup(key,str(world.field_map.data.map_id)).record
+		if record.is_empty():continue
+		if LOOT.is_boss_record(record) and str(slot.region.get("mode","normal"))!="boss":wrong.append([npc,record.get("name")])
+	check(wrong.is_empty(),"%s: no ordinary kind is a boss by its name: %s"%[where,wrong])
+	return kinds.size()
 
 func first_key(npc: int) -> String:
 	for view: Dictionary in DEF.related("NpcSpawnPackNpcClassView","NpcClassID",npc):
@@ -176,16 +197,19 @@ func play() -> void:
 		if is_instance_valid(elder.monster):check(not elder.monster.is_boss and elder.monster.max_hp==553,"아덴: 흑장로 is no boss: HP %d"%elder.monster.max_hp)
 	for npc: int in [358,1882]:check(not LOOT.is_boss_record(ROSTER.record(first_key(npc))),"%d is no boss by its name"%npc)
 	check(LOOT.is_boss_record(ROSTER.record(first_key(369))),"드레이크 369 of the boss list stays one")
+	evidence["aden_kinds"]=by_name("아덴")
+	check(int(evidence.aden_kinds)>=200,"아덴: its kinds were read: %d"%evidence.aden_kinds)
 	for land: int in EXPECTED:
 		var entered: Dictionary={"ok":false,"reason":"no place"}
 		for territory: Dictionary in DEF.related("Territories","LandID",land):
 			if DEF.related("NpcSpawnPackTerritory","TerritoriesID",int(territory.ID)).is_empty():continue
 			if (int(territory.EndX)-int(territory.StartX)+1)*(int(territory.EndY)-int(territory.StartY)+1)>60000:continue
-			entered=await world.content523_enter_land_loading(land,[int(territory.StartX),int(territory.StartY),int(territory.EndX),int(territory.EndY)],world.DUNGEON523_ENTRY_WAIVE+world.MAP523_ARRIVAL_WAIVE,{"gold":world.gold})
+			entered=await world.content523_enter_land_loading(land,[int(territory.StartX),int(territory.StartY),int(territory.EndX),int(territory.EndY)],world.DUNGEON523_ENTRY_WAIVE+world.MAP523_ARRIVAL_WAIVE+["PccheckLog"],{"gold":world.gold})
 			if entered.get("ok",false):break
 		if not check(entered.get("ok",false) and int(world.orim_current_land().get("land_id",-1))==land,"Land %d entered: %s"%[land,entered.get("reason","")]):continue
 		for _i: int in 20:await process_frame
 		var bosses: Dictionary=boss_rows()
+		by_name("Land %d"%land)
 		var ids: Array=bosses.keys()
 		ids.sort()
 		check(ids==EXPECTED[land],"Land %d has the original bosses %s: %s"%[land,EXPECTED[land],ids])

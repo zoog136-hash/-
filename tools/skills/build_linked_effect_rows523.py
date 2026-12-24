@@ -23,6 +23,9 @@ FOLLOW = ("SpellClassID", "NextSpellClassID", "ToggleOnSpellClassID", "ChangeSpe
           "ActiveSpellPassiveSpellClassID", "BuffCasterMoveChaseSpellClassID")
 SELECTED = ("SelectedSpellClassID",)
 BUFF_LINKS = ("BuffClassID", "ChainBuffClassID", "SideEffectBuffClassID", "SuccessedBuffClassID", "HoldingSpellPassiveBuff")
+# Spells the rows do not link: composition nodes 563 / 443 have no rows and a
+# cast count is held by the counted spell (original_procs523*.json "rows").
+UNLINKED = {69251: (69931, 107513), 69481: (69961, 107523), 17264: (47702,)}
 MAX_DEPTH = 4
 MAX_ROWS = 3
 
@@ -99,7 +102,7 @@ def main(argv):
         root = int(bindings[skill_id]["spell_id"])
         row = spells.get(root)
         if row is None or has_sprite(row): continue
-        found = walk(root)
+        found = walk(root) or [{"spell_id": s, "row_sha256": row_sha(spells[s]), "via": ["original_procs523"]} for s in UNLINKED.get(root, ())]
         if found: result[skill_id] = {"spell_id": root, "row_sha256": bindings[skill_id]["row_sha256"], "rows": found}
     document = {"schema": 1,
                 "basis": "원본 523 스킬 행 자체에 이펙트 스프라이트 필드(Caster/Effect/EffectExplosion/Success/Fail/CriticalEffectSpriteID)가 없을 때, 원본이 그 스킬로 실행하는 연결 행(SpellBonus·버프 BuffBonus의 후속·묶음·토글·연계 주문, 주문 발동 InvokeOption)을 너비 우선으로 따라가 처음 나오는 스프라이트 있는 비테스트 행 중 이름에 같은 스킬 이름이 들어 있는 행(최대 3개, 행 SHA-256 고정)을 기록한다. 런타임은 그중 원본 이펙트를 고를 수 있는 첫 행의 원본 스프라이트만 쓴다. 습득·비용·효과·쿨타임은 바꾸지 않는다.",

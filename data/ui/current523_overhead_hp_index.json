@@ -1,0 +1,12 @@
+{
+  "manifest_bytes": 193507654,
+  "source_manifest_sha256": "121efdebdb481b6630972507aabba4ed434972795f38266ac86525495d4d2eb5",
+  "scenes": {},
+  "atlases": {},
+  "files": {
+    "UI/CommonImg/Hud_HeadBar_Hp.png": {
+      "sha256": "0099bc7457aec6f67d27ab141b03596f90a8fc271bdf85429cbacf60af3b63b4",
+      "bytes": 3293
+    }
+  }
+}

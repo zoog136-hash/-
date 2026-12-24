@@ -541,6 +541,7 @@ func _teleport_requested_impl(loading: bool) -> Dictionary:
 	var quote: Dictionary=MAP_TELEPORT.quote(world,str(area.destination_id))
 	if not quote.get("ok",false):
 		if hud.has_method("show_message"):hud.call("show_message",str(quote.get("reason","")))
+		if world.has_method("_offer_land_time"):world.call_deferred("_offer_land_time",str(quote.get("reason","")))
 		return {"ok":false,"reason":str(quote.get("reason",""))}
 	var result: Dictionary
 	if loading and world.has_method("current523_map_teleport_loading"): result = await world.call("current523_map_teleport_loading",str(area.destination_id))
