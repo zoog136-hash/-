@@ -226,22 +226,27 @@ func box_info() -> Dictionary:
 	var title: String=str(pending.get("choice_title",NATIVE_FIELDS.field(record,"source_display_name",record.get("name",""))))
 	return {"name":title,"item_class_id":int(id) if typeof(id) in [TYPE_INT,TYPE_FLOAT] else 0}
 
+## How many boxes the original window's quantity buttons may open at once.
+func maximum_openings() -> int:
+	return maxi(1,int(pending.get("quantity_offer",{}).get("maximum",1)))
+
 ## Claims the reward `entity_id` (the list's own claim); true when the box
-## was used and this dialog closes.
-func claim_entity(entity_id: int) -> bool:
-	return _commit_choice(entity_id)
+## was used and this dialog closes. `count`: boxes the original window chose;
+## 0 asks for the count of a stack.
+func claim_entity(entity_id: int, count: int=0) -> bool:
+	return _commit_choice(entity_id,count)
 
 func claim_grouped_entities() -> bool:
 	var selection: Array=selected_group_entities()
 	return selection_group_count()>1 and selection.size()==selection_group_count() and _commit_choice(selection)
 
-func _commit_choice(selection: Variant) -> bool:
+func _commit_choice(selection: Variant, count: int=0) -> bool:
 	if committing: return false
 	committing = true
 	if confirm != null: confirm.disabled = true
 	if not pending.is_empty():
 		if pending.has("quantity_offer") and selection is int:
-			var resume:=preload("res://scripts/loot/box_open_quantity.gd").prompt_selected.bind(weakref(world),pending,selection)
+			var resume:=preload("res://scripts/loot/box_open_quantity.gd").prompt_selected.bind(weakref(world),pending,selection,count)
 			tree_exited.connect(resume,CONNECT_DEFERRED|CONNECT_ONE_SHOT)
 			queue_free()
 			return true

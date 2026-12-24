@@ -42,9 +42,14 @@ func box_info() -> Dictionary:
 	if title.is_empty(): title = item_name
 	return {"name":title, "item_class_id":box_item_class_id}
 
-## Opens one box with row `entity_id`; true when it was opened (this owner
-## then closes). A refusal keeps the box and the window.
-func claim_entity(entity_id: int) -> bool:
+## How many boxes the window's quantity buttons may open at once.
+func maximum_openings() -> int:
+	return maxi(1,int(offer.get("maximum",1)))
+
+## Opens the box with row `entity_id`; true when it was opened (this owner
+## then closes). A refusal keeps the box and the window. `count`: boxes the
+## window chose; 0 asks for the count of a stack.
+func claim_entity(entity_id: int, count: int=0) -> bool:
 	if committing or is_queued_for_deletion(): return false
 	if not offer.is_empty() and not Quantity.current_offer(world,offer):
 		CashPackages.refuse(world,Quantity.STALE_BOX)
@@ -55,7 +60,7 @@ func claim_entity(entity_id: int) -> bool:
 	if chosen.is_empty(): return false
 	committing = true
 	if not offer.is_empty():
-		var resume := Quantity.prompt_selected.bind(weakref(world),offer,chosen)
+		var resume := Quantity.prompt_selected.bind(weakref(world),offer,chosen,count)
 		tree_exited.connect(resume,CONNECT_DEFERRED|CONNECT_ONE_SHOT)
 		queue_free()
 		return true

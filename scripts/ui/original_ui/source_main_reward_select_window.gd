@@ -11,9 +11,11 @@ extends "res://scripts/ui/original_ui/source_main_window_kit.gd"
 ## The quantity row's title and count line name the chosen reward: the
 ## original's own orange line (Nd_Amount/Label_Num) is the only place the
 ## chosen name is drawn (user 523.1316: no second copy above the slot row).
-## Left empty (no TWILIGHT feature): the quantity buttons (+1 / +10 / Max /
-## 직접입력 / 초기화: TWILIGHT opens one box at a time), the calculator and the
-## LuckyBag layouts.
+## Before a choice that line is the client's own "보유 수량 : N". Nd_Amount's
+## +1 / +10 / Max / 직접입력 / 초기화 set how many boxes 모두 확인 (N) opens with
+## the chosen reward; a single box shows them in their disabled look. 직접입력
+## is the shared keypad (try_open_quantity, the same Common_Calculator).
+## Left out: the LuckyBag layouts.
 const Choices=preload("res://scripts/ui/patch523_reward_choice.gd")
 const GradeFx=preload("res://scripts/ui/original_ui/source_main_card_grade_fx.gd")
 const IDENTITY=preload("res://scripts/ui/source523_item_identity.gd")
@@ -24,7 +26,11 @@ const P="Common_Reward_SelectBox_Layout/Nd_Reward_SelectBox/"
 ## Common_Slot nodes left out (badges and states no rule here sets).
 const SLOT_EXCLUDED: Array[String]=["Nd_Grace","Nd_Properties","Nd_Properties_Smelt","Nd_Lock","Nd_Wrong","Sp_Center","Sp_Left_Top","Sp_Left_Middle","Sp_Right_Top","Sp_Left_Bottom","Label_Center","Sp_Random","Sp_Choice","Sp_Infinity","Sp_Check","Img_Enchant","Sp_Pause","Btn_Probability","Btn_Detail","Nd_Collected"]
 const BLESSING={2:"축복받은 ",3:"저주받은 "}
+## Nd_Amount button -> boxes added (Max, 직접입력 and 초기화 are not steps).
+const AMOUNT_STEPS: Dictionary={"Btn_1":1,"Btn_10":10,"Btn_Max":0,"Btn_Self":0,"Btn_Reset":0}
 var chosen: int=-1
+## Boxes to open with the chosen reward.
+var count: int=1
 var _dialog: WeakRef
 var _rows: Array=[]
 ## The mounted rows' Sp_Select nodes ([player, offset] per row): a tap only
@@ -35,6 +41,7 @@ var _row_buttons: Array=[]
 var _labels: Array=[]
 var _group_count: int=0
 var _count_label: Dictionary={}
+var _ok_labels: Array=[]
 ## Full builds of the window (tests).
 var builds: int=0
 
@@ -61,6 +68,7 @@ func open(parent: Node, dialog: Object) -> Dictionary:
 	_rows=rows
 	_group_count=dialog.selection_group_count() if dialog.has_method("selection_group_count") else 0
 	chosen=-1
+	count=1
 	if dialog is Node and not (dialog as Node).tree_exiting.is_connected(close):(dialog as Node).tree_exiting.connect(close)
 	return open_window(parent)
 
@@ -88,18 +96,20 @@ func _spec() -> Dictionary:
 	for name: String in ["Common_Reward_SelectBox_LuckyBag01_Layout","Common_Reward_SelectBox_LuckyBag02_Layout"]:spec[name]={"exclude":true}
 	spec["Black_BG"]={"role":"consume"}
 	spec["Common_Reward_SelectBox_Layout/Nd_Common_Calculator"]={"exclude":true}
-	# The quantity row's buttons have no TWILIGHT feature; its title and
-	# count line name the chosen reward (TWILIGHT 근사).
-	for name: String in ["Btn_1","Btn_10","Btn_Max","Btn_Self","Btn_Reset"]:spec[P+"Nd_Amount/"+name]={"exclude":true}
+	var several: bool=_maximum()>1
+	for name: String in AMOUNT_STEPS:
+		spec[P+"Nd_Amount/"+name]={"activate":Callable(self,"_amount_tapped").bind(name),"displaystate":several}
+		spec[P+"Nd_Amount/"+name+"/Normal"]={"visible":several}
+		spec[P+"Nd_Amount/"+name+"/Disabled"]={"visible":not several}
 	var owner: Object=dialog()
 	var hint: String=owner.selection_hint() if owner!=null and owner.has_method("selection_hint") else ""
-	spec[P+"Nd_Amount/Label_SubTitle"]={"role":"source_text","text":"선택한 보상" if hint.is_empty() else hint}
+	spec[P+"Nd_Amount/Label_SubTitle"]={"role":"source_text","text":"아이템 수량 선택" if hint.is_empty() else hint}
 	var picked: bool=chosen>=0 and chosen<_rows.size()
-	spec[P+"Nd_Amount/Label_Num"]=GradeFx.name_spec(_grade_of(_rows[chosen]) if picked else {},reward_name(_rows[chosen]) if picked else "받을 보상을 고르세요")
+	spec[P+"Nd_Amount/Label_Num"]=GradeFx.name_spec(_grade_of(_rows[chosen]) if picked else {},reward_name(_rows[chosen]) if picked else "보유 수량 : %d" % _maximum())
 	for fx: String in ["Fx_Popup_LeftUp","Fx_Popup_RightBottom"]:spec[P+fx]={"exclude":true}
 	var box: Dictionary=owner.box_info() if owner!=null and owner.has_method("box_info") else {}
-	var title: String=str(box.get("name",""))
-	spec[P+"Bg/Label_Title"]={"role":"source_text","text":title if not title.is_empty() else "선택 보상"}
+	# UIStaticTextData_Korean's final text of this title (UITextData 51911).
+	spec[P+"Bg/Label_Title"]={"role":"source_text","text":"원하는 보상을 선택해 주세요."}
 	spec[P+"Bg/Label_Num"]={"role":"source_text","text":_count_text(),"visible":true} if _group_count>1 else {"visible":false}
 	_slot_spec(spec,P+"Nd_Slot/Common_Slot/")
 	spec[P+"Nd_Slot/Common_Slot/Sp_Select"]={"visible":false}
@@ -109,7 +119,7 @@ func _spec() -> Dictionary:
 	spec[P+"Btn_OK"]={"activate":Callable(self,"_confirm"),"displaystate":ready}
 	spec[P+"Btn_OK/Normal"]={"visible":ready}
 	spec[P+"Btn_OK/Disabled"]={"visible":not ready}
-	for state: String in ["Normal","Disabled"]:spec[P+"Btn_OK/%s/Label" % state]={"role":"source_text","text":"보상 받기"}
+	for state: String in ["Normal","Disabled"]:spec[P+"Btn_OK/%s/Label" % state]={"role":"source_text","text":_ok_text()}
 	spec[P+"Btn_Cancel"]={"activate":Callable(self,"_cancel")}
 	return spec
 
@@ -125,6 +135,7 @@ func _fill(root: Node2D, out: Dictionary) -> Dictionary:
 	_row_buttons=[]
 	_labels=[]
 	_count_label={}
+	_ok_labels=[]
 	var pictures: int=0
 	var owner: Object=dialog()
 	var box: Dictionary=owner.box_info() if owner!=null and owner.has_method("box_info") else {}
@@ -153,6 +164,7 @@ func _fill(root: Node2D, out: Dictionary) -> Dictionary:
 	for suffix: String in [P+"Nd_Amount/Label_Num",P+"Btn_OK",P+"Btn_OK/Normal",P+"Btn_OK/Disabled"]:
 		var found: Dictionary=_locate(root,out,suffix)
 		_labels.append([found.player,int(found.offset)] if found.get("ok",false) else [])
+	for state: String in ["Normal","Disabled"]:_ok_labels.append(_locate(root,out,P+"Btn_OK/%s/Label" % state))
 	if _group_count>1:_count_label=_locate(root,out,P+"Bg/Label_Num")
 	return {"ok":true,"rows":rows.size(),"chosen":chosen,"pictures":pictures}
 
@@ -187,6 +199,29 @@ func _count_text() -> String:
 func _ready_to_claim() -> bool:
 	return _selected_groups().size()==_group_count if _group_count>1 else chosen>=0 and chosen<_rows.size()
 
+func _maximum() -> int:
+	var owner: Object=dialog()
+	return owner.maximum_openings() if owner!=null and owner.has_method("maximum_openings") else 1
+
+func _ok_text() -> String:
+	return "모두 확인 (%d)" % count
+
+func _amount_tapped(name: String) -> Dictionary:
+	var maximum: int=_maximum()
+	if maximum<=1:return {"ok":true,"count":count}
+	if name=="Btn_Self":
+		var hud: Object=_hud.get_ref() if _hud!=null else null
+		var controller: Variant=hud.get("original_main_ui_controller") if hud!=null else null
+		if not is_instance_valid(controller) or not controller.has_method("try_open_quantity"):return _fail("source_reward_select_keypad_unavailable")
+		return controller.try_open_quantity(maximum,_set_count)
+	return _set_count(maximum if name=="Btn_Max" else 1 if name=="Btn_Reset" else count+int(AMOUNT_STEPS[name]))
+
+func _set_count(value: int) -> Dictionary:
+	count=clampi(value,1,_maximum())
+	for label: Dictionary in _ok_labels:
+		if label.get("ok",false) and is_instance_valid(label.player):label.player.set_bound_text(label.offset,_ok_text())
+	return {"ok":true,"count":count}
+
 ## Moves the selection to `chosen` in the mounted window; false when it has
 ## to be built again (not open, or a node is missing).
 func _mark_in_place() -> bool:
@@ -208,12 +243,12 @@ func _mark_in_place() -> bool:
 func _confirm() -> Dictionary:
 	var owner: Object=dialog()
 	if not _ready_to_claim():
-		_message("그룹마다 하나씩 고르세요" if _group_count>1 else "받을 보상을 고르세요")
+		_message("그룹마다 하나씩 고르세요" if _group_count>1 else "원하는 보상을 선택해 주세요.")
 		return {"ok":false}
 	if owner==null:
 		close()
 		return _fail("source_reward_select_dialog_unavailable")
-	var claimed: bool=owner.claim_grouped_entities() if _group_count>1 else bool(owner.claim_entity(int(_rows[chosen].entity_id)))
+	var claimed: bool=owner.claim_grouped_entities() if _group_count>1 else bool(owner.claim_entity(int(_rows[chosen].entity_id),count) if owner.has_method("maximum_openings") else owner.claim_entity(int(_rows[chosen].entity_id)))
 	if claimed:close()
 	return {"ok":claimed,"claimed":claimed}
 
