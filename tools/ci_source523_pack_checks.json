@@ -386,6 +386,9 @@
   "death_stat_native_items_main_test": {
    "reason": "Needs the original pack: worn 523 gear with the original KarmaDeath stat (ItemBonus BonusType 3103) is read and does not lower the wearer's own loss on a real death (same death with and without the gear), counts once per worn item, stays capped, keeps the plain-number match, shows no 손실 방어 in the original popup, and item loss stays off with the roll forced."
   },
+  "rules523_growth_main_test": {
+   "reason": "엘릭서 35개·스탯 50·스탯별 20개 한도, 45개까지의 확장(비용·확률·스탯 최댓값·한 번의 저장)과 레벨별 스탯 포인트를 원본 행과 실제 Main에서 확인하고, 예전 저장의 사용 횟수가 줄지 않는지 봅니다."
+  },
   "event_pictures523_main_test": {
    "reason": "순간이동·막기·터치·묘비·부활 등 한 번 나오는 원본 그림이 게임의 해당 사건에서 나오는지 실제 Main에서 확인"
   },
@@ -408,9 +411,6 @@
   },
   "drop_effect_shared_bank_test": {
    "reason": "Require the original drop effect of every grade to draw the same frames when its bank is shared."
-  },
-  "rules523_growth_main_test": {
-   "reason": "엘릭서 35개·스탯 50·스탯별 20개 한도, 45개까지의 확장(비용·확률·스탯 최댓값·한 번의 저장)과 레벨별 스탯 포인트를 원본 행과 실제 Main에서 확인하고, 예전 저장의 사용 횟수가 줄지 않는지 봅니다."
   },
   "rules523_drop0_main_test": {
    "timeout": 600,
