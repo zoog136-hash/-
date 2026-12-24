@@ -6216,7 +6216,7 @@ func _item_requests_map_loading(reference: String) -> bool:
 	# 에바 III 순간이동 조종 opens the remembered-location choice; only the
 	# confirmed move loads its point (symbol_travel.travel_loading).
 	if source_random_teleport_scroll(record) and (growth.travel.enabled() or growth.travel.blessed_scroll(record)): return false
-	if not effects.travel_kind(record).is_empty(): return true
+	if not effects.travel_kind(record).is_empty() or ORIGINAL_ITEM_USES.travels(record): return true
 	var kind: String = str(CONSUMABLE_RULES.definition(item_name).get("kind",""))
 	return kind == "return" or (kind == "teleport" and not growth.travel.enabled()) or REGIONAL_RETURN.claims_identity(item_name,record)
 
@@ -6392,8 +6392,11 @@ func _activate_inventory_impl(item_name: String, loading: bool, observed: Varian
 	if not dummy_reason.is_empty():hud.show_message(dummy_reason);return
 	route_started = FRAME_HITCH.detail_next("item.route_lookup", route_started)
 	if _open_primary_card_scroll(item_name, str(selected.get("id","")), selected_source):return
-	var original_use: Dictionary = ORIGINAL_ITEM_USES.try_use(self, item_name, str(selected.get("id","")), selected_source)
+	var original_use: Dictionary
+	if loading: original_use = await ORIGINAL_ITEM_USES.try_use_loading(self, item_name, str(selected.get("id","")), selected_source)
+	else: original_use = ORIGINAL_ITEM_USES.try_use(self, item_name, str(selected.get("id","")), selected_source)
 	if original_use.get("handled",false):
+		if original_use.get("silent",false): return # Its own chooser is open.
 		if observed is Dictionary: observed["used"] = original_use.get("ok",false)
 		hud.show_message(str(original_use.get("message",original_use.get("reason",""))))
 		if original_use.get("ok",false):
@@ -11497,6 +11500,7 @@ func _load_game_steps(quiet: bool, boot_frames: bool) -> void:
 	next_item_instance_id = maxi(next_item_instance_id, equipment_collections.next_safe_id())
 	for death_entry: Dictionary in death_recovery.state.records:
 		if not death_entry.item.is_empty() and str(death_entry.item.id).is_valid_int(): next_item_instance_id = maxi(next_item_instance_id,int(death_entry.item.id)+1)
+	growth96.deliver_held_medals()
 	# Pre-November items -> the original 523 item of exactly the same name
 	# (smallest ID for a shared name); unmatched ones are deleted (user
 	# decisions 2026-11-13), before the physical-record sync below.

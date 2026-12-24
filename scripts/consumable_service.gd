@@ -1033,7 +1033,8 @@ func open_owned_original_selection(item_name: String,pending: Dictionary) -> boo
 	return true
 
 func claim_owned_original_selection(original_item: Dictionary,ownership: Dictionary,selection: Variant,prior: Array=[]) -> Dictionary:
-	var result: Dictionary=preload("res://scripts/loot/box_open_quantity.gd").claim(world,original_item,ownership,selection,prior)
+	var uses: Script=preload("res://scripts/loot/original_item_uses523.gd")
+	var result: Dictionary=uses.claim_box(world,ownership,selection) if int(original_item.get("ID",0))==uses.AMULET_BOX else preload("res://scripts/loot/box_open_quantity.gd").claim(world,original_item,ownership,selection,prior)
 	if result.get("ok",false) and result.get("saved",false) and result.get("consumed")==prior.size()+1:
 		world.quest_auto.refresh_context(world);world.hud.refresh_inventory(world.inventory);world._update_hud()
 	return result

@@ -52,7 +52,7 @@ func run() -> void:
 	quit(0 if failures.is_empty() else 1)
 
 ## All parts, or only those named by `--cases=a,b`.
-const CASES := ["weights", "oracle", "potion_blessing", "priorities", "reveals", "cure", "detections", "insights", "forms", "card_scroll_renewal", "weight_scroll_overlap", "blessed_teleport", "hideout", "old_save", "land_bound", "merchant", "arrivals"]
+const CASES := ["weights", "oracle", "potion_blessing", "priorities", "reveals", "cure", "detections", "insights", "forms", "card_scroll_renewal", "weight_scroll_overlap", "blessed_teleport", "hideout", "old_save", "land_bound", "merchant", "arrivals", "medals", "chapel_amulets"]
 func cases() -> void:
 	var only: PackedStringArray = []
 	for argument: String in OS.get_cmdline_user_args():
@@ -119,6 +119,7 @@ func spawn(name: String = "검증 대상", hp: int = 2000000000) -> TwilightMons
 	actor.set_process(false)
 	actor.set_physics_process(false)
 	actor.global_position = world.player.global_position + Vector2(60, 0)
+	actor.home_position = actor.global_position
 	return actor
 
 ## The mark every PvP reader checks on an AI user.
@@ -129,8 +130,7 @@ func rival() -> TwilightMonster:
 
 ## HP `target` loses to one landed 100,000 hit with the same random numbers.
 func hit(target: TwilightMonster, state: int = 77) -> int:
-	world.rng.seed = 5
-	world.rng.state = state
+	world.rng.seed = state
 	var before: int = target.hp
 	world._deal_successful_player_hit(target, 100000, false, "melee", false, false, {}, true)
 	return before - target.hp
@@ -503,10 +503,10 @@ func land_bound() -> void:
 			var beast: TwilightMonster = spawn("알비노 디어")
 			beast.source_m_npc_id = 1
 			beast.ai["aggressive"] = false
-			beast._physics_process(0.01)
+			beast._tick_ai(0.01)
 			var calm: float = beast.aggro_remaining
 			await use_buff(236622, 1800.0, true)
-			beast._physics_process(0.01)
+			beast._tick_ai(0.01)
 			evidence["awakening powder"] = [calm, beast.aggro_remaining]
 			check(is_zero_approx(calm) and beast.aggro_remaining > 0.0, "#236622 makes the monsters attack first: %s" % [evidence["awakening powder"]])
 			var kept: int = held(236622)
@@ -517,7 +517,7 @@ func land_bound() -> void:
 			var calm_again: TwilightMonster = spawn()
 			calm_again.source_m_npc_id = 1
 			calm_again.ai["aggressive"] = false
-			calm_again._physics_process(0.01)
+			calm_again._tick_ai(0.01)
 			check(is_zero_approx(calm_again.aggro_remaining) and not buff_of(236622).is_empty(), "it runs on but does nothing in another Land (ActivateBuffByLand)")
 			calm_again.free()
 	clear_buffs()
@@ -548,3 +548,63 @@ func arrivals() -> void:
 		var before: int = held(case[0])
 		var text: String = await use(item_name(case[0]))
 		check(land_now() == case[1] and before - held(case[0]) == case[2], "#%d arrives in Land %d: %d, paid %d, %s" % [case[0], case[1], land_now(), before - held(case[0]), text])
+
+# --- 50: GrowthMotivationReward 영웅/전설/신화의 증표 ---------------------------------
+
+func medals() -> void:
+	var growth: Object = world.growth96
+	var kept: Dictionary = growth.state.duplicate(true)
+	world.level = 96
+	for id: int in [95954, 123383, 146432, 245738, 328274]:
+		var point: String = ""
+		for candidate: String in growth.source.by_point:
+			if growth.payable_rewards(candidate).any(func(rid: String) -> bool: return int(growth.source.rewards[rid].RewardClassID) == id): point = candidate; break
+		if not check(not point.is_empty(), "#%d is a level reward" % id): continue
+		growth.state = growth.fresh()
+		var amount: int = 0
+		for rid: String in growth.payable_rewards(point):
+			if int(growth.source.rewards[rid].RewardClassID) == id: amount += int(growth.source.rewards[rid].Amount)
+		var before: int = held(id)
+		var result: Dictionary = growth.execute("claim", point, int(growth.state.revision))
+		world.item_book523._index_bag()
+		var counted: int = 0
+		for entry: Dictionary in world.item_book523._bag.get(id, []): counted += int(entry.amount)
+		check(result.ok and held(id) == before + amount and counted == held(id) and not world.inventory.has(growth.source.item_key(id)), "#%d is claimed as the original item the collections count: %d, %d, %s" % [id, held(id), counted, result.message])
+		# An older save kept it under the growth key.
+		world.inventory[growth.source.item_key(id)] = amount
+		growth.deliver_held_medals() if growth.has_method("deliver_held_medals") else null
+		check(held(id) == before + amount * 2 and not world.inventory.has(growth.source.item_key(id)), "#%d held under the old key becomes the original item" % id)
+	growth.state = kept
+	world.level = 95
+
+# --- 43: SelectReward 181012, NagvasArtifact -------------------------------------------
+
+func chapel_amulets() -> void:
+	var service: Node = world.consumable_service
+	var box: String = grant(215222)
+	await home()
+	await use(box)
+	check(held(215222) == 2 and world.hud.get_meta("patch523_reward_choice", null) == null, "the box is kept outside its area")
+	if not await go(48472, [33611, 32766, 33677, 32859]): return
+	var amulets: Array[int] = [215232, 215242, 215252, 215262, 215272]
+	await use(box)
+	var dialog: Variant = world.hud.get_meta("patch523_reward_choice", null)
+	if not check(is_instance_valid(dialog) and held(215222) == 2, "the choice opens and spends nothing"): return
+	var pending: Dictionary = dialog.pending
+	check(pending.choices.map(func(row: Dictionary) -> int: return int(row.item_class_id)).all(func(id: int) -> bool: return id in amulets) and pending.choices.size() == 5, "five amulets")
+	var picked: Dictionary = pending.choices[0]
+	dialog.free()
+	world.hud.remove_meta("patch523_reward_choice")
+	var result: Dictionary = service.claim_owned_original_selection(pending.original_item, pending.ownership_request, int(picked.source_entity_id))
+	var id: int = int(picked.item_class_id)
+	check(result.get("ok", false) and held(215222) == 1 and held(id) == 1, "the chosen amulet #%d is given for one box: %s" % [id, result.get("message", result.get("reason", ""))])
+	check(not service.claim_owned_original_selection(pending.original_item, pending.ownership_request, int(picked.source_entity_id)).get("ok", true) and held(215222) == 1, "the same request cannot pay twice")
+	var text: String = await use(item_name(id))
+	var artifact: int = 0
+	for row: Dictionary in D.definition_id(str(id)).item_bonus:
+		if row.bonus_type.Name == "ActivateNagvasArtifact": artifact = int(row.bonus.BonusApplicationTargetID)
+	var room: Dictionary = SOURCE.row("Territories", int(SOURCE.row("NagvasArtifact", artifact).TeleportTerritoriesID))
+	var spot: Dictionary = world._aden_play_controller().current_source_land()
+	var cell: Array = spot.get("cell", [0, 0])
+	check(int(spot.get("land_id", -1)) == int(room.LandID) and cell[0] >= room.StartX and cell[0] <= room.EndX and cell[1] >= room.StartY and cell[1] <= room.EndY and held(id) == 1, "#%d moves to its artifact's room %s and is kept: %s, %s" % [id, room.ID, spot, text])
+	check(float(world.item_use_cooldowns.get("m523:item:%d" % id, 0.0)) == 5.0, "NagvasArtifactUseCoolTime 5 s")

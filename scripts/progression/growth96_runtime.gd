@@ -2,6 +2,12 @@ extends RefCounted
 ## Manual source rewards and item-consuming registration use the whole-save writer.
 const Source = preload("res://scripts/progression/growth96_source.gd")
 const SAVE_KEY := "growth96"
+## 영웅/전설/신화의 증표: rewards the item collections and crafts name by their
+## original ItemClass, so they are paid as that item. A growth key ("m523-growth-
+## item:<ID>") is one neither of them reads.
+const MEDALS: Array[int] = [95954, 123383, 146432, 245738, 328274]
+const SUPPLY = preload("res://scripts/loot/patch523_item_inventory.gd")
+const STACK = preload("res://scripts/loot/current523_native_stack.gd")
 var source = Source.new()
 var world
 var state: Dictionary = fresh()
@@ -197,13 +203,15 @@ func execute(action: String, id: String, expected_revision: int) -> Dictionary:
 	busy = true
 	var next: Dictionary = state.duplicate(true)
 	var inventory: Dictionary = world.inventory.duplicate(true)
+	var medals: Array = []
 	if action == "policy": next.policy = id
 	elif action == "effects_policy": next.effects_policy = id
 	elif action == "claim":
 		for rid: String in offer.ids:
 			var row: Dictionary = source.rewards[rid]
 			var key := Source.item_key(int(row.RewardClassID))
-			inventory[key] = int(inventory.get(key,0)) + int(row.Amount)
+			if int(row.RewardClassID) in MEDALS and world.has_method("_catalog_item_from_source_id"): medals.append(_medal_grant(int(row.RewardClassID),int(row.Amount)))
+			else: inventory[key] = int(inventory.get(key,0)) + int(row.Amount)
 			next.claims[rid] = {"point_id":id,"version":int(row.version),"item_id":int(row.RewardClassID),"amount":int(row.Amount)}
 			next.point_versions[id] = int(row.version)
 	elif action == "register":
@@ -214,12 +222,48 @@ func execute(action: String, id: String, expected_revision: int) -> Dictionary:
 	next.revision += 1
 	var error := validate(next)
 	if not error.is_empty(): busy = false; return fail(error)
-	var result: Error = world._save_game(true,{"growth96":next,"inventory":inventory})
+	var changes: Dictionary = {"growth96":next,"inventory":inventory}
+	if not medals.is_empty():
+		var staged: Dictionary = _stage_medals(inventory,medals)
+		if not staged.get("ok",false): busy = false; return fail(str(staged.get("error","증표 지급 확인 실패")) + " · 수령하지 않았습니다.")
+		inventory = staged.overrides.inventory
+		changes.merge({"inventory":inventory,"item_instances":staged.overrides.item_instances},true)
+	var result: Error = world._save_game(true,changes)
 	if result != OK: busy = false; return fail("저장 실패: 아이템·수령·등록·정책을 변경하지 않았습니다 (%d)." % result)
 	state = next; world.inventory = inventory
+	if changes.has("item_instances"): world.item_instances = changes.item_instances
 	_rebuild(); world._invalidate_equipment_static(); world._update_hud()
 	busy = false
 	return {"ok":true,"message":"저장 후 적용했습니다.","revision":int(state.revision)}
+
+static func _medal_grant(id: int, amount: int) -> Dictionary:
+	return {"item_class_id":id,"amount":amount,"bless_raw":1,"enchant":0}
+
+## `inventory` with the medals added as original stacks (the shared supplier).
+func _stage_medals(inventory: Dictionary, grants: Array) -> Dictionary:
+	var view = STACK.SupplierView.new()
+	view.host = world; view.inventory = inventory; view.item_instances = world.item_instances; view.gold = world.gold
+	var staged: Dictionary = SUPPLY.stage(view,grants,{"kind":"growth96_level_reward"})
+	view.free()
+	return staged
+
+## Medals an older save still keeps under their growth key become the original
+## item, one for one. Called while a save is loaded; the next save writes it.
+func deliver_held_medals() -> void:
+	if world == null or save_blocked or not source.ready: return
+	var inventory: Dictionary = world.inventory.duplicate()
+	var grants: Array = []
+	for id: int in MEDALS:
+		var key: String = Source.item_key(id)
+		var count: Variant = inventory.get(key,0)
+		if not integer(count,1,mini(1000000000,proven_reward_amount(id))): continue
+		inventory.erase(key)
+		grants.append(_medal_grant(id,int(count)))
+	if grants.is_empty(): return
+	var staged: Dictionary = _stage_medals(inventory,grants)
+	if not staged.get("ok",false): return
+	world.inventory = staged.overrides.inventory
+	world.item_instances = staged.overrides.item_instances
 
 func _rebuild() -> void:
 	totals.clear()

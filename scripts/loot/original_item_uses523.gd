@@ -51,6 +51,16 @@ const INSIGHT_STAGES := 3
 
 ## 혈맹 귀환 주문서: no local clan owns a hideout, so the original answer.
 const HIDEOUT_SCROLLS: Array[int] = [762, 19493]
+## 예배당 부적 선택 상자 (SelectReward, only used in the two 나그바스 areas) and
+## the five amulets it offers: each moves to its NagvasArtifact's room and is
+## kept (TeleportAmulet, IsActivatable) until its Life ends. The altars it also
+## wakes for a clan (ActivateNagvasArtifact) have no owner in this game, so no
+## altar is ever busy and all five choices stay open.
+const AMULET_BOX := 215222
+const AMULET_BOX_ROW := "NagvasArtifactAmuletBoxItem"
+const CHAPEL_AMULETS: Array[int] = [215232, 215242, 215252, 215262, 215272]
+const ARTIFACT_COOLDOWN := 62 # NagvasConstant NagvasArtifactUseCoolTime
+
 const NO_HIDEOUT := "아지트가 없습니다." # UIErrorTextData 661
 const WRONG_AREA := "사용할 수 없는 지역입니다." # UIErrorTextData 29264
 
@@ -78,7 +88,7 @@ static func item_id(record: Dictionary) -> int:
 	return int(record.get("source_item_class_id", 0)) if record.get("source_m_native_item") == true else 0
 
 static func handles(id: int) -> bool:
-	return id in BUFFS or FORMS.has(id) or id == CURE or DETECTIONS.has(id) or INSIGHTS.has(id) or id in HIDEOUT_SCROLLS
+	return id in BUFFS or FORMS.has(id) or id == CURE or DETECTIONS.has(id) or INSIGHTS.has(id) or id in HIDEOUT_SCROLLS or id == AMULET_BOX or id in CHAPEL_AMULETS
 
 ## {"kind", ...} of an admitted item whose own rows still say what its reader
 ## expects, else {}. Read once per item and definition pack.
@@ -106,6 +116,8 @@ static func _build(id: int) -> Dictionary:
 	var base: Dictionary = {"item_class_id":id, "can_use_when_invisible":raw.get("CanUseWhenInvisible") == true,
 		"consume_delay_ms":int(_item_value(definition, "ItemConsumeDelay")), "sprite_id":int(_item_value(definition, "ItemConsumeEffectSpriteID")),
 		"infinite":_item_value(definition, "InfiniteAmount") == 1}
+	if id == AMULET_BOX: return _amulet_box(definition, base)
+	if id in CHAPEL_AMULETS: return _amulet(definition, base)
 	if id in HIDEOUT_SCROLLS:
 		if _item_value(definition, "TeleportTypeID") != 3: return {}
 		return base.merged({"kind":"hideout"})
@@ -196,10 +208,12 @@ static func _buff_spec(id: int, definition: Dictionary) -> Dictionary:
 ## The 변신 scroll or area rule a timed buff adds to the shared buff rules.
 static func buff_problem(world: Node, spec: Dictionary) -> String:
 	if spec.has("valid_land_ids") and current_land(world) not in spec.valid_land_ids: return WRONG_AREA
-	if spec.has("use_area_class_id"):
-		var areas: Variant = STACK.EFFECTS.consume_areas([int(spec.use_area_class_id)])
-		if not areas is Array or not STACK.EFFECTS._inside(world, areas, world.player.global_position): return WRONG_AREA
+	if spec.has("use_area_class_id") and not _inside(world, int(spec.use_area_class_id)): return WRONG_AREA
 	return STACK.buff_rule_problem(world, spec)
+
+static func _inside(world: Node, area_class_id: int) -> bool:
+	var areas: Variant = STACK.EFFECTS.consume_areas([area_class_id])
+	return areas is Array and STACK.EFFECTS._inside(world, areas, world.player.global_position)
 
 static func current_land(world: Node) -> int:
 	return int(world.field_map.definition.get("source_land_id", 0)) if world.current523_aden_source_active() and world.field_map is OriginalPlayableField else 0
@@ -230,15 +244,9 @@ static func try_use(world: Node, item_name: String, uid: String, record: Diction
 	var rule: Dictionary = profile_id(id)
 	if rule.is_empty(): return {}
 	var native: Dictionary = record if item_id(record) == id else D.variant_item(D.definition_id(str(id)).get("native_record", {}), 1)
-	if STACK.busy or world.quest_service.save_blocked or not str(world.patch523_owner_state_problem).is_empty(): return _refuse("원본 소비 저장 보호 중 · 물리 수량 보존")
-	if not world._patch523_item_allowed() or world.hp <= 0 or world._option_awakening_busy(): return _refuse("현재 사용·생존 상태 조건 미충족")
-	if int(world.inventory.get(item_name, 0)) < 1: return _refuse("아이템이 없습니다")
-	if world._item_locked(item_name) or world._item_locked(item_name, uid): return _refuse("잠긴 아이템입니다")
-	var problem: String = USE.eligibility(world, native)
-	if problem.is_empty() and not rule.can_use_when_invisible and world.is_player_concealed(): problem = "원본 조건: 은신 중 사용할 수 없습니다"
-	if problem.is_empty() and float(world.item_use_cooldowns.get(cooldown_key(id), 0.0)) > 0.0: problem = "원본 아이템 재사용 대기"
-	if not problem.is_empty(): return _refuse(problem)
 	var use: Dictionary = {"id":id, "name":item_name, "uid":uid, "record":native, "rule":rule}
+	var problem: String = _common_problem(world, use)
+	if not problem.is_empty(): return _refuse(problem)
 	match str(rule.kind):
 		"hideout": return _refuse(NO_HIDEOUT + " · 주문서 보존")
 		"buff": return _use_buff(world, use)
@@ -246,7 +254,21 @@ static func try_use(world: Node, item_name: String, uid: String, record: Diction
 		"cure": return _use_cure(world, use)
 		"detection": return _use_detection(world, use)
 		"insight": return _use_insight(world, use)
+		"amulet_box": return _open_amulet_box(world, use)
+		"amulet":
+			problem = _amulet_problem(world, use)
+			return _amulet_result(world, use, world.content523_enter_land(int(rule.land_id), rule.bounds, world.MAP523_ARRIVAL_WAIVE)) if problem.is_empty() else _refuse(problem)
 	return {}
+
+static func _common_problem(world: Node, use: Dictionary) -> String:
+	if STACK.busy or world.quest_service.save_blocked or not str(world.patch523_owner_state_problem).is_empty(): return "원본 소비 저장 보호 중 · 물리 수량 보존"
+	if not world._patch523_item_allowed() or world.hp <= 0 or world._option_awakening_busy(): return "현재 사용·생존 상태 조건 미충족"
+	if int(world.inventory.get(use.name, 0)) < 1: return "아이템이 없습니다"
+	if world._item_locked(use.name) or world._item_locked(use.name, use.uid): return "잠긴 아이템입니다"
+	var problem: String = USE.eligibility(world, use.record)
+	if not problem.is_empty(): return problem
+	if not use.rule.can_use_when_invisible and world.is_player_concealed(): return "원본 조건: 은신 중 사용할 수 없습니다"
+	return "원본 아이템 재사용 대기" if float(world.item_use_cooldowns.get(cooldown_key(use.id), 0.0)) > 0.0 else ""
 
 static func cooldown_key(id: int) -> String: return "m523:item:" + str(id)
 
@@ -261,10 +283,7 @@ static func _debit(world: Node, use: Dictionary) -> Dictionary:
 		if not held.get("ok", false) or held.source_use_immediately or int(held.item_class_id) != int(use.id): return {"ok":false, "reason":"선택한 원본 보상 영수증 불일치 · 아이템 보존"}
 		return QUEST_DEBIT.stage(world, [{"physical_id":uid, "quantity":1, "expected_quantity":int(held.quantity), "expected_remaining":int(held.quantity) - 1,
 			"quest_reward_receipt":world.item_instances[uid].quest_reward_receipt.duplicate(true)}], str(SOURCE.identity().source_sha256))
-	if uid.is_empty():
-		for held_id: String in world.item_instances:
-			var entry: Dictionary = world.item_instances[held_id]
-			if entry.get("name") == item_name and entry.has(STACK.RECEIPT) and not world._item_locked(item_name, held_id): uid = held_id; break
+	if uid.is_empty(): uid = _first_stack(world, item_name)
 	if uid.is_empty(): uid = str(STACK.adopt_plain_balance(world, item_name, world._find_catalog_item_record(item_name)).get("id", ""))
 	var owned: Dictionary = STACK.proof(world, uid) if not uid.is_empty() else {}
 	if owned.is_empty() or item_id(owned.record) != int(use.id): return {"ok":false, "reason":"선택 물리 개체·잠금·소지 수량 확인 필요 · 아이템 보존"}
@@ -371,6 +390,95 @@ static func _use_detection(world: Node, use: Dictionary) -> Dictionary:
 	if int(use.rule.cast_sprite_id) > 0: world.option_awakening.combat.emit_committed_item_sprite(int(use.rule.cast_sprite_id), world.player, D.definition_id(str(use.id)).get("original_item", {}))
 	result["message"] = "%s · 숨어있는 대상 %d명 탐지" % [_named(use), found]
 	return result
+
+# --- 예배당 부적 -------------------------------------------------------------
+
+static func _amulet_box(definition: Dictionary, base: Dictionary) -> Dictionary:
+	var spec: Dictionary = PROJECTION.selectable_reward(definition).duplicate(true)
+	var area: int = int(_item_value(definition, "ConsumeTerritoryClassID"))
+	if spec.is_empty() or area <= 0 or _item_value(definition, AMULET_BOX_ROW) != 1: return {}
+	if not spec.blocked_reasons.all(func(reason: String) -> bool: return reason in ["unsupported_item_bonus:" + AMULET_BOX_ROW, "unsupported_item_bonus:ConsumeTerritoryClassID"]): return {}
+	if spec.rewards.is_empty() or not spec.rewards.all(func(reward: Dictionary) -> bool: return int(reward.item_class_id) in CHAPEL_AMULETS): return {}
+	spec["activation_status"] = "unrestricted"
+	spec["blocked_reasons"] = []
+	return base.merged({"kind":"amulet_box", "spec":spec, "area":area})
+
+static func _amulet(definition: Dictionary, base: Dictionary) -> Dictionary:
+	var artifact: Dictionary = {}
+	for row: Dictionary in definition.get("item_bonus", []):
+		if row.bonus_type.get("Name") == "ActivateNagvasArtifact": artifact = SOURCE.row("NagvasArtifact", int(row.bonus.get("BonusApplicationTargetID", 0)))
+	var room: Dictionary = SOURCE.row("Territories", int(artifact.get("TeleportTerritoriesID", 0)))
+	var area: int = int(_item_value(definition, "ConsumeTerritoryClassID"))
+	if room.is_empty() or area <= 0: return {}
+	return base.merged({"kind":"amulet", "area":area, "land_id":int(room.LandID), "bounds":[int(room.StartX), int(room.StartY), int(room.EndX), int(room.EndY)],
+		"infinite":true, "consume_delay_ms":int(SOURCE.row("NagvasConstant", ARTIFACT_COOLDOWN).get("Value", 0))}, true)
+
+static func _box_pending(world: Node, uid: String) -> Dictionary:
+	var owned: Dictionary = STACK.proof(world, uid)
+	if owned.is_empty() or item_id(owned.record) != AMULET_BOX: return _refuse("선택 물리 개체·잠금·소지 수량 확인 필요 · 아이템 보존")
+	var rule: Dictionary = profile_id(AMULET_BOX)
+	if rule.is_empty() or not _inside(world, int(rule.area)): return _refuse(WRONG_AREA + " · 상자 보존")
+	return STACK.selection_pending(world, uid, owned, owned.record, rule.spec)
+
+static func _open_amulet_box(world: Node, use: Dictionary) -> Dictionary:
+	var uid: String = use.uid if not str(use.uid).is_empty() else _first_stack(world, use.name)
+	if uid.is_empty(): uid = str(STACK.adopt_plain_balance(world, use.name, use.record).get("id", ""))
+	var pending: Dictionary = _box_pending(world, uid)
+	if not pending.get("requires_original_selection", false): return pending
+	world.consumable_service.open_owned_original_selection(use.name, pending)
+	return {"handled":true, "ok":false, "silent":true}
+
+## consumable_service.claim_owned_original_selection for this box: the choice
+## is checked again and paid with the box in the native owner's one save.
+static func claim_box(world: Node, request: Dictionary, selection: Variant) -> Dictionary:
+	var uid: String = str(request.get("physical_id", ""))
+	var pending: Dictionary = _box_pending(world, uid)
+	if not pending.get("requires_original_selection", false): return pending
+	if pending.ownership_request != request or not STACK.integer(selection): return _refuse("선택 보상 소유 증명 불일치 · 상자 보존")
+	if not world._patch523_item_allowed() or world.hp <= 0 or world._item_locked(box_name(), uid) or world._item_locked(box_name()): return _refuse("현재 사용·잠금·생존 조건 미충족 · 상자 보존")
+	var chosen: Array = STACK._match_original_choices(pending, {int(selection):true})
+	if chosen.size() != 1: return _refuse("현재 원문 직업·선택 행 ID 선택 불일치")
+	var reward: Dictionary = chosen[0]
+	reward["enchant"] = 0
+	var spec: Dictionary = profile_id(AMULET_BOX).spec
+	var generator := RandomNumberGenerator.new()
+	generator.seed = world.rng.seed
+	generator.state = world.rng.state
+	var owned: Dictionary = STACK.proof(world, uid)
+	return STACK.commit_owned_rewards(world, uid, owned, owned.record, spec, [reward], generator, {"kind":"current_original_selected_reward", "reward_id":spec.reward_id, "select_reward_id":spec.select_reward_id, "selection_entity_id":int(selection)}, {})
+
+static func box_name() -> String: return str(D.definition_id(str(AMULET_BOX)).get("native_record", {}).get("name", ""))
+
+static func _first_stack(world: Node, item_name: String) -> String:
+	for uid: String in world.item_instances:
+		var entry: Dictionary = world.item_instances[uid]
+		if entry.get("name") == item_name and entry.has(STACK.RECEIPT) and not world._item_locked(item_name, uid): return uid
+	return ""
+
+## An amulet's use moves through the map loader (world._item_requests_map_loading).
+static func travels(record: Dictionary) -> bool: return item_id(record) in CHAPEL_AMULETS
+
+static func _amulet_problem(world: Node, use: Dictionary) -> String:
+	if not _inside(world, int(use.rule.area)): return WRONG_AREA + " · 부적 보존"
+	if world.patch523_npc_spells.blocks("CannotTeleport") or world.player.is_stunned() or world.player.is_feared() or world.player.is_held() or float(world.portal_cooldown) > 0.0: return "현재 상태에서는 순간이동할 수 없습니다 · 부적 보존"
+	return ""
+
+static func _amulet_result(world: Node, use: Dictionary, moved: Dictionary) -> Dictionary:
+	if not moved.get("ok", false): return _refuse(str(moved.get("reason", "이동 실패")) + " · 부적 보존")
+	var result: Dictionary = _commit(world, use, {})
+	if result.ok: result["message"] = "%s · 이동했습니다" % _named(use)
+	return result
+
+## try_use for an amulet behind the loading cover.
+static func try_use_loading(world: Node, item_name: String, uid: String, record: Dictionary) -> Dictionary:
+	if not travels(record): return try_use(world, item_name, uid, record)
+	var rule: Dictionary = profile(record)
+	var use: Dictionary = {"id":item_id(record), "name":item_name, "uid":uid, "record":record, "rule":rule}
+	if rule.is_empty(): return {}
+	var problem: String = _common_problem(world, use)
+	if problem.is_empty(): problem = _amulet_problem(world, use)
+	if not problem.is_empty(): return _refuse(problem)
+	return _amulet_result(world, use, await world.content523_enter_land_loading(int(rule.land_id), rule.bounds, world.MAP523_ARRIVAL_WAIVE, {"gold":world.gold}))
 
 # --- 선각자의 깨달음 (permanent) ---------------------------------------------
 
