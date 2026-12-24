@@ -211,6 +211,14 @@ func dash_reset() -> void:
 			check(skills.stages.has(FLASH) == (not second), "the second dash follows the first one")
 			if player and second: check(use(FLASH, spawn(Vector2(150, 0))), "and 플래시 is ready again: %s" % said())
 	check(read_value(69801, "NextSpellByPCKill") == 107973 and read_value(70841, "NextSpellByPCKill") == 107973 and read_value(69851, "NextSpellByPCKill") == 107973 and read_value(69431, "SpellCastGroupClear") == int(SOURCE.row("SpellClass", 69381).CastGroupID), "players only, by the rows")
+	# The blow of the last lightning mark is not the dash's own.
+	arrange("뇌신", "창", [FLASH, MYSTIC, MARK])
+	var marked: TwilightMonster = user(Vector2(60, 0))
+	marked.hp = 1
+	world.skill_cooldowns["플래시"] = 5.0
+	for i: int in 9:
+		if not marked.dead: skills.attack_forms.landed(skill(FLASH), marked)
+	check(marked.dead and reuse(FLASH) > 0.0, "killed by the mark: no reset")
 	# The plain 플래시 has no such row.
 	arrange("뇌신", "창", [FLASH])
 	var last: TwilightMonster = user(Vector2(100, 0))
@@ -349,7 +357,13 @@ func quick_slot() -> void:
 	var pull: Callable = func(action: String) -> void:
 		world.hud.message_label.text = ""
 		world.hud.quickslot_edit_requested.emit(action, 0, -1)
-	pull.call("auto_off")
+	# The first switch by the finger itself.
+	var touch: Node = world.hud.pointer_transfer
+	var before: Dictionary = touch.source
+	touch.source = {"from":"quick", "slot":0, "visible":0, "entry":world.quickslots[0].duplicate(true)}
+	check(touch._quick_pull(Vector2(0, -200)), "the slot is pulled up")
+	touch.source = before
+	touch.mode = ""
 	check(bool(skills.toggles.get(SONIC, false)) and said() == "소닉 블레이드 ON", "pulled up: %s" % said())
 	check(world.effective_quickslots()[0].get("form_on", false) and int(world.inventory["에테르 결정체"]) == crystals and world.skill_cooldowns.is_empty() and world.mp == 1000, "it shows ON and cost nothing")
 	pull.call("auto_on")

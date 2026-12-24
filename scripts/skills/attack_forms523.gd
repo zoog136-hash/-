@@ -115,8 +115,10 @@ func refuses(skill: Dictionary) -> bool:
 ## True: the move itself succeeded, whatever its silence did.
 func landed(skill: Dictionary, target: TwilightMonster) -> bool:
 	if _dashes(str(skill.id)).is_empty(): return false
+	# Only the dash's own hits have the row, not the blow of the last mark.
+	var killed: bool = is_instance_valid(target) and target.dead
 	service.original_procs.on_dash(skill, target)
-	if is_instance_valid(target) and target.dead and bool(target.get_meta("is_player_combatant", false)):
+	if killed and bool(target.get_meta("is_player_combatant", false)):
 		service.world.skill_cooldowns.erase(str(skill.name))
 		service.event_counts["flash_reset"] = int(service.event_counts.get("flash_reset", 0)) + 1
 	return true
