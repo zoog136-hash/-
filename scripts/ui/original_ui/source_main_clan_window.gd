@@ -9,12 +9,15 @@ extends RefCounted
 ## Left inert or hidden (online only or no rule, docs/clan523_missing_rules.md):
 ## 추천 혈맹 / 랭킹 / 경매 / 대여 / 퀘스트 / 병기 / 컬렉션 / 분배 tabs,
 ## 소개글 · 가입 설정 · 암호, 랭킹 · 아지트 · 공지 · 출석,
-## 기억 / 채팅 / 알림 / 관계 요청 / 가입 설정 / 해산 / 보스 알림 / 연합 / 개인 퀘스트,
+## 기억 / 채팅 / 알림 / 관계 요청 / 가입 설정 / 해산 / 보스 알림 / 연합 / 개인 퀘스트
+## (혈맹 관리 stays on the full menu; 적대 · 동맹 are source_clan_relation),
 ## the donation ranking, event notices and remaining-time texts.
 const NamedTree=preload("res://scripts/ui/original_ui/source_main_named_tree.gd")
 const NativeIcons=preload("res://scripts/ui/original_ui/source_native_icon_scenes.gd")
 const SourceImages=preload("res://scripts/ui/source523_image_assets.gd")
 const Clan=preload("res://scripts/clan523/clan523.gd")
+const Review=preload("res://scripts/ui/original_ui/source_main_awakening_review.gd")
+const SOURCE=preload("res://scripts/resources/current523_definition_rows.gd")
 const ALL="UI/Clan/Clan_All.csb"
 const TAB_BUTTON="UI/Clan/Clan_All_Tap_Btn.csb"
 const FOUNDATION="UI/Clan/Clan_Tab_Foundation.csb"
@@ -29,7 +32,7 @@ const LAYOUT_POSITION=Vector2(600.0,-337.5)
 const OTHER: Array[String]=["Clan_Tab_Auction","Clan_Tab_Foundation_Message","Clan_Tab_List","Clan_Tab_Request_List","Clan_Tab_Join_Request","Clan_Tab_Join_Rank","Clan_Tab_Join_Member","Clan_Tab_Join_Weapon","Clan_Tab_Distribution","Clan_Tab_Rental","Clan_Tab_Rental_Withdraw","Clan_Tab_Quest","Clan_Tab_Collection",
 	"Clan_Popup_Symbol","Clan_Popup_Join_Appoint","Clan_Popup_Join","Clan_Popup_Join_Reward","Clan_Popup_Chat","Clan_Popup_Join_Report","Clan_Popup_Rank_Score","Clan_Popup_Memory","Clan_Popup_Relation_Request","Clan_Popup_Relation_Share","Nd_SiegePoint"]
 const TAB_PANELS: Array[String]=["Panel_List","Panel_Request","Panel_Request_Join","Panel_Foundation","Panel_Distribution","Panel_ClanInfo","Panel_Party","Panel_Rank","Panel_Auction","Panel_Rental","Panel_Quest","Panel_Weapon","Panel_Collection"]
-const INFO_OFFLINE: Array[String]=["Nd_Relation","Nd_Attendance","Nd_Info/Nd_Notice","Nd_Overview","Nd_Info/Btn_Quest","Nd_Info/Nd_Info/Btn_Set","Btn_Clan_Memory","Btn_Clan_Chat","Btn_Clan_Notice","Btn_Clan_Relation_Request","Btn_Clan_Out","Btn_Clan_BossAlarm","Clan_Popup_Join_Attendance","Clan_Popup_Input_Notice"]
+const INFO_OFFLINE: Array[String]=["Btn_Clan_Set","Nd_Attendance","Nd_Info/Nd_Notice","Nd_Overview","Nd_Info/Btn_Quest","Nd_Info/Nd_Info/Btn_Set","Btn_Clan_Memory","Btn_Clan_Chat","Btn_Clan_Notice","Btn_Clan_Relation_Request","Btn_Clan_Out","Btn_Clan_BossAlarm","Clan_Popup_Join_Attendance","Clan_Popup_Input_Notice"]
 ## Clan_List_Join_Donate_* reward lines by the reward they show.
 const REWARD_NODES: Dictionary={"ClanExperience":"Nd_Exp","Einasad":"Nd_BlessPoint","명예 코인":"Nd_Coin","기사단의 증표":"Nd_PledgeCoin","기사단의 기부 증서":"Nd_PledgeScroll"}
 ## Clan_Slot_Join_Donate_Point clips "Off" (0-3) and "Complete" (135-138).
@@ -49,6 +52,7 @@ var _last_out: Dictionary={}
 var _popup_opacity: Dictionary={}
 var last_result: Dictionary={}
 var roster=preload("res://scripts/ui/original_ui/source_clan_roster.gd").new()
+var relation=preload("res://scripts/ui/original_ui/source_clan_relation.gd").new()
 var _weekly: WeeklyScroll=WeeklyScroll.new()
 
 ## The 주간 기부 보상 list's drag scroll. Rows wholly outside the list are
@@ -136,6 +140,7 @@ func refresh() -> Dictionary:
 
 func close() -> void:
 	roster.reset()
+	relation.reset()
 	var previous: Node2D=_scene
 	_scene=null
 	_release_name_field()
@@ -183,12 +188,19 @@ func _stage() -> Dictionary:
 	var tab: Dictionary=_fill_tab(next,out,joined)
 	if tab.get("ok",false) and not roster.section.is_empty():
 		tab=roster.mount(self,next,WeeklyScroll.new())
+	elif tab.get("ok",false) and joined and relation.available(_pack):
+		var side: Dictionary=NamedTree.locate(next,out,"Clan_Tab_Join_Info/Nd_Relation")
+		tab=relation.mount(self,side.player.source_nodes[side.offset]) if side.get("ok",false) else side
 	if tab.get("ok",false) and _donate_open:
 		tab=_fill_donate(next,out,world,data)
 		# The popup's ProjectNode previews it at alpha 0; the popup opens in
 		# its own authored root opacity.
 		if tab.get("ok",false):
 			var popup: Variant=NamedTree.locate(next,out,"Clan_Popup_Join_Donate/Text_Title")
+			# Tab panels and texts under it carry an authored order of their
+			# own (up to 7) and shone through its shade.
+			var layer: Dictionary=NamedTree.locate(next,out,"Clan_Popup_Join_Donate")
+			if layer.get("ok",false):layer.player.source_nodes[layer.offset].z_index=20
 			if popup.get("ok",false) and popup.player.has_method("activate_authored_component_opacity"):_popup_opacity=popup.player.activate_authored_component_opacity()
 	if not tab.get("ok",false):
 		next.free()
@@ -228,7 +240,8 @@ func _frame_spec(joined: bool) -> Dictionary:
 func _foundation_spec(snap: Dictionary) -> Dictionary:
 	var spec: Dictionary={}
 	var p: String="Clan_Tab_Foundation/"
-	for name: String in ["Nd_Overview","Nd_Symbol","Nd_Join","Nd_Password"]:spec[p+name]={"exclude":true}
+	# Img_Line_1..3 part the rows of the settings left out.
+	for name: String in ["Nd_Overview","Nd_Symbol","Nd_Join","Nd_Password","Img_Line_1","Img_Line_2","Img_Line_3"]:spec[p+name]={"exclude":true}
 	spec[p+"Nd_ClanName/Text_Help"]={"visible":false}
 	spec[p+"Nd_ClanName/Nd_TextField/TextField_Name_Input"]={"role":"source_text_field","editor":_editor()}
 	var quote: Dictionary=snap.get("create",{})
@@ -236,7 +249,8 @@ func _foundation_spec(snap: Dictionary) -> Dictionary:
 	spec[p+"Btn_Foundation"]={"activate":Callable(self,"_create_requested"),"displaystate":can}
 	spec[p+"Btn_Foundation/Normal"]={"visible":can}
 	spec[p+"Btn_Foundation/Disabled"]={"visible":not can}
-	spec[p+"Nd_TitleBar/Label"]={"role":"source_text","text":"혈맹 이름 입력 · 창설 비용 아데나 %s" % _number(int(quote.get("fee",0))) if can else str(quote.get("reason",""))}
+	# The authored guide line; the fee is named by the confirmation.
+	if not can:spec[p+"Nd_TitleBar/Label"]={"role":"source_text","text":str(quote.get("reason",""))}
 	return spec
 
 ## 혈맹 정보: the existing snapshot's name, level, experience and buff.
@@ -254,9 +268,15 @@ func _info_spec(world: Node, data: Dictionary, snap: Dictionary) -> Dictionary:
 	spec[info+"Text_Leader_1"]={"role":"source_text","text":_leader(world)}
 	var service: Object=world.get("ai_users")
 	var count: int=service.society().member_count() if service!=null else 1
-	spec[info+"Text_Member_1"]={"role":"source_text","text":str(count)}
-	spec[p+"Btn_Clan_Set"]={"visible":true,"activate":_manage.bind("all")}
-	spec[p+"Btn_Clan_Alliance"]={"visible":true,"activate":_manage.bind("diplomacy")}
+	var limit: int=int(service.society().rules().get("policies",{}).get("MaxMemberCount",0)) if service!=null else 0
+	spec[info+"Text_Member_1"]={"role":"source_text","text":"%d/%d" % [count,limit] if limit>0 else str(count)}
+	if relation.available(_pack):
+		spec[p+"Btn_Clan_Alliance"]={"exclude":true}
+		spec.merge(relation.tab_spec(self,p+"Nd_Relation/"),true)
+	else:
+		spec[p+"Nd_Relation"]={"exclude":true}
+		spec[p+"Btn_Clan_Alliance"]={"visible":true,"activate":_manage.bind("diplomacy")}
+		spec[p+"Btn_Clan_Alliance/Sprite_New"]={"visible":false}
 	for name: String in ["Text_Rank_0","Text_Rank_1","Text_Agit_0","Text_Agit_1","Text_Agit_1_0","Text_Raid_0","Text_Raid_1","Text_Raid_Time","Text_Raid_Title","Text_Raid_Distribution"]:spec[info+name]={"visible":false}
 	if service!=null and not service.raid.active().is_empty():
 		var raid: Dictionary=preload("res://scripts/clan523/clan523_raid.gd").raid_row(int(service.raid.active().get("id",0)))
@@ -433,6 +453,7 @@ func _fill_donate(root: Node2D, out: Dictionary, world: Node, data: Dictionary) 
 		spec["Panel/Clan_Slot_Item/Sp_IconSample"]={"role":"source_asset_slot","visible":false}
 		spec["Panel/Clan_Slot_Item/Text_Amount"]={"role":"source_text","text":_number(int(row.amount)),"visible":int(row.amount)>1}
 		spec["Panel/Clan_Slot_Item/Nd_Disabled"]={"visible":not reached}
+		if str(row.kind)=="Item" and int(row.class_id)>0:spec["Clan_Slot_Item/Button_Tooltip"]={"activate":_item_info.bind(int(row.class_id))}
 		spec["Panel/Clan_Slot_Item/Nd_Lock"]={"visible":false}
 		spec["Panel/Clan_Slot_Item/Nd_Complete"]={"visible":claimed}
 		spec["Panel/Clan_Slot_Point/Nd_Progress/Sp_Bonus"]={"visible":bool(row.get("bonus",false))}
@@ -532,8 +553,36 @@ func _notify(result: Dictionary) -> Dictionary:
 func _create_requested() -> Dictionary:
 	var world: Node=_world.get_ref() if _world!=null else null
 	if world==null:return _fail("source_clan_window_host_unavailable")
-	var name: String=_name_editor.text if is_instance_valid(_name_editor) else ""
-	return _notify(world.clan523.create(world,name))
+	var name: String=(_name_editor.text if is_instance_valid(_name_editor) else "").strip_edges()
+	if name.is_empty():return _refuse(original_text(1771,"이름을 입력해주세요.","UIErrorTextData_Korean"))
+	if name.length()>Clan.NAME_MAX:return _refuse(original_text(2311,"유효하지 않은 혈맹 이름 길이입니다.","UIErrorTextData_Korean"))
+	var quote: Dictionary=world.clan523.create_quote(world)
+	if not quote.get("ok",false):return _refuse(str(quote.get("reason","")))
+	Review.request(_hud.get_ref(),"혈맹 창설","%s\n%s · 창설 비용 %s 아데나" % [original_text(243,"혈맹을 창설 하겠습니까?"),name,_number(int(quote.fee))],"창설",_create.bind(name))
+	return {"ok":true,"review":"create"}
+
+func _create(_count: int, name: String) -> void:
+	var world: Node=_world.get_ref() if _world!=null else null
+	if world==null or not is_open():return
+	var result: Dictionary=world.clan523.create(world,name)
+	if result.get("ok",false):result["reason"]=_leader(world)+original_text(18841,"님께서 혈맹을 창설하셨습니다.")
+	_notify(result)
+
+func _refuse(reason: String) -> Dictionary:
+	_say(reason)
+	return {"ok":false,"reason":reason}
+
+func _say(text: String) -> void:
+	var hud: Node=_hud.get_ref() if _hud!=null else null
+	if hud!=null and hud.has_method("show_message") and not text.is_empty():hud.call("show_message",text)
+
+## An original text row, or the same words when the tables are not installed.
+static func original_text(id: int, fallback: String, table: String="UITextData_Korean") -> String:
+	var text: String=str(SOURCE.row(table,id).get("Description","")).replace("\\n","\n").strip_edges()
+	return text if not text.is_empty() else fallback
+
+func _item_info(item_class_id: int) -> Dictionary:
+	return preload("res://scripts/ui/original_ui/source_reward_item_info.gd").toggle(_hud.get_ref(),item_class_id)
 
 func set_name_text(value: String) -> void:
 	_editor().text=value
@@ -550,7 +599,35 @@ func _close_donate() -> Dictionary:
 func _donate_requested(donate_id: int) -> Dictionary:
 	var world: Node=_world.get_ref() if _world!=null else null
 	if world==null:return _fail("source_clan_window_host_unavailable")
-	return _notify(world.clan523.donate(world,donate_id))
+	var quote: Dictionary=world.clan523.donate_quote(world,donate_id)
+	if not quote.get("ok",false):return _refuse(str(quote.get("reason","")))
+	Review.request(_hud.get_ref(),"혈맹 기부","%s\n%s · %s %s" % [original_text(18432,"혈맹 기부를 진행하시겠습니까?"),str(quote.entry.name),_number(int(quote.amount)),str(quote.wallet)],"기부",_donate.bind(donate_id))
+	return {"ok":true,"review":"donate"}
+
+func _donate(_count: int, donate_id: int) -> void:
+	var world: Node=_world.get_ref() if _world!=null else null
+	if world==null or not donate_is_open():return
+	var quote: Dictionary=world.clan523.donate_quote(world,donate_id)
+	var before: int=world.clan523.level()
+	var result: Dictionary=world.clan523.donate(world,donate_id)
+	if result.get("ok",false):
+		result["reason"]=donated_text(quote,result)
+		if int(result.level)>before:result.reason+="\n"+original_text(14951,"혈맹 레벨이 상승했습니다.")
+	_notify(result)
+
+## The sentence of UITextData 17772 / 18912 with what was really granted.
+static func donated_text(quote: Dictionary, result: Dictionary) -> String:
+	var parts: PackedStringArray=["혈맹 경험치 %sEXP" % _number(int(result.experience_added))]
+	for reward: String in result.granted:
+		var at: int=reward.rfind(" ")
+		var name: String=reward.left(at)
+		parts.append("아인하사드의 축복 %s" % _number(int(reward.substr(at+1))) if name=="아인하사드 축복" else "%s %s개" % [name,_number(int(reward.substr(at+1)))])
+	parts.append("주간 기부 포인트 %s점" % _number(int(result.points_added)))
+	var text: String="%s %s를 기부하고 %s을 획득했습니다." % [_number(int(quote.amount)),str(quote.wallet),", ".join(parts)]
+	# A reward the game has no owner for is named as not given.
+	var missing: PackedStringArray=[]
+	for reward: String in result.withheld:missing.append(reward.get_slice(" (",0))
+	return text if missing.is_empty() else text+"\n받지 못한 보상 : "+", ".join(missing)
 
 func _weekly_requested(row_id: int) -> Dictionary:
 	var world: Node=_world.get_ref() if _world!=null else null

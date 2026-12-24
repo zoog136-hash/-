@@ -187,7 +187,7 @@ func _slot_pressed(id: int) -> Dictionary:
 	var option: Dictionary=Emblems.definition().get("by_id",{}).get(id,{})
 	if option.is_empty():return _fail("source_emblem_unknown")
 	if not Emblems.option_selectable(_world.get_ref() if _world!=null else null,option):
-		var reason: String="혈맹 레벨 %d에 열리는 문장입니다 · 현재 %d" % [int(option.open_grade),Emblems.grade_for(_world.get_ref() if _world!=null else null)] if option.type=="Predefined" else "혈맹 전용 문장(%s)입니다 · 로컬 선택 불가" % str(option.type)
+		var reason: String="혈맹 레벨 %d에 열리는 문장입니다 · 현재 %d" % [int(option.open_grade),Emblems.grade_for(_world.get_ref() if _world!=null else null)] if option.type=="Predefined" else "선택할 수 없는 문장입니다"
 		_message(reason)
 		return {"ok":false,"locked":true,"reason":reason}
 	_selected=id

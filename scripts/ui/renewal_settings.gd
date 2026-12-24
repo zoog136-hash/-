@@ -43,13 +43,18 @@ func configure(controller: Node) -> void:
 	scroller.add_child(stack)
 	stack.add_child(UI.section("환경 설정",17))
 	stack.add_child(UI.section("게임 화면 · 오디오 · 저장",12))
+	var developer: bool = preload("res://scripts/boot/build_flags.gd").developer_ui()
 	var source_pack: Node = (Engine.get_main_loop() as SceneTree).root.get_node_or_null("Source523Pack")
 	if source_pack != null:
 		# Always shown: the player sees whether the pack and each add-on are
 		# connected, and can (re)install from here even when connection failed.
 		if source_pack.has_method("status_lines"):
-			var pack_state := UI.label("\n".join(source_pack.call("status_lines")), 15)
+			var lines: PackedStringArray = source_pack.call("status_lines")
+			# A phone player needs a line only for what is missing.
+			if not developer and source_pack.has_method("problem_lines"): lines = source_pack.call("problem_lines", lines)
+			var pack_state := UI.label("\n".join(lines), 15)
 			pack_state.name = "SourcePackStatus"
+			pack_state.visible = not lines.is_empty()
 			pack_state.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 			stack.add_child(pack_state)
 	# Monster spawning state of this running game, for a device screenshot:
@@ -81,7 +86,7 @@ func configure(controller: Node) -> void:
 		cooked_toggle.toggled.connect(func(on: bool) -> void: COOKED_STORE.set_setting_enabled(on))
 		# The phone game pack needs the cooked actors (no original fallback
 		# for cooked sprites): no off switch there.
-		cooked_toggle.visible = not COOKED_STORE.phone_required
+		cooked_toggle.visible = developer and not COOKED_STORE.phone_required
 		stack.add_child(cooked_toggle)
 	stack.add_child(HSeparator.new())
 	stack.add_child(UI.label("오디오",18,UI.GOLD))
@@ -212,10 +217,10 @@ func configure(controller: Node) -> void:
 	# settings must not decode original images, list installed SP2 files,
 	# create file pickers/installers or read large original tables (Android
 	# closed the app while settings was being built, 2026-11-13).
-	stack.add_child(UI.label("세부 설정 · 누르면 열림",18,UI.GOLD))
 	# TWILIGHT rule switches, original-table installers and presentation
-	# previews are developer tools (user 2026-12-10 "개발화면 다 정리해").
-	var developer: bool = preload("res://scripts/boot/build_flags.gd").developer_ui()
+	# previews are developer tools (user 2026-12-10 "개발화면 다 정리해"): a
+	# phone build has nothing to unfold here, so no heading either.
+	if developer: stack.add_child(UI.label("세부 설정 · 누르면 열림",18,UI.GOLD))
 	if developer: _lazy_section(stack,"drops","아이템·몬스터 드랍","",func(body: VBoxContainer) -> void:
 		body.add_child(preload("res://scripts/ui/patch523_drop_settings.gd").new()))
 	if developer: _lazy_section(stack,"skills523","복합 회복·스킬 전환","",func(body: VBoxContainer) -> void:
@@ -238,7 +243,7 @@ func configure(controller: Node) -> void:
 			var aden_review := preload("res://scripts/ui/current523_aden_review_settings.gd").new()
 			inner.add_child(aden_review)
 			aden_review.configure(hud.get_parent())))
-	stack.add_child(HSeparator.new())
+	if developer: stack.add_child(HSeparator.new())
 	stack.add_child(UI.label("게임 데이터",18,UI.GOLD))
 	var actions := HBoxContainer.new()
 	stack.add_child(actions)
@@ -264,7 +269,7 @@ func _add_ai_user_toggles(stack: VBoxContainer) -> void:
 	stack.add_child(enabled)
 	var bodies := CheckButton.new()
 	bodies.name = "AiUsersOriginalBodies"
-	bodies.text = "AI 유저 원본 외형 · 끄면 가벼운 도형"
+	bodies.text = "AI 유저 캐릭터 외형 · 끄면 가벼운 도형"
 	bodies.set_pressed_no_signal(service.original_bodies_enabled())
 	bodies.disabled = not service.enabled()
 	stack.add_child(bodies)
