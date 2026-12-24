@@ -157,10 +157,10 @@ func _grades_and_slots() -> void:
 		check(int(WINDOW.CARD_NODES[member].sample) in external.get(member,[]),"card picture node declared external: "+member)
 		check(member in WINDOW.GRADE_MEMBERS.values(),"prefab is used by a grade: "+member)
 	check(WINDOW.SAMPLE in external.get(WINDOW.DETAIL,[]),"detail illustration node declared external")
-	# Transcend frames (Transcend.csb) are 508-only; only the detail view's own
-	# 성급 강화 button (Btn_Transcend) mounts, for a star-enchant card.
+	# Transcend frames (Transcend.csb) are 508-only, and the detail view's own
+	# 성급 강화 button (Btn_Transcend, 14884) stays hidden by the user's decision.
 	var source: String=FileAccess.get_file_as_string("res://scripts/ui/original_ui/source_main_change_window.gd")
-	check(not source.contains("Transcend.csb") and WINDOW.TRANSCEND==14884 and not WINDOW.TRANSCEND_PARTS.has(14944),"no transcend frame is mounted; the 성급 강화 button leaves its particle out")
+	check(not source.contains("Transcend.csb") and not source.contains("14884"),"no transcend frame and no 성급 강화 button is mounted")
 
 func _fails_closed() -> void:
 	var window=WINDOW.new()
@@ -430,6 +430,15 @@ func _real_pack(pack_dir: String) -> void:
 	check(opened.get("handled",false) and not str(window._selected).is_empty(), "selected transformation is present before opening collections")
 	check(_tap_button(window,WINDOW.COLLECTION_OFF,window._scene).get("existing_collection",false)
 		and hud.collections == [["성물",""],["변신",""]], "the authored transformation collection tab opens without an implicit member filter")
+	opened=window.open(parent,"변신")
+	var chosen: String=str(window._selected)
+	check(_tap_button(window,WINDOW.COLLECTION_BUTTON).get("focus","")==chosen and hud.collections[-1]==["변신",chosen],"컬렉션 보기 of a card opens the collections it is in: "+str(hud.collections))
+	opened=window.open(parent,"변신")
+	hud.card_collection_state.owned["변신"].erase(chosen)
+	window._stage()
+	check(window._detail._bindings[WINDOW.APPLY].get("displaystate")==false,"즉시 변신 is unlit for a card that is not owned")
+	check(window._apply_selected().get("code","")=="change_card_not_owned","and pressing it asks for no equip")
+	hud.card_collection_state.owned["변신"][chosen]=true
 	var original: Dictionary=SOURCE_CARDS.cards().get("catalog",{})
 	if not original.is_empty():
 		for example: Array in [["마법인형",13763,6],["성물",21518,5]]:
