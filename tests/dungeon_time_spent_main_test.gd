@@ -149,7 +149,7 @@ func card_text(window: RefCounted,index: int) -> Array:
 	var words: Array=[]
 	if check(built.get("ok",false),"the card is built: "+str(built.get("reason",""))):
 		for node: Node in built.scene.find_children("*","",true,false):
-			var label: Variant=node.get_meta("source_text",null)
+			var label: Variant=node.get_meta("source_text") if node.has_meta("source_text") else null
 			if label is Node:words.append(str(label.original_options.get("text","")))
 	content.queue_free()
 	return words

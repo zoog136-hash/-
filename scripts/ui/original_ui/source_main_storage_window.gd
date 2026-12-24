@@ -16,6 +16,7 @@ extends RefCounted
 ## Left out (no rule here): the 1 / 10 / 100 / 직접 입력
 ## batch buttons, 자동 보관 and its settings, the cart (weight / cost), list
 ## mode, 이동 / 정렬, help, tooltips and every effect layer.
+const HELD_TRADE=preload("res://scripts/quests/quest_held_trade523.gd")
 const NamedTree=preload("res://scripts/ui/original_ui/source_main_named_tree.gd")
 const SourceImages=preload("res://scripts/ui/source523_image_assets.gd")
 const NativeIcons=preload("res://scripts/ui/original_ui/source_native_icon_scenes.gd")
@@ -26,7 +27,7 @@ const BAG="UI/Storage/Storage_Inventory.csb"
 const STORE="UI/Storage/Storage_AccountInvGridMode.csb"
 const SET="UI/FloatingUi/Inventory_Slot_Set.csb"
 const SLOT="UI/CommonUi/Common_Slot.csb"
-const MEMBER_SCOPES={SLOT:[15728,15316,15012,9004,6880]}
+const MEMBER_SCOPES={SLOT:[15728,15316,15012,9004,8328,6880]}
 const REQUIRED: Array[String]=[ROOT,BAG,STORE,SET,SLOT]
 ## Storage_All_Layout in StorageScene (600, 337.5).
 const LAYOUT_POSITION=Vector2(600.0,-337.5)
@@ -294,6 +295,8 @@ func _row_spec(side: String, line: int, prefix: String) -> Dictionary:
 		var row: Dictionary=listing[at] if at<listing.size() else {}
 		spec[key+"Sp_IconSample"]={"role":"source_asset_slot","visible":false}
 		spec[key+"Sp_Select"]={"visible":false}
+		# Icn_Slot_Equip.png, the bag's own worn mark (source_main_inventory_markers).
+		spec[key+"Sp_Left_Top"]={"visible":bool(row.get("worn",false))}
 		var text: String=amount_text(row) if not row.is_empty() else ""
 		spec[key+"Text_Amount"]={"role":"source_text","text":text,"visible":not text.is_empty()}
 		spec[key+"Btn"]={"activate":Callable(self,"_slot_pressed").bind(side,at)}
@@ -377,7 +380,8 @@ func _set_tab(side: String, tab_name: String) -> Dictionary:
 const WITHDRAW_ROWS: int=40
 func _batch_requested(side: String) -> Dictionary:
 	var rows_in_tab: Array=_rows.get(side,[])
-	var listing: Array=rows_in_tab.slice(0,WITHDRAW_ROWS,1,true) if side=="store" else rows_in_tab.duplicate(true)
+	# Worn gear is shown but stays on the character.
+	var listing: Array=rows_in_tab.slice(0,WITHDRAW_ROWS,1,true) if side=="store" else rows_in_tab.filter(func(row: Dictionary) -> bool:return not row.get("worn",false) or str(row.get("instance_id","")).is_empty()).duplicate(true)
 	var hud: Node=_hud.get_ref() if _hud!=null else null
 	if hud==null:return _fail("source_storage_window_host_unavailable")
 	if listing.is_empty():
@@ -413,14 +417,13 @@ func move_all(side: String, listing: Array) -> Dictionary:
 		var id: String=str(row.get("instance_id",""))
 		var held_ids: Array=row.get("ids",[]) if row.get("quest_stack",false) else []
 		var held_index: int=0
-		var limit: int=clampi(int(row.get("cap",99)),1,99)
 		var left: int=int(row.get("count",1))
 		while left>0 and stopped.is_empty():
 			if not held_ids.is_empty():
 				while held_index<held_ids.size() and not world.item_instances.has(held_ids[held_index]):held_index+=1
 				if held_index>=held_ids.size():stopped=item;break
 				id=str(held_ids[held_index])
-			var amount: int=mini(limit,left)
+			var amount: int=left if held_ids.is_empty() else mini(left,int(HELD_TRADE.quote(world,item,id,1,side=="bag").get("maximum",left)))
 			var balance_id: String=id if held_ids.is_empty() else ""
 			var before: int=_held(world,side,item,balance_id)
 			hud.emit_signal("warehouse_transfer_requested",item,amount,direction,id)

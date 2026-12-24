@@ -1255,7 +1255,7 @@ func _tutorial523_start_grant() -> void:
 	if not preload("res://scripts/loot/patch523_item_inventory.gd").commit(self,grants,{"kind":"tutorial523_start_grant"}):
 		tutorial523 = before
 		return
-	hud.append_log("튜토리얼 삭제 대체 지급(TWILIGHT 근사): 직업 1단계 기술서 %d권" % grants.size())
+	hud.append_log("튜토리얼 대신 받은 보상 · 직업 1단계 기술서 %d권" % grants.size())
 
 func _process_slow(delta: float) -> void:
 	# The wear conditions, the blessing display, recovery and the AUTO potion
@@ -1541,6 +1541,7 @@ func _worn_hold_end() -> void:
 ## Gone as soon as a check does not end on a kept row.
 var _worn_checked_rows: Dictionary = {}
 
+
 func _checked_worn_stat_row(slot: String, worn: Dictionary) -> Dictionary:
 	_worn_checked_rows.erase(slot)
 	var uid: String = str(worn.get("instance_id", ""))
@@ -1576,8 +1577,11 @@ func _checked_worn_stat_row(slot: String, worn: Dictionary) -> Dictionary:
 	if value.is_empty() or is_same(value, worn): return value
 	# A locked record cannot change in place: the same object is the same content.
 	var locked: bool = record.is_read_only()
+	# The kept copy of the worn entry shares its nested lists (options, class
+	# names ...): they are only ever replaced, never edited, so comparing the
+	# entry passes them by identity and reads just its own values.
 	_worn_stat_rows[slot] = {"uid":uid, "rank":rank, "bless":bless, "digest":patch523_equipment.digest, "locked":locked,
-		"generation":CURRENT523_DEFINITION_ROWS.cache_generation(), "worn":worn.duplicate(true),
+		"generation":CURRENT523_DEFINITION_ROWS.cache_generation(), "worn":worn.duplicate(false),
 		"record":record if locked else record.duplicate(true), "current":current.duplicate(true) if current is Dictionary else current, "value":value, "native":{}}
 	_worn_checked_rows[slot] = [worn, _worn_stat_rows[slot]]
 	return value
@@ -1605,10 +1609,58 @@ func _equipment_inven_sum(key: String) -> float:
 	if not _stat_memo.has(memo_key): _stat_memo[memo_key] = _equipment_inven_sum_uncached(key)
 	return _stat_memo[memo_key]
 
+## Sums over the worn items alone, kept while every worn slot still ends on the
+## same checked row (its entry, record, rank, blessing, rules and archive are
+## compared there) under the same policy. Each hit added up the same twenty
+## items again for every attribute, enchant and option it asked for. Buffs,
+## collections, cards and other owners are never in here: callers add them.
+## Only inside a stat scope or a hit, where the slots are checked once anyway;
+## anywhere else, or with an item that has no kept row, a sum is made anew.
+var _worn_sums: Dictionary = {}
+var _worn_sums_rows: Array = []
+var _worn_sums_policy: Variant = null
+## Test switch: false adds everything up on each read.
+var worn_sums_enabled: bool = true
+func _kept_worn_sums() -> Dictionary:
+	if not worn_sums_enabled or equipment_records_dirty: return {}
+	if _stat_memo_depth > 0:
+		if not _stat_memo.has("worn_sums"): _stat_memo["worn_sums"] = _current_worn_sums()
+		return _stat_memo["worn_sums"]
+	if _worn_hold_depth == 0: return {}
+	if not _worn_held.has("worn_sums"): _worn_held["worn_sums"] = _current_worn_sums()
+	return _worn_held["worn_sums"]
+
+func _current_worn_sums() -> Dictionary:
+	var rows: Array = []
+	for slot: String in EQUIPMENT_SLOT_ORDER:
+		var worn: Variant = equipped_items.get(slot)
+		if not worn is Dictionary or (worn as Dictionary).is_empty():
+			rows.append(null)
+			continue
+		_equipment_record_for_stats(slot, worn)
+		var checked: Variant = _worn_checked_rows.get(slot)
+		if not (checked is Array and is_same(checked[0], worn) and is_same(checked[1], _worn_stat_rows.get(slot))): return {}
+		rows.append(checked[1])
+	var policy: Dictionary = PATCH523_ENHANCE.policy()
+	var same: bool = _worn_sums_rows.size() == rows.size() and is_same(policy, _worn_sums_policy)
+	if same:
+		for index: int in rows.size():
+			if not is_same(rows[index], _worn_sums_rows[index]): same = false; break
+	if not same:
+		_worn_sums = {}
+		_worn_sums_rows = rows
+		_worn_sums_policy = policy
+	return _worn_sums
+
 func _equipment_inven_sum_uncached(key: String) -> float:
-	var total: float = 0.0
-	for record: Dictionary in _worn_records_for_stats():
-		total += float(record.get(key, 0.0))
+	var kept: Dictionary = _kept_worn_sums()
+	var sum_key: String = "inven:" + key
+	if not kept.has(sum_key):
+		var worn_total: float = 0.0
+		for record: Dictionary in _worn_records_for_stats():
+			worn_total += float(record.get(key, 0.0))
+		kept[sum_key] = worn_total
+	var total: float = kept[sum_key]
 	for record: Dictionary in _equipment523_bonus_records():
 		total += float(record.get(key, 0.0))
 	return total
@@ -1616,10 +1668,14 @@ func _equipment_inven_sum_uncached(key: String) -> float:
 ## Equipment percent fields resolved at runtime from the original rows
 ## (current523_native_item_projection.RUNTIME_TYPED), not baked.
 func _equipment_runtime_typed_sum(key: String) -> float:
-	var total: float = 0.0
-	for record: Dictionary in _worn_records_for_stats():
-		total += NATIVE_PROJECTION523.runtime_typed_value(record, key)
-	return total
+	var kept: Dictionary = _kept_worn_sums()
+	var sum_key: String = "typed:" + key
+	if not kept.has(sum_key):
+		var total: float = 0.0
+		for record: Dictionary in _worn_records_for_stats():
+			total += NATIVE_PROJECTION523.runtime_typed_value(record, key)
+		kept[sum_key] = total
+	return kept[sum_key]
 
 ## Equipment defense rows resolved at runtime from the original rows
 ## (equipment_original_defense523: RangeDamageReduction, PVPDamageReductionPercent).
@@ -1978,10 +2034,12 @@ func _deal_held_player_hit(target: TwilightMonster, normal_damage: int, critical
 	var prior_hp: int=hp;var prior_mp: int=mp
 	# Source flat elemental amounts use separate channels; legacy element_bonus is percent.
 	var source_records: Array[Dictionary] = _all_equipped_records()
+	var element_weapon: Dictionary = original_skills.elemental_weapon_for_hit(ordinary_attack) if original_skills != null else {}
 	var source_resistance: Dictionary = {}
 	for element_channel: String in EQUIPMENT523_COMBAT.CHANNELS:
 		source_resistance[element_channel] = target.elemental_resistance_percent(element_channel)
-	var equipment523_extra: int = EQUIPMENT523_COMBAT.elemental_extra(source_records+[_elemental_weapon()] if not _elemental_weapon().is_empty() else source_records,source_resistance,rng,float(equipment523.policy.get("elemental_critical_multiplier",2.0)),float(target.get_meta("equipment523_element_critical_resistance",0.0)),_equipment_runtime_typed_sum("equipment523_element_crit_pct")+float(_elemental_weapon().get("element_crit_pct",0.0)))
+	var elemental_criticals: Array = []
+	var equipment523_extra: int = EQUIPMENT523_COMBAT.elemental_extra(source_records+[element_weapon] if not element_weapon.is_empty() else source_records,source_resistance,rng,float(equipment523.policy.get("elemental_critical_multiplier",2.0)),float(target.get_meta("equipment523_element_critical_resistance",0.0)),_equipment_runtime_typed_sum("equipment523_element_crit_pct")+float(_elemental_weapon().get("element_crit_pct",0.0)),elemental_criticals)
 	equipment523_extra += EQUIPMENT523_COMBAT.death_extra(source_records,float(equipment523.policy.get("death_damage_per_point",0.0)))
 	patch523_npc_spells.extensions.begin_incoming(target,int(final.damage)+equipment523_extra+stolen,kind,by_spell)
 	target.set_meta("title523_direct_life",target.life_id)
@@ -1989,6 +2047,7 @@ func _deal_held_player_hit(target: TwilightMonster, normal_damage: int, critical
 	var critical_weapon_type: int = int(context.get("critical_weapon_type",0)) if ordinary_attack and critical else 0
 	var hits_before: int = target.damage_hit_count
 	target.take_damage(int(final.damage) + equipment523_extra + stolen, critical or bool(final.triggered), "", critical_weapon_type, bool(final.triggered))
+	if not elemental_criticals.is_empty(): EVENT_PICTURES.elemental_critical(self,str(elemental_criticals[0]),target.global_position)
 	# Return the direct hit to the skill log before equipment can add another
 	# damage number. An absorbed hit cannot reuse a previous hit's value.
 	if by_spell and context.has("skill_damage") and target.damage_hit_count > hits_before:
@@ -2281,9 +2340,13 @@ func _equipped_bless_bonus(stat: String) -> int:
 	return _stat_memo[memo_key]
 
 func _equipped_bless_bonus_uncached(stat: String) -> int:
-	var total: int = 0
-	for bonus: Dictionary in _worn_bless_bonuses(): total += int(bonus.get(stat, 0))
-	return total
+	var kept: Dictionary = _kept_worn_sums()
+	var sum_key: String = "bless:" + stat
+	if not kept.has(sum_key):
+		var total: int = 0
+		for bonus: Dictionary in _worn_bless_bonuses(): total += int(bonus.get(stat, 0))
+		kept[sum_key] = total
+	return kept[sum_key]
 
 ## Blessing bonus of each blessed worn item (prepared once per stat scope).
 func _worn_bless_bonuses() -> Array[Dictionary]:
@@ -2320,12 +2383,17 @@ func _equipment_attribute_bonus(stat: String) -> int:
 	return _stat_memo[memo_key]
 
 func _equipment_attribute_bonus_uncached(stat: String) -> int:
-	var result: int = 0
-	for record: Dictionary in _worn_records_for_stats():
-		result += ITEM_OPTIONS.attribute(record, stat)
+	var kept: Dictionary = _kept_worn_sums()
+	var sum_key: String = "attribute:" + stat
+	if not kept.has(sum_key):
+		var worn_total: int = _native_attribute_enchant(stat.to_lower())
+		for record: Dictionary in _worn_records_for_stats():
+			worn_total += ITEM_OPTIONS.attribute(record, stat)
+		kept[sum_key] = worn_total
+	var result: int = kept[sum_key]
 	for record: Dictionary in _equipment523_bonus_records():
 		result += ITEM_OPTIONS.attribute(record, stat)
-	return result + _native_attribute_enchant(stat.to_lower()) + int(equipment_collections.bonus(stat.to_lower()+":flat") + card_collections.bonus(stat.to_lower()+":flat") + growth.bonus(stat.to_lower()+":flat"))
+	return result + int(equipment_collections.bonus(stat.to_lower()+":flat") + card_collections.bonus(stat.to_lower()+":flat") + growth.bonus(stat.to_lower()+":flat"))
 
 ## A worn original item's ItemEnchantBonus attribute row (Strength, Dexterity,
 ## Constitution, Intelligence, Wisdom, Charisma) at its rank, counted once: a
@@ -2409,8 +2477,14 @@ func _equipment_accuracy_bonus(kind: String) -> int:
 
 func _equipment_accuracy_bonus_uncached(kind: String) -> int:
 	var result: int = (_equipped_bless_bonus("accuracy") if kind in ["melee", "ranged"] else 0) + _source_enchantment_extra(ACCESSORY_EQUIPMENT_SLOTS,kind+"_accuracy") + (_source_enchantment_extra(["weapon"],"accuracy") if kind in ["melee","ranged"] else 0)
-	for record: Dictionary in _worn_records_for_stats():
-		result += ITEM_OPTIONS.accuracy(record, kind)
+	var kept: Dictionary = _kept_worn_sums()
+	var sum_key: String = "accuracy:" + kind
+	if not kept.has(sum_key):
+		var worn_total: int = 0
+		for record: Dictionary in _worn_records_for_stats():
+			worn_total += ITEM_OPTIONS.accuracy(record, kind)
+		kept[sum_key] = worn_total
+	result += kept[sum_key]
 	for record: Dictionary in _equipment523_bonus_records():
 		result += ITEM_OPTIONS.accuracy(record, kind)
 	return result + int(titles.bonus({"melee":"MeleeHit","ranged":"RangeHit","magic":"MagicHit"}.get(kind,""))) + int(growth.bonus(kind+"_hit:flat") + equipment_collections.bonus(kind+"_hit:flat") + equipment_collections.bonus("pve_"+kind+"_hit:flat") + card_collections.bonus(kind+"_hit:flat") + card_collections.bonus("pve_"+kind+"_hit:flat")) + int(unconfirmed523.bonus(kind+"_hit:flat"))
@@ -2441,8 +2515,14 @@ func _equipment_additional_damage_uncached(kind: String) -> int:
 	var result: int = projected + _enhancement_stat_for_slots(EQUIPMENT_SLOT_ORDER, kind + "_damage") + int(_equipment_inven_sum("pve_" + kind + "_damage"))
 	if kind in ["melee", "ranged"]:
 		result += _equipped_bless_bonus("damage")
-	for record: Dictionary in _worn_records_for_stats():
-		result += ITEM_OPTIONS.additional_damage(record, kind)
+	var kept: Dictionary = _kept_worn_sums()
+	var sum_key: String = "damage:" + kind
+	if not kept.has(sum_key):
+		var worn_total: int = 0
+		for record: Dictionary in _worn_records_for_stats():
+			worn_total += ITEM_OPTIONS.additional_damage(record, kind)
+		kept[sum_key] = worn_total
+	result += kept[sum_key]
 	for record: Dictionary in _equipment523_bonus_records():
 		result += ITEM_OPTIONS.additional_damage(record, kind)
 	return result + int(titles.bonus({"melee":"MeleeDamage","ranged":"RangeDamage","magic":"MagicDamage"}.get(kind,""))) + int(growth.bonus(kind+"_damage:flat") + growth.bonus("pve_"+kind+"_damage:flat") + equipment_collections.bonus(kind+"_damage:flat") + equipment_collections.bonus("pve_"+kind+"_damage:flat") + card_collections.bonus(kind+"_damage:flat") + card_collections.bonus("pve_"+kind+"_damage:flat")) + int(unconfirmed523.bonus(kind+"_damage:flat"))
@@ -3118,6 +3198,10 @@ func _npc_dialogue_action(npc_id: String,node_id: String,action: String) -> void
 ## 사망 복구 -> recovery; an NPC with no function only shows its name.
 func _open_town_npc_function(npc: Dictionary) -> void:
 	var npc_id: String = str(npc.get("id",""))
+	var refusal: String = TOWN_NPCS.hideout_refusal(self,npc)
+	if not refusal.is_empty():
+		hud.show_message(refusal)
+		return
 	var function: String = TOWN_NPCS.primary_action(self,npc_id)
 	if TOWN_NPCS.is_placed_portal(npc) or (function == "teleport" and TOWN_NPCS.has_own_destination(npc)):
 		await _open_npc_destination(npc_id)
@@ -3132,23 +3216,35 @@ func _open_town_npc_function(npc: Dictionary) -> void:
 		"restore": death_recovery.open_ui()
 		_: hud.show_message(str(npc.get("name","")))
 
-## A placed portal takes the player at once. A teleport NPC names its
-## destination and price first and asks; the refusals come before the question,
+## A placed portal takes the player at once (user request 2026-11-19), one that
+## costs PORTAL_ASKS_FROM or more (지배의 탑 입구, 에오딘 성채, 공허의 성역) asks
+## as a teleport NPC does. That one names its destination and price first; the refusals come before the question,
 ## and the accepted trip is judged and priced again.
+const PORTAL_ASKS_FROM: int = 500000
 func _open_npc_destination(npc_id: String) -> void:
-	if TOWN_NPCS.is_placed_portal(TOWN_NPCS.record(self,npc_id)):
-		await _open_placed_portal(npc_id)
-		return
 	var offer: Dictionary = _npc_travel_quote(npc_id)
 	if not offer.get("ok",false):
 		hud.show_message(str(offer.reason))
 		return
+	if int(offer.route.cost)<PORTAL_ASKS_FROM and TOWN_NPCS.is_placed_portal(TOWN_NPCS.record(self,npc_id)):
+		await _open_placed_portal(npc_id)
+		return
 	var review: Dictionary = TOWN_NPCS.travel_review(offer.route,int(field_map.data.get("source_land_id",-1)))
 	hud.confirm_source_action(review.title,review.body,review.action,func(_count: int) -> void: await _open_placed_portal(npc_id))
+
+## A way into a 특수 던전 the player chose was refused for its spent hours: its
+## charge window opens, as from its card (never for an automatic move).
+func _offer_land_time(reason: String) -> void:
+	var group: int = dungeon_play.refused_pool(reason)
+	if group <= 0 or not is_instance_valid(hud): return
+	hud.open_source_dungeons()
+	var ui: Variant = hud.get("original_main_ui_controller")
+	if is_instance_valid(ui) and ui.has_method("dungeon_window_is_open") and ui.dungeon_window_is_open(): ui.dungeon_window()._open_time(group)
 
 func _open_placed_portal(npc_id: String) -> void:
 	var result: Dictionary = await _run_teleport_preparation(_use_placed_portal.bind(npc_id))
 	if not result.get("busy",false): hud.show_message(str(result.reason))
+	if not result.get("ok",false): _offer_land_time(str(result.get("reason","")))
 
 func _npc_travel_quote(npc_id: String) -> Dictionary:
 	if not current523_aden_source_active(): return {"ok":false,"reason":"현재 원본 지도에서 포털을 사용할 수 없습니다."}
@@ -3167,11 +3263,13 @@ func _use_placed_portal(npc_id: String) -> Dictionary:
 	var route: Dictionary = quote.route
 	var controller: RefCounted = _aden_play_controller()
 	var waive: Array = MAP523_ARRIVAL_WAIVE + CURRENT523_ADEN_PLAY.WALK_IN_WAIVE
+	# The name the 텔레포트 confirmation gave, not the table's own land name.
+	var arrival: String = TOWN_NPCS.destination_name(route,int(field_map.data.get("source_land_id",-1)))
 	var moved: bool = await controller.call("enter_source_land_loading",int(route.land_id),route.box,waive,quote.changes)
 	current523_aden_play_active = bool(controller.get("active"))
 	if not moved: return {"ok":false,"reason":CURRENT523_MAP_TELEPORT.arrival_refusal(str(controller.get("problem")))}
 	if player.auto_enabled: player.set_auto_enabled(false)
-	return {"ok":true,"reason":"포털 이동 · %s" % str(route.land_name)}
+	return {"ok":true,"reason":"포털 이동 · %s" % arrival}
 
 func _near_placed_town_npc(npc: Dictionary) -> bool:
 	return TOWN_NPCS.nearby(self,npc) and (not TOWN_NPCS.has_own_destination(npc) or TOWN_NPCS.portal_in_range(field_map,npc,player.global_position))
@@ -3246,7 +3344,7 @@ func _set_click_destination(target: Vector2, town_npc_id: String = "", ground_on
 				elif str(npc["role"]) == "buyback":
 					hud.call("open_item_sell")
 				elif field_map is OriginalPlayableField and field_map.uses_original_gameplay_rules():
-					hud.show_message(str(npc.name)+" · 원본 대화 기능 미매핑")
+					hud.show_message(str(npc.name)+" · 이용할 수 있는 대화가 없습니다")
 				else:
 					hud.show_message("왕의 길을 따라 동쪽으로: 초원 → 돌다리 → 황혼의 폐허" if str(field_map.data.get("map_id",""))=="aden_world" else str(field_map.data["map_name"])+" · 청록 이동진: 이전/다음 지역 · 아덴 귀환")
 				return
@@ -3261,7 +3359,8 @@ func _set_click_destination(target: Vector2, town_npc_id: String = "", ground_on
 		# A new direct destination supersedes the old source walk even when
 		# no complete OWN route exists. Never snap to another cell or keep going.
 		player.clear_click_path(); player.velocity=Vector2.ZERO
-		hud.show_message("원문 지형에서 확인된 보행 경로가 없습니다.")
+		# UIErrorTextData 16992 ("이동할 수 없습니다. 잠시후 …"): its first sentence.
+		hud.show_message("이동할 수 없습니다.")
 
 func _unconfirmed_monster_entered(node: Node) -> void:
 	if node is TwilightMonster:
@@ -3411,9 +3510,7 @@ func _cast_bleed_skill(target: TwilightMonster, mp_cost: int = 6, power: int = 2
 	var hit_chance: float = _melee_hit_chance(target)
 	if not _roll_melee_hit(target):
 		target.show_miss()
-		hud.append_log("%s MISS · 근거리 명중 %d / AC %d / %.1f%%" % [
-			skill_name, _melee_accuracy_stat(), target.armor_class, hit_chance * 100.0
-		])
+		hud.append_log("%s MISS" % [skill_name] + _combat_math(" · 근거리 명중 %d / AC %d / %.1f%%",[_melee_accuracy_stat(), target.armor_class, hit_chance * 100.0]))
 		_update_hud()
 		_update_target_hud()
 		return false
@@ -3431,14 +3528,10 @@ func _cast_bleed_skill(target: TwilightMonster, mp_cost: int = 6, power: int = 2
 	var bleeding: bool = rng.randf() < bleed_chance
 	if bleeding:
 		target.apply_bleed(bleed_duration, tick_damage, tick_interval)
-		hud.append_log("%s 성공 · %s %.1f초 출혈 · %d 피해/%.2f초 · 적중률 %.1f%%" % [
-			skill_name, target.monster_name, bleed_duration, tick_damage, tick_interval, bleed_chance * 100.0
-		])
+		hud.append_log("%s 성공 · %s %.1f초 출혈 · %d 피해/%.2f초" % [skill_name, target.monster_name, bleed_duration, tick_damage, tick_interval] + _combat_math(" · 적중률 %.1f%%",[bleed_chance * 100.0]))
 	else:
 		target.show_status_text("BLEED RESIST")
-		hud.append_log("%s 출혈 실패 · 적중 %d / 내성 %d / %.1f%%" % [
-			skill_name, _bleed_accuracy_stat(), target.bleed_resistance, bleed_chance * 100.0
-		])
+		hud.append_log("%s 출혈 실패" % [skill_name] + _combat_math(" · 적중 %d / 내성 %d / %.1f%%",[_bleed_accuracy_stat(), target.bleed_resistance, bleed_chance * 100.0]))
 	_update_hud()
 	_update_target_hud()
 	return bleeding
@@ -3475,9 +3568,7 @@ func _cast_poison_skill(target: TwilightMonster, mp_cost: int = 6, poison_durati
 	var magic_hit_chance: float = _player_magic_hit_chance(target)
 	if rng.randf() >= magic_hit_chance:
 		target.show_miss()
-		hud.append_log("%s MISS · 마법 명중 %d / MR %d / %.1f%%" % [
-			skill_name, _magic_accuracy_stat(), target.magic_resistance, magic_hit_chance * 100.0
-		])
+		hud.append_log("%s MISS" % [skill_name] + _combat_math(" · 마법 명중 %d / MR %d / %.1f%%",[_magic_accuracy_stat(), target.magic_resistance, magic_hit_chance * 100.0]))
 		_update_hud()
 		_update_target_hud()
 		return false
@@ -3485,14 +3576,10 @@ func _cast_poison_skill(target: TwilightMonster, mp_cost: int = 6, poison_durati
 	var poisoned: bool = rng.randf() < poison_chance
 	if poisoned:
 		target.apply_poison(poison_duration, tick_damage, tick_interval)
-		hud.append_log("%s 성공 · %s %.1f초 중독 · %d 피해/%.1f초 · 적중률 %.1f%%" % [
-			skill_name, target.monster_name, poison_duration, tick_damage, tick_interval, poison_chance * 100.0
-		])
+		hud.append_log("%s 성공 · %s %.1f초 중독 · %d 피해/%.1f초" % [skill_name, target.monster_name, poison_duration, tick_damage, tick_interval] + _combat_math(" · 적중률 %.1f%%",[poison_chance * 100.0]))
 	else:
 		target.show_status_text("POISON RESIST")
-		hud.append_log("%s 실패 · 독 적중 %d / 내성 %d / %.1f%%" % [
-			skill_name, _poison_accuracy_stat(), target.poison_resistance, poison_chance * 100.0
-		])
+		hud.append_log("%s 실패" % [skill_name] + _combat_math(" · 독 적중 %d / 내성 %d / %.1f%%",[_poison_accuracy_stat(), target.poison_resistance, poison_chance * 100.0]))
 	_update_hud()
 	_update_target_hud()
 	return poisoned
@@ -3529,9 +3616,7 @@ func _cast_fear_skill(target: TwilightMonster, mp_cost: int = 10, fear_duration:
 	var magic_hit_chance: float = _player_magic_hit_chance(target)
 	if rng.randf() >= magic_hit_chance:
 		target.show_miss()
-		hud.append_log("%s MISS · 마법 명중 %d / MR %d / %.1f%%" % [
-			skill_name, _magic_accuracy_stat(), target.magic_resistance, magic_hit_chance * 100.0
-		])
+		hud.append_log("%s MISS" % [skill_name] + _combat_math(" · 마법 명중 %d / MR %d / %.1f%%",[_magic_accuracy_stat(), target.magic_resistance, magic_hit_chance * 100.0]))
 		_update_hud()
 		_update_target_hud()
 		return false
@@ -3539,14 +3624,10 @@ func _cast_fear_skill(target: TwilightMonster, mp_cost: int = 10, fear_duration:
 	var feared: bool = rng.randf() < fear_chance
 	if feared:
 		target.apply_fear(fear_duration, player.global_position)
-		hud.append_log("%s 성공 · %s %.1f초 공포 · 적중률 %.1f%%" % [
-			skill_name, target.monster_name, fear_duration, fear_chance * 100.0
-		])
+		hud.append_log("%s 성공 · %s %.1f초 공포" % [skill_name, target.monster_name, fear_duration] + _combat_math(" · 적중률 %.1f%%",[fear_chance * 100.0]))
 	else:
 		target.show_status_text("FEAR RESIST")
-		hud.append_log("%s 실패 · 공포 적중 %d / 내성 %d / %.1f%%" % [
-			skill_name, _fear_accuracy_stat(), target.fear_resistance, fear_chance * 100.0
-		])
+		hud.append_log("%s 실패" % [skill_name] + _combat_math(" · 공포 적중 %d / 내성 %d / %.1f%%",[_fear_accuracy_stat(), target.fear_resistance, fear_chance * 100.0]))
 	_update_hud()
 	_update_target_hud()
 	return feared
@@ -3583,9 +3664,7 @@ func _cast_hold_skill(target: TwilightMonster, mp_cost: int = 8, hold_duration: 
 	var magic_hit_chance: float = _player_magic_hit_chance(target)
 	if rng.randf() >= magic_hit_chance:
 		target.show_miss()
-		hud.append_log("%s MISS · 마법 명중 %d / MR %d / %.1f%%" % [
-			skill_name, _magic_accuracy_stat(), target.magic_resistance, magic_hit_chance * 100.0
-		])
+		hud.append_log("%s MISS" % [skill_name] + _combat_math(" · 마법 명중 %d / MR %d / %.1f%%",[_magic_accuracy_stat(), target.magic_resistance, magic_hit_chance * 100.0]))
 		_update_hud()
 		_update_target_hud()
 		return false
@@ -3593,14 +3672,10 @@ func _cast_hold_skill(target: TwilightMonster, mp_cost: int = 8, hold_duration: 
 	var held: bool = rng.randf() < hold_chance
 	if held:
 		target.apply_hold(hold_duration)
-		hud.append_log("%s 성공 · %s %.1f초 홀드 · 적중률 %.1f%%" % [
-			skill_name, target.monster_name, hold_duration, hold_chance * 100.0
-		])
+		hud.append_log("%s 성공 · %s %.1f초 홀드" % [skill_name, target.monster_name, hold_duration] + _combat_math(" · 적중률 %.1f%%",[hold_chance * 100.0]))
 	else:
 		target.show_status_text("HOLD RESIST")
-		hud.append_log("%s 실패 · 홀드 적중 %d / 내성 %d / %.1f%%" % [
-			skill_name, _hold_accuracy_stat(), target.hold_resistance, hold_chance * 100.0
-		])
+		hud.append_log("%s 실패" % [skill_name] + _combat_math(" · 홀드 적중 %d / 내성 %d / %.1f%%",[_hold_accuracy_stat(), target.hold_resistance, hold_chance * 100.0]))
 	_update_hud()
 	_update_target_hud()
 	return held
@@ -3637,9 +3712,7 @@ func _cast_silence_skill(target: TwilightMonster, mp_cost: int = 8, silence_dura
 	var magic_hit_chance: float = _player_magic_hit_chance(target)
 	if rng.randf() >= magic_hit_chance:
 		target.show_miss()
-		hud.append_log("%s MISS · 마법 명중 %d / MR %d / %.1f%%" % [
-			skill_name, _magic_accuracy_stat(), target.magic_resistance, magic_hit_chance * 100.0
-		])
+		hud.append_log("%s MISS" % [skill_name] + _combat_math(" · 마법 명중 %d / MR %d / %.1f%%",[_magic_accuracy_stat(), target.magic_resistance, magic_hit_chance * 100.0]))
 		_update_hud()
 		_update_target_hud()
 		return false
@@ -3647,14 +3720,10 @@ func _cast_silence_skill(target: TwilightMonster, mp_cost: int = 8, silence_dura
 	var silenced: bool = rng.randf() < silence_chance
 	if silenced:
 		target.apply_silence(silence_duration)
-		hud.append_log("%s 성공 · %s %.1f초 침묵 · 적중률 %.1f%%" % [
-			skill_name, target.monster_name, silence_duration, silence_chance * 100.0
-		])
+		hud.append_log("%s 성공 · %s %.1f초 침묵" % [skill_name, target.monster_name, silence_duration] + _combat_math(" · 적중률 %.1f%%",[silence_chance * 100.0]))
 	else:
 		target.show_status_text("SILENCE RESIST")
-		hud.append_log("%s 실패 · 침묵 적중 %d / 내성 %d / %.1f%%" % [
-			skill_name, _silence_accuracy_stat(), target.silence_resistance, silence_chance * 100.0
-		])
+		hud.append_log("%s 실패" % [skill_name] + _combat_math(" · 침묵 적중 %d / 내성 %d / %.1f%%",[_silence_accuracy_stat(), target.silence_resistance, silence_chance * 100.0]))
 	_update_hud()
 	_update_target_hud()
 	return silenced
@@ -3691,9 +3760,7 @@ func _cast_stun_skill(target: TwilightMonster, power: int = 55, mp_cost: int = 1
 	var hit_chance: float = _melee_hit_chance(target)
 	if not _roll_melee_hit(target):
 		target.show_miss()
-		hud.append_log("%s MISS · 근거리 명중 %d / AC %d / %.1f%%" % [
-			skill_name, _melee_accuracy_stat(), target.armor_class, hit_chance * 100.0
-		])
+		hud.append_log("%s MISS" % [skill_name] + _combat_math(" · 근거리 명중 %d / AC %d / %.1f%%",[_melee_accuracy_stat(), target.armor_class, hit_chance * 100.0]))
 		_update_hud()
 		_update_target_hud()
 		return false
@@ -3713,14 +3780,10 @@ func _cast_stun_skill(target: TwilightMonster, power: int = 55, mp_cost: int = 1
 	var stunned: bool = stun_chance > 0.0 and rng.randf() < stun_chance
 	if stunned:
 		target.apply_stun(stun_duration)
-		hud.append_log("%s 성공 · %s %.1f초 스턴 · 적중률 %.1f%%" % [
-			skill_name, target.monster_name, stun_duration, stun_chance * 100.0
-		])
+		hud.append_log("%s 성공 · %s %.1f초 스턴" % [skill_name, target.monster_name, stun_duration] + _combat_math(" · 적중률 %.1f%%",[stun_chance * 100.0]))
 	else:
 		target.show_status_text("STUN RESIST")
-		hud.append_log("%s 스턴 실패 · 적중 %d / 내성 %d / %.1f%%" % [
-			skill_name, _stun_accuracy_stat(), target.stun_resistance, stun_chance * 100.0
-		])
+		hud.append_log("%s 스턴 실패" % [skill_name] + _combat_math(" · 적중 %d / 내성 %d / %.1f%%",[_stun_accuracy_stat(), target.stun_resistance, stun_chance * 100.0]))
 	_update_hud()
 	_update_target_hud()
 	return stunned
@@ -3758,9 +3821,7 @@ func _cast_magic_attack(target: TwilightMonster, power: int, mp_cost: int, skill
 	var hit_chance: float = _player_magic_hit_chance(target)
 	if rng.randf() >= hit_chance:
 		target.show_miss()
-		hud.append_log("%s MISS · 마법 명중 %d / MR %d / %.1f%%" % [
-			skill_name, _magic_accuracy_stat(), target.magic_resistance, hit_chance * 100.0
-		])
+		hud.append_log("%s MISS" % [skill_name] + _combat_math(" · 마법 명중 %d / MR %d / %.1f%%",[_magic_accuracy_stat(), target.magic_resistance, hit_chance * 100.0]))
 		_update_hud()
 		_update_target_hud()
 		return false
@@ -3770,10 +3831,7 @@ func _cast_magic_attack(target: TwilightMonster, power: int, mp_cost: int, skill
 	if critical:
 		damage = _player_critical_damage(damage, "magic")
 	_deal_successful_player_hit(target, damage, critical,"magic",true,true)
-	hud.append_log("%s 적중%s · %s에게 %d 마법 피해 · 명중 %.1f%% · 치명타 %.1f%%" % [
-		skill_name, " CRITICAL" if critical else "", target.monster_name, damage,
-		hit_chance * 100.0, critical_chance * 100.0
-	])
+	hud.append_log("%s 적중%s · %s에게 %d 마법 피해" % [skill_name, " CRITICAL" if critical else "", target.monster_name, damage] + _combat_math(" · 명중 %.1f%% · 치명타 %.1f%%",[hit_chance * 100.0, critical_chance * 100.0]))
 	_update_hud()
 	_update_target_hud()
 	return true
@@ -3922,6 +3980,11 @@ func _attack(automatic_acquisition: bool = false) -> void:
 		pending_attack["shot_ammo"] = shot_ammo # drawn as itself, also when it was the last one
 	FRAME_HITCH.detail("attack.queue", stage)
 
+## The hit, resistance and critical arithmetic behind a combat log line:
+## developer builds only. Players read the result (피해, MISS, 지속 시간).
+func _combat_math(format: String, values: Array) -> String:
+	return format % values if preload("res://scripts/boot/build_flags.gd").developer_ui() else ""
+
 func _resolve_normal_attack(target: TwilightMonster, attack_kind: String, attack_weapon_type: int = -1, source_ammo: Dictionary = {}, native_ammo_bonus: int=-1, source_weapon_type: int = 0) -> void:
 	_worn_hold_begin()
 	_resolve_held_normal_attack(target, attack_kind, attack_weapon_type, source_ammo, native_ammo_bonus, source_weapon_type)
@@ -3938,11 +4001,7 @@ func _resolve_held_normal_attack(target: TwilightMonster, attack_kind: String, a
 		target.show_miss()
 		if original_skills != null: original_skills.trigger_relic_miss(target, attack_kind)
 		var accuracy: int = _ranged_accuracy_stat() if attack_kind == "ranged" else _melee_accuracy_stat()
-		hud.append_log("%s %s 공격 MISS · 명중 %d / AC %d / %.1f%%" % [
-			target.monster_name,
-			"원거리" if attack_kind == "ranged" else "근거리",
-			accuracy, target.armor_class, hit_chance * 100.0
-		])
+		hud.append_log("%s에게 %s 공격 MISS" % [target.monster_name, "원거리" if attack_kind == "ranged" else "근거리"] + _combat_math(" · 명중 %d / AC %d / %.1f%%",[accuracy, target.armor_class, hit_chance * 100.0]))
 		_update_target_hud()
 		return
 	var actual_weapon: int = _mastery_actual_weapon_type()
@@ -3955,19 +4014,14 @@ func _resolve_held_normal_attack(target: TwilightMonster, attack_kind: String, a
 	var critical_chance: float = roll.chance
 	hit_stage = FRAME_HITCH.detail_next("hit.roll", hit_stage)
 	_deal_successful_player_hit(target,damage,critical,attack_kind,true,false,{"critical_weapon_type":source_weapon_type} if critical and source_weapon_type > 0 else {},true)
+	if original_skills != null: original_skills.local_runtime.elemental_swing(target, attack_kind)
 	hit_stage = FRAME_HITCH.detail_next("hit.deal", hit_stage)
 	preload("res://scripts/loot/patch523_weapon_bleed.gd").on_normal_hit(self,target)
 	_try_trigger_passives("on_hit", target,attack_kind,true,false,critical)
 	hit_stage = FRAME_HITCH.detail_next("hit.passives", hit_stage)
 	_try_extra_weapon_hit(target, damage, attack_kind)
 	hit_stage = FRAME_HITCH.detail_next("hit.extra", hit_stage)
-	hud.append_log("%s에게 %d %s 피해%s · 사거리 %d칸 · 치명타 %.1f%%" % [
-		target.monster_name, damage,
-		"원거리" if attack_kind == "ranged" else "근거리",
-		" CRITICAL" if critical else "",
-		_current_attack_range_cells(),
-		critical_chance * 100.0
-	])
+	hud.append_log("%s에게 %d %s 피해%s" % [target.monster_name, damage, "원거리" if attack_kind == "ranged" else "근거리", " CRITICAL" if critical else ""] + _combat_math(" · 사거리 %d칸 · 치명타 %.1f%%",[_current_attack_range_cells(), critical_chance * 100.0]))
 	hit_stage = FRAME_HITCH.detail_next("hit.log", hit_stage)
 	_update_target_hud()
 	FRAME_HITCH.detail("hit.target_hud", hit_stage)
@@ -5185,10 +5239,10 @@ func _collect_ground_drop_timed(drop: Button) -> bool:
 	var pending: Dictionary = ground_loot.records[str(drop.get_meta("id"))]
 	if not pending.get("player_dropped",false) and RETIRED_ITEMS.record(pending.get("item_record",{})):hud.show_message(RETIRED_ITEMS.REASON);return false
 	if not titles.can_pickup(pending):
-		hud.show_message("상급 축복의 가루 원본 확인·최대 수량을 확인해 주세요.")
+		hud.show_message("상급 축복의 가루 최대 소지 수량을 확인해 주세요.")
 		return false
 	if not INVENTORY_GROUND_TRANSFER.can_collect(self,pending):
-		hud.show_message("장비 고유 ID 충돌: 바닥 아이템을 보존했습니다")
+		hud.show_message("지금은 주울 수 없는 장비입니다")
 		return false
 	# The normal ground claim removes the ID before wallet credit. No physical
 	# item, stack folding, table scan, or extra save for this intangible.
@@ -5351,7 +5405,7 @@ func _refresh_inventory_hud(refresh_bag: bool = false, blessing_charge: bool = f
 	var started: int=FRAME_HITCH.now()
 	_merge_native_stacks()
 	started = FRAME_HITCH.detail_next("loot.stack_fold_hud",started)
-	_sync_item_instances()
+	if not _counted_debit_is_current(): _sync_item_instances()
 	started = FRAME_HITCH.detail_next("loot.hud_sync",started)
 	combinations.invalidate();combinations.reconcile()
 	started = FRAME_HITCH.detail_next("loot.hud_combinations",started)
@@ -5713,7 +5767,11 @@ func _respawn_player(message_text: String) -> void:
 	preload("res://scripts/loot/patch523_item_use.gd").clear_on_death(self)
 
 	equipment523.on_death(self)
-	if not dungeon_play.state.active.is_empty() and dungeon_play.state.active.status=="active": dungeon_play.stop()
+	# Read before anything below can turn AUTO off. A 특수 던전 hour only ends
+	# here: the restart moves the character, no village return is tried.
+	var schedule_hunting: bool = player.auto_enabled
+	var schedule_record: Dictionary = auto_schedule_position()
+	if not dungeon_play.state.active.is_empty() and dungeon_play.state.active.status=="active": dungeon_play.stop(-1,dungeon_play.state.active.kind!="special")
 	if source_dungeon_runs.state.active.get("host_kind","") == "twilight_local" and source_dungeon_runs.state.active.get("status","") == "active":
 		local_dungeon_failure_pending = true
 		LOCAL_TOWER.tick(self)
@@ -5730,8 +5788,6 @@ func _respawn_player(message_text: String) -> void:
 	var death_offset: Vector2 = death_sprite.position
 	# The schedule route (ReturnByDead / CancelByDead) learns where and whether
 	# AUTO hunting was on before the existing death runtime turns AUTO off.
-	var schedule_hunting: bool = player.auto_enabled
-	var schedule_record: Dictionary = auto_schedule_position()
 	death_recovery.begin_death(message_text)
 	inventory_automation.maintenance.schedule_after_death(schedule_hunting,schedule_record)
 	if player.original_source_preview.current523_source_only_presentation():
@@ -5781,8 +5837,11 @@ func _on_player_hit(attacker: TwilightMonster, damage_value: int, attack_type: S
 	# each once (crowd benchmark 2026-12-07: ~3.5 ms of CPU per monster hit on
 	# a PC, about ten times that on a phone). Death/respawn runs after it.
 	# Steps are frame hitch details ("pchit.<step>").
+	# The worn items are checked once too, as in the player's own hit.
 	_stat_memo_begin()
+	_worn_hold_begin()
 	var resolved: bool = _resolve_player_hit(attacker, damage_value, attack_type, by_spell, guard_kind, original_spell)
+	_worn_hold_end()
 	_stat_memo_end()
 	if not resolved: return
 	var _ph: int = FRAME_HITCH.now()
@@ -5830,21 +5889,11 @@ func _resolve_player_hit(attacker: TwilightMonster, damage_value: int, attack_ty
 		PATCH523_EQUIPMENT_COMBAT.fixed_counter(self,attacker,normalized_type,0,true)
 		player.show_miss()
 		if normalized_type == "magic":
-			hud.append_log("%s 마법 MISS · 마법 명중 %d / 내 MR %d / %.1f%%" % [
-				attacker.monster_name, accuracy, _effective_mr(), hit_chance * 100.0
-			])
+			hud.append_log("%s의 마법 공격 MISS" % [attacker.monster_name] + _combat_math(" · 마법 명중 %d / 내 MR %d / %.1f%%",[accuracy, _effective_mr(), hit_chance * 100.0]))
 		else:
 			var avoidance: int = _avoidance_for_attack_type(normalized_type) + _pvp_evasion(attacker, normalized_type)
 			var evasion_name: String = "ER" if normalized_type == "ranged" else "DG"
-			hud.append_log("%s 공격 MISS · %s 명중 %d / 내 AC %d / %s %d / %.1f%%" % [
-				attacker.monster_name,
-				"원거리" if normalized_type == "ranged" else "근거리",
-				accuracy,
-				_effective_ac(),
-				evasion_name,
-				avoidance,
-				hit_chance * 100.0
-			])
+			hud.append_log("%s의 공격 MISS" % [attacker.monster_name] + _combat_math(" · %s 명중 %d / 내 AC %d / %s %d / %.1f%%",["원거리" if normalized_type == "ranged" else "근거리", accuracy, _effective_ac(), evasion_name, avoidance, hit_chance * 100.0]))
 		return false
 	_ph = FRAME_HITCH.detail_next("pchit.roll", _ph)
 	if equipment523.incoming(self,guard_attack,source_spell,attacker_is_pc):
@@ -5948,20 +5997,9 @@ func _resolve_player_hit(attacker: TwilightMonster, damage_value: int, attack_ty
 	_ph = FRAME_HITCH.detail_next("pchit.counter_passives", _ph)
 	player.show_received_damage(reduced, critical, normalized_type, attacker.combat_hit_position())
 	if normalized_type == "magic":
-		hud.append_log("%s에게 %d 마법 피해%s · 피격률 %.1f%% · 치명타 %.1f%% · MR %d" % [
-			attacker.monster_name, reduced, " CRITICAL" if critical else "",
-			hit_chance * 100.0, critical_chance * 100.0, _effective_mr()
-		])
+		hud.append_log("%s에게 %d 마법 피해를 입었습니다%s" % [attacker.monster_name, reduced, " CRITICAL" if critical else ""] + _combat_math(" · 피격률 %.1f%% · 치명타 %.1f%% · MR %d",[hit_chance * 100.0, critical_chance * 100.0, _effective_mr()]))
 	else:
-		hud.append_log("%s에게 %d 피해%s · %s 피격률 %.1f%% · 치명타 %.1f%% · 리덕션 %d" % [
-			attacker.monster_name,
-			reduced,
-			" CRITICAL" if critical else "",
-			"원거리" if normalized_type == "ranged" else "근거리",
-			hit_chance * 100.0,
-			critical_chance * 100.0,
-			_damage_reduction_stat()
-		])
+		hud.append_log("%s에게 %d 피해를 입었습니다%s" % [attacker.monster_name, reduced, " CRITICAL" if critical else ""] + _combat_math(" · %s 피격률 %.1f%% · 치명타 %.1f%% · 리덕션 %d",["원거리" if normalized_type == "ranged" else "근거리", hit_chance * 100.0, critical_chance * 100.0, _damage_reduction_stat()]))
 	_ph = FRAME_HITCH.detail_next("pchit.show_log", _ph)
 	if hp>0:halphas_star.combat.incoming(attacker)
 	if hp > 0 and attacker.stun_duration > 0.0 and attacker.stun_accuracy > 0:
@@ -5976,14 +6014,10 @@ func _resolve_player_hit(attacker: TwilightMonster, damage_value: int, attack_ty
 			# spell row's SpellClassID) can match; melee stuns carry none.
 			var stun_seconds: float = DEBUFF_TIME_DECREASE523.reduce(self, int(attacker.get_meta("source_stun_spell_id", 0)), float(attacker.stun_duration))
 			if stun_seconds > 0.0: player.apply_stun(stun_seconds)
-			hud.append_log("%s 스턴 적중 · %.1f초 · 내 스턴 내성 %d · %.1f%%" % [
-				attacker.monster_name, stun_seconds, _stun_resistance_stat(), stun_chance * 100.0
-			])
+			hud.append_log("%s 스턴 적중 · %.1f초" % [attacker.monster_name, stun_seconds] + _combat_math(" · 내 스턴 내성 %d · %.1f%%",[_stun_resistance_stat(), stun_chance * 100.0]))
 		else:
 			player.show_status_text("STUN RESIST")
-			hud.append_log("%s 스턴 저항 성공 · 내성 %d · %.1f%%" % [
-				attacker.monster_name, _stun_resistance_stat(), stun_chance * 100.0
-			])
+			hud.append_log("%s 스턴 저항 성공" % [attacker.monster_name] + _combat_math(" · 내성 %d · %.1f%%",[_stun_resistance_stat(), stun_chance * 100.0]))
 	if hp > 0 and attacker.silence_duration > 0.0 and attacker.silence_accuracy > 0:
 		var silence_chance: float = _status_effect_chance(
 			attacker.silence_accuracy,
@@ -5993,14 +6027,10 @@ func _resolve_player_hit(attacker: TwilightMonster, damage_value: int, attack_ty
 		)
 		if rng.randf() < silence_chance:
 			player.apply_silence(attacker.silence_duration)
-			hud.append_log("%s 침묵 적중 · %.1f초 · 내 침묵 내성 %d · %.1f%%" % [
-				attacker.monster_name, attacker.silence_duration, _silence_resistance_stat(), silence_chance * 100.0
-			])
+			hud.append_log("%s 침묵 적중 · %.1f초" % [attacker.monster_name, attacker.silence_duration] + _combat_math(" · 내 침묵 내성 %d · %.1f%%",[_silence_resistance_stat(), silence_chance * 100.0]))
 		else:
 			player.show_status_text("SILENCE RESIST")
-			hud.append_log("%s 침묵 저항 성공 · 내성 %d · %.1f%%" % [
-				attacker.monster_name, _silence_resistance_stat(), silence_chance * 100.0
-			])
+			hud.append_log("%s 침묵 저항 성공" % [attacker.monster_name] + _combat_math(" · 내성 %d · %.1f%%",[_silence_resistance_stat(), silence_chance * 100.0]))
 	if hp > 0 and attacker.hold_duration > 0.0 and attacker.hold_accuracy > 0:
 		var hold_chance: float = _status_effect_chance(
 			attacker.hold_accuracy,
@@ -6010,14 +6040,10 @@ func _resolve_player_hit(attacker: TwilightMonster, damage_value: int, attack_ty
 		)
 		if rng.randf() < hold_chance:
 			player.apply_hold(attacker.hold_duration)
-			hud.append_log("%s 홀드 적중 · %.1f초 · 내 홀드 내성 %d · %.1f%%" % [
-				attacker.monster_name, attacker.hold_duration, _hold_resistance_stat(), hold_chance * 100.0
-			])
+			hud.append_log("%s 홀드 적중 · %.1f초" % [attacker.monster_name, attacker.hold_duration] + _combat_math(" · 내 홀드 내성 %d · %.1f%%",[_hold_resistance_stat(), hold_chance * 100.0]))
 		else:
 			player.show_status_text("HOLD RESIST")
-			hud.append_log("%s 홀드 저항 성공 · 내성 %d · %.1f%%" % [
-				attacker.monster_name, _hold_resistance_stat(), hold_chance * 100.0
-			])
+			hud.append_log("%s 홀드 저항 성공" % [attacker.monster_name] + _combat_math(" · 내성 %d · %.1f%%",[_hold_resistance_stat(), hold_chance * 100.0]))
 	if hp > 0 and attacker.fear_duration > 0.0 and attacker.fear_accuracy > 0:
 		var fear_chance: float = _status_effect_chance(
 			attacker.fear_accuracy,
@@ -6027,14 +6053,10 @@ func _resolve_player_hit(attacker: TwilightMonster, damage_value: int, attack_ty
 		)
 		if rng.randf() < fear_chance:
 			player.apply_fear(attacker.fear_duration, attacker.global_position)
-			hud.append_log("%s 공포 적중 · %.1f초 · 내 공포 내성 %d · %.1f%%" % [
-				attacker.monster_name, attacker.fear_duration, _fear_resistance_stat(), fear_chance * 100.0
-			])
+			hud.append_log("%s 공포 적중 · %.1f초" % [attacker.monster_name, attacker.fear_duration] + _combat_math(" · 내 공포 내성 %d · %.1f%%",[_fear_resistance_stat(), fear_chance * 100.0]))
 		else:
 			player.show_status_text("FEAR RESIST")
-			hud.append_log("%s 공포 저항 성공 · 내성 %d · %.1f%%" % [
-				attacker.monster_name, _fear_resistance_stat(), fear_chance * 100.0
-			])
+			hud.append_log("%s 공포 저항 성공" % [attacker.monster_name] + _combat_math(" · 내성 %d · %.1f%%",[_fear_resistance_stat(), fear_chance * 100.0]))
 	# 베놈 마스터리: full poison immunity while one of its weapons is worn.
 	if hp > 0 and attacker.poison_duration > 0.0 and attacker.poison_accuracy > 0 and attacker.poison_tick_damage > 0 \
 			and (original_skills == null or original_skills.stat("poisonImmune") <= 0.0):
@@ -6046,15 +6068,10 @@ func _resolve_player_hit(attacker: TwilightMonster, damage_value: int, attack_ty
 		)
 		if rng.randf() < poison_chance:
 			player.apply_poison(attacker.poison_duration, attacker.poison_tick_damage, attacker.poison_tick_interval)
-			hud.append_log("%s 독 적중 · %.1f초 · %d 피해/%.1f초 · 내 독 내성 %d · %.1f%%" % [
-				attacker.monster_name, attacker.poison_duration, attacker.poison_tick_damage,
-				attacker.poison_tick_interval, _poison_resistance_stat(), poison_chance * 100.0
-			])
+			hud.append_log("%s 독 적중 · %.1f초 · %d 피해/%.1f초" % [attacker.monster_name, attacker.poison_duration, attacker.poison_tick_damage, attacker.poison_tick_interval] + _combat_math(" · 내 독 내성 %d · %.1f%%",[_poison_resistance_stat(), poison_chance * 100.0]))
 		else:
 			player.show_status_text("POISON RESIST")
-			hud.append_log("%s 독 저항 성공 · 내성 %d · %.1f%%" % [
-				attacker.monster_name, _poison_resistance_stat(), poison_chance * 100.0
-			])
+			hud.append_log("%s 독 저항 성공" % [attacker.monster_name] + _combat_math(" · 내성 %d · %.1f%%",[_poison_resistance_stat(), poison_chance * 100.0]))
 	if hp > 0 and normalized_type == "melee" and attacker.bleed_duration > 0.0 and attacker.bleed_accuracy > 0 and attacker.bleed_tick_damage > 0:
 		var bleed_chance: float = _status_effect_chance(
 			attacker.bleed_accuracy,
@@ -6064,15 +6081,10 @@ func _resolve_player_hit(attacker: TwilightMonster, damage_value: int, attack_ty
 		)
 		if rng.randf() < bleed_chance:
 			player.apply_bleed(attacker.bleed_duration, attacker.bleed_tick_damage, attacker.bleed_tick_interval)
-			hud.append_log("%s 출혈 적중 · %.1f초 · %d 피해/%.2f초 · 내 출혈 내성 %d · %.1f%%" % [
-				attacker.monster_name, attacker.bleed_duration, attacker.bleed_tick_damage,
-				attacker.bleed_tick_interval, _bleed_resistance_stat(), bleed_chance * 100.0
-			])
+			hud.append_log("%s 출혈 적중 · %.1f초 · %d 피해/%.2f초" % [attacker.monster_name, attacker.bleed_duration, attacker.bleed_tick_damage, attacker.bleed_tick_interval] + _combat_math(" · 내 출혈 내성 %d · %.1f%%",[_bleed_resistance_stat(), bleed_chance * 100.0]))
 		else:
 			player.show_status_text("BLEED RESIST")
-			hud.append_log("%s 출혈 저항 성공 · 내성 %d · %.1f%%" % [
-				attacker.monster_name, _bleed_resistance_stat(), bleed_chance * 100.0
-			])
+			hud.append_log("%s 출혈 저항 성공" % [attacker.monster_name] + _combat_math(" · 내성 %d · %.1f%%",[_bleed_resistance_stat(), bleed_chance * 100.0]))
 	_ph = FRAME_HITCH.detail_next("pchit.status", _ph)
 	return true
 
@@ -6636,7 +6648,12 @@ func _activate_inventory_impl(item_name: String, loading: bool, observed: Varian
 	elif observed is Dictionary and (observed.has("ask_box_count") or observed.has("box_quote")):
 		native_stack = preload("res://scripts/loot/box_open_quantity.gd").activate(self,item_name,selected_id,selected_source,observed)
 		if native_stack.is_empty():native_stack = stack_owner.try_use(self,item_name,selected_id,false)
-	else: native_stack = stack_owner.try_use(self,item_name,selected_id,false)
+	else:
+		# A use reads the worn items for its limits, its amount and its cooldown:
+		# checked once. A change of equipment drops what is held at once.
+		_worn_hold_begin()
+		native_stack = stack_owner.try_use(self,item_name,selected_id,false)
+		_worn_hold_end()
 	FRAME_HITCH.detail("item.use_native", route_started)
 	if native_stack.get("handled",false):
 		if observed is Dictionary:
@@ -6660,8 +6677,10 @@ func _activate_inventory_impl(item_name: String, loading: bool, observed: Varian
 				var publish: Callable = _publish_player_hud.bind(true, false, true) if domains == HUD_FULL else publish_hud.bind(domains, true)
 				if native_stack.get("blessing_only",false) or native_stack.get("blessing_experience",false):
 					publish=publish_ain_use_hud.bind(native_stack.get("blessing_experience",false))
+				_worn_hold_begin()
 				if hud.has_method("publish_committed_ticket_hud"): hud.publish_committed_ticket_hud(publish)
 				else: publish.call()
+				_worn_hold_end()
 				FRAME_HITCH.detail("item.consume_hud", hud_started)
 		return
 	if loading:
@@ -6928,8 +6947,9 @@ func _active_item_buff_total(key: String, item_buff_override: Variant = null) ->
 	var total: int = _timed_item_buff_total(key, selected)
 	# The local clan's level buff (ClanReward -> BuffClass) is held while the
 	# clan exists, like an always-on buff, and is not part of the timed set.
+	# 성주의 위엄 is held while the player holds 켄트 성 (kent_war.gd).
 	# Escaros artifact buff (BuffClass bonuses, user decision 2026-11-13: 15 minutes).
-	return total + clan523.buff_value(key) + content523.buff_value(key) + item_possession523.buff_value(key) + item_appellation523.buff_value(key) + equipment_buff523.buff_value(key) + dungeon_extras523.buff_value(key) + ENCHANT_AURA523.buff_value(self, key)
+	return total + clan523.buff_value(key) + content523.buff_value(key) + item_possession523.buff_value(key) + item_appellation523.buff_value(key) + equipment_buff523.buff_value(key) + dungeon_extras523.buff_value(key) + ENCHANT_AURA523.buff_value(self, key) + ai_users.war.lord_value(key)
 
 ## _active_item_buff_total for a percent that may hold a fraction of a point
 ## (original 엘븐 와퍼 MoveSpeedBonus 125000 = 12.5 %); the other sources
@@ -6965,7 +6985,7 @@ func _format_seconds_short(seconds: float) -> String:
 func _use_timed_item_buff_core(record: Dictionary) -> bool:
 	if not _patch523_item_allowed(): return false
 	if protection523.legacy_group_blocked(record):
-		hud.show_message("Group604 가호 버프가 활성화되어 있습니다 · 비중첩")
+		hud.show_message("이미 다른 가호 버프가 적용 중입니다")
 		return false
 	if protection523.managed(record):
 		hud.show_message("원본 가호는 명예 코인 확인 후 사용하세요")
@@ -7166,8 +7186,8 @@ func _instance_sync_physical_rows() -> Array:
 		at += 9
 	return physical
 
-func _instance_sync_signature_of(physical: Array, context: Array) -> int:
-	return hash([inventory, physical, equipped_items, context[0], enhancement_levels, item_db.size(), catalog_item_variant_count.size(), context[1], next_item_instance_id, patch523_owner_state_problem])
+func _instance_sync_signature_of(physical: Array, context: Array, worn_hash: int = 0) -> int:
+	return hash([inventory, physical, worn_hash if worn_hash != 0 else equipped_items.hash(), context[0], enhancement_levels, item_db.size(), catalog_item_variant_count.size(), context[1], next_item_instance_id, patch523_owner_state_problem])
 
 ## Everything the walk reads that is not per bag name. The next ID and the
 ## owner problem text only matter to names that change anyway.
@@ -7183,8 +7203,11 @@ func _sync_item_instances() -> void:
 	# A pickup changes one or two names of a large bag. Every other name was
 	# walked with these same inputs, so its walk would repeat the same answer
 	# (a full walk of a 500-name bag cost ~6 ms on PC per pickup HUD refresh).
-	var changed: Variant = _instance_sync_changed_names(physical, context)
+	var context_hash: int = _instance_sync_context_of(context)
+	var changed: Variant = _instance_sync_changed_names(physical, context_hash)
 	var edits: int = _instance_walk_edits
+	var next_id: int = next_item_instance_id
+	var owner_problem: String = patch523_owner_state_problem
 	if changed is Dictionary:
 		_sync_item_instance_walk(changed)
 		FRAME_HITCH.count("item.sync_by_name")
@@ -7193,18 +7216,20 @@ func _sync_item_instances() -> void:
 		FRAME_HITCH.count("item.sync_full")
 	# The walk edits only item_instances (counted), the next ID and the owner
 	# problem text; unedited rows are still current.
+	# With none of the three changed the signature above is still exact.
 	if edits != _instance_walk_edits: physical = _instance_sync_physical_rows()
-	context = _instance_sync_context()
-	_instance_sync_key = _instance_sync_signature_of(physical, context)
+	if edits != _instance_walk_edits or next_id != next_item_instance_id or owner_problem != patch523_owner_state_problem:
+		key = _instance_sync_signature_of(physical, context)
+	_instance_sync_key = key
 	_instance_sync_bag = inventory.duplicate()
 	_instance_sync_rows = physical
-	_instance_sync_context_hash = _instance_sync_context_of(context)
+	_instance_sync_context_hash = context_hash
 	_instance_sync_based = true
 
 ## Names whose bag count or physical rows differ from the last walk's inputs,
 ## or null when another input differs (or too many names changed): full walk.
-func _instance_sync_changed_names(physical: Array, context: Array) -> Variant:
-	if not _instance_sync_based or _instance_sync_context_of(context) != _instance_sync_context_hash: return null
+func _instance_sync_changed_names(physical: Array, context_hash: int) -> Variant:
+	if not _instance_sync_based or context_hash != _instance_sync_context_hash: return null
 	var names: Dictionary = {}
 	var before: Dictionary = _instance_sync_bag
 	for raw_name: Variant in inventory:
@@ -7238,17 +7263,55 @@ static func _instance_sync_row_name(value: Variant) -> String:
 ## if none of its other inputs changed since normalization.
 func _commit_native_play_use_items(next_inventory: Dictionary, next_instances: Dictionary, count_only: bool,
 		name_value: String = "", uid: String = "") -> void:
-	var synchronized: bool = count_only and _instance_sync_key != 0 and _instance_sync_key == _instance_sync_signature()
+	# The debit changes one count and one entry; the worn items and the rest of
+	# the physical table are read once for the signatures before and after it.
+	var worn_hash: int = 0
+	var physical: Array = []
+	var context: Array = []
+	if count_only and _instance_sync_key != 0:
+		worn_hash = equipped_items.hash()
+		physical = _instance_sync_physical_rows()
+		context = _instance_sync_context()
+	var synchronized: bool = count_only and _instance_sync_key != 0 and _instance_sync_key == _instance_sync_signature_of(physical, context, worn_hash)
+	var before_instances: Dictionary = item_instances
 	_counted_bag_debit = {}
 	if synchronized and not name_value.is_empty() and not uid.is_empty():
 		_counted_bag_debit = {"name":name_value, "id":uid, "before":ownership_revision,
 			"before_sync":_instance_sync_key, "before_instances":item_instances, "before_count":inventory.get(name_value, 0)}
 	inventory = next_inventory
 	item_instances = next_instances
-	if synchronized: _instance_sync_key = _instance_sync_signature()
+	if synchronized:
+		if not _same_instance_rows(before_instances, uid): physical = _instance_sync_physical_rows()
+		_instance_sync_key = _instance_sync_signature_of(physical, context, worn_hash)
 	if not _counted_bag_debit.is_empty():
 		_counted_bag_debit["after"] = ownership_revision
 		_counted_bag_debit["after_sync"] = _instance_sync_key
+		_counted_bag_debit["frame"] = Engine.get_process_frames()
+		_counted_bag_debit["equipment"] = _equipment_changes
+
+## Every physical entry but `uid` is the one it was, and that one keeps the
+## fields the sync signature reads (a debit edits only its quantities).
+func _same_instance_rows(before: Dictionary, uid: String) -> bool:
+	if uid.is_empty() or before.size() != item_instances.size(): return false
+	for key: Variant in item_instances:
+		var entry: Variant = item_instances[key]
+		var previous: Variant = before.get(key)
+		if is_same(entry, previous): continue
+		if str(key) != uid or not entry is Dictionary or not previous is Dictionary: return false
+		for field: String in ["name", "level", "element", "element_level", "bless_state"]:
+			if entry.get(field) != previous.get(field): return false
+		if entry.has("source_native_stack_receipt") != previous.has("source_native_stack_receipt"): return false
+		var record: Variant = entry.get("record")
+		var held: Variant = previous.get("record")
+		if not is_same(record, held) and (not record is Dictionary or not held is Dictionary or record.get("sourceId") != held.get("sourceId") or record.size() != held.size()): return false
+	return true
+
+## The counted debit just committed is still the last change of the bag: its
+## signatures were made from this very state, so it needs no second walk.
+func _counted_debit_is_current() -> bool:
+	return not _counted_bag_debit.is_empty() and _counted_bag_debit.get("after", -1) == ownership_revision \
+		and _counted_bag_debit.get("after_sync") == _instance_sync_key and _counted_bag_debit.get("frame") == Engine.get_process_frames() \
+		and _counted_bag_debit.get("equipment") == _equipment_changes
 
 func _sync_item_instances_now() -> void:
 	_sync_item_instance_walk(null)
@@ -8126,8 +8189,8 @@ func _attempt_enhancement_timed(scroll_name: String, target_name: String) -> voi
 	if powder_amount>0:logs.append("축복의 가루 %d개를 획득했습니다" % powder_amount)
 	var note_powder: Callable=func() -> void:
 		if powder_amount<=0:return
+		# The 새 아이템 mark lives in this session only: the roll's save has all.
 		preload("res://scripts/loot/patch523_item_inventory.gd").note_committed_acquisitions(self,powder_acquisitions)
-		_request_general_save()
 	if batched or enhancement_series_quiet:
 		for line: String in logs:_after_enhancement(_tell_enhancement.bind(line))
 	# Before the bag is published below, which marks the new stack.
@@ -8180,7 +8243,7 @@ var enhancement_series_last: Dictionary={}
 const ENHANCEMENT_FAILURE_RESULTS: Array[String]=["maintain","decrease","destroy","fail"]
 ## The roll itself is already on disk with everything it changed, so no other
 ## save follows it (each roll used to write the whole file a second time in the
-## next frame). Only 축복의 가루 marks its bag row as new after that save.
+## next frame).
 func _note_enhancement_failure(result: String, _name: String, _record: Dictionary, _from_level: int, _to_level: int, _elemental: bool) -> void:
 	if result in ENHANCEMENT_FAILURE_RESULTS:enhancement_failures += 1
 
@@ -8423,7 +8486,13 @@ func _sell_shop_item(item_name: String, quantity: int, instance_id: String) -> v
 	var source_restriction:String=expedition_local.transfer_restriction(item_name,"sell")
 	if not source_restriction.is_empty():hud.show_message(source_restriction);return
 	if item_name.begins_with("[원본 보상] "):
-		hud.show_message("이 퀘스트 보상은 이 판매 화면에서 팔 수 없습니다.")
+		# Reward gear the original buys is sold as at the NPC, reward ledger included.
+		var sold: Dictionary = source_shop.sell_to_merchant(item_name,quantity,instance_id) if preload("res://scripts/quests/quest_held_trade523.gd").is_gear(self,item_name,instance_id) else {}
+		hud.show_message(str(sold.get("reason","이 퀘스트 보상은 이 판매 화면에서 팔 수 없습니다.")))
+		if sold.get("ok",false):
+			_update_hud()
+			hud.refresh_inventory(inventory)
+			if hud.has_method("refresh_service"): hud.call("refresh_service")
 		return
 	if _item_locked(item_name,instance_id):
 		hud.show_message("잠긴 아이템은 판매할 수 없습니다")
@@ -8906,8 +8975,9 @@ func _patch523_craft_requested(recipe_id: String, batches: int) -> void:
 	mark=FRAME_HITCH.detail_next("craft.do_inventory",mark)
 	publish_bag_change_hud()
 	mark=FRAME_HITCH.detail_next("craft.do_hud",mark)
-	hud.show_message(("원본 제작 %s · 지급 없음" % str(transaction.get("outcome_label","실패"))) if int(transaction.result_quantity)==0 else ("원본 제작 %s · %s ×%d" % [str(transaction.get("outcome_label","완료")), str(transaction.result_name), int(transaction.result_quantity)]))
-	hud.append_log("원본523 제작 · " + recipe_id)
+	var made: String = ("제작 %s · 지급 없음" % str(transaction.get("outcome_label","실패"))) if int(transaction.result_quantity)==0 else ("제작 %s · %s ×%d" % [str(transaction.get("outcome_label","완료")), str(transaction.result_name), int(transaction.result_quantity)])
+	hud.show_message(made)
+	hud.append_log(made + (" · " + recipe_id if preload("res://scripts/boot/build_flags.gd").developer_ui() else ""))
 	hud.finish_crafting_transaction()
 	FRAME_HITCH.detail("craft.do_finish",mark)
 
@@ -9081,7 +9151,7 @@ func _patch523_attempt_seal(item_id: String, scroll_id: String, scroll_uid: Stri
 		item_instances=staged.item_instances
 		if staged.has("consumable_state"):consumable_service.import_state(staged.consumable_state)
 	_update_hud()
-	var seal_log: String="원본 인장 강화 · %s +%d · %s" % [target_name,int(quote.level),result_type]
+	var seal_log: String={"success":"강화 성공 · +%d %s","destroy":"강화 실패(소실) · +%d %s"}.get(result_type,"강화 실패(유지) · +%d %s") % [result_level if result_type=="success" else int(quote.level),target_name]
 	var single: bool=_enhancement_batch.is_empty() and not enhancement_series_quiet
 	if not single:_after_enhancement(_tell_enhancement.bind(seal_log))
 	_note_enhancement_failure(result_type,target_name,{},int(quote.level),result_level,false)
@@ -9326,9 +9396,9 @@ func _warehouse_refusal(item_name: String, direction: String, instance_id: Strin
 	if RETIRED_ITEMS.display_reference(item_name) or RETIRED_ITEMS.display_record(held.get("record",{})):
 		return RETIRED_ITEMS.REASON
 	if direction == "deposit" and not half_elixir.storable(item_name):
-		return "원본에서 보관할 수 없는 하프 엘릭서 품목입니다."
+		return "창고에 보관할 수 없는 아이템입니다."
 	if item_name==titles.source.powder_record.get("name","") and direction=="deposit" and not bool(titles.source.powder_record.get("storable",false)):
-		return "상급 축복의 가루는 원본에서 창고 보관 불가입니다."
+		return "상급 축복의 가루는 창고에 보관할 수 없습니다."
 	if direction == "deposit" and protection523.managed(_find_catalog_item_record(item_name)):
 		return "원본 가호는 창고 보관 불가 아이템입니다"
 	if item_name.begins_with("[원본 보상] "): return "" # Its own owner decides.
@@ -9336,7 +9406,7 @@ func _warehouse_refusal(item_name: String, direction: String, instance_id: Strin
 		return "이 아이템은 창고에 보관할 수 없습니다"
 	var record: Dictionary = _warehouse_row_record(item_name,direction,instance_id)
 	if direction == "deposit" and _warehouse_record_deposit_blocked(record):
-		return "원본에서 창고 보관이 제한된 아이템입니다"
+		return "창고 보관이 제한된 아이템입니다"
 	if direction == "deposit" and record.has("growth96_item_id") and not bool(record.get("storable",false)):
 		return "원본 성장 보상은 창고 보관이 제한되어 있습니다"
 	if record.get("monsterbook_source_item",false) and not record.get("storable",false):
@@ -9377,7 +9447,7 @@ func _warehouse_transfer(item_name: String, quantity: int, direction: String, in
 			hud.show_message(str(held_transfer.get("reason",provider.NO_TRADE)))
 		return
 	var record: Dictionary = _warehouse_row_record(item_name,direction,instance_id)
-	if int(quantity) < 1 or int(quantity) > 99:
+	if int(quantity) < 1:
 		hud.show_message("창고 아이템 또는 수량이 유효하지 않습니다")
 		return
 	var native_owner: Script=preload("res://scripts/loot/current523_native_stack.gd")
@@ -9663,8 +9733,8 @@ func _dual_potion_count(item_class_id: int, held: int, roller: RandomNumberGener
 	var count: int = int(original_skills.stat("dualPotion%d" % item_class_id))
 	if count < 2 or held < count: return 1
 	if roller.randf() * 100.0 >= original_skills.stat("dualPotionPct"): return 1
-	# 더블 포션: BuffBonus BuffChainingEffect 21.
-	original_skills.show_table_picture("BuffChainingEffect", 21, "EffectSpriteId", 3)
+	# 더블 포션: BuffBonus BuffChainingEffect 21; action 3 is its walking one.
+	original_skills.show_table_picture("BuffChainingEffect", 21, "EffectSpriteId", 0)
 	return count
 
 func _source_hp_potion_parameters(heal_amount: int) -> Dictionary:
@@ -11408,7 +11478,7 @@ func _load_game_steps(quiet: bool, boot_frames: bool) -> void:
 			hud.show_message("튜토리얼 삭제 이전 백업 실패: 기존 저장을 보존합니다")
 			return
 		data=TUTORIAL523.migrate_save(data)
-		hud.append_log("튜토리얼 삭제(사용자 결정 2026-11-16): 튜토리얼 위치·아이템을 정리했습니다 (원본 백업 보존)")
+		hud.append_log("튜토리얼 지역이 없어져 캐릭터의 위치와 아이템을 정리했습니다")
 	# Old PNG/remake/source84 maps were removed (2026-12-09, original 523 only).
 	# An Aden save from the old PNG pack only loses its PNG pixel position (the
 	# host block below places it on the host); any other old map that was not
@@ -12881,7 +12951,7 @@ func _quickslot_toggle_state(skill: Dictionary) -> int:
 	var resolved: Dictionary = original_skills.catalog.resolve(skill) if skill.get("origin","") in ORIGINAL_SKILL_ORIGINS else skill
 	match str(resolved.get("mode","")):
 		"source_toggle": return 1 if original_skills.progression.is_on(skill) else 0
-		"toggle_proc", "local_toggle": return 1 if bool(original_skills.toggles.get(str(resolved.get("id", skill.get("id",""))),false)) else 0
+		"toggle_proc": return 1 if bool(original_skills.toggles.get(str(resolved.get("id", skill.get("id",""))),false)) else 0
 	return -1
 
 ## The AUTO pull of an ON/OFF skill slot switches the skill itself with the
@@ -12994,7 +13064,7 @@ func _skill_ready(skill: Dictionary, announce: bool = false) -> bool:
 		return false
 	if not SKILL_RULES.is_supported(effect):
 		if announce:
-			hud.show_message("%s · 효과 구현 전입니다" % skill_name)
+			hud.show_message("%s · 지금은 사용할 수 없는 스킬입니다" % skill_name)
 		return false
 	var required_value: Variant = skill.get("required_weapons", [])
 	if required_value is Array and not (required_value as Array).is_empty():
@@ -13323,7 +13393,7 @@ func _cast_job_skill_impl(skill_name: String, manual: bool, loading: bool) -> bo
 		"stun", "silence", "poison", "bleed", "hold", "fear":
 			success = _cast_job_status_skill(skill)
 		_:
-			hud.show_message("%s · 구현되지 않은 효과입니다" % skill_name)
+			hud.show_message("%s · 지금은 사용할 수 없는 스킬입니다" % skill_name)
 			return false
 	if success:
 		_start_skill_cooldown(skill)
@@ -13358,7 +13428,7 @@ func _spend_skill_mp(skill: Dictionary) -> bool:
 	var old_mp: int = mp
 	var old_ammo: int = int(inventory.get(ammo_key,0))
 	if required_ammo>0 and source_ammo and (SOURCE_AMMO.definition(source_record).is_empty() or old_ammo<required_ammo or not _ammo_worn(ammo_key,true)):
-		hud.show_message("원본 탄약 정체·수량·착용 조건 미충족")
+		hud.show_message("탄약의 수량과 착용 상태를 확인하세요")
 		return false
 	mp -= mp_cost
 	if required_ammo > 0:
@@ -14152,7 +14222,7 @@ func _select_catalog_card(category: String, record: Dictionary, scroll: Dictiona
 			hud.show_message("카드의 원본 정의를 확인할 수 없습니다")
 			return false
 		if record.get("source_snapshot","")=="patch523" and not _patch523_card_available(category,record):
-			hud.show_message("카드 보유 및 원본 종류를 확인하세요" if category in ["변신","마법인형"] else "카드 보유·원본 서버·기간 조건 확인이 필요합니다")
+			hud.show_message("보유하지 않은 카드입니다" if category in ["변신","마법인형"] else "보유하지 않았거나 지금은 적용할 수 없는 카드입니다")
 			return false
 	var rule: Dictionary = {}
 	if not scroll.is_empty():
@@ -14922,13 +14992,17 @@ func _equipment_enhancement_total(slots: Array[String]) -> int:
 	return total
 
 func _source_enchantment_extra(excluded_slots: Array, stat: String) -> int:
-	var total: int = 0
-	for slot: String in EQUIPMENT_SLOT_ORDER:
-		if excluded_slots.has(slot): continue
-		var record: Dictionary = equipped_items.get(slot,{})
-		if not record.get("source_m_native_item",false): continue
-		total += int(_native_enchantment_for_stats(slot, record).get(stat, 0))
-	return total
+	var kept: Dictionary = _kept_worn_sums()
+	var sum_key: String = "extra:%s:%s" % [stat, ",".join(excluded_slots)]
+	if not kept.has(sum_key):
+		var total: int = 0
+		for slot: String in EQUIPMENT_SLOT_ORDER:
+			if excluded_slots.has(slot): continue
+			var record: Dictionary = equipped_items.get(slot,{})
+			if not record.get("source_m_native_item",false): continue
+			total += int(_native_enchantment_for_stats(slot, record).get(stat, 0))
+		kept[sum_key] = total
+	return kept[sum_key]
 
 ## The native extras read the worn source record. The ordinary enhancement
 ## lookup below resolves the physical receipt, and keeps its own entry.
@@ -15068,9 +15142,13 @@ func _enhancement_float_for_slots(slots: Array[String], stat: String) -> float:
 	return _stat_memo[memo_key]
 
 func _enhancement_float_for_slots_uncached(slots: Array[String], stat: String) -> float:
-	var result: float = 0.0
-	for table: Dictionary in _worn_enchant_tables(slots): result += float(table.get(stat, 0))
-	return result
+	var kept: Dictionary = _kept_worn_sums()
+	var sum_key: String = "enhance:%s:%s" % [stat, ",".join(slots)]
+	if not kept.has(sum_key):
+		var result: float = 0.0
+		for table: Dictionary in _worn_enchant_tables(slots): result += float(table.get(stat, 0))
+		kept[sum_key] = result
+	return kept[sum_key]
 
 ## Enchant values of the worn items in `slots`, in that order (one walk of the
 ## slots per stat scope instead of one per stat).
@@ -15180,13 +15258,19 @@ func _equipped_weapon_record() -> Dictionary:
 	var value: Variant = equipped_items.get("weapon", {})
 	if not value is Dictionary: return {}
 	var frame: int = Engine.get_process_frames()
+	# Asked about fifteen times in one hit: inside it the entry is hashed once.
+	if _worn_hold_depth > 0:
+		var held: Variant = _worn_held.get("weapon_record")
+		if held is Array and is_same(held[0], value): return held[1]
 	var fingerprint: int = hash(value)
 	if frame == _weapon_memo_frame and is_same(value, _weapon_memo_source) and _weapon_memo_size == fingerprint:
+		if _worn_hold_depth > 0: _worn_held["weapon_record"] = [value, _weapon_memo]
 		return _weapon_memo
 	_weapon_memo = _source_catalog_record("아이템", value as Dictionary)
 	_weapon_memo_frame = frame
 	_weapon_memo_source = value
 	_weapon_memo_size = fingerprint
+	if _worn_hold_depth > 0: _worn_held["weapon_record"] = [value, _weapon_memo]
 	return _weapon_memo
 ## Content hash of the worn weapon entry the memo was built from.
 var _weapon_memo_size: int = 0
@@ -15464,7 +15548,11 @@ func _is_ammo_record(record: Dictionary) -> bool:
 func _roll_source_ammo_damage(target: TwilightMonster, paid: bool = false) -> int:
 	if target == null: return 0
 	var ammo: String = _current_ammo_name()
-	if ammo.is_empty(): return 0 if paid else _roll_ammo_profile(_elemental_weapon().get("arrow", {}), target)
+	if ammo.is_empty():
+		if paid: return 0
+		# 무형 화살 of 엘리멘탈 웨폰, else the arrow of the bow itself.
+		var arrow: Dictionary = _elemental_weapon().get("arrow", {})
+		return _roll_ammo_profile(arrow if not arrow.is_empty() else preload("res://scripts/loot/weapon_own_arrow523.gd").profile(_equipped_weapon_record()), target)
 	return _roll_ammo_profile(preload("res://scripts/loot/patch523_ammo.gd").profile(_find_catalog_item_record(ammo)), target)
 
 func _roll_ammo_profile(profile: Dictionary, target: TwilightMonster) -> int:
@@ -16039,6 +16127,7 @@ func _player_critical_damage(raw_damage: int, attack_type: String) -> int:
 			final_damage += int(monsterbook523_runtime.extra_stats().get("magic_critical_damage",0))
 		_:
 			option_key = "melee_critical_damage"
+	if original_skills != null: final_damage += int(original_skills.stat("meleeCritDamage")) if option_key == "melee_critical_damage" else 0
 	return maxi(1, final_damage + int(round(_equipped_numeric_sum(option_key))))
 
 func _effective_ac() -> int:
@@ -16420,7 +16509,9 @@ func _update_field_triggers() -> void:
 		var walked: Dictionary = await _aden_play_controller().call("step_source_portal_loading")
 		if not walked.is_empty():
 			current523_aden_play_active = bool(_aden_play_controller().get("active"))
-			if not bool(walked.get("ok",false)): hud.show_message(CURRENT523_MAP_TELEPORT.arrival_refusal(str(walked.get("reason",""))))
+			if not bool(walked.get("ok",false)):
+				hud.show_message(CURRENT523_MAP_TELEPORT.arrival_refusal(str(walked.get("reason",""))))
+				_offer_land_time(str(walked.get("reason","")))
 			return
 	if portal_cooldown > 0.0 or player.auto_enabled:
 		return
@@ -17466,14 +17557,14 @@ func _competition523_enter_impl(id: int, ticket: Dictionary, loading: bool) -> D
 	current523_aden_play_active=bool(controller.get("active"))
 	if not moved or not state.get("saved",false):
 		var detail: String=str(controller.get("problem"))
-		return {"ok":false,"reason":"입구 이동 보류 · "+(detail if not detail.is_empty() else "지도 또는 저장 확인 필요"),"uncertain":bool(state.get("uncertain",false))}
+		return {"ok":false,"reason":"입구로 이동할 수 없습니다 · "+(detail if not detail.is_empty() else "지도 또는 저장 확인 필요"),"uncertain":bool(state.get("uncertain",false))}
 	if fresh.changes.has("inventory"):
 		inventory=fresh.changes.inventory
 		hud.refresh_inventory(inventory)
 		_update_hud()
 	if player.auto_enabled:player.set_auto_enabled(false)
 	return {"ok":true,"saved":true,"land_id":row.arrival.land_id,"cost":row.tariff.TeleportCost,
-		"reason":str(row.name)+" 원본 입구로 이동했습니다 · 오프라인 탐방"}
+		"reason":str(row.arrival_text) if not str(row.get("arrival_text","")).is_empty() else str(row.name)+"에 도착했습니다."}
 
 func competition523_return() -> Dictionary:
 	var model: Script=preload("res://scripts/dungeons/competition_dungeon523.gd")
@@ -18049,7 +18140,7 @@ func auto_schedule_reenter(record: Dictionary) -> Dictionary:
 		var controller: RefCounted = _aden_play_controller()
 		var moved: bool = controller.call("enter_source_land",int(record.land_id),bounds,ITEM523_SCROLL_ARRIVAL_WAIVE.duplicate(),{})
 		current523_aden_play_active = bool(controller.get("active"))
-		if not moved: return {"ok":false,"reason":"사냥터 재입장 보류 · "+str(controller.get("problem"))}
+		if not moved: return {"ok":false,"reason":"사냥터로 돌아갈 수 없습니다 · "+str(controller.get("problem"))}
 		return {"ok":true,"saved":bool(controller.call("last_source_transition").get("saved",false))}
 	if record.get("kind") == "map":
 		if str(active_map_id) != str(record.get("map_id","")) or field_map == null: return {"ok":false,"reason":"기록한 사냥터 지도가 현재 지도와 다릅니다"}
@@ -18078,7 +18169,9 @@ func _current523_map_teleport_impl(id: String, loading: bool, preserve_auto: boo
 		return {"ok":false,"reason":"이동 불가 상태에서는 텔레포트할 수 없습니다"}
 	if not current523_aden_source_active(): return {"ok":false,"reason":"원본 523 지도에서만 사용할 수 있습니다"}
 	var quote: Dictionary = CURRENT523_MAP_TELEPORT.quote(self, id)
-	if not quote.get("ok",false): return {"ok":false,"reason":str(quote.get("reason","텔레포트할 수 없습니다"))}
+	if not quote.get("ok",false):
+		_offer_land_time.call_deferred(str(quote.get("reason","")))
+		return {"ok":false,"reason":str(quote.get("reason","텔레포트할 수 없습니다"))}
 	var row: Dictionary = quote.row
 	var controller: RefCounted = _aden_play_controller()
 	var moved: bool
@@ -18097,7 +18190,7 @@ func _current523_map_teleport_impl(id: String, loading: bool, preserve_auto: boo
 	# the full stats publish (phone hud.publish_stats 190-440 ms) runs once.
 	# A bag price (하딘) changed the bag after that commit: publish again.
 	if not (quote.changes as Dictionary).has("gold") or (quote.changes as Dictionary).has("inventory"): _update_hud()
-	return {"ok":true,"reason":"텔레포트 완료 · %s · %d %s" % [str(row.name), int(row.price), str(row.get("currency_name","아데나"))],"land_id":int(row.land_id),"price":int(row.price),"currency_id":int(row.get("currency_id",1)),"saved":bool(transition.get("saved",false))}
+	return {"ok":true,"reason":"텔레포트 완료 · %s · %s %s" % [str(row.name), preload("res://scripts/ui/renewal_theme.gd").number_text(int(row.price)), str(row.get("currency_name","아데나"))],"land_id":int(row.land_id),"price":int(row.price),"currency_id":int(row.get("currency_id",1)),"saved":bool(transition.get("saved",false))}
 
 func _aden_play_controller() -> RefCounted:
 	if _current523_aden_play_controller == null:
@@ -18276,7 +18369,7 @@ func _return_current523_source_to_aden_impl(save_changes: Dictionary, departure_
 	else: result=controller.callv("return_to_aden",arguments)
 	current523_aden_play_active=bool(controller.get("active"))
 	current523_aden_play_problem=str(result.get("reason","")) if not result.get("ok",false) else ""
-	current523_aden_play_changed.emit(current523_aden_play_active,str(result.get("reason","아덴 귀환 보류")))
+	current523_aden_play_changed.emit(current523_aden_play_active,str(result.get("reason","지금은 귀환할 수 없습니다")))
 	return result
 
 func _restore_current523_aden_play() -> void:
@@ -18449,7 +18542,7 @@ func _request_protection523_use(item_name: String) -> void:
 		hud.show_message(str(quote.get("error","가호 사용 조건을 확인하세요")))
 		return
 	var definition: Dictionary = quote.definition
-	hud.confirm_action(str(definition.name),"명예 코인 10개 소모 · %d분 · 해당 가호 재사용 1시간\n가호 본체는 보존하며 다른 Group604 가호 버프를 교체합니다." % (int(definition.duration)/60),"가호 사용",func(_count: int = 1) -> void:
+	hud.confirm_action(str(definition.name),"명예 코인 10개 소모 · %d분 · 해당 가호 재사용 1시간\n가호는 그대로 남고, 적용 중인 다른 가호 버프는 교체됩니다." % (int(definition.duration)/60),"가호 사용",func(_count: int = 1) -> void:
 		var result: Dictionary = protection523.use(item_name)
 		if not bool(result.get("ok",false)): hud.show_message(str(result.get("error","가호 사용 실패"))))
 

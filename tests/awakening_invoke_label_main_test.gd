@@ -57,7 +57,7 @@ func exercise() -> void:
 		await frames(3)
 		var page: RefCounted=hud.original_main_ui_controller.feature_window("card_awakening")
 		if not check(page!=null and page.is_open(),"original awakening window"):return
-		if not check(await tap_node(kit_node(page,"Nd_Awaken_Tab_2/Btn_Exp_Off")) and page.tab=="exp","touch experience tab"):return
+		if not check(await tap_node(kit_node(page,page._tab_bar()+"/Btn_Exp_Off")) and page.tab=="exp","touch experience tab"):return
 		var path: String=page.XL+"Label_Skill_Percent"
 		var label: Node=kit_node(page,path)
 		if level==0:
@@ -85,7 +85,7 @@ func exercise() -> void:
 	await frames(3)
 	var partial: RefCounted=hud.original_main_ui_controller.feature_window("card_awakening")
 	if check(partial!=null and partial.is_open(),"open without this level's source row"):
-		check(await tap_node(kit_node(partial,"Nd_Awaken_Tab_2/Btn_Exp_Off")) and partial.tab=="exp","open unsupported level")
+		check(await tap_node(kit_node(partial,partial._tab_bar()+"/Btn_Exp_Off")) and partial.tab=="exp","open unsupported level")
 		check(not visible_node(kit_node(partial,partial.XL+"Label_Skill_Percent")),"unsupported profile stays hidden")
 		partial.close()
 	core.invokes[key]=original

@@ -11,7 +11,7 @@ extends "res://scripts/ui/original_ui/source_main_window_kit.gd"
 ##  - Nd_Slot/Inventory_Slot1: the book's material (Bonus 2312 × 2322). A touch
 ##    registers it from the bag ("제작에 사용할 재료를 선택해주세요."); the
 ##    five Compose_Slot cells then list one item of each group with its
-##    GroupSelectProbability (Label_Probability).
+##    share of the draw (Label_Probability).
 ##  - Nd_Item/Btn_Change: redraws the list for GachaCraft.ChangeCost 아데나.
 ##  - Btn_Production: book + material + GachaCraftCost (Bonus 2332) 아데나;
 ##    one cell is picked by GroupSelectProbability and the result screen
@@ -19,8 +19,9 @@ extends "res://scripts/ui/original_ui/source_main_window_kit.gd"
 ## Compose_Inventory's SlotSet names QuickSlotEdit_SlotSet, absent from the 523
 ## client: the pack scope leaves it (and the unconnected ToolTip) out
 ## (build_client523_main_ui_pack WHOLE_SCOPES); its 닫기, 재료 tab, bag count and
-## 아데나 stay. TWILIGHT 근사: Inventory_Slot1 takes the book's one material
-## by a touch instead of the absent material grid.
+## 아데나 stay. TWILIGHT 근사: the 재료 list is one Inventory_Slot_Set line (as
+## in the storage, forge and skill awakening windows) with the book's one
+## material; a touch on it or on Inventory_Slot1 registers it.
 const ROOT="UI/ComposeScene.csb"
 const ALL="UI/Compose/Compose_All.csb"
 const PRODUCTION="UI/Compose/Compose_Production.csb"
@@ -28,6 +29,10 @@ const INVENTORY="UI/Compose/Compose_Inventory.csb"
 const CELL="UI/Compose/Compose_Slot.csb"
 const SLOT="UI/CommonUi/Common_Slot.csb"
 const HELP="UI/Compose/Compose_Popup_HelpBox.csb"
+const SET="UI/FloatingUi/Inventory_Slot_Set.csb"
+## The line's first slot under the ScrollView's upper edge (Nd_Inventory space).
+const SET_LINE=Vector2(2.0,-146.0)
+const SET_SLOTS: Array[String]=["Slot_1","Slot_2","Slot_3","Slot_4"]
 const GACHA=preload("res://scripts/crafting/patch523_gacha_craft.gd")
 const SourceImages=preload("res://scripts/ui/source523_image_assets.gd")
 const ResultWindow=preload("res://scripts/ui/original_ui/source_main_gacha_craft_result_window.gd")
@@ -44,11 +49,10 @@ var last_craft: Dictionary={}
 var result_window: RefCounted
 ## Why the result screen could not open ({} when it opened).
 var result_problem: Dictionary={}
-var _help: Node2D
 var pictures: int=0
 
 func required_members() -> Array[String]:
-	return [ROOT,ALL,PRODUCTION,INVENTORY,CELL,SLOT]
+	return [ROOT,ALL,PRODUCTION,INVENTORY,CELL,SLOT,SET]
 
 func _root_member() -> String:
 	return ROOT
@@ -90,18 +94,24 @@ func _spec() -> Dictionary:
 	for side: String in ["Inventory_Slot0","Inventory_Slot1"]:
 		_slot_spec(spec,C+"Nd_Slot/"+side+"/")
 	var material: Dictionary=quoted.get("material",{}) if quoted.get("material") is Dictionary else {}
+	var need: String=_number(int(material.get("need",item.get("material_amount",0))))
+	# The purse is written under the 재료 list; its full amount is wider than a slot.
+	var adena: bool=int(item.get("material_id",0))==26
 	spec[C+"Nd_Slot/Inventory_Slot0/Text_Amount"]={"role":"source_text","text":_number(int(quoted.get("books_owned",0)))}
-	spec[C+"Nd_Slot/Inventory_Slot1/Text_Amount"]={"role":"source_text","text":"%s/%s" % [_number(int(material.get("owned",0))),_number(int(material.get("need",item.get("material_amount",0))))],"visible":registered}
+	spec[C+"Nd_Slot/Inventory_Slot1/Text_Amount"]={"role":"source_text","text":need if adena else "%s/%s" % [_number(int(material.get("owned",0))),need],"visible":registered}
 	spec[C+"Nd_Slot/Inventory_Slot1/Btn"]={"activate":Callable(self,"_register_material")}
 	spec[C+"Nd_Slot/Icon"]={"visible":not registered}
 	spec[C+"Fx_Item_Active_Right"]={"visible":not registered}
+	var draw_total: int=GACHA.candidate_roll_total(listed)
 	for index: int in CELLS:
 		var cell: String=C+"Nd_Item/Compose_Slot_%d/" % index
 		var has: bool=index<listed.size()
+		# A group without an item offline (its rows are test items) has no cell.
+		spec[C+"Nd_Item/Compose_Slot_%d" % index]={"visible":has or listed.is_empty()}
 		_slot_spec(spec,cell+"Common_Slot/")
 		spec[cell+"Common_Slot/Text_Amount"]={"role":"source_text","text":_amount_text(listed[index]) if has else " ","visible":has}
 		spec[cell+"Common_Slot/Btn"]={"activate":_open_item_info.bind(int(listed[index].item_class_id) if has else 0),"displaystate":has}
-		spec[cell+"Label_Probability"]={"role":"source_text","text":GACHA.group_percent_text(int(listed[index].group_weight)) if has else " ","visible":has}
+		spec[cell+"Label_Probability"]={"role":"source_text","text":GACHA.group_percent_text(int(listed[index].group_weight),draw_total) if has else " ","visible":has}
 		spec[C+"Nd_Item/Fx_Change_%d" % index]={"visible":false}
 	var change_cost: int=int(item.get("change_cost",0))
 	var can_change: bool=registered and gold>=change_cost
@@ -128,7 +138,31 @@ func _fill(root: Node2D, out: Dictionary) -> Dictionary:
 	if _icon(root,out,C+"Nd_Slot/Inventory_Slot1/Sp_IconSample",int(item.get("material_id",0)),str(item.get("material_name","")),registered):pictures+=1
 	for index: int in mini(CELLS,listed.size()):
 		if _icon(root,out,C+"Nd_Item/Compose_Slot_%d/Common_Slot/Sp_IconSample" % index,int(listed[index].item_class_id),str(listed[index].name),true):pictures+=1
-	return {"ok":true,"pictures":pictures}
+	var materials: Dictionary=_fill_materials(root,out)
+	return {"ok":true,"pictures":pictures} if materials.get("ok",false) else materials
+
+## The 재료 list: the book's material in the bag, in one Inventory_Slot_Set line.
+func _fill_materials(root: Node2D, out: Dictionary) -> Dictionary:
+	var located: Dictionary=_locate(root,out,"Compose_Inventory_Layout/Nd_Inventory")
+	if not located.get("ok",false):return located
+	var item: Dictionary=GACHA.spec(book_id)
+	var owned: int=_material_owned()
+	var spec: Dictionary={"Nd_Slot/Fx_Slot_UnLock":{"exclude":true},"Nd_Slot_Extension":{"exclude":true},"Nd_Slot_Extension_Lock":{"exclude":true}}
+	for index: int in SET_SLOTS.size():
+		var slot: String="Nd_Slot/"+SET_SLOTS[index]+"/"
+		var has: bool=index==0 and owned>0
+		var counted: bool=has and int(item.material_id)!=26
+		_slot_spec(spec,slot)
+		spec[slot+"Sp_Select"]={"visible":has and registered}
+		spec[slot+"Text_Amount"]={"role":"source_text","text":_number(owned) if counted else " ","visible":counted}
+		if has:spec[slot+"Btn"]={"activate":Callable(self,"_register_material")}
+	var line_out: Dictionary={}
+	var built: Dictionary=_scene_of(SET,spec,line_out)
+	if not built.get("ok",false):return built
+	built.scene.position=SET_LINE
+	(located.player.source_nodes.get(located.offset) as Node2D).add_child(built.scene)
+	if _icon(built.scene,line_out,"Nd_Slot/Slot_1/Sp_IconSample",int(item.get("material_id",0)),str(item.get("material_name","")),owned>0):pictures+=1
+	return {"ok":true}
 
 func _icon(root: Node2D, out: Dictionary, suffix: String, item_class_id: int, title: String, shown: bool) -> bool:
 	if not shown or item_class_id<=0:return false
@@ -150,14 +184,16 @@ static func _number(value: int) -> String:
 		text=text.substr(0,text.length()-3)
 	return ("-" if value<0 else "")+text+grouped
 
-## The 재료 tab's row count (the material stacks the absent grid would list,
-## as the store window counts its bag rows).
-func _bag_count() -> String:
+## The book's material in the bag (아데나: the purse).
+func _material_owned() -> int:
 	var owner: Object=world()
-	var material_id: int=int(GACHA.spec(book_id).get("material_id",0))
-	if owner==null or material_id<=0:return "0"
-	if material_id==26:return "1" if int(owner.gold)>0 else "0"
-	return str(GACHA.stacks_of(owner,material_id).stacks.size())
+	var item: Dictionary=GACHA.spec(book_id)
+	if owner==null or item.is_empty():return 0
+	return int(owner.gold) if int(item.material_id)==26 else int(GACHA._material(owner,item,0).owned)
+
+## The 재료 tab's count: the kinds its list holds.
+func _bag_count() -> String:
+	return "1" if _material_owned()>0 else "0"
 
 ## --- Actions --------------------------------------------------------------------
 
@@ -234,29 +270,15 @@ func _play_change() -> void:
 
 func _toggle_help() -> Dictionary:
 	if _dragged():return {"ok":true,"ignored_after_drag":true}
-	if is_instance_valid(_help):
-		_help.queue_free()
-		_help=null
+	if help_is_open():
+		_help_box.close()
 		return {"ok":true,"help":false}
 	if not is_open():return {"ok":false}
-	var built: Dictionary=_scene_of(HELP,{"Nd_Popup/Tab/Btn_Help_On":{"activate":Callable(self,"_toggle_help")}},{})
-	if not built.get("ok",false):return built
-	_help=built.scene
-	_help.z_index=5
-	_scene.add_child(_help)
-	var input:=Control.new()
-	input.name="ComposeHelpTouch"
-	input.mouse_filter=Control.MOUSE_FILTER_STOP
-	input.position=Vector2(-1800,-1200)
-	input.size=Vector2(3600,2400)
-	input.gui_input.connect(func(event: InputEvent) -> void:
-		if event is InputEventScreenTouch and not event.pressed:_toggle_help())
-	_help.add_child(input)
-	_help.move_child(input,0)
-	return {"ok":true,"help":true}
+	var opened: Dictionary=_open_help(HELP)
+	return {"ok":true,"help":true} if opened.get("ok",false) else opened
 
 func help_is_open() -> bool:
-	return is_instance_valid(_help)
+	return _help_box!=null and _help_box.is_open()
 
 func _say(text: String, result: Dictionary) -> Dictionary:
 	last_message=text
@@ -266,6 +288,4 @@ func _say(text: String, result: Dictionary) -> Dictionary:
 
 func close() -> void:
 	if result_window!=null and result_window.is_open():result_window.close()
-	if is_instance_valid(_help):_help.queue_free()
-	_help=null
 	super.close()

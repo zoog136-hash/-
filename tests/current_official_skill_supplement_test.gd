@@ -27,8 +27,8 @@ func run() -> void:
 			check(not catalog.owned(record) and not world.original_skills.ready(record),"unconfirmed reference cannot execute")
 			continue
 		check(not record.runtime_blocked and record.local_design,"all registered supplements enabled local design")
-		check(record.official.get("cooldown_seconds")==null and record.design_provenance.cooldown.status in ["local_design","existing_shared_policy"],"official unknown and runtime design remain separate")
-		if record.activation=="active":check(record.mp>0 and record.cooldown>0,"active casts have real costs and cooldowns")
+		check(record.official.get("cooldown_seconds")==null and record.design_provenance.cooldown.status in ["local_design","existing_shared_policy","original523"],"official unknown and runtime design remain separate")
+		if record.activation=="active" and record.mode!="toggle_proc":check(record.mp>0 and record.cooldown>0,"active casts have real costs and cooldowns")
 	world.job_class="기사";world.equipped_items={"weapon":{"name":"검증 양손검","type":"양손검","slot":"weapon"}}
 	world._update_hud();world.hud.open_skills()
 	for i: int in range(2):await process_frame
@@ -42,8 +42,8 @@ func run() -> void:
 	world.job_class="요정";world.equipped_items={"weapon":{"name":"검증 활","type":"활","slot":"weapon"}};world._update_hud()
 	view.type_filter.select(3);view.search.text="슈팅 스타";view.refresh();view.book_button.pressed.emit();view.learn_button.pressed.emit()
 	world.skill_global_cooldown=0;world.skill_cooldowns.clear();view.select(0)
-	view.use_button.pressed.emit();check(world.original_skills.local_runtime.is_on(view.selected),"UI real toggle ON")
-	var before: int=world.mp;view.use_button.pressed.emit();check(not world.original_skills.local_runtime.is_on(view.selected) and world.mp==before,"UI OFF with no cost / no cooldown refresh")
+	view.use_button.pressed.emit();check(world.original_skills.original_procs.is_on(str(view.selected.id)),"UI real toggle ON")
+	var before: int=world.mp;view.use_button.pressed.emit();check(not world.original_skills.original_procs.is_on(str(view.selected.id)) and world.mp==before,"UI OFF with no cost / no cooldown refresh")
 	check(preload("res://scripts/skill_rules.gd").can_auto_cast(catalog.record_for("프라이드")) and world._is_buff_skill(catalog.record_for("프라이드")),"new buff AUTO routing")
 	check(catalog.record_for("아쿠아 애로우").effect=="heal","new healing AUTO routing")
 	check(not preload("res://scripts/skill_rules.gd").can_auto_cast(catalog.record_for("슈팅 스타")),"toggle AUTO cannot oscillate")

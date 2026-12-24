@@ -132,6 +132,8 @@ func _main() -> void:
 	check(ctl.item_tooltip_is_open() and result.get("set_view", false), "a touch on 세트효과 opens the set page")
 	check(_shown(tooltip, "ItemInfo/ListView_SetBuff") and not _shown(tooltip, "ItemInfo/ListView_BasicInfo"), "the set page shows ListView_SetBuff instead of ListView_BasicInfo")
 	check(texts.size() == 9 and str(texts[0]).begins_with("커츠 세트") and str(texts[0]).contains("4/4"), "the set page names 커츠 세트 with 4 of 4 worn: %s" % str(texts))
+	var hidden: Array = _hidden_rows(tooltip, "ListView_SetBuff/Panel_set/Text_Desc")
+	check(hidden.is_empty(), "every set line is drawn, not only the set name: hidden rows %s" % str(hidden))
 	var lines: String = "\n".join(texts)
 	for wanted: String in ["2세트: 물리 방어력(AC) -5", "4세트: 물리 방어력(AC) -5", "2세트: 대미지 리덕션 +1", "4세트: CON +1", "4세트: Max HP +50"]:
 		check(lines.contains(wanted), "the set page lists the ItemSetBonus line %s: %s" % [wanted, str(texts)])
@@ -170,4 +172,14 @@ func _texts(tooltip: RefCounted, suffix: String) -> Array:
 		var owner: Node = located.player.source_nodes.get(located.offset)
 		var label: Variant = owner.get_meta("source_text") if is_instance_valid(owner) and owner.has_meta("source_text") else null
 		if label is Node and (label as Node).get("source_lines") != null: out.append("\n".join(label.source_lines))
+	return out
+
+## Indexes of the rows whose own label is not visible on screen.
+func _hidden_rows(tooltip: RefCounted, suffix: String) -> Array:
+	var out: Array = []
+	for index: int in tooltip._row_parts.size():
+		var part: Array = tooltip._row_parts[index]
+		var located: Dictionary = NamedTree.locate(part[0], part[1], suffix)
+		var owner: Variant = located.player.source_nodes.get(located.offset) if located.get("ok", false) else null
+		if not owner is CanvasItem or not (owner as CanvasItem).is_visible_in_tree(): out.append(index)
 	return out

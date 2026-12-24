@@ -54,7 +54,7 @@ const SKILL_VALUES := {
 	"referenceArmor":["AC",""], "mr":["MR",""], "dg":["근거리 회피력",""], "er":["원거리 회피력",""], "sp":["SP",""],
 	"meleeDamage":["근거리 대미지",""], "rangedDamage":["원거리 대미지",""],
 	"meleeHit":["근거리 명중",""], "rangedHit":["원거리 명중",""], "magicHit":["마법 명중",""],
-	"meleeCrit":["근거리 치명타","%"], "rangedCrit":["원거리 치명타","%"], "magicCrit":["마법 치명타","%"],
+	"meleeCrit":["근거리 치명타","%"], "rangedCrit":["원거리 치명타","%"], "magicCrit":["마법 치명타","%"], "meleeCritDamage":["근거리 치명타 대미지",""],
 	"attackSpeed":["공격 속도","%"], "castSpeed":["시전 속도","%"],
 	"potionPct":["물약 회복량","%"], "potionFlat":["물약 회복량",""], "xpBonus":["경험치 보너스","%"],
 	"magicDamage":["마법 대미지",""], "damageReduction":["대미지 리덕션",""], "pveDamageReduction":["PVE 대미지 리덕션",""], "weight":["무게 보너스",""],

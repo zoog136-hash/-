@@ -31,6 +31,8 @@ const SOURCE_VIEW_RETRY_SECONDS: Array[float] = [1.0, 2.0, 4.0, 8.0, 16.0, 30.0]
 var _source_view_inputs: Array = []
 var _source_view_retry_clock: float = 0.0
 var _source_view_retry_attempts: int = 0
+## -1 until asked in this life, then whether an original pack is installed.
+var _source_view_expected: int = -1
 var mp: int = 0
 var max_mp: int = 0
 const MOTION = preload("res://scripts/animation/actor_motion.gd")
@@ -161,6 +163,7 @@ var attack_power: int = 8
 var _source_basic_dice: Dictionary = {}
 var _source_bow_ammo_sprite: int = 0
 const SOURCE_NPC_CATALOG = preload("res://scripts/monsters/patch523_npc_catalog.gd")
+const TRAITS523 = preload("res://scripts/monsters/npc_traits523.gd")
 const TENDENCY523 = preload("res://scripts/monsters/npc_tendency523.gd")
 const SOURCE_ROWS523 = preload("res://scripts/resources/current523_definition_rows.gd")
 var melee_accuracy: int = 12
@@ -401,6 +404,7 @@ func _setup_traced(record: Dictionary, player_ref: TwilightPlayer, world_ref: No
 	_source_view_inputs = []
 	_source_view_retry_clock = 0.0
 	_source_view_retry_attempts = 0
+	_source_view_expected = -1
 	if has_meta("current523_source_view_recovery"): remove_meta("current523_source_view_recovery")
 	if _source_only_native_visuals: _source_view_inputs = [source_record, admission]
 	if not is_instance_valid(source_m_view) and (admission.applied or _source_only_native_visuals):
@@ -500,7 +504,10 @@ func _setup_traced(record: Dictionary, player_ref: TwilightPlayer, world_ref: No
 	if has_node("GroundShadow") and not _source_only_native_visuals: $GroundShadow.show()
 	monster_name = str(record.get("name", "몬스터"))
 	monster_type = str(record.get("type", record.get("race", "")))
-	undead = bool(record.get("undead", monster_type == "언데드"))
+	undead = bool(record.get("undead", monster_type == "언데드")) or TRAITS523.undead(source_m_npc_id)
+	# Weapon and ammunition dice read this mark; a pooled body keeps no old one.
+	if source_m_npc_id >= 0: set_meta("size_class", TRAITS523.size_class(source_m_original))
+	elif has_meta("size_class"): remove_meta("size_class")
 	var raw_resistance: Variant = record.get("element_resistance", {})
 	element_resistance = (raw_resistance as Dictionary).duplicate(true) if raw_resistance is Dictionary else {}
 	attack_element = str(record.get("attack_element", "physical"))
@@ -671,6 +678,7 @@ func _clear_source_m_view() -> void:
 	source_m_view = null
 
 func permits_auto_selection() -> bool:
+	if source_view_withheld(): return false
 	return source_targeting.is_empty() or (source_targeting.get("IsAutoSelectable") is bool and source_targeting.IsAutoSelectable)
 
 var _source_view_frame: int = -1
@@ -678,6 +686,7 @@ var _source_view_frame: int = -1
 func _advance_source_m_view(delta: float) -> void:
 	if is_instance_valid(source_m_view):
 		var view_started: int = FRAME_HITCH.now()
+		if is_boss and source_m_view is CURRENT523_SOURCE_M_VIEW: source_m_view.boss = true
 		source_m_view.advance(delta, animation_state, motion.facing8, motion.sequence, motion.active, dead)
 		FRAME_HITCH.detail("monster.view", view_started)
 	_hide_source_only_native_media()
@@ -690,8 +699,24 @@ func source_view_missing() -> bool:
 	if not is_instance_valid(source_m_view): return true
 	return source_m_view is CURRENT523_SOURCE_M_VIEW and not source_m_view.visible
 
+## Its body cannot be drawn although an original pack is installed (a damaged
+## file, or a cooked file without the asked action): the player cannot see it,
+## so it neither strikes nor is picked by auto hunt until the body is back.
+## Without a pack no body is expected and every monster acts as before.
+func source_view_withheld() -> bool:
+	if not source_view_missing(): return false
+	if _source_view_expected < 0:
+		var record: Variant = _source_view_inputs[0]
+		_source_view_expected = 1 if record is Dictionary and CURRENT523_SOURCE_M_VIEW.SELECTION.SOURCE.options(record).get("ok", false) else 0
+	return _source_view_expected == 1
+
 func _tick_source_view_recovery(delta: float) -> void:
-	if _source_view_retry_attempts >= SOURCE_VIEW_RETRY_SECONDS.size(): return
+	if _source_view_retry_attempts >= SOURCE_VIEW_RETRY_SECONDS.size():
+		# Every attempt failed: the field takes it away and tries a new one later.
+		if source_view_withheld() and is_instance_valid(world_controller):
+			var population: Variant = world_controller.get("field_population")
+			if population is FieldPopulation: population.put_away(self)
+		return
 	_source_view_retry_clock += maxf(delta, 0.0)
 	if _source_view_retry_clock < SOURCE_VIEW_RETRY_SECONDS[_source_view_retry_attempts]: return
 	_source_view_retry_clock = 0.0
@@ -877,6 +902,12 @@ func _tick_ai(delta: float) -> void:
 	home_blocked_remaining = maxf(0.,home_blocked_remaining-delta)
 	foe_blocked_remaining = maxf(0.,foe_blocked_remaining-delta)
 	_missing_wait = maxf(0.,_missing_wait-delta)
+	if source_view_withheld():
+		# Clocks above keep running: it strikes at once when its body is back.
+		motion.cancel_attack()
+		if is_instance_valid(species_visual): species_visual.warning_active = false
+		velocity = Vector2.ZERO
+		return
 	if ai_user_foe != null and _tick_ai_user_foe(delta): return
 	var distance: float = global_position.distance_to(target_player.global_position)
 	var enrage_value: Variant = ai.get("enrage", {})
@@ -1054,10 +1085,26 @@ const OVERHEAD_UI_DISTANCE: float = 520.0
 func shows_boss_marker() -> bool:
 	return is_boss or field_boss_presentation
 
+## Original undead mark, size and resistances of an actor whose host names its
+## NpcClass after setup (혈맹 레이드, 오림 던전). Call before apply_hunt_balance.
+func adopt_declared_npc(npc_id: int) -> void:
+	var traits: Dictionary = TRAITS523.declared(npc_id)
+	if traits.is_empty(): return
+	undead = undead or bool(traits.undead)
+	set_meta("size_class", traits.size_class)
+	element_resistance.merge(traits.element, true)
+	for field: String in traits.status:
+		if field in self: set(field, traits.status[field])
+	for kind: String in traits.immune:
+		if not status_immunities.has(kind): status_immunities.append(kind)
+
 func apply_hunt_balance() -> void:
 	if _hunt_scaled: return
 	_hunt_scaled = true
 	_hunt_boss = shows_boss_marker()
+	# 턴 언데드 never kills a boss at once (skill turn_boss_factor 0). That rule
+	# reads is_boss, which a field boss of the original spawn rows does not set.
+	if _hunt_boss and undead and not status_immunities.has("turnUndead"): status_immunities.append("turnUndead")
 	# Accuracy defaults were derived from the original power in setup.
 	attack_power *= 2
 	if _hunt_boss:
@@ -1178,12 +1225,17 @@ const MISSING_GOAL_SLACK: float = 72.0
 ## same goal and in a dead end it stands still instead of pacing to and fro.
 const NEAREST_GAIN_CELLS: int = 3
 const NEAREST_ROUTE = preload("res://scripts/monsters/nearest_route.gd")
+## A route is walked on while its goal stays put. Searched again every 0.65 s it
+## began at the middle of the actor's own cell, a step of up to 16 px back at
+## every corner, and cost a search each time.
+const ROUTE_GOAL_SLACK: float = 24.0
 static var _long_search_frame: int = -LONG_SEARCH_STEP_GAP
 var route_failed: bool = false
 var home_blocked_remaining: float = 0.0
 var foe_blocked_remaining: float = 0.0
 var _missing_wait: float = 0.0
 var _missing_goal: Vector2 = Vector2.INF
+var _route_goal: Vector2 = Vector2.INF
 var _long_search: Dictionary = {}
 var _long_route: bool = false
 var _nearest_allowed: bool = false
@@ -1198,6 +1250,7 @@ func _forget_routes() -> void:
 	_long_search = {}
 	_long_route = false
 	_nearest_walk = false
+	_route_goal = Vector2.INF
 
 func _walk_home(delta: float) -> void:
 	route_failed = false # Not a miss left by another walk (a step back, an AI user).
@@ -1234,6 +1287,7 @@ func _on_route_missing(goal: Vector2) -> void:
 	path_index = 0
 	_long_route = false
 	_nearest_walk = false
+	_route_goal = Vector2.INF
 	if _walk_to_nearest(goal): return
 	var field: Object = world_controller.field_map
 	if shows_boss_marker() and field != null and field.has_method("hunt_path_step"):
@@ -1273,6 +1327,7 @@ func _advance_long_search(goal: Vector2) -> void:
 	_long_search = {}
 	path = step.path
 	path_index = 0
+	_route_goal = Vector2.INF
 	_long_route = not path.is_empty()
 	route_failed = path.is_empty()
 	repath_cooldown = LONG_SEARCH_RETRY_SECONDS
@@ -1290,6 +1345,7 @@ func _move_toward(goal: Vector2, delta: float, speed_ratio: float = 1.) -> void:
 			repath_cooldown = .65+float(get_instance_id()%7)*.015
 			path = PackedVector2Array([goal])
 			path_index = 0
+			_route_goal = goal
 			_long_search = {}
 			_long_route = false
 			_nearest_walk = false
@@ -1297,6 +1353,8 @@ func _move_toward(goal: Vector2, delta: float, speed_ratio: float = 1.) -> void:
 			repath_cooldown = .65+float(get_instance_id()%7)*.015 # Walk it to its end first.
 		elif not _long_search.is_empty():
 			_advance_long_search(goal)
+		elif not _nearest_walk and path_index < path.size() and goal.distance_to(_route_goal) < ROUTE_GOAL_SLACK:
+			repath_cooldown = .65+float(get_instance_id()%7)*.015 # The way it walks still leads there.
 		elif _missing_wait > 0. and goal.distance_to(_missing_goal) < MISSING_GOAL_SLACK:
 			repath_cooldown = .65+float(get_instance_id()%7)*.015
 			route_failed = true
@@ -1323,13 +1381,14 @@ func _move_toward(goal: Vector2, delta: float, speed_ratio: float = 1.) -> void:
 			else:
 				path = found
 				path_index = 0
+				_route_goal = goal
 				_long_route = false
 				_nearest_walk = false
 		else:
 			# This physics step's searches are spent: keep the current path and
 			# search again on the next step (no cooldown, no teleport).
 			FRAME_HITCH.count("monster.path_deferred")
-	while path_index<path.size() and global_position.distance_to(path[path_index])<8.: path_index += 1
+	_pass_route_points()
 	if path_index>=path.size():
 		if _nearest_walk:
 			# Search on from here at once.
@@ -1363,6 +1422,17 @@ func _move_toward(goal: Vector2, delta: float, speed_ratio: float = 1.) -> void:
 		repath_cooldown = 0.0
 		path = PackedVector2Array()
 		path_index = 0
+
+## A point is reached within 8 px, but left for the next one only by a line the
+## map allows: a diagonal step begun beside the middle of its cell misses the
+## corner by a hair, is refused, and going round it is a step back.
+func _pass_route_points() -> void:
+	while path_index < path.size():
+		var left: float = global_position.distance_to(path[path_index])
+		if left >= 8.0: return
+		if left > 0.5 and path_index + 1 < path.size() and is_instance_valid(world_controller) and world_controller.field_map is OriginalPlayableField \
+				and not world_controller.field_map.line_clear(global_position,path[path_index+1]): return
+		path_index += 1
 
 const CORNER_REFUSED_SECONDS: float = 0.06
 
@@ -1466,9 +1536,9 @@ func _roam_field(delta: float) -> void:
 			goal = home_position
 		path = world_controller.find_world_path(global_position,goal)
 		path_index = 0
+		_route_goal = Vector2.INF # A stroll is not the way a chase or the way home left.
 		path_stuck_elapsed = 0.0
-	while path_index < path.size() and global_position.distance_to(path[path_index]) < 8:
-		path_index += 1
+	_pass_route_points()
 	if path_index >= path.size():
 		velocity = Vector2.ZERO
 		return
@@ -1491,7 +1561,8 @@ func _tick_poison(delta: float) -> void:
 	poison_remaining = maxf(0.0, poison_remaining - delta)
 	poison_tick_clock -= active_delta
 	while poison_tick_clock <= 0.0 and poison_tick_damage > 0 and not dead:
-		take_damage(poison_tick_damage, false, "poison")
+		if hero_magic_only: take_hero_damage(poison_tick_damage)
+		else: take_damage(poison_tick_damage, false, "poison")
 		poison_tick_clock += poison_tick_interval
 	if poison_remaining <= 0.0 or dead:
 		poison_tick_clock = 0.0
@@ -1506,7 +1577,7 @@ func is_poisoned() -> bool:
 	return false
 
 func apply_poison(duration: float, damage: int, interval: float = 1.0) -> void:
-	if dead:
+	if dead or status_immunities.has("poison"):
 		return
 	var safe_duration: float = maxf(0.0, duration)
 	var safe_interval: float = maxf(0.1, interval)
@@ -1573,7 +1644,7 @@ func is_feared() -> bool:
 	return fear_remaining > 0.0
 
 func apply_fear(duration: float, source_position: Vector2) -> void:
-	if dead:
+	if dead or status_immunities.has("fear"):
 		return
 	fear_remaining = maxf(fear_remaining, maxf(0.0, duration))
 	fear_source_position = source_position
@@ -1596,7 +1667,7 @@ func is_held() -> bool:
 	return hold_remaining > 0.0 or EQUIPMENT523_INVOKE_DEBUFF.control_active(self,"hold")
 
 func apply_hold(duration: float) -> void:
-	if dead:
+	if dead or status_immunities.has("hold"):
 		return
 	hold_remaining = maxf(hold_remaining, maxf(0.0, duration))
 	velocity = Vector2.ZERO
@@ -1616,7 +1687,7 @@ func is_silenced() -> bool:
 	return silence_remaining > 0.0
 
 func apply_silence(duration: float) -> void:
-	if dead:
+	if dead or status_immunities.has("silence"):
 		return
 	silence_remaining = maxf(silence_remaining, maxf(0.0, duration))
 	if is_silenced() and motion.active and (motion.attack_style == "magic" or special_sequence == motion.sequence):
@@ -2172,7 +2243,7 @@ func configure_totem_venom(origin: String, interval: float, raw_percent: int, mi
 	if not is_finite(interval) or interval < 0.25 or interval > 10 or raw_percent < 0 or raw_percent > 1000000 or minimum <= 0 or maximum < minimum:return false
 	var damage := clampi(int(floor(float(max_hp)*float(raw_percent)/1000000.0)),minimum,maximum)
 	source_option_debuffs[origin]["venom"] = {"clock":interval,"interval":interval,"damage":damage,"policy":policy_id}
-	if is_inside_tree():show_status_text("중독 [자체 주기]")
+	if is_inside_tree():show_status_text("중독")
 	return true
 func prune_source_option_debuffs(enabled: Dictionary, origin_prefix: String = "") -> void:
 	var speed_changed: bool=false

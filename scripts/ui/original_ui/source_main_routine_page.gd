@@ -52,7 +52,7 @@ func project_binding(world: Node, out: Dictionary) -> Dictionary:
 	var spec: Dictionary={}
 	var c: Dictionary=runtime.contract() if runtime!=null else {}
 	var available: bool=runtime!=null and c.get("ok",false)
-	var rows: Array[Dictionary]=runtime.missions_of(_type) if available else []
+	var rows: Array[Dictionary]=runtime.missions_of(_type) if available else ([] as Array[Dictionary])
 	var receivable: bool=false
 	for row: Dictionary in rows:
 		if row.status=="receivable":receivable=true
@@ -100,7 +100,7 @@ func fill(root: Node2D, out: Dictionary, staged: Dictionary) -> Dictionary:
 	# Mission type buttons.
 	var buttons: Dictionary=_tree.list_content(root,out,TAB_MISSION,"Nd_Button/ListView",reads)
 	if not buttons.get("ok",false):return buttons
-	var types: Array[int]=SRC.TYPE_ORDER if c.get("ok",false) else []
+	var types: Array[int]=SRC.TYPE_ORDER if c.get("ok",false) else ([] as Array[int])
 	for index: int in range(types.size()):
 		var type_id: int=types[index]
 		var on: bool=type_id==_type
@@ -135,7 +135,7 @@ func fill(root: Node2D, out: Dictionary, staged: Dictionary) -> Dictionary:
 		_slot_spec(spec,"Common_Slim_ItemSlot/",row.rewards.filter(func(r: Dictionary) -> bool: return r.kind=="item"))
 		match member:
 			ROW_PROGRESS:
-				spec["Panel/Label_Progress"]={"role":"source_text","text":"진행 중" if row.status=="progress" else "보류"}
+				spec["Panel/Label_Progress"]={"role":"source_text","text":"진행 중" if row.status=="progress" else "진행 불가"}
 				spec["Panel/Button_Into"]={"visible":false}
 			ROW_REWARD:
 				spec["Panel/Button"]={"activate":Callable(self,"_claim").bind(int(row.id))}
