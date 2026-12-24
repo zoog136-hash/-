@@ -93,17 +93,36 @@ func break_body(monster: TwilightMonster) -> Array:
 	monster._source_view_inputs=[inputs[0],NO_BODY]
 	return inputs
 
-## This monster's own strikes; its neighbours go on fighting meanwhile.
+## This monster's own strikes: attacks whose blow was let go; its neighbours go
+## on fighting meanwhile. An original attack row hurts the player directly and
+## sends no player_hit (#2323), so the attack itself is watched. `_landed` counts
+## the blows of its kind that were resolved on the player.
+var _landed: int=0
 func strikes(seconds: float,monster: TwilightMonster) -> int:
 	var hits: Array=[]
 	var note: Callable=func(_attacker: Variant,_damage: Variant,_kind: Variant) -> void:hits.append(1)
 	monster.player_hit.connect(note)
+	var service: Object=world.patch523_npc_spells
+	var event: Dictionary=service.last_event
+	var npc: int=monster.source_m_npc_id
+	var counted: int=monster.motion.sequence
+	var released: int=0
+	_landed=0
 	var until: int=Time.get_ticks_msec()+int(seconds*1000)
 	while Time.get_ticks_msec()<until and is_instance_valid(monster):
-		world.hp=world._effective_max_hp()
-		await process_frame
+		# Far above its maximum: a dead player would end the fight.
+		world.hp=1000000
+		await physics_frame
+		if not is_instance_valid(monster):break
+		if monster.motion.active and monster.motion.released and monster.motion.sequence!=counted:
+			counted=monster.motion.sequence
+			released+=1
+		if not is_same(service.last_event,event):
+			event=service.last_event
+			if event.get("phase")=="impact" and int(event.get("npc",-1))==npc:_landed+=1
 	if is_instance_valid(monster):monster.player_hit.disconnect(note)
-	return hits.size()
+	_landed+=hits.size()
+	return maxi(released,hits.size())
 
 func play() -> void:
 	root.size=Vector2i(1280,720)
@@ -113,6 +132,8 @@ func play() -> void:
 	if not check(QA.enter_game(world,"기사"),"actual Main starts"):return
 	await QA.wait_for_aden_source(self,world)
 	world.level=99
+	physics_frame.connect(func() -> void:
+		if is_instance_valid(world):world.hp=1000000)
 	for life: Array in [[22792,17152,true],[47742,69882,false]]:
 		var entered: Dictionary=await enter(life[0],life[1])
 		if not check(entered.get("ok",false),"Land %d entered: %s"%[life[0],entered.get("reason","")]):continue
@@ -126,15 +147,16 @@ func play() -> void:
 		if not check(is_instance_valid(monster) and is_instance_valid(monster.source_m_view),"%d stands with its body"%life[1]):continue
 		world.player.global_position=monster.global_position+Vector2(24,0)
 		var shown: int=await strikes(12.0,monster)
-		check(shown>0,"%d strikes with its body shown"%life[1])
+		check(shown>0 and _landed>0,"%d strikes with its body shown: %d, %d landed"%[life[1],shown,_landed])
 		var inputs: Array=break_body(monster)
 		for _i: int in 90:await process_frame # A strike already released still lands.
+		var before: int=monster.motion.sequence
 		var hidden: int=await strikes(12.0,monster)
-		check(hidden==0 and not monster.motion.active,"%d does not strike without a body: %d"%[life[1],hidden])
+		check(hidden==0 and monster.motion.sequence==before and not monster.motion.active,"%d does not strike without a body: %d"%[life[1],hidden])
 		monster._source_view_inputs=inputs
 		check(monster.retry_source_view() and not monster.source_view_withheld(),"%d gets its body back"%life[1])
 		var again: int=await strikes(12.0,monster)
-		check(again>0,"%d strikes again"%life[1])
+		check(again>0 and _landed>0,"%d strikes again: %d, %d landed"%[life[1],again,_landed])
 		evidence[str(life[1])]={"shown":shown,"hidden":hidden,"again":again}
 		break_body(monster)
 		monster.hp=maxi(1,monster.max_hp/2)
