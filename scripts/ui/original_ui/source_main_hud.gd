@@ -3119,6 +3119,9 @@ func _capture_legacy_chrome(hud: Node, previous: Variant) -> void:
 	var layer: Variant=hud.get("v20_layer")
 	var status: Node=layer.get_node_or_null("StatusPanel") if layer is Node else null
 	var specs: Array=[
+		# Hud_QuickSlot_All has no 사냥 / 기록 / 설정 button there: without a
+		# picture they took touches unseen. The menu and Btn_Chat open them.
+		["system_shortcuts",layer.get_node_or_null("SystemShortcuts") if layer is Node else null,"quickslots","visible"],
 		# Hud_CharInfo shows the level in its class badge and opens the character
 		# window from Btn_Status; the original HUD has no name or panel backdrop.
 		["status_panel",status,"char","self_alpha"],
@@ -3145,6 +3148,7 @@ func _capture_legacy_chrome(hud: Node, previous: Variant) -> void:
 
 func _chrome_owned(owner: String) -> bool:
 	match owner:
+		"quickslots":return _quickslot_view!=null and _quickslot_view.is_open()
 		"char":return is_instance_valid(_char_scene)
 		"stats":return is_instance_valid(_primary_stats_scene) and _primary_stats_scene.visible
 		"wallet":return is_instance_valid(_wallet_scene)

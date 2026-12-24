@@ -11,7 +11,8 @@ const UI = preload("res://scripts/ui/renewal_theme.gd")
 const TouchButton = preload("res://scripts/ui/native_touch_button.gd")
 const IDENTITY = preload("res://scripts/ui/source523_item_identity.gd")
 const BINDING = preload("res://scripts/quickslots/item_binding.gd")
-const PAGE_SIZE := 4
+const IMAGES = preload("res://scripts/ui/source523_image_assets.gd")
+const PAGE_SIZE := 6
 
 var _world: Node
 var _slot: int
@@ -46,6 +47,8 @@ func configure(world: Node, slot: int, assign: Callable) -> void:
 	for i: int in range(PAGE_SIZE):
 		var row: Button = _button("QuickslotSearchResult%d" % i, "", self)
 		row.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		row.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		row.add_theme_constant_override("icon_max_width", 26)
 		row.pressed.connect(_choose.bind(i))
 		row.hide()
 		_rows.append(row)
@@ -146,10 +149,16 @@ func _render() -> void:
 		if index < _hits.size():
 			_rows[i].text = _hits[index][2]
 			var held: bool = _hits[index][0] == "item"
+			_rows[i].icon = _picture(_hits[index][1], held)
 			_rows[i].set_meta("catalog_key", "" if held else _hits[index][1])
 			_rows[i].set_meta("bag_reference", _hits[index][1] if held else "")
 	_back.visible = _page > 0
 	_next.visible = begin + PAGE_SIZE < _hits.size()
+
+## The item's own picture, as the quick slot will show it.
+func _picture(id: String, held: bool) -> Texture2D:
+	var record: Dictionary = _world.hud.lineage_inventory_ui._find_item_record(id) if held else _world._quickslot_catalog_record(id)
+	return IMAGES.describe_item(record).get("texture") as Texture2D if not record.is_empty() else null
 
 func _move(step: int) -> void:
 	var page: int = _page + step

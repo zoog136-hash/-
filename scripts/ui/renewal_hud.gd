@@ -606,6 +606,7 @@ func _build_v20_bottom_bar() -> void:
 	_place(exp_bar,0,717,1280,720)
 	v20_layer.add_child(exp_bar)
 	var sys := HBoxContainer.new()
+	sys.name = "SystemShortcuts"
 	_place(sys,238,662,432,698)
 	v20_layer.add_child(sys)
 	for pair: Array in [["auto","사냥"],["log","기록"],["settings","설정"]]:

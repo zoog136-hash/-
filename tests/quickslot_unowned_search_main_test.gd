@@ -50,6 +50,8 @@ func exercise_unowned_search() -> void:
 	await press_at(center(submit))
 	var row_button: Control = picker.find_child("QuickslotSearchResult0", true, false)
 	if not check(is_instance_valid(row_button) and row_button.is_visible_in_tree(), "touching search shows a result"): return
+	check(row_button.icon == load("res://scripts/ui/source523_image_assets.gd").describe_item(record).get("texture"), "the result shows the item's own picture")
+	check(not hud.v20_layer.get_node("SystemShortcuts").visible, "no unseen 사냥 / 기록 / 설정 buttons under the original quick slots")
 	await press_at(center(row_button))
 	var entry: Dictionary = world.quickslots[slot]
 	if not check(not hud.workspace.visible and entry.get("catalog_source") == key and world._quickslot_item_count(entry) == 0, "tapping the result binds its exact key at zero count"): return
