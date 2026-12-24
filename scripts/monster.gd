@@ -2233,6 +2233,9 @@ func _patrol_allows(point: Vector2) -> bool:
 ## 107823 → 70541. Refresh one independent timed movement source. Do not
 ## extend a stronger unrelated slow or create a floating label on each pulse.
 const URAKAN_SLOW := "skill:107823"
+## Timed equipment proc debuffs (equipment_proc_spell523): they end by their
+## own clock, not with the worn card.
+const PROC_DEBUFF_PREFIX := "equipment_proc:"
 
 func apply_urakan_slow(duration: float) -> void:
 	if dead or duration <= 0.0 or status_immunities.has("slow"): return
@@ -2329,7 +2332,7 @@ func configure_totem_venom(origin: String, interval: float, raw_percent: int, mi
 func prune_source_option_debuffs(enabled: Dictionary, origin_prefix: String = "") -> void:
 	var speed_changed: bool=false
 	for origin: String in source_option_debuffs.keys():
-		if origin_prefix.is_empty() and (origin.begins_with("skill:") or origin.begins_with("totem:")): continue
+		if origin_prefix.is_empty() and (origin.begins_with("skill:") or origin.begins_with("totem:") or origin.begins_with(PROC_DEBUFF_PREFIX)): continue
 		if not origin_prefix.is_empty() and not origin.begins_with(origin_prefix): continue
 		if dead or not enabled.has(origin):
 			speed_changed=source_option_debuffs[origin].has("movement") or speed_changed

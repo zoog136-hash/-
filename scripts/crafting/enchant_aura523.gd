@@ -139,6 +139,7 @@ static func _of(world: Node) -> Dictionary:
 
 static func reset(world: Node) -> void:
 	_state.erase(world.get_instance_id())
+	_publish_immunity(world)
 
 ## Sum of the running aura self buffs for one item-buff key.
 static func buff_value(world: Node, key: String) -> int:
@@ -147,6 +148,41 @@ static func buff_value(world: Node, key: String) -> int:
 	var total: int = 0
 	for buff: Dictionary in state.buffs.values(): total += int(buff.values.get(key, 0))
 	return total
+
+## The part of a percent below one point that buff_value() leaves out
+## (쿠거의 권능: 12.5 %).
+static func buff_fraction(world: Node, key: String) -> float:
+	var state: Variant = _state.get(world.get_instance_id())
+	if not state is Dictionary: return 0.0
+	var total: float = 0.0
+	for buff: Dictionary in state.buffs.values():
+		var value: float = float(buff.values.get(key, 0))
+		total += value - float(int(value))
+	return total
+
+## A timed self buff of an equipment proc (equipment_proc_spell523). It keeps
+## its time after the item is taken off and is renewed, never added twice.
+## `immune` names player controls, `groups` original BuffGroup IDs refused
+## while it lasts.
+static func grant(world: Node, key: String, seconds: float, values: Dictionary, immune: Dictionary = {}, groups: Dictionary = {}) -> void:
+	_of(world).buffs["proc|" + key] = {"remaining": seconds, "values": values, "immune": immune, "groups": groups}
+	# The speeds follow on the next tick: a grant can come inside a hit, whose
+	# derived stats are held (world._stat_memo_begin).
+	_of(world)["granted"] = true
+	_publish_immunity(world)
+
+static func _publish_immunity(world: Node) -> void:
+	if world.player == null or not "status_immunities" in world.player: return
+	var kinds: Dictionary = {}
+	for buff: Dictionary in _of(world).buffs.values(): kinds.merge(buff.get("immune", {}))
+	world.player.status_immunities = kinds
+
+static func blocks_buff_group(world: Node, group: int) -> bool:
+	var state: Variant = _state.get(world.get_instance_id())
+	if not state is Dictionary: return false
+	for buff: Dictionary in state.buffs.values():
+		if buff.get("groups", {}).has(group): return true
+	return false
 
 static func _targets(world: Node, debuff: Dictionary) -> Array:
 	var near: Array = []
@@ -163,7 +199,8 @@ static func _targets(world: Node, debuff: Dictionary) -> Array:
 static func tick(world: Node, delta: float) -> void:
 	if SOURCE.not_installed() or world.player == null: return
 	var state: Dictionary = _of(world)
-	var buff_changed: bool = false
+	var buff_changed: bool = state.get("granted", false)
+	state["granted"] = false
 	for key: String in state.buffs.keys():
 		state.buffs[key].remaining = float(state.buffs[key].remaining) - delta
 		if float(state.buffs[key].remaining) <= 0.0: state.buffs.erase(key); buff_changed = true
@@ -174,7 +211,8 @@ static func tick(world: Node, delta: float) -> void:
 	var live: Dictionary = {}
 	for entry: Dictionary in state.active: live[str(int(entry.option.ID))] = true
 	for key: String in state.buffs.keys():
-		if not live.has(key): state.buffs.erase(key); buff_changed = true
+		if not live.has(key) and not key.begins_with("proc|"): state.buffs.erase(key); buff_changed = true
+	if buff_changed: _publish_immunity(world)
 	for key: String in state.cooldowns.keys():
 		state.cooldowns[key] = float(state.cooldowns[key]) - delta
 	if world.hp > 0:
