@@ -1646,7 +1646,7 @@ func approx_pc_area(owner: String, child: Dictionary, center: TwilightMonster, s
 	if others: victims.erase(center)
 	if angle > 0.0:
 		var ahead: Vector2 = world.player.global_position.direction_to(center.global_position)
-		victims = victims.filter(func(victim: TwilightMonster) -> bool: return victim == center or absf(ahead.angle_to(world.player.global_position.direction_to(victim.global_position))) <= angle / 2.0)
+		victims = victims.filter(func(victim: Variant) -> bool: return victim == center or absf(ahead.angle_to(world.player.global_position.direction_to(victim.global_position))) <= angle / 2.0)
 	if victims.size() > limit: victims.resize(limit)
 	for victim: TwilightMonster in victims:
 		run_chain(owner, child, victim, shared, true)
