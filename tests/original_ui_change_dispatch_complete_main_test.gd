@@ -16,6 +16,9 @@ extends SceneTree
 ##   own words, 일괄 재파견 / 재탐험 with nothing to retry says so, 보관함 사용
 ##   and the reset button answer, and the batch helper settles and restarts
 ##   completed / dead jobs through the runtime (a recording runtime).
+## - their 준비 / 진행 / 보상 popups on a real run: the rewards of the party's
+##   group, buff icons and currencies, map places, 시너지 효과 리스트, 중단
+##   and the 보상 window with 재파견.
 ## - 카드 다시 뽑기 (source_main_card_change_window): 전체 선택 is drawn on the
 ##   waiting list, a tap turns it off and 전체 확정 then says it needs it.
 ## Without the private pack the test only checks the scripts load.
@@ -113,6 +116,7 @@ func run() -> void:
 		await dispatch_pages()
 		await dispatch_info()
 		await holy_altar()
+		await expedition_popups()
 		await card_change_page()
 		await fusion_result_shortcut()
 	w.queue_free()
@@ -304,6 +308,112 @@ func holy_altar() -> void:
 	window._close_popup()
 	window.close()
 	await frames(2)
+
+## The 준비 / 진행 / 보상 popups with cards that can really leave: rewards of
+## the party's group, per-card HP, the synergy list, a run and its settlement.
+func expedition_popups() -> void:
+	var catalog: RefCounted = w.get_expedition_catalog()
+	w.gold = 100000000
+	var guards: Array = []
+	for row: Dictionary in catalog.rows("BuffCardExpeditionSynergyCards"):
+		if int(row.BuffCardDispatchSynergyID) == 24: guards.append(int(row.BuffCardID))
+	var kept: Dictionary = {"owned": w.card_draw_fusion.owned.duplicate(true), "cards": w.skill_awakening.progress.cards.duplicate(true), "equipped": w.equipped_catalog.duplicate(true)}
+	for pair: Array in [["변신", guards], ["마법인형", []], ["성물", []]]:
+		var added: int = 0
+		for record: Dictionary in w.catalog_db.get(pair[0], []):
+			var source: Dictionary = catalog.record("BuffCard", int(record.get("source_card_id", 0)))
+			if source.is_empty() or int(source.ServerLimitSetID) != 0 or int(source.StartDateTimeID) != 0 or int(source.EndDateTimeID) != 0: continue
+			if not (pair[1] as Array).is_empty() and not (pair[1] as Array).has(int(source.ID)) or int(source.GradeID) != 4 or added >= 6: continue
+			var id: String = w.CARD_DRAW_FUSION.card_id(record)
+			var choices: Array = w.skill_awakening.core.candidates(id)
+			if choices.is_empty(): continue
+			w.card_draw_fusion.owned[pair[0]][id] = true
+			w.skill_awakening.progress.cards[id] = {"spell_id": int(choices[0].spell_id), "level": 5, "experience": "0"}
+			added += 1
+		w.equipped_catalog[pair[0]] = {}
+	for key: String in ["card_dispatch", "doll_explore", "holy_altar"]:
+		hud.original_main_ui_controller.try_open_feature_window(key)
+		await frames(3)
+		var window: RefCounted = hud.original_main_ui_controller._feature_windows.get(key)
+		if not check(window != null and window.is_open(), key + " opens for a run"): continue
+		var at: Dictionary = {}
+		for node: Node in window._scene.find_children("*", "Node2D", true, false):
+			if node.has_meta("source_button") and node.get_meta("source_button")._activation.get_method() == &"_spot_pressed" and node.is_visible_in_tree():
+				at[int(node.get_meta("source_button")._activation.get_bound_arguments()[0])] = node
+		var place: Callable = func(id: int) -> Vector2: return (at[id] as Node2D).get_global_transform_with_canvas().origin if at.has(id) else Vector2.INF
+		if key == "holy_altar":
+			check(place.call(192).y > place.call(202).y and place.call(202).x < place.call(192).x and place.call(192).x < place.call(212).x, "실렌의 제단 stands in front, between 아인하사드 and 그랑카인")
+		elif key == "card_dispatch":
+			check(place.call(274).x < place.call(284).x and place.call(284).x < place.call(304).x and place.call(322).y < place.call(294).y, "the castles stand on their own places of the map")
+		var spot: int = 192 if key == "holy_altar" else (284 if key == "card_dispatch" else 31)
+		check(await tap_node(at.get(spot)) and window.popup == "set" and window.popup_spot == spot, key + " spot opens the 준비 popup")
+		check(window.reward_rows().items.is_empty(), key + " names no reward before a party is chosen")
+		if key == "card_dispatch":
+			check(not visible_node(popup_node(window, "Label_Notice")), "an empty party shows no 마법인형 sentence")
+			check(await tap_node(popup_node(window, "Btn_SynergyList")) and popup_node(window, "ListView_Collection") != null, "시너지 효과 리스트 opens its window")
+			check(window.synergy_rows().size() == 6 and window.synergy_rows().any(func(row: Dictionary) -> bool: return row.name == "경비병 모임" and row.effect == "15분마다 용병단 HP 100 회복"), "the synergies name their effect: " + str(window.synergy_rows()))
+			window._mark_synergy(24)
+			await frames(2)
+			check(await tap_node(popup_node(window, "Btn_Apply")) and window.party.size() == 4 and not window._synergy_open, "적용하기 fills the party with the synergy's cards")
+			check(window._inspection().get("party", {}).get("synergy_ids", []) == [24], "the party has the synergy")
+			check(window._synergy_effects([24]) == "15분마다 용병단 HP 100 회복", "시너지 발동 ON tells the effect")
+		else:
+			check(await tap_node(popup_node(window, "Btn_Back")) and window.party.size() == 1, key + " 불러오기 chooses a card")
+		var filled: Dictionary = window.last_result.filled.popup_fill
+		check(filled.ready and int(filled.rewards) > 1 and not window.reward_rows().completion.is_empty(), key + " lists what the run can bring: " + str(filled))
+		var icons: Array = []
+		var gems: int = 0
+		var icon: String = {"card_dispatch": "Buff_Mercenary_Dispatch_", "doll_explore": "buff_magicdollexpedition_", "holy_altar": "holyStuff_Alter_"}[key]
+		for node: Node in window._scene.find_children("*", "Node2D", true, false):
+			var picture: String = str(node.get_meta("source523_original_asset", ""))
+			if picture.contains("icon/Buff/" + icon): icons.append(picture)
+			if picture.contains("Payment_Icn_Gem"): gems += 1
+		check(icons.size() == 3 and icons[0] != icons[1] and icons[1] != icons[2] and gems == 1, key + " buffs show their own icons and the third its 다이아 price: %d %d" % [icons.size(), gems])
+		window._start()
+		check(await confirm(), key + " start asks once")
+		await frames(3)
+		var jobs: Dictionary = window._jobs()
+		if not check(jobs.has(spot), key + " run started: " + message()): continue
+		check(not message().contains("TWILIGHT") and not message().contains("추정"), key + " start message is for the player: " + message())
+		w.expedition_local.advance(3600)
+		window._spot_pressed(spot)
+		await frames(3)
+		var before: Dictionary = window.settlement_rows(w.expedition_local.settlement_view(int(jobs[spot].id)), true)
+		window._job_action("abort")
+		var asked: String = confirmation_text()
+		check(asked.contains("중단 하시겠습니까?") and asked.contains("완료 보상 없음") and not asked.contains("추정"), key + " 중단 asks in the original words: " + asked)
+		check(await confirm(), key + " 중단 is confirmed")
+		await frames(3)
+		check(window.popup == "result" and window._settled.items == before.items and window._settled.completion.is_empty(), key + " shows what the stopped run gave: " + str(window.popup) + " " + message())
+		check(await tap_node(popup_node(window, "Btn_Again")) and confirmation_text().contains("시간"), key + " 재%s asks through the start confirmation" % window._verb())
+		hud.get_node("Root/TwilightConfirmation").dismiss()
+		await frames(2)
+		check(await tap_node(popup_node(window, "Nd_Explore_Item/Button")) and window.popup == "" and window._settled.is_empty(), key + " 확 인 closes the result")
+		window.close()
+		await frames(2)
+	w.card_draw_fusion.owned = kept.owned
+	w.skill_awakening.progress.cards = kept.cards
+	w.equipped_catalog = kept.equipped
+	w._publish_card_collection_state()
+
+func confirmation_text() -> String:
+	var dialog: Node = hud.get_node_or_null("Root/TwilightConfirmation")
+	if dialog == null: return ""
+	var text: String = ""
+	for node: Node in dialog.find_children("*", "", true, false):
+		if node is Label or node is RichTextLabel: text += str(node.text) + "\n"
+		elif node.has_meta("source_text"): text += str(node.get_meta("source_text").original_options.text) + "\n"
+	return text
+
+## The node at the end of `path` in the popups mounted over the page.
+func popup_node(window: RefCounted, path: String) -> Node:
+	for scene: Node in window._scene.get_children():
+		if not scene is Node2D or scene.get("source_nodes") == null: continue
+		var found: Node = null
+		for node: Node in scene.find_children(path.get_file(), "", true, false):
+			if path.get_slice_count("/") == 1 or str(node.get_path()).contains(path.get_slice("/", 0)): found = node
+		if found != null: return found
+	return null
 
 func dispatch_pages() -> void:
 	for key: String in ["card_dispatch", "doll_explore"]:

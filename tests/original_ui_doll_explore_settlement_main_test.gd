@@ -241,6 +241,9 @@ func explore(path: String) -> void:
 	if not await action(window,&"_job_action",["claim"]):return
 	await accept_review()
 	ck(runtime.state.jobs.is_empty() and int(runtime.state.storage.get("166594:1:0",0))==1 and not runtime.claim(job_id).get("ok",true),"actual completion button puts one exact original box in storage, without replay")
+	if window.popup=="result":
+		ck(int(window.last_result.filled.popup_fill.completion)==1 and int(window._settled.completion[0].class_id)==166594,"the 보상 window shows that box")
+		if not await action(window,&"_close_popup"):return
 	w._load_game(true)
 	ck(w.gold==180000 and int(w.expedition_local.state.storage.get("166594:1:0",0))==1,"restoring the save keeps payment and original completion reward")
 

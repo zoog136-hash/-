@@ -11,7 +11,7 @@ extends "res://scripts/ui/original_ui/source_main_card_dispatch_window.gd"
 ##   Change_Card_A_Explore (탐험 중 / 탐험 완료 / 사망).
 ## - Map: Change_Explore_Btn markers use SpotAsset coordinates on Sp_WorldMap.
 ## - A spot without a job opens Change_Popup_Explore_Set (the doll, grade,
-##   HP, time, buffs as Change_List_Explore_Buff rows, cost, 불러오기,
+##   HP, time, buffs as Change_List_Explore_SlotBtn rows, cost, 불러오기,
 ##   탐험 시작 -> existing confirmation -> runtime.start); a spot with a job
 ##   opens Change_Popup_Explore_Info (HP, time, 탐험 로그, 부활 / 탐험 중단 / 확 인).
 ## Nd_Option (오늘 탐험 횟수, 일괄 재탐험, 보관함 사용, reset) is the 변신 파견
@@ -23,16 +23,14 @@ const EXPLORE_SPOT="UI/Change/Change_Explore_Btn.csb"
 const EXPLORE_STATE="UI/Change/Change_Card_A_Explore.csb"
 const EXPLORE_SET="UI/Change/Change_Popup_Explore_Set.csb"
 const EXPLORE_INFO="UI/Change/Change_Popup_Explore_Info.csb"
-const EXPLORE_BUFF_ROW="UI/Change/Change_List_Explore_Buff.csb"
-const EXPLORE_MAP="UI/MapImg/WorldMap.png"
-const MAP_SHA="91d674323b9fa8ff911f6167ee1f2ed2f9bbe343ee8f624a7d89cfbd32a451bb"
+const BUFF_BUTTON="UI/Change/Change_List_Explore_SlotBtn.csb"
 const DOLL_DECK: int=2
 
 func _init() -> void:
 	deck=DOLL_DECK
 
 func required_members() -> Array[String]:
-	var members: Array[String]=[WIN_TOTAL,GRADE_ROW,CARD_SET,EXPLORE_SPOT,EXPLORE_STATE,EXPLORE_SET,EXPLORE_INFO,EXPLORE_BUFF_ROW,SLOT]
+	var members: Array[String]=[WIN_TOTAL,GRADE_ROW,CARD_SET,EXPLORE_SPOT,EXPLORE_STATE,EXPLORE_SET,EXPLORE_INFO,BUFF_ROW,SLOT]
 	for member: String in GRADE_MEMBERS.values():members.append(member)
 	return members
 
@@ -52,7 +50,7 @@ func open(parent: Node) -> Dictionary:
 	category="마법인형"
 	var catalogue: Object=_catalogue()
 	if _runtime()==null or catalogue==null or not catalogue.ready():return _fail("source_doll_explore_catalogue_unavailable")
-	popup=""
+	_reset_popup()
 	return open_window(parent)
 
 func _spec() -> Dictionary:
@@ -62,60 +60,33 @@ func _spec() -> Dictionary:
 		for loop: String in ["Fx_CloudLoop_01","Fx_CloudLoop_02"]:spec[EXPLORE_P+"Nd_Map/Panel_Map/"+loop]={"exclude":true}
 	return spec
 
-func _place_spots(root: Node2D, out: Dictionary) -> Dictionary:
-	if _pack.manifest.get("files",{}).get(EXPLORE_MAP,{}).get("sha256")!=MAP_SHA:
-		return super._place_spots(root,out)
-	var path: String=EXPLORE_P+"Nd_Map/Panel_Map"
-	var panel: Dictionary=_locate(root,out,path)
-	var image: Dictionary=_locate(root,out,path+"/Sp_WorldMap")
-	if not panel.get("ok",false) or not image.get("ok",false):return super._place_spots(root,out)
-	var panel_node: Node2D=panel.player.source_nodes.get(panel.offset)
-	var map_node: Node2D=image.player.source_nodes.get(image.offset)
-	if panel_node==null or map_node==null:return super._place_spots(root,out)
-	var host: Node2D=panel_node.get_node_or_null("SourceContentOrigin/SourceClipRect/SourceClippedOrigin")
-	var sprite: Sprite2D=map_node.get_meta("source_sprite") if map_node.has_meta("source_sprite") else null
-	if host==null or sprite==null or sprite.texture==null or sprite.flip_h or sprite.flip_v:
-		return super._place_spots(root,out)
-	var extent: Vector2=sprite.texture.get_size()
-	var window: Vector2=_node_size(out,path)
-	var bounds:=Rect2(Vector2(0,-window.y),window)
-	var assets: Dictionary={}
-	for asset: Dictionary in _catalogue().rows("MagicDollExpeditionSpotAsset"):
-		assets[int(asset.SpotID)]=asset
-	var spots: Array=_spots()
-	var positions: Dictionary={}
-	for spot: Dictionary in spots:
-		var id: int=int(spot.ID)
-		var asset: Dictionary=assets.get(id,{})
-		if not asset.has_all(["CoordinateX","CoordinateY","ZOrder"]):return super._place_spots(root,out)
-		# SpotAsset is in WorldMap.png image pixels, from its top left. The
-		# Sprite2D already carries the authored anchor, position and scale.
-		var pixel:=Vector2(float(asset.CoordinateX),float(asset.CoordinateY))
-		var position: Vector2=host.to_local(sprite.to_global(pixel))
-		if not Rect2(Vector2.ZERO,extent).has_point(pixel) or not bounds.has_point(position):
-			return super._place_spots(root,out)
-		positions[id]=position
-	var jobs: Dictionary=_jobs()
-	for spot: Dictionary in spots:
-		var id: int=int(spot.ID)
-		var built: Dictionary=_scene_of(EXPLORE_SPOT,_spot_spec(spot,jobs.get(id,{})),{})
-		if not built.get("ok",false):return built
-		built.scene.position=positions[id]
-		built.scene.z_index=int(assets[id].ZOrder)
-		host.add_child(built.scene)
-	return {"ok":true,"spots":spots.size()}
+## Scenes and node names the 성물 제단 window replaces with its own.
+func _state_member() -> String:
+	return EXPLORE_STATE
+
+func _state_node() -> String:
+	return "Nd_Explore"
+
+func _set_member() -> String:
+	return EXPLORE_SET
+
+func _info_member() -> String:
+	return EXPLORE_INFO
+
+func _start_button() -> String:
+	return "Btn_Explore"
 
 ## Change_Card_A_Explore over a doll of a job.
 func _card_state(card: Node2D, job: Dictionary) -> Dictionary:
 	var status: String=str(job.get("status",""))
-	var shown: String={"running":"Nd_Explore","completed":"Nd_Complete","dead":"Nd_Death"}.get(status,"Nd_Explore")
+	var shown: String={"running":_state_node(),"completed":"Nd_Complete","dead":"Nd_Death"}.get(status,_state_node())
 	var name: String=str(_spot(int(job.spot_id)).get("Name",""))
 	var spec: Dictionary={"Panel_Explore/Btn_Bg":{"visible":false}}
-	for node: String in ["Nd_Explore","Nd_Complete","Nd_Death","Nd_Rest","Nd_Call","Nd_Grade"]:
+	for node: String in [_state_node(),"Nd_Complete","Nd_Death","Nd_Rest","Nd_Call","Nd_Grade"]:
 		spec["Panel_Explore/"+node]={"visible":node==shown}
 	spec[shown+"/Label_Spot"]={"role":"source_text","text":name}
 	if shown!="Nd_Complete":spec[shown+"/Label_Time"]={"role":"source_text","text":_clock(int(job.get("remaining",0)))}
-	var built: Dictionary=_scene_of(EXPLORE_STATE,spec,{})
+	var built: Dictionary=_scene_of(_state_member(),spec,{})
 	if not built.get("ok",false):return built
 	built.scene.position=Vector2(-CARD_STATE_CENTER.x,CARD_STATE_CENTER.y)
 	card.add_child(built.scene)
@@ -141,7 +112,9 @@ func _spot_spec(spot: Dictionary, job: Dictionary) -> Dictionary:
 func _set_spec() -> Dictionary:
 	var spot: Dictionary=_spot(popup_spot)
 	var prepared: Dictionary=_prepare()
-	var spec: Dictionary={"Fx_Popup_LeftUp":{"exclude":true},"Fx_Popup_RightBottom":{"exclude":true},"Fx_Btn_Explore":{"visible":false}}
+	_prepared=prepared
+	var start: String=_start_button()
+	var spec: Dictionary={"Fx_Popup_LeftUp":{"exclude":true},"Fx_Popup_RightBottom":{"exclude":true},"Fx_"+start:{"visible":false}}
 	spec["Bg/Text_Title"]={"role":"source_text","text":str(spot.get("Name",""))}
 	spec["Btn_Close"]={"activate":Callable(self,"_close_popup")}
 	spec["Btn_Back"]={"activate":Callable(self,"_auto_party")}
@@ -154,13 +127,13 @@ func _set_spec() -> Dictionary:
 	spec["Nd_Card/Nd_Text"]={"visible":filled}
 	if filled:
 		spec["Nd_Card/Nd_Text/Text_Class_Value"]={"role":"source_text","text":str(GRADE_NAMES.get(int(entry.source.get("GradeID",0)),""))}
-		spec["Nd_Card/Nd_Text/Text_HP_Value"]={"role":"source_text","text":str(int(prepared.get("profile",{}).get("hp",0))) if prepared.get("ok",false) else "-"}
+		spec["Nd_Card/Nd_Text/Text_HP_Value"]={"role":"source_text","text":str(int(prepared.get("profile",{}).get("hp",0))) if prepared.get("ok",false) else _card_hp(entry.card)}
 	var cost: int=int(prepared.get("cost",int(spot.get("ExpeditionCost",0))))
 	var ready: bool=prepared.get("ok",false)
-	spec["Btn_Explore"]={"activate":Callable(self,"_start"),"displaystate":ready}
-	spec["Btn_Explore/Normal"]={"visible":ready}
-	spec["Btn_Explore/Disabled"]={"visible":not ready}
-	spec["Btn_Explore/Text_Price"]={"role":"source_text","text":_number(cost)}
+	spec[start]={"activate":Callable(self,"_start"),"displaystate":ready}
+	spec[start+"/Normal"]={"visible":ready}
+	spec[start+"/Disabled"]={"visible":not ready}
+	spec[start+"/Text_Price"]={"role":"source_text","text":_number(cost)}
 	return spec
 
 func _party_entry() -> Dictionary:
@@ -171,7 +144,7 @@ func _party_entry() -> Dictionary:
 
 func _open_set(root: Node2D) -> Dictionary:
 	var out: Dictionary={}
-	var built: Dictionary=_scene_of(EXPLORE_SET,_set_spec(),out)
+	var built: Dictionary=_scene_of(_set_member(),_set_spec(),out)
 	if not built.get("ok",false):return built
 	var entry: Dictionary=_party_entry()
 	var picture: bool=not entry.is_empty() and _slot_card(built.scene,out,"Nd_Card/Card",entry.record)
@@ -179,33 +152,23 @@ func _open_set(root: Node2D) -> Dictionary:
 	if not buff_rows.get("ok",false):
 		built.scene.free()
 		return buff_rows
-	built.scene.z_index=POPUP_Z
-	root.add_child(built.scene)
-	return {"ok":true,"popup":"set","picture":picture,"buffs":int(buff_rows.rows),"ready":_prepare().get("ok",false)}
+	var rewards: int=_fill_rewards(built.scene,out)
+	_mount_popup(root,built.scene,POPUP_CENTER)
+	return {"ok":true,"popup":"set","picture":picture,"buffs":int(buff_rows.rows),"rewards":rewards,"ready":_prepared.get("ok",false)}
 
-## The spot's buff options as Change_List_Explore_Buff rows (tap: on / off;
-## an unsupported buff says so; Img_Disabled marks a buff not chosen).
+## The spot's buffs for sale: icon, price and check mark (tap: on / off).
 func _buff_rows(scene: Node2D, out: Dictionary) -> Dictionary:
+	if not _use(BUFF_BUTTON):return {"ok":true,"rows":0,"missing":BUFF_BUTTON}
 	var options: Array=_runtime().buff_options(deck)
 	var rows: Array=[]
 	for option: Dictionary in options:
-		var id: int=int(option.buff.ID)
-		var on: bool=buffs.has(id)
-		var supported: bool=bool(option.get("supported",false))
-		rows.append({"member":EXPLORE_BUFF_ROW,"spec":{"Panel/Sp_IconSample":{"visible":false},"Panel/Img_Disabled":{"visible":not on},"Panel/Button":{"activate":Callable(self,"_buff_pressed").bind(id) if supported else Callable(self,"_buff_unsupported")}}})
-	if rows.is_empty():return {"ok":true,"rows":0}
-	var located: Dictionary=_locate(scene,out,"Nd_Info/Nd_Buff/ListView")
-	if not located.get("ok",false):return {"ok":true,"rows":0,"missing":"Nd_Buff/ListView"}
-	var node: Variant=located.player.source_nodes.get(located.offset)
-	var content: Variant=node.get_meta("source_list_content") if is_instance_valid(node) and node.has_meta("source_list_content") else null
-	if not content is Node2D:return {"ok":true,"rows":0,"missing":"Nd_Buff/ListView content"}
-	var geometry: Dictionary=_row_geometry(EXPLORE_BUFF_ROW)
-	var cell: Vector2=geometry.size
-	var size: Vector2=_node_size(out,"Nd_Info/Nd_Buff/ListView")
-	for index: int in range(rows.size()):
-		var built: Dictionary=_scene_of(str(rows[index].member),rows[index].spec,{})
-		if not built.get("ok",false):return built
-		_place(content,built.scene,geometry,Vector2(float(index)*(cell.x+6.0),size.y-cell.y))
+		var on: bool=buffs.has(int(option.buff.ID))
+		var tap: Callable=Callable(self,"_buff_pressed").bind(int(option.buff.ID)) if bool(option.get("supported",false)) else Callable(self,"_buff_unsupported")
+		rows.append({"member":BUFF_BUTTON,"spec":{"Panel/Sp_IconSample":{"role":"source_asset_slot","visible":false},"Panel/Sp_Icon_Money":{"role":"source_asset_slot","visible":false},
+			"Panel/Text_Price":{"role":"source_text","text":_number(int(option.buff.Cost))},"Panel/Btn_Normal":{"visible":not on,"activate":tap},"Panel/Btn_Pressed":{"visible":on,"activate":tap}}})
+	var placed: Dictionary=_fill_list(scene,out,"Nd_Info/Nd_Buff/ListView",rows,NAN,true)
+	if not placed.get("ok",false):return placed
+	for index: int in range(rows.size()):_buff_pictures(placed.scenes[index],placed.outs[index],"Panel/",options[index].buff)
 	return {"ok":true,"rows":rows.size()}
 
 ## --- Info popup ---------------------------------------------------------------
@@ -251,15 +214,15 @@ func _open_info(root: Node2D) -> Dictionary:
 		popup=""
 		return {"ok":true,"popup":"","closed_without_job":true}
 	var out: Dictionary={}
-	var built: Dictionary=_scene_of(EXPLORE_INFO,_info_spec(job),out)
+	var built: Dictionary=_scene_of(_info_member(),_info_spec(job),out)
 	if not built.get("ok",false):return built
 	var picture: bool=false
 	for owned: Dictionary in _owned_cards():
 		if str(owned.card.identity)==str(job.get("identity","")):picture=_slot_card(built.scene,out,"Nd_Card/Card",owned.record)
 	var items: int=_fill_loot(built.scene,out,job)
 	var log_count: int=_fill_explore_log(built.scene,out,job.get("sim",{}))
-	built.scene.z_index=POPUP_Z
-	root.add_child(built.scene)
+	_fill_bought(built.scene,out,job)
+	_mount_popup(root,built.scene,POPUP_CENTER)
 	return {"ok":true,"popup":"info","status":str(job.get("status","")),"picture":picture,"items":items,"log_rows":log_count}
 
 ## --- Actions --------------------------------------------------------------------
@@ -301,6 +264,7 @@ func _buff_unsupported() -> Dictionary:
 func _start() -> Dictionary:
 	var prepared: Dictionary=_prepare()
 	if not prepared.get("ok",false):
+		if prepared.has("diamonds_needed"):return _offer_exchange(int(prepared.diamonds_needed))
 		_message(str(prepared.get("error",_verb()+"할 수 없습니다")))
 		return {"ok":false,"code":"doll_explore_not_ready"}
 	var spot_id: int=popup_spot
@@ -308,13 +272,13 @@ func _start() -> Dictionary:
 	var chosen: Array=buffs.duplicate()
 	var runtime: Object=_runtime()
 	var spot: Dictionary=_spot(spot_id)
-	FeatureReview.request(hud(),_title(),"%s · %d시간\n아데나 %s 소모 (입장 %s + 버프 %s)%s" % [str(spot.get("Name","")),int(spot.get("TimeLimitSecond",0))/3600,_number(int(prepared.cost)),_number(int(prepared.entry_cost)),_number(int(prepared.cost)-int(prepared.entry_cost)),(" + 로컬다이아 %d" % int(prepared.buffs.diamonds)) if int(prepared.buffs.diamonds)>0 else ""],_verb()+" 시작",func(_count: int=1) -> void:
+	FeatureReview.request(hud(),_title(),"%s · %d시간\n아데나 %s 소모 (입장 %s + 버프 %s)%s" % [str(spot.get("Name","")),int(spot.get("TimeLimitSecond",0))/3600,_number(int(prepared.cost)),_number(int(prepared.entry_cost)),_number(int(prepared.cost)-int(prepared.entry_cost)),(" + %s 다이아 %d" % [_verb(),int(prepared.buffs.diamonds)]) if int(prepared.buffs.diamonds)>0 else ""],_verb()+" 시작",func(_count: int=1) -> void:
 		var result: Dictionary=runtime.start(spot_id,members,chosen)
 		_message(str(result.get("message",result.get("error",""))))
 		if result.get("ok",false):
 			party.clear()
 			buffs.clear()
-			popup=""
+			_reset_popup()
 		if is_open():_stage())
 	return {"ok":true,"existing_confirmation":true,"spot":spot_id,"party":members.size()}
 
