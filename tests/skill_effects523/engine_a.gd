@@ -246,6 +246,19 @@ func elf() -> void:
 	use("요정", ["스트라이커 게일", "엘리멘탈 마스터"], "활")
 	t.check(near(t.resolved("스트라이커 게일").approx_child.hit_chance, spell(77671, "SpellHitProbabilityBase") / 1000000.0), "엘리멘탈 마스터 77671: %s" % t.resolved("스트라이커 게일").approx_child.hit_chance)
 
+	# 엘리멘탈 큐어 with the master casts 121572: its 121562 releases stun, hold
+	# and fear groups. 2512 has one raid poison among fears: no poison cure.
+	use("요정", ["엘리멘탈 큐어", "엘리멘탈 마스터"], "활")
+	var released: Array = replaced("엘리멘탈 큐어", 121572).statuses
+	t.check(["stun", "hold", "fear"].all(func(kind: String) -> bool: return released.has(kind)) and not released.has("poison"), "121562 releases %s" % [released])
+	var player = t.world.player
+	player.stun_remaining = 5.0
+	player.apply_poison(30.0, 1)
+	t.check(t.cast("엘리멘탈 큐어") and not player.is_stunned() and player.is_poisoned(), "a stun ends, a poison stays")
+	player.stun_remaining = 0.0
+	player.clear_poison()
+	t.check(t.catalog.source523.group_statuses([4, 17, 1342, 1862, 2512]) == ["stun", "hold", "fear"], "what the release groups stand for")
+
 func thunder() -> void:
 	use("뇌신", ["썬더 스턴", "썬더 스턴(미스틱)"], "창")
 	status_row(replaced("썬더 스턴", 70201), 70201)
