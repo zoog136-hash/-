@@ -3,6 +3,9 @@ extends SceneTree
 ## section): each one at hand is read in the background by the lobby's class
 ## presentation, mounts, plays and fits, and the first two give exactly the
 ## poses of a whole read; on a display each changes the pixels of its place.
+## Every character is a sensible size there, and the phone's way to draw (no
+## screen copy) shows the same picture as the exact one: no glow drawn as a
+## solid disc over the body, no piece missing.
 ## Needs TWILIGHT_SOURCE_LOBBY and TWILIGHT_SOURCE_LOBBY_SHA256; the 523
 ## resource pack of the optional CI run has no lobby section, so this reports
 ## skipped there. lobby_character_pictures_main_test.gd covers the screens.
@@ -12,6 +15,7 @@ const PLAYER := preload("res://scripts/characters/lobby_spine_mesh_player.gd")
 const STREAM := preload("res://scripts/characters/lobby_spine_mesh_stream.gd")
 const CATALOG := preload("res://scripts/characters/class_catalog.gd")
 const SOURCES := preload("res://scripts/characters/lobby_source_catalog.gd")
+const BLEND := preload("res://scripts/ui/original_ui/source_blend.gd")
 const PRESENCE := preload("res://tests/pack_presence.gd")
 var checks: int = 0
 var failures: Array[String] = []
@@ -57,7 +61,11 @@ func bodies(folder: String) -> void:
 			for index: int in 10: await process_frame
 			var state: Dictionary = view.presentation_status()
 			if check(view.body_mounted() and state.layers.spine.get("playing", false) and state.get("preview_fit", {}).get("ok", false), label + " mounts, plays and fits: " + str(state.layers.spine.get("error", ""))):
+				var fit: Dictionary = state.preview_fit
+				evidence[label + " fit"] = [snappedf(fit.scale, 0.001), roundi(fit.host_bounds.size.y)]
+				check(fit.bounds_scope == "character_of_the_original_body" and fit.scale >= 0.4 and fit.scale <= 0.75 and fit.host_bounds.size.y >= 350.0 and Rect2(Vector2.ZERO, view.size).grow(1.0).encloses(fit.host_bounds), label + " is a character's size in its place: " + str(evidence[label + " fit"]))
 				await pixels(view, label)
+				await both_ways(view, label)
 			view.clear_selection()
 			await process_frame
 			if compared < 2:
@@ -82,6 +90,33 @@ func pixels(view: Control, label: String) -> void:
 			if pictures[0].get_pixel(x, y) != pictures[1].get_pixel(x, y): changed += 4
 	evidence[label + " pixels"] = changed
 	check(changed > 2000, label + " draws its body (%d pixels)" % changed)
+
+func both_ways(view: Control, label: String) -> void:
+	if DisplayServer.get_name() == "headless": return
+	var saved: bool = BLEND.screen_copy_available
+	var spine: Node = view._nodes.spine
+	var most: int = 0
+	spine.set_process(false)
+	for part: float in [0.0, 0.35, 0.7]:
+		spine.advance(spine._clips[spine._clip].duration * (0.0 if part == 0.0 else 0.35))
+		var pictures: Array[Image] = []
+		for copy: bool in [true, false]:
+			BLEND.screen_copy_available = copy
+			await process_frame
+			await process_frame
+			await RenderingServer.frame_post_draw
+			pictures.append(root.get_texture().get_image())
+		var different: int = 0
+		for y: int in range(0, 560, 4):
+			for x: int in range(0, 440, 4):
+				var exact: Color = pictures[0].get_pixel(x, y)
+				var phone: Color = pictures[1].get_pixel(x, y)
+				if absf(exact.r - phone.r) + absf(exact.g - phone.g) + absf(exact.b - phone.b) > 0.3: different += 16
+		most = maxi(most, different)
+	BLEND.screen_copy_available = saved
+	spine.set_process(true)
+	evidence[label + " differs"] = most
+	check(most < 440 * 560 / 50, label + ": the phone's drawing shows the exact picture (%d pixels differ)" % most)
 
 func packed(data: Dictionary) -> Dictionary:
 	var player := PLAYER.new()
