@@ -157,6 +157,15 @@ func second_dash() -> void:
 	check(skills.stages.has(FLASH), "still open")
 	skills.tick(0.2)
 	check(not skills.stages.has(FLASH) and not use(FLASH, target), "closed after 3 s")
+	# With nothing selected both dashes go ahead and strike nothing.
+	arrange("뇌신", "창", [FLASH, MYSTIC])
+	world.player.motion.direction = Vector2.RIGHT
+	for step: int in 2:
+		var from: Vector2 = world.player.global_position
+		if step == 1: world.player.motion.direction = Vector2.LEFT
+		check(use(FLASH, null) and world.player.global_position.distance_to(from) > CELL, "dash %d into the open: %s" % [step + 1, said()])
+		check(skills.stages.has(FLASH) == (step == 0), "one follow-up only")
+	check(not use(FLASH, null), "then the reuse time")
 	# Without the mystic passive there is no second dash.
 	arrange("뇌신", "창", [FLASH])
 	target = spawn(Vector2(150, 0))
