@@ -199,6 +199,7 @@ func _pause(message: String) -> void:
 	if world.get("hud") != null: world.hud.show_message(message)
 
 func tick() -> void:
+	owner.ask_in_town()
 	_time_tick()
 	_schedule_tick()
 	var local: Dictionary = owner.state.get("maintenance",{})
@@ -261,15 +262,17 @@ func preview(do_store: bool, do_sell: bool) -> Dictionary:
 	var cart: Array = []
 	var skipped: Array = []
 	var payment: int = 0
+	var splits: Array = []
 	for mode: String in ["deposit","sell"]:
 		if (mode == "deposit" and not do_store) or (mode == "sell" and not do_sell): continue
-		var plan: Dictionary = owner.preview(mode,base)
+		var plan: Dictionary = owner.preview(mode,base,{},splits)
 		if not plan.get("ok",false): return plan
 		base = plan.override
+		splits = plan.splits
 		cart.append_array(plan.cart)
 		skipped.append_array(plan.skipped)
 		payment += int(plan.payment)
-	return {"ok":true,"cart":cart,"skipped":skipped,"payment":payment,"override":base,"stamp":owner._stamp("maintenance")}
+	return {"ok":true,"cart":cart,"skipped":skipped,"payment":payment,"override":base,"splits":splits,"stamp":owner._stamp("maintenance")}
 
 ## "" when arm() can reach this contract-approved portal from the player's
 ## current position (inside its radius, or an authoritative path that ends at it
@@ -657,7 +660,7 @@ func schedule_stock(do_store: bool, do_sell: bool, next_schedule: Dictionary) ->
 	if not result.get("ok",false): return result
 	var deposited: Array = []
 	var sold: Array = []
-	for entry: Dictionary in plan.cart: (deposited if entry.mode == "deposit" else sold).append({"name":entry.name,"id":entry.id,"quantity":int(entry.quantity),"payment":int(entry.payment)})
+	for entry: Dictionary in result.cart: (deposited if entry.mode == "deposit" else sold).append({"name":entry.name,"id":entry.id,"quantity":int(entry.quantity),"payment":int(entry.payment)})
 	return {"ok":true,"deposit":deposited,"sell":sold,"payment":int(plan.payment)}
 
 ## A tower floor takes its scroll (tower_schedule_return523).

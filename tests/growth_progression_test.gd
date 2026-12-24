@@ -132,6 +132,8 @@ func _run() -> void:
 	rt.restore(effect_fixture)
 	world.mp=0
 	world.mp_recovery_elapsed=0
+	# The natural recovery (WIS, level) has its own 15 s clock: held here.
+	world.natural_mp_elapsed=-1.0e9
 	world._tick_catalog_recovery(world.UNIQUE_RECOVERY_INTERVAL)
 	check(world.mp>=5,"Sayha regeneration reaches actual world tick")
 	world.inventory["체력 회복제"]=1

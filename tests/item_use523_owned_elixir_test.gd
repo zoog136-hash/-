@@ -24,6 +24,11 @@ func elixir_dialog(world: Node) -> ConfirmationDialog:
 			return child
 	return null
 
+## The original 스 탯 page the bag opens for an elixir (null without the UI pack).
+func stat_page(world: Node) -> Variant:
+	var ui: Variant = world.hud.get("original_main_ui_controller")
+	return ui.feature_window("stat_points") if is_instance_valid(ui) and ui.feature_window_is_open("stat_points") else null
+
 func run() -> void:
 	check(not SOURCE.not_installed(), "the caller-pinned private definitions are installed")
 	if failures.is_empty():
@@ -65,9 +70,13 @@ func exercise_game() -> void:
 	world.level = 50
 	world._on_inventory_item_activated(name_value + "@@@" + uid)
 	var dialog := elixir_dialog(world)
-	check(dialog != null and world.inventory[name_value] == 2,"real inventory activation opens a chooser without consuming")
+	check((dialog != null or stat_page(world) != null) and world.inventory[name_value] == 2,"real inventory activation opens a chooser without consuming")
 	if dialog != null:
 		dialog.canceled.emit()
+		await process_frame
+	elif stat_page(world) != null:
+		stat_page(world)._step("STR",1)
+		stat_page(world)._close_requested()
 		await process_frame
 	check(world.str_stat == start_stat and world.inventory[name_value] == 2,"cancel preserves effect and quantity")
 	check(world._save_game(true) == OK,"save baseline")
@@ -87,7 +96,14 @@ func exercise_game() -> void:
 	world.str_stat = start_stat
 	world._on_inventory_item_activated(name_value + "@@@" + uid)
 	dialog = elixir_dialog(world)
+	var page: Variant = stat_page(world)
+	check((dialog != null) != (page != null),"the bag use offers the stat choice once")
 	if dialog != null: dialog.confirmed.emit()
+	elif page != null:
+		page._step("STR",1)
+		check(world.inventory[name_value] == 2 and world.str_stat == start_stat,"a staged point spends nothing")
+		page._decide()
+		page._decide()
 	await process_frame
 	check(world.str_stat == start_stat + 1 and world.inventory[name_value] == 1 and world.consumable_service.elixirs_used == used + 1,"confirmation commits one stat and one physical debit together")
 	check(not world.consumable_service.apply_owned_elixir("STR",uid,owned.receipt,2) and world.str_stat == start_stat + 1 and world.inventory[name_value] == 1,"a stale confirmation cannot debit or grant twice")

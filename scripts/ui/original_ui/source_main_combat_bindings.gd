@@ -14,6 +14,11 @@ const PICKUP_GROUP=30152
 const PICKUP_BUTTON=30208
 const PICKUP_ICON=30840
 const CORE_PIXELS: Array[int]=[35124,29664,25816,24008]
+## Nd_Attack's picture (a sword in the original scene). Which picture another
+## weapon gets is not proven, so it shows for a melee attack only.
+const ATTACK_PICTURE=34776
+## The lit AUTO (Fx_Auto) is authored transparent: its own clip shows it.
+const AUTO_CLIP="Fx_Auto"
 var _pack: RefCounted
 var _hud: WeakRef
 var _world: WeakRef
@@ -84,6 +89,7 @@ func core_source_offsets() -> Dictionary:
 		if allowed is Array and not allowed.has(offset):missing.append(offset)
 	if not missing.is_empty():return {"ok":false,"code":"source_main_combat_visual_scope_required","missing_source_offsets":missing}
 	roots.append_array(CORE_PIXELS)
+	if not allowed is Array or allowed.has(ATTACK_PICTURE):roots.append(ATTACK_PICTURE)
 	if includes_pickup_scope():roots.append(PICKUP_GROUP)
 	var matches: Dictionary={}
 	var selected: Array[int]=[]
@@ -114,6 +120,18 @@ func build_core(availability: Dictionary, remaining: Dictionary={}) -> Dictionar
 		_last_pickup_model=pickup.duplicate(true)
 	_core_availability=availability.duplicate(true)
 	return {"ok":true,"member":PAD,"sha256":ROOTS[PAD].sha256,"source_node_offsets":scope.source_node_offsets,"bindings":bindings,"state":built.state,"host_control_availability":availability.duplicate(true),"availability_basis":"existing_game_host_control_visibility_and_exact_ground_drop_selection","partial_source_scene":true,"complete_screen_contract":false,"unresolved_fields":["original_client_mode_switch_contracts","attack_class_icon_and_rank_variants","special_actions_excluded_from_scope","original_effect_animation_start_stop_contract"]}
+
+## Attack, AUTO, target and SELF do nothing while an 오림 hero fights: they are
+## not drawn and take no touch. The pickup button stays, the token lies on the
+## ground. Ending the hold shows what the host offered before.
+var _held: bool=false
+
+func hold_actions(scene: Node2D, held: bool) -> void:
+	_held=held
+	if str(scene.get("source_member"))!=PAD:return
+	for pair: Array in [[31376,"attack"],[28976,"auto"],[24496,"target"],[22476,"self"]]:
+		scene.set_bound_visible(int(pair[0]),not held and bool(_core_availability.get(pair[1],false)))
+	refresh_presented(scene)
 
 func includes_pickup_scope() -> bool:
 	if _pack==null:return false
@@ -193,14 +211,37 @@ func refresh_presented(scene: Node2D) -> Dictionary:
 	if member==PAD and not _core_availability.is_empty():
 		auto_visible=auto_visible and bool(_core_availability.auto)
 		self_visible=self_visible and bool(_core_availability.self)
+	if _held:
+		auto_visible=false
+		self_visible=false
 	var result: Dictionary=scene.set_bound_visible(int(ROOTS[member].auto_effect),auto_visible)
 	if not result.get("ok",false):return result
 	if member==PAD:
+		_light_auto(scene,auto_visible)
 		result=scene.set_bound_visible(23168,self_visible)
 		if not result.get("ok",false):return result
 		result=refresh_pickup(scene)
 		if not result.get("ok",false):return result
 	return {"ok":true,"state":state}
+
+## Runs the lit button's loop only while AUTO is on. Fx_Auto's keys for the
+## rest of the pad are the client's own other states (Nd_Target is transparent
+## in them), so only the tracks inside the lit button run.
+func _light_auto(scene: Node2D, on: bool) -> void:
+	if bool(scene.playback_status().playing)==on:return
+	if not on:
+		scene.stop()
+		return
+	var lit: Node2D=scene.source_nodes.get(int(ROOTS[PAD].auto_effect))
+	var index: int=-1
+	for timeline: Dictionary in scene.source_tree.get("action",{}).get("timeLines",[]):
+		index+=1
+		var target: Node2D=scene._tags.get(int(timeline.actionTag))
+		if target==null or (target!=lit and not lit.is_ancestor_of(target)):scene._unshown_tracks[index]=true
+	scene.play(AUTO_CLIP,true)
+
+func show_attack_picture(scene: Variant, ranged: bool) -> void:
+	if is_instance_valid(scene) and scene.source_nodes.has(ATTACK_PICTURE):scene.set_bound_visible(ATTACK_PICTURE,not ranged)
 
 func attack() -> Dictionary:
 	return _emit_input("attack_pressed")

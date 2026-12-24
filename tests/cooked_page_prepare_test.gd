@@ -312,7 +312,10 @@ func sharing_and_live_index() -> void:
 	# The first source frame may have zero duration: preflight selects exactly
 	# what the real preview chooses at t=0, not necessarily state zero.
 	var track: Dictionary = found.entry.runtime_tracks.idle
-	for frames: Array in track.directions: frames[0].duration = 0.0
+	# A track holds the durations twice: with its frames and as plain numbers.
+	for direction: int in 8:
+		track.directions[direction][0].duration = 0.0
+		track.direction_durations[direction][0] = 0.0
 	var preview := PREVIEW.new()
 	preview._configure_cooked(found,selected(11).manifest_path,"idle","npc",11)
 	preview.advance_reference_source(0.0,"idle",5)

@@ -124,6 +124,8 @@ func run() -> void:
 	check(world._cast_job_heal_skill(skill),"actual legacy magic-heal consumer succeeds")
 	check(world.hp>41,"actual magic-heal consumer applies source percentage")
 	cache({"absolute_mp_regeneration:flat":3});world.mp=0;world.mp_recovery_elapsed=0
+	# The natural recovery (WIS, level) has its own 15 s clock: held here.
+	world.natural_mp_elapsed=-1.0e9
 	world._tick_catalog_recovery(world.UNIQUE_RECOVERY_INTERVAL)
 	check(world.mp==3,"actual existing recovery clock consumes exact absoluteMP value")
 	cache({"blessing_charge:percent":5});world.ain_service.blessing=0

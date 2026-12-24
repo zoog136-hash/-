@@ -22,12 +22,49 @@ static var verify: bool = OS.has_feature("editor")
 ## The worker and a synchronous writer never share the cache at once.
 static var _lock := Mutex.new()
 
+## JSON.stringify(value, "", true, true). JSON.stringify writes into every
+## read-only dictionary it reads (the engine keeps one scratch value in each), so
+## two threads that stringify the same locked item record crash the game (Godot
+## 4.7.2, a save beside an automatic sale's preview). Away from the main thread
+## the locked parts are therefore written from copies of its own. The main thread
+## may then stringify live records whenever it likes; copying, comparing, hashing
+## and plain reads beside it never touch that value.
+static func text_of(value: Variant) -> String:
+	return JSON.stringify(value if OS.get_thread_caller_id() == OS.get_main_thread_id() else _own(value), "", true, true)
+
+## `value` with every read-only container replaced by a writable copy; what holds
+## none is shared, not copied.
+static func _own(value: Variant) -> Variant:
+	if value is Dictionary:
+		if (value as Dictionary).is_read_only(): return value.duplicate(true)
+		var out: Dictionary = value
+		for key: Variant in value:
+			var child: Variant = value[key]
+			if typeof(child) != TYPE_DICTIONARY and typeof(child) != TYPE_ARRAY: continue
+			var own: Variant = _own(child)
+			if is_same(own, child): continue
+			if is_same(out, value): out = value.duplicate(false)
+			out[key] = own
+		return out
+	if value is Array:
+		if (value as Array).is_read_only(): return value.duplicate(true)
+		var list: Array = value
+		for index: int in value.size():
+			var child: Variant = value[index]
+			if typeof(child) != TYPE_DICTIONARY and typeof(child) != TYPE_ARRAY: continue
+			var own: Variant = _own(child)
+			if is_same(own, child): continue
+			if is_same(list, value): list = value.duplicate(false)
+			list[index] = own
+		return list
+	return value
+
 static func stringify(payload: Dictionary) -> String:
 	_lock.lock()
 	var text: String = _compose(payload)
 	_lock.unlock()
 	if verify:
-		var full: String = JSON.stringify(payload, "", true, true)
+		var full: String = text_of(payload)
 		if text != full:
 			mismatches += 1
 			push_error("save_json: composed text differs from JSON.stringify; using the full text")
@@ -37,7 +74,7 @@ static func stringify(payload: Dictionary) -> String:
 static func _compose(payload: Dictionary) -> String:
 	var keys: Array = payload.keys()
 	for key: Variant in keys:
-		if not key is String: return JSON.stringify(payload, "", true, true)
+		if not key is String: return text_of(payload)
 	keys.sort()
 	var parts := PackedStringArray()
 	var seen: Dictionary = {}
@@ -46,7 +83,7 @@ static func _compose(payload: Dictionary) -> String:
 		var text: String
 		if key in BAGS and value is Dictionary: text = _bag(key, value, seen)
 		elif key == "warehouse" and value is Dictionary and (value as Dictionary).get("instances") is Dictionary: text = _warehouse(value, seen)
-		else: text = JSON.stringify(value, "", true, true)
+		else: text = text_of(value)
 		parts.append(JSON.stringify(key) + ":" + text)
 	if _record_text.size() > seen.size() * 2 + 64:
 		for path: Variant in _record_text.keys():
@@ -56,18 +93,18 @@ static func _compose(payload: Dictionary) -> String:
 static func _warehouse(value: Dictionary, seen: Dictionary) -> String:
 	var keys: Array = value.keys()
 	for key: Variant in keys:
-		if not key is String: return JSON.stringify(value, "", true, true)
+		if not key is String: return text_of(value)
 	keys.sort()
 	var parts := PackedStringArray()
 	for key: String in keys:
-		var text: String = _bag("warehouse/instances", value[key], seen) if key == "instances" and value[key] is Dictionary else JSON.stringify(value[key], "", true, true)
+		var text: String = _bag("warehouse/instances", value[key], seen) if key == "instances" and value[key] is Dictionary else text_of(value[key])
 		parts.append(JSON.stringify(key) + ":" + text)
 	return "{" + ",".join(parts) + "}"
 
 static func _bag(root: String, bag: Dictionary, seen: Dictionary) -> String:
 	var uids: Array = bag.keys()
 	for uid: Variant in uids:
-		if not uid is String: return JSON.stringify(bag, "", true, true)
+		if not uid is String: return text_of(bag)
 	uids.sort()
 	var parts := PackedStringArray()
 	for uid: String in uids:
@@ -75,12 +112,12 @@ static func _bag(root: String, bag: Dictionary, seen: Dictionary) -> String:
 	return "{" + ",".join(parts) + "}"
 
 static func _entry(path: String, entry: Variant, seen: Dictionary) -> String:
-	if not entry is Dictionary: return JSON.stringify(entry, "", true, true)
+	if not entry is Dictionary: return text_of(entry)
 	var record: Variant = (entry as Dictionary).get("record")
-	if not (record is Dictionary and (record as Dictionary).is_read_only()): return JSON.stringify(entry, "", true, true)
+	if not (record is Dictionary and (record as Dictionary).is_read_only()): return text_of(entry)
 	var keys: Array = (entry as Dictionary).keys()
 	for key: Variant in keys:
-		if not key is String: return JSON.stringify(entry, "", true, true)
+		if not key is String: return text_of(entry)
 	keys.sort()
 	var parts := PackedStringArray()
 	for key: String in keys:
@@ -93,8 +130,8 @@ static func _entry(path: String, entry: Variant, seen: Dictionary) -> String:
 				text = kept[1]
 			else:
 				record_misses += 1
-				text = JSON.stringify(record, "", true, true)
+				text = text_of(record)
 				_record_text[path] = [record, text]
-		else: text = JSON.stringify(entry[key], "", true, true)
+		else: text = text_of(entry[key])
 		parts.append(JSON.stringify(key) + ":" + text)
 	return "{" + ",".join(parts) + "}"
