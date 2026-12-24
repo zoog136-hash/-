@@ -10,6 +10,7 @@ const PROFILE=preload("res://tests/pack_profile.gd")
 const DEF=preload("res://scripts/resources/current523_definition_rows.gd")
 const MAP=preload("res://scripts/maps/current523_map_teleport.gd")
 const GROUP: int=10332
+const FLOORS: Array[int]=[75,76,77,280,281,282,283,284]
 var world: Node
 var checks: int=0
 var failures: Array[String]=[]
@@ -62,10 +63,19 @@ func play() -> void:
 	var gate: Dictionary=await world.current523_map_teleport_loading("m523area:74")
 	check(gate.ok and land()==4,"상아탑 입구: "+str(gate.reason))
 	var controller: Object=world._aden_play_controller()
-	for step: Array in [[341,75],[481,76],[483,77]]:
-		ready_to_move()
-		var walked: Dictionary=await controller._use_walk_in_portal_impl(step[0],true)
-		check(walked.get("ok",false) and land()==step[1],"stairs %d lead to Land %d: %s"%[step[0],step[1],walked.get("reason","")])
+	var stairs: int=0
+	for floor_land: int in [4]+FLOORS:
+		for portal: Dictionary in DEF.related("Portal","SourceLandID",floor_land):
+			var target: Dictionary=DEF.row("Territories",int(portal.TargetTerritoryID))
+			if target.is_empty() or not (floor_land in FLOORS or int(target.LandID) in FLOORS):continue
+			var walked: Dictionary=controller.use_walk_in_portal(int(portal.ID))
+			stairs+=1
+			check(walked.get("ok",false) and land()==int(target.LandID),"stair %d of Land %d leads to Land %d: %s"%[portal.ID,floor_land,target.LandID,walked.get("reason","")])
+			await frames(2)
+	check(stairs>=40,"every stair of the tower: %d"%stairs)
+	ready_to_move()
+	await controller.enter_source_land_loading(77,[32764,32838,32768,32846],world.MAP523_ARRIVAL_WAIVE)
+	await frames(5)
 	for npc: Dictionary in world.field_map.data.get("npc_spawn",[]):
 		if int(npc.get("source523_earth_object_class_id",0))!=153:continue
 		var at: Vector2=world.field_map.coordinates.to_world(Vector2(npc.source_position[0],npc.source_position[1]))
@@ -76,17 +86,13 @@ func play() -> void:
 		var carried: Dictionary=await world._use_placed_portal(str(npc.get("id",npc.get("npc_id",""))))
 		check(carried.ok and land()==280,"텔레포터 아도니스 leads to 4층: "+str(carried.reason))
 		break
-	for step: Array in [[489,281],[491,282],[501,283],[505,284]]:
-		ready_to_move()
-		var climbed: Dictionary=await controller._use_walk_in_portal_impl(step[0],true)
-		check(climbed.get("ok",false) and land()==step[1],"stairs %d lead to Land %d: %s"%[step[0],step[1],climbed.get("reason","")])
 	ready_to_move()
 	await world.current523_map_teleport_loading("m523area:74")
 	# The hour is used up.
 	check(service.time_block([GROUP]).is_empty(),"there is time before")
 	spend(service)
 	var why: String=service.time_block([GROUP])
-	check(why.contains("모두 썼습니다") and why.contains("매일 05:00") and why.contains("시간 충전석"),"the reason names the reset and the charge: "+why)
+	check(why.begins_with("던전 이용 시간을 모두 사용하여 이동할 수 없습니다") and why.contains("매일 05:00") and why.contains("시간 충전석"),"the reason names the reset and the charge: "+why)
 	var gold: int=world.gold
 	var refused: Dictionary=await service.begin_loading("special",183)
 	check(not refused.ok and refused.reason==why and world.gold==gold and land()==4,"no entry, nothing paid")
@@ -99,18 +105,28 @@ func play() -> void:
 	if not check(window!=null and window.is_open(),"the original 던전 window opens"):return
 	var index: int=window.rows.find_custom(func(entry: Dictionary) -> bool:return int(entry.get("row",{}).get("ID",-1))==183)
 	if not check(index>=0,"상아탑 4층 is in the 특수 던전 list"):return
-	check(card_text(window,index).has("이용 시간 소진"),"its card says so: %s"%[card_text(window,index)])
+	check(card_text(window,index).has("이용 시간 만료"),"its card says so: %s"%[card_text(window,index)])
 	var pressed: Dictionary=window._special_pressed(index)
 	await frames(3)
 	check(pressed.get("blocked","")==why and window.time_open and window.time_group==GROUP,"a touch says why and opens the charge window")
 	check(world.hud.get_node_or_null("Root/TwilightConfirmation")==null,"no confirm that could not succeed")
 	window._close_time()
+	world.level=71
+	pressed=window._special_pressed(index)
+	check(pressed.get("blocked","")=="캐릭터 레벨이 낮아 입장할 수 없습니다." and world.hud.get_node_or_null("Root/TwilightConfirmation")==null,"level 71 is refused in the original words before any confirm: %s"%pressed)
+	world.level=80
+	var idle: Dictionary=service.state
+	service.state=idle.duplicate(true)
+	service.state.active={"kind":"orim","status":"cleared"}
+	pressed=window._special_pressed(index)
+	check(str(pressed.get("blocked","")).contains("오림의 흔적"),"an unclaimed 오림 reward names itself: %s"%pressed)
+	service.state=idle
 	# Charged.
 	var next: Dictionary=service.state.duplicate(true)
 	next.pools[str(GROUP)].bonus=3600
 	check(service.commit(next).ok and service.time_block([GROUP]).is_empty(),"a charge opens it")
 	var reopened: Array=card_text(window,index)
-	check(not reopened.is_empty() and reopened.has("01시간00분") and not reopened.has("이용 시간 소진"),"and the card is open again: %s"%[reopened])
+	check(not reopened.is_empty() and reopened.has("01시간00분") and not reopened.has("이용 시간 만료"),"and the card is open again: %s"%[reopened])
 	window._close_requested()
 	ready_to_move()
 	check((await service.begin_loading("special",183)).get("ok",false) and land()==280,"and it is entered")

@@ -897,7 +897,7 @@ func _build_special_card(i: int, reads: Dictionary, content: Node2D, size: Vecto
 		"Panel/Nd_Timebar/Bar":{"role":"source_percent","percent":clampf(100.0*float(seconds)/float(maxi(1,limit)),0.0,100.0)},
 		"Panel/Nd_Timebar/Btn_Recharge":{"activate":Callable(self,"_open_time").bind(groups[0] if not groups.is_empty() else 0)},
 		"Panel/Nd_Lock":{"exclude":not locked,"visible":true},
-		"Panel/Nd_Lock/Label_Condition":{"role":"source_text","text":"입장 불가" if not blocked.is_empty() else ("Lv %d" % level if int(world.level)<level else "이용 시간 소진")},
+		"Panel/Nd_Lock/Label_Condition":{"role":"source_text","text":"입장 불가" if not blocked.is_empty() else ("Lv %d" % level if int(world.level)<level else "이용 시간 만료")},
 	}
 	for name: String in ["Panel/Btn_Fix","Panel/Btn_Item","Panel/Btn_Notice","Panel/Btn_Share","Panel/Btn_HelpBox","Panel/Nd_Penalty","Panel/Nd_Round","Panel/Nd_Closed","Panel/Nd_Timebar_Share","Panel/Nd_Time","Panel/Sp_New","Panel/Sp_Event","Panel/Label_Retry"]:spec[name]={"exclude":true}
 	var row_out: Dictionary={}
@@ -1370,7 +1370,7 @@ func _special_pressed(i: int) -> Dictionary:
 			var result: Dictionary=await play.stop_loading()
 			if is_instance_valid(hud) and not result.get("ok",false):hud.show_message(str(result.get("reason",""))))
 	# A dungeon that cannot be entered says why; nothing is charged.
-	var blocked: String=play.special_block(entry) if play!=null else ""
+	var blocked: String=play.special_refusal(entry) if play!=null else ""
 	if not blocked.is_empty():
 		if hud!=null:hud.show_message(blocked)
 		return {"ok":true,"blocked":blocked}
