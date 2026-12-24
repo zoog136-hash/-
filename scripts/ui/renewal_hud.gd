@@ -1880,6 +1880,13 @@ func open_crafting(recipe_id: String = "") -> void:
 	workspace.mount(screen)
 	screen.configure(self)
 
+## A committed craft's notice and log line. The original 제작 window shows
+## the result itself, after its bar: until then it keeps both.
+func report_craft(notice: String, line: String) -> void:
+	if is_instance_valid(original_main_ui_controller) and original_main_ui_controller.production_window_is_open() and original_main_ui_controller.production_window().hold_craft_report(notice,line): return
+	append_log(line)
+	show_message(notice)
+
 func finish_crafting_transaction() -> void:
 	# The mounted production window was refreshed with the new inventory.
 	if is_instance_valid(original_main_ui_controller) and original_main_ui_controller.production_window_is_open(): return

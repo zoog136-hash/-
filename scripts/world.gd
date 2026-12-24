@@ -8957,8 +8957,7 @@ func _patch523_craft_requested(recipe_id: String, batches: int) -> void:
 	publish_bag_change_hud()
 	mark=FRAME_HITCH.detail_next("craft.do_hud",mark)
 	var made: String = ("제작 %s · 지급 없음" % str(transaction.get("outcome_label","실패"))) if int(transaction.result_quantity)==0 else ("제작 %s · %s ×%d" % [str(transaction.get("outcome_label","완료")), str(transaction.result_name), int(transaction.result_quantity)])
-	hud.show_message(made)
-	hud.append_log(made + (" · " + recipe_id if preload("res://scripts/boot/build_flags.gd").developer_ui() else ""))
+	hud.report_craft(made,made + (" · " + recipe_id if preload("res://scripts/boot/build_flags.gd").developer_ui() else ""))
 	hud.finish_crafting_transaction()
 	FRAME_HITCH.detail("craft.do_finish",mark)
 
@@ -9337,8 +9336,8 @@ func _craft_requested(recipe_id: String, batches: int) -> void:
 	inventory=staged_inventory;item_instances=staged_instances;gold=int(transaction.gold_after);next_item_instance_id=int(transaction.next_instance_id)
 	crafting_log.assign(staged_log)
 	hud.refresh_inventory(inventory)
-	hud.append_log("제작 완료 · %s ×%d" % [output_name,output_quantity])
-	hud.show_message("제작 완료 · %s ×%d" % [output_name,output_quantity])
+	var made: String="제작 완료 · %s ×%d" % [output_name,output_quantity]
+	hud.report_craft(made,made)
 	publish_bag_change_hud()
 	hud.finish_crafting_transaction()
 

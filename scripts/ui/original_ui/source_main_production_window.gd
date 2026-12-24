@@ -433,6 +433,8 @@ func _toggle_ready_first() -> Dictionary:
 	(_scrolls.items as ListScroll).y=0.0
 	return _stage()
 
+const ADENA_ID="26"
+
 func _max_count(world: Node) -> int:
 	return 1 if world.crafting.recipes.get(_selected,{}).has("outcomes") else 20
 
@@ -468,8 +470,10 @@ func _material_rows(world: Node, quote: Dictionary, prepared_recipe: Variant=nul
 		matched["slot"]=key
 		matched["picked"]=picked
 		rows.append(matched)
-	var recipe_cost: int=int(quote.get("cost",0)) if _selected.begins_with("patch523:") else int(recipe.get("adena",0))*_count
-	if recipe_cost>0:rows.append({"item":"아데나","available":int(world.gold),"required":recipe_cost,"record":_record(world,"아데나",""),"source_id":"","material":{}})
+	# The fee is the recipe's own (a refused quote has no cost, and the row must
+	# stay to show what is short); adena paid as a material has its own row.
+	var recipe_cost: int=int(recipe.get("adena",0))*_count
+	if recipe_cost>0:rows.append({"item":"아데나","available":int(world.gold),"required":recipe_cost,"record":{},"source_id":ADENA_ID,"material":{}})
 	return rows
 
 ## 보유 대체 재료 자동 등록 (사용자 보고 2026-12-06 "보유중인 대체재료가 바로
@@ -1008,8 +1012,18 @@ func _sync_item_rows(reads: Dictionary={},reusable: Dictionary={}) -> Dictionary
 		built.scene.set_meta("row_ok",bool(row.get("ok",false)))
 		built.scene.set_meta("row_favorite",row.favorite)
 		_item_rows[index]=built.scene
+		if bool(row.get("ok",false)):_clear_ready_label(built.scene,row_out)
 		if _picture(built.scene,row_out,str(row.picture[0]),row.picture[1],str(row.picture[2])):pictures+=1
 	return {"ok":true,"pictures":pictures,"rows":_item_rows.size(),"reused":reused}
+
+## Nd_Collection and Label_Production are authored on the same spot of the
+## row. TWILIGHT 근사: with both on, the collection mark stands left of the
+## 제작 가능 text (56 wide, its icon 42 around -14).
+const READY_LABEL_WIDTH: float=96.0
+func _clear_ready_label(scene: Node2D, out: Dictionary) -> void:
+	var mark: Dictionary=NamedTree.locate(scene,out,"Nd_Collection")
+	var node: Variant=mark.player.source_nodes.get(mark.offset) if mark.get("ok",false) else null
+	if node is Node2D:node.position.x-=READY_LABEL_WIDTH
 
 ## Two materials per Production_List_Material_Set row (_L, _R).
 func _material_set_rows(world: Node, materials: Array[Dictionary]) -> Array:
@@ -1029,7 +1043,7 @@ func _material_set_rows(world: Node, materials: Array[Dictionary]) -> Array:
 			spec[key+"Btn_Normal"]={"activate":Callable(self,"_material_info").bind(at)}
 			spec[key+"Btn_Normal/Label_Item_Name"]={"role":"source_text","text":str(row.item).get_slice(" · 원본#",0)}
 			var label: String=key+"Btn_Normal/Label_Item_Count"
-			amounts[label]="선택 필요" if row.has("slot") and not bool(row.get("picked",false)) else "%s/%s" % [_number(int(row.available)),_number(int(row.required))]
+			amounts[label]="선택 필요" if row.has("slot") and not bool(row.get("picked",false)) else "%s/%s" % [_number(int(row.get("held",row.available))),_number(int(row.required))]
 			spec[label]={"role":"source_text","text":amounts[label]}
 			spec[key+"Btn_Normal/Btn_Replace"]={"visible":row.has("slot"),"activate":Callable(self,"_replace").bind(str(row.get("slot","")))}
 			spec[key+"Btn_Normal/Production_Slot/Sp_IconSample"]={"role":"source_asset_slot","visible":false}
@@ -1240,6 +1254,7 @@ func open_search() -> Dictionary:
 	var parent: Variant=_parent.get_ref() if _parent!=null else null
 	if not is_open() or _tab!="search" or not _search_supported or not is_instance_valid(parent):return _fail("source_craft_search_unavailable")
 	if search_is_open():return {"ok":true,"handled":true}
+	if _search_picker:_toggle_search_kind()
 	if not is_instance_valid(_query_editor):
 		_query_editor=QueryEdit.new()
 		_query_editor.name="ProductionQueryEditor"
@@ -1261,6 +1276,7 @@ func _keyboard_query(_text: String) -> void:
 func apply_search_query(text: String) -> Dictionary:
 	if not is_open() or _tab!="search" or not search_is_open():return _fail("source_craft_search_current_owner_changed")
 	close_search()
+	_search_picker=false
 	_query=text.strip_edges()
 	return _restage_lookup()
 
@@ -1477,9 +1493,24 @@ func _material_info(index: int) -> Dictionary:
 	var rows: Array[Dictionary]=_material_rows(world,quote)
 	if index<0 or index>=rows.size():return {"ok":true}
 	var row: Dictionary=rows[index]
+	var sources: Dictionary=_material_sources(world,row)
+	if sources.get("handled",false):return sources
 	var detail: Dictionary=_recipe_item_info(world,row)
 	if detail.get("handled",false):return detail
-	return _notice("%s · 보유 %s / 필요 %s" % [str(row.item).get_slice(" · 원본#",0),_number(int(row.available)),_number(int(row.required))])
+	return _notice("%s · 보유 %s / 필요 %s" % [str(row.item).get_slice(" · 원본#",0),_number(int(row.get("held",row.available))),_number(int(row.required))])
+
+## A material's 재료 아이템 출처 popup (Production_Popup_Source, the one 거래소
+## 제작 이동 opens): drops, other ways, or crafts. Unhandled when the tables
+## name no source, so the item information opens instead of an empty popup.
+func _material_sources(world: Node, row: Dictionary) -> Dictionary:
+	var hud: Node=_hud.get_ref() if _hud!=null else null
+	var id: int=int(_record(world,str(row.item),str(row.source_id),row.get("record",{})).get("source_item_class_id",0))
+	if hud==null or id<=0 or not hud.has_method("open_item_acquisition523"):return {"ok":false,"handled":false}
+	var opened: Dictionary=hud.call("open_item_acquisition523",id,str(row.item).get_slice(" · 원본#",0))
+	if opened.get("handled",false) and int(opened.get("rows",0))==0:
+		hud.get("original_main_ui_controller").close_acquisition()
+		return {"ok":false,"handled":false}
+	return opened
 
 func _product_info() -> Dictionary:
 	var world: Node=_world.get_ref() if _world!=null else null
@@ -1532,6 +1563,9 @@ func _craft_requested() -> Dictionary:
 	var world: Node=_world.get_ref() if _world!=null else null
 	var hud: Node=_hud.get_ref() if _hud!=null else null
 	if world==null or hud==null or _selected.is_empty():return _fail("source_production_window_recipe_missing")
+	# The item information would lie over the confirmation and the result.
+	var controller: Variant=hud.get("original_main_ui_controller")
+	if is_instance_valid(controller) and controller.has_method("close_item_tooltip"):controller.close_item_tooltip()
 	var execute: Callable=Callable(self,"_craft_confirmed").bind(_selected,_count)
 	var asked: bool=Craft.confirm_craft(hud,world,_selected,_count,execute)
 	if not asked:_refusal_notice(world)
@@ -1567,11 +1601,12 @@ func _craft_confirmed(_amount: int, recipe: String, count: int) -> void:
 	var entry: Dictionary=_last_craft(world)
 	if is_same(before,entry) or str(entry.get("recipe_id",""))!=recipe:
 		var waited: bool=bool(_progress.get("deferred",false))
+		_report_craft(_progress.get("report",[]),false)
 		_progress={}
 		if waited:refresh()
 		return
 	_drop_spent_choices(world,recipe)
-	_progress={"entry":entry,"deferred":true}
+	_progress={"entry":entry,"deferred":true,"report":_progress.get("report",[])}
 	if not _start_progress():_end_progress()
 
 ## --- 제작 중 (the client's own presentation) -------------------------------
@@ -1589,6 +1624,15 @@ const GAUGE_CLIP="Gauge_Active"
 var _progress: Dictionary={}
 ## Presentations started / ended (tests read them).
 var progress_runs: int=0
+
+## The world's notice and log line of a craft made from this window (true
+## when kept): they name the result, which the bar and the 제작 결과 window
+## have yet to show. _end_progress writes the log line; the notice is not
+## needed beside the result window.
+func hold_craft_report(notice: String, line: String) -> bool:
+	if _progress.is_empty():return false
+	_progress["report"]=[notice,line]
+	return true
 
 func progress_active() -> bool:
 	return _progress.has("gauge")
@@ -1645,15 +1689,21 @@ func _end_progress() -> void:
 	for pair: Array in ended.get("shown",[]):
 		if is_instance_valid(pair[0]):(pair[0] as Node2D).visible=bool(pair[1])
 	if bool(ended.get("deferred",false)) and is_open():refresh()
-	_present_saved_result(ended.get("entry",{}))
+	_report_craft(ended.get("report",[]),_present_saved_result(ended.get("entry",{})))
 
-func _present_saved_result(entry: Dictionary) -> void:
+func _report_craft(report: Array, result_shown: bool) -> void:
+	var hud: Node=_hud.get_ref() if _hud!=null else null
+	if report.is_empty() or hud==null:return
+	if not result_shown:hud.show_message(report[0])
+	hud.append_log(report[1])
+
+func _present_saved_result(entry: Dictionary) -> bool:
 	var world: Node=_world.get_ref() if _world!=null else null
 	var hud: Node=_hud.get_ref() if _hud!=null else null
-	if entry.is_empty() or world==null or hud==null:return
+	if entry.is_empty() or world==null or hud==null:return false
 	var controller: Variant=hud.get("original_main_ui_controller")
-	if is_instance_valid(controller) and controller.has_method("try_open_feature_window"):
-		controller.try_open_feature_window("craft_result",[craft_result(world,entry)])
+	if not is_instance_valid(controller) or not controller.has_method("try_open_feature_window"):return false
+	return bool(controller.try_open_feature_window("craft_result",[craft_result(world,entry)]).get("ok",false))
 
 ## The finished craft of the existing log as the 제작 결과 window shows it:
 ## an outcome recipe's label by its produced item (대성공 / 성공 / 실패).
@@ -1679,10 +1729,12 @@ func _close_requested() -> Dictionary:
 	# Closing the workspace also dismisses feature windows. Only an explicit
 	# close during the clip carries its already-committed result across that step.
 	var entry: Dictionary=_progress.get("entry",{})
+	var report: Array=_progress.get("report",[])
 	_progress.erase("entry")
+	_progress.erase("report")
 	close()
 	closed.emit()
-	if not entry.is_empty():_present_saved_result(entry)
+	_report_craft(report,_present_saved_result(entry))
 	return {"ok":true,"closed":true}
 
 ## The product name (the recipe's "원본523 · " prefix and the source id
