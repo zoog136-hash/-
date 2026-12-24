@@ -8,6 +8,7 @@ extends RefCounted
 const EFFECT = preload("res://scripts/resources/current523_source_effect_selection.gd")
 const COOKED = preload("res://scripts/resources/cooked_actor_store.gd")
 const EVENTS = preload("res://scripts/animation/event_pictures523.gd")
+const PROCS = preload("res://scripts/skills/original_procs523.gd")
 const ROWS = preload("res://scripts/resources/current523_definition_rows.gd")
 const FRAME_HITCH = preload("res://scripts/boot/frame_hitch_log.gd")
 
@@ -31,12 +32,15 @@ static func selections(world: Node) -> Array:
 		["revive", EFFECT.select_table_effect("ConstantData", EVENTS.revive_row(), "Value", context)],
 	]
 	if world.original_skills.stat("dualPotionPct") > 0.0:
-		result.append(["double_potion", EFFECT.select_table_effect("BuffChainingEffect", ROWS.row("BuffChainingEffect", 21), "EffectSpriteId", context, 3)])
+		result.append(["double_potion", EFFECT.select_table_effect("BuffChainingEffect", ROWS.row("BuffChainingEffect", 21), "EffectSpriteId", context, 0)])
 	# The first use of a kind also builds its sprite -> Bonus row map (PC 19 to
 	# 24 ms): a counter shield does that inside the hit it stops.
-	for kind: String in ["BuffShieldEffectSpriteID", "BuffPierceShieldEffectSpriteID"]: EFFECT.bonus_row(kind, 0, context)
+	var kinds: Array = ["BuffShieldEffectSpriteID", "BuffPierceShieldEffectSpriteID", "OnBuffRemovedEffectSpriteID"]
+	if PROCS.data().keys().any(func(id: String) -> bool: return PROCS.data()[id].has("drain_sprite") and int(world.original_skills.catalog.learned.get(id, 0)) > 0): kinds.append_array(["KillNPCDrainEffectSpriteID", "KillPCDrainEffectSpriteID"])
+	for kind: String in kinds: EFFECT.bonus_row(kind, 0, context)
 	for sprite: int in POTION_SPRITES:
 		result.append(["potion_%d" % sprite, EFFECT.select_table_effect("Bonus", EFFECT.bonus_row("ItemConsumeEffectSpriteID", sprite, context), "Value", context)])
+	EVENTS.awaken_row({}) # its table only
 	for kind: String in status.COMMON_STATUS:
 		for row: Dictionary in status.status_rows(int(status.COMMON_STATUS[kind])):
 			var alone: Dictionary = EFFECT.select_table_effect(status.ATTR, row, "Value", context)

@@ -9,6 +9,7 @@ const EFFECT = preload("res://scripts/resources/current523_source_effect_selecti
 const COOKED = preload("res://scripts/resources/cooked_actor_store.gd")
 const EVENTS = preload("res://scripts/animation/event_pictures523.gd")
 const PREWARM = preload("res://scripts/animation/effect_prewarm523.gd")
+const GROUP_VIEW = preload("res://scripts/animation/sprite_group_view523.gd")
 const ATTR := "StatusEffectAttr"
 ## StatusEffectAttrType of a state's own picture; 48 is an aura on the body.
 const OWN_PICTURE: int = 8
@@ -62,32 +63,43 @@ static func data() -> Dictionary:
 
 static func skills() -> Dictionary: return data().get("skills", {})
 
-## The sprite rows of one StatusEffectID, in table order.
+## The sprite rows of one StatusEffectID, in table order. `Parts`: the sprites of
+## a SpriteGroup in playing order; `Value` is the first.
 static func status_rows(status_id: int) -> Array:
-	return data().statuses.get(str(status_id), []).map(func(row: Array) -> Dictionary: return {"ID":int(row[0]), "StatusEffectID":status_id, "StatusEffectAttrType":int(row[1]), "Value":int(row[2])})
+	return data().statuses.get(str(status_id), []).map(func(row: Array) -> Dictionary: return {"ID":int(row[0]), "StatusEffectID":status_id, "StatusEffectAttrType":int(row[1]), "Value":int(row[2]), "Parts":row.slice(2)})
 
 ## The StatusEffectIDs with a picture that a buff's own BuffBonus rows name.
 static func buff_statuses(buff_id: int) -> Array:
 	return data().buffs.get(str(buff_id), []).map(func(id: float) -> int: return int(id))
 
-## The aura rows of a skill's own self buffs.
-static func aura_rows(profile: Dictionary) -> Array:
+## The rows of what `skill_id`'s own buff lays on the caster. A learned upgrade
+## (버서커(라이징)) shows its own.
+func aura_rows(skill_id: String) -> Array:
+	var entry: Dictionary = _upgraded(data().auras, skill_id)
 	var result: Array = []
-	for buff: Dictionary in profile.get("buffs", []):
-		if buff.row.get("IsGood") != true: continue
-		for entry: Dictionary in buff.get("bonuses", []):
-			if entry.type.get("Name") == "StatusEffectID": result.append_array(status_rows(_int(entry.bonus.get("Value"))))
+	for buff: Variant in entry.get("buffs", []):
+		for status_id: int in buff_statuses(int(buff)):
+			for row: Dictionary in status_rows(status_id):
+				if not result.has(row): result.append(row)
 	return result
+
+## The entry of `skill_id`, or of the learned upgrade that replaces it.
+func _upgraded(entries: Dictionary, skill_id: String) -> Dictionary:
+	var entry: Dictionary = entries.get(skill_id, {})
+	var service: Variant = owner_ref.get_ref() if owner_ref != null else null
+	if entry.is_empty() or service == null or service.catalog == null: return entry
+	var last: float = -1.0
+	while last != float(entry.spell_id): # 세인트 카운터 -> (디바인) -> (슈프림)
+		last = float(entry.spell_id)
+		for id: String in entries:
+			if entries[id].get("requires") == entry.spell_id and int(service.catalog.learned.get(id, 0)) > 0: entry = entries[id]
+	return entry
 
 ## What `skill_id` shows on a target it put `kind` on ("" for a debuff without
 ## a control). A learned upgrade (쇼크 스턴(베테랑)) shows its own.
 func debuff_rows(skill_id: String, kind: String) -> Array:
-	var entry: Dictionary = skills().get(skill_id, {})
+	var entry: Dictionary = _upgraded(skills(), skill_id)
 	if entry.is_empty(): return []
-	var service: Variant = owner_ref.get_ref() if owner_ref != null else null
-	if service != null and service.catalog != null:
-		for id: String in skills():
-			if skills()[id].get("requires") == entry.spell_id and int(service.catalog.learned.get(id, 0)) > 0: entry = skills()[id]
 	var chosen: Dictionary = {}
 	for buff: Dictionary in entry.buffs:
 		if buff.kind == kind:
@@ -100,15 +112,20 @@ func debuff_rows(skill_id: String, kind: String) -> Array:
 		for status_id: int in buff_statuses(int(chosen.id)): result.append_array(status_rows(status_id))
 	return result
 
-func _profile(skill_id: String) -> Dictionary:
-	var service: Variant = owner_ref.get_ref() if owner_ref != null else null
-	if service == null or service.catalog == null or service.catalog.source523 == null: return {}
-	return service.catalog.source523.profiles.get(skill_id, {})
+## The rows of a status key. A follow-up chain (skill_service._child_key) names
+## the BuffClass it put on, so a replacing or sub-spell shows its own picture.
+func _key_rows(key: String, kind: String) -> Array:
+	var id: String = key.trim_prefix("approx523:")
+	var buff: String = id.get_slice(":", 0)
+	if not key.begins_with("approx523:") or not buff.is_valid_int(): return debuff_rows(id, kind)
+	var result: Array = []
+	for status_id: int in buff_statuses(int(buff)): result.append_array(status_rows(status_id))
+	return result if not result.is_empty() else debuff_rows(id.substr(buff.length() + 1), kind)
 
 ## A control was just put on `target` by `skill` (status_service.apply).
 func on_target(skill: Dictionary, target: Node2D, kind: String) -> void:
 	if _world() == null or not is_instance_valid(target) or target.get(kind + "_remaining") == null: return
-	var rows: Array = debuff_rows(str(skill.get("id", "")).trim_prefix("approx523:"), kind)
+	var rows: Array = _key_rows(str(skill.get("id", "")), kind)
 	if rows.is_empty() and COMMON_STATUS.has(kind): rows = status_rows(int(COMMON_STATUS[kind]))
 	for row: Dictionary in rows: _add(target, row, kind, "")
 	_clock = STEP
@@ -139,8 +156,10 @@ func _marks(debuffs: Dictionary) -> void:
 		for source: String in entry.sources:
 			if not _source_rows.has(source):
 				var rows: Array = []
-				for id: String in skills():
-					if source.ends_with(":" + id) and not source.begins_with("status:"): rows = debuff_rows(id, "")
+				if source.begins_with("approx523:"): rows = _key_rows(source, "")
+				else:
+					for id: String in skills():
+						if source.ends_with(":" + id) and not source.begins_with("status:"): rows = debuff_rows(id, "")
 				_source_rows[source] = rows
 			if _source_rows[source].is_empty(): continue
 			var target: Variant = entry.target.get_ref()
@@ -199,6 +218,7 @@ func _tick_player(world: Node) -> void:
 	var key: String = _player_states(world)
 	if key != _player_key:
 		_player_key = key
+		_announce(world)
 		_player_wanted = _wanted(world)
 		for sprite: int in _player_shown.keys():
 			if _player_wanted.has(sprite): continue
@@ -207,6 +227,20 @@ func _tick_player(world: Node) -> void:
 	for sprite: int in _player_wanted:
 		if not _player_shown.has(sprite): _player_shown[sprite] = {}
 		_show(world, world.player, _player_wanted[sprite], _player_shown[sprite])
+
+## A skill buff that names a picture for its start or its end (카므플라주's
+## smoke 6082). Not for the buffs a map entry or a loaded save already finds.
+var _announced: Variant = null # the skill IDs running at the last look, null after clear()
+func _announce(world: Node) -> void:
+	var running: Dictionary = {}
+	if world.hp > 0:
+		for buff: Variant in world.active_skill_buffs.values(): running[str(buff.get("skill_id", ""))] = true
+	if _announced != null and world.hp > 0:
+		for id: String in running:
+			if not _announced.has(id): world.original_skills.show_bonus_picture({"id":id}, "OnBuffCreatedEffectSpriteID", world.player.global_position)
+		for id: String in _announced:
+			if not running.has(id): world.original_skills.show_bonus_picture({"id":id}, "OnBuffRemovedEffectSpriteID", world.player.global_position)
+	_announced = running
 
 ## What the player's running states are, as one comparable text.
 func _player_states(world: Node) -> String:
@@ -225,7 +259,7 @@ func _player_states(world: Node) -> String:
 func _wanted(world: Node) -> Dictionary:
 	var rows: Array = []
 	if world.hp <= 0: return {}
-	for buff: Variant in world.active_skill_buffs.values(): rows.append_array(aura_rows(_profile(str(buff.get("skill_id", "")))))
+	for buff: Variant in world.active_skill_buffs.values(): rows.append_array(aura_rows(str(buff.get("skill_id", "")).trim_prefix("approx523:")))
 	var ids: Array = world.patch523_npc_spells.player_buffs.keys()
 	for buff: Variant in world.active_item_buffs.values():
 		if buff is Dictionary and buff.get("source_buff_class") is Dictionary: ids.append(_int(buff.source_buff_class.get("ID")))
@@ -261,7 +295,7 @@ func _show(world: Node, body: Node2D, row: Dictionary, picture: Dictionary) -> v
 	if not picture.has(action) or not is_instance_valid(picture[action]):
 		if _starts <= 0: return
 		_starts -= 1
-		var view: Node2D = world.player.original_source_preview.make_looping_table_effect(ATTR, row, "Value", action)
+		var view: Node2D = _make(world, row, action)
 		if view == null:
 			_absent[sprite] = str(world.player.original_source_preview.source_effect_status.get("reason", ""))
 			return
@@ -275,6 +309,19 @@ func _show(world: Node, body: Node2D, row: Dictionary, picture: Dictionary) -> v
 		if not picture.has(other) or not is_instance_valid(picture[other]): continue
 		picture[other].visible = other == action
 		picture[other].set_process(other == action and body.is_visible_in_tree())
+
+func _make(world: Node, row: Dictionary, action: int) -> Node2D:
+	var preview: Node2D = world.player.original_source_preview
+	var parts: Array = row.get("Parts", [])
+	if parts.size() < 2: return preview.make_looping_table_effect(ATTR, row, "Value", action)
+	var of_part := func(sprite: int) -> Node2D:
+		var part: Dictionary = row.duplicate()
+		part["Value"] = sprite
+		return preview.make_looping_table_effect(ATTR, part, "Value", action)
+	var group: Node2D = GROUP_VIEW.new()
+	if group.configure(parts, of_part): return group
+	group.free()
+	return null
 
 func _end(picture: Dictionary) -> void:
 	for action: int in [-1, WALK_ACTION, STAND_ACTION]:
@@ -307,6 +354,7 @@ func clear() -> void:
 	_player_shown.clear()
 	_player_wanted.clear()
 	_player_key = ""
+	_announced = null
 	_absent.clear()
 	_actions.clear()
 	_source_rows.clear()
