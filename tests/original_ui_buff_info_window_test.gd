@@ -87,6 +87,7 @@ func _run() -> void:
 	check(item_text.contains("이동 속도 +12.5%") and item_text.contains("최대 HP +100") and not item_text.contains("45"), "the buff names exact live item values and excludes timers")
 	var skill_text: String = WINDOW._effect_description({"skill_id":"real","skill_stats":{"referenceArmor":-3,"meleeHit":5},"speed":1.3})
 	check(skill_text.contains("AC -3") and skill_text.contains("근거리 명중 +5") and skill_text.contains("이동 속도 +30%"), "live skill values include their correct units and signed AC")
+	check(WINDOW._effect_description({"skill_id":"real","skill_stats":{"def":2.0},"desc":"방어력을 강화한다.  "})=="AC -2\n방어력을 강화한다.", "실드's defence is an AC value over the original words")
 	check(WINDOW._effect_description({"npc_values":{"MagicResist":-5}}).contains("MR -5"), "monster buffs show applied stats")
 	check(not WINDOW._effect_description({"hp_flat":50},false).contains("+50"), "an unmatched equipment condition is not represented as applied")
 	check(WINDOW.remaining_text(299.2)=="05:00" and WINDOW.remaining_text(4000.0)=="1:06:40" and WINDOW.remaining_text(-3.0)=="00:00","remaining time text")
