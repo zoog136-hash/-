@@ -5018,7 +5018,7 @@ func source_skill_awakening_active(identity: String) -> bool:
 	var page: RefCounted = original_main_ui_controller.feature_window("card_awakening")
 	return page.is_open() and page.identity == identity and page.submitting
 
-func open_card_skill_awakening(category: String, identity: String) -> void:
+func open_card_skill_awakening(category: String, identity: String, tab: String = "skill") -> void:
 	if category not in ["변신", "마법인형"] or not is_instance_valid(original_main_ui_controller) or not original_main_ui_controller.has_method("feature_window_available"):
 		_unregistered_card_source_operation(CardSourcePresentation.AWAKENING)
 		return
@@ -5030,7 +5030,7 @@ func open_card_skill_awakening(category: String, identity: String) -> void:
 		show_message(str(snapshot.get("error", "스킬 각성 대상 확인 필요")))
 		return
 	_open_window("card_skill_awakening", category+" 스킬 각성", "")
-	if not _open_original_feature("card_awakening", [category, identity]):
+	if not _open_original_feature("card_awakening", [category, identity, tab]):
 		_close_workspace()
 		_unregistered_card_source_operation(CardSourcePresentation.AWAKENING)
 
