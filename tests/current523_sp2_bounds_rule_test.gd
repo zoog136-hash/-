@@ -33,7 +33,54 @@ func _fixture(frame_bounds: Array, commands: Array, indices: Array) -> PackedByt
 	for sample: int in indices: bytes.append(sample)
 	return bytes
 
+## One frame that references block 0 once per [a, b]: 24*b right, 12*b down.
+func _tiles_fixture(bounds: Array, places: Array) -> PackedByteArray:
+	var bytes := PackedByteArray([254, 2])
+	for color: int in [0, 65535]: _u16(bytes, color)
+	bytes.append_array(PackedByteArray([1, 1]))
+	for value: int in bounds: _u16(bytes, value)
+	_u16(bytes, places.size())
+	for place: Array in places: bytes.append(int(place[0]) & 255)
+	for place: Array in places: bytes.append(int(place[1]) & 255)
+	for _place: Array in places: bytes.append(22)
+	for index: int in places.size(): _u16(bytes, 0 if index == 0 else 65535)
+	_u16(bytes, 1)
+	_u16(bytes, 0)
+	bytes.append_array(PackedByteArray([0, 0, 2]))
+	for command: int in [64 | (1 << 10), 64]: _u16(bytes, command)
+	for _sample: int in 4: bytes.append(1)
+	return bytes
+
+func _stray_tiles() -> void:
+	# The stored bounds hold the figure (24*0..1); a third tile lies far below.
+	for stored: Array in [[0, 0, 26, 14], [0, 0, 25, 13]]:
+		var plain: Dictionary = DECODER.parse(_tiles_fixture(stored, [[0, 0], [0, 1]]))
+		var stray: Dictionary = DECODER.parse(_tiles_fixture(stored, [[0, 0], [0, 5], [0, 1]]))
+		check(plain.ok and not plain.groups[0].frames[0].has("stray_references"), "a file that decodes is not read for stray tiles")
+		check(stray.ok, "a frame whose other tiles fill the stored bounds is read: " + str(stray.get("error", "")))
+		if not plain.ok or not stray.ok: continue
+		var frame: Dictionary = stray.groups[0].frames[0]
+		check(int(frame.stray_references) == 1 and frame.refs.size() == 2 and int(frame.sample_count) == 8, "only the tile outside is left out, and counted")
+		check(frame.bounds_rule == plain.groups[0].frames[0].bounds_rule and frame.bounds == plain.groups[0].frames[0].bounds, "the frame keeps the stored bounds")
+		var drawn: Dictionary = DECODER.render(stray, 0, 0)
+		var expected: Dictionary = DECODER.render(plain, 0, 0)
+		check(drawn.ok and drawn.image.get_data() == expected.image.get_data() and drawn.offset == expected.offset, "it draws exactly the frame without that tile")
+		var packed: Dictionary = preload("res://scripts/resources/sp2_compact_parse.gd").from_parse(stray)
+		var compact: Dictionary = preload("res://scripts/resources/current523_sp2_frame_renderer.gd").render(packed, 0, 0)
+		check(compact.ok and compact.image.get_data() == expected.image.get_data(), "the packed renderer draws the same picture")
+		# The background loader decompresses first and then decodes the body.
+		var compressed := PackedByteArray([1])
+		var body: PackedByteArray = _tiles_fixture(stored, [[0, 0], [0, 5], [0, 1]])
+		var off_main: Dictionary = preload("res://scripts/resources/sp2_parse_cache.gd")._decode_body(compressed, body)
+		check(off_main.ok and var_to_bytes(off_main.groups) == var_to_bytes(stray.groups), "the background loader reads it the same way: " + str(off_main.get("error", "")))
+	check(not DECODER.parse(_tiles_fixture([0, 0, 30, 14], [[0, 0], [0, 5], [0, 1]])).ok, "bounds the other tiles do not fill stay rejected")
+	check(not DECODER.parse(_tiles_fixture([0, 0, 24, 12], [[0, 0], [0, 1]])).ok, "a tile that crosses the stored bounds is not a stray one")
+	check(not DECODER.parse(_tiles_fixture([200, 200, 210, 210], [[0, 0], [0, 1]])).ok, "a frame with every tile outside stays rejected")
+	var overflow: Dictionary = DECODER.parse(_tiles_fixture([24, 12, 26, 14], [[0, 0], [0, 1]]))
+	check(overflow.ok and overflow.groups[0].frames[0].bounds_rule == "half_open_overflow" and overflow.groups[0].frames[0].refs.size() == 2, "an end-anchored overflow keeps every tile, as before")
+
 func _initialize() -> void:
+	_stray_tiles()
 	# A 2x2 square of white samples: two rows of two (count 2, then next row).
 	var square: Array = [64 | (1 << 10), 64]
 	var white: Array = [1, 1, 1, 1]
