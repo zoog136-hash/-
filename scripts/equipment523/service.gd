@@ -1,4 +1,5 @@
 extends RefCounted
+const OPTION_PREFS = preload("res://scripts/ui/original_ui/source_option_prefs.gd")
 const NATIVE_FIELDS = preload("res://scripts/loot/current523_native_fields.gd")
 const NATIVE_SMELT = preload("res://scripts/equipment523/native_smelt_input.gd")
 const NATIVE_SMITH = preload("res://scripts/equipment523/native_elemental_smith.gd")
@@ -61,6 +62,7 @@ func _record_set_visual(report: Dictionary) -> void:
 
 func emit_spell_visuals(world: Node, spell: Dictionary, target: Node) -> Array[Dictionary]:
 	var reports: Array[Dictionary] = []
+	if not OPTION_PREFS.invoke_effects(): return reports
 	var player: Variant = _host_property(world,"player")
 	for field: String in ["CasterEffectSpriteID","EffectSpriteID","EffectExplosionSpriteID","SuccessEffectSpriteID"]:
 		if int(spell.get(field,0)) <= 0: continue
@@ -74,6 +76,7 @@ func emit_spell_visuals(world: Node, spell: Dictionary, target: Node) -> Array[D
 
 func _emit_set_visuals(world: Node) -> void:
 	for event: Dictionary in set_effects.drain_visual_events():
+		if not OPTION_PREFS.invoke_effects(): continue
 		var player: Variant = _host_property(world,"player")
 		var point: Variant = player.global_position if player is Node2D and is_instance_valid(player) else null
 		var report: Dictionary = _render_source_visual(world,event.spell,str(event.field),point)

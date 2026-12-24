@@ -8,7 +8,7 @@ const STAGES = {"cast":"CasterEffectSpriteID", "effect":"EffectSpriteID", "impac
 const GLOBALS = {"polymorph":"PolymorphEffectSpriteID"}
 ## level_up: SpecialSprite LevelUpEffect (8688) on the character when a level
 ## is reached (user report 2026-12-07: the original effect never played).
-const RESULT_SPRITES = {"critical":[22,"Critical"], "miss":[32,"Miss"], "final_blow":[351,"FinalBlow"], "level_up":[5,"LevelUpEffect"]}
+const RESULT_SPRITES = {"critical":[22,"Critical"], "miss":[32,"Miss"], "final_blow":[351,"FinalBlow"], "level_up":[5,"LevelUpEffect"], "block":[332,"Block"]}
 ## Banks whose feedback/potion action-0 outcomes are verified. 91a136fd (rebuild
 ## 2d927b7d) changes only layer-policy strings and additive native metadata in
 ## these 20 sprites' action JSON; their frames and SP2 members are byte-identical
@@ -177,6 +177,11 @@ static func raw_allowed(selected: Dictionary) -> bool:
 	if raw_effects_in_play: return true
 	return str(selected.get("consumer","")) in RAW_WARM_CONSUMERS and raw_warmed_sprites.has(int(selected.get("sprite_id",-1)))
 
+## Sprites that declare two actions (0 and 3) which draw the same frames, layers,
+## places and times in all 8 facings: which one is asked makes no difference.
+## 발라카스의 갑옷's 발라카스의 진노 23866, 오림의 흔적's flames 27307 and 27326.
+const SAME_PICTURE_ACTIONS: Dictionary = {23866:0, 27307:0, 27326:0}
+
 ## Action selection from the cooked pack's cook-time action domains (same
 ## rules as below: dummy exclusion, sole or declared action in the domain,
 ## compiled inputs present), without reading the bank manifest.
@@ -185,7 +190,7 @@ static func _cooked_action(index: Dictionary, sprite: int, explicit_action: int)
 	if index.excluded.has(key): return fail("current523_effect_source_declared_dummy",index.excluded[key])
 	var domain: Variant = index.domains.get(key)
 	if not domain is PackedInt32Array: return fail("current523_effect_complete_original_action_domain_missing")
-	var action: int = explicit_action
+	var action: int = explicit_action if explicit_action >= 0 else int(SAME_PICTURE_ACTIONS.get(sprite,-1))
 	if action < 0:
 		if domain.size() != 1: return fail("current523_effect_original_action_selection_not_unique")
 		action = int(domain[0])
@@ -210,7 +215,7 @@ static func _action(options: Dictionary, sprite: int, explicit_action: int = -1)
 	for id: Variant in domain.action_ids:
 		if not BANK.integer(id): return fail("current523_effect_original_action_domain_invalid")
 		ids.append(int(id))
-	var action: int = explicit_action
+	var action: int = explicit_action if explicit_action >= 0 else int(SAME_PICTURE_ACTIONS.get(sprite,-1))
 	if action < 0:
 		# Existing source-overlay consumer contract requires a sole original
 		# action; a partial compiled bank must never turn many actions into one.
@@ -356,6 +361,42 @@ static func select_damage_effect(body_sprite: int, context: Dictionary = {}) -> 
 		"gameplay_admission":"existing_successful_hit_feedback_only; no_damage_motion_or_combat_change_by_visual_loader"},"patch523")
 	selected["near_attacker"] = row.get("DamageEffectNearAttacker") == true
 	return selected
+
+## An effect sprite that a table row names outside SpellClass, InvokeOption and
+## the item rows (TeleportEffect, SpecialSprite, SpriteGroupData ...). `row` is
+## that row as its owner read it; `field` holds the sprite. A sprite with
+## several actions needs the owner's explicit one.
+static func select_table_effect(table: String, row: Dictionary, field: String, context: Dictionary = {}, explicit_action: int = -1) -> Dictionary:
+	var supplied: Dictionary = SOURCE.source_tables(context)
+	if not supplied.ok: return supplied
+	if row.is_empty(): return fail("current523_table_effect_row_required", {"table":table})
+	var sprite: int = _source_integer(row.get(field))
+	if sprite <= 0: return fail("current523_effect_sprite_field_absent", {"table":table,"field":field})
+	var action: Dictionary = _action(supplied.options,sprite,explicit_action)
+	if not action.ok: return action
+	return _selected(supplied,sprite,action,"table_effect","current523:table:%s:%d:%s" % [table,_source_integer(row.get("ID")),field],
+		{"table":table,"row":row.duplicate(true),"field":field,"action_field":"sole_original_SPR_action_host_policy" if explicit_action<0 else "existing_owner_action",
+		"gameplay_admission":"existing_owner_event_only"},"patch523")
+
+## BonusType name -> {sprite: Bonus row}: an owner that kept only the sprite of
+## its own Bonus (an opened box, a counter shield) finds that row again.
+static var _bonus_sprites: Dictionary = {}
+static var _bonus_sprites_key: String = ""
+static func bonus_row(kind_name: String, sprite: int, context: Dictionary = {}) -> Dictionary:
+	var supplied: Dictionary = SOURCE.source_tables(context)
+	if not supplied.ok: return {}
+	if _bonus_sprites_key != str(supplied.source_tables_sha256):
+		_bonus_sprites_key = str(supplied.source_tables_sha256)
+		_bonus_sprites = {}
+	if not _bonus_sprites.has(kind_name):
+		var found: Dictionary = {}
+		for kind: Dictionary in SOURCE.table_rows("BonusType"):
+			if str(kind.get("Name","")) != kind_name: continue
+			for row: Dictionary in SOURCE.table_where("Bonus","BonusTypeID",int(kind.ID)):
+				var value: int = _source_integer(row.get("Value"))
+				if value > 0 and not found.has(value): found[value] = row
+		_bonus_sprites[kind_name] = found
+	return _bonus_sprites[kind_name].get(sprite,{})
 
 static func select_player_death(request_key: String, context: Dictionary = {}) -> Dictionary:
 	# The existing death owner has already requested the visual. A separate

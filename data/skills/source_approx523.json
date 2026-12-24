@@ -382,7 +382,7 @@
         "why": "BuffClass 70221에 근·원거리 대미지 -10%, 실드 확률 30~100%가 있으나 주문과 잇는 행이 없고(이름·설명문만 일치) 실드 흡수량이 없음. 유지 결정 2026-12-22"
       }
     },
-    "direct_note": "lmref_ 기록의 원본 연결. 위 receivers를 함께 쓰고 일반 근사 경로(_open_approx_passive)로 연다. aura: 원본 설명이 '패시브'인 파티 오라를 자신에게 항상 적용. transform_only: 수치 없이 스킬 교체만 있음. upgrade: 다른 스킬을 배우면 같은 종류의 행을 대체.",
+    "direct_note": "lmref_ 기록의 원본 연결. 위 receivers를 함께 쓰고 일반 근사 경로(_open_approx_passive)로 연다. aura: 원본 설명이 '패시브'인 파티 오라를 자신에게 항상 적용. transform_only: 수치 없이 스킬 교체만 있음. upgrade: 다른 스킬을 배우면 같은 종류의 행을 대체. steps: 습득한 오라 수(원본 설명: 글로잉 오라 1~3단계는 순서대로 배운 것만, 프라임 오더는 따로)에 따라 1~4단계 주문의 행 하나를 적용. 원본에 5단계 행(65853)도 있으나 설명의 대상 오라는 4개라 쓰이지 않음.",
     "direct": {
       "lmref_9930bf269660edf4": {
         "name": "리커버리 아머",
@@ -396,6 +396,26 @@
           "SpellBuffDuration",
           "IgnoreLandIdleTime"
         ]
+      },
+      "lmref_2218e90d69d94dc0": {
+        "name": "컨트롤 오라",
+        "class": "군주",
+        "steps": {
+          "chain": [
+            "m523:spell:377",
+            "m523:spell:378",
+            "m523:spell:30941"
+          ],
+          "others": [
+            "lmref_8e796eb7f32cab1b"
+          ],
+          "spells": [
+            37741,
+            37751,
+            43322,
+            65843
+          ]
+        }
       },
       "lmref_6060b5a44642f287": {
         "name": "더블 포션",

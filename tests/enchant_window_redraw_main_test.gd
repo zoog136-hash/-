@@ -35,6 +35,9 @@ func screen() -> void:
 			world.rng.seed=value
 			writes=world.equipment_collections.save_writes
 			window._enchant_requested()
+			# Any later save would be a second one, whether or not the clock has
+			# moved on and the file then differs.
+			check(not world.general_save_pending and not world.background_save_pending(),"nothing asks for another save after a roll: "+outcome)
 			window.end_presentation())
 		check(world.equipment_collections.save_writes==writes+1,"a roll is one save (%d)" % (world.equipment_collections.save_writes-writes))
 	check(window._candidates.size()==43 and ring_level(ids[5])==-1,"the lost ring left the list")
@@ -62,7 +65,18 @@ func screen() -> void:
 	await frames(10)
 
 func refusals() -> void:pass
-func rolling() -> void:pass
+
+## 축복 부여: its page changes in place too.
+func rolling() -> void:
+	check(SUPPLY.commit(world,[{"item_class_id":65291,"amount":2,"bless_raw":1,"enchant":0}],{"kind":"qa_enchant_redraw"}),"축복 부여 주문서")
+	world.hud._close_workspace()
+	await frames()
+	for key: String in world.inventory.keys():
+		if key.contains("축복 부여"):world._on_inventory_item_activated(key)
+	await frames(20)
+	if not check(window.is_open() and window._blessing and window._candidates.size()>5,"the 축복 부여 page"):return
+	var ids: Array=window._candidates.map(func(row: Dictionary) -> String: return str(row.target_id))
+	for id: String in [ids[3],ids[5],"",ids[2]]:await same("축복 "+id,func() -> void:window.select_target(id))
 
 ## A real tap on a list slot whose item changed place uses the item it shows.
 func press(id: String) -> void:

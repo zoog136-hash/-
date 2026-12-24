@@ -217,7 +217,7 @@ func _window_routing() -> void:
 	window._selected="a"
 	check(window.present_result("success",4,5) and window.is_presenting(),"a committed roll opens the result screen")
 	var data: Dictionary=screen.opened[0] if not screen.opened.is_empty() else {}
-	check(str(data.get("outcome",""))=="success" and int(data.get("from",-1))==4 and int(data.get("to",-1))==5 and str(data.get("text",""))=="+5 강화 성공","the screen gets the committed outcome: "+str(data))
+	check(str(data.get("outcome",""))=="success" and int(data.get("from",-1))==4 and int(data.get("to",-1))==5 and str(data.get("text",""))=="강화에 성공하였습니다.","the screen gets the committed outcome: "+str(data))
 	check(not str(data.get("title","")).contains("원본#"),"no developer key in the screen title")
 	window.update("갑옷 마법 주문서",[{"name":"판금 갑옷 · 원본#20","target_id":"a","level":5,"count":1,"stats_now":{"defense":8.0}}])
 	var rows: Array=(data.get("rows") as Callable).call() if data.get("rows") is Callable else []

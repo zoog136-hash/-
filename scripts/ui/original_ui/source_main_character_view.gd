@@ -249,7 +249,7 @@ func open_equipment(parent: Node) -> Dictionary:
 				if int(row.source_project_offset)!=int(offset):continue
 				var icon: Variant=slot.player.get("source_nodes").get(Equipment.ICON)
 				# Original Fx_Item_Bless glint on a blessed equipped item.
-				if icon is Node2D:BLESS_FX.apply(icon,row.record)
+				if icon is Node2D:BLESS_FX.apply(icon,_glint_record(hud.get("character_state"),row.record))
 	# Without C the runes stay on B, on top of the two bangle nodes.
 	if Equipment.EXTRA.MEMBER not in members:
 		for name: String in ["bracelet2","bracelet_bm"]:
@@ -258,6 +258,7 @@ func open_equipment(parent: Node) -> Dictionary:
 	if _page_index==members.size() and _mount_card_page(pages):members.append(_cards.MEMBER)
 	_page_index=clampi(_page_index,0,members.size()-1)
 	pages.set_page_index(_page_index)
+	_sync_glints(pages)
 	var all: Dictionary=next.project_player([PROJECT])
 	if not all.get("ok",false):next.free();return all
 	var bounds: Control=_background_input(all.player)
@@ -361,7 +362,9 @@ func _turn_page(distance: float) -> void:
 	var next_index: int=_page_index+(1 if distance<0.0 else -1)
 	_page_drag=0.0
 	if next_index==_page_view._pages.size():_mount_card_page(_page_view)
-	if next_index>=0 and _page_view._pages.has(next_index) and _page_view.set_page_index(next_index).get("ok",false):_page_index=next_index
+	if next_index>=0 and _page_view._pages.has(next_index) and _page_view.set_page_index(next_index).get("ok",false):
+		_page_index=next_index
+		_sync_glints(_page_view)
 
 ## The card page follows the equipment pages; without its original record in
 ## the installed pack the window ends at the equipment pages.
@@ -577,6 +580,18 @@ static func _slot_locked(state: Dictionary, record: Dictionary) -> bool:
 	var ref: String=str(record.get("name",""))+("@@@"+id if not id.is_empty() else "")
 	return bool(state.get("item_locks",{}).get(ref,false))
 
+## The worn item's record with its owned item's present bless state.
+static func _glint_record(state: Variant, record: Dictionary) -> Dictionary:
+	var instances: Variant=state.get("item_instances") if state is Dictionary else null
+	return BLESS_FX.owned_record(record,instances,str(record.get("instance_id","")))
+
+## Only the slots of the page in view keep their glint running.
+func _sync_glints(pages: Node2D) -> void:
+	var page: Dictionary=pages._pages.get(_page_index,{})
+	for key: String in _live_slots:
+		var live: Dictionary=_live_slots[key]
+		BLESS_FX.set_in_view(live.slot.source_nodes.get(Equipment.ICON),live.page==page.get("renderer"))
+
 func refresh_equipment_icons() -> void:
 	if is_open() and _mode=="equipment":_refresh_equipment(true)
 
@@ -589,6 +604,7 @@ func _refresh_equipment(refresh_icons: bool=false) -> Dictionary:
 	var state: Dictionary=hud.get("character_state")
 	if not is_instance_valid(side) or not state.get("equipped_items") is Dictionary:return _fail("source_equipment_current_owner_model_required")
 	var changed: int=0
+	var synced: bool=false
 	for key: String in _live_slots:
 		var live: Dictionary=_live_slots[key]
 		var row: Dictionary=live.row
@@ -600,8 +616,18 @@ func _refresh_equipment(refresh_icons: bool=false) -> Dictionary:
 				live.page.set_bound_visible(row.source_project_offset,visible)
 		var locked:=_slot_locked(state,record)
 		var replaced: bool=row.record!=record
-		if not replaced and live.locked==locked and (not refresh_icons or record.is_empty()):continue
-		if changed==0:side.sync_original_equipment_actions(state)
+		var glint: Dictionary=_glint_record(state,record)
+		# 축복 부여 changes the owned item, not the worn slot's record.
+		if not replaced and live.locked==locked and (not refresh_icons or record.is_empty()):
+			var worn_icon: Variant=live.slot.source_nodes.get(Equipment.ICON)
+			if worn_icon is Node2D and worn_icon.visible and BLESS_FX.wanted(glint)!=BLESS_FX.shown_panel(worn_icon):
+				var before: String=BLESS_FX.shown_panel(worn_icon)
+				if BLESS_FX.apply(worn_icon,glint)!=before:changed+=1
+			continue
+		# Once per pass, before the first rebound button.
+		if not synced:
+			synced=true
+			side.sync_original_equipment_actions(state)
 		# A lock changes the item action, not the original slot picture.
 		var refresh_art: bool=replaced or refresh_icons
 		live.locked=locked
@@ -617,8 +643,9 @@ func _refresh_equipment(refresh_icons: bool=false) -> Dictionary:
 			var image: Dictionary=_equipment.picture(live.member,row.source_project_offset,key,record)
 			if image.get("ok",false) and slot.set_bound_source_visual_result(Equipment.ICON,image).get("ok",false):
 				shown=slot.set_bound_visible(Equipment.ICON,true).get("ok",false)
-		BLESS_FX.apply(icon,record if shown else {})
+		BLESS_FX.apply(icon,glint if shown else {})
 		row.record=record.duplicate(true)
+	_sync_glints(_page_view)
 	var world: Node=hud.get_parent()
 	if _live_set>=0 and world.has_method("equipment_set_active"):
 		var active: int=world.equipment_set_active()

@@ -472,6 +472,19 @@ func _native() -> void:
 	var base: Dictionary=_ledger(w)
 	var view: RefCounted=await _open(w,"변신",transform.target)
 	if view==null:w.queue_free();return
+	check(_node(view,OPTION.P+"Label_Tip").get_meta("source_text").original_options.text=="※ 사용한 변신 카드는 복구 되지 않습니다. 반드시 확인 후 등록 바랍니다.","the original 변신 sentence under the page")
+	check(_node(view,"Nd_Awaken_Tab_1/Btn_Exp_Off").is_visible_in_tree(),"스킬 각성 경험치 합성 is the third tab")
+	var pages: int=maxi(1,ceili(float(view._shown.size())/float(OPTION.PAGE_SIZE)))
+	var spec: Dictionary=view._spec()
+	check(not spec[OPTION.OUTSIDE+"Btn_Prev"].has("displaystate") and not spec[OPTION.OUTSIDE+"Btn_Next"].has("displaystate"),"the pager never shows the editor's grey disabled picture")
+	await _tap(_hit(_node(view,OPTION.OUTSIDE+"Btn_Prev")))
+	check(view._page_index==0 and view.is_open(),"◀ on the first page stays there")
+	for step: int in pages:await _tap(_hit(_node(view,OPTION.OUTSIDE+"Btn_Next")))
+	check(view._page_index==pages-1,"▶ stops at the last page: %d / %d" % [view._page_index+1,pages])
+	view._page_index=0
+	view._stage()
+	await settle()
+	check(not view._candidate_views.is_empty() and view._candidate_views.values().all(func(row: Dictionary) -> bool:return row.count.player.position==Vector2(-62,71)),"each count lies on its own card")
 	var first_save: Error=w._save_game(false)
 	if first_save!=OK:print("SOURCE_OPTION_SAVE_DIAG ",error_string(first_save)," ",w.hud.message_label.text,
 		" skill=",w.skill_awakening.blocks_save()," option=",options.problem," source_save=",w.source_save_blocked)

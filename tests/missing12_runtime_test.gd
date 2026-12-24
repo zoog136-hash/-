@@ -18,7 +18,7 @@ func reset(names: Array[String], job: String, weapon: String = "한손검") -> v
 	world._clear_combat_actions()
 	service.summons.clear()
 	world.active_skill_buffs.clear()
-	service.toggles.clear();service.local_runtime.windows.clear();service.local_runtime.cooldowns.clear()
+	service.toggles.clear();service.local_runtime.cooldowns.clear()
 	catalog.learned.clear();catalog.seed_starters()
 	world.job_class=job;world.level=90
 	world.equipped_items={"weapon":{"name":"테스트 무기","type":weapon,"slot":"weapon"}}
@@ -42,15 +42,29 @@ func seed_proc(record: Dictionary) -> void:
 		if world.rng.randf()<float(record.proc_chance):world.rng.seed=value;return
 func normal_hit(record: Dictionary) -> void:
 	seed_proc(record);service.trigger("on_hit",enemies[0])
+## Landed normal attacks until the learned skill strikes the target itself.
+func proc_hit(kind: String, limit: int=2000) -> bool:
+	for _index: int in limit:
+		world.skill_cooldowns.clear()
+		var before: int=enemies[0].hp
+		service.trigger("on_hit",enemies[0],{},service.attack_context(kind,false,true))
+		if enemies[0].hp<before: return true
+	return false
+func cage_hit() -> bool:
+	for _index: int in 5000:
+		world.skill_cooldowns.clear()
+		service.trigger("on_hit",enemies[0],{},service.attack_context("ranged",false,true))
+		if enemies[0].stun_remaining>0: return true
+	return false
 func verify_restart() -> void:
 	var expected: Dictionary=JSON.parse_string(FileAccess.get_file_as_string("user://local_skill_restart_expect.json"))
 	check(world.job_class=="요정","restart class preserved")
 	for id: String in expected.ids:check(int(catalog.learned.get(id,0))==1,"restart learned stable ID "+id)
 	var shooting:=row("슈팅 스타")
-	check(service.local_runtime.is_on(shooting),"restart real toggle preserved")
+	check(service.original_procs.is_on(str(shooting.id)),"restart real toggle preserved")
 	check(world.mp==int(expected.mp),"restart did not charge activation twice")
-	check(float(service.local_runtime.windows[str(shooting.id)])<=float(expected.window),"restart does not renew toggle lifetime")
-	check(float(service.local_runtime.cooldowns.get(str(shooting.id),0))>0,"restart preserves proc ICD")
+	service.tick(4000.0)
+	check(service.original_procs.is_on(str(shooting.id)),"restart: the switch has no lifetime")
 	world.queue_free();await process_frame
 	print("MISSING12_RESTART_RESULT checks=%d errors=%d" % [checks,failures.size()]);quit(0 if failures.is_empty() else 1)
 func run() -> void:
@@ -90,7 +104,7 @@ func run() -> void:
 		check(catalog.learn(str(record.id)),str(record.name)+" actual learn")
 		check(catalog.owned(record),str(record.name)+" owned for proper class")
 		check(not catalog.learn(str(record.id)),str(record.name)+" no duplicate learning")
-		check(record.design_provenance.cooldown.status=="local_design","cooldown provenance local")
+		check(record.design_provenance.cooldown.status==("original523" if service.original_procs.data().has(str(record.id)) else "local_design"),"cooldown provenance")
 		world.job_class="총사"
 		check(not catalog.owned(record) and not service.ready(record),"wrong class cannot activate")
 	all_learned=catalog.learned.duplicate(true)
@@ -115,41 +129,39 @@ func run() -> void:
 	reset(["아쿠아 애로우"],"요정","활")
 	var aqua:=row("아쿠아 애로우");world.hp-=100;var hp_before:=world.hp;world.mp=5;world.inventory["명예 코인"]=1
 	check(world._cast_job_skill(str(aqua.id)) and world.hp==hp_before+80 and world.mp==0 and world.inventory["명예 코인"]==0,"Aqua actual self healing single-player adaptation / official cost")
+	# 슈팅 스타, 디그니티, 블러디 크로우 and 아쿠아 프리즌 run on their original
+	# rows since 2026-12-24: numbers in tests/toggle_skills_original_main_test.gd.
 	reset(["슈팅 스타"],"요정","활")
-	var shooting:=row("슈팅 스타");world.mp=26
-	check(world._cast_job_skill(str(shooting.id)) and service.local_runtime.is_on(shooting) and world.mp==0,"Shooting real toggle / official MP26 on local activation phase")
-	var victim_before:=enemies[0].hp
-	normal_hit(shooting)
-	check(enemies[0].hp==victim_before,"Shooting no free proc at zero MP")
-	service.local_runtime.cooldowns.clear();world.mp=100
-	normal_hit(shooting)
-	check(enemies[0].hp<victim_before and enemies[1].hp<1000000 and world.mp==98,"Shooting split hit + local proc cost")
-	var after:=enemies[0].hp;service.trigger("on_hit",enemies[0]);check(enemies[0].hp==after,"no duplicate/nested proc in ICD")
-	world.mp=0;check(world._cast_job_skill(str(shooting.id)) and not service.local_runtime.is_on(shooting) and world.mp==0,"OFF allowed at zero MP / in cooldown")
+	var shooting:=row("슈팅 스타");world.mp=0;world.inventory["정령옥"]=1
+	check(world._cast_job_skill(str(shooting.id)) and service.original_procs.is_on(str(shooting.id)) and world.mp==0,"Shooting real toggle, free")
+	check(proc_hit("ranged") and world.inventory.get("정령옥",0)==0 and enemies[0].hp<1000000-1 and enemies[1].hp<1000000,"Shooting split hit for one 정령옥")
+	enemies[0].hp=1000000;check(not proc_hit("ranged",300),"Shooting no free proc without it")
+	service.tick(4000.0);world.skill_global_cooldown=0
+	check(service.original_procs.is_on(str(shooting.id)),"no lifetime")
+	check(world._cast_job_skill(str(shooting.id)) and not service.original_procs.is_on(str(shooting.id)) and world.mp==0,"OFF at zero MP")
 	reset(["디그니티"],"군주","한손검")
-	var dignity:=row("디그니티");normal_hit(dignity)
-	check(enemies[0].hp<1000000 and enemies[1].hp==1000000,"Dignity OFF single target paid proc")
-	service.local_runtime.cooldowns.clear();world.skill_global_cooldown=0
+	var dignity:=row("디그니티")
+	check(proc_hit("melee") and enemies[1].hp==1000000,"Dignity OFF single target proc")
+	world.skill_global_cooldown=0;world.skill_cooldowns.clear()
 	check(world._cast_job_skill(str(dignity.id)),"Dignity ON")
-	check(service.local_runtime.windows[str(dignity.id)]==1200,"Dignity official 20min")
-	normal_hit(dignity);check(enemies[1].hp<1000000,"Dignity ON area hit")
-	service.local_runtime.tick(1201);check(not service.local_runtime.is_on(dignity),"finite toggle expiry")
+	check(proc_hit("melee") and enemies[1].hp<1000000,"Dignity ON area hit")
 	reset(["블러디 크로우"],"다크엘프","크로우")
 	var bloody:=row("블러디 크로우");world.inventory["흑요석"]=0;check(world._cast_job_skill(str(bloody.id)),"Bloody toggle ON")
-	world.hp-=50;victim_before=enemies[0].hp;normal_hit(bloody)
-	check(enemies[0].hp==victim_before,"Bloody missing proc reagent blocks damage/heal")
-	service.local_runtime.cooldowns.clear();world.inventory["흑요석"]=1;hp_before=world.hp
-	normal_hit(bloody);check(world.inventory["흑요석"]==0 and enemies[0].hp<victim_before and world.hp==hp_before+8,"Bloody obsidian1 + area damage + absorption")
+	world.hp=100;check(not proc_hit("melee",300) and world.hp==100,"Bloody missing proc reagent blocks damage/heal")
+	world.inventory["흑요석"]=1
+	check(proc_hit("melee") and world.inventory.get("흑요석",0)==0 and enemies[1].hp<1000000 and world.hp==200,"Bloody obsidian1 + area damage + absorption 100")
 	reset(["아쿠아 프리즌"],"요정","활")
-	var prison:=row("아쿠아 프리즌");normal_hit(prison)
-	check(enemies[0].hold_remaining>0 and service.status.modifier(enemies[0],"dg")==-8,"base Prison real hold and evasion reduction")
+	var prison:=row("아쿠아 프리즌")
+	check(cage_hit() and enemies[0].stun_remaining==2.0 and service.status.modifier(enemies[0],"dg")==0,"base Prison cage of two seconds")
 	reset(["아쿠아 프리즌","아쿠아 프리즌(스피릿)"],"요정","활")
-	world.hp-=50;hp_before=world.hp;normal_hit(prison)
-	check(is_equal_approx(enemies[0].hold_remaining,1.8) and service.status.modifier(enemies[0],"dg")==-12,"Spirit upgrades base once")
-	check(world.hp==hp_before+8 and enemies[0].hp==1000000-30,"Spirit shark damage/absorption once")
+	world.hp=100;var victim_hp:=enemies[0].hp
+	check(cage_hit() and enemies[0].stun_remaining>=2.0 and enemies[0].stun_remaining<=3.0 and service.status.modifier(enemies[0],"dg")==-12,"Spirit upgrades base once")
+	check(world.hp==108 and victim_hp-enemies[0].hp==30,"Spirit shark damage/absorption once")
 	reset(["엘리멘탈 웨폰"],"요정","활")
-	var weapon:=row("엘리멘탈 웨폰");check(service.stat("rangedHit")==5 and service.stat("meleeHit")==5,"Elemental Weapon passive stats")
-	normal_hit(weapon);check(enemies[0].hp<1000000 and service.status.modifier(enemies[0],"dg")==-5,"Elemental Weapon elemental hit / defense ignore surrogate")
+	# Original rows since 2026-12-23: tests/elemental_weapon_original_main_test.gd.
+	check(service.stat("rangedHit")==0 and service.stat("meleeHit")==0,"Elemental Weapon has no made-up hit")
+	service.trigger("on_hit",enemies[0]);check(enemies[0].hp==1000000 and service.status.modifier(enemies[0],"dg")==0,"Elemental Weapon has no made-up strike")
+	check(world._normal_attack_element(null,true)==str(catalog.schools["요정"]) and world._damage_reduction_ignore_percent("ranged")==10,"Elemental Weapon element and reduction ignore")
 	reset(["엘븐 윙 슈즈"],"요정","활")
 	var wings:=row("엘븐 윙 슈즈");check(catalog.speed()>=1.12,"Wing shoes passive movement")
 	normal_hit(wings);check(world.player.global_position.distance_to(arena)>0,"Wing shoes collision-checked dash")
@@ -172,43 +184,44 @@ func run() -> void:
 		world._save_game(true);service.summons.clear();world._load_game(false)
 		check(service.summons.active() and service.summons.remaining<=3600,"real save/load restores guardian without repayment")
 	reset(["블러디 크로우"],"다크엘프","크로우")
-	world.inventory["흑요석"]=10;world._cast_job_skill(str(bloody.id));service.local_runtime.tick(10)
-	world._save_game(true);var saved_mp:=world.mp;service.toggles.clear();service.local_runtime.windows.clear();world._load_game(false)
-	check(service.local_runtime.is_on(bloody) and service.local_runtime.windows[str(bloody.id)]<=1790.01 and world.mp==saved_mp,"real save/load restores finite toggle and resources")
-	world.job_class="기사";service.local_runtime.tick(.1)
-	check(not service.local_runtime.is_on(bloody),"class switch disables incompatible toggle")
+	world.inventory["흑요석"]=10;world._cast_job_skill(str(bloody.id));service.tick(10)
+	world._save_game(true);var saved_mp:=world.mp;service.toggles.clear();world._load_game(false)
+	check(service.original_procs.is_on(str(bloody.id)) and world.mp==saved_mp,"real save/load restores the switch and resources")
+	world.job_class="기사"
+	check(not proc_hit("melee",300),"class switch: the ON state does nothing")
 	reset(["프라이드"],"기사","양손검");world.gold=0
 	check(not service.local_runtime.buy_reagents(pride),"reagent shop cannot overdraw gold")
 	world.gold=1000;check(service.local_runtime.buy_reagents(pride) and world.gold==200,"reagent shop charges positive local price for eight coins")
 	reset(["슈팅 스타"],"요정","활")
 	world.level=9;var before_low:=world.mp
 	check(not service.cast(shooting) and world.mp==before_low,"owned skill still checks current level")
-	world.level=90;world._cast_job_skill(str(shooting.id));world.hp=0;service.local_runtime.tick(.1)
-	check(not service.local_runtime.is_on(shooting),"death clears toggle")
+	world.level=90;world.skill_global_cooldown=0;world._cast_job_skill(str(shooting.id));world.hp=0;service.tick(.1)
+	check(service.original_procs.is_on(str(shooting.id)),"death keeps the switch (IsImmuneToDead)")
 	reset(["슈팅 스타"],"요정","활")
-	world._cast_job_skill(str(shooting.id))
-	var proc_before: int=int(service.local_runtime.proc_events.get(str(shooting.id),0))
+	world._cast_job_skill(str(shooting.id));world.inventory["정령옥"]=1000
+	var key: String="proc523:"+str(shooting.id)+":0"
+	var proc_before: int=int(service.event_counts.get(key,0))
 	var marker_proc := false
 	service.vfx.detail_limit=0
-	for seed_value: int in range(40):
-		world._clear_combat_actions();service.local_runtime.cooldowns.clear()
+	for seed_value: int in range(150):
+		world._clear_combat_actions();world.skill_cooldowns.clear()
 		enemies[0].hp=1000000;enemies[1].hp=1000000;world.rng.seed=seed_value;world.mp=1000
 		var queued: bool=world._queue_player_attack(enemies[0],"ranged",world._resolve_normal_attack.bind(enemies[0],"ranged"),.72,true,430)
 		check(queued and enemies[0].hp==1000000,"real motion queue has no early damage")
 		preload("res://tests/combat_test_clock.gd").settle(world)
-		if int(service.local_runtime.proc_events.get(str(shooting.id),0))>proc_before:
+		if int(service.event_counts.get(key,0))>proc_before:
 			marker_proc=true;break
-	print("MISSING12_MARKER_DIAGNOSTIC ",JSON.stringify({"proc":marker_proc,"primary_hp":enemies[0].hp,"secondary_hp":enemies[1].hp,"events":service.local_runtime.proc_events,"toggle":service.local_runtime.is_on(shooting),"windows":service.local_runtime.windows,"position":str(world.player.global_position),"target":str(enemies[0].global_position),"pending":world.pending_attack.is_empty(),"flights":world.combat_flights.flights.size(),"active":world.player.motion.active}))
+	print("MISSING12_MARKER_DIAGNOSTIC ",JSON.stringify({"proc":marker_proc,"primary_hp":enemies[0].hp,"secondary_hp":enemies[1].hp,"toggle":service.original_procs.is_on(str(shooting.id)),"position":str(world.player.global_position),"target":str(enemies[0].global_position),"pending":world.pending_attack.is_empty(),"flights":world.combat_flights.flights.size(),"active":world.player.motion.active}))
 	check(marker_proc and enemies[1].hp<1000000,"real motion/flight normal hit invokes split proc with visual pool disabled")
 	service.vfx.detail_limit=160
 	reset(["슈팅 스타"],"요정","활")
 	catalog.learned=all_learned.duplicate(true)
-	world._cast_job_skill(str(shooting.id));normal_hit(shooting)
+	world._cast_job_skill(str(shooting.id))
 	world._save_game(true)
 	var expected_ids: Array[String]=[]
 	for record: Dictionary in catalog.current_official.records:expected_ids.append(str(record.id))
 	var expected_file:=FileAccess.open("user://local_skill_restart_expect.json",FileAccess.WRITE)
-	expected_file.store_string(JSON.stringify({"ids":expected_ids,"mp":world.mp,"window":service.local_runtime.windows[str(shooting.id)]}));expected_file.close()
+	expected_file.store_string(JSON.stringify({"ids":expected_ids,"mp":world.mp}));expected_file.close()
 	world.queue_free();await process_frame
 	print("MISSING12_RUNTIME_RESULT checks=%d errors=%d usable=12 map=verified-current-main/aden_world" % [checks,failures.size()])
 	quit(0 if failures.is_empty() else 1)
