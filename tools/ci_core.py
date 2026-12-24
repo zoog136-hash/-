@@ -95,6 +95,7 @@ CHECKS = [
     ('kent_siege_main_test', []),
     ('kent_castle_war_main_test', []),
     ('kent_castle_benefits_main_test', []),
+    ('dungeon_time_spent_main_test', []),
     ('target_body_main_test', []),
     ('current523_spawn_frame_budget_test', []),
     ('joystick_stalled_center_tap_main_test', []),
@@ -1547,6 +1548,7 @@ ISOLATED_CHECKS = frozenset({
     'kent_castle_war_main_test',
     # Creates an account character and saves inside 켄트 내성.
     'kent_castle_benefits_main_test',
+    'dungeon_time_spent_main_test',
     'target_body_main_test',
     'deselect_out_of_view_main_test',
     'hero_buyback523_test',
@@ -2673,6 +2675,7 @@ def main():
                       'kent_siege_main_test':'KENT_SIEGE_RESULT',
                       'kent_castle_war_main_test':'KENT_CASTLE_WAR_RESULT',
                       'kent_castle_benefits_main_test':'KENT_CASTLE_BENEFITS_RESULT',
+                      'dungeon_time_spent_main_test':'DUNGEON_TIME_SPENT_RESULT',
                       'target_body_main_test':'BODY_TARGET_RESULT',
                       'current523_spawn_frame_budget_test':'CURRENT523_SPAWN_FRAME_BUDGET_RESULT',
                       'current523_compact_records_test':'CURRENT523_COMPACT_RECORDS_RESULT',
