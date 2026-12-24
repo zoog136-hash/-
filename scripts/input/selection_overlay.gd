@@ -24,6 +24,8 @@ const PRIMARY_COLOR := Color(1.0, 0.42, 0.28)
 var trail: PackedVector2Array = PackedVector2Array()
 ## [{"head": Vector2, "foot": Vector2, "order": int, "kind": "monster"|"npc"}] in selection order.
 var markers: Array[Dictionary] = []
+## 설정 > 출력 > 선택 대상 외곽선 강조 출력: the mark under a selected target.
+var emphasis: bool = true
 var _additive: Control
 ## Normal-blend dark under-stroke of the trail, below the additive light, so
 ## the ribbon stays visible on bright ground (phone 523.1290).
@@ -77,6 +79,7 @@ func _draw() -> void:
 
 func _draw_additive() -> void:
 	for marker: Dictionary in markers:
+		if not emphasis: break
 		var foot: Vector2 = marker.foot
 		var original: Dictionary = TARGET_MARKER.marker("red" if str(marker.get("kind", "monster")) == "monster" else "white")
 		if original.get("ok", false):

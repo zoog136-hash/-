@@ -428,6 +428,69 @@ class MakeAddonPackTest(PackCase):
         argv = self.addon_args("bad", parts, "--members", str(wanted), "--from-zip", str(other))
         self.assertEqual(addon.main(argv), 1)
 
+    def cook(self, members, label="cook", **changes):
+        """A cook-actors release: one part and its cooked_manifest.json."""
+        folder = self.tmp / label
+        folder.mkdir()
+        part = folder / "twilight523-cooked-1of1.zip"
+        index = {"schema": PART_SCHEMA, "pack_id": "a" * 64, "part": 1, "parts": 1, "cooked": True, "format": FORMAT,
+                 "members": [[n, len(b)] for n, b in members.items()]}
+        write_zip(part, {"source523/source523_part.json": json.dumps(index), **{"source523/" + n: b for n, b in members.items()}})
+        record = {"cooked_id": "a" * 64, "format": FORMAT, "bank_manifest_sha256": sha(self.fx.files["bank/manifest.json"]),
+                  "totals": {"bundles": 1, "failed_bundles": 0, "failed_entries": 0}, "verification": {"entries": 1, "failed": 0},
+                  "parts": [{"file": part.name, "sha256": sha(part.read_bytes())}]}
+        record.update(changes)
+        (folder / "cooked_manifest.json").write_text(json.dumps(record))
+        return ["--cooked-zip", str(part), "--cooked-record", str(folder / "cooked_manifest.json")]
+
+    def test_new_cooked_actors(self):
+        report, parts = self.base()
+        body = b"NEW" * 400
+        cooked = self.cook({"cooked/v2/actors/npc_9.twca": body, "cooked/v2/effects/effect_index.bin": b"i", "cooked/cooked_manifest.json": b"{}"})
+        wanted = self.tmp / "want.json"
+        wanted.write_text(json.dumps({"members": ["bank/unused.sp2"]}))
+        extra = ["--members", str(wanted)]
+        for p in self.fx.pack_zips:
+            extra += ["--from-zip", str(p)]
+        self.assertEqual(addon.main(self.addon_args("both", parts, *cooked, *extra)), 0)
+        out = json.loads((self.tmp / "both" / "addon_pack_report.json").read_text())
+        self.assertEqual((out["requires_pack_id"], out["cooked"], out["members"]), (report["pack_id"], ["cooked/v2/actors/npc_9.twca"], 2))
+        (zip_path,) = (self.tmp / "both").glob("twilight523-addon-*.zip")
+        with zipfile.ZipFile(zip_path) as archive:
+            self.assertEqual(archive.read("source523/cooked/v2/actors/npc_9.twca"), body)
+            rows = json.loads(archive.read("source523/source523_addon.json"))["members"]
+        self.assertIn(["cooked/v2/actors/npc_9.twca", len(body), sha(body)], rows)
+
+    def test_cooked_actor_the_base_has(self):
+        _, parts = self.base()
+        with zipfile.ZipFile(self.fx.cooked[0]) as archive:
+            held = archive.read("source523/cooked/v2/actors/b1.twca")
+        fresh = {"cooked/v2/actors/npc_9.twca": b"N" * 90}
+        self.assertEqual(addon.main(self.addon_args("same", parts, *self.cook({"cooked/v2/actors/b1.twca": held, **fresh}, "c-same"))), 0)
+        out = json.loads((self.tmp / "same" / "addon_pack_report.json").read_text())
+        self.assertEqual((out["cooked"], out["cooked_same_as_base"], out["members"]), (["cooked/v2/actors/npc_9.twca"], ["cooked/v2/actors/b1.twca"], 1))
+        other = held[:-1] + b"?"
+        self.assertEqual(addon.main(self.addon_args("other", parts, *self.cook({"cooked/v2/actors/b1.twca": other, **fresh}, "c-other"))), 1)
+        self.assertEqual(addon.main(self.addon_args("only", parts, *self.cook({"cooked/v2/actors/b1.twca": held}, "c-only"))), 1)
+
+    def test_refused_cooks(self):
+        _, parts = self.base()
+        fresh = {"cooked/v2/actors/npc_9.twca": b"N" * 90}
+        refused = {
+            "held": self.cook({"cooked/v2/actors/b1.twca": b"other"}, "held"),
+            "bank": self.cook(fresh, "bank", bank_manifest_sha256="b" * 64),
+            "failed": self.cook(fresh, "failed", totals={"bundles": 1, "failed_bundles": 0, "failed_entries": 1}),
+            "unverified": self.cook(fresh, "unverified", verification={"entries": 0, "failed": 0}),
+            "bytes": self.cook(fresh, "bytes", parts=[{"file": "twilight523-cooked-1of1.zip", "sha256": "c" * 64}]),
+            "missing": self.cook(fresh, "missing", parts=[{"file": "twilight523-cooked-1of1.zip", "sha256": "c" * 64}, {"file": "twilight523-cooked-2of2.zip", "sha256": "d" * 64}]),
+            "place": self.cook({"cooked/v2/other/x.twca": b"x"}, "place"),
+            "empty": self.cook({"cooked/v2/effects/effect_index.bin": b"i"}, "empty"),
+        }
+        for label, args in refused.items():
+            with self.subTest(label):
+                self.assertEqual(addon.main(self.addon_args("out-" + label, parts, *args)), 1)
+        self.assertEqual(addon.main(self.addon_args("no-record", parts, *self.cook(fresh, "norec")[:2])), 1)
+
 
 if __name__ == "__main__":
     unittest.main()

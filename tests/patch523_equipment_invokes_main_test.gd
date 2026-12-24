@@ -290,11 +290,10 @@ func run() -> void:
 	# Real NPC player_hit signal reaches the defensive hook. Use a traversable
 	# non-safe point; ordinary hit/crit rolls remain enabled in this integration.
 	record=equip_source(world,"629",5,1)
-	var outside: Vector2=world.player.global_position
-	for i: int in range(128):
-		var point: Vector2=world.field_map.random_landing(world.rng,world.player.global_position,500,1800)
-		if world.field_map.point_clear(point,4) and not world.field_map.is_safe(point):outside=point;break
-	check(world.field_map.point_clear(outside,4) and not world.field_map.is_safe(outside),"actual traversable combat position outside safe area")
+	# A new character stands in an original village, a safe zone wider than the
+	# 1800 px tried here before: the shared helper looks past it.
+	var outside: Vector2=preload("res://tests/active_source_test_positions.gd").combat(world,[Vector2(24,0)])
+	check(outside.is_finite() and world.field_map.point_clear(outside,4) and not world.field_map.is_safe(outside),"actual traversable combat position outside safe area")
 	world.player.global_position=outside;target.global_position=outside+Vector2(24,0)
 	target.melee_accuracy=100000;target.ranged_accuracy=100000;target.magic_accuracy=100000
 	target.melee_critical_rate=0;target.ranged_critical_rate=0;target.magic_critical_rate=0
