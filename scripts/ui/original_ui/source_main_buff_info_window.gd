@@ -66,7 +66,7 @@ const SKILL_VALUES := {
 	"holdResistance":["홀드 내성","%"], "fearResistance":["공포 내성","%"], "silenceResistance":["침묵 내성","%"], "poisonResistance":["독 내성","%"],
 	"stunAccuracy":["스턴 적중","%"], "reductionIgnore":["대미지 리덕션 무시",""], "rangedReductionIgnore":["원거리 대미지 리덕션 무시",""],
 	"reductionIgnorePct":["대미지 감소 무시","%"], "meleeReductionIgnorePct":["근거리 대미지 감소 무시","%"],
-	"meleeCritDamage":["근거리 치명타 대미지",""], "rangedCritDamage":["원거리 치명타 대미지",""],
+	"rangedCritDamage":["원거리 치명타 대미지",""],
 	"finalBlowChance":["결정타 확률","%"], "finalBlowScale":["결정타 증폭","%"], "undeadDamageMax":["언데드 추가 대미지",""],
 	"regenHp":["HP 회복 (1회)",""], "regenHpAbsolute":["HP 절대 회복 (1회)",""], "regenMp":["MP 회복 (1회)",""], "attackDrainHp":["공격 시 HP 흡수",""],
 }

@@ -624,7 +624,7 @@ func ready(skill: Dictionary, announce: bool = false, quote_materials: bool = tr
 ## (player_skills523._apply_cast_rules: cast_while_kinds).
 func _disabled_for(skill: Dictionary) -> bool:
 	var open: Array = skill.get("cast_while_kinds", [])
-	var player: TwilightPlayer = world.player
+	var player = world.player # a test host has its own
 	if player.is_stunned() and not open.has("stun"): return true
 	if player.is_feared() and not open.has("fear"): return true
 	if player.silence_remaining > 0 and not open.has("silence"): return true

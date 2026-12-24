@@ -14,7 +14,7 @@ func configure(owner: RefCounted) -> void: service_ref = weakref(owner)
 ## One normal weapon attack: its own hit roll, then the usual damage stage. A
 ## miss stops the damage only. The debuff that follows shows the sprite (area
 ## flag: no second one here); a target the hit killed shows it itself. The
-## caster's own buffs of the chain run either way (skill_service.run_chain).
+## caster's own buffs of the chain follow either way (skill_service.run_chain).
 func weapon_hit(record: Dictionary, child: Dictionary, target: TwilightMonster) -> void:
 	if not is_instance_valid(target) or target.dead: return
 	var service: RefCounted = service_ref.get_ref()
@@ -24,8 +24,7 @@ func weapon_hit(record: Dictionary, child: Dictionary, target: TwilightMonster) 
 		service.log_multi_hit(hit, target, 0, false, true)
 		return
 	service.deal_damage(hit, target, Vector2.INF, true)
-	if not target.dead: return
-	service._emit_verified_source_effect(record, "success", target.combat_hit_position())
+	if target.dead: service._emit_verified_source_effect(record, "success", target.combat_hit_position())
 
 ## Seconds a quick slot is held for this skill's charged cast; 0 = no charge.
 func charge_seconds(id: String) -> float:

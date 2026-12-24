@@ -1622,6 +1622,8 @@ func replace_cast(record: Dictionary, spell_id: int, swap: Dictionary, job: Stri
 		if mode == "convert" and _spell_value(spell_id, "MPRestoration") > 0: record["mana"] = _spell_value(spell_id, "MPRestoration")
 		_replace_range(record, row, false)
 		return false
+	# The skill's own spell with a replaced one inside it keeps its weapon hit.
+	if int(CLASS_EXTRAS.entry(str(record.get("id",""))).get("weapon_hit",{}).get("spell",0)) == spell_id: spec["child"] = CLASS_EXTRAS.with_weapon_hit(str(record.id), spec.child)
 	var child: Dictionary = spec.child
 	if mode == "heal" and _replace_heal(record, child): return true
 	if mode in ["counter","turn_undead","convert","teleport","summon","detect","taunt","cleanse"] or (mode in ["buff","stealth"] and str(child.effect) in ["damage","debuff","dispel","dash"]):
