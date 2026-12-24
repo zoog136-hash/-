@@ -170,7 +170,7 @@ const REVENGE_OWN_CLAN := "동일한 혈맹원에게는 복수할 수 없습니�
 ## Why the player cannot take 복수 on `id` now, "" when they can.
 func revenge_refusal(id: String) -> String:
 	var death: Dictionary = state.revenge_record(id)
-	if world == null or not enabled() or not hunting_field() or siege.active() or int(world.hp) <= 0 or state.member(id).is_empty() or death.is_empty(): return REVENGE_UNAVAILABLE
+	if world == null or not enabled() or not hunting_field() or battle() != null or int(world.hp) <= 0 or state.member(id).is_empty() or death.is_empty(): return REVENGE_UNAVAILABLE
 	if not player_clan().is_empty() and state.clan_of(id) == PLAYER_CLAN: return REVENGE_OWN_CLAN
 	var used: int = int(death.get("revenge",0))
 	if used >= STATE.REVENGE_LIMIT: return "복수 이동은 %d회까지 가능합니다." % STATE.REVENGE_LIMIT
