@@ -13,6 +13,7 @@ extends RefCounted
 ## an area): the area of a tapped cell / of a spawn region is the area of the
 ## same Land whose box centre is nearest.
 const DEF = preload("res://scripts/resources/current523_definition_rows.gd")
+const ADDED_DROPS = preload("res://scripts/loot/added_drops523.gd")
 const MAP_TELEPORT = preload("res://scripts/maps/current523_map_teleport.gd")
 const TEST_TAGS: Array[String] = ["[테스트]", "테스트]", "[미사용]"]
 ## Map_Tab_Area filter tabs -> UIMapAreaType IDs.
@@ -147,7 +148,9 @@ static func _npc_of(key: String) -> int:
 static func drops(npc_id: int, limit: int = 30) -> Array:
 	var out: Array = []
 	var seen: Dictionary = {}
-	for row: Dictionary in DEF.related("NpcItemDropView", "NpcClassID", npc_id):
+	var rows: Array = DEF.related("NpcItemDropView", "NpcClassID", npc_id).duplicate()
+	for item_id: int in ADDED_DROPS.items_of(npc_id): rows.append({"ItemClassID": item_id})
+	for row: Dictionary in rows:
 		if int(row.get("RequiredQuestID", 0)) != 0: continue
 		var item_id: int = int(row.get("ItemClassID", 0))
 		if item_id <= 0 or seen.has(item_id): continue
