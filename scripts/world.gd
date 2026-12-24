@@ -3117,16 +3117,17 @@ func _open_town_npc_function(npc: Dictionary) -> void:
 		"restore": death_recovery.open_ui()
 		_: hud.show_message(str(npc.get("name","")))
 
-## A free placed portal takes the player at once. A teleport NPC, and a portal
-## with a price (지배의 탑 입구: 500,000 아데나), names its destination and price
-## first and asks; the refusals come before the question,
+## A placed portal takes the player at once (user request 2026-11-19), one that
+## costs PORTAL_ASKS_FROM or more (지배의 탑 입구, 에오딘 성채, 공허의 성역) asks
+## as a teleport NPC does. That one names its destination and price first; the refusals come before the question,
 ## and the accepted trip is judged and priced again.
+const PORTAL_ASKS_FROM: int = 500000
 func _open_npc_destination(npc_id: String) -> void:
 	var offer: Dictionary = _npc_travel_quote(npc_id)
 	if not offer.get("ok",false):
 		hud.show_message(str(offer.reason))
 		return
-	if int(offer.route.cost)<=0 and TOWN_NPCS.is_placed_portal(TOWN_NPCS.record(self,npc_id)):
+	if int(offer.route.cost)<PORTAL_ASKS_FROM and TOWN_NPCS.is_placed_portal(TOWN_NPCS.record(self,npc_id)):
 		await _open_placed_portal(npc_id)
 		return
 	var review: Dictionary = TOWN_NPCS.travel_review(offer.route,int(field_map.data.get("source_land_id",-1)))
