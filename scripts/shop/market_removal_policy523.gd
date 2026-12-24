@@ -56,6 +56,9 @@ const PACKAGE_SELL_ALL_USER_DECISION_20261210 := true
 ## MarketDisplayCategoryType.Name of the Package tab (DescID label "패키지";
 ## tests/acquisition_emblem523_test.gd reads the same row).
 const PACKAGE_CATEGORY_NAME := "Package"
+## The castle owners' shop: siege is not in this game (user decision
+## 2026-12-10), so its offers keep nothing of the siege-only removal.
+const SIEGE_CATEGORY_NAME := "CastleClanBM"
 const ITEM_UNIT := 4
 const CURRENCY_UNIT := 201
 ## Box rows, as source523_cash_packages reads them.
@@ -110,12 +113,14 @@ static func _ensure() -> void:
 	_package_contents = {}
 	_ticket_choices = {}
 	var package_categories: Dictionary = {}
+	var siege_categories: Dictionary = {}
 	for row: Dictionary in _rows("MarketDisplayCategoryType"):
 		if str(row.get("Name", "")) == PACKAGE_CATEGORY_NAME: package_categories[int(row.get("ID", 0))] = true
+		if str(row.get("Name", "")) == SIEGE_CATEGORY_NAME: siege_categories[int(row.get("ID", 0))] = true
 	var displayed: Dictionary = {}
 	for row: Dictionary in _rows("MarketDisplay"):
 		var purchase_id: int = int(row.get("PurchaseID", 0))
-		if purchase_id <= 0: continue
+		if purchase_id <= 0 or siege_categories.has(int(row.get("DisplayCategoryTypeID", 0))): continue
 		displayed[purchase_id] = true
 		if package_categories.has(int(row.get("DisplayCategoryTypeID", 0))): _package_offers[purchase_id] = true
 	if displayed.is_empty(): return
