@@ -1517,7 +1517,7 @@ func _special_pressed(i: int) -> Dictionary:
 	var play: RefCounted=hud.get_parent().dungeon_play if hud!=null else null
 	# Inside a special dungeon its row button is 나가기 (back to the village).
 	if play!=null and str(play.state.active.get("kind",""))=="special":
-		var current: Dictionary=play.rules.special_by_id.get(int(play.state.active.stage_id),{})
+		var current: Dictionary=play.special_entry(int(play.state.active.stage_id))
 		return _confirm("특수 던전 · 나가기","%s\n남은 이용 시간: %s\n던전에서 나가 마을로 귀환합니다." % [special_name(current) if not current.is_empty() else special_name(entry),clock_text(play.special_left())],"나가기",func() -> void:
 			var result: Dictionary=await play.stop_loading()
 			if is_instance_valid(hud) and not result.get("ok",false):hud.show_message(str(result.get("reason",""))))
