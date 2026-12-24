@@ -273,7 +273,9 @@ static func admit_feedback_overlays(folder: String, supplement: String, names: A
 		_missing.erase(path)
 
 ## {actor, entry} cooked from exactly these inputs, or {} (original path).
-static func lookup_inputs(inputs: Dictionary) -> Dictionary:
+## `report` false: the caller tries another entry of the same file and reports
+## itself (report_miss) when there is none.
+static func lookup_inputs(inputs: Dictionary, report: bool = true) -> Dictionary:
 	last_miss = ""
 	if not cookable_consumer(str(inputs.get("consumer", ""))): return {}
 	var folder: String = root()
@@ -324,9 +326,12 @@ static func lookup_inputs(inputs: Dictionary) -> Dictionary:
 	if not entry is Dictionary or entry.get("inputs") != inputs:
 		_count("entry_absent")
 		last_miss = "entry_absent"
-		if phone_required: _required_miss(inputs, "entry_absent")
+		if report: report_miss(inputs)
 		return {}
 	return {"actor":actor,"entry":entry}
+
+static func report_miss(inputs: Dictionary) -> void:
+	if phone_required and last_miss == "entry_absent": _required_miss(inputs, "entry_absent")
 
 const INDEX_CACHE_MAX: int = 192
 ## Loaded page textures, oldest first: "file#page" -> [actor, page, bytes].
