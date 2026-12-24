@@ -102,6 +102,13 @@ func stop() -> void:
 	_playing = false
 	set_process(false)
 
+## Hands over the stored poses of a player that is about to be freed.
+func take_poses() -> Array:
+	var poses: Array = [_clips]
+	_clips = {}
+	_clip = ""
+	return poses
+
 func clear() -> void:
 	stop()
 	for entry: Dictionary in _pool:

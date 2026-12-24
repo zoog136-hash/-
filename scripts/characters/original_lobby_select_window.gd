@@ -33,6 +33,9 @@ var selected_id: String = ""
 var job_name: Callable = Callable()
 ## class id -> the original Class row's Name ("" when unknown).
 var class_name_of: Callable = Callable()
+var icons_shown: bool = false
+var _placed: Dictionary = {}
+var _filled: Dictionary = {}
 var on_select: Callable = Callable()
 var on_create: Callable = Callable()
 var on_enter: Callable = Callable()
@@ -101,10 +104,19 @@ func _fill(root: Node2D, out: Dictionary) -> Dictionary:
 	if can_create and characters.size() < SLOTS: rows.append({"member": ROW, "spec": _row_spec({})})
 	var placed: Dictionary = _fill_list(root, out, "ListView", rows)
 	if not placed.get("ok", false): return placed
+	_filled = {"ok": true, "rows": rows.size(), "class_icons": 0}
+	_placed = placed
+	if icons_shown: show_class_icons()
+	return _filled
+
+## The icons of the open rows. The skin asks for them a frame after the lobby
+## first shows, so its first frame is not held up; later rows get them at once.
+func show_class_icons() -> void:
+	icons_shown = true
 	var icons: int = 0
 	for index: int in characters.size():
-		if _show_class_icon(placed.scenes[index], placed.outs[index], characters[index]): icons += 1
-	return {"ok": true, "rows": rows.size(), "class_icons": icons}
+		if is_instance_valid(_placed.scenes[index]) and _show_class_icon(_placed.scenes[index], _placed.outs[index], characters[index]): icons += 1
+	_filled["class_icons"] = icons
 
 ## Puts the character's own class icon on its slot; a class without one keeps
 ## the slot empty and leaves a log line.

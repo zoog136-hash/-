@@ -115,14 +115,10 @@ const RESERVE_BYTES := 128 * 1024 * 1024
 ## Tests: the available bytes to report instead of the measured ones.
 static var available_for_test: int = -1
 
-## What reading this body needs at its peak: its packed poses, each page as an
+## What reading a body needs at its peak: its packed poses, each page as an
 ## image, as its upload and as a texture, and the reader's own buffers.
-static func needed_bytes(bundle: Dictionary, entry: Dictionary) -> int:
-	var pixels: int = 0
-	for path: String in bundle.pages:
-		var size: Vector2i = _png_size(bundle.pages[path].bytes)
-		pixels += size.x * size.y
-	return int(int(entry.get("bytes",0)) * POSES_PER_FILE_BYTE) + pixels * BYTES_PER_PAGE_PIXEL + READER_BYTES
+static func needed_bytes(file_bytes: int, page_pixels: int) -> int:
+	return int(file_bytes * POSES_PER_FILE_BYTE) + page_pixels * BYTES_PER_PAGE_PIXEL + READER_BYTES
 
 ## The kernel's MemAvailable in bytes, -1 when it cannot be read. Not
 ## OS.get_memory_info(): its "available" is only the unused memory (measured
@@ -142,24 +138,26 @@ static func available_bytes() -> int:
 		if line.begins_with("MemAvailable:"): return line.trim_prefix("MemAvailable:").strip_edges().get_slice(" ",0).to_int() * 1024
 	return -1
 
-## prepare() when the phone has room for this body; {"low_memory": true} when
-## not. Without a reading the body is loaded.
-static func prepare_if_room(bundle: Dictionary, root_path: String, entry: Dictionary, cancel: STREAM.Cancel = null) -> Dictionary:
+## "" when there is room for the body now, else the numbers. Without a reading
+## the body is loaded. For a worker thread, before anything large is read.
+static func memory_refusal(file_bytes: int, page_pixels: int) -> String:
 	var available: int = available_bytes()
-	var needed: int = needed_bytes(bundle,entry) + RESERVE_BYTES
-	if available >= 0 and available < needed:
-		return {"ok":false,"low_memory":true,"error":"available_mb_%d_needed_mb_%d" % [available/1048576,needed/1048576]}
-	return prepare(bundle,root_path,entry,cancel)
+	var needed: int = needed_bytes(file_bytes,page_pixels) + RESERVE_BYTES
+	if available < 0 or available >= needed: return ""
+	return "available_mb_%d_needed_mb_%d" % [available/1048576,needed/1048576]
 
 ## Reads, checks and decodes everything that needs no drawing or node work,
-## so a worker thread can run it until `cancel` is requested.
+## so a worker thread can run it. `cancel` is looked at before each frame of
+## the mesh file, before the source check and before each page is decoded.
 static func prepare(bundle: Dictionary, root_path: String, entry: Dictionary, cancel: STREAM.Cancel = null) -> Dictionary:
 	var loaded: Dictionary = _read_mesh(root_path,entry,cancel)
 	if not loaded.get("ok",false): return loaded
+	if cancel != null and cancel.requested: return _fail("mesh_bake_cancelled")
 	var error: String = _validate_source(loaded.data,bundle)
 	if not error.is_empty(): return _fail(error)
 	var images: Dictionary = {}
 	for path: String in bundle.pages:
+		if cancel != null and cancel.requested: return _fail("mesh_bake_cancelled")
 		var bytes: PackedByteArray = bundle.pages[path].bytes
 		var size: Vector2i = _png_size(bytes)
 		if size == Vector2i.ZERO: return _fail("mesh_bake_page_png_header_invalid")

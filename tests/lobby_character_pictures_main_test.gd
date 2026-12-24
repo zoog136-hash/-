@@ -275,6 +275,8 @@ func body_checks(presentation: Control, label: String) -> void:
 	await pixel_checks(presentation, label)
 
 func body_settled(presentation: Control) -> void:
+	# The choice reaches the presentation a frame after the screen.
+	await frames(3)
 	var started: int = Time.get_ticks_msec()
 	while str(presentation.presentation_status().get("layers", {}).get("spine", {}).get("status")) == "loading" and Time.get_ticks_msec() - started < 60000: await process_frame
 	await frames(2)
@@ -446,7 +448,7 @@ func stand_in_shown(presentation: Control, profile: Array, label: String) -> voi
 	var stand_in: Control = lobby.original_skin.stand_in
 	var picture: TextureRect = stand_in.get_node("Portrait")
 	check(not presentation.body_mounted() and picture.is_visible_in_tree() and picture.texture != null and picture.texture == own_portrait(profile[0], profile[1]), "%s: the portrait of %d/%d stands in" % [label, profile[0], profile[1]])
-	check(root.get_visible_rect().encloses(picture.get_global_transform_with_canvas() * Rect2(Vector2.ZERO, picture.size)) and picture.size == picture.texture.get_size() and not (stand_in.get_node("Missing") as Control).visible, "%s: %d/%d in view at its own size" % [label, profile[0], profile[1]])
+	check(root.get_visible_rect().encloses(picture.get_global_transform_with_canvas() * Rect2(Vector2.ZERO, picture.size)) and picture.size == picture.texture.get_size() and stand_in.get_node_or_null("Missing") == null, "%s: %d/%d in view at its own size" % [label, profile[0], profile[1]])
 
 func stand_in_checks(label: String) -> void:
 	var expected: Dictionary = {"missing": "pack_unselected", "damaged": "renderer_error", "low_memory": "low_memory"}
@@ -474,6 +476,9 @@ func stand_in_checks(label: String) -> void:
 			await body_settled(skin.roster_character)
 			check(not skin.roster_character.body_mounted() and skin.stand_in.visible, "refused before the second tap")
 			FACTORY.available_for_test = 4096 * 1024 * 1024
+			skin.refresh()
+			lobby._select("c%d_%d" % part[1])
+			check(skin.roster_character._run == null, "only a tap on the slot asks again, not a redraw")
 			await tap(action(&"_select_requested", ["c%d_%d" % part[1]]), "the selected slot")
 			await body_settled(skin.roster_character)
 			check(skin.roster_character.body_mounted() and not skin.stand_in.visible, "a tap on the selected slot reads the refused body")
@@ -510,23 +515,25 @@ func loading_checks() -> void:
 	var skin: Control = lobby.original_skin
 	if not check(is_instance_valid(skin) and skin.active(), "the original roster shows"): return
 	await body_settled(skin.roster_character)
+	var opened: Variant = lobby.lobby_pack.selected().get("pack")
 	await tap(action(&"_create_requested"), "캐릭터 생성 slot")
 	lobby._choose_class(1)
 	skin._gender_tapped(1)
 	var presentation: Control = lobby.source_presentation
 	check(presentation.loading_body(1, 1), "the creation reads the body in the background")
 	stand_in_shown(presentation, [1, 1], "while reading")
-	var job: RefCounted = presentation._job
+	var job: RefCounted = presentation._run
 	skin._gender_tapped(1)
 	lobby._choose_gender(1)
-	check(job != null and presentation._job == job, "more taps on the same gender keep the running read")
+	check(job != null and presentation._run == job, "more taps on the same gender keep the running read")
 	await body_settled(presentation)
 	check(presentation.body_mounted() and not skin.stand_in.visible, "then the body takes the portrait's place")
 	var old: WeakRef = weakref(presentation._nodes.spine)
 	skin._gender_tapped(2)
 	stand_in_shown(presentation, [1, 2], "gender swap")
-	while presentation._job != null and presentation._job.task < 0: await process_frame
+	while presentation._run != null and presentation._run.step < VIEW.Step.READ: await process_frame
 	check(old.get_ref() == null, "the old body is freed before the new one is read")
+	check(lobby.lobby_pack.selected().get("pack") == opened and opened != null, "the lobby pack is opened once")
 	await body_settled(presentation)
 	check(presentation.body_mounted() and presentation.presentation_status().gender_id == 2, "the other gender's body is shown")
 	check(FACTORY.available_bytes() > 0, "MemAvailable is read")

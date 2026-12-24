@@ -103,7 +103,7 @@ func show_roster() -> Dictionary:
 	_select.can_create = lobby.snapshot.get("characters", []).size() < 13 and str(lobby.catalog.problem).is_empty()
 	_select.job_name = lobby.catalog.job_name
 	_select.class_name_of = _class_name
-	_select.on_select = func(id: String) -> void: lobby._select(id)
+	_select.on_select = _slot_tapped
 	_select.on_create = func() -> void: lobby._show_creation()
 	_select.on_enter = func() -> void: lobby._enter()
 	_return_lent()
@@ -119,33 +119,50 @@ func _class_name(id: int) -> String:
 	return ""
 
 func _show_roster_character() -> void:
+	# The lobby's first frame is the plain screen; pictures from the next on.
+	if not _select.icons_shown:
+		await get_tree().process_frame
+		if not is_instance_valid(self) or not is_inside_tree() or mode != "roster": return
+		if not _select.icons_shown: _select.show_class_icons()
 	var entry: Dictionary = _select._selected_entry()
-	var class_id: int = int(entry.get("class_id", 0))
-	var gender: int = int(entry.get("gender_id", 0))
-	if class_id <= 0 or gender <= 0:
+	if int(entry.get("class_id", 0)) <= 0 or int(entry.get("gender_id", 0)) <= 0:
 		drop_roster_character()
 		return
 	if not is_instance_valid(roster_character):
 		roster_character = PRESENTATION.new()
 		roster_character.name = "SelectedCharacter"
 		roster_character.load_body_in_background = true
+		roster_character.pack_holder = lobby.lobby_pack
 		add_child(roster_character)
+	_return_key("character")
 	_lend_presentation(roster_character, _select)
-	var shown: Dictionary = roster_character.presentation_status()
-	if shown.get("class_id") == class_id and shown.get("gender_id") == gender: return
-	roster_character.select_profile(class_id, gender)
-	roster_character.play_idle()
+	if _shows_selected(roster_character): return
+	# The rebuilt screen with the portrait first; the old body goes a frame later.
+	roster_character.hide()
+	await get_tree().process_frame
+	if mode == "roster" and is_instance_valid(roster_character) and not _shows_selected(roster_character): _read_selected()
+
+func _shows_selected(presentation: Control) -> bool:
+	var entry: Dictionary = _select._selected_entry()
+	var shown: Dictionary = presentation.presentation_status()
+	return shown.get("class_id") == int(entry.get("class_id", 0)) and shown.get("gender_id") == int(entry.get("gender_id", 0))
+
+func _read_selected() -> void:
+	var entry: Dictionary = _select._selected_entry()
+	roster_character.show()
+	roster_character.select_profile(int(entry.get("class_id", 0)), int(entry.get("gender_id", 0)))
+
+func _slot_tapped(id: String) -> void:
+	var again: bool = id == lobby.selected_id
+	lobby._select(id)
+	if again and not lobby.busy: _retry_roster_character()
 
 ## A tap on the slot already selected asks again for a body that is not there
 ## (memory may be free by now).
 func _retry_roster_character() -> void:
-	if not is_instance_valid(roster_character) or roster_character.body_mounted(): return
-	var entry: Dictionary = _select._selected_entry()
-	var class_id: int = int(entry.get("class_id", 0))
-	var gender: int = int(entry.get("gender_id", 0))
-	if class_id <= 0 or gender <= 0 or roster_character.loading_body(class_id, gender): return
-	roster_character.select_profile(class_id, gender)
-	roster_character.play_idle()
+	if not is_instance_valid(roster_character) or not _shows_selected(roster_character): return
+	if roster_character.body_mounted() or roster_character._run != null: return
+	_read_selected()
 
 ## Frees the roster's character (creation, the lobby's own screen, entering).
 func drop_roster_character() -> void:
@@ -186,9 +203,7 @@ func _gender_tapped(gender: int) -> void:
 ## rebuilt when what it shows did not change (typing a name).
 func refresh() -> void:
 	if mode == "roster":
-		if _select.selected_id == lobby.selected_id:
-			_retry_roster_character()
-			return
+		if _select.selected_id == lobby.selected_id: return
 		_select.selected_id = lobby.selected_id
 		_return_key("character")
 		last_result = _select.refresh()
@@ -278,12 +293,6 @@ func _make_stand_in(slot: Node2D) -> void:
 	picture.name = "Portrait"
 	picture.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	stand_in.add_child(picture)
-	var text := preload("res://scripts/boot/boot_style.gd").label(lobby.PICTURE_MISSING, 18)
-	text.name = "Missing"
-	text.size = STAND_IN_TEXT_SIZE
-	text.position = -STAND_IN_TEXT_SIZE * 0.5
-	text.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	stand_in.add_child(text)
 	slot.add_child(stand_in)
 	_show_stand_in()
 
@@ -298,7 +307,9 @@ func _show_stand_in() -> void:
 	var entry: Dictionary = _select._selected_entry() if presentation == roster_character else {"class_id": lobby.selected_class, "gender_id": lobby.selected_gender}
 	var class_id: int = int(entry.get("class_id", 0))
 	var gender: int = int(entry.get("gender_id", 0))
-	stand_in.visible = class_id > 0 and gender > 0 and is_instance_valid(presentation) and not presentation.body_mounted()
+	var status: Dictionary = presentation.presentation_status() if is_instance_valid(presentation) else {}
+	var body: bool = not status.is_empty() and presentation.body_mounted() and status.get("class_id") == class_id and status.get("gender_id") == gender
+	stand_in.visible = class_id > 0 and gender > 0 and not status.is_empty() and not body
 	if not stand_in.visible: return
 	var picture: TextureRect = stand_in.get_node("Portrait")
 	var texture: Texture2D = lobby._class_portrait({"class_id": class_id, "gender_id": gender}).get("texture") as Texture2D
@@ -307,7 +318,17 @@ func _show_stand_in() -> void:
 	if texture != null:
 		picture.size = texture.get_size()
 		picture.position = -texture.get_size() * 0.5
-	(stand_in.get_node("Missing") as Control).visible = texture == null
+	var text: Control = stand_in.get_node_or_null("Missing")
+	if text != null: text.visible = texture == null
+	elif texture == null: stand_in.add_child(_missing_text())
+
+func _missing_text() -> Control:
+	var text := preload("res://scripts/boot/boot_style.gd").label(lobby.PICTURE_MISSING, 18)
+	text.name = "Missing"
+	text.size = STAND_IN_TEXT_SIZE
+	text.position = -STAND_IN_TEXT_SIZE * 0.5
+	text.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	return text
 
 func _return_key(key: String) -> void:
 	if not _lent.has(key): return

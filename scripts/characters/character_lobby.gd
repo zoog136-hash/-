@@ -43,6 +43,8 @@ var content: VBoxContainer
 var _roster_actions: HBoxContainer
 ## Classes whose missing portrait this lobby already wrote to the log.
 var _portrait_logged: Dictionary = {}
+## The original lobby pack, opened once for this lobby.
+var lobby_pack: RefCounted = preload("res://scripts/characters/lobby_pack_holder.gd").new()
 var status: Label
 var scroll: ScrollContainer
 var name_input: LineEdit
@@ -421,8 +423,9 @@ func _show_creation() -> void:
 	source_presentation.name = "SourceLobbyPresentation"
 	source_presentation.custom_minimum_size.y = PREVIEW_HEIGHT
 	source_presentation.load_body_in_background = true
-	source_presentation.autoplay_body = not FLAGS.developer_ui()
-	source_presentation.body_finished.connect(_body_finished)
+	source_presentation.pack_holder = lobby_pack
+	source_presentation.autoplay_layers = not FLAGS.developer_ui()
+	source_presentation.layers_changed.connect(_layers_changed)
 	source_presentation.hide()
 	content.add_child(source_presentation)
 	source_animation_controls = VBoxContainer.new()
@@ -497,20 +500,28 @@ func _choose_gender(gender: int) -> void:
 	# CharacterCreateLayout borrows the class presentation, not the
 	# fallback portrait: a hidden portrait is not read.
 	if _panel_margin.visible: _show_panel_portrait()
+	_update_picture_notice()
 	if source_presentation.visible or portrait.visible:
 		var preview: Control = source_presentation if source_presentation.visible else portrait
 		_reveal_creation_preview(preview,source_selection_revision)
 	_refresh_create()
 
-## The background body is there, or its layer says why not.
-func _body_finished(state: Dictionary) -> void:
+## A layer of the background presentation is there, or says why not.
+func _layers_changed(state: Dictionary) -> void:
 	if not is_instance_valid(source_presentation) or selected_gender == 0: return
+	var appeared: bool = state.get("has_layers",false) and not source_presentation.visible
 	source_presentation.visible = state.get("has_layers",false)
 	if FLAGS.developer_ui():
 		_source_controls(state)
 		details.tooltip_text = _source_note(state)
-	if source_presentation.visible: _reveal_creation_preview(source_presentation,source_selection_revision)
-	elif _panel_margin.visible and not portrait.visible: details.text += "\n" + PICTURE_MISSING
+	if appeared: _reveal_creation_preview(source_presentation,source_selection_revision)
+	_update_picture_notice()
+
+## The own form says so when neither the portrait nor the body can be shown.
+func _update_picture_notice() -> void:
+	details.text = details.text.trim_suffix("\n" + PICTURE_MISSING)
+	if _panel_margin.visible and not portrait.visible and not source_presentation.body_mounted() and not source_presentation.loading_body(selected_class,selected_gender):
+		details.text += "\n" + PICTURE_MISSING
 
 func _source_portrait(context: Dictionary) -> Dictionary:
 	return _class_portrait(context)

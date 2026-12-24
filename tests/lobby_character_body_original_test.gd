@@ -30,7 +30,7 @@ func run() -> void:
 	var folder: String = OS.get_environment("TWILIGHT_SOURCE_LOBBY")
 	var ran: bool = PRESENCE.definitions() and not folder.is_empty()
 	if ran: await bodies(folder)
-	print("LOBBY_CHARACTER_BODY_RESULT ", JSON.stringify(PRESENCE.partial({"checks": checks, "failures": failures, "evidence": evidence}, ran, "the original lobby bodies", "TWILIGHT_SOURCE_LOBBY (the game pack's lobby section)")))
+	print("LOBBY_CHARACTER_BODY_RESULT ", JSON.stringify(PRESENCE.skipped({"checks": checks, "failures": failures, "evidence": evidence}, ran, "and TWILIGHT_SOURCE_LOBBY: the original bodies are in the game pack's lobby section")))
 	quit(0 if failures.is_empty() else 1)
 
 func bodies(folder: String) -> void:
