@@ -32,6 +32,7 @@ const GEM_ICON={"path":"Com_Icn_Gem.png","plistFile":"UI_Resource/Atlas_Common.p
 const INTRO_CLIP: String="NPC_On"
 const OTHER_TABS: Array[String]=["Btn_World","Btn_Island","Btn_Aden","Btn_Dungeon","Btn_Siege"]
 const ROW_OVERSCAN: int = 1
+const OMAN_ROW: String="oman_tower"
 signal closed(arrived: bool)
 var _pack: RefCounted
 var _tree: RefCounted
@@ -130,11 +131,14 @@ func _stage() -> Dictionary:
 		var others: Array[Dictionary]=rows.filter(func(row: Dictionary) -> bool:return not _gem(row) and not marked.has(str(row.id)))
 		rows=rows.filter(_gem)
 		rows.append_array(others)
+	# 오만의 탑 (TWILIGHT 근사): its row opens the original 오만의 탑 리스트, whose
+	# floor picks select that destination here.
+	if _oman_available():rows.push_front({"id":OMAN_ROW,"name":"오만의 탑","min_level":1,"max_level":0,"price":0,"type_id":4,"currency_id":MAP_TELEPORT.ADENA})
 	var chosen: Dictionary={}
 	for row: Dictionary in rows:
 		if row.id==_selected:chosen=row
 	if chosen.is_empty() and not rows.is_empty() and not _hadin_only:
-		chosen=rows[0]
+		chosen=rows[1 if rows[0].id==OMAN_ROW and rows.size()>1 else 0]
 		_selected=str(chosen.id)
 	var quote: Dictionary=_quote(world,_selected) if not chosen.is_empty() else {}
 	var out: Dictionary={}
@@ -217,14 +221,10 @@ func _spec(world: Node, chosen: Dictionary, quote: Dictionary) -> Dictionary:
 	spec["Nd_TopMenu/Btn_Close"]={"activate":Callable(self,"_close_requested")}
 	spec["Nd_TabMenu/Btn_Teleport_On"]={"visible":true}
 	spec["Nd_TabMenu/Btn_Teleport_Off"]={"visible":false}
+	# Over the map the other tabs lead back to it; a teleport NPC has no map.
 	for name: String in OTHER_TABS:
 		spec["Nd_TabMenu/"+name+"_On"]={"visible":false}
-		spec["Nd_TabMenu/"+name+"_Off"]={"visible":false}
-	# 오만의 탑 (TWILIGHT 근사): the 던전 tab opens the original 오만의 탑 리스트,
-	# whose floor picks select that destination here.
-	if _oman_available():
-		spec["Nd_TabMenu/Btn_Dungeon_Off"]={"visible":true,"activate":Callable(self,"_open_oman")}
-		spec["Nd_TabMenu/Btn_Dungeon_Off/Label"]={"role":"source_text","text":"오만의 탑"}
+		spec["Nd_TabMenu/"+name+"_Off"]={"visible":_hadin_only,"activate":Callable(self,"_map_tab").bind(name.trim_prefix("Btn_"))}
 	spec["Map_Tab_Teleport"]={"visible":true}
 	spec[P_TAB+"Nd_Gradation/Fx_Img_BG_Particle"]={"exclude":true}
 	for name: String in ["Nd_Preview","Fx_Teleport_Open","Nd_Npc/Nd_Spine","Btn_CheckBox","Nd_Tax","Label_Message"]:spec[P_TAB+name]={"exclude":true}
@@ -335,6 +335,12 @@ func _oman_available() -> bool:
 	var controller: Object=_controller()
 	return controller!=null and controller.feature_window_available("oman_tower") and not OmanTower.floors(world).is_empty()
 
+func _map_tab(name: String) -> Dictionary:
+	if _travel_pending:return {"ok":true,"busy":true}
+	var controller: Object=_controller()
+	_close_requested()
+	return controller.world_map_tab(name) if controller!=null else _fail("source_teleport_window_map_unavailable")
+
 func _open_oman() -> Dictionary:
 	var controller: Object=_controller()
 	if controller==null:return _fail("source_teleport_window_oman_unavailable")
@@ -376,6 +382,7 @@ func _source_oman_selected(map_id: String) -> Dictionary:
 
 func _select(map_id: String) -> Dictionary:
 	if _travel_pending or _moved>12.0:return {"ok":true,"ignored_after_drag":true}
+	if map_id==OMAN_ROW:return _open_oman()
 	_selected=map_id
 	return _stage()
 
