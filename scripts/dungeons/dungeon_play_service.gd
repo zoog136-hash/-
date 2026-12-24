@@ -824,6 +824,7 @@ func spawn_actor(row: Dictionary, source_id: int, token: String) -> bool:
 				monster.attack_power=maxi(0,int(round(float(attack.DiceCount)*(float(attack.DiceSpots)+1.0)/2.0+float(attack.DiceBonus))));monster.set_meta("dungeon_play_attack",attack.duplicate(true));break
 	monster.max_hp*=factor*(int(state.settings.boss_hp_multiplier) if role=="Boss" else 1);monster.hp=monster.max_hp;monster.hp_bar.max_value=monster.max_hp;monster.hp_bar.value=monster.hp
 	monster.attack_power*=factor;monster.is_boss=role in ["MiddleBoss","Boss"]
+	monster.adopt_declared_npc(source_id)
 	if role in ["Monster","MiddleBoss","Boss"]: monster.apply_hunt_balance()
 	preload("res://scripts/maps/source_body_profile.gd").apply(monster,world.field_map is RemakePlayableField)
 	monster.hp=clampi(int(saved_actor.get("hp",monster.max_hp)),1,monster.max_hp);monster.mp=clampi(int(saved_actor.get("mp",monster.max_mp)),0,monster.max_mp);monster.hp_bar.value=monster.hp

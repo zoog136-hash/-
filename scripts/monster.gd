@@ -137,6 +137,7 @@ var attack_power: int = 8
 var _source_basic_dice: Dictionary = {}
 var _source_bow_ammo_sprite: int = 0
 const SOURCE_NPC_CATALOG = preload("res://scripts/monsters/patch523_npc_catalog.gd")
+const TRAITS523 = preload("res://scripts/monsters/npc_traits523.gd")
 const TENDENCY523 = preload("res://scripts/monsters/npc_tendency523.gd")
 const SOURCE_ROWS523 = preload("res://scripts/resources/current523_definition_rows.gd")
 var melee_accuracy: int = 12
@@ -471,7 +472,10 @@ func _setup_traced(record: Dictionary, player_ref: TwilightPlayer, world_ref: No
 	if has_node("GroundShadow") and not _source_only_native_visuals: $GroundShadow.show()
 	monster_name = str(record.get("name", "몬스터"))
 	monster_type = str(record.get("type", record.get("race", "")))
-	undead = bool(record.get("undead", monster_type == "언데드"))
+	undead = bool(record.get("undead", monster_type == "언데드")) or TRAITS523.undead(source_m_npc_id)
+	# Weapon and ammunition dice read this mark; a pooled body keeps no old one.
+	if source_m_npc_id >= 0: set_meta("size_class", TRAITS523.size_class(source_m_original))
+	elif has_meta("size_class"): remove_meta("size_class")
 	var raw_resistance: Variant = record.get("element_resistance", {})
 	element_resistance = (raw_resistance as Dictionary).duplicate(true) if raw_resistance is Dictionary else {}
 	attack_element = str(record.get("attack_element", "physical"))
@@ -1012,10 +1016,26 @@ const OVERHEAD_UI_DISTANCE: float = 520.0
 func shows_boss_marker() -> bool:
 	return is_boss or field_boss_presentation
 
+## Original undead mark, size and resistances of an actor whose host names its
+## NpcClass after setup (혈맹 레이드, 오림 던전). Call before apply_hunt_balance.
+func adopt_declared_npc(npc_id: int) -> void:
+	var traits: Dictionary = TRAITS523.declared(npc_id)
+	if traits.is_empty(): return
+	undead = undead or bool(traits.undead)
+	set_meta("size_class", traits.size_class)
+	element_resistance.merge(traits.element, true)
+	for field: String in traits.status:
+		if field in self: set(field, traits.status[field])
+	for kind: String in traits.immune:
+		if not status_immunities.has(kind): status_immunities.append(kind)
+
 func apply_hunt_balance() -> void:
 	if _hunt_scaled: return
 	_hunt_scaled = true
 	_hunt_boss = shows_boss_marker()
+	# 턴 언데드 never kills a boss at once (skill turn_boss_factor 0). That rule
+	# reads is_boss, which a field boss of the original spawn rows does not set.
+	if _hunt_boss and undead and not status_immunities.has("turnUndead"): status_immunities.append("turnUndead")
 	# Accuracy defaults were derived from the original power in setup.
 	attack_power *= 2
 	if _hunt_boss:
@@ -1296,7 +1316,7 @@ func is_poisoned() -> bool:
 	return false
 
 func apply_poison(duration: float, damage: int, interval: float = 1.0) -> void:
-	if dead:
+	if dead or status_immunities.has("poison"):
 		return
 	var safe_duration: float = maxf(0.0, duration)
 	var safe_interval: float = maxf(0.1, interval)
@@ -1363,7 +1383,7 @@ func is_feared() -> bool:
 	return fear_remaining > 0.0
 
 func apply_fear(duration: float, source_position: Vector2) -> void:
-	if dead:
+	if dead or status_immunities.has("fear"):
 		return
 	fear_remaining = maxf(fear_remaining, maxf(0.0, duration))
 	fear_source_position = source_position
@@ -1386,7 +1406,7 @@ func is_held() -> bool:
 	return hold_remaining > 0.0 or EQUIPMENT523_INVOKE_DEBUFF.control_active(self,"hold")
 
 func apply_hold(duration: float) -> void:
-	if dead:
+	if dead or status_immunities.has("hold"):
 		return
 	hold_remaining = maxf(hold_remaining, maxf(0.0, duration))
 	velocity = Vector2.ZERO
@@ -1406,7 +1426,7 @@ func is_silenced() -> bool:
 	return silence_remaining > 0.0
 
 func apply_silence(duration: float) -> void:
-	if dead:
+	if dead or status_immunities.has("silence"):
 		return
 	silence_remaining = maxf(silence_remaining, maxf(0.0, duration))
 	if is_silenced() and motion.active and (motion.attack_style == "magic" or special_sequence == motion.sequence):
