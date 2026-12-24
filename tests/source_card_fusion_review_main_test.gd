@@ -186,7 +186,7 @@ func fusion_overflow(w: Node) -> bool:
 		for attempt: int in range(10):
 			if simulator.randi_range(0,9999)<CARDS.FUSION_WEIGHTS["희귀"]:break
 			failures_in_batch+=1
-			simulator.randi_range(0,cards.pools["변신"]["희귀"].size()-1)
+			simulator.randi_range(0,cards.fusion_pools["변신"]["희귀"].size()-1)
 		if failures_in_batch==10:
 			failure_seed=seed_value
 			break
