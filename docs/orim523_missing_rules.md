@@ -3,7 +3,7 @@
 기준: 원본 523 정의 ZIP(`source.zip`, sha256 `d5192c3c…4f1832`)의 `OrimsTrail*` 26개 표 +
 `UIOrimsTrailCharacter`/`UIOrimsTrailStage` 2개 표(합 28개). 오프라인 1인 플레이.
 코드: `scripts/orim523/orim523.gd`(표 모델), `scripts/orim523/orim523_run.gd`(진행 규칙),
-`scripts/orim523/orim523_hud.gd`(필드 패널), `scripts/dungeons/dungeon_play_service.gd`(실행·저장),
+`scripts/orim523/orim523_hud.gd`(진행 화면을 부르는 곳, 원본 UI 팩이 없을 때의 패널), `scripts/dungeons/dungeon_play_service.gd`(실행·저장),
 `scripts/maps/current523_aden_play_controller.gd`(`enter_source_land`).
 
 ## 1인 콘텐츠 여부
@@ -219,8 +219,8 @@
 | 24 | 케어 보상 발동 | 60행, SectionID → BossKillRewardSection | 발동 조건을 적은 글 | 보스 처치 때만(추론) |
 | 25 | 행운 보상 추첨 | 가중치 | 복원 여부·분포 | 기존 자체 설정(복원 추첨) |
 | 21a | 준비 강화 결제 시점 | OrimsTrailBuff 4행의 재화·값, 화면 "추적 준비 · 버프 구매" | 누르는 즉시 결제인지 입장 때인지, 몇 번의 도전에 적용되는지 | **TWILIGHT 근사**: 입장 전에는 고르기만 하고 도전할 때 입장 비용과 한 번에 결제·저장, 그 도전에만 적용. 입장이 거절되면 아무것도 빠지지 않는다. 진행 중에는 전처럼 즉시 결제 |
-| 26 | 대사·안내 | Message 872, StageMessage 886, MessageType 54 | `RemainTime`(92~405)의 재생 시점, 대화 연출과 음성 실행 | `[입장]` 120행의 원문은 원본 지도 입장 저장이 끝난 뒤 화면과 기록에 표시 |
-| 27 | 원본 UI 창 | UI 추가 팩 `main_pack5`에 `Mission_Dungeon_TracesOrim{,_Chapter,_Achievement}.csb`, `Mission_Dungeon_PanelOrim.csb`, `Hud_Minimap_Orim{Boss,Box,HealingSphere}.csb`, `Atlas_Orim_Traces1` | 창 노드 바인딩 | 레벨업 스킬 카드 선택은 원본 `Hud_TracesOrim_Skill`로 연결(아래 "레벨업 카드 창"). 필드 상태 `Set_T_Top_TracesOrim`은 523 클라이언트에 프레임 1개가 없어 불가 → 필드 패널(일반 컨트롤) 유지. 그림은 만들지 않음 |
+| 26 | 대사·안내 | Message 872, StageMessage 886, MessageType 54 | `RemainTime`(92~405)의 재생 시점, 대화 연출과 음성 실행 | `[입장]` 120행의 원문은 원본 지도 입장 저장이 끝난 뒤 화면과 기록에 표시. 좌우 대사 띠는 `RemainTime`에 연결(아래 "진행 화면") |
+| 27 | 원본 UI 창 | UI 추가 팩 `main_pack5`에 `Mission_Dungeon_TracesOrim{,_Chapter,_Achievement}.csb`, `Mission_Dungeon_PanelOrim.csb`, `Hud_Minimap_Orim{Boss,Box,HealingSphere}.csb`, `Atlas_Orim_Traces1` | 창 노드 바인딩 | 레벨업 스킬 카드 선택은 원본 `Hud_TracesOrim_Skill`로 연결(아래 "레벨업 카드 창"). 필드 상태는 `Set_T_Top_TracesOrim`으로 연결(아래 "진행 화면"). 클라이언트에 없는 프레임 1개(`Img_Line`)는 원본에서도 숨긴 노드라 뺀다 |
 | 28 | Land `NpcBuff 73001` 등 | 부여 행과 `MeleeDamage` | — | 몬스터 피해에 더함(위 진행 규칙) |
 
 ### 오림 입장 대사와 보스 완료 저장
@@ -288,6 +288,10 @@
 뒤로 가기는 팝업만 닫고, 카드 선택은 닫지 않는다. 카드는 원본 `Scale` 키로 다 뒤집힌 뒤, 단추는 원본 `Alpha` 키로 다 나타난 뒤에만 터치를 받는다:
 `Fx_On`에서 카드 53, 새로고침 73, 시너지 돋보기와 확률 단추 90프레임, `Fx_Refresh`에서 카드 252프레임부터.
 새로고침은 새 카드 값을 치르는 단추라 `Fx_Refresh`에서도 카드와 같이 252프레임을 기다린다(TWILIGHT 근사: 원본 단추는 그동안에도 보인다).
+`Fx_Refresh`는 235프레임에서 시작하므로 이 기다림은 17프레임, 약 0.3초다(클립 전체 235~315는 약 1.3초). 4초가 아니다.
+그동안과 카드를 고를 때까지 진행 시계, 영웅, 몬스터, 소환수, 피해가 모두 멈춘다(`tests/orim_run_hud_main_test.gd`가 실제 프레임으로 5초 동안 확인).
+누르면 연출을 건너뛴다는 근거는 원본에 없다: 장면에 건너뛰기 단추나 글이 없고, 표의 "연출 스킵" 글은 제작·토템 등 다른 창의 것이다.
+뒤 배경 `Black_BG`가 터치를 받는 것(콜백 이름 없음)만으로는 무엇을 하는지 알 수 없다. 그래서 건너뛰기를 넣지 않았다.
 
 TWILIGHT 근사(표에 없는 것):
 
@@ -297,12 +301,55 @@ TWILIGHT 근사(표에 없는 것):
 - 팝업이 열린 동안 뒤의 보유 스킬 칸은 숨긴다. 두 팝업의 안내 글이 그 자리에 겹쳐 놓여 있기 때문이다.
 - `IsHidden` 스킬은 새로고침 카드에서만 나온다(위 5% 추정). `Sp_Hidden` 표시가 붙는다.
 
+## 진행 화면 — 원본 연결 (2026-12-24)
+
+코드: `source_orim_run_hud.gd`(화면), `source_orim_top_bar.gd`(위 막대의 기록), `source_orim_talk.gd`(좌우 대사),
+`source_orim_map_marks.gd`(미니맵 표시), `source_orim_minimap_timers.gd`(미니맵 시계), 숨김과 되돌림은 `source_main_hud.gd`
+(모두 `scripts/ui/original_ui/`). 검사: `tests/orim_run_hud_main_test.gd`(실제 Main, 2000×897, 터치).
+
+| 부분 | 원본 장면과 값 |
+| --- | --- |
+| 레벨과 경험치 막대 | `Set_T_Top_TracesOrim`(MainScene 600,670). 일반은 주황, 하드는 `Nd_Gauge_Orim_Hard`. 막대는 그 레벨의 시작부터 다음 레벨까지 |
+| 증표 수 | 같은 장면의 `Nd_ItemInfo`와 클립 `Fx_ItemInfo_On`(140~160). 원본 장면에서는 처음부터 켜져 있다. 첫 증표를 주울 때까지 숨기는 것은 TWILIGHT 근사(아래) |
+| 남은 시간 | `Hud_Mission_Time`("남은시간") 안의 `Set_L_Top_TracesOrim_Time`: NORMAL/HARD와 `00:00:00` |
+| 초상화와 HP | `Hud_CharInfo_Orim`, `OrimsTrailCharacter.PortraitNode`·`PortraitAssetID`. HP·MP는 원래 게이지에 영웅 값(`Hp`, `Sp`)을 쓴다 |
+| 스킬 칸 | `Hud_Orim_SkillSlotGroup` 공격 5 · 유틸리티 3 · 시너지 1, 돋보기는 시너지 스킬 조합 창. 장면에 재사용 시간 노드가 없어 재사용 시간은 표시하지 않는다 |
+| 보스 앞 대사 | `OrimsTrailStageMessage`(장·영웅) → `OrimsTrailMessageType` GroupID 2는 왼쪽 `Set_L_Top_Orim_Character`, 12는 오른쪽 `Set_R_Top_Orim_Boss`(그림 `Value`), 글은 `DescData_Korean`, 클립 `Fx_On` 5~210. 중간 보스(남은 210~201초)와 보스(110~92초) 앞뒤에 나온다 |
+| 미니맵 표시 | `OrimsTrailNpcType.AssetID`의 `Map_Orim_*` 그림과 `Order` 순서. 보스가 미니맵 밖이면 가장자리에 방향 화살표 |
+| 미니맵 시계 | `Hud_Minimap_Orim{Boss,Box,HealingSphere}`의 `Fx_Start`, 도착할 때 `Fx_Appearance`/`Fx_Off` |
+
+`Set_T_Top_TracesOrim`은 설치된 어떤 목록에도 기록이 없어 원본 csb의 노드 값을 코드에 적었다. 나머지 목록 밖 장면은 전체 UI 목록에서
+위치와 SHA가 맞는 기록만 읽는다. 막대나 스킬 칸을 만들 수 없으면 전처럼 일반 패널이 나오고 HUD를 숨기지 않는다. 다른 부분은 그 부분만 빠진다.
+
+진행 중 숨기는 것: 퀵슬롯과 쪽 번호, 채팅(전투 기록) 단추, 공격, AUTO, 대상, SELF, 카드 교체, 재화, 축복 잎, HP 옆 물약, 전투 기록 글, "보스 기술".
+이동 막대, 줍기, 위 메뉴(상점·가방·스킬·퀘스트·전체), 미니맵, "기란 마을로"는 남는다. 그리기만 바꾸므로 퀵슬롯 내용과 설정은 그대로이고,
+클리어·사망·포기·시간 종료·귀환·불러오기 어느 쪽으로 끝나도 모두 되돌아온다.
+카드를 고르는 동안 "Buff"는 카드 창 아래에 깔리고, 주운 아이템 상자는 닫힌다.
+
+TWILIGHT 근사·추정(표에 없는 것):
+
+- 숨기는 목록: 523 표에 없다. 도움말 그림 `Img_Tooltip_TracesOrim02`("자동으로 스킬 시전! 이동만 조작 가능!")와 자리 겹침으로 정했다.
+- 채팅 단추(`Btn_Chat_Open_Off`)는 할 일이 있는 단추지만 원본 자리가 공격 스킬 둘째 칸과 겹쳐 숨긴다. 도움말 그림의 그 자리에도 스킬 칸만 있다.
+  전체 메뉴에도 전투 기록 항목이 없어, 진행 중에는 전투 기록 창을 열 수 없다. 기록은 계속 쌓이고 끝나면 단추로 본다.
+- 증표 수는 가진 개수이고 증표를 주울 때 클립을 튼다. 원본 장면은 `Nd_ItemInfo`를 처음부터 켜 두지만, 여기서는 그 판에서 처음 주울 때까지 숨긴다. 숨기는 클립이 장면에 없어 한 번 나오면 남는다.
+- `RemainTime`은 420초 가운데 남은 초로 읽는다. 불러온 판에서 이미 지난 대사는 다시 하지 않는다.
+- 회복 구슬 표시의 빛과, 위 막대 위를 지나가는 빛(`FX_Hud_Bar*`)은 넣지 않았다.
+- 미니맵 시계의 그림은 그 몸이 서 있는 동안 시간 없이 남는다.
+- MP 자리의 `Sp`는 쓰는 규칙이 표에 없어 늘 가득 차 있다.
+
+하지 않은 것: "○○ 등장" 문구(GroupID 32)는 어느 장면이 보여 주는지 표에 없다. 입장 컷인(GroupID 22, `CutScene_OrimHero_*`)은
+그림묶음 `Atlas_Z_Fx_Seet_Cutscene_Orim`이 기본 팩에 없어 문구만 전처럼 알림으로 보인다.
+영웅 머리 위 HP·MP 막대는 도움말 그림에만 보이고 장면을 찾지 못했다.
+
+공개된 휴대폰 기본 팩(`game-47cdd35e`)에 없는 그림: 카스파 밖 영웅 5명의 초상화, 바포메트 밖 보스 15명의 대사 그림,
+남은시간 뒤 배경 `UI/MainImg/Hud_quest_BG.png`. 앞의 둘과 배경은 추가 팩 a9의 목록에 있다. 없을 때는 틀·띠·글만 나온다.
+
 ## 남은 작업과 이유
 
 - 영웅 원본 외형: 위 근사로 연결(동작 묶음은 근사).
 - 오림의 증표 226862의 523 소유자(소비처) 연결.
 - 원본 오림 업적 6개(QuestView 99912~99962)와 시즌 상점(증표 사용처) 연결.
-- 원본 오림 UI csb 창 바인딩: 레벨업 카드 창과 그 팝업 2개는 연결했다. 진행 화면과 결과 화면은 남았다.
+- 원본 오림 UI csb 창 바인딩: 레벨업 카드 창과 그 팝업 2개, 진행 화면은 연결했다. 결과 화면(`Hud_TracesOrim_RewardBox`, `Mission_Result`)은 남았다.
 - 위 표의 "없는 규칙" 중 1·3·20·21·오림의 증표는 아래 사용자 결정으로 정했다.
 
 ## 실제 Main 확인(실제 팩 `--source523-pack`, 레벨 85 저장)

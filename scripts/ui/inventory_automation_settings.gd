@@ -16,6 +16,10 @@ var held_options: Array[Dictionary] = []
 var source_status: Label
 var source_only: CheckBox
 var list: ItemList
+var registered: ItemList
+var registered_status: Label
+var registered_remove: Button
+var sale_question: Button
 var details: Label
 var register: Button
 var fallback: SpinBox
@@ -90,6 +94,21 @@ func configure(controller: Node, operation: String) -> void:
 		mode = "deposit" if index == 0 else "sell"
 		_refresh())
 	add_child(selection)
+	registered_status = _label("")
+	registered_status.name = "RegisteredTargetsInfo"
+	registered = ItemList.new()
+	registered.name = "RegisteredTargets"
+	registered.set_script(preload("res://scripts/ui/native_touch_list.gd"))
+	registered.custom_minimum_size.y = 110
+	add_child(registered)
+	var registered_actions := HBoxContainer.new()
+	add_child(registered_actions)
+	registered_remove = _button("고른 대상 빼기",_remove_registered)
+	registered_remove.name = "RegisteredRemove"
+	registered_actions.add_child(registered_remove)
+	sale_question = _button("자동 판매 확인",func() -> void: hud.AUTO_SALE_QUESTION.ask(hud))
+	sale_question.name = "AutoSaleQuestion"
+	registered_actions.add_child(sale_question)
 	list = ItemList.new()
 	list.name = "Inventory523Candidates"
 	list.set_script(preload("res://scripts/ui/native_touch_list.gd"))
@@ -276,7 +295,29 @@ func _refresh() -> void:
 		details.text = _words("원본 규칙을 설치하면 전체 정의와 정확한 ID 연결을 확인할 수 있습니다.","")
 		register.disabled = true
 		price_action.disabled = true
+	_refresh_registered()
 	_refresh_maintenance()
+
+## Every target of this list, held or not; the candidates below are only the
+## items the original offers.
+func _refresh_registered() -> void:
+	registered.clear()
+	for rule: Dictionary in service.state.get(mode,[]):
+		var id: String = str(rule.get("id",""))
+		var held: int = int(world.inventory.get(rule.name,0)) if id == "" else int(world.item_instances.has(id))
+		registered.add_item("%s · 가방 %s개" % [preload("res://scripts/ui/source523_item_identity.gd").plain_text(str(rule.name)),UI.number_text(held)]+(" · 남길 수량 %s" % UI.number_text(int(rule.keep)) if int(rule.get("keep",0)) > 0 else ""))
+	var waiting: bool = mode == "sell" and not service.sale_confirmed()
+	registered_status.text = ("보관" if mode == "deposit" else "판매")+" 등록 %d개" % registered.item_count + ("\n확인하기 전에는 새로 얻은 아이템 일부를 자동으로 판매하지 않습니다." if waiting else "")
+	registered.visible = registered.item_count > 0
+	registered_remove.visible = registered.visible
+	sale_question.visible = waiting
+
+func _remove_registered() -> void:
+	var chosen: PackedInt32Array = registered.get_selected_items()
+	if chosen.is_empty() or chosen[0] >= service.state.get(mode,[]).size(): return
+	var rule: Dictionary = service.state[mode][chosen[0]]
+	_report(service.set_target(mode,str(rule.name),str(rule.get("id","")),false))
+	_refresh()
 
 func _held_matches(row: Dictionary) -> Array[Dictionary]:
 	var matches: Array[Dictionary] = []

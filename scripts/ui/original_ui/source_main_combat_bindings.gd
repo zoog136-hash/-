@@ -121,6 +121,18 @@ func build_core(availability: Dictionary, remaining: Dictionary={}) -> Dictionar
 	_core_availability=availability.duplicate(true)
 	return {"ok":true,"member":PAD,"sha256":ROOTS[PAD].sha256,"source_node_offsets":scope.source_node_offsets,"bindings":bindings,"state":built.state,"host_control_availability":availability.duplicate(true),"availability_basis":"existing_game_host_control_visibility_and_exact_ground_drop_selection","partial_source_scene":true,"complete_screen_contract":false,"unresolved_fields":["original_client_mode_switch_contracts","attack_class_icon_and_rank_variants","special_actions_excluded_from_scope","original_effect_animation_start_stop_contract"]}
 
+## Attack, AUTO, target and SELF do nothing while an 오림 hero fights: they are
+## not drawn and take no touch. The pickup button stays, the token lies on the
+## ground. Ending the hold shows what the host offered before.
+var _held: bool=false
+
+func hold_actions(scene: Node2D, held: bool) -> void:
+	_held=held
+	if str(scene.get("source_member"))!=PAD:return
+	for pair: Array in [[31376,"attack"],[28976,"auto"],[24496,"target"],[22476,"self"]]:
+		scene.set_bound_visible(int(pair[0]),not held and bool(_core_availability.get(pair[1],false)))
+	refresh_presented(scene)
+
 func includes_pickup_scope() -> bool:
 	if _pack==null:return false
 	var allowed: Variant=_pack.manifest.get("node_scopes",{}).get(PAD)
@@ -199,6 +211,9 @@ func refresh_presented(scene: Node2D) -> Dictionary:
 	if member==PAD and not _core_availability.is_empty():
 		auto_visible=auto_visible and bool(_core_availability.auto)
 		self_visible=self_visible and bool(_core_availability.self)
+	if _held:
+		auto_visible=false
+		self_visible=false
 	var result: Dictionary=scene.set_bound_visible(int(ROOTS[member].auto_effect),auto_visible)
 	if not result.get("ok",false):return result
 	if member==PAD:
