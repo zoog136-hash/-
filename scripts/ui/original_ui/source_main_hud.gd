@@ -1656,6 +1656,7 @@ const FEATURE_WINDOW_PATHS={
 	"guardian_enchant":"res://scripts/ui/original_ui/source_main_guardian_enchant_window.gd",
 	"weapon_mastery":"res://scripts/ui/original_ui/source_main_mastery_window.gd",
 	"schedule":"res://scripts/ui/original_ui/source_main_schedule_window.gd",
+	"clan_raid":"res://scripts/ui/original_ui/source_main_clan_raid_window.gd",
 	"attendance":"res://scripts/ui/original_ui/source_main_attendance_window.gd",
 	"post":"res://scripts/ui/original_ui/source_main_post_window.gd",
 	"pass":"res://scripts/ui/original_ui/source_main_pass_window.gd",

@@ -417,6 +417,9 @@ func main_world() -> void:
 	var enemy: Button = hud.workspace.find_child("ClanEnemy_wind", true, false) as Button
 	if enemy != null: enemy.pressed.emit()
 	await process_frame
+	var question: Control = hud.get_node_or_null("Root/TwilightConfirmation")
+	if check(question != null and not service.state.declared("wind"), "적대 선포 asks before the day-long war"): question.call("_accept")
+	await process_frame
 	var withdraw: Button = hud.workspace.find_child("ClanWithdraw_wind", true, false) as Button
 	check(service.state.declared("wind") and withdraw != null and withdraw.disabled, "enemy declared; withdraw waits a day")
 	var ally: Button = hud.workspace.find_child("ClanAlly_silver", true, false) as Button

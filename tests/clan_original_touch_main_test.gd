@@ -13,6 +13,7 @@ var failures: Array[String]=[]
 var checks:=0
 var roster_done:=false
 var reviews_done:=false
+var management_done:=false
 
 func _initialize() -> void:
 	run.call_deferred()
@@ -54,9 +55,10 @@ func run() -> void:
 			if check(is_instance_valid(controller),"installed original UI"):
 				await roster()
 				await reviews()
+				await management()
 		world.queue_free()
 		await frames()
-	if mounted:check(roster_done and reviews_done,"completed touch sequence")
+	if mounted:check(roster_done and reviews_done and management_done,"completed touch sequence")
 	print("CLAN_ORIGINAL_TOUCH_RESULT ",JSON.stringify(PRESENCE.partial({"checks":checks,"failures":failures,"installed":mounted},mounted,"original clan windows on actual Main")))
 	quit(0 if failures.is_empty() else 1)
 
@@ -278,3 +280,40 @@ func reviews() -> void:
 		if not await cancel_review():return
 		check(rt.state.storage==before and gold==world.gold and diamonds==rt.diamond_balance(),"cancel preserves reward and balances")
 	reviews_done=true
+
+## 혈맹 관리: 적대 선포 and 추방 ask first, a raid starts from the original
+## popup, and the 아지트 NPCs refuse with the original lines.
+func management() -> void:
+	var service: Object=world.ai_users
+	service.state.state.roster["foe"]={"id":"foe","name":"적","class_id":"knight","level":45,"exp":0,"alignment":100,"clan":"crimson","personality":"defender","gear":1.0,"pk":0,"kills":0,"deaths":0,"potions":30}
+	hud.open_clan_manage523("diplomacy")
+	await frames()
+	check(hud.workspace.find_children("*","Label",true,false).any(func(label: Label) -> bool:return label.text.begins_with("붉은달") and label.text.contains("전쟁 중")),"a clan that fights us is named at war, as on the AI 유저 screen")
+	if not await local(hud.workspace.find_child("ClanEnemy_wind",true,false),"declare"):return
+	if not await cancel_review():return
+	check(not service.state.declared("wind"),"취소 declares nothing")
+	if not await local(hud.workspace.find_child("ClanEnemy_wind",true,false),"declare again"):return
+	if not await press("_accept"):return
+	check(service.state.declared("wind"),"확인 declares once")
+	hud.open_clan_manage523("raids")
+	await frames()
+	var raids: Array=hud.workspace.find_children("*","Label",true,false).map(func(label: Label) -> String:return label.text)
+	check(not raids.any(func(line: String) -> bool:return line.contains("할파스") or line.contains("ServerLimitset") or line.contains(" HP ")),"no closed server raid and no raw HP in the list")
+	if not await local(hud.workspace.find_child("ClanRaidList",true,false),"raid list"):return
+	var popup: RefCounted=controller.feature_window("clan_raid")
+	if not check(popup!=null and popup.is_open() and not hud.workspace.visible,"the original 혈맹 레이드 popup opens"):return
+	check(int(popup.last_result.filled.raids)==7 and int(popup.last_result.filled.pictures)==7,"seven raids with their original pictures: "+str(popup.last_result.filled))
+	if not await press("_locked"):return
+	check(popup.selected==0 and str(hud.message_label.text).begins_with("혈맹레벨 10"),"a raid above the clan level says its level")
+	world.clan523.state.experience=20000000
+	popup.refresh()
+	await frames()
+	if not await press("_select"):return
+	if not await press("_portal"):return
+	check(popup.selected==1 and world.clan523.state.get("raid",{}).get("active",{}).is_empty() and hud.message_label.text=="차원의 열쇠가 부족합니다.","포탈생성 without the key starts nothing")
+	hud._close_workspace()
+	var town=preload("res://scripts/npc/source523_town_npcs.gd")
+	check(town.hideout_refusal(world,{"source523_category":"AgitTeleporter"})=="아지트가 없습니다." and town.hideout_refusal(world,{"source523_category":"AgitMerchant"})=="지금은 이용할 수 없습니다.","아지트 NPCs refuse with the original lines")
+	world.clan523.state.experience=0
+	check(town.hideout_refusal(world,{"source523_category":"AgitMerchant"}).contains("혈맹 레벨 4") and town.hideout_refusal(world,{"source523_category":"Merchant"}).is_empty(),"the rent names its clan level; other NPCs are untouched")
+	management_done=true
