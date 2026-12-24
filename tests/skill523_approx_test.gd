@@ -98,7 +98,7 @@ func attack_spells(world, catalog, adapter) -> Dictionary:
 			if str(invoke.get("kind","")) != "spell": continue
 			var effect: String = str(invoke.spell.effect)
 			out.kinds[effect] = int(out.kinds.get(effect,0)) + 1
-			if not picks.has(effect) and spec.get("weapons",[]).is_empty() and spec.get("requires",[]).is_empty() and invoke.get("weapons",[]).is_empty() and "melee" in invoke.attack_kinds and not bool(invoke.by_spell) and float(invoke.chance) >= 0.03:
+			if not picks.has(effect) and spec.get("weapons",[]).is_empty() and spec.get("requires",[]).is_empty() and invoke.get("weapons",[]).is_empty() and "melee" in invoke.attack_kinds and not bool(invoke.by_spell) and float(invoke.chance) >= 0.03 and (effect != "debuff" or not invoke.spell.modifiers.is_empty()):
 				picks[effect] = {"id":key,"name":str(record.name),"class":str(record["class"]),"invoke":invoke}
 	check(out.kinds.has("damage") and out.kinds.has("debuff"), "Attack_Spell children open as damage and debuff: "+str(out.kinds))
 	# Explicit runtime test fixture (never an original spawn record), next to the player.
@@ -173,7 +173,7 @@ func approx_actives(world, catalog, adapter) -> Dictionary:
 		var record: Dictionary = catalog.record_for(key)
 		if record.get("source_approx523",{}).get("transforms",[]).is_empty(): continue
 		out.transform_passives.append(str(record.name))
-		if transformer.is_empty() and int(record.source_approx523.transforms[0].level) <= 90 and record.source_approx523.requires.is_empty(): transformer = record
+		if transformer.is_empty() and int(record.source_approx523.transforms[0].level) <= 90 and record.source_approx523.requires.is_empty() and record.source_approx523.weapons.is_empty() and str(record.source_approx523.transforms[0].record) != "": transformer = record
 	check(out.transform_passives.size() > 0, "스킬 대체 패시브가 열림: "+str(out.transform_passives))
 	if not transformer.is_empty():
 		var held: Dictionary = catalog.learned.duplicate(true)
