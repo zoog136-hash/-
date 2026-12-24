@@ -444,6 +444,10 @@
   "boss_route_main_test": {
    "reason": "Lead a real boss of 오만의 탑 to places whose bounded route search fails (going home, chasing the player, answering an AI user) and measure on actual Main that it never stands still."
   },
+  "boss_change_target_main_test": {
+   "timeout": 1200,
+   "reason": "Needs the original NpcAttack rows on actual Main: 오만한 우그누스 (53703) turns between the player and an AI user by the ChangeTarget of its attacks and never stops striking; 감시자 데몬 (18582), all rows 0, stays with the AI user. Without the pack it checks the decision alone and reports skipped."
+  },
   "domination_stones523_main_test": {
    "args": ["--domination-stones"],
    "reason": "지배의 탑 정상 보스 소환석 10종(원본 시간, 같은 이름의 보스, 원본 몸·레벨·전리품, 24시간 리젠)을 원본 팩의 실제 Main에서 확인한다."

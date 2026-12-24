@@ -497,7 +497,7 @@ func _strike_monster(actor: TwilightAiUser, monster: TwilightMonster) -> void:
 	hits /= maxf(0.3, actor.gear * float(actor.class_record.get("damage_scale",1.0)))
 	var critical: bool = world.rng.randf() < 0.1
 	var damage: int = _variance(float(monster.max_hp) / maxf(1.0, hits) * (1.5 if critical else 1.0))
-	monster.ai_user_foe = actor
+	monster.struck_by_ai_user(actor)
 	# An AI hit must not pull the monster's pack onto the player.
 	monster.social_alert_cooldown = maxf(monster.social_alert_cooldown, 5.0)
 	monster.set_meta("ai_user_killing_blow", actor.user_id)
