@@ -210,7 +210,7 @@ func costs_and_ranges() -> void:
 		check(not skills.cast(catalog.by_id[id(expected[0])]) and world.mp == full_mp and str(world.hud.message_label.text).contains(STONE), "%s: too few 정제석: %s" % [name, world.hud.message_label.text])
 		world.inventory[STONE] = expected[2]
 		if not check(skills.cast(catalog.by_id[id(expected[0])]), "%s is cast: %s" % [name, world.hud.message_label.text]): continue
-		check(world.mp == full_mp - expected[1] and int(world.inventory[STONE]) == 0 and is_equal_approx(float(world.skill_cooldowns[name]), expected[3] * world._skill_cooldown_factor()), "%s pays %d MP, %d 정제석 and waits %.1f s: %s" % [name, expected[1], expected[2], expected[3], world.skill_cooldowns.get(name)])
+		check(world.mp == full_mp - world.STAT_EFFECTS523.skill_mp(world, {"mp":expected[1]}) and int(world.inventory[STONE]) == 0 and is_equal_approx(float(world.skill_cooldowns[name]), expected[3] * world._skill_cooldown_factor()), "%s pays %d MP, %d 정제석 and waits %.1f s: %s" % [name, expected[1], expected[2], expected[3], world.skill_cooldowns.get(name)])
 		check(str(world.pending_attack.get("kind", "")) == "ranged" and world.pending_attack.get("original_skill", {}).get("id") == id(expected[0]), "%s is a shot at its target" % name)
 		var row: Dictionary = skill(expected[0]).source523_effect_row
 		check(int(row.get("EffectSpriteID", 0)) == {GUNNER.ICE:27693, GUNNER.MAGIC:16376, GUNNER.BREAK:16543}[expected[0]] and int(row.EffectExplosionSpriteID) == {GUNNER.ICE:27701, GUNNER.MAGIC:16456, GUNNER.BREAK:16456}[expected[0]], "%s flies and bursts with its original sprites: %s" % [name, row.get("ID")])
