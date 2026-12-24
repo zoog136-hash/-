@@ -53,6 +53,10 @@ func gear_changes() -> Dictionary:
 		"cursed in place":func() -> void:
 			for uid: String in world.item_instances: world.item_instances[uid]["bless_state"] = "cursed",
 		"a rolled replacement":func() -> void: world.item_invoke523.state.rolled[world.equipped_items.weapon.instance_id] = {"1":5},
+		"what is not worn, unannounced":func() -> void:
+			world.active_item_buffs["시험 민첩"] = {"remaining":60.0, "dexFlat":9, "melee_damage":3}
+			world.equipped_catalog["변신"] = {}
+			world.level = 60,
 		"a buff and a mark":func() -> void:
 			world.active_item_buffs["시험 힘"] = {"remaining":60.0, "strFlat":7}
 			world._invalidate_equipment_static(),
@@ -124,4 +128,64 @@ func behavior() -> void:
 	world._stat_memo_end()
 	world.item_invoke523.state.rolled = {}
 	ck(world._kept_worn_sums().is_empty() and world.worn_lists().is_empty() and world._worn_hold_depth == 0, "nothing is kept or read outside a scope")
+	alignment_stage()
 	target.queue_free()
+
+## The alignment stage's armour (alignment_buff523) is no part of the kept sums:
+## a stage crossed by a kill counts at once over unchanged gear, and gear changed
+## afterwards is added up right under the same stage.
+func alignment_stage() -> void:
+	var state: RefCounted = world.ai_users.state
+	restore(1)
+	world.level = 95
+	world.exp_need = 1 << 40
+	state.set_alignment("player", 480)
+	world._update_hud()
+	sums()
+	var made: Dictionary = world._worn_sums
+	var neutral: int = world._effective_ac()
+	var armour: int = world._effective_defense()
+	ck(not made.is_empty() and int(world.hud.character_state.get("ac", 999)) == neutral, "sums are kept and the neutral AC is shown")
+	var prey: Node = load("res://scenes/Monster.tscn").instantiate()
+	world.monsters_root.add_child(prey)
+	prey.setup({"name":"시험 먹이", "hp":1000, "lv":50, "atk":0, "def":0, "exp":1000}, world.player, world, null)
+	prey.set_physics_process(false)
+	prey.dead = true
+	world._on_monster_died(prey)
+	if is_instance_valid(prey): prey.queue_free()
+	ck(state.alignment("player") == 530 and world._effective_ac() == neutral - 1 and world._effective_defense() == armour + 1, "a kill into lawful 1 is one AC better at once: %d from %d" % [world._effective_ac(), neutral])
+	ck(int(world.hud.character_state.get("ac", 999)) == neutral - 1, "and it is shown at once: %s" % str(world.hud.character_state.get("ac")))
+	ck(sums() == anew(), "with the same sums as added up anew")
+	# Down again between two hits taken, without a publish (which reads the gear
+	# again): the kept sums stay the very same, the AC does not.
+	made = world._worn_sums
+	world._on_player_hit(target, 1, "melee")
+	state.set_alignment("player", -30000)
+	world._on_player_hit(target, 1, "melee")
+	ck(world._effective_ac() == neutral + 5 and sums() == anew() and is_same(world._worn_sums, made), "chaotic 3 is five AC worse over the same kept sums: %d" % world._effective_ac())
+	# The game's own take off and put on, on blessed gear. As in play every worn
+	# item is counted in the bag: a publish drops an item that is neither.
+	restore(1)
+	world.inventory = {}
+	var refs: Dictionary = {}
+	for slot: String in world.EQUIPMENT_SLOT_ORDER:
+		var worn: Dictionary = world.equipped_items[slot]
+		world.inventory[worn.name] = 1
+		var record: Dictionary = world.item_instances[worn.instance_id].record
+		if world.EQUIPMENT_BLESSING.is_blessed(world.item_instances[worn.instance_id], record) and world._equipment_slot_for_record(record) == slot and slot != "weapon": refs[slot] = "%s@@@%s" % [worn.name, worn.instance_id]
+	ck(refs.size() >= 2, "blessed gear to change: %s" % str(refs.keys()))
+	for value: int in [0, -30000]:
+		state.set_alignment("player", value)
+		world._update_hud()
+		sums()
+		var before: int = world._effective_ac()
+		for slot: String in refs: world._unequip_item_reference(refs[slot])
+		var bare: int = world._effective_ac()
+		ck(world.equipped_items.keys().all(func(slot: String) -> bool: return not refs.has(slot)) and bare == before + refs.size(), "at %d: %d blessed items off, AC %d from %d" % [value, refs.size(), bare, before])
+		ck(sums() == anew() and int(world.hud.character_state.get("ac", 999)) == bare, "at %d: and it is shown" % value)
+		state.set_alignment("player", value + 100 if value == 0 else 0)
+		ck(world._effective_ac() == bare - (0 if value == 0 else 5), "at %d: the stage is still exactly its own amount" % value)
+		state.set_alignment("player", value)
+		for slot: String in refs: world._equip_reference_in_slot(refs[slot], slot)
+		world._update_hud()
+		ck(world._effective_ac() == before and int(world.hud.character_state.get("ac", 999)) == before and sums() == anew(), "at %d: put on again, AC %d as before, shown %s" % [value, world._effective_ac(), str(world.hud.character_state.get("ac"))])

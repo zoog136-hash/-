@@ -26,6 +26,8 @@ var stackable = preload("res://scripts/skills/stackable_spell523.gd").new()
 const ITEM_OPTIONS = preload("res://scripts/item_options.gd")
 const ORIGINAL_PROCS = preload("res://scripts/skills/original_procs523.gd")
 var original_procs := ORIGINAL_PROCS.new()
+const ELF523 = preload("res://scripts/skills/elf_original523.gd")
+var elf523 := ELF523.new()
 var gunner := preload("res://scripts/skills/gunner_runtime523.gd").new()
 ## Points of the target's percent reduction the running original proc ignores.
 var hit_percent_ignore: float = 0.0
@@ -60,12 +62,15 @@ var equipment_links: Dictionary = {}
 var equipment_balance: Dictionary = {}
 var runtime_defaults: Dictionary = {}
 var summons: TwilightOriginalSummonService = Summons.new()
+var class_extras := preload("res://scripts/skills/class_extras523.gd").new()
 
 func configure(owner: Node) -> void:
 	world = owner
 	catalog = Catalog.new()
 	catalog.configure(owner)
 	ORIGINAL_PROCS.install(catalog)
+	ELF523.install(catalog)
+	elf523.configure(self)
 	var balances := Catalog.read_json("balance.json")
 	equipment_balance = balances.get("equipment", {})
 	runtime_defaults = balances.get("runtime_defaults", {})
@@ -78,6 +83,7 @@ func configure(owner: Node) -> void:
 	summons.configure(self)
 	local_runtime.configure(self)
 	estimated_nodes.configure(self)
+	class_extras.configure(self)
 	spell_move.configure(owner)
 	progression.configure(self)
 	stackable.configure(self)
@@ -85,6 +91,7 @@ func configure(owner: Node) -> void:
 	gunner.configure(self)
 
 func clear() -> void:
+	elf523.clear()
 	_urakan.clear()
 	_auto_area_targets.clear()
 	expire_spells.clear()
@@ -508,6 +515,7 @@ func _cast_impl(record: Dictionary, manual: bool, loading: bool, area_only: bool
 		# skill owners on their own dispatch path.
 		if ground_area and not manual and not _has_custom_cast_owner(resolved) and not _has_area_target(resolved): return false
 	var skill: Dictionary = resolved.duplicate(true)
+	elf523.prepare_cast(skill)
 	# TWILIGHT 근사 "스킬 대체": a learned passive's SpellTransformID replaces this cast.
 	var transform: Dictionary = catalog.approx_transform_for(str(skill.get("id","")))
 	if not transform.is_empty():
@@ -522,6 +530,7 @@ func _cast_impl(record: Dictionary, manual: bool, loading: bool, area_only: bool
 		skill["approx_transform"] = {"from_spell":int(transform.from_spell),"to_spell":int(transform.to_spell)}
 	# 보고서2 R1: original stackable (충전형) spells cast from their own charge store.
 	if stackable.handles(skill): return stackable.cast(record)
+	if manual: class_extras.charge(skill)
 	if progression.is_toggle(skill):return progression.toggle(skill)
 	if _has_custom_cast_owner(skill): return local_runtime.cast(skill, manual)
 	if skill.has("gunner523"):
@@ -740,7 +749,8 @@ func _commit_held_cast(skill: Dictionary, mode: String, target: TwilightMonster,
 				amount=int(dice.base)+int(world._spell_power_stat()*sp_scale)
 				for _die: int in range(clampi(int(dice.number),0,100)):
 					amount+=int((int(dice.sides)+1)/2.0) if bool(dice.average) else world.rng.randi_range(1,maxi(1,int(dice.sides)))
-			heal(skill, amount)
+			heal(skill, elf523.healing(amount))
+			elf523.after_heal(skill)
 			if bool(skill.get("show_recovery_buff",false)) and skill.get("stats",{}).is_empty():apply_buff(skill)
 			if bool(skill.get("stealth_after", false)): apply_buff(skill, true)
 		"cleanse":
@@ -785,6 +795,7 @@ func _commit_held_cast(skill: Dictionary, mode: String, target: TwilightMonster,
 		follow = follow.get("next", {})
 	_flush_approx_target_effects()
 	if mode not in ["attack","status","turn_undead"]: pose_cast(skill)
+	else: class_extras.on_cast(skill)
 	var native_material_only: bool = area_has_materials and spending.get("native_material_only", false)
 	var light_area_hud: bool = area and kept_buffs.is_empty() and not concealed_before \
 		and (not area_has_materials or native_material_only)
@@ -1286,6 +1297,7 @@ func _held_impact(skill: Dictionary, primary: TwilightMonster, expected_life: in
 			else:
 				_emit_fx(presentation_id(skill), "resist", target.combat_hit_position())
 				_emit_verified_source_effect(skill, "fail", target.combat_hit_position())
+				elf523.after_failed_status(skill, target)
 			continue
 		if skill.has("approx_child"):
 			# TWILIGHT 근사 active: the original spell (and its follow-ups) as damage/debuff.
@@ -2325,6 +2337,7 @@ func approx_cast_child(owner: String, child: Dictionary, target: TwilightMonster
 	var name: String = str(record.get("name", owner))
 	if bool(child.get("dash", false)) and str(child.get("effect","")) != "dash": _approx_dash(target)
 	match str(child.get("effect","")):
+		"weapon_hit": class_extras.weapon_hit(record, child, target)
 		"damage":
 			# A self-cast child chain (approx_self_child) has no target to hit.
 			# Original SpellAttackMultiple (player_skills523 child "hits"): each
@@ -2360,6 +2373,7 @@ func approx_cast_child(owner: String, child: Dictionary, target: TwilightMonster
 					# (쉐도우 블라인드, 임페리얼 오더 ... showed nothing: user
 					# report 2026-12-07). Without either nothing is drawn.
 					_approx_target_effect(record, "success", target)
+					class_extras.on_debuff(child, target)
 				return
 			if not is_instance_valid(target) or world.rng.randf() >= clampf(float(child.get("hit_chance",1)), 0, 1): return
 			status.set_modifiers(target, "approx523:" + owner, world.rng.randf_range(float(span[0]), float(span[1])), child.get("modifiers",{}))
