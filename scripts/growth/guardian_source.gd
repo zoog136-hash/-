@@ -1,6 +1,7 @@
 extends RefCounted
 ## Cumulative 523 projection. Raw source identities and execution capabilities stay separate.
 const DATA = "res://data/growth/guardian_source523.json"
+const REFUSAL = preload("res://scripts/ui/use_refusal_text.gd")
 const DEFINITIONS = preload("res://scripts/resources/current523_definition_rows.gd")
 const RAW_TABLES = ["SkillTreeCategory","SkillTreeSlot","SkillTreeSlotReward","SkillTreeSlotPrerequisite",
 	"SkillTreeSlotEnchant","Bonus","BonusType","Unit","UIUnit","SpecialResistanceType","SpellTag",
@@ -89,7 +90,7 @@ func has_node(id: String) -> bool:
 
 func availability(row: Dictionary) -> String:
 	if int(row.get("server_limit_set_id",0)) != 0:
-		return "서버별 제공 조건 확인 중 · 개방 보류"
+		return REFUSAL.original(["UIErrorTextData_Korean",16572,"지금은 이용할 수 없습니다."])
 	return ""
 
 func effects(id: String, level: int) -> Dictionary:

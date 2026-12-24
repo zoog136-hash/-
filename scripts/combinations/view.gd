@@ -1,5 +1,14 @@
 extends VBoxContainer
 const UI=preload("res://scripts/ui/renewal_theme.gd")
+const BuildFlags=preload("res://scripts/boot/build_flags.gd")
+const Texts=preload("res://scripts/ui/use_refusal_text.gd")
+## UITextData_Korean: the original words of the combination screen.
+const T_CONDITION=["UITextData_Korean",49144,"{0} 조합 조건"]
+const T_APPLY=["UITextData_Korean",49394,"조합 적용"]
+const T_APPLIED=["UITextData_Korean",49404,"조합 적용 중"]
+const T_ASK=["UITextData_Korean",49324,"{0} 조합을 적용 하시겠습니까?"]
+const T_DONE=["UITextData_Korean",49334,"{0} 조합 효과가 적용됩니다."]
+const T_RELEASED=["UITextData_Korean",49344,"{0} 조합 효과가 해제되었습니다."]
 var hud: Node
 var runtime: RefCounted
 var entries: ItemList
@@ -7,6 +16,10 @@ var detail: Label
 var status: Label
 var apply_button: Button
 var release_button: Button
+## The kind of each condition: one name can be both a 변신 and a 마법인형.
+const KIND_NAMES={14:"변신 ",4:"마법인형 "}
+## application_type:target of an effect (combinations/effects.gd STATUS, ELEMENTS).
+const TARGET_NAMES={"2:6":"스턴","2:7":"홀드","2:8":"공포","3:1":"불","3:2":"물","3:3":"바람","3:4":"땅"}
 var chosen: int=0
 var _snapshot: Array=[]
 var _refresh_elapsed: float=0
@@ -28,61 +41,69 @@ func configure(controller: Node) -> void:
 	hud=controller;runtime=hud.get_parent().combinations
 	name="CombinationSelectionView";size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	add_theme_constant_override("separation",8)
-	var help: Label=UI.label("영구 보유 변신·인형과 인벤토리 장비로 한 조합을 선택합니다. 강화는 요구값 이상이며 카드·장비를 소모하지 않습니다.",13,UI.MUTED)
+	var help: Label=UI.label("가지고 있는 변신·마법인형 카드와 장비로 조합 효과를 얻습니다. 카드와 장비는 소모되지 않습니다.",13,UI.MUTED)
 	help.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART;add_child(help)
-	var install: Button=_touch_button("최신523 원본 자료 설치",_choose_source,Vector2(0,44));install.name="CombinationInstallSource";add_child(install)
+	# The combinations are read from the installed pack; choosing a file by
+	# hand is a developer tool.
+	if BuildFlags.developer_ui():
+		var install: Button=_touch_button("최신523 원본 자료 설치",_choose_source,Vector2(0,44));install.name="CombinationInstallSource";add_child(install)
 	status=UI.label("",13,UI.GOLD);status.name="CombinationStatus";status.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART;add_child(status)
 	entries=preload("res://scripts/ui/native_touch_list.gd").new();entries.name="CombinationList"
 	entries.custom_minimum_size=Vector2(240,184);entries.size_flags_horizontal=Control.SIZE_EXPAND_FILL;entries.add_theme_constant_override("v_separation",28)
 	entries.item_selected.connect(_select);add_child(entries)
 	detail=UI.label("",13);detail.name="CombinationRequirements";detail.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART;add_child(detail)
 	var actions:=HBoxContainer.new();add_child(actions)
-	apply_button=_touch_button("선택 적용",_confirm_selection,Vector2(140,44));apply_button.name="CombinationApply";actions.add_child(apply_button)
+	apply_button=_touch_button(Texts.original(T_APPLY),_confirm_selection,Vector2(140,44));apply_button.name="CombinationApply";actions.add_child(apply_button)
 	release_button=_touch_button("조합 해제",_confirm_release,Vector2(140,44));release_button.name="CombinationRelease";actions.add_child(release_button)
 	refresh()
 func refresh() -> void:
 	_snapshot=runtime.snapshot();entries.clear()
-	status.text=runtime.problem if not runtime.problem.is_empty() else "선택은 하나만 적용됩니다. 기본 수수료 0 아데나는 TWILIGHT 설정입니다."
-	if runtime.save_blocked:status.text="조합 저장 보호 중 · 원본 저장을 보존합니다."
+	status.text="한 번에 한 조합만 적용됩니다."
+	if not runtime.problem.is_empty():status.text=runtime.problem if BuildFlags.developer_ui() else Texts.IDENTITY.unavailable()
+	if runtime.save_blocked:status.text="조합 기록을 확인할 수 없어 지금은 바꿀 수 없습니다."
 	var selected_index: int=-1
 	for row: Dictionary in _snapshot:
-		var text: String=str(row.name)+(" · 적용 중" if row.active else " · 선택됨 / 조건 미충족" if row.selected else " · 선택 가능" if row.status.ok else " · 미충족")
+		var text: String=str(row.name)+(" · 적용 중" if row.active else " · 적용 대기 (조건 부족)" if row.selected else " · 적용 가능" if row.status.ok else " · 조건 부족")
 		var index: int=entries.add_item(text);entries.set_item_metadata(index,int(row.id))
 		if int(row.id)==chosen:selected_index=index
 	if selected_index<0 and not _snapshot.is_empty():selected_index=0
 	if selected_index>=0:entries.select(selected_index);_select(selected_index)
-	else:detail.text="원본 자료 설치 후 조합 목록을 확인할 수 있습니다.";apply_button.disabled=true
+	else:detail.text="원본 자료 설치 후 조합 목록을 확인할 수 있습니다." if BuildFlags.developer_ui() else "";apply_button.disabled=true
 	release_button.disabled=int(runtime.progress.selected_id)==0 or runtime.save_blocked
 func _select(index: int) -> void:
 	if index<0 or index>=_snapshot.size():return
 	var row: Dictionary=_snapshot[index];chosen=int(row.id)
-	var lines: PackedStringArray=[str(row.name)]
+	var lines: PackedStringArray=[Texts.original(T_CONDITION).replace("{0}",str(row.name))]
 	for slot_index: int in range(row.slots.size()):
 		var slot: Dictionary=row.slots[slot_index];var state: Dictionary=row.status.get("slots",[])[slot_index] if row.status.has("slots") else {}
 		var alternatives: PackedStringArray=[]
-		for req: Dictionary in slot.candidates:alternatives.append(str(req.name)+(" +"+str(int(req.min_enchant))+" 이상" if int(req.kind)==24 else " 영구 보유"))
-		lines.append(("✓ " if bool(state.get("ok",false)) else "· ")+" 또는 ".join(alternatives))
-	lines.append("선택 효과")
+		for req: Dictionary in slot.candidates:alternatives.append(str(KIND_NAMES.get(int(req.kind),""))+str(req.name)+(" +"+str(int(req.min_enchant))+" 이상" if int(req.kind)==24 else " 영구 보유"))
+		lines.append(("[보유] " if bool(state.get("ok",false)) else "[부족] ")+" 또는 ".join(alternatives))
+	lines.append("효과")
 	for effect: Dictionary in row.effects:
-		var label: String=str(effect.label)+" "+str(effect.value)
+		var label: String=str(effect.label)+" +"+String.num(float(effect.value),2).trim_suffix(".0")
 		if effect.unit in ["Percentage","ValuePercent"]:label+="%"
-		if int(effect.target)>0:label+=" · 적용 대상 "+str(int(effect.target))
+		var target_name: String=str(TARGET_NAMES.get("%d:%d" % [int(effect.get("application_type",0)),int(effect.target)],"")) if int(effect.target)>0 else ""
+		if not target_name.is_empty():label=target_name+" "+label
 		lines.append(label)
-	if not row.status.ok:lines.append(str(row.status.get("error","조건 확인 필요")))
+	if not row.status.ok:lines.append(str(row.status.get("reason",row.status.get("error","조건이 부족합니다."))))
 	var fee: int=int(runtime.policy.get("selection_fee_adena",0))
-	lines.append("선택 비용: "+UI.number_text(fee)+" 아데나 · 카드·장비 소모 없음")
+	if fee>0:lines.append("비용: "+UI.number_text(fee)+" 아데나")
 	detail.text="\n".join(lines)
+	apply_button.text=Texts.original(T_APPLIED if bool(row.active) else T_APPLY)
 	apply_button.disabled=not bool(row.status.ok) or bool(row.selected) or runtime.save_blocked
 func _confirm_selection() -> void:_confirm(chosen)
 func _confirm_release() -> void:_confirm(0)
 func _confirm(id: int) -> void:
 	var quote: Dictionary=runtime.quote(id)
 	if not quote.ok:status.text=str(quote.error);return
-	var label: String="조합 해제" if id==0 else str(runtime.rows[id].name)
-	var dialog: Control=hud.confirm_source_action(label,"선택 비용 "+UI.number_text(int(quote.fee))+" 아데나\n카드와 장비는 소모하지 않습니다. 기존 조합 효과는 교체됩니다.","해제" if id==0 else "적용",func(_count: int) -> void:
+	var shown: String=str(runtime.rows.get(id if id!=0 else int(runtime.progress.selected_id),{}).get("name",""))
+	var label: String="조합 해제" if id==0 else Texts.original(T_APPLY)
+	var question: String=("%s 조합을 해제 하시겠습니까?" % shown) if id==0 else Texts.original(T_ASK).replace("{0}",shown)
+	var dialog: Control=hud.confirm_source_action(label,question+("\n비용: "+UI.number_text(int(quote.fee))+" 아데나" if int(quote.fee)>0 else ""),"해제" if id==0 else "적용",func(_count: int) -> void:
 		var result: Dictionary=runtime.request_selection(id,int(quote.revision),str(Time.get_ticks_usec())+":"+str(int(quote.revision)),quote.signature)
 		if not is_instance_valid(self):return
-		refresh();status.text="조합 선택을 저장했습니다." if result.ok else str(result.error)
+		refresh();status.text=Texts.original(T_RELEASED if id==0 else T_DONE).replace("{0}",shown) if result.ok else str(result.error)
 		if hud.has_method("show_message"):hud.show_message(status.text))
 	if dialog==null:return
 	# The source box owns its two input rectangles. Only legacy Buttons
