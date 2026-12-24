@@ -21,10 +21,11 @@ var busy: bool = false
 ## an earlier version have no such field: they keep selling what they sold.
 const CONFIRMED: String = "sell_confirmed"
 const UNCONFIRMED: String = "자동 판매 확인 전이라 판매하지 않습니다"
-## The question was already shown in town for this character.
+## [save path, character ID]: the question was already shown in town. The
+## characters of one account share one save file; one without an account has "".
 static var _asked: Dictionary = {}
 var _next_ask_ms: int = 0
-var _character: String = ""
+var _save_path: String = ""
 
 func _init() -> void:
 	equipment_categories.configure(self)
@@ -85,7 +86,7 @@ func restore(raw: Variant) -> void:
 	for mode: String in ["deposit", "sell"]:
 		if not state.has(mode): state[mode] = []
 		for rule: Dictionary in state[mode]: rule["keep"] = int(rule.get("keep",0))
-	_character = ""
+	_save_path = ""
 	maintenance.on_restore()
 
 static func _canonical(value: Variant) -> Variant:
@@ -211,8 +212,12 @@ func confirm_sale(rules: Array) -> Dictionary:
 func ask_in_town() -> void:
 	if sale_confirmed() or Time.get_ticks_msec() < _next_ask_ms or not world.has_method("save_path"): return
 	_next_ask_ms = Time.get_ticks_msec()+1000
-	if _character.is_empty(): _character = world.save_path() # Waits for a running save: once.
-	if not _asked.has(_character) and load("res://scripts/ui/auto_sale_question.gd").ask_in_town(world): _asked[_character] = true
+	var character: Array = asked_key()
+	if not _asked.has(character) and load("res://scripts/ui/auto_sale_question.gd").ask_in_town(world): _asked[character] = true
+
+func asked_key() -> Array:
+	if _save_path.is_empty(): _save_path = world.save_path() # Waits for a running save: once.
+	return [_save_path,str(preload("res://scripts/characters/account_store.gd").session.get("id",""))]
 
 func clear(mode: String) -> Dictionary:
 	if busy or mode not in ["deposit", "sell"]: return {"ok":false}

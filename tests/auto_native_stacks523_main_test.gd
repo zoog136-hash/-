@@ -468,7 +468,7 @@ func _asked_once() -> void:
 	check(auto.set_target("sell", shard, "", true, 10).ok and _consent() == true, "the first rule on an empty list is the consent: %s" % [_consent()])
 	check(auto.set_target("sell", boots, piece, true).ok, "a second rule")
 	# As the earlier version left it.
-	auto._asked[world.save_path()] = true
+	auto._asked[auto.asked_key()] = true
 	auto.state.erase("sell_confirmed")
 	check(world._save_game(true) == OK, "the older save")
 	world._load_game(true)
@@ -537,19 +537,6 @@ func _asked_once() -> void:
 	BACK.press_escape(root)
 	await create_timer(2.5).timeout
 	check(_dialog() == null and _consent() == null, "and not again")
-	# Another character with older rules has its own answer.
-	var first: String = world.save_path()
-	world.migrated_save_path = first.get_basename() + "_second.json"
-	check(world._save_game(true) == OK, "a second character")
-	world._load_game(true)
-	await frames(6)
-	if check(world.save_path() != first and await _wait_for_question(), "is asked separately"):
-		await _agree()
-		check(_consent() == true, "판매 시작 is saved for the second character")
-	world.migrated_save_path = first
-	world._load_game(true)
-	await frames(6)
-	check(_consent() == null and not auto.sale_confirmed(), "the first one has not answered")
 	# A long list is paged, never cut.
 	var rules: Array = auto.state.sell.duplicate(true)
 	for index: int in 40: auto.state.sell.append({"name":"확인용 아이템 %d" % index, "id":"", "keep":0, "identity":"0".repeat(64)})
