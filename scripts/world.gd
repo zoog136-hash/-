@@ -307,6 +307,7 @@ const PATCH523_EQUIPMENT_COMBAT = preload("res://scripts/crafting/patch523_equip
 const PATCH523_ACCESSORY_INVOKES = preload("res://scripts/crafting/patch523_accessory_rank_invokes.gd")
 const CONSUMABLE_SERVICE = preload("res://scripts/consumable_service.gd")
 const AIN_SERVICE = preload("res://scripts/ainhasad_service.gd")
+const ZERO_BLESSING_DROP = preload("res://scripts/loot/zero_blessing_drop523.gd")
 const SOURCE_ITEM_EFFECTS = preload("res://scripts/loot/source523_item_effects.gd")
 const AIN_OPTION_RULES = preload("res://scripts/ainhasad_option_rules.gd")
 const EXP_PROGRESSION = preload("res://scripts/experience_progression.gd")
@@ -5723,13 +5724,14 @@ func _roll_drop(monster: TwilightMonster, can_drop_tradeable_equipment: bool = t
 	if not batch_id.is_empty(): hud.show_message("아이템이 바닥에 떨어졌습니다")
 
 
-## Empty Einasad gauge (stage 0, EinasadBenefit GetItem "거래 불가 장비 획득
-## 가능"): a rolled entry still drops unless it is tradable equipment. The
-## original ItemClass IsTradable/IsPersonalTradable decides, never the name
-## (before 2026-12-10 only names containing "각인" were kept).
+## Empty Einasad gauge (stage 0): a rolled entry still drops when its original
+## ItemClass.EinasadLevel is 0 or a quest needs it (zero_blessing_drop523).
+## An entry with no original row to read (no ID, or no pack) keeps the earlier
+## rule: everything but equipment.
 func _drops_without_blessing(entry: Dictionary) -> bool:
-	if _equipment_slot_base(_find_catalog_item_record(str(entry.get("item_name", "")))) == "": return true
-	return AIN_SERVICE.untradable_equipment_id(_drop_entry_item_class_id(entry))
+	var item_class_id: int = _drop_entry_item_class_id(entry)
+	if ZERO_BLESSING_DROP.readable(item_class_id): return ZERO_BLESSING_DROP.drops(item_class_id)
+	return _equipment_slot_base(_find_catalog_item_record(str(entry.get("item_name", "")))) == ""
 
 ## The original ItemClass ID of a rolled drop entry: its drop proof, else the
 ## native record's own ID; -1 when the entry names none.
