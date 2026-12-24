@@ -230,7 +230,9 @@ func _texts() -> void:
 	check(WINDOW.result_text("success")=="강화에 성공하였습니다." and WINDOW.result_text("destroy")=="강화에 실패하여 장비가 증발했습니다." and WINDOW.result_text("decrease")=="강화에 실패하여 강화 수치가 감소했습니다.","the client's result sentences")
 	var entry: Dictionary={"name":"장검 · 원본#1","level":6,"success_chance":33.3333,"destroy_chance":66.6667,"gain_text":"+1"}
 	check(WINDOW.probability_text(entry,false)=="장검\n+6 → +7 강화 성공 확률은 33.3333% 입니다.\n강화에 실패할 경우 아이템이 소실됩니다.","강화 확률: "+WINDOW.probability_text(entry,false))
-	check(WINDOW.probability_text(entry.merged({"destroy_chance":10.0,"gain_text":"+1 / +2 / +3"},true),false).contains("+6 → +7~9 ") and WINDOW.probability_text(entry.merged({"destroy_chance":10.0},true),false).ends_with("소실될 수 있습니다."),"blessed gains and a partial loss")
+	check(WINDOW.probability_text(entry.merged({"destroy_chance":10.0,"no_change_chance":56.6667,"gain_text":"+1 / +2 / +3"},true),false).contains("+6 → +7~9 ") and WINDOW.probability_text(entry.merged({"destroy_chance":10.0,"no_change_chance":56.6667},true),false).ends_with("소실될 수 있습니다."),"blessed gains and a partial loss")
+	var lowering: Dictionary={"name":"장검","level":7,"success_chance":2.0,"no_change_chance":78.0,"decrease_chance":20.0,"gain_text":"+1"}
+	check(WINDOW.probability_text(lowering,false).ends_with("수치가 하락 될 수 있습니다.") and WINDOW.probability_text(lowering.merged({"decrease_chance":0.0,"no_change_chance":98.0},true),false).ends_with("소실되지 않습니다."),"a possible fall and a harmless failure are told: "+WINDOW.probability_text(lowering,false))
 	check(WINDOW.probability_text({"name":"장검","level":5,"success_chance":0.0,"decrease_chance":100.0,"gain_text":"-1"},false)=="장검\n+5 → +4 강화 성공 확률은 100% 입니다.","a cursed scroll lowers")
 	check(WINDOW.probability_text({"success_chance":50.0},true)=="축복 부여 성공 확률은 50%입니다.\n축복 부여에 실패해도 아이템은 소실되지 않습니다.","축복 부여 확률")
 	check(WINDOW.probability_text({"elemental":true,"success_chance":30.0},false)=="속성 강화 성공 확률은 30%입니다.","속성 강화 확률")

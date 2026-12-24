@@ -1484,10 +1484,15 @@ static func probability_text(entry: Dictionary, blessing: bool) -> String:
 	# A cursed scroll only lowers: its roll is the decrease.
 	var chance: float=success if int(gains[0])>=0 else float(entry.get("decrease_chance",0.0))
 	var text: String=_sentence(31263,"{0}\n+{1} → +{2} 강화 성공 확률은 {3} 입니다.",[str(entry.get("name","")).get_slice(" · 원본#",0),str(level),to,_percent(chance)])
-	var lost: float=float(entry.get("destroy_chance",0.0))
-	if lost<=0.0:return text
-	if is_equal_approx(lost+success,100.0):return text+"\n"+_sentence(52072,"강화에 실패할 경우 아이템이 소실됩니다.")
-	return text+"\n"+_sentence(49934,"강화에 실패할 경우 소실될 수 있습니다.")
+	if int(gains[0])<0 or success>=100.0:return text
+	var lost: bool=float(entry.get("destroy_chance",0.0))>0.0
+	var lowered: bool=float(entry.get("decrease_chance",0.0))>0.0
+	var kept: bool=float(entry.get("no_change_chance",0.0))>0.0
+	var fail: Array=[49964,"강화에 실패해도 아이템은 소실되지 않습니다."]
+	if lost and lowered:fail=[52112,"강화에 실패할 경우 아이템이 소실되거나\n수치가 하락 될 수 있습니다."] if kept else [52102,"강화에 실패할 경우 아이템이 소실되거나\n수치가 하락됩니다."]
+	elif lost:fail=[49934,"강화에 실패할 경우 소실될 수 있습니다."] if kept else [52072,"강화에 실패할 경우 아이템이 소실됩니다."]
+	elif lowered:fail=[52082,"강화 실패 시 아이템은 소실되지 않으나,\n수치가 하락 될 수 있습니다."] if kept else [52092,"강화 실패 시 수치가 하락됩니다."]
+	return text+"\n"+_sentence(fail[0],fail[1])
 
 static func _percent(value: float) -> String:
 	return String.num(value,4).trim_suffix(".0")+"%"
@@ -1854,10 +1859,13 @@ func _roll_round(token: int) -> void:
 	if not is_open():
 		_end_series(true)
 		return
+	# The last round's lines wait for the 강화 결과 screen, the others not.
+	_telling=true
 	_series.round_once()
 	if not _series.pending():
 		_end_series()
 		return
+	_telling=false
 	_candidates=_series.candidates().filter(func(row: Dictionary) -> bool: return _bag_target.is_empty() or row.get("target_id","")==_bag_target)
 	# 일괄 사용 may be on another stack by now.
 	_scroll=str(_series.scroll)
@@ -1879,9 +1887,11 @@ func _end_series(closing: bool=false) -> void:
 	_run={}
 	_token+=1
 	if _gauge!=null:_gauge.kill()
+	_telling=not closing
 	var outcome: Dictionary=series.finish(series.CANCELLED if cancelled else "",not closing)
 	if closing:last_series=outcome
 	else:_series_ended(run,outcome)
+	_telling=false
 
 func _series_ended(run: Dictionary, outcome: Dictionary) -> void:
 	last_series=outcome
@@ -1928,16 +1938,21 @@ func _multi_title() -> String:
 ## shows the client's own line for that.
 func _multi_messages(hud: Node, before: Array, goal_level: int, stop: String) -> void:
 	if not hud.has_method("append_log"):return
+	var log: Callable=func(line: String) -> void:_after_reveal(hud,Callable(hud,"append_log").bind(line))
 	for entry: Dictionary in before:
 		var id: String=str(entry.get("target_id",""))
 		var level: int=_level_now(hud,id)
 		if level>=goal_level and int(entry.get("level",0))<goal_level:
 			var word: String="+%d %s" % [level,ITEM_IDENTITY.plain_text(str(entry.get("name","")).get_slice(" · 원본#",0))]
-			hud.call("append_log",ITEM_IDENTITY.particles(multi_text(MULTI_ACQUIRED).replace("%param%",word),word))
-	if stop=="adena" and hud.has_method("show_message"):hud.call("show_message",multi_text(MULTI_NO_ADENA))
+			log.call(ITEM_IDENTITY.particles(multi_text(MULTI_ACQUIRED).replace("%param%",word),word))
+	if stop=="adena" and hud.has_method("show_message"):_after_reveal(hud,Callable(hud,"show_message").bind(multi_text(MULTI_NO_ADENA)))
 	if stop in ["scroll","adena"]:
-		hud.call("append_log",multi_text(MULTI_HALTED))
-		if stop=="scroll" and hud.has_method("show_message"):hud.call("show_message",multi_text(MULTI_HALTED))
+		log.call(multi_text(MULTI_HALTED))
+		if stop=="scroll" and hud.has_method("show_message"):_after_reveal(hud,Callable(hud,"show_message").bind(multi_text(MULTI_HALTED)))
+
+static func _after_reveal(hud: Node, tell: Callable) -> void:
+	if hud.has_method("after_enhancement_reveal"):hud.call("after_enhancement_reveal",tell)
+	else:tell.call()
 
 ## Drops picked targets that left the candidate list (sold, destroyed).
 func _prune_picked() -> void:
@@ -2020,11 +2035,15 @@ func result_screen() -> RefCounted:
 func is_presenting() -> bool:
 	return not _presentation.is_empty() and is_open()
 
+## A 다중 강화 round or its end is being worked out: what comes next is not
+## on screen yet.
+var _telling: bool=false
+
 ## A committed outcome the player has not seen yet: the streak runs, a banner
 ## waits for it, or the 강화 결과 screen still asks for a touch.
 func revealing() -> bool:
 	if not is_open():return false
-	return _presentation.get("beam",false) or not _banner_next.is_empty() or (_screen!=null and _screen.is_waiting())
+	return _telling or _presentation.get("beam",false) or not _banner_next.is_empty() or (_screen!=null and _screen.is_waiting())
 
 ## The committed result `result` (success / maintain / decrease / destroy)
 ## of a roll from +from_level to +to_level, shown by the window's own

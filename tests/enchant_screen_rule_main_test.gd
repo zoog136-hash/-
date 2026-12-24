@@ -210,11 +210,19 @@ func multi_page() -> void:
 		check(window.picked().size()>=1,"다중 picks at +%d" % step[0])
 		window._set_goal(step[1])
 		lucky=_seed(1.0)
+		await frames(3)
+		var logged: int=world.hud.log_history.size()
+		world.hud.message_label.text=""
 		window._multi_requested()
 		hold()
 		while window.running():roll(lucky)
 		await frames()
 		check(screen.is_open()==step[2],"다중 +%d: %s" % [step[0],"one full screen at the end" if step[2] else "no full screen"])
+		if step[2]:
+			check(world.hud.log_history.size()==logged and world.hud.message_label.text.is_empty(),"다중: nothing tells the end before the touch: %s %s" % [world.hud.log_history.slice(logged),world.hud.message_label.text])
+			screen.advance_or_dismiss()
+			await frames(3)
+			check(world.hud.log_history.slice(logged).any(func(line: String) -> bool:return line.contains("목표 달성")) and world.hud.message_label.text.contains("목표 달성"),"다중: then the total is told")
 		if not step[2]:check(window.banner_text().begins_with("다중 강화 완료 · 목표 달성"),"the banner counts the goals: "+window.banner_text())
 		await create_timer(0.6).timeout
 		await shot("22" if not step[2] else "23")
