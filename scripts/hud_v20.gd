@@ -24,7 +24,7 @@ var _potion_long_pressed: bool = false
 var _potion_press_serial: int = 0
 var _v20_potion_item_class: int = 0
 var _v20_potion_icon_shown: int = -1
-var hud_potion_choice: PopupPanel
+var hud_potion_choice: Control
 var _v20_potion_icon_revision: int = -1
 var v20_leaf_count: Label
 var v20_leaf_button: Button
@@ -1028,6 +1028,8 @@ func set_quick_items(inventory: Dictionary) -> void:
 		var record: Dictionary = get_parent().call("_find_catalog_item_record", chosen) if not chosen.is_empty() else {}
 		_v20_potion_item_class = int(record.get("source_item_class_id", 0)) if not record.is_empty() else 0
 	_bind_v20_potion_icon()
+	var original: Variant = get("original_main_ui_controller")
+	if is_instance_valid(original) and original.has_method("refresh_potion_slot"): original.refresh_potion_slot()
 	for item_name: String in v20_quick_item_buttons:
 		var button: Button = v20_quick_item_buttons[item_name] as Button
 		if button != null:
@@ -1039,39 +1041,12 @@ func set_quick_items(inventory: Dictionary) -> void:
 func open_hud_potion_choice() -> void:
 	var host: Node = get_parent()
 	if host == null or not host.has_method("hud_potion_candidates"): return
-	if is_instance_valid(hud_potion_choice): hud_potion_choice.queue_free()
+	if is_instance_valid(hud_potion_choice): hud_potion_choice.dismiss()
 	var rows: Array = host.call("hud_potion_candidates")
 	if rows.is_empty():
 		show_message("보유한 체력 회복 물약이 없습니다")
 		return
-	var popup := PopupPanel.new()
-	popup.name = "HudPotionChoice"
-	var box := VBoxContainer.new()
-	popup.add_child(box)
-	var title := Label.new()
-	title.text = "물약 선택"
-	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	box.add_child(title)
-	var chosen: String = str(host.call("hud_potion_name"))
-	for row: Dictionary in rows:
-		var button := Button.new()
-		var display: String = preload("res://scripts/ui/source523_item_identity.gd").screen_text(str(row.name))
-		button.text = "%s ×%d%s" % [display, int(row.count), "  ✓" if row.name == chosen else ""]
-		button.custom_minimum_size = Vector2(320, 44)
-		button.disabled = not str(row.reason).is_empty()
-		if button.disabled: button.tooltip_text = str(row.reason)
-		var item_name: String = str(row.name)
-		button.pressed.connect(func() -> void:
-			if bool(host.call("select_hud_potion", item_name)): popup.hide()
-			)
-		box.add_child(button)
-		if button.disabled:
-			var why := Label.new()
-			why.text = str(row.reason)
-			why.add_theme_font_size_override("font_size", 12)
-			why.add_theme_color_override("font_color", Color(0.6, 0.6, 0.6))
-			box.add_child(why)
-	popup.popup_hide.connect(func() -> void: popup.queue_free())
-	hud_potion_choice = popup
-	add_child(popup)
-	popup.popup_centered()
+	hud_potion_choice = preload("res://scripts/ui/hud_potion_choice.gd").new()
+	$Root.add_child(hud_potion_choice)
+	hud_potion_choice.open(host, rows, str(host.call("hud_potion_name")))
+	hud_potion_choice.place(v20_potion_button.get_rect())
