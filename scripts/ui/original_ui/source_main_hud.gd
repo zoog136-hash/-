@@ -349,7 +349,8 @@ func _input(event: InputEvent) -> void:
 		return
 	# The reward selector is modal even when the bag remains visible behind
 	# it. Route its rows, Cancel, and Confirm before the normal bag/chrome.
-	if feature_window_is_open("reward_select"):
+	# Its own quantity keypad (직접입력) lies over it and takes the touches below.
+	if feature_window_is_open("reward_select") and not drop_confirm_is_open():
 		var reward_buttons: Array=[]
 		var chooser: RefCounted=feature_window("reward_select")
 		if item_tooltip_is_open() and _item_tooltip.blocks_point(event.position):
@@ -1842,9 +1843,9 @@ func feature_window_available(key: String) -> bool:
 func feature_window(key: String) -> RefCounted:
 	return _feature_windows.get(key)
 
-## The windows that open the 합성 확률 popup over themselves; the 던전 window's
-## 오림 hero popup is modal the same way.
-const PROBABILITY_OWNERS: Array[String]=["skill_cards","card_fusion"]
+## The windows that open their original 확률 popup over themselves; the 던전
+## window's 오림 hero popup and the 작위 result letter are modal the same way.
+const PROBABILITY_OWNERS: Array[String]=["skill_cards","card_fusion","emblems","titles"]
 
 func _probability_owner() -> RefCounted:
 	for key: String in PROBABILITY_OWNERS:

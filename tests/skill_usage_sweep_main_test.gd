@@ -7,11 +7,15 @@ extends SceneTree
 ## Sweep: every learned active skill of the class (also the ones the original
 ## shares with other classes) registers, and its quick slot press either casts
 ## (MP / HP / cooldown / motion / buff / toggle / summon) or says why.
+## A cast that strikes nothing by itself moves the body as its original
+## SpellClass.CastingMotionType says: a weapon swing only for Attack (user
+## report 2026-12-24 "버프류 주문서류 사용할때마다 왜 공격모션이 나오지?").
 ## Effect samples per type: damage, buff, heal; passives change stats.
 ## Everything written under user:// is put back at the end.
 const QA := preload("res://tests/qa_class_selection.gd")
 const MONSTER := preload("res://scenes/Monster.tscn")
 const RULES := preload("res://scripts/skill_rules.gd")
+const SOURCE := preload("res://scripts/resources/current523_definition_rows.gd")
 var checks: int = 0
 var failures: Array[String] = []
 var metrics: Dictionary = {}
@@ -129,8 +133,9 @@ func cast(record: Dictionary) -> Dictionary:
 	world.hud._close_workspace()
 	world._update_hud()
 	await frames(1)
+	var swings: int = world.player.motion.sequence
 	await tap(center(slot_control()))
-	var result := {"pending":not world.pending_attack.is_empty(),"cooldown":float(world.skill_cooldowns.get(str(record.name),0)),
+	var result := {"swung":world.player.motion.sequence > swings,"pending":not world.pending_attack.is_empty(),"cooldown":float(world.skill_cooldowns.get(str(record.name),0)),
 		"mp":int(before.mp)-world.mp,"msg":str(world.hud.message_label.text)}
 	if result.pending:
 		var id: int = int(world.pending_attack.get("id",-1))
@@ -202,6 +207,24 @@ func ui_samples() -> void:
 	var result: Dictionary = await cast(stun)
 	check(result.cast, "quick slot touch casts 쇼크 스턴 " + str(result))
 
+## A buff and the normal attack share the body: a buff waits while a hit is
+## pending, and once cast it holds back neither the next attack nor its interval.
+func buff_beside_attack() -> void:
+	world.skill_cooldowns.clear(); world.skill_global_cooldown = 0
+	world.active_skill_buffs.clear(); world.mp = world._effective_max_mp()
+	var target = spawn(Vector2(world.tile_size*0.3,0))
+	world.player.cancel_attack(); world.pending_attack.clear()
+	check(world._queue_player_attack(target,"melee",func() -> void: pass,0.6,true), "a normal attack starts")
+	world.auto_attack_timer = 0.6
+	var id: int = int(world.pending_attack.get("id",-1))
+	check(not world._cast_job_skill("실드",false) and world.player.motion.sequence == id and int(world.pending_attack.get("id",-1)) == id, "실드 waits for its hit")
+	world.pending_attack.clear(); world.player.cancel_attack()
+	check(world._cast_job_skill("실드",false) and world.active_skill_buffs.has("실드"), "실드 is cast between attacks")
+	check(not world.player.motion.active and is_equal_approx(world.auto_attack_timer,0.6), "without a swing or a change of the attack interval")
+	check(world._queue_player_attack(target,"melee",func() -> void: pass,0.6,true) and world.player.motion.sequence == id + 1, "the next attack starts at once")
+	world.pending_attack.clear(); world.player.cancel_attack(); target.free()
+	world.auto_attack_timer = 0.0; world.active_skill_buffs.clear()
+
 var weapon_by_type: Dictionary = {}
 ## A skill with a weapon rule gets one of the catalog's weapons of that type.
 func equip_for(record: Dictionary) -> void:
@@ -255,7 +278,11 @@ func sweep(job: String) -> void:
 	for r: Dictionary in records:
 		if c.owned(r) and RULES.is_passive(c.resolve(r)) and str(c.resolve(r).get("mode","")) == "stats": passives += 1
 	if passives > 0: check(c.static_stat_totals != stat_before, job + " learned stat passives change the character")
-	var stats := {"listed":records.size(),"learned":learned,"active":0,"registered":0,"cast":0,"refused":0,"silent":[],"unregistered":[]}
+	var stats := {"listed":records.size(),"learned":learned,"active":0,"registered":0,"cast":0,"refused":0,"silent":[],"unregistered":[],"posed":0,"switched":0,"swung":[],"wrong_pose":[]}
+	# Enough of every casting material: a refused cast shows no movement at all.
+	for r: Dictionary in records:
+		for material: String in c.resolve(r).get("items",{}): world.inventory[material] = 100000
+	if job == "기사": buff_beside_attack()
 	for r: Dictionary in records:
 		# 텔레포트 starts a map loading that this stopped-world test never finishes.
 		if not c.owned(r) or RULES.is_passive(c.resolve(r)) or str(c.resolve(r).get("mode","")) == "teleport": continue
@@ -273,6 +300,18 @@ func sweep(job: String) -> void:
 			stats.refused += 1
 			reasons[str(result.msg)] = int(reasons.get(str(result.msg),0)) + 1
 		else: stats.silent.append(str(r.name))
+		var resolved: Dictionary = c.resolve(r)
+		if result.cast and not result.pending and str(result.window).is_empty() and str(resolved.get("mode","")) not in ["attack","status","turn_undead"]:
+			stats.posed += 1
+			var original: Dictionary = SOURCE.row("SpellClass",int(resolved.get("source523",{}).get("spell_id",0)))
+			if result.swung: stats.swung.append(str(r.name))
+			if result.toggle: stats.switched += 1
+			if result.toggle and result.swung: stats.wrong_pose.append(str(r.name) + " switched on")
+			var held: int = world.player.motion.sequence
+			if result.toggle:
+				world.skill_cooldowns.clear(); world.skill_global_cooldown = 0
+				if world._cast_job_skill(str(r.name),false) and world.player.motion.sequence != held: stats.wrong_pose.append(str(r.name) + " switched off")
+			if result.swung != (int(original.get("CastingMotionType",0)) == 2): stats.wrong_pose.append(str(r.name))
 		if job == "기사" and str(r.name) == "에너지 볼트":
 			# A magic hit may miss: a few presses must land one.
 			for attempt: int in 8:
@@ -286,8 +325,9 @@ func sweep(job: String) -> void:
 			check(result.heal > 0, "heal sample: 힐 restores HP")
 	check(stats.unregistered.is_empty(), job + " every learned active skill registers through the quick slot picker " + str(stats.unregistered))
 	check(stats.silent.is_empty(), job + " every quick slot press casts or says why " + str(stats.silent))
+	check(stats.posed > 0 and stats.wrong_pose.is_empty(), job + " a buff or heal swings the weapon only where the original casts with Attack " + str(stats.wrong_pose))
 	check(stats.registered > 0 and stats.cast > 0, job + " casts from the quick slot")
-	stats.erase("silent"); stats.erase("unregistered")
+	stats.erase("silent"); stats.erase("unregistered"); stats.erase("wrong_pose")
 	metrics[job] = stats
 
 func run() -> void:
