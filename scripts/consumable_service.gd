@@ -2,6 +2,7 @@ extends Node
 class_name TwilightConsumableService
 
 # An isolated runtime extension; world map/rendering/combat animation are not changed.
+const EVENT_PICTURES = preload("res://scripts/animation/event_pictures523.gd")
 const REGIONAL_RETURN = preload("res://scripts/quickslots/regional_return.gd")
 const RULES = preload("res://scripts/consumable_rules.gd")
 const AIN_SERVICE = preload("res://scripts/ainhasad_service.gd")
@@ -470,7 +471,9 @@ func _teleport_player(destination: Vector2) -> void:
 	world.player.clear_click_path()
 	world.player.set_touch_vector(Vector2.ZERO)
 	world.player.velocity = Vector2.ZERO
+	EVENT_PICTURES.leave(world, world.player.global_position)
 	world.player.global_position = destination
+	EVENT_PICTURES.arrive(world)
 	world.player.camera.reset_smoothing()
 	if world.has_method("refresh_map_after_jump"): world.refresh_map_after_jump()
 	world.set("selected_monster", null)

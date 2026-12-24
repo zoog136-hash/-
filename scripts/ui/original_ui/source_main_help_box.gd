@@ -25,6 +25,9 @@ var _pack: RefCounted
 var _tree: RefCounted
 var _parent: WeakRef
 var _member: String=""
+## Records of members outside the pack ("scene|<pack>|<member>"), from the
+## window that verified them.
+var extra_records: Dictionary={}
 ## Node path -> original text shown instead of the authored text (e.g. the
 ## UIStaticTextData_Korean rows of the member's Text widgets).
 var _texts: Dictionary={}
@@ -33,15 +36,16 @@ var _page: int=0
 var _scene: Node2D
 var last_result: Dictionary={}
 
-func configure(pack: RefCounted) -> Dictionary:
+func configure(pack: RefCounted, allow_extra: bool=false) -> Dictionary:
 	if pack==null:return _fail("source_help_box_pack_unavailable")
 	_pack=pack
-	_tree=NamedTree.new(pack)
+	_tree=NamedTree.new(pack,{},allow_extra)
 	return {"ok":true}
 
 ## True when `member` (and the layout) are in the pack.
 func available(member: String) -> bool:
-	return _pack!=null and _pack.manifest.get("scenes",{}).has(LAYOUT) and _pack.manifest.get("scenes",{}).has(member)
+	if _pack==null or not _pack.manifest.get("scenes",{}).has(LAYOUT):return false
+	return _pack.manifest.scenes.has(member) or extra_records.has("scene|%d|%s" % [_pack.get_instance_id(),member])
 
 func is_open() -> bool:
 	return is_instance_valid(_scene) and not _scene.is_queued_for_deletion()
@@ -59,7 +63,7 @@ func open(parent: Node, member: String, texts: Dictionary={}, page: int=0) -> Di
 	if not available(member):return _fail("source_help_box_member_missing")
 	_parent=weakref(parent)
 	_member=member
-	var reads: Dictionary={}
+	var reads: Dictionary=extra_records.duplicate()
 	_pages=_page_names(member,reads)
 	_texts=texts.duplicate()
 	_page=clampi(page,0,page_count()-1)
@@ -78,7 +82,7 @@ func step(delta: int) -> Dictionary:
 	var next: int=clampi(_page+delta,0,page_count()-1)
 	if next==_page:return {"ok":true,"page":_page+1,"pages":page_count()}
 	_page=next
-	return _stage()
+	return _stage(extra_records.duplicate())
 
 ## Panel_<n> nodes of the member, in page order.
 func _page_names(member: String, reads: Dictionary={}) -> Array[String]:
