@@ -276,16 +276,23 @@ func magic_pierce() -> void:
 	# The half elixir's own points, by the same rule and once.
 	bare("마법사")
 	before = pierced()
-	var elixir: Dictionary = world.half_elixir.state.duplicate(true)
-	var data: Variant = world.half_elixir.source_for(elixir)
-	if check(data != null, "하프 엘릭서 source"):
-		for id: String in data.profile(elixir.context):
-			if data.effect(id, 1).type == "PierceMagicShieldPercent": world.half_elixir.state.allocations[id] = 1
-		var points: float = world.half_elixir.value("PierceMagicShieldPercent")
-		world._invalidate_equipment_static()
-		check(points > 0.0, "하프 엘릭서 has 마법 관통 points")
-		same((pierced() - before) / 1000.0, points, "하프 엘릭서 마법 관통")
-		world.half_elixir.state = elixir
+	if check(world.half_elixir.link_bundled().get("ok", false), "하프 엘릭서 source"):
+		var elixir: Dictionary = world.half_elixir.state.duplicate(true)
+		var data: Variant = world.half_elixir.source_for(elixir)
+		var points: Dictionary = elixir.duplicate(true)
+		var wanted: float = 0.0
+		for pair: String in data.pairs:
+			if data.enabled("HalfElixir", pair) or str(points.context).is_empty(): points.context = pair
+		points.points = 200
+		for id: String in data.profile(points.context):
+			if str(data.rules[id].type) == "PierceMagicShieldPercent":
+				points.allocations[id] = 2
+				wanted += 2.0 * float(data.rules[id].bonus.Value)
+		before = pierced()
+		world.half_elixir.accept(points)
+		check(wanted > 0.0, "하프 엘릭서 has 마법 관통 points: %s" % [points.allocations])
+		same((pierced() - before) / 1000.0, wanted, "하프 엘릭서 마법 관통")
+		world.half_elixir.accept(elixir)
 	bare()
 	var pvp: float = world._pvp_stat("pvp_reduction_ignore_pct")
 	wear(286641)
