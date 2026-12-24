@@ -326,8 +326,8 @@
   "drop_effect_shared_bank_test": {
    "reason": "Require the original drop effect of every grade to draw the same frames when its bank is shared."
   },
-  "npc_effect_budget523_test": {
-   "reason": "몬스터 주문 이펙트의 텍스처 예산이 한 방향 페이지만 세는지 확인"
+  "table_effect_sprites523_test": {
+   "reason": "원본 표가 가리키는 지속 표시·텔레포트·특수 이펙트 그림을 굽기 도구가 빠짐없이 요청하는지 표 전체로 확인"
   },
   "extra_summon_slot_options_main_test": {
    "reason": "추가 소환 칸(11)의 인형·성물 원본 행(PVP·회복·스턴/공포 내성·적중 등)이 실제 Main에서 읽는 곳까지 한 번만 적용되는지 원본 팩으로 확인"
@@ -396,6 +396,9 @@
    "args": ["--own-destination"],
    "reason": "Require real travel through RequestTeleport NPCs and walk-in stairs, with the original price and level."
   },
+  "npc_effect_budget523_test": {
+   "reason": "몬스터 주문 이펙트의 텍스처 예산이 한 방향 페이지만 세는지 확인"
+  },
   "hero_buyback523_test": {
    "args": ["--hero-sale"],
    "reason": "Require real Store_All touch sales and price coverage on the private original inventory."
@@ -435,6 +438,12 @@
   "bag_box_quantity_main_test": {
    "args": ["--require-box-ui"],
    "reason": "Require the installed selection-to-quantity path on a native receipt, including write rejection and inventory reload."
+  },
+  "character_account_main_test": {
+   "reason": "원본 523 표와 카드가 필요합니다: 실제 Main에서 캐릭터 둘을 번갈아 저장하고 불러와 돈·스킬·칸·장비는 따로, 카드는 함께 남는지와 저장 파일을 봅니다. 자기만의 빈 프로필(ISOLATED_CHECKS)에서 돌므로 그 표시를 켭니다.",
+   "env": {
+    "TWILIGHT_CHARACTER_REGRESSION_ISOLATED": "1"
+   }
   },
   "player_notice_wording_main_test": {
    "reason": "원본 묶음을 바닥에 내려놓을 때의 안내 문구를 실제 원본 아이템으로 확인한다."
@@ -574,6 +583,9 @@
   },
   "orim_return_home_main_test": {
    "reason": "오림을 숨겨진 결계의 숲과 월드 던전 대기실에서 시작해 끝낸 뒤 원래 자리로 돌아오는지 실제 Main에서 확인하므로 원본 지도와 던전 정의가 필요하다."
+  },
+  "orim523_bodies_test": {
+   "reason": "오림의 흔적 등장 대상 전부가 원본 몸으로 그려지고 상자·구슬·보스 대체 몸이 구운 파일과 같은 요청을 하는지 원본 정의와 은행으로 확인한다."
   },
   "player_notice_names_test": {
    "reason": "원본 아이템·스킬·버프·카드 이름 전체와 UITextData 문장 전체를 알림 정리에 통과시켜 바뀌는 것이 없는지 확인하므로 원본 정의가 필요하다."
