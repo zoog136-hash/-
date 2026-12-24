@@ -62,6 +62,11 @@ func _stage() -> Dictionary:
 ## {대성공, 성공, 실패} counts of one craft.
 static func counts(craft: Dictionary) -> Dictionary:
 	var found: Dictionary={"대성공":0,"성공":0,"실패":0}
+	if craft.has("crafts"):
+		for made: Dictionary in craft.crafts:
+			var one: Dictionary=counts(made)
+			for label: String in found:found[label]+=int(one[label])
+		return found
 	var label: String=str(craft.get("label",""))
 	if int(craft.get("quantity",0))<=0:label="실패"
 	if label.is_empty():
@@ -69,6 +74,16 @@ static func counts(craft: Dictionary) -> Dictionary:
 	elif found.has(label):
 		found[label]=1
 	return found
+
+## One entry per produced item: several chance crafts add up by item.
+static func products(craft: Dictionary) -> Array:
+	var rows: Array=[]
+	for made: Dictionary in craft.get("crafts",[craft]):
+		if int(made.get("quantity",0))<=0:continue
+		var same: Array=rows.filter(func(row: Dictionary) -> bool:return [row.name,row.get("item_class_id",0),row.get("bless_raw",1)]==[made.name,made.get("item_class_id",0),made.get("bless_raw",1)])
+		if same.is_empty():rows.append(made.duplicate())
+		else:same[0].quantity=int(same[0].quantity)+int(made.quantity)
+	return rows
 
 func _spec() -> Dictionary:
 	var spec: Dictionary={}
@@ -90,14 +105,15 @@ func _spec() -> Dictionary:
 
 func _fill(root: Node2D, out: Dictionary) -> Dictionary:
 	var rows: Array=[]
-	if int(result.get("quantity",0))>0:
-		var spec: Dictionary={"Panel_Result_List/Label_Item":{"role":"source_text","text":"%s ×%s" % [str(result.get("name","")),_number(int(result.quantity))]}}
+	var made: Array=products(result)
+	for product: Dictionary in made:
+		var spec: Dictionary={"Panel_Result_List/Label_Item":{"role":"source_text","text":"%s ×%s" % [str(product.get("name","")),_number(int(product.quantity))]}}
 		# The row's own result stamp (shown and played by _play_outcome); its
 		# particle emitter stays out as it did on the separate copy.
 		spec[STAMP+"/Fx_Production_Result/Fx_Production_Hit/Fx_Particle"]={"exclude":true}
 		spec["Production_Slot/Sp_IconSample"]={"role":"source_asset_slot","visible":false}
 		for name: String in SLOT_EXCLUDED:spec["Production_Slot/"+name]={"exclude":true}
-		spec["Production_Slot/Btn"]={"activate":_open_item_info.bind(int(result.get("item_class_id",0))),"displaystate":int(result.get("item_class_id",0))>0}
+		spec["Production_Slot/Btn"]={"activate":_open_item_info.bind(int(product.get("item_class_id",0))),"displaystate":int(product.get("item_class_id",0))>0}
 		rows.append({"member":ROW,"spec":spec})
 	var placed: Dictionary=_fill_list(root,out,P+"Nd_Floating_Result/ListView_Item",rows)
 	if not placed.get("ok",false):return placed
@@ -106,19 +122,20 @@ func _fill(root: Node2D, out: Dictionary) -> Dictionary:
 	# The row fades in with the client's own Fx_Result_Active clip (its start
 	# keyframe is transparent).
 	for scene: Node2D in placed.scenes:scene.play("Fx_Result_Active",false)
-	if not rows.is_empty():
-		var icon: Dictionary=_locate(placed.scenes[0],placed.outs[0],"Production_Slot/Sp_IconSample")
-		var id: int=int(result.get("item_class_id",0))
+	for index: int in range(made.size()):
+		var icon: Dictionary=_locate(placed.scenes[index],placed.outs[index],"Production_Slot/Sp_IconSample")
+		var id: int=int(made[index].get("item_class_id",0))
 		if icon.get("ok",false) and id>0:
-			var info: Dictionary=SourceImages.describe_item_class(id,str(result.get("name","")))
+			var info: Dictionary=SourceImages.describe_item_class(id,str(made[index].get("name","")))
 			if _show_item_icon(icon.player, icon.offset, info):
 				pictures+=1
 				# The crafted item's bless state, as its slot shows it anywhere
 				# else (source_item_bless_fx.gd).
-				glint=BLESS_FX.apply(icon.player.source_nodes.get(icon.offset),BLESS_FX.item_class_record(id,int(result.get("bless_raw",1))))
+				glint=BLESS_FX.apply(icon.player.source_nodes.get(icon.offset),BLESS_FX.item_class_record(id,int(made[index].get("bless_raw",1))))
 	stamp_node=null
 	stamp_row=null
 	opening_clip=_play_opening(root,out)
+	for index: int in range(1,rows.size()):_play_outcome(root,placed.scenes[index],placed.outs[index])
 	var stamp: Dictionary=_play_outcome(root,placed.scenes[0] if not rows.is_empty() else null,placed.outs[0] if not rows.is_empty() else {})
 	effect_host=str(stamp.get("host",""))
 	return {"ok":true,"rows":rows.size(),"counts":counts(result),"pictures":pictures,"effect_clip":str(stamp.get("clip","")),"effect_host":effect_host}
@@ -194,7 +211,7 @@ func _play_outcome(root: Node2D, row: Node2D, row_out: Dictionary) -> Dictionary
 	if owner != null and owner.get("presentation_settings") is Dictionary and owner.get("presentation_settings").get("reduced_motion",false):
 		return {}
 	if not _pack.manifest.get("scenes",{}).has(EFFECT): return {}
-	var clip: String = "Fx_Active_Success" if int(result.get("quantity",0)) > 0 else "Fx_Active_Fail"
+	var clip: String = "Fx_Active_Success" if not products(result).is_empty() else "Fx_Active_Fail"
 	if row != null:
 		var slot: Dictionary = _locate(row,row_out,STAMP)
 		var effect: Dictionary = _locate(row,row_out,STAMP+"/Fx_Production_Result")
