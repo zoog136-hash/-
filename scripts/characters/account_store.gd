@@ -438,6 +438,9 @@ func open() -> Dictionary:
 	for entry: Dictionary in account.get("characters",[]):
 		var brief: Dictionary=entry.duplicate(false); brief.erase("state")
 		brief["level"]=entry.state.get("level",1)
+		# The clan this character's own save holds (clan523.gd), for the lobby.
+		var clan: Variant=entry.state.get("clan523")
+		if clan is Dictionary and clan.get("name") is String: brief["clan"]=clan.name
 		characters.append(brief.duplicate(true))
 	return {"ok":true,"legacy":not _loaded.is_empty() and not _loaded.has(KEY),"upgrade":account.get("schema")==LEGACY_SCHEMA,"characters":characters,"selected":account.get("selected",""),"revision":account.get("revision",0)}
 
