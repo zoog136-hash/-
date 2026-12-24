@@ -71,7 +71,8 @@ func _refresh() -> void:
 	_checked_ms = now
 	_values = {}
 	if not ENABLED or world == null: return
-	var card: Variant = world.equipped_catalog.get("변신", {}) if world.get("equipped_catalog") is Dictionary else {}
+	# The worn 변신 card, or the form of a running 영웅 변신 주문서.
+	var card: Variant = world.worn_transform_record() if world.has_method("worn_transform_record") else world.equipped_catalog.get("변신", {}) if world.get("equipped_catalog") is Dictionary else {}
 	var card_form: bool = card is Dictionary and not (card as Dictionary).is_empty()
 	var seen: Dictionary = {}
 	for slot: Variant in world.equipped_items:

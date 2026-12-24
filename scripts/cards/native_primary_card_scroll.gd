@@ -7,6 +7,8 @@ const USE = preload("res://scripts/loot/patch523_item_use.gd")
 const ITEMS := {421: ["변신", 1], 844: ["마법인형", 2], 245768: ["성물", 98]}
 const DURATION := 1800
 const EXPIRES := "source_primary_scroll_expires_utc"
+## AutoBuffOverlapDuration 5000 ms, checked in _read_spec.
+const OVERLAP := 5
 
 static var _generation := -1
 static var _specs: Dictionary = {}
@@ -97,6 +99,21 @@ static func stage_payment(world: Node, selection: Dictionary) -> Dictionary:
 	if int(bag[key]) == 1: bag.erase(key)
 	else: bag[key] = int(bag[key]) - 1
 	return {"ok": true, "overrides": {"inventory": bag}}
+
+
+## A held unlocked scroll of the category for world._select_catalog_card, or {}.
+static func held_selection(world: Node, category: String) -> Dictionary:
+	for id: int in ITEMS:
+		if ITEMS[id][0] != category: continue
+		var key: String = str(world._catalog_item_from_source_id("m523:item:%d" % id).get("name", ""))
+		if key.is_empty() or int(world.inventory.get(key, 0)) < 1 or world._item_locked(key): return {}
+		var stack: Script = load("res://scripts/loot/current523_native_stack.gd")
+		var selection: Dictionary = {"item_class_id": id, "name": key, "uid": "", "save_path": world.save_path()}
+		for uid: String in world.item_instances:
+			var entry: Dictionary = world.item_instances[uid]
+			if entry.get("name") == key and entry.has(stack.RECEIPT) and not world._item_locked(key, uid): selection["uid"] = uid; break
+		return selection if prepare(world, selection).get("ok", false) else {}
+	return {}
 
 
 static func expired_categories(equipped: Dictionary, now: int) -> Array[String]:

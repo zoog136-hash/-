@@ -1,0 +1,550 @@
+extends SceneTree
+## Consumables, items and shops that did nothing or not what their original
+## 523 rows say, used from the bag on actual Main with the original pack. The
+## expected numbers are the values of those rows (ItemBonus / BuffBonus /
+## SpellClass / ItemClass, IDs beside each case).
+const QA = preload("res://tests/qa_class_selection.gd")
+const PRESENCE = preload("res://tests/pack_presence.gd")
+const STACK = preload("res://scripts/loot/current523_native_stack.gd")
+const D = preload("res://scripts/loot/patch523_monster_drops.gd")
+const INV = preload("res://scripts/loot/patch523_item_inventory.gd")
+const SOURCE = preload("res://scripts/resources/current523_definition_rows.gd")
+const FINAL_BLOW = preload("res://scripts/combat/original_block_final_blow.gd")
+const COMBAT = preload("res://scripts/crafting/patch523_equipment_combat.gd")
+const MAP_TELEPORT = preload("res://scripts/maps/current523_map_teleport.gd")
+const COMPETITION = preload("res://scripts/dungeons/competition_dungeon523.gd")
+var world: Node
+var checks: int = 0
+var failures: Array[String] = []
+var evidence: Dictionary = {}
+var pack_ran: bool = false
+
+func _initialize() -> void: run.call_deferred()
+
+func check(ok: bool, label: String) -> bool:
+	checks += 1
+	if not ok:
+		failures.append(label)
+		printerr("RULES523_CONSUM_FAIL: ", label)
+	return ok
+
+func run() -> void:
+	if PRESENCE.definitions():
+		world = load("res://Main.tscn").instantiate()
+		root.add_child(world)
+		current_scene = world
+		for i: int in 6: await process_frame
+		if check(QA.enter_game(world, "기사"), "character ready"):
+			await QA.wait_for_aden_source(self, world)
+			world.save_timer = -100000
+			world.set_process(false)
+			world.player.set_physics_process(false)
+			world.field_population.set_process(false)
+			world.background_transactions_enabled = false
+			world._clear_monsters()
+			world.level = 95
+			world.hp = 500
+			pack_ran = true
+			await cases()
+		world.queue_free()
+		for i: int in 4: await process_frame
+	print("RULES523_CONSUM_RESULT ", JSON.stringify(PRESENCE.skipped({"checks":checks, "failures":failures, "evidence":evidence}, pack_ran, "original item uses on actual Main")))
+	quit(0 if failures.is_empty() else 1)
+
+## All parts, or only those named by `--cases=a,b`.
+const CASES := ["weights", "oracle", "potion_blessing", "priorities", "reveals", "cure", "detections", "insights", "forms", "card_scroll_renewal", "weight_scroll_overlap", "blessed_teleport", "hideout", "old_save", "land_bound", "merchant", "arrivals"]
+func cases() -> void:
+	var only: PackedStringArray = []
+	for argument: String in OS.get_cmdline_user_args():
+		if argument.begins_with("--cases="): only = argument.trim_prefix("--cases=").split(",")
+	for name: String in CASES:
+		if only.is_empty() or name in only: await call(name)
+
+# --- shared -----------------------------------------------------------------
+
+func item_name(id: int, bless: int = 1) -> String: return str(D.variant_item(D.definition_id(str(id)).get("native_record", {}), bless).get("name", ""))
+
+func grant(id: int, amount: int = 2, bless: int = 1) -> String:
+	var staged: Dictionary = INV.stage(world, [{"item_class_id":id, "amount":amount, "bless_raw":bless, "enchant":0}], {"kind":"twilight_debug_catalog", "initial_level_origin":"twilight_debug_default_zero"})
+	if not check(staged.get("ok", false), "#%d granted: %s" % [id, staged.get("error", "")]): return ""
+	world.inventory = staged.overrides.inventory
+	world.item_instances = staged.overrides.item_instances
+	return item_name(id, bless)
+
+func held(id: int, bless: int = 1) -> int: return int(world.inventory.get(item_name(id, bless), 0))
+
+func reference(name: String) -> String:
+	for uid: String in world.item_instances:
+		if world.item_instances[uid].get("name") == name: return name + "@@@" + uid
+	return name
+
+## One bag use. The message shown.
+func use(name: String) -> String:
+	world.hud.message_label.text = ""
+	world.item_use_cooldowns = {}
+	world.portal_cooldown = 0.0
+	await world._activate_travel_item(reference(name))
+	for i: int in 3: await process_frame
+	return world.hud.message_label.text
+
+func buff_of(id: int) -> Dictionary:
+	for value: Variant in world.active_item_buffs.values():
+		if value is Dictionary and int(value.get("source_item_class_id", 0)) == id: return value
+	return {}
+
+## Uses #id once and checks one unit is paid and its buff runs `seconds`.
+func use_buff(id: int, seconds: float, owned: bool = false) -> Dictionary:
+	if not owned: grant(id)
+	var before: int = held(id)
+	var text: String = await use(item_name(id))
+	var buff: Dictionary = buff_of(id)
+	check(held(id) == before - 1 and is_equal_approx(float(buff.get("duration", 0)), seconds), "#%d runs %ss and is paid once: %d -> %d, %s, %s" % [id, seconds, before, held(id), buff.get("duration"), text])
+	return buff
+
+## The saved field as a save file gives it back.
+func reload_item_state() -> void:
+	var state: Dictionary = world.consumable_service.export_state()
+	state["source_original_item_uses"] = JSON.parse_string(JSON.stringify(state.get("source_original_item_uses", {})))
+	world.consumable_service.import_state(state)
+
+func clear_buffs() -> void:
+	world.active_item_buffs = {}
+	world._tick_item_buffs(0.0)
+	world._invalidate_equipment_static()
+
+func spawn(name: String = "검증 대상", hp: int = 2000000000) -> TwilightMonster:
+	var actor: TwilightMonster = load("res://scenes/Monster.tscn").instantiate()
+	world.monsters_root.add_child(actor)
+	actor.setup({"name":name, "lv":1, "hp":hp, "atk":0, "ac":0, "mr":0, "sprite_id":"", "exp":0}, world.player, world, null)
+	actor.set_process(false)
+	actor.set_physics_process(false)
+	actor.global_position = world.player.global_position + Vector2(60, 0)
+	return actor
+
+## The mark every PvP reader checks on an AI user.
+func rival() -> TwilightMonster:
+	var user: TwilightMonster = spawn("검증 유저")
+	user.set_meta("is_player_combatant", true)
+	return user
+
+## HP `target` loses to one landed 100,000 hit with the same random numbers.
+func hit(target: TwilightMonster, state: int = 77) -> int:
+	world.rng.seed = 5
+	world.rng.state = state
+	var before: int = target.hp
+	world._deal_successful_player_hit(target, 100000, false, "melee", false, false, {}, true)
+	return before - target.hp
+
+# --- 44: ItemClass.Weight ----------------------------------------------------
+
+func weights() -> void:
+	for id: int in [117284, 117294, 118143, 163724, 75184, 75194, 95624, 118992]:
+		var before: int = world._inventory_weight_units()
+		grant(id, 1)
+		var points: float = float(world._inventory_weight_units() - before) / world.carried_weight.scale
+		var raw: float = float(SOURCE.row("ItemClass", id).Weight) / 100.0
+		evidence["weight %d" % id] = [points, raw]
+		check(is_equal_approx(points, raw), "#%d weighs %s (original %s)" % [id, points, raw])
+
+# --- 22: BuffClass 93534 -----------------------------------------------------
+
+func oracle() -> void:
+	clear_buffs()
+	var user: TwilightMonster = rival()
+	var monster: TwilightMonster = spawn()
+	var plain: Array = [hit(user), hit(monster), world._pvp_stat("pvp_damage_reduction_pct"), world._pve_reduction_percent("melee", false)]
+	var chance: float = final_blow_rate()
+	await use_buff(352344, 1800.0)
+	# A state of the random numbers without a final blow.
+	var state: int = 77
+	while hit(monster, state) != plain[1] and state < 177: state += 1
+	var blessed: Array = [hit(user, state), hit(monster, state), world._pvp_stat("pvp_damage_reduction_pct"), world._pve_reduction_percent("melee", false)]
+	evidence["oracle"] = [plain, blessed]
+	check(absf(float(blessed[0]) / maxf(1.0, plain[0]) - 1.02) < 0.0005 and blessed[1] == plain[1], "PVP damage +2%% against users only: %s -> %s" % [plain, blessed])
+	check(is_equal_approx(blessed[2] - plain[2], 2.0) and is_equal_approx(blessed[3], plain[3]), "PVP reduction +2%, against users only")
+	var with_oracle: float = final_blow_rate()
+	evidence["final blow rate"] = [chance, with_oracle]
+	check(is_zero_approx(chance) and absf(with_oracle - 0.03) < 0.006, "final blow chance +3%%: %s -> %s" % [chance, with_oracle])
+	check(_last_blow == FINAL_BLOW.final_blow_damage(100000, FINAL_BLOW.final_blow_extra_scale(), 0, 3.0), "final blow amplification 3%%: %d" % _last_blow)
+	monster.free()
+	user.free()
+	clear_buffs()
+
+var _last_blow: int = 0
+func final_blow_rate(count: int = 20000) -> float:
+	var hits: int = 0
+	for i: int in count:
+		var result: Dictionary = world._original_final_blow(100000)
+		if result.triggered:
+			hits += 1
+			_last_blow = int(result.damage)
+	return float(hits) / count
+
+# --- 23: ItemBlessBonus 563/573/583 (전설 +2%) --------------------------------
+
+func potion_blessing() -> void:
+	var name: String = grant(1127, 1, 2)
+	var uid: String = reference(name).get_slice("@@@", 1)
+	var before: int = int(world._source_hp_potion_parameters(1000).heal_amount)
+	var worn: Dictionary = world.item_instances[uid].record.duplicate()
+	worn["instance_id"] = uid
+	worn["name"] = name
+	world.equipped_items["belt"] = worn
+	world._invalidate_equipment_static()
+	var heal: int = int(world._source_hp_potion_parameters(1000).heal_amount)
+	evidence["blessed belt heal"] = [before, heal, world._potion_heal(1000)]
+	check(heal == before + 20 and world._potion_heal(1000) == heal, "a blessed 전설 belt heals 2%% more on both potion paths: %s" % [evidence["blessed belt heal"]])
+	world.equipped_items.erase("belt")
+	world.active_item_buffs = {"검증":{"potion_heal_pct":7, "remaining":5.0}}
+	check(world._potion_heal(1000) == int(world._source_hp_potion_parameters(1000).heal_amount), "a potion-heal buff counts on both potion paths")
+	clear_buffs()
+
+# --- 25: BuffGroupPriority ---------------------------------------------------
+
+func priorities() -> void:
+	for pair: Array in [[235, 380], [165503, 887]]: # group 27: 2 over 1, group 33: 3 over 2
+		clear_buffs()
+		grant(pair[0]); grant(pair[1])
+		await use(item_name(pair[0]))
+		var kept: int = held(pair[1])
+		var text: String = await use(item_name(pair[1]))
+		check(held(pair[1]) == kept and not buff_of(pair[0]).is_empty() and buff_of(pair[1]).is_empty() and text.contains("우선순위가 높은 버프가 이미 적용 중입니다"), "#%d stays and #%d is kept: %s" % [pair[0], pair[1], text])
+		clear_buffs()
+		await use(item_name(pair[1]))
+		await use(item_name(pair[0]))
+		check(buff_of(pair[1]).is_empty() and not buff_of(pair[0]).is_empty(), "the stronger #%d still replaces #%d" % [pair[0], pair[1]])
+		var again: int = held(pair[0])
+		grant(pair[0], 1)
+		await use(item_name(pair[0]))
+		check(held(pair[0]) == again, "the same #%d can be renewed" % pair[0])
+	clear_buffs()
+
+# --- 29, 30: BuffClass 63464, 52662, 77362 -----------------------------------
+
+func reveals() -> void:
+	var hidden: TwilightMonster = spawn()
+	for case: Array in [[166704, 600.0], [111242, 1800.0], [270482, 900.0]]:
+		clear_buffs()
+		hidden.set_meta("source_doppel_name", "가짜")
+		hidden.set_meta("source_original_name", "진짜")
+		var name_before: String = world.equipment523_target_name(hidden)
+		var speed: float = world._active_item_buff_percent("attack_speed")
+		await use_buff(case[0], case[1])
+		check(name_before == "가짜" and world.equipment523_target_name(hidden) == "진짜", "#%d sees through a doppelganger" % case[0])
+		var sense: bool = case[0] != 166704
+		hidden.set_meta("source_invisible", true)
+		check(world.equipment523_can_detect(hidden) == sense, "#%d senses invisibility: %s" % [case[0], sense])
+		hidden.set_meta("source_invisible", false)
+		hidden.set_meta("source_camouflaged", true)
+		check(world.equipment523_can_detect(hidden) == sense, "#%d reveals camouflage: %s" % [case[0], sense])
+		hidden.set_meta("source_camouflaged", false)
+		if not sense: check(is_equal_approx(world._active_item_buff_percent("attack_speed") - speed, 10.0) and int(buff_of(166704).get("run_sprite_stage", 0)) == 3, "#166704 keeps its stage 3 speed +10%")
+		else:
+			var kept: int = held(case[0])
+			await use(item_name(case[0]))
+			check(held(case[0]) == kept, "#%d is kept while its own group runs (CannotUseBuffGroup)" % case[0])
+	hidden.free()
+	clear_buffs()
+
+# --- 32: ItemClass 248218 -> BuffClass 27 ------------------------------------
+
+func cure() -> void:
+	world.player.clear_poison()
+	grant(248218)
+	await use(item_name(248218))
+	check(held(248218) == 2, "#248218 is kept without poison")
+	world.player.apply_poison(30.0, 1.0, 1)
+	await use(item_name(248218))
+	check(not world.player.is_poisoned() and held(248218) == 1, "#248218 cures poison and is paid once")
+	world.player.apply_poison(30.0, 1.0, 1)
+	auto_slot(248218)
+	check(not world.player.is_poisoned() and held(248218) == 0, "AUTO drinks #248218 when poisoned")
+	world.player.clear_poison()
+
+## AUTO with only #id in the first slot, once.
+func auto_slot(id: int) -> void:
+	var slots: Array = world.quickslots.duplicate(true)
+	world.item_use_cooldowns = {}
+	world.quickslots[0] = {"kind":"item", "id":item_name(id), "auto":true}
+	world._manual_item_use_frame = -1
+	world.auto_item_clock = 0.0
+	world.hp = world._effective_max_hp() # else the HP potion goes first
+	world._run_auto_item_quickslots(0.1)
+	world.quickslots = slots
+
+# --- 33: SpellClass 30931 / 37384 --------------------------------------------
+
+func detections() -> void:
+	var hidden: TwilightMonster = spawn()
+	for case: Array in [[2972, 1], [128923, 1], [302471, 0]]:
+		grant(case[0])
+		var before: int = held(case[0])
+		hidden.concealed523 = true
+		var text: String = await use(item_name(case[0]))
+		check(not hidden.concealed523 and held(case[0]) == before - case[1], "#%d reveals a hidden monster and pays %d: %s, %s" % [case[0], case[1], held(case[0]), text])
+	hidden.free()
+
+# --- 26, 58: BuffClass 59822 / 59832 / 59842 ---------------------------------
+
+func insights() -> void:
+	var user: TwilightMonster = rival()
+	var monster: TwilightMonster = spawn()
+	for id: int in [146562, 146572, 146582]: grant(id)
+	await use(item_name(146572))
+	check(held(146572) == 2, "part 2 needs part 1 (RequiredBuffClassID)")
+	for index: int in 3:
+		var id: int = [146562, 146572, 146582][index]
+		await use(item_name(id))
+		var levels: int = COMBAT.status_caster_level(world, 90, user) - 90
+		check(held(id) == 1 and levels == index + 1 and COMBAT.status_caster_level(world, 90, monster) == 90, "part %d: PVP spell level +%d against users only: %d" % [index + 1, index + 1, levels])
+		await use(item_name(id))
+		check(held(id) == 1, "part %d is kept once held" % (index + 1))
+	reload_item_state()
+	check(COMBAT.status_caster_level(world, 90, user) == 93, "the stage is saved with the character")
+	# The level reward itself (GrowthMotivation 143).
+	var state: Dictionary = world.consumable_service.export_state()
+	state.erase("source_original_item_uses")
+	world.consumable_service.import_state(state)
+	var claims: Dictionary = world.growth96.state.claims.duplicate(true)
+	for reward_id: String in world.growth96.source.rewards:
+		if int(world.growth96.source.rewards[reward_id].get("RewardClassID", 0)) == 146562: world.growth96.state.claims[reward_id] = claims.values()[0] if not claims.is_empty() else true
+	var token: String = world.growth96.source.item_key(146562)
+	world.inventory[token] = 1
+	if world.growth96.proven_reward_amount(146562) > 0:
+		var text: String = await use(token)
+		check(not world.inventory.has(token) and COMBAT.status_caster_level(world, 90, user) == 91, "the claimed level reward works too: " + text)
+	else: evidence["growth reward"] = "claim fixture refused"
+	world.inventory.erase(token)
+	world.growth96.state.claims = claims
+	monster.free()
+	user.free()
+
+# --- 35: BuffClass 54412 and the other hero forms -----------------------------
+
+func own_card(category: String, skip: int = 0) -> Dictionary:
+	for card: Dictionary in world.catalog_db.get(category, []):
+		if card.get("source_snapshot") != "patch523" or int(card.get("source_card_id", 0)) in [0, skip]: continue
+		if not world.card_draw_fusion.owned.has(category): world.card_draw_fusion.owned[category] = {}
+		world.card_draw_fusion.owned[category][world.CARD_DRAW_FUSION.card_id(card)] = true
+		if world._patch523_card_available(category, world.BASE508.canonical(card)) and world._select_catalog_card(category, card): return world.equipped_catalog[category]
+		world.card_draw_fusion.owned[category].erase(world.CARD_DRAW_FUSION.card_id(card))
+	return {}
+
+func forms() -> void:
+	clear_buffs()
+	var card: Dictionary = own_card("변신", 11732)
+	if not check(not card.is_empty(), "a worn 변신 card"): return
+	var worn: Dictionary = card.duplicate(true)
+	var expected: Dictionary = {
+		124622:{"attack_speed":106, "cast_speed":15, "move_speed":2, "pvp_damage_reduction":2, "stun_resistance":3},
+		138801:{"attack_speed":102, "cast_speed":15, "move_speed":2, "pvp_damage_reduction":1, "stun_resistance":3, "melee_damage":2},
+		155931:{"attack_speed":102, "cast_speed":15, "move_speed":2, "melee_accuracy":1, "pvp_melee_damage":1, "source_item_melee_critical_pct":1},
+		189584:{"attack_speed":102, "cast_speed":15, "move_speed":2, "melee_damage":3, "pvp_damage_reduction":1, "pvp_melee_damage":2},
+		221971:{"attack_speed":109, "cast_speed":15, "move_speed":4, "melee_damage":3, "melee_accuracy":3, "pvp_damage_reduction":1},
+		221981:{"attack_speed":9, "melee_damage":2, "melee_accuracy":2},
+		289212:{"attack_speed":109, "cast_speed":15, "move_speed":4, "melee_damage":3, "melee_accuracy":3, "pvp_damage_reduction":1},
+		289222:{"attack_speed":9, "melee_damage":2, "melee_accuracy":2}}
+	for id: int in expected:
+		var buff: Dictionary = await use_buff(id, 600.0)
+		for key: String in expected[id]: check(is_equal_approx(float(buff.get(key, 0)), float(expected[id][key])), "#%d %s %s: %s" % [id, key, expected[id][key], buff.get(key)])
+		check(world.active_item_buffs.size() == 1 and (world.equipped_catalog["변신"] as Dictionary).is_empty(), "#%d: one form, the worn card waits" % id)
+	check(world.has_method("worn_transform_record") and int(world.worn_transform_record().get("source_card_id", 0)) == 22922, "the form shows the card of its PolymorphSetID")
+	var bonus: int = world._catalog_critical_bonus("melee")
+	clear_and_form(155931)
+	await use(item_name(155931))
+	check(world._catalog_critical_bonus("melee") == bonus + 1, "#155931 melee critical +1%")
+	# A save made while the form runs.
+	reload_item_state()
+	for key: String in world.active_item_buffs: world.active_item_buffs[key]["remaining"] = 0.5
+	world._tick_item_buffs(1.0)
+	world._tick_item_buffs(1.0)
+	check(world.active_item_buffs.is_empty() and world.equipped_catalog["변신"].get("source_card_id") == worn.source_card_id, "after the form the worn card returns")
+	await use_buff(189584, 600.0)
+	check(world._select_catalog_card("변신", card) and buff_of(189584).is_empty() and not (world.equipped_catalog["변신"] as Dictionary).is_empty(), "choosing a card ends the form")
+	world._tick_item_buffs(1.0)
+	check(world.equipped_catalog["변신"].get("source_card_id") == worn.source_card_id, "and it stays worn")
+
+func clear_and_form(id: int) -> void:
+	world.active_item_buffs = {}
+	grant(id, 1)
+
+# --- 36: AutoBuffOverlapDuration 5000 -----------------------------------------
+
+func card_scroll_renewal() -> void:
+	clear_buffs()
+	var key: String = "source_primary_scroll_expires_utc"
+	for case: Array in [["변신", 421], ["마법인형", 844], ["성물", 245768]]:
+		var category: String = case[0]
+		var card: Dictionary = own_card(category)
+		if not check(not card.is_empty(), "a worn %s card" % category): continue
+		var id: int = card.source_card_id
+		for name: String in world.inventory.keys():
+			if name == item_name(case[1]): world.inventory.erase(name)
+		grant(case[1])
+		var now: int = int(Time.get_unix_time_from_system())
+		world.equipped_catalog[category][key] = now + 60
+		world._expire_primary_card_scrolls()
+		check(held(case[1]) == 2 and int(world.equipped_catalog[category][key]) == now + 60, "%s: no scroll is read a minute before the end" % category)
+		world.equipped_catalog[category][key] = now + 4
+		world._expire_primary_card_scrolls()
+		var left: int = int(world.equipped_catalog[category].get(key, 0)) - now
+		check(held(case[1]) == 1 and left >= 1799 and world.equipped_catalog[category].get("source_card_id") == id, "%s: the next #%d is read 5 s before the end: held %d, %d s" % [category, case[1], held(case[1]), left])
+		world._set_item_locked(item_name(case[1]), true)
+		world.equipped_catalog[category][key] = now - 1
+		world._expire_primary_card_scrolls()
+		check(held(case[1]) == 1 and (world.equipped_catalog[category] as Dictionary).is_empty(), "%s: a locked scroll is not read and the card leaves" % category)
+		world._set_item_locked(item_name(case[1]), false)
+
+func weight_scroll_overlap() -> void:
+	clear_buffs()
+	await use_buff(2992, 1800.0)
+	grant(2992)
+	var before: int = held(2992)
+	for case: Array in [[6.0, 0], [4.0, 1]]:
+		for key: String in world.active_item_buffs: world.active_item_buffs[key]["remaining"] = case[0]
+		auto_slot(2992)
+		check(before - held(2992) == case[1], "AUTO with %s s left reads %d #2992: %d" % [case[0], case[1], before - held(2992)])
+	check(float(buff_of(2992).get("remaining", 0)) > 1700.0, "and the effect is renewed")
+	clear_buffs()
+
+# --- 74: DescData 188451 ------------------------------------------------------
+
+func blessed_teleport() -> void:
+	var travel: RefCounted = world.growth.travel
+	check(not travel.enabled(), "without 에바 III")
+	var remembered: Dictionary = travel.remember("검증 장소", int(travel.runtime.state.revision))
+	check(remembered.get("ok", false), "a remembered place")
+	var mark: Vector2 = world.player.global_position
+	for id: int in [4391, 313]:
+		var name: String = grant(id, 2, 2)
+		world.player.global_position = world._random_walkable_position(mark, 200.0, 2000.0)
+		var from: Vector2 = world.player.global_position
+		await use(name)
+		check(held(id, 2) == 2 and world.player.global_position == from, "blessed #%d opens the choice and spends nothing" % id)
+		var source: Dictionary = {"kind":"scroll", "name":name}
+		world.item_use_cooldowns = {}
+		world.portal_cooldown = 0.0
+		var result: Dictionary = travel.travel(0, source, str(world.active_map_id), int(travel.runtime.state.revision))
+		check(result.get("ok", false) and world.player.global_position.is_equal_approx(mark) and held(id, 2) == 1, "blessed #%d lands on the remembered place and is paid: %s" % [id, result])
+		grant(id, 2, 1)
+		var plain: Dictionary = travel.quote(0, {"kind":"scroll", "name":item_name(id)}, str(world.active_map_id), int(travel.runtime.state.revision))
+		check(not plain.get("ok", true), "the normal #%d still needs 에바 III" % id)
+	world.hud.close_window() if world.hud.has_method("close_window") else null
+
+# --- 77 -----------------------------------------------------------------------
+
+func hideout() -> void:
+	grant(762)
+	var text: String = await use(item_name(762))
+	check(held(762) == 2 and text.contains("아지트가 없습니다"), "#762 answers UIErrorTextData 661 and is kept: " + text)
+
+# --- existing saves -------------------------------------------------------------
+
+func old_save() -> void:
+	var state: Dictionary = world.consumable_service.export_state()
+	state.erase("source_original_item_uses")
+	world.consumable_service.import_state(state)
+	var next: Dictionary = world.consumable_service.export_state()
+	check(not next.has("source_original_item_uses") and next.get("elixirs_used") == state.get("elixirs_used") and world._save_game(true) == OK, "an old save has no new field and is written back without one")
+	world.consumable_service.import_state(state.merged({"source_original_item_uses":{"insight":99, "paused_transform":7}}))
+	check(world.consumable_service.export_state().get("source_original_item_uses", {}) == {"insight":3}, "a damaged field is bounded")
+	world.consumable_service.import_state(state)
+
+# --- 28, 80: ValidLand, ActivateBuffByLand ---------------------------------------
+
+func go(land: int, bounds: Array) -> bool:
+	world.hp = world._effective_max_hp()
+	world.portal_cooldown = 0.0
+	var moved: Dictionary = await world.content523_enter_land_loading(land, bounds, world.MAP523_ARRIVAL_WAIVE + world.CURRENT523_ADEN_PLAY.WALK_IN_WAIVE + ["CompetitionDungeonLand", "PccheckLog"], {"gold":world.gold})
+	for i: int in 5: await process_frame
+	world._clear_monsters()
+	return check(moved.ok and land_now() == land, "entered Land %d: %s" % [land, moved.reason])
+
+func land_now() -> int: return int(world.orim_current_land().get("land_id", -1))
+
+func arrival(land: int) -> Array:
+	for category: int in [COMPETITION.WORLD, COMPETITION.MASTER]:
+		for row: Dictionary in COMPETITION.entries(category):
+			if int(row.arrival.get("land_id", -1)) == land: return row.arrival.get("bounds", [])
+	for row: Dictionary in MAP_TELEPORT.destinations():
+		if int(row.land_id) == land: return row.bounds
+	return []
+
+func home() -> void:
+	var cell: Vector2i = preload("res://scripts/maps/current523_start_village.gd").cell()
+	await go(4, [cell.x, cell.y, cell.x, cell.y])
+
+func land_bound() -> void:
+	clear_buffs()
+	var stones: Dictionary = {175672:"pvp_ranged_damage", 175682:"pvp_melee_damage", 175692:"pvp_damage_reduction"}
+	for id: int in [175672, 175682, 175692, 175702, 236622]:
+		grant(id)
+		var text: String = await use(item_name(id))
+		check(held(id) == 2 and world.active_item_buffs.is_empty() and text.contains("사용할 수 없는 지역입니다"), "#%d is kept outside its Lands: %s" % [id, text])
+	if await go(44544, [32650, 33008, 32660, 33020]):
+		for id: int in stones:
+			var before: float = world._pvp_stat(stones[id])
+			await use_buff(id, 600.0, true)
+			check(is_equal_approx(world._pvp_stat(stones[id]) - before, 1.0), "#%d %s +1" % [id, stones[id]])
+		var experience: float = world._experience_multiplier()
+		await use_buff(175702, 600.0, true)
+		evidence["golem stone"] = [experience, world._experience_multiplier()]
+		check(is_equal_approx(world._experience_multiplier() - experience, 0.1), "#175702 experience +10%%: %s" % [evidence["golem stone"]])
+		world._tick_item_buffs(1.0)
+		check(world.active_item_buffs.size() == 4, "all four run together inside")
+		if await go(44624, [32778, 32762, 32782, 32766]):
+			world._tick_item_buffs(1.0)
+			check(world.active_item_buffs.size() == 4, "and stay in the other Lands of 잊혀진 섬")
+	var basin: Array = arrival(48962)
+	if check(basin.size() == 4, "알비노 분지 arrival") and await go(48962, basin):
+		check(world.active_item_buffs.is_empty() or (world._tick_item_buffs(1.0) >= 0 and world.active_item_buffs.is_empty()), "the stones end on leaving 잊혀진 섬")
+		# Territory 231872 is where the powder may be used.
+		if await go(48962, [32700, 32860, 32760, 32920]):
+			var beast: TwilightMonster = spawn("알비노 디어")
+			beast.source_m_npc_id = 1
+			beast.ai["aggressive"] = false
+			beast._physics_process(0.01)
+			var calm: float = beast.aggro_remaining
+			await use_buff(236622, 1800.0, true)
+			beast._physics_process(0.01)
+			evidence["awakening powder"] = [calm, beast.aggro_remaining]
+			check(is_zero_approx(calm) and beast.aggro_remaining > 0.0, "#236622 makes the monsters attack first: %s" % [evidence["awakening powder"]])
+			var kept: int = held(236622)
+			await use(item_name(236622))
+			check(held(236622) == kept, "a second powder is kept while it runs (IgnoreUseItemDuringBuff)")
+			await home()
+			world._tick_item_buffs(1.0)
+			var calm_again: TwilightMonster = spawn()
+			calm_again.source_m_npc_id = 1
+			calm_again.ai["aggressive"] = false
+			calm_again._physics_process(0.01)
+			check(is_zero_approx(calm_again.aggro_remaining) and not buff_of(236622).is_empty(), "it runs on but does nothing in another Land (ActivateBuffByLand)")
+			calm_again.free()
+	clear_buffs()
+
+# --- 76: EarthObjectAttribute 261 --------------------------------------------------
+
+func merchant() -> void:
+	var island: Array = arrival(51001)
+	if not check(island.size() == 4, "기억의 섬 arrival") or not await go(51001, island): return
+	world.inventory["명예 코인"] = 90000000
+	for goods: int in [51991, 52001, 52061]:
+		var quote: Dictionary = world.source_shop.quote_merchant(goods, 1)
+		check(quote.get("ok", false), "벨크 sells %d: %s" % [goods, quote.get("reason", "")])
+	clear_buffs()
+	var experience: float = world._experience_multiplier()
+	await use_buff(344681, 1800.0)
+	check(is_equal_approx(world._experience_multiplier() - experience, 0.1), "벨크's #344681 gives experience +10%")
+	clear_buffs()
+
+# --- 34 -----------------------------------------------------------------------------
+
+func arrivals() -> void:
+	for case: Array in [[166714, 47223, 1], [328898, 49242, 0], [328598, 49242, 1]]:
+		await home()
+		world.level = 95
+		world.hp = world._effective_max_hp()
+		grant(case[0])
+		var before: int = held(case[0])
+		var text: String = await use(item_name(case[0]))
+		check(land_now() == case[1] and before - held(case[0]) == case[2], "#%d arrives in Land %d: %d, paid %d, %s" % [case[0], case[1], land_now(), before - held(case[0]), text])

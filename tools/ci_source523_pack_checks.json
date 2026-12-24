@@ -4,6 +4,9 @@
   "ai_user_critical_effect_main_test": {
    "reason": "AI 유저 치명타가 몬스터와 같은 원본 치명타 그림을 그리는지 실제 Main에서 확인"
   },
+  "rules523_consum_main_test": {
+   "reason": "아무 일도 하지 않던 소모품·주문서·상점 물품(신탁서, 심안·영안, 골렘 연구소 스톤, 각성의 가루, 선각자의 지침서, 영웅 변신 주문서, 탐지 주문서, 해독제 등)을 원본 팩의 실제 Main에서 가방으로 사용해 원본 수치·소모·저장을 확인"
+  },
   "original_proc_warrior_main_test": {
    "reason": "투사 발동 패시브의 확률·위력·효과를 원본 행과 실제 Main에서 확인"
   },

@@ -1435,6 +1435,21 @@ static func valid_landing_bounds(bounds: Array) -> bool:
 		if not GENERIC_CATALOG.S32_FORMAT._uint(value, 65535): return false
 	return int(bounds[0])<=int(bounds[2]) and int(bounds[1])<=int(bounds[3])
 
+## A destination area larger than one landing search (공허의 사원 순간 이동
+## 주문서: the whole Land, "임의의 장소로 순간 이동"): clear cells of random small
+## boxes inside it, within the same cell budget.
+const RANDOM_LANDING_TRIES: int=64
+const RANDOM_LANDING_BOX: int=8
+func _random_landing(field: OriginalPlayableField, bounds: Array, refused: Dictionary) -> Dictionary:
+	var generator:=RandomNumberGenerator.new()
+	generator.randomize()
+	for attempt: int in RANDOM_LANDING_TRIES:
+		var x: int=generator.randi_range(int(bounds[0]),int(bounds[2]))
+		var y: int=generator.randi_range(int(bounds[1]),int(bounds[3]))
+		var landing: Dictionary=field.choose_source_landing([x,y,mini(int(bounds[2]),x+RANDOM_LANDING_BOX-1),mini(int(bounds[3]),y+RANDOM_LANDING_BOX-1)],"OWN_FIRST_CLEAR_IN_DECLARED_REGION_V1",RANDOM_LANDING_BOX*RANDOM_LANDING_BOX)
+		if landing.get("ok",false):return landing
+	return refused
+
 func _enter_source_land(land_id: int, bounds: Array, save_changes: Dictionary={}) -> bool:
 	# This branch never yields. Keep existing synchronous consumers/fixtures.
 	return call("_enter_source_land_impl",land_id,bounds,save_changes,false)
@@ -1457,6 +1472,7 @@ func _enter_source_land_impl(land_id: int, bounds: Array, save_changes: Dictiona
 		mark=FRAME_HITCH.detail_next("land.field_verify",mark)
 		if verified:
 			var landing: Dictionary=proposed.choose_source_landing(bounds,"OWN_FIRST_CLEAR_IN_DECLARED_REGION_V1" if bounds[0]!=bounds[2] or bounds[1]!=bounds[3] else "EXACT_POINT_ONLY")
+			if landing.get("reason","")=="search_budget_exhausted":landing=_random_landing(proposed,bounds,landing)
 			FRAME_HITCH.detail("land.choose_landing",mark)
 			if landing.get("ok",false):
 				if loading:
