@@ -80,7 +80,7 @@ func open(pack: RefCounted,parent: Node,record: Dictionary,hud: Node,dismiss: Ca
 		if service is Object and service.get("catalog") is Object:
 			var resolved: Dictionary=service.catalog.resolve(record)
 			if not resolved.is_empty():skill=resolved
-			learning=learning_rows(record,service.catalog)
+			learning=merchant_rows(record,service.catalog)+learning_rows(record,service.catalog)
 	var rows: Array=readout(record,skill,learning)
 	var body: String=description(record,skill)
 	if is_instance_valid(world) and not is_guardian(record):rows.append_array(proc_rows(record,skill,world.get("original_skills"),body))
@@ -288,6 +288,16 @@ static func learning_rows(record: Dictionary,catalog: Object) -> Array:
 	for part: String in _wrapped(unmet):
 		rows.append(["조건" if rows.is_empty() or rows[-1][0]=="획득처" else "",part])
 	return rows
+
+## A skill built from its own rows is not in original_book_skill_ids: whether
+## the 마법 상인 sells its book is read from the merchant's goods.
+static func merchant_rows(record: Dictionary,catalog: Object) -> Array:
+	if not bool(record.get("source_bag_book",false)) or is_learned(record,catalog):return []
+	var spell: int=int(record.get("source_spell_class_id",0))
+	if spell<=0:return []
+	for sale: Dictionary in Rows.related("MerchantGoods","MerchantsID",HostBooks.MERCHANT_ID):
+		if int(sale.get("DialogActionTypeID",0))==1 and int(Rows.row("BuffCard",int(sale.get("LimitRepeatedBuyCardID",0))).get("SpellClassID",0))==spell:return [["구입","마법 상인"]]
+	return []
 
 ## Rows of a learned ON/OFF skill or attack proc: its state now, the material
 ## of one proc unless the text below names it, and the weapon it lacks.
