@@ -193,7 +193,7 @@ static func weekly_schedule_from_conditions(conditions: Dictionary) -> Dictionar
 	if not (conditions.get("WorldBossRaidView", []) as Array).is_empty(): return {}
 	var daynight: bool = not (conditions.get("DaynightSpawnPack", []) as Array).is_empty()
 	var periods: Array = conditions.get("NpcSpawnPackSchedulePeriod", [])
-	if periods.is_empty(): return {"windows": ALL_WEEK.duplicate(true), "disappear": false} if daynight else {}
+	if periods.is_empty(): return {"windows": ALL_WEEK.duplicate(true), "disappear": false, "daynight": true} if daynight else {}
 	if daynight: return {}
 	var disappear: bool = false
 	for row: Dictionary in periods:
@@ -210,8 +210,7 @@ static func weekly_schedule_from_conditions(conditions: Dictionary) -> Dictionar
 
 ## The 43 DaynightSpawnPack packs (어둠의 수련 던전 1~4층 and its two passages in
 ## 아덴) name the [낮] classes only. Each floor kind has a [밤] twin
-## (NpcAttribute 671), but the tables do not say which clock changes them, so
-## the day classes stand all day; holding the packs left the floors empty.
+## (NpcAttribute 671) that the same pack spawns at night, see source_night_key.
 const ALL_WEEK: Array = [[1, 0, WEEK_MINUTES]]
 const WEEK_MINUTES: int = 7 * 1440
 ## Minute of the KST week (Sunday 00:00 = 0) at a unix time.
@@ -425,6 +424,8 @@ static func apply(field: Object, catalog: RefCounted = null, memo: Variant = nul
 				region.source_open_windows = schedule.windows.duplicate(true)
 				region.source_naturally_disappear = bool(schedule.disappear)
 				summary.scheduled = int(summary.get("scheduled", 0)) + 1
+			var night: int = FORMS.night_form(npc_id) if schedule.get("daynight", false) else 0
+			if night > 0: region.source_night_key = FORMS.form_key(key, night)
 			regions.append(region)
 			summary.regions += 1
 			summary.slots += int(region.max_count)

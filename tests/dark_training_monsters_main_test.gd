@@ -4,7 +4,9 @@ extends SceneTree
 ## and floor 4 had one hidden 감시자 only. Actual Main with the original pack:
 ## the walk-in portal or the stairs lead to each floor, each of its four [낮]
 ## kinds stands there with its original body, and on floor 4 the boss 칠흑의
-## 군단장 듀라한 stands where the player can walk to.
+## 군단장 듀라한 stands where the player can walk to. From 18:00 to 06:00 KST the
+## same places spawn each kind's [밤] class with its own HP, reward and drops,
+## and one standing at dusk stays; the boss has no night class.
 const FRESH = preload("res://tests/support/fresh_start.gd")
 const QA = preload("res://tests/qa_class_selection.gd")
 const PRESENCE = preload("res://tests/pack_presence.gd")
@@ -13,9 +15,14 @@ const DEF = preload("res://scripts/resources/current523_definition_rows.gd")
 ## [floor, Land the player walks in from, its [낮] NpcClasses].
 const FLOORS: Array = [[48401, 4, [75411, 75421, 75431, 75441]], [48411, 48401, [75451, 75461, 75471, 75481]],
 	[48421, 48411, [75611, 75621, 75631, 75641]], [48431, 48421, [75651, 75661, 75671, 75681]]]
+const FORMS = preload("res://scripts/monsters/npc_second_form523.gd")
+## 2026-12-07 12:00 and 22:00 KST.
+const NOON: int = 1796612400
+const EVENING: int = NOON + 10 * 3600
 const BOSS: int = 75881
 const LEVEL: int = 95
-const WAIT_FRAMES: int = 600
+## The bodies are read on workers: wait by the clock, not by frames.
+const WAIT_MSEC: int = 45000
 var world: Node
 var checks: int = 0
 var failures: Array[String] = []
@@ -70,14 +77,18 @@ func walk_in(from: int, land: int) -> bool:
 func inhabited(land: int, kinds: Array) -> void:
 	var regions: Array = world.field_map.data.monster_spawn
 	var arrival: Vector2 = world.player.global_position
+	world.field_population.now_override = NOON
 	var shown: Dictionary = {}
 	for kind: int in kinds:
 		var own: Array = regions.filter(func(region: Dictionary) -> bool: return npc_of(region) == kind)
-		if check(not own.is_empty(), "Land %d places %d" % [land, kind]): shown[kind] = await stands(own[0])
+		if check(not own.is_empty(), "Land %d places %d" % [land, kind]):
+			shown[kind] = await stands(own[0], kind)
+			shown["%d night" % kind] = await at_night(own[0], kind)
 	if land == 48431:
 		var bosses: Array = regions.filter(func(region: Dictionary) -> bool: return npc_of(region) == BOSS)
+		world.field_population.now_override = EVENING
 		if check(bosses.size() == 1 and bosses[0].mode == "boss", "Land %d places its boss once" % land):
-			shown[BOSS] = await stands(bosses[0])
+			shown[BOSS] = await stands(bosses[0], BOSS)
 			var living: Node = alive(bosses[0])
 			check(living != null and living.shows_boss_marker(), "the boss carries its mark")
 			check(living != null and not world.field_map.path(arrival, living.global_position).is_empty(), "the player can walk from the arrival to the boss")
@@ -89,13 +100,47 @@ func alive(region: Dictionary) -> Node:
 	return null
 
 ## The name of a living monster of `region` with its original body, or "".
-func stands(region: Dictionary) -> String:
+func stands(region: Dictionary, kind: int) -> String:
 	var field: Object = world.field_map
 	var near: Dictionary = field.nearest_clear_point(field.coordinates.to_world(Vector2((region.source_rect as Rect2i).get_center())))
 	if near.ok: world.player.global_position = near.position
-	for frame: int in WAIT_FRAMES:
+	var until: int = Time.get_ticks_msec() + WAIT_MSEC
+	while Time.get_ticks_msec() < until:
 		await process_frame
 		var monster: Node = alive(region)
-		if monster != null and is_instance_valid(monster.source_m_view): return "" if not check(monster.hp > 0, "%s lives" % monster.monster_name) else str(monster.monster_name)
-	check(false, "%s stands with its original body" % region.id)
+		if monster != null and monster.source_m_npc_id == kind and is_instance_valid(monster.source_m_view): return "" if not check(monster.hp > 0, "%s lives" % monster.monster_name) else str(monster.monster_name)
+		# One that came at the real hour before the clock was set.
+		elif monster != null and monster.source_m_npc_id != kind: replace(region)
+	var held: Array = world.field_population.slots.filter(func(slot: Dictionary) -> bool: return slot.region.id == region.id).map(func(slot: Dictionary) -> Array: return [slot.get("remaining"), slot.get("patch523_spawn_hold", ""), is_instance_valid(slot.monster)])
+	check(false, "%d stands with its original body at %s: %s" % [kind, region.id, held])
 	return ""
+
+## The day monster stays at dusk; after its death the night class of the same
+## kind takes the place, and the day class again in the morning.
+func at_night(region: Dictionary, day_kind: int) -> String:
+	var night_kind: int = FORMS.night_form(day_kind)
+	var day: Node = alive(region)
+	if not check(night_kind > 0 and day != null, "%d has a night class" % day_kind): return ""
+	var day_hp: int = day.max_hp
+	var day_exp: int = day.exp_reward
+	world.field_population.now_override = EVENING
+	for frame: int in 30: await process_frame
+	check(alive(region) == day and day.source_m_npc_id == day_kind, "%d stays at dusk" % day_kind)
+	replace(region)
+	var shown: String = await stands(region, night_kind)
+	var night: Node = alive(region)
+	if night != null: check(night.max_hp > day_hp and night.exp_reward > day_exp and int(night.loot_source_identity.get("source_npc_id", 0)) == night_kind, "%d is the stronger night class with its own drops: %s" % [night_kind, [day_hp, night.max_hp, day_exp, night.exp_reward, night.loot_source_identity.get("source_npc_id")]])
+	world.field_population.now_override = NOON
+	replace(region)
+	await stands(region, day_kind)
+	return shown
+
+## The place's monster dies and its place is due again at once.
+func replace(region: Dictionary) -> void:
+	for slot: Dictionary in world.field_population.slots:
+		if slot.region.id != region.id or not is_instance_valid(slot.monster): continue
+		var monster: Node = slot.monster
+		monster.hp = 1
+		monster.take_damage(1000000)
+		if slot.monster == monster: world.field_population.release(monster)
+		slot.remaining = 0.0
