@@ -33,6 +33,7 @@ const CURRENCY_DROPS = preload("res://scripts/loot/currency_drops.gd")
 const PATCH523_DROPS = preload("res://scripts/loot/patch523_monster_drops.gd")
 const FRAME_HITCH = preload("res://scripts/boot/frame_hitch_log.gd")
 const BUILD_FLAGS = preload("res://scripts/boot/build_flags.gd")
+const DEFINITIONS = preload("res://scripts/resources/current523_definition_rows.gd")
 
 static func is_boss_record(record: Dictionary) -> bool:
 	if record.has("is_boss"):
@@ -41,7 +42,13 @@ static func is_boss_record(record: Dictionary) -> bool:
 		return bool(record["boss"])
 	var monster_name: String = str(record.get("name", ""))
 	var description: String = str(record.get("desc", ""))
-	return description.contains("보스") or monster_name.ends_with("의 지배자") or monster_name in NAMED_BOSSES
+	var named: bool = description.contains("보스") or monster_name.ends_with("의 지배자") or monster_name in NAMED_BOSSES
+	# An original actor is no boss by its name alone: 흑장로 (NpcClass 358) is an
+	# ordinary monster of 용의 계곡, the boss there is 대 흑장로 (370). User report
+	# 2026-12-23 "흑장로는 일반 몬스터고": it carried the boss mark and boss drops.
+	if named and record.has("source_m_npc_id"):
+		return not DEFINITIONS.related("UIBossNpcClass", "NpcClassID", int(record.source_m_npc_id)).is_empty()
+	return named
 
 static func _is_potion(record: Dictionary) -> bool:
 	return str(record.get("slot", "")) == "consumable" and int(record.get("heal", 0)) > 0

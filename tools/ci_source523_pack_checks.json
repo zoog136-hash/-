@@ -369,6 +369,9 @@
    "args": ["--second-forms"],
    "reason": "Require the original changes of beaten monsters (야히, 발록, 타이탄 골렘, 에이션트 가디언, 감시자 리퍼, 오만 정상 히든 보스) on actual Main."
   },
+  "dark_elder_ordinary_main_test": {
+   "reason": "흑장로(358)가 원본대로 일반 몬스터이고 대 흑장로(370)는 보스인지, 아덴 필드의 다른 일반 몬스터가 이름 때문에 보스가 되지 않는지 실제 Main에서 확인"
+  },
   "original_boss_presence_main_test": {
    "args": ["--original-bosses"],
    "reason": "Require the original bosses of 오만의 탑 1~10층, 신념의 탑 2층, 에스카로스, 화염던전 2층, 상아탑 and 아덴 on actual Main, each spawned with its mark."
