@@ -347,6 +347,10 @@
   "content_reward_items_usable_main_test": {
    "reason": "패스·출석·우편으로 받은 아이템이 원본 정의의 일반 묶음으로 들어와 원본 가방에서 터치로 사용되는지, 옛 보상 물품이 재접속 때 한 번만 바뀌는지 원본 팩으로 확인한다."
   },
+  "kent_castle_war_main_test": {
+   "args": ["--kent-castle"],
+   "reason": "켄트 성 공성전 1단계(선포, 성문·서문·동문·수호탑, 면류관, 수성, 놓친 일요일, 저장)를 원본 아덴 필드의 실제 Main에서 확인한다."
+  },
   "original_boss_presence_main_test": {
    "args": ["--original-bosses"],
    "reason": "Require the original bosses of 오만의 탑 1~10층, 신념의 탑 2층, 에스카로스, 화염던전 2층, 상아탑 and 아덴 on actual Main, each spawned with its mark."
