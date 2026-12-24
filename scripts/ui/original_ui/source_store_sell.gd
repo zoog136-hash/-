@@ -3,11 +3,14 @@ extends RefCounted
 ## check mark, name and price; Nd_SaleButton_2 +10/+100/+1000/Max; Btn_Sell
 ## 모두 팔기). The executable scene leaves these nodes out, so the order's full
 ## layout supplies them; without it the store keeps selling one item at a time.
-## Not in the original data, so TWILIGHT choices: tapping a bag item puts it on
-## the list and tapping its row takes it off again, the count after the name,
-## and the last row turning the page once there are more than six items.
+## Store_Cart's Label_Cost shows the sum. Not in the original data, so TWILIGHT
+## choices: tapping a bag item puts it on the list and tapping its row takes it
+## off again, the count after the name, the last row turning the page once there
+## are more than six items, and the item the count buttons act on (the one
+## chosen last) in red. Listed items carry their bag slot's own ring.
 const NamedTree=preload("res://scripts/ui/original_ui/source_main_named_tree.gd")
 const Router=preload("res://scripts/ui/original_ui/source_button_router.gd")
+const Order=preload("res://scripts/ui/original_ui/source_store_order.gd")
 const Metrics=preload("res://scripts/ui/original_ui/source_font_metrics.gd")
 const ROOT="UI/Store/Store_All.csb"
 const PANEL=55996
@@ -18,9 +21,15 @@ const SELL_ON=33992
 const SELL_OFF=33424
 const ROWS=6
 const NAME_GAP=8.0
+## A long name shrinks to this before it is cut.
+const SMALLEST=0.8
+const CHOSEN_RGB=[176,28,16]
+const C="Store_Cart/Store_Cart/"
 ## {name, id, quantity, limit, route, row, unit, shown}
 var lines: Array[Dictionary]=[]
 var page: int=0
+## [name, id] of the item the count buttons act on.
+var chosen: Array=[]
 var scene: Node2D
 var out: Dictionary={}
 var _owner: WeakRef
@@ -28,10 +37,14 @@ var _pressed: int=-1
 var _at: Vector2=Vector2.ZERO
 
 func reset() -> void:
-	lines.clear()
-	page=0
+	clear()
 	scene=null
 	out={}
+
+func clear() -> void:
+	lines.clear()
+	chosen=[]
+	page=0
 
 func shown() -> bool:
 	return is_instance_valid(scene) and scene.visible
@@ -43,18 +56,20 @@ func index_of(name: String, id: String) -> int:
 func payment() -> int:
 	return lines.reduce(func(sum: int, line: Dictionary) -> int:return sum+int(line.unit)*int(line.quantity),0)
 
-func mount(pack: RefCounted, parent: Node2D, owner: Object, records: Dictionary) -> Dictionary:
+func mount(pack: RefCounted, parent: Node2D, owner: Object) -> Dictionary:
 	scene=null
 	_owner=weakref(owner)
-	if not records.has(ROOT):return {"ok":false,"code":"store_sell_layout_unavailable"}
 	var spec: Dictionary={
 		"Store_Sell":{"visible":true},
 		"Nd_SaleButton_2":{"visible":true},"Nd_Button":{"visible":true},
-		"Nd_SaleButton_2/Btn_Max_Sell":{"activate":Callable(self,"_add").bind(-1),"displaystate":false},
+		"Nd_SaleButton_2/Btn_Max_Sell":{"activate":Callable(self,"_add").bind(-1)},
+		"Store_Cart":{"visible":true},C+"Bg/Sp_Payment":{"exclude":true},C+"Panel_Marker":{"visible":true,"touch_enabled":false},
+		C+"Label_Percentage":{"role":"source_text","text":""},C+"Label_Penalty":{"role":"source_text","text":""},
+		C+"Label_Cost":{"role":"source_text","text":""},C+"Gauge_Plus":{"role":"source_percent","percent":0.0},
 		"Btn_Sell":{"visible":true,"activate":Callable(owner,"_batch_review"),"displaystate":false},
 		"Btn_Sell/Normal":{"visible":false},"Btn_Sell/Disabled":{"visible":true},
 	}
-	for count: int in [10,100,1000]:spec["Nd_SaleButton_2/Btn_%d" % count]={"activate":Callable(self,"_add").bind(count),"displaystate":false}
+	for count: int in [10,100,1000]:spec["Nd_SaleButton_2/Btn_%d" % count]={"activate":Callable(self,"_add").bind(count)}
 	for index: int in range(1,ROWS+1):
 		var row: String="Nd_List_%d" % index
 		spec[row]={"visible":false}
@@ -65,8 +80,7 @@ func mount(pack: RefCounted, parent: Node2D, owner: Object, records: Dictionary)
 	spec["Nd_List_1/Img_Line"]={"exclude":true}
 	spec["Nd_List_1/Label_Price_2"]={"exclude":true}
 	var paths: Dictionary={}
-	var reads: Dictionary={"scene|"+str(pack.get_instance_id())+"|"+ROOT:records[ROOT]}
-	var built: Dictionary=NamedTree.new(pack,{ROOT:[PANEL,STEPS,SELL]},true).scene_of(ROOT,spec,paths,reads)
+	var built: Dictionary=NamedTree.new(pack,{ROOT:[PANEL,STEPS,SELL,Order.CART_NODE]},true).scene_of(ROOT,spec,paths,owner.order.reads())
 	if not built.ok:return built
 	scene=built.scene
 	out=paths
@@ -94,21 +108,35 @@ func stage(row: Dictionary, decision: Dictionary, limit: int, quantity: int, sho
 		lines.append(line)
 		index=lines.size()-1
 	else:lines[index]=line
+	chosen=[name,id]
 	page=index/_per_page()
 	redraw()
 
 func remove(index: int) -> void:
 	lines.remove_at(index)
+	_keep_chosen()
 	redraw()
 
-## +10/+100/+1000/Max act on the item listed last, as the purchase buttons do.
+func _keep_chosen() -> void:
+	if lines.is_empty():chosen=[]
+	elif chosen.is_empty() or index_of(chosen[0],chosen[1])<0:chosen=[lines.back().name,lines.back().id]
+
+## +10/+100/+1000/Max act on the chosen item; a press that changes nothing says
+## why.
 func _add(count: int) -> Dictionary:
-	if lines.is_empty() or _owner.get_ref().calculator.is_open():return {"ok":true,"ignored":true}
-	var line: Dictionary=lines.back()
-	line.quantity=line.limit if count<0 else mini(line.limit,int(line.quantity)+count)
-	page=(lines.size()-1)/_per_page()
+	var owner: Object=_owner.get_ref()
+	if owner.calculator.is_open():return {"ok":true,"ignored":true}
+	if lines.is_empty():
+		owner._hud.get_ref().show_message("먼저 소지품에서 판매할 아이템을 선택하세요")
+		return {"ok":true,"empty":true}
+	var index: int=index_of(chosen[0],chosen[1])
+	var line: Dictionary=lines[index]
+	var next: int=line.limit if count<0 else mini(line.limit,int(line.quantity)+count)
+	if next==int(line.quantity):owner._hud.get_ref().show_message("%s · %s" % [line.shown,"한 개씩 판매합니다" if int(line.limit)==1 else "가진 %s개를 모두 담았습니다" % owner.price_text(int(line.limit))])
+	line.quantity=next
+	page=index/_per_page()
 	redraw()
-	return {"ok":true,"quantity":line.quantity}
+	return {"ok":true,"quantity":next}
 
 func _per_page() -> int:
 	return ROWS if lines.size()<=ROWS else ROWS-1
@@ -118,6 +146,7 @@ func _pages() -> int:
 
 func redraw() -> void:
 	if not is_instance_valid(scene):return
+	_keep_chosen()
 	page=clampi(page,0,_pages()-1)
 	var per: int=_per_page()
 	for index: int in ROWS:
@@ -132,14 +161,23 @@ func redraw() -> void:
 		var price_at: Node2D=_text(row+("Label_Price_1" if index==0 else "Label_Price"),price)
 		var name_at: Node2D=_text(row+"Label_Name","")
 		var label: String="다음 (%d/%d) · 모두 %d종" % [page+1,_pages(),lines.size()] if turning else _shown(lines[at])
+		var red: Array=CHOSEN_RGB if not turning and [lines[at].name,lines[at].id]==chosen else []
+		_color(row+("Label_Price_1" if index==0 else "Label_Price"),red)
+		_color(row+"Label_Name",red)
 		var font: FontFile=name_at.get_meta("source_text").original_font
 		var size: int=int(name_at.get_meta("source_text").original_options.fontSize)
 		var room: float=price_at.position.x-name_at.position.x-NAME_GAP-Metrics.width(font,price,int(price_at.get_meta("source_text").original_options.fontSize))
-		_text(row+"Label_Name",_fitted(font,size,label,room))
+		# The name node stands at its left edge: shrinking keeps it there.
+		var small: float=clampf(room/maxf(1.0,Metrics.width(font,label,size)),SMALLEST,1.0)
+		name_at.scale=Vector2.ONE*small
+		_text(row+"Label_Name",_fitted(font,size,label,room/small))
 	var ready: bool=not lines.is_empty()
-	for offset: int in [37336,38740,40144,41540,SELL]:scene.set_bound_displaystate(offset,ready)
+	scene.set_bound_displaystate(SELL,ready)
 	scene.set_bound_visible(SELL_ON,ready)
 	scene.set_bound_visible(SELL_OFF,not ready)
+	var owner: Object=_owner.get_ref()
+	var held: Array[int]=Order.held_weight(owner)
+	Order.fill_cart(scene.project_player([Order.CART_NODE]).player,held[0],held[1],owner.price_text(payment())+(" 아데나" if ready else ""))
 
 func _shown(line: Dictionary) -> String:
 	return str(line.shown)+(" ×"+_owner.get_ref().price_text(int(line.quantity)) if int(line.limit)>1 else "")
@@ -152,7 +190,7 @@ static func _fitted(font: FontFile, size: int, label: String, room: float) -> St
 	var tail: String="…"+(label.substr(at) if at>0 else "")
 	var head: String=label.left(at) if at>0 else label
 	while not head.is_empty() and Metrics.width(font,head+tail,size)>room:head=head.left(-1)
-	return head+tail
+	return head.strip_edges(false)+tail
 
 ## Cuts a one-line label's text to its authored width.
 static func fit_label(root: Node2D, paths: Dictionary, suffix: String, value: String) -> void:
@@ -165,6 +203,10 @@ func _text(suffix: String, value: String) -> Node2D:
 	var found: Dictionary=NamedTree.locate(scene,out,suffix)
 	found.player.set_bound_text(found.offset,value)
 	return found.player.source_nodes[found.offset]
+
+func _color(suffix: String, rgb: Array) -> void:
+	var found: Dictionary=NamedTree.locate(scene,out,suffix)
+	found.player.set_bound_color(found.offset,rgb)
 
 func _node_visible(suffix: String, value: bool) -> void:
 	var found: Dictionary=NamedTree.locate(scene,out,suffix)

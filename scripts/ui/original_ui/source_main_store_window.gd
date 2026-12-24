@@ -747,6 +747,7 @@ func _ensure_bag_lines() -> Dictionary:
 	if world==null:return {"ok":true,"pictures":0}
 	if _tab=="all":_prime_rows(world,_bag_rows,first*SET_SLOTS.size(),end*SET_SLOTS.size())
 	var result: Dictionary=_add_bag_lines(world,content,first,end)
+	_mark_listed()
 	if result.get("ok",false):
 		_shown_first=first
 		_shown_end=end
@@ -799,7 +800,7 @@ func _add_bag_lines(world: Object, content: Node2D, first: int, lines: int) -> D
 		# A 잡화상인 buys from this grid: its slots answer the HUD router.
 		if sells():_route_slots(scene)
 		content.add_child(scene)
-		_line_pool[line]={"scene":scene,"key":shows,"pictures":0,"pending":{"records":records,"out":row_out,"index":0}}
+		_line_pool[line]={"scene":scene,"key":shows,"pictures":0,"out":row_out,"pending":{"records":records,"out":row_out,"index":0}}
 		line_stats.built+=1
 	return {"ok":true,"pictures":pictures}
 
@@ -1070,7 +1071,7 @@ func _show_sell_list() -> void:
 	var on: bool=not sell_list.lines.is_empty() or sells() and _goods.is_empty() and _catalog_rows.is_empty()
 	if on and not is_instance_valid(sell_list.scene):
 		if not _sell_list_ready():return
-		var built: Dictionary=sell_list.mount(_pack,_scene,self,order.records)
+		var built: Dictionary=sell_list.mount(_pack,_scene,self)
 		if not built.ok:
 			sell_list.reset()
 			last_result["sell_list"]=built
@@ -1078,12 +1079,29 @@ func _show_sell_list() -> void:
 	if is_instance_valid(sell_list.scene):
 		sell_list.scene.visible=on
 		if on:sell_list.redraw()
+	_mark_listed()
 	if _manual and is_instance_valid(order.scene):
 		for offset: int in Order.PURCHASE_NODES:order.scene.source_nodes[offset].visible=not on
 	elif not _manual:
 		var goods: Dictionary=NamedTree.locate(_scene,_last_out,"Store_PurchaseAuto")
 		if goods.get("ok",false):goods.player.source_nodes[goods.offset].visible=not (on and is_instance_valid(sell_list.scene))
 	if is_instance_valid(weight_max.scene):weight_max.scene.visible=not on
+
+## The slot's own ring (Sp_Select) on every listed item. Kept lines are shown
+## again as they were, so they are marked each time.
+func _mark_listed() -> void:
+	for line: int in _line_pool:
+		var kept: Dictionary=_line_pool[line]
+		if not is_instance_valid(kept.scene):continue
+		var listed: Array=range(line*SET_SLOTS.size(),(line+1)*SET_SLOTS.size()).map(func(at: int) -> bool:
+			return at<_bag_rows.size() and sell_list.index_of(_bag_rows[at].name,_bag_rows[at].instance_id)>=0)
+		if not kept.has("marks"):
+			# Looked up only for a line that has ever held a listed item.
+			if not listed.has(true):continue
+			kept["marks"]=SET_SLOTS.map(func(slot: String) -> Dictionary:return NamedTree.locate(kept.scene,kept.out,"Nd_Slot/"+slot+"/Sp_Select"))
+		for index: int in SET_SLOTS.size():
+			var found: Dictionary=kept.marks[index]
+			if found.get("ok",false):found.player.set_bound_visible(found.offset,listed[index])
 
 ## One question for the whole list: every item with its count and price, and
 ## the total. Nothing is sold before its answer; a sale cannot be taken back.
@@ -1110,7 +1128,7 @@ func _batch_confirmed(_count: int, lines: Array, payment: int, ticket: int) -> v
 	hud.show_message(str(DefinitionRows.row("UITextData_Korean",15511).get("Description","판매 완료")) if last_sale.ok else str(last_sale.reason))
 	if not last_sale.ok:return
 	hud.append_log(last_sale.reason)
-	sell_list.lines.clear()
+	sell_list.clear()
 	world._update_hud()
 	hud.refresh_inventory(world.inventory)
 	refresh()

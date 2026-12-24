@@ -7,6 +7,7 @@ extends "res://tests/original_trade_actions_main_audit.gd"
 const NEARBY := preload("res://tests/hud_pickup_nearby_test.gd")
 const DROPS := preload("res://scripts/loot/patch523_monster_drops.gd")
 const SHARD := 111573 # [재료] 영혼석 파편 (각인)
+const LONG_NAME := 131251 # 흑정령의 수정 (쉐도우 콤비네이션)(각인), 10,000,000 adena each
 const ORIGIN := {"kind":"store_sale_list_test", "initial_level_origin":"twilight_debug_default_zero"}
 var pack_ran: bool = false
 var store: RefCounted
@@ -84,6 +85,31 @@ func _row_text(index: int) -> Array:
 		out.append(str(node.get_meta("source_text").original_options.text) if node.is_visible_in_tree() else "")
 	return out
 
+## The ring on an item's bag slot.
+func _marked(item: String, id: String) -> bool:
+	var at: int = _exact_bag_index(store, item, id)
+	var kept: Dictionary = store._line_pool[at / 4]
+	var found: Dictionary = store.NamedTree.locate(kept.scene, kept.out, "Nd_Slot/%s/Sp_Select" % store.SET_SLOTS[at % 4])
+	return found.player.source_nodes[found.offset].is_visible_in_tree()
+
+func _cost() -> String:
+	var cart: Node2D = store.sell_list.scene.project_player([66852]).player
+	return str(cart.source_nodes[220].get_meta("source_text").original_options.text) if cart.is_visible_in_tree() else ""
+
+func _label(suffix: String) -> Node2D:
+	var found: Dictionary = store.NamedTree.locate(store.sell_list.scene, store.sell_list.out, suffix)
+	return found.player.source_nodes[found.offset]
+
+func _name_ends() -> float:
+	var node: Node2D = _label("Nd_List_1/Label_Name")
+	var text: Node = node.get_meta("source_text")
+	return node.position.x + node.scale.x * store.SellList.Metrics.width(text.original_font, str(text.original_options.text), int(text.original_options.fontSize))
+
+func _price_starts() -> float:
+	var node: Node2D = _label("Nd_List_1/Label_Price_1")
+	var text: Node = node.get_meta("source_text")
+	return node.position.x - store.SellList.Metrics.width(text.original_font, str(text.original_options.text), int(text.original_options.fontSize))
+
 func _tap_row(index: int) -> void:
 	var found: Dictionary = store.NamedTree.locate(store.sell_list.scene, store.sell_list.out, "Nd_List_%d/Label_Name" % [index + 1])
 	await tap((found.player.source_nodes[found.offset] as Node2D).get_global_transform_with_canvas().origin + Vector2(20, 0))
@@ -133,8 +159,21 @@ func _exercise() -> void:
 	if check(store.calculator.is_open() and store.calculator.maximum == 30, "the older units are their own row"): await _keys(20)
 	check(store.sell_list.lines.size() == 3 and _row_text(2)[1] == store.price_text(20 * unit), "20 of them")
 	await _shot("b1b_list")
+	check(_marked(shard, "") == true and _marked(shard, stack) == true and _marked(boots, pieces[0]) == true and _marked(boots, pieces[1]) == false, "listed slots are ringed, the others are not: %s" % [[_marked(shard, ""), _marked(shard, stack), _marked(boots, pieces[0]), _marked(boots, pieces[1])]])
+	check(_cost() == store.price_text(price + 1520 * unit) + " 아데나", "the sum stands in the cart: " + _cost())
+	check(_label("Nd_List_3/Label_Name").get_meta("source_rgba").slice(0, 3) == store.SellList.CHOSEN_RGB and _label("Nd_List_1/Label_Name").get_meta("source_rgba").slice(0, 3) != store.SellList.CHOSEN_RGB, "the item the count buttons act on is red")
+	await _hit(_button_for(store._scene, "_set_tab", ["equip"]), "장비 tab")
+	await frames(3)
+	check(_marked(boots, pieces[0]) == true and _marked(boots, pieces[1]) == false and store.sell_list.lines.size() == 3, "the same on another tab")
+	await _hit(_button_for(store._scene, "_set_tab", ["all"]), "전체 tab")
+	await frames(3)
+	check(_marked(shard, stack) == true and _marked(shard, "") == true, "and back")
 	await _tap_item(boots, pieces[1])
+	world.hud.message_label.text = ""
+	await _hit(_button(40144), "+100 on one piece")
+	check(int(store.sell_list.lines[3].quantity) == 1 and str(world.hud.message_label.text).contains("강철 부츠 · 한 개씩"), "a piece says so: " + str(world.hud.message_label.text))
 	await _tap_row(3)
+	check(_marked(boots, pieces[1]) == false and _marked(shard, "") == true, "taken off: no ring")
 	check(store.sell_list.lines.size() == 3 and store.sell_list.index_of(boots, pieces[1]) < 0, "a tap on a row takes it off")
 	await _tap_item(boots, pieces[1])
 	await _tap_item(boots, pieces[1])
@@ -164,7 +203,31 @@ func _exercise() -> void:
 	await frames(3)
 	check(_dialog() == null and world.gold == before[0] and str(world.hud.message_label.text).contains("강철 부츠"), "a locked piece is named: " + str(world.hud.message_label.text))
 	world.ui_preferences.item_locks.clear()
-	check(await SALE_REVIEW.confirm_sale(self, world.hud), "accepted")
+	# Changed under the open question: worn, then gone.
+	await _hit(_button(33372), "모두 팔기")
+	await frames(3)
+	var worn: Dictionary = world.equipped_items.duplicate(true)
+	world.equipped_items["boots"] = {"instance_id":pieces[0], "name":boots}
+	await _hit(_dialog().confirm_button, "확인 while worn")
+	await frames(3)
+	check(world.gold == before[0] and world.item_instances.has(pieces[0]) and str(world.hud.message_label.text).contains("강철 부츠"), "a piece put on meanwhile refuses by name: " + str(world.hud.message_label.text))
+	world.equipped_items = worn
+	var kept: Dictionary = world.item_instances[pieces[0]]
+	world.item_instances.erase(pieces[0])
+	world.inventory[boots] = _count(boots) - 1
+	world.mark_ownership_changed()
+	await frames(4)
+	check(store.sell_list.lines.size() == 2 and store.sell_list.index_of(boots, pieces[0]) < 0, "a piece that is gone leaves the list")
+	world.item_instances[pieces[0]] = kept
+	world.inventory[boots] = _count(boots) + 1
+	world.mark_ownership_changed()
+	await frames(4)
+	await _tap_item(boots, pieces[0])
+	await _hit(_button(33372), "모두 팔기")
+	await frames(3)
+	var yes: Vector2 = center(_dialog().confirm_button)
+	await tap(yes)
+	await tap(yes)
 	await frames(6)
 	await _save_worker()
 	metrics["sold"] = store.last_sale
@@ -179,6 +242,18 @@ func _exercise() -> void:
 	await frames(4)
 	check(store.last_purchase.get("ok", false), "a purchase after it: " + str(world.hud.message_label.text))
 	await _shot("b1b_bought")
+	# The longest name of a stack the original buys, at a nine-digit price.
+	await _supply(LONG_NAME, 30)
+	store.refresh()
+	await frames(4)
+	var crystal: String = str(world.source_item_definition(LONG_NAME).native_record.name)
+	await _tap_item(crystal, _ids(crystal)[0])
+	await _keys(30)
+	metrics["long row"] = _row_text(0)
+	check(_row_text(0)[0].ends_with(" ×30") and _row_text(0)[0].begins_with("흑정령의 수정") and _row_text(0)[1] == "300,000,000" and _name_ends() < _price_starts(), "the count and the price stay whole and apart: %s" % [_row_text(0)])
+	await _shot("b1b_long")
+	await _tap_row(0)
+	world.hud.message_label.text = ""
 	# More than six: the last row turns the page.
 	for turn: int in 6: await _loot(BOOTS)
 	store.refresh()
@@ -201,6 +276,8 @@ func _exercise() -> void:
 	# A merchant who only buys shows the panel from the start.
 	await _loot(BOOTS)
 	if await _open(_npc("", "buyback"), "buyer"):
+		await _hit(_button(41540), "+10 on nothing")
+		check(str(world.hud.message_label.text).contains("먼저 소지품에서"), "+10 with nothing chosen says what to do")
 		check(store.sell_list.shown() and store.sell_list.lines.is_empty() and _node(33424).visible and not _node(33992).visible, "an empty list with 모두 팔기 off")
 		await _tap_item(boots, _ids(boots)[0])
 		check(_row_text(0)[0] == "강철 부츠" and _node(33992).visible, "and takes the piece")
