@@ -582,16 +582,20 @@ func medals() -> void:
 
 # --- 43: SelectReward 181012, NagvasArtifact -------------------------------------------
 
+## get_meta() with a null default still prints an error when it is missing.
+func reward_choice() -> Variant:
+	return world.hud.get_meta("patch523_reward_choice") if world.hud.has_meta("patch523_reward_choice") else null
+
 func chapel_amulets() -> void:
 	var service: Node = world.consumable_service
 	var box: String = grant(215222)
 	await home()
 	await use(box)
-	check(held(215222) == 2 and world.hud.get_meta("patch523_reward_choice", null) == null, "the box is kept outside its area")
+	check(held(215222) == 2 and reward_choice() == null, "the box is kept outside its area")
 	if not await go(48472, [33611, 32766, 33677, 32859]): return
 	var amulets: Array[int] = [215232, 215242, 215252, 215262, 215272]
 	await use(box)
-	var dialog: Variant = world.hud.get_meta("patch523_reward_choice", null)
+	var dialog: Variant = reward_choice()
 	if not check(is_instance_valid(dialog) and held(215222) == 2, "the choice opens and spends nothing"): return
 	var pending: Dictionary = dialog.pending
 	check(pending.choices.map(func(row: Dictionary) -> int: return int(row.item_class_id)).all(func(id: int) -> bool: return id in amulets) and pending.choices.size() == 5, "five amulets")
