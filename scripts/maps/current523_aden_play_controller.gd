@@ -473,7 +473,10 @@ func _return_pressed() -> void:
 	if not is_instance_valid(world): return
 	if source_owned and HOST.is_host(_prior_world.get("field")):
 		# Over the 523 host there is no older map to return to: go to the start village (Giran).
-		var result: Dictionary = world.call("return_current523_source_to_aden")
+		# With the loading screen every other trip shows: the destination's
+		# ground is ready when it opens.
+		if preload("res://scripts/boot/dungeon_loading.gd").busy(world): return
+		var result: Dictionary = await world.call("_run_teleport_preparation",Callable(world,"return_current523_source_to_aden_loading"))
 		if not result.get("ok", false) and is_instance_valid(world.get("hud")): world.hud.show_message(str(result.get("reason", "기란 마을 귀환 보류")))
 		return
 	world.call("close_current523_aden_play")

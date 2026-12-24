@@ -59,6 +59,10 @@ var detail_window: PanelContainer
 var status_view: Control
 var pointer_transfer: Node
 var quick_page_buttons: Array[Button] = []
+## Old lines leave the field this long after the last one (the client's own
+## time is not proven); the history keeps them.
+const LOG_REST_SECONDS := 8.0
+var _log_rest: Timer
 var screen_backdrop: ColorRect
 
 const CardSourcePresentation=preload("res://scripts/cards/source_card_operation_presentation.gd")
@@ -664,8 +668,16 @@ func _build_v20_message_and_log() -> void:
 	log_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	log_label.add_theme_font_size_override("normal_font_size",11)
 	log_label.add_theme_color_override("default_color",UI.MUTED)
-	_place(log_label,197,536,595,625)
+	# Four lines above the original system message; a longer line is cut at the
+	# edge (the chat window has it whole).
+	log_label.autowrap_mode = TextServer.AUTOWRAP_OFF
+	_place(log_label,197,504,595,556)
 	v20_layer.add_child(log_label)
+	_log_rest = Timer.new()
+	_log_rest.one_shot = true
+	_log_rest.wait_time = LOG_REST_SECONDS
+	_log_rest.timeout.connect(func() -> void: log_label.clear())
+	v20_layer.add_child(_log_rest)
 
 	# Combat history must not cover the playable world with an opaque panel.
 	# Full logs remain accessible in the workspace's 전투 기록 tab.
@@ -1104,6 +1116,7 @@ func append_log(value: String) -> void:
 	if log_history.size()>120:
 		log_history.pop_front()
 	super.append_log(value)
+	if _log_rest != null and _log_rest.is_inside_tree(): _log_rest.start()
 	if active_section != "log": return
 	if is_instance_valid(original_main_ui_controller) and original_main_ui_controller.feature_window_is_open("combat_log"):
 		if not original_main_ui_controller.feature_window("combat_log").system_only: original_main_ui_controller.feature_window("combat_log").update_lines()
