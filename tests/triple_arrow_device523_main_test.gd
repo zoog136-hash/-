@@ -487,6 +487,7 @@ func run() -> void:
 	root.add_child(world)
 	world.save_timer = -100000.0
 	check(QA.enter_game(world, "요정"), "actual Main entry")
+	preload("res://tests/weightless_bag.gd").apply(world)
 	await QA.wait_for_aden_source(self, world)
 	for i: int in 6: await process_frame
 	if world.get("field_population") != null: world.field_population.set_process(false)

@@ -587,6 +587,7 @@ func play() -> Dictionary:
 	if not check(QA.enter_game(world, jobs[0]), "game entered"): return {}
 	await QA.wait_for_aden_source(self, world)
 	world.save_timer = -100000.0
+	preload("res://tests/weightless_bag.gd").apply(world)
 	for i: int in 120: await process_frame
 	var flights := Flights.new()
 	flights.probe = self

@@ -99,12 +99,12 @@ func _run() -> void:
 	world.publish_hud(world.HUD_VITALS | world.HUD_FULL)
 	world.publish_hud(0)
 	check(int(world.hud_publish_counts.full) == int(counts.full) + 3, "any other domain is the full publish")
-	# Bag weight: the same encumbrance multiplier keeps the speeds; a heavier
-	# bag (another multiplier) refreshes them to the full publish's values.
+	# Bag weight: no weight changes the speeds (the original penalty is the
+	# 82% attack and spell refusal), so a bag publish never refreshes them.
 	counts = world.hud_publish_counts.duplicate()
 	world.inventory[item] = int(world.inventory[item]) + 1
 	world.publish_hud(world.HUD_ITEMS)
-	check(int(world.hud_publish_counts.speed_refreshes) == int(counts.speed_refreshes), "an unchanged encumbrance keeps the speeds")
+	check(int(world.hud_publish_counts.speed_refreshes) == int(counts.speed_refreshes), "a pickup keeps the speeds")
 	var heavy: String = ""
 	var heaviest: int = 0
 	for name: Variant in world.item_weight_index:
@@ -113,15 +113,14 @@ func _run() -> void:
 	var saved_bag: Dictionary = world.inventory.duplicate(true)
 	world.inventory.clear()
 	world.publish_hud(world.HUD_ITEMS)
-	var before_mul: float = world._inventory_encumbrance_multiplier()
+	var light: bool = world.over_attack_weight()
 	if not heavy.is_empty():
 		world.inventory[heavy] = int(world.inventory.get(heavy, 0)) + maxi(1, (world._carrying_capacity() * 2) / maxi(1, heaviest))
 	counts = world.hud_publish_counts.duplicate()
 	world.publish_hud(world.HUD_ITEMS)
-	var moved_mul: float = world._inventory_encumbrance_multiplier()
-	samples["encumbrance"] = [before_mul, moved_mul]
-	if check(moved_mul != before_mul, "the test bag reaches another encumbrance multiplier (%s)" % str(samples.encumbrance)):
-		check(int(world.hud_publish_counts.speed_refreshes) == int(counts.speed_refreshes) + 1, "a new encumbrance refreshes the speeds")
+	samples["over_attack_weight"] = [light, world.over_attack_weight()]
+	if check(not light and world.over_attack_weight(), "the bag publish updates the weight penalty (%s)" % str(samples.over_attack_weight)):
+		check(int(world.hud_publish_counts.speed_refreshes) == int(counts.speed_refreshes), "and keeps the speeds")
 		var light_speeds: Array = [world.player.equipment_move_speed_multiplier, world.player.attack_speed_multiplier]
 		world._update_hud()
 		var full_speeds: Array = [world.player.equipment_move_speed_multiplier, world.player.attack_speed_multiplier]

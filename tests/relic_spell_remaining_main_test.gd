@@ -92,6 +92,7 @@ func run() -> void:
 	print("RELIC_MAIN_PHASE instantiate")
 	world = load("res://Main.tscn").instantiate(); root.add_child(world); await frames(6)
 	check(QA.enter_game(world, "광전사"), "real Main class confirmation")
+	preload("res://tests/weightless_bag.gd").apply(world)
 	await QA.wait_for_aden_source(self, world)
 	# The pack copies its own table archive here at start (source523_pack.gd).
 	if source.is_empty(): source = RULES.INSTALLED

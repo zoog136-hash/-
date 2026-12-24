@@ -23,6 +23,9 @@
   "gunner_spells523_main_test": {
    "reason": "총사 523 스킬 11개의 습득·비용·확률·효과·해제를 원본 행과 실제 Main에서 확인"
   },
+  "rules523_weight_main_test": {
+   "reason": "무게 82% 초과 시 공격·마법 거절, 예외 스킬·컬렉션, AUTO·스케줄 중지, 이동 속도 유지를 원본 행과 실제 Main에서 확인"
+  },
   "original_proc_warrior_main_test": {
    "reason": "투사 발동 패시브의 확률·위력·효과를 원본 행과 실제 Main에서 확인"
   },

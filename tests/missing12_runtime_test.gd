@@ -75,6 +75,7 @@ func run() -> void:
 	if not QA.enter_game(world):quit(1);return
 	check(preload("res://tests/current_main_map_contract.gd").valid(world),"must use verified current main Aden contract, no legacy")
 	world.set_process(false);world.player.set_physics_process(false);world.player.set_auto_enabled(false);world.save_timer=-100000
+	preload("res://tests/weightless_bag.gd").apply(world)
 	world._clear_monsters();world.level=90;world.gold=100000000;world.max_mp=1000
 	service=world.original_skills;catalog=service.catalog
 	var supplements: Array = catalog.current_official.records.filter(func(row: Dictionary) -> bool: return row.get("local_design",false) and not row.has("estimated523"))

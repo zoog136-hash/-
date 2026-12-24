@@ -1,0 +1,311 @@
+extends "res://tests/original_proc_main_base.gd"
+## The original weight penalty on actual Main (ConstantData 342
+## WeightPenaltyLevel2 = 82): above 82% of the carrying capacity normal attacks
+## and spells are refused with the original sentences, potions, purchases,
+## storage and sales go on, AUTO and the schedule end instead of standing
+## still, and the owners of BonusType 331 / the spells of 6984 are exempt.
+## Before: attacks and spells at any weight, movement x0.85/0.65/0.5 from
+## 100/150/200% (no table row), the schedule stopped at 100%.
+const LOAD = "검증 짐"
+const POTION = "HP 물약"
+const HERCULES = "헤라클레스"
+const DECREASE = "디크리즈 웨이트"
+const COLLECTION = "28172"
+const RULE_PATH = "res://scripts/combat/weight_penalty523.gd"
+const ATTACK_TEXT = "무게 게이지가 82%를 넘어 공격할 수 없습니다. 소지품을 정리해주세요."
+const SPELL_TEXT = "무게 게이지가 82%를 넘어 마법 스킬을 사용할 수 없습니다. 소지품을 정리해주세요."
+
+## Counts the bag sums.
+class CountingWeight extends "res://scripts/loot/carried_weight523.gd":
+	var sums: int = 0
+	func total(bag: Dictionary, index: Dictionary) -> int:
+		sums += 1
+		return super(bag, index)
+
+func job() -> String: return "마법사"
+func marker() -> String: return "RULES523_WEIGHT"
+func weightless() -> bool: return false
+
+func cases() -> void:
+	world.level = 90
+	world.str_stat = 20
+	world.con_stat = 20
+	world.item_weight_index[LOAD] = 1
+	catalog.learned.clear()
+	for name: String in ["에너지 볼트", DECREASE]: catalog.learned[str(catalog.record_for(name).id)] = 1
+	world.equipped_items = {}
+	tables()
+	limit()
+	spells()
+	everyday()
+	no_bag_sums()
+	movement()
+	label()
+	auto_stops()
+	await schedule()
+	exempt()
+	await old_save()
+
+## Fills the bag to `percent` of the capacity and publishes it as a pickup does.
+func carry(percent: float, extra: int = 0) -> void:
+	world.inventory.erase(LOAD)
+	world.mark_ownership_changed()
+	world._update_hud()
+	var room: float = world._carrying_capacity() * percent / 100.0 - float(world._inventory_weight_units()) / world.carried_weight.scale
+	world.inventory[LOAD] = maxi(0, floori(room + 0.0001)) + extra
+	world.mark_ownership_changed()
+	world._refresh_inventory_hud()
+
+func share() -> float:
+	return float(world._inventory_weight_units()) * 100.0 / (world._carrying_capacity() * world.carried_weight.scale)
+
+func message() -> String: return str(world.hud.message_label.text)
+
+func swing(target: TwilightMonster) -> bool:
+	world.player.cancel_attack()
+	world.pending_attack.clear()
+	world.auto_attack_timer = 0.0
+	world.selected_monster = target
+	world.hud.show_message("")
+	world._attack()
+	return not world.pending_attack.is_empty()
+
+func settle() -> void:
+	world.player.cancel_attack()
+	world.pending_attack.clear()
+	world.skill_cooldowns.clear()
+	world.skill_global_cooldown = 0.0
+	world.mp = world._effective_max_mp()
+	world.hp = world._effective_max_hp()
+
+func tables() -> void:
+	check(int(SOURCE.row("ConstantData", 342).get("Value", 0)) == 82 and SOURCE.row("ConstantData", 342).get("Name") == "WeightPenaltyLevel2", "ConstantData 342 is 82")
+	for id: int in [1231, 1261]: check(str(SOURCE.row("UIErrorTextData_Korean", id).get("Description", "")).strip_edges() == ATTACK_TEXT, "UIErrorTextData %d" % id)
+	check(str(SOURCE.row("UIErrorTextData_Korean", 1381).get("Description", "")).strip_edges() == SPELL_TEXT, "UIErrorTextData 1381")
+	if not check(ResourceLoader.exists(RULE_PATH, "Script"), "the original weight rule is present"): return
+	var rule: Script = load(RULE_PATH)
+	check(rule.percent() == 82, "the rule reads the constant")
+	for spell: int in rule.IGNORING_SPELLS: check(read_value(spell, "IgnoreWeightOver") == 1, "spell %d ignores the weight" % spell)
+	check(rule.IGNORING_SPELLS.size() == 12, "all twelve")
+	check(int(SOURCE.row("BuffBonus", 343962).get("BuffClassID", 0)) == 89372 and int(bonus_of(343962).get("BonusTypeID", 0)) == 331, "헤라클레스 BuffClass 89372 carries AttackAbleOverWeight")
+	check(read_value(113962, "BuffClassID") == 89372, "헤라클레스 passive 113962 gives that buff")
+	check(world.original_skills.catalog.source523.record_for_spell(113902) == str(catalog.record_for(HERCULES).id), "헤라클레스 is spell 113902")
+
+func limit() -> void:
+	var target: TwilightMonster = spawn(Vector2(40, 0))
+	carry(82.0)
+	var at_limit: float = share()
+	settle()
+	check(swing(target) and at_limit <= 82.0 and at_limit > 81.9, "an attack registers at %.3f%%" % at_limit)
+	carry(82.0, 1)
+	evidence["limit"] = [at_limit, share()]
+	settle()
+	check(share() > 82.0 and not swing(target), "no attack registers at %.3f%%" % share())
+	check(message() == ATTACK_TEXT, "the original sentence: " + message())
+	check(world.auto_attack_timer >= 1.0 and world._player_attack_refused(target, "melee", true) and not world._auto_offense_ready(target), "the next try waits, AUTO's own check agrees")
+	carry(160.0)
+	settle()
+	check(not swing(target), "nor at 160%")
+	carry(50.0)
+	settle()
+	check(swing(target), "attacks return at 50%")
+	settle()
+	target.free()
+
+func spells() -> void:
+	var target: TwilightMonster = spawn(Vector2(40, 0))
+	world.selected_monster = target
+	var bolt: Dictionary = catalog.record_for("에너지 볼트")
+	var lighter: Dictionary = catalog.record_for(DECREASE)
+	carry(50.0)
+	settle()
+	check(skills.ready(bolt), "에너지 볼트 is ready at 50%")
+	carry(97.0)
+	settle()
+	world.hud.show_message("")
+	var mana: int = world.mp
+	check(not skills.ready(bolt) and not skills.auto_wants(bolt, target), "not at 97%, for AUTO neither")
+	check(not world._cast_job_skill("에너지 볼트", true) and world.mp == mana and world.pending_attack.is_empty(), "the cast is refused and free")
+	check(message() == SPELL_TEXT, "the original sentence: " + message())
+	world.hud.show_message("")
+	check(not world._cast_job_skill("에너지 볼트", false) and message().is_empty(), "AUTO's refusal is silent")
+	settle()
+	world.active_skill_buffs.clear()
+	check(skills.ready(lighter), "디크리즈 웨이트 stays castable")
+	var before: float = share()
+	check(world._cast_job_skill(DECREASE, true), "and is cast: " + message())
+	evidence["decrease"] = [before, share()]
+	check(share() < before, "it lightens the bag: %.1f -> %.1f" % [before, share()])
+	world.active_skill_buffs.clear()
+	target.free()
+
+## Potion, purchase, storage and sale at 90%.
+func everyday() -> void:
+	world.inventory[POTION] = 10
+	world.gold = 1000000
+	carry(90.0)
+	world.hp = 50
+	world._use_quick_item(POTION)
+	check(world.hp > 50 and int(world.inventory[POTION]) == 9, "a potion is drunk: %d HP, %d left" % [world.hp, int(world.inventory[POTION])])
+	world._buy_shop_bulk(POTION, 1)
+	check(int(world.inventory[POTION]) == 10, "a potion is bought: " + message())
+	var auto = world.inventory_automation
+	check(auto.set_target("deposit", POTION, "", true, 6).get("ok", false), "storage registered")
+	check(auto.execute("deposit", auto._stamp("deposit")).get("ok", false) and int(world.inventory[POTION]) == 6 and int(world.warehouse.stacks.get(POTION, 0)) == 4, "potions are stored")
+	check(auto.set_target("deposit", POTION, "", false).get("ok", false), "storage cleared")
+	var gold: int = world.gold
+	world._sell_shop_item(POTION, 1, "")
+	check(int(world.inventory[POTION]) == 5 and world.gold > gold, "a potion is sold: " + message())
+	check(share() > 82.0, "all of it above the limit: %.1f%%" % share())
+
+## The checks read the published sheet.
+func no_bag_sums() -> void:
+	var target: TwilightMonster = spawn(Vector2(40, 0))
+	carry(95.0)
+	settle()
+	var original: RefCounted = world.carried_weight
+	var counting := CountingWeight.new()
+	for property: Dictionary in original.get_property_list():
+		if property.usage & PROPERTY_USAGE_SCRIPT_VARIABLE: counting.set(property.name, original.get(property.name))
+	world.carried_weight = counting
+	var bolt: Dictionary = catalog.record_for("에너지 볼트")
+	for i: int in 200:
+		skills.ready(bolt)
+		world._player_attack_refused(target, "melee", true)
+		world._auto_offense_ready(target)
+	check(counting.sums == 0, "no bag sum in 600 checks: %d" % counting.sums)
+	world.carried_weight = original
+	target.free()
+
+func movement() -> void:
+	var seen: Array = []
+	for percent: float in [10.0, 90.0, 120.0, 160.0, 220.0]:
+		carry(percent)
+		world._refresh_speed_modifiers()
+		seen.append([world._effective_move_speed_multiplier(), world.player.equipment_move_speed_multiplier, world._effective_attack_speed_multiplier()])
+	evidence["speeds"] = seen
+	check(seen.all(func(row: Array) -> bool: return row == seen[0]), "the weight changes no speed: %s" % [seen])
+
+func label() -> void:
+	var menu: Script = load("res://scripts/ui/original_ui/source_main_menu_bindings.gd")
+	check(not menu.penalty_for(49, 100).shown and menu.penalty_for(82, 100).text == "무게패널티 없음", "no penalty label up to 82%")
+	check(menu.penalty_for(83, 100).text == "행동불가", "행동불가 above it: " + str(menu.penalty_for(83, 100)))
+
+func auto_stops() -> void:
+	carry(95.0)
+	settle()
+	world.hud.show_message("")
+	world.player.set_auto_enabled(true)
+	world._run_auto_hunt(100000)
+	check(world.player.auto_enabled and message().is_empty(), "AUTO waits a moment for 디크리즈 웨이트")
+	world._run_auto_hunt(101000)
+	check(world.player.auto_enabled, "still inside the wait")
+	world._run_auto_hunt(102500)
+	check(not world.player.auto_enabled and message() == ATTACK_TEXT, "then AUTO ends with the reason: " + message())
+	# The bag was emptied in time: AUTO goes on and the next wait starts anew.
+	world.player.set_auto_enabled(true)
+	world._run_auto_hunt(200000)
+	carry(40.0)
+	world._run_auto_hunt(203000)
+	carry(95.0)
+	world._run_auto_hunt(204000)
+	check(world.player.auto_enabled, "a lightened bag keeps AUTO on")
+	world.player.set_auto_enabled(false)
+
+func schedule() -> void:
+	var m = world.inventory_automation.maintenance
+	var definitions: Dictionary = m.schedule_definitions()
+	if not check(definitions.get("ok", false), "original schedule tables"): return
+	carry(50.0)
+	world.hp = world._effective_max_hp()
+	check(m.schedule_start_problem(11) == "", "a schedule may start at 50%: " + m.schedule_start_problem(11))
+	carry(90.0)
+	check(m.schedule_start_problem(11) == "소지품 무게가 82%를 넘어 행동 불능 상태입니다.", "not at 90%, before any fare: " + m.schedule_start_problem(11))
+	# Nothing to store or sell: the original cancel, at 90% as at 100%.
+	check(m.enable_schedule(true, true).get("ok", false), "route on")
+	world.player.set_auto_enabled(true)
+	world._run_auto_hunt()
+	await create_timer(2.6).timeout
+	m.next_automatic_check_ms = 0
+	world._run_auto_hunt()
+	check(not world.player.auto_enabled and m.schedule_machine.status == "행동 불가로 스케줄이 중단됩니다.", "CancelByOverWeight: " + str(m.schedule_machine.status))
+	# Something to store: home first, not a cancel.
+	var auto = world.inventory_automation
+	world.inventory[POTION] = 10
+	check(auto.set_target("deposit", POTION, "", true, 2).get("ok", false), "storage registered")
+	carry(90.0)
+	check(m.schedule_stock_pending(m.schedule_settings()) if m.has_method("schedule_stock_pending") else false, "the town step has work")
+	world.player.set_auto_enabled(true)
+	world._run_auto_hunt()
+	await create_timer(2.6).timeout
+	var steps: Array = []
+	m.schedule_step_listener = func(name: String, _detail: Dictionary) -> void: steps.append(name)
+	m.next_automatic_check_ms = 0
+	world._run_auto_hunt()
+	# No return scroll in the bag: the same original cancel after the try.
+	check(steps == ["cancel"] and m.schedule_machine.status.begins_with("행동 불가로"), "without a return scroll it ends: %s %s" % [steps, m.schedule_machine.status])
+	world.player.set_auto_enabled(false)
+	auto.set_target("deposit", POTION, "", false)
+	m.disable_schedule()
+	m.schedule_step_listener = Callable()
+
+func exempt() -> void:
+	var target: TwilightMonster = spawn(Vector2(40, 0))
+	carry(97.0)
+	settle()
+	check(not swing(target), "refused at 97%")
+	# 헤라클레스 learned: 무게 제약 해제.
+	world.job_class = "광전사"
+	catalog.learned[str(catalog.record_for(HERCULES).id)] = 1
+	catalog.learned[str(catalog.record_for("하울").id)] = 1
+	carry(97.0)
+	settle()
+	check(swing(target) and share() > 82.0, "헤라클레스 attacks at %.1f%%" % share())
+	settle()
+	check(skills.ready(catalog.record_for("하울")), "and casts")
+	catalog.learned.erase(str(catalog.record_for(HERCULES).id))
+	carry(97.0)
+	settle()
+	check(not swing(target) and not skills.ready(catalog.record_for("하울")), "without it neither, a physical skill included")
+	world.job_class = job()
+	# Item collection 28172 신화의 증표 I (무게 패널티 감소).
+	var book = world.item_book523
+	check(book.prepare() and book.source.collections.has(COLLECTION), "collection 28172 is listed")
+	var lines: Array = book.detail({"id":COLLECTION, "cards":[]}).effects
+	check(lines.size() == 1 and str(lines[0].display) == "무게 82% 이상일 때 공격 가능", "its line is applied: " + str(lines))
+	fill_collection()
+	book._refresh_stats()
+	carry(97.0)
+	settle()
+	check(book.complete(COLLECTION) and swing(target), "its owner attacks at 97%")
+	settle()
+	check(skills.ready(catalog.record_for("에너지 볼트")), "and casts")
+	check(book.completion_lines(book.source.effects_of(COLLECTION), {}, world.equipment_collections.totals) == PackedStringArray(["무게 82% 이상일 때 공격 가능"]), "the completion shows the sentence")
+	target.free()
+
+func fill_collection() -> void:
+	var book = world.item_book523
+	var cards: Dictionary = {}
+	for card: Dictionary in book.source.collection(COLLECTION).cards: cards[str(card.id)] = {}
+	book.state.registered[COLLECTION] = cards
+
+## A save written before this rule, with the collection already complete.
+func old_save() -> void:
+	settle()
+	carry(97.0)
+	check(world._save_game(true) == OK, "saved")
+	var saved: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(world.save_path()))
+	check(not JSON.stringify(saved).contains("attack_over_weight"), "the rule adds nothing to the save")
+	world.item_book523.import_state(null)
+	world.item_book523._refresh_stats()
+	carry(97.0)
+	world._load_game(true)
+	world.set_process(false)
+	await process_frame
+	world.item_weight_index[LOAD] = 1
+	world._update_hud()
+	var target: TwilightMonster = spawn(Vector2(40, 0))
+	settle()
+	check(int(world.inventory.get(LOAD, 0)) > 0 and share() > 82.0 and world.item_book523.complete(COLLECTION), "the old save opens with its bag and collection: %.1f%%" % share())
+	check(swing(target), "and its owner attacks")
+	target.free()

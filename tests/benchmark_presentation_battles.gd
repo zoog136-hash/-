@@ -60,6 +60,7 @@ func _run() -> void:
 			quit(1)
 			return
 		world.save_timer = -10000
+		preload("res://tests/weightless_bag.gd").apply(world)
 		world.rng.seed = 20261009
 		world._set_map("aden_world", false)
 		world.field_population.set_process(false)
