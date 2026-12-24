@@ -58,7 +58,7 @@ func refresh() -> void:
 	column.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	column.add_theme_constant_override("separation",10)
 	add_child(column)
-	label("무료 경험치 복구: %d / 2회 · 매일 %02d시 (UTC%+d) 갱신\n아데나 %d · 다이아 %d" % [service.free_remaining(),int(service.policy.get("reset_hour",5)),int(service.policy.get("timezone_offset_seconds",32400))/3600,service.world.gold,int(service.world.inventory.get("다이아",0))])
+	label("무료 경험치 복구: %d / %d회 · 매일 %02d시 (UTC%+d) 갱신\n아데나 %d · 다이아 %d" % [service.free_remaining(),service.free_limit(),int(service.policy.get("reset_hour",5)),int(service.policy.get("timezone_offset_seconds",32400))/3600,service.world.gold,int(service.world.inventory.get("다이아",0))])
 	label(str(service.source.problem))
 	var stats: Dictionary = service.death_stats()
 	label("장착 죽음 속성 %d · 경험치 손실 %.1f%% / 장비 손실 추첨 %.1f%% 완화\n완화 계수와 상한은 TWILIGHT 자체 정책입니다. 사망 당시 적용값을 기록합니다." % [int(stats.value),float(stats.exp_reduction),float(stats.item_reduction)])
@@ -71,7 +71,7 @@ func refresh() -> void:
 		var action := button(caption,func() -> void: _confirm_slot(kind),"Death523Slot_"+kind)
 		action.disabled = not offer.ok
 	var certificate: Dictionary = service.certificate_wallet()
-	label("구호증서 · 무료 2회 소진 후 24시간 이내 경험치 복구\n"+("사용 가능한 영구 증서가 없습니다" if certificate.is_empty() else "%s %d개 · 복구당 %d개 (자체 소모량)" % [certificate.name,int(service.world.inventory.get(certificate.name,0)),int(service.policy.get("certificate_per_recovery",1))]))
+	label("구호증서 · 무료 %d회 소진 후 24시간 이내 경험치 복구\n" % service.free_limit()+("사용 가능한 영구 증서가 없습니다" if certificate.is_empty() else "%s %d개 · 복구당 %d개 (자체 소모량)" % [certificate.name,int(service.world.inventory.get(certificate.name,0)),int(service.policy.get("certificate_per_recovery",1))]))
 	button("원본523 규칙 ZIP 불러오기",_choose_pack,"Death523Install")
 	result = label("")
 	result.name = "Death523RecoveryResult"

@@ -337,8 +337,22 @@ func _staged_entry(next: Dictionary, id: String) -> Dictionary:
 func _day(timestamp: int) -> int:
 	return int(floor(float(timestamp+int(policy.get("timezone_offset_seconds",32400))-int(policy.get("reset_hour",5))*3600)/86400.0))
 
+const FREE_BASE: int = 2
+## 경험치 일일 무료복구 of the active 랭커 버프. Its uses are counted under their
+## own optional key, so free_used keeps the range older versions accept.
+func free_bonus() -> int:
+	var users: Variant = world.get("ai_users") if world != null else null
+	return maxi(0,int(users.state.ranking.buff_value("player","free_exp_restoration"))) if users != null else 0
+
+static func _bonus_used(data: Dictionary) -> int:
+	return int(data.free_bonus_used) if integer(data.get("free_bonus_used")) else 0
+
+func free_limit() -> int:
+	return FREE_BASE+free_bonus()
+
 func free_remaining() -> int:
-	return 2 if _day(now()) > int(state.free_day) else maxi(0,2-int(state.free_used))
+	if _day(now()) > int(state.free_day): return free_limit()
+	return maxi(0,FREE_BASE-int(state.free_used))+maxi(0,free_bonus()-_bonus_used(state))
 
 func slot_capacity(kind: String) -> int:
 	return int(policy.get("base_recovery_slots",5))+int(state.get("slot_expansions",{}).get(kind,0))
@@ -421,7 +435,7 @@ func quote(id: String, kind: String, mode: String) -> Dictionary:
 	if mode == "free" and (kind != "exp" or free_remaining() <= 0): return fail("경험치 무료 복구 횟수가 없습니다")
 	var certificate: Dictionary = {}
 	if mode == "certificate":
-		if kind != "exp" or free_remaining() > 0: return fail("구호증서는 무료 경험치 복구 2회 소진 후 사용합니다")
+		if kind != "exp" or free_remaining() > 0: return fail("구호증서는 무료 경험치 복구 %d회 소진 후 사용합니다" % free_limit())
 		certificate = certificate_wallet()
 		if certificate.is_empty(): return fail("사용할 수 있는 구호 증서가 없습니다")
 	var adena: int = int(entry.cost)
@@ -461,8 +475,9 @@ func recover(request: Dictionary) -> Dictionary:
 		fields.merge(debit.overrides,true)
 	elif current.mode == "certificate": fields.inventory[current.certificate.name] = int(fields.inventory.get(current.certificate.name,0))-int(current.cost)
 	if current.mode == "free":
-		if _day(now()) > int(next.free_day): next.free_day = _day(now()); next.free_used = 0
-		next.free_used = int(next.free_used)+1
+		if _day(now()) > int(next.free_day): next.free_day = _day(now()); next.free_used = 0; next.erase("free_bonus_used")
+		if int(next.free_used) < FREE_BASE: next.free_used = int(next.free_used)+1
+		else: next["free_bonus_used"] = _bonus_used(next)+1
 	if current.kind == "exp": fields.merge(_exp_gain(int(entry.exp)),true)
 	else:
 		var item_name: String = str(entry.item.physical.name)
