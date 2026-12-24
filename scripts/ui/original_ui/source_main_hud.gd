@@ -1095,6 +1095,9 @@ func _back_system_message(text: String) -> void:
 			return
 		_coordinates.add_child(scene)
 		scene.z_index=SYSTEM_MESSAGE_Z
+		# Authored at alpha 76 for the open field. TWILIGHT 근사: nearly solid
+		# here, or the window's text under it is still read into the message.
+		scene.modulate.a=3.0
 		_message_band=scene
 		_message_band_text=""
 	_message_band.show()
