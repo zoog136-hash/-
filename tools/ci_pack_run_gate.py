@@ -28,7 +28,9 @@ def is_full(run: dict, jobs: list) -> bool:
     """A run that ran (or is about to run) every check with the pack."""
     if run.get('event') == 'pull_request' or any(job['name'].startswith('Partial pack') for job in jobs):
         return False
-    return not any(job['name'] == PLAN and job.get('conclusion') == 'skipped' for job in jobs)
+    # GitHub never evaluates the name of a job it skips: it is the workflow's
+    # expression, "inputs.checks && '...' || 'Pack run plan'".
+    return not any(PLAN in job['name'] and job.get('conclusion') == 'skipped' for job in jobs)
 
 
 def succeeded(jobs: list) -> bool:
