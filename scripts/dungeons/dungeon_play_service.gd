@@ -147,10 +147,10 @@ func valid(value: Variant) -> String:
 			if not world.DUNGEON_RUNS.whole(run.get(k),0,9000000000000000):return "던전 진행 수치 오류"
 		if not run.get("buffs") is Dictionary or not run.get("groups") is Array or not run.get("events") is Dictionary or run.events.size()>10000 or not run.get("rewards") is Array or not run.get("issued",{}) is Dictionary:return "던전 진행 기록 오류"
 		if run.kind=="orim" and rules.stage("orim",int(run.stage_id)).is_empty():return "오림 원본 자료 누락"
-		if run.kind=="special" and not rules.special_by_id.has(int(run.stage_id)):return "특수던전 자료 누락"
+		if run.kind=="special" and special_entry(int(run.stage_id)).is_empty():return "특수던전 자료 누락"
 		if run.kind=="special":
 			var expected: Array=[]
-			for group: Dictionary in rules.special_by_id[int(run.stage_id)].destinations[0].place.time_groups:expected.append(int(group.row.ID))
+			for group: Dictionary in special_entry(int(run.stage_id)).destinations[0].place.time_groups:expected.append(int(group.row.ID))
 			if expected.is_empty():expected=[-int(run.stage_id)]
 			if JSON.parse_string(JSON.stringify(expected))!=JSON.parse_string(JSON.stringify(run.groups)):return "특수던전 시간 그룹 원본 불일치"
 			for group_id: int in expected:
@@ -337,7 +337,7 @@ func _begin_impl(kind: String, identifier: int, now: int, character_id: int, loa
 	if now<0:now=int(Time.get_unix_time_from_system())
 	var error:=check_idle()
 	if not error.is_empty():return {"ok":false,"reason":error}
-	var entry: Dictionary=rules.stage("orim",identifier) if kind=="orim" else rules.special_by_id.get(identifier,{})
+	var entry: Dictionary=rules.stage("orim",identifier) if kind=="orim" else special_entry(identifier)
 	if entry.is_empty():return {"ok":false,"reason":"원본 정의 없음"}
 	var level_refusal:=_level_refusal(entry)
 	if not level_refusal.is_empty():return {"ok":false,"reason":level_refusal}
@@ -433,6 +433,10 @@ func _level_refusal(entry: Dictionary) -> String:
 		if requirement.type=="MaxLevel":maximum=int(requirement.row.Value)
 	if world.level<minimum:return refusal_text(LEVEL_REFUSAL_TEXT_ID,"캐릭터 레벨이 낮아 입장할 수 없습니다.")
 	return "이 던전은 %d레벨까지 입장할 수 있습니다." % maximum if maximum>0 and world.level>maximum else ""
+
+## A special dungeon card by ID, the ones outside the list too.
+func special_entry(id: int) -> Dictionary:
+	return load("res://scripts/dungeons/special_dungeon_list523.gd").entry(rules, id)
 
 ## Why a special dungeon card is refused now, apart from its time (time_block)
 ## and its cost ("" when it is not): asked before the confirmation. begin()
