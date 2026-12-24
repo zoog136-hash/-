@@ -74,6 +74,12 @@ static func _excluded_territory(territory: Dictionary) -> String:
 		if title.contains(tag): return "territory_tag"
 	return ""
 
+## What the original brings into a siege by its own hand stands in the spawn
+## tables like any monster: the heroes and legions of the 공성 병기 (which
+## TWILIGHT has not) and the scripted guards of 기란 성's flower beds.
+static func siege_only(npc: Dictionary) -> bool:
+	return str(npc.get("Name","")).begins_with("[공성전]")
+
 static func _enemy(categories: Array, npc: Dictionary) -> bool:
 	if npc.is_empty() or npc.get("TestNPC") != false: return false
 	# Most Aden field monsters ("rn bugbear", "rn orc", wild boar ...) carry
@@ -411,6 +417,7 @@ static func apply(field: Object, catalog: RefCounted = null, memo: Variant = nul
 					if not LINKS._integer(view.get("ServerLimitSetID")) or not local_server_set(server_sets, int(view.ServerLimitSetID)): continue
 					var npc: Dictionary = catalog.npcs.get(int(view.NpcClassID), {})
 					if not _enemy(categories, npc): continue
+					if siege_only(npc): continue
 					# 진 기르타스 comes out of 기르타스, not beside him.
 					if FORMS.RAID_FORMS.values().has(int(view.NpcClassID)): continue
 					var sprite: int = int(npc.get("Sprite", -1))

@@ -75,6 +75,9 @@ static func active(world: Node,kind: String) -> Array[Dictionary]:
 	var duplicate_mode: String=str(settings.get("duplicate_invoke_policy","strongest_probability_per_option"))
 	if duplicate_mode not in ["strongest_probability_per_option","independent_physical_items"]:return result
 	if kind!="attack_weapon_scale" and settings.get("invoke_order")!="after_existing_damage_resolution":return result
+	var lists: Dictionary=world.worn_lists() if world.has_method("worn_lists") else {}
+	var list_key: String=kind+"|"+duplicate_mode
+	if lists.has(list_key):return lists[list_key]
 	var others: Dictionary=_items_without(world,kind)
 	for slot: String in world.EQUIPMENT_SLOT_ORDER:
 		var worn: Dictionary=world.equipped_items.get(slot,{})
@@ -105,7 +108,19 @@ static func active(world: Node,kind: String) -> Array[Dictionary]:
 				if not strongest.has(key) or int(selected.probability)>int(strongest[key].probability):strongest[key]=selected
 			else:result.append(selected)
 	for selected: Dictionary in strongest.values():result.append(selected)
+	if not lists.is_empty():
+		lock(result)
+		lists[list_key]=result
 	return result
+
+## A kept list is shared by later hits: nobody may write into it.
+static func lock(value: Variant) -> void:
+	if value is Dictionary:
+		for child: Variant in value.values():lock(child)
+		value.make_read_only()
+	elif value is Array:
+		for child: Variant in value:lock(child)
+		value.make_read_only()
 
 static func roll(world: Node,weight: int) -> bool:
 	if weight<=0:return false

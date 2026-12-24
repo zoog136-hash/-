@@ -6,7 +6,10 @@ var service: RefCounted:
 var enabled: bool = false
 var reverse_healing: bool = false
 var poison_interval: float = 1.0
-var heal_target: int = 0 # player (original Enemy axis), caster, explicitly selected NPC
+## A monster's heal goes to itself or to its most hurt ally, never to the player:
+## 0 by the spell's own target, 1 always the caster, 2 the NPC selected by hand.
+var heal_target: int = 0
+const ROWS = preload("res://scripts/monsters/npc_attack_rows523.gd")
 var environment_enabled: bool = false
 var native_regions: bool = true
 var own_attribute: int = 0
@@ -57,18 +60,25 @@ func clear() -> void:
 
 func heal_spec(spell: Dictionary) -> Dictionary:
 	var id: int = int(spell.get("ID",0))
-	var base: int = int(service.catalog.scalar("SpellBonus",id,"HPRestoration","Value"))
-	var count: int = int(service.catalog.scalar("SpellBonus",id,"HPRestorationDiceNumber","Value"))
-	var spots: int = int(service.catalog.scalar("SpellBonus",id,"HPRestorationDiceSpotCount","Value"))
+	var rows: RefCounted = service.attack_rows
+	# Most SpellHeal rows state the healed amount as their spell dice.
+	var field: String = "HPRestoration" if not rows.values("SpellBonus",id,"HPRestoration").is_empty() else "SpellDamage"
+	var base: int = int(rows.scalar("SpellBonus",id,field+("Base" if field == "SpellDamage" else ""),"Value"))
+	var count: int = int(rows.scalar("SpellBonus",id,field+"DiceNumber","Value"))
+	var spots: int = int(rows.scalar("SpellBonus",id,field+"DiceSpotCount","Value"))
+	if spots <= 0: count = 0 # 발록 치료 4000 names dice without sides.
 	return {"base":base,"count":count,"spots":spots} if base >= 0 and count >= 0 and count <= 1000 and spots >= 0 and spots <= 1000000 and (count == 0 or spots > 0) and (base > 0 or count > 0) else {}
 
 func handles(spell: Dictionary) -> bool:
 	if not enabled or bool(spell.get("TestSpell",false)): return false
 	if not flat_cost_supported(spell): return false
-	if int(spell.get("SpellCategoryID",0)) == 2 and int(spell.get("TargettingTypeID",0)) == 1 and int(spell.get("TargetKindID",0)) == 2:
-		return service.catalog.duration(int(spell.ID)).x > 0 and not service.catalog.values("SpellBonus",int(spell.ID),"BuffClassID","BuffClassID").is_empty()
-	if int(spell.get("TargettingTypeID",0)) not in [1,2] or int(spell.get("TargetKindID",0)) != 3: return false
-	return int(spell.get("SpellCategoryID",0)) == 3 or (int(spell.get("SpellCategoryID",0)) == 4 and not heal_spec(spell).is_empty())
+	var id: int = int(spell.get("ID",0))
+	var category: int = int(spell.get("SpellCategoryID",0))
+	var kind: int = int(spell.get("TargetKindID",0))
+	if int(spell.get("TargettingTypeID",0)) not in [1,2]: return false
+	if category == 2: return (ROWS.SELF_KINDS.has(kind) or ROWS.ALLY_KINDS.has(kind)) and service.attack_rows.duration(id).x > 0 and not service.attack_rows.values("SpellBonus",id,"BuffClassID","BuffClassID").is_empty()
+	if category == 4: return not heal_spec(spell).is_empty()
+	return category == 3 and ROWS.HOSTILE_KINDS.has(kind)
 
 func release(actor: Node, spell: Dictionary, already_paid: bool = false) -> bool:
 	var id: int = int(spell.ID)
@@ -76,33 +86,25 @@ func release(actor: Node, spell: Dictionary, already_paid: bool = false) -> bool
 	var cost: int = int(spell.get("MPCost",0))
 	if cost > 0 and not already_paid: actor.mp -= cost # Explicit host policy: once at validated release.
 	if int(spell.SpellCategoryID) == 2:
-		var key: int = actor.get_instance_id(); var entries: Array = actor_buffs.get(key,[]).filter(func(old: Dictionary) -> bool: return int(old.life) == int(actor.life_id) and int(old.generation) == int(service.world.combat_generation))
 		var changed: bool = false
-		for value: Variant in service.catalog.values("SpellBonus",id,"BuffClassID","BuffClassID"):
-			var source: Dictionary = service.catalog.row("BuffClass",int(value)); var blocked: bool = false
-			for old: Dictionary in entries:
-				if int(old.id) != int(value) and int(old.source.BuffGroupID) == int(source.BuffGroupID) and not bool(service.catalog.row("BuffGroup",int(source.BuffGroupID)).get("IsAllowOverlap",false)): blocked = true
-			if blocked or (service.world.original_skills != null and service.world.original_skills.gunner.blocks_buff(actor,source)): continue
-			entries = entries.filter(func(old: Dictionary) -> bool: return int(old.id) != int(value))
-			entries.append({"actor":weakref(actor),"life":actor.life_id,"generation":service.world.combat_generation,"source":source,"id":int(value),"remaining":service.catalog.duration(id).x}); changed = true
-		actor_buffs[key] = entries
+		for ally: Node in _allies(actor,spell):
+			changed = _buff_actor(ally,id) or changed
 		last_event = {"kind":"npc_self_buff","spell":id,"applied":changed,"group_policy":"nonoverlap; no invented priority winner"}
 		return changed
 	if int(spell.SpellCategoryID) == 4:
-		var target: Node = service.world.player if heal_target == 0 else actor if heal_target == 1 else service.world.get("selected_monster")
-		if not is_instance_valid(target) or (target != service.world.player and (bool(target.get("dead")) or not service.world._has_line_of_sight_world(actor.global_position,target.global_position) or actor.global_position.distance_to(target.global_position) > float(actor.current_attack_range()))): return false
+		var target: Node = actor
+		if heal_target == 2:
+			target = service.world.get("selected_monster")
+			if not is_instance_valid(target) or bool(target.get("dead")) or not service.world._has_line_of_sight_world(actor.global_position,target.global_position): return false
+		elif heal_target == 0:
+			for ally: Node in _allies(actor,spell):
+				if float(ally.hp)*float(target.max_hp) < float(target.hp)*float(ally.max_hp): target = ally
 		var dice: Dictionary = heal_spec(spell); var amount: int = int(dice.base)
 		for n: int in int(dice.count): amount += service.world.rng.randi_range(1,int(dice.spots))
-		var generation: int = int(service.world.combat_generation)
-		if target == service.world.player: service.world.apply_patch523_healing(amount,false)
-		else:
-			amount = target.source_option_healing(amount)
-			if service.world.original_skills != null: amount = service.world.original_skills.reference_npc_healing(target, amount)
-			target.hp = mini(target.max_hp,target.hp+amount); target.hp_bar.value = target.hp
-		if generation != int(service.world.combat_generation): return true
-		last_event = {"kind":"heal","spell":id,"source_dice":dice,"host_target_mode":heal_target,"amount":amount}
+		amount = heal_actor(target,amount)
+		last_event = {"kind":"heal","spell":id,"source_dice":dice,"host_target_mode":heal_target,"target":target.get_instance_id(),"amount":amount}
 		return true
-	if not service.world._roll_monster_hit(actor,"magic"): return false
+	if not service.world._roll_monster_hit(actor,"magic") or service.countered(spell): return false
 	var groups: Array = service.catalog.values("SpellBonus",id,"SpellBuffGroup")
 	var removed: int = 0
 	for buff_id: int in service.player_buffs.keys():
@@ -117,9 +119,46 @@ func release(actor: Node, spell: Dictionary, already_paid: bool = false) -> bool
 	if duration.x > 0:
 		for value: Variant in service.catalog.values("SpellBonus",id,"BuffClassID","BuffClassID"):
 			service.apply_player_buff(int(value),duration.x,service.buff_values(int(value)))
-	service.sync_restrictions()
+	service.player_buffs_changed()
 	last_event = {"kind":"cancel","spell":id,"removed":removed,"scope":"source-managed buffs only; source group/immunity respected"}
 	return true
+
+## The caster, and for a company spell the living monsters its area reaches
+## (the attack's own range when the spell gives no area).
+func _allies(actor: Node, spell: Dictionary) -> Array:
+	var result: Array = [actor]
+	if not ROWS.ALLY_KINDS.has(int(spell.get("TargetKindID",0))): return result
+	var root: Variant = service.world.get("monsters_root")
+	if not is_instance_valid(root): return result
+	var cells: int = maxi(int(spell.get("TargetAreaRadius",0)),int(spell.get("CastRange",0)))
+	var reach: float = float(maxi(1,cells))*service.attack_rows.cell()
+	for other: Node in root.get_children():
+		if other == actor or not other is TwilightMonster or other.dead or bool(other.get_meta("is_player_combatant",false)): continue
+		if other.global_position.distance_squared_to(actor.global_position) <= reach*reach: result.append(other)
+	return result
+
+func heal_actor(target: Node, amount: int) -> int:
+	if not is_instance_valid(target) or bool(target.get("dead")) or amount <= 0: return 0
+	amount = target.source_option_healing(amount)
+	if service.world.original_skills != null: amount = service.world.original_skills.reference_npc_healing(target, amount)
+	target.hp = mini(target.max_hp,target.hp+amount); target.hp_bar.value = target.hp
+	return amount
+
+func _buff_actor(actor: Node, spell_id: int) -> bool:
+	var key: int = actor.get_instance_id()
+	var entries: Array = actor_buffs.get(key,[]).filter(func(old: Dictionary) -> bool: return int(old.life) == int(actor.life_id) and int(old.generation) == int(service.world.combat_generation))
+	var changed: bool = false
+	var seconds: float = service.attack_rows.duration(spell_id).x
+	for value: Variant in service.attack_rows.values("SpellBonus",spell_id,"BuffClassID","BuffClassID"):
+		var source: Dictionary = service.catalog.row("BuffClass",int(value)); var blocked: bool = false
+		if source.is_empty(): continue
+		for old: Dictionary in entries:
+			if int(old.id) != int(value) and int(old.source.BuffGroupID) == int(source.BuffGroupID) and not bool(service.catalog.row("BuffGroup",int(source.BuffGroupID)).get("IsAllowOverlap",false)): blocked = true
+		if blocked or (service.world.original_skills != null and service.world.original_skills.gunner.blocks_buff(actor,source)): continue
+		entries = entries.filter(func(old: Dictionary) -> bool: return int(old.id) != int(value))
+		entries.append({"actor":weakref(actor),"life":actor.life_id,"generation":service.world.combat_generation,"source":source,"id":int(value),"remaining":seconds}); changed = true
+	actor_buffs[key] = entries
+	return changed
 
 func cancel_quest_regen(groups: Array)->int:
 	return preload("res://scripts/quests/quest_regen523.gd").cancel(service.world,groups)
@@ -141,20 +180,25 @@ func flat_cost_supported(spell: Dictionary) -> bool:
 
 func healing(amount: int, potion: bool) -> int:
 	var raw: float = 0
-	for buff: Dictionary in service.player_buffs.values(): raw = maxf(raw,float(buff.values.get("HPPotionDecreasePercent" if potion else "HPHealDecreasePercent",0)))
+	if not service.player_buffs.is_empty():
+		if service.blocks("CannotHealed"): return 0
+		for buff: Dictionary in service.player_buffs.values(): raw = maxf(raw,float(buff.values.get("HPPotionDecreasePercent" if potion else "HPHealDecreasePercent",0)))
 	# The held alignment stage (BuffGroup 5264) comes on top of the strongest
-	# debuff. TWILIGHT 해석: that the two add up is not stated in the tables.
+	# debuff, and stands without any. TWILIGHT 해석: that the two add up is not
+	# stated in the tables.
 	var alignment: Variant = service.world.get("alignment_buff") if potion and service.world != null else null
 	if alignment is Object: raw = minf(1000000.0, raw + alignment.potion_decrease())
+	if raw <= 0.0: return maxi(0,amount)
 	var result: int = (maxi(0,amount)*(1000000-int(raw)))/1000000
 	return result if enabled and reverse_healing and not potion else maxi(0,result)
 
 func on_player_event(event: String) -> void:
 	var fields: Dictionary = {"attacked":"IsEraseOnAttacked","spell_attacked":"IsEraseOnSpellAttacked","attack":"IsEraseOnAttack","cast":"IsEraseOnCast","healed":"IsEraseOnHealed","move":"IsEraseOnMove"}
-	if not fields.has(event): return
+	if not fields.has(event) or service.player_buffs.is_empty(): return
+	var ended: bool = false
 	for id: int in service.player_buffs.keys():
-		if bool(service.catalog.row("BuffClass",id).get(fields[event],false)): service.player_buffs.erase(id)
-	service.sync_restrictions()
+		if bool(service.catalog.row("BuffClass",id).get(fields[event],false)): ended = service.player_buffs.erase(id) or ended
+	if ended: service.player_buffs_changed()
 
 func tick_player(delta: float) -> void:
 	if not enabled: return
@@ -229,7 +273,9 @@ func bindings(actor: Node) -> Array:
 	if not service.host_enabled or not is_instance_valid(actor) or bool(actor.get("dead")): return result
 	if enabled:
 		for entry: Dictionary in actor_buffs.get(actor.get_instance_id(),[]):
-			if int(entry.life) == int(actor.life_id) and int(entry.generation) == int(service.world.combat_generation): result.append({"attribute":{"ID":0,"Value":entry.id},"buff":service.catalog.buff_details(int(entry.id)),"self_spell":true})
+			if int(entry.life) == int(actor.life_id) and int(entry.generation) == int(service.world.combat_generation): 
+				if not entry.has("details"): entry["details"] = service.catalog.buff_details(int(entry.id))
+				result.append({"attribute":{"ID":0,"Value":entry.id},"buff":entry.details,"self_spell":true})
 	var field: Variant = service.world.get("field_map")
 	if not environment_enabled or field == null: return result
 	var definition: Variant = field.get("definition")
@@ -268,14 +314,39 @@ func dismiss(actor: Node) -> bool:
 	suppressed[actor.get_instance_id()] = {"ids":ids,"life":actor.life_id,"generation":service.world.combat_generation}
 	return true
 
+const ACTOR_VALUES := ["MeleeDamage","RangeDamage","MagicDamage","ArmorClass","ArmorClassBonus","MagicResist","MeleeHit","DamageReduction","HPPlus","Strength","Dexterity","AddtionalExperience"]
+const ACTOR_SPEEDS := ["MoveSpeedBonus","AttackSpeedBonus"]
+
+## Sums of the buffs a monster holds, kept per buff: read for every hit.
+func _buff_sums(buff_id: int) -> Dictionary:
+	var sums: Dictionary = {}
+	for name: String in ACTOR_VALUES:
+		var value: float = service.attack_rows.scalar("BuffBonus",buff_id,name,"Value")
+		if value != 0.0: sums[name] = value
+	for name: String in ACTOR_SPEEDS:
+		var share: float = service.attack_rows.scalar("BuffBonus",buff_id,name,"Percentage")
+		if share != 0.0: sums[name] = share
+	return sums
+
 func actor_values(actor: Node) -> Dictionary:
 	var values: Dictionary = {}
+	if not environment_enabled:
+		if service == null or not enabled or not service.host_enabled or actor_buffs.is_empty() or not is_instance_valid(actor) or bool(actor.get("dead")): return values
+		for entry: Dictionary in actor_buffs.get(actor.get_instance_id(),[]):
+			if int(entry.life) != int(actor.life_id) or int(entry.generation) != int(service.world.combat_generation): continue
+			if not entry.has("sums"): entry["sums"] = _buff_sums(int(entry.id))
+			for name: String in entry.sums: values[name] = float(values.get(name,0))+float(entry.sums[name])
+		return values
 	for binding: Dictionary in bindings(actor):
 		if bool(binding.get("drop_profile",false)): continue
-		for name: String in ["MeleeDamage","RangeDamage","MagicDamage","ArmorClass","MagicResist","DamageReduction","HPPlus","Strength","Dexterity","AddtionalExperience"]:
-			values[name] = float(values.get(name,0))+service.catalog.scalar("BuffBonus",int(binding.attribute.Value),name,"Value")
-		values["MoveSpeedBonus"] = float(values.get("MoveSpeedBonus",0))+service.catalog.scalar("BuffBonus",int(binding.attribute.Value),"MoveSpeedBonus","Percentage")
+		var sums: Dictionary = _buff_sums(int(binding.attribute.Value))
+		for name: String in sums: values[name] = float(values.get(name,0))+float(sums[name])
 	return values
+
+## A monster's own haste (MoveSpeedBonus / AttackSpeedBonus, 1,000,000 = 100%).
+func speed_factor(actor: Node, name: String) -> float:
+	if actor_buffs.is_empty(): return 1.0
+	return maxf(.1,1.0+float(actor_values(actor).get(name,0))/1000000.0)
 
 func outgoing(actor: Node, amount: int, channel: String) -> int:
 	return amount+int(actor_values(actor).get({"melee":"MeleeDamage","ranged":"RangeDamage","magic":"MagicDamage"}.get(channel,"MeleeDamage"),0))+remaining.attribute_damage(actor,channel)

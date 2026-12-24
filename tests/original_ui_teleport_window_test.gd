@@ -48,6 +48,12 @@ func _run() -> void:
 	check(rows.is_empty(),"without 523 play the window offers no old map destination")
 	var refused: Dictionary=WINDOW.new()._quote(world,"oman_3")
 	check(not refused.get("ok",true) and str(refused.get("reason","")).contains("원본 523"),"an old map id is refused, never priced")
+	# Over the map the client's six tabs stay in the row and lead back to it.
+	var window=WINDOW.new()
+	for over_map: bool in [true,false]:
+		window._hadin_only=over_map
+		var spec: Dictionary=window._spec(world,{},{})
+		check(WINDOW.OTHER_TABS.all(func(tab: String) -> bool: return spec["Nd_TabMenu/"+tab+"_Off"].visible==over_map),"the map's other tabs show over the map only: %s" % over_map)
 	world.free()
 	check(WINDOW._number(1500)=="1,500","the fee is grouped like the client's amount text")
 	_sources()

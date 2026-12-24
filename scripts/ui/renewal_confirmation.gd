@@ -64,6 +64,12 @@ func configure(title: String, description: String, action: String, accept: Calla
 	call_deferred("_fit")
 	cancel_button.grab_focus()
 
+## As the original box's relabel: two answers, Escape gives neither.
+func relabel(action: String, other: String, refused: Callable) -> void:
+	confirm_button.text = action
+	cancel_button.text = other
+	cancel_button.pressed.connect(refused)
+
 func _fit() -> void:
 	panel.size = Vector2(minf(460,size.x-32),0)
 	panel.position = (size-panel.size)*.5

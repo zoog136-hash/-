@@ -41,10 +41,10 @@ func inspect_reward(w: Node,ui: Node) -> void:
 	var before:=JSON.stringify([w.gold,w.inventory,w.item_instances])
 	var record:Dictionary=w._catalog_item_from_source_id("m523:item:323853")
 	for attempt in 2:
-		if not await click(view._scene,"_reward_info",[323853]):return
+		if not await click(view._scene,"_reward_pressed",[0]):return
 		if not check(ui.item_tooltip_is_open(),"original reward tooltip on tap"):return
 		check(ui.item_tooltip().reference==record.get("name","m523:item:323853"),"selected fragment identity")
-		if not await click(view._scene,"_reward_info",[323853]):return
+		if not await click(view._scene,"_reward_pressed",[0]):return
 		check(not ui.item_tooltip_is_open(),"dismiss on repeated tap")
 		check(view.is_open() and view._tab=="quest","stay on the quest")
 		check(before==JSON.stringify([w.gold,w.inventory,w.item_instances]),"no grant or charge")

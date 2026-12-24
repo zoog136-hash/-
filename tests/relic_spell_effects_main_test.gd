@@ -106,7 +106,7 @@ func run() -> void:
 	var cast_mp: int = world.mp
 	check(world._cast_job_skill(str(ice.id)), "existing quickslot path can actually cast with relic")
 	check(int(world.pending_attack.get("original_skill", {}).get("power", 0)) == initial_power + 5, "paid action carries boosted snapshot to motion marker")
-	check(world.mp == cast_mp - int(boosted.mp), "existing cast pays exactly one unchanged MP cost")
+	check(world.mp == cast_mp - world.STAT_EFFECTS523.skill_mp(world, boosted), "existing cast pays exactly one unchanged MP cost")
 	world._clear_combat_actions()
 	check(FileAccess.get_sha256(world.save_path()) == save_hash, "projection and casts never rewrite progression save bytes")
 	world.equipped_catalog["성물"] = {}; world._invalidate_equipment_static()

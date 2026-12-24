@@ -528,6 +528,44 @@ func walk_length(from: Vector2,route: PackedVector2Array) -> float:
 	for q: Vector2 in route: length+=from.distance_to(q); from=q
 	return length
 
+## A monster farther from the player than the field's monster_sleep_distance
+## (1600 px) is put to sleep. A way home can lead that far round the walls.
+func keep_near(boss: TwilightMonster) -> void:
+	if boss.global_position.distance_to(world.player.global_position)>float(world.field_map.data.streaming.monster_sleep_distance)*0.6: beside(boss,70.0)
+
+## Left behind on its way home it stops where it is; it goes on as soon as the
+## player is back, and arrives.
+func sleeps_and_wakes(boss: TwilightMonster,far: Vector2,home: Vector2) -> void:
+	var sleep: float=world.field_map.data.streaming.monster_sleep_distance
+	start(boss,far)
+	boss.returning_home=true
+	beside(boss,70.0)
+	await fight(boss,2.0,func() -> bool:return false)
+	# Its next steps must lead no nearer to that place, or it stays awake.
+	var ahead: PackedVector2Array=boss.path.slice(boss.path_index,boss.path_index+8)
+	var away:=Vector2.INF
+	for i: int in 144:
+		var p: Vector2=boss.global_position+Vector2.RIGHT.rotated(TAU*float(i%72)/72.0)*(sleep+(60.0 if i<72 else 120.0))
+		if not world.field_map.walkable(p) or not world.field_map.point_clear(p): continue
+		if Array(ahead).all(func(q: Vector2) -> bool:return q.distance_to(p)>sleep+20.0): away=p; break
+	if not check(away.is_finite() and await world.prepare_map_point(away),"a place past the sleep distance is ready"): return
+	jump(away)
+	for _i: int in 180: await physics_frame
+	var spot: Vector2=boss.global_position
+	check(is_instance_valid(boss) and not boss.is_physics_processing(),"a boss the player left behind sleeps")
+	for _i: int in 120: await physics_frame
+	check(boss.global_position==spot and boss.returning_home,"it stays where it fell asleep")
+	if not check(await world.prepare_map_point(spot),"the sleeper's place is ready"): return
+	beside(boss,70.0)
+	var woke: Dictionary=await fight(boss,3.0,func() -> bool:return boss.global_position.distance_to(spot)>30.0)
+	check(boss.is_physics_processing() and boss.global_position.distance_to(spot)>30.0,"it walks on when the player is back: %s"%woke)
+	var need: float=walk_length(boss.global_position,world.field_map.path(boss.global_position,home))/(boss.move_speed*0.8)
+	var rest: Dictionary=await fight(boss,need*1.6+10.0,func() -> bool:
+		keep_near(boss)
+		return boss.global_position.distance_to(home)<=30.0)
+	evidence.woken={"after":woke.seconds,"still":rest.still}
+	check(rest.still<=MAX_STILL and boss.global_position.distance_to(home)<=30.0,"and arrives home: %s"%rest)
+
 func missing_routes(boss: TwilightMonster) -> void:
 	# Its spawn point is random in its region; walk on from it until both exist.
 	var far:=Vector2.INF
@@ -544,10 +582,13 @@ func missing_routes(boss: TwilightMonster) -> void:
 	boss.returning_home=true
 	beside(boss,70.0)
 	var need: float=walk_length(far,world.field_map.path(far,home))/(boss.move_speed*0.8)
-	var result: Dictionary=await fight(boss,need*1.6+10.0,func() -> bool:return boss.global_position.distance_to(home)<=30.0)
+	var result: Dictionary=await fight(boss,need*1.6+10.0,func() -> bool:
+		keep_near(boss)
+		return boss.global_position.distance_to(home)<=30.0)
 	result.need=int(need)
 	evidence.going_home=result
 	check(result.still<=MAX_STILL and boss.global_position.distance_to(home)<=30.0,"a boss far from home walks home: %s"%result)
+	await sleeps_and_wakes(boss,far,home)
 	if not check(await world.prepare_map_point(home),"its home is ready"): return
 	start(boss,home)
 	var foe:=Foe.new()
@@ -556,7 +597,9 @@ func missing_routes(boss: TwilightMonster) -> void:
 	beside(boss,45.0)
 	boss.ai_user_foe=foe
 	need=walk_length(home,world.field_map.path(home,near))/boss.move_speed
-	result=await fight(boss,need*1.6+10.0,func() -> bool:return boss.motion.active)
+	result=await fight(boss,need*1.6+10.0,func() -> bool:
+		keep_near(boss)
+		return boss.motion.active)
 	result.need=int(need)
 	evidence.ai_user=result
 	check(result.still<=MAX_STILL and result.strikes>0,"a boss reaches an AI user behind the walls: %s"%result)

@@ -71,11 +71,17 @@ func configure(screen: Control, operation: String) -> void:
 	add_child(summary)
 	refresh()
 
+## A rule names a piece of gear by its ID and a stack by its name: which
+## receipted stack of a name holds the units changes with every pickup.
+func _rule_id() -> String:
+	var id: String = str(target.get("instance_id",""))
+	return "" if world.item_instances.get(id,{}).has(preload("res://scripts/loot/current523_native_stack.gd").RECEIPT) else id
+
 func refresh() -> void:
 	target = {}
 	if mode == "sell" and host.selected >= 0 and host.selected < host.entries.size(): target = host.entries[host.selected]
 	elif mode == "deposit" and host.mode.selected == 0 and host.selected_index >= 0 and host.selected_index < host.entries.size(): target = host.entries[host.selected_index]
-	var reference: String = str(target.get("name",""))+"@@@"+str(target.get("instance_id","")) if not target.is_empty() else ""
+	var reference: String = str(target.get("name",""))+"@@@"+_rule_id() if not target.is_empty() else ""
 	if reference != selection_reference:
 		selection_reference = reference
 		keep.value = 0
@@ -84,16 +90,20 @@ func refresh() -> void:
 	select_button.disabled = target.is_empty()
 	remove_button.disabled = target.is_empty()
 	_refresh_target_image()
-	keep.editable = not target.is_empty() and str(target.get("instance_id","")) == ""
+	keep.editable = not target.is_empty() and _rule_id() == ""
 	if not keep.editable: keep.value = 0
 	if not target.is_empty():
-		var chosen: bool = world.inventory_automation.contains(mode,str(target.name),str(target.get("instance_id","")))
-		selected_label.text = "%s%s · %s" % [str(target.name)," ["+str(target.instance_id)+"]" if str(target.get("instance_id","")) != "" else "", "자동 처리 중" if chosen else "미등록"]
+		var chosen: bool = world.inventory_automation.contains(mode,str(target.name),_rule_id())
+		selected_label.text = "%s%s · %s" % [str(target.name)," ["+_rule_id()+"]" if _rule_id() != "" else "", "자동 처리 중" if chosen else "미등록"]
 	else: selected_label.text = "소지품에서 자동 처리할 대상을 선택하세요."
 	var rules: Array = world.inventory_automation.state.get(mode,[])
 	var captions: Array[String] = []
 	for rule: Dictionary in rules:
 		captions.append(str(rule.name)+(" ["+str(rule.id)+"]" if str(rule.get("id","")) != "" else "")+" · 남김 %d" % int(rule.get("keep",0)))
+		var refusal: String = world.inventory_automation.sale_refusal(str(rule.name),str(rule.get("id",""))) if mode == "sell" and int(world.inventory.get(rule.name,0)) > 0 else ""
+		# Players read plain words; developer builds keep the table's name.
+		if refusal.contains("BuyList") and not preload("res://scripts/boot/build_flags.gd").developer_ui(): refusal = "상점에 팔 수 없는 아이템입니다"
+		if not refusal.is_empty(): captions[-1] += " · 판매 안 함(%s)" % refusal
 	summary.text = "자동 %s %d항목 · 설정 저장됨\n%s\n%s" % ["보관" if mode == "deposit" else "판매",rules.size(),", ".join(captions) if not captions.is_empty() else "대상을 직접 등록하세요.","TWILIGHT 기존 매입가 적용 · 잠금/장착/귀속/퀘스트 보호" if mode == "sell" else "잠금/장착/퀘스트 보호 · 개별 장비 상태 보존"]
 	# Keep long saved lists inspectable without pushing controls off small screens.
 	summary.max_lines_visible = 3
@@ -120,14 +130,14 @@ func _report(result: Dictionary) -> void:
 func _select_target() -> void:
 	refresh()
 	if target.is_empty(): return
-	_report(world.inventory_automation.set_target(mode,str(target.name),str(target.get("instance_id","")),true,int(keep.value)))
+	_report(world.inventory_automation.set_target(mode,str(target.name),_rule_id(),true,int(keep.value)))
 	selection_reference = ""
 	refresh()
 
 func _remove_target() -> void:
 	refresh()
 	if target.is_empty(): return
-	_report(world.inventory_automation.set_target(mode,str(target.name),str(target.get("instance_id","")),false))
+	_report(world.inventory_automation.set_target(mode,str(target.name),_rule_id(),false))
 	selection_reference = ""
 	refresh()
 

@@ -5,6 +5,7 @@ const COPY = preload("res://scripts/ui/original_ui/source_sprite_back_buffer.gd"
 const BLEND = preload("res://scripts/ui/original_ui/source_blend.gd")
 const MATERIAL = preload("res://scripts/ui/original_ui/source_material.gd")
 const PARTICLE = preload("res://scripts/ui/original_ui/source_particle.gd")
+const RADIAL = preload("res://scripts/ui/original_ui/source_radial_fill.gd")
 const PANEL = preload("res://scripts/ui/original_ui/source_panel.gd")
 var checks: int = 0
 var failures: Array[String] = []
@@ -129,6 +130,8 @@ func run() -> void:
 		printerr("SOURCE_UI_COPY_POLICY_REQUIRES_COMPATIBILITY_GL")
 		quit(2);return
 	var original_policy: bool = BLEND.screen_copy_available
+	# The copies between sprites; the one-item drawing has its own pixel test.
+	PARTICLE.one_item = false
 	for transparent: bool in [false,true]:
 		for pair_index: int in BLEND.PAIRS.size():
 			var pair: String = BLEND.PAIRS[pair_index]
@@ -152,6 +155,13 @@ func run() -> void:
 			for view: Dictionary in [candidate,reference]:
 				view.sprite.material = view.sprite.material.duplicate(true)
 			await compare_frame(candidate,reference,1,"deep copied fixed shader pair="+pair)
+			# Pictures drawn by shaders that read only themselves: gauge, grey, blurred grey.
+			for kind: String in ["radial","gray","gray_blur"]:
+				for view: Dictionary in [candidate,reference]:
+					view.sprite.remove_meta("source_radial_fill")
+					view.sprite.material = null if kind=="radial" else (MATERIAL.gray_blur(texture) if kind=="gray_blur" else MATERIAL.original_default(texture,true))
+					if kind=="radial": RADIAL.apply(view.sprite,0.62)
+				await compare_frame(candidate,reference,0,"%s without a copy pair=%s" % [kind,pair])
 			RenderingServer.frame_pre_draw.disconnect(force_reference_copies)
 			reference_copies.clear()
 			candidate.viewport.free()

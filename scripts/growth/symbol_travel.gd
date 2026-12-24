@@ -3,6 +3,7 @@ extends RefCounted
 static var POLICY: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://data/growth/symbol_travel_policy.json"))
 const SOURCE_STACK = preload("res://scripts/loot/current523_native_stack.gd")
 const CROSS_SCROLL = "원본 순간이동 주문서는 현재 지역의 기억 장소로만 이동합니다 · 주문서 보존"
+const STAT_EFFECTS = preload("res://scripts/progression/stat_effects523.gd")
 const View = preload("res://scripts/growth/symbol_travel_view.gd")
 const Maps = preload("res://scripts/maps/source_map_runtime.gd")
 const Migration = preload("res://scripts/maps/source_map_save_migration.gd")
@@ -69,17 +70,23 @@ func open_native(source: Dictionary = {}) -> void:
 	world.hud._open_window("teleport","기억 장소","에바 III · 기억한 지역·위치 선택 · 기존 입장 조건 적용")
 	var view=View.new();world.hud.workspace.mount(view);view.configure(self,source)
 
-func remember(label: String, revision: int) -> Dictionary:
-	if not allowed() or not world._is_walkable_world(world.player.global_position): return runtime.fail("현재 위치를 기억할 수 없습니다")
+## Why the current spot cannot be remembered; empty when it can.
+## UITextData 178 and 177 for the area and the full list.
+func remember_refusal() -> String:
+	if not allowed() or not world._is_walkable_world(world.player.global_position): return "현재 위치를 기억할 수 없습니다"
 	if world.field_map is OriginalPlayableField and world.field_map.uses_original_gameplay_rules() and not bool(world.field_map.definition.rules.get("teleportable",0)):
-		return runtime.fail("현재 위치를 기억할 수 없습니다")
+		return "현재 위치를 기억할 수 없습니다"
 	# A 523 Land with LandAttribute NoBookmark (2; 1,023 rows) cannot be
 	# remembered (the 523 field's uses_original_gameplay_rules is false).
 	var controller: Variant = world.consumable_service._area_controller()
 	if controller != null and "NoBookmark" in controller.area_declarations(world.player.global_position):
-		return runtime.fail("이 지역은 기억할 수 없습니다")
+		return "장소 기억이 불가능한 지역입니다."
+	return "기억 공간이 부족하여 장소를 기억할 수 없습니다." if marks().size()>=int(POLICY.bookmark_limit) else ""
+
+func remember(label: String, revision: int) -> Dictionary:
+	var refusal: String=remember_refusal()
+	if not refusal.is_empty(): return runtime.fail(refusal)
 	var values: Array=marks()
-	if values.size()>=int(POLICY.bookmark_limit): return runtime.fail("기억 장소가 가득 찼습니다")
 	label=label.strip_edges().left(int(POLICY.name_limit))
 	if label.is_empty(): label="기억 장소 "+str(values.size()+1)
 	values.append({"name":label,"map_id":world.active_map_id,"layout_key":layout_key(),"position":[world.player.global_position.x,world.player.global_position.y]})
@@ -140,7 +147,7 @@ func quote(index: int, source: Dictionary, origin: String, revision: int) -> Dic
 			if record.is_empty() or str(record.get("mode",""))!="teleport" or not world.original_skills.ready(record): return runtime.fail("텔레포트 마법을 지금 사용할 수 없습니다")
 			var skill: Dictionary=world.original_skills.catalog.resolve(record)
 			if bool(skill.get("local_design",false)) and str(skill.get("local_kind",""))!="generic": return runtime.fail("이 이동 기술은 기억 장소를 사용하지 않습니다")
-			name=str(skill.name);mana=int(skill.get("mp",0));health=int(skill.get("hp",0));costs=skill.get("items",{}).duplicate(true)
+			name=str(skill.name);mana=STAT_EFFECTS.skill_mp(world,skill);health=int(skill.get("hp",0));costs=skill.get("items",{}).duplicate(true)
 			cooldown=float(skill.get("cooldown",0))*world._skill_cooldown_factor()*clampf(1-world.original_skills.equipment_modifier(skill,"cooldown_percent")/100.0,.1,1)
 			global_cooldown=float(skill.get("global_cooldown",.3))
 		"job":
@@ -148,7 +155,7 @@ func quote(index: int, source: Dictionary, origin: String, revision: int) -> Dic
 			if str(skill.get("origin","")) in ["LINEAGEM_20250617","LINEAGEM_CURRENT_LOCAL_20261029","OFFICIAL_REFERENCE_20261029"]: return runtime.fail("현재 스킬의 원본 소비 경로를 사용하세요")
 			if skill.is_empty() or world.SKILL_RULES.effect_kind(skill)!="teleport" or not world._skill_ready(skill,false): return runtime.fail("텔레포트 마법을 지금 사용할 수 없습니다")
 			if bool(skill.get("safe_zone_only",false)) and not world._teleport_landing_clear(destination): return runtime.fail("안전하게 이동할 수 없는 장소입니다")
-			name=str(skill.name);mana=maxi(0,int(skill.get("mp",0)))
+			name=str(skill.name);mana=STAT_EFFECTS.skill_mp(world,skill)
 			var ammo: int=maxi(0,int(skill.get("ammo_per_hit",0)))*maxi(1,int(skill.get("hits",1)))
 			if ammo>0:costs["화살"]=ammo
 			cooldown=world.SKILL_RULES.cooldown_seconds(skill)*world._skill_cooldown_factor();global_cooldown=world.SKILL_RULES.global_cooldown_seconds(skill)
