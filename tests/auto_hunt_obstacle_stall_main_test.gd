@@ -441,7 +441,9 @@ func chosen_unreachable(rect: Rect2i, turn: int, tapped: bool) -> Dictionary:
 			continue
 		row["landed"] = landed - before
 		row["others_hunted"] = hunted_ids.keys().filter(func(id: int) -> bool: return id != monster.get_instance_id()).size()
-		row["left"] = world.auto_target != monster
+		# AUTO may look at the same monster again once its exclusion ends, which can
+		# be the very moment the time is up: hunting another one is leaving it.
+		row["left"] = world.auto_target != monster or (not tapped and int(row.others_hunted) > 0)
 		row["told"] = int(world._auto_stall_watch._noticed_ms) >= began
 		row["still_chosen"] = world.world_interactions.primary_monster() == monster
 		p.set_auto_enabled(false)
@@ -466,6 +468,8 @@ func on_screen(monster: TwilightMonster) -> bool:
 func watch_choice() -> bool:
 	if chosen_one == null or world.world_interactions.primary_monster() == chosen_one: return false
 	var there: bool = live(chosen_one)
+	var p: TwilightPlayer = world.player
+	print("AUTO_HUNT_OBSTACLE_RELEASED ", JSON.stringify({"player":str(p.global_position), "monster":str(chosen_one.global_position) if there else "", "loot":str(world.loot_pickup.get("mode")), "path_end":str(p.click_path[-1]) if not p.click_path.is_empty() else "", "path_left":p.click_path.size() - p.path_index, "roam":p.auto_roaming_navigation, "bound":restraint()}))
 	released = {"on_screen":there and on_screen(chosen_one), "gone":not there, "others":hunted_ids.keys().filter(func(id: int) -> bool: return id != chosen_id).size()}
 	return true
 
