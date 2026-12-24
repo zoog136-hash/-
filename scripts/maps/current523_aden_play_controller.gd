@@ -1476,6 +1476,21 @@ static func valid_landing_bounds(bounds: Array) -> bool:
 		if not GENERIC_CATALOG.S32_FORMAT._uint(value, 65535): return false
 	return int(bounds[0])<=int(bounds[2]) and int(bounds[1])<=int(bounds[3])
 
+## A destination area larger than one landing search (공허의 사원 순간 이동
+## 주문서: the whole Land, "임의의 장소로 순간 이동"): clear cells of random small
+## boxes inside it, within the same cell budget.
+const RANDOM_LANDING_TRIES: int=64
+const RANDOM_LANDING_BOX: int=8
+func _random_landing(field: OriginalPlayableField, bounds: Array, refused: Dictionary) -> Dictionary:
+	var generator:=RandomNumberGenerator.new()
+	generator.randomize()
+	for attempt: int in RANDOM_LANDING_TRIES:
+		var x: int=generator.randi_range(int(bounds[0]),int(bounds[2]))
+		var y: int=generator.randi_range(int(bounds[1]),int(bounds[3]))
+		var landing: Dictionary=field.choose_source_landing([x,y,mini(int(bounds[2]),x+RANDOM_LANDING_BOX-1),mini(int(bounds[3]),y+RANDOM_LANDING_BOX-1)],"OWN_FIRST_CLEAR_IN_DECLARED_REGION_V1",RANDOM_LANDING_BOX*RANDOM_LANDING_BOX)
+		if landing.get("ok",false):return landing
+	return refused
+
 func _enter_source_land(land_id: int, bounds: Array, save_changes: Dictionary={}) -> bool:
 	# This branch never yields. Keep existing synchronous consumers/fixtures.
 	return call("_enter_source_land_impl",land_id,bounds,save_changes,false)
@@ -1507,6 +1522,7 @@ func _enter_source_land_impl(land_id: int, bounds: Array, save_changes: Dictiona
 		if verified:
 			var landing: Dictionary=_scattered_landing(proposed,land_id,bounds)
 			if landing.is_empty():landing=proposed.choose_source_landing(bounds,"OWN_FIRST_CLEAR_IN_DECLARED_REGION_V1" if bounds[0]!=bounds[2] or bounds[1]!=bounds[3] else "EXACT_POINT_ONLY")
+			if landing.get("reason","")=="search_budget_exhausted":landing=_random_landing(proposed,bounds,landing)
 			FRAME_HITCH.detail("land.choose_landing",mark)
 			if landing.get("ok",false):
 				if loading:
@@ -1615,23 +1631,14 @@ func _return_to_aden_impl(save_changes: Dictionary, departure_waive: Array, load
 			if destination.is_empty():
 				_source_travel_busy = false
 				return {"ok":false,"saved":false,"handled":true,"reason":"이 주문서의 귀환 위치를 확인할 수 없습니다."}
-		var arrival_waive: Array = TELEPORT_AREA_WAIVE + START_VILLAGE.ENTRY_WAIVE + destination.get("entry_waive",[])
-		var landing_land: int = int(destination.location.LandID)
-		var catalog: RefCounted=_catalog_for(settings)
-		if catalog!=null:
-			var script: Script=load("res://scripts/maps/current523_source_field.gd")
-			var proposed: OriginalPlayableField=script.new()
-			if proposed.configure_verified_catalog(catalog,settings.source_manifest_sha256,landing_land,{"attribute_rule":str(settings.get("attribute_rule","client523_attr_bit0")),"allowed_raw_words":settings.allowed_raw_words,"path_search_limit":settings.get("path_search_limit",8192),"aden_inferred_placement_enabled":settings.get("aden_inferred_placement_enabled",true)}):
-				var landing: Dictionary=_village_return_point(proposed,int(settings.get("aden_return_radius",8)),destination)
-				if landing.get("ok",false):
-					if loading:
-						var candidate: Node = await _prepare_arrival(world,proposed,settings,landing.source_cell,catalog,false,arrival_waive)
-						if is_instance_valid(candidate):
-							completed=_commit_source_destination(world,proposed,settings.duplicate(true),landing.source_cell,catalog,{},-1,save_changes,candidate,arrival_waive)
-						else: proposed.close()
-					else: completed=_commit_source_destination(world,proposed,settings.duplicate(true),landing.source_cell,catalog,{},-1,save_changes,null,arrival_waive)
-				else:problem=str(landing.reason);proposed.close()
-			else:problem="귀환할 마을의 지도 자료를 불러올 수 없습니다.";proposed.close()
+		completed = await _arrive_at_return(world,destination,save_changes,loading)
+		# A home village this build cannot open must not hold a dead player or a
+		# scroll: 기란 마을 is the return where the original gives none.
+		if not completed and not _last_source_transition.get("uncertain",false) and not _last_source_transition.has("reason") and int(destination.location.ID) != int(START_VILLAGE.LOCATION.ID):
+			var held: String = problem
+			destination = RETURN_DESTINATION.start_village()
+			completed = await _arrive_at_return(world,destination,save_changes,loading)
+			if completed: print("CURRENT523_RETURN_FALLBACK ",held.left(200))
 	elif loading:
 		var landing: Dictionary = _village_return_point(_source_field,int(settings.get("aden_return_radius",8)))
 		if not landing.get("ok",false): problem=str(landing.reason)
@@ -1647,6 +1654,32 @@ func _return_to_aden_impl(save_changes: Dictionary, departure_waive: Array, load
 		"source_location":destination.location.duplicate(true),"native_return_relation_verified":false,
 		"reason":"%s로 귀환했습니다." % str(destination.name) if completed else problem},true)
 	return result
+
+## Opens the destination Land and lands in its village. Synchronous unless
+## `loading`.
+func _arrive_at_return(world: Node, destination: Dictionary, save_changes: Dictionary, loading: bool) -> bool:
+	var arrival_waive: Array = TELEPORT_AREA_WAIVE + START_VILLAGE.ENTRY_WAIVE + destination.get("entry_waive",[])
+	# A dungeon's home village lies on a dungeon Land: only the rules that
+	# describe play inside it are waived, as for its walk-in portal, and the
+	# server's cap on players in a region.
+	if destination.get("in_land_rules",false): arrival_waive += WALK_IN_WAIVE + ["MaxPlayerCountByRegion"]
+	var catalog: RefCounted=_catalog_for(settings)
+	if catalog==null: return false
+	var script: Script=load("res://scripts/maps/current523_source_field.gd")
+	var proposed: OriginalPlayableField=script.new()
+	if not proposed.configure_verified_catalog(catalog,settings.source_manifest_sha256,int(destination.location.LandID),{"attribute_rule":str(settings.get("attribute_rule","client523_attr_bit0")),"allowed_raw_words":settings.allowed_raw_words,"path_search_limit":settings.get("path_search_limit",8192),"aden_inferred_placement_enabled":settings.get("aden_inferred_placement_enabled",true)}):
+		problem="귀환할 마을의 지도 자료를 불러올 수 없습니다.";proposed.close()
+		return false
+	var landing: Dictionary=_village_return_point(proposed,int(settings.get("aden_return_radius",8)),destination)
+	if not landing.get("ok",false):
+		problem=str(landing.reason);proposed.close()
+		return false
+	if not loading: return _commit_source_destination(world,proposed,settings.duplicate(true),landing.source_cell,catalog,{},-1,save_changes,null,arrival_waive)
+	var candidate: Node = await _prepare_arrival(world,proposed,settings,landing.source_cell,catalog,false,arrival_waive)
+	if not is_instance_valid(candidate):
+		proposed.close()
+		return false
+	return _commit_source_destination(world,proposed,settings.duplicate(true),landing.source_cell,catalog,{},-1,save_changes,candidate,arrival_waive)
 
 func _return_within_aden(world: Node,save_changes: Dictionary) -> bool:
 	var landing: Dictionary=_village_return_point(_source_field,int(settings.get("aden_return_radius",8)))

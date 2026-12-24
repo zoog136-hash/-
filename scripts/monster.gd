@@ -992,7 +992,7 @@ func _tick_ai(delta: float) -> void:
 	if concealed:
 		_stop_chasing_concealed_player()
 		return
-	var provoked: bool = aggro_remaining>0. or (bool(ai.get("aggressive",true)) and distance<=float(ai.get("aggro_radius",550.)))
+	var provoked: bool = aggro_remaining>0. or ((bool(ai.get("aggressive",true)) or awakened_land523 and source_m_npc_id>=0) and distance<=float(ai.get("aggro_radius",550.)) and not _hidden_by_card())
 	if field_active and not provoked:
 		motion.cancel_attack()
 		_roam_field(delta)
@@ -1274,6 +1274,9 @@ const PATH_SEARCH_BUDGET_USEC: int = 4000
 ## target this far around obstacles is past the leash anyway.
 const PATH_SEARCH_NODES: int = 1024
 static var _path_budget_frame: int = -1
+## 각성의 가루 runs in this Land (original_item_uses523.tick): every monster of
+## it attacks first (NpcTendencyToAggressiveByLand).
+static var awakened_land523: bool = false
 static var _path_budget_spent: int = 0
 
 static func _path_budget_open() -> bool:
@@ -2053,6 +2056,11 @@ func _setup_animation(record: Dictionary) -> void:
 	$GroundShadow.visible = not _source_only_native_visuals and not motion.profile.embedded_shadow
 	motion.apply(sprite, animation_base_scale)
 	_hide_source_only_native_media()
+
+## An equipped 변신's "선공 인식 불가" (NpcTendencyToPassive) for this NPC's group:
+## no first attack. A monster already fighting keeps fighting.
+func _hidden_by_card() -> bool:
+	return source_m_npc_id > 0 and world_controller != null and world_controller.has_method("card_hides_from_first_attack") and world_controller.card_hides_from_first_attack(source_m_npc_id)
 
 ## Original ForceFixTarget: for this long only the player who cast it is
 ## attacked. `reach` cells is LimitMaxAttackRange (0 = none); one cell is the

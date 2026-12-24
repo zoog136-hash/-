@@ -592,7 +592,8 @@ func _hero_run() -> bool:
 	var dungeon: Variant = world.get("dungeon_play")
 	return dungeon != null and dungeon.hero_run()
 
-func ready(skill: Dictionary, announce: bool = false, quote_materials: bool = true) -> bool:
+## `auto`: asked for an automatic cast, which leaves the hand-only stages alone.
+func ready(skill: Dictionary, announce: bool = false, quote_materials: bool = true, auto: bool = false) -> bool:
 	var source_status: Dictionary=catalog.source_learning_status(skill)
 	if not source_status.is_empty():
 		if announce:world.hud.show_message(str(source_status.message))
@@ -606,7 +607,7 @@ func ready(skill: Dictionary, announce: bool = false, quote_materials: bool = tr
 	# Admission reads the projection. Only the subsequent cast needs a copy
 	# it can modify with temporary effects and its own attack context.
 	var base: Dictionary = skill
-	var stage: Dictionary = stage_skill(skill)
+	var stage: Dictionary = stage_skill(skill, auto)
 	skill = stage if not stage.is_empty() else catalog._resolved_reference(skill)
 	if _npc_blocks(skill, "CannotCastSkill"): return false
 	if progression.can_disable(base):return true
@@ -716,8 +717,8 @@ func _cast_impl(record: Dictionary, manual: bool, loading: bool, area_only: bool
 	# geometry. The bag only needs a quote once a victim is reachable.
 	var defer_materials: bool = area_only and not manual and not bool(record.get("local_design", false))
 	if manual and _turn_off_on_retry(record): return true
-	if not ready(record, manual, not defer_materials): return false
-	var stage: Dictionary = stage_skill(record)
+	if not ready(record, manual, not defer_materials, not manual): return false
+	var stage: Dictionary = stage_skill(record, not manual)
 	var resolved: Dictionary = stage if not stage.is_empty() else catalog._resolved_reference(record)
 	var shot: Dictionary = progression.off_shot(resolved)
 	if not shot.is_empty(): resolved = shot
@@ -874,14 +875,17 @@ func _forward_cast(skill: Dictionary) -> Dictionary:
 ## result, by their original probability. While open, the same slot casts that
 ## spell with its own cost. TWILIGHT 근사: no row gives the time a stage stays
 ## open; its own CastDelay is used (2000, 1850, 1650 ms along 트리니티(에이스)).
+## Decided 2026-12-24: AUTO leaves a result stage alone when its
+## SpellClass.IsAuto is false (쇼크 스턴 55254 after a failure); a press casts it
+## at its own cost. ActiveComboSpell stages go on with the cast they belong to.
 var stages: Dictionary = {}
 
-func stage_skill(record: Dictionary) -> Dictionary:
+func stage_skill(record: Dictionary, auto: bool = false) -> Dictionary:
 	var stage: Dictionary = stages.get(str(record.get("id", "")), {})
-	if stage.is_empty() or float(stage.warm) > 0.0 or stage.signature != catalog._projection_signature(): return {}
+	if stage.is_empty() or auto and stage.by_hand or float(stage.warm) > 0.0 or stage.signature != catalog._projection_signature(): return {}
 	return stage.skill
 
-func _open_stage(skill: Dictionary, spell_id: int, rest: Array) -> void:
+func _open_stage(skill: Dictionary, spell_id: int, rest: Array, by_hand: bool = false) -> void:
 	var id: String = str(skill.get("id", ""))
 	if not catalog.by_id.has(id): return
 	var source523 = catalog.source523
@@ -897,7 +901,7 @@ func _open_stage(skill: Dictionary, spell_id: int, rest: Array) -> void:
 	next["stage_spell523"] = spell_id
 	if not rest.is_empty(): next["stages523"] = {"combo":rest}
 	next.erase("approx_transform")
-	stages[id] = {"skill":next, "left":seconds, "warm":source523.stage_warm_up(spell_id), "signature":catalog._projection_signature()}
+	stages[id] = {"skill":next, "left":seconds, "warm":source523.stage_warm_up(spell_id), "signature":catalog._projection_signature(), "by_hand":by_hand}
 
 func _tick_stages(delta: float) -> void:
 	for id: String in stages.keys():
@@ -912,7 +916,8 @@ func _open_combo(skill: Dictionary) -> void:
 
 func _open_change(skill: Dictionary, success: bool) -> void:
 	var change: Array = skill.get("stages523", {}).get("success" if success else "fail", [])
-	if not change.is_empty() and world.rng.randf() < float(change[1]): _open_stage(skill, int(change[0]), [])
+	if change.is_empty() or world.rng.randf() >= float(change[1]): return
+	_open_stage(skill, int(change[0]), [], not bool(Catalog.SOURCE523.SOURCE_ROWS.row("SpellClass", int(change[0])).get("IsAuto", false)))
 
 static func _has_custom_cast_owner(skill: Dictionary) -> bool:
 	return bool(skill.get("local_design", false)) and str(skill.get("local_kind", "")) != "generic"
@@ -1985,7 +1990,7 @@ func hit_chance(skill: Dictionary, target: TwilightMonster) -> float:
 	if str(skill.get("attack_type", "")) == "magic":
 		# Original IgnoreMagicResistance: the target's MR does not lower the hit.
 		var resistance: int = 0 if spell_ignores(skill, "magic_resistance") else world.card_collections.magic_resistance_after_pierce(maxi(0, target.magic_resistance + int(status.modifier(target, "mr"))))
-		return world._magic_hit_chance(world._magic_accuracy_stat() + int(stat("magicPenetration")), resistance)*world.halphas_star.combat.hit_factor(world.player)
+		return world._magic_hit_chance(world._magic_accuracy_stat() - world._pve_only_accuracy(target, "magic") + int(stat("magicPenetration")), resistance)*world.halphas_star.combat.hit_factor(world.player)
 	var accuracy: int = world._ranged_accuracy_stat() if str(skill.get("attack_type", "")) == "ranged" else world._melee_accuracy_stat()
 	return physical_hit_chance(accuracy, target,str(skill.get("attack_type","melee")))
 
@@ -1995,7 +2000,9 @@ func physical_hit_chance(accuracy: int, target: TwilightMonster,attack_kind: Str
 	var avoidance: float=status.modifier(target,"er" if attack_kind=="ranged" else "dg")
 	avoidance+=status.modifier(target,"source_ranged_evasion" if attack_kind=="ranged" else "source_melee_evasion")
 	if attack_kind == "ranged" and world.job_class == "요정": avoidance -= stat("rangedPierce")
-	if bool(target.get_meta("is_player_combatant",false)):avoidance-=world.pvp_evasion_ignore_stat(attack_kind)
+	if bool(target.get_meta("is_player_combatant",false)):
+		avoidance-=world.pvp_evasion_ignore_stat(attack_kind)
+		accuracy-=world._pve_only_accuracy(target,attack_kind)
 	# Original Pierce{Melee,Range}Evasion lowers the target's DG/ER at this
 	# avoidance step, never below 0, and is never accuracy (decision a-2,
 	# 2026-12-10): a target with no evasion is hit exactly as before.
@@ -2033,8 +2040,8 @@ func _roll_skill_damage(skill: Dictionary, target: TwilightMonster) -> Dictionar
 		# Original base + dice when the bound SpellClass declares them (player_skills523).
 		amount = Catalog.SOURCE523.roll_power(skill, world.rng) + int(world.card_collections.spell_damage_bonus(skill)) + int(stat("lfe") * float(skill.get("lfe_scale", 0)))
 		var source_kind: String=str(skill.get("attack_type","melee"))
-		amount += world._weapon_item_buff_damage(source_kind)
-		if world.get("growth")!=null:
+		amount += world._magic_item_buff_damage() if source_kind == "magic" else world._weapon_item_buff_damage(source_kind)
+		if world.get("growth")!=null and not bool(target.get_meta("is_player_combatant",false)):
 			amount+=int(world.growth.bonus("pve_"+source_kind+"_damage:flat"))
 			# The growth reduction ignore is damage-reduction ignore, applied by
 			# target_damage (world._damage_reduction_ignore), never damage.
@@ -2994,9 +3001,16 @@ static func _cleanse_only(skill: Dictionary) -> bool:
 		and not skill.has("reference_heal_sp") and not skill.has("lfe_scale") \
 		and not skill.get("overflow_shield", false) and not skill.get("stealth_after", false)
 
+## How far AUTO casts this now: the open stage, else the skill as it is learned
+## and armed (플레임 소드 with a bow 10 cells, its record 6). Cached rows only.
+func auto_range(record: Dictionary) -> float:
+	if not catalog.by_id.has(str(record.get("id", ""))): return 0.0
+	var stage: Dictionary = stage_skill(record, true)
+	return float((stage if not stage.is_empty() else catalog._resolved_reference(record)).get("range", 0.0))
+
 func auto_wants(skill: Dictionary, target: TwilightMonster = null) -> bool:
-	if not ready(skill): return false
-	var stage: Dictionary = stage_skill(skill)
+	if not ready(skill, false, true, true): return false
+	var stage: Dictionary = stage_skill(skill, true)
 	skill = stage if not stage.is_empty() else catalog._resolved_reference(skill)
 	# A buff that stops the automatic system is only pressed by hand.
 	if bool(skill.get("buff_flags", {}).get("no_auto", false)): return false

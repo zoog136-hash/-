@@ -98,6 +98,12 @@ const UNSUPPORTED: Dictionary={
 	"notice/Nd_Potion/Btn_Sound":"off","notice/Nd_Hp/Btn_Sound":"off","notice/Nd_Weight/Btn_Sound":"off","notice/Nd_Attack/Btn_Sound":"off",
 	"output/ListView_1/Panel_CharacterInfo":"on","output/ListView_1/Panel_MyCharacter":"off","output/ListView_1/Panel_NpcWordBalloon":"off","output/ListView_1/Panel_Dialogue":"off",
 	"output/ListView_2/Panel_Exp":"off","output/ListView_2/Panel_Adena":"off","output/ListView_2/Panel_Kill":"off","output/ListView_2/Panel_Einhasad":"off",
+	# No other player invites, asks to join, trades or shares a party here
+	# (control Panel_9 / Panel_10 are ALIASES of the two party rows). The rows
+	# without an Off choice keep the authored one.
+	"game/ListView/Panel_Invite":"Reject","game/ListView/Panel_Request":"Reject",
+	"control/ListView_Exchange/Panel_1":"off","control/ListView_Exchange/Panel_2":"All",
+	"notice/ListView/Panel_Acquisition":"All",
 }
 const UNSUPPORTED_TEXT="이 항목은 지원하지 않습니다"
 const QUEST_RANK_KEY="game/Nd_Select/Nd_Rank/5"
@@ -702,6 +708,7 @@ func choose(key: String, value: String) -> Dictionary:
 ## A Btn_CheckBox choice: its popup when it has one, else the next choice.
 func _choice_pressed(key: String) -> Dictionary:
 	if _dragged():return {"ok":true,"ignored_after_drag":true}
+	if UNSUPPORTED.has(_canonical(key)) and _popup!=key:return _say(UNSUPPORTED_TEXT)
 	if POPUPS.has(key):
 		_popup="" if _popup==key else key
 		var staged: Dictionary=_stage()

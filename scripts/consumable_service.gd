@@ -11,6 +11,8 @@ const ELEMENT_RULES = preload("res://scripts/elemental_rules.gd")
 const QUEST_RETURN239 = preload("res://scripts/quests/quest_return239.gd")
 const BLESSING = preload("res://scripts/equipment_blessing.gd")
 const NATIVE_STACK = preload("res://scripts/loot/current523_native_stack.gd")
+const MYSTERY_CARD = preload("res://scripts/cards/mystery_card523.gd")
+const BOXES = preload("res://scripts/loot/box_open_quantity.gd")
 const ITEM_EFFECTS = preload("res://scripts/loot/source523_item_effects.gd")
 const ELIXIR_LIMIT: int = 10
 const STAT_CAP: int = 45
@@ -18,6 +20,8 @@ const STAT_CAP: int = 45
 var world: Variant = null
 var source_skill_book_receipts: Array = []
 var elemental_enchants: Dictionary = {}
+## Permanent and waiting state of original_item_uses523.gd ({} = none).
+var original_item_uses: Dictionary = {}
 var elixirs_used: int = 0
 var half_elixirs_used: int = 0
 var permanent_damage_bonuses: Dictionary = {
@@ -184,6 +188,7 @@ func _export_state(owned: bool) -> Dictionary:
 		"source_skill_book_receipts": _export_value(source_skill_book_receipts,owned)
 	}
 
+	if not original_item_uses.is_empty():state["source_original_item_uses"]=_export_value(original_item_uses,owned)
 	if source_native_bag_uses_present:state["source_native_bag_uses"]=_export_value(source_native_bag_uses,owned)
 	if source_native_stack_merges_present:state["source_native_stack_merges"]=_export_value(source_native_stack_merges,owned)
 	if source_native_stack_partitions_present:state["source_native_stack_partitions"]=_export_value(source_native_stack_partitions,owned)
@@ -201,6 +206,7 @@ func import_state(input: Variant) -> void:
 	# Retired box-result journal (history no rule reads): dropped on load and
 	# never exported again. Kept vars stay empty for older callers.
 	source_native_bag_uses_present=false
+	original_item_uses=preload("res://scripts/loot/original_item_uses523.gd").valid_state(input.get("source_original_item_uses") if input is Dictionary else null)
 	source_native_bag_uses={}
 	source_native_stack_merges_present=input is Dictionary and input.has("source_native_stack_merges")
 	var merges: Variant=input.get("source_native_stack_merges",{}) if input is Dictionary else {}
@@ -344,9 +350,13 @@ func try_use_loading(item_name: String,selected_instance: String) -> bool:
 
 func _try_use_impl(item_name: String,selected_instance: String,loading: bool) -> bool:
 	var buffs_before: int=world.player_npc_buff_signature() if world.has_method("player_npc_buff_signature") else 0
-	var stack: Dictionary
-	if loading: stack = await NATIVE_STACK.try_use_loading(world,item_name,selected_instance)
-	else: stack = NATIVE_STACK.try_use(world,item_name,selected_instance)
+	var stack: Dictionary = MYSTERY_CARD.try_use(world,item_name,selected_instance)
+	if not stack.is_empty(): pass
+	elif loading: stack = await NATIVE_STACK.try_use_loading(world,item_name,selected_instance)
+	else:
+		var held: Variant = world.item_instances.get(selected_instance) if not selected_instance.is_empty() else null
+		stack = BOXES.open_one(world,item_name,selected_instance,held.get("record",{}) if held is Dictionary else world._find_catalog_item_record(item_name))
+		if stack.is_empty(): stack = NATIVE_STACK.try_use(world,item_name,selected_instance)
 	if stack.get("handled",false):
 		if stack.get("silent",false):return true # The owner shows its own chooser or message.
 		if stack.get("requires_original_selection",false) and open_owned_original_selection(item_name,stack):return true
@@ -1040,7 +1050,8 @@ func open_owned_original_selection(item_name: String,pending: Dictionary) -> boo
 	return true
 
 func claim_owned_original_selection(original_item: Dictionary,ownership: Dictionary,selection: Variant,prior: Array=[]) -> Dictionary:
-	var result: Dictionary=preload("res://scripts/loot/box_open_quantity.gd").claim(world,original_item,ownership,selection,prior)
+	var uses: Script=preload("res://scripts/loot/original_item_uses523.gd")
+	var result: Dictionary=uses.claim_box(world,ownership,selection) if int(original_item.get("ID",0))==uses.AMULET_BOX else preload("res://scripts/loot/box_open_quantity.gd").claim(world,original_item,ownership,selection,prior)
 	if result.get("ok",false) and result.get("saved",false) and result.get("consumed")==prior.size()+1:
 		world.quest_auto.refresh_context(world);world.hud.refresh_inventory(world.inventory);world._update_hud()
 	return result

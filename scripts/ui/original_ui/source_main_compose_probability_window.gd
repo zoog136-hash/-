@@ -14,9 +14,9 @@ extends "res://scripts/ui/original_ui/source_main_window_kit.gd"
 ##   pack. The game pack on the phones keeps that manifest whole, but not the
 ##   three .csb files: nothing here may ask for them.
 ## - It shows what the owner of the draw returns (skill_card523.merge_preview,
-##   the pools of card_draw_fusion.fuse, source_fusion_points523.reward). Nothing is
+##   the pools of card_fusion523.fuse, source_fusion_points523.reward). Nothing is
 ##   quoted, rolled, spent or saved.
-## - Shares: skill_card523.merge_execute and card_draw_fusion.fuse roll the
+## - Shares: skill_card523.merge_execute and card_fusion523.fuse roll the
 ##   success first and then take one candidate with randi_range(0, size - 1), so
 ##   each has 100 / size percent of a success. The reward has its own weights.
 ## - The lists mount only the rows in view (a pool can hold hundreds of cards).
@@ -106,7 +106,7 @@ static func shares(candidates: Array, target_grade_id: int) -> Array:
 static func share_text(percent: float) -> String:
 	return "%.5f%%" % percent
 
-## Rows of card_draw_fusion pool entries ({id, record}), equal shares.
+## Rows of card_fusion523 pool entries ({id, record}), equal shares.
 static func card_shares(cards: Array) -> Array:
 	var found: Array=[]
 	for card: Dictionary in cards:found.append(_card_row(card.record,100.0/float(cards.size())))

@@ -1,4 +1,9 @@
 extends RefCounted
+## Every test that loads this file takes --phone-drawing: it draws as on an
+## Android phone from before Main is made (tests/support/phone_drawing.gd).
+const PHONE = preload("res://tests/support/phone_drawing.gd")
+static func _static_init() -> void:
+	if PHONE.requested(): PHONE.apply()
 
 # Render/benchmark harnesses launch with no save. Simulate the same class
 # confirmation a player performs before benchmarking active gameplay.
