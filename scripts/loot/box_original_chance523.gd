@@ -8,18 +8,20 @@ extends RefCounted
 ## A box whose rows of 드래곤의 (고급) 다이아몬드 (각인) #113892/#113902 were
 ## left out as test items (월드 보스 상자 #111254 and its kind) gets them back
 ## at their original chance as the kept items (cash_box_removed523
-## KEPT_SUBSTITUTES). Its other left-out rows (루비, 사파이어) keep their share
-## and give nothing, so 명예 코인 falls at its own 10%.
+## KEPT_SUBSTITUTES); 올드 보스 주머니 #137633 gets its 5% of #111244 back as #549.
+## Every other left-out test row (루비, 사파이어, 시간 충전석, 뽑기권) keeps its
+## share and gives nothing, so 명예 코인 falls at its own 10%.
 ##
 ## Runtime reader of the projected spec: the projection and the stack owner are
-## bake producer inputs and stay as they are. A box with a full total, and one
-## that only lost other test rows, keep the projected spec and draw.
+## bake producer inputs and stay as they are. A box with a full total keeps the projected spec and draw.
 const USE = preload("res://scripts/loot/patch523_item_use.gd")
 const DROPS = preload("res://scripts/loot/patch523_monster_drops.gd")
 const SOURCE = preload("res://scripts/resources/current523_definition_rows.gd")
 const FIELDS = preload("res://scripts/loot/current523_native_fields.gd")
 const KEPT = preload("res://scripts/shop/cash_box_removed523.gd")
 const WHOLE: int = 10000000
+## The kept diamonds, with the one only #137633 holds.
+static var DIAMONDS: Dictionary = KEPT.KEPT_SUBSTITUTES.merged({111244:549})
 const NOTHING: String = "상자를 열었지만 아무것도 나오지 않았습니다"
 ## Left-out rows by LuckyBagClass ID, read once per original archive.
 static var _left_out: Dictionary = {}
@@ -40,9 +42,9 @@ static func _left_out_rows(bag_id: int, dropped: Array) -> Array:
 		var classes: Array = []
 		for limit: Dictionary in SOURCE.related("LuckyBagEntityClassLimit", "LuckyBagEntityID", int(row.ID)): classes.append(int(limit.ClassID))
 		var kind: int = int(row.get("LuckyBagEntityTypeID", 0))
-		rows.append({"source_entity_id":row.ID, "item_class_id":float(KEPT.KEPT_SUBSTITUTES.get(id, id)), "amount":row.ItemAmount, "bless_raw":row.ItemBlessCodeID, "enchant":row.ItemEnchant,
+		rows.append({"source_entity_id":row.ID, "item_class_id":float(DIAMONDS.get(id, id)), "amount":row.ItemAmount, "bless_raw":row.ItemBlessCodeID, "enchant":row.ItemEnchant,
 			"class_ids":classes, "entity_type_id":kind, "entity_type":"IsGiven" if kind == 1 else "Probability", "probability_raw":row.Probability,
-			"approx_substituted_from":row.ItemClassID, "kept":KEPT.KEPT_SUBSTITUTES.has(id)})
+			"approx_substituted_from":row.ItemClassID, "kept":DIAMONDS.has(id)})
 	_left_out[bag_id] = rows
 	return rows
 
@@ -55,12 +57,9 @@ static func spec(original: Dictionary) -> Dictionary:
 	var partial: bool = false
 	var totals: Dictionary = original.get("class_probability_totals", {}).duplicate()
 	for key: String in totals:
-		var whole: int = int(totals[key])
-		for row: Dictionary in left:
-			if int(row.entity_type_id) != 0 or not USE.class_matches(row.class_ids, int(key)): continue
-			whole += int(row.probability_raw)
-			if row.kept: totals[key] = int(totals[key]) + int(row.probability_raw)
-		partial = partial or whole < WHOLE
+		for row: Dictionary in kept:
+			if int(row.entity_type_id) == 0 and USE.class_matches(row.class_ids, int(key)): totals[key] = int(totals[key]) + int(row.probability_raw)
+		partial = partial or int(totals[key]) < WHOLE
 	if not partial and kept.is_empty(): return original
 	var result: Dictionary = original.duplicate(false)
 	result.erase("approx_renormalized")
@@ -85,7 +84,7 @@ static func text(record: Dictionary) -> String:
 	if is_same(box, original): return ""
 	var lines: PackedStringArray = []
 	for reward: Dictionary in box.rewards:
-		if KEPT.KEPT_SUBSTITUTES.has(int(reward.get("approx_substituted_from", 0))):
+		if DIAMONDS.has(int(reward.get("approx_substituted_from", 0))):
 			lines.append("%s ×%d · %.6f%%" % [DROPS._reward_name(int(reward.item_class_id)), int(reward.amount), float(reward.probability_raw) * 100.0 / WHOLE])
 	var totals: Array = box.class_probability_totals.values()
 	if not totals.is_empty() and totals.min() == totals.max() and int(totals[0]) < WHOLE: lines.append("나머지 %.6f%%는 확률 보상 없음" % ((WHOLE - int(totals[0])) * 100.0 / WHOLE))
