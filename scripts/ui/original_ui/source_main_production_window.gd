@@ -738,7 +738,9 @@ func _spec(world: Node, ids: Array[String], recipe: Dictionary, quantity: Dictio
 	# class filter's 전체; the button is the 제작 가능 우선 toggle here).
 	spec[P_LIST+"Nd_ItemList/Btn_Sort/Normal/Text_Class"]={"role":"source_text","text":"전체"}
 	spec[P_LIST+"Nd_ItemList/Btn_Sort/Enable/Text_Class"]={"role":"source_text","text":"제작 가능"}
-	spec[P_LIST+"Nd_ItemList/Label_Notice"]={"visible":ids.is_empty(),"exclude":not ids.is_empty()}
+	# "클래스에 맞는 …" belongs to the class filter, which this list does not
+	# have; an empty list shows Nd_Notice alone (the two lay over each other).
+	spec[P_LIST+"Nd_ItemList/Label_Notice"]={"exclude":true}
 	spec[P_LIST+"Nd_List/ListView_Sort"]={"input":Callable(_scrolls.sort,"input")}
 	spec[P_LIST+"Nd_ItemList/ListView"]={"input":Callable(_scrolls.items,"input")}
 	var list_notice: bool=_selected.is_empty() and not ids.is_empty()
