@@ -324,6 +324,7 @@ func exact(archive: String) -> void:
 	ck(bag.sorted_references==saved_order,"clearing filter restores exact order")
 	await expanded_search(bag._display_item_name(bag._find_item_record(a),a), a, weapon, saved_order)
 	await box_details(box)
+	await slot_details(a,weapon)
 	if not bag.selected_item==a and not await select_reference(a):return
 	# Keeping original mode/scene, exercise cancel then changed selection.
 	var disk: String=hash_file()
@@ -385,6 +386,45 @@ func merging_detail_lock(reference: String, peer: String, item_name: String) -> 
 	ck(not controller.item_tooltip_is_open() and bag.selected_item.is_empty(),"the absorbed receipt cannot leave a live tooltip or stale selection")
 	w.deferred_save.cancel()
 
+## The magnifier sits on the selected slot, an enhanced piece shows and is
+## deleted by its rank, 이동 says what to do next, a selection made by a long
+## press reaches the bottom row, and 펼치기 still works after another window
+## parked the bag's panel outside the workspace.
+func slot_details(stack: String, weapon: String) -> void:
+	for reference: String in [weapon,stack]:
+		if not await select_reference(reference):return
+		var slot: Control=view._hits[reference].control
+		var magnifier: Vector2=view._detail_area.get_global_transform_with_canvas()*(view._detail_area.size*0.5)
+		ck(Rect2(Vector2.ZERO,slot.size).grow(1.0).has_point(slot.get_global_transform_with_canvas().affine_inverse()*magnifier),"the magnifier lies on the selected slot: "+reference.get_slice("@@@",0))
+	var uid: String=weapon.get_slice("@@@",1)
+	var level: Variant=w.item_instances[uid].get("level",0)
+	w.item_instances[uid]["level"]=7
+	w._publish_player_hud(false);h.refresh_inventory(w.inventory);await frames()
+	ck(badge(weapon)=="+7" and badge(stack)=="4","the +7 weapon's slot shows +7, the stack its count: "+str([badge(weapon),badge(stack)]))
+	bag.open_item_info(weapon);await frames();bag.close_item_info();await frames()
+	ck(view._inventory_scene.source_nodes[Chrome.DELETE_BUTTON].get_meta("source_button").current_state=="normal" and bag.selected_item==weapon,"a selection made without a slot tap enables the trash")
+	if await open_delete():
+		ck(str(delete_dialog()._item_name).begins_with("+7 "),"the delete question names the +7 piece: "+str(delete_dialog()._item_name))
+		await tap(popup_button(delete_dialog(),"Btn_Cancel"),"cancel the +7 deletion")
+	w.item_instances[uid]["level"]=level
+	w._publish_player_hud(false);h.refresh_inventory(w.inventory);await frames()
+	if await tap(native_button(Chrome.MOVE_BUTTON),"이동 with a selected item"):
+		ck(h.message_label.text==Chrome.MOVE_PLACE_TEXT and controller.inventory_move_pending(),"이동 asks for the place: "+h.message_label.text)
+		view.cancel_move();await frames()
+	bag.selected_item="";h.refresh_inventory(w.inventory);await frames()
+	if await tap(native_button(Chrome.MOVE_BUTTON),"이동 without a selection"):
+		ck(h.message_label.text==Chrome.MOVE_PICK_TEXT and not controller.inventory_move_pending(),"이동 without a selection says to pick one: "+h.message_label.text)
+	if not await select_reference(stack):return
+	h._park_shared_panels();await frames()
+	if not ck(h.original_inventory_is_open() and view._native_capacity==4,"the original bag stays open while its panel is parked"):return
+	for wanted: int in [8,4]:
+		if not await tap(native_button(Chrome.EXTENSION_BUTTON),"펼치기 with a parked panel"):return
+		ck(view._native_capacity==wanted,"펼치기 shows %d columns: %d" % [wanted,view._native_capacity])
+
+func badge(reference: String) -> String:
+	var node: Node=view._hits[reference].native_slot_scene.source_nodes.get(6880)
+	return "\n".join(node.get_meta("source_text").source_lines) if is_instance_valid(node) and node.has_meta("source_text") else "?"
+
 func box_details(reference: String) -> void:
 	if not await select_reference(reference) or not await tap(view._detail_area,"owned box details"):return
 	var popup: RefCounted = controller.item_tooltip()
@@ -417,6 +457,9 @@ func expanded_search(query: String, matching: String, unmatched: String, saved_o
 	if not await tap(native_button(Chrome.SEARCH_BUTTON),"original expanded search"):return
 	if not ck(controller.inventory_search_is_open(),"original search uses the shared editor"):return
 	var search: RefCounted = view._search
+	if not await type_query(search.input_control(),query):return
+	if not await tap(area(search._renderer.source_nodes.get(364)),"original clear X"):return
+	ck(bag.search_line.text.is_empty(),"the X empties the search field")
 	if not await type_query(search.input_control(),query):return
 	if not await tap(area(search._renderer.source_nodes.get(5072)),"original Search apply"):return
 	if not await tap(area(search._renderer.source_nodes.get(2808)),"original Search close"):return

@@ -58,6 +58,7 @@ const DETAIL_SCOPE: Array[int]=[DETAIL_BUTTON,1788,DETAIL_ICON]
 var _detail_scene: Node2D
 var _detail_area: Control
 var _detail_reference: String=""
+var _detail_slot: Node2D
 var _detail_supported: bool=false
 var search_result: Dictionary={}
 ## Vertical pitch between original slot rows (the authored horizontal slot
@@ -554,8 +555,7 @@ func _owner_branch(bag: Object) -> Dictionary:
 	if is_instance_valid(grid) and grid is GridContainer:
 		if grid.columns not in [4,8]:return _unsupported("source_inventory_view_owner_columns_not_authored")
 		capacity=grid.columns
-	var window: Node=bag.get_parent()
-	for index: int in range(2):window=window.get_parent() if window!=null else null
+	var window: Node=bag.call("expand_window") if bag.has_method("expand_window") else null
 	if window!=null and window.has_meta("expanded"):
 		var expanded: Variant=window.get_meta("expanded")
 		if not expanded is bool:return _unsupported("source_inventory_view_owner_expand_state_invalid")
@@ -820,6 +820,7 @@ func _clear_detail_control() -> void:
 	_detail_scene=null
 	_detail_area=null
 	_detail_reference=""
+	_detail_slot=null
 	if is_instance_valid(previous) and not previous.is_queued_for_deletion():
 		previous.hide()
 		previous.queue_free()
@@ -832,7 +833,7 @@ func _sync_detail_control() -> void:
 	var bag: Object=_bag.get_ref() if _bag!=null else null
 	var picked: String=str(bag.get("selected_item")) if bag!=null else ""
 	var slot: Node2D=_hits.get(picked,{}).get("native_slot_scene")
-	if is_instance_valid(_detail_scene) and _detail_scene.get_parent()==slot and _detail_reference==picked:return
+	if is_instance_valid(_detail_scene) and _detail_slot==slot and _detail_reference==picked:return
 	_clear_detail_control()
 	if picked.is_empty() or not is_instance_valid(slot):return
 	var scene:=Scene.new()
@@ -848,7 +849,10 @@ func _sync_detail_control() -> void:
 	if origin==null or area==null:
 		scene.free()
 		return
-	slot.add_child(scene)
+	# The slot player holds the whole row member at the row's origin: the
+	# magnifier belongs beside this slot's own Btn, not on that origin.
+	var own_button: Variant=slot.source_nodes.get(Slots.BUTTON)
+	(own_button.get_parent() if is_instance_valid(own_button) else slot).add_child(scene)
 	# The authored transparent detail button covers its whole shop slot.
 	# In the bag the visible corner icon alone is interactive: the remaining
 	# slot still owns taps, drags and the already established use gesture.
@@ -861,6 +865,7 @@ func _sync_detail_control() -> void:
 	_detail_scene=scene
 	_detail_area=area
 	_detail_reference=picked
+	_detail_slot=slot
 
 func _detail_control_at(point: Vector2) -> bool:
 	return is_instance_valid(_detail_area) and _detail_area.is_visible_in_tree() and _inside_scroll_view(point) and Rect2(Vector2.ZERO,_detail_area.size).has_point(_detail_area.get_global_transform_with_canvas().affine_inverse()*point)

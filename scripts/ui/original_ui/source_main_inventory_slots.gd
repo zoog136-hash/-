@@ -141,7 +141,7 @@ func refresh_slot(slot_scene: Node2D, reference: String, current_model: Dictiona
 		owned["scope_rebuild_required"]=true
 		return owned
 	if typeof(owned.entry.get("amount"))!=TYPE_INT:return _fail("source_inventory_slots_existing_amount_required")
-	var result: Dictionary=slot_scene.set_bound_text(AMOUNT,amount_text(owned.entry))
+	var result: Dictionary=slot_scene.set_bound_text(AMOUNT,badge_text(owned.entry))
 	if not result.get("ok",false):return result
 	result=slot_scene.set_bound_visible(AMOUNT,true)
 	if not result.get("ok",false):return result
@@ -243,7 +243,7 @@ func _slot_binding(offset: int, reference: String, current_model: Dictionary) ->
 		scope.append(AMOUNT)
 		# Text_Amount is preview-hidden. An actual owned entry supplies its
 		# amount before making this existing original text node visible.
-		bindings[AMOUNT]={"role":"source_text","text":amount_text(entry),"visible":true}
+		bindings[AMOUNT]={"role":"source_text","text":badge_text(entry),"visible":true}
 		var action: String=action_text(reference)
 		scope.append(ACTION)
 		bindings[ACTION]={"role":"source_text","text":action if not action.is_empty() else "사용","visible":not action.is_empty()}
@@ -273,6 +273,16 @@ static func amount_text(entry: Dictionary) -> String:
 	var amount: int=int(entry.get("amount",0))
 	var units=preload("res://scripts/ui/korean_amount.gd")
 	return units.compact(amount) if units.is_currency_name(str(entry.get("name",""))) else str(amount)
+
+## The badge as the warehouse window draws it (its amount_text): an enhanced
+## single piece shows "+N" (UIStaticTextData INVENTORY_SLOT has its own
+## TEXT_INVEN_ENCHANT), so +0 and +7 of one weapon differ in the bag.
+func badge_text(entry: Dictionary) -> String:
+	var bag: Object=_live_bag()
+	if int(entry.get("amount",0))==1 and bag!=null and bag.has_method("_enhance_level"):
+		var level: int=int(bag.call("_enhance_level",str(entry.get("reference",""))))
+		if level>0:return "+%d" % level
+	return amount_text(entry)
 
 func _resolve_reference(reference: String, current_model: Dictionary={}) -> Dictionary:
 	# Actions use a fresh snapshot by default, so stale hits still recheck live

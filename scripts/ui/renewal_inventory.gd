@@ -244,8 +244,19 @@ func _ready() -> void:
 	inventory_panel.resized.connect(_reflow)
 	_reflow()
 
+## The window whose "expanded" mark sets 4 or 8 columns: the one this bag is
+## mounted in. Another window taking the workspace parks this bag under Root
+## while the original bag stays open; the mark is then still the workspace's.
+func expand_window() -> Control:
+	var window: Node = self
+	for index: int in 3: window = window.get_parent() if window != null else null
+	if window is Control and window.has_method("fit_viewport"): return window
+	var workspace: Variant = controller.get("workspace") if is_instance_valid(controller) else null
+	return workspace if is_instance_valid(workspace) and workspace is Control and workspace.has_method("fit_viewport") else null
+
 func _toggle_expanded() -> void:
-	var window: Control = get_parent().get_parent().get_parent()
+	var window: Control = expand_window()
+	if window == null: return
 	var expanded: bool = not window.get_meta("expanded",false)
 	window.set_meta("expanded",expanded)
 	expand_button.text = "기본" if expanded else "확장"
@@ -262,7 +273,7 @@ func _reflow() -> void:
 	if grid_scroll == null: return
 	var width: float = inventory_panel.size.x
 	# Do not infer columns from a stale container minimum after reparenting.
-	var window: Node = get_parent().get_parent().get_parent() if is_inside_tree() else null
+	var window: Node = expand_window() if is_inside_tree() else null
 	item_grid.columns = 8 if window != null and window.get_meta("expanded",false) else 4
 	inventory_left.show()
 	var small: bool = get_window().size.x < 760
@@ -380,6 +391,15 @@ func item_action_armed(reference: String) -> bool:
 ## 사용 / 장착 action).
 func item_name_is_shown() -> bool:
 	return not item_name_reference.is_empty() and item_name_reference == selected_item and Time.get_ticks_msec() < item_name_until
+
+## A second tap on an item its ItemCategory lets the player use
+## (IsActivatable: 지룡의 마안 ...) while its use has no owner here: the
+## client's refusal (UIErrorTextData_Korean 27138) instead of silence.
+func answer_unusable_tap(reference: String) -> bool:
+	if not _solvent_reference.is_empty() or reference != item_name_reference or not item_name_is_shown() or not item_action_kind(reference).is_empty(): return false
+	if NATIVE_FIELDS.field(_find_item_record(reference),"source_category_is_activatable",false) != true: return false
+	controller.show_message("사용할 수 없는 아이템 입니다")
+	return true
 
 func disarm_item_action() -> void:
 	_hide_item_name()
