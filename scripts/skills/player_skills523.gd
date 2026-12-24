@@ -1009,7 +1009,6 @@ func _open_approx_active(record: Dictionary, spec: Dictionary) -> void:
 		runtime["approx_weapon_types"] = spec.weapons.duplicate()
 	record.merge(runtime, true)
 	record["source_approx523_active"] = spec
-	if child.has("cast_type"): record["attack_type"] = child.cast_type
 	if int(spec.get("required_card",0)) != 0: record["approx_required_card"] = int(spec.required_card)
 	record["source_direct523"] = {"kind":"active_approx","spell_id":int(spec.spell_id),"basis":"원본 523 SpellClass·Buff 값 + data/skills/source_approx523.json 해석(TWILIGHT 근사)"}
 	record.erase("source_direct523_hold")

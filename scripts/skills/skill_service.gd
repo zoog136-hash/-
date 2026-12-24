@@ -2299,16 +2299,13 @@ func approx_cast_child(owner: String, child: Dictionary, target: TwilightMonster
 	var name: String = str(record.get("name", owner))
 	if bool(child.get("dash", false)) and str(child.get("effect","")) != "dash": _approx_dash(target)
 	match str(child.get("effect","")):
+		"weapon_hit": class_extras.weapon_hit(record, child, target)
 		"damage":
 			# A self-cast child chain (approx_self_child) has no target to hit.
 			# Original SpellAttackMultiple (player_skills523 child "hits"): each
 			# hit rolls its own dice and runs the whole deal_damage stage (hit
 			# check is the caller's, critical/element/reduction per hit, one
 			# number each). A target that dies mid-sequence takes no more hits.
-			if bool(child.get("hit_roll", false)) and is_instance_valid(target) and world.rng.randf() >= hit_chance(child, target):
-				target.show_miss()
-				log_multi_hit({"name":name}, target, 0, false, true)
-				return
 			var hits: int = clampi(int(child.get("hits",1)), 1, Catalog.SOURCE523.MAX_SOURCE_HITS)
 			for hit: int in hits:
 				if not is_instance_valid(target) or target.dead: return

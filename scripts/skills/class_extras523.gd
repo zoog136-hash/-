@@ -20,17 +20,29 @@ static func entry(id: String) -> Dictionary: return data().skills.get(id, {})
 
 func configure(owner: RefCounted) -> void: service_ref = weakref(owner)
 
-## 플링: the weapon hit of the spell's own AmmoClassID, before its child
-## spells. A weapon-based child with no base and no dice is that one hit.
+## 플링: the weapon hit of the spell's own AmmoClassID, before its child spells.
 static func with_weapon_hit(id: String, child: Dictionary) -> Dictionary:
 	var hit: Dictionary = entry(id).get("weapon_hit", {})
 	if hit.is_empty(): return child
-	return {"spell_id":int(hit.spell), "name":str(child.get("name", "")), "effect":"damage", "base":0, "number":0, "sides":0,
-		"attack_type":str(hit.attack_type), "cast_type":str(child.get("attack_type", "magic")), "weapon_based":true, "hit_roll":true, "ignored":child.get("ignored", []), "next":child}
+	return {"spell_id":int(hit.spell), "name":str(child.get("name", "")), "effect":"weapon_hit", "kind":str(hit.attack_type), "next":child}
+
+## One normal weapon attack: its own hit roll, then the usual damage stage. A
+## miss stops the damage only. The debuff that follows shows the sprite (area
+## flag: no second one here); a target the hit killed shows it itself.
+func weapon_hit(record: Dictionary, child: Dictionary, target: TwilightMonster) -> void:
+	if not is_instance_valid(target) or target.dead: return
+	var service: RefCounted = service_ref.get_ref()
+	var hit: Dictionary = {"id":str(record.id), "name":str(record.name), "power":0, "attack_type":str(child.kind), "shape":"single", "source523_weapon_attack":true}
+	if service.world.rng.randf() >= service.hit_chance(hit, target):
+		target.show_miss()
+		service.log_multi_hit(hit, target, 0, false, true)
+		return
+	service.deal_damage(hit, target, Vector2.INF, true)
+	if target.dead: service._emit_verified_source_effect(record, "success", target.combat_hit_position())
 
 static func described(id: String, summary: String) -> String:
 	var own: Dictionary = entry(id)
-	if own.has("weapon_hit"): summary = summary.replace("피해 0+0d0", "무기 피해")
+	if own.has("weapon_hit"): summary += " · 무기 피해 1회"
 	if own.has("self_regen"): summary += " · 자신의 HP %d 회복" % (int(own.self_regen.hp) * int(own.self_regen.seconds))
 	if own.has("charge"): summary += " · 퀵슬롯을 %.1f초 이상 눌렀다 떼면 뇌제강림 발동" % float(own.charge.step)
 	return summary
