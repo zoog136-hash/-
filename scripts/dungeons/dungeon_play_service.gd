@@ -226,6 +226,23 @@ func pool(group_id: int, now: int) -> Dictionary:
 		p={"period":cycle,"base":base,"bonus":int(p.bonus) if state.settings.carry_bonus else 0}
 	return p
 
+## Why no time is left in one of these pools ("" = there is some), with when it
+## fills again (period(): every reset is at 05:00 Korea time).
+const RESET_TEXT: Dictionary={"WeeklyWed":"수요일 05:00","WeeklyMon":"월요일 05:00","Monthly":"매월 1일 05:00"}
+func time_block(groups: Array, now: int = -1) -> String:
+	if now<0:now=int(Time.get_unix_time_from_system())
+	for group_id: int in groups:
+		var p:=pool(group_id,now)
+		if int(p.base)+int(p.bonus)>0:continue
+		var group: Dictionary=rules.time_by_id.get(group_id,{})
+		var reset: String=str(group.get("reset",{}).get("Name","Daily"))
+		var timed: bool=group.is_empty() or int(group.row.TimeLimit)>0
+		var parts: Array[String]=["던전 이용 시간을 모두 썼습니다" if timed else "던전 이용 시간이 없습니다"]
+		if timed and (reset!="Specific" or state.settings.specific_daily):parts.append("%s에 다시 채워집니다" % RESET_TEXT.get(reset,"매일 05:00"))
+		if rules.get("recharge_by_item") is Dictionary and rules.recharge_by_item.values().any(func(item: Dictionary) -> bool:return int(item.group_id)==group_id):parts.append("시간 충전석으로 채울 수 있습니다")
+		return " · ".join(parts)
+	return ""
+
 func check_idle() -> String:
 	if not state.settings.enabled:return "자체 던전 실행을 켜 주세요."
 	if save_blocked:return problem
@@ -295,10 +312,9 @@ func _begin_impl(kind: String, identifier: int, now: int, character_id: int, loa
 		cost=payment(currency,int(entry.teleport.TeleportCost)) if currency in [1,4,174] else consume_source(int(entry.currency.sources[0].ClassID),int(entry.teleport.TeleportCost))
 		for g: Dictionary in entry.destinations[0].place.time_groups:groups.append(int(g.row.ID))
 		if groups.is_empty():groups=[-identifier] # Clearly own ungrouped-session pool.
-		for group_id: int in groups:
-			var p:=pool(group_id,now)
-			if int(p.base)+int(p.bonus)<=0:return {"ok":false,"reason":"던전 이용 시간이 남아 있지 않습니다."}
-			next.pools[str(group_id)]=p
+		var spent: String=time_block(groups,now)
+		if not spent.is_empty():return {"ok":false,"reason":spent}
+		for group_id: int in groups:next.pools[str(group_id)]=pool(group_id,now)
 	if not cost.get("ok",false):return cost
 	cost.erase("ok");cost.erase("reason")
 	var rng:=RandomNumberGenerator.new();rng.randomize()
