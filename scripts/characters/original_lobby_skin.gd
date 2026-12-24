@@ -33,6 +33,8 @@ var _coordinates: Node2D
 var _overlay: Control
 var _select = SELECT.new()
 var _create = CREATE.new()
+## The classes' original sentences, read when the 캐릭터 생성 first opens.
+var _sentences = preload("res://scripts/characters/lobby_class_sentences.gd").new()
 var _lent: Dictionary = {}
 ## The selected character on the 캐릭터 선택 (the same class presentation the
 ## creation uses), in that layout's own Nd_Char_Appear slot.
@@ -182,6 +184,8 @@ func show_creation() -> Dictionary:
 	drop_roster_character()
 	_select.close()
 	_create.classes = lobby.catalog.classes
+	_sentences.start()
+	set_process(_sentences.reading())
 	_sync_creation()
 	_create.on_class = func(id: int) -> void: lobby._choose_class(id)
 	_create.on_gender = _gender_tapped
@@ -194,6 +198,17 @@ func show_creation() -> Dictionary:
 	var shown: Dictionary = _shown("creation", last_result)
 	if mode == "creation": _lend_character()
 	return shown
+
+## Runs only while the sentences are being read. The open window gets its text
+## in place: a rebuild would drop a button that is being pressed.
+func _process(_delta: float) -> void:
+	if _sentences.finished():
+		_create.sentences = _sentences.sentences
+		if mode == "creation": _create.write_sentence()
+	set_process(_sentences.reading())
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_PREDELETE: _sentences.close()
 
 ## An already checked gender is a selection, not a request to reload
 ## the active body. Installation retries still call the lobby directly.
@@ -229,6 +244,7 @@ func release() -> void:
 func _sync_creation() -> void:
 	_create.selected_class = lobby.selected_class
 	_create.selected_gender = lobby.selected_gender
+	_create.sentences = _sentences.sentences
 	_create.ready_to_create = is_instance_valid(lobby.create_button) and not lobby.create_button.disabled
 
 ## Hands everything back and leaves the lobby's own screen.
