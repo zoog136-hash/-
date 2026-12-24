@@ -83,6 +83,17 @@ func rows() -> void:
 	check(same(data, "a receipt edited in place").item_instances.b[TRIM.RECEIPT].quantity == 3, "the edited quantity is written")
 	data.item_instances.b.level = 5.0
 	check(text(same(data, "a count that became a float").item_instances.b.level) == "5.0", "the type is written")
+	# Equal values of another type are another value.
+	for pair: Array in [[1, 1.0], [true, 1], ["x", &"x"], [0, false], [[1], [1.0]], [{"n": 2}, {"n": 2.0}]]:
+		for order: Array in [pair, [pair[1], pair[0]]]:
+			data.item_instances.b["probe"] = order[0]
+			data.equipped_items.weapon["probe"] = order[0]
+			same(data, "before a change of type only")
+			data.item_instances.b["probe"] = order[1]
+			data.equipped_items.weapon["probe"] = order[1]
+			var typed: Dictionary = same(data, "a change of type only")
+			check(var_to_str(typed.item_instances.b.probe) == var_to_str(order[1]) and var_to_str(typed.equipped_items.weapon.probe) == var_to_str(order[1]), "%s became %s: the new type is written" % [var_to_str(order[0]), var_to_str(order[1])])
+	data.item_instances.b.erase("probe"); data.equipped_items.weapon.erase("probe")
 	data.item_instances.b["is_locked"] = true
 	check(same(data, "a new field").item_instances.b.is_locked == true, "a new field is written")
 	data.item_instances.b.erase("is_locked")
@@ -103,6 +114,17 @@ func rows() -> void:
 	data.item_instances["c"] = {"name": "라", "level": 0, "record": native.call(9, "라")}
 	same(data, "a new entry")
 	check(text(again) == held, "an earlier save never follows a later edit")
+	# Another character with the same IDs and slots, and back again.
+	var other: Dictionary = data.duplicate(true)
+	other.item_instances = {"b": {"name": "남", "level": 9, "record": native.call(7, "남")}, "z": {"name": "하", "level": 1, "record": native.call(8, "하")}}
+	other.warehouse = {"stacks": {}, "instances": {}}
+	other.equipped_items = {"weapon": {"name": "다른 검"}}
+	for turn: int in 2:
+		var theirs: Dictionary = same(other, "another character, turn %d" % turn)
+		check(theirs.item_instances.b.name == "남" and theirs.equipped_items.weapon.name == "다른 검", "the other character's own items")
+		check(TRIM._kept_rows.item_instances.keys() == ["b", "z"] and TRIM._kept_rows.warehouse.is_empty() and SNAPSHOT._slots.keys() == ["weapon"], "nothing of the first character is kept: %s" % [TRIM._kept_rows.item_instances.keys()])
+		var ours: Dictionary = same(data, "the first character again, turn %d" % turn)
+		check(ours.item_instances.b.name == "나" and not TRIM._kept_rows.item_instances.has("z"), "and back: its own items")
 	# A staged bag: its new records are not locked yet and are decided from
 	# their own values, not remembered.
 	var staged: Dictionary = data.duplicate(true)
