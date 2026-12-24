@@ -106,6 +106,8 @@ func exact(_archive: String) -> void:
 		denied[0]+=1
 		return ERR_CANT_CREATE
 	boss.take_damage(boss.hp+10,false,"melee")
+	ck(not boss.dead,"the character's own hit does not touch an Orim actor")
+	boss.take_hero_damage(boss.hp+10)
 	await frames()
 	var during: int=int(w.orim_current_land().get("land_id",0))
 	var rejection: Dictionary={"pending":not play.pending.is_empty(),"writes":denied[0],"land":during,"saved_unchanged":hash_file()==old_sha,"ain":w.ain_service.blessing}
@@ -114,6 +116,8 @@ func exact(_archive: String) -> void:
 	w.equipment_collections.test_save_writer=Callable()
 	w.portal_cooldown=0.0
 	play.tick(0.51,start+320)
+	await frames()
+	while LOADING.busy(w): await process_frame
 	await frames()
 	ck(play.state.active.get("status")=="cleared" and play.pending.is_empty(),"existing retry stores one clear")
 	ck(w.orim_current_land().get("land_id")==4,"the accepted clear returns to Giran")
