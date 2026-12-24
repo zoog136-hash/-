@@ -46,7 +46,7 @@ func _exchange(amount: int) -> Dictionary:
 	world.gold -= cost
 	runtime.catalog.import_state(proposed)
 	world._update_hud()
-	return {"ok":true,"message":"게임 다이아 %d개 교환 완료 · 자체 설정 %d 아데나" % [amount,cost]}
+	return {"ok":true,"message":"다이아 %d개 교환 완료 · %d 아데나 소모" % [amount,cost]}
 
 func experience_amount(reward: Dictionary) -> int:
 	if not configured() or int(reward.get("RewardTypeID",0)) != 1 or int(reward.get("RewardClassID",0)) != 281 or int(reward.get("Amount",0)) <= 0: return -1

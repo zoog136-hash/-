@@ -146,6 +146,7 @@ func _tab_buttons() -> Array:
 
 ## Map_All includes a shortcut beside the tabs. It is not an entry
 ## confirmation: defer all checks and costs to the normal dungeon window.
+var _special_shortcut_scene: Node2D
 func _mount_special_shortcut(player: Node2D) -> void:
 	var hud: Node=_hud.get_ref() if _hud!=null else null
 	if hud==null or not hud.has_method("open_source_dungeons") or player.source_nodes.has(7648):return
@@ -154,6 +155,7 @@ func _mount_special_shortcut(player: Node2D) -> void:
 		"Btn_SpecialDungeon/Label":{"role":"static_source_text"}})
 	if not built.ok:return
 	player.add_child(built.scene)
+	_special_shortcut_scene=built.scene
 	_register_native_button(built.scene,7648)
 
 func _special_shortcut() -> Dictionary:
@@ -233,6 +235,8 @@ func _overview_tab(name: String, map_all: Node2D) -> Dictionary:
 	var area_node: Variant=_area if is_instance_valid(_area) else null
 	if not area_node is Node2D or _overview==null:return {"ok":false,"code":"source_world_map_overview_unavailable"}
 	_cancel_native_input()
+	# It stands on the siege ground of the castle's picture.
+	if is_instance_valid(_special_shortcut_scene):_special_shortcut_scene.visible=name!="Siege"
 	if name.is_empty():
 		_overview.close(area_node)
 		return {"ok":true,"closed":true}

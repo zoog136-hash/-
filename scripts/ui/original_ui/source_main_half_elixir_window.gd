@@ -221,9 +221,9 @@ func _extend() -> Dictionary:
 	var runtime: Object=_runtime()
 	var next: Dictionary=runtime.source.costs.get(int(runtime.state.extension),{})
 	if next.is_empty():
-		_message("원문 비용표의 마지막 확장 단계입니다")
+		_message("더 이상 확장할 수 없습니다")
 		return {"ok":false}
-	return _quote(runtime.request("extend"),"확장 %d → %d · 비용 %d · 자체 확률 %.2f%%" % [int(runtime.state.extension),int(next.AfterExtendPoint),int(next.Cost),100.0*float(next.Probability)/float(runtime.policy.probability_divisor)])
+	return _quote(runtime.request("extend"),"확장 %d → %d · 비용 %d · 성공 확률 %.2f%%" % [int(runtime.state.extension),int(next.AfterExtendPoint),int(next.Cost),100.0*float(next.Probability)/float(runtime.policy.probability_divisor)])
 
 func _reset() -> Dictionary:
 	if not _context_ready():return _refused()

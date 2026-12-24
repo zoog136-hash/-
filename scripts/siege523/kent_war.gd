@@ -241,6 +241,7 @@ func _finish(reason: String) -> void:
 		state = previous
 		return
 	unmount()
+	if _screen() != null: _screen().show_siege_end(RULES.text("UITextData_Korean",19293,"{0} 혈맹이 {1} 공성전에 승리하였습니다.",[side_name(winner),rules.get("name","켄트 성")]))
 	if income > 0:
 		world().gold += income
 		world()._update_hud()
@@ -710,6 +711,27 @@ func away_left() -> int:
 	if until >= mini(int(state.war.ends),int(state.war.since)+int(RULES.data().take)): return -1
 	return maxi(0,until-now())
 
+## What the original HUD button and time bar show ({} = nothing): the hour of
+## declarations for a player with a part in it, and the siege.
+func bar_status() -> Dictionary:
+	var at: int = now()
+	if not running():
+		if RULES.phase(at) != "prepare" or not has_clan() or RULES.data().is_empty(): return {}
+		return {"war":false,"left":RULES.start_of(at)-at}
+	if RULES.data().is_empty(): return {}
+	var rules: Dictionary = RULES.data()
+	var shown: Dictionary = status()
+	if shown.crown:
+		return {"war":true,"left":shown.left,"hold":shown.left,"percent":100.0*shown.left/int(rules.seconds),
+			"words":RULES.text("UITextData_Korean",19243,"{0}의 면류관을 빼앗아야 합니다!",[rules.name])}
+	return {"war":true,"left":shown.left,"hold":shown.hold,"percent":100.0*shown.hold/int(rules.take if state.war.taken else rules.keep),
+		"words":"%s %s %s" % [shown.holder,rules.name,RULES.text("UITextData_Korean",19483,"점령 중")]}
+
+func _screen() -> Object:
+	var hud: Variant = world().get("hud") if world() != null else null
+	var controller: Variant = hud.get("original_main_ui_controller") if hud is Node else null
+	return controller if is_instance_valid(controller) and controller.has_method("refresh_siege") else null
+
 ## The words of the status strip ({} = no siege runs).
 func hud_status() -> Dictionary:
 	if not running() or RULES.data().is_empty(): return {}
@@ -732,6 +754,10 @@ func crown_here() -> bool:
 func _show_strip() -> void:
 	if world() == null: return
 	var now_shown: Dictionary = hud_status()
+	var bosses: Variant = world().field_population.get("boss_hud") if is_instance_valid(world().get("field_population")) else null
+	var boss: Control = bosses.panel if is_instance_valid(bosses) else null
+	var screen_ui: Object = _screen()
+	var bar: bool = screen_ui != null and screen_ui.refresh_siege(bar_status(),STRIP.room(world().get("hud")))
 	if not is_instance_valid(_strip):
 		var hud: Variant = world().get("hud")
 		if now_shown.is_empty() or not hud is Node: return
@@ -741,10 +767,20 @@ func _show_strip() -> void:
 		if screen is Control: _strip.theme = screen.theme
 		_strip.second.connect(_show_strip)
 		hud.add_child(_strip)
-	var bosses: Variant = world().field_population.get("boss_hud") if is_instance_valid(world().get("field_population")) else null
-	_strip.show_status(now_shown,int(world().hp) <= 0,bosses.panel if is_instance_valid(bosses) else null)
+	_strip.show_status(now_shown,int(world().hp) <= 0,boss,bar)
 
-## The 공성전 tab of the original map.
+## Everyone the 공성전 tab of the original map marks: [{side, at}] on the siege
+## ground, the player first ("other": the castle's guards).
+func map_dots() -> Array:
+	if not mounted or not is_same(_field,world().field_map): return []
+	var out: Array = [{"side":"ally","at":world().player.global_position}]
+	for actor: Variant in service().actors.values():
+		if is_instance_valid(actor) and not actor.dead and actor.has_meta(SIDE): out.append({"side":"ally" if actor.get_meta(SIDE) == "ally" else "foe","at":actor.global_position})
+	for guard: Variant in guards:
+		if is_instance_valid(guard) and not guard.dead: out.append({"side":"other","at":guard.global_position})
+	return out
+
+## The 공성전 tab of the original map without its own view.
 func map_words() -> String:
 	var at: Dictionary = status()
 	if not at.ok: return "진행 중인 공성전이 없습니다."
