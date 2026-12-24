@@ -461,12 +461,8 @@ func rampage() -> void:
 	check(not world.player.is_stunned() and not world.player.is_held() and not world.player.is_feared() and AURA.blocks_buff_group(world, 4), "no stun, hold or fear")
 	# Nor by the original spells monsters cast, which keep their own timers.
 	var npc: Object = world.patch523_npc_spells
-	var cast: Dictionary = {}
-	for row: Dictionary in load("res://scripts/resources/current523_definition_rows.gd").rows("NpcAttack"):
-		if int(row.IsSpell) != 1 or cast.size() == 3: continue
-		var kind: String = str(npc.status_plan(int(row.SpellID)).get("kind", ""))
-		if kind in ["stun", "hold", "fear"] and not cast.has(kind): cast[kind] = int(row.SpellID)
-	check(cast.size() == 3, "a monster spell of each control: %s" % [cast])
+	var cast: Dictionary = {"stun":366, "hold":6531, "fear":66511} # 거대 여왕 개미, mummy earth bind, 데스 핸드
+	for kind: String in cast: check(npc.status_plan(cast[kind]).get("kind") == kind, "spell %d is a %s" % [cast[kind], kind])
 	target.stun_accuracy = 100000
 	target.magic_accuracy = 100000
 	for kind: String in cast:
