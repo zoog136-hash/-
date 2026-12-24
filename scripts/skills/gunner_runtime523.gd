@@ -14,9 +14,16 @@ extends RefCounted
 ##    1918121, 8 s at 1918041 / 1918071): 523 does not ship the composition node
 ##    these rows belong to; they stand beside its stack buff 83911 (1918031,
 ##    1918061), and the text says a chilled target is likelier.
+##  - 매지컬 샷 and 브레이크 샷: which rows are theirs (gunner_spells523 NODES).
+##    A stage's IgnoreSpecialResistance is taken off the target's resistance.
 ##  - The chill field pulses when it opens and once per interval.
 ##  - TargetLimitCount 0 is the usual 8 targets.
+##  - EraseOnDistance counts 48 px cells, as for the field of static_field523.
+## Not built: 빙결 강화 of 데스 스나이핑 (104871), 그레시안 실드 (105611) and
+## 대시(트루퍼), and the charging of 차징 샷 (18004) for 매지컬 샷.
 const SPELLS = preload("res://scripts/skills/gunner_spells523.gd")
+const LEVELS = preload("res://scripts/cards/relic_spell_levels.gd")
+const STACK = preload("res://scripts/loot/current523_native_stack.gd")
 const ZERO_ID := "m523:spell:104521"
 const ENHANCE_POLICY := "source_equipment_buff_"
 const SLOW := "skill:gunner523"
@@ -36,11 +43,8 @@ const ZERO_BUFF := 83921
 const FROZEN_INVOKE := 18961
 const SCALE_INVOKE := 18991
 const STACK_INVOKE := 18891
-const HARM := 67461
-const BARRIER := 67471
 const COUNTER := 67721
 const COUNTER_TITAN := 54373
-const COUNTER_CHANCE := 105201
 const COUNTER_EFFECT := 67681
 const RAPID_SHOT := 17324
 ## Default order when no bullet is chosen: the first learned one the target can take.
@@ -80,8 +84,8 @@ func _owned(spell: int) -> bool:
 func _zero_switch() -> bool:
 	return owner_ref != null and bool(service.toggles.get(ZERO_ID, false))
 
-## 앱솔루트 제로 is ON (also for the skills it strengthens: 데스 스나이핑 104871,
-## 그레시안 실드 105611).
+## 앱솔루트 제로 is ON. 데스 스나이핑, 그레시안 실드 and 대시(트루퍼), which it
+## strengthens too, do not ask yet.
 func absolute_zero_on() -> bool:
 	return _zero_switch() and _owned(SPELLS.ZERO)
 
@@ -151,39 +155,59 @@ func _switch_zero(skill: Dictionary) -> bool:
 		if not problem.is_empty():
 			service.world.hud.show_message(problem)
 			return false
+		if not service.original_procs._pay(str(skill.id), _zero_items()):
+			service.world.hud.show_message(_unpaid())
+			return false
 		service.toggles[str(skill.id)] = true
 		_upkeep = 0.0
-		_pay_zero()
 	else: service.toggles[str(skill.id)] = false
 	service.world.hud.show_message(str(skill.name) + (" ON" if on else " OFF"))
 	service.world._update_hud()
 	service.world._request_deferred_save()
 	return true
 
-## 100 정제석 each second while ON; OFF when they run out (RefreshToggleOffOnRemove).
-func _pay_zero() -> void:
+## 100 정제석 each second while ON; OFF when they cannot be paid
+## (RefreshToggleOffOnRemove). False: a save in progress, asked again next tick.
+func _pay_zero() -> bool:
 	var id: String = SPELLS.skill_id(SPELLS.ZERO)
-	if service.original_procs._pay(id, _zero_items()): return
-	var problem: String = service.cost_reason({"id":id, "items":_zero_items()})
-	if problem.is_empty(): return # a save in progress refuses: asked again next second
+	if service.original_procs._pay(id, _zero_items()): return true
+	if STACK.busy or STACK.save_paused(): return false
 	service.toggles[id] = false
-	service.world.hud.show_message("앱솔루트 제로 OFF · " + problem)
+	service.world.hud.show_message("앱솔루트 제로 OFF · " + _unpaid())
 	service.world._update_hud()
+	return true
+
+## Why the 정제석 were not taken: too few, or they are held (a lock, a save).
+func _unpaid() -> String:
+	var plan: Dictionary = service.material_plan({"id":SPELLS.skill_id(SPELLS.ZERO), "items":_zero_items()})
+	if not str(plan.reason).is_empty(): return str(plan.reason)
+	if plan.spent.keys().any(func(key: String) -> bool: return service.world._item_locked(key)): return "잠긴 정제석은 사용할 수 없습니다"
+	return "지금은 정제석을 사용할 수 없습니다"
 
 # ------------------------------------------------------------- chances
 
+## Enhancement stage of a skill: its card's stage and the worn relic's raise,
+## as relic_spell_levels.project reads them for the other skills.
+func stage(spell: int) -> int:
+	var card: int = int(SPELLS.SPELLS[spell][1])
+	return int(LEVELS.level_for(service.world, int(SPELLS.SOURCE.row("BuffCard", card).get("GradeID", 0)), LEVELS.skill_card_level(service.world, card)).effective_level)
+
+func _ready_to_fire() -> bool:
+	var record: Dictionary = service.catalog.by_id.get(service.catalog.source523.record_for_spell(SPELLS.READY), {})
+	return not record.is_empty() and service.catalog.owned(record)
+
 ## The existing success formula of original rows (see the header), 0..1.
-func row_chance(spell: int, target: TwilightMonster) -> float:
+func row_chance(spell: int, target: TwilightMonster, at_stage: int = 0, ready: bool = false) -> float:
 	var world: Node = service.world
 	var policy: Dictionary = world.PATCH523_ENHANCE.policy()
-	var raw: float = float(SPELLS.number(spell, "SpellHitProbabilityBase"))
-	if SPELLS.number(spell, "SpellHitProbabilityByLevel") == 1:
+	var raw: float = float(SPELLS.success(spell, "base", at_stage, ready))
+	if SPELLS.success(spell, "by_level", at_stage, ready) == 1:
 		raw += float(int(world.level) - target.monster_level) * float(policy.get(ENHANCE_POLICY + "level_step_raw", 0))
 	else:
 		var resistance: float = float(world.card_collections.magic_resistance_after_pierce(maxi(0, target.magic_resistance + int(service.status.modifier(target, "mr")))))
-		raw -= resistance * float(SPELLS.number(spell, "SpellHitProbabilityMultiplier")) * float(policy.get(ENHANCE_POLICY + "mr_coefficient_unit_raw", 0))
-	var most: int = SPELLS.number(spell, "SpellHitProbabilityMax")
-	return clampf(raw, float(SPELLS.number(spell, "SpellHitProbabilityMin")), float(most) if most > 0 else 1000000.0) / 1000000.0
+		raw -= resistance * float(SPELLS.success(spell, "mr", at_stage, ready)) * float(policy.get(ENHANCE_POLICY + "mr_coefficient_unit_raw", 0))
+	var most: int = SPELLS.success(spell, "max", at_stage, ready)
+	return clampf(raw, float(SPELLS.success(spell, "min", at_stage, ready)), float(most) if most > 0 else 1000000.0) / 1000000.0
 
 func _ice_lands(chance: float, target: TwilightMonster) -> bool:
 	var skill: Dictionary = {"id":SPELLS.skill_id(SPELLS.ZERO), "status":"ice", "status_chance":chance}
@@ -252,13 +276,19 @@ func _magic_shot(skill: Dictionary, target: TwilightMonster) -> void:
 	if not is_instance_valid(target) or target.dead: return
 	var applied: bool = false
 	if bullet == SPELLS.CANCEL:
-		applied = service.world.rng.randf() < row_chance(spell, target)
+		applied = service.world.rng.randf() < row_chance(bullet, target, stage(bullet))
 		if applied: _remove_buffs(target, func(row: Dictionary) -> bool: return bool(row.get("IsGood", false)) and not bool(row.get("IsImmuneToCancellation", false)))
 	else:
 		var debuff: Dictionary = {}
 		var buff: int = SPELLS.number(spell, "BuffClassID")
 		if bullet == SPELLS.HORROR: debuff = {"source_ranged_taken_pct":SPELLS.number(buff, "AttackedRangeDamageScale", true) / 10000.0}
-		applied = service.status.apply({"id":str(series.id), "status":STATUS[bullet], "status_chance":row_chance(spell, target), "debuff":debuff,
+		var at_stage: int = stage(bullet)
+		var chance: float = row_chance(bullet, target, at_stage)
+		# status.apply multiplies by (100 - resistance): give back what is ignored.
+		var resistance: float = clampf(service.status.effective_resistance(target, STATUS[bullet]), 0.0, 100.0)
+		var ignored: float = minf(resistance, SPELLS.success(bullet, "ignore", at_stage) / 10000.0)
+		if ignored > 0.0 and resistance < 100.0: chance *= (100.0 - resistance + ignored) / (100.0 - resistance)
+		applied = service.status.apply({"id":str(series.id), "status":STATUS[bullet], "status_chance":chance, "debuff":debuff,
 			"duration_bounds":[SPELLS.number(spell, "SpellDebuffMinDuration"), SPELLS.number(spell, "SpellDebuffMaxDuration")]}, target, service.world)
 		if applied and bullet == SPELLS.HORROR:
 			var entry: Dictionary = _enemy(target)
@@ -269,19 +299,21 @@ func _magic_shot(skill: Dictionary, target: TwilightMonster) -> void:
 
 func _break_shot(skill: Dictionary, target: TwilightMonster) -> void:
 	service._emit_verified_source_effect(skill, "impact", target.combat_hit_position())
-	var applied: bool = _break(target, HARM, HARM, SPELLS.numbers(HARM, "SpellBuffGroup"), SPELLS.numbers(HARM, "CancelGroupExceptBuffClassID"))
-	if _owned(SPELLS.BREAK_BARRIER): applied = _break(target, BARRIER, BARRIER, SPELLS.numbers(BARRIER, "SpellBuffGroup"), []) or applied
+	var ready: bool = _ready_to_fire()
+	var applied: bool = _break(target, SPELLS.HARM, SPELLS.BREAK, SPELLS.HARM, SPELLS.numbers(SPELLS.HARM, "SpellBuffGroup"), SPELLS.numbers(SPELLS.HARM, "CancelGroupExceptBuffClassID"), ready)
+	if _owned(SPELLS.BREAK_BARRIER): applied = _break(target, SPELLS.BARRIER, SPELLS.BREAK_BARRIER, SPELLS.BARRIER, SPELLS.numbers(SPELLS.BARRIER, "SpellBuffGroup"), [], ready) or applied
 	if _owned(SPELLS.BREAK_COUNTER):
-		applied = _break(target, COUNTER_CHANCE, COUNTER_EFFECT, SPELLS.numbers(COUNTER, "SpellBuffGroup") + SPELLS.numbers(COUNTER_TITAN, "SpellBuffGroup"), []) or applied
+		applied = _break(target, SPELLS.COUNTER, SPELLS.BREAK_COUNTER, COUNTER_EFFECT, SPELLS.numbers(COUNTER, "SpellBuffGroup") + SPELLS.numbers(COUNTER_TITAN, "SpellBuffGroup"), [], ready) or applied
 	service.log_skill_effect(skill, target, applied)
 
 ## Removes the target's buffs of these BuffGroups and keeps new ones off for
-## the row's time.
-func _break(target: TwilightMonster, chance: int, effect: int, groups: Array, kept: Array) -> bool:
-	if service.world.rng.randf() >= row_chance(chance, target): return false
+## the row's time at the stage of `skill`.
+func _break(target: TwilightMonster, node: int, skill: int, effect: int, groups: Array, kept: Array, ready: bool) -> bool:
+	var at_stage: int = stage(skill)
+	if service.world.rng.randf() >= row_chance(node, target, at_stage, ready): return false
 	_remove_buffs(target, func(row: Dictionary) -> bool: return groups.has(int(row.get("BuffGroupID", 0))) and not kept.has(int(row.get("ID", 0))))
 	var entry: Dictionary = _enemy(target)
-	for group: int in groups: entry.blocked[group] = {"left":float(SPELLS.number(effect, "SpellBuffDuration")), "kept":kept}
+	for group: int in groups: entry.blocked[group] = {"left":float(SPELLS.success(node, "time", at_stage, ready)), "kept":kept}
 	_show(effect, "success", target.combat_hit_position())
 	return true
 
@@ -337,13 +369,13 @@ func stack_frost(target: TwilightMonster, base: float) -> bool:
 	if limit <= 0: return false
 	var entry: Dictionary = _enemy(target)
 	entry.stacks = mini(limit, int(entry.stacks) + 1)
-	entry.stack_left = STACK_SECONDS
+	entry.stack_left = STACK_SECONDS * _boss_time(target)
 	if int(entry.stacks) >= limit: _freeze(entry, target)
 	_refresh_speed(entry)
 	return true
 
 func _freeze(entry: Dictionary, target: TwilightMonster) -> void:
-	if target.status_immunities.has("stun") or not _ice_lands(row_chance(FREEZE, target), target): return
+	if not service.status.can_affect({"status":"stun"}, target) or not _ice_lands(row_chance(FREEZE, target), target): return
 	entry.frozen = service.world.rng.randf_range(SPELLS.number(FREEZE, "SpellDebuffMinDuration"), SPELLS.number(FREEZE, "SpellDebuffMaxDuration")) * _boss_time(target)
 	entry.stacks = 0
 	entry.stack_left = 0.0
@@ -354,7 +386,7 @@ func _freeze(entry: Dictionary, target: TwilightMonster) -> void:
 ## evaded or countered.
 func _thaw(target: TwilightMonster) -> void:
 	var row: Dictionary = SPELLS.SOURCE.row("SpellClass", BURST)
-	if row.is_empty() or service.world.player.global_position.distance_to(target.global_position) > float(row.CastRange) * AREA_CELL: return
+	if row.is_empty() or service.world.player.global_position.distance_to(target.global_position) > float(row.CastRange) * SPELLS.CELL: return
 	_show(BURST, "impact", target.combat_hit_position())
 	service.proc_depth += 1
 	_burst = true
@@ -362,7 +394,8 @@ func _thaw(target: TwilightMonster) -> void:
 	_burst = false
 	service.proc_depth -= 1
 
-## The strongest slow of the entry's effects counts, as between other slows.
+## The strongest slow of the entry's effects counts, as between other slows; an
+## enemy immune to slows keeps its speed.
 func _refresh_speed(entry: Dictionary) -> void:
 	var move: float = 0.0
 	var attack: float = 0.0
@@ -374,6 +407,10 @@ func _refresh_speed(entry: Dictionary) -> void:
 		move = maxf(move, float(stack.get("MoveSpeedPercentDecrease", [0])[0]) / 1000000.0)
 		attack = maxf(attack, float(stack.get("AttackSpeedPercentDecrease", [0])[0]) / 1000000.0)
 	if float(entry.fear) > 0.0: move = maxf(move, SPELLS.number(SPELLS.number(SPELLS.BULLETS[SPELLS.HORROR][1], "BuffClassID"), "MoveSpeedDecrease", true) / 1000000.0)
+	var target: Variant = entry.target.get_ref()
+	if is_instance_valid(target) and target.status_immunities.has("slow"):
+		move = 0.0
+		attack = 0.0
 	entry.attack_slow = attack
 	_set_move(entry, move)
 
@@ -409,7 +446,7 @@ func tick(delta: float) -> void:
 			# IsDecreaseStackOnTimeEnd: one stack less, for its time again.
 			if float(entry.stack_left) <= 0.0:
 				entry.stacks = int(entry.stacks) - 1
-				entry.stack_left = STACK_SECONDS
+				entry.stack_left = STACK_SECONDS * _boss_time(target)
 				changed = true
 		for group: int in entry.blocked.keys():
 			entry.blocked[group].left = float(entry.blocked[group].left) - delta
@@ -426,8 +463,7 @@ func _tick_zero(delta: float) -> void:
 	if service.world.hp <= 0 or not _owned(SPELLS.ZERO): return
 	_upkeep += delta
 	if _upkeep < 1.0: return
-	_upkeep = fmod(_upkeep, 1.0)
-	_pay_zero()
+	_upkeep = fmod(_upkeep, 1.0) if _pay_zero() else 1.0
 
 func _tick_fields(delta: float) -> void:
 	var world: Node = service.world

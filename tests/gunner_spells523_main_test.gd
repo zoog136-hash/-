@@ -38,8 +38,11 @@ func cases() -> void:
 	bullets()
 	bullet_choice()
 	breaks()
+	stages()
 	absolute_zero()
+	cold_limits()
 	zero_upkeep()
+	zero_needs_payment()
 	clear_shot()
 	entry_points()
 	survives_a_save()
@@ -93,19 +96,43 @@ func records() -> void:
 func original_values() -> void:
 	for expected: Array in [[17964, "SpellDamageBase", 150], [17964, "SpellDamageDiceNumber", 20], [17964, "SpellDamageDiceSpotCount", 10], [17964, "SpellWeaponBasedDamage", 1], [17964, "SpellAttackType", 2],
 			[104561, "SpellDebuffMinDuration", 2], [104561, "SpellHitProbabilityBase", 1000000], [104561, "NextSpellDelay", 400], [104551, "SpellPlateInterval", 1000], [104551, "SpellPlateDuration", 3500],
-			[104681, "SpellHitProbabilityBase", 300000], [104681, "SpellHitProbabilityMin", 250000], [104681, "SpellHitProbabilityMax", 800000], [104681, "SpellDebuffMinDuration", 3], [104681, "SpellDebuffMaxDuration", 5],
-			[104691, "SpellHitProbabilityBase", 400000], [104691, "SpellHitProbabilityMax", 700000], [104691, "SpellDebuffMinDuration", 2], [104691, "SpellDebuffMaxDuration", 3],
-			[104701, "SpellHitProbabilityBase", 600000], [104701, "SpellHitProbabilityMax", 700000], [104701, "SpellDebuffMinDuration", 2], [104701, "SpellDebuffMaxDuration", 5],
-			[104711, "SpellHitProbabilityBase", 200000], [104711, "SpellHitProbabilityMin", 200000], [104711, "SpellHitProbabilityMax", 500000],
-			[67461, "SpellHitProbabilityBase", 500000], [67461, "SpellHitProbabilityMin", 350000], [67461, "SpellBuffDuration", 5], [67471, "SpellHitProbabilityBase", 500000], [67471, "SpellBuffDuration", 5],
-			[105201, "SpellHitProbabilityBase", 500000], [67681, "SpellBuffDuration", 5], [104771, "SpellDebuffMinDuration", 2], [104771, "SpellDebuffMaxDuration", 3],
+			[104681, "SpellDebuffMinDuration", 3], [104681, "SpellDebuffMaxDuration", 5],
+			[104691, "SpellDebuffMinDuration", 2], [104691, "SpellDebuffMaxDuration", 3],
+			[104701, "SpellDebuffMinDuration", 2], [104701, "SpellDebuffMaxDuration", 5],
+			[104771, "SpellDebuffMinDuration", 2], [104771, "SpellDebuffMaxDuration", 3],
 			[104781, "SpellDamageBase", 200], [104781, "SpellDamageDiceNumber", 20], [104781, "SpellDamageDiceSpotCount", 20]]:
 		check(read_value(expected[0], expected[1]) == expected[2] and GUNNER.number(expected[0], expected[1]) == expected[2], "%d %s = %d" % expected)
+	node_rows()
 	var steps: Array = GUNNER.stacks(83911)
 	check(steps.map(func(step: Dictionary) -> int: return int(step.MoveSpeedPercentDecrease[0])) == [150000, 300000, 450000, 600000, 600000] and steps.map(func(step: Dictionary) -> int: return int(step.AttackSpeedPercentDecrease[0])) == [100000, 200000, 300000, 400000, 400000], "five 빙결 stacks")
 	check(int(GUNNER.number(83921, "InvokeOption@18891", true)) == 100000 and int(GUNNER.number(83921, "SpellMaterialAmount", true)) == 100 and int(GUNNER.number(83921, "ElementalDamage@2", true)) == 10, "앱솔루트 제로 buff rows")
 	for bonus: Array in [[1918101, 750000], [1918121, 1000000], [1918041, 8], [1918031, 83911]]: check(int(SOURCE.row("Bonus", bonus[0]).Value) == bonus[1], "Bonus %d = %d" % bonus)
 	for reload: Array in [[17424, 5000.0], [104641, 8000.0], [104651, 8000.0], [104661, 8000.0], [104671, 8000.0]]: check(GUNNER._reload(reload[0]) == reload[1], "%d reloads in %d ms" % reload)
+
+## The success rows no *Bonus table links (추정, gunner_spells523 NODES): each
+## is of the type it is read as, linked by nothing, and has these values.
+func node_rows() -> void:
+	var linked: Dictionary = {}
+	for table: String in ["SpellBonus", "BuffBonus", "BuffStackBonus"]:
+		for link: Dictionary in SOURCE.rows(table): linked[int(link.BonusID)] = true
+	for nodes: Dictionary in [GUNNER.NODES, GUNNER.READY_NODES]:
+		for spell: int in nodes:
+			for field: String in nodes[spell]:
+				var types: Array = ["SpellBuffDuration", "SpellDebuffMinDuration"] if field == "time" else [GUNNER.NODE_TYPES[field]]
+				for bonus: int in (nodes[spell][field] if nodes[spell][field] is Array else [nodes[spell][field]]):
+					if bonus == 0: continue
+					check(not linked.has(bonus) and types.has(SOURCE.row("BonusType", int(SOURCE.row("Bonus", bonus).BonusTypeID)).Name), "Bonus %d is an unlinked %s of %d" % [bonus, types, spell])
+	for expected: Array in [[GUNNER.GRAB, false, [350000, 275000, 700000, 5, 0], [350000, 380000, 400000, 430000, 460000]], [GUNNER.HORROR, false, [400000, 0, 700000, 5, 1], [400000]],
+			[GUNNER.STUN, false, [650000, 200000, 700000, 3, 1], [650000, 660000, 680000, 700000, 720000]], [GUNNER.CANCEL, false, [300000, 200000, 700000, 5, 0], [300000]],
+			[GUNNER.HARM, false, [400000, 350000, 990000, 5, 0], [400000, 410000, 420000, 430000, 440000]], [GUNNER.HARM, true, [500000, 350000, 990000, 5, 0], [500000, 510000, 520000, 530000, 540000]],
+			[GUNNER.BARRIER, false, [500000, 0, 990000, 1, 1], [500000]], [GUNNER.BARRIER, true, [700000, 0, 990000, 1, 1], [700000]],
+			[GUNNER.COUNTER, false, [500000, 0, 990000, 3, 1], [500000, 510000, 520000, 530000, 540000]], [GUNNER.COUNTER, true, [700000, 0, 990000, 3, 1], [700000, 710000, 720000, 730000, 740000]]]:
+		var got: Array = ["base", "min", "max", "mr", "by_level"].map(func(field: String) -> int: return GUNNER.success(expected[0], field, 0, expected[1]))
+		check(got == expected[2] and range(expected[3].size()).map(func(at: int) -> int: return GUNNER.success(expected[0], "base", at, expected[1])) == expected[3], "%d chance rows, 레디 투 파이어 %s: %s" % [expected[0], expected[1], got])
+	for spell: int in [GUNNER.HARM, GUNNER.COUNTER]:
+		for ready: bool in [false, true]: check(range(5).map(func(at: int) -> int: return GUNNER.success(spell, "time", at, ready)) == [5, 6, 7, 8, 9], "%d lasts 5~9 s" % spell)
+	# The success-test rows of the same bullets.
+	check(read_value(105761, "SpellHitProbabilityBase") == GUNNER.success(GUNNER.GRAB, "base", 4) and read_value(105771, "SpellHitProbabilityBase") == GUNNER.success(GUNNER.CANCEL, "base") and read_value(105781, "SpellHitProbabilityBase") == GUNNER.success(GUNNER.HORROR, "base") and read_value(105791, "SpellHitProbabilityBase") == GUNNER.success(GUNNER.STUN, "base", 4), "as the rows 105761~105791")
 
 func _book_spec(item: int) -> Dictionary:
 	return STACK.profile(CASH.native_record(world, item)).get("spec", {})
@@ -230,7 +257,7 @@ func calm_keep_fields(target: TwilightMonster) -> void:
 
 func bullets() -> void:
 	var cases: Array = [
-		[GUNNER.GRAB, "hold", 0.30, 3.0, 5.0], [GUNNER.HORROR, "fear", 0.40, 2.0, 3.0], [GUNNER.STUN, "stun", 0.60, 2.0, 5.0]]
+		[GUNNER.GRAB, "hold", 0.35, 3.0, 5.0], [GUNNER.HORROR, "fear", 0.40, 2.0, 3.0], [GUNNER.STUN, "stun", 0.65, 2.0, 5.0]]
 	for entry: Array in cases:
 		know([GUNNER.MAGIC, entry[0]])
 		var target: TwilightMonster = spawn(Vector2(150, 0))
@@ -260,15 +287,15 @@ func bullets() -> void:
 	check(skills.received_damage(1000, feared, "ranged") == 1150 and skills.received_damage(1000, feared, "melee") == 1000 and skills.received_damage(1000, feared, "magic") == 1000, "+15% ranged damage only")
 	skills.tick(3.1)
 	check(is_equal_approx(feared.source_523_speed_factor(), 1.0) and skills.received_damage(1000, feared, "ranged") == 1000, "over with the fear")
-	# MR of the target lowers 그랩, its floor is 25 %; levels do not.
+	# MR of the target lowers 그랩, its floor is 27.5 %; levels do not.
 	know([GUNNER.MAGIC, GUNNER.GRAB])
 	var warded: TwilightMonster = spawn(Vector2(150, 0))
 	warded.magic_resistance = 60
-	check(is_equal_approx(gunner.row_chance(104681, warded), 0.27), "60 MR: %s" % gunner.row_chance(104681, warded))
+	check(is_equal_approx(gunner.row_chance(GUNNER.GRAB, warded), 0.32), "60 MR: %s" % gunner.row_chance(GUNNER.GRAB, warded))
 	warded.magic_resistance = 500
-	check(is_equal_approx(gunner.row_chance(104681, warded), 0.25), "never below its minimum")
+	check(is_equal_approx(gunner.row_chance(GUNNER.GRAB, warded), 0.275), "never below its minimum")
 	warded.monster_level = 70
-	check(is_equal_approx(gunner.row_chance(104701, warded), 0.70) and is_equal_approx(gunner.row_chance(104691, warded), 0.50), "스턴 and 호러 by level, up to their maximum: %s %s" % [gunner.row_chance(104701, warded), gunner.row_chance(104691, warded)])
+	check(is_equal_approx(gunner.row_chance(GUNNER.STUN, warded), 0.70) and is_equal_approx(gunner.row_chance(GUNNER.HORROR, warded), 0.50), "스턴 and 호러 by level, up to their maximum: %s %s" % [gunner.row_chance(GUNNER.STUN, warded), gunner.row_chance(GUNNER.HORROR, warded)])
 	# 캔슬레이션 takes good, cancellable buffs only.
 	know([GUNNER.MAGIC, GUNNER.CANCEL])
 	var target: TwilightMonster = spawn(Vector2(150, 0))
@@ -286,7 +313,7 @@ func bullets() -> void:
 		if left != [int(kept.ID), int(bad.ID)]:
 			check(false, "캔슬레이션 left %s" % [left])
 			break
-	about(removed, 1500, 0.20, "매지컬 샷 캔슬레이션")
+	about(removed, 1500, 0.30, "매지컬 샷 캔슬레이션")
 
 func _some_buff(good: bool, immune: bool) -> Dictionary:
 	for row: Dictionary in SOURCE.rows("BuffClass"):
@@ -323,8 +350,12 @@ func breaks() -> void:
 	var rows: Dictionary = {}
 	for buff: int in [HARM_BUFF, ANCIENT_HARM, BARRIER_BUFF, COUNTER_BUFF]: rows[buff] = SOURCE.row("BuffClass", buff)
 	var all: Array = [rows[HARM_BUFF], rows[BARRIER_BUFF], rows[COUNTER_BUFF]]
-	for entry: Array in [[[GUNNER.BREAK], [true, false, false]], [[GUNNER.BREAK, GUNNER.BREAK_BARRIER], [true, true, false]], [[GUNNER.BREAK, GUNNER.BREAK_BARRIER, GUNNER.BREAK_COUNTER], [true, true, true]]]:
-		know(entry[0])
+	var fire: String = catalog.source523.record_for_spell(GUNNER.READY)
+	check(catalog.by_id.has(fire) and str(catalog.by_id[fire].name) == "레디 투 파이어", "59924 is 레디 투 파이어")
+	for entry: Array in [[[GUNNER.BREAK], [0.4, 0.0, 0.0]], [[GUNNER.BREAK, GUNNER.BREAK_BARRIER], [0.4, 0.5, 0.0]], [[GUNNER.BREAK, GUNNER.BREAK_BARRIER, GUNNER.BREAK_COUNTER], [0.4, 0.5, 0.5]],
+			[[GUNNER.BREAK, GUNNER.BREAK_BARRIER, GUNNER.BREAK_COUNTER, GUNNER.READY], [0.5, 0.7, 0.7]]]:
+		know(entry[0].filter(func(spell: int) -> bool: return spell != GUNNER.READY))
+		if entry[0].has(GUNNER.READY): catalog.learned[fire] = 1
 		var target: TwilightMonster = spawn(Vector2(150, 0))
 		target.monster_level = 90
 		target.magic_resistance = 0
@@ -338,7 +369,7 @@ func breaks() -> void:
 			for index: int in 3: gone[index] += int(not held.has(int(all[index].ID)))
 			if target.hp != before: check(false, "브레이크 샷 deals no damage")
 		for index: int in 3:
-			if entry[1][index]: about(gone[index], 1000, 0.5, "브레이크 %s of %s" % [["이뮨 투 함", "앱솔루트 배리어", "카운터"][index], entry[0]])
+			if entry[1][index] > 0.0: about(gone[index], 1000, entry[1][index], "브레이크 %s of %s" % [["이뮨 투 함", "앱솔루트 배리어", "카운터"][index], entry[0]])
 			else: check(gone[index] == 0, "%s keeps the %s buff" % [entry[0], ["이뮨 투 함", "앱솔루트 배리어", "카운터"][index]])
 	know([GUNNER.BREAK])
 	var preview = world.player.original_source_preview
@@ -354,6 +385,75 @@ func breaks() -> void:
 	check(gunner.blocks_buff(target, rows[HARM_BUFF]), "for 5 s")
 	skills.tick(0.2)
 	check(not gunner.blocks_buff(target, rows[HARM_BUFF]), "then again")
+
+## The enhancement stage of a skill's card picks its own row of chance and time.
+func stages() -> void:
+	know([GUNNER.MAGIC, GUNNER.GRAB, GUNNER.STUN, GUNNER.BREAK])
+	var cards: Dictionary = world.skill_cards523.state.cards
+	var before: Dictionary = cards.duplicate(true)
+	var target: TwilightMonster = spawn(Vector2(150, 0))
+	target.monster_level = 90
+	target.magic_resistance = 0
+	check([GUNNER.GRAB, GUNNER.STUN, GUNNER.BREAK].all(func(spell: int) -> bool: return gunner.stage(spell) == 0), "stage 0 without an enhanced card")
+	for spell: int in [GUNNER.GRAB, GUNNER.STUN, GUNNER.BREAK]: cards[str(GUNNER.SPELLS[spell][1])] = {"level":3, "exp":0}
+	check(gunner.stage(GUNNER.GRAB) == 3 and is_equal_approx(gunner.row_chance(GUNNER.GRAB, target, 3), 0.43), "그랩 at stage 3: %d" % gunner.stage(GUNNER.GRAB))
+	world._cast_job_skill(id(GUNNER.STUN), true)
+	# 70 % at stage 3, and 6 of the target's 40 resistance are ignored.
+	target.stun_resistance = 40
+	var landed: int = 0
+	for i: int in 2000:
+		calm(target)
+		land(GUNNER.MAGIC, target)
+		landed += int(target.stun_remaining > 0.0)
+	about(landed, 2000, 0.70 * 0.66, "스턴 at stage 3 against 40 resistance")
+	target.stun_resistance = 0
+	for i: int in 200:
+		gunner.clear()
+		land(GUNNER.BREAK, target)
+		if not gunner.enemies.is_empty(): break
+	skills.tick(7.9)
+	check(gunner.blocks_buff(target, SOURCE.row("BuffClass", HARM_BUFF)), "브레이크 샷 holds 8 s at stage 3")
+	skills.tick(0.2)
+	check(not gunner.blocks_buff(target, SOURCE.row("BuffClass", HARM_BUFF)), "and no longer")
+	skills.toggles.clear()
+	world.skill_cards523.state.cards = before
+
+## Bosses, immunities and the reach of the burst.
+func cold_limits() -> void:
+	know([GUNNER.ZERO, GUNNER.ICE])
+	var boss: TwilightMonster = spawn(Vector2(150, 0))
+	boss.monster_level = 90
+	boss.is_boss = true
+	for i: int in 200:
+		if gunner.stack_frost(boss, 1.0) and gunner.frost_stacks(boss) == 2: break
+	check(gunner.frost_stacks(boss) == 2, "two stacks on a boss")
+	var time: float = 8.0 * float(skills.status.rules.boss_duration_factor)
+	var ends: Array = []
+	for i: int in 100:
+		skills.tick(0.1)
+		if gunner.frost_stacks(boss) < 2 - ends.size(): ends.append((i + 1) * 0.1)
+	evidence["boss stacks end at"] = ends
+	check(time < 8.0 and ends.size() == 2 and absf(ends[0] - time) < 0.15 and absf(ends[1] - 2.0 * time) < 0.25 and is_equal_approx(boss.source_523_speed_factor(), 1.0), "a boss's stacks last %.1f s each: %s" % [time, ends])
+	var target: TwilightMonster = spawn(Vector2(150, 0))
+	target.monster_level = 90
+	target.status_immunities = ["slow"]
+	check(gunner.chill(target) and gunner.stack_frost(target, 1.0) and is_equal_approx(target.source_523_speed_factor(), 1.0), "a slow-immune enemy keeps its speed")
+	target.attack_cooldown = 1.0
+	skills.tick(0.5)
+	check(is_equal_approx(target.attack_cooldown, 1.0), "and its attacks")
+	calm(target)
+	target.status_immunities = []
+	target.stun_resistance = 100
+	for i: int in 20: gunner.stack_frost(target, 1.0)
+	check(gunner.frost_stacks(target) == 5 and not gunner.is_frozen(target) and not target.is_stunned(), "100 stun resistance is never frozen")
+	target.stun_resistance = 0
+	# 104781 CastRange 15 = 480 px.
+	for reach: Array in [[470.0, true], [490.0, false]]:
+		calm(target)
+		target.global_position = world.player.global_position + Vector2(150, 0)
+		gunner._enemy(target).frozen = 0.1
+		target.global_position = world.player.global_position + Vector2(reach[0], 0)
+		check((lost([target], skills.tick.bind(0.2))[0] > 0) == reach[1], "the burst at %d px: %s" % reach)
 
 func absolute_zero() -> void:
 	know([GUNNER.ZERO, GUNNER.ICE])
@@ -445,6 +545,47 @@ func zero_upkeep() -> void:
 	evidence["앱솔루트 제로 정제석 per second"] = counts
 	check(counts[0] == [150, true] and counts[1] == [50, true] and counts[2] == [50, false], "100 each second, OFF when they run out: %s" % [counts])
 	check(str(world.hud.message_label.text).contains("OFF"), "and says so: " + world.hud.message_label.text)
+
+## 정제석 that cannot be taken never keep it ON for free.
+func zero_needs_payment() -> void:
+	know([GUNNER.ZERO])
+	var locks: Dictionary = world.ui_preferences.get("item_locks", {}).duplicate()
+	var instances: Dictionary = world.item_instances.duplicate()
+	var native: Dictionary = CASH.native_record(world, 75204)
+	var granted: Dictionary = STACK.stage_grant(native, 20000, instances, {"kind":"source523_existing_shop_material", "item_class_id":75204, "inventory_key":STONE})
+	if not check(granted.get("ok", false), "an original 정제석 stack: %s" % granted.get("reason", "")): return
+	world.inventory[STONE] = 50
+	world.inventory[native.name] = 20000
+	world.item_instances = granted.item_instances
+	world.mark_ownership_changed()
+	var held: Callable = func() -> int: return int(world.inventory.get(STONE, 0)) + int(world.inventory.get(native.name, 0))
+	check(world._cast_job_skill(id(GUNNER.ZERO), true) and gunner.absolute_zero_on() and held.call() == 19950, "ON with both kinds: %d, %s" % [held.call(), world.hud.message_label.text])
+	for i: int in 3: skills.tick(1.0)
+	check(gunner.absolute_zero_on() and held.call() == 19650, "100 a second from the original stack: %d" % held.call())
+	# The plain ones locked: the payment is refused, so it is not turned ON ...
+	gunner.clear()
+	skills.toggles.clear()
+	world.inventory[STONE] = 50
+	if not world.ui_preferences.has("item_locks"): world.ui_preferences["item_locks"] = {}
+	world.ui_preferences.item_locks[STONE] = true
+	check(not world._cast_job_skill(id(GUNNER.ZERO), true) and not gunner.absolute_zero_on() and held.call() == 19700 and str(world.hud.message_label.text).contains("잠긴"), "not ON when nothing is paid: " + world.hud.message_label.text)
+	# ... and one that was ON goes OFF at the next second.
+	skills.toggles[id(GUNNER.ZERO)] = true
+	skills.tick(1.0)
+	check(not gunner.absolute_zero_on() and held.call() == 19700 and str(world.hud.message_label.text).contains("OFF"), "OFF when nothing is paid: " + world.hud.message_label.text)
+	world.ui_preferences["item_locks"] = locks
+	# A save in progress is asked again at once and paid.
+	skills.toggles[id(GUNNER.ZERO)] = true
+	STACK.busy = true
+	skills.tick(1.0)
+	check(gunner.absolute_zero_on() and held.call() == 19700, "a save in progress only delays it")
+	STACK.busy = false
+	skills.tick(0.01)
+	check(gunner.absolute_zero_on() and held.call() == 19600, "paid right after: %d" % held.call())
+	skills.toggles.clear()
+	world.inventory.erase(native.name)
+	world.item_instances = instances
+	world.mark_ownership_changed()
 
 func clear_shot() -> void:
 	know([GUNNER.CLEAR])

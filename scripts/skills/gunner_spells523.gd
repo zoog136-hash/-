@@ -9,11 +9,15 @@ extends RefCounted
 ##  - 104591 매지컬 샷 fires the bullet of the chosen series
 ##    (GameClassSpellGroupChangeSpell: 104591 -> 104641 / 104651 / 104661 /
 ##    104671). Those rows give cost, range and sprites; their own effect sits
-##    behind a composition node whose rows 523 does not ship, so chance, time
-##    and damage are read from the row 523 keeps of the same bullet (104681 /
-##    104691 / 104701 / 104711, named "마법탄: ..." there).
-##  - 17424 브레이크 샷 runs 67461; 17994 adds 67471, 38071 adds 67721 at the
-##    chance of the kept row 105201.
+##    behind a composition node whose link table 523 does not ship (see NODES
+##    for the chances). Damage, time and debuff are read from the row 523 keeps
+##    of the same bullet (104681 / 104691 / 104701 / 104711, named "마법탄: ..."
+##    there); the unlinked rows of the nodes hold the same values (추정:
+##    40 + 10d10 at 1914191~1914211, 1914401~1914421, 1914571~1914591,
+##    1914751~1914771; seconds at 1914231/41, 1914441/51, 1914611/21).
+##  - 17424 브레이크 샷 only names 105161, behind such a node too. 추정: its
+##    effect is that of the rows named alike, 67461, with 67471 added by 17994
+##    and 67721 by 38071.
 ##  - 17964 아이스 런처 -> 104561 (first chill) -> 104551 (field) -> 105701.
 ##  - 104521 앱솔루트 제로 -> 104611 (ON) -> 104771 (freeze) -> 104781 (burst).
 ## A bullet is reloaded for LoadedSpellBullet.ReloadDelay after a shot and the
@@ -44,6 +48,33 @@ const SPELLS: Dictionary = {
 	ZERO:["zero", 23961, 0, true]}
 ## Series skill -> [the bullet's row, the kept row with its numbers].
 const BULLETS: Dictionary = {GRAB:[104641, 104681], CANCEL:[104671, 104711], HORROR:[104651, 104691], STUN:[104661, 104701]}
+## Success rows of the skills behind a composition node: Bonus rows no *Bonus
+## table links. 추정: paired with the skill by their order and neighbours
+## (1914161~1914791 follow the bullet row 1914151 as 호러, 그랩, 스턴, 캔슬, each
+## with that bullet's BuffClassID; the [Test] rows 105761~105791 carry the same
+## numbers; the 브레이크 샷 rows carry BuffGroup 192 / 202 or BuffClass 69451).
+## "base" and "time" hold one row per enhancement stage (0..4), as the linked
+## rows with MinSpellLevel do. A second set stands for 레디 투 파이어 (59924),
+## the one beside the 700000 rows its own rows 67491 / 59984 have.
+## 브레이크 샷 has two more sets that also spare 73191 / 73201 (250000, 350000
+## with 레디 투 파이어); what chooses between them is not in the tables.
+const HARM := 67461
+const BARRIER := 67471
+const COUNTER := 105201
+const READY := 59924
+const NODES: Dictionary = {
+	HORROR:{"base":[1914171], "max":1914181, "mr":1914161, "by_level":1914261},
+	GRAB:{"base":[1914341, 1914351, 1914361, 1914371, 1914381], "min":1914481, "max":1914391, "mr":1914331},
+	STUN:{"base":[1914511, 1914521, 1914531, 1914541, 1914551], "min":1914661, "max":1914561, "mr":1914501, "by_level":1914641, "ignore":[0, 1914671, 1914681, 1914691, 1914701]},
+	CANCEL:{"base":[1914731], "min":1914791, "max":1914741, "mr":1914721},
+	HARM:{"base":[1924911, 1924891, 1924871, 1924851, 1922471], "min":1922521, "max":1922481, "mr":1922461, "time":[1924901, 1924881, 1924861, 1924841, 1922451]},
+	BARRIER:{"base":[1922571], "max":1922581, "mr":1922561, "by_level":1922621, "time":[1922551]},
+	COUNTER:{"base":[1925851, 1925821, 1925791, 1925761, 1923491], "max":1923501, "mr":1923481, "by_level":1925741, "time":[1925871, 1925841, 1925811, 1925781, 1923531]}}
+const READY_NODES: Dictionary = {
+	HARM:{"base":[1925171, 1925151, 1925131, 1925111, 1925021], "min":1925061, "max":1925031, "mr":1925011, "time":[1925161, 1925141, 1925121, 1925101, 1925001]},
+	BARRIER:{"base":[1924941], "max":1924951, "mr":1924931, "by_level":1924991, "time":[1924921]},
+	COUNTER:{"base":[1925531, 1925501, 1925471, 1925441, 1925351], "max":1925361, "mr":1925341, "by_level":1925401, "time":[1925551, 1925521, 1925491, 1925461, 1925391]}}
+const NODE_TYPES: Dictionary = {"base":"SpellHitProbabilityBase", "min":"SpellHitProbabilityMin", "max":"SpellHitProbabilityMax", "mr":"SpellHitProbabilityMultiplier", "by_level":"SpellHitProbabilityByLevel", "ignore":"IgnoreSpecialResistance"}
 const REQUIRES: Dictionary = {GRAB:MAGIC, CANCEL:MAGIC, HORROR:MAGIC, STUN:MAGIC, BREAK_BARRIER:BREAK, BREAK_COUNTER:BREAK}
 ## Records learned under the former names of the same skills. The old id stays
 ## in the save; the new one is learned with it.
@@ -94,6 +125,16 @@ static func _add(into: Dictionary, bonus_id: int) -> void:
 static func number(id: int, name: String, buff: bool = false) -> int:
 	var found: Array = values(id, buff).get(name, [])
 	return int(found[0]) if not found.is_empty() else 0
+
+## One value of a skill's success rows at an enhancement stage: those of NODES,
+## else of the row itself. 0 = the original has none.
+static func success(id: int, field: String, stage: int = 0, ready: bool = false) -> int:
+	var node: Dictionary = READY_NODES.get(id, {}) if ready else {}
+	if node.is_empty(): node = NODES.get(id, {})
+	if node.is_empty(): return number(id, NODE_TYPES[field])
+	var bonus: Variant = node.get(field, 0)
+	if bonus is Array: bonus = bonus[clampi(stage, 0, bonus.size() - 1)]
+	return int(SOURCE.row("Bonus", int(bonus)).get("Value", 0)) if int(bonus) > 0 else 0
 
 static func numbers(id: int, name: String) -> Array:
 	return values(id).get(name, [])
