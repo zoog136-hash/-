@@ -30,9 +30,9 @@ extends RefCounted
 ## the original one before a link was possible (_own_twins).
 ## PvP rows act only between the player and AI users (world._pvp_stat,
 ## 2026-12-07). Every other type uses the code and the reader the card
-## collections have for it (CARD_CODES). A type without a reader is listed as
-## 미적용: AttackAbleOverWeight (this game never stops an attack for weight)
-## and HitSpecialResistanceScale (levels below 96 have no such row).
+## collections have for it (CARD_CODES), AttackAbleOverWeight the 82% weight
+## rule (weight_penalty523). A type without a reader is listed as 미적용:
+## HitSpecialResistanceScale (levels below 96 have no such row).
 const RETIRED_ITEMS = preload("res://scripts/loot/retired_runtime_items523.gd")
 const PERIOD = preload("res://scripts/loot/item_period_aliases523.gd")
 const Source = preload("res://scripts/collections/item_book523_source.gd")
