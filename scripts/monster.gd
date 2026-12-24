@@ -849,6 +849,7 @@ func _tick_ai(delta: float) -> void:
 	sight_clock = maxf(0.,sight_clock-delta)
 	home_blocked_remaining = maxf(0.,home_blocked_remaining-delta)
 	foe_blocked_remaining = maxf(0.,foe_blocked_remaining-delta)
+	_missing_wait = maxf(0.,_missing_wait-delta)
 	if ai_user_foe != null and _tick_ai_user_foe(delta): return
 	var distance: float = global_position.distance_to(target_player.global_position)
 	var enrage_value: Variant = ai.get("enrage", {})
@@ -1011,7 +1012,10 @@ func _tick_ai_user_foe(delta: float) -> bool:
 	if is_held():
 		velocity = Vector2.ZERO
 		return true
+	route_failed = false # Not a miss left by another walk (a step back, an AI user).
+	_nearest_allowed = not shows_boss_marker()
 	_move_toward(goal,delta)
+	_nearest_allowed = false
 	if not route_failed: return true
 	route_failed = false
 	foe_blocked_remaining = ROUTE_BLOCKED_SECONDS
@@ -1135,22 +1139,43 @@ const LONG_SEARCH_RETRY_SECONDS: float = 2.0
 const LONG_START_SLACK: float = 8.0
 const LONG_GOAL_SLACK: float = 240.0
 const ROUTE_BLOCKED_SECONDS: float = 10.0
+## The same failed search is not repeated for this long unless its goal moved a
+## few cells: a crowd behind a wall spent ~300 ms per second of search on it.
+## The straight line to the goal is still tried every 0.65 s.
+const MISSING_RETRY_SECONDS: float = 3.0
+const MISSING_GOAL_SLACK: float = 72.0
+## An ordinary monster whose bounded search fails walks to the reached cell
+## nearest its goal and searches on from there; it used to stand where it was.
+## Only a cell this many cells nearer counts, so every such walk ends nearer the
+## same goal and in a dead end it stands still instead of pacing to and fro.
+const NEAREST_GAIN_CELLS: int = 3
+const NEAREST_ROUTE = preload("res://scripts/monsters/nearest_route.gd")
 static var _long_search_frame: int = -LONG_SEARCH_STEP_GAP
 var route_failed: bool = false
 var home_blocked_remaining: float = 0.0
 var foe_blocked_remaining: float = 0.0
+var _missing_wait: float = 0.0
+var _missing_goal: Vector2 = Vector2.INF
 var _long_search: Dictionary = {}
 var _long_route: bool = false
+var _nearest_allowed: bool = false
+var _nearest_walk: bool = false
+var _nearest_cells: Array[Vector2i] = []
 
 func _forget_routes() -> void:
 	route_failed = false
 	home_blocked_remaining = 0.0
 	foe_blocked_remaining = 0.0
+	_missing_wait = 0.0
 	_long_search = {}
 	_long_route = false
+	_nearest_walk = false
 
 func _walk_home(delta: float) -> void:
+	route_failed = false # Not a miss left by another walk (a step back, an AI user).
+	_nearest_allowed = not shows_boss_marker()
 	_move_toward(home_position,delta,.8)
+	_nearest_allowed = false
 	if not route_failed: return
 	route_failed = false
 	returning_home = false
@@ -1159,7 +1184,10 @@ func _walk_home(delta: float) -> void:
 ## An ordinary monster keeps waiting for a way to the player, as before; a boss
 ## whose full search found none ends the fight and goes home.
 func _chase_player(delta: float) -> void:
+	route_failed = false # Not a miss left by another walk (a step back, an AI user).
+	_nearest_allowed = not shows_boss_marker()
 	_move_toward(target_player.global_position,delta)
+	_nearest_allowed = false
 	if not route_failed: return
 	route_failed = false
 	if not shows_boss_marker() or world_controller.field_map == null: return
@@ -1177,12 +1205,28 @@ func _on_route_missing(goal: Vector2) -> void:
 	path = PackedVector2Array()
 	path_index = 0
 	_long_route = false
+	_nearest_walk = false
+	if _walk_to_nearest(goal): return
 	var field: Object = world_controller.field_map
 	if shows_boss_marker() and field != null and field.has_method("hunt_path_step"):
 		_long_search = {"from":global_position,"to":goal,"work":{}}
 		repath_cooldown = 0.
 	else:
 		route_failed = true
+		_missing_wait = MISSING_RETRY_SECONDS
+		_missing_goal = goal
+
+func _walk_to_nearest(goal: Vector2) -> bool:
+	var field: Object = world_controller.field_map
+	var cells: Array[Vector2i] = _nearest_cells
+	if not _nearest_allowed or not field is OriginalPlayableField or cells.size() < 2: return false
+	var target: Vector2i = field.world_to_cell(goal)
+	if NEAREST_ROUTE.left(cells[0],target) - NEAREST_ROUTE.left(cells[-1],target) < NEAREST_GAIN_CELLS: return false
+	for cell: Vector2i in cells: path.append(field.cell_to_world(cell))
+	if field.line_clear(global_position,path[1]): path.remove_at(0)
+	_nearest_walk = true
+	_missing_goal = goal
+	return true
 
 func _advance_long_search(goal: Vector2) -> void:
 	var frame: int = Engine.get_physics_frames()
@@ -1220,16 +1264,29 @@ func _move_toward(goal: Vector2, delta: float, speed_ratio: float = 1.) -> void:
 			path_index = 0
 			_long_search = {}
 			_long_route = false
+			_nearest_walk = false
+		elif _nearest_walk and _nearest_allowed and path_index < path.size() and goal.distance_to(_missing_goal) < MISSING_GOAL_SLACK:
+			repath_cooldown = .65+float(get_instance_id()%7)*.015 # Walk it to its end first.
 		elif not _long_search.is_empty():
 			_advance_long_search(goal)
+		elif _missing_wait > 0. and goal.distance_to(_missing_goal) < MISSING_GOAL_SLACK:
+			repath_cooldown = .65+float(get_instance_id()%7)*.015
+			route_failed = true
 		elif _path_budget_open():
 			repath_cooldown = .65+float(get_instance_id()%7)*.015
 			var search_started: int = FRAME_HITCH.now()
 			var field: Object = world_controller.field_map
-			var bounded: bool = field != null and "path_search_limit_override" in field
-			if bounded: field.path_search_limit_override = PATH_SEARCH_NODES
-			var found: PackedVector2Array = world_controller.find_world_path(global_position,goal)
-			if bounded: field.path_search_limit_override = -1
+			var found: PackedVector2Array
+			_nearest_cells.clear()
+			if _nearest_allowed and field is OriginalPlayableField:
+				var search: Dictionary = NEAREST_ROUTE.search(field,global_position,goal,PATH_SEARCH_NODES)
+				found = search.path
+				_nearest_cells = search.nearest
+			else:
+				var bounded: bool = field != null and "path_search_limit_override" in field
+				if bounded: field.path_search_limit_override = PATH_SEARCH_NODES
+				found = world_controller.find_world_path(global_position,goal)
+				if bounded: field.path_search_limit_override = -1
 			_path_budget_spent += FRAME_HITCH.now() - search_started
 			FRAME_HITCH.detail("monster.path", search_started)
 			if found.is_empty():
@@ -1239,12 +1296,17 @@ func _move_toward(goal: Vector2, delta: float, speed_ratio: float = 1.) -> void:
 				path = found
 				path_index = 0
 				_long_route = false
+				_nearest_walk = false
 		else:
 			# This physics step's searches are spent: keep the current path and
 			# search again on the next step (no cooldown, no teleport).
 			FRAME_HITCH.count("monster.path_deferred")
 	while path_index<path.size() and global_position.distance_to(path[path_index])<8.: path_index += 1
 	if path_index>=path.size():
+		if _nearest_walk:
+			# Search on from here at once.
+			_nearest_walk = false
+			repath_cooldown = 0.0
 		velocity = Vector2.ZERO
 		path_stuck_elapsed = 0.0
 		return
@@ -1375,14 +1437,21 @@ func _roam_field(delta: float) -> void:
 			goal = home_position
 		path = world_controller.find_world_path(global_position,goal)
 		path_index = 0
+		path_stuck_elapsed = 0.0
 	while path_index < path.size() and global_position.distance_to(path[path_index]) < 8:
 		path_index += 1
 	if path_index >= path.size():
 		velocity = Vector2.ZERO
 		return
-	var direction: Vector2 = global_position.direction_to(path[path_index])
-	velocity = direction * minf(move_speed*source_523_speed_factor()*.48,global_position.distance_to(path[path_index])/maxf(delta,.001))
+	var point: Vector2 = path[path_index]
+	var direction: Vector2 = global_position.direction_to(point)
+	velocity = direction * minf(move_speed*source_523_speed_factor()*.48,global_position.distance_to(point)/maxf(delta,.001))
+	var before_move: Vector2 = global_position
+	var requested: float = velocity.length()
 	_move_on_map()
+	# A refused corner step is walked round here too; it stood until its next stroll.
+	path_stuck_elapsed = AI_POLICY.next_stuck_elapsed(path_stuck_elapsed,global_position.distance_to(before_move),requested,delta)
+	if path_stuck_elapsed >= CORNER_REFUSED_SECONDS: _round_corner(point)
 	if absf(velocity.x)>1:
 		sprite.flip_h = velocity.x<0
 
