@@ -75,9 +75,9 @@ func copies(category: String) -> Dictionary:
 
 func uses(id: int) -> void:
 	var want: Array = ITEMS[id]
-	var staged: Dictionary = INV.commit(world, [{"item_class_id":id, "amount":4, "bless_raw":1, "enchant":0}], {"kind":"twilight_debug_catalog", "initial_level_origin":"twilight_debug_default_zero"})
+	var given: bool = INV.commit(world, [{"item_class_id":id, "amount":4, "bless_raw":1, "enchant":0}], {"kind":"twilight_debug_catalog", "initial_level_origin":"twilight_debug_default_zero"})
 	var name: String = str(D.definition_id(str(id)).native_record.name)
-	check(int(world.inventory.get(name, 0)) == 4, "#%d held: %s" % [id, staged.get("error", "")])
+	check(int(world.inventory.get(name, 0)) == 4 and given, "#%d held" % id)
 	for won: bool in [false, true]:
 		world.item_use_cooldowns.clear()
 		world.hud.set("card_reveal_stage", null)
