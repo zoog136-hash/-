@@ -1,0 +1,194 @@
+extends RefCounted
+## What a slow frame gave the GPU, and the slow frames of each boss fight. The
+## engine has no GPU clock on the phone (gl_compatibility), so a frame is told
+## apart by its wall phases (frame_hitch_bands.gd PHASES), the texture memory it
+## added and its draw calls:
+## - "render" long, much new texture: pictures drawn for the first time;
+## - "render" long, no new texture, usual draw calls: a shader's first use or the
+##   driver;
+## - "swap" long: the GPU is behind (too much drawn) or the system paced it;
+## - "process" long: script; its details name it ("cooked.page_upload" is the
+##   upload itself).
+## Kept apart from frame_hitch_log.gd, whose source is hashed into the startup
+## bake keys. An ordinary frame costs one engine counter and a few lookups.
+const HITCH = preload("res://scripts/boot/frame_hitch_log.gd")
+const BANDS = preload("res://scripts/boot/frame_hitch_bands.gd")
+const SLOW_USEC: int = 33000
+## A frame that added at least this much texture memory counts as an upload.
+const UPLOAD_BYTES: int = 262144
+## The longest frames, by the frame number of frame_hitch_log's worst list.
+const LONGEST: int = 12
+static var _longest: Array = []
+## By band of BANDS over 33 ms: [frames that uploaded, their usec, their render
+## usec, KB added, draw calls of all frames of the band].
+static var _uploads: Array = []
+static var _texture_bytes: int = -1
+## Work that mostly runs in frames that are not slow, so no slow frame names it:
+## its detail -> the counter beside it. Totals of the whole session:
+## [frames it ran in, counted, usec, its longest frame's usec].
+const WATCHED: Dictionary = {"population.far_release":"population.far_released"}
+static var _watched: Dictionary = {}
+
+## A fight: the frames with a living boss within the boss bar's range.
+## A gap longer than this starts another one.
+const FIGHT_GAP_USEC: int = 20000000
+const FIRST_USEC: int = 10000000
+const FIGHTS: int = 4
+const FIRST_ROWS: int = 4
+const LATER_ROWS: int = 3
+const DETAILS: int = 4
+static var _fights: Array = []
+static var _near_usec: int = 0
+
+## Called by the probe before BANDS.close_frame(), which clears the input mark
+## the phases need. `world` names the boss, once per fight.
+static func close_frame(world: Node = null) -> void:
+	_close(Time.get_ticks_usec(), RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TEXTURE_MEM_USED), world)
+
+static func _close(at: int, texture_bytes: int, world: Node = null, draw_calls: int = -1) -> void:
+	var added: int = texture_bytes - _texture_bytes if _texture_bytes >= 0 else 0
+	_texture_bytes = texture_bytes
+	if not HITCH.enabled or HITCH._last_frame <= 0: return
+	var total: int = at - HITCH._last_frame
+	for key: String in WATCHED:
+		if HITCH._details.has(key): _add_watched(key, int(HITCH._details[key][0]), int(HITCH._counters.get(WATCHED[key], 0)))
+	var near: bool = HITCH._counters.has("boss.near")
+	if near: _fight_frame(at, total, added, world)
+	if total <= SLOW_USEC: return
+	if draw_calls < 0: draw_calls = RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME)
+	var phases: PackedInt64Array = BANDS._phases(total, at)
+	_add_upload(total, added, draw_calls, phases)
+	if total >= HITCH.THRESHOLD_USEC: _keep(_longest, [HITCH._frames + 1, total, added / 1024, draw_calls], 1, LONGEST)
+	if near: _fight_row(at, total, added, draw_calls, phases)
+
+static func _add_watched(key: String, usec: int, counted: int) -> void:
+	var row: Array = _watched.get_or_add(key, [0, 0, 0, 0])
+	row[0] += 1
+	row[1] += counted
+	row[2] += usec
+	row[3] = maxi(row[3], usec)
+
+static func _add_upload(total: int, added: int, draw_calls: int, phases: PackedInt64Array) -> void:
+	if _uploads.is_empty():
+		for index: int in range(1, BANDS.BANDS_USEC.size()): _uploads.append([0, 0, 0, 0, 0])
+	var index: int = BANDS.BANDS_USEC.size() - 1
+	while index > 1 and total <= BANDS.BANDS_USEC[index]: index -= 1
+	var row: Array = _uploads[index - 1]
+	row[4] += draw_calls
+	if added < UPLOAD_BYTES: return
+	row[0] += 1
+	row[1] += total
+	row[2] += phases[2]
+	row[3] += added / 1024
+
+## Keeps the `limit` rows with the largest value at `field`, largest first.
+static func _keep(rows: Array, row: Variant, field: Variant, limit: int) -> void:
+	var index: int = rows.size()
+	while index > 0 and int(rows[index - 1][field]) < int(row[field]): index -= 1
+	if index >= limit: return
+	rows.insert(index, row)
+	if rows.size() > limit: rows.resize(limit)
+
+static func _fight_frame(at: int, total: int, added: int, world: Node) -> void:
+	if _fights.is_empty() or at - _near_usec > FIGHT_GAP_USEC:
+		_fights.append({"npc":nearest_boss(world), "at_s":at / 1000000, "start":at - total, "frames":0, "usec":0, "over_33ms":0, "over_100ms":0, "tex_kb":0, "first":[], "later":[]})
+		if _fights.size() > FIGHTS: _fights.remove_at(_calmest())
+	_near_usec = at
+	var fight: Dictionary = _fights[-1]
+	fight.frames += 1
+	fight.usec += total
+	if added > 0: fight.tex_kb += added / 1024
+	if total > SLOW_USEC: fight.over_33ms += 1
+	if total > HITCH.THRESHOLD_USEC: fight.over_100ms += 1
+
+## The earlier fight whose longest frame is the shortest.
+static func _calmest() -> int:
+	var found: int = 0
+	var least: int = -1
+	for index: int in _fights.size() - 1:
+		var longest: int = 0
+		for rows: Array in [_fights[index].first, _fights[index].later]:
+			if not rows.is_empty(): longest = maxi(longest, int(rows[0].usec))
+		if least < 0 or longest < least: least = longest; found = index
+	return found
+
+static func _fight_row(at: int, total: int, added: int, draw_calls: int, phases: PackedInt64Array) -> void:
+	var fight: Dictionary = _fights[-1]
+	var after: int = at - total - int(fight.start)
+	var first: bool = after < FIRST_USEC
+	var rows: Array = fight.first if first else fight.later
+	var limit: int = FIRST_ROWS if first else LATER_ROWS
+	if rows.size() >= limit and int(rows[-1].usec) >= total: return
+	var details: Array = []
+	for key: String in HITCH._top_keys(HITCH._details, DETAILS, true): details.append([key, int(HITCH._details[key][0])])
+	_keep(rows, {"usec":total, "after_ms":after / 1000, "tex_kb":added / 1024, "draw_calls":draw_calls, "phases":Array(phases), "details":details}, "usec", limit)
+
+## {"longest":[[frame, usec, texture KB, draw calls]...], "uploads":[...by band],
+## "fights":[...], "totals":[[name, frames, counted, usec, longest usec]...]};
+## {} before the first slow frame, boss or watched work.
+static func summary() -> Dictionary:
+	if _uploads.is_empty() and _fights.is_empty() and _watched.is_empty(): return {}
+	return {"totals":_watched.keys().map(func(key: String) -> Array: return [key] + _watched[key]), "longest":_longest.duplicate(true), "uploads":_uploads.duplicate(true), "fights":_fights.duplicate(true)}
+
+## For the report: numbers, and operation names that pass `label`.
+static func clean(value: Variant, label: Callable, number: Callable) -> Dictionary:
+	if not value is Dictionary: return {}
+	var result: Dictionary = {"longest":_number_rows(value.get("longest"), LONGEST, 4, number),
+		"uploads":_number_rows(value.get("uploads"), BANDS.BANDS_USEC.size() - 1, 5, number), "fights":[], "totals":[]}
+	if value.get("totals") is Array:
+		for row: Variant in (value.totals as Array).slice(0, WATCHED.size()):
+			if row is Array and row.size() == 5 and not str(label.call(row[0])).is_empty(): result.totals.append([row[0]] + (row as Array).slice(1).map(number))
+	if value.get("fights") is Array:
+		for raw: Variant in (value.fights as Array).slice(0, FIGHTS):
+			if not raw is Dictionary: continue
+			var fight: Dictionary = {}
+			for key: String in ["npc", "at_s", "frames", "usec", "over_33ms", "over_100ms", "tex_kb"]: fight[key] = number.call(raw.get(key))
+			for part: Array in [["first", FIRST_ROWS], ["later", LATER_ROWS]]:
+				fight[part[0]] = []
+				if not raw.get(part[0]) is Array: continue
+				for source: Variant in (raw[part[0]] as Array).slice(0, part[1]):
+					if not source is Dictionary: continue
+					var row: Dictionary = {}
+					for key: String in ["usec", "after_ms", "tex_kb", "draw_calls"]: row[key] = number.call(source.get(key))
+					row["phases"] = {}
+					var phases: Variant = source.get("phases")
+					for index: int in BANDS.PHASES.size():
+						var name: String = BANDS.PHASES[index]
+						# A recovered file holds the names already.
+						if phases is Array and phases.size() == BANDS.PHASES.size(): row.phases[name] = number.call(phases[index])
+						elif phases is Dictionary: row.phases[name] = number.call(phases.get(name))
+					row["details"] = []
+					if source.get("details") is Array:
+						for detail: Variant in (source.details as Array).slice(0, DETAILS):
+							if detail is Array and detail.size() == 2 and not str(label.call(detail[0])).is_empty(): row.details.append([detail[0], number.call(detail[1])])
+					fight[part[0]].append(row)
+			result.fights.append(fight)
+	return result if not result.longest.is_empty() or not result.uploads.is_empty() or not result.fights.is_empty() or not result.totals.is_empty() else {}
+
+static func _number_rows(value: Variant, limit: int, width: int, number: Callable) -> Array:
+	var result: Array = []
+	if value is Array:
+		for row: Variant in (value as Array).slice(0, limit):
+			if row is Array and row.size() == width: result.append((row as Array).map(number))
+	return result
+
+## The NPC of the boss nearest to the player (0 without one).
+static func nearest_boss(world: Node) -> int:
+	var found: int = 0
+	var least: float = INF
+	var monsters: Variant = world.get("monsters_root") if world != null else null
+	var player: Variant = world.get("player") if world != null else null
+	if not monsters is Node or not player is Node2D: return 0
+	for monster: Node in (monsters as Node).get_children():
+		if not monster is Node2D or monster.get("dead") == true or not (monster.get("is_boss") == true or monster.get("field_boss_presentation") == true): continue
+		var distance: float = (monster as Node2D).global_position.distance_squared_to((player as Node2D).global_position)
+		if distance < least: least = distance; found = int(monster.get("source_m_npc_id"))
+	return found
+
+static func reset_for_test() -> void:
+	_longest.clear()
+	_uploads.clear()
+	_fights.clear()
+	_watched.clear()
+	_texture_bytes = -1
+	_near_usec = 0

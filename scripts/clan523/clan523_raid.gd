@@ -278,6 +278,7 @@ func spawn_boss() -> bool:
 	monster.hp_bar.max_value = monster.max_hp; monster.hp_bar.value = monster.hp
 	monster.is_boss = true
 	monster.adopt_declared_npc(int(spec.npc_id))
+	monster.local_power = true
 	monster.apply_hunt_balance()
 	preload("res://scripts/maps/source_body_profile.gd").apply(monster, w.field_map is RemakePlayableField)
 	monster.name_label.text = "[혈맹 레이드] " + str(spec.name)

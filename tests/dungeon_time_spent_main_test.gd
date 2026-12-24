@@ -87,7 +87,16 @@ func play() -> void:
 		check(carried.ok and land()==280,"텔레포터 아도니스 leads to 4층: "+str(carried.reason))
 		break
 	ready_to_move()
+	# The tower's hour runs while the player stands in it and stops at the world's
+	# next accounting step after leaving (once a second). Always leave with it
+	# running, whatever the speed of the machine, and see it stop.
+	service.tick(1.0)
+	check(service.state.active.get("kind","")=="special","the hour runs inside the tower")
 	await world.current523_map_teleport_loading("m523area:74")
+	check(land()==4,"back at the tower's entrance")
+	var left_at: int=Time.get_ticks_msec()
+	while not service.state.active.is_empty() and Time.get_ticks_msec()-left_at<10000:await process_frame
+	check(service.state.active.is_empty(),"and stops once the player has left: %s"%service.state.active)
 	# The hour is used up.
 	check(service.time_block([GROUP]).is_empty(),"there is time before")
 	spend(service)

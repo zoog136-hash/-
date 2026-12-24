@@ -5,7 +5,9 @@ const MainMenu = preload("res://scripts/ui/original_ui/source_main_menu_bindings
 const ShopWindow = preload("res://scripts/ui/original_ui/source_main_shop_window.gd")
 const ShopQA = preload("res://tests/shop_purchase523_test.gd")
 const DAILY_OFFERS := [80548, 65072, 65042, 80558, 53994]
+const CASH_MARKET = preload("res://scripts/shop/source523_cash_market.gd")
 var removed: int = 0
+var kept: int = 0
 var purchased: int = 0
 var card_touches: int = 0
 
@@ -54,13 +56,15 @@ func _run() -> void:
 		if not row.OnSale: continue
 		var offer: Dictionary = source.market_offer(int(row.ID))
 		var filtered: Array = source.market_purchase_restrictions(offer)
+		if CASH_MARKET.KEEPS_DAILY_LIMIT.has(int(row.ID)): check(filtered == offer.restrictions, "a kept daily row stays #" + str(row.ID)); kept += 1
 		if filtered.size() == offer.restrictions.size(): continue
 		for rule: Dictionary in offer.restrictions:
 			if rule in filtered: continue
 			check(rule.MarketRestrictionTypeId == 3 and rule.ValueUnitId == 1 and rule.DurationUnitId == 61 and rule.DurationValue == 1,
 				"only exact daily quantity row removed #" + str(row.ID))
 			removed += 1
-	check(removed == 45, "whole active BM source table: all 45 typed daily-count rows")
+	# 54204 keeps its original 3 a day (user decision 2026-12-24).
+	check(removed == 44 and kept == 1, "whole active BM source table: 44 of 45 typed daily-count rows, one kept: %d/%d" % [removed, kept])
 	var world: Node = load("res://Main.tscn").instantiate()
 	root.add_child(world)
 	current_scene = world
@@ -120,6 +124,8 @@ func buy_input(view: RefCounted, index: int, count: int) -> bool:
 	await frames()
 	check(selector.value == count, "keypad displays actual chosen quantity")
 	tap(second)
+	await frames()
+	check(await ShopQA.confirm_sale(self, view._hud.get_ref()), "the purchase is asked once more")
 	await frames()
 	# The original delivered-item confirmation covers the next buy button.
 	# Draws, pending goods and profiles without the optional art keep their

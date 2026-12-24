@@ -70,7 +70,7 @@ func run() -> void:
 		world.skill_cooldowns.clear()
 		world.skill_global_cooldown = 0
 		check(world._cast_job_skill(str(stun.id)), str(pair[1]) + " actual paid cast")
-		check(world.mp == 999 - int(stun.mp), "one actual MP cost")
+		check(world.mp == 999 - world.STAT_EFFECTS523.skill_mp(world, stun), "one actual MP cost")
 		check(service.status.modifier(dummy, "reduction") == 0, "debuff is not applied before the marker")
 		world._release_player_attack(int(world.pending_attack.id))
 		for _step: int in range(20): world.combat_flights._physics_process(.02)

@@ -7,6 +7,7 @@ extends SceneTree
 ## selects the area at that cell.
 const TAB=preload("res://scripts/ui/original_ui/source_main_map_area_tab.gd")
 const AREAS=preload("res://scripts/maps/current523_map_areas.gd")
+const BINDINGS=preload("res://scripts/ui/original_ui/source_main_map_bindings.gd")
 var checks: int=0
 var failures: Array[String]=[]
 
@@ -43,6 +44,8 @@ func _run() -> void:
 	TAB.forward_drags(holder,Callable(self,"check"))
 	check(button.get_meta("source_drag_forward",Callable())==Callable(self,"check"),"an area row's buttons hand their drag to the list")
 	button.free();holder.free()
+	check(BINDINGS.MAP_TABS.values().all(func(nodes: Array) -> bool: return nodes.size()==7),"every tab has its two buttons, labels and icons and the underline")
+	check(BINDINGS.CONTINENTS.keys().all(func(name: String) -> bool: return BINDINGS.tab_for_world(BINDINGS.CONTINENTS[name])==name),"말하는 섬 and 아덴 대륙 show their own World")
 	_sources()
 	print("ORIGINAL_UI_MAP_AREA_TAB_RESULT ",JSON.stringify({"checks":checks,"failures":failures}))
 	quit(0 if failures.is_empty() else 1)

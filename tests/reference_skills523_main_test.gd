@@ -270,7 +270,7 @@ func reaper(origin: Vector2) -> void:
 		# The original row's CastRange (melee reach) replaces the approximation's
 		# two-tile range: step the target inside it as a player would.
 		target.global_position = origin + Vector2(minf(world.tile_size * 2, float(catalog.resolve(stun).get("range", world.tile_size * 2)) * 0.6), 0)
-	check(world._cast_job_skill(str(stun.id)) and world.mp == mp0 - int(catalog.resolve(stun).get("mp", 13)) and int(world.inventory[key]) == (135 if native else 150), "actual Main cast reserves Death Stun and consumes exactly the original material (none without the original row)")
+	check(world._cast_job_skill(str(stun.id)) and world.mp == mp0 - world.STAT_EFFECTS523.skill_mp(world, catalog.resolve(stun)) and int(world.inventory[key]) == (135 if native else 150), "actual Main cast reserves Death Stun and consumes exactly the original material (none without the original row)")
 	release()
 	for attempt: int in 8:
 		if target.stun_remaining > 0: break
@@ -284,7 +284,7 @@ func reaper(origin: Vector2) -> void:
 	clear_cooldowns()
 	mp0 = world.mp
 	hp0 = world.hp
-	check(world._cast_job_skill(str(counter.id)) and world.mp == mp0 - 15 and world.hp == hp0 - 50, "actual Counter cast spends documented MP and HP")
+	check(world._cast_job_skill(str(counter.id)) and world.mp == mp0 - world.STAT_EFFECTS523.skill_mp(world, {"mp":15}) and world.hp == hp0 - 50, "actual Counter cast spends documented MP and HP")
 	var evaded := false
 	for attempt: int in 40:
 		if service.incoming_damage(target,"melee",25) == 0 and service.last_evaded:

@@ -249,7 +249,7 @@ func _use_by_second_tap(catalog: Object, unlearned: Callable) -> void:
 	window.show_name(id)
 	check(window.title_of({"name":"힐 올 (장비)"}) == "힐 올", "(장비) stays out of the shown name")
 	world.mp = world.max_mp
-	var cost: int = int(catalog.resolve(spell).get("mp",0))
+	var cost: int = world.STAT_EFFECTS523.skill_mp(world,catalog.resolve(spell))
 	await _quick_tap(at)
 	await frames(10)
 	check(cost > 0 and int(world.mp) <= int(world.max_mp)-cost+2, "and it is really cast: MP %d of %d, cost %d" % [world.mp,world.max_mp,cost])

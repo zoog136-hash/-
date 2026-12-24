@@ -46,7 +46,7 @@ func run()->void:
 	check(used==[4851,4871,4921,4951,85643],"all five exact source regeneration classes worn")
 	if used.size()==5:
 		w._refresh_equipment_effects();var hp_tick: int=int(w.equipment_effects.hp_tick_amount);var mp_tick: int=int(w.equipment_effects.mp_tick_amount)
-		w.hp=1;w.mp=0;w.hp_recovery_elapsed=0;w.mp_recovery_elapsed=0;w._tick_catalog_recovery(29.0);check(w.hp==1 and w.mp==0,"existing gear recovery clock has no early source tick")
+		w.hp=1;w.mp=0;w.hp_recovery_elapsed=0;w.mp_recovery_elapsed=0;w.natural_mp_elapsed=-1.0e9;w._tick_catalog_recovery(29.0);check(w.hp==1 and w.mp==0,"existing gear recovery clock has no early source tick")
 		w._tick_catalog_recovery(1.0);check(w.hp==mini(w._effective_max_hp(),1+hp_tick) and w.mp==mini(w._effective_max_mp(),mp_tick),"actual existing gear tick uses13sourceHP and1sourceMP plus prior legacy amounts")
 		var uid: String=outputs["4851"];var physical: Dictionary=w.item_instances[uid].duplicate(true);var bag: Variant=w.hud.lineage_inventory_ui
 		bag.set_character_state(w.hud.character_state);bag._select_item(str(physical.name)+"@@@"+uid);bag.detail_action.pressed.emit();w._refresh_equipment_effects()

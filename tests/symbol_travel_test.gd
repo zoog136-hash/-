@@ -101,7 +101,7 @@ func run() -> void:
 		if not destination.is_finite() or areas==null or not "NoBookmark" in areas.area_declarations(destination):break
 		world.player.global_position=destination
 		var refused: Dictionary=travel.remember("기억 금지",int(rt.state.revision))
-		check(not refused.ok and str(refused.get("message",""))=="이 지역은 기억할 수 없습니다" and travel.marks().size()==1,"a NoBookmark area is not remembered: "+str(refused))
+		check(not refused.ok and str(refused.get("message",""))=="장소 기억이 불가능한 지역입니다." and travel.marks().size()==1,"a NoBookmark area is not remembered: "+str(refused))
 		world.player.global_position=origin
 	check(destination.is_finite() and world.field_map.point_clear(destination,4),"real current source-map second location")
 	world.player.global_position=destination
@@ -200,7 +200,7 @@ func run() -> void:
 	check(world.mp==mana_before and world.skill_cooldowns==cd and world.inventory==inv and rt.state==before and world.active_skill_buffs==buffs and FileAccess.get_sha256(world.save_path())==sha,"failed spell write preserves MP, cooldown, items, buffs, growth and file")
 	world.equipment_collections.test_save_writer=Callable()
 	check(travel.travel(1,spell,world.active_map_id,int(rt.state.revision)).ok,"actual spell travel commits")
-	check(world.player.global_position.is_equal_approx(destination) and world.mp==mana_before-int(resolved.get("mp",0)),"selected spell preserves existing mana cost and destination")
+	check(world.player.global_position.is_equal_approx(destination) and world.mp==mana_before-world.STAT_EFFECTS523.skill_mp(world, resolved),"selected spell preserves existing mana cost and destination")
 	check(float(world.skill_cooldowns.get(str(resolved.name),-1))>=0,"selected spell retains cooldown consumer")
 	check(world.inventory[scroll]==base-1,"spell does not consume a scroll")
 	var saved_spell: Dictionary=JSON.parse_string(FileAccess.get_file_as_string(world.save_path()))
