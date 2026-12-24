@@ -24,6 +24,8 @@ const RECEIVERS := {
 	"AttackSpeedBonus":["attack_speed",10000], "MoveSpeedBonus":["move_speed",10000],
 	"CastSpeedBonus":["cast_speed",10000]}
 const FORM_ONLY_KEYS := ["attack_speed","move_speed","cast_speed","hp_flat"]
+## BuffGroup Buff_AccelerationRank1 (1단 가속).
+const HASTE_GROUP := 27
 const EXCLUDED_SLOTS := ["fishing_rod"]
 
 var world: Node = null
@@ -49,8 +51,8 @@ func buff_of(record: Dictionary) -> Dictionary:
 			if int(bonus.get("BonusApplicationTypeID",0)) != 0: continue
 			var buff_id: int = int(bonus.get("Value",0))
 			out = {"buff_id":buff_id,"polymorph":false,"values":{},"unmapped":[]}
-			if str(row.bonus_type.Name) == "InfiniteBuff":
-				var source_buff: Dictionary = SOURCE.row("BuffClass", buff_id)
+			var source_buff: Dictionary = SOURCE.row("BuffClass", buff_id)
+			if str(row.bonus_type.Name) == "InfiniteBuff" or int(source_buff.get("BuffGroupID",0)) == HASTE_GROUP:
 				if SOURCE.row("BuffGroup", int(source_buff.get("BuffGroupID",0))).get("IsAllowOverlap") == false:
 					out["group"] = int(source_buff.BuffGroupID); out["priority"] = int(source_buff.get("BuffGroupPriority",0))
 			for link: Dictionary in SOURCE.related("BuffBonus","BuffClassID",buff_id):

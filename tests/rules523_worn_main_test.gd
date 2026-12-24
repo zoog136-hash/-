@@ -116,10 +116,13 @@ func sheet() -> Dictionary:
 	out["exp"] = world._experience_multiplier()
 	out["pve_reduction"] = world._equipment_inven_sum("pve_damage_reduction")
 	out["cast"] = world._skill_cooldown_factor()
+	world._refresh_equipment_effects()
+	for key: String in world.equipment_effects.source_item_passives: out["passive_" + key] = float(world.equipment_effects.source_item_passives[key])
 	for kind: String in ["melee", "ranged", "magic"]:
 		out[kind + "_hit"] = world.call("_%s_accuracy_stat" % kind)
 		out[kind + "_damage"] = world.call("_%s_damage_stat" % kind)
 		out[kind + "_ignore"] = world._damage_reduction_ignore(kind)
+		out[kind + "_ignore_pct"] = world._damage_reduction_ignore_percent(kind)
 	return out
 
 func change(a: Dictionary, b: Dictionary) -> Dictionary:
@@ -193,7 +196,13 @@ func typed(weapon: int, item: int) -> Array:
 func weapon_types() -> void:
 	var sword: Array = typed(3052, 263168)
 	same(sword[1].get("str", 0.0), type_row(263168, sword[0], "Strength"), "에이르의 결의 + 일본도 STR")
-	check(sword[1].get("melee_damage", 0.0) >= type_row(263168, sword[0], "MeleeDamage"), "에이르의 결의 + 일본도 melee damage: %s" % [sword[1]])
+	# STR adds to melee damage too: the same change without the row's STR.
+	bare(); wear(3052)
+	var plain: float = sheet().melee_damage
+	world.str_stat += int(type_row(263168, sword[0], "Strength"))
+	var by_strength: float = sheet().melee_damage - plain
+	world.str_stat -= int(type_row(263168, sword[0], "Strength"))
+	same(sword[1].get("melee_damage", 0.0), type_row(263168, sword[0], "MeleeDamage") + by_strength, "에이르의 결의 + 일본도 melee damage")
 	var bow: Array = typed(451, 139951)
 	same(bow[1].get("dex", 0.0), type_row(139951, bow[0], "Dexterity"), "이실로테의 보호 + 활 DEX")
 	same(bow[1].get("ranged_hit", 0.0), type_row(139951, bow[0], "RangeHit") + bow[1].get("dex", 0.0), "이실로테의 보호 + 활 ranged hit (with its DEX)")
@@ -264,6 +273,19 @@ func magic_pierce() -> void:
 		world._invalidate_equipment_static()
 		same((pierced() - before) / 1000.0, 1.0, "마리엘라의 지팡이 card")
 		owned.erase(id)
+	# The half elixir's own points, by the same rule and once.
+	bare("마법사")
+	before = pierced()
+	var elixir: Dictionary = world.half_elixir.state.duplicate(true)
+	var data: Variant = world.half_elixir.source_for(elixir)
+	if check(data != null, "하프 엘릭서 source"):
+		for id: String in data.profile(elixir.context):
+			if data.effect(id, 1).type == "PierceMagicShieldPercent": world.half_elixir.state.allocations[id] = 1
+		var points: float = world.half_elixir.value("PierceMagicShieldPercent")
+		world._invalidate_equipment_static()
+		check(points > 0.0, "하프 엘릭서 has 마법 관통 points")
+		same((pierced() - before) / 1000.0, points, "하프 엘릭서 마법 관통")
+		world.half_elixir.state = elixir
 	bare()
 	var pvp: float = world._pvp_stat("pvp_reduction_ignore_pct")
 	wear(286641)
@@ -277,6 +299,11 @@ func growth_stone() -> void:
 	wear(333164)
 	same(world._equipped_numeric_sum("adena_drop_pct") - adena, row(333164, "IncreaseNpcItemDropAmount"), "군터의 성장 스톤 아데나 드롭량")
 	same((world._amount_with_ainhasad_charge_bonuses(1000) - charge) / 10.0, row(333164, "EinasadBlessAbsolutePercent"), "군터의 성장 스톤 축복 충전")
+
+	bare()
+	adena = world._equipped_numeric_sum("adena_drop_pct")
+	wear(369102)
+	same(world._equipped_numeric_sum("adena_drop_pct") - adena, row(369102, "IncreaseNpcItemDropAmount", 26), "찬란한 고대 목걸이 아데나 드롭량")
 
 func maximum_hp() -> void:
 	bare()
@@ -322,6 +349,25 @@ func weight() -> void:
 	evidence["리치 로브 MP at 30%, 60%"] = [light[1], heavy[1]]
 	same(light[1], row(530, "RegenMP"), "리치 로브 MP under half weight")
 	same(heavy[1], floorf(row(530, "RegenMP") * row(530, "MPRegenOverWeightProbability") / 1000000.0), "리치 로브 keeps 20%% above half weight")
+	# A worn card's AbsoluteRegenMP has no weight limit (마법인형 아이리스).
+	bare("마법사")
+	var doll: Dictionary = {}
+	for record: Dictionary in world.catalog_db.get("마법인형", []):
+		if int(record.get("source_card_id", 0)) == 392: doll = record
+	if check(not doll.is_empty(), "아이리스 card"):
+		var owned: Dictionary = world.card_draw_fusion.owned.get("마법인형", {})
+		var id: String = preload("res://scripts/card_draw_fusion.gd").card_id(doll)
+		owned[id] = true
+		world.card_draw_fusion.owned["마법인형"] = owned
+		world.equipped_catalog["마법인형"] = doll
+		var wanted: float = 0.0
+		for link: Dictionary in DEF.related("BuffBonus", "BuffClassID", int(DEF.row("BuffCard", 392).BuffClassID)):
+			var bonus: Dictionary = DEF.row("Bonus", int(link.BonusID))
+			if str(DEF.row("BonusType", int(bonus.BonusTypeID)).Name) == "AbsoluteRegenMP": wanted += float(bonus.Value)
+		load_to(0.6)
+		heavy = recovered()
+		check(wanted > 0.0 and heavy[1] == int(wanted), "아이리스 keeps its AbsoluteRegenMP %s above half weight: %s" % [wanted, heavy])
+		owned.erase(id)
 	# A collection's RegenHP/RegenMP and its AbsoluteRegenMP share the tick.
 	bare("마법사")
 	load_to(0.6)
