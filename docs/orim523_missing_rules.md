@@ -23,7 +23,7 @@
 | UIOrimsTrailCharacter | 5 | 영웅 선택 카드 5행: 이름·색(`ColorID` → ColorTable)·그림(`CharacterImageAssetID`)·스킬 그림(`IconID`)·효과 글·시작 스킬(`SkillInfoDescID`)·이야기. 43번 "히든 캐릭터" 행은 추첨 카드이며 히든 카드로 쓴다 |
 | OrimsTrailExperience | 198 | 일반 99 + 하드 99 레벨 누적 경험치 |
 | OrimsTrailSpellGroup | 48 | 스킬 그룹 이름·설명 |
-| OrimsTrailSpellClass | 288 | 48그룹 × Lv0~5, 유형(Attack/Utility/Synergy), IsHidden |
+| OrimsTrailSpellClass | 288 | 48그룹 × Lv0~5, 유형(Attack/Utility/Synergy), IsHidden, NameColorID(카드 이름 색) |
 | OrimsTrailSpellType / SpellMaxCount | 3 / 3 | 유형별 보유 한도 Attack 5 · Utility 3 · Synergy 1 |
 | OrimsTrailMultipleSpellCastGroupEntity | 729 | 스킬 레벨별 시전 묶음(Order) → 원본 SpellClass 373종 |
 | OrimsTrailSynergySpellCombination(+Requirement) | 7 (+28) | 4개 그룹 보유 시 시너지 스킬 카드 제시 |
@@ -150,7 +150,7 @@
 | 25 | 행운 보상 추첨 | 가중치 | 복원 여부·분포 | 기존 자체 설정(복원 추첨) |
 | 21a | 준비 강화 결제 시점 | OrimsTrailBuff 4행의 재화·값, 화면 "추적 준비 · 버프 구매" | 누르는 즉시 결제인지 입장 때인지, 몇 번의 도전에 적용되는지 | **TWILIGHT 근사**: 입장 전에는 고르기만 하고 도전할 때 입장 비용과 한 번에 결제·저장, 그 도전에만 적용. 입장이 거절되면 아무것도 빠지지 않는다. 진행 중에는 전처럼 즉시 결제 |
 | 26 | 대사·안내 | Message 872, StageMessage 886, MessageType 54 | `RemainTime`(92~405)의 재생 시점, 대화 연출과 음성 실행 | `[입장]` 120행의 원문은 원본 지도 입장 저장이 끝난 뒤 화면과 기록에 표시 |
-| 27 | 원본 UI 창 | UI 추가 팩 `main_pack5`에 `Mission_Dungeon_TracesOrim{,_Chapter,_Achievement}.csb`, `Mission_Dungeon_PanelOrim.csb`, `Hud_Minimap_Orim{Boss,Box,HealingSphere}.csb`, `Atlas_Orim_Traces1` | 창 노드 바인딩 | 레벨업 스킬 카드 선택은 원본 `Hud_TracesOrim_Skill`로 연결(이름·설명·유형·NEW·새로고침 가격). 카드 스킬 그림(표에 아이콘 열 없음), 보유 스킬 칸(Hud_Orim_SkillSlotGroup), 확률 버튼은 비움. 필드 상태 `Set_T_Top_TracesOrim`은 523 클라이언트에 프레임 1개가 없어 불가 → 필드 패널(일반 컨트롤) 유지. 던전 메뉴의 입장 화면(`Mission_Dungeon_TracesOrim`, `_Chapter`, `PanelOrim`)과 영웅 선택 팝업(`_Character`, `_Btn`, `Mission_Popup_StoryOrim`)은 연결(아래 "입장 화면"). `_Achievement` 버튼은 자체 장별 업적을 연다: 원본 업적 6개(QuestView 99912~99962)와 시즌 상점(`Mission_Dungeon_Season_Shop`, MerchantGoods 1622)은 원본에 있으나 미연결. 그림은 만들지 않음 |
+| 27 | 원본 UI 창 | UI 추가 팩 `main_pack5`에 `Mission_Dungeon_TracesOrim{,_Chapter,_Achievement}.csb`, `Mission_Dungeon_PanelOrim.csb`, `Hud_Minimap_Orim{Boss,Box,HealingSphere}.csb`, `Atlas_Orim_Traces1` | 창 노드 바인딩 | 레벨업 스킬 카드 선택은 원본 `Hud_TracesOrim_Skill`로 연결(아래 "레벨업 카드 창"). 필드 상태 `Set_T_Top_TracesOrim`은 523 클라이언트에 프레임 1개가 없어 불가 → 필드 패널(일반 컨트롤) 유지. 그림은 만들지 않음 |
 | 28 | Land `NpcBuff 73001` 등 | 부여 행과 `MeleeDamage` | — | 몬스터 피해에 더함(위 진행 규칙) |
 
 ### 오림 입장 대사와 보스 완료 저장
@@ -195,11 +195,44 @@
   스위치 `ORIM_HERO_VISUAL`. 저장에는 아무것도 더하지 않는다(진행 중 영웅 ID에서 매번 다시 만든다).
 - 확인: `tests/orim523_hero_visual_test.gd`(실제 Main, 원본 팩).
 
+## 레벨업 카드 창 — 원본 연결 (2026-12-23)
+
+이전 기록의 "표에 아이콘 열 없음"은 틀렸다. 카드의 그림과 글은 표에 모두 있다.
+
+코드: `scripts/orim523/orim523_cards.gd`(카드 값), `scripts/ui/original_ui/source_main_orim_skill_window.gd`(창),
+`source_orim_skill_slots.gd`(스킬 칸), `source_main_orim_skill_popup.gd`(팝업 2개). 검사: `tests/orim_skill_cards_main_test.gd`.
+
+| 카드 부분 | 원본 값 |
+| --- | --- |
+| 스킬 그림 | 시전 묶음 첫 행(Order 1)의 `SpellClass.IconID` → 원본 그림. 288레벨 모두 있음 |
+| 효과 글 | 같은 행의 `SpellClass.EffectDescID` → `DescData_Korean`, `Label_SkilInfo_Full`에 표시(장면에서 켜져 있는 쪽. `Label_SkilInfo_Basic`은 숨긴 채 둔다). 가장 긴 글 7줄이 원본 칸(160 × 130) 안에 들어간다 |
+| 이름과 색 | `OrimsTrailSpellClass.Name`에서 `(Lv n)`을 뺀 이름, 색은 `NameColorID` → `ColorTable` |
+| 레벨 | 항상 `Lv.0`~`Lv.4`, 마지막 단계는 `Lv.Max`(원본 도움말 그림 `Img_Tooltip_TracesOrim02/03`) |
+| 테두리 | 유형별 `Skill_Attack/Utility/Synergy`, 마지막 단계는 `Skill_Max` / `Skill_Max_Synergy` |
+| 보유 스킬 칸 | `Hud_Orim_SkillSlotGroup` 공격 5 · 유틸리티 3 · 시너지 1(없으면 자물쇠) |
+| 연출 | `Fx_On` → `Fx_Loop`, 새로고침 뒤 `Fx_Refresh` → `Fx_Loop`. 움직임 줄이기 설정이면 `Fx_Loop` 첫 화면에 멈춘다 |
+| 시너지 돋보기 | `Common_Synergy_OrimSkill`, 조합 7행과 필요 스킬 4개(`DisplayPriority` 순). 조건을 모두 만족한 행은 `Nd_Bg_On` |
+| 확률 버튼 | `Common_Probability_OrimSkill`, 지금 뽑기 후보와 후보별 100 / 후보 수 % |
+
+두 팝업의 장면은 기본 UI 팩에 없어 설치된 전체 UI 목록에서 위치와 SHA가 맞는 기록만 읽는다(`.csb` 파일은 열지 않음).
+뒤로 가기는 팝업만 닫고, 카드 선택은 닫지 않는다. 카드는 원본 `Scale` 키로 다 뒤집힌 뒤, 단추는 원본 `Alpha` 키로 다 나타난 뒤에만 터치를 받는다:
+`Fx_On`에서 카드 53, 새로고침 73, 시너지 돋보기와 확률 단추 90프레임, `Fx_Refresh`에서 카드 252프레임부터.
+새로고침은 새 카드 값을 치르는 단추라 `Fx_Refresh`에서도 카드와 같이 252프레임을 기다린다(TWILIGHT 근사: 원본 단추는 그동안에도 보인다).
+
+TWILIGHT 근사(표에 없는 것):
+
+- `새로고침 ({0})`(UITextData 51544)의 숫자: 남은 새로고침 횟수로 표시한다. 무엇을 세는지는 표에 없다. 51574는 같은 글에 숫자 색만 더한 행인데 색 값이 표에 없어 쓰지 않는다.
+- 확률: 카드 한 장이 그 스킬일 확률이다. 표시 자릿수는 원본 글자(`0.00000%`)와 같은 다섯째 자리까지이고 그 아래는 버린다. 원본의 스킬별 확률 값은 표에 없고, 게임의 뽑기는 후보를 같은 확률로 고른다.
+- 시너지 창에서 배우지 않은 스킬은 레벨 없이 `Skill_Disabled`로 테두리를 어둡게 한다. 원본이 언제 이 노드를 켜는지는 표에 없다.
+- 팝업이 열린 동안 뒤의 보유 스킬 칸은 숨긴다. 두 팝업의 안내 글이 그 자리에 겹쳐 놓여 있기 때문이다.
+- `IsHidden` 스킬은 지금도 뽑기에 나오지 않는다(나올 확률이 표에 없음). `Sp_Hidden` 표시는 연결해 두었다.
+
 ## 남은 작업과 이유
 
 - 영웅 원본 외형: 위 근사로 연결(동작 묶음은 근사).
 - 오림의 증표 226862의 523 소유자(소비처) 연결.
 - 원본 오림 업적 6개(QuestView 99912~99962)와 시즌 상점(증표 사용처) 연결.
+- 원본 오림 UI csb 창 바인딩: 레벨업 카드 창과 그 팝업 2개는 연결했다. 진행 화면과 결과 화면은 남았다.
 - 위 표의 "없는 규칙" 중 1·3·20·21·오림의 증표는 아래 사용자 결정으로 정했다.
 
 ## 실제 Main 확인(실제 팩 `--source523-pack`, 레벨 85 저장)

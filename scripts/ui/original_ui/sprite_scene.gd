@@ -1042,6 +1042,43 @@ func skip_unshown(hidden: Array[Node]) -> int:
 				break
 	return _unshown_tracks.size()
 
+## Also leaves out the tracks that keep one value all through the clip that is
+## playing (Hud_TracesOrim_Skill: 240 tracks, about 20 move in its Fx_Loop).
+## Call it after play(), which applied every value, and only on a scene that
+## plays no other clip afterwards: skip_unshown starts over.
+const STILL_FIELDS: Array[String]=["value","postion","scale","color","textureFile","blendFunc"]
+
+func skip_still() -> int:
+	if _clip.is_empty():return 0
+	var start: float=float(_clip.startIndex)
+	var end: float=float(_clip.endIndex)
+	var action: Dictionary=source_tree.get("action",{}) if source_tree.get("action") is Dictionary else {}
+	var index: int=-1
+	var found: int=0
+	for timeline: Dictionary in action.get("timeLines",[]):
+		index+=1
+		if timeline.property in ["FrameEvent","ActionValue"] or _unshown_tracks.has(index):continue
+		var last: Dictionary={}
+		var still: bool=true
+		var previous: float=-INF
+		for raw: Dictionary in timeline.get("frames",[]):
+			var value: Dictionary=_frame_value(raw)
+			var at: float=float(value.frameIndex)
+			if at<previous:
+				still=false
+				break
+			previous=at
+			# The key a clip enters on, those inside it and the one it runs to.
+			if at>start and not last.is_empty():
+				still=STILL_FIELDS.all(func(field: String) -> bool:return value.get(field)==last.get(field))
+				if not still:break
+			last=value
+			if at>=end:break
+		if still and not last.is_empty():
+			_unshown_tracks[index]=true
+			found+=1
+	return found
+
 func _seek_frame(frame_number: float, force_display: bool=true) -> void:
 	_frame=frame_number
 	var color_changed: bool=false

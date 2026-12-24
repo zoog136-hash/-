@@ -8,6 +8,7 @@ const ORIM = preload("res://scripts/orim523/orim523.gd")
 const ORIM_NPC = preload("res://scripts/orim523/orim523_npc_rules.gd")
 const ORIM_RUN = preload("res://scripts/orim523/orim523_run.gd")
 const ORIM_ENTRY = preload("res://scripts/orim523/orim523_entry.gd")
+const ORIM_CARDS = preload("res://scripts/orim523/orim523_cards.gd")
 const ORIM_VIEW = preload("res://scripts/orim523/orim523_actor_view.gd")
 const FRAME_HITCH = preload("res://scripts/boot/frame_hitch_log.gd")
 const SOURCE_WALK = preload("res://scripts/maps/source_walk_speed.gd")
@@ -80,6 +81,8 @@ var orim_on_land := false
 var orim_ruled := false
 var orim_step_left := 0.0
 var orim_notice := false
+## The level reached since the last `changed`, 0 for none.
+var orim_level_said := 0
 var orim_reissue := false
 var orim_frozen := false
 var orim_plan: Dictionary = {}
@@ -987,7 +990,7 @@ func frame(delta: float) -> void:
 		_orim_spheres()
 		if orim_played>=float(state.active.duration):finish_orim(true,orim_clock_second);return
 		spawn_due(orim_clock_second,ORIM_SPAWNS_PER_STEP,orim_played)
-	if orim_notice:orim_notice=false;changed.emit()
+	if orim_notice:orim_notice=false;changed.emit();_orim_say_level()
 
 func _orim_here() -> bool:
 	if not state.active.has("land"):return str(state.active.map_id)==world.active_map_id
@@ -1387,8 +1390,9 @@ func monster_died(monster: TwilightMonster, now: int = -1) -> void:
 		var gained:=ORIM_RUN.gain(orim_model(),orim,ORIM_RUN.npc_exp(orim_model(),npc_id),hard)
 		gained+=ORIM_RUN.raise(orim_model(),orim,int(orim_model().npc.get(npc_id,{}).get("level_bonus",0)),hard)
 		if int(orim.pending)>0 and (orim.offer as Array).is_empty():_orim_offer()
-		if gained>0:world.hud.show_message("오림 레벨 %d · 스킬 선택" % int(orim.level))
+		if gained>0:orim_level_said=int(orim.level)
 		orim_dirty=true;_orim_notify()
+		if not orim_notice:_orim_say_level()
 	else:
 		var next:=state.duplicate(true);next.active.events[token]=true
 		var saved:=commit(next)
@@ -2014,6 +2018,17 @@ func _orim_cast(delta: float) -> void:
 			if actor.get_meta("dungeon_play_role","") in ["Boss","MiddleBoss"]:amount*=1.0+boss_bonus/100.0
 			actor.take_hero_damage(maxi(1,int(round(amount))))
 
+## The original card window says it itself, and the notice lay on its cards:
+## so it is judged only after `changed` has opened that window.
+func _orim_say_level() -> void:
+	var level: int=orim_level_said
+	orim_level_said=0
+	if level>0 and not orim_state().is_empty() and not _orim_choice_shown():world.hud.show_message("오림 레벨 %d · 스킬 선택" % level)
+
+func _orim_choice_shown() -> bool:
+	var ui: Variant=world.hud.get("original_main_ui_controller")
+	return is_instance_valid(ui) and ui.has_method("orim_skill_choice_is_open") and ui.orim_skill_choice_is_open()
+
 func orim_status() -> Dictionary:
 	var orim: Dictionary=orim_state()
 	if orim.is_empty():return {}
@@ -2021,15 +2036,15 @@ func orim_status() -> Dictionary:
 	var owned: Array=[]
 	for key: Variant in orim.spells:
 		var group: Dictionary=model.groups.get(int(str(key)),{})
-		owned.append({"group":int(str(key)),"level":int(orim.spells[key]),"name":str(group.get("name","")),"type":str(group.get("type",""))})
+		owned.append({"group":int(str(key)),"level":int(orim.spells[key]),"name":str(group.get("name","")),"type":str(group.get("type","")),"view":ORIM_CARDS.view(model,int(str(key)),int(orim.spells[key]))})
 	var cards: Array=[]
 	for gid: Variant in orim.offer:
 		var group: Dictionary=model.groups.get(int(gid),{})
 		var next_level: int=int(orim.spells[str(int(gid))])+1 if orim.spells.has(str(int(gid))) else 0
-		cards.append({"group":int(gid),"name":str(group.get("levels",{}).get(next_level,{}).get("name",group.get("name",""))),"type":str(group.get("type","")),"desc":str(group.get("desc",""))})
+		cards.append({"group":int(gid),"name":str(group.get("levels",{}).get(next_level,{}).get("name",group.get("name",""))),"type":str(group.get("type","")),"desc":str(group.get("desc","")),"level":next_level,"view":ORIM_CARDS.view(model,int(gid),next_level)})
 	var curve:=ORIM_RUN.curve(model,bool(model.stages.get(int(state.active.stage_id),{}).get("hard",false)))
 	var need: int=int(curve[mini(int(orim.level),curve.size()-1)]) if not curve.is_empty() else 0
-	return {"hero":str(hero.get("name","")),"hp":int(orim.hero_hp),"max":int(orim.hero_max),"level":int(orim.level),"exp":int(orim.exp),"next":need,"skills":owned,"cards":cards,"pending":int(orim.pending),"rerolls":int(state.active.get("rerolls",0)),"reroll_cost":ORIM_RUN.reroll_cost(model,int(state.active.get("rerolls",0))+1),"land":orim_travel_note}
+	return {"hero":str(hero.get("name","")),"hp":int(orim.hero_hp),"max":int(orim.hero_max),"level":int(orim.level),"exp":int(orim.exp),"next":need,"skills":owned,"cards":cards,"pending":int(orim.pending),"rerolls":int(state.active.get("rerolls",0)),"reroll_cost":ORIM_RUN.reroll_cost(model,int(state.active.get("rerolls",0))+1),"reroll_left":maxi(0,model.get("reroll",{}).size()-int(state.active.get("rerolls",0))),"land":orim_travel_note}
 
 ## User decision 2026-11-13: a synergy's OrimsTrailSynergySpellCombinationReward
 ## rows are granted the first time that synergy skill is learned, once per

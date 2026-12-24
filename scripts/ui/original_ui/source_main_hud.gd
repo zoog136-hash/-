@@ -1840,7 +1840,8 @@ func _probability_owner() -> RefCounted:
 		var window: Variant=_feature_windows.get(key)
 		if window!=null and window.has_method("probability_scene") and window.probability_scene()!=null:return window
 	if _dungeon_window!=null and _dungeon_window.probability_scene()!=null:return _dungeon_window
-	return null
+	# 오림의 흔적's card choice opens its 확률 and 시너지 popups the same way.
+	return _orim_skill_window if _orim_skill_window!=null and _orim_skill_window.probability_scene()!=null else null
 
 ## That popup's scene, null while it is closed.
 func _probability_scene() -> Node2D:
