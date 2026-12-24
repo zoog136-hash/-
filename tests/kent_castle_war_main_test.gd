@@ -488,10 +488,14 @@ func window() -> void:
 	await shown("holder")
 	check(words("Nd_Inside/Btn_Move_Left/Label")=="성문 안쪽" and words("Nd_Inside/Btn_Move_Right/Label")=="수호탑" and node_of("Nd_Inside/Btn_Move_Center")==null and node_of("Nd_Outside/Btn_Move_Left")==null,"the holder moves inside")
 	var gold: int=world.gold
+	var income: int=int(war.state.war.income)
 	check(await touch("Nd_Inside/Btn_Move_Left"),"성문 안쪽 is touched")
 	for _i: int in 1800:
 		if world.gold!=gold and not world.player.movement_locked:break
 		await process_frame
 	var cell: Vector2i=war.player_cell()
 	check(world.gold==gold-3000 and (cell-(RULES.data().places.gate as Vector2i)).length()<=6.0 and not siege().is_open(),"moved for 3,000: %s"%[cell])
+	check(int(war.state.war.income)==income+3000,"the fee is 전쟁 수입")
+	var file: Variant=JSON.parse_string(FileAccess.get_file_as_string(world.save_path()))
+	check(file is Dictionary and int(file.gold)==world.gold and int(file.ai_users.kent_castle.war.income)==income+3000,"saved with the arrival, both")
 	world.hud._close_workspace()

@@ -567,13 +567,13 @@ func _travel(place: String) -> Dictionary:
 	if not problem.is_empty(): return {"ok":false,"reason":problem}
 	var cell: Vector2i = RULES.data().places[place]
 	var left: int = int(world().gold)-int(RULES.data().travel)
-	# Saved with the arrival, as the price is.
-	var fee: int = int(RULES.data().travel)
-	state.war.income = int(state.war.income)+fee
 	var moved: Dictionary = await world().item523_teleport_land_loading(RULES.LAND,[cell.x-2,cell.y-2,cell.x+2,cell.y+2],{"gold":left})
-	if not moved.get("ok",false) and running(): state.war.income = int(state.war.income)-fee
 	if not moved.get("ok",false): return {"ok":false,"reason":str(moved.get("reason","이동 실패"))}
 	world().gold = left
+	# Counted once it is paid: a save made while the place loads holds neither.
+	if running():
+		state.war.income = int(state.war.income)+int(RULES.data().travel)
+		_save()
 	world()._update_hud()
 	return {"ok":true,"reason":"%s(으)로 이동했습니다" % RULES.PLACE_NAMES[place]}
 
@@ -586,8 +586,13 @@ func _in_inner() -> bool:
 	var w: Node = world()
 	return w.current523_aden_source_active() and int(w.field_map.data.get("source_land_id",-1)) == RULES.INNER
 
+## While the siege runs the castle belongs to whoever has the crown: its inner
+## way out leads past the walls.
+func _may_be_inner() -> bool: return player_holds() if running() else owned()
+
 func inner_problem() -> String:
-	if not owned(): return "%s의 성주만 들어갈 수 있습니다" % RULES.data().get("name","켄트 성")
+	if owned() and not _may_be_inner(): return "성을 가진 쪽만 성 안으로 이동할 수 있습니다"
+	if not _may_be_inner(): return "%s의 성주만 들어갈 수 있습니다" % RULES.data().get("name","켄트 성")
 	if not RULES.data().has("inner"): return "내성의 원본 위치를 확인할 수 없습니다"
 	if _in_inner(): return "이미 내성에 있습니다"
 	return _travel_block()
@@ -604,13 +609,16 @@ func _enter_inner() -> Dictionary:
 	var w: Node = world()
 	var cell: Vector2i = RULES.data().inner.cell
 	var moved: Dictionary = await w.content523_enter_land_loading(int(RULES.data().inner.land),[cell.x-1,cell.y-1,cell.x+1,cell.y+1],w.ITEM523_SCROLL_ARRIVAL_WAIVE+["InnerCastle","NoLoseExperience","NoDropItem","NoBookmark"],{})
-	return {"ok":true,"reason":"내성으로 이동했습니다"} if moved.get("ok",false) else {"ok":false,"reason":str(moved.get("reason","이동 실패"))}
+	if not moved.get("ok",false): return {"ok":false,"reason":str(moved.get("reason","이동 실패"))}
+	# TurnOffAutoForTeleport of the Land, as every other way in.
+	if w.player.auto_enabled: w.player.set_auto_enabled(false)
+	return {"ok":true,"reason":"내성으로 이동했습니다"}
 
 ## Who no longer holds the castle does not stay in it.
 func _leave_inner() -> void:
-	if owned() or not _in_inner() or int(world().hp) <= 0 or MAP_LOADING.busy(world()): return
+	if _may_be_inner() or not _in_inner() or int(world().hp) <= 0 or MAP_LOADING.busy(world()): return
 	var moved: Dictionary = await world().run_map_loading(world().dungeon523_return_to_village_loading,"마을로 돌아가는 중")
-	if moved.get("ok",false) and service() != null and world() != null: _say("성을 잃어 내성에서 나왔습니다")
+	if moved.get("ok",false) and service() != null and world() != null: _say("성을 빼앗겨 내성에서 나왔습니다")
 
 # ------------------------------------------------------------------ targets
 

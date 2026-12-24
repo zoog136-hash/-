@@ -1133,7 +1133,7 @@ static func exchange_rate(currency_id: int) -> int:
 	var value: Variant=row.get("ExchangeRate",1)
 	return int(value) if integer(value) and int(value)>0 else 1
 
-## The player's own 켄트 성 공성전 (kent_war.gd); false without one.
+## The player stands in the 켄트 성 공성전 (castle_shop.gd); false without one.
 func siege_running() -> bool:
 	return CastleShop.siege_running(world)
 
@@ -1366,7 +1366,7 @@ func _quote_merchant_ready(id: int, quantity: int, preview_only: bool=false, lis
 			if not qualification.ok:return fail(str(qualification.reason))
 	# AvailableSiegeTime false = not sold while a siege runs; LimitNotInSiegeTime
 	# true = sold only outside a siege: 664 such rows (e.g. 무기 방어구 상인 배틀
-	# 사이드) are closed only while the player's own 켄트 성 공성전 runs.
+	# 사이드) are closed only while the player stands in the 켄트 성 공성전.
 	if not row.get("AvailableSiegeTime") is bool or not row.get("LimitNotInSiegeTime") is bool:return fail("NPC 공성 시간 조건 형식 오류")
 	if siege_running() and (row.AvailableSiegeTime!=true or row.LimitNotInSiegeTime==true):return fail("공성 중에는 구매할 수 없습니다")
 	if int(row.get("DialogActionTypeID",0))!=1:return fail("NPC 원본 판매 동작 조건 미충족")

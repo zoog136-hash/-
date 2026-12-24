@@ -15,9 +15,12 @@ static func war_of(world: Variant) -> Object:
 	var war: Variant = users.get("war") if users is Object else null
 	return war if war is Object else null
 
+## The merchants' siege hours: while the player stands in the siege. Elsewhere
+## they sell on, so that a hunt's own shopping is not stopped by it (TWILIGHT:
+## the original closes these rows for everyone in siege time).
 static func siege_running(world: Variant) -> bool:
 	var war: Object = war_of(world)
-	return war != null and war.running()
+	return war != null and war.active()
 
 ## Why `offer` is not for sale now ("" = it is, or it is no castle row).
 static func refusal(world: Variant, offer: int) -> String:

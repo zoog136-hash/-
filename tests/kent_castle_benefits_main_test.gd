@@ -162,13 +162,16 @@ func merchants() -> void:
 	var closed: String = "공성 중에는 구매할 수 없습니다"
 	check(not shop.siege_running(),"no siege, no closed rows")
 	war.state.war = {"start":SUNDAY}
-	check(shop.siege_running(),"the player's own siege counts")
+	check(not shop.siege_running(),"nor for who hunts elsewhere")
+	war.mounted = true
+	check(shop.siege_running(),"the siege the player stands in counts")
 	var row: int = 0
 	for goods: Dictionary in DEF.rows("MerchantGoods"):
 		if goods.get("AvailableSiegeTime") == false and str(shop.quote_merchant(int(goods.ID),1).get("reason","")) == closed:
 			row = int(goods.ID)
 			break
 	check(row > 0,"a row not sold in a siege is refused")
+	war.mounted = false
 	war.state.war = {}
 	check(row > 0 and str(shop.quote_merchant(row,1).get("reason","")) != closed,"and sold after it: %d %s" % [row,shop.quote_merchant(row,1).get("reason","")])
 
@@ -206,7 +209,13 @@ func inner() -> void:
 	check(not (await war.enter_inner()).ok and land() != RULES.INNER,"내성 is closed to others")
 	hold_castle()
 	world.portal_cooldown = 0.0
+	# The crown lost in a running siege: the inner way past the walls is shut.
+	war.state.war = {"start":SUNDAY,"ends":SUNDAY+3000,"since":SUNDAY,"there":SUNDAY,"holder":WAR.KEEPER.id,"taken":true,"crown":false,"fought":true,"income":0,"hp":{"main":1,"west":1,"east":1,"tower":1}}
+	check(war.inner_problem().contains("성을 가진 쪽만"),"the owner who lost the crown: "+war.inner_problem())
+	war.state.war = {}
+	world.player.set_auto_enabled(true)
 	var moved: Dictionary = await war.enter_inner()
+	check(not world.player.auto_enabled,"AUTO is off after it")
 	if not check(moved.ok and land() == RULES.INNER,"the holder enters 내성: %s at %d" % [moved.reason,land()]): return
 	await frames(10)
 	var people: Array = TOWN.INPUTS.project_regions(RULES.INNER).get(RULES.INNER,[]).map(func(npc: Dictionary) -> String: return str(npc.get("name","")))

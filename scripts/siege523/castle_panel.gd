@@ -40,7 +40,7 @@ func refresh() -> void:
 			if is_instance_valid(owner): owner.show_message(str(moved.reason)))
 	_label("켄트 성의 전리품 · 하루 1회씩(자정 초기화)",body,15,UI.GOLD)
 	for offer: int in SHOP.OFFERS: _offer(offer,mine)
-	_label("전쟁 수입: 공성에서 이기면 이번 공성에 낸 선포 비용과 이동 비용을 돌려받습니다. 공성 중에는 전리품 상점과 일부 상점 품목을 살 수 없습니다.",body,12,UI.MUTED)
+	_label("전쟁 수입: 공성에서 이기면 이번 공성에 낸 선포 비용과 이동 비용을 돌려받습니다. 공성 중에는 전리품을 살 수 없고, 공성 지역에서는 일부 상점 품목도 살 수 없습니다.",body,12,UI.MUTED)
 
 func _picture(asset: int, extent: Vector2, parent: Node) -> void:
 	var found: Dictionary = IMAGES.resolve_asset(asset)
@@ -76,7 +76,8 @@ func _offer(id: int, mine: bool) -> void:
 	_button("구매 · "+cost,"CastleOffer_%d" % id,column,func() -> void:
 		hud.confirm_source_action(str(offer.name),"%s\n차감: %s" % [offer.name,cost],"구매",func(_count: int) -> void:
 			var result: Dictionary = shop.buy(id,1,shop.Delivery.BAG_OR_BOX)
-			hud.show_message(str(result.get("reason","구매했습니다")) if not result.ok else "구매했습니다 · "+str(offer.name))
+			# The runtime's own words: they name the 보관함 when the bag is full.
+			hud.show_message(str(result.get("reason","구매했습니다")))
 			hud.get_parent()._update_hud()
 			hud.refresh_inventory(hud.get_parent().inventory)
 			if is_inside_tree(): refresh()))
