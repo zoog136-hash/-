@@ -145,6 +145,8 @@ CHECKS = [
     ('domination_stone_restart_main_test', []),
     # 월드·마스터 던전: a picture on every card, one card for a name; needs the original UI pack.
     ('dungeon_card_list_main_test', []),
+    # 기란 성·아덴 성 공성전; the calendar runs without the original pack.
+    ('castle_sieges523_main_test', []),
     ('boss_route_main_test', []),
     ('original_second_form_main_test', []),
     ('current523_source_portal_walk_main_test', []),
@@ -2807,6 +2809,7 @@ def main():
                       'domination_stones523_main_test':'DOMINATION_STONES_RESULT',
                       'domination_stone_restart_main_test':'DOMINATION_STONE_RESTART_RESULT',
                       'dungeon_card_list_main_test':'DUNGEON_CARD_LIST_RESULT',
+                      'castle_sieges523_main_test':'CASTLE_SIEGES_RESULT',
                       'boss_route_main_test':'BOSS_ROUTE_RESULT',
                       'original_second_form_main_test':'ORIGINAL_SECOND_FORM_RESULT',
                       'current523_source_portal_walk_main_test':'CURRENT523_SOURCE_PORTAL_WALK_MAIN_RESULT',
