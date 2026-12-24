@@ -134,7 +134,8 @@ func play() -> void:
 		var object: Node=war.objects[kind]
 		check(is_instance_valid(object.source_m_view) and object.source_m_view.visible,"%s has its original body: %s"%[kind,object.source_m_view.selection_status.get("reason","") if is_instance_valid(object.source_m_view) else "none"])
 	check(war.flags.size()==10 and war.guards.size()==2 and war.guards.all(func(guard: Node) -> bool:return is_instance_valid(guard.source_m_view)),"ten flags and two 근위병 of the original posts")
-	check(war.guards.all(func(guard: Node) -> bool:return guard.source_m_view.selection_status.has("death_unavailable") and guard.source_m_view.selection_status.role_actions.has("attack")),"only the 근위병's undecodable falling file is left out")
+	check(war.guards.all(func(guard: Node) -> bool:return int(guard.source_m_view.selection_status.sprite_id)==3136 and guard.source_m_view.selection_status.role_actions=={"idle":3,"walk":0,"attack":1,"hit":2,"death":8} and guard.source_m_view.duration("death")>0.0),"the 근위병 walks, strikes and falls with its own body")
+	asked()
 	var sides: Array=world.ai_users.actors.values().map(func(actor: Node) -> String:return str(actor.get_meta(WAR.SIDE,"")))
 	check(sides.count("ally")==WAR.ALLIES and sides.count("guard")==WAR.ENEMIES,"both sides are there: %s"%[sides])
 	var outside: Vector2=field.coordinates.to_world(Vector2(33105,32770))
@@ -264,6 +265,12 @@ func play() -> void:
 	await panel()
 	world.queue_free()
 	await process_frame
+
+## What the phone's cooked bodies must hold, exactly (cooked_actor_store.gd).
+func asked() -> void:
+	for kind: Array in [["main",{"idle":3,"walk":3,"hit":2,"death":8}],["west",{"idle":3,"walk":3,"death":8}],["east",{"idle":3,"walk":3,"hit":2,"death":8}],["tower",{"idle":3,"walk":3,"hit":2,"death":8}]]:
+		check(war.objects[kind[0]].source_m_view.selection_status.role_actions==kind[1],"%s asks for its declared actions: %s"%[kind[0],war.objects[kind[0]].source_m_view.selection_status.role_actions])
+	check(war.flags[0].selection_status.role_actions=={"idle":3,"walk":3},"a flag only stands")
 
 func side_of(side: String) -> Array:
 	return world.ai_users.actors.values().filter(func(actor: Node) -> bool:return actor.get_meta(WAR.SIDE,"")==side)
