@@ -142,14 +142,13 @@ func drink() -> bool:
 
 func places() -> void:
 	var table: Array = []
-	var waive: Array = world.ITEM523_TELEPORT_WAIVE.duplicate() + ["MinLevel", "LandCondition", "CompetitionDungeonLand"]
+	var waive: Array = world.ITEM523_TELEPORT_WAIVE + world.DUNGEON523_ENTRY_WAIVE + ["MinLevel", "LandCondition", "CompetitionDungeonLand", "PccheckLog"]
 	var spent_field: float = -1.0
 	for place: Array in PLACES:
 		world.active_item_buffs = {}
 		var moved: Dictionary = world.content523_enter_land(place[1], place[2], waive)
 		if not check(moved.ok and world._kill_map_id() == "m523_land_%d" % place[1], "%s entered: %s" % [place[0], moved.reason]): continue
-		for i: int in 30: await process_frame
-		world.set_process(false)
+		await placed_monster()
 		world.level = 90
 		world.experience = 0
 		var base: int = int(SOURCE.row("NpcClass", place[3]).Exp)
@@ -181,9 +180,8 @@ func places() -> void:
 		if spent_field < 0.0: spent_field = spent
 		check(is_equal_approx(spent, spent_field), "%s blessing use %.4f, field %.4f" % [place[0], spent, spent_field])
 		# A monster the field itself placed.
-		for slot: Dictionary in world.field_population.slots:
-			var actor: Variant = slot.get("monster")
-			if not is_instance_valid(actor) or actor.dead or actor.exp_reward <= 0: continue
+		var actor: Variant = placed()
+		if actor != null:
 			var before: int = world.experience
 			bless(99999)
 			var due: int = roundi(actor.hunt_base_experience() * place[4] * ordinary * 7.0)
@@ -191,10 +189,24 @@ func places() -> void:
 			world._on_monster_died(actor)
 			check(absi(world.experience - before - due) <= 1, "%s own monster %s: %d, due %d" % [place[0], actor.monster_name, world.experience - before, due])
 			row["own"] = [actor.monster_name, world.experience - before]
-			break
 		check(row.has("own"), "%s has monsters" % place[0])
 		table.append(row)
 	evidence["one_kill_lv90"] = table
+
+func placed() -> Variant:
+	for slot: Dictionary in world.field_population.slots:
+		var actor: Variant = slot.get("monster")
+		if is_instance_valid(actor) and not actor.dead and actor.exp_reward > 0: return actor
+	return null
+
+## Lets the game run until the field has placed a monster of its own.
+func placed_monster() -> void:
+	world.set_process(true)
+	for i: int in 900:
+		world.hp = world._effective_max_hp()
+		await process_frame
+		if i > 30 and placed() != null: break
+	world.set_process(false)
 
 ## A potion drunk before the update: its saved buff has no new field.
 func running_potion_reloads() -> void:
