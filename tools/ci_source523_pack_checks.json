@@ -276,6 +276,9 @@
   "guardian_skill_special_tab_main_test": {
    "reason": "Require the installed 523 tables and original UI pack: an opened 수호성 use skill is listed by touch in the original skill window's 특수 tab on actual Main at 2000x897 with its original picture, text, material and cooldown, dragged to a quick slot, cast by a tap, and still there on a second Main."
   },
+  "elf_phoenix_overheat_main_test": {
+   "reason": "요정 피닉스 두 형태와 오버 히트 선 버스트 단계 비교에 원본 표 필요"
+  },
   "summon_command_window_main_test": {
    "reason": "Require the installed UI pack and its complete UI manifest: the original summon target scene (Set_T_Cen_TargetLayout_Summon) is built on actual Main and each order is given by touch to a really cast 서먼 가디언, also beside the detail that 상세 보기 of the original skill window opens, and closes with it."
   },
