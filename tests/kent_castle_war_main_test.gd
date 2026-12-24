@@ -8,6 +8,7 @@ const QA=preload("res://tests/qa_class_selection.gd")
 const PRESENCE=preload("res://tests/pack_presence.gd")
 const PROFILE=preload("res://tests/pack_profile.gd")
 const RULES=preload("res://scripts/siege523/kent_rules.gd")
+const STRIP=preload("res://scripts/siege523/kent_war_hud.gd")
 const WAR=preload("res://scripts/siege523/kent_war.gd")
 ## Sunday 2026-12-27 20:00 KST.
 const SUNDAY: int=1798369200
@@ -329,7 +330,17 @@ func away() -> void:
 	check(not war._strip.get_global_rect().intersects(bar.panel.get_global_rect()),"the strip and a boss's HP bar stand apart: %s %s"%[war._strip.get_global_rect(),bar.panel.get_global_rect()])
 	bar.panel.hide()
 	bar.set_process(true)
-	check(strip("KentWarAway").ends_with("남은 시간 2분 59초") and strip("KentWarStatus").contains("시험혈맹 혈맹 수호 중 19분 59초") and strip("KentWarStatus").contains("수호탑 "),"outside the castle the strip counts the three minutes: "+strip("KentWarStatus"))
+	check(strip("KentWarAway").ends_with("남은 시간 2분 59초") and strip("KentWarStatus").contains("수호탑 "),"outside the castle the strip counts the three minutes: "+strip("KentWarStatus"))
+	check(bar_words("Label")=="시험혈맹 켄트 성 점령 중" and bar_words("Label_Time")=="19:59" and not strip("KentWarStatus").contains("수호 중"),"the original time bar tells who holds the castle and how long: %s %s"%[bar_words("Label"),bar_words("Label_Time")])
+	check(button_words(2156)=="48:19" and button_words(1764)=="진행 중","the original 공성전 button counts the siege: %s %s"%[button_words(2156),button_words(1764)])
+	var name: String=STRIP.NEIGHBOURS.filter(func(panel: String) -> bool:return world.hud.get_node_or_null(panel)==null).front()
+	var rival:=PanelContainer.new()
+	rival.name=name
+	world.hud.add_child(rival)
+	check(not STRIP.room(world.hud),"%s takes the place of the bar"%name)
+	war._strip.second.emit()
+	check(bar_words("Label").is_empty() and strip("KentWarStatus").contains("시험혈맹 혈맹 수호 중 19분 59초"),"with another panel at its place the strip tells it: "+strip("KentWarStatus"))
+	rival.free()
 	clock(SUNDAY+100+WAR.AWAY_SECONDS)
 	check(war.map_words().contains("진행 중") and war.map_words().contains("시험혈맹 혈맹이 지키고"),"the map's 공성전 tab tells it: "+war.map_words())
 	check(war.player_holds(),"three minutes to come back")
@@ -361,6 +372,9 @@ func away() -> void:
 	clock(SUNDAY+86400)
 	check(not war.running() and war.state.owner==WAR.PLAYER_SIDE,"but one held almost to the end is won")
 	check(war.hud_status().is_empty() and strip("KentWarStatus").is_empty(),"no strip without a siege")
+	check(bar_words("Label").is_empty() and button_words(2156).is_empty(),"nor the original bar and button")
+	var ended: Node2D=hud523().notice()
+	check(ended!=null and ended.is_visible_in_tree() and all_words(ended)==["시험혈맹 혈맹이 켄트 성 공성전에 승리하였습니다."],"the original notice tells who won: %s"%[all_words(ended) if ended!=null else []])
 	war.state=before
 	world.player.global_position=spot
 	clock(SUNDAY+701)
@@ -385,6 +399,22 @@ func panel() -> void:
 func strip(line: String) -> String:
 	var label: Variant=world.hud.find_child(line,true,false)
 	return label.text if label is Label and label.is_visible_in_tree() else ""
+
+func hud523() -> RefCounted: return world.hud.original_main_ui_controller.siege_hud()
+
+func all_words(scene: Node) -> Array:
+	return scene.find_children("*","",true,false).filter(func(part: Node) -> bool: return part.has_meta("source_text")).map(func(part: Node) -> String: return str(part.get_meta("source_text").original_options.text))
+
+## A text of the original siege time bar ("" = not on the screen).
+func bar_words(suffix: String) -> String:
+	var scene: Node2D=hud523().bar()
+	if scene==null or not scene.is_visible_in_tree():return ""
+	var at: Dictionary=hud523().TREE.locate(scene,hud523()._bar_out,"Nd_Timebar/"+suffix)
+	return str(at.player.source_nodes[at.offset].get_meta("source_text").original_options.text)
+
+func button_words(offset: int) -> String:
+	var scene: Node2D=hud523().button()
+	return str(scene.source_nodes[offset].get_meta("source_text").original_options.text) if scene!=null and scene.is_visible_in_tree() else ""
 
 # ------------------------------------------------------------------ the original window
 
