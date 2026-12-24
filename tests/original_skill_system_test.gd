@@ -76,7 +76,7 @@ func run() -> void:
 	reset_cast()
 	world.selected_monster = dummy
 	check(world._cast_job_skill("쇼크 스턴"), "learned shock cast")
-	check(world.mp == 999 - int(shock.mp), "exact shock cost")
+	check(world.mp == 999 - world.STAT_EFFECTS523.skill_mp(world, shock), "exact shock cost")
 	check(world.skill_cooldowns.has("쇼크 스턴"), "cast starts cooldown")
 	CLOCK.settle(world)
 	reset_cast()
@@ -98,7 +98,7 @@ func run() -> void:
 	world.quickslots[0]["auto"] = true
 	world.auto_buff_check_timer = 0
 	world._run_auto_buff_quickslots(1)
-	check(world.active_skill_buffs.has("카운터 배리어") and world.mp == 999 - int(counter.mp), "registered automatic buff uses the shared cost path")
+	check(world.active_skill_buffs.has("카운터 배리어") and world.mp == 999 - world.STAT_EFFECTS523.skill_mp(world, counter), "registered automatic buff uses the shared cost path")
 	reset_cast()
 	check(world._cast_job_skill("카운터 배리어"), "base counter retains quickslot cast")
 	check(world.active_skill_buffs.size() == 1, "upgrade passives do not stack buff instances")

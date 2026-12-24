@@ -26,6 +26,8 @@ var pvp_damage: int = 0
 var pvp_reduction: int = 0
 ## 랭커 버프 'PVP 무기 크리티컬 확률': its weapon attacks on the player only.
 var pvp_weapon_critical: int = 0
+## 죽음 (KarmaDeath): raises the experience a player loses to this killer.
+var death_stat: int = 0
 var damage_reduction: int = 0
 var gear: float = 1.0
 ## Current enemy: a TwilightMonster, another TwilightAiUser or the player.
@@ -76,6 +78,7 @@ func configure(owner_service: Object, world_ref: Node, entry: Dictionary, stats:
 	melee_critical_rate = 8; ranged_critical_rate = 8; magic_critical_rate = 8
 	damage_reduction = int(stats.get("damage_reduction",0))
 	pvp_damage = int(stats.get("pvp_damage",0))
+	death_stat = int(stats.get("death_stat",0))
 	pvp_reduction = int(stats.get("pvp_reduction",0))
 	pvp_weapon_critical = int(stats.get("pvp_weapon_critical",0))
 	attack_type = str(class_record.get("attack_type","melee"))

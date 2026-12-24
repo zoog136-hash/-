@@ -2,6 +2,7 @@ extends RefCounted
 class_name TwilightOriginalSkillService
 const OPTION_PREFS = preload("res://scripts/ui/original_ui/source_option_prefs.gd")
 const FINAL_BLOW = preload("res://scripts/crafting/patch523_final_blow.gd")
+const STAT_EFFECTS = preload("res://scripts/progression/stat_effects523.gd")
 const FRAME_HITCH = preload("res://scripts/boot/frame_hitch_log.gd")
 const ARCHIVED_ROWS = preload("res://scripts/skills/archived_rows523.gd")
 const LINKED_ROWS = preload("res://scripts/skills/linked_effect_rows523.gd")
@@ -353,9 +354,9 @@ func cost_reason(skill: Dictionary, quote_materials: bool = true) -> String:
 	if not estimate_reason.is_empty(): return estimate_reason
 	var ammo_reason: String=progression.ammo_problem(skill)
 	if not ammo_reason.is_empty():return ammo_reason
-	if world.mp < int(skill.get("mp", 0)): return "MP 부족"
+	if world.mp < STAT_EFFECTS.skill_mp(world, skill): return "MP 부족"
 	if world.hp <= int(skill.get("hp", 0)): return "HP 부족"
-	if auto_reserve_mp > 0 and int(skill.get("mp", 0)) > 0 and world.mp - int(skill.mp) < auto_reserve_mp: return "최소 잔여 MP"
+	if auto_reserve_mp > 0 and int(skill.get("mp", 0)) > 0 and world.mp - STAT_EFFECTS.skill_mp(world, skill) < auto_reserve_mp: return "최소 잔여 MP"
 	if auto_reserve_hp > 0 and int(skill.get("hp", 0)) > 0 and world.hp - int(skill.hp) < auto_reserve_hp: return "최소 잔여 HP"
 	if skill.get("source523", {}).get("applied", []).has("mana") and world.mp >= world._effective_max_mp(): return "MP가 이미 가득 참"
 	return str(material_plan(skill).reason) if quote_materials else ""
@@ -371,23 +372,25 @@ func spend(skill: Dictionary, changed: Variant = null, area_quote: Dictionary = 
 	elif str(skill.get("attack_type", "")) == "ranged" and not skill.get("items", {}).is_empty() and world.has_method("_elemental_weapon") and world._elemental_weapon().has("arrow"):
 		# The last arrows still hit as themselves, not as 무형 화살.
 		skill["paid_arrow"] = {"shop":WEAPON_AMMO.selected(world, "화살"), "profile":PATCH_AMMO.profile(world._find_catalog_item_record(str(world.equipped_ammo)))}
+	# The ammunition and material owners pay the MP written in the skill they get.
+	var final_mp: int = STAT_EFFECTS.skill_mp(world, skill)
 	var physical: Dictionary=plan.get("physical_ammo",{})
 	if not physical.is_empty():
 		var owner: Script=load("res://scripts/loot/current523_native_stack.gd")
 		var current: Dictionary=owner.call("original_skill_ammo",world,str(physical.cost_role),int(physical.quantity))
 		if current!=physical:return false
-		var paid: Dictionary=owner.call("consume_ammo",world,str(physical.inventory_key),int(physical.quantity),int(skill.get("mp",0)),null,false,{"hp_cost":int(skill.get("hp",0)),"legacy_spent":plan.spent.duplicate(true),"skill_id":str(skill.get("id","")),"material_requests":plan.get("physical_materials",[]).duplicate(true),"resolved_skill":skill.duplicate(true)})
+		var paid: Dictionary=owner.call("consume_ammo",world,str(physical.inventory_key),int(physical.quantity),final_mp,null,false,{"hp_cost":int(skill.get("hp",0)),"legacy_spent":plan.spent.duplicate(true),"skill_id":str(skill.get("id","")),"material_requests":plan.get("physical_materials",[]).duplicate(true),"resolved_skill":skill.duplicate(true).merged({"mp":final_mp},true)})
 		if not paid.get("ok",false) or not paid.get("saved",false) or paid.get("consumed")!=physical.quantity:
 			world.hud.show_message(str(paid.get("reason","원문 스킬 탄약·비용 저장 연결 대기")));return false
 		world._refresh_ammo_counters();return true
 	var materials: Array = plan.get("physical_materials", [])
 	if not materials.is_empty():
-		var paid: Dictionary=load("res://scripts/loot/current523_native_stack.gd").call("spend_original_skill_materials",world,skill,plan)
+		var paid: Dictionary=load("res://scripts/loot/current523_native_stack.gd").call("spend_original_skill_materials",world,skill.merged({"mp":final_mp},true),plan)
 		if not paid.get("ok",false) or not paid.get("saved",false):world.hud.show_message(str(paid.get("reason","원문 스킬 재료 저장 연결 대기")));return false
 		if changed is Dictionary and plan.spent.is_empty():
 			changed["native_material_only"] = not materials.any(func(request: Dictionary) -> bool: return request.has("quest_reward_receipt"))
 		return true
-	world.mp -= int(skill.get("mp", 0))
+	world.mp -= final_mp
 	world.hp -= int(skill.get("hp", 0))
 	preload("res://scripts/loot/ownership_mark.gd").touch(world)
 	for item: String in plan.spent: world.inventory[item] = int(world.inventory.get(item,0)) - int(plan.spent[item])
