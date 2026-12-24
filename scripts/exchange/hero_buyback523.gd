@@ -62,7 +62,7 @@ func buyback_reference(world: Node, raw: Dictionary, bless: int, equipment: bool
 
 ## Empty means this class still takes the original adena path. A refused
 ## diamond quote is never a reason to try a second, less protective sale.
-func quote(world: Node, row: Dictionary, quantity: int) -> Dictionary:
+func quote(world: Node, row: Dictionary, quantity: int, listing: bool=false) -> Dictionary:
 	var name:=str(row.name)
 	var uid:=str(row.instance_id)
 	if name in ["아데나",WALLET]:return {}
@@ -76,11 +76,15 @@ func quote(world: Node, row: Dictionary, quantity: int) -> Dictionary:
 		record=DROP.bless_stack_record(name,func(base: String)->Dictionary:return world._find_catalog_item_record(base))
 	var id:=int(row.get("item_class_id",record.get("source_item_class_id",owned.get("class_id",0))))
 	if id<=0:return {}
+	# The whole bag is asked at once: the record's own copy of ItemClass.GradeID
+	# spares a definition read for every ordinary item.
+	if listing and record.has("source_grade_id") and not eligible(int(record.source_grade_id)):return {}
 	var raw: Dictionary=SOURCE.row("ItemClass",id)
 	if not eligible(int(raw.get("GradeID",0))):return {}
 	if raw.get("TestItem")!=false or RETIRED.item(id):return fail("판매 대상이 아닙니다")
-	var ready: Dictionary=shop._ready_for_action()
-	if not ready.ok:return ready
+	if not listing:
+		var ready: Dictionary=shop._ready_for_action()
+		if not ready.ok:return ready
 	if world._item_locked(name) or world._item_locked(name,uid):return fail("잠긴 아이템은 판매할 수 없습니다")
 	if world.equipped_ammo==name:return fail("장착 중인 탄약입니다")
 	for slot: Variant in world.equipped_items.values():
@@ -121,7 +125,7 @@ func quote(world: Node, row: Dictionary, quantity: int) -> Dictionary:
 	var price:=buyback_reference(world,raw,bless,DROP.equipment(record))
 	var unit:=int(price.get("unit",0))
 	if unit<=0:return fail("거래소 기준가의 90%가 1 다이아 미만이거나 가격 정보가 없습니다")
-	var total:=payment(unit,quantity,int(world.inventory.get(WALLET,0)))
+	var total:=payment(unit,quantity,0 if listing else int(world.inventory.get(WALLET,0)))
 	if total<=0:return fail("다이아 보유 한도 초과")
 	return {"ok":true,"name":name,"id":id,"uid":uid,"revision":world.ownership_revision,"quantity":quantity,"kind":kind,
 		"unit":unit,"payment":total,"maximum":maximum,"bless":bless,"level":int(entry.get("level",0)),

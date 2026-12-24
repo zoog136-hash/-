@@ -3,11 +3,12 @@ extends "res://tests/original_proc_main_base.gd"
 ## - results (success and failure) are the BuffCardSourceView.IsMergeOut cards
 ##   of the grade only; packs still draw every registered card;
 ## - every card is material, also the 338 that never come out of a fusion, for a
-##   fusion and for 스킬 각성 growth; a copy held for a quest is not;
+##   fusion and for 스킬 각성 growth; a copy held for a quest or a locked card is not;
 ## - 합성 확률 lists what the fusion draws from, and the window counts the same;
 ## - an existing save opens unchanged and its cards are material at once.
 const CARDS = preload("res://scripts/card_draw_fusion.gd")
 const WINDOW = preload("res://scripts/ui/original_ui/source_main_card_fusion_window.gd")
+const LOCKS = preload("res://scripts/cards/card_lock523.gd")
 const GROWTH = preload("res://scripts/cards/skill_awakening_growth.gd")
 const DECKS: Dictionary = {"변신":1, "마법인형":2, "성물":98}
 const GRADE_IDS: Dictionary = {"일반":1, "고급":2, "희귀":3, "영웅":4, "전설":5, "신화":32, "유일":52}
@@ -162,6 +163,9 @@ func window_counts() -> void:
 	var window: RefCounted = world.hud.original_main_ui_controller.feature_window("card_fusion")
 	if not check(window != null and window.is_open(), "the original card fusion window"): return
 	check(window._available("희귀") == 4 and window._available("고급") == engine.pools["변신"]["고급"].size() and window._available("고급") == engine.spare_count("변신", "고급"), "the window counts what the fusion takes: %d, %d" % [window._available("희귀"), window._available("고급")])
+	LOCKS.set_locked(world, "변신", held, true)
+	check(window._available("희귀") == 0, "a locked card stays out of the material: %d" % window._available("희귀"))
+	LOCKS.set_locked(world, "변신", held, false)
 	window._select_filter("희귀")
 	window._auto_register()
 	check(window._registered == [held, held, held, held] and window._can_fuse(), "카드 자동 등록 takes the free copies: %d" % window._registered.size())

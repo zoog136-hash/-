@@ -57,6 +57,9 @@ var chance_text: String=""
 var half: String=INFO
 ## [{grade_id, grade_name, rows}]: one title row and its card rows each.
 var sections: Array=[]
+## Nd_Info node -> its title, for a draw that is not a fusion ("row": the
+## words after the grade on the title row).
+var titles: Dictionary={}
 ## The card rows of every section, in list order.
 var rows: Array=[]
 ## Nodes of the window behind that are hidden until this popup closes.
@@ -121,9 +124,10 @@ static func _card_row(record: Dictionary, percent: float) -> Dictionary:
 
 ## `sentence`: the filled UITextData 49984 row. `source_grade` / `source_name`:
 ## the material grade of the title row (`source_grade` 0: by its name).
-## `found`: shares() or card_shares().
-func open(parent: Node, sentence: String, source_grade: int, source_name: String, found: Array) -> Dictionary:
+## `found`: shares() or card_shares(). `named`: `titles`.
+func open(parent: Node, sentence: String, source_grade: int, source_name: String, found: Array, named: Dictionary={}) -> Dictionary:
 	chance_text=sentence
+	titles=named
 	return _open_half(parent,INFO,[{"grade_id":source_grade,"grade_name":source_name,"rows":found}])
 
 ## 합성 시도 보상 확률: `lanes` = [{grade_name, rows}], one per reward.
@@ -150,6 +154,8 @@ func _spec() -> Dictionary:
 	if half==INFO:
 		spec[TRY]={"exclude":true}
 		spec[CHANCE]={"role":"source_text","text":chance_text}
+		for path: String in titles:
+			if path!="row":spec[INFO+"/"+path]={"role":"source_text","text":str(titles[path])}
 	else:
 		spec[INFO]={"exclude":true}
 	return spec
@@ -182,6 +188,7 @@ func _build_line(line: Dictionary, key: String) -> Dictionary:
 		if int(line.get("grade_id",0))>0:tint["grade_id"]=int(line.grade_id)
 		spec={"Panel_TryInfo" if half==INFO else "Panel":{"exclude":true},
 			panel+"/Label_Class":GradeFx.name_spec(tint,"[%s]" % str(line.grade_name))}
+		if half==INFO and titles.has("row"):spec["Panel/Label"]={"role":"source_text","text":str(titles.row)}
 	else:
 		spec={"Panel/Label":GradeFx.name_spec(line,str(line.name)),
 			"Panel/Label_Probability":{"role":"source_text","text":share_text(float(line.percent))}}

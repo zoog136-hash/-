@@ -322,7 +322,7 @@ func _select(schedule_id: int) -> Dictionary:
 		return _review_edit("add",schedule_id)
 	selected=schedule_id
 	var assessed: Dictionary=_assess(_entry(schedule_id))
-	var reason: String=str(assessed.get("reason","이동 조건 확인 중"))
+	var reason: String=str(assessed.get("reason","이동 조건을 확인하고 있습니다."))
 	if _editor and not _running() and not _active_ids(_presets).has(schedule_id):
 		reason+=" · 한 번 더 눌러 추가"
 	_message(reason)
@@ -428,7 +428,7 @@ func _start() -> Dictionary:
 	if assessed.get("code")=="LOCAL_POLICY_DISABLED" and int(entry.destinations[0].land.ID)==4 and world().call("current523_aden_source_active"):
 		# UI52 replaces the old settings panel. Keep opt-in explicit and
 		# separate from the subsequent paid move confirmation.
-		FeatureReview.request(hud(),"스케줄 이동 설정","현재 아덴 안에서 사냥터로 이동할 수 있도록 자체 이동 사용을 켤까요? 지금은 이동하거나 비용을 차감하지 않습니다.","사용",func(_count: int) -> void:
+		FeatureReview.request(hud(),"스케줄 이동 설정","현재 아덴 안에서 사냥터로 걸어가는 기능을 켤까요? 지금은 이동하거나 비용을 차감하지 않습니다.","사용",func(_count: int) -> void:
 			if not is_open() or _scene!=reviewed_scene or _running():return
 			var settings: Dictionary=world().call("auto_hunting_local_settings")
 			settings.enabled=true

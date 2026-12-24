@@ -20,6 +20,7 @@ const P="Change_DetailView_Mix/Nd_Card_Change/"
 const MATERIAL_GRADES: Array[String]=["일반","고급","희귀","영웅","전설","신화"]
 const Probability=preload("res://scripts/ui/original_ui/source_main_compose_probability_window.gd")
 const Points=preload("res://scripts/cards/source_fusion_points523.gd")
+const Locks=preload("res://scripts/cards/card_lock523.gd")
 ## [original table, ID, the same sentence when the tables are absent].
 const TEXT_NO_FUSION: Array=["UITextData_Korean",49708,"해당 등급은 합성할 수 없습니다."]
 const TEXT_AUTO_EMPTY: Array=["UITextData_Korean",21243,"자동 등록할 카드가 없습니다."]
@@ -36,6 +37,7 @@ var _owned_records: Array[Dictionary]=[]
 var _materials: Array[Dictionary]=[]
 var _registered: Array[String]=[]
 var _covered_by_reveal: bool=false
+var _amount_reads: Dictionary={}
 ## The 합성 확률 popup, made on its first use.
 var _probability_popup: RefCounted
 
@@ -91,6 +93,10 @@ func _spare(id: String, member_category: String="") -> int:
 	if (state.get("source_card_receipts",[]) as Array).is_empty():return count
 	return maxi(0,count-Cards.quest_reserved_spare(state,member_category if not member_category.is_empty() else category,id))
 
+## A locked card is no material (UITextData 439).
+func _locked(identity: String) -> bool:
+	return Locks.locked(world(),category,identity)
+
 ## Duplicates of `current` grade the existing fusion may consume.
 func _available(current: String) -> int:
 	var total: int=0
@@ -100,7 +106,7 @@ func _available(current: String) -> int:
 		var identity: String=Cards.card_id(raw)
 		if identity.is_empty() or seen.has(identity):continue
 		seen[identity]=true
-		if str(raw.get("grade",""))==current and _owned(identity):
+		if str(raw.get("grade",""))==current and _owned(identity) and not _locked(identity):
 			total+=_spare(identity)
 	return total
 
@@ -115,7 +121,7 @@ func _collect() -> void:
 		if identity.is_empty() or seen.has(identity):continue
 		seen[identity]=true
 		var current: String=str(raw.get("grade",""))
-		if not Cards.FUSION_MATERIALS.has(current) or not _owned(identity) or _spare(identity)<=0:continue
+		if not Cards.FUSION_MATERIALS.has(current) or not _owned(identity) or _spare(identity)<=0 or _locked(identity):continue
 		if current==grade:eligible[identity]=raw
 		if filter_grade=="전체" or current==filter_grade:_owned_records.append(raw)
 	var kept: Array[String]=[]
@@ -199,6 +205,7 @@ func _spec() -> Dictionary:
 	return spec
 
 func _fill(root: Node2D, out: Dictionary) -> Dictionary:
+	_amount_reads={}
 	var stage: Node2D=_pane(root,out,P+"Nd_CardMix")
 	var roster: Node2D=_pane(root,out,P+"Nd_CardList")
 	var list: Node2D=_pane(root,out,P+"Nd_CardList/ListView")
@@ -226,6 +233,7 @@ func _fill(root: Node2D, out: Dictionary) -> Dictionary:
 		if card.is_empty():continue
 		card.spec["Panel_Root/CB_Check"].displaystate=selectable
 		card.spec["Panel_Root/CB_Check"].touch_enabled=selectable
+		card["amount"]=_spare(identity)-_registered.count(identity)
 		cards.append(card)
 	var owned_path: String=P+"Nd_CardList/ListView"
 	var owned: Dictionary=_material_grid(root,out,owned_path,cards)
@@ -253,6 +261,7 @@ func _material_grid(root: Node2D, out: Dictionary, path: String, cards: Array) -
 
 func _decorate_card(scene: Node2D, card_out: Dictionary, card: Dictionary, key: String) -> bool:
 	_forward_row_drags(scene,key)
+	if card.has("amount"):AwakenMark.add_amount(_pack,scene,int(card.amount),_amount_reads)
 	return _card_picture(scene,card_out,card.record)
 
 func _select_filter(value: String) -> Dictionary:
@@ -292,7 +301,7 @@ func _auto_register() -> Dictionary:
 	var seen: Dictionary={}
 	for record: Dictionary in _catalog():
 		var identity: String=Cards.card_id(record)
-		if record.get("grade")!=grade or not _owned(identity) or seen.has(identity):continue
+		if record.get("grade")!=grade or not _owned(identity) or _locked(identity) or seen.has(identity):continue
 		seen[identity]=true
 		var remaining: int=mini(_spare(identity)-_registered.count(identity),cap-_registered.size())
 		for copy: int in range(remaining):_registered.append(identity)
@@ -356,13 +365,17 @@ func _popup_ready() -> bool:
 ## game can pay (Points.reward proves each candidate). Reads only. A lane names
 ## its reward grade: the client's help (CHANGE_POPUP_HELPBOX) calls the points
 ## of failed 희귀 fusions "영웅 등급의 합성 시도 보상".
+static func reward_lanes(owner: Object, category_name: String) -> Array:
+	var lanes: Array=[]
+	if not owner is Node:return lanes
+	for current: String in Cards.ORIGINAL_POINT_GRADES:
+		var reward: Dictionary=Points.reward(owner,category_name,current)
+		if reward.get("ok",false):lanes.append({"grade_name":reward.lane.result_name,"rows":Probability.weighted_shares(reward.draw,Points.WEIGHT)})
+	return lanes
+
 func _open_reward_shares() -> bool:
 	var owner: Object=world()
-	if _fusion_rules()==null or not owner is Node:return false
-	var lanes: Array=[]
-	for current: String in Cards.ORIGINAL_POINT_GRADES:
-		var reward: Dictionary=Points.reward(owner,category,current)
-		if reward.get("ok",false):lanes.append({"grade_name":reward.lane.result_name,"rows":Probability.weighted_shares(reward.draw,Points.WEIGHT)})
+	var lanes: Array=reward_lanes(owner,category) if _fusion_rules()!=null else []
 	if lanes.is_empty() or not _popup_ready() or not _probability_popup.open_rewards(_parent.get_ref(),lanes).get("ok",false):return false
 	_clear_notice()
 	return true

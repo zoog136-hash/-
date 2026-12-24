@@ -105,4 +105,4 @@ func relics() -> void:
 		card._category = category
 		labels[category] = card.quick_label()
 	evidence["register"] = labels
-	check(labels == {"변신":"변신 등록", "마법인형":"소환 등록", "성물":"성물 등록"}, "register button names its own cards: %s" % labels)
+	check(labels == {"변신":"변신 등록", "마법인형":"인형 등록", "성물":"성물 등록"}, "register button names its own cards: %s" % labels)
