@@ -49,6 +49,24 @@ static func item_invokes(world: Node,worn: Dictionary,record: Dictionary,level: 
 	if kept:row["invokes"]=result
 	return result
 
+## One hit asks for three kinds of invoke and looked through every worn item
+## for each. Inside one hit (world.gd _worn_hold_begin) an item is passed over
+## for the kinds it does not have, as long as it is the same item at the same
+## rank. {} (nothing kept) anywhere else.
+const HELD_WITHOUT: String="invokes_without:"
+static func _items_without(world: Node,kind: String) -> Dictionary:
+	var depth: Variant=world.get("_worn_hold_depth")
+	if not depth is int or int(depth)<=0:return {}
+	return world._worn_held.get_or_add(HELD_WITHOUT+kind,{})
+
+static func _note_items_without(world: Node,id: String,worn: Dictionary,physical: Dictionary,effects: Array[Dictionary]) -> void:
+	var depth: Variant=world.get("_worn_hold_depth")
+	if not depth is int or int(depth)<=0:return
+	var has: Dictionary={}
+	for effect: Dictionary in effects:has[effect.get("kind")]=true
+	for kind: String in ["attack_fixed_damage","attack_source_spell","attack_weapon_scale","defence_fixed_counter","defence_flat_reduction"]:
+		if not has.has(kind):world._worn_held.get_or_add(HELD_WITHOUT+kind,{})[id]=[worn,physical,physical.get("record"),physical.get("level",0)]
+
 static func active(world: Node,kind: String) -> Array[Dictionary]:
 	var result: Array[Dictionary]=[]
 	var strongest: Dictionary={}
@@ -57,12 +75,16 @@ static func active(world: Node,kind: String) -> Array[Dictionary]:
 	var duplicate_mode: String=str(settings.get("duplicate_invoke_policy","strongest_probability_per_option"))
 	if duplicate_mode not in ["strongest_probability_per_option","independent_physical_items"]:return result
 	if kind!="attack_weapon_scale" and settings.get("invoke_order")!="after_existing_damage_resolution":return result
+	var others: Dictionary=_items_without(world,kind)
 	for slot: String in world.EQUIPMENT_SLOT_ORDER:
 		var worn: Dictionary=world.equipped_items.get(slot,{})
 		var id: String=str(worn.get("instance_id",""))
 		if id.is_empty() or visited.has(id):continue
 		visited[id]=true
 		var physical: Dictionary=world.item_instances.get(id,{})
+		# This very item, at this rank, was just found to have no such effect.
+		var other: Variant=others.get(id)
+		if other is Array and is_same(other[0],worn) and is_same(other[1],physical) and is_same(other[2],physical.get("record")) and other[3]==physical.get("level",0):continue
 		if physical.is_empty() or physical.get("name")!=worn.get("name") or world.patch523_equipment.bless_code(physical) not in [1,2]:continue
 		var record: Dictionary=world._physical_enhancement_record(worn)
 		var level: int=int(physical.get("level",0))
@@ -73,6 +95,7 @@ static func active(world: Node,kind: String) -> Array[Dictionary]:
 		var effects: Array[Dictionary]=invokes.effects.duplicate()
 		# TWILIGHT 근사: the item's drawn 신화 무기 발동 교체 slots (item_invoke_replacement523).
 		if world.get("item_invoke523")!=null:effects.append_array(world.item_invoke523.effects(id,level))
+		_note_items_without(world,id,worn,physical,effects)
 		for effect: Dictionary in effects:
 			if effect.get("kind")!=kind or not valid(effect):continue
 			var selected: Dictionary=effect.duplicate(true)

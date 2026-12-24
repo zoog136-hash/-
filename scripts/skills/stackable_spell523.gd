@@ -213,16 +213,32 @@ func tick(delta: float) -> void:
 			var current: Dictionary = state_of(str(plate.id))
 			current.active = maxi(0,int(current.active)-1)
 
+## Records without charges (nearly all): each hit asked every learned skill
+## whether it is owned before finding that it has none. Holds for one list of
+## records, one skill source and one archive.
+var _plain: Dictionary = {}
+var _plain_records: Array = []
+var _plain_basis: Array = []
+
 ## Recharge from a normal attack hit (on_hit, not by a spell) or a kill.
 func on_event(event: String, attack: Dictionary) -> int:
 	if event not in ["on_hit","on_kill"] or service==null or service.catalog==null: return 0
 	if event=="on_hit" and bool(attack.get("by_spell",false)): return 0
 	var gained: int = 0
 	service.begin_pass()
-	for record: Dictionary in service.catalog.possible_owned_records():
+	var records: Array = service.catalog.possible_owned_records()
+	var basis: Array = [service.catalog.source523.revision, SOURCE.cache_generation()]
+	if not is_same(records, _plain_records) or basis != _plain_basis:
+		_plain.clear()
+		_plain_records = records
+		_plain_basis = basis
+	for record: Dictionary in records:
+		if _plain.has(record.get("id")): continue
 		if not service.owned_in_pass(record): continue
 		var spec: Dictionary = spec_for(record)
-		if spec.is_empty(): continue
+		if spec.is_empty():
+			_plain[record.get("id")] = true
+			continue
 		var current: Dictionary = state_of(str(record.id))
 		for gain: Dictionary in spec.gains:
 			if gain.event!=event: continue
