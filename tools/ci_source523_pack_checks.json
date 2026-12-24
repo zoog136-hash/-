@@ -416,6 +416,9 @@
    "args": ["--tower-schedule"],
    "reason": "Require that an AUTO schedule returns to a tower floor with that floor's scroll and stops in town without one, on actual Main."
   },
+  "area_proc_frames_main_test": {
+   "reason": "원본 523 표가 필요합니다: 사이클론·디그니티 같은 범위 발동의 타격을 여러 프레임에 나눠도 맞는 대상·횟수·순서·피해가 같고 중간에 죽거나 지역을 옮겨도 안전한지 실제 Main에서 봅니다."
+  },
   "competition_dungeon523_test": {
    "args": ["--competition-terrain=installed"],
    "reason": "Require the real 에스카로스 and 마스터 던전 entries from the menu on the original terrain, with fee, save and return."
