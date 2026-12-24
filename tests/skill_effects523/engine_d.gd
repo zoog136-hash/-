@@ -559,6 +559,8 @@ func dark_blade() -> void:
 	t.check(blade_on() and world.mp == before and world.pending_attack.is_empty(), "the pull switches it ON during the reuse delay, free and without a shot")
 	t.check(world._current_attack_range_cells() == int(on_row.CastRange), "ON: attacks start at %d cells" % world._current_attack_range_cells())
 	foe.global_position = world.player.global_position + Vector2(world.tile_size * 7, 0)
+	world.mp = 200
+	before = world.mp
 	var shots: int = 0
 	for i: int in 10: shots += int(swing(foe))
 	t.check(shots == 10 and before - world.mp == 10 * world.STAT_EFFECTS523.skill_mp(world, {"mp":int(on_row.MPCost)}), "ON: 10 attacks are %d blades for %d MP" % [shots, before - world.mp])
