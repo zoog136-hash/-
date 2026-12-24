@@ -80,6 +80,7 @@ func _run() -> void:
 	_confirmation()
 	_ready_rows()
 	_hidden_states()
+	_chosen_material()
 	_sources()
 	await _focus_main()
 	print("ORIGINAL_UI_PRODUCTION_WINDOW_RESULT ",JSON.stringify({"checks":checks,"failures":failures}))
@@ -197,6 +198,79 @@ func _hidden_states() -> void:
 		and listed[0].spec["Production_List_Material_L/Btn_Normal"].activate.is_valid(),
 		"only the populated material side and its actual button are built")
 	world.free()
+
+## A bag whose quote, as patch523_rules.quote does, lets a choice it cannot pay
+## give way to another held candidate.
+class SubstituteGame extends Node:
+	var crafting:=FakeCrafting.new()
+	var patch523_material_choices: Dictionary={}
+	var inventory: Dictionary={"고른 재료":2,"다른 재료":20}
+	var ui_preferences: Dictionary={}
+	var item_instances: Dictionary={}
+	var crafting_log: Array=[]
+	var gold: int=0
+	func _init() -> void:
+		var both: Array=[{"item":"다른 재료","quantity":1,"row_id":1},{"item":"고른 재료","quantity":1,"row_id":2}]
+		crafting.recipes={"r2":{"name":"시험","result":{"item":"시험 물약","quantity":1},"materials":[both[1]],"material_slots":[{"slot_index":0,"candidates":both}]}}
+	func _craft_item_index() -> Dictionary:return {}
+	func _craft_quote(id: String, count: int) -> Dictionary:
+		var row: int=int(patch523_material_choices.get(id,{}).get("0",1))
+		if int(inventory["고른 재료" if row==2 else "다른 재료"])<count:row=3-row
+		var ok: bool=int(inventory["고른 재료" if row==2 else "다른 재료"])>=count
+		return {"ok":ok,"cost":0,"material_choices":{"0":row},"material_rows":[],"consumed_ids":[],"reason":"" if ok else "재료 부족"}
+
+class SubstituteHost extends ConfirmHost:
+	var told: String=""
+	func show_message(text: String) -> void:told=text
+
+class SubstituteWindow extends WINDOW:
+	func _stage(_quantity_only: bool=false) -> Dictionary:
+		last_result={"ok":true,"choices":_picked_quote(_world.get_ref(),_selected,_count).material_choices}
+		return last_result
+
+## A material the player did not choose is never spent (no pack needed; the
+## real window: craft_progress_presentation_main_test).
+func _chosen_material() -> void:
+	var game:=SubstituteGame.new()
+	var host:=SubstituteHost.new()
+	host.craft_requested.connect(func(id: String, count: int) -> void:
+		var row: int=int(game._craft_quote(id,count).material_choices["0"])
+		var spent: String="고른 재료" if row==2 else "다른 재료"
+		game.inventory[spent]=int(game.inventory[spent])-count
+		game.crafting_log.append({"recipe_id":id,"batch":count,"output":"시험 물약","quantity":count}))
+	var window:=SubstituteWindow.new()
+	window._world=weakref(game)
+	window._hud=weakref(host)
+	window._scene=Node2D.new()
+	window._fresh_detail_choices(game,"r2")
+	window._selected="r2"
+	window._stage()
+	check(window.last_result.choices=={"0":1} and window._craft_requested().ok and game.inventory["다른 재료"]==19,"the material in the cell is the one that is asked for and spent")
+	window._replace("0")
+	check(window.last_result.choices=={"0":2},"대체 takes the other held material")
+	window._change_count(5)
+	check(window.last_result.choices=={"0":2} and not window._craft_requested().ok and game.inventory=={"고른 재료":2,"다른 재료":19},"a craft of five is refused when the chosen material pays two")
+	check(host.told=="재료가 부족합니다. 고른 재료 · 보유 2 / 필요 5","with the client's own line: "+host.told)
+	window._craft_confirmed(1,"r2",5)
+	check(game.crafting_log.size()==1 and game.inventory["다른 재료"]==19,"nor does a confirmed one fall back")
+	window._change_count(1)
+	check(window._craft_requested().ok and window._craft_requested().ok and game.inventory=={"고른 재료":0,"다른 재료":19},"the chosen one is spent")
+	host.told=""
+	check(not window._craft_requested().ok and game.crafting_log.size()==3 and game.inventory["다른 재료"]==19 and host.told=="재료가 부족합니다. 고른 재료 · 보유 0 / 필요 1","another press is refused when it ran out: "+host.told)
+	window._replace("0")
+	check(window.last_result.choices=={"0":1} and window._craft_requested().ok and game.inventory["다른 재료"]==18,"대체 pressed again chooses the other one")
+	# The bag changed since the cell was drawn.
+	game.patch523_material_choices.clear()
+	window._picked.clear()
+	window._stage()
+	game.inventory={"고른 재료":2,"다른 재료":0}
+	check(window.last_result.choices=={"0":1} and not window._craft_requested().ok and game.inventory["고른 재료"]==2 and window.last_result.choices=={"0":2},"a press after the bag changed shows the new material first")
+	# One per press for a chance recipe.
+	game.crafting.recipes["r2"]["outcomes"]=[]
+	check(window._max_count(game)==1,"a chance recipe is made one per press")
+	window._scene.free()
+	window._scene=null
+	host.free();game.free()
 
 func _sources() -> void:
 	var hud_text: String=FileAccess.get_file_as_string("res://scripts/ui/renewal_hud.gd")

@@ -628,13 +628,9 @@ func _craft() -> void:
 ## world's quote must admit `count`, then 제작 emits craft_requested.
 static func confirm_craft(controller: Node, game: Node, id: String, count: int, execute: Callable = Callable()) -> bool:
 	if not controller.has_signal("craft_requested"): return false
-	var recipe: Dictionary = game.crafting.recipes.get(id, {})
-	# The original window makes random results one at a time, `count` in a row:
-	# they confirm the quote of one.
-	var batch: int = 1 if recipe.has("outcomes") and execute.is_valid() else count
-	var report: Dictionary = game._craft_quote(id,batch)
+	var report: Dictionary = game._craft_quote(id,count)
 	if not bool(report.get("ok",false)): return false
-	var fee: int = int(report.get("cost",0))*(count/batch)
+	var recipe: Dictionary = game.crafting.recipes.get(id, {})
 	var warning: String = "\n재료 장비의 속성 제련 효과는 계승되지 않습니다." if int(recipe.get("popup_text_id", 0)) != 0 else ""
 	if report.has("material_choices"):
 		var choices: Dictionary=report.material_choices
@@ -643,7 +639,7 @@ static func confirm_craft(controller: Node, game: Node, id: String, count: int, 
 			if choices.has(str(int(material.get("slot_index",-1)))) and not material.get("wallet",false):
 				selected.append("%s ×%d" % [str(material.item).get_slice(" · 원본#",0),int(material.quantity)*count])
 		if not selected.is_empty():warning+="\n선택된 재료: "+", ".join(selected)
-	if id.begins_with("patch523:") and fee>0: warning += "\n아데나 소모: %s" % UI.money_text(fee)
+	if id.begins_with("patch523:") and int(report.cost)>0: warning += "\n아데나 소모: %s" % UI.money_text(int(report.cost))
 	var developer: bool=preload("res://scripts/boot/build_flags.gd").developer_ui()
 	var limit: String=craft_limit_text(game,recipe)
 	if not limit.is_empty(): warning+="\n"+limit
@@ -655,7 +651,7 @@ static func confirm_craft(controller: Node, game: Node, id: String, count: int, 
 	var confirmed: Callable = send
 	if report.has("material_choices"):
 		confirmed = func(amount_value: int) -> void:
-			var fresh: Dictionary = game._craft_quote(id,batch)
+			var fresh: Dictionary = game._craft_quote(id,count)
 			if not fresh.get("ok",false) or fresh.get("material_choices") != report.material_choices or fresh.get("material_rows") != report.material_rows or fresh.get("consumed_ids") != report.consumed_ids or fresh.get("auto_native_material_review",{}) != report.get("auto_native_material_review",{}) or fresh.get("cost") != report.cost:
 				controller.show_message("제작 재료가 바뀌었습니다 · 다시 확인하세요")
 				return

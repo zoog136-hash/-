@@ -51,10 +51,8 @@ const MATERIAL="UI/Production/Production_List_Material.csb"
 const SLOT="UI/CommonUi/Common_Slot.csb"
 const MEMBER_SCOPES={SLOT:[15728,15316,15012,9004,6880]}
 const REQUIRED: Array[String]=[ALL,TAB_LIST,ROW_ITEM,ROW_SORT,ROW_MATERIAL,MATERIAL,SLOT]
-## 메인's own scene: 한정 제작 (two cards), 추천 (one item and a list) and 즐겨
-## 찾기 (a list). Without its members the tab uses the ordinary list.
+## 메인's own scene: 추천 (one item and a list) and 즐겨 찾기 (a list). Without its members the tab uses the ordinary list.
 const TAB_MAIN="UI/Production/Production_Tab_Main.csb"
-const ROW_LIMITED="UI/Production/Production_List_Item_Limited.csb"
 const P_MAIN="Production_Tab_Main/"
 const P_ALL=""
 const P_LIST="Production_Tab_List/"
@@ -170,7 +168,7 @@ func configure(pack: RefCounted, hud: Node) -> Dictionary:
 	_search_supported=pack.manifest.get("scenes",{}).has(SEARCH_KEYPAD)
 	_tree=NamedTree.new(pack,MEMBER_SCOPES,true)
 	_hud=weakref(hud)
-	_main_supported=[TAB_MAIN,ROW_LIMITED].all(func(member: String) -> bool:return pack.manifest.get("scenes",{}).has(member))
+	_main_supported=pack.manifest.get("scenes",{}).has(TAB_MAIN)
 	for name: String in ["sort","items","materials","recommend","bookmark"]:
 		var list:=ListScroll.new()
 		list.on_press=_begin_list_press.bind(name)
@@ -460,25 +458,8 @@ func _toggle_ready_first() -> Dictionary:
 
 const ADENA_RECORD: Dictionary={"source_item_class_id":26,"name":"아데나","_item_class_only":true}
 
-func _max_count(_world_node: Node) -> int:
-	return 20
-
-## A recipe with random results is made one at a time (its rule rolls, pays and
-## saves each); a larger count here makes that many in a row.
-static func _is_chance(world: Node, id: String) -> bool:
-	return world.crafting.recipes.get(id,{}).has("outcomes")
-
-## The quote the window shows for `count`: for a chance recipe that of one
-## craft, refused when the bag or the wallet does not hold `count` of them.
-func _shown_quote(world: Node, id: String, count: int) -> Dictionary:
-	if count<=1 or not _is_chance(world,id):return _quote(world,id,count)
-	var quote: Dictionary=_quote(world,id,1)
-	if not quote.get("ok",false):return quote
-	if int(world.gold)<int(quote.get("cost",0))*count:return {"ok":false,"reason":"아데나가 부족합니다","material_choices":quote.get("material_choices",{})}
-	for row: Dictionary in Craft.material_status(world,id,count,quote):
-		if row.material.has("slot_index") and int(quote.get("material_choices",{}).get(str(int(row.material.slot_index)),row.material.get("row_id",-1)))!=int(row.material.get("row_id",-1)):continue
-		if int(row.held)<int(row.required):return {"ok":false,"reason":TEXT_MATERIAL_SHORT,"material_choices":quote.get("material_choices",{})}
-	return quote
+func _max_count(world: Node) -> int:
+	return 1 if world.crafting.recipes.get(_selected,{}).has("outcomes") else 20
 
 ## Material rows: every fixed material, then one row per candidate slot (the
 ## chosen candidate, or the first one while none is chosen).
@@ -529,8 +510,26 @@ var _detail_choices_for: String=""
 func _fresh_detail_choices(world: Node, id: String) -> void:
 	if id==_detail_choices_for or not is_instance_valid(world):return
 	_detail_choices_for=id
+	_picked.clear()
 	var choices: Variant=world.get("patch523_material_choices")
 	if choices is Dictionary and not id.is_empty():(choices as Dictionary).erase(id)
+
+## The held candidates the player took with 대체 in the shown detail
+## ({slot: row_id}). The quote lets a choice the bag no longer pays give way to
+## another held candidate; one the player took by hand is never replaced like
+## that: it stays in its cell and the craft is refused until 대체 is pressed
+## again or the recipe is opened anew.
+var _picked: Dictionary={}
+
+func _picked_quote(world: Node, id: String, count: int) -> Dictionary:
+	var quote: Dictionary=_quote(world,id,count)
+	if _picked.is_empty() or id!=_detail_choices_for or not quote.has("material_choices"):return quote
+	var stored: Dictionary=world.patch523_material_choices.get(id,{})
+	var choices: Dictionary=(quote.material_choices as Dictionary).duplicate()
+	for key: String in _picked:
+		if int(stored.get(key,-1))==int(_picked[key]):choices[key]=_picked[key]
+	if choices==quote.material_choices:return quote
+	return {"ok":false,"reason":TEXT_MATERIAL_SHORT,"material_choices":choices}
 
 ## --- Stage ------------------------------------------------------------------
 
@@ -617,7 +616,7 @@ func _stage_built(quantity_only: bool) -> Dictionary:
 	if not ids.has(_selected):_selected=ids[0] if not ids.is_empty() else ""
 	_fresh_detail_choices(world,_selected)
 	_count=clampi(_count,1,_max_count(world))
-	var quote: Dictionary=_shown_quote(world,_selected,_count) if not _selected.is_empty() else {}
+	var quote: Dictionary=_picked_quote(world,_selected,_count) if not _selected.is_empty() else {}
 	var recipe: Dictionary=Craft.recipe_of(world,_selected) if not _selected.is_empty() else {}
 	var materials: Array[Dictionary]=_material_rows(world,quote,recipe)
 	var product: Dictionary=recipe.get("result",{})
@@ -688,7 +687,7 @@ func _stage_built(quantity_only: bool) -> Dictionary:
 
 func _publish_stage(recipes: int, materials: int, quote: Dictionary, pictures: int, reused: int) -> Dictionary:
 	last_result={"ok":true,"handled":true,"member":ROOT,"tab":_tab,"category":_category,"sub2":_sub2,"recipes":recipes,"selected":_selected,"count":_count,
-		"materials":materials,"quote_ok":quote.get("ok",false),"quote_reason":str(quote.get("reason","")),"pictures":pictures,"reused_rows":reused}
+		"choices":quote.get("material_choices",{}),"materials":materials,"quote_ok":quote.get("ok",false),"quote_reason":str(quote.get("reason","")),"pictures":pictures,"reused_rows":reused}
 	return last_result
 
 ## Preserve the normal rebuild when the order, visible readiness or selected
@@ -931,23 +930,21 @@ func _quantity_spec(produced: int, most: int, can: bool) -> Dictionary:
 ## --- Rows -------------------------------------------------------------------
 
 ## --- 메인 ---------------------------------------------------------------------
-## What each column holds is its authored title and empty text: 한정 제작 (its
-## craftable ones first), 추천 (the original recommendation list) and 즐겨 찾기.
+## 추천 (what ItemCraftRecommend gives this character) and 즐겨 찾기, each with
+## its authored empty text. 한정 제작 (Nd_Limited) stays out: its title is
+## authored hidden and no table says what its two cards hold.
 ## TWILIGHT 근사: the scene does not say what Nd_Recommend's list holds; here the
 ## first recommendation is the item above it and the others are the list.
-const MAIN_CARDS: Array[String]=[P_MAIN+"Nd_Limited/Nd_ItemList/Production_List_Item_Limited_1/Panel/",P_MAIN+"Nd_Limited/Nd_ItemList/Production_List_Item_Limited_2/Panel/"]
 const P_FEATURED=P_MAIN+"Nd_Recommend/Nd_Item/"
 const MAIN_SLOT_HIDDEN: Array[String]=["Common_Slot/Sp_Select","Common_Slot/Text_Amount"]
 var _main_ids: Dictionary={}
 
 func _collect_main(world: Node) -> void:
-	var limited: Array[String]=source_tab_ids(world,"limited")
-	limited.append_array(source_tab_ids(world,"server"))
 	var saved: Dictionary=_favorites(world)
 	var starred: Array[String]=[]
 	for id: String in world.crafting.recipes:
 		if saved.get(id)==true:starred.append(id)
-	_main_ids={"limited":_ready_sorted(world,limited).slice(0,MAIN_CARDS.size()),"recommend":_source_ids,"bookmark":starred}
+	_main_ids={"recommend":_source_ids,"bookmark":starred}
 	_item_ids=[]
 	for ids: Array in _main_ids.values():
 		for id: String in ids:
@@ -971,17 +968,7 @@ func _main_star_spec(world: Node, prefix: String, id: String) -> Dictionary:
 func _main_spec(world: Node) -> Dictionary:
 	var spec: Dictionary=_spec(world,[],{},{})
 	spec[P_ALL+"Production_Tab_Main"]={"visible":true}
-	var limited: Array=_main_ids.limited
-	spec[P_MAIN+"Nd_Limited/Label_Notice"]={"visible":limited.is_empty()}
-	for index: int in range(MAIN_CARDS.size()):
-		var card: String=MAIN_CARDS[index]
-		if index>=limited.size():
-			spec[card.trim_suffix("/")]={"exclude":true}
-			continue
-		spec.merge(_main_item_spec(world,card,limited[index]))
-		spec[card+"Btn_Normal"]={"activate":Callable(self,"_select").bind(limited[index])}
-		# The period, the count and the material strip have no confirmed owner.
-		for name: String in ["Nd_Bg/Panel/Particle","Label_Period","Label_Limited","ListView","Img_Bg_Material"]:spec[card+name]={"exclude":true}
+	spec[P_MAIN+"Nd_Limited"]={"exclude":true}
 	var featured: Array=(_main_ids.recommend as Array).slice(0,1)
 	spec[P_MAIN+"Nd_Recommend/Label_Notice"]={"visible":featured.is_empty()}
 	if featured.is_empty():spec[P_FEATURED.trim_suffix("/")]={"exclude":true}
@@ -1006,7 +993,6 @@ func _stage_main(parent: Object, world: Node) -> Dictionary:
 	_shown_duplicates=_tree.duplicate_paths.duplicate()
 	var pictures: int=0
 	var pictured: Dictionary={}
-	for index: int in range((_main_ids.limited as Array).size()):pictured[MAIN_CARDS[index]]=_main_ids.limited[index]
 	if not (_main_ids.recommend as Array).is_empty():pictured[P_FEATURED]=_main_ids.recommend[0]
 	for prefix: String in pictured:
 		var product: Dictionary=world.crafting.recipes.get(pictured[prefix],{}).get("result",{})
@@ -1043,7 +1029,6 @@ func _fill_main(world: Node, root: Node2D, out: Dictionary) -> Dictionary:
 	if root==_scene:
 		_collect_main(world)
 		var stars: Dictionary={P_MAIN+"Nd_Bookmark/Label_Notice":{"visible":(_main_ids.bookmark as Array).is_empty()}}
-		for index: int in range((_main_ids.limited as Array).size()):stars.merge(_main_star_spec(world,MAIN_CARDS[index],_main_ids.limited[index]))
 		if not (_main_ids.recommend as Array).is_empty():stars.merge(_main_star_spec(world,P_FEATURED,_main_ids.recommend[0]))
 		if not _write_quantity_fields(stars):return _stage()
 	for column: Array in [["recommend",P_FEATURED+"ListView",(_main_ids.recommend as Array).slice(1)],["bookmark",P_MAIN+"Nd_Bookmark/Nd_Item/ListView",_main_ids.bookmark]]:
@@ -1637,6 +1622,7 @@ func _prepare_recipe(world: Node,id: String) -> void:
 			if (TABS[name] as Array).has(category_name):_tab=name
 	_category=""
 	_sub2=0
+	_detail_choices_for=""
 	_fresh_detail_choices(world,id)
 	_selected=id
 	_count=1
@@ -1676,7 +1662,7 @@ func _replace(slot_key: String) -> Dictionary:
 		if str(int(slot.slot_index))!=slot_key:continue
 		var candidates: Array=slot.candidates
 		var chosen: Dictionary=world.patch523_material_choices.get(_selected,{}).duplicate(true)
-		var quote: Dictionary=world._craft_quote(_selected,_count)
+		var quote: Dictionary=_picked_quote(world,_selected,_count)
 		var effective: Dictionary=quote.get("material_choices",{})
 		var current: int=-1
 		for index: int in range(candidates.size()):
@@ -1692,14 +1678,18 @@ func _replace(slot_key: String) -> Dictionary:
 			# The only held candidate is shown: step on through the list (to
 			# look at the other substitutes); the next tap comes back to it.
 			if next==current:next=(current+1)%candidates.size()
-		chosen[slot_key]=int(candidates[next].row_id)
+		if held.has(next):_picked[slot_key]=int(candidates[next].row_id)
+		elif held.is_empty():_picked.erase(slot_key)
+		# The one held candidate, taken by hand, stays taken.
+		chosen[slot_key]=int(_picked.get(slot_key,candidates[next].row_id))
 		world.patch523_material_choices[_selected]=chosen
 		_reuse_except=[_selected]
 		return _stage()
 	return _fail("source_production_window_slot_missing")
 
 ## A 교체 choice whose material the committed craft used up gives way to the
-## automatic (held-first) choice; before, the spent book stayed in the cell
+## automatic (held-first) choice, unless it was a held one taken by hand
+## (_picked: that one stays until the recipe is opened anew); before, the spent book stayed in the cell
 ## (0/1, 제 작 disabled) while another held book was in the bag.
 func _drop_spent_choices(world: Node, recipe_id: String) -> void:
 	var store: Variant=world.get("patch523_material_choices")
@@ -1708,6 +1698,7 @@ func _drop_spent_choices(world: Node, recipe_id: String) -> void:
 	for slot: Dictionary in world.crafting.recipes.get(recipe_id,{}).get("material_slots",[]):
 		var key: String=str(int(slot.slot_index))
 		if not chosen.has(key):continue
+		if recipe_id==_detail_choices_for and int(_picked.get(key,-1))==int(chosen[key]):continue
 		var candidates: Array=slot.candidates
 		var held: Array[int]=held_candidates(world,candidates,1)
 		var still_held: bool=false
@@ -1742,7 +1733,7 @@ func _material_info(index: int) -> Dictionary:
 	if _moved():return {"ok":true,"ignored_after_drag":true}
 	var world: Node=_world.get_ref() if _world!=null else null
 	if world==null:return _fail("source_production_window_host_unavailable")
-	var quote: Dictionary=_shown_quote(world,_selected,_count) if _selected.begins_with("patch523:") else {}
+	var quote: Dictionary=_picked_quote(world,_selected,_count) if _selected.begins_with("patch523:") else {}
 	var rows: Array[Dictionary]=_material_rows(world,quote)
 	if index<0 or index>=rows.size():return {"ok":true}
 	var row: Dictionary=rows[index]
@@ -1770,7 +1761,7 @@ func _product_info() -> Dictionary:
 	if world==null or _selected.is_empty():return _fail("source_production_window_recipe_missing")
 	var detail: Dictionary=_recipe_item_info(world,Craft.recipe_of(world,_selected).get("result",{}))
 	if detail.get("handled",false):return detail
-	var quote: Dictionary=_shown_quote(world,_selected,_count)
+	var quote: Dictionary=_picked_quote(world,_selected,_count)
 	return _notice("제작 가능" if quote.get("ok",false) else str(quote.get("reason","제작 불가")))
 
 ## The product's original ItemClassID (0 without a source record).
@@ -1823,21 +1814,29 @@ func _craft_requested() -> Dictionary:
 	var controller: Variant=hud.get("original_main_ui_controller")
 	if is_instance_valid(controller) and controller.has_method("close_item_tooltip"):controller.close_item_tooltip()
 	var execute: Callable=Callable(self,"_craft_confirmed").bind(_selected,_count)
-	var asked: bool=Craft.confirm_craft(hud,world,_selected,_count,execute)
-	if not asked:_refusal_notice(world)
+	# Only the materials in the cells may be asked for: a bag that changed since
+	# they were drawn shows its new ones first.
+	var quote: Dictionary=_picked_quote(world,_selected,_count)
+	var shown: Dictionary=last_result.get("choices",{})
+	if quote.has("material_choices") and not shown.is_empty() and quote.material_choices!=shown:
+		quote={"ok":false,"reason":TEXT_MATERIAL_SHORT,"material_choices":shown}
+		_refusal_notice(world,quote)
+		refresh()
+		return {"ok":false,"confirmation_owner":"renewal_crafting.confirm_craft"}
+	var asked: bool=quote.get("ok",false) and Craft.confirm_craft(hud,world,_selected,_count,execute)
+	if not asked:_refusal_notice(world,quote)
 	return {"ok":asked,"confirmation_owner":"renewal_crafting.confirm_craft"}
 
 ## 제 작 drawn disabled still answers the tap with the reason: the client's
 ## own line (UIErrorTextData_Korean 30808) with the first short material, else
 ## the quote's reason (아데나, 무게, 조건 …).
 const TEXT_MATERIAL_SHORT="재료가 부족합니다."
-func _refusal_notice(world: Node) -> void:
-	var quote: Dictionary=_shown_quote(world,_selected,_count)
+func _refusal_notice(world: Node, quote: Dictionary) -> void:
 	if quote.get("ok",false):return
 	for row: Dictionary in _material_rows(world,quote if _selected.begins_with("patch523:") else {}):
 		# The fee has the quote's own sentence.
-		if int(row.available)<int(row.required) and not row.material.is_empty():
-			_notice("%s %s · 보유 %s / 필요 %s" % [TEXT_MATERIAL_SHORT,str(row.item).get_slice(" · 원본#",0),_number(int(row.available)),_number(int(row.required))])
+		if int(row.get("held",row.available))<int(row.required) and not row.material.is_empty():
+			_notice("%s %s · 보유 %s / 필요 %s" % [TEXT_MATERIAL_SHORT,str(row.item).get_slice(" · 원본#",0),_number(int(row.get("held",row.available))),_number(int(row.required))])
 			return
 	var reason: String=str(quote.get("reason",""))
 	_notice(reason if not reason.is_empty() else "지금은 제작할 수 없습니다")
@@ -1850,17 +1849,19 @@ func _craft_confirmed(_amount: int, recipe: String, count: int) -> void:
 	var world: Node=_world.get_ref() if _world!=null else null
 	var hud: Node=_hud.get_ref() if _hud!=null else null
 	if world==null or hud==null or not is_open():return
-	var chance: bool=_is_chance(world,recipe)
-	var batch: int=1 if chance else count
+	if not _picked.is_empty() and recipe==_selected:
+		var quote: Dictionary=_picked_quote(world,recipe,count)
+		if not quote.get("ok",false):
+			_refusal_notice(world,quote)
+			return
 	var before: Dictionary=_last_craft(world)
 	# The craft commits (pays, grants, saves) right here; the refresh it asks
 	# for waits for the presentation.
-	_progress={"pending":true}
-	hud.emit_signal("craft_requested",recipe,batch)
+	_progress={"pending":true,"recipe":recipe,"before":before}
+	hud.emit_signal("craft_requested",recipe,count)
 	var entry: Dictionary=_last_craft(world)
 	if is_same(before,entry) or str(entry.get("recipe_id",""))!=recipe:
 		var waited: bool=bool(_progress.get("deferred",false))
-		_report_craft(_progress.get("report",[]),false)
 		_progress={}
 		if waited:refresh()
 		return
@@ -1868,37 +1869,7 @@ func _craft_confirmed(_amount: int, recipe: String, count: int) -> void:
 	var report: Array=_progress.get("report",[])
 	_progress={"entry":entry,"deferred":true}
 	_progress["report"]=report
-	if chance and count>1:_progress.merge({"entries":[entry],"recipe":recipe,"left":count-1})
-	if not _start_progress():
-		while _craft_next():pass
-		_end_progress()
-	elif chance and count>1:_craft_rest()
-
-## The rest of several chance crafts, spaced so that the bar keeps moving (each
-## pays and saves). A craft that is refused ends them; closing the window or
-## another press does too.
-const CRAFT_GAP_SECONDS: float=0.1
-func _craft_rest() -> void:
-	var run: Dictionary=_progress
-	while is_open() and is_same(run,_progress) and int(run.get("left",0))>0:
-		await _scene.get_tree().create_timer(CRAFT_GAP_SECONDS).timeout
-		if not is_same(run,_progress) or not _craft_next():return
-
-func _craft_next() -> bool:
-	var world: Node=_world.get_ref() if _world!=null else null
-	var hud: Node=_hud.get_ref() if _hud!=null else null
-	if world==null or hud==null or int(_progress.get("left",0))<=0:return false
-	_progress["left"]=int(_progress.left)-1
-	var recipe: String=_progress.recipe
-	var before: Dictionary=_last_craft(world)
-	hud.emit_signal("craft_requested",recipe,1)
-	var entry: Dictionary=_last_craft(world)
-	if is_same(before,entry) or str(entry.get("recipe_id",""))!=recipe:
-		_progress["left"]=0
-		return false
-	_drop_spent_choices(world,recipe)
-	(_progress.entries as Array).append(entry)
-	return true
+	if not _start_progress():_end_progress()
 
 ## --- 제작 중 (the client's own presentation) -------------------------------
 ## Nd_Production/ProgressBar/ProgressBar (Production_ProgressBar.csb at
@@ -1916,12 +1887,16 @@ var _progress: Dictionary={}
 ## Presentations started / ended (tests read them).
 var progress_runs: int=0
 
-## The world's notice and log line of a craft made from this window (true
-## when kept): they name the result, which the bar and the 제작 결과 window
-## have yet to show. _end_progress writes the log line; the notice is not
-## needed beside the result window.
+## Keeps back the world's result line (notice and log) of the craft this window
+## has just committed: it names the result, which the bar has yet to reveal.
+## Any other text, such as a refusal, is not kept (false): it shows at once.
 func hold_craft_report(text: String, notice: bool) -> bool:
-	if _progress.is_empty():return false
+	if not _progress.get("pending",false):return false
+	var world: Node=_world.get_ref() if _world!=null else null
+	var entry: Dictionary=_last_craft(world) if world!=null else {}
+	if entry.is_empty() or is_same(entry,_progress.before) or str(entry.get("recipe_id",""))!=str(_progress.recipe):return false
+	var made: int=int(entry.get("quantity",0))
+	if not text.contains(" · 지급 없음" if made<=0 else " · %s ×%d" % [str(entry.get("output","")),made]):return false
 	_progress["report"]=(_progress.get("report",[]) as Array)+[[text,notice]]
 	return true
 
@@ -1967,16 +1942,10 @@ func _start_progress() -> bool:
 	return true
 
 func _progress_clip_finished(_clip: String) -> void:
-	# Several chance crafts may outlast the bar: it runs again until they end.
-	if int(_progress.get("left",0))>0:
-		var player: Node2D=_progress.gauge
-		player.clip_finished.connect(_progress_clip_finished,CONNECT_ONE_SHOT)
-		player.play(GAUGE_CLIP,false)
-		return
 	_end_progress()
 
 ## Ends the presentation: restores the window, applies the refresh the
-## craft asked for, then shows the result.
+## craft asked for, then shows the result and the line that was kept back.
 func _end_progress() -> void:
 	if _progress.is_empty():return
 	var ended: Dictionary=_progress
@@ -1986,26 +1955,25 @@ func _end_progress() -> void:
 	for pair: Array in ended.get("shown",[]):
 		if is_instance_valid(pair[0]):(pair[0] as Node2D).visible=bool(pair[1])
 	if bool(ended.get("deferred",false)) and is_open():refresh()
-	_report_craft(ended.get("report",[]),_present_saved_result(ended.get("entry",{}),ended.get("entries",[])))
+	_present_saved_result(ended.get("entry",{}))
+	_report_craft(ended.get("report",[]))
 
-func _report_craft(report: Array, result_shown: bool) -> void:
+func _report_craft(report: Array) -> void:
 	var hud: Node=_hud.get_ref() if _hud!=null else null
-	if report.is_empty() or hud==null:return
-	var notice: String=""
+	if hud==null:return
 	for told: Array in report:
-		if told[1]:notice=told[0]
+		if told[1]:hud.show_message(told[0])
 		else:hud.append_log(told[0])
-	if not result_shown and not notice.is_empty():hud.show_message(notice)
 
-func _present_saved_result(entry: Dictionary, entries: Array=[]) -> bool:
+func _present_saved_result(entry: Dictionary) -> void:
 	var world: Node=_world.get_ref() if _world!=null else null
 	var hud: Node=_hud.get_ref() if _hud!=null else null
-	if entry.is_empty() or world==null or hud==null:return false
+	if entry.is_empty() or world==null or hud==null:return
 	var controller: Variant=hud.get("original_main_ui_controller")
-	if not is_instance_valid(controller) or not controller.has_method("try_open_feature_window"):return false
-	var shown: Dictionary=craft_result(world,entry)
-	if entries.size()>1:shown["crafts"]=entries.map(func(made: Dictionary) -> Dictionary:return craft_result(world,made))
-	return bool(controller.try_open_feature_window("craft_result",[shown]).get("ok",false))
+	if is_instance_valid(controller) and controller.has_method("try_open_feature_window"):
+		# Material sources opened during the bar would lie hidden under it.
+		if controller.has_method("close_acquisition"):controller.close_acquisition()
+		controller.try_open_feature_window("craft_result",[craft_result(world,entry)])
 
 ## The finished craft of the existing log as the 제작 결과 window shows it:
 ## an outcome recipe's label by its produced item (대성공 / 성공 / 실패).
@@ -2031,13 +1999,10 @@ func _close_requested() -> Dictionary:
 	# Closing the workspace also dismisses feature windows. Only an explicit
 	# close during the clip carries its already-committed result across that step.
 	var entry: Dictionary=_progress.get("entry",{})
-	var report: Array=_progress.get("report",[])
-	var entries: Array=_progress.get("entries",[])
 	_progress.erase("entry")
-	_progress.erase("report")
 	close()
 	closed.emit()
-	_report_craft(report,_present_saved_result(entry,entries))
+	if not entry.is_empty():_present_saved_result(entry)
 	return {"ok":true,"closed":true}
 
 ## The product name (the recipe's "원본523 · " prefix and the source id
