@@ -20,8 +20,6 @@ const SkillImages=preload("res://scripts/ui/source523_skill_buff_images.gd")
 const Review=preload("res://scripts/ui/original_ui/source_main_awakening_review.gd")
 const Router=preload("res://scripts/ui/original_ui/source_button_router.gd")
 const STACK=preload("res://scripts/loot/current523_native_stack.gd")
-const DefinitionRows=preload("res://scripts/resources/current523_definition_rows.gd")
-const ItemIdentity=preload("res://scripts/ui/source523_item_identity.gd")
 const Sellable=preload("res://scripts/shop/sellable523.gd")
 const SellList=preload("res://scripts/ui/original_ui/source_store_sell.gd")
 const SaleBatch=preload("res://scripts/shop/sale_batch523.gd")
@@ -1099,7 +1097,7 @@ func _list_requested(hud: Node, parent: Object, row: Dictionary, decision: Dicti
 func _list_item(amount: int, row: Dictionary, decision: Dictionary, limit: int, ticket: int) -> void:
 	if not is_open() or not sells() or ticket!=_sale_ticket:return
 	var world: Node=_hud.get_ref().get_parent()
-	sell_list.stage(row,decision,limit,amount,ItemIdentity.display_name(_record(world,row),str(row.name)))
+	sell_list.stage(row,decision,limit,amount,SaleBatch.label(world,str(row.name),str(row.get("instance_id",""))))
 	_show_sell_list()
 
 func _sell_list_changed() -> void:
@@ -1118,6 +1116,7 @@ func _prune_sell_list(world: Node) -> void:
 		else:
 			line.limit=count
 			line.quantity=mini(int(line.quantity),count)
+			line.shown=SaleBatch.label(world,line.name,line.id)
 
 ## The sale panel is authored over the goods list: it shows while items are
 ## listed, or always at a merchant who only buys.
@@ -1168,7 +1167,7 @@ func _batch_review() -> Dictionary:
 		hud.show_message(plan.reason)
 		return {"ok":true,"refused":plan.reason}
 	_sale_ticket+=1
-	var body: Array[String]=[SALE_QUESTION,"%d종 · 총 %s 아데나 · 되찾을 수 없습니다" % [plan.lines.size(),price_text(int(plan.payment))]]
+	var body: Array[String]=[SALE_QUESTION,"%d건 · 총 %s 아데나 · 되찾을 수 없습니다" % [plan.lines.size(),price_text(int(plan.payment))]]
 	for line: Dictionary in plan.lines:body.append("%s ×%s · %s 아데나" % [line.shown,price_text(int(line.quantity)),price_text(int(line.payment))])
 	hud.confirm_source_action("모두 팔기","\n".join(body),"판매",Callable(self,"_batch_confirmed").bind(sell_list.lines.duplicate(true),int(plan.payment),_sale_ticket),true)
 	return {"ok":true,"review":true,"payment":int(plan.payment)}
@@ -1180,7 +1179,7 @@ func _batch_confirmed(_count: int, lines: Array, payment: int, ticket: int) -> v
 	var world: Node=hud.get_parent()
 	last_sale=SaleBatch.sell(world,lines,payment,_diamonds)
 	# The client's sentence names no amount: the log keeps it.
-	hud.show_message(str(DefinitionRows.row("UITextData_Korean",15511).get("Description","판매 완료")) if last_sale.ok else str(last_sale.reason))
+	hud.show_message(Texts.original(SOLD) if last_sale.ok else str(last_sale.reason))
 	if not last_sale.ok:return
 	hud.append_log(last_sale.reason)
 	sell_list.clear()

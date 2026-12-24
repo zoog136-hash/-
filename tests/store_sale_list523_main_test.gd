@@ -194,7 +194,7 @@ func _exercise() -> void:
 	if not check(_dialog() != null, "모두 팔기 asks"): return
 	var text: String = "\n".join(_dialog()._pages)
 	metrics["question"] = text
-	check(text.contains("판매 하겠습니까?") and text.contains("3종 · 총 %s 아데나" % store.price_text(total)) and text.contains("강철 부츠 ×1 · %s" % store.price_text(price)) and text.contains("×1,500") and text.contains("×20") and not text.contains("원본"), "every item, count and the total: " + text)
+	check(text.contains("판매 하겠습니까?") and text.contains("3건 · 총 %s 아데나" % store.price_text(total)) and text.contains("강철 부츠 ×1 · %s" % store.price_text(price)) and text.contains("×1,500") and text.contains("×20") and not text.contains("원본"), "every item, count and the total: " + text)
 	await _shot("b1b_question")
 	await _hit(_dialog().cancel_button, "취소")
 	await frames(4)
@@ -271,6 +271,25 @@ func _exercise() -> void:
 	await _shot("b1b_page")
 	await _tap_row(5)
 	check(store.sell_list.page == 0 and _row_text(4)[0] == "강철 부츠" and _row_text(5)[0].begins_with("다음 (1/2)"), "the page row turns")
+	# Three of one name: a listed piece that is +9 or blessed by now says so in
+	# the list and in the refusal. (The original buys neither: they are not even
+	# in this bag, so the question never holds one.)
+	var ids: Array = _ids(boots)
+	world.item_instances[ids[0]].level = 9
+	world.item_instances[ids[1]]["bless_state"] = "blessed"
+	world.mark_ownership_changed()
+	await frames(4)
+	check(range(3).map(func(at: int) -> String: return _row_text(at)[0]) == ["+9 강철 부츠", "축복받은 강철 부츠", "강철 부츠"], "the three are told apart: %s" % [range(3).map(_row_text)])
+	check(_exact_bag_index(store, boots, ids[0]) < 0 and _exact_bag_index(store, boots, ids[1]) < 0 and _exact_bag_index(store, boots, ids[2]) >= 0, "the merchant's bag holds the plain one only")
+	var purse: int = world.gold
+	await _shot("b1b_enhanced")
+	for step: Array in [["+9 강철 부츠", func() -> void: world.item_instances[ids[0]].level = 0], ["축복받은 강철 부츠", func() -> void: world.item_instances[ids[1]].erase("bless_state")]]:
+		await _hit(_button(33372), "모두 팔기")
+		await frames(3)
+		check(_dialog() == null and world.gold == purse and str(world.hud.message_label.text).begins_with(step[0] + " · "), "refused as %s: %s" % [step[0], world.hud.message_label.text])
+		step[1].call()
+		world.mark_ownership_changed()
+		await frames(4)
 	check(await SALE_REVIEW.confirm_sale(self, world.hud), "all eight")
 	await frames(6)
 	check(_count(boots) == 0 and _ids(boots).is_empty(), "are sold")

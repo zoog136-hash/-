@@ -226,7 +226,7 @@ func _sell_amount(window: RefCounted, item: String, uid: String, amount: int, la
 	if not check(is_instance_valid(asks) and [_count(item), world.gold] == kept, "the total is asked before %d sell: %s" % [amount, world.hud.message_label.text]): return false
 	var unit: int = int(world.source_shop.sale_quote(item, 1, uid).unit)
 	var asked: String = "".join(asks._pages).replace("\n", "").replace(" ", "")
-	check(asked.contains("×" + STORE.price_text(amount)) and asked.contains(("총" if alone else "1종·총") + STORE.price_text(amount * unit) + "아데나") and (alone or asked.contains("판매하겠습니까?")), "the box names count and total: " + asked)
+	check(asked.contains("×" + STORE.price_text(amount)) and asked.contains(("총" if alone else "1건·총") + STORE.price_text(amount * unit) + "아데나") and (alone or asked.contains("판매하겠습니까?")), "the box names count and total: " + asked)
 	var entry: Dictionary = world.item_instances.get(uid, {}).get("record", {})
 	var shown: String = IDENTITY.display_name(entry if not entry.is_empty() else world._find_catalog_item_record(item), item)
 	check(asked.contains(shown.replace(" ", "") + "×") and not asked.contains("원본#") and not asked.contains("[원본") and not shown.is_empty(), "the box shows the item's own name: %s / %s" % [asked, shown])

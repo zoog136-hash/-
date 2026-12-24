@@ -160,7 +160,7 @@ func redraw() -> void:
 		var price: String="" if turning else _owner.get_ref().price_text(int(lines[at].unit)*int(lines[at].quantity))
 		var price_at: Node2D=_text(row+("Label_Price_1" if index==0 else "Label_Price"),price)
 		var name_at: Node2D=_text(row+"Label_Name","")
-		var label: String="다음 (%d/%d) · 모두 %d종" % [page+1,_pages(),lines.size()] if turning else _shown(lines[at])
+		var label: String="다음 (%d/%d) · 모두 %d건" % [page+1,_pages(),lines.size()] if turning else _shown(lines[at])
 		var red: Array=CHOSEN_RGB if not turning and [lines[at].name,lines[at].id]==chosen else []
 		_color(row+("Label_Price_1" if index==0 else "Label_Price"),red)
 		_color(row+"Label_Name",red)
@@ -189,7 +189,9 @@ static func _fitted(font: FontFile, size: int, label: String, room: float) -> St
 	var at: int=label.rfind(" ×")
 	var tail: String="…"+(label.substr(at) if at>0 else "")
 	var head: String=label.left(at) if at>0 else label
-	while not head.is_empty() and Metrics.width(font,head+tail,size)>room:head=head.left(-1)
+	# "+N" is never cut either.
+	var kept: int=label.find(" ")+1 if label.begins_with("+") else 0
+	while head.length()>kept and Metrics.width(font,head+tail,size)>room:head=head.left(-1)
 	return head.strip_edges(false)+tail
 
 ## Cuts a one-line label's text to its authored width.

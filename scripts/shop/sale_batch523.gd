@@ -6,7 +6,19 @@ extends RefCounted
 const STACK = preload("res://scripts/loot/current523_native_stack.gd")
 const Sellable = preload("res://scripts/shop/sellable523.gd")
 const HELD_TRADE = preload("res://scripts/quests/quest_held_trade523.gd")
+const IDENTITY = preload("res://scripts/ui/source523_item_identity.gd")
 const LIMIT: int = 9007199254740991
+
+## An owned item as the bag names it: "+N", the blessing, then its own name.
+static func label(world: Node, name: String, id: String) -> String:
+	var entry: Dictionary = world.item_instances.get(id, {})
+	var record: Dictionary = entry.get("record", {})
+	if record.is_empty(): record = world._find_catalog_item_record(name)
+	var shown: String = IDENTITY.display_name(record, name)
+	var blessing: String = {2:"축복받은 ", 3:"저주받은 "}.get(world.source_shop.owned_bless(record, entry), "")
+	if not blessing.is_empty() and not shown.contains(blessing.strip_edges()): shown = blessing + shown
+	var level: int = int(entry.get("level", 0))
+	return ("+%d " % level if level > 0 else "") + shown
 
 ## {ok, payment, lines (with unit and payment)} or the first refused line.
 static func quote(world: Node, lines: Array, diamonds: RefCounted) -> Dictionary:
@@ -19,19 +31,19 @@ static func quote(world: Node, lines: Array, diamonds: RefCounted) -> Dictionary
 		var name: String = str(line.name)
 		var id: String = str(line.id)
 		var quantity: int = int(line.quantity)
-		if seen.has([name, id]) or name.begins_with(HELD_TRADE.PREFIX): return _refused(name, "따로 판매해야 하는 아이템입니다")
+		if seen.has([name, id]) or name.begins_with(HELD_TRADE.PREFIX): return _refused(world, line, "따로 판매해야 하는 아이템입니다")
 		seen[[name, id]] = true
 		var decision: Dictionary = Sellable.decide(world, line.row, diamonds)
-		if not decision.ok: return _refused(name, str(decision.reason))
-		if decision.route != line.route: return _refused(name, "판매 조건이 변경되었습니다")
+		if not decision.ok: return _refused(world, line, str(decision.reason))
+		if decision.route != line.route: return _refused(world, line, "판매 조건이 변경되었습니다")
 		if decision.route == "existing":
 			var barred: String = _barred(world, name, id)
-			if not barred.is_empty(): return _refused(name, barred)
+			if not barred.is_empty(): return _refused(world, line, barred)
 		var answer: Dictionary = world.source_shop.sale_quote(name, quantity, id) if decision.route == "original" else world.inventory_automation.sale_quote(name, quantity, id, world.inventory, world.item_instances, int(world.gold), false)
-		if not answer.get("ok", false): return _refused(name, str(answer.get("reason", "판매할 수 없는 아이템입니다")))
+		if not answer.get("ok", false): return _refused(world, line, str(answer.get("reason", "판매할 수 없는 아이템입니다")))
 		asked[name] = int(asked.get(name, 0)) + quantity
-		if int(asked[name]) > int(world.inventory.get(name, 0)): return _refused(name, "판매할 수량이 부족합니다")
-		if total > LIMIT - int(world.gold) - int(answer.payment): return _refused(name, "판매 금액 범위 초과")
+		if int(asked[name]) > int(world.inventory.get(name, 0)): return _refused(world, line, "판매할 수량이 부족합니다")
+		if total > LIMIT - int(world.gold) - int(answer.payment): return _refused(world, line, "판매 금액 범위 초과")
 		total += int(answer.payment)
 		priced.append(line.merged({"payment":int(answer.payment)}, true))
 	return {"ok":true, "payment":total, "lines":priced}
@@ -68,7 +80,7 @@ static func sell(world: Node, lines: Array, payment: int, diamonds: RefCounted) 
 		if not str(line.id).is_empty(): instances.erase(line.id)
 	for line: Dictionary in lines: if int(inventory.get(line.name, 0)) <= 0: inventory.erase(line.name)
 	var result: Dictionary = shop._commit(shop.export_state(), inventory, int(world.gold) + payment, instances, int(world.next_item_instance_id), extra)
-	if result.ok: result.merge({"payment":payment, "lines":plan.lines, "reason":"판매 완료 · %d종 · %d 아데나" % [lines.size(), payment]})
+	if result.ok: result.merge({"payment":payment, "lines":plan.lines, "reason":"판매 완료 %d건 · %d 아데나" % [lines.size(), payment]})
 	return result
 
 ## What the single sale of the older route also refuses (world._sell_shop_item).
@@ -77,5 +89,5 @@ static func _barred(world: Node, name: String, id: String) -> String:
 	if world.item_instances.get(id, {}).has(STACK.TOKEN_RANK) or record.get("monsterbook_source_item", false) or world.protection523.managed(record): return "상인이 매입하지 않는 아이템입니다"
 	return str(world.expedition_local.transfer_restriction(name, "sell"))
 
-static func _refused(name: String, reason: String) -> Dictionary:
-	return {"ok":false, "reason":"%s · %s" % [preload("res://scripts/ui/source523_item_identity.gd").plain_text(name), reason]}
+static func _refused(world: Node, line: Dictionary, reason: String) -> Dictionary:
+	return {"ok":false, "reason":"%s · %s" % [label(world, str(line.name), str(line.id)), reason]}

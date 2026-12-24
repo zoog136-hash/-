@@ -171,7 +171,7 @@ func one_class(id: int) -> void:
 		var shown: String=texts(confirmation())
 		ck(shown.replace(",","").contains(str(price)) and not shown.contains("다이아"),"#%d: the confirmation shows the paid adena: %s" % [id,shown])
 		await accept_confirmation()
-	ck(not w.item_instances.has(uid) and int(w.gold)==gold+price and int(w.inventory.get(DIAMOND.WALLET,0))==diamonds and h.log_history.any(func(line: String) -> bool:return line.replace(",","").contains("판매 완료 · 1종 · %d 아데나" % price)),"#%d: %d adena shown and paid, no diamonds: %s" % [id,price,str(h.message_label.text)])
+	ck(not w.item_instances.has(uid) and int(w.gold)==gold+price and int(w.inventory.get(DIAMOND.WALLET,0))==diamonds and h.log_history.any(func(line: String) -> bool:return line.replace(",","").contains("판매 완료 1건 · %d 아데나" % price)),"#%d: %d adena shown and paid, no diamonds: %s" % [id,price,str(h.message_label.text)])
 	evidence[str(id)]=int(w.gold)-gold
 	await reload("#%d sold" % id)
 	# Ordinary hero gear keeps the diamond purchase.
