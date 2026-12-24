@@ -5437,6 +5437,17 @@ func original_source_pointer_capture_blocked(viewport_point: Vector2) -> bool:
 func original_window_covers_point(viewport_point: Vector2) -> bool:
 	return is_instance_valid(original_main_ui_controller) and original_main_ui_controller.has_method("window_covers_point") and original_main_ui_controller.window_covers_point(viewport_point)
 
+## What lies over the field now ("" for nothing): a held charge ends when
+## another one opens (pointer_transfer.gd).
+func open_layer() -> String:
+	if is_card_reveal_busy() or is_option_awakening_busy() or reward_choice_blocks_pointer() or is_enhancement_presenting(): return "presenting"
+	if _source_modal_owns_pointer() or original_drop_confirm_is_open(): return "modal"
+	for dialog: Node in $Root.get_children():
+		if dialog.name in ["TwilightConfirmation","SpellGroupConversionView"] and dialog.visible: return "dialog"
+	var window: String = original_main_ui_controller.open_window_name() if is_instance_valid(original_main_ui_controller) else ""
+	if window.is_empty() and is_instance_valid(original_main_ui_controller) and original_main_ui_controller.emblem_window_is_open(): window = "emblem"
+	return active_section + window
+
 func _source_modal_owns_pointer() -> bool:
 	return is_instance_valid(original_main_ui_controller) and original_main_ui_controller.has_method("modal_owns_pointer") and original_main_ui_controller.modal_owns_pointer()
 

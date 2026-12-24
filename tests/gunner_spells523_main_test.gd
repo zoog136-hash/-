@@ -52,6 +52,7 @@ func cases() -> void:
 	shield_with_zero()
 	dash_bullets()
 	charging()
+	await charge_by_touch()
 	zero_pictures()
 
 func id(spell: int) -> String: return GUNNER.skill_id(spell)
@@ -914,68 +915,87 @@ func charging() -> void:
 	# AUTO shoots at once, as before.
 	refresh.call()
 	check(skills.cast(record, false) and not world.pending_attack.original_skill.has("charged523"), "AUTO does not charge")
+	# Every press but a held one is a shot at once, step 0.
+	refresh.call()
+	check(skills.cast(record) and not world.pending_attack.original_skill.has("charged523") and gunner._charge.is_empty(), "a press shoots at once")
 	for step: int in 3:
 		refresh.call()
 		var mp: int = world.mp
-		check(skills.cast(record) and world.pending_attack.is_empty() and world.mp == mp and world.inventory[STONE] == 1000 and not gunner.auto_wants(record, target), "a press starts the charge, free: " + world.hud.message_label.text)
-		skills.tick([0.85, 0.95, 1.75][step])
+		check(gunner.hold(0.0) == 1 and world.pending_attack.is_empty() and world.mp == mp and world.inventory[STONE] == 1000 and not gunner.auto_wants(record, target) and not skills.cast(record, false), "holding starts the charge, free, and AUTO waits: " + world.hud.message_label.text)
+		skills.tick([0.85, 0.95, 1.85][step])
 		check(world.pending_attack.is_empty(), "still in hand")
-		check(skills.cast(record) and int(world.pending_attack.original_skill.charged523) == [0, 1, 1][step] and world.mp == mp - 20 and int(world.inventory[STONE]) == 900, "the next press shoots it, paid once: step %s" % world.pending_attack.get("original_skill", {}).get("charged523"))
+		gunner.release()
+		check(int(world.pending_attack.get("original_skill", {}).get("charged523", -1)) == step and gunner._charge.is_empty() and world.mp == mp - 20 and int(world.inventory[STONE]) == 900, "letting go shoots it, paid once: step %s" % world.pending_attack.get("original_skill", {}).get("charged523"))
+	# The last step waits FinalStepMaxStepTime, then shoots by itself.
+	var wait: float = float(SOURCE.related("ChargeBonus", "ChargeID", read_value(GUNNER.BULLETS[GUNNER.STUN][0], "ChargeID")).filter(func(row: Dictionary) -> bool: return int(row.Step) == 2)[0].FinalStepMaxStepTime) / 1000.0
 	refresh.call()
-	skills.cast(record)
-	skills.tick(1.81)
-	check(int(world.pending_attack.get("original_skill", {}).get("charged523", 0)) == 2 and gunner._charge.is_empty(), "the full charge shoots by itself at 1.8 s: " + world.hud.message_label.text)
-	# A refused shot, whatever refused it, keeps the charge and costs nothing.
+	gunner.hold(0.0)
+	skills.tick(1.8 + wait - 0.05)
+	check(wait == 3.0 and world.pending_attack.is_empty() and not gunner._charge.is_empty(), "held for %s s more" % wait)
+	skills.tick(0.06)
+	check(int(world.pending_attack.get("original_skill", {}).get("charged523", 0)) == 2 and gunner._charge.is_empty() and int(world.inventory[STONE]) == 900, "then it shoots by itself: " + world.hud.message_label.text)
+	# A refused shot says why, costs nothing and ends the charge.
 	var near: Vector2 = target.global_position
 	for reason: String in ["materials", "distance"]:
 		refresh.call()
-		skills.cast(record)
+		gunner.hold(0.0)
 		skills.tick(1.0)
 		var mp: int = world.mp
 		if reason == "materials": world.inventory[STONE] = 0
 		else: target.global_position = near + Vector2(3000, 0)
-		check(not skills.cast(record) and world.pending_attack.is_empty() and world.mp == mp and gunner._charge.get("elapsed") == 1.0, "%s: refused, still charged: %s" % [reason, world.hud.message_label.text])
-		world.inventory[STONE] = 1000
-		target.global_position = near
-		check(skills.cast(record) and int(world.pending_attack.original_skill.charged523) == 1 and gunner._charge.is_empty() and int(world.inventory[STONE]) == 900, "%s: then it shoots" % reason)
-	# The full charge waits for a target out of reach, silently, for 3 s.
-	for back: bool in [true, false]:
-		refresh.call()
-		skills.cast(record)
-		target.global_position = near + Vector2(3000, 0)
-		skills.tick(1.9)
 		world.hud.message_label.text = ""
-		skills.tick(1.0)
-		check(not gunner._charge.is_empty() and world.pending_attack.is_empty() and world.inventory[STONE] == 1000 and str(world.hud.message_label.text).is_empty(), "it waits: " + world.hud.message_label.text)
-		if back: target.global_position = near
-		skills.tick(2.0)
-		check(gunner._charge.is_empty() and int(world.pending_attack.get("original_skill", {}).get("charged523", 0)) == (2 if back else 0) and int(world.inventory[STONE]) == (900 if back else 1000), "target back %s: %s" % [back, world.hud.message_label.text])
+		gunner.release()
+		check(world.pending_attack.is_empty() and world.mp == mp and gunner._charge.is_empty() and int(world.inventory[STONE]) == (0 if reason == "materials" else 1000) and not str(world.hud.message_label.text).is_empty(), "%s: refused: %s" % [reason, world.hud.message_label.text])
 		target.global_position = near
-	# A stun ends it; so does an attack in progress for more than 3 s.
-	refresh.call()
-	skills.cast(record)
-	world.player.apply_stun(1.0)
-	skills.tick(0.1)
-	check(gunner._charge.is_empty() and world.inventory[STONE] == 1000, "a stun ends it, free: " + world.hud.message_label.text)
-	world.player.stun_remaining = 0.0
-	refresh.call()
-	skills.cast(record)
-	world.pending_attack = {"test":true}
-	skills.tick(1.9)
-	skills.tick(2.8)
-	check(not gunner._charge.is_empty(), "it waits 3 s for the attack in progress")
-	skills.tick(0.2)
-	check(gunner._charge.is_empty() and str(world.hud.message_label.text).contains("취소"), "no longer: " + world.hud.message_label.text)
+	# Off the slot nothing shoots, not even the full charge.
+	for full: bool in [false, true]:
+		refresh.call()
+		gunner.hold(0.0)
+		gunner.hold_outside(true)
+		skills.tick(1.0)
+		if full: skills.tick(5.0)
+		else: gunner.release()
+		check(gunner._charge.is_empty() and world.pending_attack.is_empty() and world.inventory[STONE] == 1000, "off the slot, full %s: nothing" % full)
+	# An attack in progress: the charge begins after it, and the shot let go of
+	# waits for it, at its step, no longer than that same time.
+	for ends: bool in [true, false]:
+		refresh.call()
+		world.pending_attack = {"test":true}
+		check(gunner.hold(0.0) == 0 and gunner._charge.is_empty(), "not yet")
+		world.pending_attack.clear()
+		gunner.hold(0.0)
+		skills.tick(1.0)
+		world.pending_attack = {"test":true}
+		gunner.release()
+		skills.tick(wait - 0.1)
+		check(not gunner._charge.is_empty() and world.inventory[STONE] == 1000, "it waits for the attack in progress")
+		if ends: world.pending_attack.clear()
+		skills.tick(0.2)
+		check(gunner._charge.is_empty() and int(world.pending_attack.get("original_skill", {}).get("charged523", 0)) == int(ends) and int(world.inventory[STONE]) == (900 if ends else 1000), "it ended %s: %s" % [ends, world.hud.message_label.text])
+	# A stun, death or a change of map ends it.
+	for by: String in ["stun", "death", "map"]:
+		refresh.call()
+		check(gunner.hold(0.0) == 1, "held again")
+		var hp: int = world.hp
+		match by:
+			"stun": world.player.apply_stun(1.0)
+			"death": world.hp = 0
+			"map": world._clear_combat_actions()
+		skills.tick(0.1)
+		gunner.release()
+		check(gunner._charge.is_empty() and world.pending_attack.is_empty() and world.inventory[STONE] == 1000, "%s ends it, free: %s" % [by, world.hud.message_label.text])
+		world.player.stun_remaining = 0.0
+		world.hp = hp
 	world.selected_monster = null
 	target.global_position = world.player.global_position + Vector2(3000, 0)
 	refresh.call()
-	check(not skills.cast(record) and gunner._charge.is_empty(), "no target, no charge: " + world.hud.message_label.text)
+	check(gunner.hold(0.0) == -1 and gunner._charge.is_empty(), "no target, no charge: " + world.hud.message_label.text)
 	# 데우스 엑스 마키나 charges faster.
 	catalog.learned[bound(DEUS)] = 1
 	target.global_position = world.player.global_position + Vector2(150, 0)
 	world.selected_monster = target
 	refresh.call()
-	check(skills.cast(record) and is_equal_approx(gunner._charge.ends[1], 1.8 / 1.15), "%s s with 데우스" % [gunner._charge.get("ends")])
+	check(gunner.hold(0.0) == 1 and is_equal_approx(gunner._charge.ends[1], 1.8 / 1.15), "%s s with 데우스" % [gunner._charge.get("ends")])
 	# Added to the other reductions of the same kind, not divided again.
 	var combat: RefCounted = world.halphas_star.combat
 	world.equipped_items["weapon"]["source_card_charge_reduction_pct"] = 25.0
@@ -983,7 +1003,7 @@ func charging() -> void:
 	check(is_equal_approx(combat.step_seconds(900.0), 0.9 / 1.25) and is_equal_approx(combat.step_seconds(900.0, 15.0), 0.9 / 1.4), "25 and 15 are 40: %s" % combat.step_seconds(900.0, 15.0))
 	gunner.clear()
 	refresh.call()
-	check(skills.cast(record) and is_equal_approx(gunner._charge.ends[1], 1.8 / 1.4), "%s s with both" % [gunner._charge.get("ends")])
+	check(gunner.hold(0.0) == 1 and is_equal_approx(gunner._charge.ends[1], 1.8 / 1.4), "%s s with both" % [gunner._charge.get("ends")])
 	world.equipped_items["weapon"].erase("source_card_charge_reduction_pct")
 	world._invalidate_equipment_static()
 	gunner.clear()
@@ -1021,6 +1041,214 @@ func charging() -> void:
 	world.selected_monster = spawn(Vector2(150, 0))
 	check(skills.cast(record) and world.pending_attack.has("original_skill") and not world.pending_attack.original_skill.has("charged523"), "without 차징 샷 a press shoots")
 	refresh.call()
+
+func touch(at: Vector2, pressed: bool, finger: int = 0, canceled: bool = false) -> void:
+	var event := InputEventScreenTouch.new()
+	event.index = finger
+	event.position = at
+	event.pressed = pressed
+	event.canceled = canceled
+	root.push_input(event, true)
+
+func drag(at: Vector2, relative: Vector2, finger: int = 0) -> void:
+	var event := InputEventScreenDrag.new()
+	event.index = finger
+	event.position = at
+	event.relative = relative
+	root.push_input(event, true)
+
+## Real frames for `seconds`; the skills run on their time.
+func rest(seconds: float) -> void:
+	var before: int = Time.get_ticks_usec()
+	var end: int = before + int(seconds * 1000000.0)
+	while Time.get_ticks_usec() < end:
+		await process_frame
+		var now: int = Time.get_ticks_usec()
+		skills.tick((now - before) / 1000000.0)
+		before = now
+
+func center(control: Control) -> Vector2:
+	return control.get_global_transform_with_canvas() * (control.size * 0.5)
+
+## The quick slot itself, with touches put into the viewport.
+func charge_by_touch() -> void:
+	var hud: Node = world.hud
+	var pointer: Node = hud.pointer_transfer
+	know_too([GUNNER.MAGIC, GUNNER.STUN, GUNNER.ICE], [CHARGING])
+	var saved: Array = world.quickslots.duplicate(true)
+	var visible: int = 2
+	var slot: int = hud.quickslot_index(visible)
+	var other: int = hud.quickslot_index(visible + 1)
+	hud.quickslot_assignment_requested.emit(slot, "skill", id(GUNNER.MAGIC))
+	hud.quickslot_assignment_requested.emit(other, "skill", id(GUNNER.ICE))
+	for frame: int in 6: await process_frame
+	var target: TwilightMonster = spawn(Vector2(150, 0))
+	target.monster_level = 90
+	var control: Control = hud.original_quickslot_control(visible)
+	var at: Vector2 = center(control)
+	var beside: Vector2 = center(hud.original_quickslot_control(visible + 1))
+	evidence["touch"] = {"original slot":control != hud.v20_quickslot_buttons[visible], "at":str(at), "beside":str(beside)}
+	var presses: Array = []
+	var edits: Array = []
+	var pressed: Callable = func(index: int) -> void: presses.append(index)
+	var edited: Callable = func(action: String, from: int, _to: int) -> void: edits.append([action, from])
+	hud.quickslot_pressed.connect(pressed)
+	hud.quickslot_edit_requested.connect(edited)
+	var ready: Callable = func() -> void:
+		world.pending_attack.clear()
+		world.player.cancel_attack()
+		world.skill_cooldowns.clear()
+		world.skill_global_cooldown = 0.0
+		world.mp = world._effective_max_mp()
+		world.inventory[STONE] = 1000
+		world.selected_monster = target
+		presses.clear()
+		edits.clear()
+	var shot: Callable = func() -> int: return int(world.pending_attack.get("original_skill", {}).get("charged523", 0)) if world.pending_attack.has("original_skill") else -1
+	var idle: Callable = func() -> bool: return shot.call() == -1 and gunner._charge.is_empty() and int(world.inventory[STONE]) == 1000 and world.mp == world._effective_max_mp()
+	# A tap: the shot leaves with the finger, as without 차징 샷.
+	ready.call()
+	touch(at, true)
+	await rest(0.05)
+	check(idle.call(), "nothing while the finger is down for a tap")
+	touch(at, false)
+	check(shot.call() == 0 and presses == [slot] and int(world.inventory[STONE]) == 900 and gunner._charge.is_empty() and pointer.pointer == -2, "a tap shoots at once, step 0: " + world.hud.message_label.text)
+	# Held: the step at which it is let go.
+	for held: Array in [[0.6, 0], [1.2, 1], [2.3, 2]]:
+		ready.call()
+		touch(at, true)
+		await rest(held[0])
+		check(shot.call() == -1 and not gunner._charge.is_empty() and int(world.inventory[STONE]) == 1000 and not pointer.preview.visible, "held %s s: charging, not picked up" % held[0])
+		touch(at + Vector2(3, 4), false)
+		check(shot.call() == held[1] and int(world.inventory[STONE]) == 900 and presses.is_empty() and gunner._charge.is_empty(), "let go after %s s: step %s" % [held[0], shot.call()])
+	# Held on: it shoots by itself 3 s after the last step, once.
+	ready.call()
+	touch(at, true)
+	await rest(4.5)
+	check(shot.call() == -1 and not gunner._charge.is_empty(), "still held at 4.5 s")
+	var started: int = Time.get_ticks_usec()
+	for i: int in 1000: pointer._hold_charge()
+	evidence["usec per frame while held"] = (Time.get_ticks_usec() - started) / 1000.0
+	await rest(0.6)
+	check(shot.call() == 2 and int(world.inventory[STONE]) == 900, "by itself after 4.8 s: step %s" % shot.call())
+	world.pending_attack.clear()
+	await rest(0.4)
+	touch(at, false)
+	check(shot.call() == -1 and int(world.inventory[STONE]) == 900 and presses.is_empty(), "the finger still down starts and shoots nothing more")
+	# The pull that switches AUTO.
+	ready.call()
+	touch(at, true)
+	await process_frame
+	for step: int in range(1, 5):
+		drag(at + Vector2(0, 5 * step), Vector2(0, 5))
+		await process_frame
+	touch(at + Vector2(0, 20), false)
+	check(edits == [["auto_on", slot]] and bool(world.quickslots[slot].auto) and idle.call(), "a pull down switches AUTO, no charge: %s" % [edits])
+	hud.quickslot_edit_requested.emit("auto_off", slot, -1)
+	for frame: int in 6: await process_frame
+	# Another finger on the stick while it charges, before and after it begins.
+	var stick: Control = hud.joystick
+	for wait: float in [0.1, 0.6]:
+		ready.call()
+		touch(at, true)
+		await rest(wait)
+		var pad: Vector2 = center(stick)
+		var right: Vector2 = pad + Vector2(stick.size.x * 0.3 * stick.get_global_transform_with_canvas().get_scale().x, 0)
+		touch(pad, true, 1)
+		drag(right, right - pad, 1)
+		await rest(1.2 - wait)
+		check(stick.value.x > 0.9 and not gunner._charge.is_empty() and pointer.pointer == 0, "the stick moves %s during the charge: %s, %s" % [stick.value, [pointer.pointer, pointer.mode, wait], world.hud.message_label.text])
+		touch(right, false, 1)
+		check(stick.value == Vector2.ZERO and not gunner._charge.is_empty(), "lifting that finger leaves the charge")
+		touch(at, false)
+		check(shot.call() == 1, "and the charge shoots: step %s" % shot.call())
+	# The stick held first, and the slot tapped by a second finger.
+	ready.call()
+	touch(center(stick), true, 0)
+	touch(at, true, 1)
+	await rest(1.2)
+	touch(at, false, 1)
+	check(shot.call() == 1 and stick.active_touch == 0, "charged by the second finger: %s, %s" % [[stick.active_touch, shot.call(), pointer.pointer, pointer.mode], world.hud.message_label.text])
+	touch(center(stick), false, 0)
+	# Let go off the slot: nothing, and no other slot is touched. Back on it: it shoots.
+	for held: float in [1.2, 2.3]:
+		ready.call()
+		var before: Array = world.quickslots.duplicate(true)
+		touch(at, true)
+		await rest(held)
+		drag(beside, beside - at)
+		await rest(0.05)
+		touch(beside, false)
+		check(idle.call() and world.quickslots == before and edits.is_empty() and presses.is_empty(), "off the slot after %s s: canceled, no swap: %s" % [held, world.hud.message_label.text])
+	ready.call()
+	touch(at, true)
+	await rest(1.2)
+	drag(beside, beside - at)
+	drag(at, at - beside)
+	touch(at, false)
+	check(shot.call() == 1, "back on the slot it shoots")
+	# Broken off: a canceled touch, the app in the back, a window, death, a map change.
+	for by: String in ["touch", "app", "window", "death", "map"]:
+		ready.call()
+		touch(at, true)
+		await rest(1.0)
+		check(not gunner._charge.is_empty(), "charging before " + by)
+		match by:
+			"touch": touch(at, false, 0, true)
+			"app": pointer.notification(Node.NOTIFICATION_APPLICATION_PAUSED)
+			"window": hud.toggle_menu()
+			"death": world.hp = 0
+			"map": world._clear_combat_actions()
+		await rest(0.1)
+		var ended: bool = gunner._charge.is_empty()
+		if by == "window": hud._close_workspace()
+		world.hp = 1000
+		touch(at, false)
+		check(ended and idle.call() and pointer.pointer == -2, "%s: canceled, free: %s" % [by, world.hud.message_label.text])
+	# No target: refused with its reason, and the slot can be picked up as before.
+	ready.call()
+	world.selected_monster = null
+	target.global_position = world.player.global_position + Vector2(3000, 0)
+	touch(at, true)
+	await rest(1.0)
+	check(idle.call() and not str(world.hud.message_label.text).is_empty(), "no target: " + world.hud.message_label.text)
+	await rest(1.2)
+	check(pointer.mode == "drag" and pointer.preview.visible, "it is picked up after 2 s")
+	touch(beside, false)
+	check(edits == [["swap", slot]] and presses.is_empty() and str(world.quickslots[other].get("skill_id", "")) == id(GUNNER.MAGIC), "and changes places: %s" % [edits])
+	hud.quickslot_edit_requested.emit("swap", other, slot)
+	target.global_position = world.player.global_position + Vector2(150, 0)
+	for frame: int in 6: await process_frame
+	# Another skill's slot, and 매지컬 샷 without 차징 샷: held, nothing; a tap uses it.
+	for without: bool in [false, true]:
+		if without:
+			catalog.learned.erase(bound(CHARGING))
+			world._invalidate_equipment_static()
+		var where: Vector2 = at if without else beside
+		var held_slot: int = slot if without else other
+		ready.call()
+		touch(where, true)
+		await rest(1.0)
+		check(gunner._charge.is_empty() and pointer.mode == "pending" and not pointer.source.has("charge"), "no charge on it, without %s" % without)
+		touch(where, false)
+		check(idle.call() and presses.is_empty() and edits.is_empty(), "a hold below 2 s still does nothing there")
+		touch(where, true)
+		await rest(2.2)
+		check(pointer.mode == "drag" and pointer.preview.visible, "2 s picks it up")
+		touch(where, false)
+		check(idle.call() and presses.is_empty() and edits.is_empty(), "and putting it back changes nothing")
+		touch(where, true)
+		await process_frame
+		touch(where, false)
+		check(presses == [held_slot] and shot.call() == 0 and not world.pending_attack.original_skill.has("charged523"), "a tap uses it: " + world.hud.message_label.text)
+	hud.quickslot_pressed.disconnect(pressed)
+	hud.quickslot_edit_requested.disconnect(edited)
+	world.quickslots = saved
+	world._publish_player_quickslot_hud()
+	world.pending_attack.clear()
+	world.player.cancel_attack()
+	world.skill_cooldowns.clear()
+	gunner.clear()
 
 ## The rows and the actual sprites, with the pack's own action index.
 func zero_pictures() -> void:

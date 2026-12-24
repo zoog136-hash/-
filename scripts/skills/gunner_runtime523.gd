@@ -34,8 +34,11 @@ extends RefCounted
 ##    the unlinked success rows of each step, in the order and with the
 ##    BuffClass and IgnoreSpecialResistance rows of the bullets they belong to
 ##    (3 points more a step); the step's other effect is the knockback 67011 /
-##    105531. A press starts it, the next press (or the last step) shoots.
+##    105531. Holding the skill's quick slot charges it (pointer_transfer.gd) and
+##    letting go shoots at the step reached; the last step shoots by itself after
+##    its FinalStepMaxStepTime. Every other cast, a tap included, is step 0.
 const SPELLS = preload("res://scripts/skills/gunner_spells523.gd")
+const MAP_LOADING = preload("res://scripts/boot/dungeon_loading.gd")
 const LEVELS = preload("res://scripts/cards/relic_spell_levels.gd")
 const STACK = preload("res://scripts/loot/current523_native_stack.gd")
 const ZERO_ID := "m523:spell:104521"
@@ -110,7 +113,9 @@ var _guard: Dictionary = {}
 ## Dash bullets not loaded (a fraction while one loads) and one's time.
 var _dash_missing: float = 0.0
 var _dash_reload: float = 0.0
-## 매지컬 샷 being charged: {elapsed, ends:[seconds of each step], hold, shown}.
+## 매지컬 샷 being charged: {elapsed, ends:[seconds of each step], hold, shown,
+## outside: the finger is off the slot}. Let go: also {fire: its step, due: seconds
+## it may wait for the attack in progress}.
 var _charge: Dictionary = {}
 
 func configure(owner: RefCounted) -> void: owner_ref = weakref(owner)
@@ -162,12 +167,10 @@ func cast(skill: Dictionary, manual: bool) -> Variant:
 			if _learned_bullets().is_empty():
 				if manual: service.world.hud.show_message("매지컬 샷 계열 스킬을 먼저 습득하세요")
 				return false
+			# Only the charge let go of (_shoot) is a charged shot; AUTO waits for it.
 			if not _charge.is_empty():
-				# Not a press: only the full charge shoots (_tick_charge). A
-				# refused shot stays in the hand; a paid one ends it (end_charge).
-				if not manual and _charge_step() < _charge.ends.size(): return false
-				skill["charged523"] = _charge_step()
-			elif manual and _knows(CHARGING): return _begin_charge(skill)
+				if not manual: return false
+				if _charge.has("fire"): skill["charged523"] = _charge.fire
 	return null
 
 func auto_wants(skill: Dictionary, target: TwilightMonster) -> bool:
@@ -385,8 +388,31 @@ func _knock_back(target: TwilightMonster, step: int) -> void:
 
 # ------------------------------------------------------------- 차징 샷
 
-func _begin_charge(skill: Dictionary) -> bool:
+## This quick slot is held to charge: 매지컬 샷 of a character with 차징 샷.
+func charges(entry: Dictionary) -> bool:
+	if str(entry.get("kind", "")) != "skill" or not _knows(CHARGING): return false
+	return str(service.world._skill_record(str(entry.get("skill_id", entry.get("id", "")))).get("id", "")) == SPELLS.skill_id(SPELLS.MAGIC) and _owned(SPELLS.MAGIC)
+
+## A finger rests on that slot for `seconds`: 1 it charges, 0 not yet (an attack
+## is in progress), -1 refused, with the reason a cast gives.
+func hold(seconds: float) -> int:
 	var world: Node = service.world
+	if world.death_recovery.blocked() or MAP_LOADING.busy(world): return -1
+	if _swinging(): return 0
+	var record: Dictionary = service.catalog.by_id[SPELLS.skill_id(SPELLS.MAGIC)]
+	var scope: String = service._begin_refusal(true)
+	var begun: bool = service.ready(record, true) and _begin_charge(service.catalog.resolve(record), seconds)
+	service._end_refusal(true, scope)
+	return 1 if begun else -1
+
+func _swinging() -> bool:
+	return not service.world.pending_attack.is_empty() or service.world.skill_global_cooldown > 0.0
+
+func _begin_charge(skill: Dictionary, seconds: float) -> bool:
+	var world: Node = service.world
+	if _learned_bullets().is_empty():
+		world.hud.show_message("매지컬 샷 계열 스킬을 먼저 습득하세요")
+		return false
 	if not is_instance_valid(world._skill_target(float(skill.range))):
 		world.hud.show_message(service._target_refusal(skill))
 		return false
@@ -401,9 +427,40 @@ func _begin_charge(skill: Dictionary) -> bool:
 		ends.append(time)
 		hold = float(step.FinalStepMaxStepTime) / 1000.0
 	if ends.is_empty(): return false
-	_charge = {"elapsed":0.0, "ends":ends, "hold":hold, "shown":0}
-	world.hud.show_message("%s 차징 시작 · 다시 누르면 발사" % str(skill.name))
+	_charge = {"elapsed":seconds, "ends":ends, "hold":hold, "shown":0, "outside":false}
+	world.hud.show_message("%s 차징 시작 · 손을 떼면 발사" % str(skill.name))
 	return true
+
+## The finger left the slot or came back: off it, nothing shoots.
+func hold_outside(outside: bool) -> void:
+	if not _charge.is_empty(): _charge.outside = outside
+
+## The finger is lifted: the shot of the step reached, or none off the slot.
+func release() -> void:
+	if _charge.is_empty() or _charge.has("fire"): return
+	if bool(_charge.outside):
+		drop_charge()
+		return
+	_charge.fire = _charge_step()
+	_charge.due = _charge.hold
+	_shoot()
+
+## The hold was broken off: nothing was paid. A charge let go of still shoots.
+func drop_charge() -> void:
+	if _charge.is_empty() or _charge.has("fire"): return
+	_cancel_charge()
+
+func _cancel_charge() -> void:
+	_charge.clear()
+	service.world.hud.show_message("%s 차징 취소" % str(service.catalog.by_id[SPELLS.skill_id(SPELLS.MAGIC)].name))
+
+## An ordinary cast with its own refusals; only an attack in progress is waited
+## for, at most FinalStepMaxStepTime. A refused shot costs nothing and is over.
+func _shoot() -> void:
+	if _swinging():
+		if float(_charge.due) <= 0.0: _cancel_charge()
+		return
+	if MAP_LOADING.busy(service.world) or not service.cast(service.catalog.by_id[SPELLS.skill_id(SPELLS.MAGIC)], true): _charge.clear()
 
 ## The charged shot is registered and paid.
 func end_charge() -> void: _charge.clear()
@@ -415,20 +472,19 @@ func _tick_charge(delta: float) -> void:
 	var world: Node = service.world
 	var record: Dictionary = service.catalog.by_id[SPELLS.skill_id(SPELLS.MAGIC)]
 	if world.hp <= 0 or world.player.is_stunned() or world.player.is_feared() or world.player.is_silenced() or not service.catalog.enabled(record):
-		_charge.clear()
-		world.hud.show_message("%s 차징 취소" % str(record.name))
+		_cancel_charge()
+		return
+	if _charge.has("fire"):
+		_charge.due = float(_charge.due) - delta
+		_shoot()
 		return
 	_charge.elapsed = float(_charge.elapsed) + delta
 	var step: int = _charge_step()
 	if step > int(_charge.shown):
 		_charge.shown = step
 		world.hud.show_message("%s 차징 %d단계" % [str(record.name), step])
-	if step < _charge.ends.size(): return
-	# The full charge shoots by itself, or waits (FinalStepMaxStepTime) for the
-	# attack in progress to end or the target to come back, without a message.
-	if not service.cast(record, false) and float(_charge.elapsed) >= float(_charge.ends.back()) + float(_charge.hold):
-		_charge.clear()
-		world.hud.show_message("%s 차징 취소" % str(record.name))
+	# The last step shoots by itself, as if let go of.
+	if float(_charge.elapsed) >= float(_charge.ends.back()) + float(_charge.hold): release()
 
 func _break_shot(skill: Dictionary, target: TwilightMonster) -> void:
 	service._emit_verified_source_effect(skill, "impact", target.combat_hit_position())
