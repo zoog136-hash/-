@@ -1000,7 +1000,7 @@ func _open_approx_active(record: Dictionary, spec: Dictionary) -> void:
 		var shape := "single"
 		if float(spec.get("radius",0.0)) > 0.0: shape = "self_circle" if int(SOURCE_ROWS.row("SpellClass", int(spec.spell_id)).get("TargettingTypeID",2)) == 1 else "target_circle"
 		runtime.merge({"mode":"attack","shape":shape,"targets":1 if shape == "single" else int(spec.get("targets",8)),"radius":float(spec.get("radius",0.0)),
-			"attack_type":str(child.get("cast_type",child.get("attack_type","magic"))),"power":int(child.get("base",0)),"approx_child":child.duplicate(true)})
+			"attack_type":str(child.get("attack_type","magic")),"power":int(child.get("base",0)),"approx_child":child.duplicate(true)})
 	if not spec.weapons.is_empty():
 		var names: Array = []
 		for weapon: int in spec.weapons:
@@ -1009,6 +1009,7 @@ func _open_approx_active(record: Dictionary, spec: Dictionary) -> void:
 		runtime["approx_weapon_types"] = spec.weapons.duplicate()
 	record.merge(runtime, true)
 	record["source_approx523_active"] = spec
+	if child.has("cast_type"): record["attack_type"] = child.cast_type
 	if int(spec.get("required_card",0)) != 0: record["approx_required_card"] = int(spec.required_card)
 	record["source_direct523"] = {"kind":"active_approx","spell_id":int(spec.spell_id),"basis":"원본 523 SpellClass·Buff 값 + data/skills/source_approx523.json 해석(TWILIGHT 근사)"}
 	record.erase("source_direct523_hold")
