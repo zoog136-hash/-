@@ -136,7 +136,10 @@ func _show_roster_character() -> void:
 		add_child(roster_character)
 	_return_key("character")
 	_lend_presentation(roster_character, _select)
-	if _shows_selected(roster_character): return
+	if _shows_selected(roster_character):
+		# Also after a tap on another slot and back within one frame.
+		roster_character.show()
+		return
 	# The rebuilt screen with the portrait first; the old body goes a frame later.
 	roster_character.hide()
 	await get_tree().process_frame

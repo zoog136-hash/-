@@ -106,6 +106,7 @@ func stop() -> void:
 func take_poses() -> Array:
 	var poses: Array = [_clips]
 	_clips = {}
+	_pending = {}
 	_clip = ""
 	return poses
 

@@ -263,6 +263,31 @@ func own_screens() -> void:
 		check(row.icon != null and row.icon == own_portrait(PICKS[index][0], PICKS[index][1]), "roster row %d shows its own class and gender" % index)
 	await shot("own_roster")
 	await close_lobby()
+	await own_place_checks()
+
+## The body's place on the own form: none without a lobby pack; with one it
+## stays from the tap on, also when the body is refused.
+func own_place_checks() -> void:
+	var saved: Dictionary = {"root": OS.get_environment("TWILIGHT_SOURCE_LOBBY"), "sha": OS.get_environment("TWILIGHT_SOURCE_LOBBY_SHA256")}
+	for selected: bool in [false, true]:
+		if not selected: use_bodies({})
+		else:
+			use_bodies(saved)
+			FACTORY.available_for_test = 40 * 1024 * 1024
+		await open_with([[1, 1]])
+		lobby._show_creation()
+		lobby._choose_class(1)
+		for gender: int in [1, 2]:
+			lobby._choose_gender(gender)
+			var seen: Array = []
+			for index: int in 30:
+				if not lobby.source_presentation.visible in seen: seen.append(lobby.source_presentation.visible)
+				await process_frame
+			check(seen == [selected], "the body's place %s for gender %d (%s)" % ["stays" if selected else "is never taken without a pack", gender, seen])
+			check(lobby.portrait.is_visible_in_tree() and not lobby.source_presentation.body_mounted(), "the portrait shows without the body")
+		await close_lobby()
+	FACTORY.available_for_test = -1
+	use_bodies(saved)
 
 func body_checks(presentation: Control, label: String) -> void:
 	await body_settled(presentation)
@@ -513,10 +538,22 @@ func missing_portrait_checks(skin: Control) -> void:
 ## Reading takes frames; meanwhile the portrait shows, taps do not restart the
 ## read and the previous body is gone.
 func loading_checks() -> void:
-	await open_with([[1, 1]])
+	await open_with([[1, 1], [2, 2]])
 	var skin: Control = lobby.original_skin
 	if not check(is_instance_valid(skin) and skin.active(), "the original roster shows"): return
 	await body_settled(skin.roster_character)
+	# Two slots within one frame, there and back.
+	lobby._select("c2_2")
+	lobby._select("c1_1")
+	await body_settled(skin.roster_character)
+	check(skin.roster_character.is_visible_in_tree() and skin.roster_character.body_mounted() and skin.roster_character.presentation_status().class_id == 1, "another slot and back in one frame keeps the character in view")
+	# Changing the slot on every frame stops each read; the last one shows.
+	for index: int in 12:
+		lobby._select("c2_2" if index % 2 else "c1_1")
+		await process_frame
+	await body_settled(skin.roster_character)
+	await frames(3)
+	check(skin.roster_character.is_visible_in_tree() and skin.roster_character.body_mounted() and skin.roster_character.presentation_status().class_id == 2 and lobby.lobby_pack._retired.is_empty(), "quick changes end on the last slot's character")
 	var opened: Variant = lobby.lobby_pack.selected().get("pack")
 	await tap(action(&"_create_requested"), "캐릭터 생성 slot")
 	lobby._choose_class(1)

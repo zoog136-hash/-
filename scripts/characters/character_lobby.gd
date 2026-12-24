@@ -128,6 +128,10 @@ func _ready() -> void:
 	_setup_original_screen()
 	_show_roster()
 
+## Collects body reads that were stopped, as their workers end.
+func _process(_delta: float) -> void:
+	lobby_pack.freed()
+
 ## The original lobby screen when the original UI pack carries it; the
 ## lobby's own screen otherwise.
 func _setup_original_screen() -> void:
@@ -490,9 +494,11 @@ func _choose_gender(gender: int) -> void:
 	var stats: Dictionary = profile.stats
 	# A second tap on the gender whose body is being read keeps that read.
 	var presented: Dictionary = source_presentation.presentation_status() if source_presentation.loading_body(selected_class,gender) else source_presentation.select_profile(selected_class,gender)
-	# Its place is taken from the tap on: the form must not move or scroll
-	# under the finger when the body arrives seconds later.
-	source_presentation.visible = presented.get("has_layers",false) or source_presentation.loading()
+	# With a lobby pack the body's place is taken from the tap until the next
+	# class, whatever becomes of the body: the form must not move or scroll
+	# under the finger seconds later. Without a pack there is no such place.
+	var options: Dictionary = lobby_pack.SELECTION.selected_options()
+	source_presentation.visible = presented.get("has_layers",false) or (options.get("ok",false) and options.get("selected",false))
 	_source_controls(presented)
 	details.text = "%s · STR %d / DEX %d / CON %d / INT %d / WIS %d / CHA %d" % [profile.name,stats.str,stats.dex,stats.con,stats.int,stats.wis,stats.cha]
 	# Pack / presentation notes are verification text: developer builds only.
@@ -511,7 +517,7 @@ func _choose_gender(gender: int) -> void:
 ## A layer of the background presentation is there, or says why not.
 func _layers_changed(state: Dictionary) -> void:
 	if not is_instance_valid(source_presentation) or selected_gender == 0: return
-	source_presentation.visible = state.get("has_layers",false) or source_presentation.loading()
+	if state.get("has_layers",false): source_presentation.show()
 	if FLAGS.developer_ui():
 		_source_controls(state)
 		details.tooltip_text = _source_note(state)

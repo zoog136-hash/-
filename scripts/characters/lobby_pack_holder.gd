@@ -7,6 +7,9 @@ var _key: String = ""
 var _task: int = -1
 var _result: Dictionary = {}
 var _freeing: Array[int] = []
+## Stopped body reads (lobby_source_presentation.gd Run) whose worker has not
+## noticed yet.
+var _retired: Array[RefCounted] = []
 var _closed: bool = false
 
 ## Starts opening the selected pack unless that very pack is open already.
@@ -44,13 +47,28 @@ func free_poses(poses: Array) -> void:
 	if _closed: return
 	_freeing.append(WorkerThreadPool.add_task(func() -> void: poses.clear(), true, "lobby body free"))
 
-## True when nothing given to free_poses() is left.
+## Takes a read that was told to stop, so nobody has to wait for its worker.
+func retire(run: RefCounted) -> void:
+	_retired.append(run)
+	if _closed: _collect(true)
+
+func _collect(wait: bool) -> void:
+	for run: RefCounted in _retired.duplicate():
+		if not wait and not WorkerThreadPool.is_task_completed(run.task): continue
+		WorkerThreadPool.wait_for_task_completion(run.task)
+		_retired.erase(run)
+		if run.node != null: run.node.free()
+
+## True when nothing of an earlier body is left: the next one is read only
+## then. The lobby asks every frame.
 func freed() -> bool:
+	if _freeing.is_empty() and _retired.is_empty(): return true
+	_collect(false)
 	for task: int in _freeing.duplicate():
 		if not WorkerThreadPool.is_task_completed(task): continue
 		WorkerThreadPool.wait_for_task_completion(task)
 		_freeing.erase(task)
-	return _freeing.is_empty()
+	return _freeing.is_empty() and _retired.is_empty()
 
 ## Waits for this holder's workers; its owner calls it before letting go.
 ## The engine aborts when it ends with a script task still on a worker.
@@ -60,3 +78,4 @@ func close() -> void:
 	_task = -1
 	for task: int in _freeing: WorkerThreadPool.wait_for_task_completion(task)
 	_freeing.clear()
+	_collect(true)

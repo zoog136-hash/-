@@ -66,7 +66,15 @@ class Run extends RefCounted:
 			return
 		body = reader._read_body(pack, layer, true, cancel)
 		if body.has("bundle"): prepared = factory.prepare(body.bundle, pack.root, body.entry, cancel)
-	func fill() -> void: filled = factory.fill_player(node, prepared, textures)
+		_drop_if_stopped()
+	func fill() -> void:
+		filled = factory.fill_player(node, prepared, textures)
+		_drop_if_stopped()
+	func _drop_if_stopped() -> void:
+		if not cancel.requested: return
+		body = {}
+		prepared = {}
+		if node != null: node.take_poses()
 
 func _notification(what: int) -> void:
 	# A borrowed presentation keeps its selection when it leaves the tree.
@@ -166,10 +174,6 @@ func showing_body(class_id: int, gender_id: int) -> bool:
 ## tap on it must not start the read again.
 func loading_body(class_id: int, gender_id: int) -> bool:
 	return _run != null and _run.class_id == class_id and _run.gender_id == gender_id and _state.layers.spine.get("status") == "loading"
-
-## True while any layer of the chosen class is still to come.
-func loading() -> bool:
-	return _run != null
 
 func body_mounted() -> bool:
 	return bool(_state.get("layers",{}).get("spine",{}).get("mounted",false))
@@ -582,16 +586,15 @@ func _end_run() -> void:
 	_publish(ticket)
 	if ticket == _generation: layers_changed.emit(presentation_status())
 
-## Stops the background run. A worker still busy is waited for: it looks at
-## the request before each page and mesh frame, so between the source JSON's
-## parse and one page's decode at the longest.
+## Stops the background run without waiting: the pack holder keeps a busy
+## worker's run until it ends, and no other body is read before that.
 func _cancel_run() -> void:
 	if _run == null: return
 	var run: Run = _run
 	_run = null
 	run.cancel.requested = true
-	if run.task >= 0: WorkerThreadPool.wait_for_task_completion(run.task)
-	if run.node != null: run.node.free()
+	if run.task >= 0: pack_holder.retire(run)
+	elif run.node != null: run.node.free()
 
 func _discard_unparented(value: Variant) -> void:
 	if value is Node and is_instance_valid(value) and value.get_parent() == null: _discard_node(value)
