@@ -1152,16 +1152,15 @@ static func _currency_picture(asset_id: int) -> Dictionary:
 	var found: Dictionary=SourceImages.resolve_asset_value(asset_id,type_id,str(Rows.row("AssetType",type_id).get("Path","")).path_join(str(views[0].get("FilePath",""))))
 	return found if found.get("ok",false) else {}
 
-## The card's authored coin sprite shows another currency at the same size.
+## The card's authored coin sprite shows another currency at the same place.
 static func _show_coin(node: Node2D, out: Dictionary, texture: Texture2D) -> void:
 	var located: Dictionary=NamedTree.locate(node,out,"Panel/Sp_Adena")
 	var owner: Variant=located.player.source_nodes.get(located.offset) if located.get("ok",false) else null
 	var sprite: Variant=owner.get_meta("source_sprite") if is_instance_valid(owner) and owner.has_meta("source_sprite") else null
 	if not sprite is Sprite2D or sprite.texture==null:return
-	var size: Vector2=sprite.region_rect.size if sprite.region_enabled else sprite.texture.get_size()
 	sprite.region_enabled=false
+	sprite.position+=(sprite.texture.get_size()-texture.get_size())*sprite.scale*0.5 if not sprite.centered else Vector2.ZERO
 	sprite.texture=texture
-	sprite.scale*=size/texture.get_size()
 
 func _competition_picture(node: Node2D, _index: int) -> void:
 	if not node.has_meta("competition523_art_tree"):return
@@ -1231,6 +1230,8 @@ func _recharger_rows(world: Node) -> Array:
 		if time_group!=0 and group_id!=time_group:continue
 		var name: String=str(entry.item.name)
 		var owned: int=int(world.inventory.get(name,0))+int(world.inventory.get("TWILIGHT · "+name,0))
+		# Event chargers are retired: one still carried can be used, none is sold.
+		if owned<=0 and (RETIRED.item(entry.item.row.ID) or RETIRED.display_name(name) or name.contains("사용불가")):continue
 		out.append({"row":i,"item_id":int(entry.item.row.ID),"item_row":entry.item.row,"name":name,"group":group_id,"owned":owned})
 	_bind_view("special")
 	return recharger_list(out)
