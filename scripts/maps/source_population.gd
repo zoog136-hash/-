@@ -15,7 +15,32 @@ func _preadmit_region(region: Dictionary, at: Vector2) -> bool:
 func _spawn_slot(slot: Dictionary) -> void:
 	if world.monsters_root.get_child_count()<MAX_ACTIVE: super._spawn_slot(slot)
 func _spawn_point(region: Dictionary) -> Vector2:
-	return (field as OriginalPlayableField).sample_source_spawn(region,world.player.global_position,world.rng,SPAWN_DISTANCE) if field!=null else Vector2.INF
+	if field==null: return Vector2.INF
+	var point: Vector2=(field as OriginalPlayableField).sample_source_spawn(region,world.player.global_position,world.rng,SPAWN_DISTANCE)
+	if point.is_finite() or str(region.get("mode","normal"))!="boss": return point
+	return beside_blocked_boss(field,region,world.player.global_position,SPAWN_DISTANCE)
+## A boss area that has no open cell at all (신념의 탑 2층 탐욕의 여왕 벨리엘: one
+## cell on her closed dais) never let its boss appear. TWILIGHT approximation:
+## she stands on the open cell nearest to it, so she can be reached and fought.
+const BLOCKED_BOSS_REACH: int=12
+const BLOCKED_BOSS_CELLS: int=16
+static func beside_blocked_boss(ground: Object, region: Dictionary, player_position: Vector2, max_distance: float) -> Vector2:
+	var box: Rect2i=region.source_rect
+	if box.get_area()>BLOCKED_BOSS_CELLS: return Vector2.INF
+	var best: Vector2=Vector2.INF
+	var nearest: int=0
+	var search: Rect2i=box.grow(BLOCKED_BOSS_REACH)
+	for y: int in range(search.position.y,search.end.y):
+		for x: int in range(search.position.x,search.end.x):
+			var away: Vector2i=Vector2i(maxi(maxi(box.position.x-x,x-box.end.x+1),0),maxi(maxi(box.position.y-y,y-box.end.y+1),0))
+			var distance: int=away.length_squared()
+			if best.is_finite() and distance>=nearest: continue
+			var p: Vector2=ground.coordinates.to_world(Vector2(x,y))
+			if not ground.walkable(p) or ground.is_safe(p): continue
+			# An open cell of the area itself: it was only out of reach.
+			if distance==0: return p if p.distance_to(player_position)<=max_distance else Vector2.INF
+			best=p;nearest=distance
+	return best if best.is_finite() and best.distance_to(player_position)<=max_distance else Vector2.INF
 func _process(delta: float) -> void:
 	if field==null: return
 	if wake_clock<=0:

@@ -232,6 +232,9 @@ func _stamp(mode: String) -> String:
 	for rule: Dictionary in rules: identities.append(_identity(str(rule.name), str(rule.get("id", ""))))
 	return JSON.stringify([mode,state,world.inventory,world.item_instances,world.equipped_items,world.ui_preferences.get("item_locks",{}),world.warehouse.snapshot(),world.gold,identities,source_rules.fingerprint()]).sha256_text()
 
+## Names a running plan leaves in the bag (the schedule's way back).
+var held_names: Array[String] = []
+
 func preview(mode: String, base: Dictionary = {}, configuration: Dictionary = {}) -> Dictionary:
 	if busy or mode not in ["deposit", "sell"]: return {"ok":false,"reason":"자동 처리 요청이 유효하지 않습니다"}
 	var working: Dictionary = state if configuration.is_empty() else configuration
@@ -255,6 +258,9 @@ func preview(mode: String, base: Dictionary = {}, configuration: Dictionary = {}
 			if id == "": remaining.append(rule.duplicate(true))
 			continue
 		remaining.append(rule.duplicate(true))
+		if name in held_names:
+			skipped.append(name + " · 사냥터로 돌아갈 때 사용")
+			continue
 		if _protected(name,id,mode) or _identity(name,id) != str(rule.identity):
 			skipped.append(name + " · 보호 중 또는 아이템 정보 변경")
 			continue

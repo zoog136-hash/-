@@ -67,6 +67,11 @@ func run() -> void:
 	check(STORE.name_problem("한글이름").is_empty(),"Unicode character name allowed")
 	var duplicate = fresh("names")
 	check(duplicate.create_character("Alpha",1,1,catalog).ok,"first named character")
+	# ConstantData AutoPlayUsePotionHpPercent 60: a new character only. A saved
+	# one without the value keeps the former 70.
+	var potion: Script = preload("res://scripts/consumable_auto_policy.gd")
+	var fresh: Dictionary = duplicate._loaded[duplicate.KEY].characters[-1].state
+	check(int(potion.normalize(fresh.get("ui_preferences",{}).get("consumable_auto",{})).hp_percent)==60 and int(potion.normalize({}).hp_percent)==70,"자동 물약: 60% for a new character, 70% kept for older ones")
 	check(not duplicate.create_character("alpha",1,1,catalog).ok,"case-insensitive duplicate name rejected")
 	check(not duplicate.create_character("잘못직업",99,1,catalog).ok,"unavailable class rejected")
 	check(not duplicate.create_character("잘못성별",1,0,catalog).ok,"unavailable gender rejected")

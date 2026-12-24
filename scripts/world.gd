@@ -148,6 +148,7 @@ const AI_USER_STATE = preload("res://scripts/ai_users/ai_user_state.gd")
 var ai_users = AI_USERS.new()
 const CONTENT523 = preload("res://scripts/content523/content523.gd")
 var content523 = CONTENT523.new()
+var escaros_artifact_move = preload("res://scripts/content523/escaros_artifact_move.gd").new()
 ## 보유 칭호 ItemPossessionAppellationID (TWILIGHT 근사, scripts/titles/item_appellation523.gd).
 const ITEM_APPELLATION523 = preload("res://scripts/titles/item_appellation523.gd")
 var item_appellation523 = ITEM_APPELLATION523.new()
@@ -210,6 +211,7 @@ var quest_item_provider = preload("res://scripts/quests/quest_item_provider238.g
 const GROUND_LOOT_MANAGER = preload("res://scripts/loot/ground_loot_manager.gd")
 const LOOT_PICKUP_CONTROLLER = preload("res://scripts/loot/loot_pickup_controller.gd")
 var ground_loot: TwilightGroundLootManager = GROUND_LOOT_MANAGER.new()
+var auto_rules := preload("res://scripts/skills/auto_hunt_rules.gd").new()
 var loot_pickup: TwilightLootPickupController = LOOT_PICKUP_CONTROLLER.new()
 const PRESENTATION_AUDIO = preload("res://scripts/audio/presentation_audio.gd")
 var presentation_audio: Node
@@ -1132,7 +1134,9 @@ func _process_frame(delta: float) -> void:
 	var skill_effect_expired: bool = _tick_skill_buffs(delta,false)
 	_tick_skill_cooldowns(delta)
 	var buff_started: int = FRAME_HITCH.now()
+	auto_rules.begin(self, true)
 	var skill_refreshed: bool = _run_auto_buff_quickslots(delta)
+	auto_rules.end(self)
 	if skill_effect_expired and not skill_refreshed: _publish_timed_buff_hud()
 	FRAME_HITCH.add("skills", buff_started)
 	step = FRAME_HITCH.detail_next("world.skills", step)
@@ -1261,6 +1265,7 @@ func _process_second(delta: float) -> void:
 	dungeon_play.tick(delta)
 	var dungeon_split: int = FRAME_HITCH.detail_next("dungeon.play", hitch_5)
 	content523.tick(delta)
+	escaros_artifact_move.tick()
 	FRAME_HITCH.detail("dungeon.content523", dungeon_split)
 	FRAME_HITCH.add("dungeon", hitch_5)
 	step = FRAME_HITCH.now()
@@ -1410,6 +1415,7 @@ func _load_data() -> void:
 	domination_stones.configure(self)
 	routines.configure(self)
 	content523.configure(self)
+	escaros_artifact_move.configure(self)
 	item_appellation523.configure(self)
 	card_swap523.configure(self)
 	item_life523.configure(self)
@@ -4107,6 +4113,7 @@ func _run_auto_hunt(now_ms: int = -1) -> void:
 			selected_monster = priority
 	var automatic: bool = locked == null and manual_priority == null
 	if not automatic: _auto_target_was_explicit = true
+	var ranked: bool = manual_priority != null and world_interactions.primary_is_ranked()
 	if not pending_attack.is_empty():
 		_cancel_auto_roam()
 		return
@@ -4140,7 +4147,9 @@ func _run_auto_hunt(now_ms: int = -1) -> void:
 		and not player.auto_roaming_navigation and player.path_index<player.click_path.size()
 	if _auto_area_sweep_due and not closing and (not is_instance_valid(auto_target) or _auto_attack_position(auto_target)):
 		_auto_area_sweep_due = false
+		auto_rules.begin(self)
 		var area_cast: bool = _run_auto_area_quickslots()
+		auto_rules.end(self)
 		auto_stage = FRAME_HITCH.detail_next("auto.area_quickslots", auto_stage)
 		if area_cast:
 			_cancel_auto_roam()
@@ -4164,6 +4173,12 @@ func _run_auto_hunt(now_ms: int = -1) -> void:
 	if not is_instance_valid(auto_target):
 		_stable_auto_route.clear()
 		selected_monster = null
+		# 아이템 우선 획득 Off: floor items wait until nothing is left to attack.
+		if automatic and not loot_pickup.rules.loot_first and (loot_pickup.mode == "auto" or auto_search_candidates.is_empty()) \
+			and loot_pickup.run_auto(true):
+			_cancel_auto_roam()
+			FRAME_HITCH.detail("auto.pickup", auto_stage)
+			return
 		if automatic:
 			_run_auto_roam(now)
 			FRAME_HITCH.detail("auto.roam", auto_stage)
@@ -4171,6 +4186,7 @@ func _run_auto_hunt(now_ms: int = -1) -> void:
 			player.clear_click_path()
 		return
 	_cancel_auto_roam()
+	if not loot_pickup.rules.loot_first and loot_pickup.mode == "auto": loot_pickup.cancel()
 	selected_monster = auto_target
 	var can_see: bool = _has_line_of_sight_world(player.global_position, auto_target.global_position)
 	auto_stage = FRAME_HITCH.detail_next("auto.sight", auto_stage)
@@ -4178,16 +4194,18 @@ func _run_auto_hunt(now_ms: int = -1) -> void:
 	# A target in a protected cell cannot be made legal by walking closer.
 	if field_map != null and field_map.is_safe(auto_target.global_position):
 		player.clear_click_path()
-		if automatic:
+		if automatic or ranked:
 			_remember_auto_target_path_failure(auto_target)
+			if ranked: world_interactions.release_ranked()
 			auto_target=null
 			selected_monster=null
 			auto_target_next_search_ms=0
 		return
 	if not player.is_held():
-		var stall: String = _auto_stall_watch.tick(self, auto_target, now, manual_priority != null or locked != null)
+		var stall: String = _auto_stall_watch.tick(self, auto_target, now, (manual_priority != null and not ranked) or locked != null)
 		if stall == "step": return
 		if stall == "drop":
+			if ranked: world_interactions.release_ranked()
 			player.clear_click_path()
 			auto_target = null
 			selected_monster = null
@@ -4196,7 +4214,9 @@ func _run_auto_hunt(now_ms: int = -1) -> void:
 			_stable_auto_route.clear()
 			return
 	var reachable:=can_see and _target_in_current_weapon_range(auto_target) and not _skill_zone_blocked()
+	auto_rules.begin(self)
 	var cast: bool = reachable and not closing and _run_auto_combat_quickslots()
+	auto_rules.end(self)
 	auto_stage = FRAME_HITCH.detail_next("auto.quickslots", auto_stage)
 	if cast:
 		player.clear_click_path()
@@ -4204,7 +4224,9 @@ func _run_auto_hunt(now_ms: int = -1) -> void:
 	if reachable:
 		player.clear_click_path()
 		if auto_attack_timer <= 0.0:
+			auto_rules.begin(self)
 			_attack(automatic)
+			auto_rules.end(self)
 			FRAME_HITCH.detail("auto.attack", auto_stage)
 		return
 	if player.is_held():
@@ -4217,8 +4239,9 @@ func _run_auto_hunt(now_ms: int = -1) -> void:
 		auto_repath_timer = 0.65
 		if auto_stuck_time > 2.0:
 			_remember_auto_target_path_failure(auto_target)
-			if automatic:
+			if automatic or ranked:
 				_remember_auto_target_stuck(auto_target)
+			if ranked: world_interactions.release_ranked()
 			auto_target = null
 			selected_monster = null
 			auto_target_next_search_ms = 0
@@ -4277,6 +4300,9 @@ func _run_auto_hunt(now_ms: int = -1) -> void:
 				auto_stuck_time=0.0
 				return
 			_remember_auto_target_path_failure(auto_target)
+			if ranked:
+				world_interactions.release_ranked()
+				return
 			if locked != null or manual_priority != null:
 				player.clear_click_path()
 				_auto_stall_watch.notice(self, now)
@@ -4671,6 +4697,7 @@ func _acquire_auto_target(current: TwilightMonster = null) -> PackedVector2Array
 	var now: int = Time.get_ticks_msec()
 	var scan_deadline: int = Time.get_ticks_usec() + AUTO_TARGET_CANDIDATE_SCAN_USEC
 	var first_index: int = auto_search_index
+	var incumbent_tier: int = _auto_target_tier(current, cell) if current != null else 1
 	var incumbent_distance_squared: float = origin.distance_squared_to(current.global_position) if current!=null else INF
 	while auto_search_index < auto_search_candidates.size():
 		if auto_search_index>first_index and Time.get_ticks_usec()>=scan_deadline:break
@@ -4686,6 +4713,8 @@ func _acquire_auto_target(current: TwilightMonster = null) -> PackedVector2Array
 			if field_map != null and field_map.is_safe(monster.global_position):continue
 			auto_target = current
 			continue
+		# 선공 몬스터 우선 탐색: a passive one never takes over from it.
+		if auto_rules.aggressive_first and int(candidate.tier) > incumbent_tier: continue
 		# Later entries can have moved ahead of the incumbent since the list
 		# was built. Only try routes to candidates that are closer now.
 		if origin.distance_squared_to(monster.global_position) >= incumbent_distance_squared:
@@ -4748,12 +4777,21 @@ func _acquire_auto_target(current: TwilightMonster = null) -> PackedVector2Array
 	if auto_search_index >= auto_search_candidates.size(): _clear_auto_target_search()
 	return PackedVector2Array()
 
+## 선공 몬스터 우선 탐색: 0 for an aggressive monster around the player, else 1.
+## Only the ordinary search range counts, so 탐색 범위 Off does not walk past
+## the whole field for one.
+func _auto_target_tier(monster: TwilightMonster, cell: Vector2i) -> int:
+	if not auto_rules.aggressive_first or not bool(monster.ai.get("aggressive", true)): return 1
+	var away: Vector2i = (_world_to_cell(monster.global_position) - cell).abs()
+	return 0 if maxi(away.x, away.y) <= AUTO_TARGET_SEARCH_RADIUS_CELLS else 1
+
 func _reachable_target_candidates(max_distance: float, automatic_acquisition: bool, local_only: bool = false) -> Array[Dictionary]:
 	# Distance-first preserves the previous nearest-reachable rule, while
 	# avoiding an expensive A*/source route for every closer actor seen so far.
 	var candidates: Array[Dictionary] = []
 	var origin: Vector2 = player.global_position
 	var origin_cell: Vector2i = _world_to_cell(origin) if local_only else Vector2i.ZERO
+	auto_rules.refresh()
 	var max_distance_squared: float = max_distance * max_distance
 	var order: int = 0
 	for node: Node in monsters_root.get_children():
@@ -4766,9 +4804,10 @@ func _reachable_target_candidates(max_distance: float, automatic_acquisition: bo
 		if not equipment523_can_detect(monster): continue
 		var distance_squared: float = origin.distance_squared_to(monster.global_position)
 		if distance_squared < max_distance_squared:
-			candidates.append({"actor_id":monster.get_instance_id(), "life_id":monster.life_id, "distance_squared":distance_squared, "order":order})
+			candidates.append({"actor_id":monster.get_instance_id(), "life_id":monster.life_id, "distance_squared":distance_squared, "order":order, "tier":_auto_target_tier(monster, origin_cell) if local_only else 1})
 		order += 1
 	candidates.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+		if int(a.tier) != int(b.tier): return int(a.tier) < int(b.tier)
 		if float(a.distance_squared) == float(b.distance_squared):
 			return int(a.order) < int(b.order)
 		return float(a.distance_squared) < float(b.distance_squared))
@@ -5614,6 +5653,12 @@ func _on_player_hit(attacker: TwilightMonster, damage_value: int, attack_type: S
 		_update_hud()
 	else:
 		_refresh_combat_hud()
+		# After the refresh, so its own HP warning does not replace this line.
+		if player.auto_enabled and bool(attacker.get_meta("is_player_combatant",false)):
+			var warning: String = OPTION_WARNINGS.attacked(attacker.monster_name)
+			if not warning.is_empty():
+				hud.append_log(warning)
+				hud.show_message(warning)
 	FRAME_HITCH.detail("pchit.hud", _ph)
 
 ## The monster hit up to the new hp; false when it ended early (miss, guard,
@@ -9737,7 +9782,7 @@ func _publish_bag_titles() -> void:
 		title_badge.add_theme_color_override("font_color",titles.personal.display_color())
 		# TWILIGHT 근사: with no 작위/개인 호칭 shown, the held possession title (보유 칭호).
 		if title_badge.text.is_empty() and item_appellation523 != null: title_badge.text=item_appellation523.display_name()
-		title_badge.visible=not title_badge.text.is_empty()
+		title_badge.visible=not title_badge.text.is_empty() and OPTION_PREFS.enabled(OPTION_PREFS.CHARACTER_NICKNAMES_KEY,true)
 		refresh_player_name_card()
 		FRAME_HITCH.detail("hud.titles_badge",badge_started)
 	if protection523!=null and not protection523.get("source").is_empty():
@@ -9802,6 +9847,24 @@ func _try_publish_bag_change_hud() -> bool:
 	_publish_skill_material_hud(state)
 	FRAME_HITCH.detail("hud.bag_change_views", phase)
 	return true
+
+## After a saved card draw. Cards that were already owned only add spares, which
+## no stat reads: then the bag and the card displays are published. A new card
+## can complete a collection or open a card condition: everything is.
+func publish_drawn_cards_hud(new_card: bool) -> void:
+	if new_card or not _try_publish_bag_change_hud(): _update_hud()
+	else: _publish_card_section()
+
+func _publish_card_section() -> void:
+	if hud.has_method("set_card_collection_state"):
+		_publish_card_collection_state()
+	if hud.has_method("set_option_awakening_state"):
+		hud.call("set_option_awakening_state", option_awakening.export_state())
+	var completed_cards: Array[String] = card_collections.reconcile()
+	if not completed_cards.is_empty():
+		hud.append_log("카드 컬렉션 자동 완성 · %d개" % completed_cards.size())
+		hud.note_card_collection_completion(completed_cards)
+	if hud.has_method("refresh_normal_card_collections"):hud.call("refresh_normal_card_collections")
 
 ## Every worn slot holds the entry of the last full publish, and its physical
 ## item (record, level, options, blessing) is unchanged since the shown state.
@@ -9884,15 +9947,7 @@ func _publish_player_hud(fold_native_stacks:bool, timed_buff:bool=false, refresh
 	hud.set_character_state(character_state)
 	phase=FRAME_HITCH.detail_next("item.buff_hud_sheet" if timed_buff else "hud.publish_sheet",phase)
 	if not timed_buff and not growth_only:
-		if hud.has_method("set_card_collection_state"):
-			_publish_card_collection_state()
-		if hud.has_method("set_option_awakening_state"):
-			hud.call("set_option_awakening_state", option_awakening.export_state())
-		var completed_cards: Array[String] = card_collections.reconcile()
-		if not completed_cards.is_empty():
-			hud.append_log("카드 컬렉션 자동 완성 · %d개" % completed_cards.size())
-			hud.note_card_collection_completion(completed_cards)
-		if hud.has_method("refresh_normal_card_collections"):hud.call("refresh_normal_card_collections")
+		_publish_card_section()
 		phase=FRAME_HITCH.detail_next("hud.publish_cards",phase)
 	# Use the loaded physical records and stack counts together. The final
 	# quickslot feed sees the same inventory and cannot trigger another bag publish.
@@ -12528,10 +12583,12 @@ func _auto_potion_limit(settings: Dictionary) -> int:
 func _auto_item_entries(settings: Dictionary, maximum_hp: int = 0) -> Array:
 	# Only share the poll's read. The actual transaction rechecks live HP.
 	if maximum_hp == 0: maximum_hp = _auto_potion_limit(settings)
-	if maximum_hp < 0 or not CONSUMABLE_AUTO.below_threshold(hp, maximum_hp, int(settings.get("hp_percent", 70))): return quickslots
+	# Safety Zone 자동 버프 사용: the HUD potion is not a quick slot.
+	var slots: Array = [] if auto_rules.held_in_safe_zone(self) else quickslots
+	if maximum_hp < 0 or not CONSUMABLE_AUTO.below_threshold(hp, maximum_hp, int(settings.get("hp_percent", 70))): return slots
 	var potion: String = hud_potion_name()
-	if potion.is_empty(): return quickslots
-	var entries: Array = quickslots.duplicate()
+	if potion.is_empty(): return slots
+	var entries: Array = slots.duplicate()
 	entries.append({"kind":"item", "id":potion, "auto":true})
 	return entries
 
@@ -12682,6 +12739,7 @@ func _run_auto_buff_quickslots(delta: float) -> bool:
 		return false
 	if player.is_stunned() or player.is_feared() or player.is_silenced():
 		return false
+	if auto_rules.held_in_safe_zone(self): return false
 	for value: Variant in quickslots:
 		if not (value is Dictionary):
 			continue
@@ -12800,6 +12858,7 @@ func _start_skill_cooldown(skill: Dictionary) -> void:
 
 ## M81 priority order: absolute quickslot index i is the original pair (page i/5, button i%5),
 ## sorted by page*5+button. Built once per slot count; equal to the plain index order.
+## 설정 "퀵 슬롯 우선 순위 사용" Off: the same slots shuffled for each pass (M81 non-priority order).
 func _auto_quickslot_order() -> Array[int]:
 	if auto_quickslot_order_cache.size() != quickslots.size():
 		var pairs: Array = []
@@ -12809,7 +12868,10 @@ func _auto_quickslot_order() -> Array[int]:
 		auto_quickslot_order_cache.clear()
 		for pair: Dictionary in order:
 			auto_quickslot_order_cache.append(ORIGINAL_AUTOSLOT.priority_key(pair))
-	return auto_quickslot_order_cache
+	if OPTION_PREFS.quickslot_in_order(): return auto_quickslot_order_cache
+	var mixed: Array[int] = auto_quickslot_order_cache.duplicate()
+	mixed.shuffle()
+	return mixed
 
 ## Manager passes. No queued single pair exists in this game (manual use is immediate) and
 ## items/buffs keep their own 0.2 s / 0.8 s polls, so queued and auxiliary passes are empty.
@@ -12817,7 +12879,9 @@ func _auto_quickslot_queued_pass() -> void:
 	pass
 
 func _auto_quickslot_spell_pass() -> bool:
+	auto_rules.begin(self)
 	_run_auto_heal_quickslots()
+	auto_rules.end(self)
 	return false
 
 func _auto_quickslot_aux_pass() -> bool:
@@ -16686,6 +16750,12 @@ func set_character_names_visible(enabled: bool) -> void:
 	if is_instance_valid(player_name_card): player_name_card.visible = enabled
 	if is_instance_valid(player_clan_card): player_clan_card.visible = enabled and not player_clan_card.text.is_empty()
 	if ai_users != null and ai_users.has_method("set_name_cards_shown"): ai_users.set_name_cards_shown(enabled)
+
+## 설정 > 출력 > 플레이어 캐릭터 호칭 출력: the held title over the player.
+func set_character_nicknames_visible(enabled: bool) -> void:
+	if not is_instance_valid(title_badge): return
+	title_badge.visible = enabled and not title_badge.text.is_empty()
+	_layout_player_overhead()
 
 ## 설정 > 출력 > 드롭 아이템 이름 출력: the floor items' name cards.
 func set_drop_item_names_visible(enabled: bool) -> void:

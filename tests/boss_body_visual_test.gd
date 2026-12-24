@@ -200,7 +200,7 @@ func _ids(table: String, field: String, admitted_only: bool = false) -> Dictiona
 	var out: Dictionary = {}
 	if DEF.table_metadata(table).is_empty(): return out
 	for row: Dictionary in DEF.rows(table):
-		if admitted_only and (int(row.get("IsSpawn", 0)) != 1 or int(row.get("ServerLimitSetID", 0)) != 0): continue
+		if admitted_only and (int(row.get("IsSpawn", 0)) != 1 or not SELECTION._admitted_server_set(row.get("ServerLimitSetID", 0))): continue
 		out[int(row.get(field, -1))] = true
 	return out
 
@@ -258,7 +258,7 @@ func _original_idle_empty(tracks: Dictionary) -> bool:
 ## runtime path (2026-12-06 "보스도 여전히 안보이고": the field-boss-only audit
 ## missed 교만의 왕자 데우스). Bosses: field bosses (as before), and the
 ## NpcClass rows of the admitted spawn rows (NpcSpawnPackNpcClassView IsSpawn
-## 1, ServerLimitSetID 0, the cook tool's domain) with a boss name card
+## 1, a server set of KR world 1, the cook tool's domain) with a boss name card
 ## (UIBossNpcClass), a world boss raid row, the boss target priority or a
 ## boss name label. Each body: cook_selection() -> cooked actor lookup (used
 ## exactly like on the phone when the cooked pack is installed) -> original

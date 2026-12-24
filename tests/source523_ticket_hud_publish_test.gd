@@ -27,6 +27,10 @@ class WorldStub extends RefCounted:
 	var next_item_instance_id: int = 10
 	var publishes: int = 0
 	var live_cards_at_publish: Dictionary
+	var new_card_publishes: Array[bool] = []
+	func publish_drawn_cards_hud(new_card: bool) -> void:
+		new_card_publishes.append(new_card)
+		_update_hud()
 	func _update_hud() -> void:
 		publishes += 1
 		live_cards_at_publish = card_draw_fusion.export_state()
@@ -119,6 +123,7 @@ func _run() -> void:
 				"last physical ticket removes row and selection before reveal")
 	check(tickets.use_ticket(ITEM).ok and tickets.use_ticket(ITEM).ok and world.hud.reveal_count == 2,
 		"consecutive committed transactions both reveal exactly once")
+	check(world.new_card_publishes == [true, false], "a new card publishes everything, a duplicate only what it changes")
 	check(world.card_draw_fusion.owned[FIXTURE_DECK].has(card_id) and world.card_draw_fusion.spare[FIXTURE_DECK].get(card_id) == 1
 		and world.card_draw_fusion.rng.state == unrelated_rng,
 		"first acquisition and duplicate credit do not alter the generic draw stream")

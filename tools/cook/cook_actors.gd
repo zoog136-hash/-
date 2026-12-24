@@ -223,7 +223,7 @@ func _filtered(reason: String, sprite: int = -1) -> void:
 
 ## Every runtime request the cooked pack answers, in a fixed order. Only
 ## identities the game can reach are cooked: NPCs of spawn rows the existing
-## spawn admission accepts (IsSpawn 1, ServerLimitSetID 0), class bodies of
+## spawn admission accepts (IsSpawn 1, a server set of KR world 1), class bodies of
 ## the Class table, transform bodies reachable from non-test transform cards,
 ## and the effect sprites of the effect callers. A combination whose actions
 ## the bank does not contain (the runtime would reject it the same way) is
@@ -240,14 +240,25 @@ func build_jobs(kinds: PackedStringArray, context: Dictionary, options: Dictiona
 		jobs.append(job)
 	_bank_manifest(options)
 	if "npc" in kinds:
+		var requested: Dictionary = {}
+		for id: String in argument("--actors=", "").split(",", false): requested[int(id)] = true
 		var npc_ids: Dictionary = {}
 		for row: Dictionary in SOURCE.table_rows("NpcSpawnPackNpcClassView") if not DEF.table_metadata("NpcSpawnPackNpcClassView").is_empty() else []:
-			if int(row.get("IsSpawn", 0)) == 1 and int(row.get("ServerLimitSetID", 0)) == 0: npc_ids[int(row.get("NpcClassID", -1))] = true
+			if int(row.get("IsSpawn", 0)) == 1 and SELECTION._admitted_server_set(row.get("ServerLimitSetID", 0)): npc_ids[int(row.get("NpcClassID", -1))] = true
+		# The classes those change into when beaten have no spawn row of their own.
+		var forms: Script = preload("res://scripts/monsters/npc_second_form523.gd")
+		for first: int in npc_ids.keys():
+			var form: int = forms.next_form(first)
+			while form > 0 and not npc_ids.has(form):
+				npc_ids[form] = true
+				form = forms.next_form(form)
 		_effect_index_stats["admitted_spawn_npc_classes"] = npc_ids.size()
 		var sprites: Dictionary = {}
 		for row: Dictionary in SOURCE.table_rows("NpcClass"):
 			if row.get("TestNPC") != false or not BANK.integer(row.get("Sprite"), 1): continue
-			if not npc_ids.is_empty() and not npc_ids.has(int(row.ID)):
+			# An add-on cook names its sprites itself (--actors): a body with no
+			# spawn row of its own, such as the form a boss changes into, too.
+			if not npc_ids.is_empty() and not npc_ids.has(int(row.ID)) and not requested.has(int(row.Sprite)):
 				_filtered("npc_class_not_in_admitted_spawn_rows", int(row.Sprite))
 				continue
 			sprites[int(row.Sprite)] = true
