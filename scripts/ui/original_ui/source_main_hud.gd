@@ -118,6 +118,7 @@ var _blessing_model: Dictionary={}
 var _blessing_mount_attempted: bool=false
 var _blessing_info_in_scope: bool=false
 var _legacy_blessing: Array[Dictionary]=[]
+var _potion_slot: RefCounted
 var _dungeon_controls: RefCounted
 var _workspace_controls: RefCounted
 var _gold: int=0
@@ -2691,6 +2692,19 @@ func _wallet_info() -> Dictionary:
 	if hud!=null and hud.has_method("open_currency_info"):hud.call("open_currency_info")
 	return {"ok":true}
 
+## Hud_AutoSlot (the HP potion slot) beside the wallet, over the HUD's own slot.
+func refresh_potion_slot() -> void:
+	var hud: Node=_hud.get_ref() if _hud!=null else null
+	if hud==null or not is_instance_valid(_coordinates) or not hud.get("v20_potion_count") is Label:return
+	if _potion_slot==null:
+		_potion_slot=preload("res://scripts/ui/original_ui/source_main_potion_slot.gd").new()
+		var header: Dictionary=_pack.layout_source(HEADER)
+		var place: Dictionary=Scene._node_at_offset(header.get("nodeTree",{}),1540) if header.get("_source_sha256")==HEADER_SHA else {}
+		if place.is_empty():return
+		var at: Array=place.options.nodeOptions.position
+		if _potion_slot.mount(_pack,_coordinates,hud,Vector2(at[0],at[1])):_sync_chrome("potion")
+	_potion_slot.refresh(hud.v20_potion_count.text,int(hud.get("_v20_potion_icon_shown")))
+
 func _refresh_blessing(hud: Node) -> void:
 	var state: Dictionary=Blessing.source_state(hud)
 	if not state.get("ok",false):
@@ -2774,6 +2788,7 @@ func _mount_core_controls() -> void:
 	_core_attempted=true
 	var hud: Node=_hud.get_ref() if _hud!=null else null
 	if hud==null:return
+	refresh_potion_slot()
 	var world: Node=hud.get_parent()
 	if _pack.manifest.get("scenes",{}).has(Combat.PAD):
 		_combat=Combat.new()
@@ -3107,6 +3122,9 @@ func _capture_legacy_chrome(hud: Node, previous: Variant) -> void:
 		["stat_text",hud.get("v20_stat_text"),"stats","visible"],
 		# Hud_PayLayout diamond/adena.
 		["currency",hud.get("currency_readout"),"wallet","visible"],
+		# Hud_AutoSlot: the potion's picture and count.
+		["potion_button",hud.get("v20_potion_button"),"potion","visible"],
+		["potion_count",hud.get("v20_potion_count"),"potion","visible"],
 		# Hud_TopMenu store/bag/skill/quest/all. The world map stays reachable
 		# from the original Btn_All menu (its 월드맵 tile).
 		["main_shortcuts",layer.get_node_or_null("MainShortcuts") if layer is Node else null,"menu","visible"]
@@ -3124,6 +3142,7 @@ func _chrome_owned(owner: String) -> bool:
 		"stats":return is_instance_valid(_primary_stats_scene) and _primary_stats_scene.visible
 		"wallet":return is_instance_valid(_wallet_scene)
 		"menu":return is_instance_valid(_menu_scene)
+		"potion":return _potion_slot!=null and _potion_slot.is_mounted()
 	return false
 
 static func _apply_legacy_chrome(record: Dictionary, owned: bool) -> void:
