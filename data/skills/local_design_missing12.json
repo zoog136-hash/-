@@ -1173,7 +1173,8 @@
             "arrow": {
               "item_class_id": 240901,
               "small_damage": 14,
-              "large_damage": 13
+              "large_damage": 13,
+              "element_sprites": {"fire": 24535, "water": 24539, "wind": 24541, "earth": 24533}
             }
           },
           {
@@ -1481,7 +1482,8 @@
               "arrow": {
                 "item_class_id": 240901,
                 "small_damage": 14,
-                "large_damage": 13
+                "large_damage": 13,
+                "element_sprites": {"fire": 24535, "water": 24539, "wind": 24541, "earth": 24533}
               }
             },
             {
@@ -1503,7 +1505,7 @@
         "element_flat": {
           "value": 15,
           "status": "approximate",
-          "basis": "원본 표에 수치 없음. 2026-12-23 결정으로 넣은 이용자 실측 추정: inven.co.kr/board/lineagem/5056/26960 (2026-07-24). 원본 값을 찾으면 runtime.element_flat 한 곳만 바꾼다."
+          "basis": "InvokeOption type 34 (ElementalArrow) Param2 = 15: 활 12971/12981/12991/13001, 근거리 24312/24322/24332/24342 (AttackerEffectSpriteGroup 452/462/472/482 = Elf_ElementalWeapon_Fire/Water/Wind/Earth), 모두 BySpellAttack false. 이용자 실측 15와 같다. 추정: 버프 73251/94722에서 이 행으로 가는 연결은 표에 없어(배타 묶음 12/22만 있음) 평타마다 한 번, 100%로 둔다."
         }
       },
       "comparison": {
@@ -1511,7 +1513,7 @@
         "id": "lm_b9f1605d690c64f7",
         "grade": "일반"
       },
-      "rationale": "원본 523 표의 기본 단계 값. '선택한 속성 대미지 증가'는 표에 수치가 없어 이용자 실측 15를 적용(추정). 추정: 착용한 화살이 있으면 그 화살을 먼저 사용."
+      "rationale": "원본 523 표의 기본 단계 값. '선택한 속성 대미지 증가'는 InvokeOption type 34 행의 15를 평타 한 번에 한 번 적용(확률 100%는 추정). 추정: 착용한 화살이 있으면 그 화살을 먼저 사용."
     },
     "lmref_cc767c7cb4df7ea5": {
       "name": "엘븐 윙 슈즈",

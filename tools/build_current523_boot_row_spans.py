@@ -106,6 +106,16 @@ def generate_craft_inputs(path):
     lines.extend(','.join(str(n) for n in spans[i:i+24])+',' for i in range(0, len(spans), 24))
     return '\n'.join(lines + [']}', ''])
 
+def generate_class_sentences(path):
+    """SPANS of scripts/characters/lobby_class_sentences.gd."""
+    assert hashlib.sha256(path.read_bytes()).hexdigest() == PIN
+    with zipfile.ZipFile(path) as archive:
+        raw = archive.read('content/DescData_Korean.json')
+        ids = {row['SummaryDescID'] for row in json.loads(archive.read('content/Class.json'))['rows'] if row['CanCreateClient']}
+    spans = [(start, end) for row, start, end in zip(*row_spans(raw)) if row['ID'] in ids]
+    assert len(spans) == len(ids)
+    return f'{hashlib.sha256(raw).hexdigest()} {len(raw)}\n' + ','.join(f'{start},{end}' for start, end in spans) + '\n'
+
 if __name__ == '__main__':
-    generator = generate_craft_inputs if sys.argv[2:] == ['--craft-inputs'] else generate
+    generator = {'--craft-inputs': generate_craft_inputs, '--class-sentences': generate_class_sentences}.get(''.join(sys.argv[2:]), generate)
     print(generator(Path(sys.argv[1])), end='')
