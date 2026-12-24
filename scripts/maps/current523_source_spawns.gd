@@ -168,9 +168,13 @@ const STATIONARY_BOSSES: Dictionary = {
 	89102: {"drop_npc": 89102},  # [공허의 사원][보스] 공허의 기르타스, 39 rows
 }
 
+## The four 군왕 of the 기르타스 레이드: bosses by the raid's own constants
+## (KirtasConstant 171-201), without a boss label or name card.
+const RAID_KINGS: Array[int] = [64762, 64772, 64782, 64792]
+
 ## A spawned boss: a field boss ([필드보스 label) or a fixed boss above.
 static func spawn_boss(npc: Dictionary, _territory: Dictionary) -> bool:
-	return _boss(npc) or ui_boss(int(npc.get("ID", -1))) or STATIONARY_BOSSES.has(int(npc.get("ID", -1)))
+	return RAID_KINGS.has(int(npc.get("ID", -1))) or _boss(npc) or ui_boss(int(npc.get("ID", -1))) or STATIONARY_BOSSES.has(int(npc.get("ID", -1)))
 
 ## The NpcClass whose drop rows a spawned boss rolls (its own id when no
 ## substitute is declared).
@@ -350,6 +354,8 @@ static func apply(field: Object, catalog: RefCounted = null, memo: Variant = nul
 					if not LINKS._integer(view.get("ServerLimitSetID")) or not local_server_set(server_sets, int(view.ServerLimitSetID)): continue
 					var npc: Dictionary = catalog.npcs.get(int(view.NpcClassID), {})
 					if not _enemy(categories, npc): continue
+					# 진 기르타스 comes out of 기르타스, not beside him.
+					if FORMS.RAID_FORMS.values().has(int(view.NpcClassID)): continue
 					var sprite: int = int(npc.get("Sprite", -1))
 					if not absent_body_by_sprite.has(sprite):
 						absent_body_by_sprite[sprite] = SELECTION.bodiless_spawn_held(sprite)

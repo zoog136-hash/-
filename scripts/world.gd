@@ -17427,7 +17427,7 @@ func _competition523_enter_impl(id: int, ticket: Dictionary, loading: bool) -> D
 		_update_hud()
 	if player.auto_enabled:player.set_auto_enabled(false)
 	return {"ok":true,"saved":true,"land_id":row.arrival.land_id,"cost":row.tariff.TeleportCost,
-		"reason":str(row.name)+" 원본 입구로 이동했습니다 · 오프라인 탐방"}
+		"reason":str(row.arrival_text) if not str(row.get("arrival_text","")).is_empty() else str(row.name)+" 원본 입구로 이동했습니다 · 오프라인 탐방"}
 
 func competition523_return() -> Dictionary:
 	var model: Script=preload("res://scripts/dungeons/competition_dungeon523.gd")

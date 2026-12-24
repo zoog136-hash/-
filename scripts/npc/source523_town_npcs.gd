@@ -31,6 +31,7 @@ const PRIMARY_ORDER: Array[String] = ["shop", "warehouse", "teleport", "craft", 
 const INTERACT_DISTANCE: float = 190.0
 ## Original placeable portal visuals used by RequestTeleport. The same
 ## action on a character sprite must keep that NPC's service window.
+const GIRTAS = preload("res://scripts/dungeons/girtas_raid523.gd")
 const PORTAL_SPRITES: Array[int] = [16044,16046,16048,16050,16051,16052,16053,16054,16980,19099,19710,25849,28852]
 static var _links: Dictionary = {}
 static var _links_loaded: bool = false
@@ -238,6 +239,9 @@ static func portal_quote(world: Node, npc_id: String) -> Dictionary:
 	if not nearby(world,npc) or not portal_in_range(world.field_map,npc,world.player.global_position):
 		return {"ok":false,"reason":"현재 지역의 포털에 가까이 가세요."}
 	var class_id: int = int(npc.source523_earth_object_class_id)
+	if class_id == GIRTAS.PORTAL:
+		var shut: String = GIRTAS.portal_refusal(world)
+		if not shut.is_empty(): return {"ok":false,"reason":shut}
 	var portal: bool = is_placed_portal(npc)
 	if DEF.row_count("EarthObjectAttribute")<=0:
 		return {"ok":false,"reason":"포털의 원본 접근 조건을 확인할 수 없습니다."}

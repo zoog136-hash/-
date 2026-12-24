@@ -1172,7 +1172,7 @@ const RESUME_WAIVE: Array[String] = ["NoTeleportCome","NoTeleport","NeverTelepor
 	"NoPurplePushOnDie","NpcBuff","ObjectLazyLoad","LandPlayerSocketTimeoutSecond","IdleTime","UsableCallClan","LandCondition",
 	"CompetitionDungeonLand","NoDropItem","NoLoseExperience","NoBookmark","Underground","Underwarter","FlagTerritory",
 	"TakeDeathPenaltyFromNPC","NoSpell","NoBuffGroup","NoHellVirtuePoint","KillStreakClassID","AlwaysWakeNpc","WeaponDisable",
-	"GivenSpellClassID","NoReusableSoloLand","TheberasBoss","RemoveEarthObjectUserCountOnLeave","PccheckLog"]
+	"GivenSpellClassID","NoReusableSoloLand","TheberasBoss","RemoveEarthObjectUserCountOnLeave","PccheckLog","NoHellKillCount"]
 ## Geographic restrictions ignored during normal teleport and return.
 const TELEPORT_AREA_WAIVE: Array[String] = ["NoTeleport", "NoTeleportCome", "NeverTeleport", "CannotEscape"]
 ## Names of the original LandAttribute declarations in force at a position

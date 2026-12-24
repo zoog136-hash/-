@@ -1228,6 +1228,7 @@ func release(monster: TwilightMonster) -> void:
 		slot.remaining=float(world.rng.randi_range(int(delay[0]),maxi(int(delay[0]),int(delay[1])-1)))
 	if str(slot.region.get("mode","normal"))=="boss":
 		boss_director.died(str(field.data.map_id),slot.region)
+		if monster.dead: GIRTAS.boss_died(world, slot.region)
 		_clear_summons(monster.get_instance_id())
 	elif monster.dead and not slot.region.has("hidden_monster") and not monster.shows_boss_marker() and not monster.get_meta("summoned",false) \
 			and str(slot.region.get("mode","normal")) in ["normal","dense"] \
@@ -1270,6 +1271,7 @@ func put_away(monster: TwilightMonster) -> bool:
 ## were paid, and the slot's respawn or the boss timer starts when the last form
 ## dies. A form that cannot appear (no original body) ends the life as before.
 const FORMS = preload("res://scripts/monsters/npc_second_form523.gd")
+const GIRTAS = preload("res://scripts/dungeons/girtas_raid523.gd")
 const FORM_DELAY: float = 1.0
 func _change_form(slot: Dictionary, monster: TwilightMonster) -> bool:
 	var first: String = str(slot.region.get("source_m_key", ""))

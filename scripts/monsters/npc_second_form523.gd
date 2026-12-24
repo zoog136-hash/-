@@ -10,6 +10,9 @@ const SOURCE = preload("res://scripts/resources/current523_definition_rows.gd")
 const NEXT_FORM_TYPE: int = 25
 ## 제니스 퀸 → 감시자 리퍼 → hidden boss is the longest original chain (3).
 const MAX_CHAIN: int = 4
+## 기르타스 -> 진 기르타스: the raid's texts tell the change, the tables name no
+## attribute for it and put both on one cell (scripts/dungeons/girtas_raid523.gd).
+const RAID_FORMS: Dictionary = {64852: 64862}
 ## Kinds whose change belongs to content with its own run or staging.
 const STAGED_LABELS: Array[String] = ["[이벤트]", "[도전", "[시련", "[초보존]", "[파티던전", "[테스트]", "[월드보스]", "[혈맹레이드]", "[할파스레이드]", "[디펜스]"]
 
@@ -30,6 +33,7 @@ static func next_form(npc_id: int) -> int:
 	return form
 
 static func _read_next_form(npc_id: int) -> int:
+	if RAID_FORMS.has(npc_id) and not SOURCE.row("NpcClass", int(RAID_FORMS[npc_id])).is_empty(): return int(RAID_FORMS[npc_id])
 	for row: Dictionary in SOURCE.related("NpcAttribute", "NpcClassID", npc_id):
 		if int(row.get("NpcAttributeTypeID", 0)) != NEXT_FORM_TYPE: continue
 		var target: int = int(row.get("Value", 0))
