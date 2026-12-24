@@ -1081,7 +1081,7 @@ func _purchase(prepared: Dictionary, kind: String, counter_key: String, delivery
 	if result.ok:
 		_publish_granted_weight(granted_units)
 		result.merge({"order_id":order_id,"name":prepared.name,"quantity":quantity,"delivered":delivered,
-			"reason":preload("res://scripts/ui/use_refusal_text.gd").original(preload("res://scripts/ui/use_refusal_text.gd").PURCHASED) if delivered else "구매 완료 · 보관함에서 수령하세요"})
+			"reason":"구매 완료 · 가방에 넣었습니다" if delivered else "구매 완료 · 보관함에서 수령하세요"})
 		if not drawn.is_empty():
 			result["draw_results"] = drawn.results
 			result["reason"] = "구매 완료 · " + inventory_tickets.market_draw_presented(plan, drawn, str(prepared.name))
@@ -1662,7 +1662,7 @@ func _settle_cart(lines: Dictionary) -> Dictionary:
 	var result: Dictionary=_commit(next,granted.inventory,granted.gold,granted.instances,granted.next_id,{},true)
 	if result.ok:
 		_publish_granted_weight(granted.weight_units)
-		result.merge({"order_ids":ids,"delivered":true,"reason":preload("res://scripts/ui/use_refusal_text.gd").original(preload("res://scripts/ui/use_refusal_text.gd").PURCHASED)})
+		result.merge({"order_ids":ids,"delivered":true,"reason":"구매 완료 · 가방에 넣었습니다"})
 	return result
 
 ## MAX targets the final carried weight. Use fixed point throughout and
@@ -1878,7 +1878,7 @@ func sell_to_merchant(name: String, quantity: int, id: String = "") -> Dictionar
 		inventory[name] = int(inventory.get(name, 0)) - quantity
 	if int(inventory.get(name, 0)) <= 0: inventory.erase(name)
 	var result: Dictionary = _commit(export_state(), inventory, int(world.gold) + int(quote.payment), instances, int(world.next_item_instance_id), extra)
-	if result.ok: result.merge({"name": name, "quantity": quantity, "payment": int(quote.payment), "reason": preload("res://scripts/ui/use_refusal_text.gd").original(preload("res://scripts/ui/use_refusal_text.gd").SOLD)})
+	if result.ok: result.merge({"name": name, "quantity": quantity, "payment": int(quote.payment), "reason": "판매 완료 · %s 아데나" % str(int(quote.payment))})
 	return result
 
 func sale_quote_internal(name: String, quantity: int, id: String) -> Dictionary:

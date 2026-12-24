@@ -67,7 +67,7 @@ static func buy(world: Object, skill_id: String) -> Dictionary:
 		world._update_hud()
 		return {"ok":false,"reason":"스킬북 구매 저장 실패 · 아데나 복구"}
 	world._update_hud()
-	return {"ok":true,"reason":preload("res://scripts/ui/use_refusal_text.gd").original(preload("res://scripts/ui/use_refusal_text.gd").PURCHASED),"skill_id":skill_id,"name":str(record.book_name)}
+	return {"ok":true,"reason":"구매 완료 · 가방에 넣었습니다","skill_id":skill_id,"name":str(record.book_name)}
 
 ## Using such a book in the bag learns its skill (it had no use there
 ## before). An original item keeps its own owner, whatever its name. A book
