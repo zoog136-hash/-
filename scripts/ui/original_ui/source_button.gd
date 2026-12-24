@@ -253,7 +253,12 @@ static func _control_contains(control: Control, point: Vector2) -> bool:
 	var local: Vector2=transform_value.affine_inverse()*point
 	return local.is_finite() and Rect2(Vector2.ZERO,control.size).has_point(local)
 
+## A window may refuse taps made before its first picture (see
+## source_main_card_gacha_window.taps_wait_for_picture). The tap ends here.
 func _dispatch_activation() -> Dictionary:
+	var target: Object=_activation.get_object()
+	if target!=null and target.has_method("taps_wait_for_picture") and target.taps_wait_for_picture():
+		return {"ok":false,"code":"source_window_not_drawn_yet"}
 	var timing := UI_TRACE.button(_activation)
 	var result: Variant=_activation.call()
 	UI_TRACE.finish(timing)

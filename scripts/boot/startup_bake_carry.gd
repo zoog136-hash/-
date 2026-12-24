@@ -33,7 +33,11 @@ static var awaiting_addon := false
 static var rejected_receipt := ""
 
 static func _receipt() -> Dictionary:
-	var parsed: Variant = JSON.parse_string(STARTUP_BAKES._bounded_bytes(STARTUP_BAKES.BUILD_PIN_PATH, 4096).get_string_from_utf8())
+	# A run without a build pin (tests, a source checkout) has nothing to read;
+	# parsing the empty text logs an engine error.
+	var bytes: PackedByteArray = STARTUP_BAKES._bounded_bytes(STARTUP_BAKES.BUILD_PIN_PATH, 4096)
+	if bytes.is_empty(): return {}
+	var parsed: Variant = JSON.parse_string(bytes.get_string_from_utf8())
 	return parsed if parsed is Dictionary else {}
 
 ## The notice with the add-on's name and file. A receipt sealed before the

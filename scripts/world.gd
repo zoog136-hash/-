@@ -148,6 +148,7 @@ const AI_USER_STATE = preload("res://scripts/ai_users/ai_user_state.gd")
 var ai_users = AI_USERS.new()
 const CONTENT523 = preload("res://scripts/content523/content523.gd")
 var content523 = CONTENT523.new()
+var escaros_artifact_move = preload("res://scripts/content523/escaros_artifact_move.gd").new()
 ## 보유 칭호 ItemPossessionAppellationID (TWILIGHT 근사, scripts/titles/item_appellation523.gd).
 const ITEM_APPELLATION523 = preload("res://scripts/titles/item_appellation523.gd")
 var item_appellation523 = ITEM_APPELLATION523.new()
@@ -1261,6 +1262,7 @@ func _process_second(delta: float) -> void:
 	dungeon_play.tick(delta)
 	var dungeon_split: int = FRAME_HITCH.detail_next("dungeon.play", hitch_5)
 	content523.tick(delta)
+	escaros_artifact_move.tick()
 	FRAME_HITCH.detail("dungeon.content523", dungeon_split)
 	FRAME_HITCH.add("dungeon", hitch_5)
 	step = FRAME_HITCH.now()
@@ -1410,6 +1412,7 @@ func _load_data() -> void:
 	domination_stones.configure(self)
 	routines.configure(self)
 	content523.configure(self)
+	escaros_artifact_move.configure(self)
 	item_appellation523.configure(self)
 	card_swap523.configure(self)
 	item_life523.configure(self)
@@ -4164,6 +4167,12 @@ func _run_auto_hunt(now_ms: int = -1) -> void:
 	if not is_instance_valid(auto_target):
 		_stable_auto_route.clear()
 		selected_monster = null
+		# 아이템 우선 획득 Off: floor items wait until nothing is left to attack.
+		if automatic and not loot_pickup.rules.loot_first and (loot_pickup.mode == "auto" or auto_search_candidates.is_empty()) \
+			and loot_pickup.run_auto(true):
+			_cancel_auto_roam()
+			FRAME_HITCH.detail("auto.pickup", auto_stage)
+			return
 		if automatic:
 			_run_auto_roam(now)
 			FRAME_HITCH.detail("auto.roam", auto_stage)
@@ -4171,6 +4180,7 @@ func _run_auto_hunt(now_ms: int = -1) -> void:
 			player.clear_click_path()
 		return
 	_cancel_auto_roam()
+	if not loot_pickup.rules.loot_first and loot_pickup.mode == "auto": loot_pickup.cancel()
 	selected_monster = auto_target
 	var can_see: bool = _has_line_of_sight_world(player.global_position, auto_target.global_position)
 	auto_stage = FRAME_HITCH.detail_next("auto.sight", auto_stage)
@@ -9803,6 +9813,24 @@ func _try_publish_bag_change_hud() -> bool:
 	FRAME_HITCH.detail("hud.bag_change_views", phase)
 	return true
 
+## After a saved card draw. Cards that were already owned only add spares, which
+## no stat reads: then the bag and the card displays are published. A new card
+## can complete a collection or open a card condition: everything is.
+func publish_drawn_cards_hud(new_card: bool) -> void:
+	if new_card or not _try_publish_bag_change_hud(): _update_hud()
+	else: _publish_card_section()
+
+func _publish_card_section() -> void:
+	if hud.has_method("set_card_collection_state"):
+		_publish_card_collection_state()
+	if hud.has_method("set_option_awakening_state"):
+		hud.call("set_option_awakening_state", option_awakening.export_state())
+	var completed_cards: Array[String] = card_collections.reconcile()
+	if not completed_cards.is_empty():
+		hud.append_log("카드 컬렉션 자동 완성 · %d개" % completed_cards.size())
+		hud.note_card_collection_completion(completed_cards)
+	if hud.has_method("refresh_normal_card_collections"):hud.call("refresh_normal_card_collections")
+
 ## Every worn slot holds the entry of the last full publish, and its physical
 ## item (record, level, options, blessing) is unchanged since the shown state.
 func _worn_items_as_published(before: Dictionary) -> bool:
@@ -9884,15 +9912,7 @@ func _publish_player_hud(fold_native_stacks:bool, timed_buff:bool=false, refresh
 	hud.set_character_state(character_state)
 	phase=FRAME_HITCH.detail_next("item.buff_hud_sheet" if timed_buff else "hud.publish_sheet",phase)
 	if not timed_buff and not growth_only:
-		if hud.has_method("set_card_collection_state"):
-			_publish_card_collection_state()
-		if hud.has_method("set_option_awakening_state"):
-			hud.call("set_option_awakening_state", option_awakening.export_state())
-		var completed_cards: Array[String] = card_collections.reconcile()
-		if not completed_cards.is_empty():
-			hud.append_log("카드 컬렉션 자동 완성 · %d개" % completed_cards.size())
-			hud.note_card_collection_completion(completed_cards)
-		if hud.has_method("refresh_normal_card_collections"):hud.call("refresh_normal_card_collections")
+		_publish_card_section()
 		phase=FRAME_HITCH.detail_next("hud.publish_cards",phase)
 	# Use the loaded physical records and stack counts together. The final
 	# quickslot feed sees the same inventory and cannot trigger another bag publish.
@@ -12800,6 +12820,7 @@ func _start_skill_cooldown(skill: Dictionary) -> void:
 
 ## M81 priority order: absolute quickslot index i is the original pair (page i/5, button i%5),
 ## sorted by page*5+button. Built once per slot count; equal to the plain index order.
+## 설정 "퀵 슬롯 우선 순위 사용" Off: the same slots shuffled for each pass (M81 non-priority order).
 func _auto_quickslot_order() -> Array[int]:
 	if auto_quickslot_order_cache.size() != quickslots.size():
 		var pairs: Array = []
@@ -12809,7 +12830,10 @@ func _auto_quickslot_order() -> Array[int]:
 		auto_quickslot_order_cache.clear()
 		for pair: Dictionary in order:
 			auto_quickslot_order_cache.append(ORIGINAL_AUTOSLOT.priority_key(pair))
-	return auto_quickslot_order_cache
+	if OPTION_PREFS.quickslot_in_order(): return auto_quickslot_order_cache
+	var mixed: Array[int] = auto_quickslot_order_cache.duplicate()
+	mixed.shuffle()
+	return mixed
 
 ## Manager passes. No queued single pair exists in this game (manual use is immediate) and
 ## items/buffs keep their own 0.2 s / 0.8 s polls, so queued and auxiliary passes are empty.

@@ -94,13 +94,18 @@ func _stage() -> Dictionary:
 	# Bindings and geometry repeatedly inspect the same authored row and its
 	# projects. Reuse those trees only during this synchronous build.
 	var previous: Variant=_stage_trees
-	_stage_trees={}
+	_stage_trees=_first_stage_trees()
 	var timing := UI_TRACE.window(self, is_open())
 	var result: Dictionary=_build_stage()
 	UI_TRACE.finish(timing)
 	UI_TRACE.contents(timing,_scene)
 	_stage_trees=previous
 	return result
+
+## The records a build starts with. A window opened many times in a row may
+## hand back the ones it read last time (they are only read, never written).
+func _first_stage_trees() -> Dictionary:
+	return {}
 
 func _build_stage() -> Dictionary:
 	var parent: Object=_parent.get_ref() if _parent!=null else null

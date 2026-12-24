@@ -135,13 +135,13 @@ func _reset_review() -> void:
 func _run() -> void:
 	_reset_review()
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(Prefs.OPTION_PATH))
-	Prefs.reload()
+	Prefs.reload_saved()
 	check(Prefs.active_fps()==60 and Prefs.search_radius_cells(10)==10 and Prefs.power_save_msec()==0,"defaults keep the TWILIGHT frame cap, search radius and power use")
 	check(Prefs.store(Prefs.FPS_KEY,"Low") and Prefs.active_fps()==30,"게임 프레임 조절 낮음 caps the frames at 30")
 	check(Prefs.store(Prefs.SEARCH_KEY,"90") and Prefs.search_radius_cells(10)==15 and Prefs.store(Prefs.SEARCH_KEY,"off") and Prefs.search_radius_cells(10)==0,"탐색 범위 90 셀 / Off")
 	check(Prefs.store(Prefs.POWER_SAVE_KEY,"5m") and Prefs.power_save_msec()==300000,"자동 절전모드 5분")
 	check(Prefs.store(Prefs.DAMAGE_KEY,"off") and not Prefs.damage_numbers() and Prefs.miss_numbers(),"대미지 이펙트 출력 Off")
-	Prefs.reload()
+	Prefs.reload_saved()
 	check(Prefs.active_fps()==30 and not Prefs.damage_numbers(),"stored rows survive a reload")
 	# The game reads the rows: frame cap, combat numbers, effect gain, warnings.
 	check(PROBE.frame_cap(1000,false,0,Prefs.active_fps())==30,"the frame probe takes the stored frame cap")
@@ -156,7 +156,7 @@ func _run() -> void:
 	check(not WARNINGS.potions(3,1000).is_empty(),"체력 회복제 알림 fires at its count")
 	WARNINGS.reset()
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(Prefs.OPTION_PATH))
-	Prefs.reload()
+	Prefs.reload_saved()
 	var pack_dir: String=""
 	for value: String in OS.get_cmdline_user_args():
 		if value.begins_with("--pack="):pack_dir=value.trim_prefix("--pack=")
