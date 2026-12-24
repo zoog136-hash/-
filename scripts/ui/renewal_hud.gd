@@ -2312,9 +2312,10 @@ func open_character() -> void:
 ## CharacterInfo_StatInfo's 능력치 엘릭서 button. An older UI add-on without
 ## Elixir_List_Stat keeps the TWILIGHT stats tab (its + buttons) so unspent
 ## points stay spendable, and the player is told to update the add-on.
-func open_stat_distribution() -> void:
+## `elixir`: the held 엘릭서 to spend there (consumable_service.open_owned_elixir).
+func open_stat_distribution(elixir: Dictionary={}) -> void:
 	_open_window("stat_points","스탯","")
-	if _open_original_feature("stat_points"):return
+	if _open_original_feature("stat_points",[] if elixir.is_empty() else [elixir]):return
 	if _hold_original_inventory_window("스탯",original_main_ui_status.get("stat_points_window",{})):return
 	_report_original_fallback("스탯",original_main_ui_status.get("stat_points_window",{}))
 	lineage_side_ui._show_stats_page()

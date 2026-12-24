@@ -3000,13 +3000,13 @@ static func bless_scroll_owned(world: Node,scroll_name: String,selected_uid: Str
 	return {"error":"선택 물리 개체·잠금·소지 수량 확인 필요"}
 
 ## Use one exact physical receipt and stage the point and debit in one save.
-static func use_half_elixir_charge(world: Node,uid: String,owned: Dictionary,record: Dictionary) -> Dictionary:
+static func use_half_elixir_charge(world: Node,uid: String,owned: Dictionary,record: Dictionary,count: int=1) -> Dictionary:
 	var runtime: Variant=world.get("half_elixir")
 	if runtime==null:return _failure("하프 엘릭서 기능 연결 필요 · 아이템 보존")
 	var definition: Dictionary=D.item_definition(record)
-	var plan: Dictionary=runtime.plan_native_charge(whole(record.get("source_item_class_id")),definition.get("original_item",{}))
+	var plan: Dictionary=runtime.plan_native_charge(whole(record.get("source_item_class_id")),definition.get("original_item",{}),count)
 	if not plan.get("ok",false):return _failure(str(plan.get("message"))+" · 아이템 보존")
-	var request: Dictionary={"physical_id":uid,"quantity":1,"expected_quantity":owned.remaining,"expected_remaining":int(owned.remaining)-1,"source_native_stack_receipt":owned.receipt}
+	var request: Dictionary={"physical_id":uid,"quantity":count,"expected_quantity":owned.remaining,"expected_remaining":int(owned.remaining)-count,"source_native_stack_receipt":owned.receipt}
 	var paid: Dictionary=stage_debit(world,[request])
 	if not paid.get("ok",false):return _failure(str(paid.get("reason",paid.get("error","하프 엘릭서 수량 차감 검증 실패"))))
 	var payload: Dictionary=paid.overrides
@@ -3022,7 +3022,16 @@ static func use_half_elixir_charge(world: Node,uid: String,owned: Dictionary,rec
 	world.consumable_service.import_state(payload.consumable_state)
 	runtime.accept(plan.state)
 	world.deferred_save.cancel()
-	return {"handled":true,"ok":true,"saved":true,"consumed":1,"physical_id":uid,"remaining_quantity":int(owned.remaining)-1,"message":"하프 엘릭서 능력치 포인트 +1"}
+	return {"handled":true,"ok":true,"saved":true,"consumed":count,"physical_id":uid,"remaining_quantity":int(owned.remaining)-count,"message":"하프 엘릭서 능력치 포인트 +%d" % count}
+
+## 전체 복용 of the original 엘릭서 복용 popup: `count` doses of one stack in one
+## save, under the same checks as one dose from the bag.
+static func use_half_elixir_doses(world: Node,uid: String,count: int) -> Dictionary:
+	if busy or not world._patch523_item_allowed() or world.hp<=0 or world._option_awakening_busy():return _failure("지금은 하프 엘릭서를 사용할 수 없습니다")
+	var owned: Dictionary=proof(world,uid)
+	if owned.is_empty() or count<1 or count>int(owned.remaining) or profile(owned.record).get("kind")!="half_elixir_charge":return _failure("하프 엘릭서 수량을 다시 확인하세요")
+	var restriction: String=str(load("res://scripts/loot/patch523_item_use.gd").call("eligibility",world,owned.record))
+	return use_half_elixir_charge(world,uid,owned,owned.record,count) if restriction.is_empty() else _failure(restriction)
 
 static func open_half_elixir_reset(world: Node,uid: String,owned: Dictionary,record: Dictionary) -> Dictionary:
 	var runtime: Variant=world.get("half_elixir")
