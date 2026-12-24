@@ -430,7 +430,8 @@ func _hero_run() -> bool:
 	var dungeon: Variant = world.get("dungeon_play")
 	return dungeon != null and dungeon.hero_run()
 
-func ready(skill: Dictionary, announce: bool = false, quote_materials: bool = true) -> bool:
+## `auto`: asked for an automatic cast, which leaves the hand-only stages alone.
+func ready(skill: Dictionary, announce: bool = false, quote_materials: bool = true, auto: bool = false) -> bool:
 	var source_status: Dictionary=catalog.source_learning_status(skill)
 	if not source_status.is_empty():
 		if announce:world.hud.show_message(str(source_status.message))
@@ -444,7 +445,7 @@ func ready(skill: Dictionary, announce: bool = false, quote_materials: bool = tr
 	# Admission reads the projection. Only the subsequent cast needs a copy
 	# it can modify with temporary effects and its own attack context.
 	var base: Dictionary = skill
-	var stage: Dictionary = stage_skill(skill)
+	var stage: Dictionary = stage_skill(skill, auto)
 	skill = stage if not stage.is_empty() else catalog._resolved_reference(skill)
 	if _npc_blocks(skill, "CannotCastSkill"): return false
 	if progression.can_disable(base):return true
@@ -552,8 +553,8 @@ func _cast_impl(record: Dictionary, manual: bool, loading: bool, area_only: bool
 	# geometry. The bag only needs a quote once a victim is reachable.
 	var defer_materials: bool = area_only and not manual and not bool(record.get("local_design", false))
 	if manual and _turn_off_on_retry(record): return true
-	if not ready(record, manual, not defer_materials): return false
-	var stage: Dictionary = stage_skill(record)
+	if not ready(record, manual, not defer_materials, not manual): return false
+	var stage: Dictionary = stage_skill(record, not manual)
 	var resolved: Dictionary = stage if not stage.is_empty() else catalog._resolved_reference(record)
 	var area: bool = is_area_cast(resolved)
 	var local_effect: bool = PUBLIC_COMBAT.uses_local_effect(resolved)
@@ -708,14 +709,17 @@ func _forward_cast(skill: Dictionary) -> Dictionary:
 ## result, by their original probability. While open, the same slot casts that
 ## spell with its own cost. TWILIGHT 근사: no row gives the time a stage stays
 ## open; its own CastDelay is used (2000, 1850, 1650 ms along 트리니티(에이스)).
+## Decided 2026-12-24: AUTO leaves a result stage alone when its
+## SpellClass.IsAuto is false (쇼크 스턴 55254 after a failure); a press casts it
+## at its own cost. ActiveComboSpell stages go on with the cast they belong to.
 var stages: Dictionary = {}
 
-func stage_skill(record: Dictionary) -> Dictionary:
+func stage_skill(record: Dictionary, auto: bool = false) -> Dictionary:
 	var stage: Dictionary = stages.get(str(record.get("id", "")), {})
-	if stage.is_empty() or float(stage.warm) > 0.0 or stage.signature != catalog._projection_signature(): return {}
+	if stage.is_empty() or auto and stage.by_hand or float(stage.warm) > 0.0 or stage.signature != catalog._projection_signature(): return {}
 	return stage.skill
 
-func _open_stage(skill: Dictionary, spell_id: int, rest: Array) -> void:
+func _open_stage(skill: Dictionary, spell_id: int, rest: Array, by_hand: bool = false) -> void:
 	var id: String = str(skill.get("id", ""))
 	if not catalog.by_id.has(id): return
 	var source523 = catalog.source523
@@ -731,7 +735,7 @@ func _open_stage(skill: Dictionary, spell_id: int, rest: Array) -> void:
 	next["stage_spell523"] = spell_id
 	if not rest.is_empty(): next["stages523"] = {"combo":rest}
 	next.erase("approx_transform")
-	stages[id] = {"skill":next, "left":seconds, "warm":source523.stage_warm_up(spell_id), "signature":catalog._projection_signature()}
+	stages[id] = {"skill":next, "left":seconds, "warm":source523.stage_warm_up(spell_id), "signature":catalog._projection_signature(), "by_hand":by_hand}
 
 func _tick_stages(delta: float) -> void:
 	for id: String in stages.keys():
@@ -746,7 +750,8 @@ func _open_combo(skill: Dictionary) -> void:
 
 func _open_change(skill: Dictionary, success: bool) -> void:
 	var change: Array = skill.get("stages523", {}).get("success" if success else "fail", [])
-	if not change.is_empty() and world.rng.randf() < float(change[1]): _open_stage(skill, int(change[0]), [])
+	if change.is_empty() or world.rng.randf() >= float(change[1]): return
+	_open_stage(skill, int(change[0]), [], not bool(Catalog.SOURCE523.SOURCE_ROWS.row("SpellClass", int(change[0])).get("IsAuto", false)))
 
 static func _has_custom_cast_owner(skill: Dictionary) -> bool:
 	return bool(skill.get("local_design", false)) and str(skill.get("local_kind", "")) != "generic"
@@ -2788,12 +2793,12 @@ static func _cleanse_only(skill: Dictionary) -> bool:
 ## and armed (플레임 소드 with a bow 10 cells, its record 6). Cached rows only.
 func auto_range(record: Dictionary) -> float:
 	if not catalog.by_id.has(str(record.get("id", ""))): return 0.0
-	var stage: Dictionary = stage_skill(record)
+	var stage: Dictionary = stage_skill(record, true)
 	return float((stage if not stage.is_empty() else catalog._resolved_reference(record)).get("range", 0.0))
 
 func auto_wants(skill: Dictionary, target: TwilightMonster = null) -> bool:
-	if not ready(skill): return false
-	var stage: Dictionary = stage_skill(skill)
+	if not ready(skill, false, true, true): return false
+	var stage: Dictionary = stage_skill(skill, true)
 	skill = stage if not stage.is_empty() else catalog._resolved_reference(skill)
 	if skill.has("gunner523"): return gunner.auto_wants(skill, target)
 	# AUTO never flips a switch: it stays as the player left it.

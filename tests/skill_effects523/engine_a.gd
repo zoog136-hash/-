@@ -17,6 +17,7 @@ func run(test) -> void:
 	others()
 	self_costs()
 	auto_reach()
+	hand_stages()
 	always_on()
 	kept_casts()
 	bosses()
@@ -130,6 +131,52 @@ func stages(name: String, from: int) -> void:
 	t.check(seen.has(spell(from, "SuccessChangeSpellClassID")) and seen.has(spell(from, "FailChangeSpellClassID")), "both follow-ups open: %s" % [seen.keys()])
 	t.pass_time(3.2)
 	t.check(t.skills.stages.is_empty(), "and close after their own delay")
+
+## A result stage with SpellClass.IsAuto false is left to the hand: AUTO waits
+## for the skill itself and casts that, stage open or not. The others go on.
+func hand_stages() -> void:
+	for entry: Array in [["기사", ["쇼크 스턴", "그랜드 마스터: 스턴"], "양손검", false], ["기사", ["쇼크 스턴", "그랜드 마스터: 스턴"], "양손검", true], ["기사", ["블레이드 스턴", "그랜드 마스터: 스턴"], "양손검", false], ["사신", ["사이드 그랩", "사이드 그랩(레퀴엠)"], "사이드", true]]:
+		use(entry[0], entry[1], entry[2])
+		var name: String = entry[1][0]
+		var own: Dictionary = t.record(name)
+		var target = t.spawn(Vector2(40, 0))
+		t.world.selected_monster = target
+		t.world.skill_cooldowns.clear()
+		t.world.skill_global_cooldown = 0
+		var skill: Dictionary = t.resolved(name)
+		var to: int = int(skill.stages523["success" if entry[3] else "fail"][0])
+		var by_hand: bool = not bool(row(to).IsAuto)
+		var open: Callable = func() -> void:
+			t.skills.stages.clear()
+			for i: int in 60:
+				if t.skills.stages.is_empty(): t.skills._open_change(skill, entry[3])
+			t.skills.stages[str(own.id)].warm = 0.0
+		open.call()
+		for item: String in t.skills.stage_skill(own).get("items", {}): t.world.inventory[item] = 100
+		for item: String in skill.get("items", {}): t.world.inventory[item] = 100
+		t.world.skill_cooldowns[name] = 5.0
+		var bag: Dictionary = t.world.inventory.duplicate()
+		var mp: int = t.world.mp
+		var auto: bool = t.skills.auto_wants(own, target) and t.skills.cast(own, false)
+		t.check(auto != by_hand and (auto or t.world.mp == mp and t.world.inventory == bag), "%d (IsAuto %s) by AUTO: %s" % [to, not by_hand, auto])
+		if not by_hand: continue
+		t.check(int(t.skills.stage_skill(own).get("stage_spell523", 0)) == to and t.skills.ready(own) and t.skills.cast(own, true), "%d is cast by hand" % to)
+		t.check(mp - t.world.mp == t.world.STAT_EFFECTS523.skill_mp(t.world, {"mp":int(row(to).MPCost)}), "%d by hand costs its own MP: %d" % [to, mp - t.world.mp])
+		# The skill itself is back while the stage is still open.
+		t.settle()
+		t.world.skill_cooldowns.clear()
+		t.world.skill_global_cooldown = 0
+		target.stun_remaining = 0.0
+		target.hold_remaining = 0.0
+		open.call()
+		mp = t.world.mp
+		t.check(t.skills.auto_wants(own, target) and t.skills.cast(own, false) and int(t.world.pending_attack.get("original_skill", {}).get("stage_spell523", 0)) == 0 and float(t.world.skill_cooldowns.get(name, 0)) > 0.0, "AUTO goes on with %s: %d MP" % [name, mp - t.world.mp])
+	use("기사", ["데몰리션"], "양손검")
+	t.skills._open_combo(t.resolved("데몰리션"))
+	use("마검사", ["트리니티"], "룬소드")
+	t.skills._open_combo(t.resolved("트리니티"))
+	for stage: Dictionary in t.skills.stages.values(): t.check(not stage.by_hand, "a combo stage goes on by AUTO")
+	t.check(t.skills.stages.size() > 0, "the combo opens")
 
 ## 팬텀 블레이드(베테랑) 55744 after a success: a buff on oneself, no target.
 func phantom_blade() -> void:
