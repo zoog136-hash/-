@@ -36,7 +36,7 @@ class HudInput extends RefCounted:
 
 static func build_exp(pack: RefCounted, experience_value: int, exp_need: int) -> Dictionary:
 	if pack==null or pack.manifest.get("files",{}).get(EXP_MEMBER,{}).get("sha256","")!=EXP_SHA256:return _fail("source_main_exp_identity_mismatch")
-	var percent: float=float(experience_value)*100/maxi(1,exp_need)
+	var percent: float=minf(100.0,float(experience_value)*100/maxi(1,exp_need)) # full at the level limit
 	var bindings: Dictionary={
 		EXP_BAR:{"role":"source_percent","percent":percent},
 		EXP_PERCENT_TEXT:{"role":"source_text","text":"%.2f%%" % percent},
@@ -53,7 +53,7 @@ static func refresh_exp(scene: Node2D, experience_value: int, exp_need: int) -> 
 	if not scene.has_method("set_bound_percent") or not scene.has_method("set_bound_text"):return _fail("source_main_exp_scene_binding_api_missing")
 	var pack: Variant=scene.get("source_pack")
 	if pack==null or pack.manifest.get("files",{}).get(EXP_MEMBER,{}).get("sha256","")!=EXP_SHA256:return _fail("source_main_exp_identity_mismatch")
-	var percent: float=float(experience_value)*100/maxi(1,exp_need)
+	var percent: float=minf(100.0,float(experience_value)*100/maxi(1,exp_need)) # full at the level limit
 	var result: Dictionary=scene.set_bound_text(EXP_PERCENT_TEXT,"%.2f%%" % percent)
 	if not result.get("ok",false):return result
 	result=scene.set_bound_percent(EXP_BAR,percent)

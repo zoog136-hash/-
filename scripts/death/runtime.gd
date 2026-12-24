@@ -2,6 +2,7 @@ extends RefCounted
 const Source = preload("res://scripts/death/source_rules.gd")
 const STAT_EFFECTS = preload("res://scripts/progression/stat_effects523.gd")
 const Progression = preload("res://scripts/experience_progression.gd")
+const LEVEL_CAP = preload("res://scripts/progression/level_cap523.gd")
 const KEY: String = "death_recovery523"
 var world
 var source = Source.new()
@@ -537,7 +538,7 @@ func _refresh_alarm() -> void:
 
 func _exp_gain(amount: int) -> Dictionary:
 	var out: Dictionary = {"experience":world.experience+amount,"level":world.level,"exp_need":world.exp_need,"max_hp":world.max_hp,"max_mp":world.max_mp,"hp":world.hp,"mp":world.mp,"attack":world.attack_power,"defense":world.defense,"stat_points":world.stat_points}
-	while int(out.experience) >= int(out.exp_need):
+	while int(out.experience) >= int(out.exp_need) and LEVEL_CAP.open(int(out.level)):
 		out.experience -= int(out.exp_need); out.level = int(out.level)+1
 		out.exp_need = Progression.required_for_level(int(out.level),int(out.exp_need))
 		out.max_hp = int(out.max_hp)+45; out.max_mp = int(out.max_mp)+9
