@@ -5245,7 +5245,7 @@ func open_halphas_star_enchant(category: String, identity: String) -> void:
 	workspace.register_scroll_drag(scroll, view)
 
 func open_combinations() -> void:
-	_open_window("combinations","변신·인형·장비 조합","")
+	_open_window("combinations","조합","") # UITextData 49164
 	var scroll:=ScrollContainer.new();scroll.name="CombinationScroll"
 	scroll.horizontal_scroll_mode=ScrollContainer.SCROLL_MODE_DISABLED
 	workspace.mount(scroll)
