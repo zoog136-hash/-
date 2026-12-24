@@ -1156,6 +1156,7 @@ func _render_quickslots(inventory: Dictionary,_buffs: Dictionary) -> void:
 		elif not counted.is_empty(): original_main_ui_controller.refresh_quickslots(counted)
 
 func append_log(value: String) -> void:
+	if _craft_report_held(value,false):return
 	value = preload("res://scripts/ui/release_text.gd").notice(value)
 	value = preload("res://scripts/ui/source523_item_identity.gd").screen_text(value)
 	log_history.append(value)
@@ -1173,6 +1174,7 @@ func show_message(text: String) -> void:
 	# The original 카드 뽑기 window covers the screen: the grant line stays in
 	# the log (callers append it) and does not lie over the cards.
 	if original_gacha_reveal_open():return
+	if _craft_report_held(text,true):return
 	_show_local_message(text)
 
 ## A refusal of the player's own use while the result is open (hud.gd): the
@@ -1924,6 +1926,11 @@ func open_crafting(recipe_id: String = "") -> void:
 	var screen := CraftUI.new()
 	workspace.mount(screen)
 	screen.configure(self)
+
+## A committed craft names its result in a notice and a log line. The original
+## 제작 window shows the result itself, after its bar: until then it keeps both.
+func _craft_report_held(text: String, notice: bool) -> bool:
+	return text.begins_with("제작 ") and is_instance_valid(original_main_ui_controller) and original_main_ui_controller.production_window_is_open() and original_main_ui_controller.production_window().hold_craft_report(text,notice)
 
 func finish_crafting_transaction() -> void:
 	# The mounted production window was refreshed with the new inventory.
