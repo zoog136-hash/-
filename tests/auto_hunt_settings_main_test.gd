@@ -98,6 +98,14 @@ func monster(at: Vector2, aggressive: bool) -> TwilightMonster:
 	actor.global_position = at
 	return actor
 
+## One AUTO step. The body stands still here, so the cast of the step before (a
+## mage casts from the range of its spell) never lands by itself: end it first.
+func tick() -> void:
+	world.player.cancel_attack()
+	world.pending_attack.clear()
+	world.auto_attack_timer = 1.0
+	world._run_auto_hunt()
+
 ## The first target AUTO takes from here.
 func first_target(ticks: int = 40) -> TwilightMonster:
 	world.auto_target = null
@@ -107,8 +115,7 @@ func first_target(ticks: int = 40) -> TwilightMonster:
 	world.player.auto_enabled = true
 	for step: int in ticks:
 		world.auto_target_next_search_ms = 0
-		world.auto_attack_timer = 1.0
-		world._run_auto_hunt()
+		tick()
 		if is_instance_valid(world.auto_target): return world.auto_target
 	return null
 
@@ -127,8 +134,7 @@ func aggressive_first() -> void:
 		for step: int in 10:
 			world._auto_target_refresh_ms = 0
 			world.auto_target_next_search_ms = 0
-			world.auto_attack_timer = 1.0
-			world._run_auto_hunt()
+			tick()
 		check(world.auto_target == current, "On: the target stays: " + current.monster_name)
 	# Out of the ordinary search range it has no priority.
 	Prefs.store(Prefs.SEARCH_KEY, "off")
