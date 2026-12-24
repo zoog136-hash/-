@@ -39,6 +39,25 @@
    "set": {"proc_chance": 0.3, "reference_passive_counter": true, "counter_kinds": ["melee", "ranged", "magic"], "counter_chance": 0.3, "counter_chances": [{"weapons": [1, 2, 4, 6], "melee": 0.3, "ranged": 0.3, "magic": 0.15}, {"weapons": [3], "melee": 0.18, "ranged": 0.18, "magic": 0.06}], "counter_multiplier": 3.0, "counter_evades": 1, "counter_heal": 0, "counter_heal_chance": 0},
    "drop": ["power", "proc_cooldown", "stats", "duration", "attack_type"],
    "requires": ["lmref_7f6f015b59980628"]
+  },
+  "lmref_80e2ef19f070c48f": {
+   "name": "슈팅 스타",
+   "rows": "77271 OFF -> BuffClass 94202 (no option); 119692 ON -> BuffClass 94212 -> 119702 (reuse, range) -> 78021; 3 s block 121941 -> BuffClass 95252, UniversalGroup 134. Not linked by any row, so not applied: ChainReactionCountBonus / SpellDamageBase of the weapon grades (Bonus 1439531-1439641, 1603518, 1603528, 2341388, 2341398)",
+   "summary": "켜면 활 일반 공격이 적중할 때 7% 확률로 정령옥 1개를 쓰고 유성 화살을 쏩니다. 화살은 대상을 꿰뚫고 갈라져, 3칸 안에서 대상보다 뒤에 있는 몬스터 한 마리를 더 맞힙니다.",
+   "set": {"reference_approx523": true, "power": 189, "proc_chance": 0.07, "range": 480, "radius": 144, "targets": 2, "attack_type": "ranged", "element": "physical", "proc_items": {"정령옥": 1}, "reference_visual523": {"shape": "round", "color": "#ecbc74"}},
+   "options": [
+    {"toggle": true, "chance": 0.07, "weapons": [3], "against": "monster", "cells": 10, "reuse": 0.5, "items": {"정령옥": 1}, "block": {"spells": [1133, 1, 1113, 81, 51, 348, 371, 59, 58, 61], "seconds": 3}, "waves": [{"shape": "chain", "jumps": 1, "jump_cells": 3, "behind": true, "base": 189, "dice": 10, "sides": 25, "weapon": true, "attack_type": "ranged", "spell": 78021}], "link": 377462, "option": 24102}
+   ]
+  },
+  "lmref_564c36c9456904bf": {
+   "name": "아쿠아 프리즌",
+   "rows": "341 -> BuffClass 73121 -> 77361 -> BuffClass 73141 (no move, attack, spell, skill, item, teleport) -> ChainBuffClass 73161 (MoveSpeedDecrease). 스피릿 77351 -> BuffClass 73131 -> 77371 -> BuffClass 73151 -> 73171; its shark (PoisonDamageByMaxHP 1430581, DrainHPByPoisonDamage 1430591 @Value 12, MaxPoisonDamage 1588078) has no tick time in its rows and keeps the earlier TWILIGHT numbers. No receiver here, so not applied: DecreaseCounterBarrierProbability, CannotLoot, CannotCastSpellMove of 73171 (no dash while slowed)",
+   "summary": "일반 공격이 적중하면 활 1.25%, 근거리 무기 2% 확률로 대상을 2초 동안 물감옥에 가둡니다. 갇힌 대상은 움직이거나 공격할 수 없고, 풀려난 뒤 2초 동안 이동 속도가 30% 느려집니다.",
+   "set": {"proc_chance": 0.0125, "reference_visual523": {"shape": "bind", "color": "#7bb5ff"}},
+   "options": [
+    {"chance": 0.0125, "weapons": [3], "attack_type": "ranged", "cells": 12, "reuse": 0.01, "imprison": {"spell": 77361, "hit": 1.0, "resistance": "ice", "seconds": [2, 2], "slow_seconds": 2, "slow_percent": 30}, "with": {"lmref_dcfd85bd0772499d": {"chance": 0.015, "link": 385242, "option": 12961, "imprison": {"spell": 77371, "hit": 1.0, "resistance": "ice", "seconds": [2, 3], "slow_seconds": 2, "slow_percent": 60}}}, "link": 228851, "option": 12951},
+    {"chance": 0.02, "weapons": [1, 2, 4, 6], "attack_type": "melee", "cells": 12, "reuse": 0.01, "imprison": {"spell": 77361, "hit": 1.0, "resistance": "ice", "seconds": [2, 2], "slow_seconds": 2, "slow_percent": 30}, "with": {"lmref_dcfd85bd0772499d": {"chance": 0.025, "link": 385252, "option": 24542, "imprison": {"spell": 77371, "hit": 1.0, "resistance": "ice", "seconds": [2, 3], "slow_seconds": 2, "slow_percent": 60}}}, "link": 385232, "option": 24532}
+   ]
   }
  }
 }

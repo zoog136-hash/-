@@ -36,7 +36,8 @@
 | 몬스터 도감 (MonsterBook_CollectionView Nd_Story) | 스토리 여는 방법 | TWILIGHT 근사(근거 약함) | 선택한 도감 행을 한 번 더 누르면 스토리, Btn_Close로 닫음. 제목·내용은 원본 StoryTitleDescID·StoryContentDescID, 잠금은 StoryOpenLevel 단계 보상 수령 전 | 원본 CSB에 스토리를 여는 버튼이 따로 없음 |
 | 몬스터 도감 (MonsterBook_CollectionView Nd_Grade) | 등급 행 순서 | TWILIGHT 해석 | 전체, 신화, 전설, 영웅, 희귀, 고급, 일반 (높은 등급부터). 등급 이름과 ID는 원본 Grade.DescID(1 일반 … 5 전설, 32 신화)이고 MonsterBook_Class 프리팹 글자와 같음. 도감 컬렉션 탭에서는 등급 목록을 숨김 | 원본 데이터에 행 순서와 컬렉션 탭 표시 여부가 없음 |
 | 몬스터 도감 (Nd_Story/Nd_MonsterList) | 대표 몬스터 행 | TWILIGHT 해석 | NpcClassForNpcGroup → NpcRepresentativeSpawnView 순서. 이름·레벨·출현 지역이 모두 같은 행은 한 번만 보이고, 지역은 스폰 팩의 첫 지역 이름. 스토리가 잠겨 있어도 목록은 보임 | 원본 데이터에 같은 이름의 변형 NPC를 합치는 규칙과 잠금 중 표시 여부가 없음 |
-| 성물 제단 (Change_PrayView Panel_Altar) | 제단별 장소 | TWILIGHT 근사(근거 약함) | 성물 덱(98) 장소를 원본 순서대로 가운데 제단부터 바깥쪽 제단에 하나씩 배치하고, 표시는 인형 탐험의 Change_Explore_Btn 표식을 그대로 씀 | 원본 데이터에 제단과 장소의 대응이 없음 |
+| 성물 제단 (Change_PrayView Panel_Altar) | 제단별 장소 | 원본 | 성물 덱(98) 장소마다 Change_Pray_Btn 표식을 SpotAsset 좌표(제단 그림 왼쪽 위 기준)에 놓음. 가운데 앞은 실렌의 제단 | 원본 표 MagicDollExpeditionSpotAsset, HelpBox_Change_Pray 그림 |
+| 용병 파견 (Change_Popup_Synergy) | 적용하기 | TWILIGHT 해석 | 고른 시너지의 카드 가운데 파견할 수 있는 4장을 용병단에 넣음. 4장이 안 되면 단추가 꺼짐 | 원본에는 선택 표시와 적용하기 단추만 있고 누른 뒤의 동작은 확인되지 않음 |
 | 카드 다시 뽑기 (CardChange_Popup_Retry) | 목록 보기 | 기능 데이터 | quote의 후보 이름(앞 20개 + 나머지 종 수) | quote.candidates |
 | 카드 다시 뽑기 (CardChange_Popup_Retry) | 주의 사항 | 기능 규칙 | "다시 뽑은 결과는 카드 확정을 눌러야 획득, 확정 전에는 원래 카드 유지, 영웅 이상만" | 사용자 결정 2026-11-16. 원본 문구는 현금·마일리지 안내라 쓰지 않음 |
 
@@ -98,7 +99,8 @@
 
 ## 선택 보상 (Common_Reward_SelectBox)
 
-- 수량 선택 줄: TWILIGHT 근사(근거 약함). 버튼(+1/+10/Max/직접입력/초기화)은 빼고, 제목 "선택한 보상"과 고른 보상 이름을 표시한다. TWILIGHT는 상자를 하나씩 연다.
+- 수량 선택 줄: 원본 버튼(+1/+10/Max/직접입력/초기화)이 한 번에 열 상자 수를 정하고, "모두 확인 (N)"이 그만큼 연다. 직접입력은 공용 키패드를 쓴다. 하나씩만 여는 상자는 버튼이 비활성 모습이다.
+- TWILIGHT 근사: 창 제목은 연 상자의 이름이고(사용자 523.1335), 보상을 고르면 "보유 수량 : N" 자리에 고른 보상 이름을 표시한다.
 
 ## 미스터리 카드 합성 (MysteryCard_All)
 
@@ -215,3 +217,9 @@
 - 일부만 바꾼 것: Label_Tip은 이 창의 원본 행 ND_CARDMIX\LABEL_TIP "왼쪽 카드를 선택해 주세요."를 쓰되, 여기서는 목록이 오른쪽에 있어 "오른쪽"으로 적는다. 전의 긴 문장은 옆 글과 겹쳤다. 유일을 고르면 숨긴다.
 - 원래 원본 꼴인 것: "고급 ~ 희귀 1장 획득 가능!"(LABEL_TIP02), "고급 카드 3장 추가"(NODE_CONDITION\LABEL_DUMMY).
 - 남긴 자체 문장: 확정 합성 안내(원본 BuffCardRuleFixedMergeView의 덱 1 · 2 행은 IsUse가 거짓이고 덱 98 행은 없다. 이를 알리는 원본 문장은 찾지 못했다), 보상 자료가 없을 때의 ? 도움말 두 문장, 확률 장면이나 후보 자료가 없을 때의 성공률 문장.
+
+## 카드 뽑기 결과의 자동 사용 (BM_Gacha Nd_Option)
+
+- 원본 노드와 글: Nd_Auto(자동 사용), Nd_Auto_Option(영웅 등급 이상 획득 시 중지), Btn_Auto, Btn_Auto_Stop. 도움말 `HelpPopup_BMShop_Option`은 잔여 소지 수량이 0이 될 때까지 사용, 중지 버튼, 영웅 등급 이상 카드에서 종료, 뽑기팩 사용을 끝내면 체크 해제를 적는다. 네 규칙을 그대로 따른다.
+- 한 팩씩 쓰는 일은 재사용 단추와 같은 처리(`_retry`)라 소모, 추첨, 저장은 그대로다.
+- TWILIGHT 근사: 체크하면 재사용 단추 자리가 자동 사용 단추가 되고 누르면 시작한다. 카드를 연 뒤 다음 팩까지의 쉬는 시간(약 1초)도 근사다.

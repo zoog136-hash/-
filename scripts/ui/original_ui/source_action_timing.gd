@@ -13,7 +13,7 @@ const WINDOWS := [
 	"item_book", "mastery", "memory", "monsterbook", "mystery_card", "oman_tower",
 	"option_awakening", "option", "orim_skill", "pass", "post", "production",
 	"pvp_book", "quest", "quick_change", "quick_summon", "refine", "reward_select",
-	"schedule", "shop", "skill_card", "skill", "stat_detail", "stat",
+	"schedule", "shop", "siege", "skill_card", "skill", "stat_detail", "stat",
 	"storage", "store", "symbol", "teleport", "title", "totem",
 	"trade", "trial_dungeon",
 ]

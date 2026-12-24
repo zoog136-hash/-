@@ -12,11 +12,11 @@ var checks: int = 0
 var failures: Array[String] = []
 var source: Dictionary = {"ID":NPC,"Sprite":88,"DescId":7,"TestNPC":false,"Category":1,
 	"HP":999,"MP":7,"AC":-8,"MR":41,"Exp":5,"Str":3,"Dex":4,"Con":5,"Wis":6,"Cha":7,"Int":8,
-	"FireResistance":8,"WaterResistance":11,"EarthResistance":13,"AirResistance":17}
+	"FireResistance":80000,"WaterResistance":110000,"EarthResistance":130000,"AirResistance":170000}
 var attacks: Array[Dictionary] = []
-var special: Array[Dictionary] = [{"ID":3,"NpcClassID":NPC,"SpecialResistanceTypeID":1,"Value":26},
-	{"ID":4,"NpcClassID":NPC,"SpecialResistanceTypeID":2,"Value":27},
-	{"ID":5,"NpcClassID":NPC,"SpecialResistanceTypeID":2,"Value":29}]
+var special: Array[Dictionary] = [{"ID":3,"NpcClassID":NPC,"SpecialResistanceTypeID":1,"Value":260000},
+	{"ID":4,"NpcClassID":NPC,"SpecialResistanceTypeID":2,"Value":270000},
+	{"ID":5,"NpcClassID":NPC,"SpecialResistanceTypeID":2,"Value":290000}]
 
 func _initialize() -> void:
 	_run.call_deferred()

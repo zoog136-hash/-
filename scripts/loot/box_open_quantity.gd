@@ -35,7 +35,8 @@ static func prompt(world: Node, offer: Dictionary) -> Dictionary:
 
 # The viewer may have gone away before the preceding choice window exits.
 # Do not retain a live dialog, or allow a second delivery from the same callback.
-static func ask(world: Node, offer: Dictionary, apply: Callable) -> Dictionary:
+## `picked` > 0: the original 선택 보상 window already took the count.
+static func ask(world: Node, offer: Dictionary, apply: Callable, picked: int=0) -> Dictionary:
 	var controller: Variant=world.hud.get("original_main_ui_controller")
 	var state: Dictionary={"done":false}
 	var accept: Callable=func(count: int) -> void:
@@ -43,6 +44,9 @@ static func ask(world: Node, offer: Dictionary, apply: Callable) -> Dictionary:
 		state.done=true
 		if count<1 or count>int(offer.maximum) or world.base_save_path()!=offer.save:return
 		apply.call(count)
+	if picked>0:
+		accept.call(picked)
+		return {"handled":true,"silent":true}
 	if is_instance_valid(controller) and controller.has_method("try_open_quantity") and controller.try_open_quantity(offer.maximum,accept).get("handled",false):
 		return {"handled":true,"silent":true}
 	return {"handled":true,"ok":false,"reason":"원본 수량 입력 창을 열 수 없습니다 · 상자 보존"}
@@ -259,7 +263,7 @@ static func _roll_batch(world: Node,uid: String,owned: Dictionary,record: Dictio
 	if not selected.get("ok",false):return _failure("원본 전체 보상 풀·선택 계약 불일치")
 	return _commit(world,uid,owned,record,spec,selected.rewards,candidate_rng,origin,openings)
 
-static func prompt_selected(owner: WeakRef, pending: Dictionary, selection: int) -> void:
+static func prompt_selected(owner: WeakRef, pending: Dictionary, selection: int, picked: int=0) -> void:
 	var world: Node=owner.get_ref()
 	if not is_instance_valid(world) or not world.is_inside_tree():return
 	var offer: Dictionary=pending.quantity_offer
@@ -274,7 +278,7 @@ static func prompt_selected(owner: WeakRef, pending: Dictionary, selection: int)
 		prior.fill(selection)
 		var result: Dictionary=world.consumable_service.claim_owned_original_selection(pending.original_item,pending.ownership_request,selection,prior)
 		world.hud.show_message(str(result.get("message",result.get("reason","선택 상자 보존"))))
-	var response:=ask(world,offer,accept)
+	var response:=ask(world,offer,accept,picked)
 	if not response.get("silent",false):world.hud.show_message(response.reason)
 
 # Use a fresh single-box ownership/eligibility quote to validate every pick
