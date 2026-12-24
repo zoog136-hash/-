@@ -18,6 +18,7 @@ const RELIC_SOURCE_INPUT = preload("res://scripts/resources/current523_relic_spe
 const SPELL_MOVE = preload("res://scripts/skills/spell_move523.gd")
 const ELVEN_GRAVITY = preload("res://scripts/skills/elven_gravity523.gd")
 const CLAN_BOOK = preload("res://scripts/skills/clan_book_spells523.gd")
+const CLASS_EXTRAS = preload("res://scripts/skills/class_extra_rows523.gd")
 # Exact ordered node lists from build_player_skills523.py. No composition-node
 # traversal or unreviewed recursive expansion is performed by the reader.
 const REVIEWED_EXECUTION_GRAPHS := {
@@ -1056,6 +1057,7 @@ func source_approx_active(id: String, job: String) -> Dictionary:
 	if not profile.costs.is_empty(): return {"reason":"대상별 비용 행"}
 	var spec: Dictionary = _active_cast(profile.row)
 	if spec.has("reason"): return {"reason":str(spec.reason)}
+	spec["child"] = CLASS_EXTRAS.with_weapon_hit(id, spec.child)
 	var native_class := int(bindings.class_ids.get(job, -1))
 	var minimum := -1
 	var required_card := 0
@@ -1402,6 +1404,8 @@ func replace_cast(record: Dictionary, spell_id: int, swap: Dictionary, job: Stri
 		if mode == "convert" and _spell_value(spell_id, "MPRestoration") > 0: record["mana"] = _spell_value(spell_id, "MPRestoration")
 		_replace_range(record, row, false)
 		return false
+	# The skill's own spell with a replaced one inside it keeps its weapon hit.
+	if int(CLASS_EXTRAS.entry(str(record.get("id",""))).get("weapon_hit",{}).get("spell",0)) == spell_id: spec["child"] = CLASS_EXTRAS.with_weapon_hit(str(record.id), spec.child)
 	var child: Dictionary = spec.child
 	if mode == "heal" and _replace_heal(record, child): return true
 	if mode in ["counter","turn_undead","convert","teleport","summon","detect","taunt","cleanse"] or (mode in ["buff","stealth"] and str(child.effect) in ["damage","debuff","dispel","dash"]):
@@ -1570,6 +1574,7 @@ func _open_approx_active(record: Dictionary, spec: Dictionary) -> void:
 			"dash": parts.append("대상에게 이동")
 		cursor = cursor.get("next",{})
 	var summary := "액티브 · 원본 523 수치 + TWILIGHT 근사 · " + " → ".join(parts)
+	summary = CLASS_EXTRAS.described(str(record.get("id","")), summary)
 	if bool(spec.pvp_only_to_npc): summary += " · 원본 PC 전용 대상 → 몬스터에 적용(사용자 결정 2026-11-16)"
 	var runtime: Dictionary = {"runtime_blocked":false,"activation":"active","mp":int(spec.mp),"hp":int(spec.hp),"items":spec.get("items",{}).duplicate(),"cooldown":float(spec.cooldown),
 		"minimum_level":int(spec.get("minimum_level",0)),"local_kind":"source_approx523_active","desc":summary,"range":float(spec.range)}
