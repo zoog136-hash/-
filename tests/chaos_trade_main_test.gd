@@ -18,7 +18,7 @@ func _acknowledge(accept: bool) -> bool:
 	var dialog: Control=hud.get_node_or_null("Root/TwilightConfirmation")
 	if not check(is_instance_valid(dialog),"source review"):return false
 	var pages: String=" ".join(dialog._pages)
-	check("TWILIGHT" in pages and "100000" in pages and "2%" in pages and "소모" in pages,"local score, exact fee, odds and loss")
+	check(dialog._pages.size()==1 and pages=="연금을 진행하시겠습니까?\n주의! 연금 시작 시 모든 재료 아이템이 사라집니다.","the client's question on one page: "+pages)
 	if not accept:return await tap(dialog.cancel_button,"cancel")
 	for i: int in range(dialog._pages.size()):
 		if not await tap(dialog.confirm_button,"accept page"):return false
@@ -108,7 +108,7 @@ func exercise() -> void:
 	await press("_inspect",ids[0])
 	var quote: Dictionary=catalog._quote
 	check(quote.ok and quote.alchemy.score==21 and quote.gold_cost==100000 and quote.pool.size()==134,"initial pool and price")
-	check("100000" in str(catalog.scene.source_nodes[6528].get_meta("source_text").source_lines),"source price label")
+	check("100,000" in str(catalog.scene.source_nodes[6528].get_meta("source_text").source_lines),"source price label")
 	if not await press("_odds"):return
 	var seen: Dictionary={}
 	for page: int in range(10):
