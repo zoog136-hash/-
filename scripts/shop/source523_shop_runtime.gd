@@ -49,7 +49,9 @@ var catalog:
 			_catalog = source if source.available() else null
 		return _catalog
 	set(value):
-		if not is_same(_catalog,value): _buy_rows.clear()
+		if not is_same(_catalog,value):
+			_buy_rows.clear()
+			_server_allowed.clear()
 		_catalog = value
 		_catalog_released = false
 var state: Dictionary = fresh_state()
@@ -630,6 +632,20 @@ func effective_server_context() -> Dictionary:
 	var current: Dictionary = SERVER_PROFILE.profile(world)
 	return {"region":str(current.ServiceRegionCode),"world_no":int(current.WorldNo),"origin":"twilight_offline_server_profile"}
 
+## Whether ServerLimit set `id` names this server. The catalog's packed rows
+## never change while its table is loaded, so each set is read once per server:
+## opening the market asked for 576 offers and unpacked 102,660 rows of a few
+## sets. Another catalog clears them; a caller's own rows (not packed) are read
+## every time.
+var _server_allowed: Dictionary = {}
+func _server_set_allows(id: int, region: String, world_no: int) -> bool:
+	var links: Variant = catalog.get("_links")
+	var packed: bool = links is Dictionary and links.get("ServerLimit") is Dictionary and links.ServerLimit.get(str(id), []) is PackedInt32Array
+	if not packed: return SERVER_PROFILE.rows_allow(catalog._related("ServerLimit", id), region, world_no)
+	var key: String = "%d|%s|%d" % [id, region, world_no]
+	if not _server_allowed.has(key): _server_allowed[key] = SERVER_PROFILE.rows_allow(catalog._related("ServerLimit", id), region, world_no)
+	return _server_allowed[key]
+
 func _server(sets: Array) -> Dictionary:
 	if sets.is_empty(): return {"ok":true}
 	var context: Dictionary = effective_server_context()
@@ -637,7 +653,7 @@ func _server(sets: Array) -> Dictionary:
 		# ServerLimitSetID 0 names no server set (no ServerLimit rows): unlimited,
 		# as CumulativePurchase's 0 already reads (11 BM offers were refused).
 		if int(set) == 0: continue
-		if not SERVER_PROFILE.rows_allow(catalog._related("ServerLimit", int(set)), str(context.region), int(context.world_no)): return fail("서버 조건 미충족 또는 미해석 서버세트")
+		if not _server_set_allows(int(set), str(context.region), int(context.world_no)): return fail("서버 조건 미충족 또는 미해석 서버세트")
 	return {"ok":true}
 
 func _period(unit: int, at: int, reset: int, offset: Variant = null) -> String:

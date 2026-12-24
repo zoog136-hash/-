@@ -461,6 +461,18 @@ class MakeAddonPackTest(PackCase):
             rows = json.loads(archive.read("source523/source523_addon.json"))["members"]
         self.assertIn(["cooked/v2/actors/npc_9.twca", len(body), sha(body)], rows)
 
+    def test_cooked_actor_the_base_has(self):
+        _, parts = self.base()
+        with zipfile.ZipFile(self.fx.cooked[0]) as archive:
+            held = archive.read("source523/cooked/v2/actors/b1.twca")
+        fresh = {"cooked/v2/actors/npc_9.twca": b"N" * 90}
+        self.assertEqual(addon.main(self.addon_args("same", parts, *self.cook({"cooked/v2/actors/b1.twca": held, **fresh}, "c-same"))), 0)
+        out = json.loads((self.tmp / "same" / "addon_pack_report.json").read_text())
+        self.assertEqual((out["cooked"], out["cooked_same_as_base"], out["members"]), (["cooked/v2/actors/npc_9.twca"], ["cooked/v2/actors/b1.twca"], 1))
+        other = held[:-1] + b"?"
+        self.assertEqual(addon.main(self.addon_args("other", parts, *self.cook({"cooked/v2/actors/b1.twca": other, **fresh}, "c-other"))), 1)
+        self.assertEqual(addon.main(self.addon_args("only", parts, *self.cook({"cooked/v2/actors/b1.twca": held}, "c-only"))), 1)
+
     def test_refused_cooks(self):
         _, parts = self.base()
         fresh = {"cooked/v2/actors/npc_9.twca": b"N" * 90}

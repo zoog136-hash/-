@@ -100,6 +100,7 @@ func _host() -> Dictionary:
 
 func _run() -> void:
 	check(WINDOW.grade_text(4)=="영 웅" and WINDOW.percent_text(66.7)=="66.7%" and WINDOW.percent_text(1.0)=="1%","grade and percent texts")
+	check(WINDOW.exp_text(100.0)=="100%" and WINDOW.exp_text(12.5)=="12.5000%","a full gauge fits its place")
 	var host: Dictionary=_host()
 	var world: FakeWorld=host.world
 	var window=WINDOW.new()
