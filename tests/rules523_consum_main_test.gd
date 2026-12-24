@@ -42,6 +42,9 @@ func run() -> void:
 			world.field_population.set_process(false)
 			world.background_transactions_enabled = false
 			world._clear_monsters()
+			# The character is bare: the monsters of an area it arrives in, with
+			# their original attacks, would kill it before an item is used.
+			world.max_hp = 1000000
 			world.level = 95
 			world.hp = 500
 			pack_ran = true
@@ -100,6 +103,9 @@ func use_buff(id: int, seconds: float, owned: bool = false) -> Dictionary:
 	var buff: Dictionary = buff_of(id)
 	check(held(id) == before - 1 and is_equal_approx(float(buff.get("duration", 0)), seconds), "#%d runs %ss and is paid once: %d -> %d, %s, %s" % [id, seconds, before, held(id), buff.get("duration"), text])
 	return buff
+
+## A dead character refuses every later use without a word: say so here.
+func alive(place: String) -> void: check(world.hp > 0 and not world.death_recovery.blocked(), "the character is alive: " + place)
 
 ## The saved field as a save file gives it back.
 func reload_item_state() -> void:
@@ -472,6 +478,9 @@ func go(land: int, bounds: Array) -> bool:
 	var moved: Dictionary = await world.content523_enter_land_loading(land, bounds, world.MAP523_ARRIVAL_WAIVE + world.CURRENT523_ADEN_PLAY.WALK_IN_WAIVE + ["CompetitionDungeonLand", "PccheckLog"], {"gold":world.gold})
 	for i: int in 5: await process_frame
 	world._clear_monsters()
+	world.patch523_npc_spells.clear()
+	world.player.clear_status_effects()
+	alive("Land %d" % land)
 	return check(moved.ok and land_now() == land, "entered Land %d: %s" % [land, moved.reason])
 
 func land_now() -> int: return int(world.orim_current_land().get("land_id", -1))
