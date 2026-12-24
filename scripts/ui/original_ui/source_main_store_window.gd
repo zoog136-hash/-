@@ -387,12 +387,17 @@ func _load_bag_rows(world: Node) -> void:
 	# A buyer lists exactly what it buys: every shown item sells.
 	if sells():
 		var asked: int=HITCH.now()
-		eligible=eligible.filter(func(row: Dictionary) -> bool:return Sellable.listed(world,row,_diamonds,_sellable))
+		# The answer resolves every row's name: look the unknown ones up together.
+		_prime_rows(world,eligible,0,eligible.size(),true)
+		eligible=eligible.filter(func(row: Dictionary) -> bool:return _buys(world,row))
 		HITCH.detail("store.sellable",asked)
 		if eligible.is_empty():_note_nothing_to_sell()
-	if _tab!="all":_prime_rows(world,eligible,0,eligible.size(),true)
+	elif _tab!="all":_prime_rows(world,eligible,0,eligible.size(),true)
 	_bag_rows=Storage.filter(eligible,_tab,classify)
 	_bag_revision=world.ownership_revision
+
+func _buys(world: Node, row: Dictionary) -> bool:
+	return Sellable.listed(world,row,_diamonds,_sellable)
 
 ## UIErrorTextData_Korean 5201; the original grid has no empty-list text.
 func _note_nothing_to_sell() -> void:
