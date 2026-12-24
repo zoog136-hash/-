@@ -89,6 +89,9 @@
    "args": ["--runtime"],
    "reason": "The original-table and actual Main part runs only with --runtime; without it the check reports SKIPPED."
   },
+  "missing_original_skills_main_test": {
+   "reason": "없던 원본 스킬 3개(아머 피어싱·크리티컬 크래쉬·익스플로전)의 습득·발동·이펙트를 원본 행과 실제 Main에서 확인"
+  },
   "item_use523_buffs_test": {
    "args": ["--runtime"],
    "reason": "The original-table and actual Main part runs only with --runtime; without it the check reports SKIPPED."
