@@ -123,6 +123,7 @@ const NO_OWNER: Dictionary = {
 const RETURNED: Dictionary = {
 	320802:true, # 빛나는 장비 강화 주문서 (user decision 2026-12-20)
 	184652:true, # 숙련 옵션 변경 티켓 (2026-12-23)
+	197541:true, # 수호석 상자 (특수던전), a box again (2026-12-23); no offer sells it
 }
 
 ## Substitute grant (user decision 2026-12-08 "다이아는 유지"): a box row of a

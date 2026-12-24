@@ -286,6 +286,25 @@ func _run() -> void:
 		var quote: Dictionary = DELETE.quote(w, unit)
 		evidence["delete_quote"] = {"unit":unit, "quote":quote}
 		ck(not unit.is_empty() and quote.get("ok", false), "the migrated stack is deletable: %s" % str(evidence.delete_quote))
+	# 4a. A held 수호석 상자 (특수던전) #197541 (a box again 2026-12-23, sold by
+	# no offer) still has its record, loads and opens into the 수호석 wallet.
+	var stone_box: Dictionary = {}
+	for record: Variant in w.catalog_db.get("아이템", []):
+		if record is Dictionary and str(record.get("sourceId", "")) == "cash523:197541": stone_box = record; break
+	if ck(not stone_box.is_empty(), "the old record cash523:197541 stays registered"):
+		var stones: int = int(w.inventory.get("수호석", 0))
+		w.inventory[str(stone_box.name)] = 1
+		ck(w._save_game(true) == OK, "an old save holding cash523:197541 commits")
+		w.inventory.erase(str(stone_box.name))
+		w._load_game(true)
+		w.field_population.set_process(false); w.player.set_physics_process(false)
+		var box_key: String = ""
+		for key: String in w.inventory:
+			if CASH.definition_id_of(w, key) == 197541: box_key = key
+		if ck(not box_key.is_empty(), "the held box is still in the bag after a load"):
+			await w._activate_inventory_input(box_key)
+			for frame: int in 3: await process_frame
+			ck(not w.inventory.has(box_key) and int(w.inventory.get("수호석", 0)) == stones + 1, "it opens into the 수호석 wallet: %d -> %d %s" % [stones, int(w.inventory.get("수호석", 0)), w.hud.message_label.text])
 	# 4b. The same for 숙련 옵션 변경 티켓 #184652 (back 2026-12-23): the load
 	# makes a held plain stack the tickets the mastery screen counts.
 	var plain: Dictionary = {}
