@@ -1184,6 +1184,7 @@ CHECKS = [
     ('reference_sp2_native_build_test', []),
     ('inventory_maintenance_no_route_test', []),
     ('schedule_return_test', []),
+    ('rules523_auto_main_test', []),
     ('schedule_time_limit_test', []),
     ('schedule_option_tab_test', []),
     ('schedule_option_tab_main_test', []),
@@ -1716,6 +1717,7 @@ ISOLATED_CHECKS = frozenset({
     'auto_hunt_obstacle_stall_main_test',
     'craft_button_reason_main_test',
     'critical_effect_undrawn_notice_test',
+    'rules523_auto_main_test',
     'character_equipped_tap_detail_main_test',
     # Saves and reloads on the actual Main.
     'alignment_hud_main_test',
@@ -3876,6 +3878,7 @@ def main():
                       'kept_diamond_conversion_accounts_main_test':'KEPT_DIAMOND_ACCOUNTS_RESULT',
                       'inventory_maintenance_no_route_test':'INVENTORY_MAINTENANCE_NO_ROUTE_RESULT',
                       'schedule_return_test':'SCHEDULE_RETURN_RESULT',
+                      'rules523_auto_main_test':'RULES523_AUTO_RESULT',
                       'schedule_time_limit_test':'SCHEDULE_TIME_LIMIT_RESULT',
                       'schedule_option_tab_test':'SCHEDULE_OPTION_TAB_RESULT',
                       'schedule_option_tab_main_test':'SCHEDULE_OPTION_TAB_MAIN_RESULT',
