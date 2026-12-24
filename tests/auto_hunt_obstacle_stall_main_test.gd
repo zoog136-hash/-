@@ -473,7 +473,7 @@ func watch_choice() -> bool:
 var hunted_ids: Dictionary[int, bool] = {}
 
 ## What a monster's original spell forbids the player now ("" = nothing). Such a
-## player cannot act (a basilisk's stone lasts up to 7 s), so that time is not
+## player cannot act (BuffClass 11131 of the field boss NpcClass 407: 3 to 8 s), so that time is not
 ## AUTO standing beside an obstacle: it restarts the stall clock, and the report
 ## says how many frames and which BuffClass it was.
 var restrained: Dictionary = {}
