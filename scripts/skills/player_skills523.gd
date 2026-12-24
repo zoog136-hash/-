@@ -1118,7 +1118,9 @@ func source_active_passive(id: String, job: String) -> Dictionary:
 		# basic_passives.beside: the public profile still runs the parts of this
 		# passive that have no reader; its original stat rows count with it.
 		var entry: Dictionary = approx_rules().get("basic_passives",{}).get("beside",{}).get(id,{})
+		_lenient_children = true
 		var own: Dictionary = source_approx_passive(id, job, {}, 0, id, true) if bool(entry.get("rows",not entry.is_empty())) else {"reason":""}
+		_lenient_children = false
 		if own.has("reason") or own.rows.is_empty(): return {}
 		own.invokes = []
 		own["drop"] = entry.get("drop",[])

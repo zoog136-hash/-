@@ -33,6 +33,7 @@ func run(test) -> void:
 	var chosen: Dictionary = t.world.spell_group_conversion.state.duplicate(true)
 	passive_rows()
 	receivers()
+	ranges()
 	stat_limit()
 	groups()
 	cast_buffs()
@@ -95,14 +96,6 @@ func receivers() -> void:
 	t.current_job = "암흑기사"
 	t.arrange(["다크 나이트", "다크 나이트(어벤져)"], "양손검")
 	near(world._damage_reduction_ignore_percent("melee"), value(67551, "IgnoreDamageReductionPercent") / 10000.0, "percent reduction ignore")
-	for case: Array in [["기사","소드 마스터리","양손검",55561,7],["요정","소울 오브 프레임","한손검",246,1],["마검사","룬 마스터리","마검",79622,102],["신성검사","인카네이션","한손검",93424,1]]:
-		t.current_job = case[0]
-		school("버닝 웨폰")
-		t.arrange([case[1]], case[2])
-		near(world._current_attack_range_cells(), value(case[3], "ChangeWeaponAttackRange", case[4]), case[1] + " attack range")
-	t.current_job = "기사"
-	t.arrange(["소드 마스터리"], "한손검")
-	t.check(world._current_attack_range_cells() == 1, "소드 마스터리 lengthens the two-handed sword only")
 	# Damage that depends on the target.
 	t.current_job = "기사"
 	t.arrange(["마이티 어택"], "한손검")
@@ -153,6 +146,34 @@ func receivers() -> void:
 	t.arrange(["보이드 필드", "보이드 필드(어벤져)"], "한손검")
 	foe = t.spawn(Vector2(world.tile_size, 0))
 	t.success_rate("void evasion", value(90914, "VoidFieldEvasion", 1) / 1000000.0, 2000, func() -> bool: return t.skills.incoming_damage(foe, "melee", 100) == 0)
+
+## The cells a row states, with its own weapon; every other weapon keeps its own.
+func ranges() -> void:
+	var world: Node = t.world
+	var weapons: Dictionary = {1:"한손검", 2:"도끼", 3:"활", 4:"창", 5:"지팡이", 6:"단검", 7:"양손검", 8:"이도류", 9:"크로우", 11:"체인소드", 84:"사이드", 102:"마검"}
+	var plain: Dictionary = {}
+	t.current_job = "기사"
+	t.arrange([], "한손검")
+	for id: int in weapons:
+		hold(weapons[id])
+		plain[id] = world._current_attack_range_cells()
+	for case: Array in [["기사", ["소드 마스터리"], 55561], ["다크엘프", ["어쌔신"], 68501], ["요정", ["소울 오브 프레임"], 246], ["요정", ["소울 오브 프레임", "피닉스"], 95102],
+		["투사", ["체인소드 마스터리"], 97282], ["투사", ["체인소드 마스터리", "체인소드 마스터리 (임팩트)"], 97022],
+		["마검사", ["룬 마스터리"], 79622], ["마검사", ["룬 마스터리", "룬 마스터리(에이스)"], 79632], ["마검사", ["룬 마스터리", "룬 마스터리(에이스)", "룬 마스터리(레전드)"], 79642],
+		["신성검사", ["세인트 블로우", "세인트 블로우(디바인)"], 93414], ["신성검사", ["세인트 블로우", "세인트 블로우(디바인)", "인카네이션"], 93424],
+		["암흑기사", ["다크 블레이드", "다크 블레이드(어벤져)"], 54752], ["암흑기사", ["다크 블레이드", "다크 블레이드(어벤져)", "디멘션 블레이드"], 91244], ["뇌신", ["우라칸"], 84823]]:
+		t.current_job = case[0]
+		if case[0] == "요정": school("버닝 웨폰")
+		t.arrange(case[1], "창" if case[1] == ["우라칸"] else "한손검")
+		if case[1] == ["우라칸"]: t.check(t.cast("우라칸") and world.active_skill_buffs.has("우라칸"), "우라칸 is on")
+		var stated: int = 0
+		for id: int in weapons:
+			hold(weapons[id])
+			var cells: int = int(value(case[2], "ChangeWeaponAttackRange", id))
+			stated += int(cells > 0)
+			var got: int = world._current_attack_range_cells()
+			t.check(got == (cells if cells > 0 else plain[id]), "%s with %s: %d cells, row %d, weapon %d" % [case[1][-1], weapons[id], got, cells, plain[id]])
+		t.check(stated > 0, "%d states a range" % case[2])
 
 ## The original stat page without its scene: values, buttons, stage, decide.
 class StatPage extends "res://scripts/ui/original_ui/source_main_stat_window.gd":

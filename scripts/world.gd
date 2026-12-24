@@ -15441,18 +15441,19 @@ func _current_attack_range_cells() -> int:
 			reach = int(original_skills.stat("referenceReach") / 30.0)
 	# ChangeWeaponAttackRange (어쌔신 크로우·이도류 2칸, 소드 마스터리 양손검 2칸)
 	# and AttackRange (버서커스 5칸) state the new range; Add… is on top.
-	var changed: int = 1
-	if original_skills != null:
-		if not original_skills.hit_stats().is_empty():
-			changed = maxi(1, original_skills.weapon_range.x)
-			bonus += original_skills.weapon_range.y
+	var changed: int = 0
+	if original_skills != null and not original_skills.hit_stats().is_empty():
+		changed = original_skills.weapon_range.x
+		bonus += original_skills.weapon_range.y
 	var native: Dictionary = preload("res://scripts/loot/patch523_ammo.gd").weapon_type(weapon)
-	# The estimated reach (referenceReach) stands in for that new range: the
-	# longer of the two, never their sum.
-	if not native.is_empty(): return maxi(changed,int(native.get("AttackRange",1)) + reach) + bonus
-	if weapon.has("attackRangeCells"):
-		return maxi(changed, int(weapon.get("attackRangeCells", 1)) + reach) + bonus
-	return maxi(changed, _weapon_range_cells_from_type(_current_weapon_type()) + reach) + bonus
+	var cells: int
+	if not native.is_empty(): cells = int(native.get("AttackRange",1))
+	elif weapon.has("attackRangeCells"): cells = int(weapon.get("attackRangeCells", 1))
+	else: cells = _weapon_range_cells_from_type(_current_weapon_type())
+	# The estimated reach (발키리, 다크 블레이드) stands in for that new range:
+	# the longer of the two, never their sum.
+	cells = maxi(changed, cells + reach) if reach > 0 or changed <= 0 else changed
+	return cells + bonus
 
 func _weapon_cell_distance(target: TwilightMonster) -> int:
 	if target == null:

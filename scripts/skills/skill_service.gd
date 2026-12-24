@@ -331,7 +331,7 @@ func hit_stats() -> Dictionary:
 func _add_hit_stats(stats: Dictionary) -> void:
 	for key: String in stats:
 		if key in HIT_STATS or HIT_STAT_FAMILIES.any(func(family: String) -> bool: return key.begins_with(family)):
-			_hit_stats[key] = float(_hit_stats.get(key, 0.0)) + float(stats[key])
+			_hit_stats[key] = Catalog.joined(key, float(_hit_stats.get(key, 0.0)), float(stats[key]))
 
 func hit_stat(key: String) -> float: return float(hit_stats().get(key, 0.0))
 

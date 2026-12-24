@@ -174,9 +174,7 @@ func configure(owner: Node) -> void:
 			if not relations.has(str(record.id)):relations[str(record.id)]={}
 			relations[str(record.id)]["requires_skill"]=required.duplicate()
 		REFERENCE_PROFILES523.install(record, public_profiles.get(str(record.id), {}), self)
-		for stat_name: String in record.get("source_active_passive523",{}).get("drop",[]):
-			record.get("stats",{}).erase(stat_name)
-			relations.get(str(record.id),{}).get("patch",{}).get("stats",{}).erase(stat_name)
+		drop_replaced_stats(record)
 		# Original 523 only (user rule 2026-12-08): a skill row bound to no
 		# original SpellClass row never runs, whatever profile unblocked it.
 		if not original_spell_bound(record):
@@ -846,7 +844,7 @@ func _ensure_stat_index() -> void:
 			_passive_detail_entries[str(chosen.id)]={"stats":shown,"conditions":{},"aura":0}
 		for key: String in chosen.stats:
 			if key=="moveSpeedPct":static_speed=maxf(static_speed,1.0+float(chosen.stats[key])/100.0)
-			else:static_stat_totals[key]=float(static_stat_totals.get(key,0.0))+float(chosen.stats[key])
+			else:static_stat_totals[key]=joined(key,float(static_stat_totals.get(key,0.0)),float(chosen.stats[key]))
 		for invoke: Dictionary in chosen.invokes:
 			var copy: Dictionary=invoke.duplicate(true)
 			copy["skill_id"]=str(chosen.id)
@@ -855,6 +853,18 @@ func _ensure_stat_index() -> void:
 	for id: String in amplifiers:
 		var group: Dictionary=source523.buff_group_of(id)
 		if not group.is_empty() and approx_groups.has("group:%d" % int(group.id)) and int(approx_groups["group:%d" % int(group.id)].rank[0])>int(group.priority):superseded[id]=true
+
+## An estimated number whose original row counts instead
+## (basic_passives.beside, drop) leaves the record and its upgrade patch.
+func drop_replaced_stats(record: Dictionary) -> void:
+	for stat_name: String in record.get("source_active_passive523",{}).get("drop",[]):
+		record.get("stats",{}).erase(stat_name)
+		relations.get(str(record.id),{}).get("patch",{}).get("stats",{}).erase(stat_name)
+
+## Two sources of one stat add up; ChangeWeaponAttackRange states the range
+## itself, so the longest counts (체인소드 마스터리 3 under (임팩트) 4).
+static func joined(key: String, held: float, more: float) -> float:
+	return maxf(held, more) if key.begins_with("weaponRange") and not key.begins_with("weaponRangeAdd") else held + more
 
 ## Each separate buff of a learned passive as one candidate: its own
 ## non-overlap BuffGroup keeps only the highest priority across all skills. A
