@@ -4,14 +4,16 @@ extends "res://scripts/orim523/orim523_actor_view.gd"
 ## hit (2) and breaks (8); its sprite has no walk or attack, so only the actions
 ## its own bank declares are asked for (core_roles_for), never a borrowed one,
 ## and a body drawn in one direction only keeps that direction.
-## The 근위병's falling file (Sprite/51-24.sp2) has two frames whose stored bounds
-## do not cover their samples, which the SP2 decoder rejects. That one action is
-## then left out (the guard simply disappears when beaten); every other action is
-## its own original one.
+## The 근위병 (17213) is sprite 148, whose body is sprite 51. The phone's game pack
+## holds 148 only standing (the town guard), and a cooked body with other actions
+## is refused there, so the fighting guard is asked for as 3136: the original
+## [경비병] sprite of the same body 51, with the same frames and times.
+const SAME_BODY: Dictionary = {148:3136}
 func configure_object(npc_id: int) -> bool:
 	selection_status = selection(npc_id)
 	if not selection_status.get("ok",false): return false
 	var selected: Dictionary = selection_status
+	selected["sprite_id"] = int(SAME_BODY.get(int(selected.sprite_id),selected.sprite_id))
 	var roles: Array = SELECTION.core_roles_for(int(selected.sprite_id),str(selected.manifest_path),str(selected.manifest_sha256))
 	selected["role_actions"] = roles[0]
 	selected["loop_policy"] = roles[1]
@@ -21,18 +23,7 @@ func configure_object(npc_id: int) -> bool:
 	selected["source_action_rows"] = rows
 	var candidate := PREVIEW.new()
 	candidate.cached_frames = true
-	var ready: bool = candidate._configure_selected_roles(selected,"idle")
-	if not ready and (selected.role_actions as Dictionary).has("death"):
-		selected["death_unavailable"] = str(candidate.reference_bank_status.get("error",""))
-		candidate.free()
-		candidate = PREVIEW.new()
-		candidate.cached_frames = true
-		for part: String in ["role_actions","loop_policy"]:
-			selected[part] = (selected[part] as Dictionary).duplicate()
-			selected[part].erase("death")
-		rows.erase("death")
-		ready = candidate._configure_selected_roles(selected,"idle")
-	if not ready:
+	if not candidate._configure_selected_roles(selected,"idle"):
 		selected["ok"] = false
 		selected["reason"] = candidate.reference_bank_status.get("error","siege_object_source_action_unavailable")
 		candidate.free()
