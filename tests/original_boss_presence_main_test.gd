@@ -129,7 +129,8 @@ func appears(slot: Dictionary) -> String:
 	population.boss_director.states.clear()
 	population.boss_director.state_for(str(field.data.map_id),slot.region).ready_at=0.0
 	slot.erase("patch523_spawn_hold")
-	var until: int=Time.get_ticks_msec()+20000
+	# The first read of a large body (53571: 46 MB) can take over 20 s here.
+	var until: int=Time.get_ticks_msec()+120000
 	while not is_instance_valid(slot.monster) and not slot.has("patch523_spawn_hold") and Time.get_ticks_msec()<until:
 		slot.remaining=0.0
 		population._spawn_slot(slot)

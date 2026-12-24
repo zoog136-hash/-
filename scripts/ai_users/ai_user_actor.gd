@@ -209,7 +209,12 @@ func overhead_body() -> Object:
 ## 설정 > 출력 > 플레이어 캐릭터 이름 출력. The label's own visibility follows
 ## distance (Monster._refresh_overhead_ui); the option fades it out instead.
 func set_name_card_shown(shown: bool) -> void:
-	if is_instance_valid(name_label): name_label.modulate.a = 1.0 if shown else 0.0
+	if is_instance_valid(name_label): name_label.modulate.a = 1.0 if shown or name_held else 0.0
+
+## An AI user's name follows its own option, not the distance.
+func set_name_held(held: bool) -> void:
+	name_held = held and not dead
+	set_name_card_shown(OPTION_PREFS.character_names())
 
 ## Never picked by automatic hunting/targeting (원본: 자동 사냥은 유저를 공격하지 않음).
 func permits_auto_selection() -> bool:
