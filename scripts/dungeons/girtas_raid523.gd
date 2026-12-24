@@ -14,7 +14,7 @@ const LAIR: int = 47232
 const CAMP: int = 190531
 ## [기르타스] 이계의 제단 입장 포탈 (EarthObjectClass).
 const PORTAL: int = 4272
-const ARRIVED: String = "다크엘프의 성지에 도착했습니다. 네 군왕을 쓰러뜨리면 이계의 제단으로 가는 포탈이 열립니다."
+const ARRIVED: String = "다크엘프의 성지에 도착했습니다. 군왕을 모두 쓰러뜨리면 이계의 제단으로 가는 포탈이 열립니다."
 const KINGS: Array[int] = [64762,64772,64782,64792]
 const GIRTAS: int = 64852
 const TRUE_GIRTAS: int = 64862
