@@ -164,7 +164,7 @@ func refresh_carried() -> void:
 		var effects: Dictionary = class_carry(id)
 		if effects.is_empty(): continue
 		carried_classes.append(id)
-		if _protection_counts(id): continue
+		if _protection_counts(id) or _grail_counts(id): continue
 		for field: String in effects: _carry_totals[field] = int(_carry_totals.get(field, 0)) + int(effects[field])
 
 ## True when protection523.effects() already gives this carried 가호's rows.
@@ -172,6 +172,12 @@ func _protection_counts(id: int) -> bool:
 	var owner: Variant = world.get("protection523")
 	if owner == null or owner.save_blocked or not owner.source.get("definitions",{}).has(str(id)): return false
 	return not owner.owned_key(id, world.inventory).is_empty()
+
+## True when unconfirmed523's grail owner already gives this 성배's rows, once
+## for every copy (CanOverlapPossession).
+func _grail_counts(id: int) -> bool:
+	var owner: Variant = world.get("unconfirmed523")
+	return owner != null and owner.has_method("counts_grail") and owner.counts_grail(id)
 
 ## The ItemClass ID of an original stack's plain bag key ("이름 · 원본#ID"), else 0.
 static func plain_key_id(key: String) -> int:
