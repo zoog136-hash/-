@@ -73,6 +73,33 @@ def directory_members(root: Path, prefix: str):
     return found
 
 
+def decoded_scenes(rows, sources):
+    """{output member: [source .csb member, its SHA-256]} -> decoded records.
+
+    For an original UI scene no installed manifest holds: the add-on carries
+    the record tools/ui/read_source_csb.py decodes from the published original,
+    the same record the UI packs keep per scene. It is made here because
+    decoded originals may not be written inside the checkout. A record with
+    anything the decoder does not know is refused.
+    """
+    sys.path.insert(0, str(game.REPO / "tools/ui"))
+    import read_source_csb as csb
+    members = []
+    for name, row in sorted(rows.items()):
+        game.require(game.safe_relative(name) and name.startswith("ui_icons/extra_scenes/") and name.endswith(".json"), f"decoded scene {name!r}")
+        game.require(isinstance(row, list) and len(row) == 2 and row[0] in sources, f"{name}: source not in --from-zip")
+        size, (kind, path, stored) = sources[row[0]]
+        game.require(kind == "zip" and size < 64 << 20, f"{name}: source")
+        with zipfile.ZipFile(path) as archive:
+            raw = archive.read(stored)
+        game.require(hashlib.sha256(raw).hexdigest() == row[1], f"{row[0]}: other bytes than the list names")
+        record = csb.Reader(raw).parse()
+        game.require(record["_decode_blockers"] == [], f"{row[0]}: {record['_decode_blockers'][:2]}")
+        data = json.dumps(record, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+        members.append(game.Member(name, "addon", len(data), ("bytes", data)))
+    return members
+
+
 def section_from_zip(spec: str):
     """SECTION=ROOT=ZIP: one section of a published add-on ZIP, moved under ROOT.
 
@@ -176,6 +203,7 @@ def build(args) -> dict:
         for name in sorted(set(names)):
             size, source = sources[name]
             members.append(game.Member(name, "addon", size, source))
+        members += decoded_scenes(wanted.get("decoded_scenes") or {}, sources)
     if args.cooked_zip:
         game.require(args.cooked_record and args.base_zip, "--cooked-zip needs --cooked-record and --base-zip")
         cooked_new, cooked_same = new_cooked_members(args.cooked_zip, args.cooked_record, args.base_zip, base)
@@ -261,7 +289,8 @@ def build(args) -> dict:
               "bytes": sum(m.size for m in members), "parts": written, "startup": startup,
               "sections": sorted(sections), "same_as_base": len(replaced),
               "cooked": sorted(m.name for m in members if m.name.startswith("cooked/")),
-              "cooked_same_as_base": cooked_same}
+              "cooked_same_as_base": cooked_same,
+              "decoded_scenes": {m.name: [m.size, m.sha256] for m in members if m.name.startswith("ui_icons/extra_scenes/")}}
     (out / "addon_pack_report.json").write_text(json.dumps(report, ensure_ascii=False, indent=1) + "\n")
     return report
 
@@ -271,7 +300,7 @@ def main(argv=None):
     parser.add_argument("--requires", help="base game pack id (64 hex)")
     parser.add_argument("--base-zip", type=Path, action="append", default=[], help="base game pack part (index is read)")
     parser.add_argument("--from-zip", type=Path, action="append", default=[], help="published ZIP to pick members from")
-    parser.add_argument("--members", type=Path, help="{\"members\": [...]} to pick from --from-zip")
+    parser.add_argument("--members", type=Path, help="{\"members\": [...], \"decoded_scenes\": {...}} to pick from --from-zip")
     parser.add_argument("--cooked-zip", type=Path, action="append", default=[],
                         help="part of a later cook-actors release whose new actors are added")
     parser.add_argument("--cooked-record", type=Path, help="that release's cooked_manifest.json")

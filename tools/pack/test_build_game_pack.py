@@ -473,6 +473,43 @@ class MakeAddonPackTest(PackCase):
         self.assertEqual(addon.main(self.addon_args("other", parts, *self.cook({"cooked/v2/actors/b1.twca": other, **fresh}, "c-other"))), 1)
         self.assertEqual(addon.main(self.addon_args("only", parts, *self.cook({"cooked/v2/actors/b1.twca": held}, "c-only"))), 1)
 
+    def test_decoded_scenes(self):
+        """A scene record is made from the named original only."""
+        import types
+        from unittest import mock
+        _, parts = self.base()
+        raw = b"scene bytes"
+        source = self.tmp / "scenes.zip"
+        name = "ui_icons/inputs/members/UI/X.csb"
+        index = {"schema": PART_SCHEMA, "pack_id": "9" * 64, "part": 1, "parts": 1, "members": [[name, len(raw)]]}
+        write_zip(source, {"source523/source523_part.json": json.dumps(index), "source523/" + name: raw})
+        blockers = []
+
+        class Reader:
+            def __init__(self, data):
+                self.data = data
+
+            def parse(self):
+                return {"_source_sha256": sha(self.data), "_decode_blockers": list(blockers)}
+
+        def run(label, out="ui_icons/extra_scenes/UI/X.json", digest=sha(raw)):
+            wanted = self.tmp / (label + ".json")
+            wanted.write_text(json.dumps({"members": [name], "decoded_scenes": {out: [name, digest]}}))
+            with mock.patch.dict(sys.modules, {"read_source_csb": types.SimpleNamespace(Reader=Reader)}):
+                return addon.main(self.addon_args(label, parts, "--members", str(wanted), "--from-zip", str(source)))
+
+        self.assertEqual(run("scene"), 0)
+        (zip_path,) = (self.tmp / "scene").glob("twilight523-addon-*.zip")
+        with zipfile.ZipFile(zip_path) as archive:
+            data = archive.read("source523/ui_icons/extra_scenes/UI/X.json")
+        self.assertEqual(json.loads(data)["_source_sha256"], sha(raw))
+        report = json.loads((self.tmp / "scene" / "addon_pack_report.json").read_text())
+        self.assertEqual(report["decoded_scenes"], {"ui_icons/extra_scenes/UI/X.json": [len(data), sha(data)]})
+        self.assertEqual(run("bytes", digest="c" * 64), 1)
+        self.assertEqual(run("place", out="ui/X.json"), 1)
+        blockers.append({"reason": "unknown"})
+        self.assertEqual(run("unknown"), 1)
+
     def test_refused_cooks(self):
         _, parts = self.base()
         fresh = {"cooked/v2/actors/npc_9.twca": b"N" * 90}
