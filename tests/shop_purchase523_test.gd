@@ -670,7 +670,7 @@ func npc_store(world: Node, ctl: Object) -> void:
 			window.close()
 			hud.call("_close_workspace")
 			return
-		check(window.bag_rows().is_empty() and window.line_stats.lookups==0,"purchase mode builds no bag rows")
+		check(await bag_ready(self,window) and window._tab=="all","the 전체 tab of the bag fills by itself")
 		for pair: Array in [[5156,"equip"],[1668,"etc"],[8648,"all"]]:
 			var sale: Node2D=window.order.scene.project_player([66288]).player
 			await tap(button_point(sale.source_nodes[pair[0]]))
@@ -1093,7 +1093,7 @@ func cart_case(world: Node,window: Object,goods: Array,path: String) -> void:
 			if not check(max_count>0 and window.order.pending.count==max_count and window.order.pending.target==829,"MAX 82.9 on a second cart"):return
 			await tap(button_point(window.order.scene.source_nodes[35228]))
 			check(window.last_purchase.get("ok",false) and world.gold==funds-3*int(goods[0].price)-max_count*int(goods[1].price) and world.inventory[second.name]==held+max_count and world.inventory[first.name]==int(stock.get(first.name,0))+6,"combined MAX settles against both displayed products")
-			check(window.line_stats.lookups==0 and window.bag_rows().is_empty(),"no sale rows after both successful checkouts")
+			check(window._tab=="all" and not window.sell_list.shown(),"the bag stays open beside the goods after both checkouts")
 			evidence["max_cart"]=[max_count,world.gold,world.inventory[first.name],world.inventory[second.name]]
 			var record:=FileAccess.open(path,FileAccess.WRITE)
 			record.store_string(JSON.stringify({"key":first.name,"count":world.inventory[first.name],"gold":world.gold,"second":second.name,"other_count":world.inventory[second.name],"revision":runtime.state.revision}))
@@ -1103,7 +1103,7 @@ func cart_case(world: Node,window: Object,goods: Array,path: String) -> void:
 		refusals[fault]=result.get("reason","")
 		if fault=="stack":check("스택" in str(refusals[fault]),"second stack itself blocks delivery")
 		if fault=="rule":check("판매행" in str(refusals[fault]),"second product eligibility rechecked")
-		check(window.line_stats.lookups==0 and window.bag_rows().is_empty(),"no sale rows "+fault)
+		check(window._tab=="all" and not window.sell_list.shown(),"the bag stays open beside the goods "+fault)
 		check(not result.get("ok",true) and world.inventory==before and world.gold==coins and runtime.export_state()==ledger and FileAccess.get_sha256(world.save_path())==digest,"no partial purchase "+fault+" "+str(result))
 		if fault=="write":
 			# The file is byte for byte the same (checked above): a refusal, not an

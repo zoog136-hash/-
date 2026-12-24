@@ -477,6 +477,10 @@ func _stage(filter_only: bool=false) -> Dictionary:
 	if _manual and order.tab!="all":
 		_goods=_catalog_rows.filter(func(row: Dictionary) -> bool:return bool(row.equipment)==(order.tab=="equip"))
 	phase=HITCH.detail_next("store.goods",phase)
+	# A merchant who only buys has nothing else to show: his bag at once.
+	if _loading and _npc_buyback and _catalog_rows.is_empty():
+		_loading=false
+		_tab="all"
 	_load_bag_rows(world)
 	phase=HITCH.detail_next("store.bag_rows",phase)
 	var spec: Dictionary={}
@@ -709,18 +713,20 @@ func _reveal() -> void:
 func _open_bag() -> void:
 	var world: Node=_bag_world.get_ref() if _bag_world!=null else null
 	if world==null or calculator.is_open():return
+	if not _tab.is_empty() and _line_cap==0:
+		_loading=false
+		return
 	if _tab.is_empty():
 		if sells():
-			if _opening.is_empty():_opening={"rows":rows_of(world.get("inventory"),world.get("item_instances"),world),"next":0}
+			if _opening.is_empty():
+				_opening={"rows":rows_of(world.get("inventory"),world.get("item_instances"),world),"next":0}
+				# All names in one look-up: a miss walks the whole catalog.
+				_prime_rows(world,_opening.rows,0,_opening.rows.size(),true)
 			var until: int=Time.get_ticks_usec()+OPEN_US
 			while int(_opening.next)<_opening.rows.size():
-				var first: int=_opening.next
-				_opening.next=mini(first+SET_SLOTS.size()*2,_opening.rows.size())
-				_prime_rows(world,_opening.rows,first,_opening.next,true)
-				for at: int in range(first,int(_opening.next)):
-					var row: Dictionary=_opening.rows[at]
-					var held: Dictionary=world.item_instances.get(str(row.instance_id),{})
-					if str(row.instance_id).is_empty() or not held.is_empty():_buys(world,row)
+				var row: Dictionary=_opening.rows[_opening.next]
+				_opening.next+=1
+				if str(row.instance_id).is_empty() or world.item_instances.has(str(row.instance_id)):_buys(world,row)
 				if Time.get_ticks_usec()>=until:return
 		_line_cap=OPEN_LINES
 		_tab="all"
@@ -1065,7 +1071,7 @@ func _bag_tapped(at: int = -1) -> Dictionary:
 ## --- Sale list (Store_Sell, 모두 팔기) ----------------------------------------
 
 func _sell_list_ready() -> bool:
-	return sells() and order.available(_pack)
+	return _pack!=null and sells() and order.available(_pack)
 
 ## A listed item leaves the list again at the second tap; a stack asks for the
 ## count first. Diamond sales and quest gear keep their own single sale.

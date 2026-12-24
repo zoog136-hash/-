@@ -244,7 +244,7 @@ func general_cart(w: Node, window: Object) -> void:
 	if not check(pick>=0,"visible ordinary stack with no prior stock"):return
 	var amount: int=q.goods[0].amount
 	for held: int in [0,amount]:
-		check(not window.goods()[pick].has("owned_count") and window.line_stats.lookups==0 and window.bag_rows().is_empty(),"no product count or sell grid")
+		check(not window.goods()[pick].has("owned_count") ,"no product count")
 		var funds: int=w.gold
 		await _tap(PURCHASE.button_point(window._list.content.get_child(pick).source_nodes[4444]))
 		if not check(window.calculator.is_open(),"product slot touch"):return
