@@ -108,6 +108,9 @@
    "args": ["--runtime"],
    "reason": "The original-table and actual Main part runs only with --runtime; without it the check reports SKIPPED."
   },
+  "missing_original_skills_main_test": {
+   "reason": "없던 원본 스킬 3개(아머 피어싱·크리티컬 크래쉬·익스플로전)의 습득·발동·이펙트를 원본 행과 실제 Main에서 확인"
+  },
   "item_use523_buffs_test": {
    "args": ["--runtime"],
    "reason": "The original-table and actual Main part runs only with --runtime; without it the check reports SKIPPED."
@@ -414,6 +417,10 @@
   "content_reward_items_usable_main_test": {
    "reason": "패스·출석·우편으로 받은 아이템이 원본 정의의 일반 묶음으로 들어와 원본 가방에서 터치로 사용되는지, 옛 보상 물품이 재접속 때 한 번만 바뀌는지 원본 팩으로 확인한다."
   },
+  "kent_castle_benefits_main_test": {
+   "args": ["--kent-benefits"],
+   "reason": "켄트 성주 혜택(전쟁 수입, 전리품 상점 3종, 공성 중 상점 제한, 내성 입장·저장·퇴장, 콜슨의 성 던전)을 원본 팩의 실제 Main에서 확인한다."
+  },
   "land_time_every_way_main_test": {
    "args": ["--land-time"],
    "reason": "특수 던전의 이용 시간이 하딘·아도니스·계단·스케줄로 들어가도 한 번만 줄고, 다 쓰면 어느 길로도 못 들어가는지 실제 Main에서 확인한다."
@@ -499,6 +506,9 @@
   },
   "quickslot_empty_tap_register_main_test": {
    "reason": "Require the original skill window and bag: a vacant quick slot takes the tapped skill or item only while its name shows, by touch on actual Main at 2000x897, and keeps it over a reload."
+  },
+  "missing_original_skills_touch_main_test": {
+   "reason": "없던 원본 스킬 3개의 책을 마법상인 창에서 눌러 사고 가방에서 눌러 배우는 과정을 실제 Main에서 확인"
   },
   "skill_drag_register_hitch_main_test": {
    "timeout": 600,
@@ -642,6 +652,13 @@
   },
   "enhance_results_main_test": {
    "reason": "축복 부여 메시지, 축복 장비 용해, 제련 효과 표시, 일괄 용해 버튼을 원본 강화 창과 가방에서 터치해 확인하므로 원본 정의와 화면 팩이 필요하다."
+  },
+  "lobby_character_pictures_main_test": {
+   "reason": "Needs the original pack: the real lobby with touches on the fallback and the original screens: every class portrait, slot icon, the character's place, and the portrait standing in for a missing, damaged or refused body for every class and gender. Compares drawn frames with the body shown and hidden. The resource pack has no lobby bodies, so it draws its own test squares (evidence.bodies); the original bodies are lobby_character_body_original_test's.",
+   "display": true
+  },
+  "original_lobby_texts_main_test": {
+   "reason": "Needs the original pack: the original lobby screens' title position, each class's sentence and difficulty bar. Without the pack only the account list's clan name runs (reported as skipped)."
   },
   "loading_tables_memo_test": {
    "reason": "Needs the installed 523 definitions ZIP: stores used tables, then changes one bake file, the bake or the ZIP between two loading passes and requires a full check; without the pack only the write counter and file stamps run (reported as skipped)."
