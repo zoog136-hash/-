@@ -12,6 +12,8 @@ const RANKING=preload("res://scripts/ai_users/pvp_ranking.gd")
 const DEATH=preload("res://scripts/death/runtime.gd")
 ## Wednesday 2026-12-23 05:00 KST.
 const WEDNESDAY=1797969600
+const SAVE_TEXT=preload("res://scripts/save/save_json.gd")
+var _wrong: int=0
 const TABLES={"refresh_seconds":300,"count":100,"bands":[
 	{"min":1,"max":1,"buff_id":10911,"row":{"ID":10911},"name":"랭커 버프 1","values":{"pvp_damage_reduction":5,"free_exp_restoration":3},"lines":["크리티컬 10%","리덕션 +5","무료복구 +3"],"unapplied":["크리티컬 10%"]},
 	{"min":2,"max":100,"buff_id":10921,"row":{"ID":10921},"name":"랭커 버프 2","values":{"pvp_damage_reduction":4},"lines":["리덕션 +4"],"unapplied":[]}]}
@@ -501,6 +503,35 @@ func _shared_save() -> void:
 	var week: Dictionary=state.export_state()
 	check(week.pvp_rank.scores.is_empty() and week.pvp_rank.held.ids.size()==state.ranking.held.size() and not state.ranking.held.is_empty(),"the weekly change is in the next save")
 
+## The save worker writes the shared parts while the main thread writes the same
+## ones (a full save beside it). JSON.stringify writes into every read-only
+## container it reads, so the worker needs copies of its own (save_json.gd);
+## without them the engine stops here.
+func _shared_with_worker() -> void:
+	var state: Object=_state(24)
+	state.player_level=80
+	state.rank_users.ensure(state)
+	state.ranking.advance(state.now())
+	for i: int in range(1,60):state.ranking._write("r%d" % i,i*10)
+	state.now_override+=RANKING.WEEK_SECONDS
+	state.tick(1.0)
+	for i: int in range(1,60):state.ranking._write("r%d" % i,i*10)
+	var data: Dictionary={"ai_users":state.export_state(),"level":80}
+	var ranked: Dictionary=data.ai_users.pvp_rank
+	check(ranked.scores.is_read_only() and ranked.held.ids.is_read_only() and ranked.held.ids.size()>=50 and data.ai_users.rank_users.list.is_read_only(),"the save shares the scores, the frozen ranks and the users")
+	var plain: String=JSON.stringify(data,"",true,true)
+	_wrong=0
+	var worker:=Thread.new()
+	worker.start(func() -> void:
+		for i: int in range(300):
+			if SAVE_TEXT.stringify(data)!=plain:_wrong+=1)
+	var here: int=0
+	for i: int in range(300):
+		if JSON.stringify(data,"",true,true)!=plain:here+=1
+	worker.wait_to_finish()
+	check(_wrong==0 and here==0,"both threads write the same bytes: %d %d" % [_wrong,here])
+	check(ranked.scores.is_read_only() and is_same(state.export_state().pvp_rank.scores,ranked.scores),"the shared parts stay as they were")
+
 func _off_field() -> void:
 	var state: Object=_state(24)
 	state.player_level=80
@@ -576,6 +607,7 @@ func _run() -> void:
 	_low_levels()
 	_unseen_deaths()
 	_shared_save()
+	_shared_with_worker()
 	_off_field()
 	print("PVP_RANKING_RESULT ",JSON.stringify({"checks":checks,"failures":failures}))
 	quit(0 if failures.is_empty() else 1)
