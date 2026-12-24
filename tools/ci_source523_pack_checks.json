@@ -30,6 +30,9 @@
   "gunner_spells523_main_test": {
    "reason": "총사 523 스킬 11개의 습득·비용·확률·효과·해제를 원본 행과 실제 Main에서 확인"
   },
+  "rules523_newrules_main_test": {
+   "reason": "혈맹 레이드 S등급 토벌 상자의 지급·대기·개봉과 회상의 촛불 스탯 초기화(스탯 창·가방·저장 실패·재시작)를 원본 팩의 실제 Main에서 확인"
+  },
   "original_proc_warrior_main_test": {
    "reason": "투사 발동 패시브의 확률·위력·효과를 원본 행과 실제 Main에서 확인"
   },
