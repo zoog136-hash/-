@@ -5,6 +5,7 @@ extends SceneTree
 ## above the next ordinary monster of a pooled body. Actual Main and
 ## monster.gd bodies through retire and reuse; stand-in marks, no pack bytes.
 const QA = preload("res://tests/qa_class_selection.gd")
+const PRESENCE = preload("res://tests/pack_presence.gd")
 const HUD_UI = preload("res://scripts/ui/original_ui/source_main_hud.gd")
 var checks: int = 0
 var failures: Array[String] = []
@@ -45,12 +46,38 @@ func live(actor: TwilightMonster, boss: bool) -> void:
 	actor.field_boss_presentation = boss
 	if boss: actor._attach_boss_overhead(-1 if actor.source_m_npc_id >= 0 else 1)
 
+## With the original UI mounted a monster's HP bar is NameCard_HP_Layout_Boss:
+## a 66 x 9 back and a 62 x 5 fill two pixels inside it (it was Godot's grey
+## default, which hid how much HP a boss had left).
+func hp_bar_pictures() -> bool:
+	if world.hud.original_overhead_pack() == null: return false
+	for boss: bool in [true, false]:
+		var body: TwilightMonster = load("res://scenes/Monster.tscn").instantiate()
+		world.monsters_root.add_child(body)
+		live(body, boss)
+		var back: StyleBoxTexture = body.hp_bar.get_theme_stylebox("background") as StyleBoxTexture
+		var fill: StyleBoxTexture = body.hp_bar.get_theme_stylebox("fill") as StyleBoxTexture
+		check(back != null and fill != null, "the HP bar draws the original pictures (boss %s)" % boss)
+		if back == null or fill == null: continue
+		check(back.texture.get_size() == Vector2(66, 9) and fill.texture.get_size() == Vector2(62, 5), "their authored sizes")
+		check(body.hp_bar.size.is_equal_approx(Vector2(66, 9) * (720.0 / 675.0)), "the bar has the authored size: %s" % body.hp_bar.size)
+		check(is_equal_approx(fill.content_margin_left, -fill.expand_margin_left) and fill.expand_margin_left < 0.0, "the fill stays inside the back")
+		body.queue_free()
+	return true
+
 func run() -> void:
 	world = load("res://Main.tscn").instantiate()
 	root.add_child(world)
 	world.set_process(false)
 	world.save_timer = -100000
 	check(QA.enter_game(world, "기사"), "actual Main class selection")
+	if PRESENCE.definitions():
+		# The HUD mounts the original UI some frames after the class is chosen.
+		for _i: int in 600:
+			if world.hud.original_overhead_pack() != null: break
+			await process_frame
+		check(world.hud.original_overhead_pack() != null, "the original UI is mounted")
+	var pictures: bool = hp_bar_pictures()
 	windows = HUD_UI.new()
 	var stage := Node2D.new()
 	root.add_child(stage)
@@ -88,7 +115,7 @@ func run() -> void:
 			if mark != null: check(mark.scale == Vector2.ONE and mark.modulate == Color.WHITE and mark.z_index == 0 and mark.rotation == 0.0 and mark.visible and mark.playing, "nothing of the previous boss is left on it")
 		for body: TwilightMonster in bodies: body.retire_for_pool()
 	world.hud.original_main_ui_controller = before
-	print("BOSS_MARK_REUSE_RESULT ", JSON.stringify({"checks":checks, "failures":failures}))
+	print("BOSS_MARK_REUSE_RESULT ", JSON.stringify(PRESENCE.partial({"checks":checks, "failures":failures}, pictures, "the original overhead HP bar")))
 	windows.free(); stage.queue_free(); world.queue_free()
 	await process_frame
 	quit(1 if not failures.is_empty() else 0)

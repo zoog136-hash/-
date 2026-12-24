@@ -11,6 +11,7 @@ const AUTO_AREA_TARGETS = preload("res://scripts/skills/auto_area_targets.gd")
 const EQUIPMENT523_COMBAT = preload("res://scripts/equipment523/combat.gd")
 const AMMO_FLIGHT = preload("res://scripts/animation/current523_ammo_flight.gd")
 const WEAPON_AMMO = preload("res://scripts/shop/source523_ammo.gd")
+const PATCH_AMMO = preload("res://scripts/loot/patch523_ammo.gd")
 const CURRENT523_EFFECT = preload("res://scripts/resources/current523_source_effect_selection.gd")
 const HEART_SEEKER := "lmref_8f924b6a5bd9ab0a"
 const PUBLIC_PROFILES = preload("res://scripts/skills/reference_profiles523.gd")
@@ -33,6 +34,8 @@ const VFX = preload("res://scripts/skills/skill_vfx.gd")
 const Summons = preload("res://scripts/skills/summon_service.gd")
 var catalog: TwilightOriginalSkillCatalog
 var status: TwilightSkillStatusService = Status.new()
+## The original pictures of running states (stun, sleep, auras).
+var status_pictures := preload("res://scripts/skills/status_pictures523.gd").new(self)
 var vfx: TwilightOriginalSkillVFX
 var world: Node
 var _auto_area_targets := AUTO_AREA_TARGETS.new()
@@ -92,6 +95,7 @@ func clear() -> void:
 	if local_runtime.world != null: local_runtime.suspend()
 	summons.clear()
 	status.clear()
+	status_pictures.clear()
 	for id: String in shields.keys(): remove_guardian_shield_buff(id)
 	shields.clear()
 	stacks.clear()
@@ -119,6 +123,7 @@ func tick(delta: float) -> void:
 	original_procs.tick(delta)
 	stage = FRAME_HITCH.detail_next("skills.stackable", stage)
 	status.tick(delta)
+	status_pictures.tick(delta)
 	stage = FRAME_HITCH.detail_next("skills.status", stage)
 	summons.tick(delta)
 	stage = FRAME_HITCH.detail_next("skills.summons", stage)
@@ -280,11 +285,15 @@ func worn_shop_ammo(item: String) -> Array:
 
 func material_plan(skill: Dictionary) -> Dictionary:
 	var spent: Dictionary = {}
+	var invisible: bool = false
 	var physical_ammo: Dictionary={};var physical_materials: Array=[]
 	var items: Dictionary = skill.get("items", {})
 	if items.is_empty(): return {"reason":"","spent":spent,"physical_ammo":physical_ammo,"physical_materials":physical_materials}
 	var original_owner: Script=load("res://scripts/loot/current523_native_stack.gd")
 	for item: String in items:
+		if item in ["화살", str(world.get("equipped_ammo"))] and world.has_method("_shoots_invisible_arrow") and world._shoots_invisible_arrow(int(items[item])):
+			invisible = true
+			continue
 		var remaining: int = int(items[item])
 		var ammo: Dictionary=original_owner.call("original_skill_ammo",world,item,remaining)
 		if ammo.get("handled",false):
@@ -304,7 +313,10 @@ func material_plan(skill: Dictionary) -> Dictionary:
 			if not original.get("handled",false):return {"reason":USE_REFUSAL.material(item),"spent":{},"owner_reason":"%s %d개 필요" % [item,int(skill.items[item])]}
 			if not original.get("ok",false):return {"reason":USE_REFUSAL.material(item),"spent":{},"owner_reason":str(original.get("reason",""))}
 			physical_materials.append_array(original.requests)
-	return {"reason":"","spent":spent,"physical_ammo":physical_ammo,"physical_materials":physical_materials}
+	var plan: Dictionary = {"reason":"","spent":spent,"physical_ammo":physical_ammo,"physical_materials":physical_materials}
+	# 무형 화살 (엘리멘탈 웨폰) instead of the arrows of this cast.
+	if invisible: plan["invisible_arrow"] = true
+	return plan
 
 ## What an automatic cast must leave (auto_hunt_rules); 0 for casts by hand.
 var auto_reserve_hp: int = 0
@@ -331,6 +343,10 @@ func spend(skill: Dictionary, changed: Variant = null, area_quote: Dictionary = 
 	var quoted_native: bool = not area_quote.get("physical_materials", []).is_empty() and area_quote.get("physical_ammo", {}).is_empty()
 	var plan: Dictionary = area_quote if quoted_native else material_plan(skill)
 	if not str(plan.get("reason","")).is_empty():return false
+	if plan.has("invisible_arrow"): skill["invisible_arrow"] = true
+	elif str(skill.get("attack_type", "")) == "ranged" and not skill.get("items", {}).is_empty() and world.has_method("_elemental_weapon") and world._elemental_weapon().has("arrow"):
+		# The last arrows still hit as themselves, not as 무형 화살.
+		skill["paid_arrow"] = {"shop":WEAPON_AMMO.selected(world, "화살"), "profile":PATCH_AMMO.profile(world._find_catalog_item_record(str(world.equipped_ammo)))}
 	var physical: Dictionary=plan.get("physical_ammo",{})
 	if not physical.is_empty():
 		var owner: Script=load("res://scripts/loot/current523_native_stack.gd")
@@ -1466,6 +1482,20 @@ func turn_undead_chance(skill: Dictionary, target: TwilightMonster) -> float:
 static func roll_turn_undead(random: RandomNumberGenerator, chance: float) -> bool:
 	return random.randf() < clampf(chance, 0, 1)
 
+## The sprite a Bonus of the skill's own spell or buffs names (`kind`: its
+## BonusType), once at `point`.
+func show_bonus_picture(skill: Dictionary, kind: String, point: Vector2) -> bool:
+	var profile: Dictionary = catalog.source523.profiles.get(str(skill.get("id", "")), {})
+	var entries: Array = profile.get("bonuses", []).duplicate()
+	for buff: Dictionary in profile.get("buffs", []): entries.append_array(buff.get("bonuses", []))
+	for entry: Dictionary in entries:
+		if entry.type.get("Name") == kind: return world.player.original_source_preview.notify_current_source_table_effect("Bonus", entry.bonus, "Value", point, 0)
+	return false
+
+## The sprite of one row of a small original table, on the player.
+func show_table_picture(table: String, id: int, field: String, action: int = -1) -> bool:
+	return world.player.original_source_preview.notify_current_source_table_effect(table, preload("res://scripts/resources/current523_definition_rows.gd").row(table, id), field, world.player.global_position, 0, action)
+
 func resolve_turn_undead(skill: Dictionary, target: TwilightMonster) -> void:
 	var chance := turn_undead_chance(skill, target)
 	# Recheck at impact: changing race, gaining immunity or a stale target must
@@ -1483,6 +1513,7 @@ func resolve_turn_undead(skill: Dictionary, target: TwilightMonster) -> void:
 	_emit_fx(presentation_id(skill), "impact", target.combat_hit_position(), Vector2.INF, {"ground_point":target.global_position})
 	_emit_verified_source_effect(skill, "impact", target.combat_hit_position())
 	_emit_verified_source_effect(skill, "success", target.combat_hit_position())
+	show_bonus_picture(skill, "SideEffectSpriteID", target.global_position)
 	event_counts[str(skill.id)] = int(event_counts.get(str(skill.id), 0)) + 1
 	world.hud.append_log(str(skill.name) + " · " + target.monster_name + " 언데드 즉사")
 
@@ -1521,7 +1552,13 @@ func _roll_skill_damage(skill: Dictionary, target: TwilightMonster) -> Dictionar
 		# attack, rolled as a normal attack (weapon + ammo + damage stats + crit
 		# + element). The arrows were paid by spend().
 		var weapon_kind: String = "ranged" if str(skill.get("attack_type", "melee")) == "ranged" else "melee"
-		var roll: Dictionary = world._normal_hit_damage_roll(target, weapon_kind, WEAPON_AMMO.selected(world, world._weapon_ammo_family()) if weapon_kind == "ranged" else {}, -1)
+		var invisible: bool = bool(skill.get("invisible_arrow", false)) # 무형 화살, whatever is worn
+		var shop: Dictionary = WEAPON_AMMO.selected(world, world._weapon_ammo_family()) if weapon_kind == "ranged" and not invisible else {}
+		var bonus: int = world._roll_ammo_profile(world._elemental_weapon().get("arrow", {}), target) if invisible else -1
+		if skill.has("paid_arrow") and world._weapon_ammo_family().is_empty():
+			shop = skill.paid_arrow.shop
+			bonus = world._roll_ammo_profile(skill.paid_arrow.profile, target)
+		var roll: Dictionary = world._normal_hit_damage_roll(target, weapon_kind, shop, bonus)
 		amount = int(roll.damage) + (0 if skill.has("proc523") else progression.consume_attack_buff(weapon_kind)); critical = bool(roll.critical)
 		# SpellWeaponBasedDamage / UseAmmoDamage with its own SpellDamageBase +
 		# dice (쇼크 스턴, 블레이드 스턴, 하울 ...): the weapon attack plus the
