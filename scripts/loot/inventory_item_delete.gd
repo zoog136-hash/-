@@ -149,7 +149,11 @@ static func request(world: Node, reference: String) -> Dictionary:
 	if not offered.get("ok",false):
 		world.hud.show_message(offered.message)
 		return offered
-	var opened: Dictionary=world.hud.confirm_inventory_delete(str(offered.display_name),int(offered.item_class_id),int(offered.maximum),
+	# The name the bag shows (+7 축복받은 장검): a +0 and a +7 one must not
+	# read alike in the question that deletes them.
+	var bag: Object=world.hud.lineage_inventory_ui
+	var title: String=bag._enhanced_display_name(bag._find_item_record(reference),reference) if is_instance_valid(bag) else ""
+	var opened: Dictionary=world.hud.confirm_inventory_delete(title if not title.is_empty() else str(offered.display_name),int(offered.item_class_id),int(offered.maximum),
 		func(quantity: int) -> bool:
 			if world.hud.lineage_inventory_ui.selected_item!=reference:
 				world.hud.show_message("선택한 아이템이 바뀌어 삭제하지 않았습니다.")

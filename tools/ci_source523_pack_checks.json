@@ -441,6 +441,14 @@
   "boss_route_main_test": {
    "reason": "Lead a real boss of 오만의 탑 to places whose bounded route search fails (going home, chasing the player, answering an AI user) and measure on actual Main that it never stands still."
   },
+  "domination_stones523_main_test": {
+   "args": ["--domination-stones"],
+   "reason": "지배의 탑 정상 보스 소환석 10종(원본 시간, 같은 이름의 보스, 원본 몸·레벨·전리품, 24시간 리젠)을 원본 팩의 실제 Main에서 확인한다."
+  },
+  "girtas_raid523_main_test": {
+   "args": ["--girtas-raid"],
+   "reason": "기르타스 레이드(200만 아데나 입장, 네 군왕, 이계의 제단 포탈, 기르타스와 진 기르타스, 보스가 없을 때 비용 보호)를 원본 팩의 실제 Main에서 확인한다."
+  },
   "original_boss_presence_main_test": {
    "args": ["--original-bosses"],
    "reason": "Require the original bosses of 오만의 탑 1~10층, 신념의 탑 2층, 에스카로스, 화염던전 2층, 상아탑 and 아덴 on actual Main, each spawned with its mark."
@@ -524,6 +532,10 @@
    "env": {
     "TWILIGHT_CHARACTER_REGRESSION_ISOLATED": "1"
    }
+  },
+  "title_result_original_main_test": {
+   "timeout": 600,
+   "reason": "원본 팩과 추가 팩 a9의 빛 그림이 필요하다: 실제 Main에서 기부 심사의 실패와 성공이 원본 편지 창으로 나오고, 터치로 펼치고 닫히며, 저장된 결과와 같은지 본다."
   },
   "domination_dismantle_main_test": {
    "timeout": 600,
@@ -624,6 +636,10 @@
   },
   "enhance_results_main_test": {
    "reason": "축복 부여 메시지, 축복 장비 용해, 제련 효과 표시, 일괄 용해 버튼을 원본 강화 창과 가방에서 터치해 확인하므로 원본 정의와 화면 팩이 필요하다."
+  },
+  "lobby_character_pictures_main_test": {
+   "reason": "Needs the original pack: the real lobby with touches on the fallback and the original screens: every class portrait, slot icon, the character's place, and the portrait standing in for a missing, damaged or refused body for every class and gender. Compares drawn frames with the body shown and hidden. The resource pack has no lobby bodies, so it draws its own test squares (evidence.bodies); the original bodies are lobby_character_body_original_test's.",
+   "display": true
   },
   "loading_tables_memo_test": {
    "reason": "Needs the installed 523 definitions ZIP: stores used tables, then changes one bake file, the bake or the ZIP between two loading passes and requires a full check; without the pack only the write counter and file stamps run (reported as skipped)."

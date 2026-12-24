@@ -12,9 +12,10 @@ extends "res://scripts/ui/original_ui/source_main_window_kit.gd"
 ##   field (NativeTouchLineEdit: the phone keyboard path), Btn_Back returns.
 const ROOT := "UI/CharacterSelect/CharacterCreateLayout.csb"
 const GRAPH := "UI/CharacterSelect/CharacterCGraph.csb"
-## Original check box -> catalog class id (class_catalog.gd JOB_NAMES).
-const CLASS_BOXES := {"CB_prince": 8, "CB_knight": 1, "CB_elf": 2, "CB_berserker": 7, "CB_magician": 3,
-	"CB_gunner": 34, "CB_darkelf": 4, "CB_darkknight": 52, "CB_saintpaladin": 81, "CB_warrior": 5,
+## Original check box -> catalog class id. The box carries the original Class
+## row's Name (5 "berserker" 투사, 7 "warrior" 광전사).
+const CLASS_BOXES := {"CB_prince": 8, "CB_knight": 1, "CB_elf": 2, "CB_berserker": 5, "CB_magician": 3,
+	"CB_gunner": 34, "CB_darkelf": 4, "CB_darkknight": 52, "CB_saintpaladin": 81, "CB_warrior": 7,
 	"CB_godthunder": 111, "CB_reaper": 94, "CB_spellblade": 142}
 ## StatBar_<n> -> stat (their original labels: 근거리/원거리/마법 대미지, 체력, 마나).
 const BARS := ["str", "dex", "int", "con", "wis"]

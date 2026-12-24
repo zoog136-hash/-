@@ -138,6 +138,8 @@ CHECKS = [
     ('tower_village_first_main_test', []),
     ('tower_schedule_scroll_main_test', []),
     ('original_boss_presence_main_test', []),
+    ('girtas_raid523_main_test', []),
+    ('domination_stones523_main_test', []),
     ('boss_route_main_test', []),
     ('original_second_form_main_test', []),
     ('current523_source_portal_walk_main_test', []),
@@ -380,6 +382,7 @@ CHECKS = [
     ('original_ui_quick_card_window_test', []),
     ('original_ui_half_elixir_default_test', []),
     ('original_ui_symbol_window_test', []),
+    ('title_result_original_main_test', []),
     ('symbol_option_row_order_test', []),
     ('original_ui_card_collection_search_test', []),
     ('original_ui_card_grid_virtual_test', []),
@@ -670,6 +673,8 @@ CHECKS = [
     ('original_character_lobby_test', []),
     ('lobby_class_boxes_over_body_test', []),
     ('original_lobby_scope_test', []),
+    ('lobby_character_pictures_main_test', []),
+    ('lobby_character_body_original_test', []),
     ('release_dev_tools_gate_main_test', []),
     ('repeat_attack_procs_main_test', []),
     ('release_screen_scrub_test', []),
@@ -1530,6 +1535,8 @@ ISOLATED_CHECKS = frozenset({
     'boot_loading_path_memory_main_test',
     # Changes its bakes' files and the definitions ZIP's mtime between passes.
     'loading_tables_memo_test',
+    # Requires an empty profile.
+    'title_result_original_main_test',
     # Requires an empty profile and reloads its own save.
     'domination_dismantle_main_test',
     # The craft test requires an empty profile and reloads its own receipts.
@@ -1575,6 +1582,8 @@ ISOLATED_CHECKS = frozenset({
     'original_ui_pass_window_main_test',
     # Writes the lobby scope into the bake cache.
     'original_lobby_scope_test',
+    # Creates two characters in the real account store and writes the lobby scope.
+    'lobby_character_pictures_main_test',
     # Enters the actual Main (writes a save) with the release screens previewed.
     'release_dev_tools_gate_main_test',
     'repeat_attack_procs_main_test',
@@ -2772,6 +2781,8 @@ def main():
                       'tower_village_first_main_test':'TOWER_VILLAGE_FIRST_RESULT',
                       'tower_schedule_scroll_main_test':'TOWER_SCHEDULE_SCROLL_RESULT',
                       'original_boss_presence_main_test':'ORIGINAL_BOSS_PRESENCE_RESULT',
+                      'girtas_raid523_main_test':'GIRTAS_RAID_RESULT',
+                      'domination_stones523_main_test':'DOMINATION_STONES_RESULT',
                       'boss_route_main_test':'BOSS_ROUTE_RESULT',
                       'original_second_form_main_test':'ORIGINAL_SECOND_FORM_RESULT',
                       'current523_source_portal_walk_main_test':'CURRENT523_SOURCE_PORTAL_WALK_MAIN_RESULT',
@@ -2999,6 +3010,7 @@ def main():
                       'original_ui_quick_card_window_test':'ORIGINAL_UI_QUICK_CARD_WINDOW_RESULT',
                       'original_ui_half_elixir_default_test':'ORIGINAL_UI_HALF_ELIXIR_DEFAULT_RESULT',
                       'original_ui_symbol_window_test':'ORIGINAL_UI_SYMBOL_WINDOW_RESULT',
+                      'title_result_original_main_test':'TITLE_RESULT_ORIGINAL_RESULT',
                       'symbol_option_row_order_test':'SYMBOL_OPTION_ROW_ORDER_RESULT',
                       'original_ui_card_collection_search_test':'ORIGINAL_UI_CARD_COLLECTION_SEARCH_RESULT',
                       'original_ui_card_grid_virtual_test':'ORIGINAL_UI_CARD_GRID_VIRTUAL_RESULT',
@@ -3314,6 +3326,8 @@ def main():
                       'original_character_lobby_test':'ORIGINAL_CHARACTER_LOBBY_RESULT',
                       'lobby_class_boxes_over_body_test':'LOBBY_CLASS_BOXES_RESULT',
                       'original_lobby_scope_test':'ORIGINAL_LOBBY_SCOPE_RESULT',
+                      'lobby_character_pictures_main_test':'LOBBY_CHARACTER_PICTURES_RESULT',
+                      'lobby_character_body_original_test':'LOBBY_CHARACTER_BODY_RESULT',
                       'release_dev_tools_gate_main_test':'RELEASE_DEV_TOOLS_GATE_RESULT',
                       'repeat_attack_procs_main_test':'REPEAT_ATTACK_PROCS_RESULT',
                       'release_screen_scrub_test':'RELEASE_SCREEN_SCRUB_RESULT',
