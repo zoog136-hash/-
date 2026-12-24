@@ -285,7 +285,7 @@ func execute(command: Dictionary) -> Dictionary:
 				if won or bool(policy.get("failure_consumes_cost", true)):
 					if material.is_empty(): gold -= int(row.Cost)
 					else: inventory[material] = int(inventory[material]) - int(row.Cost)
-				message = "확장 성공" if won else "확장 실패 · TWILIGHT 실패 차감 정책을 적용했습니다."
+				message = "확장 성공" if won else "확장 실패"
 			_: return failure("알 수 없는 하프 엘릭서 동작입니다.")
 	next.revision += 1
 	var result: Dictionary = {"ok":true, "message":message, "revision":int(next.revision)}
