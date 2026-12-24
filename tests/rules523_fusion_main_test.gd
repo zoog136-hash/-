@@ -116,6 +116,12 @@ func materials() -> void:
 	var identity: String = CARDS.card_id(cards[0])
 	engine.owned["변신"] = {identity:true}
 	engine.spare["변신"] = {identity:CARDS.FUSION_MATERIALS[cards[0].grade]}
+	# The fusions above filled the goal count: until its reward is received the
+	# game fuses nothing and keeps the cards (도움말 3).
+	engine.pity["변신"][cards[0].grade] = engine.PITY_LIMIT
+	world._on_card_fusion_requested("변신", cards[0].grade)
+	check(int(engine.spare["변신"].get(identity, 0)) == CARDS.FUSION_MATERIALS[cards[0].grade] and engine.owned["변신"].size() == 1, "nothing fuses while a goal reward waits: %s" % world.hud.message_label.text)
+	engine.pity["변신"][cards[0].grade] = 0
 	world._on_card_fusion_requested("변신", cards[0].grade)
 	check(int(engine.spare["변신"].get(identity, 0)) == 0 and engine.owned["변신"].size() == 2, "four spare 데스나이트(불) fuse in the running game: %s" % world.hud.message_label.text)
 	world.hud._close_workspace()

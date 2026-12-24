@@ -824,7 +824,7 @@ func update_player(level: int,hp: int,max_hp: int,mp: int,max_mp: int,experience
 	if (_player_fields & (PlayerField.HP | PlayerField.MP)) and is_instance_valid(lineage_side_ui):
 		lineage_side_ui.update_vitals(hp,max_hp,mp,max_mp)
 	if (_player_fields & (PlayerField.LEVEL | PlayerField.EXP)) and exp_readout != null:
-		exp_readout.text = "Lv.%d  ·  EXP %.2f%%" % [level,float(experience_value)*100/maxi(1,exp_need)]
+		exp_readout.text = "Lv.%d  ·  EXP %.2f%%" % [level,minf(100.0,float(experience_value)*100/maxi(1,exp_need))]
 	if _player_fields & PlayerField.GOLD:
 		if is_instance_valid(lineage_inventory_ui):
 			lineage_inventory_ui.gold_label.text = "아데나  "+lineage_inventory_ui._format_number(gold)
@@ -2923,7 +2923,17 @@ func open_clan_raid523() -> void:
 		if _open_original_feature("clan_raid"):return
 	open_clan_manage523("raids")
 
+## 혈맹 출석: the original attends when a member opens the clan (the window has
+## no button for it, only the notice "혈맹 출석을 완료했습니다."); once a game day.
+func _attend_clan523() -> void:
+	var runtime: Variant = get_parent().get("clan523") if get_parent() != null else null
+	if not runtime is Object or not runtime.has_method("attend") or not runtime.attendance_quote().get("ok",false): return
+	var result: Dictionary = runtime.attend(get_parent())
+	show_message(str(result.get("reason","")))
+	if result.get("ok",false): append_log(str(result.reason))
+
 func open_clan523() -> void:
+	_attend_clan523()
 	_open_window("clan523","혈맹","혈맹 정보 · 기부 · 혈맹 관리")
 	if is_instance_valid(original_main_ui_controller) and original_main_ui_controller.has_method("try_open_clan_window"):
 		var native: Dictionary = original_main_ui_controller.try_open_clan_window(get_parent())
@@ -4425,7 +4435,7 @@ func _on_catalog_item_selected(index: int) -> void:
 	if catalog_category=="아이템":
 		var owned := int(lineage_inventory_ui.inventory.get(item_name,0)) if lineage_inventory_ui!=null else 0
 		catalog_detail.text+="\n보유 수량: %d" % owned
-		var native_details: String = preload("res://scripts/loot/patch523_monster_drops.gd").item_details(selected_catalog_record) + preload("res://scripts/loot/box_original_chance523.gd").text(selected_catalog_record)
+		var native_details: String = preload("res://scripts/cards/mystery_card523.gd").described(preload("res://scripts/loot/patch523_monster_drops.gd").item_details(selected_catalog_record) + preload("res://scripts/loot/box_original_chance523.gd").text(selected_catalog_record), selected_catalog_record)
 		if not native_details.is_empty(): catalog_detail.text += "\n\n" + UI.safe(native_details)
 		var developer: bool = developer_tools_visible()
 		if developer: catalog_detail.text += "\n\n" + UI.safe(preload("res://scripts/loot/patch523_monster_drops.gd").source_text(selected_catalog_record))
