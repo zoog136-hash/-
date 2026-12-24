@@ -365,6 +365,7 @@ func refresh_rows() -> Dictionary:
 	var result: Dictionary=_chrome.refresh_existing(_inventory_scene)
 	if not result.get("ok",false):return refresh()
 	_bound_inputs=_owner_inputs()
+	_sync_glints()
 	stats.rows_only+=1
 	stats.slot_patches+=patched
 	FRAME_HITCH.detail("ui.inventory_rows",started)
@@ -811,6 +812,7 @@ func _on_selection_changed(_reference: String) -> void:
 			return
 		_hits[reference]["shown_selected"]=bag!=null and bag.get("selected_item")==reference
 	_marker_key=_marker_inputs()
+	_sync_glints()
 	if _chrome!=null and is_instance_valid(_inventory_scene):_chrome.refresh_selected_controls(_inventory_scene)
 	_sync_detail_control()
 	selection_refreshed.emit()
@@ -1041,8 +1043,24 @@ func _sync_lines(model: Dictionary={}, reuse: Dictionary={}, build_margin: int=B
 		var built: Dictionary=_build_line(line,model,reuse)
 		if not built.get("ok",false):return built
 		mounted+=1
+	_sync_glints()
 	_sync_detail_control()
 	return {"ok":true,"pending":pending}
+
+## Only slots inside the list's view keep their bless glint running (the
+## lines built beyond its edges are clipped away).
+func _sync_glints() -> void:
+	for reference: String in _hits:
+		var icon: Variant=_hits[reference].native_slot_scene.source_nodes.get(Slots.ICON)
+		if not icon is Node2D or Slots.BLESS_FX.shown_panel(icon).is_empty():continue
+		Slots.BLESS_FX.set_in_view(icon,_icon_in_view(icon))
+
+func _icon_in_view(icon: Node2D) -> bool:
+	var at: Transform2D=icon.get_global_transform_with_canvas()
+	var half: float=Slots.BLESS_FX.ICON_SIZE/2.0-1.0
+	for corner: Vector2 in [Vector2(-half,-half),Vector2(half,-half),Vector2(-half,half),Vector2(half,half)]:
+		if _inside_scroll_view(at*corner):return true
+	return false
 
 func _build_line(line: int, model: Dictionary, reuse: Dictionary) -> Dictionary:
 	var assignments: Dictionary=_authored_assignments if line==0 else _lines[line-1]

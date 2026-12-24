@@ -111,6 +111,8 @@ static func _strip_tags(text: String) -> String:
 
 ## Keep failures at the actual travel stage visible with release UI wording.
 static func arrival_refusal(problem: String) -> String:
+	# The hours of the Land are spent: already a whole sentence.
+	if not problem.is_empty() and problem == preload("res://scripts/dungeons/dungeon_play_service.gd").last_land_refusal: return problem
 	if problem.contains("source_integrity_failure") or problem.begins_with("원문 필드 보류:"):
 		return "목적지 지형 자료를 불러올 수 없습니다."
 	if problem.contains("no_confirmed_clear_cell"):
@@ -138,6 +140,9 @@ static func quote(world: Node, id: String) -> Dictionary:
 	if not (row.unsupported_prerequisites as Array).is_empty(): return {"ok": false, "reason": "원본 전제조건 미지원 지역입니다", "row": row}
 	if int(world.get("level")) < int(row.min_level): return {"ok": false, "reason": "이 지역은 %d레벨부터 이동 가능합니다" % int(row.min_level), "row": row}
 	if int(row.get("max_level", 0)) > 0 and int(world.get("level")) > int(row.max_level): return {"ok": false, "reason": "이 지역은 %d레벨까지 이동 가능합니다" % int(row.max_level), "row": row}
+	var hours: Variant = world.get("dungeon_play")
+	var spent: String = hours.land_refusal(int(row.land_id)) if hours != null and hours.has_method("land_refusal") else ""
+	if not spent.is_empty(): return {"ok": false, "reason": spent, "row": row, "land_time": int(row.land_id)}
 	var availability: String = ""
 	if world.has_method("source_travel_landing_readiness"):
 		var destinations: Array[Dictionary] = [{"land":int(row.land_id), "bounds":row.bounds}]

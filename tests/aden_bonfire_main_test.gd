@@ -83,7 +83,7 @@ func run() -> void:
 	# Edge rule (s32_edge_walk.gd): the general grid is this chunk's own walk
 	# bytes; the bonfire is one of its small obstacles, not an exception.
 	if FIELD.edge_rule:
-		var bits: PackedByteArray = FIELD.EDGE.build(raw.sections.attributes, raw.sections.floor, field._neighbour_reader(FIELD.BONFIRE_ORIGIN), true).bits
+		var bits: PackedByteArray = FIELD.EDGE.build(raw.sections.attributes, raw.sections.floor, field._neighbour_reader(FIELD.BONFIRE_ORIGIN), true, field.small_props(FIELD.BONFIRE_MEMBER)).bits
 		islands = PackedInt32Array()
 		for i: int in 4096:
 			if (bits[i] & FIELD.EDGE.OPEN) and field._pair_status(raw.sections.attributes,raw.sections.floor,i*2) != "allowed": islands.append(i)
@@ -103,7 +103,8 @@ func run() -> void:
 	var start: Vector2i = FIRE - field.coordinates.origin
 	for h: int in [0,2,4,6]:
 		check(nav.can_step(start,h) and field.can_step(start,h), "pathfinder agrees at fire")
-	var wall: Vector2 = field.coordinates.to_world(Vector2(FIRE + Vector2i(5,2)))
+	check(field.walkable(field.coordinates.to_world(Vector2(FIRE + Vector2i(5,2)))), "the listed prop beside the fire (19 edges) is walked through")
+	var wall: Vector2 = field.coordinates.to_world(Vector2(FIRE + Vector2i(15,0)))
 	check(not field.walkable(wall) and world.find_world_path(world.player.global_position,wall).is_empty(), "neighbor barrier")
 	var seen := false
 	for holder in world.find_children("*","Node2D",true,false):

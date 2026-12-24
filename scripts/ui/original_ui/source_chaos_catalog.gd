@@ -33,6 +33,8 @@ const ODDS_RECORDS={
 ## The result sequence and the registered slot's light (optional: without them
 ## the result is told in words as before).
 const Roulette=preload("res://scripts/ui/original_ui/source_alchemy_roulette.gd")
+const ClipRest=preload("res://scripts/ui/original_ui/source_clip_rest.gd")
+const EnchantWindow=preload("res://scripts/ui/original_ui/source_main_enchant_window.gd")
 const HELP="UI/Alchemy/Alchemy_Tooltip_Help.csb"
 const HELP_RECORDS={HELP:[3160922,76742,"f40c54d2c08b7dec1d985b61c8d206c1705e1ee4601fb7ae32726fc4cec2f194"]}
 const HelpBox=preload("res://scripts/ui/original_ui/source_main_help_box.gd")
@@ -62,6 +64,9 @@ var _help_ready:=false
 var _help_box: RefCounted
 var _tab:="all"
 var _out: Dictionary={}
+## What the page shows now: its scene, spec, listed items, slot rows and the
+## registered items. {} for a page that is built again (after a result).
+var _drawn: Dictionary={}
 ## The material just put on its slot: Fx_Registration plays once.
 var _registered: String=""
 const Trade=preload("res://scripts/refine523/chaos_trade523.gd")
@@ -165,6 +170,7 @@ func _choose_chaos() -> Dictionary:
 	return _show_inventory(0)
 
 func _show_inventory(first: int) -> Dictionary:
+	_ticket+=1 # a question asked about the page before is over
 	var host: RefCounted=_host.get_ref()
 	var listed:=_listed()
 	first=clampi(first,0,maxi(0,ceili(float(listed.size())/4.0)-SLOT_ROWS))
@@ -181,12 +187,12 @@ func _show_inventory(first: int) -> Dictionary:
 		"Btn_Help":{"activate":_help} if _help_ready else {"exclude":true},
 		"Nd_TopMenu/Btn_Close":{"activate":host._close_requested},
 		"Label_Notice":{"role":"source_text","text":notice,"visible":not notice.is_empty()},
-		"Btn_Alchemy":{"activate":_review} if valid else {"displaystate":false},
-		"Btn_Alchemy/Normal":{"visible":true} if valid else {"exclude":true},
+		"Btn_Alchemy":{"activate":_review,"displaystate":valid},
+		"Btn_Alchemy/Normal":{"visible":valid},
 		"Btn_Alchemy/Normal/Label_Amount":{"role":"source_text","text":host._number(int(quote.get("gold_cost",0)))},
 		"Btn_Alchemy/Normal/Fx_Active":{"exclude":true},
 		"Btn_Alchemy/Disabled":{"visible":not valid},
-		"Nd_Slot/Btn_Probability":{"activate":_odds} if valid else {"exclude":true},
+		"Nd_Slot/Btn_Probability":{"activate":_odds,"visible":valid},
 		"Nd_Slot/Btn_Material":{"activate":_catalog},
 		"Sp_IconSample":{"role":"source_asset_slot","visible":false},
 		"Sp_Select":{"visible":false},"Text_Amount":{"visible":false}}
@@ -194,13 +200,15 @@ func _show_inventory(first: int) -> Dictionary:
 	for uid: String in _selected:
 		for entry: Dictionary in _items:
 			if entry.uid!=uid:continue
-			var key:=CELL_PATH % (selected.size()+1)
-			spec[key+"Btn"]={"activate":_inspect.bind(uid)}
-			spec[key+"Text_Amount"]={"role":"source_text","text":"+%d" % entry.level,"visible":entry.level>0}
 			selected.append(entry)
 			break
-	# Do not resolve the separate Law atlas, recipe/event layer or placeholders
-	# for unquoted actions. The source Disabled face contains no sample price.
+	for index: int in Trade.SLOTS:
+		var key:=CELL_PATH % (index+1)
+		var level: int=selected[index].level if index<selected.size() else 0
+		spec[key+"Btn"]={"activate":_inspect.bind(selected[index].uid) if index<selected.size() else host._empty_slot}
+		spec[key+"Text_Amount"]={"role":"source_text","text":"+%d" % level,"visible":level>0}
+		if _fx_ready:spec["Alchemy_Item/Nd_Slot/Alchemy_Slot_%02d/Fx_Alchemy_Slot" % (index+1)]={"visible":index<selected.size()}
+	# Do not resolve the separate Law atlas or the recipe/event layer.
 	for key: String in ["FullFrameType_Bless","Img_Bg_AlchemyBless","Nd_Spine","Nd_Spine_Front","Particle",
 			"Fx_Alchemy_MagicBall","Fx_Alchemy_MagicBall_Bless","Alchemy_Roulette",
 			"Fx_Alchemy_Item_Full","Alchemy_Slot_Recipe","Nd_Btn_Set","Nd_Recipe",
@@ -213,11 +221,17 @@ func _show_inventory(first: int) -> Dictionary:
 	# The beam and slot lights rest invisible until their clip plays.
 	if not _fx_ready:
 		for key: String in ["Nd_Fx","Fx_Alchemy_Slot","Fx_Inventory_Slot","Fx_Light","Sp_Frame_Light_01","Sp_Frame_Light_02","Alchemy_Item/Fx_Glow"]:spec[key]={"exclude":true}
-	for index: int in range(_selected.size(),Trade.SLOTS):spec["Alchemy_Item/Nd_Slot/Alchemy_Slot_%02d/Fx_Alchemy_Slot" % (index+1)]={"visible":false}
 	spec.merge(_cells(items,0,PREFIX),true)
+	if _redraw(spec,items,selected):
+		_quote=quote
+		_first=first
+		if _fx_ready:_play_slots()
+		return {"ok":true}
 	var out: Dictionary={}
+	var rows: Array[Dictionary]=[]
 	var built: Dictionary=_tree.scene_of(ROOT,spec,out,_reads)
-	if built.get("ok",false) and not _inventory(built.scene,out,items):
+	var duplicates: Dictionary=_tree.duplicate_paths.duplicate()
+	if built.get("ok",false) and not _inventory(built.scene,out,items,rows):
 		built.scene.free()
 		return _unavailable()
 	if not built.get("ok",false):
@@ -239,8 +253,28 @@ func _show_inventory(first: int) -> Dictionary:
 	_first=first
 	member=ROOT
 	_out=out
+	_drawn={"scene":scene,"spec":spec,"items":items,"rows":rows,"slots":selected.map(func(entry: Dictionary) -> int:return entry.id),"lit":[],"duplicates":duplicates}
 	if _fx_ready:_play_slots()
 	return {"ok":true}
+
+## Brings the page to the current selection by changing only what differs, so a
+## tap builds no scene. False when other items are listed or the page cannot
+## take a difference; _show_inventory then builds it.
+func _redraw(spec: Dictionary, items: Array, selected: Array) -> bool:
+	if _drawn.is_empty() or member!=ROOT or not is_instance_valid(scene) or _drawn.scene!=scene or _drawn.items!=items:return false
+	if not EnchantWindow._apply(scene,_out,_drawn.spec,spec,_drawn.duplicates):return false
+	_drawn.spec=spec
+	for row: Dictionary in _drawn.rows:
+		var wanted:=_further_cells(items,row.line)
+		if not EnchantWindow._apply(row.scene,row.out,row.spec,wanted):return false
+		row.spec=wanted
+	for index: int in Trade.SLOTS:
+		var id: int=selected[index].id if index<selected.size() else 0
+		if id==(_drawn.slots[index] if index<_drawn.slots.size() else 0):continue
+		var icon: String=(CELL_PATH % (index+1))+"Sp_IconSample"
+		if not (_host.get_ref()._slot_picture(scene,_out,icon,id,Identity.original_name(id)) if id>0 else EnchantWindow._no_picture(scene,_out,icon)):return false
+	_drawn.slots=selected.map(func(entry: Dictionary) -> int:return entry.id)
+	return true
 
 func _reduced_motion() -> bool:
 	var world: Node=_host.get_ref()._world.get_ref()
@@ -252,17 +286,22 @@ func _project(suffix: String) -> Node:
 	var projected: Dictionary=found.player.project_player([found.offset])
 	return projected.player if projected.get("ok",false) else null
 
+## A slot whose material stays keeps its light; an emptied one goes dark.
 func _play_slots() -> void:
 	var fresh: String=_registered
 	_registered=""
-	if _reduced_motion():return
-	for index: int in _selected.size():
+	for index: int in Trade.SLOTS:
+		var uid: String=_selected[index] if index<_selected.size() else ""
+		if uid==(_drawn.lit[index] if index<_drawn.lit.size() else ""):continue
 		var path:="Alchemy_Item/Nd_Slot/Alchemy_Slot_%02d" % (index+1)
 		var light: Node=_project(path+"/Fx_Alchemy_Slot")
-		if light!=null:light.play("Fx_Loop",true)
-		if _selected[index]!=fresh:continue
 		var player: Node=_project(path)
-		if player!=null:player.play("Fx_Registration",false)
+		if light!=null:ClipRest.rest(light)
+		if player!=null:ClipRest.rest(player)
+		if uid.is_empty() or _reduced_motion():continue
+		if light!=null:ClipRest.play(light,"Fx_Loop",true)
+		if player!=null and uid==fresh:ClipRest.play(player,"Fx_Registration",false)
+	_drawn.lit=_selected.duplicate()
 
 func _held(world: Node) -> Array:
 	# ALCHEMY_TOOLTIP_HELP / PANEL_2 excludes locked and equipped copies
@@ -293,7 +332,16 @@ func _cells(items: Array, line: int, prefix: String) -> Dictionary:
 			spec[key+"Sp_Select"]={"visible":_selected.has(items[n].uid)}
 	return spec
 
-func _inventory(page: Node2D, out: Dictionary, items: Array) -> bool:
+## _cells of a line below the authored first one, a scene of its own.
+func _further_cells(items: Array, line: int) -> Dictionary:
+	var spec:=_cells(items,line,"Nd_Slot/")
+	for k: String in ["Fx_Slot_UnLock","Nd_Slot_Extension","Nd_Slot_Extension_Lock"]:
+		spec[k]={"exclude":true}
+	spec["Sp_IconSample"]={"role":"source_asset_slot","visible":false}
+	spec["Sp_Select"]={"visible":false}
+	return spec
+
+func _inventory(page: Node2D, out: Dictionary, items: Array, rows: Array[Dictionary]) -> bool:
 	var host: RefCounted=_host.get_ref()
 	var found:=T.locate(page,out,"ScrollView/Inventory_Slot_Set")
 	if not found.get("ok",false):return false
@@ -309,16 +357,13 @@ func _inventory(page: Node2D, out: Dictionary, items: Array) -> bool:
 		if line>0:
 			nodes={}
 			path="Nd_Slot/"
-			var spec:=_cells(items,line,path)
-			for k: String in ["Fx_Slot_UnLock","Nd_Slot_Extension","Nd_Slot_Extension_Lock"]:
-				spec[k]={"exclude":true}
-			spec["Sp_IconSample"]={"role":"source_asset_slot","visible":false}
-			spec["Sp_Select"]={"visible":false}
+			var spec:=_further_cells(items,line)
 			var built: Dictionary=_tree.scene_of(host.SET,spec,nodes,_reads)
 			if not built.get("ok",false):return false
 			row=built.scene
 			row.position=first.position+Vector2(0,host.ROW_PITCH*line)
 			first.get_parent().add_child(row)
+			rows.append({"scene":row,"out":nodes,"spec":spec,"line":line})
 		for n: int in range(line*4,mini(line*4+4,items.size())):
 			var id: int=items[n].id
 			if host._slot_picture(row,nodes,path+"Slot_%d/Sp_IconSample" % (n%4+1),id,Identity.original_name(id)):
@@ -418,6 +463,7 @@ func _open_roulette(grant: Dictionary, pool: Array) -> bool:
 	_reel.z_index=151
 	scene.get_parent().add_child(_reel)
 	roulette=show
+	_drawn={} # the beam and the reel use the page up
 	show.begin(_reel,keys,"","Roulette_Result_Loop",_project("Alchemy_Item"),_cover_page,_reduced_motion())
 	return true
 

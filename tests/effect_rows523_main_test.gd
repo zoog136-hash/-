@@ -30,6 +30,7 @@ func cases() -> void:
 	visuals = world.option_awakening.combat
 	world.level = 90
 	options()
+	valakas()
 	shields()
 	await items()
 	EFFECT.raw_effects_in_play = kept[0]
@@ -60,6 +61,14 @@ func options() -> void:
 		drawn(sprite, "worn option %d" % int(row.ID))
 	evidence["worn_option_sprites"] = seen.size()
 	target.free()
+
+## 발라카스의 갑옷: 발라카스의 진노 lands with its own picture. The sprite declares
+## two actions that are one picture, which used to refuse it.
+func valakas() -> void:
+	for id: int in [76863, 76873, 76883]:
+		visuals.visual_results.clear()
+		visuals.emit_spell(SOURCE.row("SpellClass", id), world.player)
+		drawn(23866, "발라카스의 진노 %d" % id)
 
 func shields() -> void:
 	for row: Array in [["BuffShieldEffectSpriteID", 10702], ["BuffPierceShieldEffectSpriteID", 18926]]:
