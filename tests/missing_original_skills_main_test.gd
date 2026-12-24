@@ -561,6 +561,11 @@ func leap() -> void:
 		skill = {"source523":{"spell_id":74042.0}}
 		procs.prepare_leap(skill, monster)
 		check(not skill.has("reference_dash"), "no way: no leap")
+		monster.global_position = from + Vector2(220, 0)
+		world.player.hold_remaining = 5.0
+		procs.prepare_leap(skill, monster)
+		check(not skill.has("reference_dash"), "held in place: no leap")
+		world.player.hold_remaining = 0.0
 	world.player.global_position = from
 	learn([LEAP])
 	skills.toggles[BLAST] = true
