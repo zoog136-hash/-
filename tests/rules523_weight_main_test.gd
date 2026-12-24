@@ -217,7 +217,13 @@ func schedule() -> void:
 	var definitions: Dictionary = m.schedule_definitions()
 	if not check(definitions.get("ok", false), "original schedule tables"): return
 	carry(50.0)
+	if world.has_method("auto_over_weight"): world.auto_over_weight()
 	world.hp = world._effective_max_hp()
+	var scroll: String = m.schedule_scroll_key(int(definitions.scroll_id))
+	while not scroll.is_empty():
+		world.inventory.erase(scroll)
+		world.mark_ownership_changed()
+		scroll = m.schedule_scroll_key(int(definitions.scroll_id))
 	check(m.schedule_start_problem(11) == "", "a schedule may start at 50%: " + m.schedule_start_problem(11))
 	carry(90.0)
 	check(m.schedule_start_problem(11) == "소지품 무게가 82%를 넘어 행동 불능 상태입니다.", "not at 90%, before any fare: " + m.schedule_start_problem(11))
