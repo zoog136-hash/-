@@ -3578,7 +3578,7 @@ func _cast_bleed_skill(target: TwilightMonster, mp_cost: int = 6, power: int = 2
 		_update_target_hud()
 		return false
 	var damage: int = maxi(1, power + _stat_step_bonus(str_stat, 10, 2.0) + rng.randi_range(-4, 6))
-	var critical_chance: float = _critical_chance(_player_critical_rate("melee"), target.critical_resistance)
+	var critical_chance: float = _critical_chance(_player_critical_rate("melee") + _pvp_weapon_critical(target, "melee"), target.critical_resistance)
 	var critical: bool = rng.randf() < critical_chance
 	if critical:
 		damage = _player_critical_damage(damage, "melee")
@@ -3829,7 +3829,7 @@ func _cast_stun_skill(target: TwilightMonster, power: int = 55, mp_cost: int = 1
 		_update_target_hud()
 		return false
 	var damage: int = maxi(1, power + _stat_step_bonus(str_stat, 10, 2.0) + rng.randi_range(-4, 6))
-	var critical_chance: float = _critical_chance(_player_critical_rate("melee"), target.critical_resistance)
+	var critical_chance: float = _critical_chance(_player_critical_rate("melee") + _pvp_weapon_critical(target, "melee"), target.critical_resistance)
 	var critical: bool = rng.randf() < critical_chance
 	if critical:
 		damage = _player_critical_damage(damage, "melee")
@@ -4102,7 +4102,7 @@ func _normal_hit_damage_roll(target: TwilightMonster, attack_kind: String, sourc
 	var weapon_roll: int=_roll_weapon_damage(target, true, weapon)
 	weapon_roll=PATCH523_EQUIPMENT_COMBAT.weapon_scale(self,weapon_roll,attack_kind,target)
 	var damage: int = maxi(1,damage_stat+weapon_roll+(native_ammo_bonus if native_ammo_bonus>=0 else _roll_source_ammo_damage(target, not source_ammo.is_empty()))+SOURCE_AMMO.roll(source_ammo,target,rng))
-	var critical_chance: float = _critical_chance(_player_critical_rate(attack_kind), target.critical_resistance)
+	var critical_chance: float = _critical_chance(_player_critical_rate(attack_kind) + _pvp_weapon_critical(target, attack_kind), target.critical_resistance)
 	var critical: bool = rng.randf() < critical_chance
 	if critical:
 		damage = _player_critical_damage(damage, attack_kind)
@@ -7009,7 +7009,7 @@ func _active_item_buff_total(key: String, item_buff_override: Variant = null) ->
 	# clan exists, like an always-on buff, and is not part of the timed set.
 	# 성주의 위엄 is held while the player holds 켄트 성 (kent_war.gd).
 	# Escaros artifact buff (BuffClass bonuses, user decision 2026-11-13: 15 minutes).
-	return total + clan523.buff_value(key) + content523.buff_value(key) + item_possession523.buff_value(key) + item_appellation523.buff_value(key) + equipment_buff523.buff_value(key) + dungeon_extras523.buff_value(key) + ENCHANT_AURA523.buff_value(self, key) + ai_users.war.lord_value(key) + alignment_buff.buff_value(key)
+	return total + clan523.buff_value(key) + content523.buff_value(key) + item_possession523.buff_value(key) + item_appellation523.buff_value(key) + equipment_buff523.buff_value(key) + dungeon_extras523.buff_value(key) + ENCHANT_AURA523.buff_value(self, key) + ai_users.state.ranking.buff_value(AI_USER_STATE.PLAYER, key) + ai_users.war.lord_value(key) + alignment_buff.buff_value(key)
 
 ## _active_item_buff_total for a percent that may hold a fraction of a point
 ## (original 엘븐 와퍼 MoveSpeedBonus 125000 = 12.5 %); the other sources
@@ -7178,6 +7178,9 @@ func _combined_active_buffs() -> Dictionary:
 		result[key] = value
 	if ain_service.orb_active():
 		result["드래곤의 보호"] = {"remaining": maxi(0, ain_service.dragon_orb_expires_at - int(Time.get_unix_time_from_system()))}
+	# 랭커 버프 of last week's PVP 랭킹 (ai_users/pvp_ranking.gd).
+	var ranker: Dictionary = ai_users.state.ranking.player_effect(ai_users.state.now())
+	if not ranker.is_empty(): result[ranker.name] = ranker
 	return result
 
 func _is_instance_equipped(id: String) -> bool:
@@ -11818,7 +11821,7 @@ func _load_game_steps(quiet: bool, boot_frames: bool) -> void:
 	routines.import_state(data.get(ROUTINE523.SAVE_KEY, {}))
 	emblem523.import_state(data.get(EMBLEM523.SAVE_KEY, {}))
 	clan523.import_state(data.get(CLAN523.SAVE_KEY, {}))
-	ai_users.import_state(data.get(AI_USER_STATE.SAVE_KEY, {}))
+	ai_users.import_state(data.get(AI_USER_STATE.SAVE_KEY, {}), level)
 	content523.import_state(data.get(CONTENT523.SAVE_KEY, {}))
 	card_swap523.import_state(data.get(CARD_SWAP523.SAVE_KEY, {}))
 	# An older save has no ledger: its Life items start at this load time.
@@ -13890,7 +13893,7 @@ func _apply_job_skill_damage(skill: Dictionary, target: TwilightMonster) -> void
 			if style != "magic":
 				# A fresh size roll per successful physical skill hit; never on spells.
 				damage += _roll_weapon_damage(victim)
-			var critical: bool = rng.randf() < _critical_chance(crit_rate, victim.critical_resistance)
+			var critical: bool = rng.randf() < _critical_chance(crit_rate + _pvp_weapon_critical(victim, style), victim.critical_resistance)
 			if critical:
 				damage = _player_critical_damage(damage, style)
 			damage = _elemental_damage_to_monster(damage, element_name, victim)
@@ -16241,6 +16244,12 @@ func _critical_resistance_stat(kind: String="melee",elemental: bool=false) -> in
 	total += int(EQUIPMENT523_COMBAT.critical_resistance(_all_equipped_records(),kind))
 	if kind in ["melee","ranged"]:total+=int(_equipment_inven_sum(kind+"_critical_resistance"))
 	return clampi(total+int(growth.guardian_combat.critical_resistance(kind))+int(card_collections.critical_resistance(kind,elemental)), 0, 50)
+
+## 랭커 버프 'PVP 무기 크리티컬 확률' (percent): added to the critical rate of a
+## melee or ranged attack on an AI user only. The formula below is unchanged.
+func _pvp_weapon_critical(target: TwilightMonster, kind: String) -> int:
+	if kind not in ["melee", "ranged"] or not bool(target.get_meta("is_player_combatant", false)): return 0
+	return ai_users.state.ranking.buff_value(AI_USER_STATE.PLAYER, "pvp_weapon_critical")
 
 func _critical_chance(attacker_critical_rate: int, defender_critical_resistance: int) -> float:
 	return clampf(float(attacker_critical_rate - defender_critical_resistance) / 100.0, 0.0, 0.50)
