@@ -763,12 +763,28 @@ func retry_source_view() -> bool:
 func _hide_source_only_native_media() -> void:
 	if not _source_only_native_visuals: return
 	# These are the historical Sprite/species owners, not the current source view.
-	motion.frame_source = null
-	sprite.texture = null
-	sprite.material = null
-	sprite.hide()
-	if is_instance_valid(species_visual): species_visual.hide()
-	if has_node("GroundShadow"): $GroundShadow.hide()
+	# They stay as they are from step to step: write only what came back.
+	if motion.frame_source != null: motion.frame_source = null
+	if sprite.texture != null: sprite.texture = null
+	if sprite.material != null: sprite.material = null
+	if sprite.visible: sprite.hide()
+	if is_instance_valid(species_visual) and species_visual.visible: species_visual.hide()
+	if not is_instance_valid(_ground_shadow): _ground_shadow = get_node_or_null("GroundShadow")
+	if _ground_shadow != null and _ground_shadow.visible: _ground_shadow.hide()
+
+var _ground_shadow: Node = null
+
+## The historical sprite follows the motion pose. An actor drawn by its original
+## 523 body keeps that sprite empty and hidden: only the pose's own state moves.
+func _pose_sprite() -> void:
+	if _source_only_native_visuals and motion.frame_source == null and sprite.texture == null and not sprite.visible: motion.sample_hidden()
+	else: motion.apply(sprite, animation_base_scale)
+
+## Nothing holds, stuns, frightens, petrifies or freezes this monster. false
+## only means "ask each of them".
+func _uncontrolled() -> bool:
+	return stun_remaining <= 0.0 and hold_remaining <= 0.0 and fear_remaining <= 0.0 and _source_petrification_origin.is_empty() \
+		and EQUIPMENT523_INVOKE_DEBUFF._active.is_empty() and not custom_frozen()
 
 func custom_frozen() -> bool:
 	return is_instance_valid(world_controller) and world_controller.get("halphas_star")!=null and world_controller.halphas_star.combat.frozen(self)
@@ -795,9 +811,10 @@ func _physics_step(delta: float) -> void:
 		if hp_bar.max_value!=effective_hp:
 			hp=mini(hp,effective_hp)
 			hp_bar.max_value=effective_hp;hp_bar.value=hp
-	tick_reveal523(delta)
-	advance_source_option_debuffs(delta)
-	preload("res://scripts/loot/patch523_weapon_bleed.gd").tick(self,delta)
+	# Most monsters carry none of these: ask before calling.
+	if reveal_lock523 != 0.0: tick_reveal523(delta)
+	if not source_option_debuffs.is_empty(): advance_source_option_debuffs(delta)
+	if not patch523_weapon_bleed.is_empty(): preload("res://scripts/loot/patch523_weapon_bleed.gd").tick(self,delta)
 	source_boss_combat.tick(delta)
 	# Only bosses own warning/release lifetimes; normal actors have no such clock.
 	if is_boss and is_instance_valid(species_visual): species_visual.tick(delta)
@@ -806,7 +823,7 @@ func _physics_step(delta: float) -> void:
 		if visual_parked: restore_visual()
 		velocity = Vector2.ZERO
 		motion.advance(delta, Vector2.ZERO)
-		motion.apply(sprite, animation_base_scale)
+		_pose_sprite()
 		animation_state = motion.state
 		_advance_source_m_view(delta)
 		if is_instance_valid(species_visual):
@@ -825,18 +842,18 @@ func _physics_step(delta: float) -> void:
 	# keeps 30 Hz.
 	var decision_interval: float = .032
 	if not on_screen and not is_boss and not motion.active and aggro_remaining <= 0.0 and not returning_home \
-			and not is_stunned() and not is_held() and not is_feared() and poison_remaining <= 0.0 and bleed_remaining <= 0.0:
+			and (_uncontrolled() or (not is_stunned() and not is_held() and not is_feared())) and poison_remaining <= 0.0 and bleed_remaining <= 0.0:
 		decision_interval = OFFSCREEN_DECISION_INTERVAL
 	if ai.is_empty() or decision_elapsed>=decision_interval:
 		var ai_started: int = FRAME_HITCH.now()
 		_tick_ai(decision_elapsed)
 		FRAME_HITCH.detail("monster.ai", ai_started)
 		decision_elapsed = 0.
-	elif not motion.active and not is_stunned() and not is_held() and not custom_frozen():
+	elif not motion.active and (_uncontrolled() or (not is_stunned() and not is_held() and not custom_frozen())):
 		# Decisions/status clocks run at 30 Hz. Movement, facing, animation and
 		# strike markers still advance every physics frame at the engine cadence.
 		_move_on_map()
-	if is_stunned() or is_feared() or custom_frozen(): motion.cancel_attack()
+	if not _uncontrolled() and (is_stunned() or is_feared() or custom_frozen()): motion.cancel_attack()
 	var motion_started: int = FRAME_HITCH.now()
 	motion.advance(delta, (global_position - previous) / maxf(delta, 0.001))
 	FRAME_HITCH.detail("monster.motion", motion_started)
@@ -850,7 +867,7 @@ func _physics_step(delta: float) -> void:
 	var drawn: bool = boss_telegraph or on_screen or get_viewport_rect().grow(160).has_point(get_global_transform_with_canvas().origin)
 	if drawn:
 		var anim_started: int = FRAME_HITCH.now()
-		motion.apply(sprite, animation_base_scale)
+		_pose_sprite()
 		if is_instance_valid(species_visual): species_visual.update_pose()
 		FRAME_HITCH.detail("monster.anim", anim_started)
 	animation_state = motion.state
@@ -883,8 +900,14 @@ func _tick_ai(delta: float) -> void:
 	if dead or not is_instance_valid(target_player):
 		velocity = Vector2.ZERO
 		return
-	_tick_stun(delta); _tick_silence(delta); _tick_hold(delta); _tick_fear(delta)
-	_tick_poison(delta); _tick_bleed(delta); _tick_slow(delta)
+	# Each clock is asked at its own turn: poison can kill, a tick can add another.
+	if stun_remaining != 0.0: _tick_stun(delta)
+	if silence_remaining != 0.0: _tick_silence(delta)
+	if hold_remaining != 0.0: _tick_hold(delta)
+	if fear_remaining != 0.0: _tick_fear(delta)
+	if poison_remaining > 0.0: _tick_poison(delta)
+	if bleed_remaining > 0.0: _tick_bleed(delta)
+	if slow_remaining > 0.0: _tick_slow(delta)
 	if dead: velocity = Vector2.ZERO; return
 	if source_action_contract_required and (not source_boss_combat.active() or not is_instance_valid(source_m_view)):
 		# An explicit native action actor must never fall back to a host basic
@@ -921,7 +944,7 @@ func _tick_ai(delta: float) -> void:
 	enraged = next_enraged
 	_refresh_overhead_ui(distance)
 	if cell_reach > 0.0: distance = _target_distance()
-	if is_stunned() or is_feared() or custom_frozen():
+	if not _uncontrolled() and (is_stunned() or is_feared() or custom_frozen()):
 		motion.cancel_attack()
 		if is_instance_valid(species_visual): species_visual.warning_active = false
 		velocity = _fear_velocity() if is_feared() and not is_held() and not custom_frozen() and not source_option_petrified() else Vector2.ZERO
@@ -2146,9 +2169,11 @@ func _move_on_map() -> void:
 		return
 	var move_started: int = FRAME_HITCH.now()
 	var controller: Node = world_controller
-	if not _patrol_allows(global_position+velocity*get_physics_process_delta_time()): velocity = Vector2.ZERO
-	if is_instance_valid(controller) and controller.has_method("constrain_original_motion"):
-		controller.constrain_original_motion(self)
+	# A standing monster has no step to refuse; it still settles its contacts.
+	if velocity != Vector2.ZERO:
+		if not _patrol_allows(global_position+velocity*get_physics_process_delta_time()): velocity = Vector2.ZERO
+		if is_instance_valid(controller) and controller.has_method("constrain_original_motion"):
+			controller.constrain_original_motion(self)
 	move_and_slide()
 	FRAME_HITCH.detail("monster.move", move_started)
 

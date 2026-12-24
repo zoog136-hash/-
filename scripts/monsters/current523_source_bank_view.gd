@@ -166,6 +166,9 @@ func duration(role: String) -> float:
 	if track.is_empty() or bool(track.get("static_pending_timing",true)): return 0.0
 	var directions: Array = track.get("directions",[])
 	if directions.is_empty(): return 0.0
+	# A cooked track has the same sum, added in the same order.
+	var totals: Variant = track.get("direction_totals")
+	if totals is PackedFloat64Array and totals.size() == directions.size(): return totals[0]
 	var total: float = 0.0
 	for frame: Dictionary in directions[0]: total += PRESENTATION.duration(frame)
 	return total
