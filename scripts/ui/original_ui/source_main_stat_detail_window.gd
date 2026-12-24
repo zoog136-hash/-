@@ -22,7 +22,7 @@ const P="CharacterInfo_StatInfo_Detail/"
 const CARD_HEAD: float=37.0
 const LINE_HEIGHT: float=33.0
 const CARD_GAP: float=6.0
-const PERCENT: Array[String]=["attack_speed_bonus","move_speed_bonus","skill_cooldown_reduction","melee_critical","ranged_critical","magic_critical"]
+const PERCENT: Array[String]=["attack_speed_bonus","move_speed_bonus","skill_cooldown_reduction","melee_critical","ranged_critical","magic_critical","potion_heal_percent","mp_cost_reduction"]
 ## 즐겨찾기: the stat keys starred with each line's Btn_CheckBox (or a card's
 ## Btn_AllCheckBox), kept in world.ui_preferences (saved with the character).
 ## Btn_BookMarkOff/On toggles showing only the starred lines.

@@ -31,7 +31,7 @@ const SPANS: Dictionary={
 ## The cards of the right panel, as the character window groups the same values
 ## (status_detail_sheet.gd ATTRIBUTES); every other value is in the last card.
 const GROUPS: Array=[["STR",["근거리 대미지","근거리 명중"]],["DEX",["원거리 대미지","원거리 명중","AC","ER"]],
-	["CON",["최대 소지 무게"]],["INT",["마법 대미지","마법 명중"]],["WIS",["MR"]]]
+	["CON",["최대 소지 무게","물약 HP 회복"]],["INT",["마법 대미지","마법 명중","MP 소모 감소"]],["WIS",["MR","MP 회복(틱)"]]]
 const BASE_STATS: Array[String]=["STR","DEX","CON","INT","WIS","CHA"]
 const SHOWN_NAMES: Dictionary={"AC":"물리 방어력(AC)","ER":"원거리 회피력(ER)","MR":"마법 방어력(MR)","DG":"근거리 회피력(DG)"}
 ## A staged value is green (the original help pictures, HelpBox_Elixir 1-2).
@@ -138,7 +138,7 @@ func _sheets() -> Array[Dictionary]:
 func _detail_spec(label: String, now: Dictionary, next: Dictionary) -> Dictionary:
 	var value: int=int(next.get(label,0))
 	var delta: int=value-int(now.get(label,0))
-	var unit: String="%" if label.ends_with("내성") else ""
+	var unit: String="%" if label.ends_with("내성") or label in ["물약 HP 회복","MP 소모 감소"] else ""
 	var spec: Dictionary={"Text_Stat":{"role":"source_text","text":str(SHOWN_NAMES.get(label,label))},
 		"Text_Value_Modify":{"role":"source_text","visible":delta!=0,"text":("%+d" % delta)+unit},
 		"Text_Value":{"role":"source_text","text":str(value)+unit},"Text_Value_1":{"exclude":true}}
