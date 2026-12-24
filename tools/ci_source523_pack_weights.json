@@ -160,6 +160,7 @@
   "patch523_hp_interval_test": 45.0,
   "native_reusable_teleport_bag_test": 45.0,
   "patch523_effect_runtime_test": 50.0,
+  "market_box_contents_open_main_test": 150.0,
   "original_ui_refine_outcome_main_test": 75.0,
   "enchant_single_after_multi_main_test": 160.0,
   "patch523_extra_target_contract_test": 15.0,
