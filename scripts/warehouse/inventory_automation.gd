@@ -183,12 +183,60 @@ func set_source_only(enabled: bool) -> Dictionary:
 func set_native_price(_id: String, _price: int) -> Dictionary:
 	return {"ok":false,"reason":"원본 매입 목록(BuyList) 가격만 사용합니다 · 자체 매입값은 쓰지 않습니다"}
 
-## Units of a stack no physical receipt claims. A sale or deposit by name moves
-## only the count: with a receipt behind it the owner refuses the save, and with it the
-## whole plan.
-func _unreceipted(name: String, inventory: Dictionary, physical: Dictionary, deposit: bool) -> int:
+## The units of `name` a rule may move: `legacy` without a receipt, and the
+## free receipted stacks, smallest first. Each kind has its own owner: the
+## count alone for `legacy`, the stack's receipt and use ledger for the rest
+## (current523_native_stack). Locked and ranked stacks stay.
+func _owned_units(name: String, inventory: Dictionary, physical: Dictionary, deposit: bool) -> Dictionary:
 	var ids: Array = physical.keys().filter(func(id: Variant) -> bool: return physical[id] is Dictionary and physical[id].get("name") == name and physical[id].has(STACK.RECEIPT))
-	return int(inventory.get(name,0)) if ids.is_empty() else STACK.warehouse_legacy_quantity(world,name,inventory.get(name,0),physical,ids,deposit)
+	if ids.is_empty(): return {"legacy":int(inventory.get(name,0)),"stacks":[],"count":int(inventory.get(name,0))}
+	var stacks: Array = []
+	var count: int = STACK.warehouse_legacy_quantity(world,name,inventory.get(name,0),physical,ids,deposit)
+	var result: Dictionary = {"legacy":count,"stacks":stacks}
+	for id: String in ids:
+		var entry: Dictionary = physical[id]
+		if entry.has(STACK.TOKEN_RANK) or world._item_locked(name,id) or world._is_instance_equipped(id) or STACK.ammo_worn(world,name): continue
+		var owned: Dictionary = STACK.proof_entry(entry,id)
+		if owned.is_empty() or not (_depositable(name,id,owned) if deposit else _sellable_stack(name,id,owned)): continue
+		stacks.append({"id":id,"owned":owned})
+		count += int(owned.remaining)
+	stacks.sort_custom(func(one: Dictionary, two: Dictionary) -> bool: return one.id < two.id if int(one.owned.remaining) == int(two.owned.remaining) else int(one.owned.remaining) < int(two.owned.remaining))
+	result["count"] = count
+	return result
+
+func _depositable(name: String, id: String, owned: Dictionary) -> bool:
+	return STACK.warehouse_storable(owned) and world._warehouse_refusal(name,"deposit",id).is_empty()
+
+func _sellable_stack(name: String, id: String, owned: Dictionary) -> bool:
+	return BLESSED_STACKS.deadline_problem(owned.record,int(world.ui_preferences.get("patch523_source_clock_offset_minutes",540))).is_empty() and sale_refusal(name,id).is_empty()
+
+## Whole stacks move with this plan's save. The part of one more stack (a rule
+## that keeps some) is split off by its owner right after, in its own save, as
+## 모두 맡기기 does; until then it counts as still in the bag.
+func _store_stacks(name: String, stacks: Array, amount: int, inventory: Dictionary, physical: Dictionary, storage: RefCounted, splits: Array) -> void:
+	for stack: Dictionary in stacks:
+		var whole: int = int(stack.owned.remaining)
+		if amount < whole: continue
+		storage.instances[stack.id] = physical[stack.id]
+		physical.erase(stack.id)
+		storage.stacks[name] = int(storage.stacks.get(name,0)) + whole
+		inventory[name] = int(inventory[name]) - whole
+		if int(inventory[name]) == 0: inventory.erase(name)
+		amount -= whole
+	if amount < 1: return
+	for stack: Dictionary in stacks:
+		if physical.has(stack.id):
+			splits.append({"name":name,"id":stack.id,"quantity":amount})
+			return
+
+func _debit_requests(stacks: Array, amount: int) -> Array:
+	var requests: Array = []
+	for stack: Dictionary in stacks:
+		var take: int = mini(amount,int(stack.owned.remaining))
+		if take < 1: break
+		requests.append({"physical_id":stack.id,"quantity":take,"expected_quantity":stack.owned.remaining,"expected_remaining":int(stack.owned.remaining)-take,"source_native_stack_receipt":stack.owned.receipt.duplicate(true)})
+		amount -= take
+	return requests
 
 ## The merchant list's decision (sellable523.gd): what an NPC would not take by
 ## hand, automatic and schedule sale do not take either. An item he buys for
@@ -229,7 +277,9 @@ func sale_quote(name: String, quantity: int, id: String, inventory: Dictionary, 
 		quote = source_rules.quote(record,name,quantity,id,inventory,physical,world.equipped_items,wallet,original)
 	else:
 		if enforce_selection and state.get("source_only",false): return {"ok":false,"reason":"원본 자동 판매 대상이 아닙니다"}
-		quote = BUYBACK.quote(name,quantity,id,inventory,world.loot_catalog.get("by_name",{}),physical,world.equipped_items,wallet)
+		# Most 523 items are not in the older loot table: their own record.
+		var known: Dictionary = world.loot_catalog.get("by_name",{})
+		quote = BUYBACK.quote(name,quantity,id,inventory,known if known.has(name) or record.is_empty() else {name:record},physical,world.equipped_items,wallet)
 	return _original_priced(quote,original,quantity,wallet)
 
 ## The class and bless of an owned item (a physical `id` entry's own record
@@ -269,7 +319,9 @@ func _stamp(mode: String) -> String:
 ## Names a running plan leaves in the bag (the schedule's way back).
 var held_names: Array[String] = []
 
-func preview(mode: String, base: Dictionary = {}, configuration: Dictionary = {}) -> Dictionary:
+## `splits`: parts of receipted stacks an earlier deposit plan of the same
+## transaction (maintenance) moves after the save.
+func preview(mode: String, base: Dictionary = {}, configuration: Dictionary = {}, splits: Array = []) -> Dictionary:
 	if busy or mode not in ["deposit", "sell"]: return {"ok":false,"reason":"자동 처리 요청이 유효하지 않습니다"}
 	var working: Dictionary = state if configuration.is_empty() else configuration
 	if not valid(working): return {"ok":false,"reason":"자동 처리 설정이 유효하지 않습니다"}
@@ -283,6 +335,8 @@ func preview(mode: String, base: Dictionary = {}, configuration: Dictionary = {}
 	var cart: Array[Dictionary] = []
 	var skipped: Array[String] = []
 	var remaining: Array = []
+	var debits: Array = []
+	var parts: Array = splits.duplicate()
 	for rule: Dictionary in working.get(mode, []):
 		var name: String = rule.name
 		var id: String = rule.get("id", "")
@@ -309,12 +363,16 @@ func preview(mode: String, base: Dictionary = {}, configuration: Dictionary = {}
 			if not refusal.is_empty():
 				skipped.append(name + " · " + refusal)
 				continue
+		var units: Dictionary = {}
 		if id == "":
-			var free: int = _unreceipted(name,inventory,physical,mode == "deposit")
-			if free < 1:
-				skipped.append(name + (" · 원본 묶음은 자동으로 팔 수 없습니다 · 상인에게 직접 판매하세요" if mode == "sell" else " · 원본 묶음은 자동으로 맡길 수 없습니다 · 창고에서 직접 맡기세요"))
+			if splits.any(func(part: Dictionary) -> bool: return part.name == name):
+				skipped.append(name + " · 일부를 창고에 맡기는 중 · 남은 수량은 다음에 판매")
 				continue
-			count = mini(count,free)
+			units = _owned_units(name,inventory,physical,mode == "deposit")
+			count = mini(count,int(units.count))
+			if count < 1:
+				skipped.append(name + (" · 판매할 수 있는 묶음이 없습니다" if mode == "sell" else " · 맡길 수 있는 묶음이 없습니다"))
+				continue
 		if count > STORAGE.MAX_STORED: return {"ok":false,"reason":"소지 수량 범위를 확인해주세요"}
 		var before: int = wallet
 		var price_basis: String = ""
@@ -324,9 +382,15 @@ func preview(mode: String, base: Dictionary = {}, configuration: Dictionary = {}
 			if not quote.get("ok",false): return {"ok":false,"reason":name+" · "+str(quote.get("reason","매입 불가"))}
 			price_basis = str(quote.get("price_basis",""))
 			result = BUYBACK.apply(quote,inventory,physical,wallet)
-			if result.get("ok",false): wallet = int(result.wallet)
+			if result.get("ok",false):
+				wallet = int(result.wallet)
+				if id == "": debits.append_array(_debit_requests(units.stacks,count-mini(count,int(units.legacy))))
 		else:
-			result = storage.store(name,count,id,inventory,physical,world.equipped_items,id != "")
+			var plain: int = count if units.is_empty() or units.stacks.is_empty() else mini(count,int(units.legacy))
+			result = {"ok":true} if plain == 0 else storage.store(name,plain,id,inventory,physical,world.equipped_items,id != "")
+			if result.get("ok",false) and count > plain:
+				if int(storage.stacks.get(name,0)) > STORAGE.MAX_STORED-(count-plain): result = {"ok":false,"reason":"기존 창고 저장 수량 한도 초과"}
+				else: _store_stacks(name,units.stacks,count-plain,inventory,physical,storage,parts)
 		if not result.get("ok",false): return {"ok":false,"reason":name+" · "+str(result.get("reason","처리 불가"))}
 		cart.append({"name":name,"id":id,"quantity":count,"payment":wallet-before,"price_basis":price_basis,"mode":mode})
 		if id != "": remaining.pop_back()
@@ -335,6 +399,15 @@ func preview(mode: String, base: Dictionary = {}, configuration: Dictionary = {}
 	if mode == "sell": sync_category_targets(next)
 	var override: Dictionary = {"inventory":inventory,"item_instances":physical,"warehouse":storage.snapshot(),"gold":wallet,KEY:next}
 	if base.has("quest_state"): override["quest_state"] = base.quest_state
+	if not debits.is_empty():
+		# The stack owner books each unit sold against its receipt.
+		var stage: Dictionary = STACK.stage_debit(world,debits,true)
+		if not stage.get("ok",false): return {"ok":false,"reason":str(stage.get("reason",stage.get("message","원본 묶음 차감을 확인할 수 없습니다")))}
+		for request: Dictionary in debits:
+			var sold: String = request.physical_id
+			if stage.overrides.item_instances.has(sold): physical[sold] = stage.overrides.item_instances[sold]
+			else: physical.erase(sold)
+		override["consumable_state"] = stage.overrides.consumable_state
 	var rewards: Array = cart.filter(func(row: Dictionary) -> bool: return row.mode == "sell" and str(row.name).begins_with(HELD_TRADE.PREFIX)).map(func(row: Dictionary) -> String: return str(row.id))
 	if not rewards.is_empty():
 		var ledger: Dictionary = HELD_TRADE.gear_ledger(world,rewards,base.get("quest_state",{}))
@@ -342,7 +415,7 @@ func preview(mode: String, base: Dictionary = {}, configuration: Dictionary = {}
 		override["quest_state"] = ledger.state
 		for row: Dictionary in cart:
 			if int(inventory.get(row.name,0)) <= 0 and str(row.name).begins_with(HELD_TRADE.PREFIX): inventory.erase(row.name)
-	return {"ok":true,"mode":mode,"stamp":_stamp(mode),"cart":cart,"skipped":skipped,"payment":wallet-int(base.get("gold",world.gold)),"override":override}
+	return {"ok":true,"mode":mode,"stamp":_stamp(mode),"cart":cart,"skipped":skipped,"payment":wallet-int(base.get("gold",world.gold)),"override":override,"splits":parts}
 
 static func sync_category_targets(next: Dictionary) -> void:
 	if not next.has("equipment_category"): return
@@ -364,20 +437,50 @@ func execute(mode: String, stamp: String) -> Dictionary:
 
 func commit_plan(plan: Dictionary) -> Dictionary:
 	if busy: return {"ok":false,"reason":"거래 처리 중입니다"}
-	busy = true
 	var staged: Dictionary = plan.override
+	var arriving: bool = staged.warehouse.instances.keys().any(func(id: String) -> bool: return staged.warehouse.instances[id].has(STACK.RECEIPT) and not world.warehouse.instances.has(id))
+	var native: bool = arriving or staged.has("consumable_state")
+	if native and STACK.busy: return {"ok":false,"reason":"원본 묶음 거래를 처리 중입니다"}
+	busy = true
+	if arriving:
+		# The stack owner's seal: whole receipts change sides in this save.
+		STACK.busy = true
+		STACK._candidate_kind = "warehouse_transfer"
+		STACK._candidate = staged.duplicate(true)
 	var error: Error = world.quest_item_provider.commit_held_save(world,staged) if staged.has("quest_state") else world._save_game(true,staged)
+	if arriving:
+		STACK._candidate = {}
+		STACK._candidate_kind = ""
+		STACK.busy = false
 	if error == OK:
 		if staged.has("quest_state"): world.quest_service.item_grants = staged.quest_state.item_grants
 		world.inventory = staged.inventory
 		world.item_instances = staged.item_instances
 		world.warehouse.restore(staged.warehouse)
 		world.gold = int(staged.gold)
+		if staged.has("consumable_state"): world.consumable_service.import_state(staged.consumable_state)
 		state = staged[KEY]
 	busy = false
-	if error != OK: return {"ok":false,"reason":"저장 실패 · 아이템·아데나·창고 보존"}
+	if error != OK: return {"ok":false,"reason":STACK.refused_save(world,"저장 결과를 확인할 수 없습니다 · 다시 접속한 뒤 이용하세요") if native else "저장 실패 · 아이템·아데나·창고 보존"}
+	var cart: Array = plan.cart.duplicate(true)
+	var problem: String = _move_parts(plan.get("splits",[]),cart)
+	if arriving: STACK.fold_warehouse(world)
 	world._update_hud()
 	world.hud.refresh_inventory(world.inventory)
-	world.hud.append_log("자동 정비 · %d항목 · +%d 아데나" % [plan.cart.size(),int(plan.payment)])
-	world.hud.show_message("자동 처리 완료 · %d항목" % plan.cart.size())
-	return {"ok":true,"cart":plan.cart,"payment":plan.payment}
+	world.hud.append_log("자동 정비 · %d항목 · +%d 아데나" % [cart.size(),int(plan.payment)])
+	world.hud.show_message("자동 처리 완료 · %d항목%s" % [cart.size()," · "+problem if not problem.is_empty() else ""])
+	return {"ok":true,"cart":cart,"payment":plan.payment}
+
+## Splits and stores the rest of a deposit through the stack owner. What it
+## refuses stays in the bag and leaves the cart.
+func _move_parts(parts: Array, cart: Array) -> String:
+	var problem: String = ""
+	for part: Dictionary in parts:
+		var moved: Dictionary = STACK.transfer_warehouse(world,part.name,int(part.quantity),"deposit",part.id)
+		if moved.get("ok",false): continue
+		problem = str(moved.get("message",moved.get("reason","일부를 맡기지 못했습니다")))
+		for row: Dictionary in cart:
+			if row.mode == "deposit" and row.name == part.name: row.quantity = int(row.quantity) - int(part.quantity)
+	for index: int in range(cart.size()-1,-1,-1):
+		if int(cart[index].quantity) < 1: cart.remove_at(index)
+	return problem
