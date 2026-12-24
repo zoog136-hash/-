@@ -75,7 +75,9 @@ func _native_close(node: Node) -> Control:
 		var button: Variant=node.get_meta("source_button")
 		if is_instance_valid(button) and "_activation" in button:
 			var action: Callable=button._activation
-			if action.is_valid() and action.get_method()==&"_close_requested" and button._input_available():
+			# The PvP book asks through a guard: _window_tap.bind("_close_requested",[]).
+			var closes: bool=action.is_valid() and (action.get_method()==&"_close_requested" or action.get_method()==&"_window_tap" and "_close_requested" in action.get_bound_arguments())
+			if closes and button._input_available():
 				return button._input_area
 	for child: Node in node.get_children():
 		var found: Control=_native_close(child)
