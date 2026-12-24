@@ -8,7 +8,11 @@ extends RefCounted
 const SOURCE = preload("res://scripts/resources/current523_source_bank.gd")
 ## StatusEffectAttr value kinds that are sprites: 8 = the state's own picture
 ## (쇼크 스턴 15873, 슬리핑 15868), 48 = the aura on the body (슬로우 18953).
-const STATUS_SPRITE_KINDS: Array[int] = [8, 48]
+## 193 and 232 hold one sprite each (26098, 26327).
+const STATUS_SPRITE_KINDS: Array[int] = [8, 48, 193, 232]
+## Kinds that name a SpriteGroup instead: every picture of the group lies on the
+## body at once (버서커 광폭화, 버닝 하트, 하울, 우라칸, 저지먼트(디바인)).
+const STATUS_GROUP_KINDS: Array[int] = [213, 261]
 const STATUS_BONUSES: Array[String] = ["StatusEffectID", "SpellTriggerStatusEffectID", "RunSpriteStatusEffectID"]
 ## Modes and rows this offline game does not have.
 const ABSENT_NAMES: Array[String] = ["이벤트", "미사용", "테스트", "TEST", "디펜스", "BattleRoyale", "LuckyDefence"]
@@ -28,13 +32,26 @@ static func absent_name(name: String) -> bool:
 ## one gender (GenderID above 0) is not part of the shared picture.
 static func status_sprites() -> Dictionary:
 	var out: Dictionary = {}
+	var groups: Dictionary = sprite_groups()
 	for row: Dictionary in SOURCE.table_rows("StatusEffectAttr"):
 		var kind: int = _int(row.get("StatusEffectAttrType"))
-		if kind not in STATUS_SPRITE_KINDS or _int(row.get("GenderID")) != 0 or _int(row.get("Value")) <= 0: continue
+		var value: int = _int(row.get("Value"))
+		if _int(row.get("GenderID")) != 0 or value <= 0: continue
+		var sprites: Array = [value] if kind in STATUS_SPRITE_KINDS else groups.get(value, []) if kind in STATUS_GROUP_KINDS else []
+		if sprites.is_empty(): continue
 		var id: int = _int(row.get("StatusEffectID"))
 		if not out.has(id): out[id] = []
-		out[id].append([kind, _int(row.get("Value"))])
+		for sprite: Variant in sprites: out[id].append([kind, _int(sprite)])
 	return out
+
+## SpriteGroupID -> its sprites, in table order.
+static func sprite_groups() -> Dictionary:
+	var groups: Dictionary = {}
+	for row: Dictionary in SOURCE.table_rows("SpriteGroupData"):
+		var id: int = _int(row.get("SpriteGroupID"))
+		if not groups.has(id): groups[id] = []
+		groups[id].append(row.get("SpriteID"))
+	return groups
 
 ## [source, sprite] pairs in table order, each once.
 static func pairs() -> Array:
@@ -74,11 +91,7 @@ static func pairs() -> Array:
 	for row: Dictionary in SOURCE.table_rows("TeleportEffect"):
 		push.call("teleport", row.get("LeaveEffectSpriteID"))
 		push.call("teleport", row.get("EnterEffectSpriteID"))
-	var groups: Dictionary = {}
-	for row: Dictionary in SOURCE.table_rows("SpriteGroupData"):
-		var id: int = _int(row.get("SpriteGroupID"))
-		if not groups.has(id): groups[id] = []
-		groups[id].append(row.get("SpriteID"))
+	var groups: Dictionary = sprite_groups()
 	for entry: Array in [["SpellClass", ["CasterEffectSpriteGroupID", "AdditionalEffectSpriteGroupID"]], ["InvokeOption", ["TargetEffectSpriteGroupID", "AttackerEffectSpriteGroupID"]]]:
 		for row: Dictionary in SOURCE.table_rows(entry[0]):
 			if row.get("TestSpell") == true: continue
