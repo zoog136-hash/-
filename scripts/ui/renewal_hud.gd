@@ -106,6 +106,10 @@ var _empty_buff_label: Label
 ## then), else null and buff_row is the TWILIGHT row.
 var _buff_strip: RefCounted
 var _own_buff_row: HBoxContainer
+## The debuffs on the player (player_debuffs523.gd rows) and their slots in the
+## strip's ListView_DBuff. Without the original strip there is no debuff row.
+var _debuffs: Array = []
+var _debuff_views: Dictionary = {}
 const ClassSelectUI = preload("res://scripts/ui/renewal_class_select.gd")
 var dungeon_progress_refresh_pending: bool = false
 const CraftUI = preload("res://scripts/ui/renewal_crafting.gd")
@@ -909,21 +913,19 @@ func _publish_active_buffs(buffs: Dictionary) -> void:
 	var context: Array = [image_pack.get_instance_id() if image_pack != null else -1, images.original_ui_revision(), source_images_selected, strip.get_instance_id() if strip != null else 0]
 	if context != _buff_view_context:
 		if is_instance_valid(buff_row): _clear_children(buff_row)
+		if _buff_strip != null and is_instance_valid(_buff_strip.debuff_row): _clear_children(_buff_strip.debuff_row)
 		if _buff_strip == null: _own_buff_row = buff_row
 		_buff_strip = strip
 		buff_row = strip.row if strip != null else _own_buff_row
 		_buff_views.clear()
+		_debuff_views.clear()
 		_empty_buff_label = null
 		_buff_view_context = context
+		if not _debuffs.is_empty(): publish_debuffs(_debuffs)
 	var passives: Dictionary = passive_buff_rows()
 	var keys: Array = buffs.keys().slice(0, 8)
 	if keys.size() < 8: keys.append_array(passives.keys().slice(0, 8 - keys.size()))
-	for key: Variant in _buff_views.keys():
-		if keys.has(key): continue
-		var button: Button = _buff_views[key].button
-		buff_row.remove_child(button)
-		button.queue_free()
-		_buff_views.erase(key)
+	_drop_effect_views(buff_row, _buff_views, keys)
 	if keys.is_empty() and _buff_strip == null:
 		if not is_instance_valid(_empty_buff_label):
 			_empty_buff_label = UI.label("활성 효과 없음", 11, UI.MUTED)
@@ -935,26 +937,53 @@ func _publish_active_buffs(buffs: Dictionary) -> void:
 	for index: int in keys.size():
 		var key: Variant = keys[index]
 		var entry: Variant = buffs.get(key, passives.get(key))
-		var effect: Dictionary = entry if entry is Dictionary else {}
-		var passive: bool = effect.get("passive", false)
-		var time: int = -1 if passive else int(ceil(float(effect.get("remaining", 0))))
-		var identity: Dictionary = effect.duplicate()
-		identity.erase("remaining")
-		var row: Dictionary = _buff_views.get(key, {})
-		if row.is_empty() or row.identity != identity:
-			if not row.is_empty():
-				buff_row.remove_child(row.button)
-				row.button.queue_free()
-			row = _add_active_buff_view(str(key), identity)
-			_buff_views[key] = row
-		if row.button.get_index() != index: buff_row.move_child(row.button, index)
-		if not row.has("time") or row.time != time:
-			row.time = time
-			if _buff_strip != null: row.remaining.set_source_text(_buff_strip.time_text(time))
-			else: row.remaining.text = "" if passive else "%ds" % time
-			var label: String = str(effect.get("display_name", key))
-			row.button.tooltip_text = label + (" · 패시브" if passive else " · %d초" % time) + row.missing_hint
+		_show_effect_view(buff_row, _buff_views, index, key, entry if entry is Dictionary else {}, "buff")
 	_buff_view_context[1] = images.original_ui_revision()
+
+func _drop_effect_views(list: HBoxContainer, views: Dictionary, kept: Array) -> void:
+	for key: Variant in views.keys():
+		if kept.has(key): continue
+		var button: Button = views[key].button
+		list.remove_child(button)
+		button.queue_free()
+		views.erase(key)
+
+func _show_effect_view(list: HBoxContainer, views: Dictionary, index: int, key: Variant, effect: Dictionary, tab: String) -> void:
+	var identity: Dictionary = effect.duplicate()
+	identity.erase("remaining")
+	var row: Dictionary = views.get(key, {})
+	if row.is_empty() or row.identity != identity:
+		if not row.is_empty():
+			list.remove_child(row.button)
+			row.button.queue_free()
+		row = _add_active_buff_view(list, str(key), identity, tab)
+		views[key] = row
+	if row.button.get_index() != index: list.move_child(row.button, index)
+	_show_effect_time(row, key, effect)
+
+func _show_effect_time(row: Dictionary, key: Variant, effect: Dictionary) -> void:
+	var passive: bool = effect.get("passive", false)
+	var time: int = -1 if passive else int(ceil(float(effect.get("remaining", 0))))
+	if row.has("time") and row.time == time: return
+	row.time = time
+	if _buff_strip != null: row.remaining.set_source_text(_buff_strip.time_text(time))
+	else: row.remaining.text = "" if passive else "%ds" % time
+	var label: String = str(effect.get("display_name", key))
+	row.button.tooltip_text = label + (" · 패시브" if passive else " · %d초" % time) + row.missing_hint
+
+## The debuffs on the player: one slot each in the original ListView_DBuff,
+## beside the eight slots of the good effects. World calls it when one lands or
+## ends, publish_debuff_seconds() once a second while one runs.
+func publish_debuffs(rows: Array) -> void:
+	_debuffs = rows
+	if _buff_strip == null or not is_instance_valid(_buff_strip.debuff_row): return
+	var shown: Array = rows.slice(0, _buff_strip.debuff_slots)
+	_drop_effect_views(_buff_strip.debuff_row, _debuff_views, shown.map(func(row: Dictionary) -> String: return row.key))
+	for index: int in shown.size(): _show_effect_view(_buff_strip.debuff_row, _debuff_views, index, shown[index].key, shown[index].effect, "debuff")
+
+func publish_debuff_seconds(rows: Array) -> void:
+	for row: Dictionary in rows:
+		if is_instance_valid(_debuff_views.get(row.key, {}).get("button")): _show_effect_time(_debuff_views[row.key], row.key, row.effect)
 
 func passive_buff_detail_values(id: String) -> Dictionary:
 	var service: Variant = get_parent().get("original_skills")
@@ -972,8 +1001,8 @@ func passive_buff_rows() -> Dictionary:
 	shown.merge(rows)
 	return shown
 
-func _add_active_buff_view(key: String, identity: Dictionary) -> Dictionary:
-	var button := UI.button("", open_buff_info.bind(key), Vector2(36, 42))
+func _add_active_buff_view(list: HBoxContainer, key: String, identity: Dictionary, tab: String) -> Dictionary:
+	var button := UI.button("", open_buff_info.bind(key, tab), Vector2(36, 42))
 	var icon := TextureRect.new()
 	var source_image: Dictionary = _source523_buff_image(identity)
 	if source_image.handled:
@@ -998,13 +1027,13 @@ func _add_active_buff_view(key: String, identity: Dictionary) -> Dictionary:
 	var missing_hint: String = ""
 	if source_image.handled and icon.texture == null and not source_image.get("scene_result", {}).get("ok", false):
 		missing_hint = " · 원본 아이콘 " + Source523SkillImages.missing_label(source_image)
-	buff_row.add_child(button)
+	list.add_child(button)
 	return {"button":button, "remaining":remaining, "identity":identity.duplicate(true), "missing_hint":missing_hint}
 
 ## A tap on the active effect row: the original 523 버프 정보 window
 ## (source_main_buff_info_window); the character window without it.
-func open_buff_info(key: String = "") -> void:
-	if _open_original_feature("buff_info", [key]):return
+func open_buff_info(key: String = "", tab: String = "buff") -> void:
+	if _open_original_feature("buff_info", [key, tab]):return
 	open_character()
 
 func _source523_buff_image(effect: Dictionary) -> Dictionary:
