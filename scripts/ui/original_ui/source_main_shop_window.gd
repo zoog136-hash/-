@@ -11,7 +11,8 @@ extends RefCounted
 ## the products MarketDisplay files under that category (DisplayIndex order).
 ## A category with no sold product has no tab.
 ## Tapping a card quotes the offer (world.source_shop), opens the original
-## quantity keypad (Common_Calculator) and buys with game currency only (다이아
+## quantity keypad (Common_Calculator), asks once more with the total
+## (_purchase_review) and buys with game currency only (다이아
 ## etc.; no real payment): the goods go into the bag in the same save, or stay
 ## in the 보관함 when the bag cannot take them (TWILIGHT 근사: the offline game
 ## receives the order box at once). Dragging a card scrolls the list (the
@@ -98,6 +99,8 @@ const SLOT_OFF=1168
 const SLOT_OFF_COUNT=1636
 const SLOT_OFF_TEXT=1232
 const PURCHASED_DESC: int=54752
+## "구매 하겠습니까?"
+const ASK_TEXT: int=102
 ## Shop_List_SlotSet: column width and the two card centres (Cocos y up).
 const COLUMN_WIDTH: float=294.0
 const CARD_X: float=147.0
@@ -142,6 +145,8 @@ var _receipt_cache: Dictionary={}
 ## AssetView.AssetId -> resolved currency picture of this opening.
 var _payment_pictures: Dictionary={}
 var _receipt: Control
+## Only the newest question may pay, once.
+var _purchase_ticket: int=0
 ## True while the 보관함 tab (Shop_Tab_Storage) is shown; its pending orders.
 var storage: bool=false
 var orders: Array=[]
@@ -581,7 +586,7 @@ func _buy(id: int) -> Dictionary:
 		var short: String=shortage_text(id)
 		hud.call("show_message",short)
 		return {"ok":true,"refused":short}
-	var opened: Dictionary=calculator.open(parent,limit,Callable(self,"purchase").bind(id))
+	var opened: Dictionary=calculator.open(parent,limit,Callable(self,"_purchase_review").bind(id))
 	if opened.get("handled",false):return {"ok":true,"requested":id,"calculator":true,"maximum":limit}
 	hud.call("_report_original_window_unavailable","구매 수량 입력",opened)
 	return opened
@@ -616,6 +621,51 @@ func shortage_text(id: int) -> String:
 static func _has_final(word: String) -> bool:
 	var code: int=word.unicode_at(word.length()-1) if not word.is_empty() else 0
 	return code>=0xAC00 and code<=0xD7A3 and (code-0xAC00)%28!=0
+
+## One more question between the keypad and the payment (user decision
+## 2026-12-24, a TWILIGHT choice: 523 has the line, not proof that its shop asks
+## here): product, count, total price and, for a single item, what is given, in
+## the original Common_MessageBox with UITextData_Korean 102.
+func _purchase_review(amount: int, id: int) -> void:
+	_purchase_ticket+=1
+	if not is_open():return
+	var hud: Object=_hud.get_ref()
+	var panel: Object=_panel.get_ref()
+	if hud==null or panel==null:return
+	var quote: Dictionary=hud.get_parent().get("source_shop").call("quote",id,amount)
+	if not quote.get("ok",false):
+		var reason: String=str(quote.get("reason","구매할 수 없는 상품입니다"))
+		hud.call("show_message",shortage_text(id) if reason==SHORT_REASON else reason)
+		return
+	hud.call("confirm_source_action","구매 확인",purchase_text(quote,panel),"구매",Callable(self,"_purchase_confirmed").bind(amount,id,_terms(quote),_purchase_ticket),true)
+
+static func purchase_text(quote: Dictionary, panel: Object) -> String:
+	var catalog: Object=panel.get("catalog")
+	var title: String=str(catalog.label(int(catalog.record(MARKET,int(quote.offer_id)).get("DescID",0))))
+	if title.is_empty():title=str(quote.name)
+	var lines: PackedStringArray=["%s ×%s"%[title,Store.price_text(int(quote.quantity))]]
+	var goods: Array=quote.goods
+	if goods.size()==1 and int(goods[0].unit_id)==4:
+		lines.append("지급: %s ×%s"%[panel.call("_item_name",int(goods[0].class_id)),Store.price_text(int(goods[0].amount))])
+	lines.append("총 %s %s"%[Store.price_text(int(quote.payment.amount)),panel.call("_value_name",int(quote.payment.unit_id),int(quote.payment.class_id))])
+	var ask: String=str(DEF.row("UITextData_Korean",ASK_TEXT).get("Description","")).strip_edges()
+	lines.append(ask if not ask.is_empty() else "구매 하겠습니까?")
+	return "\n".join(lines)
+
+## What the buyer agreed to: another price or other goods need a new question.
+static func _terms(quote: Dictionary) -> Array:
+	return [quote.get("payment"),quote.get("goods")]
+
+func _purchase_confirmed(_count: int, amount: int, id: int, terms: Array, ticket: int) -> void:
+	if not is_open() or ticket!=_purchase_ticket:return
+	_purchase_ticket+=1
+	var hud: Object=_hud.get_ref()
+	if hud==null:return
+	var quote: Dictionary=hud.get_parent().get("source_shop").call("quote",id,amount)
+	if quote.get("ok",false) and _terms(quote)!=terms:
+		hud.call("show_message","구매 조건이 변경되었습니다. 다시 선택하세요")
+		return
+	purchase(amount,id)
 
 ## Pays `amount` of offer `id` with game currency; the goods go to the bag
 ## (the 보관함 keeps them when the bag cannot take them).

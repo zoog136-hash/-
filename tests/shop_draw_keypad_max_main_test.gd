@@ -102,6 +102,7 @@ func original() -> void:
 	if not await press("_buy", ELEVEN) or not await press("press_max"): return
 	check(shop.calculator.value == 10, "MAX of 11회 is 10: %d" % shop.calculator.value)
 	if not await press("select"): return
+	check(await preload("res://tests/shop_purchase523_test.gd").confirm_sale(self, world.hud), "the purchase is asked once more")
 	await frames(8)
 	var bought: Dictionary = shop.last_purchase
 	check(bought.get("ok", false), "MAX is bought: %s" % str(bought.get("reason", "")))

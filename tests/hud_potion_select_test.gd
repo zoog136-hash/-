@@ -22,7 +22,7 @@ func _initialize() -> void: call_deferred("run")
 
 func popup_buttons(world: Node) -> Array:
 	var popup: Variant = world.hud.get("hud_potion_choice")
-	if not is_instance_valid(popup): return []
+	if not is_instance_valid(popup) or popup.is_queued_for_deletion(): return []
 	return (popup as Node).find_children("*", "Button", true, false)
 
 func run() -> void:
@@ -54,6 +54,14 @@ func run() -> void:
 		world.hud.open_hud_potion_choice()
 		var buttons: Array = popup_buttons(world)
 		check(buttons.size() == 3, "the chooser shows one row per potion (%d)" % buttons.size())
+		check(world.hud.blocks_keyboard_input(), "the open chooser holds the HUD's modal guard")
+		# The phone sends no mouse for a touch: a touch outside must close it.
+		var outside := InputEventScreenTouch.new()
+		outside.pressed = true
+		world.hud.hud_potion_choice._gui_input(outside)
+		check(popup_buttons(world).is_empty() and not world.hud.get_node("Root").has_node("TwilightConfirmation"), "a touch outside closes the chooser")
+		world.hud.open_hud_potion_choice()
+		buttons = popup_buttons(world)
 		var strong: String = str(names.get(236, ""))
 		for button: Button in buttons:
 			if str(button.text).begins_with(preload("res://scripts/ui/source523_item_identity.gd").screen_text(strong)): button.pressed.emit()
