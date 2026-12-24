@@ -81,7 +81,7 @@ func import_state(raw: Variant) -> void:
 	if player_value is Dictionary:
 		for field: String in ["alignment","pk","pvp_kills","pvp_deaths"]:
 			state.player[field] = int((player_value as Dictionary).get(field, 0))
-		state.player.alignment = _clamp_alignment(int(state.player.alignment))
+		state.player.alignment = saved_alignment(data)
 	for field: String in ["grudges","declared","clan_grudges","requests","left","allies"]:
 		var value: Variant = data.get(field, {})
 		if value is Dictionary:
@@ -187,6 +187,13 @@ func _unique_name(rng: RandomNumberGenerator) -> String:
 
 static func _clamp_alignment(value: int) -> int:
 	return clampi(value, int(rule("alignment","minimum",-32768)), int(rule("alignment","maximum",32767)))
+
+## The player's alignment in a saved state's SAVE_KEY value, as import_state
+## takes it: 0 for an older save without one. Changes nothing.
+static func saved_alignment(raw: Variant) -> int:
+	var saved: Variant = raw.get("player") if raw is Dictionary else null
+	var value: Variant = saved.get("alignment") if saved is Dictionary else null
+	return _clamp_alignment(int(value)) if value is int or value is float else 0
 
 func alignment(id: String) -> int:
 	if id == PLAYER: return int(state.player.alignment)
