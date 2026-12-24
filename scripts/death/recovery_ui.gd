@@ -89,7 +89,7 @@ func refresh() -> void:
 			for mode: String in (["free","certificate","adena","gem"] if kind == "exp" else ["adena","gem"]):
 				var request: Dictionary = service.quote(str(entry.id),kind,mode)
 				var caption: String = ("경험치" if kind == "exp" else "아이템")+" · "+{"free":"무료 복구","certificate":"구호증서 복구","adena":"아데나 복구","gem":"다이아 복구"}[mode]
-				if request.ok: caption += " (%d)" % int(request.cost)
+				if request.ok: caption += " (%d)" % int(request.cost) + (" · 경험치 %d" % int(request.restored) if kind == "exp" else "")
 				else: caption += " · "+str(request.message)
 				var action := button(caption,func() -> void: _confirm(str(entry.id),kind,mode),"Death523_%s_%s_%s" % [entry.id,kind,mode])
 				if kind == "item":
@@ -103,7 +103,7 @@ func _confirm(id: String, kind: String, mode: String) -> void:
 	var request: Dictionary = service.quote(id,kind,mode)
 	if not request.ok: result.text = str(request.message); return
 	var currency: String = {"free":"무료 횟수 1회","certificate":"%s %d개 (자체 소모량)" % [str(request.certificate.get("name","구호증서")),int(request.cost)],"adena":"%d 아데나" % int(request.cost),"gem":"%d 다이아" % int(request.cost)}[mode]
-	FixedReview.request(service.world.hud,"사망 복구 확인","#%s %s 복구합니다.\n소모: %s\n%s" % [id,"경험치를" if kind == "exp" else "원래 장비를",currency,"자체 복구비/환산/소모 정책 적용" if kind == "item" or mode in ["gem","certificate"] or not service.source.ready else "원본 레벨별 비용 · 로컬 아데나 연결"],"복구",func(_amount: int) -> void:
+	FixedReview.request(service.world.hud,"사망 복구 확인","%s\n소모: %s\n%s" % ["#%s %s" % [id,service.exp_confirm_text(request)] if kind == "exp" else "#%s 원래 장비를 복구합니다." % id,currency,"자체 복구비/환산/소모 정책 적용" if kind == "item" or mode in ["gem","certificate"] or not service.source.ready else "원본 레벨별 비용 · 로컬 아데나 연결"],"복구",func(_amount: int) -> void:
 		var response: Dictionary = service.recover(request)
 		refresh()
 		result.text = str(response.message)

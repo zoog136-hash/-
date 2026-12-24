@@ -409,6 +409,24 @@ func expand_slot(request: Dictionary) -> Dictionary:
 	state = next; world.inventory = inventory; busy = false; world._update_hud()
 	return {"ok":true,"message":"복구 슬롯 확장 완료 · 저장했습니다"}
 
+## UITextData_Korean 10962: the adena recovery returns 70 % of the lost
+## experience; 10952 (free), 10972 (certificate) and 10982 return all of it.
+const ADENA_EXP_PERCENT: int = 70
+const EXP_CONFIRM_TEXT: Dictionary = {
+	"free":"선택된 경험치를 무료복구 하시겠습니까?",
+	"adena":"선택된 경험치를 복구 하시겠습니까?",
+	"certificate":"선택된 경험치를 구호증서로 복구 하시겠습니까?",
+	"gem":"선택된 경험치를 복구 하시겠습니까?",
+}
+
+static func restored_experience(lost: int, mode: String) -> int:
+	return lost * ADENA_EXP_PERCENT / 100 if mode == "adena" else lost
+
+## The original question of an experience recovery and the exact amount.
+static func exp_confirm_text(request: Dictionary) -> String:
+	var mode: String = str(request.mode)
+	return "%s\n(손실된 경험치 %d%% 복구)\n경험치 %d 중 %d 복구" % [EXP_CONFIRM_TEXT[mode], ADENA_EXP_PERCENT if mode == "adena" else 100, int(request.lost), int(request.restored)]
+
 func quote(id: String, kind: String, mode: String) -> Dictionary:
 	if blocked() or save_blocked or busy: return fail("사망 또는 저장 보호 중입니다")
 	if kind not in ["exp","item"] or mode not in ["free","adena","gem","certificate"]: return fail("알 수 없는 복구 요청")
@@ -438,7 +456,9 @@ func quote(id: String, kind: String, mode: String) -> Dictionary:
 		if ownership({"item_instances":world.item_instances,"warehouse":world.warehouse.snapshot(),"equipment_collections":world.equipment_collections.export_state(),"ground_drops":world._ground_drops_snapshot()}).has(str(entry.item.id)): return fail("같은 물리 장비 ID가 이미 존재합니다")
 		var weight: int = int(world.item_weight_index.get(str(physical.name),3))
 		if world._inventory_total_weight()+weight > world._carrying_capacity(): return fail("소지품 무게가 초과됩니다")
-	return {"ok":true,"id":id,"kind":kind,"mode":mode,"cost":cost,"revision":state.revision,"age":age,"certificate":certificate,"message":""}
+	var out: Dictionary = {"ok":true,"id":id,"kind":kind,"mode":mode,"cost":cost,"revision":state.revision,"age":age,"certificate":certificate,"message":""}
+	if kind == "exp": out.merge({"lost":int(entry.exp),"restored":restored_experience(int(entry.exp),mode)})
+	return out
 
 func authorizes_recovery_save(staged: Dictionary) -> bool:
 	if not busy or _saving_recovery_fields.is_empty() or not staged.get(KEY) is Dictionary: return false
@@ -463,13 +483,14 @@ func recover(request: Dictionary) -> Dictionary:
 	if current.mode == "free":
 		if _day(now()) > int(next.free_day): next.free_day = _day(now()); next.free_used = 0
 		next.free_used = int(next.free_used)+1
-	if current.kind == "exp": fields.merge(_exp_gain(int(entry.exp)),true)
+	if current.kind == "exp": fields.merge(_exp_gain(int(current.restored)),true)
 	else:
 		var item_name: String = str(entry.item.physical.name)
 		fields.inventory[item_name] = int(fields.inventory.get(item_name,0))+1
 		fields.item_instances[str(entry.item.id)] = entry.item.physical.duplicate(true)
 	entry[str(current.kind)+"_claimed"] = true
 	entry[str(current.kind)+"_receipt"] = {"at":now(),"mode":current.mode,"cost":current.cost}
+	if current.kind == "exp": entry[str(current.kind)+"_receipt"]["restored"] = int(current.restored)
 	if current.mode == "certificate": entry[str(current.kind)+"_receipt"]["certificate"] = current.certificate.duplicate(true)
 	next.revision = int(next.revision)+1; fields[KEY] = next
 	_saving_recovery_fields = fields.duplicate(true)
