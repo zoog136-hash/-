@@ -1,6 +1,6 @@
 extends SceneTree
 const QA=preload("res://tests/qa_class_selection.gd")
-const Cards=preload("res://scripts/card_draw_fusion.gd")
+const Cards=preload("res://scripts/cards/card_fusion523.gd")
 var failures: Array[String]=[]
 func _initialize() -> void:call_deferred("run")
 func frames() -> void:

@@ -102,15 +102,22 @@ func elixir() -> void:
 	if not grant(ELIXIR, 6) or not grant(CANDLE, 1): return
 	await open("half_elixir")
 	var runtime: Object = world.half_elixir
+	# 복 용 opens the original list of the held elixirs; 복용 there takes one.
+	if not await press("_charge"): return
 	for round: int in 5:
 		var points: int = int(runtime.state.points)
-		if not await press("_charge") or not await press("_accept"): return
+		if not await press("_take_pressed", "%d, false" % ELIXIR): return
 		check(units(ELIXIR) == 5 - round and int(runtime.state.points) == points + 1, "복용 %d takes one 하프 엘릭서 for one point: %d left, points %d (%s)" % [round + 1, units(ELIXIR), int(runtime.state.points), hud.message_label.text])
 	var bound: Array = []
 	for id: String in runtime.source.profile(runtime.state.context):
 		if int(runtime.source.profile(runtime.state.context)[id].raw.Cost) <= 5: bound.append(id)
 	if not check(not bound.is_empty(), "something can be invested in"): return
-	if not await press("_invest", "\"%s\"" % bound[0]) or not await press("_accept"): return
+	if not await press("_close_take"): return
+	check(buttons(hud, "_take_pressed", "", []).is_empty(), "a touch beside the list closes it")
+	# The arrow only stages the point; 능력치 결정 invests it.
+	if not await press("_step", "\"%s\", 1" % bound[0]): return
+	check(runtime.state.allocations.is_empty(), "nothing is invested before 능력치 결정")
+	if not await press("_decide"): return
 	check(not runtime.state.allocations.is_empty(), "a point is invested")
 	if not await press("_reset") or not await press("_accept"): return
 	check(units(CANDLE) == 0 and runtime.state.allocations.is_empty() and int(runtime.state.points) == 5, "능력치 초기화 takes the candle and returns the points: %d, %s (%s)" % [units(CANDLE), runtime.state.allocations, hud.message_label.text])

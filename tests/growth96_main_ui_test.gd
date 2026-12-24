@@ -240,7 +240,7 @@ func run() -> void:
 	check(not rt.quote("register",card).ok,"UI transaction duplicate rejected")
 	for id: String in rt.source.cards:
 		if not rt.state.registrations.has(id): check(not rt.quote("register",id).ok,"unearned token cannot register remaining choice"); break
-	check(rt.bonus("local_reduction_efficiency:percent") == 0,"unrecovered percent formula stays disabled by default")
+	check(rt.bonus("local_reduction_efficiency:percent") == 5,"a completed collection gives its percent effect at once")
 	if book_route:
 		# The growth96 screen (its effect-policy choice) reopens from the 증표 /
 		# its section route; the item book has no 보류 status text.
@@ -250,7 +250,7 @@ func run() -> void:
 		check(view() != null,"growth96 screen reopens for its effect policy")
 		if view() == null: finish(); return
 	else:
-		check(text_contains(view().body,"실행 보류"),"normal collection UI distinguishes preserved values from applied effects")
+		check(text_contains(view().body,"자체 추정 적용"),"normal collection UI marks the estimated effects")
 	await tap_named("Growth96EffectsPolicy")
 	await tap_named("Growth96EffectsPolicy_twilight_estimates"); await tap_named("Growth96Confirm")
 	check(rt.bonus("local_reduction_efficiency:percent") == 5 and world.growth.combat.incoming(100,0,20,{"ignore_percent":10}) == 85,"UI opt-in reaches actual incoming combat consumer")
