@@ -294,6 +294,7 @@ const POTION_LIGHT = preload("res://scripts/animation/potion_feedback.gd")
 var potion_feedback: TwilightPotionFeedback = null
 const BONUS_STAT_CAP = preload("res://scripts/loot/source_bonus_stat_cap523.gd")
 const LEVEL_STAT_POINTS = preload("res://scripts/growth/level_stat_points523.gd")
+const STAT_RESET523 = preload("res://scripts/growth/stat_reset523.gd")
 const EQUIPMENT_SETS = preload("res://scripts/loot/equipment_sets523.gd")
 const SLOT_EXPANDERS = preload("res://scripts/loot/source_slot_expanders523.gd")
 const EVA_AUTO_POTION = preload("res://scripts/loot/source_eva_auto_potion523.gd")
@@ -6652,6 +6653,7 @@ func _activate_inventory_impl(item_name: String, loading: bool, observed: Varian
 	if not period_problem.is_empty():hud.show_message(period_problem);return
 	var dummy_reason: String=preload("res://scripts/quests/source_dummy523.gd").reason(selected_source)
 	if not dummy_reason.is_empty():hud.show_message(dummy_reason);return
+	if STAT_RESET523.handles(selected_source):STAT_RESET523.use_item(self,str(selected.get("id","")));return
 	route_started = FRAME_HITCH.detail_next("item.route_lookup", route_started)
 	if _open_primary_card_scroll(item_name, str(selected.get("id","")), selected_source):return
 	route_started = FRAME_HITCH.detail_next("item.route_card_scroll", route_started)
