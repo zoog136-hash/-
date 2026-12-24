@@ -61,6 +61,13 @@ func _initialize() -> void:
 	check(not is_same(copy.item_instances.u1, third.item_instances.u1) and not is_same(copy.plain, payload.plain) and not is_same(copy.plain.a, payload.plain.a), "everything not locked is copied")
 	payload.plain.a.append(3)
 	check(copy.plain.a == [1, 2], "the copy does not follow later edits")
+	var mixed: Dictionary = {"b": 1, "a": 2.5, "n": null, "list": [1, {"x": [2]}, "s"], "packed": PackedInt32Array([1, 2]), "c": {"z": true, "y": {}}}
+	var twin: Dictionary = SNAPSHOT.copy_sharing_locked(mixed)
+	check(var_to_str(twin) == var_to_str(mixed) and twin.keys() == mixed.keys(), "a copy has the same values, types and key order")
+	mixed.packed.append(3)
+	mixed.list[1].x.append(3)
+	mixed.c.y["new"] = 1
+	check(twin.packed.size() == 2 and twin.list[1].x == [2] and twin.c.y.is_empty(), "nested arrays, packed arrays and dictionaries are its own")
 	var loaded: Dictionary = {"item_instances": {"u2": {"name": "b", "record": {"source_m_native_item": true, "source_item_class_id": 7, "name": "b", TRIM.SAVED_TEMPLATE: true}}}}
 	TRIM.loaded_save(loaded)
 	check((loaded.item_instances.u2.record as Dictionary).is_read_only(), "a loaded record is locked")

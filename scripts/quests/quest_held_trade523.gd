@@ -11,6 +11,84 @@ const STACK = preload("res://scripts/loot/current523_native_stack.gd")
 const PREFIX := "[원본 보상] "
 const NO_TRADE := "이 퀘스트 보상의 거래 조건을 확인할 수 없습니다."
 
+## The consumer named in the reward ledger when the buyer takes held gear.
+const GEAR_SALE := "twilight_quest_gear_sale_v1"
+
+## Held reward equipment ("[원본 보상]" gear that was never worn).
+static func is_gear(world: Node, item: String, uid: String) -> bool:
+	var entry: Variant = world.item_instances.get(uid)
+	if not item.begins_with(PREFIX) or not entry is Dictionary or entry.get("name") != item or not entry.get("record") is Dictionary: return false
+	# The older compact record keeps its class only in the receipt.
+	var id: int = int(entry.record.get("source_item_class_id", _receipt(entry, item).get("item_class_id", 0)))
+	return id > 0 and DROPS.equipment(DROPS.definition_id(str(id)).get("native_record", {}))
+
+## Ordinary gear that came from a quest: a worn reward keeps its input receipt
+## and lineage, a reward converted by an older build (quest_equipment523
+## .convert_held) keeps its supplier kind. Only the piece's own marks count; the
+## same class can come from elsewhere.
+static func from_quest(world: Node, uid: String) -> bool:
+	var entry: Variant = world.item_instances.get(uid)
+	if not entry is Dictionary: return false
+	if entry.has("quest_source_input_receipt") or entry.has("quest_equipment_lineage"): return true
+	var proof: Variant = entry.get("source_m_reward_proof")
+	var supplier: Variant = proof.get("supplier") if proof is Dictionary else null
+	return supplier is Dictionary and supplier.get("kind") == "held_quest_reward_gear"
+
+## The one sale rule for held reward gear: the NPC store, the sale screen and
+## registered automatic / schedule sale all ask it. The original BuyList row
+## (normal bless, +0) decides the class and the price; the grant must be proven.
+static func gear_quote(world: Node, item: String, uid: String, quantity: int) -> Dictionary:
+	var receipt: Dictionary = _receipt(world.item_instances.get(uid), item)
+	if receipt.is_empty() or not is_gear(world, item, uid): return OWN.denied(NO_TRADE)
+	if not CONSUMPTION.available(world) or world.quest_service.save_blocked:
+		return OWN.denied("퀘스트 보상 기록을 확인할 수 없습니다.")
+	var price: Dictionary = world.source_shop.buy_list_price(int(receipt.item_class_id), int(receipt.bless_code_id))
+	if not price.ok: return OWN.denied(str(price.reason))
+	if world._item_locked(item) or world._item_locked(item, uid): return OWN.denied("잠긴 퀘스트 보상은 옮기거나 팔 수 없습니다.")
+	if world._is_instance_equipped(uid): return OWN.denied("장착 중인 장비는 판매할 수 없습니다")
+	var owned: Dictionary = OWN.proof(world, uid)
+	if not owned.ok: return OWN.denied(NO_TRADE)
+	if quantity != 1: return OWN.denied("장비는 한 개씩 판매합니다")
+	var record: Dictionary = DROPS.variant_item(DROPS.definition_id(str(int(receipt.item_class_id))).get("native_record", {}), int(receipt.bless_code_id))
+	if not DROPS.deadline_problem(record, int(world.ui_preferences.get("patch523_source_clock_offset_minutes", 540))).is_empty():
+		return OWN.denied("기간이 지난 퀘스트 보상은 거래할 수 없습니다.")
+	return {"ok": true, "maximum": 1, "record": record, "ids": [uid], "gear": true}
+
+## The buyer's list shows only quest gear it buys now ("판매 가능한 아이템만"):
+## not locked, not worn, a BuyList row, and for a worn-before piece still +0 and
+## normal bless. Every other row is left to the caller (true).
+static func listed(world: Node, row: Dictionary) -> bool:
+	var item: String = str(row.get("name", ""))
+	var uid: String = str(row.get("instance_id", ""))
+	var worn_before: bool = from_quest(world, uid)
+	if not worn_before and not is_gear(world, item, uid): return true
+	if world._item_locked(item) or world._item_locked(item, uid) or world._is_instance_equipped(uid): return false
+	if worn_before:
+		var worn: Dictionary = world.item_instances[uid]
+		var record: Dictionary = worn.record if worn.get("record") is Dictionary else {}
+		# The piece's own blessing counts, also where its record still says normal.
+		return int(worn.get("level", 0)) == 0 and world.patch523_equipment.bless_code(worn) == 1 and world.source_shop.buy_list_price(int(record.get("source_item_class_id", 0)), 1).ok
+	var receipt: Dictionary = _receipt(world.item_instances.get(uid), item)
+	return not receipt.is_empty() and world.source_shop.buy_list_price(int(receipt.item_class_id), int(receipt.bless_code_id)).ok and OWN.proof(world, uid).ok
+
+## The reward ledger after these pieces are sold, on top of `state` (the ledger
+## a chained plan already holds) or the live one: the debit deletion books.
+static func gear_ledger(world: Node, ids: Array, state: Dictionary = {}) -> Dictionary:
+	var next: Dictionary = state.duplicate(true) if not state.is_empty() else world.quest_service.export_state()
+	for uid: String in ids:
+		var issue: String = load("res://scripts/loot/inventory_item_delete.gd").quest_debit(world, next, uid, 1, GEAR_SALE)
+		if not issue.is_empty(): return OWN.denied(issue)
+	if not world.quest_service.validate_saved_state(next).is_empty(): return OWN.denied("퀘스트 보상 기록을 확인할 수 없습니다.")
+	return {"ok": true, "state": next}
+
+## One piece leaves the bag; a grant of several keeps the rest.
+static func take_gear(inventory: Dictionary, instances: Dictionary, item: String, uid: String) -> void:
+	var left: int = int(instances[uid].get("source_reward_quantity", 1)) - 1
+	if left > 0: instances[uid].source_reward_quantity = left
+	else: instances.erase(uid)
+	inventory[item] = int(inventory[item]) - 1
+	if int(inventory[item]) <= 0: inventory.erase(item)
+
 static func _receipt(entry: Variant, item: String) -> Dictionary:
 	if not entry is Dictionary or entry.get("name") != item or entry.get("level", 0) != 0: return {}
 	if entry.size() != 5 or not entry.has_all(["name", "level", "record", "source_reward_quantity", "quest_reward_receipt"]): return {}
@@ -58,6 +136,7 @@ static func rows(world: Node, item: String, ids: Array) -> Array[Dictionary]:
 	return result
 
 static func quote(world: Node, item: String, uid: String, quantity: int, deposit: bool) -> Dictionary:
+	if not deposit and is_gear(world, item, uid): return gear_quote(world, item, uid, quantity)
 	var receipt: Dictionary = _receipt(world.item_instances.get(uid), item)
 	if not item.begins_with(PREFIX) or receipt.is_empty() or not _ordinary_reward(receipt): return OWN.denied(NO_TRADE)
 	if not CONSUMPTION.available(world) or world.quest_service.save_blocked:
@@ -94,6 +173,14 @@ static func quote(world: Node, item: String, uid: String, quantity: int, deposit
 	return {"ok": true, "maximum": maximum, "record": record, "ids": selected.ids}
 
 static func stage(world: Node, selection: Dictionary, quantity: int) -> Dictionary:
+	if selection.get("gear", false):
+		var uid: String = str(selection.ids[0])
+		var ledger: Dictionary = gear_ledger(world, [uid])
+		if not ledger.ok or quantity != 1: return ledger if not ledger.ok else OWN.denied(NO_TRADE)
+		var bag: Dictionary = world.inventory.duplicate(true)
+		var pieces: Dictionary = world.item_instances.duplicate(true)
+		take_gear(bag, pieces, str(pieces[uid].name), uid)
+		return {"ok": true, "overrides": {"inventory": bag, "item_instances": pieces, "quest_state": ledger.state}}
 	var requests: Array[Dictionary] = []
 	var remaining: int = quantity
 	for uid: String in selection.ids:

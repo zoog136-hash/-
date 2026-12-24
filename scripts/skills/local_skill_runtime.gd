@@ -82,7 +82,7 @@ func cast(row: Dictionary, manual: bool = false) -> bool:
 		"aqua_heal": service.heal(row,int(row.heal))
 		"guardian":
 			if not service.summons.spawn(row,prepared_landing): return false
-	world.player.pulse_attack()
+	service.pose_cast(row)
 	world._update_hud();world._request_deferred_save()
 	return true
 
