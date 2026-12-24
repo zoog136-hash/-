@@ -94,8 +94,9 @@ func _change_card_pressed() -> Dictionary:
 	hud.call("_navigate","card_swap523")
 	return {"ok":true,"routed":"card_swap523"}
 
-## The authored Nd_Point/Btn_Point uses Hud_Btn_Memory0/1. It opens the
-## same remembered-locations screen as the existing full-menu entry.
+## The authored Nd_Point/Btn_Point uses Hud_Btn_Memory0/1: the client's own
+## words (MEMORY_ALL ND_NOTICE) say it remembers the current place. The list
+## is the menu's 기억장소; without the original input box it opens here too.
 func build_memory_button() -> Dictionary:
 	if _pack==null or _pack.manifest.get("files",{}).get(MINIMAP_MEMBER,{}).get("sha256","")!=MINIMAP_SHA256:return _fail("source_main_map_minimap_identity_mismatch")
 	var node: Dictionary=_node_at(_pack.scene(MINIMAP_MEMBER).get("nodeTree",{}),MEMORY_BUTTON)
@@ -109,6 +110,10 @@ func build_memory_button() -> Dictionary:
 func _memory_button_pressed() -> Dictionary:
 	var hud: Object=_hud.get_ref() if _hud!=null else null
 	if hud==null:return _fail("source_main_map_hud_unavailable")
+	var world: Object=hud.get_parent() if hud is Node else null
+	var growth: Variant=world.get("growth") if world!=null else null
+	var travel: Variant=growth.get("travel") if growth is Object else null
+	if travel is Object and load("res://scripts/ui/original_ui/source_main_memory_window.gd").ask_remember(hud,travel):return {"ok":true,"asked":"remember"}
 	hud.call("_navigate","memory_places")
 	return {"ok":true,"routed":"memory_places"}
 
