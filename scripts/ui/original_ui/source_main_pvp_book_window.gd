@@ -28,6 +28,7 @@ const ROWS_OF={"record":RECORD_ROW,"revenge":REVENGE_ROW,"rank":RANK_ROW}
 const LISTS={"record":A+"PVPBook_Tab_Record/Nd_PVPRecord/Nd_ListView/ListView",
 	"revenge":A+"PVPBook_Tab_Revenge/Nd_RevengeList/Nd_ListView/ListView",
 	"rank":A+"Nd_PVPRanking/Nd_ListView/ListView"}
+const FALLBACK_FONT=preload("res://assets/fonts/NotoSansKR.ttf")
 const HELP=preload("res://scripts/ui/original_ui/source_main_pvp_help_window.gd")
 const BLEND=preload("res://scripts/ui/original_ui/source_blend.gd")
 const MATERIAL=preload("res://scripts/ui/original_ui/source_material.gd")
@@ -99,18 +100,32 @@ func close() -> void:
 func shown_records() -> Array:
 	return _records if filter=="all" else _records.filter(func(entry: Dictionary) -> bool: return str(entry.kind)==filter)
 
+## The detail popup's Black_BG covers the window, but the HUD's button router
+## asks every visible button: one behind the popup does nothing.
+func _behind(method: String, args: Array=[]) -> Callable:
+	return Callable(self,"_window_tap").bind(method,args)
+
+func _window_tap(method: String, args: Array) -> Dictionary:
+	return {"ok":true,"behind_popup":true} if _popup_shown() else callv(method,args)
+
+func _popup_shown() -> bool:
+	return not _popup.is_empty() and is_instance_valid(_popup.scene) and _popup.scene.visible
+
+func _list_input(event: InputEvent, key: String) -> void:
+	if not _popup_shown() or not _dragging.is_empty():super._list_input(event,key)
+
 ## --- Spec -----------------------------------------------------------------------
 
 func _spec() -> Dictionary:
 	var spec: Dictionary={}
 	for name: String in OTHER_POPUPS:spec[name]={"exclude":true}
 	spec[A+"Nd_FullScreenBG/Img_bg1"]={"role":"consume"}
-	spec[A+"Nd_TopMenu/Btn_Close"]={"activate":Callable(self,"_close_requested")}
+	spec[A+"Nd_TopMenu/Btn_Close"]={"activate":_behind("_close_requested")}
 	var record: bool=tab=="record"
 	spec[A+"Nd_TabMenu/Btn_Summary_On"]={"visible":record}
-	spec[A+"Nd_TabMenu/Btn_Summary_Off"]={"visible":not record,"activate":Callable(self,"_tab").bind("record")}
+	spec[A+"Nd_TabMenu/Btn_Summary_Off"]={"visible":not record,"activate":_behind("_tab",["record"])}
 	spec[A+"Nd_TabMenu/Btn_PvpHelp_On"]={"visible":not record}
-	spec[A+"Nd_TabMenu/Btn_PvpHelp_Off"]={"visible":record,"activate":Callable(self,"_tab").bind("revenge")}
+	spec[A+"Nd_TabMenu/Btn_PvpHelp_Off"]={"visible":record,"activate":_behind("_tab",["revenge"])}
 	spec[A+"Nd_TabMenu/Sprite_New1"]={"visible":false}
 	spec[A+"Btn_Message"]={"exclude":true}
 	_ranking_spec(spec)
@@ -121,7 +136,7 @@ func _spec() -> Dictionary:
 		spec[r+"Nd_PVPRecord/Nd_Notice"]={"visible":shown_records().is_empty()}
 		for pair: Array in [["All","all"],["Kill","kill"],["Death","death"],["Help","help"]]:
 			spec[r+"CheckBox_Menu/Btn_%s_On" % pair[0]]={"visible":filter==pair[1]}
-			spec[r+"CheckBox_Menu/Btn_%s_Off" % pair[0]]={"visible":filter!=pair[1],"activate":Callable(self,"_filter").bind(pair[1])}
+			spec[r+"CheckBox_Menu/Btn_%s_Off" % pair[0]]={"visible":filter!=pair[1],"activate":_behind("_filter",[pair[1]])}
 	else:
 		var v: String=A+"PVPBook_Tab_Revenge/Nd_RevengeList/"
 		spec[v+"Nd_Notice"]={"visible":_revenge.is_empty()}
@@ -142,6 +157,13 @@ static func _time(at: int) -> String:
 	return "%02d-%02d-%02d   %02d:%02d" % [int(date.year)%100,date.month,date.day,date.hour,date.minute]
 
 func _fill(root: Node2D, out: Dictionary) -> Dictionary:
+	var shown: Dictionary=_popup
+	var filled: Dictionary=_fill_window(root,out)
+	# A failed build leaves the previous window and its popup mounted.
+	if not filled.get("ok",false):_popup=shown
+	return filled
+
+func _fill_window(root: Node2D, out: Dictionary) -> Dictionary:
 	_list_keys={}
 	_popup={}
 	var ranking: Dictionary=_fill_ranking(root,out)
@@ -173,9 +195,15 @@ func _fill_rows(root: Node2D, out: Dictionary, part: String, rows: Array) -> Dic
 		for name: String in _scrolls:
 			if name.ends_with("/"+LISTS[part]):_list_keys[part]=name
 		return {"ok":true,"mounted":int(listed.get("mounted",0))}
+	if not _scrolls.has(key):return _fail("source_pvp_book_list_not_mounted")
 	var view: Dictionary=_scrolls[key]
-	for i: int in view.mounted:
-		if i<rows.size() and not _write_row(view.mounted[i],part,rows[i]):return _fail("source_pvp_book_row_not_written")
+	for i: int in view.mounted.keys():
+		if i>=rows.size() or _write_row(view.mounted[i],part,rows[i]):continue
+		# Built again below.
+		var previous: Node2D=view.mounted[i]
+		view.mounted.erase(i)
+		previous.hide()
+		previous.queue_free()
 	view.rows=rows
 	view.count=rows.size()
 	view.min=minf(0.0,view.size.y-view.count*view.pitch+(view.pitch-view.extent.y))
@@ -193,12 +221,26 @@ func _build_row(entry: Variant, key: String, part: String) -> Dictionary:
 	var built: Dictionary=_scene_of(ROWS_OF[part],cell.spec,cell.out,key)
 	if not built.get("ok",false):return built
 	built["origin"]=_row_geometry(ROWS_OF[part]).origin
+	cell["fallback"]=_fallback_font(built.scene,cell.out)
 	built.scene.set_meta("pvp_book_row",cell)
 	if part=="rank":_class_picture(built.scene,cell.out,"Panel/Icon_Class",_who(entry)["class"],true)
 	return built
 
+## A text's font is chosen when its scene is built: a name with a glyph that
+## the original font lacks is drawn by the game's own font (sprite_scene).
+## Such a scene is built again instead of being written for the next name.
+static func _fallback_font(scene: Node2D, out: Dictionary) -> bool:
+	for key: String in out:
+		if out[key].kind!="Text" or not (key.ends_with("/Label_Name") or key.ends_with("/Label_Guild")):continue
+		var player: Dictionary=scene.project_player(out[key].chain) if not (out[key].chain as Array).is_empty() else {"ok":true,"player":scene}
+		var node: Variant=player.player.source_nodes.get(int(out[key].offset)) if player.get("ok",false) else null
+		if is_instance_valid(node) and node.has_meta("source_text") and node.get_meta("source_text").original_font==FALLBACK_FONT:return true
+	return false
+
+## False when the row has to be built again for `entry`.
 func _write_row(scene: Node2D, part: String, entry: Variant) -> bool:
 	var cell: Dictionary=scene.get_meta("pvp_book_row")
+	if cell.fallback and entry!=cell.target.entry:return false
 	var spec: Dictionary=_row_spec(part,entry,cell.target)
 	if not _apply_changed_bindings(scene,cell.out,cell.spec,spec):return false
 	if part=="rank" and entry!=cell.target.entry:_class_picture(scene,cell.out,"Panel/Icon_Class",_who(entry)["class"],true)
@@ -231,7 +273,7 @@ func _revenge_spec(entry: Dictionary, target: Dictionary) -> Dictionary:
 		"Panel/Nd_Name/Label_Name":{"role":"source_text","text":name if not name.is_empty() else "-"},
 		"Panel/Nd_Opponent/Icon_Class":{"visible":false},"Panel/Nd_Opponent/Label_Name":{"role":"source_text","text":"Lv.%d %s" % [int(entry.level),str(entry.name)]},
 		"Panel/Nd_Guild/Icon_Clan":{"visible":false},"Panel/Nd_Guild/Label_Name":{"role":"source_text","text":_clan_name(str(entry.clan))},
-		"Panel/Btn_Revenge":{"activate":Callable(self,"_row_tap").bind("revenge",target)}}
+		"Panel/Btn_Revenge":{"activate":_behind("_row_tap",["revenge",target])}}
 
 ## --- PVP 랭킹 --------------------------------------------------------------------
 
@@ -274,12 +316,12 @@ func _ranking_spec(spec: Dictionary) -> void:
 	spec[panel+"Nd_TitleBar/Label_Update"]={"role":"source_text","text":times[1]}
 	spec[panel+"Nd_Notice"]={"visible":ranking.order.is_empty()}
 	spec[panel+"Btn_Sort"]={"exclude":true}
-	spec[A+"Btn_HelpBox"]={"activate":Callable(self,"_open_rules")}
+	spec[A+"Btn_HelpBox"]={"activate":_behind("_open_rules")}
 	var own: String=A+"PVPBook_List_Ranking/Panel/"
 	_rank_spec(spec,own,"BitmapFontLabel",ranking.rank(STATE.PLAYER))
 	spec[own+"Label_Name"]={"role":"source_text","text":_who(STATE.PLAYER).name}
 	spec[own+"Label_PVPCount"]={"role":"source_text","text":str(ranking.score(STATE.PLAYER))}
-	spec[own+"Button"]={"activate":Callable(self,"_rank_tap").bind(STATE.PLAYER)}
+	spec[own+"Button"]={"activate":_behind("_rank_tap",[STATE.PLAYER])}
 	spec[own+"Fx_Select_RankingList"]={"visible":false}
 	spec["Black_BG"]={"exclude":true}
 	spec["PVPBook_Popup_Ranking_Layout"]={"exclude":true}
@@ -315,13 +357,16 @@ func _popup_spec() -> Dictionary:
 ## mounted window and written again for the next row.
 func _show_popup(root: Node2D) -> Dictionary:
 	var spec: Dictionary=_popup_spec()
+	if not _popup.is_empty() and ((_popup.fallback and _popup.id!=_detail) or not _apply_changed_bindings(_popup.scene,_popup.out,_popup.spec,spec)):
+		_popup.scene.hide()
+		_popup.scene.queue_free()
+		_popup={}
 	if _popup.is_empty():
 		var out: Dictionary={}
 		var built: Dictionary=_scene_of(ROOT,spec,out)
 		if not built.get("ok",false):return built
 		root.add_child(built.scene)
-		_popup={"scene":built.scene,"out":out,"id":""}
-	elif not _apply_changed_bindings(_popup.scene,_popup.out,_popup.spec,spec):return _fail("source_pvp_book_popup_not_written")
+		_popup={"scene":built.scene,"out":out,"id":"","fallback":_fallback_font(built.scene,out)}
 	_popup.spec=spec
 	if _popup.id!=_detail:_class_picture(_popup.scene,_popup.out,DETAIL+"Icon_Class",_who(_detail)["class"],false)
 	_popup.id=_detail
@@ -344,7 +389,7 @@ func _fill_ranking(root: Node2D, out: Dictionary) -> Dictionary:
 func _rank_row_spec(id: String, target: Dictionary) -> Dictionary:
 	var spec: Dictionary={"Panel/Label_Name":{"role":"source_text","text":_who(id).name},
 		"Panel/Label_PVPCount":{"role":"source_text","text":str(_ranking().score(id))},
-		"Panel/Button":{"activate":Callable(self,"_row_tap").bind("rank",target)},"Panel/Fx_Select_RankingList":{"visible":false}}
+		"Panel/Button":{"activate":_behind("_row_tap",["rank",target])},"Panel/Fx_Select_RankingList":{"visible":false}}
 	_rank_spec(spec,"Panel/","BitmapFontLabel",_ranking().rank(id))
 	return spec
 
@@ -369,7 +414,8 @@ func _class_picture(root: Node2D, out: Dictionary, path: String, stem: String, g
 ## Other users' scores wait for the refresh, so off-field fights change nothing.
 func _ranking_mark() -> Array:
 	var ranking: RefCounted=_ranking()
-	return [ranking.week,ranking.sorts,ranking.score(STATE.PLAYER)]
+	var book: Array=_state().state.pvp_book
+	return [ranking.week,ranking.sorts,ranking.score(STATE.PLAYER),book.size(),int(book[-1].get("at",0)) if not book.is_empty() else 0]
 
 func _tick() -> void:
 	if not is_open() or _state()==null or not _dragging.is_empty():return
@@ -380,7 +426,7 @@ func _tick() -> void:
 	var times: Array[String]=_times()
 	for pair: Array in [["Label_Time",times[0]],["Nd_PVPRanking/Nd_TitleBar/Label_Update",times[1]]]:
 		var located: Dictionary=_locate(_scene,_out,A+pair[0])
-		if located.get("ok",false):located.player.set_bound_text(located.offset,pair[1])
+		if located.get("ok",false) and located.player.set_bound_text(located.offset,pair[1]).get("ok",false):_bound[A+pair[0]]["text"]=pair[1]
 
 ## Writes the new ranks, the own row, the shown tab's rows and an open detail
 ## into the mounted window. False when a part could not be written.

@@ -158,8 +158,14 @@ func _window(state: Object) -> void:
 	check(_shown(window,BOOK.DETAIL+"Nd_Count_User") and not _shown(window,BOOK.DETAIL+"Nd_Count_OneSelf") and _shown(window,BOOK.DETAIL+"Image_2"),"another user's popup: one score, the second medal")
 	check(_text(window,popup+"Nd_Benefit/Label_Buff")=="적용 중인 랭커 버프가 없습니다.","no buff in the first week")
 	check(window._scene==staged,"the popup is put over the mounted window")
-	await _tap_at(middle)
-	check(window._detail==state.ranking.order[1][0] and window.is_open(),"the popup keeps touches from the rows behind it")
+	# The rows, tabs, filters and ? behind it get no touch.
+	var lower: Vector2=view.mounted[4].get_global_transform_with_canvas()*Vector2.ZERO
+	await _tap_at(lower)
+	for path: String in ["PVPBook_List_Ranking/Panel/Button","PVPBook_Tab_Record/CheckBox_Menu/Btn_Kill_Off","Nd_TabMenu/Btn_PvpHelp_Off","Btn_HelpBox"]:await _tap(window,window._scene,window._out,a+path)
+	check(window._detail==state.ranking.order[1][0] and window._scene==staged and window.is_open() and window.tab=="record" and window.filter=="all" and (window._help==null or not window._help.is_open()),"the popup keeps touches from the window behind it: "+window._detail)
+	var rest: float=view.value
+	await _drag(lower,Vector2(0,-60))
+	check(view.value==rest,"and drags from its list")
 	await _shot("3_popup_user")
 	await _tap(window,window._popup.scene,window._popup.out,popup+"Btn_Close")
 	check(window._detail.is_empty() and not _shown(window,BOOK.DETAIL+"Nd_Count_User"),"확인 closes the detail")
@@ -183,6 +189,26 @@ func _window(state: Object) -> void:
 	await _tap_at(middle)
 	check(window._detail==first,"the touched row opens the user that is in it now: "+window._detail)
 	await _tap(window,window._popup.scene,window._popup.out,popup+"Btn_Close")
+	# A name with a glyph the original font lacks, between two others.
+	var second_name: String=str(state.member(second).name)
+	var own_name: String=world.character_display_name
+	world.character_display_name="漢龍é"
+	for id: String in [second,"player",second]:
+		window._rank_tap(id)
+		check(window._detail==id and _shown(window,BOOK.DETAIL+"Label_Name") and _text(window,BOOK.DETAIL+"Label_Name")==str(window._who(id).name),"the detail of "+str(window._who(id).name)+": "+_text(window,BOOK.DETAIL+"Label_Name"))
+	check(_part(window,BOOK.DETAIL+"Label_Name").get_meta("source_text").original_font!=BOOK.FALLBACK_FONT,"the next name has the original font again")
+	window._rank_tap("")
+	world.character_display_name=own_name
+	state.member(second).name="龍"
+	check(window._refresh_shown() and window._scene==staged,"a row takes such a name")
+	state.member(second).name=second_name
+	check(window._refresh_shown() and window._scene==staged,"and a plain one again")
+	# A record that changes no score is listed too.
+	var listed: int=int(window.last_result.filled.rows)
+	state.state.pvp_book.append(state.state.pvp_book[-1].merged({"at":state.now()},true))
+	window._tick()
+	check(int(window.last_result.filled.rows)==listed+1 and window._scene==staged,"a new record alone is listed")
+	state.state.pvp_book.pop_back()
 	# Back to the scores of the fights.
 	state.ranking._set_score(second,second_score)
 	state.now_override+=301
