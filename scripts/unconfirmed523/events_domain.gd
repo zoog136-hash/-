@@ -48,6 +48,8 @@ func setup(source: Object) -> void:
 	_servers.clear()
 	_goal_kinds_by_quest.clear()
 	_event_candidates.clear()
+	_kept_rows.clear()
+	_kept_generation = -1
 	_validated_event_state_hash = 0
 	_timestamps.clear()
 	_server_memo.clear()
@@ -1120,7 +1122,29 @@ func _contracts(key: String) -> Array:
 func _row(table: String, id: int) -> Dictionary:
 	if _source == null or id == 0:
 		return {}
+	if _kept_generation == DEFINITIONS.cache_generation():
+		var kept: Variant = _kept_rows.get(table + ":" + str(id))
+		if kept is Dictionary: return kept
 	return _source.call("row", table, id)
+
+## Rows of the pass quests that play events can advance: the read-only rows
+## _event_candidates holds anyway. The save check of the pass progress reads
+## them again on every pickup and save; the startup caches of those tables are
+## released after loading, so the first pickup opened the quest table's index
+## again (16 ms of a 35 ms pickup frame on PC).
+const DEFINITIONS = preload("res://scripts/resources/current523_definition_rows.gd")
+var _kept_rows: Dictionary = {}
+var _kept_generation: int = -1
+
+func _keep_candidate_rows() -> void:
+	_kept_rows.clear()
+	for name: String in _event_candidates:
+		for entry: Array in _event_candidates[name]:
+			for candidate: Array in entry[1]:
+				_kept_rows["QuestView:" + str(int(candidate[0].ID))] = candidate[0]
+				for goal: Dictionary in candidate[1]:
+					if goal.has("ID"): _kept_rows["Goal:" + str(int(goal.ID))] = goal
+	_kept_generation = DEFINITIONS.cache_generation()
 
 func _success(state: Dictionary, costs: Array, rewards: Array, assumptions: Array = []) -> Dictionary:
 	return {"ok": true, "error": "", "state": state, "costs": costs, "rewards": rewards, "rng_state": state.rng_state, "assumptions": assumptions.duplicate(true)}
@@ -1609,6 +1633,7 @@ func _build_event_candidates() -> void:
 					(by_kind[name] as Array).append([quest, goals])
 		for name: String in by_kind:
 			(_event_candidates[name] as Array).append([pass_row, by_kind[name]])
+	_keep_candidate_rows()
 
 ## The context-free part of _pass_quest_eligible (same checks, same tables).
 func _static_quest_eligible(pass_row: Dictionary, quest: Dictionary) -> bool:

@@ -75,11 +75,14 @@ func run()->void:
 			await click(view._scene,"_set_tab",[tag])
 			check(view.tab==tag and view.last_result.get("ok",false),"active "+tag)
 			if tag=="orim":
-				if check(pick(view._scene,"_next_hero")!=null,"Orim hero button"):
-					await click(view._scene,"_next_hero")
+				if check(pick(view._scene,"_choose_hero")!=null,"Orim hero button"):
+					await click(view._scene,"_choose_hero")
+					var chooser: RefCounted=view._characters
+					if chooser!=null and chooser.is_open():
+						await click(chooser._card_scenes[0],"_choose")
+						await click(chooser._scene,"_confirm")
 					check(view.hero>=0,"hero selected")
-					await click(view._scene,"_clear_hero")
-					check(view.hero==-1,"hero cleared")
+					check(pick(view._scene,"_change_hero")!=null,"the card's change button")
 				if check(pick(view._scene,"_toggle_story")!=null,"Orim story button"):
 					await click(view._scene,"_toggle_story")
 					check(view.story_open,"story open")
