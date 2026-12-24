@@ -258,6 +258,10 @@
   "small_obstacle_walk_main_test": {
    "reason": "Needs the original terrain: walks through freed obstacles in five Aden areas through the loading entry and checks every held navigation chunk against the main-thread grid. Without the pack it reports skipped."
   },
+  "tower_walls_main_test": {
+   "timeout": 1800,
+   "reason": "Needs the original terrain: on the 16 floors of 오만의 탑 and 신념의 탑 only cells inside the listed walls close, every floor stays one area, every monster, boss and arrival place keeps its ground, and a character saved on a cell that is a wall now reopens beside it on actual Main. Without the pack it checks the rule on synthetic chunks and reports skipped."
+  },
   "warehouse_wallet_currency_main_test": {
    "reason": "Needs the original pack for its touch part: 모두 맡기기 and 모두 찾기 in the original storage window on actual Main at 2000x897 leave 다이아, 마일리지 and 수호석 in the wallet, over save and reload."
   },

@@ -18,6 +18,7 @@ const CLIENT_RULE: String = "client523_attr_bit0"
 const OWN_RULE: String = "own_allowlist"
 const EDGE = preload("res://scripts/maps/s32_edge_walk.gd")
 const SMALL_PROPS = preload("res://scripts/maps/aden_small_props523.gd")
+const TOWER_WALLS = preload("res://scripts/maps/tower_walls523.gd")
 ## Off restores the per-cell grid and its V2 obstacle pass for fields read
 ## afterwards (revert switch; reset_navigation_cache() for an open field).
 static var edge_rule: bool = true
@@ -488,11 +489,15 @@ func small_obstacle_inputs(member: String) -> Dictionary:
 			var sha: String = str(_raw.source_metadata(other).get("sha256", "")) if not other.is_empty() else ""
 			if not other.is_empty(): neighbours[Vector2i(dx, dy)] = {"member": other, "sha256": sha}
 			parts.append("%d,%d:%s:%s" % [dx, dy, other, sha])
-	return {"key": "|".join(parts), "neighbours": neighbours, "rule": rule, "props": small_props(member)}
+	return {"key": "|".join(parts), "neighbours": neighbours, "rule": rule, "props": small_props(member), "walls": tower_walls(member)}
 
 ## The listed props of a chunk (EDGE.build's `props`).
 func small_props(member: String) -> PackedInt32Array:
 	return SMALL_PROPS.corners(member, str(_raw.source_metadata(member).get("sha256", "")))
+
+## The listed short walls of a chunk (EDGE.build's `walls`).
+func tower_walls(member: String) -> PackedInt32Array:
+	return TOWER_WALLS.corners(member, str(_raw.source_metadata(member).get("sha256", "")))
 
 ## Worker-thread form of small_obstacle_local_cells. Reads only immutable
 ## inputs: the verified sections of the chunk, the neighbour members and
@@ -512,7 +517,7 @@ static func small_obstacle_job(sources: Object, sections: Dictionary, inputs: Di
 		return other.get("sections", {})
 	var rule: String = str(inputs.get("rule", SMALL_OBSTACLE_RULE))
 	if rule != SMALL_OBSTACLE_RULE:
-		var built: Dictionary = EDGE.build(sections.get("attributes", PackedByteArray()), sections.get("floor", PackedByteArray()), reader, rule == EDGE.RULE, inputs.get("props", PackedInt32Array()))
+		var built: Dictionary = EDGE.build(sections.get("attributes", PackedByteArray()), sections.get("floor", PackedByteArray()), reader, rule == EDGE.RULE, inputs.get("props", PackedInt32Array()), inputs.get("walls", PackedInt32Array()))
 		return {"rule": rule, "key": str(inputs.get("key", "")), "cells": PackedInt32Array(), "bits": built.get("bits", PackedByteArray()),
 			"worker_usec": Time.get_ticks_usec() - started, "neighbour_reads": reads[0]}
 	var cells: PackedInt32Array = small_obstacle_cells(sections.get("attributes", PackedByteArray()), sections.get("floor", PackedByteArray()), reader)
@@ -634,7 +639,7 @@ func _edge_navigation(row: Dictionary, origin: Vector2i) -> Dictionary:
 		bits = _small_obstacle_cache[key]
 		small_obstacle_metrics.cache_hits += 1
 	else:
-		bits = EDGE.build(sections.attributes, sections.floor, _neighbour_reader(origin), small_obstacle_pass, inputs.get("props", PackedInt32Array())).get("bits")
+		bits = EDGE.build(sections.attributes, sections.floor, _neighbour_reader(origin), small_obstacle_pass, inputs.get("props", PackedInt32Array()), inputs.get("walls", PackedInt32Array())).get("bits")
 		var spent: int = Time.get_ticks_usec() - started
 		small_obstacle_metrics.main_computes += 1
 		small_obstacle_metrics.main_usec += spent
