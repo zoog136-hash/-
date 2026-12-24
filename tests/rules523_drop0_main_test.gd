@@ -29,6 +29,9 @@ var checks: int = 0
 var failures: Array[String] = []
 var evidence: Dictionary = {}
 var level: Dictionary = {}
+## {ItemClass ID: true} of the drop items some monster this game places drops; the
+## [이벤트] monsters are not placed (current523_source_spawns PLACED_ELSEWHERE).
+var placed: Dictionary = {}
 
 func check(ok: bool, label: String) -> bool:
 	checks += 1
@@ -54,7 +57,12 @@ func run() -> void:
 			world.field_population.set_process(false)
 			var rule: Variant = (world.get_script() as Script).get_script_constant_map().get("ZERO_BLESSING_DROP")
 			if check(rule is Script, "the stage-0 drop rule has its owner"): table = rule.QUEST_ITEMS
-			for row: Dictionary in SOURCE.rows("NpcItemDropView"): level[int(row.ItemClassID)] = -1
+			var event: Dictionary = {}
+			for row: Dictionary in SOURCE.rows("NpcItemDropView"):
+				var npc: int = int(row.NpcClassID)
+				if not event.has(npc): event[npc] = str(SOURCE.row("NpcClass", npc).get("Name", "")).contains("[이벤트]")
+				level[int(row.ItemClassID)] = -1
+				if not event[npc]: placed[int(row.ItemClassID)] = true
 			for id: int in level: level[id] = int(SOURCE.row("ItemClass", id).get("EinasadLevel", -1))
 			var before: Dictionary = old_rule()
 			every_drop_item(before)
@@ -108,11 +116,12 @@ func every_drop_item(before: Dictionary) -> void:
 			gear = str(item.name)
 			break
 	check(gear != "" and not world._drops_without_blessing({"item_name":gear}) and world._drops_without_blessing({"item_name":""}), "without an original ID equipment stops and the rest drops (%s)" % gear)
-	# 고급 가죽 is a quest item; 기술서 (쇼크 스턴) 1, 무기 마법 주문서 0.
-	check(not drops_now(244) and drops_now(137) and drops_now(3642), "기술서 stops, 무기 마법 주문서 and the quest's 고급 가죽 drop")
+	# 오만의 탑 정상 이동 주문서 1, 무기 마법 주문서 0, 고급 가죽 1 and a quest item.
+	check(not drops_now(160413) and drops_now(137) and drops_now(3642), "정상 이동 주문서 stops, 무기 마법 주문서 and the quest's 고급 가죽 drop")
 
-## {ItemClass ID: true} of the drop items the column stops.
+## A drop item the column stops, and one that really still drops at stage 0.
 func stopped(id: int) -> bool: return level.get(id, 0) == 1
+func still_drops(id: int) -> bool: return level.get(id, 1) == 0 and placed.has(id)
 
 func quest_items(before: Dictionary) -> void:
 	var types: Dictionary = {}
@@ -134,7 +143,8 @@ func quest_items(before: Dictionary) -> void:
 	for id: int in goals:
 		if stopped(id): needed[id] = true
 	var direct: int = needed.size()
-	# Recipes the game offers. A chain ends at a material that still drops.
+	# Recipes the game offers. A chain ends at a material that still drops from a
+	# monster this game places (각성서 조각 is level 0, but only event bosses hold it).
 	var recipes: Dictionary = {}
 	for recipe: Dictionary in world.patch523_equipment.recipes.values():
 		var outputs: Array = recipe.outcomes if recipe.has("outcomes") else [recipe.result]
@@ -145,11 +155,11 @@ func quest_items(before: Dictionary) -> void:
 	while at < make.size():
 		var made: int = make[at]
 		at += 1
-		if not goals.has(made) and level.get(made, 1) == 0: continue
+		if not goals.has(made) and still_drops(made): continue
 		for recipe: Dictionary in recipes.get(made, []):
 			for slot: Dictionary in recipe.material_slots:
 				var ids: Array = slot.candidates.map(func(material: Dictionary) -> int: return int(material.source_id))
-				if ids.any(func(id: int) -> bool: return level.get(id, 1) == 0): continue
+				if ids.any(still_drops): continue
 				for id: int in ids:
 					parts[id] = true
 					if stopped(id): needed[id] = true
