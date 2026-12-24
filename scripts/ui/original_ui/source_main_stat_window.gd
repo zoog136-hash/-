@@ -90,7 +90,7 @@ func _fill_info(root: Node2D,out: Dictionary) -> Dictionary:
 	for label: String in _projected:
 		var value: int=_projected[label]
 		var delta: int=value-int(_current[label])
-		var unit: String="%" if label.ends_with("내성") else ""
+		var unit: String="%" if label.ends_with("내성") or label in ["물약 HP 회복","MP 소모 감소"] else ""
 		rows.append({"member":DETAIL_ROW,"spec":{
 			"Text_Stat":{"role":"source_text","text":label},
 			"Text_Value_Modify":{"role":"source_text","visible":delta!=0,"text":("%+d" % delta)+unit},

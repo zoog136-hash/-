@@ -4,6 +4,7 @@ const RETIRED_ITEMS = preload("res://scripts/loot/retired_enhancement_items523.g
 ## 설정 (Option_All) choices that steer play: search radius, combat numbers.
 const OPTION_PREFS = preload("res://scripts/ui/original_ui/source_option_prefs.gd")
 const OPTION_WARNINGS = preload("res://scripts/ui/original_ui/source_option_warnings.gd")
+const STAT_EFFECTS523 = preload("res://scripts/progression/stat_effects523.gd")
 const PERIOD_ITEMS = preload("res://scripts/loot/item_period_aliases523.gd")
 const PERIOD_STOCK = preload("res://scripts/loot/item_period_stock523.gd")
 const CHARACTER_ACCOUNT = preload("res://scripts/characters/account_store.gd")
@@ -606,6 +607,9 @@ var deferred_save_enabled: bool = DisplayServer.get_name() != "headless"
 var hp_recovery_elapsed: float = 0.0
 var mp_recovery_elapsed: float = 0.0
 var source_item_regen_elapsed: float = 0.0
+var natural_mp_elapsed: float = 0.0
+## INT's MP cost reduction of the last publish, -1 to read it again (stat_effects523.mp_percent).
+var mp_cost_percent: int = -1
 var source_item_backup_checked_path: String = ""
 var source_deadline_check_elapsed: float = 0.0
 var source_item_save_blocked: bool = false
@@ -1832,6 +1836,7 @@ func _refresh_equipment_effects() -> void:
 	equipment_effects=flags
 
 func _invalidate_equipment_static() -> void:
+	mp_cost_percent = -1
 	combinations.invalidate()
 	card_collections.invalidate()
 	equipment_buff523.invalidate()
@@ -2004,6 +2009,7 @@ func _tick_catalog_recovery(delta: float) -> void:
 	var elapsed: float = maxf(0.0, delta)
 	_refresh_equipment_effects()
 	preload("res://scripts/loot/patch523_passive_items.gd").tick(self,elapsed)
+	STAT_EFFECTS523.tick_natural_mp(self,elapsed)
 	var hp_tick_amount: int = int(equipment_effects.hp_tick_amount)
 	var hp_enabled: bool = hp_tick_amount>0
 	var mp_tick_amount: int = int(equipment_effects.mp_tick_amount)
@@ -2362,6 +2368,9 @@ func investment_sheet(points: Dictionary) -> Dictionary:
 	sheet["ER"] = _effective_er()
 	sheet["DG"] = _effective_dg()
 	sheet["MR"] = _effective_mr()
+	sheet["물약 HP 회복"] = STAT_EFFECTS523.con_potion_percent(_effective_attribute("CON"))
+	sheet["MP 소모 감소"] = STAT_EFFECTS523.int_mp_percent(_effective_attribute("INT"))
+	sheet["MP 회복(틱)"] = STAT_EFFECTS523.natural_mp_tick(self)
 	sheet["스턴 내성"] = _stun_resistance_stat()
 	sheet["침묵 내성"] = _silence_resistance_stat()
 	_stat_memo_end()
@@ -9651,7 +9660,7 @@ func _use_healing_item_core(item_name: String, heal_amount: int, reroll: Callabl
 func _potion_heal(heal_amount: int) -> int:
 	var healed: int = maxi(1, heal_amount + _catalog_stat_sum("potionHealFlat") + _equipment_potion_heal_stat("물약 회복량") + _enhancement_stat_for_slots(EQUIPMENT_SLOT_ORDER, "potion_heal_flat") + int(original_skills.stat("potionFlat") if original_skills != null else 0))
 	var skill_heal_percent: float = original_skills.stat("potionPct") if original_skills != null else 0.0
-	healed += int(round(float(heal_amount) * float(_catalog_stat_sum("potionHealPct") + _equipment_potion_heal_stat("물약 회복률") + _enhancement_float_for_slots(EQUIPMENT_SLOT_ORDER, "potion_heal_pct") + _equipped_bless_bonus("potion_heal_pct") + skill_heal_percent) / 100.0))
+	healed += int(round(float(heal_amount) * float(_catalog_stat_sum("potionHealPct") + _equipment_potion_heal_stat("물약 회복률") + _enhancement_float_for_slots(EQUIPMENT_SLOT_ORDER, "potion_heal_pct") + _equipped_bless_bonus("potion_heal_pct") + skill_heal_percent + STAT_EFFECTS523.con_potion_percent(STAT_EFFECTS523.final_stat(self, "CON"))) / 100.0))
 	return healed
 
 ## 더블 포션: how many of a listed potion one use drinks (2 at the original
@@ -9673,7 +9682,7 @@ func _source_hp_potion_parameters(heal_amount: int) -> Dictionary:
 	_stat_memo_begin()
 	var enhanced: int=maxi(1,heal_amount+_catalog_stat_sum("potionHealFlat")+_equipment_potion_heal_stat("물약 회복량")+_enhancement_stat_for_slots(ACCESSORY_EQUIPMENT_SLOTS,"potion_heal_flat")+int(original_skills.stat("potionFlat") if original_skills!=null else 0))
 	var skill_heal_percent: float = original_skills.stat("potionPct") if original_skills != null else 0.0
-	enhanced+=int(round(float(heal_amount)*float(_catalog_stat_sum("potionHealPct")+_equipment_potion_heal_stat("물약 회복률")+_enhancement_stat_for_slots(ACCESSORY_EQUIPMENT_SLOTS,"potion_heal_pct")+_active_item_buff_total("potion_heal_pct")+skill_heal_percent)/100.0))
+	enhanced+=int(round(float(heal_amount)*float(_catalog_stat_sum("potionHealPct")+_equipment_potion_heal_stat("물약 회복률")+_enhancement_stat_for_slots(ACCESSORY_EQUIPMENT_SLOTS,"potion_heal_pct")+_active_item_buff_total("potion_heal_pct")+skill_heal_percent+STAT_EFFECTS523.con_potion_percent(_effective_attribute("CON")))/100.0))
 	var parameters: Dictionary = {"heal_amount":maxi(1,enhanced),"cooldown_key":HP_POTION_COOLDOWN_KEY,"cooldown_seconds":HP_POTION_COOLDOWN_SECONDS*(1.0-clampf(growth.bonus("potion_cooldown:percent")+_enhancement_float_for_slots(EQUIPMENT_SLOT_ORDER,"potion_cooldown_pct")+(original_skills.stat("potionCooldownPct") if original_skills!=null else 0.0),0.0,90.0)/100.0)}
 	_stat_memo_end()
 	return parameters
@@ -13016,7 +13025,7 @@ func _skill_ready(skill: Dictionary, announce: bool = false) -> bool:
 		if announce:
 			hud.show_message("%s 재사용 대기 %s" % [skill_name, _format_seconds_short(maxf(skill_global_cooldown, float(skill_cooldowns.get(skill_name, 0.0))))])
 		return false
-	if mp < maxi(0, int(skill.get("mp", 0))):
+	if mp < STAT_EFFECTS523.skill_mp(self, skill):
 		if announce:
 			hud.show_message("MP가 부족합니다")
 		return false
@@ -13339,7 +13348,7 @@ func _cast_job_skill_impl(skill_name: String, manual: bool, loading: bool) -> bo
 
 func _spend_skill_mp(skill: Dictionary) -> bool:
 	if patch523_npc_spells.blocks("CannotCastSkill") or (patch523_npc_spells.blocks("CannotCastSpell") and _skill_attack_kind(skill) == "magic"): return false
-	var mp_cost: int = maxi(0, int(skill.get("mp", 0)))
+	var mp_cost: int = STAT_EFFECTS523.skill_mp(self, skill)
 	if mp < mp_cost:
 		hud.show_message("MP가 부족합니다")
 		return false
@@ -16201,6 +16210,9 @@ func _character_stats_snapshot() -> Dictionary:
 		"stat_points": stat_points,
 		"base_stat_allocation_cap": BONUS_STAT_CAP.BASE_LIMIT + bonus_stat_cap_extension,
 		"base_attributes":{"str":str_stat,"dex":dex_stat,"con":con_stat,"int":int_stat,"wis":wis_stat,"cha":cha_stat},
+		"potion_heal_percent": STAT_EFFECTS523.con_potion_percent(_effective_attribute("CON")),
+		"mp_cost_reduction": STAT_EFFECTS523.publish_mp_percent(self),
+		"mp_regen": STAT_EFFECTS523.natural_mp_tick(self),
 		"skill_cooldown_reduction": (1.0-_skill_cooldown_factor())*100.0,
 		"inventory_weight": _inventory_total_weight(),
 		"carrying_capacity": _carrying_capacity(),

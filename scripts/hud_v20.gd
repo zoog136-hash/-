@@ -837,7 +837,7 @@ func _render_quickslots(inventory: Dictionary, active_buffs: Dictionary) -> void
 			button.icon = null
 			button.expand_icon = true
 			button.tooltip_text = "%s · %s · MP %d%s" % [
-				entry_id, str(skill.get("type", "")), int(skill.get("mp", 0)),
+				entry_id, str(skill.get("type", "")), STAT_EFFECTS.skill_mp(get_parent(), skill),
 				(" · SELF OFF시 자동 재사용" if is_buff else "") + (" · AUTO사냥 자동사용" if bool(entry.get("auto", false)) else "") + active_text
 			]
 		elif kind == "item":

@@ -23,6 +23,9 @@
   "gunner_spells523_main_test": {
    "reason": "총사 523 스킬 11개의 습득·비용·확률·효과·해제를 원본 행과 실제 Main에서 확인"
   },
+  "rules523_statfx_main_test": {
+   "reason": "죽음의 방향, CON 물약 회복, INT MP 소모 감소(일반·탄약·재료·토글·텔레포트), MP 자연 회복을 착용 장비와 저장 불러오기까지 실제 Main에서 확인"
+  },
   "original_proc_warrior_main_test": {
    "reason": "투사 발동 패시브의 확률·위력·효과를 원본 행과 실제 Main에서 확인"
   },
@@ -341,10 +344,10 @@
    "reason": "Needs the original 523 Lands: a character logging in under the real Loading condition (paused tree, twilight_loading) comes back on its saved spot (글루딘 마을 on Land 4, and 클라우디아 Land 7783), twice in a row, not in the Giran start village."
   },
   "source_death_popup_main_test": {
-   "reason": "Needs the original pack and UI pack: a saved death on actual Main shows the original DeathPenalty_Popup_Recovery after ConstantData 11091 (2 s), its 재시작 tap revives in the restart village, a PvP death with a worn death-stat item shows 손실 방어 and Fx_Defense, and an unsaved death keeps the retry overlay. The item-loss slot is reported as a partial: the death rules match no 523 item for item loss."
+   "reason": "Needs the original pack and UI pack: a saved death on actual Main shows the original DeathPenalty_Popup_Recovery after ConstantData 11091 (2 s), its 재시작 tap revives in the restart village, a PvP death by a killer with 죽음 shows 추가 손실 and Fx_Loss, and an unsaved death keeps the retry overlay. The item-loss slot is reported as a partial: the death rules match no 523 item for item loss."
   },
   "death_stat_native_items_main_test": {
-   "reason": "Needs the original pack: worn 523 gear with the original KarmaDeath stat (ItemBonus BonusType 3103) reduces the experience lost on a real death (same death with and without the gear), counts once per worn item, stays capped, keeps the plain-number match, shows 손실 방어 in the original popup, and item loss stays off with the roll forced."
+   "reason": "Needs the original pack: worn 523 gear with the original KarmaDeath stat (ItemBonus BonusType 3103) is read and does not lower the wearer's own loss on a real death (same death with and without the gear), counts once per worn item, stays capped, keeps the plain-number match, shows no 손실 방어 in the original popup, and item loss stays off with the roll forced."
   },
   "event_pictures523_main_test": {
    "reason": "순간이동·막기·터치·묘비·부활 등 한 번 나오는 원본 그림이 게임의 해당 사건에서 나오는지 실제 Main에서 확인"

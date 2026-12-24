@@ -3,6 +3,7 @@ extends RefCounted
 static var POLICY: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://data/growth/symbol_travel_policy.json"))
 const SOURCE_STACK = preload("res://scripts/loot/current523_native_stack.gd")
 const CROSS_SCROLL = "원본 순간이동 주문서는 현재 지역의 기억 장소로만 이동합니다 · 주문서 보존"
+const STAT_EFFECTS = preload("res://scripts/progression/stat_effects523.gd")
 const View = preload("res://scripts/growth/symbol_travel_view.gd")
 const Maps = preload("res://scripts/maps/source_map_runtime.gd")
 const Migration = preload("res://scripts/maps/source_map_save_migration.gd")
@@ -135,7 +136,7 @@ func quote(index: int, source: Dictionary, origin: String, revision: int) -> Dic
 			if record.is_empty() or str(record.get("mode",""))!="teleport" or not world.original_skills.ready(record): return runtime.fail("텔레포트 마법을 지금 사용할 수 없습니다")
 			var skill: Dictionary=world.original_skills.catalog.resolve(record)
 			if bool(skill.get("local_design",false)) and str(skill.get("local_kind",""))!="generic": return runtime.fail("이 이동 기술은 기억 장소를 사용하지 않습니다")
-			name=str(skill.name);mana=int(skill.get("mp",0));health=int(skill.get("hp",0));costs=skill.get("items",{}).duplicate(true)
+			name=str(skill.name);mana=STAT_EFFECTS.skill_mp(world,skill);health=int(skill.get("hp",0));costs=skill.get("items",{}).duplicate(true)
 			cooldown=float(skill.get("cooldown",0))*world._skill_cooldown_factor()*clampf(1-world.original_skills.equipment_modifier(skill,"cooldown_percent")/100.0,.1,1)
 			global_cooldown=float(skill.get("global_cooldown",.3))
 		"job":
@@ -143,7 +144,7 @@ func quote(index: int, source: Dictionary, origin: String, revision: int) -> Dic
 			if str(skill.get("origin","")) in ["LINEAGEM_20250617","LINEAGEM_CURRENT_LOCAL_20261029","OFFICIAL_REFERENCE_20261029"]: return runtime.fail("현재 스킬의 원본 소비 경로를 사용하세요")
 			if skill.is_empty() or world.SKILL_RULES.effect_kind(skill)!="teleport" or not world._skill_ready(skill,false): return runtime.fail("텔레포트 마법을 지금 사용할 수 없습니다")
 			if bool(skill.get("safe_zone_only",false)) and not world._teleport_landing_clear(destination): return runtime.fail("안전하게 이동할 수 없는 장소입니다")
-			name=str(skill.name);mana=maxi(0,int(skill.get("mp",0)))
+			name=str(skill.name);mana=STAT_EFFECTS.skill_mp(world,skill)
 			var ammo: int=maxi(0,int(skill.get("ammo_per_hit",0)))*maxi(1,int(skill.get("hits",1)))
 			if ammo>0:costs["화살"]=ammo
 			cooldown=world.SKILL_RULES.cooldown_seconds(skill)*world._skill_cooldown_factor();global_cooldown=world.SKILL_RULES.global_cooldown_seconds(skill)
