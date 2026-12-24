@@ -115,6 +115,9 @@
    "args": ["--runtime"],
    "reason": "The original-table and actual Main part runs only with --runtime; without it the check reports SKIPPED."
   },
+  "rules523_boxes_main_test": {
+   "reason": "상자의 원본 확률(빈 몫은 꽝, 월드 보스 상자의 다이아·명예 코인)과 희귀 제작 비법서·상자 12종의 드랍을 원본 행과 실제 Main의 수량·단일·AUTO 개봉으로 확인"
+  },
   "missing_original_skills_main_test": {
    "reason": "없던 원본 스킬 3개(아머 피어싱·크리티컬 크래쉬·익스플로전)의 습득·발동·이펙트를 원본 행과 실제 Main에서 확인"
   },

@@ -6729,7 +6729,8 @@ func _activate_inventory_impl(item_name: String, loading: bool, observed: Varian
 		# A use reads the worn items for its limits, its amount and its cooldown:
 		# checked once. A change of equipment drops what is held at once.
 		_worn_hold_begin()
-		native_stack = stack_owner.try_use(self,item_name,selected_id,false)
+		native_stack = preload("res://scripts/loot/box_open_quantity.gd").open_one(self,item_name,selected_id,selected_source)
+		if native_stack.is_empty():native_stack = stack_owner.try_use(self,item_name,selected_id,false)
 		_worn_hold_end()
 	FRAME_HITCH.detail("item.use_native", route_started)
 	if native_stack.get("handled",false):
