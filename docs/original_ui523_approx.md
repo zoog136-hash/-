@@ -51,6 +51,13 @@
 | 변신·인형·성물 목록 (Change_DetailView Btn_Sort2) | 전체 | 전체(원래 순서) / 등급순(높은 등급 먼저) / 이름순 |
 | 스킬 카드 강화 재료 (SkillCard_Popup_Enchant Btn_Sort) | 전체 | 전체(기능 순서) / 수량순(많은 것 먼저) / 이름순 |
 
+## 변신·인형·성물 목록과 상세 (Change_DetailView)
+
+- 수량과 스킬 각성 레벨: 가진 카드 위에 원본 `Change_Card_A_Amount`의 Text_2(가진 장수)와 Label_Level(Lv.)을 얹는다. 원본 도움말 그림에서는 파견 화면의 카드에 이 표시가 있다. 목록에도 있는지는 미확인이라 TWILIGHT 근사다. 합성 창의 오른쪽 목록은 등록할 수 있는 중복 장수를 같은 자리에 적는다(TWILIGHT 근사).
+- 카드 잠금: 원본 `Change_Upgrade_Info_Swap`의 Nd_Lock(Btn_Lock / Btn_Unlock)과 UITextData 439 · 440. 잠근 카드는 합성, 옵션 각성, 스킬 각성 경험치의 재료 목록에서 빠지고, 목록 카드에 프리팹의 Sp_Lock이 켜진다. 잠금 목록은 빠른 변신 목록처럼 캐릭터의 ui_preferences(`card_locks523`)에 있다.
+- 컬렉션 보기 (n): 글은 UITextData 48051, n은 고른 카드가 들어간 컬렉션 수다. 누르면 그 카드로 거른 컬렉션 창을 연다. 원본이 거르는지는 미확인이라 TWILIGHT 근사다.
+- 가지지 않은 카드의 즉시 변신 · 즉시 소환은 꺼진 모양이다. 원본이 끄는지는 미확인이다.
+
 ## 각성 카드 표시 (Change_Card_A / Change_Card_A_Amount)
 
 사용자 보고(2026-12-05 "카드 보기에서 각성카드들 각성이펙트가 안보여 … 카드컬렉션에서 구분이 안돼 원본참조"). `scripts/ui/original_ui/source_main_card_awaken_mark.gd`.

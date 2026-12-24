@@ -1835,6 +1835,7 @@ func feature_window(key: String) -> RefCounted:
 const PROBABILITY_OWNERS: Array[String]=["skill_cards","card_fusion"]
 
 func _probability_owner() -> RefCounted:
+	if _change_window!=null and _change_window.probability_scene()!=null:return _change_window
 	for key: String in PROBABILITY_OWNERS:
 		var window: Variant=_feature_windows.get(key)
 		if window!=null and window.has_method("probability_scene") and window.probability_scene()!=null:return window

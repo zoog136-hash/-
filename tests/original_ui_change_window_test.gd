@@ -430,6 +430,15 @@ func _real_pack(pack_dir: String) -> void:
 	check(opened.get("handled",false) and not str(window._selected).is_empty(), "selected transformation is present before opening collections")
 	check(_tap_button(window,WINDOW.COLLECTION_OFF,window._scene).get("existing_collection",false)
 		and hud.collections == [["성물",""],["변신",""]], "the authored transformation collection tab opens without an implicit member filter")
+	opened=window.open(parent,"변신")
+	var chosen: String=str(window._selected)
+	check(_tap_button(window,WINDOW.COLLECTION_BUTTON).get("focus","")==chosen and hud.collections[-1]==["변신",chosen],"컬렉션 보기 of a card opens the collections it is in: "+str(hud.collections))
+	opened=window.open(parent,"변신")
+	hud.card_collection_state.owned["변신"].erase(chosen)
+	window._stage()
+	check(window._detail._bindings[WINDOW.APPLY].get("displaystate")==false,"즉시 변신 is unlit for a card that is not owned")
+	check(window._apply_selected().get("code","")=="change_card_not_owned","and pressing it asks for no equip")
+	hud.card_collection_state.owned["변신"][chosen]=true
 	var original: Dictionary=SOURCE_CARDS.cards().get("catalog",{})
 	if not original.is_empty():
 		for example: Array in [["마법인형",13763,6],["성물",21518,5]]:
