@@ -99,6 +99,8 @@ func run() -> void:
 	check(w.is_open() and w.progress_active(),"the phone's back button does not end 제작 중")
 	check((world.crafting_log as Array).size()==log_before+1,"the craft is committed before the presentation (log entry written)")
 	check(not result_open(),"the result window waits for the presentation")
+	var told: Array=world.hud.log_history.filter(func(line: String) -> bool:return line.begins_with("제작 "))
+	check(told.is_empty() and not str(world.hud.message_label.text).begins_with("제작 "),"nothing names the result while the bar runs")
 	var bar: Node2D=node("ProgressBar/ProgressBar")
 	var label: Node2D=node("ProgressBar/Label_Loading")
 	var cancel: Node2D=node("Btn_Production_Cancel")
@@ -145,6 +147,7 @@ func run() -> void:
 	check(not w.progress_active(),"Gauge_Active ends")
 	await frames(2)
 	check(result_open(),"the result window opens after the presentation")
+	check(world.hud.log_history.filter(func(line: String) -> bool:return line.begins_with("제작 ")).size()==1,"the chat log has the result then")
 	check(bar==null or not is_instance_valid(bar) or not bar.is_visible_in_tree(),"the bar is hidden again")
 	var craft_after: Node2D=node("Btn_Production")
 	check(craft_after!=null and craft_after.is_visible_in_tree(),"Btn_Production is back")
@@ -204,4 +207,87 @@ func run() -> void:
 	check(not disk.is_empty() and disk==FileAccess.get_sha256(world.save_path()),"no rewrite on mid-animation close")
 	check((world.crafting_log as Array).size()==log_now,"closing mid-bar changes nothing saved (the craft was already committed)")
 	controller.close_feature_windows("")
+	await window_details()
 	await finish(true)
+
+func touch(point: Vector2) -> void:
+	for pressed: bool in [true,false]:
+		var event:=InputEventScreenTouch.new()
+		event.pressed=pressed
+		event.position=point
+		root.push_input(event,true)
+		await process_frame
+
+## A shown button whose callable is `method` with `arguments` ([] = any).
+func press(method: String, arguments: Array=[]) -> bool:
+	for n: Node in window()._scene.find_children("*","Node2D",true,false):
+		if not n.has_meta("source_button") or not n.is_visible_in_tree():continue
+		var b: Control=n.get_meta("source_button")
+		if b._activation.get_method()!=method or not b._input_available():continue
+		if not arguments.is_empty() and b._activation.get_bound_arguments()!=arguments:continue
+		var area: Control=b._input_area
+		var point: Vector2=area.get_global_transform_with_canvas()*(area.size/2.0)
+		if not b._hit_viewport(point):continue
+		await touch(point)
+		return true
+	return false
+
+## 보유 / 필요, the adena row, sources, in-place presses, chance crafts, 메인.
+func window_details() -> void:
+	const STAFF="patch523:1002"
+	if not check(controller.try_open_production_window(world,STAFF).get("ok",false),"the chance recipe opens"):return
+	var w: Object=window()
+	var grants: Array=[]
+	for row: Dictionary in w._material_rows(world,{}):
+		if str(row.source_id)!="26":grants.append({"item_class_id":int(row.source_id),"amount":int(row.required)*4,"bless_raw":1,"enchant":0})
+	check(preload("res://scripts/loot/patch523_item_inventory.gd").commit(world,grants,{"kind":"twilight_debug_catalog","initial_level_origin":"twilight_debug_default_zero"}),"materials for four")
+	world.gold=20000000
+	world.level=maxi(80,world.level)
+	w.refresh()
+	await frames(2)
+	for count: int in [1,3,20]:
+		w._change_count(count)
+		var held: Array=w._material_rows(world,w._shown_quote(world,STAFF,count)).map(func(row: Dictionary) -> int:return int(row.get("held",row.available)))
+		check(held[0]==int(grants[0].amount) and held[-1]==20000000 and held.size()==4,"보유 is the bag's amount at count %d: %s" % [count,held])
+		check(bool(w.last_result.quote_ok)==(count<=4),"제 작 is on while the bag holds %d" % count)
+	world.gold=0
+	var short: Array=w._material_rows(world,world._craft_quote(STAFF,1))
+	check(str(short[-1].item)=="아데나" and str(short[-1].source_id)=="26" and int(short[-1].required)==500000,"the adena row stays when it is short")
+	world.gold=20000000
+	w._change_count(1)
+	w._scrolls.items.moved=0.0
+	var opened: Dictionary=w._material_info(0)
+	check(opened.get("handled",false) and controller.acquisition_is_open() and int(opened.get("rows",0))>0,"a material opens its sources")
+	controller.close_acquisition()
+	# Presses keep the scene.
+	var scene: Node2D=w._scene
+	var other: String=w._item_ids[1] if w._item_ids[0]==STAFF else w._item_ids[0]
+	check(await press("_select",[other]) and w.selected()==other and w._scene==scene,"another recipe is shown in the kept scene")
+	var expected: Dictionary=w._recipe_spec(world,Craft.recipe_of(world,other))
+	var name_node: Dictionary=preload("res://scripts/ui/original_ui/source_main_named_tree.gd").locate(w._scene,w._last_out,w.P_PROD+"ProgressBar/Label_Item_Name")
+	check(str(name_node.player.source_nodes[name_node.offset].get_meta("source_text").original_options.text)==str(expected[w.P_PROD+"ProgressBar/Label_Item_Name"].text),"its name is written")
+	check(await press("_toggle_favorite",[other]) and w._scene==scene and w._favorites(world).get(other)==true,"the star changes one row")
+	check(await press("_toggle_ready_first") and w._scene==scene and not w._ready_first,"the order button keeps the scene")
+	w._toggle_ready_first()
+	# Three chance crafts in a row.
+	w.select_recipe(STAFF)
+	w._change_count(3)
+	var before: int=(world.crafting_log as Array).size()
+	var gold: int=int(world.gold)
+	w._craft_confirmed(1,STAFF,3)
+	while w.progress_active():await process_frame
+	await frames(2)
+	var made: Array=(world.crafting_log as Array).slice(before)
+	check(made.size()==3 and made.all(func(entry: Dictionary) -> bool:return int(entry.batch)==1) and gold-int(world.gold)==1500000,"three single crafts, each paid: %d" % made.size())
+	var counts: Dictionary=controller.feature_window("craft_result").last_result.filled.counts
+	check(int(counts["대성공"])+int(counts["성공"])+int(counts["실패"])==3,"the result adds them up: %s" % counts)
+	controller.close_feature_windows("")
+	# 메인.
+	check(await press("_set_tab",["main"]) and w.last_result.get("ok",false) and str(w.last_result.tab)=="main","메인 opens")
+	check(w._last_out.keys().any(func(key: String) -> bool:return key.ends_with("Production_Tab_Main/Nd_Bookmark")) and (w._main_ids.bookmark as Array).has(other),"it is Production_Tab_Main with the starred recipe")
+	check(await press("_select",[other]) and w.selected()==other and w.tab()=="equip","its item opens in its own tab")
+	w._set_tab("favorites")
+	w._toggle_favorite(other)
+	var notices: Dictionary=w._spec(world,[],{},{})
+	check(not notices[w.P_ALL+"Nd_Notice"].exclude and notices[w.P_LIST+"Nd_ItemList/Label_Notice"].exclude,"an empty list has one notice")
+	w.close()

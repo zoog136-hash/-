@@ -1865,12 +1865,14 @@ func _craft_confirmed(_amount: int, recipe: String, count: int) -> void:
 		_end_progress()
 	elif chance and count>1:_craft_rest()
 
-## The rest of several chance crafts, one a frame under the bar. A craft that
-## is refused ends them; closing the window or another press does too.
+## The rest of several chance crafts, spaced so that the bar keeps moving (each
+## pays and saves). A craft that is refused ends them; closing the window or
+## another press does too.
+const CRAFT_GAP_SECONDS: float=0.1
 func _craft_rest() -> void:
 	var run: Dictionary=_progress
 	while is_open() and is_same(run,_progress) and int(run.get("left",0))>0:
-		await _scene.get_tree().process_frame
+		await _scene.get_tree().create_timer(CRAFT_GAP_SECONDS).timeout
 		if not is_same(run,_progress) or not _craft_next():return
 
 func _craft_next() -> bool:

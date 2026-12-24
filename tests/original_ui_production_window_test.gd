@@ -183,12 +183,13 @@ func _hidden_states() -> void:
 	window._selected="sample"
 	var rows: Array[String]=["sample"]
 	var spec: Dictionary=window._spec(world,rows,{},window._quantity_spec(1,20,false))
-	check(spec[WINDOW.P_LIST+"Nd_ItemList/Btn_Sort/Normal"].exclude and not spec[WINDOW.P_LIST+"Nd_ItemList/Btn_Sort/Enable"].exclude,
-		"the authored sort button mounts the shown child state only")
-	check(spec[WINDOW.P_PROD+"Btn_Probability"].exclude and not spec[WINDOW.P_PROD+"Btn_Production/Normal"].get("exclude",false),
-		"unused probability action omitted, but live quantity/commit state retained")
+	# Both faces stay mounted since a press writes them in place.
+	check(not spec[WINDOW.P_LIST+"Nd_ItemList/Btn_Sort/Normal"].visible and spec[WINDOW.P_LIST+"Nd_ItemList/Btn_Sort/Enable"].visible,
+		"the authored sort button shows one child state only")
+	check(not spec[WINDOW.P_PROD+"Btn_Probability"].visible and not spec[WINDOW.P_PROD+"Btn_Production/Normal"].get("exclude",false),
+		"unused probability action hidden, and live quantity/commit state retained")
 	spec=window._spec(world,rows,{"outcomes":[]},{})
-	check(not spec[WINDOW.P_PROD+"Btn_Probability"].exclude and spec[WINDOW.P_PROD+"Btn_Probability"].visible,
+	check(not spec[WINDOW.P_PROD+"Btn_Probability"].get("exclude",false) and spec[WINDOW.P_PROD+"Btn_Probability"].visible,
 		"chance recipe keeps the original probability action")
 	var materials: Array[Dictionary]=[{"item":"sample","source_id":"1","available":2,"required":3}]
 	var listed: Array=window._material_set_rows(world,materials)
