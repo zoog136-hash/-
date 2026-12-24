@@ -317,6 +317,16 @@ func extension_window() -> void:
 	var window: RefCounted = controller.feature_window("stat_points")
 	check(find_source(8340) != null and find_source(9324) != null and find_source(8392) == null, "확장 is shown, 확장 완료 is not")
 	check(find_source(12780) != null and find_source(10876) != null and find_source(11752) == null, "엘릭서 count and the empty 확장 횟수 are shown")
+	# While an elixir is being placed, a stat at its own limits has no room.
+	world.str_stat = 30
+	world.int_stat = 30
+	service.elixirs_used = 34
+	service.elixir_stats_used = {"STR":20}
+	window._elixir = {"uid":"", "receipt":{}, "remaining":1}
+	var room: Dictionary = window._values().cap
+	window._elixir = {}
+	service.elixirs_used = 35
+	check([room.STR, room.INT, window._values().cap.STR] == [30, 50, 50], "20 elixirs on STR leave no room for another: %s" % room)
 	aim(150000, true)
 	var asked: Dictionary = window._extend()
 	var box: Control = world.hud.get_node("Root").get_node_or_null("TwilightConfirmation")

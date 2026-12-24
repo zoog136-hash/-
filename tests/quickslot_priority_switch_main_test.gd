@@ -69,6 +69,7 @@ func exercise() -> void:
 		sorted.sort()
 		if sorted != plain: check(false, "every slot once per pass: %s" % [order])
 	check(orders.size() > 10, "Off: a new order for each pass (%d of 40)" % orders.size())
+	check(is_instance_valid(world.selected_monster), "the target on screen stays selected")
 	var off: Dictionary = auto_casts(200)
 	evidence["off"] = off
 	check(int(off.get(FIRST, 0)) > 50 and int(off.get(LATER, 0)) > 50, "Off: the later slot is cast as well: %s" % off)
@@ -102,6 +103,10 @@ func arrange() -> void:
 	for i: int in 3: world.quickslots[[0, 7, 9][i]] = {"kind":"skill", "id":str(catalog.record_for([FIRST, LATER, BUFF][i]).id), "auto":true}
 	var ground: Vector2 = preload("res://tests/active_source_test_positions.gd").combat(world, [Vector2(40, 0)])
 	if ground.is_finite(): world.player.global_position = ground
+	# As every jump of the game does. A camera still gliding here leaves the
+	# target off screen, and off screen for 0.4 s it is let go.
+	world.player.camera.reset_smoothing()
+	world.player.camera.force_update_scroll()
 	world._clear_monsters()
 	var target = load("res://scenes/Monster.tscn").instantiate()
 	world.monsters_root.add_child(target)

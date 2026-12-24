@@ -313,7 +313,7 @@ func begin_death(cause: String) -> void:
 		state = pending.state
 		_publish(pending.fields)
 		pending.clear()
-		world.hud.append_log("사망 내역 저장 · 복구 화면에서 손실과 부활을 확인하세요")
+		world.hud.append_log("복구 화면에서 잃은 경험치와 아이템을 확인하세요")
 		_refresh_alarm()
 	show_death()
 
@@ -407,7 +407,7 @@ func expand_slot(request: Dictionary) -> Dictionary:
 	if world._save_game(true,{"inventory":inventory,KEY:next}) != OK:
 		busy = false; return fail("저장 실패 · 다이아와 슬롯을 보존했습니다")
 	state = next; world.inventory = inventory; busy = false; world._update_hud()
-	return {"ok":true,"message":"복구 슬롯 확장 완료 · 저장했습니다"}
+	return {"ok":true,"message":"복구 슬롯을 확장했습니다"}
 
 func quote(id: String, kind: String, mode: String) -> Dictionary:
 	if blocked() or save_blocked or busy: return fail("사망 또는 저장 보호 중입니다")
@@ -483,7 +483,7 @@ func recover(request: Dictionary) -> Dictionary:
 	_publish(fields); busy = false
 	world._update_hud()
 	_refresh_alarm()
-	return {"ok":true,"message":"복구 완료 · 저장했습니다"}
+	return {"ok":true,"message":"복구했습니다"}
 
 ## The top menu's 복구 알림 follows the unclaimed losses.
 func _refresh_alarm() -> void:
@@ -526,7 +526,10 @@ func resurrect() -> Dictionary:
 	if not restarted.is_empty() and not restarted.get("ok",false):
 		return fail("부활 마을로 이동하지 못했습니다 · %s" % str(restarted.get("reason","")))
 	var destination: Vector2 = world.player.global_position if restarted.get("ok",false) else world._spawn_position()
-	if not destination.is_finite() or not world._is_walkable_world(destination): return fail("현재 지역 시작 지점을 확인할 수 없습니다")
+	# Without the original pack there is no map, so no cell to stand on: the
+	# start point holds until one is entered, which settles the player itself.
+	var no_map: bool = world.field_map == null and world.astar == null
+	if not destination.is_finite() or not (no_map or world._is_walkable_world(destination)): return fail("현재 지역 시작 지점을 확인할 수 없습니다")
 	busy = true
 	var next: Dictionary = export_state()
 	var entry: Dictionary = _staged_entry(next,str(next.dead_id))

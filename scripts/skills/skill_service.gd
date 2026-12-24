@@ -26,6 +26,8 @@ var stackable = preload("res://scripts/skills/stackable_spell523.gd").new()
 const ITEM_OPTIONS = preload("res://scripts/item_options.gd")
 const ORIGINAL_PROCS = preload("res://scripts/skills/original_procs523.gd")
 var original_procs := ORIGINAL_PROCS.new()
+const ELF523 = preload("res://scripts/skills/elf_original523.gd")
+var elf523 := ELF523.new()
 var gunner := preload("res://scripts/skills/gunner_runtime523.gd").new()
 ## Points of the target's percent reduction the running original proc ignores.
 var hit_percent_ignore: float = 0.0
@@ -60,12 +62,15 @@ var equipment_links: Dictionary = {}
 var equipment_balance: Dictionary = {}
 var runtime_defaults: Dictionary = {}
 var summons: TwilightOriginalSummonService = Summons.new()
+var class_extras := preload("res://scripts/skills/class_extras523.gd").new()
 
 func configure(owner: Node) -> void:
 	world = owner
 	catalog = Catalog.new()
 	catalog.configure(owner)
 	ORIGINAL_PROCS.install(catalog)
+	ELF523.install(catalog)
+	elf523.configure(self)
 	var balances := Catalog.read_json("balance.json")
 	equipment_balance = balances.get("equipment", {})
 	runtime_defaults = balances.get("runtime_defaults", {})
@@ -78,6 +83,7 @@ func configure(owner: Node) -> void:
 	summons.configure(self)
 	local_runtime.configure(self)
 	estimated_nodes.configure(self)
+	class_extras.configure(self)
 	spell_move.configure(owner)
 	progression.configure(self)
 	stackable.configure(self)
@@ -85,6 +91,7 @@ func configure(owner: Node) -> void:
 	gunner.configure(self)
 
 func clear() -> void:
+	elf523.clear()
 	_urakan.clear()
 	_auto_area_targets.clear()
 	expire_spells.clear()
@@ -508,6 +515,7 @@ func _cast_impl(record: Dictionary, manual: bool, loading: bool, area_only: bool
 		# skill owners on their own dispatch path.
 		if ground_area and not manual and not _has_custom_cast_owner(resolved) and not _has_area_target(resolved): return false
 	var skill: Dictionary = resolved.duplicate(true)
+	elf523.prepare_cast(skill)
 	# TWILIGHT 근사 "스킬 대체": a learned passive's SpellTransformID replaces this cast.
 	var transform: Dictionary = catalog.approx_transform_for(str(skill.get("id","")))
 	if not transform.is_empty():
@@ -522,6 +530,7 @@ func _cast_impl(record: Dictionary, manual: bool, loading: bool, area_only: bool
 		skill["approx_transform"] = {"from_spell":int(transform.from_spell),"to_spell":int(transform.to_spell)}
 	# 보고서2 R1: original stackable (충전형) spells cast from their own charge store.
 	if stackable.handles(skill): return stackable.cast(record)
+	if manual: class_extras.charge(skill)
 	if progression.is_toggle(skill):return progression.toggle(skill)
 	if _has_custom_cast_owner(skill): return local_runtime.cast(skill, manual)
 	if skill.has("gunner523"):
@@ -552,6 +561,7 @@ func _cast_impl(record: Dictionary, manual: bool, loading: bool, area_only: bool
 		if not dash_only and not Catalog.SOURCE523.target_allowed(skill, target):
 			if manual: world.hud.show_message("사용할 수 없는 대상입니다")
 			return false
+	gunner.dress(skill, target)
 	var area_quote: Dictionary = material_plan(skill) if defer_materials else {}
 	if not str(area_quote.get("reason", "")).is_empty(): return false
 	var dash_end := Vector2.INF
@@ -689,8 +699,9 @@ func _commit_held_cast(skill: Dictionary, mode: String, target: TwilightMonster,
 		if registered >= 0: world._withdraw_player_attack(registered, kept_buffs)
 		_undo_dash(origin, dash_end)
 		return false
-	var cooldown: float = float(skill.get("cooldown", 0)) * world._skill_cooldown_factor()
-	cooldown *= clampf(1 - equipment_modifier(skill, "cooldown_percent") / 100.0, .1, 1)
+	var cooldown: float = cooldown_seconds(skill)
+	if dash_only: cooldown = gunner.dash_wait(skill, cooldown)
+	elif skill.has("charged523"): gunner.end_charge()
 	set_cooldown(skill, cooldown)
 	world.skill_global_cooldown = float(skill.get("global_cooldown", .3))
 	# A plain single-target cast pays only vitals. The damage and status
@@ -738,7 +749,8 @@ func _commit_held_cast(skill: Dictionary, mode: String, target: TwilightMonster,
 				amount=int(dice.base)+int(world._spell_power_stat()*sp_scale)
 				for _die: int in range(clampi(int(dice.number),0,100)):
 					amount+=int((int(dice.sides)+1)/2.0) if bool(dice.average) else world.rng.randi_range(1,maxi(1,int(dice.sides)))
-			heal(skill, amount)
+			heal(skill, elf523.healing(amount))
+			elf523.after_heal(skill)
 			if bool(skill.get("show_recovery_buff",false)) and skill.get("stats",{}).is_empty():apply_buff(skill)
 			if bool(skill.get("stealth_after", false)): apply_buff(skill, true)
 		"cleanse":
@@ -783,6 +795,7 @@ func _commit_held_cast(skill: Dictionary, mode: String, target: TwilightMonster,
 		follow = follow.get("next", {})
 	_flush_approx_target_effects()
 	if mode not in ["attack","status","turn_undead"]: pose_cast(skill)
+	else: class_extras.on_cast(skill)
 	var native_material_only: bool = area_has_materials and spending.get("native_material_only", false)
 	var light_area_hud: bool = area and kept_buffs.is_empty() and not concealed_before \
 		and (not area_has_materials or native_material_only)
@@ -885,6 +898,7 @@ func launch_at_marker(action: Dictionary, target: TwilightMonster) -> void:
 		var own: Dictionary = catalog.source523.profiles.get(str(skill.id),{})
 		var ammo_id: int = Catalog.SOURCE523.visual_ammo_id(own)
 		ammo = AMMO_FLIGHT.source_spell_ammo(spell_row,ammo_id,world.player.original_source_preview)
+		if ammo.is_empty(): ammo = AMMO_FLIGHT.source_spell_sprite(gunner.bullet_sprite(skill),world.player.original_source_preview)
 	var landed_skill: Dictionary = skill
 	if hits > 1 and local_effect:
 		# The marker already split this cast into one flight per original hit.
@@ -908,7 +922,7 @@ func launch_at_marker(action: Dictionary, target: TwilightMonster) -> void:
 		if visual_options.is_empty() and not source_flight.is_empty(): visual_options=AMMO_FLIGHT.source_spell_flight_options(world,origin,target,source_flight)
 		if visual_options.is_empty() and not ammo.is_empty(): visual_options=AMMO_FLIGHT.spell_ammo_options(world,origin,target,ammo)
 		if visual_options.is_empty(): visual_options=vfx.flight_options(visual_id)
-		if not ammo.is_empty(): visual_options["source_spell_ammo_id"]=ammo.item_class_id
+		if ammo.has("item_class_id"): visual_options["source_spell_ammo_id"]=ammo.item_class_id
 		visual_options.merge({"color":vfx.color_for(visual_id),"motif":vfx.presets.get(visual_id, {}).get("motif", ""),"obstruction":_flight_clear.bind(origin, world.player.global_position, weakref(target))})
 		world.combat_flights.launch(origin, target, kind, world._impact_player_attack.bind(shot_action), 1050, hit * .08, visual_options)
 
@@ -1283,6 +1297,7 @@ func _held_impact(skill: Dictionary, primary: TwilightMonster, expected_life: in
 			else:
 				_emit_fx(presentation_id(skill), "resist", target.combat_hit_position())
 				_emit_verified_source_effect(skill, "fail", target.combat_hit_position())
+				elf523.after_failed_status(skill, target)
 			continue
 		if skill.has("approx_child"):
 			# TWILIGHT 근사 active: the original spell (and its follow-ups) as damage/debuff.
@@ -1991,11 +2006,12 @@ func trigger(event: String, target: TwilightMonster, source_skill: Dictionary = 
 	# enabled() check; both are free of side effects.
 	begin_pass()
 	var pass_current: bool = true
-	for base: Dictionary in catalog.combat_proc_records():
+	_index_proc_records()
+	var candidates: Array[Dictionary] = _trigger_records
+	for base: Dictionary in candidates:
 		if not pass_current:
 			begin_pass()
 			pass_current = true
-		if ORIGINAL_PROCS.replaces(str(base.id)): continue
 		if _hit_role(base, event) or not may_run_in_pass(base): continue
 		var skill: Dictionary = reference_in_pass(base)
 		_note_hit_role(base, skill)
@@ -2060,10 +2076,14 @@ func trigger(event: String, target: TwilightMonster, source_skill: Dictionary = 
 				if local_effect:
 					PUBLIC_COMBAT.temporary_buff(self, skill)
 					var shield: int = int(skill.get("reference_shield", 0))
+					var guarded: bool = false
 					if shield > 0:
 						shields[id] = {"amount":shield,"remaining":float(skill.duration)}
-						_emit_verified_source_effect(skill, "success", world.player.global_position)
-					_reference_proc_impact(skill, target)
+						guarded = gunner.raise_guard(id)
+						if guarded: gunner.show_guard()
+						else: _emit_verified_source_effect(skill, "success", world.player.global_position)
+					# 105611 stands for the whole proc: no picture of 67741 beside it.
+					_reference_proc_impact(skill, target, not guarded)
 				elif is_instance_valid(target) and not target.dead:
 					if skill.has("power") and event in ["on_hit", "on_miss"]: deal_damage(skill, target)
 		world.skill_cooldowns[id] = float(skill.get("proc_cooldown", 0))
@@ -2083,7 +2103,7 @@ func trigger(event: String, target: TwilightMonster, source_skill: Dictionary = 
 		if not repeat: trigger_equipment(target)
 	proc_depth -= 1
 
-func _reference_proc_impact(skill: Dictionary, target: TwilightMonster) -> void:
+func _reference_proc_impact(skill: Dictionary, target: TwilightMonster, shown: bool = true) -> void:
 	if not is_instance_valid(target) or target.dead: return
 	var direction: Vector2 = world.player.global_position.direction_to(target.global_position)
 	var center: TwilightMonster = null if skill.get("shape", "") in ["self_circle", "cone", "line"] else target
@@ -2093,7 +2113,7 @@ func _reference_proc_impact(skill: Dictionary, target: TwilightMonster) -> void:
 		else: public_combat.contact(self, skill, victim, 0)
 		if not victim.dead and skill.has("status") and status.apply(skill, victim, world):
 			public_combat.status_applied(self, skill, victim)
-		if not skill.has("power"): _emit_verified_source_effect(skill, "impact", victim.combat_hit_position())
+		if shown and not skill.has("power"): _emit_verified_source_effect(skill, "impact", victim.combat_hit_position())
 
 func trigger_equipment(target: TwilightMonster) -> void:
 	var fired: Dictionary = {}
@@ -2317,6 +2337,7 @@ func approx_cast_child(owner: String, child: Dictionary, target: TwilightMonster
 	var name: String = str(record.get("name", owner))
 	if bool(child.get("dash", false)) and str(child.get("effect","")) != "dash": _approx_dash(target)
 	match str(child.get("effect","")):
+		"weapon_hit": class_extras.weapon_hit(record, child, target)
 		"damage":
 			# A self-cast child chain (approx_self_child) has no target to hit.
 			# Original SpellAttackMultiple (player_skills523 child "hits"): each
@@ -2352,6 +2373,7 @@ func approx_cast_child(owner: String, child: Dictionary, target: TwilightMonster
 					# (쉐도우 블라인드, 임페리얼 오더 ... showed nothing: user
 					# report 2026-12-07). Without either nothing is drawn.
 					_approx_target_effect(record, "success", target)
+					class_extras.on_debuff(child, target)
 				return
 			if not is_instance_valid(target) or world.rng.randf() >= clampf(float(child.get("hit_chance",1)), 0, 1): return
 			status.set_modifiers(target, "approx523:" + owner, world.rng.randf_range(float(span[0]), float(span[1])), child.get("modifiers",{}))
@@ -2406,6 +2428,25 @@ func on_evaded(attacker: TwilightMonster) -> void:
 			deal_damage(proc, attacker)
 			proc_depth -= 1
 
+## The proc records trigger() rolls and the passive counters among them, in
+## catalog order. Which they are depends on the catalog's records only: the
+## catalog hands out another array whenever its list is made again. Always new
+## arrays here too, so a loop already running keeps its own.
+var _proc_source: Array = []
+var _trigger_records: Array[Dictionary] = []
+var _counter_records: Array[Dictionary] = []
+func _index_proc_records() -> void:
+	var records: Array[Dictionary] = catalog.combat_proc_records()
+	if is_same(records, _proc_source): return
+	var rolled: Array[Dictionary] = []
+	var counters: Array[Dictionary] = []
+	for base: Dictionary in records:
+		if not ORIGINAL_PROCS.replaces(str(base.id)): rolled.append(base)
+		if bool(base.get("reference_passive_counter", false)): counters.append(base)
+	_proc_source = records
+	_trigger_records = rolled
+	_counter_records = counters
+
 func counter(attacker: TwilightMonster, kind: String, amount: int) -> bool:
 	if counter_depth > 0 or proc_depth > 0 or not is_instance_valid(attacker) or attacker.dead: return false
 	var best: Dictionary = {}
@@ -2418,8 +2459,10 @@ func counter(attacker: TwilightMonster, kind: String, amount: int) -> bool:
 		if counter_chance(skill, kind) > best_chance:
 			best = skill
 			best_chance = counter_chance(skill, kind)
-	for base: Dictionary in catalog.combat_proc_records():
-		if not bool(base.get("reference_passive_counter", false)) or not base.get("counter_kinds", []).has(kind) or not catalog.enabled(base): continue
+	_index_proc_records()
+	var candidates: Array[Dictionary] = _counter_records
+	for base: Dictionary in candidates:
+		if not base.get("counter_kinds", []).has(kind) or not catalog.enabled(base): continue
 		if float(world.hp) > world._effective_max_hp() * float(base.get("reference_health_below", 1)): continue
 		var skill := catalog._resolved_reference(base)
 		if counter_chance(skill, kind) > best_chance:
@@ -2508,6 +2551,7 @@ func received_reduction_percent(kind: String, from_player: bool) -> float:
 	for entry: Dictionary in stacks.values(): percent += float(entry.get("stats", {}).get("receivedReductionPct", 0)) * float(entry.get("count", 0))
 	if RECEIVED_TYPED_REDUCTION.has(kind): percent += catalog.stat(str(RECEIVED_TYPED_REDUCTION[kind])) + original_procs.stat(str(RECEIVED_TYPED_REDUCTION[kind]))
 	if not from_player: percent += catalog.stat("receivedPveReductionPct")
+	percent += gunner.guard_percent(kind)
 	# An active buff's own rows (이뮨 투 함(에이션트) 73191 keeps the base's 50 %).
 	for buff: Dictionary in world.active_skill_buffs.values():
 		var stats: Dictionary = buff.get("skill_stats", {})
@@ -2614,6 +2658,7 @@ func import_state(data: Dictionary) -> void:
 			var remaining := clampf(float(value.get("remaining", 0)), 0, 60)
 			if amount <= 0 or remaining <= 0: continue
 			shields[id] = {"amount":amount, "remaining":remaining}
+			gunner.restore_guard(id, value)
 			if mode == "buff" and skill.has("reference_shield"):
 				skill.duration = remaining
 				apply_buff(skill)
@@ -2621,6 +2666,7 @@ func import_state(data: Dictionary) -> void:
 				skill.duration = remaining
 				apply_buff(skill)
 				world.active_skill_buffs[str(record.name)]["summon_stage"] = "shield"
+	gunner.restore_dash()
 	summons.restore_state(data.get("summon",{}))
 	for name: String in world.active_skill_buffs.keys():
 		var buff: Dictionary = world.active_skill_buffs[name]
@@ -2845,6 +2891,10 @@ func cast_group_peers(group: int) -> Array:
 			if not _cast_group_index.has(key): _cast_group_index[key] = []
 			_cast_group_index[key].append(record)
 	return _cast_group_index.get(group, [])
+
+## A cast's reuse delay with the cooldown options applied.
+func cooldown_seconds(skill: Dictionary) -> float:
+	return float(skill.get("cooldown", 0)) * world._skill_cooldown_factor() * clampf(1 - equipment_modifier(skill, "cooldown_percent") / 100.0, .1, 1)
 
 ## The one place a cast writes its reuse delay (seconds, already scaled).
 func set_cooldown(skill: Dictionary, seconds: float) -> void:

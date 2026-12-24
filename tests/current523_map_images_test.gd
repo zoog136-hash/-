@@ -70,6 +70,7 @@ func _run() -> void:
 		check(IMAGES.korean_name(4) == "아덴대륙" and IMAGES.korean_name(0) == "말하는 섬", "original Korean Land names")
 		check(int(IMAGES.world_row(4).get("ID", -1)) == 5 and int(IMAGES.world_row(4).get("MapImageInfoID", -1)) == 19, "Aden World 5 -> W_aden image info 19")
 		check(str(IMAGES.area_at(4, Vector2i(33465, 32658)).get("name", "")) == "기란 마을", "original zone name at a Giran cell")
+		if IMAGES.IMAGES.active() is RefCounted: await _check_prepared_window()
 	if OS.get_environment("TWILIGHT_TEST_MINIMAP_ORIGINAL_IMAGE") == "1":
 		var extent := Vector2(2040, 1360)
 		var original: Dictionary = IMAGES.minimap_image(field, extent)
@@ -125,6 +126,27 @@ func _check_picture_cache() -> void:
 	IMAGES._trim_cache("huge", pack)
 	check(IMAGES._cache.has("huge"), "the picture in use stays even above the budget")
 	IMAGES._cache = saved
+
+## The window's picture decoded by a worker is the same as the direct one, and
+## nothing of it stays after release_window().
+func _check_prepared_window() -> void:
+	var info: Dictionary = DEF.row("UIMapImageInfo", 19)
+	var asset: Dictionary = DEF.related("AssetView", "AssetId", int(info.ImageID))[0]
+	var path: String = str(DEF.row("AssetType", int(asset.AssetTypeId)).Path) + str(asset.FilePath)
+	var direct: Dictionary = IMAGES.window_texture(int(info.ImageID), int(asset.AssetTypeId), path)
+	var calls: Array = []
+	check(IMAGES.prepare_window(5, func() -> void: calls.append(1)) and IMAGES.window_pending() and calls.is_empty(), "the picture is prepared after the call returns")
+	for _frame: int in 600:
+		if not calls.is_empty(): break
+		await process_frame
+	check(calls.size() == 1 and not IMAGES.prepare_window(5, Callable()), "a ready picture is told once and needs no second wait")
+	var prepared: Dictionary = IMAGES.window_texture(int(info.ImageID), int(asset.AssetTypeId), path)
+	check(direct.get("ok", false) and prepared.get("ok", false) and prepared.texture.get_size() == direct.texture.get_size()
+		and prepared.texture.get_image().get_data() == direct.texture.get_image().get_data(), "prepared and direct pictures have the same pixels")
+	IMAGES.prepare_window(5, func() -> void: calls.append(2))
+	IMAGES.release_window()
+	for _frame: int in 60: await process_frame
+	check(calls.size() == 1 and IMAGES._window_ready.is_empty() and not IMAGES.window_pending(), "a closed window gets no picture and keeps none")
 
 func _check_native_crop() -> void:
 	var map := MINIMAP.new()

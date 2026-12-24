@@ -101,7 +101,7 @@ static func _bless(pack: Dictionary, target: Dictionary, material: Dictionary, r
 		return _error("축복 확률 열이 미확정입니다. Prob1 사용 정책을 명시하세요.")
 	var entry: Dictionary = _match_equipment(pack, "ItemBlessReinforcement", target, raw, true)
 	if entry.is_empty() or bool(entry.get("IsTest", false)):
-		return _error("원문 축복 세공 대상 장비가 아닙니다.")
+		return _error("축복 세공을 할 수 없는 장비입니다.")
 	# A probability parent row alone does not enable this equipment. Match the
 	# separate grade configuration exactly before looking at its slot pools.
 	var grade_configured: bool = false
@@ -154,7 +154,7 @@ static func _smelt(pack: Dictionary, target: Dictionary, material: Dictionary, k
 				entity = row
 				pool_id = int(row.get("ItemSmeltID", 0))
 	if entity.is_empty():
-		return _error("선택한 장비·축복 코드에 맞는 원문 제련 대상이 없습니다.")
+		return _error("이 장비에는 사용할 수 없습니다.")
 	var smelt: Dictionary = Common.find(pack, "ItemSmelt", pool_id)
 	if smelt.is_empty():
 		return _error("제련 풀 정보가 없습니다.")

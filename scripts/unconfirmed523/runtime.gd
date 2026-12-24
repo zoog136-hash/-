@@ -414,6 +414,7 @@ func execute(key: String, request: Dictionary, revision: int = -1, expected: Str
 	var claimed_challenge: int = int(state.domains.challenge.get("active",{}).get("challenge_id",request.get("challenge_id",0))) if key == "challenge" and str(request.get("op","")) == "challenge_claim" else 0
 	var published: Dictionary = _publish(staged,proposal.get("rewards",[]),proposal.get("assumptions",[]))
 	# The 523 루틴 ChallengeCompleteCount goal counts each saved challenge claim.
+	if key == "challenge" and str(request.get("op","")) == "challenge_start" and bool(published.get("ok",false)) and world.get("routines") != null: world.routines.record("dungeon_enter",{"amount":1})
 	if claimed_challenge > 0 and bool(published.get("ok",false)) and world.get("routines") != null: world.routines.record("challenge_complete",{"challenge_id":claimed_challenge,"amount":1})
 	return published
 
