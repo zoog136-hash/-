@@ -20,6 +20,23 @@ const AGGRESSIVE_FIRST_KEY="control/ListView_Search/Panel_3"
 const POWER_SAVE_KEY="control/ListView_AutoControl/Panel_12"
 ## 퀵 슬롯 우선 순위 사용: AUTO skills in slot order, or in a new random order per pass.
 const SLOT_ORDER_KEY="game/ListView/Panel_Priority"
+## 출력 > 호칭 / 선택 대상 강조 / 발동형 스킬 이펙트 출력 범위.
+const CHARACTER_NICKNAMES_KEY="output/ListView_1/Panel_CharacterNickName"
+const TARGET_MARK_KEY="output/ListView_1/Panel_Target"
+const INVOKE_FX_KEY="output/ListView_2/Panel_Invoke"
+## 게임 > 대상 선택 상태 유지 / 픽업 셀렉터 사용 / 버추얼 패드 대상 선택.
+const KEEP_TARGET_KEY="game/ListView/Panel_Maintain"
+const PRESS_NAME_KEY="game/ListView/Panel_Selecter"
+const PAD_SELECT_KEY="game/Nd_Select"
+const PAD_RANK_KEY="game/Nd_Select/Nd_Rank/"
+## 5 순위 퀘스트 몬스터: nothing to choose (pad_target_ranks).
+const PAD_QUEST_RANK=5
+## 조작 > 자동 사냥 제어 (auto_hunt_rules).
+const HP_MIN_KEY="control/ListView_AutoControl/Panel_Hp_Minimum"
+const MP_MIN_KEY="control/ListView_AutoControl/Panel_Mp"
+const MP_BUFF_KEY="control/ListView_AutoControl/Panel_Mp_Skill"
+const SAFE_ZONE_KEY="control/ListView_AutoControl/Panel_4"
+const DRAG_LOCK_KEY="control/ListView_AutoControl/Panel_Drag"
 ## 조작 > 자동 획득 (loot_pickup_rules).
 const LOOT_BUTTON_KEY="control/ListView_AutoGet/Panel_1"
 const LOOT_EQUIPMENT_KEY="control/ListView_AutoGet/Panel_2"
@@ -34,8 +51,6 @@ const LOOT_BOXES={LOOT_SCROLL_KEY:[41,51,61,71],LOOT_ETC_KEY:[1,11,21,31]}
 const PAD_KEY="game/ListView/Panel_Pad"
 const DAMAGE_KEY="output/ListView_2/Panel_Damage"
 const MISS_KEY="output/ListView_2/Panel_Miss"
-const EXP_FX_KEY="output/ListView_2/Panel_Exp"
-const ADENA_FX_KEY="output/ListView_2/Panel_Adena"
 ## 출력 > 드롭 아이템 이름 출력 / 플레이어 캐릭터 이름 출력 (Option_Tab_Etc).
 const DROP_NAMES_KEY="output/ListView_1/Panel_DropItem"
 const CHARACTER_NAMES_KEY="output/ListView_1/Panel_CharacterName"
@@ -60,8 +75,10 @@ const LOOT_GRADES={"All":0,"Premium":2,"Rare":3}
 ## 아이템 자동 획득 무게 제한: the row's own labels read 49% 이하 / 82% 이하.
 const LOOT_WEIGHTS={"50%":49,"80%":82,"off":0}
 ## Rows nobody has touched yet show what the game does, not the authored mark:
-## AUTO always collected every kind of item, at any weight.
+## AUTO always collected every kind of item, at any weight, took the nearest
+## monster first, and a quick slot page always turned with a swipe.
 const UNTOUCHED={
+	AGGRESSIVE_FIRST_KEY:"off",DRAG_LOCK_KEY:"off",WARN_ATTACK_KEY:"off",
 	LOOT_WEIGHT_KEY:"off",
 	LOOT_SCROLL_KEY+"/Nd_Checkbox_Group/1":"on",LOOT_SCROLL_KEY+"/Nd_Checkbox_Group/2":"on",
 	LOOT_SCROLL_KEY+"/Nd_Checkbox_Group/3":"on",LOOT_SCROLL_KEY+"/Nd_Checkbox_Group/4":"on",
@@ -123,6 +140,10 @@ static func enabled(key: String, fallback: bool=true) -> bool:
 	if stored==null:return fallback
 	return str(stored) in ["Active","Normal","on","true"]
 
+## A switch of UNTOUCHED: its stored value, else what the game does.
+static func setting(key: String) -> bool:
+	return enabled(key,UNTOUCHED[key]=="on")
+
 static func slider(key: String) -> int:
 	var spec: Dictionary=SLIDERS.get(key,{})
 	return clampi(int(value(key+"#slider",spec.get("default",0))),0,100)
@@ -140,6 +161,13 @@ static func search_radius_cells(default_cells: int) -> int:
 	var choice: String=str(value(SEARCH_KEY,"60"))
 	if not SEARCH_RADIUS.has(choice):return default_cells
 	return int(SEARCH_RADIUS[choice])
+
+## The ticked ranks of 버추얼 패드 대상 선택, in order.
+static func pad_ranks() -> Array[int]:
+	var ranks: Array[int]=[]
+	for rank: int in range(1,7):
+		if rank!=PAD_QUEST_RANK and enabled(PAD_RANK_KEY+str(rank),false):ranks.append(rank)
+	return ranks
 
 static func loot_grade(key: String) -> int:
 	return int(LOOT_GRADES.get(str(value(key,"All")),0))
@@ -173,9 +201,14 @@ static func character_names() -> bool:
 static func quickslot_in_order() -> bool:
 	return enabled(SLOT_ORDER_KEY,true)
 
+## 발동형 스킬 이펙트 출력 범위. Only the player's own skills trigger with a
+## picture here, so 모든 캐릭터 and 내 캐릭터만 look the same.
+static func invoke_effects() -> bool:
+	return str(value(INVOKE_FX_KEY,"All"))!="Hide"
+
 static func virtual_pad() -> bool:
 	return enabled(PAD_KEY,true)
 
-## {vibrate, sound, amount} of a 알림 warning row (Nd_Potion / Nd_Hp / ...).
+## {vibrate, amount} of a 알림 warning row (Nd_Potion / Nd_Hp / ...).
 static func warning(key: String) -> Dictionary:
-	return {"vibrate":enabled(key,true),"sound":enabled(key+"/Btn_Sound",true),"amount":slider_amount(key) if SLIDERS.has(key) else 0}
+	return {"vibrate":enabled(key,UNTOUCHED.get(key,"on")=="on"),"amount":slider_amount(key) if SLIDERS.has(key) else 0}

@@ -6,6 +6,7 @@ signal capture_finished
 
 const L = preload("res://scripts/ui/reference_layout.gd")
 const UI = preload("res://scripts/ui/renewal_theme.gd")
+const PREFS = preload("res://scripts/ui/original_ui/source_option_prefs.gd")
 var hud: Node
 var pointer: int = -2
 var source: Dictionary = {}
@@ -109,11 +110,13 @@ func _source_at(point: Vector2) -> Dictionary:
 	if hud.has_method("original_skill_window_hit_at"):
 		var native_skill: Dictionary=hud.original_skill_window_hit_at(point)
 		if not native_skill.is_empty():return native_skill
-	if hud.has_method("original_quickslot_hit_at") and (not hud.workspace.visible or not inside(hud.workspace,point)):
+	# A quick slot below an open original window is not shown: it takes no press.
+	var covered: bool=hud.has_method("original_window_covers_point") and hud.original_window_covers_point(point)
+	if not covered and hud.has_method("original_quickslot_hit_at") and (not hud.workspace.visible or not inside(hud.workspace,point)):
 		var native: Dictionary=hud.original_quickslot_hit_at(point)
 		if not native.is_empty():return native
 	for i: int in range(hud.v20_quickslot_buttons.size()):
-		if inside(hud.v20_quickslot_buttons[i],point) and (not hud.workspace.visible or not inside(hud.workspace,point)):
+		if not covered and inside(hud.v20_quickslot_buttons[i],point) and (not hud.workspace.visible or not inside(hud.workspace,point)):
 			var slot: int = hud.quickslot_index(i)
 			return {"from":"quick","slot":slot,"visible":i,"entry":hud.get_parent().quickslots[slot].duplicate(true),"texture":hud.quickslot_icons[i].texture}
 	var bag: Control = hud.lineage_inventory_ui
@@ -247,7 +250,8 @@ func _input(event: InputEvent) -> void:
 				elif source.from == "inventory":
 					mode = "scroll" if absf(distance.y) > absf(distance.x)*1.25 and inside(_inventory_gesture_frame(),origin) else "cancel"
 				elif absf(distance.x) > absf(distance.y)*1.5:
-					mode = "page" if source.entry.is_empty() else "slide"
+					# 설정 > 퀵 슬롯 좌/우 드래그 잠금: the swipe does nothing.
+					mode = "cancel" if PREFS.setting(PREFS.DRAG_LOCK_KEY) else "page" if source.entry.is_empty() else "slide"
 				elif held < L.DETAIL_HOLD_SECONDS:
 					mode = "pull"
 				else:
