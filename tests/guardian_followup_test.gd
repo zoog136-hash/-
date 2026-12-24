@@ -59,6 +59,26 @@ func grant(rt,id: String) -> void:
  for parent: String in rt.node(id).prerequisites:grant(rt,parent)
  if not rt.state.nodes.has(id):rt.state.nodes.append(id)
 func _initialize() -> void:call_deferred("run")
+## 수호성 찾기: entering and leaving pay nothing, a card pays once.
+func _cards(rt,host) -> void:
+ rt.restore(Runtime.fresh());host.inventory["수호석"]=5
+ expect(not rt.quote("guardian_leave").ok,"nothing to leave without an open choice")
+ expect(rt.quote("activate","source523_2032").message=="선행 슬롯이 열리지 않아 활성화할 수 없습니다.","a closed previous slot is refused in the original's words")
+ expect(execute(rt,"activate","source523_2022").ok and host.inventory["수호석"]==5,"활성화 pays nothing")
+ var search: Dictionary=rt.state.searches["source523_2022"].duplicate(true)
+ var miss: int=0 if int(search.winner)!=0 else 1
+ var offer: Dictionary=rt.quote("choose","",miss)
+ expect(str(offer.message).begins_with("해당 카드를 선택하시겠습니까?") and "수호석 1개" in str(offer.message) and offer.costs=={"수호석":1},"the card question names what this card costs")
+ expect(execute(rt,"guardian_leave","").ok and rt.state.pending.is_empty() and host.inventory["수호석"]==5 and rt.state.searches["source523_2022"]==search,"leaving pays nothing and keeps the slot's cards")
+ expect(execute(rt,"activate","source523_2592").ok,"another slot can be entered after leaving")
+ expect(execute(rt,"guardian_leave","").ok and execute(rt,"activate","source523_2022").ok and rt.state.searches["source523_2022"]==search,"coming back deals the same cards, not new ones")
+ offer=rt.quote("choose","",miss)
+ var lost: Dictionary=rt.execute("choose","",miss,offer.revision)
+ expect(lost.message=="수호성 찾기 실패!" and host.inventory["수호석"]==4 and rt.state.searches["source523_2022"].failed==[miss] and not rt.quote("guardian_leave").ok,"a failed card pays one stone and stays out")
+ host.inventory["수호석"]=0
+ expect(rt.quote("activate","source523_2022").message=="수호석이 부족합니다.","no stones: the original's shortage sentence")
+ host.inventory["수호석"]=100
+ rt.restore(Runtime.fresh())
 func run() -> void:
  var host=Host.new();root.add_child(host);host.add_child(host.player);host.add_child(host.monsters_root)
  var rt=Runtime.new();rt.configure(host);rt.guardian_combat.visuals=Art.new()
@@ -109,6 +129,7 @@ func run() -> void:
  expect(rt.guardian_refund(222)==4,"local refund rate is configurable with conservative floor")
  rt.restore(Runtime.fresh());rt.state.searches={"source523_2022":{"cards":3,"winner":0,"attempts":2,"failed":[1]}};grant(rt,"source523_2022")
  expect(rt.guardian_spent(222)==2,"legacy refund uses provable search receipts only")
+ _cards(rt,host)
  var target=Actor.new();host.monsters_root.add_child(target)
  expect(rt.guardian_combat.cast_spell(rt.guardian_combat.profile(45332),target) and target.received==71,"source damage70 plus one die consumed")
  target.position=Vector2(16*32,0)

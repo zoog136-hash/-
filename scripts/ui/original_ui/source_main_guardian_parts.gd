@@ -32,7 +32,6 @@ const RESISTED: Dictionary={"Stun":"스턴","Fear":"공포"}
 const MAGIC: Array=[TEXT,44031,"마법형"]
 const EFFECT: Array=[TEXT,10572,"효과"]
 const ABILITY: Array=[TEXT,45704,"능력치"]
-const ASK_CARD: Array=[TEXT,45714,"해당 카드를 선택하시겠습니까?"]
 const ODDS: Array=[TEXT,45744,"발동 확률 {0}%"]
 const INVOKES: Array=[TEXT,46422,"발동:{0}"]
 const USES: Array=[TEXT,46432,"사용:{0}"]
@@ -41,8 +40,6 @@ const STAR_NO_SKILL: Array=[TEXT,46442,"{0} 마법 발동 스킬 : 없음"]
 const ACTIVATE: Array=[TEXT,52573,"활성화"]
 const ENCHANT: Array=[TEXT,52583,"강화"]
 const ENCHANT_ODDS: Array=[TEXT,52603,"강화에 실패할 경우 재료로 사용된 아이템이 소실됩니다.\n\n강화에 성공할 확률은 {0}%입니다."]
-const FIND_SUCCESS: String="수호성 찾기 성공!"
-const FIND_FAIL: String="수호성 찾기 실패!"
 ## 발동 확률: the popup's own orange (Label_Represent), as in the help picture.
 const ODDS_COLOR: Array=[247,168,29]
 ## SkillTree_Text_Buff01 Off/Label_Dsc: a slot that is not opened yet.
