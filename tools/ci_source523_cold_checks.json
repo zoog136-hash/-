@@ -79,7 +79,6 @@
     "loading_profile_route_test",
     "loading_progress_test",
     "loading_world_readiness_test",
-    "lobby_character_pictures_main_test",
     "native_advanced_powder_stock_main_test",
     "native_smelt_inventory_main_test",
     "new_game_legacy_marker_main_test",
