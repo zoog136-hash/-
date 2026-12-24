@@ -790,6 +790,10 @@
   "native_reusable_teleport_bag_test": {
    "reason": "Needs the original 523 tables and bag: reusable teleport scrolls on actual Main travel to the exact proposed landing, keep both units and their receipt, and a refused save or a locked scroll changes nothing."
   },
+  "dark_training_monsters_main_test": {
+   "args": ["--dark-training"],
+   "reason": "Require the original day and night monsters and the boss of 어둠의 수련 던전 1~4층 on the original terrain."
+  },
   "monster_spawn_physics_sync_test": {
    "reason": "Needs the original 523 pack: monsters of a hunting territory on actual Main are at their spawn points in the physics server on their first frame, show no name offscreen, and their collision pairs stay local."
   },
