@@ -361,7 +361,7 @@ func _mount_tab(root: Node2D, out: Dictionary, entry: Dictionary) -> Dictionary:
 	if not str(entry.image_node).is_empty():spec[p+"Nd_TitleInfo/Nd_Img/"+str(entry.image_node)]={"visible":true}
 	for light: String in ["Fx_Particle_Light_1","Fx_Particle_Light_2","Fx_Particle_Light_3"]:spec[p+"Nd_TitleInfo/Nd_ImgBM/"+light]={"exclude":true}
 	var notice: String=str(entry.notice2 if not daily and not str(entry.notice2).is_empty() else entry.notice)
-	if not notice.is_empty():spec[p+"Label_Notice"]={"role":"source_text","text":notice}
+	if not notice.is_empty():spec[p+"Label_Notice"]={"role":"source_text","text":_dated(notice,entry.season)}
 	var tab_out: Dictionary={}
 	var built: Dictionary=_scene_of(str(TABS[type_id]),spec,tab_out)
 	if not built.get("ok",false):return built
@@ -406,6 +406,13 @@ func _build_mission(quest: Dictionary, key: String, daily: bool) -> Dictionary:
 		built.scene.seek_frame(0.0)
 	return built
 
+## The pass's own notice names the last day of its first service season
+## ("… 11월 18일 까지 구매 가능합니다"); this season's last day is shown.
+static func _dated(notice: String, season: Array) -> String:
+	if season.size()!=2 or int(season[1])<=0:return notice
+	var end: Dictionary=Time.get_datetime_dict_from_unix_time(int(season[1])+9*3600)
+	return RegEx.create_from_string("\\d+월 ?\\d+일(?= ?까지 ?구매)").sub(notice,"%d월 %d일" % [end.month,end.day],true)
+
 static func _period(season: Array) -> String:
 	if season.size()!=2 or int(season[1])<=0:return ""
 	# Source datetimes are Korea time (UTC+9).
@@ -420,6 +427,9 @@ func _select(index: int) -> Dictionary:
 	if index==selected:return {"ok":true,"same":true}
 	selected=index
 	mission_tab="daily"
+	# Another pass starts at its own top; the pass tabs keep their place.
+	for key: String in _scrolls:
+		if key!="Nd_Tab/ListView_Tab":_scrolls[key]["value"]=0.0
 	return _stage()
 
 func _mission_tab(tab: String) -> Dictionary:
