@@ -78,7 +78,7 @@ func forget(actor: Node) -> void:
 				remove_marker(entry.get("marker")); queue.erase(entry)
 	for entry: Dictionary in summons.duplicate():
 		if int(entry.owner_id) == id: retire_summon(entry); summons.erase(entry)
-	for marker: Node2D in markers.duplicate():
+	for marker: Variant in markers.duplicate():
 		if is_instance_valid(marker) and int(marker.get_meta("owner_id",0)) == id: remove_marker(marker)
 
 func cancel(actor: Node, sequence: int) -> void:
@@ -181,4 +181,4 @@ func tick(delta: float) -> void:
 		var monster: Node = entry.monster.get_ref()
 		if not valid(entry) or float(entry.remaining) <= 0 or not is_instance_valid(monster) or bool(monster.get("dead")):
 			retire_summon(entry); summons.erase(entry)
-	markers = markers.filter(func(node: Node2D) -> bool: return is_instance_valid(node) and not node.is_queued_for_deletion())
+	markers = markers.filter(func(node: Variant) -> bool: return is_instance_valid(node) and not node.is_queued_for_deletion())
