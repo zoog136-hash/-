@@ -51,6 +51,7 @@ var catalog:
 	set(value):
 		if not is_same(_catalog,value):
 			_buy_rows.clear()
+			_buy_prices.clear()
 			_server_allowed.clear()
 		_catalog = value
 		_catalog_released = false
@@ -71,6 +72,7 @@ var server_context: Dictionary = {}
 ## TWILIGHT, so daily/weekly(Mon, Wed)/monthly purchase limits work without a
 ## policy file. A policy file can still override (null keeps limits locked).
 const DEFAULT_CALENDAR_OFFSET_MINUTES: int = 540
+const CastleShop = preload("res://scripts/siege523/castle_shop.gd")
 const DEFAULT_PERIOD_RESET_HOUR: Dictionary = {"61":5,"71":5,"81":5,"11311":5}
 var calendar_offset_minutes: Variant = DEFAULT_CALENDAR_OFFSET_MINUTES
 var period_reset_hour: Dictionary = DEFAULT_PERIOD_RESET_HOUR.duplicate()
@@ -439,7 +441,7 @@ func _stage_legacy_balances(counts: Dictionary, instances: Dictionary, keys: Dic
 		if warehouse and original.get("IsStorable") != true: continue
 		if int(amount) > int(original.get("MaxStackAmount", 0)): continue
 		var before: Variant = counts.get(name, 0)
-		var owner_limit: int = 1000000 if warehouse else LIMIT
+		var owner_limit: int = preload("res://scripts/warehouse/local_warehouse.gd").MAX_STORED if warehouse else LIMIT
 		if not integer(before) or int(before) > owner_limit - int(amount) or instances.has(old): continue
 		if instances.values().any(func(entry: Variant) -> bool: return entry is Dictionary and entry.get("name") == old): continue
 		var locks: Dictionary = world.ui_preferences.get("item_locks", {})
@@ -672,7 +674,9 @@ func _period(unit: int, at: int, reset: int, offset: Variant = null) -> String:
 	return ""
 
 func _restrictions(id: int, rows: Array, quantity: int, counter_key: String = "") -> Dictionary:
+	var castle: bool = counter_key.is_empty() and CastleShop.OFFERS.has(id)
 	for row: Dictionary in rows:
+		if castle and CastleShop.met(id,row): continue
 		if int(row.ValueUnitId) != 1: return fail("구매 제한의 값 단위 미해석")
 		if int(row.MarketRestrictionTypeId) == 5:
 			if int(world.level) < int(row.Value): return fail("구매 레벨이 부족합니다")
@@ -684,7 +688,10 @@ func _restrictions(id: int, rows: Array, quantity: int, counter_key: String = ""
 			var cash: bool = counter_key.is_empty() and CashMarket.listed(id)
 			var reset: int = int(period_reset_hour.get(str(unit), CashMarket.RESET_HOUR if cash else 0))
 			var offset: Variant = calendar_offset_minutes if calendar_offset_minutes != null or not cash else CashMarket.CALENDAR_OFFSET_MINUTES
-			if unit != 111 and not period_reset_hour.has(str(unit)) and not cash: return fail("구매 한도 초기화 시각 미확정")
+			if castle:
+				reset = CastleShop.RESET_HOUR
+				offset = CashMarket.CALENDAR_OFFSET_MINUTES
+			if unit != 111 and not period_reset_hour.has(str(unit)) and not cash and not castle: return fail("구매 한도 초기화 시각 미확정")
 			var bucket: String = _period(unit, _now(), reset, offset)
 			if bucket.is_empty(): return fail("구매 한도 시간 기준 미확정")
 			var count: int = 0
@@ -853,6 +860,8 @@ func _quote(id: int, quantity: int, internal: bool) -> Dictionary:
 	var package: bool = MARKET.package_offer(id)
 	if offer.is_empty() or (offer.purchase.get("OnSale") != true and not package) or offer.displays.is_empty(): return fail("현재 판매·진열 중인 상품이 아닙니다")
 	if catalog.market_offer_retired(id):return fail(RETIRED_ITEMS.REASON)
+	var castle: String = CastleShop.refusal(world,id)
+	if not castle.is_empty(): return fail(castle)
 	# Converted cash offers (user decision: all of them) are sold in TWILIGHT's
 	# single offline world regardless of the original store server group/period.
 	var cash: bool = CashMarket.listed(id)
@@ -1125,9 +1134,9 @@ static func exchange_rate(currency_id: int) -> int:
 	var value: Variant=row.get("ExchangeRate",1)
 	return int(value) if integer(value) and int(value)>0 else 1
 
-## No local siege exists: never running (TWILIGHT 근사).
+## The player stands in the 켄트 성 공성전 (castle_shop.gd); false without one.
 func siege_running() -> bool:
-	return false
+	return CastleShop.siege_running(world)
 
 ## User decision 2026-11-30 (user list D): a 혈맹 상인 sells to every
 ## character, with or without a clan. Its rows' original clan columns
@@ -1357,9 +1366,8 @@ func _quote_merchant_ready(id: int, quantity: int, preview_only: bool=false, lis
 			var qualification: Dictionary=SkillBooks.qualification(world,row)
 			if not qualification.ok:return fail(str(qualification.reason))
 	# AvailableSiegeTime false = not sold while a siege runs; LimitNotInSiegeTime
-	# true = sold only outside a siege. TWILIGHT has no siege (offline, no
-	# castle war), so no siege is ever running and both rows are on sale
-	# (user report 2026-11-21: 664 such rows, e.g. 무기 방어구 상인 배틀 사이드).
+	# true = sold only outside a siege: 664 such rows (e.g. 무기 방어구 상인 배틀
+	# 사이드) are closed only while the player stands in the 켄트 성 공성전.
 	if not row.get("AvailableSiegeTime") is bool or not row.get("LimitNotInSiegeTime") is bool:return fail("NPC 공성 시간 조건 형식 오류")
 	if siege_running() and (row.AvailableSiegeTime!=true or row.LimitNotInSiegeTime==true):return fail("공성 중에는 구매할 수 없습니다")
 	if int(row.get("DialogActionTypeID",0))!=1:return fail("NPC 원본 판매 동작 조건 미충족")
@@ -1739,14 +1747,30 @@ func _owned_class(name: String, id: String) -> Dictionary:
 	else: record = world._find_catalog_item_record(name)
 	var class_id: int = int(record.get("source_item_class_id", 0))
 	if class_id <= 0 and str(record.get("sourceId", "")).is_valid_int(): class_id = int(str(record.sourceId))
-	return {"record": record, "class_id": class_id, "bless": int(record.get("source_bless_raw", 1))}
+	return {"record": record, "class_id": class_id, "bless": owned_bless(record, world.item_instances.get(id, {}) if not id.is_empty() else {})}
+
+## The blessing a buyer sees: 축복 부여 marks the owned piece (bless_state) while
+## its record keeps the class's normal bless; the original buys normal bless only.
+static func owned_bless(record: Dictionary, physical: Dictionary) -> int:
+	var raw: int = int(record.get("source_bless_raw", 1))
+	return 2 if raw == 1 and preload("res://scripts/equipment_blessing.gd").is_blessed(physical, record) else raw
 
 ## Sale of `quantity` of `name` (equipment: its physical `id`) at the original
 ## buy row: {ok, payment, unit, row, ...} or the refusal.
 func sale_quote(name: String, quantity: int, id: String = "") -> Dictionary:
 	var ready: Dictionary = _ready_for_action()
 	if not ready.ok: return ready
-	if quantity < 1 or quantity > 1000: return fail("판매 수량 오류")
+	var rule: Dictionary = sale_rule(name, quantity, id)
+	if not rule.ok: return rule
+	var total: Dictionary = Catalog._checked_product([rule.unit, quantity])
+	if not total.ok or int(world.gold) > LIMIT - int(total.value): return fail("판매 금액 범위 초과")
+	rule["payment"] = int(total.value)
+	return rule
+
+## Whether this item sells at the original buy row, whatever the wallet or a
+## running transaction: sale_quote and the sale list (sellable523.gd) share it.
+func sale_rule(name: String, quantity: int, id: String = "") -> Dictionary:
+	if quantity < 1: return fail("판매 수량 오류")
 	var held: Dictionary = {}
 	if name.begins_with(HELD_TRADE.PREFIX):
 		held = HELD_TRADE.quote(world, name, id, quantity, false)
@@ -1757,7 +1781,9 @@ func sale_quote(name: String, quantity: int, id: String = "") -> Dictionary:
 	}
 	if owned.is_empty() or int(owned.class_id) <= 0: return fail(NOT_ON_BUY_LIST)
 	var priced: Dictionary = buy_list_price(int(owned.class_id), int(owned.bless))
-	if not priced.ok: return priced
+	if not priced.ok:
+		priced["item_class_id"] = int(owned.class_id)
+		return priced
 	var row: Dictionary = priced.row
 	var each: int = int(priced.unit)
 	if int(world.inventory.get(name, 0)) < quantity: return fail("판매할 수량이 부족합니다")
@@ -1775,6 +1801,10 @@ func sale_quote(name: String, quantity: int, id: String = "") -> Dictionary:
 		var entry: Variant = world.item_instances.get(id, {})
 		if not entry is Dictionary or not entry.has(STACK.RECEIPT): return fail("소모품에 장비 ID를 사용할 수 없습니다")
 		if int(STACK.proof(world, id).get("remaining", 0)) < quantity: return fail("판매할 수량이 부족합니다")
+		# The receipt owner refuses these two when the sale debits them.
+		if entry.has(STACK.TOKEN_RANK): return fail("강화된 비착용 토큰은 매입 미연결 · 보유 보존")
+		var expired: String = preload("res://scripts/loot/patch523_monster_drops.gd").deadline_problem(owned.record, int(world.ui_preferences.get("patch523_source_clock_offset_minutes", 540)))
+		if not expired.is_empty(): return fail(expired)
 	elif held.is_empty():
 		var ids: Array[String] = []
 		for uid: String in world.item_instances:
@@ -1783,9 +1813,7 @@ func sale_quote(name: String, quantity: int, id: String = "") -> Dictionary:
 		# A name row may sell only the older stock above all exact claims.
 		if not ids.is_empty() and quantity > STACK.warehouse_legacy_quantity(world, name, world.inventory[name], world.item_instances, ids, false):
 			return fail("선택한 수량이 이전 저장 보유량을 초과합니다")
-	var total: Dictionary = Catalog._checked_product([each, quantity])
-	if not total.ok or int(world.gold) > LIMIT - int(total.value): return fail("판매 금액 범위 초과")
-	return {"ok": true, "name": name, "id": id, "quantity": quantity, "unit": each, "payment": int(total.value), "equipment": equipment, "held": held, "item_class_id": int(owned.class_id), "buy_row": int(row.ID), "price_basis": str(priced.price_basis)}
+	return {"ok": true, "name": name, "id": id, "quantity": quantity, "unit": each, "equipment": equipment, "held": held, "item_class_id": int(owned.class_id), "buy_row": int(row.ID), "price_basis": str(priced.price_basis)}
 
 ## The original sale price of one ItemClass: its BuyList row (MerchantGoods
 ## DialogActionTypeID 2, normal bless, +0) at ItemClass.Cost × Percentage / 100
@@ -1793,7 +1821,15 @@ func sale_quote(name: String, quantity: int, id: String = "") -> Dictionary:
 ## window, the TWILIGHT sale screen and automatic selling): an item the
 ## original BuyList does not list is not bought (audit #1539).
 const NOT_ON_BUY_LIST: String = "원본 매입 대상이 아닙니다 · 원본 매입 목록(BuyList)에 없는 아이템은 판매할 수 없습니다"
+var _buy_prices: Dictionary = {} # Vector2i(ItemClass, bless) -> answer; the catalog is fixed.
 func buy_list_price(item_class_id: int, bless: int = 1) -> Dictionary:
+	var key := Vector2i(item_class_id, bless)
+	if _buy_prices.has(key): return _buy_prices[key].duplicate()
+	var answer: Dictionary = _buy_list_price(item_class_id, bless)
+	if catalog != null and catalog.available(): _buy_prices[key] = answer
+	return answer.duplicate()
+
+func _buy_list_price(item_class_id: int, bless: int) -> Dictionary:
 	if catalog == null or not catalog.available(): return fail("원본 매입 목록을 읽을 수 없어 판매하지 않습니다")
 	var row: Dictionary = buy_row(item_class_id) if item_class_id > 0 else {}
 	if row.is_empty(): return fail(NOT_ON_BUY_LIST)
@@ -1819,7 +1855,7 @@ func sell_to_merchant(name: String, quantity: int, id: String = "") -> Dictionar
 	var inventory: Dictionary
 	var instances: Dictionary
 	var extra: Dictionary = {}
-	if quote.equipment:
+	if quote.equipment and quote.held.is_empty():
 		inventory = world.inventory.duplicate(true)
 		instances = _staged_table()
 		instances.erase(id)

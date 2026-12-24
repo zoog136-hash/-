@@ -202,6 +202,7 @@ func run() -> void:
 const EFFECT = preload("res://scripts/resources/current523_source_effect_selection.gd")
 const OVERLAY_LOOPS := {"spell":false,"invoke":false,"item":false,"global":false,"death":false,"ammo_flight":true,"ammo_explosion":false}
 const TABLE_EFFECTS = preload("res://scripts/resources/table_effect_sprites523.gd")
+const ORIM_EFFECTS = preload("res://scripts/orim523/orim523_effects.gd")
 
 func _job_counts(jobs: Array) -> Dictionary:
 	var out: Dictionary = {}
@@ -600,6 +601,13 @@ func effect_sprites(context: Dictionary) -> Array:
 			for action: int in TABLE_EFFECTS.BODY_ACTIONS:
 				if actions.has(action): push.call("table", sprite, action)
 		else: push.call("table", sprite, -1)
+	# 오림의 흔적 skills: also the TestSpell rows its chains own (파이어 월,
+	# 라이트닝, 아마겟돈) and the walls' pictures of two actions, with the action
+	# the run asks for.
+	var orim: RefCounted = ORIM_EFFECTS.new()
+	orim._options = context.current523_source_bank
+	for rule: Dictionary in preload("res://scripts/orim523/orim523_skill_rules.gd").installed().get("rules",{}).values():
+		for key: Vector2i in orim.needs(rule): push.call("orim", key.x, key.y)
 	# Player death pose: the unique canonical death action on each class body.
 	var death: Array = []
 	for row: Dictionary in SOURCE.table_rows("ListSprAction"):

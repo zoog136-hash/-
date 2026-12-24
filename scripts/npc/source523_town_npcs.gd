@@ -31,6 +31,7 @@ const PRIMARY_ORDER: Array[String] = ["shop", "warehouse", "teleport", "craft", 
 const INTERACT_DISTANCE: float = 190.0
 ## Original placeable portal visuals used by RequestTeleport. The same
 ## action on a character sprite must keep that NPC's service window.
+const GIRTAS = preload("res://scripts/dungeons/girtas_raid523.gd")
 const PORTAL_SPRITES: Array[int] = [16044,16046,16048,16050,16051,16052,16053,16054,16980,19099,19710,25849,28852]
 static var _links: Dictionary = {}
 static var _links_loaded: bool = false
@@ -211,6 +212,8 @@ static func _open_destination(class_id: int) -> bool:
 	if targets.size() != 1: return false
 	var route: Dictionary = LAND_TRAVEL.teleport(DEF,int(targets[0].Value))
 	if int(route.get("targets",0)) != 1 or int(route.get("land_id",-1)) < 0: return false
+	# The one raid that is open: its camps' own teleporters.
+	if int(route.land_id) == GIRTAS.CASTLE: return true
 	var land: String = str(_first("Land",int(route.land_id)).get("Name",""))
 	return not land.is_empty() and not CLOSED_DESTINATION_TAGS.any(func(tag: String) -> bool: return land.contains(tag))
 
@@ -263,10 +266,13 @@ const WAIVED_PREREQUISITES: Array[String] = ["RequiredWorldBossRaid"]
 ## AllowMapTeleport=false keeps it out of the generic world map/Hadin list.
 static func portal_quote(world: Node, npc_id: String) -> Dictionary:
 	var npc: Dictionary = record(world,npc_id)
-	if not has_own_destination(npc): return {"ok":false,"reason":"현재 지도에 연결된 원본 포털이 없습니다."}
+	if not has_own_destination(npc): return {"ok":false,"reason":"이 포털은 이용할 수 없습니다."}
 	if not nearby(world,npc) or not portal_in_range(world.field_map,npc,world.player.global_position):
 		return {"ok":false,"reason":"현재 지역의 포털에 가까이 가세요."}
 	var class_id: int = int(npc.source523_earth_object_class_id)
+	if class_id == GIRTAS.PORTAL:
+		var shut: String = GIRTAS.portal_refusal(world)
+		if not shut.is_empty(): return {"ok":false,"reason":shut}
 	var portal: bool = is_placed_portal(npc)
 	if DEF.row_count("EarthObjectAttribute")<=0:
 		return {"ok":false,"reason":"포털의 원본 접근 조건을 확인할 수 없습니다."}
@@ -275,12 +281,16 @@ static func portal_quote(world: Node, npc_id: String) -> Dictionary:
 		return {"ok":false,"reason":"포털의 원본 이동 동작을 확인할 수 없습니다."}
 	var units: Array[Dictionary] = DEF.related("EarthObjectUnit","EarthObjectClassID",class_id)
 	var targets: Array[Dictionary] = units.filter(func(row: Dictionary) -> bool: return row.UnitID == 32)
-	if targets.size()!=1: return {"ok":false,"reason":"포털에 연결된 원본 목적지가 없습니다."}
+	if targets.size()!=1: return {"ok":false,"reason":"이 포털은 이용할 수 없습니다."}
 	var route: Dictionary = LAND_TRAVEL.teleport(DEF,int(targets[0].Value))
 	if int(route.get("targets",0))>1:
 		return {"ok":false,"reason":"원본 도착 지점이 여러 곳이라 이 포털의 이동 조건을 확인할 수 없습니다."}
 	if route.is_empty() or route.territory.is_empty() or _first("Land",int(route.land_id)).is_empty():
-		return {"ok":false,"reason":"포털에 연결된 원본 목적지가 없습니다."}
+		return {"ok":false,"reason":"이 포털은 이용할 수 없습니다."}
+	# The words of the arrival name it without the client's work labels
+	# ("[이벤트][마스터던전] 지배의 탑 정상").
+	route = route.duplicate()
+	route.land_name = MAP_TELEPORT._strip_tags(str(route.land_name))
 	if not route.other_prerequisites.all(func(condition: Dictionary) -> bool: return condition.type in WAIVED_PREREQUISITES): return {"ok":false,"reason":"포털의 원본 입장 조건을 확인할 수 없습니다." if portal else MAP_TELEPORT.arrival_refusal("native_")}
 	if world.level<int(route.min_level): return {"ok":false,"reason":"이 포털은 %d레벨부터 이용할 수 있습니다." % int(route.min_level) if portal else MAP_TELEPORT.arrival_refusal("actor_level_requirement_not_met:MinLevel")}
 	if int(route.max_level)>0 and world.level>int(route.max_level): return {"ok":false,"reason":"이 포털은 %d레벨까지 이용할 수 있습니다." % int(route.max_level) if portal else MAP_TELEPORT.arrival_refusal("native_")}
@@ -337,6 +347,20 @@ static func primary_action(world: Node, npc_id: String) -> String:
 	for action: String in PRIMARY_ORDER:
 		if actions.has(action): return action
 	return ""
+
+## 아지트 대여 / 아지트 텔레포터 have no owner here (no 아지트 can be rented):
+## the original refusal lines say why. "" for every other NPC.
+static func hideout_refusal(world: Node, npc: Dictionary) -> String:
+	var lines: Dictionary = {661:"아지트가 없습니다.",3361:"아지트 대여는 혈맹 레벨 4이상의 혈맹만 가능합니다.",3381:"가입된 혈맹이 없습니다.",16572:"지금은 이용할 수 없습니다."}
+	var id: int = 0
+	match str(npc.get("source523_category","")):
+		"AgitTeleporter": id = 661
+		"AgitMerchant":
+			var clan: Object = world.get("clan523")
+			id = 3381 if clan == null or not clan.has_clan() else (3361 if int(clan.level()) < 4 else 16572)
+	if id == 0: return ""
+	var text: String = str(DEF.row("UIErrorTextData_Korean",id).get("Description","")).strip_edges()
+	return text if not text.is_empty() else lines[id]
 
 static func allowed_action(world: Node, npc_id: String, node_id: String, action: String) -> bool:
 	var resolved: Dictionary = resolve(world, npc_id, node_id)

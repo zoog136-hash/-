@@ -52,6 +52,7 @@ const InventoryImages=preload("res://scripts/ui/original_ui/source_main_inventor
 const OptionWindow=preload("res://scripts/ui/original_ui/source_main_option_awakening_window.gd")
 const Page=preload("res://scripts/ui/original_ui/source_main_change_page.gd")
 const Books=preload("res://scripts/cards/skill_awakening_books.gd")
+const Locks=preload("res://scripts/cards/card_lock523.gd")
 const Storage=preload("res://scripts/ui/original_ui/source_main_storage_window.gd")
 const SourceImages=preload("res://scripts/ui/source523_image_assets.gd")
 const UseRefusal=preload("res://scripts/ui/use_refusal_text.gd")
@@ -123,7 +124,7 @@ func open(parent: Node, category_name: String, card_identity: String, first_tab:
 
 func _spec() -> Dictionary:
 	var runtime: Object=_runtime()
-	var snapshot: Dictionary=runtime.view(identity)
+	var snapshot: Dictionary=_unlocked(runtime.view(identity))
 	var spec: Dictionary={}
 	spec["Change_Awaken_Option"]={"exclude":true}
 	var exp: bool=tab=="exp"
@@ -169,7 +170,7 @@ func _spec() -> Dictionary:
 	if not _target_card_member(snapshot.get("target_record",snapshot.get("card",{}))).is_empty():spec[P+"Nd_Card/Card/Panel_Root/Btn_Plus"]={"exclude":true}
 	spec["Change_Awaken_Skill/Nd_Skill/Label_Tip"]={"role":"source_text","text":"※ 각성서는 제작 가능하며, 등급에 따라 각성 스킬의 종류가 다릅니다.\n재각성 시 스킬 Lv.1 · 경험치 0"}
 	# 각성서 list: rows added in _fill (A안 Inventory_Slot_Set lines).
-	_books=runtime.held_books() if runtime.has_method("held_books") else []
+	_books=runtime.held_books() if runtime.has_method("held_books") else ([] as Array[Dictionary])
 	var chosen: Dictionary=Books.choose(_books,int(required.get("item_class_id",0)),book_key)
 	book_key=str(chosen.get("key",""))
 	spec[BOOK_SCROLL]={"role":"source_scroll","input":Callable(_scroller,"input")}
@@ -183,8 +184,15 @@ func chosen_book() -> Dictionary:
 
 ## The growth view of the card (levels, quote, materials).
 func growth() -> Dictionary:
-	var snapshot: Dictionary=_runtime().view(identity)
-	return snapshot.get("growth_progress",{})
+	return _unlocked(_runtime().view(identity)).get("growth_progress",{})
+
+## `snapshot` without the locked cards among its materials (UITextData 439).
+func _unlocked(snapshot: Dictionary) -> Dictionary:
+	var progress: Dictionary=snapshot.get("growth_progress",{})
+	if not progress.has("materials"):return snapshot
+	var kind: String=str(snapshot.get("card",{}).get("category",category))
+	progress["materials"]=progress.materials.filter(func(row: Dictionary) -> bool:return not Locks.locked(world(),kind,str(row.id)))
+	return snapshot
 
 func materials() -> Array:
 	return _in_grade(growth().get("materials",[]))
@@ -434,7 +442,7 @@ func _material_line(root: Node2D,out: Dictionary,path: String,cards: Array,shown
 
 func _fill(root: Node2D, out: Dictionary) -> Dictionary:
 	var runtime: Object=_runtime()
-	var snapshot: Dictionary=runtime.view(identity)
+	var snapshot: Dictionary=_unlocked(runtime.view(identity))
 	var book: Dictionary=snapshot.get("book",{})
 	var picture: bool=false
 	var located: Dictionary=_locate(root,out,"Nd_Item/Inventory_Slot/Sp_IconSample")
@@ -582,7 +590,7 @@ func _review() -> Dictionary:
 	var owner: Node=hud()
 	if not is_open() or owner == null or owner.get_node_or_null("Root/TwilightConfirmation") != null:
 		return _fail("skill_awakening_review_unavailable")
-	var snapshot: Dictionary = _runtime().view(identity)
+	var snapshot: Dictionary = _unlocked(_runtime().view(identity))
 	var requirement: Dictionary = snapshot.get("book_requirement",{})
 	if requirement.is_empty() or not snapshot.get("can_awaken",false): return _fail("skill_awakening_target_unavailable")
 	var held: Dictionary = chosen_book()
@@ -606,7 +614,7 @@ func _awaken(_count: int, target: String, revision: int, scene_at_review: int) -
 	var result: Dictionary=runtime.request_operation(identity,{"expected_revision":revision,"book_key":book_key})
 	submitting = false
 	if result.get("ok",false):
-		var snapshot: Dictionary = runtime.view(identity)
+		var snapshot: Dictionary = _unlocked(runtime.view(identity))
 		var entry: Dictionary = snapshot.entry
 		var spell: String = str(runtime.core.data.spells.get(str(int(entry.spell_id)),{}).get("name",""))
 		_stage()

@@ -1087,7 +1087,7 @@ func _build_competition_card(i: int, reads: Dictionary, content: Node2D, size: V
 		"Panel/Label_Charge":{"role":"source_text","text":"기란으로 귀환" if can_return else (price if adena else price+" "+str(entry.currency_name))},
 		"Panel/Sp_Adena":{"exclude":not adena or can_return,"visible":true},
 		"Panel/Nd_Lock":{"exclude":not locked,"visible":true},
-		"Panel/Nd_Lock/Label_Condition":{"role":"source_text","text":("Lv %d" % int(quote.get("route",{}).get("min_level",0))) if focused and int(quote.get("route",{}).get("min_level",0))>int(world.level) else "이동 보류 · 눌러서 이유 확인"},
+		"Panel/Nd_Lock/Label_Condition":{"role":"source_text","text":("Lv %d" % int(quote.get("route",{}).get("min_level",0))) if focused and int(quote.get("route",{}).get("min_level",0))>int(world.level) else "입장할 수 없습니다."},
 	}
 	for name: String in ["Btn_Fix","Btn_Item","Btn_Notice","Btn_Share","Btn_HelpBox","Nd_Penalty","Nd_Round","Nd_Closed","Nd_Timebar","Nd_Timebar_Share","Nd_Time","Sp_New","Sp_Event","Label_Retry"]:spec["Panel/"+name]={"exclude":true}
 	# The focused Escaros card binds its verified ImageView at the authored geometry.
@@ -1556,13 +1556,15 @@ func _competition_pressed(id: int) -> Dictionary:
 	if id in here.get("ids",[]):
 		return _confirm("원본 입구 · 귀환","기란 마을로 돌아갑니다. 이동 비용 없음.","귀환",func() -> void:
 			var result: Dictionary=world.competition523_return()
-			hud.show_message(str(result.get("reason","귀환 보류")))
+			hud.show_message(str(result.get("reason","텔레포트 할 수 없습니다.")))
 			if result.get("ok",false):call_deferred("_close_requested"))
 	var quote: Dictionary=world.competition523_quote(id)
 	if not quote.get("ok",false):
-		hud.show_message(str(quote.get("reason","입구 이동 보류")))
+		hud.show_message(str(quote.get("reason","입장할 수 없습니다.")))
 		return {"ok":false,"handled":true,"blocked":str(quote.get("reason",""))}
 	var entry: Dictionary=quote.row
+	var offer: String=str(entry.get("offer_text",""))
+	if not offer.is_empty():return _confirm_entry("%s · 입장"%str(entry.name),"입장 비용: %s %s\n%s" % [number_text(int(entry.tariff.TeleportCost)),str(entry.currency_name),offer],"입장",Callable(world,"competition523_enter_loading").bind(id,quote.ticket))
 	return _confirm_entry("원본 입구 이동 · 오프라인","%s\n이동 비용: %s %s\n원본 서버·전투 입장이 아닌 입구 탐방입니다." % [str(entry.name),number_text(int(entry.tariff.TeleportCost)),str(entry.currency_name)],"입구 이동",Callable(world,"competition523_enter_loading").bind(id,quote.ticket))
 
 func _recharge_pressed(i: int) -> Dictionary:

@@ -18,6 +18,7 @@ const SPANS={
 	APPLICATION:[24407174,14312,"ba9eee711fda51f988b28b94448151e1d1646939769c6b524d53864a281c0b18"],
 	RANK:[22323445,53765,"ec8491bdc2ec170554db61098fed6f352b4ff1eae55b68a0513d00a6bdf74aff"]
 }
+const SORT_LINE: int=32140
 var section: String=""
 var selected: String=""
 var appoint: int=0
@@ -53,12 +54,12 @@ func available(pack: RefCounted) -> bool:
 	_records=records
 	return true
 
-static func read_records(path: String) -> Dictionary:
+static func read_records(path: String, spans: Dictionary=SPANS) -> Dictionary:
 	var file:=FileAccess.open(path,FileAccess.READ)
 	if file==null:return {}
 	var records: Dictionary={}
-	for member: String in SPANS:
-		var span: Array=SPANS[member]
+	for member: String in spans:
+		var span: Array=spans[member]
 		if file.get_length()<int(span[0])+int(span[1]):return {}
 		file.seek(int(span[0]))
 		var bytes:=file.get_buffer(int(span[1]))
@@ -110,6 +111,13 @@ func mount(host: RefCounted, parent: Node2D, scroll: RefCounted) -> Dictionary:
 	if not built.get("ok",false):return built
 	var root: Node2D=built.scene
 	parent.add_child(root)
+	# Two authored lines share the name Img_Line; the one beside the left out
+	# 정렬 / 접속 buttons would stand alone.
+	for path: String in tree.duplicate_paths:
+		for entry: Dictionary in tree.duplicate_paths[path]:
+			if entry.member==MEMBER and int(entry.offset)==SORT_LINE:
+				var line_owner: Dictionary=root.project_player(entry.chain)
+				if line_owner.get("ok",false):line_owner.player.source_nodes[SORT_LINE].hide()
 	var content: Variant=host._list_content(root,out,suffix)
 	if not is_instance_valid(content):return {"ok":false,"code":"clan_roster_list_missing"}
 	var size:=Tree523.list_size(out,pack,member,suffix,reads)
@@ -211,7 +219,10 @@ func _press(kind: String,id: String,generation: int,value: int=0) -> Dictionary:
 			return {"ok":true}
 		"rank","reject","accept":
 			var result: Dictionary=service.clan_action(kind,id,appoint)
-			if result.get("ok",false):selected="";appoint=0
+			if result.get("ok",false):
+				selected=""
+				appoint=0
+				host._say(str(result.get("reason","")))
 			host.refresh()
 			return result
 		_:return {"ok":false}
@@ -220,6 +231,7 @@ func _press(kind: String,id: String,generation: int,value: int=0) -> Dictionary:
 func _expel(_amount: int,id: String,generation: int) -> void:
 	var host: Object=_host.get_ref()
 	if host==null or generation!=_generation or not host.is_open():return
-	host._world.get_ref().ai_users.clan_action("expel",id)
+	var result: Dictionary=host._world.get_ref().ai_users.clan_action("expel",id)
+	if result.get("ok",false):host._say(str(result.get("reason","")))
 	selected=""
 	host.refresh()

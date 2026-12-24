@@ -87,6 +87,8 @@ static func _enemy(categories: Array, npc: Dictionary) -> bool:
 	# second), or an original boss with a UIBossNpcClass row (사신 그림 리퍼).
 	if int(npc.get("Exp", 0)) <= 0 and not _unrewarded_fight(npc) and (int(npc.get("Tendency", 0)) < 2 or str(npc.get("Name", "")).contains("[")): return false
 	var category: Dictionary = POLICY.row_with_id(categories, int(npc.get("Category", -1)))
+	# The ten 보스 소환석 share the ambient slimes' category.
+	if FORMS.STONE_FORMS.has(int(npc.get("ID", -1))): return category.get("IsAttackable") == true
 	return category.get("IsAttackable") == true and not NON_HUNT_CATEGORIES.has(str(category.get("Name", "")))
 
 ## A hidden monster that turns into something special: alone in its pack (the
@@ -108,8 +110,9 @@ static func _hidden_monster(npc_id: int, pack_kinds: int) -> bool:
 	return false
 
 ## Bosses with an UIBossNpcClass row and Exp 0 that another system places: the
-## clan raids (clan523_raid) and the timed 나그바스 guardians (타임어택).
-const PLACED_ELSEWHERE: Array[String] = ["[혈맹레이드]", "(타임어택)", "[이벤트]"]
+## clan raids (clan523_raid). The five 나그바스 guardians (타임어택) are always
+## there, back after the boss timer (user decision 2026-12-24).
+const PLACED_ELSEWHERE: Array[String] = ["[혈맹레이드]", "[이벤트]"]
 static func _unrewarded_fight(npc: Dictionary) -> bool:
 	var id: int = int(npc.get("ID", -1))
 	if FORMS.next_form(id) > 0: return true
@@ -167,9 +170,13 @@ const STATIONARY_BOSSES: Dictionary = {
 	89102: {"drop_npc": 89102},  # [공허의 사원][보스] 공허의 기르타스, 39 rows
 }
 
+## The four 군왕 of the 기르타스 레이드: bosses by the raid's own constants
+## (KirtasConstant 171-201), without a boss label or name card.
+const RAID_KINGS: Array[int] = [64762, 64772, 64782, 64792]
+
 ## A spawned boss: a field boss ([필드보스 label) or a fixed boss above.
 static func spawn_boss(npc: Dictionary, _territory: Dictionary) -> bool:
-	return _boss(npc) or ui_boss(int(npc.get("ID", -1))) or STATIONARY_BOSSES.has(int(npc.get("ID", -1)))
+	return RAID_KINGS.has(int(npc.get("ID", -1))) or _boss(npc) or ui_boss(int(npc.get("ID", -1))) or STATIONARY_BOSSES.has(int(npc.get("ID", -1)))
 
 ## The NpcClass whose drop rows a spawned boss rolls (its own id when no
 ## substitute is declared).
@@ -229,6 +236,23 @@ static func seconds_until_open(windows: Array, unix_time: int) -> int:
 		var wait: int = (WEEK_MINUTES - since) * 60 - (unix_time % 60)
 		if best < 0 or wait < best: best = wait
 	return best
+
+const WEEK_DAYS: Array[String] = ["일요일", "월요일", "화요일", "수요일", "목요일", "금요일", "토요일"]
+## "이곳의 보스는 일요일 16:00~17:00에 나타납니다." for the spawn regions of a
+## Land with bosses that all keep weekly hours and none of them now (the twelve
+## 라던 언데드 Lands); "" otherwise.
+static func boss_hours(regions: Array, unix_time: int) -> String:
+	var hours: Array[String] = []
+	for region: Dictionary in regions:
+		if str(region.get("mode", "")) != "boss": continue
+		var windows: Array = region.get("source_open_windows", [])
+		if windows.is_empty() or seconds_until_open(windows, unix_time) == 0: return ""
+		for window: Array in windows:
+			var from: int = int(window[1])
+			var to: int = (from + int(window[2])) % 1440
+			var line: String = "%s %02d:%02d~%02d:%02d" % [WEEK_DAYS[int(window[0]) - 1], from / 60, from % 60, to / 60, to % 60]
+			if not hours.has(line): hours.append(line)
+	return "이곳의 보스는 %s에 나타납니다." % ", ".join(hours) if not hours.is_empty() else ""
 
 ## A spawn view with ServerLimitSetID 0 belongs to every server; another set
 ## spawns when its ServerLimit rows name the offline Korean world 1 profile
@@ -387,6 +411,8 @@ static func apply(field: Object, catalog: RefCounted = null, memo: Variant = nul
 					if not LINKS._integer(view.get("ServerLimitSetID")) or not local_server_set(server_sets, int(view.ServerLimitSetID)): continue
 					var npc: Dictionary = catalog.npcs.get(int(view.NpcClassID), {})
 					if not _enemy(categories, npc): continue
+					# 진 기르타스 comes out of 기르타스, not beside him.
+					if FORMS.RAID_FORMS.values().has(int(view.NpcClassID)): continue
 					var sprite: int = int(npc.get("Sprite", -1))
 					if not absent_body_by_sprite.has(sprite):
 						absent_body_by_sprite[sprite] = SELECTION.bodiless_spawn_held(sprite)
@@ -423,7 +449,11 @@ static func apply(field: Object, catalog: RefCounted = null, memo: Variant = nul
 			per_view = maxi(MAX_PER_VIEW, ceili(float(budget) / float(normal.size())))
 			summary.hotspot_zones = summary.get("hotspot_zones", {})
 			summary.hotspot_zones[hotspot.key] = int(summary.hotspot_zones.get(hotspot.key, 0)) + budget
-		share_out(normal, mini(budget, normal.size() * per_view), per_view, placed, counts)
+		# The added actors of a listed spot are shared out last and not counted, so
+		# the list changes no other place.
+		var extra: int = int(hotspot.get("extra", 0))
+		share_out(normal, mini(budget - extra, normal.size() * MAX_PER_VIEW), MAX_PER_VIEW, placed, counts)
+		if extra > 0: share_out(normal, extra, per_view, placed.duplicate(true), counts)
 		for view: Dictionary in views:
 			var count: int = int(counts.get(int(view.ID), 0))
 			if count < 1: continue
@@ -452,8 +482,10 @@ static func apply(field: Object, catalog: RefCounted = null, memo: Variant = nul
 				if _hidden_monster(npc_id, pack_kinds):
 					region.hidden_monster = true
 					region.max_count = 1
-					region.respawn_time = HIDDEN_RESPAWN_SECONDS
-					region.source_respawn_seconds = [HIDDEN_RESPAWN_SECONDS, HIDDEN_RESPAWN_SECONDS + 1.0]
+					# A stone brings a boss: it returns with the boss timer.
+					var back: float = boss_seconds if FORMS.STONE_FORMS.has(npc_id) else HIDDEN_RESPAWN_SECONDS
+					region.respawn_time = back
+					region.source_respawn_seconds = [back, back + 1.0]
 				if hotspot.get("instant") == true:
 					# The spot is smaller than the screen: an off-screen rule
 					# never lets a monster return while the player hunts there.

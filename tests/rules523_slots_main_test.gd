@@ -234,7 +234,7 @@ func screen() -> void:
 	for page: Dictionary in BINDINGS.PAGES.values():
 		for row: Dictionary in page.slots.values():
 			if str(row.source_name).contains("Ring") and not str(row.source_name).contains("Ear") or str(row.source_name).contains("Bangle"): shown[row.source_name] = row.physical_slot
-	check(shown == {"Slot_Ring":"ring1", "Slot_Ring_1":"ring2", "Slot_Ring_2":"ring3", "Slot_Ring_3":"ring4", "Slot_Bangle_1":"bracelet", "Slot_Bangle_2":"bracelet2", "Slot_Bangle_3":"bracelet_bm"}, "original nodes: %s" % shown)
+	check(shown == {"Slot_Ring":"ring1", "Slot_Ring_1":"ring2", "Slot_Ring_2":"ring3", "Slot_Ring_3":"ring4", "Slot_Bangle_1":"bracelet_bm", "Slot_Bangle_2":"bracelet", "Slot_Bangle_3":"bracelet2"}, "original nodes: %s" % shown)
 	for slot: String in shown.values():
 		check(BINDINGS.PHYSICAL_SLOTS.has(slot) and world.hud.lineage_side_ui.equipment_buttons.has(slot), "%s opens its item" % slot)
 

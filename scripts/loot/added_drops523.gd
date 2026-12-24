@@ -19,7 +19,7 @@ static func items_of(npc_id: int) -> Array[int]:
 	return items
 
 static func npcs_of(item_id: int) -> Array[int]:
-	return SUMMIT_NPCS if item_id == SUMMIT_SCROLL else [] as Array[int]
+	return SUMMIT_NPCS if item_id == SUMMIT_SCROLL else ([] as Array[int])
 
 ## The candidate groups of a death with the added items, as the original
 ## owner's own row resolves them. `groups` itself is shared and not changed.
