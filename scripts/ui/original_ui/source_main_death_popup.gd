@@ -132,11 +132,18 @@ func model() -> Dictionary:
 		"exp_lost":lost,"exp_base":base,"reduction":reduction,"reduced":reduced,"extra":extra,"raised":raised,
 		"text_before":_loss_text(base if reduced or raised else lost,need),"text_after":_loss_text(lost,need),
 		"defense_text":TEXT_DEFENSE % reduction,"extra_text":TEXT_LOSS % extra,
-		"pvp":bool(entry.get("pvp",false)),"killer":str(entry.get("pvp_killer","")),"killer_clan":str(entry.get("pvp_killer_clan","")),
+		"pvp":bool(entry.get("pvp",false)),"killer":str(entry.get("pvp_killer","")),"killer_clan":_clan_name(world,str(entry.get("pvp_killer_clan",""))),
 		"exempt":bool(entry.get("exempt",false)),
 		"item":item,"item_name":str(item.get("physical",{}).get("name","")).get_slice(" · 원본#",0) if not item.is_empty() else "",
 		"notice":"\n".join(notices),
 	}
+
+## The record keeps the clan's id; the popup shows its name.
+static func _clan_name(world: Object, clan_id: String) -> String:
+	var users: Variant=world.get("ai_users")
+	if clan_id.is_empty() or users==null or not (users as Object).has_method("clan_display"):return clan_id
+	var clan: Dictionary=users.clan_display(clan_id)
+	return str(clan.get("name","")) if not clan.is_empty() else clan_id
 
 static func _loss_text(amount: int, need: int) -> String:
 	return "-%d (%.1f%%)" % [amount,100.0*float(amount)/float(need)]

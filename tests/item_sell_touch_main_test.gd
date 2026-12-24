@@ -289,7 +289,11 @@ func _touch_route() -> void:
 			var sold: Dictionary=await _sell(window,name,id,count)
 			results[item.label]=sold
 			if item.has("refused"):
-				check(str(sold.result).contains(str(item.refused)) and _count(name)==int(sold.bag_before) and int(world.gold)==int(sold.gold_before),tag+" · "+str(item.label)+" is refused with the original reason, nothing changes: "+str(sold.result))
+				# User decision 2026-12-24: the list hides what the NPC does not buy; the
+				# decision behind it still gives the original reason.
+				var held: Array=_ids(name)
+				var asked: Dictionary=preload("res://scripts/shop/sellable523.gd").decide(world,{"name":name,"instance_id":str(held[0]) if not held.is_empty() else "","native_stack":item.receipt},window._diamonds)
+				check(sold.result=="no_bag_row" and not asked.ok and str(asked.reason).contains(str(item.refused)) and _count(name)==int(sold.bag_before) and int(world.gold)==int(sold.gold_before),tag+" · "+str(item.label)+" is not listed and refused with the original reason, nothing changes: "+str(sold.result)+" "+str(asked.reason))
 				continue
 			check(sold.result=="sold",tag+" · "+str(item.label)+" ("+name+") is sold with touches: "+str(sold.result)+" "+str(sold.get("message",""))+" bag %d->%d gold +%d" % [int(sold.bag_before),int(sold.get("bag_after",-1)),int(sold.get("paid",0))])
 			window=world.hud.original_main_ui_controller.get("_store_window")

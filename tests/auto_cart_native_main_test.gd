@@ -194,7 +194,7 @@ func category_review()->bool:
 		view.scroll.ensure_control_visible(button)
 		for i in 4:await process_frame
 		tap(point(button))
-		if not await answer(not sale,"모두 팔기" if sale else "선택 ID·조건 저장"):return false
+		if not await answer(not sale,"모두 팔기" if sale else "저장"):return false
 		if sale:ck(_save_hash()==disk,"cancel item sale")
 	h._close_workspace()
 	await process_frame

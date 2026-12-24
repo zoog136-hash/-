@@ -295,6 +295,7 @@ func on_cast(skill: Dictionary, target: TwilightMonster) -> void:
 
 func _run(option: Dictionary, target: TwilightMonster) -> void:
 	var world: Node = service.world
+	option = service.gunner.sniping(option)
 	for wave: Dictionary in option.get("waves", []):
 		var entry: Dictionary = {"option":option, "wave":wave, "target":weakref(target), "life_id":target.life_id, "at":target.global_position,
 			"direction":world.player.global_position.direction_to(target.global_position), "map":world.field_map, "due":float(wave.get("at", 0))}
@@ -310,6 +311,7 @@ func _run(option: Dictionary, target: TwilightMonster) -> void:
 		service.triggered_fx -= 1
 	if option.has("mana"): world.mp = mini(world._effective_max_mp(), world.mp + int(option.mana))
 	if bool(option.get("buff", false)): service.PUBLIC_COMBAT.temporary_buff(service, option.skill)
+	if option.has("frost"): service.gunner.snipe_frost(target)
 
 ## The player killed a monster: KillNPCFixedDrainHP, a fixed amount that no
 ## healing bonus changes.

@@ -187,7 +187,7 @@ func run() -> void:
 		blocker.blocked = []
 		# A refused payment withdraws only this registration.
 		var refusing := RefusedPayment.new()
-		for property: String in ["world", "catalog", "vfx", "status", "summons", "local_runtime", "estimated_nodes", "progression", "spell_move", "equipment_links", "equipment_balance", "runtime_defaults"]:
+		for property: String in ["world", "catalog", "vfx", "status", "summons", "local_runtime", "estimated_nodes", "progression", "spell_move", "equipment_links", "equipment_balance", "runtime_defaults", "gunner"]:
 			refusing.set(property, service.get(property))
 		world.active_skill_buffs["combat_cost_fixture_buff"] = {"remaining":30.0, "break_on_attack":true, "stats":{}}
 		var generation: int = world.combat_generation

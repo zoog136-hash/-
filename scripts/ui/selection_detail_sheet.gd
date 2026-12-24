@@ -6,7 +6,7 @@ extends VBoxContainer
 # Presentation only. The owning shop/skill view retains every transaction,
 # selected ID, quantity limit, readiness decision and effect implementation.
 const FLAGS=preload("res://scripts/boot/build_flags.gd")
-const RELEASE_TEXT=preload("res://scripts/ui/release_text.gd")
+const SCRUB=preload("res://scripts/ui/release_screen_scrub.gd")
 const STAT_EFFECTS=preload("res://scripts/progression/stat_effects523.gd")
 const UI=preload("res://scripts/ui/renewal_theme.gd")
 const Surfaces=preload("res://scripts/ui/reference_surfaces.gd")
@@ -267,8 +267,8 @@ func _show_skill_tab() -> void:
 	# Release and playtest builds: how a value was decided (TWILIGHT 추정 / 근사 /
 	# 설정, 523 원본) is verification text, not the player's (2026-11-29).
 	if not FLAGS.developer_ui():
-		category.text=RELEASE_TEXT.line(category.text)
-		source.text=RELEASE_TEXT.body(source.text)
+		category.text=SCRUB.line(category.text)
+		source.text=SCRUB.body(source.text)
 		# The owner's detail text and button tooltips (스킬북 가격, 재료 가격).
 		preload("res://scripts/ui/release_screen_scrub.gd").scrub(owner_view,false)
 	scroll.scroll_vertical=0

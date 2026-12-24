@@ -275,7 +275,7 @@ func _ask(action: String, prefix: int, payment: String) -> Dictionary:
 	var title: String={"reset":"숙련 옵션 변경","acquire":"Lv.%d 숙련 옵션 획득" % prefix,"purchase":"숙련치 획득"}.get(action,action)
 	var price: String="%s %s" % [runtime.currency_name(int(charge.CurrencyID)),_number(int(charge.Cost))]
 	if action=="reset" and not (quote.get("frozen_levels",[]) as Array).is_empty():price+="\n일부만 보유한 레벨은 보존합니다"
-	FeatureReview.request(owner,title,price,"실행",func(_count: int) -> void:
+	var run: Callable=func(_count: int) -> void:
 		# Hits between quote and confirmation can grant points too. Compare
 		# immediately around execute, never with the older review snapshot.
 		var purchase: bool=action=="purchase" and is_open()
@@ -288,7 +288,12 @@ func _ask(action: String, prefix: int, payment: String) -> Dictionary:
 		if purchase and is_open():
 			var gained: int=int(runtime.core.record(runtime.state,weapon).points)-before
 			if _point_result(runtime.weapon_name(weapon),gained):return
-		_message(title+" 완료"))
+		_message(title+" 완료")
+	# A free step has no price to confirm.
+	if int(charge.Cost)==0 and action=="acquire":
+		run.call(1)
+		return {"ok":true,"quoted":action,"payment":payment,"confirmed":true}
+	FeatureReview.request(owner,title,price,"실행",run)
 	return {"ok":true,"quoted":action,"payment":payment}
 
 func _point_result(weapon: String, amount: int) -> bool:

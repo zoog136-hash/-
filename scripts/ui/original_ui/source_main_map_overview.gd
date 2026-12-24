@@ -259,7 +259,7 @@ func offer(area_id: int) -> Dictionary:
 	if not quote.get("ok",false):return _remember(_say("%s · %s" % [str(area.name),str(quote.get("reason",""))]))
 	if not hud.has_method("confirm_action"):return _remember({"ok":false,"code":"source_map_overview_confirmation_missing"})
 	var destination: String=str(area.destination_id)
-	var text: String="%s(으)로 순간이동합니다.\n텔레포트 비용: %s" % [str(area.name),_number(int(area.price))]
+	var text: String="%s%s 순간이동합니다.\n텔레포트 비용: %s" % [str(area.name),_direction(str(area.name)),_number(int(area.price))]
 	FeatureReview.request(hud,"순간 이동",text,"이동",func(_count: int) -> void:_teleport(destination))
 	return _remember({"ok":true,"offered":destination,"area":str(area.name),"price":int(area.price)})
 
@@ -274,6 +274,12 @@ func _teleport(destination: String) -> void:
 	if result.get("ok",false) and hud!=null and hud.has_method("toggle_map"):
 		var controller: Variant=hud.get("original_main_ui_controller")
 		if is_instance_valid(controller) and controller.has_method("world_map_is_open") and controller.world_map_is_open():hud.call("toggle_map")
+
+## 으로 / 로 after a name (로 after a vowel or ㄹ).
+static func _direction(word: String) -> String:
+	var code: int=word.unicode_at(word.length()-1) if not word.is_empty() else 0
+	if code<0xAC00 or code>0xD7A3:return "로" if code in [49,55,56] else "(으)로"
+	return "로" if (code-0xAC00)%28 in [0,8] else "으로"
 
 static func _number(value: int) -> String:
 	var text: String=str(absi(value))
