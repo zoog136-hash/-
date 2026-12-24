@@ -25,6 +25,8 @@ const PLAYER_SIDE: String = "player"
 const KEEPER: Dictionary = {"id":"red_knights","name":"붉은 기사단","color":"c2453a"}
 const ALLIES: int = 4
 const ENEMIES: int = 6
+## UITextData_Korean: "{0} 혈맹이 ...의 기운을 획득하였습니다."
+const SEAL_WORDS: Dictionary = {"jow":53278,"gillian":53288,"atun":53298,"crister":53308}
 const RETURN_SECONDS: int = 30
 ## How long the crown stays with a player who took it and left the castle (long
 ## enough to die, rise and travel back). An owner who stays away is another case.
@@ -57,6 +59,7 @@ var _taking: float = 0.0
 var _to_place: Array[Callable] = []
 var _announced: String = ""
 var _strip: Control = null
+var _told_seal: int = 0
 
 func _init(owner: RefCounted, id: int = RULES.KENT) -> void:
 	owner_ref = weakref(owner)
@@ -85,7 +88,9 @@ func service() -> Object: return owner_ref.get_ref()
 func world() -> Node: return service().world if service() != null else null
 func now() -> int: return int(service().state.now())
 func running() -> bool: return not state.war.is_empty()
-func preparing() -> bool: return RULES.phase(now(),3000,castle) == "prepare"
+func preparing() -> bool: return RULES.phase(now(),3000,castle) == "prepare" and (owned() or may_declare())
+## A siege the player came to win, not one of an own castle.
+func attacking() -> bool: return running() and int(state.declared) > 0
 ## No loss on dying here (UITextData_Korean 20132).
 func death_exempt() -> bool: return mounted and plan.death_exempt
 ## True while the battle itself is on this field: the AI users belong to it.
@@ -147,7 +152,7 @@ func declare_problem() -> String:
 	if phase == "war": return RULES.text("UIErrorTextData_Korean",4771,"공성전 진행 시간 동안에는 공성 선포를 할 수 없습니다.")
 	if state.owner == PLAYER_SIDE: return "%s의 성주는 선포할 수 없습니다 · 공성 시간에 성을 지키세요" % own.name
 	if int(state.declared) > 0: return "이미 선포했습니다"
-	if phase != "prepare": return "선포는 %s 할 수 있습니다" % RULES.declare_hours(castle)
+	if phase != "prepare": return "선포는 %s 할 수 있습니다%s" % [RULES.declare_hours(castle),"" if period() == RULES.WEEK else " · 다음 공성 %s 뒤" % RULES.clock(RULES.next_start(now(),own.seconds,castle)-now())]
 	if not has_clan(): return "혈맹을 만든 뒤 선포할 수 있습니다"
 	if not may_declare(): return "%s의 성주만 선포할 수 있습니다" % RULES.data(int(own.needs_castle)).get("name","성")
 	if int(world().level) < int(own.level): return "%d레벨 이상부터 선포할 수 있습니다" % own.level
@@ -220,6 +225,7 @@ func tick(delta: float) -> void:
 	_second = at
 	_rules_step(at)
 	_leave_inner()
+	_leave_ground()
 	_show_strip()
 
 func _rules_step(at: int) -> void:
@@ -231,7 +237,11 @@ func _rules_step(at: int) -> void:
 	if int(state.seen) == 0: state.seen = start - period() if at < start + int(own.seconds) else start
 	# A clock that was once ahead must not close the coming Sundays.
 	elif int(state.seen) > start and not running(): state.seen = start - period() if at < start + int(own.seconds) else start
-	if int(state.declared) > start and not running() and not _refund(): return
+	if int(state.declared) > start and not running():
+		# Declared for a Sunday the castle's calendar no longer has.
+		var moved: bool = start_of(int(state.declared)) != int(state.declared)
+		if not _refund(): return
+		if moved: _say("%s 공성 일정이 바뀌어 선포 비용을 돌려받았습니다 · %s" % [own.name,RULES.when(castle)])
 	if running():
 		var hold: int = int(own.take if state.war.taken else own.keep)
 		if mounted: state.war.there = at
@@ -239,7 +249,7 @@ func _rules_step(at: int) -> void:
 			_say("성을 비워 면류관을 빼앗겼습니다")
 			_take(str(KEEPER.id))
 			return
-		if at >= int(state.war.ends) or start != int(state.war.start): _finish("시간 종료")
+		if at >= int(state.war.ends) or at < int(state.war.start)-RULES.PREPARE_SECONDS: _finish("시간 종료")
 		elif at - int(state.war.since) >= hold: _finish("면류관 수호")
 		else: _place()
 		return
@@ -571,7 +581,16 @@ func broken(object: Node) -> void:
 	else:
 		_close_gates()
 		_say("%s이 무너졌습니다" % title_of(kind))
+		if plan.seals.has(kind):
+			if not player_holds() and SEAL_WORDS.has(kind): _say(RULES.text("UITextData_Korean",SEAL_WORDS[kind],"{0} 혈맹이 %s의 기운을 획득하였습니다." % title_of(kind).get_slice("의 ",0),[side_name(PLAYER_SIDE)]))
+			if _seals_left().is_empty(): _say("수호탑의 결계가 풀렸습니다")
 	_save()
+
+## A hit on the tower while its seals stand says why nothing happens.
+func tell_seal() -> void:
+	if not running() or player_holds() or _shut_wall() >= 0 or _seals_left().is_empty() or now()-_told_seal < 5: return
+	_told_seal = now()
+	service()._message(RULES.text("UITextData_Korean",53238,"결계가 유지 중인 수호탑은 파괴할 수 없습니다.")+" · 남은 석상 %d" % _seals_left().size())
 
 func crown_problem() -> String:
 	var w: Node = world()
@@ -665,7 +684,15 @@ func owned() -> bool: return state.owner == PLAYER_SIDE
 ## 2026-12-24), once, whichever castles are held. Read by every hit: the tables
 ## open for a holder only.
 func lord_value(bonus: String) -> int:
-	return int(rules().get("lord",{}).get(bonus,0)) if service().owns_castle() and bonus in RULES.LORD_BONUS.values() else 0
+	return service().seal_value(bonus)+(int(rules().get("lord",{}).get(bonus,0)) if service().owns_castle() and bonus in RULES.LORD_BONUS.values() else 0)
+
+## 조우 · 아툰 · 질리언 · 크리스터의 기운: +10 for the side that broke a seal,
+## while it strikes this castle. When the crown is taken the seals stand again.
+func seal_value(bonus: String) -> int:
+	if not mounted or plan.seals.is_empty() or player_holds(): return 0
+	for seal: String in plan.seals:
+		if int(state.war.hp[seal]) <= 0: return int(rules().seal_effects.get(seal,{}).get(bonus,0))
+	return 0
 
 func title() -> String: return str(rules().get("title","성주"))
 
@@ -706,6 +733,13 @@ func _leave_inner() -> void:
 	if _may_be_inner() or not _in_inner() or int(world().hp) <= 0 or MAP_LOADING.busy(world()): return
 	var moved: Dictionary = await world().run_map_loading(world().dungeon523_return_to_village_loading,"마을로 돌아가는 중")
 	if moved.get("ok",false) and service() != null and world() != null: _say("성을 빼앗겨 내성에서 나왔습니다")
+
+## A siege ground of its own is no place to be without the siege.
+func _leave_ground() -> void:
+	var w: Node = world()
+	if not plan.own_ground or running() or int(w.hp) <= 0 or MAP_LOADING.busy(w) or not w.current523_aden_source_active() or int(w.field_map.data.get("source_land_id",-1)) != land(): return
+	var moved: Dictionary = await w.run_map_loading(w.dungeon523_return_to_village_loading,"마을로 돌아가는 중")
+	if moved.get("ok",false) and service() != null and world() != null: _say("공성전이 끝나 마을로 돌아왔습니다")
 
 # ------------------------------------------------------------------ targets
 
@@ -827,7 +861,7 @@ func hud_status() -> Dictionary:
 	var away: int = away_left()
 	return {"name":at.name,"left":RULES.clock(at.left),
 		"crown":"면류관이 떨어졌습니다" if at.crown else "%s 혈맹 수호 중 %s" % [at.holder,RULES.clock(at.hold)],
-		"walls":" · ".join(walls),"away":RULES.clock(away) if away >= 0 else ""}
+		"walls":"\n".join(range(0,walls.size(),4).map(func(at_wall: int) -> String: return " · ".join(walls.slice(at_wall,at_wall+4)))),"away":RULES.clock(away) if away >= 0 else ""}
 
 ## Inside the walls with the crown on the ground.
 func crown_here() -> bool:

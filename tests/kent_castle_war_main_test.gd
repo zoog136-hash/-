@@ -12,6 +12,8 @@ const STRIP=preload("res://scripts/siege523/castle_war_hud.gd")
 const WAR=preload("res://scripts/siege523/castle_war.gd")
 ## Sunday 2026-12-27 20:00 KST.
 const SUNDAY: int=1798369200
+## 켄트 성 and 기란 성 take turns: 켄트 성 every other Sunday.
+const WEEKS: int=2*RULES.WEEK
 var world: Node
 var war: RefCounted
 var checks: int=0
@@ -39,9 +41,9 @@ func run() -> void:
 func calendar() -> void:
 	check(Time.get_datetime_dict_from_unix_time(SUNDAY+9*3600).weekday==0 and Time.get_datetime_dict_from_unix_time(SUNDAY+9*3600).hour==20,"the fixture is a Sunday 20:00 KST")
 	for at: int in [SUNDAY-3600,SUNDAY-1,SUNDAY,SUNDAY+2999,SUNDAY+3000,SUNDAY+7*86400-3601]:check(RULES.start_of(at)==SUNDAY,"%d belongs to its Sunday"%(at-SUNDAY))
-	check(RULES.start_of(SUNDAY-3601)==SUNDAY-RULES.WEEK,"before 19:00 it is still last Sunday's week")
+	check(RULES.start_of(SUNDAY-3601)==SUNDAY-WEEKS,"before 19:00 it is still last Sunday's week")
 	check(RULES.phase(SUNDAY-3600)=="prepare" and RULES.phase(SUNDAY-3601)=="none" and RULES.phase(SUNDAY)=="war" and RULES.phase(SUNDAY+2999)=="war" and RULES.phase(SUNDAY+3000)=="none","19:00 declare, 20:00 siege, 20:50 over")
-	check(RULES.next_start(SUNDAY+3000)==SUNDAY+RULES.WEEK and RULES.next_start(SUNDAY-86400)==SUNDAY,"the next siege is the next Sunday")
+	check(RULES.next_start(SUNDAY+3000)==SUNDAY+WEEKS and RULES.next_start(SUNDAY-86400)==SUNDAY,"the next siege is the next Sunday")
 
 ## A castle with two walls and a sealed tower, as 기란 성 and 아덴 성 are: the
 ## order in which its objects can be struck. 켄트 성 has one wall and no seal.
@@ -132,11 +134,11 @@ func play() -> void:
 	check(not war.running() and world.gold==50000 and int(war.state.declared)==0 and war.state.owner==WAR.KEEPER.id,"a siege missed while away: the cost is back, the castle unchanged")
 	world.gold=40000
 	war.import_state(kept)
-	war.state.seen=SUNDAY-RULES.WEEK
+	war.state.seen=SUNDAY-WEEKS
 	# A phone clock that was once ahead.
-	war.state.seen=SUNDAY+8*RULES.WEEK
+	war.state.seen=SUNDAY+8*WEEKS
 	clock(SUNDAY-900)
-	check(int(war.state.seen)==SUNDAY-RULES.WEEK and int(war.state.declared)==SUNDAY,"a clock once ahead does not close the coming Sunday")
+	check(int(war.state.seen)==SUNDAY-WEEKS and int(war.state.declared)==SUNDAY,"a clock once ahead does not close the coming Sunday")
 	# The start, away from the castle.
 	clock(SUNDAY)
 	if not check(war.running() and not war.active() and int(war.state.war.ends)==SUNDAY+3000,"it starts at 20:00 wherever the player is"):return
@@ -261,7 +263,7 @@ func play() -> void:
 	war.unmount()
 	war.state=before
 	# Next Sunday: the owner defends.
-	var next: int=SUNDAY+RULES.WEEK
+	var next: int=SUNDAY+WEEKS
 	clock(next-600)
 	check(war.declare_problem().contains("성주"),"the owner does not declare")
 	clock(next)
@@ -271,27 +273,27 @@ func play() -> void:
 	check(not war.running() and war.state.owner==WAR.PLAYER_SIDE and int(war.state.defended)==1,"30 minutes kept: defended")
 	# The owner in the game but not at the castle.
 	await at_cell(Vector2i(33000,32600))
-	clock(next+RULES.WEEK)
+	clock(next+WEEKS)
 	check(war.running() and not war.active(),"the owner stays elsewhere")
-	clock(next+RULES.WEEK+1800)
+	clock(next+WEEKS+1800)
 	check(not war.running() and war.state.owner==WAR.PLAYER_SIDE and int(war.state.defended)==1,"kept, but not counted as a defence")
 	await at_cell(Vector2i(33105,32770))
-	next+=RULES.WEEK
+	next+=WEEKS
 	# A Sunday away does not lose the castle.
-	clock(next+RULES.WEEK+4000)
+	clock(next+WEEKS+4000)
 	check(not war.running() and war.state.owner==WAR.PLAYER_SIDE,"a Sunday away keeps the castle")
 	# Nobody finishes a hold: whoever has the crown at the end.
 	war.state=WAR.fresh()
-	war.state.seen=next+RULES.WEEK
-	war.state.declared=next+2*RULES.WEEK
-	clock(next+2*RULES.WEEK)
+	war.state.seen=next+WEEKS
+	war.state.declared=next+2*WEEKS
+	clock(next+2*WEEKS)
 	hold_people()
-	clock(next+2*RULES.WEEK+1790)
+	clock(next+2*WEEKS+1790)
 	break_object("main")
 	break_object("tower")
 	await at_cell(Vector2i(33167,32779))
 	check(war.claim().ok,"taken at the last moment")
-	clock(next+2*RULES.WEEK+3000)
+	clock(next+2*WEEKS+3000)
 	check(not war.running() and war.state.owner==WAR.PLAYER_SIDE and war.state.last.reason=="시간 종료","at 20:50 the holder of the crown wins")
 	await panel()
 	await window()
@@ -371,7 +373,7 @@ func away() -> void:
 	clock(SUNDAY+100+WAR.AWAY_SECONDS)
 	check(war.map_words().contains("진행 중") and war.map_words().contains("시험혈맹 혈맹이 지키고"),"the map's 공성전 tab tells it: "+war.map_words())
 	check(war.player_holds(),"three minutes to come back")
-	check(war.status().has("left") and WAR.new(world.ai_users).status().next==RULES.WEEK-100-WAR.AWAY_SECONDS,"without a siege of one's own the next one is a week away")
+	check(war.status().has("left") and WAR.new(world.ai_users).status().next==WEEKS-100-WAR.AWAY_SECONDS,"without a siege of one's own the next one is a week away")
 	check(strip("KentWarAway")=="3분 안에 돌아오지 않으면 면류관을 빼앗깁니다 · 남은 시간 0분 00초","and the screen says so: "+strip("KentWarAway"))
 	clock(SUNDAY+101+WAR.AWAY_SECONDS)
 	check(war.running() and war.state.war.holder==WAR.KEEPER.id,"then the crown is lost")
@@ -408,9 +410,9 @@ func away() -> void:
 	hold_people()
 
 func panel() -> void:
-	world.ai_users.state.now_override=SUNDAY+5*RULES.WEEK-1800
+	world.ai_users.state.now_override=SUNDAY+5*WEEKS-1800
 	war.state=WAR.fresh()
-	war.state.seen=SUNDAY+4*RULES.WEEK
+	war.state.seen=SUNDAY+4*WEEKS
 	world.gold=50000
 	world.hud.open_ai_users()
 	await frames(4)
@@ -419,7 +421,7 @@ func panel() -> void:
 	if not check(button!=null,"the declaration button is on the AI 유저 window"):return
 	button.pressed.emit()
 	await frames(4)
-	check(int(war.state.declared)==SUNDAY+5*RULES.WEEK and world.gold==40000 and view.find_child("CastleWithdraw",true,false)!=null,"it declares, and offers to take it back")
+	check(int(war.state.declared)==SUNDAY+5*WEEKS and world.gold==40000 and view.find_child("CastleWithdraw",true,false)!=null,"it declares, and offers to take it back")
 	world.hud._close_workspace()
 
 ## The text of a line of the status strip ("" = not on the screen).
@@ -518,10 +520,10 @@ func accept(words_in: String) -> bool:
 	return true
 
 func window() -> void:
-	var next: int=SUNDAY+6*RULES.WEEK
+	var next: int=SUNDAY+6*WEEKS
 	world.ai_users.state.now_override=next-1800
 	war.state=WAR.fresh()
-	war.state.seen=next-RULES.WEEK
+	war.state.seen=next-WEEKS
 	world.gold=50000
 	world.hud.open_siege523()
 	await shown("move")

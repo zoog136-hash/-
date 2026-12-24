@@ -17,6 +17,7 @@ const DEF = preload("res://scripts/resources/current523_definition_rows.gd")
 const RUNTIME = preload("res://scripts/shop/source523_shop_runtime.gd")
 ## Sunday 2026-12-27 20:00 KST.
 const SUNDAY: int = 1798369200
+const WEEKS: int = 2*RULES.WEEK
 const COLSON: int = 2103
 const DUNGEON: int = 43892
 var world: Node
@@ -73,7 +74,7 @@ func clock(at: int) -> void:
 func hold_castle() -> void:
 	war.state = WAR.fresh()
 	war.state.owner = WAR.PLAYER_SIDE
-	war.state.seen = SUNDAY-RULES.WEEK
+	war.state.seen = SUNDAY-WEEKS
 
 func play() -> void:
 	root.size = Vector2i(1280,720)
@@ -101,7 +102,7 @@ func play() -> void:
 
 func income() -> void:
 	war.state = WAR.fresh()
-	war.state.seen = SUNDAY-RULES.WEEK
+	war.state.seen = SUNDAY-WEEKS
 	clock(SUNDAY-1800)
 	var gold: int = world.gold
 	check(war.declare().ok and world.gold == gold-10000,"declared")
@@ -194,7 +195,7 @@ func page() -> void:
 	var window: RefCounted = world.hud.original_main_ui_controller._feature_windows.siege
 	if check(window.is_open(),"the siege window opens: %s" % [world.hud.original_main_ui_status.get("siege_window")]):
 		var filled: Dictionary = window.last_result.filled
-		var at: Dictionary = window._locate(filled.scenes[0],filled.outs[0],"Btn_Normal")
+		var at: Dictionary = window._locate(filled.scenes[0],filled.outs[0],"Btn_Pressed")
 		var area: Control = at.player.source_nodes[at.offset].get_meta("source_button").get("_input_area")
 		for pressed: bool in [true,false]:
 			var event := InputEventScreenTouch.new()

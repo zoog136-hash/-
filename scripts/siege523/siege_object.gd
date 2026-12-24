@@ -11,7 +11,10 @@ var post: Vector2 = Vector2.INF
 
 func take_damage(amount: int, critical: bool = false, _damage_kind: String = "", _critical_weapon_type: int = 0, _final_blow: bool = false) -> void:
 	var owner_war: Object = war.get_ref() if war != null else null
-	if dead or amount <= 0 or owner_war == null or not owner_war.may_hit(self,_damage_kind == "ai_user"): return
+	if dead or amount <= 0 or owner_war == null: return
+	if not owner_war.may_hit(self,_damage_kind == "ai_user"):
+		if siege_kind == "tower" and _damage_kind != "ai_user": owner_war.tell_seal()
+		return
 	damage_hit_count += 1
 	hp = maxi(0,hp - 1)
 	owner_war.state.war.hp[siege_kind] = hp

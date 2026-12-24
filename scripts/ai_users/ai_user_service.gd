@@ -154,6 +154,11 @@ func owns_castle(id: int=0) -> bool:
 	for castle: RefCounted in wars:if (id==0 or castle.castle==id) and castle.owned():return true
 	return false
 
+func seal_value(bonus: String) -> int:
+	var total: int=0
+	for castle: RefCounted in wars:if castle.mounted:total+=castle.seal_value(bonus)
+	return total
+
 ## The siege on the screen: first one whose crown is about to be lost.
 func shown_war() -> RefCounted:
 	if wars.size()>1:
@@ -164,7 +169,7 @@ func shown_war() -> RefCounted:
 ## that takes declarations, else 켄트 성's.
 func siege_war() -> RefCounted:
 	if wars.size()==1:return war
-	for asked: String in ["active","running","preparing"]:
+	for asked: String in ["active","attacking","running","preparing"]:
 		for castle: RefCounted in wars:if castle.call(asked):return castle
 	return war
 
