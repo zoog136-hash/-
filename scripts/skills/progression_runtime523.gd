@@ -557,14 +557,17 @@ func try_repeat(target: TwilightMonster) -> bool:
 		var concealed: bool=world.is_player_concealed()
 		if concealed:world._break_invisibility()
 		service.vfx.begin_cast(str(id),world.player,target)
-		if not kept.is_empty() or concealed or not (_publish_vitals(world,skill,payment) or _publish_counted_arrows(world,skill,payment)):
+		if not kept.is_empty() or concealed or not (_publish_vitals(world,skill) or _publish_counted_arrows(world,skill,payment)):
 			service.world._update_hud()
 		return true
 	return false
 
-## A shot that costs MP alone changes nothing a stat reads.
-static func _publish_vitals(world: Node,skill: Dictionary,payment: Dictionary) -> bool:
-	return skill.items.is_empty() and int(payment.get("revision_paid",-1))==int(payment.get("revision_before",-2)) and world._try_publish_skill_material_hud()
+## A shot that costs MP alone changes nothing a stat or the bag reads: the bars
+## are enough (the full publish took 10 ms a shot).
+static func _publish_vitals(world: Node,skill: Dictionary) -> bool:
+	if not skill.items.is_empty() or not world.has_method("_refresh_combat_hud"):return false
+	world._refresh_combat_hud()
+	return true
 
 ## A partial debit of an already worn shop arrow affects MP, the stack and
 ## weight. Keep the ordinary full publish on depletion, an equipment change,

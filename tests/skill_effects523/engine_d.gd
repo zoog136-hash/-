@@ -562,6 +562,13 @@ func dark_blade() -> void:
 	var shots: int = 0
 	for i: int in 10: shots += int(swing(foe))
 	t.check(shots == 10 and before - world.mp == 10 * world.STAT_EFFECTS523.skill_mp(world, {"mp":int(on_row.MPCost)}), "ON: 10 attacks are %d blades for %d MP" % [shots, before - world.mp])
+	# A shot costs MP alone, so it draws the bars, not the whole character.
+	world.hud_publish_counts.full = 0
+	world.skill_global_cooldown = 0
+	world.pending_attack.clear()
+	world.player.cancel_attack()
+	t.check(skills.progression.try_repeat(foe) and int(world.hud_publish_counts.get("full", 0)) == 0, "a shot publishes no full HUD")
+	t.settle()
 	t.check(is_equal_approx(t.reuse(BLADE), left), "the shots leave the OFF reuse delay alone")
 	t.check(absf(skills.progression.last_repeat_interval - world._normal_attack_interval()) < 0.001, "at the weapon's attack speed")
 	# Without MP or silenced the plain attack is back with its own reach.
