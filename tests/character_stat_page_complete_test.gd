@@ -59,6 +59,7 @@ func _model() -> void:
 	check(str_lines.size() == 3 and str(str_lines[0][1]) == "5", "STR lists the sheet's three melee lines: " + str(str_lines))
 	check(VIEW.stat_lines(hud, "DEX").size() == 5, "DEX lists its five lines")
 	check(VIEW.stat_lines(hud, "CHA").is_empty(), "CHA has no sheet lines (the card shows 세부 능력치 없음)")
+	check(VIEW.elixir_count(hud).is_empty(), "no 엘릭서 count without the consumable service")
 	check(VIEW.STAT_NODES.size() == 8, "all eight original stat rows are bound")
 	world.free()
 
@@ -173,6 +174,9 @@ func _real_touches(base: String) -> void:
 	var lfe: Node = find_source(root, STAT, 30376)
 	check(dth != null and text_of(dth) == str(extra.get("DTH", "?")), "the DTH row shows the combination death stat: " + text_of(dth))
 	check(lfe != null and text_of(lfe) == str(extra.get("LFE", "?")), "the LFE row shows the original skills' lfe: " + text_of(lfe))
+	world.consumable_service.elixirs_used = 3
+	controller._character_view.refresh()
+	check(find_source(root, STAT, VIEW.STAT_ELIXIR_TITLE) != null and text_of(find_source(root, STAT, VIEW.STAT_ELIXIR_VALUE)) == "3", "the 엘릭서 line counts the elixirs drunk")
 	check(find_source(root, STAT, 9404) == null, "the stat card starts closed")
 	# Tap STR: its Btn_Pressed glow and the card with the STR lines.
 	check(await tap_source(STAT, 44656), "STR's Btn_Normal is on screen")
