@@ -562,7 +562,6 @@ func _start_ground() -> int:
 	for id: int in ids:
 		var entry: Dictionary=_entry(id)
 		var assessed: Dictionary=_assess(entry)
-		if not assessed.get("enable_policy",false):break
 		if assessed.get("ok",false) and SCHEDULE.time_left(host.schedule_settings(),host.schedule_definitions(),host.schedule_day(),int(entry.category.ID))!=0:return id
 	return int(ids[0])
 
