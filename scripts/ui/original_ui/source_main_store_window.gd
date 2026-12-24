@@ -1157,8 +1157,9 @@ func _mark_listed() -> void:
 			var found: Dictionary=kept.marks[index]
 			if found.get("ok",false):found.player.set_bound_visible(found.offset,listed[index])
 
-## One question for the whole list: every item with its count and price, and
-## the total. Nothing is sold before its answer; a sale cannot be taken back.
+## One question for the whole list, on one page: the total and the dearest items,
+## equal ones together. The list itself names every item. Nothing is sold before
+## the answer; a sale cannot be taken back.
 func _batch_review() -> Dictionary:
 	if calculator.is_open() or not is_open() or sell_list.lines.is_empty():return {"ok":true,"ignored":true}
 	var hud: Node=_hud.get_ref()
@@ -1167,10 +1168,26 @@ func _batch_review() -> Dictionary:
 		hud.show_message(plan.reason)
 		return {"ok":true,"refused":plan.reason}
 	_sale_ticket+=1
-	var body: Array[String]=[SALE_QUESTION,"%d건 · 총 %s 아데나 · 되찾을 수 없습니다" % [plan.lines.size(),price_text(int(plan.payment))]]
-	for line: Dictionary in plan.lines:body.append("%s ×%s · %s 아데나" % [line.shown,price_text(int(line.quantity)),price_text(int(line.payment))])
-	hud.confirm_source_action("모두 팔기","\n".join(body),"판매",Callable(self,"_batch_confirmed").bind(sell_list.lines.duplicate(true),int(plan.payment),_sale_ticket),true)
+	var head: String="%s\n%d건 · 총 %s 아데나 · 되찾을 수 없습니다" % [SALE_QUESTION,plan.lines.size(),price_text(int(plan.payment))]
+	var dialog: Control=hud.confirm_source_action("모두 팔기",head,"판매",Callable(self,"_batch_confirmed").bind(sell_list.lines.duplicate(true),int(plan.payment),_sale_ticket),true)
+	if dialog==null:return {"ok":false}
+	var kinds: Array=question_rows(plan.lines)
+	dialog.show_rows(head,PackedStringArray(kinds.map(func(kind: Dictionary) -> String:return "%s ×%s · %s 아데나" % [kind.shown,price_text(kind.quantity),price_text(kind.payment)])),
+		func(shown: int) -> String:return "외 %d건" % kinds.slice(shown).reduce(func(sum: int, kind: Dictionary) -> int:return sum+int(kind.lines),0))
 	return {"ok":true,"review":true,"payment":int(plan.payment)}
+
+## Lines of the same item at the same price as one, the dearest first.
+static func question_rows(lines: Array) -> Array:
+	var kinds: Dictionary={}
+	for line: Dictionary in lines:
+		var key: Array=[line.shown,line.unit]
+		if not kinds.has(key):kinds[key]={"shown":line.shown,"quantity":0,"payment":0,"lines":0}
+		kinds[key].quantity+=int(line.quantity)
+		kinds[key].payment+=int(line.payment)
+		kinds[key].lines+=1
+	var rows: Array=kinds.values()
+	rows.sort_custom(func(one: Dictionary, two: Dictionary) -> bool:return one.payment>two.payment)
+	return rows
 
 func _batch_confirmed(_count: int, lines: Array, payment: int, ticket: int) -> void:
 	if not is_open() or ticket!=_sale_ticket:return

@@ -194,7 +194,7 @@ func _exercise() -> void:
 	if not check(_dialog() != null, "모두 팔기 asks"): return
 	var text: String = "\n".join(_dialog()._pages)
 	metrics["question"] = text
-	check(text.contains("판매 하겠습니까?") and text.contains("3건 · 총 %s 아데나" % store.price_text(total)) and text.contains("강철 부츠 ×1 · %s" % store.price_text(price)) and text.contains("×1,500") and text.contains("×20") and not text.contains("원본"), "every item, count and the total: " + text)
+	check(_dialog()._pages.size() == 1 and text.contains("판매 하겠습니까?") and text.contains("3건 · 총 %s 아데나" % store.price_text(total)) and text.contains("강철 부츠 ×1 · %s" % store.price_text(price)) and text.contains("×1,520 · %s" % store.price_text(1520 * unit)) and text.find("×1,520") < text.find("강철 부츠") and not text.contains("원본"), "on one page: the total, equal items together, the dearest first: " + text)
 	await _shot("b1b_question")
 	await _hit(_dialog().cancel_button, "취소")
 	await frames(4)
@@ -300,6 +300,7 @@ func _exercise() -> void:
 	world._load_game(true)
 	await frames(6)
 	check([world.gold, _count(shard)] == after and _ids(boots).is_empty(), "the same after a reload")
+	await _long_list(boots)
 	# A merchant who only buys shows the panel from the start.
 	await _loot(BOOTS)
 	if await _open(_npc("", "buyback"), "buyer"):
@@ -322,3 +323,67 @@ func _exercise() -> void:
 func _has_texture(node: Node, picture: Sprite2D) -> bool:
 	if node is Sprite2D and node.texture == picture.texture and node.region_rect == picture.region_rect: return true
 	return node.get_children().any(func(child: Node) -> bool: return _has_texture(child, picture))
+
+## A long bag and a long list: 36 equal pieces are one line of the question, more
+## kinds than it holds end in "외 N건"; the rings follow the bag as it scrolls.
+func _long_list(boots: String) -> void:
+	const KINDS := [131251, 119123, 138151, 138211, 3022, 31413, 372]
+	for turn: int in 36: SUPPLY.commit(world, [{"item_class_id":BOOTS, "amount":1, "bless_raw":1, "enchant":0}], ORIGIN)
+	for id: int in KINDS: await _supply(id, 2)
+	if not await _open(_npc("잡화상인"), "general again"): return
+	var total: int = 0
+	for row: Dictionary in store.bag_rows():
+		if row.name != boots: continue
+		store._list_requested(world.hud, store._parent.get_ref(), row, store.Sellable.decide(world, row, store._diamonds))
+		total += int(world.source_shop.sale_quote(boots, 1, row.instance_id).payment)
+	await frames(3)
+	var before: Array = _rings()
+	check(before.size() >= 8 and before.all(func(pair: Array) -> bool: return pair[0] == pair[1]), "every built line carries its rings: %s" % [before])
+	var bag: RefCounted = store._bag
+	bag.content.position.y = bag.bottom
+	await frames(4)
+	var below: Array = _rings()
+	check(store._shown_first > 0 and below.any(func(pair: Array) -> bool: return pair[0].has(true)) and below.any(func(pair: Array) -> bool: return pair[0].has(false)) and below.all(func(pair: Array) -> bool: return pair[0] == pair[1]), "at the end of the bag too: %s" % [below])
+	bag.content.position.y = bag.top
+	await frames(4)
+	check(store._shown_first == 0 and _rings() == before, "and back at its top")
+	await _hit(_button(33372), "모두 팔기")
+	await frames(3)
+	var text: String = "\n".join(_dialog()._pages)
+	metrics["36 equal"] = text
+	check(_dialog()._pages.size() == 1 and text.contains("36건 · 총 %s 아데나" % store.price_text(total)) and text.contains("강철 부츠 ×36 · %s 아데나" % store.price_text(total)) and text.count("강철 부츠") == 1 and not text.contains("외 "), "36 equal pieces are one line: " + text)
+	await _shot("b1b_many_first")
+	await _hit(_dialog().cancel_button, "취소")
+	await frames(3)
+	for row: Dictionary in store.bag_rows():
+		if not int(world.item_instances.get(row.instance_id, {}).get("record", {}).get("source_item_class_id", 0)) in KINDS: continue
+		store._list_item(2, row, store.Sellable.decide(world, row, store._diamonds), 2, store._sale_ticket)
+		total += int(world.source_shop.sale_quote(row.name, 2, row.instance_id).payment)
+	await _hit(_button(33372), "모두 팔기")
+	await frames(3)
+	text = "\n".join(_dialog()._pages)
+	metrics["many kinds"] = text
+	var named: int = 0
+	for kind: Dictionary in store.question_rows(store.SaleBatch.quote(world, store.sell_list.lines, store._diamonds).lines): if text.replace("\n", "").contains(kind.shown): named += int(kind.lines)
+	check(store.sell_list.lines.size() == 43 and _dialog()._pages.size() == 1 and text.contains("43건 · 총 %s 아데나" % store.price_text(total)) and text.ends_with("외 %d건" % (43 - named)) and named > 0, "more kinds than fit: the dearest and the rest as a number: " + text)
+	await _shot("b1b_many_kinds")
+	var gold: int = world.gold
+	await _hit(_dialog().confirm_button, "확인")
+	await frames(6)
+	check(world.gold == gold + total and _ids(boots).is_empty() and store.sell_list.lines.is_empty(), "and all 43 are sold: %d of %d" % [world.gold - gold, total])
+	await _save_worker()
+
+## [shown rings, listed items] of every built bag line.
+func _rings() -> Array:
+	var out: Array = []
+	for line: int in range(store._shown_first, store._shown_end):
+		var kept: Dictionary = store._line_pool[line]
+		var shown: Array = []
+		var listed: Array = []
+		for index: int in 4:
+			var found: Dictionary = store.NamedTree.locate(kept.scene, kept.out, "Nd_Slot/%s/Sp_Select" % store.SET_SLOTS[index])
+			shown.append(found.player.source_nodes[found.offset].is_visible_in_tree())
+			var at: int = line * 4 + index
+			listed.append(at < store._bag_rows.size() and store.sell_list.index_of(store._bag_rows[at].name, store._bag_rows[at].instance_id) >= 0)
+		out.append([shown, listed])
+	return out
