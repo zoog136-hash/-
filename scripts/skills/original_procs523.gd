@@ -44,6 +44,12 @@ var _options: Array = []
 var _tier_stats: Dictionary = {}
 var _signature: String = ""
 var _queue: Array = []
+## Hits of an area proc still to land. One hit costs about 2 ms on a desktop
+## (picture, roll, sound, damage), so at most hits_per_frame land in one frame,
+## in the order they were chosen; a longer line drains within LINE_FRAMES.
+var _line: Array = []
+var hits_per_frame: int = 2
+const LINE_FRAMES := 8
 var rebuilds: int = 0
 ## The weapon the notices last saw; none yet after a load, which stays silent.
 var _watching: bool = false
@@ -52,7 +58,9 @@ var _seen_type: int = 0
 
 func configure(owner: RefCounted) -> void: owner_ref = weakref(owner)
 
-func clear() -> void: _queue.clear()
+func clear() -> void:
+	_queue.clear()
+	_line.clear()
 
 static func data() -> Dictionary:
 	if _data.is_empty():
@@ -278,8 +286,16 @@ func on_kill() -> void:
 		if not data()[id].has("kill") or int(catalog.learned.get(id, 0)) <= 0 or not catalog.enabled(catalog.by_id[id]): continue
 		var world: Node = service.world
 		if world.hp > 0: world.hp = mini(world._effective_max_hp(), world.hp + int(data()[id].kill.hp))
-		if not service.show_bonus_picture(catalog.by_id[id], "KillNPCDrainEffectSpriteID", world.player.global_position): service._emit_verified_source_effect(catalog.by_id[id], "impact", world.player.global_position)
+		if not show_drain(id, "KillNPCDrainEffectSpriteID"): service._emit_verified_source_effect(catalog.by_id[id], "impact", world.player.global_position)
 		service.event_counts["proc523:" + id + ":kill"] = int(service.event_counts.get("proc523:" + id + ":kill", 0)) + 1
+
+## The picture of a kill's own drain on the player: the Bonus of the skill's
+## buff, or `drain_sprite` where that buff is not the skill row's own (다크 소울
+## 34922 -> 92871 -> BuffClass 54302).
+func show_drain(id: String, kind: String) -> bool:
+	var player: Node2D = service.world.player
+	if data().get(id, {}).has("drain_sprite"): return player.original_source_preview.notify_current_source_bonus_effect(kind, int(data()[id].drain_sprite), player.global_position, 0)
+	return service.show_bonus_picture({"id":id}, kind, player.global_position)
 
 ## The player killed an AI user: the "PC" kill rows of learned passives.
 func on_player_kill(victim: TwilightMonster) -> void:
@@ -300,6 +316,7 @@ func on_player_kill(victim: TwilightMonster) -> void:
 			service.triggered_fx -= 1
 			world.skill_cooldowns[id] = float(skill.get("proc_cooldown", 0))
 		if world.hp > 0: world.hp = mini(world._effective_max_hp(), world.hp + int(world._effective_max_hp() * float(rule.get("hp_percent", 0)) / 100.0))
+		if rule.has("hp_percent"): show_drain(id, "KillPCDrainEffectSpriteID")
 		world.mp = mini(world._effective_max_mp(), world.mp + int(world._effective_max_mp() * float(rule.get("mp_percent", 0)) / 100.0))
 		service.event_counts["proc523:" + id + ":player"] = int(service.event_counts.get("proc523:" + id + ":player", 0)) + 1
 
@@ -493,6 +510,7 @@ func _effect_row(skill: Dictionary, spell: int) -> Dictionary:
 
 func tick(delta: float) -> void:
 	_watch_weapon()
+	if not _line.is_empty(): _land(maxi(hits_per_frame, ceili(float(_line_hits()) / LINE_FRAMES)))
 	if _queue.is_empty(): return
 	var world: Node = service.world
 	for entry: Dictionary in _queue.duplicate():
@@ -529,15 +547,33 @@ func _strike(entry: Dictionary) -> void:
 	var own_effect: Dictionary = _effect_row(skill, int(wave.spell)) if wave.has("effect") else {}
 	if not own_effect.is_empty(): skill["source523_effect_row"] = own_effect
 	if bool(wave.get("own_hits", false)): skill["hits"] = int(entry.option.skill.get("hits", 1))
-	service.proc_depth += 1
-	service.hit_percent_ignore = float(wave.get("ignore_percent", 0))
 	var link: Vector2 = service.world.player.combat_projectile_origin() if wave.has("jumps") else Vector2.INF
+	var waiting: bool = not _line.is_empty()
 	for victim: TwilightMonster in _victims(entry, target):
-		if not is_instance_valid(victim) or victim.dead: continue
-		if skill.has("hits"): service._reference_hit_series(skill, victim)
-		else: service.deal_damage(skill, victim, link)
-		if str(wave.get("effect", "")) == "success": service._emit_verified_source_effect(skill, "success", victim.combat_hit_position())
+		_line.append({"skill":skill, "wave":wave, "map":entry.map, "target":weakref(victim), "life_id":victim.life_id, "link":link})
+		# A jump starts where the last one landed.
 		if wave.has("jumps"): link = victim.combat_hit_position()
+	if not waiting: _land(hits_per_frame)
+
+func _hits(part: Dictionary) -> int: return maxi(1, int(part.skill.get("hits", 1)))
+
+func _line_hits() -> int: return _line.reduce(func(sum: int, part: Dictionary) -> int: return sum + _hits(part), 0)
+
+## The next hits of the line: whole targets, at least one.
+func _land(budget: int) -> void:
+	service.proc_depth += 1
+	while not _line.is_empty() and budget > 0:
+		var part: Dictionary = _line[0]
+		if budget < _hits(part) and budget < hits_per_frame: break
+		_line.pop_front()
+		var victim: TwilightMonster = part.target.get_ref()
+		if service.world.hp <= 0 or not is_same(part.map, service.world.field_map) or not is_instance_valid(victim) or victim.dead or victim.life_id != int(part.life_id): continue
+		budget -= _hits(part)
+		var wave: Dictionary = part.wave
+		service.hit_percent_ignore = float(wave.get("ignore_percent", 0))
+		if part.skill.has("hits"): service._reference_hit_series(part.skill, victim)
+		else: service.deal_damage(part.skill, victim, part.link)
+		if str(wave.get("effect", "")) == "success": service._emit_verified_source_effect(part.skill, "success", victim.combat_hit_position())
 	service.hit_percent_ignore = 0.0
 	service.proc_depth -= 1
 

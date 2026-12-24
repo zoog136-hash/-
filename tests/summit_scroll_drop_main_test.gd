@@ -38,6 +38,9 @@ func run() -> void:
 	var aside: Dictionary = FRESH.set_aside()
 	check(not aside.has("error"), "the profile's earlier save is set aside: %s" % str(aside.get("error", "")))
 	check(ADDED.items_of(53653) == [160413] and ADDED.items_of(53703).is_empty() and ADDED.npcs_of(TENTH_SCROLL).is_empty(), "only the 10층 kinds and only the summit scroll")
+	# item_acquisition523.gd takes both answers as Array[int]: an untyped empty
+	# list made the page of every other item a script error.
+	check(ADDED.npcs_of(TENTH_SCROLL).is_typed() and ADDED.npcs_of(ADDED.SUMMIT_SCROLL).is_typed(), "the monsters of any item are a typed list")
 	var installed: bool = PROFILE.pack_configured()
 	if installed: await play()
 	else: check(not "--summit-scroll" in OS.get_cmdline_user_args(), "the original pack is required")
@@ -68,6 +71,8 @@ func table() -> void:
 	var ids: Array = shown.get("drops", []).map(func(row: Dictionary) -> int: return int(row.npc_class_id))
 	check(not ids.is_empty() and ids.all(func(id: int) -> bool: return id in ADDED.SUMMIT_NPCS), "the scroll's page names the 10층 monsters: %s" % [shown.get("drops", [])])
 	evidence["page"] = shown.get("drops", []).slice(0, 5)
+	var ordinary: Dictionary = ACQUISITION.sources(TENTH_SCROLL)
+	check(ordinary.get("ok", false) and not ordinary.get("drops", []).is_empty(), "another item's page still lists its original monsters: %s" % [ordinary.get("problem", "")])
 
 func tenth_floor() -> void:
 	var regions: Array = []
