@@ -40,7 +40,7 @@ func cast(name_value: String, duration: float) -> void:
 	world.skill_cooldowns.clear()
 	world.skill_global_cooldown = 0
 	check(world._cast_job_skill(str(source.id)), name_value + " paid cast")
-	check(world.mp == 999 - int(skill.mp), name_value + " one MP payment")
+	check(world.mp == 999 - world.STAT_EFFECTS523.skill_mp(world, skill), name_value + " one MP payment")
 	world._release_player_attack(int(world.pending_attack.id))
 	for _step: int in range(20): world.combat_flights._physics_process(.02)
 

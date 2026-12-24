@@ -76,9 +76,9 @@ func run() -> void:
 	var view := await learn_ui(disintegrate)
 	var old_hp: int=dummy.hp
 	view.use_button.pressed.emit()
-	check(world.mp==929 and world.pending_attack.has("original_skill"),"native MP70 queued exactly once through UI")
+	check(world.mp==999-world.STAT_EFFECTS523.skill_mp(world, {"mp":70}) and world.pending_attack.has("original_skill"),"native MP70 queued exactly once through UI")
 	CLOCK.settle(world)
-	check(dummy.hp<old_hp and world.mp==929,"estimated damage uses actual impact path")
+	check(dummy.hp<old_hp and world.mp==999-world.STAT_EFFECTS523.skill_mp(world, {"mp":70}),"estimated damage uses actual impact path")
 	reset_cast()
 	var detection := "lmref_a145521a8b2fa008"
 	view=await learn_ui(detection)
@@ -87,7 +87,7 @@ func run() -> void:
 	check(world.selected_monster==dummy,"hidden explicit selection is not pruned into an implicit different target during cast")
 	check(not world.world_interactions.valid(world.world_interactions.monster_entry(dummy)),"hidden target cannot be clicked or retained as valid selection")
 	view.use_button.pressed.emit()
-	check(world.mp==969 and not dummy.concealed523 and dummy.reveal_lock523==8,"actual detection spends native MP30 and reveals/locks target")
+	check(world.mp==999-world.STAT_EFFECTS523.skill_mp(world, {"mp":30}) and not dummy.concealed523 and dummy.reveal_lock523==8,"actual detection spends native MP30 and reveals/locks target")
 	check(not dummy.set_concealed523(true),"target cannot immediately cloak again")
 	check(not service.cost_reason({"mode":"stealth"}).is_empty(),"existing player stealth is also locked after self reveal")
 	await capture("detection-estimated",Vector2i(960,540))
@@ -102,14 +102,14 @@ func run() -> void:
 	check(catalog.resolve(catalog.record_for(elemental)).range==240,"bow changes estimated elemental range through live cache")
 	view=await learn_ui(elemental)
 	seed_below(.6);view.use_button.pressed.emit();CLOCK.settle(world)
-	check(dummy.stun_remaining>=2 and dummy.stun_remaining<=4 and world.mp==964 and int(world.inventory["명예 코인"])==998,"elemental stun affects real NPC with source MP35/coin2")
+	check(dummy.stun_remaining>=2 and dummy.stun_remaining<=4 and world.mp==999-world.STAT_EFFECTS523.skill_mp(world, {"mp":35}) and int(world.inventory["명예 코인"])==998,"elemental stun affects real NPC with source MP35/coin2")
 	enter("다크엘프")
 	var recovery := "lm_8e2c8c76c068ae0e"
 	view=await learn_ui(recovery)
 	world.hp=world._effective_max_hp()-200
 	var before_hp: int=world.hp
 	view.use_button.pressed.emit()
-	check(world.hp==before_hp+100 and world.mp==949 and int(world.inventory["명예 코인"])==990,"recovery heals100 with native MP50/coin10")
+	check(world.hp==before_hp+100 and world.mp==999-world.STAT_EFFECTS523.skill_mp(world, {"mp":50}) and int(world.inventory["명예 코인"])==990,"recovery heals100 with native MP50/coin10")
 	var recovery_stats: Dictionary=world.active_skill_buffs.get("쉐도우 리커버리",{}).get("skill_stats",{})
 	check(is_equal_approx(float(recovery_stats.get("dg",0)),8) and is_equal_approx(float(recovery_stats.get("er",0)),8),"recovery applies temporary avoidance via live buff path")
 	await capture("recovery-estimated",Vector2i(1280,720))
@@ -133,7 +133,7 @@ func run() -> void:
 	view=await learn_ui(asura)
 	dummy.hold_remaining=0
 	view.use_button.pressed.emit()
-	check(world.mp==969 and int(world.inventory["명예 코인"])==970 and world.active_skill_buffs.has("아수라"),"Asura native payment activates estimated self branch")
+	check(world.mp==999-world.STAT_EFFECTS523.skill_mp(world, {"mp":30}) and int(world.inventory["명예 코인"])==970 and world.active_skill_buffs.has("아수라"),"Asura native payment activates estimated self branch")
 	var asura_stats: Dictionary=world.active_skill_buffs["아수라"].skill_stats
 	check(dummy.hold_remaining==0 and float(asura_stats.get("atk",0))==20 and float(asura_stats.get("meleeHit",0))==5 and float(asura_stats.get("damageReduction",0))==5,"Asura buff reaches live stat service without PC-only monster hold")
 	reset_cast()
@@ -141,7 +141,7 @@ func run() -> void:
 	view=await learn_ui(breath)
 	dummy.stun_remaining=0;seed_below(.6)
 	view.use_button.pressed.emit();CLOCK.settle(world)
-	check(world.mp==984 and int(world.inventory["명예 코인"])==965 and dummy.stun_remaining>=2,"breath stun uses real impact with native MP15/coin5")
+	check(world.mp==999-world.STAT_EFFECTS523.skill_mp(world, {"mp":15}) and int(world.inventory["명예 코인"])==965 and dummy.stun_remaining>=2,"breath stun uses real impact with native MP15/coin5")
 	await capture("breath-estimated",Vector2i(1280,720))
 	enter("뇌신")
 	var protection := "lmref_32fab3b95ec26e3d"

@@ -8,6 +8,7 @@ const FRAME_HITCH = preload("res://scripts/boot/frame_hitch_log.gd")
 const ROWS = preload("res://scripts/monsters/npc_attack_rows523.gd")
 const AI_POLICY = preload("res://scripts/monsters/monster_ai_policy.gd")
 const DEBUFF_TIME = preload("res://scripts/crafting/debuff_time_decrease523.gd")
+const DEBUFF_VIEW = preload("res://scripts/ui/player_debuffs523.gd")
 const BUILD_FLAGS = preload("res://scripts/boot/build_flags.gd")
 const DEFAULT_MANIFEST_SHA = "ca260fc0481076fd9de0327cbb4b24df45d75d47d16b4fc6578713a44aff4a64"
 const CATALOG = preload("res://scripts/monsters/patch523_npc_catalog.gd")
@@ -37,9 +38,17 @@ var host_enabled: bool = false
 var pending: Dictionary = {}
 var followups: Dictionary = {}
 var effect_status: Dictionary = {}
-var player_buffs: Dictionary = {}
+var player_buffs: Dictionary = {}:
+	set(value):
+		player_buffs = value
+		player_changes += 1
+## Grows whenever a debuff lands, ends, is refreshed or is taken away: what the
+## player sees of them follows it (player_debuffs523.gd).
+var player_changes: int = 0
 ## Move and attack speed the player's speeds were last set with.
 var _speed_debuffs: Array = [0.0,0.0]
+## The last debuff name shown over the player and its time.
+var _named: Array = []
 var _guard_kinds: Dictionary = {}
 var last_event: Dictionary = {}
 var generation: int = -1
@@ -85,7 +94,8 @@ func clear() -> void:
 	if is_instance_valid(world) and is_instance_valid(world.get("player")):
 		world.player.set("source_523_movement_blocked",false)
 	var old_actions: Array = pending.values()
-	pending.clear(); choices.clear(); reuse.clear(); followups.clear(); player_buffs.clear(); last_event.clear(); effect_status.clear()
+	pending.clear(); choices.clear(); reuse.clear(); followups.clear(); last_event.clear(); effect_status.clear()
+	if not player_buffs.is_empty(): player_buffs = {}
 	sync_restrictions()
 	for action: Dictionary in old_actions:
 		var actor: Node = action.actor.get_ref()
@@ -105,6 +115,7 @@ func tick(delta: float) -> void:
 		if float(player_buffs[id].remaining) > 0.0: continue
 		var ended: Dictionary = player_buffs[id]
 		player_buffs.erase(id)
+		player_changes += 1
 		_start_chain(ended)
 	if is_instance_valid(world.get("player")):
 		world.player.set("source_523_movement_blocked",blocks("CannotMove"))
@@ -117,7 +128,9 @@ func tick(delta: float) -> void:
 		var action: Dictionary = followups[key]
 		var actor: Node = action.actor.get_ref()
 		if not valid_action(actor,action) or int(actor.motion.sequence) != int(action.sequence) or actor.is_stunned() or actor.is_feared() or not actor._target_attackable() or bool(actor.get("returning_home")) or silenced_for_attack(actor,action.attack): followups.erase(key)
-	if not effects.is_empty(): effects = effects.filter(func(effect: Node2D) -> bool: return is_instance_valid(effect) and not effect.is_queued_for_deletion())
+	# Untyped: a list can hold an effect freed with the monster it was on, and the
+	# engine refuses to hand a freed object to a typed parameter.
+	if not effects.is_empty(): effects = effects.filter(func(effect: Variant) -> bool: return is_instance_valid(effect) and not effect.is_queued_for_deletion())
 	compatibility.tick(delta)
 	sync_restrictions()
 	extensions.tick_environment(delta)
@@ -128,7 +141,7 @@ func forget(actor: Node) -> void:
 	var action: Dictionary = pending.get(actor.get_instance_id(),{})
 	pending.erase(actor.get_instance_id()); followups.erase(actor.get_instance_id())
 	choices.erase(actor.get_instance_id()); reuse.erase(actor.get_instance_id())
-	for effect: Node2D in effects.duplicate():
+	for effect: Variant in effects.duplicate():
 		if is_instance_valid(effect) and (effect.get_parent() == actor or int(effect.get_meta("patch523_owner_id",0)) == actor.get_instance_id()):
 			effect.clear(); effect.queue_free(); effects.erase(effect)
 	if not action.is_empty() and int(actor.life_id) == int(action.life) and actor.motion.get_instance_id() == int(action.motion_id) and int(actor.motion.sequence) == int(action.sequence): actor.motion.cancel_attack()
@@ -516,8 +529,8 @@ func apply_status(actor: Node, spell_id: int) -> bool:
 	var seconds: float = world.rng.randf_range(plan.duration.x,plan.duration.y)
 	if kind == "stun" and world is TwilightWorld: seconds = DEBUFF_TIME.reduce(world,spell_id,seconds)
 	if seconds <= 0.0: return false
-	for buff: Dictionary in plan.buffs: apply_player_buff(int(buff.id),seconds,buff.values,kind)
-	if bool(plan.fear) and world.player.has_method("apply_fear"): world.player.apply_fear(seconds,actor.global_position)
+	for buff: Dictionary in plan.buffs: apply_player_buff(int(buff.id),seconds,buff.values,kind,bool(plan.fear))
+	if bool(plan.fear) and world.player.has_method("apply_fear"): world.player.apply_fear(seconds,actor.global_position,plan.buffs.any(func(buff: Dictionary) -> bool: return player_buffs.has(int(buff.id))))
 	return true
 
 ## Ends the monster debuffs of these kinds (stun, hold, fear, silence, poison,
@@ -527,8 +540,13 @@ func cleanse(kinds: Array) -> bool:
 	for id: int in player_buffs.keys():
 		if not kinds.has(str(player_buffs[id].get("kind",""))): continue
 		player_buffs.erase(id); found = true
-	if found: sync_restrictions()
+	if found: player_buffs_changed()
 	return found
+
+## After player_buffs lost or gained an entry.
+func player_buffs_changed() -> void:
+	player_changes += 1
+	sync_restrictions()
 
 func has_kind(kinds: Array) -> bool:
 	for buff: Dictionary in player_buffs.values():
@@ -542,7 +560,7 @@ func _start_chain(ended: Dictionary) -> void:
 	var seconds: float = float(ended.values.get("ChainBuffDuration",0))
 	if next > 0 and seconds > 0.0: apply_player_buff(next,seconds,buff_values(next),str(ended.get("kind","")))
 
-func apply_player_buff(id: int, seconds: float, values: Dictionary, kind: String = "") -> bool:
+func apply_player_buff(id: int, seconds: float, values: Dictionary, kind: String = "", fear: bool = false) -> bool:
 	var source: Dictionary = catalog.row("BuffClass",id)
 	if source.is_empty() or seconds <= 0 or seconds > 86400: return false
 	var group: int = int(source.get("BuffGroupID",0))
@@ -555,9 +573,19 @@ func apply_player_buff(id: int, seconds: float, values: Dictionary, kind: String
 				# Priority numbers remain evidence until replacement ordering is
 				# established. Never guess a winning barrier/debuff variant.
 				return false
+	var landed: bool = not player_buffs.has(id)
 	player_buffs[id] = {"id":id,"remaining":seconds,"values":values.duplicate(true),"kind":kind}
-	sync_restrictions()
+	player_buffs_changed()
+	if landed and (fear or DEBUFF_VIEW.LOCKS.any(func(flag: String) -> bool: return values.has(flag))): _name_debuff(source)
 	return true
+
+## Why the character stops: the original name of the debuff over its head, once
+## when it lands. Two effects of one name in the same moment are one text.
+func _name_debuff(source: Dictionary) -> void:
+	var title: String = DEBUFF_VIEW.desc(int(source.get("DescID",0)))
+	if title.is_empty() or source.get("IsHide",false) == true or _named == [title,_clock_msec]: return
+	_named = [title,_clock_msec]
+	if is_instance_valid(world) and is_instance_valid(world.get("player")) and world.player.has_method("show_debuff_name"): world.player.show_debuff_name(title)
 
 func modifier(name: String) -> float:
 	if player_buffs.is_empty(): return 0.0

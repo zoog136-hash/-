@@ -58,7 +58,7 @@ func run() -> void:
 	world.skill_cooldowns.clear()
 	world.skill_global_cooldown = 0
 	check(world._cast_job_skill(str(dark.id)), "real learned status cast")
-	check(world.mp == 999 - int(dark.mp), "status cast spends its actual cost")
+	check(world.mp == 999 - world.STAT_EFFECTS523.skill_mp(world, dark), "status cast spends its actual cost")
 	world._release_player_attack(int(world.pending_attack.id))
 	for _step: int in range(20): world.combat_flights._physics_process(.02)
 	check(dummy.is_stunned() and is_equal_approx(service.status.modifier(dummy, "mr"), -10), "actual impact applies stun and MR reduction")

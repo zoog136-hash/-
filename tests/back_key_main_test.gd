@@ -304,6 +304,11 @@ func _inner_layers() -> void:
 	var change: RefCounted = ui._change_window
 	await _inner("변신 유형",change,func() -> void: change._toggle_type_popup(),func() -> bool: return change.popup_is_open())
 	await clear_all()
+	hud._navigate("half_elixir"); await frames(10)
+	var elixir: RefCounted = ui.feature_window("half_elixir")
+	await _inner("엘릭서 복용",elixir,func() -> void: elixir._toggle_take(),func() -> bool: return not elixir._take.is_empty())
+	await _inner("엘릭서 제조",elixir,func() -> void: elixir._open_recipe(""),func() -> bool: return elixir.crafts_in_place())
+	await clear_all()
 	hud._navigate("domination_stone"); await frames(10)
 	var stone: RefCounted = ui._domination_window
 	await _inner("지배석 도움말",stone,func() -> void: stone._open_help(),func() -> bool: return is_instance_valid(stone._help))

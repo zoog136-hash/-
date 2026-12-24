@@ -4,6 +4,7 @@ extends RefCounted
 ## clockwise from the top of the screen, is drawn; the rest is cut away. The
 ## picture itself is the original one; no image is made. One shader, one
 ## material per sprite (its own ratio).
+const DESTINATION_COPY=preload("res://scripts/ui/original_ui/source_destination_copy.gd")
 static var _shader: Shader
 
 static func shader() -> Shader:
@@ -25,6 +26,8 @@ void fragment() {
     COLOR = sampled * vec4(COLOR.rgb * COLOR.a, COLOR.a);
 }
 """
+	# It reads only the sprite's own picture: no screen copy before it.
+	DESTINATION_COPY.mark_copy_free(_shader)
 	return _shader
 
 ## Shows `ratio` (0..1) of `sprite`'s ring. A sprite turned by its node (the
