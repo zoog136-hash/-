@@ -380,6 +380,10 @@
    "args": ["--tower-village"],
    "reason": "Require that every way into 오만의 탑 / 신념의 탑 starts in their village, on the original tables and actual Main."
   },
+  "tower_schedule_scroll_main_test": {
+   "args": ["--tower-schedule"],
+   "reason": "Require that an AUTO schedule returns to a tower floor with that floor's scroll and stops in town without one, on actual Main."
+  },
   "competition_dungeon523_test": {
    "args": ["--competition-terrain=installed"],
    "reason": "Require the real 에스카로스 and 마스터 던전 entries from the menu on the original terrain, with fee, save and return."
