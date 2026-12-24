@@ -90,6 +90,17 @@ const FRAME_SKIP_KEY="output/ListView_2/Panel_FrameSkip"
 const FLASH_KEY="output/ListView_2/Panel_Flash"
 ## 퀵슬롯 귀환 주문서 자동 변경: owned by World (saved per character).
 const RETURN_KEY="control/ListView_AutoControl/Panel_ItemAutoChange"
+## Rows whose sound or effect this game does not have (no original sound file is
+## installed; the effects were never made): what is really there is shown, and
+## a tap says so instead of storing a value nothing reads.
+const UNSUPPORTED: Dictionary={
+	"sound/Content_0/AmbientSound":"off","sound/Content_1/WarningSound":"off",
+	"notice/Nd_Potion/Btn_Sound":"off","notice/Nd_Hp/Btn_Sound":"off","notice/Nd_Weight/Btn_Sound":"off","notice/Nd_Attack/Btn_Sound":"off",
+	"output/ListView_1/Panel_CharacterInfo":"on","output/ListView_1/Panel_MyCharacter":"off","output/ListView_1/Panel_NpcWordBalloon":"off","output/ListView_1/Panel_Dialogue":"off",
+	"output/ListView_2/Panel_Exp":"off","output/ListView_2/Panel_Adena":"off","output/ListView_2/Panel_Kill":"off","output/ListView_2/Panel_Einhasad":"off",
+}
+const UNSUPPORTED_TEXT="이 항목은 지원하지 않습니다"
+const QUEST_RANK_KEY="game/Nd_Select/Nd_Rank/5"
 const UI_SCALE_KEY="sound/Content_1/UIScale"
 const RESET_ACTIONS: Dictionary={
 	"game/ListView/Panel_Reset/Btn_Move":"clear","control/ListView_AutoControl/Panel_8/Btn_Reset":"clear",
@@ -272,6 +283,7 @@ func _canonical(key: String) -> String:
 ## The current value of a row (its TWILIGHT owner's when it has one).
 func row_value(key: String, fallback: Variant="") -> String:
 	var canonical: String=_canonical(key)
+	if UNSUPPORTED.has(canonical):return UNSUPPORTED[canonical]
 	match canonical:
 		POTION_KEY:return "on" if bool(potion_settings().hp_enabled) else "off"
 		SIMPLE_KEY:return "on" if simple_objects() else "off"
@@ -285,7 +297,7 @@ func row_value(key: String, fallback: Variant="") -> String:
 		UI_SCALE_KEY:return "100%"
 		RETURN_KEY:return "on" if _regional_return() else "off"
 		# No quest of this game stays in progress with monsters to kill.
-		Prefs.QUEST_FIRST_KEY:return "off"
+		Prefs.QUEST_FIRST_KEY,QUEST_RANK_KEY:return "off"
 		# Nothing chosen yet: show what the game does, not the authored mark.
 		Prefs.FPS_KEY:fallback="Normal"
 		Prefs.PAD_KEY,Prefs.SLOT_ORDER_KEY:fallback="on"
@@ -446,7 +458,7 @@ func _hunt_list() -> String:
 func _sound_spec(spec: Dictionary, p: String) -> void:
 	spec[p+"Content_0/BackgroundSound/Text_Volume"]={"role":"source_text","text":str(volume_step(volume()))}
 	for row: String in ["Content_0/AmbientSound","Content_0/EffectSound","Content_1/WarningSound"]:
-		spec[p+row+"/Text_Volume"]={"role":"source_text","text":str(volume_step(float(Prefs.slider("sound/"+row))))}
+		spec[p+row+"/Text_Volume"]={"role":"source_text","text":str(volume_step(float(slider_percent("sound/"+row))))}
 	# UI 크기: the original's own block over the row (Btn_Block) on a device
 	# that keeps the full scale.
 	spec[p+"Content_1/UIScale/Btn_Block"]={"visible":true,"activate":Callable(self,"_scale_blocked")}
@@ -455,7 +467,7 @@ func _sound_spec(spec: Dictionary, p: String) -> void:
 func _notice_spec(spec: Dictionary, p: String) -> void:
 	for row: String in ["Nd_Potion","Nd_Hp","Nd_Weight","Nd_Attack"]:
 		var key: String="notice/"+row
-		var sound: bool=Prefs.enabled(key+"/Btn_Sound",true)
+		var sound: bool=row_value(key+"/Btn_Sound")=="on"
 		spec[p+row+"/Btn_Sound"]={"title":"알림음 On" if sound else "알림음 Off","activate":Callable(self,"choose").bind(key+"/Btn_Sound","off" if sound else "on")}
 		if Prefs.SLIDERS.has(key):spec[p+row+"/Label_Volume"]={"role":"source_text","text":str(Prefs.SLIDERS[key].format) % Prefs.slider_amount(key)}
 
@@ -615,6 +627,7 @@ func slider(key: String) -> Node2D:
 
 ## A slider row's percent (its TWILIGHT owner's when it has one).
 func slider_percent(key: String) -> int:
+	if UNSUPPORTED.has(key):return 0
 	match key:
 		MASTER_VOLUME_KEY:return roundi(volume())
 		POTION_KEY:return int(potion_settings().hp_percent)
@@ -623,6 +636,11 @@ func slider_percent(key: String) -> int:
 func _slider_changed(percent: int, final: bool, key: String) -> void:
 	var text: String=""
 	var amount: int=0
+	if UNSUPPORTED.has(key):
+		if final:
+			_say(UNSUPPORTED_TEXT)
+			_stage.call_deferred()
+		return
 	match key:
 		MASTER_VOLUME_KEY:
 			text=str(volume_step(float(percent)))
@@ -654,12 +672,13 @@ func _set_text(suffix: String, text: String) -> void:
 func choose(key: String, value: String) -> Dictionary:
 	if _dragged():return {"ok":true,"ignored_after_drag":true}
 	var canonical: String=_canonical(key)
+	if UNSUPPORTED.has(canonical):return _say(UNSUPPORTED_TEXT)
 	match canonical:
 		POTION_KEY:return _store_potion({"hp_enabled":value=="on"})
 		SIMPLE_KEY:return _simple_objects_pressed(value=="on")
 		NPC_NAMES_KEY:return _npc_names_pressed(value=="on")
 		RETURN_KEY:return _regional_return_pressed(value=="on")
-		Prefs.QUEST_FIRST_KEY:return _say("퀘스트는 수락하면 바로 완료되어 우선할 퀘스트 몬스터가 없습니다")
+		Prefs.QUEST_FIRST_KEY,QUEST_RANK_KEY:return _say("퀘스트는 수락하면 바로 완료되어 우선할 퀘스트 몬스터가 없습니다")
 		QUALITY_KEY:
 			_store_visual({"effect_detail":"low" if value=="Low" else "full"})
 			Prefs.store(canonical,value)
@@ -704,7 +723,7 @@ func action(key: String) -> Dictionary:
 		return staged
 	if RESET_ACTIONS.has(key):return _quickslot_reset(str(RESET_ACTIONS[key]))
 	if key in PAD_MOVE_ACTIONS:return _say("버추얼 패드는 화면 왼쪽 아래의 기본 위치에 고정되어 있습니다")
-	return _say("이 항목은 지원하지 않습니다")
+	return _say(UNSUPPORTED_TEXT)
 
 func _help_closed() -> Dictionary:
 	_help=""
@@ -791,6 +810,13 @@ static func apply_saved(host: Object, only: String="") -> void:
 		host.call("set_character_names_visible",Prefs.character_names())
 	if (only.is_empty() or only==Prefs.DROP_NAMES_KEY) and host!=null and host.has_method("set_drop_item_names_visible"):
 		host.call("set_drop_item_names_visible",Prefs.drop_item_names())
+	if (only.is_empty() or only==Prefs.CHARACTER_NICKNAMES_KEY) and host!=null and host.has_method("set_character_nicknames_visible"):
+		host.call("set_character_nicknames_visible",Prefs.enabled(Prefs.CHARACTER_NICKNAMES_KEY,true))
+	if only==Prefs.TARGET_MARK_KEY and host!=null and is_instance_valid(host.get("world_interactions")):
+		var overlay: Variant=host.get("world_interactions").get("overlay")
+		if is_instance_valid(overlay):
+			overlay.emphasis=Prefs.enabled(Prefs.TARGET_MARK_KEY,true)
+			overlay.refresh()
 	# 효과음 is read by presentation_audio / skill_audio at each play
 	# (Prefs.effect_gain_db).
 

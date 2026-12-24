@@ -1,5 +1,6 @@
 extends RefCounted
 ## Source numeric invokes on equipped physical IDs. No spell/recursive attacks.
+const OPTION_PREFS = preload("res://scripts/ui/original_ui/source_option_prefs.gd")
 const ENHANCE=preload("res://scripts/crafting/patch523_enhancement.gd")
 static var fired: Array[Dictionary]=[]
 static var weapon_fired: Array[Dictionary]=[]
@@ -95,7 +96,7 @@ static func attack_matches(option: Dictionary,kind: String) -> bool:
 static func emit(world: Node,effect: Dictionary,target: Node2D) -> void:
 	# Reuse the existing private source compositor; no fallback is called original.
 	var sprite: int=int(effect.option.get("TargetEffectSpriteID",0))
-	if sprite>0 and world.option_awakening!=null:world.option_awakening.combat.emit_sprite(sprite,target)
+	if sprite>0 and world.option_awakening!=null and OPTION_PREFS.invoke_effects():world.option_awakening.combat.emit_sprite(sprite,target)
 
 static func on_hit(world: Node,target: Node,attack_kind: String,main_target: bool,by_spell: bool) -> void:
 	fired.clear();spell_fired.clear()

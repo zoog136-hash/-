@@ -229,6 +229,7 @@ var roaming_radius: float = 180.0
 var roam_clock: float = 0.0
 
 func retire_for_pool() -> void:
+	name_held = false
 	ai_user_foe = null
 	_ai_user_strike_sequence = -1
 	var source523 = _patch523_service()
@@ -1059,21 +1060,37 @@ func _attach_boss_overhead(npc_class_id: int = -1) -> void:
 	(mark as Node2D).position = Vector2(name_label.size.x * 0.5, 0.0)
 	name_label.add_child(mark)
 
+## 설정 > 픽업 셀렉터 사용: the name shows while a finger holds the target. On
+## release a name that was already shown (also one a siege object forces on) is
+## left to the distance rule.
+var name_held: bool = false
+var _named_before: bool = false
+func set_name_held(held: bool) -> void:
+	if held == name_held or dead or not is_instance_valid(name_label): return
+	name_held = held
+	if held:
+		_named_before = name_label.visible
+		if not _named_before: _refresh_overhead_ui()
+	elif not _named_before: name_label.hide()
+
 func _refresh_overhead_ui(distance: float = -1.0) -> void:
 	if distance < 0.0:
 		distance = global_position.distance_to(target_player.global_position) if is_instance_valid(target_player) else INF
 	var near: bool = distance <= OVERHEAD_UI_DISTANCE
+	var named: bool = near or name_held
 	if is_instance_valid(world_controller):
 		var source_hidden: bool = has_meta("source_invisible") or has_meta("source_camouflaged")
 		if world_controller.has_method("equipment523_actor_invisible"): source_hidden = source_hidden or world_controller.equipment523_actor_invisible(self)
 		if source_hidden and world_controller.has_method("equipment523_can_detect"):
-			near = near and world_controller.equipment523_can_detect(self)
+			var detected: bool = world_controller.equipment523_can_detect(self)
+			near = near and detected
+			named = named and detected
 		if has_meta("source_doppel_name") and world_controller.has_method("equipment523_target_name"):
 			var caption: String = world_controller.equipment523_target_name(self)
 			if name_label.text.begins_with("Lv."): caption = "Lv.%d %s" % [monster_level,caption]
 			if name_label.text != caption: name_label.text = caption
-	if near and not overhead_head_measured: _measure_overhead_head()
-	if name_label.visible != near: name_label.visible = near
+	if named and not overhead_head_measured: _measure_overhead_head()
+	if name_label.visible != named: name_label.visible = named
 	if hp_bar.visible != near: hp_bar.visible = near
 
 ## A* searches of all monsters share a per-physics-step budget. On the 523
