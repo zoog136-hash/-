@@ -1172,7 +1172,7 @@ const RESUME_WAIVE: Array[String] = ["NoTeleportCome","NoTeleport","NeverTelepor
 	"NoPurplePushOnDie","NpcBuff","ObjectLazyLoad","LandPlayerSocketTimeoutSecond","IdleTime","UsableCallClan","LandCondition",
 	"CompetitionDungeonLand","NoDropItem","NoLoseExperience","NoBookmark","Underground","Underwarter","FlagTerritory",
 	"TakeDeathPenaltyFromNPC","NoSpell","NoBuffGroup","NoHellVirtuePoint","KillStreakClassID","AlwaysWakeNpc","WeaponDisable",
-	"GivenSpellClassID","NoReusableSoloLand"]
+	"GivenSpellClassID","NoReusableSoloLand","PccheckLog"]
 ## Geographic restrictions ignored during normal teleport and return.
 const TELEPORT_AREA_WAIVE: Array[String] = ["NoTeleport", "NoTeleportCome", "NeverTeleport", "CannotEscape"]
 ## Names of the original LandAttribute declarations in force at a position
@@ -1240,16 +1240,29 @@ func enter_source_land(land_id: int, bounds: Array, waive: Array = CONTENT_ENTRY
 	_last_source_transition={"ok":false,"saved":false,"uncertain":false}
 	_content_entry_land=land_id;_content_entry_waive=waive.duplicate()
 	var moved: bool=_enter_source_land(land_id,bounds,save_changes)
-	if moved: EVENT_PICTURES.arrive(_world())
+	if moved: _arrived(_world())
 	_content_entry_land=-1;_content_entry_waive=[]
 	return moved
+
+func _arrived(world: Node) -> void:
+	EVENT_PICTURES.arrive(world)
+	_boss_hours.call_deferred()
+
+## A Land whose bosses all keep weekly hours says so to who comes outside them.
+func _boss_hours() -> void:
+	var world: Node=_world()
+	if not active or _source_field==null or not is_instance_valid(world) or world.get("hud")==null: return
+	var words: String=SOURCE_SPAWNS.boss_hours(_source_field.data.get("monster_spawn",[]),int(Time.get_unix_time_from_system()))
+	if words.is_empty(): return
+	world.hud.show_message(words)
+	world.hud.append_log(words)
 
 func enter_source_land_loading(land_id: int, bounds: Array, waive: Array = CONTENT_ENTRY_WAIVE, save_changes: Dictionary={}, prioritize_atlases: bool=false) -> bool:
 	if _source_travel_busy: problem="다른 지도 이동을 준비하고 있습니다."; return false
 	_last_source_transition={"ok":false,"saved":false,"uncertain":false}
 	_content_entry_land=land_id;_content_entry_waive=waive.duplicate()
 	var moved: bool = await _enter_source_land_impl(land_id,bounds,save_changes,true,prioritize_atlases)
-	if moved: EVENT_PICTURES.arrive(_world())
+	if moved: _arrived(_world())
 	_content_entry_land=-1;_content_entry_waive=[]
 	return moved
 
@@ -1276,11 +1289,13 @@ var last_walk_in_portal: Dictionary={}
 ## (BlockLoginEnter, a login rule) and 에바왕국 61 -> 63 (Underwarter) refused a
 ## walking player. OkPVPRevengeTeleport (잊혀진 섬) and NoHellKillCount (공허의
 ## 사원) likewise only name what happens there. MinLevel / MaxLevel, CloseTime,
-## PccheckLog and every other declaration still hold.
+## and every other declaration still hold. PccheckLog (지배의 탑 정상 47223, a
+## log of the server) is no entry rule; the six other Lands that name it stay
+## held by their own rules (user decision 2026-12-24 "지배는 열어").
 const WALK_IN_WAIVE := ["NoTeleport","TurnOffAutoForTeleport","NoPurplePushOnDie","NpcBuff","NoTeleportCome","LandPlayerSocketTimeoutSecond","ObjectLazyLoad","IdleTime","UsableCallClan","LandCondition","CompetitionDungeonLand",
 	"NoDropItem","NoLoseExperience","NoBookmark","Underground","Underwarter","FlagTerritory","TakeDeathPenaltyFromNPC","BlockLoginEnter",
 	"NoSpell","NoBuffGroup","NoHellVirtuePoint","KillStreakClassID","AlwaysWakeNpc","WeaponDisable","GivenSpellClassID","NoReusableSoloLand",
-	"OkPVPRevengeTeleport","NoHellKillCount"]
+	"OkPVPRevengeTeleport","NoHellKillCount","PccheckLog"]
 ## Cells per trigger tick still counted as walking (2.5x speed cap x 0.2 s ~ 1.2).
 const WALK_IN_MAX_STEP: int=4
 

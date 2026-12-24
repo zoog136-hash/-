@@ -108,8 +108,9 @@ static func _hidden_monster(npc_id: int, pack_kinds: int) -> bool:
 	return false
 
 ## Bosses with an UIBossNpcClass row and Exp 0 that another system places: the
-## clan raids (clan523_raid) and the timed 나그바스 guardians (타임어택).
-const PLACED_ELSEWHERE: Array[String] = ["[혈맹레이드]", "(타임어택)", "[이벤트]"]
+## clan raids (clan523_raid). The five 나그바스 guardians (타임어택) are always
+## there, back after the boss timer (user decision 2026-12-24).
+const PLACED_ELSEWHERE: Array[String] = ["[혈맹레이드]", "[이벤트]"]
 static func _unrewarded_fight(npc: Dictionary) -> bool:
 	var id: int = int(npc.get("ID", -1))
 	if FORMS.next_form(id) > 0: return true
@@ -222,6 +223,23 @@ static func seconds_until_open(windows: Array, unix_time: int) -> int:
 		var wait: int = (WEEK_MINUTES - since) * 60 - (unix_time % 60)
 		if best < 0 or wait < best: best = wait
 	return best
+
+const WEEK_DAYS: Array[String] = ["일요일", "월요일", "화요일", "수요일", "목요일", "금요일", "토요일"]
+## "이곳의 보스는 일요일 16:00~17:00에 나타납니다." for the spawn regions of a
+## Land with bosses that all keep weekly hours and none of them now (the twelve
+## 라던 언데드 Lands); "" otherwise.
+static func boss_hours(regions: Array, unix_time: int) -> String:
+	var hours: Array[String] = []
+	for region: Dictionary in regions:
+		if str(region.get("mode", "")) != "boss": continue
+		var windows: Array = region.get("source_open_windows", [])
+		if windows.is_empty() or seconds_until_open(windows, unix_time) == 0: return ""
+		for window: Array in windows:
+			var from: int = int(window[1])
+			var to: int = (from + int(window[2])) % 1440
+			var line: String = "%s %02d:%02d~%02d:%02d" % [WEEK_DAYS[int(window[0]) - 1], from / 60, from % 60, to / 60, to % 60]
+			if not hours.has(line): hours.append(line)
+	return "이곳의 보스는 %s에 나타납니다." % ", ".join(hours) if not hours.is_empty() else ""
 
 ## A spawn view with ServerLimitSetID 0 belongs to every server; another set
 ## spawns when its ServerLimit rows name the offline Korean world 1 profile

@@ -17,8 +17,12 @@ const ROUTES: Array=[
 	[47323,4423,47313,50000],[47323,4731,47651,50000],[47804,4954,47734,500000],[47804,4904,47814,500000],
 	[44624,3601,44544,50000],[4,4892,47742,100000]]
 const MORE_ROUTES: Array=[[47954,0,47964,100000],[49373,0,49383,100000],[50842,0,43974,0],[50852,0,44004,0],[48161,0,48171,50000]]
-## Portal rows: 켄트 성 던전 1 -> 2, 기란감옥 1 -> 2.
-const STAIRS: Array=[[43892,15083,43902],[47742,19552,47752],[61,0,63]]
+## Portal rows: 켄트 성 던전 1 -> 2, 기란감옥 1 -> 2, 야수 훈련장 -> 마수군왕의
+## 집무실 and back.
+const STAIRS: Array=[[43892,15083,43902],[47742,19552,47752],[61,0,63],[47583,18373,47513],[47513,18493,47583]]
+const SPAWNS=preload("res://scripts/maps/current523_source_spawns.gd")
+## Sunday 2026-12-27 12:00 KST.
+const SUNDAY_NOON: int=1798340400
 var world: Node
 var checks: int=0
 var failures: Array[String]=[]
@@ -101,6 +105,7 @@ func play() -> void:
 		var full: bool="--full" in OS.get_cmdline_user_args()
 		for route: Array in (ROUTES+MORE_ROUTES if full else ROUTES): await by_npc(route)
 		for stair: Array in STAIRS: await by_stair(stair)
+		await summit()
 	world.queue_free();await process_frame
 
 func review() -> Control:
@@ -174,6 +179,38 @@ func by_npc(route: Array) -> void:
 	evidence.append([listed.name,route[0],here(),price+7-world.gold,str(world._aden_play_controller().get("problem")).left(160)])
 	check(here()==int(route[2]) and world.gold==7,"%s: Land %d for %d adena, at Land %d with %d left"%[listed.name,route[2],price,here(),world.gold])
 
+## 지배의 탑 입구 -> 정상 (user decision 2026-12-24 "지배는 열어"): the lobby's
+## portal takes a second 500,000 of its own, and nothing when it refuses.
+func summit() -> void:
+	var listed: Dictionary={}
+	for npc: Dictionary in TOWN.INPUTS.project_regions(47233).get(47233,[]):
+		if int(npc.get("source523_earth_object_class_id",-1))==4243: listed=npc
+	if not check(not listed.is_empty() and TOWN.is_placed_portal(listed),"the lobby's portal"): return
+	var at: Array=listed.source_position
+	world.level=95
+	if not await go(47233,[int(at[0])-3,int(at[1])-3,int(at[0])+3,int(at[1])+3]): return
+	for refusal: Array in [[95,499999,TOWN.adena_shortage_text()],[84,500007,"이 포털은 85레벨부터 이용할 수 있습니다."]]:
+		world.level=refusal[0];world.gold=refusal[1];world.portal_cooldown=0.0
+		await world._open_town_npc_function(TOWN.record(world,str(listed.id)))
+		check(here()==47233 and world.gold==int(refusal[1]) and world.hud.message_label.text==refusal[2],"정상: refused and unpaid: "+world.hud.message_label.text)
+	world.level=95;world.portal_cooldown=0.0
+	await world._open_town_npc_function(TOWN.record(world,str(listed.id)))
+	for frame: int in 900:
+		if here()==47223: break
+		await process_frame
+	await process_frame
+	check(here()==47223 and world.gold==7,"지배의 탑 정상 for 500,000: Land %d, %d left: %s"%[here(),world.gold,world.hud.message_label.text])
+	var shown: Array=[]
+	for label: Node in world.hud.find_children("*","Label",true,false):
+		if str(label.text).contains("이벤트"): shown.append(label.text)
+	for node: Node in world.hud.find_children("*","",true,false):
+		if node.has_meta("source_text") and str(node.get_meta("source_text").original_options.get("text","")).contains("이벤트"): shown.append(str(node.get_meta("source_text").original_options.text))
+	check(shown.is_empty(),"no [이벤트] on the screen: %s"%[shown])
+	evidence.append(["정상",world.hud.message_label.text])
+	world.portal_cooldown=0.0
+	var back: Dictionary=await world.return_current523_source_to_aden_loading({},world.DUNGEON523_ENTRY_WAIVE.duplicate())
+	check(back.get("ok",false) and here()==4,"and back to the village: %s"%back.get("reason",""))
+
 func by_stair(stair: Array) -> void:
 	world.level=95
 	var portal: Dictionary=DEF.row("Portal",stair[1]) if stair[1]>0 else {}
@@ -184,7 +221,7 @@ func by_stair(stair: Array) -> void:
 	var x: int=int(portal.SourceX);var y: int=int(portal.SourceY)
 	if not await go(stair[0],[x-12,y-12,x+12,y+12]): return
 	var controller: RefCounted=world._aden_play_controller()
-	if int(stair[2]) in [43902,47752]:
+	if int(stair[2]) in [43902,47752,47513]:
 		world.level=10
 		var low: Dictionary=controller.use_walk_in_portal(int(portal.ID))
 		check(not low.ok and here()==int(stair[0]) and ARRIVAL.arrival_refusal(str(low.reason)).contains("레벨"),"Land %d still asks its level: %s"%[stair[2],str(low.reason).left(200)])
@@ -192,4 +229,8 @@ func by_stair(stair: Array) -> void:
 	var walked: Dictionary=controller.use_walk_in_portal(int(portal.ID))
 	await process_frame
 	evidence.append(["portal %d"%int(portal.ID),stair[0],here(),str(walked.get("reason","")).left(200)])
+	if int(stair[2])==47513:
+		var hours: String=SPAWNS.boss_hours(world.field_map.data.monster_spawn,SUNDAY_NOON)
+		check(hours=="이곳의 보스는 일요일 16:00~17:00에 나타납니다." and SPAWNS.boss_hours(world.field_map.data.monster_spawn,SUNDAY_NOON+4*3600).is_empty(),"its bosses' hours: "+hours)
+		if not SPAWNS.boss_hours(world.field_map.data.monster_spawn,int(Time.get_unix_time_from_system())).is_empty(): check(world.hud.message_label.text==hours,"told on arrival: "+world.hud.message_label.text)
 	check(walked.ok and here()==int(stair[2]),"the way from Land %d to %d is open: %s"%[stair[0],stair[2],str(walked.get("reason","")).left(200)])

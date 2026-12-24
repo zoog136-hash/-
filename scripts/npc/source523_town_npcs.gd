@@ -252,6 +252,10 @@ static func portal_quote(world: Node, npc_id: String) -> Dictionary:
 		return {"ok":false,"reason":"원본 도착 지점이 여러 곳이라 이 포털의 이동 조건을 확인할 수 없습니다."}
 	if route.is_empty() or route.territory.is_empty() or _first("Land",int(route.land_id)).is_empty():
 		return {"ok":false,"reason":"포털에 연결된 원본 목적지가 없습니다."}
+	# The words of the arrival name it without the client's work labels
+	# ("[이벤트][마스터던전] 지배의 탑 정상").
+	route = route.duplicate()
+	route.land_name = MAP_TELEPORT._strip_tags(str(route.land_name))
 	if not route.other_prerequisites.is_empty(): return {"ok":false,"reason":"포털의 원본 입장 조건을 확인할 수 없습니다." if portal else MAP_TELEPORT.arrival_refusal("native_")}
 	if world.level<int(route.min_level): return {"ok":false,"reason":"이 포털은 %d레벨부터 이용할 수 있습니다." % int(route.min_level) if portal else MAP_TELEPORT.arrival_refusal("actor_level_requirement_not_met:MinLevel")}
 	if int(route.max_level)>0 and world.level>int(route.max_level): return {"ok":false,"reason":"이 포털은 %d레벨까지 이용할 수 있습니다." % int(route.max_level) if portal else MAP_TELEPORT.arrival_refusal("native_")}
