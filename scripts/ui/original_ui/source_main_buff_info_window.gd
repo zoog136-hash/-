@@ -26,8 +26,8 @@ const TEXT_WRAP=preload("res://scripts/ui/original_ui/source_text_wrap.gd")
 const DETAIL_LIST="ItemInfo/ListView_SetBuff"
 const EquipmentCombat=preload("res://scripts/crafting/patch523_equipment_combat.gd")
 const Rows=preload("res://scripts/resources/current523_definition_rows.gd")
-## player.gd status timers -> the name the debuff list shows.
-const PLAYER_STATUS: Array=[["stun_remaining","스턴"],["silence_remaining","사일런스"],["hold_remaining","홀드"],["fear_remaining","공포"],["poison_remaining","중독"],["bleed_remaining","출혈"]]
+## The one list of the debuffs on the player, shared with the HUD strip.
+const Debuffs=preload("res://scripts/ui/player_debuffs523.gd")
 ## patch523_equipment_combat kinds, in list order -> the content text.
 const INVOKE_KINDS: Array=["attack_source_spell","attack_fixed_damage","attack_weapon_scale","defence_flat_reduction","defence_fixed_counter"]
 ## The empty notices (the authored text is the 버프 one for all three tabs).
@@ -89,9 +89,9 @@ func _root_member() -> String:
 func _root_position() -> Vector2:
 	return Vector2(191.3,-345.0)
 
-func open(parent: Node, selected: String="") -> Dictionary:
+func open(parent: Node, selected: String="", first_tab: String="buff") -> Dictionary:
 	if not world() is Object or not world().has_method("_combined_active_buffs"):return _fail("source_buff_window_runtime_unavailable")
-	tab="buff"
+	tab=first_tab if TABS.has(first_tab) else "buff"
 	_selected=selected
 	_detail_open=false
 	return open_window(parent)
@@ -100,7 +100,7 @@ func _buffs() -> Dictionary:
 	var owner: Object=world()
 	var buffs: Variant=owner.call("_combined_active_buffs") if owner!=null and owner.has_method("_combined_active_buffs") else {}
 	var result: Dictionary=(buffs as Dictionary).duplicate() if buffs is Dictionary else {}
-	for row: Dictionary in _source_effects(true):result[row.key]=row.effect
+	for row: Dictionary in Debuffs.monster_effects(world(),true):result[row.key]=row.effect
 	var receiver: Object=hud()
 	if receiver!=null and receiver.has_method("passive_buff_rows"):result.merge(receiver.call("passive_buff_rows"))
 	return result
@@ -112,34 +112,10 @@ func rows_of(kind: String) -> Dictionary:
 	if kind=="buff":return _buffs()
 	var result: Dictionary={}
 	if kind=="debuff":
-		var player: Object=world().get("player") if world()!=null else null
-		if is_instance_valid(player):
-			for status: Array in PLAYER_STATUS:
-				var left: float=float(player.get(str(status[0])) if player.get(str(status[0]))!=null else 0.0)
-				if left>0.0:result[str(status[1])]={"remaining":left,"desc":"","player_status":str(status[0])}
-		for row: Dictionary in _source_effects(false):result[row.key]=row.effect
+		for row: Dictionary in Debuffs.rows(world()):result[row.key]=row.effect
 	elif kind=="spell":
 		for row: Dictionary in _invokes():result[row.key]=row.effect
 	return result
-
-## Original BuffClass effects monsters put on the player (good or not).
-func _source_effects(good: bool) -> Array:
-	var owner: Object=world()
-	var service: Variant=owner.get("patch523_npc_spells") if owner!=null else null
-	if not service is Object or not (service as Object).get("player_buffs") is Dictionary:return []
-	var found: Array=[]
-	var buffs: Dictionary=(service as Object).get("player_buffs")
-	for id: Variant in buffs:
-		var buff: Variant=buffs[id]
-		if not buff is Dictionary:continue
-		var source: Dictionary=(service as Object).catalog.row("BuffClass",int(id))
-		if source.is_empty() or bool(source.get("IsGood",false))!=good or source.get("IsShownBuffIcon",true)==false or source.get("IsHide",false)==true:continue
-		var title: String=desc(int(source.get("DescID",0)))
-		if title.is_empty():title=str(source.get("Name",id))
-		var key: String=title
-		if found.any(func(r: Dictionary) -> bool: return r.key==key):key="%s #%d" % [title,int(id)]
-		found.append({"key":key,"effect":{"remaining":float((buff as Dictionary).get("remaining",0.0)),"desc":desc(int(source.get("EffectDescID",0))),"source_buff_class":source,"source_snapshot":"patch523","buff_id":int(id),"npc_values":buff.get("values",{})}})
-	return found
 
 ## The worn equipment's invokes the combat runtime rolls.
 func _invokes() -> Array:
@@ -174,9 +150,7 @@ func _invokes() -> Array:
 	return found
 
 static func desc(id: int) -> String:
-	if id<=0:return ""
-	var rows: Array[Dictionary]=Rows.related("DescData_Korean","ID",id)
-	return str(rows[-1].get("Description","")).replace("\r\n","\n") if not rows.is_empty() else ""
+	return Debuffs.desc(id)
 
 static func remaining_text(seconds: float) -> String:
 	var total: int=maxi(0,int(ceil(seconds)))

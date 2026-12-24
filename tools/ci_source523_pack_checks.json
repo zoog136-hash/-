@@ -947,6 +947,9 @@
   "inventory_registry_automatic_ui_test": {
    "timeout": 960,
    "reason": "Needs the original 523 tables and maps: the registered automatic deposit / sale rows on actual Main, the #137 scroll's 일반, 축복 and 저주 stacks as three items, and whole original 스케줄 return loops (hunting ground, town, warehouse, sale, re-entry). The test ends itself after 900 s."
+  },
+  "rules523_debuffview_main_test": {
+   "reason": "몬스터 디버프가 원본 ListView_DBuff에 아이콘·남은 초로 보이고, 이름이 한 번 뜨고, 다음 타격과 표시 능력치가 함께 바뀌고 돌아오며, 잠금·스턴 뒤 AUTO가 스스로 다시 사냥하는지 실제 Main에서 확인"
   }
  }
 }
