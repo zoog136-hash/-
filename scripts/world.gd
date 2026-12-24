@@ -3868,7 +3868,7 @@ func _attack(automatic_acquisition: bool = false) -> void:
 	stage = FRAME_HITCH.detail_next("attack.refusal", stage)
 	var native_ammo_bonus: int=-1
 	var shot_ammo: String = _current_ammo_name()
-	var native_ammo: Dictionary=load("res://scripts/loot/current523_native_stack.gd").call("consume_ammo",self,_current_ammo_name(),1,0,target,true)
+	var native_ammo: Dictionary=load("res://scripts/loot/current523_native_stack.gd").call("consume_ammo",self,shot_ammo,1,0,target,true)
 	if native_ammo.get("handled",false):
 		if not native_ammo.get("ok",false) or not native_ammo.get("saved",false) or native_ammo.get("consumed")!=1:
 			hud.show_message(str(native_ammo.get("reason","원본 탄약 발사 연결 대기")));auto_attack_timer=1.0;return
@@ -7527,6 +7527,8 @@ func _find_catalog_item_record_cash_install(item_name: String, source_id: String
 	if source_id != "":
 		var identified: Dictionary = _catalog_item_from_source_id(source_id)
 		return identified if str(identified.get("name", "")) == item_name else {}
+	# Nothing worn: no item is named "", and a miss walks every held item.
+	if item_name.is_empty(): return {}
 	# The built-in quest owner accepts only the explicit held-reward prefix
 	# below. A missing held reward invalidates its index for the NEXT call:
 	# don't immediately scan the same bag twice. Custom owners retain their
@@ -15112,15 +15114,20 @@ func _skill_required_ammo(skill: Dictionary) -> int:
 ## 추정: "화살이 없어도 사용 가능" = worn arrows are used first. `needed`: a skill
 ## that shoots more arrows than are left shoots only 무형 화살 and keeps those.
 func _shoots_invisible_arrow(needed: int = 1) -> bool:
-	return _elemental_weapon().has("arrow") and _arrows_at_hand(_worn_ammo_family()) < needed
+	return _elemental_weapon().has("arrow") and (int(inventory.get(equipped_ammo, 0)) < needed or _arrows_at_hand(_worn_ammo_family()) < needed)
 
 func _arrows_at_hand(family: String) -> int:
 	var ammo: String = _ammo_name_of(family)
 	return maxi(0, int(inventory.get(ammo, 0))) if equipped_ammo == ammo else 0
 
 func _weapon_ammo_family() -> String:
+	if _worn_arrows_gone(): return ""
 	var family: String = _worn_ammo_family()
 	return "" if _elemental_weapon().has("arrow") and _arrows_at_hand(family) == 0 else family
+
+## 무형 화살 with nothing left to wear: every shot asks, so no item is looked up.
+func _worn_arrows_gone() -> bool:
+	return _elemental_weapon().has("arrow") and int(inventory.get(equipped_ammo, 0)) <= 0
 
 func _worn_ammo_family() -> String:
 	if _current_weapon_type()=="건틀렛":
@@ -15144,7 +15151,7 @@ func _skill_arrow_ammo_name() -> String:
 	return current if NATIVE_FIELDS.field(load("res://scripts/loot/current523_native_stack.gd").call("ammo_record",self,current),"source_category_name") == "Arrow" else "화살"
 
 func _current_ammo_name() -> String:
-	return _ammo_name_of(_weapon_ammo_family())
+	return "" if _worn_arrows_gone() else _ammo_name_of(_weapon_ammo_family())
 
 func _ammo_name_of(family: String) -> String:
 	# No worn ammo: no item is named "", so the lookup below (a scan of every

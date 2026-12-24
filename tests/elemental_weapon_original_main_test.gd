@@ -51,6 +51,7 @@ func cases() -> void:
 	nothing_without()
 	arrows()
 	arrow_skills()
+	full_bag()
 	window_rows()
 	own_arrow_bow()
 	no_old_effect()
@@ -339,6 +340,31 @@ func few_arrows() -> void:
 	world.inventory["화살"] = 2
 	world.equipped_ammo = "화살"
 	check(not str(skills.material_plan({"id":"검증", "items":{"화살":3}}).reason).is_empty(), "not learned: two are too few")
+
+## Shooting 무형 화살 looks nothing up in the bag, however full it is.
+func full_bag() -> void:
+	arrange("활")
+	var held_items: Dictionary = world.item_instances
+	for worn: String in ["", "화살"]: # "화살" stays worn after the last one
+		world.equipped_ammo = worn
+		world.inventory.erase("화살")
+		var best: Array[int] = []
+		for size: int in [0, 4000]:
+			world.item_instances = held_items.duplicate()
+			for index: int in size: world.item_instances["검증%d" % index] = {"name":"검증 %d" % index, "record":{}}
+			var least: int = 1 << 40
+			for _round: int in 7:
+				var start: int = Time.get_ticks_usec()
+				for _index: int in 50:
+					world._current_ammo_name()
+					AMMO.selected(world, world._weapon_ammo_family())
+					world._shoots_invisible_arrow()
+					world._consume_weapon_ammo()
+				least = mini(least, Time.get_ticks_usec() - start)
+			best.append(least)
+		evidence["full bag '%s'" % worn] = best
+		check(world._shoots_invisible_arrow() and best[1] < best[0] * 5, "worn '%s': a full bag costs no more: %s us" % [worn, best])
+	world.item_instances = held_items
 
 ## The last arrows hit, and fly, as themselves.
 func last_arrows() -> void:
