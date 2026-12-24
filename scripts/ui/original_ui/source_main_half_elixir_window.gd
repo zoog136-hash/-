@@ -222,7 +222,8 @@ func _effect_text(id: String, count: int) -> String:
 ## Writes only what a press changed: the row, the counters, the buttons.
 func _update_values(ids: Array) -> bool:
 	if not is_open() or _rows.is_empty():return false
-	if not _apply_changed_bindings(_scene,_out,_shown,_spec()):return false
+	var before: Dictionary=_shown
+	if not _apply_changed_bindings(_scene,_out,before,_spec()):return false
 	for id: String in ids:
 		if _rows.has(id) and not _update_row(_rows[id],_row_spec(id)):return false
 	_update_take()

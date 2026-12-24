@@ -29,6 +29,7 @@ var _current: Dictionary={}
 var _projected: Dictionary={}
 var _shown: Dictionary={}
 var _rows: Dictionary={}
+var _tab_row: Dictionary={}
 ## The 엘릭서 being used: {uid, receipt, remaining}; empty while unspent points
 ## are distributed.
 var _elixir: Dictionary={}
@@ -126,6 +127,7 @@ func _fill(root: Node2D, out: Dictionary) -> Dictionary:
 	var values: Dictionary=_values()
 	var tabs: Dictionary=_page_tabs(root,out,false,int(values.points)>0)
 	if not tabs.get("ok",false):return tabs
+	_tab_row={"scene":tabs.scenes[0],"out":tabs.outs[0]}
 	_rows={}
 	var has_max: bool=_pack.manifest.files.get(ROW,{}).get("sha256","")==MAX_ROW_SHA
 	for pair: Array in [["ListView_StatInfo_Left",LEFT],["ListView_StatInfo_Right",RIGHT]]:
@@ -218,9 +220,12 @@ func _update_values() -> bool:
 	if values.is_empty():return false
 	_prepare_info()
 	var has_max: bool=_pack.manifest.files.get(ROW,{}).get("sha256","")==MAX_ROW_SHA
-	if not _apply_changed_bindings(_scene,_out,_shown,_spec()):return false
+	var before: Dictionary=_shown
+	if not _apply_changed_bindings(_scene,_out,before,_spec()):return false
 	for stat: String in _rows:
 		if not _update_row(_rows[stat],_row_spec(stat,values,has_max)):return false
+	var mark: Dictionary=_locate(_tab_row.scene,_tab_row.out,"Panel/Icon_New")
+	if mark.get("ok",false):mark.player.set_bound_visible(mark.offset,int(values.points)>0)
 	_update_info()
 	_update_take()
 	return true

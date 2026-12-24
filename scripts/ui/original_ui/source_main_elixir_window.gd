@@ -11,6 +11,7 @@ extends "res://scripts/ui/original_ui/source_main_window_kit.gd"
 const ExtendedPack=preload("res://scripts/ui/original_ui/source_extended_scene_pack.gd")
 const RecipePage=preload("res://scripts/ui/original_ui/source_main_elixir_recipe_page.gd")
 const SourceImages=preload("res://scripts/ui/source523_image_assets.gd")
+const RadialFill=preload("res://scripts/ui/original_ui/source_radial_fill.gd")
 const HalfView=preload("res://scripts/growth/half_elixir_view.gd")
 const ROOT="UI/Elixir/Elixir_All.csb"
 const TAB="UI/Elixir/Elixir_List_Button.csb"
@@ -264,6 +265,13 @@ func _fill_achieved(root: Node2D, out: Dictionary) -> Dictionary:
 			"Panel_Text/Text_Value_1":{"role":"source_text","text":str(row[2]) if _panel=="most" else "%d / %d" % [row[1],row[2]]}}})
 	var share: Dictionary=_locate(root,out,ACHIEVED+"Panel_Condition/Nd_Elixir_Complete/Text_Num")
 	if share.get("ok",false):share.player.set_bound_text(share.offset,"%d%%" % (100*into/maxi(1,most)))
+	var ring: Dictionary=_locate(root,out,ACHIEVED+"Panel_Condition/Nd_Elixir_Complete/Graph_Complete")
+	var graph: Variant=ring.player.source_nodes.get(ring.offset) if ring.get("ok",false) else null
+	if graph is Node and graph.has_meta("source_sprite"):
+		var sprite: Sprite2D=graph.get_meta("source_sprite")
+		RadialFill.apply(sprite,float(into)/float(maxi(1,most)))
+		var rgba: Array=graph.get_meta("source_rgba",[255,255,255,255])
+		sprite.self_modulate=Color8(int(rgba[0]),int(rgba[1]),int(rgba[2]),int(rgba[3]))
 	return _fill_list(root,out,ACHIEVED+"ListView_Stat",rows)
 
 ## --- 엘릭서 복용 ------------------------------------------------------------
@@ -375,6 +383,9 @@ func _open_recipe(selected: String) -> Dictionary:
 	_recipe=page
 	_recipe_shown(true)
 	return {"ok":true,"recipe_id":page.selected()}
+
+func crafts_in_place() -> bool:
+	return _recipe!=null and _recipe.is_open()
 
 func _leave_recipe() -> Dictionary:
 	if _recipe!=null:_recipe.close()

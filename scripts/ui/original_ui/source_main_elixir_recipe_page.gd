@@ -49,9 +49,13 @@ func _build_stage() -> Dictionary:
 	var result: Dictionary=super._build_stage()
 	if result.get("ok",false):
 		_scene.z_index=0
+		_show_probability()
 		var item: Dictionary=_locate(_scene,_out,ITEM+"Nd_RecipeItem")
 		if item.get("ok",false):item.player.play("Fx_Loop",true)
 	return result
+
+func _show_probability() -> void:
+	_scene.set_bound_visible(int(_out["/Btn_Probability"].offset),_recipe().has("outcomes"))
 
 func _recipe() -> Dictionary:
 	return Craft.recipe_of(world(),_selected)
@@ -67,7 +71,8 @@ func _spec() -> Dictionary:
 	var ready: bool=quote.get("ok",false)
 	var most: int=_most()
 	var spec: Dictionary={G+"Nd_ElixirRecipeCount":{"visible":false},
-		"Btn_Probability":{"visible":chance,"activate":Callable(self,"_probability")},
+		# The slots own a Btn_Probability as well: _show_probability picks the page's.
+		"Btn_Probability":{"visible":false,"activate":Callable(self,"_probability")},
 		ITEM+"Nd_RecipeItem/Nd_Info/Label_Percent":{"role":"source_text","text":"?%" if chance else "100%"},
 		ITEM+"Nd_Notice":{"visible":chance},
 		ITEM+"Nd_Amount/Label_Amount":{"role":"source_text","text":str(_count)},
@@ -98,7 +103,9 @@ func _spec() -> Dictionary:
 func _materials(quote: Dictionary) -> Array:
 	var rows: Array=[]
 	for status: Dictionary in Craft.material_status(world(),_selected,_count,quote):
-		rows.append({"id":int(str(status.get("source_id","0"))),"name":str(status.item).get_slice(" · 원본#",0),"held":int(status.available),"need":int(status.required)})
+		# A good quote names only the amount it takes; the page shows all held.
+		var held: int=maxi(int(status.available),int(world().inventory.get(status.item,0)))
+		rows.append({"id":int(str(status.get("source_id","0"))),"name":str(status.item).get_slice(" · 원본#",0),"held":held,"need":int(status.required)})
 	return rows
 
 func _title(id: String) -> String:
@@ -133,6 +140,7 @@ func refresh() -> Dictionary:
 	if not is_open():return {"ok":true,"handled":false}
 	var before: Dictionary=_shown
 	if not _apply_changed_bindings(_scene,_out,before,_spec()):return _stage()
+	_show_probability()
 	for index: int in _tabs.size():
 		var spec: Dictionary=_tab_spec(_ids[index])
 		_apply_changed_bindings(_tabs[index].scene,_tabs[index].out,_tabs[index].spec,spec)
@@ -149,7 +157,7 @@ func _select(id: String) -> Dictionary:
 	return result
 
 func _add(delta: int) -> Dictionary:
-	return _set_count(1+delta if _count==1 and delta>=10 else _count+delta)
+	return _set_count(_count+delta)
 
 func _set_count(value: int) -> Dictionary:
 	value=clampi(value,1,_most())

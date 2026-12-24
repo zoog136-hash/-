@@ -1894,6 +1894,14 @@ func modal_owns_pointer() -> bool:
 func refresh_feature_window(key: String) -> Dictionary:
 	return _feature_windows[key].refresh() if feature_window_is_open(key) else {"ok":true,"handled":false}
 
+## True while a feature window shows its own craft page: the finished craft
+## stays there instead of opening the 제작 window.
+func crafts_in_place() -> bool:
+	for name: String in _feature_windows:
+		var window: RefCounted=_feature_windows[name]
+		if window.is_open() and window.has_method("crafts_in_place") and window.crafts_in_place():return true
+	return false
+
 func close_feature_windows(except: String="") -> void:
 	for name: String in _feature_windows:
 		if name!=except and _feature_windows[name].is_open():
