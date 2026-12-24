@@ -872,7 +872,15 @@ func source_approx_passive(id: String, job: String, given_profile: Dictionary = 
 		for required: String in sub.requires:
 			if required not in requires: requires.append(required)
 		for key: String in sub.ignored: ignored[key] = int(ignored.get(key,0)) + int(sub.ignored[key])
-	if rows.is_empty() and invokes.is_empty() and transforms.is_empty(): return {"reason":"받는 곳이 있는 수치 없음(" + ", ".join(PackedStringArray(ignored.keys())) + ")"}
+	var steps: Dictionary = {}
+	if direct.has("steps") and id == owner_id:
+		# Its values follow the number of other auras learned (컨트롤 오라).
+		steps = {"chain":direct.steps.chain, "others":direct.steps.others, "rows":[]}
+		for spell: Variant in direct.steps.spells:
+			var step: Dictionary = source_approx_passive("", job, _source_profile(int(spell)).get("profile",{}), 1, owner_id)
+			if step.has("reason"): return step
+			steps.rows.append(step.rows)
+	if rows.is_empty() and invokes.is_empty() and transforms.is_empty() and steps.is_empty(): return {"reason":"받는 곳이 있는 수치 없음(" + ", ".join(PackedStringArray(ignored.keys())) + ")"}
 	if child_depth > 0:
 		return {"spell_id":int(row.ID),"rows":rows,"invokes":invokes,"transforms":transforms,"weapons":weapons,"requires":requires,"group":group,"minimum_level":0,"ignored":ignored}
 	var minimum := -1
@@ -888,6 +896,7 @@ func source_approx_passive(id: String, job: String, given_profile: Dictionary = 
 	for weapon: int in weapons:
 		if weapon not in unique_weapons: unique_weapons.append(weapon)
 	var result: Dictionary = {"spell_id":int(row.ID),"rows":rows,"invokes":invokes,"transforms":transforms,"weapons":unique_weapons,"requires":requires,"group":group,"minimum_level":minimum,"ignored":ignored,"required_card":required_card}
+	if not steps.is_empty(): result["steps"] = steps
 	if direct.has("upgrade") and id == owner_id:
 		# Another learned skill's child spell replaces these rows: the same
 		# non-overlap BuffGroup with a higher priority (어스 실드 with 피닉스).
@@ -911,9 +920,23 @@ static func approx_level_rows(entries: Array, level: int, weapon: int, spell_wea
 	for key: String in best: result.append_array(best[key].rows)
 	return result
 
+## The step an aura-counting passive has: the 글로잉 오라 stages learned in order
+## from the first (one learned without its lower stages does not count) and the
+## other auras, by its own description.
+static func aura_steps(steps: Dictionary, learned: Dictionary) -> int:
+	var count: int = 0
+	for id: String in steps.chain:
+		if int(learned.get(id,0)) <= 0: break
+		count += 1
+	for id: String in steps.others: count += int(int(learned.get(id,0)) > 0)
+	return mini(count, steps.rows.size())
+
 ## The rows whose own prerequisites are learned, with an upgrade's rows in the
 ## place of the same bonus types. Most passives have neither.
 static func approx_owned_rows(spec: Dictionary, learned: Dictionary) -> Array:
+	if spec.has("steps"):
+		var count: int = aura_steps(spec.steps, learned)
+		return spec.steps.rows[count - 1] if count > 0 else []
 	var rows: Array = approx_owned_entries(spec.get("rows",[]), learned)
 	var upgrade: Dictionary = spec.get("upgrade",{})
 	if upgrade.is_empty() or int(learned.get(upgrade.skill,0)) <= 0: return rows
@@ -971,6 +994,8 @@ func _open_approx_passive(record: Dictionary, spec: Dictionary) -> void:
 	var parts := PackedStringArray()
 	for entry: Dictionary in approx_level_rows(spec.rows, 999, -2, []):
 		parts.append("%s %s" % [str(entry.type), str(snappedf(float(entry.value),0.01))])
+	for index: int in spec.get("steps",{}).get("rows",[]).size():
+		parts.append("%d단계 %s" % [index + 1, ", ".join(PackedStringArray(spec.steps.rows[index].map(func(entry: Dictionary) -> String: return "%s %s" % [str(entry.type), str(snappedf(float(entry.value),0.01))])))])
 	for invoke: Dictionary in spec.invokes:
 		parts.append("%s 발동 %.1f%%%s" % [str(invoke.option_type), float(invoke.chance)*100.0, (" ×%.2f" % float(invoke.multiplier)) if invoke.has("multiplier") else ""])
 	var summary := "패시브 · 원본 523 수치 + TWILIGHT 근사 해석 · " + " · ".join(parts)
@@ -2457,6 +2482,11 @@ func apply_to(record: Dictionary, job: String, upgraded: bool) -> Dictionary:
 			_apply_original_ignore_flags(record, str(record.get("mode", "")), int(row.ID))
 			_apply_cast_rules(record, int(row.ID))
 			return record
+	if str(record.get("mode","")) == "toggle_proc" and int(row.SpellTypeID) == 3:
+		# An original passive with an ON/OFF spell (체인 라이트닝): switching it is
+		# free, and original_procs523 runs its attack options.
+		record.source523.applied = ["native_toggle"]
+		return record
 	if not progression.is_empty() and str(record.activation)=="passive":
 		var class_id:=int(bindings.class_ids.get(job,-1))
 		if not profile.learn_limits.any(func(limit: Dictionary) -> bool:return int(limit.ClassID)==class_id and not bool(limit.IsTutorialSpell)):

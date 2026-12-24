@@ -43,6 +43,18 @@ func died(map_id: String, region: Dictionary) -> void:
 	var state: Dictionary = state_for(map_id, region)
 	state.merge({"phase":"cooldown","hp":-1,"position":[],"home":[],
 		"ready_at":Time.get_unix_time_from_system()+maxf(1.0,float(region.get("respawn_time",86400)))},true)
+	state.erase("form")
+
+## The boss was beaten in a form that changes into `form`
+## (npc_second_form523): the same life goes on as that class, full HP, there.
+func changed(map_id: String, region: Dictionary, form: int, monster: TwilightMonster) -> void:
+	var state: Dictionary = state_for(map_id, region)
+	state.merge({"phase":"alive","form":form,"hp":-1,"position":[monster.global_position.x,monster.global_position.y],
+		"home":[monster.home_position.x,monster.home_position.y]},true)
+
+func form_of(map_id: String, region: Dictionary) -> int:
+	var state: Dictionary = states.get(key(map_id, region), {})
+	return int(state.get("form", 0)) if str(state.get("phase", "")) == "alive" else 0
 
 func export_state() -> Dictionary:
 	return {"version":2,"game_seconds":game_seconds,"bosses":states.duplicate(true)}
@@ -72,3 +84,4 @@ func import_state(value: Variant) -> void:
 			"layout_revision":int(state.get("layout_revision",0)),
 			"hp":maxi(-1,int(state.get("hp",-1))),"position":position if position is Array and position.size()==2 else [],
 			"home":home if home is Array and home.size()==2 else []}
+		if phase == "alive" and int(state.get("form", 0)) > 0: states[str(id)]["form"] = int(state.form)

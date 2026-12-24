@@ -8,6 +8,7 @@ const BINDINGS = preload("res://scripts/monsters/base508_monster_bindings.gd")
 const PACK = preload("res://scripts/monsters/base508_monster_pack_cache.gd")
 const BOSS_COMBAT = preload("res://scripts/monsters/base508_boss_combat.gd")
 const HOST_ACTIONS = preload("res://scripts/monsters/base508_boss_host_adoptions.gd")
+const FORMS = preload("res://scripts/monsters/npc_second_form523.gd")
 const SERVER_PROFILE = preload("res://scripts/loot/current523_server_profile.gd")
 static var _data: Dictionary = {}
 static var _by_npc: Dictionary = {}
@@ -29,9 +30,40 @@ static func data() -> Dictionary:
 static func _allowed_sets(view_id: int) -> Array:
 	var set_id: Variant=SOURCE.row("NpcSpawnPackNpcClassView",view_id).get("ServerLimitSetID",0)
 	if not SERVER_PROFILE._integer(set_id) or int(set_id)==0:return [0]
+	if int(set_id) in preload("res://scripts/monsters/spawn_server_sets523.gd").OPENED:return [0,int(set_id)]
 	var local: Dictionary=SERVER_PROFILE.MAP_CONTEXT.OFFLINE_PROFILE
 	var rows: Array=SOURCE.related("ServerLimit","ServerLimitSetID",int(set_id))
 	return [0,int(set_id)] if SERVER_PROFILE.rows_allow(rows,str(local.ServiceRegionCode),int(local.WorldNo)) else [0]
+
+## The record of a later form (npc_second_form523) of the spawned class: the
+## same spawn, place and level, with the original rows of its own NpcClass.
+static func _later_form_record(npc_id: int,view_id: int,link_id: int,host: Dictionary,sets: Array) -> Dictionary:
+	var first: int=int(SOURCE.row("NpcSpawnPackNpcClassView",view_id).get("NpcClassID",0))
+	if first==npc_id or not FORMS.follows(first,npc_id):return {}
+	var result: Dictionary=CONTEXT.record(first,view_id,link_id,host,sets)
+	var joined: Dictionary=later_form_context(first,npc_id,view_id,link_id,sets)
+	if result.is_empty() or not joined.get("ok",false):return {}
+	result=CONTEXT.BASE.npc_record(npc_id,result)
+	result.erase("source_m_previous_application")
+	result["source_m_original"]=joined.npc
+	result["sourceId"]="lineagem_base508:npc:%d:spawn:%d:territory:%d"%[npc_id,view_id,link_id]
+	result["source_m_sprite_id"]=int(joined.npc.Sprite)
+	result["source_m_context"]=joined
+	result["source_m_first_form"]=first
+	return result
+
+## CONTEXT.context() of the spawned class with the later form's own rows.
+static func later_form_context(first: int,npc_id: int,view_id: int,link_id: int,sets: Array) -> Dictionary:
+	if not FORMS.follows(first,npc_id):return {}
+	var joined: Dictionary=CONTEXT.context(first,view_id,link_id,sets)
+	var npc: Dictionary=CONTEXT.BASE.npc(npc_id)
+	if not joined.get("ok",false) or npc.is_empty():return {}
+	joined["npc"]=CONTEXT.shared_copy("npc:%d"%npc_id,npc)
+	joined["category"]=SOURCE.row("NpcCategory",int(npc.Category)).duplicate(true)
+	joined["native_attacks"]=SOURCE.related("NpcAttack","NpcClassID",npc_id).duplicate(true)
+	joined["native_attributes"]=SOURCE.related("NpcAttribute","NpcClassID",npc_id).duplicate(true)
+	joined["sprite"]={}
+	return joined
 
 static func _current_record(source_key: String,host: Dictionary) -> Dictionary:
 	return _current_lookup(source_key,host).record
@@ -59,6 +91,7 @@ static func _current_lookup(source_key: String,host: Dictionary) -> Dictionary:
 	if category.get("IsAttackable")!=true or category.get("Name")=="Citizen":return _empty("not_attackable",true)
 	var sets: Array=_allowed_sets(int(ids.view_id))
 	var result: Dictionary=CONTEXT.record(int(ids.npc_id),int(ids.view_id),int(ids.link_id),host,sets)
+	if result.is_empty():result=_later_form_record(int(ids.npc_id),int(ids.view_id),int(ids.link_id),host,sets)
 	if result.is_empty():
 		# The context's own reason for the empty record (read only on this
 		# path; base508_monster_context stays unchanged, a sealed producer input).
@@ -69,6 +102,10 @@ static func _current_lookup(source_key: String,host: Dictionary) -> Dictionary:
 	result["source_m_asset_manifest_path"]=""
 	result["source_m_host_placement"]="Existing explicit host region; current original source tuple"
 	result["source_m_current523_final"]=true
+	# A boss is one by its original rows (boss list, [필드보스 label), never by
+	# its shown name: loot_drop.gd NAMED_BOSSES made the ordinary 흑장로 (358)
+	# of 용의 계곡 a boss.
+	if not load("res://scripts/maps/current523_source_spawns.gd").spawn_boss(raw,{}):result["is_boss"]=false
 	return {"record":result,"reason":"","confirmed":false}
 
 static func _empty(reason: String,confirmed: bool) -> Dictionary:

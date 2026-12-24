@@ -530,7 +530,14 @@ func _input(event: InputEvent) -> void:
 			if scene!=bag:_collect_native_buttons(scene,candidates)
 	elif _native_button_candidates_needed(event):
 		_collect_native_buttons(_coordinates,candidates)
+	var tip: Variant=_item_tooltip.get("_scene") if item_tooltip_is_open() and _item_tooltip.member==_item_tooltip.MEMBER else null
+	var tip_inside: bool=tip!=null and _item_tooltip.blocks_point(point)
 	var routed: Dictionary=_native_buttons.route(event,point,candidates)
+	# A routed button's touch ends here, so the popup's own outside-tap closer
+	# never sees it: a quest tab left the reward popup over the new page. The
+	# button acts first; a popup it closed or replaced itself is left alone.
+	# (The bag's own detail, ToolTip_HudType_Right, follows the bag's rules.)
+	if routed.get("activated",false) and tip!=null and not tip_inside and _item_tooltip.get("_scene")==tip:close_item_tooltip()
 	var page_input: bool=not routed.get("handled",false) and character_is_open() and not npc_dialogue_is_open() and _character_view.route_nickname_page(event)
 	if routed.get("handled",false) or page_input or character_inside or npc_dialogue_is_open():get_viewport().set_input_as_handled()
 
@@ -566,8 +573,29 @@ func _chrome_cover_at(hud: Node, point: Vector2) -> bool:
 	for property: String in ["detail_window","companion_window","workspace"]:
 		var overlay: Variant=hud.get(property)
 		if overlay is Control and SourceButton._control_contains(overlay,point):return true
+	return window_covers_point(point)
+
+## True when an open original window lies over `point`: a pressed control or
+## panel of it, or the full-screen background of a window that hides the field.
+func window_covers_point(point: Vector2) -> bool:
+	if not is_instance_valid(_coordinates):return false
 	for scene: Node in _coordinates.get_children():
-		if scene is CanvasItem and scene.z_as_relative and scene.z_index>=CHROME_Z_LIMIT and _window_covers_point(scene,point):return true
+		if scene is CanvasItem and scene.z_as_relative and scene.z_index>=CHROME_Z_LIMIT and (_window_covers_point(scene,point) or _window_fills_screen_at(scene,point)):return true
+	return false
+
+## Full-screen original windows (상점, 변신, 문양, 거래소 ...) draw one picture
+## over the whole design screen (Img_bg1, 1600x675). Their scenes declare no
+## touch area there, so the empty parts let a press reach the hidden HUD.
+func _window_fills_screen_at(node: Node, point: Vector2) -> bool:
+	if node.is_queued_for_deletion() or node is Viewport or (node is CanvasItem and not node.is_visible_in_tree()):return false
+	if node.has_meta("source_image"):
+		var picture: Variant=node.get_meta("source_image")
+		if is_instance_valid(picture) and picture is Control and picture.is_visible_in_tree():
+			var shown: Rect2=picture.get_global_transform_with_canvas()*Rect2(Vector2.ZERO,picture.size)
+			var screen: Vector2=(_coordinates.get_global_transform_with_canvas()*Rect2(Vector2.ZERO,_design_size)).size
+			if shown.size.x>=screen.x-1.0 and shown.size.y>=screen.y-1.0 and shown.has_point(point):return true
+	for child: Node in node.get_children():
+		if _window_fills_screen_at(child,point):return true
 	return false
 
 static func _window_covers_point(node: Node, point: Vector2) -> bool:
@@ -1256,7 +1284,7 @@ func inventory_covered_at(viewport_point: Vector2) -> bool:
 			continue
 		if not scene is CanvasItem or scene==tip:continue
 		var z: int=(scene as CanvasItem).z_index
-		if z>=CHROME_Z_LIMIT and (z>bag_z or (z==bag_z and after)) and _window_covers_point(scene,viewport_point):return true
+		if z>=CHROME_Z_LIMIT and (z>bag_z or (z==bag_z and after)) and (_window_covers_point(scene,viewport_point) or _window_fills_screen_at(scene,viewport_point)):return true
 	return false
 
 ## True while no other original window lies above the open bag.
@@ -1810,14 +1838,17 @@ func feature_window_available(key: String) -> bool:
 func feature_window(key: String) -> RefCounted:
 	return _feature_windows.get(key)
 
-## The windows that open the 합성 확률 popup over themselves.
+## The windows that open the 합성 확률 popup over themselves; the 던전 window's
+## 오림 hero popup is modal the same way.
 const PROBABILITY_OWNERS: Array[String]=["skill_cards","card_fusion"]
 
 func _probability_owner() -> RefCounted:
 	for key: String in PROBABILITY_OWNERS:
 		var window: Variant=_feature_windows.get(key)
 		if window!=null and window.has_method("probability_scene") and window.probability_scene()!=null:return window
-	return null
+	if _dungeon_window!=null and _dungeon_window.probability_scene()!=null:return _dungeon_window
+	# 오림의 흔적's card choice opens its 확률 and 시너지 popups the same way.
+	return _orim_skill_window if _orim_skill_window!=null and _orim_skill_window.probability_scene()!=null else null
 
 ## That popup's scene, null while it is closed.
 func _probability_scene() -> Node2D:

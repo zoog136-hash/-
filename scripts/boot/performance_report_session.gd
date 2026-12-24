@@ -19,6 +19,7 @@ const MAX_REPORT_BYTES: int = 65536
 const MEMORY := ["vmrss_kb", "vmhwm_kb", "static_kb", "static_max_kb", "available_kb", "memavailable_kb", "tex_kb", "vmswap_kb", "majflt"]
 const METRICS := ["fps", "frame_ms", "render_ms", "draw_calls", "max_fps", "nodes", "resources", "objects", "tables", "actors",
 	"sp2_parsed_mb", "sp2_parsed_n", "sp2_texture_mb", "sp2_texture_n", "cook_mb", "uipage_mb",
+	"cook_read", "cook_ahead", "cook_ahead_late", "cook_ahead_unseen", "cook_ahead_again", "cook_ahead_stopped",
 	"inv_builds", "inv_tex_kb", "inv_tex_kb_max", "inv_nodes", "inv_nodes_max", "inv_uipage_kb", "inv_uipage_kb_max",
 	"field_chunks", "r_raw_chunks", "r_frame_atlases", "r_frame_commands", "r_static_tails", "r_chunk_rects", "r_blocks"]
 ## The heartbeat's busiest sections ("name:ms_per_s") and details
@@ -604,6 +605,10 @@ static func _previous(value: Variant) -> Dictionary:
 		for line: Variant in (value.errors as Array).slice(-PREVIOUS_EXIT.ERROR_LINES):
 			errors.append(PREVIOUS_EXIT.ascii(line, PREVIOUS_EXIT.ERROR_CHARS))
 	out["errors"] = errors
+	# Which run those lines are from (error_logger.gd).
+	var run: Variant = value.get("errors_run")
+	if run is Dictionary and not run.is_empty():
+		out["errors_run"] = _build(run).merged(_numbers(run, ["started_unix_utc", "lines"]))
 	out["previous_unfinished"] = _label(value.get("previous_unfinished"))
 	return out
 

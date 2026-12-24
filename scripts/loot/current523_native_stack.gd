@@ -1873,6 +1873,53 @@ static func override_error(world: Node,overrides: Dictionary) -> String:
 		return _retained_debit_error(world,overrides,_retained_charge[1],_retained_charge[2])
 	return _full_override_error(world,overrides)
 
+## What the full proof (state_error) reads of a physical table: an entry with a
+## native receipt and the selected quest ammunition whole, any other entry
+## (equipment) only as an ID that is taken by something without a receipt.
+static func _proof_inputs(entries: Variant,state: Variant) -> Variant:
+	if not entries is Dictionary:return entries
+	var selected: Variant=state.get(AMMO_EQUIPPED) if state is Dictionary else null
+	var quest_uid: Variant=selected.get("physical_id") if selected is Dictionary and selected.has("ownership_kind") else null
+	var read: Dictionary={}
+	for uid: Variant in entries:
+		var entry: Variant=entries[uid]
+		read[uid]=entry if not entry is Dictionary or entry.has(RECEIPT) or (quest_uid is String and uid==quest_uid) else null
+	return read
+
+static func _warehouse_proof_inputs(warehouse: Variant,state: Variant) -> Variant:
+	if not warehouse is Dictionary:return warehouse
+	var read: Dictionary=warehouse.duplicate(false)
+	if read.has("instances"):read["instances"]=_proof_inputs(read["instances"],state)
+	return read
+
+## A detached copy of those inputs right after the full proof accepted them, to
+## recognise the same content later with ==. Hashing (or deep-copying) every
+## record of the bag for that cost 5-8 ms (PC, 250-300 entries) on each staged
+## transaction: a pickup, a potion, a purchase. The proof has just compared or
+## stored its own copy of each receipted entry: that copy is used here.
+static func _proven_copy(read: Variant) -> Variant:
+	if not read is Dictionary:return read.duplicate(true) if read is Array else read
+	var kept: Dictionary={}
+	for uid: Variant in read:
+		var entry: Variant=read[uid]
+		var cached: Variant=_proof_cache.get(uid) if entry is Dictionary and entry.has(RECEIPT) else null
+		kept[uid]=cached[0] if cached is Array else entry.duplicate(true) if entry is Dictionary or entry is Array else entry
+	return kept
+
+static func _proven_warehouse(read: Variant) -> Variant:
+	if not read is Dictionary:return read.duplicate(true) if read is Array else read
+	var kept: Dictionary={}
+	for key: Variant in read:
+		var value: Variant=read[key]
+		kept[key]=_proven_copy(value) if key is String and key=="instances" else value.duplicate(true) if value is Dictionary or value is Array else value
+	return kept
+
+## The rows of a floor list state_error can read anything from: those with a
+## physical item (a dropped monster item has none), and any malformed row.
+static func _floor_owned_rows(floor: Variant) -> Variant:
+	if not floor is Array:return floor
+	return floor.filter(func(row: Variant) -> bool:return not row is Dictionary or row.has("physical_item"))
+
 static func _full_override_error(world: Node,overrides: Dictionary) -> String:
 	var stages_consumables: bool=overrides.has("consumable_state")
 	var stages_ownership: bool=(stages_consumables or overrides.has("inventory") or overrides.has("item_instances")
@@ -1898,9 +1945,14 @@ static func _full_override_error(world: Node,overrides: Dictionary) -> String:
 	# inputs are still compared exactly, and every REVISION_FULL_EVERY-th such
 	# check proves everything again, bounding any edit a mark missed.
 	var tracked: bool=not stages_ownership and "ownership_revision" in world
+	# state_error reads only the floor rows that hold a physical item.
+	var floor_owned: Variant=_floor_owned_rows(floor)
+	var instances_read: Variant=_proof_inputs(instances,state) if not tracked else null
+	var warehouse_read: Variant=_warehouse_proof_inputs(warehouse,state)
+	var dormant_read: Variant=_proof_inputs(dormant,state)
 	var unchanged: bool=false
 	if tracked:
-		var rest: Array=inputs.slice(2)
+		var rest: Array=[state,warehouse_read,floor_owned,dormant_read,inputs[6]]
 		unchanged=_last_valid_owner.size()==5 and _last_valid_owner[0]==world.get_instance_id() and int(_last_valid_owner[1])==int(world.ownership_revision) \
 			and is_same(_last_valid_owner[2],inventory) and is_same(_last_valid_owner[3],instances) and _revision_checks<REVISION_FULL_EVERY and _last_valid_owner[4]==rest
 		if unchanged: _revision_checks+=1
@@ -1908,7 +1960,7 @@ static func _full_override_error(world: Node,overrides: Dictionary) -> String:
 			ownership_proofs+=1
 			var tracked_issue: String=state_error(inventory,instances,state,warehouse,floor,dormant)
 			if not tracked_issue.is_empty():_last_valid_owner=[];_last_valid_inputs=[];return tracked_issue
-			_last_valid_owner=[world.get_instance_id(),int(world.ownership_revision),inventory,instances,rest.duplicate(true)]
+			_last_valid_owner=[world.get_instance_id(),int(world.ownership_revision),inventory,instances,[state.duplicate(true),_proven_warehouse(warehouse_read),SNAPSHOT.copy_sharing_locked(floor_owned),_proven_copy(dormant_read),inputs[6].duplicate(true)]]
 			_revision_checks=0
 			_last_valid_inputs=[]
 	else:
@@ -1916,24 +1968,25 @@ static func _full_override_error(world: Node,overrides: Dictionary) -> String:
 		if stages_ownership and _last_staged_proof.size()==8 and _last_staged_proof[0]==world.get_instance_id() \
 				and ("ownership_revision" not in world or int(_last_staged_proof[1])==int(world.ownership_revision)) \
 				and is_same(_last_staged_proof[2][0],inventory) and is_same(_last_staged_proof[3][0],instances) and is_same(_last_staged_proof[4][0],state) \
-				and int(_last_staged_proof[2][1])==inventory.hash() and int(_last_staged_proof[3][1])==instances.hash() and int(_last_staged_proof[4][1])==state.hash() \
-				and _last_staged_proof[5]==warehouse and _last_staged_proof[6]==floor and _last_staged_proof[7]==dormant:
+				and int(_last_staged_proof[2][1])==inventory.hash() and int(_last_staged_proof[4][1])==state.hash() \
+				and _last_staged_proof[3][1]==instances_read and _last_staged_proof[5]==warehouse_read and _last_staged_proof[6]==floor_owned and _last_staged_proof[7]==dormant_read:
 			unchanged=true
 	if not tracked and not unchanged:
 		ownership_proofs+=1
 		var issue: String=state_error(inventory,instances,state,warehouse,floor,dormant)
 		if not issue.is_empty():_last_valid_inputs=[];_last_staged_proof=[];return issue
 		_last_valid_inputs=[] if stages_ownership else inputs.duplicate(true)
-		# Identity plus a content hash: a caller that edits its staged payload in
-		# place after the proof is proven again.
+		# Identity plus content: a caller that edits its staged payload in place
+		# after the proof is proven again. The physical table is kept entry by
+		# entry (_proven_copy), not as a hash of every record of the bag.
 		_last_staged_proof=[world.get_instance_id(),int(world.get("ownership_revision")) if "ownership_revision" in world else 0,
-			[inventory,inventory.hash()],[instances,instances.hash()],[state,state.hash()],
-			warehouse.duplicate(true) if warehouse is Dictionary or warehouse is Array else warehouse,floor.duplicate(true) if floor is Dictionary or floor is Array else floor,dormant.duplicate(true)] if stages_ownership else []
+			[inventory,inventory.hash()],[instances,_proven_copy(instances_read)],[state,state.hash()],
+			_proven_warehouse(warehouse_read),SNAPSHOT.copy_sharing_locked(floor_owned),_proven_copy(dormant_read)] if stages_ownership else []
 	var ledger: Dictionary=state.get(USES,{})
 	# Without a staged owner the live bag was already checked by the proof above.
 	# The second pass exists to check before/after transitions of staged saves.
 	if stages_ownership:
-		var token_owner: bool=_authorized_once(auth,overrides) and _candidate_kind in ["enhancement_token","enhancement_token_partition"]
+		var token_owner: bool=_candidate_kind in ["enhancement_token","enhancement_token_partition"] and _authorized_once(auth,overrides)
 		for uid: String in instances:
 			var entry: Variant=instances[uid]
 			if entry is Dictionary and entry.has(TOKEN_RANK) and entry.get(TOKEN_RANK)!=world.item_instances.get(uid,{}).get(TOKEN_RANK) and not token_owner:return "비착용 강화 랭크 승인 필요"
@@ -3495,7 +3548,7 @@ static func learn_skill_book(world: Node,uid: String,owned: Dictionary,record: D
 		if adapter.get("source_mode")!="compiled_pack" or adapter.get("active_sha256")!="256f0ba0944e05b86134b40ed3aea97c71e1073b3947ea6e46cb018b6179926a":return _failure("정확한 새 원문 스킬 프로필 입력 필요")
 		evidence={"kind":"compiled_pack","source_sha256":SOURCE.identity().source_sha256,"skill_pack_sha256":str(adapter.get("active_sha256"))}
 	var bindings_sha: String=FileAccess.get_file_as_string("res://data/skills/player_skills523_bindings.json").sha256_text()
-	if bindings_sha!="497a594e7312ce98dd966b737b1bfb4555072af3c0d5b63d61b8ee2c33075346":return _failure("기존 공개 스킬 바인딩 정체 변경 · 스킬서 보존")
+	if bindings_sha!="3e6455ca4e040d80d03b32fd8f7ea6139acf0552e8197b35d78e14da5c08cc65":return _failure("기존 공개 스킬 바인딩 정체 변경 · 스킬서 보존")
 	evidence["binding_sha256"]=bindings_sha;evidence["item_definition_archive"]=SOURCE.identity()
 	var identity: Dictionary=book.call("resolve",adapter,spec)
 	if identity.is_empty() or identity.get("profile",{}).get("row")!=SOURCE.row("SpellClass",int(spec.spell_class_id)):return _failure("정확한 SpellClass ID·원문 행 SHA·기존 학습 ID 연결 필요")
@@ -3570,7 +3623,7 @@ static func original_skill_ammo(world: Node,cost_key: String,quantity: int) -> D
 
 
 const SPELL_BINDINGS_PATH := "res://data/skills/player_skills523_bindings.json"
-const SPELL_BINDINGS_SHA := "497a594e7312ce98dd966b737b1bfb4555072af3c0d5b63d61b8ee2c33075346"
+const SPELL_BINDINGS_SHA := "3e6455ca4e040d80d03b32fd8f7ea6139acf0552e8197b35d78e14da5c08cc65"
 static var _verified_spell_binding_text: String = ""
 static var _verified_spell_binding_rows: Dictionary = {}
 

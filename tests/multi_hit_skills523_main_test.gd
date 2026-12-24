@@ -455,7 +455,9 @@ func audit_target_counts() -> void:
 ## SpellPlateInterval 1000 / Duration 2500), 데스 스턴(레퀴엠) 처형 63164.
 func audit_followup_rows() -> void:
 	var service = world.original_skills
-	check(service.local_runtime.dignity_hits(false) == 2 and service.local_runtime.dignity_hits(true) == 2, "디그니티 single/area land 2 hits per target (%d/%d)" % [service.local_runtime.dignity_hits(false), service.local_runtime.dignity_hits(true)])
+	# Strikes on actual Main: tests/toggle_skills_original_main_test.gd.
+	var stabs: Array = service.original_procs.data()["lmref_fb788df51db28781"].options
+	check(int(stabs[0].waves[0].multiple) == 2 and service.catalog.source523.source_attack_multiple(int(stabs[0].waves[0].spell)) == 2 and stabs[1].waves.map(func(wave: Dictionary) -> int: return int(wave.spell)) == [87368, 87758], "디그니티 single/area land 2 hits per target")
 	var dark_soul: Dictionary = service.catalog.record_for("lm_82baa209008667a5")
 	if check(not dark_soul.is_empty(), "다크 소울 bound"):
 		var spec: Dictionary = service.stackable.spec_for(dark_soul)

@@ -1,5 +1,6 @@
 extends RefCounted
 ## Own source-field/session lifecycle; host progress and transactions stay owned by Main.
+const EVENT_PICTURES=preload("res://scripts/animation/event_pictures523.gd")
 const OPTIONS = preload("res://scripts/maps/current523_aden_play_options.gd")
 const RENDERER = preload("res://scripts/maps/current523_aden_play_renderer.gd")
 const UI = preload("res://scripts/ui/renewal_theme.gd")
@@ -1171,7 +1172,7 @@ const RESUME_WAIVE: Array[String] = ["NoTeleportCome","NoTeleport","NeverTelepor
 	"NoPurplePushOnDie","NpcBuff","ObjectLazyLoad","LandPlayerSocketTimeoutSecond","IdleTime","UsableCallClan","LandCondition",
 	"CompetitionDungeonLand","NoDropItem","NoLoseExperience","NoBookmark","Underground","Underwarter","FlagTerritory",
 	"TakeDeathPenaltyFromNPC","NoSpell","NoBuffGroup","NoHellVirtuePoint","KillStreakClassID","AlwaysWakeNpc","WeaponDisable",
-	"GivenSpellClassID","NoReusableSoloLand"]
+	"GivenSpellClassID","NoReusableSoloLand","TheberasBoss","RemoveEarthObjectUserCountOnLeave"]
 ## Geographic restrictions ignored during normal teleport and return.
 const TELEPORT_AREA_WAIVE: Array[String] = ["NoTeleport", "NoTeleportCome", "NeverTeleport", "CannotEscape"]
 ## Names of the original LandAttribute declarations in force at a position
@@ -1232,21 +1233,33 @@ func resume_saved_spot(land_id: int) -> void:
 ## In-Land restrictions that do not gate a content teleport into that Land.
 const CONTENT_ENTRY_WAIVE := ["NoTeleport","TurnOffAutoForTeleport","NoPurplePushOnDie","NpcBuff","NoTeleportCome"]
 
+## Every move into a Land asks its hours (dungeon_play_service land_refusal).
+func _land_time_refusal(land_id: int) -> String:
+	var world: Node=_world()
+	var service: Variant=world.get("dungeon_play") if is_instance_valid(world) else null
+	return service.land_refusal(land_id) if service!=null and service.has_method("land_refusal") else ""
+
 ## `save_changes`: prepared save overrides (current523_map_travel_payment)
 ## saved with the arrival, e.g. a teleport item's debit.
 func enter_source_land(land_id: int, bounds: Array, waive: Array = CONTENT_ENTRY_WAIVE, save_changes: Dictionary={}) -> bool:
 	if _source_travel_busy: problem="다른 지도 이동을 준비하고 있습니다."; return false
 	_last_source_transition={"ok":false,"saved":false,"uncertain":false}
+	problem=_land_time_refusal(land_id)
+	if not problem.is_empty():return false
 	_content_entry_land=land_id;_content_entry_waive=waive.duplicate()
 	var moved: bool=_enter_source_land(land_id,bounds,save_changes)
+	if moved: EVENT_PICTURES.arrive(_world())
 	_content_entry_land=-1;_content_entry_waive=[]
 	return moved
 
 func enter_source_land_loading(land_id: int, bounds: Array, waive: Array = CONTENT_ENTRY_WAIVE, save_changes: Dictionary={}, prioritize_atlases: bool=false) -> bool:
 	if _source_travel_busy: problem="다른 지도 이동을 준비하고 있습니다."; return false
 	_last_source_transition={"ok":false,"saved":false,"uncertain":false}
+	problem=_land_time_refusal(land_id)
+	if not problem.is_empty():return false
 	_content_entry_land=land_id;_content_entry_waive=waive.duplicate()
 	var moved: bool = await _enter_source_land_impl(land_id,bounds,save_changes,true,prioritize_atlases)
+	if moved: EVENT_PICTURES.arrive(_world())
 	_content_entry_land=-1;_content_entry_waive=[]
 	return moved
 
@@ -1272,12 +1285,15 @@ var last_walk_in_portal: Dictionary={}
 ## DUNGEON523_ENTRY_WAIVE): the castle dungeons' stairs (NoSpell), 이계의 균열
 ## (BlockLoginEnter, a login rule) and 에바왕국 61 -> 63 (Underwarter) refused a
 ## walking player. OkPVPRevengeTeleport (잊혀진 섬) and NoHellKillCount (공허의
-## 사원) likewise only name what happens there. MinLevel / MaxLevel, CloseTime,
+## 사원) likewise only name what happens there. TheberasBoss (the three boss
+## Lands of 시간의 균열) and RemoveEarthObjectUserCountOnLeave (a count kept when
+## leaving 포세이돈 신전) refused every player at 쿠쿨칸의 제단 and 포세이돈 신전,
+## whose only way in is an NPC of the Land before them. MinLevel / MaxLevel, CloseTime,
 ## PccheckLog and every other declaration still hold.
 const WALK_IN_WAIVE := ["NoTeleport","TurnOffAutoForTeleport","NoPurplePushOnDie","NpcBuff","NoTeleportCome","LandPlayerSocketTimeoutSecond","ObjectLazyLoad","IdleTime","UsableCallClan","LandCondition","CompetitionDungeonLand",
 	"NoDropItem","NoLoseExperience","NoBookmark","Underground","Underwarter","FlagTerritory","TakeDeathPenaltyFromNPC","BlockLoginEnter",
 	"NoSpell","NoBuffGroup","NoHellVirtuePoint","KillStreakClassID","AlwaysWakeNpc","WeaponDisable","GivenSpellClassID","NoReusableSoloLand",
-	"OkPVPRevengeTeleport","NoHellKillCount"]
+	"OkPVPRevengeTeleport","NoHellKillCount","TheberasBoss","RemoveEarthObjectUserCountOnLeave"]
 ## Cells per trigger tick still counted as walking (2.5x speed cap x 0.2 s ~ 1.2).
 const WALK_IN_MAX_STEP: int=4
 
@@ -1351,6 +1367,8 @@ func _use_walk_in_portal_impl(id: int, loading: bool) -> Dictionary:
 func entry_refusal(land_id: int, bounds: Array, waive: Array) -> String:
 	var world: Node=_world()
 	if not active or not source_owned or not is_instance_valid(world) or not valid_landing_bounds(bounds): return ""
+	var spent: String=_land_time_refusal(land_id)
+	if not spent.is_empty(): return spent
 	var cell:=Vector2i((int(bounds[0])+int(bounds[2]))/2,(int(bounds[1])+int(bounds[3]))/2)
 	var entry: Dictionary=_entry_context(land_id,str(PORTAL_DEF.row("Land",land_id).get("AssetPath","")),cell,_actor_state(world),"",waive)
 	var hold: String=str(entry.get("source_travel_hold",""))
@@ -1439,6 +1457,14 @@ func _enter_source_land(land_id: int, bounds: Array, save_changes: Dictionary={}
 	# This branch never yields. Keep existing synchronous consumers/fixtures.
 	return call("_enter_source_land_impl",land_id,bounds,save_changes,false)
 
+## {} except for the few arrival boxes that cover several closed rooms.
+const SCATTERED_LANDING=preload("res://scripts/maps/scattered_landing523.gd")
+func _scattered_landing(proposed: OriginalPlayableField, land_id: int, bounds: Array) -> Dictionary:
+	if SCATTERED_LANDING.box_for(land_id,bounds).is_empty():return {}
+	var random:=RandomNumberGenerator.new()
+	random.randomize()
+	return SCATTERED_LANDING.choose(proposed,land_id,bounds,random)
+
 func _enter_source_land_impl(land_id: int, bounds: Array, save_changes: Dictionary, loading: bool, prioritize_atlases: bool=false) -> bool:
 	problem=""
 	if not valid_landing_bounds(bounds):
@@ -1456,7 +1482,8 @@ func _enter_source_land_impl(land_id: int, bounds: Array, save_changes: Dictiona
 		var verified: bool=proposed.configure_verified_catalog(catalog,settings.source_manifest_sha256,land_id,{"attribute_rule":str(settings.get("attribute_rule","client523_attr_bit0")),"allowed_raw_words":settings.allowed_raw_words,"path_search_limit":settings.get("path_search_limit",8192),"aden_inferred_placement_enabled":settings.get("aden_inferred_placement_enabled",true)})
 		mark=FRAME_HITCH.detail_next("land.field_verify",mark)
 		if verified:
-			var landing: Dictionary=proposed.choose_source_landing(bounds,"OWN_FIRST_CLEAR_IN_DECLARED_REGION_V1" if bounds[0]!=bounds[2] or bounds[1]!=bounds[3] else "EXACT_POINT_ONLY")
+			var landing: Dictionary=_scattered_landing(proposed,land_id,bounds)
+			if landing.is_empty():landing=proposed.choose_source_landing(bounds,"OWN_FIRST_CLEAR_IN_DECLARED_REGION_V1" if bounds[0]!=bounds[2] or bounds[1]!=bounds[3] else "EXACT_POINT_ONLY")
 			FRAME_HITCH.detail("land.choose_landing",mark)
 			if landing.get("ok",false):
 				if loading:
@@ -1588,6 +1615,7 @@ func _return_to_aden_impl(save_changes: Dictionary, departure_waive: Array, load
 		elif await prepare_same_land(landing.position): completed=_return_within_aden(world,save_changes)
 	else: completed=_return_within_aden(world,save_changes)
 	_source_travel_busy=false
+	if completed and not restart: EVENT_PICTURES.arrive(world)
 	var auto_off: bool = completed and world.player.auto_enabled
 	if auto_off: world.player.set_auto_enabled(false)
 	var result: Dictionary=_last_source_transition.duplicate(true)

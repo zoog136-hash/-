@@ -49,6 +49,8 @@ var time_by_land: Dictionary:
 		_ensure()
 		return _time_by_land
 	set(value): _time_by_land = value
+## Pools a 시간 충전석 fills; kept when the model is released (time_block).
+var recharge_groups: Dictionary = {}
 var _recharge_by_item: Dictionary = {}
 var recharge_by_item: Dictionary:
 	get:
@@ -344,13 +346,15 @@ func _activate(candidate: Dictionary) -> void:
 	tower_by_id.clear()
 	orim_by_id.clear()
 	time_by_land.clear()
-	recharge_by_item.clear()
+	recharge_by_item.clear(); recharge_groups.clear()
 	for row: Dictionary in data.tower: tower_by_id[int(row.stage.ID)] = row
 	for row: Dictionary in data.orim: orim_by_id[int(row.stage.ID)] = row
 	for row: Dictionary in data.special: special_by_id[int(row.row.ID)] = row
 	for row: Dictionary in data.time_groups: time_by_id[int(row.row.ID)] = row
 	for row: Dictionary in data.land_times: time_by_land[int(row.LandID)] = int(row.LandTimeLimitGroupID)
-	for row: Dictionary in data.rechargers: recharge_by_item[int(row.item.row.ID)] = row
+	for row: Dictionary in data.rechargers:
+		recharge_by_item[int(row.item.row.ID)] = row
+		recharge_groups[int(row.group_id)] = true
 	last_error = ""
 
 func entries(kind: String, hard: bool = false) -> Array:
