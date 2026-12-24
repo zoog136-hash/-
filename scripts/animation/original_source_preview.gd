@@ -484,6 +484,7 @@ func _configure_cooked(cooked: Dictionary, manifest_path: String, initial_role: 
 	_cooked = cooked.actor
 	_cooked_entry = entry
 	_cooked_state = -1
+	_ahead_state = -1
 	_current523_source_only = not consumer.is_empty()
 	_root = manifest_path.get_base_dir()
 	_manifest_path = manifest_path
@@ -508,6 +509,16 @@ func keep_cooked_warm() -> void:
 		return
 	_cooked_warm = true
 	COOKED_STORE.warm_entry(_cooked, _cooked_entry)
+
+## A boss or a large monster body (current523_source_bank_view.gd): once per
+## drawn state, asks for the pages it needs next (cooked_actor_store.gd look_ahead).
+var _ahead_state: int = -1
+var _ahead_direction: int = -1
+func look_ahead_cooked(source_direction: int, boss: bool) -> void:
+	if _cooked == null or (_cooked_state == _ahead_state and source_direction == _ahead_direction): return
+	_ahead_state = _cooked_state
+	_ahead_direction = source_direction
+	if boss or COOKED_STORE.large_body(_cooked): COOKED_STORE.look_ahead(_cooked, _cooked_entry, _role, source_direction, _cooked_state)
 
 func release_cooked_warm() -> void:
 	if not _cooked_warm: return

@@ -651,6 +651,7 @@ var _source_view_frame: int = -1
 func _advance_source_m_view(delta: float) -> void:
 	if is_instance_valid(source_m_view):
 		var view_started: int = FRAME_HITCH.now()
+		if is_boss and source_m_view is CURRENT523_SOURCE_M_VIEW: source_m_view.boss = true
 		source_m_view.advance(delta, animation_state, motion.facing8, motion.sequence, motion.active, dead)
 		FRAME_HITCH.detail("monster.view", view_started)
 	_hide_source_only_native_media()
