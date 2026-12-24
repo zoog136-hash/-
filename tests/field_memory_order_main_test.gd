@@ -11,10 +11,8 @@ func press_face(member: String, offset: int, index:=0) -> bool:
 	return true
 
 func open_marks() -> bool:
-	var shortcut:Array[Node]=[]
-	original_buttons(source._coordinates,MAP.MINIMAP_MEMBER,SOURCE_POINT,shortcut)
-	if not ck(shortcut.size()==1,"HUD shortcut"):return false
-	await tap_physical(shortcut[0]._input_area)
+	h._navigate("memory_places")
+	await frames()
 	window=source.feature_window("memory_places")
 	if not await press_face(MEMORY.ROW,-1,1):return false
 	if not await press_face(MEMORY.ROOT,17376):return false

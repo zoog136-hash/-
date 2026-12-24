@@ -458,7 +458,8 @@ static func confirm_sale(tree: SceneTree, hud: Node, accept: bool = true) -> boo
 	var asked: bool = false
 	for page: int in 4:
 		var dialog: Node = hud.get_node_or_null("Root/TwilightConfirmation")
-		if not is_instance_valid(dialog) or not dialog.is_visible_in_tree(): return asked
+		# The purchase result window that follows takes the same node name.
+		if not is_instance_valid(dialog) or not dialog.is_visible_in_tree() or not "confirm_button" in dialog: return asked
 		asked = true
 		var button: Control = dialog.confirm_button if accept else dialog.cancel_button
 		var point: Vector2 = button.get_global_transform_with_canvas() * (button.size * 0.5)
@@ -872,6 +873,7 @@ func draw_offer(world: Node, ctl: Object, window: Object) -> void:
 	for frame: int in 2: await process_frame
 	if not check(window.calculator.is_open(), "a funded draw card opens the keypad"): return
 	await tap(keypad_point(window.calculator, "Btn_Select"))
+	check(await confirm_sale(self, world.hud), "the draw is asked once more")
 	for frame: int in 5: await process_frame
 	var bought: Dictionary = window.get("last_purchase")
 	evidence["draw_purchase"] = {"name": bought.get("name", ""), "reason": bought.get("reason", ""), "draws": bought.get("draw_results", []).size(), "diamonds": world.inventory.get("다이아", 0)}
@@ -978,6 +980,7 @@ func cash_shop(world: Node, ctl: Object) -> void:
 	check(window.calculator.is_open(), "tapping a card opens the original quantity keypad")
 	if not window.calculator.is_open(): return
 	await tap(keypad_point(window.calculator, "Btn_Select"))
+	check(await confirm_sale(self, hud), "the purchase is asked once more")
 	for frame: int in 5: await process_frame
 	var bought: Dictionary = window.get("last_purchase")
 	var wallet_after: int = int(world.gold) if binding.get("gold", false) else int(world.inventory.get(str(binding.name), 0))

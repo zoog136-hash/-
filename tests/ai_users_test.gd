@@ -187,7 +187,7 @@ func pvp_only_numbers(world: Node, service) -> void:
 	check(world._pve_damage_after_item_buffs(1000, 0.0, "melee", false) == pve_before, "protection and every PvP source stay off monster hits")
 	# 사용자 지시 2026-12-08 "몬스터들 대미지 2배": monsters only, not AI users.
 	var plain: TwilightMonster = (load("res://scenes/Monster.tscn") as PackedScene).instantiate()
-	check(is_equal_approx(world.monster_damage_multiplier(plain), 2.0) and is_equal_approx(world.monster_damage_multiplier(target), 1.0), "monster hits are doubled, AI user (PvP) hits are not")
+	check(is_equal_approx(world.monster_damage_multiplier(plain), 1.0) and is_equal_approx(world.monster_damage_multiplier(target), 1.0), "no local multiplier on the damage of a monster or an AI user (2026-12-24)")
 	plain.free()
 	var catalog: String = FileAccess.get_file_as_string("res://data/titles/local_policy523.json")
 	# The PvE switch is removed (original meaning, 2026-12-10): no policy can

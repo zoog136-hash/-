@@ -697,7 +697,7 @@ func _prune_source_overlays() -> void:
 func clear() -> void:
 	release_cooked_warm()
 	_reference_bank = null
-	_root_motion_fits.clear()
+	_forget_walk_fits()
 	walk_root_motion_offset = Vector2.ZERO
 	if cancel_walk_root_motion: position = Vector2.ZERO
 	source_effect_status.clear()
@@ -835,6 +835,15 @@ var cell_origin: Vector2 = CELL_ORIGIN
 var cancel_walk_root_motion: bool = false
 var walk_root_motion_offset: Vector2 = Vector2.ZERO
 var _root_motion_fits: Dictionary = {}
+## The fit of the cooked track and direction shown last (one track belongs to
+## one role of one body).
+var _fit_track: Dictionary = {}
+var _fit_direction: int = -1
+var _fit_value: Vector2 = Vector2.ZERO
+func _forget_walk_fits() -> void:
+	_root_motion_fits.clear()
+	_fit_track = {}
+	_fit_direction = -1
 ## Below this travel per cycle (source px) or fit quality the frames are an
 ## in-place walk and are drawn unchanged.
 const ROOT_MOTION_MIN_TRAVEL: float = 6.0
@@ -848,7 +857,7 @@ var root_motion_cell_steps: Array[Vector2] = []:
 	set(value):
 		if value == root_motion_cell_steps: return
 		root_motion_cell_steps = value
-		_root_motion_fits.clear()
+		_forget_walk_fits()
 ## Followers (magic doll, relic) measure the step end to end instead: the 523
 ## relic 29540 floats up and down while it steps (S: body y -58, -63, -70, -71,
 ## -66, -57, -50, -42), so the least-squares line misses the fit quality and
@@ -874,9 +883,13 @@ const ROOT_MOTION_STEP_TOLERANCE: float = 0.35
 func _apply_walk_root_motion(track: Dictionary, frames: Array, source_direction: int, index: float, static_track: bool) -> void:
 	var correction: Vector2 = Vector2.ZERO
 	if cancel_walk_root_motion and not static_track and _role in ["walk", "run"] and bool(track.get("loop", false)) and frames.size() >= 3:
-		var key: String = "%s:%d:%d:%s:%s:%s" % [_role, source_direction, frames.size(), str(track.get("source_sprite_id", "")), str(track.get("source_action_id", "")), _cooked.key if _cooked != null else "sp2"]
-		if not _root_motion_fits.has(key): _root_motion_fits[key] = _fit_walk_root_motion(frames, source_direction)
-		correction = -(_root_motion_fits[key] as Vector2) * index
+		if _cooked == null or source_direction != _fit_direction or not is_same(track, _fit_track):
+			var key: String = "%s:%d:%d:%s:%s:%s" % [_role, source_direction, frames.size(), str(track.get("source_sprite_id", "")), str(track.get("source_action_id", "")), _cooked.key if _cooked != null else "sp2"]
+			if not _root_motion_fits.has(key): _root_motion_fits[key] = _fit_walk_root_motion(frames, source_direction)
+			_fit_value = _root_motion_fits[key]
+			_fit_track = track
+			_fit_direction = source_direction
+		correction = -_fit_value * index
 	if correction != walk_root_motion_offset or (cancel_walk_root_motion and position != correction * scale):
 		walk_root_motion_offset = correction
 		# Offsets are in this node's (source pixel) space; position is the parent's.
@@ -1464,7 +1477,19 @@ func _advance_selected_source(delta: float, source_direction: int) -> void:
 	var selected: Dictionary = frames[0] if static_track else frames[-1]
 	var selected_index: int = 0 if static_track else frames.size() - 1
 	var scan_index: int = 0
-	for item: Dictionary in ([] if static_track else frames):
+	# A cooked track carries its frames' durations as plain numbers: the same
+	# walk without a call for every pose before the shown one.
+	var durations: PackedFloat64Array = track.direction_durations[source_direction] if _cooked != null and not static_track and track.has("direction_durations") else PackedFloat64Array()
+	var packed: bool = durations.size() == frames.size()
+	if packed:
+		for item_duration: float in durations:
+			if time + boundary_epsilon < item_duration:
+				selected = frames[scan_index]
+				selected_index = scan_index
+				break
+			time -= item_duration
+			scan_index += 1
+	for item: Dictionary in ([] if static_track or packed else frames):
 		var item_duration: float = preload("res://scripts/animation/source_presentation_policy.gd").duration(item)
 		if time + boundary_epsilon < item_duration:
 			selected = item

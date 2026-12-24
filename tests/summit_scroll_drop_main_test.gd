@@ -110,13 +110,19 @@ func tenth_floor() -> void:
 	world._roll_drop(monster)
 	var view: Node = await landed()
 	if not check(view != null, "it lies on the floor"): return
-	# A monster's stun can refuse a try, as in play.
+	# A monster's stun can refuse a try, as in play. It wears off in the player's
+	# own step, so that runs here; the 10층 monsters must not kill the taker.
+	world.player.set_physics_process(true)
 	var taken: bool = false
 	var until: int = Time.get_ticks_msec() + 20000
 	while not taken and is_instance_valid(view) and Time.get_ticks_msec() < until:
-		world.player.global_position = view.global_position
+		# Where the item lies, as the game's own pickup walks to: the button's
+		# corner is 45 px off and can be behind a wall.
+		world.player.global_position = view.get_meta("world_position")
+		world.hp = world._effective_max_hp()
 		taken = world._collect_ground_drop(view)
 		if not taken: await process_frame
+	world.player.set_physics_process(false)
 	check(taken, "it is picked up: %s" % world.hud.message_label.text)
 	var name: String = scroll_name()
 	check(int(world.inventory.get(name, 0)) == int(before.get(name, 0)) + 1, "%s is in the bag" % name)

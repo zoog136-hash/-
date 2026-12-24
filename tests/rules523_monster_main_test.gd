@@ -108,7 +108,9 @@ func live_field() -> void:
 	var waive: Array = world.MAP523_ARRIVAL_WAIVE.duplicate()
 	check(bool(world.content523_enter_land(4, [33265, 32412, 33269, 32416], waive).get("ok", false)), "용의 계곡 entered")
 	var seen: Array = []
-	for i: int in 600:
+	# Real time, not frames: a busy machine draws 600 of them before ten stand.
+	var until: int = Time.get_ticks_msec() + 60000
+	while Time.get_ticks_msec() < until:
 		seen = world.monsters_root.get_children().filter(func(node: Node) -> bool: return node is TwilightMonster and node.source_m_npc_id > 0 and not node.dead)
 		if seen.size() >= 10: break
 		await process_frame
