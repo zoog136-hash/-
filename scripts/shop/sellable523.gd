@@ -13,6 +13,8 @@ static func decide(world: Node, row: Dictionary, diamonds: RefCounted, listing: 
 	var id: String = str(row.get("instance_id", ""))
 	if world._item_locked(name) or world._item_locked(name, id): return {"ok":false, "reason":"잠긴 아이템은 판매할 수 없습니다"}
 	if not id.is_empty() and world._is_instance_equipped(id): return {"ok":false, "reason":"장착 중인 장비는 판매할 수 없습니다"}
+	# Quest gear: its own rule (no BuyList row, worn before and enhanced/blessed).
+	if not HELD_TRADE.listed(world, row): return {"ok":false, "reason":"" if listing else str(world.source_shop.sale_quote(name, 1, id).get("reason", HELD_TRADE.NO_TRADE))}
 	if diamonds != null:
 		var gems: Dictionary = diamonds.quote(world, row, 1, listing)
 		if not gems.is_empty(): return {"ok":gems.ok, "route":"diamond", "quote":gems, "reason":str(gems.get("reason", ""))}

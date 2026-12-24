@@ -27,7 +27,7 @@ const BAG="UI/Storage/Storage_Inventory.csb"
 const STORE="UI/Storage/Storage_AccountInvGridMode.csb"
 const SET="UI/FloatingUi/Inventory_Slot_Set.csb"
 const SLOT="UI/CommonUi/Common_Slot.csb"
-const MEMBER_SCOPES={SLOT:[15728,15316,15012,9004,6880]}
+const MEMBER_SCOPES={SLOT:[15728,15316,15012,9004,8328,6880]}
 const REQUIRED: Array[String]=[ROOT,BAG,STORE,SET,SLOT]
 ## Storage_All_Layout in StorageScene (600, 337.5).
 const LAYOUT_POSITION=Vector2(600.0,-337.5)

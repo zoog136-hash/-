@@ -137,6 +137,8 @@ func set_target(mode: String, name: String, id: String, selected: bool, keep: in
 		if mode == "sell":
 			var quote: Dictionary = sale_quote(name,1,id,world.inventory,world.item_instances,world.gold)
 			if not quote.get("ok", false): return quote
+			var refusal: String = sale_refusal(name,id)
+			if not refusal.is_empty(): return {"ok":false,"reason":refusal}
 		if state.get("source_only",false):
 			var resolved: Dictionary = source_rules.resolve(record,world.item_instances.get(id,{}) if id != "" else {})
 			if not source_rules.eligible(resolved,mode): return {"ok":false,"reason":"원본 자동 대상·ID·축복 상태를 확인해주세요"}
@@ -180,6 +182,14 @@ func set_source_only(enabled: bool) -> Dictionary:
 func set_native_price(_id: String, _price: int) -> Dictionary:
 	return {"ok":false,"reason":"원본 매입 목록(BuyList) 가격만 사용합니다 · 자체 매입값은 쓰지 않습니다"}
 
+## The merchant list's decision (sellable523.gd): what an NPC would not take by
+## hand, automatic and schedule sale do not take either. Which currency an
+## automatic sale pays is not decided here.
+func sale_refusal(name: String, id: String) -> String:
+	if not world.has_method("_is_instance_equipped"): return "" # A test host without the world's marks.
+	var decision: Dictionary = preload("res://scripts/shop/sellable523.gd").decide(world,{"name":name,"instance_id":id},null,true)
+	return "" if decision.ok else (str(decision.reason) if not str(decision.reason).is_empty() else "판매할 수 없는 아이템입니다")
+
 func sale_quote(name: String, quantity: int, id: String, inventory: Dictionary, physical: Dictionary, wallet: int, enforce_selection: bool = true) -> Dictionary:
 	if HELD_TRADE.is_gear(world, name, id):
 		if enforce_selection and state.get("source_only",false): return {"ok":false,"reason":"원본 자동 판매 대상이 아닙니다"}
@@ -221,7 +231,7 @@ func original_buy_price(record: Dictionary, id: String, physical: Dictionary) ->
 	if class_id <= 0 and str(owned.get("sourceId","")).is_valid_int(): class_id = int(str(owned.sourceId))
 	# PR247's registered engraved shop stack names its ItemClass this way.
 	if class_id <= 0 and owned.get("source") == "twilight-shop523-consumable": class_id = int(owned.get("source523_shop_item_id",0))
-	return shop.buy_list_price(class_id,int(owned.get("source_bless_raw",1)))
+	return shop.buy_list_price(class_id,preload("res://scripts/shop/source523_shop_runtime.gd").owned_bless(owned,entry if entry is Dictionary else {}))
 
 ## A validated sale quote priced at the original BuyList unit. The original
 ## buys equipment at +0 only (BuyList rows are Enchant 0).
@@ -286,6 +296,10 @@ func preview(mode: String, base: Dictionary = {}, configuration: Dictionary = {}
 		var price_basis: String = ""
 		var result: Dictionary
 		if mode == "sell":
+			var refusal: String = sale_refusal(name,id)
+			if not refusal.is_empty():
+				skipped.append(name + " · " + refusal)
+				continue
 			var quote: Dictionary = sale_quote(name,count,id,inventory,physical,wallet,false)
 			if not quote.get("ok",false): return {"ok":false,"reason":name+" · "+str(quote.get("reason","매입 불가"))}
 			price_basis = str(quote.get("price_basis",""))

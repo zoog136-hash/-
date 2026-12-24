@@ -1,0 +1,210 @@
+extends "res://tests/original_trade_actions_main_audit.gd"
+## User requests of 2026-12-24: the warehouse shows the bag's worn mark (E) on
+## exactly the worn copy, and a merchant lists only what it really buys. Actual
+## Main with the 523 pack at 2000x897, by touch: two copies of one item with
+## one worn, a locked and an enhanced copy, a blessed stack, an item off the
+## original BuyList, and nothing to sell (UIErrorText 5201). The list is held
+## against the sale itself in both directions, and automatic sale refuses what
+## the list hides. `--shots=<absolute dir>` keeps pictures (GL only).
+const SELLABLE := preload("res://scripts/shop/sellable523.gd")
+const SALE_OWNER := preload("res://scripts/shop/local_buyback.gd")
+const DROP := preload("res://scripts/loot/patch523_monster_drops.gd")
+var pack_ran: bool = false
+var boots: String = ""
+
+func run() -> void:
+	root.size = Vector2i(2000, 897)
+	snapshot_user("user://")
+	world = load("res://Main.tscn").instantiate()
+	root.add_child(world)
+	current_scene = world
+	world.save_timer = -100000
+	await frames(10)
+	if check(QA.enter_game(world, "기사"), "normal Main entry") and PRESENCE.definitions() and is_instance_valid(world.hud.original_main_ui_controller):
+		await QA.wait_for_aden_source(self, world)
+		await frames(10)
+		ui = world.hud.original_main_ui_controller
+		await _exercise()
+	print("SELLABLE_LIST_RESULT ", JSON.stringify(PRESENCE.partial({"checks":checks, "failures":failures, "evidence":evidence}, pack_ran, "worn mark in the warehouse and the sellable-only list by touch")))
+	world.queue_free()
+	await frames()
+	restore_user("user://")
+	quit(0 if failures.is_empty() else 1)
+
+func shot(label: String) -> void:
+	if DisplayServer.get_name() == "headless": return
+	for arg: String in OS.get_cmdline_user_args():
+		if not arg.begins_with("--shots="): continue
+		await frames(6)
+		await RenderingServer.frame_post_draw
+		root.get_texture().get_image().save_png(arg.trim_prefix("--shots=").path_join(label + ".png"))
+
+func _exercise() -> void:
+	for item_id: int in [BOOTS, POTION, UNSALEABLE_SCROLL]:
+		var rec: Dictionary = world.source_item_definition(item_id).get("native_record", {})
+		if world._catalog_item_from_source_id(str(rec.get("sourceId", ""))).is_empty(): world.catalog_db["아이템"].append(rec)
+	world._index_catalog_item_sources()
+	boots = str(world.source_item_definition(BOOTS).native_record.name)
+	if not check(SUPPLY.commit(world, [
+		{"item_class_id":BOOTS, "amount":4, "bless_raw":1, "enchant":0},
+		{"item_class_id":BOOTS, "amount":1, "bless_raw":1, "enchant":1},
+		{"item_class_id":POTION, "amount":20, "bless_raw":1, "enchant":0},
+		{"item_class_id":POTION, "amount":3, "bless_raw":2, "enchant":0},
+		{"item_class_id":UNSALEABLE_SCROLL, "amount":2, "bless_raw":1, "enchant":0},
+	], {"kind":"sellable_list_test", "initial_level_origin":"twilight_debug_default_zero"}), "stock: " + str(world.hud.message_label.text)): return
+	await _save_worker()
+	var copies: Array = _ids(boots).filter(func(id: String) -> bool: return int(world.item_instances[id].get("level", 0)) == 0)
+	var worn: String = copies[0]
+	world._on_inventory_item_activated(boots + "@@@" + worn)
+	await frames(10)
+	await _save_worker()
+	if not check(copies.size() == 4 and world._is_instance_equipped(worn) and copies.slice(1).all(func(id: String) -> bool: return not world._is_instance_equipped(id)), "one of four equal copies is worn: " + str(world.hud.message_label.text)): return
+	await _warehouse(worn, copies)
+	world.hud._close_workspace()
+	await frames()
+	await _merchant(worn, copies)
+	pack_ran = true
+
+func _marked(reference: String) -> bool:
+	var node: Node = _slot(ui.storage_window(), "bag", reference)
+	while node != null and not (node.get("source_nodes") is Dictionary and node.source_nodes.has(8328)): node = node.get_parent()
+	return node != null and node.source_nodes[8328].is_visible_in_tree()
+
+func _warehouse(worn: String, copies: Array) -> void:
+	if not await _open_storage(): return
+	var window: RefCounted = ui.storage_window()
+	var rows: Array = window.rows("bag")
+	var references: Array = rows.map(func(row: Dictionary) -> String: return STORAGE.reference_of(row))
+	check(copies.all(func(id: String) -> bool: return boots + "@@@" + id in references), "all four copies are listed on the bag side")
+	var marks: Array = references.filter(func(reference: String) -> bool: return _marked(reference))
+	evidence["marks"] = marks
+	# What the bag itself marks, whatever else the new character wears.
+	check(marks == references.filter(func(reference: String) -> bool: return world.hud.lineage_inventory_ui._is_item_equipped(reference)) and boots + "@@@" + worn in marks and copies.slice(1).all(func(id: String) -> bool: return not boots + "@@@" + id in marks), "the mark is on exactly the worn copy: %s" % [marks])
+	await shot("warehouse-worn")
+	var before: Array = [world.inventory.duplicate(), world.warehouse.stacks.duplicate(), FileAccess.get_sha256(world.save_path())]
+	if await _hit(_slot(window, "bag", boots + "@@@" + worn), "worn copy"):
+		check(not ui.drop_confirm_is_open() and str(world.hud.message_label.text) == "장착을 해제한 뒤 보관하세요" and [world.inventory, world.warehouse.stacks, FileAccess.get_sha256(world.save_path())] == before, "the worn copy stays and the reason is shown: " + str(world.hud.message_label.text))
+	if await _hit(_slot(window, "bag", boots + "@@@" + str(copies[1])), "free copy"):
+		check(ui.drop_confirm_is_open() and await _warehouse_confirm() and world.warehouse.instances.has(copies[1]), "a copy that is not worn is stored")
+		await _save_worker()
+	if not await _hit(_button_for(window._scene, "_batch_requested", ["bag"]), "모두 맡기기"): return
+	var review: Node = world.hud.get_node_or_null("Root/TwilightConfirmation")
+	if not check(is_instance_valid(review), "모두 맡기기 asks"): return
+	var free: int = window.rows("bag").filter(func(row: Dictionary) -> bool: return not row.get("worn", false)).size()
+	check(str(review._pages[0]).begins_with("%d개" % free), "it counts what moves (%d): %s" % [free, review._pages[0]])
+	await _hit(review.confirm_button, "confirm 모두 맡기기")
+	await frames(8)
+	await _save_worker()
+	check(world._is_instance_equipped(worn) and world.item_instances.has(worn) and window.rows("bag").all(func(row: Dictionary) -> bool: return row.get("worn", false)), "only worn gear is left on the bag side")
+	if await _hit(_button_for(window._scene, "_batch_requested", ["store"]), "모두 찾기"):
+		await _hit(world.hud.get_node("Root/TwilightConfirmation").confirm_button, "confirm 모두 찾기")
+		await frames(8)
+		await _save_worker()
+	check(copies.all(func(id: String) -> bool: return world.item_instances.has(id)), "every copy is back in the bag")
+
+func _open_trade() -> bool:
+	for npc: Dictionary in world.field_map.data.get("npc_spawn", []):
+		if not "buyback" in npc.get("source523_actions", []): continue
+		world.player.global_position = Vector2(float(npc.position[0]) + 40.0, float(npc.position[1]))
+		world._open_town_npc_function(npc)
+		await frames()
+		return check(ui.store_window_is_open() and ui._store_window.sells(), "the original merchant window opens and buys")
+	return check(false, "the start town places a buyer")
+
+## The list and the sale agree in both directions.
+func _agrees(window: RefCounted, label: String) -> void:
+	var shown: Array = window.bag_rows().map(func(row: Dictionary) -> String: return STORAGE.reference_of(row))
+	var wrong: Array = []
+	var hidden: Dictionary = {}
+	for row: Dictionary in STORE.rows_of(world.inventory, world.item_instances, world):
+		var reference: String = STORAGE.reference_of(row)
+		var sale: Dictionary = SELLABLE.decide(world, row, window._diamonds)
+		if sale.ok != (reference in shown): wrong.append([reference, sale.reason])
+		if not sale.ok:
+			hidden[reference.get_slice(" · ", 0) + "@" + str(row.get("level", ""))] = sale.reason
+			check(not world.inventory_automation.sale_refusal(str(row.name), str(row.instance_id)).is_empty(), "automatic sale refuses it too: " + reference)
+	evidence["hidden " + label] = hidden
+	check(wrong.is_empty() and not hidden.is_empty(), "list and sale agree (%s): %s" % [label, wrong])
+
+func _merchant(worn: String, copies: Array) -> void:
+	var locked: String = str(copies[2])
+	var free: String = str(copies[3])
+	world._set_item_locked(boots + "@@@" + locked, true)
+	# 축복 부여 on a normal piece: only the owned copy's own state says so.
+	if not SUPPLY.commit(world, [{"item_class_id":BOOTS, "amount":1, "bless_raw":1, "enchant":0}], {"kind":"sellable_list_test", "initial_level_origin":"twilight_debug_default_zero"}): return
+	await _save_worker()
+	var blessed: String = _ids(boots).filter(func(id: String) -> bool: return not id in copies and int(world.item_instances[id].get("level", 0)) == 0)[0]
+	check(world.source_shop.sale_quote(boots, 1, blessed).ok, "the extra copy sells while it is normal")
+	world.item_instances[blessed]["bless_state"] = "blessed"
+	world.mark_ownership_changed()
+	check(int(world.item_instances[blessed].record.get("source_bless_raw", 1)) == 1 and not world.source_shop.sale_quote(boots, 1, blessed).ok and not world.inventory_automation.sale_quote(boots, 1, blessed, world.inventory, world.item_instances, 0, false).ok, "a piece blessed only on its own state is refused: " + str(world.source_shop.sale_quote(boots, 1, blessed).get("reason", "")))
+	if not await _open_trade(): return
+	var window: RefCounted = ui._store_window
+	_agrees(window, "stock")
+	var shown: Array = window.bag_rows().map(func(row: Dictionary) -> String: return STORAGE.reference_of(row))
+	check(boots + "@@@" + free in shown and not boots + "@@@" + worn in shown and not boots + "@@@" + locked in shown, "of equal copies only the free one is listed")
+	check(not shown.any(func(reference: String) -> bool: return reference.contains("축복") or reference.contains("원본#%d" % UNSALEABLE_SCROLL)) and not _ids(boots).any(func(id: String) -> bool: return int(world.item_instances[id].get("level", 0)) > 0 and boots + "@@@" + id in shown), "blessed, enhanced and unlisted items are hidden: %s" % [shown])
+	await shot("sell-list")
+	var gold: int = world.gold
+	if await _trade_tab(window, "equip") and await _sell_from_slot(window, boots, free, -1, 1):
+		await _save_worker()
+		check(not world.item_instances.has(free) and world.gold > gold and world.item_instances.has(worn) and world.item_instances.has(locked), "the listed copy sells, the worn and the locked one stay")
+	# Everything left is locked: nothing to sell.
+	for row: Dictionary in STORE.rows_of(world.inventory, world.item_instances, world): world._set_item_locked(STORAGE.reference_of(row), true)
+	window.close()
+	world.hud.message_label.text = ""
+	if await _open_trade():
+		check(window.bag_rows().is_empty() and str(world.hud.message_label.text) == str(SOURCE.row("UIErrorTextData_Korean", 5201).Description), "an empty list says so in the original words: " + str(world.hud.message_label.text))
+		await shot("sell-empty")
+	window.close()
+	world.ui_preferences.item_locks.clear()
+	await _automatic()
+	_cost(window)
+
+## Automatic sale of a receipted original stack registered by name.
+func _automatic() -> void:
+	var potion: String = str(world.source_item_definition(POTION).native_record.name)
+	var auto: RefCounted = world.inventory_automation
+	var set_up: Dictionary = auto.set_target("sell", potion, "", true)
+	var held: int = _count(potion)
+	var gold: int = world.gold
+	var plan: Dictionary = auto.preview("sell")
+	var done: Dictionary = auto.execute("sell", str(plan.get("stamp", "")))
+	evidence["decision"] = SELLABLE.decide(world, {"name":potion, "instance_id":""}, null, true)
+	evidence["rule"] = world.source_shop.sale_rule(potion, 1, "")
+	evidence["auto_quote"] = auto.sale_quote(potion, 1, "", world.inventory, world.item_instances, 0, false)
+	evidence["legacy_auto"] = _name_debit(auto, potion)
+	evidence["automatic"] = [set_up, plan.get("cart", plan.get("reason", "")), plan.get("skipped", []), done.get("reason", "ok"), held, _count(potion), world.gold - gold]
+
+## What an automatic sale of a receipted stack by name does without the shared
+## decision: count and receipt after the debit, judged by the stack owner.
+func _name_debit(auto: RefCounted, item: String) -> String:
+	var bag: Dictionary = world.inventory.duplicate(true)
+	var things: Dictionary = world.item_instances.duplicate(true)
+	var quote: Dictionary = auto.sale_quote(item, 5, "", bag, things, 0, false)
+	if not quote.ok: return "quote: " + str(quote.reason)
+	SALE_OWNER.apply(quote, bag, things, 0)
+	return "owner: " + STACK.state_error(bag, things, world.consumable_service.export_state(), world.warehouse.snapshot(), world._ground_drops_snapshot(), world.dormant_character_items())
+
+## 312 rows (ConstantData 851, the largest original bag): the filter's cost.
+func _cost(window: RefCounted) -> void:
+	var record: Dictionary = world.item_instances[_ids(boots)[0]].duplicate(true)
+	for index: int in 312 - world.item_instances.size(): world.item_instances["cost%d" % index] = record
+	world.inventory[boots] = _ids(boots).size()
+	var rows: Array = STORE.rows_of(world.inventory, world.item_instances, world)
+	var times: Array = []
+	for pass_index: int in 5:
+		var started: int = Time.get_ticks_usec()
+		for row: Dictionary in rows: SELLABLE.decide(world, row, window._diamonds, true)
+		times.append(Time.get_ticks_usec() - started)
+	var parts: Dictionary = {}
+	for part: String in ["gems", "rule", "listed", "locks"]:
+		var from: int = Time.get_ticks_usec()
+		for row: Dictionary in rows:
+			match part:
+				"gems": window._diamonds.quote(world, row, 1, true)
+				"rule": world.source_shop.sale_rule(str(row.name), 1, str(row.instance_id))
+				"listed": SELLABLE.HELD_TRADE.listed(world, row)
+				"locks": world._item_locked(str(row.name), str(row.instance_id)) or world._is_instance_equipped(str(row.instance_id))
+		parts[part] = Time.get_ticks_usec() - from
+	evidence["filter_us"] = {"rows":rows.size(), "passes":times, "parts":parts}
