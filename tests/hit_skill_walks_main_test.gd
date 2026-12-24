@@ -27,8 +27,25 @@ func invokes_anew() -> Array:
 	var held: Dictionary = world._worn_held.duplicate()
 	for key: Variant in held:
 		if str(key).begins_with(world.PATCH523_EQUIPMENT_COMBAT.HELD_WITHOUT): world._worn_held.erase(key)
+	# Nor from the lists kept with the worn sums.
+	world.worn_sums_enabled = false
 	var result: Array = invokes()
+	world.worn_sums_enabled = true
 	return result
+
+## The records trigger() rolls and the passive counters, as every hit used to
+## pick them out of the whole list.
+func procs_kept() -> Array:
+	world.original_skills._index_proc_records()
+	return [world.original_skills._trigger_records.map(func(row: Dictionary) -> String: return str(row.id)), world.original_skills._counter_records.map(func(row: Dictionary) -> String: return str(row.id))]
+
+func procs_anew() -> Array:
+	var rolled: Array = []
+	var counters: Array = []
+	for base: Dictionary in world.original_skills.catalog.combat_proc_records():
+		if not world.original_skills.ORIGINAL_PROCS.replaces(str(base.id)): rolled.append(str(base.id))
+		if bool(base.get("reference_passive_counter", false)): counters.append(str(base.id))
+	return [rolled, counters]
 
 func behavior() -> void:
 	install_definitions()
@@ -73,9 +90,15 @@ func behavior() -> void:
 		ck(first == runnable() and first == anew(), "%s: the same skills can run as asked anew" % name)
 		var found: Array = invokes()
 		ck(found == invokes() and found == invokes_anew(), "%s: the same worn invokes as looked up anew" % name)
+		ck(procs_kept() == procs_anew(), "%s: the same procs and counters are asked" % name)
 		some += first.size()
 	world._worn_hold_end()
 	world.level = level
+	for job: String in ["기사", "요정", "마법사", world.job_class]:
+		var before: String = world.job_class
+		world.job_class = job
+		ck(procs_kept() == procs_anew(), job + ": the same procs and counters are asked")
+		world.job_class = before
 	ck(world._worn_held.is_empty() and world._worn_hold_depth == 0, "nothing stays after the hit")
 	runnable()
 	ck(not world._worn_held.has("skill_pass"), "nothing is kept outside a hit")

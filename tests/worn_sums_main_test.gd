@@ -17,6 +17,8 @@ func sums() -> Array:
 	for stat: String in ["damage", "accuracy", "defense", "capacity"]: result.append([stat, world._equipped_bless_bonus(stat), world._enhancement_stat_for_slots(world.ACCESSORY_EQUIPMENT_SLOTS, stat),
 		world._source_enchantment_extra(world.ARMOR_EQUIPMENT_SLOTS, stat), world._source_enchantment_extra([], stat)])
 	result.append([world._effective_ac(), world._effective_defense(), world._carrying_capacity(), world._effective_max_hp(), world._equipped_weapon_record().duplicate(true)])
+	for kind: String in KINDS: result.append([kind, world.PATCH523_EQUIPMENT_COMBAT.active(world, kind).duplicate(true)])
+	result.append(["defence spells", preload("res://scripts/crafting/defence_spell523.gd").active(world).duplicate(true)])
 	world._stat_memo_end()
 	return result
 
@@ -46,6 +48,11 @@ func gear_changes() -> Dictionary:
 			var first: Dictionary = world.equipped_items.ring1
 			world.equipped_items.ring1 = world.equipped_items.ring2
 			world.equipped_items.ring2 = first,
+		"another source id":func() -> void: world.item_instances[world.equipped_items.ring1.instance_id]["sourceId"] = "m523:item:other",
+		"another name":func() -> void: world.item_instances[world.equipped_items.body.instance_id]["name"] = "다른 장비",
+		"cursed in place":func() -> void:
+			for uid: String in world.item_instances: world.item_instances[uid]["bless_state"] = "cursed",
+		"a rolled replacement":func() -> void: world.item_invoke523.state.rolled[world.equipped_items.weapon.instance_id] = {"1":5},
 		"a buff and a mark":func() -> void:
 			world.active_item_buffs["시험 힘"] = {"remaining":60.0, "strFlat":7}
 			world._invalidate_equipment_static(),
@@ -56,11 +63,13 @@ func behavior() -> void:
 	base_items = world.item_instances.duplicate(true)
 	base_worn = world.equipped_items.duplicate(true)
 	target = spawn("시험 보스", world.player.global_position + Vector2(40, 0))
+	world.item_invoke523.state.rolled = {}
 	var changes: Dictionary = gear_changes()
 	var distinct: Dictionary = {}
 	for first: String in changes:
 		for second: String in changes:
 			restore(3)
+			world.item_invoke523.state.rolled = {}
 			world._all_equipped_records()
 			ck(sums() == anew(), "%s/%s: before the changes" % [first, second])
 			changes[first].call()
@@ -78,6 +87,7 @@ func behavior() -> void:
 				var results: Array = []
 				for kept: bool in [false, true]:
 					restore(seed_value)
+					world.item_invoke523.state.rolled = {}
 					world.worn_sums_enabled = kept
 					world.max_hp = 9000000; world.hp = 9000000
 					world.hud.log_history.clear()
@@ -92,6 +102,7 @@ func behavior() -> void:
 				ck(var_to_bytes(results[0]) == var_to_bytes(results[1]), "%s, %s, seed %d: same rolls and results\n%s" % [name, kind, seed_value, results])
 	# The point of it: unchanged gear is added up once.
 	restore(1)
+	world.item_invoke523.state.rolled = {}
 	world._all_equipped_records()
 	sums()
 	var made: Dictionary = world._worn_sums
@@ -99,5 +110,18 @@ func behavior() -> void:
 	world._on_player_hit(target, 1, "melee")
 	sums()
 	ck(is_same(world._worn_sums, made), "the next hit reads the same sums")
-	ck(world._kept_worn_sums().is_empty() and world._worn_hold_depth == 0, "nothing is kept or read outside a scope")
+	world._stat_memo_begin()
+	var lists: Dictionary = world.worn_lists()
+	var reflected: Array = world.PATCH523_EQUIPMENT_COMBAT.active(world, "defence_fixed_counter")
+	ck(not reflected.is_empty() and is_same(reflected, world.PATCH523_EQUIPMENT_COMBAT.active(world, "defence_fixed_counter")) and reflected.is_read_only() and reflected[0].option.is_read_only(), "a kept invoke list is the same list, and nobody can write into it")
+	ck(lists.has("defence_spells") or not preload("res://scripts/crafting/defence_spell523.gd").active(world).is_empty() or world.worn_lists().has("defence_spells"), "the defence spells are kept too")
+	world._weapon_memo_frame = -1
+	ck(is_same(world._equipped_weapon_record(), world._worn_stat_rows.weapon.value), "the weapon's record is the one its slot was checked with")
+	world.item_instances[world.equipped_items.ring1.instance_id].level += 1
+	ck(not is_same(world.worn_lists(), lists), "a rank changed in the middle of a hit starts new lists")
+	world.item_invoke523.state.rolled[world.equipped_items.ring1.instance_id] = {"1":5}
+	ck(world.worn_lists().is_empty(), "drawn replacement slots are read each time")
+	world._stat_memo_end()
+	world.item_invoke523.state.rolled = {}
+	ck(world._kept_worn_sums().is_empty() and world.worn_lists().is_empty() and world._worn_hold_depth == 0, "nothing is kept or read outside a scope")
 	target.queue_free()
