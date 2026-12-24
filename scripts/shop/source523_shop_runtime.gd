@@ -637,7 +637,7 @@ func _server(sets: Array) -> Dictionary:
 		# ServerLimitSetID 0 names no server set (no ServerLimit rows): unlimited,
 		# as CumulativePurchase's 0 already reads (11 BM offers were refused).
 		if int(set) == 0: continue
-		if not SERVER_PROFILE.rows_allow(catalog._related("ServerLimit", int(set)), str(context.region), int(context.world_no)): return fail("서버 조건 미충족 또는 미해석 서버세트")
+		if not catalog.server_set_allows(int(set), str(context.region), int(context.world_no)): return fail("서버 조건 미충족 또는 미해석 서버세트")
 	return {"ok":true}
 
 func _period(unit: int, at: int, reset: int, offset: Variant = null) -> String:
