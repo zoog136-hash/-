@@ -10,7 +10,7 @@ extends RefCounted
 ## - "process" long: script; its details name it ("cooked.page_upload" is the
 ##   upload itself).
 ## Kept apart from frame_hitch_log.gd, whose source is hashed into the startup
-## bake keys. An ordinary frame costs one engine counter and two comparisons.
+## bake keys. An ordinary frame costs one engine counter and a few lookups.
 const HITCH = preload("res://scripts/boot/frame_hitch_log.gd")
 const BANDS = preload("res://scripts/boot/frame_hitch_bands.gd")
 const SLOW_USEC: int = 33000
@@ -23,6 +23,11 @@ static var _longest: Array = []
 ## usec, KB added, draw calls of all frames of the band].
 static var _uploads: Array = []
 static var _texture_bytes: int = -1
+## Work that mostly runs in frames that are not slow, so no slow frame names it:
+## its detail -> the counter beside it. Totals of the whole session:
+## [frames it ran in, counted, usec, its longest frame's usec].
+const WATCHED: Dictionary = {"population.far_release":"population.far_released"}
+static var _watched: Dictionary = {}
 
 ## A fight: the frames with a living boss within the boss bar's range.
 ## A gap longer than this starts another one.
@@ -45,6 +50,8 @@ static func _close(at: int, texture_bytes: int, world: Node = null, draw_calls: 
 	_texture_bytes = texture_bytes
 	if not HITCH.enabled or HITCH._last_frame <= 0: return
 	var total: int = at - HITCH._last_frame
+	for key: String in WATCHED:
+		if HITCH._details.has(key): _add_watched(key, int(HITCH._details[key][0]), int(HITCH._counters.get(WATCHED[key], 0)))
 	var near: bool = HITCH._counters.has("boss.near")
 	if near: _fight_frame(at, total, added, world)
 	if total <= SLOW_USEC: return
@@ -53,6 +60,13 @@ static func _close(at: int, texture_bytes: int, world: Node = null, draw_calls: 
 	_add_upload(total, added, draw_calls, phases)
 	if total >= HITCH.THRESHOLD_USEC: _keep(_longest, [HITCH._frames + 1, total, added / 1024, draw_calls], 1, LONGEST)
 	if near: _fight_row(at, total, added, draw_calls, phases)
+
+static func _add_watched(key: String, usec: int, counted: int) -> void:
+	var row: Array = _watched.get_or_add(key, [0, 0, 0, 0])
+	row[0] += 1
+	row[1] += counted
+	row[2] += usec
+	row[3] = maxi(row[3], usec)
 
 static func _add_upload(total: int, added: int, draw_calls: int, phases: PackedInt64Array) -> void:
 	if _uploads.is_empty():
@@ -110,16 +124,20 @@ static func _fight_row(at: int, total: int, added: int, draw_calls: int, phases:
 	_keep(rows, {"usec":total, "after_ms":after / 1000, "tex_kb":added / 1024, "draw_calls":draw_calls, "phases":Array(phases), "details":details}, "usec", limit)
 
 ## {"longest":[[frame, usec, texture KB, draw calls]...], "uploads":[...by band],
-## "fights":[...]}; {} before the first slow frame or boss.
+## "fights":[...], "totals":[[name, frames, counted, usec, longest usec]...]};
+## {} before the first slow frame, boss or watched work.
 static func summary() -> Dictionary:
-	if _uploads.is_empty() and _fights.is_empty(): return {}
-	return {"longest":_longest.duplicate(true), "uploads":_uploads.duplicate(true), "fights":_fights.duplicate(true)}
+	if _uploads.is_empty() and _fights.is_empty() and _watched.is_empty(): return {}
+	return {"totals":_watched.keys().map(func(key: String) -> Array: return [key] + _watched[key]), "longest":_longest.duplicate(true), "uploads":_uploads.duplicate(true), "fights":_fights.duplicate(true)}
 
 ## For the report: numbers, and operation names that pass `label`.
 static func clean(value: Variant, label: Callable, number: Callable) -> Dictionary:
 	if not value is Dictionary: return {}
 	var result: Dictionary = {"longest":_number_rows(value.get("longest"), LONGEST, 4, number),
-		"uploads":_number_rows(value.get("uploads"), BANDS.BANDS_USEC.size() - 1, 5, number), "fights":[]}
+		"uploads":_number_rows(value.get("uploads"), BANDS.BANDS_USEC.size() - 1, 5, number), "fights":[], "totals":[]}
+	if value.get("totals") is Array:
+		for row: Variant in (value.totals as Array).slice(0, WATCHED.size()):
+			if row is Array and row.size() == 5 and not str(label.call(row[0])).is_empty(): result.totals.append([row[0]] + (row as Array).slice(1).map(number))
 	if value.get("fights") is Array:
 		for raw: Variant in (value.fights as Array).slice(0, FIGHTS):
 			if not raw is Dictionary: continue
@@ -145,7 +163,7 @@ static func clean(value: Variant, label: Callable, number: Callable) -> Dictiona
 							if detail is Array and detail.size() == 2 and not str(label.call(detail[0])).is_empty(): row.details.append([detail[0], number.call(detail[1])])
 					fight[part[0]].append(row)
 			result.fights.append(fight)
-	return result if not result.longest.is_empty() or not result.uploads.is_empty() or not result.fights.is_empty() else {}
+	return result if not result.longest.is_empty() or not result.uploads.is_empty() or not result.fights.is_empty() or not result.totals.is_empty() else {}
 
 static func _number_rows(value: Variant, limit: int, width: int, number: Callable) -> Array:
 	var result: Array = []
@@ -171,5 +189,6 @@ static func reset_for_test() -> void:
 	_longest.clear()
 	_uploads.clear()
 	_fights.clear()
+	_watched.clear()
 	_texture_bytes = -1
 	_near_usec = 0

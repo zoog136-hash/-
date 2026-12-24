@@ -78,6 +78,19 @@ func run() -> void:
 	for i: int in 30: frame(101000 + i, 0)
 	check(DRAWS.summary().longest.size() == DRAWS.LONGEST and DRAWS.summary().longest[0][1] == 140000 and DRAWS.summary().longest[-1][1] == 101020, "the longest are kept, longest first")
 
+	# Work outside slow frames is totalled over the session.
+	reset()
+	for taken: int in [4, 1, 3]:
+		HITCH.count("population.far_released", taken)
+		HITCH.detail("population.far_release", HITCH.now() - 1000 * taken)
+		frame(16000)
+	for i: int in 5: frame(16000)
+	var totals: Array = DRAWS.summary().totals
+	check(totals.size() == 1 and totals[0].slice(0, 3) == ["population.far_release", 3, 8] and totals[0][3] >= 8000 and totals[0][4] >= 4000 and totals[0][4] < totals[0][3], "far monsters taken back in ordinary frames: %s" % [totals])
+	check(FileAccess.get_file_as_string("res://scripts/maps/source_population.gd").contains("FRAME_HITCH.detail(\"population.far_release\"") and FileAccess.get_file_as_string("res://scripts/maps/source_population.gd").contains("FRAME_HITCH.count(\"population.far_released\""), "under the names the field records")
+	var told: Dictionary = REPORT.clean_snapshot({"session":"x", "hitch_log":{"draws":{"totals":totals + [["/sdcard/secret", 1, 1, 1, 1]]}}}).hitch_log.draws
+	check(told.totals == totals and not JSON.stringify(told).contains("secret"), "in the report, alone too")
+
 	# A fight.
 	reset()
 	var world := World.new()
