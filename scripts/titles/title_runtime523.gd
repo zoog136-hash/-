@@ -185,7 +185,8 @@ func commit(candidate: Dictionary, inventory: Variant = null, native: Dictionary
 		world.consumable_service.import_state(native.consumable_state)
 	busy=false
 	world._update_hud()
-	return {"ok":true,"message":"작위 상태 저장 완료"}
+	# The client says nothing when a title is applied or stored.
+	return {"ok":true,"message":""}
 
 func start_trial(quest_id: int, revision: int) -> Dictionary:
 	var error := gate(revision)

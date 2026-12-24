@@ -30,6 +30,7 @@ static func data() -> Dictionary:
 static func _allowed_sets(view_id: int) -> Array:
 	var set_id: Variant=SOURCE.row("NpcSpawnPackNpcClassView",view_id).get("ServerLimitSetID",0)
 	if not SERVER_PROFILE._integer(set_id) or int(set_id)==0:return [0]
+	if int(set_id) in preload("res://scripts/monsters/spawn_server_sets523.gd").OPENED:return [0,int(set_id)]
 	var local: Dictionary=SERVER_PROFILE.MAP_CONTEXT.OFFLINE_PROFILE
 	var rows: Array=SOURCE.related("ServerLimit","ServerLimitSetID",int(set_id))
 	return [0,int(set_id)] if SERVER_PROFILE.rows_allow(rows,str(local.ServiceRegionCode),int(local.WorldNo)) else [0]
@@ -49,6 +50,10 @@ static func _later_form_record(npc_id: int,view_id: int,link_id: int,host: Dicti
 	result["source_m_sprite_id"]=int(joined.npc.Sprite)
 	result["source_m_context"]=joined
 	result["source_m_first_form"]=first
+	# The 보스 소환석 spawn at level 1; what they bring does not.
+	if result.has("source_m_spawn_npc_level"):
+		result["source_m_spawn_npc_level"]=FORMS.spawn_level(npc_id,int(result.source_m_spawn_npc_level))
+		result["lv"]=int(result.source_m_spawn_npc_level)
 	return result
 
 ## CONTEXT.context() of the spawned class with the later form's own rows.

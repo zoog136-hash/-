@@ -71,7 +71,7 @@ static func sequence(definitions: Dictionary, links: Array, previous: String, fo
 		result.append(current)
 		if not edges.has(current): break
 		current = edges[current]
-	return result if result.size() == definitions.size() else []
+	return result if result.size() == definitions.size() else ([] as Array[int])
 
 func load_zip(path: String) -> String:
 	# Remember an attempted explicit input even when its existing guards reject it.

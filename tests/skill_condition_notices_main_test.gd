@@ -342,13 +342,13 @@ func _every_class() -> void:
 	check(said() == "체인 플레임, 팬텀 체인 · 체인소드 착용 필요", "two skills of one weapon: "+said())
 	check(skills.original_procs.weapon_need(id_of("아우라키아")) == "" and skills.original_procs.weapon_need(id_of("체인소드 마스터리")) == "체인소드 착용 필요", "아우라키아 keeps a proc that any weapon fires")
 	# A release build filters owners' words out of a notice; none of these is one.
-	for line: String in [said(), "다크 웨이브 ON · 흑마법 결정체가 부족합니다. (0/1)", "디그니티 OFF · 근거리 무기 착용 필요"]:
+	for line: String in [said(), "다크 웨이브 ON · 흑마법 결정체가 부족합니다. (0/1)", "디그니티 ON · 근거리 무기 착용 필요"]:
 		check(RELEASE.notice(line, false) == line and IDENTITY_TEXT.screen_text(line, false) == line, "a release build keeps it: "+RELEASE.notice(line, false))
 
-## The timed ones pay to start, so the wrong weapon still refuses them; ending
-## for a new weapon now says so.
+## The former timed ones stay as the player left them too: a new weapon only
+## says what is missing (original CastingWeaponType 0).
 func _timed_toggles() -> void:
-	for row: Array in [["군주","디그니티","한손검","활",MELEE], ["다크엘프","블러디 크로우","크로우","한손검","크로우, 이도류 착용 필요"], ["요정","슈팅 스타","활","한손검","활, 건틀렛 착용 필요"]]:
+	for row: Array in [["군주","디그니티","한손검","활",MELEE], ["다크엘프","블러디 크로우","크로우","한손검","크로우, 이도류 착용 필요"], ["요정","슈팅 스타","활","한손검","활 착용 필요"]]:
 		all_off()
 		world.job_class = row[0]
 		learn([row[1]])
@@ -360,9 +360,11 @@ func _timed_toggles() -> void:
 		hush()
 		hold(row[3])
 		await frames(3)
-		check(not is_on(row[1]) and said() == "%s OFF · %s" % [row[1], row[4]], "%s, then %s: %s" % [row[1], row[3], said()])
+		check(is_on(row[1]) and said() == "%s · %s" % [row[1], row[4]], "%s, then %s: %s" % [row[1], row[3], said()])
 		await press(row[1])
-		check(not is_on(row[1]) and said() == "필요 장비를 착용하지 않았습니다.", "%s refused: %s" % [row[1], said()])
+		check(not is_on(row[1]) and said() == row[1]+" OFF", "%s OFF with it: %s" % [row[1], said()])
+		await press(row[1])
+		check(is_on(row[1]) and said() == "%s ON · %s" % [row[1], row[4]], "%s ON with it: %s" % [row[1], said()])
 
 func _unchanged() -> void:
 	world.job_class = "요정"

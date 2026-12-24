@@ -35,6 +35,9 @@ func _initialize() -> void:
 	check(not PROVIDER._declared_inactive_restriction({"ID":999,"Name":"NoTeleport","UnitID":20},fixture.rows[0]),"matching name on foreign type does not authorize zero")
 	fixture.rows[0].TerritoryID=99
 	check(provider._attribute_holds(fixture,4,Vector2i(10,20))[0].reason=="attribute_territory_unresolved","unknown attribute scope stays held")
+	fixture.territories[99]={"StartX":30,"EndX":20,"StartY":10,"EndY":15}
+	fixture.rows[0].Value=1
+	check(provider._attribute_holds(fixture,4,Vector2i(10,20)).is_empty() and not provider._attribute_holds(fixture,4,Vector2i(25,12)).is_empty(),"a box named from its east corner covers its own cells only")
 	fixture.rows[0]={"LandID":4,"LandAttributeTypeID":99999,"TerritoryID":0,"Value":0}
 	check(not provider._attribute_holds(fixture,4,Vector2i(10,20)).is_empty(),"unknown zero-valued type is not assumed to grant entry")
 	var root: String=""

@@ -422,6 +422,32 @@ func own_arrow_bow() -> void:
 	world.inventory["화살"] = 5
 	world.equipped_ammo = "화살"
 	check(shoot(target) > 0 and int(world.inventory["화살"]) == 5, "and never a worn arrow")
+	# Without the skill it rolls its own arrow, item 2712.
+	catalog.learned.erase(ID)
+	world._invalidate_equipment_static()
+	var own: Dictionary = item_values(int(item_values(int(record.source_item_class_id)).get("ShotWithoutArrow", 0)))
+	check([own.get("WeaponSmallDamage"), own.get("WeaponLargeDamage")] == [12, 10], "its arrow: %s" % own)
+	for size: Array in [["small", "WeaponSmallDamage"], ["large", "WeaponLargeDamage"]]:
+		target.set_meta("size_class", size[0])
+		var rolls: Array = range(600).map(func(_index: int) -> int: return world._roll_source_ammo_damage(target))
+		check(rolls.min() == 1 and rolls.max() == int(own[size[1]]), "%s target: 1 to %d, got %d to %d" % [size[0], own[size[1]], rolls.min(), rolls.max()])
+	check(world._roll_source_ammo_damage(target, true) == 0, "no second arrow on a paid shot")
+	check(shoot(target) > 0 and int(world.inventory["화살"]) == 5, "still never a worn arrow")
+	var arrows: Script = preload("res://scripts/loot/weapon_own_arrow523.gd")
+	var worn: Dictionary = world._equipped_weapon_record()
+	check(is_same(arrows.profile(worn), arrows.profile(worn)) and arrows._arrows.has(int(record.source_item_class_id)), "read once per bow")
+	world.equipped_items.weapon = native_bow(false)
+	world._invalidate_equipment_static()
+	world.inventory.erase("화살")
+	world.equipped_ammo = ""
+	check(world._roll_source_ammo_damage(target) == 0, "another bow without arrows: none")
+
+func item_values(item: int) -> Dictionary:
+	var result: Dictionary = {}
+	for link: Dictionary in SOURCE.related("ItemBonus", "ItemClassID", item):
+		var bonus: Dictionary = SOURCE.row("Bonus", int(link.BonusID))
+		result[str(SOURCE.row("BonusType", int(bonus.BonusTypeID)).Name)] = int(bonus.Value)
+	return result
 
 func no_old_effect() -> void:
 	for setup: Array in [["활", "ranged"], ["한손검", "melee"]]:

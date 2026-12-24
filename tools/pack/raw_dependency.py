@@ -23,7 +23,7 @@ import re
 from collections import Counter, defaultdict
 from pathlib import Path
 
-SPRITE_FILE = re.compile(r'([a-z]+)_(\d+)\.twca$')
+SPRITE_FILE = re.compile(r'([a-z]+)_(\d+)(?:_field)?\.twca$')
 
 
 def cooked_sprites(root: Path) -> dict[int, set]:

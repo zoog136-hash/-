@@ -289,14 +289,23 @@ func awakening_exp() -> void:
 	if hud.source_awakening_result_is_open(): hud.original_main_ui_controller.feature_window("awakening_result").close()
 	page._stage()
 	await frames(2)
-	check(visible_node(kit_node(page, "Nd_Awaken_Tab_2/Btn_Exp_Off")), "스킬 각성 경험치 tab is drawn")
-	check(await tap_node(kit_node(page, "Nd_Awaken_Tab_2/Btn_Exp_Off")) and page.tab == "exp", "스킬 각성 경험치 takes a real tap")
+	check(visible_node(kit_node(page, page._tab_bar() + "/Btn_Exp_Off")), "스킬 각성 경험치 tab is drawn")
+	check(await tap_node(kit_node(page, page._tab_bar() + "/Btn_Exp_Off")) and page.tab == "exp", "스킬 각성 경험치 takes a real tap")
 	await frames(2)
 	var XL: String = page.XL
 	var XC: String = page.XC
 	check(visible_node(kit_node(page, XL + "Btn_Production")) and not visible_node(kit_node(page, "Change_Awaken_Skill")), "the 경험치 page replaces the 각성 page")
 	check(kit_text(page, XL + "Panel_Exp_Before/Label_Level") == "Lv.01", "Lv before: " + kit_text(page, XL + "Panel_Exp_Before/Label_Level"))
 	check(page.materials().any(func(row: Dictionary) -> bool: return str(row.id) == spare_id), "the spare duplicate is a material: " + str(page.materials()))
+	var other: String = "일반" if page._target_grade() != "일반" else "고급"
+	page._pick_grade(other)
+	await frames(2)
+	check(page.materials().is_empty() and kit_text(page, XC + "Nd_Notice/Text_Info") == "카드가 없습니다.", "another grade's row lists no material: " + kit_text(page, XC + "Nd_Notice/Text_Info"))
+	page._pick_grade(page._target_grade())
+	await frames(2)
+	check(not page.materials().is_empty(), "the card's own grade lists its materials")
+	page._pick_grade("전체")
+	await frames(2)
 	check(await tap_node(kit_node(page, XC + "Btn_Use_All")) and not page.material.is_empty(), "자동 등록 picks a material")
 	await frames(2)
 	check(kit_text(page, XC + "Nd_Notice/Text_Info").contains("사용 가능"), "the picked card is named: " + kit_text(page, XC + "Nd_Notice/Text_Info"))
@@ -329,7 +338,11 @@ func awakening_exp() -> void:
 		await frames(3)
 	var entry: Dictionary = runtime.progress.cards.get(identity, {})
 	check(int(str(entry.get("experience", "0"))) > 0 and int(w.card_draw_fusion.spare["변신"].get(spare_id, 0)) == spare - 1 and w.gold < gold, "one material is fed: exp %s · spare %d · %s" % [str(entry.get("experience", "")), int(w.card_draw_fusion.spare["변신"].get(spare_id, 0)), message()])
-	check(await tap_node(kit_node(page, "Nd_Awaken_Tab_2/Btn_Skill_Off")) and page.tab == "skill", "스킬 각성 tab takes a real tap back")
+	check(await tap_node(kit_node(page, page._tab_bar() + "/Btn_Skill_Off")) and page.tab == "skill", "스킬 각성 tab takes a real tap back")
+	if page._tab_bar() == "Nd_Awaken_Tab_1":
+		check(await tap_node(kit_node(page, "Nd_Awaken_Tab_1/Btn_Option_Off")) and hud.source_option_awakening_is_open(), "옵션 각성 is one tab away")
+		var option: RefCounted = hud.original_main_ui_controller.feature_window("option_awakening")
+		check(await tap_node(kit_node(option, "Nd_Awaken_Tab_1/Btn_Exp_Off")) and page.is_open() and page.tab == "exp", "and so is 스킬 각성 경험치 합성 from there")
 	page.close()
 
 func tap_node_control(area: Control) -> void:

@@ -136,4 +136,20 @@ static func display_base(material: ShaderMaterial) -> ShaderMaterial:
 	return base if base is ShaderMaterial else material
 static func bind_tree_display(node: Node, color: Color) -> void:
 	if node is CanvasItem:bind_display(node,color)
-	for child: Node in node.get_children():bind_tree_display(child,color)
+	# The slices of a scale-9 picture share one material: the variant found for
+	# one is the variant of the next.
+	var shared: Material=null
+	var bound: Material=null
+	for child: Node in node.get_children():
+		if child.get_child_count()>0:
+			bind_tree_display(child,color)
+			continue
+		if not child is CanvasItem:continue
+		var item: CanvasItem=child
+		var current: Material=item.material
+		if current==null:continue
+		if current!=shared:
+			bind_display(item,color)
+			shared=current
+			bound=item.material
+		elif bound!=current:item.material=bound
