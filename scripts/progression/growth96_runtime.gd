@@ -11,7 +11,7 @@ var busy := false
 var totals: Dictionary = {}
 
 static func fresh() -> Dictionary:
-	return {"schema":1,"revision":0,"claims":{},"point_versions":{},"registrations":{},"policy":"latest_available","effects_policy":"source_only"}
+	return {"schema":1,"revision":0,"claims":{},"point_versions":{},"registrations":{},"policy":"latest_available","effects_policy":"twilight_estimates"}
 
 static func integer(value: Variant, minimum: int = 0, maximum: int = 1000000000) -> bool:
 	return (value is int or value is float) and is_finite(float(value)) and value == floor(value) and value >= minimum and value <= maximum
@@ -103,9 +103,14 @@ func check_load(data: Dictionary) -> String:
 
 func restore(value: Dictionary) -> void:
 	state = value.duplicate(true)
-	if not state.has("effects_policy"): state.effects_policy = "source_only"
 	problem = ""; save_blocked = not source.ready and not state.registrations.is_empty()
 	_rebuild()
+
+## A completed collection gives its effects at once, as the original does. The
+## saved "source_only" was the default until 2026-12-24, so on its own it is not
+## a choice; the player's own choice of it is marked (effects_policy_chosen).
+func effects_policy() -> String:
+	return "source_only" if state.get("effects_policy", "") == "source_only" and state.get("effects_policy_chosen") == true else "twilight_estimates"
 
 func fail(message: String) -> Dictionary:
 	return {"ok":false,"message":message,"revision":int(state.revision)}
@@ -198,7 +203,9 @@ func execute(action: String, id: String, expected_revision: int) -> Dictionary:
 	var next: Dictionary = state.duplicate(true)
 	var inventory: Dictionary = world.inventory.duplicate(true)
 	if action == "policy": next.policy = id
-	elif action == "effects_policy": next.effects_policy = id
+	elif action == "effects_policy":
+		next.effects_policy = id
+		next.effects_policy_chosen = true
 	elif action == "claim":
 		for rid: String in offer.ids:
 			var row: Dictionary = source.rewards[rid]
@@ -231,8 +238,8 @@ func _rebuild() -> void:
 		if not complete: continue
 		for effect: Dictionary in row.effects:
 			var key: String = str({"MeleeHit":"melee_hit:flat","RangeHit":"ranged_hit:flat","MagicHit":"magic_hit:flat","PVPMeleeAdditionDamage":"pvp_melee_damage:flat","PVPRangeAdditionDamage":"pvp_ranged_damage:flat","PVPMagicAdditionDamage":"pvp_magic_damage:flat","CriticalMeleeDamage":"melee_critical_damage:flat","CriticalRangeDamage":"ranged_critical_damage:flat","CriticalMagicDamage":"magic_critical_damage:flat"}.get(effect.name,""))
-			if key.is_empty() and state.get("effects_policy","source_only") == "twilight_estimates":
-				key = str({"ResistIgnoreDamageReductionPercent":"local_reduction_efficiency:percent","IgnoreMeleeDamageReductionPercent":"local_melee_ignore:percent","IgnoreRangeDamageReductionPercent":"local_ranged_ignore:percent","IgnoreMagicDamageReductionPercent":"local_magic_ignore:percent","IgnorePVPDamageReductionPercent":"pvp_reduction_ignore:percent","PVPPierceDamageReductionPercent":"pvp_reduction_ignore:percent","HitSpecialResistanceScale":"local_status_scale:percent"}.get(effect.name,""))
+			if key.is_empty() and effects_policy() == "twilight_estimates":
+				key = str({"ResistIgnoreDamageReductionPercent":"local_reduction_efficiency:percent","IgnoreMeleeDamageReductionPercent":"local_melee_ignore:percent","IgnoreRangeDamageReductionPercent":"local_ranged_ignore:percent","IgnoreMagicDamageReductionPercent":"local_magic_ignore:percent","IgnorePVPDamageReductionPercent":"pvp_reduction_ignore:percent","PVPPierceDamageReductionPercent":"pvp_damage_amplification:percent","HitSpecialResistanceScale":"local_status_scale:percent"}.get(effect.name,""))
 			if not key.is_empty(): totals[key] = float(totals.get(key,0)) + float(effect.value)
 
 func bonus(key: String) -> float:
@@ -250,7 +257,7 @@ func payable_rewards(point: String) -> Array:
 		return not Source.is_test_item(source.items.get(Source.sid(source.rewards[id].RewardClassID),{})))
 
 func snapshot() -> Dictionary:
-	var out: Dictionary = {"ready":source.ready,"problem":problem if not problem.is_empty() else source.problem,"revision":int(state.revision),"level":int(world.level),"percent":float(world.experience)*100.0/maxi(1,int(world.exp_need)),"policy":state.policy,"effects_policy":state.get("effects_policy","source_only"),"points":[],"collections":[],"token_name":"유일의 증표 I","token_count":int(world.inventory.get(Source.item_key(Source.TOKEN),0))}
+	var out: Dictionary = {"ready":source.ready,"problem":problem if not problem.is_empty() else source.problem,"revision":int(state.revision),"level":int(world.level),"percent":float(world.experience)*100.0/maxi(1,int(world.exp_need)),"policy":state.policy,"effects_policy":effects_policy(),"points":[],"collections":[],"token_name":"유일의 증표 I","token_count":int(world.inventory.get(Source.item_key(Source.TOKEN),0))}
 	var all_points: Array = source.points.values()
 	all_points.sort_custom(func(a: Dictionary,b: Dictionary) -> bool:return int(a.Level)*100+int(a.Percent)<int(b.Level)*100+int(b.Percent))
 	for row: Dictionary in all_points:

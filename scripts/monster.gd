@@ -897,7 +897,7 @@ func _tick_ai(delta: float) -> void:
 	if concealed:
 		_stop_chasing_concealed_player()
 		return
-	var provoked: bool = aggro_remaining>0. or (bool(ai.get("aggressive",true)) and distance<=float(ai.get("aggro_radius",550.)))
+	var provoked: bool = aggro_remaining>0. or (bool(ai.get("aggressive",true)) and distance<=float(ai.get("aggro_radius",550.)) and not _hidden_by_card())
 	if field_active and not provoked:
 		motion.cancel_attack()
 		_roam_field(delta)
@@ -1673,6 +1673,11 @@ func _setup_animation(record: Dictionary) -> void:
 	$GroundShadow.visible = not _source_only_native_visuals and not motion.profile.embedded_shadow
 	motion.apply(sprite, animation_base_scale)
 	_hide_source_only_native_media()
+
+## An equipped 변신's "선공 인식 불가" (NpcTendencyToPassive) for this NPC's group:
+## no first attack. A monster already fighting keeps fighting.
+func _hidden_by_card() -> bool:
+	return source_m_npc_id > 0 and world_controller != null and world_controller.has_method("card_hides_from_first_attack") and world_controller.card_hides_from_first_attack(source_m_npc_id)
 
 func current_attack_range() -> float:
 	if configured_attack_range > 0.0 and not is_silenced(): return configured_attack_range

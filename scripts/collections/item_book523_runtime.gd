@@ -29,8 +29,10 @@ extends RefCounted
 ## collection is never applied twice, also when the player's own items filled
 ## the original one before a link was possible (_own_twins).
 ## PvP rows act only between the player and AI users (world._pvp_stat,
-## 2026-12-07). Bonus types not connected here (PvP 리덕션 무시 %, PvP 회피,
-## 내성 증폭, 물약 ...) are listed as 미적용.
+## 2026-12-07). Every other type uses the code and the reader the card
+## collections have for it (CARD_CODES). A type without a reader is listed as
+## 미적용: AttackAbleOverWeight (this game never stops an attack for weight)
+## and HitSpecialResistanceScale (levels below 96 have no such row).
 const RETIRED_ITEMS = preload("res://scripts/loot/retired_runtime_items523.gd")
 const PERIOD = preload("res://scripts/loot/item_period_aliases523.gd")
 const Source = preload("res://scripts/collections/item_book523_source.gd")
@@ -53,9 +55,14 @@ const STAT_KEYS: Dictionary = {"HPPlus":"max_hp:flat","MPPlus":"max_mp:flat","Me
 	"PVEMeleeAdditionDamage":"pve_melee_damage:flat","PVERangeAdditionDamage":"pve_ranged_damage:flat","PVEMagicAdditionDamage":"pve_magic_damage:flat",
 	"PVEDamageReduction":"pve_damage_reduction:flat",
 	"PVPMeleeAdditionDamage":"pvp_melee_damage:flat","PVPRangeAdditionDamage":"pvp_ranged_damage:flat","PVPMagicAdditionDamage":"pvp_magic_damage:flat",
-	"PVPDamageReduction":"pvp_damage_reduction:flat","PVPDamageReductionPercent":"pvp_damage_reduction_rate:percent","PiercePVPDamageReduction":"pvp_ignore_damage_reduction:flat"}
+	"PVPDamageReduction":"pvp_damage_reduction:flat","PVPDamageReductionPercent":"pvp_damage_reduction_rate:percent","PiercePVPDamageReduction":"pvp_ignore_damage_reduction:flat",
+	"IgnorePVPDamageReductionPercent":"pvp_ignore_damage_reduction_rate:percent","PVPPierceDamageReductionPercent":"pvp_damage_amplification:percent",
+	"DamageReductionPercent":"damage_reduction:percent","PierceDamageReductionPercent":"damage_amplification:percent",
+	"PotionConsumeDelayDecreasePercent":"potion_cooldown:percent","EinasadSavingPercent":"blessing_consumption:percent"}
+## BonusType -> the card collections' code of the same original row.
+const CARD_CODES = preload("res://scripts/cards/current523_collection_projection.gd")
 ## Bonuses aimed at one SpecialResistanceType (2) / ElementalType (3) target.
-const TARGETED_KEYS: Dictionary = {"HitSpecialResistance:2:6":"stun_hit:percent","SpecialResistance:2:6":"stun_resistance:percent","SpecialResistance:2:7":"hold_resistance:percent",
+const TARGETED_KEYS: Dictionary = {"HitSpecialResistance:2:6":"stun_hit:percent","SpecialResistance:2:6":"stun_resistance:percent","SpecialResistance:2:7":"hold_resistance:percent","SpecialResistance:2:8":"fear_resistance:percent",
 	"ElementalResistance:3:1":"fire_resistance:percent","ElementalResistance:3:2":"water_resistance:percent","ElementalResistance:3:3":"wind_resistance:percent","ElementalResistance:3:4":"earth_resistance:percent"}
 ## The guide data writes 물리 방어력 as AC -1 (World adds ac:flat to the shown
 ## AC); the original Bonus row stores it as +1.
@@ -365,7 +372,10 @@ func detail(row: Dictionary) -> Dictionary:
 ## The World stat key one original effect line adds to ("" = none).
 static func stat_key(effect: Dictionary) -> String:
 	var type: String = str(effect.get("type", ""))
-	if int(effect.get("application_type", 0)) == 0 and int(effect.get("application_target", 0)) == 0: return str(STAT_KEYS.get(type, ""))
+	if int(effect.get("application_type", 0)) == 0 and int(effect.get("application_target", 0)) == 0:
+		if STAT_KEYS.has(type): return str(STAT_KEYS[type])
+		if CARD_CODES.FLAT.has(type): return str(CARD_CODES.FLAT[type]) + ":flat"
+		return str(CARD_CODES.PERCENT[type]) + ":percent" if CARD_CODES.PERCENT.has(type) else ""
 	return str(TARGETED_KEYS.get("%s:%d:%d" % [type, int(effect.get("application_type", 0)), int(effect.get("application_target", 0))], ""))
 
 ## {totals: stat key -> value of every complete original collection,

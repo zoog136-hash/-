@@ -7,6 +7,9 @@
   "original_proc_warrior_main_test": {
    "reason": "투사 발동 패시브의 확률·위력·효과를 원본 행과 실제 Main에서 확인"
   },
+  "rules523_collect_main_test": {
+   "reason": "아이템·카드 컬렉션 보상, PVP 대미지 증가·회피, 선공 인식 불가, PVE 전용 옵션, 유일의 증표 효과가 원본 수치대로 읽히고 예전 저장에도 적용되는지 원본 팩의 실제 Main에서 확인"
+  },
   "pvp_card_collection_main_test": {
    "reason": "카드 컬렉션의 PvP 리덕션 무시·PvP 피해 감소 보상이 완성·적용되는지 원본 팩의 실제 Main에서 확인"
   },
