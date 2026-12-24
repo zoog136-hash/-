@@ -396,6 +396,10 @@
    "args": ["--live-hotspots"],
    "reason": "Require immediate refill of real original monsters in view on the original terrain."
   },
+  "past_talking_island_main_test": {
+   "args": ["--past-island"],
+   "reason": "Require the monsters of 과거의 말하는 섬 (Land 49362, server set 1304) on the original terrain: entry, bodies, a kill and the way home."
+  },
   "field_hotspots523_test": {
    "args": ["--verify-hunt-territories"],
    "reason": "Require verified Land and Territory joins for the field hunting hotspot census."

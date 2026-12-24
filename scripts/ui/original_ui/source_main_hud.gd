@@ -530,7 +530,14 @@ func _input(event: InputEvent) -> void:
 			if scene!=bag:_collect_native_buttons(scene,candidates)
 	elif _native_button_candidates_needed(event):
 		_collect_native_buttons(_coordinates,candidates)
+	var tip: Variant=_item_tooltip.get("_scene") if item_tooltip_is_open() and _item_tooltip.member==_item_tooltip.MEMBER else null
+	var tip_inside: bool=tip!=null and _item_tooltip.blocks_point(point)
 	var routed: Dictionary=_native_buttons.route(event,point,candidates)
+	# A routed button's touch ends here, so the popup's own outside-tap closer
+	# never sees it: a quest tab left the reward popup over the new page. The
+	# button acts first; a popup it closed or replaced itself is left alone.
+	# (The bag's own detail, ToolTip_HudType_Right, follows the bag's rules.)
+	if routed.get("activated",false) and tip!=null and not tip_inside and _item_tooltip.get("_scene")==tip:close_item_tooltip()
 	var page_input: bool=not routed.get("handled",false) and character_is_open() and not npc_dialogue_is_open() and _character_view.route_nickname_page(event)
 	if routed.get("handled",false) or page_input or character_inside or npc_dialogue_is_open():get_viewport().set_input_as_handled()
 
