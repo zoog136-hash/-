@@ -15,6 +15,7 @@ const OUTSIDE=P+"Nd_List_Card/"
 const RIGHT=OUTSIDE+"ListView_Swipe"
 const PICKED=LEVEL+"ListView_Material"
 const BONUS=LEVEL+"Nd_ChangeAwakenOption/ListView"
+const Locks=preload("res://scripts/cards/card_lock523.gd")
 const BONUS_LIST_OFFSET: int=40112
 const BONUS_TEXT_OFFSET: int=40164
 const BONUS_MARKER_OFFSET: int=40212
@@ -88,6 +89,7 @@ func _publish(snapshot: Dictionary) -> void:
 	_snapshot=snapshot
 	_materials.clear()
 	for row: Dictionary in snapshot.get("materials",[]):
+		if Locks.locked(world(),category,str(row.get("id",""))):continue
 		if GRADE_MEMBERS.has(str(row.get("record",{}).get("grade",""))) and int(row.get("spare",0))>0 and int(row.get("experience_per_card",0))>0:
 			_materials[str(row.id)]=row
 	for id: String in _selected.keys():
