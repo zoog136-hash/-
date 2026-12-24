@@ -3103,6 +3103,10 @@ func _npc_dialogue_action(npc_id: String,node_id: String,action: String) -> void
 ## 사망 복구 -> recovery; an NPC with no function only shows its name.
 func _open_town_npc_function(npc: Dictionary) -> void:
 	var npc_id: String = str(npc.get("id",""))
+	var refusal: String = TOWN_NPCS.hideout_refusal(self,npc)
+	if not refusal.is_empty():
+		hud.show_message(refusal)
+		return
 	var function: String = TOWN_NPCS.primary_action(self,npc_id)
 	if TOWN_NPCS.is_placed_portal(npc) or (function == "teleport" and TOWN_NPCS.has_own_destination(npc)):
 		await _open_npc_destination(npc_id)
