@@ -5,6 +5,10 @@ extends RefCounted
 ## Not applied (listed): the fishing-rod 폴 forms (fishing is a cut feature), the
 ## polymorph appearance itself (PolymorphSetID — the card register owns appearance),
 ## and flag rows without a receiver (대상 고정·발동 억제 무시·투명·공격 불가 등).
+## "InfiniteBuff" rows (에바의 방패, 광전사의 도끼: BuffClass 522, original text
+## "착용 시 1단 가속 유지") are read the same way. Their BuffGroup 27 does not
+## overlap: one worn item counts, and world.speed_buff_outranked holds it
+## against the 1단 potion and the 헤이스트 spell.
 ## The existing form exclusion suppresses form-specific bonuses while a
 ## polymorph card is worn.
 const D = preload("res://scripts/loot/patch523_monster_drops.gd")
@@ -26,6 +30,8 @@ var world: Node = null
 var _cache: Dictionary = {}
 var _checked_ms: int = -100000
 var _values: Dictionary = {}
+## Non-overlap BuffGroup of a worn always-on speed buff -> its priority.
+var _groups: Dictionary = {}
 
 func configure(owner: Node) -> void:
 	world = owner
@@ -38,11 +44,15 @@ func buff_of(record: Dictionary) -> Dictionary:
 	var out: Dictionary = {}
 	if str(record.get("slot","")) not in EXCLUDED_SLOTS:
 		for row: Dictionary in D.item_definition(record).get("item_bonus",[]):
-			if str(row.get("bonus_type",{}).get("Name","")) != "BuffClassID" or row.get("IsPossession") == true: continue
+			if str(row.get("bonus_type",{}).get("Name","")) not in ["BuffClassID","InfiniteBuff"] or row.get("IsPossession") == true: continue
 			var bonus: Dictionary = row.get("bonus",{})
 			if int(bonus.get("BonusApplicationTypeID",0)) != 0: continue
 			var buff_id: int = int(bonus.get("Value",0))
 			out = {"buff_id":buff_id,"polymorph":false,"values":{},"unmapped":[]}
+			if str(row.bonus_type.Name) == "InfiniteBuff":
+				var source_buff: Dictionary = SOURCE.row("BuffClass", buff_id)
+				if SOURCE.row("BuffGroup", int(source_buff.get("BuffGroupID",0))).get("IsAllowOverlap") == false:
+					out["group"] = int(source_buff.BuffGroupID); out["priority"] = int(source_buff.get("BuffGroupPriority",0))
 			for link: Dictionary in SOURCE.related("BuffBonus","BuffClassID",buff_id):
 				var source: Dictionary = SOURCE.row("Bonus", int(link.get("BonusID",0)))
 				var type: Dictionary = SOURCE.row("BonusType", int(source.get("BonusTypeID",0)))
@@ -70,6 +80,7 @@ func _refresh() -> void:
 	if now - _checked_ms < 500: return
 	_checked_ms = now
 	_values = {}
+	_groups = {}
 	if not ENABLED or world == null: return
 	var card: Variant = world.equipped_catalog.get("변신", {}) if world.get("equipped_catalog") is Dictionary else {}
 	var card_form: bool = card is Dictionary and not (card as Dictionary).is_empty()
@@ -84,6 +95,9 @@ func _refresh() -> void:
 		if not physical is Dictionary or not (physical as Dictionary).get("record") is Dictionary: continue
 		var buff: Dictionary = buff_of(physical.record)
 		if buff.is_empty(): continue
+		if buff.has("group"):
+			if _groups.has(buff.group): continue
+			_groups[buff.group] = int(buff.priority)
 		for key: String in buff.values:
 			if bool(buff.polymorph) and card_form and key in FORM_ONLY_KEYS: continue
 			_values[key] = int(_values.get(key,0)) + int(buff.values[key])
@@ -94,3 +108,8 @@ func invalidate() -> void:
 func buff_value(key: String) -> int:
 	_refresh()
 	return int(_values.get(key,0))
+
+## BuffGroupPriority of the worn item's always-on buff of this group, 0 without.
+func speed_priority(group_id: int) -> int:
+	_refresh()
+	return int(_groups.get(group_id,0))

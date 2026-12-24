@@ -30,6 +30,14 @@ static func groups(record: Dictionary) -> Array[int]:
 		if _whole(value)>0 and not out.has(_whole(value)): out.append(_whole(value))
 	return out
 
+## The item's own MaxEquipCount row (야히의 반지 1, "동일 반지 착용 불가능"),
+## 0 without one.
+static func item_limit(item_id: int) -> int:
+	for link: Dictionary in SOURCE.related("ItemBonus","ItemClassID",item_id):
+		var bonus: Dictionary = SOURCE.row("Bonus",_whole(link.get("BonusID")))
+		if link.get("IsPossession")==false and _whole(bonus.get("BonusApplicationTypeID"))==0 and SOURCE.row("BonusType",_whole(bonus.get("BonusTypeID"))).get("Name")=="MaxEquipCount": return maxi(0,_whole(bonus.get("Value")))
+	return 0
+
 ## "" when equipping `record` into `target_slot` keeps the source limits;
 ## otherwise the refusal message. `worn` maps TWILIGHT slot -> worn record.
 static func reason(record: Dictionary, target_slot: String, worn: Dictionary) -> String:
@@ -60,8 +68,10 @@ static func reason(record: Dictionary, target_slot: String, worn: Dictionary) ->
 		for group: int in groups(other):
 			if own.has(group):
 				same_group += 1; conflict = str(other.get("source_display_name",other.get("name",""))); break
-	if same_item>_whole(config.MaxDuplicationPerItemClassID):
-		return "같은 장비는 %d개까지만 착용할 수 있습니다 (원본 장착 제한 · %s)" % [_whole(config.MaxDuplicationPerItemClassID),conflict]
+	var most: int = item_limit(item_id)
+	if most<=0: most = _whole(config.MaxDuplicationPerItemClassID)
+	if same_item>most:
+		return "같은 장비는 %d개까지만 착용할 수 있습니다 (원본 장착 제한 · %s)" % [most,conflict]
 	if same_group>_whole(config.MaxDuplicationPerEquipGroup):
 		return "같은 계열 장비는 %d개까지만 착용할 수 있습니다 (원본 장착 그룹 제한 · %s)" % [_whole(config.MaxDuplicationPerEquipGroup),conflict]
 	return ""
@@ -72,18 +82,21 @@ const MARKER_SCHEMA: int = 1
 ## the family (earring1 before earring2, ring1, seal1) is kept — the save keeps
 ## no equip time, so slot order stands for "equipped first". Applied once: the
 ## returned marker is saved; with it present nothing is re-run. Without the
-## original tables nothing is judged and no marker is written.
+## original tables nothing is judged and no marker is written. A save marked
+## before MaxEquipCount was read ("item_limit" absent) is checked once more, for
+## the items that have that row only.
 static func enforce_loaded(world: Node, marker: Variant) -> Dictionary:
-	if marker is Dictionary and int(marker.get("schema",0))==MARKER_SCHEMA and marker.get("applied")==true: return (marker as Dictionary).duplicate(true)
-	if SOURCE.not_installed(): return {}
-	var released: Array = []
+	if marker is Dictionary and int(marker.get("schema",0))==MARKER_SCHEMA and marker.get("applied")==true and marker.get("item_limit")==true: return (marker as Dictionary).duplicate(true)
+	var marked: bool = marker is Dictionary and int(marker.get("schema",0))==MARKER_SCHEMA and marker.get("applied")==true
+	if SOURCE.not_installed(): return (marker as Dictionary).duplicate(true) if marked else {}
+	var released: Array = marker.get("released",[]).duplicate(true) if marked else []
 	for key: String in FAMILIES:
 		var kept: Dictionary = {}
 		for slot: String in FAMILIES[key]:
 			var worn: Variant = world.equipped_items.get(slot,{})
 			if not worn is Dictionary or (worn as Dictionary).is_empty(): continue
-			var problem: String = reason(worn,slot,kept)
+			var problem: String = "" if marked and item_limit(_whole(worn.get("source_item_class_id")))<=0 else reason(worn,slot,kept)
 			if problem.is_empty(): kept[slot] = worn; continue
 			released.append({"slot":slot,"instance_id":str(worn.get("instance_id","")),"item_class_id":_whole(worn.get("source_item_class_id")),"reason":problem})
 			world.equipped_items.erase(slot)
-	return {"schema":MARKER_SCHEMA,"applied":true,"released":released}
+	return {"schema":MARKER_SCHEMA,"applied":true,"item_limit":true,"released":released}

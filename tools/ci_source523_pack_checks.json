@@ -29,6 +29,9 @@
   "skill_original_effects_main_test": {
    "reason": "13개 직업의 스킬 효과를 원본 523 행·설명문과 실제 Main에서 한 번에 대조 (tests/skill_effects523/)"
   },
+  "rules523_worn_main_test": {
+   "reason": "착용 장비 수치(지배석 2·3번 슬롯, 무기 종류 보너스, 성배, 생명, 마법 관통, 성장 스톤, 최대 HP %, 무게 50% 회복 정지, 착용 헤이스트, 야히의 반지)를 원본 행과 실제 Main에서 확인"
+  },
   "pvp_card_collection_main_test": {
    "reason": "카드 컬렉션의 PvP 리덕션 무시·PvP 피해 감소 보상이 완성·적용되는지 원본 팩의 실제 Main에서 확인"
   },

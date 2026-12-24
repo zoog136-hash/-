@@ -160,4 +160,4 @@ func tick(delta: float) -> void:
 	_regen_elapsed+=maxf(0,delta)
 	if _regen_elapsed>=interval:
 		var cycles: int=floori(_regen_elapsed/interval);_regen_elapsed=fmod(_regen_elapsed,interval)
-		world.set("mp",mini(int(world._effective_max_mp()),int(world.get("mp"))+gain*cycles))
+		world.set("mp",mini(int(world._effective_max_mp()),int(world.get("mp"))+(preload("res://scripts/loot/regen_weight523.gd").paid(world,gain*cycles,0,true) if world.has_method("_carrying_capacity") else gain*cycles)))
