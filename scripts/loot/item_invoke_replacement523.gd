@@ -20,6 +20,8 @@ const KINDS := {1:"attack_source_spell",61:"defence_fixed_counter",3:"attack_fix
 var world: Node = null
 var state: Dictionary = {"schema":SCHEMA,"rolled":{}}
 var _elapsed: float = 0.0
+## Changes with the drawn slots (enchant_attack_spell523.worn_rows).
+var revision: int = 0
 var _replacement_cache: Dictionary = {}
 
 func configure(owner: Node) -> void:
@@ -30,6 +32,7 @@ func export_state() -> Dictionary:
 
 func import_state(value: Variant) -> void:
 	state = {"schema":SCHEMA,"rolled":{}}
+	revision += 1
 	if value is Dictionary and value.get("rolled") is Dictionary:
 		for uid: Variant in value.rolled:
 			var slots: Variant = value.rolled[uid]
@@ -85,6 +88,7 @@ func sync() -> bool:
 		changed = true
 	for uid: String in state.rolled.keys():
 		if not world.item_instances.has(uid): state.rolled.erase(uid); changed = true
+	if changed: revision += 1
 	return changed
 
 func tick(delta: float) -> void:
