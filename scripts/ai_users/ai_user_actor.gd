@@ -243,8 +243,10 @@ func take_damage(amount: int, critical: bool = false, damage_kind: String = "", 
 	# card, collection rows) pierces only this PvP reduction, never below zero.
 	var pierce: int = int(service.world._pvp_stat("pvp_reduction_ignore")) if service != null and is_instance_valid(service.world) else 0
 	# The hit's leftover damage-reduction ignore (skill_service.target_damage)
-	# lowers this AI user's own damage reduction, never below 0.
-	var own: int = preload("res://scripts/crafting/patch523_equipment_combat.gd").reduction_after_ignore(damage_reduction, preload("res://scripts/crafting/patch523_equipment_combat.gd").take_ignore(self))
+	# lowers this AI user's own damage reduction, never below 0. 아머 피어싱 cuts it first.
+	var held: int = damage_reduction
+	if service != null and is_instance_valid(service.world) and service.world.original_skills != null: held = roundi(service.world.original_skills.status.cut_reduction(self, float(held)))
+	var own: int = preload("res://scripts/crafting/patch523_equipment_combat.gd").reduction_after_ignore(held, preload("res://scripts/crafting/patch523_equipment_combat.gd").take_ignore(self))
 	var reduced: int = maxi(1, amount - maxi(0, pvp_reduction - pierce) - own)
 	# The original critical picture belongs to the attacker's weapon or spell
 	# (WeaponType / SpellClass CriticalEffectSpriteID); spells that only target

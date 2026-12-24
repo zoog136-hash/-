@@ -2019,11 +2019,12 @@ func _deal_held_player_hit(target: TwilightMonster, normal_damage: int, critical
 	var prior_hp: int=hp;var prior_mp: int=mp
 	# Source flat elemental amounts use separate channels; legacy element_bonus is percent.
 	var source_records: Array[Dictionary] = _all_equipped_records()
+	var element_weapon: Dictionary = original_skills.elemental_weapon_for_hit(ordinary_attack) if original_skills != null else {}
 	var source_resistance: Dictionary = {}
 	for element_channel: String in EQUIPMENT523_COMBAT.CHANNELS:
 		source_resistance[element_channel] = target.elemental_resistance_percent(element_channel)
 	var elemental_criticals: Array = []
-	var equipment523_extra: int = EQUIPMENT523_COMBAT.elemental_extra(source_records+[_elemental_weapon()] if not _elemental_weapon().is_empty() else source_records,source_resistance,rng,float(equipment523.policy.get("elemental_critical_multiplier",2.0)),float(target.get_meta("equipment523_element_critical_resistance",0.0)),_equipment_runtime_typed_sum("equipment523_element_crit_pct")+float(_elemental_weapon().get("element_crit_pct",0.0)),elemental_criticals)
+	var equipment523_extra: int = EQUIPMENT523_COMBAT.elemental_extra(source_records+[element_weapon] if not element_weapon.is_empty() else source_records,source_resistance,rng,float(equipment523.policy.get("elemental_critical_multiplier",2.0)),float(target.get_meta("equipment523_element_critical_resistance",0.0)),_equipment_runtime_typed_sum("equipment523_element_crit_pct")+float(_elemental_weapon().get("element_crit_pct",0.0)),elemental_criticals)
 	equipment523_extra += EQUIPMENT523_COMBAT.death_extra(source_records,float(equipment523.policy.get("death_damage_per_point",0.0)))
 	patch523_npc_spells.extensions.begin_incoming(target,int(final.damage)+equipment523_extra+stolen,kind,by_spell)
 	target.set_meta("title523_direct_life",target.life_id)
@@ -3196,16 +3197,18 @@ func _open_town_npc_function(npc: Dictionary) -> void:
 		"restore": death_recovery.open_ui()
 		_: hud.show_message(str(npc.get("name","")))
 
-## A placed portal takes the player at once. A teleport NPC names its
-## destination and price first and asks; the refusals come before the question,
+## A placed portal takes the player at once (user request 2026-11-19), one that
+## costs PORTAL_ASKS_FROM or more (지배의 탑 입구, 에오딘 성채, 공허의 성역) asks
+## as a teleport NPC does. That one names its destination and price first; the refusals come before the question,
 ## and the accepted trip is judged and priced again.
+const PORTAL_ASKS_FROM: int = 500000
 func _open_npc_destination(npc_id: String) -> void:
-	if TOWN_NPCS.is_placed_portal(TOWN_NPCS.record(self,npc_id)):
-		await _open_placed_portal(npc_id)
-		return
 	var offer: Dictionary = _npc_travel_quote(npc_id)
 	if not offer.get("ok",false):
 		hud.show_message(str(offer.reason))
+		return
+	if int(offer.route.cost)<PORTAL_ASKS_FROM and TOWN_NPCS.is_placed_portal(TOWN_NPCS.record(self,npc_id)):
+		await _open_placed_portal(npc_id)
 		return
 	var review: Dictionary = TOWN_NPCS.travel_review(offer.route,int(field_map.data.get("source_land_id",-1)))
 	hud.confirm_source_action(review.title,review.body,review.action,func(_count: int) -> void: await _open_placed_portal(npc_id))
@@ -16120,6 +16123,7 @@ func _player_critical_damage(raw_damage: int, attack_type: String) -> int:
 			final_damage += int(monsterbook523_runtime.extra_stats().get("magic_critical_damage",0))
 		_:
 			option_key = "melee_critical_damage"
+	if original_skills != null: final_damage += int(original_skills.stat("meleeCritDamage")) if option_key == "melee_critical_damage" else 0
 	return maxi(1, final_damage + int(round(_equipped_numeric_sum(option_key))))
 
 func _effective_ac() -> int:
@@ -17550,7 +17554,7 @@ func _competition523_enter_impl(id: int, ticket: Dictionary, loading: bool) -> D
 		_update_hud()
 	if player.auto_enabled:player.set_auto_enabled(false)
 	return {"ok":true,"saved":true,"land_id":row.arrival.land_id,"cost":row.tariff.TeleportCost,
-		"reason":str(row.name)+" 원본 입구로 이동했습니다 · 오프라인 탐방"}
+		"reason":str(row.arrival_text) if not str(row.get("arrival_text","")).is_empty() else str(row.name)+" 원본 입구로 이동했습니다 · 오프라인 탐방"}
 
 func competition523_return() -> Dictionary:
 	var model: Script=preload("res://scripts/dungeons/competition_dungeon523.gd")

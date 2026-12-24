@@ -85,6 +85,8 @@ func _run() -> void:
 	window.selected="eva"
 	window._select("einhasad")
 	check(window.selected=="einhasad" and growth.rerolls.is_empty(),"changing the god restores base odds (rerolls cleared)")
+	var ranges: Dictionary=WINDOW.ProbabilityPopup.stage_ranges([{"DeltaEnchant":1,"MinProbability":0,"MaxProbability":0},{"DeltaEnchant":2,"MinProbability":5000,"MaxProbability":10000}])
+	check(ranges=={2:[5000,10000]},"a stage without a +3 row lists only its +2 range: "+str(ranges))
 	var renewal: String=FileAccess.get_file_as_string("res://scripts/ui/renewal_hud.gd")
 	check(renewal.contains("_open_original_feature(\"emblems\")"),"문양 opens the original window first")
 	var feature_paths: Dictionary=preload("res://scripts/ui/original_ui/source_main_hud.gd").FEATURE_WINDOW_PATHS

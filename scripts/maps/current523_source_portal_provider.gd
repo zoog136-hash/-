@@ -87,6 +87,12 @@ static func _actor_level_condition(type: Dictionary, row: Dictionary, actor_leve
 	var fulfilled: bool=actor_level>=row.Value if type_id==91 else actor_level<=row.Value
 	return {"fulfilled":fulfilled,"actor_level":int(actor_level),"threshold":int(row.Value),"comparison":"at_least" if type_id==91 else "at_most","type":type.duplicate(true),"row":row.duplicate(true)}
 
+## A box is the same whichever corner its row names first: 190103 (the flag
+## area of 마수군왕의 집무실, the only such row) starts at its east side and held
+## the whole Land shut.
+static func _inside(territory: Dictionary, cell: Vector2i) -> bool:
+	return cell.x>=mini(int(territory.StartX),int(territory.EndX)) and cell.x<=maxi(int(territory.StartX),int(territory.EndX)) and cell.y>=mini(int(territory.StartY),int(territory.EndY)) and cell.y<=maxi(int(territory.StartY),int(territory.EndY))
+
 func _attribute_evaluation(definition: RefCounted, land_id: int, point: Vector2i, actor_level: Variant=null, open_policy: String=OPTIONS.SOURCE_CONDITIONS_V1) -> Dictionary:
 	var types: Dictionary={}
 	for row: Dictionary in definition.context_rows("LandAttributeType"): types[int(row.ID)]=row
@@ -100,9 +106,9 @@ func _attribute_evaluation(definition: RefCounted, land_id: int, point: Vector2i
 		var territory_id: int=int(row.get("TerritoryID",0))
 		if territory_id!=0:
 			var territory: Dictionary=definition.territories.get(territory_id,{})
-			if territory.is_empty() or territory.StartX>territory.EndX or territory.StartY>territory.EndY:
+			if territory.is_empty():
 				result.append({"reason":"attribute_territory_unresolved","row":row.duplicate(true)}); continue
-			if point.x<territory.StartX or point.x>territory.EndX or point.y<territory.StartY or point.y>territory.EndY: continue
+			if not _inside(territory,point): continue
 		var type: Dictionary=types.get(int(row.get("LandAttributeTypeID",-1)),{})
 		var name: String=str(type.get("Name","UNKNOWN"))
 		if open_policy==OPTIONS.OWN_ALWAYS_OPEN_V1 and type.get("ID")==144 and name=="CloseTime" and type.get("UnitID")==17:
@@ -239,7 +245,7 @@ func declarations_at(land_id: int, exact_asset: String, source_cell: Vector2i) -
 		var territory_id: int=int(row.get("TerritoryID",0))
 		if territory_id!=0:
 			var territory: Dictionary=definition.territories.get(territory_id,{})
-			if territory.is_empty() or source_cell.x<int(territory.StartX) or source_cell.x>int(territory.EndX) or source_cell.y<int(territory.StartY) or source_cell.y>int(territory.EndY): continue
+			if territory.is_empty() or not _inside(territory,source_cell): continue
 		var type: Dictionary=types.get(int(row.get("LandAttributeTypeID",-1)),{})
 		if type.is_empty() or _declared_inactive_restriction(type,row): continue
 		if int(type.get("UnitID",-1))==20 and int(row.get("Value",0))==0: continue

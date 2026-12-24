@@ -555,6 +555,7 @@ func _cast_impl(record: Dictionary, manual: bool, loading: bool, area_only: bool
 	var area_quote: Dictionary = material_plan(skill) if defer_materials else {}
 	if not str(area_quote.get("reason", "")).is_empty(): return false
 	var dash_end := Vector2.INF
+	if mode == "attack" and target != null and not ground_area: original_procs.prepare_leap(skill, target)
 	if not ground_area and (estimated_nodes.kind(skill) == "grab" or bool(skill.get("reference_dash", false))):
 		# A pressed dash/grab that has no free path says why (no silent slot).
 		if world.field_map == null and not skill.get("reference_dash", false):
@@ -790,6 +791,7 @@ func _commit_held_cast(skill: Dictionary, mode: String, target: TwilightMonster,
 	var npc_buffs_before: int = world.player_npc_buff_signature() if direct or (light_area_hud and native_material_only) else 0
 	trigger("on_skill", target, skill)
 	if dash_only and is_instance_valid(target): original_procs.on_dash(skill, target)
+	if skill.has("landing523"): original_procs.on_landing(skill, target)
 	if timing != 0:
 		timing = FRAME_HITCH.detail_next("skill.area_feedback" if area else "skill.buff_feedback",timing)
 	# A direct self effect can publish the live stats and paid materials
@@ -1214,6 +1216,13 @@ func _repeat_landed(skill: Dictionary, target: TwilightMonster) -> void:
 	var attack: Dictionary = attack_context(str(skill.get("attack_type", "melee")), false, true, true, _landed_critical)
 	attack["repeat_cast"] = true
 	trigger("on_hit", target, {}, attack)
+
+## 엘리멘탈 웨폰 for this hit. Its added element damage is an option of normal
+## attacks (BySpellAttack false) in an exclusive group, so one attack carries
+## it once: a normal attack's own hit, or the first hit of a repeat that lands.
+func elemental_weapon_for_hit(ordinary: bool) -> Dictionary:
+	if ordinary or (proc_depth == 0 and not _repeat_attack.is_empty() and not bool(_repeat_attack.fired)): return local_runtime.elemental_weapon()
+	return local_runtime.elemental_weapon_no_flat()
 
 func impact(skill: Dictionary, primary: TwilightMonster, expected_life: int = -1, direction: Vector2 = Vector2.ZERO, area_cast: bool = false, effect_on_target: bool = false, aimed: TwilightMonster = null) -> void:
 	# One cast reaches its targets and hits in one call: the worn items are
@@ -1898,7 +1907,7 @@ func _prepare_hit_step() -> bool:
 func _prepare_one() -> bool:
 	if catalog.resolved_signature != _prepare_signature:
 		_prepare_signature = catalog.resolved_signature
-		_prepare_records = catalog.possible_owned_records() if not _prepare_signature.is_empty() else [] as Array[Dictionary]
+		_prepare_records = catalog.possible_owned_records() if not _prepare_signature.is_empty() else ([] as Array[Dictionary])
 		_prepare_at = 0
 	if _prepare_at < _prepare_records.size():
 		begin_pass()
