@@ -185,7 +185,7 @@ func commit(candidate: Dictionary, inventory: Variant = null, native: Dictionary
 		world.consumable_service.import_state(native.consumable_state)
 	busy=false
 	world._update_hud()
-	# The window shows the new state; the callers skip an empty message.
+	# The client says nothing when a title is applied or stored.
 	return {"ok":true,"message":""}
 
 func start_trial(quest_id: int, revision: int) -> Dictionary:

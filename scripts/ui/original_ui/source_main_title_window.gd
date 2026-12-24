@@ -14,6 +14,8 @@ const FeatureReview=preload("res://scripts/ui/original_ui/source_main_awakening_
 ## (no stage -> grade rule in the tables), the authored probability labels
 ## (100%/55%/20%: TWILIGHT uses its own policy) and the personal title
 ## editor (kept in the TWILIGHT view).
+## The committed result opens the original letter (source_main_title_result.gd).
+const ResultScreen=preload("res://scripts/ui/original_ui/source_main_title_result.gd")
 const ROOT="UI/Title/Title_All.csb"
 const BADGE="UI/Title/Title_List_Badge.csb"
 const BENEFIT="UI/Title/Title_List_Benefit.csb"
@@ -24,6 +26,7 @@ const POPUP="Title_Popup_Upgrade/"
 const POPUP_Z: int=100
 var _popup: bool=false
 var _quest: int=-1
+var _result_screen: RefCounted
 
 func required_members() -> Array[String]:
 	return [ROOT,BADGE,BENEFIT,TEXT,COMMON,DONATION]
@@ -76,10 +79,7 @@ func _fill(root: Node2D, out: Dictionary) -> Dictionary:
 	for index: int in range(stages.size()):
 		var stage: Dictionary=stages[index]
 		var done: bool=index<achieved
-		var lines: Array[String]=[]
-		for id: Variant in stage.get("sub_effects",[]):
-			var effect: Dictionary=runtime.source.effects.get(int(id),{})
-			if not effect.is_empty():lines.append(_effect_text(runtime,effect))
+		var lines: Array[String]=_stage_lines(runtime,stage)
 		var spec: Dictionary={"Panel/Btn_Sub":{"activate":Callable(self,"_stage_pressed").bind(index)},
 			"Btn_Sub/Normal":{"visible":done or index==achieved},"Btn_Sub/Disabled":{"visible":not done and index!=achieved},
 			"Normal/Label_Title":{"role":"source_text","text":str(stage.get("name",""))},
@@ -165,6 +165,13 @@ static func _clear_clock(located: Dictionary) -> void:
 static func _signed(value: float) -> String:
 	return ("+" if value>0 else "")+(str(int(value)) if value==floorf(value) else String.num(value,2))
 
+func _stage_lines(runtime: Object, stage: Dictionary) -> Array[String]:
+	var lines: Array[String]=[]
+	for id: Variant in stage.get("sub_effects",[]):
+		var effect: Dictionary=runtime.source.effects.get(int(id),{})
+		if not effect.is_empty():lines.append(_effect_text(runtime,effect))
+	return lines
+
 func _effect_text(runtime: Object, effect: Dictionary) -> String:
 	return "%s %s" % [runtime.effect_label(str(effect.get("type",""))),_signed(float(effect.get("value",0)))]
 
@@ -215,11 +222,41 @@ func _review(route: String) -> Dictionary:
 		_message(str(reviewed.get("message","")))
 		return reviewed
 	var owner: Object=hud()
+	var stage: Dictionary=runtime.next_stage()
 	FeatureReview.request(owner,"작위 승급 심사",str(reviewed.message),"심사",func(_count: int) -> void:
 		var result: Dictionary=runtime.attempt(route,revision)
-		if not str(result.get("message","")).is_empty():_message(str(result.message))
-		if is_open():_stage())
+		if is_open():_stage()
+		if result.get("ok",false) and _show_result(runtime,stage):return
+		if not str(result.get("message","")).is_empty():_message(str(result.message)))
 	return {"ok":true,"review":route}
+
+func _show_result(runtime: Object, stage: Dictionary) -> bool:
+	var parent: Object=_parent.get_ref() if _parent!=null else null
+	if not is_open() or not parent is Node:return false
+	# One screen per result: its record is shaped for the stage, and the renderer
+	# keeps a pack's scene records.
+	close_probability()
+	_result_screen=ResultScreen.new()
+	if not _result_screen.configure(_pack,hud()).get("ok",false):return false
+	var success: bool=bool(runtime.state.last_result.get("success",false))
+	var text: Dictionary=ResultScreen.sentences(runtime.source,stage,success,int(runtime.state.revision),str(world().get("character_display_name")))
+	if not _result_screen.open(parent,success,text,str(stage.get("name","")),_stage_lines(runtime,stage),ResultScreen.pictures(stage)).get("ok",false):return false
+	_result_screen.cover(_scene)
+	return true
+
+## The result screen while it is open (it owns every press), else null: the HUD
+## and the back key treat it as the 확률 popups of the other windows.
+func probability_scene() -> Node2D:
+	return _result_screen._scene if _result_screen!=null and _result_screen.is_open() else null
+
+func close_probability() -> bool:
+	if probability_scene()==null:return false
+	_result_screen.close()
+	return true
+
+func close() -> void:
+	close_probability()
+	super.close()
 
 func _help() -> Dictionary:
 	var shown: Dictionary=_open_help(HelpBox.TITLE)

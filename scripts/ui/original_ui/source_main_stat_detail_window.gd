@@ -192,7 +192,10 @@ func _notify(text: String) -> void:
 	if hud!=null and hud.has_method("show_message"):hud.call("show_message",text)
 
 ## The status sheet's number text.
+## Text_Value starts 25 px before the panel's edge: "22.0%" lost its unit.
+## A whole percentage has no decimals ("22%").
 static func value_text(key: String, number: Variant) -> String:
+	if number is float and key in PERCENT and is_equal_approx(number,roundf(number)):number=int(roundf(number))
 	var suffix: String="%" if key in PERCENT else "초" if key=="attack_interval" else ""
 	return ("%.1f" % float(number) if number is float else str(number))+suffix
 

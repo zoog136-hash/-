@@ -133,7 +133,7 @@ func _ui_audit_2026_12_24(hud: String) -> void:
 	var guardian: RefCounted = preload("res://scripts/growth/guardian_source.gd").new()
 	check(guardian.availability({"server_limit_set_id":5}) == IDENTITY.unavailable() and guardian.availability({}) == "", "a server-limited guardian says the original notice")
 	var titles := preload("res://scripts/titles/title_personal523.gd")
-	check(titles._refused_name().begins_with("사용할 수 없는 개인 호칭입니다.") and titles._refused_name().contains("2~16자"), "a refused name states the lengths")
+	check(titles.NAME_ERROR.begins_with("사용할 수 없는 개인 호칭입니다.") and titles.NAME_ERROR.contains("2~16자"), "a refused name states the lengths")
 	var combinations: String = FileAccess.get_file_as_string("res://scripts/combinations/view.gd")
 	check(combinations.contains("if BuildFlags.developer_ui():\n\t\tvar install: Button") and not combinations.contains("TWILIGHT 설정입니다"), "조합 has no install button or setting note on a phone")
 	var clans: Array = preload("res://scripts/ai_users/ai_user_state.gd").rules().get("clans", [])

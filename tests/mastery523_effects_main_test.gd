@@ -22,11 +22,14 @@ func confirm(world, name: String) -> void:
 	check(dialog != null,"actual confirmation: "+name)
 	if dialog != null:
 		if name == "MasteryRepair":
-			var explicit_repair: bool = false
-			for label: Node in dialog.find_children("*","Label",true,false):
-				if label.text.contains("빠진 옵션만 되살립니다") and label.text.contains("바뀌지 않습니다"): explicit_repair = true
+			# The original review wraps its text over pages; the TWILIGHT dialog has labels.
+			var body: String = "".join(dialog._pages) if "_pages" in dialog else "".join(dialog.find_children("*","Label",true,false).map(func(label: Label) -> String: return label.text))
+			body = body.replace("\n","").replace(" ","")
+			var explicit_repair: bool = body.contains("빠진옵션만되살립니다") and body.contains("바뀌지않습니다")
 			check(explicit_repair,"actual repair confirmation explains inferred fixed-only recovery and no reroll")
-		dialog.confirm_button.pressed.emit()
+		if dialog.confirm_button is Button: dialog.confirm_button.pressed.emit()
+		else:
+			while dialog.name == "TwilightConfirmation": dialog._accept()
 
 func capture(world, name: String) -> void:
 	var output: String = OS.get_environment("TWILIGHT_MASTERY_CAPTURE_DIR")

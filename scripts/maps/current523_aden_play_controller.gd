@@ -1172,7 +1172,7 @@ const RESUME_WAIVE: Array[String] = ["NoTeleportCome","NoTeleport","NeverTelepor
 	"NoPurplePushOnDie","NpcBuff","ObjectLazyLoad","LandPlayerSocketTimeoutSecond","IdleTime","UsableCallClan","LandCondition",
 	"CompetitionDungeonLand","NoDropItem","NoLoseExperience","NoBookmark","Underground","Underwarter","FlagTerritory",
 	"TakeDeathPenaltyFromNPC","NoSpell","NoBuffGroup","NoHellVirtuePoint","KillStreakClassID","AlwaysWakeNpc","WeaponDisable",
-	"GivenSpellClassID","NoReusableSoloLand","TheberasBoss","RemoveEarthObjectUserCountOnLeave"]
+	"GivenSpellClassID","NoReusableSoloLand","TheberasBoss","RemoveEarthObjectUserCountOnLeave","PccheckLog","NoHellKillCount"]
 ## Geographic restrictions ignored during normal teleport and return.
 const TELEPORT_AREA_WAIVE: Array[String] = ["NoTeleport", "NoTeleportCome", "NeverTeleport", "CannotEscape"]
 ## Names of the original LandAttribute declarations in force at a position
@@ -1233,23 +1233,46 @@ func resume_saved_spot(land_id: int) -> void:
 ## In-Land restrictions that do not gate a content teleport into that Land.
 const CONTENT_ENTRY_WAIVE := ["NoTeleport","TurnOffAutoForTeleport","NoPurplePushOnDie","NpcBuff","NoTeleportCome"]
 
+## Every move into a Land asks its hours (dungeon_play_service land_refusal).
+func _land_time_refusal(land_id: int) -> String:
+	var world: Node=_world()
+	var service: Variant=world.get("dungeon_play") if is_instance_valid(world) else null
+	return service.land_refusal(land_id) if service!=null and service.has_method("land_refusal") else ""
+
 ## `save_changes`: prepared save overrides (current523_map_travel_payment)
 ## saved with the arrival, e.g. a teleport item's debit.
 func enter_source_land(land_id: int, bounds: Array, waive: Array = CONTENT_ENTRY_WAIVE, save_changes: Dictionary={}) -> bool:
 	if _source_travel_busy: problem="다른 지도 이동을 준비하고 있습니다."; return false
 	_last_source_transition={"ok":false,"saved":false,"uncertain":false}
+	problem=_land_time_refusal(land_id)
+	if not problem.is_empty():return false
 	_content_entry_land=land_id;_content_entry_waive=waive.duplicate()
 	var moved: bool=_enter_source_land(land_id,bounds,save_changes)
-	if moved: EVENT_PICTURES.arrive(_world())
+	if moved: _arrived(_world())
 	_content_entry_land=-1;_content_entry_waive=[]
 	return moved
+
+func _arrived(world: Node) -> void:
+	EVENT_PICTURES.arrive(world)
+	_boss_hours.call_deferred()
+
+## A Land whose bosses all keep weekly hours says so to who comes outside them.
+func _boss_hours() -> void:
+	var world: Node=_world()
+	if not active or _source_field==null or not is_instance_valid(world) or world.get("hud")==null: return
+	var words: String=SOURCE_SPAWNS.boss_hours(_source_field.data.get("monster_spawn",[]),int(Time.get_unix_time_from_system()))
+	if words.is_empty(): return
+	world.hud.show_message(words)
+	world.hud.append_log(words)
 
 func enter_source_land_loading(land_id: int, bounds: Array, waive: Array = CONTENT_ENTRY_WAIVE, save_changes: Dictionary={}, prioritize_atlases: bool=false) -> bool:
 	if _source_travel_busy: problem="다른 지도 이동을 준비하고 있습니다."; return false
 	_last_source_transition={"ok":false,"saved":false,"uncertain":false}
+	problem=_land_time_refusal(land_id)
+	if not problem.is_empty():return false
 	_content_entry_land=land_id;_content_entry_waive=waive.duplicate()
 	var moved: bool = await _enter_source_land_impl(land_id,bounds,save_changes,true,prioritize_atlases)
-	if moved: EVENT_PICTURES.arrive(_world())
+	if moved: _arrived(_world())
 	_content_entry_land=-1;_content_entry_waive=[]
 	return moved
 
@@ -1262,6 +1285,7 @@ func enter_source_land_loading(land_id: int, bounds: Array, waive: Array = CONTE
 ## and the non-entry declarations do not hold; MinLevel is still judged). Only a cell change
 ## into the portal cell fires it: arriving on one (or standing on it while
 ## the travel cooldown runs) does not, and auto hunting never walks through.
+const HALL_DOORS=preload("res://scripts/maps/judgement_hall_doors523.gd")
 const PORTAL_DEF=preload("res://scripts/resources/current523_definition_rows.gd")
 var _portal_cells_land: int=-2147483647
 var _portal_cells: Dictionary={}
@@ -1279,11 +1303,13 @@ var last_walk_in_portal: Dictionary={}
 ## Lands of 시간의 균열) and RemoveEarthObjectUserCountOnLeave (a count kept when
 ## leaving 포세이돈 신전) refused every player at 쿠쿨칸의 제단 and 포세이돈 신전,
 ## whose only way in is an NPC of the Land before them. MinLevel / MaxLevel, CloseTime,
-## PccheckLog and every other declaration still hold.
+## and every other declaration still hold. PccheckLog (지배의 탑 정상 47223, a
+## log of the server) is no entry rule; the six other Lands that name it stay
+## held by their own rules (user decision 2026-12-24 "지배는 열어").
 const WALK_IN_WAIVE := ["NoTeleport","TurnOffAutoForTeleport","NoPurplePushOnDie","NpcBuff","NoTeleportCome","LandPlayerSocketTimeoutSecond","ObjectLazyLoad","IdleTime","UsableCallClan","LandCondition","CompetitionDungeonLand",
 	"NoDropItem","NoLoseExperience","NoBookmark","Underground","Underwarter","FlagTerritory","TakeDeathPenaltyFromNPC","BlockLoginEnter",
 	"NoSpell","NoBuffGroup","NoHellVirtuePoint","KillStreakClassID","AlwaysWakeNpc","WeaponDisable","GivenSpellClassID","NoReusableSoloLand",
-	"OkPVPRevengeTeleport","NoHellKillCount","TheberasBoss","RemoveEarthObjectUserCountOnLeave"]
+	"OkPVPRevengeTeleport","NoHellKillCount","TheberasBoss","RemoveEarthObjectUserCountOnLeave","PccheckLog"]
 ## Cells per trigger tick still counted as walking (2.5x speed cap x 0.2 s ~ 1.2).
 const WALK_IN_MAX_STEP: int=4
 
@@ -1295,6 +1321,7 @@ func source_portal_cells() -> Dictionary:
 	if PORTAL_DEF.not_installed() or PORTAL_DEF.row_count("Portal")<=0: return _portal_cells
 	for row: Dictionary in PORTAL_DEF.related("Portal","SourceLandID",land):
 		if int(row.get("TargetTerritoryID",0))>0: _portal_cells[Vector2i(int(row.SourceX),int(row.SourceY))]=int(row.ID)
+	_portal_cells.merge(HALL_DOORS.cells(land))
 	return _portal_cells
 
 ## Called by the world's field trigger tick. Returns the walk-in result when
@@ -1333,8 +1360,8 @@ func use_walk_in_portal(id: int) -> Dictionary:
 
 func _use_walk_in_portal_impl(id: int, loading: bool) -> Dictionary:
 	var world: Node=_world()
-	var portal: Dictionary=PORTAL_DEF.row("Portal",id)
-	var territory: Dictionary=PORTAL_DEF.row("Territories",int(portal.get("TargetTerritoryID",0))) if not portal.is_empty() else {}
+	var portal: Dictionary=PORTAL_DEF.row("Portal",id) if id>0 else {}
+	var territory: Dictionary=PORTAL_DEF.row("Territories",int(portal.get("TargetTerritoryID",0))) if not portal.is_empty() else HALL_DOORS.arrival(id)
 	if territory.is_empty():
 		last_walk_in_portal={"ok":false,"id":id,"reason":"포탈 도착 지역(Territories) 원본 행이 없습니다"}
 		return last_walk_in_portal
@@ -1357,6 +1384,8 @@ func _use_walk_in_portal_impl(id: int, loading: bool) -> Dictionary:
 func entry_refusal(land_id: int, bounds: Array, waive: Array) -> String:
 	var world: Node=_world()
 	if not active or not source_owned or not is_instance_valid(world) or not valid_landing_bounds(bounds): return ""
+	var spent: String=_land_time_refusal(land_id)
+	if not spent.is_empty(): return spent
 	var cell:=Vector2i((int(bounds[0])+int(bounds[2]))/2,(int(bounds[1])+int(bounds[3]))/2)
 	var entry: Dictionary=_entry_context(land_id,str(PORTAL_DEF.row("Land",land_id).get("AssetPath","")),cell,_actor_state(world),"",waive)
 	var hold: String=str(entry.get("source_travel_hold",""))

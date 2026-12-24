@@ -410,6 +410,9 @@ const CODE_EXTERNAL_TEXTURE_NODES := {
 	"UI/Mastery/Mastery_List_Weapon.csb":[3640],
 	# Original card pictures (source_main_change_window): CardSample sprites.
 	"UI/Change/Change_DetailView.csb":[38328],
+	# 용병 파견 buff icons and the pictures of the currencies they cost.
+	"UI/Change/Change_Popup_Dispatch_Set.csb":[31344,30600,26580,25836,21904,21160],
+	"UI/Change/Change_List_Explore_Buff.csb":[1436],
 	"UI/Change/Change_Card_A_Common.csb":[2256],
 	"UI/Change/Change_Card_A_Rare.csb":[2260],
 	"UI/Change/Change_Card_A_Unique.csb":[2304],
@@ -421,7 +424,11 @@ const CODE_EXTERNAL_TEXTURE_NODES := {
 	"UI/Clan/Clan_Mark_FlagSlot.csb":[6308],
 	"UI/Clan/Clan_Popup_Symbol.csb":[1208],
 	# Original 오림의 흔적 buff icons (source_main_dungeon_window): BuffClass OnIconID.
-	"UI/Mission/Mission_Dungeon_TracesOrim_SlotBtn.csb":[4196],
+	# and the picture of the price's currency (Sp_Icon_TokenOfOrim is a sample).
+	"UI/Mission/Mission_Dungeon_TracesOrim_SlotBtn.csb":[4196,3380],
+	# The 오림의 흔적 chapter backgrounds and the chosen hero's picture.
+	"UI/Mission/Mission_Dungeon_PanelOrim.csb":[2008,1564],
+	"UI/Mission/Mission_Dungeon_TracesOrim.csb":[22996],
 	# Original attendance reward pictures (source_main_attendance_window):
 	# the slots' Sp_IconSample (a serialized sample, never the reward's art).
 	"UI/Attendance/Attendance_Slot.csb":[2972],

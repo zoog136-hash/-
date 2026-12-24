@@ -15,16 +15,27 @@ extends RefCounted
 ## 지배 tabs (DominationStoneGroup.TowerID -> DominationStoneTower name);
 ## tapping a stone registers it in (or removes it from) the FusionBox.
 ## Not connected (reported): its sort popup, back button, count and tooltip,
-## and the probability popup. Tab_Dismantle requires the two original
-## projects added after UI52. Its absence does not disable other tabs.
+## and the probability popup. UI52 lacks the two original projects of
+## Tab_Dismantle: their records come from the complete manifest and the a9
+## add-on (_dismantle_pack). Their absence does not disable other tabs.
 const Scene=preload("res://scripts/ui/original_ui/sprite_scene.gd")
 const StageReads=preload("res://scripts/ui/original_ui/source_stage_tree_reads.gd")
 const InventoryImages=preload("res://scripts/ui/original_ui/source_main_inventory_images.gd")
 const Storage=preload("res://scripts/ui/original_ui/source_main_storage_window.gd")
 const SRC=preload("res://scripts/domination/domination_stone_source.gd")
+const ExtendedPack=preload("res://scripts/ui/original_ui/source_extended_scene_pack.gd")
 const Dismantle=preload("res://scripts/domination/domination_stone_dismantle.gd")
 const TAB_DISMANTLE="UI/DominationStone/DominationStone_Tab_Dismantle.csb"
 const DISMANTLE_BOX="UI/DominationStone/DominationStone_DismantleBox.csb"
+## The records UI52 lacks: [offset, length, SHA-256] in the complete manifest
+## and [length, SHA-256] of the add-on file.
+const DISMANTLE_SPANS={DISMANTLE_BOX:[70095648,1274026,"e29f301ebf22f9bb5a29eca0c19893c8d927b7bbd50371fb422610608836b99f"]}
+const DISMANTLE_FILES={TAB_DISMANTLE:[137064,"4d603a76ef59254c192ffed06b7aa20572b9d711c2a84a988c2854d665707fb1"]}
+## UI52 also left the tab's own ProjectNode out of DominationStone_All. In the
+## original it is Tab_Fusion's node (same place and fields) under another
+## name, file and offset, authored hidden.
+const TAB_FUSION_NODE=16020
+const TAB_DISMANTLE_NODE=15692
 const P_DISMANTLE="DominationStone_All_Layout/DominationStone_Tab_Dismantle/Nd_Dismantle/"
 const DISMANTLE_SLOT="DominationStone_Dismantle_Slot_"
 const ROOT="UI/DominationStoneScene.csb"
@@ -69,6 +80,8 @@ const FUSION_SLOT="DominationStone_FusionBox/Nd_Fusion/Nd_Fusion_Slot/Domination
 const GRADE_CHECKS={"Nd_CheckBox_Unique":3,"Nd_CheckBox_Legend":4,"Nd_CheckBox_Epic":5}
 signal closed
 var _pack: RefCounted
+## The pack given to configure() while _pack holds the wider one.
+var _narrow_pack: RefCounted
 var _hud: WeakRef
 var _world: WeakRef
 var _parent: WeakRef
@@ -112,6 +125,7 @@ func open(parent: Node, world: Node) -> Dictionary:
 	_world=weakref(world)
 	_fusion.clear()
 	_result={}
+	if _tab=="dismantle" and not _dismantle_pack():_tab="power"
 	return _stage()
 
 func refresh() -> Dictionary:
@@ -121,6 +135,9 @@ func close() -> void:
 	_reset_materials()
 	_material_grades.clear()
 	_close_help()
+	if _narrow_pack!=null:
+		_pack=_narrow_pack
+		_narrow_pack=null
 	var previous: Node2D=_scene
 	_scene=null
 	if is_instance_valid(previous) and not previous.is_queued_for_deletion():
@@ -489,6 +506,8 @@ func _inventory_spec(runtime: Object, spec: Dictionary, path: String) -> void:
 		spec[path+"Tab/"+tab+"_On"]={"visible":on,"activate":Callable(self,"_select_inventory_tab").bind(tab)}
 		spec[path+"Tab/"+tab+"_Off"]={"visible":not on,"activate":Callable(self,"_select_inventory_tab").bind(tab)}
 	spec[path+"ScrollView"]={"role":"source_scroll","input":Callable(_inventory_scroller,"input")}
+	# UITextData_Korean 57003 / 56993 (the CSB's own text is a sample).
+	spec[path+"Label_Title"]={"role":"source_text","text":"분해 재료" if _tab=="dismantle" else "합성 재료"}
 	# Label_Count's authored "120/120" names no TWILIGHT limit.
 	spec[path+"Nd_Number"]={"visible":false}
 
@@ -907,10 +926,35 @@ func _select_tab(tab: String) -> Dictionary:
 ## The original Tab_Dismantle shares its inventory, grade controls and
 ## Fusion_Slot project with fusion. Never share the pending transaction.
 func _dismantle() -> Dictionary:
-	if not _pack.manifest.scenes.has(TAB_DISMANTLE) or not _pack.manifest.scenes.has(DISMANTLE_BOX):
+	if not _dismantle_pack():
 		_message("지금은 지배석을 분해할 수 없습니다")
 		return {"ok":false,"error":"domination_dismantle_pack_missing"}
 	return _select_tab("dismantle")
+
+## Read on the first press of the tab and kept until the window closes.
+func _dismantle_pack() -> bool:
+	if _pack.manifest.scenes.has(TAB_DISMANTLE) and _pack.manifest.scenes.has(DISMANTLE_BOX):return true
+	var wider: RefCounted=ExtendedPack.over(_pack,DISMANTLE_SPANS,DISMANTLE_FILES,{ALL:_all_with_dismantle()})
+	if wider==null:return false
+	_narrow_pack=_pack
+	_pack=wider
+	return true
+
+func _all_with_dismantle() -> Dictionary:
+	var record: Dictionary=_pack.scene(ALL)
+	if not Scene._node_at_offset(record.get("nodeTree",{}),TAB_DISMANTLE_NODE).is_empty():return record
+	var children: Array=record.nodeTree.children
+	for at: int in children.size():
+		if int(children[at]._offset)!=TAB_FUSION_NODE:continue
+		var node: Dictionary=children[at].duplicate(true)
+		node._offset=TAB_DISMANTLE_NODE
+		node.options.fileName=TAB_DISMANTLE.trim_prefix("UI/")
+		node.options.nodeOptions.name="DominationStone_Tab_Dismantle"
+		node.options.nodeOptions.visible=0
+		children.insert(at+1,node)
+		if record.has("_selected_source_offsets"):record._selected_source_offsets.append(TAB_DISMANTLE_NODE)
+		break
+	return record
 
 func _reset_materials() -> void:
 	_materials.clear()
