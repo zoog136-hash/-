@@ -1055,7 +1055,7 @@ func _fill_main(world: Node, root: Node2D, out: Dictionary) -> Dictionary:
 				(row as Node).queue_free()
 		var rows: Array=[]
 		for id: String in column[2]:rows.append(_item_row(world,id,column[0]))
-		var filled: Dictionary=_fill_windowed(root,out,column[1],column[0],rows,{},TAB_MAIN)
+		var filled: Dictionary=_fill_windowed(root,out,column[1],column[0],rows)
 		if not filled.get("ok",false):return filled
 	return last_result if root==_scene else {"ok":true}
 
@@ -1390,7 +1390,7 @@ func _fill(root: Node2D, out: Dictionary, suffix: String, scroll: String, rows: 
 ## than it shows turned every label of the window into white boxes (GL).
 var _windows: Dictionary={}
 
-func _fill_windowed(root: Node2D, out: Dictionary, suffix: String, scroll: String, rows: Array, reads: Dictionary={}, member: String=TAB_LIST) -> Dictionary:
+func _fill_windowed(root: Node2D, out: Dictionary, suffix: String, scroll: String, rows: Array, reads: Dictionary={}) -> Dictionary:
 	var list: Dictionary=NamedTree.locate(root,out,suffix)
 	var node: Variant=list.player.source_nodes.get(list.offset) if list.get("ok",false) else null
 	var content: Variant=node.get_meta("source_list_content",null) if is_instance_valid(node) and node.has_meta("source_list_content") else null
@@ -1398,7 +1398,7 @@ func _fill_windowed(root: Node2D, out: Dictionary, suffix: String, scroll: Strin
 	if rows.is_empty():
 		_windows[scroll]={"content":content,"size":Vector2.ZERO,"rows":rows,"height":1.0,"mounted":{}}
 		return {"ok":true,"pictures":0,"rows":0}
-	var size: Vector2=NamedTree.list_size(out,_pack,member,suffix.trim_prefix(P_LIST).trim_prefix(P_MAIN),reads)
+	var size: Vector2=NamedTree.list_size(out,_pack,TAB_MAIN if suffix.begins_with(P_MAIN) else TAB_LIST,suffix.trim_prefix(P_LIST).trim_prefix(P_MAIN),reads)
 	var height: float=float(_tree.row_panel(str(rows[0].member),reads).size[1])
 	if height<=0.0:return _fail("source_production_window_row_geometry_missing")
 	_windows[scroll]={"content":content,"size":size,"rows":rows,"height":height,"mounted":{}}
