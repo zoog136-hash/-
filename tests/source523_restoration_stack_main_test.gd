@@ -96,7 +96,7 @@ func _exercise(world: TwilightWorld) -> void:
 		if not _expect(quote.get("ok",false) and quote.get("name") == key, "the actual merchant quotes the original key for #%d" % id): return
 		prices += int(quote.payment.amount)
 		var row: int = window.goods().find_custom(func(entry: Dictionary) -> bool: return int(entry.id) == int(OFFERS[id]))
-		if not _expect(row >= 0 and _owned_text(window,row) == ("3" if id == 237 else "0"), "the original store shows the count of the selected bag item"): return
+		if not _expect(row >= 0 and _owned_text(window,row) == ("3" if id == 237 else ""), "the original store shows the count of an owned bag item and none for one not owned"): return
 		if id == 237:
 			var before_failure: String = FileAccess.get_sha256(world.save_path())
 			world.equipment_collections.test_save_writer = func(_path: String,_data: Dictionary) -> Error: return ERR_CANT_CREATE
@@ -164,10 +164,12 @@ func _open_original_merchant(world: TwilightWorld) -> RefCounted:
 	var window: RefCounted = world.hud.original_main_ui_controller.store_window()
 	return window if _expect(window != null and window.is_open(), "original NPC Store_All opens") else null
 
+## The owned count the player sees: empty while its label is hidden (none owned).
 func _owned_text(window: RefCounted, index: int) -> String:
 	var row: Node = window._list.content.get_child(index)
 	for node: Node in row.source_nodes.values():
 		if node.name == &"Text_Amount" and node.has_meta("source_text"):
+			if not node.is_visible_in_tree(): return ""
 			return str(node.get_meta("source_text").original_options.text)
 	return ""
 

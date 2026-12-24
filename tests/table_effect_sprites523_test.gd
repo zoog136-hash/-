@@ -40,7 +40,8 @@ func original() -> void:
 	var tool: Object = load(COOK_TOOL).new()
 	tool.set("_effect_index", {"domains":{"sprite:15873":PackedInt32Array([0]), "sprite:18953":PackedInt32Array([0, 3]), "sprite:13758":PackedInt32Array([3])}})
 	var asked: Dictionary = {}
-	for row: Array in tool.call("effect_sprites", {}):
+	# The bank options the tool's own run hands over: its 오림의 흔적 rows read them.
+	for row: Array in tool.call("effect_sprites", {"current523_source_bank":SOURCE.options({}).options}):
 		if row[0] != "table": continue
 		if not asked.has(row[1]): asked[row[1]] = []
 		asked[row[1]].append(row[2])
