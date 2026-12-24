@@ -114,10 +114,21 @@ func roster() -> void:
 	if not await menu("clan523"):return
 	var window: RefCounted=controller.clan_window()
 	if not check(window!=null and window.is_open(),"original clan frame"):return
-	window.set_name_text("검증")
+	window.set_name_text("")
 	if not await press("_create_requested"):return
+	check(not hud.has_node("Root/TwilightConfirmation") and not world.clan523.has_clan(),"an empty name is refused before the question")
+	window.set_name_text("검증")
+	var funds: int=world.gold
+	if not await press("_create_requested"):return
+	if not await cancel_review():return
+	check(not world.clan523.has_clan() and world.gold==funds,"취소 founds nothing and pays nothing")
+	if not await press("_create_requested"):return
+	if not await press("_accept"):return
+	check(world.clan523.has_clan() and world.gold==funds-100000,"확인 founds the clan for its fee once")
 	var service: Object=world.ai_users
 	service.state.reset()
+	if not await relation(window,service):return
+	if not await donation(window):return
 	for i: int in 10:
 		var id: String="test"+str(i)
 		service.state.state.roster[id]={"id":id,"name":"유저"+str(i),"class_id":"knight","level":45,"exp":0,"alignment":100,"clan":"","personality":"defender","gear":1.0,"pk":0,"kills":0,"deaths":0,"potions":30}
@@ -169,6 +180,54 @@ func roster() -> void:
 		if not await local(hud.workspace.find_child("ClanSection_"+section,true,false),section):return
 		check(window.is_open() and window.roster.section==section and not hud.workspace.visible,"management shortcut "+section)
 	roster_done=true
+
+func shown_text(suffix: String) -> String:
+	for node: Node in hud.find_children(suffix.get_file(),"Node2D",true,false):
+		if node.is_visible_in_tree() and node.has_meta("source_text") and node.get_meta("original_ui_source",{}).get("scene")==suffix.get_base_dir():return "".join(node.get_meta("source_text").source_lines)
+	return ""
+
+## 혈맹 정보's 적대 / 동맹 side: listed, a day before 삭제, then deleted.
+func relation(window: RefCounted,service: Object) -> bool:
+	if not check(window.relation.available(window._pack),"original relation pages"):return false
+	var enemy: String="UI/Clan/Clan_Tab_Join_Info_Enemy.csb"
+	check(shown_text(enemy+"/Text_Number")=="적대 혈맹 0/120" and shown_text(enemy+"/Text_Message")=="적대 혈맹이 없습니다.","an empty enemy list names its limit")
+	check(shown_text("UI/Clan/Clan_Tab_Join_Info.csb/Text_Member_1")=="1/50","혈맹 인원 shows its limit")
+	check(service.clan_action("enemy","wind").get("ok",false),"fixture: a declared clan")
+	window.refresh()
+	await frames()
+	check(shown_text(enemy+"/Text_Number")=="적대 혈맹 1/120" and shown_text("UI/Clan/Clan_List_Join_Enemy.csb/Label_Name")=="바람길","the declared clan is listed")
+	if not await press("_toggle","wind"):return false
+	if not await press("_delete"):return false
+	check(service.state.declared("wind") and not hud.has_node("Root/TwilightConfirmation"),"삭제 waits a day after the declaration")
+	service.state.state.declared["wind"]=int(service.state.now())-90000
+	window.refresh()
+	await frames()
+	if not await press("_delete"):return false
+	if not await cancel_review():return false
+	check(service.state.declared("wind"),"취소 keeps the enemy")
+	if not await press("_delete"):return false
+	if not await press("_accept"):return false
+	check(not service.state.declared("wind") and shown_text(enemy+"/Text_Number")=="적대 혈맹 0/120","확인 deletes it")
+	for tab: String in ["ally","request"]:
+		if not await press("_select",tab):return false
+		check(window.relation.tab==tab,"relation tab "+tab)
+	check(shown_text("UI/Clan/Clan_Tab_Join_Info_Request.csb/Text_Message")=="동맹 요청이 없습니다.","no request waits")
+	return true
+
+func donation(window: RefCounted) -> bool:
+	var before: Array=[world.gold,world.clan523.export_state()]
+	if not await press("_open_donate"):return false
+	if not await press("_donate_requested"):return false
+	if not await cancel_review():return false
+	check(world.gold==before[0] and world.clan523.export_state()==before[1],"취소 donates nothing")
+	if not await press("_donate_requested"):return false
+	if not await press("_accept"):return false
+	check(world.gold==before[0]-200000 and str(hud.message_label.text).begins_with("200,000 아데나를 기부하고 혈맹 경험치 90EXP"),"확인 donates once and names what was given")
+	if not await press("_item_info"):return false
+	check(controller.item_tooltip_is_open() and window.donate_is_open(),"a weekly reward opens its item information")
+	hud._close_workspace()
+	await frames()
+	return await menu("clan523")
 
 func find_text(node: Node,text: String) -> Control:
 	if node is CanvasItem and not node.is_visible_in_tree():return null
