@@ -221,9 +221,9 @@ func ordinary_status() -> void:
 func named_field_bosses() -> void:
 	var status = world.original_skills.status
 	var stun: Dictionary = {"id":"검증", "status":"stun", "status_chance":1.0, "duration":5.0}
-	for npc: int in [370, 369, 714, 50562, 358, 1882]:
+	for npc: int in [370, 369, 714, 50562, 358]:
 		var expected: bool = immune(npc).has("stun")
-		check(expected == (npc not in [358, 1882]), "original stun row of #%d" % npc)
+		check(expected == (npc != 358), "original stun row of #%d" % npc)
 		var monster: TwilightMonster = spawn(npc, expected)
 		if not check(monster != null, "#%d stands in its field region" % npc): continue
 		var landed: int = 0
@@ -233,9 +233,10 @@ func named_field_bosses() -> void:
 		monster.apply_stun(5.0)
 		check(monster.is_stunned() != expected, "a direct stun on #%d" % npc)
 		monster.free()
-	# 유령선: a boss of another land without these immunity rows.
-	var ship: Array = preload("res://scripts/monsters/npc_traits523.gd").declared(69221).immune
-	for kind: String in ["stun", "hold", "fear"]: check(not immune(69221).has(kind) and not ship.has(kind), "#69221 has no %s immunity" % kind)
+	# 드레이크 #1882 and 유령선 #69221 live on other lands and have no such row.
+	for npc: int in [1882, 69221]:
+		var named: Array = preload("res://scripts/monsters/npc_traits523.gd").declared(npc).immune
+		for kind: String in ["stun", "hold", "fear"]: check(not immune(npc).has(kind) and not named.has(kind), "#%d has no %s immunity" % [npc, kind])
 
 ## 혈맹 레이드 and 오림 던전 build their own record and name the NpcClass.
 func declared_boss() -> void:
