@@ -33,7 +33,21 @@ static func enter_game(world: Node, job: String = "기사") -> bool:
 	if confirm.disabled:
 		return false
 	confirm.pressed.emit()
+	_show_class_body(world, job)
 	return not bool(hud.get("class_picker_initial")) and str(world.get("job_class")) == job
+
+## The class window (used only without a character of the lobby) sets the class
+## after the gender, so the player kept the body of the class before it and
+## pictures of a chosen 요정 or 마법사 showed the male knight. A lobby character
+## gets its own body from its save. Nothing is done when the body already fits.
+static func _show_class_body(world: Node, job: String) -> void:
+	if not world.has_method("_apply_transform_visual") or str(world.get("job_class")) != job: return
+	var player: Node = world.get("player") as Node
+	if player == null: return
+	var context: Dictionary = world.call("_source_visual_context")
+	var shown: Dictionary = player.get("source_visual_context")
+	if shown.get("class_id") == context.class_id and shown.get("gender_id") == context.gender_id: return
+	world.call("_apply_transform_visual", world.get("equipped_catalog").get("변신", {}))
 
 ## Allow the original map its existing budget. Once Main has completed boot
 ## and reported a failure, waiting more frames cannot open the source map.
