@@ -6977,7 +6977,9 @@ func speed_buff_outranked(source: Variant) -> bool:
 ## The same rule between two item buffs: in a BuffGroup without overlap a
 ## running buff of higher BuffGroupPriority stays and the weaker item is kept
 ## (강화 초록 물약 2 over 초록 물약 1; error 22791 "우선순위가 높은 버프가 이미
-## 적용 중입니다."). An equal or higher one replaces it as before. Asked by the
+## 적용 중입니다."). An equal or higher one replaces it as before. TWILIGHT 근사:
+## IsAllowPriority is false for these groups and no row says what that means,
+## as for SPEED_BUFF_GROUP. Asked by the
 ## item-use owners (current523_native_stack.speed_buff_problem), by hand and AUTO.
 func _item_buff_outranks(source: Variant) -> bool:
 	if active_item_buffs.is_empty() or not source is Dictionary or int(source.get("BuffGroupID", 0)) <= 0: return false

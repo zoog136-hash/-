@@ -52,7 +52,7 @@ func run() -> void:
 	quit(0 if failures.is_empty() else 1)
 
 ## All parts, or only those named by `--cases=a,b`.
-const CASES := ["weights", "oracle", "potion_blessing", "priorities", "reveals", "cure", "detections", "insights", "forms", "card_scroll_renewal", "weight_scroll_overlap", "blessed_teleport", "hideout", "old_save", "land_bound", "merchant", "arrivals", "medals", "chapel_amulets"]
+const CASES := ["weights", "oracle", "potion_blessing", "priorities", "reveals", "cure", "detections", "insights", "forms", "card_scroll_renewal", "weight_scroll_overlap", "blessed_teleport", "hideout", "old_save", "land_bound", "merchant", "arrivals", "medals", "saved_file", "chapel_amulets"]
 func cases() -> void:
 	var only: PackedStringArray = []
 	for argument: String in OS.get_cmdline_user_args():
@@ -579,6 +579,39 @@ func medals() -> void:
 		check(held(id) == before + amount * 2 and not world.inventory.has(growth.source.item_key(id)), "#%d held under the old key becomes the original item" % id)
 	growth.state = kept
 	world.level = 95
+
+## A real save file written while a form runs and with medals still under the
+## old key: both survive two loads, the medals become the original item once.
+func saved_file() -> void:
+	clear_buffs()
+	var growth: Object = world.growth96
+	var kept: Dictionary = growth.state.duplicate(true)
+	var key: String = growth.source.item_key(95954)
+	var card: Dictionary = own_card("변신", 11732)
+	if not check(not card.is_empty(), "a worn 변신 card to save"): return
+	var worn: int = int(card.source_card_id)
+	growth.state = growth.fresh()
+	var owed: int = 0
+	for rid: String in growth.source.rewards:
+		var reward: Dictionary = growth.source.rewards[rid]
+		if int(reward.RewardClassID) != 95954 or not growth.payable_rewards(str(reward.point_id)).has(rid): continue
+		growth.state.claims[rid] = {"point_id":str(reward.point_id), "version":int(reward.version), "item_id":95954, "amount":int(reward.Amount)}
+		growth.state.point_versions[str(reward.point_id)] = int(reward.version)
+		owed += int(reward.Amount)
+	world.inventory[key] = owed
+	var before: int = held(95954)
+	await use_buff(124622, 600.0)
+	var speed: float = world._effective_attack_speed_bonus_percent()
+	check(owed > 0 and world._save_game(true) == OK, "saved with %d old medals and a running form" % owed)
+	for turn: int in 2:
+		world._load_game(true)
+		for i: int in 5: await process_frame
+		check(held(95954) == before + owed and not world.inventory.has(key), "load %d: the old medals are the original item once: %d" % [turn, held(95954)])
+		check(not buff_of(124622).is_empty() and (world.equipped_catalog["변신"] as Dictionary).is_empty() and is_equal_approx(world._effective_attack_speed_bonus_percent(), speed), "load %d: the form still runs with its speed" % turn)
+		world._save_game(true)
+	clear_buffs()
+	check(int(world.equipped_catalog["변신"].get("source_card_id", 0)) == worn, "the waiting card returns after a load")
+	world.growth96.state = kept
 
 # --- 43: SelectReward 181012, NagvasArtifact -------------------------------------------
 
