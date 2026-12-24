@@ -210,8 +210,12 @@ func reviews() -> void:
 	# lacks the optional index, without changing any installed pack files.
 	var selected:=OS.get_environment("TWILIGHT_SOURCE523_UI_ICONS")
 	OS.set_environment("TWILIGHT_SOURCE523_UI_ICONS","user://missing-storage-selection/icons.json")
+	# The window keeps the records it read from the installed index. A device
+	# without the index never had them.
+	dispatch._complete.clear()
 	var fallback:=await press("_storage")
 	OS.set_environment("TWILIGHT_SOURCE523_UI_ICONS",selected)
+	dispatch._complete.clear()
 	if not fallback:return
 	for button: String in ["ExpeditionExchangeDiamonds","ExpeditionOpenBox"]:
 		if not await local(hud.find_child(button,true,false),button):return
