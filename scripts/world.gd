@@ -7153,8 +7153,11 @@ func _sync_item_instances() -> void:
 	# A pickup changes one or two names of a large bag. Every other name was
 	# walked with these same inputs, so its walk would repeat the same answer
 	# (a full walk of a 500-name bag cost ~6 ms on PC per pickup HUD refresh).
-	var changed: Variant = _instance_sync_changed_names(physical, context)
+	var context_hash: int = _instance_sync_context_of(context)
+	var changed: Variant = _instance_sync_changed_names(physical, context_hash)
 	var edits: int = _instance_walk_edits
+	var next_id: int = next_item_instance_id
+	var owner_problem: String = patch523_owner_state_problem
 	if changed is Dictionary:
 		_sync_item_instance_walk(changed)
 		FRAME_HITCH.count("item.sync_by_name")
@@ -7163,18 +7166,20 @@ func _sync_item_instances() -> void:
 		FRAME_HITCH.count("item.sync_full")
 	# The walk edits only item_instances (counted), the next ID and the owner
 	# problem text; unedited rows are still current.
+	# With none of the three changed the signature above is still exact.
 	if edits != _instance_walk_edits: physical = _instance_sync_physical_rows()
-	context = _instance_sync_context()
-	_instance_sync_key = _instance_sync_signature_of(physical, context)
+	if edits != _instance_walk_edits or next_id != next_item_instance_id or owner_problem != patch523_owner_state_problem:
+		key = _instance_sync_signature_of(physical, context)
+	_instance_sync_key = key
 	_instance_sync_bag = inventory.duplicate()
 	_instance_sync_rows = physical
-	_instance_sync_context_hash = _instance_sync_context_of(context)
+	_instance_sync_context_hash = context_hash
 	_instance_sync_based = true
 
 ## Names whose bag count or physical rows differ from the last walk's inputs,
 ## or null when another input differs (or too many names changed): full walk.
-func _instance_sync_changed_names(physical: Array, context: Array) -> Variant:
-	if not _instance_sync_based or _instance_sync_context_of(context) != _instance_sync_context_hash: return null
+func _instance_sync_changed_names(physical: Array, context_hash: int) -> Variant:
+	if not _instance_sync_based or context_hash != _instance_sync_context_hash: return null
 	var names: Dictionary = {}
 	var before: Dictionary = _instance_sync_bag
 	for raw_name: Variant in inventory:
