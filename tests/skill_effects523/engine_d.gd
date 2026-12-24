@@ -235,6 +235,18 @@ func weapon_change() -> void:
 		t.check(read.call() == plain[weapon] and world.active_skill_buffs.has("버서커스"), "버서커스 gives %s nothing: %s, %s without it" % [weapon, read.call(), plain[weapon]])
 	hold("지팡이")
 	t.check(read.call() == staff, "and the staff its numbers again: %s, %s at the cast" % [read.call(), staff])
+	# A save from before the original rows, opened with either weapon in hand.
+	for weapon: String in ["한손검", "지팡이"]:
+		hold(weapon)
+		var state: Dictionary = t.skills.export_state()
+		world.active_skill_buffs = {"버서커스":{"remaining":1000.0, "skill_id":str(t.record("버서커스").id), "skill_stats":{"attackRangeCells":1.0, "def":-5.0, "meleeDamage":9.0, "meleeHit":6.0}, "speed":1.0}}
+		t.skills.import_state(state)
+		t.skills.tick(0.03)
+		t.check(read.call() == (staff if weapon == "지팡이" else plain[weapon]), "an old 버서커스 opened with %s: %s" % [weapon, read.call()])
+		hold("지팡이")
+		t.skills.tick(0.03)
+		t.check(read.call() == staff, "and with the staff in hand: %s, %s at the cast" % [read.call(), staff])
+	world.active_skill_buffs = {}
 
 ## 스피드 마스터 (group 33, priority 2) with a pearl of priority 2 (165493,
 ## accuracy) and 3 (165503, damage): one move speed, the rest of the pearl kept.
@@ -393,6 +405,44 @@ func states() -> void:
 	foe = t.spawn(Vector2(world.tile_size, 0))
 	t.skills.incoming_damage(foe, "melee", 500)
 	t.check(int(hidden.IsEraseOnAttacked) == 1 and not world.active_skill_buffs.has("인비지블리티"), "a hit ends it")
+	# 카므플라주: no MP left ends the buff, its speed and its look together.
+	var camouflage: Dictionary = t.SOURCE.row("BuffClass", 79032)
+	t.current_job = "마검사"
+	t.arrange(["카므플라주"], "마검")
+	t.cast("카므플라주")
+	near(world.player.skill_speed_multiplier, 1.0 + value(79032, "FixedMoveSpeedBonus") / 1000000.0, "카므플라주 speed")
+	world.mp = 5000
+	t.pass_time(1.05)
+	near(5000 - world.mp, maxi(int(camouflage.MinMPCost), ceili(world._effective_max_mp() * float(camouflage.MPCostPercent) / 1000000.0)), "카므플라주 MP of a second")
+	# A refused payment gives the buff its attack took off back, speed included.
+	var kept: Dictionary = world._break_on_attack_buffs()
+	foe = t.spawn(Vector2(world.tile_size, 0))
+	t.check(kept.has("카므플라주") and world._queue_player_attack(foe, "melee", func() -> void: pass, 0.5) and is_equal_approx(world.player.skill_speed_multiplier, 1.0), "an attack ends 카므플라주 with its speed")
+	world._withdraw_player_attack(int(world.pending_attack.get("id", -1)), kept)
+	near(world.player.skill_speed_multiplier, 1.0 + value(79032, "FixedMoveSpeedBonus") / 1000000.0, "and a withdrawn attack gives both back")
+	world.mp = 1
+	t.pass_time(1.05)
+	t.check(world.mp == 0 and not world.active_skill_buffs.has("카므플라주") and is_equal_approx(world.player.skill_speed_multiplier, 1.0) and is_equal_approx(world.player.modulate.a, 1.0), "without MP it ends, at %s times the speed" % world.player.skill_speed_multiplier)
+	# 썬더 아머(미스틱): its defence is in unread InvokeOption rows, so the kept
+	# numbers stay beside the row that is read.
+	t.current_job = "뇌신"
+	var armor: Dictionary = t.catalog.relations[str(t.record("썬더 아머(미스틱)").id)].patch.stats
+	var taken: Array = []
+	for names: Array in [["썬더 아머"], ["썬더 아머", "썬더 아머(미스틱)"]]:
+		t.arrange(names, "창")
+		foe = t.spawn(Vector2(world.tile_size, 0))
+		t.cast("썬더 아머")
+		var most: int = 0
+		for i: int in 100: most = maxi(most, t.skills.incoming_damage(foe, "melee", 1000))
+		taken.append(most)
+	var worn: Dictionary = world.active_skill_buffs["썬더 아머"].skill_stats
+	t.check(armor.keys().all(func(key: String) -> bool: return is_equal_approx(float(worn.get(key, 0)), float(armor[key]))) and float(worn.get("slowResistPct", 0)) > 0.0, "썬더 아머(미스틱) keeps %s: %s" % [armor, worn])
+	t.check(taken[1] < taken[0] and taken[1] == int(round(1000.0 * (1.0 - float(armor.physicalResistance) / 100.0))), "and takes less than 썬더 아머: %s of 1000" % str(taken))
+	t.arrange(["썬더 아머", "썬더 아머(미스틱)", "썬더 아머(아케인)"], "창")
+	t.cast("썬더 아머")
+	worn = world.active_skill_buffs["썬더 아머"].skill_stats
+	armor = t.catalog.relations[str(t.record("썬더 아머(아케인)").id)].patch.stats
+	t.check(float(worn.get("dg", 0)) == float(armor.dg) and float(worn.get("er", 0)) == float(armor.er) and float(worn.get("slowResistPct", 0)) > 0.0, "썬더 아머(아케인) keeps %s: %s" % [armor, worn])
 	# 임페리얼 배리어: the invulnerable child is not lost with its follow-up.
 	t.current_job = "군주"
 	t.arrange(["임페리얼 배리어"], "한손검")

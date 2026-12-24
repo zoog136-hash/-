@@ -176,6 +176,7 @@ func tick(delta: float) -> void:
 		if not Status.same_life(marks[key], target) or target.dead or float(marks[key].remaining) <= 0: marks.erase(key)
 	if _urakan.active: _urakan.tick(self,delta)
 	_tick_buff_rules(delta)
+	var ended: bool = false
 	for name: String in world.active_skill_buffs.keys():
 		var buff: Dictionary = world.active_skill_buffs[name]
 		var id := str(buff.get("skill_id", ""))
@@ -188,9 +189,13 @@ func tick(delta: float) -> void:
 				buff.drain_clock -= 1
 				world.mp = maxi(0, world.mp - maxi(maxi(1, int(buff.get("drain_mp_min", 1))), int(ceil(world._effective_max_mp() * drain))))
 				if world.mp <= 0: world.active_skill_buffs.erase(name)
-		if not world.active_skill_buffs.has(name): vfx.remove_persistent(id)
+		if not world.active_skill_buffs.has(name):
+			vfx.remove_persistent(id)
+			ended = true
 		elif bool(buff.get("reference_stationary", false)) and world.player.global_position.distance_squared_to(buff.reference_origin) > 49:
 			world.active_skill_buffs.erase(name)
+			ended = true
+	if ended: _buffs_changed() # its speed and look go with it
 	stage = FRAME_HITCH.detail_next("skills.timers", stage)
 	refresh_buff_visuals()
 	FRAME_HITCH.detail("skills.buff_visuals", stage)
@@ -3144,7 +3149,12 @@ func import_state(data: Dictionary) -> void:
 		if TOGGLE_MODES.has(str(base.get("mode", ""))) and bool(base.get("local_design", false)):
 			world.active_skill_buffs.erase(name)
 			continue
-		if base.is_empty() or not catalog.enabled(base): continue
+		if base.is_empty(): continue
+		if not catalog.enabled(base):
+			# Learned but not for the weapon held now: with its BuffClass on it,
+			# refresh_relic_buffs() gives the numbers back for the right weapon.
+			if catalog.owned(base) and not buff.has("source_buff_class_id"): buff.merge(catalog.resolve(base).get("buff_flags", {}).duplicate(true), true)
+			continue
 		if str(base.mode) == "summon":
 			var stage := str(buff.get("summon_stage",""))
 			if (stage == "creature" and not summons.active(str(base.id))) or (stage == "shield" and not shields.has(str(base.id))):

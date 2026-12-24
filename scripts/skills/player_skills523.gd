@@ -501,6 +501,7 @@ func project_self_buff(record: Dictionary, job: String, level: int, weapon: int)
 		var child: Dictionary = record.source_approx523_active.get("child",{})
 		if str(child.get("effect","")) != "self_buff" or not child.has("rows"): return
 		record["stats"] = self_buff_stats(child, level, weapon)
+		record.stats.merge(record.get("own_stats523",{}))
 		record["buff_flags"] = child.get("buff_flags",{})
 		record["source_self_buff523"] = {"buff_id":child.buff_id,"rows":child.rows,"ignored":[]}
 		return
@@ -1641,6 +1642,9 @@ func replace_cast(record: Dictionary, spell_id: int, swap: Dictionary, job: Stri
 	if mode == "status":
 		for key: String in ["status","status_chance","duration_bounds","debuff"]:
 			if record.has(key): kept_status[key] = record[key]
+	# 썬더 아머 70141 -> 70161: its defence is in InvokeOption rows that are not
+	# read, so the host numbers stay beside the rows that are.
+	if mode == "buff" and str(child.effect) == "self_buff" and "InvokeOption" in child.get("ignored",[]): record["own_stats523"] = record.get("stats",{})
 	for key: String in EFFECT_FIELDS: record.erase(key)
 	_apply_cast_rules(record, spell_id, swap)
 	var below: int = _spell_value(spell_id, "BloodEyeRemainHP") # 파이널 데스 62804: 25 % HP and below

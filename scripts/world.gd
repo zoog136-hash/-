@@ -16881,7 +16881,9 @@ func _withdraw_player_attack(id: int, kept_buffs: Dictionary = {}) -> void:
 	if int(pending_attack.get("id", -1)) == id: pending_attack.clear()
 	for name: String in kept_buffs:
 		if not active_skill_buffs.has(name): active_skill_buffs[name] = kept_buffs[name]
-	if not kept_buffs.is_empty(): _refresh_skill_stealth_visual()
+	if kept_buffs.is_empty(): return
+	_refresh_skill_stealth_visual()
+	_refresh_speed_modifiers()
 
 func _queue_player_attack(target: TwilightMonster, kind: String, callback: Callable, duration: float, normal: bool = false, max_range: float = 0.0) -> bool:
 	if _player_attack_gate_refused(target, kind, normal): return false
