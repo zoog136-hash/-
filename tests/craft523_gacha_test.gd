@@ -287,6 +287,7 @@ func original_window_craft(world: Node, ctl: Variant, id: int, uid: String, othe
 	var window: RefCounted = ctl.feature_window("gacha_craft")
 	if not check(window != null and window.is_open() and str(window.book_uid) == uid,"chosen original inventory input opens live book confirmation"): return
 	check(not window.registered and window.listed.is_empty(),"the list waits for the material (help 3.)")
+	check(int(window.pictures) == 2 and window._material_owned() > 0,"the 재료 list shows the material: %d pictures" % int(window.pictures))
 	window._register_material()
 	# Five original groups (every GachaCraft has five); a group whose rows are
 	# all TestItem / dummy for this class (#754 group 41: five [럭키백] TestItem
@@ -299,16 +300,22 @@ func original_window_craft(world: Node, ctl: Variant, id: int, uid: String, othe
 		if not drawable.has(int(entry.group_id)): drawable.append(int(entry.group_id))
 	var shown_percent: Array = []
 	var expected_percent: Array = []
-	for index: int in window.listed.size(): shown_percent.append(GACHA.group_percent_text(int(window.listed[index].group_weight)))
+	# The draw is over the listed groups alone, so their shares fill 100%.
+	var draw_total: int = GACHA.candidate_roll_total(window.listed)
+	var percent_sum: float = 0.0
+	for index: int in window.listed.size(): shown_percent.append(GACHA.group_percent_text(int(window.listed[index].group_weight),draw_total))
 	for group: Dictionary in groups:
-		if drawable.has(int(group.GachaCraftGroupID)): expected_percent.append(GACHA.group_percent_text(int(group.GroupSelectProbability)))
-	evidence["cells"] = window.listed.map(func(c: Dictionary) -> String: return "%s %s" % [c.name, GACHA.group_percent_text(int(c.group_weight))])
+		if drawable.has(int(group.GachaCraftGroupID)): expected_percent.append(GACHA.group_percent_text(int(group.GroupSelectProbability),draw_total))
+	evidence["cells"] = window.listed.map(func(c: Dictionary) -> String: return "%s %s" % [c.name, GACHA.group_percent_text(int(c.group_weight),draw_total)])
+	for text: String in shown_percent: percent_sum += text.to_float()
+	check(absf(percent_sum-100.0) < 0.001,"the shown shares are those of the draw and add up to 100%: "+str(percent_sum))
 	evidence["groups_without_drawable_rows_in_window"] = groups.size() - drawable.size()
-	check(window.registered and groups.size() == 5 and not drawable.is_empty() and window.listed.size() == drawable.size() and shown_percent == expected_percent,"one cell per original group with a drawable row, with its GroupSelectProbability: "+str(shown_percent))
+	check(window.registered and groups.size() == 5 and not drawable.is_empty() and window.listed.size() == drawable.size() and shown_percent == expected_percent,"one cell per original group with a drawable row, with its share of the draw: "+str(shown_percent))
 	var cell: Dictionary = _locate_text(window,"Compose_Slot_0/Label_Probability")
 	check(str(cell.get("text","")) == str(shown_percent[0]) if not shown_percent.is_empty() else false,"Compose_Slot_0 Label_Probability shows it: "+str(cell))
 	var help: Dictionary = window._toggle_help()
 	check(help.get("help",false) and window.help_is_open(),"? opens the window's own help (Compose_Popup_HelpBox)")
+	check(window._help_box._scene.global_position == window._parent.get_ref().to_global(Vector2(600.0,-337.5)) if window.help_is_open() and window._parent.get_ref() is Node2D else window.help_is_open(),"the help stands on the design centre")
 	window._toggle_help()
 	check(not window.help_is_open(),"a second ? closes the help")
 	var gold_change: int = world.gold

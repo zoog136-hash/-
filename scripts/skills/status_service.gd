@@ -143,7 +143,12 @@ func effective_reduction(target: Node, pierce_fraction: float = 0.0, flat_ignore
 	# modifier after scaling, not an asserted original NPC defense formula.
 	var reduction := int(modifier(target,"reduction"))
 	if reduction <= 0: return float(reduction)
-	return maxf(0.0, float(reduction)*(1.0-clampf(pierce_fraction,0,1)) - float(maxi(0,flat_ignore)))
+	return maxf(0.0, cut_reduction(target, float(reduction))*(1.0-clampf(pierce_fraction,0,1)) - float(maxi(0,flat_ignore)))
+
+## A reduction of `target` under 아머 피어싱 (DamageReductionDecreasePercent):
+## that share less, before anything ignores the rest.
+func cut_reduction(target: Node, reduction: float) -> float:
+	return reduction * (1.0 - clampf(modifier(target, "reduction_cut"), 0.0, 100.0) / 100.0) if reduction > 0.0 else reduction
 
 func effective_resistance(target: TwilightMonster, kind: String) -> float:
 	if not is_instance_valid(target) or target.dead: return 100.0
