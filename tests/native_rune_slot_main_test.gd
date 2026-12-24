@@ -208,13 +208,13 @@ func exercise() -> void:
 	var equipment_status: Dictionary = hud.original_main_ui_status.get("character_equipment", {})
 	if check(character.is_open() and character._mode == "equipment", "actual original equipment page open: " + str(equipment_status.get("code", equipment_status.get("error", "")))):
 		var contract: Dictionary = character._equipment.build(RUNE_PAGE_PATH)
-		check(contract.get("ok", false) and contract.get("bindings", {}).get(30060, {}).get("visible") == true \
-			and contract.get("owner_results", {}).has(30060), "original Slot_Loon_1 binds the second native rune icon")
+		check(contract.get("ok", false) and contract.get("bindings", {}).get(5996, {}).get("visible") == true \
+			and contract.get("owner_results", {}).has(5996), "original Slot_Loon_1 binds the second native rune icon")
 		var present: bool=character._page_view._pages.has(2)
 		var index:=2 if present else 1
 		character._page_view.set_page_index(index)
 		var renderer: Node = character._page_view._pages[index].renderer
-		var original: Dictionary = renderer.project_player([6508 if present else 30060])
+		var original: Dictionary = renderer.project_player([6508 if present else 5996])
 		var icon: Node2D = original.player.source_nodes.get(15012) if original.get("ok", false) else null
 		check(is_instance_valid(icon) and original.player.is_visible_in_tree() \
 			and icon.is_visible_in_tree(), "the second rune and its icon render in the actual original equipment page")

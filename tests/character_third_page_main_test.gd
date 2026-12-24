@@ -43,7 +43,7 @@ func exercise(controller: Node) -> void:
 	var page: Node2D=view._page_view._pages[2].renderer
 	check(page.source_member==MORE.MEMBER and page.source_nodes[16368].is_visible_in_tree(),"C original background")
 	check(not page.source_nodes[6508].visible,"second rune remains unavailable before unlock")
-	check(not view._page_view._pages[1].renderer.source_nodes[39144].visible,"no duplicate B rune")
+	check(not view._page_view._pages[1].renderer.source_nodes[15080].visible,"no duplicate B rune")
 	for k: String in refs:
 		if k=="earring1":continue
 		var live: Dictionary=view._live_slots[k]
@@ -79,4 +79,4 @@ func exercise(controller: Node) -> void:
 	await frames(6)
 	OS.set_environment("TWILIGHT_SOURCE523_UI_ICONS",path)
 	if not check(controller.character_is_open() and view._page_view._pages.size()==2,"missing supplemental index keeps A/B"):return
-	check(view._page_index==1 and view._page_view._pages[1].renderer.source_nodes[39144].is_visible_in_tree(),"rune returns to B in fallback")
+	check(view._page_index==1 and view._page_view._pages[1].renderer.source_nodes[15080].is_visible_in_tree(),"rune returns to B in fallback")
