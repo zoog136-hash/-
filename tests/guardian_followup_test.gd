@@ -18,6 +18,8 @@ class Actor extends Node2D:
 class Art extends RefCounted:
  func emit_sprite(_sprite: int,_target: Node) -> void:pass
  func emit_spell(_spell: Dictionary,_target: Node,_triggered: bool=true) -> void:pass
+ var options: Array=[]
+ func emit_option_effect(option: Dictionary,field: String,_target: Node) -> void:options.append([int(option.ID),field])
 class Catalog extends RefCounted:
  var current_official: Dictionary={"local_design":{}}
  func record_for(_id: String) -> Dictionary:return {"owned":false}
@@ -140,6 +142,7 @@ func run() -> void:
  reward=rt.guardian_rewards("source523_2592")[0];chance=reward.bonus.Value;reward.bonus.Value=1000000
  var result: Dictionary=rt.guardian_combat.incoming(target,"melee",20)
  expect(result.damage==15 and rt.guardian_combat.fired==[6092],"Type5 is reduction5 never spell5")
+ expect(rt.guardian_combat.visuals.options==[[6092,"TargetEffectSpriteID"]],"Type5 shows the picture of its own option row")
  reward.bonus.Value=chance
  rt.restore(Runtime.fresh())
  expect(rt.guardian_combat.outgoing(target,100,false,"melee")==100,"no owned bonuses leaves damage unchanged")

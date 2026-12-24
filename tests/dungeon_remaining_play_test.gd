@@ -66,13 +66,13 @@ func run() -> void:
 	var gems: int=int(world.inventory["다이아"])
 	check(service.reroll().ok and world.inventory["다이아"]==gems-10 and service.state.active.rerolls==1,"source reroll cost with own configured currency/effect")
 	service.tick(1.0,started+10)
-	check(service.actors.size()>0 and service.actors.size()<=2,"actual bounded source-scheduled own actors")
+	check(service.actors.size()>0 and service.actors.size()<=service.ORIM_LIVE_CAP,"actual bounded source-scheduled own actors")
 	var target: TwilightMonster=service.actors.values()[0]
 	check(target.global_position.is_finite() and world._is_walkable_world(target.global_position),"own actor uses finite validated current-field placement")
 	var survivor: TwilightMonster=service.actors.values()[1] if service.actors.size()>1 else null
 	var survivor_token: String="";var survivor_hp: int=0
 	if survivor!=null:
-		survivor.set_physics_process(false);survivor.take_damage(7,false,"melee");survivor_token=str(survivor.get_meta("dungeon_play_token"));survivor_hp=survivor.hp
+		survivor.set_physics_process(false);survivor.take_hero_damage(7);survivor_token=str(survivor.get_meta("dungeon_play_token"));survivor_hp=survivor.hp
 	var raw: Dictionary=world.source_dungeons.orim_actor_defs[int(target.get_meta("declared_npc"))].row
 	check(target.max_hp==int(raw.HP) and target.armor_class==int(raw.AC) and target.magic_resistance==int(raw.MR),"confirmed source HP AC MR override the borrowed visual template")
 	var dice_ok:=true;var dice_rng:=RandomNumberGenerator.new();dice_rng.seed=17
@@ -83,7 +83,7 @@ func run() -> void:
 	check(dice_ok,"actual source basic attack dice stay within all243 declared ranges")
 	target.set_physics_process(false)
 	var events: int=service.state.active.events.size()
-	world.source_save_blocked=true;target.take_damage(target.hp+1,false,"melee")
+	world.source_save_blocked=true;target.take_hero_damage(target.hp+1)
 	check(not service.pending.is_empty() and service.state.active.events.size()==events,"real actor death save failure remains retryable")
 	world.source_save_blocked=false;service.tick(1.0,started+11)
 	check(service.pending.is_empty() and service.state.active.events.size()==events+1,"death retry commits once")
@@ -104,7 +104,7 @@ func run() -> void:
 	if boss!=null:
 		boss.died.disconnect(world._on_monster_died)
 		boss.died.connect(func(dead: TwilightMonster)->void:service.monster_died(dead,started+400);world._on_monster_died(dead))
-		boss.take_damage(boss.hp+1,false,"melee")
+		boss.take_hero_damage(boss.hp+1)
 	check(service.state.active.status=="cleared" and service.state.active.rewards.size()>=5,"actual boss death freezes base plus weighted lucky plan")
 	if service.state.active.rewards.is_empty():
 		printerr("DUNGEON_REMAINING_DIAGNOSTIC ",service.problem)
@@ -125,8 +125,8 @@ func run() -> void:
 	check(service.begin("orim",2).ok,"second own normal attempt")
 	var timeout_start: int=int(service.state.active.started)
 	service.tick(1.0,timeout_start+420)
-	check(service.state.active.status=="cleared" and service.state.active.rewards.size()==1 and int(service.state.active.rewards[0].row.Amount)==10,"own timeout-only Care rule does not sum successful rewards")
-	check(service.claim().ok,"Care settlement committed")
+	check(service.state.active.status=="cleared" and service.state.active.success and service.state.active.rewards.size()==world.source_dungeons.stage("orim",2).normal_rewards.size(),"the time limit survived gives the clear reward without care or luck")
+	check(service.claim().ok,"survival settlement committed")
 	check(not service.begin("orim",2).ok,"normal daily quota persisted")
 	var hard: int=int(world.source_dungeon_entries("orim",true)[0].stage.ID)
 	check(service.begin("orim",hard).ok,"separate hard stage and daily budget")
