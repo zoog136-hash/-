@@ -28,7 +28,6 @@ extends RefCounted
 ## sits on the slot icon's centred 64 x 64 square (Common_Slot Sp_IconSample).
 const COMPLETE=preload("res://scripts/ui/original_ui/source_complete_ui_scope.gd")
 const NamedTree=preload("res://scripts/ui/original_ui/source_main_named_tree.gd")
-const BLESSING=preload("res://scripts/equipment_blessing.gd")
 const GRADE=preload("res://scripts/loot/current523_item_grade.gd")
 const SOURCE=preload("res://scripts/resources/current523_definition_rows.gd")
 const INDEX="res://data/ui/current523_item_bless_fx_index.json"
@@ -59,9 +58,10 @@ static func pack() -> RefCounted:
 ## True for a record in the original blessed state (ItemBlessCode 2). A record
 ## re-read from the catalog (world._source_catalog_record) can be the unblessed
 ## row (source_bless_raw 1) with the owned item's bless_state: either one
-## says blessed, as in the item's name (equipment_blessing.is_blessed).
+## says blessed. The name never does: original ItemBlessCode 1 items such as
+## 138633 are called "축복받은 …" too. Also reads an item_instances row.
 static func blessed(record: Dictionary) -> bool:
-	return int(record.get("source_bless_raw",0))==BLESSED_CODE or BLESSING.is_blessed({},record)
+	return int(record.get("source_bless_raw",0))==BLESSED_CODE or str(record.get("bless_state","")) in ["blessed","축복"] or record.get("blessed")==true
 
 ## `record` in the bless state of its owned physical item (item_instances row).
 ## 축복 부여 writes that item only: a worn slot's record is the copy made when
@@ -70,7 +70,7 @@ static func owned_record(record: Dictionary, instances: Variant, instance_id: St
 	if record.is_empty() or instance_id.is_empty() or not instances is Dictionary:return record
 	var physical: Variant=(instances as Dictionary).get(instance_id)
 	if not physical is Dictionary or not physical.get("record") is Dictionary or blessed(record):return record
-	if not blessed(physical.record) and not BLESSING.is_blessed(physical,{}):return record
+	if not blessed(physical.record) and not blessed(physical):return record
 	var shown: Dictionary=record.duplicate()
 	shown["bless_state"]="blessed"
 	return shown

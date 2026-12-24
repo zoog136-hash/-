@@ -29,6 +29,12 @@ func _run() -> void:
 	check(FX.wanted({"source_grade_id":4,"source_bless_raw":1})=="","an ordinary item shows neither")
 	# A worn or loaded item: the catalog row says 1, the owned item is blessed.
 	check(FX.blessed({"source_bless_raw":1,"bless_state":"blessed"}) and not FX.blessed({"source_bless_raw":1,"bless_state":"normal"}),"the owned item's bless state counts over the catalog row's")
+	# 138633 is named "축복받은 …" but is ItemBlessCode 1.
+	var named: Dictionary={"name":"축복받은 상자 · 원본#138633","source_grade_id":42,"source_bless_raw":1}
+	check(FX.wanted(named)=="" and FX.wanted(FX.owned_record(named,{"9":{"name":named.name,"bless_state":"normal","record":named}},"9"))=="","an item only named 축복받은 has no glint")
+	named["bless_state"]="blessed"
+	check(FX.blessed(named),"the same item in the blessed state is blessed")
+	check(FX.blessed({"source_bless_raw":1,"blessed":true}) and not FX.blessed({"source_bless_raw":1,"blessed":false}),"the blessed flag counts")
 	var plain: Dictionary={"source_grade_id":4,"source_bless_raw":1,"bless_state":"normal"}
 	var owned: Dictionary={"7":{"name":"x","bless_state":"blessed","record":{"source_bless_raw":2}},"8":{"name":"x","bless_state":"normal","record":{"source_bless_raw":1}}}
 	check(FX.blessed(FX.owned_record(plain,owned,"7")) and not FX.blessed(FX.owned_record(plain,owned,"8")) and not FX.blessed(FX.owned_record(plain,owned,"")) and not FX.blessed(plain),"a worn slot shows its owned item's present state; the record itself is not written")
@@ -38,6 +44,7 @@ func _run() -> void:
 		var expected: Dictionary={1:"Panel_Fx_Common",2:"Panel_Fx_Rare",3:"Panel_Fx_Unique",4:"Panel_Fx_Legend",5:"Panel_Fx_Epic",32:"Panel_Fx_Myth",42:"Panel_Fx_Common",52:"Panel_Fx_Common"}
 		for id: int in expected:
 			check(FX.panel_for({"source_grade_id":id})==expected[id],"grade %d -> %s (got %s)" % [id,expected[id],FX.panel_for({"source_grade_id":id})])
+		check(FX.wanted(named)=="Panel_Fx_Common","a blessed 특수 item shows the authored panel")
 		check(FX.wanted({"source_grade_id":4,"source_bless_raw":2})=="Panel_Fx_Legend","a blessed hero item glints red")
 		check(FX.wanted({"source_grade_id":5,"source_bless_raw":1})=="","an ordinary legend item has no bless glint")
 	var pack: RefCounted=FX.pack()

@@ -599,6 +599,7 @@ func _refresh_equipment(refresh_icons: bool=false) -> Dictionary:
 	var state: Dictionary=hud.get("character_state")
 	if not is_instance_valid(side) or not state.get("equipped_items") is Dictionary:return _fail("source_equipment_current_owner_model_required")
 	var changed: int=0
+	var synced: bool=false
 	for key: String in _live_slots:
 		var live: Dictionary=_live_slots[key]
 		var row: Dictionary=live.row
@@ -615,10 +616,13 @@ func _refresh_equipment(refresh_icons: bool=false) -> Dictionary:
 		if not replaced and live.locked==locked and (not refresh_icons or record.is_empty()):
 			var worn_icon: Variant=live.slot.source_nodes.get(Equipment.ICON)
 			if worn_icon is Node2D and worn_icon.visible and BLESS_FX.wanted(glint)!=BLESS_FX.shown_panel(worn_icon):
-				BLESS_FX.apply(worn_icon,glint)
-				changed+=1
+				var before: String=BLESS_FX.shown_panel(worn_icon)
+				if BLESS_FX.apply(worn_icon,glint)!=before:changed+=1
 			continue
-		if changed==0:side.sync_original_equipment_actions(state)
+		# Once per pass, before the first rebound button.
+		if not synced:
+			synced=true
+			side.sync_original_equipment_actions(state)
 		# A lock changes the item action, not the original slot picture.
 		var refresh_art: bool=replaced or refresh_icons
 		live.locked=locked

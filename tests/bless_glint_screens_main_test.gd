@@ -23,6 +23,7 @@ const ORIGIN={"kind":"twilight_debug_catalog","initial_level_origin":"twilight_d
 const RING=308        # 기사단의 반지 (각인), Grade 3
 const SCROLL=65291    # 축복 부여 주문서 (각인)
 const SNAPPER=2421    # 스냅퍼의 용사 반지, Grade 42 (특수)
+const HELMET=256      # 마법 방어 투구, Grade 1
 const CRAFT="patch523:40021"  # +1 스냅퍼의 용사 반지 x2 -> blessed 스냅퍼의 용사 반지
 var controller: Node
 var ran: bool=false
@@ -59,6 +60,11 @@ func fx_of(icon: Variant) -> Node2D:
 func panel_of(icon: Variant) -> String:
 	var fx: Node2D=fx_of(icon)
 	return str(fx.get_meta("panel","")) if fx!=null and fx.is_visible_in_tree() else ""
+
+## The glint a slot holds, also on a page out of view.
+func built_panel(icon: Variant) -> String:
+	var fx: Node2D=fx_of(icon)
+	return str(fx.get_meta("panel","")) if fx!=null else ""
 
 func worn_slot(id: String) -> String:
 	for slot: String in w.equipped_items:
@@ -177,6 +183,7 @@ func run() -> void:
 
 func exercise(_controller: Node) -> void:
 	await blessed_by_scroll()
+	await glint_and_new_slot()
 	await crafted()
 	await secret_craft()
 	await full_bag()
@@ -217,6 +224,36 @@ func blessed_by_scroll() -> void:
 	hud._close_workspace()
 	await frames(3)
 
+## One refresh pass that only starts a glint on an earlier slot (the helmet)
+## and fills a later empty one (the second ring): the new slot's button works.
+func glint_and_new_slot() -> void:
+	if not check(await grant([[HELMET,1,1,0],[RING,1,1,0]]),"issue a plain helmet and a ring"):return
+	var helmet: String=""
+	var ring: String=""
+	for id: String in added:
+		if item_class(id)==HELMET:helmet=id
+		elif item_class(id)==RING:ring=id
+	if not check(await wear(helmet),"the helmet is worn: "+str(hud.message_label.text)) or not check(await open_character(),"캐릭터 정보 opens with the helmet"):return
+	var view: RefCounted=controller._character_view
+	var slots: Array=view._live_slots.keys()
+	if not check((w.equipped_items.ring2 as Dictionary).is_empty() and slots.find(worn_slot(helmet))<slots.find("ring2"),"ring2 is empty and after the helmet's slot"):return
+	var scene: Node=view.presentation().scene
+	# The next publish carries both: the ring as _equip_or_acquire_item writes
+	# it, and the blessing of the helmet, whose worn record does not change.
+	w.equipped_items["ring2"]=(w.item_instances[ring].record as Dictionary).duplicate(true)
+	w.equipped_items["ring2"]["instance_id"]=ring
+	if not check(await bless(helmet),"축복 부여 blesses the worn helmet"):return
+	check(view.presentation().scene==scene and view._live_slots.ring2.row.record.get("instance_id")==ring,"the open window took the new ring")
+	check(built_panel(char_icon(helmet))=="Panel_Fx_Common","and the helmet's glint (%s)" % built_panel(char_icon(helmet)))
+	if not check(await swipe_to(ring),"a swipe shows the new ring"):return
+	var button: Control=button_for(scene,"activate",["ring2"])
+	if check(button!=null,"the new ring's slot has its button"):
+		await tap(center(button))
+		check(controller.item_tooltip_is_open() and controller.item_tooltip().reference==reference(ring),"a tap on it opens its detail")
+	controller.close_item_tooltip()
+	hud._close_workspace()
+	await frames(3)
+
 func crafted() -> void:
 	if not check(await grant([[SNAPPER,2,1,1]]),"issue craft 40021's materials (+1 스냅퍼의 용사 반지 x2)"):return
 	var before: Dictionary=w.item_instances.duplicate()
@@ -252,7 +289,7 @@ func crafted() -> void:
 		check(fx_of(char_icon(made))==null or not fx_of(char_icon(made)).can_process(),"a slot on the page out of view does not animate")
 		check(await swipe_to(made),"a swipe shows the crafted ring")
 		check(panel_of(char_icon(made))=="Panel_Fx_Common","the worn crafted ring glints (%s)" % panel_of(char_icon(made)))
-		await picture("char_crafted")
+		for i: int in range(4):await picture("char_crafted_%d" % i)
 		var scene: Node=controller._character_view.presentation().scene
 		hud._close_workspace()
 		await frames(3)
