@@ -1829,6 +1829,7 @@ func apply_original_name_font() -> void:
 	NAME_CARD.style(name_label, original, Color.WHITE)
 	OVERHEAD.lift(name_label)
 	OVERHEAD.lift(hp_bar)
+	if original != null and hud.has_method("original_overhead_pack"): OVERHEAD.style_hp_bar(hp_bar, hud.original_overhead_pack())
 	place_overhead(overhead_head)
 
 ## --- Overhead stack (source_overhead: UIOverhead slot 4 from the head up:
