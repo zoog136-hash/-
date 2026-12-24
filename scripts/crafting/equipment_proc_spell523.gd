@@ -39,6 +39,9 @@ const SPELL_VALUES := ["SpellDamageBase","SpellDamageDiceNumber","SpellDamageDic
 ## Rows without a monster or host receiver; they never refuse a buff.
 const SILENT_ROWS := ["StatusEffectID","CannotChat","CannotUseItem","CannotCastSkill","CannotTeleport","CannotLoot","CannotHealed","Stunned","PoisonDamageMotion","ImmuneSpecialResistance","DecreaseCasterSpellProb","IgnoreGuaranteeMinimumHPValue"]
 const AXIS := {2:"petrification",5:"dark",6:"stun",7:"hold",8:"fear",22:"poison",41:"silence",84:"player_only"}
+## SpecialResistanceType -> the names a monster's spell uses for the player
+## (npc_attack_rows523.RESISTANCE_KINDS) where they differ from AXIS.
+const PLAYER_KINDS := {1:"ice",2:"lapidification"}
 ## BuffGroup -> the player's own control timers of that group.
 const CONTROL_GROUPS := {4:"stun",17:"hold",1862:"fear",22:"silence"}
 static var _plans: Dictionary = {}
@@ -151,7 +154,8 @@ static func _buff(id: int, on_enemy: bool) -> Dictionary:
 		if not on_enemy:
 			if name == "DecreaseCasterSpellBuffGroupProb" and application == 13 and value == 1000000: out.immune_groups[target] = true
 			elif name == "SpecialResistance" and application == 2 and value == 1000000:
-				if AXIS.has(target): out.immune[AXIS[target]] = true
+				if PLAYER_KINDS.has(target): out.immune[PLAYER_KINDS[target]] = true
+				elif AXIS.has(target): out.immune[AXIS[target]] = true
 			# The original label of this row is "대미지 증가" (native_item_projection).
 			elif name == "PierceDamageReductionPercent" and application == 0: into["damage_amp_pct"] = value * .0001
 			elif RECEIVERS.RECEIVERS.has(name) and application == 0: into[RECEIVERS.RECEIVERS[name][0]] = float(value) / float(RECEIVERS.RECEIVERS[name][1])

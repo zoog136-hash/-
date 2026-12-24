@@ -450,6 +450,17 @@ func turn_undead() -> void:
 	check(target.hp == target.max_hp, "a boss is spared, as by the skill")
 	target.free()
 
+## How many of 60 landed casts of a monster's spell leave their status.
+func monster_status(caster: TwilightMonster, spell: int) -> int:
+	var spells: RefCounted = world.patch523_npc_spells
+	var landed: int = 0
+	caster.magic_accuracy = 100000
+	caster.stun_accuracy = 100000
+	for i: int in 60:
+		spells.player_buffs = {}
+		if spells.apply_status(caster, spell) and not spells.player_buffs.is_empty(): landed += 1
+	return landed
+
 func rampage() -> void:
 	if wear(338481, 0).is_empty(): return
 	check(int(option_row(20431).get("probability", 0)) == 50000 and int(option_row(19831, "defence").get("probability", 0)) == 50000, "할파스의 투구: 램페이지 5% attacking and attacked")
@@ -459,24 +470,19 @@ func rampage() -> void:
 	check(is_equal_approx(world._active_item_buff_percent("move_speed") - before, 15.0) and AURA.buff_value(world, "attack_speed") == 15 and AURA.buff_value(world, "damage_amp_pct") == 15, "speeds and damage +15%")
 	world.player.apply_stun(3.0); world.player.apply_hold(3.0); world.player.apply_fear(3.0, Vector2.ZERO)
 	check(not world.player.is_stunned() and not world.player.is_held() and not world.player.is_feared() and AURA.blocks_buff_group(world, 4), "no stun, hold or fear")
-	# Nor by the original spells monsters cast, which keep their own timers.
-	var npc: Object = world.patch523_npc_spells
-	var cast: Dictionary = {"stun":366, "hold":6531, "fear":66511} # 거대 여왕 개미, mummy earth bind, 데스 핸드
-	for kind: String in cast: check(npc.status_plan(cast[kind]).get("kind") == kind, "spell %d is a %s" % [cast[kind], kind])
-	target.stun_accuracy = 100000
-	target.magic_accuracy = 100000
+	# Nor by the original spells monsters cast, which keep their own timers:
+	# {kind: [NpcClass, SpellClass]}. 100% 얼음 and 석화 내성 are rows of it too.
+	var spells: RefCounted = world.patch523_npc_spells
+	var cast: Dictionary = {"stun":[855, 366], "hold":[18371, 6531], "fear":[75431, 66511], "ice":[64862, 53322], "lapidification":[285, 272]}
 	for kind: String in cast:
-		var landed: bool = false
-		for i: int in 60: landed = landed or npc.apply_status(target, cast[kind])
-		check(not landed and npc.player_buffs.is_empty(), "%s of a monster spell is refused during 램페이지" % kind)
+		check(spells.catalog._admit_original_actor(SOURCE.row("NpcClass", cast[kind][0])) and spells.status_plan(cast[kind][1]).get("kind") == kind, "class %d casts a %s" % [cast[kind][0], kind])
+		check(monster_status(target, cast[kind][1]) == 0, "the %s of a monster's spell is refused" % kind)
+	check(not world.player.is_stunned(), "no lock is left")
 	AURA.tick(world, 5.1)
-	for kind: String in cast:
-		var landed: bool = false
-		for i: int in 200: landed = landed or npc.apply_status(target, cast[kind])
-		check(landed, "%s lands once 램페이지 is over" % kind)
-		npc.clear()
-		world.player.clear_status_effects()
 	check(world._active_item_buff_percent("move_speed") == before and not AURA.blocks_buff_group(world, 4), "5 s")
+	for kind: String in cast: check(monster_status(target, cast[kind][1]) > 0, "after it the %s lands" % kind)
+	spells.clear()
+	world.player.clear_status_effects()
 	world.player.apply_stun(3.0)
 	check(world.player.is_stunned(), "then controls work again")
 	world.skill_cooldowns.clear()
