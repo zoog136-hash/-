@@ -369,8 +369,8 @@ func taken(from_user: bool) -> int:
 func pve_only() -> void:
 	reset()
 	var bare: Array = [taken(false), taken(true)]
-	# item, rank, percent against monsters, percent against AI users.
-	for row: Array in [[517, 0, 1, 1], [121813, 0, 50, 0], [158761, 8, 6, 5], [158771, 8, 6, 5], [259541, 8, 15, 6], [213631, 8, 6, 6], [236712, 10, 5, 0]]:
+	# item, rank
+	for row: Array in [[517, 0], [158761, 8], [158771, 8], [259541, 8], [213631, 8], [236712, 10]]:
 		if not give(row[0], row[1]): continue
 		var general: float = world._pve_reduction_percent("", true)
 		var monsters: float = world._pve_reduction_percent("", false)
@@ -418,7 +418,7 @@ func original_percent(id: int, level: int, types: Array) -> float:
 	return total
 
 func chances(target: TwilightMonster) -> Array:
-	target.armor_class = -600
+	target.armor_class = -180
 	target.magic_resistance = 150
 	return ["melee", "ranged", "magic"].map(func(kind: String) -> float: return world._normal_attack_hit_chance(target, kind))
 
