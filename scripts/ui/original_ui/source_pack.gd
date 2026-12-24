@@ -408,6 +408,8 @@ const CODE_EXTERNAL_TEXTURE_NODES := {
 	"UI/Shop/Shop_List_Slot.csb":[10376,11964],
 	# Original weapon icons (source_main_mastery_window): MasteryWeaponType.AssetID.
 	"UI/Mastery/Mastery_List_Weapon.csb":[3640],
+	# The authored gold coin beside each cost is a sample of Currency.AssetID.
+	"UI/Mastery/Mastery_All.csb":[15764,13980,11236,4112,1116],
 	# Original card pictures (source_main_change_window): CardSample sprites.
 	"UI/Change/Change_DetailView.csb":[38328],
 	# 용병 파견 buff icons and the pictures of the currencies they cost.
