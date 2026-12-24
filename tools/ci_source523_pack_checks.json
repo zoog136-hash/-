@@ -700,6 +700,14 @@
    "args": ["--verify-native-weights"],
    "reason": "Re-register the full installed 523 item catalog and compare the former and current normalization, ordered key input, weight values and actual disk cache reuse. Requires the private definition and template readers."
   },
+  "enchant_scroll_spends_chosen_main_test": {
+   "timeout": 600,
+   "reason": "Needs the original 523 tables and UI pack: 무기 / 갑옷 마법 주문서 #137, #138 and 각인 #6401, #6411, each 일반, 축복 and 저주, all twelve held as name balances and then as native stacks. 56 rolls by touches on the original Enchant window of actual Main, most waiting for the original streak: each spends one of the chosen scroll and no other, with the gains of the original leap table."
+  },
+  "inventory_registry_automatic_ui_test": {
+   "timeout": 960,
+   "reason": "Needs the original 523 tables and maps: the registered automatic deposit / sale rows on actual Main, the #137 scroll's 일반, 축복 and 저주 stacks as three items, and whole original 스케줄 return loops (hunting ground, town, warehouse, sale, re-entry). The test ends itself after 900 s."
+  },
   "enchant_scroll_use_main_test": {
    "reason": "Needs the original 523 tables and UI pack: 다중 강화 개별 / 일괄 사용 on the original Enchant window of actual Main with 각인, 비각인, 축복 and accessory scrolls. 일괄 사용 counts and uses only the scrolls of the same use, 각인 first, one per roll with every stack on disk after the round. Without the pack only the name order runs (partial)."
   },
