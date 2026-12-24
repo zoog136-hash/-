@@ -15,6 +15,7 @@ const NATIVE_FIELDS=preload("res://scripts/loot/current523_native_fields.gd")
 const IDENTITY=preload("res://scripts/ui/source523_item_identity.gd")
 const NativeIcons=preload("res://scripts/ui/original_ui/source_native_icon_scenes.gd")
 const ItemUse=preload("res://scripts/loot/patch523_item_use.gd")
+const CHANCE=preload("res://scripts/loot/box_original_chance523.gd")
 const DROPS=preload("res://scripts/loot/patch523_monster_drops.gd")
 const RETIRED=preload("res://scripts/loot/retired_runtime_items523.gd")
 const PERIOD=preload("res://scripts/loot/item_period_aliases523.gd")
@@ -101,7 +102,7 @@ static func available_for(record: Dictionary, class_id: int) -> bool:
 static func bag_rows(record: Dictionary, class_id: int) -> Array:
 	if RETIRED.record(record):return []
 	if is_skill_draw(record):return _draw_rows(record,class_id)
-	var spec: Dictionary=NATIVE_FIELDS.field_view(record,"source_use_spec",{})
+	var spec: Dictionary=CHANCE.spec(NATIVE_FIELDS.field_view(record,"source_use_spec",{}))
 	var denominator: int=int(spec.get("source_probability_denominator",0))
 	if denominator<=0:denominator=int(spec.get("class_probability_totals",{}).get(str(class_id),0))
 	var found: Array=[]
