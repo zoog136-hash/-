@@ -124,7 +124,7 @@ func _dolls() -> void:
 	check(_label(WORN_DOLL, "name") == str(_catalog("마법인형", main).name) and _card(WORN_DOLL).get_meta("source_change_card").picture, "worn doll: name and original picture")
 	await _shot("basic")
 	await _tap(_at(slot_node(WORN_DOLL, "info")))
-	check(_window_open("마법인형", main) and _action() == "즉시 변신", "worn doll's card detail, the window's own action")
+	check(_window_open("마법인형", main) and _action() == "즉시 소환", "worn doll's card detail, the window's own action")
 	await _close_window()
 	await _swap(true)
 	await _tap(_card_at(EXTRA_DOLL))

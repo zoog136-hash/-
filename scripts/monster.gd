@@ -1561,7 +1561,8 @@ func _tick_poison(delta: float) -> void:
 	poison_remaining = maxf(0.0, poison_remaining - delta)
 	poison_tick_clock -= active_delta
 	while poison_tick_clock <= 0.0 and poison_tick_damage > 0 and not dead:
-		take_damage(poison_tick_damage, false, "poison")
+		if hero_magic_only: take_hero_damage(poison_tick_damage)
+		else: take_damage(poison_tick_damage, false, "poison")
 		poison_tick_clock += poison_tick_interval
 	if poison_remaining <= 0.0 or dead:
 		poison_tick_clock = 0.0
@@ -2237,7 +2238,7 @@ func configure_totem_venom(origin: String, interval: float, raw_percent: int, mi
 	if not is_finite(interval) or interval < 0.25 or interval > 10 or raw_percent < 0 or raw_percent > 1000000 or minimum <= 0 or maximum < minimum:return false
 	var damage := clampi(int(floor(float(max_hp)*float(raw_percent)/1000000.0)),minimum,maximum)
 	source_option_debuffs[origin]["venom"] = {"clock":interval,"interval":interval,"damage":damage,"policy":policy_id}
-	if is_inside_tree():show_status_text("중독 [자체 주기]")
+	if is_inside_tree():show_status_text("중독")
 	return true
 func prune_source_option_debuffs(enabled: Dictionary, origin_prefix: String = "") -> void:
 	var speed_changed: bool=false

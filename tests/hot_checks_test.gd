@@ -43,6 +43,7 @@ func _boss_bar() -> void:
 
 class FakeController extends Node:
 	var slots: Array[Dictionary] = []
+	var world: Node
 
 func _initialize() -> void:
 	var good: String = "0123456789abcdef".repeat(4)
@@ -58,6 +59,11 @@ func _initialize() -> void:
 	hud.controller = controller
 	controller.slots = [{"region": {"mode": "boss"}}, {"region": {"mode": "normal"}}, {"region": {}}]
 	check(hud._boss_slots().size() == 1 and is_same(hud._boss_slots()[0], controller.slots[0]), "only boss slots are scanned")
+	controller.slots.clear()
+	hud._ready()
+	hud._process(0.0)
+	check(not hud.panel.visible, "a population that has no world yet shows no bar and reads nothing from it")
+	controller.slots.append({"region": {"mode": "boss"}})
 	controller.slots.append({"region": {"mode": "boss"}})
 	check(hud._boss_slots().size() == 2, "a grown slot list is rescanned")
 	controller.slots.clear()

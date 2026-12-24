@@ -62,6 +62,10 @@ func _same(a: Object, b: Object, label: String) -> void:
 	check(a._completed==b._completed,label+": completed collections")
 	check(a._record==b._record,label+": stat record")
 	check(a.snapshot("변신")==b.snapshot("변신"),label+": every shown row")
+	var cards: Dictionary={}
+	for row: Dictionary in a.snapshot("변신"):
+		for need: Dictionary in row.requirements:cards[[str(need.category),str(need.id)]]=true
+	check(not cards.is_empty() and cards.keys().all(func(card: Array) -> bool:return a.collection_count(card[0],card[1])==a.snapshot(card[0],card[1]).size()) and a.collection_count("변신","none")==0,label+": a card's collection count is its number of rows")
 
 func _option_bindings() -> void:
 	var host:=FakeWorld.new()
