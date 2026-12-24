@@ -95,6 +95,8 @@ func _unpack(path: String, rows: Array[PackedByteArray]) -> String:
 			if _cancelled: return "cancelled"
 			var put: Array = stream.put_partial_data(packed)
 			if put[0] != OK: return "member_damaged"
+			# A stream that has ended takes nothing more and still answers OK.
+			if put[1] == 0 and stream.get_available_bytes() < _piece: return "member_damaged"
 			packed = packed.slice(put[1])
 			while stream.get_available_bytes() >= _piece or (left == 0 and packed.is_empty() and stream.get_available_bytes() > 0):
 				var got: Array = stream.get_partial_data(mini(_piece, stream.get_available_bytes()))

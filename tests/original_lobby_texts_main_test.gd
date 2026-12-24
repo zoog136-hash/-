@@ -187,7 +187,20 @@ func streaming() -> void:
 	var printed: bool = Engine.print_error_messages
 	Engine.print_error_messages = false
 	await refused(copy, "member_damaged", "a damaged member")
+	# A stream that ends at once (a final empty block) with 5 MB left over. zlib
+	# takes the next four bytes for its checksum: wrong here, right below.
+	var file := FileAccess.open(copy, FileAccess.READ)
+	SENTENCES._seek_member(file)
+	var data_at: int = file.get_position()
+	file.close()
+	var ended: PackedByteArray = bytes.duplicate()
+	for index: int in 9: ended[data_at + index] = [0x01, 0, 0, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF][index]
+	write(copy, ended)
+	await refused(copy, "member_damaged", "a stream that ends early")
 	Engine.print_error_messages = printed
+	for index: int in 4: ended[data_at + 5 + index] = [0, 0, 0, 1][index]
+	write(copy, ended)
+	await refused(copy, "member_damaged", "a stream that ends early with a right checksum")
 	write(copy, bytes.slice(0, 3000000))
 	await refused(copy, "member_missing", "a cut archive")
 	DirAccess.remove_absolute(copy)
@@ -235,5 +248,11 @@ func write(path: String, bytes: PackedByteArray) -> void:
 func refused(path: String, problem: String, label: String) -> void:
 	var reader = SENTENCES.new()
 	reader._task = WorkerThreadPool.add_task(reader._read.bind(path), true)
-	while not reader.finished(): await process_frame
-	check(reader.sentences.is_empty() and reader._problem == problem and not reader.finished(), label + " gives no text: " + reader._problem)
+	# A read that never ends is stopped and fails the check instead of hanging.
+	var started: int = Time.get_ticks_msec()
+	var ended: bool = reader.finished()
+	while not ended and Time.get_ticks_msec() - started < 20000:
+		await process_frame
+		ended = reader.finished()
+	if not ended: reader.close()
+	check(ended and reader.sentences.is_empty() and reader._problem == problem and not reader.finished(), label + " gives no text: " + reader._problem)
