@@ -365,6 +365,12 @@ func _spec() -> Dictionary:
 			_notice_spec(spec,p)
 	return spec
 
+## The pages' authored rows are touch panels over their ListView: a drag that
+## starts on a row's text or empty part moves the list, as on its buttons.
+func _walk(node: Dictionary, member: String, parent_key: String, chain: Array, rules: Dictionary, scope: Array[int], bindings: Dictionary, external: Array, out: Dictionary, list_key: String) -> void:
+	if list_key.is_empty() and node.get("classname")=="ListView":list_key=parent_key+"/"+str(_widget(node).get("name",""))
+	super._walk(node,member,parent_key,chain,rules,scope,bindings,external,out,list_key)
+
 func _control_spec(spec: Dictionary, p: String, found: Dictionary) -> void:
 	var at: String=p+str(found.path)+"/"
 	match str(found.kind):
