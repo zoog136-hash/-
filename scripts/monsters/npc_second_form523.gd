@@ -20,6 +20,10 @@ const RAID_FORMS: Dictionary = {64852: 64862}
 const STONE_FORMS: Dictionary = {65153:65994, 65163:66004, 65173:66014, 65183:66024, 65193:66034,
 	65203:66044, 65213:66054, 65223:66064, 65233:66074, 65243:66084}
 const STONE_BOSS_LEVEL: int = 95
+## The level a class fights at where its spawn row says `placed`.
+static func spawn_level(npc_id: int, placed: int) -> int:
+	return STONE_BOSS_LEVEL if STONE_FORMS.values().has(npc_id) else placed
+
 ## Kinds whose change belongs to content with its own run or staging.
 const STAGED_LABELS: Array[String] = ["[이벤트]", "[도전", "[시련", "[초보존]", "[파티던전", "[테스트]", "[월드보스]", "[혈맹레이드]", "[할파스레이드]", "[디펜스]"]
 
