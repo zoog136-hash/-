@@ -2,6 +2,7 @@ extends CanvasLayer
 class_name TwilightHUD
 
 const SKILL_RULES = preload("res://scripts/skill_rules.gd")
+const STAT_EFFECTS = preload("res://scripts/progression/stat_effects523.gd")
 const CARD_OPTION_VISIBILITY = preload("res://scripts/card_option_visibility.gd")
 
 enum PlayerField { HP = 1, MP = 2, LEVEL = 4, EXP = 8, GOLD = 16 }
@@ -1205,7 +1206,7 @@ func open_skills() -> void:
 		var skill_name: String = str(skill.get("name", "스킬"))
 		var grade: String = str(skill.get("grade", "일반"))
 		var type_text: String = str(skill.get("type", ""))
-		var mp_cost: int = int(skill.get("mp", 0))
+		var mp_cost: int = STAT_EFFECTS.skill_mp(get_parent(), skill)
 		var desc: String = str(skill.get("desc", ""))
 		var activation: String = str(skill.get("activation", "active")).to_lower()
 		var is_passive: bool = activation == "passive"

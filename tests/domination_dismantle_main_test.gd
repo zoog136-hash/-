@@ -205,3 +205,28 @@ func exercise() -> void:
 	world._load_game(true)
 	await frames(6)
 	check(int(world.inventory.get(reward,0))==447 and r.bag_stones().size()==1 and r.bag_stones()[0].locked,"six persisted, locked stone left")
+	await fuse_then_equip(r,h,origin)
+
+## The odds popup belongs to the registered stones, and a result left without
+## 확인 does not hold the 지배석 tab.
+func fuse_then_equip(r: RefCounted, h: Node, origin: Dictionary) -> void:
+	if not check(Supply.commit(world,[grant(323353,7)],origin),"stones to fuse"):return
+	if not await open_stones(h):return
+	if window._tab!="fusion" and not await click("_select_tab",["fusion"]):return
+	var free: Array=range(window._inventory_stones.size()).filter(func(at: int) -> bool:return not window._inventory_stones[at].locked).slice(0,5)
+	for at: int in free:await click("_inventory_pressed",[at])
+	if not check(window._fusion.size()==5,"five registered: %s"%[window._fusion]):return
+	if not await click("_fusion_probability"):return
+	check(is_instance_valid(window._popup),"the odds of five")
+	await click("_fusion_remove",[4])
+	check(window._fusion.size()==4 and not is_instance_valid(window._popup),"another selection puts the old odds away")
+	var count: int=r.bag_stones().size()
+	if not await click("_merge"):return
+	await frames(10)
+	if not check(not window._result.is_empty() and r.bag_stones().size()==count-3,"four become one"):return
+	if not await click("_select_tab",["power"]):return
+	if not await click("_stone_tapped",[0]):return
+	var pick: int=range(window._inventory_stones.size()).filter(func(at: int) -> bool:return not window._inventory_stones[at].locked)[0]
+	var id: String=window._inventory_stones[pick].instance_id
+	await click("_inventory_pressed",[pick])
+	check(str(r.slot(0).get("instance_id",""))==id,"the tapped stone is worn right after a fusion")

@@ -65,7 +65,7 @@ func text_of(popup: RefCounted, suffix: String) -> String:
 	return str(node.get_meta("source_text").original_options.get("text",""))
 
 func run() -> void:
-	check(DeathPopup.TEXT_DEFENSE % 5.0=="손실 방어 5.0%","UIText 43432 손실 방어 {0:.1f}% format")
+	check(DeathPopup.TEXT_DEFENSE % 5.0=="손실 방어 5.0%" and DeathPopup.TEXT_LOSS % 0.9=="추가 손실 0.9%","UIText 43432 손실 방어 / 43442 추가 손실 {0:.1f}% formats")
 	check(DeathPopup._loss_text(335623,6000000)=="-335623 (5.6%)","loss text follows the original sample -N (x.x%)")
 	root.size=Vector2i(1280,720)
 	# A new living character, not whatever save an earlier check left.
@@ -195,14 +195,13 @@ func run() -> void:
 	var restarted_in_village: bool=bool(world.get("current523_aden_play_active")) and world.field_map.is_safe(world.player.global_position)
 	check(not service.blocked() and world.hp>0 and (world.player.global_position==spawn or restarted_in_village),"screen tap on 재시작 revives at the start point (523: restart village %s)" % restarted_in_village)
 	check(not controller.death_popup_is_open(),"popup closes after the revival")
-	# --- B: PvP death by an AI user with a death-stat reduction.
-	var reduced: bool=_death_stat_fixture(world,service)
+	# --- B: PvP death by an AI user whose 죽음 raises the loss.
 	world.player.global_position=danger
 	world.hp=1
 	service.popup_delay_override=0.0
-	service.pvp_killer="테스트유저";service.pvp_killer_clan="테스트혈맹"
+	service.pvp_killer="테스트유저";service.pvp_killer_clan="테스트혈맹";service.pvp_killer_death=9
 	world._on_player_poison_tick(2)
-	service.pvp_killer="";service.pvp_killer_clan=""
+	service.pvp_killer="";service.pvp_killer_clan="";service.pvp_killer_death=0
 	await frames()
 	entry=service.state.records[-1]
 	check(bool(entry.get("pvp",false)) and str(entry.get("pvp_killer_clan",""))=="테스트혈맹","PvP record keeps the killer and clan")
@@ -210,16 +209,16 @@ func run() -> void:
 		popup=controller.death_popup();m=popup.last_result.model
 		check(shown(popup,"Restart/Opponent") and text_of(popup,"Opponent/Text_Name")=="테스트유저" and text_of(popup,"Opponent/Text_ClanName")=="테스트혈맹","공격한 대상 shows the AI user and clan")
 		check(node_of(popup,"DP_Slot01")==null,"PvP: experience only, no item slot")
-		if check(reduced,"a death-stat reduction applies to the fixture"):
-			check(int(entry.get("exp_base",-1))>int(entry.exp),"record keeps the loss before the reduction")
-			check(shown(popup,"Desc/Text_After") and text_of(popup,"Desc/Text_After/Text_Result")==DeathPopup._loss_text(int(entry.exp),world.exp_need) and text_of(popup,"Desc/Text_Before/Text_Result")==DeathPopup._loss_text(int(entry.exp_base),world.exp_need),"before/after values of the reduced loss")
-			check(shown(popup,"Desc/Txt_Defrnse") and text_of(popup,"Desc/Txt_Defrnse")==DeathPopup.TEXT_DEFENSE % float(entry.death_stat_policy.exp_reduction),"손실 방어 shows the reduction")
-			check(popup.last_result.clip=="Fx_Defense","Fx_Defense plays for the reduced loss")
+		if check(is_equal_approx(float(entry.death_stat_policy.get("exp_extra",0.0)),0.9),"the killer's 죽음 9 adds 0.9 percentage points"):
+			check(int(entry.get("exp_base",-1))>0 and int(entry.exp_base)<int(entry.exp),"record keeps the loss before the addition")
+			check(shown(popup,"Desc/Text_After") and text_of(popup,"Desc/Text_After/Text_Result")==DeathPopup._loss_text(int(entry.exp),world.exp_need) and text_of(popup,"Desc/Text_Before/Text_Result")==DeathPopup._loss_text(int(entry.exp_base),world.exp_need),"before/after values of the raised loss")
+			check(shown(popup,"Desc/Txt_Loss") and text_of(popup,"Desc/Txt_Loss")==DeathPopup.TEXT_LOSS % 0.9 and popup.last_result.model.reduced==false,"추가 손실 shows the addition")
+			check(popup.last_result.clip=="Fx_Loss","Fx_Loss plays for the raised loss")
 		var started: int=Time.get_ticks_usec()
 		controller.try_open_death_popup(service)
 		evidence["reopen_ms"]=(Time.get_ticks_usec()-started)/1000.0
 		popup=controller.death_popup()
-		evidence["pvp"]={"exp":entry.exp,"exp_base":entry.get("exp_base",null),"reduction":m.reduction,"clip":popup.last_result.clip}
+		evidence["pvp"]={"exp":entry.exp,"exp_base":entry.get("exp_base",null),"extra":m.extra,"clip":popup.last_result.clip}
 		await tap(button_center(popup,"Btn_Restart_Center"))
 		check(not service.blocked() and not controller.death_popup_is_open(),"PvP popup 재시작 revives")
 	# --- C: an unsaved death keeps the TWILIGHT retry overlay.
@@ -234,24 +233,6 @@ func run() -> void:
 	await frames()
 	check(service.pending.is_empty() and controller.death_popup_is_open() and not is_instance_valid(service.death_overlay),"retry success replaces the overlay with the popup")
 	await finish(world)
-
-## Wears one source equipment item (as death_stats() reads equipped_items)
-## and gives its native row a death stat, so the death runtime's own
-## reduction applies. Fixture on loaded data only. True when it applies.
-func _death_stat_fixture(world: Node, service: Object) -> bool:
-	for candidate: Dictionary in world.catalog_db.get("아이템",[]):
-		var sid: String=str(candidate.get("sourceId",""))
-		var item_name: String=str(candidate.get("name",""))
-		var key: String=service.source.death_stat_item_id(candidate,sid)
-		if key.is_empty() or bool(service.source.items[key].TestItem) or world._enhancement_kind_for_record(candidate).is_empty() or int(world.catalog_item_variant_count.get(item_name,0))!=1 or world.inventory.has(item_name):continue
-		world.inventory[item_name]=1
-		world.item_instances["910002"]={"name":item_name,"record":candidate.duplicate(true),"level":0,"locked":true}
-		world.equipped_items["death_popup_fixture"]={"name":item_name,"instance_id":"910002"}
-		service.source.item_death_stats[key]=10
-		break
-	var stats: Dictionary=service.death_stats()
-	evidence["death_stats"]=stats
-	return float(stats.get("exp_reduction",0.0))>0.0
 
 func finish(world: Node) -> void:
 	if is_instance_valid(world):world.queue_free()

@@ -60,16 +60,16 @@ func compare(kind: String, boss: bool, field_boss: bool) -> void:
 			actor.apply_hunt_balance()
 		var expected_hp := 50 if special and scaled else 101
 		check(actor.hp == expected_hp and actor.max_hp == expected_hp and actor.hp_bar.max_value == expected_hp,label+" HP")
-		var factor := 2 if scaled and not special else 1
 		var acc := w._monster_accuracy_for_attack_type(actor,kind)
-		check(acc == factor * (21 if kind == "melee" else 26) and actor.magic_accuracy == 19 * factor,label+" accuracy")
-		check(actor.attack_power == (36 if scaled else 18), label+" power")
+		# The hunt adjustment no longer changes a monster's accuracy or damage (2026-12-24).
+		check(acc == (21 if kind == "melee" else 26) and actor.magic_accuracy == 19,label+" accuracy")
+		check(actor.attack_power == 18, label+" power")
 		var chance := w._monster_hit_chance(actor,kind)
 		check(is_equal_approx(chance,w._monster_chance_for_accuracy(actor,kind,acc)),label+" hit formula")
 		var actual := inputs(actor,kind)
 		if not scaled: before = actual
 		else:
-			check(actual.size() == 3 and actual == before.map(func(v: int) -> int: return 2*v),label+" same dice, no compounding")
+			check(actual.size() == 3 and actual == before,label+" same dice, no local multiplier")
 		if not actor.died.is_connected(w._on_monster_died): actor.died.connect(w._on_monster_died)
 		var start: int = w.experience
 		var old_gold: int = w.gold
@@ -95,7 +95,7 @@ func add_slot(id: int, mode: String) -> Dictionary:
 
 func kill_slot(slot: Dictionary) -> void:
 	var actor: TwilightMonster = slot.monster
-	check(is_instance_valid(actor) and actor.attack_power == 36 and actor.melee_accuracy == 42,"slot has one scaled life")
+	check(is_instance_valid(actor) and actor.attack_power == 18 and actor.melee_accuracy == 21,"slot has one scaled life")
 	if not is_instance_valid(actor): return
 	actor.take_damage(99999)
 	pop.release(actor)
@@ -131,7 +131,7 @@ func respawns() -> void:
 		var live: TwilightMonster = a.monster
 		check(live == previous and live.life_id == life + 1,"reuse resets life multiplier")
 		pop._spawn_slot(a)
-		check(a.monster == live and live.attack_power == 36 and live.hp == 101,"duplicate wake blocked")
+		check(a.monster == live and live.attack_power == 18 and live.hp == 101,"duplicate wake blocked")
 	b.region.source_open_windows = [[0,1]]
 	kill_slot(b)
 	check(b.remaining >= 60 and not pop.pending_spawn_ids.has(1),"scheduled delay untouched")
@@ -175,7 +175,7 @@ func reentry_and_boss() -> void:
 		check(false,"field boss missing")
 		return
 	var foe: TwilightMonster = boss.monster
-	check(foe.hp == 50 and foe.attack_power == 36 and foe.melee_accuracy == 21,"field boss classified before scaling")
+	check(foe.hp == 50 and foe.attack_power == 18 and foe.melee_accuracy == 21,"field boss classified before scaling")
 	foe.hp = 37
 	var state := pop.export_state()
 	pop.import_state(JSON.parse_string(JSON.stringify(state)))

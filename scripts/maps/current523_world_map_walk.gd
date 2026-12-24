@@ -14,9 +14,21 @@ const CLIENT_WALK_PROFILE: String = "CURRENT523_S32_CLIENT_ATTR_BIT0_V1"
 
 ## Actual playable source fields are RefCounted, not scene Nodes.
 ## This is an ephemeral stale-input identity, never a saved movement authority.
+## A ticket could be made now: the map asks this at every opening, and a
+## ticket copies the whole field definition (about 40 ms on the PC).
+static func available(world: Node, field: RefCounted) -> bool:
+	var context: Dictionary = _context(world, field)
+	return not context.is_empty() and _has_route(world, context)
+
+static func _has_route(world: Node, context: Dictionary) -> bool:
+	var index: Variant = _property(context.actor, "path_index")
+	return _property(context.actor, "click_path") is PackedVector2Array and index is int and index >= 0 \
+		and _property(context.actor, "manual_navigation") is bool and _property(world, "manual_route_pending_target") is Vector2 \
+		and _property(context.interactions, "selections") is Array and _property(world, "pending_attack", {}) is Dictionary
+
 static func ticket(world: Node, field: RefCounted) -> Dictionary:
 	var context: Dictionary = _context(world, field)
-	if context.is_empty(): return {}
+	if context.is_empty() or not _has_route(world, context): return {}
 	var actor: Node2D = context.actor
 	var controller: RefCounted = context.controller
 	var coordinates: RefCounted = context.coordinates
@@ -25,12 +37,10 @@ static func ticket(world: Node, field: RefCounted) -> Dictionary:
 	var manual: Variant = _property(actor, "manual_navigation")
 	var pending: Variant = _property(world, "manual_route_pending_target")
 	var selections: Variant = _property(context.interactions, "selections")
-	if not route is PackedVector2Array or not index is int or index < 0 or not manual is bool or not pending is Vector2 or not selections is Array: return {}
 	var coordinate_identity: Dictionary = {}
 	for key: String in ["origin", "dimensions", "basis_x", "basis_y", "translation", "determinant"]:
 		coordinate_identity[key] = _property(coordinates, key)
 	var pending_attack: Variant = _property(world, "pending_attack", {})
-	if not pending_attack is Dictionary: return {}
 	return {
 		"kind": KIND,
 		"world_instance": world.get_instance_id(),

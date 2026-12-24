@@ -21,7 +21,7 @@ func run():
  world.player.apply_poison(30,1)
  check(world._cast_job_skill(str(cure.id)),"actual world cleanse cast route")
  check(not world.player.is_poisoned(),"actual poison removed")
- check(world.mp==before-int(service.catalog.resolve(cure).mp),"one real cleanse MP charge")
+ check(world.mp==before-world.STAT_EFFECTS523.skill_mp(world, service.catalog.resolve(cure)),"one real cleanse MP charge")
  var found:int=0
  for live:Dictionary in service.vfx.live:
   if str(live.similar_key)=="SPR-U-3bc093ad24d391ac1d01":
@@ -46,7 +46,7 @@ func run():
  var beam:Dictionary=service.catalog.record_for("디스인트그레이트");service.catalog.learned[str(beam.id)]=1
  world.skill_cooldowns.clear();world.skill_global_cooldown=0;world.mp=world._effective_max_mp();before=world.mp
  check(world._cast_job_skill(str(beam.id)),"actual world beam cast route")
- check(world.mp==before-int(service.catalog.resolve(beam).mp) and target.hp==100000,"paid cast waits for original release marker")
+ check(world.mp==before-world.STAT_EFFECTS523.skill_mp(world, service.catalog.resolve(beam)) and target.hp==100000,"paid cast waits for original release marker")
  world.rng.seed=12345
  world._release_player_attack(int(world.pending_attack.id))
  for step:int in range(60):world.combat_flights._physics_process(.02)

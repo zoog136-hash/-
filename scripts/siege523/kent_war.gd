@@ -403,6 +403,7 @@ func _post_guard(post: Dictionary, npc_id: int = RULES.GUARD_NPC) -> void:
 		guard.queue_free()
 		return
 	guard.set_meta(SIDE,"guard")
+	guard.local_power = true
 	guard.home_position = guard.global_position
 	guard.player_hit.connect(world()._on_player_hit)
 	guard.died.connect(world()._on_monster_died)

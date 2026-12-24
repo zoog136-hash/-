@@ -868,9 +868,11 @@ func _sales(runtime) -> void:
 	# Automatic selling: a target off the BuyList is refused in the cart.
 	# The item must pass the existing target protection (_protected: lock,
 	# quest, TestItem, ... checked before any price), so the refusal seen is
-	# the BuyList one and not an earlier protection.
+	# the BuyList one and not an earlier protection. One a merchant buys for
+	# diamonds has its own refusal (2026-12-24, shop_points523_main_test).
 	var off_list: String = ""
 	for name: String in refused_off_list:
+		if preload("res://scripts/exchange/hero_buyback523.gd").eligible(int(runtime.catalog.record("ItemClass", int(world.loot_catalog.by_name[name].get("source_item_class_id",0))).get("GradeID",0))): continue
 		if str(world.loot_catalog.by_name[name].get("slot","")) in ["consumable","material"] and not name.contains("각인") and not auto._protected(name, "", "sell"):
 			off_list = name; break
 	if check(not off_list.is_empty(), "an unprotected catalog item off the BuyList exists"):
