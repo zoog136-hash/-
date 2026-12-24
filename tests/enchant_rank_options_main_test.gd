@@ -156,7 +156,7 @@ func hits() -> void:
 		rank(spec[1])
 		evidence["taken %d +%d" % [spec[0], spec[1]]] = [bare, [world._pve_damage_after_item_buffs(10000, 0.0, "melee", false), world._pve_damage_after_item_buffs(10000, 0.0, "melee", true)]]
 	check(evidence["taken 176662 +10"] == [[10000, 10000], [10000, 9994]], "PvP 6 from an AI user only: %s" % [evidence["taken 176662 +10"]])
-	check(evidence["taken 236702 +10"] == [[9999, 9999], [9994, 9994]] and evidence["taken 236712 +10"] == [[9995, 9995], [9495, 9495]], "PvE 5 and 5%% from a monster: %s, %s" % [evidence["taken 236702 +10"], evidence["taken 236712 +10"]])
+	check(evidence["taken 236702 +10"] == [[9999, 10000], [9994, 10000]] and evidence["taken 236712 +10"] == [[9995, 10000], [9495, 10000]], "PvE 5 and 5%% from a monster only: %s, %s" % [evidence["taken 236702 +10"], evidence["taken 236712 +10"]])
 
 ## A blessed item takes the blessed row where its group has one.
 func blessed() -> void:

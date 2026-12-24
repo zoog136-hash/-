@@ -1614,7 +1614,7 @@ func hit_chance(skill: Dictionary, target: TwilightMonster) -> float:
 	if str(skill.get("attack_type", "")) == "magic":
 		# Original IgnoreMagicResistance: the target's MR does not lower the hit.
 		var resistance: int = 0 if spell_ignores(skill, "magic_resistance") else world.card_collections.magic_resistance_after_pierce(maxi(0, target.magic_resistance + int(status.modifier(target, "mr"))))
-		return world._magic_hit_chance(world._magic_accuracy_stat() + int(stat("magicPenetration")), resistance)*world.halphas_star.combat.hit_factor(world.player)
+		return world._magic_hit_chance(world._magic_accuracy_stat() - world._pve_only_accuracy(target, "magic") + int(stat("magicPenetration")), resistance)*world.halphas_star.combat.hit_factor(world.player)
 	var accuracy: int = world._ranged_accuracy_stat() if str(skill.get("attack_type", "")) == "ranged" else world._melee_accuracy_stat()
 	return physical_hit_chance(accuracy, target,str(skill.get("attack_type","melee")))
 
@@ -1624,7 +1624,9 @@ func physical_hit_chance(accuracy: int, target: TwilightMonster,attack_kind: Str
 	var avoidance: float=status.modifier(target,"er" if attack_kind=="ranged" else "dg")
 	avoidance+=status.modifier(target,"source_ranged_evasion" if attack_kind=="ranged" else "source_melee_evasion")
 	if attack_kind == "ranged" and world.job_class == "요정": avoidance -= stat("rangedPierce")
-	if bool(target.get_meta("is_player_combatant",false)):avoidance-=world.pvp_evasion_ignore_stat(attack_kind)
+	if bool(target.get_meta("is_player_combatant",false)):
+		avoidance-=world.pvp_evasion_ignore_stat(attack_kind)
+		accuracy-=world._pve_only_accuracy(target,attack_kind)
 	# Original Pierce{Melee,Range}Evasion lowers the target's DG/ER at this
 	# avoidance step, never below 0, and is never accuracy (decision a-2,
 	# 2026-12-10): a target with no evasion is hit exactly as before.
@@ -1662,8 +1664,8 @@ func _roll_skill_damage(skill: Dictionary, target: TwilightMonster) -> Dictionar
 		# Original base + dice when the bound SpellClass declares them (player_skills523).
 		amount = Catalog.SOURCE523.roll_power(skill, world.rng) + int(world.card_collections.spell_damage_bonus(skill)) + int(stat("lfe") * float(skill.get("lfe_scale", 0)))
 		var source_kind: String=str(skill.get("attack_type","melee"))
-		amount += world._weapon_item_buff_damage(source_kind)
-		if world.get("growth")!=null:
+		amount += world._magic_item_buff_damage() if source_kind == "magic" else world._weapon_item_buff_damage(source_kind)
+		if world.get("growth")!=null and not bool(target.get_meta("is_player_combatant",false)):
 			amount+=int(world.growth.bonus("pve_"+source_kind+"_damage:flat"))
 			# The growth reduction ignore is damage-reduction ignore, applied by
 			# target_damage (world._damage_reduction_ignore), never damage.
