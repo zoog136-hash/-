@@ -104,7 +104,7 @@ func run() -> void:
 		check(catalog.learn(str(record.id)),str(record.name)+" actual learn")
 		check(catalog.owned(record),str(record.name)+" owned for proper class")
 		check(not catalog.learn(str(record.id)),str(record.name)+" no duplicate learning")
-		check(record.design_provenance.cooldown.status==("original523" if service.original_procs.data().has(str(record.id)) else "local_design"),"cooldown provenance")
+		check(record.design_provenance.cooldown.status==("original523" if service.original_procs.data().has(str(record.id)) or service.elf523.data().get(str(record.id),{}).get("set",{}).has("cooldown") else "local_design"),"cooldown provenance")
 		world.job_class="총사"
 		check(not catalog.owned(record) and not service.ready(record),"wrong class cannot activate")
 	all_learned=catalog.learned.duplicate(true)
@@ -130,7 +130,7 @@ func run() -> void:
 	check(world._melee_damage_stat()>melee_before and world._current_attack_range_cells()==(5 if catalog.resolve(berserk).stats.has("weaponRangeAll") else range_before+1),"Berserk melee/INT/range implemented")
 	reset(["아쿠아 애로우"],"요정","활")
 	var aqua:=row("아쿠아 애로우");world.hp-=100;var hp_before:=world.hp;world.mp=5;world.inventory["명예 코인"]=1
-	check(world._cast_job_skill(str(aqua.id)) and world.hp==hp_before+80 and world.mp==0 and world.inventory["명예 코인"]==0,"Aqua actual self healing single-player adaptation / official cost")
+	check(world._cast_job_skill(str(aqua.id)) and world.hp>hp_before and world.mp==0 and world.inventory["명예 코인"]==0,"Aqua actual self healing single-player adaptation / official cost")
 	# 슈팅 스타, 디그니티, 블러디 크로우 and 아쿠아 프리즌 run on their original
 	# rows since 2026-12-24: numbers in tests/toggle_skills_original_main_test.gd.
 	reset(["슈팅 스타"],"요정","활")

@@ -18,6 +18,7 @@ extends SceneTree
 ## Everything written under user:// is put back at the end.
 const QA := preload("res://tests/qa_class_selection.gd")
 const PRESENCE = preload("res://tests/pack_presence.gd")
+const ELF = preload("res://scripts/skills/elf_original523.gd")
 const MONSTER := preload("res://scenes/Monster.tscn")
 const RULES := preload("res://scripts/skill_rules.gd")
 const PACK = preload("res://scripts/boot/source523_pack.gd")
@@ -390,11 +391,17 @@ func sweep(job: String) -> void:
 			# nothing to change on a plain target; the others must act.
 			check(mode not in DAMAGE_MODES + SELF_MODES + ["summon"], label + ": the cast changes the game " + str(result))
 		# Cooldown sweep.
-		var expected: float = float(resolved.get("cooldown",0)) * result.factor * clampf(1 - service.equipment_modifier(resolved,"cooldown_percent")/100.0,.1,1)
+		var reuse: float = float(resolved.get("cooldown",0))
+		# 엘리멘탈 마스터 (known here) shortens this one to 600 s (121572 CastDelay).
+		if str(r.id) == ELF.CURE and c.enabled(c.by_id[str(ELF.data()[ELF.CURE].queen.master)]): reuse = minf(reuse, 600.0)
+		var expected: float = reuse * result.factor * clampf(1 - service.equipment_modifier(resolved,"cooldown_percent")/100.0,.1,1)
 		if mode not in ["toggle_proc"] and not result.toggle:
 			stats.cooldown_checked += 1
 			check(absf(result.cooldown - expected) < 0.011, label + ": reuse delay %.3f = skill %.3f %s" % [result.cooldown, expected, str(result)])
 			var delay: int = source_delay(r, job)
+			# A replaced cast keeps the delay of the spell that runs (이뮨 투 함 with
+			# 매직 마스터(에이션트) and (에이션트): 77551, 3000 ms).
+			if resolved.has("approx_transform"): delay = int(c.source523.SOURCE_ROWS.row("SpellClass", int(resolved.approx_transform.to_spell)).CastDelay)
 			if delay > 0:
 				stats.source_delay += 1
 				check(absf(float(resolved.cooldown) - delay/1000.0) < 0.001, label + ": original CastDelay %d ms, record %.3f s" % [delay, float(resolved.cooldown)])

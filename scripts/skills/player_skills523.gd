@@ -18,6 +18,7 @@ const RELIC_SOURCE_INPUT = preload("res://scripts/resources/current523_relic_spe
 const SPELL_MOVE = preload("res://scripts/skills/spell_move523.gd")
 const ELVEN_GRAVITY = preload("res://scripts/skills/elven_gravity523.gd")
 const CLAN_BOOK = preload("res://scripts/skills/clan_book_spells523.gd")
+const CLASS_EXTRAS = preload("res://scripts/skills/class_extra_rows523.gd")
 # Exact ordered node lists from build_player_skills523.py. No composition-node
 # traversal or unreviewed recursive expansion is performed by the reader.
 const REVIEWED_EXECUTION_GRAPHS := {
@@ -368,7 +369,7 @@ static func _exclusive_group(buff_row: Dictionary) -> Dictionary:
 ## The stat rows of one buff worn by the caster: {rows, weapons, ignored,
 ## flags}. `unread` counts the rows that are neither read nor neutral.
 func _self_buff_rows(buff_id: int, native_class: int = -1) -> Dictionary:
-	var buff: Dictionary = SOURCE_BUFFS.describe(buff_id)
+	var buff: Dictionary = buff_data(buff_id)
 	if buff.get("buff_class",{}).is_empty() or buff.get("excluded") == true: return {}
 	var policy: Dictionary = approx_rules().get("self_buffs",{})
 	var receivers: Dictionary = approx_rules().get("receivers",{})
@@ -399,7 +400,7 @@ func _moved_buff(buff_id: int, back_to: int, receivers: Dictionary) -> Dictionar
 	var stats: Dictionary = {}
 	var hold: float = 0.0
 	var returns: bool = false
-	for entry: Dictionary in SOURCE_BUFFS.describe(buff_id).get("bonuses",[]):
+	for entry: Dictionary in buff_data(buff_id).bonuses:
 		if int(entry.link.get("MinSpellLevel",0)) != 0: continue
 		var name: String = str(entry.type.get("Name",""))
 		if name == "HoldPositionSecond": hold = float(entry.bonus.Value)
@@ -430,7 +431,7 @@ func _self_buff_uncached(spell_id: int, job: String) -> Dictionary:
 	var weapons: Array = []
 	for index: int in 4:
 		if index >= spells.size(): break
-		for entry: Dictionary in SOURCE_SPELLS.describe(spells[index]).get("bonuses",[]):
+		for entry: Dictionary in spell_rows(spells[index]):
 			var bonus: Dictionary = entry.bonus
 			if int(entry.link.get("MinSpellLevel",0)) != 0 or int(bonus.get("BonusApplicationTypeID",0)) != 0 or int(bonus.get("BonusApplicationTargetID",0)) != 0 or not _source_integer(bonus.get("Value")): continue
 			match str(entry.type.get("Name","")):
@@ -459,14 +460,14 @@ func _same_duration(first: int, second: int) -> bool:
 	return _duration_of(first) > 0 and _duration_of(first) == _duration_of(second)
 
 func _duration_of(spell_id: int) -> int:
-	for entry: Dictionary in SOURCE_SPELLS.describe(spell_id).get("bonuses",[]):
+	for entry: Dictionary in spell_rows(spell_id):
 		if str(entry.type.get("Name","")) == "SpellBuffDuration" and int(entry.link.get("MinSpellLevel",0)) == 0: return int(entry.bonus.Value)
 	return 0
 
 ## InvokeOptionType Aura_Spell of a worn buff: every CastDelay the debuff lands
 ## on the enemies within TargetAreaRadius ({} when it has no debuff here).
 func _aura_debuff(buff_id: int) -> Dictionary:
-	for entry: Dictionary in SOURCE_BUFFS.describe(buff_id).get("bonuses",[]):
+	for entry: Dictionary in buff_data(buff_id).bonuses:
 		if str(entry.type.get("Name","")) != "InvokeOption" or int(entry.link.get("MinSpellLevel",0)) != 0: continue
 		var option: Dictionary = SOURCE_ROWS.row("InvokeOption", int(entry.bonus.get("BonusApplicationTargetID",0)))
 		if str(SOURCE_ROWS.row("InvokeOptionType", int(option.get("InvokeOptionTypeID",-1))).get("Name","")) != "Aura_Spell": continue
@@ -475,7 +476,7 @@ func _aura_debuff(buff_id: int) -> Dictionary:
 		if str(child.get("effect","")) != "debuff" or int(row.get("CastDelay",0)) <= 0 or int(row.get("TargetAreaRadius",0)) <= 0: return {}
 		var pulse: Dictionary = {"interval":float(row.CastDelay) / 1000.0,"radius":float(row.TargetAreaRadius) * 48.0,"duration":float(child.duration[1]),"modifiers":child.modifiers.duplicate(),
 			"targets":int(row.TargetLimitCount) if int(row.get("TargetLimitCount",0)) > 0 else 999,"spell_id":int(row.ID)}
-		for slow: Dictionary in SOURCE_BUFFS.describe(int(child.buff_id)).get("bonuses",[]):
+		for slow: Dictionary in buff_data(int(child.buff_id)).bonuses:
 			if str(slow.type.get("Name","")) == "MoveSpeedDecrease" and int(slow.link.get("MinSpellLevel",0)) == 0: pulse["slow"] = 1.0 - float(slow.bonus.Value) / 1000000.0
 		return pulse
 	return {}
@@ -1291,6 +1292,7 @@ func source_approx_active(id: String, job: String) -> Dictionary:
 	if not profile.costs.is_empty(): return {"reason":"대상별 비용 행"}
 	var spec: Dictionary = _active_cast(profile.row)
 	if spec.has("reason"): return {"reason":str(spec.reason)}
+	spec["child"] = CLASS_EXTRAS.with_weapon_hit(id, spec.child)
 	var native_class := int(bindings.class_ids.get(job, -1))
 	var minimum := -1
 	var required_card := 0
@@ -1788,6 +1790,7 @@ func _open_approx_active(record: Dictionary, spec: Dictionary) -> void:
 			"dash": parts.append("대상에게 이동")
 		cursor = cursor.get("next",{})
 	var summary := "액티브 · 원본 523 수치 + TWILIGHT 근사 · " + " → ".join(parts)
+	summary = CLASS_EXTRAS.described(str(record.get("id","")), summary)
 	if bool(spec.pvp_only_to_npc): summary += " · 원본 PC 전용 대상 → 몬스터에 적용(사용자 결정 2026-11-16)"
 	var runtime: Dictionary = {"runtime_blocked":false,"activation":"active","mp":int(spec.mp),"hp":int(spec.hp),"items":spec.get("items",{}).duplicate(),"cooldown":float(spec.cooldown),
 		"minimum_level":int(spec.get("minimum_level",0)),"local_kind":"source_approx523_active","desc":summary,"range":float(spec.range)}

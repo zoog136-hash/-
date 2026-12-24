@@ -155,6 +155,8 @@ func spec_for(id: String, profile: Dictionary) -> Dictionary:
 			for buff: Dictionary in components[child].buffs:
 				if values(buff,"IgnoreDamageMotionDelay","TrueFalse")==[1.0]:runtime.stats["ignoreDamageMotion"]=1
 				if values(buff,"CannotLoot","TrueFalse")==[1.0]:runtime.stats["cannotLoot"]=1
+				# StatusEffect 1374 of 쉐도우 하이딩 / 고스트 바디: drawn translucent.
+				if values(buff,"StatusEffectID","StatusEffectID").has(1374.0):runtime.stats["translucent"]=1
 				runtime["break_on_attack"]=bool(buff.row.IsEraseOnAttack)
 	if values(healer,"OverHealBuff","TrueFalse")==[1.0]:
 		runtime.overflow_shield=true

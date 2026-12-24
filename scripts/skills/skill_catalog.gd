@@ -616,6 +616,9 @@ func _resolve_in_current_cache(record: Dictionary) -> Dictionary:
 	if not id.is_empty() and by_id.has(id) and (is_same(by_id[id],record) or by_id[id] == record):
 		if not resolved_cache.has(id):
 			var result: Dictionary = _resolve_uncached(by_id[id])
+			# elf_original523: the rows' amount replaced the text; its note goes last.
+			if result.has("heal_note") and not str(result.get("runtime_desc", "")).ends_with(str(result.heal_note)):
+				for field: String in ["desc", "runtime_desc"]: result[field] = str(result.get(field, "")) + " " + str(result.heal_note)
 			var identity: Dictionary = by_id.get(str(result.get("relic_resolved_id", id)), {})
 			resolved_cache[id] = RELIC_LEVELS.project(world, result, identity, enabled(record))
 		return resolved_cache[id]

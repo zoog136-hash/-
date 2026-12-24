@@ -384,9 +384,8 @@ func consume_attack_buff(kind: String) -> int:
 	var amount: int=0
 	if kind=="ranged":amount+=int(attack_buff.get("range_damage",0))
 	if int(attack_buff.get("additional",0))>0 and kind=="melee":
-		var weapon: Dictionary=preload("res://scripts/loot/patch523_ammo.gd").weapon_type(world._equipped_weapon_record())
 		var allowed: Array=attack_buff.get("weapon_types",[])
-		if (allowed.is_empty() or allowed.has(int(weapon.get("ID",-1)))) and world.rng.randf()<float(attack_buff.get("chance",0.0)):amount+=int(attack_buff.additional)
+		if (allowed.is_empty() or allowed.has(service.catalog.source_weapon_type_id())) and world.rng.randf()<float(attack_buff.get("chance",0.0)):amount+=int(attack_buff.additional)
 	attack_buff.left=int(attack_buff.left)-1
 	attack_buff.used=int(attack_buff.get("used",0))+1
 	if int(attack_buff.left)<=0:attack_buff={}
@@ -405,8 +404,8 @@ func plan_range_override() -> int:
 		if int(entry.get("cells",0))<=0:continue
 		var record: Dictionary=service.catalog.record_for(id)
 		if record.is_empty() or not service.catalog.enabled(record):continue
-		var weapon: Dictionary=preload("res://scripts/loot/patch523_ammo.gd").weapon_type(service.world._equipped_weapon_record())
-		if int(entry.get("weapon_type",-1))>=0 and int(weapon.get("ID",-2))!=int(entry.weapon_type):continue
+		# Of catalog weapons too, which have no native WeaponType row.
+		if int(entry.get("weapon_type",-1))>=0 and service.catalog.source_weapon_type_id()!=int(entry.weapon_type):continue
 		return int(entry.cells)
 	return 0
 
