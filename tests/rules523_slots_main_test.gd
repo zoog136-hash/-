@@ -11,7 +11,7 @@ const DELETE = preload("res://scripts/loot/inventory_item_delete.gd")
 const LIMIT = preload("res://scripts/loot/current523_equip_group_limit.gd")
 const BINDINGS = preload("res://scripts/ui/original_ui/source_main_character_equipment_bindings.gd")
 const RINGS: Array[String] = ["ring1", "ring2", "ring3", "ring4"]
-const HP_RING := 292562 # 생명의 반지: 최대 HP +30
+const HP_RING := 915 # 기사단의 반지: 최대 HP +20
 const STR_RING := 660 # 완력의 반지
 const SNAPPER: Array[int] = [2391, 2401, 2421] # 스냅퍼의 지혜 / 방어 / 용사 반지: EquipGroup 2
 const BANGLES: Array[int] = [149343, 149353] # 완력 / 민첩의 팔찌: EquipGroup 12
@@ -138,7 +138,7 @@ func rings() -> void:
 	bare(1)
 	for id: int in [HP_RING, HP_RING]: wear(id)
 	for id: int in [658, 657]: wear(id)
-	check(world._effective_max_hp() - before == 60, "two rings of HP 30: +%d" % (world._effective_max_hp() - before))
+	check(world._effective_max_hp() - before == 40, "two rings of HP 20: +%d" % (world._effective_max_hp() - before))
 	var fifth: String = grant(656)
 	check(put(fifth) == "ring1" and world.equipped_items.ring2.source_item_class_id == HP_RING, "a fifth ring takes the first slot")
 
