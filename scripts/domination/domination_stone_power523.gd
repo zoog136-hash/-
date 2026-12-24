@@ -15,6 +15,8 @@ const COMBAT = preload("res://scripts/crafting/patch523_equipment_combat.gd")
 const COOLDOWN := "domination523|"
 const GUARD := "domination523|guard"
 const TOWER_MAP := "domination"
+## The original Lands of the 지배의 탑: 정상 and 입구 (field maps are named by Land).
+const TOWER_LANDS: Array[String] = ["m523_land_47223", "m523_land_47233"]
 const MORE_DAMAGE := "지배 몬스터 대미지 증가"
 const LESS_DAMAGE := "지배 몬스터 대미지 감소"
 const DIE_TRIGGER := 58
@@ -55,7 +57,8 @@ func _read(world: Object) -> Dictionary:
 	return out
 
 func _in_tower(world: Object) -> bool:
-	return str(world._kill_map_id()).begins_with(TOWER_MAP)
+	var map_id: String = str(world._kill_map_id())
+	return map_id in TOWER_LANDS or map_id.begins_with(TOWER_MAP)
 
 ## Percent more damage to `target` (a monster of the 지배의 탑).
 func damage_percent(target: Node) -> int:

@@ -299,9 +299,12 @@ func domination_tower() -> void:
 		world._deal_successful_player_hit(target, 1000, false, "melee", true, false, {}, false)
 		return target.max_hp - target.hp
 	var plain: Array = [hit.call(), world._pve_reduction_percent("melee", false)]
-	world.field_map.data["map_id"] = "domination"
-	var tower: Array = [hit.call(), world._pve_reduction_percent("melee", false)]
-	check(tower[0] - plain[0] in [199, 200, 201] and is_equal_approx(tower[1] - plain[1], 20.0), "지배의 탑: +20%% dealt, -20%% taken (%s -> %s)" % [plain, tower])
+	var tower: Array = []
+	# The Lands a player hunts in (입구, 정상), then the former map name.
+	for map_id: String in ["m523_land_47233", "m523_land_47223", "domination"]:
+		world.field_map.data["map_id"] = map_id
+		tower = [hit.call(), world._pve_reduction_percent("melee", false)]
+		check(tower[0] - plain[0] in [199, 200, 201] and is_equal_approx(tower[1] - plain[1], 20.0), "지배의 탑 %s: +20%% dealt, -20%% taken (%s -> %s)" % [map_id, plain, tower])
 	check(world._pve_reduction_percent("melee", true) == plain[1], "not against an AI user")
 	world.field_map.data["map_id"] = home
 	evidence["tower"] = [plain, tower]
