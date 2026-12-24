@@ -96,7 +96,7 @@ static func marked(record: Dictionary) -> bool:
 
 ## `rows`: the ServerLimit rows of the pack's sets (pack_conditions).
 static func _local_server_set(rows: Array, set_id: int) -> bool:
-	if set_id == 0: return true
+	if set_id == 0 or set_id in preload("res://scripts/monsters/spawn_server_sets523.gd").OPENED: return true
 	var local: Dictionary = preload("res://scripts/maps/current523_map_runtime_context.gd").OFFLINE_PROFILE
 	for row: Variant in rows:
 		if row is Dictionary and int(row.get("ServerLimitSetID", -1)) == set_id and str(row.get("ServiceRegionCode", "")) == str(local.ServiceRegionCode) and LINKS._integer(row.get("WorldNo")) and int(row.WorldNo) == int(local.WorldNo): return true
@@ -217,12 +217,13 @@ static func admit(record: Dictionary, host_map_id: String, explicit_catalog: Ref
 	if state != "DEFINED_IS_SPAWN_1_ACTIVATION_UNKNOWN": return hold("patch523_conditional_or_unknown_is_spawn")
 	# Same server and schedule rules as the field's spawn regions
 	# (current523_source_spawns): a server set that names the offline KR
-	# world 1 profile, and a pack held only by a weekly open window.
+	# world 1 profile, and a pack held only by a weekly open window or only by
+	# day/night (always open).
 	var conditions: Dictionary = _pack_conditions(catalog, int(view.NpcSpawnPackID)) if explicit_catalog == null else catalog.pack_conditions(int(view.NpcSpawnPackID))
 	if not LINKS._integer(view.get("ServerLimitSetID")) or not _local_server_set(conditions.get("server_limits", []), int(view.ServerLimitSetID)): return hold("patch523_server_context_required")
 	var weekly: bool = not load("res://scripts/maps/current523_source_spawns.gd").weekly_schedule_from_conditions(conditions).is_empty()
 	for key: String in ["NpcSpawnPackSchedulePeriod", "DaynightSpawnPack", "WorldBossRaidView"]:
-		if not conditions.get(key, []).is_empty() and not (weekly and key == "NpcSpawnPackSchedulePeriod"): return hold("patch523_schedule_context_required")
+		if not conditions.get(key, []).is_empty() and not weekly: return hold("patch523_schedule_context_required")
 	var sets: Array = [0, int(view.ServerLimitSetID)]
 	var baseline: Dictionary = ORIGINAL.context(npc_id, view_id, link_id, sets) if not later else load("res://scripts/monsters/base508_source_roster.gd").later_form_context(int(view.NpcClassID), npc_id, view_id, link_id, sets)
 	if not baseline.get("ok", false): return hold("authoritative_base508_context_required")
@@ -230,7 +231,7 @@ static func admit(record: Dictionary, host_map_id: String, explicit_catalog: Ref
 		return hold("authoritative_source_context_mismatch")
 	if latest_npc.get("Sprite") != record.source_m_sprite_id: return hold("patch523_sprite_changed")
 	if SELECTION.bodiless_spawn_held(int(record.source_m_sprite_id)): return hold("patch523_original_body_absent_in_bank")
-	if view.get("NpcLevel") != baseline.spawn_view.NpcLevel or view.get("NpcLevel") != prior.spawn_view.get("NpcLevel") or record.get("source_m_spawn_npc_level") != view.NpcLevel: return hold("patch523_spawn_level_changed")
+	if view.get("NpcLevel") != baseline.spawn_view.NpcLevel or view.get("NpcLevel") != prior.spawn_view.get("NpcLevel") or record.get("source_m_spawn_npc_level") != load("res://scripts/monsters/npc_second_form523.gd").spawn_level(npc_id, int(view.NpcLevel)): return hold("patch523_spawn_level_changed")
 	for key: String in ["ID", "LandID", "StartX", "StartY", "EndX", "EndY"]:
 		if territory.get(key) != baseline.territory.get(key) or prior.territory.get(key) != baseline.territory.get(key): return hold("patch523_territory_changed")
 	# The current renderer/combat contract is base508. Changes need their own

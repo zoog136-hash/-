@@ -14,7 +14,9 @@ const STARTER_BOOKS := [260, 267, 269, 281]
 # merchant books (clan_book_spells523.gd, decision 2026-12-10 option (b)).
 const CLAN_AURA_BOOK := 5831
 const CLAN_AURA_SKILL := "m523:spell:377"
-const EXECUTION_HOLDS := [131171]
+# 131171 (컨트롤 오라) was held here until its spell was bound on 2026-12-23
+# (1943913a); every book of the list is learned now.
+const EXECUTION_HOLDS: Array[int] = []
 const BOOK_IDS := [
 	259, 260, 263, 267, 269, 279, 281, 342, 364, 372, 948, 953, 957, 2512, 5591, 5621, 5651, 5661,
 	5671, 5681, 5691, 5701, 5711, 5721, 5731, 5741, 5791, 5821, 5831, 5851, 5861, 5871,

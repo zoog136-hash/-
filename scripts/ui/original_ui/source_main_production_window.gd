@@ -770,7 +770,9 @@ func _spec(world: Node, ids: Array[String], recipe: Dictionary, quantity: Dictio
 	var level: int=int(result.get("level",0))
 	spec[P_PROD+"ProgressBar/Label_Item_Name"]={"role":"source_text","text":("+%d " % level if level>0 else "")+str(result.get("item","")).get_slice(" · 원본#",0)}
 	var outcomes: bool=recipe.has("outcomes")
-	spec[P_PROD+"Material/Label_Notice"]={"visible":outcomes,"exclude":not outcomes}
+	# UITextData 60588 "제작 실패 확률이 존재하는 아이템입니다.": only then.
+	var can_fail: bool=recipe.has("missing_failure_policy") or recipe.get("outcomes",[]).any(func(row: Dictionary) -> bool:return bool(row.get("empty_result",false)) or str(row.get("label",""))=="실패")
+	spec[P_PROD+"Material/Label_Notice"]={"visible":can_fail,"exclude":not can_fail}
 	spec[P_PROD+"Material/ListView_Material"]={"input":Callable(_scrolls.materials,"input")}
 	spec[P_PROD+"Btn_Probability"]={"visible":outcomes,"exclude":not outcomes,"activate":Callable(self,"_probability")}
 	spec[P_PROD+"Btn_Production/Normal/Sp_Block"]={"visible":false}
@@ -1508,7 +1510,7 @@ func _collection_pressed() -> Dictionary:
 	var controller: Variant=hud.get("original_main_ui_controller") if hud!=null else null
 	if not is_instance_valid(controller) or not controller.has_method("try_open_overlay_window"):return _fail("source_production_collection_controller_unavailable")
 	var opened: Dictionary=controller.try_open_overlay_window("item_book",[_product_class_id(world,recipe),"",false])
-	if not opened.get("ok",false):return _notice("이 아이템의 원본 컬렉션을 열 수 없습니다.")
+	if not opened.get("ok",false):return _notice("이 아이템의 컬렉션을 열 수 없습니다.")
 	controller.close_feature_windows("item_book")
 	return opened
 
@@ -1656,14 +1658,20 @@ func _present_saved_result(entry: Dictionary) -> void:
 static func craft_result(world: Node, entry: Dictionary) -> Dictionary:
 	var name: String=str(entry.get("output",""))
 	var label: String=""
-	for outcome: Dictionary in Craft.recipe_of(world,str(entry.get("recipe_id",""))).get("outcomes",[]):
+	var recipe: Dictionary=Craft.recipe_of(world,str(entry.get("recipe_id","")))
+	# The original ItemBlessCodeID the craft's output row grants.
+	var planned: Variant=recipe.get("result")
+	var bless: int=int(planned.get("bless_code",1)) if planned is Dictionary and str(planned.get("item",""))==name else 1
+	for outcome: Dictionary in recipe.get("outcomes",[]):
 		if int(entry.get("quantity",0))<=0 or str(outcome.get("item",""))!=name:continue
 		# 성공 and 대성공 can give the same item: the amount tells them apart.
-		if label.is_empty() or int(outcome.get("quantity",0))==int(entry.quantity):label=str(outcome.get("label",""))
+		if label.is_empty() or int(outcome.get("quantity",0))==int(entry.quantity):
+			label=str(outcome.get("label",""))
+			bless=int(outcome.get("bless_code",1))
 	var record: Variant=world.call("_find_catalog_item_record",name) if world.has_method("_find_catalog_item_record") else {}
 	var id: Variant=record.get("source_item_class_id",0) if record is Dictionary else 0
 	return {"name":name.get_slice(" · 원본#",0),"quantity":int(entry.get("quantity",0)),"batch":int(entry.get("batch",1)),"label":label,
-		"item_class_id":int(id) if typeof(id) in [TYPE_INT,TYPE_FLOAT] else 0}
+		"item_class_id":int(id) if typeof(id) in [TYPE_INT,TYPE_FLOAT] else 0,"bless_raw":bless}
 
 func _close_requested() -> Dictionary:
 	# Closing the workspace also dismisses feature windows. Only an explicit

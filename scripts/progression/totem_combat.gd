@@ -114,7 +114,7 @@ func on_hit(target: Node, kind: String, by_spell: bool) -> void:
 						for bonus: Dictionary in buff_effects(int(values.BuffClassID)):poison[str(bonus.type.Name)] = int(bonus.bonus.Value)
 						if poison.has("PoisonDamageByMaxHP") and poison.has("MinPoisonDamage") and poison.has("MaxPoisonDamage"):
 							if target.configure_totem_venom("totem:17524",float(settings().venom_interval),int(poison.PoisonDamageByMaxHP),int(poison.MinPoisonDamage),int(poison.MaxPoisonDamage),POLICY.ID):
-								world.hud.append_log("토템 · 제브레퀴 중독 [자체 주기 %.2f초]" % float(settings().venom_interval))
+								world.hud.append_log("토템 · 제브레퀴 중독" + (" [자체 주기 %.2f초]" % float(settings().venom_interval) if preload("res://scripts/boot/build_flags.gd").developer_ui() else ""))
 					targets.append(weakref(target))
 					applied = true
 					world.hud.append_log("토템 · 오시리스 시야 차단" if int(option.ID) == 17504 else "토템 · 제브레퀴 물약 회복 감소")

@@ -44,7 +44,7 @@ func run() -> void:
   check(found,"filter type loaded "+str(kind))
  # Boundary assertions use actual source list and deliberately benign symbols.
  for text: String in ["", "A", "abcdefghijklmnopq", "◇".repeat(9), " 앞", "뒤 ", "a\nb", "a\u200bb", "a\u202eb", "a\ufeffb"]:
-  check(not p.name_error(text).is_empty(),"invalid boundary "+str(text.length()))
+  check(p.name_error(text)==p.NAME_ERROR,"invalid boundary "+str(text.length()))
  for text: String in ["ZX", "ZxQvKpRtWaYsNuFb", "◇", "◇".repeat(8), "◇Z"]:
   check(p.name_error(text).is_empty(),"allowed length boundary "+str(text.length()))
  rank(t,12)

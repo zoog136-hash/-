@@ -54,7 +54,7 @@ const SKILL_VALUES := {
 	"referenceArmor":["AC",""], "mr":["MR",""], "dg":["근거리 회피력",""], "er":["원거리 회피력",""], "sp":["SP",""],
 	"meleeDamage":["근거리 대미지",""], "rangedDamage":["원거리 대미지",""],
 	"meleeHit":["근거리 명중",""], "rangedHit":["원거리 명중",""], "magicHit":["마법 명중",""],
-	"meleeCrit":["근거리 치명타","%"], "rangedCrit":["원거리 치명타","%"], "magicCrit":["마법 치명타","%"],
+	"meleeCrit":["근거리 치명타","%"], "rangedCrit":["원거리 치명타","%"], "magicCrit":["마법 치명타","%"], "meleeCritDamage":["근거리 치명타 대미지",""],
 	"attackSpeed":["공격 속도","%"], "castSpeed":["시전 속도","%"],
 	"potionPct":["물약 회복량","%"], "potionFlat":["물약 회복량",""], "xpBonus":["경험치 보너스","%"],
 	"magicDamage":["마법 대미지",""], "damageReduction":["대미지 리덕션",""], "pveDamageReduction":["PVE 대미지 리덕션",""], "weight":["무게 보너스",""],
@@ -215,6 +215,11 @@ static func _effect_description(effect: Dictionary, weapon_matches: bool = true)
 	if not body.is_empty(): lines.append(body)
 	return "\n".join(lines)
 
+## The one line of a list row: the first value, or the first `row_values`
+## values of an effect that must show more than one.
+static func _row_text(effect: Dictionary) -> String:
+	return ", ".join(_effect_description(effect).split("\n").slice(0,maxi(1,int(effect.get("row_values",1)))))
+
 func _tooltip_path() -> String:
 	return str(TABS[tab][2])+"/ToolTip_HudType_Buff"
 
@@ -265,7 +270,7 @@ func _fill(root: Node2D, out: Dictionary) -> Dictionary:
 		var remaining: float=float(effect.get("remaining",-1.0))
 		var spec: Dictionary={"Panel/Btn_Normal":{"activate":select},"Panel/Btn_Pressed":{"exclude":true},"Panel/Btn_Disabled":{"exclude":true},
 			"Btn_Normal/Label_Exp":{"role":"source_text","text":str(effect.get("display_name",key))},
-			"Btn_Normal/Label_Content":{"role":"source_text","text":_effect_description(effect).split("\n")[0]},
+			"Btn_Normal/Label_Content":{"role":"source_text","text":_row_text(effect)},
 			"Btn_Normal/Lable_Info":{"role":"source_text","text":remaining_text(remaining)} if remaining>=0.0 else {"visible":false},
 			"Btn_Normal/Lable_Id":{"visible":false},
 			"Slot/Btn":{"activate":select},
@@ -362,7 +367,7 @@ func _show_details() -> Dictionary:
 	var description: String=_effect_description(effect, weapon_matches)
 	var wrapped: Dictionary=TEXT_WRAP.lines(text.original_font,description,int(text.original_options.fontSize),text.original_size.x)
 	var lines: PackedStringArray=wrapped.lines if wrapped.get("ok",false) else description.split("\n")
-	if not body.player.set_bound_text(body.offset,"\n".join(lines)).get("ok",false):return _hide_details()
+	if not _grow_text(text,lines):return _hide_details()
 	var list: Dictionary=_list(_scene,_out,path+"/"+DETAIL_LIST)
 	if list.get("ok",false):
 		var height: float=lines.size()*text.source_line_height()
@@ -371,6 +376,18 @@ func _show_details() -> Dictionary:
 	_detail_open=true
 	_detail_time(effect)
 	return {"ok":true,"opened":true}
+
+## The authored Text_Desc box is one line tall and a source text draws only the
+## lines that fit its box: the box grows with the text and keeps its top.
+func _grow_text(label: Node2D, lines: PackedStringArray) -> bool:
+	if not label.has_meta("authored_box"):label.set_meta("authored_box",[label.original_size,label.position.y])
+	var authored: Array=label.get_meta("authored_box")
+	var height: float=maxf(authored[0].y,label.source_line_height()*lines.size())
+	var options: Dictionary=label.original_options.duplicate(true)
+	options.text="\n".join(lines)
+	if not label.configure(label.original_font,options,Vector2(authored[0].x,height)).get("ok",false):return false
+	label.position.y=float(authored[1])+height-authored[0].y
+	return true
 
 func _detail_time(effect: Dictionary) -> void:
 	var time: Dictionary=_locate(_scene,_out,_tooltip_path()+"/ItemInfo/Text_Time")

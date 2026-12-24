@@ -161,6 +161,7 @@ func exercise() -> void:
 	var got: Dictionary=ledger()
 	for key: String in want:check(got[key]==want[key],"the round leaves the single rolls' "+key+("" if got[key]==want[key] else ": %s / %s" % [str(got[key]).left(200),str(want[key]).left(200)]))
 	check(on_disk()==live(),"the whole round is on disk: "+str([on_disk(),live()]).left(600))
+	check(singles.has("destroy") and on_disk()[3]>0,"with the 축복의 가루 of its lost rings: %d" % on_disk()[3])
 	# The next round: only what is still in it.
 	var left: int=singles.count("success")
 	check(series.pending() and series.results.size()==RINGS-left,"failed and destroyed rings are done")

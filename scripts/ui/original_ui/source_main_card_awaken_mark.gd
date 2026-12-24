@@ -78,6 +78,34 @@ static func add_mark(pack: RefCounted, card: Node2D) -> bool:
 	card.add_child(badge)
 	return true
 
+## Change_Card_A_Amount: the count's background, bar and text, and the level
+## text (beside Sp_Awaken when the card is awakened).
+const AMOUNT_COUNT: Array[int]=[7680,7168,6376]
+const AMOUNT_LEVEL=5992
+const AMOUNT_LEVEL_AWAKENED=5644
+const AMOUNT_NAME="SourceCardAmount"
+
+## Lays the card's count (and its 스킬 각성 level from 1 up) over a built
+## Change_Card_A cell. False, and the card as before, without the scene.
+## `reads`: the caller's scratch of the scene record, for a list of cards.
+static func add_amount(pack: RefCounted, card: Node2D, count: int, reads: Dictionary, level: int=0, awakened: bool=false) -> bool:
+	if pack==null or card==null or not pack.manifest.get("scenes",{}).has(AMOUNT):return false
+	var scope: Array[int]=[AMOUNT_PANEL]
+	scope.append_array(AMOUNT_COUNT)
+	var bindings: Dictionary={AMOUNT_COUNT[2]:{"role":"source_text","text":str(count)}}
+	if level>0:
+		var text: int=AMOUNT_LEVEL_AWAKENED if awakened else AMOUNT_LEVEL
+		scope.append(text)
+		bindings[text]={"role":"source_text","text":"Lv.%d" % level,"visible":true}
+	var scene:=Scene.new()
+	if not scene.configure_nodes(pack,AMOUNT,scope,bindings,"",reads).get("ok",false):
+		scene.free()
+		return false
+	scene.name=AMOUNT_NAME
+	scene.position=AMOUNT_ALIGN
+	card.add_child(scene)
+	return true
+
 static func _name(node: Dictionary) -> String:
 	var options: Dictionary=node.get("options",{})
 	return str(options.get("widgetOptions",options.get("nodeOptions",options)).get("name",""))

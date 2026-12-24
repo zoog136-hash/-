@@ -266,6 +266,11 @@ func snapshot(category: String="",card_id: String="") -> Array:
 		rows.append(_view(definition,_view_deltas[index]))
 	return rows
 
+## How many collections ask for this card: snapshot(category,card_id).size()
+## without deriving or building a row (list cells and the selected card's label).
+func collection_count(category: String,card_id: String) -> int:
+	return _requirement_index().get(category+"\n"+card_id,[]).size()
+
 ## category + "\n" + card id -> ascending definition indices that require it.
 ## Rebuilt only when core.definitions is replaced or resized.
 var _card_requirement_index: Dictionary={}

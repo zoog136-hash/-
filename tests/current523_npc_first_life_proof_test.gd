@@ -54,7 +54,7 @@ func _prepare() -> bool:
 		bonuses.append({"ID":id,"BonusTypeID":1,"BonusApplicationTypeID":0,"Value":id})
 	var tables: Dictionary={"NpcClass":[_source(names[0]),_source(names[1])],"NpcCategory":[{"ID":1,"Name":"Npc","IsAttackable":true}],
 		"NpcAttack":attacks,"NpcAttribute":[],"NpcRace":[],
-		"NpcSpecialResistance":[{"ID":11,"NpcClassID":names[0],"SpecialResistanceTypeID":1,"Value":26},{"ID":12,"NpcClassID":names[1],"SpecialResistanceTypeID":1,"Value":27}],
+		"NpcSpecialResistance":[{"ID":11,"NpcClassID":names[0],"SpecialResistanceTypeID":1,"Value":260000},{"ID":12,"NpcClassID":names[1],"SpecialResistanceTypeID":1,"Value":270000}],
 		"SpecialResistanceType":[{"ID":1,"Name":"Stun"}],"SpellClass":spells,"SpellBonus":links,"Bonus":bonuses,"BonusType":[{"ID":1,"UnitID":1,"Name":"Fixture"}],
 		"Unit":[{"ID":1,"Name":"Value"}],"BonusApplicationType":[{"ID":0,"Name":"None"}],"UIUnit":[{"UnitID":1}],
 		"BuffGroup":[{"ID":1}],"ElementalType":[{"ID":1}],"AttackType":[{"ID":1}]}

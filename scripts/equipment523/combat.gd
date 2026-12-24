@@ -18,7 +18,8 @@ static func sum_stat(records: Array, key: String) -> float:
 # Critical multiplier=2 is a visible local policy, not a recovered source formula.
 # Resistance/pierce/critical chances use percentage points. A zero flat channel
 # does not create a minimum-one hit and does not draw random numbers.
-static func elemental_extra(records: Array, resistance: Dictionary, rng: RandomNumberGenerator, crit_multiplier: float = 2.0, target_critical_resistance: float = 0.0, extra_crit_pct: float = 0.0) -> int:
+static func elemental_extra(records: Array, resistance: Dictionary, rng: RandomNumberGenerator, crit_multiplier: float = 2.0, target_critical_resistance: float = 0.0, extra_crit_pct: float = 0.0, critical_channels: Array = []) -> int:
+	# `critical_channels` receives the channels that struck critically.
 	var total: int = 0
 	var crit_chance: float = clampf((sum_stat(records, "equipment523_element_crit_pct") + extra_crit_pct - target_critical_resistance) / 100.0, 0.0, 1.0)
 	for channel: String in CHANNELS:
@@ -29,6 +30,7 @@ static func elemental_extra(records: Array, resistance: Dictionary, rng: RandomN
 		var resisted: int = ElementRules.damage_after_resistance(flat, float(resistance.get(channel, 0.0)) - pierce)
 		if crit_chance > 0.0 and rng.randf() < crit_chance:
 			resisted = maxi(0, int(round(float(resisted) * maxf(1.0, crit_multiplier))))
+			critical_channels.append(channel)
 		total += resisted
 	return total
 

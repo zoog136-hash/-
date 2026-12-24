@@ -301,6 +301,41 @@ func far_goal() -> void:
 	check(field.searches<=5,"and searches at most every 3 s: %d"%field.searches)
 	result=await walk(monster,monster._walk_home,20.0,func() -> bool:return monster.global_position.distance_to(home)<30.0)
 	check(result.done,"it walks home again: %s"%result)
+	# A route is walked on while its goal stays put, and not after another walk.
+	monster._forget_routes()
+	field.searches=0
+	monster.global_position=home
+	monster.path=PackedVector2Array(); monster.path_index=0; monster.repath_cooldown=0.0
+	goal=field.cell_to_world(Vector2i(58,32))
+	field.wall(Rect2i(50,22,2,18))
+	player.global_position=goal
+	result=await walk(monster,monster._chase_player,12.0,func() -> bool:return monster.global_position.distance_to(goal)<40.0)
+	check(result.done and field.searches==1 and result.turns==0,"one search leads to a goal that stays: %d searches, %s"%[field.searches,result])
+	monster.roam_clock=5.0
+	monster._route_goal=home
+	monster.path=PackedVector2Array([goal]); monster.path_index=0
+	monster.global_position=home+Vector2(0,60)
+	monster.repath_cooldown=0.0
+	field.searches=0
+	monster._chase_player(1.0/60.0)
+	check(monster._route_goal!=home,"a route for another goal is not walked on")
+	# A route point is left only by a line the map allows.
+	field=FloorField.new(Vector2i(20,20))
+	host.field_map=field
+	field.wall(Rect2i(11,10,1,1))
+	var middle: Vector2=field.cell_to_world(Vector2i(10,10))
+	monster.path=PackedVector2Array([middle,field.cell_to_world(Vector2i(10,11)),field.cell_to_world(Vector2i(11,11))])
+	monster.path_index=0
+	monster.global_position=middle+Vector2(5,0)
+	monster._pass_route_points()
+	check(monster.path_index==1,"a point is passed 5 px off when the next one is in line: %d"%monster.path_index)
+	monster.path=PackedVector2Array([middle,field.cell_to_world(Vector2i(11,11))])
+	monster.path_index=0
+	monster._pass_route_points()
+	check(monster.path_index==0,"not when a wall stands between")
+	monster.global_position=middle
+	monster._pass_route_points()
+	check(monster.path_index==1,"its middle always counts as reached")
 	# A pocket open towards the monster, closed towards the player.
 	field=FloorField.new(Vector2i(90,90))
 	host.field_map=field
@@ -541,7 +576,7 @@ func ordinary_far() -> void:
 		field.path_search_limit_override=TwilightMonster.PATH_SEARCH_NODES
 		var near: bool=not field.path(from,goal).is_empty()
 		field.path_search_limit_override=-1
-		if not check(field.walkable(from) and not near and not field.path(from,goal).is_empty(),"a way past the bounded search: %s"%place): continue
+		if not check(field.walkable(from) and not near and not field.path(from,goal).is_empty(),"a way past the bounded search: %s"%[place]): continue
 		if not check(await world.prepare_map_point(goal),"the player's place is ready"): continue
 		jump(goal)
 		monster.home_position=from

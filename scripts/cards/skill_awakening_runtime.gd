@@ -3,6 +3,7 @@ const Presentation=preload("res://scripts/cards/source_card_operation_presentati
 ## Local save namespace; user-policy debit and source-weighted result save together.
 const Core=preload("res://scripts/cards/skill_awakening_service.gd")
 const Cards=preload("res://scripts/card_draw_fusion.gd")
+const EVENT_PICTURES=preload("res://scripts/animation/event_pictures523.gd")
 const SourceVFX=preload("res://scripts/cards/skill_awakening_source_vfx.gd")
 const Growth=preload("res://scripts/cards/skill_awakening_growth.gd")
 const CurrentMaterial=preload("res://scripts/cards/current523_owned_card_material.gd")
@@ -285,6 +286,7 @@ func on_successful_hit(target: Node) -> void:
 		# FixedMagicDamage is an explicit source boolean. Do not add SP, critical,
 		# lifesteal, equipment amplification or recursively trigger this proc.
 		source_vfx.emit_spell(world,spell,target)
+		if str(source_vfx.last_result.get("status",""))!="hidden":EVENT_PICTURES.skill_awakening(world,core.cards[identity].source_card)
 		target.take_damage(amount,false,"magic")
 		world.skill_cooldowns[key]=maxf(0,float(spell.CastDelay)-float(result.profile.invoke.CastDelayBonus))/1000.0
 		proc_counts[identity]=int(proc_counts.get(identity,0))+1
