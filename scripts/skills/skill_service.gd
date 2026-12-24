@@ -26,6 +26,7 @@ var stackable = preload("res://scripts/skills/stackable_spell523.gd").new()
 const ITEM_OPTIONS = preload("res://scripts/item_options.gd")
 const ORIGINAL_PROCS = preload("res://scripts/skills/original_procs523.gd")
 var original_procs := ORIGINAL_PROCS.new()
+var gunner := preload("res://scripts/skills/gunner_runtime523.gd").new()
 ## Points of the target's percent reduction the running original proc ignores.
 var hit_percent_ignore: float = 0.0
 const Catalog = preload("res://scripts/skills/skill_catalog.gd")
@@ -81,6 +82,7 @@ func configure(owner: Node) -> void:
 	progression.configure(self)
 	stackable.configure(self)
 	original_procs.configure(self)
+	gunner.configure(self)
 
 func clear() -> void:
 	_urakan.clear()
@@ -91,6 +93,7 @@ func clear() -> void:
 	_spell_move_effect.clear()
 	stackable.clear()
 	original_procs.clear()
+	gunner.clear()
 	if progression.owner_ref!=null:progression.suspend()
 	if local_runtime.world != null: local_runtime.suspend()
 	summons.clear()
@@ -121,6 +124,7 @@ func tick(delta: float) -> void:
 	stage = FRAME_HITCH.detail_next("skills.move", stage)
 	stackable.tick(delta)
 	original_procs.tick(delta)
+	gunner.tick(delta)
 	stage = FRAME_HITCH.detail_next("skills.stackable", stage)
 	status.tick(delta)
 	status_pictures.tick(delta)
@@ -400,11 +404,16 @@ func ready(skill: Dictionary, announce: bool = false, quote_materials: bool = tr
 		if announce:world.hud.show_message(str(source_status.message))
 		return false
 	if world.patch523_npc_spells.blocks("CannotCastSkill"): return false
+	var dungeon: Variant = world.get("dungeon_play")
+	if dungeon != null and dungeon.hero_run():
+		if announce: world.hud.show_message("오림의 흔적에서는 캐릭터의 기술을 사용할 수 없습니다.")
+		return false
 	if bool(skill.get("runtime_blocked", false)):
 		if announce: world.hud.show_message(Catalog.CURRENT.blocked_reason(skill))
 		return false
 	if local_runtime.can_disable(skill): return true
 	if progression.can_disable(skill):return true
+	if skill.has("gunner523") and gunner.admits(skill): return true
 	# Admission reads the projection. Only the subsequent cast needs a copy
 	# it can modify with temporary effects and its own attack context.
 	skill = catalog._resolved_reference(skill)
@@ -516,6 +525,9 @@ func _cast_impl(record: Dictionary, manual: bool, loading: bool, area_only: bool
 	if stackable.handles(skill): return stackable.cast(record)
 	if progression.is_toggle(skill):return progression.toggle(skill)
 	if _has_custom_cast_owner(skill): return local_runtime.cast(skill, manual)
+	if skill.has("gunner523"):
+		var ended: Variant = gunner.cast(skill, manual)
+		if ended is bool: return ended
 	# Cast-speed options reduce cooldown through the world's shared policy;
 	# they must not also accelerate the contact/presentation timeline.
 	skill["cast_time"] = float(skill.get("cast_time", .42))
@@ -1190,6 +1202,7 @@ func impact(skill: Dictionary, primary: TwilightMonster, expected_life: int = -1
 func _held_impact(skill: Dictionary, primary: TwilightMonster, expected_life: int, direction: Vector2, area_cast: bool, effect_on_target: bool, aimed: TwilightMonster) -> void:
 	if expected_life >= 0 and (not is_instance_valid(primary) or primary.life_id != expected_life): return
 	combat_elapsed = 0
+	if skill.has("gunner523"): gunner.impact(skill, primary); return
 	var victims: Array[TwilightMonster] = []
 	if not area_cast or not world._source_combat_targets_hidden():
 		victims = targets(skill, primary, direction)
@@ -1602,6 +1615,7 @@ func _deal_held_damage(skill: Dictionary, target: TwilightMonster, link_from: Ve
 	var amount: int = rolled.amount
 	var critical: bool = rolled.critical
 	var logged_amount: int = maxi(1, amount)
+	gunner.begin_hit(skill)
 	if world.get("growth")!=null:
 		var main_target: bool = str(skill.get("shape","single")) != "area" or (not area_cast and target == world.selected_monster)
 		var context: Dictionary = {"skill_damage":0}
@@ -1614,6 +1628,7 @@ func _deal_held_damage(skill: Dictionary, target: TwilightMonster, link_from: Ve
 		world._deal_successful_player_hit(target, maxi(1, amount), critical, str(skill.get("attack_type","magic")), main_target, true, context)
 		logged_amount = int(context.skill_damage)
 	else:world._deal_successful_player_hit(target, maxi(1, amount), critical,str(skill.get("attack_type","melee")))
+	gunner.end_hit()
 	log_multi_hit(skill, target, logged_amount, critical)
 	if local_effect and is_instance_valid(target):
 		public_combat.contact(self, skill, target, maxi(0, health_before - int(target.hp)))
@@ -1986,6 +2001,7 @@ func trigger(event: String, target: TwilightMonster, source_skill: Dictionary = 
 	if event == "on_hit":
 		approx_attack_spells(target, attack)
 		original_procs.on_attack(target, attack, source_skill, true)
+		gunner.on_attack(target, attack, source_skill)
 	if event == "on_hit" and is_instance_valid(target) and not target.dead:
 		if source_skill.is_empty() and world.job_class in ["암흑기사","신성검사"]:
 			for buff: Dictionary in world.active_skill_buffs.values():
@@ -2086,8 +2102,8 @@ func target_damage(amount: int, target: TwilightMonster,kind: String="", local_p
 ## takes that much more from melee attacks and melee spells. It is no
 ## reduction, so a hit that ignores reductions gets it too.
 func received_damage(amount: int, target: TwilightMonster, kind: String) -> int:
-	if kind != "melee": return amount
-	var percent: float = status.modifier(target, "source_melee_taken_pct")
+	if kind not in ["melee", "ranged"]: return amount
+	var percent: float = status.modifier(target, "source_%s_taken_pct" % kind)
 	return maxi(1, int(round(amount * (1.0 + percent / 100.0)))) if percent != 0.0 else amount
 
 func reference_npc_healing(target: TwilightMonster, amount: int) -> int:
@@ -2154,6 +2170,7 @@ func _amplify_multiplier(attack: Dictionary, after_reduction: bool) -> float:
 		var chance: float = float(skill.get("proc_chance", 0)) + Catalog.RELIC_LEVELS.EFFECTS.INVOKE.delta_for(skill, attack)
 		if world.rng.randf() < clampf(chance, 0, 1): multiplier = maxf(multiplier, float(skill.get("multiplier", 1)))
 	multiplier = maxf(multiplier, original_procs.multiplier(attack, after_reduction))
+	if after_reduction: multiplier = maxf(multiplier, gunner.after_reduction(attack))
 	# TWILIGHT 근사 invoke options (Attack_DamageScale*) of learned passives.
 	for invoke: Dictionary in catalog.approx_invoke_list():
 		if str(invoke.get("kind","")) != "amplify" or invoke_after_reduction(invoke) != after_reduction or not approx_invoke_matches(invoke, attack): continue
@@ -2375,6 +2392,7 @@ static func _cleanse_only(skill: Dictionary) -> bool:
 func auto_wants(skill: Dictionary, target: TwilightMonster = null) -> bool:
 	if not ready(skill): return false
 	skill = catalog._resolved_reference(skill)
+	if skill.has("gunner523"): return gunner.auto_wants(skill, target)
 	if progression.is_toggle(skill) or str(skill.get("mode",""))=="source_toggle" or (bool(skill.get("reference_approx523",false)) and skill.mode=="toggle_proc"):return false
 	if is_area_cast(skill) and not (PUBLIC_COMBAT.uses_local_effect(skill) and skill.get("shape") == "target_circle"): return _has_area_target(skill)
 	if str(skill.get("mode", "")) in ["attack", "status", "turn_undead"] and is_instance_valid(target) and not Catalog.SOURCE523.target_allowed(skill, target): return false

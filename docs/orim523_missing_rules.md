@@ -33,8 +33,8 @@
 | OrimsTrailNpc / NpcType | 244 / 8 | 역할(Monster/MiddleBoss/Boss/HealingSphere/PointBox/OpalBox/Last*) + NpcClass HP·MP·AC·MR·Exp, NpcAttack 243종 |
 | OrimsTrailSpawn | 2110 | 초 단위 웨이브, NpcClassID/NpcGroupID(그룹 140개), Count, TerritoriesID(20행) |
 | OrimsTrailReward | 80 | 클리어 보상 → **원본 523 아이템으로 지급** |
-| OrimsTrailBossKillRewardSection | 60 | 남은 시간 구간별 행운 보상 개수 |
-| OrimsTrailCareReward | 60 | 구간별 케어 보상(기존 자체 규칙: 시간 초과 시) |
+| OrimsTrailBossKillRewardSection | 60 | 보스 처치 때 남은 시간 구간별 행운 보상 개수 |
+| OrimsTrailCareReward | 60 | 구간별 케어 보상(SectionID가 위 보스 처치 구간을 가리킨다 → 보스 처치 때만) |
 | OrimsTrailLuckyReward | 140 | 가중치 행운 보상(합 390) |
 | OrimsTrailConstant | 20 | 표시만(유형 이름 없음, 아래) |
 | OrimsTrailSeason | 1 | 2026-09-09 KR 시즌 — 기존 "종료 시즌 로컬 반복" 결정 유지 |
@@ -54,13 +54,15 @@
   거절되면 도전 횟수와 입장료를 유지하고 창을 열어 둔다. 저장 결과가 불확실하면 다시 불러올 때까지 재입장을 중지한다.
   전수 대조표 #697의 일반 첫 장은 `OrimsTrailStage` #2 → `Territories` #224812 → `Land` #48752(`13459/`)다.
   검증용 `tests/orim_source_entry_main_test.gd`는 원본 UI46 버튼과 523 정의, Main 저장을 사용하며 지도 도착 결과를 제어한다.
-- 영웅: 선택한 영웅의 HP가 오림 HP. 오림 몬스터의 NpcAttack 주사위 피해는 플레이어가 아니라 영웅 HP를 깎고,
-  0이 되면 실패.
+- 영웅: 선택한 영웅의 HP가 오림 HP. 오림 몬스터의 NpcAttack 주사위 피해(일반 10, 준보스 30, 보스 45)에 그 Land의
+  NpcBuff 피해를 더해 플레이어가 아니라 영웅 HP를 깎고, 0이 되면 실패. 사냥터용 2배·보스 HP 절반 규칙은 적용하지 않는다.
 - 경험치: 처치한 NpcClass.Exp(오림 NPC 대부분 100) × (1 + 보유 `ExperienceAdditionPercent`) → OrimsTrailExperience 레벨.
 - 스킬 카드: 레벨업마다 후보 = 보유 스킬(최고 레벨 미만) + 새 스킬(유형 한도 미만, Lv0 IsHidden 제외)
   + 요구 그룹을 모두 보유한 시너지. 고르면 해당 그룹 레벨 +1.
+  효과가 아직 구현되지 않은 스킬(앱솔루트 배리어, 고스트 바디, 근거리·원거리·마법 소환, 이뮨 투 함, 대미지 증가, 폭탄 골렘,
+  시너지 이계의 마왕·블레이즈 소울·페이트 사이클·올마이티·시간 여행자)은 구현될 때까지 후보에서 뺀다(`orim523_run.works`, 임시).
 - 자동 시전: 보유 스킬의 시전 묶음 각 SpellClass를 `CastDelay`(ms) × (1 − `OrimsTrailSpellCastDelayDecreasePercent`)
-  주기로, `CastRange` 안 가장 가까운 대상 주변 `TargetAreaRadius`(셀) 범위에 `SpellDamageBase` 피해,
+  주기로, `CastRange`(셀) 안 가장 가까운 대상 주변 `TargetAreaRadius`(셀) 범위에 `SpellDamageBase` 피해,
   `ChainReactionCount`만큼 추가 대상. Self 스킬은 영웅 주변.
 - 지속 효과: `HPPlus`(영웅 최대 HP), `MoveSpeedBonus`/`AttackSpeedBonus`(%), `BossPierceDamageReductionPercent`(보스 피해 %).
   백분율은 `BonusType.UnitID → UIUnit.Denominator(10000)`로 해석.
@@ -78,12 +80,52 @@
 - 저장: 영웅 HP·레벨·경험치·보유 스킬·제시 카드가 `source_dungeon_play.active.orim`에 저장되고 다시 불러온다.
   처치 기록은 10초 묶음 저장(사용자 결정), 보스·종료·보상은 즉시 저장.
 
+## 진행 규칙 (2026-12-23~24, 원본 표·도움말 그림 기준)
+
+- **시계**: 도착이 저장되고 이동 화면이 걷힌 뒤 시작한다. 플레이한 시간만 센다. 느린 프레임은 엔진이 실제로 움직인
+  만큼(물리 단계 상한)만 세고, 일시정지·백그라운드·지도 이동 화면·게임 종료는 세지 않는다. 저장 키 `started`·`last`·`duration`은
+  그대로이고(`started`를 멈춘 만큼 뒤로 민다) 선택 키 `active.played`(초)를 더했다. 이 키가 없는 옛 저장은 마지막으로 나온
+  웨이브의 `Second`부터 이어 간다. 카드를 고르는 동안 멈출지는 표에 없어 멈추지 않는다(`ORIM_CARD_STOPS_CLOCK` 하나로 바꾼다).
+- **몬스터 이동**: `NpcClass` 몸의 걷기 동작 시간(뱅크 action-0, 16틱/24 = 1칸 0.667초 → 1.5칸/초) × `NpcAttribute` 692 →
+  BuffClass `MoveSpeedBonus`/`MoveSpeedDecrease`(박쥐 +300%, 돌진 +50%, 보스 +45%, 저속 −25% …). 칸은 화면 px가 아니라
+  원본 칸(체비쇼프)이다. 영웅은 원본 걷기 2.25칸/초 × 오림 보너스만 받고 캐릭터의 장비·버프 속도는 빠진다.
+- **몬스터 공격**: 사거리 `NpcAttack.Range` 1칸, 간격은 공격 동작 시간(17틱/24 = 0.708초). 추적 포기·귀환·격노 없음.
+- **Land NpcBuff**: 부여된 행(LandAttribute 504 → 73001~73081)의 `MeleeDamage`를 그대로 더한다: 2장부터 +1,1,2,2,3,3,4,4,5.
+  버프 이름은 '1. 게렝의 집'부터라 원본 안에서 한 장 어긋난다. 이름이 아니라 부여된 행을 따른다.
+- **회복 구슬** 80642: `NpcAttribute` 31 → SpellClass 76512 '회복 구슬 힐' `SpellDamageBase` 100. 다가가면 회복하고 사라진다.
+  자동 시전은 구슬을 치지 않는다.
+- **오팔 상자**: `NpcAttribute` 702 = 2 → 레벨 +2(카드 두 번). 아래 표 18.
+- **결과**: 최종 보스 처치 = 즉시 클리어(도움말 그림 '최종 보스 처치 시 즉시 클리어!') + 클리어·케어·행운 보상.
+  420초 생존 = 클리어 보상만(SeasonDungeon #18 목표 '제한 시간 동안 생존하기'). 사망·이탈 = 실패, 보상 없음.
+  실패한 도전은 귀환한 뒤 닫힌다. 출발 지점이 거절되면 한 번만 마을로 보내고(TWILIGHT 근사: 원본은 서버가 귀환 위치를 정함),
+  마을도 거절되면 그 자리에서 도전을 닫는다. 매초 다시 시도하지 않는다. 저장된 자체 설정 `care`·`live_limit`·`heal_percent`는 남아 있지만 영웅 진행에는 쓰지 않는다.
+- **캐릭터**: 원본은 모든 능력치가 초기화되고 자동 마법만 적을 잡는다. 진행 중에는 캐릭터의 공격·기술·AUTO가 동작하지 않고,
+  오림 개체는 `take_hero_damage`(자동 마법)로만 다친다. 캐릭터 HP는 줄지 않는다.
+- 9·10장 증표 상자(Territories 225832·225852)는 `LandID`가 8장(48822)으로 적혀 있지만 좌표는 그 장의 시작 위치 옆이다. 좌표를 따른다.
+
+### TWILIGHT 근사 상수 (`dungeon_play_service.gd`)
+
+| 상수 | 값 | 이유 |
+| --- | --- | --- |
+| `ORIM_LIVE_CAP` | 30 | 원본 계획은 420초까지 1,255마리이고 동시 제한이 적혀 있지 않다. 측정값은 아래. 상자·구슬·준보스·보스는 자리를 기다리지 않는다 |
+| `ORIM_WAVE_STALE` | 20초 | 자리가 없어 밀린 웨이브를 버려 몬스터 종류가 원본 시간표를 따르게 한다 |
+| `ORIM_RING_CELLS` | 화면 밖 1~3칸 | `RelativeShapeID` 표가 없다. 화면 가장자리 바로 밖의 걸을 수 있는 곳, 없으면 안쪽 |
+| `ORIM_CELL_ROUNDING` | 0.5칸 | 원본은 칸 단위로 서고 여기서는 칸 사이에도 선다. 거리는 가장 가까운 칸으로 반올림 |
+| `ORIM_STRANDED_SECONDS` | 4초 | 다른 몸에 밀려 길이 없는 칸에 선 몬스터가 자리만 차지하지 않게 가장자리에서 다시 나온다 |
+| 구슬 접근 거리 | 2칸 | `NpcAttribute` 43 = 2를 거리로 읽었다. 속성 이름 표가 없다 |
+| 마지막 구슬 95441 | 100 | 주문 연결이 없어 일반 구슬과 같은 양 |
+
+측정(헤드리스, 4코어 PC, 다른 작업이 함께 도는 중, 원본 SP2 몸, 물리 1단계당 전체 스크립트 시간): 살아 있는 개체 0 → 0.4ms,
+16 → 5.8ms, 30 → 11.1ms, 45 → 13.9ms. 개체 하나 약 0.3ms(몸 그리기 0.15~0.2, 판단 0.06~0.09)이고 생성 한 번 약 5ms라
+한 단계(0.1초)에 하나씩만 만든다. 휴대폰 실측은 하지 못했다. 45는 60Hz 한 프레임(16.7ms)을 거의 다 쓰므로 30으로 정했다.
+죽은 일반 몬스터의 기록은 저장 때 지운다(1,000건이면 저장 검사 36ms, 30건이면 4.7ms).
+
 ## 표에 없는 규칙(만들지 않음 / 자체값으로 표시)
 
 | # | 규칙 | 표에 있는 것 | 없는 것 | 현재 처리 |
 | --- | --- | --- | --- | --- |
 | 1 | 레벨업 카드 수 | 후보 조건 | 몇 장 보여 주는지 | **자체 3장**(`OFFER_COUNT`) |
-| 2 | 카드 선택 중 정지 | — | 시간 정지 여부 | 정지하지 않음 |
+| 2 | 카드 선택 중 정지 | — | 표에는 없음. 공식 업데이트 안내가 이 상태를 "일시 정지 상태"라고 적는다 | **원본대로 정지**(`ORIM_CARD_STOPS_CLOCK`): 시간·시전·몬스터·영웅이 멈춘다. 정지 시간을 포함해 30분(`ORIM_OPEN_SECONDS`)이 지나면 실패. 게임을 꺼 둔 시간은 세지 않는다(자체값) |
 | 3 | 히든 영웅 해금 | `PortraitNode = Nd_Hidden_*`, `Probability 150` | 해금 조건 | **사용자 결정: 처음부터 열림** |
 | 4 | 영웅 `Probability`(175/150) | 값 | 의미 | 미사용 |
 | 5 | 영웅 `Sp 20`, 스킬 `MPCost`/`SpellMaterialItemAmount` | 값 | SP 소모·회복 규칙 | 미사용(스킬 비용 없음) |
@@ -93,22 +135,22 @@
 | 9 | 피해 공식 | `SpellDamageBase` | 명중·저항·치명 | 고정 피해(마법) |
 | 10 | 미적용 보너스 | 1177행 | `InvokeOption`(대미지 증가), `SpecialResistanceTypeID`, `SpellDebuff*Duration`, `SpellHitProbability*`, `UncontrollableCompanionID`(소환), `NpcSummonSetID`, `SpellDrainHP`, `SpellMoveMultiple`, `DeathReaper`, `SpellCastGroupClear`, `OrimsTrailSpellTypeClear`, `SpellPlate*`, 조건부 행 등 실행 규칙 | 보관만, 적용 안 함 |
 | 11 | 스킬 연출 | `EffectSpriteID` | — | 미연결(피해 숫자만) |
-| 12 | 웨이브 배치 모양 | `RelativeShapeID`(2090행, 10종) | RelativeShape 표 없음 | 영웅 주변 무작위(자체) |
+| 12 | 웨이브 배치 모양 | `RelativeShapeID`(2090행, 10종) | RelativeShape 표 없음 | 화면 바로 밖 고리(근사 `ORIM_RING_CELLS`) |
 | 13 | `Randomly`(2090행) | 값 | 의미 | 미사용 |
 | 14 | `Second > 420` 웨이브 | 220행 | 420초 이후 의미 | 생성하지 않음(기존) |
 | 15 | 그룹 웨이브 수 | `NpcGroupID` + `Count`(1080행) | 그룹 크기와 Count의 관계 | 기존 자체 설정 `group_size` |
-| 17 | 회복 구슬 회복량 | NPC 역할만 | 회복량 | 자체 20%(기존 `heal_percent`) |
-| 18 | 증표/오팔 상자 내용 | `NpcItemDropView`: 오림 NPC 220종이 226862(오림의 증표) 드롭 | 확률·수량(View 표) | 기존 자체 증표 드롭 유지 |
+| 17 | 회복 구슬 | 80642 → SpellClass 76512, 100 | 접근 거리의 뜻(`NpcAttribute` 43 = 2), 마지막 구슬 95441의 주문 | 원본 100, 거리 2칸·마지막 구슬 100은 근사 |
+| 18 | 증표/오팔 상자 내용 | `NpcItemDropView`: 오림 NPC 220종이 226862(오림의 증표) 드롭. 오팔 상자 20종 `NpcAttribute` 702 = 2 | 드롭 확률·수량(View 표). 702의 이름(시험용 상자 이름 '(+1짜리)'의 값이 1) | 기존 자체 증표 드롭 유지. 오팔 상자는 **TWILIGHT 근사**로 레벨 +2 |
 | 19 | 증표 드롭 강화 버프 72362 | `NpcItemDropProbabilityMultiple 10000`(적용 조건 112/462) | 조건 의미 | 원본 값 미적용(기존 자체 ×1.1) |
 | 20 | 시너지 보상 | 7행 → Reward 314131(299361 시너지 스킬 보상 상자) | 지급 시점(최초 1회/매회) | **사용자 결정: 시너지별 최초 1회** |
 | 21 | 입장 재화·횟수 | Constant 22=174, 92=10 등 | Constant 유형 이름(19종 번호만) | 기존 자체 설정(아인 174 × 10, 하루 1회) |
 | 22 | 다시 고르기 재화 | 횟수별 비용 | 재화 종류 | 기존 자체 설정(다이아 4) |
 | 23 | 보스 처치 시간 구간 경계 | 60행(0~28/28~40/…) | 경계 포함 규칙, 420/480 | 기존 자체 규칙(높은 하한 우선) |
-| 24 | 케어 보상 발동 | 60행 | 발동 조건 | 기존 자체 설정(시간 초과 시) |
+| 24 | 케어 보상 발동 | 60행, SectionID → BossKillRewardSection | 발동 조건을 적은 글 | 보스 처치 때만(추론) |
 | 25 | 행운 보상 추첨 | 가중치 | 복원 여부·분포 | 기존 자체 설정(복원 추첨) |
 | 26 | 대사·안내 | Message 872, StageMessage 886, MessageType 54 | `RemainTime`(92~405)의 재생 시점, 대화 연출과 음성 실행 | `[입장]` 120행의 원문은 원본 지도 입장 저장이 끝난 뒤 화면과 기록에 표시 |
 | 27 | 원본 UI 창 | UI 추가 팩 `main_pack5`에 `Mission_Dungeon_TracesOrim{,_Chapter,_Achievement}.csb`, `Mission_Dungeon_PanelOrim.csb`, `Hud_Minimap_Orim{Boss,Box,HealingSphere}.csb`, `Atlas_Orim_Traces1` | 창 노드 바인딩 | 레벨업 스킬 카드 선택은 원본 `Hud_TracesOrim_Skill`로 연결(이름·설명·유형·NEW·새로고침 가격). 카드 스킬 그림(표에 아이콘 열 없음), 보유 스킬 칸(Hud_Orim_SkillSlotGroup), 확률 버튼은 비움. 필드 상태 `Set_T_Top_TracesOrim`은 523 클라이언트에 프레임 1개가 없어 불가 → 필드 패널(일반 컨트롤) 유지. 던전 메뉴 미연결. 그림은 만들지 않음 |
-| 28 | Land `NpcBuff 73001` 등 | 값 | NPC 버프 적용 규칙 | 미적용 |
+| 28 | Land `NpcBuff 73001` 등 | 부여 행과 `MeleeDamage` | — | 몬스터 피해에 더함(위 진행 규칙) |
 
 ### 오림 입장 대사와 보스 완료 저장
 
@@ -149,7 +191,7 @@
 - 원본 외형 오림 NPC 16마리 동시 생성(외형 실패 0), 자동 시전(파이어 볼 CastDelay 2000ms)으로 28마리 처치,
   NpcClass.Exp로 오림 Lv 8, 스킬 카드 3장 → 다시 고르기(10 다이아) → 선택, 준비 강화(헤이스트) 이동속도 +25%.
 - 저장 → 불러오기: 같은 도전, 영웅 HP·레벨·경험치·스킬·카드 유지.
-- 320초 보스 "대마법사 게렝" 등장 → 처치 → 클리어(보상 9행) → 출발 지점(아덴)으로 귀환.
+- (아래 기록은 진행 규칙을 바꾸기 전의 것이다.) 320초 보스 "대마법사 게렝" 등장 → 처치 → 클리어(보상 9행) → 출발 지점(아덴)으로 귀환.
 - 보상 받기: 명예 코인 1100, 마법인형 제작 코인 1100, 변신 제작 코인 1100, 성물 제작 코인 1000,
   드래곤의 성수(이벤트, 원본 #231162) 1 = 원본 523 아이템, 오림의 증표 350 = 대응 아이템.
 - 저장 → 불러오기: 영수증 유지, 인벤토리 변화 6종 유지.

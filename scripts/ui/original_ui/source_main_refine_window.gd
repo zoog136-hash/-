@@ -12,8 +12,11 @@ extends RefCounted
 ## between MinProbability and MaxProbability (TWILIGHT 근사, shown as such).
 ## A saved result plays the client's own sequence (source_alchemy_roulette.gd):
 ## the material beam, the turning Refine_Roulette, its stop and the success or
-## failure clip. The crystal ball (점술) lacks a verified source binding (see
-## docs/bless_refine523_missing_rules.md).
+## failure clip. The crystal ball (점술) is stored hidden in Refine_All and
+## lacks a verified source binding (docs/bless_refine523_missing_rules.md); the
+## ball and desk of the help pictures belong to an older background.
+## 연금 시작 asks first with the client's own words (UITextData_Korean 48262,
+## HelpBox_Refine 4쪽).
 ## The 전체 / 장비 / 소모 / 기타 bag tabs filter the 연금 재료 slots with the
 ## bag's own split (targets are equipment, 상급 축복의 가루 by its catalog row),
 ## and the 기본재료 slot / 재료 button show the powder owned (TWILIGHT 근사 of
@@ -37,6 +40,14 @@ const ITEM="UI/Refine/Refine_Item.csb"
 const INVENTORY="UI/Refine/Refine_Inventory.csb"
 const REFINE_SLOT="UI/Refine/Refine_Slot.csb"
 const SET="UI/FloatingUi/Inventory_Slot_Set.csb"
+const DEF=preload("res://scripts/resources/current523_definition_rows.gd")
+## [table, row]: the client's sentences of this window.
+const TEXT_CONFIRM: Array=["UITextData_Korean",48262]
+const TEXT_NO_TARGET: Array=["UITextData_Korean",48272]
+const TEXT_SUCCESS: Array=["UIErrorTextData_Korean",17881]
+const TEXT_FAILURE: Array=["UIErrorTextData_Korean",17821]
+## The slot rows the 연금 재료 panel shows, filled or not.
+const SLOT_ROWS: int=5
 const SLOT="UI/CommonUi/Common_Slot.csb"
 const PREVIEW="UI/Refine/Refine_Popup_Result.csb"
 const PREVIEW_TARGET="UI/Refine/Refine_List_Result_Target.csb"
@@ -82,6 +93,10 @@ var _scene: Node2D
 var _outcome: Node2D
 var _roulette: RefCounted
 var _committing: bool=false
+## One 연금 시작 question is answered once.
+var _ticket: int=0
+## Empty slot rows by line, moved from one stage to the next.
+var _blank_rows: Dictionary={}
 ## The target was just put on its slot: Fx_Registration plays once.
 var _registered: bool=false
 var _preview: Node2D
@@ -315,11 +330,12 @@ func _spec(snapshot: Dictionary, materials: Array[Dictionary], target: Dictionar
 	spec[P_ALL+"Btn_Alchemy/Normal/Label_Amount"]={"role":"source_text","text":_number(cost)}
 	var notice: String=_notice
 	if notice.is_empty() and not target.is_empty() and not can:notice=str(quote.get("reason",""))
+	var targets: int=materials.filter(func(e: Dictionary) -> bool: return e.kind=="target").size()
+	if notice.is_empty() and target.is_empty() and targets>0:notice=_text(TEXT_NO_TARGET)
 	# Label_Notice is the original 연금술 시스템 메세지 slot (REFINE_ALL\LABEL_NOTICE):
 	# the developer ContentsControl note (refine_contents_enabled) is not drawn
 	# over the window; release builds never showed it.
 	spec[P_ALL+"Label_Notice"]={"role":"source_text","text":notice,"visible":not notice.is_empty()}
-	var targets: int=materials.filter(func(e: Dictionary) -> bool: return e.kind=="target").size()
 	spec[P_ALL+"Nd_NoItem"]={"visible":targets==0}
 	# Refine_Item: target, basic material (상급 축복의 가루), special (held).
 	var has: bool=not target.is_empty()
@@ -329,11 +345,11 @@ func _spec(snapshot: Dictionary, materials: Array[Dictionary], target: Dictionar
 	var percent: String=percent_of(target)
 	if _mode.begins_with("amount:") and preload("res://scripts/boot/build_flags.gd").developer_ui():percent+=" (TWILIGHT 근사)"
 	spec[P_ITEM+"Nd_Probability"]={"visible":has}
-	if target.get("expanded",false):percent+=" · 등급 확장"
 	spec[P_ITEM+"Nd_Probability/Label"]={"role":"source_text","text":"성공 확률 %s" % percent}
 	for slot: String in ["Nd_Slot","Nd_Slot_Target","Nd_Slot_Special"]:
 		var key: String=P_ITEM+slot+"/Refine_Slot/Nd_Slot/"
-		spec[key+"Nd_Lock"]={"visible":slot=="Nd_Slot_Special"}
+		# 기본재료 opens with a target (HelpBox_Refine 1쪽).
+		spec[key+"Nd_Lock"]={"visible":slot=="Nd_Slot_Special" or (slot=="Nd_Slot" and not has)}
 		spec[key+"Common_Slot/Sp_IconSample"]={"role":"source_asset_slot","visible":false}
 		spec[key+"Common_Slot/Sp_Select"]={"visible":false}
 		spec[key+"Common_Slot/Text_Amount"]={"role":"source_text","text":str(amount) if slot=="Nd_Slot" else "","visible":slot=="Nd_Slot" and has}
@@ -342,6 +358,8 @@ func _spec(snapshot: Dictionary, materials: Array[Dictionary], target: Dictionar
 	spec[P_ITEM+"Nd_Slot_Special/Refine_Slot/Nd_Slot/Common_Slot/Btn"]={"activate":Callable(self,"_special_info")}
 	spec[P_ITEM+"Btn_Material"]={"activate":Callable(self,"_preview_requested")}
 	spec[P_ITEM+"Nd_Slot/Nd_TextSet"]={"visible":has}
+	# One material only: nothing to replace it with.
+	spec[P_ITEM+"Nd_Slot/Nd_TextSet/Btn_Replace"]={"exclude":true}
 	spec[P_ITEM+"Nd_Slot/Nd_TextSet/Label_Min"]={"role":"source_text","text":"최소:%d" % min_amount}
 	spec[P_ITEM+"Nd_Slot/Nd_TextSet/Label_Max"]={"role":"source_text","text":"최대:%d" % max_amount}
 	spec[P_ITEM+"Nd_Slot_Special/Nd_TextSet"]={"visible":false}
@@ -349,7 +367,8 @@ func _spec(snapshot: Dictionary, materials: Array[Dictionary], target: Dictionar
 	spec[P_ALL+"Refine_Item/Nd_Recipe"]={"visible":false}
 	# Refine_Inventory: the authored first row; further rows are added in _fill_inventory.
 	spec[P_INV+"ScrollView"]={"role":"source_scroll","input":Callable(self,"_scroll_input")}
-	spec[P_INV+"Nd_Number"]={"visible":false}
+	# "2/80" of the client is the bag's slot limit; this bag has none.
+	spec[P_INV+"Nd_Number/Label_Count"]={"role":"source_text","text":str(materials.size())}
 	for tab_name: String in TABS:
 		spec[P_INV+"Tab/"+TAB_NODES[tab_name]+"_On"]={"visible":tab_name==_tab}
 		spec[P_INV+"Tab/"+TAB_NODES[tab_name]+"_Off"]={"visible":tab_name!=_tab,"activate":Callable(self,"_set_tab").bind(tab_name)}
@@ -379,11 +398,13 @@ func _fill_inventory(root: Node2D, out: Dictionary, materials: Array[Dictionary]
 		_forward_scroll(root,out,P_INV+"ScrollView/Inventory_Slot_Set/Nd_Slot/"+SET_SLOTS[index]+"/Btn")
 		if index>=materials.size():continue
 		if _slot_picture(root,out,P_INV+"ScrollView/Inventory_Slot_Set/Nd_Slot/"+SET_SLOTS[index]+"/Sp_IconSample",int(materials[index].item_class_id),str(materials[index].name)):pictures+=1
-	if lines==1:return {"ok":true,"pictures":pictures,"lines":1}
 	var authored: Dictionary=NamedTree.locate(root,out,P_INV+"ScrollView/Inventory_Slot_Set")
 	if not authored.get("ok",false):return authored
 	var row: Variant=authored.player.source_nodes.get(authored.offset)
 	if not row is Node2D or row.get_parent()==null:return _fail("source_refine_window_slot_row_missing")
+	for line: int in range(lines,SLOT_ROWS):
+		var blank: Dictionary=blank_row(line,row,ROW_PITCH*float(line),_scroll_input)
+		if not blank.get("ok",false):return blank
 	for line: int in range(1,lines):
 		var row_out: Dictionary={}
 		var spec: Dictionary=_row_spec(materials,line,"Nd_Slot/")
@@ -401,6 +422,29 @@ func _fill_inventory(root: Node2D, out: Dictionary, materials: Array[Dictionary]
 			if at>=materials.size():continue
 			if _slot_picture(scene,row_out,"Nd_Slot/"+SET_SLOTS[index]+"/Sp_IconSample",int(materials[at].item_class_id),str(materials[at].name)):pictures+=1
 	return {"ok":true,"pictures":pictures,"lines":lines}
+
+## The empty row of `line`, `below` the authored `first` row. It stays parented
+## to the stage it was last shown in, so it is freed with that stage.
+func blank_row(line: int, first: Node2D, below: float, drag: Callable=Callable()) -> Dictionary:
+	var row: Variant=_blank_rows.get(line)
+	if not is_instance_valid(row):
+		var spec: Dictionary={"Sp_IconSample":{"role":"source_asset_slot","visible":false},"Sp_Select":{"visible":false},"Text_Amount":{"visible":false},
+			"Nd_Slot/Fx_Slot_UnLock":{"exclude":true},"Nd_Slot_Extension":{"exclude":true},"Nd_Slot_Extension_Lock":{"exclude":true}}
+		for slot: String in SET_SLOTS:spec["Nd_Slot/"+slot+"/Btn"]={"activate":_empty_slot}
+		var out: Dictionary={}
+		var built: Dictionary=_tree.scene_of(SET,spec,out)
+		if not built.get("ok",false):return built
+		row=built.scene
+		if drag.is_valid():
+			for slot: String in SET_SLOTS:_forward_scroll(row,out,"Nd_Slot/"+slot+"/Btn")
+		_blank_rows[line]=row
+	elif row.get_parent()!=null:row.get_parent().remove_child(row)
+	row.position=first.position+Vector2(0.0,below)
+	first.get_parent().add_child(row)
+	return {"ok":true}
+
+func _empty_slot() -> Dictionary:
+	return {"ok":true,"empty_slot":true}
 
 ## Dragging over a slot scrolls the list (the slot button keeps its tap).
 func _forward_scroll(root: Node2D, out: Dictionary, suffix: String) -> void:
@@ -688,6 +732,32 @@ func dismiss_preview() -> Dictionary:
 
 func _refine_requested() -> Dictionary:
 	if modal_input_scene()!=null:return _fail("source_refine_modal_pending")
+	var hud: Object=_hud.get_ref() if _hud!=null else null
+	if _world==null or _world.get_ref()==null or _selected.is_empty():return _fail("source_refine_window_target_unselected")
+	if hud==null or not hud.has_method("confirm_source_action"):return _fail("source_refine_confirmation_unavailable")
+	# A number still being typed is the amount asked about.
+	if is_instance_valid(_amount_editor) and _amount_editor.has_focus():
+		var typed: String=_amount_editor.text.strip_edges()
+		_amount_editor.release_focus()
+		if typed.is_valid_int():set_amount(int(typed))
+	# What cannot run is refused with its reason, not asked about.
+	var quote: Dictionary=ORDER.quote(_world.get_ref(),_selected,_mode)
+	if not quote.get("ok",false):return _refused(quote)
+	_ticket+=1
+	var dialog: Variant=hud.call("confirm_source_action","",_text(TEXT_CONFIRM),"확인",_confirmed.bind(_ticket,_selected,_mode),true)
+	return {"ok":is_instance_valid(dialog),"confirming":true}
+
+## 확인: only the question last asked, and only for what it was asked about.
+func _confirmed(_count: int, ticket: int, target: String, mode_asked: String) -> void:
+	if ticket!=_ticket or not is_open():return
+	_ticket+=1
+	if target!=_selected or mode_asked!=_mode:
+		_refused({"ok":false,"reason":"등록한 아이템이나 수량이 바뀌었습니다. 다시 시작해 주세요."})
+		return
+	_refine()
+
+func _refine() -> Dictionary:
+	if modal_input_scene()!=null:return _fail("source_refine_modal_pending")
 	var world: Node=_world.get_ref() if _world!=null else null
 	var hud: Object=_hud.get_ref() if _hud!=null else null
 	if world==null or _selected.is_empty():return _fail("source_refine_window_target_unselected")
@@ -701,30 +771,40 @@ func _refine_requested() -> Dictionary:
 	var result: Dictionary=ORDER.execute(world,_selected,_mode,_shown_order)
 	_committing=false
 	if result.get("ok",false):
-		_notice=str(result.get("detail",""))
+		_notice=_text(TEXT_SUCCESS if result.get("success",false) else TEXT_FAILURE)
 		if hud!=null and hud.has_method("append_log"):hud.call("append_log",_notice)
 		if result.get("success",false) and not world.item_instances.has(_selected):_selected=""
 		var displayed_item: int=int(result.get("output_item_class_id",0))
 		if displayed_item==0:
 			var returned: Dictionary=world.item_instances.get(str(result.target_physical_id),{})
 			displayed_item=int(returned.get("record",{}).get("source_item_class_id",0))
-		var clip: String=_show_outcome(bool(result.get("success",false)),_reduced_motion(),displayed_item,others)
+		var made: String=_notice
+		if result.get("success",false) and displayed_item>0:made=_made_text(recipe,displayed_item)
+		var clip: String=_show_outcome(bool(result.get("success",false)),_reduced_motion(),displayed_item,others,made)
 		if not clip.is_empty():
 			last_result["outcome_clip"]=clip
 			last_result["refine"]=result
 			return last_result
-	else:_notice=str(result.get("reason","질서의 연금 실패"))
+		return _told(result)
+	return _refused(result)
+
+func _refused(result: Dictionary) -> Dictionary:
+	_notice=str(result.get("reason","질서의 연금 실패"))
+	return _told(result)
+
+func _told(result: Dictionary) -> Dictionary:
+	var hud: Object=_hud.get_ref() if _hud!=null else null
 	var staged: Dictionary=_restage()
 	if not staged.get("notice_visible",false) and hud!=null and hud.has_method("show_message"):hud.call("show_message",_notice)
 	staged["refine"]=result
 	return staged
 
-func _show_outcome(success: bool, reduced_motion: bool, displayed_item: int, others: Array) -> String:
+func _show_outcome(success: bool, reduced_motion: bool, displayed_item: int, others: Array, made: String) -> String:
 	if not _pack.manifest.get("scenes",{}).has(ROULETTE):return ""
 	var layout: Dictionary=NamedTree.locate(_scene,_last_out,"Refine_All_Layout")
 	if not layout.get("ok",false):return ""
 	var host: Node2D=layout.player.source_nodes[layout.offset]
-	var text: String=ItemIdentity.clean_message(_notice)
+	var text: String=ItemIdentity.clean_message(made)
 	var roulette:=Roulette.new()
 	var spec: Dictionary={"Panel_Touch/Bt_Touch":{"activate":roulette.touch},
 		"Refine_Roulette_Message":{"exclude":true},
@@ -772,6 +852,18 @@ func _show_outcome(success: bool, reduced_motion: bool, displayed_item: int, oth
 	_roulette=roulette
 	roulette.begin(effect,names,clip,clip+"_Loop",_project(ITEM_PAGE),_cover_page,reduced_motion)
 	return clip
+
+## "+N 이름 ×수량" of the item that came out (Nd_ItemName "아이템 이름").
+func _made_text(recipe: Dictionary, item_class_id: int) -> String:
+	for row: Dictionary in recipe.get("entry",{}).get("outputs",[]):
+		if int(row.ItemClassID)!=item_class_id:continue
+		var enchant: int=int(row.get("Enchant",0))
+		var amount: int=int(row.get("Amount",1))
+		return ("+%d " % enchant if enchant>0 else "")+_item_name(item_class_id)+(" ×%s" % _number(amount) if amount>1 else "")
+	return _item_name(item_class_id)
+
+static func _text(row: Array) -> String:
+	return "" if DEF.not_installed() else str(DEF.row(row[0],row[1]).get("Description","")).replace("\r","").strip_edges()
 
 ## The roulette takes the page over: its fields and old notice step back.
 func _cover_page() -> void:

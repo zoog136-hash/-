@@ -528,7 +528,8 @@ func tap_from_pointer(epoch: int, skill_id: String, release_point: Vector2, deta
 	var record: Dictionary = hud.get_parent()._skill_record(skill_id)
 	if record.is_empty(): return selected
 	if detail_parent == null:
-		hud.show_message(str(record.name))
+		# The band over the slot already names it.
+		if name_shown!=skill_id:hud.show_message(title_of(record))
 		return selected
 	var detail: Dictionary = _open_detail_and_commands(detail_parent,record,hud)
 	return detail if detail.get("ok",false) else _open_existing_skill_actions()
@@ -749,7 +750,7 @@ func show_name(id: String) -> bool:
 		var slot: Dictionary=_slots[index]
 		if str(slot.get("id",""))==id and slot.get("area") is Control and is_instance_valid(slot.area):
 			area=slot.area
-			title=str(slot.get("name",""))
+			title=title_of(slot)
 			if index>=0 and index<_records.size():rgb=GradeFx.name_rgb(_records[index])
 	if host==null or area==null or title.is_empty() or not area.is_visible_in_tree():
 		_hide_name()
@@ -779,8 +780,13 @@ func show_name(id: String) -> bool:
 	var width: float=minf(used.get_string_size(title,HORIZONTAL_ALIGNMENT_LEFT,-1,14).x+12.0,maxf(1.0,bounds.size.x-16.0))
 	name_hint.size=Vector2(width,0.0)
 	name_hint.size.y=name_hint.get_minimum_size().y
-	name_hint.position=Vector2(clampf(slot_rect.get_center().x-width*0.5,bounds.position.x+8.0,bounds.end.x-width-8.0),slot_rect.position.y-name_hint.size.y-NAME_GAP)
 	_line_desc.present(name_hint,controller,rgb)
+	# Over the first row the band would cover the tabs: it goes under the slot.
+	var list: Control=_scroll_area()
+	var band: float=maxf(name_hint.size.y,_line_desc.height(name_hint,controller))
+	var under: bool=is_instance_valid(list) and slot_rect.position.y-NAME_GAP-band<(inverse*list.get_global_transform_with_canvas().origin).y
+	name_hint.position=Vector2(clampf(slot_rect.get_center().x-width*0.5,bounds.position.x+8.0,bounds.end.x-width-8.0),slot_rect.end.y+NAME_GAP if under else slot_rect.position.y-name_hint.size.y-NAME_GAP)
+	if under:slot_rect=Rect2(slot_rect.position.x,slot_rect.end.y+NAME_GAP*2.0+band,slot_rect.size.x,0.0)
 	_line_desc.position_at(name_hint,controller,slot_rect,bounds,NAME_GAP)
 	name_hint.show()
 	name_shown=id
@@ -790,6 +796,11 @@ func show_name(id: String) -> bool:
 	var tree: SceneTree=host.get_tree()
 	if tree!=null:tree.create_timer(NAME_DURATION_SECONDS).timeout.connect(func() -> void: if token==_name_token:_hide_name())
 	return true
+
+## The skill's name as shown. " (장비)" only tells the record of a worn item's
+## skill apart; the original marks it by the E on the slot (Icn_Slot_Equip_Skill).
+static func title_of(record: Dictionary) -> String:
+	return str(record.get("name","")).trim_suffix(" (장비)")
 
 func _hide_name() -> void:
 	name_shown=""
