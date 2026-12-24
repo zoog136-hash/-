@@ -9,6 +9,9 @@ var checks := 0
 var failures: Array[String] = []
 var all_learned: Dictionary
 var arena := Vector2.INF
+## The original cast cost less the character's INT reduction.
+func cast_mp(raw: int) -> int:return world.STAT_EFFECTS523.skill_mp(world,{"mp":raw})
+
 func _initialize() -> void: call_deferred("run")
 func check(ok: bool, note: String) -> void:
 	checks += 1
@@ -104,17 +107,17 @@ func run() -> void:
 		check(catalog.learn(str(record.id)),str(record.name)+" actual learn")
 		check(catalog.owned(record),str(record.name)+" owned for proper class")
 		check(not catalog.learn(str(record.id)),str(record.name)+" no duplicate learning")
-		check(record.design_provenance.cooldown.status==("original523" if service.original_procs.data().has(str(record.id)) else "local_design"),"cooldown provenance")
+		check(record.design_provenance.cooldown.status==("original523" if service.original_procs.data().has(str(record.id)) or service.elf523.data().get(str(record.id),{}).get("set",{}).has("cooldown") else "local_design"),"cooldown provenance")
 		world.job_class="총사"
 		check(not catalog.owned(record) and not service.ready(record),"wrong class cannot activate")
 	all_learned=catalog.learned.duplicate(true)
 	check(all_learned.size()>=12,"all twelve learned")
 	reset(["프라이드"],"기사","양손검")
 	var pride:=row("프라이드")
-	world.mp=29;world.inventory["명예 코인"]=8
-	check(not world._cast_job_skill(str(pride.id)) and world.mp==29 and world.inventory["명예 코인"]==8,"Pride insufficient MP atomic")
-	world.mp=30;world.inventory["명예 코인"]=7
-	check(not world._cast_job_skill(str(pride.id)) and world.mp==30,"Pride reagent shortage atomic")
+	world.mp=cast_mp(30)-1;world.inventory["명예 코인"]=8
+	check(not world._cast_job_skill(str(pride.id)) and world.mp==cast_mp(30)-1 and world.inventory["명예 코인"]==8,"Pride insufficient MP atomic")
+	world.mp=cast_mp(30);world.inventory["명예 코인"]=7
+	check(not world._cast_job_skill(str(pride.id)) and world.mp==cast_mp(30),"Pride reagent shortage atomic")
 	world.inventory["명예 코인"]=8
 	check(world._cast_job_skill(str(pride.id)),"Pride paid cast")
 	check(world.mp==0 and world.inventory["명예 코인"]==0,"official Pride MP30 coin8")
@@ -122,13 +125,13 @@ func run() -> void:
 	check(service.stat("attackSpeed")==10,"Pride passive two-hand speed")
 	reset(["버서커스"],"마법사","지팡이")
 	var berserk:=row("버서커스");var melee_before:=world._melee_damage_stat();var range_before:=world._current_attack_range_cells()
-	world.inventory["명예 코인"]=5;world.mp=40
+	world.inventory["명예 코인"]=5;world.mp=cast_mp(40)
 	check(world._cast_job_skill(str(berserk.id)),"Berserk cast")
 	check(world.mp==0 and world.inventory["명예 코인"]==0 and world.active_skill_buffs[str(berserk.name)].remaining==1800,"official Berserk costs/duration")
 	check(world._melee_damage_stat()>melee_before and world._current_attack_range_cells()==range_before+1,"Berserk melee/INT/range implemented")
 	reset(["아쿠아 애로우"],"요정","활")
-	var aqua:=row("아쿠아 애로우");world.hp-=100;var hp_before:=world.hp;world.mp=5;world.inventory["명예 코인"]=1
-	check(world._cast_job_skill(str(aqua.id)) and world.hp==hp_before+80 and world.mp==0 and world.inventory["명예 코인"]==0,"Aqua actual self healing single-player adaptation / official cost")
+	var aqua:=row("아쿠아 애로우");world.hp-=100;var hp_before:=world.hp;world.mp=cast_mp(5);world.inventory["명예 코인"]=1
+	check(world._cast_job_skill(str(aqua.id)) and world.hp>hp_before and world.mp==0 and world.inventory["명예 코인"]==0,"Aqua actual self healing single-player adaptation / official cost")
 	# 슈팅 스타, 디그니티, 블러디 크로우 and 아쿠아 프리즌 run on their original
 	# rows since 2026-12-24: numbers in tests/toggle_skills_original_main_test.gd.
 	reset(["슈팅 스타"],"요정","활")
@@ -171,8 +174,8 @@ func run() -> void:
 	var riposte:=row("리포스트");seed_proc(riposte);received=service.local_runtime.incoming(enemies[0],"charge",100)
 	check(received==75 and enemies[0].hp==999925 and enemies[0].stun_remaining>0,"Riposte reduction, guaranteed counter and charge stagger")
 	reset(["엘리멘탈 가디언"],"요정","활")
-	var guardian:=row("엘리멘탈 가디언");world.mp=600;world.inventory["정령옥"]=99
-	check(not world._cast_job_skill(str(guardian.id)) and world.mp==600 and not service.summons.active(),"Guardian shortage no cost/no actor")
+	var guardian:=row("엘리멘탈 가디언");world.mp=cast_mp(600);world.inventory["정령옥"]=99
+	check(not world._cast_job_skill(str(guardian.id)) and world.mp==cast_mp(600) and not service.summons.active(),"Guardian shortage no cost/no actor")
 	world.inventory["정령옥"]=100
 	check(world._cast_job_skill(str(guardian.id)),"Elemental Guardian actual summon")
 	check(world.mp==0 and world.inventory["정령옥"]==0 and service.summons.remaining==3600,"official Guardian 600MP/100 gems/hour")

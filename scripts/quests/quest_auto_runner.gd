@@ -35,6 +35,15 @@ var _lookup_key: Array = []
 const ITEM_BINDINGS = preload("res://scripts/quests/quest_item_bindings.gd")
 const FAILED_SCAN_SECONDS: float = 5.0
 
+## The log line of claimed quests: what was gained, nothing for a zero.
+static func completion_line(count: int, adena: int, experience: int, blessing: int) -> String:
+	var number := preload("res://scripts/ui/renewal_theme.gd")
+	var parts: Array[String] = ["퀘스트 완료 %d개" % count]
+	if adena > 0: parts.append("아데나 +%s" % number.number_text(adena))
+	if experience > 0: parts.append("EXP +%s" % number.number_text(experience))
+	if blessing > 0: parts.append("축복 +%s" % number.number_text(blessing))
+	return " · ".join(parts)
+
 func held_record(name_value: String, instances: Dictionary) -> Dictionary:
 	# An ordinary catalog lookup cannot consume these indexed rewards. Check
 	# before touching the physical bag, even if the bag identity just changed.
@@ -410,7 +419,7 @@ func complete(world: Node, ids: Array[String]) -> bool:
 		world._refresh_inventory_hud()
 		world._refresh_combat_hud()
 	if world.hud.has_method("refresh_quests"): world.hud.refresh_quests()
-	world.hud.append_log("원본 퀘스트 완료 %d개 · 아데나 +%d · EXP +%d%s" % [completed.size(),adena,experience," · 축복 +%d" % blessing if blessing>0 else ""])
+	world.hud.append_log(completion_line(completed.size(),adena,experience,blessing))
 	if not immediate_cards.is_empty():
 		var gained_cards: String = "퀘스트 변신 카드 획득 · "+", ".join(immediate_cards)
 		world.hud.append_log(gained_cards)

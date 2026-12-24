@@ -632,6 +632,12 @@ func open_owned_elixir(uid: String, owned: Dictionary) -> void:
 	if choices.is_empty():
 		_message("상승 가능한 스탯이 없습니다 · 엘릭서 보존")
 		return
+	# The original spends an elixir on the 스 탯 page of its 엘릭서 window.
+	var hud: Variant = world.get("hud")
+	var controller: Variant = hud.get("original_main_ui_controller") if hud is Object else null
+	if is_instance_valid(controller) and controller.has_method("feature_window_available") and controller.feature_window_available("stat_points"):
+		hud.open_stat_distribution({"uid":uid, "receipt":owned.receipt.duplicate(true), "remaining":int(owned.remaining)})
+		if controller.feature_window_is_open("stat_points"): return
 	_select_option("엘릭서", choices, "elixir", false, apply_owned_elixir.bind(uid, owned.receipt.duplicate(true), int(owned.remaining)))
 
 func apply_owned_elixir(stat_name: String, uid: String, receipt: Dictionary, expected_remaining: int) -> bool:
@@ -741,7 +747,7 @@ func apply_bless_scroll(scroll_reference: String, target_reference: String, forc
 	var item_name: String = str(selected.get("name", ""))
 	var item_id: String = str(selected.get("id", ""))
 	if item_id.is_empty():
-		_message("장비 개체 ID를 지정해야 축복을 부여할 수 있습니다")
+		_message("축복을 부여할 장비를 선택하세요")
 		return false
 	world.call("_sync_item_instances")
 	var instances: Dictionary = world.get("item_instances") as Dictionary

@@ -450,6 +450,10 @@ func main_world() -> void:
 	if war_button != null:
 		war_button.pressed.emit()
 		await process_frame
+		var question: Control = hud.get_node_or_null("Root/TwilightConfirmation")
+		check(question != null and not service.state.declared("wind"), "the button asks before the war")
+		if question != null: question.call("_accept")
+		await process_frame
 		check(service.state.declared("wind"), "the button declares war on the clan")
 		var undo: Button = hud.workspace.find_child("AiClanWar_wind", true, false) as Button
 		if undo != null: undo.pressed.emit()
@@ -471,6 +475,9 @@ func main_world() -> void:
 		bodies_toggle.button_pressed = true
 		check(service.original_bodies_enabled() and world.ui_preferences.get(service.SETTING_ENABLED) == true, "the toggles are stored in the saved preferences")
 	# Save integration: the Main save carries the AI state.
+	# The PVP 랭킹 has 100 AI users; the field, clans and sieges still see 24.
+	check(service.state.state.roster.size() == 24 and service.state.rank_users.users.size() == 76, "24 AI users play, 76 more are only in the ranking")
+	check(service.actors.size() == wanted and not service.actors.keys().any(func(id: String) -> bool: return service.state.rank_users.users.has(id)), "the field keeps its number and never shows a ranking-only user")
 	var saved: Dictionary = service.export_state()
 	check(saved.has("roster") and saved.roster.size() >= wanted and saved.has("grudges"), "the Main save exports the AI state")
 	pvp_only_numbers(world, service)

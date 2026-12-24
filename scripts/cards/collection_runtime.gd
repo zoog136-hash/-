@@ -262,6 +262,11 @@ func snapshot(category: String="",card_id: String="") -> Array:
 		rows.append(_view(definition,_view_deltas[index]))
 	return rows
 
+## How many collections ask for this card: snapshot(category,card_id).size()
+## without deriving or building a row (list cells and the selected card's label).
+func collection_count(category: String,card_id: String) -> int:
+	return _requirement_index().get(category+"\n"+card_id,[]).size()
+
 ## category + "\n" + card id -> ascending definition indices that require it.
 ## Rebuilt only when core.definitions is replaced or resized.
 var _card_requirement_index: Dictionary={}
@@ -487,7 +492,9 @@ func apply_policy(values: Dictionary, context: Variant=null) -> Dictionary:
 func death_damage_bonus() -> int:return int(round(bonus("death:flat")*float(policy_values.death_damage_per_point))) if estimated() else 0
 
 func magic_resistance_after_pierce(mr: int) -> int:
-	var percent: float=clampf(bonus("magic_penetration:percent")*float(policy_values.magic_penetration_factor),0.0,100.0) if estimated() else 0.0
+	# The worn total (item, enchant, weapon type, card, half elixir) by the same rule.
+	var worn: float=float(world.worn_bonus("magic_penetration_pct")) if world!=null and world.has_method("worn_bonus") else 0.0
+	var percent: float=clampf((bonus("magic_penetration:percent")+worn)*float(policy_values.magic_penetration_factor),0.0,100.0) if estimated() else 0.0
 	return maxi(0,int(round(mr*(1.0-percent/100.0))))
 
 func native_spell_id(skill: Dictionary) -> int:

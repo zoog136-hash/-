@@ -16,7 +16,9 @@ extends SceneTree
 const QA := preload("res://tests/qa_class_selection.gd")
 const PRESENCE = preload("res://tests/pack_presence.gd")
 const FLAGS := preload("res://scripts/boot/build_flags.gd")
-const BANNED: Array[String] = ["TWILIGHT", "추정", "근사", "원본#", "@@@", "자체", "원본523", "원본 523", "523 원본", "res://", "user://", ".csb", "sha256", "SHA", "검수", "디버그", "진단", "개발 검증", "개발용", "개발 전용", "ZIP"]
+const BANNED: Array[String] = ["TWILIGHT", "추정", "근사", "원본#", "@@@", "자체", "원본523", "원본 523", "523 원본", "res://", "user://", ".csb", "sha256", "SHA", "검수", "디버그", "진단", "개발 검증", "개발용", "개발 전용", "ZIP",
+	# 2026-12-24 audit: what the filter let through (their owners now say it plainly).
+	"사용자 결정", "서버 세트", "m523:", "patch523", "미해석", "미연결", "자료 설치", "Group604", "Gem ID", "축복ID", "자동 대상", "[\""]
 var checks: int = 0
 var failures: Array[String] = []
 var leaks: Dictionary = {}
@@ -387,6 +389,47 @@ func rules() -> void:
 	FLAGS.release_screens_preview = false
 	check(T.shown_text("TWILIGHT 매물 3건 · 동일 등급 추정가") == "TWILIGHT 매물 3건 · 동일 등급 추정가", "debug builds draw the full text")
 
+## 2026-12-24: phone behaviour of the real Main that is not a window text.
+func phone_messages() -> void:
+	await close_all()
+	# A tap on the coordinates drew the developers' tile grid over the field.
+	hud.message_label.text = ""
+	var press := InputEventScreenTouch.new()
+	press.pressed = true
+	hud._on_coordinates_input(press)
+	await frames(1)
+	check(hud.message_label.text == "" and hud.coordinates_readout.mouse_filter != Control.MOUSE_FILTER_STOP, "the coordinate label does nothing on a phone build: " + hud.message_label.text)
+	check(world._combat_math(" · 명중 %d / AC %d / %.1f%%", [63, -156, 9.9]) == "", "the field log carries no hit arithmetic")
+	# 퀵슬롯 아이템 등록: names only, and two items of one name can be told apart.
+	hud.open_quickslot_item_search(7)
+	await frames(4)
+	var search: Node = _find_script(hud, "quickslot_item_search.gd")
+	if check(search != null, "the quick slot search opens"):
+		search._run_search("강화 초록 물약")
+		var labels: Array = search._hits.map(func(hit: Array) -> String: return str(hit[2]))
+		var seen: Dictionary = {}
+		for label: String in labels:
+			check(not label.contains("#") and not label.contains("m523:"), "the search shows no item number: " + label)
+			check(not seen.has(label), "the search tells items of one name apart: " + label)
+			seen[label] = true
+		check(not pack_mode or labels.size() >= 2, "the search finds the potions (%d)" % labels.size())
+	await close_all()
+	# The 현황판 setting view lists the original Korean categories.
+	if hud.has_method("open_status_board"):
+		hud.open_status_board()
+		await frames(4)
+		var ctl: Variant = hud.get("original_main_ui_controller")
+		var board: Variant = ctl.get("_status_board") if is_instance_valid(ctl) else null
+		if board != null and board.is_open():
+			board._open_setting("daily")
+			await frames(4)
+			var shown: Array = []
+			visible_texts(root, shown)
+			var texts: Array = shown.map(func(entry: Array) -> String: return str(entry[1]).strip_edges())
+			for word: String in ["Quest", "Craft", "Etc", "Dungeon"]: check(not texts.has(word), "현황판 shows no English category " + word)
+			check(texts.has("퀘스트") and texts.has("던전"), "현황판 shows its categories in Korean")
+	await close_all()
+
 func run() -> void:
 	snapshot_user("user://")
 	rules()
@@ -410,6 +453,7 @@ func run() -> void:
 	var only_skills: bool = OS.get_cmdline_user_args().has("--skills-only")
 	await close_all()
 	if not only_skills:
+		await phone_messages()
 		await bag()
 		await close_all()
 		await npcs()

@@ -2,6 +2,8 @@ extends RefCounted
 ## Specialized TWILIGHT proc/toggle behavior; generic spells use SkillService.
 ## All damage observes real gameplay events; texture/animation callbacks are absent.
 const OPTION_PREFS = preload("res://scripts/ui/original_ui/source_option_prefs.gd")
+const EVENT_PICTURES = preload("res://scripts/animation/event_pictures523.gd")
+const AMMO_FLIGHT = preload("res://scripts/animation/current523_ammo_flight.gd")
 
 var owner_ref: WeakRef
 var service: RefCounted:
@@ -56,6 +58,7 @@ func cast(row: Dictionary, manual: bool = false) -> bool:
 	if kind == "aqua_heal" and world.hp >= world._effective_max_hp():
 		if manual: world.hud.show_message("HP가 가득 차 있습니다")
 		return false
+	if kind == "aqua_heal": row["heal"] = service.elf523.aqua_amount()
 	var prepared_landing := Vector2.INF
 	if kind == "guardian":
 		# Validate placement before consuming 600 MP / 100 gems.
@@ -77,7 +80,7 @@ func cast(row: Dictionary, manual: bool = false) -> bool:
 			if kind == "berserk": buff.stats.meleeDamage += int(world._effective_attribute("INT") * float(row.int_damage_scale))
 			service.apply_buff(buff)
 			world.player.set_skill_speed_multiplier(world._active_skill_speed_multiplier())
-		"aqua_heal": service.heal(row,int(row.heal))
+		"aqua_heal": service.heal(row,service.elf523.healing(int(row.heal)))
 		"guardian":
 			if not service.summons.spawn(row,prepared_landing): return false
 	service.pose_cast(row)
@@ -103,6 +106,7 @@ func stat(key: String) -> float:
 ## is worked out again only when one of its inputs or the frame changes.
 const ELEMENTAL_WEAPON := "lmref_46c10825f5f82a80"
 var _elemental_weapon: Dictionary = {}
+var _elemental_weapon_no_flat: Dictionary = {}
 var _elemental_weapon_key: Array = []
 
 func elemental_weapon() -> Dictionary:
@@ -115,6 +119,7 @@ func elemental_weapon() -> Dictionary:
 	if key == _elemental_weapon_key: return _elemental_weapon
 	_elemental_weapon_key = key
 	_elemental_weapon = {}
+	_elemental_weapon_no_flat = {}
 	var row: Dictionary = catalog.record_for(ELEMENTAL_WEAPON)
 	if not active(row): return _elemental_weapon
 	var type_id: int = catalog.source_weapon_type_id()
@@ -122,10 +127,22 @@ func elemental_weapon() -> Dictionary:
 		if not part.weapon_types.any(func(id: float) -> bool: return int(id) == type_id): continue
 		_elemental_weapon = part.duplicate()
 		_elemental_weapon.element = key[2]
-		# 추정 (이용자 실측): no original table holds the number, the record is its one owner.
+		_elemental_weapon_no_flat = _elemental_weapon.duplicate()
 		_elemental_weapon["equipment523_element_flat_" + str(key[2])] = int(row.get("element_flat",0))
 		break
 	return _elemental_weapon
+
+## The same without the added element damage, for hits that do not carry it.
+func elemental_weapon_no_flat() -> Dictionary:
+	elemental_weapon()
+	return _elemental_weapon_no_flat
+
+## The picture of a landed normal melee attack with 엘리멘탈 웨폰.
+var _swings: int = 0
+func elemental_swing(target: TwilightMonster, kind: String) -> void:
+	if kind != "melee" or not elemental_weapon().has("melee_reduction_ignore_pct") or not is_instance_valid(target): return
+	var way: Vector2 = target.global_position - world.player.global_position
+	if EVENT_PICTURES.elemental_swing(world, str(_elemental_weapon.element), _swings, AMMO_FLIGHT._facing(way) if way != Vector2.ZERO else world.player.motion.facing8): _swings += 1
 
 ## What 엘리멘탈 웨폰 does right now, for its skill window: [title, text] rows.
 func elemental_weapon_rows() -> Array:
@@ -154,6 +171,7 @@ func attempt(row: Dictionary, channel: String = "") -> bool:
 	if world.rng.randf() >= float(row.proc_chance): return false
 	var cost := row.duplicate(true)
 	cost.mp = int(row.proc_mp)
+	cost.mp_exact = true
 	cost.items = row.get("proc_items",{}).duplicate(true)
 	if not service.spend(cost): return false
 	proc_events[str(row.id)] = int(proc_events.get(str(row.id),0))+1
@@ -201,13 +219,6 @@ func incoming(attacker: TwilightMonster, kind: String, amount: int) -> int:
 		_emit_source(wings,"success",world.player.global_position)
 	depth -= 1
 	return amount
-
-func guardian_impact(row: Dictionary, primary: TwilightMonster, from: Vector2) -> void:
-	var area := row.duplicate(true)
-	area.shape = "area"
-	area.element = str(service.catalog.schools.get("요정","water"))
-	var power := int(row.summon_power)+int(world._spell_power_stat()*float(row.summon_sp_scale))
-	for enemy: TwilightMonster in service.targets(area,primary): damage(area,enemy,maxi(1,power-enemy.defense_value),from)
 
 ## The self-made reagent shop (local_design reagent_prices) was removed
 ## (user decision 2026-12-08 (B)).

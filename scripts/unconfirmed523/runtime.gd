@@ -413,6 +413,7 @@ func execute(key: String, request: Dictionary, revision: int = -1, expected: Str
 	var claimed_challenge: int = int(state.domains.challenge.get("active",{}).get("challenge_id",request.get("challenge_id",0))) if key == "challenge" and str(request.get("op","")) == "challenge_claim" else 0
 	var published: Dictionary = _publish(staged,proposal.get("rewards",[]),proposal.get("assumptions",[]))
 	# The 523 루틴 ChallengeCompleteCount goal counts each saved challenge claim.
+	if key == "challenge" and str(request.get("op","")) == "challenge_start" and bool(published.get("ok",false)) and world.get("routines") != null: world.routines.record("dungeon_enter",{"amount":1})
 	if claimed_challenge > 0 and bool(published.get("ok",false)) and world.get("routines") != null: world.routines.record("challenge_complete",{"challenge_id":claimed_challenge,"amount":1})
 	return published
 
@@ -1040,6 +1041,13 @@ func jade_status() -> Dictionary:
 
 func bonus(key: String) -> float:
 	return float(totals.get(key,0))
+
+## True when the current totals hold the possession rows of this 성배.
+func counts_grail(item_id: int) -> bool:
+	if not domains.has("jade_grail") or not domains.jade_grail.has_method("is_grail_item") or not domains.jade_grail.is_grail_item(item_id): return false
+	for effect: Variant in effect_details.get("effects",[]):
+		if effect is Dictionary and effect.get("origin")=="possession" and _carried_id(str(effect.get("instance_id","")),world.item_instances.get(str(effect.get("instance_id","")),{}).get("record",{}))==item_id: return true
+	return false
 
 func combat_context(kind: String, target_context: Dictionary = {}) -> Dictionary:
 	# These APIs consume explicit engine flags, never names or inferred PvP status.

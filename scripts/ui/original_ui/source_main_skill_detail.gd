@@ -18,6 +18,7 @@ const LIST=15176
 ## scale, i.e. around its anchor; the shared renderer flips a nine-slice in
 ## place, which drew this half over the left one and left the right side bare.
 const TEXTURE_RIGHT=21424
+const STAT_EFFECTS=preload("res://scripts/progression/stat_effects523.gd")
 const TEXTURE_WIDTH=161.0
 ## Named from the list down: the cloned rows bind the list alone, so a path
 ## through ItemInfo left every row after the first on its placeholder text.
@@ -84,8 +85,8 @@ func open(pack: RefCounted,parent: Node,record: Dictionary,hud: Node,dismiss: Ca
 		if service is Object and service.get("catalog") is Object:
 			var resolved: Dictionary=service.catalog.resolve(record)
 			if not resolved.is_empty():skill=resolved
-			learning=learning_rows(record,service.catalog)
-	var rows: Array=readout(record,skill,learning)
+			learning=merchant_rows(record,service.catalog)+learning_rows(record,service.catalog)
+	var rows: Array=readout(record,skill,learning,STAT_EFFECTS.mp_percent(world))
 	if str(record.get("local_kind",""))=="elemental_weapon" and is_instance_valid(world):rows.append_array(world.original_skills.local_runtime.elemental_weapon_rows())
 	var body: String=description(record,skill)
 	if is_instance_valid(world) and not is_guardian(record):rows.append_array(proc_rows(record,skill,world.get("original_skills"),body))
@@ -294,6 +295,16 @@ static func learning_rows(record: Dictionary,catalog: Object) -> Array:
 		rows.append(["조건" if rows.is_empty() or rows[-1][0]=="구입" else "",part])
 	return rows
 
+## A skill built from its own rows is not in original_book_skill_ids: whether
+## the 마법 상인 sells its book is read from the merchant's goods.
+static func merchant_rows(record: Dictionary,catalog: Object) -> Array:
+	if not bool(record.get("source_bag_book",false)) or is_learned(record,catalog):return []
+	var spell: int=int(record.get("source_spell_class_id",0))
+	if spell<=0:return []
+	for sale: Dictionary in Rows.related("MerchantGoods","MerchantsID",HostBooks.MERCHANT_ID):
+		if int(sale.get("DialogActionTypeID",0))==1 and int(Rows.row("BuffCard",int(sale.get("LimitRepeatedBuyCardID",0))).get("SpellClassID",0))==spell:return [["구입","마법 상인"]]
+	return []
+
 ## Rows of a learned ON/OFF skill or attack proc: its state now, the material
 ## of one proc unless the text below names it, and the weapon it lacks.
 static func proc_rows(record: Dictionary,skill: Dictionary,service: Variant,body: String) -> Array:
@@ -315,7 +326,8 @@ static func proc_rows(record: Dictionary,skill: Dictionary,service: Variant,body
 ## DescData_Korean), with its line breaks; "" when the tables or the text are
 ## missing.
 static func original_text(skill: Dictionary) -> String:
-	var id: int=int((skill.get("source523",{}) as Dictionary).get("spell_id",0))
+	# A skill built from its own rows (m523:spell:<ID>) carries the row's ID.
+	var id: int=int((skill.get("source523",{}) as Dictionary).get("spell_id",skill.get("source_spell_class_id",0)))
 	if id<=0:return ""
 	var text_id: Variant=Rows.row("SpellClass",id).get("EffectDescID")
 	if not (text_id is int or text_id is float) or int(text_id)<=1:return ""
@@ -363,14 +375,14 @@ static func _wrapped(text: String) -> PackedStringArray:
 			paragraph=paragraph.substr(width).strip_edges()
 	return parts
 
-static func readout(record: Dictionary,skill: Dictionary,learning: Array=[]) -> Array:
+static func readout(record: Dictionary,skill: Dictionary,learning: Array=[],mp_percent: int=0) -> Array:
 	var passive: bool=Rules.is_passive(skill)
 	var rows: Array=[["종류","패시브" if passive else "액티브"]]
 	var job: String=str(skill.get("display_class",record.get("class","")))
 	if not job.is_empty():rows.append(["클래스",job])
 	if not passive:
 		for field: Array in [["mp","MP"],["hp","HP"]]:
-			if skill.get(field[0]) is int or skill.get(field[0]) is float:rows.append([field[1],str(int(skill[field[0]]))])
+			if skill.get(field[0]) is int or skill.get(field[0]) is float:rows.append([field[1],str(STAT_EFFECTS.reduced_mp(int(skill.mp),mp_percent) if field[0]=="mp" else int(skill[field[0]]))])
 		if skill.get("cooldown") is int or skill.get("cooldown") is float:rows.append(["재사용","%.1f초" % float(skill.cooldown)])
 		if is_guardian(record):
 			# "재료" is the original's word (its craft windows); 명예 코인 is

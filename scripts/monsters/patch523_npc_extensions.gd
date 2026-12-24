@@ -119,7 +119,7 @@ func release(actor: Node, spell: Dictionary, already_paid: bool = false) -> bool
 	if duration.x > 0:
 		for value: Variant in service.catalog.values("SpellBonus",id,"BuffClassID","BuffClassID"):
 			service.apply_player_buff(int(value),duration.x,service.buff_values(int(value)))
-	service.sync_restrictions()
+	service.player_buffs_changed()
 	last_event = {"kind":"cancel","spell":id,"removed":removed,"scope":"source-managed buffs only; source group/immunity respected"}
 	return true
 
@@ -179,19 +179,26 @@ func flat_cost_supported(spell: Dictionary) -> bool:
 	return cost >= 0 and (cost == 0 or (service != null and service.catalog.row("Unit",int(spell.get("MPCostUnit",0))).get("Name") == "Value"))
 
 func healing(amount: int, potion: bool) -> int:
-	if service.player_buffs.is_empty(): return maxi(0,amount)
-	if service.blocks("CannotHealed"): return 0
 	var raw: float = 0
-	for buff: Dictionary in service.player_buffs.values(): raw = maxf(raw,float(buff.values.get("HPPotionDecreasePercent" if potion else "HPHealDecreasePercent",0)))
+	if not service.player_buffs.is_empty():
+		if service.blocks("CannotHealed"): return 0
+		for buff: Dictionary in service.player_buffs.values(): raw = maxf(raw,float(buff.values.get("HPPotionDecreasePercent" if potion else "HPHealDecreasePercent",0)))
+	# The held alignment stage (BuffGroup 5264) comes on top of the strongest
+	# debuff, and stands without any. TWILIGHT 해석: that the two add up is not
+	# stated in the tables.
+	var alignment: Variant = service.world.get("alignment_buff") if potion and service.world != null else null
+	if alignment is Object: raw = minf(1000000.0, raw + alignment.potion_decrease())
+	if raw <= 0.0: return maxi(0,amount)
 	var result: int = (maxi(0,amount)*(1000000-int(raw)))/1000000
 	return result if enabled and reverse_healing and not potion else maxi(0,result)
 
 func on_player_event(event: String) -> void:
 	var fields: Dictionary = {"attacked":"IsEraseOnAttacked","spell_attacked":"IsEraseOnSpellAttacked","attack":"IsEraseOnAttack","cast":"IsEraseOnCast","healed":"IsEraseOnHealed","move":"IsEraseOnMove"}
 	if not fields.has(event) or service.player_buffs.is_empty(): return
+	var ended: bool = false
 	for id: int in service.player_buffs.keys():
-		if bool(service.catalog.row("BuffClass",id).get(fields[event],false)): service.player_buffs.erase(id)
-	service.sync_restrictions()
+		if bool(service.catalog.row("BuffClass",id).get(fields[event],false)): ended = service.player_buffs.erase(id) or ended
+	if ended: service.player_buffs_changed()
 
 func tick_player(delta: float) -> void:
 	if not enabled: return
@@ -225,6 +232,14 @@ func dispel_reference_target(actor: TwilightMonster) -> void:
 	var kept: Array = actor_buffs[id].filter(func(entry: Dictionary) -> bool:
 		return int(entry.life) == actor.life_id and int(entry.generation) == service.world.combat_generation \
 			and not bool(entry.source.get("IsGood", false)))
+	if kept.is_empty(): actor_buffs.erase(id)
+	else: actor_buffs[id] = kept
+
+## Takes every buff of one original BuffGroup off the actor.
+func remove_buff_group(actor: TwilightMonster, group: int) -> void:
+	var id := actor.get_instance_id()
+	if not actor_buffs.has(id): return
+	var kept: Array = actor_buffs[id].filter(func(entry: Dictionary) -> bool: return int(entry.source.get("BuffGroupID", 0)) != group)
 	if kept.is_empty(): actor_buffs.erase(id)
 	else: actor_buffs[id] = kept
 
@@ -348,7 +363,9 @@ func before_damage(actor: Node, amount: int, kind: String) -> int:
 	var packet: Dictionary = incoming.get(actor.get_instance_id(),{})
 	incoming.erase(actor.get_instance_id())
 	# The hit's leftover damage-reduction ignore (skill_service.target_damage).
-	var reduction: int = preload("res://scripts/crafting/patch523_equipment_combat.gd").reduction_after_ignore(int(actor_values(actor).get("DamageReduction",0)), preload("res://scripts/crafting/patch523_equipment_combat.gd").take_ignore(actor))
+	var own: float = float(actor_values(actor).get("DamageReduction",0))
+	if service.world.original_skills != null: own = service.world.original_skills.status.cut_reduction(actor, own)
+	var reduction: int = preload("res://scripts/crafting/patch523_equipment_combat.gd").reduction_after_ignore(roundi(own), preload("res://scripts/crafting/patch523_equipment_combat.gd").take_ignore(actor))
 	var reduced: int = maxi(0,amount-reduction)
 	if not reaction_enabled or packet.is_empty() or reaction_depth > 0 or amount <= 0: return reduced
 	for binding: Dictionary in matching:
@@ -358,6 +375,7 @@ func before_damage(actor: Node, amount: int, kind: String) -> int:
 			var attack_type: String = str(service.catalog.row("AttackType",int(r.get("AttackTypeID",0))).get("Name",""))
 			if int(r.get("AttackTypeID",0)) != int(packet.get("source_attack_type",0)) or bool(r.get("BySpellAttack",false)) != bool(packet.by_spell) or int(r.get("InvokeOptionTypeID",0)) != 11: continue
 			if int(r.get("MaterialAmount",0)) != 0 or int(r.get("SuccessedInvokeOptionID",0)) != 0: continue
+			if service.world.original_skills != null and service.world.original_skills.original_procs.ignores_counter(int(r.ID)): continue
 			var chance: float = clampf(float(invoke.edge.bonus.Value)/1000000.0,0,1)
 			if service.world.rng.randf() >= chance: continue
 			if service.world.original_skills != null and service.world.original_skills.gunner.ignores_counter(actor,int(r.ID),packet): continue

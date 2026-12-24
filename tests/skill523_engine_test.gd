@@ -289,9 +289,9 @@ func run() -> void:
 		var mp2: int = world.mp
 		var third: bool = world.original_skills.cast(barrier)
 		real["barrier"] = {"name":str(barrier.get("name","")),"class":world.job_class,"cooldown":resolved_barrier.get("cooldown"),"host_before":resolved_barrier.get("source523",{}).get("host_cooldown_before"),"mp_cost":resolved_barrier.get("mp"),"first":first,"mp":[mp0,mp1],"remaining":remaining,"ready_during":again,"loaded_remaining":loaded_remaining,"ready_after_load":after_load,"third":third,"mp_third":[mp2,world.mp],"factor":world._skill_cooldown_factor()}
-		check(first and mp0 - mp1 == int(resolved_barrier.mp) and is_equal_approx(float(resolved_barrier.cooldown), float(resolved_barrier.source523_cast_delay_ms if resolved_barrier.has("source523_cast_delay_ms") else resolved_barrier.source523.cast_delay_raw) / 1000.0), "cast spends original MP, cooldown = CastDelay/1000")
+		check(first and mp0 - mp1 == world.STAT_EFFECTS523.skill_mp(world, resolved_barrier) and is_equal_approx(float(resolved_barrier.cooldown), float(resolved_barrier.source523_cast_delay_ms if resolved_barrier.has("source523_cast_delay_ms") else resolved_barrier.source523.cast_delay_raw) / 1000.0), "cast spends original MP, cooldown = CastDelay/1000")
 		check(is_equal_approx(remaining, float(resolved_barrier.cooldown) * world._skill_cooldown_factor()) and not again, "recast refused during CastDelay cooldown")
 		check(is_equal_approx(loaded_remaining, remaining) and not after_load, "cooldown survives save/load")
-		check(third and mp2 - world.mp == int(resolved_barrier.mp), "recast succeeds after the cooldown")
+		check(third and mp2 - world.mp == world.STAT_EFFECTS523.skill_mp(world, resolved_barrier), "recast succeeds after the cooldown")
 	print("SKILL523_ENGINE_RESULT ", JSON.stringify(PRESENCE.partial({"checks":checks, "failures":failures, "real":real}, bool(real.get("archive", false)), "original skills on actual Main")))
 	quit(0 if failures.is_empty() else 1)

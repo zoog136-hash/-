@@ -41,6 +41,17 @@ func native_auto(w:Node,hud:Node,tile:Button)->void:
 			await process_frame
 		for _i:int in range(3):await process_frame
 		ck(w.player.auto_enabled!=previous,"the original HUD Auto button toggles the real auto hunting")
+		# Fx_Auto is authored transparent; only its own clip lights the button.
+		var pad:Node2D=controller._combat_scene
+		var icon:Node2D=pad.source_nodes[25816]
+		var shown:Color=icon.get_meta("source_display_color",Color.WHITE)
+		for on:bool in [true,false]:
+			w.player.set_auto_enabled(on)
+			controller.refresh_combat()
+			ck(pad.playback_status().playing==on and (not on or pad.playback_status().clip=="Fx_Auto"),"the lit AUTO runs exactly while auto hunting is on")
+			for _i:int in range(3):await process_frame
+			ck(icon.is_visible_in_tree() and icon.get_meta("source_display_color",Color.WHITE)==shown,"the lit AUTO leaves the target button as it was")
+		ck(pad.source_nodes.has(BIND.ATTACK_PICTURE),"the attack button has its picture")
 		w.player.set_auto_enabled(previous)
 func run()->void:
 	var w:Node=load("res://Main.tscn").instantiate();root.add_child(w)

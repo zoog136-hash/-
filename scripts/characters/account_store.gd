@@ -6,6 +6,7 @@ const KEY := "character_account"
 const SCHEMA := "twilight.local-character-account.v2"
 const LEGACY_SCHEMA := "twilight.local-character-account.v1"
 const MAX_EXACT_ID: int = 9007199254740991
+const AI_USERS = preload("res://scripts/ai_users/ai_user_state.gd")
 const OPTIONS = preload("res://scripts/maps/current523_aden_play_options.gd")
 const MAX_CHARACTERS: int = 13 # TWILIGHT policy, not a Class/AccountSlot row count.
 const DEFAULT_PATH := "user://twilight_v20_save.json"
@@ -104,7 +105,9 @@ static func private_fields(payload: Dictionary) -> Dictionary:
 	return _private_view(payload).duplicate(true)
 
 static func _same(left: Variant, right: Variant) -> bool:
-	return JSON.stringify(left,"",true,true)==JSON.stringify(right,"",true,true)
+	# The save worker compares states that hold live, locked item records.
+	var text: Script=preload("res://scripts/save/save_json.gd")
+	return text.text_of(left)==text.text_of(right)
 
 static func _cursor_problem(value: Variant) -> String:
 	if not value is Dictionary: return "캐릭터 원본 위치 저장 오류"
@@ -438,6 +441,10 @@ func open() -> Dictionary:
 	for entry: Dictionary in account.get("characters",[]):
 		var brief: Dictionary=entry.duplicate(false); brief.erase("state")
 		brief["level"]=entry.state.get("level",1)
+		# The clan this character's own save holds (clan523.gd), for the lobby.
+		var clan: Variant=entry.state.get("clan523")
+		if clan is Dictionary and clan.get("name") is String: brief["clan"]=clan.name
+		brief["alignment"]=AI_USERS.saved_alignment(entry.state.get(AI_USERS.SAVE_KEY))
 		characters.append(brief.duplicate(true))
 	return {"ok":true,"legacy":not _loaded.is_empty() and not _loaded.has(KEY),"upgrade":account.get("schema")==LEGACY_SCHEMA,"characters":characters,"selected":account.get("selected",""),"revision":account.get("revision",0)}
 

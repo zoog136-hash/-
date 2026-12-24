@@ -17,10 +17,8 @@ extends RefCounted
 ## attack interval: when every row still waits, the wait is ignored.
 const DEFINITIONS = preload("res://scripts/resources/current523_definition_rows.gd")
 const RANGE_POLICY := "res://data/monsters/current523_npc_range_input_policy.json"
-## The one place that can weaken the spells of a fixed boss: NpcClass ID -> share
-## of its rolled spell damage. 1.0 is the original (2026-12-24 user decision
-## "원본대로"); a poison left on the player is not scaled.
-const BOSS_RATIO := "res://data/monsters/fixed_boss_spell_damage523.json"
+## The one place that can weaken a boss: see "source" in the file.
+const BOSS_RATIO := "res://data/monsters/boss_damage_ratio523.json"
 ## TargetKind names that include the player a monster fights. A heal or a buff is
 ## never read from this list.
 const HOSTILE_KINDS := {2:"All", 3:"Enemy", 10:"TargetNEnemy", 11:"AllButMe", 52:"PCButMe"}
@@ -99,13 +97,18 @@ func cell() -> float:
 		_cell = float((policy as Dictionary).get("raw_attack_range_to_host_length",58.0)) if policy is Dictionary else 58.0
 	return _cell
 
-## Share of the rolled spell damage of a class (BOSS_RATIO).
-func spell_ratio(npc_id: int) -> float:
+## The damage of one hit after BOSS_RATIO. Every original hit on the player
+## passes World.resolve_patch523_npc_hit(), the only caller.
+func boss_damage(actor: Node, raw: int) -> int:
 	if _ratios.is_empty():
 		var kept: Variant = JSON.parse_string(FileAccess.get_file_as_string(BOSS_RATIO))
-		_ratios = (kept as Dictionary).get("spell_damage_ratio",{}) if kept is Dictionary else {}
-		if _ratios.is_empty(): _ratios = {"0":1.0}
-	return maxf(0.0,float(_ratios.get(str(npc_id),1.0)))
+		var valid: bool = kept is Dictionary and kept.get("by_npc_class") is Dictionary
+		_ratios = {"boss":float(kept.get("boss",1.0)), "by_npc_class":kept.by_npc_class} if valid else {"boss":1.0, "by_npc_class":{}}
+	var by_class: Dictionary = _ratios.by_npc_class
+	var ratio: float = 1.0
+	if not by_class.is_empty() and by_class.has(str(int(actor.source_m_npc_id))): ratio = float(by_class[str(int(actor.source_m_npc_id))])
+	elif actor.shows_boss_marker(): ratio = float(_ratios.boss)
+	return raw if ratio == 1.0 or raw <= 0 else maxi(1,roundi(float(raw)*maxf(0.0,ratio)))
 
 ## The kept rows of one class: {"rows", "by_id", "picks", "weights", "total"}.
 ## {} while no row of the class can run: the host keeps its substitute strike.
@@ -154,7 +157,6 @@ func _compile(service: RefCounted, attack: Dictionary) -> Dictionary:
 		"cost":int(spell.get("MPCost",0)),
 		"area":float(maxi(0,int(spell.get("TargetAreaRadius",0))))*cell() if around_self else 0.0,
 		"near":float(maxi(0,int(spell.get("MinCastRange",0))))*cell(),
-		"ratio":spell_ratio(int(attack.get("NpcClassID",0))) if native else 1.0,
 		# Raw NpcAttack.ChangeTarget, probably the % chance to change the target
 		# after this attack (추정). Read it from monster.last_attack_row.
 		"change_target":int(attack.get("ChangeTarget",0)),

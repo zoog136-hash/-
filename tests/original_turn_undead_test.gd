@@ -114,15 +114,15 @@ func run() -> void:
 	dummy.is_boss = true
 	check(not service.auto_wants(base, dummy) and not world._cast_job_skill(str(base.name)), "CUSTOM_BALANCE boss exclusion")
 	fresh()
-	world.mp = int(base.mp) - 1
+	world.mp = world.STAT_EFFECTS523.skill_mp(world, base) - 1
 	check(not world._cast_job_skill(str(base.name)), "insufficient MP rejected")
-	check(world.mp == int(base.mp) - 1 and world.pending_attack.is_empty(), "failed cost validation is atomic")
+	check(world.mp == world.STAT_EFFECTS523.skill_mp(world, base) - 1 and world.pending_attack.is_empty(), "failed cost validation is atomic")
 	fresh()
 	world.player.apply_silence(2)
 	check(not world._cast_job_skill(str(base.name)) and world.mp == 999, "silence forbids casting")
 	fresh()
 	check(world._cast_job_skill(str(base.name)), "basic manual cast")
-	check(world.mp == 999 - int(base.mp), "MP spent once")
+	check(world.mp == 999 - world.STAT_EFFECTS523.skill_mp(world, base), "MP spent once")
 	check(is_equal_approx(float(world.skill_cooldowns[str(base.name)]), float(base.cooldown)), "cooldown starts once")
 	check(not world._cast_job_skill(str(base.name)), "pending cast cannot be duplicated")
 	var hits_before := dummy.damage_hit_count
@@ -154,12 +154,12 @@ func run() -> void:
 	check(world.quickslots[0].get("skill_id") == base.id, "assignment immediately stores stable ID")
 	world.quickslots[0].id = "이전 버전의 표시 이름"
 	check(world._run_auto_combat_quickslots(), "actual AUTO combat invokes shared cast")
-	check(world.mp == 999 - int(base.mp), "AUTO uses exact manual cost")
+	check(world.mp == 999 - world.STAT_EFFECTS523.skill_mp(world, base), "AUTO uses exact manual cost")
 	release_and_land(false)
 	fresh()
 	world.quickslots[0].id = "이전 버전의 표시 이름"
 	world._on_quickslot_pressed(0)
-	check(not world.pending_attack.is_empty() and world.mp == 999 - int(base.mp), "manual quickslot resolves the stable ID despite an old label")
+	check(not world.pending_attack.is_empty() and world.mp == 999 - world.STAT_EFFECTS523.skill_mp(world, base), "manual quickslot resolves the stable ID despite an old label")
 	fresh()
 	world.quickslots[0].id = "이전 버전의 표시 이름"
 	world._update_job_skillbar()

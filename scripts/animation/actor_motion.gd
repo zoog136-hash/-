@@ -283,6 +283,15 @@ func advance(delta: float, real_velocity: Vector2) -> void:
 	else:
 		_set_state("turn" if turn_clock > 0.0 else "idle", delta)
 
+## apply() for a sprite without a picture that nobody sees: what the pose means
+## for the clocks and the impact, without placing the sprite.
+func sample_hidden() -> void:
+	if impact_pose_pending and not dead:
+		visual_progress = attack_hit_ratio
+		_set_state("attack")
+	stride_phase = gait * TAU / 6.0
+	impact_pose_pending = false
+
 func apply(sprite: Node2D, base_scale: Vector2) -> void:
 	FRAME_REGISTRATION.restore_offset(sprite)
 	if not is_instance_valid(sprite): return

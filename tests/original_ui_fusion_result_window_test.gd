@@ -267,6 +267,9 @@ func _real_pack(pack_dir: String) -> void:
 	var original_root: Node2D=window._scene
 	var original_page: Node2D=window._cells
 	check(window._next().waiting,"a background touch does not open any card")
+	for face: Array in [["Normal",true],["Disabled",false]]:
+		var label: Dictionary=window._locate(window._scene,window._out,"Nd_ButtonSet/Btn_Open/"+str(face[0]))
+		check(label.get("ok",false) and label.player.source_nodes[label.offset].visible==face[1],"모두 열기 shows its lit label: "+str(face[0]))
 	await _tap_button(window._scene,window._out,"Nd_ButtonSet/Btn_Open")
 	for i: int in range(WINDOW.PER_PAGE+2): await process_frame
 	check(window._page_revealed(),"the original Open All button opens the ten results")

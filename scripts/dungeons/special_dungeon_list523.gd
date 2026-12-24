@@ -11,6 +11,9 @@ const DEF = preload("res://scripts/resources/current523_definition_rows.gd")
 ## 404: 서커스 광장 (Land 49334). Twelve ended event quests name it, but a quest
 ## here is done once obtained and none leads there.
 const HIDDEN: Array[int] = [301, 314, 422, 324, 432, 423, 404]
+## SpecialDungeonType "ElfForestDefense": the six 듀펠게넌 잔당 토벌, one per win
+## of 요정 숲 방어전. They are entered from that window (elf_entry_cards.gd).
+const ELF_DEFENSE_TYPE: int = 12
 
 ## 화염의 웅덩이 (Land 47962) has monsters, a LandTeleport with its own price and
 ## level and a daily hour, but no SpecialDungeon row. The card's ID is its
@@ -26,7 +29,7 @@ static var _generation: int = -1
 ## The listed cards, from the original rows.
 static func shown(rows: Array) -> Array:
 	if rows.is_empty(): return rows
-	var out: Array = rows.filter(func(entry: Dictionary) -> bool: return int(entry.row.ID) not in HIDDEN)
+	var out: Array = rows.filter(func(entry: Dictionary) -> bool: return int(entry.row.ID) not in HIDDEN and int(entry.row.get("SpecialDungeonTypeID", 0)) != ELF_DEFENSE_TYPE)
 	var added: Dictionary = puddle()
 	if not added.is_empty(): out.append(added.duplicate(true))
 	return out
