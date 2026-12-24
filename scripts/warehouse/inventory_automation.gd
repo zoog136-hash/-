@@ -134,7 +134,7 @@ func set_target(mode: String, name: String, id: String, selected: bool, keep: in
 		var record: Dictionary = item_record(name)
 		var gear: bool = str(world._enhancement_kind_for_record(record)) != "" or HELD_TRADE.is_gear(world, name, id)
 		if gear != (id != "") or (gear and (not world.item_instances.has(id) or str(world.item_instances[id].get("name", "")) != name)):
-			return {"ok":false,"reason":"장비 고유 ID를 확인해주세요"}
+			return {"ok":false,"reason":"장비를 하나 선택해주세요"}
 		if mode == "sell":
 			var refusal: String = sale_refusal(name,id)
 			if not refusal.is_empty(): return {"ok":false,"reason":refusal}
@@ -142,7 +142,7 @@ func set_target(mode: String, name: String, id: String, selected: bool, keep: in
 			if not quote.get("ok", false): return quote
 		if state.get("source_only",false):
 			var resolved: Dictionary = source_rules.resolve(record,world.item_instances.get(id,{}) if id != "" else {})
-			if not source_rules.eligible(resolved,mode): return {"ok":false,"reason":"원본 자동 대상·ID·축복 상태를 확인해주세요"}
+			if not source_rules.eligible(resolved,mode): return {"ok":false,"reason":"자동으로 처리할 수 없는 아이템입니다"}
 			var total: int = 0
 			for rule: Dictionary in rules:
 				if not source_rules.resolve(item_record(str(rule.name))).is_empty(): total += 1
@@ -181,7 +181,7 @@ func set_source_only(enabled: bool) -> Dictionary:
 ## BuyList price is the only price. A saved "native_prices" value stays in the
 ## save untouched and is not read.
 func set_native_price(_id: String, _price: int) -> Dictionary:
-	return {"ok":false,"reason":"원본 매입 목록(BuyList) 가격만 사용합니다 · 자체 매입값은 쓰지 않습니다"}
+	return {"ok":false,"reason":"판매 가격은 바꿀 수 없습니다"}
 
 ## Units of a stack no physical receipt claims. A sale or deposit by name moves
 ## only the count: with a receipt behind it the owner refuses the save, and with it the
