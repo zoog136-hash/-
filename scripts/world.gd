@@ -32,6 +32,7 @@ var equipment523 = EQUIPMENT523_SERVICE.new()
 var alchemy_held_items = preload("res://scripts/equipment523/alchemy_held_use.gd").new()
 var source_ground_acquisitions = preload("res://scripts/loot/source523_ground_acquisition.gd").new()
 
+var player_debuffs = preload("res://scripts/ui/player_debuffs523.gd").new()
 var patch523_npc_spells = preload("res://scripts/monsters/patch523_npc_combat.gd").new()
 const MONSTERBOOK523_RUNTIME = preload("res://scripts/monsterbook/monsterbook523_runtime.gd")
 var monsterbook523_runtime = MONSTERBOOK523_RUNTIME.new()
@@ -135,6 +136,7 @@ const GROWTH96 = preload("res://scripts/progression/growth96_runtime.gd")
 var growth96 = GROWTH96.new()
 const HALF_ELIXIR = preload("res://scripts/growth/half_elixir_runtime.gd")
 var half_elixir = HALF_ELIXIR.new()
+const DOMINATION_QUEST = preload("res://scripts/domination/domination_stone_quest.gd")
 const DOMINATION_STONES = preload("res://scripts/domination/domination_stone_runtime.gd")
 var domination_stones = DOMINATION_STONES.new()
 const ROUTINE523 = preload("res://scripts/routine523/routine523_runtime.gd")
@@ -325,6 +327,8 @@ const PATCH523_EQUIPMENT = preload("res://scripts/crafting/patch523_rules.gd")
 var patch523_equipment = PATCH523_EQUIPMENT.new()
 const PATCH523_ITEM_USE = preload("res://scripts/crafting/patch523_item_use.gd")
 const POLYMORPH_WEAPON_LIMIT = preload("res://scripts/cards/polymorph_weapon_limit523.gd")
+## The equipped form's original attack-range cap (MaxAttackRange).
+var transform_range_limit := preload("res://scripts/cards/transform_range_limit523.gd").new(self)
 const PATCH523_SEAL_ACTIONS = preload("res://scripts/crafting/patch523_seal_actions.gd")
 var patch523_material_choices: Dictionary = {}
 const PATCH523_QUEST_MATERIALS=preload("res://scripts/crafting/quest_material_inputs.gd")
@@ -1094,8 +1098,11 @@ func _process_frame(delta: float) -> void:
 	var step: int = FRAME_HITCH.now()
 	EQUIPMENT523_INVOKE_DEBUFF.tick(self,delta)
 	equipment523.tick(self,delta)
-	if death_recovery.blocked(): return
+	if death_recovery.blocked():
+		player_debuffs.frame(self,delta)
+		return
 	patch523_npc_spells.tick(delta)
+	player_debuffs.frame(self,delta)
 	_update_source_optimization()
 	# No auto-save, auto-hunt or keyboard commands until the new class is
 	# chosen. Otherwise a default-class save can silently bypass creation.
@@ -1284,6 +1291,7 @@ func _process_second(delta: float) -> void:
 	dungeon_play.tick(delta)
 	var dungeon_split: int = FRAME_HITCH.detail_next("dungeon.play", hitch_5)
 	content523.tick(delta)
+	DOMINATION_QUEST.tick(domination_stones,delta)
 	escaros_artifact_move.tick()
 	FRAME_HITCH.detail("dungeon.content523", dungeon_split)
 	FRAME_HITCH.add("dungeon", hitch_5)
@@ -1631,6 +1639,47 @@ func _kept_worn_sums() -> Dictionary:
 	if not _worn_held.has("worn_sums"): _worn_held["worn_sums"] = _current_worn_sums()
 	return _worn_held["worn_sums"]
 
+## Lists made from the worn items (the invokes a hit rolls), kept with the sums
+## above: a hit walked every slot again for each kind it asks for. The sums'
+## store ends with any worn row. What only these lists read, and what may
+## change in the middle of a hit, is compared here on every read. {} = nothing
+## may be kept: the caller walks the items as before.
+func worn_lists() -> Dictionary:
+	var kept: Dictionary = _kept_worn_sums()
+	if not is_same(kept, _worn_sums) or _worn_sums_rows.is_empty(): return {}
+	var rolled: Variant = item_invoke523.state.get("rolled", {}) if item_invoke523 != null else {}
+	var lists: Dictionary = kept.get("worn_lists", {})
+	if not lists.is_empty() and lists.changes == _equipment_changes and _same_worn_list_inputs(lists.inputs, rolled): return lists
+	var inputs: Array = []
+	for slot: String in EQUIPMENT_SLOT_ORDER:
+		var worn: Variant = equipped_items.get(slot)
+		var uid: String = str(worn.get("instance_id", "")) if worn is Dictionary else ""
+		if uid.is_empty():
+			inputs.append([worn])
+			continue
+		var physical: Variant = item_instances.get(uid)
+		if not physical is Dictionary: return {}
+		var record: Variant = physical.get("record")
+		if rolled.has(uid) or not record is Dictionary or not (record as Dictionary).is_read_only(): return {}
+		inputs.append([worn, uid, physical, record, _worn_list_fields(physical)])
+	lists = {"changes":_equipment_changes, "inputs":inputs}
+	kept["worn_lists"] = lists
+	return lists
+
+static func _worn_list_fields(physical: Dictionary) -> Array:
+	return [physical.get("level"), physical.get("name"), physical.get("sourceId"), physical.get("bless_state"), physical.get("blessed"), physical.get("source_bless_code")]
+
+func _same_worn_list_inputs(inputs: Array, rolled: Dictionary) -> bool:
+	var any_rolled: bool = not rolled.is_empty()
+	for index: int in inputs.size():
+		var row: Array = inputs[index]
+		if not is_same(equipped_items.get(EQUIPMENT_SLOT_ORDER[index]), row[0]): return false
+		if row.size() == 1: continue
+		if any_rolled and rolled.has(row[1]): return false
+		var physical: Variant = item_instances.get(row[1])
+		if not is_same(physical, row[2]) or not is_same(physical.get("record"), row[3]) or _worn_list_fields(physical) != row[4]: return false
+	return true
+
 func _current_worn_sums() -> Dictionary:
 	var rows: Array = []
 	for slot: String in EQUIPMENT_SLOT_ORDER:
@@ -1894,6 +1943,7 @@ func _invalidate_equipment_static() -> void:
 	combinations.invalidate()
 	card_collections.invalidate()
 	equipment_buff523.invalidate()
+	transform_range_limit.invalidate()
 	equipment_effects_dirty=true
 	equipment_records_dirty=true
 
@@ -5059,6 +5109,7 @@ func _on_monster_died_timed(monster: TwilightMonster) -> void:
 	quest_service.record_kill(monster.monster_name, monster.is_boss)
 	phase = FRAME_HITCH.detail_next("kill.rec_quests", phase)
 	titles.record_last_hit(monster.source_m_npc_id,"%s:%d"%[str(monster.get_instance_id()),monster.life_id],int(monster.get_meta("title523_direct_life",-1))==monster.life_id,monster.source_m_original)
+	DOMINATION_QUEST.record_kill(domination_stones,monster.source_m_npc_id,int(monster.get_meta("title523_direct_life",-1))==monster.life_id)
 	phase = FRAME_HITCH.detail_next("kill.records", phase)
 	if hud.has_method("refresh_quests"):
 		hud.call("refresh_quests")
@@ -5723,29 +5774,24 @@ func _monster_chance_for_accuracy(attacker: TwilightMonster, normalized_type: St
 		)*halphas_star.combat.hit_factor(attacker)
 	return minf(chance * monster_hit_multiplier(attacker), MONSTER_HIT_CHANCE_CAP)
 
-## 사용자 지시 2026-12-07 "몬스터들 명중이 너무 낮아 3배정도 올려 보스는5배":
-## the resolved hit chance is scaled (normal ×3, boss or field boss ×5) and
-## capped, so the player's AC/DG/ER/MR still matter below the cap.
-const MONSTER_HIT_MULTIPLIER: float = 3.0
-const BOSS_HIT_MULTIPLIER: float = 5.0
+## 사용자 지시 2026-12-24 "몬스터 공격력 원본대로해": the former multipliers on
+## monsters (hit chance x3, boss x5, 2026-12-07; damage x2, 2026-12-08) are gone.
+## They stay only where the game balances the foe itself: AI users (hit x3), the
+## clan raid boss, the siege guard and a boss's summoned helpers (local_power).
+const LOCAL_HIT_MULTIPLIER: float = 3.0
+const LOCAL_BOSS_HIT_MULTIPLIER: float = 5.0
 const MONSTER_HIT_CHANCE_CAP: float = 0.95
-
-## 사용자 지시 2026-12-08 "몬스터들 대미지 2배로 올려": a monster's raw hit
-## (melee, ranged, its spells; normal and boss) is doubled before the player's
-## reductions, so AC/reduction/resistance still apply. AI users (PvP
-## combatants) keep their own PvP numbers.
-const MONSTER_DAMAGE_MULTIPLIER: float = 2.0
-## Fixtures that check exact reduction arithmetic on a fixed raw hit pin this
-## to 1.0; the game always uses MONSTER_DAMAGE_MULTIPLIER.
-var monster_damage_scale: float = MONSTER_DAMAGE_MULTIPLIER
+const LOCAL_DAMAGE_MULTIPLIER: float = 2.0
+## Fixtures that check exact reduction arithmetic pin this to 1.0.
+var monster_damage_scale: float = LOCAL_DAMAGE_MULTIPLIER
 
 func monster_damage_multiplier(attacker: TwilightMonster) -> float:
-	if attacker == null or bool(attacker.get_meta("is_player_combatant", false)): return 1.0
+	if attacker == null or not attacker.local_power or bool(attacker.get_meta("is_player_combatant", false)): return 1.0
 	return monster_damage_scale
 
 func monster_hit_multiplier(attacker: TwilightMonster) -> float:
-	if attacker == null: return 1.0
-	return BOSS_HIT_MULTIPLIER if attacker.shows_boss_marker() else MONSTER_HIT_MULTIPLIER
+	if attacker == null or not (attacker.local_power or bool(attacker.get_meta("is_player_combatant", false))): return 1.0
+	return LOCAL_BOSS_HIT_MULTIPLIER if attacker.shows_boss_marker() else LOCAL_HIT_MULTIPLIER
 
 func _roll_monster_hit(attacker: TwilightMonster, attack_type: String = "melee", chance: Variant = null) -> bool:
 	return rng.randf() < (_monster_hit_chance(attacker, attack_type) if chance == null else float(chance))
@@ -5854,11 +5900,18 @@ func _resolve_player_hit(attacker: TwilightMonster, damage_value: int, attack_ty
 		return false
 	if field_map != null and field_map.is_safe(player.global_position):
 		return false
+	# 동빙, 석화: the one frozen by a monster's spell takes no damage meanwhile.
+	if patch523_npc_spells.blocks("Invulnerable"): return false
 	damage_value = patch523_npc_spells.extensions.outgoing(attacker,damage_value,attack_type)
 	var normalized_type: String = attack_type
 	if normalized_type != "ranged" and normalized_type != "magic":
 		normalized_type = "melee"
 	damage_value = EQUIPMENT523_INVOKE_DEBUFF.outgoing(attacker,damage_value,normalized_type)
+	# 공포 and the like: Attacked<Kind>DamageScale of a monster's debuff.
+	if not patch523_npc_spells.player_buffs.is_empty():
+		var weakened: float = patch523_npc_spells.modifier({"melee":"AttackedMeleeDamageScale","ranged":"AttackedRangeDamageScale","magic":"AttackedMagicDamageScale"}[normalized_type])
+		if attacker.attack_element == "dark": weakened += patch523_npc_spells.modifier("AttackedDarkDamageScale")
+		if weakened != 0.0: damage_value = maxi(0,int(round(float(damage_value)*(1.0+weakened/1000000.0))))
 	# A typed source physical spell affects only the guard selector. Keep the
 	# established hit, damage, resistance and critical channel unchanged.
 	var source_spell: bool = by_spell or attacker.symbol_hit_context.has("boss_kind")
@@ -9986,6 +10039,30 @@ func _try_publish_speed_buff_hud(debited: bool) -> bool:
 	FRAME_HITCH.detail("item.buff_hud",started)
 	return true
 
+## The shown stats a monster's debuff moves (player_debuffs523.gd SHOWN), read
+## live, without the rest of the sheet, the bag or the quickslots. False when
+## nothing shown moved, or when a pending full publish brings them anyway.
+func publish_debuff_stats(keys: Array[String]) -> bool:
+	var state: Dictionary = hud.character_state
+	if stat_hud_refresh_pending or not state.has("ac") or not hud.has_method("publish_speed_buff_state"): return false
+	var started: int = FRAME_HITCH.now()
+	var readers: Dictionary = {"melee_damage":_melee_damage_stat, "melee_accuracy":_melee_accuracy_stat, "ranged_damage":_ranged_damage_stat, "ranged_accuracy":_ranged_accuracy_stat,
+		"magic_accuracy":_magic_accuracy_stat, "ac":_effective_ac, "er":_effective_er, "mr":_effective_mr, "damage_reduction":_damage_reduction_stat,
+		"attack_speed_bonus":_effective_attack_speed_bonus_percent, "attack_interval":_normal_attack_interval,
+		"move_speed_bonus":func() -> float: return (_effective_move_speed_multiplier()-1.0)*100.0}
+	var updates: Dictionary = {}
+	_stat_memo_begin()
+	for key: String in keys:
+		var value: Variant = readers[key].call()
+		if state.get(key) != value: updates[key] = value
+	_stat_memo_end()
+	if updates.is_empty(): return false
+	updates.merge({"hp":hp, "mp":mp})
+	state.merge(updates, true)
+	hud.publish_speed_buff_state(_combined_active_buffs(), updates)
+	FRAME_HITCH.detail("hud.debuff_stats", started)
+	return true
+
 ## A timed effect or its expiry changes combat stats and may debit a proven
 ## stack. Keep the bag and derived stats current without refolding ownership.
 func _publish_timed_buff_hud() -> void:
@@ -10856,7 +10933,7 @@ func _save_game(quiet: bool, collection_override: Dictionary = {}, movement_over
 		# The staged dungeon candidate already captured actors' HP/MP; it is
 		# still detached by staged_overrides below. Do not rebuild the live copy.
 		"source_dungeon_play":{} if collection_override.has("source_dungeon_play") else SAVE_SNAPSHOT.capture(owned_save_fields,"source_dungeon_play",dungeon_play.snapshot()),
-		"source_dungeon523": source_dungeon_runs.state.duplicate(true),
+		"source_dungeon523": SAVE_SNAPSHOT.capture(owned_save_fields,"source_dungeon523",source_dungeon_runs.state.duplicate(true)),
 		"map_id": active_map_id,
 		"map_layout_revision": int(field_map.data.get("layout_revision", 0)) if field_map != null else 0,
 		"position": [player.global_position.x, player.global_position.y],
@@ -10891,32 +10968,32 @@ func _save_game(quiet: bool, collection_override: Dictionary = {}, movement_over
 		"protection523": {} if staged_protection else SAVE_SNAPSHOT.capture(owned_save_fields,"protection523",protection_snapshot),
 		"equipment_collections": SAVE_SNAPSHOT.capture(owned_save_fields,"equipment_collections",equipment_collections.export_state()),
 		"totem_state": {} if collection_override.has("totem_state") else SAVE_SNAPSHOT.capture(owned_save_fields,"totem_state",totem_snapshot),
-		"growth": {} if collection_override.has("growth") else growth.state.duplicate(true),
-		"growth96": growth96.state.duplicate(true),
-		"half_elixir523": half_elixir.state.duplicate(true),
+		"growth": {} if collection_override.has("growth") else SAVE_SNAPSHOT.capture(owned_save_fields,"growth",growth.state.duplicate(true)),
+		"growth96": SAVE_SNAPSHOT.capture(owned_save_fields,"growth96",growth96.state.duplicate(true)),
+		"half_elixir523": SAVE_SNAPSHOT.capture(owned_save_fields,"half_elixir523",half_elixir.state.duplicate(true)),
 		DOMINATION_STONES.SAVE_KEY: domination_stones.export_state(),
 		ROUTINE523.SAVE_KEY: routines.export_state(),
 		EMBLEM523.SAVE_KEY: emblem523.export_state(),
-		CLAN523.SAVE_KEY: clan523.export_state(),
-		AI_USER_STATE.SAVE_KEY: ai_users.export_state(),
-		CONTENT523.SAVE_KEY: content523.export_state(),
+		CLAN523.SAVE_KEY: SAVE_SNAPSHOT.capture(owned_save_fields,CLAN523.SAVE_KEY,clan523.export_state()),
+		AI_USER_STATE.SAVE_KEY: SAVE_SNAPSHOT.capture(owned_save_fields,AI_USER_STATE.SAVE_KEY,ai_users.export_state()),
+		CONTENT523.SAVE_KEY: SAVE_SNAPSHOT.capture(owned_save_fields,CONTENT523.SAVE_KEY,content523.export_state()),
 		CARD_SWAP523.SAVE_KEY: card_swap523.export_state(),
-		ITEM_LIFE523.SAVE_KEY: item_life523.export_state(),
-		ITEM_BOOK523.SAVE_KEY: item_book523.export_state(),
-		ITEM_INVOKE523.SAVE_KEY: item_invoke523.export_state(),
-		DUNGEON_EXTRAS523.SAVE_KEY: dungeon_extras523.export_state(),
+		ITEM_LIFE523.SAVE_KEY: SAVE_SNAPSHOT.capture(owned_save_fields,ITEM_LIFE523.SAVE_KEY,item_life523.export_state()),
+		ITEM_BOOK523.SAVE_KEY: SAVE_SNAPSHOT.capture(owned_save_fields,ITEM_BOOK523.SAVE_KEY,item_book523.export_state()),
+		ITEM_INVOKE523.SAVE_KEY: SAVE_SNAPSHOT.capture(owned_save_fields,ITEM_INVOKE523.SAVE_KEY,item_invoke523.export_state()),
+		DUNGEON_EXTRAS523.SAVE_KEY: SAVE_SNAPSHOT.capture(owned_save_fields,DUNGEON_EXTRAS523.SAVE_KEY,dungeon_extras523.export_state()),
 		SKILL_CARD523.SAVE_KEY: skill_cards523.export_state(),
 		"ground_drops": SAVE_SNAPSHOT.capture(owned_save_fields,"ground_drops",_ground_drops_snapshot()),
-		"warehouse": SAVE_SNAPSHOT.capture(owned_save_fields,"warehouse",warehouse.snapshot()),
-		"inventory_automation": inventory_automation.state.duplicate(true),
+		"warehouse": SAVE_SNAPSHOT.capture(owned_save_fields,"warehouse",warehouse.save_snapshot() if warehouse.has_method("save_snapshot") else warehouse.snapshot()),
+		"inventory_automation": SAVE_SNAPSHOT.capture(owned_save_fields,"inventory_automation",inventory_automation.state.duplicate(true)),
 		"crafting_log": crafting_log,
 		"patch523_crafting_usage":patch523_crafting_usage,
 		"monster_world": legacy_population.export_state(),
 		"original_monster_world": _original_monsters_state(),
 		"original_position": SOURCE_TRAVEL.snapshot(self),
-		"character_source_cursor":character_source_cursor.duplicate(true),
-		OLD_MAP_RELOCATION523.KEY:old_map_relocation523.duplicate(true),
-		TUTORIAL523.KEY:tutorial523.duplicate(true),
+		"character_source_cursor": SAVE_SNAPSHOT.capture(owned_save_fields,"character_source_cursor",character_source_cursor.duplicate(true)),
+		OLD_MAP_RELOCATION523.KEY: SAVE_SNAPSHOT.capture(owned_save_fields,OLD_MAP_RELOCATION523.KEY,old_map_relocation523.duplicate(true)),
+		TUTORIAL523.KEY: SAVE_SNAPSHOT.capture(owned_save_fields,TUTORIAL523.KEY,tutorial523.duplicate(true)),
 		"class_index": class_index,
 		"job_class": job_class,
 		"source_visual_context": {"snapshot":"base508","gender_id":source_gender_id,"active_card_options":source_card_visual_options.duplicate(true)},
@@ -10927,7 +11004,7 @@ func _save_game(quiet: bool, collection_override: Dictionary = {}, movement_over
 		"skill_cooldowns": skill_cooldowns,
 		"skill_global_cooldown": skill_global_cooldown,
 		"spell_group_conversion": spell_group_conversion.export_state(),
-		"original_skill_state": original_skills.catalog.export_state() if original_skills != null else {},
+		"original_skill_state": SAVE_SNAPSHOT.capture(owned_save_fields,"original_skill_state",original_skills.catalog.export_state()) if original_skills != null else {},
 		"original_combat_state": original_skills.export_state() if original_skills != null else {},
 		"active_item_buffs": active_item_buffs,
 		"item_use_cooldowns": item_use_cooldowns,
@@ -10938,12 +11015,12 @@ func _save_game(quiet: bool, collection_override: Dictionary = {}, movement_over
 		"ainhasad_state": ain_service.export_state(),
 		"equipped_catalog": equipped_catalog,
 		"combination523":combinations.export_state(),
-		"card_draw_fusion": card_draw_fusion.export_state(),
+		"card_draw_fusion": SAVE_SNAPSHOT.capture(owned_save_fields,"card_draw_fusion",card_draw_fusion.export_state()),
 		"card_collection_policy":card_collections.export_policy(),
 		"card_option_awakening": option_awakening.export_state(),
 		"card_skill_awakening": skill_awakening.export_state(),
 		"halphas_star_enchant": halphas_star.export_state(),
-		"title523": titles.state.duplicate(true),
+		"title523": SAVE_SNAPSHOT.capture(owned_save_fields,"title523",titles.state.duplicate(true)),
 		EQUIPMENT_SETS.SAVE_KEY: EQUIPMENT_SETS.copy(equipment_sets_preserved_raw if equipment_sets_preserved_raw != null else equipment_sets),
 
 		"equipment523_set_effects": equipment523.export_state(self),
@@ -11032,7 +11109,7 @@ func _save_game(quiet: bool, collection_override: Dictionary = {}, movement_over
 	if warehouse != null: SAVE_TRIM.lock_records(warehouse.get("instances"))
 	if staged_instances: SAVE_TRIM.share_unchanged(collection_override.item_instances, item_instances)
 	trim_started = FRAME_HITCH.detail_next("save.trim_lock", trim_started)
-	data = SAVE_TRIM.for_file(data, owned_save_fields, not staged_instances)
+	data = SAVE_TRIM.for_file(data, owned_save_fields, not staged_instances, true)
 	trim_started = FRAME_HITCH.detail_next("save.trim_file", trim_started)
 	if staged_instances:
 		data.item_instances = SAVE_SNAPSHOT.capture(owned_save_fields, "item_instances", SAVE_SNAPSHOT.copy_sharing_locked(data.item_instances))
@@ -15251,12 +15328,25 @@ func _equipped_weapon_record() -> Dictionary:
 	if frame == _weapon_memo_frame and is_same(value, _weapon_memo_source) and _weapon_memo_size == fingerprint:
 		if _worn_hold_depth > 0: _worn_held["weapon_record"] = [value, _weapon_memo]
 		return _weapon_memo
-	_weapon_memo = _source_catalog_record("아이템", value as Dictionary)
+	_weapon_memo = _held_weapon_record(value as Dictionary)
+	if _weapon_memo.is_empty(): _weapon_memo = _source_catalog_record("아이템", value as Dictionary)
 	_weapon_memo_frame = frame
 	_weapon_memo_source = value
 	_weapon_memo_size = fingerprint
 	if _worn_hold_depth > 0: _worn_held["weapon_record"] = [value, _weapon_memo]
 	return _weapon_memo
+
+## Inside a hit or a stat scope the worn weapon is checked like every worn slot,
+## and its kept row holds this very record: {} when no such row is current.
+func _held_weapon_record(worn: Dictionary) -> Dictionary:
+	if equipment_records_dirty or (_worn_hold_depth == 0 and _stat_memo_depth == 0): return {}
+	_equipment_record_for_stats("weapon", worn)
+	var checked: Variant = _worn_checked_rows.get("weapon")
+	if not (checked is Array and is_same(checked[0], worn) and is_same(checked[1], _worn_stat_rows.get("weapon"))): return {}
+	var row: Dictionary = checked[1]
+	if equipment_records_dirty or row.worn != worn or row.rank != int(item_instances.get(row.uid, {}).get("level", 0)): return {}
+	return row.value
+
 ## Content hash of the worn weapon entry the memo was built from.
 var _weapon_memo_size: int = 0
 
@@ -15360,10 +15450,18 @@ func _current_attack_range_cells() -> int:
 	if original_skills != null and job_class == "다크엘프":
 		changed = maxi(1, int(original_skills.stat("weaponRange%d" % original_skills.catalog.source_weapon_type_id())))
 	var native: Dictionary = preload("res://scripts/loot/patch523_ammo.gd").weapon_type(weapon)
-	if not native.is_empty(): return maxi(changed,int(native.get("AttackRange",1))) + bonus
-	if weapon.has("attackRangeCells"):
-		return maxi(changed, int(weapon.get("attackRangeCells", 1))) + bonus
-	return maxi(changed, _weapon_range_cells_from_type(_current_weapon_type())) + bonus
+	var cells: int
+	if not native.is_empty(): cells = int(native.get("AttackRange",1))
+	elif weapon.has("attackRangeCells"): cells = int(weapon.get("attackRangeCells", 1))
+	else: cells = _weapon_range_cells_from_type(_current_weapon_type())
+	cells = maxi(changed, cells) + bonus
+	# The worn form's MaxAttackRange. AUTO, the attack button and every
+	# weapon-range check read this function, so they all walk that close.
+	# Shooting weapons are not capped: 추정(해석), see the preloaded file.
+	var limit: int = transform_range_limit.cap()
+	if limit <= 0 or cells <= limit or _attack_kind_for_weapon(weapon, native) == "ranged" \
+		or transform_range_limit.lifted(_weapon_type_id_of(weapon)): return cells
+	return limit
 
 func _weapon_cell_distance(target: TwilightMonster) -> int:
 	if target == null:
@@ -15711,6 +15809,7 @@ func _effective_move_speed_multiplier_uncached() -> float:
 	multiplier *= 1.0 + _active_item_buff_percent("move_speed") / 100.0
 	multiplier *= 1.0+dungeon_play.modifier("move_speed")/100.0
 	multiplier *= _inventory_encumbrance_multiplier()
+	multiplier *= maxf(0.0,1.0-patch523_npc_spells.modifier("MoveSpeedDecrease")/1000000.0)
 	return clampf(multiplier, 0.5, 2.5)
 
 func _effective_attack_speed_bonus_percent() -> float:
@@ -15729,7 +15828,7 @@ func _effective_attack_speed_multiplier() -> float:
 	return _stat_memo[memo_key]
 
 func _effective_attack_speed_multiplier_uncached() -> float:
-	return clampf(1.0 + _effective_attack_speed_bonus_percent() / 100.0, 0.5, 4.0)
+	return clampf(1.0 + (_effective_attack_speed_bonus_percent() + patch523_npc_spells.modifier("AttackSpeedBonus") / 10000.0) / 100.0, 0.5, 4.0)
 
 func _normal_attack_interval() -> float:
 	return clampf(0.72 / _effective_attack_speed_multiplier(), 0.12, 1.50)
@@ -15757,7 +15856,7 @@ func _stat_step_bonus(value: int, baseline: int, divisor: float) -> int:
 	return int(floor(float(delta) / divisor))
 
 func _melee_damage_stat() -> int:
-	return _effective_attack() + int(original_skills.stat("meleeDamage") if original_skills != null else 0) + _catalog_damage_adjustment("melee") + _catalog_stat_sum("pve_melee_damage") + _stat_step_bonus(_effective_attribute("STR") + _active_skill_buff_total("strFlat"), 10, 2.0) + _equipment_additional_damage("melee") + _active_item_buff_total("melee_damage") + int(consumable_service.call("permanent_damage_bonus", "melee_damage"))
+	return int(patch523_npc_spells.modifier("MeleeDamage")) + _effective_attack() + int(original_skills.stat("meleeDamage") if original_skills != null else 0) + _catalog_damage_adjustment("melee") + _catalog_stat_sum("pve_melee_damage") + _stat_step_bonus(_effective_attribute("STR") + _active_skill_buff_total("strFlat"), 10, 2.0) + _equipment_additional_damage("melee") + _active_item_buff_total("melee_damage") + int(consumable_service.call("permanent_damage_bonus", "melee_damage"))
 
 # Each accuracy read visits the same physical gear for attributes, enchant
 # and hit bonuses. End the scope before a roll, impact or another target.
@@ -15768,11 +15867,11 @@ func _melee_accuracy_stat() -> int:
 	return accuracy
 
 func _ranged_damage_stat() -> int:
-	return _effective_attack() + int(original_skills.stat("rangedDamage") if original_skills != null else 0) + _catalog_damage_adjustment("ranged") + _catalog_stat_sum("pve_ranged_damage") + _stat_step_bonus(_effective_attribute("DEX") + _active_skill_buff_total("dexFlat"), 10, 2.0) + _active_skill_buff_total("ranged_bonus") + _equipment_additional_damage("ranged") + _active_item_buff_total("ranged_damage") + int(consumable_service.call("permanent_damage_bonus", "ranged_damage"))
+	return int(patch523_npc_spells.modifier("RangeDamage")) + _effective_attack() + int(original_skills.stat("rangedDamage") if original_skills != null else 0) + _catalog_damage_adjustment("ranged") + _catalog_stat_sum("pve_ranged_damage") + _stat_step_bonus(_effective_attribute("DEX") + _active_skill_buff_total("dexFlat"), 10, 2.0) + _active_skill_buff_total("ranged_bonus") + _equipment_additional_damage("ranged") + _active_item_buff_total("ranged_damage") + int(consumable_service.call("permanent_damage_bonus", "ranged_damage"))
 
 func _ranged_accuracy_stat() -> int:
 	_stat_memo_begin()
-	var accuracy: int = int(original_skills.stat("rangedHit") if original_skills != null else 0) + level + _effective_attribute("DEX") + _active_skill_buff_total("dexFlat") + 5 + _enhancement_weapon_stat("accuracy") + _enhancement_stat_for_slots(EQUIPMENT_SLOT_ORDER, "ranged_accuracy") + _equipment_accuracy_bonus("ranged") + _catalog_accuracy_bonus("ranged") + _active_skill_buff_total("ranged_accuracy") + _active_item_buff_total("ranged_accuracy")
+	var accuracy: int = int(patch523_npc_spells.modifier("RangeHit")) + int(original_skills.stat("rangedHit") if original_skills != null else 0) + level + _effective_attribute("DEX") + _active_skill_buff_total("dexFlat") + 5 + _enhancement_weapon_stat("accuracy") + _enhancement_stat_for_slots(EQUIPMENT_SLOT_ORDER, "ranged_accuracy") + _equipment_accuracy_bonus("ranged") + _catalog_accuracy_bonus("ranged") + _active_skill_buff_total("ranged_accuracy") + _active_item_buff_total("ranged_accuracy")
 	_stat_memo_end()
 	return accuracy
 
@@ -15781,7 +15880,7 @@ func _magic_damage_stat() -> int:
 
 func _magic_accuracy_stat() -> int:
 	_stat_memo_begin()
-	var accuracy: int = (0 if TOTEMS_REMOVED523 else _totem_bonus("MagicHit")) + int(original_skills.stat("magicHit") if original_skills != null else 0) + level + _effective_attribute("INT") + _active_skill_buff_total("intFlat") + _enhancement_stat_for_slots(EQUIPMENT_SLOT_ORDER, "magic_accuracy") + _equipment_accuracy_bonus("magic") + _catalog_accuracy_bonus("magic") + _active_item_buff_total("magic_accuracy")
+	var accuracy: int = int(patch523_npc_spells.modifier("MagicHit")) + (0 if TOTEMS_REMOVED523 else _totem_bonus("MagicHit")) + int(original_skills.stat("magicHit") if original_skills != null else 0) + level + _effective_attribute("INT") + _active_skill_buff_total("intFlat") + _enhancement_stat_for_slots(EQUIPMENT_SLOT_ORDER, "magic_accuracy") + _equipment_accuracy_bonus("magic") + _catalog_accuracy_bonus("magic") + _active_item_buff_total("magic_accuracy")
 	_stat_memo_end()
 	return accuracy
 
@@ -16111,7 +16210,7 @@ func _effective_ac() -> int:
 func _effective_ac_uncached() -> int:
 	var dex_ac_bonus: int = _stat_step_bonus(_effective_attribute("DEX"), 10, 3.0)
 	var skill_ac: int = int(original_skills.stat("referenceArmor")) if original_skills != null else 0
-	return -(_effective_defense() + dex_ac_bonus) + skill_ac + int(equipment_collections.bonus("ac:flat") + growth.bonus("ac:flat") + card_collections.bonus("ac:flat")) - int(patch523_npc_spells.modifier("ArmorClassBonus")) + int(titles.bonus("ArmorClass")) - _totem_bonus("ArmorClass")
+	return -(_effective_defense() + dex_ac_bonus) + skill_ac + int(equipment_collections.bonus("ac:flat") + growth.bonus("ac:flat") + card_collections.bonus("ac:flat")) - int(patch523_npc_spells.modifier("ArmorClassBonus") + patch523_npc_spells.modifier("ArmorClass")) + int(titles.bonus("ArmorClass")) - _totem_bonus("ArmorClass")
 
 func _record_dg(record: Dictionary) -> int:
 	if record.has("dg"):
@@ -16142,7 +16241,7 @@ func _effective_er() -> int:
 	for record: Dictionary in _all_equipped_records():
 		total += _record_er(record)
 	# TWILIGHT 근사: clan RangeEvasion (and any other held "ranged_evasion" buff) adds to ER.
-	return maxi(0, total + int(original_skills.stat("er") if original_skills != null else 0) + _active_item_buff_total("ranged_evasion"))
+	return maxi(0, total + int(original_skills.stat("er") if original_skills != null else 0) + _active_item_buff_total("ranged_evasion") + int(patch523_npc_spells.modifier("RangeEvasion")))
 
 func _record_mr(record: Dictionary) -> int:
 	if record.has("mr"):
@@ -16169,6 +16268,7 @@ func _effective_mr_uncached() -> int:
 	total += _enhancement_stat_for_slots(EQUIPMENT_SLOT_ORDER, "mr")
 	total += _equipped_bless_bonus("mr")
 	total += int(titles.bonus("MagicResist"))
+	total += int(patch523_npc_spells.modifier("MagicResist"))
 	return maxi(0, total + int(original_skills.stat("mr") if original_skills != null else 0))
 
 func _record_damage_reduction(record: Dictionary) -> int:
@@ -16211,6 +16311,7 @@ func _damage_reduction_stat_uncached() -> int:
 	total += _active_item_buff_total("damage_reduction")
 	total += _enhancement_stat_for_slots(EQUIPMENT_SLOT_ORDER, "reduction")
 	total += _protection_title_reduction()
+	total += int(patch523_npc_spells.modifier("DamageReduction"))
 	return maxi(0, total + (0 if TOTEMS_REMOVED523 else totem_combat.barrier_flat()))
 
 ## Original PvP-only numbers (user decision 2026-12-07, reverting the 2026-11-13
@@ -16469,7 +16570,7 @@ func _update_field_triggers() -> void:
 	var region: Dictionary = field_map.region_at(player.global_position)
 	if str(region["id"]) != region_id:
 		region_id = str(region["id"])
-		hud.set_map_name(str(region["name"]) + (" · 안전 지역" if str(region["type"])=="safe" else " · " + str(field_map.data.get("short_name", "아덴"))))
+		hud.set_map_name(str(region["name"]) + (" · 안전 지역" if str(region["type"])=="safe" else ""))
 	# Original 523 walk-in portals (Portal table) on a 523 Land field.
 	if current523_aden_source_active():
 		var walked: Dictionary = await _aden_play_controller().call("step_source_portal_loading")
@@ -17755,6 +17856,7 @@ func resolve_patch523_npc_hit(actor: TwilightMonster, raw: int, spell: Dictionar
 	# Keep one authoritative hit/crit/counter/resistance/death call. Suppress
 	# unrelated legacy status fields for this exact source spell only.
 	if not is_instance_valid(actor): return false
+	raw = patch523_npc_spells.attack_rows.boss_damage(actor,raw)
 	var life: int = actor.life_id
 	var before_hp: int = hp
 	var old: Dictionary = {}
@@ -17764,7 +17866,7 @@ func resolve_patch523_npc_hit(actor: TwilightMonster, raw: int, spell: Dictionar
 			old[property] = actor.get(property)
 			actor.set(property,0)
 	var old_element: String = actor.attack_element
-	var element: Dictionary = patch523_npc_spells.catalog.row("ElementalType",int(spell.get("ElementalTypeID",0)))
+	var element: Dictionary = {} if spell.is_empty() else patch523_npc_spells.catalog.row("ElementalType",int(spell.get("ElementalTypeID",0)))
 	var channels: Dictionary = {"None":"physical","Fire":"fire","Water":"water","Air":"wind","Earth":"earth","Light":"holy","Dark":"dark"}
 	if not spell.is_empty() and channels.has(element.get("Name","")): actor.attack_element = channels[element.Name]
 	var guard_kind: String = patch523_npc_spells.guard_attack_kind(spell,channel)

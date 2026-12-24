@@ -13,7 +13,11 @@ static var _cache: Dictionary={}
 ## nearest fixed-function blend instead until the copy is verified on devices.
 static var screen_copy_available: bool = not OS.has_feature("android")
 ## Pair -> fixed-function canvas blend used without a destination copy.
-const FIXED={"770:771":"blend_mix","1:771":"blend_premul_alpha","770:1":"blend_add","1:1":"blend_add","1:769":"blend_add","772:1":"blend_add","774:1":"blend_add","774:771":"blend_mul","774:772":"blend_mul","0:769":"blend_mul"}
+## DST_ALPHA (772) is 1 on the opaque screen (see PAIR_META below), so the 772
+## pairs equal the pair with 1 in its place: 1:772 and 772:769 add, 770:772 adds
+## by alpha, 772:771 is premultiplied. 1:770 (source + destination * source
+## alpha) is the premultiplied blend with 1 - source alpha written as alpha.
+const FIXED={"770:771":"blend_mix","1:771":"blend_premul_alpha","770:1":"blend_add","1:1":"blend_add","1:769":"blend_add","772:1":"blend_add","774:1":"blend_add","774:771":"blend_mul","774:772":"blend_mul","0:769":"blend_mul","1:772":"blend_add","770:772":"blend_add","772:769":"blend_add","772:771":"blend_premul_alpha","1:770":"blend_premul_alpha"}
 static func material(texture: Texture2D, pair: String, particle_vertex_color: bool=false) -> ShaderMaterial:
 	if pair not in PAIRS:return null
 	var pma: bool=bool(texture.get_meta("cocos_premultiplied",false)) and not particle_vertex_color
@@ -138,8 +142,9 @@ static func _twin_shader(shader: Shader) -> Shader:
 static func _fixed_code(pair: String) -> String:
 	var mode: String=str(FIXED.get(pair,"blend_mix"))
 	var output: String="source"
-	if pair in ["1:1","1:769","774:1"]: output="vec4(source.rgb, 1.0)"
+	if pair in ["1:1","1:769","774:1","1:772","772:769"]: output="vec4(source.rgb, 1.0)"
 	elif pair=="772:1": output="vec4(source.rgb, 1.0)"
+	elif pair=="1:770": output="vec4(source.rgb, 1.0-source.a)"
 	elif pair=="0:769": output="vec4(vec3(1.0)-source.rgb, 1.0)"
 	elif pair=="774:771": output="vec4(source.rgb+vec3(1.0-source.a), 1.0)"
 	return """shader_type canvas_item;

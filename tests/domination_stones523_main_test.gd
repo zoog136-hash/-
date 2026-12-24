@@ -9,6 +9,7 @@ const PROFILE=preload("res://tests/pack_profile.gd")
 const DEF=preload("res://scripts/resources/current523_definition_rows.gd")
 const SPAWNS=preload("res://scripts/maps/current523_source_spawns.gd")
 const FORMS=preload("res://scripts/monsters/npc_second_form523.gd")
+const QUEST=preload("res://scripts/domination/domination_stone_quest.gd")
 const SUMMIT: int=47223
 ## Monday 2026-12-28 13:00 and 11:00 KST.
 const OPEN: int=1798430400
@@ -102,7 +103,90 @@ func play() -> void:
 		await beat(slot)
 		var state: Dictionary=world.field_population.boss_director.state_for(str(world.field_map.data.map_id),region)
 		check(str(state.phase)=="cooldown" and float(state.ready_at)-Time.get_unix_time_from_system()>86000.0,"%s: a day until the next stone"%boss_name(npc))
+	weekly_quest()
 	world.queue_free()
 	await frames(2)
+
+## The weekly 지배석 퀘스트 of this floor: minutes alive on its Land, last hits
+## on its monsters, the original reward once, and a save from before it counted.
+func weekly_quest() -> void:
+	var stones: RefCounted=world.domination_stones
+	var by_type: Dictionary={}
+	var floor_id: int=0
+	for floor: Dictionary in stones.board():
+		if str(stones.contract().towers[int(floor.tower)].name)!="지배의 탑":continue
+		floor_id=int(floor.floor_id)
+		for slot: Dictionary in floor.slots:by_type[int(slot.quest.goals[0].goal_type_id)]=slot
+	if not check(by_type.size()==3,"three quests of three goal types: %s"%[by_type.keys()]):return
+	check(not QUEST.claim(stones).get("ok",true),"nothing to claim before a quest is taken")
+	check(stones.accept(floor_id,int(by_type[863].slot)).get("ok",false),"the stay quest is taken")
+	check(int(QUEST.goal(stones).class_id)==SUMMIT and QUEST.land(world)==SUMMIT,"its Land is this map")
+	for _second: int in 61:QUEST.tick(stones,1.0)
+	check(QUEST.progress(stones)==1 and int(stones.state.accepted.seconds)==1,"a minute here counts once: %s"%stones.state)
+	var hp: int=world.hp
+	world.hp=0
+	for _second: int in 61:QUEST.tick(stones,1.0)
+	world.hp=hp
+	check(QUEST.progress(stones)==1,"not while dead")
+	var old: Dictionary=stones.export_state()
+	for key: String in ["progress","seconds"]:old.accepted.erase(key)
+	var taken: Dictionary=old.accepted.duplicate()
+	stones.import_state(JSON.parse_string(JSON.stringify(old)))
+	check(stones.state.accepted==taken and QUEST.progress(stones)==0 and not QUEST.claimed(stones) and not stones.save_blocked,"an older save keeps its quest and starts at 0")
+	stones.state.accepted={}
+	stones.accept(floor_id,int(by_type[574].slot))
+	var member: int=QUEST.members(int(QUEST.goal(stones).class_id)).keys()[0]
+	QUEST.record_kill(stones,member,false)
+	QUEST.record_kill(stones,1,true)
+	check(QUEST.progress(stones)==0,"another's last hit and another monster do not count")
+	QUEST.record_kill(stones,member,true)
+	check(QUEST.progress(stones)==1 and not QUEST.claim(stones).get("ok",true),"an own last hit counts; no reward yet")
+	stones.state.accepted["progress"]=int(QUEST.goal(stones).amount)-1
+	# The last kill reads no stone table (a freeze in the hunt) and names the quest.
+	var held_contract: Dictionary=stones._contract
+	stones._contract={}
+	QUEST.record_kill(stones,member,true)
+	check(stones._contract.is_empty() and not QUEST.title(stones).is_empty(),"the finishing kill loads no stone table")
+	stones._contract=held_contract
+	check(QUEST.title(stones)==str(QUEST.accepted(stones).title),"the quest's own name")
+	QUEST.record_kill(stones,member,true)
+	check(QUEST.done(stones) and QUEST.progress(stones)==int(QUEST.goal(stones).amount),"the goal is met and stops there")
+	quest_tab_follows(stones,member)
+	var reward: Dictionary=QUEST.accepted(stones).rewards[0]
+	var item: String=str(world.source_item_record(int(reward.item_class_id)).name)
+	var held: int=int(world.inventory.get(item,0))
+	var claimed: Dictionary=QUEST.claim(stones)
+	check(claimed.get("ok",false) and int(world.inventory.get(item,0))==held+int(reward.amount),"the original reward: %s"%claimed)
+	check(not QUEST.claim(stones).get("ok",true) and int(world.inventory.get(item,0))==held+int(reward.amount),"only once")
+	# A clock set back keeps the week: its quest, count and taken reward.
+	var kept: String=JSON.stringify(stones.state)
+	stones.now_override=stones._now()-7*86400
+	stones.board()
+	check(JSON.stringify(stones.state)==kept and not QUEST.claim(stones).get("ok",true),"a clock set back gives no second reward")
+	stones.now_override=stones._now()+14*86400
+	stones.board()
+	check(stones.state.accepted.is_empty() and QUEST.progress(stones)==0,"the next week starts anew")
+	stones.now_override=-1
+
+## The open 퀘스트 tab shows the count and 보상 받기 of a goal met meanwhile.
+func quest_tab_follows(stones: RefCounted, member: int) -> void:
+	var ui: Variant=world.hud.original_main_ui_controller
+	if not check(is_instance_valid(ui) and ui.try_open_domination_window(world).get("ok",false),"the stone window opens"):return
+	var view: RefCounted=ui._domination_window
+	var goal: int=int(QUEST.goal(stones).amount)
+	stones.state.accepted["progress"]=goal-1
+	view._tab="quest"
+	view._floor=int(stones.state.accepted.floor_id)
+	view._tower=int(stones.contract().floors[view._floor].tower)
+	view._stage()
+	var button: Dictionary=view._locate(view._scene,view._last_out,"Btn_Reward/Normal")
+	check(button.get("ok",false) and not button.player.source_nodes[button.offset].visible,"보상 받기 is still off")
+	QUEST.record_kill(stones,member,true)
+	button=view._locate(view._scene,view._last_out,"Btn_Reward/Normal")
+	var shown: Array=view._quest_rows.map(func(row: Dictionary) -> String:
+		var label: Dictionary=view._locate(row.scene,row.out,"Panel/Nd_Normal/Label_Amount")
+		return "\n".join(label.player.source_nodes[label.offset].get_meta("source_text").source_lines))
+	check(button.player.source_nodes[button.offset].visible and shown.any(func(text: String) -> bool:return text.contains("%d/%d"%[goal,goal])),"it lights up with the last count: %s"%[shown])
+	ui.close_domination_window()
 
 func boss_name(npc: int) -> String: return str(DEF.row("NpcClass",int(FORMS.STONE_FORMS[npc])).Name)
