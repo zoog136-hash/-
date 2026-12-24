@@ -243,7 +243,7 @@ func _row_spec(entry: Dictionary) -> Dictionary:
 	spec["Common_Slim_ItemSlot/Btn"]={"activate":func() -> Dictionary:return _reward_pressed(_slot_reward(entry.row.rewards))}
 	match str(entry.member):
 		ROW_PROGRESS:
-			spec["Panel/Label_Progress"]={"role":"source_text","text":"진행 중" if row.status=="progress" else "보류"}
+			spec["Panel/Label_Progress"]={"role":"source_text","text":"진행 중" if row.status=="progress" else "진행 불가"}
 			spec["Panel/Button_Into"]={"visible":false}
 		ROW_REWARD:
 			spec["Panel/Button"]={"activate":func() -> Dictionary:return _claim(int(entry.row.id))}
