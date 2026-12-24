@@ -133,8 +133,11 @@ func exact(definitions:String)->void:
 	var auto_spec: Dictionary = w._quickslot_auto_item_spec(weight_name, weight_record)
 	ck(auto_spec.get("native_spec", {}).get("manual_only_auto_overlap_ms") == 5000, "weight scroll retains the original overlap value as metadata")
 	var still_active := {weight_name: {"source_item_class_id": MANUAL.WEIGHT, "remaining": 4.0}}
+	ck(AUTO.wanted(weight_name, weight_record, auto_spec, AUTO.DEFAULTS, w.hp, w.max_hp, w.mp, w.max_mp, w.job_class, still_active),
+		"weight scroll AUTO renews inside the original five-second overlap window (AutoBuffOverlapDuration)")
+	still_active[weight_name].remaining = 5.5
 	ck(not AUTO.wanted(weight_name, weight_record, auto_spec, AUTO.DEFAULTS, w.hp, w.max_hp, w.mp, w.max_mp, w.job_class, still_active),
-		"weight scroll AUTO waits for expiry even inside the five-second overlap window")
+		"and waits before it")
 	w._update_hud();h.refresh_inventory(w.inventory);h.toggle_inventory()
 	await process_frame
 	ck(h.original_inventory_is_open()==not OS.get_environment("TWILIGHT_SOURCE_UI").is_empty(),"actual selected inventory presentation")

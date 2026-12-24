@@ -15,7 +15,9 @@ var paperdoll: TextureRect
 var gear_icons: Dictionary = {}
 var gear_badges: Dictionary = {}
 var equipment_caption: Label
-const EXTRA_SLOTS = [["pants","하의"],["shoulder","견갑"],["earring1","귀걸이 I"],["earring2","귀걸이 II"],["seal1","인장 I"],["seal2","인장 II"],["gaiters","각반"],["bracelet","팔찌"],["badge","휘장"],["crystal","수정"],["catalyst","카탈리스트"],["rune","룬"],["rune2","룬 II"],["domination_stone","지배석"],["relic_item","유물"],["fishing_rod","낚싯대"]]
+## Third page, left and right column.
+const THIRD_PAGE_SLOTS = [["domination_stone","relic_item","ring3","bracelet2"],["fishing_rod","rune2","ring4","bracelet_bm"]]
+const EXTRA_SLOTS = [["pants","하의"],["shoulder","견갑"],["earring1","귀걸이 I"],["earring2","귀걸이 II"],["seal1","인장 I"],["seal2","인장 II"],["gaiters","각반"],["bracelet","팔찌"],["bracelet2","팔찌 II"],["bracelet_bm","유료 팔찌"],["ring3","반지 III"],["ring4","반지 IV"],["badge","휘장"],["crystal","수정"],["catalyst","카탈리스트"],["rune","룬"],["rune2","룬 II"],["domination_stone","지배석"],["relic_item","유물"],["fishing_rod","낚싯대"]]
 var equipment_page_index: int = 0
 var character_tabs: Control
 var empty_slot_art: Dictionary={}
@@ -88,7 +90,7 @@ func _build_equipment_page() -> Control:
 			equipment_page_index = page_index
 			_layout_equipment(),Vector2(28,24))
 		button.name = "EquipmentPage%d" % page_index
-		button.tooltip_text = ["기본 장비","추가 장비·장신구","원본 지배석 전용 부위 · TWILIGHT 장비창 배치"][page_index]
+		button.tooltip_text = ["기본 장비","추가 장비·장신구","지배석·추가 반지·팔찌 · TWILIGHT 장비창 배치"][page_index]
 		page_row.add_child(button)
 	equipment_stage = Control.new()
 	equipment_stage.name = "EquipmentPaperdoll"
@@ -221,11 +223,10 @@ func bind_item_art(hud: Node) -> void:
 		var texture: Texture2D=UI.item_icon(record,str(record.get("name","")),images)
 		if texture==null:continue
 		empty_slot_art[slot]=texture
-		for pair: Array in [["ring","ring1","ring2"],["earring","earring1","earring2"],["seal","seal1","seal2"]]:
+		for pair: Array in [["ring","ring1","ring2","ring3","ring4"],["earring","earring1","earring2"],["seal","seal1","seal2"],["bracelet","bracelet2","bracelet_bm"]]:
 			if slot==pair[0]:
-				empty_slot_art[pair[1]]=texture
-				empty_slot_art[pair[2]]=texture
-		if empty_slot_art.size()>=27:break
+				for worn_slot: String in pair.slice(1):empty_slot_art[worn_slot]=texture
+		if empty_slot_art.size()>=31:break
 
 func mount_window_header(window: Control) -> void:
 	window.mount_header_filters(character_tabs)
@@ -238,7 +239,7 @@ func _layout_equipment() -> void:
 	paperdoll.size=Vector2(maxf(0,extent.x-2*(edge+14)),maxf(0,extent.y-8))
 	for key: String in equipment_buttons:
 		var second: bool=EXTRA_SLOTS.any(func(spec: Array) -> bool:return spec[0]==key)
-		equipment_buttons[key].visible=(equipment_page_index==2 if key in ["domination_stone","relic_item","fishing_rod"] else second==(equipment_page_index==1) and equipment_page_index!=2)
+		equipment_buttons[key].visible=(equipment_page_index==2 if key in THIRD_PAGE_SLOTS[0]+THIRD_PAGE_SLOTS[1] else second==(equipment_page_index==1) and equipment_page_index!=2)
 	equipment_buttons["rune2"].visible = equipment_page_index == 2 and character_state.get(SLOT_EXPANDERS.RUNE_KEY, false)
 	var sides: Array=[
 		["helmet","weapon","body","necklace","boots","tshirt"],
@@ -246,7 +247,7 @@ func _layout_equipment() -> void:
 	] if equipment_page_index==0 else [
 		["shoulder","pants","gaiters","bracelet","badge","crystal"],
 		["earring1","earring2","seal1","seal2","catalyst","rune"]
-	] if equipment_page_index==1 else [["domination_stone","relic_item"],["fishing_rod","rune2"]]
+	] if equipment_page_index==1 else THIRD_PAGE_SLOTS
 	for side: int in range(2):
 		for index: int in range(sides[side].size()):
 			var key: String=sides[side][index]

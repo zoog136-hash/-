@@ -8,7 +8,7 @@ extends RefCounted
 ##  - An enchant's PVEPierceDamageReductionPercent ("PVE 대미지 증가", monsters
 ##    only) shares damage_amp_pct with PierceDamageReductionPercent.
 ##  - A buff's PVPPierceDamageReductionPercent ("PVP 대미지 증가": 전투의 뿔피리
-##    3%) is listed by the item projection and read here.
+##    3%, 그랑카인의 신탁서 2%) is listed by its item owner and read here.
 const SOURCE = preload("res://scripts/resources/current523_definition_rows.gd")
 const GROUPS = preload("res://scripts/crafting/defence_spell523.gd")
 const PERCENT_DENOMINATOR: float = 10000.0

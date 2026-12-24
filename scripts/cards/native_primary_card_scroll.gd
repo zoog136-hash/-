@@ -7,6 +7,8 @@ const USE = preload("res://scripts/loot/patch523_item_use.gd")
 const ITEMS := {421: ["변신", 1], 844: ["마법인형", 2], 245768: ["성물", 98]}
 const DURATION := 1800
 const EXPIRES := "source_primary_scroll_expires_utc"
+## sourceId of the card worn before the scroll, worn again when it ends.
+const PREVIOUS := "source_primary_scroll_previous"
 
 static var _generation := -1
 static var _specs: Dictionary = {}
@@ -97,6 +99,26 @@ static func stage_payment(world: Node, selection: Dictionary) -> Dictionary:
 	if int(bag[key]) == 1: bag.erase(key)
 	else: bag[key] = int(bag[key]) - 1
 	return {"ok": true, "overrides": {"inventory": bag}}
+
+
+## The card worn before the scroll, or {}: none was worn, or it can no longer be
+## worn (not owned any more, or away on an expedition).
+static func previous_card(world: Node, category: String, card: Dictionary) -> Dictionary:
+	var identity: String = str(card.get(PREVIOUS, ""))
+	if identity.is_empty(): return {}
+	for record: Dictionary in world.catalog_db.get(category, []):
+		if str(record.get("sourceId", "")) != identity: continue
+		var current: Dictionary = world.BASE508.canonical(record) if world.BASE508.native(record) else record
+		if current.is_empty() or world.expedition_local.reserved(world.CARD_DRAW_FUSION.card_id(current)): return {}
+		if current.get("source_snapshot", "") == "patch523" and not world._patch523_card_available(category, current): return {}
+		return current.duplicate(true)
+	return {}
+
+
+## What a scroll read now returns to: the worn card, or the one waiting behind
+## a scroll card that is still running.
+static func previous_identity(worn: Dictionary) -> String:
+	return str(worn.get(PREVIOUS, "")) if worn.has(EXPIRES) else str(worn.get("sourceId", ""))
 
 
 static func expired_categories(equipped: Dictionary, now: int) -> Array[String]:
