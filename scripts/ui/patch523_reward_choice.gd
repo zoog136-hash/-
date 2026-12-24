@@ -16,6 +16,7 @@ var committing: bool = false
 ## Owned current-523 physical stack: the native stack's read-only selection
 ## proposal (choices already filtered to the current class, ownership request).
 var pending: Dictionary = {}
+var _owned_name: String = ""
 var last_claim: Dictionary = {}
 var _by_group: Dictionary = {}
 
@@ -27,6 +28,7 @@ func configure(owner: Node, item: Dictionary) -> void:
 func configure_owned(owner: Node, item_name: String, proposal: Dictionary) -> void:
 	world = owner
 	pending = proposal.duplicate(true)
+	_owned_name = item_name
 	var named: Variant = owner.call("_find_catalog_item_record", item_name) if owner.has_method("_find_catalog_item_record") else {}
 	record = (named as Dictionary).duplicate(true) if named is Dictionary and not (named as Dictionary).is_empty() else {"name":item_name}
 	use_service = load("res://scripts/loot/patch523_item_use.gd")
@@ -229,6 +231,13 @@ func box_info() -> Dictionary:
 ## How many boxes the original window's quantity buttons may open at once.
 func maximum_openings() -> int:
 	return maxi(1,int(pending.get("quantity_offer",{}).get("maximum",1)))
+
+## How many of this box the player owns: also for a box that opens one at a
+## time (its own debit, period or several groups), which has no quantity offer.
+func owned_boxes() -> int:
+	if pending.has("quantity_offer"): return maxi(1,int(pending.quantity_offer.get("remaining",1)))
+	var key: String = _owned_name if not _owned_name.is_empty() else str(record.get("name",""))
+	return maxi(1,int(world.inventory.get(key,1))) if is_instance_valid(world) and world.get("inventory") is Dictionary else 1
 
 ## Claims the reward `entity_id` (the list's own claim); true when the box
 ## was used and this dialog closes. `count`: boxes the original window chose;

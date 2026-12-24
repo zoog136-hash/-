@@ -105,7 +105,7 @@ func _spec() -> Dictionary:
 	var hint: String=owner.selection_hint() if owner!=null and owner.has_method("selection_hint") else ""
 	spec[P+"Nd_Amount/Label_SubTitle"]={"role":"source_text","text":"아이템 수량 선택" if hint.is_empty() else hint}
 	var picked: bool=chosen>=0 and chosen<_rows.size()
-	spec[P+"Nd_Amount/Label_Num"]=GradeFx.name_spec(_grade_of(_rows[chosen]) if picked else {},reward_name(_rows[chosen]) if picked else "보유 수량 : %d" % _maximum())
+	spec[P+"Nd_Amount/Label_Num"]=GradeFx.name_spec(_grade_of(_rows[chosen]) if picked else {},reward_name(_rows[chosen]) if picked else "보유 수량 : %d" % _owned())
 	for fx: String in ["Fx_Popup_LeftUp","Fx_Popup_RightBottom"]:spec[P+fx]={"exclude":true}
 	var box: Dictionary=owner.box_info() if owner!=null and owner.has_method("box_info") else {}
 	# UIStaticTextData_Korean's final text of this title (UITextData 51911).
@@ -202,6 +202,11 @@ func _ready_to_claim() -> bool:
 func _maximum() -> int:
 	var owner: Object=dialog()
 	return owner.maximum_openings() if owner!=null and owner.has_method("maximum_openings") else 1
+
+## Boxes owned; a box opened one at a time may be owned in greater number.
+func _owned() -> int:
+	var owner: Object=dialog()
+	return owner.owned_boxes() if owner!=null and owner.has_method("owned_boxes") else _maximum()
 
 func _ok_text() -> String:
 	return "모두 확인 (%d)" % count
