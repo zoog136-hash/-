@@ -2,6 +2,8 @@ extends RefCounted
 ## 요정: 피닉스's two forms and the heat 오버 히트 leaves for 선 버스트. Values and
 ## row IDs: data/skills/elf_original523.json. Nothing here is saved.
 const ELF = preload("res://scripts/skills/elf_original523.gd")
+const CARD = preload("res://scripts/ui/original_ui/source_name_card.gd")
+const OVERHEAD = preload("res://scripts/ui/original_ui/source_overhead.gd")
 const PHOENIX := "lmref_55d14b18db11893e"
 const OVERHEAT := "lmref_5b10c791265516b1"
 const COLORS := [Color("#ffe14a"), Color("#ff9a2e"), Color("#ff4b32"), Color("#ff2020")] # OVERHEAD_NODE_OVERHEAT_YELLOW, ORANGE, RED, RED_ZIN
@@ -84,13 +86,12 @@ func _drop_heat(key: int) -> void:
 
 func _label(target: TwilightMonster) -> Label:
 	var label := Label.new()
-	label.add_theme_font_size_override("font_size", 13)
-	label.add_theme_constant_override("outline_size", 4)
-	label.add_theme_color_override("font_outline_color", Color.BLACK)
+	# Drawn like the target's own name, over the world.
+	CARD.style(label, target.name_label.get_theme_font("font"), COLORS[0])
+	OVERHEAD.lift(label)
 	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	label.size = Vector2(80, 18)
 	label.position = Vector2(-40, 6)
-	label.z_index = 20
 	target.add_child(label)
 	return label
 
