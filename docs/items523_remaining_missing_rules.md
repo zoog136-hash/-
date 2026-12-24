@@ -408,7 +408,7 @@ LuckyBag 8 · ScrollQuest 6 등), 지급 불가 178종. 혈맹은 온라인 전�
 
 | 묶음 | 수 | 표에 있는 것 / 없는 것 |
 | --- | ---: | --- |
-| 미스터리 카드 (ScrollBuffCardRetry, BuffDeckID + GradeID, "희귀 합성을 통해 영웅 … 실패 시 희귀 1종") | 107 | BuffCardRuleMergeView에 덱·등급별 `MysterySuccessProbability`(희귀 10000 등)와 SuccessGradeID는 있다. **결과 등급 안에서 어떤 카드가 나오는지의 카드별 가중치가 없다**(BuffCard에 확률 열 없음, GotChaEntityView는 상점 뽑기 상품용). 기존 몬스터 도감 미스터리 경로는 TWILIGHT 자체 확률 설정을 쓰므로 원본 규칙이 아님 |
+| 미스터리 카드 (ScrollBuffCardRetry, BuffDeckID + GradeID, "희귀 합성을 통해 영웅 … 실패 시 희귀 1종") | 107 | 연결됨(`scripts/cards/mystery_card523.gd`): 성공 확률은 BuffCardRuleMergeView `MysterySuccessProbability`(희귀·영웅 1%, 전설 2%), 결과는 합성으로 나오는 카드(IsMergeOut) 안에서 균등 추첨. 카드별 가중치는 원본에 없어 합성과 같은 균등 추첨은 추정이다. 실패 포인트는 원본에 언급이 없어 쌓지 않는다 |
 | 옵션 각성 티켓 (ScrollBuffCardAwakenRetry, BuffDeckID + GradeID) | 12 | "보유 중인 영웅 변신 1종을 선택해 옵션 각성 확정" — 확정 각성 결과(어떤 옵션 값)가 표에 없음 |
 | TJ 쿠폰 (PlayerValueReturn: 합성 115 + 각성 22) | 137 | 별도 소유자 `scripts/tj`(TJ 쿠폰 화면)가 합성 실패 이력·시즌·서버 조건으로 처리한다. 가방 사용 경로가 아니라 그 화면에서 쓰는 아이템이며, 원본(523) 물리 수량 개체와 TJ 화면의 연결은 이번 범위 밖 |
 
