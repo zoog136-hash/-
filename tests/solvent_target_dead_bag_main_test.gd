@@ -92,7 +92,7 @@ func original() -> void:
 	if not check(hud.original_inventory_is_open(), "the original bag opens"): return
 	world.mp = 0
 	await tap(SOLVENT)
-	check((await tap(SOLVENT)).contains("용해할 장비를 선택"), "the 용해제 asks for its target")
+	check((await tap(SOLVENT)).contains("용해할 아이템을 선택"), "the 용해제 asks for its target")
 	for label: String in ["first", "second"]:
 		check((await tap(POTION)).begins_with("용해할 수 없는 아이템입니다."), "a potion's %s tap says why" % label)
 	check(held(POTION) == 10 and not bag._solvent_reference.is_empty(), "it is not used, the choice stays open")

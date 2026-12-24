@@ -208,25 +208,37 @@ func selection_quantity() -> void:
 		for row: Dictionary in chooser._rows:
 			if int(row.item_class_id)==CHOICE_ID:target=int(row.entity_id)
 		if not _pick(target):return
-		await _press("Btn_OK")
-		for frame: int in 4:await process_frame
+		# Nd_Amount of the same window sets how many boxes 모두 확인 (N) opens.
+		ck(chooser.count==1 and _ok_text(chooser)=="모두 확인 (1)","one box by default: "+_ok_text(chooser))
+		await key(chooser,"Nd_Amount/Btn_Max" if bulk else "Nd_Amount/Btn_10")
+		ck(chooser.count==stock and _ok_text(chooser)=="모두 확인 (%d)" % stock and before==_save_hash() and _amount(SELECT_BOX)==stock,"stock cap and no provisional charge")
 		var popup: RefCounted=_controller().drop_confirm_popup()
-		if not ck(not chooser.is_open() and popup!=null and popup.is_open() and popup.count()==1,"original quantity after a single choice"):return
-		await key(popup,"Btn_Max" if bulk else "Btn_No_9")
-		ck(popup.count()==stock and before==_save_hash() and _amount(SELECT_BOX)==stock,"stock cap and no provisional charge")
-		if not bulk:await key(popup,"Btn_Minus")
-		ck(popup.count()==qty,"copies of one choice")
+		if not bulk:
+			await key(chooser,"Nd_Amount/Btn_Reset")
+			ck(chooser.count==1,"초기화 goes back to one box")
+			await key(chooser,"Nd_Amount/Btn_1")
+			ck(chooser.count==2,"+1 adds a box")
+			await key(chooser,"Nd_Amount/Btn_Self")
+			popup=_controller().drop_confirm_popup()
+			if not ck(popup!=null and popup.is_open() and chooser.is_open(),"직접입력 opens the original keypad over the choice"):return
+			await key(popup,"Btn_No_3")
+			await key(popup,"Btn_Select")
+			ck(not popup.is_open() and chooser.is_open() and chooser.count==3 and before==_save_hash(),"the typed count comes back to the choice")
+			await key(chooser,"Nd_Amount/Btn_Reset")
+			await key(chooser,"Nd_Amount/Btn_1")
+		ck(chooser.count==qty,"copies of one choice")
 		if action=="cancel_count":
-			await key(popup,"Btn_Cancel")
+			await _press("Btn_Cancel")
 			ck(_amount(SELECT_BOX)==stock and before==_save_hash(),"cancel count leaves all boxes")
 			continue
 		if action=="save_failed":
 			denied.clear()
 			world.equipment_collections.test_save_writer=save_denied
 		var publishes: int=world.hud_publish_counts.full
-		await key(popup,"Btn_Select")
+		await _press("Btn_OK")
+		for frame: int in 4:await process_frame
 		world.equipment_collections.test_save_writer=Callable()
-		ck(not chooser.is_open() and not popup.is_open(),"no second chooser")
+		ck(not chooser.is_open() and (popup==null or not popup.is_open()),"no second chooser and no second quantity window")
 		if action=="save_failed":
 			ck(not denied.is_empty() and _amount(SELECT_BOX)==stock and _amount(CHOICE_ID)==0 and before==_save_hash(),"failed choice transaction unchanged")
 			reload_inventory()
@@ -241,6 +253,11 @@ func selection_quantity() -> void:
 	reload_inventory()
 	ck(_amount(SELECT_BOX)==stock-qty and _amount(CHOICE_ID)==qty and _amount(181063)==0,"exact repeated selection survives reload")
 	completed_choices=true
+
+func _ok_text(chooser: RefCounted) -> String:
+	var found: Dictionary=POPUP.NamedTree.locate(chooser._scene,chooser._out,"Btn_OK/Normal/Label")
+	var node: Variant=found.player.source_nodes.get(found.offset) if found.get("ok",false) else null
+	return str(node.get_meta("source_text").original_options.text) if is_instance_valid(node) and node.has_meta("source_text") else "?"
 
 func installed() -> void:
 	world.field_population.set_process(false)

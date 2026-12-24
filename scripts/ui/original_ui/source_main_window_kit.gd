@@ -648,7 +648,9 @@ func _forward_row_drags(node: Node, key: String, outer: String="", forward: Call
 			if is_instance_valid(button) and (not (button as Object).has_meta(Router.DRAG_META) or (button as Object).has_meta(Scene.LIST_DRAG_AUTO_META)):
 				(button as Object).set_meta(Router.DRAG_META,forward)
 				(button as Object).remove_meta(Scene.LIST_DRAG_AUTO_META)
-	for child: Node in node.get_children():_forward_row_drags(child,key,outer,forward)
+	# A source node always holds its content origin: a childless node is a picture.
+	for child: Node in node.get_children():
+		if child.get_child_count()>0:_forward_row_drags(child,key,outer,forward)
 
 ## The list whose row `node` sits in ("" when it is no list row).
 static func _outer_list_key(node: Node) -> String:

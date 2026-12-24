@@ -14,6 +14,7 @@ extends RefCounted
 const RULES = preload("res://scripts/siege523/kent_rules.gd")
 const VIEW = preload("res://scripts/siege523/siege_object_view.gd")
 const OBJECT = preload("res://scripts/siege523/siege_object.gd")
+const STRIP = preload("res://scripts/siege523/kent_war_hud.gd")
 const KEY: String = "kent_castle"
 ## Side mark of an AI user, shared with the practice siege: "ally" fights with
 ## the player, "guard" against.
@@ -48,6 +49,7 @@ var _taking: float = 0.0
 ## is not one long frame (measured on a PC: 334 ms for all of it at once).
 var _to_place: Array[Callable] = []
 var _announced: String = ""
+var _strip: Control = null
 
 func _init(owner: RefCounted) -> void: owner_ref = weakref(owner)
 
@@ -166,6 +168,10 @@ func tick(delta: float) -> void:
 	var at: int = now()
 	if at == _second: return
 	_second = at
+	_rules_step(at)
+	_show_strip()
+
+func _rules_step(at: int) -> void:
 	var start: int = RULES.start_of(at)
 	# Nothing to do for a player without part in a siege: the tables stay closed.
 	if not running() and int(state.declared) == 0 and state.owner != PLAYER_SIDE and (at >= start or not has_clan()): return
@@ -192,7 +198,7 @@ func tick(delta: float) -> void:
 	elif at < start and _announced != str(start):
 		_announced = str(start)
 		if state.owner == PLAYER_SIDE: _say("%s 공성 준비 시간입니다 · %s 뒤 성을 지키세요" % [rules.name,RULES.clock(start-at)])
-		elif has_clan() and int(state.declared) == 0: _say("%s 공성 선포 시간입니다 · 20:00까지 (메뉴 → AI 유저)" % rules.name)
+		elif has_clan() and int(state.declared) == 0: _say("%s 공성 선포 시간입니다 · 20:00까지 (메뉴 → 성 관리)" % rules.name)
 
 func _missed(start: int, at: int, rules: Dictionary) -> void:
 	var ended: int = start if at >= start + int(rules.seconds) else start - RULES.WEEK
@@ -373,14 +379,20 @@ func _actor(script: Script, record: Dictionary, at: Vector2, npc: int, offset: V
 	return actor
 
 ## One of the two 근위병 of the original gate posts (level 50, their own stats).
-func _post_guard(post: Dictionary) -> void:
-	var npc: Dictionary = RULES.SOURCE.row("NpcClass",RULES.GUARD_NPC)
+## A guard whose body cannot be drawn (a phone without the add-on that holds it)
+## is not posted: nobody is struck by someone unseen.
+func _post_guard(post: Dictionary, npc_id: int = RULES.GUARD_NPC) -> void:
+	var npc: Dictionary = RULES.SOURCE.row("NpcClass",npc_id)
 	var hit: Dictionary = {}
 	for row: Dictionary in RULES.SOURCE.related("NpcAttack","NpcClassID",RULES.GUARD_NPC):
 		if row.get("IsSpell") != true: hit = row; break
 	var attack: int = int(round(float(hit.get("DiceCount",0))*(float(hit.get("DiceSpots",0))+1.0)/2.0+float(hit.get("DiceBonus",0))))
-	var guard: Node = _actor(null,{"name":"근위병","lv":int(post.level),"hp":int(npc.get("HP",1)),"atk":maxi(1,attack),"ac":int(npc.get("AC",0)),"mr":int(npc.get("MR",0)),"speed":70,"ai":{"aggressive":true}},cell_point(post.cell),RULES.GUARD_NPC)
+	var guard: Node = _actor(null,{"name":"근위병","lv":int(post.level),"hp":int(npc.get("HP",1)),"atk":maxi(1,attack),"ac":int(npc.get("AC",0)),"mr":int(npc.get("MR",0)),"speed":70,"ai":{"aggressive":true}},cell_point(post.cell),npc_id)
 	if guard == null: return
+	if not is_instance_valid(guard.source_m_view):
+		world().monsters_root.remove_child(guard)
+		guard.queue_free()
+		return
 	guard.set_meta(SIDE,"guard")
 	guard.local_power = true
 	guard.home_position = guard.global_position
@@ -470,7 +482,7 @@ func broken(object: Node) -> void:
 	if world().get("selected_monster") == object: world().selected_monster = null
 	if kind == "tower":
 		state.war.crown = true
-		_say("수호탑이 무너졌습니다 · %s" % ("면류관을 지키세요" if player_holds() else "면류관을 획득하세요 (메뉴 → AI 유저)"))
+		_say("수호탑이 무너졌습니다 · %s" % ("면류관을 지키세요" if player_holds() else "면류관을 획득하세요 (메뉴 → 성 관리)"))
 	else:
 		_close_gates()
 		_say("%s이 무너졌습니다" % RULES.TITLES[kind])
@@ -619,5 +631,53 @@ func status() -> Dictionary:
 		out.hold = maxi(0,int(rules.take if state.war.taken else rules.keep)-(at-int(state.war.since)))
 		out.holder = side_name(state.war.holder)
 		out.crown = state.war.crown
-	else: out.next = RULES.next_start(at,rules.seconds)-at
+	else:
+		# Without a siege of the player's own, this Sunday's hour is past.
+		var start: int = RULES.next_start(at,rules.seconds)
+		out.next = (start if start > at else start+RULES.WEEK)-at
 	return out
+
+## Seconds before a holder outside the castle loses the crown (-1 = no danger:
+## alive in the castle, not the player's crown, or the siege is over before that).
+func away_left() -> int:
+	if mounted and int(world().hp) > 0 or not player_holds() or not state.war.taken: return -1
+	var until: int = int(state.war.there)+AWAY_SECONDS
+	if until >= mini(int(state.war.ends),int(state.war.since)+int(RULES.data().take)): return -1
+	return maxi(0,until-now())
+
+## The words of the status strip ({} = no siege runs).
+func hud_status() -> Dictionary:
+	if not running() or RULES.data().is_empty(): return {}
+	var at: Dictionary = status()
+	var walls: Array[String] = []
+	for kind: String in RULES.GATES + ["tower"]:
+		var hp: int = int(state.war.hp[kind])
+		walls.append("%s %s" % [RULES.TITLES[kind],str(hp) if hp > 0 else "무너짐"])
+	var away: int = away_left()
+	return {"name":at.name,"left":RULES.clock(at.left),
+		"crown":"면류관이 떨어졌습니다" if at.crown else "%s 혈맹 수호 중 %s" % [at.holder,RULES.clock(at.hold)],
+		"walls":" · ".join(walls),"away":RULES.clock(away) if away >= 0 else ""}
+
+## Inside the walls with the crown on the ground.
+func crown_here() -> bool:
+	return mounted and running() and state.war.crown and not player_holds() and not _outside(world().player)
+
+## Also called by the strip itself: this service stands still while the player
+## is dead, the three minutes do not.
+func _show_strip() -> void:
+	if world() == null: return
+	var now_shown: Dictionary = hud_status()
+	if not is_instance_valid(_strip):
+		var hud: Variant = world().get("hud")
+		if now_shown.is_empty() or not hud is Node: return
+		_strip = STRIP.new()
+		_strip.second.connect(_show_strip)
+		hud.add_child(_strip)
+	_strip.show_status(now_shown,int(world().hp) <= 0)
+
+## The 공성전 tab of the original map.
+func map_words() -> String:
+	var at: Dictionary = status()
+	if not at.ok: return "진행 중인 공성전이 없습니다."
+	if at.running: return "%s 공성전 진행 중 · 남은 시간 %s · %s 혈맹이 지키고 있습니다" % [at.name,RULES.clock(at.left),at.holder]
+	return "진행 중인 공성전이 없습니다. · 다음 %s 공성까지 %s" % [at.name,RULES.clock(at.next)]

@@ -316,7 +316,7 @@ func _preadmit_active_kinds(at: Vector2 = Vector2.INF, budget_usec: int = -1) ->
 	for region: Dictionary in field.data["monster_spawn"]:
 		if stats.more: break
 		if not _preadmit_region(region, at): continue
-		for name_value: Variant in region.get("monster_types", []):
+		for name_value: Variant in _entry_kinds(region):
 			if seen.has(str(name_value)): continue
 			seen[str(name_value)] = true
 			# Kinds this map entry already projected would return at once.
@@ -1228,6 +1228,7 @@ func release(monster: TwilightMonster) -> void:
 		slot.remaining=float(world.rng.randi_range(int(delay[0]),maxi(int(delay[0]),int(delay[1])-1)))
 	if str(slot.region.get("mode","normal"))=="boss":
 		boss_director.died(str(field.data.map_id),slot.region)
+		if monster.dead: GIRTAS.boss_died(world, slot.region)
 		_clear_summons(monster.get_instance_id())
 	elif monster.dead and not slot.region.has("hidden_monster") and not monster.shows_boss_marker() and not monster.get_meta("summoned",false) \
 			and str(slot.region.get("mode","normal")) in ["normal","dense"] \
@@ -1242,11 +1243,35 @@ func release(monster: TwilightMonster) -> void:
 		_hunt_due[_hunt_tail] = {"at":_hunt_clock + HUNT_RESPAWN_SECONDS,"slot":slot}
 		_hunt_tail += 1
 
+## Takes away a live monster whose original body cannot be drawn and lets its
+## slot place it again later. This is no death: no reward, no kill count and no
+## boss timer; a boss keeps its saved life (HP, form) and a later form its form.
+const PUT_AWAY_SECONDS: float = 60.0
+func put_away(monster: TwilightMonster) -> bool:
+	var id: int = int(monster.get_meta("field_slot",-1))
+	if field == null or monster.dead or int(monster.get_meta("population_generation",-1)) != generation: return false
+	if id < 0 or id >= slots.size() or not is_same(slots[id].monster, monster): return false
+	var slot: Dictionary = slots[id]
+	if str(slot.region.get("mode","normal")) == "boss":
+		boss_director.capture(str(field.data.map_id), slot.region, monster)
+		_clear_summons(monster.get_instance_id())
+	slot.monster = null
+	slot.remaining = PUT_AWAY_SECONDS
+	if world.selected_monster == monster: world.selected_monster = null
+	if world.auto_target == monster: world.auto_target = null
+	monster.set_physics_process(false)
+	monster.hide()
+	# Freed, not pooled: whoever still holds it (an AI user) sees it is gone.
+	monster.queue_free()
+	FRAME_HITCH.count("population.put_away")
+	return true
+
 ## A beaten first form stands up again as the class the original names for it
 ## (npc_second_form523), where it fell and in the same slot: its own rewards
 ## were paid, and the slot's respawn or the boss timer starts when the last form
 ## dies. A form that cannot appear (no original body) ends the life as before.
 const FORMS = preload("res://scripts/monsters/npc_second_form523.gd")
+const GIRTAS = preload("res://scripts/dungeons/girtas_raid523.gd")
 const FORM_DELAY: float = 1.0
 func _change_form(slot: Dictionary, monster: TwilightMonster) -> bool:
 	var first: String = str(slot.region.get("source_m_key", ""))
@@ -1273,6 +1298,10 @@ func _form_ready(region: Dictionary, next_key: String) -> bool:
 		if record.is_empty(): return false
 		records[next_key] = record
 	return bool(_patch523_resolved_admission(records[next_key]).get("ok", false))
+
+## The kinds a region is about to spawn on a map entry.
+func _entry_kinds(region: Dictionary) -> Array:
+	return region.get("monster_types", [])
 
 ## The kinds this slot spawns now: its region's, or the later form its life has
 ## reached (a boss's is kept with its saved life).

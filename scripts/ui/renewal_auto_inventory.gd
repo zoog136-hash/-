@@ -42,7 +42,7 @@ func configure(screen: Control, operation: String) -> void:
 	keep = SpinBox.new()
 	keep.name = "AutoKeep"
 	keep.min_value = 0
-	keep.max_value = 1000000
+	keep.max_value = preload("res://scripts/warehouse/local_warehouse.gd").MAX_STORED
 	keep.step = 1
 	keep.prefix = "남길 수량 "
 	keep.tooltip_text = "등록할 때 적용합니다. 0이면 선택한 소지 수량 전체를 담습니다."

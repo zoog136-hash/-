@@ -12,6 +12,7 @@ extends Control
 ## pack without these scenes leaves the lobby's own screen.
 const SELECT = preload("res://scripts/characters/original_lobby_select_window.gd")
 const CREATE = preload("res://scripts/characters/original_lobby_create_window.gd")
+const PRESENTATION = preload("res://scripts/characters/lobby_source_presentation.gd")
 ## CharacterSelectScene design size (its layouts' Layer size).
 const DESIGN := Vector2(1200.0, 675.0)
 ## Where the lent controls sit (design space, y down): the name field in
@@ -33,6 +34,14 @@ var _overlay: Control
 var _select = SELECT.new()
 var _create = CREATE.new()
 var _lent: Dictionary = {}
+## The selected character on the 캐릭터 선택 (the same class presentation the
+## creation uses), in that layout's own Nd_Char_Appear slot.
+var roster_character: Control
+## The picture in Nd_Char_Appear while no body is there: being read, refused
+## for lack of memory, missing or damaged. Rebuilt with the slot's scene.
+var stand_in: Control
+const STAND_IN_CENTER := Vector2(600.0, 320.0)
+const STAND_IN_TEXT_SIZE := Vector2(420.0, 40.0)
 var last_result: Dictionary = {}
 
 ## True when `candidate` carries every scene this screen mounts.
@@ -93,17 +102,84 @@ func show_roster() -> Dictionary:
 	_select.selected_id = lobby.selected_id
 	_select.can_create = lobby.snapshot.get("characters", []).size() < 13 and str(lobby.catalog.problem).is_empty()
 	_select.job_name = lobby.catalog.job_name
-	_select.on_select = func(id: String) -> void: lobby._select(id)
+	_select.class_name_of = _class_name
+	_select.on_select = _slot_tapped
 	_select.on_create = func() -> void: lobby._show_creation()
 	_select.on_enter = func() -> void: lobby._enter()
 	_return_lent()
 	_lend("status", lobby.status, STATUS_RECT)
 	last_result = _select.open_window(_coordinates) if not _select.is_open() else _select.refresh()
-	return _shown("roster", last_result)
+	var shown: Dictionary = _shown("roster", last_result)
+	if mode == "roster": _show_roster_character()
+	return shown
+
+func _class_name(id: int) -> String:
+	for row: Dictionary in lobby.catalog.classes:
+		if int(row.id) == id: return str(row.get("source", {}).get("Name", ""))
+	return ""
+
+func _show_roster_character() -> void:
+	# The lobby's first frame is the plain screen; pictures from the next on.
+	if not _select.icons_shown:
+		await get_tree().process_frame
+		if not is_instance_valid(self) or not is_inside_tree() or mode != "roster": return
+		if not _select.icons_shown: _select.show_class_icons()
+	var entry: Dictionary = _select._selected_entry()
+	if int(entry.get("class_id", 0)) <= 0 or int(entry.get("gender_id", 0)) <= 0:
+		drop_roster_character()
+		return
+	if not is_instance_valid(roster_character):
+		roster_character = PRESENTATION.new()
+		roster_character.name = "SelectedCharacter"
+		roster_character.load_body_in_background = true
+		roster_character.pack_holder = lobby.lobby_pack
+		add_child(roster_character)
+	_return_key("character")
+	_lend_presentation(roster_character, _select)
+	if _shows_selected(roster_character):
+		# Also after a tap on another slot and back within one frame.
+		roster_character.show()
+		return
+	# The rebuilt screen with the portrait first; the old body goes a frame later.
+	roster_character.hide()
+	await get_tree().process_frame
+	if mode == "roster" and is_instance_valid(roster_character) and not _shows_selected(roster_character): _read_selected()
+
+func _shows_selected(presentation: Control) -> bool:
+	var entry: Dictionary = _select._selected_entry()
+	var shown: Dictionary = presentation.presentation_status()
+	return shown.get("class_id") == int(entry.get("class_id", 0)) and shown.get("gender_id") == int(entry.get("gender_id", 0))
+
+func _read_selected() -> void:
+	var entry: Dictionary = _select._selected_entry()
+	roster_character.show()
+	roster_character.select_profile(int(entry.get("class_id", 0)), int(entry.get("gender_id", 0)))
+
+func _slot_tapped(id: String) -> void:
+	var again: bool = id == lobby.selected_id
+	lobby._select(id)
+	if again and not lobby.busy: _retry_roster_character()
+
+## A tap on the slot already selected asks again for a body that is not there
+## (memory may be free by now).
+func _retry_roster_character() -> void:
+	if not is_instance_valid(roster_character) or not _shows_selected(roster_character): return
+	if roster_character.body_mounted() or roster_character._run != null: return
+	_read_selected()
+
+## Frees the roster's character (creation, the lobby's own screen, entering).
+func drop_roster_character() -> void:
+	_return_key("character")
+	if not is_instance_valid(roster_character): return
+	roster_character.hide()
+	roster_character.clear_selection()
+	roster_character.queue_free()
+	roster_character = null
 
 ## Shows the original 캐릭터 생성 for the lobby's creation state.
 func show_creation() -> Dictionary:
 	_return_lent()
+	drop_roster_character()
 	_select.close()
 	_create.classes = lobby.catalog.classes
 	_sync_creation()
@@ -123,7 +199,7 @@ func show_creation() -> Dictionary:
 ## the active body. Installation retries still call the lobby directly.
 func _gender_tapped(gender: int) -> void:
 	if gender == lobby.selected_gender and is_instance_valid(lobby.source_presentation):
-		if lobby.source_presentation.showing_body(lobby.selected_class, gender): return
+		if lobby.source_presentation.showing_body(lobby.selected_class, gender) or lobby.source_presentation.loading_body(lobby.selected_class, gender): return
 	lobby._choose_gender(gender)
 
 ## Redraws the open screen after the lobby changed its state; nothing is
@@ -132,7 +208,9 @@ func refresh() -> void:
 	if mode == "roster":
 		if _select.selected_id == lobby.selected_id: return
 		_select.selected_id = lobby.selected_id
+		_return_key("character")
 		last_result = _select.refresh()
+		if last_result.get("ok", false): _show_roster_character()
 	elif mode == "creation":
 		var before: Array = [_create.selected_class, _create.selected_gender, _create.ready_to_create]
 		_sync_creation()
@@ -156,6 +234,7 @@ func _sync_creation() -> void:
 ## Hands everything back and leaves the lobby's own screen.
 func fall_back() -> void:
 	_return_lent()
+	drop_roster_character()
 	_select.close()
 	_create.close()
 	mode = ""
@@ -192,14 +271,67 @@ func _lend(key: String, control: Control, rect: Rect2, host: Node = null) -> voi
 ## Lends the lobby's class presentation to the original Nd_Char_Appear slot.
 func _lend_character() -> void:
 	var presentation: Variant = lobby.get("source_presentation")
-	if not presentation is Control or not is_instance_valid(presentation) or not _create.is_open(): return
-	var located: Dictionary = _create._locate(_create._scene, _create._out, "Nd_Char_Appear")
+	if presentation is Control and is_instance_valid(presentation): _lend_presentation(presentation, _create)
+
+func _lend_presentation(presentation: Control, window: RefCounted) -> void:
+	if not window.is_open(): return
+	var located: Dictionary = window._locate(window._scene, window._out, "Nd_Char_Appear")
 	if not located.get("ok", false): return
 	var slot: Variant = located.player.source_nodes.get(located.offset)
 	if slot is Node2D:
 		presentation.set("keep_selection_on_reparent", true)
 		_lend("character", presentation, CHARACTER_RECT, slot)
 		if presentation.has_method("set_layer_z_lift"): presentation.call("set_layer_z_lift", false)
+		if not presentation.presentation_changed.is_connected(_stand_in_changed): presentation.presentation_changed.connect(_stand_in_changed)
+		_make_stand_in(slot)
+
+func _make_stand_in(slot: Node2D) -> void:
+	if is_instance_valid(stand_in): stand_in.queue_free()
+	stand_in = Control.new()
+	stand_in.name = "CharacterPicture"
+	stand_in.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	# As the lent controls: design space, y down, the slot at the bottom left.
+	stand_in.position = Vector2(STAND_IN_CENTER.x, STAND_IN_CENTER.y - DESIGN.y)
+	var picture := TextureRect.new()
+	picture.name = "Portrait"
+	picture.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	stand_in.add_child(picture)
+	slot.add_child(stand_in)
+	_show_stand_in()
+
+func _stand_in_changed(_state: Dictionary) -> void:
+	_show_stand_in()
+
+## The original portrait of the chosen class and gender at its own size, until
+## its body is mounted; a line of text when even that file is missing.
+func _show_stand_in() -> void:
+	if not is_instance_valid(stand_in) or stand_in.is_queued_for_deletion(): return
+	var presentation: Variant = roster_character if mode != "creation" and is_instance_valid(roster_character) else lobby.get("source_presentation")
+	var entry: Dictionary = _select._selected_entry() if presentation == roster_character else {"class_id": lobby.selected_class, "gender_id": lobby.selected_gender}
+	var class_id: int = int(entry.get("class_id", 0))
+	var gender: int = int(entry.get("gender_id", 0))
+	var status: Dictionary = presentation.presentation_status() if is_instance_valid(presentation) else {}
+	var body: bool = not status.is_empty() and presentation.body_mounted() and status.get("class_id") == class_id and status.get("gender_id") == gender
+	stand_in.visible = class_id > 0 and gender > 0 and not status.is_empty() and not body
+	if not stand_in.visible: return
+	var picture: TextureRect = stand_in.get_node("Portrait")
+	var texture: Texture2D = lobby._class_portrait({"class_id": class_id, "gender_id": gender}).get("texture") as Texture2D
+	picture.texture = texture
+	picture.visible = texture != null
+	if texture != null:
+		picture.size = texture.get_size()
+		picture.position = -texture.get_size() * 0.5
+	var text: Control = stand_in.get_node_or_null("Missing")
+	if text != null: text.visible = texture == null
+	elif texture == null: stand_in.add_child(_missing_text())
+
+func _missing_text() -> Control:
+	var text := preload("res://scripts/boot/boot_style.gd").label(lobby.PICTURE_MISSING, 18)
+	text.name = "Missing"
+	text.size = STAND_IN_TEXT_SIZE
+	text.position = -STAND_IN_TEXT_SIZE * 0.5
+	text.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	return text
 
 func _return_key(key: String) -> void:
 	if not _lent.has(key): return
