@@ -1563,6 +1563,8 @@ func _competition_pressed(id: int) -> Dictionary:
 		hud.show_message(str(quote.get("reason","입구 이동 보류")))
 		return {"ok":false,"handled":true,"blocked":str(quote.get("reason",""))}
 	var entry: Dictionary=quote.row
+	var offer: String=str(entry.get("offer_text",""))
+	if not offer.is_empty():return _confirm_entry("%s · 입장"%str(entry.name),"입장 비용: %s %s\n%s" % [number_text(int(entry.tariff.TeleportCost)),str(entry.currency_name),offer],"입장",Callable(world,"competition523_enter_loading").bind(id,quote.ticket))
 	return _confirm_entry("원본 입구 이동 · 오프라인","%s\n이동 비용: %s %s\n원본 서버·전투 입장이 아닌 입구 탐방입니다." % [str(entry.name),number_text(int(entry.tariff.TeleportCost)),str(entry.currency_name)],"입구 이동",Callable(world,"competition523_enter_loading").bind(id,quote.ticket))
 
 func _recharge_pressed(i: int) -> Dictionary:

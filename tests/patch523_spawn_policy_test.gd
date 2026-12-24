@@ -72,10 +72,15 @@ func _initialize() -> void:
 		catalog.shard.spawn_views[0].ServerLimitSetID = server
 		check(POLICY.admit(record, "aden_world", catalog).reason == "patch523_server_context_required", "server condition not bypassed")
 	catalog.shard.spawn_views[0].ServerLimitSetID = 0
-	for table: String in ["NpcSpawnPackSchedulePeriod", "DaynightSpawnPack", "WorldBossRaidView"]:
+	for table: String in ["NpcSpawnPackSchedulePeriod", "WorldBossRaidView"]:
 		catalog.conditions[table] = [{"ID": 1}]
 		check(POLICY.admit(record, "aden_world", catalog).reason == "patch523_schedule_context_required", "time context held " + table)
 		catalog.conditions.clear()
+	catalog.conditions["DaynightSpawnPack"] = [{"ID": 1}]
+	check(POLICY.admit(record, "aden_world", catalog).ok, "a pack held only by day/night is admitted")
+	catalog.conditions["NpcSpawnPackSchedulePeriod"] = [{"ID": 1}]
+	check(POLICY.admit(record, "aden_world", catalog).reason == "patch523_schedule_context_required", "day/night does not open an unread schedule")
+	catalog.conditions.clear()
 	catalog.shard.spawn_views.append(catalog.shard.spawn_views[0].duplicate(true))
 	check(not POLICY.admit(record, "aden_world", catalog).ok, "ambiguous view ID rejected")
 	catalog.shard.spawn_views.pop_back()

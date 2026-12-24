@@ -17,6 +17,10 @@ const TIME_EPSILON := 0.0001
 const BLENDS := ["normal", "additive", "multiply", "screen"]
 const VERIFIED_GL_HASH := "ed1daf0bf001b61586d9930840f2f1394092c079"
 const SOURCE_BLEND = preload("res://scripts/ui/original_ui/source_blend.gd")
+const STREAM = preload("res://scripts/characters/lobby_spine_mesh_stream.gd")
+## One batch of a stored pose. An Array, not a Dictionary: a clip has up to
+## 100,000 of them and they were most of a loaded body's memory.
+enum {GEOMETRY, BLEND, COLOR, DARK, POINTS, BOUNDS}
 
 class MeshBackBuffer extends BackBufferCopy:
 	var target: MeshInstance2D
@@ -78,6 +82,8 @@ var _pma := false
 var _values := 0
 var _poses := 0
 var _error := ""
+## The checked packet between normalize() and commit().
+var _pending: Dictionary = {}
 var _draw_updates := 0
 
 func _ready() -> void:
@@ -95,6 +101,14 @@ func _exit_tree() -> void:
 func stop() -> void:
 	_playing = false
 	set_process(false)
+
+## Hands over the stored poses of a player that is about to be freed.
+func take_poses() -> Array:
+	var poses: Array = [_clips]
+	_clips = {}
+	_pending = {}
+	_clip = ""
+	return poses
 
 func clear() -> void:
 	stop()
@@ -123,6 +137,7 @@ func clear() -> void:
 	_unique_geometry_values = 0
 	_geometry_count = 0
 	_error = ""
+	_pending.clear()
 
 func _fail(code: String) -> Dictionary:
 	_error = code
@@ -159,6 +174,12 @@ static func _page_path(value: Variant) -> bool:
 
 func configure(data: Dictionary, pages: Dictionary) -> Dictionary:
 	clear()
+	var checked: Dictionary = normalize(data,pages)
+	return commit() if checked.get("ok",false) else checked
+
+## Checks and packs the packet. No node or drawing work: lobby_source_
+## presentation.gd runs it on a worker thread for a new player outside the tree.
+func normalize(data: Dictionary, pages: Dictionary) -> Dictionary:
 	_error = ""
 	_values = 0
 	_poses = 0
@@ -187,6 +208,7 @@ func configure(data: Dictionary, pages: Dictionary) -> Dictionary:
 		if not key is String or key.is_empty() or key.length() > 256 or not input_geometries[key] is Dictionary: return _fail("spine_mesh_geometry_id")
 		var geometry: Dictionary = _topology(input_geometries[key],page_values,true)
 		if not _error.is_empty(): return _fail(_error)
+		geometry["key"] = key
 		geometries[key] = geometry
 	_geometry_count = geometries.size()
 	var setup: Dictionary = _pose(data.get("setup"),page_values,geometries)
@@ -197,7 +219,8 @@ func configure(data: Dictionary, pages: Dictionary) -> Dictionary:
 		var input: Variant = input_clips[name]
 		if not input is Dictionary or not _number(input.get("duration")) or float(input.duration) < 0 or float(input.duration) > 600 or not _number(input.get("fps")) or float(input.fps) <= 0 or float(input.fps) > 240: return _fail("spine_mesh_clip_time")
 		var frames: Variant = input.get("frames")
-		if not frames is Array or frames.is_empty() or frames.size() > MAX_FRAMES or (float(input.duration) > 0.0 and frames.size() < 2): return _fail("spine_mesh_frame_count")
+		var streamed: bool = frames is STREAM.Frames
+		if (not streamed and not frames is Array) or frames.is_empty() or frames.size() > MAX_FRAMES or (float(input.duration) > 0.0 and frames.size() < 2): return _fail("spine_mesh_frame_count")
 		var result: Array[Dictionary] = []
 		var previous := -1.0
 		var clip_bounds := Rect2()
@@ -209,7 +232,7 @@ func configure(data: Dictionary, pages: Dictionary) -> Dictionary:
 				time = float(input.duration)
 			if time < 0 or time > float(input.duration) or time <= previous or (result.is_empty() and time != 0.0): return _fail("spine_mesh_frame_order")
 			previous = time
-			var pose: Dictionary = _pose(frame,page_values,geometries)
+			var pose: Dictionary = _pose(frame,page_values,geometries,streamed)
 			if not _error.is_empty(): return _fail(_error)
 			pose["time"] = time
 			if pose.has_bounds:
@@ -221,10 +244,18 @@ func configure(data: Dictionary, pages: Dictionary) -> Dictionary:
 		normalized[name] = {"duration":float(input.duration),"fps":float(input.fps),"frames":result,"bounds":clip_bounds,"has_bounds":clip_has_bounds}
 	# Never retain caller-owned mutable JSON arrays or build GPU objects before
 	# the complete input has passed validation and bounded normalization.
-	_source = {"json_sha256":source.json_sha256,"atlas_sha256":source.atlas_sha256,"spine_version":version}
-	_pages = page_values
-	_clips = normalized
-	_setup = setup
+	_pending = {"source":{"json_sha256":source.json_sha256,"atlas_sha256":source.atlas_sha256,"spine_version":version},
+		"pages":page_values,"clips":normalized,"setup":setup}
+	return {"ok":true}
+
+## Shows the setup pose of the packet normalize() accepted (main thread).
+func commit() -> Dictionary:
+	if _pending.is_empty(): return _fail("spine_mesh_not_normalized")
+	_source = _pending.source
+	_pages = _pending.pages
+	_clips = _pending.clips
+	_setup = _pending.setup
+	_pending = {}
 	_configured = true
 	_apply_pose(_setup)
 	return {"ok":true,"source_sha256":_source.json_sha256,"supported_major_minor":MAJOR_MINOR,"autoplay_disabled":true}
@@ -262,28 +293,28 @@ func _topology(input: Dictionary, pages: Dictionary, unique: bool) -> Dictionary
 		if not seen[vertex]:
 			seen[vertex] = 1
 			referenced.append(vertex)
-	return {"page":input.page,"uvs":coords,"indices":topology,"referenced":referenced}
+	return {"page":input.page,"uvs":coords,"indices":topology,"referenced":referenced,"key":""}
 
-func _pose(value: Variant, pages: Dictionary, geometries: Dictionary = {}) -> Dictionary:
+## `streamed`: the values come from the baker's own hash-checked file as JSON
+## numbers, so the positions are packed natively; counts and ranges are checked.
+func _pose(value: Variant, pages: Dictionary, geometries: Dictionary = {}, streamed: bool = false) -> Dictionary:
 	_poses += 1
 	if _poses > MAX_FRAMES or not value is Dictionary or not value.get("batches") is Array or value.batches.size() > MAX_BATCHES:
 		_error = "spine_mesh_pose_budget_or_shape"
 		return {}
-	var batches: Array[Dictionary] = []
+	var batches: Array[Array] = []
 	var bounds := Rect2()
 	var has_bounds := false
 	for input: Variant in value.batches:
 		if not input is Dictionary or input.get("blend") not in BLENDS:
 			_error = "spine_mesh_batch_page_or_blend"; return {}
-		var key: String = ""
 		var geometry: Dictionary
 		if input.has("geometry"):
 			if not input.geometry is String or input.geometry.is_empty() or not geometries.has(input.geometry):
 				_error = "spine_mesh_unknown_geometry"; return {}
 			if input.has("page") or input.has("uvs") or input.has("indices"):
 				_error = "spine_mesh_mixed_geometry"; return {}
-			key = input.geometry
-			geometry = geometries[key]
+			geometry = geometries[input.geometry]
 		else:
 			geometry = _topology(input,pages,false)
 			if not _error.is_empty(): return {}
@@ -292,8 +323,9 @@ func _pose(value: Variant, pages: Dictionary, geometries: Dictionary = {}) -> Di
 			_error = "spine_mesh_triangle_shape"; return {}
 		if not _reserve_values(positions.size()): return {}
 		var points := PackedVector2Array()
-		points.resize(positions.size()/2)
-		for index: int in points.size():
+		if streamed: points = PackedFloat32Array(positions).to_byte_array().to_vector2_array()
+		else: points.resize(positions.size()/2)
+		for index: int in (0 if streamed else points.size()):
 			if not _number(positions[index*2]) or not _number(positions[index*2+1]) or absf(float(positions[index*2])) > MAX_COORDINATE or absf(float(positions[index*2+1])) > MAX_COORDINATE:
 				_error = "spine_mesh_vertex_nonfinite_or_range"; return {}
 			points[index] = Vector2(float(positions[index*2]),float(positions[index*2+1]))
@@ -310,10 +342,12 @@ func _pose(value: Variant, pages: Dictionary, geometries: Dictionary = {}) -> Di
 		for index: int in geometry.referenced:
 			if first: local = Rect2(points[index],Vector2.ZERO);first=false
 			else: local = local.expand(points[index])
+		if streamed and not Rect2(-MAX_COORDINATE,-MAX_COORDINATE,MAX_COORDINATE*2,MAX_COORDINATE*2).encloses(local):
+			_error = "spine_mesh_vertex_nonfinite_or_range"; return {}
 		if color.a > 0.0:
 			bounds = local if not has_bounds else bounds.merge(local)
 			has_bounds = true
-		batches.append({"page":geometry.page,"blend":input.blend,"color":color,"dark":dark,"points":points,"uvs":geometry.uvs,"indices":geometry.indices,"geometry_key":key,"bounds":local})
+		batches.append([geometry,BLENDS[BLENDS.find(input.blend)],color,dark,points,local])
 	return {"batches":batches,"bounds":bounds,"has_bounds":has_bounds}
 
 func _color(value: Variant) -> Color:
@@ -404,31 +438,32 @@ func _apply_pose(pose: Dictionary) -> void:
 		if index >= batches.size():
 			item.hide();entry.copy.copy_mode=BackBufferCopy.COPY_MODE_DISABLED
 			continue
-		var batch: Dictionary = batches[index]
-		item.visible = batch.color.a > 0.0
-		entry.copy.local_bounds = batch.bounds
-		item.texture = _pages[batch.page]
-		if entry.blend != batch.blend:
+		var batch: Array = batches[index]
+		var geometry: Dictionary = batch[GEOMETRY]
+		item.visible = batch[COLOR].a > 0.0
+		entry.copy.local_bounds = batch[BOUNDS]
+		item.texture = _pages[geometry.page]
+		if entry.blend != batch[BLEND]:
 			var material := ShaderMaterial.new()
-			material.shader = _shader(batch.blend)
+			material.shader = _shader(batch[BLEND])
 			material.set_shader_parameter("mesh_pma",_pma)
 			item.material = material
-			entry.blend = batch.blend
-		item.material.set_shader_parameter("mesh_light",batch.color)
-		item.material.set_shader_parameter("mesh_dark",batch.dark)
-		var same_reference: bool = not batch.geometry_key.is_empty() and batch.geometry_key == entry.geometry_key
-		if entry.mesh == null or (not same_reference and (entry.uvs != batch.uvs or entry.indices != batch.indices or entry.points.size() != batch.points.size())):
+			entry.blend = batch[BLEND]
+		item.material.set_shader_parameter("mesh_light",batch[COLOR])
+		item.material.set_shader_parameter("mesh_dark",batch[DARK])
+		var same_reference: bool = not geometry.key.is_empty() and geometry.key == entry.geometry_key
+		if entry.mesh == null or (not same_reference and (entry.uvs != geometry.uvs or entry.indices != geometry.indices or entry.points.size() != batch[POINTS].size())):
 			var arrays: Array = []
 			arrays.resize(Mesh.ARRAY_MAX)
-			arrays[Mesh.ARRAY_VERTEX] = batch.points
-			arrays[Mesh.ARRAY_TEX_UV] = batch.uvs
-			arrays[Mesh.ARRAY_INDEX] = batch.indices
+			arrays[Mesh.ARRAY_VERTEX] = batch[POINTS]
+			arrays[Mesh.ARRAY_TEX_UV] = geometry.uvs
+			arrays[Mesh.ARRAY_INDEX] = geometry.indices
 			var mesh := ArrayMesh.new()
 			mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arrays,[],{},Mesh.ARRAY_FLAG_USE_DYNAMIC_UPDATE)
 			item.mesh = mesh;entry.mesh = mesh
-		elif entry.points != batch.points:
-			entry.mesh.surface_update_vertex_region(0,0,batch.points.to_byte_array())
-		entry.points=batch.points;entry.uvs=batch.uvs;entry.indices=batch.indices;entry.geometry_key=batch.geometry_key
+		elif entry.points != batch[POINTS]:
+			entry.mesh.surface_update_vertex_region(0,0,batch[POINTS].to_byte_array())
+		entry.points=batch[POINTS];entry.uvs=geometry.uvs;entry.indices=geometry.indices;entry.geometry_key=geometry.key
 	_bounds = pose.bounds
 	_has_bounds = pose.has_bounds
 	_refresh_blend_policy()

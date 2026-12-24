@@ -7,6 +7,7 @@ var auto_controls
 const TransferSheet=preload("res://scripts/ui/transfer_detail_sheet.gd")
 var transfer_sheet: RefCounted
 const STACK = preload("res://scripts/loot/current523_native_stack.gd")
+const HELD_TRADE = preload("res://scripts/quests/quest_held_trade523.gd")
 const BUYBACK = preload("res://scripts/shop/local_buyback.gd")
 var hud: Node
 var world: Node
@@ -53,7 +54,7 @@ func configure(controller: Node) -> void:
 	quantity = SpinBox.new()
 	quantity.name = "SellQuantity"
 	quantity.min_value = 1
-	quantity.max_value = 99
+	quantity.max_value = 1
 	quantity.step = 1
 	quantity.value = 1
 	quantity.value_changed.connect(func(_value: float) -> void: _quote())
@@ -99,7 +100,12 @@ func _refresh() -> void:
 		if query != "" and not name.to_lower().contains(query):
 			continue
 		var record: Dictionary = world._find_catalog_item_record(name)
-		if record.is_empty(): continue
+		if record.is_empty():
+			# Held reward gear has no catalog row; only what the original buys.
+			if name.begins_with(HELD_TRADE.PREFIX) and filter_kind != "소모품":
+				for id: String in instances:
+					if instances[id].get("name") == name and HELD_TRADE.is_gear(world,name,id) and HELD_TRADE.listed(world,{"name":name,"instance_id":id}): _add_item(name,1,id,"+0")
+			continue
 		var equipment: bool = str(world._enhancement_kind_for_record(record)) != ""
 		if filter_kind == "장비" and not equipment:
 			continue
@@ -144,7 +150,7 @@ func _select(index: int) -> void:
 		return
 	selected = index
 	var entry: Dictionary = entries[index]
-	quantity.max_value = 1 if str(entry.get("instance_id","")) != "" else mini(99,int(entry["count"]))
+	quantity.max_value = 1 if str(entry.get("instance_id","")) != "" else int(entry["count"])
 	quantity.value = 1
 	_quote()
 	if auto_controls != null: auto_controls.refresh()
