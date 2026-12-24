@@ -9,6 +9,8 @@ extends RefCounted
 ## half-open frames with blank rows above the samples. Each nonempty frame must
 ## end exactly on its stored end under one of the two readings and keep every
 ## sample inside; anything else is rejected. The canvas covers the samples.
+## Only a file rejected that way is read a second time without stray tiles: see
+## without_stray_tiles(). A file that already decodes is never read differently.
 ## RGB expansion, alpha and overwrite compositing remain configurable estimates.
 const LEGACY_INPUT_BYTES = 2 * 1024 * 1024
 # Original 523 boss roles reference pinned members up to 14,398,067 bytes.
@@ -106,6 +108,10 @@ static func _parse(raw: PackedByteArray) -> Dictionary:
 		var candidate: Dictionary = _parse_candidate(body,entries)
 		if candidate.ok: passed.append(candidate)
 		else: errors.append(str(candidate.error))
+	if passed.is_empty():
+		for entries: int in layouts:
+			var candidate: Dictionary = _parse_candidate(body,entries,true)
+			if candidate.ok: passed.append(candidate)
 	if passed.size() != 1:
 		return _fail("SP2 palette marker %d has %d complete valid layouts: %s" % [marker,passed.size(),"; ".join(errors)])
 	var parsed: Dictionary = passed[0]
@@ -115,13 +121,13 @@ static func _parse(raw: PackedByteArray) -> Dictionary:
 	parsed["estimated"] = true
 	return parsed
 
-static func _parse_candidate(body: PackedByteArray,entries: int) -> Dictionary:
+static func _parse_candidate(body: PackedByteArray,entries: int,drop_stray: bool = false) -> Dictionary:
 	var started: int = FRAME_HITCH.now()
-	var result: Dictionary = _parse_candidate_measured(body, entries)
+	var result: Dictionary = _parse_candidate_measured(body, entries, drop_stray)
 	FRAME_HITCH.detail("sp2.decoder_candidate", started)
 	return result
 
-static func _parse_candidate_measured(body: PackedByteArray,entries: int) -> Dictionary:
+static func _parse_candidate_measured(body: PackedByteArray,entries: int,drop_stray: bool) -> Dictionary:
 	var metadata_started: int = FRAME_HITCH.now()
 	var reader := Reader.new(body)
 	if reader.u8() != 254: return _fail("Missing FE header.")
@@ -210,6 +216,7 @@ static func _parse_candidate_measured(body: PackedByteArray,entries: int) -> Dic
 		for frame: Dictionary in group.frames:
 			if frame.empty: continue
 			var rule: String = frame_bounds_rule(frame.bounds,frame.sample_extent)
+			if rule.is_empty() and drop_stray: rule = without_stray_tiles(frame,group.blocks)
 			if rule.is_empty(): return _fail("SP2 sample extent does not match native half-open bounds (nor end-inclusive bounds).")
 			frame["bounds_rule"] = rule
 			if rule != "half_open": all_exact = false
@@ -245,6 +252,33 @@ static func frame_bounds_rule(stored: Rect2i,extent: Rect2i) -> String:
 	if extent.end == stored.end and extent.position.x <= stored.position.x and extent.position.y <= stored.position.y: return "half_open_overflow"
 	if extent.end == inclusive.end and extent.position.x <= stored.position.x and extent.position.y <= stored.position.y: return "end_inclusive_overflow"
 	return ""
+
+## Two death frames of the guard 51 (51-24, group bit 5; bodies 148, 3136 and
+## 23923) hold a few black tiles far below the figure, while the stored bounds
+## end exactly on the figure's own last pixel. The references that lie entirely
+## outside the stored bounds are left out when all the others fill those bounds
+## exactly; the frame then gets that rule. Otherwise nothing changes and "" is
+## returned. Whether the client clips these tiles is not known: leaving them out
+## is a TWILIGHT reading of the stored bounds.
+static func without_stray_tiles(frame: Dictionary,blocks: Array[Dictionary]) -> String:
+	var stored: Rect2i = frame.bounds
+	var inclusive := Rect2i(stored.position,stored.size + Vector2i.ONE)
+	var kept: Array[Dictionary] = []
+	for ref: Dictionary in frame.refs:
+		var block: Dictionary = blocks[int(ref.index)]
+		var tile: Rect2i = block.sample_bounds
+		tile.position += _placement(ref,block)
+		if block.empty or tile.intersects(inclusive): kept.append(ref)
+	if kept.size() == frame.refs.size(): return ""
+	var geometry: Dictionary = _frame_geometry({"refs":kept},blocks)
+	if not geometry.ok or geometry.empty: return ""
+	var rule: String = "half_open" if geometry.extent == stored else ("end_inclusive" if geometry.extent == inclusive else "")
+	if rule.is_empty(): return ""
+	frame["stray_references"] = frame.refs.size() - kept.size()
+	frame["refs"] = kept
+	frame["sample_count"] = geometry.sample_count
+	frame["sample_extent"] = geometry.extent
+	return rule
 
 static func _read_block(reader: Reader,block: Dictionary,palette_size: int) -> Dictionary:
 	var commands: PackedInt32Array = block.commands
