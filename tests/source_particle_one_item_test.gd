@@ -5,7 +5,9 @@ extends SceneTree
 ## those of the sprites: every blend pair with overlapping, turned, scaled and
 ## empty particles on opaque and transparent targets under a clip, and with the
 ## pack every panel of the original Fx_Item_Bless at the same seeds. Exact blends keep a sprite and a copy per particle.
-## Without a display only the structure is checked.
+## Headless nothing is drawn: only the structure and the node count are checked
+## and the marker says that the pixels were not. They are compared on a display in
+## the pack run and, without the pack, in source-sp2-compositor.yml.
 const PARTICLE=preload("res://scripts/ui/original_ui/source_particle.gd")
 const BLEND=preload("res://scripts/ui/original_ui/source_blend.gd")
 const FX=preload("res://scripts/ui/original_ui/source_item_bless_fx.gd")
@@ -14,6 +16,7 @@ const GLINTS: int=14
 var checks: int=0
 var failures: Array[String]=[]
 var evidence: Dictionary={}
+var pixel_comparisons: int=0
 
 class FakePack extends RefCounted:
 	var image: Texture2D
@@ -42,7 +45,7 @@ func _run() -> void:
 		await cost(drawn)
 	PARTICLE.one_item=true
 	BLEND.screen_copy_available=available
-	print("SOURCE_PARTICLE_ONE_ITEM_RESULT ",JSON.stringify(PRESENCE.partial({"checks":checks,"failures":failures,"evidence":evidence},pack and drawn,"pixels of the original glint","a GL display")))
+	print("SOURCE_PARTICLE_ONE_ITEM_RESULT ",JSON.stringify(PRESENCE.partial({"checks":checks,"failures":failures,"pixel_comparisons":pixel_comparisons,"evidence":evidence},pack and drawn,"pixels of the original glint","a GL display")))
 	quit(0 if failures.is_empty() else 1)
 
 func texture(pma: bool) -> Texture2D:
@@ -103,6 +106,11 @@ func target(transparent: bool, size: Vector2i) -> SubViewport:
 	made.add_child(ground)
 	return made
 
+## A headless run never draws: frame_post_draw would wait for ever.
+func frame(drawn: bool) -> void:
+	if drawn:await RenderingServer.frame_post_draw
+	else:await process_frame
+
 func pixels(from: SubViewport) -> PackedByteArray:
 	var image: Image=from.get_texture().get_image()
 	image.convert(Image.FORMAT_RGBA8)
@@ -147,6 +155,7 @@ func synthetic_pixels() -> void:
 			compared+=1
 			for row: Array in views:row[0].free()
 	evidence["synthetic_comparisons"]=compared
+	pixel_comparisons+=compared
 
 ## The glint of `panel` at `at` in `view`, with seeded emitters and its clocks
 ## stopped (entering the tree starts _process, so only then).
@@ -190,6 +199,7 @@ func original_pixels() -> void:
 		check(views[0][1][1].all(func(made: Node2D) -> bool:return made.get_child_count()==0) and views[1][1][1].all(func(made: Node2D) -> bool:return made.get_child_count()==2*made._quads.size() and not made._quads.is_empty()),panel+": each view drew its own way")
 		for row: Array in views:row[0].free()
 	evidence["original_comparisons"]=compared
+	pixel_comparisons+=compared
 
 ## Fourteen glints, a bag view full of blessed items: nodes, memory, step time.
 func cost(drawn: bool) -> void:
@@ -204,8 +214,8 @@ func cost(drawn: bool) -> void:
 		for step: int in range(300):
 			for made: Node2D in emitters:made.advance(1.0/60.0)
 		var row: Dictionary={"nodes":int(Performance.get_monitor(Performance.OBJECT_NODE_COUNT))-nodes,"kb":(OS.get_static_memory_usage()-held)/1024,"particles":emitters.reduce(func(sum: int, made: Node2D) -> int:return sum+made.state.particles.size(),0)}
-		await RenderingServer.frame_post_draw
-		await RenderingServer.frame_post_draw
+		await frame(drawn)
+		await frame(drawn)
 		# One frame of all emitters: the step, and what their items draw, between
 		# two marks redrawn just before and after them.
 		var marks: Array=[Node2D.new(),Node2D.new()]
@@ -213,22 +223,22 @@ func cost(drawn: bool) -> void:
 		for index: int in 2:
 			view.add_child(marks[index])
 			marks[index].draw.connect(func() -> void:clock[index]=Time.get_ticks_usec())
-		await RenderingServer.frame_post_draw
+		await frame(drawn)
 		var steps: Array=[]
 		var draws: Array=[]
-		for frame: int in range(120):
+		for turn: int in range(120):
 			var started: int=Time.get_ticks_usec()
 			marks[0].queue_redraw()
 			for made: Node2D in emitters:made.advance(1.0/60.0)
 			marks[1].queue_redraw()
 			steps.append(Time.get_ticks_usec()-started)
 			clock.clear()
-			await RenderingServer.frame_post_draw
+			await frame(drawn)
 			draws.append(int(clock.get(1,0))-int(clock.get(0,0)))
 		steps.sort()
 		draws.sort()
 		row["step_us"]=steps[60]
-		row["draw_us"]=draws[60]
+		if drawn:row["draw_us"]=draws[60]
 		if drawn:row["draw_calls"]=RenderingServer.viewport_get_render_info(view.get_viewport_rid(),RenderingServer.VIEWPORT_RENDER_INFO_TYPE_CANVAS,RenderingServer.VIEWPORT_RENDER_INFO_DRAW_CALLS_IN_FRAME)
 		evidence[("one_item" if one else "sprites")+("_again" if evidence.has("one_item" if one else "sprites") else "")]=row
 		view.free()
