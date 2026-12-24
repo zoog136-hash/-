@@ -351,6 +351,8 @@ func _window_spec(runtime: Object) -> Dictionary:
 func _refresh_fusion() -> Dictionary:
 	var runtime: Object=_runtime()
 	if not is_open() or runtime==null or _shown_tab!="fusion" or _tab!="fusion" or _lines.is_empty():return _stage()
+	# Its odds are of the stones before this press.
+	_close_chances()
 	var stones: Array=_inventory_stones.map(func(stone: Dictionary) -> String:return stone.instance_id)
 	var before: Dictionary=_shown
 	var spec: Dictionary=_window_spec(runtime)
@@ -452,7 +454,10 @@ func _fill_power(root: Node2D, out: Dictionary, runtime: Object) -> Dictionary:
 			if row.type=="FixedDesc" and not str(row.get("text","")).is_empty():options.append(str(row.text))
 		options.append("※ 발동·지배 몬스터 효과는 표시만 합니다")
 	elif int(set_state.get("equipped",0))==3:
-		options.append("같은 종류의 지배석 3종을 장착하면 권능이 활성화됩니다")
+		var least: int=0
+		for bonuses: Variant in runtime.contract().get("sets",{}).values().map(func(row: Dictionary) -> Array:return row.bonuses.keys()):
+			for grade: Variant in bonuses:least=int(grade) if least==0 else mini(least,int(grade))
+		options.append("%s 등급 이상의 같은 종류 지배석 3개를 장착하면 권능이 활성화됩니다" % str(SRC.GRADE_NAMES.get(least,"")))
 	var rows: Array=_set_rows(runtime,set_state,options)
 	var info: String="DominationStone_Power_Effect/Nd_Power_Info/"
 	var placed: int=0
@@ -489,7 +494,8 @@ func _fill_power(root: Node2D, out: Dictionary, runtime: Object) -> Dictionary:
 ## the others grey. `notes`: the last line of TWILIGHT's own.
 func _set_rows(runtime: Object, set_state: Dictionary, notes: Array[String]) -> Array:
 	var rows: Array=[]
-	if not _pack.manifest.scenes.has(ROW_SET_INFO):
+	# A sentence instead of a set takes the row that wraps.
+	if not _pack.manifest.scenes.has(ROW_SET_INFO) or not set_state.get("active",false):
 		for text: String in notes:rows.append({"member":ROW_OPTION,"height":80.0,"spec":{"Panel_OptionEffect/Text_List":{"role":"source_text","text":text,"cocos_wrap":true}}})
 		return rows
 	if set_state.get("active",false):
@@ -721,7 +727,7 @@ func _forward_drag(root: Node2D, out: Dictionary, suffix: String) -> void:
 ## a merge price, room left).
 func _inventory_pressed(index: int) -> Dictionary:
 	if _inventory_scroller.moved>12.0:return {"ok":true,"ignored_after_drag":true}
-	if index<0 or index>=_inventory_stones.size() or not _result.is_empty():return {"ok":true,"empty_slot":true}
+	if index<0 or index>=_inventory_stones.size() or (_tab=="fusion" and not _result.is_empty()):return {"ok":true,"empty_slot":true}
 	var stone: Dictionary=_inventory_stones[index]
 	if _tab=="dismantle":return _material_pressed(stone)
 	if _tab=="power":return _choose_stone(stone)
@@ -1179,9 +1185,11 @@ func _select_tab(tab: String) -> Dictionary:
 		_stage()
 		return staged
 	if old=="dismantle" and tab!=old:_reset_materials()
-	if tab=="dismantle":
+	# The result is saved: leaving the tab is its 확인.
+	if tab!="fusion":
 		_result={}
-		_fusion.clear()
+		_reel=[]
+	if tab=="dismantle":_fusion.clear()
 	return {"ok":true,"tab":tab}
 
 ## The original Tab_Dismantle shares its inventory, grade controls and
