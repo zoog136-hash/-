@@ -32,6 +32,16 @@
     {"casts": [120712, 77761], "every": 10, "weapons": [3], "cells": 12, "heal": 50, "mana": 30, "waves": [{"base": 200, "dice": 20, "sides": 20, "weapon": true, "spell": 44932, "attack_type": "ranged"}], "with": {"lmref_55d14b18db11893e": {"waves": [{"base": 200, "dice": 20, "sides": 20, "weapon": true, "spell": 120652, "attack_type": "ranged", "ignore_percent": 45}]}}}
    ]
   },
+  "lmref_5b10c791265516b1": {
+   "name": "오버 히트",
+   "rows": "64043 -> BuffClass 94362 (BuffBonus 378142) -> InvokeOption 24132; the stacks and what 선 버스트 does with them: elf_original523.json",
+   "summary": "근거리 일반 공격이 적중하면 5% 확률로 대상에게 과열이 5초 동안 쌓입니다(최대 11). 과열된 대상에게 선 버스트를 쓰면 과열이 사라지고 무기 피해에 1~5중첩 100, 6~10중첩 150, 11중첩 400이 더해집니다. 피닉스를 익히면 16중첩까지 쌓이고, 16중첩에서는 무기 피해에 800과 대상 최대 HP의 12.5%가 더해집니다.",
+   "set": {"proc_chance": 0.05, "attack_type": "melee"},
+   "drop": ["reference_debuff", "reference_debuff_stacks", "reference_dot", "reference_dot_seconds", "duration", "accuracy"],
+   "options": [
+    {"chance": 0.05, "weapons": [1, 2, 4, 6], "attack_type": "melee", "heat": 1, "link": 378142, "option": 24132}
+   ]
+  },
   "lmref_dfa5e5ffe6ab60eb": {
    "name": "엘리멘탈 실드(스피릿)",
    "rows": "37761; needs 37233 (346002); BuffClass 73781 (BuffBonus 233261-233391) and, with a bow, 55501 (73451-189243)",

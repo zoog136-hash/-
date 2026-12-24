@@ -679,6 +679,7 @@ func _resolve_uncached(record: Dictionary) -> Dictionary:
 	if result.get("reference_flexible_weapon", false) and world._current_weapon_type() == "활":
 		result["attack_type"] = "ranged"
 		result["range"] = maxf(314, float(result.get("range", 0)))
+	if result.has("weapon_forms523"): result.merge(result.weapon_forms523.get(str(source_weapon_type_id()), {}), true)
 	_replace_spell(result, job)
 	# Self-made name-matched boosts (reference_boost_skills, fairy master +25
 	# heal / +12 MP) have no original basis and are not applied (user rule
