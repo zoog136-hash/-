@@ -1576,6 +1576,10 @@ func original_world_name_font() -> FontFile:
 		return null
 	return original_main_ui_controller.original_font("Font/font_B.ttf")
 
+## The mounted UI pack the overhead HP bar takes its pictures from.
+func original_overhead_pack() -> RefCounted:
+	return original_main_ui_controller.get("_pack") if is_instance_valid(original_main_ui_controller) else null
+
 func original_item_name_font() -> FontFile:
 	return original_world_name_font()
 

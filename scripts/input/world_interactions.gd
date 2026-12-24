@@ -6,8 +6,10 @@ const UI = preload("res://scripts/ui/renewal_theme.gd")
 const NativeList = preload("res://scripts/ui/native_touch_list.gd")
 const NativeButton = preload("res://scripts/ui/native_touch_button.gd")
 const TOWN_NPCS = preload("res://scripts/npc/source523_town_npcs.gd")
+const EVENT_PICTURES = preload("res://scripts/animation/event_pictures523.gd")
 ## Ground tap marker drawn in code (user-approved self-drawn effect,
-## 2026-12-07): Lineage M's touch-move marker is not in any installed pack.
+## 2026-12-07), for a pack without the original touch-move marker
+## (SpecialSprite MovementTouchSelector 13758).
 const GROUND_CLICK_FX = preload("res://scripts/input/ground_click_fx.gd")
 const CLICK_FX_LIFETIME := GROUND_CLICK_FX.LIFETIME
 ## Holding the finger/button on the ground repeats the ground tap each second.
@@ -124,6 +126,7 @@ func ground_click(point: Vector2) -> void:
 	world._set_click_destination(clicked,"",true)
 
 func play_click_effect(world_point: Vector2) -> Dictionary:
+	if EVENT_PICTURES.touch_ground(world, world_point): return {"ok": true, "kind": "original_touch_selector"}
 	var fx: Node2D = GROUND_CLICK_FX.new()
 	fx.name = "GroundClickFx"
 	fx.z_index = 10

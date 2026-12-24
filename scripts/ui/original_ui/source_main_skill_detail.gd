@@ -82,6 +82,7 @@ func open(pack: RefCounted,parent: Node,record: Dictionary,hud: Node,dismiss: Ca
 			if not resolved.is_empty():skill=resolved
 			learning=learning_rows(record,service.catalog)
 	var rows: Array=readout(record,skill,learning)
+	if str(record.get("local_kind",""))=="elemental_weapon" and is_instance_valid(world):rows.append_array(world.original_skills.local_runtime.elemental_weapon_rows())
 	var body: String=description(record,skill)
 	if is_instance_valid(world) and not is_guardian(record):rows.append_array(proc_rows(record,skill,world.get("original_skills"),body))
 	var spec: Dictionary={
