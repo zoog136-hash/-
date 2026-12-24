@@ -518,6 +518,13 @@
     "TWILIGHT_CHARACTER_REGRESSION_ISOLATED": "1"
    }
   },
+  "domination_dismantle_main_test": {
+   "timeout": 600,
+   "reason": "원본 팩과 추가 팩 a9의 분해 탭 기록이 필요하다: 실제 Main에서 터치로 지배석을 등록·분해하고, 파편 수·저장·잠긴 지배석이 남는지 본다. 자기만의 빈 프로필(ISOLATED_CHECKS)에서 돌므로 그 표시를 켠다.",
+   "env": {
+    "TWILIGHT_DISPOSABLE_DOMINATION_TEST": "1"
+   }
+  },
   "player_notice_wording_main_test": {
    "reason": "원본 묶음을 바닥에 내려놓을 때의 안내 문구를 실제 원본 아이템으로 확인한다."
   },
