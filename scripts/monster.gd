@@ -1150,12 +1150,17 @@ const MISSING_GOAL_SLACK: float = 72.0
 ## same goal and in a dead end it stands still instead of pacing to and fro.
 const NEAREST_GAIN_CELLS: int = 3
 const NEAREST_ROUTE = preload("res://scripts/monsters/nearest_route.gd")
+## A route is walked on while its goal stays put. Searched again every 0.65 s it
+## began at the middle of the actor's own cell, a step of up to 16 px back at
+## every corner, and cost a search each time.
+const ROUTE_GOAL_SLACK: float = 24.0
 static var _long_search_frame: int = -LONG_SEARCH_STEP_GAP
 var route_failed: bool = false
 var home_blocked_remaining: float = 0.0
 var foe_blocked_remaining: float = 0.0
 var _missing_wait: float = 0.0
 var _missing_goal: Vector2 = Vector2.INF
+var _route_goal: Vector2 = Vector2.INF
 var _long_search: Dictionary = {}
 var _long_route: bool = false
 var _nearest_allowed: bool = false
@@ -1170,6 +1175,7 @@ func _forget_routes() -> void:
 	_long_search = {}
 	_long_route = false
 	_nearest_walk = false
+	_route_goal = Vector2.INF
 
 func _walk_home(delta: float) -> void:
 	route_failed = false # Not a miss left by another walk (a step back, an AI user).
@@ -1206,6 +1212,7 @@ func _on_route_missing(goal: Vector2) -> void:
 	path_index = 0
 	_long_route = false
 	_nearest_walk = false
+	_route_goal = Vector2.INF
 	if _walk_to_nearest(goal): return
 	var field: Object = world_controller.field_map
 	if shows_boss_marker() and field != null and field.has_method("hunt_path_step"):
@@ -1245,6 +1252,7 @@ func _advance_long_search(goal: Vector2) -> void:
 	_long_search = {}
 	path = step.path
 	path_index = 0
+	_route_goal = Vector2.INF
 	_long_route = not path.is_empty()
 	route_failed = path.is_empty()
 	repath_cooldown = LONG_SEARCH_RETRY_SECONDS
@@ -1262,6 +1270,7 @@ func _move_toward(goal: Vector2, delta: float, speed_ratio: float = 1.) -> void:
 			repath_cooldown = .65+float(get_instance_id()%7)*.015
 			path = PackedVector2Array([goal])
 			path_index = 0
+			_route_goal = goal
 			_long_search = {}
 			_long_route = false
 			_nearest_walk = false
@@ -1269,6 +1278,8 @@ func _move_toward(goal: Vector2, delta: float, speed_ratio: float = 1.) -> void:
 			repath_cooldown = .65+float(get_instance_id()%7)*.015 # Walk it to its end first.
 		elif not _long_search.is_empty():
 			_advance_long_search(goal)
+		elif not _nearest_walk and path_index < path.size() and goal.distance_to(_route_goal) < ROUTE_GOAL_SLACK:
+			repath_cooldown = .65+float(get_instance_id()%7)*.015 # The way it walks still leads there.
 		elif _missing_wait > 0. and goal.distance_to(_missing_goal) < MISSING_GOAL_SLACK:
 			repath_cooldown = .65+float(get_instance_id()%7)*.015
 			route_failed = true
@@ -1295,13 +1306,14 @@ func _move_toward(goal: Vector2, delta: float, speed_ratio: float = 1.) -> void:
 			else:
 				path = found
 				path_index = 0
+				_route_goal = goal
 				_long_route = false
 				_nearest_walk = false
 		else:
 			# This physics step's searches are spent: keep the current path and
 			# search again on the next step (no cooldown, no teleport).
 			FRAME_HITCH.count("monster.path_deferred")
-	while path_index<path.size() and global_position.distance_to(path[path_index])<8.: path_index += 1
+	_pass_route_points()
 	if path_index>=path.size():
 		if _nearest_walk:
 			# Search on from here at once.
@@ -1334,6 +1346,17 @@ func _move_toward(goal: Vector2, delta: float, speed_ratio: float = 1.) -> void:
 		repath_cooldown = 0.0
 		path = PackedVector2Array()
 		path_index = 0
+
+## A point is reached within 8 px, but left for the next one only by a line the
+## map allows: a diagonal step begun beside the middle of its cell misses the
+## corner by a hair, is refused, and going round it is a step back.
+func _pass_route_points() -> void:
+	while path_index < path.size():
+		var left: float = global_position.distance_to(path[path_index])
+		if left >= 8.0: return
+		if left > 0.5 and path_index + 1 < path.size() and is_instance_valid(world_controller) and world_controller.field_map is OriginalPlayableField \
+				and not world_controller.field_map.line_clear(global_position,path[path_index+1]): return
+		path_index += 1
 
 const CORNER_REFUSED_SECONDS: float = 0.06
 
@@ -1437,9 +1460,9 @@ func _roam_field(delta: float) -> void:
 			goal = home_position
 		path = world_controller.find_world_path(global_position,goal)
 		path_index = 0
+		_route_goal = Vector2.INF # A stroll is not the way a chase or the way home left.
 		path_stuck_elapsed = 0.0
-	while path_index < path.size() and global_position.distance_to(path[path_index]) < 8:
-		path_index += 1
+	_pass_route_points()
 	if path_index >= path.size():
 		velocity = Vector2.ZERO
 		return
