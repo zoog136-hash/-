@@ -131,6 +131,18 @@ func _synthetic_edges() -> void:
 	var played := domain.event({"kind": "kill", "amount": 2}, context, state)
 	var quest_claim := domain.propose({"action": "pass_quest_claim", "pass_id": 50, "quest_id": 70}, context, played.state)
 	check(quest_claim.ok and domain.validate_state(quest_claim.state).is_empty(), "synthetic completed task survives strong save validation")
+	# The save check reads the pass quests play can advance from the rows kept
+	# at loading: the source's own rows, dropped with a new archive generation.
+	check(not domain._kept_rows.is_empty(), "the rows of playable pass quests are kept")
+	for kept: String in domain._kept_rows:
+		check(domain._kept_rows[kept] == source.row(kept.get_slice(":", 0), int(kept.get_slice(":", 1))) and domain._row(kept.get_slice(":", 0), int(kept.get_slice(":", 1))) == domain._kept_rows[kept], "a kept row is the source row: " + kept)
+	var forged: Dictionary = played.state.duplicate(true)
+	forged.quest_progress["50:71:season"] = {"80": 1}
+	check(not domain.validate_state(forged).is_empty(), "progress of a quest the pass does not have is rejected")
+	var generation: int = domain._kept_generation
+	domain._kept_generation = -1
+	check(domain.validate_state(played.state).is_empty() and not domain.validate_state(forged).is_empty(), "a new archive generation reads the source again with the same answers")
+	domain._kept_generation = generation
 	if quest_claim.ok:
 		var damaged: Dictionary = quest_claim.state.duplicate(true)
 		for token in damaged.quest_progress:

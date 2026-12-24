@@ -564,6 +564,10 @@ func content_key_checks(data: Dictionary) -> void:
 	request_keys.sort()
 	check(request_keys == ["consumer","kind","loop_policy","manifest_sha256","mode","role_actions","role_actor_ids","screen_copy","sprite_id"], "request key fields are content only: " + str(request_keys))
 	check(STORE.file_for(inputs) == "actors/npc_%d.twca" % ACTOR, "bundle file named by consumer and body sprite only")
+	var golem: Dictionary = {"consumer":"npc", "sprite_id":49, "role_actions":{"idle":3}}
+	check(STORE.file_for(golem) == "actors/npc_49.twca", "the golem of a town keeps the file the game pack ships")
+	golem.role_actions = {"idle":3, "walk":0, "attack":1, "hit":2, "death":8}
+	check(STORE.file_for(golem) == "actors/npc_49_field.twca", "the golem that fights has a file an add-on can bring")
 	# The same bank at another install path (another pack's folder) gives the
 	# same key; the pinned source pack ID is not part of it.
 	var moved: Dictionary = selection(data)
