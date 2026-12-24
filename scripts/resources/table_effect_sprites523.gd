@@ -91,7 +91,18 @@ static func pairs() -> Array:
 	for row: Dictionary in SOURCE.table_rows("TeleportEffect"):
 		push.call("teleport", row.get("LeaveEffectSpriteID"))
 		push.call("teleport", row.get("EnterEffectSpriteID"))
+	# Every group by itself too: the client plays some by name, without a row
+	# that points at them (광전사 레이지 58 / 68, 사신 패러독스 103 to 133).
 	var groups: Dictionary = sprite_groups()
+	for row: Dictionary in SOURCE.table_rows("SpriteGroup"):
+		if absent_name(str(row.get("Name", ""))) or str(row.get("Name", "")).ends_with("CollapseCell"): continue
+		for sprite: Variant in groups.get(_int(row.get("ID")), []): push.call("group", sprite)
+	# A card's skill awakening going off, by deck and grade (value kinds 32, 42).
+	for row: Dictionary in SOURCE.table_rows("BuffCardSkillAwakenValue"):
+		if _int(row.get("BuffCardSkillAwakenValueTypeID")) in [32, 42]: push.call("skill_awaken", row.get("Value"))
+	# An elemental weapon's hit (InvokeOption type 34) keeps its sprite in Param3.
+	for row: Dictionary in SOURCE.table_rows("InvokeOption"):
+		if _int(row.get("InvokeOptionTypeID")) == 34: push.call("element_weapon", row.get("Param3"))
 	for entry: Array in [["SpellClass", ["CasterEffectSpriteGroupID", "AdditionalEffectSpriteGroupID"]], ["InvokeOption", ["TargetEffectSpriteGroupID", "AttackerEffectSpriteGroupID"]]]:
 		for row: Dictionary in SOURCE.table_rows(entry[0]):
 			if row.get("TestSpell") == true: continue
@@ -99,6 +110,6 @@ static func pairs() -> Array:
 				for sprite: Variant in groups.get(_int(row.get(field)), []): push.call("group", sprite)
 	for row: Dictionary in SOURCE.table_rows("SpellClass"):
 		if row.get("TestSpell") == false: push.call("hostile", row.get("HostileEffectSpriteID"))
-	for entry: Array in [["GameClassSpellGroup", "EffectSpriteID"], ["TotemResonance", "EffectSpriteID"], ["SpellMoveEffect", "EffectSpriteID"], ["BuffChainingEffect", "EffectSpriteId"], ["VoidField", "EffectDefenceSpriteID"], ["SpellReduceCoolTimeEffect", "SpriteID"], ["ContractDamageLink", "TargetSpriteID"]]:
+	for entry: Array in [["GameClassSpellGroup", "EffectSpriteID"], ["TotemResonance", "EffectSpriteID"], ["SpellMoveEffect", "EffectSpriteID"], ["BuffChainingEffect", "EffectSpriteId"], ["VoidField", "EffectDefenceSpriteID"], ["SpellReduceCoolTimeEffect", "SpriteID"], ["ContractDamageLink", "TargetSpriteID"], ["ChallengeExtraRewardSection", "EffectSpriteID"]]:
 		for row: Dictionary in SOURCE.table_rows(entry[0]): push.call("table:" + str(entry[0]), row.get(entry[1]))
 	return out
