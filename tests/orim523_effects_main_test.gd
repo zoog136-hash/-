@@ -13,6 +13,10 @@ const RULES = preload("res://scripts/orim523/orim523_skill_rules.gd")
 const SELECT = preload("res://scripts/resources/current523_source_effect_selection.gd")
 ## The original bank holds no action of these two (올마이티 aura, 페이트 사이클 bind).
 const NOT_IN_BANK := [26845,26856]
+## The full pack run installs the older original bank (pack-63fb1355), which also
+## lacks 판타즘's sleep mark. The bank the game ships with
+## (cooked_actor_pins.SOURCE_BANK_MANIFEST_SHA256) and its phone pack have it.
+const NOT_IN_OLDER := {"587b419b38fd9e66639b315788011c986439a005b2525942162ff71febc81eeb": [6530]}
 var checks: int = 0
 var failures: Array[String] = []
 var evidence: Dictionary = {}
@@ -185,7 +189,14 @@ func every_sprite() -> void:
 		if drawn%8==0: await process_frame
 	evidence["drawn"] = drawn
 	evidence["absent"] = magic.fx.missing.duplicate()
-	ck(drawn>120 and magic.fx.missing.keys().all(func(sprite: int) -> bool: return sprite in NOT_IN_BANK),"every one but two is in the bank: %d %s" % [drawn,str(magic.fx.missing)])
+	var lacking: Array = magic.fx.missing.keys()
+	lacking.sort()
+	var known: Array = older_lacks()+NOT_IN_BANK
+	known.sort()
+	evidence["bank"] = str(magic.fx._options.get("manifest_sha256","")).left(8)
+	ck(drawn>120 and lacking==known,"every one but %s is in the bank: %d %s" % [str(known),drawn,str(magic.fx.missing)])
+
+func older_lacks() -> Array: return NOT_IN_OLDER.get(str(magic.fx._options.get("manifest_sha256","")),[])
 
 # --- One at a time ------------------------------------------------------------
 
@@ -281,6 +292,15 @@ func states() -> void:
 	ck(shown(176).is_empty() and magic.fx.loops==0,"until the state ends")
 	skills({"421":0})
 	pump(0.1)
+	if 6530 in older_lacks():
+		# Its sleep still works without the picture; another state's stands in
+		# for it below, so that its places are checked with this bank too.
+		ck(foes[0].is_stunned() and magic.fx._marks.is_empty(),"판타즘 without its picture still puts to sleep")
+		for rule: Dictionary in model.rules.values():
+			if rule.status==[6530]: rule.status = [21769]
+		stage([Vector2(2,0),Vector2(12,0)])
+		skills({"421":0})
+		pump(0.1)
 	ck(magic.fx._marks.size()==1,"판타즘 marks the sleeper")
 	var mark: Dictionary = magic.fx._marks.values()[0].values()[0]
 	var place: Vector2 = foes[0].global_position
