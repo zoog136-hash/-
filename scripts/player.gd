@@ -852,6 +852,7 @@ func is_feared() -> bool:
 
 ## `named`: the effect that brought it already shows its own name.
 func apply_fear(duration: float, source_position: Vector2, named: bool = false) -> void:
+	if status_immunities.has("fear"): return
 	var landed: bool = not is_feared()
 	fear_remaining = maxf(fear_remaining, maxf(0.0, duration))
 	fear_source_position = source_position
@@ -873,6 +874,7 @@ func is_held() -> bool:
 	return hold_remaining > 0.0
 
 func apply_hold(duration: float) -> void:
+	if status_immunities.has("hold"): return
 	var landed: bool = not is_held()
 	hold_remaining = maxf(hold_remaining, maxf(0.0, duration))
 	velocity = Vector2.ZERO
@@ -898,9 +900,14 @@ func _tick_stun(delta: float) -> void:
 func is_stunned() -> bool:
 	return stun_remaining > 0.0 or source_523_stunned
 
+## Controls refused while an equipment self buff lasts (할파스의 투구 램페이지);
+## published by enchant_aura523.
+var status_immunities: Dictionary = {}
+
 ## The name of a control over the head once, when it lands (original BuffClass
 ## names, see player_debuffs523.gd); a refresh of the same one stays silent.
 func apply_stun(duration: float) -> void:
+	if status_immunities.has("stun"): return
 	var landed: bool = stun_remaining <= 0.0
 	stun_remaining = maxf(stun_remaining, maxf(0.0, duration))
 	if is_stunned(): cancel_attack()
