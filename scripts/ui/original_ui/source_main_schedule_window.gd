@@ -10,14 +10,16 @@ const FeatureReview=preload("res://scripts/ui/original_ui/source_main_awakening_
 ## charge). Selecting a ground shows the existing movement assessment;
 ## 스케줄 시작 moves there through world.auto_hunting_move (quote -> HUD
 ## confirmation; the world repeats every check, charges and saves) and turns
-## AUTO on, 스케줄 중지 turns AUTO off. The 옵션 tab (Schedule_Tap_Option,
-## source_schedule_option_bindings.gd) shows the schedule return options of
+## AUTO and the schedule route (inventory_maintenance.schedule_begin: the saved
+## options and the daily limits) on, 스케줄 중지 turns both off. The 옵션 tab
+## (Schedule_Tap_Option, source_schedule_option_bindings.gd) shows the schedule return options of
 ## inventory_maintenance (the state the TWILIGHT settings screen edits) on
 ## the original option widgets, and its help opens the original
 ## Schedule_Tooltip; when the pack has no option tab layout the 옵션 button
 ## opens the existing 자동사냥 panel instead.
-## Manual lists select an existing ground for the same single move. No
-## automatic ranking, timed chaining or offline play is simulated.
+## Without a tapped ground 스케줄 시작 takes the first ground of the active list
+## that may be hunted now, and the route goes on with the list by priority when a
+## category's time is used up. No automatic registration or offline play.
 const OPTION=preload("res://scripts/ui/original_ui/source_schedule_option_bindings.gd")
 const SCHEDULE=preload("res://scripts/warehouse/schedule_return.gd")
 const MAP_TRAVEL=preload("res://scripts/maps/current523_map_teleport.gd")
@@ -145,7 +147,8 @@ func _spec() -> Dictionary:
 		spec["ListView_Button/"+PANELS[id]+"/Btn_Pressed"]={"visible":on,"activate":Callable(self,"_category").bind(id)}
 	# 스케줄 시작 / 중지: AUTO off with a usable ground / AUTO on.
 	var auto: bool=_running()
-	var usable: bool=selected>=0 and bool(_assess(_entry(selected)).get("ok",false))
+	var chosen: int=-1 if auto else _start_ground()
+	var usable: bool=chosen>=0 and bool(_assess(_entry(chosen)).get("ok",false))
 	spec["Btn_Play/Btn_Disabled"]={"visible":not auto and not usable,"activate":Callable(self,"_start")}
 	spec["Btn_Play/Btn_Start"]={"visible":not auto and usable,"activate":Callable(self,"_start")}
 	spec["Btn_Play/Btn_Stop"]={"visible":auto,"activate":Callable(self,"_stop")}
@@ -416,10 +419,33 @@ func _empty_supplies() -> Array:
 		if not key.is_empty() and service.schedule_owned(key)==0:missing.append(item.duplicate())
 	return missing
 
+## The ground 스케줄 시작 goes to: the tapped one, else the first of the active
+## list that may be hunted now (its first one shows why when none may).
+func _start_ground() -> int:
+	if selected>=0 or not _editor:return selected
+	var ids: Array=_active_ids(_presets)
+	if ids.is_empty():return -1
+	return int(maintenance().schedule_next_ground().get("id",ids[0]))
+
+## The start review's lines about the route: no HP potion (UITextData 43941),
+## the grounds that follow and the original cost notices.
+func _route_lines(host: Object,chosen: int,no_potion: bool) -> Array[String]:
+	var lines: Array[String]=[]
+	if no_potion:lines.append(host.ui_text(43941,"체력 회복제 보유 개수가 0입니다. 이대로 스케줄을 시작하시겠습니까?"))
+	var following: Array=host.schedule_list().filter(func(id: Variant) -> bool:return int(id)!=chosen)
+	if following.is_empty():return lines
+	lines.append("이용 시간이 끝나면 스케줄 리스트의 사냥터 %d곳을 순위대로 이어서 진행합니다." % following.size())
+	var notices: Array[String]=[SCHEDULE.schedule_text("SCHEDULE_POPUP_HELP\\LISTVIEW\\PANEL_COST\\LABEL_2").trim_prefix("2. ")]
+	if following.any(func(id: Variant) -> bool:return str(_entry(int(id)).get("currency",{}).get("Name",""))=="Gem"):
+		notices.append(SCHEDULE.schedule_text("SCHEDULE_POPUP_REGISTRATION\\ND_POPUP\\ND_NOTICE\\LABEL_NOTICE").replace("\r",""))
+	lines.append_array(notices.filter(func(text: String) -> bool:return not text.is_empty()))
+	return lines
+
 func _start() -> Dictionary:
 	if _dragged():return {"ok":true,"ignored_after_drag":true}
 	if _running():return _fail("source_schedule_already_running")
-	var entry: Dictionary=_entry(selected)
+	var tapped: int=selected
+	var entry: Dictionary=_entry(_start_ground())
 	if entry.is_empty():
 		_message("사냥터를 선택하세요")
 		return {"ok":false}
@@ -439,6 +465,13 @@ func _start() -> Dictionary:
 	if not assessed.get("ok",false):
 		_message(str(assessed.get("reason","이동할 수 없습니다")))
 		return {"ok":false}
+	var route: Object=maintenance()
+	if route!=null and not route.has_method("schedule_begin"):route=null
+	var category_id: int=int(entry.category.ID)
+	var problem: String=route.schedule_start_problem(category_id) if route!=null else ""
+	if not problem.is_empty():
+		_message(problem)
+		return {"ok":false,"reason":problem}
 	var owner: Object=hud()
 	if owner==null or not owner.has_method("confirm_action"):return _fail("source_schedule_window_confirmation_unavailable")
 	var schedule_id: int=int(entry.schedule.ID)
@@ -448,32 +481,40 @@ func _start() -> Dictionary:
 	var title: String="스케줄 시작"
 	var message: String="%s\n이동 비용 %s · 도착 후 AUTO 시작" % [entry_name(entry),cost]
 	if not missing.is_empty():
-		# Original UIText 43931 continues with a town detour. Local AUTO
-		# has no such detour. Keep its existing purchase and movement order.
+		# Original UIText 43931 continues with a town detour. The local
+		# purchase needs none: schedule_begin buys before the teleport.
 		var source=preload("res://scripts/resources/current523_definition_rows.gd")
 		title=str(source.row("UITextData_Korean",43951).get("Description","아이템 부족"))
 		message="자동 구매 설정 아이템 중 보유 개수 0인 항목이 %d개 있습니다.\n%s\n소모품 보충은 자동 구매 설정에 따릅니다." % [missing.size(),message]
+	var no_potion: bool=route!=null and not route.schedule_has_potion()
+	if route!=null:message="\n".join([message]+_route_lines(route,schedule_id,no_potion))
 	FeatureReview.request(owner,title,message,"시작",func(_count: int) -> void:
-		if _scene!=reviewed_scene or selected!=schedule_id or _running():return
+		if _scene!=reviewed_scene or selected!=tapped or _running():return
 		if _empty_supplies()!=missing:
 			_message("보유 소모품이 바뀌었습니다. 다시 시작하세요.")
 			return
 		var host: Object=maintenance() if _has_report() else null
-		var before: int=int(world().gold) if host!=null else 0
 		var departure: String=host.schedule_report_place() if host!=null else ""
+		var begun: Dictionary=route.schedule_begin(category_id,no_potion) if route!=null else {"ok":true}
+		if not begun.get("ok",false):
+			_message(str(begun.get("reason","")))
+			if is_open():_stage()
+			return
+		var before: int=int(world().gold) if host!=null else 0
 		var moved: Dictionary=world().call("auto_hunting_move",schedule_id,link_id)
 		if moved.get("ok",false) and host!=null:
 			host.schedule_report_arrived(departure,MAP_TRAVEL._strip_tags(entry_name(entry)),moved,before-int(world().gold))
 		_message(str(moved.get("reason","이동 결과 확인 실패")))
 		if moved.get("ok",false) and not _auto_on() and owner.has_signal("auto_pressed"):owner.emit_signal("auto_pressed")
-		if moved.get("ok",false) and _auto_on() and maintenance()!=null:
-			maintenance().schedule_started=true
+		if route!=null:route.schedule_begun(moved.get("ok",false) and _auto_on())
+		elif moved.get("ok",false) and _auto_on() and maintenance()!=null:maintenance().schedule_started=true
 		if is_open():_stage())
 	return {"ok":true,"quoted":"auto_hunting_move","schedule":schedule_id}
 
 func _stop() -> Dictionary:
 	var owner: Object=hud()
 	if _auto_on() and owner!=null and owner.has_signal("auto_pressed"):owner.emit_signal("auto_pressed")
+	elif _running() and maintenance().has_method("schedule_stop"):maintenance().schedule_stop()
 	return _stage()
 
 ## 옵션: the original option tab when the pack has its layout, else the

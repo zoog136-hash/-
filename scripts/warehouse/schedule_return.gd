@@ -11,8 +11,8 @@ extends RefCounted
 ## original value or string is committed here):
 ## - ConstantData PowerSavingModeReturnScrollItemClassID: the return scroll an
 ##   automatic town return uses (UI: the return scroll is used automatically).
-## - ConstantData ServerAutoScheduleLimitLevel: below it the schedule route is
-##   unavailable.
+## - ConstantData ScheduleLevelLimit: below it the schedule route is
+##   unavailable (ServerAutoScheduleLimitLevel is the server-run 무접속 플레이's).
 ## - ConstantData MaxExtendableInventorySlotCount: the bag size the existing
 ##   inventory readout uses (lineage_inventory_ui._slot_capacity).
 ## - ConstantData AutoBuyMaxCount: the most auto-buy registrations (TWILIGHT
@@ -23,8 +23,7 @@ extends RefCounted
 ## 미해석 (not run, nothing guessed): 자동 구매 - 마법 주문서 상인 (BuyMagic; the
 ## merchant's identity is not pinned), AutoEquipItem (TWILIGHT death losses
 ## never take a worn item), paid EXP restore once the free count is spent,
-## CancelByLackPotion, CancelByFullInventory, and the
-## meaning of ScheduleAutoReturnItem / ScheduleReturnItemCostlimit (read and
+## and the meaning of ScheduleAutoReturnItem / ScheduleReturnItemCostlimit (read and
 ## reported only).
 ## Phase (a)-3 (2026-12-10): ReturnByTimeExpired. AutoScheduleCategory.
 ## CategorylimitTime is each category's daily hunting time; the time hunted
@@ -36,6 +35,14 @@ extends RefCounted
 ## without re-entry. The unit of CategorylimitTime is not stated by the table:
 ## it is used only when an original text states the same durations
 ## (time_limits_from); otherwise the time return stays 미해석 and never runs.
+## Schedule list (SCHEDULE_POPUP_HELP PANEL_SET: the grounds are hunted by
+## priority): when the running category's time is used up, the town steps end at
+## the first ground of the active list that may still be hunted today instead of
+## stopping (UITextData 45054: a ground that does not qualify is left out and
+## the rest go on). Stop ("모든 스케줄이 완료되어") only when none is left.
+## CancelByLackPotion: no HP potion is left. 자동 구매 (ReturnByLackItems) and
+## 자동 귀환 (at its set HP) come first; a town visit that ends without a potion,
+## or neither being on, stops the schedule with the original text.
 ##
 ## The machine is host driven: every world effect goes through `host`
 ## (inventory_maintenance.gd in the game, a fixture in tests), so the steps
@@ -44,7 +51,7 @@ const SOURCE = preload("res://scripts/resources/current523_definition_rows.gd")
 const MODE: String = "original_auto_schedule_return_v1"
 ## [ConstantData ID, expected original Name]. Values are read at runtime.
 const RETURN_SCROLL: Array = [51612,"PowerSavingModeReturnScrollItemClassID"]
-const LIMIT_LEVEL: Array = [53004,"ServerAutoScheduleLimitLevel"]
+const LIMIT_LEVEL: Array = [52444,"ScheduleLevelLimit"]
 const SLOT_CAPACITY: Array = [851,"MaxExtendableInventorySlotCount"]
 const AUTO_RETURN_ITEM: Array = [52424,"ScheduleAutoReturnItem"]
 const RETURN_ITEM_COST_LIMIT: Array = [52434,"ScheduleReturnItemCostlimit"]
@@ -72,13 +79,22 @@ const AUTO_RESTORE_ITEM: String = "AutoRestoreItem"
 const BUY_MAGIC: String = "BuyMagic"
 const AUTO_EQUIP_ITEM: String = "AutoEquipItem"
 const RETURN_TIME_EXPIRED: String = "ReturnByTimeExpired"
-const PHASE2_REPORTS: Array[String] = [RETURN_SAVE_LIFE,CANCEL_SAVE_LIFE,RETURN_DEAD,CANCEL_DEAD,RETURN_LACK_ITEMS,BUY_MERCHANT,AUTO_RESTORE_EXP,AUTO_RESTORE_ITEM,BUY_MAGIC,AUTO_EQUIP_ITEM,RETURN_TIME_EXPIRED]
+const CANCEL_LACK_POTION: String = "CancelByLackPotion"
+const CANCEL_FULL: String = "CancelByFullInventory"
+const CANCEL_FAIL_TELEPORT: String = "CancelByFailTeleport"
+const CANCEL_LOCK_CURRENCY: String = "CancelByLockCurrency"
+const JOIN_HUNTING: String = "JoinHunting"
+const STOP: String = "Stop"
+const PHASE2_REPORTS: Array[String] = [RETURN_SAVE_LIFE,CANCEL_SAVE_LIFE,RETURN_DEAD,CANCEL_DEAD,RETURN_LACK_ITEMS,BUY_MERCHANT,AUTO_RESTORE_EXP,AUTO_RESTORE_ITEM,BUY_MAGIC,AUTO_EQUIP_ITEM,RETURN_TIME_EXPIRED,
+	CANCEL_LACK_POTION,CANCEL_FULL,CANCEL_FAIL_TELEPORT,CANCEL_LOCK_CURRENCY,JOIN_HUNTING,STOP]
 ## The reports each phase (a)-2 feature needs.
 const FEATURES: Dictionary = {
 	"save_life":[RETURN_SAVE_LIFE,CANCEL_SAVE_LIFE],
 	"dead":[RETURN_DEAD,CANCEL_DEAD],
 	"restore":[AUTO_RESTORE_EXP,AUTO_RESTORE_ITEM],
-	"buy":[BUY_MERCHANT,RETURN_LACK_ITEMS]}
+	"buy":[BUY_MERCHANT,RETURN_LACK_ITEMS],
+	"potion":[CANCEL_LACK_POTION],
+	"full":[CANCEL_FULL]}
 ## Bound of a saved registration list (validation only; the registration
 ## limit itself is the original AutoBuyMaxCount).
 const BUY_LIST_BOUND: int = 256
@@ -101,6 +117,8 @@ var status: String = ""
 var last_step: String = ""
 ## The movement state the return is waiting on ("" = not waiting).
 var waiting_block: String = ""
+## This town visit stored and sold nothing.
+var _stocked_nothing: bool = false
 
 func configure(value: Object) -> void:
 	host = value
@@ -120,8 +138,13 @@ const TIME_DEFAULTS: Dictionary = {"hunt_category":0,"time_day":0,"time_used":{}
 ## has a handful of categories).
 const TIME_CATEGORY_BOUND: int = 64
 
+## started_here (saves without it load as false): the 스케줄 window's start turned
+## `enabled` on, so the end of that schedule turns it off again. A route the
+## player switched on in the settings screen keeps its own `enabled`.
+const STARTED: String = "started_here"
+
 static func fresh() -> Dictionary:
-	var result: Dictionary = {"mode":MODE,"enabled":false,"deposit":true,"sell":true,"phase":"idle","run_id":0,"completed_run_id":0,"report":"","record":{}}
+	var result: Dictionary = {"mode":MODE,"enabled":false,STARTED:false,"deposit":true,"sell":true,"phase":"idle","run_id":0,"completed_run_id":0,"report":"","record":{}}
 	result.merge(OPTION_DEFAULTS.duplicate(true))
 	result.merge(TIME_DEFAULTS.duplicate(true))
 	return result
@@ -151,7 +174,7 @@ static func valid(raw: Variant) -> bool:
 		if not raw.get(key) is bool: return false
 	if not raw.get("phase") in PHASES or not raw.get("report") is String: return false
 	if not _whole(raw.get("run_id")) or not _whole(raw.get("completed_run_id")) or raw.completed_run_id > raw.run_id: return false
-	for key: String in ["keep_on_death","restore","buy","buy_first"]:
+	for key: String in ["keep_on_death","restore","buy","buy_first",STARTED]:
 		if raw.has(key) and not raw[key] is bool: return false
 	if raw.has("save_life_percent") and (not _whole(raw.save_life_percent) or float(raw.save_life_percent) > 100.0): return false
 	if raw.has("presets") and not valid_presets(raw.presets): return false
@@ -316,6 +339,12 @@ static func schedule_texts() -> Array:
 	_schedule_texts = schedule_texts_from(SOURCE.rows(OPTION_TEXT_TABLE))
 	_schedule_texts_read = true
 	return _schedule_texts
+
+## One of them by its TextDesc (upper case).
+static func schedule_text(key: String, fallback: String = "") -> String:
+	for entry: Array in schedule_texts():
+		if entry[0] == key: return str(entry[1])
+	return fallback
 
 static func schedule_texts_from(rows: Array) -> Array:
 	var result: Array = []
@@ -516,6 +545,11 @@ static func option_label(name: String, texts: Dictionary = {}) -> String:
 	if texts.is_empty(): texts = option_texts()
 	return str(texts.get(str(OPTION_LABELS[name]).to_upper(),""))
 
+## `schedule` as a schedule that is over: a route the window started is off.
+static func ended(schedule: Dictionary) -> Dictionary:
+	if schedule.get(STARTED,false): schedule.merge({"enabled":false,STARTED:false},true)
+	return schedule
+
 static func unavailable_text(limit_level: int) -> String:
 	# TWILIGHT wording; the original limit value itself is read at runtime.
 	return "스케줄 자동 귀환은 %d레벨부터 이용할 수 있습니다" % limit_level
@@ -529,8 +563,8 @@ func availability() -> Dictionary:
 
 ## Hunting-frame check (AUTO on, phase idle). True when the schedule acted.
 ## Order: ReturnBySaveLife (life first), ReturnByTimeExpired,
-## CancelByOverWeight, ReturnByLackItems, ReturnByFullInventory (TWILIGHT
-## order; the original order of the checks is 미해석).
+## CancelByOverWeight, ReturnByLackItems, CancelByLackPotion,
+## ReturnByFullInventory (TWILIGHT order; the original order of the checks is 미해석).
 func try_return(schedule: Dictionary) -> bool:
 	if paused or not schedule.get("enabled",false) or schedule.get("phase") != "idle": return false
 	var definitions: Dictionary = host.schedule_definitions()
@@ -549,7 +583,11 @@ func try_return(schedule: Dictionary) -> bool:
 	# returns (town → 자동 구매 → 사냥터 재입장).
 	if schedule.get("buy",false) and feature(definitions,"buy"):
 		for entry: Dictionary in schedule.get("buy_list",[]):
-			if int(host.schedule_owned(str(entry.key))) <= 0: return _return(schedule,definitions,RETURN_LACK_ITEMS)
+			if int(host.schedule_owned(str(entry.key))) <= 0: return _return(schedule,definitions,RETURN_LACK_ITEMS,CANCEL_LACK_POTION if _lacks_potion(definitions) else CANCEL_LACK_COST)
+	# CancelByLackPotion: 자동 구매 had its turn above; 자동 귀환 still takes the
+	# player home at its set HP while a return item is left.
+	if _lacks_potion(definitions) and (percent <= 0 or not feature(definitions,"save_life") or str(host.schedule_scroll_key(int(definitions.scroll_id))).is_empty()):
+		return _cancel(schedule,definitions,CANCEL_LACK_POTION)
 	if int(host.schedule_occupied_slots()) < int(definitions.slot_capacity): return false
 	return _return(schedule,definitions,RETURN_FULL)
 
@@ -585,7 +623,7 @@ func _return(schedule: Dictionary, definitions: Dictionary, report: String, lack
 		if refused_block in RETRY_BLOCKS and _wait_for(refused_block,reason):
 			if not host.schedule_save(schedule): _pause("스케줄 저장 실패 · 이전 상태 보존")
 			return false
-		var stop: String = lack_report if used.get("lack_cost",false) or report == RETURN_SAVE_LIFE else ""
+		var stop: String = lack_report if used.get("lack_cost",false) or report == RETURN_SAVE_LIFE or lack_report == CANCEL_LACK_POTION else ""
 		return _cancel(next,definitions,stop,reason)
 	waiting_block = ""
 	_step("return",{"report":report,"text":report_text(definitions,report),"scroll":key,"record":record})
@@ -654,14 +692,28 @@ func advance(schedule: Dictionary) -> bool:
 		next["phase"] = "stocked"
 		var stocked: Dictionary = host.schedule_stock(bool(schedule.deposit),bool(schedule.sell),next)
 		if not stocked.get("ok",false): return _cancel(schedule,definitions,CANCEL_NPC_SHOP,str(stocked.get("reason","")))
+		_stocked_nothing = stocked.get("deposit",[]).is_empty() and stocked.get("sell",[]).is_empty()
 		_step("deposit",{"items":stocked.get("deposit",[]),"enabled":bool(schedule.deposit)})
 		_step("sell",{"items":stocked.get("sell",[]),"payment":int(stocked.get("payment",0)),"enabled":bool(schedule.sell)})
 		return true
 	if phase == "stocked":
-		# ReturnByTimeExpired ends in town: no re-entry into a category with no
-		# time left (also after another return when the time ran out).
-		if str(schedule.get("report","")) == RETURN_TIME_EXPIRED or (feature(definitions,"time") and _time_left(definitions) == 0):
-			return _end_time_expired(schedule,definitions)
+		# ReturnByTimeExpired: no re-entry into a category with no time left
+		# (also after another return when the time ran out). The next ground of
+		# the active list follows, or the schedule ends in town.
+		var expired: bool = str(schedule.get("report","")) == RETURN_TIME_EXPIRED or (feature(definitions,"time") and _time_left(definitions) == 0)
+		if expired:
+			# The arrival's portal cooldown also holds the next ground's teleport.
+			if host.schedule_return_block() in RETRY_BLOCKS: _wait_for(str(host.schedule_return_block())); return false
+			waiting_block = ""
+			if last_step != "heal_wait":
+				var next_ground: Dictionary = _next_ground()
+				if next_ground.is_empty(): return _end_time_expired(schedule,definitions)
+				if next_ground.has("report"): return _cancel(schedule,definitions,str(next_ground.report),str(next_ground.get("reason","")))
+		# A full bag of which nothing was stored or sold would only return again.
+		if _stocked_nothing and str(schedule.get("report","")) == RETURN_FULL and feature(definitions,"full") and int(host.schedule_occupied_slots()) >= int(definitions.slot_capacity):
+			return _cancel(schedule,definitions,CANCEL_FULL)
+		# No potion and nothing left to buy: stop here, not back in the field.
+		if _lacks_potion(definitions) and not _buy_pending(schedule,definitions): return _cancel(schedule,definitions,CANCEL_LACK_POTION)
 		# TWILIGHT 근사 (원본 규칙 미해석): with 자동 귀환 on, re-entry waits in
 		# town while HP is still at or below the set percent, so a low-HP
 		# return cannot loop return scrolls.
@@ -673,6 +725,8 @@ func advance(schedule: Dictionary) -> bool:
 		# 상인, BuyMagic) is 미해석 and never runs.
 		if schedule.get("buy",false) and feature(definitions,"buy"):
 			if not _buy(schedule,definitions,"buy").ok: return true
+			if _lacks_potion(definitions): return _cancel(schedule,definitions,CANCEL_LACK_POTION)
+		if expired: return _enter_next(schedule,definitions)
 		var entered: Dictionary = host.schedule_reenter(schedule.record)
 		if not entered.get("ok",false): return _cancel(schedule,definitions,"",str(entered.get("reason","사냥터 재입장 실패")))
 		var done: Dictionary = schedule.duplicate(true)
@@ -689,21 +743,57 @@ func advance(schedule: Dictionary) -> bool:
 func _time_left(definitions: Dictionary) -> int:
 	return int(host.schedule_time_left(definitions)) if host.has_method("schedule_time_left") else -1
 
+## Whether the player has no usable HP potion left (the host answers from its
+## bag memo; hosts without it never lack one).
+func _lacks_potion(definitions: Dictionary) -> bool:
+	return feature(definitions,"potion") and host.has_method("schedule_has_potion") and not host.schedule_has_potion()
+
+## Whether town step 5 still has a registered shortfall to buy.
+func _buy_pending(schedule: Dictionary, definitions: Dictionary) -> bool:
+	if not schedule.get("buy",false) or not feature(definitions,"buy"): return false
+	for entry: Dictionary in schedule.get("buy_list",[]):
+		if int(host.schedule_owned(str(entry.key))) < int(entry.count): return true
+	return false
+
+## The first ground of the active list that may be hunted now: {} = none;
+## `wait` = a passing movement state; `report` = the original stop (cost).
+func _next_ground() -> Dictionary:
+	return host.schedule_next_ground() if host.has_method("schedule_next_ground") else {}
+
+## The next ground's paid teleport in place of the re-entry.
+func _enter_next(schedule: Dictionary, definitions: Dictionary) -> bool:
+	var ground: Dictionary = _next_ground()
+	if ground.is_empty(): return _end_time_expired(schedule,definitions)
+	if ground.get("wait",false): return false
+	if ground.has("report"): return _cancel(schedule,definitions,str(ground.report),str(ground.get("reason","")))
+	var moved: Dictionary = host.schedule_enter_ground(ground)
+	if not moved.get("ok",false): return _cancel(schedule,definitions,CANCEL_FAIL_TELEPORT,str(moved.get("reason","")))
+	var done: Dictionary = schedule.duplicate(true)
+	done.merge({"phase":"idle","completed_run_id":int(schedule.run_id),"record":{},"report":JOIN_HUNTING,"hunt_category":int(ground.category)},true)
+	if not host.schedule_save(done): _pause("스케줄 저장 실패 · 재입장 후 상태 확인 필요"); return false
+	host.schedule_set_auto(true)
+	_step("next_ground",{"report":JOIN_HUNTING,"text":report_text(definitions,JOIN_HUNTING),"schedule":int(ground.id),"category":int(ground.category),"name":str(ground.get("name",""))})
+	host.schedule_message("%s · %s" % [report_text(definitions,JOIN_HUNTING),str(ground.get("name",""))])
+	return true
+
 ## The time-expired run ends in town after the town steps: phase idle, no
 ## re-entry, AUTO stays off, the category is cleared (a new 스케줄 시작
 ## sets one).
 func _end_time_expired(schedule: Dictionary, definitions: Dictionary) -> bool:
 	var done: Dictionary = schedule.duplicate(true)
 	done.merge({"phase":"idle","completed_run_id":int(schedule.run_id),"record":{},"report":RETURN_TIME_EXPIRED,"hunt_category":0},true)
+	ended(done)
 	if not host.schedule_save(done): _pause("스케줄 저장 실패 · 이전 상태 보존"); return false
 	host.schedule_set_auto(false)
 	_step("time_expired_end",{"report":RETURN_TIME_EXPIRED,"text":report_text(definitions,RETURN_TIME_EXPIRED),"category":int(schedule.get("hunt_category",0))})
 	if str(schedule.get("report","")) != RETURN_TIME_EXPIRED: host.schedule_message(report_text(definitions,RETURN_TIME_EXPIRED))
+	if definitions.get("reports",{}).has(STOP): host.schedule_message(report_text(definitions,STOP))
 	return true
 
 ## Buys each registered item's shortfall (count - owned) through the existing
 ## NPC merchant purchase. ok=false after a cancel (CancelByLackCost when the
-## adena runs short, else CancelByNpcShop with the shop's reason).
+## adena runs short, else CancelByNpcShop with the shop's reason;
+## CancelByLackPotion with that reason while no HP potion is left).
 func _buy(schedule: Dictionary, definitions: Dictionary, step_name: String) -> Dictionary:
 	var lines: Array = []
 	for entry: Dictionary in schedule.get("buy_list",[]):
@@ -712,7 +802,7 @@ func _buy(schedule: Dictionary, definitions: Dictionary, step_name: String) -> D
 		if missing <= 0: continue
 		var result: Dictionary = host.schedule_buy(entry,missing)
 		if not result.get("ok",false):
-			_cancel(schedule,definitions,CANCEL_LACK_COST if result.get("lack_cost",false) else CANCEL_NPC_SHOP,str(result.get("reason","")))
+			_cancel(schedule,definitions,CANCEL_LACK_POTION if _lacks_potion(definitions) else CANCEL_LACK_COST if result.get("lack_cost",false) else CANCEL_NPC_SHOP,str(result.get("reason","")))
 			return {"ok":false}
 		lines.append({"item_class_id":int(entry.item_class_id),"key":str(entry.key),"bought":int(result.get("quantity",missing)),"owned":int(host.schedule_owned(str(entry.key)))})
 	_step(step_name,{"report":BUY_MERCHANT,"text":report_text(definitions,BUY_MERCHANT) if not lines.is_empty() else "","items":lines})
@@ -731,6 +821,7 @@ func _cancel(schedule: Dictionary, definitions: Dictionary, report: String, deta
 	var next: Dictionary = schedule.duplicate(true)
 	# A cancelled schedule is over: its category stops counting time.
 	next.merge({"phase":"idle","record":{},"report":report,"hunt_category":0},true)
+	ended(next)
 	host.schedule_save(next)
 	host.schedule_set_auto(false)
 	_step("cancel",{"report":report,"text":text})

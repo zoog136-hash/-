@@ -231,7 +231,7 @@ func schedule_loop(normal: String, blessed: String, sale_name: String) -> void:
 	check(enable != null,"settings screen has the schedule return control")
 	if world.level < limit:
 		screen._refresh_maintenance();await frames()
-		check(enable.disabled and str(limit) in enable.tooltip_text,"below ServerAutoScheduleLimitLevel the schedule route is unavailable with a message")
+		check(enable.disabled and str(limit) in enable.tooltip_text,"below ScheduleLevelLimit the schedule route is unavailable with a message")
 		check(not m.enable_schedule(true,true).get("ok",true) and not m.schedule_enabled(),"enabling below the limit level is refused")
 	var level_before: int = world.level
 	world.level = maxi(world.level,limit)
