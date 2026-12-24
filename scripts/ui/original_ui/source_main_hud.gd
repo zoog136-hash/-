@@ -1860,6 +1860,7 @@ func _probability_owner() -> RefCounted:
 		var window: Variant=_feature_windows.get(key)
 		if window!=null and window.has_method("probability_scene") and window.probability_scene()!=null:return window
 	if _dungeon_window!=null and _dungeon_window.probability_scene()!=null:return _dungeon_window
+	if orim_result_is_open():return _orim_result_window
 	# 오림의 흔적's card choice opens its 확률 and 시너지 popups the same way.
 	if _orim_skill_window!=null and _orim_skill_window.probability_scene()!=null:return _orim_skill_window
 	return _orim_run_hud if _orim_run_hud!=null and _orim_run_hud.probability_scene()!=null else null
@@ -2364,6 +2365,28 @@ func orim_skill_choice_is_open() -> bool:
 
 func close_orim_skill_choice() -> void:
 	if _orim_skill_window!=null:_orim_skill_window.close()
+
+## --- Original 523 result of an ended 오림의 흔적 run (source_main_orim_result_window)
+var _orim_result_window: RefCounted
+
+## False without the original scenes: the caller keeps its message.
+func orim_result_ready() -> bool:
+	if _orim_result_window==null and _pack!=null:
+		var window=(load("res://scripts/ui/original_ui/source_main_orim_result_window.gd") as Script).new()
+		_window_problems["orim_result_window"]=window.configure(_pack,_hud.get_ref())
+		if _window_problems["orim_result_window"].get("ok",false):_orim_result_window=window
+	return _orim_result_window!=null and is_instance_valid(_coordinates)
+
+## `result`: dungeon_play.orim_result. `closed` runs once, when the player closes it.
+func show_orim_result(result: Dictionary, closed: Callable) -> Dictionary:
+	if not orim_result_ready():return _window_problem("orim_result_window")
+	return _orim_result_window.open(_coordinates,result,closed)
+
+func orim_result_is_open() -> bool:
+	return _orim_result_window!=null and _orim_result_window.is_open()
+
+func close_orim_result() -> void:
+	if orim_result_is_open():_orim_result_window.close()
 
 ## --- The screen of a running 오림의 흔적 (source_orim_run_hud) -----------------
 ## While it is on, the parts of the HUD that the original screen lies over or
@@ -3129,6 +3152,7 @@ func _notification(what: int) -> void:
 func release(restore_legacy: bool=true) -> void:
 	_restore_legacy=restore_legacy
 	show_orim_run(null,{})
+	close_orim_result()
 	if not restore_legacy: sync_full_menu_header(false)
 	if _pack!=null and _pack.has_method("cancel_menu_warmup"):_pack.cancel_menu_warmup()
 	discard_parked_symbol()
