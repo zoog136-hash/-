@@ -45,6 +45,11 @@ func clock(at: int) -> void:
 	world.ai_users.state.now_override=at
 	war._second=-1
 	war.tick(0.0)
+	stand()
+
+## The game puts one body a frame on the ground; here all of them at once.
+func stand() -> void:
+	while war.active() and not war.placed():war._place_next()
 
 func frames(count: int) -> void:
 	for _i: int in count:await process_frame
@@ -101,6 +106,10 @@ func play() -> void:
 	world.gold=40000
 	war.import_state(kept)
 	war.state.seen=SUNDAY-RULES.WEEK
+	# A phone clock that was once ahead.
+	war.state.seen=SUNDAY+8*RULES.WEEK
+	clock(SUNDAY-900)
+	check(int(war.state.seen)==SUNDAY-RULES.WEEK and int(war.state.declared)==SUNDAY,"a clock once ahead does not close the coming Sunday")
 	# The start, away from the castle.
 	clock(SUNDAY)
 	if not check(war.running() and not war.active() and int(war.state.war.ends)==SUNDAY+3000,"it starts at 20:00 wherever the player is"):return
@@ -108,9 +117,14 @@ func play() -> void:
 	await frames(20)
 	world.player.set_physics_process(false)
 	check(travelled.ok and world.gold==37000,"to the middle camp for 3,000: "+str(travelled.reason))
+	world.player.movement_locked=true
+	check(not (await war.travel("center")).ok and world.gold==37000,"no travel while held")
+	world.player.movement_locked=false
 	check(not (await war.travel("tower")).ok and world.gold==37000,"not into a castle that is not held")
 	war._second=-1
 	war.tick(0.0)
+	check(war.active() and not war.placed() and war.objects.is_empty() and not world.field_map._closed_cells.is_empty(),"the walls close at once, the bodies come one a frame")
+	stand()
 	if not check(war.active(),"the siege stands on the ground"):return
 	hold_people()
 	await frames(10)
@@ -132,7 +146,26 @@ func play() -> void:
 	check(int(war.objects.main.hp)==951,"a hit takes 1, whatever its damage")
 	var half: Dictionary=JSON.parse_string(JSON.stringify(world.ai_users.export_state()))
 	check(int(half.get("kent_castle",{}).get("war",{}).get("hp",{}).get("main",0))==951,"the save knows the gate")
+	war.objects.tower.take_damage(100000,false,"melee")
+	check(int(war.objects.tower.hp)==362,"the tower is safe while every gate stands")
+	var post: Vector2=war.objects.main.global_position
+	war.objects.main.global_position+=Vector2(120,0)
+	war.objects.main._physics_process(0.0)
+	check(war.objects.main.global_position==post,"a pull does not move a gate")
+	check(not world.ai_users.excluded_from_nearest(war.objects.main) and world.ai_users.excluded_from_nearest(war.objects.tower),"the attack button takes the gate, not the tower behind it")
+	var ally: Node=side_of("ally")[0]
+	check(war.foe(ally).kind=="monster" and war.foe(ally).node in [war.objects.main,war.objects.west,war.objects.east]+war.guards,"the own side goes for the gates and the 근위병")
+	# A half broken gate outlives its body.
+	war.objects.east.take_damage(1,false,"melee")
+	war.unmount()
+	check(int(war.state.war.hp.east)==427,"the hits stay when the ground is left")
+	war.mount()
+	stand()
+	hold_people()
+	check(int(war.objects.east.hp)==427 and int(war.objects.main.hp)==951,"and are there on return")
 	break_object("main")
+	routes(field)
+	returning()
 	check(field._cell_allowed(Vector2i(33111,32770)-o) and not field.path(outside,inside).is_empty(),"a broken gate opens the way")
 	check(war.crown_problem().contains("떨어지지"),"no crown yet")
 	break_object("tower")
@@ -145,14 +178,15 @@ func play() -> void:
 	world.equipped_catalog["변신"]={}
 	clock(SUNDAY+600)
 	var crown: Dictionary=war.claim()
+	stand()
 	hold_people()
 	await frames(5)
 	if not check(crown.ok and war.player_holds() and war.active(),"the crown is taken: "+str(crown.reason)):return
-	check(int(war.state.war.hp.main)==952 and int(war.state.war.hp.tower)==362 and not field._cell_allowed(Vector2i(33111,32770)-o),"gates and tower stand again")
+	check(int(war.state.war.hp.main)==952 and int(war.state.war.hp.tower)==362 and int(war.state.war.hp.east)==428 and int(war.objects.east.hp)==428 and not field._cell_allowed(Vector2i(33111,32770)-o),"gates and tower stand again")
 	var enemies: Array=world.ai_users.actors.values().filter(func(actor: Node) -> bool:return actor.get_meta(WAR.SIDE,"")=="guard")
-	check(enemies.all(func(actor: Node) -> bool:return field.coordinates.to_source(actor.global_position).x<33111.0),"the others are outside")
+	check(enemies.size()==WAR.ENEMIES and enemies.all(func(actor: Node) -> bool:return field.coordinates.to_source(actor.global_position).x<33111.0),"the others are outside")
 	war.objects.tower.take_damage(9999,false,"melee")
-	check(int(war.objects.tower.hp)==362,"the holder does not strike the own tower")
+	check(int(war.objects.tower.hp)==362 and world.ai_users.excluded_from_nearest(war.objects.tower),"the holder does not strike the own tower, nor aim at it")
 	check(war.guards.is_empty(),"the old 근위병 are gone")
 	# Kept over a restart in the middle.
 	var saved: Dictionary=JSON.parse_string(JSON.stringify(world.ai_users.export_state()))
@@ -166,8 +200,10 @@ func play() -> void:
 	var leader: Node=enemies_of()[0]
 	leader.global_position=war.crown_point()
 	war._battle(WAR.AI_CROWN_SECONDS+0.1)
+	stand()
 	check(war.state.war.holder==WAR.KEEPER.id and int(war.state.war.since)==SUNDAY+700,"the other side can take it back")
 	check(world.field_map.coordinates.to_source(world.player.global_position).x<33111.0,"and the player is put outside")
+	away()
 	# Win again and hold 20 minutes.
 	clock(SUNDAY+800)
 	hold_people()
@@ -182,6 +218,16 @@ func play() -> void:
 	check(world.field_map._closed_cells.is_empty() and war.objects.is_empty(),"the ground is as before")
 	var file: Variant=JSON.parse_string(FileAccess.get_file_as_string(world.save_path()))
 	check(file is Dictionary and file.get("ai_users",{}).get("kent_castle",{}).get("owner")=="player","the ownership is saved")
+	# Already inside before the start.
+	var before: Dictionary=war.state.duplicate(true)
+	await at_cell(Vector2i(33128,32770))
+	war.state=WAR.fresh()
+	war.state.war=fight(WAR.KEEPER.id)
+	war.mount()
+	check(world.field_map.coordinates.to_source(world.player.global_position).x<33111.0,"who waited inside starts outside the closed gates")
+	war.state.war={}
+	war.unmount()
+	war.state=before
 	# Next Sunday: the owner defends.
 	var next: int=SUNDAY+RULES.WEEK
 	clock(next-600)
@@ -219,8 +265,65 @@ func play() -> void:
 	world.queue_free()
 	await process_frame
 
-func enemies_of() -> Array:
-	return world.ai_users.actors.values().filter(func(actor: Node) -> bool:return actor.get_meta(WAR.SIDE,"")=="guard")
+func side_of(side: String) -> Array:
+	return world.ai_users.actors.values().filter(func(actor: Node) -> bool:return actor.get_meta(WAR.SIDE,"")==side)
+
+func enemies_of() -> Array: return side_of("guard")
+
+func fight(holder: String,since: int=SUNDAY) -> Dictionary:
+	return {"start":SUNDAY,"ends":SUNDAY+3000,"since":since,"there":since,"holder":holder,"taken":holder==WAR.PLAYER_SIDE,"crown":false,"fought":true,"hp":{"main":952,"west":428,"east":428,"tower":362}}
+
+## From every camp an AI user finds its way, with its own short look ahead.
+func routes(field: Object) -> void:
+	var ally: Node=side_of("ally")[0]
+	var stood: Vector2=ally.global_position
+	var tower: Vector2=war.crown_point()
+	field.path_search_limit_override=1024
+	for camp: String in ["left","center","right"]:
+		ally.global_position=field.coordinates.to_world(Vector2(RULES.data().places[camp]))
+		var first: Vector2=war.way(ally,tower)
+		check(first!=tower and not field.path(ally.global_position,first).is_empty(),"%s camp: a way to the broken gate"%camp)
+		ally.global_position=first
+		check(war.way(ally,tower)==tower and not field.path(first,tower).is_empty(),"%s camp: and on to the tower"%camp)
+	field.path_search_limit_override=-1
+	check(war._objective()==war.objects.tower,"behind a broken gate the tower is next")
+	ally.global_position=stood
+
+func returning() -> void:
+	var id: String=side_of("ally")[0].user_id
+	world.ai_users._remove(world.ai_users.actors[id])
+	war._battle(0.0)
+	check(not world.ai_users.actors.has(id),"a fallen one is not back at once")
+	world.ai_users.state.now_override+=WAR.RETURN_SECONDS
+	war._battle(0.0)
+	check(world.ai_users.actors.has(id),"but after 30 seconds")
+	hold_people()
+
+## The crown is not kept by leaving with it.
+func away() -> void:
+	var before: Dictionary=war.state.duplicate(true)
+	war.unmount()
+	var spot: Vector2=world.player.global_position
+	world.player.global_position=world.field_map.coordinates.to_world(Vector2(33000,32600))
+	war.state.war=fight(WAR.PLAYER_SIDE,SUNDAY+100)
+	clock(SUNDAY+100+WAR.AWAY_SECONDS)
+	check(war.player_holds(),"three minutes to come back")
+	clock(SUNDAY+101+WAR.AWAY_SECONDS)
+	check(war.running() and war.state.war.holder==WAR.KEEPER.id,"then the crown is lost")
+	war.state=before.duplicate(true)
+	war.state.war=fight(WAR.PLAYER_SIDE,SUNDAY+100)
+	clock(SUNDAY+86400)
+	clock(SUNDAY+86401)
+	check(not war.running() and war.state.owner==WAR.KEEPER.id,"nor by closing the game with it")
+	war.state=before.duplicate(true)
+	war.state.war=fight(WAR.PLAYER_SIDE,SUNDAY+100)
+	war.state.war.there=SUNDAY+1250
+	clock(SUNDAY+86400)
+	check(not war.running() and war.state.owner==WAR.PLAYER_SIDE,"but one held almost to the end is won")
+	war.state=before
+	world.player.global_position=spot
+	clock(SUNDAY+701)
+	hold_people()
 
 func panel() -> void:
 	world.ai_users.state.now_override=SUNDAY+5*RULES.WEEK-1800

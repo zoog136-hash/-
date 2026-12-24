@@ -6,12 +6,15 @@ extends "res://scripts/monster.gd"
 ## move, strike or drop anything.
 var siege_kind: String = ""
 var war: WeakRef
+## Where it stands; a pull or push skill does not move it.
+var post: Vector2 = Vector2.INF
 
 func take_damage(amount: int, critical: bool = false, _damage_kind: String = "", _critical_weapon_type: int = 0, _final_blow: bool = false) -> void:
 	var owner_war: Object = war.get_ref() if war != null else null
 	if dead or amount <= 0 or owner_war == null or not owner_war.may_hit(self,_damage_kind == "ai_user"): return
 	damage_hit_count += 1
 	hp = maxi(0,hp - 1)
+	owner_war.state.war.hp[siege_kind] = hp
 	hp_bar.value = hp
 	_show_damage_number(1,critical)
 	motion.react(false,Vector2.ZERO)
@@ -29,6 +32,7 @@ func permits_auto_selection() -> bool: return false
 
 func _physics_process(delta: float) -> void:
 	velocity = Vector2.ZERO
+	if post.is_finite() and global_position != post: global_position = post
 	motion.advance(delta,Vector2.ZERO)
 	animation_state = motion.state
 	_advance_source_m_view(delta)

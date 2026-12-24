@@ -23,6 +23,9 @@ const KEEPER: Dictionary = {"id":"red_knights","name":"붉은 기사단","color"
 const ALLIES: int = 4
 const ENEMIES: int = 6
 const RETURN_SECONDS: int = 30
+## How long the crown stays with a player who took it and left the castle (long
+## enough to die, rise and travel back). An owner who stays away is another case.
+const AWAY_SECONDS: int = 180
 const CROWN_REACH: float = 110.0
 const AI_CROWN_SECONDS: float = 5.0
 const SIGHT: float = 420.0
@@ -41,6 +44,9 @@ var _roles: Dictionary = {}
 var _back_at: Dictionary = {}
 var _second: int = -1
 var _taking: float = 0.0
+## What is still to be put on the ground: one body a frame, so that the start
+## is not one long frame (measured on a PC: 334 ms for all of it at once).
+var _to_place: Array[Callable] = []
 var _announced: String = ""
 
 func _init(owner: RefCounted) -> void: owner_ref = weakref(owner)
@@ -61,13 +67,7 @@ static func whole(value: Variant) -> bool:
 # ------------------------------------------------------------------ save
 
 func export_state() -> Dictionary:
-	if state == fresh(): return {}
-	var saved: Dictionary = state.duplicate(true)
-	if mounted and running():
-		for kind: String in objects:
-			var object: Variant = objects[kind]
-			if is_instance_valid(object): saved.war.hp[kind] = 0 if object.dead else int(object.hp)
-	return saved
+	return {} if state == fresh() else state.duplicate(true)
 
 func import_state(raw: Variant) -> void:
 	unmount()
@@ -81,11 +81,11 @@ func import_state(raw: Variant) -> void:
 	var war: Variant = raw.get("war")
 	if not war is Dictionary or war.is_empty() or not war.get("hp") is Dictionary: return
 	if not str(war.get("holder","")) in [KEEPER.id,PLAYER_SIDE]: return
-	for field: String in ["start","ends","since"]:
+	for field: String in ["start","ends","since","there"]:
 		if not whole(war.get(field)): return
 	for kind: String in RULES.GATES + ["tower"]:
 		if not whole(war.hp.get(kind)): return
-	state.war = {"start":int(war.start),"ends":int(war.ends),"since":int(war.since),"holder":str(war.holder),"taken":war.get("taken")==true,"crown":war.get("crown")==true,"fought":war.get("fought")==true,"hp":{}}
+	state.war = {"start":int(war.start),"ends":int(war.ends),"since":int(war.since),"there":int(war.there),"holder":str(war.holder),"taken":war.get("taken")==true,"crown":war.get("crown")==true,"fought":war.get("fought")==true,"hp":{}}
 	for kind: String in RULES.GATES + ["tower"]: state.war.hp[kind] = int(war.hp[kind])
 
 func _save(overrides: Dictionary = {}) -> bool:
@@ -131,6 +131,7 @@ func declare() -> Dictionary:
 	var previous: Dictionary = state.duplicate(true)
 	state.declared = RULES.start_of(now())
 	state.paid = int(rules.cost)
+	state.seen = int(state.declared) - RULES.WEEK
 	if not _save({"gold":int(world().gold)-int(rules.cost)}):
 		state = previous
 		return {"ok":false,"reason":"선포 저장 실패 · 아데나 보존"}
@@ -165,13 +166,24 @@ func tick(delta: float) -> void:
 	var at: int = now()
 	if at == _second: return
 	_second = at
+	var start: int = RULES.start_of(at)
+	# Nothing to do for a player without part in a siege: the tables stay closed.
+	if not running() and int(state.declared) == 0 and state.owner != PLAYER_SIDE and (at >= start or not has_clan()): return
 	var rules: Dictionary = RULES.data()
 	if rules.is_empty(): return
-	var start: int = RULES.start_of(at)
 	if int(state.seen) == 0: state.seen = start - RULES.WEEK if at < start + int(rules.seconds) else start
+	# A clock that was once ahead must not close the coming Sundays.
+	elif int(state.seen) > start and not running(): state.seen = start - RULES.WEEK if at < start + int(rules.seconds) else start
+	if int(state.declared) > start and not running() and not _refund(): return
 	if running():
+		var hold: int = int(rules.take if state.war.taken else rules.keep)
+		if mounted: state.war.there = at
+		elif state.war.taken and player_holds() and mini(at,mini(int(state.war.ends),int(state.war.since)+hold)) - int(state.war.there) > AWAY_SECONDS:
+			_say("성을 비워 면류관을 빼앗겼습니다")
+			_take(str(KEEPER.id))
+			return
 		if at >= int(state.war.ends) or start != int(state.war.start): _finish("시간 종료")
-		elif at - int(state.war.since) >= int(rules.take if state.war.taken else rules.keep): _finish("면류관 수호")
+		elif at - int(state.war.since) >= hold: _finish("면류관 수호")
 		else: _place()
 		return
 	# A Sunday that ended without a siege here.
@@ -184,17 +196,16 @@ func tick(delta: float) -> void:
 
 func _missed(start: int, at: int, rules: Dictionary) -> void:
 	var ended: int = start if at >= start + int(rules.seconds) else start - RULES.WEEK
-	var concerned: bool = int(state.declared) > 0 or state.owner == PLAYER_SIDE
 	if int(state.declared) > 0 and int(state.declared) <= ended:
 		if not _refund(): return
 		_say("지난 %s 공성은 열리지 않았습니다 · 선포 비용을 돌려받았습니다" % rules.name)
-	elif concerned: _say("지난 %s 공성은 열리지 않았습니다 · 성은 그대로입니다" % rules.name)
+	elif state.owner == PLAYER_SIDE: _say("지난 %s 공성은 열리지 않았습니다 · 성은 그대로입니다" % rules.name)
 	state.seen = ended
 
 func _open(start: int, rules: Dictionary) -> void:
 	if not service().enabled() or not has_clan(): return
 	var previous: Dictionary = state.duplicate(true)
-	state.war = {"start":start,"ends":start+int(rules.seconds),"since":now(),"holder":state.owner,"taken":false,"crown":false,"fought":false,"hp":{}}
+	state.war = {"start":start,"ends":start+int(rules.seconds),"since":now(),"there":now(),"holder":state.owner,"taken":false,"crown":false,"fought":false,"hp":{}}
 	for kind: String in RULES.GATES + ["tower"]: state.war.hp[kind] = int(rules.objects[kind].hp)
 	state.seen = start
 	if not _save():
@@ -237,7 +248,9 @@ func _here() -> bool:
 ## when the player leaves; the war itself goes on by the clock.
 func _place() -> void:
 	if mounted and (not is_same(_field,world().field_map) or not _here()): unmount()
-	elif not mounted and running() and _here() and int(world().hp) > 0: mount()
+	elif not mounted and running() and _here() and int(world().hp) > 0:
+		# A raid that already runs here keeps its own people until it ends.
+		if service().raid.active().is_empty(): mount()
 
 ## The map is being replaced: its nodes go with it.
 func leave_map() -> void:
@@ -253,23 +266,41 @@ func mount() -> void:
 	_back_at.clear()
 	_taking = 0.0
 	var rules: Dictionary = RULES.data()
-	for kind: String in RULES.GATES + ["tower"]: _raise(kind)
 	_close_gates()
-	for flag: Dictionary in rules.flags:
-		var view := VIEW.new()
-		if view.configure_object(int(flag.npc)):
-			view.position = world().monsters_root.to_local(cell_point(flag.cell))
-			world().monsters_root.add_child(view)
-			flags.append(view)
-		else: view.free()
-	if state.war.holder != PLAYER_SIDE and not state.war.taken: _post_guards(rules)
+	# Whoever walked in before the start does not begin behind the closed gates.
+	if not player_holds() and not _open_gate() and not _outside(world().player) and _field.path(world().player.global_position,cell_point(rules.places.center)).is_empty(): _put_player(cell_point(rules.places.center))
+	_to_place.clear()
+	for kind: String in RULES.GATES + ["tower"]: _to_place.append(_raise.bind(kind))
 	_gather()
+	if state.war.holder != PLAYER_SIDE and not state.war.taken:
+		for post: Dictionary in rules.guards: _to_place.append(_post_guard.bind(post))
+	for flag: Dictionary in rules.flags: _to_place.append(_plant.bind(flag))
+
+	if not (Engine.get_main_loop() as SceneTree).process_frame.is_connected(_place_next): (Engine.get_main_loop() as SceneTree).process_frame.connect(_place_next)
+
+## The service ticks once a second; the bodies come every frame.
+func _place_next() -> void:
+	if not mounted or world() == null or not is_same(_field,world().field_map): _to_place.clear()
+	if not _to_place.is_empty(): (_to_place.pop_front() as Callable).call()
+	var frame: Signal = (Engine.get_main_loop() as SceneTree).process_frame
+	if _to_place.is_empty() and frame.is_connected(_place_next): frame.disconnect(_place_next)
+
+## True once everything stands.
+func placed() -> bool: return mounted and _to_place.is_empty()
+
+func _plant(flag: Dictionary) -> void:
+	var view := VIEW.new()
+	if not view.configure_object(int(flag.npc)):
+		view.free()
+		return
+	view.position = world().monsters_root.to_local(cell_point(flag.cell))
+	world().monsters_root.add_child(view)
+	flags.append(view)
 
 func unmount() -> void:
 	if not mounted: return
-	var war: Dictionary = export_state().get("war",{})
-	if running() and not war.is_empty(): state.war = war
 	mounted = false
+	_place_next()
 	for object: Variant in objects.values() + guards + flags:
 		if not is_instance_valid(object): continue
 		if world().get("selected_monster") == object: world().selected_monster = null
@@ -304,6 +335,7 @@ func _raise(kind: String) -> void:
 	if object == null: return
 	object.siege_kind = kind
 	object.war = weakref(self)
+	object.post = object.global_position
 	object.hp = mini(left,int(row.hp))
 	object.hp_bar.value = object.hp
 	objects[kind] = object
@@ -340,21 +372,20 @@ func _actor(script: Script, record: Dictionary, at: Vector2, npc: int, offset: V
 	actor.selected.connect(w._select_monster)
 	return actor
 
-## The two 근위병 of the original gate posts (level 50, their own stats).
-func _post_guards(rules: Dictionary) -> void:
+## One of the two 근위병 of the original gate posts (level 50, their own stats).
+func _post_guard(post: Dictionary) -> void:
 	var npc: Dictionary = RULES.SOURCE.row("NpcClass",RULES.GUARD_NPC)
 	var hit: Dictionary = {}
 	for row: Dictionary in RULES.SOURCE.related("NpcAttack","NpcClassID",RULES.GUARD_NPC):
 		if row.get("IsSpell") != true: hit = row; break
 	var attack: int = int(round(float(hit.get("DiceCount",0))*(float(hit.get("DiceSpots",0))+1.0)/2.0+float(hit.get("DiceBonus",0))))
-	for post: Dictionary in rules.guards:
-		var guard: Node = _actor(null,{"name":"근위병","lv":int(post.level),"hp":int(npc.get("HP",1)),"atk":maxi(1,attack),"ac":int(npc.get("AC",0)),"mr":int(npc.get("MR",0)),"speed":70,"ai":{"aggressive":true}},cell_point(post.cell),RULES.GUARD_NPC)
-		if guard == null: continue
-		guard.set_meta(SIDE,"guard")
-		guard.home_position = guard.global_position
-		guard.player_hit.connect(world()._on_player_hit)
-		guard.died.connect(world()._on_monster_died)
-		guards.append(guard)
+	var guard: Node = _actor(null,{"name":"근위병","lv":int(post.level),"hp":int(npc.get("HP",1)),"atk":maxi(1,attack),"ac":int(npc.get("AC",0)),"mr":int(npc.get("MR",0)),"speed":70,"ai":{"aggressive":true}},cell_point(post.cell),RULES.GUARD_NPC)
+	if guard == null: return
+	guard.set_meta(SIDE,"guard")
+	guard.home_position = guard.global_position
+	guard.player_hit.connect(world()._on_player_hit)
+	guard.died.connect(world()._on_monster_died)
+	guards.append(guard)
 
 # ------------------------------------------------------------------ the sides
 
@@ -376,7 +407,7 @@ func _gather() -> void:
 	for id: String in others+free:
 		if _roles.values().count("guard") >= ENEMIES: break
 		if not _roles.has(id): _roles[id] = "guard"
-	for id: String in _roles: _enter(id)
+	for id: String in _roles: _to_place.append(_enter.bind(id))
 
 func _enter(id: String) -> void:
 	var holding: bool = (_roles[id] == "ally") == player_holds()
@@ -392,6 +423,7 @@ func _enter(id: String) -> void:
 
 func _battle(delta: float) -> void:
 	if not is_same(_field,world().field_map): return
+	if not _to_place.is_empty(): return
 	for id: String in _roles:
 		if service().actors.has(id): continue
 		if not _back_at.has(id): _back_at[id] = now()+RETURN_SECONDS
@@ -410,7 +442,25 @@ func crown_point() -> Vector2: return cell_point(RULES.data().objects.tower.cell
 
 ## Only the side that does not hold the castle strikes its gates and tower.
 func may_hit(object: Node, by_ai: bool) -> bool:
-	return mounted and running() and not object.dead and (by_ai or not player_holds())
+	return mounted and running() and not object.dead and (by_ai or not player_holds()) and (object.siege_kind != "tower" or _open_gate())
+
+func _open_gate() -> bool: return RULES.GATES.any(func(kind: String) -> bool: return int(state.war.hp[kind]) <= 0)
+
+## West of the gates' line, where the attackers' camps are.
+func _outside(node: Node2D) -> bool: return _field.coordinates.to_source(node.global_position).x < float(RULES.data().objects.main.box.position.x)
+
+## Where to walk first for `goal`: the nearest broken gate when it is on the
+## other side of the wall. A walker looks only a short way ahead
+## (monster.gd PATH_SEARCH_NODES), too short from the side camps to the tower.
+func way(actor: Node2D, goal: Vector2) -> Vector2:
+	if not mounted or not goal.is_finite() or _outside(actor) == (_field.coordinates.to_source(goal).x < float(RULES.data().objects.main.box.position.x)): return goal
+	var best: Vector2 = Vector2.INF
+	for kind: String in RULES.GATES:
+		if int(state.war.hp[kind]) > 0: continue
+		var stand: Vector2 = cell_point(RULES.data().objects[kind].cell - Vector2i(1,0))
+		if not best.is_finite() or actor.global_position.distance_squared_to(stand) < actor.global_position.distance_squared_to(best): best = stand
+	if not best.is_finite(): return goal
+	return goal if (_field.coordinates.to_source(actor.global_position) - _field.coordinates.to_source(best)).length() <= 2.5 else best
 
 func broken(object: Node) -> void:
 	var kind: String = object.siege_kind
@@ -445,6 +495,7 @@ func _take(side: String) -> bool:
 	var rules: Dictionary = RULES.data()
 	state.war.holder = side
 	state.war.since = now()
+	state.war.there = now()
 	state.war.taken = true
 	state.war.crown = false
 	for kind: String in RULES.GATES + ["tower"]: state.war.hp[kind] = int(rules.objects[kind].hp)
@@ -456,7 +507,7 @@ func _take(side: String) -> bool:
 	unmount()
 	service()._populate_pending = false
 	# Everyone but the new holder's side leaves the castle.
-	if side != PLAYER_SIDE and int(w.hp) > 0: _put_player(cell_point(rules.places.center))
+	if side != PLAYER_SIDE and _here() and int(w.hp) > 0: _put_player(cell_point(rules.places.center))
 	if _here(): mount()
 	return true
 
@@ -475,10 +526,18 @@ func _put_player(at: Vector2) -> void:
 func travel_problem(place: String) -> String:
 	if not running(): return "공성전 중에만 이동할 수 있습니다"
 	if (place in ["gate","tower"]) != player_holds(): return "성을 가진 쪽만 성 안으로 이동할 수 있습니다" if place in ["gate","tower"] else "성을 지키는 중에는 성 안으로 이동하세요"
+	var w: Node = world()
+	if w.death_recovery.blocked() or int(w.hp) <= 0 or w.player.movement_locked or w.player.is_stunned() or w.player.is_held() or w.player.is_feared() or not w.charge_skill.is_empty() or w.patch523_npc_spells.blocks("CannotTeleport"): return "지금 상태에서는 이동할 수 없습니다"
 	if int(world().gold) < int(RULES.data().travel): return "이동 비용 아데나 %d 부족" % RULES.data().travel
 	return ""
 
 func travel(place: String) -> Dictionary:
+	var refused: String = travel_problem(place)
+	if not refused.is_empty(): return {"ok":false,"reason":refused}
+	return await world()._run_teleport_preparation(_travel.bind(place))
+
+## The game stands still behind the loading picture, so the price is exact.
+func _travel(place: String) -> Dictionary:
 	var problem: String = travel_problem(place)
 	if not problem.is_empty(): return {"ok":false,"reason":problem}
 	var cell: Vector2i = RULES.data().places[place]
@@ -493,8 +552,7 @@ func travel(place: String) -> Dictionary:
 
 func _objective() -> Node:
 	var tower: Variant = objects.get("tower")
-	var open: bool = RULES.GATES.any(func(kind: String) -> bool: return int(state.war.hp[kind]) <= 0)
-	if open: return tower if is_instance_valid(tower) and not tower.dead else null
+	if _open_gate(): return tower if is_instance_valid(tower) and not tower.dead else null
 	return null
 
 func _gate_for(actor: Node) -> Node:
@@ -510,14 +568,17 @@ func foe(actor: Node) -> Dictionary:
 	var side: String = str(actor.get_meta(SIDE,""))
 	var attacking: bool = (side == "ally") != player_holds()
 	var s: Object = service()
+	# Closed gates let a look through, not a sword.
+	var shut: bool = not _open_gate()
+	var out: bool = _outside(actor)
 	var near: Node2D = null
 	var kind: String = ""
 	var distance: float = SIGHT if attacking else SIGHT*2.0
 	for other: Variant in s.actors.values():
-		if not is_instance_valid(other) or other.dead or other.get_meta(SIDE,"") == side: continue
+		if not is_instance_valid(other) or other.dead or other.get_meta(SIDE,"") == side or shut and _outside(other) != out: continue
 		var d: float = actor.global_position.distance_to(other.global_position)
 		if d < distance and world().field_map.line_clear(actor.global_position,other.global_position): near = other; distance = d; kind = "ai"
-	if side == "guard" and s._player_available(actor):
+	if side == "guard" and s._player_available(actor) and not (shut and _outside(world().player) != out):
 		var d: float = actor.global_position.distance_to(world().player.global_position)
 		if d < distance and world().field_map.line_clear(actor.global_position,world().player.global_position): near = world().player; distance = d; kind = "player"
 	if side == "ally":

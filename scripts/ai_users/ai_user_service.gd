@@ -658,6 +658,7 @@ func claim_monster_kill(monster: TwilightMonster) -> bool:
 ## Excluded from "attack the nearest visible target" unless hostile to the
 ## player (원본: 공격 버튼은 몬스터 우선, 적대 유저만 자동 지정).
 func excluded_from_nearest(actor: TwilightMonster) -> bool:
+	if actor.has_meta("kent_castle") and actor.get("siege_kind")!=null: return not war.may_hit(actor,false)
 	if not actor is TwilightAiUser: return false
 	if battle()!=null:return actor.get_meta(siege.KEY,"")!="guard"
 	return relation(PLAYER, (actor as TwilightAiUser).user_id) != "hostile" and relation((actor as TwilightAiUser).user_id, PLAYER) != "hostile"
