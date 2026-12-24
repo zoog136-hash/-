@@ -85,7 +85,7 @@ func exact(archive: String) -> void:
 	var window: RefCounted=controller.dungeon_window()
 	if not ck(window!=null and window.is_open() and h.original_main_ui_status["dungeon_window"].get("handled",false),"pinned dungeon screen: "+str(h.original_main_ui_status["dungeon_window"])): return
 	ck(not LOADING.busy(w) and arrival.calls.is_empty() and hash_file()==snapshot,"opening the dungeon menu only presents the rows")
-	if not await tap(dungeon_button(window,"Nd_CardOff/Panel_Card/Btn_Plus"),"authored hero Plus"): return
+	if not await choose_hero(window): return
 	if not ck(window.hero==0,"first exact hero selected"): return
 	if not await challenge(window): return
 	ck(window.is_open() and snapshot==hash_file() and w.ain_service.blessing==50 and w.dungeon_play.state==before,"controlled map refusal preserves original UI, live balance, ledger and file")
@@ -178,6 +178,16 @@ func check_minimap(saved: Dictionary) -> void:
 	await frames()
 	ck(not is_instance_valid(prior) and play.restore(saved) and timers.views.size()==3,"reload remounts exactly one set")
 	ck(hash_file()==snapshot,"minimap and ledger reads preserve the committed file")
+
+## The first hero: Plus, his card in the original popup and 확인 (a pack
+## without the popup's scenes takes him with Plus alone).
+func choose_hero(window: RefCounted) -> bool:
+	if not await tap(dungeon_button(window,"Nd_CardOff/Panel_Card/Btn_Plus"),"authored hero Plus"): return false
+	var chooser: RefCounted=window._characters
+	if chooser==null or not chooser.is_open(): return true
+	var card: Dictionary=TREE.locate(chooser._card_scenes[0],chooser._card_outs[0],"Btn_Normal")
+	if not await tap(area(card.player.source_nodes[card.offset]),"the first hero card"): return false
+	return await tap(popup_button(chooser,"Btn_Yes"),"the hero popup's confirm")
 
 func challenge(window: RefCounted) -> bool:
 	if not await tap(dungeon_button(window,"Nd_Challenge/Btn_Challenge"),"authored Orim challenge"): return false

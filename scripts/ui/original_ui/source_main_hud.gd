@@ -19,6 +19,7 @@ const InventoryView=preload("res://scripts/ui/original_ui/source_main_inventory_
 const InventoryImages=preload("res://scripts/ui/original_ui/source_main_inventory_images.gd")
 const QuickslotView=preload("res://scripts/ui/original_ui/source_main_quickslot_view.gd")
 const QuickslotImages=preload("res://scripts/ui/original_ui/source_main_quickslot_images.gd")
+const Alignment=preload("res://scripts/ui/original_ui/source_main_alignment.gd")
 const PrimaryStats=preload("res://scripts/ui/original_ui/source_main_primary_stats.gd")
 const SourceButton=preload("res://scripts/ui/original_ui/source_button.gd")
 const ButtonRouter=preload("res://scripts/ui/original_ui/source_button_router.gd")
@@ -148,6 +149,8 @@ var _primary_stats_scene: Node2D
 var _primary_stats_result: Dictionary={}
 var _primary_stats_model: Dictionary={}
 var _primary_stats_attempted: bool=false
+## The player's alignment beside the attack value (null: not mounted yet).
+var _alignment: RefCounted
 var _native_buttons: RefCounted
 var _auto_message: RefCounted
 var _auto_message_scene: Node2D
@@ -530,7 +533,14 @@ func _input(event: InputEvent) -> void:
 			if scene!=bag:_collect_native_buttons(scene,candidates)
 	elif _native_button_candidates_needed(event):
 		_collect_native_buttons(_coordinates,candidates)
+	var tip: Variant=_item_tooltip.get("_scene") if item_tooltip_is_open() and _item_tooltip.member==_item_tooltip.MEMBER else null
+	var tip_inside: bool=tip!=null and _item_tooltip.blocks_point(point)
 	var routed: Dictionary=_native_buttons.route(event,point,candidates)
+	# A routed button's touch ends here, so the popup's own outside-tap closer
+	# never sees it: a quest tab left the reward popup over the new page. The
+	# button acts first; a popup it closed or replaced itself is left alone.
+	# (The bag's own detail, ToolTip_HudType_Right, follows the bag's rules.)
+	if routed.get("activated",false) and tip!=null and not tip_inside and _item_tooltip.get("_scene")==tip:close_item_tooltip()
 	var page_input: bool=not routed.get("handled",false) and character_is_open() and not npc_dialogue_is_open() and _character_view.route_nickname_page(event)
 	if routed.get("handled",false) or page_input or character_inside or npc_dialogue_is_open():get_viewport().set_input_as_handled()
 
@@ -1670,6 +1680,7 @@ const FEATURE_WINDOW_PATHS={
 	"gacha_craft":"res://scripts/ui/original_ui/source_main_gacha_craft_window.gd",
 	"combat_log":"res://scripts/ui/original_ui/source_main_combat_log.gd",
 	"elf_defense":"res://scripts/ui/original_ui/source_main_elf_defense_window.gd",
+	"siege":"res://scripts/ui/original_ui/source_main_siege_window.gd",
 }
 var _feature_windows: Dictionary={}
 var _awakening_review_pack: RefCounted
@@ -1831,14 +1842,17 @@ func feature_window_available(key: String) -> bool:
 func feature_window(key: String) -> RefCounted:
 	return _feature_windows.get(key)
 
-## The windows that open the 합성 확률 popup over themselves.
+## The windows that open the 합성 확률 popup over themselves; the 던전 window's
+## 오림 hero popup is modal the same way.
 const PROBABILITY_OWNERS: Array[String]=["skill_cards","card_fusion"]
 
 func _probability_owner() -> RefCounted:
 	for key: String in PROBABILITY_OWNERS:
 		var window: Variant=_feature_windows.get(key)
 		if window!=null and window.has_method("probability_scene") and window.probability_scene()!=null:return window
-	return null
+	if _dungeon_window!=null and _dungeon_window.probability_scene()!=null:return _dungeon_window
+	# 오림의 흔적's card choice opens its 확률 and 시너지 popups the same way.
+	return _orim_skill_window if _orim_skill_window!=null and _orim_skill_window.probability_scene()!=null else null
 
 ## That popup's scene, null while it is closed.
 func _probability_scene() -> Node2D:
@@ -2570,7 +2584,27 @@ func apply_player_values(level: int, hp: int, max_hp: int, mp: int, max_mp: int,
 	if first:refresh_primary_stats()
 	if gold_changed:_refresh_wallet(true)
 
+## Hud_CharInfo's alignment icon and number, read with every full publish and
+## with the AI users' once-a-second name refresh (a purple name runs out);
+## nothing is written while both are unchanged.
+func refresh_alignment() -> void:
+	var hud: Node=_hud.get_ref() if _hud!=null else null
+	var world: Node=hud.get_parent() if hud!=null else null
+	var users: Variant=world.get("ai_users") if world!=null else null
+	if not is_instance_valid(_char_scene) or not users is Object or not users.get("state") is Object:return
+	var value: int=users.state.alignment("player")
+	var purple: bool=users.state.is_purple("player")
+	if _alignment==null:
+		_alignment=Alignment.new()
+		_alignment.mount(_coordinates,_pack,HEADER,HEADER_PROJECT)
+		_alignment.show_value(value,purple)
+		# Without the records the HUD stays as it was; said once.
+		if not _alignment.problem.is_empty():print("ALIGNMENT_HUD not shown: ",_alignment.problem)
+		return
+	_alignment.show_value(value,purple)
+
 func refresh_primary_stats() -> Dictionary:
+	refresh_alignment()
 	var owned_before: bool=_chrome_owned("stats")
 	var result: Dictionary=_refresh_primary_stats()
 	if _chrome_owned("stats")!=owned_before:_sync_chrome("stats")

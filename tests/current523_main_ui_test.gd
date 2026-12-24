@@ -282,7 +282,7 @@ func _run() -> void:
 			check(current in ["Island", "Aden", "Dungeon"] and on_node is CanvasItem and (on_node as CanvasItem).is_visible_in_tree(), "the map's own World tab is On: " + current)
 			var siege: Variant = nodes.get(int(bindings.MAP_TABS.Siege[2]))
 			check(siege is CanvasItem and (siege as CanvasItem).is_visible_in_tree() and await _touch(siege), "the 공성전 tab is shown and touched")
-			check(str(bindings.get("last_tab_message")) == "진행 중인 공성전이 없습니다.", "the 공성전 tab says there is no siege: " + str(bindings.get("last_tab_message")))
+			check(str(bindings.get("last_tab_message")).begins_with("진행 중인 공성전이 없습니다. · 다음 켄트 성 공성까지 "), "the 공성전 tab says there is no siege: " + str(bindings.get("last_tab_message")))
 			# NPC filters (상인 / 창고 / 신녀 / 기타): markers of the town's NPCs.
 			var tab: Variant = presenter.call("area_tab")
 			if tab != null:

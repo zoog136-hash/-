@@ -249,9 +249,17 @@ static func request_inputs(manifest_path: String, manifest_sha: String, sprite: 
 static func cookable_consumer(consumer: String) -> bool:
 	return consumer != "source_layer"
 
+## NPC bodies the game pack ships with their town pose alone (npc_49.twca: the
+## golem of 과거의 말하는 섬 only stood in a town before). An add-on may add a
+## file but never replaces one of the pack, so their fighting poses have their
+## own: npc_49_field.twca.
+const FIELD_FILES: Array[int] = [49]
+
 ## The bundle file of a consumer's body sprite (all its cooked entries).
 static func file_for(inputs: Dictionary) -> String:
-	return "actors/%s_%d.twca" % [str(inputs.get("consumer", "")).replace(":", "_"), int(inputs.get("sprite_id", -1))]
+	var sprite: int = int(inputs.get("sprite_id", -1))
+	var field: bool = sprite in FIELD_FILES and inputs.get("consumer") == "npc" and (inputs.get("role_actions", {}) as Dictionary).has("attack")
+	return "actors/%s_%d%s.twca" % [str(inputs.get("consumer", "")).replace(":", "_"), sprite, "_field" if field else ""]
 
 static func entry_key(inputs: Dictionary) -> String:
 	return var_to_str(inputs)

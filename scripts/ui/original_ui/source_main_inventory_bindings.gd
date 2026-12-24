@@ -418,12 +418,21 @@ func toggle_check(reference: String) -> Dictionary:
 		var uid: String=reference.get_slice("@@@",1) if "@@@" in reference else ""
 		var quote: Dictionary=DISSOLVE_SERVICE.dissolve_quote(world,[uid]) if world!=null and not uid.is_empty() else {"ok":false,"reason":"용해할 수 없는 아이템입니다."}
 		if not quote.get("ok",false):
-			_notify(str(quote.get("reason","용해할 수 없는 아이템입니다.")))
-			return {"ok":false,"reference":reference,"reason":str(quote.get("reason",""))}
+			var why: String=dissolve_refusal(quote)
+			_notify(why)
+			return {"ok":false,"reference":reference,"reason":why}
 		_checked.append(reference)
 	_apply_mode(_scene.get_ref() if _scene!=null else null)
 	multi_changed.emit()
 	return {"ok":true,"reference":reference,"checked":_checked.has(reference),"count":_checked.size()}
+
+## The client's sentence for an item that cannot be dissolved
+## (UIErrorTextData 17374, UITextData 21292); a lock keeps its own reason.
+static func dissolve_refusal(quote: Dictionary) -> String:
+	match str(quote.get("code","")):
+		"equipped":return "장착 중인 아이템은 용해할 수 없습니다."
+		"locked","amount_overflow":return str(quote.reason)
+	return "용해할 수 없는 아이템입니다."
 
 ## Btn_Dissolve: the existing original 용해 confirmation for every checked
 ## item; its 확인 runs the existing atomic dissolve transaction.

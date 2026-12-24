@@ -141,9 +141,11 @@ func _vaporize_catalog_weapon(world: Node) -> void:
 	var request: Signal = world.hud.enhancement_requested
 	var owner: Callable = Callable(world, "_attempt_enhancement")
 	if not check(request.is_connected(owner), "the original button reaches Main"): return
+	var at_roll: Array = [] # the file at the moment the roll returns
 	var seeded: Callable = func(scroll: String, selected: String) -> void:
 		world.rng.seed = destroy_seed
 		owner.call(scroll, selected)
+		at_roll.append_array([FileAccess.get_file_as_bytes(world.save_path()), world.gold, world.inventory.duplicate(true)])
 	request.disconnect(owner)
 	request.connect(seeded)
 	await tap_enchant(forge, str(candidate.target_id))
@@ -176,6 +178,16 @@ func _vaporize_catalog_weapon(world: Node) -> void:
 	world._load_game(true)
 	await frames()
 	check(int(world.inventory.get(powder_key, 0)) == baseline + expected, "the award is saved once")
+	# The app killed right after the roll: only that file is left.
+	if not check(at_roll.size() == 3 and not at_roll[0].is_empty(), "the roll left a save file"): return
+	var file := FileAccess.open(world.save_path(), FileAccess.WRITE)
+	file.store_buffer(at_roll[0])
+	file.close()
+	world.inventory.erase(powder_key)
+	world._load_game(true)
+	await frames()
+	check(not world.item_instances.has(uid) and int(world.inventory.get(powder_key, 0)) == baseline + expected and world.gold == at_roll[1] and world.inventory == at_roll[2],
+		"killed right after the roll: the weapon is gone, the powder is there, scroll and Adena are paid")
 
 func instance_id(world: Node, item_id: int) -> String:
 	for uid: String in world.item_instances:

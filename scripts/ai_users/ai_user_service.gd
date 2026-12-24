@@ -227,11 +227,12 @@ func clan_action(kind: String, id: String, value: int = 0) -> Dictionary:
 
 # ------------------------------------------------------------------ population
 
-## A hunting field: a playable field map that is not a dungeon instance.
+## A hunting field: a playable field map that is not a dungeon instance. A 특수
+## 던전 is an open Land whose hours run (dungeon_play_service.timed_land).
 func hunting_field() -> bool:
 	if world == null or world.field_map == null: return false
 	var dungeon: Variant = world.get("dungeon_play")
-	if dungeon != null and dungeon.state.get("active",{}) is Dictionary and not (dungeon.state.active as Dictionary).is_empty(): return false
+	if dungeon != null and dungeon.state.get("active",{}) is Dictionary and not (dungeon.state.active as Dictionary).is_empty() and str(dungeon.state.active.get("kind","")) != "special": return false
 	return true
 
 func clear_actors() -> void:
@@ -372,6 +373,8 @@ func tick(delta: float) -> void:
 			if is_instance_valid(actor) and not actor.dead: actor.refresh_name()
 		# The player's own name card follows its name state too.
 		if world != null and world.has_method("refresh_player_name_card"): world.refresh_player_name_card()
+		var shown: Variant = world.hud.get("original_main_ui_controller") if world != null and is_instance_valid(world.get("hud")) else null
+		if is_instance_valid(shown) and shown.has_method("refresh_alignment"): shown.refresh_alignment()
 		_relocate_far_users()
 		FRAME_HITCH.detail("ai.names", names_started)
 
