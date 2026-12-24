@@ -5,12 +5,49 @@ const RETIRED_ITEMS = preload("res://scripts/loot/retired_enhancement_items523.g
 const ECONOMY = preload("res://scripts/dungeons/dungeon_economy.gd")
 const CLOCK = preload("res://scripts/quests/quest_service.gd")
 const ORIM = preload("res://scripts/orim523/orim523.gd")
+const ORIM_NPC = preload("res://scripts/orim523/orim523_npc_rules.gd")
 const ORIM_RUN = preload("res://scripts/orim523/orim523_run.gd")
 const ORIM_VIEW = preload("res://scripts/orim523/orim523_actor_view.gd")
 const FRAME_HITCH = preload("res://scripts/boot/frame_hitch_log.gd")
+const SOURCE_WALK = preload("res://scripts/maps/source_walk_speed.gd")
+const LOADING = preload("res://scripts/boot/dungeon_loading.gd")
 ## Own: kill records of an Orim run are saved at most this often (the user's
 ## 10-second batching of non-critical saves); boss/finish/claim save at once.
 const ORIM_SAVE_MSEC := 10000
+## --- Orim run rules (docs/orim523_missing_rules.md "진행 규칙") ---
+## Original (official patch note: the state while a skill is chosen is called
+## 일시 정지): the clock, the casts, the monsters and the hero stand still until
+## a card is taken.
+const ORIM_CARD_STOPS_CLOCK := true
+## Original (same note): a run open this long, standing time included, fails.
+## Only the time the game runs counts here; a closed game costs nothing.
+const ORIM_OPEN_SECONDS := 1800
+## TWILIGHT 근사: the original plan adds 30-50 monsters every 10 s and names no
+## limit; more living bodies than this cost a phone frame too much (measured,
+## see the document). Boxes, spheres, the middle boss and the boss do not wait
+## for a free place. Not the saved `live_limit` (its valid range ends at 32).
+const ORIM_LIVE_CAP := 30
+## TWILIGHT 근사: what a full field kept back this long is dropped, so the kinds
+## of monsters keep to the original timetable.
+const ORIM_WAVE_STALE := 20.0
+## Spawns, sphere touches and HUD notices run at this step, not every frame.
+const ORIM_STEP := 0.1
+## A caller's own `now` further away than any map load is left alone.
+const ORIM_LOAD_SECONDS := 600
+const ORIM_SPAWNS_PER_STEP := 1
+## TWILIGHT 근사: RelativeShapeID has no table. A wave appears around the hero
+## this many cells (one is 48 px sideways) outside the visible screen.
+const ORIM_RING_CELLS := [1.0,3.0]
+## TWILIGHT 근사: a monster pushed where no way leads to the hero stands there
+## for good and keeps a living place; after this long it comes again from the edge.
+const ORIM_STRANDED_SECONDS := 4
+## Original reach and spell ranges count whole cells; actors stand between
+## them here, so a distance rounds to the nearest cell.
+const ORIM_CELL_ROUNDING := 0.5
+## Base walk and attack of an Orim body: 16 and 17 ticks at 24 per second in
+## the source bank; used only when a body carries no such action itself.
+const ORIM_WALK_SECONDS := 16.0/24.0
+const ORIM_ATTACK_SECONDS := 17.0/24.0
 var world: Node
 var rules: RefCounted
 var state: Dictionary = empty_state()
@@ -30,9 +67,30 @@ var orim_last_save_ms := 0
 var orim_travel_note := ""
 var orim_visual_misses: Dictionary = {}
 var orim_return_note := ""
+## Run whose way back was already tried: a refused one is not tried every tick.
+var orim_return_tried := ""
+## Seconds of the run really played (saved as the optional active.played).
+var orim_played := 0.0
+## Seconds the run has been open, card choice included (optional active.open).
+var orim_open := 0.0
+var orim_clock_id := ""
+var orim_clock_second := 0
+var orim_on_land := false
+var orim_ruled := false
+var orim_step_left := 0.0
+var orim_notice := false
+var orim_reissue := false
+var orim_frozen := false
+var orim_plan: Dictionary = {}
+var orim_grid: Dictionary = {}
 
 func orim_model() -> Dictionary:
-	return ORIM.installed()
+	return ORIM_NPC.installed()
+
+## True while the player is an Orim hero: his own attacks, skills, AUTO hunting
+## and speed do not count ("모든 능력치 초기화", "이동만 조작 가능").
+func hero_run() -> bool:
+	return not state.active.is_empty() and state.active.get("kind","")=="orim" and state.active.get("status","")=="active" and state.active.has("orim")
 
 func orim_state() -> Dictionary:
 	var run: Dictionary=state.active
@@ -112,6 +170,8 @@ func valid(value: Variant) -> String:
 					if issued.has(vital) and not world.DUNGEON_RUNS.whole(issued[vital],0,9000000000000000):return "오림 개체 생명력 기록 오류"
 			for token: Variant in run.events:
 				if not token is String or not run.get("issued",{}).has(token) or run.events[token]!=true:return "오림 처치 기록 불일치"
+			if run.has("played") and not world.DUNGEON_RUNS.whole(run.played,0,9000000000000000):return "오림 진행 시간 기록 오류"
+			if run.has("open") and not world.DUNGEON_RUNS.whole(run.open,0,9000000000000000):return "오림 전체 시간 기록 오류"
 			if run.has("orim") and not ORIM_RUN.valid(orim_model(),run.orim):return "오림 영웅·스킬 기록 오류"
 			if run.has("home") and (not run.home is Dictionary or not world.DUNGEON_RUNS.whole(run.home.get("land_id",-1),0) or not run.home.get("cell") is Array):return "오림 귀환 위치 기록 오류"
 			if run.status!="active" and (not run.get("success") is bool or not world.DUNGEON_RUNS.whole(run.get("completed_at"),0,9000000000000000)):return "오림 완료 기록 오류"
@@ -134,6 +194,7 @@ func restore(value: Dictionary) -> bool:
 	migrate_special_sessions(int(Time.get_unix_time_from_system()))
 	# The time between the last save and this load is not dungeon time.
 	special_last_tick=0;special_skip=0;special_return_land=-1
+	orim_clock_id=""
 	changed.emit();return true
 
 func commit(candidate: Dictionary, changes: Dictionary = {}) -> Dictionary:
@@ -626,6 +687,7 @@ func _enter_orim_source(candidate: Dictionary, cost: Dictionary, stage: Dictiona
 	var land_id: int=int(stage.land_id)
 	candidate.active.home=home
 	candidate.active.land=land_id
+	candidate.active.played=0
 	candidate.revision=int(state.get("revision",0))+1
 	var error: String=valid(candidate)
 	if not error.is_empty(): return {"ok":false,"reason":error}
@@ -645,6 +707,9 @@ func _enter_orim_source(candidate: Dictionary, cost: Dictionary, stage: Dictiona
 	if not moved.get("ok",false):
 		return {"ok":false,"reason":"오림에 입장하지 못했습니다. 비용과 도전 횟수는 차감되지 않았습니다. ("+str(moved.get("reason",""))+")"}
 	state=candidate
+	# The map took its time to load; none of it belongs to the run.
+	var arrived: int=int(Time.get_unix_time_from_system())
+	if absi(arrived-int(state.active.started))<ORIM_LOAD_SECONDS:state.active.started=arrived;state.active.last=arrived
 	problem=""
 	if cost.has("inventory"):world.inventory=cost.inventory
 	if cost.has("ainhasad_state"):world.ain_service.blessing=int(cost.ainhasad_state.blessing)
@@ -681,6 +746,7 @@ func _orim_return_impl(loading: bool) -> void:
 	if not moved.get("ok",false):world.hud.show_message("오림 출발 지점 귀환 실패 · 아덴 귀환을 사용하세요 ("+str(moved.get("reason",""))+")")
 
 func _reset_orim_clock() -> void:
+	orim_clock_id=""
 	orim_clock_ms=0.0;orim_ready.clear();orim_casters.clear();orim_casters_key="";orim_dirty=false;orim_last_save_ms=Time.get_ticks_msec()
 
 func consume_source(item_id: int, amount: int) -> Dictionary:
@@ -741,9 +807,13 @@ func choose_template() -> bool:
 		if not bool(record.get("catalog_only",false)) and record.has("name"):template=record.duplicate(true);return true
 	return false
 
+## Once per second from the world (frame() runs the live Orim run); a caller
+## that names `now` sets the clock itself and gets the whole step here.
 func tick(delta: float, now: int = -1) -> void:
-	if not orim_state().is_empty() and state.active.status=="active" and pending.is_empty():_orim_cast(delta)
-	_orim_hero_visual(delta)
+	var timed: bool=now>=0
+	if timed:
+		if hero_run() and pending.is_empty():_orim_cast(delta)
+		_orim_hero_visual(delta)
 	tick_clock+=delta
 	if tick_clock<0.5:return
 	tick_clock=0
@@ -771,6 +841,7 @@ func tick(delta: float, now: int = -1) -> void:
 		_retry_special_return()
 		FRAME_HITCH.detail("dungeon.return_retry", return_started)
 	if state.active.is_empty() and not save_blocked and state.settings.enabled:_start_land_session(now)
+	if not timed and state.active.get("kind","")=="orim" and state.active.get("status","")=="failed":_close_failed_orim();return
 	if state.active.is_empty() or state.active.status!="active":return
 	var run: Dictionary=state.active
 	if run.kind=="special":
@@ -791,13 +862,114 @@ func tick(delta: float, now: int = -1) -> void:
 		var save_started := FRAME_HITCH.now()
 		_orim_flush()
 		FRAME_HITCH.detail("dungeon.orim_checkpoint", save_started)
+	if hero_run() and not timed:changed.emit();return
+	if hero_run():
+		orim_played=float(maxi(0,now-int(run.started)));orim_clock_id=str(run.id);orim_clock_second=now
+		run.played=int(orim_played)
 	if now>=int(run.started)+int(run.duration):
 		var finish_started := FRAME_HITCH.now()
-		finish_orim(false,now)
+		finish_orim(hero_run(),now)
 		FRAME_HITCH.detail("dungeon.orim_timeout", finish_started)
 		return
 	spawn_due(now)
 	changed.emit()
+
+## Every rendered frame. Outside an Orim run this is one comparison.
+func frame(delta: float) -> void:
+	if not hero_run():
+		if orim_ruled:_orim_rules(false)
+		if orim_hero_character!=0:_orim_hero_visual(delta)
+		return
+	if LOADING.busy(world):return
+	if not orim_ruled:_orim_rules(true)
+	_orim_hero_visual(delta)
+	if not pending.is_empty():return
+	var played: float=_orim_clock(delta)
+	if played>0.0:_orim_cast(played)
+	orim_step_left-=delta
+	if orim_step_left>0.0 or not hero_run():return
+	orim_step_left=ORIM_STEP
+	orim_on_land=_orim_here()
+	if world.player.auto_enabled:
+		world.player.set_auto_enabled(false)
+		world.hud.show_message("스킬은 자동으로 시전됩니다. 이동만 조작할 수 있습니다.")
+	if played>0.0:
+		_orim_spheres()
+		if orim_played>=float(state.active.duration):finish_orim(true,orim_clock_second);return
+		spawn_due(orim_clock_second,ORIM_SPAWNS_PER_STEP,orim_played)
+	if orim_notice:orim_notice=false;changed.emit()
+
+func _orim_here() -> bool:
+	if not state.active.has("land"):return str(state.active.map_id)==world.active_map_id
+	return int(world.orim_current_land().get("land_id",-1))==int(state.active.land)
+
+## Entering and leaving the run: the hero walks at the original base speed with
+## his Orim bonuses only, unseen or not before, and AUTO is off.
+func _orim_rules(on: bool) -> void:
+	orim_ruled=on
+	if on:
+		if world.player.auto_enabled:world.player.set_auto_enabled(false)
+		world._break_invisibility()
+	world._refresh_speed_modifiers()
+	world.player.set_skill_speed_multiplier(world._active_skill_speed_multiplier())
+
+## Seconds of play in this frame (0 = the clock stands). It counts what the
+## engine really simulated: a slow frame runs only its bounded physics steps,
+## and the background, a pause, a loading screen or a closed game count nothing.
+## `started` moves along, so every reader keeps using now - started.
+func _orim_clock(delta: float) -> float:
+	var run: Dictionary=state.active
+	if orim_clock_id!=str(run.id):
+		orim_clock_id=str(run.id);orim_played=_orim_saved_seconds(run);orim_open=float(run.get("open",int(orim_played)));orim_clock_second=0;orim_reissue=true
+		orim_on_land=_orim_here()
+	var played: float=minf(delta,float(Engine.max_physics_steps_per_frame)/float(maxi(1,Engine.physics_ticks_per_second))*Engine.time_scale)
+	var frozen: bool=ORIM_CARD_STOPS_CLOCK and not (run.orim.offer as Array).is_empty()
+	if frozen!=orim_frozen:
+		orim_frozen=frozen
+		world.player.set_physics_process(not frozen)
+		if frozen:world.player.velocity=Vector2.ZERO
+		for actor: Variant in actors.values():
+			if is_instance_valid(actor):actor.set_physics_process(not frozen)
+	if frozen or not orim_on_land:played=0.0
+	orim_played+=played
+	if orim_on_land:orim_open+=minf(delta,1.0)
+	var now: int=int(Time.get_unix_time_from_system())
+	if now!=orim_clock_second:
+		orim_clock_second=now
+		run.played=int(orim_played);run.open=int(orim_open);run.started=maxi(0,now-int(orim_played));run.last=now
+		if orim_open>=ORIM_OPEN_SECONDS:finish_orim(false,now);return 0.0
+		if played>0.0:_orim_recall_stranded()
+	return played
+
+## Once a second.
+func _orim_recall_stranded() -> void:
+	for actor: Variant in actors.values():
+		if not is_instance_valid(actor) or actor.dead or actor.cell_speed<=0.0:continue
+		var walks: bool=actor.motion.active or actor.path_index<actor.path.size() or actor._target_distance()<=actor.cell_reach
+		var idle: int=0 if walks else int(actor.get_meta("orim_idle",0))+1
+		if idle>=ORIM_STRANDED_SECONDS:
+			var point: Vector2=_orim_ring_point(world.player.global_position)
+			if point.is_finite():actor.global_position=point;actor.repath_cooldown=0.0;idle=0
+		actor.set_meta("orim_idle",idle)
+
+## The run ended or was replaced while a card was open: the player walks again.
+func _orim_unfreeze() -> void:
+	if not orim_frozen:return
+	orim_frozen=false
+	if is_instance_valid(world) and is_instance_valid(world.player):world.player.set_physics_process(true)
+
+## Played seconds of a loaded run. Saves from before active.played counted the
+## wall clock, also with the game closed: such a run goes on from the last wave
+## it had already placed.
+func _orim_saved_seconds(run: Dictionary) -> float:
+	if run.has("played"):return float(run.played)
+	var second: float=0.0
+	for issued: Dictionary in run.get("issued",{}).values():second=maxf(second,float(issued.get("row",{}).get("Second",0)))
+	return second*float(run.duration)/420.0
+
+func _orim_notify() -> void:
+	if orim_clock_id==str(state.active.get("id","")):orim_notice=true
+	else:changed.emit()
 
 ## One accounting step inside the dungeon Land: a gap since the previous
 ## step longer than SPECIAL_MAX_STEP (pause, closed game) is skipped; outside
@@ -867,23 +1039,48 @@ func timeline(stage_id: int) -> Array:
 	rows.sort_custom(func(a: Dictionary,b: Dictionary)->bool:return int(a.Second)<int(b.Second) or (int(a.Second)==int(b.Second) and int(a.ID)<int(b.ID)))
 	return rows
 
-func spawn_due(now: int) -> void:
+## The stage's rows in time order, once per stage: `queue` waits for a free
+## place, `priority` (boxes, spheres, middle boss, boss) never does.
+func _orim_stage_plan(stage_id: int) -> Dictionary:
+	if int(orim_plan.get("stage",0))!=stage_id:
+		var queue: Array=timeline(stage_id);var priority: Array=[]
+		for row: Dictionary in queue:
+			if rules.orim_actor_types.get(int(row.NpcClassID),"Monster")!="Monster" and int(row.Second)<=420:priority.append(row)
+		orim_plan={"stage":stage_id,"queue":queue,"priority":priority}
+	return orim_plan
+
+func spawn_due(now: int, budget: int = 8, seconds: float = -1.0) -> void:
 	if not rules.ensure_orim():return
-	if not choose_template() and state.active.get("orim",{}).is_empty():return
+	var hero: bool=hero_run()
+	if not hero and not choose_template():return
 	for token: String in actors.keys():
 		if not is_instance_valid(actors[token]) or actors[token].is_queued_for_deletion():actors.erase(token)
-	var run: Dictionary=state.active;var rows:=timeline(int(run.stage_id));var elapsed:=maxi(0,now-int(run.started))
-	var source_elapsed:=float(elapsed)*420.0/maxf(1,float(run.duration))
+	var run: Dictionary=state.active;var plan: Dictionary=_orim_stage_plan(int(run.stage_id));var rows: Array=plan.queue
+	var source_elapsed:=(seconds if seconds>=0.0 else float(maxi(0,now-int(run.started))))*420.0/maxf(1,float(run.duration))
+	var cap: int=ORIM_LIVE_CAP if hero else int(state.settings.live_limit)
 	var spawned:=0
-	for token: String in run.get("issued",{}):
-		if actors.size()>=int(state.settings.live_limit):break
-		if not run.events.has(token) and not actors.has(token):
+	if orim_reissue or not hero:
+		orim_reissue=false
+		for token: String in run.get("issued",{}):
+			if run.events.has(token) or actors.has(token):continue
+			if actors.size()>=cap:orim_reissue=true;break
 			var issued: Dictionary=run.issued[token]
-			if not spawn_actor(issued.row,int(issued.source_id),token):break
-	while int(run.cursor)<rows.size() and actors.size()<int(state.settings.live_limit) and spawned<8:
+			if not spawn_actor(issued.row,int(issued.source_id),token):orim_reissue=true;break
+	# Not starved by a full field: the final boss (one body, its own token) and,
+	# for a hero run, the other special roles.
+	for row: Dictionary in plan.priority:
+		if float(row.Second)>source_elapsed:break
+		var boss: bool=rules.orim_actor_types.get(int(row.NpcClassID),"")=="Boss"
+		if not boss and not hero:continue
+		for index: int in range(1 if boss else int(row.Count),0,-1):
+			var token: String=str(int(row.ID))+(":boss" if boss else ":"+str(index))
+			if not run.events.has(token) and not actors.has(token):spawn_actor(row,int(row.NpcClassID),token)
+	while int(run.cursor)<rows.size() and actors.size()<cap and spawned<budget:
 		var row: Dictionary=rows[int(run.cursor)]
 		if float(row.Second)>source_elapsed or int(row.Second)>420:break
-		if rules.orim_actor_types.get(int(row.NpcClassID),"")=="Boss":run.cursor=int(run.cursor)+1;run.remaining_count=0;continue
+		var role: String=rules.orim_actor_types.get(int(row.NpcClassID),"Monster")
+		if role=="Boss" or (hero and (role!="Monster" or source_elapsed-float(row.Second)>ORIM_WAVE_STALE)):
+			run.cursor=int(run.cursor)+1;run.remaining_count=0;continue
 		var remaining:=int(run.remaining_count)
 		if remaining==0:remaining=int(row.Count)* (int(state.settings.group_size) if int(row.NpcGroupID)!=0 else 1)
 		var source_id:=int(row.NpcClassID)
@@ -896,11 +1093,6 @@ func spawn_due(now: int) -> void:
 		remaining-=1;spawned+=1
 		run.remaining_count=remaining
 		if remaining<=0:run.cursor=int(run.cursor)+1
-	# Priority final-boss slot cannot be starved by the capped local wave queue.
-	for row: Dictionary in rows:
-		if rules.orim_actor_types.get(int(row.NpcClassID),"")=="Boss" and float(row.Second)<=source_elapsed:
-			var token:=str(int(row.ID))+":boss"
-			if not run.events.has(token) and not actors.has(token):spawn_actor(row,int(row.NpcClassID),token)
 
 func placement_point(row: Dictionary = {}) -> Vector2:
 	var origin: Vector2=world.player.global_position
@@ -909,11 +1101,15 @@ func placement_point(row: Dictionary = {}) -> Vector2:
 	if not state.active.is_empty() and state.active.has("land") and int(row.get("TerritoriesID",0))!=0:
 		var box: Dictionary=preload("res://scripts/resources/current523_definition_rows.gd").row("Territories",int(row.TerritoriesID))
 		var coords: Variant=world.field_map.get("coordinates") if world.field_map!=null else null
-		if not box.is_empty() and coords!=null and int(box.get("LandID",-1))==int(state.active.land):
+		# The 9th and 10th chapters' token boxes (#225832, #225852) name the 8th
+		# chapter's Land, but their cells lie beside these chapters' own start:
+		# the row belongs to this stage, so a walkable cell is enough.
+		if not box.is_empty() and coords!=null:
 			for attempt: int in range(32):
 				var cell:=Vector2(world.rng.randi_range(int(box.StartX),int(box.EndX)),world.rng.randi_range(int(box.StartY),int(box.EndY)))
 				var point: Vector2=coords.to_world(cell)
 				if world._is_walkable_world(point):return point
+	if hero_run():return _orim_ring_point(origin)
 	# Own arena sampling uses the current verified field's existing geometry.
 	# No M523 coordinate, landing or collision data is inferred or modified.
 	for attempt: int in range(64):
@@ -926,6 +1122,54 @@ func placement_point(row: Dictionary = {}) -> Vector2:
 		if world.field_map.has_method("path") and world.field_map.path(origin,point).is_empty():continue
 		return point
 	return Vector2.INF
+
+## TWILIGHT 근사 (ORIM_RING_CELLS): a walkable, reachable point just outside the
+## screen; where the place ends before that, the farthest one inside it.
+func _orim_ring_point(origin: Vector2) -> Vector2:
+	var viewport: Viewport=world.get_viewport()
+	var view: Rect2=viewport.get_canvas_transform().affine_inverse()*viewport.get_visible_rect()
+	var center: Vector2=view.get_center();var cell: float=cell_width()
+	var field: Variant=world.field_map
+	var searches:=2
+	for share: float in [1.0,0.8,0.6,0.4]:
+		for attempt: int in range(12):
+			var way:=Vector2.from_angle(world.rng.randf()*TAU)
+			var half: Vector2=view.size*0.5+Vector2.ONE*cell*world.rng.randf_range(ORIM_RING_CELLS[0],ORIM_RING_CELLS[1])
+			var point: Vector2=center+way*minf(half.x/maxf(0.0001,absf(way.x)),half.y/maxf(0.0001,absf(way.y)))*share
+			if not world._is_walkable_world(point):continue
+			if field==null or not field.has_method("line_clear") or field.line_clear(origin,point):return point
+			if searches<=0 or not field.has_method("path"):continue
+			searches-=1
+			var bounded: bool="path_search_limit_override" in field
+			if bounded:field.path_search_limit_override=TwilightMonster.PATH_SEARCH_NODES
+			var route: PackedVector2Array=field.path(origin,point)
+			if bounded:field.path_search_limit_override=-1
+			if not route.is_empty():return point
+	return Vector2.INF
+
+## Screen offset -> grid offset of the current field (cells are the original's
+## unit of reach, range and speed); {} on a field without source cells.
+func _orim_cells() -> Dictionary:
+	var field: Variant=world.field_map
+	var key: int=field.get_instance_id() if field!=null else 0
+	if int(orim_grid.get("field",-1))!=key:
+		orim_grid={"field":key}
+		var coordinates: Variant=SOURCE_WALK.coordinates_of(field)
+		if coordinates!=null:
+			var basis:=Transform2D(coordinates.basis_x,coordinates.basis_y,Vector2.ZERO)
+			var step: float=minf((coordinates.basis_x+coordinates.basis_y).length(),(coordinates.basis_x-coordinates.basis_y).length())
+			orim_grid.merge({"basis":basis.affine_inverse(),"step":step,"width":(coordinates.basis_x+coordinates.basis_y).length()})
+	return orim_grid if orim_grid.has("basis") else {}
+
+func cell_width() -> float:
+	var grid: Dictionary=_orim_cells()
+	return maxf(1.0,float(grid.width)) if not grid.is_empty() else cell_px()
+
+func cells_between(from: Vector2, to: Vector2) -> float:
+	var grid: Dictionary=_orim_cells()
+	if grid.is_empty():return from.distance_to(to)/cell_px()
+	var offset: Vector2=(grid.basis as Transform2D).basis_xform(to-from)
+	return maxf(absf(offset.x),absf(offset.y))
 
 func spawn_actor(row: Dictionary, source_id: int, token: String) -> bool:
 	if actors.has(token):return true
@@ -944,13 +1188,22 @@ func spawn_actor(row: Dictionary, source_id: int, token: String) -> bool:
 		view=ORIM_VIEW.new()
 		if not view.configure_orim(source_id):
 			orim_visual_misses[source_id]=str(view.selection_status.get("reason",""));view.free();view=null
+	if view==null:choose_template() # A resumed run has not chosen one yet.
 	var record: Dictionary={"name":str(rules.orim_actor_defs.get(source_id,{}).get("name","오림")) if view!=null else str(template.get("name","오림")),"source":"orim523_spawn" if view!=null else "twilight_dungeon_visual_adapter","lv":maxi(1,int(row.Level)),"hp":1,"atk":8,"def":0,"ac":-1,"mr":0,"drop":[],"exp":0,"gold":0,"attack_type":"melee","visual_height":64}
 	if view==null:
 		for visual_key: String in ["sourceId","visual","visual_height","animation_profile"]:
 			if template.has(visual_key):record[visual_key]=template[visual_key]
-	record["ai"]={"aggressive":role in ["Monster","MiddleBoss","Boss"]}
+	var hero: bool=hero_run();var fights: bool=role in ["Monster","MiddleBoss","Boss"]
+	record["ai"]={"aggressive":fights}
+	var npc: Dictionary=orim_model().get("npc",{}).get(source_id,{}) if hero else {}
+	var grid: Dictionary=_orim_cells() if hero else {}
+	if hero:
+		# Every wave hunts the hero to the end; no Orim row holds a leash or rage.
+		record.ai.merge({"aggro_radius":1.0e9,"leash_distance":1.0e9,"enrage":{"enabled":false}})
+		if not grid.is_empty():record["collision_radius"]=float(grid.step)*0.5
 	monster.setup(record,world.player,world,null if view!=null else world._monster_texture(record));monster.set_meta("summoned",true)
 	if view!=null:
+		if hero:view.follow_field_motion(world.field_map)
 		monster.source_m_view=view;monster.add_child(view);monster.sprite.hide()
 		monster.motion.profile.death_duration=maxf(monster.motion.profile.death_duration,view.duration("death"))
 		if monster.has_node("GroundShadow"):monster.get_node("GroundShadow").hide()
@@ -965,7 +1218,8 @@ func spawn_actor(row: Dictionary, source_id: int, token: String) -> bool:
 				monster.attack_power=maxi(0,int(round(float(attack.DiceCount)*(float(attack.DiceSpots)+1.0)/2.0+float(attack.DiceBonus))));monster.set_meta("dungeon_play_attack",attack.duplicate(true));break
 	monster.max_hp*=factor*(int(state.settings.boss_hp_multiplier) if role=="Boss" else 1);monster.hp=monster.max_hp;monster.hp_bar.max_value=monster.max_hp;monster.hp_bar.value=monster.hp
 	monster.attack_power*=factor;monster.is_boss=role in ["MiddleBoss","Boss"]
-	if role in ["Monster","MiddleBoss","Boss"]: monster.apply_hunt_balance()
+	if hero:_orim_body(monster,npc,view,grid,fights)
+	elif fights: monster.apply_hunt_balance()
 	preload("res://scripts/maps/source_body_profile.gd").apply(monster,world.field_map is RemakePlayableField)
 	monster.hp=clampi(int(saved_actor.get("hp",monster.max_hp)),1,monster.max_hp);monster.mp=clampi(int(saved_actor.get("mp",monster.max_mp)),0,monster.max_mp);monster.hp_bar.value=monster.hp
 	monster.set_meta("dungeon_play_run",str(state.active.id));monster.set_meta("dungeon_play_token",token)
@@ -977,10 +1231,35 @@ func spawn_actor(row: Dictionary, source_id: int, token: String) -> bool:
 	actors[token]=monster
 	return true
 
+## Original fighting body: walk and attack times of its own actions, the speed
+## of its NpcAttribute 692 BuffClass, one cell of reach, hurt only by the run's
+## magic. Boxes and spheres stand still, and a bat blocks no cell.
+func _orim_body(monster: TwilightMonster, npc: Dictionary, view: Node, grid: Dictionary, fights: bool) -> void:
+	monster.hero_magic_only=true
+	monster.input_pickable=false
+	monster.source_targeting={"snapshot":"orim523","IsAutoSelectable":false,"IsSelectable":false}
+	if not fights:
+		monster.source_host_stationary=true
+		monster.target_player=null
+		return
+	var walk: float=view.duration("walk") if view!=null else 0.0
+	var strike: float=view.duration("attack") if view!=null else 0.0
+	monster.attack_interval=strike if strike>0.0 else ORIM_ATTACK_SECONDS
+	if not npc.get("solid",true):monster.collision_layer=0;monster.collision_mask=0
+	if grid.is_empty():return
+	var rate: float=1.0+float(npc.get("speed_pct",0.0))/100.0
+	monster.cell_basis=grid.basis
+	monster.cell_speed=rate/(walk if walk>0.0 else ORIM_WALK_SECONDS)
+	var reach: float=1.0
+	if monster.has_meta("dungeon_play_attack"):reach=maxf(1.0,float(monster.get_meta("dungeon_play_attack").get("Range",1)))
+	monster.cell_reach=reach+ORIM_CELL_ROUNDING
+	if view!=null:view.walk_rate=rate
+
 func actor_hit(actor: TwilightMonster, _display_damage: int, kind: String) -> void:
 	if state.active.is_empty() or state.active.kind!="orim" or state.active.status!="active" or actor.get_meta("dungeon_play_run","")!=state.active.id:return
 	if actor.get_meta("dungeon_play_role","") not in ["Monster","MiddleBoss","Boss"] or not actor.has_meta("dungeon_play_attack"):return
 	var attack: Dictionary=actor.get_meta("dungeon_play_attack");var damage:=actor.hunt_physical_roll(roll_attack(attack,world.rng))
+	if hero_run():damage+=int(orim_model().get("stages",{}).get(int(state.active.stage_id),{}).get("npc_damage",0))
 	if bool(rules.stage("orim",int(state.active.stage_id)).stage.IsHard):damage*=int(state.settings.hard_multiplier)
 	var orim: Dictionary=orim_state()
 	if not orim.is_empty():
@@ -988,7 +1267,7 @@ func actor_hit(actor: TwilightMonster, _display_damage: int, kind: String) -> vo
 		orim.hero_hp=maxi(0,int(orim.hero_hp)-maxi(0,damage));orim_dirty=true
 		if world.has_method("show_combat_number"):world.show_combat_number(world.player.global_position+Vector2(0,-70),str(maxi(0,damage)),Color(1.0,0.45,0.4))
 		if int(orim.hero_hp)<=0:finish_orim(false,int(Time.get_unix_time_from_system()))
-		changed.emit();return
+		_orim_notify();return
 	world._on_player_hit(actor,maxi(0,damage),kind)
 
 static func roll_attack(attack: Dictionary, rng: RandomNumberGenerator) -> int:
@@ -1005,26 +1284,34 @@ func monster_died(monster: TwilightMonster, now: int = -1) -> void:
 	var token: String=monster.get_meta("dungeon_play_token","")
 	if run.events.has(token) or not pending.is_empty():return
 	actors.erase(token)
-	monster.call_deferred("queue_free")
-	if monster.get_meta("dungeon_play_role","")=="Boss":
-		finish_orim(now<int(run.started)+int(run.duration),now,token)
-		return
 	var orim: Dictionary=orim_state()
+	# A hero run's body plays its own death and then frees itself.
+	if orim.is_empty() or not is_instance_valid(monster.source_m_view):monster.call_deferred("queue_free")
+	if monster.get_meta("dungeon_play_role","")=="Boss":
+		finish_orim(not orim.is_empty() or now<int(run.started)+int(run.duration),now,token)
+		return
 	if not orim.is_empty():
 		# Kill records are kept in memory and saved with the next batch.
 		run.events[token]=true
-		var gained:=ORIM_RUN.gain(orim_model(),orim,ORIM_RUN.npc_exp(orim_model(),int(monster.get_meta("declared_npc",0))),bool(rules.stage("orim",int(run.stage_id)).stage.IsHard))
+		var npc_id: int=int(monster.get_meta("declared_npc",0));var hard: bool=bool(orim_model().stages.get(int(run.stage_id),{}).get("hard",false))
+		var gained:=ORIM_RUN.gain(orim_model(),orim,ORIM_RUN.npc_exp(orim_model(),npc_id),hard)
+		gained+=ORIM_RUN.raise(orim_model(),orim,int(orim_model().npc.get(npc_id,{}).get("level_bonus",0)),hard)
 		if int(orim.pending)>0 and (orim.offer as Array).is_empty():_orim_offer()
 		if gained>0:world.hud.show_message("오림 레벨 %d · 스킬 선택" % int(orim.level))
-		orim_dirty=true;changed.emit()
+		orim_dirty=true;_orim_notify()
 	else:
 		var next:=state.duplicate(true);next.active.events[token]=true
 		var saved:=commit(next)
 		if not saved.get("ok",false):defer_candidate(next,{});return
-	if now>=int(run.started)+int(run.duration):finish_orim(false,now);return
+	if now>=int(run.started)+int(run.duration):finish_orim(not orim.is_empty(),now);return
 	var role: String=monster.get_meta("dungeon_play_role","")
 	if role in ["HealingSphere","LastHealingSphere"] and not orim.is_empty():
-		orim.hero_hp=mini(int(orim.hero_max),int(orim.hero_hp)+int(round(float(orim.hero_max)*float(state.settings.heal_percent)/100.0)))
+		# 회복 구슬 힐 (SpellClass 76512): the original 100; the old share of the
+		# hero's HP only where the definitions hold no such spell.
+		var given: int=int(ORIM_RUN.sphere(orim_model(),int(monster.get_meta("declared_npc",0))).heal)
+		if given<=0:given=int(round(float(orim.hero_max)*float(state.settings.heal_percent)/100.0))
+		orim.hero_hp=mini(int(orim.hero_max),int(orim.hero_hp)+given)
+		if world.has_method("show_combat_number"):world.show_combat_number(world.player.global_position+Vector2(0,-70),"+"+str(given),Color(0.5,1.0,0.6))
 	elif role in ["HealingSphere","LastHealingSphere"]:
 		var heal: Dictionary={"hp":mini(world._effective_max_hp(),world.hp+int(round(world._effective_max_hp()*float(state.settings.heal_percent)/100.0)))}
 		var healed:=commit(state.duplicate(true),heal)
@@ -1036,6 +1323,19 @@ func monster_died(monster: TwilightMonster, now: int = -1) -> void:
 			var name: String="TWILIGHT · 오림의 증표"
 			world.ground_loot.spawn(name,monster.global_position,1,"",{"item_record":local_item(name,226862,1)})
 
+## Lets the hero take the healing spheres he walks up to.
+func _orim_spheres() -> void:
+	for actor: Variant in actors.values():
+		if not is_instance_valid(actor) or actor.dead or actor.get_meta("dungeon_play_role","") not in ["HealingSphere","LastHealingSphere"]:continue
+		var cells: int=maxi(1,int(ORIM_RUN.sphere(orim_model(),int(actor.get_meta("declared_npc",0))).cells))
+		if cells_between(world.player.global_position,actor.global_position)>float(cells)+ORIM_CELL_ROUNDING:continue
+		actor.take_hero_damage(int(actor.hp))
+
+## How a run ends. The final boss dead (`event_token`): cleared at once with the
+## clear reward and what its remaining time earns (행운 + 케어, both hang on the
+## BossKillRewardSection). The time limit survived: cleared, clear reward only.
+## Death: failed, nothing. A run from before the hero model keeps its own rule
+## (care on a timeout).
 func finish_orim(success: bool, now: int, event_token: String = "") -> Dictionary:
 	var next:=state.duplicate(true);var run: Dictionary=next.active
 	if run.is_empty() or run.kind!="orim":return {"ok":false,"reason":"오림 실행 없음"}
@@ -1043,14 +1343,16 @@ func finish_orim(success: bool, now: int, event_token: String = "") -> Dictionar
 	var stage: Dictionary=rules.stage("orim",int(run.stage_id));var left:=maxi(0,int(run.started)+int(run.duration)-now)
 	var rows: Array=[]
 	if success:rows=stage.normal_rewards.duplicate(true)
+	var hero: bool=run.has("orim");var boss: bool=success and (not event_token.is_empty() or not hero)
+	var care: bool=boss if hero else (state.settings.care=="always" or (not success and state.settings.care=="timeout"))
 	var section: Dictionary={}
 	# Own rule: at a shared endpoint select the interval with the higher minimum.
 	for s: Dictionary in stage.sections:
 		if left>=int(s.row.MinRemainTimeSecond) and left<=int(s.row.MaxRemainTimeSecond) and (section.is_empty() or int(s.row.MinRemainTimeSecond)>int(section.row.MinRemainTimeSecond)):section=s
 	var rng:=RandomNumberGenerator.new();rng.seed=int(run.seed)
 	if not section.is_empty():
-		if state.settings.care=="always" or (not success and state.settings.care=="timeout"):rows.append_array(section.care_rewards.duplicate(true))
-		if success:
+		if care:rows.append_array(section.care_rewards.duplicate(true))
+		if boss:
 			var candidates: Array=stage.lucky_rewards.duplicate(true)
 			for draw: int in range(rng.randi_range(int(section.row.MinLuckyRewardCount),int(section.row.MaxLuckyRewardCount))):
 				var total:=0
@@ -1063,7 +1365,7 @@ func finish_orim(success: bool, now: int, event_token: String = "") -> Dictionar
 						rows.append(candidates[i].duplicate(true))
 						if not state.settings.replacement:candidates.remove_at(i)
 						break
-	run.status="cleared" if not rows.is_empty() else "failed";run.rewards=rows;run.success=success;run.completed_at=now
+	run.status="cleared" if (success if hero else not rows.is_empty()) else "failed";run.rewards=rows;run.success=success;run.completed_at=now
 	var result:=commit(next)
 	if result.get("ok",false):_after_orim_finish_saved()
 	else:defer_candidate(next,{})
@@ -1073,12 +1375,57 @@ func _after_orim_finish_saved() -> void:
 	cleanup()
 	orim_dirty = false
 	orim_last_save_ms = Time.get_ticks_msec()
+	changed.emit()
+	if state.active.has("orim") and is_instance_valid(world.hud):
+		world.hud.show_message("오림의 흔적 클리어 · 던전 창에서 보상을 받을 수 있습니다." if state.active.status=="cleared" else "오림의 흔적 도전에 실패했습니다.")
 	if state.active.has("home"): call_deferred("_return_finished_orim",str(state.active.id))
 
 func _return_finished_orim(run_id: String) -> void:
 	if not is_instance_valid(world) or state.active.get("id","") != run_id: return
 	if state.active.get("status","") not in ["cleared","failed"]: return
-	if int(world.orim_current_land().get("land_id",-1)) == int(state.active.get("land",0)): _orim_return()
+	if not _orim_in_stage(): return
+	var failed: bool=state.active.status=="failed"
+	# Another move is being prepared: tick() comes back to a failed run.
+	if failed and LOADING.busy(world): return
+	orim_return_tried=run_id
+	# Under the map loading cover: moved in one step, the village stood without
+	# its ground until the tiles had been read.
+	if world.has_method("run_map_loading") and world.has_method("orim_enter_land_loading") and not LOADING.busy(world):
+		await world.run_map_loading(_orim_return_covered,"오림의 흔적에서 돌아가는 중")
+	else:
+		_orim_return()
+		if failed and _orim_in_stage() and world.has_method("dungeon523_return_to_village"): _orim_village_note(world.dungeon523_return_to_village())
+
+func _orim_return_covered() -> Dictionary:
+	await _orim_return_impl(true)
+	if state.active.get("status","")=="failed" and _orim_in_stage() and world.has_method("dungeon523_return_to_village_loading"):
+		_orim_village_note(await world.dungeon523_return_to_village_loading())
+	return {"ok":not _orim_in_stage()}
+
+func _orim_in_stage() -> bool:
+	return int(world.orim_current_land().get("land_id",-1))==int(state.active.get("land",0))
+
+## The starting point refused the hero of a failed run: the village took him.
+func _orim_village_note(moved: Dictionary) -> void:
+	if moved.get("ok",false):
+		orim_return_note="마을 귀환"
+		world.hud.show_message("오림 출발 지점으로 돌아갈 수 없어 마을로 귀환했습니다.")
+
+## A failed run holds nothing to collect: once the hero is out of the stage it
+## is closed, so the next try (or another dungeon) is not kept waiting. The way
+## back is tried once (starting point, then village); refused by both, the run is
+## closed where he stands and the ordinary return is his way out.
+func _close_failed_orim() -> void:
+	if state.active.has("land") and world.has_method("orim_current_land"):
+		var here: Dictionary=world.orim_current_land()
+		if here.is_empty():return
+		if _orim_in_stage():
+			if LOADING.busy(world):return
+			if orim_return_tried!=str(state.active.id):
+				_return_finished_orim(str(state.active.id))
+				return
+	var next:=state.duplicate(true);next.active={}
+	commit(next)
 
 func claim() -> Dictionary:
 	if state.active.is_empty() or state.active.status!="cleared":return {"ok":false,"reason":"수령할 보상 없음"}
@@ -1446,6 +1793,7 @@ func _orim_hero_visual(delta: float) -> void:
 			var view: Node = ORIM_VIEW.new()
 			if view.configure_hero(wanted,int(hero.get("sprite",0))):
 				view.name = "OrimHeroVisual"
+				view.follow_field_motion(world.field_map)
 				player.add_child(view)
 				orim_hero_view = view
 				orim_hero_status = {"ok":true,"character":wanted,"sprite":int(hero.get("sprite",0))}
@@ -1455,12 +1803,14 @@ func _orim_hero_visual(delta: float) -> void:
 	if is_instance_valid(player): player.appearance_override_active = is_instance_valid(orim_hero_view)
 	if is_instance_valid(orim_hero_view) and is_instance_valid(player):
 		var motion: Variant = player.get("motion")
+		# The body's own walk loop covers one cell, in the time the hero takes.
+		orim_hero_view.walk_rate = orim_hero_view.duration("walk")*SOURCE_WALK.cells_per_second()*player.walk_speed_multiplier() if orim_hero_view.duration("walk")>0.0 else 1.0
 		if motion != null: orim_hero_view.advance(delta, str(motion.state), int(motion.facing8), int(motion.sequence), bool(motion.active), int(world.hp) <= 0)
 
 func cleanup() -> void:
 	for actor: Variant in actors.values():
 		if is_instance_valid(actor):actor.queue_free()
-	actors.clear();template.clear()
+	actors.clear();template.clear();_orim_unfreeze()
 
 func status_text(now: int = -1) -> String:
 	if now<0:now=int(Time.get_unix_time_from_system())
@@ -1505,11 +1855,21 @@ func choose_skill(group_id: int) -> Dictionary:
 
 func _orim_flush() -> Dictionary:
 	orim_last_save_ms=Time.get_ticks_msec()
+	_orim_forget_dead()
 	var next:=state.duplicate(true)
 	var result:=commit(next)
 	if result.get("ok",false):orim_dirty=false
 	else:defer_candidate(next,{})
 	return result
+
+## The wave cursor never goes back, so a dead ordinary monster needs no record:
+## without this every save of a long run wrote and checked up to 1,255 of them.
+func _orim_forget_dead() -> void:
+	var run: Dictionary=state.active
+	if not hero_run():return
+	for token: String in run.events.keys():
+		if rules.orim_actor_types.get(int(run.issued.get(token,{}).get("source_id",0)),"")!="Monster":continue
+		run.events.erase(token);run.issued.erase(token)
 
 func cell_px() -> float:
 	var field: Variant=world.field_map
@@ -1525,41 +1885,44 @@ func cell_px() -> float:
 ## hero for Self spells), plus ChainReactionCount more nearest actors.
 func _orim_cast(delta: float) -> void:
 	var orim: Dictionary=orim_state()
-	var key:=JSON.stringify(orim.spells)
+	var key:=str(orim.spells.hash())
 	if key!=orim_casters_key:orim_casters=ORIM_RUN.casters(orim_model(),orim);orim_casters_key=key
 	orim_clock_ms+=delta*1000.0
-	if orim_casters.is_empty() or actors.is_empty():return
-	var cell:=cell_px();var origin: Vector2=world.player.global_position
+	if orim_casters.is_empty() or actors.is_empty() or not orim_casters.any(func(c: Dictionary)->bool:return orim_clock_ms>=float(orim_ready.get(c.key,0.0))):return
+	var origin: Vector2=world.player.global_position
 	var boss_bonus: float=float(ORIM_RUN.effects(orim_model(),orim).boss_damage)
 	for caster: Dictionary in orim_casters:
 		if orim_clock_ms<float(orim_ready.get(caster.key,0.0)):continue
 		var spell: Dictionary=caster.spell
-		var reach: float=maxf(1.0,float(spell.range))*cell
-		var area: float=float(spell.radius)*cell
+		# CastRange and TargetAreaRadius are cells of the field's grid.
+		var reach: float=maxf(1.0,float(spell.range))+ORIM_CELL_ROUNDING
+		var area: float=float(spell.radius)+ORIM_CELL_ROUNDING if int(spell.radius)>0 else 0.0
 		var targets: Array=[]
 		for actor: Variant in actors.values():
 			if is_instance_valid(actor) and not actor.dead and actor.get_meta("dungeon_play_role","") not in ["HealingSphere","LastHealingSphere"]:targets.append(actor)
 		if targets.is_empty():return
-		targets.sort_custom(func(a: Node2D,b: Node2D)->bool:return a.global_position.distance_squared_to(origin)<b.global_position.distance_squared_to(origin))
+		var away: Dictionary={}
+		for actor: Node2D in targets:away[actor]=cells_between(origin,actor.global_position)
+		targets.sort_custom(func(a: Node2D,b: Node2D)->bool:return float(away[a])<float(away[b]))
 		var hit: Array=[]
 		if str(spell.targeting)=="Self":
 			for actor: Node2D in targets:
-				if actor.global_position.distance_to(origin)<=maxf(area,reach):hit.append(actor)
-		elif targets[0].global_position.distance_to(origin)<=reach:
+				if float(away[actor])<=maxf(area,reach):hit.append(actor)
+		elif float(away[targets[0]])<=reach:
 			var center: Vector2=targets[0].global_position
 			for actor: Node2D in targets:
-				if actor==targets[0] or (area>0.0 and actor.global_position.distance_to(center)<=area):hit.append(actor)
+				if actor==targets[0] or (area>0.0 and cells_between(center,actor.global_position)<=area):hit.append(actor)
 			var chain: int=int(spell.effects.get("chain",0))
 			for actor: Node2D in targets:
 				if chain<=0:break
-				if not actor in hit and actor.global_position.distance_to(origin)<=reach:hit.append(actor);chain-=1
+				if not actor in hit and float(away[actor])<=reach:hit.append(actor);chain-=1
 		if hit.is_empty():continue
 		orim_ready[caster.key]=orim_clock_ms+float(maxi(100,int(caster.cooldown_ms)))
 		for actor: Variant in hit:
 			if not is_instance_valid(actor) or actor.dead:continue
 			var amount: float=float(spell.effects.damage)
 			if actor.get_meta("dungeon_play_role","") in ["Boss","MiddleBoss"]:amount*=1.0+boss_bonus/100.0
-			actor.take_damage(maxi(1,int(round(amount))),false,"magic")
+			actor.take_hero_damage(maxi(1,int(round(amount))))
 
 func orim_status() -> Dictionary:
 	var orim: Dictionary=orim_state()

@@ -64,6 +64,26 @@ static func _sprite_selection(supplied: Dictionary, sprite_id: int, native: Dict
 		"overlay_whitelist_path":supplied.options.get("overlay_whitelist_path",""),"overlay_whitelist_sha256":supplied.options.get("overlay_whitelist_sha256",""),
 		"host_policy":"existing_npc_core_actions_and_facing_plus3; orim523_spawn_table"}
 
+## How much faster than its own base walk this body moves: the walk loop keeps
+## the pace of the cells it covers (a bat covers four cells in one base step).
+var walk_rate: float = 1.0
+
+## The bodies' own frames change 12 times a second. A crowd standing around the
+## hero cost more to draw on every 60 Hz frame than to think, so an unchanged
+## standing pose waits this long. A walk is stepped every frame (its body stays
+## planted against the moving actor).
+const REDRAW_SECONDS := 1.0/30.0
+var _waited: float = 0.0
+var _shown: Array = []
+
+func advance(delta: float, state: String, facing: int, sequence: int, attacking: bool, dead: bool) -> void:
+	_waited += delta
+	if _shown.size()==5 and _waited<REDRAW_SECONDS and (attacking or dead or state in ["idle","hit"]) and _shown[0]==state and _shown[1]==facing and _shown[2]==sequence and _shown[3]==attacking and _shown[4]==dead: return
+	_shown = [state,facing,sequence,attacking,dead]
+	delta = _waited
+	_waited = 0.0
+	super.advance(delta if dead or attacking or state in ["idle","hit"] else delta*walk_rate,state,facing,sequence,attacking,dead)
+
 func configure_orim(npc_id: int) -> bool:
 	selection_status = selection(npc_id)
 	return _configure_selection()
