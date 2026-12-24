@@ -654,6 +654,7 @@ CHECKS = [
     ('lobby_class_boxes_over_body_test', []),
     ('original_lobby_scope_test', []),
     ('release_dev_tools_gate_main_test', []),
+    ('repeat_attack_procs_main_test', []),
     ('release_screen_scrub_test', []),
     ('settings_memo_cache_test', []),
     ('symbol_source523_test', []),
@@ -1550,6 +1551,7 @@ ISOLATED_CHECKS = frozenset({
     'original_lobby_scope_test',
     # Enters the actual Main (writes a save) with the release screens previewed.
     'release_dev_tools_gate_main_test',
+    'repeat_attack_procs_main_test',
     # Writes and reloads a save with wallet balances.
     'catalog_original_identity_test',
     'legacy_scroll_event_row_retarget_test',
@@ -3255,6 +3257,7 @@ def main():
                       'lobby_class_boxes_over_body_test':'LOBBY_CLASS_BOXES_RESULT',
                       'original_lobby_scope_test':'ORIGINAL_LOBBY_SCOPE_RESULT',
                       'release_dev_tools_gate_main_test':'RELEASE_DEV_TOOLS_GATE_RESULT',
+                      'repeat_attack_procs_main_test':'REPEAT_ATTACK_PROCS_RESULT',
                       'release_screen_scrub_test':'RELEASE_SCREEN_SCRUB_RESULT',
                       'settings_memo_cache_test':'SETTINGS_MEMO_CACHE_RESULT',
                       'symbol_source523_test':'SYMBOL523_TEST',
