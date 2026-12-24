@@ -52,6 +52,7 @@ var catalog:
 	set(value):
 		if not is_same(_catalog,value):
 			_buy_rows.clear()
+			_buy_prices.clear()
 			_server_allowed.clear()
 		_catalog = value
 		_catalog_released = false
@@ -1750,13 +1751,29 @@ func _owned_class(name: String, id: String) -> Dictionary:
 	else: record = world._find_catalog_item_record(name)
 	var class_id: int = int(record.get("source_item_class_id", 0))
 	if class_id <= 0 and str(record.get("sourceId", "")).is_valid_int(): class_id = int(str(record.sourceId))
-	return {"record": record, "class_id": class_id, "bless": int(record.get("source_bless_raw", 1))}
+	return {"record": record, "class_id": class_id, "bless": owned_bless(record, world.item_instances.get(id, {}) if not id.is_empty() else {})}
+
+## The blessing a buyer sees: 축복 부여 marks the owned piece (bless_state) while
+## its record keeps the class's normal bless; the original buys normal bless only.
+static func owned_bless(record: Dictionary, physical: Dictionary) -> int:
+	var raw: int = int(record.get("source_bless_raw", 1))
+	return 2 if raw == 1 and preload("res://scripts/equipment_blessing.gd").is_blessed(physical, record) else raw
 
 ## Sale of `quantity` of `name` (equipment: its physical `id`) at the original
 ## buy row: {ok, payment, unit, row, ...} or the refusal.
 func sale_quote(name: String, quantity: int, id: String = "") -> Dictionary:
 	var ready: Dictionary = _ready_for_action()
 	if not ready.ok: return ready
+	var rule: Dictionary = sale_rule(name, quantity, id)
+	if not rule.ok: return rule
+	var total: Dictionary = Catalog._checked_product([rule.unit, quantity])
+	if not total.ok or int(world.gold) > LIMIT - int(total.value): return fail("판매 금액 범위 초과")
+	rule["payment"] = int(total.value)
+	return rule
+
+## Whether this item sells at the original buy row, whatever the wallet or a
+## running transaction: sale_quote and the sale list (sellable523.gd) share it.
+func sale_rule(name: String, quantity: int, id: String = "") -> Dictionary:
 	if quantity < 1: return fail("판매 수량 오류")
 	var held: Dictionary = {}
 	if name.begins_with(HELD_TRADE.PREFIX):
@@ -1768,7 +1785,9 @@ func sale_quote(name: String, quantity: int, id: String = "") -> Dictionary:
 	}
 	if owned.is_empty() or int(owned.class_id) <= 0: return fail(NOT_ON_BUY_LIST)
 	var priced: Dictionary = buy_list_price(int(owned.class_id), int(owned.bless))
-	if not priced.ok: return priced
+	if not priced.ok:
+		priced["item_class_id"] = int(owned.class_id)
+		return priced
 	var row: Dictionary = priced.row
 	var each: int = int(priced.unit)
 	if int(world.inventory.get(name, 0)) < quantity: return fail("판매할 수량이 부족합니다")
@@ -1786,6 +1805,10 @@ func sale_quote(name: String, quantity: int, id: String = "") -> Dictionary:
 		var entry: Variant = world.item_instances.get(id, {})
 		if not entry is Dictionary or not entry.has(STACK.RECEIPT): return fail("소모품에 장비 ID를 사용할 수 없습니다")
 		if int(STACK.proof(world, id).get("remaining", 0)) < quantity: return fail("판매할 수량이 부족합니다")
+		# The receipt owner refuses these two when the sale debits them.
+		if entry.has(STACK.TOKEN_RANK): return fail("강화된 비착용 토큰은 매입 미연결 · 보유 보존")
+		var expired: String = preload("res://scripts/loot/patch523_monster_drops.gd").deadline_problem(owned.record, int(world.ui_preferences.get("patch523_source_clock_offset_minutes", 540)))
+		if not expired.is_empty(): return fail(expired)
 	elif held.is_empty():
 		var ids: Array[String] = []
 		for uid: String in world.item_instances:
@@ -1794,9 +1817,7 @@ func sale_quote(name: String, quantity: int, id: String = "") -> Dictionary:
 		# A name row may sell only the older stock above all exact claims.
 		if not ids.is_empty() and quantity > STACK.warehouse_legacy_quantity(world, name, world.inventory[name], world.item_instances, ids, false):
 			return fail("선택한 수량이 이전 저장 보유량을 초과합니다")
-	var total: Dictionary = Catalog._checked_product([each, quantity])
-	if not total.ok or int(world.gold) > LIMIT - int(total.value): return fail("판매 금액 범위 초과")
-	return {"ok": true, "name": name, "id": id, "quantity": quantity, "unit": each, "payment": int(total.value), "equipment": equipment, "held": held, "item_class_id": int(owned.class_id), "buy_row": int(row.ID), "price_basis": str(priced.price_basis)}
+	return {"ok": true, "name": name, "id": id, "quantity": quantity, "unit": each, "equipment": equipment, "held": held, "item_class_id": int(owned.class_id), "buy_row": int(row.ID), "price_basis": str(priced.price_basis)}
 
 ## The original sale price of one ItemClass: its BuyList row (MerchantGoods
 ## DialogActionTypeID 2, normal bless, +0) at ItemClass.Cost × Percentage / 100
@@ -1804,7 +1825,15 @@ func sale_quote(name: String, quantity: int, id: String = "") -> Dictionary:
 ## window, the TWILIGHT sale screen and automatic selling): an item the
 ## original BuyList does not list is not bought (audit #1539).
 const NOT_ON_BUY_LIST: String = "원본 매입 대상이 아닙니다 · 원본 매입 목록(BuyList)에 없는 아이템은 판매할 수 없습니다"
+var _buy_prices: Dictionary = {} # Vector2i(ItemClass, bless) -> answer; the catalog is fixed.
 func buy_list_price(item_class_id: int, bless: int = 1) -> Dictionary:
+	var key := Vector2i(item_class_id, bless)
+	if _buy_prices.has(key): return _buy_prices[key].duplicate()
+	var answer: Dictionary = _buy_list_price(item_class_id, bless)
+	if catalog != null and catalog.available(): _buy_prices[key] = answer
+	return answer.duplicate()
+
+func _buy_list_price(item_class_id: int, bless: int) -> Dictionary:
 	if catalog == null or not catalog.available(): return fail("원본 매입 목록을 읽을 수 없어 판매하지 않습니다")
 	var row: Dictionary = buy_row(item_class_id) if item_class_id > 0 else {}
 	if row.is_empty(): return fail(NOT_ON_BUY_LIST)

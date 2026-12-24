@@ -395,7 +395,7 @@ func _select(index: int) -> void:
 	if COMPETITION.FAMILY.has(_kind()):
 		var quote: Dictionary=world.competition523_quote(int(entry.id))
 		var returning: bool=_competition_is_here(entry)
-		condition_button.text="기란으로 귀환" if returning else ("원본 입구 이동" if quote.get("ok",false) else "이동 보류 이유")
+		condition_button.text="기란으로 귀환" if returning else ("원본 입구 이동" if quote.get("ok",false) else "입장 조건 보기")
 		var art: Dictionary=COMPETITION.picture(entry)
 		listing.set_item_icon(index,art.get("texture") as Texture2D)
 		listing.set_item_metadata(index,{"competition523_dungeon_id":entry.id,"source_art_status":art.get("status","")})
@@ -405,7 +405,7 @@ func _select(index: int) -> void:
 		if int(entry.levels.max)>0:levels+="–%d" % int(entry.levels.max)
 		lines.append("비용: %d %s · %s" % [int(entry.tariff.get("TeleportCost",0)),str(entry.currency_name),levels])
 		lines.append(str(entry.get("offer_text","")) if not str(entry.get("offer_text","")).is_empty() else "오프라인 입구 이동만 지원하며 서버 입장·전투와는 다릅니다.")
-		if not returning and not quote.get("ok",false):lines.append(str(quote.get("reason","이동 보류")))
+		if not returning and not quote.get("ok",false):lines.append(str(quote.get("reason","입장할 수 없습니다.")))
 		if not art.get("ok",false):lines.append("원본 입구 이미지 미설치 또는 확인 불가")
 		notice.text="%d개 원본 던전 · 일반 이동과 서버 입장을 구분합니다." % rows.size()
 	elif _kind() == "rechargers":
@@ -518,19 +518,19 @@ func _competition_check(entry: Dictionary) -> void:
 	if _competition_is_here(entry):
 		FixedReview.request(hud,"원본 입구 · 귀환","기란 마을로 돌아갑니다. 이동 비용 없음.","귀환",func(_count: int) -> void:
 			var result: Dictionary=world.competition523_return()
-			hud.show_message(str(result.get("reason","귀환 보류")))
+			hud.show_message(str(result.get("reason","텔레포트 할 수 없습니다.")))
 			if result.get("ok",false):hud.call_deferred("_close_workspace"))
 		return
 	var id: int=int(entry.id)
 	var quote: Dictionary=world.competition523_quote(id)
 	if not quote.get("ok",false):
-		notice.text=str(quote.get("reason","이동 보류"))
+		notice.text=str(quote.get("reason","입장할 수 없습니다."))
 		hud.show_message(notice.text)
 		return
 	var offer: String=str(entry.get("offer_text",""))
 	FixedReview.request(hud,"원본 입구 이동 · 오프라인" if offer.is_empty() else "%s · 입장"%str(entry.name),"%s\n비용: %d %s\n%s" % [str(entry.name),int(entry.tariff.TeleportCost),str(entry.currency_name),"원본 서버·전투 입장은 아닙니다." if offer.is_empty() else offer],"입구 이동" if offer.is_empty() else "입장",func(_count: int) -> void:
 		var result: Dictionary=await world.run_dungeon_loading(Callable(world,"competition523_enter_loading").bind(id,quote.ticket))
-		hud.show_message(str(result.get("reason","이동 보류")))
+		hud.show_message(str(result.get("reason","입장할 수 없습니다.")))
 		if result.get("ok",false):hud.call_deferred("_close_workspace"))
 
 

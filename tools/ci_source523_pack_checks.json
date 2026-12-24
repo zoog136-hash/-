@@ -5,6 +5,10 @@
    "timeout": 600,
    "reason": "원본 팩 필요: 실제 Main에서 상점 구매·판매가 가방의 나머지 항목을 그대로 두고 저장 내용도 같은지 확인한다."
   },
+  "potion_use_signature_main_test": {
+   "timeout": 600,
+   "reason": "원본 팩 필요: 실제 Main에서 원본 물약을 한 개씩 쓰고, 가방 서명과 무게 표시가 전체를 다시 훑은 결과와 같은지 확인한다."
+  },
   "skill_condition_notices_main_test": {
    "timeout": 600,
    "reason": "원본 팩·523 표 필요: ON/OFF 스킬이 무기나 재료 때문에 발동하지 않는 이유를 실제 Main에서 터치로 확인한다(전환·무기 교체 1회·불러오기 무음·상세·스킬창 두 번 누르기). Main을 두 번 열어 기본 제한보다 오래 걸린다."
@@ -177,6 +181,12 @@
   },
   "original_proc_dark_main_test": {
    "reason": "암흑기사 발동 패시브의 확률·위력·효과를 원본 행과 실제 Main에서 확인"
+  },
+  "knight_berserker_thunder_original_main_test": {
+   "reason": "기사·광전사·뇌신 스킬 원본 행 확인에 원본 정의 필요"
+  },
+  "elf_original_skills_main_test": {
+   "reason": "원본 523 팩의 요정 스킬 행과 그림으로 실제 Main을 검사한다"
   },
   "weapon_enchant_scroll523_main_test": {
    "args": ["--runtime"],
@@ -411,6 +421,9 @@
    "args": ["--verify-hunt-territories"],
    "reason": "Require verified Land and Territory joins for the field hunting hotspot census."
   },
+  "quickslot_long_press_main_test": {
+   "reason": "퀵슬롯을 길게 누를 때 일반 스킬, 라그나로크, 매지컬 샷이 서로 섞이지 않는지 실제 스킬 행으로 확인하므로 원본 팩이 필요합니다."
+  },
   "routine_claim_all_partial_main_test": {
     "reason": "Needs the original UI pack and definitions on actual Main: the 퀘스트 window's 미션 tab 모두 받기 with three receivable 일간 missions, one of whose claims cannot be saved (injected writer error). The two others pay once, the refused one stays open with its reason, a second 모두 받기 pays nothing, and it pays once when its save works. Without the pack it reports skipped."
   },
@@ -433,6 +446,10 @@
    "args": ["--kent-castle"],
    "reason": "켄트 성 공성전(선포, 성문·서문·동문·수호탑, 면류관, 수성, 놓친 일요일, 저장, 원본 공성 창, 3분 안내)을 원본 아덴 필드의 실제 Main에서 확인한다."
   },
+  "far_monsters_return_main_test": {
+   "args": ["--far-monsters"],
+   "reason": "Require that monsters and bosses keep coming over many far moves on actual Aden, that a boss left behind returns with its HP, and that nobody is taken back and built again while the player stands or hunts."
+  },
   "monster_without_picture_test": {
    "args": ["--without-picture"],
    "reason": "Require that a monster whose original body cannot be drawn neither strikes nor pays, and returns with its body, on actual Main."
@@ -454,6 +471,13 @@
   "domination_stones523_main_test": {
    "args": ["--domination-stones"],
    "reason": "지배의 탑 정상 보스 소환석 10종(원본 시간, 같은 이름의 보스, 원본 몸·레벨·전리품, 24시간 리젠)을 원본 팩의 실제 Main에서 확인한다."
+  },
+  "domination_stone_restart_main_test": {
+   "args": ["--stone-restart"],
+   "reason": "소환석 보스와 싸우다 저장하고 다시 켜도 보스가 남은 HP로 이어지고, 소환석이 두 번 쓰이거나 사라지지 않으며, 24시간 대기가 이어지는지 원본 팩의 실제 Main에서 확인한다. 보스 HP 막대가 선택한 보스를 보여 주는지도 확인한다."
+  },
+  "dungeon_card_list_main_test": {
+   "reason": "Needs the original UI pack, definitions and entrance pictures on actual Main: every 월드 던전 and 마스터 던전 card of the original 던전 window shows its own picture and the coin it is paid with, one card for each dungeon name, 마스터 던전 on its own page, 특수 던전 without the six same-named 듀펠게넌 cards, and no retired 시간 충전석 for sale. Without the pack only the rows run and it reports skipped."
   },
   "girtas_raid523_main_test": {
    "args": ["--girtas-raid"],
@@ -489,9 +513,6 @@
   "npc_own_destination_main_test": {
    "args": ["--own-destination"],
    "reason": "Require real travel through RequestTeleport NPCs and walk-in stairs, with the original price and level."
-  },
-  "quest_gear_adena_only523_main_test": {
-   "reason": "착용했던 영웅 등급 퀘스트 장비가 상인 창 터치로 원본 아데나 가격에만 팔리고 다이아로는 팔리지 않는지, 일반 영웅 장비는 그대로 다이아로 매입되는지 원본 정의로 확인한다."
   },
   "npc_effect_budget523_test": {
    "reason": "몬스터 주문 이펙트의 텍스처 예산이 한 방향 페이지만 세는지 확인"
@@ -591,6 +612,9 @@
   },
   "original_bag_linked_actions_main_test": {
    "reason": "Needs the original UI pack and definitions: from the item card, enhance, collection, delete, recipe and skill detail open on the exact item and change nothing by themselves."
+  },
+  "alignment_buffs_main_test": {
+   "reason": "Compares the written-out alignment stage rows with the original tables and measures AC with real monster hits on the actual Main; without the pack only the ranges are checked."
   },
   "alignment_hud_main_test": {
    "reason": "The alignment icon and number are original Hud_CharInfo nodes of the complete pack; without it only the original ranges are checked."
@@ -738,6 +762,14 @@
   "orim523_rules_main_test": {
    "reason": "오림의 흔적을 실제 Main에서 터치로 입장해 시계, 몬스터 속도·피해, 회복 구슬, 상자, 세 가지 결과와 옛 진행 저장을 확인하므로 원본 지도·던전 정의·몸 그림이 필요하다."
   },
+  "orim523_skills_main_test": {
+   "timeout": 600,
+   "reason": "오림의 흔적 48개 스킬 6레벨이 원본 행대로 실제 대상에 작용하는지, 연쇄 주기·보호막·소환 수명·새로고침 추첨을 실제 Main에서 확인하므로 원본 정의·지도·소환 몸 그림이 필요하다."
+  },
+  "orim523_effects_main_test": {
+   "timeout": 600,
+   "reason": "오림의 흔적 스킬이 원본 행의 이펙트·폭발·상태 그림을 요청하고 한도·카드 창·진행 끝·Main 해제에서 남지 않는지 실제 Main에서 확인하므로 원본 정의·지도·그림 은행이 필요하다."
+  },
   "orim523_bodies_test": {
    "reason": "오림의 흔적 등장 대상 전부가 원본 몸으로 그려지고 상자·구슬·보스 대체 몸이 구운 파일과 같은 요청을 하는지 원본 정의와 은행으로 확인한다."
   },
@@ -747,11 +779,17 @@
   "enchant_rank_options_main_test": {
    "reason": "무기·방어구 강화 단계 옵션이 원본 행 값만큼 한 번씩 실제 Main의 능력치·타격에 더해지는지 확인"
   },
-  "quest_gear_sale523_main_test": {
-   "reason": "착용한 적 없는 퀘스트 보상 장비가 원본 매입 목록 가격으로만 팔리고 지급 장부에 남는지, 매입 목록에 없으면 판매 목록에서 빠지고 삭제만 되는지, 다시 수령할 수 없는지, 자동·스케줄 판매가 등록한 개체만 파는지, 지급 증명이 없는 옛 기록은 삭제만 되는지 원본 정의로 확인한다."
-  },
   "quest_gear_dispose523_main_test": {
    "reason": "착용했던 퀘스트 보상 장비가 원본 가방 터치로 해제·재착용되고 삭제·판매되는지, 이미 착용한 세이브·강화·축복·장비 SET에서도 같은지, 회복·마법 감소가 두 번 들어가지 않는지 원본 정의로 확인한다."
+  },
+  "quest_gear_adena_only523_main_test": {
+   "reason": "착용했던 영웅 등급 퀘스트 장비가 상인 창 터치로 원본 아데나 가격에만 팔리고 다이아로는 팔리지 않는지, 일반 영웅 장비는 그대로 다이아로 매입되는지 원본 정의로 확인한다."
+  },
+  "sellable_list523_main_test": {
+   "reason": "창고 소지품 쪽에 착용한 개체에만 원본 착용 표시가 나오는지, 상인 목록이 실제로 팔리는 것만 보이고 판매·자동 판매와 같은 판단을 쓰는지, 팔 것이 없을 때 원본 글이 나오는지 원본 창 터치로 확인한다."
+  },
+  "quest_gear_sale523_main_test": {
+   "reason": "착용한 적 없는 퀘스트 보상 장비가 원본 매입 목록 가격으로만 팔리고 지급 장부에 남는지, 매입 목록에 없으면 판매 목록에서 빠지고 삭제만 되는지, 다시 수령할 수 없는지, 자동·스케줄 판매가 등록한 개체만 파는지, 지급 증명이 없는 옛 기록은 삭제만 되는지 원본 정의로 확인한다."
   },
   "warehouse_batch_one_save_main_test": {
    "reason": "모두 맡기기/찾기를 원본 창고 창에서 터치해 한 번의 저장으로 끝나는지, 재접속 후 수량·개체가 같은지 원본 정의로 확인한다."

@@ -270,7 +270,7 @@ func _emblem() -> void:
 			if runtime.source523.absolute_block(selected,int(grade)).is_empty(): grade_names.append(["I","II","III","IV","V"][int(grade)-1])
 			else: deferred_grades.append(["I","II","III","IV","V"][int(grade)-1])
 		if not grade_names.is_empty(): _copy("절대 옵션 "+", ".join(grade_names)+" 적용",info,13,Color("d6ead9")).name = "GrowthAbsoluteStatus"
-		if not deferred_grades.is_empty(): _copy("절대 옵션 "+", ".join(deferred_grades)+" 보유 · 효과 연결 보류",info,13,Palette.MUTED)
+		if not deferred_grades.is_empty(): _copy("절대 옵션 "+", ".join(deferred_grades)+" 보유 · "+("효과 연결 보류" if preload("res://scripts/boot/build_flags.gd").developer_ui() else "미적용"),info,13,Palette.MUTED)
 	var visible_effects: int=0
 	for key: String in effects:
 		if float(effects[key])==0: continue
@@ -301,7 +301,7 @@ func _emblem() -> void:
 		_label(runtime.history.status(selected))
 		for action: String in ["save_emblem","restore_emblem"]:
 			var offer: Dictionary=runtime.quote(action,selected)
-			var history_button:=_button("강화 정보 보관 · 자체 정책" if action=="save_emblem" else "보관 기록 복구 · 자체 정책",func() -> void: _prepare(action,selected,1))
+			var history_button:=_button("강화 정보 저장" if action=="save_emblem" else "강화 복구",func() -> void: _prepare(action,selected,1))
 			history_button.name="GrowthHistory_"+action
 			history_button.disabled=not offer.ok
 			history_button.tooltip_text=str(offer.message)
@@ -365,7 +365,7 @@ func _guardian() -> void:
 		if not runtime.development:
 			var rep: String = runtime.guardian_representative(int(group.category_id))
 			_label("분류 발동 스킬: "+str(runtime.node(rep).get("name","미설정")))
-			if int(group.server_limit_set_id)!=0: _label("서버별 제공 조건 확인 중 · 이 분류는 개방 보류")
+			if int(group.server_limit_set_id)!=0: _label("서버별 제공 조건 확인 중 · 이 분류는 개방 보류" if preload("res://scripts/boot/build_flags.gd").developer_ui() else runtime.guardian_source.availability(group))
 		chart = preload("res://scripts/growth/growth_constellation.gd").new()
 		board.add_child(chart)
 		chart.configure(runtime,group.nodes,hud,scroll,selected_node,_show_node)
