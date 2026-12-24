@@ -432,6 +432,9 @@ func _stage() -> Dictionary:
 		next.free()
 		last_result=filled
 		return filled
+	# The full-screen Btn_Close lies behind the pages' lists.
+	var close: Dictionary=NamedTree.locate(next,out,"Btn_Close")
+	if close.get("ok",false) and close.player==next:preload("res://scripts/ui/original_ui/source_button_router.gd").close_behind_lists(next.source_nodes[close.offset].get_meta("source_button"),next)
 	# The 오림 page starts transparent at its Popup_On keyframe: its own loop clip.
 	if tab=="orim":
 		var page: Dictionary=NamedTree.locate(next,out,"Mission_Dungeon_TracesOrim")

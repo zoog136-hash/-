@@ -37,6 +37,8 @@ const STACK: int=2
 const PER_ROW: int=7
 ## Einasad (RewardType 5) rewards: no item picture, the amount is named.
 const EINASAD: int=5
+## First line of Label_Event.
+const DELIVERY_NOTICE="보상은 소지품으로 즉시 지급됩니다."
 var _rows: Array=[]
 var _counts: Dictionary={}
 ## Rewards received by the last open (tests; the HUD message names them).
@@ -161,6 +163,8 @@ func _spec() -> Dictionary:
 	# builds show it marked 미해석 for verification.
 	if not BUILD_FLAGS.developer_ui():
 		spec[D+"Nd_Reward_Daily"]={"exclude":true}
+		# Its notice's second line explains the section left out.
+		spec[D+"Label_Event"]={"role":"source_text","text":DELIVERY_NOTICE}
 		return spec
 	var unresolved: String=D+"Nd_Reward_Daily/Attendance_Slot/"
 	spec[unresolved+"Sp_IconSample"]={"visible":false}
@@ -214,6 +218,9 @@ func _fill(root: Node2D, out: Dictionary) -> Dictionary:
 	var stacked: Dictionary=_fill_list(root,out,D+"Nd_Reward/ListView",goals,NAN,true) if not goals.is_empty() else {"ok":true,"scenes":[],"outs":[]}
 	if not stacked.get("ok",false):return stacked
 	for index: int in range(goals.size()):pictures+=_picture(stacked.scenes[index],stacked.outs[index],"Attendance_SlotBig/Sp_IconSample",stack[index])
+	# The full-screen Btn_Close lies behind the two lists.
+	var close: Dictionary=_locate(root,out,D+"Btn_Close")
+	if close.get("ok",false):Router.close_behind_lists(close.player.source_nodes[close.offset].get_meta("source_button"),root)
 	return {"ok":true,"days":daily.size(),"day_rows":sets.size(),"goals":goals.size(),"pictures":pictures,"count":_daily_count(),
 		"claimed_days":daily.filter(func(entry: Dictionary) -> bool: return bool(entry.get("claimed",false))).size(),"received":received.duplicate()}
 

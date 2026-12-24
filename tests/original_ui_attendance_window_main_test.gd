@@ -23,6 +23,39 @@ func check(ok: bool, label: String) -> void:
 		failures.append(label)
 		printerr("ATTENDANCE_WINDOW_FAIL: ",label)
 
+## The full-screen Btn_Close lies behind the two lists: a finger that drags
+## from a gap between the cells scrolls the list, a tap still closes.
+func close_on_tap_only(window: Object) -> void:
+	var list: Dictionary=window._locate(window._scene,window._out,WINDOW.D+"Nd_Slot/ListView")
+	var node: Node2D=list.player.source_nodes[list.offset]
+	var area: Control=node.find_child("OriginalSourceInput",true,false)
+	var content: Node2D=node.get_meta("source_list_content")
+	# The left edge of the 600 wide list is no cell (Attendance_SlotSet).
+	var to_screen: Transform2D=root.get_final_transform()*area.get_global_transform_with_canvas()
+	var from: Vector2=to_screen*Vector2(3.0,area.size.y*0.75)
+	var before: float=content.position.y
+	await finger(from,[Vector2(0,-40),Vector2(0,-60),Vector2(0,-60)])
+	check(window.is_open() and content.position.y<before-20.0,"a drag from a gap scrolls the days and leaves the window open (%.0f -> %.0f)" % [before,content.position.y])
+	var outside: Vector2=to_screen*Vector2(-150.0,area.size.y*0.5)
+	await finger(outside,[Vector2(0,-80)])
+	check(window.is_open(),"a drag beside the lists does not close the window")
+	await finger(outside,[])
+	check(not window.is_open(),"a tap beside the lists closes it")
+
+func finger(from: Vector2, moves: Array) -> void:
+	var at: Vector2=from
+	var down:=InputEventScreenTouch.new();down.index=0;down.pressed=true;down.position=at
+	Input.parse_input_event(down)
+	for i: int in range(2):await process_frame
+	for move: Vector2 in moves:
+		at+=move
+		var drag:=InputEventScreenDrag.new();drag.index=0;drag.position=at;drag.relative=move
+		Input.parse_input_event(drag)
+		await process_frame
+	var up:=InputEventScreenTouch.new();up.index=0;up.pressed=false;up.position=at
+	Input.parse_input_event(up)
+	for i: int in range(3):await process_frame
+
 func _initialize() -> void:
 	_run.call_deferred()
 
@@ -102,6 +135,7 @@ func _pack_free() -> void:
 	var release: Dictionary=window._spec()
 	flags.release_screens_preview=false
 	check(release.get(WINDOW.D+"Nd_Reward_Daily",{}).get("exclude",false) and not str(release).contains("미해석"),"release screens leave 일일 출석 완료 보상 out and show no 미해석")
+	check(release.get(WINDOW.D+"Label_Event",{}).get("text","")==WINDOW.DELIVERY_NOTICE and not spec.has(WINDOW.D+"Label_Event"),"and its notice does not explain the section left out")
 	world.queue_free()
 	var hud_text: String=FileAccess.get_file_as_string("res://scripts/ui/renewal_hud.gd")
 	check(hud_text.contains("\"source_dungeons\",\"attendance\",") and hud_text.contains("\"attendance\": open_attendance()") and hud_text.contains("_open_original_feature(\"attendance\")"),
@@ -160,6 +194,7 @@ func _run() -> void:
 			hud.open_attendance()
 			for i: int in range(2):await process_frame
 			check(_attendance(runtime).claimed==after.claimed and window.received.is_empty(),"a second open the same day receives nothing")
+			await close_on_tap_only(window)
 			window.close()
 			if after.claimed<35:
 				# One day after the later of now and the last saved claim (a
