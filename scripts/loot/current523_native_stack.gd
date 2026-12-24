@@ -1735,7 +1735,7 @@ static func state_error(inventory: Variant,instances: Variant,state: Variant,war
 	for name_value: String in totals:
 		if not integer(inventory.get(name_value,0)) or int(inventory.get(name_value,0))<int(totals[name_value]):return "원본 물리 잔량보다 소지 수량이 적습니다 · 기존 저장 보존"
 	for name_value: String in stored_totals:
-		if not integer(stored_counts.get(name_value,0)) or int(stored_counts.get(name_value,0))<int(stored_totals[name_value]) or int(stored_counts.get(name_value,0))>1000000:return "원본 창고 물리 수량·저장 범위 불일치"
+		if not integer(stored_counts.get(name_value,0)) or int(stored_counts.get(name_value,0))<int(stored_totals[name_value]) or int(stored_counts.get(name_value,0))>VAULT.MAX_STORED:return "원본 창고 물리 수량·저장 범위 불일치"
 	stage=FRAME_HITCH.detail_next("save.own_proofs",stage)
 	if not ledger.is_empty() and not proof_archive_selected: _select_proof_archive()
 	_refresh_receipt_memo()
@@ -2183,13 +2183,13 @@ static func warehouse_legacy_quantity(world: Node, item_name: String, amount: Va
 		if remaining <= 0: return 0
 	return remaining
 
+const VAULT = preload("res://scripts/warehouse/local_warehouse.gd")
 static func warehouse_name_limit(world: Node, item_name: String, deposit: bool) -> int:
 	var counts: Dictionary = world.inventory if deposit else world.warehouse.stacks
 	var source: Dictionary = world.item_instances if deposit else world.warehouse.instances
 	var amount: Variant = counts.get(item_name, 0)
 	var group: Dictionary = _warehouse_same_name(source, item_name)
-	var count: int = warehouse_legacy_quantity(world, item_name, amount, source, group.ids, deposit) if group.receipts else int(amount)
-	return mini(99, count)
+	return warehouse_legacy_quantity(world, item_name, amount, source, group.ids, deposit) if group.receipts else int(amount)
 
 static func _warehouse_same_name(source: Dictionary, item_name: String) -> Dictionary:
 	var ids: Array[String] = []
@@ -2260,7 +2260,7 @@ static func transfer_warehouse(world: Node,item_name: String,quantity: int,direc
 	if busy or not str(world.patch523_owner_state_problem).is_empty() or world.quest_service.save_blocked:return _failure("원본 창고 거래 저장 보호 중")
 	if uid.is_empty():
 		var counts: Dictionary = world.inventory if deposit else world.warehouse.stacks
-		if quantity >= 1 and quantity <= 99 and quantity <= warehouse_legacy_quantity(world, item_name, counts.get(item_name, 0), source, group.ids, deposit):
+		if quantity >= 1 and quantity <= warehouse_legacy_quantity(world, item_name, counts.get(item_name, 0), source, group.ids, deposit):
 			# The regular durable transfer changes counts only. Its native save
 			# validation still checks every receipt in both inventories.
 			return {"handled":false}
@@ -2268,10 +2268,13 @@ static func transfer_warehouse(world: Node,item_name: String,quantity: int,direc
 	if source.get(uid,{}) is Dictionary and source.get(uid,{}).has(TOKEN_RANK):return _failure("강화된 비착용 토큰은 창고 이동 미연결 · 보유 보존")
 	var owned: Dictionary=proof_entry(source.get(uid),uid)
 	if owned.is_empty() or owned.record.get("name")!=item_name:return _failure("이동할 실제 원본 묶음 개체를 선택하세요")
-	if quantity<1 or quantity>99 or quantity>int(owned.remaining):return _failure("선택한 원본 묶음의 실제 잔량 안에서 수량을 지정하세요")
+	if quantity<1 or quantity>int(owned.remaining):return _failure("선택한 원본 묶음의 실제 잔량 안에서 수량을 지정하세요")
 	if world._item_locked(item_name,uid) or world._item_locked(item_name):return _failure("잠긴 원본 개체는 이동할 수 없습니다")
 	if direction=="deposit" and (not warehouse_storable(owned) or world._is_instance_equipped(uid)):return _failure("원본 보관 제한·장착 조건 미충족")
-	if direction=="withdraw" and world._inventory_total_weight()+quantity*maxi(0,int(world.item_weight_index.get(item_name,3)))>world._carrying_capacity():return _failure("기존 소지 무게 한도 초과")
+	if direction=="withdraw":
+		# The bag's own weight units: whole-point weights overcharge a big stack.
+		var fits: int=VAULT.room(world._inventory_weight_units(),world._carrying_capacity()*world.carried_weight.scale,world.carried_weight.unit(item_name,world.item_weight_index))
+		if quantity>fits:return _failure(VAULT.overweight(fits))
 	var inventory: Dictionary=world.inventory.duplicate(true);var instances: Dictionary=world.item_instances.duplicate(true)
 	var warehouse: Dictionary=world.warehouse.snapshot()
 	var from_counts: Dictionary=inventory if direction=="deposit" else warehouse.stacks
@@ -2279,7 +2282,7 @@ static func transfer_warehouse(world: Node,item_name: String,quantity: int,direc
 	var from_instances: Dictionary=instances if direction=="deposit" else warehouse.instances
 	var to_instances: Dictionary=warehouse.instances if direction=="deposit" else instances
 	if not integer(from_counts.get(item_name,0)) or int(from_counts.get(item_name,0))<quantity or not integer(to_counts.get(item_name,0)) or int(to_counts.get(item_name,0))>9007199254740991-quantity or to_instances.has(uid):return _failure("원본 창고 수량·개체 ID 충돌 · 기존 보유 보존")
-	if direction=="deposit" and int(to_counts.get(item_name,0))>1000000-quantity:return _failure("기존 창고 저장 수량 한도 초과")
+	if direction=="deposit" and int(to_counts.get(item_name,0))>VAULT.MAX_STORED-quantity:return _failure("기존 창고 저장 수량 한도 초과")
 	var moved_uid: String=uid;var partition: Dictionary={}
 	if quantity<int(owned.remaining):
 		partition=prepare_partition(world,from_instances[uid],uid,quantity,world.consumable_service.export_state())

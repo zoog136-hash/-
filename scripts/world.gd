@@ -9375,7 +9375,7 @@ func _warehouse_transfer(item_name: String, quantity: int, direction: String, in
 			hud.show_message(str(held_transfer.get("reason",provider.NO_TRADE)))
 		return
 	var record: Dictionary = _warehouse_row_record(item_name,direction,instance_id)
-	if int(quantity) < 1 or int(quantity) > 99:
+	if int(quantity) < 1:
 		hud.show_message("창고 아이템 또는 수량이 유효하지 않습니다")
 		return
 	var native_owner: Script=preload("res://scripts/loot/current523_native_stack.gd")
