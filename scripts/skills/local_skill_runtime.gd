@@ -2,6 +2,8 @@ extends RefCounted
 ## Specialized TWILIGHT proc/toggle behavior; generic spells use SkillService.
 ## All damage observes real gameplay events; texture/animation callbacks are absent.
 const OPTION_PREFS = preload("res://scripts/ui/original_ui/source_option_prefs.gd")
+const EVENT_PICTURES = preload("res://scripts/animation/event_pictures523.gd")
+const AMMO_FLIGHT = preload("res://scripts/animation/current523_ammo_flight.gd")
 
 var owner_ref: WeakRef
 var service: RefCounted:
@@ -103,6 +105,7 @@ func stat(key: String) -> float:
 ## is worked out again only when one of its inputs or the frame changes.
 const ELEMENTAL_WEAPON := "lmref_46c10825f5f82a80"
 var _elemental_weapon: Dictionary = {}
+var _elemental_weapon_no_flat: Dictionary = {}
 var _elemental_weapon_key: Array = []
 
 func elemental_weapon() -> Dictionary:
@@ -115,6 +118,7 @@ func elemental_weapon() -> Dictionary:
 	if key == _elemental_weapon_key: return _elemental_weapon
 	_elemental_weapon_key = key
 	_elemental_weapon = {}
+	_elemental_weapon_no_flat = {}
 	var row: Dictionary = catalog.record_for(ELEMENTAL_WEAPON)
 	if not active(row): return _elemental_weapon
 	var type_id: int = catalog.source_weapon_type_id()
@@ -122,10 +126,22 @@ func elemental_weapon() -> Dictionary:
 		if not part.weapon_types.any(func(id: float) -> bool: return int(id) == type_id): continue
 		_elemental_weapon = part.duplicate()
 		_elemental_weapon.element = key[2]
-		# 추정 (이용자 실측): no original table holds the number, the record is its one owner.
+		_elemental_weapon_no_flat = _elemental_weapon.duplicate()
 		_elemental_weapon["equipment523_element_flat_" + str(key[2])] = int(row.get("element_flat",0))
 		break
 	return _elemental_weapon
+
+## The same without the added element damage, for hits that do not carry it.
+func elemental_weapon_no_flat() -> Dictionary:
+	elemental_weapon()
+	return _elemental_weapon_no_flat
+
+## The picture of a landed normal melee attack with 엘리멘탈 웨폰.
+var _swings: int = 0
+func elemental_swing(target: TwilightMonster, kind: String) -> void:
+	if kind != "melee" or not elemental_weapon().has("melee_reduction_ignore_pct") or not is_instance_valid(target): return
+	var way: Vector2 = target.global_position - world.player.global_position
+	if EVENT_PICTURES.elemental_swing(world, str(_elemental_weapon.element), _swings, AMMO_FLIGHT._facing(way) if way != Vector2.ZERO else world.player.motion.facing8): _swings += 1
 
 ## What 엘리멘탈 웨폰 does right now, for its skill window: [title, text] rows.
 func elemental_weapon_rows() -> Array:

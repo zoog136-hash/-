@@ -19,6 +19,22 @@
    "set": {"proc_cooldown": 15, "duration": 6, "reference_self_buff": {"duration": 6, "stats": {"attackSpeed": 10, "speed": 1.1, "castSpeed": 10}}},
    "keeps_proc": true,
    "kill_player": {"buff": true}
+  },
+  "m523:spell:48691": {
+   "name": "크리티컬 크래쉬",
+   "rows": "48691 -> BuffClass 61481: 202154 MeleeCritical 50, 346342 CriticalMeleeDamage 5, 346744~ IgnoreCounterBarrierProbability (record); 221882 -> InvokeOption 12342 -> 74202 (WeaponGroup 241, SpellBuffGroup 2552 buff_보호막). keeps_proc: its other effects work with any weapon",
+   "keeps_proc": true,
+   "options": [
+    {"chance": 0.4, "weapons": [2, 4], "reuse": 0.01, "strip": 2552, "spell": 74202, "link": 221882, "option": 12342}
+   ]
+  },
+  "m523:spell:113702": {
+   "name": "익스플로전",
+   "rows": "113702 OFF / 113772 ON -> BuffClass 89352: 345342 -> InvokeOption 19752 (MaterialType 141 x7) -> 113722 (CastDelay 2000); 342652 SpellTransformID 113642 -> 113792 -> 113802 -> 113302 -> 113312, run by 리프 어택 74042. TargetKind 3 is every enemy, the skill text says NPC: monsters only",
+   "options": [
+    {"toggle": true, "chance": 0.05, "reuse": 2.0, "items": {"인장석": 7}, "spell": 113722, "waves": [{"shape": "self_circle", "cells": 2, "base": 150, "dice": 1, "sides": 1, "weapon": true, "monsters_only": true, "burst": true, "spell": 113722}], "link": 345342, "option": 19752},
+    {"toggle": true, "chance": 1.0, "leap": [74042], "reuse_key": "landing", "spell": 113312, "waves": [{"shape": "self_circle", "cells": 2, "base": 150, "dice": 1, "sides": 1, "weapon": true, "monsters_only": true, "burst": true, "spell": 113312}], "link": 342652}
+   ]
   }
  }
 }

@@ -52,6 +52,11 @@ const PKG_NESTED := 374818
 const NESTED_CONTENT := 361032
 const OTHER_CONTENT := 366154
 const BOX_ROW_REMOVED := 374678
+## 켄트 성의 전리품(성장) and its 만능 충전석(각인): siege-only removals that only
+## the castle owners' shop (CastleClanBM) names, OnSale with an open window.
+const SIEGE_BOX := 203672
+const SIEGE_CONTENT := 203712
+const SIEGE_OFFER := 2901
 var checks: int = 0
 var failures: Array[String] = []
 
@@ -238,18 +243,23 @@ func tables() -> Dictionary:
 ## The policy reads the full original rows (category, DisplayCategoryTypeID).
 func policy_rows(t: Dictionary) -> Dictionary:
 	var rows: Dictionary = t.duplicate(true)
-	rows.MarketDisplayCategoryType = [{"ID":1,"Name":"Package","DescID":0,"DisplayOnBmShopCategory":true},{"ID":2,"Name":"Daily","DescID":0,"DisplayOnBmShopCategory":true}]
-	rows.MarketDisplay = []
+	rows.MarketDisplayCategoryType = [{"ID":1,"Name":"Package","DescID":0,"DisplayOnBmShopCategory":true},{"ID":2,"Name":"Daily","DescID":0,"DisplayOnBmShopCategory":true},
+		{"ID":43,"Name":"CastleClanBM","DescID":0,"DisplayOnBmShopCategory":false}]
+	rows.MarketDisplay = [{"ID":SIEGE_OFFER,"PurchaseID":SIEGE_OFFER,"DisplayIndex":0,"DisplayCategoryTypeID":43}]
+	rows.MarketProduct.append({"ID":SIEGE_OFFER,"UnitID":4,"ClassID":SIEGE_BOX,"Amount":1})
+	rows.MarketPurchase_Korean.append({"ID":SIEGE_OFFER,"MarketPaymentID":1,"DescID":11,"DescriptionDescID":11,"EffectiveFromId":5,"EffectiveToId":6,"OnSale":true})
+	rows.MarketPurchaseProduct.append({"MarketPurchaseID":SIEGE_OFFER,"MarketProductID":SIEGE_OFFER})
 	for purchase: int in OFFERS: rows.MarketDisplay.append({"ID":purchase,"PurchaseID":purchase,"DisplayIndex":purchase,"DisplayCategoryTypeID":int(OFFERS[purchase][0])})
 	# Box rules as the original definitions hold them (ItemBonus -> Bonus ->
 	# BonusType; LuckyBagEntityView; Reward / SelectReward / SelectRewardEntity).
 	rows.BonusType = [{"ID":71,"Name":"LuckyBagClassID"},{"ID":72,"Name":"SelectRewardClassID"}]
-	rows.Bonus = [{"ID":81,"BonusTypeID":71,"Value":501},{"ID":82,"BonusTypeID":72,"Value":601},{"ID":83,"BonusTypeID":71,"Value":502}]
-	rows.ItemBonus = [{"ID":91,"ItemClassID":PKG_ENDED,"BonusID":81},{"ID":92,"ItemClassID":PKG_NESTED,"BonusID":82},{"ID":93,"ItemClassID":OPEN_ITEM,"BonusID":83}]
+	rows.Bonus = [{"ID":81,"BonusTypeID":71,"Value":501},{"ID":82,"BonusTypeID":72,"Value":601},{"ID":83,"BonusTypeID":71,"Value":502},{"ID":84,"BonusTypeID":71,"Value":504}]
+	rows.ItemBonus = [{"ID":91,"ItemClassID":PKG_ENDED,"BonusID":81},{"ID":92,"ItemClassID":PKG_NESTED,"BonusID":82},{"ID":93,"ItemClassID":OPEN_ITEM,"BonusID":83},{"ID":94,"ItemClassID":SIEGE_BOX,"BonusID":84}]
 	rows.LuckyBagEntityView = [{"ID":901,"LuckyBagClassID":501,"LuckyBagEntityTypeID":1,"ItemClassID":PKG_CONTENT,"ItemAmount":2},
 		{"ID":902,"LuckyBagClassID":501,"LuckyBagEntityTypeID":1,"ItemClassID":PKG_NESTED,"ItemAmount":1},
 		{"ID":903,"LuckyBagClassID":501,"LuckyBagEntityTypeID":0,"ItemClassID":BOX_ROW_REMOVED,"ItemAmount":1,"Probability":10},
-		{"ID":904,"LuckyBagClassID":502,"LuckyBagEntityTypeID":1,"ItemClassID":OTHER_CONTENT,"ItemAmount":1}]
+		{"ID":904,"LuckyBagClassID":502,"LuckyBagEntityTypeID":1,"ItemClassID":OTHER_CONTENT,"ItemAmount":1},
+		{"ID":905,"LuckyBagClassID":504,"LuckyBagEntityTypeID":1,"ItemClassID":SIEGE_CONTENT,"ItemAmount":1}]
 	rows.Reward = [{"ID":601,"RewardTypeID":111,"RewardClassID":701},{"ID":602,"RewardTypeID":2,"RewardClassID":NESTED_CONTENT,"Amount":1}]
 	rows.SelectReward = [{"ID":701,"SelectMaxCount":1}]
 	rows.SelectRewardEntity = [{"ID":711,"SelectRewardID":701,"RewardID":602}]
@@ -372,6 +382,8 @@ func _run() -> void:
 	check(POLICY.package_box_contents() == [NESTED_CONTENT, PKG_CONTENT, PKG_NESTED], "Package box contents no offer names: %s" % [POLICY.package_box_contents()])
 	check(POLICY.exempt(OTHER_CONTENT) and not POLICY.package_item(OTHER_CONTENT) and not RETIRED.item(OTHER_CONTENT), "a listed non-Package offer's box row %d is exempt, but no package item" % OTHER_CONTENT)
 	check(not POLICY.exempt(BOX_ROW_REMOVED) and RETIRED.item(BOX_ROW_REMOVED), "a cash_box_removed523 row in a Package box stays removed")
+	for id: int in [SIEGE_BOX, SIEGE_CONTENT]:
+		check(REMOVED.item(id) and not POLICY.exempt(id) and not POLICY.kept_now(id, at("2026-12-10T03:00:00")) and RETIRED.item(id) and RUNTIME_RETIRED.item(id), "the castle owners' shop keeps no siege-only item: %d" % id)
 
 	# 2. Year rule (MM/DD has no year).
 	check(POLICY.deletion_time(2, 17, at("2026-12-01T10:00:00")) == at("2027-02-17T00:00:00"), "Dec sale + 02/17 -> next year (Dec->Feb rollover)")
