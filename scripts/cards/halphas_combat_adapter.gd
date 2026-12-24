@@ -80,8 +80,8 @@ func restore_player() -> void:
 		var time: float=float(pending_player.get(kind,0))
 		if time>0:apply_status(world().player,kind,time)
 	pending_player.clear()
-func step_seconds(source_msec: float) -> float:
-	var percent: float=float(owner.effects(int(owner.progress.level)).get("charge_time_reduction_pct",0)) if owner.active() else 0.0
+func step_seconds(source_msec: float,more_percent: float=0.0) -> float:
+	var percent: float=more_percent+(float(owner.effects(int(owner.progress.level)).get("charge_time_reduction_pct",0)) if owner.active() else 0.0)
 	if world()!=null and world().has_method("_equipped_numeric_sum"):percent+=float(world()._equipped_numeric_sum("source_card_charge_reduction_pct"))
 	# Custom reciprocal rule remains positive above100%; source min100ms.
 	if owner.settings.get("custom_combat",{}).get("charge_time_formula")=="linear_percent_with_source_minimum":return maxf(.1,source_msec/1000.0*(1.0-maxf(0.0,percent)/100.0))

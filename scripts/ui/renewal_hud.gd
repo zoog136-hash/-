@@ -396,13 +396,18 @@ func set_character_state(value: Dictionary) -> void:
 func blocks_keyboard_input() -> bool:
 	return blocks_keyboard_input_except_source_editor(null)
 
-func blocks_keyboard_input_except_source_editor(editor: Control) -> bool:
+## The same for the stick alone: it still walks while another finger holds the
+## slot that charges a shot (pointer_transfer.gd).
+func blocks_stick_input() -> bool:
+	return blocks_keyboard_input_except_source_editor(null, true)
+
+func blocks_keyboard_input_except_source_editor(editor: Control, stick: bool = false) -> bool:
 	if get_parent().has_method("_resume_death523") and get_parent().death_recovery.blocked(): return true
 	if is_enhancement_presenting() or is_option_awakening_busy(): return true
 	if active_section == "option_awakening" and is_instance_valid(option_awakening_view): return true
 	var focused: Control = get_viewport().gui_get_focus_owner()
 	if (focused is LineEdit or focused is TextEdit) and focused!=editor: return true
-	if pointer_transfer != null and pointer_transfer.pointer != -2: return true
+	if pointer_transfer != null and pointer_transfer.pointer != -2 and not (stick and pointer_transfer.holds_charge_slot()): return true
 	for dialog: Node in $Root.get_children():
 		if dialog.name in ["TwilightConfirmation","SpellGroupConversionView"] and dialog.visible: return true
 	return false
@@ -5462,6 +5467,17 @@ func original_source_pointer_capture_blocked(viewport_point: Vector2) -> bool:
 ## field below it must not take the press.
 func original_window_covers_point(viewport_point: Vector2) -> bool:
 	return is_instance_valid(original_main_ui_controller) and original_main_ui_controller.has_method("window_covers_point") and original_main_ui_controller.window_covers_point(viewport_point)
+
+## What lies over the field now ("" for nothing): a held charge ends when
+## another one opens (pointer_transfer.gd).
+func open_layer() -> String:
+	if is_card_reveal_busy() or is_option_awakening_busy() or reward_choice_blocks_pointer() or is_enhancement_presenting(): return "presenting"
+	if _source_modal_owns_pointer() or original_drop_confirm_is_open(): return "modal"
+	for dialog: Node in $Root.get_children():
+		if dialog.name in ["TwilightConfirmation","SpellGroupConversionView"] and dialog.visible: return "dialog"
+	var window: String = original_main_ui_controller.open_window_name() if is_instance_valid(original_main_ui_controller) else ""
+	if window.is_empty() and is_instance_valid(original_main_ui_controller) and original_main_ui_controller.emblem_window_is_open(): window = "emblem"
+	return active_section + window
 
 func _source_modal_owns_pointer() -> bool:
 	return is_instance_valid(original_main_ui_controller) and original_main_ui_controller.has_method("modal_owns_pointer") and original_main_ui_controller.modal_owns_pointer()
