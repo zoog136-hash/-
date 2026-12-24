@@ -998,6 +998,7 @@ CHECKS = [
     ('combat_vfx_test', []),
     ('flight_lifecycle_test', []),
     ('original_ui_domination_inventory_test', []),
+    ('domination_dismantle_main_test', []),
     ('original_ui_orim_skill_test', []),
     ('routine523_test', []),
     ('routine523_approx_test', []),
@@ -1502,6 +1503,8 @@ ISOLATED_CHECKS = frozenset({
     'boot_loading_path_memory_main_test',
     # Changes its bakes' files and the definitions ZIP's mtime between passes.
     'loading_tables_memo_test',
+    # Requires an empty profile and reloads its own save.
+    'domination_dismantle_main_test',
     # The craft test requires an empty profile and reloads its own receipts.
     'world_tree_craft_main_test',
     'save_refusal_recovers_main_test',
@@ -3590,6 +3593,7 @@ def main():
                       'combat_vfx_test':'COMBAT_VFX_RESULT',
                       'flight_lifecycle_test':'FLIGHT_LIFECYCLE_RESULT',
                       'original_ui_domination_inventory_test':'ORIGINAL_UI_DOMINATION_INVENTORY_RESULT',
+                      'domination_dismantle_main_test':'DOMINATION_DISMANTLE_RESULT',
                       'original_ui_orim_skill_test':'ORIGINAL_UI_ORIM_SKILL_RESULT',
                       'routine523_test':'ROUTINE523_RESULT',
                       'archived_exact_rows523_main_test':'ARCHIVED_EXACT_ROWS523_RESULT',
