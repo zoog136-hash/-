@@ -25,6 +25,8 @@ const ITEM_COUNT := [ERROR_TABLE, 421, "사용할 아이템 개수가 부족합�
 const HP := [ERROR_TABLE, 1451, "HP가 부족합니다."]
 const MP := [ERROR_TABLE, 1461, "MP가 부족합니다."]
 const COST := [ERROR_TABLE, 681, "비용이 부족합니다."]
+const PURCHASED := [TEXT_TABLE, 52842, "구매에 성공했습니다."]
+const SOLD := [TEXT_TABLE, 15511, "아이템 판매에 성공 했습니다."]
 ## A scroll / teleport arrival whose screen was not ready in time (the
 ## controller keeps the current Land and the cost: "도착 화면 준비 시간이
 ## 초과되었습니다. 현재 지역과 비용을 보존했습니다."). Not a cost shortage.
