@@ -137,7 +137,7 @@ func exercise(world: Node, key: String, category: String) -> void:
 		if not check(again.is_finite() and root.get_visible_rect().has_point(again),"original reuse button "+category+" "+str(window._retry_key)):return
 		if physical:
 			var label:=node_of(window,WINDOW.RETRY_BUTTON+"/Normal/Label")
-			check(label!=null and label.is_visible_in_tree() and str(label.get_meta("source_text").original_options.text)=="다음 팩","distinct physical retry label")
+			check(label!=null and label.is_visible_in_tree() and str(label.get_meta("source_text").original_options.text)=="재사용","original physical retry label")
 			var first: String=window._retry_key
 			print("BAG_AGAIN ",category," ",again)
 			var old: Callable=node_of(window,WINDOW.RETRY_BUTTON).get_meta("source_button")._activation
@@ -160,7 +160,7 @@ func exercise(world: Node, key: String, category: String) -> void:
 			await frames(6)
 			again=window_point(window,WINDOW.RETRY_BUTTON)
 		var count:=node_of(window,WINDOW.RETRY_BUTTON+"/Normal/Label_Num")
-		check(count!=null and count.is_visible_in_tree() and str(count.get_meta("source_text").original_options.text).ends_with("1개"),"one remaining")
+		check(count!=null and count.is_visible_in_tree() and str(count.get_meta("source_text").original_options.text)=="(소지수량 1)","one remaining")
 		var retry: Callable=node_of(window,WINDOW.RETRY_BUTTON).get_meta("source_button")._activation
 		var first_save:=FileAccess.get_sha256(world.save_path())
 		var records:=grants(world,category)
@@ -213,7 +213,7 @@ func exercise(world: Node, key: String, category: String) -> void:
 		await tap(window_point(window,"Nd_ButtonSet/Btn_Open"))
 		if not check(await settled(window),"retry face reveal"):return
 		var disabled:=node_of(window,WINDOW.RETRY_BUTTON+"/Disabled/Label_Num")
-		check(disabled!=null and disabled.is_visible_in_tree() and str(disabled.get_meta("source_text").original_options.text).ends_with("0개"),"zero remaining")
+		check(disabled!=null and disabled.is_visible_in_tree() and str(disabled.get_meta("source_text").original_options.text)=="(소지수량 0)","zero remaining")
 		var empty:=window_point(window,WINDOW.RETRY_BUTTON)
 		if empty.is_finite():await tap(empty)
 		check(saved==FileAccess.get_sha256(world.save_path()) and world.inventory.get(key,0)==0 and window.is_open(),"exhausted cannot debit or close")

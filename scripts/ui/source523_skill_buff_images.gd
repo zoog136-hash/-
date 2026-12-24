@@ -6,6 +6,7 @@ const SOURCE = preload("res://scripts/skills/player_skills523.gd")
 const ELVEN_GRAVITY = preload("res://scripts/skills/elven_gravity523.gd")
 const GUNNER523 = preload("res://scripts/skills/gunner_spells523.gd")
 const CLAN_BOOK = preload("res://scripts/skills/clan_book_spells523.gd")
+const COMBAT_BOOK = preload("res://scripts/skills/combat_book_spells523.gd")
 static var _bindings: Dictionary = {}
 static var _bindings_sha256: String = ""
 
@@ -101,6 +102,8 @@ static func describe_skill(record: Dictionary, role: String = "IconID") -> Dicti
 	if not role in ["IconID","ActivateIconID"]: return _missing(info,"unsupported_skill_icon_role")
 	if host_id == ELVEN_GRAVITY.SKILL and record.get("source_bag_book", false) and record.get("source_spell_class_id") == ELVEN_GRAVITY.SPELL:
 		return describe_spell_class_row(ELVEN_GRAVITY.SOURCE.row("SpellClass", ELVEN_GRAVITY.SPELL), role)
+	if COMBAT_BOOK.spell_of(host_id) > 0 and int(record.get("source_spell_class_id", -1)) == COMBAT_BOOK.spell_of(host_id):
+		return describe_spell_class_row(ELVEN_GRAVITY.SOURCE.row("SpellClass", COMBAT_BOOK.spell_of(host_id)), role)
 	# 혈맹 상인 book spells built from their original rows (clan_book_spells523).
 	# The 총사 skills of gunner_spells523 the same way.
 	var clan_spell: int = maxi(CLAN_BOOK.spell_of(host_id), GUNNER523.spell_of(host_id))
