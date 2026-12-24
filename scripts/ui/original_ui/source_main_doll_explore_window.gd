@@ -157,13 +157,18 @@ func _open_set(root: Node2D) -> Dictionary:
 	return {"ok":true,"popup":"set","picture":picture,"buffs":int(buff_rows.rows),"rewards":rewards,"ready":_prepared.get("ok",false)}
 
 ## The spot's buffs for sale: icon, price and check mark (tap: on / off).
+## An installation without that button keeps the BUFF_ROW icons, so the buffs
+## can still be bought (Img_Disabled over one that is not chosen).
 func _buff_rows(scene: Node2D, out: Dictionary) -> Dictionary:
-	if not _use(BUFF_BUTTON):return {"ok":true,"rows":0,"missing":BUFF_BUTTON}
+	var priced: bool=_use(BUFF_BUTTON)
 	var options: Array=_runtime().buff_options(deck)
 	var rows: Array=[]
 	for option: Dictionary in options:
 		var on: bool=buffs.has(int(option.buff.ID))
 		var tap: Callable=Callable(self,"_buff_pressed").bind(int(option.buff.ID)) if bool(option.get("supported",false)) else Callable(self,"_buff_unsupported")
+		if not priced:
+			rows.append({"member":BUFF_ROW,"spec":{"Panel/Sp_IconSample":{"role":"source_asset_slot","visible":false},"Panel/Img_Disabled":{"visible":not on},"Panel/Button":{"activate":tap}}})
+			continue
 		rows.append({"member":BUFF_BUTTON,"spec":{"Panel/Sp_IconSample":{"role":"source_asset_slot","visible":false},"Panel/Sp_Icon_Money":{"role":"source_asset_slot","visible":false},
 			"Panel/Text_Price":{"role":"source_text","text":_number(int(option.buff.Cost))},"Panel/Btn_Normal":{"visible":not on,"activate":tap},"Panel/Btn_Pressed":{"visible":on,"activate":tap}}})
 	var placed: Dictionary=_fill_list(scene,out,"Nd_Info/Nd_Buff/ListView",rows,NAN,true)

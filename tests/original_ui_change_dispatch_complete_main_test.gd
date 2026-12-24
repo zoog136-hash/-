@@ -369,6 +369,15 @@ func expedition_popups() -> void:
 			if picture.contains("icon/Buff/" + icon): icons.append(picture)
 			if picture.contains("Payment_Icn_Gem"): gems += 1
 		check(icons.size() == 3 and icons[0] != icons[1] and icons[1] != icons[2] and gems == 1, key + " buffs show their own icons and the third its 다이아 price: %d %d" % [icons.size(), gems])
+		if key == "doll_explore":
+			window._complete[window.BUFF_BUTTON] = {}
+			window._stage()
+			await frames(2)
+			var plain: int = window._scene.find_children("*", "Node2D", true, false).filter(func(node: Node) -> bool: return str(node.get_meta("source523_original_asset", "")).contains("icon/Buff/" + icon)).size()
+			check(int(window.last_result.filled.popup_fill.buffs) == 3 and plain == 3, "without the priced button the buffs stay for sale as icons: %d" % plain)
+			window._complete.erase(window.BUFF_BUTTON)
+			window._stage()
+			await frames(2)
 		window._start()
 		check(await confirm(), key + " start asks once")
 		await frames(3)

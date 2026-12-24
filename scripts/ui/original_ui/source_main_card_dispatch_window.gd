@@ -946,7 +946,7 @@ func settlement_rows(view: Dictionary, stopped: bool) -> Dictionary:
 	for key: String in job.sim.loot.keys():
 		@warning_ignore("integer_division")
 		job.sim.loot[key]=int(job.sim.loot[key])*factor/10000
-	return {"job":job,"exp":exp_rows(job),"items":loot_rows(job),"completion":[_reward_view(int(view.reward.ID))].filter(func(row: Dictionary) -> bool:return not stopped and not row.is_empty())}
+	return {"job":job,"stopped":stopped,"exp":exp_rows(job),"items":loot_rows(job),"completion":[_reward_view(int(view.reward.ID))].filter(func(row: Dictionary) -> bool:return not stopped and not row.is_empty())}
 
 ## --- 보상 popup -----------------------------------------------------------------
 
@@ -955,7 +955,7 @@ func _open_result(root: Node2D) -> Dictionary:
 	if not _use(member):return {"ok":true,"popup":"","missing":member}
 	var name: String=str(_spot(int(_settled.job.spot_id)).get("Name",""))
 	var spec: Dictionary={"Fx_Popup_LeftUp":{"exclude":true},"Fx_Popup_RightBottom":{"exclude":true},
-		"Bg/Text_Title":{"role":"source_text","text":"%s %s 보상" % [name,_verb()]},
+		"Bg/Text_Title":{"role":"source_text","text":("%s %s 보상" if deck==DECK or _settled.stopped else "%s %s 완료!") % [name,_verb()]},
 		"Nd_Reward/Label":{"role":"source_text","text":"%s 완료 보상" % _verb()},
 		"Nd_Explore_Item/Button":{"activate":Callable(self,"_close_popup")},
 		"Nd_Explore_Item/Btn_Again":{"activate":Callable(self,"_again")},
