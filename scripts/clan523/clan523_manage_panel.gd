@@ -251,12 +251,12 @@ func _raids(owner_service: Object) -> void:
 		var line: HBoxContainer = _line()
 		_label("레이드를 포기하면 열쇠는 돌아오지 않습니다", line, 12, UI.MUTED)
 		_button("포기", "ClanRaidAbandon", line, _raid_abandon)
-	_label("보스는 지금 있는 사냥터에 나타나고 혈맹원(최대 %d명)이 함께 싸웁니다. 제한 시간 안에 처치하면 1위 보상을 받습니다." % maxi(0, int(RAID.definition().get("party",1)) - 1), body, 12, UI.MUTED)
+	_label("보스는 지금 있는 사냥터에 나타나고 혈맹원(최대 %d명)이 함께 싸웁니다. 제한 시간 안에 처치하면 1위 보상과 S등급 보상을 받습니다." % maxi(0, int(RAID.definition().get("party",1)) - 1), body, 12, UI.MUTED)
 	for row: Dictionary in snap.raids:
 		var line: HBoxContainer = _line()
 		var reward: String = ""
-		var top: Dictionary=RAID._top(row)
-		if not top.is_empty():reward=" · 보상 %s ×%d" % [str(top.name),int(top.amount)]
+		var given: Array=RAID.clear_rewards(row).map(func(item: Dictionary) -> String:return "%s ×%d" % [str(item.name),int(item.amount)])
+		if not given.is_empty():reward=" · 보상 "+", ".join(given)
 		var record_text: String = " · 성공 %d회 (최고 %d분 %02d초)" % [int(row.clears), int(row.best) / 60, int(row.best) % 60] if int(row.best) >= 0 else ""
 		var info: String = "%s [%s] · 혈맹 Lv.%d · %s %d개 (보유 %d) · %d분 · HP %d%s%s" % [str(row.name), str(row.grade), int(row.min_level), str(row.cost_name),
 			int(row.cost), int(row.have), int(row.time_limit) / 60, int(row.boss_hp), reward, record_text]

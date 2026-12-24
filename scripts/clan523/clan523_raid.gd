@@ -9,12 +9,16 @@ extends RefCounted
 ##    its NpcAttack dice.
 ##  - ClanRaidRankReward (ClanRaidClassID, Rank ≤ ClanPolicies ClanRaidRankMax 3)
 ##    -> Reward -> [엠블럼] item; ClanPolicies ClanPartyMaxSize (15) members join.
+##  - ClanRaidRankGrade (MinPercent 0 = 등급 S) -> ClanRaidRankGradeReward ->
+##    Reward -> the raid's "토벌 상자 (S)" item. The second reward row of each
+##    grade is a RewardType 198 ClanCollectionItem, which has no owner here.
 ## TWILIGHT approximations (docs/clan523_missing_rules.md 6장):
 ##  - No raid map/portal is loaded: the boss appears next to the player on the
 ##    current hunting field and the clan's AI members (up to ClanPartyMaxSize)
 ##    come to fight it.
 ##  - The ranking is between the server's clans; the local clan is the only
-##    one, so a clear inside TimeLimit earns the Rank 1 reward.
+##    one, so a clear inside TimeLimit earns the Rank 1 reward and the grade S
+##    box, one of each per clear (the original mails both once a week).
 ##  - The original HP is sized for a 50-member clan: AI members hit it for
 ##    max HP / clan_society.raid_member_hits_to_kill each.
 const SOURCE = preload("res://scripts/resources/current523_definition_rows.gd")
@@ -76,16 +80,34 @@ static func build(src: Variant) -> Dictionary:
 			entry.boss.level = level if level > 0 else 70
 		for reward_row: Dictionary in src.related("ClanRaidRankReward","ClanRaidClassID",id):
 			if int(reward_row.get("Rank",0)) < 1 or int(reward_row.Rank) > rank_max: continue
-			var reward: Dictionary = Clan._one(src, "Reward", int(reward_row.get("RewardID",0)))
-			var kind: String = str(Clan._one(src,"RewardType",int(reward.get("RewardTypeID",0))).get("Name",""))
-			entry.rewards.append({"rank":int(reward_row.Rank),"reward_id":int(reward_row.RewardID),"kind":kind,"class_id":int(reward.get("RewardClassID",0)),
-				"amount":int(reward.get("Amount",0)),"bless":int(reward.get("ItemBlessCodeID",1)),
-				"name":Clan._text(src,int(Clan._one(src,"ItemClass",int(reward.get("RewardClassID",0))).get("DescID",0))) if kind == "Item" else ""})
+			var reward: Dictionary = _reward(src, int(reward_row.get("RewardID",0)))
+			reward.rank = int(reward_row.Rank)
+			entry.rewards.append(reward)
 		entry.rewards.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return int(a.rank) < int(b.rank))
+		entry.grade_box = _grade_box(src, id)
 		raids.append(entry)
 	if raids.is_empty(): return {"ok":false,"problem":"ClanRaidClass 행 없음"}
 	raids.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return int(a.order) < int(b.order) or (int(a.order) == int(b.order) and int(a.id) < int(b.id)))
 	return {"ok":true,"raids":raids,"rank_max":rank_max,"party":party}
+
+static func _reward(src: Variant, reward_id: int) -> Dictionary:
+	var reward: Dictionary = Clan._one(src, "Reward", reward_id)
+	var kind: String = str(Clan._one(src,"RewardType",int(reward.get("RewardTypeID",0))).get("Name",""))
+	return {"reward_id":reward_id,"kind":kind,"class_id":int(reward.get("RewardClassID",0)),"amount":int(reward.get("Amount",0)),"bless":int(reward.get("ItemBlessCodeID",1)),
+		"name":Clan._text(src,int(Clan._one(src,"ItemClass",int(reward.get("RewardClassID",0))).get("DescID",0))) if kind == "Item" else ""}
+
+## The item of the raid's first grade (MinPercent 0), {} when the rows do not
+## name exactly one.
+static func _grade_box(src: Variant, raid_id: int) -> Dictionary:
+	var box: Dictionary = {}
+	for grade: Dictionary in src.related("ClanRaidRankGrade","ClanRaidClassID",raid_id):
+		if int(grade.get("MinPercent",-1)) != 0: continue
+		for row: Dictionary in src.related("ClanRaidRankGradeReward","ClanRaidRankGradeID",int(grade.ID)):
+			var reward: Dictionary = _reward(src, int(row.get("RewardID",0)))
+			if reward.kind != "Item": continue
+			if not box.is_empty(): return {}
+			box = reward
+	return box
 
 static func raid_row(raid_id: int) -> Dictionary:
 	for raid: Dictionary in definition().get("raids", []):
@@ -274,30 +296,53 @@ static func _top(raid: Dictionary) -> Dictionary:
 		if int(row.rank)!=1:continue
 		if not top.is_empty():return {}
 		top=row
-	if top.get("kind")!="Item" or int(top.get("reward_id",0))<1 or int(top.get("class_id",0))<1 or int(top.get("amount",0))<1 or int(top.get("bless",0)) not in [1,2,3]:return {}
-	return top
+	return top if _payable(top) else {}
+
+static func _payable(reward: Dictionary) -> bool:
+	return reward.get("kind")=="Item" and int(reward.get("reward_id",0))>0 and int(reward.get("class_id",0))>0 and int(reward.get("amount",0))>0 and int(reward.get("bless",0)) in [1,2,3]
+
+## What one clear pays: the rank 1 emblem and the grade S box.
+static func clear_rewards(raid: Dictionary) -> Array:
+	return [_top(raid),raid.get("grade_box",{})].filter(_payable)
 
 static func reward_key(raid: Dictionary) -> String:
 	var top: Dictionary=_top(raid)
-	if top.is_empty():return ""
-	return "%d/%d/%d/%d/%d" % [int(raid.id),int(top.reward_id),int(top.class_id),int(top.amount),int(top.bless)]
+	return "" if top.is_empty() else _pending_key(raid,top)
+
+static func _pending_key(raid: Dictionary, reward: Dictionary) -> String:
+	return "%d/%d/%d/%d/%d" % [int(raid.id),int(reward.reward_id),int(reward.class_id),int(reward.amount),int(reward.bless)]
+
+func _pending_count(raid: Dictionary) -> int:
+	var pending: Dictionary=record().get("pending_rewards",{})
+	var count: int=0
+	for reward: Dictionary in clear_rewards(raid):count+=int(pending.get(_pending_key(raid,reward),0))
+	return count
 
 func _stage_reward(raid_id: int, top: Dictionary) -> Dictionary:
 	var w: Node=world()
-	var base: Dictionary={"gold":int(w.gold),"inventory":w.inventory.duplicate(true),"item_instances":w.item_instances.duplicate(true)}
-	return Clan._stage_item(w,base,int(top.class_id),int(top.amount),int(top.bless),{"kind":"clan523_raid","raid_id":raid_id,"reward_id":int(top.reward_id)})
+	return _stage_over({"gold":int(w.gold),"inventory":w.inventory.duplicate(true),"item_instances":w.item_instances.duplicate(true)},raid_id,top)
+
+func _stage_over(base: Dictionary, raid_id: int, top: Dictionary) -> Dictionary:
+	return Clan._stage_item(world(),base,int(top.class_id),int(top.amount),int(top.bless),{"kind":"clan523_raid","raid_id":raid_id,"reward_id":int(top.reward_id)})
 
 func claim_reward(raid_id: int) -> Dictionary:
 	var c: Object=clan()
 	var w: Node=world()
 	var raid: Dictionary=raid_row(raid_id)
-	var key: String=reward_key(raid)
-	if c==null or w==null or key.is_empty() or not c.has_clan() or not Clan.validate(c.state).is_empty():
+	var rewards: Array=clear_rewards(raid)
+	if c==null or w==null or rewards.is_empty() or not c.has_clan() or not Clan.validate(c.state).is_empty():
 		return {"ok":false,"reason":"혈맹 레이드 보상 정보 확인 필요"}
-	var count: int=int(record().get("pending_rewards",{}).get(key,0))
-	if count<1:return {"ok":false,"reason":"대기 중인 보상이 없습니다"}
-	var top: Dictionary=_top(raid)
-	var staged: Dictionary=_stage_reward(raid_id,top)
+	# One item a claim: the first waiting reward that can be given now.
+	var top: Dictionary={}
+	var key: String=""
+	var count: int=0
+	var staged: Dictionary={"error":"대기 중인 보상이 없습니다"}
+	for reward: Dictionary in rewards:
+		var waiting: int=int(record().get("pending_rewards",{}).get(_pending_key(raid,reward),0))
+		if waiting<1:continue
+		top=reward;key=_pending_key(raid,reward);count=waiting
+		staged=_stage_reward(raid_id,reward)
+		if staged.get("ok",false):break
 	if not staged.get("ok",false):return {"ok":false,"reason":str(staged.get("error","보상 지급 대기"))}
 	var next: Dictionary=c.export_state()
 	var pending: Dictionary=next.raid.pending_rewards
@@ -328,18 +373,17 @@ func _finish(cleared: bool, why: String, completed_at: int = -1) -> Dictionary:
 		if not best.has(str(int(raid.id))) or seconds < int(best[str(int(raid.id))]): best[str(int(raid.id))] = seconds
 		next_record.best = best
 		message = "혈맹 레이드 '%s' 성공 · %s" % [str(raid.get("name","")), _clock_text(seconds)]
-		var top: Dictionary = _top(raid)
-		if not top.is_empty():
-			var staged: Dictionary = _stage_reward(int(raid.id),top)
+		for reward: Dictionary in clear_rewards(raid):
+			var staged: Dictionary = _stage_reward(int(raid.id),reward) if overrides.is_empty() else _stage_over(overrides,int(raid.id),reward)
 			if staged.get("ok", false):
 				overrides = staged.overrides
-				message += " · 1위 보상 %s %d" % [str(top.name), int(top.amount)]
+				message += " · %s %s %d" % ["1위 보상" if reward.has("rank") else "S등급 보상", str(reward.name), int(reward.amount)]
 			else:
 				var pending: Dictionary=next_record.get("pending_rewards",{})
-				var key: String=reward_key(raid)
+				var key: String=_pending_key(raid,reward)
 				pending[key]=int(pending.get(key,0))+1
 				next_record.pending_rewards=pending
-				message += " · %s 수령 대기 · 혈맹 레이드에서 다시 받기" % str(top.name)
+				message += " · %s 수령 대기 · 혈맹 레이드에서 다시 받기" % str(reward.name)
 	else:
 		message = "혈맹 레이드 '%s' 실패 · %s" % [str(raid.get("name","")), why]
 	var previous: Dictionary = c.state.duplicate(true)
@@ -419,8 +463,8 @@ func snapshot() -> Dictionary:
 		if not counts.has(cost_id):counts[cost_id]=key_count(w,cost_id) if w!=null else 0
 		var q: Dictionary = _quote(int(raid.id),counts) if c != null and c.has_clan() else {"ok":false,"reason":"혈맹이 없습니다"}
 		rows.append({"id":int(raid.id),"name":str(raid.name),"grade":str(raid.grade),"min_level":int(raid.min_level),"cost":int(raid.cost),
-			"cost_name":str(raid.cost_name),"have":int(counts[cost_id]),"pending":int(record().get("pending_rewards",{}).get(reward_key(raid),0)),"time_limit":int(raid.get("time_limit",0)),
-			"boss_hp":int(raid.get("boss",{}).get("hp",0)),"rewards":raid.rewards,"held":str(raid.held),"ready":q.ok,"reason":str(q.get("reason","")),
+			"cost_name":str(raid.cost_name),"have":int(counts[cost_id]),"pending":_pending_count(raid),"time_limit":int(raid.get("time_limit",0)),
+			"boss_hp":int(raid.get("boss",{}).get("hp",0)),"rewards":raid.rewards,"grade_box":raid.get("grade_box",{}),"held":str(raid.held),"ready":q.ok,"reason":str(q.get("reason","")),
 			"clears":int(record().get("clears",{}).get(str(int(raid.id)),0)),"best":int(record().get("best",{}).get(str(int(raid.id)),-1))})
 	var result: Dictionary=status()
 	result.merge({"ok":data.get("ok",false),"problem":str(data.get("problem","")),"raids":rows})

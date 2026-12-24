@@ -9,9 +9,9 @@ extends "res://scripts/ui/original_ui/source_main_window_kit.gd"
 ## Up/Down only stage points in this window; 스탯 결정 sends each staged
 ## point through the existing HUD stat_increase_requested signal, so the
 ## world's point, base-stat cap (ConstantData MaxStatValue + extension) and
-## save rules stay where they are. Not connected (left in their original
-## disabled look or hidden): 스탯 초기화 (TWILIGHT has no stat reset), the
-## 엘릭서 / 확장 횟수 counters, 확장 and 복용 (the 하프 엘릭서 tab owns those).
+## save rules stay where they are. 스탯 초기화 spends one 회상의 촛불 through
+## stat_reset523.gd. Not connected (hidden): the 엘릭서 / 확장 횟수 counters,
+## 확장 and 복용 (the 하프 엘릭서 tab owns those).
 const ROOT="UI/Elixir/Elixir_All.csb"
 const ROW="UI/Elixir/Elixir_List_Stat.csb"
 const TAB="UI/Elixir/Elixir_List_Button.csb"
@@ -31,6 +31,7 @@ const G="Elixir_Tab_StatInfo/Nd_StatInfo_Group/Elixir_Tab_StatInfo_Group_Stat/"
 const LEFT: Array[String]=["STR","DEX","CON"]
 const RIGHT: Array[String]=["INT","WIS","CHA"]
 const CAP=preload("res://scripts/loot/source_bonus_stat_cap523.gd")
+const STAT_RESET=preload("res://scripts/growth/stat_reset523.gd")
 ## Points staged on this page, by stat name; cleared on close and commit.
 const MAX_ROW_SHA="95138afc78987c6f0c83490013e78abe0ea3a50c3448176c661ae9f9c510b4bf"
 var staged: Dictionary={}
@@ -173,9 +174,9 @@ func _spec() -> Dictionary:
 	spec[G+"Nd_StatInfo/Btn_Elixir_Extand"]={"visible":false}
 	spec[G+"Nd_Amount_Elixir"]={"visible":false}
 	# The original swaps 스탯 초기화 for 스탯 결정 while points are staged.
-	spec[G+"Nd_StatInfo/Btn_Stat_Reset"]={"visible":pending==0,"displaystate":false,"activate":Callable(self,"_reset")}
-	spec[G+"Nd_StatInfo/Btn_Stat_Reset/Normal"]={"visible":false}
-	spec[G+"Nd_StatInfo/Btn_Stat_Reset/Disabled"]={"visible":true}
+	spec[G+"Nd_StatInfo/Btn_Stat_Reset"]={"visible":pending==0,"activate":Callable(self,"_reset")}
+	spec[G+"Nd_StatInfo/Btn_Stat_Reset/Normal"]={"visible":true}
+	spec[G+"Nd_StatInfo/Btn_Stat_Reset/Disabled"]={"visible":false}
 	spec[G+"Nd_StatInfo/Btn_Stat_Decision"]={"visible":pending>0,"activate":Callable(self,"_decide")}
 	spec[G+"Nd_StatInfo/Btn_Stat_Decision/Normal"]={"visible":true}
 	spec[G+"Nd_StatInfo/Btn_Stat_Decision/Disabled"]={"visible":false}
@@ -283,8 +284,10 @@ func _decide() -> Dictionary:
 	return {"ok":true,"applied":applied}
 
 func _reset() -> Dictionary:
-	_message("스탯 초기화는 지원하지 않습니다")
-	return {"ok":false,"code":"stat_reset_unavailable"}
+	var asked: Dictionary=STAT_RESET.open(world(),"",func() -> void:
+		if is_open():_stage())
+	if not asked.ok:_message(str(asked.reason))
+	return asked
 
 func _help() -> Dictionary:
 	var shown: Dictionary=_open_help(HelpBox.ELIXIR)

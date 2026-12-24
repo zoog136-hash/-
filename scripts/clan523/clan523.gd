@@ -245,7 +245,6 @@ static func validate(value: Variant) -> String:
 	var raid: Variant=value.get("raid",{})
 	if raid is Dictionary and raid.has("pending_rewards"):
 		if not raid.pending_rewards is Dictionary or not raid.get("clears") is Dictionary:return "혈맹 레이드 보상 기록 오류"
-		var totals: Dictionary={}
 		for key: Variant in raid.pending_rewards:
 			if not key is String:return "혈맹 레이드 보상 키 오류"
 			var fields: PackedStringArray=key.split("/")
@@ -254,9 +253,8 @@ static func validate(value: Variant) -> String:
 				if not field.is_valid_int() or int(field)<1 or str(int(field))!=field:return "혈맹 레이드 보상 키 오류"
 			var pending: Variant=raid.pending_rewards[key]
 			var clears: Variant=raid.clears.get(fields[0],0)
-			if not _integer(pending) or int(pending)<1 or not _integer(clears):return "혈맹 레이드 미수령 횟수 오류"
-			totals[fields[0]]=int(totals.get(fields[0],0))+int(pending)
-			if totals[fields[0]]>int(clears):return "혈맹 레이드 미수령 횟수 오류"
+			# Each reward (rank 1 emblem, grade box) is owed at most once a clear.
+			if not _integer(pending) or int(pending)<1 or not _integer(clears) or int(pending)>int(clears):return "혈맹 레이드 미수령 횟수 오류"
 	return ""
 
 func export_state() -> Dictionary:
