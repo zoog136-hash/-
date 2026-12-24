@@ -297,6 +297,8 @@ const BONUS_STAT_CAP = preload("res://scripts/loot/source_bonus_stat_cap523.gd")
 const STAT_RESET523 = preload("res://scripts/growth/stat_reset523.gd")
 const EQUIPMENT_SETS = preload("res://scripts/loot/equipment_sets523.gd")
 const SLOT_EXPANDERS = preload("res://scripts/loot/source_slot_expanders523.gd")
+const BANGLE_SLOT523 = preload("res://scripts/loot/bangle_slot523.gd")
+const EQUIP_GROUP_LIMIT523 = preload("res://scripts/loot/current523_equip_group_limit.gd")
 const EVA_AUTO_POTION = preload("res://scripts/loot/source_eva_auto_potion523.gd")
 const EQUIPMENT_BLESSING = preload("res://scripts/equipment_blessing.gd")
 const PATCH523_ENHANCE = preload("res://scripts/crafting/patch523_enhancement.gd")
@@ -536,8 +538,8 @@ var card_draw_fusion: TwilightCardDrawFusion = CARD_DRAW_FUSION.new()
 var equipped_catalog: Dictionary = {"변신": {}, "마법인형": {}, "성물": {}}
 var equipped_items: Dictionary = {
 	"weapon": {}, "offhand": {}, "helmet": {}, "tshirt": {}, "body": {}, "pants": {}, "cloak": {},
-	"belt": {}, "earring1": {}, "earring2": {}, "ring1": {}, "ring2": {}, "seal1": {}, "seal2": {},
-	"gaiters": {}, "boots": {}, "gloves": {}, "bracelet": {}, "necklace": {}, "badge": {},
+	"belt": {}, "earring1": {}, "earring2": {}, "ring1": {}, "ring2": {}, "ring3": {}, "ring4": {}, "seal1": {}, "seal2": {},
+	"gaiters": {}, "boots": {}, "gloves": {}, "bracelet": {}, "bracelet2": {}, "bracelet_bm": {}, "necklace": {}, "badge": {},
 	"crystal": {}, "catalyst": {}, "rune": {}, "domination_stone": {}, "relic_item": {}, "fishing_rod": {}
 }
 var enhancement_levels: Dictionary = {} # legacy name-level lookup; migration only
@@ -691,21 +693,27 @@ const WEAPON_BASE_ATTACK_SPEED: Dictionary = {
 const SHIELD_COMPATIBLE_WEAPONS: Array[String] = ["단검", "한손검", "지팡이", "마검"]
 const EQUIPMENT_SLOT_ORDER: Array[String] = [
 	"weapon", "offhand", "helmet", "tshirt", "body", "pants", "cloak", "shoulder", "belt",
-	"earring1", "earring2", "ring1", "ring2", "seal1", "seal2", "gaiters",
-	"boots", "gloves", "bracelet", "necklace", "badge", "crystal", "catalyst", "rune", "rune2", "domination_stone", "relic_item", "fishing_rod"
+	"earring1", "earring2", "ring1", "ring2", "ring3", "ring4", "seal1", "seal2", "gaiters",
+	"boots", "gloves", "bracelet", "bracelet2", "bracelet_bm", "necklace", "badge", "crystal", "catalyst", "rune", "rune2", "domination_stone", "relic_item", "fishing_rod"
 ]
 const ARMOR_EQUIPMENT_SLOTS: Array[String] = [
 	"offhand", "helmet", "tshirt", "body", "pants", "cloak", "shoulder", "gaiters", "boots", "gloves"
 ]
 const ACCESSORY_EQUIPMENT_SLOTS: Array[String] = [
-	"belt", "earring1", "earring2", "ring1", "ring2", "seal1", "seal2",
-	"bracelet", "necklace", "badge", "crystal", "catalyst", "rune", "rune2"
+	"belt", "earring1", "earring2", "ring1", "ring2", "ring3", "ring4", "seal1", "seal2",
+	"bracelet", "bracelet2", "bracelet_bm", "necklace", "badge", "crystal", "catalyst", "rune", "rune2"
 ]
+## Slots of one kind (original EquipSlotConfig.MaxEquipCount: Ear 2, Finger 4,
+## Badge 2, Bangle_normal 2). The paid bangle has its own slot (bangle_slot523).
+const MULTI_EQUIPMENT_SLOTS: Dictionary = {
+	"earring":["earring1","earring2"], "ring":["ring1","ring2","ring3","ring4"],
+	"seal":["seal1","seal2"], "bracelet":["bracelet","bracelet2"]
+}
 const EQUIPMENT_SLOT_LABELS: Dictionary = {
 	"weapon":"무기", "offhand":"보조무기", "helmet":"투구", "tshirt":"티셔츠", "body":"갑옷",
 	"pants":"하의", "cloak":"망토", "shoulder":"견갑", "belt":"벨트", "earring1":"귀걸이1", "earring2":"귀걸이2",
-	"ring1":"반지1", "ring2":"반지2", "seal1":"인장1", "seal2":"인장2", "gaiters":"각반",
-	"boots":"신발", "gloves":"장갑", "bracelet":"팔찌", "necklace":"목걸이", "badge":"휘장",
+	"ring1":"반지1", "ring2":"반지2", "ring3":"반지3", "ring4":"반지4", "seal1":"인장1", "seal2":"인장2", "gaiters":"각반",
+	"boots":"신발", "gloves":"장갑", "bracelet":"팔찌", "bracelet2":"팔찌2", "bracelet_bm":"유료 팔찌", "necklace":"목걸이", "badge":"휘장",
 	"crystal":"수정", "catalyst":"카탈리스트", "rune":"룬", "rune2":"룬 II", "domination_stone":"지배석", "relic_item":"유물", "fishing_rod":"낚싯대"
 }
 
@@ -14555,10 +14563,16 @@ func switch_equipment_set(index: int) -> Dictionary:
 	if index < 0 or index >= EQUIPMENT_SETS.COUNT: return {"ok":false,"code":"equipment_set_index"}
 	var active: int = equipment_set_active()
 	if index == active: return {"ok":true,"active":index,"changed":false}
+	_move_worn_paid_bangle()
 	var current: Dictionary = EQUIPMENT_SETS.capture(equipped_items)
 	var sets: Array = equipment_sets.sets
 	sets[active] = {"slots":current.duplicate()}
 	var target: Dictionary = (sets[index] as Dictionary).get("slots",{}) if not (sets[index] as Dictionary).is_empty() else current.duplicate()
+	# A SET stored before the paid bangle had its own slot names it "bracelet".
+	var stored: String = str(target.get("bracelet",""))
+	if not stored.is_empty() and not target.has("bracelet_bm") and BANGLE_SLOT523.paid(item_instances.get(stored,{}).get("record",{})) and BANGLE_SLOT523.open(self):
+		target.erase("bracelet")
+		target["bracelet_bm"] = stored
 	sets[index] = {"slots":target.duplicate()}
 	var steps: Dictionary = EQUIPMENT_SETS.plan(current,target)
 	for pair: Array in steps.remove:
@@ -14586,14 +14600,23 @@ func _equip_reference_in_slot(reference: String, target: String) -> void:
 	if str(physical.get("name","")) != parts[0] or int(inventory.get(parts[0],0)) < 1: return
 	var record: Dictionary = physical.get("record",_find_catalog_item_record(parts[0]))
 	if RETIRED_ITEMS.record(record):hud.show_message(RETIRED_ITEMS.REASON);return
-	if quest_item_provider.equipment_owner.activate(self,parts[1],target):return
+	if _wear_quest_equipment(parts[1],target):return
 	_equip_or_acquire_item(record,false,parts[1],target)
 	_request_deferred_save("equip_reference_in_slot")
+
+## The reward owner takes the slot from _equipment_slot_for_record and lets only
+## the first two rings be named; the slot asked for is answered there meanwhile.
+var _quest_wear_slot: String = ""
+func _wear_quest_equipment(id: String, target: String) -> bool:
+	_quest_wear_slot = target
+	var handled: bool = quest_item_provider.equipment_owner.activate(self, id, target)
+	_quest_wear_slot = ""
+	return handled
 
 func _equip_or_acquire_item(record: Dictionary, add_to_inventory: bool = true, requested_id: String = "", requested_slot: String = "") -> void:
 	if RETIRED_ITEMS.record(record) or (not requested_id.is_empty() and RETIRED_ITEMS.record(item_instances.get(requested_id,{}).get("record",{}))):hud.show_message(RETIRED_ITEMS.REASON);return
 	if not add_to_inventory and requested_id.is_empty() and quest_item_provider.equipment_owner.requires_selected(self,str(record.get("name",""))):hud.show_message("실제 장비 개체를 선택하세요");return
-	if not add_to_inventory and quest_item_provider.equipment_owner.activate(self,requested_id,requested_slot):return
+	if not add_to_inventory and _wear_quest_equipment(requested_id,requested_slot):return
 	if bool(record.get("source_pending_use",false)):
 		hud.show_message("원본 보상 보관 중 · 장착 기능 연결 대기")
 		return
@@ -14648,11 +14671,13 @@ func _equip_or_acquire_item(record: Dictionary, add_to_inventory: bool = true, r
 		hud.refresh_inventory(inventory)
 		_update_hud()
 		return
+	if _equipment_slot_base(record) == "bracelet": _move_worn_paid_bangle()
 	var equip_slot: String = _equipment_slot_for_record(record)
+	if equip_slot == "bracelet_bm" and requested_slot in MULTI_EQUIPMENT_SLOTS.bracelet: requested_slot = "bracelet_bm"
 	if not requested_slot.is_empty():
 		var compatible: bool = equip_slot == requested_slot
-		for pair: Array in [["ring1","ring2"],["earring1","earring2"],["seal1","seal2"]]:
-			if equip_slot in pair and requested_slot in pair: compatible = true
+		for family: Array in MULTI_EQUIPMENT_SLOTS.values():
+			if equip_slot in family and requested_slot in family: compatible = true
 		if equip_slot in ["rune", "rune2"] and requested_slot == "rune":
 			compatible = true
 		if equip_slot in ["rune", "rune2"] and requested_slot == "rune2":
@@ -14669,7 +14694,7 @@ func _equip_or_acquire_item(record: Dictionary, add_to_inventory: bool = true, r
 			hud.refresh_inventory(inventory)
 			_update_hud()
 			return
-	var group_limit: String = preload("res://scripts/loot/current523_equip_group_limit.gd").reason(record, equip_slot, equipped_items)
+	var group_limit: String = EQUIP_GROUP_LIMIT523.reason(record, equip_slot, equipped_items)
 	if not group_limit.is_empty():
 		hud.show_message(group_limit)
 		hud.append_log("착용 제한 · %s · 아이템은 인벤토리에 보관" % group_limit)
@@ -15168,12 +15193,8 @@ func _equipment_slot_base(record: Dictionary) -> String:
 
 func _choose_multi_equipment_slot(base_slot: String, container: Dictionary = {}) -> String:
 	var source: Dictionary = equipped_items if container.is_empty() else container
-	var options: Array[String] = []
-	match base_slot:
-		"earring": options = ["earring1", "earring2"]
-		"ring": options = ["ring1", "ring2"]
-		"seal": options = ["seal1", "seal2"]
-		_: return base_slot
+	if not MULTI_EQUIPMENT_SLOTS.has(base_slot): return base_slot
+	var options: Array = MULTI_EQUIPMENT_SLOTS[base_slot]
 	for slot_name: String in options:
 		var value: Variant = source.get(slot_name, {})
 		if not (value is Dictionary) or (value as Dictionary).is_empty():
@@ -15185,7 +15206,26 @@ func _equipment_slot_for_record(record: Dictionary) -> String:
 	if base == "rune" and rune_slot2_unlocked and SLOT_EXPANDERS.exact_rune(record) \
 			and not equipped_items.get("rune", {}).is_empty() and equipped_items.get("rune2", {}).is_empty():
 		return "rune2"
-	return _choose_multi_equipment_slot(base)
+	if base == "bracelet" and BANGLE_SLOT523.paid(record) and BANGLE_SLOT523.open(self): return "bracelet_bm"
+	var slot: String = _choose_multi_equipment_slot(base)
+	if base not in ["ring", "bracelet"]: return slot
+	# The reward owner has no limit check of its own: "" makes it refuse the slot.
+	if _quest_wear_slot in MULTI_EQUIPMENT_SLOTS[base]:
+		return _quest_wear_slot if EQUIP_GROUP_LIMIT523.reason(record, _quest_wear_slot, equipped_items).is_empty() else ""
+	# An empty slot the source limits refuse (two rings of the same group, one
+	# bangle per group): the new item replaces the worn one it conflicts with.
+	for candidate: String in [slot] + MULTI_EQUIPMENT_SLOTS[base]:
+		if EQUIP_GROUP_LIMIT523.reason(record, candidate, equipped_items).is_empty(): return candidate
+	return slot
+
+## A save of before the paid bangle had its own slot wears it as the bracelet.
+## It opens like that and moves when a bangle or a SET is put on.
+func _move_worn_paid_bangle() -> void:
+	var worn: Variant = equipped_items.get("bracelet", {})
+	if not BANGLE_SLOT523.paid(worn) or not equipped_items.get("bracelet_bm", {}).is_empty() or not BANGLE_SLOT523.open(self): return
+	equipped_items["bracelet_bm"] = worn
+	equipped_items["bracelet"] = {}
+	_invalidate_equipment_static()
 
 func _empty_equipment_slots() -> Dictionary:
 	var result: Dictionary = {}
@@ -15206,7 +15246,7 @@ func _place_migrated_equipment(container: Dictionary, record: Dictionary, prefer
 	var current: Variant = container.get(target_slot, {})
 	if current is Dictionary and not (current as Dictionary).is_empty():
 		var base_slot: String = _equipment_slot_base(record)
-		if base_slot in ["earring", "ring", "seal"]:
+		if MULTI_EQUIPMENT_SLOTS.has(base_slot):
 			target_slot = _choose_multi_equipment_slot(base_slot, container)
 	container[target_slot] = record.duplicate(true)
 
