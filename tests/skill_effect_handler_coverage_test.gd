@@ -16,7 +16,7 @@ const RULES := preload("res://scripts/skill_rules.gd")
 const PROFILES := preload("res://scripts/skills/reference_profiles523.gd")
 const ALLOWLIST: Dictionary = {}
 const PASSIVE_MODES: Array[String] = ["stats", "proc", "mark", "stack_attack", "stack_defense", "upgrade", "amplify", "recovery", "local_passive"]
-const LOCAL_ACTIVE_MODES: Array[String] = ["local_buff", "local_heal", "local_toggle"]
+const LOCAL_ACTIVE_MODES: Array[String] = ["local_buff", "local_heal"]
 
 var checks: int = 0
 var failures: Array[String] = []

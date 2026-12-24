@@ -295,7 +295,7 @@ static func learning_rows(record: Dictionary,catalog: Object) -> Array:
 static func proc_rows(record: Dictionary,skill: Dictionary,service: Variant,body: String) -> Array:
 	var id: String=str(record.get("id",""))
 	if not service is Object or not service.catalog.owned(record):return []
-	var toggle: bool=str(skill.get("mode","")) in ["toggle_proc","local_toggle"] or service.progression.is_toggle(skill)
+	var toggle: bool=str(skill.get("mode",""))=="toggle_proc" or service.progression.is_toggle(skill)
 	if not toggle and not service.original_procs.data().has(id):return []
 	var rows: Array=[]
 	if toggle:rows.append(["상태","ON" if service.original_procs.is_on(id) else "OFF"])
