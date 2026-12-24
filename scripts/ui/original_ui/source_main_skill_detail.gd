@@ -310,7 +310,8 @@ static func proc_rows(record: Dictionary,skill: Dictionary,service: Variant,body
 ## DescData_Korean), with its line breaks; "" when the tables or the text are
 ## missing.
 static func original_text(skill: Dictionary) -> String:
-	var id: int=int((skill.get("source523",{}) as Dictionary).get("spell_id",0))
+	# A skill built from its own rows (m523:spell:<ID>) carries the row's ID.
+	var id: int=int((skill.get("source523",{}) as Dictionary).get("spell_id",skill.get("source_spell_class_id",0)))
 	if id<=0:return ""
 	var text_id: Variant=Rows.row("SpellClass",id).get("EffectDescID")
 	if not (text_id is int or text_id is float) or int(text_id)<=1:return ""
