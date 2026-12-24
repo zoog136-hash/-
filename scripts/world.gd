@@ -1963,11 +1963,12 @@ func _deal_held_player_hit(target: TwilightMonster, normal_damage: int, critical
 	var prior_hp: int=hp;var prior_mp: int=mp
 	# Source flat elemental amounts use separate channels; legacy element_bonus is percent.
 	var source_records: Array[Dictionary] = _all_equipped_records()
+	var element_weapon: Dictionary = original_skills.elemental_weapon_for_hit(ordinary_attack) if original_skills != null else {}
 	var source_resistance: Dictionary = {}
 	for element_channel: String in EQUIPMENT523_COMBAT.CHANNELS:
 		source_resistance[element_channel] = target.elemental_resistance_percent(element_channel)
 	var elemental_criticals: Array = []
-	var equipment523_extra: int = EQUIPMENT523_COMBAT.elemental_extra(source_records+[_elemental_weapon()] if not _elemental_weapon().is_empty() else source_records,source_resistance,rng,float(equipment523.policy.get("elemental_critical_multiplier",2.0)),float(target.get_meta("equipment523_element_critical_resistance",0.0)),_equipment_runtime_typed_sum("equipment523_element_crit_pct")+float(_elemental_weapon().get("element_crit_pct",0.0)),elemental_criticals)
+	var equipment523_extra: int = EQUIPMENT523_COMBAT.elemental_extra(source_records+[element_weapon] if not element_weapon.is_empty() else source_records,source_resistance,rng,float(equipment523.policy.get("elemental_critical_multiplier",2.0)),float(target.get_meta("equipment523_element_critical_resistance",0.0)),_equipment_runtime_typed_sum("equipment523_element_crit_pct")+float(_elemental_weapon().get("element_crit_pct",0.0)),elemental_criticals)
 	equipment523_extra += EQUIPMENT523_COMBAT.death_extra(source_records,float(equipment523.policy.get("death_damage_per_point",0.0)))
 	patch523_npc_spells.extensions.begin_incoming(target,int(final.damage)+equipment523_extra+stolen,kind,by_spell)
 	target.set_meta("title523_direct_life",target.life_id)
@@ -3954,6 +3955,7 @@ func _resolve_held_normal_attack(target: TwilightMonster, attack_kind: String, a
 	var critical_chance: float = roll.chance
 	hit_stage = FRAME_HITCH.detail_next("hit.roll", hit_stage)
 	_deal_successful_player_hit(target,damage,critical,attack_kind,true,false,{"critical_weapon_type":source_weapon_type} if critical and source_weapon_type > 0 else {},true)
+	if original_skills != null: original_skills.local_runtime.elemental_swing(target, attack_kind)
 	hit_stage = FRAME_HITCH.detail_next("hit.deal", hit_stage)
 	preload("res://scripts/loot/patch523_weapon_bleed.gd").on_normal_hit(self,target)
 	_try_trigger_passives("on_hit", target,attack_kind,true,false,critical)
@@ -6917,8 +6919,9 @@ func _active_item_buff_total(key: String, item_buff_override: Variant = null) ->
 	var total: int = _timed_item_buff_total(key, selected)
 	# The local clan's level buff (ClanReward -> BuffClass) is held while the
 	# clan exists, like an always-on buff, and is not part of the timed set.
+	# 성주의 위엄 is held while the player holds 켄트 성 (kent_war.gd).
 	# Escaros artifact buff (BuffClass bonuses, user decision 2026-11-13: 15 minutes).
-	return total + clan523.buff_value(key) + content523.buff_value(key) + item_possession523.buff_value(key) + item_appellation523.buff_value(key) + equipment_buff523.buff_value(key) + dungeon_extras523.buff_value(key) + ENCHANT_AURA523.buff_value(self, key)
+	return total + clan523.buff_value(key) + content523.buff_value(key) + item_possession523.buff_value(key) + item_appellation523.buff_value(key) + equipment_buff523.buff_value(key) + dungeon_extras523.buff_value(key) + ENCHANT_AURA523.buff_value(self, key) + ai_users.war.lord_value(key)
 
 ## _active_item_buff_total for a percent that may hold a fraction of a point
 ## (original 엘븐 와퍼 MoveSpeedBonus 125000 = 12.5 %); the other sources
@@ -16028,6 +16031,7 @@ func _player_critical_damage(raw_damage: int, attack_type: String) -> int:
 			final_damage += int(monsterbook523_runtime.extra_stats().get("magic_critical_damage",0))
 		_:
 			option_key = "melee_critical_damage"
+	if original_skills != null: final_damage += int(original_skills.stat("meleeCritDamage")) if option_key == "melee_critical_damage" else 0
 	return maxi(1, final_damage + int(round(_equipped_numeric_sum(option_key))))
 
 func _effective_ac() -> int:

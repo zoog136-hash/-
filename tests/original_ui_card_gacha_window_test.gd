@@ -33,6 +33,105 @@ class EffectWindow extends WINDOW:
 		settled_cards.append(card.name)
 		return {"lit":true}
 
+## 자동 사용 without a scene: _retry deals the next pack's cards.
+class AutoWindow extends WINDOW:
+	var packs: Array = []
+	var waits: Array[float] = []
+	func is_open() -> bool:
+		return not results.is_empty()
+	func _remaining() -> int:
+		return packs.size()
+	func _locked() -> bool:
+		return false
+	func _show_pack_controls() -> void:
+		pass
+	func _stage() -> Dictionary:
+		return {"ok":true}
+	func open_card(index: int) -> Dictionary:
+		_size_opened()
+		opened[index] = true
+		return {"ok":true,"opened":true}
+	func _retry(_guard: int) -> Dictionary:
+		if packs.is_empty():return {"ok":false}
+		results = packs.pop_front()
+		opened.clear()
+		_size_opened()
+		page = 0
+		return {"ok":true}
+	func _auto_later(seconds: float) -> void:
+		_auto_step += 1
+		waits.append(seconds)
+
+class AutoHud extends Node:
+	var _replacing_gacha: bool = false
+	var card_reveal_stage: Node = null
+	var original_main_ui_controller: Node = null
+	func original_gacha_reveal_open() -> bool:
+		return card_reveal_stage != null
+
+## The next pack's window that cannot mount.
+class RefusedWindow extends WINDOW:
+	func _pack_id(_reference: String) -> int:
+		return 1
+	func open_window(_parent_node: Node) -> Dictionary:
+		return {"ok":false,"handled":false}
+
+func _check_auto_use() -> void:
+	var window := AutoWindow.new()
+	var hud := AutoHud.new()
+	window._hud = weakref(hud)
+	window._retry_key = "팩"
+	window.results = cards(2, "희귀")
+	window.open_all()
+	var shown: Dictionary = window._pack_controls()
+	check(shown[WINDOW.RETRY_BUTTON] and shown[WINDOW.OPTION] and not shown[WINDOW.AUTO_BUTTON] and not shown[WINDOW.AUTO_STOP_BUTTON], "a settled pack offers 재사용 and the options")
+	window._toggle_auto("Nd_Auto")
+	shown = window._pack_controls()
+	check(shown[WINDOW.AUTO_BUTTON] and not shown[WINDOW.RETRY_BUTTON] and shown[WINDOW.OPTION + "/Nd_Auto/Btn_On"], "the checked option turns the button into 자동 사용")
+	window.packs = [cards(12, "일반"), cards(1, "영웅"), cards(1, "일반")]
+	check(window._auto_start().ok and window.auto_running and window.packs.size() == 2, "자동 사용 uses the next pack")
+	check(window._pack_controls()[WINDOW.AUTO_STOP_BUTTON], "자동 사용 중지 stands while it runs")
+	var steps: int = 0
+	while window.auto_running and steps < 40:
+		window._auto_next(window._auto_step)
+		steps += 1
+	check(not window.auto_running and window.packs.is_empty() and window.page_open(), "every page is opened and the packs run out: %d steps" % steps)
+	check(window.auto_use, "the option itself stays checked")
+	window._toggle_auto("Nd_Auto_Option")
+	window.packs = [cards(1, "일반"), cards(1, "영웅"), cards(1, "일반")]
+	window._auto_start()
+	steps = 0
+	while window.auto_running and steps < 40:
+		window._auto_next(window._auto_step)
+		steps += 1
+	check(window.packs.size() == 1 and window.has_hero(), "a card of 영웅 이상 stops it when that option is checked")
+	window.packs = [cards(1, "일반"), cards(1, "일반")]
+	window._auto_start()
+	window._next()
+	check(window.page_open() and window._next().get("auto", false) and window.is_open() and window.auto_running, "the full-screen tap opens the cards but does not end the run")
+	var stale: int = window._auto_step
+	window._auto_stop()
+	window._auto_next(stale)
+	check(not window.auto_running and window.packs.size() == 1, "after 자동 사용 중지 no waiting step uses another pack")
+	window._auto_start()
+	hud._replacing_gacha = true
+	window.close()
+	check(window.auto_running and window.auto_use and window.stop_at_hero, "the next pack's result keeps the run")
+	hud._replacing_gacha = false
+	window.close()
+	check(not window.auto_running and not window.auto_use and not window.stop_at_hero, "closing the window clears both options")
+	var refused := RefusedWindow.new()
+	refused._hud = weakref(hud)
+	hud.card_reveal_stage = Node.new()
+	hud.add_child(hud.card_reveal_stage)
+	hud.card_reveal_stage.set_meta("original_bag_slot","팩")
+	refused.auto_use = true
+	refused.stop_at_hero = true
+	refused.auto_running = true
+	refused.open(null, cards(1), "변신")
+	check(refused._retry_key == "팩" and not refused.auto_running and not refused.auto_use and not refused.stop_at_hero, "a result that cannot open leaves no run for a later pack")
+	hud.free()
+
 func _check_effect_dispatch() -> void:
 	var window := EffectWindow.new()
 	window.results = cards(2)
@@ -82,6 +181,7 @@ static func cards(count: int, grade: String="영웅") -> Array:
 
 func _run() -> void:
 	_check_effect_dispatch()
+	_check_auto_use()
 	var window=WINDOW.new()
 	window.results=cards(1)
 	check(window._card_set()[0]=="Nd_CardSet_One","one card: Nd_CardSet_One")
