@@ -2080,7 +2080,7 @@ func _apply_reference_heal(record: Dictionary, spell_id: int) -> void:
 	record["heal_percent"] = 0.0
 	record["shape"] = "self"
 	record["targets"] = 1
-	record["runtime_desc"] = ("자신의 HP를 %d~%d 회복합니다. %s" % [base + number, base + number * sides, str(record.get("heal_note", ""))]).strip_edges()
+	record["runtime_desc"] = "자신의 HP를 %d~%d 회복합니다." % [base + number, base + number * sides]
 	record["desc"] = record.runtime_desc
 	record.source523.applied.append("heal_dice")
 

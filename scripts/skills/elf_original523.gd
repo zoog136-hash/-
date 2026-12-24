@@ -42,7 +42,7 @@ static func install(catalog) -> void:
 		if entry.has("summary"):
 			record["desc"] = str(entry.summary)
 			record["runtime_desc"] = record.desc
-		if entry.has("note"): # after the amount; _apply_reference_heal writes that anew from the rows
+		if entry.has("note"): # after the amount; skill_catalog adds it again when the rows write that anew
 			record["heal_note"] = str(entry.note)
 			for field: String in ["desc", "runtime_desc"]: record[field] = (str(record.get(field, "")) + " " + str(entry.note)).strip_edges()
 		if record.has("design_provenance"):
