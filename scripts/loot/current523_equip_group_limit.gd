@@ -9,7 +9,7 @@ extends RefCounted
 ## corrected once on load (enforce_loaded, user decision 2026-11-13).
 const SOURCE = preload("res://scripts/resources/current523_definition_rows.gd")
 const FIELDS = preload("res://scripts/loot/current523_native_fields.gd")
-const FAMILIES: Dictionary = {"earring":["earring1","earring2"],"ring":["ring1","ring2"],"seal":["seal1","seal2"],"rune":["rune","rune2"]}
+const FAMILIES: Dictionary = {"earring":["earring1","earring2"],"ring":["ring1","ring2","ring3","ring4"],"seal":["seal1","seal2"],"bracelet":["bracelet","bracelet2"],"rune":["rune","rune2"]}
 
 static func _whole(value: Variant) -> int:
 	return int(value) if typeof(value) in [TYPE_INT,TYPE_FLOAT] and is_finite(float(value)) and float(value)==floorf(float(value)) else -1

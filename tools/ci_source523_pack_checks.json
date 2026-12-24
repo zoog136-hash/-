@@ -24,6 +24,9 @@
   "ai_user_critical_effect_main_test": {
    "reason": "AI 유저 치명타가 몬스터와 같은 원본 치명타 그림을 그리는지 실제 Main에서 확인"
   },
+  "rules523_consum_main_test": {
+   "reason": "아무 일도 하지 않던 소모품·주문서·상점 물품(신탁서, 심안·영안, 골렘 연구소 스톤, 각성의 가루, 선각자의 지침서, 영웅 변신 주문서, 탐지 주문서, 해독제 등)을 원본 팩의 실제 Main에서 가방으로 사용해 원본 수치·소모·저장을 확인"
+  },
   "rules523_procs_main_test": {
    "reason": "지배석 권능 15종과 실행처가 없던 장비·신화 무기 발동 옵션이 원본 확률·위력·효과로 실제 Main에서 발동하는지 확인"
   },
@@ -591,6 +594,9 @@
   "order_equipment_main_test": {
    "args": ["--test-order-grades"],
    "reason": "Require the installed 523 grade and original menu transaction after testing the policy on synthetic rows."
+  },
+  "rules523_slots_main_test": {
+    "reason": "반지 4칸·팔찌 2칸·유료 팔찌 칸과 원본 착용 제한, 기존 저장 유지를 실제 Main에서 확인"
   },
   "settings_quickpage_main_test": {
    "reason": "퀵슬롯 아래 쪽 번호 1~5와 설정 정보 탭을 원본 화면에서 터치해 확인하므로 원본 정의와 화면 팩이 필요하다."
