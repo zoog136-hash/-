@@ -79,7 +79,7 @@ func _run() -> void:
 	check(PRODUCTION.SOURCE_TABS.values() == ["Btn_Main","Btn_Event","Btn_LimitedAccount","Btn_LimitedServer"] and PRODUCTION.LOOKUP_TABS.values()==["Btn_Bookmark","Btn_Search"], "메인 / 이벤트 / 한정 / 서버한정 and both original lookup tabs have their authored routes")
 	check(not (CHANGE as GDScript).get_script_constant_map().has("TRANSCEND"), "성급 강화 has no way in from the 변신 window")
 	var change: String = FileAccess.get_file_as_string("res://scripts/ui/original_ui/source_main_change_window.gd")
-	check(change.contains("hud.call(\"open_halphas_star_enchant\",target,focus)") and change.contains("const TRANSCEND=14884"), "성급 강화 opens the existing star-enchant window")
+	check(not change.contains("open_halphas_star_enchant") and not change.contains("14884"), "성급 강화 stays hidden (user decision 2026-12-24)")
 	host.queue_free()
 	print("CRAFT_TABS523_RESULT ", JSON.stringify({"checks":checks,"failures":failures}))
 	quit(1 if not failures.is_empty() else 0)
