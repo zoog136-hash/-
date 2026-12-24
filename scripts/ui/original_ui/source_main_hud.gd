@@ -1085,7 +1085,10 @@ var _message_band_text: String=""
 
 func _back_system_message(text: String) -> void:
 	if text.is_empty() or not any_window_open():
-		if is_instance_valid(_message_band):_message_band.hide()
+		if is_instance_valid(_message_band):
+			_message_band.hide()
+			_message_band.queue_free()
+		_message_band=null
 		return
 	if not is_instance_valid(_message_band):
 		if not _pack.manifest.get("scenes",{}).has(LOOT_NOTICE):return

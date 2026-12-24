@@ -863,7 +863,7 @@ func draw_offer(world: Node, ctl: Object, window: Object) -> void:
 	var band: Variant = ctl.get("_message_band")
 	check(band is Node2D and (band as Node2D).visible and (band as Node2D).get_index() < (scene as Node2D).get_index(), "over the open window it stands on the client's notice band")
 	ctl._back_system_message("")
-	check(band is Node2D and not (band as Node2D).visible, "no message, no band")
+	check(ctl.get("_message_band") == null and not (band as Node2D).visible, "no message, no band")
 	world.inventory["다이아"] = 100000
 	var cards_before: Dictionary = world.card_draw_fusion.export_state()
 	await tap(button_point(routable_button(built[at_card])))
