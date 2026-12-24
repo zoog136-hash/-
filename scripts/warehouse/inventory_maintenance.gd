@@ -183,6 +183,7 @@ func _pause(message: String) -> void:
 	if world.get("hud") != null: world.hud.show_message(message)
 
 func tick() -> void:
+	owner.ask_in_town()
 	_time_tick()
 	_schedule_tick()
 	var local: Dictionary = owner.state.get("maintenance",{})

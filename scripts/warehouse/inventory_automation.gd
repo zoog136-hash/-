@@ -16,6 +16,15 @@ var maintenance = MAINTENANCE.new()
 var world: Node
 var state: Dictionary = {"version":1,"deposit":[],"sell":[]}
 var busy: bool = false
+## Saved with the rules once the player has agreed that they also sell stacks
+## with a receipt and dropped 523 gear (auto_sale_question.gd). Rules saved by
+## an earlier version have no such field: they keep selling what they sold.
+const CONFIRMED: String = "sell_confirmed"
+const UNCONFIRMED: String = "자동 판매 확인 전이라 판매하지 않습니다"
+## The question was already shown in town for this character.
+static var _asked: Dictionary = {}
+var _next_ask_ms: int = 0
+var _character: String = ""
 
 func _init() -> void:
 	equipment_categories.configure(self)
@@ -46,6 +55,7 @@ static func valid(raw: Variant) -> bool:
 	if not raw is Dictionary: return false
 	if raw.get("version", 1) != 1: return false
 	if raw.has("source_only") and not raw.source_only is bool: return false
+	if raw.has(CONFIRMED) and not raw[CONFIRMED] is bool: return false
 	var prices: Variant = raw.get("native_prices",{})
 	if not prices is Dictionary or prices.size() > 256: return false
 	for id: Variant in prices:
@@ -75,6 +85,7 @@ func restore(raw: Variant) -> void:
 	for mode: String in ["deposit", "sell"]:
 		if not state.has(mode): state[mode] = []
 		for rule: Dictionary in state[mode]: rule["keep"] = int(rule.get("keep",0))
+	_character = ""
 	maintenance.on_restore()
 
 static func _canonical(value: Variant) -> Variant:
@@ -152,6 +163,7 @@ func set_target(mode: String, name: String, id: String, selected: bool, keep: in
 
 func save_settings(next: Dictionary, preserve_maintenance: bool = false) -> Dictionary:
 	if busy or not valid(next): return {"ok":false,"reason":"자동 처리 설정이 유효하지 않습니다"}
+	_first_rules(next)
 	sync_category_targets(next)
 	if not preserve_maintenance and next.has("maintenance"):
 		next.maintenance["armed"] = false
@@ -164,6 +176,43 @@ func save_settings(next: Dictionary, preserve_maintenance: bool = false) -> Dict
 	state = next
 	if not preserve_maintenance: maintenance.reset_session()
 	return {"ok":true}
+
+## A sale list without rules needs no question, and the first rules the player
+## then sets are the consent. A rule beside unconfirmed older ones is not.
+func sale_confirmed(configuration: Dictionary = {}) -> bool:
+	return bool((state if configuration.is_empty() else configuration).get(CONFIRMED,false)) or state.get("sell",[]).is_empty()
+
+func _first_rules(next: Dictionary) -> void:
+	if state.get("sell",[]).is_empty() and not next.get("sell",[]).is_empty(): next[CONFIRMED] = true
+
+## What the question shows: each sale rule, what the bag holds of it and what
+## the real sale would take now.
+func sale_question() -> Dictionary:
+	if sale_confirmed(): return {"ok":false}
+	var agreed: Dictionary = state.duplicate(true)
+	agreed[CONFIRMED] = true
+	var plan: Dictionary = preview("sell",{},agreed)
+	if not plan.get("ok",false): return plan
+	var rows: Array = []
+	for rule: Dictionary in state.sell:
+		var id: String = str(rule.get("id",""))
+		var row: Dictionary = {"name":rule.name,"id":id,"held":int(world.inventory.get(rule.name,0)) if id == "" else int(world.item_instances.has(id)),"quantity":0,"payment":0}
+		for entry: Dictionary in plan.cart: if entry.name == rule.name and entry.id == id: row.merge({"quantity":entry.quantity,"payment":entry.payment},true)
+		rows.append(row)
+	return {"ok":true,"rows":rows,"payment":int(plan.payment),"rules":state.sell.duplicate(true)}
+
+## The player agreed to `rules`, the list the question showed.
+func confirm_sale(rules: Array) -> Dictionary:
+	if state.sell.is_empty() or state.sell.any(func(rule: Dictionary) -> bool: return not rule in rules): return {"ok":false,"reason":"자동 판매 목록이 바뀌었습니다. 다시 확인해 주세요"}
+	var next: Dictionary = state.duplicate(true)
+	next[CONFIRMED] = true
+	return save_settings(next,true)
+
+func ask_in_town() -> void:
+	if sale_confirmed() or Time.get_ticks_msec() < _next_ask_ms or not world.has_method("save_path"): return
+	_next_ask_ms = Time.get_ticks_msec()+1000
+	if _character.is_empty(): _character = world.save_path() # Waits for a running save: once.
+	if not _asked.has(_character) and load("res://scripts/ui/auto_sale_question.gd").ask_in_town(world): _asked[_character] = true
 
 func clear(mode: String) -> Dictionary:
 	if busy or mode not in ["deposit", "sell"]: return {"ok":false}
@@ -187,12 +236,13 @@ func set_native_price(_id: String, _price: int) -> Dictionary:
 ## free receipted stacks, smallest first. Each kind has its own owner: the
 ## count alone for `legacy`, the stack's receipt and use ledger for the rest
 ## (current523_native_stack). Locked and ranked stacks stay.
-func _owned_units(name: String, inventory: Dictionary, physical: Dictionary, deposit: bool) -> Dictionary:
+func _owned_units(name: String, inventory: Dictionary, physical: Dictionary, deposit: bool, receipts: bool = true) -> Dictionary:
 	var ids: Array = physical.keys().filter(func(id: Variant) -> bool: return physical[id] is Dictionary and physical[id].get("name") == name and physical[id].has(STACK.RECEIPT))
 	if ids.is_empty(): return {"legacy":int(inventory.get(name,0)),"stacks":[],"count":int(inventory.get(name,0))}
 	var stacks: Array = []
 	var count: int = STACK.warehouse_legacy_quantity(world,name,inventory.get(name,0),physical,ids,deposit)
 	var result: Dictionary = {"legacy":count,"stacks":stacks}
+	if not receipts: return result.merged({"count":count})
 	for id: String in ids:
 		var entry: Dictionary = physical[id]
 		if entry.has(STACK.TOKEN_RANK) or world._item_locked(name,id) or world._is_instance_equipped(id) or STACK.ammo_worn(world,name): continue
@@ -337,6 +387,7 @@ func preview(mode: String, base: Dictionary = {}, configuration: Dictionary = {}
 	var remaining: Array = []
 	var debits: Array = []
 	var parts: Array = splits.duplicate()
+	var confirmed: bool = mode != "sell" or sale_confirmed(working)
 	for rule: Dictionary in working.get(mode, []):
 		var name: String = rule.name
 		var id: String = rule.get("id", "")
@@ -363,13 +414,18 @@ func preview(mode: String, base: Dictionary = {}, configuration: Dictionary = {}
 			if not refusal.is_empty():
 				skipped.append(name + " · " + refusal)
 				continue
+			if not confirmed and id != "" and not world.loot_catalog.get("by_name",{}).has(name) and not HELD_TRADE.is_gear(world,name,id):
+				skipped.append(name + " · " + UNCONFIRMED)
+				continue
 		var units: Dictionary = {}
 		if id == "":
 			if splits.any(func(part: Dictionary) -> bool: return part.name == name):
 				skipped.append(name + " · 일부를 창고에 맡기는 중 · 남은 수량은 다음에 판매")
 				continue
-			units = _owned_units(name,inventory,physical,mode == "deposit")
+			units = _owned_units(name,inventory,physical,mode == "deposit",confirmed)
+			if not confirmed and count > int(units.count): skipped.append(name + " · " + UNCONFIRMED)
 			count = mini(count,int(units.count))
+			if count < 1 and not confirmed: continue
 			if count < 1:
 				skipped.append(name + (" · 판매할 수 있는 묶음이 없습니다" if mode == "sell" else " · 맡길 수 있는 묶음이 없습니다"))
 				continue
@@ -396,7 +452,9 @@ func preview(mode: String, base: Dictionary = {}, configuration: Dictionary = {}
 		if id != "": remaining.pop_back()
 	var next: Dictionary = base.get(KEY,working).duplicate(true)
 	next[mode] = remaining
-	if mode == "sell": sync_category_targets(next)
+	if mode == "sell":
+		sync_category_targets(next)
+		_first_rules(next)
 	var override: Dictionary = {"inventory":inventory,"item_instances":physical,"warehouse":storage.snapshot(),"gold":wallet,KEY:next}
 	if base.has("quest_state"): override["quest_state"] = base.quest_state
 	if not debits.is_empty():

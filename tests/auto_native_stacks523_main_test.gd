@@ -8,6 +8,8 @@ const NEARBY := preload("res://tests/hud_pickup_nearby_test.gd")
 const DROPS := preload("res://scripts/loot/patch523_monster_drops.gd")
 const SHARD := 111573 # [재료] 영혼석 파편 (각인): BuyList, storable
 const STONE := 323353
+const QUESTION := preload("res://scripts/ui/auto_sale_question.gd")
+const BACK := preload("res://scripts/ui/back_key.gd")
 const HIDE := 366 # 가죽
 const BOX := 146004 # 아인하사드의 성장 물약 상자: 전투 강화의 주문서 #859 ×6
 const ORIGIN := {"kind":"auto_native_stacks_test", "initial_level_origin":"twilight_debug_default_zero"}
@@ -18,7 +20,7 @@ var boots: String = ""
 var unit: int = 0
 
 func run() -> void:
-	root.size = Vector2i(1280, 720)
+	root.size = Vector2i(2000, 897) if "--shots=" in "".join(OS.get_cmdline_user_args()) else Vector2i(1280, 720)
 	snapshot_user("user://")
 	world = load("res://Main.tscn").instantiate()
 	root.add_child(world)
@@ -105,6 +107,7 @@ func _exercise() -> void:
 	await _left_alone()
 	await _refused_write()
 	await _worn_stone()
+	await _asked_once()
 
 func _dialog() -> Control:
 	var open: Node = world.hud.get_node_or_null("Root/TwilightConfirmation")
@@ -447,3 +450,158 @@ func _worn_stone() -> void:
 	var item: String = str(world.item_instances[id].name)
 	check(not auto.set_target("deposit", item, id, true).ok and auto._protected(item, id, "deposit"), "automatic deposit leaves the worn stone")
 	check(world.domination_stones.unequip(1).ok and not auto._protected(item, id, "deposit"), "and takes it once it is off")
+
+## Rules saved by a version that did not sell these items by them: the player
+## is asked once before they do.
+func _asked_once() -> void:
+	var hud: Node = world.hud
+	hud._close_workspace()
+	_clear("sell")
+	_clear("deposit")
+	if not await _loot(BOOTS): return
+	world._warehouse_transfer(shard, _count(shard), "deposit", "") if _count(shard) > 0 else null
+	if not check(await _give(SHARD, 100 - _count(shard)), "shards for the question"): return
+	world.inventory[shard] = _count(shard) + 30
+	world.mark_ownership_changed()
+	var piece: String = _ids(boots)[0]
+	check(not auto.valid({"sell_confirmed":1}) and auto.valid({"sell_confirmed":true}) and auto.valid({}), "the answer is a boolean or absent")
+	check(auto.set_target("sell", shard, "", true, 10).ok and _consent() == true, "the first rule on an empty list is the consent: %s" % [_consent()])
+	check(auto.set_target("sell", boots, piece, true).ok, "a second rule")
+	# As the earlier version left it.
+	auto._asked[world.save_path()] = true
+	auto.state.erase("sell_confirmed")
+	check(world._save_game(true) == OK, "the older save")
+	world._load_game(true)
+	await frames(6)
+	check(_consent() == null and not auto.sale_confirmed() and auto.state.sell.size() == 2, "it loads unchanged, without an answer: %s" % [auto.state.keys()])
+	var gold: int = world.gold
+	var done: Dictionary = await _run_plan("sell")
+	evidence["before the answer"] = [done.skipped, done.plan]
+	check(done.ok and world.gold == gold + 30 * unit and _sides(shard)[0] == 100 and _sides(shard)[1] == 100 and world.item_instances.has(piece), "the 30 units kept by count sell, the stack and the piece stay: %s %s" % [done, _sides(shard)])
+	check(done.skipped.size() == 2 and done.skipped.all(func(line: String) -> bool: return line.ends_with(auto.UNCONFIRMED)) and _consent() == null, "with the reason, and nothing is confirmed: %s" % [done.skipped])
+	world.inventory[shard] = _count(shard) + 5
+	world.mark_ownership_changed()
+	done = await _schedule(true, true)
+	check(done.ok and done.sell.size() == 1 and int(done.sell[0].quantity) == 5 and _count(shard) == 100, "the schedule sells 5 such units: %s" % [done])
+	done = await _schedule(true, true)
+	check(done.ok and done.sell.is_empty() and _consent() == null and _dialog() == null, "and goes on with nothing to sell: %s" % [done])
+	# Its windows ask, each time they open.
+	var price: int = int(world.source_shop.buy_list_price(BOOTS, 1).unit)
+	hud.open_schedule()
+	await frames(8)
+	if not check(_dialog() != null, "the schedule window asks"): return
+	var text: String = "\n".join(_dialog()._pages).replace("\n", " ")
+	var plain := func(item: String) -> String: return QUESTION.IDENTITY.plain_text(item)
+	evidence["question"] = text
+	check(text.contains("합계 %s 아데나" % hud.UI.number_text(90 * unit + price)) and text.contains(plain.call(shard)) and text.contains(plain.call(boots)) and text.contains("가방 100개 중 90개 · "), "names, bag counts, units and the sum: " + text)
+	for word: String in ["영수증", "원본", "@@@", "#", piece]: check(not text.contains(word), "no internal word in it: " + word)
+	await _shot("question")
+	await _hit(_dialog().cancel_button, "목록 보기")
+	await frames(8)
+	var window: Control = hud.transaction_view
+	check(_dialog() == null and hud.active_section == "inventory_automation" and window.mode == "sell" and window.registered.item_count == 2 and window.sale_question.visible and _consent() == null, "목록 보기 shows the two rules and confirms nothing")
+	await _shot("list")
+	world.player.auto_enabled = true
+	hud.open_inventory_automation_settings("sell")
+	world.player.auto_enabled = false
+	await frames(4)
+	check(_dialog() == null, "never while hunting")
+	hud.open_inventory_automation_settings("sell")
+	await frames(8)
+	check(_dialog() != null, "the settings window asks")
+	if _dialog() != null: BACK.press_escape(root)
+	await frames(6)
+	check(_dialog() == null and hud.active_section == "inventory_automation" and hud.workspace.visible and _consent() == null, "the back key closes only the question")
+	hud._close_workspace()
+	await frames(6)
+	var buyers: Array = world.field_map.data.get("npc_spawn", []).filter(func(npc: Dictionary) -> bool: return npc.has("source523_earth_object_class_id") and ("buyback" in npc.get("source523_actions", []) or str(npc.get("name", "")).contains("잡화상인")))
+	if not check(not buyers.is_empty(), "a merchant who buys stands on this map"): return
+	hud.open_npc_shop(str(buyers[0].id))
+	await frames(12)
+	if check(_dialog() != null and hud.original_main_ui_controller.store_window_is_open(), "the merchant who buys asks"):
+		await _shot("merchant")
+		BACK.press_escape(root)
+		await frames(6)
+		check(_dialog() == null and hud.original_main_ui_controller.store_window_is_open() and _consent() == null, "closing it leaves his window")
+	hud._close_workspace()
+	await frames(6)
+	# In town: once, with nothing open.
+	check(world.field_map.is_safe(world.player.global_position), "the test stands in town")
+	auto._asked.clear()
+	world.toggle_inventory() if world.has_method("toggle_inventory") else hud.toggle_inventory()
+	await create_timer(2.2).timeout
+	check(_dialog() == null, "not over the open bag")
+	hud._close_workspace()
+	hud.original_main_ui_controller.close_inventory()
+	if not check(await _wait_for_question(), "the town asks"): return
+	BACK.press_escape(root)
+	await create_timer(2.5).timeout
+	check(_dialog() == null and _consent() == null, "and not again")
+	# Another character with older rules has its own answer.
+	var first: String = world.save_path()
+	world.migrated_save_path = first.get_basename() + "_second.json"
+	check(world._save_game(true) == OK, "a second character")
+	world._load_game(true)
+	await frames(6)
+	if check(world.save_path() != first and await _wait_for_question(), "is asked separately"):
+		await _agree()
+		check(_consent() == true, "판매 시작 is saved for the second character")
+	world.migrated_save_path = first
+	world._load_game(true)
+	await frames(6)
+	check(_consent() == null and not auto.sale_confirmed(), "the first one has not answered")
+	# A long list is paged, never cut.
+	var rules: Array = auto.state.sell.duplicate(true)
+	for index: int in 40: auto.state.sell.append({"name":"확인용 아이템 %d" % index, "id":"", "keep":0, "identity":"0".repeat(64)})
+	var long: Control = QUESTION.ask(hud)
+	if check(long != null and long._pages.size() > 3, "42 rules take several pages"):
+		var all: String = "\n".join(long._pages)
+		check(range(40).all(func(index: int) -> bool: return all.contains("확인용 아이템 %d 가방" % index)), "with every rule on them")
+		for page: int in long._pages.size() - 1:
+			await _hit(long.confirm_button, "다음")
+			check(_consent() == null and _dialog() == long, "page %d confirms nothing" % (page + 2))
+		await _shot("last_page")
+		BACK.press_escape(root)
+		await frames(4)
+	auto.state.sell = rules
+	# A rule beside unanswered ones is no answer.
+	check(auto.set_target("sell", shard, "", true, 20).ok and _consent() == null and not auto.sale_confirmed(), "changing a rule confirms nothing")
+	hud.open_inventory_automation_settings("sell")
+	await frames(8)
+	if not check(_dialog() != null, "asked again on the window"): return
+	await _agree()
+	check(_consent() == true and not hud.transaction_view.sale_question.visible, "판매 시작 is saved")
+	hud._close_workspace()
+	gold = world.gold
+	done = await _run_plan("sell")
+	check(done.ok and world.gold == gold + 80 * unit + price and _count(shard) == 20 and not world.item_instances.has(piece), "then both sell: %s" % [done])
+	world._load_game(true)
+	await frames(6)
+	check(_consent() == true and auto.sale_confirmed() and QUESTION.ask(hud) == null, "still answered after a reload")
+	_clear("sell")
+	auto.state.erase("sell_confirmed")
+	check(world._save_game(true) == OK and _consent() == null and QUESTION.ask(hud) == null, "an empty list asks nothing")
+	check(auto.set_target("sell", shard, "", true).ok and _consent() == true, "its next rule is the consent")
+	_clear("sell")
+
+## The saved answer (null: none).
+func _consent() -> Variant:
+	return JSON.parse_string(FileAccess.get_file_as_string(world.save_path())).inventory_automation.get("sell_confirmed")
+
+func _wait_for_question() -> bool:
+	for turn: int in 40:
+		if _dialog() != null: return true
+		await create_timer(0.1).timeout
+	return false
+
+func _agree() -> void:
+	var dialog: Control = _dialog()
+	for page: int in dialog._pages.size(): await _hit(dialog.confirm_button, "판매 시작")
+	await frames(6)
+	await _save_worker()
+
+func _shot(label: String) -> void:
+	for arg: String in OS.get_cmdline_user_args(): if arg.begins_with("--shots="):
+		await frames(12)
+		await RenderingServer.frame_post_draw
+		root.get_texture().get_image().save_png(arg.trim_prefix("--shots=").path_join(label + ".png"))
