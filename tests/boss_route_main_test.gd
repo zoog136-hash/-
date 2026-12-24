@@ -142,6 +142,16 @@ func fixture() -> void:
 	boss.ai_user_foe=foe
 	await missing(boss,boss._tick_ai_user_foe,func() -> bool:return boss.foe_blocked_remaining>0.0)
 	check(boss.foe_blocked_remaining>0.0 and not boss._tick_ai_user_foe(0.03),"an AI user out of reach leaves the player to the boss")
+	# A miss left by another walk, e.g. a ranged boss stepping back, is not its own.
+	boss._forget_routes()
+	boss.ai_user_foe=null
+	boss.returning_home=false
+	field.near_route=PackedVector2Array([goal])
+	boss.repath_cooldown=0.0
+	boss.route_failed=true
+	boss._chase_player(0.03)
+	check(not boss.returning_home,"a miss left by a step back does not send the boss home")
+	field.near_route=PackedVector2Array()
 	# Ordinary monsters get no long search.
 	boss.field_boss_presentation=false
 	boss._forget_routes()
@@ -150,6 +160,17 @@ func fixture() -> void:
 	boss.repath_cooldown=0.0
 	boss._walk_home(0.03)
 	check(field.steps==0 and not boss.returning_home,"an ordinary monster without a way home fights on")
+	# Nor does it repeat a failed search for the same goal at once.
+	boss._forget_routes()
+	field.searches=0
+	for _i: int in 4:
+		boss.repath_cooldown=0.0
+		boss._chase_player(0.03)
+	check(field.searches==1,"a failed search waits before it is repeated: %d"%field.searches)
+	player.global_position=goal+Vector2(200,0)
+	boss.repath_cooldown=0.0
+	boss._chase_player(0.03)
+	check(field.searches==2,"a goal that moved is searched at once")
 	host.field_map=PlainField.new()
 	boss.field_boss_presentation=true
 	boss._forget_routes()

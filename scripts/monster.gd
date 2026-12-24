@@ -848,6 +848,7 @@ func _tick_ai(delta: float) -> void:
 	sight_clock = maxf(0.,sight_clock-delta)
 	home_blocked_remaining = maxf(0.,home_blocked_remaining-delta)
 	foe_blocked_remaining = maxf(0.,foe_blocked_remaining-delta)
+	_missing_wait = maxf(0.,_missing_wait-delta)
 	if ai_user_foe != null and _tick_ai_user_foe(delta): return
 	var distance: float = global_position.distance_to(target_player.global_position)
 	var enrage_value: Variant = ai.get("enrage", {})
@@ -1010,6 +1011,7 @@ func _tick_ai_user_foe(delta: float) -> bool:
 	if is_held():
 		velocity = Vector2.ZERO
 		return true
+	route_failed = false # Not a miss left by another walk (a step back, an AI user).
 	_move_toward(goal,delta)
 	if not route_failed: return true
 	route_failed = false
@@ -1118,10 +1120,17 @@ const LONG_SEARCH_RETRY_SECONDS: float = 2.0
 const LONG_START_SLACK: float = 8.0
 const LONG_GOAL_SLACK: float = 240.0
 const ROUTE_BLOCKED_SECONDS: float = 10.0
+## The same failed search is not repeated for this long unless its goal moved a
+## few cells: a crowd behind a wall spent ~300 ms per second of search on it.
+## The straight line to the goal is still tried every 0.65 s.
+const MISSING_RETRY_SECONDS: float = 3.0
+const MISSING_GOAL_SLACK: float = 72.0
 static var _long_search_frame: int = -LONG_SEARCH_STEP_GAP
 var route_failed: bool = false
 var home_blocked_remaining: float = 0.0
 var foe_blocked_remaining: float = 0.0
+var _missing_wait: float = 0.0
+var _missing_goal: Vector2 = Vector2.INF
 var _long_search: Dictionary = {}
 var _long_route: bool = false
 
@@ -1129,10 +1138,12 @@ func _forget_routes() -> void:
 	route_failed = false
 	home_blocked_remaining = 0.0
 	foe_blocked_remaining = 0.0
+	_missing_wait = 0.0
 	_long_search = {}
 	_long_route = false
 
 func _walk_home(delta: float) -> void:
+	route_failed = false # Not a miss left by another walk (a step back, an AI user).
 	_move_toward(home_position,delta,.8)
 	if not route_failed: return
 	route_failed = false
@@ -1142,6 +1153,7 @@ func _walk_home(delta: float) -> void:
 ## An ordinary monster keeps waiting for a way to the player, as before; a boss
 ## whose full search found none ends the fight and goes home.
 func _chase_player(delta: float) -> void:
+	route_failed = false # Not a miss left by another walk (a step back, an AI user).
 	_move_toward(target_player.global_position,delta)
 	if not route_failed: return
 	route_failed = false
@@ -1166,6 +1178,8 @@ func _on_route_missing(goal: Vector2) -> void:
 		repath_cooldown = 0.
 	else:
 		route_failed = true
+		_missing_wait = MISSING_RETRY_SECONDS
+		_missing_goal = goal
 
 func _advance_long_search(goal: Vector2) -> void:
 	var frame: int = Engine.get_physics_frames()
@@ -1205,6 +1219,9 @@ func _move_toward(goal: Vector2, delta: float, speed_ratio: float = 1.) -> void:
 			_long_route = false
 		elif not _long_search.is_empty():
 			_advance_long_search(goal)
+		elif _missing_wait > 0. and goal.distance_to(_missing_goal) < MISSING_GOAL_SLACK:
+			repath_cooldown = .65+float(get_instance_id()%7)*.015
+			route_failed = true
 		elif _path_budget_open():
 			repath_cooldown = .65+float(get_instance_id()%7)*.015
 			var search_started: int = FRAME_HITCH.now()
