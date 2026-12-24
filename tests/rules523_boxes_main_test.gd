@@ -28,15 +28,15 @@ const FEWER_ROLLS := 20000
 const PLAYED := [44822,113032,113102,263891,111254,344181,344691]
 const CHANCE_PATH := "res://scripts/loot/box_original_chance523.gd"
 const GATE_PATH := "res://scripts/loot/reward_row_drops523.gd"
-const KEPT := {113892:549, 113902:124342}
+const KEPT := {113892:549, 113902:124342, 111244:549}
 ## Original total below 10,000,000 (the 24 of finding 38; a retired one is not
 ## opened but keeps the same rule), and with a left-out test row as well (7).
 const PARTIAL := [896,44822,113032,113042,113052,113062,113072,113082,113092,113102,122854,130901,133433,136194,136612,142293,152131,196001,196011,196021,203672,203682,263891,315982,
 	134822,138233,150111,153633,173304,179731,183322]
 ## Rows of the kept diamonds.
 const DIAMOND := [111254,243874,344181,344691,355333,355343]
-## Full original total, only other test rows left out: as before.
-const UNCHANGED := [137633,133613,138603,169433,188734]
+## Full original total, but test rows left out: their share gives nothing.
+const LEFT_OUT := [137633,133613,138603,169433,188734,193741,196108,199762,199812,203568]
 ## Retired "(이벤트)" boxes NpcItemDropView lists with a test row among the rewards.
 const RETIRED_BOXES := [122291,122301,131521,131531,141584,141644,143581,172113,172843,226648]
 ## 희귀 제작 비법서 and the twelve boxes NpcItemDropView lists.
@@ -121,7 +121,7 @@ func roll(id: int, count: int) -> Dictionary:
 
 func chances() -> void:
 	var class_id: int = STACK.current_class(world)
-	for id: int in PARTIAL + DIAMOND:
+	for id: int in PARTIAL + DIAMOND + LEFT_OUT:
 		var original: Dictionary = original_chances(id, class_id)
 		var total: int = original.values().reduce(func(sum: int, value: int) -> int: return sum + value, 0)
 		check(total < WHOLE or id in [344691,355333,355343], "%d leaves a part unfilled: %d" % [id, total])
@@ -148,10 +148,14 @@ func chances() -> void:
 		check(seen.keys().all(func(key: String) -> bool: return original.has(key)), "%d gives only its rows" % id)
 		for key: String in original: check(near(int(seen.get(key, 0)), count, float(original[key]) / WHOLE), "%d %s: %d of %d, original %.5f%%" % [id, key, int(seen.get(key, 0)), count, original[key] * 100.0 / WHOLE])
 		if id in PLAYED: evidence[str(id)] = {"original_percent":total * 100.0 / WHOLE, "rolled_percent":random * 100.0 / count, "rows":seen}
-	# Other boxes keep their draw, number for number.
-	for id: int in UNCHANGED:
-		var projected: Dictionary = bag_of(id)
-		check(chance == null or is_same(chance.spec(projected), projected), "%d keeps its projected pool" % id)
+	# The odds of the tables: 90% for 올드 보스 주머니 with its 5% diamond, 50% to 80% for the BM boxes.
+	for entry: Array in [[137633, 9000000], [133613, 5000000], [138603, 5000000], [169433, 8000000], [188734, 8000000], [193741, 6766522], [196108, 6766522], [199762, 6766522], [199812, 6766522], [203568, 6766522]]:
+		var totals: Dictionary = pool_of(entry[0]).get("class_probability_totals", {})
+		check(not totals.is_empty() and totals.values().all(func(value: Variant) -> bool: return int(value) == entry[1]), "%d gives a random reward in %d of 10,000,000: %s" % [entry[0], entry[1], totals])
+	# A box whose rows fill the total keeps its projected pool, number for number.
+	var full: Dictionary = bag_of(137633).duplicate()
+	full.erase("approx_renormalized")
+	check(chance == null or is_same(chance.spec(full), full), "a box with a full total keeps its projected pool")
 	var text: String = chance.text(DROPS.definition_id("111254").native_record) if chance != null else ""
 	check("드래곤의 다이아몬드 ×1 · 6.000000%" in text and "나머지 79.000000%" in text, "the item text lists the diamonds and the empty part: " + text)
 
