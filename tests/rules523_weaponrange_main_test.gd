@@ -295,7 +295,10 @@ func walls() -> void:
 	evidence["walls"] = seen
 	check(seen.blocked >= 50 and seen.blocked_beyond_10 > 5, "walls between at 11 and 12 cells too: %s" % seen)
 
-## AUTO from 14 cells away: walk up once, stand, strike.
+## AUTO from 14 cells away: walk up once, stand, strike. A new AUTO start looks
+## 10 cells around first and roams any way until its wider search finds the
+## target. It waits for that search in place here, and is judged from then on,
+## a lost target included.
 func walk(name: String, weapon_id: int, heading: Vector2i) -> void:
 	var ground: Vector2 = open_line(heading, 14)
 	if not check(ground.is_finite(), "open walk %s" % heading): return
@@ -307,7 +310,7 @@ func walk(name: String, weapon_id: int, heading: Vector2i) -> void:
 	world.set_process(true)
 	await physics_frame
 	player.set_auto_enabled(true)
-	world.auto_target = foe # farther than AUTO's first look around (10 cells)
+	world._auto_roam_retry_ms = Time.get_ticks_msec() + 60000
 	var label: String = "AUTO %s %s" % [world._current_weapon_type(), heading]
 	var landed: int = world.player_attacks_landed
 	var began: int = Time.get_ticks_msec()
@@ -316,6 +319,8 @@ func walk(name: String, weapon_id: int, heading: Vector2i) -> void:
 	var at: Vector2 = player.global_position
 	var walked: float = 0.0
 	var walked_after: float = 0.0
+	var roamed: float = 0.0
+	var found_at: Vector2 = Vector2.INF
 	var idle_from: int = began
 	var idle: int = 0
 	while Time.get_ticks_msec() - began < 25000 and world.player_attacks_landed < landed + 4:
@@ -323,7 +328,13 @@ func walk(name: String, weapon_id: int, heading: Vector2i) -> void:
 		await process_frame
 		var step: float = player.global_position.distance_to(at)
 		at = player.global_position
-		walked += step
+		if found_at.is_finite(): walked += step
+		else: roamed += step
+		if not found_at.is_finite():
+			idle_from = Time.get_ticks_msec()
+			if world.auto_target == foe:
+				found_at = at
+				world._auto_roam_retry_ms = 0
 		if not struck.is_empty(): walked_after += step
 		if step > 0.1 or not world.pending_attack.is_empty() or world.auto_attack_timer > 0.0: idle_from = Time.get_ticks_msec()
 		idle = maxi(idle, Time.get_ticks_msec() - idle_from)
@@ -333,8 +344,9 @@ func walk(name: String, weapon_id: int, heading: Vector2i) -> void:
 	player.set_auto_enabled(false)
 	world.set_process(false)
 	player.set_physics_process(false)
-	var net: float = ground.distance_to(at)
-	evidence[label] = {"struck_at":struck, "walked":roundi(walked), "straight":roundi(net), "after_first_strike":roundi(walked_after), "idle_ms":idle, "seconds":(Time.get_ticks_msec() - began) / 1000.0}
+	check(found_at.is_finite(), label + " finds the target")
+	var net: float = found_at.distance_to(at)
+	evidence[label] = {"struck_at":struck, "walked":roundi(walked), "straight":roundi(net), "roamed_before":roundi(roamed), "after_first_strike":roundi(walked_after), "idle_ms":idle, "seconds":(Time.get_ticks_msec() - began) / 1000.0}
 	check(world.player_attacks_landed >= landed + 4, label + " walks up and hits four times")
 	check(not struck.is_empty() and struck.all(func(row: Array) -> bool: return row[0] <= reach() and row[1]), "%s strikes within %d cells, on the screen: %s" % [label, reach(), struck])
 	check(walked <= net * 1.3 + 48.0 and walked_after < 8.0, "%s: one way, then it stands: %s" % [label, evidence[label]])
