@@ -22,6 +22,9 @@
   "original_proc_warrior_main_test": {
    "reason": "투사 발동 패시브의 확률·위력·효과를 원본 행과 실제 Main에서 확인"
   },
+  "rules523_range_main_test": {
+   "reason": "변신 카드의 원본 최대 공격 거리 제한(직업별 행 포함)과 변신 무관 패시브, 자동 사냥·공격 버튼이 줄어든 거리까지 걸어가 때리는지 실제 Main에서 확인"
+  },
   "skill_original_effects_main_test": {
    "reason": "13개 직업의 스킬 효과를 원본 523 행·설명문과 실제 Main에서 한 번에 대조 (tests/skill_effects523/)"
   },
