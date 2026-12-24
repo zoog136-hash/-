@@ -17,16 +17,13 @@ const LOCAL_POLICY_CODES: Array[String]=["life:flat","death:flat","magic_penetra
 ## read against AI users only: world._pvp_stat, pvp_evasion_stat and
 ## pvp_evasion_ignore_stat (evasion: user decision 2026-12-22). An AI user has
 ## no percent PvP reduction and no DG/ER of its own, so the percent ignore and
-## the evasion ignore find nothing to lower there.
-const PVP_EFFECT_CODES: Array[String]=["pvp_reduction_ignore:flat","pvp_reduction_ignore:percent","pvp_damage_reduction:percent","pvp_melee_evasion:flat","pvp_ranged_evasion:flat","pvp_melee_evasion_ignore:flat","pvp_ranged_evasion_ignore:flat"]
+## the evasion ignore find nothing to lower there. PVPPierceDamageReduction-
+## Percent shares the ignore key in the projection, but its text is "PVP 대미지
+## 증가": configure() gives it its own key, read as a damage increase.
+const PVP_EFFECT_CODES: Array[String]=["pvp_reduction_ignore:flat","pvp_reduction_ignore:percent","pvp_damage_reduction:percent","pvp_melee_evasion:flat","pvp_ranged_evasion:flat","pvp_melee_evasion_ignore:flat","pvp_ranged_evasion_ignore:flat","pvp_damage_amplification:percent"]
 const TYPED_DAMAGE_CODES: Array[String]=["melee_damage_reduction:flat","ranged_damage_reduction:flat","magic_damage_reduction:flat","melee_damage_reduction:percent","ranged_damage_reduction:percent","magic_damage_reduction:percent","critical_damage_reduction:flat","poison_damage_reduction:flat","poison_damage_reduction:percent"]
 static func supports_extra_code(code: String) -> bool:
 	return NATIVE_RECORD_FIELDS.has(code) or NATIVE_CATALOG_FIELDS.values().has(code) or TYPED_DAMAGE_CODES.has(code) or RUNTIME_EFFECT_CODES.has(code) or LOCAL_POLICY_CODES.has(code) or PVP_EFFECT_CODES.has(code)
-
-## PVPPierceDamageReductionPercent has no receiver: DescData "PVP 대미지 증가"
-## is a damage increase, although it shares the ignore code.
-static func pvp_receiver_missing(effect: Dictionary) -> bool:
-	return str(effect.get("source_original",{}).get("bonus_type",{}).get("Name",""))=="PVPPierceDamageReductionPercent"
 
 # Existing World readers consume these exact record fields. They are kept
 # separate from equipment-collection policy and never flattened across scopes.
@@ -104,9 +101,10 @@ func configure(data: Dictionary, catalog: Dictionary) -> bool:
 			if bool(member.get("IsAwaken", false)) and not problems.has("native_awakening_required"): problems.append("native_awakening_required")
 		if row.effects.is_empty(): problems.append("native_reward_missing")
 		for effect: Dictionary in row.effects:
+			if str(effect.get("source_original",{}).get("bonus_type",{}).get("Name",""))=="PVPPierceDamageReductionPercent":effect["key"]="pvp_damage_amplification"
 			var code: String = effect_code(effect)
 			if code=="stacked_damage_reduction:percent" and not local_damp_supported(effect):problems.append("native_source_target_missing:DamageDampOption:unapproved_local_policy")
-			if not interval_supported(effect) and (not bool(effect.get("native_supported", false)) or (not ExistingStats.SUPPORTED.has(code) and not EXTRA_EFFECTS.has(code) and not supports_extra_code(code)) or pvp_receiver_missing(effect)):
+			if not interval_supported(effect) and not local_damp_supported(effect) and (not bool(effect.get("native_supported", false)) or (not ExistingStats.SUPPORTED.has(code) and not EXTRA_EFFECTS.has(code) and not supports_extra_code(code))):
 				var native: Dictionary = effect.get("source_original",{})
 				var target: Dictionary = native.get("application_target",{})
 				if target.get("resolved",true)==false:
