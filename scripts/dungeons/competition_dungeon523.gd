@@ -175,7 +175,12 @@ static func title(family: String) -> String:
 ## 274, no ServerLimit rows) leaves the list only: its row stays in the
 ## projection, where its CompetitionDungeonLand link (1723) on the shared
 ## village Land 46952 is still waived for the #182 entry. No other card changes.
-const UNLISTED: Array[int] = [393]
+## User decision 2026-12-23 ("신념의탑으로 입장 시키지 말라니까 오만과 신념의탑
+## 마을로 최초입장"): #304 신념의 탑, whose own LandTeleport lands on 1층, leaves
+## the list too. The village's portal leads there. Whoever still names one of
+## these two (an open window, an old reference) is taken to the village.
+const UNLISTED: Array[int] = [393,304]
+const VILLAGE_ENTRY: int = 182
 
 static func entries(category_id: int) -> Array:
 	var out: Array = []
@@ -245,7 +250,7 @@ static func _entry_gate(level: int, row: Dictionary) -> String:
 	return blocked if not blocked.is_empty() else level_problem(level, row.levels)
 
 static func _quote(world: Node, id: int, prepare: bool) -> Dictionary:
-	var row: Dictionary = entry(id)
+	var row: Dictionary = entry(VILLAGE_ENTRY if id in UNLISTED else id)
 	if row.is_empty(): return {"ok": false, "reason": "원본 월드·마스터 던전 정의 없음"}
 	return _quote_row(world, row, prepare, {})
 

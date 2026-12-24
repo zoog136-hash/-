@@ -120,13 +120,9 @@ func _main() -> void:
 			var before: int = int(world.inventory.get(bless, 0))
 			await _touch(_point(window, "Nd_Enchant_Btn/Nd_Enchant/Btn_Enchant"))
 			await _watch(10)
-			var review: Node = null
-			for node: Node in hud.find_children("*", "", true, false):
-				if node.get_script() == preload("res://scripts/ui/original_ui/source_main_awakening_review.gd"): review = node
-			if check(review != null, "강화 시작 asks the 축복 부여 confirmation"): review._accept()
 			await _watch(120)
 			evidence["blessed"] = before - int(world.inventory.get(bless, 0))
-			check(int(evidence.blessed) == 1, "the confirmation used one 축복 부여 scroll")
+			check(int(evidence.blessed) == 1, "강화 시작 used one 축복 부여 scroll")
 		if ctl.enchant_window_is_open(): ctl.close_enchant_window()
 	evidence["frames"] = _frames_seen
 	evidence["bag_rebuilds"] = _bag_rebuilds

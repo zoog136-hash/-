@@ -279,13 +279,11 @@ static func pack_bonus_draws(original_name:String,category:String,count:int) -> 
 ## The original candidates of `grants` ([{pool_id, count}], pools of this
 ## model): {ok, pools, category, count} or the refusal.
 func _candidates(grants:Array,materialize_pool:bool=true) -> Dictionary:
-	var index:Dictionary={}
-	for category:String in CardEngine.CATEGORIES:
-		for card:Dictionary in runtime.world.catalog_db.get(category,[]):
-			var source_id:int=int(card.get("source_card_id",0))
-			if source_id<1:continue
-			if index.has(source_id):return runtime.fail("중복 원본 카드 정체 · 풀 보존")
-			index[source_id]={"category":category,"record":card,"id":CardEngine.card_id(card)}
+	var index:Dictionary=_card_index()
+	if index.is_empty() and _card_index_duplicate:return runtime.fail("중복 원본 카드 정체 · 풀 보존")
+	# A pool names the same few server sets hundreds of times; one answer per
+	# set holds for this call.
+	var servers:Dictionary={}
 	var pools:Dictionary={};var category:String="";var count:int=0;var missing:Array=[]
 	var skill_class: int = -1
 	for grant:Dictionary in grants:
@@ -302,7 +300,7 @@ func _candidates(grants:Array,materialize_pool:bool=true) -> Dictionary:
 				var book:int=CASH_PACKAGES.skill_book_for(card_id)
 				var book_record:Dictionary=DROPS.variant_item(DROPS.definition_id(str(book)).get("native_record",{}),1) if book>0 else {}
 				if int(spell.GradeID)!=int(entry.grade_id) or STACK.profile(book_record).get("kind")!="skill_book":missing.append(card_id);continue
-				var spell_server:Dictionary=runtime._server([] if int(spell.ServerLimitSetID)==0 else [int(spell.ServerLimitSetID)])
+				var spell_server:Dictionary=_server_of(int(spell.ServerLimitSetID),servers)
 				if not spell_server.ok:return spell_server
 				if int(spell.StartDateTimeID)!=0 or int(spell.EndDateTimeID)!=0:
 					var spell_window:Dictionary=runtime._window(runtime.catalog.record("DateTimes_Korean",int(spell.StartDateTimeID)),runtime.catalog.record("DateTimes_Korean",int(spell.EndDateTimeID)))
@@ -318,14 +316,18 @@ func _candidates(grants:Array,materialize_pool:bool=true) -> Dictionary:
 			var suffix:String=str(deck)+":"+str(card_id)
 			if bound.category!={1:"변신",2:"마법인형",98:"성물"}.get(deck,"") or int(bound.record.get("source_deck_id",0))!=deck or str(bound.record.get("sourceId","")) not in ["m508:"+suffix,"m523:"+suffix] or bound.record.get("source") not in ["lineagem_base508","lineagem_patch523"]:return runtime.fail("원본 카드 분류·안정 ID 연결 불일치")
 			if not runtime.world.card_draw_fusion.known_ids.get(str(bound.category),{}).has(str(bound.id)):return runtime.fail("현재 카드 소유 API에 등록되지 않은 대상")
-			var card_server:Dictionary=runtime._server([] if int(original.ServerLimitSetID)==0 else [int(original.ServerLimitSetID)])
+			var card_server:Dictionary=_server_of(int(original.ServerLimitSetID),servers)
 			if not card_server.ok:return card_server
 			if int(original.StartDateTimeID)!=0 or int(original.EndDateTimeID)!=0:
 				var card_window:Dictionary=runtime._window(runtime.catalog.record("DateTimes_Korean",int(original.StartDateTimeID)),runtime.catalog.record("DateTimes_Korean",int(original.EndDateTimeID)))
 				if not card_window.ok:return card_window
 			if category.is_empty():category=str(bound.category)
 			if category!=str(bound.category):return runtime.fail("복수 분류 카드의 원본 선택 계약 필요")
-			if materialize_pool:candidates.append({"weight":int(entry.weight),"entry":{"id":str(bound.id),"record":bound.record.duplicate(true)}})
+			# One copy per card, kept with the index: a draw only reads it
+			# (CardEngine._receive), and each draw copied every card of its pool.
+			if materialize_pool:
+				if not bound.has("copy"):bound["copy"]=bound.record.duplicate(true)
+				candidates.append({"weight":int(entry.weight),"entry":{"id":str(bound.id),"record":bound.copy}})
 		if materialize_pool:pools[pool_id]=candidates
 		count+=int(grant.count)
 	if not missing.is_empty():
@@ -333,6 +335,33 @@ func _candidates(grants:Array,materialize_pool:bool=true) -> Dictionary:
 		blocked["missing_card_ids"]=missing;return blocked
 	if category.is_empty():return runtime.fail("추첨 대상이 없는 원본 풀입니다")
 	return {"ok":true,"pools":pools,"category":category,"count":count}
+
+func _server_of(limit_set:int,known:Dictionary) -> Dictionary:
+	if not known.has(limit_set):known[limit_set]=runtime._server([] if limit_set==0 else [limit_set])
+	return known[limit_set]
+
+## source card id -> its catalog record, category and stable id. Kept while the
+## card lists are the same lists of the same length; the records themselves are
+## the live ones. Every draw indexed all card lists twice.
+var _card_index_of:Array=[]
+var _card_index_rows:Dictionary={}
+var _card_index_duplicate:bool=false
+func _card_index() -> Dictionary:
+	var lists:Array=[]
+	for category:String in CardEngine.CATEGORIES:
+		var list:Variant=runtime.world.catalog_db.get(category,[])
+		lists.append([list,list.size()])
+	if CardEngine.same_lists(_card_index_of,lists):return _card_index_rows
+	_card_index_of=lists;_card_index_rows={};_card_index_duplicate=false
+	for category:String in CardEngine.CATEGORIES:
+		for card:Dictionary in runtime.world.catalog_db.get(category,[]):
+			var source_id:int=int(card.get("source_card_id",0))
+			if source_id<1:continue
+			if _card_index_rows.has(source_id):
+				_card_index_rows={};_card_index_duplicate=true
+				return _card_index_rows
+			_card_index_rows[source_id]={"category":category,"record":card,"id":CardEngine.card_id(card)}
+	return _card_index_rows
 
 func use_ticket(name:String,selection:Dictionary={},physical_id:String="") -> Dictionary:
 	# Validate before starting a transaction, but only build the drawable pool
@@ -350,12 +379,12 @@ func use_ticket(name:String,selection:Dictionary={},physical_id:String="") -> Di
 	var rng:=RandomNumberGenerator.new()
 	var previous:Dictionary=runtime.state.get("ticket_redemption",{})
 	rng.state=int(previous.rng_state) if not previous.is_empty() else random.state
-	var scratch=CardEngine.new();scratch.configure(runtime.world.catalog_db);scratch.import_state(runtime.world.card_draw_fusion.export_state())
+	var scratch=CardEngine.new();scratch.configure_like(runtime.world.card_draw_fusion,runtime.world.catalog_db);scratch.import_state(runtime.world.card_draw_fusion.export_state())
 	var drawn:Dictionary=draw(prepared,rng,scratch)
 	if not drawn.ok:runtime._busy=false;return runtime.fail(str(drawn.reason)+" · 티켓/난수 보존")
 	var results:Array=drawn.results
-	var inventory:Dictionary=runtime.world.inventory.duplicate(true)
-	var instances:Dictionary=runtime.world.item_instances.duplicate(true)
+	var inventory:Dictionary
+	var instances:Dictionary
 	var extra:Dictionary={"card_draw_fusion":scratch.export_state()}
 	var debit:Dictionary=_native_debit(name,physical_id,int(prepared.source_item_id))
 	if debit.has("ok") and not debit.ok:runtime._busy=false;return runtime.fail(str(debit.get("reason","원본 물리 티켓 차감 확인 필요"))+" · 티켓/난수 보존")
@@ -363,6 +392,8 @@ func use_ticket(name:String,selection:Dictionary={},physical_id:String="") -> Di
 		# A physical original ticket is debited through its own grant receipt.
 		inventory=debit.overrides.inventory;instances=debit.overrides.item_instances;extra["consumable_state"]=debit.overrides.consumable_state
 	else:
+		inventory=runtime.world.inventory.duplicate(true)
+		instances=runtime.world.item_instances.duplicate(true)
 		inventory[name]=int(inventory[name])-1
 		if int(inventory[name])==0:inventory.erase(name)
 	var mileage:int=int(prepared.get("original_mileage",0))
@@ -391,10 +422,13 @@ func use_ticket(name:String,selection:Dictionary={},physical_id:String="") -> Di
 	# The full publication already invalidates/reconciles card-derived stats
 	# and synchronously updates gameplay speed. Only bag presentation batches.
 	measure=HITCH.now()
+	var publish:Callable=runtime.world._update_hud
+	if prepared.category!=SKILL_BOOKS and runtime.world.has_method("publish_drawn_cards_hud"):
+		publish=runtime.world.publish_drawn_cards_hud.bind(results.any(func(result:Dictionary) -> bool:return result.get("new",true)))
 	if runtime.world.hud.has_method("publish_committed_ticket_hud"):
-		runtime.world.hud.publish_committed_ticket_hud(runtime.world._update_hud)
+		runtime.world.hud.publish_committed_ticket_hud(publish)
 	else:
-		runtime.world._update_hud()
+		publish.call()
 	HITCH.detail("card.ticket_hud_publish",measure)
 	var outcome:Dictionary={"ok":true,"category":prepared.category,"results":results,"count":results.size(),"consumed":1,"inventory_key":name,"source_item_id":prepared.source_item_id,"message":"소지 티켓1개 소비 · 원본 가중치 %d회 추첨 · TWILIGHT 소지품 소비 정책" % results.size()}
 	if int(prepared.get("bonus_draws",0))>0:
@@ -476,7 +510,7 @@ func market_draw(plan:Dictionary,inventory:Dictionary,instances:Dictionary) -> D
 	var rng:=RandomNumberGenerator.new()
 	var previous:Dictionary=runtime.state.get("ticket_redemption",{})
 	rng.state=int(previous.rng_state) if not previous.is_empty() else random.state
-	var scratch=CardEngine.new();scratch.configure(runtime.world.catalog_db);scratch.import_state(runtime.world.card_draw_fusion.export_state())
+	var scratch=CardEngine.new();scratch.configure_like(runtime.world.card_draw_fusion,runtime.world.catalog_db);scratch.import_state(runtime.world.card_draw_fusion.export_state())
 	var drawn:Dictionary=draw(plan,rng,scratch)
 	if not drawn.ok:return runtime.fail(str(drawn.reason))
 	var uses:int=int(previous.get("uses",0))
