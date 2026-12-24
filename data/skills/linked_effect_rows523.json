@@ -595,6 +595,19 @@
     }
    ]
   },
+  "lmref_55d14b18db11893e": {
+   "spell_id": 119742,
+   "row_sha256": "5c6048823b280a6d136890c33e47c836cd05ca68d0a0d5dd3c8fcbadfb93bcee",
+   "rows": [
+    {
+     "spell_id": 119732,
+     "row_sha256": "b111a722e300b923a4bcf0e3b008ac44dd16bf68b04015aa259a73c1e86634db",
+     "via": [
+      "ConditionChangeSpellID"
+     ]
+    }
+   ]
+  },
   "lmref_573451d1a0396c34": {
    "spell_id": 87318,
    "row_sha256": "4c81a2fb460ab9073fe54f8f549d12cd2a7d04ca35f9cefa191df1e4c138b47c",
@@ -644,6 +657,19 @@
      "row_sha256": "1238a7750b9d6659d3c54fc5d9b982dad838b545ad513e819b479f9e132a9113",
      "via": [
       "SpellClassID"
+     ]
+    }
+   ]
+  },
+  "lmref_59ea5986590d805d": {
+   "spell_id": 58012,
+   "row_sha256": "5f28ca37d3a46177672e34a0e868dafedf40d7dd8bd273dae7a65f68b9e0568a",
+   "rows": [
+    {
+     "spell_id": 58022,
+     "row_sha256": "1abfc227e3e8ee8530baaf5e752f83e44a83caccfd032e516efb2e13b30f8e00",
+     "via": [
+      "SpellCompositionNode"
      ]
     }
    ]
@@ -1531,6 +1557,19 @@
      "row_sha256": "94ca3a586942eebf844d20e53ffa87fa1d0b2f1bf6c0ba82c2a36450d9422167",
      "via": [
       "BuffClassID 54543 > InvokeOption"
+     ]
+    }
+   ]
+  },
+  "lmref_f4cf0dc773d37307": {
+   "spell_id": 88,
+   "row_sha256": "438ea38cffaba737978a780f3a67d2e35862d0c562d077aec08defe7edd8d5f5",
+   "rows": [
+    {
+     "spell_id": 120302,
+     "row_sha256": "ae7294bfda8e5bd66e6d1a41acf10fd187b8e1731535543a7fae7e337fe303fe",
+     "via": [
+      "SpellCompositionNode"
      ]
     }
    ]
