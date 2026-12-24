@@ -443,6 +443,10 @@
    "args": ["--kent-castle"],
    "reason": "켄트 성 공성전(선포, 성문·서문·동문·수호탑, 면류관, 수성, 놓친 일요일, 저장, 원본 공성 창, 3분 안내)을 원본 아덴 필드의 실제 Main에서 확인한다."
   },
+  "far_monsters_return_main_test": {
+   "args": ["--far-monsters"],
+   "reason": "Require that monsters and bosses keep coming over many far moves on actual Aden, that a boss left behind returns with its HP, and that nobody is taken back and built again while the player stands or hunts."
+  },
   "monster_without_picture_test": {
    "args": ["--without-picture"],
    "reason": "Require that a monster whose original body cannot be drawn neither strikes nor pays, and returns with its body, on actual Main."
