@@ -7,9 +7,12 @@ extends SceneTree
 ## 모두 받기 pays nothing, and once its save works it pays once.
 ## Fixtures (not original values): the three missions' progress set to their
 ## goal; the save of one mission's claim fails (an injected writer error).
-## Today no receivable mission has a reward the supplier refuses (2918, 2998
-## and 3108 are PartyDungeonComplete missions, not counted), so the refusal is
-## the claim's own save failure. Headless: the 모두 받기 button's activation;
+## 2998 and 3108 are PartyDungeonComplete missions, not counted; the daily 2918
+## counts any dungeon entry (user decision 2026-12-24) but the supplier refuses
+## its own reward (TestItem 113882 드래곤의 사파이어), so the three are the
+## others and the refusal is the claim's own save failure. Then a dungeon entry
+## completes all seven: 일간 미션 달성 7/7 pays its blessing once, 2918 keeps
+## its reward. Headless: the 모두 받기 button's activation;
 ## with a display, a tap on it.
 const QA=preload("res://tests/qa_class_selection.gd")
 const PRESENCE=preload("res://tests/pack_presence.gd")
@@ -17,6 +20,7 @@ const SRC=preload("res://scripts/routine523/routine523_source.gd")
 const SAVE_WRITER=preload("res://scripts/skills/save_writer.gd")
 const SAVE_JSON=preload("res://scripts/save/save_json.gd")
 const TYPE: int=4
+const PARTY_DUNGEON: int=2918
 var checks: int=0
 var failures: Array[String]=[]
 var evidence: Dictionary={}
@@ -77,7 +81,7 @@ func main() -> void:
 	var candidates: Array=[]
 	for id: int in routines.contract().get("by_type",{}).get(TYPE,[]):
 		var m: Dictionary=routines.mission(id)
-		if (m.reasons as Array).is_empty() and int(m.type)!=SRC.COMPLETE_TYPE and not routines.claimed(id) and m.has("goal"):candidates.append(id)
+		if (m.reasons as Array).is_empty() and int(m.type)!=SRC.COMPLETE_TYPE and not routines.claimed(id) and m.has("goal") and id!=PARTY_DUNGEON:candidates.append(id)
 	evidence["daily_offered"]=candidates.size()
 	if not check(candidates.size()>=3,"three offered 일간 missions: %d" % candidates.size()):return
 	var picked: Array=candidates.slice(0,3)
@@ -114,6 +118,21 @@ func main() -> void:
 	var fourth: Dictionary=await press_claim_all()
 	check(not fourth.get("ok",true) and world.inventory==settled,"nothing is paid twice: "+str(fourth))
 	world.equipment_collections.test_save_writer=Callable()
+	all_seven(routines)
+
+func all_seven(routines: Object) -> void:
+	var complete: int=int(routines.contract().complete_by_type[TYPE])
+	var daily: Array=routines.contract().by_type[TYPE]
+	for id: int in daily:
+		if id!=PARTY_DUNGEON and not routines.claimed(id):routines.state.progress[str(id)]=int(routines.mission(id).goal.amount)
+	check(daily.size()==7 and routines.progress(complete)==6 and not routines.receivable(complete),"six of seven without a dungeon entry")
+	routines.record("dungeon_enter",{"amount":1})
+	var before: int=int(world.ain_service.blessing)
+	check(routines.progress(complete)==7 and routines.receivable(complete),"a dungeon entry makes 일간 미션 달성 7/7")
+	var paid: Dictionary=routines.claim(complete)
+	check(paid.get("ok",false) and int(paid.blessing)==300 and int(world.ain_service.blessing)==before+300 and not routines.claim(complete).get("ok",true),"it pays the table's 300 blessing once: "+str(paid))
+	var kept: Dictionary=routines.claim(PARTY_DUNGEON)
+	check(not kept.get("ok",true) and routines.receivable(PARTY_DUNGEON),"the party dungeon mission's own reward stays kept: "+str(kept))
 
 func finish(ran: bool) -> void:
 	print("ROUTINE_CLAIM_ALL_RESULT ",JSON.stringify(PRESENCE.partial({"checks":checks,"failures":failures,"mounted":ran,"evidence":evidence},ran,"the original 미션 tab 모두 받기 on actual Main")))
