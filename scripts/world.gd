@@ -6722,8 +6722,9 @@ func _activate_inventory_impl(item_name: String, loading: bool, observed: Varian
 	var npc_buffs_before: int = player_npc_buff_signature()
 	var growth_before: Array = player_growth_signature()
 	route_started = FRAME_HITCH.detail_next("item.use_route", route_started)
-	var native_stack: Dictionary
-	if loading: native_stack = await stack_owner.try_use_loading(self,item_name,selected_id,false)
+	var native_stack: Dictionary = preload("res://scripts/cards/mystery_card523.gd").try_use(self,item_name,selected_id)
+	if not native_stack.is_empty(): pass
+	elif loading: native_stack = await stack_owner.try_use_loading(self,item_name,selected_id,false)
 	elif observed is Dictionary and (observed.has("ask_box_count") or observed.has("box_quote")):
 		native_stack = preload("res://scripts/loot/box_open_quantity.gd").activate(self,item_name,selected_id,selected_source,observed)
 		if native_stack.is_empty():native_stack = stack_owner.try_use(self,item_name,selected_id,false)

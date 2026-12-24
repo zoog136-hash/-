@@ -135,7 +135,7 @@ func run() -> void:
 	var mystery: Dictionary = runtime.items.definition(reward_item(366782))
 	check(runtime.item_use.spec(pack).products[0].source.Amount == 5,"original MarketProduct pack size has priority over other seasons")
 	var mystery_spec: Dictionary = runtime.item_use.spec(mystery)
-	check(mystery_spec.get("hero_weight",-1) == world.card_draw_fusion.FUSION_WEIGHTS['희귀'],"missing mystery odds use separate existing-game balance setting")
+	check(mystery_spec.get("hero_weight",-1) == (100 if not preload("res://scripts/cards/mystery_card523.gd").odds(1,3).is_empty() else 1200),"mystery odds are the original 1%%, the setting only without its row: %s" % mystery_spec.get("hero_weight",-1))
 	# Inventory activation opens the same actual item-use UI.
 	world._on_inventory_item_activated(box.name)
 	panel = world.hud.find_child("MonsterBook523Panel",true,false)
