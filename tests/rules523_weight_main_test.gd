@@ -7,7 +7,10 @@ extends "res://tests/original_proc_main_base.gd"
 ## Before: attacks and spells at any weight, movement x0.85/0.65/0.5 from
 ## 100/150/200% (no table row), the schedule stopped at 100%.
 const LOAD = "검증 짐"
-const POTION = "HP 물약"
+## Original items one may store (자동 보관 list) and sell (BuyList).
+const STORED = "무기 마법 주문서 · 원본#137"
+const SOLD = "다크엘프 병사의 배지 · 원본#118692"
+const POTION_OFFER: int = 1930 # 잡화 상인 · 체력 회복제
 const HERCULES = "헤라클레스"
 const DECREASE = "디크리즈 웨이트"
 const COLLECTION = "28172"
@@ -34,6 +37,8 @@ func cases() -> void:
 	catalog.learned.clear()
 	for name: String in ["에너지 볼트", DECREASE]: catalog.learned[str(catalog.record_for(name).id)] = 1
 	world.equipped_items = {}
+	# The starting village is a safe zone without casts.
+	check(not world.field_map.is_safe(preload("res://tests/active_source_test_positions.gd").leave_village(world, [Vector2(40, 0)])), "on combat ground")
 	tables()
 	limit()
 	spells()
@@ -60,6 +65,11 @@ func share() -> float:
 	return float(world._inventory_weight_units()) * 100.0 / (world._carrying_capacity() * world.carried_weight.scale)
 
 func message() -> String: return str(world.hud.message_label.text)
+
+## The skill's refusal as the player reads it ("" = ready).
+func refusal(skill: Dictionary) -> String:
+	world.hud.show_message("")
+	return "" if skills.ready(skill, true) else message()
 
 func swing(target: TwilightMonster) -> bool:
 	world.player.cancel_attack()
@@ -119,19 +129,19 @@ func spells() -> void:
 	var lighter: Dictionary = catalog.record_for(DECREASE)
 	carry(50.0)
 	settle()
-	check(skills.ready(bolt), "에너지 볼트 is ready at 50%")
+	check(refusal(bolt).is_empty(), "에너지 볼트 is ready at 50%: " + message())
 	carry(97.0)
 	settle()
 	world.hud.show_message("")
 	var mana: int = world.mp
-	check(not skills.ready(bolt) and not skills.auto_wants(bolt, target), "not at 97%, for AUTO neither")
+	check(refusal(bolt) == SPELL_TEXT and not skills.auto_wants(bolt, target), "not at 97%, for AUTO neither")
 	check(not world._cast_job_skill("에너지 볼트", true) and world.mp == mana and world.pending_attack.is_empty(), "the cast is refused and free")
 	check(message() == SPELL_TEXT, "the original sentence: " + message())
 	world.hud.show_message("")
 	check(not world._cast_job_skill("에너지 볼트", false) and message().is_empty(), "AUTO's refusal is silent")
 	settle()
 	world.active_skill_buffs.clear()
-	check(skills.ready(lighter), "디크리즈 웨이트 stays castable")
+	check(refusal(lighter).is_empty(), "디크리즈 웨이트 stays castable: " + message())
 	var before: float = share()
 	check(world._cast_job_skill(DECREASE, true), "and is cast: " + message())
 	evidence["decrease"] = [before, share()]
@@ -141,21 +151,28 @@ func spells() -> void:
 
 ## Potion, purchase, storage and sale at 90%.
 func everyday() -> void:
-	world.inventory[POTION] = 10
 	world.gold = 1000000
+	world.inventory[STORED] = 10
+	world.inventory[SOLD] = 4
 	carry(90.0)
-	world.hp = 50
-	world._use_quick_item(POTION)
-	check(world.hp > 50 and int(world.inventory[POTION]) == 9, "a potion is drunk: %d HP, %d left" % [world.hp, int(world.inventory[POTION])])
-	world._buy_shop_bulk(POTION, 1)
-	check(int(world.inventory[POTION]) == 10, "a potion is bought: " + message())
-	var auto = world.inventory_automation
-	check(auto.set_target("deposit", POTION, "", true, 6).get("ok", false), "storage registered")
-	check(auto.execute("deposit", auto._stamp("deposit")).get("ok", false) and int(world.inventory[POTION]) == 6 and int(world.warehouse.stacks.get(POTION, 0)) == 4, "potions are stored")
-	check(auto.set_target("deposit", POTION, "", false).get("ok", false), "storage cleared")
+	var potion: String = world.hud_potion_name()
+	if check(not potion.is_empty(), "an HP potion of the starter kit"):
+		var held: int = int(world.inventory[potion])
+		world.hp = 50
+		world._use_quick_item(potion)
+		check(world.hp > 50 and int(world.inventory[potion]) == held - 1, "%s is drunk: %d HP, %s" % [potion, world.hp, message()])
 	var gold: int = world.gold
-	world._sell_shop_item(POTION, 1, "")
-	check(int(world.inventory[POTION]) == 5 and world.gold > gold, "a potion is sold: " + message())
+	var before: Dictionary = world.inventory.duplicate()
+	var bought: Dictionary = world.source_shop.buy_merchant(POTION_OFFER, 1, 1)
+	check(bought.get("ok", false) and world.gold < gold and world.inventory.keys().any(func(key: String) -> bool: return int(world.inventory[key]) > int(before.get(key, 0))), "a potion is bought into the bag: " + str(bought.get("reason", "")))
+	var auto = world.inventory_automation
+	var registered: Dictionary = auto.set_target("deposit", STORED, "", true, 6)
+	check(registered.get("ok", false), "storage registered: " + str(registered.get("reason", "")))
+	check(auto.execute("deposit", auto._stamp("deposit")).get("ok", false) and int(world.inventory[STORED]) == 6 and int(world.warehouse.stacks.get(STORED, 0)) == 4, "four are stored")
+	check(auto.set_target("deposit", STORED, "", false).get("ok", false), "storage cleared")
+	gold = world.gold
+	world._sell_shop_item(SOLD, 1, "")
+	check(int(world.inventory[SOLD]) == 3 and world.gold > gold, "one is sold: " + message())
 	check(share() > 82.0, "all of it above the limit: %.1f%%" % share())
 
 ## The checks read the published sheet.
@@ -220,6 +237,7 @@ func schedule() -> void:
 	var m = world.inventory_automation.maintenance
 	var definitions: Dictionary = m.schedule_definitions()
 	if not check(definitions.get("ok", false), "original schedule tables"): return
+	if not check(m.has_method("schedule_start_problem") and m.has_method("schedule_stock_pending"), "the schedule knows the weight before its start"): return
 	carry(50.0)
 	if world.has_method("auto_over_weight"): world.auto_over_weight()
 	world.hp = world._effective_max_hp()
@@ -241,10 +259,10 @@ func schedule() -> void:
 	check(not world.player.auto_enabled and m.schedule_machine.status == "행동 불가로 스케줄이 중단됩니다.", "CancelByOverWeight: " + str(m.schedule_machine.status))
 	# Something to store: home first, not a cancel.
 	var auto = world.inventory_automation
-	world.inventory[POTION] = 10
-	check(auto.set_target("deposit", POTION, "", true, 2).get("ok", false), "storage registered")
+	world.inventory[STORED] = 10
+	check(auto.set_target("deposit", STORED, "", true, 2).get("ok", false), "storage registered")
 	carry(90.0)
-	check(m.schedule_stock_pending(m.schedule_settings()) if m.has_method("schedule_stock_pending") else false, "the town step has work")
+	check(m.schedule_stock_pending(m.schedule_settings()), "the town step has work")
 	world.player.set_auto_enabled(true)
 	world._run_auto_hunt()
 	await create_timer(2.6).timeout
@@ -255,7 +273,7 @@ func schedule() -> void:
 	# No return scroll in the bag: the same original cancel after the try.
 	check(steps == ["cancel"] and m.schedule_machine.status.begins_with("행동 불가로"), "without a return scroll it ends: %s %s" % [steps, m.schedule_machine.status])
 	world.player.set_auto_enabled(false)
-	auto.set_target("deposit", POTION, "", false)
+	auto.set_target("deposit", STORED, "", false)
 	m.disable_schedule()
 	m.schedule_step_listener = Callable()
 
@@ -266,18 +284,22 @@ func exempt() -> void:
 	check(not swing(target), "refused at 97%")
 	# 헤라클레스 learned: 무게 제약 해제.
 	world.job_class = "광전사"
+	world.equipped_items = {"weapon":{"name":"검증 도끼", "type":"도끼", "slot":"weapon", "atk":20}}
+	world._invalidate_equipment_static()
 	catalog.learned[str(catalog.record_for(HERCULES).id)] = 1
 	catalog.learned[str(catalog.record_for("하울").id)] = 1
 	carry(97.0)
 	settle()
 	check(swing(target) and share() > 82.0, "헤라클레스 attacks at %.1f%%" % share())
 	settle()
-	check(skills.ready(catalog.record_for("하울")), "and casts")
+	check(refusal(catalog.record_for("하울")).is_empty(), "and casts: " + message())
 	catalog.learned.erase(str(catalog.record_for(HERCULES).id))
 	carry(97.0)
 	settle()
-	check(not swing(target) and not skills.ready(catalog.record_for("하울")), "without it neither, a physical skill included")
+	check(not swing(target) and refusal(catalog.record_for("하울")) == SPELL_TEXT, "without it neither, a physical skill included")
 	world.job_class = job()
+	world.equipped_items = {}
+	world._invalidate_equipment_static()
 	# Item collection 28172 신화의 증표 I (무게 패널티 감소).
 	var book = world.item_book523
 	check(book.prepare() and book.source.collections.has(COLLECTION), "collection 28172 is listed")
@@ -289,7 +311,7 @@ func exempt() -> void:
 	settle()
 	check(book.complete(COLLECTION) and swing(target), "its owner attacks at 97%")
 	settle()
-	check(skills.ready(catalog.record_for("에너지 볼트")), "and casts")
+	check(refusal(catalog.record_for("에너지 볼트")).is_empty(), "and casts: " + message())
 	check(book.completion_lines(book.source.effects_of(COLLECTION), {}, world.equipment_collections.totals) == PackedStringArray(["무게 82% 이상일 때 공격 가능"]), "the completion shows the sentence")
 	target.free()
 
