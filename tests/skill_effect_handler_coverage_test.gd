@@ -17,7 +17,7 @@ const PROFILES := preload("res://scripts/skills/reference_profiles523.gd")
 const ALLOWLIST: Dictionary = {"m523:spell:17744":"클리어 샷: TargetKind 601 is a party member other than the caster; there is no party"}
 const GUNNER := preload("res://scripts/skills/gunner_spells523.gd")
 const PASSIVE_MODES: Array[String] = ["stats", "proc", "mark", "stack_attack", "stack_defense", "upgrade", "amplify", "recovery", "local_passive"]
-const LOCAL_ACTIVE_MODES: Array[String] = ["local_buff", "local_heal", "local_toggle"]
+const LOCAL_ACTIVE_MODES: Array[String] = ["local_buff", "local_heal"]
 
 var checks: int = 0
 var failures: Array[String] = []

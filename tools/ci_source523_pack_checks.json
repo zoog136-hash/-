@@ -196,6 +196,10 @@
   "static_field_original_main_test": {
    "reason": "스태틱 필드's debuff and 기가 드라이브's field come from the original 523 tables."
   },
+  "spawn_kind_share_test": {
+   "args": ["--kind-share"],
+   "reason": "Require every kind of the original packs in Lands that missed some, with an unchanged number of monsters."
+  },
   "basic_passives_original_main_test": {
    "reason": "basic class passives give the original BuffBonus numbers, once, and old saves with more HP load"
   },
@@ -296,6 +300,9 @@
   "merchant_cart_weight_main_test": {
    "args": ["--combined-cart"],
    "reason": "Require original definitions, NPC touch, MAX and quantity editing and a second Main restoring the same two-item payment."
+  },
+  "toggle_skills_original_main_test": {
+   "reason": "슈팅 스타, 디그니티, 블러디 크로우, 아쿠아 프리즌의 원본 표와 실제 Main 발동은 원본 팩이 있어야 읽을 수 있다"
   },
   "craft_button_reason_main_test": {
    "reason": "Needs the original pack: 제 작 is touched in the original 제작 window on actual Main at 2000x897 without materials, without 아데나 and with everything held. Without the pack it reports skipped."
@@ -527,6 +534,9 @@
   "elemental_weapon_auto_hunt_main_test": {
    "reason": "원본 523 표와 활이 필요합니다: 화살이 없거나 사냥 중 다 떨어져도 평타와 트리플 애로우가 무형 화살로 이어지고 AUTO가 멈추지 않는지 실제 Main 자동 사냥으로 봅니다."
   },
+  "rules523_monster_main_test": {
+   "reason": "몬스터의 속성 저항·크기·언데드 표시·보스 상태 이상 면역이 원본 행과 같은지 실제 Main에서 확인"
+  },
   "ui_pointer_transfer_test": {
    "reason": "With the original bag: real touches lift, cancel, register, move and clear items between the bag and the quick slots; the worn-slot and locked-gear checks need the original gear definitions. The pack-free bag runs the same gestures in core CI."
   },
@@ -630,6 +640,9 @@
   },
   "enchant_window_redraw_main_test": {
    "reason": "Needs the original 523 tables and UI pack: after every tap, roll and 다중 강화 round the original Enchant window, changed in place, equals a window built from nothing in the same state (texts, pictures, places, button actions), and a roll writes the save once."
+  },
+  "alchemy_redraw_main_test": {
+   "reason": "Needs the original 523 tables and UI pack: after every tap the 질서의 연금 and 혼돈의 연금 pages, changed in place, equal pages built from nothing in the same state (places, colours, texts, pictures, button actions), and an old 혼돈 question starts nothing."
   },
   "enchant_multi_round_main_test": {
    "reason": "Needs the original 523 tables: one 다중 강화 round of 35 original rings on actual Main is one save and one HUD update with the results, scrolls, Adena and random state of 35 single rolls, a refused save takes the whole round back, and the 안전 구간 of original gloves runs through in one save."

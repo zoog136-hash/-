@@ -10,6 +10,15 @@
    "drop": ["duration"],
    "upgrades": {"lmref_5a981b54f9671b9d": {"stats": {"poisonImmune": 1}, "tick_damage": 60}},
    "keeps_proc": true
+  },
+  "lmref_c094ab3cf2916b1c": {
+   "name": "블러디 크로우",
+   "rows": "6183 OFF -> BuffClass 82781 (no option); 101841 ON -> BuffClass 82791 -> 101681 (range) -> 101691, and on the main target (BonusApplicationType 5) 104311; 루나틱 BuffClass 21703 (302291) puts 104411 in the place of 104311",
+   "summary": "켜면 크로우나 이도류 일반 공격이 적중할 때 12% 확률로 흑요석 1개를 쓰고 앞쪽 3칸 부채꼴의 몬스터에게 피해를 줍니다. 공격한 대상에게서는 HP 100을 더 흡수합니다. 루나틱을 익히면 흡수량이 200이 됩니다.",
+   "set": {"reference_approx523": true, "power": 120, "proc_chance": 0.12, "radius": 144, "range": 96, "targets": 8, "attack_type": "melee", "element": "physical", "proc_items": {"흑요석": 1}, "reference_visual523": {"shape": "scythe", "color": "#eb8c96"}},
+   "options": [
+    {"toggle": true, "chance": 0.12, "weapons": [9, 8], "against": "monster", "cells": 2, "items": {"흑요석": 1}, "waves": [{"shape": "cone", "cells": 3, "angle": 90, "keeps_target": true, "base": 120, "dice": 15, "sides": 10, "weapon": true, "spell": 101691}, {"drain": 1.0, "base": 100, "dice": 0, "sides": 0, "attack_type": "magic", "spell": 104311}], "with": {"lmref_ac7b29c520ec7508": {"waves": [{"shape": "cone", "cells": 3, "angle": 90, "keeps_target": true, "base": 120, "dice": 15, "sides": 10, "weapon": true, "spell": 101691}, {"drain": 1.0, "base": 200, "dice": 0, "sides": 0, "attack_type": "magic", "spell": 104411}]}}, "link": 295321, "option": 18591}
+   ]
   }
  }
 }

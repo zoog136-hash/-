@@ -289,6 +289,53 @@ static func _return_scope(field: Object, catalog: RefCounted, seconds: float) ->
 		catalog.root,catalog.manifest_sha256,source,DEF.cache_generation(),path,sha,seconds,HOTSPOTS.signature(),
 		MAP_CONTEXT.OFFLINE_PROFILE.ServiceRegionCode,MAP_CONTEXT.OFFLINE_PROFILE.WorldNo]
 
+## Gives `slots` actors of one relation to its pack's normal views. The tables
+## have no weight or count column, but 1,613 packs name one kind in more rows
+## than another: every row is one share, so a kind in two rows gets two
+## (TWILIGHT approximation). A kind the Land does not have yet comes first (the
+## one with the fewest places before the others), then the row used least so far
+## in all places with the same list, then the kind placed least in the Land.
+## The start used to be the relation ID, which steps by 10: lists of 4, 5, 6 ...
+## kinds always began on the same ones and the rest never appeared, e.g. 18
+## kinds of 공허의 사원. `placed` lives for one apply(); the result depends on
+## the original rows only, not on the save, the clock or the player.
+static func share_out(normal: Array, slots: int, per_view: int, placed: Dictionary, counts: Dictionary) -> void:
+	if normal.is_empty(): return
+	normal.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return [int(a.NpcClassID), int(a.ID)] < [int(b.NpcClassID), int(b.ID)])
+	var kinds: Array = normal.map(func(view: Dictionary) -> String: return "%d:%d" % [int(view.NpcClassID), int(view.get("NpcLevel", 0))])
+	var shared: Array = placed.get_or_add("|".join(kinds), [])
+	if shared.is_empty():
+		shared.resize(normal.size())
+		shared.fill(0)
+	var land: Dictionary = placed.get_or_add("", {})
+	var places: Dictionary = placed.get("places", {})
+	for _slot: int in slots:
+		var best: int = -1
+		var least: Array = []
+		for index: int in normal.size():
+			if int(counts.get(int(normal[index].ID), 0)) >= per_view: continue
+			var everywhere: int = int(land.get(int(normal[index].NpcClassID), 0))
+			var rank: Array = [mini(everywhere, 1), 0 if everywhere > 0 else int(places.get(int(normal[index].NpcClassID), 0)), shared[index], everywhere]
+			if best >= 0 and rank >= least: continue
+			best = index
+			least = rank
+		if best < 0: return
+		var view: Dictionary = normal[best]
+		shared[best] += 1
+		land[int(view.NpcClassID)] = int(land.get(int(view.NpcClassID), 0)) + 1
+		counts[int(view.ID)] = int(counts.get(int(view.ID), 0)) + 1
+
+## NpcClassID -> number of places in the Land whose pack names it.
+static func kind_places(catalog: RefCounted) -> Dictionary:
+	var packs: Dictionary = {}
+	for relation: Dictionary in catalog.shard.spawn_relations:
+		packs[int(relation.NpcSpawnPackID)] = int(packs.get(int(relation.NpcSpawnPackID), 0)) + 1
+	var out: Dictionary = {}
+	for pack_id: int in packs:
+		for view: Dictionary in catalog.views_by_pack.get(pack_id, []):
+			out[int(view.NpcClassID)] = int(out.get(int(view.NpcClassID), 0)) + int(packs[pack_id])
+	return out
+
 ## Rebuilds the field's monster regions. Returns a summary for the HUD notice.
 static func apply(field: Object, catalog: RefCounted = null, memo: Variant = null) -> Dictionary:
 	var summary: Dictionary = {"ok": false, "regions": 0, "bosses": 0, "slots": 0, "relations": 0, "skipped": {}, "placement_policy": PLACEMENT_POLICY}
@@ -326,6 +373,7 @@ static func apply(field: Object, catalog: RefCounted = null, memo: Variant = nul
 	# clipping, weekly scheduling and spawn counts still belong to each area.
 	var eligible_by_pack: Dictionary = {}
 	var absent_body_by_sprite: Dictionary = {}
+	var placed: Dictionary = {"places": kind_places(catalog)}
 	for relation: Dictionary in catalog.shard.spawn_relations:
 		var territory: Dictionary = catalog.territories.get(int(relation.TerritoriesID), {})
 		var pack_id: int = int(relation.NpcSpawnPackID)
@@ -367,8 +415,7 @@ static func apply(field: Object, catalog: RefCounted = null, memo: Variant = nul
 		summary.relations += 1
 		var budget: int = clampi(ceili(float(box.get_area()) / float(CELLS_PER_ACTOR)), MIN_PER_RELATION, MAX_PER_RELATION)
 		# Bosses are kept apart from the normal budget. A pack's normal views
-		# share the relation budget round-robin; the start rotates by relation
-		# so large mixed packs still show each kind somewhere in the field.
+		# share the relation budget (share_out).
 		var normal: Array = []
 		var counts: Dictionary = {}
 		# Kinds of the original pack on this server, before any of them is left out.
@@ -376,7 +423,6 @@ static func apply(field: Object, catalog: RefCounted = null, memo: Variant = nul
 		for view: Dictionary in views:
 			if spawn_boss(catalog.npcs.get(int(view.NpcClassID), {}), territory) or _hidden_monster(int(view.NpcClassID), pack_kinds): counts[int(view.ID)] = 1
 			else: normal.append(view)
-		normal.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return int(a.ID) < int(b.ID))
 		if normal.size()==views.size() and budget<=MAX_PER_RELATION-4:
 			budget+=hotspot_bonus(int(catalog.land.get("ID",-1)),territory,box,not schedule.is_empty(),normal.size(),budget,hotspots)
 		# A listed hunting spot (field_hotspots523) adds to the count above. A
@@ -388,14 +434,7 @@ static func apply(field: Object, catalog: RefCounted = null, memo: Variant = nul
 			per_view = maxi(MAX_PER_VIEW, ceili(float(budget) / float(normal.size())))
 			summary.hotspot_zones = summary.get("hotspot_zones", {})
 			summary.hotspot_zones[hotspot.key] = int(summary.hotspot_zones.get(hotspot.key, 0)) + budget
-		# Relation IDs step by 10: with the changing kinds (기란감옥 죄수) a list
-		# of five started on the same kind in every room. Those packs count on.
-		var start: int = int(relation.ID)
-		if normal.any(func(view: Dictionary) -> bool: return FORMS.next_form(int(view.NpcClassID)) > 0): start = int(summary.relations)
-		for index: int in range(mini(budget, normal.size() * per_view)):
-			if normal.is_empty(): break
-			var chosen: Dictionary = normal[(index + start) % normal.size()]
-			counts[int(chosen.ID)] = int(counts.get(int(chosen.ID), 0)) + 1
+		share_out(normal, mini(budget, normal.size() * per_view), per_view, placed, counts)
 		for view: Dictionary in views:
 			var count: int = int(counts.get(int(view.ID), 0))
 			if count < 1: continue

@@ -161,11 +161,13 @@ func can_affect(skill: Dictionary, target: TwilightMonster) -> bool:
 	if not is_instance_valid(target) or target.dead: return false
 	var kind := str(skill.get("status", ""))
 	if kind not in ["stun", "hold", "fear", "silence", "slow", "poison", "bleed", "dark", "ice"] or target.status_immunities.has(kind): return false
-	if kind != "slow" and effective_resistance(target,kind) >= 100: return false
+	if kind != "slow" and effective_resistance(target,str(skill.get("resistance",kind))) >= 100: return false
 	return float(skill.get("status_chance", .6)) > 0
 
 func chance(skill: Dictionary, target: TwilightMonster, world: Node) -> float:
-	var kind: String=str(skill.get("status",""))
+	# "resistance": the original SpecialResistanceType of the spell, when the
+	# host control that stands for it is another one.
+	var kind: String=str(skill.get("resistance",skill.get("status","")))
 	var resistance: float=effective_resistance(target,kind)
 	var accuracy_bonus: float=0.0
 	var halphas: Variant=world.get("halphas_star")
