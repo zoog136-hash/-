@@ -212,6 +212,7 @@ func reviews() -> void:
 	# lacks the optional index, without changing any installed pack files.
 	var selected:=OS.get_environment("TWILIGHT_SOURCE523_UI_ICONS")
 	OS.set_environment("TWILIGHT_SOURCE523_UI_ICONS","user://missing-storage-selection/icons.json")
+	dispatch._complete.clear() # the open window keeps the records it has read
 	var fallback:=await press("_storage")
 	OS.set_environment("TWILIGHT_SOURCE523_UI_ICONS",selected)
 	if not fallback:return
