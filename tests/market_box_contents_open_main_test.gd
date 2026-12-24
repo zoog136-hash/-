@@ -73,7 +73,7 @@ func run() -> void:
 		await _token()
 		_worn()
 		await _elements()
-		_oracle()
+		await _oracle()
 	world.queue_free()
 	await _frames(2)
 	print(MARKER, " ", JSON.stringify({"checks": checks, "failures": failures, "offers": picked, "boxes": opened.size(), "given": given}))
@@ -303,13 +303,21 @@ func _worn() -> void:
 		ck(str(world.equipped_items.get(slot, {}).get("instance_id", "")) == str(made[0]), "%s is worn in %s" % [name, slot])
 		ck(int(world._equipment_attribute_bonus(ability)) == bare + 1, "%s adds 1 %s" % [name, ability])
 
-## 그랑카인의 신탁서 comes out of its box as the original stack.
+## 그랑카인의 신탁서 out of its box is the original stack, and its original 30
+## minute buff runs from the bag.
 func _oracle() -> void:
 	var entry: Dictionary = _row(ORACLE_BOX, ORACLE)
 	if not ck(not entry.is_empty() and int(entry.amount) == 1, "the box holds %s ×1" % PK.label(ORACLE)): return
 	var held: int = _amount(ORACLE)
 	var result: Dictionary = _give(ORACLE_BOX, entry)
-	ck(result.get("ok", false) and _amount(ORACLE) == held + 1, "it gives the original stack: %s %d -> %d" % [result, held, _amount(ORACLE)])
+	if not ck(result.get("ok", false) and _amount(ORACLE) == held + 1, "it gives the original stack: %s" % result.get("reason", "")): return
+	var proof: Dictionary = _proof(ORACLE)
+	var running: Dictionary = world.active_item_buffs.duplicate()
+	await world._activate_inventory_input(str(proof.name) + "@@@" + str(proof.uid))
+	await _frames(2)
+	var started: Array = world.active_item_buffs.keys().filter(func(key: String) -> bool: return not running.has(key))
+	ck(_amount(ORACLE) == held and started.size() == 1 and is_equal_approx(float(world.active_item_buffs[started[0]].get("duration", 0)), 1800.0),
+		"it runs 30 minutes for one: %s %s" % [started, world.hud.message_label.text])
 
 ## Each scroll of the selection box, used from the bag in the original window.
 func _elements() -> void:

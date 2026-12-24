@@ -31,7 +31,8 @@ const INVEN_ONLY: Dictionary = {
 ## 증표 #215394 (the material of 17 permanent original crafts, paid from its
 ## original stack), nor the four 속성 무기 강화 주문서 (각인) #175582, #175592,
 ## #175602 and #175612, which the enhancement window spends from their original
-## stack, nor 그랑카인의 신탁서 #352344, whose 30 minute buff works from the bag.
+## stack, nor 그랑카인의 신탁서 #352344, whose original
+## buff runs from the bag (original_item_uses523).
 ## 빛나는 장비 강화
 ## 주문서 #320802 is not here (user decision 2026-12-20): since 08985dffc its
 ## original stack has a 523 supply route (source523_cash_packages
