@@ -10,6 +10,20 @@ const SOURCE = preload("res://scripts/resources/current523_definition_rows.gd")
 const NEXT_FORM_TYPE: int = 25
 ## 제니스 퀸 → 감시자 리퍼 → hidden boss is the longest original chain (3).
 const MAX_CHAIN: int = 4
+## 기르타스 -> 진 기르타스: the raid's texts tell the change, the tables name no
+## attribute for it and put both on one cell (scripts/dungeons/girtas_raid523.gd).
+const RAID_FORMS: Dictionary = {64852: 64862}
+## [지배의 탑] 보스 소환석 -> [지배의 탑 정상][특수][보스] of the same name (user
+## decision 2026-12-24). The original stone casts a summon (NpcAttribute 31)
+## whose set names no class in the client. The stones' spawn level is 1, so the
+## bosses take the one of the four that have a pack of their own (101214-101244).
+const STONE_FORMS: Dictionary = {65153:65994, 65163:66004, 65173:66014, 65183:66024, 65193:66034,
+	65203:66044, 65213:66054, 65223:66064, 65233:66074, 65243:66084}
+const STONE_BOSS_LEVEL: int = 95
+## The level a class fights at where its spawn row says `placed`.
+static func spawn_level(npc_id: int, placed: int) -> int:
+	return STONE_BOSS_LEVEL if STONE_FORMS.values().has(npc_id) else placed
+
 ## Kinds whose change belongs to content with its own run or staging.
 const STAGED_LABELS: Array[String] = ["[이벤트]", "[도전", "[시련", "[초보존]", "[파티던전", "[테스트]", "[월드보스]", "[혈맹레이드]", "[할파스레이드]", "[디펜스]"]
 
@@ -30,6 +44,8 @@ static func next_form(npc_id: int) -> int:
 	return form
 
 static func _read_next_form(npc_id: int) -> int:
+	var told: int = int(RAID_FORMS.get(npc_id, STONE_FORMS.get(npc_id, 0)))
+	if told > 0 and not SOURCE.row("NpcClass", told).is_empty(): return told
 	for row: Dictionary in SOURCE.related("NpcAttribute", "NpcClassID", npc_id):
 		if int(row.get("NpcAttributeTypeID", 0)) != NEXT_FORM_TYPE: continue
 		var target: int = int(row.get("Value", 0))

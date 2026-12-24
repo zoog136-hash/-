@@ -110,7 +110,7 @@ static func confirmation_spec(question: String, description: String, cancel_acti
 	}
 
 func _open_box() -> Dictionary:
-	var question: String="선택한 아이템 %d개를 영구 삭제하시겠습니까?" % _count if _operation=="delete" else (QUESTIONS[_operation] % [_item_name,_count])
+	var question: String="%d개의 아이템을 삭제하시겠습니까?" % _count if _operation=="delete" else (QUESTIONS[_operation] % [_item_name,_count])
 	var spec: Dictionary=confirmation_spec(question,"%s %d" % [_item_name,_count],Callable(self,"_close_requested"),Callable(self,"_confirm"))
 	var shown: Dictionary=_show(BOX,spec,"confirm")
 	if not shown.get("ok",false) or (_item_class_id <= 0 and _storage_record.is_empty()):return shown
