@@ -175,6 +175,9 @@
   "held_passives_original_main_test": {
    "reason": "Original class passive effects on actual Main need the original 523 tables."
   },
+  "blocked_original_skills_main_test": {
+   "reason": "네 직업 스킬(체인 라이트닝·미스틱, 컨트롤 오라, 임페리얼 디펜스, 데스 스나이핑)이 원본 523 행대로 발동·적용되는지 원본 표와 직접 대조"
+  },
   "static_field_original_main_test": {
    "reason": "스태틱 필드's debuff and 기가 드라이브's field come from the original 523 tables."
   },

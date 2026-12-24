@@ -987,7 +987,18 @@ func import_state(data: Dictionary) -> void:
 	migrate_slots()
 	revision += 1
 
+## Active skills that ran nothing until their original rows were bound: an
+## earlier version took them off their quick slot when it loaded the save.
+const REOPENED_SLOTS: Array[String] = ["lm_ec6fd92ac55c73e9"]
+
 func migrate_slots() -> void:
+	for index: int in range(world.quickslots.size()):
+		var kept: Variant = archived.get("slot_%d" % index)
+		if not kept is Dictionary or not world.quickslots[index].is_empty(): continue
+		var record: Dictionary = record_for(str(kept.get("skill_id", kept.get("id", ""))))
+		if not REOPENED_SLOTS.has(str(record.get("id", ""))) or not owned(record): continue
+		world.quickslots[index] = kept.duplicate(true)
+		archived.erase("slot_%d" % index)
 	for index: int in range(world.quickslots.size()):
 		var entry: Dictionary = world.quickslots[index]
 		if str(entry.get("kind", "")) != "skill": continue
