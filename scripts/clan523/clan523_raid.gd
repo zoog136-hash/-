@@ -18,7 +18,11 @@ extends RefCounted
 ##    come to fight it.
 ##  - The ranking is between the server's clans; the local clan is the only
 ##    one, so a clear inside TimeLimit earns the Rank 1 reward and the grade S
-##    box, one of each per clear (the original mails both once a week).
+##    box at once. The box comes once a week per raid, as the original grade
+##    reward (UIStaticTextData_Korean CLANRAID_ALL\LABEL_EVENT,
+##    HELPPOPUP_CLANRAID\ND\ND_REWARD\LABEL_1: mailed every Monday 05:05, the
+##    raids start again at 05:10). The Rank 1 emblem comes with every clear;
+##    the original mails it once a week too.
 ##  - The original HP is sized for a 50-member clan: AI members hit it for
 ##    max HP / clan_society.raid_member_hits_to_kill each.
 const SOURCE = preload("res://scripts/resources/current523_definition_rows.gd")
@@ -26,6 +30,10 @@ const Clan = preload("res://scripts/clan523/clan523.gd")
 const STACK = preload("res://scripts/loot/current523_native_stack.gd")
 const ORIM_VIEW = preload("res://scripts/orim523/orim523_actor_view.gd")
 const RETRY_MSEC := 30000
+## The raids start again on Monday 05:10: ClanRaidPolicy
+## Clanraid_Open_Block_After_Reset (600 s) after the 05:00 day boundary. The
+## texts name no time zone; the game's own KST days are used.
+const WEEK_DELAY := 600
 static var _definition: Dictionary = {}
 static var _attempted_at: int = -RETRY_MSEC
 
@@ -302,7 +310,7 @@ static func _top(raid: Dictionary) -> Dictionary:
 static func _payable(reward: Dictionary) -> bool:
 	return reward.get("kind")=="Item" and int(reward.get("reward_id",0))>0 and int(reward.get("class_id",0))>0 and int(reward.get("amount",0))>0 and int(reward.get("bless",0)) in [1,2,3]
 
-## What one clear pays: the rank 1 emblem and the grade S box.
+## What a clear pays: the rank 1 emblem and, once a week, the grade S box.
 static func clear_rewards(raid: Dictionary) -> Array:
 	return [_top(raid),raid.get("grade_box",{})].filter(_payable)
 
@@ -312,6 +320,22 @@ static func reward_key(raid: Dictionary) -> String:
 
 static func _pending_key(raid: Dictionary, reward: Dictionary) -> String:
 	return "%d/%d/%d/%d/%d" % [int(raid.id),int(reward.reward_id),int(reward.class_id),int(reward.amount),int(reward.bless)]
+
+## Day number of the Monday whose raid week holds this time.
+static func week_key(unix_time: int) -> int:
+	var day: int=Clan.day_key(unix_time-WEEK_DELAY)
+	return day-posmod(day+3,7) # day 0 (1970-01-01) is a Thursday
+
+## This week's box of the raid is given or owed. raid.box_weeks keeps the week
+## of the last box; a clock set back stays before it and gives no other.
+func _box_taken(raid: Dictionary, at: int) -> bool:
+	return int(record().get("box_weeks",{}).get(str(int(raid.id)),-1))>=week_key(at)
+
+func _box_notice(raid: Dictionary, at: int) -> String:
+	var box: Dictionary=raid.get("grade_box",{})
+	if not _payable(box) or not _box_taken(raid,at):return ""
+	if int(record().get("pending_rewards",{}).get(_pending_key(raid,box),0))>0:return "이번 주 S등급 보상은 수령 대기 중입니다"
+	return "이번 주 S등급 보상은 이미 받았습니다"
 
 func _pending_count(raid: Dictionary) -> int:
 	var pending: Dictionary=record().get("pending_rewards",{})
@@ -375,6 +399,14 @@ func _finish(cleared: bool, why: String, completed_at: int = -1) -> Dictionary:
 		next_record.best = best
 		message = "혈맹 레이드 '%s' 성공 · %s" % [str(raid.get("name","")), _clock_text(seconds)]
 		for reward: Dictionary in clear_rewards(raid):
+			if not reward.has("rank"):
+				var notice: String = _box_notice(raid, completed_at)
+				if not notice.is_empty():
+					message += " · " + notice
+					continue
+				var weeks: Dictionary = next_record.get("box_weeks", {})
+				weeks[str(int(raid.id))] = week_key(completed_at)
+				next_record.box_weeks = weeks
 			var staged: Dictionary = _stage_reward(int(raid.id),reward) if overrides.is_empty() else _stage_over(overrides,int(raid.id),reward)
 			if staged.get("ok", false):
 				overrides = staged.overrides
@@ -465,7 +497,7 @@ func snapshot() -> Dictionary:
 		var q: Dictionary = _quote(int(raid.id),counts) if c != null and c.has_clan() else {"ok":false,"reason":"혈맹이 없습니다"}
 		rows.append({"id":int(raid.id),"name":str(raid.name),"grade":str(raid.grade),"min_level":int(raid.min_level),"cost":int(raid.cost),
 			"cost_name":str(raid.cost_name),"have":int(counts[cost_id]),"pending":_pending_count(raid),"time_limit":int(raid.get("time_limit",0)),
-			"boss_hp":int(raid.get("boss",{}).get("hp",0)),"rewards":raid.rewards,"grade_box":raid.get("grade_box",{}),"held":str(raid.held),"ready":q.ok,"reason":str(q.get("reason","")),
+			"boss_hp":int(raid.get("boss",{}).get("hp",0)),"rewards":raid.rewards,"grade_box":raid.get("grade_box",{}),"box_notice":_box_notice(raid,now()),"held":str(raid.held),"ready":q.ok,"reason":str(q.get("reason","")),
 			"clears":int(record().get("clears",{}).get(str(int(raid.id)),0)),"best":int(record().get("best",{}).get(str(int(raid.id)),-1))})
 	var result: Dictionary=status()
 	result.merge({"ok":data.get("ok",false),"problem":str(data.get("problem","")),"raids":rows})

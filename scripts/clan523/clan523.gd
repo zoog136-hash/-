@@ -243,6 +243,10 @@ static func validate(value: Variant) -> String:
 	for id: Variant in value.weekly_claimed:
 		if not _integer(id): return "혈맹 저장 값 오류: weekly_claimed"
 	var raid: Variant=value.get("raid",{})
+	if raid is Dictionary and raid.has("box_weeks"):
+		if not raid.box_weeks is Dictionary:return "혈맹 레이드 보상 기록 오류"
+		for key: Variant in raid.box_weeks:
+			if not str(key).is_valid_int() or not _integer(raid.box_weeks[key]):return "혈맹 레이드 보상 기록 오류"
 	if raid is Dictionary and raid.has("pending_rewards"):
 		if not raid.pending_rewards is Dictionary or not raid.get("clears") is Dictionary:return "혈맹 레이드 보상 기록 오류"
 		for key: Variant in raid.pending_rewards:

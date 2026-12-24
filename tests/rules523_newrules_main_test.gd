@@ -2,7 +2,7 @@ extends SceneTree
 ## Two rules built from original rows, on actual Main:
 ##  - 혈맹 레이드 등급 보상: ClanRaidRankGrade (MinPercent 0) ->
 ##    ClanRaidRankGradeReward -> the "토벌 상자 (S)" of each raid is given once
-##    a clear with the rank 1 emblem, waits when it cannot be given, and opens.
+##    a week and raid (Monday 05:10) beside the emblem of every clear, waits when it cannot be given, and opens.
 ##  - 회상의 촛불 #1122: one candle returns every invested point (elixir points
 ##    too) to 보너스 스탯 and restores Class.InitStat*, in one save, from the
 ##    bag and from 스탯 초기화 of the stat window; no point is ever lost.
@@ -16,6 +16,8 @@ const INV = preload("res://scripts/loot/patch523_item_inventory.gd")
 const CLASSES = preload("res://scripts/characters/class_catalog.gd")
 const WALLETS = preload("res://scripts/loot/currency_drops.gd")
 const CANDLE := 1122
+## Monday 2027-01-04 05:10 KST.
+const MONDAY := 1799007000
 const STATS := ["str","dex","con","int","wis","cha"]
 ## ClanRaidClass -> the grade S box (ItemClass).
 const BOXES := {1:372478,32:372538,42:372598,74:372658,93:372718,121:372778,133:372838}
@@ -110,10 +112,15 @@ func raid_boxes() -> void:
 		check(result.get("ok", false) and held(BOXES[id]) == 0 and gained.all(func(amount: int) -> bool: return amount == AMOUNTS[id]), "raid %d: the box opens and gives its four rows %s: %s" % [id, gained, result.get("message", result.get("reason", ""))])
 		opened[id] = str(result.get("message", ""))
 	evidence["opened"] = opened
-	# A failed result save pays nothing; the retry pays once.
+	weekly_boxes(raid)
+	# A failed result save pays nothing; the retry pays once. (A new week.)
+	world.ai_users.state.now_override = MONDAY + 14 * 86400
+	clan = world.clan523
+	var marked: Dictionary = clan.state.raid.box_weeks.duplicate(true)
 	world.equipment_collections.test_save_writer = refuse
 	clear(raid, 1)
 	check(held(BOXES[1]) == 0 and not raid.active().is_empty(), "a refused save gives no box")
+	check(clan.state.raid.box_weeks == marked and not raid._box_taken(RAID.raid_row(1), raid.now()), "a refused save marks no week")
 	world.equipment_collections.test_save_writer = Callable()
 	check(raid._finish(true, "").ok and held(BOXES[1]) == 1, "the retry gives one box")
 	# Both rewards of a clear may wait; an older save owes only the emblem.
@@ -134,11 +141,76 @@ func raid_boxes() -> void:
 	check(held(BOXES[1]) == 2 and not world.clan523.state.raid.has("pending_rewards"), "and a reload owes nothing")
 	state.raid.pending_rewards = {box_key:2}
 	check(not CLAN.validate(state).is_empty(), "never more boxes than clears")
+	world.ai_users.state.now_override = -1
 
-func clear(raid: Object, id: int) -> void:
+## One box a week and raid, one emblem a clear.
+func weekly_boxes(raid: Object) -> void:
+	var clock: Object = world.ai_users.state
+	var emblem: int = int(RAID._top(RAID.raid_row(1)).class_id)
+	var base: int = held(emblem)
+	var page: Callable = func(id: int) -> Dictionary: return raid.snapshot().raids.filter(func(entry: Dictionary) -> bool: return int(entry.id) == id)[0]
+	check(Time.get_datetime_string_from_unix_time(MONDAY + 9 * 3600) == "2027-01-04T05:10:00" and Time.get_datetime_dict_from_unix_time(MONDAY + 9 * 3600).weekday == Time.WEEKDAY_MONDAY, "the test Monday is 05:10 KST")
+	check(RAID.week_key(MONDAY) == RAID.week_key(MONDAY + 7 * 86400 - 1) and RAID.week_key(MONDAY) == RAID.week_key(MONDAY - 1) + 7 and RAID.week_key(MONDAY + 7 * 86400) == RAID.week_key(MONDAY) + 7, "a raid week runs from Monday 05:10 to the next Monday 05:10")
+	# An older save: clears, but no week recorded.
+	var old: Dictionary = world.clan523.export_state()
+	old.raid.erase("box_weeks")
+	check(CLAN.validate(old).is_empty(), "an older save without the week record opens")
+	world.clan523.import_state(old)
+	check(world.clan523.export_state() == old, "and is not changed by opening")
+	clock.now_override = MONDAY
+	check(page.call(1).box_notice == "", "the raid page has no notice before the first clear")
+	var first: Dictionary = clear(raid, 1)
+	check(first.ok and held(BOXES[1]) == 1 and held(emblem) == base + 1 and not str(first.reason).contains("이번 주"), "the first clear of the week gives the box to an older save: " + str(first.get("reason", "")))
+	# The last second of the same week.
+	clock.now_override = MONDAY + 7 * 86400 - 1
+	var second: Dictionary = clear(raid, 1)
+	evidence["second_clear"] = second.get("reason", "")
+	check(second.ok and held(BOXES[1]) == 1 and held(emblem) == base + 2 and int(world.clan523.state.raid.clears["1"]) == int(old.raid.clears["1"]) + 2 and not world.clan523.state.raid.has("pending_rewards"), "a second clear in the week gives the emblem only")
+	check(str(second.get("reason", "")).ends_with(" · 이번 주 S등급 보상은 이미 받았습니다"), "and says so: " + str(second.get("reason", "")))
+	check(page.call(1).box_notice == "이번 주 S등급 보상은 이미 받았습니다" and page.call(32).box_notice == "", "the raid page says it before the raid starts, for that raid only")
+	var panel: Control = preload("res://scripts/clan523/clan523_manage_panel.gd").new()
+	root.add_child(panel)
+	panel.configure(world.hud, null, "raids")
+	var texts: Array = panel.find_children("*", "Label", true, false).map(func(label: Label) -> String: return label.text)
+	check(texts.filter(func(text: String) -> bool: return text.contains("이번 주 S등급 보상은 이미 받았습니다")).size() == 1 and texts.any(func(text: String) -> bool: return text.contains("매주 월요일 05:10에 초기화됩니다")), "the raid page shows the notice at one raid and the weekly rule")
+	panel.free()
+	# Another raid has its own week.
+	check(clear(raid, 32).ok and held(BOXES[32]) == 1 and held(BOXES[1]) == 1, "another raid gives its own box in the same week")
+	world._load_game(true)
+	check(clear(raid, 1).ok and clear(raid, 32).ok and held(BOXES[1]) == 1 and held(BOXES[32]) == 1 and held(emblem) == base + 3, "a reload keeps the week of both raids")
+	# Next Monday 05:10, then the clock goes back.
+	clock.now_override = MONDAY + 7 * 86400
+	check(page.call(1).box_notice == "" and clear(raid, 1).ok and held(BOXES[1]) == 2, "next Monday gives the next box")
+	for back: int in [MONDAY + 7 * 86400 - 1, MONDAY, MONDAY - 30 * 86400]:
+		clock.now_override = back
+		check(clear(raid, 1).ok and held(BOXES[1]) == 2, "a clock set back to %d gives no second box" % back)
+	# A box that waits counts as this week's box.
+	var row: Dictionary = RAID.raid_row(42)
+	var item: int = int(row.grade_box.class_id)
+	var key: String = RAID._pending_key(row, row.grade_box)
+	clock.now_override = MONDAY + 7 * 86400
+	row.grade_box.class_id = 999999999
+	var unknown: String = RAID._pending_key(row, row.grade_box)
+	check(clear(raid, 42).ok and held(BOXES[42]) == 0 and int(world.clan523.state.raid.get("pending_rewards", {}).get(unknown, 0)) == 1, "a box that cannot be given waits")
+	row.grade_box.class_id = item
+	var owed: Dictionary = world.clan523.export_state()
+	owed.raid.pending_rewards = {key:1}
+	world.clan523.import_state(owed)
+	var again: Dictionary = clear(raid, 42)
+	check(again.ok and held(BOXES[42]) == 0 and world.clan523.state.raid.pending_rewards == {key:1} and str(again.reason).ends_with(" · 이번 주 S등급 보상은 수령 대기 중입니다"), "a waiting box is not owed twice in the week: " + str(again.get("reason", "")))
+	check(raid.claim_reward(42).ok and held(BOXES[42]) == 1 and clear(raid, 42).ok and held(BOXES[42]) == 1 and page.call(42).box_notice == "이번 주 S등급 보상은 이미 받았습니다", "received later, it is still this week's box")
+	var broken: Dictionary = world.clan523.export_state()
+	broken.raid.box_weeks = {"1":"x"}
+	check(not CLAN.validate(broken).is_empty(), "a damaged week record is refused")
+	# The checks after this one count raid 1 from no box.
+	for i: int in 2:
+		STACK.try_use(world, reference(BOXES[1]).get_slice("@@@", 0), reference(BOXES[1]).get_slice("@@@", 1))
+	check(held(BOXES[1]) == 0, "both boxes open")
+
+func clear(raid: Object, id: int) -> Dictionary:
 	world.clan523.state["raid"] = world.clan523.state.get("raid", {})
 	world.clan523.state.raid["active"] = {"id":id, "started":raid.now(), "deadline":raid.now() + 3600}
-	raid._finish(true, "")
+	return raid._finish(true, "")
 
 # -------------------------------------------------------------- stat reset
 
