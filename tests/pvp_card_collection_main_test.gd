@@ -84,8 +84,8 @@ func bonus_type(effect: Dictionary) -> String:
 func blocked(id: String, code: String) -> bool:
 	return world.card_collections.core.availability[id].has("effect_unsupported:" + code)
 
-## Every row of the three codes is applied in its original unit; the rows with
-## no receiver keep saying so.
+## Every row of the three codes is applied in its original unit; the PVP 대미지
+## 증가 row has a code of its own (rules523_collect_main_test measures it).
 func original_units() -> void:
 	var counts: Dictionary = {}
 	for row: Dictionary in world.card_collections.core.definitions:
@@ -93,8 +93,8 @@ func original_units() -> void:
 			var code: String = code_of(effect)
 			var kind: String = bonus_type(effect)
 			if kind == "PVPPierceDamageReductionPercent":
-				counts["waiting"] = int(counts.get("waiting", 0)) + 1
-				check(blocked(str(row.id), code), "no receiver yet: " + str(row.name) + " " + kind)
+				counts["increase"] = int(counts.get("increase", 0)) + 1
+				check(code == "pvp_damage_amplification:percent" and not blocked(str(row.id), code), "PVP 대미지 증가 has its own code: " + str(row.name))
 			elif UNLOCKED.has(code):
 				counts[code] = int(counts.get(code, 0)) + 1
 				check(not blocked(str(row.id), code), "applied: " + str(row.name) + " " + code)

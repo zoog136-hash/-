@@ -48,6 +48,9 @@
   "item_book_pvp_main_test": {
    "reason": "원본 523 팩이 있어야 실제 Main의 아이템 컬렉션 PvP 보상(26/12/23/22/8/8행)을 실물 등록·AI 유저 타격·재시작으로 검사합니다. 가이드 컬렉션과 연결돼도 한 번만 더해지고 몬스터 전투는 그대로인지 봅니다."
   },
+  "rules523_collect_main_test": {
+   "reason": "아이템·카드 컬렉션 보상, PVP 대미지 증가·회피, 선공 인식 불가, PVE 전용 옵션, 유일의 증표 효과가 원본 수치대로 읽히고 예전 저장에도 적용되는지 원본 팩의 실제 Main에서 확인"
+  },
   "acceleration523_potion_test": {
    "args": ["--runtime"],
    "reason": "The original-table and actual Main part runs only with --runtime; without it the check reports SKIPPED."
