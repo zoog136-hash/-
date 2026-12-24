@@ -161,7 +161,22 @@ func _real_pack(pack_dir: String) -> void:
 	for frame: int in WINDOW.LINES+2:await process_frame
 	var places: Array=window._lines.map(func(line: Dictionary) -> float:return line.scene.position.y)
 	check(at_once==1 and window._lines.size()==WINDOW.LINES and is_same(window._lines[0].scene,first_line),"the empty grid lines follow in the next frames: %d, %d" % [at_once,window._lines.size()])
-	check(range(WINDOW.LINES).all(func(line: int) -> bool:return is_equal_approx(places[line],WINDOW.FIRST_LINE.y+WINDOW.Storage.ROW_PITCH*line)),"each at its own place: "+str(places))
+	check(range(WINDOW.LINES).all(func(line: int) -> bool:return is_equal_approx(places[line],WINDOW.FIRST_LINE.y+WINDOW.LINE_PITCH*line)),"each at its own place: "+str(places))
+	const STORAGE=preload("res://scripts/ui/original_ui/source_main_storage_window.gd")
+	check(WINDOW.LINE_PITCH==STORAGE.ROW_PITCH,"the lines have the scroller's pitch")
+	# The grid scrolls from its first drag, also before the scroller was needed.
+	var lined: Array=window._entries
+	window._entries=range(40).map(func(at: int) -> Dictionary:return {"key":str(at),"id":0,"name":"","text":"","mark":false,"weapon":-1})
+	check(window._scroller==null and window._fill_inventory(window._scene,window._out).get("ok",false),"nothing touched the grid yet")
+	var grid: Node2D=window._grid[0]
+	var top: float=grid.position.y
+	var down:=InputEventScreenTouch.new();down.pressed=true
+	window._grid_input(down)
+	var drag:=InputEventScreenDrag.new();drag.relative=Vector2(0,-60)
+	window._grid_input(drag)
+	check(grid.position.y<top and window._grid_dragged() and window._entry_pressed(0).get("ignored_after_drag",false),"a drag moves the grid and is no tap: %s %s" % [top,grid.position.y])
+	window._entries=lined
+	window.open(parent)
 	var chosen: Dictionary=window._pressed(0)
 	check(chosen.get("handled",false) and chosen.filled.selected=="w1" and int(chosen.filled.materials)==2,"the chosen weapon mounts with its material rows: "+str(chosen).left(300))
 	var scene: Node2D=window._scene

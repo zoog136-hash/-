@@ -28,10 +28,12 @@ const FeatureReview=preload("res://scripts/ui/original_ui/source_main_awakening_
 const HONING=preload("res://scripts/honing/honing523_service.gd")
 const REFINE=preload("res://scripts/refine523/bless_refine523_service.gd")
 const SourceImages=preload("res://scripts/ui/source523_image_assets.gd")
-const Storage=preload("res://scripts/ui/original_ui/source_main_storage_window.gd")
+## The 창고 window's Scroller moves the grid. Its script is not loaded with this
+## one: a worker reads it after the first frame, or the first touch does.
+const STORAGE="res://scripts/ui/original_ui/source_main_storage_window.gd"
 ## The 제작 window's rules (recipe rows, substitutes, titles). Its script is the
 ## largest one here, so it is not loaded with this one: a worker reads it after
-## the window's first frame, or the first 제작 press does (_rules).
+## the window's first frame, or the first 제작 press does (_late).
 const PRODUCTION="res://scripts/ui/original_ui/source_main_production_window.gd"
 const Craft=preload("res://scripts/ui/renewal_crafting.gd")
 const WindowTexts=preload("res://scripts/ui/original_ui/source_main_compose_probability_window.gd")
@@ -59,6 +61,8 @@ const HELP="UI/CsbFile/Help/HelpBox_Forge.csb"
 const SET_SLOTS: Array[String]=["Slot_1","Slot_2","Slot_3","Slot_4"]
 ## The authored Inventory_Slot_Set line of Forge_Inventory's ScrollView.
 const FIRST_LINE=Vector2(153.5222,-458.2034)
+## The Scroller's own line pitch (source_main_storage_window ROW_PITCH).
+const LINE_PITCH: float=76.0
 const P_INV="Forge_Inventory/Nd_Inventory/"
 const P_PANEL="Forge_Panel_Item/"
 const P_SHARPEN="Forge_Panel_Item_Sharpen/"
@@ -72,7 +76,9 @@ var bag_tab: String="all"
 const BAG_TABS={"all":"Btn_All","equip":"Btn_Equipment","consume":"Btn_Consume","etc":"Btn_Etc"}
 var _weapons: Array=[]
 var _all_weapons: Array=[]
-var _scroller=Storage.Scroller.new()
+## Null until the grid is touched; _grid is what it is bound to: [content, lines].
+var _scroller: RefCounted
+var _grid: Array=[]
 ## "sharpen" or "craft"; the 제작 tab's list tab, chosen recipe and count.
 var page: String="sharpen"
 var craft_tab: String="all"
@@ -85,8 +91,8 @@ var _result: Node2D
 var _shown: Dictionary={}
 var _lines: Array=[]
 var _model: RefCounted
-var _production_script: Script
-var _production_asked: bool=false
+## Script path -> true while a worker reads it, then the script.
+var _scripts: Dictionary={}
 ## Empty grid lines still to build: {root, content, next, wait, trees}.
 var _pending: Dictionary={}
 var _line_count: int=0
@@ -101,19 +107,35 @@ func _craft_pack() -> bool:
 		if wider!=null:_pack=wider
 	return _pack.manifest.get("scenes",{}).has(CRAFT_ROW)
 
-func _ask_rules() -> void:
-	if _production_script!=null or _production_asked:return
-	_production_asked=ResourceLoader.load_threaded_request(PRODUCTION)==OK
+func _ask(path: String) -> void:
+	if not _scripts.has(path) and ResourceLoader.load_threaded_request(path)==OK:_scripts[path]=true
+
+func _late(path: String) -> Variant:
+	var known: Variant=_scripts.get(path)
+	if known is Script:return known
+	var script: Script=ResourceLoader.load_threaded_get(path) as Script if known!=null else null
+	_scripts[path]=script if script!=null else load(path)
+	return _scripts[path]
 
 func _rules() -> Variant:
-	if _production_script==null and _production_asked:_production_script=ResourceLoader.load_threaded_get(PRODUCTION) as Script
-	_production_asked=false
-	if _production_script==null:_production_script=load(PRODUCTION) as Script
-	return _production_script
+	return _late(PRODUCTION)
+
+func _grid_input(event: InputEvent) -> void:
+	if _scroller==null:
+		_scroller=_late(STORAGE).Scroller.new()
+		if not _grid.is_empty() and is_instance_valid(_grid[0]):_scroller.bind(_grid[0],FIRST_LINE.y,_grid[1])
+	_scroller.input(event)
+
+func _grid_dragged() -> bool:
+	return _scroller!=null and _scroller.moved>12.0
+
+func _keep_grid() -> void:
+	if _scroller!=null:_scroller.keep()
 
 func close() -> void:
 	_result=null
 	_lines=[]
+	_grid=[]
 	_line_count=0
 	_pending={}
 	_rows={}
@@ -137,7 +159,7 @@ func open(parent: Node) -> Dictionary:
 	recipe=""
 	amount=1
 	_model=null
-	_scroller=Storage.Scroller.new()
+	_scroller=null
 	return open_window(parent)
 
 ## --- Model (the service; tests override these) --------------------------------
@@ -227,7 +249,7 @@ func _spec() -> Dictionary:
 	# 연마 재료: the weapons, rows added in _fill.
 	for fx: String in ["ToolTip"]:spec[P_INV+fx]={"exclude":true}
 	spec[P_INV+"ScrollView/Inventory_Slot_Set"]={"exclude":true}
-	spec[P_INV+"ScrollView"]={"role":"source_scroll","input":Callable(_scroller,"input")}
+	spec[P_INV+"ScrollView"]={"role":"source_scroll","input":Callable(self,"_grid_input")}
 	spec[P_INV+"Label_Title"]={"role":"source_text","text":"제작 재료" if craft else "연마 재료"}
 	spec[P_INV+"Nd_Number/Label_Count"]={"role":"source_text","text":"%d/%d" % [_entries.filter(func(entry: Dictionary) -> bool:return not entry.is_empty()).size(),_bag_count()]}
 	for tab: String in BAG_TABS:
@@ -470,7 +492,7 @@ func _show_page(next: String) -> Dictionary:
 	page=next
 	recipe=""
 	amount=1
-	_scroller=Storage.Scroller.new()
+	_scroller=null
 	return _stage()
 
 func _set_craft_tab(tab: String) -> Dictionary:
@@ -486,7 +508,7 @@ func _choose_recipe(id: String) -> Dictionary:
 	if not id.is_empty():
 		_production()._detail_choices_for=""
 		_production()._fresh_detail_choices(world(),id)
-	_scroller=Storage.Scroller.new()
+	_scroller=null
 	return _stage()
 
 func _set_amount(delta: int) -> Dictionary:
@@ -631,7 +653,8 @@ func _fill_inventory(root: Node2D, out: Dictionary) -> Dictionary:
 	# The ScrollView's drag area sits under its content (slot taps first).
 	var area: Variant=scroll.get_meta("source_scroll").input_control() if scroll.has_meta("source_scroll") else null
 	if area is Control and area.get_parent()!=null:area.get_parent().move_child(area,0)
-	_scroller.bind(content,FIRST_LINE.y,_line_count)
+	_grid=[content,_line_count]
+	if _scroller!=null:_scroller.bind(content,FIRST_LINE.y,_line_count)
 	_pending={"root":root.get_instance_id(),"content":content,"wait":2,"trees":_stage_trees}
 	_await_frame()
 	return {"ok":true,"lines":_line_count,"pictures":pictures}
@@ -641,7 +664,7 @@ func _build_line(content: Node2D, line: int) -> Dictionary:
 	var row_out: Dictionary={}
 	var built: Dictionary=_scene_of(SET,spec,row_out)
 	if not built.get("ok",false):return built
-	built.scene.position=FIRST_LINE+Vector2(0.0,Storage.ROW_PITCH*float(line))
+	built.scene.position=FIRST_LINE+Vector2(0.0,LINE_PITCH*float(line))
 	content.add_child(built.scene)
 	_lines.append({"scene":built.scene,"out":row_out,"spec":spec})
 	var pictures: int=0
@@ -657,8 +680,8 @@ func _await_frame() -> void:
 	var tree: SceneTree=Engine.get_main_loop() as SceneTree
 	if tree!=null and not tree.process_frame.is_connected(_next_frame):tree.process_frame.connect(_next_frame,CONNECT_ONE_SHOT)
 
-## What the first frame of the window did not need: the 제작 rules (a worker
-## reads them) and the empty grid lines, one per frame.
+## What the first frame of the window did not need: the scroller and the 제작
+## rules (a worker reads them) and the empty grid lines, one per frame.
 func _next_frame() -> void:
 	if _pending.is_empty():return
 	if not is_open() or _scene.get_instance_id()!=int(_pending.root) or not is_instance_valid(_pending.content):
@@ -666,7 +689,8 @@ func _next_frame() -> void:
 		return
 	_pending.wait=int(_pending.wait)-1
 	if int(_pending.wait)<=0:
-		_ask_rules()
+		_ask(STORAGE)
+		_ask(PRODUCTION)
 		if _lines.size()<_line_count:
 			var trees: Variant=_stage_trees
 			_stage_trees=_pending.trees
@@ -706,7 +730,7 @@ func _forward_drag(root: Node2D, out: Dictionary, suffix: String) -> void:
 	var node: Variant=located.player.source_nodes.get(located.offset)
 	var button: Variant=node.get_meta("source_button",null) if is_instance_valid(node) and node.has_meta("source_button") else null
 	var area: Variant=button.get("_input_area") if is_instance_valid(button) else null
-	if area is Control:Router.connect_list_input(area,_scroller.input)
+	if area is Control:Router.connect_list_input(area,_grid_input)
 
 static func _item_picture(item_class_id: int, title: String) -> Dictionary:
 	if item_class_id<=0:return {"ok":false}
@@ -716,7 +740,7 @@ static func _item_picture(item_class_id: int, title: String) -> Dictionary:
 
 ## A slot of the right grid: a weapon is chosen, a material opens its information.
 func _entry_pressed(index: int) -> Dictionary:
-	if _scroller.moved>12.0:return {"ok":true,"ignored_after_drag":true}
+	if _grid_dragged():return {"ok":true,"ignored_after_drag":true}
 	if index<0 or index>=_entries.size():return {"ok":true,"empty_slot":true}
 	var entry: Dictionary=_entries[index]
 	if int(entry.weapon)>=0:return _pressed(int(entry.weapon))
@@ -727,18 +751,18 @@ func _toggle_skip() -> Dictionary:
 	return _restage()
 
 func _pressed(index: int) -> Dictionary:
-	if _scroller.moved>12.0:return {"ok":true,"ignored_after_drag":true}
+	if _grid_dragged():return {"ok":true,"ignored_after_drag":true}
 	if index<0 or index>=_weapons.size():return {"ok":true,"empty_slot":true}
 	var row: Dictionary=_weapons[index]
 	selected="" if str(row.uid)==selected else str(row.uid)
 	if not selected.is_empty() and not bool(row.get("ok",false)):_message(str(row.get("reason","")) if not bool(row.get("honed",false)) else "이미 연마된 무기입니다")
-	_scroller.keep()
+	_keep_grid()
 	return _restage()
 
 func _set_bag_tab(tab: String) -> Dictionary:
 	if not BAG_TABS.has(tab):return _fail("source_forge_window_tab_unknown")
 	bag_tab=tab
-	_scroller=Storage.Scroller.new()
+	_scroller=null
 	return _stage()
 
 func select(uid: String) -> Dictionary:
@@ -747,7 +771,7 @@ func select(uid: String) -> Dictionary:
 
 func _clear() -> Dictionary:
 	selected=""
-	_scroller.keep()
+	_keep_grid()
 	return _restage()
 
 func _material_info(item_class_id: int) -> Dictionary:
@@ -810,7 +834,7 @@ func _hone() -> Dictionary:
 			if owner.has_method("append_log"):owner.call("append_log",text)
 		else:_message(text)
 		if is_open():
-			_scroller.keep()
+			_keep_grid()
 			_restage()
 			if result.get("ok",false) and not skip_result:_show_result(uid,weapon,bool(result.get("success",false)),epithet+"\n"+gain))
 	return {"ok":true,"existing_confirmation":true,"uid":uid}
