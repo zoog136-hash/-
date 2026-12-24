@@ -12,7 +12,7 @@ extends SceneTree
 const QA := preload("res://tests/qa_class_selection.gd")
 const PRESENCE = preload("res://tests/pack_presence.gd")
 const ARCHIVED := preload("res://scripts/skills/archived_rows523.gd")
-const BINDINGS_SHA := "497a594e7312ce98dd966b737b1bfb4555072af3c0d5b63d61b8ee2c33075346"
+const BINDINGS_SHA := "3e6455ca4e040d80d03b32fd8f7ea6139acf0552e8197b35d78e14da5c08cc65"
 ## Original CastDelay (ms) of the reviewed rows, for the installed check.
 const CAST_DELAY := {"lmref_050018bd28f1dfd0":4000, "lmref_964e41aa9b3083bc":7000, "lmref_2ca9a34d309b2587":3000,
 	"lmref_ad190c228820dd8a":10000, "lmref_5660d019a1364de0":5000, "lmref_6c44f6838ea44995":5000, "lm_f4de23ba3ed83d50":1000}
