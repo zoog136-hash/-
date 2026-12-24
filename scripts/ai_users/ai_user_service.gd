@@ -143,6 +143,8 @@ func society() -> RefCounted:
 var _society_clock: float = 0.0
 var raid: RefCounted = RAID.new(self)
 var siege:=preload("res://scripts/ai_users/kent_siege.gd").new(self)
+## 복수 이동 of the PVP북.
+var revenge:=preload("res://scripts/ai_users/pvp_revenge.gd").new(self)
 ## The Sunday sieges, one for each castle (scripts/siege523/castle_war.gd);
 ## `war` is 켄트 성's, `siege` is practice.
 const CASTLE_WAR=preload("res://scripts/siege523/castle_war.gd")
@@ -209,10 +211,10 @@ func call_raid_helpers(count: int, near: Vector2) -> int:
 		joined += 1
 	return joined
 
-## Places one roster member near `near` (raid helpers).
-func spawn_member(id: String, near: Vector2) -> Variant:
+## Places one roster member near `near` (raid helpers), or exactly at `at`.
+func spawn_member(id: String, near: Vector2, at: Vector2 = Vector2.INF) -> Variant:
 	if state.member(id).is_empty(): return null
-	var position: Vector2 = field_point(near, 120.0, 360.0)
+	var position: Vector2 = at if at.is_finite() else field_point(near, 120.0, 360.0)
 	if not position.is_finite(): return null
 	var actor: TwilightAiUser = AI_SCENE.instantiate()
 	actor.position = world.monsters_root.to_local(position)
@@ -222,6 +224,24 @@ func spawn_member(id: String, near: Vector2) -> Variant:
 	actor.player_hit.connect(world._on_player_hit)
 	actors[id] = actor
 	return actor
+
+## 복수 이동 (pvp_revenge.gd): roster member `id` stands at the clear point `at`.
+## On a full field the user farthest from the player goes home for him, as in
+## retreat(), so the number of users stays the same.
+func bring(id: String, at: Vector2) -> void:
+	if _populate_pending or not _populated: on_map_changed()
+	var actor: Variant = actors.get(id)
+	if is_instance_valid(actor):
+		actor.global_position = at
+		actor._prev_position = at
+		return
+	if actors.size() >= int(STATE.rule("population","per_field",5)):
+		var last: Variant = null
+		for other: Variant in actors.values():
+			if is_instance_valid(other) and (last == null or other.global_position.distance_to(at) > last.global_position.distance_to(at)): last = other
+		if last != null: _remove(last)
+	spawn_member(id, at, at)
+	_populated = true
 
 ## Wall-clock join requests from AI users (TWILIGHT AI behaviour; the limits
 ## are the original ClanPolicies inside clan523_society).

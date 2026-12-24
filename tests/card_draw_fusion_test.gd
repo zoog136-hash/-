@@ -1,6 +1,6 @@
 extends SceneTree
 
-const RULES = preload("res://scripts/card_draw_fusion.gd")
+const RULES = preload("res://scripts/cards/card_fusion523.gd")
 var failures: Array[String] = []
 var checks: int = 0
 
@@ -287,7 +287,7 @@ func _check_like_engine() -> void:
 	full.configure(catalog)
 	var like = RULES.new()
 	like.configure_like(live, catalog)
-	_check(like.pools == full.pools and like.known_ids == full.known_ids and like.source_merge_blocked == full.source_merge_blocked, "the same tables as a full configure")
+	_check(like.pools == full.pools and like.known_ids == full.known_ids and like.source_merge_blocked == full.source_merge_blocked and like.fusion_pools == full.fusion_pools, "the same tables as a full configure")
 	_check(like.export_state() == full.export_state(), "the same empty state as a full configure")
 	full.import_state(state)
 	like.import_state(state)

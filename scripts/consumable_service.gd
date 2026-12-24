@@ -11,6 +11,8 @@ const ELEMENT_RULES = preload("res://scripts/elemental_rules.gd")
 const QUEST_RETURN239 = preload("res://scripts/quests/quest_return239.gd")
 const BLESSING = preload("res://scripts/equipment_blessing.gd")
 const NATIVE_STACK = preload("res://scripts/loot/current523_native_stack.gd")
+const MYSTERY_CARD = preload("res://scripts/cards/mystery_card523.gd")
+const BOXES = preload("res://scripts/loot/box_open_quantity.gd")
 const ITEM_EFFECTS = preload("res://scripts/loot/source523_item_effects.gd")
 const ELIXIR_LIMIT: int = 10
 const STAT_CAP: int = 45
@@ -348,9 +350,13 @@ func try_use_loading(item_name: String,selected_instance: String) -> bool:
 
 func _try_use_impl(item_name: String,selected_instance: String,loading: bool) -> bool:
 	var buffs_before: int=world.player_npc_buff_signature() if world.has_method("player_npc_buff_signature") else 0
-	var stack: Dictionary
-	if loading: stack = await NATIVE_STACK.try_use_loading(world,item_name,selected_instance)
-	else: stack = NATIVE_STACK.try_use(world,item_name,selected_instance)
+	var stack: Dictionary = MYSTERY_CARD.try_use(world,item_name,selected_instance)
+	if not stack.is_empty(): pass
+	elif loading: stack = await NATIVE_STACK.try_use_loading(world,item_name,selected_instance)
+	else:
+		var held: Variant = world.item_instances.get(selected_instance) if not selected_instance.is_empty() else null
+		stack = BOXES.open_one(world,item_name,selected_instance,held.get("record",{}) if held is Dictionary else world._find_catalog_item_record(item_name))
+		if stack.is_empty(): stack = NATIVE_STACK.try_use(world,item_name,selected_instance)
 	if stack.get("handled",false):
 		if stack.get("silent",false):return true # The owner shows its own chooser or message.
 		if stack.get("requires_original_selection",false) and open_owned_original_selection(item_name,stack):return true
