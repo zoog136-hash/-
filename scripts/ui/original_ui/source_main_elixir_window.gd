@@ -31,7 +31,7 @@ const SPANS: Dictionary={
 ## The cards of the right panel, as the character window groups the same values
 ## (status_detail_sheet.gd ATTRIBUTES); every other value is in the last card.
 const GROUPS: Array=[["STR",["근거리 대미지","근거리 명중"]],["DEX",["원거리 대미지","원거리 명중","AC","ER"]],
-	["CON",["최대 소지 무게"]],["INT",["마법 대미지","마법 명중"]],["WIS",["MR"]]]
+	["CON",["최대 소지 무게","물약 HP 회복"]],["INT",["마법 대미지","마법 명중","MP 소모 감소"]],["WIS",["MR","MP 회복(틱)"]]]
 const BASE_STATS: Array[String]=["STR","DEX","CON","INT","WIS","CHA"]
 const SHOWN_NAMES: Dictionary={"AC":"물리 방어력(AC)","ER":"원거리 회피력(ER)","MR":"마법 방어력(MR)","DG":"근거리 회피력(DG)"}
 ## A staged value is green (the original help pictures, HelpBox_Elixir 1-2).
