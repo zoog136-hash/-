@@ -481,7 +481,7 @@ func _setup_traced(record: Dictionary, player_ref: TwilightPlayer, world_ref: No
 		set(kind+"_duration",clampf(float(record.get(kind+"_duration",0)),0,30))
 	poison_remaining = 0.; poison_tick_clock = 0.; bleed_remaining = 0.; bleed_tick_clock = 0.
 	patch523_weapon_bleed.clear()
-	aggro_remaining = 0.; returning_home = false
+	aggro_remaining = 0.; returning_home = false; taunt_remaining = 0.
 	_forget_routes()
 	enraged = false; social_alert_cooldown = 0.0
 	decision_elapsed = 0.; sight_clock = 0.; sight_cached = false
@@ -908,7 +908,8 @@ func _tick_ai(delta: float) -> void:
 		if is_instance_valid(species_visual): species_visual.warning_active = false
 		velocity = Vector2.ZERO
 		return
-	if ai_user_foe != null and _tick_ai_user_foe(delta): return
+	if taunt_remaining > 0.0: taunt_remaining = maxf(0.0, taunt_remaining - delta)
+	elif ai_user_foe != null and _tick_ai_user_foe(delta): return
 	var distance: float = global_position.distance_to(target_player.global_position)
 	var enrage_value: Variant = ai.get("enrage", {})
 	var enrage_settings: Dictionary = enrage_value as Dictionary if enrage_value is Dictionary else {}
@@ -1561,7 +1562,8 @@ func _tick_poison(delta: float) -> void:
 	poison_remaining = maxf(0.0, poison_remaining - delta)
 	poison_tick_clock -= active_delta
 	while poison_tick_clock <= 0.0 and poison_tick_damage > 0 and not dead:
-		take_damage(poison_tick_damage, false, "poison")
+		if hero_magic_only: take_hero_damage(poison_tick_damage)
+		else: take_damage(poison_tick_damage, false, "poison")
 		poison_tick_clock += poison_tick_interval
 	if poison_remaining <= 0.0 or dead:
 		poison_tick_clock = 0.0
@@ -1971,7 +1973,23 @@ func _setup_animation(record: Dictionary) -> void:
 	motion.apply(sprite, animation_base_scale)
 	_hide_source_only_native_media()
 
+## Original ForceFixTarget: for this long only the player who cast it is
+## attacked. `reach` cells is LimitMaxAttackRange (0 = none); one cell is the
+## reach of an ordinary close attacker.
+var taunt_remaining: float = 0.0
+var taunt_reach: int = 0
+const ONE_CELL_REACH: float = 58.0
+func apply_taunt(seconds: float, reach: int) -> void:
+	if dead or seconds <= 0.0: return
+	taunt_remaining = seconds
+	taunt_reach = reach
+	aggro_remaining = maxf(aggro_remaining, seconds)
+
 func current_attack_range() -> float:
+	if taunt_remaining > 0.0 and taunt_reach > 0: return minf(_own_attack_range(), float(taunt_reach) if cell_reach > 0.0 else ONE_CELL_REACH * taunt_reach)
+	return _own_attack_range()
+
+func _own_attack_range() -> float:
 	if cell_reach > 0.0: return cell_reach
 	if configured_attack_range > 0.0 and not is_silenced(): return configured_attack_range
 	var kind: String = current_attack_type()
@@ -2237,7 +2255,7 @@ func configure_totem_venom(origin: String, interval: float, raw_percent: int, mi
 	if not is_finite(interval) or interval < 0.25 or interval > 10 or raw_percent < 0 or raw_percent > 1000000 or minimum <= 0 or maximum < minimum:return false
 	var damage := clampi(int(floor(float(max_hp)*float(raw_percent)/1000000.0)),minimum,maximum)
 	source_option_debuffs[origin]["venom"] = {"clock":interval,"interval":interval,"damage":damage,"policy":policy_id}
-	if is_inside_tree():show_status_text("중독 [자체 주기]")
+	if is_inside_tree():show_status_text("중독")
 	return true
 func prune_source_option_debuffs(enabled: Dictionary, origin_prefix: String = "") -> void:
 	var speed_changed: bool=false
