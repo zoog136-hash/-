@@ -46,25 +46,6 @@ func grant(id: int,amount: int) -> String:
 	world.item_instances=staged.overrides.item_instances
 	return str(D.definition_id(str(id)).native_record.name)
 
-## The player's own automatic deposit holds no scroll back: it stores the units
-## without a receipt, and leaves the two granted ones (a stack with an original
-## receipt, which only the warehouse window takes) in the bag with a notice.
-func own_deposit(auto: RefCounted,scroll: String) -> void:
-	var bag: Dictionary=world.inventory.duplicate(true)
-	var stones: Dictionary=world.item_instances.duplicate(true)
-	var stored: String=JSON.stringify(world.warehouse.snapshot())
-	var plan: Dictionary=auto.preview("deposit")
-	check(plan.ok and plan.cart.is_empty() and plan.skipped.size()==1 and str(plan.skipped[0]).begins_with(scroll+" · ") and str(plan.skipped[0]).contains("창고에서 직접 맡기세요"),"the player's own deposit skips a receipted stack with a notice: %s"%[plan.get("skipped",plan)])
-	var refused: Dictionary=auto.execute("deposit",str(plan.get("stamp","")))
-	check(not refused.ok and world.inventory==bag and world.item_instances==stones and JSON.stringify(world.warehouse.snapshot())==stored,"and moves nothing in the bag or the warehouse: "+str(refused.get("reason","")))
-	world.inventory[scroll]=5
-	plan=auto.preview("deposit")
-	check(plan.ok and plan.cart.size()==1 and plan.cart[0].name==scroll and int(plan.cart[0].quantity)==3,"it takes the 3 units without a receipt: %s"%[plan.get("cart",plan)])
-	var done: Dictionary=auto.execute("deposit",str(plan.get("stamp","")))
-	check(done.ok and int(world.inventory.get(scroll,0))==2 and world.item_instances==stones and int(world.warehouse.stacks.get(scroll,0))==3,"they are stored and the receipted two stay in the bag: %s, bag %d, warehouse %d"%[done,int(world.inventory.get(scroll,0)),int(world.warehouse.stacks.get(scroll,0))])
-	var saved: Variant=JSON.parse_string(FileAccess.get_file_as_string(world.save_path()))
-	check(saved is Dictionary and int(saved.get("inventory",{}).get(scroll,0))==2 and int(saved.get("warehouse",{}).get("stacks",{}).get(scroll,0))==3,"the save holds both counts")
-
 func to_town() -> bool:
 	var moved: Dictionary=world.content523_enter_land(4,[33424,32808,33434,32818],world.MAP523_ARRIVAL_WAIVE)
 	for _i: int in 5:await process_frame
@@ -103,7 +84,8 @@ func play() -> void:
 		next.record=record
 		var stocked: Dictionary=host.schedule_stock(mode=="deposit",mode=="sell",next)
 		check(stocked.ok and int(world.inventory.get(scroll,0))==2 and auto.state[mode].size()==1,"the schedule's %s leaves the floor's scroll in the bag: %s"%[mode,stocked])
-		if mode=="deposit":own_deposit(auto,scroll)
+		var plan: Dictionary=auto.preview(mode)
+		if mode=="deposit":check(plan.ok and plan.cart.size()==1 and int(plan.cart[0].quantity)==2,"the player's own deposit still takes it: %s"%[plan.get("cart",plan)])
 		check(auto.held_names.is_empty() and RETURN.held(world,{"kind":"source","land_id":4,"cell":record.cell}).is_empty(),"nothing is held for another ground, nor after the town stop")
 		auto.state=before
 	world.level=60

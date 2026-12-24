@@ -284,6 +284,7 @@ func _real_pack(pack_dir: String) -> void:
 	window._editor.text="검"
 	var searched: Dictionary=window._apply_query()
 	check(searched.get("handled",false) and window.query=="검" and window.popup=="" and int(searched.filled.items)==2,"검색 applies the name and lists the matches")
+	_popups(window)
 	var reclaim: Dictionary=window._set_tab("sell")
 	check(reclaim.get("handled",false) and int(reclaim.filled.mine)==2 and not reclaim.filled.has("bag"),"existing escrow uses the authored list without the inventory grid")
 	var label_node: Node=_source_node(window,"Nd_Server/Nd_TabMenu/Btn_Sell_On/Label")
@@ -312,6 +313,57 @@ func _real_pack(pack_dir: String) -> void:
 	await process_frame
 	parent.queue_free()
 	world.queue_free()
+
+func _label(window: RefCounted, suffix: String) -> Node2D:
+	return window._label_of(window._scene,window._out,suffix)
+
+## What the presses change, the popups in front and the condition line.
+func _popups(window: RefCounted) -> void:
+	window._reset_search()
+	window._top_pressed(1)
+	var scene: Node2D=window._scene
+	check(window._category_pressed(int(window._sub_scenes.keys()[0])).get("ok",false) and window._scene==scene and int(window.last_result.filled.items)==2,"another category changes the kept window")
+	window._item_pressed(40001)
+	scene=window._scene
+	window._sort_pressed(1)
+	check(window._scene==scene and int(window.last_result.filled.listings)==2,"the sort header changes only the offers")
+	window._listing_pressed("approx:40001:0")
+	check(window._scene==scene and window._popup_scene.z_index==WINDOW.POPUP_Z,"the purchase popup is added in front of the kept window")
+	window._back_to_items()
+	window._top_pressed(1)
+	window._set_tab("history")
+	check(window.popup=="buy" and window.result_item==40001 and window.tab=="search","nothing behind the purchase popup takes a press")
+	window._close_popup()
+	check(window._scene==scene and window.popup=="" and window._popup_scene==null,"취 소 removes only the popup")
+	window._open_filter()
+	scene=window._scene
+	var front: Dictionary=window._locate(scene,window._out,WINDOW.SEARCH+"Popup_Filter")
+	check((front.player.source_nodes[front.offset] as Node2D).z_index==WINDOW.POPUP_Z,"검색 조건 lies over the category labels")
+	window._filter_element("fire")
+	window._filter_toggle("grades",3)
+	window._filter_slider(40.0,"enchant",0)
+	check(window._scene==scene,"검색 조건 presses keep the window")
+	var step: String=WINDOW.FILTER+"ListView_Filter/Panel_Attribute/Nd_Step/Label_Step_"
+	check(_label(window,step+"1_On").original_options.fontSize==18 and _label(window,step+"2_On").original_options.fontSize==18,"1단 is as large as the other steps")
+	window._filter_toggle("bless",1)
+	for grade: int in [1,2,4,5]:window._filter_toggle("grades",grade)
+	window._filter_apply()
+	var end: float=0.0
+	for name: String in WINDOW.CONDITION_LABELS:
+		var label: Node2D=_label(window,WINDOW.SEARCH+"Nd_Details/ListView/"+name)
+		if not check(is_instance_valid(label),"condition shown: "+name):continue
+		var block: Rect2=label.source_block()
+		var left: float=(label.get_parent().get_parent() as Node2D).position.x+(label.get_parent() as Node2D).position.x+label.position.x+block.position.x*label.scale.x
+		check(left>=end-0.01,"%s starts after the one before: %.1f %.1f" % [name,left,end])
+		end=left+block.size.x*label.scale.x
+	check(end<=WINDOW.CONDITION_WIDTH+0.01,"the conditions fit their list: %.1f" % end)
+	window.conditions=WINDOW.default_conditions()
+	window.query="검"
+	var links: Array[Dictionary]=[{"recipe_id":"r"}]
+	window._craft_memo[40001]=links
+	window._item_pressed(40001)
+	var shown: Dictionary=window._shown_spec
+	check(not shown[WINDOW.SEARCH+"Btn_Collection"].visible and shown[WINDOW.SEARCH+"Btn_Production"].visible,"제작 이동 alone when the item has no collection")
 
 func _large_lists(window: RefCounted, fake: FakeMarket) -> void:
 	fake.large_count=240
