@@ -73,6 +73,7 @@ func run() -> void:
 		chosen_far()
 		moved_by_hand()
 		crowd()
+		way_back()
 	world.queue_free()
 	await process_frame
 	reset()
@@ -290,8 +291,8 @@ func attacker() -> void:
 	reset()
 	actor.free()
 
-## The wide route search belongs to AUTO's own far target. A chosen one is
-## followed with the usual one.
+## A target AUTO follows by itself or for the player keeps the usual capped
+## route search; the wide one is the far search's own, in small slices.
 func chosen_far() -> void:
 	var actor: TwilightMonster = monster(HOME + Vector2i(30, 0))
 	field.solid[HOME + Vector2i(15, 0)] = true
@@ -299,12 +300,110 @@ func chosen_far() -> void:
 	field.limits.clear()
 	world._auto_pursuit_path(actor, false)
 	check(field.limits == [world.AUTO_PURSUIT_SEARCH_NODES], "a chosen far target: %s" % str(field.limits))
-	field.limits.clear()
-	world._auto_pursuit_path(actor, false, false, true)
-	check(field.limits == [-1], "AUTO's own far target: %s" % str(field.limits))
 	field.solid.clear()
+	var slices := SliceField.new()
+	world.field_map = slices
+	start()
+	for i: int in 12:
+		world._auto_source_search_frame = -1
+		world.auto_target_next_search_ms = Time.get_ticks_msec() + 60000
+		world.auto_target_failed_search_actor_count = world.monsters_root.get_child_count()
+		world._run_auto_hunt()
+	check(slices.budgets.size() >= 2 and slices.budgets.max() <= 1000, "far slices stay under 1 ms: %s" % str(slices.budgets))
+	check(slices.hunt_search_budget_usec == slices.HUNT_SEARCH_BUDGET_USEC, "the usual slice comes back after them")
+	check(world.auto_target == actor, "and they find the far monster")
+	# On the way a near one round a corner: its search outlives a change of cell.
+	var near: TwilightMonster = monster(HOME)
+	near.global_position = slices.cell_to_world(slices.world_to_cell(world.player.global_position) + Vector2i(8, 0))
+	slices.slices_left = 4
+	var began: int = slices.starts
+	for i: int in 8:
+		world._auto_source_search_frame = -1
+		world.auto_target_next_search_ms = 0
+		world._auto_target_refresh_ms = 0
+		world.player.global_position += Vector2(0, 32)
+		world._run_auto_hunt()
+		if world.auto_target == near: break
+	check(world.auto_target == near and slices.starts == began + 1, "one near search while the hunter walks on (%d)" % (slices.starts - began))
+	near.free()
+	# A body in the way: the monster is set aside after the stuck time.
+	start()
+	world._run_auto_hunt()
+	world.auto_target = actor
+	world.selected_monster = actor
+	world.player.set_click_path(PackedVector2Array([actor.global_position]), actor.global_position)
+	world._auto_target_refresh_ms = Time.get_ticks_msec() + 60000
+	world.auto_stuck_time = 0.5
+	world.auto_repath_timer = 0.0
+	world._run_auto_hunt()
+	check(world.auto_target == actor and world.auto_stuck_time == 0.5, "a short stop does not end the far walk")
+	world.auto_stuck_time = 2.1
+	world.auto_repath_timer = 0.0
+	world._run_auto_hunt()
+	check(world.auto_target == null and world._auto_target_stuck(actor, Time.get_ticks_msec()), "a long one sets the monster aside")
+	world.auto_target_stuck_until.clear()
+	world.field_map = field
 	actor.free()
 	world.player.set_auto_enabled(false)
+
+class SliceField extends Current523AdenSourceField:
+	var budgets: Array[int] = []
+	var slices_left: int = 1
+	var starts: int = 0
+	func _init() -> void:
+		bounds = Rect2(0, 0, 9600, 9600)
+		data = {"map_id":"range_test", "map_name":"범위 시험", "npc_spawn":[]}
+	func walkable(p: Vector2) -> bool: return bounds.has_point(p)
+	func point_clear(p: Vector2, _padding: float = 24.0) -> bool: return walkable(p)
+	func is_safe(_p: Vector2) -> bool: return false
+	func line_clear(_from: Vector2, _to: Vector2) -> bool: return true
+	func region_at(_p: Vector2) -> Dictionary: return {"id":"field", "type":"combat"}
+	func world_to_cell(p: Vector2) -> Vector2i: return Vector2i((p / 32.0).floor())
+	func cell_to_world(c: Vector2i) -> Vector2: return (Vector2(c) + Vector2(0.5, 0.5)) * 32.0
+	func hunt_path_step(_from: Vector2, to: Vector2, work: Dictionary = {}) -> Dictionary:
+		budgets.append(hunt_search_budget_usec)
+		if work.is_empty():
+			starts += 1
+			return {"pending":true, "work":{"search":OriginalSourceNavigation.PathSearch.new(), "left":slices_left}}
+		work.left -= 1
+		if work.left > 0: return {"pending":true, "work":work}
+		return {"pending":false, "path":PackedVector2Array([to])}
+
+## The route found is joined over the way walked meanwhile, round a corner too.
+class CornerField extends OpenField:
+	var corner: Vector2i
+	func line_clear(from: Vector2, to: Vector2) -> bool:
+		var a: Vector2i = world_to_cell(from)
+		var b: Vector2i = world_to_cell(to)
+		return walkable(to) and (a.x == b.x or a.y == b.y)
+	func path(from: Vector2, to: Vector2) -> PackedVector2Array:
+		return PackedVector2Array([cell_to_world(Vector2i(world_to_cell(to).x, world_to_cell(from).y)), to])
+
+func way_back() -> void:
+	var corners := CornerField.new()
+	world.field_map = corners
+	var actor: TwilightMonster = monster(HOME + Vector2i(30, 20))
+	start()
+	var far: Object = world.auto_far
+	far.step(world, 0) # chooses
+	stand(HOME + Vector2i(0, -3))
+	far.step(world, 0) # the route
+	stand(HOME + Vector2i(-3, -3))
+	var way: PackedVector2Array = far.step(world, 0)
+	check(far.target == actor and way.size() >= 3, "a route is joined after roaming: %s" % str(way))
+	var at: Vector2 = world.player.global_position
+	var open: bool = not way.is_empty() and way[-1] == actor.global_position
+	for point: Vector2 in way:
+		open = open and corners.line_clear(at, point)
+		at = point
+	check(open, "every leg of it can be walked %s" % str(way))
+	start()
+	far.step(world, 0)
+	stand(HOME + Vector2i(-5, -5))
+	far.step(world, 0)
+	check(far.target == null and far.step(world, 0).is_empty() and far.target == null, "a push out of sight starts it anew")
+	world.field_map = field
+	actor.free()
 
 ## What AUTO was hunting before a walk by hand or a jump is left there.
 func moved_by_hand() -> void:
@@ -340,9 +439,10 @@ func crowd() -> void:
 	field.cut = Rect2i(HOME + Vector2i(15, -5), Vector2i(20, 10))
 	start()
 	ticks(1)
+	world.auto_far.stop()
 	for actor: TwilightMonster in actors: world.auto_far._skipped[world._auto_target_life_key(actor)] = 1
 	var routes: int = world.auto_target_path_checks
-	check(ticks(2) == open_one and world.auto_target_path_checks == routes + 1, "one never tried comes before closed ones")
+	check(ticks(4) == open_one and world.auto_target_path_checks == routes + 1, "one never tried comes before closed ones")
 	open_one.free()
 	for actor: TwilightMonster in actors: actor.free()
 	field.cut = Rect2i()

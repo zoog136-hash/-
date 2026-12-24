@@ -215,7 +215,8 @@ const HUNT_RANGE = preload("res://scripts/auto_hunting/hunt_range.gd")
 var auto_range := HUNT_RANGE.new()
 var auto_far := preload("res://scripts/auto_hunting/far_search.gd").new()
 var _auto_near_skipped: Dictionary[String, int] = {}
-var _auto_source_search_life: String = ""
+## Where the hunter stood when the present near search of a far walk began.
+var _auto_near_from: Vector2
 ## The far monster (instance id) whose long way round is being walked.
 var _auto_long_target: int = 0
 var _auto_roam_anywhere: bool = false
@@ -4291,6 +4292,18 @@ func _run_auto_hunt(now_ms: int = -1) -> void:
 				player.set_click_path(side,side[-1])
 				_stable_auto_route.clear()
 				return
+		if not target_near and acquired_path.is_empty():
+			# Held up on the way: the stuck time above sets it aside.
+			if player.path_index < player.click_path.size(): return
+			# The way to a far monster ended or closed. The far search finds
+			# the next one, this or another, while AUTO goes on moving.
+			auto_target = null
+			selected_monster = null
+			auto_target_next_search_ms = 0
+			auto_stuck_time = 0.0
+			_stable_auto_route.clear()
+			player.clear_click_path()
+			return
 		# A neighboring source cell may be in combat sight even when the
 		# straight foot line grazes a blocked third cell.
 		var goal: Vector2 = auto_target.global_position
@@ -4319,7 +4332,7 @@ func _run_auto_hunt(now_ms: int = -1) -> void:
 					auto_repath_timer = 0.0
 					return
 				_auto_source_search_frame = Engine.get_process_frames()
-				path = _auto_pursuit_path(auto_target, false, true, not target_near)
+				path = _auto_pursuit_path(auto_target, false, true)
 				if not _auto_pursuit_work.is_empty():
 					auto_repath_timer = 0.0
 					FRAME_HITCH.detail("auto.path", auto_stage)
@@ -4363,7 +4376,7 @@ func _cancel_auto_roam() -> void:
 ## Nobody near: the rest of the range. True when it found somebody.
 func _run_auto_far_search(now: int) -> bool:
 	var route: PackedVector2Array = auto_far.step(self, now)
-	if auto_far.target == null: return false
+	if auto_far.target == null or route.is_empty(): return false
 	_cancel_auto_roam()
 	auto_target = auto_far.target
 	selected_monster = auto_target
@@ -4376,9 +4389,8 @@ func _run_auto_far_search(now: int) -> bool:
 	auto_stuck_time = 0.0
 	auto_repath_timer = 0.0
 	player.clear_click_path()
-	if not route.is_empty():
-		player.set_click_path(route, auto_target.global_position)
-		auto_repath_timer = 0.65
+	player.set_click_path(route, auto_target.global_position)
+	auto_repath_timer = 0.65
 	return true
 
 func _run_auto_roam(now: int) -> void:
@@ -4539,7 +4551,7 @@ func _nearby_attack_route(target: TwilightMonster) -> PackedVector2Array:
 			cost=total
 	return best
 
-func _auto_pursuit_path(target: TwilightMonster, direct_walk: bool, sliced: bool = false, own_far: bool = false) -> PackedVector2Array:
+func _auto_pursuit_path(target: TwilightMonster, direct_walk: bool, sliced: bool = false) -> PackedVector2Array:
 	if not is_instance_valid(target) or target.dead:
 		return PackedVector2Array()
 	if direct_walk:
@@ -4552,7 +4564,7 @@ func _auto_pursuit_path(target: TwilightMonster, direct_walk: bool, sliced: bool
 	# full-map search (8192 nodes) for an unreachable one cost the phone
 	# ~120 ms per second of auto-hunt (523.704: auto.path 117 ms/s).
 	var field: Object = field_map
-	var bounded: bool = field != null and "path_search_limit_override" in field and not own_far
+	var bounded: bool = field != null and "path_search_limit_override" in field
 	var previous: int = int(field.get("path_search_limit_override")) if bounded else -1
 	if bounded: field.set("path_search_limit_override", AUTO_PURSUIT_SEARCH_NODES)
 	var result: PackedVector2Array = _auto_pursuit_search(target, sliced)
@@ -4580,7 +4592,10 @@ func _pursuit_route(start: Vector2, target: TwilightMonster, sliced: bool) -> Pa
 		var distance: int = maxi(delta_cell.x,delta_cell.y)
 		if distance > 0 and distance <= AUTO_TARGET_SEARCH_RADIUS_CELLS and field_map.line_clear(previous,live):
 			goal = previous
-	var step: Dictionary = field_map.hunt_path_step(start, goal, _auto_pursuit_work)
+	# Still walking the long way: nothing hurries.
+	var step: Dictionary = auto_far.small_step(field_map, start, goal, _auto_pursuit_work) \
+		if target.get_instance_id() == _auto_long_target and player.path_index < player.click_path.size() \
+		else field_map.hunt_path_step(start, goal, _auto_pursuit_work)
 	if step.pending:
 		_auto_pursuit_work = step.work
 		_auto_pursuit_work.goal = goal
@@ -4761,10 +4776,11 @@ func _acquire_auto_target(current: TwilightMonster = null) -> PackedVector2Array
 	var now: int = Time.get_ticks_msec()
 	var walking_far: bool = current != null and not _near_auto_target(cell, current.global_position)
 	if not walking_far and not _auto_near_skipped.is_empty(): _auto_near_skipped.clear()
-	if auto_search_candidates.is_empty() or auto_search_cell != cell or auto_search_actor_count != actor_count or auto_search_generation != combat_generation:
-		# On a far walk the cell changes faster than a closed way is searched:
-		# go on with the next near one instead of starting that search again.
-		if walking_far and not _auto_source_search_work.is_empty(): _auto_near_skipped[_auto_source_search_life] = now + AUTO_NEAR_SKIP_MS
+	# On a far walk the cell changes faster than a way round is searched: that
+	# search goes on from where it began.
+	var going_on: bool = walking_far and not _auto_source_search_work.is_empty()
+	if auto_search_candidates.is_empty() or auto_search_generation != combat_generation \
+		or (not going_on and (auto_search_cell != cell or auto_search_actor_count != actor_count)):
 		_clear_auto_source_search()
 		auto_search_candidates = _reachable_target_candidates(INF, true, true)
 		auto_search_cell = cell
@@ -4816,20 +4832,24 @@ func _acquire_auto_target(current: TwilightMonster = null) -> PackedVector2Array
 			if frame == _auto_source_search_frame:
 				auto_search_index -= 1
 				return PackedVector2Array()
-			var new_search: bool = _auto_source_search_key != key
+			var search_key: String = key if not walking_far else "%s|%s" % [_auto_target_life_key(monster), str(_world_to_cell(monster.global_position))]
+			var new_search: bool = _auto_source_search_key != search_key
 			if new_search:
 				_clear_auto_source_search()
-			if walking_far: field_map.path_search_limit_override = AUTO_PURSUIT_SEARCH_NODES
-			var step: Dictionary = field_map.hunt_path_step(origin,monster.global_position,_auto_source_search_work)
-			if walking_far: field_map.path_search_limit_override = -1
+			var step: Dictionary
+			if walking_far:
+				if _auto_source_search_work.is_empty(): _auto_near_from = origin
+				field_map.path_search_limit_override = AUTO_PURSUIT_SEARCH_NODES
+				step = auto_far.small_step(field_map, _auto_near_from, monster.global_position, _auto_source_search_work)
+				field_map.path_search_limit_override = -1
+			else: step = field_map.hunt_path_step(origin,monster.global_position,_auto_source_search_work)
 			if step.get("known_disconnected", false):
 				_clear_auto_source_search()
 				_remember_auto_target_path_failure(monster, key)
 				continue
 			_auto_source_search_frame = frame
 			if new_search:
-				_auto_source_search_key = key
-				_auto_source_search_life = _auto_target_life_key(monster)
+				_auto_source_search_key = search_key
 				auto_target_path_checks += 1
 			FRAME_HITCH.detail("auto.search_route", started)
 			if bool(step.pending):
@@ -4838,6 +4858,12 @@ func _acquire_auto_target(current: TwilightMonster = null) -> PackedVector2Array
 				return PackedVector2Array()
 			_clear_auto_source_search()
 			route = step.path
+			# Walked on meanwhile and the way does not start here: the usual
+			# pursuit of a near target finds its own.
+			if walking_far and not route.is_empty() and _auto_near_from != origin and not _has_walk_line(origin, route[0]):
+				_clear_auto_target_search()
+				auto_target = monster
+				return PackedVector2Array()
 		else:
 			_clear_auto_source_search()
 			auto_target_path_checks += 1
@@ -18165,6 +18191,7 @@ func _exit_tree() -> void:
 	if _background_save_task >= 0:
 		WorkerThreadPool.wait_for_task_completion(_background_save_task)
 		_background_save_task = -1
+	auto_far.stop()
 	if _current523_aden_play_controller != null:
 		current523_prior_rebuild_suppressed = true
 		_current523_aden_play_controller.call("close", false)

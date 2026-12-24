@@ -1,8 +1,8 @@
 extends RefCounted
 ## AUTO's search beyond the near monsters, over the rest of 탐색 범위. It runs
-## only while nobody is near, one route slice a frame, and AUTO goes on roaming
+## only while nobody is near, one small slice a frame, and AUTO goes on roaming
 ## meanwhile: the route is searched from the place where it began to the place
-## where the monster stood, then joined from where the hunter is.
+## where the monster stood, then joined over the way the hunter has walked since.
 ## A monster whose way is closed is left out this long (only here: one that
 ## comes near is taken by the near search at once).
 const SKIP_MS: int = 30000
@@ -10,6 +10,14 @@ const SKIP_MS: int = 30000
 const ROUTES: int = 3
 const PAUSE_MS: int = 3000
 const PAUSE_MAX_MS: int = 12000
+## Time of one slice: looking through the monsters, or one route.
+const SLICE_USEC: int = 700
+## How far along the route a straight walk to it is looked for.
+const JOIN_POINTS: int = 6
+const GROUND := preload("res://scripts/auto_hunting/ground_reader.gd")
+## No slice gets further than this from where it began; the straight line to
+## the monster is read at this step too.
+const GROUND_CELLS: int = 40
 var target: TwilightMonster
 var retry_ms: int = 0
 var routes: int = 0
@@ -20,8 +28,20 @@ var _life: int = -1
 var _from: Vector2
 var _goal: Vector2
 var _work: Dictionary = {}
+var _found: PackedVector2Array
+var _ground := GROUND.new()
+var _line: int = 0
 var _field: int = 0
 var _combat: int = -1
+## The corners walked since `_from`, and the last place seen from the last one.
+var _trail: PackedVector2Array
+var _last: Vector2
+## The look through the monsters: who is left, and the best so far.
+var _scan: Array[int] = []
+var _scan_index: int = 0
+var _best: int = 0
+var _nearest: float = INF
+var _closed: int = 0
 
 ## A new range, or AUTO switched: everything is open again.
 func reset() -> void:
@@ -34,51 +54,112 @@ func reset() -> void:
 func stop() -> void:
 	target = null
 	_actor = 0
-	_work = {}
+	_drop_work()
+	_line = 0
+	_ground.stop()
+	_found = PackedVector2Array()
+	_scan.clear()
+	_trail = PackedVector2Array()
 
 func skipped(key: String, now: int) -> bool: return _skipped.get(key, 0) > now
 
-## One slice. When it finds somebody, `target` is set and the way returned
-## (empty when the hunter must search its own way from here).
+## One slice. When it finds somebody, `target` is set and the way returned.
 func step(world: Node, now: int) -> PackedVector2Array:
 	target = null
 	var field: PlayableField = world.field_map
 	var field_id: int = field.get_instance_id() if field != null else 0
-	if _actor != 0 and (_field != field_id or _combat != world.combat_generation): stop()
+	if (_actor != 0 or not _scan.is_empty()) and (_field != field_id or _combat != world.combat_generation): stop()
 	if _actor == 0:
-		if now < retry_ms or not _begin(world, now): return PackedVector2Array()
-		_field = field_id
-		_combat = world.combat_generation
+		if now < retry_ms: return PackedVector2Array()
+		if _scan.is_empty():
+			_field = field_id
+			_combat = world.combat_generation
+			_begin(world)
+		_look(world, now)
+		return PackedVector2Array()
 	var monster := instance_from_id(_actor) as TwilightMonster if is_instance_id_valid(_actor) else null
-	if monster == null or monster.life_id != _life or not _wanted(world, monster, now):
+	if monster == null or monster.life_id != _life or not _wanted(world, monster, now) or not _follow(world):
 		stop()
 		return PackedVector2Array()
+	if not _found.is_empty():
+		var way: PackedVector2Array = _join(world)
+		stop()
+		target = monster
+		return way
 	var route: PackedVector2Array
 	if field is Current523AdenSourceField:
 		if Engine.get_process_frames() == world._auto_source_search_frame: return PackedVector2Array()
+		if not _ground_ready(field): return PackedVector2Array()
 		world._auto_source_search_frame = Engine.get_process_frames()
-		var slice: Dictionary = field.hunt_path_step(_from, _goal, _work)
+		var slice: Dictionary = small_step(field, _from, _goal, _work)
 		if slice.pending:
 			_work = slice.work
 			return PackedVector2Array()
 		route = slice.path
 	else:
-		_from = world.player.global_position
-		route = world.find_world_path(_from, monster.global_position)
+		route = world.find_world_path(_from, _goal)
 		if world._native_route_pending(): return PackedVector2Array()
-	stop()
+	_drop_work()
 	if route.is_empty():
+		stop()
 		_close(world, monster, now)
 		return route
 	_pause_ms = PAUSE_MS
-	target = monster
-	var here: Vector2 = world.player.global_position
-	if here == _from: return route
-	if world._has_walk_line(here, route[0]): return route
-	if world._has_walk_line(here, _from):
-		route.insert(0, _from)
-		return route
+	# Joined on the next frame.
+	_found = route
 	return PackedVector2Array()
+
+## The chunks the next slice can touch: first the line to the monster, which
+## the field tries before a route, then around the front of the search.
+func _ground_ready(field: Current523AdenSourceField) -> bool:
+	if not _work.is_empty():
+		var frontier: Array[Vector4i] = _work.search.frontier
+		return frontier.is_empty() or _ground.ready(field, Vector2i(frontier[0].x, frontier[0].y), GROUND_CELLS)
+	var from: Vector2i = field.world_to_cell(_from)
+	var to: Vector2i = field.world_to_cell(_goal)
+	var steps: int = ceili(maxi(absi(to.x - from.x), absi(to.y - from.y)) / float(GROUND_CELLS))
+	while _line <= steps:
+		if not _ground.ready(field, from + Vector2i(Vector2(to - from) * (float(_line) / maxi(1, steps))), GROUND_CELLS / 2): return false
+		_line += 1
+	return true
+
+## A search that looked at thousands of cells takes 2-3 ms to free.
+func _drop_work() -> void:
+	if _work.has("search") and _work.search.visited.size() > 1000 and _ground.JOBS.accept_new_work():
+		var box: Dictionary = {"search":_work.search}
+		_work = {}
+		_ground.JOBS.retire(WorkerThreadPool.add_task(_empty.bind(box), false, "AUTO far search end"), box)
+	else: _work = {}
+
+static func _empty(box: Dictionary) -> void: box.clear()
+
+static func small_step(field: Current523AdenSourceField, from: Vector2, to: Vector2, work: Dictionary) -> Dictionary:
+	field.hunt_search_budget_usec = SLICE_USEC
+	var slice: Dictionary = field.hunt_path_step(from, to, work)
+	field.hunt_search_budget_usec = field.HUNT_SEARCH_BUDGET_USEC
+	return slice
+
+## Keeps the way back to `_from`. False when there is none (moved by force).
+func _follow(world: Node) -> bool:
+	var here: Vector2 = world.player.global_position
+	if here == _last: return true
+	if not world._has_walk_line(_trail[-1], here):
+		if not world._has_walk_line(_last, here) or not world._has_walk_line(_trail[-1], _last): return false
+		_trail.append(_last)
+	_last = here
+	return true
+
+func _join(world: Node) -> PackedVector2Array:
+	var here: Vector2 = world.player.global_position
+	for index: int in range(mini(JOIN_POINTS, _found.size()) - 1, -1, -1):
+		if world._has_walk_line(here, _found[index]): return _found.slice(index)
+	for index: int in _trail.size():
+		if index == _trail.size() - 1 or world._has_walk_line(here, _trail[index]):
+			var back: PackedVector2Array = _trail.slice(0, index + 1)
+			back.reverse()
+			back.append_array(_found)
+			return back
+	return _found
 
 func _close(world: Node, monster: TwilightMonster, now: int) -> void:
 	if _skipped.size() >= 256: _skipped.clear()
@@ -95,31 +176,44 @@ func _wanted(world: Node, monster: TwilightMonster, now: int) -> bool:
 	var key: String = world._auto_target_life_key(monster)
 	return not skipped(key, now) and not world._auto_stall_watch.excluded(key, now) and not world._auto_target_stuck(monster, now) and world.equipment523_can_detect(monster)
 
+func _begin(world: Node) -> void:
+	for node: Node in world.monsters_root.get_children(): _scan.append(node.get_instance_id())
+	_scan_index = 0
+	_best = 0
+	_nearest = INF
+	_closed = 0
+
 ## The nearest one in the range that is not near. One whose way was closed
 ## before comes after all others, so a crowd of those hides nobody.
-func _begin(world: Node, now: int) -> bool:
+func _look(world: Node, now: int) -> void:
+	var until: int = Time.get_ticks_usec() + SLICE_USEC
 	var here: Vector2 = world.player.global_position
 	var cell: Vector2i = world._world_to_cell(here)
-	var best: TwilightMonster = null
-	var nearest: float = INF
-	var closed: int = 0
-	for node: Node in world.monsters_root.get_children():
-		var monster := node as TwilightMonster
+	while _scan_index < _scan.size():
+		if Time.get_ticks_usec() >= until: return
+		var id: int = _scan[_scan_index]
+		_scan_index += 1
+		var monster := instance_from_id(id) as TwilightMonster if is_instance_id_valid(id) else null
 		if monster == null or monster.dead: continue
 		var away: float = here.distance_squared_to(monster.global_position)
+		if _best != 0 and _closed == 0 and away >= _nearest: continue
+		if world._near_auto_target(cell, monster.global_position) or not world._in_auto_target_range(monster.global_position): continue
 		var last: int = _skipped.get(world._auto_target_life_key(monster), 0) if not _skipped.is_empty() else 0
-		if best != null and (last > closed or (last == closed and away >= nearest)): continue
-		if world._near_auto_target(cell, monster.global_position) or not world._in_auto_target_range(monster.global_position) or not _wanted(world, monster, now): continue
+		if _best != 0 and (last > _closed or (last == _closed and away >= _nearest)): continue
+		if not _wanted(world, monster, now): continue
 		if world.field_map != null and world.field_map.is_safe(monster.global_position): continue
-		best = monster
-		nearest = away
-		closed = last
+		_best = id
+		_nearest = away
+		_closed = last
+	_scan.clear()
+	var best := instance_from_id(_best) as TwilightMonster if _best != 0 and is_instance_id_valid(_best) else null
 	if best == null:
 		_rest(now)
-		return false
-	_actor = best.get_instance_id()
+		return
+	_actor = _best
 	_life = best.life_id
 	_from = here
+	_last = here
+	_trail = PackedVector2Array([here])
 	_goal = best.global_position
 	world.auto_target_path_checks += 1
-	return true
