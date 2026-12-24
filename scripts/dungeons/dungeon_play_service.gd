@@ -38,6 +38,8 @@ const ORIM_STEP := 0.1
 ## A caller's own `now` further away than any map load is left alone.
 const ORIM_LOAD_SECONDS := 600
 const ORIM_SPAWNS_PER_STEP := 1
+## OrimsTrailStage: chapters 1 to 10, each with a normal and a hard stage.
+const ORIM_CHAPTERS := 10
 ## TWILIGHT 근사: RelativeShapeID has no table. A wave appears around the hero
 ## this many cells (one is 48 px sideways) outside the visible screen.
 const ORIM_RING_CELLS := [1.0,3.0]
@@ -86,6 +88,10 @@ var orim_reissue := false
 var orim_frozen := false
 var orim_plan: Dictionary = {}
 var orim_grid: Dictionary = {}
+## The ended run the result screen shows (memory only, {} for none), and
+## whether it still waits for the way home to be over.
+var orim_result: Dictionary = {}
+var orim_result_due := false
 
 func orim_model() -> Dictionary:
 	return ORIM_SKILLS.installed()
@@ -103,7 +109,7 @@ static func defaults() -> Dictionary:
 	return {"enabled":true,"entry_currency":174,"entry_cost":10,"attempts":1,"duration":420,"live_limit":16,"group_size":1,"care":"timeout","replacement":true,"preserve_items":true,"carry_bonus":true,"zero_cap":86400,"ungrouped_time":3600,"speed_percent":25,"pearl_percent":10,"token_chance":10,"reroll_currency":4,"reroll_percent":10,"specific_daily":true,"holy_ain":900,"heal_percent":20,"boss_hp_multiplier":1,"hard_multiplier":1,"group_time_scale":1,"recharger_price":100000}
 
 static func empty_state() -> Dictionary:
-	return {"schema":1,"revision":0,"settings":defaults(),"next":1,"day":0,"active":{},"pools":{},"attempts":{},"receipts":{},"holy_awarded":false,"synergy_granted":{},"default_on_v2":true,"special_travel_v1":true}
+	return {"schema":1,"revision":0,"settings":defaults(),"next":1,"day":0,"active":{},"pools":{},"attempts":{},"receipts":{},"holy_awarded":false,"synergy_granted":{},"orim_opened":1,"default_on_v2":true,"special_travel_v1":true}
 
 func configure(owner: Node, source: RefCounted) -> void:
 	world=owner;rules=source
@@ -143,6 +149,7 @@ func valid(value: Variant) -> String:
 	if not granted is Dictionary or granted.size()>10000:return "오림 시너지 보상 기록 오류"
 	for key: Variant in granted:
 		if not key is String or not key.is_valid_int() or not granted[key] is bool or granted[key]!=true:return "오림 시너지 보상 기록 오류"
+	if value.has("orim_opened") and not world.DUNGEON_RUNS.whole(value.orim_opened,1,ORIM_CHAPTERS):return "오림 진행 장 기록 오류"
 	var run: Dictionary=value.active
 	if not run.is_empty():
 		if run.get("kind") not in ["orim","special"] or not run.get("id") is String or not run.get("map_id") is String or run.get("status") not in ["active","cleared","failed"]:return "던전 실행 상태 오류"
@@ -191,6 +198,8 @@ func restore(value: Dictionary) -> bool:
 	problem=valid(value);save_blocked=not problem.is_empty()
 	if save_blocked:return false
 	cleanup();state=value.duplicate(true);pending.clear()
+	_orim_drop_result()
+	if not state.has("orim_opened"):state.orim_opened=orim_opened_before(state)
 	compact_history(state)
 	# Dungeons are on by default now; saves from before that are switched on once.
 	if not state.get("default_on_v2",false):state.settings.enabled=true;state["default_on_v2"]=true
@@ -441,6 +450,29 @@ func orim_entry_costs(buffs: Array = []) -> Dictionary:
 		if not known:return {}
 	return costs
 
+## --- Which chapters are open ---------------------------------------------------
+## Chapter 1 from the start in both modes; clearing chapter N in either mode
+## opens N + 1 in both. The original names 일반 as opening the same 하드 step;
+## that a 하드 clear opens the next chapter too is 추정. The chapters are one line,
+## so the save keeps the highest open one (`orim_opened`).
+func orim_open_chapter() -> int:
+	return clampi(int(state.get("orim_opened",1)),1,ORIM_CHAPTERS)
+
+func orim_chapter(identifier: int) -> int:
+	return int(rules.stage("orim",identifier).get("stage",{}).get("StageIndex",1))
+
+## The highest open chapter of a save from before the chapters were locked. It
+## names no chapter a run was only entered in or lost (`attempts` counts days,
+## `orim_clears` holds the clears since 2026-11-16 only), so a save in which
+## any run was ever started keeps all it could enter. Every entry leaves a count.
+static func orim_opened_before(value: Dictionary) -> int:
+	if value.get("active",{}).get("kind","")=="orim" or not (value.get("synergy_granted",{}) as Dictionary).is_empty():return ORIM_CHAPTERS
+	for key: String in value.get("attempts",{}):
+		if key.get_slice(":",0) in ["orim","normal","hard"]:return ORIM_CHAPTERS
+	for key: String in value.get("receipts",{}):
+		if key.begins_with("orim"):return ORIM_CHAPTERS
+	return 1
+
 ## Today's tries, normal and hard together ("orim:<day>"), and the charged ones
 ## ("orim_extra:<day>"). Until 2026-12-24 each mode had its own count
 ## ("normal:<day>", "hard:<day>"): an entry made that way today still counts.
@@ -490,7 +522,8 @@ func orim_entry_status(identifier: int, now: int = -1) -> Dictionary:
 	if entry.is_empty():return {}
 	var tries: Dictionary=_orim_tries(now)
 	var reason: String=""
-	if int(tries.left)<=0 and int(tries.extra)<=0:reason=ORIM_ENTRY.text(52002)
+	if orim_chapter(identifier)>orim_open_chapter():reason=ORIM_ENTRY.text(44854)
+	elif int(tries.left)<=0 and int(tries.extra)<=0:reason=ORIM_ENTRY.text(52002)
 	elif world.level<_entry_levels(entry).x:reason=ORIM_ENTRY.text(51992,str(_entry_levels(entry).x))
 	return {"limit":int(tries.limit),"used":int(tries.used),"left":int(tries.left),"extra":int(tries.extra),"currency":int(state.settings.entry_currency),"cost":int(state.settings.entry_cost),"reason":reason}
 
@@ -521,6 +554,7 @@ func _begin_impl(kind: String, identifier: int, now: int, character_id: int, loa
 	var entry: Dictionary=rules.stage("orim",identifier) if kind=="orim" else special_entry(identifier)
 	if entry.is_empty():return {"ok":false,"reason":"원본 정의 없음"}
 	var minimum: int=_entry_levels(entry).x
+	if kind=="orim" and orim_chapter(identifier)>orim_open_chapter():return {"ok":false,"reason":ORIM_ENTRY.text(44854)}
 	if kind=="orim" and world.level<minimum:return {"ok":false,"reason":ORIM_ENTRY.text(51992,str(minimum))}
 	var level_refusal:=_level_refusal(entry)
 	if not level_refusal.is_empty():return {"ok":false,"reason":level_refusal}
@@ -850,6 +884,7 @@ func _orim_return_impl(loading: bool) -> void:
 
 func _reset_orim_clock() -> void:
 	orim_clock_id=""
+	_orim_drop_result()
 	orim_magic.clear(self);orim_dirty=false;orim_last_save_ms=Time.get_ticks_msec()
 
 func consume_source(item_id: int, amount: int) -> Dictionary:
@@ -982,6 +1017,7 @@ func frame(delta: float) -> void:
 	if not hero_run():
 		if orim_ruled:_orim_rules(false)
 		if orim_hero_character!=0:_orim_hero_visual(delta)
+		if orim_result_due:_orim_show_result()
 		return
 	if LOADING.busy(world):return
 	if not orim_ruled:_orim_rules(true)
@@ -1502,6 +1538,7 @@ func finish_orim(success: bool, now: int, event_token: String = "") -> Dictionar
 						if not state.settings.replacement:candidates.remove_at(i)
 						break
 	run.status="cleared" if (success if hero else not rows.is_empty()) else "failed";run.rewards=rows;run.success=success;run.completed_at=now
+	if success:next.orim_opened=maxi(orim_open_chapter(),mini(ORIM_CHAPTERS,int(stage.stage.StageIndex)+1))
 	var result:=commit(next)
 	if result.get("ok",false):_after_orim_finish_saved()
 	else:defer_candidate(next,{})
@@ -1511,10 +1548,66 @@ func _after_orim_finish_saved() -> void:
 	cleanup()
 	orim_dirty = false
 	orim_last_save_ms = Time.get_ticks_msec()
+	if state.active.has("orim") and not _orim_keep_result(state.active):_orim_say_result(state.active.status=="cleared")
 	changed.emit()
-	if state.active.has("orim") and is_instance_valid(world.hud):
-		world.hud.show_message("오림의 흔적 클리어 · 던전 창에서 보상을 받을 수 있습니다." if state.active.status=="cleared" else "오림의 흔적 도전에 실패했습니다.")
 	if state.active.has("home"): call_deferred("_return_finished_orim",str(state.active.id))
+
+## --- The result screen (source_main_orim_result_window) ---------------------------
+## What it shows is taken when the run ends: a failed run is closed right after
+## the way home, a left one at once. TWILIGHT 근사: it opens once he is home,
+## where the end of a run has always brought him; the original names no moment.
+## The frozen rewards are paid by claim() when the player closes it.
+
+func _orim_result_ui() -> Variant:
+	var hud: Variant=world.get("hud") if is_instance_valid(world) else null
+	var ui: Variant=hud.get("original_main_ui_controller") if is_instance_valid(hud) else null
+	return ui if is_instance_valid(ui) and ui.has_method("show_orim_result") else null
+
+## False without the original scenes: the messages stay.
+func _orim_keep_result(run: Dictionary) -> bool:
+	var ui: Variant=_orim_result_ui()
+	if ui==null or not ui.orim_result_ready():return false
+	orim_result=_orim_result_of(run)
+	orim_result_due=true
+	return true
+
+## The run's frozen rows as the screen's two lists: the clear reward first (as
+## finish_orim wrote it), then what the boss earned, 케어 and 행운.
+func _orim_result_of(run: Dictionary) -> Dictionary:
+	var stage: Dictionary=rules.stage("orim",int(run.stage_id))
+	var rows: Array=(run.rewards as Array).duplicate(true)
+	var base: int=(stage.normal_rewards as Array).size() if run.get("success",false) else 0
+	return {"id":str(run.id),"success":run.status=="cleared","chapter":int(stage.stage.StageIndex),"hard":bool(stage.stage.IsHard),
+		"clear":rows.slice(0,base),"boss":rows.slice(base),"lucky":rows.slice(base).filter(func(row: Dictionary) -> bool:return row.get("link",{}).has("Weight"))}
+
+func _orim_say_result(cleared: bool) -> void:
+	if is_instance_valid(world.hud):world.hud.show_message("오림의 흔적 클리어 · 던전 창에서 보상을 받을 수 있습니다." if cleared else "오림의 흔적 도전에 실패했습니다.")
+
+func _orim_show_result() -> void:
+	if LOADING.busy(world):return
+	# The way home of this run has not begun yet.
+	if state.active.get("id","")==orim_result.id and state.active.has("home") and orim_return_tried!=orim_result.id and _orim_in_stage():return
+	orim_result_due=false
+	var ui: Variant=_orim_result_ui()
+	if ui!=null and ui.show_orim_result(orim_result,_orim_result_closed.bind(str(orim_result.id))).get("ok",false):return
+	_orim_say_result(orim_result.success)
+	orim_result={}
+
+## The player closed the screen. Whatever could not be paid waits in the
+## dungeon window, as after a closed game.
+func _orim_result_closed(run_id: String) -> void:
+	orim_result={}
+	if state.active.get("id","")!=run_id or state.active.get("status","")!="cleared":return
+	var paid: Dictionary=claim()
+	if not paid.get("ok",false):world.hud.show_message(str(paid.get("reason","보상 받기 실패"))+" 던전 창에서 다시 받을 수 있습니다.")
+	elif not (paid.get("withheld",[]) as Array).is_empty():world.hud.show_message("미지급 "+", ".join(paid.withheld))
+
+func _orim_drop_result() -> void:
+	orim_result_due=false
+	if orim_result.is_empty():return
+	orim_result={}
+	var ui: Variant=_orim_result_ui()
+	if ui!=null:ui.close_orim_result()
 
 func _return_finished_orim(run_id: String) -> void:
 	if not is_instance_valid(world) or state.active.get("id","") != run_id: return
@@ -1575,6 +1668,7 @@ func claim() -> Dictionary:
 	next.active={}
 	_orim_return()
 	var result:=commit(next,changes)
+	if result.get("ok",false):_orim_drop_result()
 	if result.get("ok",false) and run.has("orim"):
 		result.reason="획득 "+(", ".join(granted) if not granted.is_empty() else "없음")+(" · 미지급 "+", ".join(withheld) if not withheld.is_empty() else "")
 		result.granted=granted;result.withheld=withheld
@@ -1903,9 +1997,14 @@ func _stop_impl(now: int, return_home: bool, loading: bool) -> Dictionary:
 	if return_home:
 		if loading: await _orim_return_impl(true)
 		else: _orim_return()
+	var left: Dictionary=state.active if hero_run() else {}
 	var next:=state.duplicate(true);next.active={}
 	var result:=commit(next)
-	if result.get("ok",false):cleanup()
+	if result.get("ok",false):
+		cleanup()
+		_orim_drop_result()
+		# Left in the middle ("스테이지 이탈 시 실패 처리"): failed, nothing earned.
+		if not left.is_empty():_orim_keep_result(left.merged({"status":"failed","success":false,"rewards":[]},true))
 	return result
 
 ## TWILIGHT 근사 (오림 영웅 외형, docs/orim523_missing_rules.md): during an active Orim
