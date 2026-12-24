@@ -47,7 +47,7 @@ func capture(name_value: String, boss: TwilightMonster = null) -> Dictionary:
 	world.hud._hide_aux_panels()
 	await process_frame
 	world.hud._hide_aux_panels()
-	# process_frame precedes node _process callbacks. Inspect the boss HUD only
+	# process_frame precedes node _process callbacks. Inspect the overhead bar only
 	# after those callbacks and the actual draw have completed.
 	await RenderingServer.frame_post_draw
 	var workspace: Control = world.hud.get("workspace") as Control
@@ -57,15 +57,15 @@ func capture(name_value: String, boss: TwilightMonster = null) -> Dictionary:
 	if is_instance_valid(boss):
 		var screen_point: Vector2 = boss.get_global_transform_with_canvas()*Vector2(0,-boss.visual_height*.5)
 		evidence.on_screen = root.get_visible_rect().has_point(screen_point)
-		evidence.hp_panel_visible = world.field_population.boss_hud.panel.visible
-		evidence.hud_name = world.field_population.boss_hud.title.text
+		evidence.hp_panel_visible = boss.hp_bar.is_visible_in_tree()
+		evidence.hud_name = boss.name_label.text
 		evidence.hud_name_matches = str(evidence.hud_name).contains(boss.monster_name)
 		evidence.player_position = [world.player.global_position.x, world.player.global_position.y]
 		evidence.boss_position = [boss.global_position.x, boss.global_position.y]
 		evidence.landing_valid = LANDING.fits(world.field_map, world.player.global_position, boss.global_position)
 		check(bool(evidence.landing_valid),"boss landing remains valid "+name_value)
 		check(bool(evidence.on_screen),"boss body on screen "+name_value)
-		check(bool(evidence.hp_panel_visible),"boss HP panel visible "+name_value)
+		check(bool(evidence.hp_panel_visible),"boss overhead HP bar visible "+name_value)
 		check(bool(evidence.hud_name_matches),"boss HP name matches "+name_value)
 	var image: Image = root.get_texture().get_image()
 	check(image!=null and not image.is_empty(),"render buffer "+name_value)
