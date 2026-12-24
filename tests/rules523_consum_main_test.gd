@@ -184,7 +184,10 @@ func final_blow_rate(count: int = 20000) -> float:
 
 func potion_blessing() -> void:
 	var name: String = grant(1127, 1, 2)
-	var uid: String = reference(name).get_slice("@@@", 1)
+	var uid: String = ""
+	for id: String in world.item_instances:
+		if world.item_instances[id].get("name") == name and int(world.item_instances[id].record.get("source_bless_raw", 1)) == 2: uid = id
+	if not check(not uid.is_empty(), "a blessed belt"): return
 	var before: int = int(world._source_hp_potion_parameters(1000).heal_amount)
 	var worn: Dictionary = world.item_instances[uid].record.duplicate()
 	worn["instance_id"] = uid
