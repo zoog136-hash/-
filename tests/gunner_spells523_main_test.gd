@@ -47,6 +47,12 @@ func cases() -> void:
 	entry_points()
 	survives_a_save()
 	unlearned_costs_nothing()
+	link_rows()
+	sniping_with_zero()
+	shield_with_zero()
+	dash_bullets()
+	charging()
+	zero_pictures()
 
 func id(spell: int) -> String: return GUNNER.skill_id(spell)
 func skill(spell: int) -> Dictionary: return catalog.resolve(catalog.by_id[id(spell)])
@@ -666,3 +672,338 @@ func unlearned_costs_nothing() -> void:
 		gunner.end_hit()
 	evidence["usec per hit, unlearned"] = (Time.get_ticks_usec() - started) / 10000.0
 	check(float(evidence["usec per hit, unlearned"]) < 60.0, "a hit without them costs next to nothing: %s us" % evidence["usec per hit, unlearned"])
+
+# ------------------------------------------- what 앱솔루트 제로 does for the others
+
+const RAPID := 17324
+const SNIPE := 17264
+const DEUS := 67221
+const PEACEMAKER := 67021
+const SHIELD := 54353
+const DASH := 17514
+const TROOPER := 60583
+const CHARGING := 18004
+
+func bound(spell: int) -> String: return catalog.source523.record_for_spell(spell)
+
+func know_too(spells: Array, bounds: Array) -> void:
+	know(spells)
+	for spell: int in bounds: catalog.learned[bound(spell)] = 1
+	world._invalidate_equipment_static()
+	world.mp = world._effective_max_mp()
+
+func set_zero(on: bool) -> void: skills.toggles[id(GUNNER.ZERO)] = on
+
+## [type, value, condition] of each base row of a spell or buff, less some types.
+func row_set(owner: int, less: Array, buff: bool = false) -> Array:
+	var result: Array = []
+	for link: Dictionary in SOURCE.related("BuffBonus" if buff else "SpellBonus", "BuffClassID" if buff else "SpellClassID", owner):
+		var bonus: Dictionary = SOURCE.row("Bonus", int(link.BonusID))
+		var name: String = str(SOURCE.row("BonusType", int(bonus.BonusTypeID)).Name)
+		if int(link.MinSpellLevel) == 0 and not less.has(name): result.append("%s=%d@%d" % [name, bonus.Value, bonus.BonusApplicationTargetID])
+	result.sort()
+	return result
+
+## The ON rows against the OFF rows this game already runs: only what is listed
+## as different may differ.
+func link_rows() -> void:
+	var entry: Dictionary = PROCS.data()[bound(SNIPE)]
+	for option: Dictionary in entry.options:
+		for part: Dictionary in [option, option["with"][bound(DEUS)]]:
+			for row: Variant in part.on_zero.cast_rows: check(read_value(int(row), "SpellStackCount") == int(part.every) and read_value(int(row), "SpellStackSpellClassID") == int(part.on_zero.spell), "%d: every %d casts of %d" % [part.on_zero.spell, part.every, row])
+			for index: int in part.cast_rows.size(): check(row_set(int(part.cast_rows[index]), ["SpellStackSpellClassID", "AmmoEffectSpriteIDForSpell"]) == row_set(int(part.on_zero.cast_rows[index]), ["SpellStackSpellClassID", "AmmoEffectSpriteIDForSpell"]), "%d is %d with other pictures" % [part.on_zero.cast_rows[index], part.cast_rows[index]])
+			check(row_set(int(part.waves[0].spell), ["DistanceAttackClassID", "NextSpellClassID"]) == row_set(int(part.on_zero.spell), ["DistanceAttackClassID", "NextSpellClassID"]) and read_value(int(part.on_zero.spell), "NextSpellClassID") == 105868, "%d has the numbers of %d and runs 105868" % [part.on_zero.spell, part.waves[0].spell])
+	check(row_set(105868, []) == ["SpellClassID=105858@0", "SpellClassID=53962@0"], "105868: the 3 s of 53962 and the stack 105858")
+	for pair: Array in [[104621, 104841], [104801, 104851], [104811, 104861], [104901, 104911], [104921, 104931], [104941, 104951]]: check(row_set(pair[0], ["AmmoEffectSpriteIDForSpell", "SpellStackCountToOriginal", "SpellLevelFrom"]) == row_set(pair[1], ["AmmoEffectSpriteIDForSpell", "SpellStackCountToOriginal", "SpellLevelFrom"]), "래피드 샷 %d is %d with other pictures" % pair)
+	for pair: Array in [[60563, 105571], [105451, 105591], [105411, 105581]]: check(row_set(pair[0], []) == row_set(pair[1], []), "대시 %d is %d" % pair)
+	for pair: Array in [[67741, 105611, 69421, 84331, 10000], [71313, 105621, 70833, 84341, 9000]]:
+		check(read_value(pair[0], "SpellBuffDuration") == 5 and read_value(pair[1], "SpellBuffDuration") == 5 and int(SOURCE.row("SpellClass", pair[0]).CastDelay) == pair[4] and int(SOURCE.row("SpellClass", pair[1]).CastDelay) == pair[4], "그레시안 실드 %d keeps the time and reuse of %d" % [pair[1], pair[0]])
+		check(row_set(pair[2], ["ShieldID"], true).is_empty() and row_set(pair[3], ["ShieldID"], true) == ["MagicDamageReductionPercent=100000@0", "MeleeDamageReductionPercent=100000@0", "RangeDamageReductionPercent=100000@0"], "and adds 10 % less damage of each kind")
+	check([84201, 84451].map(func(buff: int) -> Array: return row_set(buff, [], true)) == [["EquipLoadedSpellBullet=21@1"], ["EquipLoadedSpellBullet=21@2"]] and float(SOURCE.row("LoadedSpellBullet", 21).ReloadDelay) == 10000.0, "one or two dash bullets, 10 s each")
+	var both: Dictionary = SOURCE.row("SpellNode", 6591)
+	check([int(both.ConditionValue), int(SOURCE.row("SpellNode", int(both.ParentID)).ConditionValue)].map(func(card: int) -> int: return int(SOURCE.row("BuffCard", card).SpellClassID)) == [GUNNER.ZERO, TROOPER], "the node asks for both 대시(트루퍼) and 앱솔루트 제로")
+	var linked: Dictionary = {}
+	for table: String in ["SpellBonus", "BuffBonus", "BuffStackBonus", "ChargeEffectBonus"]:
+		for link: Dictionary in SOURCE.rows(table): linked[int(link.BonusID)] = true
+	for field: String in gunner.FROST_ROWS: check(not linked.has(gunner.FROST_ROWS[field]) and SOURCE.row("BonusType", int(SOURCE.row("Bonus", gunner.FROST_ROWS[field]).BonusTypeID)).Name == GUNNER.NODE_TYPES[field], "Bonus %d is an unlinked %s" % [gunner.FROST_ROWS[field], field])
+	for bullet: int in gunner.CHARGED:
+		for step: int in 2:
+			var rows: Array = gunner.CHARGED[bullet][step]
+			for at: int in rows.size():
+				var bonus: Dictionary = SOURCE.row("Bonus", rows[at])
+				check(not linked.has(rows[at]) and SOURCE.row("BonusType", int(bonus.BonusTypeID)).Name == "SpellHitProbabilityBase" and int(bonus.Value) - GUNNER.success(bullet, "base", at) == 30000 * (step + 1), "Bonus %d: step %d of %d at stage %d is 3 points a step" % [rows[at], step + 1, bullet, at])
+			check(rows.size() == GUNNER.NODES[bullet].base.size(), "%d: one row per stage" % bullet)
+
+func snipe(target: TwilightMonster) -> int:
+	var rapid: Dictionary = catalog.resolve(catalog.by_id[bound(RAPID)])
+	var before: int = fired(bound(SNIPE) + ":snipe")
+	for shot: int in 10:
+		skills.impact(rapid, target, target.life_id)
+		if fired(bound(SNIPE) + ":snipe") > before: return shot + 1
+	return 0
+
+func sniping_with_zero() -> void:
+	for deus: bool in [false, true]:
+		know_too([GUNNER.ZERO], [RAPID, SNIPE] + ([DEUS] if deus else []))
+		catalog.stat("hp")
+		var target: TwilightMonster = spawn(Vector2(150, 0))
+		target.monster_level = 90
+		var option: Dictionary = {}
+		for row: Dictionary in procs.options(): if str(row.key).ends_with(":snipe"): option = row
+		if not check(not option.is_empty(), "the sniping option"): return
+		var sums: Array = []
+		for on: bool in [false, true]:
+			set_zero(on)
+			var stacked: int = 0
+			var total: int = 0
+			world.rng.seed = 11
+			for i: int in 3000:
+				gunner.clear()
+				total += lost([target], procs._run.bind(option, target))[0]
+				stacked += gunner.frost_stacks(target)
+			sums.append(total / 3000.0)
+			if on: about(stacked, 3000, 0.15, "a 빙결 stack per 데스 스나이핑, 데우스 %s" % deus)
+			else: check(stacked == 0 and gunner.enemies.is_empty() and is_same(gunner.sniping(option), option), "OFF: none")
+			var shown: Dictionary = gunner.sniping(option).skill.get("source523_effect_row", {})
+			check(int(shown.get("ID", 0)) == ((104881 if deus else 104871) if on else 0), "ON shows its own row: %s" % shown.get("ID", 0))
+		evidence["데스 스나이핑 damage OFF, ON, 데우스 %s" % deus] = sums
+		check(absf(sums[0] - sums[1]) < sums[0] * 0.02, "the same damage: %s" % [sums])
+		gunner.clear()
+		set_zero(true)
+		var got: Array = [snipe(target), snipe(target)]
+		check(got == ([5, 5] if deus else [10, 10]), "every %d casts as before: %s" % [5 if deus else 10, got])
+	# No lock: a boss under nothing but certain stacks moves most of the time.
+	var boss: TwilightMonster = spawn(Vector2(150, 0))
+	boss.monster_level = 90
+	boss.is_boss = true
+	gunner.clear()
+	var frozen: int = 0
+	for i: int in 1200:
+		if i % 10 == 0: gunner.stack_frost(boss, 1.0)
+		skills.tick(0.1)
+		boss.stun_remaining = maxf(0.0, boss.stun_remaining - 0.1)
+		frozen += int(gunner.is_frozen(boss))
+	evidence["boss frozen, 0.1 s steps of 1200 with a sure stack each second"] = frozen
+	check(frozen > 0 and frozen < 360, "a boss is not held: %d of 1200" % frozen)
+	set_zero(false)
+	for i: int in 400: skills.tick(0.1)
+	check(gunner.enemies.is_empty() and is_equal_approx(boss.source_523_speed_factor(), 1.0), "and all of it ends")
+
+func taken(attacker: TwilightMonster) -> Array:
+	return ["melee", "ranged", "magic"].map(func(kind: String) -> int:
+		var before: int = int(skills.shields[bound(SHIELD)].amount) if skills.shields.has(bound(SHIELD)) else 0
+		var left: int = skills.incoming_damage(attacker, kind, 1000)
+		return left + before - (int(skills.shields[bound(SHIELD)].amount) if skills.shields.has(bound(SHIELD)) else 0))
+
+func raise_shield(attacker: TwilightMonster) -> bool:
+	skills.shields.clear()
+	for i: int in 400:
+		world.skill_cooldowns.clear()
+		skills.trigger("on_damaged", attacker)
+		if skills.shields.has(bound(SHIELD)): return true
+	return false
+
+func shield_with_zero() -> void:
+	know_too([GUNNER.ZERO], [SHIELD])
+	catalog.stat("hp")
+	var attacker: TwilightMonster = spawn(Vector2(40, 0))
+	world.hp = 100000
+	var bare: Array = taken(attacker)
+	set_zero(false)
+	if not check(raise_shield(attacker), "the shield comes"): return
+	var before: Dictionary = skills.shields[bound(SHIELD)].duplicate()
+	skills.shields[bound(SHIELD)].amount = 100000
+	var off: Array = taken(attacker)
+	set_zero(true)
+	check(taken(attacker) == off, "turned ON later: this shield stays as it was")
+	check(raise_shield(attacker) and skills.shields[bound(SHIELD)] == before, "the same amount and time ON: %s" % [before])
+	skills.shields[bound(SHIELD)].amount = 100000
+	var on: Array = taken(attacker)
+	evidence["1000 damage: no shield, OFF, ON"] = [bare, off, on]
+	check(off == bare and range(3).all(func(i: int) -> bool: return absi(bare[i] - on[i] - 100) <= 1), "10 %% less of each kind: %s, %s, %s" % [bare, off, on])
+	set_zero(false)
+	check(taken(attacker) == on, "for that shield's time")
+	set_zero(true)
+	var state: Dictionary = JSON.parse_string(JSON.stringify(skills.export_state()))
+	check(state.shields[bound(SHIELD)].keys() == ["amount", "remaining"], "saved as before")
+	skills.import_state(state)
+	check(skills.shields.has(bound(SHIELD)) and gunner.guard_percent("melee") == 10.0, "and kept over a load")
+	skills.shields[bound(SHIELD)].remaining = 0.05
+	skills.tick(0.1)
+	check(taken(attacker) == bare and gunner.guard_percent("melee") == 0.0, "nothing after it: %s" % [taken(attacker)])
+	# Used up by damage: the same.
+	check(raise_shield(attacker), "again")
+	skills.shields[bound(SHIELD)].amount = 1
+	taken(attacker)
+	check(taken(attacker) == bare, "nothing once it is used up")
+	skills.shields.clear()
+	set_zero(false)
+
+## Seconds a dash may be used at in 40 s, pressed all the time.
+func dashes(on: bool) -> Array:
+	var at: Array = []
+	var record: Dictionary = catalog.by_id[bound(DASH)]
+	var start: Vector2 = world.player.global_position
+	set_zero(on)
+	gunner._dash_missing = 0.0
+	for tick: int in 400:
+		world.inventory["명예 코인"] = 100
+		world.mp = 60
+		if skills.ready(record):
+			world.player.global_position = start
+			if check(skills.cast(record), "대시: " + world.hud.message_label.text) and check(world.mp == 30 and int(world.inventory["명예 코인"]) == 88, "30 MP and 12 coins each: %d, %s" % [world.mp, world.inventory["명예 코인"]]): at.append(tick / 10.0)
+		for key: String in world.skill_cooldowns.keys(): world.skill_cooldowns[key] = maxf(0.0, float(world.skill_cooldowns[key]) - 0.1)
+		world.skill_global_cooldown = maxf(0.0, world.skill_global_cooldown - 0.1)
+		set_zero(false)
+		skills.tick(0.1)
+		set_zero(on)
+	world.player.global_position = start
+	return at
+
+func dash_bullets() -> void:
+	for sets: Array in [[[], [DASH, TROOPER]], [[GUNNER.ZERO], [DASH]], [[GUNNER.ZERO], [DASH, TROOPER]]]:
+		know_too(sets[0], sets[1])
+		catalog.stat("hp")
+		var wait: float = float(catalog.resolve(catalog.by_id[bound(DASH)]).cooldown) * world._skill_cooldown_factor()
+		for on: bool in [false, true]:
+			if on and sets[0].is_empty(): continue
+			world.skill_cooldowns.clear()
+			world.skill_global_cooldown = 0.0
+			var at: Array = dashes(on)
+			evidence["대시 at, learned %s %s, ON %s" % [sets[0], sets[1], on]] = at
+			var both: bool = not sets[0].is_empty() and sets[1].size() == 2
+			check(wait > 9.0 and at.size() == (5 if both else 4) and at[1] < (1.0 if both else 100.0) and absf(at[-1] - at[-2] - wait) <= 0.21, "%s dashes, one more each %.1f s: %s" % ["two" if both else "single", wait, at])
+	world.inventory.erase("명예 코인")
+	world.skill_cooldowns.clear()
+
+func charging() -> void:
+	know_too([GUNNER.MAGIC, GUNNER.STUN], [CHARGING])
+	var target: TwilightMonster = spawn(Vector2(150, 0))
+	target.monster_level = 90
+	target.magic_resistance = 0
+	world.selected_monster = target
+	var record: Dictionary = catalog.by_id[id(GUNNER.MAGIC)]
+	var refresh: Callable = func() -> void:
+		world.pending_attack.clear()
+		world.player.cancel_attack()
+		world.skill_cooldowns.clear()
+		world.skill_global_cooldown = 0.0
+		world.mp = world._effective_max_mp()
+		world.inventory[STONE] = 1000
+	# AUTO shoots at once, as before.
+	refresh.call()
+	check(skills.cast(record, false) and not world.pending_attack.original_skill.has("charged523"), "AUTO does not charge")
+	for step: int in 3:
+		refresh.call()
+		var mp: int = world.mp
+		check(skills.cast(record) and world.pending_attack.is_empty() and world.mp == mp and world.inventory[STONE] == 1000 and not gunner.auto_wants(record, target), "a press starts the charge, free: " + world.hud.message_label.text)
+		skills.tick([0.85, 0.95, 1.75][step])
+		check(world.pending_attack.is_empty(), "still in hand")
+		check(skills.cast(record) and int(world.pending_attack.original_skill.charged523) == [0, 1, 1][step] and world.mp == mp - 20 and int(world.inventory[STONE]) == 900, "the next press shoots it, paid once: step %s" % world.pending_attack.get("original_skill", {}).get("charged523"))
+	refresh.call()
+	skills.cast(record)
+	skills.tick(1.81)
+	check(int(world.pending_attack.get("original_skill", {}).get("charged523", 0)) == 2, "the full charge shoots by itself at 1.8 s: " + world.hud.message_label.text)
+	# A stun ends it; so does an attack in progress for more than 3 s.
+	refresh.call()
+	skills.cast(record)
+	world.player.apply_stun(1.0)
+	skills.tick(0.1)
+	check(gunner._charge.is_empty() and world.inventory[STONE] == 1000, "a stun ends it, free: " + world.hud.message_label.text)
+	world.player.stun_remaining = 0.0
+	refresh.call()
+	skills.cast(record)
+	world.pending_attack = {"test":true}
+	skills.tick(1.9)
+	skills.tick(2.8)
+	check(not gunner._charge.is_empty(), "it waits 3 s for the attack in progress")
+	skills.tick(0.2)
+	check(gunner._charge.is_empty() and str(world.hud.message_label.text).contains("취소"), "no longer: " + world.hud.message_label.text)
+	world.selected_monster = null
+	target.global_position = world.player.global_position + Vector2(3000, 0)
+	refresh.call()
+	check(not skills.cast(record) and gunner._charge.is_empty(), "no target, no charge: " + world.hud.message_label.text)
+	# 데우스 엑스 마키나 charges faster.
+	catalog.learned[bound(DEUS)] = 1
+	target.global_position = world.player.global_position + Vector2(150, 0)
+	world.selected_monster = target
+	refresh.call()
+	check(skills.cast(record) and is_equal_approx(gunner._charge.ends[1], 1.8 / 1.15), "%s s with 데우스" % [gunner._charge.get("ends")])
+	gunner.clear()
+	refresh.call()
+	# Each step: 3 points more, up to the row's maximum, and the knockback.
+	for bullet: int in [GUNNER.HORROR, GUNNER.GRAB, GUNNER.CANCEL, GUNNER.STUN]:
+		know_too([GUNNER.MAGIC, bullet], [CHARGING])
+		target = spawn(Vector2(150, 0))
+		target.monster_level = 90
+		target.magic_resistance = 0
+		var chances: Array = range(3).map(func(step: int) -> float: return gunner.row_chance(bullet, target, 0, false, step))
+		var base: float = GUNNER.success(bullet, "base") / 1000000.0
+		evidence["%d success by charging step" % bullet] = chances
+		check(range(3).all(func(step: int) -> bool: return is_equal_approx(chances[step], minf(0.7, base + 0.03 * step))), "%d: %s" % [bullet, chances])
+	var shot: Dictionary = skill(GUNNER.MAGIC)
+	for step: int in 3:
+		target.global_position = world.player.global_position + Vector2(40, 0)
+		shot["charged523"] = step
+		skills.impact(shot, target, target.life_id)
+		var moved: float = target.global_position.x - world.player.global_position.x - 40.0
+		evidence["knockback, step %d" % step] = moved
+		check(absf(moved - [0, 4, 8][step] * 32.0) < 9.0, "step %d: %d cells back: %s px" % [step, [0, 4, 8][step], moved])
+	target.global_position = world.player.global_position + Vector2(200, 0)
+	skills.impact(shot, target, target.life_id)
+	check(target.global_position.x - world.player.global_position.x <= 320.5, "never past the rifle's 10 cells: %s" % (target.global_position.x - world.player.global_position.x))
+	calm(target)
+	target.is_boss = true
+	target.global_position = world.player.global_position + Vector2(40, 0)
+	skills.impact(shot, target, target.life_id)
+	check(is_equal_approx(target.global_position.x - world.player.global_position.x, 40.0), "a boss is not pushed")
+	target.is_boss = false
+	calm(target)
+	# Not learned: a press shoots at once.
+	know([GUNNER.MAGIC, GUNNER.STUN])
+	world.selected_monster = spawn(Vector2(150, 0))
+	check(skills.cast(record) and world.pending_attack.has("original_skill") and not world.pending_attack.original_skill.has("charged523"), "without 차징 샷 a press shoots")
+	refresh.call()
+
+## The rows and the actual sprites, with the pack's own action index.
+func zero_pictures() -> void:
+	original_domains()
+	for row: Array in [[gunner.ON_PICTURE, "CasterEffectSpriteID", 27644], [gunner.SHOT_PICTURE, "AmmoExplosionSpriteIDByCasterBuff", 27648], [gunner.FROZEN_SHOT_PICTURE, "AmmoExplosionSpriteIDByTargetBuff", 27652]]:
+		var bonus: Dictionary = SOURCE.row("Bonus", row[0])
+		check(int(bonus.Value) == row[2] and SOURCE.row("BonusType", int(bonus.BonusTypeID)).Name == row[1] and SOURCE.related("BuffBonus", "BonusID", row[0])[0].BuffClassID == 83921, "Bonus %d is %s %d of 83921" % row)
+	var status: Callable = func() -> Dictionary: return world.player.original_source_preview.source_effect_status
+	var drawn: Callable = func() -> int: return int(status.call().get("sprite_id", 0)) if status.call().get("ok", false) else 0
+	know_too([GUNNER.ZERO], [RAPID, PEACEMAKER])
+	world._update_hud()
+	world._cast_job_skill(id(GUNNER.ZERO), true)
+	check(drawn.call() == 27644, "27644 when it is turned ON: %s" % status.call())
+	var target: TwilightMonster = spawn(Vector2(150, 0))
+	target.monster_level = 90
+	check(gunner.shot_explosion(target, target.global_position) and drawn.call() == 27648, "27648 where a shot lands: %s" % status.call())
+	gunner._enemy(target).frozen = 2.0
+	check(gunner.shot_explosion(target, target.global_position) and drawn.call() == 27652, "27652 on a frozen target: %s" % status.call())
+	gunner.clear()
+	var rapid: Dictionary = catalog.resolve(catalog.by_id[bound(RAPID)])
+	for on: bool in [true, false]:
+		set_zero(on)
+		var shown: Dictionary = rapid.duplicate()
+		gunner.dress(shown)
+		check([gunner.bullet_sprite(shown), int(shown.source523_effect_row.EffectExplosionSpriteID)] == ([27666, 27668] if on else [23131, 23058]) and shown.power == rapid.power and shown.hits == rapid.hits and shown.mp == rapid.mp, "피스메이커's bullet, ON %s: %s" % [on, gunner.bullet_sprite(shown)])
+		world.combat_flights.clear()
+		world.selected_monster = target
+		skills.launch_at_marker({"original_skill":shown, "kind":"ranged", "target":weakref(target), "generation":world.combat_generation}, target)
+		check(world.combat_flights.flights.size() == 2 and world.combat_flights.flights.all(func(flight: Dictionary) -> bool: return flight.has("visual_step") and not flight.has("source_spell_ammo_id")), "two flights with it")
+		world.combat_flights.clear()
+	check(not gunner.shot_explosion(target, target.global_position), "OFF: the bullet's own explosion")
+	set_zero(true)
+	world.equipped_items = {"weapon":{"name":"검증 활", "slot":"weapon", "type":"활", "attackRangeCells":10}}
+	world._invalidate_equipment_static()
+	check(not gunner.shot_explosion(target, target.global_position), "guns only")
+	know_too([], [RAPID])
+	target = spawn(Vector2(150, 0))
+	var plain: Dictionary = rapid.duplicate()
+	gunner.dress(plain)
+	check(plain == rapid, "래피드 샷 without 피스메이커 is as before")
+	set_zero(true)
+	check(not gunner.absolute_zero_on() and not gunner.shot_explosion(target, target.global_position), "not learned: nothing")
+	skills.toggles.clear()

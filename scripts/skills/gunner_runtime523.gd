@@ -19,8 +19,22 @@ extends RefCounted
 ##  - The chill field pulses when it opens and once per interval.
 ##  - TargetLimitCount 0 is the usual 8 targets.
 ##  - EraseOnDistance counts 48 px cells, as for the field of static_field523.
-## Not built: 빙결 강화 of 데스 스나이핑 (104871), 그레시안 실드 (105611) and
-## 대시(트루퍼), and the charging of 차징 샷 (18004) for 매지컬 샷.
+##  - 데스 스나이핑 with 앱솔루트 제로 ON is 104871 / 104881 (데우스): the numbers
+##    of 47702 / 67551, its own pictures, and one 빙결 stack by 105858 (via
+##    105868). That stack's chance is FROST_ROWS, unlinked Bonus rows between
+##    those of 105848 and 105868. DistanceAttackClassID 11 (the farthest
+##    distance's damage always) has no table in 523: no bonus.
+##  - 그레시안 실드 with it ON is 105611 / 105621: 10 % less damage of the three
+##    kinds while the shield stands (BuffClass 84331 / 84341). The ShieldID of
+##    those buffs has no table either: the shield keeps its amount.
+##  - 대시(트루퍼) and 앱솔루트 제로 both learned (ON or OFF): two dash bullets
+##    (BuffClass 84451), each loaded again in turn. The ON rows 105571 / 105591
+##    are the same as 60563 / 105451.
+##  - 차징 샷 (18004): ChargeBonus gives 매지컬 샷 two steps of 0.9 s. CHARGED are
+##    the unlinked success rows of each step, in the order and with the
+##    BuffClass and IgnoreSpecialResistance rows of the bullets they belong to
+##    (3 points more a step); the step's other effect is the knockback 67011 /
+##    105531. A press starts it, the next press (or the last step) shoots.
 const SPELLS = preload("res://scripts/skills/gunner_spells523.gd")
 const LEVELS = preload("res://scripts/cards/relic_spell_levels.gd")
 const STACK = preload("res://scripts/loot/current523_native_stack.gd")
@@ -47,6 +61,30 @@ const COUNTER := 67721
 const COUNTER_TITAN := 54373
 const COUNTER_EFFECT := 67681
 const RAPID_SHOT := 17324
+const PEACEMAKER := 67021
+## 래피드 샷(피스메이커), 앱솔루트 제로 OFF / ON: the same numbers, other pictures.
+const PEACEMAKER_ROWS: Array[int] = [104811, 104861]
+const GUARD := 105611
+const GUARD_BUFF := 84331
+const GUARD_KINDS: Dictionary = {"melee":"MeleeDamageReductionPercent", "ranged":"RangeDamageReductionPercent", "magic":"MagicDamageReductionPercent"}
+const SHIELD_SPELL := 54353
+const DASH := 17514
+const DASH_TROOPER := 60583
+const DASH_BULLETS := 2
+const FROST_ROWS: Dictionary = {"base":1964218, "min":1964178, "max":1964208, "mr":1964158, "by_level":1964198}
+const CHARGING := 18004
+const DEUS := 67221
+const DEUS_BUFF := 69131
+## Bullet -> [success base rows of step 1, of step 2], one per enhancement stage.
+const CHARGED: Dictionary = {
+	SPELLS.STUN:[[1941891, 1941871, 1941851, 1941831, 1941251], [1943811, 1942011, 1941991, 1941971, 1941181]],
+	SPELLS.GRAB:[[1942691, 1942681, 1942671, 1942661, 1942551], [1942941, 1942931, 1942921, 1942911, 1942801]],
+	SPELLS.HORROR:[[1942331], [1942041]], SPELLS.CANCEL:[[1942471], [1942391]]}
+const KNOCKBACKS: Array[int] = [67011, 105531]
+## Bonus rows of BuffClass 83921 that name a picture.
+const ON_PICTURE := 1936041
+const SHOT_PICTURE := 1936051
+const FROZEN_SHOT_PICTURE := 1937641
 ## Default order when no bullet is chosen: the first learned one the target can take.
 const BULLET_ORDER: Array[int] = [SPELLS.STUN, SPELLS.HORROR, SPELLS.GRAB, SPELLS.CANCEL]
 const STATUS: Dictionary = {SPELLS.STUN:"stun", SPELLS.HORROR:"fear", SPELLS.GRAB:"hold"}
@@ -64,6 +102,14 @@ var _weapon_shot: bool = false
 var _burst: bool = false
 var _upkeep: float = 0.0
 var _rapid: String = ""
+## Percent less damage per attack kind while the 그레시안 실드 raised with
+## 앱솔루트 제로 ON stands; empty for everyone else.
+var _guard: Dictionary = {}
+## Dash bullets not loaded (a fraction while one loads) and one's time.
+var _dash_missing: float = 0.0
+var _dash_reload: float = 0.0
+## 매지컬 샷 being charged: {elapsed, ends:[seconds of each step], hold, shown}.
+var _charge: Dictionary = {}
 
 func configure(owner: RefCounted) -> void: owner_ref = weakref(owner)
 
@@ -72,6 +118,8 @@ func clear() -> void:
 	enemies.clear()
 	fields.clear()
 	_upkeep = 0.0
+	_guard.clear()
+	_charge.clear()
 
 # ------------------------------------------------------------- switches
 
@@ -84,8 +132,12 @@ func _owned(spell: int) -> bool:
 func _zero_switch() -> bool:
 	return owner_ref != null and bool(service.toggles.get(ZERO_ID, false))
 
-## 앱솔루트 제로 is ON. 데스 스나이핑, 그레시안 실드 and 대시(트루퍼), which it
-## strengthens too, do not ask yet.
+## A skill bound to its own original row is learned.
+func _knows(spell: int) -> bool:
+	var record: Dictionary = service.catalog.by_id.get(service.catalog.source523.record_for_spell(spell), {})
+	return not record.is_empty() and service.catalog.owned(record)
+
+## 앱솔루트 제로 is ON.
 func absolute_zero_on() -> bool:
 	return _zero_switch() and _owned(SPELLS.ZERO)
 
@@ -108,13 +160,19 @@ func cast(skill: Dictionary, manual: bool) -> Variant:
 			if _learned_bullets().is_empty():
 				if manual: service.world.hud.show_message("매지컬 샷 계열 스킬을 먼저 습득하세요")
 				return false
+			if not _charge.is_empty():
+				# AUTO leaves the shot in the hand alone.
+				if not manual: return false
+				skill["charged523"] = _charge_step()
+				_charge.clear()
+			elif manual and _knows(CHARGING): return _begin_charge(skill)
 	return null
 
 func auto_wants(skill: Dictionary, target: TwilightMonster) -> bool:
 	match str(skill.gunner523):
 		"ice", "break": return is_instance_valid(target) and not target.dead
 		"magic":
-			if not is_instance_valid(target) or target.dead: return false
+			if not _charge.is_empty() or not is_instance_valid(target) or target.dead: return false
 			var bullet: int = bullet_for(target)
 			return bullet > 0 and (not STATUS.has(bullet) or float(target.get(STATUS[bullet] + "_remaining")) <= 0.0)
 	return false
@@ -163,6 +221,7 @@ func _switch_zero(skill: Dictionary) -> bool:
 	else: service.toggles[str(skill.id)] = false
 	service.world.hud.show_message(str(skill.name) + (" ON" if on else " OFF"))
 	service.world._update_hud()
+	if on: _picture(ON_PICTURE, service.world.player.global_position)
 	service.world._request_deferred_save()
 	return true
 
@@ -193,21 +252,31 @@ func stage(spell: int) -> int:
 	return int(LEVELS.level_for(service.world, int(SPELLS.SOURCE.row("BuffCard", card).get("GradeID", 0)), LEVELS.skill_card_level(service.world, card)).effective_level)
 
 func _ready_to_fire() -> bool:
-	var record: Dictionary = service.catalog.by_id.get(service.catalog.source523.record_for_spell(SPELLS.READY), {})
-	return not record.is_empty() and service.catalog.owned(record)
+	return _knows(SPELLS.READY)
 
 ## The existing success formula of original rows (see the header), 0..1.
-func row_chance(spell: int, target: TwilightMonster, at_stage: int = 0, ready: bool = false) -> float:
+## `charge` is the charging step of a 매지컬 샷.
+func row_chance(spell: int, target: TwilightMonster, at_stage: int = 0, ready: bool = false, charge: int = 0) -> float:
+	var row: Dictionary = {}
+	for field: String in FROST_ROWS: row[field] = SPELLS.success(spell, field, at_stage, ready)
+	if charge > 0:
+		var bases: Array = CHARGED[spell][charge - 1]
+		row.base = _bonus(bases[clampi(at_stage, 0, bases.size() - 1)])
+	return _chance(row, target)
+
+static func _bonus(id: int) -> int:
+	return int(SPELLS.SOURCE.row("Bonus", id).get("Value", 0))
+
+func _chance(row: Dictionary, target: TwilightMonster) -> float:
 	var world: Node = service.world
 	var policy: Dictionary = world.PATCH523_ENHANCE.policy()
-	var raw: float = float(SPELLS.success(spell, "base", at_stage, ready))
-	if SPELLS.success(spell, "by_level", at_stage, ready) == 1:
+	var raw: float = float(row.base)
+	if int(row.by_level) == 1:
 		raw += float(int(world.level) - target.monster_level) * float(policy.get(ENHANCE_POLICY + "level_step_raw", 0))
 	else:
 		var resistance: float = float(world.card_collections.magic_resistance_after_pierce(maxi(0, target.magic_resistance + int(service.status.modifier(target, "mr")))))
-		raw -= resistance * float(SPELLS.success(spell, "mr", at_stage, ready)) * float(policy.get(ENHANCE_POLICY + "mr_coefficient_unit_raw", 0))
-	var most: int = SPELLS.success(spell, "max", at_stage, ready)
-	return clampf(raw, float(SPELLS.success(spell, "min", at_stage, ready)), float(most) if most > 0 else 1000000.0) / 1000000.0
+		raw -= resistance * float(row.mr) * float(policy.get(ENHANCE_POLICY + "mr_coefficient_unit_raw", 0))
+	return clampf(raw, float(row.min), float(row.max) if int(row.max) > 0 else 1000000.0) / 1000000.0
 
 func _ice_lands(chance: float, target: TwilightMonster) -> bool:
 	var skill: Dictionary = {"id":SPELLS.skill_id(SPELLS.ZERO), "status":"ice", "status_chance":chance}
@@ -229,6 +298,9 @@ func impact(skill: Dictionary, target: TwilightMonster) -> void:
 func _show(row_id: int, stage: String, point: Vector2) -> void:
 	var row: Dictionary = SPELLS.SOURCE.row("SpellClass", row_id)
 	if not row.is_empty(): service._emit_verified_source_effect({"id":"gunner523:%d" % row_id, "source523_effect_row":row, "mode":"attack"}, stage, point)
+
+func _picture(bonus: int, point: Vector2) -> bool:
+	return service.world.player.original_source_preview.notify_current_source_table_effect("Bonus", SPELLS.SOURCE.row("Bonus", bonus), "Value", point, 0)
 
 ## One hit of a row's SpellDamageBase + dice; a miss shows as one.
 func _strike(skill: Dictionary, spell: int, target: TwilightMonster, kind: String, sure: bool = false) -> bool:
@@ -274,16 +346,17 @@ func _magic_shot(skill: Dictionary, target: TwilightMonster) -> void:
 	_show(shown, "impact", target.combat_hit_position())
 	if _strike(series, spell, target, "magic") and is_instance_valid(target) and not target.dead: service.trigger("on_hit", target, skill)
 	if not is_instance_valid(target) or target.dead: return
+	var charge: int = int(skill.get("charged523", 0))
 	var applied: bool = false
 	if bullet == SPELLS.CANCEL:
-		applied = service.world.rng.randf() < row_chance(bullet, target, stage(bullet))
+		applied = service.world.rng.randf() < row_chance(bullet, target, stage(bullet), false, charge)
 		if applied: _remove_buffs(target, func(row: Dictionary) -> bool: return bool(row.get("IsGood", false)) and not bool(row.get("IsImmuneToCancellation", false)))
 	else:
 		var debuff: Dictionary = {}
 		var buff: int = SPELLS.number(spell, "BuffClassID")
 		if bullet == SPELLS.HORROR: debuff = {"source_ranged_taken_pct":SPELLS.number(buff, "AttackedRangeDamageScale", true) / 10000.0}
 		var at_stage: int = stage(bullet)
-		var chance: float = row_chance(bullet, target, at_stage)
+		var chance: float = row_chance(bullet, target, at_stage, false, charge)
 		# status.apply multiplies by (100 - resistance): give back what is ignored.
 		var resistance: float = clampf(service.status.effective_resistance(target, STATUS[bullet]), 0.0, 100.0)
 		var ignored: float = minf(resistance, SPELLS.success(bullet, "ignore", at_stage) / 10000.0)
@@ -296,6 +369,62 @@ func _magic_shot(skill: Dictionary, target: TwilightMonster) -> void:
 			_refresh_speed(entry)
 	service.log_skill_effect(series, target, applied)
 	if applied: _show(shown, "success", target.combat_hit_position())
+	if charge > 0: _knock_back(target, charge)
+
+## 67011 / 105531 (TargetKind 52, a player; monsters too by the user's decision
+## of 2026-11-16): never a boss, nor an enemy that cannot leave its place.
+func _knock_back(target: TwilightMonster, step: int) -> void:
+	if target.is_boss or target.walkless_body(): return
+	# 105531 has no SpellMoveEffectSet: the same move with its own distance.
+	var move: Dictionary = service.spell_move.plan(KNOCKBACKS[0])
+	if str(move.get("kind", "")) != "target_knockback": return
+	move.merge({"ok":true, "move_cells":SPELLS.number(KNOCKBACKS[step - 1], "SpellMoveMultiple")}, true)
+	service.spell_move.begin(move, target, service.catalog.source_weapon_type_id())
+
+# ------------------------------------------------------------- 차징 샷
+
+func _begin_charge(skill: Dictionary) -> bool:
+	var world: Node = service.world
+	if not is_instance_valid(world._skill_target(float(skill.range))):
+		world.hud.show_message(service._target_refusal(skill))
+		return false
+	var ends: Array = []
+	var time: float = 0.0
+	var hold: float = 0.0
+	var faster: float = 1.0 + (SPELLS.number(DEUS_BUFF, "DecreaseChargeStepTime", true) / 100.0 if _knows(DEUS) else 0.0)
+	var steps: Array = SPELLS.SOURCE.related("ChargeBonus", "ChargeID", SPELLS.number(SPELLS.BULLETS[_learned_bullets()[0]][0], "ChargeID"))
+	steps.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return int(a.Step) < int(b.Step))
+	for step: Dictionary in steps:
+		time += world.halphas_star.combat.step_seconds(float(step.Time) / faster)
+		ends.append(time)
+		hold = float(step.FinalStepMaxStepTime) / 1000.0
+	if ends.is_empty(): return false
+	_charge = {"elapsed":0.0, "ends":ends, "hold":hold, "shown":0}
+	world.hud.show_message("%s 차징 시작 · 다시 누르면 발사" % str(skill.name))
+	return true
+
+func _charge_step() -> int:
+	return _charge.ends.filter(func(end: float) -> bool: return float(_charge.elapsed) >= end).size()
+
+func _tick_charge(delta: float) -> void:
+	var world: Node = service.world
+	var record: Dictionary = service.catalog.by_id[SPELLS.skill_id(SPELLS.MAGIC)]
+	if world.hp <= 0 or world.player.is_stunned() or world.player.is_feared() or world.player.is_silenced() or not service.catalog.enabled(record):
+		_charge.clear()
+		world.hud.show_message("%s 차징 취소" % str(record.name))
+		return
+	_charge.elapsed = float(_charge.elapsed) + delta
+	var step: int = _charge_step()
+	if step > int(_charge.shown):
+		_charge.shown = step
+		world.hud.show_message("%s 차징 %d단계" % [str(record.name), step])
+	if step < _charge.ends.size(): return
+	# The full charge shoots by itself, or waits (FinalStepMaxStepTime) for the
+	# attack in progress to end.
+	if service.ready(record): service.cast(record, true)
+	elif float(_charge.elapsed) >= float(_charge.ends.back()) + float(_charge.hold):
+		_charge.clear()
+		world.hud.show_message("%s 차징 취소" % str(record.name))
 
 func _break_shot(skill: Dictionary, target: TwilightMonster) -> void:
 	service._emit_verified_source_effect(skill, "impact", target.combat_hit_position())
@@ -426,6 +555,8 @@ func _set_move(entry: Dictionary, slow: float) -> void:
 func _release(entry: Dictionary) -> void: _set_move(entry, 0.0)
 
 func tick(delta: float) -> void:
+	if _dash_missing > 0.0: _dash_missing = maxf(0.0, _dash_missing - delta / _dash_reload)
+	if not _charge.is_empty(): _tick_charge(delta)
 	if _zero_switch(): _tick_zero(delta)
 	if not fields.is_empty(): _tick_fields(delta)
 	if enemies.is_empty(): return
@@ -529,3 +660,58 @@ func ignores_counter(target: TwilightMonster, invoke: int, packet: Dictionary) -
 	var chance: float = SPELLS.number(ZERO_BUFF, "IgnoreCounterBarrierProbability@%d" % invoke, true) / 1000000.0
 	if is_frozen(target): chance += float(SPELLS.SOURCE.row("InvokeOption", FROZEN_INVOKE).get("Param3", 0)) / 1000000.0
 	return service.world.rng.randf() < chance
+
+# ------------------------------------------------------------- skills it strengthens
+
+## 데스 스나이핑's option while 앱솔루트 제로 is ON (original_procs523_gunner).
+func sniping(option: Dictionary) -> Dictionary:
+	if not option.has("on_zero") or not absolute_zero_on(): return option
+	var result: Dictionary = option.duplicate()
+	result["skill"] = option.skill.duplicate()
+	result.skill["source523_effect_row"] = SPELLS.SOURCE.row("SpellClass", int(option.on_zero.spell))
+	result["frost"] = true
+	return result
+
+func snipe_frost(target: TwilightMonster) -> void:
+	if not is_instance_valid(target) or target.dead: return
+	var row: Dictionary = {}
+	for field: String in FROST_ROWS: row[field] = _bonus(FROST_ROWS[field])
+	stack_frost(target, _chance(row, target))
+
+## A shield was raised for `id`: true when it is 그레시안 실드 with 앱솔루트 제로 ON.
+func raise_guard(id: String) -> bool:
+	if id != service.catalog.source523.record_for_spell(SHIELD_SPELL): return false
+	_guard.clear()
+	if not absolute_zero_on(): return false
+	for kind: String in GUARD_KINDS: _guard[kind] = SPELLS.number(GUARD_BUFF, GUARD_KINDS[kind], true) / 10000.0
+	return true
+
+func show_guard() -> void: _show(GUARD, "success", service.world.player.global_position)
+
+func guard_percent(kind: String) -> float:
+	if _guard.is_empty(): return 0.0
+	if not service.shields.has(service.catalog.source523.record_for_spell(SHIELD_SPELL)):
+		_guard.clear()
+		return 0.0
+	return float(_guard.get(kind, 0.0))
+
+## The wait after a dash: none while a bullet is left, else until the next.
+func dash_wait(skill: Dictionary, seconds: float) -> float:
+	if seconds <= 0.0 or not _owned(SPELLS.ZERO) or str(skill.id) != service.catalog.source523.record_for_spell(DASH) or not _knows(DASH_TROOPER): return seconds
+	_dash_reload = seconds
+	_dash_missing = minf(DASH_BULLETS, _dash_missing + 1.0)
+	return maxf(0.0, _dash_missing - (DASH_BULLETS - 1)) * seconds
+
+## 래피드 샷 with 피스메이커 shows that form's own row.
+func dress(skill: Dictionary) -> void:
+	if _is_rapid(skill) and _knows(PEACEMAKER): skill["source523_effect_row"] = SPELLS.SOURCE.row("SpellClass", PEACEMAKER_ROWS[int(absolute_zero_on())])
+
+## AmmoEffectSpriteIDForSpell of the row `dress` gave, 0 for others.
+func bullet_sprite(skill: Dictionary) -> int:
+	return SPELLS.number(int(skill.source523_effect_row.ID), "AmmoEffectSpriteIDForSpell") if skill.has("source523_effect_row") and _is_rapid(skill) else 0
+
+## AmmoExplosionSpriteIDByCasterBuff / ByTargetBuff (frozen, BuffClass 84021) of
+## a normal gun shot: true when it is drawn in place of the bullet's own.
+func shot_explosion(target: Node2D, point: Vector2) -> bool:
+	if not absolute_zero_on() or not SPELLS.GUNS.has(service.world._current_weapon_type()): return false
+	return _picture(FROZEN_SHOT_PICTURE if target is TwilightMonster and is_frozen(target) else SHOT_PICTURE, point)

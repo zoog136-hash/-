@@ -4,14 +4,14 @@
  "skills": {
   "lmref_9bcc0b35d575ed10": {
    "name": "데스 스나이핑",
-   "rows": "래피드 샷 17324, node 101 -> 104991, 105011, 105071 (SpellStackCount 10) -> 47702 -> 53962 (3 s) BuffClass 62302; 데우스 엑스 마키나 104971, 105051, 105091 (5) -> 67551; WeaponGroup 44. DistanceAttackClassID 1 has no table in the original data: no distance bonus",
+   "rows": "래피드 샷 17324, node 101 -> 104991, 105011, 105071 (SpellStackCount 10) -> 47702 -> 53962 (3 s) BuffClass 62302; 데우스 엑스 마키나 104971, 105051, 105091 (5) -> 67551; WeaponGroup 44. DistanceAttackClassID 1 has no table in the original data: no distance bonus. 앱솔루트 제로 ON (on_zero): 104871 / 104881, the same numbers -> 105868 -> 53962 and 105858, one 빙결 stack (gunner_runtime523.gd)",
    "summary": "래피드 샷을 열 번 쓸 때마다 대상을 저격해 큰 피해를 주고 3초 동안 마법 명중이 3 오릅니다. 데우스 엑스 마키나를 익히면 다섯 번마다 발동합니다.",
    "set": {"power": 200, "attack_type": "ranged", "reference_self_buff": {"duration": 3, "stats": {"magicHit": 3}}},
    "drop": ["reference_trigger_name", "reference_every", "duration"],
    "requires": ["lm_795059827558bc19"],
    "options": [
-    {"casts": [17324], "cast_rows": [104991, 105011, 105071], "every": 10, "weapons": [34], "cells": 10, "reuse_key": "snipe", "buff": true, "waves": [{"base": 200, "dice": 22, "sides": 54, "weapon": true, "spell": 47702, "attack_type": "ranged"}], "with": {"lmref_650c4866304945bb": {"every": 5, "cast_rows": [104971, 105051, 105091], "waves": [{"base": 200, "dice": 22, "sides": 54, "weapon": true, "spell": 67551, "attack_type": "ranged"}]}}},
-    {"casts": [17324], "cast_rows": [104991, 105011, 105071], "every": 10, "weapons": [54, 74], "cells": 9, "reuse_key": "snipe", "buff": true, "waves": [{"base": 200, "dice": 22, "sides": 54, "weapon": true, "spell": 47702, "attack_type": "ranged"}], "with": {"lmref_650c4866304945bb": {"every": 5, "cast_rows": [104971, 105051, 105091], "waves": [{"base": 200, "dice": 22, "sides": 54, "weapon": true, "spell": 67551, "attack_type": "ranged"}]}}}
+    {"casts": [17324], "cast_rows": [104991, 105011, 105071], "every": 10, "weapons": [34], "cells": 10, "reuse_key": "snipe", "buff": true, "on_zero": {"spell": 104871, "cast_rows": [105001, 105021, 105081]}, "waves": [{"base": 200, "dice": 22, "sides": 54, "weapon": true, "spell": 47702, "attack_type": "ranged"}], "with": {"lmref_650c4866304945bb": {"every": 5, "on_zero": {"spell": 104881, "cast_rows": [104981, 105061, 105101]}, "cast_rows": [104971, 105051, 105091], "waves": [{"base": 200, "dice": 22, "sides": 54, "weapon": true, "spell": 67551, "attack_type": "ranged"}]}}},
+    {"casts": [17324], "cast_rows": [104991, 105011, 105071], "every": 10, "weapons": [54, 74], "cells": 9, "reuse_key": "snipe", "buff": true, "on_zero": {"spell": 104871, "cast_rows": [105001, 105021, 105081]}, "waves": [{"base": 200, "dice": 22, "sides": 54, "weapon": true, "spell": 47702, "attack_type": "ranged"}], "with": {"lmref_650c4866304945bb": {"every": 5, "on_zero": {"spell": 104881, "cast_rows": [104981, 105061, 105101]}, "cast_rows": [104971, 105051, 105091], "waves": [{"base": 200, "dice": 22, "sides": 54, "weapon": true, "spell": 67551, "attack_type": "ranged"}]}}}
    ]
   }
  }

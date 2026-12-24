@@ -524,6 +524,7 @@ func _cast_impl(record: Dictionary, manual: bool, loading: bool, area_only: bool
 	if skill.has("gunner523"):
 		var ended: Variant = gunner.cast(skill, manual)
 		if ended is bool: return ended
+	gunner.dress(skill)
 	# Cast-speed options reduce cooldown through the world's shared policy;
 	# they must not also accelerate the contact/presentation timeline.
 	skill["cast_time"] = float(skill.get("cast_time", .42))
@@ -678,6 +679,7 @@ func _commit_held_cast(skill: Dictionary, mode: String, target: TwilightMonster,
 		return false
 	var cooldown: float = float(skill.get("cooldown", 0)) * world._skill_cooldown_factor()
 	cooldown *= clampf(1 - equipment_modifier(skill, "cooldown_percent") / 100.0, .1, 1)
+	if dash_only: cooldown = gunner.dash_wait(skill, cooldown)
 	set_cooldown(skill, cooldown)
 	world.skill_global_cooldown = float(skill.get("global_cooldown", .3))
 	# A plain single-target cast pays only vitals. The damage and status
@@ -871,6 +873,7 @@ func launch_at_marker(action: Dictionary, target: TwilightMonster) -> void:
 		var own: Dictionary = catalog.source523.profiles.get(str(skill.id),{})
 		var ammo_id: int = Catalog.SOURCE523.visual_ammo_id(own)
 		ammo = AMMO_FLIGHT.source_spell_ammo(spell_row,ammo_id,world.player.original_source_preview)
+		if ammo.is_empty(): ammo = AMMO_FLIGHT.source_spell_sprite(gunner.bullet_sprite(skill),world.player.original_source_preview)
 	var landed_skill: Dictionary = skill
 	if hits > 1 and local_effect:
 		# The marker already split this cast into one flight per original hit.
@@ -894,7 +897,7 @@ func launch_at_marker(action: Dictionary, target: TwilightMonster) -> void:
 		if visual_options.is_empty() and not source_flight.is_empty(): visual_options=AMMO_FLIGHT.source_spell_flight_options(world,origin,target,source_flight)
 		if visual_options.is_empty() and not ammo.is_empty(): visual_options=AMMO_FLIGHT.spell_ammo_options(world,origin,target,ammo)
 		if visual_options.is_empty(): visual_options=vfx.flight_options(visual_id)
-		if not ammo.is_empty(): visual_options["source_spell_ammo_id"]=ammo.item_class_id
+		if ammo.has("item_class_id"): visual_options["source_spell_ammo_id"]=ammo.item_class_id
 		visual_options.merge({"color":vfx.color_for(visual_id),"motif":vfx.presets.get(visual_id, {}).get("motif", ""),"obstruction":_flight_clear.bind(origin, world.player.global_position, weakref(target))})
 		world.combat_flights.launch(origin, target, kind, world._impact_player_attack.bind(shot_action), 1050, hit * .08, visual_options)
 
@@ -1989,7 +1992,8 @@ func trigger(event: String, target: TwilightMonster, source_skill: Dictionary = 
 					var shield: int = int(skill.get("reference_shield", 0))
 					if shield > 0:
 						shields[id] = {"amount":shield,"remaining":float(skill.duration)}
-						_emit_verified_source_effect(skill, "success", world.player.global_position)
+						if gunner.raise_guard(id): gunner.show_guard()
+						else: _emit_verified_source_effect(skill, "success", world.player.global_position)
 					_reference_proc_impact(skill, target)
 				elif is_instance_valid(target) and not target.dead:
 					if skill.has("power") and event in ["on_hit", "on_miss"]: deal_damage(skill, target)
@@ -2422,6 +2426,7 @@ func received_reduction_percent(kind: String, from_player: bool) -> float:
 	for entry: Dictionary in stacks.values(): percent += float(entry.get("stats", {}).get("receivedReductionPct", 0)) * float(entry.get("count", 0))
 	if RECEIVED_TYPED_REDUCTION.has(kind): percent += catalog.stat(str(RECEIVED_TYPED_REDUCTION[kind])) + original_procs.stat(str(RECEIVED_TYPED_REDUCTION[kind]))
 	if not from_player: percent += catalog.stat("receivedPveReductionPct")
+	percent += gunner.guard_percent(kind)
 	# An active buff's own rows (이뮨 투 함(에이션트) 73191 keeps the base's 50 %).
 	for buff: Dictionary in world.active_skill_buffs.values():
 		var stats: Dictionary = buff.get("skill_stats", {})
@@ -2528,6 +2533,7 @@ func import_state(data: Dictionary) -> void:
 			var remaining := clampf(float(value.get("remaining", 0)), 0, 60)
 			if amount <= 0 or remaining <= 0: continue
 			shields[id] = {"amount":amount, "remaining":remaining}
+			gunner.raise_guard(id)
 			if mode == "buff" and skill.has("reference_shield"):
 				skill.duration = remaining
 				apply_buff(skill)

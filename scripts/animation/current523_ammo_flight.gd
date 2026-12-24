@@ -121,6 +121,13 @@ static func source_spell_ammo(row: Dictionary, ammo_id: int, preview: Node) -> D
 	if int(row.get("EffectExplosionSpriteID",0))>0: selected.explosion=0
 	return selected
 
+## A bullet the spell names itself (AmmoEffectSpriteIDForSpell): the explosion
+## is that of its SpellClass row.
+static func source_spell_sprite(sprite_id: int, preview: Node) -> Dictionary:
+	if sprite_id<=0 or not is_instance_valid(preview): return {}
+	var supplied: Dictionary = SELECT.SOURCE.source_tables(preview._reference_request_context)
+	return {"flight":sprite_id,"explosion":0,"options":supplied.options} if supplied.get("ok",false) else {}
+
 static func spell_ammo_options(world: Node, origin: Vector2, target: Node2D, ammo: Dictionary) -> Dictionary:
 	if ammo.is_empty() or world.combat_flights==null or not is_instance_valid(target): return {}
 	var aim: Vector2 = target.combat_hit_position() if target.has_method("combat_hit_position") else target.global_position
@@ -196,6 +203,9 @@ static func _end(token: Dictionary) -> void:
 	var end: Vector2 = target.combat_hit_position() if target.has_method("combat_hit_position") else target.global_position
 	# Explosion only where the existing flight arrived (its hit), not on cancel.
 	if (token.point as Vector2).distance_to(end) > 1.0: return
+	if world.get("original_skills")!=null and world.original_skills.gunner.shot_explosion(target,end):
+		token["explosion_started"] = true
+		return
 	var blast: Node2D = _make(world,token.inputs,"explosion",0)
 	if blast == null: return
 	_place_blast(world.combat_flights,blast,end)
