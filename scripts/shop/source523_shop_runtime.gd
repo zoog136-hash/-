@@ -71,6 +71,7 @@ var server_context: Dictionary = {}
 ## TWILIGHT, so daily/weekly(Mon, Wed)/monthly purchase limits work without a
 ## policy file. A policy file can still override (null keeps limits locked).
 const DEFAULT_CALENDAR_OFFSET_MINUTES: int = 540
+const CastleShop = preload("res://scripts/siege523/castle_shop.gd")
 const DEFAULT_PERIOD_RESET_HOUR: Dictionary = {"61":5,"71":5,"81":5,"11311":5}
 var calendar_offset_minutes: Variant = DEFAULT_CALENDAR_OFFSET_MINUTES
 var period_reset_hour: Dictionary = DEFAULT_PERIOD_RESET_HOUR.duplicate()
@@ -672,7 +673,9 @@ func _period(unit: int, at: int, reset: int, offset: Variant = null) -> String:
 	return ""
 
 func _restrictions(id: int, rows: Array, quantity: int, counter_key: String = "") -> Dictionary:
+	var castle: bool = counter_key.is_empty() and CastleShop.OFFERS.has(id)
 	for row: Dictionary in rows:
+		if castle and CastleShop.met(id,row): continue
 		if int(row.ValueUnitId) != 1: return fail("구매 제한의 값 단위 미해석")
 		if int(row.MarketRestrictionTypeId) == 5:
 			if int(world.level) < int(row.Value): return fail("구매 레벨이 부족합니다")
@@ -684,7 +687,10 @@ func _restrictions(id: int, rows: Array, quantity: int, counter_key: String = ""
 			var cash: bool = counter_key.is_empty() and CashMarket.listed(id)
 			var reset: int = int(period_reset_hour.get(str(unit), CashMarket.RESET_HOUR if cash else 0))
 			var offset: Variant = calendar_offset_minutes if calendar_offset_minutes != null or not cash else CashMarket.CALENDAR_OFFSET_MINUTES
-			if unit != 111 and not period_reset_hour.has(str(unit)) and not cash: return fail("구매 한도 초기화 시각 미확정")
+			if castle:
+				reset = CastleShop.RESET_HOUR
+				offset = CashMarket.CALENDAR_OFFSET_MINUTES
+			if unit != 111 and not period_reset_hour.has(str(unit)) and not cash and not castle: return fail("구매 한도 초기화 시각 미확정")
 			var bucket: String = _period(unit, _now(), reset, offset)
 			if bucket.is_empty(): return fail("구매 한도 시간 기준 미확정")
 			var count: int = 0
@@ -853,6 +859,8 @@ func _quote(id: int, quantity: int, internal: bool) -> Dictionary:
 	var package: bool = MARKET.package_offer(id)
 	if offer.is_empty() or (offer.purchase.get("OnSale") != true and not package) or offer.displays.is_empty(): return fail("현재 판매·진열 중인 상품이 아닙니다")
 	if catalog.market_offer_retired(id):return fail(RETIRED_ITEMS.REASON)
+	var castle: String = CastleShop.refusal(world,id)
+	if not castle.is_empty(): return fail(castle)
 	# Converted cash offers (user decision: all of them) are sold in TWILIGHT's
 	# single offline world regardless of the original store server group/period.
 	var cash: bool = CashMarket.listed(id)
@@ -1125,9 +1133,9 @@ static func exchange_rate(currency_id: int) -> int:
 	var value: Variant=row.get("ExchangeRate",1)
 	return int(value) if integer(value) and int(value)>0 else 1
 
-## No local siege exists: never running (TWILIGHT 근사).
+## The player's own 켄트 성 공성전 (kent_war.gd); false without one.
 func siege_running() -> bool:
-	return false
+	return CastleShop.siege_running(world)
 
 ## User decision 2026-11-30 (user list D): a 혈맹 상인 sells to every
 ## character, with or without a clan. Its rows' original clan columns
@@ -1357,9 +1365,8 @@ func _quote_merchant_ready(id: int, quantity: int, preview_only: bool=false, lis
 			var qualification: Dictionary=SkillBooks.qualification(world,row)
 			if not qualification.ok:return fail(str(qualification.reason))
 	# AvailableSiegeTime false = not sold while a siege runs; LimitNotInSiegeTime
-	# true = sold only outside a siege. TWILIGHT has no siege (offline, no
-	# castle war), so no siege is ever running and both rows are on sale
-	# (user report 2026-11-21: 664 such rows, e.g. 무기 방어구 상인 배틀 사이드).
+	# true = sold only outside a siege: 664 such rows (e.g. 무기 방어구 상인 배틀
+	# 사이드) are closed only while the player's own 켄트 성 공성전 runs.
 	if not row.get("AvailableSiegeTime") is bool or not row.get("LimitNotInSiegeTime") is bool:return fail("NPC 공성 시간 조건 형식 오류")
 	if siege_running() and (row.AvailableSiegeTime!=true or row.LimitNotInSiegeTime==true):return fail("공성 중에는 구매할 수 없습니다")
 	if int(row.get("DialogActionTypeID",0))!=1:return fail("NPC 원본 판매 동작 조건 미충족")

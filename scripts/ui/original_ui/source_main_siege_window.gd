@@ -7,8 +7,8 @@ extends "res://scripts/ui/original_ui/source_main_window_kit.gd"
 ## inner places are 성문 안쪽 and 수호탑 (the original names three, 켄트 has two
 ## locations); 공성전 이동 becomes 면류관 획득 inside the castle once the tower
 ## has fallen (kent_war.gd says what is still missing).
-## Left out (no TWILIGHT feature): 공격 설정, 공성 병기, help, and choosing
-## between castles (one castle; the row is no button).
+## Left out (no TWILIGHT feature): 공격 설정, 공성 병기, help. The castle row
+## opens the page of the castle's benefits (castle_panel.gd).
 const FeatureReview=preload("res://scripts/ui/original_ui/source_main_awakening_review.gd")
 const COMPLETE=preload("res://scripts/ui/original_ui/source_complete_ui_scope.gd")
 const ROWS_INDEX="res://data/ui/current523_siege_rows_index.json"
@@ -83,8 +83,8 @@ func _clock(now: Dictionary) -> String:
 func _write_clock(now: Dictionary) -> void:
 	var at: Dictionary=_locate(_scene,_out,"Time/Label")
 	if not at.get("ok",false):return
-	var label: Variant=at.player.source_nodes[at.offset].get_meta("source_text",null)
-	if label is Node:label.set_source_text(_clock(now))
+	var node: Node=at.player.source_nodes[at.offset]
+	if node.has_meta("source_text"):node.get_meta("source_text").set_source_text(_clock(now))
 
 func _spec() -> Dictionary:
 	var war: Object=_war()
@@ -138,7 +138,7 @@ func _fill(root: Node2D, out: Dictionary) -> Dictionary:
 		"Label_Title":{"role":"source_text","text":str(now.name)},
 		"Nd_Clan/Label_Clan":{"role":"source_text","text":war.RULES.text("UITextData_Korean",19203,"소유 혈맹 : {0}",[keeper])},
 		"Nd_Proclaim":{"visible":now.declared and not now.running},
-		"Btn_Normal":{"exclude":true},"Btn_Pressed":{"exclude":true},"Btn_Disabled":{"exclude":true}}}])
+		"Btn_Normal":{"enabled_variants_only":true,"activate":Callable(self,"_castle")},"Btn_Pressed":{"exclude":true},"Btn_Disabled":{"exclude":true}}}])
 
 ## --- Actions -----------------------------------------------------------------
 
@@ -173,6 +173,12 @@ func _claim() -> Dictionary:
 	if result.ok:_close_requested()
 	elif is_open():_stage()
 	return result
+
+func _castle() -> Dictionary:
+	var owner: Object=hud()
+	_close_requested()
+	owner.open_kent_castle523()
+	return {"ok":true,"opened":"castle"}
 
 func _travel(place: String) -> Dictionary:
 	var war: Object=_war()

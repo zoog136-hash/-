@@ -1166,13 +1166,14 @@ var _resume_land: int=-1
 ## ITEM523_SCROLL_ARRIVAL_WAIVE, MAP523_ARRIVAL_WAIVE, WALK_IN_WAIVE and
 ## CONTENT_ENTRY_WAIVE) do not send it to Giran either. With NoTeleportCome
 ## alone, closing the game inside a paid 특수 던전, 클라우디아 or 말하는 섬 던전
-## 2층 lost the place. Still held: BlockLoginEnter (the original login rule,
+## 2층 lost the place. InnerCastle (켄트 내성): kent_war.gd puts out who lost
+## the castle. Still held: BlockLoginEnter (the original login rule,
 ## e.g. 이계의 균열), MinLevel / MaxLevel, CloseTime and any undeclared rule.
 const RESUME_WAIVE: Array[String] = ["NoTeleportCome","NoTeleport","NeverTeleport","CannotEscape","TurnOffAutoForTeleport",
 	"NoPurplePushOnDie","NpcBuff","ObjectLazyLoad","LandPlayerSocketTimeoutSecond","IdleTime","UsableCallClan","LandCondition",
 	"CompetitionDungeonLand","NoDropItem","NoLoseExperience","NoBookmark","Underground","Underwarter","FlagTerritory",
 	"TakeDeathPenaltyFromNPC","NoSpell","NoBuffGroup","NoHellVirtuePoint","KillStreakClassID","AlwaysWakeNpc","WeaponDisable",
-	"GivenSpellClassID","NoReusableSoloLand"]
+	"GivenSpellClassID","NoReusableSoloLand","InnerCastle"]
 ## Geographic restrictions ignored during normal teleport and return.
 const TELEPORT_AREA_WAIVE: Array[String] = ["NoTeleport", "NoTeleportCome", "NeverTeleport", "CannotEscape"]
 ## Names of the original LandAttribute declarations in force at a position

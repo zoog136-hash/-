@@ -12,6 +12,8 @@ const TITLES: Dictionary = {"main":"성문","west":"서문","east":"동문","tow
 const KINDS: Dictionary = {13:"main",23:"west",33:"east",3:"tower",43:"flag"}
 const PLACES: Dictionary = {"left":"LeftLocationID","center":"CenterLocationID","right":"RightLocationID","gate":"GateLocationID","tower":"TowerLocationID"}
 const PLACE_NAMES: Dictionary = {"left":"좌측","center":"중앙","right":"우측","gate":"성문 안쪽","tower":"수호탑"}
+## 켄트 내성.
+const INNER: int = 22803
 const GUARD_NPC: int = 17213
 ## Sunday (KST): declarations 19:00-20:00, siege from 20:00. The start hour is
 ## the client's own Sunday 20:00 window of the 공성 던전 (WeeklyOpenTimeEntity
@@ -53,6 +55,10 @@ static func _read() -> Dictionary:
 		var row: Dictionary = SOURCE.row("Locations",int(castle.get(PLACES[key],0)))
 		if int(row.get("LandID",-1)) != LAND: return {}
 		out.places[key] = Vector2i(int(row.X),int(row.Y))
+	# The inner castle (켄트 내성 귀환 지점) and the holder's title.
+	var inner: Dictionary = SOURCE.row("Locations",int(castle.get("InnerCastleLocationID",0)))
+	if int(inner.get("LandID",-1)) == INNER: out.inner = {"land":int(inner.LandID),"cell":Vector2i(int(inner.X),int(inner.Y))}
+	out.title = text("DescData_Korean",int(castle.get("OwnerTitleDescID",0)),"켄트 성주")
 	for row: Dictionary in SOURCE.related("SiegeObjectData","SiegeCastleID",CASTLE):
 		var kind: String = KINDS.get(int(row.get("ObjectDataType",0)),"")
 		if kind.is_empty(): continue
