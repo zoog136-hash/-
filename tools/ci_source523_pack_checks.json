@@ -16,6 +16,9 @@
   "ai_user_critical_effect_main_test": {
    "reason": "AI 유저 치명타가 몬스터와 같은 원본 치명타 그림을 그리는지 실제 Main에서 확인"
   },
+  "gunner_spells523_main_test": {
+   "reason": "총사 523 스킬 11개의 습득·비용·확률·효과·해제를 원본 행과 실제 Main에서 확인"
+  },
   "original_proc_warrior_main_test": {
    "reason": "투사 발동 패시브의 확률·위력·효과를 원본 행과 실제 Main에서 확인"
   },
@@ -53,6 +56,9 @@
   "current523_bless_rate_test": {
    "args": ["--runtime-weapons=250,251,248,249,27"],
    "reason": "A small fixed sample of original items for the actual Main part; without these arguments the check reports SKIPPED."
+  },
+  "player_turnback_main_test": {
+   "reason": "플레이어가 벽을 도는 길에서 앞으로 갔다가 되돌아오지 않는지 상아탑 7층의 실제 Main에서 14개 길로 확인"
   },
   "current523_buff_effect_test": {
    "args": ["--buff-ids=317,335,1186,119392,136214,269002", "--runtime"],
@@ -422,6 +428,12 @@
    "args": ["--own-destination"],
    "reason": "Require real travel through RequestTeleport NPCs and walk-in stairs, with the original price and level."
   },
+  "quest_gear_adena_only523_main_test": {
+   "reason": "착용했던 영웅 등급 퀘스트 장비가 상인 창 터치로 원본 아데나 가격에만 팔리고 다이아로는 팔리지 않는지, 일반 영웅 장비는 그대로 다이아로 매입되는지 원본 정의로 확인한다."
+  },
+  "npc_effect_budget523_test": {
+   "reason": "몬스터 주문 이펙트의 텍스처 예산이 한 방향 페이지만 세는지 확인"
+  },
   "hero_buyback523_test": {
    "args": ["--hero-sale"],
    "reason": "Require real Store_All touch sales and price coverage on the private original inventory."
@@ -625,6 +637,12 @@
   },
   "bulk_quantity523_main_test": {
    "reason": "창고 맡기기·찾기와 상인 매입이 99개 제한 없이 보유 수량까지(약탈한 금화 99,999,999개) 원본 키패드 터치 한 번·저장 한 번으로 끝나는지, 무게·아데나 한도 초과와 저장 실패가 수량을 그대로 두는지, 재접속 후 수량이 같은지 원본 정의로 확인한다."
+  },
+  "quest_gear_sale523_main_test": {
+   "reason": "착용한 적 없는 퀘스트 보상 장비가 원본 매입 목록 가격으로만 팔리고 지급 장부에 남는지, 매입 목록에 없으면 판매 목록에서 빠지고 삭제만 되는지, 다시 수령할 수 없는지, 자동·스케줄 판매가 등록한 개체만 파는지, 지급 증명이 없는 옛 기록은 삭제만 되는지 원본 정의로 확인한다."
+  },
+  "quest_gear_dispose523_main_test": {
+   "reason": "착용했던 퀘스트 보상 장비가 원본 가방 터치로 해제·재착용되고 삭제·판매되는지, 이미 착용한 세이브·강화·축복·장비 SET에서도 같은지, 회복·마법 감소가 두 번 들어가지 않는지 원본 정의로 확인한다."
   },
   "warehouse_batch_one_save_main_test": {
    "reason": "모두 맡기기/찾기를 원본 창고 창에서 터치해 한 번의 저장으로 끝나는지, 재접속 후 수량·개체가 같은지 원본 정의로 확인한다."

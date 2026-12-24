@@ -370,6 +370,7 @@ func _load_bag_rows(world: Node) -> void:
 	if _tab.is_empty():return
 	var instances: Dictionary=world.get("item_instances")
 	var all_rows: Array=rows_of(world.get("inventory"),instances,world)
+	if sells():all_rows=all_rows.filter(func(row: Dictionary) -> bool:return HELD_TRADE.listed(world,row))
 	var classify: Callable=func(row: Dictionary) -> String:
 		if row.has("tab_hint"):return str(row.tab_hint)
 		var record: Dictionary=_record(world,row)

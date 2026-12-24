@@ -1852,7 +1852,7 @@ func _deal_held_player_hit(target: TwilightMonster, normal_damage: int, critical
 	normal_damage+=card_collections.death_damage_bonus()
 	normal_damage+=preload("res://scripts/crafting/patch523_final_blow.gd").conditional_magic_damage(self,target,by_spell)
 	var skill_attack: Dictionary = (original_skills.attack_context(attack_kind, by_spell, true, main_target) if ordinary_attack else relic_attack_context) if original_skills != null else {}
-	if original_skills != null: normal_damage = original_skills.outgoing_damage(normal_damage, skill_attack)
+	if original_skills != null: normal_damage = original_skills.outgoing_damage(original_skills.gunner.strengthen(target, normal_damage, skill_attack), skill_attack)
 	# Original …AfterReduction invoke scale: rolled with the hit, applied to the
 	# damage left after the target's reduction (below).
 	var after_reduction_scale: float = original_skills.after_reduction_multiplier(skill_attack) if original_skills != null else 1.0
@@ -8270,7 +8270,13 @@ func _sell_shop_item(item_name: String, quantity: int, instance_id: String) -> v
 	var source_restriction:String=expedition_local.transfer_restriction(item_name,"sell")
 	if not source_restriction.is_empty():hud.show_message(source_restriction);return
 	if item_name.begins_with("[원본 보상] "):
-		hud.show_message("이 퀘스트 보상은 이 판매 화면에서 팔 수 없습니다.")
+		# Reward gear the original buys is sold as at the NPC, reward ledger included.
+		var sold: Dictionary = source_shop.sell_to_merchant(item_name,quantity,instance_id) if preload("res://scripts/quests/quest_held_trade523.gd").is_gear(self,item_name,instance_id) else {}
+		hud.show_message(str(sold.get("reason","이 퀘스트 보상은 이 판매 화면에서 팔 수 없습니다.")))
+		if sold.get("ok",false):
+			_update_hud()
+			hud.refresh_inventory(inventory)
+			if hud.has_method("refresh_service"): hud.call("refresh_service")
 		return
 	if _item_locked(item_name,instance_id):
 		hud.show_message("잠긴 아이템은 판매할 수 없습니다")
@@ -13288,7 +13294,7 @@ func _source_elemental_flat_damage(target: TwilightMonster, by_spell: bool=false
 	if by_spell and settings.get("source_elemental_scope","")!="all_successful_hits":return 0
 	var result: int=0
 	for channel: String in ["fire","water","wind","earth"]:
-		var amount: float=maxf(0.0,_equipment_inven_sum("source_elemental_flat_"+channel))
+		var amount: float=maxf(0.0,_equipment_inven_sum("source_elemental_flat_"+channel))+(original_skills.gunner.element_damage(channel) if original_skills!=null else 0.0)
 		if amount<=0:continue
 		var resistance: float=clampf(target.elemental_resistance_percent(channel),float(settings.get("source_elemental_resistance_min",-80)),float(settings.get("source_elemental_resistance_max",85)))
 		var adjusted: float=amount*(1.0-resistance/100.0)

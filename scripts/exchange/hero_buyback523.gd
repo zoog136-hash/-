@@ -66,6 +66,9 @@ func quote(world: Node, row: Dictionary, quantity: int, listing: bool=false) -> 
 	var name:=str(row.name)
 	var uid:=str(row.instance_id)
 	if name in ["아데나",WALLET]:return {}
+	# User decision "퀘스트 아이템은 아데나로": quest gear, held or worn before, is
+	# bought at its original BuyList adena price only.
+	if HELD.is_gear(world,name,uid) or HELD.from_quest(world,uid):return {}
 	var shop: Object=world.source_shop
 	var owned: Dictionary=shop._owned_class(name,uid)
 	var record: Dictionary=owned.get("record",{})
