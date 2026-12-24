@@ -117,7 +117,7 @@ func _exercise() -> void:
 	metrics.mp = world.mp
 	for item: String in budget:
 		check(world.inventory[item] == budget[item], "one material debit")
-	check(world.mp == 200 - int(projected.mp),"one MP debit")
+	check(world.mp == 200 - world.STAT_EFFECTS523.skill_mp(world, projected),"one MP debit")
 	check(uses == [slot], "one physical activation")
 	if not check(metrics.hits == [1,1,1,1,0,0], "nearest four once, fifth and outside untouched"): return
 	var plate = service._urakan

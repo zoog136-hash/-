@@ -208,7 +208,7 @@ func approx_actives(world, catalog, adapter) -> Dictionary:
 	world.original_skills.impact(catalog.resolve(pick), target)
 	var row: Dictionary = {"name":str(pick.name),"cast":cast,"targets":world.original_skills.targets(catalog.resolve(pick), target).size(),"items":pick.get("items",{}),"shape":str(pick.get("shape","")),"mp":[mp0,world.mp],"mp_cost":int(pick.source_approx523_active.mp),"hp_lost":1000000000 - int(target.hp),"cooldown":float(world.skill_cooldowns.get(str(pick.name),0.0)),"cast_delay_s":float(pick.source_approx523_active.cooldown)}
 	out["cast"] = row
-	check(cast and mp0 - world.mp == int(pick.source_approx523_active.mp), "active cast spends original MP: "+str(row))
+	check(cast and mp0 - world.mp == world.STAT_EFFECTS523.skill_mp(world, {"mp":int(pick.source_approx523_active.mp)}), "active cast spends original MP: "+str(row))
 	check(float(row.cooldown) > 0.0 or float(row.cast_delay_s) == 0.0, "active cooldown from CastDelay: "+str(row))
 	check(int(row.hp_lost) > 0, "active damage reaches the monster: "+str(row))
 	target.queue_free()

@@ -68,6 +68,8 @@ func _run() -> void:
 
 	world.set("hp", 100)
 	world.set("mp", 100)
+	# The natural recovery (WIS, level) has its own 15 s clock: held here.
+	world.set("natural_mp_elapsed", -1.0e9)
 	world.call("_tick_catalog_recovery", 60.0)
 	_check(int(world.get("hp")) == 100 and int(world.get("mp")) == 100, "no sources: no HP/MP recovery")
 	_check(float(world.get("hp_recovery_elapsed")) == 0.0 and float(world.get("mp_recovery_elapsed")) == 0.0, "no source must reset timers")

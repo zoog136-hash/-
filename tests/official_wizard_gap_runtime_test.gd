@@ -33,7 +33,7 @@ func run():
   var hp_before:int=world.hp
   var ac_before:int=world._effective_ac()
   check(service.cast(skill),"real cast accepted "+name)
-  check(world.mp==1000-int(skill.mp),"exact disclosed MP cost "+name)
+  check(world.mp==1000-world.STAT_EFFECTS523.skill_mp(world, skill),"exact disclosed MP cost "+name)
   if skill.mode=="attack":
    check(actors[0].hp==1000000,"no damage before contact marker "+name)
    CLOCK.settle(world)

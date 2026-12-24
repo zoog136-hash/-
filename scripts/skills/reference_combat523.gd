@@ -135,7 +135,7 @@ static func pulse(service, name: String, buff: Dictionary, delta: float) -> void
 	var world: Node = service.world
 	var mana: int = int(config.get("mp", 0)) + ceili(float(config.get("mp_percent", 0)) * world._effective_max_mp())
 	if mana > 0 or not config.get("items", {}).is_empty():
-		var payment: Dictionary = {"id":buff.skill_id,"reference_approx523":true,"mp":mana,"items":config.get("items", {})}
+		var payment: Dictionary = {"id":buff.skill_id,"reference_approx523":true,"mp":mana,"mp_exact":true,"items":config.get("items", {})}
 		if not service.spend(payment):
 			world.active_skill_buffs.erase(name)
 			return

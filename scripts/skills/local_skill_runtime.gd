@@ -173,6 +173,7 @@ func attempt(row: Dictionary, channel: String = "") -> bool:
 	if world.rng.randf() >= float(row.proc_chance): return false
 	var cost := row.duplicate(true)
 	cost.mp = int(row.proc_mp)
+	cost.mp_exact = true
 	cost.items = row.get("proc_items",{}).duplicate(true)
 	if not service.spend(cost): return false
 	proc_events[str(row.id)] = int(proc_events.get(str(row.id),0))+1

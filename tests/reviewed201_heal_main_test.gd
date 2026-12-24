@@ -17,7 +17,7 @@ func run():
  for name:String in cases:
   var row:Dictionary=service.catalog.record_for(name);service.catalog.learned[str(row.id)]=1
   world.hp=1;world.mp=world._effective_max_mp();world.skill_cooldowns.clear();world.skill_global_cooldown=0
-  var cost:int=int(service.catalog.resolve(row).mp);var before:int=world.mp
+  var cost:int=world.STAT_EFFECTS523.skill_mp(world, service.catalog.resolve(row));var before:int=world.mp
   check(world._cast_job_skill(name),"actual world cast route "+name)
   check(world.hp>1 and world.mp==before-cost,"one heal and one MP charge "+name)
   var found:Dictionary={}
