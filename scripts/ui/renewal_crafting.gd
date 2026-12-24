@@ -645,7 +645,7 @@ static func confirm_craft(controller: Node, game: Node, id: String, count: int, 
 	if not limit.is_empty(): warning+="\n"+limit
 	if developer: warning+=_developer_craft_notes(game,recipe)
 	var failure: Dictionary=recipe.get("missing_failure_policy",{})
-	if not failure.is_empty(): warning+="\n실패하면 재료%s 사라집니다." % ("와 비용이" if failure.consume_materials_on_failure and failure.consume_fee_on_failure else "가") if failure.consume_materials_on_failure else "\n실패해도 재료는 남습니다."
+	if not failure.is_empty(): warning+="\n"+failure_text(failure.consume_materials_on_failure,failure.consume_fee_on_failure and int(report.cost)>0)
 	var body: String="%s%s%s" % [craft_question(recipe,id,count),success_text(recipe),warning]
 	var send: Callable = execute if execute.is_valid() else func(_amount: int) -> void: controller.emit_signal("craft_requested",id,count)
 	var confirmed: Callable = send
@@ -677,6 +677,11 @@ static func success_text(recipe: Dictionary) -> String:
 		if not outcome.get("empty_result",false) and str(outcome.get("label",""))!="실패": success+=float(outcome.probability)/10000.0
 	if not recipe.has("outcomes") or success>=100.0: return ""
 	return "\n"+TEXTS.original(["UITextData_Korean",60648,"제작 성공 확률은 {0}% 입니다."]).replace("{0}",String.num(success,4).trim_suffix(".0"))
+
+## What a failed 제작 takes: the materials, the 아데나, both or nothing.
+static func failure_text(materials: bool, fee: bool) -> String:
+	if materials: return "실패하면 재료와 아데나가 사라집니다." if fee else "실패하면 재료가 사라집니다."
+	return "실패하면 아데나만 사라지고 재료는 남습니다." if fee else "실패해도 재료는 남습니다."
 
 ## What is left of a limited recipe (weekly or lifetime), or "".
 static func craft_limit_text(game: Node, recipe: Dictionary) -> String:

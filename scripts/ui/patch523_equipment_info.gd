@@ -138,7 +138,7 @@ func _refresh() -> void:
 	var prepared: Dictionary=world.PATCH523_ENHANCE.prepare(book,record,blessing)
 	var source_rule: Dictionary=world.PATCH523_ENHANCE.rule(book,record,str(scroll_id),level_value,blessing,1)
 	if source_rule.get("source_rule",false) and float(source_rule.get("success",0))>0:
-		text+="\n[b]선택한 원본 정의의 규칙[/b]\n안전 강화 +%d · 성공 %.4f%% · 유지 %.4f%% · 하락 %.4f%% · 소실 %.4f%%\n성공 %s · 주문서 %d개 · %d 아데나\n%s\n" % [int(source_rule.safe_level),float(source_rule.success),float(source_rule.no_change),float(source_rule.decrease),float(source_rule.destroy),str(source_rule.gain_text),int(source_rule.count),int(source_rule.cost),UI.safe(source_rule.basis)]
+		text+="\n[b]강화 규칙[/b]\n안전 강화 +%d · 성공 %.4f%% · 유지 %.4f%% · 하락 %.4f%% · 소실 %.4f%%\n성공 %s · 주문서 %d개 · %d 아데나\n%s\n" % [int(source_rule.safe_level),float(source_rule.success),float(source_rule.no_change),float(source_rule.decrease),float(source_rule.destroy),str(source_rule.gain_text),int(source_rule.count),int(source_rule.cost),UI.safe(source_rule.basis)]
 	if prepared.has("patch523_effect_basis"):
 		text+="\n[b]현재 단계 적용 효과[/b]\n%s\n축복 옵션: %s\n" % [UI.safe(world.ENCHANT.summary(world._enhancement_kind_for_record(record),level_value,prepared)),UI.safe(world.EQUIPMENT_BLESSING.effect_text(str(record.get("grade","")),world._enhancement_kind_for_record(record),prepared))]
 		var unconnected: Array=prepared.patch523_effect_basis.get("unconnected_effect_row_ids",[])

@@ -111,7 +111,8 @@ func build(message: String="") -> void:
 	label("달성 누적 혜택")
 	if benefits.is_empty(): label("아직 달성한 작위가 없습니다.")
 	for kind: String in benefits:
-		label("%s: %s · %s"%[runtime.effect_label(kind),str(benefits[kind]),"적용 중"])
+		var connected:=kind in ["ArmorClass","MagicResist","MeleeDamage","RangeDamage","MagicDamage","MeleeHit","RangeHit","MagicHit","SpecialResistance","HitSpecialResistance"]
+		label("%s: %s · %s"%[runtime.effect_label(kind),str(benefits[kind]),"적용 중" if not preload("res://scripts/boot/build_flags.gd").developer_ui() else "실제 전투 반영" if connected else "자체 전투 정책으로 실행 · 원본 값 보존"])
 	if preload("res://scripts/boot/build_flags.gd").developer_ui(): button("규칙과 자체 정책 보기",func() -> void: details.visible=not details.visible,"TitleRules")
 	details=VBoxContainer.new(); column.add_child(details); details.hide()
 	var notes: Array[String]=[

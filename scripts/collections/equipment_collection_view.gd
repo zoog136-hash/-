@@ -62,7 +62,7 @@ func configure(owner_hud: Node) -> void:
 	add_child(filters)
 	status = OptionButton.new()
 	status.name = "CollectionStateFilter"
-	for value: String in ["전체 상태","지원 컬렉션","미완성","완성","보류","등록 가능"]: status.add_item(value)
+	for value: String in ["전체 상태","이용 가능","미완성","완성","이용 불가","등록 가능"]: status.add_item(value)
 	filters.add_child(status)
 	status.item_selected.connect(func(_index: int) -> void: _filter())
 	favorites = CheckButton.new()
@@ -178,7 +178,7 @@ func _filter(preserve_scroll: bool=false) -> void:
 	filtered.clear()
 	list.clear()
 	var overview: Dictionary = runtime.summary()
-	summary_label.text = "완성 %d / %d · 등록 가능 %d · 이용 불가 %d" % [overview.completed,overview.total,overview.available,overview.blocked]
+	summary_label.text = "완성 %d / %d · 이용 가능 %d · 이용 불가 %d" % [overview.completed,overview.total,overview.available,overview.blocked]
 	for row: Dictionary in rows:
 		if not _matches(row): continue
 		filtered.append(row)

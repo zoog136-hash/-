@@ -311,7 +311,7 @@ static func fixed_counter(world: Node,attacker: Node,attack_kind: String,amount:
 		# Direct reflection cannot emit another normal-hit/proc/counter chain.
 		attacker.take_damage(counter,false,"equipment_counter")
 		emit(world,effect,world.player)
-		world.hud.append_log("장비 반격 · %s · 피해 %d" % [str(effect.item_name),counter])
+		world.hud.append_log("장비 반격 · %s · 피해 %d" % [str(effect.item_name),counter] + (" · 피격 감소 %.2f%%" % (float(option.Param2)/10000.0) if preload("res://scripts/boot/build_flags.gd").developer_ui() else ""))
 		if bool(attacker.get("dead")):break
 	return result
 

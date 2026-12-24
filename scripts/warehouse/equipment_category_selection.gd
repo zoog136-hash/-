@@ -79,7 +79,7 @@ func candidates(config: Dictionary) -> Array[Dictionary]:
 
 func _prepare(config: Dictionary, allow_custom: bool) -> Dictionary:
 	if not valid(config) or not config.enabled or config.targets.is_empty(): return _fail("판매할 등급과 부위, 장비를 선택해주세요")
-	if owner.state.get("source_only",false) and not allow_custom: return _fail("자동 판매 설정에서 장비 직접 선택을 켜 주세요")
+	if owner.state.get("source_only",false) and not allow_custom: return _fail("'기본 목록에 없는 장비도 처리'를 켜 주세요")
 	var current: Dictionary = {}
 	for candidate: Dictionary in candidates(config): current[candidate.id] = candidate
 	var next: Dictionary = owner.state.duplicate(true)

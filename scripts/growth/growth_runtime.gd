@@ -385,7 +385,9 @@ func probabilities(id: String) -> Array:
 static func _original(table: String, id: int, fallback: String) -> String:
 	return REFUSAL.original([table,id,fallback]).replace("\\n","\n").replace("\r","")
 
-static func _unavailable() -> String:
+## `detail` names the cause for the log of a developer build.
+static func _unavailable(detail: String = "") -> String:
+	if not detail.is_empty() and preload("res://scripts/boot/build_flags.gd").developer_ui(): return detail
 	return _original("UIErrorTextData_Korean",16572,"지금은 이용할 수 없습니다.")
 
 static func _number(value: int) -> String:
@@ -402,7 +404,7 @@ func quote(action: String, id: String = "", count: int = 1) -> Dictionary:
 	if config.is_empty(): return fail("성장 설정을 읽을 수 없습니다")
 	if world == null: return fail("월드 연결 없음")
 	var stage_limit: int = symbol_stage_limit()
-	if action in ["enhance","reroll","reset","absolute","absolute_chance","save_emblem","restore_emblem"] and stage_limit<1: return fail(_unavailable())
+	if action in ["enhance","reroll","reset","absolute","absolute_chance","save_emblem","restore_emblem"] and stage_limit<1: return fail(_unavailable("원본 문양 강화 단계 정의가 유효하지 않습니다 · 진행 보존"))
 	var costs: Dictionary = {}
 	var points: int = 0
 	var gold_cost: int=0
@@ -424,19 +426,19 @@ func quote(action: String, id: String = "", count: int = 1) -> Dictionary:
 			if p.stage >= stage_limit or p.attempts+count > 20: return fail("%d단계 또는 20회 강화 한도" % stage_limit)
 			for i: int in range(int(p.attempts),int(p.attempts)+count):
 				var cost: Variant = cost_for(id,i)
-				if not integer(cost,1): return fail(_unavailable())
+				if not integer(cost,1): return fail(_unavailable("%d회차 강화 비용 미확인 · 강화 보류" % (i+1)))
 				points += int(cost)
 			text = "문양 강화 %d회 · 최대 %d 축복 포인트\n%d단계 도달 시 종료, 미사용 비용은 차감하지 않습니다." % [count,points,stage_limit]
 		"reroll":
 			if emblem(id).is_empty() or progress(id).stage >= stage_limit or progress(id).attempts >= 20 or progress(id).guaranteed: return fail("확률 변경 불가")
-			if not integer(config.get("reroll_cost"),1): return fail(_unavailable())
-			if not development and source523.probability_rows(int(progress(id).stage)).is_empty(): return fail(_unavailable())
+			if not integer(config.get("reroll_cost"),1): return fail(_unavailable("확률 변경 비용 미확인"))
+			if not development and source523.probability_rows(int(progress(id).stage)).is_empty(): return fail(_unavailable("원본 확률 범위 없음"))
 			points = int(config.reroll_cost)
 			text = "확률 변경 · 축복 포인트 %d (초기화 환급 제외)" % points
 		"reset":
 			if emblem(id).is_empty() or progress(id).attempts == 0: return fail("초기화할 강화 기록이 없습니다")
 			if progress(id).stage >= stage_limit: return fail("완성한 %d단계 문양은 초기화할 수 없습니다" % stage_limit)
-			if not integer(config.get("reset_cost"),1): return fail(_unavailable())
+			if not integer(config.get("reset_cost"),1): return fail(_unavailable("초기화 두루마리 필요 수량 미확인 · 초기화 보류"))
 			if development: costs["문양 초기화 두루마리"] = int(config.reset_cost)
 			else:
 				for instance_id: String in world.item_instances:
@@ -501,7 +503,7 @@ func quote(action: String, id: String = "", count: int = 1) -> Dictionary:
 			if row.is_empty(): return fail("알 수 없는 슬롯")
 			if not state.pending.is_empty(): return fail("진행 중인 카드 선택을 먼저 완료하세요")
 			if state.nodes.has(id): return fail("이미 열린 슬롯")
-			if not row.get("prerequisites") is Array or not integer(row.get("cost"),1) or not integer(row.get("cards"),2,100) or row.get("card_rule") != "single_winner_without_replacement" or not row.get("effects") is Dictionary: return fail(_unavailable())
+			if not row.get("prerequisites") is Array or not integer(row.get("cost"),1) or not integer(row.get("cards"),2,100) or row.get("card_rule") != "single_winner_without_replacement" or not row.get("effects") is Dictionary: return fail(_unavailable("선행 슬롯·비용·카드 수·선택 규칙·효과 미확인 · 활성화 보류"))
 			for prerequisite: String in row.prerequisites:
 				if not state.nodes.has(prerequisite): return fail("선행 슬롯 미개방: "+prerequisite)
 			if guardian_source.has_node(id):
@@ -529,7 +531,7 @@ func quote(action: String, id: String = "", count: int = 1) -> Dictionary:
 			if not blocked.is_empty(): return fail(blocked)
 			var upgrade: Dictionary = guardian_source.upgrade(id,guardian_level(id)+1)
 			if upgrade.is_empty(): return fail("강화할 수 없는 슬롯 또는 최대 단계")
-			if int(upgrade.CurrencyID) != 822 or not integer(upgrade.CurrencyCost,1) or not integer(upgrade.Probability,0,1000000): return fail(_unavailable())
+			if int(upgrade.CurrencyID) != 822 or not integer(upgrade.CurrencyCost,1) or not integer(upgrade.Probability,0,1000000): return fail(_unavailable("강화 통화·확률 확인 필요"))
 			costs["수호석"] = int(upgrade.CurrencyCost)
 			text = "수호성 Lv.%d → %d · 수호석 %d개 · 성공률 %.2f%%\n실패 시 재료만 소모하며 단계는 유지됩니다. 강화 단계의 효과로 교체됩니다." % [guardian_level(id),guardian_level(id)+1,int(upgrade.CurrencyCost),float(upgrade.Probability)/10000.0]
 		"guardian_cast":
@@ -553,10 +555,10 @@ func quote(action: String, id: String = "", count: int = 1) -> Dictionary:
 			var group: Dictionary=guardian_group(id)
 			if group.is_empty():return fail("알 수 없는 수호성 분류")
 			if not state.pending.is_empty():return fail("카드 선택을 먼저 완료하세요")
-			if not guardian_source.availability(group).is_empty():return fail(_unavailable())
+			if not guardian_source.availability(group).is_empty():return fail(_unavailable("서버별 제공 조건 확인 중"))
 			if guardian_spent(int(group.category_id))==0:return fail("초기화할 비용 기록이 없습니다")
 			var price: int=int(guardian_source.constant("InitializeCost"))
-			if price<=0:return fail(_unavailable())
+			if price<=0:return fail(_unavailable("원본 초기화 비용 오류"))
 			var earned: int=maxi(0,int(world.inventory.get("다이아",0)))
 			debug_gem_cost=maxi(0,price-earned)
 			var debug_balance: int=int(state.get("guardian_wallet",{}).get("4",0)) if preload("res://scripts/boot/build_flags.gd").developer_ui() else 0
@@ -579,7 +581,7 @@ func quote(action: String, id: String = "", count: int = 1) -> Dictionary:
 			else:
 				if state.representative == id: return fail("이미 대표로 설정됨")
 				# Unknown official cooldown must not be silently turned into free repeated switching.
-				if not state.representative.is_empty() and config.get("guardian_switch_seconds") == null: return fail(_unavailable())
+				if not state.representative.is_empty() and config.get("guardian_switch_seconds") == null: return fail(_unavailable("대표 변경 대기시간 미확인 · 변경 보류"))
 				text = _original("UITextData_Korean",45784,"대표 수호성 지정")
 		_: return fail("지원하지 않는 요청")
 	if world == null: return fail("월드 연결 없음")
@@ -598,14 +600,14 @@ func quote(action: String, id: String = "", count: int = 1) -> Dictionary:
 ## ItemCraft 71112 from the installed original tables: debit requests for
 ## its inputs (one alternative per SlotIndex) and its outputs as supply grants.
 func _craft_stone_recipe(engraved: bool) -> Dictionary:
-	if SOURCE_ROWS.not_installed(): return {"ok":false, "reason":_unavailable()}
+	if SOURCE_ROWS.not_installed(): return {"ok":false, "reason":_unavailable("원본 제작 정의가 설치되지 않았습니다")}
 	var inputs: Array = SOURCE_ROWS.related("ItemCraftInput", "ItemCraftID", CRAFT_STONE_RECIPE)
 	var outputs: Array = SOURCE_ROWS.related("ItemCraftOutputView", "ItemCraftID", CRAFT_STONE_RECIPE)
-	if inputs.is_empty() or outputs.is_empty(): return {"ok":false, "reason":_unavailable()}
+	if inputs.is_empty() or outputs.is_empty(): return {"ok":false, "reason":_unavailable("원본 제작 #%d의 재료·결과 행이 없습니다" % CRAFT_STONE_RECIPE)}
 	var slots: Dictionary = {}
 	for row: Dictionary in inputs:
 		if int(row.get("Enchant", 0)) != 0 or int(row.get("ItemHoningEpithetID", 0)) != 0 or int(row.get("Amount", 0)) <= 0:
-			return {"ok":false, "reason":_unavailable()}
+			return {"ok":false, "reason":_unavailable("원본 제작 #%d 재료 조건 미지원 · 보존" % CRAFT_STONE_RECIPE)}
 		var slot: int = int(row.get("SlotIndex", 0))
 		if not slots.has(slot): slots[slot] = []
 		slots[slot].append(row)
@@ -633,7 +635,7 @@ func _craft_stone_recipe(engraved: bool) -> Dictionary:
 	var grants: Array = []
 	for row: Dictionary in outputs:
 		if int(row.get("Enchant", 0)) != 0 or int(row.get("Amount", 0)) <= 0 or int(row.get("ClanItemClassID", 0)) != 0:
-			return {"ok":false, "reason":_unavailable()}
+			return {"ok":false, "reason":_unavailable("원본 제작 #%d 결과 조건 미지원 · 보존" % CRAFT_STONE_RECIPE)}
 		var bless: int = int(row.get("ItemBlessCodeID", 0))
 		grants.append({"item_class_id":int(row.ItemClassID), "amount":int(row.Amount), "bless_raw":bless if bless > 0 else 1, "enchant":0})
 	var made: Array[String] = []

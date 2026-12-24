@@ -142,6 +142,16 @@ func _ui_audit_2026_12_24(hud: String) -> void:
 	var host := ClanHost.new()
 	for clan: Dictionary in clans: check(popup._clan_name(host, str(clan.id)) == str(clan.name) and str(clan.name) != str(clan.id), "the death popup names the clan %s" % clan.id)
 	check(popup._clan_name(host, "테스트혈맹") == "테스트혈맹" and popup._clan_name(host, "") == "", "an unknown clan text stays as it is")
+	# What a phone must still say after the filter: missing game data, who hit
+	# whom, and what a failed 제작 takes.
+	var pack := preload("res://scripts/boot/source523_pack.gd")
+	var scrub := preload("res://scripts/ui/release_screen_scrub.gd")
+	var broken := PackedStringArray(["원본 리소스 팩: 연결 실패 (sha256)", "%s: 없음 → %s 설치 필요" % [pack.ADDON_NAMES.ui, pack.ADDON_FILES.ui], "%s: 파일 누락/손상 → x.zip 다시 설치" % pack.ADDON_NAMES.equipment_smelt, pack.cooked_feedback_status_line("missing")])
+	check("\n".join(pack.problem_lines(broken)) == "게임 자료가 없거나 손상되었습니다.\n메인 화면 자료가 없거나 손상되었습니다.\n장비 제련 자료가 없거나 손상되었습니다.\n전투 효과 자료가 없거나 손상되었습니다.", "every missing or damaged part is named: " + str(pack.problem_lines(broken)))
+	check(scrub.body("\n".join(pack.problem_lines(broken))) == "\n".join(pack.problem_lines(broken)), "the phone filter keeps those lines")
+	check(pack.problem_lines(PackedStringArray(["원본 리소스 팩: 연결됨", "%s: 설치됨 (1a2b3c4d)" % pack.ADDON_NAMES.ui, "%s: 선택 설치 → x.zip" % pack.ADDON_NAMES.equipment_smelt, pack.cooked_feedback_status_line("installed")])).is_empty(), "an installed pack says nothing")
+	check(world.contains("\"%s에게 %d 피해를 입었습니다%s\" % [attacker.monster_name") and world.contains("\"%s의 공격 MISS\" % [attacker.monster_name]") and world.contains("\"%s에게 %s 공격 MISS\" % [target.monster_name"), "the log tells a hit taken from a hit dealt without the arithmetic")
+	check(craft.failure_text(false, true) == "실패하면 아데나만 사라지고 재료는 남습니다." and craft.failure_text(true, false) == "실패하면 재료가 사라집니다." and craft.failure_text(true, true).contains("아데나") and craft.failure_text(false, false) == "실패해도 재료는 남습니다.", "a failed 제작 names everything it takes")
 	flags.release_screens_preview = kept
 
 class ClanUsers extends RefCounted:
