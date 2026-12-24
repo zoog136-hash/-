@@ -81,11 +81,37 @@ static func gain(model: Dictionary, orim: Dictionary, amount: int, hard: bool) -
 	orim.pending = int(orim.pending)+gained
 	return gained
 
+## 오팔 상자 (NpcAttribute 702): up to the threshold of `levels` more levels.
+## TWILIGHT 근사: the row holds only the number 2 (the test box is named
+## "(+1짜리)"); that it counts levels is read from that name.
+static func raise(model: Dictionary, orim: Dictionary, levels: int, hard: bool) -> int:
+	var steps: Array = curve(model,hard)
+	var target: int = mini(int(orim.level)+levels,steps.size())
+	if levels<=0 or target<=int(orim.level): return 0
+	orim.exp = maxi(int(orim.exp),int(steps[target-1]))
+	var gained: int = target-int(orim.level)
+	orim.level = target
+	orim.pending = int(orim.pending)+gained
+	return gained
+
 static func _type_count(model: Dictionary, orim: Dictionary, type: String) -> int:
 	var count: int = 0
 	for key: Variant in orim.spells:
 		if str(model.groups.get(int(str(key)),{}).get("type",""))==type: count += 1
 	return count
+
+## Whether a skill level does anything the run applies today: it hits with its own
+## delay, or adds a passive bonus. Shields, summons, auras and the like are not
+## built yet; their cards stay out of the draw until they are (coordinator
+## 2026-12-24), so no choice is spent on nothing. Extend this with each handler.
+static func works(model: Dictionary, gid: int, level: int) -> bool:
+	for entry: Dictionary in _entries(model,gid,level):
+		var spell: Dictionary = model.spells.get(int(entry.spell),{})
+		var found: Dictionary = spell.get("effects",{})
+		if int(spell.get("delay_ms",0))>0 and int(found.get("damage",0))>0: return true
+		for name: String in PASSIVE:
+			if float(found.get(name,0))!=0.0: return true
+	return false
 
 ## Groups a level-up may show: owned below their top level, new groups while
 ## their type is below OrimsTrailSpellMaxCount (a group whose level-0 row is
@@ -98,9 +124,9 @@ static func candidates(model: Dictionary, orim: Dictionary) -> Array:
 		var group: Dictionary = model.groups[gid]
 		var key: String = str(gid)
 		if orim.spells.has(key):
-			if _i(orim.spells[key])<int(group.max_level) and group.levels.has(_i(orim.spells[key])+1): out.append(gid)
+			if _i(orim.spells[key])<int(group.max_level) and group.levels.has(_i(orim.spells[key])+1) and works(model,gid,_i(orim.spells[key])+1): out.append(gid)
 			continue
-		if not group.levels.has(0) or bool(group.levels[0].hidden): continue
+		if not group.levels.has(0) or bool(group.levels[0].hidden) or not works(model,gid,0): continue
 		var limit: int = int(model.max_count.get(str(group.type),0))
 		if _type_count(model,orim,str(group.type))>=limit: continue
 		if synergy_results.has(gid):
@@ -160,6 +186,15 @@ static func synergy_for(model: Dictionary, gid: int) -> Dictionary:
 ## record (user decision 2026-11-13; the CombinationID).
 static func synergy_grant_key(synergy: Dictionary) -> String:
 	return str(int(synergy.id))
+
+## What a 회복 구슬 gives on approach. The 마지막 구슬 (95441) has no spell row:
+## TWILIGHT 근사, it heals what the ordinary sphere's spell heals.
+static func sphere(model: Dictionary, npc_id: int) -> Dictionary:
+	var npc: Dictionary = model.npc.get(npc_id,{})
+	if int(npc.get("heal",0))>0: return {"heal":int(npc.heal),"cells":int(npc.approach_cells)}
+	for other: Dictionary in model.npc.values():
+		if str(other.type)=="HealingSphere" and int(other.get("heal",0))>0: return {"heal":int(other.heal),"cells":int(other.approach_cells)}
+	return {"heal":0,"cells":0}
 
 static func npc_exp(model: Dictionary, npc_id: int) -> int:
 	return int(model.npc.get(npc_id,{}).get("exp",0))

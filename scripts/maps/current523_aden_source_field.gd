@@ -979,6 +979,9 @@ func path(from: Vector2, to: Vector2) -> PackedVector2Array:
 
 const HUNT_SEARCH_BUDGET_USEC: int = 4000
 const HUNT_SEARCH_MAX_POPS: int = 512
+## A caller that need not hurry may lower the time of its own slices; it puts
+## this back right after the call.
+var hunt_search_budget_usec: int = HUNT_SEARCH_BUDGET_USEC
 const HUNT_COMPONENT_MAX_CELLS: int = 4096
 var _hunt_field_epoch: int = 0
 var _hunt_complete_component: Dictionary[Vector2i, Vector3i] = {}
@@ -988,7 +991,7 @@ func static_pursuit_epoch() -> int: return 0
 ## Automatic target acquisition only. A pending slice is not a failed path.
 ## Exact endpoints, direct DDA, cap and waypoints match the synchronous path.
 func hunt_path_step(from: Vector2,to: Vector2,work: Dictionary = {}) -> Dictionary:
-	var deadline: int = Time.get_ticks_usec() + HUNT_SEARCH_BUDGET_USEC
+	var deadline: int = Time.get_ticks_usec() + hunt_search_budget_usec
 	if not loaded or not from.is_finite() or not to.is_finite(): return {"pending":false,"path":PackedVector2Array()}
 	var from_grid: Array = coordinates.grid_components(from)
 	var to_grid: Array = coordinates.grid_components(to)
