@@ -311,9 +311,11 @@ static func proc_rows(record: Dictionary,skill: Dictionary,service: Variant,body
 	var id: String=str(record.get("id",""))
 	if not service is Object or not service.catalog.owned(record):return []
 	var toggle: bool=str(skill.get("mode",""))=="toggle_proc" or service.progression.is_toggle(skill)
+	var form: bool=not service.attack_forms.forms(id).is_empty()
 	if not toggle and not service.original_procs.data().has(id):return []
 	var rows: Array=[]
-	if toggle:rows.append(["상태","ON" if service.original_procs.is_on(id) else "OFF"])
+	if toggle or form:rows.append(["상태","ON" if service.original_procs.is_on(id) else "OFF"])
+	if form:rows.append(["전환","퀵슬롯을 위로 끌기"])
 	for item: String in skill.get("proc_items",{}):
 		if not body.contains(item):rows.append(["재료","%s %d개" % [item,int(skill["proc_items"][item])]])
 	var title: String="조건"

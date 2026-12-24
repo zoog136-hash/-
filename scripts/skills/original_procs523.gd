@@ -232,16 +232,14 @@ func on_dash(skill: Dictionary, target: TwilightMonster) -> void:
 			service.apply_thunder_mark(catalog.resolve(record), target)
 			service.triggered_fx -= 1
 
-## 익스플로전 ON puts the leap 113792 in the place of 리프 어택's 113642
-## (SpellTransformID): the caster jumps to a monster it can reach, and the option
-## runs where it lands. Without a free way 리프 어택 strikes from afar as ever.
+## 익스플로전 ON puts the leap 113792 in the place of 113642, the ON form of
+## 리프 어택 (SpellTransformID): with both ON the caster jumps to a monster it can
+## reach (attack_forms523.advance), and the option runs where it lands.
 func prepare_leap(skill: Dictionary, target: TwilightMonster) -> void:
-	if owner_ref == null or bool(target.get_meta("is_player_combatant", false)) or service.world.player.is_held(): return
+	if owner_ref == null or not service.attack_forms.advance(skill, target) or bool(target.get_meta("is_player_combatant", false)): return
 	var spell: float = float(skill.get("source523", {}).get("spell_id", 0))
 	for option: Dictionary in options():
-		if not option.has("leap") or not option.leap.has(spell) or not _usable(option, {}, true): continue
-		if service.PUBLIC_COMBAT.forward_landing(service.world, skill, target).is_finite():
-			skill.merge({"reference_dash":true, "landing523":option.key}, true)
+		if option.has("leap") and option.leap.has(spell) and _usable(option, {}, true): skill["landing523"] = option.key
 
 func on_landing(skill: Dictionary, target: TwilightMonster) -> void:
 	for option: Dictionary in options():

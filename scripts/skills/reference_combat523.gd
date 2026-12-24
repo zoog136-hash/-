@@ -17,7 +17,7 @@ static func forward_landing(world: Node, skill: Dictionary, target: TwilightMons
 	var distance: float = clampf(float(skill.get("dash_distance", 140)), 16, 320)
 	if is_instance_valid(target):
 		direction = origin.direction_to(target.global_position)
-		distance = maxf(0, origin.distance_to(target.global_position) - 26.0)
+		distance = maxf(0, origin.distance_to(target.global_position) - float(skill.get("dash_stop", 26.0)))
 	var steps := maxi(1, ceili(distance / 8.0))
 	var landing := origin
 	for step: int in range(1, steps + 1):

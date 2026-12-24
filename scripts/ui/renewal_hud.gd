@@ -1143,6 +1143,7 @@ func _render_quickslots(inventory: Dictionary,_buffs: Dictionary) -> void:
 				# Only the original 523 skill picture; old icon files are never read.
 				quickslot_icons[index].texture = null
 			quickslot_icons[index].modulate = Color.WHITE
+			if bool(entry.get("form_on",false)): quickslot_captions[index].text = "ON"
 		if bool(entry.get("auto",false)):
 			quickslot_auto_badges[index].text = "AUTO"
 			button.add_theme_stylebox_override("normal",UI.slot_frame(Color("4db3d5"),true))

@@ -12732,6 +12732,8 @@ func _on_quickslot_edit_requested(action: String, source_index: int, target: int
 			"auto_on", "auto_off":
 				if quickslots[source_index].is_empty(): return
 				var entry: Dictionary = quickslots[source_index]
+				# An attack with an ON and an OFF form: pulling up a slot without AUTO switches it.
+				if action == "auto_off" and not bool(entry.get("auto", false)) and entry.get("kind") == "skill" and original_skills != null: original_skills.attack_forms.switch_form(str(_skill_record(str(entry.get("skill_id", entry.get("id", "")))).get("id", "")))
 				if action == "auto_on" and not _quickslot_auto_allowed(entry):
 					var reason: String = "자동사용을 지원하지 않는 항목입니다"
 					if entry.get("kind") == "item":
@@ -18030,10 +18032,14 @@ func effective_quickslots() -> Array:
 		var shown: Dictionary = REGIONAL_RETURN.effective(value, land, get_regional_return_enabled(), inventory, _find_catalog_item_record) if value is Dictionary else {}
 		# An ON/OFF skill's AUTO icon is its real state (a tap switches it too).
 		if shown.get("kind") == "skill":
-			var state: int = _quickslot_toggle_state(_skill_record(str(shown.get("skill_id", shown.get("id", "")))))
+			var slotted: Dictionary = _skill_record(str(shown.get("skill_id", shown.get("id", ""))))
+			var state: int = _quickslot_toggle_state(slotted)
 			if state >= 0 and bool(shown.get("auto", false)) != (state == 1):
 				shown = shown.duplicate()
 				shown["auto"] = state == 1
+			if state < 0 and original_skills != null and original_skills.attack_forms.is_on(str(slotted.get("id", ""))):
+				shown = shown.duplicate()
+				shown["form_on"] = true
 		result.append(shown)
 	return result
 
