@@ -159,8 +159,9 @@ func fling() -> void:
 	var weak: TwilightMonster = prey(Vector2(100, 0))
 	weak.hp = 1
 	for i: int in 40:
+		world._tick_skill_buffs(1000.0)
 		if press("플링", weak) and weak.dead: break
-	check(weak.dead, "it can kill")
+	check(weak.dead and world._active_skill_speed_multiplier() > 1.0, "it can kill, and the caster is still faster")
 	# AUTO presses it like any attack.
 	check(lost([target], press.bind("플링", target, 0.0, false, false))[0] >= 0 and fired_cast("플링"), "AUTO casts it")
 
@@ -189,6 +190,17 @@ func phantom_blade_on_monsters() -> void:
 		evidence[name] = {"before":0, "landed":landed, "of":300, "seconds":[spans.min(), spans.max()]}
 		check(absf(landed - 300 * chance) < 5.0 * sqrt(300 * chance * (1.0 - chance)), "%s taunts at %.0f%%: %d of 300" % [name, chance * 100, landed])
 		check(not spans.is_empty() and spans.min() >= value("SpellBonus", spell, "SpellDebuffMinDuration") - 0.01 and spans.max() <= value("SpellBonus", spell, "SpellDebuffMaxDuration") + 0.01, "for its seconds: %s" % [evidence[name]])
+		# A longer silence of another skill does not lengthen it.
+		for i: int in 200:
+			target.taunt_remaining = 0.0
+			target.stun_remaining = 0.0
+			target.silence_remaining = 30.0
+			world.hp = world._effective_max_hp()
+			press("팬텀 블레이드", target)
+			if target.taunt_remaining > 0.0: break
+		check(target.taunt_remaining > 0.0 and target.taunt_remaining <= value("SpellBonus", spell, "SpellDebuffMaxDuration") + 0.01, "at most its own seconds: %s" % target.taunt_remaining)
+		target.silence_remaining = 0.0
+		target.taunt_remaining = 0.0
 		taunt_until_landed(target)
 		var reach: int = maxi(0, value("BuffBonus", int(value("SpellBonus", spell, "BuffClassID")), "LimitMaxAttackRange"))
 		# The control status is another rule's; only the forced target is tested.
@@ -413,6 +425,23 @@ func ragnarok_quick_slot() -> void:
 		check((not world.pending_attack.is_empty()) == entry[2], "%s held %.1f s: cast %s, %s" % [catalog.by_id[entry[0]].name, entry[1], entry[2], shown()])
 		check(hint.contains("차징") == entry[3], "the hold shows it: %s" % hint)
 		check(bool(world.pending_attack.get("original_skill", {}).get("charged523", false)) == entry[3], "charged %s" % entry[3])
+		if not entry[3]: continue
+		# Moved off the slot: no hint, no cast.
+		world.skill_cooldowns.clear()
+		world.pending_attack.clear()
+		world.player.cancel_attack()
+		touch(center, true)
+		var start: int = Time.get_ticks_msec()
+		while Time.get_ticks_msec() - start < 700: await process_frame
+		var shown_before: bool = world.hud.pointer_transfer.hint.visible
+		var move := InputEventScreenDrag.new()
+		move.index = 0
+		move.position = center + Vector2(0, -120)
+		root.push_input(move, true)
+		check(shown_before and not world.hud.pointer_transfer.hint.visible, "the hint goes when the finger leaves")
+		touch(move.position, false)
+		await process_frame
+		check(world.pending_attack.is_empty(), "and nothing is cast")
 	world.pending_attack.clear()
 	world.player.cancel_attack()
 	world.quickslots[slot] = kept

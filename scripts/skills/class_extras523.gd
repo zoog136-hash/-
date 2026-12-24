@@ -28,7 +28,8 @@ static func with_weapon_hit(id: String, child: Dictionary) -> Dictionary:
 
 ## One normal weapon attack: its own hit roll, then the usual damage stage. A
 ## miss stops the damage only. The debuff that follows shows the sprite (area
-## flag: no second one here); a target the hit killed shows it itself.
+## flag: no second one here); a target the hit killed shows it itself, and the
+## cast stops there, so the caster's own buffs of the chain run here.
 func weapon_hit(record: Dictionary, child: Dictionary, target: TwilightMonster) -> void:
 	if not is_instance_valid(target) or target.dead: return
 	var service: RefCounted = service_ref.get_ref()
@@ -38,7 +39,12 @@ func weapon_hit(record: Dictionary, child: Dictionary, target: TwilightMonster) 
 		service.log_multi_hit(hit, target, 0, false, true)
 		return
 	service.deal_damage(hit, target, Vector2.INF, true)
-	if target.dead: service._emit_verified_source_effect(record, "success", target.combat_hit_position())
+	if not target.dead: return
+	service._emit_verified_source_effect(record, "success", target.combat_hit_position())
+	var rest: Dictionary = child.get("next", {})
+	while not rest.is_empty():
+		if str(rest.get("effect", "")) == "self_buff": service.approx_cast_child(str(record.id), rest, null)
+		rest = rest.get("next", {})
 
 static func described(id: String, summary: String) -> String:
 	var own: Dictionary = entry(id)
@@ -93,8 +99,10 @@ func on_cast(skill: Dictionary) -> void:
 	service.event_counts["class_extras:regen"] = int(service.event_counts.get("class_extras:regen", 0)) + 1
 
 ## 팬텀 블레이드: ForceFixTarget (and LimitMaxAttackRange) of the debuff that
-## just landed, for as long as its control status lasts on the target.
+## just landed, for as long as its control status lasts on the target (a longer
+## one of another skill does not lengthen it).
 static func on_debuff(child: Dictionary, target: TwilightMonster) -> void:
 	var taunt: Dictionary = data().taunts.get(str(int(child.get("buff_id", 0))), {})
 	if taunt.is_empty() or not is_instance_valid(target) or target.dead: return
-	target.apply_taunt(float(target.get(str(child.get("status", "")) + "_remaining")), int(taunt.get("reach", 0)))
+	var left: float = float(target.get(str(child.get("status", "")) + "_remaining"))
+	target.apply_taunt(minf(left, float(child.duration[1])), int(taunt.get("reach", 0)))

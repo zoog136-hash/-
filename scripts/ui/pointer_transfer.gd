@@ -265,7 +265,10 @@ func _input(event: InputEvent) -> void:
 			elif pointer >= 0 and elapsed < L.DETAIL_HOLD_SECONDS:
 				mode = "drag" if source.from == "skill" and absf(distance.y) <= absf(distance.x)*1.25 else "scroll"
 			else: mode = "drag"
-		if mode != "pending": reset_tap_history()
+		if mode != "pending":
+			reset_tap_history()
+			# Moved off the slot: the release casts nothing any more.
+			if source.has("charge"): hint.hide()
 		if mode == "scroll" and skill_window:
 			hud.original_skill_window_gesture_scroll(int(source.skill_window_epoch),scroll_delta)
 		elif mode == "scroll":
