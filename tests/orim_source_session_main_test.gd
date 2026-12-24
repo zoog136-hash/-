@@ -91,7 +91,7 @@ func exact(_archive: String) -> void:
 	first.position=w.monsters_root.to_local(w.player.global_position)
 	var before_hp: int=first.hp
 	play.tick(0.0,start+10)
-	ck(first.hp<before_hp and not play.orim_ready.is_empty(),"existing Kaspa starter auto-cast applies actual HP loss")
+	ck(first.hp<before_hp and not play.orim_magic.ready.is_empty(),"existing Kaspa starter auto-cast applies actual HP loss")
 	play.tick(0.51,start+320)
 	for actor: Node in play.actors.values(): actor.set_physics_process(false)
 	var boss: TwilightMonster=play.actors.get("77344:boss")

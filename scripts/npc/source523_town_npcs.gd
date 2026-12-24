@@ -348,6 +348,20 @@ static func primary_action(world: Node, npc_id: String) -> String:
 		if actions.has(action): return action
 	return ""
 
+## 아지트 대여 / 아지트 텔레포터 have no owner here (no 아지트 can be rented):
+## the original refusal lines say why. "" for every other NPC.
+static func hideout_refusal(world: Node, npc: Dictionary) -> String:
+	var lines: Dictionary = {661:"아지트가 없습니다.",3361:"아지트 대여는 혈맹 레벨 4이상의 혈맹만 가능합니다.",3381:"가입된 혈맹이 없습니다.",16572:"지금은 이용할 수 없습니다."}
+	var id: int = 0
+	match str(npc.get("source523_category","")):
+		"AgitTeleporter": id = 661
+		"AgitMerchant":
+			var clan: Object = world.get("clan523")
+			id = 3381 if clan == null or not clan.has_clan() else (3361 if int(clan.level()) < 4 else 16572)
+	if id == 0: return ""
+	var text: String = str(DEF.row("UIErrorTextData_Korean",id).get("Description","")).strip_edges()
+	return text if not text.is_empty() else lines[id]
+
 static func allowed_action(world: Node, npc_id: String, node_id: String, action: String) -> bool:
 	var resolved: Dictionary = resolve(world, npc_id, node_id)
 	for choice: Dictionary in resolved.get("choices", []):
