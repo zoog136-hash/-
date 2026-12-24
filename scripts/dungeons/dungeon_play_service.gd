@@ -386,7 +386,7 @@ func _start_land_session(now: int) -> void:
 	next.active.land=int(here.land_id)
 	next.active.home={}
 	next.next=int(next.next)+1;next.day=day(now)
-	if commit(next).get("ok",false):special_last_tick=now;special_skip=0;special_note=""
+	if _entered(commit(next)).get("ok",false):special_last_tick=now;special_skip=0;special_note=""
 
 const ORIM_BUSY_TEXT: String="오림의 흔적 도전 또는 보상 수령을 먼저 마쳐 주세요."
 func _fresh_run(kind: String, identifier: int, now: int, groups: Array) -> Dictionary:
@@ -501,13 +501,18 @@ func orim_entry_status(identifier: int, now: int = -1) -> Dictionary:
 ## how long a bought buff stays; a refused entry then costs nothing).
 func begin(kind: String, identifier: int, now: int = -1, character_id: int = 0, buffs: Array = []) -> Dictionary:
 	if _begin_loading_busy: return {"ok":false,"reason":"던전 이동을 준비하고 있습니다."}
-	return call("_begin_impl",kind,identifier,now,character_id,false,buffs)
+	return _entered(call("_begin_impl",kind,identifier,now,character_id,false,buffs))
 
 func begin_loading(kind: String, identifier: int, now: int = -1, character_id: int = 0, buffs: Array = []) -> Dictionary:
 	if _begin_loading_busy: return {"ok":false,"reason":"던전 이동을 준비하고 있습니다."}
 	_begin_loading_busy=true
 	var result: Dictionary=await _begin_impl(kind,identifier,now,character_id,true,buffs)
 	_begin_loading_busy=false
+	return _entered(result)
+
+## A dungeon was entered: the 일간 party dungeon mission counts it (routine523).
+func _entered(result: Dictionary) -> Dictionary:
+	if result.get("ok",false) and world.get("routines")!=null:world.routines.record("dungeon_enter",{"amount":1})
 	return result
 
 func _begin_impl(kind: String, identifier: int, now: int, character_id: int, loading: bool, buffs: Array = []) -> Dictionary:
