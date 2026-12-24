@@ -19,7 +19,9 @@ const SPOTS := {"giran_village": [Vector2i(33337,32794), Vector2i(33342,32794)],
 	"prop_flowerbed": [Vector2i(33642,32674), Vector2i(33649,32674)],
 	"prop_log": [Vector2i(32815,32652), Vector2i(32824,32652)],
 	"prop_boat": [Vector2i(33884,33461), Vector2i(33891,33461)],
-	"prop_snow_rock": [Vector2i(34029,32339), Vector2i(34038,32339)]}
+	"prop_snow_rock": [Vector2i(34029,32339), Vector2i(34038,32339)],
+	# Named: the pumpkin carriage of 기란 (74 edges).
+	"prop_carriage": [Vector2i(33425,32813), Vector2i(33436,32813)]}
 ## Of the same size but no prop: a hut, a watchtower and a tent stay closed.
 const CLOSED := {"hut": Vector2i(33587,33199), "watchtower": Vector2i(34078,32260), "tent": Vector2i(32480,33675)}
 const MONSTER = preload("res://scenes/Monster.tscn")

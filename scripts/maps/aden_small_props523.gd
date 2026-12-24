@@ -16,7 +16,11 @@ static func corners(member: String, sha256: String) -> PackedInt32Array:
 		_read = true
 		var value: Variant = JSON.parse_string(FileAccess.get_file_as_string(PATH))
 		if value is Dictionary and value.get("schema") == 1 and value.get("asset") == ASSET and value.get("chunks") is Dictionary: _chunks = value.chunks
-	var row: Variant = _chunks.get(member.get_file().get_basename())
+	return decode(_chunks.get(member.get_file().get_basename()), sha256)
+
+## The corners of one chunk row [start of its SHA-256, base64 of 16 bit values].
+static func decode(row: Variant, sha256: String) -> PackedInt32Array:
+	var out := PackedInt32Array()
 	if not row is Array or row.size() != 2 or sha256.is_empty() or not sha256.begins_with(str(row[0])): return out
 	var bytes: PackedByteArray = Marshalls.base64_to_raw(str(row[1]))
 	for i: int in bytes.size() / 2: out.append(bytes.decode_u16(i * 2))

@@ -18,6 +18,8 @@ import argparse, base64, hashlib, json, pathlib, struct, sys
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 OUT = ROOT / "data/maps/aden_small_props523.json"
 MIN_EDGES, MAX_EDGES, MAX_PARTS = 17, 32, 150
+# One larger prop by name: the pumpkin carriage of 기란 village (74 edges).
+OPEN_LARGE, MAX_LARGE = {(33426, 32811)}, 74
 # First edge (smallest x, then y) of each group that stays closed.
 KEEP_CLOSED = {
     (32479, 33674), (32595, 32654), (32602, 33245), (32616, 32665), (32617, 32688), (32880, 33431), (33021, 33197),
@@ -88,6 +90,22 @@ def chunks_of(edge):
     return [(a, b) for a in xs for b in ys]
 
 
+def chunk_rows(chunks, groups):
+    """{file stem: [start of its SHA-256, corners]} for (stem, sha) by origin."""
+    pieces = {}
+    for group in groups:
+        local = {}
+        for edge in group:
+            for origin in chunks_of(edge):
+                if origin in chunks:
+                    local.setdefault(origin, set()).add(edge)
+        for origin, part in local.items():
+            for piece in groups_of(part):
+                x, y = min(corner for edge in piece for corner in corners(edge))
+                pieces.setdefault(origin, []).append((y - origin[1]) * 65 + x - origin[0])
+    return {chunks[o][0]: [chunks[o][1][:16], base64.b64encode(struct.pack("<%dH" % len(v), *sorted(v))).decode()] for o, v in pieces.items()}
+
+
 def build(maps):
     chunks = {}
     for path in sorted((maps / "originals/Map/Aden").glob("*.s32")):
@@ -104,8 +122,12 @@ def build(maps):
         for parts, cells in objects:
             for cell in cells:
                 largest[cell] = max(largest.get(cell, 0), parts)
-    pieces, used, total = {}, set(), 0
+    props, used, named = [], set(), set()
     for group in groups_of(edges):
+        if min(group)[:2] in OPEN_LARGE and len(group) <= MAX_LARGE:
+            named.add(min(group)[:2])
+            props.append(group)
+            continue
         if not MIN_EDGES <= len(group) <= MAX_EDGES or unknown.intersection(group):
             continue
         if max(largest.get(edge[:2], 0) for edge in group) > MAX_PARTS:
@@ -114,20 +136,13 @@ def build(maps):
         if first in KEEP_CLOSED:
             used.add(first)
             continue
-        total += 1
-        local = {}
-        for edge in group:
-            for origin in chunks_of(edge):
-                if origin in chunks:
-                    local.setdefault(origin, set()).add(edge)
-        for origin, part in local.items():
-            for piece in groups_of(part):
-                x, y = min(corner for edge in piece for corner in corners(edge))
-                pieces.setdefault(origin, []).append((y - origin[1]) * 65 + x - origin[0])
+        props.append(group)
+    if named != OPEN_LARGE:
+        raise SystemExit("OPEN_LARGE names no group: %s" % sorted(OPEN_LARGE - named))
     if used != KEEP_CLOSED:
         raise SystemExit("KEEP_CLOSED names no group: %s" % sorted(KEEP_CLOSED - used))
-    rows = {chunks[o][0]: [chunks[o][3][:16], base64.b64encode(struct.pack("<%dH" % len(v), *sorted(v))).decode()] for o, v in pieces.items()}
-    return {"schema": 1, "rule": "TWILIGHT_ADEN_SMALL_PROPS_V1", "asset": "Map/Aden/", "props": total, "max_edges": MAX_EDGES, "chunks": dict(sorted(rows.items()))}
+    rows = chunk_rows({o: (c[0], c[3]) for o, c in chunks.items()}, props)
+    return {"schema": 1, "rule": "TWILIGHT_ADEN_SMALL_PROPS_V1", "asset": "Map/Aden/", "props": len(props), "max_edges": MAX_LARGE, "chunks": dict(sorted(rows.items()))}
 
 
 def main():

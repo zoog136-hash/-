@@ -231,6 +231,7 @@ CHECKS = [
     ('small_obstacle_pass_test', []),
     ('small_obstacle_worker_test', []),
     ('small_obstacle_walk_main_test', []),
+    ('tower_walls_main_test', []),
     ('auto_hunt_stall_watch_test', []),
     ('auto_hunt_obstacle_stall_main_test', []),
     ('original_actor_cell_origin_test', []),
@@ -1605,6 +1606,8 @@ ISOLATED_CHECKS = frozenset({
     'android_critical_effect_field_main_test',
     # Real Main walk through freed obstacles; enters a character and travels.
     'small_obstacle_walk_main_test',
+    # Selects an account character and reopens Main on a tower floor.
+    'tower_walls_main_test',
     'auto_hunt_stall_watch_test',
     'auto_hunt_obstacle_stall_main_test',
     'craft_button_reason_main_test',
@@ -2770,6 +2773,7 @@ def main():
                       'small_obstacle_pass_test':'SMALL_OBSTACLE_PASS_RESULT',
                       'small_obstacle_worker_test':'SMALL_OBSTACLE_WORKER_RESULT',
                       'small_obstacle_walk_main_test':'SMALL_OBSTACLE_WALK_RESULT',
+                      'tower_walls_main_test':'TOWER_WALLS_RESULT',
                       'auto_hunt_stall_watch_test':'AUTO_HUNT_STALL_WATCH_RESULT',
                       'auto_hunt_obstacle_stall_main_test':'AUTO_HUNT_OBSTACLE_RESULT',
                       'original_actor_cell_origin_test':'ORIGINAL_ACTOR_CELL_ORIGIN_RESULT',

@@ -105,8 +105,9 @@ func synthetic() -> void:
 	check((EDGE.build(listed, floors, Callable(), true, corner).bits[inner] & EDGE.DOWN_X) == 0, "a listed prop of 20 edges is left out")
 	check(EDGE.build(listed, floors, Callable(), true, PackedInt32Array([5, 99999, -3])).bits == EDGE.build(listed, floors, Callable(), true).bits, "a corner without an edge changes nothing")
 	check(EDGE.build(listed, floors, Callable(), false, corner).bits == EDGE.build(listed, floors, Callable(), false).bits, "with the pass off the list is not used")
-	for x: int in range(50, 63): listed.encode_u16((30 * 64 + x) * 4, 1)
-	check((EDGE.build(listed, floors, Callable(), true, corner).bits[inner] & EDGE.DOWN_X) != 0, "a group of 33 edges stays closed even when it is listed")
+	for x: int in range(50, 63):
+		for y: int in range(30, 35): listed.encode_u16((y * 64 + x) * 4, 1)
+	check((EDGE.build(listed, floors, Callable(), true, corner).bits[inner] & EDGE.DOWN_X) != 0, "a group of 85 edges stays closed even when it is listed")
 	var free_everything: bool = FIELD.small_obstacle_pass
 	FIELD.small_obstacle_pass = false
 	field = field_of([box(10, 10)])
