@@ -148,7 +148,7 @@ func reached(point: Dictionary) -> bool:
 
 func quote(action: String, id: String) -> Dictionary:
 	if world == null: return fail("월드 연결이 없습니다.")
-	if save_blocked or not problem.is_empty(): return fail("저장 보호 중입니다. 정상 저장과 원본 정의를 다시 확인해 주세요.")
+	if save_blocked or not problem.is_empty(): return fail("지금은 이용할 수 없습니다.")
 	if action == "policy" and id in ["latest_available","hold","cap0","cap1","cap2"]:
 		return {"ok":true,"revision":int(state.revision),"message":"TWILIGHT 보상 버전 정책을 변경합니다. 원본의 현재 버전 이하에서 지점별 최고 버전을 선택하며, 새 96레벨 Version 0도 유지합니다. 기존 수령은 초기화하지 않습니다."}
 	if action == "effects_policy" and id in ["source_only","twilight_estimates"]:
@@ -157,13 +157,13 @@ func quote(action: String, id: String) -> Dictionary:
 	if not world.pending_map_save_record.is_empty(): return fail("지도 이전 저장을 먼저 정상 완료해 주세요.")
 	if action == "claim":
 		if not source.points.has(id): return fail("알 수 없는 성장 지점입니다.")
-		if state.policy == "hold": return fail("TWILIGHT 보상 수령 정책을 보류한 상태입니다.")
+		if state.policy == "hold": return fail("보상을 받지 않도록 설정되어 있습니다. 받을 보상을 먼저 바꿔 주세요.")
 		if not reached(source.points[id]): return fail("필요한 레벨과 경험치 비율에 도달하지 않았습니다.")
 		var remaining: Array = []
 		var received_versions: Dictionary = {}
 		for rid: String in source.by_point.get(id,[]):
 			if state.claims.has(rid): received_versions[str(source.rewards[rid].version)] = true
-		if received_versions.size() > 1: return fail("기존 수령 이력에 여러 버전이 있습니다. 기록을 보존하고 이 지점의 추가 수령을 보류합니다.")
+		if received_versions.size() > 1: return fail("이미 수령한 성장 보상입니다.")
 		for rid: String in payable_rewards(id):
 			if not state.claims.has(rid): remaining.append(rid)
 		if remaining.is_empty(): return fail("이미 수령한 성장 보상입니다.")
@@ -181,7 +181,7 @@ func quote(action: String, id: String) -> Dictionary:
 		if state.registrations.has(id): return fail("이미 등록한 요건입니다.")
 		var token: Dictionary = source.items.get(str(Source.TOKEN),{})
 		if Source.is_test_item(token):
-			return fail("원본 시험 선언(TestItem)이 있는 증표는 새 등록에 사용할 수 없습니다.")
+			return fail("등록할 수 없는 증표입니다.")
 		if world.has_method("_item_locked") and world._item_locked(Source.item_key(Source.TOKEN)): return fail("잠긴 증표는 등록에 사용할 수 없습니다.")
 		var count: Variant = world.inventory.get(Source.item_key(Source.TOKEN),0)
 		if not integer(count) or int(count) < 1: return fail("유일의 증표 I가 부족합니다. 등록마다 실제 아이템 1개를 소비합니다.")
@@ -215,11 +215,11 @@ func execute(action: String, id: String, expected_revision: int) -> Dictionary:
 	var error := validate(next)
 	if not error.is_empty(): busy = false; return fail(error)
 	var result: Error = world._save_game(true,{"growth96":next,"inventory":inventory})
-	if result != OK: busy = false; return fail("저장 실패: 아이템·수령·등록·정책을 변경하지 않았습니다 (%d)." % result)
+	if result != OK: busy = false; return fail("저장하지 못했습니다. 아이템은 그대로 있습니다.")
 	state = next; world.inventory = inventory
 	_rebuild(); world._invalidate_equipment_static(); world._update_hud()
 	busy = false
-	return {"ok":true,"message":"저장 후 적용했습니다.","revision":int(state.revision)}
+	return {"ok":true,"message":"적용했습니다.","revision":int(state.revision)}
 
 func _rebuild() -> void:
 	totals.clear()

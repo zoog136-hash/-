@@ -370,6 +370,10 @@ func prepare_and_enter() -> void:
 	await pressed(CHALLENGE)
 	await touch(centre(dialog().confirm_button))
 	await travel(true)
+	# 사용자 결정 2026-12-24: a dungeon entry is one 일간 "파티 던전 성공" (2918) and
+	# no other mission; the refused entry above was none.
+	ck([w.routines.progress(2918),w.routines.progress(2998),w.routines.progress(3108)]==[1,0,0] and w.routines.receivable(2918),"the entry achieves the daily party dungeon mission only")
+	ck(w.routines.contract().by_type[4].size()==7 and w.routines.contract().by_type[4].all(func(id: int) -> bool:return (w.routines.mission(id).reasons as Array).is_empty()),"all seven daily missions can be achieved")
 	var run: Dictionary=play.state.active
 	if not ck(run.get("kind","")=="orim" and int(run.get("orim",{}).get("character",0))==32 and int(run.get("stage_id",0))==FIRST_STAGE,"the run started: "+shown()):return
 	ck(w.gold==start[0]-200000 and w.ain_service.blessing==start[1]-10 and int(w.inventory["다이아"])==start[2]-20,"the fee and both buffs are paid once: "+str(purse()))
