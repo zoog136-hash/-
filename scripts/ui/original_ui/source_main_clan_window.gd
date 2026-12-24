@@ -8,7 +8,7 @@ extends RefCounted
 ## Every rule, quote, debit, grant and save stays in scripts/clan523.
 ## Left inert or hidden (online only or no rule, docs/clan523_missing_rules.md):
 ## 추천 혈맹 / 랭킹 / 경매 / 대여 / 퀘스트 / 병기 / 컬렉션 / 분배 tabs,
-## 소개글 · 가입 설정 · 암호, 랭킹 · 아지트 · 공지 · 출석,
+## 소개글 · 가입 설정 · 암호, 랭킹 · 아지트 · 공지, 출석 인원,
 ## 기억 / 채팅 / 알림 / 관계 요청 / 가입 설정 / 해산 / 보스 알림 / 연합 / 개인 퀘스트,
 ## the donation ranking, event notices and remaining-time texts.
 const NamedTree=preload("res://scripts/ui/original_ui/source_main_named_tree.gd")
@@ -29,7 +29,7 @@ const LAYOUT_POSITION=Vector2(600.0,-337.5)
 const OTHER: Array[String]=["Clan_Tab_Auction","Clan_Tab_Foundation_Message","Clan_Tab_List","Clan_Tab_Request_List","Clan_Tab_Join_Request","Clan_Tab_Join_Rank","Clan_Tab_Join_Member","Clan_Tab_Join_Weapon","Clan_Tab_Distribution","Clan_Tab_Rental","Clan_Tab_Rental_Withdraw","Clan_Tab_Quest","Clan_Tab_Collection",
 	"Clan_Popup_Symbol","Clan_Popup_Join_Appoint","Clan_Popup_Join","Clan_Popup_Join_Reward","Clan_Popup_Chat","Clan_Popup_Join_Report","Clan_Popup_Rank_Score","Clan_Popup_Memory","Clan_Popup_Relation_Request","Clan_Popup_Relation_Share","Nd_SiegePoint"]
 const TAB_PANELS: Array[String]=["Panel_List","Panel_Request","Panel_Request_Join","Panel_Foundation","Panel_Distribution","Panel_ClanInfo","Panel_Party","Panel_Rank","Panel_Auction","Panel_Rental","Panel_Quest","Panel_Weapon","Panel_Collection"]
-const INFO_OFFLINE: Array[String]=["Nd_Relation","Nd_Attendance","Nd_Info/Nd_Notice","Nd_Overview","Nd_Info/Btn_Quest","Nd_Info/Nd_Info/Btn_Set","Btn_Clan_Memory","Btn_Clan_Chat","Btn_Clan_Notice","Btn_Clan_Relation_Request","Btn_Clan_Out","Btn_Clan_BossAlarm","Clan_Popup_Join_Attendance","Clan_Popup_Input_Notice"]
+const INFO_OFFLINE: Array[String]=["Nd_Relation","Nd_Info/Nd_Notice","Nd_Overview","Nd_Info/Btn_Quest","Nd_Info/Nd_Info/Btn_Set","Btn_Clan_Memory","Btn_Clan_Chat","Btn_Clan_Notice","Btn_Clan_Relation_Request","Btn_Clan_Out","Btn_Clan_BossAlarm","Clan_Popup_Join_Attendance","Clan_Popup_Input_Notice"]
 ## Clan_List_Join_Donate_* reward lines by the reward they show.
 const REWARD_NODES: Dictionary={"ClanExperience":"Nd_Exp","Einasad":"Nd_BlessPoint","명예 코인":"Nd_Coin","기사단의 증표":"Nd_PledgeCoin","기사단의 기부 증서":"Nd_PledgeScroll"}
 ## Clan_Slot_Join_Donate_Point clips "Off" (0-3) and "Complete" (135-138).
@@ -255,6 +255,11 @@ func _info_spec(world: Node, data: Dictionary, snap: Dictionary) -> Dictionary:
 	var service: Object=world.get("ai_users")
 	var count: int=service.society().member_count() if service!=null else 1
 	spec[info+"Text_Member_1"]={"role":"source_text","text":str(count)}
+	# 출석 현황: today's own attendance (renewal_hud attends on opening). The
+	# numbers of attending members need a rule for AI members and stay hidden.
+	spec[p+"Nd_Attendance"]={"visible":true}
+	spec[p+"Nd_Attendance/Label_Today"]={"role":"source_text","text":"출석 완료" if world.clan523.attended_today() else "미출석"}
+	for name: String in ["Label_Yesterday","Label_Slash","Sp_Event"]:spec[p+"Nd_Attendance/"+name]={"visible":false}
 	spec[p+"Btn_Clan_Set"]={"visible":true,"activate":_manage.bind("all")}
 	spec[p+"Btn_Clan_Alliance"]={"visible":true,"activate":_manage.bind("diplomacy")}
 	for name: String in ["Text_Rank_0","Text_Rank_1","Text_Agit_0","Text_Agit_1","Text_Agit_1_0","Text_Raid_0","Text_Raid_1","Text_Raid_Time","Text_Raid_Title","Text_Raid_Distribution"]:spec[info+name]={"visible":false}

@@ -2802,7 +2802,17 @@ func open_clan_manage523(section: String = "all") -> void:
 	scroll.add_child(view)
 	view.configure(self, scroll, section)
 
+## 혈맹 출석: the original attends when a member opens the clan (the window has
+## no button for it, only the notice "혈맹 출석을 완료했습니다."); once a game day.
+func _attend_clan523() -> void:
+	var runtime: Variant = get_parent().get("clan523") if get_parent() != null else null
+	if not runtime is Object or not runtime.has_method("attend") or not runtime.attendance_quote().get("ok",false): return
+	var result: Dictionary = runtime.attend(get_parent())
+	show_message(str(result.get("reason","")))
+	if result.get("ok",false): append_log(str(result.reason))
+
 func open_clan523() -> void:
+	_attend_clan523()
 	_open_window("clan523","혈맹","혈맹 정보 · 기부 · 혈맹 관리")
 	if is_instance_valid(original_main_ui_controller) and original_main_ui_controller.has_method("try_open_clan_window"):
 		var native: Dictionary = original_main_ui_controller.try_open_clan_window(get_parent())

@@ -190,6 +190,44 @@ static func _open_destination(class_id: int) -> bool:
 	var land: String = str(_first("Land",int(route.land_id)).get("Name",""))
 	return not land.is_empty() and not CLOSED_DESTINATION_TAGS.any(func(tag: String) -> bool: return land.contains(tag))
 
+## The 특수 던전 an NPC's own teleport enters, {} for every other NPC:
+## {id, land_id, name, cost, min_level}. Its LandTeleport has several arrival
+## boxes on one Land (the original uses one of them), so it is no own
+## destination above; the SpecialDungeon row with the same LandTeleportID is
+## the dungeon window's entry with the Land's time limit.
+static var _special: Dictionary = {}
+static var _special_generation: int = -1
+static func special_dungeon(npc: Dictionary) -> Dictionary:
+	if not "teleport" in npc.get("source523_actions",[]): return {}
+	if _special_generation != DEF.cache_generation():
+		_special.clear()
+		_special_generation = DEF.cache_generation()
+	var class_id: int = int(npc.get("source523_earth_object_class_id",-1))
+	if not _special.has(class_id): _special[class_id] = _special_dungeon(class_id)
+	return _special[class_id]
+
+static func _special_dungeon(class_id: int) -> Dictionary:
+	var types: Array = DEF.related("EarthObjectDialogActions","EarthObjectClassID",class_id).map(func(row: Dictionary) -> int: return int(row.EarthActionTypeID))
+	if not REQUEST_TELEPORT_ACTION in types or TELEPORT_LIST_ACTION in types: return {}
+	var targets: Array = DEF.related("EarthObjectUnit","EarthObjectClassID",class_id).filter(func(row: Dictionary) -> bool: return row.UnitID == 32)
+	if targets.size() != 1: return {}
+	var teleport_id: int = int(targets[0].Value)
+	var boxes: Array = DEF.related("LandTeleportTerritories","LandTeleportID",teleport_id)
+	if boxes.size() < 2: return {}
+	var entries: Array = DEF.related("SpecialDungeon","LandTeleportID",teleport_id).filter(func(row: Dictionary) -> bool: return int(row.ServerLimitSetID) == 0 or local_server_set(int(row.ServerLimitSetID)))
+	if entries.size() != 1: return {}
+	var land_id: int = -1
+	for box: Dictionary in boxes:
+		var here: int = int(_first("Territories",int(box.TerritoryID)).get("LandID",-1))
+		if here < 0 or (land_id >= 0 and here != land_id): return {}
+		land_id = here
+	var route: Dictionary = LAND_TRAVEL.teleport(DEF,teleport_id)
+	return {"id":int(entries[0].ID),"land_id":land_id,"name":MAP_TELEPORT._strip_tags(str(_first("Land",land_id).get("Name",""))),"cost":int(route.cost),"min_level":int(route.min_level)}
+
+static func special_review(special: Dictionary) -> Dictionary:
+	return {"title":"텔레포트","action":"이동하기",
+		"body":"%s\n텔레포트 비용: %s\n이동하시겠습니까?" % [str(special.name),"무료" if int(special.cost)<=0 else _number(int(special.cost))+" 아데나"]}
+
 ## What the player is asked before a teleport NPC takes them: where to (the
 ## arrival's original Korean name) and for how much.
 static func travel_review(route: Dictionary, from_land: int=-1) -> Dictionary:

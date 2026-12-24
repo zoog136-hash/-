@@ -6,10 +6,9 @@ extends "res://scripts/ui/original_ui/source_main_window_kit.gd"
 ##   kill of / death to an AI user, newest first (time in Korea time, 처치 or
 ##   사망, the AI user's name and clan). 전체 / 처치 / 사망 filter the list.
 ## - 복수 요청 tab (PVPBook_Tab_Revenge): one PVPBook_List_Revenge per AI user
-##   the player holds a grudge against (killed the player; the existing
-##   grudge time), with the death time. Btn_Revenge names the original
-##   PVPBook Revenge / RevengeTeleport cost (젬 10); the revenge teleport has
-##   no TWILIGHT feature yet, so it moves nothing.
+##   that killed the player within the last 12 hours, with the death time.
+##   Btn_Revenge asks, then world.ai_users.revenge takes the original price
+##   (10 / 20 / 30 diamonds, 3 times) and brings the two together.
 ## Left out (online only or no original rule here): PVP 랭킹 (server
 ## ranking; PVPRank only names rank buffs), PVP 메시지 설정, 조롱, the
 ## opponent / message popups, the 도움 (assist) filter, class and clan
@@ -159,7 +158,19 @@ func _filter(next: String) -> Dictionary:
 
 func _revenge_tap(entry: Dictionary) -> Dictionary:
 	if _dragged():return {"ok":true,"ignored_after_drag":true}
-	# The revenge teleport has no feature here: release builds give the
-	# original generic notice, developer builds name the open point.
-	_message("%s 복수 · 원본 비용 젬 10 · 복수 순간이동 미해석" % str(entry.name) if preload("res://scripts/boot/build_flags.gd").developer_ui() else "지금은 이용할 수 없습니다.")
-	return {"ok":true,"moved":false}
+	var owner: Object=world()
+	var service: Object=owner.get("ai_users") if owner!=null else null
+	var id: String=str(entry.get("id",""))
+	var refusal: String=service.revenge_refusal(id) if service!=null else "지금은 이용할 수 없습니다."
+	if not refusal.is_empty():
+		_message(refusal)
+		return {"ok":true,"moved":false,"reason":refusal}
+	owner.hud.confirm_source_action("복수","Lv.%d %s\n비용: 다이아 %d · 잔여 복수 횟수 : %d/%d\n복수하시겠습니까?" % [int(entry.level),str(entry.name),int(entry.cost),int(entry.left),STATE.REVENGE_LIMIT],"복수",func(_count: int) -> void: _revenge_confirmed(id))
+	return {"ok":true,"moved":false,"asked":true}
+
+func _revenge_confirmed(id: String) -> void:
+	var owner: Object=world()
+	if owner==null:return
+	var result: Dictionary=owner.ai_users.revenge(id)
+	_message(str(result.reason))
+	if result.get("ok",false):_close_requested()

@@ -7,6 +7,9 @@
   "original_proc_warrior_main_test": {
    "reason": "투사 발동 패시브의 확률·위력·효과를 원본 행과 실제 Main에서 확인"
   },
+  "rules523_world_main_test": {
+   "reason": "부활·귀환 마을, 특수 던전 텔레포트 NPC, 기억 장소 100개, 출석 반복·혈맹 출석, 끝난 패스, 축복 99,999 상한, 합성 시도 보상, 복수, 보스 카드, 160레벨 상한을 원본 행과 실제 Main에서 확인"
+  },
   "pvp_card_collection_main_test": {
    "reason": "카드 컬렉션의 PvP 리덕션 무시·PvP 피해 감소 보상이 완성·적용되는지 원본 팩의 실제 Main에서 확인"
   },
