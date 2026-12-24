@@ -60,6 +60,7 @@ func configure(owner_service: Object, world_ref: Node, entry: Dictionary, stats:
 	life_id += 1
 	dead = false
 	retreating = false
+	siege_clan = ""
 	foe = null; foe_kind = ""
 	corpse_clock = 0.0
 	max_hp = int(stats.get("max_hp",100))
@@ -156,10 +157,12 @@ func _on_screen() -> bool:
 ## above it (UIOverhead ClanName, Order 11, above Name 8). Only changed text
 ## and the name state's colour are written here.
 var clan_card: Label = null
+## The side this user fights for in the 켄트 성 공성전 ("" = own clan).
+var siege_clan: String = ""
 func refresh_name() -> void:
 	if not is_instance_valid(name_label) or service == null: return
 	# Joining or leaving the player's clan changes the roster entry.
-	clan_id = str(service.state.member(user_id).get("clan", clan_id))
+	clan_id = str(service.state.member(user_id).get("clan", clan_id)) if siege_clan.is_empty() else siege_clan
 	var clan: Dictionary = service.clan_display(clan_id) if service.has_method("clan_display") else STATE.clan_record(clan_id)
 	var clan_name: String = str(clan.get("name",""))
 	var text: String = "%s Lv.%d" % [monster_name, monster_level]
@@ -379,7 +382,7 @@ func _act(delta: float) -> void:
 			var style: String = "slash" if attack_type == "melee" else ("magic" if attack_type == "magic" else "bow")
 			motion.begin_attack(minf(0.6, attack_interval * 0.7), target_position - global_position, style)
 		return
-	_move_toward(target_position, delta)
+	_move_toward(service.war.way(self, target_position), delta)
 
 func _wander(delta: float) -> void:
 	wander_clock -= delta
@@ -390,7 +393,7 @@ func _wander(delta: float) -> void:
 	if wander_goal == Vector2.INF:
 		velocity = Vector2.ZERO
 		return
-	_move_toward(wander_goal, delta, 0.6)
+	_move_toward(service.war.way(self, wander_goal), delta, 0.6)
 
 func _on_strike(id: int) -> void:
 	if dead or id != motion.sequence or service == null: return
