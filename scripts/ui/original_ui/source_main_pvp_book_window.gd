@@ -23,6 +23,11 @@ const RANK_ROW="UI/PVPBook/PVPBook_List_Ranking.csb"
 const A="PVPBook_All_Layout/"
 const POPUP="PVPBook_Popup_Ranking_Layout/RankingInfo/"
 const DETAIL=POPUP+"Nd_Rank/Nd_DetailInfo/"
+const OTHER_POPUPS=["Black_BG_0","PVPBook_Popup_OpponentInfo_Layout","PVPBook_Popup_MessageBox_Layout","PVPBook_Popup_MessageOption_Layout"]
+const ROWS_OF={"record":RECORD_ROW,"revenge":REVENGE_ROW,"rank":RANK_ROW}
+const LISTS={"record":A+"PVPBook_Tab_Record/Nd_PVPRecord/Nd_ListView/ListView",
+	"revenge":A+"PVPBook_Tab_Revenge/Nd_RevengeList/Nd_ListView/ListView",
+	"rank":A+"Nd_PVPRanking/Nd_ListView/ListView"}
 const HELP=preload("res://scripts/ui/original_ui/source_main_pvp_help_window.gd")
 const BLEND=preload("res://scripts/ui/original_ui/source_blend.gd")
 const MATERIAL=preload("res://scripts/ui/original_ui/source_material.gd")
@@ -41,6 +46,11 @@ var _revenge: Array=[]
 var _detail: String=""
 var _timer: Timer
 var _shown: Array=[]
+## The spec the mounted window shows, and the list rows' keys per part.
+var _bound: Dictionary={}
+var _list_keys: Dictionary={}
+## The mounted detail popup: {scene, out, spec}; hidden while none is open.
+var _popup: Dictionary={}
 var _help: RefCounted
 
 func required_members() -> Array[String]:
@@ -81,6 +91,9 @@ func close() -> void:
 	var was_open: bool=is_open()
 	if _help!=null:_help.close()
 	super.close()
+	_popup={}
+	_list_keys={}
+	_bound={}
 	if was_open:last_release=_cache.release(_pack)
 
 func shown_records() -> Array:
@@ -90,7 +103,7 @@ func shown_records() -> Array:
 
 func _spec() -> Dictionary:
 	var spec: Dictionary={}
-	for name: String in ["Black_BG_0","PVPBook_Popup_OpponentInfo_Layout","PVPBook_Popup_MessageBox_Layout","PVPBook_Popup_MessageOption_Layout"]:spec[name]={"exclude":true}
+	for name: String in OTHER_POPUPS:spec[name]={"exclude":true}
 	spec[A+"Nd_FullScreenBG/Img_bg1"]={"role":"consume"}
 	spec[A+"Nd_TopMenu/Btn_Close"]={"activate":Callable(self,"_close_requested")}
 	var record: bool=tab=="record"
@@ -113,6 +126,7 @@ func _spec() -> Dictionary:
 		var v: String=A+"PVPBook_Tab_Revenge/Nd_RevengeList/"
 		spec[v+"Nd_Notice"]={"visible":_revenge.is_empty()}
 		spec[v+"Btn_Sort"]={"exclude":true}
+	_bound=spec
 	return spec
 
 ## --- Fill -----------------------------------------------------------------------
@@ -128,49 +142,96 @@ static func _time(at: int) -> String:
 	return "%02d-%02d-%02d   %02d:%02d" % [int(date.year)%100,date.month,date.day,date.hour,date.minute]
 
 func _fill(root: Node2D, out: Dictionary) -> Dictionary:
+	_list_keys={}
+	_popup={}
 	var ranking: Dictionary=_fill_ranking(root,out)
 	if not ranking.get("ok",false):return ranking
 	var filled: Dictionary=_fill_tab(root,out)
+	if filled.get("ok",false) and not _detail.is_empty():
+		var popup: Dictionary=_show_popup(root)
+		if not popup.get("ok",false):return popup
 	if filled.get("ok",false):filled["ranking"]=ranking
 	return filled
 
 func _fill_tab(root: Node2D, out: Dictionary) -> Dictionary:
-	if tab=="record":
-		var rows: Array=shown_records()
-		if rows.is_empty():return {"ok":true,"tab":tab,"rows":0}
-		var listed: Dictionary=_virtual_list(root,out,A+"PVPBook_Tab_Record/Nd_PVPRecord/Nd_ListView/ListView",rows,_row_geometry(RECORD_ROW).size,_build_record)
-		if not listed.get("ok",false):return listed
-		return {"ok":true,"tab":tab,"filter":filter,"rows":rows.size(),"mounted":int(listed.get("mounted",0))}
-	if _revenge.is_empty():return {"ok":true,"tab":tab,"rows":0}
-	var listed: Dictionary=_virtual_list(root,out,A+"PVPBook_Tab_Revenge/Nd_RevengeList/Nd_ListView/ListView",_revenge,_row_geometry(REVENGE_ROW).size,_build_revenge)
+	var rows: Array=shown_records() if tab=="record" else _revenge
+	var listed: Dictionary=_fill_rows(root,out,tab,rows)
 	if not listed.get("ok",false):return listed
-	return {"ok":true,"tab":tab,"rows":_revenge.size(),"mounted":int(listed.get("mounted",0))}
+	var filled: Dictionary={"ok":true,"tab":tab,"rows":rows.size(),"mounted":listed.mounted}
+	if tab=="record":filled["filter"]=filter
+	return filled
 
-func _build_record(entry: Dictionary, key: String) -> Dictionary:
+## The rows of one part (record / revenge / rank) in its original ListView.
+## A list that is already mounted keeps its row scenes: each takes the texts,
+## pictures and target of the entry that is now in its place.
+func _fill_rows(root: Node2D, out: Dictionary, part: String, rows: Array) -> Dictionary:
+	var key: String=str(_list_keys.get(part,""))
+	if key.is_empty():
+		if rows.is_empty():return {"ok":true,"mounted":0}
+		var listed: Dictionary=_virtual_list(root,out,LISTS[part],rows,_row_geometry(ROWS_OF[part]).size,_build_row.bind(part))
+		if not listed.get("ok",false):return listed
+		for name: String in _scrolls:
+			if name.ends_with("/"+LISTS[part]):_list_keys[part]=name
+		return {"ok":true,"mounted":int(listed.get("mounted",0))}
+	var view: Dictionary=_scrolls[key]
+	for i: int in view.mounted:
+		if i<rows.size() and not _write_row(view.mounted[i],part,rows[i]):return _fail("source_pvp_book_row_not_written")
+	view.rows=rows
+	view.count=rows.size()
+	view.min=minf(0.0,view.size.y-view.count*view.pitch+(view.pitch-view.extent.y))
+	view.prune=true
+	var at: float=clampf(view.value,view.min,0.0)
+	var mounted: Dictionary=_mount_list_rows(key,view,at)
+	if not mounted.get("ok",false):return mounted
+	_scroll_to(key,at)
+	return {"ok":true,"mounted":view.mounted.size()}
+
+func _build_row(entry: Variant, key: String, part: String) -> Dictionary:
+	# The row's button reads its present entry from `target`.
+	var target: Dictionary={"entry":entry}
+	var cell: Dictionary={"target":target,"out":{},"spec":_row_spec(part,entry,target)}
+	var built: Dictionary=_scene_of(ROWS_OF[part],cell.spec,cell.out,key)
+	if not built.get("ok",false):return built
+	built["origin"]=_row_geometry(ROWS_OF[part]).origin
+	built.scene.set_meta("pvp_book_row",cell)
+	if part=="rank":_class_picture(built.scene,cell.out,"Panel/Icon_Class",_who(entry)["class"],true)
+	return built
+
+func _write_row(scene: Node2D, part: String, entry: Variant) -> bool:
+	var cell: Dictionary=scene.get_meta("pvp_book_row")
+	var spec: Dictionary=_row_spec(part,entry,cell.target)
+	if not _apply_changed_bindings(scene,cell.out,cell.spec,spec):return false
+	if part=="rank" and entry!=cell.target.entry:_class_picture(scene,cell.out,"Panel/Icon_Class",_who(entry)["class"],true)
+	cell.target.entry=entry
+	cell.spec=spec
+	return true
+
+func _row_spec(part: String, entry: Variant, target: Dictionary) -> Dictionary:
+	if part=="record":return _record_spec(entry)
+	return _revenge_spec(entry,target) if part=="revenge" else _rank_row_spec(entry,target)
+
+func _row_tap(part: String, target: Dictionary) -> Dictionary:
+	return _revenge_tap(target.entry) if part=="revenge" else _rank_tap(target.entry)
+
+func _record_spec(entry: Dictionary) -> Dictionary:
 	var kill: bool=str(entry.kind)=="kill"
 	var help: bool=str(entry.kind)=="help"
-	var spec: Dictionary={"Panel/Nd_Wanted":{"visible":false},"Panel/Label_Time":{"role":"source_text","text":_time(int(entry.at))},
+	return {"Panel/Nd_Wanted":{"visible":false},"Panel/Label_Time":{"role":"source_text","text":_time(int(entry.at))},
 		"Panel/Nd_ResultMessage/Icon_Kill":{"visible":kill},"Panel/Nd_ResultMessage/Label_Kill":{"visible":kill},
 		"Panel/Nd_ResultMessage/Icon_Help":{"visible":help},"Panel/Nd_ResultMessage/Label_Help":{"visible":help},
 		"Panel/Nd_ResultMessage/Icon_Death":{"visible":not kill and not help},"Panel/Nd_ResultMessage/Label_Death":{"visible":not kill and not help},
 		"Panel/Nd_Opponent/Icon_Class":{"visible":false},"Panel/Nd_Opponent/Label_Name":{"role":"source_text","text":"Lv.%d %s" % [int(entry.level),str(entry.name)]},
 		"Panel/Nd_Guild/Icon_Clan":{"visible":false},"Panel/Nd_Guild/Label_Name":{"role":"source_text","text":_clan_name(str(entry.clan))},
 		"Panel/Nd_Enemy":{"visible":false}}
-	var built: Dictionary=_scene_of(RECORD_ROW,spec,{},key)
-	if built.get("ok",false):built["origin"]=_row_geometry(RECORD_ROW).origin
-	return built
 
-func _build_revenge(entry: Dictionary, key: String) -> Dictionary:
+func _revenge_spec(entry: Dictionary, target: Dictionary) -> Dictionary:
 	var owner: Object=world()
 	var name: String=str(owner.get("character_display_name")) if owner!=null and owner.get("character_display_name")!=null else ""
-	var spec: Dictionary={"Panel/Label_Time":{"role":"source_text","text":_time(int(entry.at))},
+	return {"Panel/Label_Time":{"role":"source_text","text":_time(int(entry.at))},
 		"Panel/Nd_Name/Label_Name":{"role":"source_text","text":name if not name.is_empty() else "-"},
 		"Panel/Nd_Opponent/Icon_Class":{"visible":false},"Panel/Nd_Opponent/Label_Name":{"role":"source_text","text":"Lv.%d %s" % [int(entry.level),str(entry.name)]},
 		"Panel/Nd_Guild/Icon_Clan":{"visible":false},"Panel/Nd_Guild/Label_Name":{"role":"source_text","text":_clan_name(str(entry.clan))},
-		"Panel/Btn_Revenge":{"activate":Callable(self,"_revenge_tap").bind(entry)}}
-	var built: Dictionary=_scene_of(REVENGE_ROW,spec,{},key)
-	if built.get("ok",false):built["origin"]=_row_geometry(REVENGE_ROW).origin
-	return built
+		"Panel/Btn_Revenge":{"activate":Callable(self,"_row_tap").bind("revenge",target)}}
 
 ## --- PVP 랭킹 --------------------------------------------------------------------
 
@@ -191,8 +252,7 @@ func _times() -> Array[String]:
 ## original dash) without a rank.
 static func _rank_spec(spec: Dictionary, path: String, label: String, rank: int) -> void:
 	for n: int in range(4):spec[path+"Image_%d" % n]={"visible":n==rank}
-	spec[path+label]={"visible":rank>3}
-	if rank>3:spec[path+label].merge({"role":"source_text","text":str(rank)})
+	spec[path+label]={"visible":rank>3,"role":"source_text","text":str(rank)}
 
 func _who(id: String) -> Dictionary:
 	if id!=STATE.PLAYER:
@@ -221,12 +281,13 @@ func _ranking_spec(spec: Dictionary) -> void:
 	spec[own+"Label_PVPCount"]={"role":"source_text","text":str(ranking.score(STATE.PLAYER))}
 	spec[own+"Button"]={"activate":Callable(self,"_rank_tap").bind(STATE.PLAYER)}
 	spec[own+"Fx_Select_RankingList"]={"visible":false}
-	if _detail.is_empty():
-		spec["Black_BG"]={"exclude":true}
-		spec["PVPBook_Popup_Ranking_Layout"]={"exclude":true}
-	else:_popup_spec(spec)
+	spec["Black_BG"]={"exclude":true}
+	spec["PVPBook_Popup_Ranking_Layout"]={"exclude":true}
 
-func _popup_spec(spec: Dictionary) -> void:
+## The detail popup alone: the same scene without the window behind it.
+func _popup_spec() -> Dictionary:
+	var spec: Dictionary={}
+	for name: String in OTHER_POPUPS+["PVPBook_All_Layout"]:spec[name]={"exclude":true}
 	var ranking: RefCounted=_ranking()
 	var own: bool=_detail==STATE.PLAYER
 	var who: Dictionary=_who(_detail)
@@ -248,31 +309,44 @@ func _popup_spec(spec: Dictionary) -> void:
 	spec[POPUP+"Nd_Benefit/Icon_Buff"]={"visible":not active.is_empty()}
 	spec[POPUP+"Nd_Benefit/Label_Buff"]={"role":"source_text","text":"\n".join(ranking.shown_lines(active)) if not active.is_empty() else "적용 중인 랭커 버프가 없습니다."}
 	spec[POPUP+"Btn_Close"]={"activate":Callable(self,"_rank_tap").bind("")}
+	return spec
+
+## Puts the detail of `_detail` over the window. Its scene is built once per
+## mounted window and written again for the next row.
+func _show_popup(root: Node2D) -> Dictionary:
+	var spec: Dictionary=_popup_spec()
+	if _popup.is_empty():
+		var out: Dictionary={}
+		var built: Dictionary=_scene_of(ROOT,spec,out)
+		if not built.get("ok",false):return built
+		root.add_child(built.scene)
+		_popup={"scene":built.scene,"out":out,"id":""}
+	elif not _apply_changed_bindings(_popup.scene,_popup.out,_popup.spec,spec):return _fail("source_pvp_book_popup_not_written")
+	_popup.spec=spec
+	if _popup.id!=_detail:_class_picture(_popup.scene,_popup.out,DETAIL+"Icon_Class",_who(_detail)["class"],false)
+	_popup.id=_detail
+	_popup.scene.show()
+	return {"ok":true}
+
+func _ranked_ids() -> Array:
+	return _ranking().order.map(func(entry: Array) -> String: return entry[0])
 
 func _fill_ranking(root: Node2D, out: Dictionary) -> Dictionary:
-	var ids: Array=_ranking().order.map(func(entry: Array) -> String: return entry[0])
+	var ids: Array=_ranked_ids()
 	_class_picture(root,out,A+"PVPBook_List_Ranking/Panel/Icon_Class",_who(STATE.PLAYER)["class"],false)
-	if not _detail.is_empty():_class_picture(root,out,DETAIL+"Icon_Class",_who(_detail)["class"],false)
 	_timer=Timer.new()
 	_timer.autostart=true
 	_timer.timeout.connect(_tick)
 	root.add_child(_timer)
-	if ids.is_empty():return {"ok":true,"rows":0}
-	var listed: Dictionary=_virtual_list(root,out,A+"Nd_PVPRanking/Nd_ListView/ListView",ids,_row_geometry(RANK_ROW).size,_build_rank)
-	return {"ok":true,"rows":ids.size(),"mounted":int(listed.get("mounted",0))} if listed.get("ok",false) else listed
+	var listed: Dictionary=_fill_rows(root,out,"rank",ids)
+	return {"ok":true,"rows":ids.size(),"mounted":listed.mounted} if listed.get("ok",false) else listed
 
-func _build_rank(id: String, key: String) -> Dictionary:
-	var who: Dictionary=_who(id)
-	var spec: Dictionary={"Panel/Label_Name":{"role":"source_text","text":who.name},
+func _rank_row_spec(id: String, target: Dictionary) -> Dictionary:
+	var spec: Dictionary={"Panel/Label_Name":{"role":"source_text","text":_who(id).name},
 		"Panel/Label_PVPCount":{"role":"source_text","text":str(_ranking().score(id))},
-		"Panel/Button":{"activate":Callable(self,"_rank_tap").bind(id)},"Panel/Fx_Select_RankingList":{"visible":false}}
+		"Panel/Button":{"activate":Callable(self,"_row_tap").bind("rank",target)},"Panel/Fx_Select_RankingList":{"visible":false}}
 	_rank_spec(spec,"Panel/","BitmapFontLabel",_ranking().rank(id))
-	var row_out: Dictionary={}
-	var built: Dictionary=_scene_of(RANK_ROW,spec,row_out,key)
-	if built.get("ok",false):
-		built["origin"]=_row_geometry(RANK_ROW).origin
-		_class_picture(built.scene,row_out,"Panel/Icon_Class",who["class"],true)
-	return built
+	return spec
 
 ## Atlas_Icon Icn_<class>_Off(_Gray).png on the authored class sprite (every
 ## class frame has the authored knight frame's size); hidden without one.
@@ -291,8 +365,8 @@ func _class_picture(root: Node2D, out: Dictionary, path: String, stem: String, g
 	MATERIAL.bind_display(sprite,node.get_meta("source_display_color",Color.WHITE))
 	return true
 
-## What the mounted panel shows; a change mounts it again. Other users' scores
-## wait for the refresh, so the off-field fights never mount the window.
+## What the mounted panel shows; a change is written into it (_refresh_shown).
+## Other users' scores wait for the refresh, so off-field fights change nothing.
 func _ranking_mark() -> Array:
 	var ranking: RefCounted=_ranking()
 	return [ranking.week,ranking.sorts,ranking.score(STATE.PLAYER)]
@@ -301,18 +375,34 @@ func _tick() -> void:
 	if not is_open() or _state()==null or not _dragging.is_empty():return
 	_state().refresh_ranking()
 	if _ranking_mark()!=_shown:
-		_read()
-		_stage()
+		if not _refresh_shown():_stage()
 		return
 	var times: Array[String]=_times()
 	for pair: Array in [["Label_Time",times[0]],["Nd_PVPRanking/Nd_TitleBar/Label_Update",times[1]]]:
 		var located: Dictionary=_locate(_scene,_out,A+pair[0])
 		if located.get("ok",false):located.player.set_bound_text(located.offset,pair[1])
 
+## Writes the new ranks, the own row, the shown tab's rows and an open detail
+## into the mounted window. False when a part could not be written.
+func _refresh_shown() -> bool:
+	if not _read().get("ok",false):return false
+	var before: Dictionary=_bound
+	if not _apply_changed_bindings(_scene,_out,before,_spec()):return false
+	var ids: Array=_ranked_ids()
+	var ranks: Dictionary=_fill_rows(_scene,_out,"rank",ids)
+	var filled: Dictionary=_fill_tab(_scene,_out)
+	if not ranks.get("ok",false) or not filled.get("ok",false):return false
+	filled["ranking"]={"ok":true,"rows":ids.size(),"mounted":ranks.mounted}
+	last_result["filled"]=filled
+	return _detail.is_empty() or _show_popup(_scene).get("ok",false)
+
 func _rank_tap(id: String) -> Dictionary:
 	if not id.is_empty() and _dragged():return {"ok":true,"ignored_after_drag":true}
 	_detail=id
-	return _stage()
+	if not is_open():return {"ok":true,"handled":false}
+	if not id.is_empty():return _show_popup(_scene)
+	if not _popup.is_empty():_popup.scene.hide()
+	return {"ok":true}
 
 func _open_rules() -> Dictionary:
 	if _help==null:

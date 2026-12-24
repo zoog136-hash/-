@@ -70,12 +70,17 @@ func _tap(window: Object, scene: Node2D, out: Dictionary, path: String) -> void:
 	var area: Control=node.get_meta("source_button")._input_area
 	await _tap_at(area.get_global_transform_with_canvas()*(area.size*0.5))
 
+## A node of the window, or of its detail popup's own scene.
+func _part(window: Object, path: String) -> Node2D:
+	if not path.begins_with(BOOK.POPUP):return _node(window,window._scene,window._out,path)
+	return _node(window,window._popup.scene,window._popup.out,path) if not window._popup.is_empty() else null
+
 func _text(window: Object, path: String) -> String:
-	var node: Node2D=_node(window,window._scene,window._out,path)
+	var node: Node2D=_part(window,path)
 	return "\n".join(node.get_meta("source_text").source_lines) if node!=null and node.has_meta("source_text") else ""
 
 func _shown(window: Object, path: String) -> bool:
-	var node: Node2D=_node(window,window._scene,window._out,path)
+	var node: Node2D=_part(window,path)
 	return node!=null and node.is_visible_in_tree()
 
 func _shot(name: String) -> void:
@@ -129,8 +134,10 @@ func _window(state: Object) -> void:
 	_fight(state,ids[8],"player")
 	check(window._scene!=null and state.ranking.score("player")==67,"scores follow the kills at once: "+str(state.ranking.scores))
 	state.now_override+=301
+	var staged: Node=window._scene
 	window._tick()
 	await frames()
+	check(window._scene==staged and int(window.last_result.filled.rows)==9,"the refresh and the new records are written into the mounted window: "+str(window.last_result.filled))
 	var ranked: Dictionary=window.last_result.filled.ranking
 	check(int(ranked.rows)==6 and state.ranking.rank("player")==1,"the due refresh lists the six scores: "+str(ranked))
 	check(_shown(window,a+"PVPBook_List_Ranking/Panel/Image_1") and not _shown(window,a+"PVPBook_List_Ranking/Panel/BitmapFontLabel"),"the own row has the first medal")
@@ -150,12 +157,40 @@ func _window(state: Object) -> void:
 	var popup: String=BOOK.POPUP
 	check(_shown(window,BOOK.DETAIL+"Nd_Count_User") and not _shown(window,BOOK.DETAIL+"Nd_Count_OneSelf") and _shown(window,BOOK.DETAIL+"Image_2"),"another user's popup: one score, the second medal")
 	check(_text(window,popup+"Nd_Benefit/Label_Buff")=="적용 중인 랭커 버프가 없습니다.","no buff in the first week")
+	check(window._scene==staged,"the popup is put over the mounted window")
+	await _tap_at(middle)
+	check(window._detail==state.ranking.order[1][0] and window.is_open(),"the popup keeps touches from the rows behind it")
 	await _shot("3_popup_user")
-	await _tap(window,window._scene,window._out,popup+"Btn_Close")
-	check(window._detail.is_empty(),"확인 closes the detail")
+	await _tap(window,window._popup.scene,window._popup.out,popup+"Btn_Close")
+	check(window._detail.is_empty() and not _shown(window,BOOK.DETAIL+"Nd_Count_User"),"확인 closes the detail")
+	# The second passes the first: its row stays and shows the other user.
+	var first: String=state.ranking.order[0][0]
+	var second: String=state.ranking.order[1][0]
+	var second_score: int=state.ranking.score(second)
+	state.ranking._set_score(second,state.ranking.score(first)+1)
+	var own_after: int=state.ranking.score("player")
+	state.now_override+=301
+	window._tick()
+	await frames()
+	check(window._scene==staged and view.mounted[1]==top and state.ranking.order[0][0]==second,"the order changes in the mounted rows")
+	for i: int in view.mounted:
+		var row_id: String=state.ranking.order[i][0]
+		var shown_row: Dictionary=view.mounted[i].get_meta("pvp_book_row")
+		var name_node: Node2D=_node(window,view.mounted[i],shown_row.out,"Panel/Label_Name")
+		var score_node: Node2D=_node(window,view.mounted[i],shown_row.out,"Panel/Label_PVPCount")
+		check("\n".join(name_node.get_meta("source_text").source_lines)==str(window._who(row_id).name) and "\n".join(score_node.get_meta("source_text").source_lines)==str(state.ranking.score(row_id)),"row %d shows its user" % (i+1))
+	check(_shown(window,a+"PVPBook_List_Ranking/Panel/Image_2") and not _shown(window,a+"PVPBook_List_Ranking/Panel/Image_1") and own_after==67,"the own row has the second medal")
+	await _tap_at(middle)
+	check(window._detail==first,"the touched row opens the user that is in it now: "+window._detail)
+	await _tap(window,window._popup.scene,window._popup.out,popup+"Btn_Close")
+	# Back to the scores of the fights.
+	state.ranking._set_score(second,second_score)
+	state.now_override+=301
+	window._tick()
+	await frames()
 	await _tap(window,window._scene,window._out,a+"PVPBook_List_Ranking/Panel/Button")
 	check(_shown(window,BOOK.DETAIL+"Nd_Count_OneSelf") and not _shown(window,BOOK.DETAIL+"Nd_Count_User") and _text(window,popup+"Nd_Score/Nd_ResultMessage/Label_KillCount")==str(int(state.state.player.pvp_kills)),"the own popup: 현재점수, 랭킹점수, 전적")
-	await _tap(window,window._scene,window._out,popup+"Btn_Close")
+	await _tap(window,window._popup.scene,window._popup.out,popup+"Btn_Close")
 	await _tap(window,window._scene,window._out,a+"PVPBook_Tab_Record/CheckBox_Menu/Btn_Help_Off")
 	check(window.filter=="help" and int(window.last_result.filled.rows)==0,"the 도움 filter")
 	# The four original filters, evenly spaced: no hole in the row.
@@ -221,7 +256,7 @@ func _buff(state: Object) -> void:
 	for victim: TwilightMonster in [target,monster]:
 		for kind: String in ["melee","ranged","magic"]:plain[[victim,kind]]=_chances(victim,kind)
 	state.now_override=WEDNESDAY+RANK_WEEK
-	world.ai_users.tick(1.0)
+	check(_stats_published(),"a new band publishes the stats")
 	for kind: String in ["melee","ranged","magic"]:
 		var before: Array=plain[[target,kind]]
 		var now: Array=_chances(target,kind)
@@ -264,12 +299,30 @@ func _buff(state: Object) -> void:
 		info.close()
 	hud.call("_close_workspace")
 	await _shot("10_hud")
+	# The same band again: only the effect's time is written, not every stat.
+	state.ranking._set_score("player",10)
+	state.now_override+=RANK_WEEK
+	check(not _stats_published() and state.ranking.held_rank("player")==1 and world._pvp_stat("pvp_damage_reduction")==reduction+5,"the same band in the next week keeps the stats")
+	check(world._combined_active_buffs().get("[PVP북] 랭커 버프 1",{}).get("remaining",0.0)==604800.0,"for one more week")
 	# A week without scores ends the buff, also on the live actor.
 	check(is_instance_valid(world.ai_users.actors.get(live)),"the ranked AI user is still on the field")
 	state.now_override+=RANK_WEEK
-	world.ai_users.tick(1.0)
+	check(_stats_published(),"the end of the band publishes the stats")
 	check(world.ai_users.actors[live].pvp_reduction==bases[live] and world._pvp_stat("pvp_damage_reduction")==reduction,"the next boundary takes the band away again")
+	state.ranking._set_score(live,10)
+	state.now_override+=RANK_WEEK
+	check(not _stats_published() and world.ai_users.actors[live].pvp_reduction==bases[live]+5,"a week that ranks only others leaves the player's stats")
 	world.ai_users.clear_actors()
+
+## Whether the weekly step rebuilt the character state of the HUD.
+func _stats_published() -> bool:
+	world.hud.character_state["pvp_ranking_test"]=true
+	var from: int=Time.get_ticks_usec()
+	world.ai_users.tick(1.0)
+	var published: bool=not world.hud.character_state.has("pvp_ranking_test")
+	print("PVP_RANK_WEEK_US ",Time.get_ticks_usec()-from," published=",published)
+	world.hud.character_state.erase("pvp_ranking_test")
+	return published
 
 ## [chance of a normal hit, criticals of 1000 seeded skill hits].
 func _chances(victim: TwilightMonster, kind: String) -> Array:
@@ -313,18 +366,45 @@ func _hundred() -> void:
 	check(int(window.last_result.filled.ranking.mounted)<=12,"only the visible rows are mounted: "+str(window.last_result.filled.ranking.mounted))
 	from=Time.get_ticks_usec()
 	window._stage()
+	var stage_us: int=Time.get_ticks_usec()-from
 	var staged: Node=window._scene
 	# The ranking users' clans are random; one clan never fights itself.
 	var other: Array=ids.filter(func(id: String) -> bool:return id!=ids[1] and not state.same_clan(id,ids[1]))
 	check(state.off_field_kill(ids[1],other[-1]),"an off-field fight while the window is open")
 	window._tick()
 	check(window._scene==staged,"off-field fights between two refreshes do not mount the window again")
-	print("PVP_RANKING_100 ",JSON.stringify({"sort_us":sorted,"stage_us":Time.get_ticks_usec()-from}))
+	print("PVP_RANKING_100 ",JSON.stringify({"sort_us":sorted,"stage_us":stage_us}))
+	# The due refresh of the 100 scores, the first detail and a later one.
+	state.now_override+=301
+	from=Time.get_ticks_usec()
+	window._tick()
+	var refresh_us: int=Time.get_ticks_usec()-from
+	check(window._scene==staged,"the refresh keeps the mounted window")
+	from=Time.get_ticks_usec()
+	window._rank_tap(state.ranking.order[2][0])
+	var first_us: int=Time.get_ticks_usec()-from
+	window._rank_tap("")
+	from=Time.get_ticks_usec()
+	window._rank_tap(state.ranking.order[3][0])
+	print("PVP_RANKING_100_PARTS ",JSON.stringify({"refresh_us":refresh_us,"first_popup_us":first_us,"next_popup_us":Time.get_ticks_usec()-from}))
+	check(window._scene==staged and _text(window,BOOK.DETAIL+"Label_Name")==str(window._who(state.ranking.order[3][0]).name),"the next detail is written into the same popup")
+	window._rank_tap("")
 	await _shot("11_hundred")
 	var key: String=window._scrolls.keys().filter(func(name: String) -> bool:return name.contains("Nd_PVPRanking"))[0]
 	window._scroll_to(key,window._scrolls[key].min)
 	await frames()
 	check(window._scrolls[key].mounted.has(99),"the list scrolls to rank 100")
+	# A shorter order while scrolled to the end, an empty one, and back.
+	var order: Array=state.ranking.order
+	for size: int in [40,3,0,100]:
+		state.ranking.order=order.slice(0,size)
+		check(window._refresh_shown(),"%d ranks are written" % size)
+		var view: Dictionary=window._scrolls[key]
+		var lines: Array=view.mounted.keys()
+		check(lines.all(func(i: int) -> bool:return i<size) and (size==0)==lines.is_empty() and view.value>=view.min and view.value<=0.0 and view.content.position.y==view.value,"%d ranks: rows %s at %.0f" % [size,str(lines),view.value])
+		check(_shown(window,a+"Nd_PVPRanking/Nd_Notice")==(size==0),"the notice with %d ranks" % size)
+	window._scroll_to(key,window._scrolls[key].min)
+	await frames()
 	await _shot("12_hundred_end")
 	var last: String=state.ranking.order[99][0]
 	var newest: String=state.ranking.order.filter(func(entry: Array) -> bool:return str(entry[0]).begins_with("r"))[0][0]

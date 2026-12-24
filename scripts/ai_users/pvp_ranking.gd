@@ -36,6 +36,9 @@ var away_deaths: Dictionary = {}
 ## Ranks frozen at the last weekly boundary: id -> rank.
 var held: Dictionary = {}
 var held_week: int = -1
+## The player's 랭커 버프 is another one (or none) since the last read of the
+## boundary (take_player_band_change).
+var _player_band_changed: bool = false
 ## Published order [[id, score at the refresh]] and its id -> rank.
 var order: Array = []
 var ranks: Dictionary = {}
@@ -186,6 +189,7 @@ func advance(at: int) -> bool:
 	var current: int = week_of(at)
 	if current == week: return false
 	var changed: bool = not scores.is_empty() or not held.is_empty()
+	var player_band: int = _player_band()
 	if current > week:
 		held = {}
 		if week >= 0 and current == week + 1 and not scores.is_empty():
@@ -199,9 +203,19 @@ func advance(at: int) -> bool:
 		_dirty = false
 	elif held_week != current: held = {} # the clock went back
 	week = current
+	if _player_band() != player_band: _player_band_changed = true
 	return changed
 
 # ---------------------------------------------------------------- buff
+
+## BuffClass of the player's band, 0 without one.
+func _player_band() -> int:
+	return int(band(held_rank(PLAYER)).get("buff_id", 0))
+
+func take_player_band_change() -> bool:
+	var changed: bool = _player_band_changed
+	_player_band_changed = false
+	return changed
 
 func held_rank(id: String) -> int:
 	return int(held.get(id, 0))

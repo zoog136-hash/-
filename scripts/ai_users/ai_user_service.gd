@@ -412,7 +412,11 @@ func _on_rank_week() -> void:
 			actors[id].pvp_weapon_critical = pvp_weapon_critical_for(entry)
 	var effect: Dictionary = state.ranking.player_effect(state.now())
 	if not effect.is_empty(): _note("pvp_rank", "%s 적용 · PVP 랭킹 %d위" % [str(effect.name), state.ranking.held_rank(PLAYER)])
-	if world.has_method("_update_hud"): world._update_hud()
+	# The stats follow the player's band only: the same band in the next week
+	# writes its new time into the effect row, no band writes nothing.
+	if state.ranking.take_player_band_change():
+		if world.has_method("_update_hud"): world._update_hud()
+	elif not effect.is_empty() and world.has_method("_publish_player_quickslot_hud"): world._publish_player_quickslot_hud()
 	if world.has_method("_request_deferred_save"): world._request_deferred_save()
 
 ## " · PVP점수 +10" for the player's part of a kill ("" without one).
