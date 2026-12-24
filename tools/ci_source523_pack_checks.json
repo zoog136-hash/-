@@ -259,6 +259,9 @@
   "joystick_stalled_center_tap_main_test": {
    "reason": "Also run with the original pack: a touch tap on the pad centre at 2000x897 rotates three selected targets when a 0/400/900 ms frame falls between press and release, and a real hold does not."
   },
+  "auto_far_ground_test": {
+   "reason": "AUTO's far search over original Aden ground: chunks are read on a worker, routes equal the field's own, nothing is left to the main thread."
+  },
   "small_obstacle_worker_test": {
    "timeout": 1800,
    "reason": "Runs the rule on a worker thread for every chunk of four original Lands in three load orders and compares each walk grid with the main-thread grid byte for byte (local pack run: about 4 min)."
@@ -427,9 +430,6 @@
   "npc_own_destination_main_test": {
    "args": ["--own-destination"],
    "reason": "Require real travel through RequestTeleport NPCs and walk-in stairs, with the original price and level."
-  },
-  "quest_gear_adena_only523_main_test": {
-   "reason": "착용했던 영웅 등급 퀘스트 장비가 상인 창 터치로 원본 아데나 가격에만 팔리고 다이아로는 팔리지 않는지, 일반 영웅 장비는 그대로 다이아로 매입되는지 원본 정의로 확인한다."
   },
   "npc_effect_budget523_test": {
    "reason": "몬스터 주문 이펙트의 텍스처 예산이 한 방향 페이지만 세는지 확인"
@@ -626,6 +626,9 @@
   "orim_return_home_main_test": {
    "reason": "오림을 숨겨진 결계의 숲과 월드 던전 대기실에서 시작해 끝낸 뒤 원래 자리로 돌아오는지 실제 Main에서 확인하므로 원본 지도와 던전 정의가 필요하다."
   },
+  "orim523_rules_main_test": {
+   "reason": "오림의 흔적을 실제 Main에서 터치로 입장해 시계, 몬스터 속도·피해, 회복 구슬, 상자, 세 가지 결과와 옛 진행 저장을 확인하므로 원본 지도·던전 정의·몸 그림이 필요하다."
+  },
   "orim523_bodies_test": {
    "reason": "오림의 흔적 등장 대상 전부가 원본 몸으로 그려지고 상자·구슬·보스 대체 몸이 구운 파일과 같은 요청을 하는지 원본 정의와 은행으로 확인한다."
   },
@@ -635,20 +638,23 @@
   "enchant_rank_options_main_test": {
    "reason": "무기·방어구 강화 단계 옵션이 원본 행 값만큼 한 번씩 실제 Main의 능력치·타격에 더해지는지 확인"
   },
+  "quest_gear_dispose523_main_test": {
+   "reason": "착용했던 퀘스트 보상 장비가 원본 가방 터치로 해제·재착용되고 삭제·판매되는지, 이미 착용한 세이브·강화·축복·장비 SET에서도 같은지, 회복·마법 감소가 두 번 들어가지 않는지 원본 정의로 확인한다."
+  },
+  "quest_gear_adena_only523_main_test": {
+   "reason": "착용했던 영웅 등급 퀘스트 장비가 상인 창 터치로 원본 아데나 가격에만 팔리고 다이아로는 팔리지 않는지, 일반 영웅 장비는 그대로 다이아로 매입되는지 원본 정의로 확인한다."
+  },
   "sellable_list523_main_test": {
    "reason": "창고 소지품 쪽에 착용한 개체에만 원본 착용 표시가 나오는지, 상인 목록이 실제로 팔리는 것만 보이고 판매·자동 판매와 같은 판단을 쓰는지, 팔 것이 없을 때 원본 글이 나오는지 원본 창 터치로 확인한다."
-  },
-  "bulk_quantity523_main_test": {
-   "reason": "창고 맡기기·찾기와 상인 매입이 99개 제한 없이 보유 수량까지(약탈한 금화 99,999,999개) 원본 키패드 터치 한 번·저장 한 번으로 끝나는지, 무게·아데나 한도 초과와 저장 실패가 수량을 그대로 두는지, 재접속 후 수량이 같은지 원본 정의로 확인한다."
   },
   "quest_gear_sale523_main_test": {
    "reason": "착용한 적 없는 퀘스트 보상 장비가 원본 매입 목록 가격으로만 팔리고 지급 장부에 남는지, 매입 목록에 없으면 판매 목록에서 빠지고 삭제만 되는지, 다시 수령할 수 없는지, 자동·스케줄 판매가 등록한 개체만 파는지, 지급 증명이 없는 옛 기록은 삭제만 되는지 원본 정의로 확인한다."
   },
-  "quest_gear_dispose523_main_test": {
-   "reason": "착용했던 퀘스트 보상 장비가 원본 가방 터치로 해제·재착용되고 삭제·판매되는지, 이미 착용한 세이브·강화·축복·장비 SET에서도 같은지, 회복·마법 감소가 두 번 들어가지 않는지 원본 정의로 확인한다."
-  },
   "warehouse_batch_one_save_main_test": {
    "reason": "모두 맡기기/찾기를 원본 창고 창에서 터치해 한 번의 저장으로 끝나는지, 재접속 후 수량·개체가 같은지 원본 정의로 확인한다."
+  },
+  "bulk_quantity523_main_test": {
+   "reason": "창고 맡기기·찾기와 상인 매입이 99개 제한 없이 보유 수량까지(약탈한 금화 99,999,999개) 원본 키패드 터치 한 번·저장 한 번으로 끝나는지, 무게·아데나 한도 초과와 저장 실패가 수량을 그대로 두는지, 재접속 후 수량이 같은지 원본 정의로 확인한다."
   },
   "pass_adena_draw_mission_main_test": {
    "reason": "a 변신 card draw bought with 아데나 counts for the season pass daily mission in the purchase's own save"

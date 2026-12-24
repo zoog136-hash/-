@@ -51,6 +51,7 @@ var catalog:
 	set(value):
 		if not is_same(_catalog,value):
 			_buy_rows.clear()
+			_buy_prices.clear()
 			_server_allowed.clear()
 		_catalog = value
 		_catalog_released = false

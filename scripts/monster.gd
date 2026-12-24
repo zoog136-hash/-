@@ -50,6 +50,30 @@ var life_id: int = 0
 var concealed523: bool = false
 var reveal_lock523: float = 0.0
 
+## 오림의 흔적 actors only (dungeon_play_service.spawn_actor); every other monster
+## keeps 0 / false and the pixel rules. Speed and reach count cells of the
+## field's own grid (`cell_basis`: screen offset -> grid offset, Chebyshev), and
+## only the run's automatic black magic (take_hero_damage) hurts the actor.
+var cell_speed: float = 0.0
+var cell_reach: float = 0.0
+var cell_basis: Transform2D = Transform2D.IDENTITY
+var hero_magic_only: bool = false
+var _hero_magic: bool = false
+
+func _cells(offset: Vector2) -> float:
+	var grid: Vector2 = cell_basis.basis_xform(offset)
+	return maxf(absf(grid.x),absf(grid.y))
+
+## Distance to the target in the unit of current_attack_range().
+func _target_distance() -> float:
+	var offset: Vector2 = target_player.global_position-global_position
+	return _cells(offset) if cell_reach > 0.0 else offset.length()
+
+func take_hero_damage(amount: int) -> void:
+	_hero_magic = true
+	take_damage(amount,false,"magic")
+	_hero_magic = false
+
 func set_concealed523(value: bool) -> bool:
 	if value and reveal_lock523 > 0: return false
 	concealed523 = value
@@ -430,6 +454,9 @@ func _setup_traced(record: Dictionary, player_ref: TwilightPlayer, world_ref: No
 	life_id += 1
 	_hunt_scaled = false
 	_hunt_boss = false
+	cell_speed = 0.0
+	cell_reach = 0.0
+	hero_magic_only = false
 	reveal_lock523 = 0
 	set_concealed523(bool(record.get("estimated_concealed", false)))
 	motion = MOTION.new()
@@ -861,6 +888,7 @@ func _tick_ai(delta: float) -> void:
 		show_status_text("ENRAGE")
 	enraged = next_enraged
 	_refresh_overhead_ui(distance)
+	if cell_reach > 0.0: distance = _target_distance()
 	if is_stunned() or is_feared() or custom_frozen():
 		motion.cancel_attack()
 		if is_instance_valid(species_visual): species_visual.warning_active = false
@@ -1313,6 +1341,7 @@ func _move_toward(goal: Vector2, delta: float, speed_ratio: float = 1.) -> void:
 	var point: Vector2 = path[path_index]
 	var before_move: Vector2 = global_position
 	var tactical_speed: float = move_speed * source_523_speed_factor() * speed_ratio * AI_POLICY.chase_speed_factor(enraged and not returning_home)
+	if cell_speed > 0.0: tactical_speed = cell_speed / maxf(.0001,_cells(global_position.direction_to(point))) * slow_multiplier * source_523_speed_factor() * speed_ratio
 	velocity = global_position.direction_to(point)*minf(tactical_speed,global_position.distance_to(point)/maxf(.001,delta))
 	# The map refuses a step by zeroing the velocity, so what this step asked
 	# for is read before it; read after, a refused step never counted as stuck.
@@ -1677,7 +1706,7 @@ func elemental_resistance_percent(element_name: String) -> float:
 	return float(element_resistance.get(element_name, 0.0))
 
 func take_damage(amount: int, critical: bool = false, damage_kind: String = "", critical_weapon_type: int = 0, final_blow: bool = false) -> void:
-	if dead:
+	if dead or (hero_magic_only and not _hero_magic):
 		return
 	var source523 = _patch523_service()
 	if source523 != null: amount = source523.extensions.before_damage(self,amount,damage_kind)
@@ -1873,6 +1902,7 @@ func _setup_animation(record: Dictionary) -> void:
 	_hide_source_only_native_media()
 
 func current_attack_range() -> float:
+	if cell_reach > 0.0: return cell_reach
 	if configured_attack_range > 0.0 and not is_silenced(): return configured_attack_range
 	var kind: String = current_attack_type()
 	return 280.0 if kind == "magic" else (220.0 if kind == "ranged" else 58.0)
@@ -1971,7 +2001,7 @@ func _release_attack_timed(id: int) -> void:
 	if id==special_sequence:
 		_resolve_special()
 		return
-	if global_position.distance_to(target_player.global_position) > current_attack_range(): return
+	if _target_distance() > current_attack_range(): return
 	if not world_controller._has_line_of_sight_world(global_position, target_player.global_position): return
 	if world_controller.is_player_concealed(): return
 	if world_controller.field_map != null and world_controller.field_map.is_safe(target_player.global_position): return
@@ -2008,7 +2038,7 @@ func _projectile_clear(from: Vector2, to: Vector2) -> bool:
 
 func _resolve_attack(id: int, kind: String, born: int = -1, ratio: float = 1., context: Dictionary = {}) -> void:
 	if dead or (born!=-1 and born!=life_id) or not _target_attackable(): return
-	if kind=="melee" and (id!=motion.sequence or global_position.distance_to(target_player.global_position)>current_attack_range()): return
+	if kind=="melee" and (id!=motion.sequence or _target_distance()>current_attack_range()): return
 	if not world_controller._has_line_of_sight_world(global_position,target_player.global_position): return
 	var raw: int = maxi(1,int(attack_power*ratio))
 	if not _source_basic_dice.is_empty() and context.is_empty() and is_equal_approx(ratio,1.0) and kind in ["melee","ranged"]:
