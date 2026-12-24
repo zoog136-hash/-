@@ -699,6 +699,9 @@ func _approx_buff_child(spell_id: int, buff_id: int, values: Dictionary, base: D
 		base.merge({"effect":"self_buff","buff_id":buff_id,"duration":float(values.SpellBuffDuration),"stats":stats})
 		if not level_rows.is_empty(): base["level_rows"] = level_rows
 		if bool(buff.buff_class.get("IsEraseOnAttack",false)): base["break_on_attack"] = true
+		# [id, priority]: one buff of a non-overlap BuffGroup at a time.
+		if SOURCE_ROWS.row("BuffGroup", int(buff.buff_class.get("BuffGroupID",-1))).get("IsAllowOverlap") == false:
+			base["buff_group"] = [int(buff.buff_class.BuffGroupID), int(buff.buff_class.get("BuffGroupPriority",0))]
 		return base
 	var low := int(values.get("SpellDebuffMinDuration",0)); var high := int(values.get("SpellDebuffMaxDuration",low))
 	if low <= 0 or high < low: return {"reason":"%d 지속시간 없음" % spell_id}
@@ -1038,6 +1041,10 @@ func _active_cast(row: Dictionary, swap: Dictionary = {}, placed: bool = false) 
 	if targeting not in [1,2,DIRECTION_TARGETING]: return spec.merged({"reason":"대상 지정 방식 %d" % targeting})
 	var child := approx_child_spell(spell_id, ACTIVE_CHAIN_DEPTH, swap)
 	if child.has("reason"): return spec.merged({"reason":str(child.reason)})
+	# A joining row without a count of its own (토마호크 114392): the count is on
+	# the area spell it runs (115262, SampleTargetMaxCount 4).
+	if spec.radius > 0.0 and int(row.get("TargetLimitCount",0)) <= 0 and _spell_value(spell_id, "SampleTargetMaxCount") <= 0 and child.has("pc_area"):
+		spec["targets"] = int(child.pc_area.limit)
 	# Its own prerequisite is what learning it (or its replacement) asked for.
 	for required: int in _spell_values(spell_id).get("RequiredSpellClassID",[]): _drop_requirement(child, required)
 	var effect := str(child.get("effect",""))
@@ -1248,10 +1255,10 @@ const KEPT_REFERENCE_FIELDS: Array[String] = ["reference_visual523","reference_b
 ## reuse delay, range, area, success chance, duration, damage, buffs, follow-ups
 ## to the end of the chain and the original sprite row. The record keeps its
 ## identity (id, name, class, learning). A spell whose effects have no receiver
-## changes the row's own numbers only and leaves the base effect.
-func replace_cast(record: Dictionary, spell_id: int, swap: Dictionary, job: String) -> void:
+## changes the row's own numbers only, leaves the base effect and returns false.
+func replace_cast(record: Dictionary, spell_id: int, swap: Dictionary, job: String) -> bool:
 	var row: Dictionary = SOURCE_ROWS.row("SpellClass", spell_id)
-	if row.is_empty() or row.get("TestSpell") != false: return
+	if row.is_empty() or row.get("TestSpell") != false: return false
 	var spec: Dictionary = _active_cast(row, swap, true)
 	var profile: Dictionary = {"row":row,"cast_groups":SOURCE_ROWS.related("SpellChangeCastGroup","SpellClassID",spell_id)}
 	var timing: Dictionary = source_cast_timing(profile, job)
@@ -1286,13 +1293,13 @@ func replace_cast(record: Dictionary, spell_id: int, swap: Dictionary, job: Stri
 		if mode in ["buff","counter","stealth"] and seconds > 0: record["duration"] = float(seconds)
 		if mode == "convert" and _spell_value(spell_id, "MPRestoration") > 0: record["mana"] = _spell_value(spell_id, "MPRestoration")
 		_replace_range(record, row, false)
-		return
+		return false
 	var child: Dictionary = spec.child
-	if mode == "heal" and _replace_heal(record, child): return
+	if mode == "heal" and _replace_heal(record, child): return true
 	if mode in ["counter","turn_undead","convert","teleport","summon","detect","taunt","cleanse"] or (mode in ["buff","stealth"] and str(child.effect) in ["damage","debuff","dispel","dash"]):
 		if mode in ["counter"] and str(child.effect) == "self_buff": record["duration"] = float(child.duration)
 		_replace_range(record, row, false)
-		return
+		return false
 	var host: bool = mode in ORIGINAL_DAMAGE_MODES and not record.has("source_approx523_active") and not record.has("approx_child") and not bool(record.get("reference_approx523",false)) and _host_replaceable(child, mode, record)
 	var kept_status: Dictionary = {}
 	if mode == "status":
@@ -1304,7 +1311,7 @@ func replace_cast(record: Dictionary, spell_id: int, swap: Dictionary, job: Stri
 	if host:
 		_replace_hit(record, child, mode, row, kept_status)
 		_replace_range(record, row, false)
-		return
+		return true
 	for key: Variant in record.keys():
 		if str(key).begins_with("reference_") and str(key) not in KEPT_REFERENCE_FIELDS: record.erase(key)
 	var kept: Dictionary = {}
@@ -1317,6 +1324,7 @@ func replace_cast(record: Dictionary, spell_id: int, swap: Dictionary, job: Stri
 	_apply_original_ignore_flags(record, str(record.mode), spell_id)
 	if below > 0 and below < 100: record["reference_execute_below"] = float(below) / 100.0
 	_replace_range(record, row, true)
+	return true
 
 func _replace_range(record: Dictionary, row: Dictionary, approx: bool) -> void:
 	if int(row.get("TargettingTypeID",0)) != 1 and int(row.get("CastRange",0)) > 0: record["range"] = maxf(64.0 if approx else 0.0, float(row.CastRange) * 32.0)
@@ -2831,7 +2839,7 @@ static func inventory_keys(skill: Dictionary, item: String) -> Array:
 static func damage_summary(skill: Dictionary) -> String:
 	if str(skill.get("mode", "")) not in ORIGINAL_DAMAGE_MODES or skill.get("runtime_blocked", false) \
 		or not str(skill.get("source523_block_reason", "")).is_empty() or skill.get("reference_debuff_only", false) \
-		or skill.has("approx_child") or skill.has("approx_extra_child"): return ""
+		or skill.has("approx_child"): return ""
 	var dice: Variant = skill.get("source_damage_dice")
 	if not dice is Dictionary: return ""
 	var base: int = int(skill.get("power", 0))

@@ -804,10 +804,12 @@ func _ensure_stat_index() -> void:
 				if not weighted_stat_entries.has(key):weighted_stat_entries[key]=[]
 				weighted_stat_entries[key].append({"minimum":float(condition.weight_min_percent),"value":value})
 			else:static_stat_totals[key]=float(static_stat_totals.get(key,0.0))+value
+	var group_best: Dictionary = _best_passive_groups(approx_groups)
 	for group_key: String in approx_groups:
 		var chosen: Dictionary=approx_groups[group_key].entry
 		if group_key.begins_with("group:") and ["moveSpeedPct","attackSpeed","castSpeed"].any(func(key: String) -> bool: return float(chosen.stats.get(key,0.0)) > 0.0):
 			_speed_priorities[int(group_key.trim_prefix("group:"))] = int(approx_groups[group_key].rank[0])
+		_drop_replaced_rows(chosen, group_best)
 		if not chosen.stats.is_empty(): _passive_detail_entries[str(chosen.id)]={"stats":chosen.stats,"conditions":{},"aura":0}
 		for key: String in chosen.stats:
 			if key=="moveSpeedPct":static_speed=maxf(static_speed,1.0+float(chosen.stats[key])/100.0)
@@ -823,11 +825,13 @@ func _index_approx_passive(groups: Dictionary, id: String, spec: Dictionary, wea
 	if not spec.get("requires",[]).all(func(required: String) -> bool: return int(learned.get(required,0)) > 0): return
 	var own: Dictionary = _owned_part(spec)
 	var entry: Dictionary = {"id":id, "stats":projected if projected is Dictionary else SOURCE523.approx_values(own,int(world.level),weapon),
+		"rows":SOURCE523.approx_level_rows(own.get("rows",[]),int(world.level),weapon,spec.get("weapons",[])),
 		"invokes":SOURCE523.approx_level_rows(own.get("invokes",[]),int(world.level),weapon,spec.get("weapons",[]))}
 	var group: Dictionary = spec.get("group",{})
 	# An active skill's always-on part has its own key: the skill may also
 	# have an entry of its own.
 	var key: String = (id if projected is Dictionary else id + ":passive") if group.is_empty() or bool(group.get("overlap",true)) else "group:%d" % int(group.id)
+	if key.begins_with("group:"): entry["group"] = [int(group.id), int(group.get("priority",0))]
 	var rank: Array = [int(group.get("priority",0)),int(group.get("buff_id",0))]
 	if not groups.has(key) or rank > groups[key].rank: groups[key] = {"rank":rank,"entry":entry}
 
@@ -847,6 +851,43 @@ func _owned_part(spec: Dictionary) -> Dictionary:
 func speed_passive_priority(group_id: int) -> int:
 	_ensure_stat_index()
 	return int(_speed_priorities.get(group_id, 0))
+
+## One non-overlap BuffGroup across learned passives: a row of a bundle
+## (타이탄(라이징) 61721, group 1543, priority 2) replaces the passive that holds
+## the group (타이탄 : 매직 61451, priority 1). {group: highest priority}.
+var _passive_group_stats: Dictionary = {}
+func _best_passive_groups(groups: Dictionary) -> Dictionary:
+	var best: Dictionary = {}
+	for key: String in groups:
+		var entry: Dictionary = groups[key].entry
+		for part: Dictionary in entry.rows + entry.invokes:
+			var group: Array = part.get("group", entry.get("group", []))
+			if not group.is_empty(): best[int(group[0])] = maxi(int(best.get(int(group[0]),-1)), int(group[1]))
+	_passive_group_stats.clear()
+	return best
+
+func _drop_replaced_rows(entry: Dictionary, best: Dictionary) -> void:
+	var lost: Dictionary = {}
+	for row: Dictionary in entry.rows:
+		var group: Array = row.get("group", entry.get("group", []))
+		if group.is_empty(): continue
+		var totals: Dictionary = lost
+		if int(group[1]) >= int(best[int(group[0])]):
+			if not _passive_group_stats.has(int(group[0])): _passive_group_stats[int(group[0])] = {}
+			totals = _passive_group_stats[int(group[0])]
+		totals[str(row.stat)] = float(totals.get(str(row.stat),0.0)) + float(row.value)
+	lost.erase("moveSpeedPct") # the fastest counts, never a sum
+	if not lost.is_empty():
+		entry["stats"] = entry.stats.duplicate()
+		for key: String in lost: entry.stats[key] = float(entry.stats.get(key,0.0)) - float(lost[key])
+	entry["invokes"] = entry.invokes.filter(func(invoke: Dictionary) -> bool:
+		var group: Array = invoke.get("group", entry.get("group", []))
+		return group.is_empty() or int(group[1]) >= int(best[int(group[0])]))
+
+## What the learned passives of one non-overlap BuffGroup add to the stats now.
+func passive_group_stats(group_id: int) -> Dictionary:
+	_ensure_stat_index()
+	return _passive_group_stats.get(group_id, {})
 
 ## Original WeaponType IDs a learned passive lets a shield be worn with
 ## (어스 실드: the bow).

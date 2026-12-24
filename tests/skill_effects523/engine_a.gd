@@ -15,6 +15,8 @@ func run(test) -> void:
 	holy_knight()
 	dark_knight()
 	others()
+	bosses()
+	debuffs_end()
 
 func use(job: String, names: Array, weapon: String) -> void:
 	t.current_job = job
@@ -68,6 +70,7 @@ func knight() -> void:
 	use("기사", ["쇼크 스턴", "쇼크 스턴(베테랑)", "쇼크 스턴(마스터)", "그랜드 마스터: 스턴"], "양손검")
 	status_row(replaced("쇼크 스턴", 55434), 55434)
 	stages("쇼크 스턴", 55434)
+	phantom_blade()
 	use("기사", ["클리어", "클리어(베테랑)"], "양손검")
 	var clear: Dictionary = replaced("클리어", 56284)
 	t.check(near(clear.heal_percent, spell(66702, "HPRestorationPercent") / 1000000.0) and clear.statuses.has("stun") and clear.statuses.has("hold") and clear.statuses.has("fear"), "클리어(베테랑) heal and releases: %s %s" % [clear.heal_percent, clear.statuses])
@@ -123,6 +126,24 @@ func stages(name: String, from: int) -> void:
 	t.pass_time(3.2)
 	t.check(t.skills.stages.is_empty(), "and close after their own delay")
 
+## 팬텀 블레이드(베테랑) 55744 after a success: a buff on oneself, no target.
+func phantom_blade() -> void:
+	use("기사", ["팬텀 블레이드", "팬텀 블레이드(베테랑)", "그랜드 마스터: 스턴"], "양손검")
+	replaced("팬텀 블레이드", 55734)
+	var skill: Dictionary = t.resolved("팬텀 블레이드")
+	t.skills._open_change(skill, true)
+	var stage: Dictionary = t.skills.stage_skill(t.record("팬텀 블레이드"))
+	t.check(int(stage.get("stage_spell523", 0)) == spell(55734, "SuccessChangeSpellClassID") and stage.get("mode") == "buff", "55744 opens: %s" % [stage.get("mode")])
+	if stage.is_empty(): return
+	var base: float = t.skills.stat("receivedReductionPct")
+	t.world.skill_cooldowns["팬텀 블레이드"] = 5.0
+	t.world.hp = 1000
+	var mp: int = t.world.mp
+	t.check(t.cast("팬텀 블레이드", null, true) and t.world.hp == 1000 - int(row(55744).HPCost) and mp - t.world.mp == int(row(55744).MPCost), "pays HP %d, MP %d" % [1000 - t.world.hp, mp - t.world.mp])
+	t.check(near(t.skills.stat("receivedReductionPct") - base, 15.0) and near(t.reuse("팬텀 블레이드"), 5.0) and t.skills.stage_skill(t.record("팬텀 블레이드")).is_empty(), "15 %% less damage once, the base reuse runs on: %s" % t.skills.stat("receivedReductionPct"))
+	for i: int in spell(55744, "SpellBuffDuration") * 10 + 1: t.world._tick_skill_buffs(0.1)
+	t.check(near(t.skills.stat("receivedReductionPct"), base), "gone after %d s" % spell(55744, "SpellBuffDuration"))
+
 func berserker() -> void:
 	use("광전사", ["차지"], "도끼")
 	var target = t.spawn(Vector2(150, 0))
@@ -155,9 +176,56 @@ func berserker() -> void:
 		t.check(t.catalog.enabled(t.record("타이탄 스턴")) and t.catalog.enabled(t.record("토마호크")), "usable with " + weapon)
 	use("광전사", ["타이탄 스턴", "버닝 하트"], "도끼")
 	t.check(int(t.resolved("타이탄 스턴").approx_child.effect_spell) == 114792, "the bundle runs 114792 in the place of 52591")
+	# 토마호크: the count is on 115262, not on the joining row 114392.
+	use("광전사", ["토마호크"], "도끼")
+	var crowd: Array = []
+	for i: int in 10: crowd.append(t.spawn(Vector2.from_angle(TAU * i / 10.0) * 45.0))
+	for i: int in 5:
+		var struck: Array = t.lost(crowd, func() -> void: t.check(t.cast("토마호크"), "토마호크 is cast")).filter(func(value: int) -> bool: return value > 0)
+		t.check(struck.size() == spell(115262, "SampleTargetMaxCount"), "토마호크 strikes %d of ten: %s" % [spell(115262, "SampleTargetMaxCount"), struck])
+		if i == 0: t.evidence["토마호크"] = struck
+	golden_plate()
 	use("광전사", ["가이아", "버닝 하트"], "도끼")
 	replaced("가이아", 115122)
 	t.check(bool(t.resolved("가이아").cast_while_disabled), "가이아 is usable while disabled")
+
+## 골든 플레이트 73112: one buff for each learned 타이탄. Each stands in for the
+## passive of its own BuffGroup (71722 / 61451 in 1543), so nothing is doubled.
+func golden_plate() -> void:
+	var titans: Array = ["골든 플레이트", "타이탄 : 락", "타이탄 : 블릿", "타이탄 : 매직"]
+	for learned: Array in [titans, titans + ["타이탄(라이징)"]]:
+		use("광전사", learned, "도끼")
+		var rising: bool = learned.size() > titans.size()
+		var expected: Dictionary = {"dg":t.original("BuffBonus", link(71702, "MeleeEvasion")), "er":t.original("BuffBonus", link(71712, "RangeEvasion")), "mr":t.original("BuffBonus", link(71722, "MagicResist"))}
+		if rising: expected["receivedMeleeReductionPct"] = t.original("BuffBonus", link(71802, "MeleeDamageReductionPercent")) / 10000.0
+		var before: Dictionary = totals(expected)
+		t.check(before == expected, "the passives alone, one of each BuffGroup: %s" % [before])
+		var target = t.spawn(Vector2(40, 0))
+		for press: int in 2:
+			t.check(t.cast("골든 플레이트", target), "골든 플레이트 is cast")
+			var held: Array = golden_buffs().map(func(key: String) -> int: return int(t.world.active_skill_buffs[key].approx_buff_id))
+			held.sort()
+			t.check(held == ([71752, 71762, 71772, 71802] if rising else [71702, 71712, 71722]), "one buff of each BuffGroup, the highest priority: %s" % [held])
+			t.check(totals(expected) == expected, "each once: %s, passives alone %s" % [totals(expected), before])
+		for i: int in 65: t.world._tick_skill_buffs(0.1)
+		t.check(golden_buffs().size() == held_count(rising), "still on at 6.5 s: %s" % [golden_buffs()])
+		for i: int in 6: t.world._tick_skill_buffs(0.1)
+		t.check(golden_buffs().is_empty() and totals(expected) == before, "all gone after %d s: %s" % [spell(73732, "SpellBuffDuration"), totals(expected)])
+	# The part a buff adds beyond its passive is counted.
+	use("광전사", ["골든 플레이트"], "도끼")
+	t.skills.approx_cast_child(str(t.record("골든 플레이트").id), {"effect":"self_buff", "buff_id":71722, "buff_group":[1543, 10], "duration":7.0, "stats":{"mr":20.0}}, null)
+	t.check(near(t.skills.stat("mr"), 20.0), "without the passive the whole buff counts: %s" % t.skills.stat("mr"))
+
+func held_count(rising: bool) -> int: return 4 if rising else 3
+func golden_buffs() -> Array: return t.world.active_skill_buffs.keys().filter(func(key: String) -> bool: return key.begins_with("골든 플레이트 (발동"))
+func totals(keys: Dictionary) -> Dictionary:
+	var result: Dictionary = {}
+	for key: String in keys: result[key] = t.skills.stat(key)
+	return result
+func link(buff: int, name: String) -> int:
+	for entry: Dictionary in t.catalog.source523.SOURCE_BUFFS.describe(buff).bonuses:
+		if entry.type.Name == name: return int(entry.link.ID)
+	return 0
 
 func elf() -> void:
 	use("요정", ["스트라이커 게일"], "활")
@@ -187,6 +255,8 @@ func thunder() -> void:
 	target = t.spawn(Vector2(120, 0))
 	hp = target.hp
 	replaced("플래시", 69781)
+	t.skills._open_change(t.resolved("플래시"), true)
+	t.check(t.skills.stages.is_empty(), "the condition node 107783 never repeats the first stage")
 	t.check(t.cast("플래시", target) and hp - target.hp >= spell(69801, "SpellDamageBase"), "69801 with the mystic move: %d" % [hp - target.hp])
 
 func holy_knight() -> void:
@@ -275,3 +345,100 @@ func others() -> void:
 	t.check(int(final.mp) == int(row(62804).MPCost) and near(final.cooldown, 25.0) and near(final.reference_execute_below, 0.25), "파이널 데스 casts 62804: %s MP %s s %s" % [final.mp, final.cooldown, final.get("reference_execute_below")])
 	use("사신", ["사이드 그랩", "사이드 그랩(레퀴엠)"], "사이드")
 	t.check(near(replaced("사이드 그랩", 62694).status_chance, 0.7), "one 70 % hold")
+
+## Time for skills and for the target's own timers.
+func elapse(target, seconds: float) -> void:
+	for i: int in int(ceilf(seconds * 10.0)):
+		t.skills.tick(0.1)
+		target._tick_stun(0.1); target._tick_silence(0.1); target._tick_hold(0.1); target._tick_fear(0.1); target._tick_slow(0.1)
+		target._tick_poison(0.1); target._tick_bleed(0.1)
+		for key: String in t.world.skill_cooldowns.keys():
+			t.world.skill_cooldowns[key] = float(t.world.skill_cooldowns[key]) - 0.1
+			if t.world.skill_cooldowns[key] <= 0.0: t.world.skill_cooldowns.erase(key)
+
+## 쇼크 스턴 with every tier and its follow-ups, pressed as often as it can be:
+## a boss keeps its factors and an immune one is never stunned.
+func bosses() -> void:
+	use("기사", ["쇼크 스턴", "쇼크 스턴(베테랑)", "쇼크 스턴(마스터)", "그랜드 마스터: 스턴"], "양손검")
+	for kind: String in ["일반", "보스", "면역 보스"]:
+		var target = t.spawn(Vector2(40, 0))
+		target.is_boss = kind != "일반"
+		if kind == "면역 보스": target.status_immunities = ["stun"]
+		var stunned: int = 0
+		var casts: int = 0
+		var follow_ups: int = 0
+		var longest: int = 0
+		var run: int = 0
+		t.world.skill_cooldowns.clear()
+		t.skills.stages.clear()
+		for i: int in 3000: # 300 s
+			t.world.skill_global_cooldown = 0
+			if t.skills.ready(t.record("쇼크 스턴")):
+				t.world.mp = 5000
+				var stage: bool = not t.skills.stage_skill(t.record("쇼크 스턴")).is_empty()
+				t.world.selected_monster = target
+				t.world.pending_attack.clear()
+				t.world.player.cancel_attack()
+				if t.skills.cast(t.record("쇼크 스턴"), true):
+					t.settle(0.3)
+					casts += 1
+					if stage: follow_ups += 1
+			run = run + 1 if target.is_stunned() else 0
+			stunned += 1 if target.is_stunned() else 0
+			longest = maxi(longest, run)
+			target.hp = target.max_hp
+			elapse(target, 0.1)
+		t.evidence["쇼크 스턴 300초 " + kind] = {"casts":casts, "follow_ups":follow_ups, "stunned_s":stunned / 10.0, "longest_s":longest / 10.0}
+		t.check(casts > 30 and follow_ups > (0 if kind == "면역 보스" else 5), "%s: %d casts, %d follow-ups" % [kind, casts, follow_ups])
+		if kind == "보스": t.check(stunned > 0 and stunned < 600, "a boss is stunned well under a fifth of the time: %.1f of 300 s" % (stunned / 10.0))
+		if kind == "면역 보스": t.check(stunned == 0, "an immune boss never: %d" % stunned)
+		elapse(target, 9.0)
+		clean(target, "쇼크 스턴 " + kind)
+		target.free()
+
+func clean(target, label: String) -> void:
+	var left: Dictionary = {}
+	for key: String in ["stun", "silence", "hold", "fear", "slow", "poison", "bleed"]:
+		if float(target.get(key + "_remaining")) > 0.0: left[key] = target.get(key + "_remaining")
+	var entry: Dictionary = t.skills.status.debuffs.get(target.get_instance_id(), {})
+	if not entry.is_empty(): left["values"] = entry.values
+	t.check(left.is_empty() and is_equal_approx(target.move_speed, target.base_move_speed), "%s: everything ends: %s" % [label, left])
+
+## Every status and numeric debuff of every class's replaced and follow-up
+## chains, applied for certain and at its longest: all of it runs out.
+func debuffs_end() -> void:
+	var seen: Dictionary = {}
+	for job: String in ["기사", "광전사", "요정", "군주", "마법사", "투사", "암흑기사", "총사", "다크엘프", "신성검사", "사신", "뇌신", "마검사"]:
+		t.world.job_class = job
+		t.catalog.learned.clear()
+		for item: Dictionary in t.catalog.records:
+			if str(item.get("class", "")) == job: t.catalog.learned[str(item.id)] = 1
+		t.catalog.revision += 1
+		var target = t.spawn(Vector2(40, 0))
+		var longest: float = 0.0
+		var landed: int = 0
+		for item: Dictionary in t.catalog.records:
+			if str(item.get("class", "")) != job: continue
+			var skill: Dictionary = t.catalog.resolve(item)
+			for part: String in ["approx_child", "approx_tail523", "source_next523"]:
+				var node: Dictionary = skill.get(part, {})
+				while not node.is_empty():
+					if str(node.get("effect", "")) == "debuff":
+						var sure: Dictionary = node.duplicate(true)
+						sure.erase("next")
+						sure.erase("on_expire")
+						sure["hit_chance"] = 1.0
+						sure["duration"] = [node.duration[1], node.duration[1]]
+						longest = maxf(longest, float(node.duration[1]))
+						for key: String in ["stun_resistance", "hold_resistance", "silence_resistance", "fear_resistance", "poison_resistance"]: target.set(key, 0)
+						t.skills.approx_cast_child(str(item.id), sure, target)
+						landed += 1
+						seen[str(node.get("status", "")) if not str(node.get("status", "")).is_empty() else "수치"] = true
+					node = node.get("next", {})
+		if landed == 0: continue
+		t.check(not t.skills.status.debuffs.get(target.get_instance_id(), {}).is_empty() or target.is_stunned() or target.is_held() or target.is_silenced(), "%s: %d debuffs are on" % [job, landed])
+		elapse(target, longest + 0.5)
+		clean(target, "%s, %d debuffs of up to %.0f s" % [job, landed, longest])
+		target.free()
+	t.evidence["풀림 확인"] = seen.keys()
+	t.check(seen.has("stun") and seen.has("hold") and seen.has("silence") and seen.has("수치"), "every kind was seen: %s" % [seen.keys()])

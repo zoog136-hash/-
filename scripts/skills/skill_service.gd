@@ -655,9 +655,12 @@ func _open_stage(skill: Dictionary, spell_id: int, rest: Array) -> void:
 	var seconds: float = float(Catalog.SOURCE523.SOURCE_ROWS.row("SpellClass", spell_id).get("CastDelay", 0)) / 1000.0
 	if seconds <= 0.0: return
 	var next: Dictionary = catalog.resolve(catalog.by_id[id])
-	source523.replace_cast(next, spell_id, catalog.spell_swaps(), str(world.job_class))
-	# Without an effect of its own it would repeat the base cast.
-	if int(next.get("source523", {}).get("replaced_by", 0)) != spell_id or not (next.has("approx_child") or next.has("source_damage_dice")) or next.mode != "attack" and next.mode != "status": return
+	# Without an effect of its own it would repeat the base cast (the condition
+	# node 107783 of 플래시(미스틱)). A stage can also be a buff on oneself
+	# (팬텀 블레이드(베테랑) 55744).
+	if not source523.replace_cast(next, spell_id, catalog.spell_swaps(), str(world.job_class)): return
+	var acts: bool = next.has("approx_child") or next.has("source_damage_dice") if next.mode in ["attack", "status"] else next.mode == "buff" and next.has("duration")
+	if not acts: return
 	next["stage_spell523"] = spell_id
 	if not rest.is_empty(): next["stages523"] = {"combo":rest}
 	next.erase("approx_transform")
@@ -2432,12 +2435,41 @@ func approx_cast_child(owner: String, child: Dictionary, target: TwilightMonster
 			# (차지, 세인트 체이서, 다크 디멘션, 플래시 showed nothing).
 			_approx_target_effect(record, "impact", target)
 		"self_buff":
-			# Two buffs of one bundle run side by side (어쌔신 66231 + 104041).
-			var shown_name: String = name + " (발동)"
-			if int(world.active_skill_buffs.get(shown_name,{}).get("approx_buff_id",0)) not in [0, int(child.get("buff_id",0))]: shown_name = name + " (발동 2)"
-			apply_buff({"id":owner,"name":shown_name,"duration":float(child.get("duration",0)),"stats":Catalog.SOURCE523.buff_level_stats(child.get("stats",{}), child.get("level_rows",[]), int(world.level)).duplicate(true),"mode":"approx_proc","break_on_attack":bool(child.get("break_on_attack",false))})
+			var shown_name: String = _proc_buff_name(name, child)
+			if shown_name.is_empty(): return
+			var stats: Dictionary = Catalog.SOURCE523.buff_level_stats(child.get("stats",{}), child.get("level_rows",[]), int(world.level)).duplicate(true)
+			if child.has("buff_group"):
+				# It stands in for the learned passive of its group (타이탄: 매직
+				# 61451 / 골든 플레이트 71722, both magic resistance 20): only
+				# what it adds to that passive is counted.
+				var passive: Dictionary = catalog.passive_group_stats(int(child.buff_group[0]))
+				for key: String in passive:
+					if key == "speed" or key == "moveSpeedPct": continue
+					stats[key] = float(stats.get(key,0.0)) - float(passive[key])
+					if is_zero_approx(stats[key]): stats.erase(key)
+			apply_buff({"id":owner,"name":shown_name,"duration":float(child.get("duration",0)),"stats":stats,"mode":"approx_proc","break_on_attack":bool(child.get("break_on_attack",false))})
 			world.active_skill_buffs[shown_name]["approx_buff_id"] = int(child.get("buff_id",0))
+			if child.has("buff_group"): world.active_skill_buffs[shown_name]["approx_buff_group"] = child.buff_group
 			event_counts["approx_spell:"+owner] = int(event_counts.get("approx_spell:"+owner,0)) + 1
+
+## Every buff of a bundle has its own entry (어쌔신 66231 + 104041, 골든
+## 플레이트 four): the one it renews, the one of its non-overlap BuffGroup that
+## it replaces, or a free one. "" while its group holds a higher priority.
+func _proc_buff_name(name: String, child: Dictionary) -> String:
+	var group: Array = child.get("buff_group", [])
+	for shown: String in world.active_skill_buffs:
+		if not shown.begins_with(name + " (발동"): continue
+		var held: Dictionary = world.active_skill_buffs[shown]
+		if int(held.get("approx_buff_id",0)) == int(child.get("buff_id",0)): return shown
+		var held_group: Array = held.get("approx_buff_group", [])
+		if group.is_empty() or held_group.is_empty() or int(held_group[0]) != int(group[0]): continue
+		return "" if int(held_group[1]) > int(group[1]) else shown
+	var free: String = name + " (발동)"
+	var index: int = 2
+	while world.active_skill_buffs.has(free):
+		free = "%s (발동 %d)" % [name, index]
+		index += 1
+	return free
 
 ## A cleanse takes the statuses its SpellBuffGroup rows name, and the monster
 ## spells' own buffs of those groups (their IsImmuneToCancellation ones stay).

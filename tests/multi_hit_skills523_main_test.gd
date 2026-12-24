@@ -189,7 +189,7 @@ func audit_runtime_chains() -> void:
 	for record: Dictionary in catalog.records:
 		var resolved: Dictionary = catalog.resolve(record)
 		var found: Array = []
-		for key: String in ["approx_child", "approx_self_child", "approx_extra_child"]:
+		for key: String in ["approx_child", "approx_self_child", "approx_tail523"]:
 			chain_nodes(resolved.get(key, {}), found)
 		var spec: Variant = resolved.get("source_approx523", {})
 		if spec is Dictionary:
