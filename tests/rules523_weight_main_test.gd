@@ -288,6 +288,7 @@ func exempt() -> void:
 	world._invalidate_equipment_static()
 	catalog.learned[str(catalog.record_for(HERCULES).id)] = 1
 	catalog.learned[str(catalog.record_for("하울").id)] = 1
+	world.inventory["인장석"] = 100 # its material
 	carry(97.0)
 	settle()
 	check(swing(target) and share() > 82.0, "헤라클레스 attacks at %.1f%%" % share())
