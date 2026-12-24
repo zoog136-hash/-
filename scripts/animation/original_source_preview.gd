@@ -394,8 +394,10 @@ func _configure_reference_bank_internal(manifest_path: String, expected_manifest
 		return false
 	COOKED_STORE.last_miss = ""
 	if COOKED_STORE.available() and COOKED_STORE.cookable_consumer(card_consumer):
-		var cooked: Dictionary = COOKED_STORE.lookup_inputs(COOKED_STORE.request_inputs(manifest_path,expected_manifest_sha,source_actor_id,explicit_role_action_bindings,caller_loop_policy,card_consumer,role_actor_ids,playback_mode_override))
+		var asked: Dictionary = COOKED_STORE.request_inputs(manifest_path,expected_manifest_sha,source_actor_id,explicit_role_action_bindings,caller_loop_policy,card_consumer,role_actor_ids,playback_mode_override)
+		var cooked: Dictionary = COOKED_STORE.lookup_inputs(asked,card_consumer != "overlay")
 		var looped_roles: Array = []
+		var once_roles: Array = []
 		if cooked.is_empty() and card_consumer == "overlay":
 			# A moving flight (spell EffectSpriteID, arrow) asks its overlay to
 			# loop; the cooked pack holds the same original frames once
@@ -406,14 +408,31 @@ func _configure_reference_bank_internal(manifest_path: String, expected_manifest
 			for role: Variant in caller_loop_policy:
 				once[role] = false
 				if caller_loop_policy[role] == true: looped_roles.append(role)
-			if not looped_roles.is_empty(): cooked = COOKED_STORE.lookup_inputs(COOKED_STORE.request_inputs(manifest_path,expected_manifest_sha,source_actor_id,explicit_role_action_bindings,once,card_consumer,role_actor_ids,playback_mode_override))
+			if not looped_roles.is_empty(): cooked = COOKED_STORE.lookup_inputs(COOKED_STORE.request_inputs(manifest_path,expected_manifest_sha,source_actor_id,explicit_role_action_bindings,once,card_consumer,role_actor_ids,playback_mode_override),false)
+			else:
+				# The other way round: 13 sprites (arrows 66 / 2349, stings, 래피드
+				# 샷 23131) are cooked only as a repeating flight. The same frames
+				# play once when the caller asks for once.
+				var repeated: Dictionary = {}
+				for role: Variant in caller_loop_policy: repeated[role] = true
+				var inputs: Dictionary = COOKED_STORE.request_inputs(manifest_path,expected_manifest_sha,source_actor_id,explicit_role_action_bindings,repeated,card_consumer,role_actor_ids,playback_mode_override)
+				if COOKED_STORE.has_entry(inputs):
+					cooked = COOKED_STORE.lookup_inputs(inputs)
+					once_roles = repeated.keys()
+			if cooked.is_empty(): COOKED_STORE.report_miss(asked)
 		if not cooked.is_empty() and _configure_cooked(cooked,manifest_path,initial_role,card_consumer,source_actor_id):
 			for role: Variant in looped_roles:
 				if not _playback_tracks.has(role) or not _playback_tracks[role] is Dictionary: continue
 				var track: Dictionary = (_playback_tracks[role] as Dictionary).duplicate()
 				track["loop"] = true
 				_playback_tracks[role] = track
+			for role: Variant in once_roles:
+				if not _playback_tracks.has(role) or not _playback_tracks[role] is Dictionary: continue
+				var track: Dictionary = (_playback_tracks[role] as Dictionary).duplicate()
+				track["loop"] = false
+				_playback_tracks[role] = track
 			if not looped_roles.is_empty(): reference_bank_status["cooked_loop_policy"] = "caller_loop_on_cooked_once_frames"
+			if not once_roles.is_empty(): reference_bank_status["cooked_loop_policy"] = "caller_once_on_cooked_loop_frames"
 			return true
 	if require_cooked:
 		reference_bank_status={"ok":false,"error":"current523_item_effect_cooked_overlay_missing"}

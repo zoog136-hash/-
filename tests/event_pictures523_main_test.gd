@@ -26,6 +26,7 @@ func cases() -> void:
 	block()
 	await skill_pictures()
 	await buff_pictures()
+	flights()
 	await death()
 	EFFECT.raw_effects_in_play = kept[0]
 	COOKED.COMPOSITOR.screen_copy_available = kept[1]
@@ -128,6 +129,16 @@ func buff_pictures() -> void:
 	check(shown.has(18951), "매직 마스터's normal attack: %s" % [shown])
 	world.job_class = job_before
 	world.active_skill_buffs = kept
+
+## Pictures the pack holds only as a repeating flight still play once.
+func flights() -> void:
+	if not COOKED.available(): return
+	var preview: Node2D = world.player.original_source_preview
+	for sprite: int in [66, 2349, 2989, 20878, 23131, 23322, 24537, 25334, 26079, 27073, 27308, 28661, 28663]:
+		var view: Node2D = preview._make_selected_current_source_effect(EFFECT.select_table_effect("SpriteGroupData", {"ID":sprite, "SpriteID":sprite}, "SpriteID", preview._reference_request_context), 0)
+		if not check(view != null, "flight %d is drawn: %s" % [sprite, preview.source_effect_status.get("reason", "")]): continue
+		check(view._playback_tracks.idle.loop == false, "flight %d plays once" % sprite)
+		view.free()
 
 func death() -> void:
 	skills.status_pictures.lie_dead()
