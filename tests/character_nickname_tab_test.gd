@@ -241,10 +241,12 @@ func _real_touches(base: String) -> void:
 		find_all(root,PP.ROW,2204,shown)
 		shown=shown.filter(func(node:Node):return find_source(node.get_parent(),PP.ROW,4832)!=null)
 	else:find_all(root,NICK,VIEW.NICK_ROW,shown)
+	check(find_source(root,NICK,2600)!=null and find_source(root,NICK,1708)==null,"개인 호칭 is drawn unchecked with none applied")
 	check(dots(true) and shown.size()==2 and titles.state.revision==revision,"B filters out stage, no accidental toggle")
 	if shown.size()==2:
 		await tap_node(shown[1])
 		check(titles.state.revision==revision+1 and titles.display_name()=="새벽" and titles.personal.data(titles.state).active==1 and dots(true),"slot 1 activated once and refresh stays on B")
+		check(find_source(root,NICK,1708)!=null and find_source(root,NICK,2600)==null,"개인 호칭 is drawn checked while one is applied")
 		infos.clear()
 		if native:
 			find_all(root,PP.ROW,4036,infos)

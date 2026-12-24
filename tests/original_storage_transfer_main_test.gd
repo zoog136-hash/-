@@ -66,6 +66,32 @@ func run() -> void:
 	await frames()
 	_finish_storage()
 
+## A failed write that did change the file is uncertain: nothing moves here,
+## the owner locks and every later save waits for a reload of a trusted file.
+func _uncertain_save(world: TwilightWorld, controller: Node, storage: RefCounted, item: String) -> void:
+	world.hud.open_warehouse()
+	await frames()
+	var held: Array=[world.warehouse.stacks.get(item,0),world.inventory.get(item,0)]
+	var trusted: PackedByteArray=FileAccess.get_file_as_bytes(world.save_path())
+	var rows: Array=storage.rows("bag").filter(func(row: Dictionary)->bool:return row.name==item and int(row.count)>=2)
+	if not check(not rows.is_empty() and await _hit(_slot(storage,"bag",STORAGE.reference_of(rows[0])),"bag stack for the uncertain save"),"a bag stack of two or more"):return
+	world.equipment_collections.test_save_writer=func(path: String, data: Dictionary) -> Error:
+		data["gold"]=int(data.get("gold",0))+1
+		var out:=FileAccess.open(path,FileAccess.WRITE)
+		out.store_string(JSON.stringify(data))
+		out.close()
+		return ERR_CANT_CREATE
+	var answered: bool=await _answer(controller,"deposit",2)
+	world.equipment_collections.test_save_writer=Callable()
+	if not answered:return
+	check([world.warehouse.stacks.get(item,0),world.inventory.get(item,0)]==held and FileAccess.get_file_as_bytes(world.save_path())!=trusted and not world.patch523_owner_state_problem.is_empty() and world._save_game(true)!=OK,"a changed file moves nothing, locks the owner and stops saving: "+world.patch523_owner_state_problem)
+	var file:=FileAccess.open(world.save_path(),FileAccess.WRITE)
+	file.store_buffer(trusted)
+	file.close()
+	world._load_game(true)
+	await frames()
+	check(world.patch523_owner_state_problem.is_empty() and [world.warehouse.stacks.get(item,0),world.inventory.get(item,0)]==held and world._save_game(true)==OK,"the trusted save clears the transfer protection with the same counts")
+
 func _finish_storage() -> void:
 	print("ORIGINAL_STORAGE_TRANSFER_MAIN_RESULT ",JSON.stringify({"checks":checks,"failures":failures,"evidence":evidence}))
 	quit(0 if failures.is_empty() else 1)
@@ -158,13 +184,10 @@ func _exercise_storage(world: TwilightWorld) -> void:
 	var answered: bool=await _answer(controller,"withdraw",2)
 	world.source_save_blocked=false
 	if not answered:return
-	check(world.warehouse.stacks.get(item,0)==3 and world.inventory.get(item,0)==initial-3 and FileAccess.get_sha256(world.save_path())==disk and not world.patch523_owner_state_problem.is_empty(),"failed save retains both sides and requires a trusted reload")
-	world._load_game(true)
-	await frames()
-	check(world.patch523_owner_state_problem.is_empty(),"the trusted save clears the transfer protection")
-	hud.open_warehouse()
-	await frames()
-	if not await _hit(_slot(storage,"store",stored),"retry after trusted reload"):return
+	check(world.warehouse.stacks.get(item,0)==3 and world.inventory.get(item,0)==initial-3 and FileAccess.get_sha256(world.save_path())==disk,"failed save retains both sides and the file")
+	# 32d8f6534 (2026-12-22): a file that stayed as it was refuses the move only.
+	check(str(hud.message_label.text)=="저장에 실패했습니다. 아이템은 그대로입니다." and world.patch523_owner_state_problem.is_empty(),"the player reads that nothing moved and no owner is locked: %s / %s" % [hud.message_label.text,world.patch523_owner_state_problem])
+	if not await _hit(_slot(storage,"store",stored),"retry without a reload"):return
 	if not await _answer(controller,"withdraw",2):return
 	check(world.warehouse.stacks.get(item,0)==1 and world.inventory.get(item,0)==initial-1,"withdrawal transfers exactly two units")
 	world._load_game(true)
@@ -177,6 +200,7 @@ func _exercise_storage(world: TwilightWorld) -> void:
 		for component: Dictionary in event.components:
 			if component.physical_id==uid:origin_kept=true
 	check(origin_kept,"the original physical parent's provenance survives the reload")
+	await _uncertain_save(world,controller,storage,item)
 	hud.open_warehouse()
 	await frames()
 	if not await _hit(_button_for(storage._scene,"_batch_requested",["store"]),"bulk withdraw the last stored unit"):return
