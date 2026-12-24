@@ -221,7 +221,7 @@ func _extend() -> Dictionary:
 	var quote: Dictionary=service.elixir_extension_quote()
 	var step: int=service.elixir_extension
 	var body: String="엘릭서 복용 가능 수량을 확장하시겠습니까?\n성공 시 엘릭서 초과 복용 수량이 %d 증가하며\n실패 시 재화가 소모됩니다.(성공 확률:%s%%)\n지불 %s %s · 보유 %s" % [
-		int(quote.step.after)-step,String.num(100.0*float(quote.step.chance)/float(service.ELIXIR_EXTENSION.CHANCE_SCALE)),
+		int(quote.step.after)-step,String.num(100.0*float(quote.step.chance)/float(service.ELIXIR_EXTENSION.CHANCE_SCALE)).trim_suffix(".0"),
 		quote.price,AMOUNT.full(int(quote.step.cost)),AMOUNT.full(int(quote.held))]
 	REVIEW.request(hud(),"엘릭서 확장",body,"확인",func(_count: int=1) -> void:
 		service.extend_elixir_limit(step)
