@@ -634,6 +634,9 @@
   "enchant_window_redraw_main_test": {
    "reason": "Needs the original 523 tables and UI pack: after every tap, roll and 다중 강화 round the original Enchant window, changed in place, equals a window built from nothing in the same state (texts, pictures, places, button actions), and a roll writes the save once."
   },
+  "alchemy_redraw_main_test": {
+   "reason": "Needs the original 523 tables and UI pack: after every tap the 질서의 연금 and 혼돈의 연금 pages, changed in place, equal pages built from nothing in the same state (places, colours, texts, pictures, button actions), and an old 혼돈 question starts nothing."
+  },
   "enchant_multi_round_main_test": {
    "reason": "Needs the original 523 tables: one 다중 강화 round of 35 original rings on actual Main is one save and one HUD update with the results, scrolls, Adena and random state of 35 single rolls, a refused save takes the whole round back, and the 안전 구간 of original gloves runs through in one save."
   },
