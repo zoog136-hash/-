@@ -88,6 +88,11 @@ func _sell_from_slot(window: RefCounted, item: String, id: String, qty: int, max
 	if not check(index >= 0, "merchant exposes selected bag row / " + item + " / " + ("legacy" if id.is_empty() else id)): return false
 	if not await _hit(await _bag_slot(window, index), "merchant owned slot " + item): return false
 	var calc: RefCounted = window.calculator
+	if window.sell_list.index_of(item, id) >= 0 and not calc.is_open():
+		if not check(qty in [1, -1] and maximum in [1, -1], "one piece goes straight on the sale list"): return false
+		await SALE_REVIEW.confirm_sale(self, world.hud)
+		await frames()
+		return true
 	if not check(calc.is_open(), "merchant quantity window visibly opens / " + world.hud.message_label.text): return false
 	if maximum >= 0: check(calc.maximum == maximum, "merchant quantity bounded by the selected row")
 	var target: String = "Btn_Max" if qty < 0 else "Nd_Keypad/Btn_No_" + str(qty)

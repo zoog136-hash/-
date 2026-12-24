@@ -48,12 +48,9 @@ func open_store() -> void:
 	var opened: int=Time.get_ticks_usec()-started
 	await frames()
 	var store: Object=window()
-	if store!=null and store.is_open() and store._tab.is_empty():
-		check(store.bag_rows().is_empty() and store.line_stats.built==0 and store.line_stats.lookups==0,"purchase and following frames skip the grid")
-		started=Time.get_ticks_usec()
-		check(store._set_tab("all").get("ok",false),"activate original All category")
-		print("SHOP_LIST_BENCH ",JSON.stringify({"pack":true,"open_us":opened,"bag_us":Time.get_ticks_usec()-started,"work":store.line_stats}))
-		await frames()
+	if store!=null and store.is_open():
+		check(store._tab=="all","the original All category is open from the start")
+		print("SHOP_LIST_BENCH ",JSON.stringify({"pack":true,"open_us":opened,"work":store.line_stats}))
 	if store!=null and store.is_open():
 		# The bag paints its icons in per-frame time slices (BAG_ICON_US); a
 		# cold first open with the original pack took 55 frames headless

@@ -1,0 +1,212 @@
+extends "res://tests/original_trade_actions_main_audit.gd"
+## The merchant's sale list (Store_Sell, 모두 팔기) by real touches on actual
+## Main with the 523 pack: gear, a dropped stack and older units kept by count
+## on one list, the counts, taking a row off, the page row, one question with
+## every item and the total, one save, a refused write and a reload. Also the
+## 전체 tab at opening, used/all slots, 명예 코인 and the purchase text.
+const NEARBY := preload("res://tests/hud_pickup_nearby_test.gd")
+const DROPS := preload("res://scripts/loot/patch523_monster_drops.gd")
+const SHARD := 111573 # [재료] 영혼석 파편 (각인)
+const ORIGIN := {"kind":"store_sale_list_test", "initial_level_origin":"twilight_debug_default_zero"}
+var pack_ran: bool = false
+var store: RefCounted
+
+func run() -> void:
+	root.size = Vector2i(2000, 897) if "--shots=" in "".join(OS.get_cmdline_user_args()) else Vector2i(1280, 720)
+	snapshot_user("user://")
+	world = load("res://Main.tscn").instantiate()
+	root.add_child(world)
+	current_scene = world
+	world.save_timer = -100000
+	await frames(10)
+	if check(QA.enter_game(world, "기사"), "normal Main entry") and PRESENCE.definitions():
+		await QA.wait_for_aden_source(self, world)
+		await frames(10)
+		ui = world.hud.original_main_ui_controller
+		await _exercise()
+		pack_ran = true
+	print("STORE_SALE_LIST_RESULT ", JSON.stringify(PRESENCE.partial({"checks":checks, "failures":failures, "metrics":metrics}, pack_ran, "sale list by real touches")))
+	world.queue_free()
+	await frames()
+	restore_user("user://")
+	quit(0 if failures.is_empty() else 1)
+
+func _supply(id: int, amount: int) -> void:
+	check(SUPPLY.commit(world, [{"item_class_id":id, "amount":amount, "bless_raw":1, "enchant":0}], ORIGIN), "%d of #%d" % [amount, id])
+	world._refresh_inventory_hud()
+	await _save_worker()
+
+func _loot(id: int) -> void:
+	var helper: SceneTree = NEARBY.new()
+	var entry: Dictionary = helper.proven_entry(id)
+	helper.free()
+	var view: Button = world._spawn_ground_drop(str(entry.item_name), world.player.global_position, 1, "", DROPS.ground_metadata(entry))
+	view.visible_since = Time.get_ticks_msec() - 1000
+	check(world._collect_ground_drop(view), "picked up #%d" % id)
+	await _save_worker()
+
+func _npc(word: String, action: String = "") -> String:
+	for npc: Dictionary in world.field_map.data.get("npc_spawn", []):
+		if npc.has("source523_earth_object_class_id") and (str(npc.name).contains(word) if action.is_empty() else action in npc.get("source523_actions", []) and not "shop" in npc.get("source523_actions", [])): return str(npc.id)
+	return ""
+
+func _open(npc: String, label: String) -> bool:
+	world.hud._close_workspace()
+	await frames(4)
+	var started: int = Time.get_ticks_usec()
+	world.hud.open_npc_shop(npc)
+	metrics["open_us " + label] = Time.get_ticks_usec() - started
+	await frames(12)
+	store = ui._store_window
+	return check(not npc.is_empty() and store != null and store.is_open(), label + " opens")
+
+func _tap_item(item: String, id: String = "") -> void:
+	var at: int = _exact_bag_index(store, item, id)
+	if check(at >= 0, "%s is in the bag grid" % item): await _hit(await _bag_slot(store, at), item)
+	await frames(3)
+
+func _keys(count: int) -> void:
+	for digit: String in str(count): await _hit(_calc_button(store.calculator, "Nd_Keypad/Btn_No_" + digit), "key " + digit)
+	await _hit(_calc_button(store.calculator, "Btn_Select"), "확인")
+	await frames(3)
+
+func _node(offset: int) -> Node2D:
+	return store.sell_list.scene.source_nodes[offset]
+
+func _button(offset: int) -> Control:
+	return _node(offset).get_meta("source_button")._input_area
+
+func _row_text(index: int) -> Array:
+	var out: Array = []
+	for suffix: String in ["Label_Name", "Label_Price_1" if index == 0 else "Label_Price"]:
+		var found: Dictionary = store.NamedTree.locate(store.sell_list.scene, store.sell_list.out, "Nd_List_%d/%s" % [index + 1, suffix])
+		var node: Node2D = found.player.source_nodes[found.offset]
+		out.append(str(node.get_meta("source_text").original_options.text) if node.is_visible_in_tree() else "")
+	return out
+
+func _tap_row(index: int) -> void:
+	var found: Dictionary = store.NamedTree.locate(store.sell_list.scene, store.sell_list.out, "Nd_List_%d/Label_Name" % [index + 1])
+	await tap((found.player.source_nodes[found.offset] as Node2D).get_global_transform_with_canvas().origin + Vector2(20, 0))
+	await frames(3)
+
+func _dialog() -> Control:
+	var open: Node = world.hud.get_node_or_null("Root/TwilightConfirmation")
+	return open if is_instance_valid(open) and not open.is_queued_for_deletion() else null
+
+func _shot(label: String) -> void:
+	for arg: String in OS.get_cmdline_user_args(): if arg.begins_with("--shots="):
+		await frames(12)
+		await RenderingServer.frame_post_draw
+		root.get_texture().get_image().save_png(arg.trim_prefix("--shots=").path_join(label + ".png"))
+
+func _exercise() -> void:
+	world.level = 85
+	world.gold = 100000000
+	var shard: String = str(world.source_item_definition(SHARD).native_record.name)
+	var boots: String = str(world.source_item_definition(BOOTS).native_record.name)
+	for turn: int in 3: await _loot(BOOTS)
+	await _supply(SHARD, 1500)
+	world.inventory[shard] = _count(shard) + 30
+	world.mark_ownership_changed()
+	var unit: int = int(world.source_shop.buy_list_price(SHARD, 1).unit)
+	var price: int = int(world.source_shop.buy_list_price(BOOTS, 1).unit)
+	var pieces: Array = _ids(boots)
+	var stack: String = _ids(shard)[0]
+	if not await _open(_npc("잡화상인"), "general"): return
+	check(store._tab == "all" and not store.bag_rows().is_empty(), "the 전체 tab is open")
+	var label: Dictionary = store.NamedTree.locate(store._scene, store._last_out, store.P_BAG + "Nd_Number/Label_Count")
+	var shown: String = str(label.player.source_nodes[label.offset].get_meta("source_text").original_options.text)
+	check(shown == "%d/312" % world.inventory_automation.maintenance.schedule_occupied_slots(true), "used and all slots: " + shown)
+	check(not store.sell_list.shown() and store.order.scene.source_nodes[66288].visible, "the goods list first")
+	await _shot("b1b_goods")
+	# A list of three kinds.
+	await _tap_item(boots, pieces[0])
+	check(not store.calculator.is_open() and store.sell_list.lines.size() == 1 and store.sell_list.shown() and not store.order.scene.source_nodes[66288].visible and _row_text(0) == ["강철 부츠", store.price_text(price)], "a piece is listed with its price: %s" % [_row_text(0)])
+	await _tap_item(shard, stack)
+	if check(store.calculator.is_open() and store.calculator.maximum == 1500, "a stack asks for the count"): await _keys(5)
+	check(store.sell_list.lines.size() == 2 and _row_text(1)[1] == store.price_text(5 * unit) and _row_text(1)[0].ends_with(" ×5"), "five units: %s" % [_row_text(1)])
+	for step: Array in [[41540, 15], [40144, 115], [38740, 1115], [37336, 1500]]:
+		await _hit(_button(step[0]), "step")
+		check(int(store.sell_list.lines[1].quantity) == step[1], "+10 / +100 / +1000 / Max: %d" % int(store.sell_list.lines[1].quantity))
+	await _tap_item(shard, "")
+	if check(store.calculator.is_open() and store.calculator.maximum == 30, "the older units are their own row"): await _keys(20)
+	check(store.sell_list.lines.size() == 3 and _row_text(2)[1] == store.price_text(20 * unit), "20 of them")
+	await _shot("b1b_list")
+	await _tap_item(boots, pieces[1])
+	await _tap_row(3)
+	check(store.sell_list.lines.size() == 3 and store.sell_list.index_of(boots, pieces[1]) < 0, "a tap on a row takes it off")
+	await _tap_item(boots, pieces[1])
+	await _tap_item(boots, pieces[1])
+	check(store.sell_list.lines.size() == 3, "a second tap in the bag as well")
+	# One question; 취소 sells nothing.
+	var total: int = price + 1520 * unit
+	var before: Array = [world.gold, _count(shard), _count(boots), store.sell_list.lines.duplicate(true)]
+	await _hit(_button(33372), "모두 팔기")
+	await frames(4)
+	if not check(_dialog() != null, "모두 팔기 asks"): return
+	var text: String = "\n".join(_dialog()._pages)
+	metrics["question"] = text
+	check(text.contains("판매 하겠습니까?") and text.contains("3종 · 총 %s 아데나" % store.price_text(total)) and text.contains("강철 부츠 ×1 · %s" % store.price_text(price)) and text.contains("×1,500") and text.contains("×20") and not text.contains("원본"), "every item, count and the total: " + text)
+	await _shot("b1b_question")
+	await _hit(_dialog().cancel_button, "취소")
+	await frames(4)
+	check([world.gold, _count(shard), _count(boots), store.sell_list.lines] == before, "취소 sells nothing and keeps the list")
+	# A refused write changes nothing.
+	world.equipment_collections.test_save_writer = func(_path: String, _value: Dictionary) -> Error: return ERR_CANT_CREATE
+	await SALE_REVIEW.confirm_sale(self, world.hud)
+	world.equipment_collections.test_save_writer = Callable()
+	await frames(4)
+	check([world.gold, _count(shard), _count(boots), store.sell_list.lines] == before, "a refused save sells nothing: " + str(world.hud.message_label.text))
+	# A locked item refuses the whole list by name.
+	world._set_item_locked(boots + "@@@" + str(pieces[0]), true)
+	await _hit(_button(33372), "모두 팔기")
+	await frames(3)
+	check(_dialog() == null and world.gold == before[0] and str(world.hud.message_label.text).contains("강철 부츠"), "a locked piece is named: " + str(world.hud.message_label.text))
+	world.ui_preferences.item_locks.clear()
+	check(await SALE_REVIEW.confirm_sale(self, world.hud), "accepted")
+	await frames(6)
+	await _save_worker()
+	metrics["sold"] = store.last_sale
+	check(world.gold == before[0] + total and _count(shard) == 10 and not world.item_instances.has(stack) and not world.item_instances.has(pieces[0]) and world.item_instances.has(pieces[1]), "all three sell for the shown total: %d %d" % [world.gold - int(before[0]), _count(shard)])
+	check(store.sell_list.lines.is_empty() and not store.sell_list.shown() and store.order.scene.source_nodes[66288].visible, "the goods list is back")
+	check(STACK.state_error(world.inventory, world.item_instances, world.consumable_service.export_state(), world.warehouse.snapshot(), world._ground_drops_snapshot(), world.dormant_character_items()).is_empty(), "the stack owner accepts what is left")
+	# A purchase after it, with the original words.
+	await _hit(_button_for(store.order.scene, "_buy_requested", [0]), "first product")
+	await frames(4)
+	if store.calculator.is_open(): await _keys(1)
+	await _hit(store.order.scene.source_nodes[35228].get_meta("source_button")._input_area, "모두 구매")
+	await frames(4)
+	check(str(world.hud.message_label.text) == "구매를 완료했습니다. 소지품을 열어 구매한 아이템을 확인하세요.", "the purchase text: " + str(world.hud.message_label.text))
+	await _shot("b1b_bought")
+	# More than six: the last row turns the page.
+	for turn: int in 6: await _loot(BOOTS)
+	store.refresh()
+	await frames(4)
+	for id: String in _ids(boots): await _tap_item(boots, id)
+	check(store.sell_list.lines.size() == 8 and _row_text(5)[0].begins_with("다음 (2/2)") and _row_text(2)[0] == "강철 부츠" and _row_text(3)[0].is_empty(), "eight pieces on two pages: %s" % [range(6).map(_row_text)])
+	await _shot("b1b_page")
+	await _tap_row(5)
+	check(store.sell_list.page == 0 and _row_text(4)[0] == "강철 부츠" and _row_text(5)[0].begins_with("다음 (1/2)"), "the page row turns")
+	check(await SALE_REVIEW.confirm_sale(self, world.hud), "all eight")
+	await frames(6)
+	check(_count(boots) == 0 and _ids(boots).is_empty(), "are sold")
+	await _save_worker()
+	var after: Array = [world.gold, _count(shard)]
+	world.hud._close_workspace()
+	check(world._save_game(true) == OK, "save")
+	world._load_game(true)
+	await frames(6)
+	check([world.gold, _count(shard)] == after and _ids(boots).is_empty(), "the same after a reload")
+	# A merchant who only buys shows the panel from the start.
+	await _loot(BOOTS)
+	if await _open(_npc("", "buyback"), "buyer"):
+		check(store.sell_list.shown() and store.sell_list.lines.is_empty() and _node(33424).visible and not _node(33992).visible, "an empty list with 모두 팔기 off")
+		await _tap_item(boots, _ids(boots)[0])
+		check(_row_text(0)[0] == "강철 부츠" and _node(33992).visible, "and takes the piece")
+		await _shot("b1b_buyer")
+	# 명예 코인.
+	world.inventory["명예 코인"] = 12345
+	if await _open(_npc("혈맹"), "clan"):
+		var coin: Dictionary = store.NamedTree.locate(store._scene, store._last_out, "Nd_ClanCoin/Text_Money")
+		check(coin.get("ok", false) and coin.player.source_nodes[coin.offset].is_visible_in_tree() and str(coin.player.source_nodes[coin.offset].get_meta("source_text").original_options.text) == "12,345", "the coins held are shown")
+		await _shot("b1b_clan")

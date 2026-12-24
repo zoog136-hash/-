@@ -20,7 +20,10 @@ const SkillImages=preload("res://scripts/ui/source523_skill_buff_images.gd")
 const Review=preload("res://scripts/ui/original_ui/source_main_awakening_review.gd")
 const Router=preload("res://scripts/ui/original_ui/source_button_router.gd")
 const STACK=preload("res://scripts/loot/current523_native_stack.gd")
+const ItemIdentity=preload("res://scripts/ui/source523_item_identity.gd")
 const Sellable=preload("res://scripts/shop/sellable523.gd")
+const SellList=preload("res://scripts/ui/original_ui/source_store_sell.gd")
+const SaleBatch=preload("res://scripts/shop/sale_batch523.gd")
 const HELD_TRADE=preload("res://scripts/quests/quest_held_trade523.gd")
 const HITCH=preload("res://scripts/boot/frame_hitch_log.gd")
 const ROOT="UI/Store/Store_All.csb"
@@ -42,7 +45,7 @@ const SET_SLOTS: Array[String]=["Slot_1","Slot_2","Slot_3","Slot_4"]
 const BAG_ROW_POSITION=Vector2(155.0,-460.0)
 const ROW_HEIGHT: float=81.0
 const ROW_GAP: float=1.0
-const OTHER: Array[String]=["Store_Cart","Store_SaleInventory","Store_Sale","Store_SaleAuto","Store_BtnSet","Store_Sell","Nd_SaleButton","Nd_Max","Nd_SaleButton_2","Nd_Button","Nd_AutoSale","Nd_AutoPurchase","Btn_Repurcharse","Nd_ClanCoin","Nd_SystemMessage","Nd_Tax","Btn_Help","Fx_Activate","Hud_AutoMessage_Dungeon","FullFrameType_A/Fx_Img_BG_Particle","Panel_Spine"]
+const OTHER: Array[String]=["Store_Cart","Store_SaleInventory","Store_Sale","Store_SaleAuto","Store_BtnSet","Store_Sell","Nd_SaleButton","Nd_Max","Nd_SaleButton_2","Nd_Button","Nd_AutoSale","Nd_AutoPurchase","Btn_Repurcharse","Nd_SystemMessage","Nd_Tax","Btn_Help","Fx_Activate","Hud_AutoMessage_Dungeon","FullFrameType_A/Fx_Img_BG_Particle","Panel_Spine"]
 const TAB_NODES={"all":"Btn_All","equip":"Btn_Equipment","consume":"Btn_Consume","etc":"Btn_Etc"}
 signal closed
 var _pack: RefCounted
@@ -109,6 +112,7 @@ var last_result: Dictionary={}
 ## The original quantity keypad (Common_Calculator) of a purchase.
 var calculator: RefCounted=Calculator.new()
 var order:=Order.new()
+var sell_list:=SellList.new()
 var _manual: bool=false
 var _catalog_rows: Array=[]
 var _first_general: bool=true
@@ -140,13 +144,13 @@ func open(parent: Node, npc_id: String) -> Dictionary:
 	npc_class=int(npc.get("source523_earth_object_class_id",0))
 	npc_name=str(npc.get("name",""))
 	_npc_buyback="buyback" in npc.get("source523_actions",[])
-	# Store_Inventory shares the purchase screen. No category is selected
-	# until its authored Off button is tapped. Buyback-only opens directly.
-	_tab=""
+	# Store_Inventory is authored with Btn_All_On.
+	_tab="all"
 	if Time.get_ticks_msec()-_sellable_since>600000:
 		_sellable.clear()
 		_sellable_since=Time.get_ticks_msec()
 	order.reset()
+	sell_list.reset()
 	weight_max.reset()
 	_bag.y=null
 	_list.y=null
@@ -166,6 +170,7 @@ func close() -> void:
 	_cancel_icon_line()
 	_icons_pending=false
 	order.reset()
+	sell_list.reset()
 	_manual=false
 	_catalog_rows=[]
 	weight_max.reset()
@@ -245,6 +250,14 @@ static func listed_price(quote: Dictionary, merchant: Variant) -> Dictionary:
 		return {"amount":int(merchant.amount),"unit_id":int(merchant.get("unit_id",0)),"class_id":int(merchant.get("class_id",0))}
 	return {"amount":-1,"unit_id":0,"class_id":0}
 
+## The 혈맹 상인's coin (ItemClass 3631), which Nd_ClanCoin's authored picture is.
+const COIN_CLASS: int=3631
+
+func _coin_shop() -> bool:
+	return not _catalog_rows.is_empty() and _catalog_rows.all(func(row: Dictionary) -> bool:return int(row.get("pay_class",0))==COIN_CLASS)
+
+## UITextData_Korean 103.
+const SALE_QUESTION: String="판매 하겠습니까?"
 ## 아데나 (ItemClass 26): the 가 격 column shows its plain number as before.
 const ADENA_UNIT: int=4
 const ADENA_CLASS: int=26
@@ -323,6 +336,7 @@ func _merchant_goods(world: Object) -> Array:
 		var quote: Dictionary=quotes[entry.id]
 		var price: Dictionary=listed_price(quote,runtime.call("merchant_price",entry.id) if not quote.ok else null)
 		entry["price"]=int(price.amount)
+		entry["pay_class"]=int(price.class_id) if int(price.unit_id)==ADENA_UNIT else 0
 		entry["currency"]=currency_name(catalog,int(price.unit_id),int(price.class_id))
 		# The quote resolves the actual inventory key, including bless variants.
 		if quote.has("owned_count"):entry["owned_count"]=quote.owned_count
@@ -371,6 +385,9 @@ func _record(world: Object, row: Dictionary) -> Dictionary:
 	# A blessed/cursed stack is not a catalog row; its picture is its base row's.
 	if record.is_empty():record=DropRows.bless_stack_record(name,func(base: String) -> Dictionary: return world.call("_find_catalog_item_record",base))
 	return record
+
+func _slot_text(world: Node) -> String:
+	return Storage.slot_text(world,_hud.get_ref(),_bag_rows.size())
 
 func _load_bag_rows(world: Node) -> void:
 	_bag_rows=[]
@@ -428,17 +445,19 @@ func _stage(filter_only: bool=false) -> Dictionary:
 	if _manual and order.tab!="all":
 		_goods=_catalog_rows.filter(func(row: Dictionary) -> bool:return bool(row.equipment)==(order.tab=="equip"))
 	phase=HITCH.detail_next("store.goods",phase)
-	if _tab.is_empty() and _npc_buyback and _catalog_rows.is_empty():_tab="all"
 	_load_bag_rows(world)
 	phase=HITCH.detail_next("store.bag_rows",phase)
 	var spec: Dictionary={}
 	for name: String in OTHER:spec[name]={"exclude":true}
+	var coins: bool=_coin_shop()
+	spec["Nd_ClanCoin"]={"visible":true} if coins else {"exclude":true}
+	if coins:spec["Nd_ClanCoin/Text_Money"]={"role":"source_text","text":price_text(int(world.inventory.get(Runtime.ITEM_BINDINGS[COIN_CLASS],0)))}
 	spec["Nd_TopMenu/Btn_Close"]={"activate":Callable(self,"_close_requested")}
 	for tab_name: String in TAB_NODES:
 		var on: bool=_tab==tab_name
 		spec[P_BAG+"Tab/"+TAB_NODES[tab_name]+"_On"]={"visible":on}
 		spec[P_BAG+"Tab/"+TAB_NODES[tab_name]+"_Off"]={"visible":not on,"activate":Callable(self,"_set_tab").bind(tab_name)}
-	spec[P_BAG+"Nd_Number/Label_Count"]={"role":"source_text","text":str(_bag_rows.size()) if not _tab.is_empty() else ""}
+	spec[P_BAG+"Nd_Number/Label_Count"]={"role":"source_text","text":_slot_text(world)}
 	spec[P_BAG+"ScrollView"]={"role":"source_scroll","input":Callable(self,"_bag_input")}
 	# The goods list: 구매 목록 with 보유 / 가격 columns over the authored headers.
 	if _manual:spec["Store_PurchaseAuto"]={"exclude":true}
@@ -488,6 +507,9 @@ func _stage(filter_only: bool=false) -> Dictionary:
 		switches=weight_max.mount(_pack,next,Callable(self,"_max_requested"),order.records[ROOT] if _manual else {})
 	else:weight_max.reset()
 	_last_out=out
+	sell_list.scene=null
+	_prune_sell_list(world)
+	_show_sell_list()
 	Storage._input_below_content(next,out,P_BAG+"ScrollView")
 	_ensure_goods_rows()
 	# Any scroll (drag, wheel, a restored or set position) reveals its rows.
@@ -565,12 +587,13 @@ func _ensure_goods_rows() -> Dictionary:
 func _add_manual_row(content: Node2D, index: int, entry: Dictionary) -> Dictionary:
 	var row_out: Dictionary={}
 	var scratch: Dictionary=order.reads()
+	var coin: bool=entry.get("pay_class",0)==COIN_CLASS
 	var spec: Dictionary={
 		"Panel":{"input":Callable(self,"_list_input")},
 		"Panel/Label_Item":{"role":"source_text","text":entry.name},
 		"Panel/Label_Dsc":{"exclude":true},
-		"Panel/Label_Cost":{"role":"source_text","text":price_text(int(entry.price)) if int(entry.price)>=0 and entry.currency in ["","아데나"] else price_label(int(entry.price),str(entry.currency))},
-		"Panel/Sp_Payment":{"visible":entry.currency=="아데나" or entry.currency==""},
+		"Panel/Label_Cost":{"role":"source_text","text":price_text(int(entry.price)) if int(entry.price)>=0 and (entry.currency in ["","아데나"] or coin) else price_label(int(entry.price),str(entry.currency))},
+		"Panel/Sp_Payment":{"role":"source_asset_slot","visible":false} if coin else {"visible":entry.currency=="아데나" or entry.currency==""},
 		"Panel/Text_Amount":_owned_label(entry,int(entry.get("owned_count",0))),
 		"Panel/Btn_Store_List":{"activate":Callable(self,"_buy_requested").bind(index)},
 		"Panel/Btn_Tooltip":{"activate":Callable(self,"_product_info").bind(int(entry.class_id)),"visible":not entry.has("host_skill_id")},
@@ -586,6 +609,8 @@ func _add_manual_row(content: Node2D, index: int, entry: Dictionary) -> Dictiona
 		forward_drag(row.scene,row_out,"Panel/"+key,Callable(self,"_list_input"))
 	_route_slots(row.scene)
 	order._tree.add_row(content,Order.ROW,row.scene,index,_goods_size,ROW_GAP,scratch)
+	if coin:_class_picture(row.scene,row_out,"Panel/Sp_Payment",COIN_CLASS)
+	SellList.fit_label(row.scene,row_out,"Panel/Label_Item",str(entry.name))
 	return {"ok":true,"pictured":_goods_picture(row.scene,row_out,"Panel/Slot/Sp_IconSample",entry)}
 
 ## The owned count shares its place with the slot's bundle count: one of them.
@@ -648,9 +673,11 @@ func _reveal() -> void:
 func _refresh_grid(world: Node) -> Dictionary:
 	var started: int=HITCH.now()
 	_load_bag_rows(world)
+	_prune_sell_list(world)
+	_show_sell_list()
 	started=HITCH.detail_next("store.bag_rows",started)
 	var label: Dictionary=NamedTree.locate(_scene,_last_out,P_BAG+"Nd_Number/Label_Count")
-	if label.get("ok",false):label.player.set_bound_text(label.offset,str(_bag_rows.size()))
+	if label.get("ok",false):label.player.set_bound_text(label.offset,_slot_text(world))
 	for category: String in TAB_NODES:
 		for suffix: String in ["_Off","_On"]:
 			var found: Dictionary=NamedTree.locate(_scene,_last_out,P_BAG+"Tab/"+TAB_NODES[category]+suffix)
@@ -955,6 +982,7 @@ func _bag_tapped(at: int = -1) -> Dictionary:
 		var request: Dictionary=calculator.open(parent,diamond.maximum,Callable(self,"_diamond_review").bind(row,diamond,_sale_ticket))
 		if not request.get("handled",false):hud._report_original_window_unavailable("다이아 매입 수량",request)
 		return request
+	if not name.begins_with(HELD_TRADE.PREFIX) and _sell_list_ready():return _list_requested(hud,parent,row,decision)
 	var original_sale: bool=decision.route=="original"
 	# The keypad edits the selected row's quantity, including the older remainder.
 	var limit: int=maxi(1,int(row.get("movable",row.get("count",1))))
@@ -965,6 +993,104 @@ func _bag_tapped(at: int = -1) -> Dictionary:
 	if opened.get("handled",false):return {"ok":true,"requested_sale":name,"calculator":true,"maximum":limit}
 	hud._report_original_window_unavailable("판매 수량 입력",opened)
 	return opened
+
+## --- Sale list (Store_Sell, 모두 팔기) ----------------------------------------
+
+func _sell_list_ready() -> bool:
+	return sells() and order.available(_pack)
+
+## A listed item leaves the list again at the second tap; a stack asks for the
+## count first. Diamond sales and quest gear keep their own single sale.
+func _list_requested(hud: Node, parent: Object, row: Dictionary, decision: Dictionary) -> Dictionary:
+	var name: String=str(row.name)
+	var id: String=str(row.get("instance_id",""))
+	var limit: int=maxi(1,int(row.get("movable",row.get("count",1))))
+	if limit==1:
+		var listed: int=sell_list.index_of(name,id)
+		if listed>=0:
+			sell_list.remove(listed)
+			_show_sell_list()
+			return {"ok":true,"unlisted":name}
+		_list_item(1,row,decision,limit,_sale_ticket)
+		return {"ok":true,"listed":name}
+	_sale_ticket+=1
+	var opened: Dictionary=calculator.open(parent,limit,Callable(self,"_list_item").bind(row,decision,limit,_sale_ticket))
+	if opened.get("handled",false):return {"ok":true,"requested_sale":name,"calculator":true,"maximum":limit}
+	hud._report_original_window_unavailable("판매 수량 입력",opened)
+	return opened
+
+func _list_item(amount: int, row: Dictionary, decision: Dictionary, limit: int, ticket: int) -> void:
+	if not is_open() or not sells() or ticket!=_sale_ticket:return
+	var world: Node=_hud.get_ref().get_parent()
+	sell_list.stage(row,decision,limit,amount,ItemIdentity.display_name(_record(world,row),str(row.name)))
+	_show_sell_list()
+
+func _sell_list_changed() -> void:
+	_sale_ticket+=1
+	_show_sell_list()
+
+## Items that left the bag leave the list; a smaller stack lowers its count.
+func _prune_sell_list(world: Node) -> void:
+	if sell_list.lines.is_empty():return
+	var held: Dictionary={}
+	for row: Dictionary in rows_of(world.inventory,world.item_instances,world):held[[row.name,row.instance_id]]=int(row.count)
+	for index: int in range(sell_list.lines.size()-1,-1,-1):
+		var line: Dictionary=sell_list.lines[index]
+		var count: int=int(held.get([line.name,line.id],0))
+		if count<1:sell_list.lines.remove_at(index)
+		else:
+			line.limit=count
+			line.quantity=mini(int(line.quantity),count)
+
+## The sale panel is authored over the goods list: it shows while items are
+## listed, or always at a merchant who only buys.
+func _show_sell_list() -> void:
+	if not is_instance_valid(_scene):return
+	var on: bool=not sell_list.lines.is_empty() or sells() and _goods.is_empty() and _catalog_rows.is_empty()
+	if on and not is_instance_valid(sell_list.scene):
+		if not _sell_list_ready():return
+		var built: Dictionary=sell_list.mount(_pack,_scene,self,order.records)
+		if not built.ok:
+			sell_list.reset()
+			last_result["sell_list"]=built
+			return
+	if is_instance_valid(sell_list.scene):
+		sell_list.scene.visible=on
+		if on:sell_list.redraw()
+	if _manual and is_instance_valid(order.scene):
+		for offset: int in Order.PURCHASE_NODES:order.scene.source_nodes[offset].visible=not on
+	elif not _manual:
+		var goods: Dictionary=NamedTree.locate(_scene,_last_out,"Store_PurchaseAuto")
+		if goods.get("ok",false):goods.player.source_nodes[goods.offset].visible=not (on and is_instance_valid(sell_list.scene))
+	if is_instance_valid(weight_max.scene):weight_max.scene.visible=not on
+
+## One question for the whole list: every item with its count and price, and
+## the total. Nothing is sold before its answer; a sale cannot be taken back.
+func _batch_review() -> Dictionary:
+	if calculator.is_open() or not is_open() or sell_list.lines.is_empty():return {"ok":true,"ignored":true}
+	var hud: Node=_hud.get_ref()
+	var plan: Dictionary=SaleBatch.quote(hud.get_parent(),sell_list.lines,_diamonds)
+	if not plan.ok:
+		hud.show_message(plan.reason)
+		return {"ok":true,"refused":plan.reason}
+	_sale_ticket+=1
+	var body: Array[String]=[SALE_QUESTION,"%d종 · 총 %s 아데나 · 되찾을 수 없습니다" % [plan.lines.size(),price_text(int(plan.payment))]]
+	for line: Dictionary in plan.lines:body.append("%s ×%s · %s 아데나" % [line.shown,price_text(int(line.quantity)),price_text(int(line.payment))])
+	hud.confirm_source_action("모두 팔기","\n".join(body),"판매",Callable(self,"_batch_confirmed").bind(sell_list.lines.duplicate(true),int(plan.payment),_sale_ticket),true)
+	return {"ok":true,"review":true,"payment":int(plan.payment)}
+
+func _batch_confirmed(_count: int, lines: Array, payment: int, ticket: int) -> void:
+	if not is_open() or ticket!=_sale_ticket:return
+	_sale_ticket+=1
+	var hud: Node=_hud.get_ref()
+	var world: Node=hud.get_parent()
+	last_sale=SaleBatch.sell(world,lines,payment,_diamonds)
+	hud.show_message(last_sale.reason)
+	if not last_sale.ok:return
+	sell_list.lines.clear()
+	world._update_hud()
+	hud.refresh_inventory(world.inventory)
+	refresh()
 
 func _diamond_review(amount: int, row: Dictionary, first: Dictionary, ticket: int) -> void:
 	if not is_open() or not sells() or ticket!=_sale_ticket:return
@@ -1151,13 +1277,13 @@ func _finish_purchase(hud: Node, world: Object, result: Dictionary, cart: Dictio
 	if result.get("ok",false):
 		world.call("_update_hud")
 		hud.refresh_inventory(world.get("inventory"))
-		if not cart.is_empty() and _tab.is_empty() and _general_purchase():
+		if not cart.is_empty() and _general_purchase():
 			# Keep the order review, bundle size and price. No owned count
 			# column needs a second catalog projection after settlement.
 			_list.keep()
 			_stage(true)
 			return result
-		if cart.size()>1 and _tab.is_empty():
+		if cart.size()>1:
 			# Only ordinary Adena carts reach here. Prices and restrictions
 			# were re-quoted for payment. Reuse the listing, update counts
 			# (including any other bundle of the same class and blessing).

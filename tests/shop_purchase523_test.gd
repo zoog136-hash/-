@@ -456,21 +456,28 @@ static func confirm_cart(tree: SceneTree, window: Object) -> void:
 ## _sale_review): touches 확인 on every page, or 취소. False when none is open.
 static func confirm_sale(tree: SceneTree, hud: Node, accept: bool = true) -> bool:
 	var asked: bool = false
-	for page: int in 4:
+	var controller: Variant = hud.get("original_main_ui_controller")
+	var store: Variant = controller.get("_store_window") if is_instance_valid(controller) else null
+	if store != null and store.is_open() and not store.sell_list.lines.is_empty():
+		var sell: Control = store.sell_list.scene.source_nodes[33372].get_meta("source_button")._input_area
+		await _press(tree, sell)
+	for page: int in 8:
 		var dialog: Node = hud.get_node_or_null("Root/TwilightConfirmation")
 		# The purchase result window that follows takes the same node name.
 		if not is_instance_valid(dialog) or not dialog.is_visible_in_tree() or not "confirm_button" in dialog: return asked
 		asked = true
-		var button: Control = dialog.confirm_button if accept else dialog.cancel_button
-		var point: Vector2 = button.get_global_transform_with_canvas() * (button.size * 0.5)
-		for down: bool in [true,false]:
-			var event := InputEventScreenTouch.new()
-			event.position = tree.root.get_final_transform() * point
-			event.index = 42
-			event.pressed = down
-			tree.root.push_input(event,false)
-			await tree.process_frame
+		await _press(tree, dialog.confirm_button if accept else dialog.cancel_button)
 	return asked
+
+static func _press(tree: SceneTree, button: Control) -> void:
+	var point: Vector2 = button.get_global_transform_with_canvas() * (button.size * 0.5)
+	for down: bool in [true,false]:
+		var event := InputEventScreenTouch.new()
+		event.position = tree.root.get_final_transform() * point
+		event.index = 42
+		event.pressed = down
+		tree.root.push_input(event,false)
+		await tree.process_frame
 
 static func first_button(node: Node, visible_only: bool = false) -> Variant:
 	if visible_only and node is CanvasItem and not (node as CanvasItem).visible: return null

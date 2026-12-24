@@ -26,6 +26,8 @@ var records: Dictionary={}
 var tab: String="all"
 const Shop=preload("res://scripts/shop/source523_shop_runtime.gd")
 const PAGE_SIZE=5
+## Store_Sale, +10/+100/+1000 and 모두 구매, which the sale list replaces.
+const PURCHASE_NODES: Array[int]=[66288,54356,52960,51556,35228]
 var lines: Dictionary={}
 var pending: Dictionary={}
 var page: int=0

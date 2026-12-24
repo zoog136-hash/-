@@ -174,18 +174,24 @@ func _sell(window: RefCounted, name: String, id: String, count: int) -> Dictiona
 	await tap(point)
 	await frames(3)
 	var calc: RefCounted=window.calculator
-	if not calc.is_open():
+	var listed: int=window.sell_list.index_of(name,id)
+	if listed>=0 and count==1:
+		# One piece goes straight on the sale list.
+		out["maximum"]=window.sell_list.lines[listed].limit
+		out["keypad_value"]=1
+	elif not calc.is_open():
 		out["result"]="no_keypad:"+str(hud.message_label.text)
 		return out
-	out["maximum"]=calc.maximum
-	for digit: String in str(count):
-		var button: Control=_calc_button(calc,"Nd_Keypad/Btn_No_"+digit)
-		if button==null:out["result"]="no_digit";calc.cancel();return out
-		await tap(center(button))
-	out["keypad_value"]=calc.value
-	var select: Control=_calc_button(calc,"Btn_Select")
-	if select==null:out["result"]="no_select";calc.cancel();return out
-	await tap(center(select))
+	else:
+		out["maximum"]=calc.maximum
+		for digit: String in str(count):
+			var button: Control=_calc_button(calc,"Nd_Keypad/Btn_No_"+digit)
+			if button==null:out["result"]="no_digit";calc.cancel();return out
+			await tap(center(button))
+		out["keypad_value"]=calc.value
+		var select: Control=_calc_button(calc,"Btn_Select")
+		if select==null:out["result"]="no_select";calc.cancel();return out
+		await tap(center(select))
 	await SALE_REVIEW.confirm_sale(self,hud)
 	await frames(4)
 	out["message"]=str(hud.message_label.text)
