@@ -9,10 +9,5 @@
   ]
  },
  "atlases": {},
- "files": {
-  "UI/Main/Hud_CharInfo.csb": {
-   "sha256": "9532ebdf565004332c1a566ee9f7fbf839aaa580b2db3600a187633820c7d805",
-   "bytes": 80224
-  }
- }
+ "files": {}
 }

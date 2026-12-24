@@ -26,13 +26,19 @@ func run() -> void:
 	root.add_child(w)
 	current_scene=w
 	w.save_timer=-100000
+	var early: Variant=w.hud.get("original_main_ui_controller") if w.get("hud")!=null else null
+	evidence["mounted_before_character_choice"]=is_instance_valid(early) and early._alignment!=null
 	if PRESENCE.definitions() and check(QA.enter_game(w,"기사"),"actual Main map entry"):
 		hud=w.hud
+		var controller: Variant=hud.get("original_main_ui_controller")
+		# Mounted before the first frame after the map entry = under the
+		# loading screen, not during play.
+		evidence["mounted_at_entry"]=is_instance_valid(controller) and controller._alignment!=null
 		await QA.wait_for_aden_source(self,w)
 		w.field_population.set_process(false);w.player.set_physics_process(false)
 		w._clear_monsters();w._clear_drops()
 		await frames(10)
-		var controller: Variant=hud.get("original_main_ui_controller")
+		controller=hud.get("original_main_ui_controller")
 		if check(is_instance_valid(controller) and is_instance_valid(controller._char_scene),"the original HUD is mounted"):
 			ran=true
 			await exercise(controller)
@@ -59,7 +65,8 @@ func shown(controller: Node) -> Array:
 	var groups: Array=[]
 	var text: String=""
 	for group: String in ALIGN.GROUPS:
-		if not (scene.source_nodes[ALIGN.GROUPS[group][0]] as Node2D).is_visible_in_tree():continue
+		var node: Node2D=scene.source_nodes.get(ALIGN.GROUPS[group][0])
+		if node==null or not node.is_visible_in_tree():continue
 		groups.append(group)
 		text=str(scene.source_nodes[ALIGN.GROUPS[group][1]].get_meta("source_text").original_options.text)
 	return [groups,text]
@@ -76,8 +83,7 @@ func picture(name: String) -> void:
 func exercise(controller: Node) -> void:
 	var state: RefCounted=w.ai_users.state
 	w._publish_player_hud(false)
-	if not check(controller.alignment_result.get("ok",false),"the alignment nodes mount: "+str(controller.alignment_result)):return
-	var scene: Node2D=controller._alignment.scene
+	if not check(is_instance_valid(controller._alignment.scene),"the alignment nodes mount: "+controller._alignment.problem):return
 	check(shown(controller)==[["neutral"],"0"],"a new character shows neutral 0: "+str(shown(controller)))
 	await picture("value_0")
 	var stats: Array=[w._effective_defense(),w._effective_attack(),w._effective_max_hp()]
@@ -91,6 +97,7 @@ func exercise(controller: Node) -> void:
 	check(not state.is_chaotic(PLAYER) and state.name_state(PLAYER)=="neutral","-499 is still neutral for the name colour and AI users")
 	w._publish_player_hud(false)
 	check(not controller._alignment.show_value(-499,false),"an unchanged value writes nothing")
+	var scene: Node2D=controller._alignment.scene
 	check(not scene.is_processing() and scene.find_children("*","",true,false).all(func(node: Node) -> bool:return not node.is_processing()),"nothing of it runs per frame")
 	evidence["nodes"]=1+scene.find_children("*","",true,false).size()
 	cost(controller)
@@ -99,18 +106,27 @@ func exercise(controller: Node) -> void:
 	await reload(controller)
 
 func cost(controller: Node) -> void:
-	# A second mount measures what the first one holds.
+	# A second one measures what the first holds and what each step takes.
+	var children: int=controller._coordinates.get_child_count()
 	var before: int=OS.get_static_memory_usage()
 	var started: int=Time.get_ticks_usec()
-	var opened: RefCounted=ALIGN.COMPLETE.open_selected(ALIGN.INDEX)
-	evidence["read_ms"]=(Time.get_ticks_usec()-started)/1000.0
-	opened=null
-	before=OS.get_static_memory_usage()
-	started=Time.get_ticks_usec()
 	var again: RefCounted=ALIGN.new()
-	var result: Dictionary=again.mount(controller._coordinates,controller._pack,controller.HEADER,controller.HEADER_PROJECT)
-	evidence["mount"]={"ok":result.get("ok",false),"ms":(Time.get_ticks_usec()-started)/1000.0,"kb":int((OS.get_static_memory_usage()-before)/1024.0)}
-	if is_instance_valid(again.scene):again.scene.free()
+	check(again.mount(controller._coordinates,controller._pack,controller.HEADER,controller.HEADER_PROJECT),"a second mount works")
+	var read: int=Time.get_ticks_usec()
+	again.show_value(-1,false)
+	var built: int=Time.get_ticks_usec()
+	evidence["mount"]={"read_ms":(read-started)/1000.0,"build_ms":(built-read)/1000.0,"kb":int((OS.get_static_memory_usage()-before)/1024.0)}
+	started=Time.get_ticks_usec()
+	again.show_value(-20000,true)
+	evidence["mount"]["group_change_ms"]=(Time.get_ticks_usec()-started)/1000.0
+	started=Time.get_ticks_usec()
+	for i: int in range(1000):again.show_value(-20000,true)
+	evidence["mount"]["unchanged_us"]=(Time.get_ticks_usec()-started)/1000.0
+	again.scene.free()
+	# Without the records the HUD is as before.
+	var missing: RefCounted=ALIGN.new()
+	check(not missing.mount(controller._coordinates,controller._pack,controller.HEADER,controller.HEADER_PROJECT,"res://no_such_index.json") and not missing.show_value(5,false) and not missing.problem.is_empty(),"without the records nothing is mounted")
+	check(controller._coordinates.get_child_count()==children,"and the HUD gets no node")
 
 func draw_calls(scene: Node2D) -> void:
 	if DisplayServer.get_name()=="headless":return

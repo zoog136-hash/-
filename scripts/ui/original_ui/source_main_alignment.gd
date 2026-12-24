@@ -15,10 +15,14 @@ extends RefCounted
 ## the two High groups and the icon pulse clips (they would step every frame),
 ## the Btn_Tip_Stat hint and Fx_Alignment_Change.
 ##
-## The main UI pack holds this member without these nodes. Their records come
-## from the installed complete pack; the pictures (Atlas_Hud), the font and the
-## header position come from the main pack already in use.
+## The main UI pack holds this member without these nodes. Their records are
+## read from the complete pack's manifest (original_ui.json, always installed),
+## at the pinned bytes of the index; the member's own CSB file is not needed,
+## its identity is the one the main pack already verified. The pictures
+## (Atlas_Hud), the font and the header position come from the main pack.
+## Only the shown group is built; the ten groups' records stay packed.
 const COMPLETE=preload("res://scripts/ui/original_ui/source_complete_ui_scope.gd")
+const Images=preload("res://scripts/ui/source523_image_assets.gd")
 const Scene=preload("res://scripts/ui/original_ui/sprite_scene.gd")
 const INDEX="res://data/ui/current523_alignment_index.json"
 const MEMBER="UI/Main/Hud_CharInfo.csb"
@@ -51,7 +55,7 @@ class Borrowed extends RefCounted:
 	var manifest: Dictionary={}
 	var manifest_sha256: String=""
 	var tree: Dictionary={}
-	func scene(member: String) -> Dictionary:return tree.duplicate(true) if member==MEMBER else {}
+	func scene(member: String) -> Dictionary:return tree if member==MEMBER else {}
 	func layout_source(member: String) -> Dictionary:return main.layout_source(member)
 	func texture(reference: Dictionary, cocos_pixels: bool=false) -> Texture2D:return main.texture(reference,cocos_pixels)
 	func font(reference: Dictionary) -> FontFile:return main.font(reference)
@@ -69,35 +73,74 @@ static func group_for(value: int, purple: bool) -> String:
 var scene: Node2D
 var shown_value: int=0
 var shown_group: String=""
+## The last failed read or build ("" when shown).
+var problem: String=""
+var _records: PackedByteArray
+var _parent: WeakRef
+var _pack: Borrowed
+var _header: String=""
+var _project: int=0
 
-func mount(parent: Node, main: RefCounted, header: String, project: int) -> Dictionary:
-	var source: RefCounted=COMPLETE.open_selected(INDEX)
-	if source==null:return {"ok":false,"code":"source_alignment_scope_unavailable"}
-	var pack:=Borrowed.new()
-	pack.main=main
-	pack.manifest=source.manifest.duplicate()
-	pack.manifest["scenes"]={MEMBER:true}
-	# No manifest SHA: the renderer then keeps no second copy of this one-time
-	# projection. No clip is played, so its timelines are not built either.
-	pack.tree=_stat_only(source.manifest.scenes[MEMBER])
-	_drop_text_notes(pack.tree.nodeTree)
+func mount(parent: Node, main: RefCounted, header: String, project: int, index: String=INDEX) -> bool:
+	var whole: Dictionary=_read_member(index)
+	var identity: Dictionary=main.manifest.get("files",{}).get(MEMBER,{})
+	if whole.is_empty() or whole.get("_source_sha256")!=identity.get("sha256"):
+		problem="source_alignment_records_unavailable"
+		return false
+	_records=var_to_bytes(_stat_only(whole))
+	_parent=weakref(parent)
+	_header=header
+	_project=project
+	_pack=Borrowed.new()
+	_pack.main=main
+	_pack.manifest={"files":{MEMBER:identity}}
+	return true
+
+## The complete pack's record of the member, checked against the index.
+static func _read_member(index_file: String) -> Dictionary:
+	var index: Variant=JSON.parse_string(FileAccess.get_file_as_string(index_file)) if FileAccess.file_exists(index_file) else null
+	if not index is Dictionary or index.get("source_manifest_sha256")!=COMPLETE.MANIFEST_SHA:return {}
+	var selection: Dictionary=Images.original_ui_selection(OS.get_cmdline_user_args(),
+		OS.get_environment("TWILIGHT_SOURCE523_UI_ICONS"),OS.get_environment("TWILIGHT_SOURCE523_UI_ICONS_SHA256"))
+	if selection.get("sha256")!=COMPLETE.SELECTION_SHA:return {}
+	var path: String=ProjectSettings.globalize_path(str(selection.get("path",""))).get_base_dir().path_join("complete_pack/original_ui.json")
+	if not FileAccess.file_exists(path):return {}
+	var file:=FileAccess.open(path,FileAccess.READ)
+	if file==null or file.get_length()!=int(index.manifest_bytes):return {}
+	var span: Array=index.scenes[MEMBER]
+	file.seek(int(span[0]))
+	var bytes: PackedByteArray=file.get_buffer(int(span[1]))
+	var hash:=HashingContext.new()
+	hash.start(HashingContext.HASH_SHA256)
+	hash.update(bytes)
+	if hash.finish().hex_encode()!=str(span[2]):return {}
+	var value: Variant=JSON.parse_string(bytes.get_string_from_utf8())
+	return value if value is Dictionary else {}
+
+func _build(group: String) -> bool:
+	var parent: Node=_parent.get_ref() as Node if _parent!=null else null
+	if parent==null or _records.is_empty():return false
+	var nodes: Array=GROUPS[group]
+	var tree: Dictionary=bytes_to_var(_records)
+	var stat: Dictionary=tree.nodeTree.children[0]
+	stat["children"]=(stat.children as Array).filter(func(child: Dictionary) -> bool:return int(child._offset)==nodes[0])
+	_pack.tree=tree
 	var offsets: Array[int]=[]
-	var bindings: Dictionary={}
-	for group: String in GROUPS:
-		var nodes: Array=GROUPS[group]
-		for offset: int in nodes:offsets.append(offset)
-		bindings[nodes[0]]={"visible":false}
-		bindings[nodes[1]]={"role":"source_text","text":"0"}
+	offsets.assign(nodes)
 	var built:=Scene.new()
-	var result: Dictionary=built.configure_project(pack,header,project,bindings,offsets)
-	# The mounted scene keeps its own nodes; the whole member is not needed.
-	pack.tree={}
+	var result: Dictionary=built.configure_project(_pack,_header,_project,{nodes[0]:{"visible":true},nodes[1]:{"role":"source_text","text":"0"}},offsets)
+	_pack.tree={}
 	if not result.get("ok",false):
+		problem=str(result.get("error",""))
 		built.free()
-		return result
+		_records=PackedByteArray()
+		return false
+	if is_instance_valid(scene):
+		scene.get_parent().remove_child(scene)
+		scene.queue_free()
 	parent.add_child(built)
 	scene=built
-	return result
+	return true
 
 ## The member's root with Nd_Stat alone (its other children are mounted by
 ## source_main_vitals_bindings and source_main_primary_stats).
@@ -105,6 +148,7 @@ static func _stat_only(whole: Dictionary) -> Dictionary:
 	var tree: Dictionary=whole.duplicate()
 	var node: Dictionary=(whole.nodeTree as Dictionary).duplicate()
 	node["children"]=(node.children as Array).filter(func(child: Dictionary) -> bool:return int(child._offset)==ND_STAT).duplicate(true)
+	_drop_text_notes(node)
 	tree["nodeTree"]=node
 	var action: Dictionary=(whole.action as Dictionary).duplicate()
 	action["timeLines"]=[]
@@ -123,12 +167,9 @@ static func _drop_text_notes(node: Dictionary) -> void:
 
 ## Writes only when the number or its group changes.
 func show_value(value: int, purple: bool) -> bool:
-	if not is_instance_valid(scene):return false
 	var group: String=group_for(value,purple)
 	if group==shown_group and value==shown_value:return false
-	if group!=shown_group and not shown_group.is_empty():scene.set_bound_visible(GROUPS[shown_group][0],false)
-	scene.set_bound_text(GROUPS[group][1],str(value))
-	if group!=shown_group:scene.set_bound_visible(GROUPS[group][0],true)
+	if group!=shown_group and not _build(group):return false
 	shown_group=group
 	shown_value=value
-	return true
+	return scene.set_bound_text(GROUPS[group][1],str(value)).get("ok",false)

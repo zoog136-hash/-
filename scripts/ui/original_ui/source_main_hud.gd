@@ -151,7 +151,6 @@ var _primary_stats_model: Dictionary={}
 var _primary_stats_attempted: bool=false
 ## The player's alignment beside the attack value (null: not mounted yet).
 var _alignment: RefCounted
-var alignment_result: Dictionary={}
 var _native_buttons: RefCounted
 var _auto_message: RefCounted
 var _auto_message_scene: Node2D
@@ -2580,7 +2579,11 @@ func set_player_alignment(value: int, purple: bool) -> void:
 	if not is_instance_valid(_char_scene):return
 	if _alignment==null:
 		_alignment=Alignment.new()
-		alignment_result=_alignment.mount(_coordinates,_pack,HEADER,HEADER_PROJECT)
+		_alignment.mount(_coordinates,_pack,HEADER,HEADER_PROJECT)
+		_alignment.show_value(value,purple)
+		# Without the records the HUD stays as it was; said once.
+		if not _alignment.problem.is_empty():print("ALIGNMENT_HUD not shown: ",_alignment.problem)
+		return
 	_alignment.show_value(value,purple)
 
 func refresh_primary_stats() -> Dictionary:
