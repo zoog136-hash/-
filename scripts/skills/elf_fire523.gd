@@ -97,7 +97,7 @@ func _label(target: TwilightMonster) -> Label:
 func _show_heat(entry: Dictionary) -> void:
 	if not is_instance_valid(entry.label): return
 	entry.label.text = "과열 %d" % int(entry.count)
-	entry.label.modulate = COLORS[mini((int(entry.count) - 1) / 5, 3)]
+	entry.label.add_theme_color_override("font_color", COLORS[mini((int(entry.count) - 1) / 5, 3)])
 
 ## 선 버스트 on a target this elf heated: the stage's own weapon hit takes the
 ## place of the magic one and uses the heat up, landed or not.
