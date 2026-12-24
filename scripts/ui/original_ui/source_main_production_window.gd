@@ -1795,6 +1795,9 @@ func _collection_pressed() -> Dictionary:
 	var opened: Dictionary=controller.try_open_overlay_window("item_book",[_product_class_id(world,recipe),"",false])
 	if not opened.get("ok",false):return _notice("이 아이템의 컬렉션을 열 수 없습니다.")
 	controller.close_feature_windows("item_book")
+	# As 거래소 does: the collection takes this window's place. Left open under
+	# it, the category names (authored zOrder 1) lay over the collection's own.
+	controller.close_production_window()
 	return opened
 
 func _recipe_item_info(world: Node, row: Dictionary) -> Dictionary:
