@@ -98,7 +98,7 @@ func _dialog() -> Control:
 	return open if is_instance_valid(open) and not open.is_queued_for_deletion() else null
 
 ## Real taps where a player registers a dropped stack: the settings window, and
-## the 자동 row of the sale screen shown without the original UI. That list
+## the 자동 row of the warehouse screen shown without the original UI. That list
 ## carries the receipted stack's ID; the rule is made for the name, or the next
 ## pickup's stack would be left out.
 func _by_touch() -> void:
@@ -111,7 +111,7 @@ func _by_touch() -> void:
 		window.list.select(at)
 		window._select(at)
 		await frames(3)
-		for scroll: Node in window.find_children("*", "ScrollContainer", true, false): scroll.ensure_control_visible(window.register)
+		for scroll: Node in window.find_children("*", "ScrollContainer", true, false): if scroll.is_ancestor_of(window.register): scroll.ensure_control_visible(window.register)
 		await frames(3)
 		if await _hit(window.register, "등록"):
 			var saved: Array = JSON.parse_string(FileAccess.get_file_as_string(world.save_path())).inventory_automation.sell
@@ -119,32 +119,34 @@ func _by_touch() -> void:
 	_clear("sell")
 	hud._close_workspace()
 	await frames(5)
-	hud._open_window("sell", "확인", "확인")
-	var screen: Control = preload("res://scripts/ui/renewal_sell.gd").new()
+	hud._open_window("warehouse", "확인", "확인")
+	var screen: Control = preload("res://scripts/ui/renewal_warehouse.gd").new()
 	hud.workspace.mount(screen)
 	screen.configure(hud)
 	hud.transaction_view = screen
 	await frames(8)
 	var index: int = -1
 	for line: int in screen.entries.size(): if screen.entries[line].name == shard: index = line
-	if not check(index >= 0 and not str(screen.entries[index].get("instance_id", "")).is_empty(), "the sale list shows the receipted stack"): return
+	if not check(index >= 0 and not str(screen.entries[index].get("instance_id", "")).is_empty(), "the list shows the receipted stack"): return
 	screen.listing.select(index)
-	screen._select(index)
+	screen._selected(index)
 	var row: Control = screen.auto_controls
 	row.keep.value = 90
 	await frames(3)
 	if not await _hit(row.select_button, "자동 처리 등록"): return
-	check(row.keep.editable and auto.state.sell.size() == 1 and auto.state.sell[0].id == "" and int(auto.state.sell[0].keep) == 90 and row.selected_label.text.contains("자동 처리 중"), "자동 처리 등록 makes a rule for its name: %s %s" % [auto.state.sell, hud.message_label.text])
-	var gold: int = world.gold
-	if await _hit(row.get_node("AutoActions/AutoFill"), "자동 담기") and check(_dialog() != null and "\n".join(_dialog()._pages).contains("×10 ·"), "the cart asks for the 10 units above the 90 kept"):
-		await _hit(_dialog().confirm_button, "모두 팔기")
+	check(row.keep.editable and auto.state.deposit.size() == 1 and auto.state.deposit[0].id == "" and int(auto.state.deposit[0].keep) == 90 and row.selected_label.text.contains("자동 처리 중"), "자동 처리 등록 makes a rule for its name: %s %s" % [auto.state.deposit, hud.message_label.text])
+	if await _hit(row.get_node("AutoActions/AutoFill"), "자동 담기") and check(_dialog() != null and "\n".join(_dialog()._pages).contains("×10"), "the cart asks for the 10 units above the 90 kept"):
+		await _hit(_dialog().confirm_button, "모두 맡기기")
 		await frames(8)
 		await _save_worker()
-		check(world.gold == gold + 10 * unit and _sides(shard) == [90, 90, 0, 0], "and sells them: %s" % [_sides(shard)])
-	check(await _give(SHARD, 10) and _sides(shard) == [100, 100, 0, 0], "100 again")
-	_clear("sell")
+		check(_sides(shard) == [90, 90, 10, 10], "and stores them: %s" % [_sides(shard)])
+	_clear("deposit")
 	hud._close_workspace()
 	await frames(5)
+	for id: String in world.warehouse.instances.keys(): world._warehouse_transfer(shard, 10, "withdraw", id)
+	world._refresh_inventory_hud()
+	await _save_worker()
+	check(_sides(shard) == [100, 100, 0, 0], "100 in the bag again: %s" % [_sides(shard)])
 
 ## Gear by ID and a receipted stack in one plan.
 func _whole_plan() -> void:
