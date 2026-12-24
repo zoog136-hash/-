@@ -280,6 +280,7 @@ func _process(delta: float) -> void:
 	# Main-thread publication only; independent of the disabled Android SP2
 	# worker policy. Also reaps abandoned first-page requests after a slot left.
 	preload("res://scripts/resources/cooked_actor_store.gd").pump_prepared_pages()
+	preload("res://scripts/resources/cooked_actor_store.gd").pump_ahead_pages()
 	super._process(delta)
 	if _retry.is_empty(): return
 	var hitch_started: int = FRAME_HITCH.now()
