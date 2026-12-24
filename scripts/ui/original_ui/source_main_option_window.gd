@@ -708,7 +708,7 @@ func choose(key: String, value: String) -> Dictionary:
 ## A Btn_CheckBox choice: its popup when it has one, else the next choice.
 func _choice_pressed(key: String) -> Dictionary:
 	if _dragged():return {"ok":true,"ignored_after_drag":true}
-	if UNSUPPORTED.has(_canonical(key)):return _say(UNSUPPORTED_TEXT)
+	if UNSUPPORTED.has(_canonical(key)) and _popup!=key:return _say(UNSUPPORTED_TEXT)
 	if POPUPS.has(key):
 		_popup="" if _popup==key else key
 		var staged: Dictionary=_stage()
