@@ -678,6 +678,7 @@ CHECKS = [
     ('original_lobby_scope_test', []),
     ('lobby_character_pictures_main_test', []),
     ('lobby_character_body_original_test', []),
+    ('original_lobby_texts_main_test', []),
     ('release_dev_tools_gate_main_test', []),
     ('repeat_attack_procs_main_test', []),
     ('release_screen_scrub_test', []),
@@ -1093,6 +1094,7 @@ CHECKS = [
     ('second_tick_worn_main_test', []),
     ('self_heal_publish_main_test', []),
     ('player_hit_worn_hold_main_test', []),
+    ('worn_sums_main_test', []),
     ('combat_skill_pass_main_test', []),
     ('boss_mark_reuse_main_test', []),
     ('frame_hitch_boss_save_marks_main_test', []),
@@ -1589,6 +1591,8 @@ ISOLATED_CHECKS = frozenset({
     'original_lobby_scope_test',
     # Creates two characters in the real account store and writes the lobby scope.
     'lobby_character_pictures_main_test',
+    # Writes the lobby scope.
+    'original_lobby_texts_main_test',
     # Enters the actual Main (writes a save) with the release screens previewed.
     'release_dev_tools_gate_main_test',
     'repeat_attack_procs_main_test',
@@ -1767,6 +1771,7 @@ ISOLATED_CHECKS = frozenset({
     'bag_change_publish_main_test',
     'chance_craft_owned_result_main_test',
     'player_hit_worn_hold_main_test',
+    'worn_sums_main_test',
     'combat_skill_pass_main_test',
     'boss_mark_reuse_main_test',
     'frame_hitch_boss_save_marks_main_test',
@@ -2896,6 +2901,7 @@ def main():
                       'second_tick_worn_main_test':'HUD_PUBLISH_WORN_RESULT',
                       'self_heal_publish_main_test':'SELF_HEAL_PUBLISH_RESULT',
                       'player_hit_worn_hold_main_test':'PLAYER_HIT_WORN_HOLD_RESULT',
+                      'worn_sums_main_test':'PLAYER_HIT_WORN_HOLD_RESULT',
                       'combat_skill_pass_main_test':'COMBAT_SKILL_PASS_RESULT', 'source523_combat_feedback_main_test':'COMBAT_FEEDBACK_MAIN_RESULT', 'frame_hitch_boss_save_marks_main_test':'FRAME_HITCH_MARKS_RESULT', 'combat_first_hit_after_change_main_test':'COMBAT_FIRST_HIT_RESULT', 'boss_mark_reuse_main_test':'BOSS_MARK_REUSE_RESULT', 'boss_spawn_admission_reuse_main_test':'BOSS_SPAWN_ADMISSION_RESULT',
                       'bag_substitute_index_test':'BAG_SUBSTITUTE_INDEX_RESULT',
                       'content_window_actions_main_test':'CONTENT_WINDOW_RESULT',
@@ -3339,6 +3345,7 @@ def main():
                       'original_lobby_scope_test':'ORIGINAL_LOBBY_SCOPE_RESULT',
                       'lobby_character_pictures_main_test':'LOBBY_CHARACTER_PICTURES_RESULT',
                       'lobby_character_body_original_test':'LOBBY_CHARACTER_BODY_RESULT',
+                      'original_lobby_texts_main_test':'ORIGINAL_LOBBY_TEXTS_RESULT',
                       'release_dev_tools_gate_main_test':'RELEASE_DEV_TOOLS_GATE_RESULT',
                       'repeat_attack_procs_main_test':'REPEAT_ATTACK_PROCS_RESULT',
                       'release_screen_scrub_test':'RELEASE_SCREEN_SCRUB_RESULT',
