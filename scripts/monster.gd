@@ -458,6 +458,8 @@ func _setup_traced(record: Dictionary, player_ref: TwilightPlayer, world_ref: No
 	life_id += 1
 	_hunt_scaled = false
 	_hunt_boss = false
+	local_power = false
+	last_attack_row = {}
 	cell_speed = 0.0
 	cell_reach = 0.0
 	hero_magic_only = false
@@ -526,6 +528,7 @@ func _setup_traced(record: Dictionary, player_ref: TwilightPlayer, world_ref: No
 	_source_bow_ammo_sprite = 0
 	if record.get("source_m_default_basic_attack")==true and current_catalog!=null:
 		_source_basic_dice=current_catalog.default_physical_dice(source_m_npc_id)
+		if current_service.has_method("prepare"): current_service.prepare(source_m_npc_id)
 		if not source_action_contract_required:
 			_source_bow_ammo_sprite=current_catalog.ordinary_bow_ammo_sprite(source_m_npc_id)
 	var default_accuracy: int = monster_level + 10 + int(round(float(attack_power) * 0.25))
@@ -763,12 +766,28 @@ func retry_source_view() -> bool:
 func _hide_source_only_native_media() -> void:
 	if not _source_only_native_visuals: return
 	# These are the historical Sprite/species owners, not the current source view.
-	motion.frame_source = null
-	sprite.texture = null
-	sprite.material = null
-	sprite.hide()
-	if is_instance_valid(species_visual): species_visual.hide()
-	if has_node("GroundShadow"): $GroundShadow.hide()
+	# They stay as they are from step to step: write only what came back.
+	if motion.frame_source != null: motion.frame_source = null
+	if sprite.texture != null: sprite.texture = null
+	if sprite.material != null: sprite.material = null
+	if sprite.visible: sprite.hide()
+	if is_instance_valid(species_visual) and species_visual.visible: species_visual.hide()
+	if not is_instance_valid(_ground_shadow): _ground_shadow = get_node_or_null("GroundShadow")
+	if _ground_shadow != null and _ground_shadow.visible: _ground_shadow.hide()
+
+var _ground_shadow: Node = null
+
+## The historical sprite follows the motion pose. An actor drawn by its original
+## 523 body keeps that sprite empty and hidden: only the pose's own state moves.
+func _pose_sprite() -> void:
+	if _source_only_native_visuals and motion.frame_source == null and sprite.texture == null and not sprite.visible: motion.sample_hidden()
+	else: motion.apply(sprite, animation_base_scale)
+
+## Nothing holds, stuns, frightens, petrifies or freezes this monster. false
+## only means "ask each of them".
+func _uncontrolled() -> bool:
+	return stun_remaining <= 0.0 and hold_remaining <= 0.0 and fear_remaining <= 0.0 and _source_petrification_origin.is_empty() \
+		and EQUIPMENT523_INVOKE_DEBUFF._active.is_empty() and not custom_frozen()
 
 func custom_frozen() -> bool:
 	return is_instance_valid(world_controller) and world_controller.get("halphas_star")!=null and world_controller.halphas_star.combat.frozen(self)
@@ -795,9 +814,10 @@ func _physics_step(delta: float) -> void:
 		if hp_bar.max_value!=effective_hp:
 			hp=mini(hp,effective_hp)
 			hp_bar.max_value=effective_hp;hp_bar.value=hp
-	tick_reveal523(delta)
-	advance_source_option_debuffs(delta)
-	preload("res://scripts/loot/patch523_weapon_bleed.gd").tick(self,delta)
+	# Most monsters carry none of these: ask before calling.
+	if reveal_lock523 != 0.0: tick_reveal523(delta)
+	if not source_option_debuffs.is_empty(): advance_source_option_debuffs(delta)
+	if not patch523_weapon_bleed.is_empty(): preload("res://scripts/loot/patch523_weapon_bleed.gd").tick(self,delta)
 	source_boss_combat.tick(delta)
 	# Only bosses own warning/release lifetimes; normal actors have no such clock.
 	if is_boss and is_instance_valid(species_visual): species_visual.tick(delta)
@@ -806,7 +826,7 @@ func _physics_step(delta: float) -> void:
 		if visual_parked: restore_visual()
 		velocity = Vector2.ZERO
 		motion.advance(delta, Vector2.ZERO)
-		motion.apply(sprite, animation_base_scale)
+		_pose_sprite()
 		animation_state = motion.state
 		_advance_source_m_view(delta)
 		if is_instance_valid(species_visual):
@@ -825,18 +845,18 @@ func _physics_step(delta: float) -> void:
 	# keeps 30 Hz.
 	var decision_interval: float = .032
 	if not on_screen and not is_boss and not motion.active and aggro_remaining <= 0.0 and not returning_home \
-			and not is_stunned() and not is_held() and not is_feared() and poison_remaining <= 0.0 and bleed_remaining <= 0.0:
+			and (_uncontrolled() or (not is_stunned() and not is_held() and not is_feared())) and poison_remaining <= 0.0 and bleed_remaining <= 0.0:
 		decision_interval = OFFSCREEN_DECISION_INTERVAL
 	if ai.is_empty() or decision_elapsed>=decision_interval:
 		var ai_started: int = FRAME_HITCH.now()
 		_tick_ai(decision_elapsed)
 		FRAME_HITCH.detail("monster.ai", ai_started)
 		decision_elapsed = 0.
-	elif not motion.active and not is_stunned() and not is_held() and not custom_frozen():
+	elif not motion.active and (_uncontrolled() or (not is_stunned() and not is_held() and not custom_frozen())):
 		# Decisions/status clocks run at 30 Hz. Movement, facing, animation and
 		# strike markers still advance every physics frame at the engine cadence.
 		_move_on_map()
-	if is_stunned() or is_feared() or custom_frozen(): motion.cancel_attack()
+	if not _uncontrolled() and (is_stunned() or is_feared() or custom_frozen()): motion.cancel_attack()
 	var motion_started: int = FRAME_HITCH.now()
 	motion.advance(delta, (global_position - previous) / maxf(delta, 0.001))
 	FRAME_HITCH.detail("monster.motion", motion_started)
@@ -850,7 +870,7 @@ func _physics_step(delta: float) -> void:
 	var drawn: bool = boss_telegraph or on_screen or get_viewport_rect().grow(160).has_point(get_global_transform_with_canvas().origin)
 	if drawn:
 		var anim_started: int = FRAME_HITCH.now()
-		motion.apply(sprite, animation_base_scale)
+		_pose_sprite()
 		if is_instance_valid(species_visual): species_visual.update_pose()
 		FRAME_HITCH.detail("monster.anim", anim_started)
 	animation_state = motion.state
@@ -883,8 +903,14 @@ func _tick_ai(delta: float) -> void:
 	if dead or not is_instance_valid(target_player):
 		velocity = Vector2.ZERO
 		return
-	_tick_stun(delta); _tick_silence(delta); _tick_hold(delta); _tick_fear(delta)
-	_tick_poison(delta); _tick_bleed(delta); _tick_slow(delta)
+	# Each clock is asked at its own turn: poison can kill, a tick can add another.
+	if stun_remaining != 0.0: _tick_stun(delta)
+	if silence_remaining != 0.0: _tick_silence(delta)
+	if hold_remaining != 0.0: _tick_hold(delta)
+	if fear_remaining != 0.0: _tick_fear(delta)
+	if poison_remaining > 0.0: _tick_poison(delta)
+	if bleed_remaining > 0.0: _tick_bleed(delta)
+	if slow_remaining > 0.0: _tick_slow(delta)
 	if dead: velocity = Vector2.ZERO; return
 	if source_action_contract_required and (not source_boss_combat.active() or not is_instance_valid(source_m_view)):
 		# An explicit native action actor must never fall back to a host basic
@@ -921,7 +947,7 @@ func _tick_ai(delta: float) -> void:
 	enraged = next_enraged
 	_refresh_overhead_ui(distance)
 	if cell_reach > 0.0: distance = _target_distance()
-	if is_stunned() or is_feared() or custom_frozen():
+	if not _uncontrolled() and (is_stunned() or is_feared() or custom_frozen()):
 		motion.cancel_attack()
 		if is_instance_valid(species_visual): species_visual.warning_active = false
 		velocity = _fear_velocity() if is_feared() and not is_held() and not custom_frozen() and not source_option_petrified() else Vector2.ZERO
@@ -972,6 +998,11 @@ func _tick_ai(delta: float) -> void:
 	if provoked: aggro_remaining = maxf(aggro_remaining,2.)
 	var kind: String = current_attack_type()
 	var attack_range: float = current_attack_range()
+	var source523 = _patch523_service()
+	var original_attacks: bool = source523 != null and source523.owns_actor(self)
+	if original_attacks:
+		var row_reach: float = source523.reach(self,distance)
+		if row_reach > 0.0: attack_range = row_reach
 	if motion.active:
 		# A moving melee target can invalidate the windup and trigger pursuit;
 		# an already released projectile remains independent of this pose.
@@ -985,8 +1016,7 @@ func _tick_ai(delta: float) -> void:
 		sight_clock = .12+float(get_instance_id()%5)*.008
 		sight_cached = world_controller._has_line_of_sight_world(global_position,target_player.global_position) if distance<=maxf(attack_range,620. if is_boss else attack_range) else false
 	var sight: bool = sight_cached and distance<=maxf(attack_range,620. if is_boss else attack_range)
-	var source523 = _patch523_service()
-	if source523 != null and source523.owns_actor(self):
+	if original_attacks:
 		if source523.try_begin(self,sight): return
 		# Never turn an unhandled heal/summon/plate into the generic damage or
 		# authored special attack. Existing movement/safe/leash logic remains.
@@ -1023,8 +1053,7 @@ func _tick_ai(delta: float) -> void:
 	if distance<=attack_range and sight:
 		velocity = Vector2.ZERO
 		if attack_cooldown<=0.:
-			var source_settings: Dictionary=world_controller.PATCH523_ENHANCE.policy()
-			var source_speed: float=clampf(1.0+source_equipment_modifier("source_attack_speed_pct")/100.0,float(source_settings.get("source_buff_attack_speed_factor_min",.05)),float(source_settings.get("source_buff_attack_speed_factor_max",5)))
+			var source_speed: float=attack_speed_factor()
 			attack_cooldown = AI_POLICY.attack_interval(attack_interval, enraged)/source_speed
 			var style: String = motion.profile.motion_style if kind=="melee" else ("magic" if kind=="magic" else "bow")
 			motion.begin_attack(minf(.68,attack_interval*.75)/source_speed,target_player.global_position-global_position,style,motion.profile.marker_for(style))
@@ -1107,19 +1136,42 @@ func apply_hunt_balance() -> void:
 	# reads is_boss, which a field boss of the original spawn rows does not set.
 	if _hunt_boss and undead and not status_immunities.has("turnUndead"): status_immunities.append("turnUndead")
 	# Accuracy defaults were derived from the original power in setup.
-	attack_power *= 2
+	if local_power: attack_power *= LOCAL_POWER
 	if _hunt_boss:
 		hp = mini(hp, max_hp)
 		hp_bar.max_value = max_hp
 		hp_bar.value = hp
-	else:
+	elif local_power:
 		melee_accuracy *= 2
 		ranged_accuracy *= 2
 		magic_accuracy *= 2
 
+## The hunt adjustment's x2 on damage and accuracy. Since 2026-12-24 ("몬스터 공격력
+## 원본대로해") a monster has neither; only a host whose foes
+## are balanced by the game itself (혈맹 레이드, 켄트 공성 근위병, a boss's
+## summoned helpers) sets local_power and keeps the former result.
+const LOCAL_POWER: int = 2
+var local_power: bool = false
+## The compiled original NpcAttack row of the last attack begun on the player
+## (npc_attack_rows523.gd: "id", "change_target", ...); {} before the first one.
+## A strike on an AI user picks no row and leaves this as it is.
+var last_attack_row: Dictionary = {}
+
 # Physical NpcAttack dice replace attack_power; never scale both inputs.
 func hunt_physical_roll(amount: int) -> int:
-	return amount * 2 if _hunt_scaled else amount
+	return amount * LOCAL_POWER if _hunt_scaled and local_power else amount
+
+## The strike on an AI user, as before that decision.
+func ai_user_power() -> int:
+	return attack_power * LOCAL_POWER if _hunt_scaled and not local_power else attack_power
+
+## The monster's attack speed from its own haste and from the player's debuffs.
+func attack_speed_factor() -> float:
+	var settings: Dictionary = world_controller.PATCH523_ENHANCE.policy()
+	var factor: float = 1.0+source_equipment_modifier("source_attack_speed_pct")/100.0
+	var service523 = _patch523_service()
+	if service523 != null: factor *= service523.extensions.speed_factor(self,"AttackSpeedBonus")
+	return clampf(factor,float(settings.get("source_buff_attack_speed_factor_min",.05)),float(settings.get("source_buff_attack_speed_factor_max",5)))
 
 func hunt_base_experience() -> int:
 	return exp_reward * 2 if _hunt_scaled and not _hunt_boss else exp_reward
@@ -2117,6 +2169,21 @@ func _launch_projectile(id: int, kind: String, delay: float = 0., ratio: float =
 		options.merge(visual)
 	world_controller.combat_flights.launch(origin,target_player,kind,_resolve_attack.bind(id,kind,life_id,ratio,context.duplicate(true)),800. if kind=="magic" else 1100.,delay,options)
 
+## The arrow of an original bow row: its own rolled damage lands where it hits.
+func fire_npc_arrow(raw: int, ammo: int) -> void:
+	_source_bow_ammo_sprite = ammo
+	var options: Dictionary = {"aim":target_player.combat_hit_position(),"hit_radius":30.,"obstruction":_projectile_clear,"color":Color(1,.87,.5)}
+	var origin: Vector2 = combat_hit_position()+motion.direction*visual_height*.18
+	if source_m_view is CURRENT523_SOURCE_M_VIEW:
+		var bank: Dictionary = source_m_view.selection_status.get("source_bank_context",{}).get("current523_source_bank",{})
+		options.merge(preload("res://scripts/animation/current523_ammo_flight.gd").npc_arrow_options(world_controller.combat_flights,origin,options.aim,ammo,bank))
+	world_controller.combat_flights.launch(origin,target_player,"ranged",_land_npc_arrow.bind(raw,life_id),1100.,0.,options)
+
+func _land_npc_arrow(raw: int, born: int) -> void:
+	if dead or born != life_id or not _target_attackable(): return
+	if not world_controller._has_line_of_sight_world(global_position,target_player.global_position): return
+	world_controller.resolve_patch523_npc_hit(self,raw,{},"ranged")
+
 func _projectile_clear(from: Vector2, to: Vector2) -> bool:
 	if dead: return false
 	# Projectiles draw at torso height; map obstruction checks use their ground
@@ -2146,9 +2213,11 @@ func _move_on_map() -> void:
 		return
 	var move_started: int = FRAME_HITCH.now()
 	var controller: Node = world_controller
-	if not _patrol_allows(global_position+velocity*get_physics_process_delta_time()): velocity = Vector2.ZERO
-	if is_instance_valid(controller) and controller.has_method("constrain_original_motion"):
-		controller.constrain_original_motion(self)
+	# A standing monster has no step to refuse; it still settles its contacts.
+	if velocity != Vector2.ZERO:
+		if not _patrol_allows(global_position+velocity*get_physics_process_delta_time()): velocity = Vector2.ZERO
+		if is_instance_valid(controller) and controller.has_method("constrain_original_motion"):
+			controller.constrain_original_motion(self)
 	move_and_slide()
 	FRAME_HITCH.detail("monster.move", move_started)
 
@@ -2312,7 +2381,9 @@ func hit_armor_class() -> int:
 	# worse armor and makes it easier to hit (physical_hit_chance).
 	var base: int = armor_class
 	var source523 = _patch523_service()
-	return base-int(source523.extensions.actor_values(self).get("ArmorClass",0)) if source523 != null else base
+	if source523 == null: return base
+	var buffs: Dictionary = source523.extensions.actor_values(self)
+	return base-int(buffs.get("ArmorClass",0))-int(buffs.get("ArmorClassBonus",0))
 
 func _patch523_service() -> RefCounted:
 	return world_controller.get("patch523_npc_spells") if is_instance_valid(world_controller) else null

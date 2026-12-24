@@ -459,7 +459,27 @@ func rampage() -> void:
 	check(is_equal_approx(world._active_item_buff_percent("move_speed") - before, 15.0) and AURA.buff_value(world, "attack_speed") == 15 and AURA.buff_value(world, "damage_amp_pct") == 15, "speeds and damage +15%")
 	world.player.apply_stun(3.0); world.player.apply_hold(3.0); world.player.apply_fear(3.0, Vector2.ZERO)
 	check(not world.player.is_stunned() and not world.player.is_held() and not world.player.is_feared() and AURA.blocks_buff_group(world, 4), "no stun, hold or fear")
+	# Nor by the original spells monsters cast, which keep their own timers.
+	var npc: Object = world.patch523_npc_spells
+	var cast: Dictionary = {}
+	for row: Dictionary in load("res://scripts/resources/current523_definition_rows.gd").rows("NpcAttack"):
+		if int(row.IsSpell) != 1 or cast.size() == 3: continue
+		var kind: String = str(npc.status_plan(int(row.SpellID)).get("kind", ""))
+		if kind in ["stun", "hold", "fear"] and not cast.has(kind): cast[kind] = int(row.SpellID)
+	check(cast.size() == 3, "a monster spell of each control: %s" % [cast])
+	target.stun_accuracy = 100000
+	target.magic_accuracy = 100000
+	for kind: String in cast:
+		var landed: bool = false
+		for i: int in 60: landed = landed or npc.apply_status(target, cast[kind])
+		check(not landed and npc.player_buffs.is_empty(), "%s of a monster spell is refused during 램페이지" % kind)
 	AURA.tick(world, 5.1)
+	for kind: String in cast:
+		var landed: bool = false
+		for i: int in 200: landed = landed or npc.apply_status(target, cast[kind])
+		check(landed, "%s lands once 램페이지 is over" % kind)
+		npc.clear()
+		world.player.clear_status_effects()
 	check(world._active_item_buff_percent("move_speed") == before and not AURA.blocks_buff_group(world, 4), "5 s")
 	world.player.apply_stun(3.0)
 	check(world.player.is_stunned(), "then controls work again")
