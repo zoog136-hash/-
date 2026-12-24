@@ -48,7 +48,7 @@ func _process(delta: float) -> void:
 			if not is_instance_valid(slot.monster): continue
 			var monster: TwilightMonster=slot.monster as TwilightMonster
 			if monster.dead or monster.global_position.distance_squared_to(world.player.global_position)<=PARK_DISTANCE*PARK_DISTANCE: continue
-			if str(slot.region.get("mode","")) == "boss":
+			if _keeps_life(slot.region):
 				boss_director.capture(str(field.data.map_id),slot.region,monster)
 			slot.monster=null
 			monster.set_physics_process(false)

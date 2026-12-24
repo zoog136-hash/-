@@ -13,6 +13,7 @@ var failures: Array[String]=[]
 var checks:=0
 var roster_done:=false
 var reviews_done:=false
+var management_done:=false
 
 func _initialize() -> void:
 	run.call_deferred()
@@ -54,9 +55,10 @@ func run() -> void:
 			if check(is_instance_valid(controller),"installed original UI"):
 				await roster()
 				await reviews()
+				await management()
 		world.queue_free()
 		await frames()
-	if mounted:check(roster_done and reviews_done,"completed touch sequence")
+	if mounted:check(roster_done and reviews_done and management_done,"completed touch sequence")
 	print("CLAN_ORIGINAL_TOUCH_RESULT ",JSON.stringify(PRESENCE.partial({"checks":checks,"failures":failures,"installed":mounted},mounted,"original clan windows on actual Main")))
 	quit(0 if failures.is_empty() else 1)
 
@@ -114,10 +116,21 @@ func roster() -> void:
 	if not await menu("clan523"):return
 	var window: RefCounted=controller.clan_window()
 	if not check(window!=null and window.is_open(),"original clan frame"):return
-	window.set_name_text("검증")
+	window.set_name_text("")
 	if not await press("_create_requested"):return
+	check(not hud.has_node("Root/TwilightConfirmation") and not world.clan523.has_clan(),"an empty name is refused before the question")
+	window.set_name_text("검증")
+	var funds: int=world.gold
+	if not await press("_create_requested"):return
+	if not await cancel_review():return
+	check(not world.clan523.has_clan() and world.gold==funds,"취소 founds nothing and pays nothing")
+	if not await press("_create_requested"):return
+	if not await press("_accept"):return
+	check(world.clan523.has_clan() and world.gold==funds-100000,"확인 founds the clan for its fee once")
 	var service: Object=world.ai_users
 	service.state.reset()
+	if not await relation(window,service):return
+	if not await donation(window):return
 	for i: int in 10:
 		var id: String="test"+str(i)
 		service.state.state.roster[id]={"id":id,"name":"유저"+str(i),"class_id":"knight","level":45,"exp":0,"alignment":100,"clan":"","personality":"defender","gear":1.0,"pk":0,"kills":0,"deaths":0,"potions":30}
@@ -170,6 +183,54 @@ func roster() -> void:
 		check(window.is_open() and window.roster.section==section and not hud.workspace.visible,"management shortcut "+section)
 	roster_done=true
 
+func shown_text(suffix: String) -> String:
+	for node: Node in hud.find_children(suffix.get_file(),"Node2D",true,false):
+		if node.is_visible_in_tree() and node.has_meta("source_text") and node.get_meta("original_ui_source",{}).get("scene")==suffix.get_base_dir():return "".join(node.get_meta("source_text").source_lines)
+	return ""
+
+## 혈맹 정보's 적대 / 동맹 side: listed, a day before 삭제, then deleted.
+func relation(window: RefCounted,service: Object) -> bool:
+	if not check(window.relation.available(window._pack),"original relation pages"):return false
+	var enemy: String="UI/Clan/Clan_Tab_Join_Info_Enemy.csb"
+	check(shown_text(enemy+"/Text_Number")=="적대 혈맹 0/120" and shown_text(enemy+"/Text_Message")=="적대 혈맹이 없습니다.","an empty enemy list names its limit")
+	check(shown_text("UI/Clan/Clan_Tab_Join_Info.csb/Text_Member_1")=="1/50","혈맹 인원 shows its limit")
+	check(service.clan_action("enemy","wind").get("ok",false),"fixture: a declared clan")
+	window.refresh()
+	await frames()
+	check(shown_text(enemy+"/Text_Number")=="적대 혈맹 1/120" and shown_text("UI/Clan/Clan_List_Join_Enemy.csb/Label_Name")=="바람길","the declared clan is listed")
+	if not await press("_toggle","wind"):return false
+	if not await press("_delete"):return false
+	check(service.state.declared("wind") and not hud.has_node("Root/TwilightConfirmation"),"삭제 waits a day after the declaration")
+	service.state.state.declared["wind"]=int(service.state.now())-90000
+	window.refresh()
+	await frames()
+	if not await press("_delete"):return false
+	if not await cancel_review():return false
+	check(service.state.declared("wind"),"취소 keeps the enemy")
+	if not await press("_delete"):return false
+	if not await press("_accept"):return false
+	check(not service.state.declared("wind") and shown_text(enemy+"/Text_Number")=="적대 혈맹 0/120","확인 deletes it")
+	for tab: String in ["ally","request"]:
+		if not await press("_select",tab):return false
+		check(window.relation.tab==tab,"relation tab "+tab)
+	check(shown_text("UI/Clan/Clan_Tab_Join_Info_Request.csb/Text_Message")=="동맹 요청이 없습니다.","no request waits")
+	return true
+
+func donation(window: RefCounted) -> bool:
+	var before: Array=[world.gold,world.clan523.export_state()]
+	if not await press("_open_donate"):return false
+	if not await press("_donate_requested"):return false
+	if not await cancel_review():return false
+	check(world.gold==before[0] and world.clan523.export_state()==before[1],"취소 donates nothing")
+	if not await press("_donate_requested"):return false
+	if not await press("_accept"):return false
+	check(world.gold==before[0]-200000 and str(hud.message_label.text).begins_with("200,000 아데나를 기부하고 혈맹 경험치 90EXP"),"확인 donates once and names what was given")
+	if not await press("_item_info"):return false
+	check(controller.item_tooltip_is_open() and window.donate_is_open(),"a weekly reward opens its item information")
+	hud._close_workspace()
+	await frames()
+	return await menu("clan523")
+
 func find_text(node: Node,text: String) -> Control:
 	if node is CanvasItem and not node.is_visible_in_tree():return null
 	if node is Button and text in node.text:return node
@@ -210,15 +271,49 @@ func reviews() -> void:
 	# lacks the optional index, without changing any installed pack files.
 	var selected:=OS.get_environment("TWILIGHT_SOURCE523_UI_ICONS")
 	OS.set_environment("TWILIGHT_SOURCE523_UI_ICONS","user://missing-storage-selection/icons.json")
-	# The window keeps the records it read from the installed index. A device
-	# without the index never had them.
-	dispatch._complete.clear()
+	dispatch._complete.clear() # the open window keeps the records it has read
 	var fallback:=await press("_storage")
 	OS.set_environment("TWILIGHT_SOURCE523_UI_ICONS",selected)
-	dispatch._complete.clear()
 	if not fallback:return
 	for button: String in ["ExpeditionExchangeDiamonds","ExpeditionOpenBox"]:
 		if not await local(hud.find_child(button,true,false),button):return
 		if not await cancel_review():return
 		check(rt.state.storage==before and gold==world.gold and diamonds==rt.diamond_balance(),"cancel preserves reward and balances")
 	reviews_done=true
+
+## 혈맹 관리: 적대 선포 and 추방 ask first, a raid starts from the original
+## popup, and the 아지트 NPCs refuse with the original lines.
+func management() -> void:
+	var service: Object=world.ai_users
+	service.state.state.roster["foe"]={"id":"foe","name":"적","class_id":"knight","level":45,"exp":0,"alignment":100,"clan":"crimson","personality":"defender","gear":1.0,"pk":0,"kills":0,"deaths":0,"potions":30}
+	hud.open_clan_manage523("diplomacy")
+	await frames()
+	check(hud.workspace.find_children("*","Label",true,false).any(func(label: Label) -> bool:return label.text.begins_with("붉은달") and label.text.contains("전쟁 중")),"a clan that fights us is named at war, as on the AI 유저 screen")
+	if not await local(hud.workspace.find_child("ClanEnemy_wind",true,false),"declare"):return
+	if not await cancel_review():return
+	check(not service.state.declared("wind"),"취소 declares nothing")
+	if not await local(hud.workspace.find_child("ClanEnemy_wind",true,false),"declare again"):return
+	if not await press("_accept"):return
+	check(service.state.declared("wind"),"확인 declares once")
+	hud.open_clan_manage523("raids")
+	await frames()
+	var raids: Array=hud.workspace.find_children("*","Label",true,false).map(func(label: Label) -> String:return label.text)
+	check(not raids.any(func(line: String) -> bool:return line.contains("할파스") or line.contains("ServerLimitset") or line.contains(" HP ")),"no closed server raid and no raw HP in the list")
+	if not await local(hud.workspace.find_child("ClanRaidList",true,false),"raid list"):return
+	var popup: RefCounted=controller.feature_window("clan_raid")
+	if not check(popup!=null and popup.is_open() and not hud.workspace.visible,"the original 혈맹 레이드 popup opens"):return
+	check(int(popup.last_result.filled.raids)==7 and int(popup.last_result.filled.pictures)==7,"seven raids with their original pictures: "+str(popup.last_result.filled))
+	if not await press("_locked"):return
+	check(popup.selected==0 and str(hud.message_label.text).begins_with("혈맹레벨 10"),"a raid above the clan level says its level")
+	world.clan523.state.experience=20000000
+	popup.refresh()
+	await frames()
+	if not await press("_select"):return
+	if not await press("_portal"):return
+	check(popup.selected==1 and world.clan523.state.get("raid",{}).get("active",{}).is_empty() and hud.message_label.text=="차원의 열쇠가 부족합니다.","포탈생성 without the key starts nothing")
+	hud._close_workspace()
+	var town=preload("res://scripts/npc/source523_town_npcs.gd")
+	check(town.hideout_refusal(world,{"source523_category":"AgitTeleporter"})=="아지트가 없습니다." and town.hideout_refusal(world,{"source523_category":"AgitMerchant"})=="지금은 이용할 수 없습니다.","아지트 NPCs refuse with the original lines")
+	world.clan523.state.experience=0
+	check(town.hideout_refusal(world,{"source523_category":"AgitMerchant"}).contains("혈맹 레벨 4") and town.hideout_refusal(world,{"source523_category":"Merchant"}).is_empty(),"the rent names its clan level; other NPCs are untouched")
+	management_done=true
