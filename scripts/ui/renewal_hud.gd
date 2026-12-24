@@ -726,6 +726,7 @@ func _process(delta: float) -> void:
 func _process_step(delta: float) -> void:
 	super._process(delta)
 	if _notice_left > 0.0 or not _notice_fifo.is_empty(): _tick_system_loot(delta)
+	if not _enhancement_told.is_empty(): _tell_enhancement()
 	if not minimap_mounted:
 		var minimap: Control = $Root.get_node_or_null("FieldMinimap")
 		if minimap != null:
@@ -1968,7 +1969,7 @@ func _update_system_lines() -> void:
 func _tick_system_loot(delta: float) -> void:
 	# Chat can receive a committed grant during BM_Gacha. Hold its visual
 	# until the reel (including a chain of physical retries) releases input.
-	if original_gacha_reveal_open() or _alchemy_revealing(): return
+	if original_gacha_reveal_open() or _alchemy_revealing() or _enhancement_revealing(): return
 	_notice_left -= delta
 	if _notice_left > 0.0: return
 	if not is_instance_valid(original_main_ui_controller): return
@@ -1983,6 +1984,23 @@ func _tick_system_loot(delta: float) -> void:
 func _alchemy_revealing() -> bool:
 	if not is_instance_valid(original_main_ui_controller) or not original_main_ui_controller.has_method("refine_window"): return false
 	var window: Variant = original_main_ui_controller.refine_window()
+	return window != null and window.revealing()
+
+## What a 강화 roll writes to the log, held while its result is still unseen.
+var _enhancement_told: Array[Callable] = []
+
+func after_enhancement_reveal(tell: Callable) -> void:
+	_enhancement_told.append(tell)
+	_tell_enhancement()
+
+func _tell_enhancement() -> void:
+	if _enhancement_revealing(): return
+	var told: Array[Callable] = _enhancement_told
+	_enhancement_told = []
+	for tell: Callable in told: tell.call()
+
+func _enhancement_revealing() -> bool:
+	var window: Variant = _original_enchant_window()
 	return window != null and window.revealing()
 
 func reset_inventory_notice() -> void:
@@ -4686,7 +4704,7 @@ func show_enhancement_result(result_type: String, item_name: String, from_level:
 	if window != null:
 		if window.has_method("set_result_reward"): window.call("set_result_reward", {"label":"축복의 가루","amount":powder} if powder > 0 else {})
 		if bool(window.call("present_result",result_type,from_level,to_level)):
-			if not powder_text.is_empty(): show_message(powder_text)
+			if not powder_text.is_empty(): after_enhancement_reveal(show_message.bind(powder_text))
 			return
 	if requires_original_inventory_ui():
 		var result: String=str({"success":"강화 성공","decrease":"강화 하락","destroy":"장비 소실","maintain":"강화 유지"}.get(result_type,"강화 결과"))
