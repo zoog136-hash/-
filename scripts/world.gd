@@ -1155,7 +1155,7 @@ func _process_frame(delta: float) -> void:
 	# the heal spell pass). Auto hunt itself keeps its per-frame cadence.
 	var heal_tick: Dictionary = ORIGINAL_AUTOSLOT.timer_step(auto_heal_sweep_elapsed, delta)
 	auto_heal_sweep_elapsed = float(heal_tick.elapsed)
-	var auto_active: bool = player.auto_enabled and not player.is_stunned() and charge_skill.is_empty()
+	var auto_active: bool = player.auto_enabled and not player.is_stunned() and charge_skill.is_empty() and not (original_skills != null and original_skills.auto_paused())
 	if bool(heal_tick.fired):
 		ORIGINAL_AUTOSLOT.manager_callback(auto_active, true, _auto_quickslot_queued_pass, _auto_quickslot_spell_pass, _auto_quickslot_aux_pass)
 		FRAME_HITCH.detail("world.auto_slots", step)
@@ -1844,6 +1844,7 @@ func _deal_held_player_hit(target: TwilightMonster, normal_damage: int, critical
 	_note_hit(target)
 	if ordinary_attack and job_class == "기사" and target.is_stunned() and original_skills != null:
 		normal_damage += int(float(normal_damage) * original_skills.stat("referenceVsStunned") / 100.0)
+	if ordinary_attack and attack_kind == "melee" and original_skills != null: normal_damage += original_skills.target_melee_damage(target)
 	var deal_stage: int = FRAME_HITCH.now()
 	normal_damage+=card_collections.death_damage_bonus()
 	normal_damage+=preload("res://scripts/crafting/patch523_final_blow.gd").conditional_magic_damage(self,target,by_spell)
@@ -1862,6 +1863,7 @@ func _deal_held_player_hit(target: TwilightMonster, normal_damage: int, critical
 	var drain: int = (1 if _has_hp_absorption() else 0)+int(growth.bonus("hp_drain:flat"))
 	if ordinary_attack and active_skill_buffs.has("파워 블러드"):
 		drain += mini(100, int(normal_damage * float(active_skill_buffs["파워 블러드"].get("skill_stats", {}).get("referenceLifesteal", 0))))
+	if ordinary_attack and original_skills != null: drain += int(original_skills.extra_stat("attackDrainHp"))
 	if drain>0:
 		# Extra damage and healing represent the exact same amount of
 		# HP stolen from the target, capped by its remaining HP.
@@ -1913,7 +1915,7 @@ func _deal_held_player_hit(target: TwilightMonster, normal_damage: int, critical
 			if scoped is Dictionary:adjusted_damage+=int(scoped.get(target.source_m_npc_id,0))
 			else:adjusted_damage+=int(NATIVE_PROJECTION523.runtime_npc_group_damage(record).get(target.source_m_npc_id,0))
 	if target.is_undead() and (not by_spell or settings.get("source_undead_scope","")=="all_successful_hits"):
-		var maximum: int=maxi(0,int(_equipment_inven_sum("source_undead_damage_max")))
+		var maximum: int=maxi(0,int(_equipment_inven_sum("source_undead_damage_max"))+(int(original_skills.extra_stat("undeadDamageMax")) if original_skills != null else 0))
 		if maximum>0:
 			var minimum: int=clampi(int(settings.get("source_undead_damage_min",1)),0,maximum)
 			adjusted_damage+=rng.randi_range(minimum,maximum)
@@ -1925,7 +1927,7 @@ func _deal_held_player_hit(target: TwilightMonster, normal_damage: int, critical
 	hit_context.flat_reduction=maxi(0,before_reduction-adjusted_damage)
 	if attack_kind == "magic" and target.has_meta("magic_shield_reduction_percent"):
 		var shield: float = float(target.get_meta("magic_shield_reduction_percent"))
-		var pierce: float = clampf(_equipped_numeric_sum("source_card_magic_penetration_pct"),0.0,100.0)
+		var pierce: float = clampf(_equipped_numeric_sum("source_card_magic_penetration_pct")+(original_skills.extra_stat("magicShieldPierce") if original_skills != null else 0.0),0.0,100.0)
 		adjusted_damage = half_elixir.shield_damage(adjusted_damage, shield*(1.0-pierce/100.0))
 	hit_context.pvp=bool(target.get_meta("is_player_combatant",false))
 	if hit_context.pvp:adjusted_damage+=_pvp_outgoing_bonus(kind)
@@ -2433,6 +2435,7 @@ func _damage_reduction_ignore(kind: String) -> int:
 			total += int(item.get("damage_reduction_ignore", item.get("damageReductionIgnore", 0)))
 	for record: Dictionary in _equipment523_bonus_records():
 		total += int(record.get("damage_reduction_ignore", record.get("damageReductionIgnore", 0)))
+	if original_skills != null: total += int(original_skills.extra_stat("reductionIgnore") + original_skills.extra_stat(kind + "ReductionIgnore"))
 	_stat_memo_end()
 	return maxi(0, total)
 
@@ -2473,6 +2476,7 @@ func _damage_reduction_ignore_percent(kind: String) -> float:
 	if monsterbook523_runtime != null: total += float(monsterbook523_runtime.reduction_ignore_percent(kind))
 	if weapon_mastery != null: total += float(weapon_mastery.reduction_ignore_percent(kind, _mastery_actual_weapon_type()))
 	if growth != null and growth.get("combat") != null: total += float(growth.combat.reduction_ignore_percent(kind))
+	if original_skills != null: total += original_skills.extra_stat("reductionIgnorePct") + original_skills.extra_stat(kind + "ReductionIgnorePct")
 	return maxf(0.0, total)
 
 ## More flat reduction than any target has: a hit that passes it all. A target
@@ -5006,11 +5010,15 @@ func _ground_pickup_radius() -> float:
 	if job_class != "뇌신" or original_skills == null: return GROUND_PICKUP_RADIUS
 	return GROUND_PICKUP_RADIUS + clampf(original_skills.stat("pickupRange"), 0.0, 70.0)
 
+var _cannot_loot_said: int = 0
 func _collect_ground_drop_timed(drop: Button) -> bool:
 	if patch523_npc_spells.blocks("CannotLoot"): return false
 	if player.is_stunned() or player.is_feared() or player.is_held(): return false
 	if original_skills!=null and original_skills.stat("cannotLoot")>0:
-		hud.show_message("번개화 유지 중에는 아이템을 주울 수 없습니다")
+		# The automatic pickup asks again and again; say it once in a while.
+		if Time.get_ticks_msec() >= _cannot_loot_said:
+			_cannot_loot_said = Time.get_ticks_msec() + 5000
+			hud.show_message("이 효과가 유지되는 동안 아이템을 주울 수 없습니다")
 		return false
 	if not ground_loot.valid_view(drop): return false
 	var pending: Dictionary = ground_loot.records[str(drop.get_meta("id"))]
@@ -5441,9 +5449,9 @@ static func _drop_entry_item_class_id(entry: Dictionary) -> int:
 func _original_final_blow(amount: int) -> Dictionary:
 	var title_terms: Dictionary=titles.final_blow_terms()
 	var collection_terms: Dictionary=card_collections.final_blow_terms()
-	var chance: float=float(title_terms.chance)+float(collection_terms.chance)+_equipped_numeric_sum("source_card_final_blow_pct")
+	var chance: float=float(title_terms.chance)+float(collection_terms.chance)+_equipped_numeric_sum("source_card_final_blow_pct")+(original_skills.extra_stat("finalBlowChance") if original_skills!=null else 0.0)
 	var flat: int=int(title_terms.flat)+int(collection_terms.flat)+int(_equipped_numeric_sum("source_card_final_blow_damage"))
-	var amplification: float=float(title_terms.amplification)+float(collection_terms.amplification)+_equipped_numeric_sum("source_card_final_blow_scale")
+	var amplification: float=float(title_terms.amplification)+float(collection_terms.amplification)+_equipped_numeric_sum("source_card_final_blow_scale")+(original_skills.extra_stat("finalBlowScale") if original_skills!=null else 0.0)
 	if chance<=0.0:return {"damage":amount,"triggered":false}
 	return BLOCK_FINAL.final_blow(amount,chance,flat,amplification,rng)
 
@@ -5577,6 +5585,10 @@ func _respawn_player(message_text: String) -> void:
 func _on_player_poison_tick(damage_value: int) -> void:
 	if damage_value <= 0 or hp <= 0:
 		return
+	# PoisonDamageReductionPercent of a worn buff (앱솔루트 배리어: 100 %).
+	if original_skills != null:
+		damage_value = int(round(damage_value * (1.0 - clampf(original_skills.extra_stat("poisonDamageReductionPct"), 0.0, 100.0) / 100.0)))
+		if damage_value <= 0: return
 	var poison_damage: int = growth.guardian_combat.poison_damage(card_collections.incoming_damage(half_elixir.incoming(_source_dot_damage(damage_value,"poison"), "poison", false, false, true),"poison"))
 	hp = maxi(0, hp - poison_damage)
 	player.show_poison_damage(poison_damage)
@@ -5749,6 +5761,7 @@ func _resolve_player_hit(attacker: TwilightMonster, damage_value: int, attack_ty
 	if original_skills != null and hp > 0 and reduced > 0 and job_class in ["신성검사", "광전사"]:
 		var recovery: int = int(float(reduced) * original_skills.stat("referenceDamageRecovery"))
 		if recovery > 0: hp = mini(_effective_max_hp(), hp + recovery)
+	if original_skills != null and hp > 0 and reduced > 0: original_skills.heal_from_damage(reduced)
 	patch523_npc_spells.extensions.on_player_event("attacked")
 	if hp>0 and int(option_result.heal)+int(guardian_result.heal)>0:hp=mini(_effective_max_hp(),hp+int(option_result.heal)+int(guardian_result.heal))
 	# 강화 단계 방어 발동 (Defence_Spell: 피격 시 HP/MP 회복), defence_spell523.gd.
@@ -5909,6 +5922,8 @@ func _on_stat_increase_requested(stat_name: String) -> void:
 	var property := stat_name.to_lower() + "_stat"
 	var base: int = get(property)
 	var limit := BONUS_STAT_CAP.BASE_LIMIT + bonus_stat_cap_extension
+	# AllowMaxStatAmount (오버 파워: STR +10).
+	if original_skills != null: limit += int(original_skills.stat("statCap" + stat_name))
 	if base >= limit:
 		hud.show_message("%s 기본 스탯 상한 %d에 도달했습니다" % [stat_name, limit])
 		return
@@ -6757,7 +6772,13 @@ func _active_item_buff_percent(key: String) -> float:
 ## 2, potion 1); 1단 (27) and 3단 (33) are other groups and still add.
 const SPEED_BUFF_GROUP: int = 28
 func speed_buff_outranked(source: Variant) -> bool:
-	if original_skills == null or not source is Dictionary or int(source.get("BuffGroupID", 0)) != SPEED_BUFF_GROUP: return false
+	if original_skills == null or not source is Dictionary: return false
+	# A cast skill buff of the item's own exclusive group (스피드 마스터 with the
+	# dragon pearl, group 33) counts once.
+	for buff: Variant in active_skill_buffs.values():
+		var held: Variant = (buff as Dictionary).get("source_buff_group", []) if buff is Dictionary else []
+		if held is Array and held.size() == 2 and int(held[0]) == int(source.get("BuffGroupID", 0)) and int(held[1]) >= int(source.get("BuffGroupPriority", 0)): return true
+	if int(source.get("BuffGroupID", 0)) != SPEED_BUFF_GROUP: return false
 	var passive: int = original_skills.catalog.speed_passive_priority(SPEED_BUFF_GROUP)
 	return passive > 0 and passive >= int(source.get("BuffGroupPriority", 0))
 
@@ -6802,6 +6823,7 @@ func _use_timed_item_buff_core(record: Dictionary) -> bool:
 	mark_ownership_changed()
 	inventory[item_name] = int(inventory.get(item_name, 0)) - 1
 	active_item_buffs[item_name] = buff
+	if original_skills != null: original_skills.end_buffs("break_on_item_use")
 	var cooldown: float = float(buff.get("cooldown", 0.0))
 	if cooldown > 0.0:
 		item_use_cooldowns[item_name] = cooldown
@@ -9467,6 +9489,7 @@ func _source_hp_potion_parameters(heal_amount: int) -> Dictionary:
 
 func _source_hp_potion_committed(amount: int) -> void:
 	if amount>0:patch523_npc_spells.extensions.on_player_event("healed")
+	if original_skills!=null:original_skills.end_buffs("break_on_item_use")
 
 func _return_to_spawn_input() -> void:
 	if MAP_LOADING.busy(self) or death_recovery.blocked() or patch523_npc_spells.blocks("CannotTeleport"): return
@@ -13215,7 +13238,7 @@ func _source_elemental_flat_damage(target: TwilightMonster, by_spell: bool=false
 	if by_spell and settings.get("source_elemental_scope","")!="all_successful_hits":return 0
 	var result: int=0
 	for channel: String in ["fire","water","wind","earth"]:
-		var amount: float=maxf(0.0,_equipment_inven_sum("source_elemental_flat_"+channel))
+		var amount: float=maxf(0.0,_equipment_inven_sum("source_elemental_flat_"+channel)+(original_skills.extra_stat("elementFlat_"+channel) if original_skills!=null else 0.0))
 		if amount<=0:continue
 		var resistance: float=clampf(target.elemental_resistance_percent(channel),float(settings.get("source_elemental_resistance_min",-80)),float(settings.get("source_elemental_resistance_max",85)))
 		var adjusted: float=amount*(1.0-resistance/100.0)
@@ -13613,10 +13636,16 @@ func _active_skill_buff_total(key: String) -> int:
 
 func _active_skill_speed_multiplier() -> float:
 	var multiplier: float = 1.0
+	# Original MoveSpeedBonus rows add up; two buffs of one exclusive group are
+	# never worn together (skill_service.apply_buff).
+	var original: float = 0.0
 	for value: Variant in active_skill_buffs.values():
-		if value is Dictionary:
-			multiplier = maxf(multiplier, float((value as Dictionary).get("speed", 1.0)))
-	return multiplier
+		if not value is Dictionary: continue
+		var speed: float = float((value as Dictionary).get("speed", 1.0))
+		if (value as Dictionary).has("source_buff_class_id"): original += speed - 1.0
+		else: multiplier = maxf(multiplier, speed)
+	if original_skills != null: original += original_skills.peace_speed_percent() / 100.0
+	return multiplier + original
 
 func _tick_skill_buffs(delta: float, publish: bool = true) -> bool:
 	if active_skill_buffs.is_empty():
@@ -15045,19 +15074,25 @@ func _current_attack_range_cells() -> int:
 	if plan_override > 0: return plan_override
 	var weapon: Dictionary = _equipped_weapon_record()
 	var bonus: int = 0
+	var reach: int = 0
 	if original_skills != null:
 		bonus = int(original_skills.local_runtime.attack_range_bonus())
 		if job_class in ["암흑기사", "마검사", "뇌신", "다크엘프", "신성검사", "투사"]:
-			bonus += int(original_skills.stat("referenceReach") / 30.0)
-	# 어쌔신 (크로우·이도류 2칸): the original new range.
+			reach = int(original_skills.stat("referenceReach") / 30.0)
+	# ChangeWeaponAttackRange (어쌔신 크로우·이도류 2칸, 소드 마스터리 양손검 2칸)
+	# and AttackRange (버서커스 5칸) state the new range; Add… is on top.
 	var changed: int = 1
-	if original_skills != null and job_class == "다크엘프":
-		changed = maxi(1, int(original_skills.stat("weaponRange%d" % original_skills.catalog.source_weapon_type_id())))
+	if original_skills != null:
+		var weapon_type: int = original_skills.catalog.source_weapon_type_id()
+		changed = maxi(1, maxi(int(original_skills.extra_stat("weaponRange%d" % weapon_type)), int(original_skills.extra_stat("weaponRangeAll"))))
+		bonus += int(original_skills.extra_stat("weaponRangeAdd%d" % weapon_type))
 	var native: Dictionary = preload("res://scripts/loot/patch523_ammo.gd").weapon_type(weapon)
-	if not native.is_empty(): return maxi(changed,int(native.get("AttackRange",1))) + bonus
+	# The estimated reach (referenceReach) stands in for that new range: the
+	# longer of the two, never their sum.
+	if not native.is_empty(): return maxi(changed,int(native.get("AttackRange",1)) + reach) + bonus
 	if weapon.has("attackRangeCells"):
-		return maxi(changed, int(weapon.get("attackRangeCells", 1))) + bonus
-	return maxi(changed, _weapon_range_cells_from_type(_current_weapon_type())) + bonus
+		return maxi(changed, int(weapon.get("attackRangeCells", 1)) + reach) + bonus
+	return maxi(changed, _weapon_range_cells_from_type(_current_weapon_type()) + reach) + bonus
 
 func _weapon_cell_distance(target: TwilightMonster) -> int:
 	if target == null:
@@ -15413,7 +15448,7 @@ func _stat_step_bonus(value: int, baseline: int, divisor: float) -> int:
 	return int(floor(float(delta) / divisor))
 
 func _melee_damage_stat() -> int:
-	return _effective_attack() + int(original_skills.stat("meleeDamage") if original_skills != null else 0) + _catalog_damage_adjustment("melee") + _catalog_stat_sum("pve_melee_damage") + _stat_step_bonus(_effective_attribute("STR") + _active_skill_buff_total("strFlat"), 10, 2.0) + _equipment_additional_damage("melee") + _active_item_buff_total("melee_damage") + int(consumable_service.call("permanent_damage_bonus", "melee_damage"))
+	return _effective_attack() + (int(original_skills.stat("meleeDamage")) + original_skills.max_hp_melee_damage() if original_skills != null else 0) + _catalog_damage_adjustment("melee") + _catalog_stat_sum("pve_melee_damage") + _stat_step_bonus(_effective_attribute("STR") + _active_skill_buff_total("strFlat"), 10, 2.0) + _equipment_additional_damage("melee") + _active_item_buff_total("melee_damage") + int(consumable_service.call("permanent_damage_bonus", "melee_damage"))
 
 # Each accuracy read visits the same physical gear for attributes, enchant
 # and hit bonuses. End the scope before a roll, impact or another target.
@@ -15755,6 +15790,7 @@ func _player_critical_damage(raw_damage: int, attack_type: String) -> int:
 			final_damage += int(monsterbook523_runtime.extra_stats().get("magic_critical_damage",0))
 		_:
 			option_key = "melee_critical_damage"
+	if original_skills != null: final_damage += int(original_skills.extra_stat(attack_type + "CritDamage"))
 	return maxi(1, final_damage + int(round(_equipped_numeric_sum(option_key))))
 
 func _effective_ac() -> int:
@@ -15878,7 +15914,7 @@ const PVP_STAT_CODES := {
 	"pvp_melee_damage":["pvp_melee_damage:flat"],"pvp_ranged_damage":["pvp_ranged_damage:flat"],"pvp_magic_damage":["pvp_magic_damage:flat"],
 	"pvp_reduction_ignore":["pvp_reduction_ignore:flat","pvp_ignore_damage_reduction:flat"],
 	"pvp_reduction_ignore_pct":["pvp_reduction_ignore:percent","pvp_ignore_damage_reduction_rate:percent"]}
-const PVP_SKILL_STATS := {"pvp_damage_reduction":"pvpDamageReduction","pvp_damage_reduction_pct":"pvpDamageReductionPct","pvp_melee_damage":"pvpMeleeDamage"}
+const PVP_SKILL_STATS := {"pvp_damage_reduction":"pvpDamageReduction","pvp_damage_reduction_pct":"pvpDamageReductionPct","pvp_melee_damage":"pvpMeleeDamage","pvp_reduction_ignore":"pvpReductionIgnore"}
 
 func _pvp_stat(key: String) -> float:
 	var total: float = float(_active_item_buff_total(key)) + float(_catalog_stat_sum(key)) + _equipment_inven_sum(key) + _equipment_original_defense_sum(key)
@@ -17359,6 +17395,7 @@ func apply_patch523_healing(amount: int, potion: bool = false) -> void:
 	if adjusted < 0: apply_patch523_secondary_damage(-adjusted,"역치유")
 	else: hp = mini(_effective_max_hp(),hp+adjusted)
 	if adjusted > 0: patch523_npc_spells.extensions.on_player_event("healed")
+	if potion and original_skills != null: original_skills.end_buffs("break_on_item_use")
 
 func apply_patch523_secondary_damage(amount: int, label: String) -> void:
 	if amount <= 0 or hp <= 0: return

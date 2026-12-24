@@ -239,6 +239,8 @@ func source_direct_passive(id: String, job: String) -> Dictionary:
 ## 17694 (clan_book_spells523, decision 2026-12-10).
 func prepare_source_direct(record: Dictionary) -> void:
 	var id := str(record.get("id", ""))
+	var carried: Dictionary = source_active_passive(id, str(record.get("class", "")))
+	if not carried.is_empty(): record["source_active_passive523"] = carried
 	if _open_basic_passive(record): return
 	if not id.begins_with("lmref_") or not profiles.has(id) or record.has("estimated523") or bool(record.get("local_design", false)): return
 	var row: Dictionary = profiles[id].row
@@ -302,18 +304,260 @@ static func weapon_group_types(group_id: int) -> Array[int]:
 		if _source_integer(entry.get("WeaponTypeID")) and int(entry.WeaponTypeID) not in result: result.append(int(entry.WeaponTypeID))
 	return result
 
+## One original stat row as {type,stat,value,level,weapons} entries for the
+## receivers of source_approx523.json; [] when no receiver takes it.
+##  targets: application target -> stat; target_stat: "<stat><target>";
+##  target_weapon: the target is the WeaponType the row counts with;
+##  formula: FormulaEntity argument -> stat (the formula itself is in no table).
+func _receiver_rows(entry: Dictionary, receivers: Dictionary) -> Array:
+	var name: String = str(entry.get("type",{}).get("Name",""))
+	var receiver: Dictionary = receivers.get(name, {})
+	var bonus: Dictionary = entry.get("bonus",{})
+	if receiver.is_empty() or str(entry.get("unit",{}).get("Name","")) != str(receiver.get("unit","")) or not _source_integer(bonus.get("Value")): return []
+	var target: int = int(bonus.get("BonusApplicationTargetID",0))
+	if int(bonus.get("BonusApplicationTypeID",0)) != int(receiver.get("application_type",0)): return []
+	var stat: String = str(receiver.get("stat",""))
+	var weapons: Array[int] = []
+	# JSON numbers are floats; 7 in [7.0] is false in Godot 4.
+	for weapon: Variant in receiver.get("weapon_types",[]): weapons.append(int(weapon))
+	if receiver.has("targets"): stat = str(receiver.targets.get(str(target),""))
+	elif bool(receiver.get("target_stat",false)): stat += str(target)
+	elif bool(receiver.get("target_weapon",false)): weapons.append(target)
+	elif target != 0 and not receiver.has("formula"): return []
+	var level: int = int(entry.get("link",{}).get("CharacterLevel",0))
+	var scale: float = float(receiver.get("scale",1))
+	if receiver.has("formula"):
+		var rows: Array = []
+		var arguments: Variant = null
+		for line: Dictionary in SOURCE_ROWS.related("FormulaEntity","FormulaID",int(bonus.Value)):
+			if int(line.get("Level",0)) == 0: arguments = JSON.parse_string(str(line.get("Argument","")))
+		if not arguments is Dictionary: return []
+		for argument: String in receiver.formula:
+			if not (arguments as Dictionary).has(argument): return []
+			rows.append({"type":name + ":" + argument,"stat":str(receiver.formula[argument]),"value":float(arguments[argument]),"level":level,"weapons":weapons.duplicate()})
+		return rows
+	if stat.is_empty(): return []
+	var row: Dictionary = {"type":name,"stat":stat,"value":float(bonus.Value) * scale,"level":level,"weapons":weapons}
+	if bool(receiver.get("quiet",false)): row["quiet"] = true
+	return [row]
+
+## What ends, costs and shares an original self buff: BuffClass IsEraseOn*,
+## MPCostPercent/MinMPCost (each second), and its non-overlap BuffGroup.
+func _buff_flags(buff_row: Dictionary) -> Dictionary:
+	var flags: Dictionary = {"source_buff_class_id":int(buff_row.get("ID",0))}
+	if bool(buff_row.get("IsEraseOnAttack",false)): flags["break_on_attack"] = true
+	if int(buff_row.get("IsEraseOnAttacked",0)) > 0 or bool(buff_row.get("IsEraseOnSpellAttacked",false)) or bool(buff_row.get("IsEraseOnSkillAttacked",false)): flags["break_on_damage"] = true
+	if bool(buff_row.get("IsEraseOnCast",false)): flags["break_on_cast"] = true
+	if int(buff_row.get("IsEraseOnItemUse",0)) > 0: flags["break_on_item_use"] = true
+	if bool(buff_row.get("IsEraseOnMove",false)): flags["break_on_move"] = true
+	if bool(buff_row.get("IsImmuneToCancellation",false)): flags["cancel_immune"] = true
+	if int(buff_row.get("MPCostPercent",0)) > 0:
+		flags["drain_mp_percent"] = float(buff_row.MPCostPercent) / 1000000.0
+		flags["drain_mp_min"] = int(buff_row.get("MinMPCost",0))
+	var group: Dictionary = _exclusive_group(buff_row)
+	if not group.is_empty(): flags["source_buff_group"] = [int(group.id), int(group.priority)]
+	return flags
+
+## The non-overlap BuffGroup of a bound skill's own buff, {} when none.
+func buff_group_of(id: String) -> Dictionary:
+	for buff: Dictionary in profiles.get(id,{}).get("buffs",[]):
+		var group: Dictionary = _exclusive_group(buff.row)
+		if not group.is_empty(): return group
+	return {}
+
+## {id, priority, buff_id} of a BuffGroup that does not overlap, {} otherwise.
+static func _exclusive_group(buff_row: Dictionary) -> Dictionary:
+	if not bool(buff_row.get("IsBuffGroup",false)): return {}
+	var id: int = int(buff_row.get("BuffGroupID",-1))
+	if SOURCE_ROWS.row("BuffGroup", id).get("IsAllowOverlap") == true: return {}
+	return {"id":id,"overlap":false,"priority":int(buff_row.get("BuffGroupPriority",0)),"buff_id":int(buff_row.get("ID",0))}
+
+## The stat rows of one buff worn by the caster: {rows, weapons, ignored,
+## flags}. `unread` counts the rows that are neither read nor neutral.
+func _self_buff_rows(buff_id: int, native_class: int = -1) -> Dictionary:
+	var buff: Dictionary = SOURCE_BUFFS.describe(buff_id)
+	if buff.get("buff_class",{}).is_empty() or buff.get("excluded") == true: return {}
+	var policy: Dictionary = approx_rules().get("self_buffs",{})
+	var receivers: Dictionary = approx_rules().get("receivers",{})
+	var result: Dictionary = {"buff_id":buff_id,"rows":[],"weapons":[],"ignored":[],"unread":0,"flags":_buff_flags(buff.buff_class)}
+	for entry: Dictionary in buff.get("bonuses",[]):
+		var link: Dictionary = entry.get("link",{})
+		if int(link.get("MinSpellLevel",0)) != 0: continue
+		if int(link.get("CharacterClass",0)) not in [0, native_class]: continue
+		var name: String = str(entry.get("type",{}).get("Name",""))
+		var bonus: Dictionary = entry.get("bonus",{})
+		if name == "CannotUseAutoSystem": result.flags["no_auto"] = true
+		if name in ["WeaponType","WeaponGroup"] and int(bonus.get("BonusApplicationTypeID",0)) == 0 and _source_integer(bonus.get("Value")):
+			result.weapons.append_array([int(bonus.Value)] if name == "WeaponType" else weapon_group_types(int(bonus.Value)))
+			continue
+		var rows: Array = _receiver_rows(entry, receivers)
+		result.rows.append_array(rows)
+		if not rows.is_empty() or name in policy.get("neutral",[]): continue
+		if name == "InvokeOption" and policy.get("neutral_invokes",[]).has(float(bonus.get("BonusApplicationTargetID",0))): continue
+		if name == "RemoveBuffAfterBuffClassID" and bool(result.flags.get("break_on_move",false)):
+			var after: Dictionary = _moved_buff(int(bonus.get("Value",0)), buff_id, receivers)
+			if not after.is_empty(): result.flags["after_move"] = after; continue
+		result.unread += 1
+		if name not in result.ignored: result.ignored.append(name)
+	return result
+
+## 홀딩 포지션 52574 (IsEraseOnMove) → 53564, back after HoldPositionSecond.
+func _moved_buff(buff_id: int, back_to: int, receivers: Dictionary) -> Dictionary:
+	var stats: Dictionary = {}
+	var hold: float = 0.0
+	var returns: bool = false
+	for entry: Dictionary in SOURCE_BUFFS.describe(buff_id).get("bonuses",[]):
+		if int(entry.link.get("MinSpellLevel",0)) != 0: continue
+		var name: String = str(entry.type.get("Name",""))
+		if name == "HoldPositionSecond": hold = float(entry.bonus.Value)
+		elif name == "RemoveBuffAfterBuffClassID": returns = int(entry.bonus.Value) == back_to
+		for row: Dictionary in _receiver_rows(entry, receivers): stats[row.stat] = float(stats.get(row.stat,0.0)) + float(row.value)
+	return {"stats":stats,"hold":hold} if returns and hold > 0.0 and not stats.is_empty() else {}
+
+var _self_buff_memo: Dictionary = {}
+var _self_buff_generation: int = -1
+
+## The caster's own buff of a cast spell, read from its original rows: its
+## BuffClassID rows (no condition), a follow-up spell that buffs the caster
+## (어쏘리티 65628 → 103941), and an Aura_Spell invoke of that buff as the
+## repeated debuff around the caster. {} without rows or original tables.
+## Memoized: the catalog asks for each learned skill when it resolves.
+func self_buff(spell_id: int, job: String) -> Dictionary:
+	if SOURCE_ROWS.not_installed(): return {}
+	var generation: int = SOURCE_ROWS.cache_generation()
+	if generation != _self_buff_generation: _self_buff_memo.clear(); _self_buff_generation = generation
+	var key: String = "%d|%s" % [spell_id, job]
+	if not _self_buff_memo.has(key): _self_buff_memo[key] = _self_buff_uncached(spell_id, job)
+	return _self_buff_memo[key]
+
+func _self_buff_uncached(spell_id: int, job: String) -> Dictionary:
+	var native_class: int = int(bindings.get("class_ids",{}).get(job,-1))
+	var result: Dictionary = {}
+	var spells: Array[int] = [spell_id]
+	var weapons: Array = []
+	for index: int in 4:
+		if index >= spells.size(): break
+		for entry: Dictionary in SOURCE_SPELLS.describe(spells[index]).get("bonuses",[]):
+			var bonus: Dictionary = entry.bonus
+			if int(entry.link.get("MinSpellLevel",0)) != 0 or int(bonus.get("BonusApplicationTypeID",0)) != 0 or int(bonus.get("BonusApplicationTargetID",0)) != 0 or not _source_integer(bonus.get("Value")): continue
+			match str(entry.type.get("Name","")):
+				"WeaponType": weapons.append(int(bonus.Value))
+				"WeaponGroup": weapons.append_array(weapon_group_types(int(bonus.Value)))
+				"NextSpellClassID":
+					var row: Dictionary = SOURCE_ROWS.row("SpellClass", int(bonus.Value))
+					if int(row.get("TargettingTypeID",0)) == 1 and int(row.get("TargetKindID",0)) in FRIENDLY_TARGET_KINDS and _same_duration(spell_id, int(bonus.Value)): spells.append(int(bonus.Value))
+				"BuffClassID":
+					var part: Dictionary = _self_buff_rows(int(bonus.Value), native_class)
+					if part.is_empty(): continue
+					var aura: Dictionary = _aura_debuff(int(bonus.Value))
+					if not aura.is_empty(): part.unread = int(part.unread) - 1; part.ignored.erase("InvokeOption")
+					if result.is_empty(): result = part
+					else:
+						result.rows.append_array(part.rows); result.weapons.append_array(part.weapons); result.ignored.append_array(part.ignored)
+						result.unread = int(result.unread) + int(part.unread)
+						var own: Dictionary = result.flags
+						result.flags = part.flags.merged(own, true)
+					if not aura.is_empty(): result["aura"] = aura
+	if result.is_empty() or (result.rows.is_empty() and result.flags.size() <= 1): return {}
+	result["cast_weapons"] = weapons
+	return result
+
+func _same_duration(first: int, second: int) -> bool:
+	return _duration_of(first) > 0 and _duration_of(first) == _duration_of(second)
+
+func _duration_of(spell_id: int) -> int:
+	for entry: Dictionary in SOURCE_SPELLS.describe(spell_id).get("bonuses",[]):
+		if str(entry.type.get("Name","")) == "SpellBuffDuration" and int(entry.link.get("MinSpellLevel",0)) == 0: return int(entry.bonus.Value)
+	return 0
+
+## InvokeOptionType Aura_Spell of a worn buff: every CastDelay the debuff lands
+## on the enemies within TargetAreaRadius ({} when it has no debuff here).
+func _aura_debuff(buff_id: int) -> Dictionary:
+	for entry: Dictionary in SOURCE_BUFFS.describe(buff_id).get("bonuses",[]):
+		if str(entry.type.get("Name","")) != "InvokeOption" or int(entry.link.get("MinSpellLevel",0)) != 0: continue
+		var option: Dictionary = SOURCE_ROWS.row("InvokeOption", int(entry.bonus.get("BonusApplicationTargetID",0)))
+		if str(SOURCE_ROWS.row("InvokeOptionType", int(option.get("InvokeOptionTypeID",-1))).get("Name","")) != "Aura_Spell": continue
+		var row: Dictionary = SOURCE_ROWS.row("SpellClass", int(option.get("Param1",0)))
+		var child: Dictionary = approx_child_spell(int(option.get("Param1",0)))
+		if str(child.get("effect","")) != "debuff" or int(row.get("CastDelay",0)) <= 0 or int(row.get("TargetAreaRadius",0)) <= 0: return {}
+		var pulse: Dictionary = {"interval":float(row.CastDelay) / 1000.0,"radius":float(row.TargetAreaRadius) * 48.0,"duration":float(child.duration[1]),"modifiers":child.modifiers.duplicate(),
+			"targets":int(row.TargetLimitCount) if int(row.get("TargetLimitCount",0)) > 0 else 999,"spell_id":int(row.ID)}
+		for slow: Dictionary in SOURCE_BUFFS.describe(int(child.buff_id)).get("bonuses",[]):
+			if str(slow.type.get("Name","")) == "MoveSpeedDecrease" and int(slow.link.get("MinSpellLevel",0)) == 0: pulse["slow"] = 1.0 - float(slow.bonus.Value) / 1000000.0
+		return pulse
+	return {}
+
+## The buff stats at this level and weapon, as a cast buff carries them.
+static func self_buff_stats(spec: Dictionary, level: int, weapon: int) -> Dictionary:
+	var stats: Dictionary = approx_values(spec, level, weapon)
+	if stats.has("moveSpeedPct"):
+		stats["speed"] = 1.0 + float(stats.moveSpeedPct) / 100.0
+		stats.erase("moveSpeedPct")
+	return stats
+
+## The cast self buff of a resolved record in its original numbers. A host
+## number the rows do not state is dropped; a buff with no readable row keeps
+## the host numbers (브레이브 멘탈, 썬더 아머: InvokeOption only). A record that
+## ran on a public / local profile changes only when every row is read.
+func project_self_buff(record: Dictionary, job: String, level: int, weapon: int) -> void:
+	var mode: String = str(record.get("mode",""))
+	if mode not in ["buff","counter","stealth","local_buff"] or str(record.get("activation","")) != "active" or bool(record.get("runtime_blocked",false)) \
+		or record.has("progression523") or record.has("estimated523"): return
+	if record.has("source_approx523_active"):
+		var child: Dictionary = record.source_approx523_active.get("child",{})
+		if str(child.get("effect","")) != "self_buff" or not child.has("rows"): return
+		record["stats"] = self_buff_stats(child, level, weapon)
+		record["buff_flags"] = child.get("buff_flags",{})
+		record["source_self_buff523"] = {"buff_id":child.buff_id,"rows":child.rows,"ignored":[]}
+		return
+	if not bindings.get("skills",{}).has(str(record.get("id",""))): return
+	var spec: Dictionary = self_buff(int(bindings.skills[str(record.id)].get("spell_id",-1)), job)
+	if spec.is_empty(): return
+	var local: bool = bool(record.get("reference_approx523",false)) or bool(record.get("local_design",false))
+	if local and (int(spec.unread) > 0 or spec.rows.is_empty()): return
+	record["buff_flags"] = spec.flags
+	if spec.rows.is_empty(): return
+	record["stats"] = self_buff_stats(spec, level, weapon)
+	record["source_self_buff523"] = {"buff_id":spec.buff_id,"rows":spec.rows,"ignored":spec.ignored}
+	if not local: return
+	for key: String in ["reference_pulse","reference_hit_status","reference_kill_stacks","reference_upgrade_stats"]: record.erase(key)
+	if spec.has("aura"): record["reference_pulse"] = spec.aura.duplicate(true)
+	if not spec.cast_weapons.is_empty(): record["approx_weapon_types"] = spec.cast_weapons.duplicate(); record["weapons"] = []
+	var spell_id: int = int(bindings.skills[str(record.id)].spell_id)
+	var seconds: int = _duration_of(spell_id)
+	if seconds > 0: record["duration"] = float(seconds)
+	if record.has("int_damage_scale"):
+		var step: float = float(record.stats.get("intDamageStep", 0.0))
+		record["int_damage_scale"] = 1.0 / step if step > 0.0 else 0.0
+	# A shorter follow-up buff on the caster (프라이드 43193 → 100943) runs beside it.
+	if not record.has("source_next523"):
+		for next: Variant in scalar_values(profiles.get(str(record.id),{"bonuses":[]}), "NextSpellClassID", "SpellClassID"):
+			var child: Dictionary = approx_child_spell(int(next))
+			if str(child.get("effect","")) == "self_buff" and not _same_duration(spell_id, int(next)): record["source_next523"] = child
+
 func _approx_invoke(option_id: int, chance: float, level: int) -> Dictionary:
 	var policy: Dictionary = approx_rules().get("invokes",{})
 	var option: Dictionary = SOURCE_ROWS.row("InvokeOption", option_id)
 	if option.is_empty(): return {"reason":"InvokeOption %d 없음" % option_id}
 	var type_name: String = str(SOURCE_ROWS.row("InvokeOptionType", int(option.get("InvokeOptionTypeID",-1))).get("Name",""))
 	var rule: Dictionary = policy.get("types",{}).get(type_name,{})
+	if type_name == "NonCombatBuff":
+		# Param1 BuffClass, worn Param2 seconds after the last fight.
+		var part: Dictionary = _self_buff_rows(int(option.get("Param1",0)))
+		var percent: float = float(approx_values(part, 0, -1).get("moveSpeedPct",0.0)) if not part.is_empty() else 0.0
+		return {"kind":"peace_speed","option_id":option_id,"option_type":type_name,"level":level,"chance":1.0,"percent":percent,"seconds":float(option.get("Param2",0)),"weapons":[]} if percent > 0.0 else {"reason":"발동 옵션 " + type_name}
+	if type_name == "Defence_Decrease_Counter_Damage" and int(option.get("Param1",0)) > 0:
+		return {"kind":"counter_damage","option_id":option_id,"option_type":type_name,"level":level,"chance":chance / 1000000.0,"percent":float(option.Param1) / 10000.0,"weapons":[]}
 	if rule.is_empty(): return {"reason":"발동 옵션 " + type_name}
 	var kinds: Array = policy.get("attack_types",{}).get(str(int(option.get("AttackTypeID",0))),[])
 	if kinds.is_empty(): return {"reason":"발동 옵션 공격 종류 %d" % int(option.get("AttackTypeID",0))}
 	var result: Dictionary = {"kind":str(rule.kind),"option_id":option_id,"option_type":type_name,"chance":chance * float(policy.get("chance_scale",0.000001)),
 		"level":level,"attack_kinds":kinds.duplicate(),"by_spell":bool(option.get("BySpellAttack",false)),"weapons":[]}
 	if int(option.get("WeaponGroupID",0)) > 0: result.weapons = weapon_group_types(int(option.WeaponGroupID))
+	if int(option.get("MaterialAmount",0)) > 0:
+		var bridge: Dictionary = bindings.get("material_inventory_keys",{}).get(str(int(option.get("MaterialTypeID",0))), {})
+		if bridge.is_empty(): return {"reason":"발동 재료 %d" % int(option.get("MaterialTypeID",0))}
+		result["items"] = {str(bridge.inventory_key):int(option.MaterialAmount)}
 	match str(rule.kind):
 		"amplify":
 			var multiplier: float = float(option.get(str(rule.multiplier_param),0)) * float(rule.multiplier_scale)
@@ -364,6 +608,9 @@ func _pc_area(row: Dictionary, effect_row: Dictionary = {}) -> Dictionary:
 	if radius <= 0.0 or limit <= 0: return {}
 	return {"radius":radius * 48.0, "limit":limit, "spell_id":int(row.get("ID",0))}
 
+static func _no_effect(reason: String) -> bool:
+	return APPROX_EXTRA_EFFECTS and (reason.contains("받는 곳 없음") or reason.ends_with("효과 없음"))
+
 func approx_child_spell(spell_id: int, allow_next: int = 0) -> Dictionary:
 	var row: Dictionary = SOURCE_ROWS.row("SpellClass", spell_id)
 	if row.is_empty() or row.get("TestSpell") != false: return {"reason":"%d 없음/테스트" % spell_id}
@@ -410,7 +657,7 @@ func approx_child_spell(spell_id: int, allow_next: int = 0) -> Dictionary:
 			# TWILIGHT 근사 (active spells): the follow-up spell runs right after,
 			# on the same target, when it reduces to the same three effects.
 			var next := approx_child_spell(int(entry.bonus.Value), allow_next - 1)
-			if next.has("reason"): return {"reason":"%d 후속 주문 %s" % [spell_id, str(next.reason)]}
+			if next.has("reason"): values["_next_reason"] = str(next.reason); continue
 			values["_next"] = next
 		elif name in rule.get("blocking",[]): return {"reason":"%d %s" % [spell_id, name]}
 		elif name in WEAPON_DAMAGE_FLAGS:
@@ -427,6 +674,12 @@ func approx_child_spell(spell_id: int, allow_next: int = 0) -> Dictionary:
 		elif APPROX_EXTRA_EFFECTS and name == "SpellMoveMultiple": values["_dash"] = int(entry.bonus.Value)
 		elif name not in ignored: ignored.append(name)
 	values.erase("_skipped_children")
+	if values.has("_next_reason"):
+		# A buff on the caster stands without the follow-up nothing here reads
+		# (임페리얼 배리어 88211 → 87928, a 4 s ban on one's own attacks).
+		if not values.has("SpellBuffDuration") or not _no_effect(str(values._next_reason)): return {"reason":"%d 후속 주문 %s" % [spell_id, str(values._next_reason)]}
+		ignored.append("후속 주문 미적용(%s)" % str(values._next_reason))
+		values.erase("_next_reason")
 	var base: Dictionary = {"spell_id":spell_id,"name":str(row.get("Name","")),"ignored":ignored}
 	if values.has("_dash"):
 		# TWILIGHT 근사 "이동기": SpellMoveMultiple = a dash to the target, then the follow-up spell.
@@ -527,28 +780,12 @@ func _approx_buff_child(spell_id: int, buff_id: int, values: Dictionary, base: D
 	var buff: Dictionary = SOURCE_BUFFS.describe(buff_id)
 	if buff.get("buff_class",{}).is_empty() or buff.get("excluded") == true: return {"reason":"버프 %d 없음" % buff_id}
 	if int(values.get("SpellBuffDuration",0)) > 0:
-		var stats: Dictionary = {}
-		var receivers: Dictionary = approx_rules().get("receivers",{})
-		for entry: Dictionary in buff.get("bonuses",[]):
-			var name: String = str(entry.get("type",{}).get("Name",""))
-			var receiver: Dictionary = receivers.get(name,{})
-			var flat: bool = int(entry.get("link",{}).get("CharacterLevel",0)) == 0 and int(entry.get("link",{}).get("MinSpellLevel",0)) == 0 and int(entry.get("bonus",{}).get("BonusApplicationTypeID",0)) == 0 and int(entry.get("bonus",{}).get("BonusApplicationTargetID",0)) == 0
-			var at_value := int(entry.get("bonus",{}).get("BonusApplicationTypeID",0))
-			var target_stat := ""
-			# TWILIGHT 근사 (4): SpecialResistance (적용 유형 2 + 저항 종류) on a self buff, as on passives.
-			if APPROX_EXTRA_EFFECTS and receiver.has("targets") and at_value == int(receiver.get("application_type",-1)) and int(entry.get("link",{}).get("CharacterLevel",0)) == 0:
-				target_stat = str(receiver.targets.get(str(int(entry.get("bonus",{}).get("BonusApplicationTargetID",0))),""))
-			if not target_stat.is_empty() and str(entry.get("unit",{}).get("Name","")) == str(receiver.get("unit","")) and _source_integer(entry.get("bonus",{}).get("Value")):
-				stats[target_stat] = float(stats.get(target_stat,0.0)) + float(entry.bonus.Value) * float(receiver.get("scale",1))
-				continue
-			if receiver.is_empty() or receiver.has("targets") or receiver.has("weapon_types") or not flat or str(entry.get("unit",{}).get("Name","")) != str(receiver.get("unit","")) or not _source_integer(entry.get("bonus",{}).get("Value")):
-				if name not in ignored: ignored.append(name)
-				continue
-			var key := "speedPct" if str(receiver.stat) == "moveSpeedPct" else str(receiver.stat)
-			stats[key] = float(stats.get(key,0.0)) + float(entry.bonus.Value) * float(receiver.get("scale",1))
-		if stats.is_empty(): return {"reason":"자기 버프 %d 받는 곳 없음" % buff_id}
-		if stats.has("speedPct"): stats["speed"] = 1.0 + float(stats.speedPct) / 100.0; stats.erase("speedPct")
-		base.merge({"effect":"self_buff","buff_id":buff_id,"duration":float(values.SpellBuffDuration),"stats":stats})
+		var part: Dictionary = _self_buff_rows(buff_id)
+		for name: String in part.get("ignored",[]):
+			if name not in ignored: ignored.append(name)
+		if part.get("rows",[]).is_empty(): return {"reason":"자기 버프 %d 받는 곳 없음" % buff_id}
+		# Rows with a CharacterLevel or weapon condition are read at the cast.
+		base.merge({"effect":"self_buff","buff_id":buff_id,"duration":float(values.SpellBuffDuration),"stats":self_buff_stats(part, 0, part.weapons[0] if not part.weapons.is_empty() else -1),"rows":part.rows,"weapons":part.weapons,"buff_flags":part.flags})
 		return base
 	var low := int(values.get("SpellDebuffMinDuration",0)); var high := int(values.get("SpellDebuffMaxDuration",low))
 	if low <= 0 or high < low: return {"reason":"%d 지속시간 없음" % spell_id}
@@ -585,13 +822,16 @@ func _approx_buff_child(spell_id: int, buff_id: int, values: Dictionary, base: D
 ## Approximated passive contract. Returns {"reason":...} when still held.
 ## owner_id: the bound skill this (child) spell belongs to; the basic-passive
 ## list (basic_passives.ids / direct) gives it extra receivers.
-func source_approx_passive(id: String, job: String, given_profile: Dictionary = {}, child_depth: int = 0, owner_id: String = "") -> Dictionary:
+func source_approx_passive(id: String, job: String, given_profile: Dictionary = {}, child_depth: int = 0, owner_id: String = "", beside: bool = false) -> Dictionary:
 	if owner_id.is_empty(): owner_id = id
 	var policy: Dictionary = approx_rules()
 	var basic: Dictionary = policy.get("basic_passives",{})
 	var direct: Dictionary = basic.get("direct",{}).get(owner_id,{})
 	var profile: Dictionary = given_profile if not given_profile.is_empty() else profiles.get(id, {})
 	if profile.is_empty() or int(policy.get("schema",0)) != 1: return {"reason":"근사 규칙 파일 없음"}
+	# Kept as they are by the user's decision 2026-12-22 (basic_passives.held).
+	if basic.get("held",{}).has(owner_id): return {"reason":"유지 결정: " + str(basic.held[owner_id].get("why",""))}
+	if not beside and basic.get("beside",{}).has(owner_id): return {"reason":"공개 프로필과 함께 적용: " + str(basic.beside[owner_id].get("why",""))}
 	var row: Dictionary = profile.row
 	# A party aura whose own text says "패시브" (프라임 오더) is on while learned.
 	if int(row.SpellTypeID) != 3 and not bool(direct.get("aura",false)): return {"reason":"액티브 주문"}
@@ -603,6 +843,8 @@ func source_approx_passive(id: String, job: String, given_profile: Dictionary = 
 	var buff_ids: Array[int] = []
 	var children: Array = []
 	var toggled: Dictionary = {}
+	var on_groups: Array[int] = []
+	var skipped: Dictionary = {}
 	for entry: Dictionary in profile.bonuses:
 		if int(entry.link.MinSpellLevel) != 0: continue
 		var name: String = str(entry.type.Name)
@@ -613,18 +855,16 @@ func source_approx_passive(id: String, job: String, given_profile: Dictionary = 
 			if toggled.has(int(entry.bonus.Value)): continue
 			toggled[int(entry.bonus.Value)] = true
 			name = "SpellClassID"
-		if name == "SpellClassID" and APPROX_CHILD_PASSIVES and child_depth < 2 and int(entry.bonus.BonusApplicationTypeID) == 0 and _source_integer(entry.bonus.Value):
+		if name == "SpellClassID" and APPROX_CHILD_PASSIVES and child_depth < 3 and int(entry.bonus.BonusApplicationTypeID) == 0 and _source_integer(entry.bonus.Value):
 			# TWILIGHT 근사 "묶음 하위 주문": a passive made of child passives takes
 			# each child's own rows (with the child's own weapon/prerequisite rows).
 			var built: Dictionary = _source_profile(int(entry.bonus.Value)).get("profile",{})
-			var sub: Dictionary = source_approx_passive("", job, built, child_depth + 1, owner_id) if not built.is_empty() else {"reason":"하위 주문 %d 없음" % int(entry.bonus.Value)}
+			var sub: Dictionary = source_approx_passive("", job, built, child_depth + 1, owner_id, beside) if not built.is_empty() else {"reason":"하위 주문 %d 없음" % int(entry.bonus.Value)}
+			if sub.has("reason") and _lenient_children:
+				skipped["하위 주문 %d" % int(entry.bonus.Value)] = 1
+				continue
 			if sub.has("reason"): return {"reason":"하위 주문 %d: %s" % [int(entry.bonus.Value), str(sub.reason)]}
-			# A listed skill keeps a child's prerequisites on that child's rows
-			# (어쌔신: only the PvP evasion needs 언케니 닷지(데스티니)).
-			if not direct.is_empty():
-				for part: Dictionary in sub.rows + sub.invokes:
-					if not sub.requires.is_empty(): part["requires"] = sub.requires.duplicate()
-				sub.requires = []
+			if toggled.has(int(entry.bonus.Value)): on_groups.append(int(sub.group.get("id",-1)))
 			children.append(sub)
 			continue
 		if name in direct.get("skip_spell_bonus",[]): continue
@@ -644,10 +884,12 @@ func source_approx_passive(id: String, job: String, given_profile: Dictionary = 
 	var rows: Array = []
 	var invokes: Array = []
 	var transforms: Array = []
-	var ignored: Dictionary = {}
+	var ignored: Dictionary = skipped
 	var group: Dictionary = {}
 	for buff: Dictionary in profile.buffs:
 		if int(buff.row.ID) not in buff_ids: continue
+		# The #OFF buff the #ON buff takes away (RemoveBuffGroup): never both.
+		var off: bool = buff.bonuses.any(func(entry: Dictionary) -> bool: return str(entry.type.Name) == "RemoveBuffGroup" and int(entry.bonus.Value) in on_groups)
 		for key: String in buff.row:
 			if not key.begins_with("IsEraseOn") or key == "IsEraseOnTimeEnd": continue
 			var flag: Variant = buff.row[key]
@@ -661,7 +903,6 @@ func source_approx_passive(id: String, job: String, given_profile: Dictionary = 
 			var cls := int(entry.link.get("CharacterClass",0))
 			if cls != 0 and cls != native_class: continue
 			var name: String = str(entry.type.Name)
-			var unit: String = str(entry.unit.Name)
 			var at := int(entry.bonus.BonusApplicationTypeID)
 			var target := int(entry.bonus.BonusApplicationTargetID)
 			var level := int(entry.link.get("CharacterLevel",0))
@@ -684,32 +925,32 @@ func source_approx_passive(id: String, job: String, given_profile: Dictionary = 
 			if name == "InvokeOption" and at == 10:
 				var invoke := _approx_invoke(target, value, level)
 				if invoke.has("reason"): ignored[str(invoke.reason)] = int(ignored.get(str(invoke.reason),0)) + 1
-				else: invokes.append(invoke)
+				else:
+					if off: invoke["toggle_off"] = true
+					invokes.append(invoke)
 				continue
-			var receiver: Dictionary = receivers.get(name, {})
-			var stat := str(receiver.get("stat",""))
-			if receiver.has("targets"):
-				stat = str(receiver.targets.get(str(target),"")) if at == int(receiver.get("application_type",-1)) else ""
-			elif at != 0 or target != 0: stat = ""
-			if receiver.is_empty() or stat.is_empty() or unit != str(receiver.get("unit","")):
-				ignored[name] = int(ignored.get(name,0)) + 1; continue
-			var row_weapons: Array[int] = []
-			# JSON numbers are floats; 7 in [7.0] is false in Godot 4.
-			for weapon: Variant in receiver.get("weapon_types",[]): row_weapons.append(int(weapon))
-			rows.append({"type":name,"stat":stat,"value":value * float(receiver.get("scale",1)),"level":level,"weapons":row_weapons})
+			if off: continue
+			var read: Array = _receiver_rows(entry, receivers) if not bool(receivers.get(name,{}).get("self_only",false)) else []
+			if read.is_empty(): ignored[name] = int(ignored.get(name,0)) + 1
+			rows.append_array(read)
 	for sub: Dictionary in children:
-		for entry: Dictionary in sub.rows:
-			var merged: Dictionary = entry.duplicate(true)
-			if not sub.weapons.is_empty() and merged.weapons.is_empty(): merged.weapons = sub.weapons.duplicate()
-			rows.append(merged)
-		for invoke: Dictionary in sub.invokes:
-			var merged_invoke: Dictionary = invoke.duplicate(true)
-			if not sub.weapons.is_empty() and merged_invoke.weapons.is_empty(): merged_invoke.weapons = sub.weapons.duplicate()
-			invokes.append(merged_invoke)
-		transforms.append_array(sub.transforms)
-		for required: String in sub.requires:
-			if required not in requires: requires.append(required)
+		# A child keeps its own weapon row, prerequisites and BuffGroup: each is
+		# its own part, chosen in approx_parts and skill_catalog._ensure_stat_index.
+		for source: Dictionary in sub.rows + sub.invokes + sub.transforms:
+			var merged: Dictionary = source.duplicate(true)
+			if merged.has("weapons") and merged.weapons.is_empty(): merged.weapons = sub.weapons.duplicate()
+			if not merged.has("part"): merged["part"] = int(sub.spell_id)
+			if not merged.has("group") and not sub.group.is_empty() and not bool(sub.group.get("overlap",true)): merged["group"] = sub.group
+			if not sub.requires.is_empty():
+				var needed: Array = merged.get("requires",[]).duplicate()
+				for required: String in sub.requires:
+					if required not in needed: needed.append(required)
+				merged["requires"] = needed
+			if merged.has("stat"): rows.append(merged)
+			elif merged.has("to_spell"): transforms.append(merged)
+			else: invokes.append(merged)
 		for key: String in sub.ignored: ignored[key] = int(ignored.get(key,0)) + int(sub.ignored[key])
+	_settle_toggle_off(invokes)
 	if rows.is_empty() and invokes.is_empty() and transforms.is_empty(): return {"reason":"받는 곳이 있는 수치 없음(" + ", ".join(PackedStringArray(ignored.keys())) + ")"}
 	if child_depth > 0:
 		return {"spell_id":int(row.ID),"rows":rows,"invokes":invokes,"transforms":transforms,"weapons":weapons,"requires":requires,"group":group,"minimum_level":0,"ignored":ignored}
@@ -732,6 +973,54 @@ func source_approx_passive(id: String, job: String, given_profile: Dictionary = 
 		var better: Dictionary = source_approx_passive("", job, _source_profile(int(direct.upgrade.spell_id)).get("profile",{}), 1, owner_id)
 		if not better.has("reason"): result["upgrade"] = {"skill":str(direct.upgrade.skill),"rows":better.rows}
 	return result
+
+## An #OFF invoke stands in only while the #ON one cannot pay its material
+## (슈퍼 소닉 16992 / 16982: 에테르 결정체 3); there is no switch, ON is the rule.
+static func _settle_toggle_off(invokes: Array) -> void:
+	var on: Array = invokes.filter(func(invoke: Dictionary) -> bool: return invoke.has("part") and invoke.has("items"))
+	for index: int in range(invokes.size() - 1, -1, -1):
+		if not bool(invokes[index].get("toggle_off",false)): continue
+		if on.is_empty(): invokes.remove_at(index)
+		else: invokes[index]["unless_items"] = on[0].items
+
+## The passive an active spell brings while it is learned
+## (ActiveSpellPassiveSpellClassID): 세인트 이뮨 41501 → 119164, 고스트 바디
+## 63224 → 94533. Child passives without a receiver are left out. The same
+## entry format as source_approx_passive.
+var _lenient_children: bool = false
+func source_active_passive(id: String, job: String) -> Dictionary:
+	var profile: Dictionary = profiles.get(id, {})
+	if profile.is_empty(): return {}
+	if int(profile.row.SpellTypeID) == 3:
+		# basic_passives.beside: the public profile still runs the parts of this
+		# passive that have no reader; its original stat rows count with it.
+		var entry: Dictionary = approx_rules().get("basic_passives",{}).get("beside",{}).get(id,{})
+		var own: Dictionary = source_approx_passive(id, job, {}, 0, id, true) if not entry.is_empty() else {"reason":""}
+		if own.has("reason") or own.rows.is_empty(): return {}
+		own.invokes = []
+		own["drop"] = entry.get("drop",[])
+		return own
+	for entry: Dictionary in profile.bonuses:
+		if str(entry.type.Name) != "ActiveSpellPassiveSpellClassID" or int(entry.link.MinSpellLevel) != 0 or not _source_integer(entry.bonus.Value): continue
+		_lenient_children = true
+		var spec: Dictionary = source_approx_passive("", job, _source_profile(int(entry.bonus.Value)).get("profile",{}), 1, "active:" + id)
+		_lenient_children = false
+		if spec.has("reason") or (spec.rows.is_empty() and spec.invokes.is_empty()): return {}
+		spec["drop"] = approx_rules().get("basic_passives",{}).get("beside",{}).get(id,{}).get("drop",[])
+		return spec
+	return {}
+
+## The separate buffs of a passive for this character: its own rows and each
+## child's, without the ones whose prerequisites are not learned.
+static func approx_parts(spec: Dictionary, learned: Dictionary) -> Array:
+	var own: Dictionary = {"group":spec.get("group",{}),"rows":[],"invokes":[]}
+	var parts: Dictionary = {0:own}
+	for source: Dictionary in approx_owned_rows(spec, learned) + spec.get("invokes",[]):
+		if not source.get("requires",[]).all(func(id: String) -> bool: return int(learned.get(id,0)) > 0): continue
+		var part: int = int(source.get("part",0))
+		if not parts.has(part): parts[part] = {"group":source.get("group",{}),"rows":[],"invokes":[]}
+		parts[part]["rows" if source.has("stat") else "invokes"].append(source)
+	return parts.values()
 
 ## Rows that apply at this level/weapon: per bonus type, only the highest
 ## CharacterLevel threshold at or below the level (replacement, not a sum).
@@ -800,7 +1089,7 @@ func _open_transform_only_passive(record: Dictionary) -> bool:
 func _open_approx_passive(record: Dictionary, spec: Dictionary) -> void:
 	var parts := PackedStringArray()
 	for entry: Dictionary in approx_level_rows(spec.rows, 999, -2, []):
-		parts.append("%s %s" % [str(entry.type), str(snappedf(float(entry.value),0.01))])
+		if not bool(entry.get("quiet",false)): parts.append("%s %s" % [str(entry.type), str(snappedf(float(entry.value),0.01))])
 	for invoke: Dictionary in spec.invokes:
 		parts.append("%s 발동 %.1f%%%s" % [str(invoke.option_type), float(invoke.chance)*100.0, (" ×%.2f" % float(invoke.multiplier)) if invoke.has("multiplier") else ""])
 	var summary := "패시브 · 원본 523 수치 + TWILIGHT 근사 해석 · " + " · ".join(parts)

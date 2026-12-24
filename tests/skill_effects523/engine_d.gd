@@ -1,4 +1,290 @@
 extends RefCounted
+## The caster's own stats and self buffs: original BuffBonus rows, their
+## receivers in the fight, what ends or costs a buff, and BuffGroups that do
+## not overlap. Every expected number is read from the rows.
 const JOB := "기사"
+const BUFFS = preload("res://scripts/resources/current523_buff_data.gd")
+var t
 
-func run(_t) -> void: pass
+## The sum of one BuffClass's rows of `type` at `level` (highest bracket).
+func value(buff: int, type: String, target: int = -1, level: int = 90) -> float:
+	var best: int = -1
+	var result: float = 0.0
+	for entry: Dictionary in BUFFS.describe(buff).get("bonuses", []):
+		if str(entry.type.Name) != type or int(entry.link.get("MinSpellLevel", 0)) != 0: continue
+		if target >= 0 and int(entry.bonus.BonusApplicationTargetID) != target: continue
+		var bracket: int = int(entry.link.get("CharacterLevel", 0))
+		if bracket > level or bracket < best: continue
+		result = float(entry.bonus.Value) + (result if bracket == best else 0.0)
+		best = bracket
+	return result
+
+func near(got: float, want: float, label: String) -> void:
+	t.check(want != 0.0 and absf(got - want) < 0.001, "%s: %s, rows say %s" % [label, got, want])
+
+func has(job: String, names: Array, weapon: String, stat: String, want: float, label: String = "", level: int = 90) -> void:
+	t.current_job = job
+	t.arrange(names, weapon, level)
+	near(t.skills.stat(stat), want, "%s %s" % [label if not label.is_empty() else str(names), stat])
+
+func run(test) -> void:
+	t = test
+	var schools: Dictionary = t.catalog.schools.duplicate()
+	var chosen: Dictionary = t.world.spell_group_conversion.state.duplicate(true)
+	passive_rows()
+	receivers()
+	groups()
+	cast_buffs()
+	states()
+	t.catalog.schools = schools
+	t.world.spell_group_conversion.state = chosen
+	t.current_job = JOB
+
+## A spirit or awakening skill works in its own chosen group only.
+func school(skill: String) -> void:
+	var conversion = t.world.spell_group_conversion
+	var group: int = int(conversion.members[conversion._resolve_source_id(t.record(skill), true)].SpellGroupID)
+	var job: String = str(t.record(skill)["class"])
+	if not conversion.state.classes.has(job): conversion.state.classes[job] = {"count":0}
+	conversion.state.classes[job]["group"] = group
+	t.catalog.schools["요정"] = str(conversion.ELEMENTS.get(str(conversion.groups[group].Name), "water"))
+
+func passive_rows() -> void:
+	has("마검사", ["플라잉 소드"], "마검", "stunAccuracy", value(80172, "HitSpecialResistance") / 10000.0)
+	has("마검사", ["플라잉 소드"], "마검", "finalBlowChance", value(80172, "FinalBlowProbability") / 10000.0)
+	has("마검사", ["플라잉 소드"], "마검", "finalBlowScale", value(80172, "FinalBlowAdditionalScale") / 10000.0)
+	has("다크엘프", ["루시퍼"], "이도류", "reductionIgnorePct", value(54533, "IgnoreDamageReductionPercent") / 10000.0)
+	school("스톰 샷")
+	has("요정", ["피어스 애로우"], "활", "rangedReductionIgnore", value(58673, "PierceRangeDamageReduction"))
+	has("사신", ["데스 노트"], "사이드", "regenHpAbsolute", value(67143, "AbsoluteRegenHP"))
+	has("뇌신", ["웨폰 마스터리"], "창", "attackSpeed", value(70481, "AttackSpeedByWeaponType", 4) / 10000.0)
+	t.arrange(["웨폰 마스터리"], "한손검")
+	t.check(t.skills.stat("attackSpeed") == 0.0, "웨폰 마스터리 speeds the spear only")
+	# The passive an active skill brings, on while it is learned.
+	has("신성검사", ["세인트 이뮨"], "한손검", "holdResistance", value(93644, "SpecialResistance", 7) / 10000.0)
+	has("암흑기사", ["보이드 필드"], "한손검", "receivedPveReductionPct", value(91308, "PVEDamageReductionPercent") / 10000.0)
+	has("사신", ["고스트 바디"], "사이드", "dg", value(78733, "MeleeEvasion"))
+	has("사신", ["고스트 바디"], "사이드", "dg", value(78733, "MeleeEvasion", -1, 75), "고스트 바디 Lv75", 75)
+	t.current_job = "요정"
+	t.arrange(["버닝 웨폰"], "한손검")
+	t.check(t.skills.stat("meleeHit") == 0.0, "버닝 웨폰's passive needs its spirit school")
+	school("버닝 웨폰")
+	has("요정", ["버닝 웨폰"], "한손검", "meleeHit", value(94542, "MeleeHit"))
+	t.arrange(["버닝 웨폰"], "활")
+	t.check(t.skills.stat("meleeHit") == 0.0, "버닝 웨폰's passive needs a melee weapon")
+	has("광전사", ["헤라클레스"], "도끼", "str", value(89372, "Strength"))
+
+func receivers() -> void:
+	var world: Node = t.world
+	school("스톰 샷")
+	# Critical damage, reduction ignore, attack range, stat limit.
+	t.current_job = "요정"
+	t.arrange([], "활")
+	var plain: int = world._player_critical_damage(100, "ranged")
+	t.arrange(["스톰 샷", "스톰 샷(스피릿)"], "활")
+	near(world._player_critical_damage(100, "ranged") - plain, value(53001, "CriticalRangeDamage"), "ranged critical damage")
+	t.arrange(["피어스 애로우"], "활")
+	near(world._damage_reduction_ignore("ranged"), value(58673, "PierceRangeDamageReduction"), "ranged reduction ignore")
+	var foe: TwilightMonster = t.spawn(Vector2(world.tile_size, 0))
+	t.arrange(["스톰 샷"], "활")
+	foe = t.spawn(Vector2(world.tile_size, 0))
+	near(world._source_elemental_flat_damage(foe), value(33, "ElementalDamage", 3), "wind damage")
+	t.current_job = "암흑기사"
+	t.arrange(["다크 나이트", "다크 나이트(어벤져)"], "양손검")
+	near(world._damage_reduction_ignore_percent("melee"), value(67551, "IgnoreDamageReductionPercent") / 10000.0, "percent reduction ignore")
+	for case: Array in [["기사","소드 마스터리","양손검",55561,7],["요정","소울 오브 프레임","한손검",246,1],["마검사","룬 마스터리","마검",79622,102],["신성검사","인카네이션","한손검",93424,1]]:
+		t.current_job = case[0]
+		school("버닝 웨폰")
+		t.arrange([case[1]], case[2])
+		near(world._current_attack_range_cells(), value(case[3], "ChangeWeaponAttackRange", case[4]), case[1] + " attack range")
+	t.current_job = "기사"
+	t.arrange(["소드 마스터리"], "한손검")
+	t.check(world._current_attack_range_cells() == 1, "소드 마스터리 lengthens the two-handed sword only")
+	t.current_job = "광전사"
+	t.arrange(["오버 파워"], "도끼")
+	world.stat_points = 1
+	world.str_stat = world.BONUS_STAT_CAP.BASE_LIMIT + world.bonus_stat_cap_extension + int(value(61581, "AllowMaxStatAmount", 1)) - 1
+	var top: int = world.str_stat
+	world._on_stat_increase_requested("STR")
+	world.stat_points = 1
+	world._on_stat_increase_requested("STR")
+	t.check(world.str_stat == top + 1, "오버 파워 raises the STR limit by its row: %d" % world.str_stat)
+	world.str_stat = 18
+	# Damage that depends on the target.
+	t.current_job = "기사"
+	t.arrange(["마이티 어택"], "한손검")
+	foe = t.spawn(Vector2(world.tile_size, 0))
+	var calm: int = t.lost([foe], func() -> void: world._deal_successful_player_hit(foe, 100, false, "melee", true, false, {}, true))[0]
+	foe.apply_stun(5.0)
+	var stunned: int = t.lost([foe], func() -> void: world._deal_successful_player_hit(foe, 100, false, "melee", true, false, {}, true))[0]
+	near(stunned - calm, value(68551, "MeleeDamageOnTargetStunned"), "melee damage on a stunned target")
+	t.current_job = "사신"
+	t.arrange(["사이드 마스터리"], "사이드")
+	for cells: int in [2, 3]:
+		foe = t.spawn(Vector2(world.tile_size * cells, 0))
+		if world._weapon_cell_distance(foe) == cells: near(t.skills.target_melee_damage(foe), value(65864, "ScytheDamageBonusByDistance", cells), "scythe damage at %d cells" % cells)
+	t.current_job = "신성검사"
+	t.arrange(["세인트 홀리"], "한손검")
+	foe = t.spawn(Vector2(world.tile_size, 0))
+	foe.set_meta("undead", true)
+	near(t.skills.extra_stat("undeadDamageMax"), value(58061, "UndeadAdditionalMaxDamage"), "undead damage")
+	# Final blow, counters, recovery cycle, weaker potion debuff.
+	t.current_job = "마검사"
+	t.arrange(["플라잉 소드"], "마검")
+	t.success_rate("final blow", value(80172, "FinalBlowProbability") / 1000000.0, 4000, func() -> bool: return bool(world._original_final_blow(100).triggered))
+	t.current_job = "다크엘프"
+	t.arrange(["언케니 닷지", "언케니 닷지(데스티니)"], "이도류")
+	t.success_rate("counter avoided", value(55691, "CounterBarrierEvadePercent") / 1000000.0, 2000, func() -> bool: return t.skills.counter_avoided(1))
+	t.arrange(["루시퍼"], "이도류")
+	near(t.skills.counter_damage_left(), 1.0 - float(t.SOURCE.row("InvokeOption", 10471).Param1) / 1000000.0, "counter damage left")
+	t.current_job = "투사"
+	t.arrange(["보일링 블러드"], "체인소드")
+	world._refresh_equipment_effects()
+	world.hp = 100
+	world.source_item_regen_elapsed = 0.0
+	preload("res://scripts/loot/patch523_passive_items.gd").tick(world, 30.0)
+	near(world.hp - 100, value(67541, "AbsoluteRegenHP"), "HP of one recovery cycle")
+	t.current_job = "기사"
+	t.arrange(["리커버리 아머"], "한손검")
+	near(t.skills.extra_stat("potionDecreaseResistPct"), value(52981, "HPPotionDecreaseResist") / 10000.0, "potion decrease resist")
+	t.current_job = "암흑기사"
+	t.arrange(["보이드 필드", "보이드 필드(어벤져)"], "한손검")
+	foe = t.spawn(Vector2(world.tile_size, 0))
+	t.success_rate("void evasion", value(90914, "VoidFieldEvasion", 1) / 1000000.0, 2000, func() -> bool: return t.skills.incoming_damage(foe, "melee", 100) == 0)
+
+func groups() -> void:
+	var titans: Array = ["타이탄 : 락", "타이탄 : 블릿", "타이탄 : 매직", "타이탄(라이징)"]
+	t.current_job = "광전사"
+	t.arrange(titans, "도끼")
+	near(t.skills.stat("dg"), value(61681, "MeleeEvasion"), "타이탄(라이징) takes the place of 타이탄: 락")
+	near(t.skills.stat("mr"), value(61721, "MagicResist"), "타이탄(라이징) takes the place of 타이탄: 매직")
+	t.arrange(["타이탄 : 락", "타이탄(라이징)"], "도끼")
+	near(t.skills.stat("dg"), value(61681, "MeleeEvasion"), "one 타이탄 is enough for its own part")
+	t.check(t.skills.stat("mr") == 0.0 and t.catalog.relations.get(str(t.record("타이탄(라이징)").id), {}).get("requires_skill", []).is_empty(), "the other parts wait, the skill can be learned")
+	t.arrange(["기간틱", "기간틱(라이징)", "버닝 하트"], "도끼")
+	near(t.skills.stat("hpPct") * 100.0, value(89772, "HPPlusPercent"), "버닝 하트 replaces 기간틱(라이징)'s HP")
+	t.current_job = "투사"
+	school("각성(안타라스)")
+	for tier: Array in [[[], 61821], [["드래곤 마스터리 (임팩트)"], 69071], [["드래곤 마스터리 (임팩트)", "아우라키아"], 67571]]:
+		t.arrange(["각성(안타라스)"] + tier[0], "체인소드")
+		near(t.skills.stat("damageReduction"), value(tier[1], "DamageReduction"), "각성(안타라스) with %s" % str(tier[0]))
+	near(t.world._damage_reduction_ignore_percent("melee"), value(67651, "IgnoreDamageReductionPercent") / 10000.0, "아우라키아 reduction ignore")
+	near(t.skills.stat("silenceResistance"), 100.0 * value(67651, "ImmuneSpecialResistance", 41), "아우라키아 silence immunity")
+	school("스톰 샷")
+	# 피어스 애로우 with 피닉스: 95092 replaces 58673 in group 5872.
+	t.current_job = "요정"
+	t.arrange(["피어스 애로우", "피닉스"], "활")
+	near(t.skills.stat("rangedReductionIgnore"), value(95092, "PierceRangeDamageReduction"), "피닉스 replaces 피어스 애로우")
+	near(t.skills.stat("counterIgnore871"), value(95092, "IgnoreCounterBarrierProbability", 871) / 10000.0, "and its counter ignore")
+	# 브레이브 멘탈 / 마스터: one BuffGroup, one roll.
+	t.current_job = "군주"
+	t.arrange(["브레이브 멘탈", "브레이브 멘탈(마스터)"], "한손검")
+	var attack: Dictionary = t.skills.attack_context("melee", false, true)
+	t.success_rate("브레이브 멘탈(마스터) alone", value(64371, "InvokeOption", 7051) / 1000000.0 if value(64371, "InvokeOption", 7051) > 0.0 else 0.35, 3000, func() -> bool: return t.skills.outgoing_damage(100, attack) > 100 or t.skills.after_reduction_multiplier(attack) > 1.0)
+	t.check(t.catalog.superseded.has(str(t.record("브레이브 멘탈").id)), "the base roll is out")
+	# 슈퍼 소닉: ON while it can pay, OFF otherwise; never both.
+	t.current_job = "마검사"
+	t.arrange(["소닉 블레이드", "슈퍼 소닉"], "마검")
+	var list: Array = t.catalog.approx_invoke_list().filter(func(invoke: Dictionary) -> bool: return str(invoke.kind) == "spell")
+	t.check(list.size() == 2 and list.filter(func(invoke: Dictionary) -> bool: return invoke.has("items")).size() == 1 and list.filter(func(invoke: Dictionary) -> bool: return invoke.has("unless_items")).size() == 1, "슈퍼 소닉 has one ON and one OFF invoke: %s" % str(list.map(func(x: Dictionary) -> int: return int(x.option_id))))
+	var item: String = str(list.filter(func(invoke: Dictionary) -> bool: return invoke.has("items"))[0].get("items", {}).keys()[0])
+	for held: int in [100000, 0]:
+		t.world.inventory[item] = held
+		var target: TwilightMonster = t.spawn(Vector2(t.world.tile_size, 0))
+		var before: int = int(t.skills.event_counts.get("approx_spell:" + str(t.record("슈퍼 소닉").id), 0))
+		for i: int in 2000: t.skills.approx_attack_spells(target, attack)
+		var seen: int = int(t.skills.event_counts.get("approx_spell:" + str(t.record("슈퍼 소닉").id), 0)) - before
+		t.check(absf(seen - 360.0) < 90.0, "슈퍼 소닉 fires at 18%% with %d crystals: %d" % [held, seen])
+		if held > 0: t.check((held - int(t.world.inventory[item])) == seen * int(t.SOURCE.row("InvokeOption", 16982).MaterialAmount), "each ON hit pays its crystals")
+
+func cast_buffs() -> void:
+	for case: Array in [
+		["다크엘프","언케니 닷지","이도류",[["dg",21623,"MeleeEvasion",1.0]]],
+		["다크엘프","쉐도우 아머","이도류",[["def",21563,"ArmorClass",1.0],["mr",21563,"MagicResist",1.0]]],
+		["마법사","블레스 웨폰","한손검",[["meleeDamage",19,"MeleeDamage",1.0],["meleeHit",19,"MeleeHit",1.0]]],
+		["마법사","디크리즈 웨이트","지팡이",[["weight",21,"CarryPlus",0.01]]],
+		["신성검사","세인트 이뮨","한손검",[["receivedReductionPct",57931,"DamageReductionPercent",0.0001]]],
+		["광전사","파워 블러드","도끼",[["attackDrainHp",61551,"AttackDrainHP",1.0]]],
+		["마법사","메디테이션","지팡이",[["regenMp",253,"RegenMP",1.0]]],
+		["마법사","에이션트 레벨레이션","지팡이",[["magicShieldPierce",52991,"PierceMagicShieldPercent",1.0],["magicCrit",52991,"MagicCritical",1.0]]],
+		["마법사","버서커스","지팡이",[["meleeHit",54513,"MeleeHit",1.0],["def",54513,"ArmorClassBonus",1.0],["weaponRangeAll",54513,"AttackRange",1.0]]],
+		["군주","어쏘리티","한손검",[["damageReduction",83211,"DamageReduction",1.0],["pvpDamageReduction",83211,"PVPDamageReduction",1.0]]]]:
+		t.current_job = case[0]
+		t.arrange([case[1]], case[2])
+		if not t.check(t.cast(case[1]) and t.world.active_skill_buffs.has(case[1]), case[1] + " is cast"): continue
+		var stats: Dictionary = t.world.active_skill_buffs[case[1]].skill_stats
+		for row: Array in case[3]: near(float(stats.get(row[0], 0)), value(row[1], row[2]) * float(row[3]), "%s %s" % [case[1], row[0]])
+	t.check(not t.world.active_skill_buffs["어쏘리티"].skill_stats.has("stunHit"), "어쏘리티 has no number of its own left")
+	# 어쏘리티's aura: a foe 300 px away, every five seconds.
+	var foe: TwilightMonster = t.spawn(Vector2(300, 0))
+	t.pass_time(5.2)
+	near(-t.skills.status.modifier(foe, "ac"), value(67888, "ArmorClassBonus"), "어쏘리티 aura AC")
+	near(t.skills.status.modifier(foe, "mr"), value(67888, "MagicResist"), "어쏘리티 aura MR")
+	# Out of combat five seconds: the 83281 speed on top of the buff's own.
+	var fast: float = 1.0 + (value(83211, "MoveSpeedBonus") + value(83281, "MoveSpeedBonus")) / 1000000.0
+	t.skills.combat_elapsed = 0.0
+	t.pass_time(1.0)
+	near(t.world._active_skill_speed_multiplier(), 1.0 + value(83211, "MoveSpeedBonus") / 1000000.0, "speed in a fight")
+	t.pass_time(5.0)
+	near(t.world.player.skill_speed_multiplier, fast, "speed five seconds after it")
+	t.current_job = "총사"
+	t.arrange(["스피드 마스터"], "라이플")
+	t.cast("스피드 마스터")
+	near(t.world.player.skill_speed_multiplier, 1.0 + value(51994, "MoveSpeedBonus") / 1000000.0, "스피드 마스터 moves the player at once")
+	t.check(t.world.speed_buff_outranked({"BuffGroupID":33, "BuffGroupPriority":2}), "and the dragon pearl of its group adds nothing")
+
+func states() -> void:
+	var world: Node = t.world
+	t.current_job = "마법사"
+	var barrier: Dictionary = t.SOURCE.row("BuffClass", 351)
+	t.arrange(["앱솔루트 배리어"], "지팡이")
+	var foe: TwilightMonster = t.spawn(Vector2(world.tile_size, 0))
+	t.check(t.cast("앱솔루트 배리어") and t.skills.incoming_damage(foe, "melee", 500) == 0, "앱솔루트 배리어 takes no damage")
+	near(world.player.skill_speed_multiplier, 1.0 + value(351, "MoveSpeedBonus") / 1000000.0, "its speed")
+	world.hp = 500
+	world._on_player_poison_tick(150)
+	t.check(world.hp == 500, "no poison damage under it")
+	t.check(t.skills.auto_paused() and not t.skills.auto_wants(t.record("앱솔루트 배리어")), "the automatic system waits (CannotUseAutoSystem)")
+	t.check(bool(barrier.IsEraseOnAttack) and world._break_on_attack_buffs().has("앱솔루트 배리어"), "an attack ends it")
+	t.skills.break_attack_buffs()
+	t.check(world.active_skill_buffs.is_empty() and is_equal_approx(world.player.skill_speed_multiplier, 1.0), "with its speed")
+	t.cast("앱솔루트 배리어")
+	world.hp = 100
+	world._source_hp_potion_committed(10)
+	t.check(int(barrier.IsEraseOnItemUse) == 1 and world.active_skill_buffs.is_empty(), "a potion ends it")
+	# 인비지블리티: MP each second, gone when hit.
+	var hidden: Dictionary = t.SOURCE.row("BuffClass", 252)
+	t.arrange(["인비지블리티"], "지팡이")
+	t.cast("인비지블리티")
+	world.mp = 200
+	t.pass_time(3.05)
+	near(200 - world.mp, 3 * maxi(int(hidden.MinMPCost), ceili(world._effective_max_mp() * float(hidden.MPCostPercent) / 1000000.0)), "인비지블리티 MP of three seconds")
+	foe = t.spawn(Vector2(world.tile_size, 0))
+	t.skills.incoming_damage(foe, "melee", 500)
+	t.check(int(hidden.IsEraseOnAttacked) == 1 and not world.active_skill_buffs.has("인비지블리티"), "a hit ends it")
+	# 임페리얼 배리어: the invulnerable child is not lost with its follow-up.
+	t.current_job = "군주"
+	t.arrange(["임페리얼 배리어"], "한손검")
+	foe = t.spawn(Vector2(world.tile_size, 0))
+	t.check(t.cast("임페리얼 배리어") and t.skills.incoming_damage(foe, "melee", 500) == 0, "임페리얼 배리어 takes no damage")
+	# 홀딩 포지션: 22 standing, 12 after a move, 22 again after ten seconds.
+	t.current_job = "총사"
+	t.arrange(["홀딩 포지션"], "라이플")
+	t.cast("홀딩 포지션")
+	t.pass_time(0.3)
+	near(t.skills.stat("rangedHit"), value(52574, "RangeHit"), "홀딩 포지션 standing")
+	world.player.global_position += Vector2(world.tile_size, 0)
+	t.pass_time(0.2)
+	near(t.skills.stat("rangedHit"), value(53564, "RangeHit"), "홀딩 포지션 after a move")
+	t.pass_time(value(53564, "HoldPositionSecond") + 0.3)
+	near(t.skills.stat("rangedHit"), value(52574, "RangeHit"), "홀딩 포지션 after standing again")
+	# 세인트 그레이스: damage taken comes back, up to its maximum.
+	t.current_job = "신성검사"
+	t.arrange(["세인트 그레이스"], "한손검")
+	world.hp = 100
+	t.cast("세인트 그레이스")
+	world.hp = 100
+	t.skills.heal_from_damage(50)
+	near(world.hp - 100, 50 * value(58161, "SubstitueHealForPercent") / 1000000.0, "세인트 그레이스 heals from damage")
+	t.skills.heal_from_damage(5000)
+	near(world.hp - 100, minf(value(58161, "SubstitueHealForMaxDamage"), world._effective_max_hp() - 100), "up to its maximum")
