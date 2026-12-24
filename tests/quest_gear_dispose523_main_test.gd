@@ -44,6 +44,7 @@ func parts() -> void:
 	await changed_records()
 	await enchanted_gear()
 	await set_switch()
+	await locked_gear()
 
 ## --- Fixture: the held row quest_auto_runner writes for one paid reward ---------
 
@@ -312,3 +313,22 @@ func set_switch() -> void:
 	ck(w.switch_equipment_set(0).get("ok",false) and w._is_instance_equipped(uid),"SET 1 puts the quest gear on: "+str(h.message_label.text))
 	ck(w.switch_equipment_set(1).get("ok",false) and not w._is_instance_equipped(uid),"SET 2 takes the quest gear off: "+str(h.message_label.text))
 	await reload("SET switched")
+
+## A locked worn piece comes off like ordinary locked gear and stays locked.
+func locked_gear() -> void:
+	var uid: String=await wear(427)
+	if not ck(not uid.is_empty(),"은장검 worn for the lock"):return
+	var reference: String=reference_of(uid)
+	w._set_item_locked(reference,true)
+	if not await take_off(uid,"locked"):return
+	ck(w._item_locked(reference.get_slice("@@@",0),uid) and not Delete.quote(w,reference).get("ok",false) and not w.source_shop.sale_quote(reference.get_slice("@@@",0),1,uid).get("ok",false),"the lock stays and still refuses deletion and sale")
+	ck(not w.quest_item_provider.equipment_owner.quote(w,uid).get("ok",false),"wearing a locked piece stays refused")
+	w._set_item_locked(reference,false)
+	w.equipment_sets=w.EQUIPMENT_SETS.default_state()
+	w.switch_equipment_set(1)
+	if not await bag_action(reference,"장착") or not ck(w._is_instance_equipped(uid),"worn in SET 2 only"):return
+	w._set_item_locked(reference,true)
+	w.equipment_sets.sets[0]={"slots":{}}
+	ck(w.switch_equipment_set(0).get("ok",false) and not w._is_instance_equipped(uid) and w._item_locked(reference.get_slice("@@@",0),uid),"the SET switch takes a locked piece off, lock kept: "+str(h.message_label.text))
+	w._set_item_locked(reference,false)
+	if await delete_by_touch(reference,"unlocked again"):await reload("unlocked again deleted")

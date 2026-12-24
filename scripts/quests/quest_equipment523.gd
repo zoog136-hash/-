@@ -293,7 +293,8 @@ func quote(world: Node,id: String,target: String="",remove: bool=false)->Diction
   var checked: Dictionary=_state_matches(world,id)
   if not checked.ok:return checked
   record=checked.record
- if world._item_locked(str(p.name),id) or world._item_locked(str(p.name),"") or world._item_locked(str(record.name),""):return fail("잠긴 선택 장비 보존")
+ # Taking off a locked piece is allowed, as for ordinary gear; the lock stays.
+ if not remove and (world._item_locked(str(p.name),id) or world._item_locked(str(p.name),"") or world._item_locked(str(record.name),"")):return fail("잠긴 선택 장비 보존")
  var eligibility: String="" if remove else D.equipment_error(record,world.job_class,world.level,int(world.ui_preferences.get("patch523_source_clock_offset_minutes",540)))
  if not eligibility.is_empty():return fail(eligibility)
  eligibility="" if remove else USE.eligibility(world,record)
@@ -315,7 +316,7 @@ func quote(world: Node,id: String,target: String="",remove: bool=false)->Diction
  elif world._is_instance_equipped(output_id):return fail("이미 장착한 선택 개체")
  if not remove and record.slot=="offhand" and not world._can_equip_offhand(record):return fail("기존 무기·방패 호환 조건 미충족")
  var old: Dictionary=payload.equipped_items.get(slot,{})
- if not old.is_empty() and (world._item_locked(str(old.get("name","")),str(old.get("instance_id",""))) or world._item_locked(str(old.get("name","")),"")):return fail("잠긴 기존 장착 개체 보존")
+ if not remove and not old.is_empty() and (world._item_locked(str(old.get("name","")),str(old.get("instance_id",""))) or world._item_locked(str(old.get("name","")),"")):return fail("잠긴 기존 장착 개체 보존")
  if not old.is_empty():
   var prior: Dictionary=world._source_catalog_record("아이템",old)
   if world.ITEM_OPTIONS.attribute(prior,"CON")!=0 or int(prior.get("weightBonus",0))!=0 or float(prior.get("hpPct",0))!=0 or float(prior.get("mpPct",0))!=0 or world._equipment_enhancement_level(slot)!=0 or world.item_instances.get(str(old.get("instance_id","")),{}).get("bless_state","normal")!="normal":return fail("기존 복합 용량·최대HP·강화 교체 거래 소유자 연결 필요")
