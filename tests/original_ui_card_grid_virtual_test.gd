@@ -244,7 +244,9 @@ func _original_setup(directory: String) -> void:
 		spares[CARDS.card_id(extra)]=1
 	window.refresh()
 	var state: Dictionary=window._scrolls[roster.key]
-	first=_roster_check(window,state.grid,1)
+	# The card with copies left: a used-up card's box is disabled, and the router
+	# leaves a drag that starts there to the window's own scroll.
+	first=_roster_check(window,state.grid,3)
 	point=first._input_area.get_global_transform_with_canvas()*(first._input_area.size*0.5)
 	var touch:=InputEventScreenTouch.new()
 	touch.index=7;touch.position=point;touch.pressed=true
