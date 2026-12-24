@@ -143,7 +143,7 @@ func phantom_blade() -> void:
 	t.world.skill_cooldowns["팬텀 블레이드"] = 5.0
 	t.world.hp = 1000
 	var mp: int = t.world.mp
-	t.check(t.cast("팬텀 블레이드", null, true) and t.world.hp == 1000 - int(row(55744).HPCost) and mp - t.world.mp == int(row(55744).MPCost), "pays HP %d, MP %d" % [1000 - t.world.hp, mp - t.world.mp])
+	t.check(t.cast("팬텀 블레이드", null, true) and t.world.hp == 1000 - int(row(55744).HPCost) and mp - t.world.mp == t.world.STAT_EFFECTS523.skill_mp(t.world, {"mp":int(row(55744).MPCost)}), "pays HP %d, MP %d" % [1000 - t.world.hp, mp - t.world.mp])
 	t.check(near(t.skills.stat("receivedReductionPct") - base, 15.0) and near(t.reuse("팬텀 블레이드"), 5.0) and t.skills.stage_skill(t.record("팬텀 블레이드")).is_empty(), "15 %% less damage once, the base reuse runs on: %s" % t.skills.stat("receivedReductionPct"))
 	for i: int in spell(55744, "SpellBuffDuration") * 10 + 1: t.world._tick_skill_buffs(0.1)
 	t.check(near(t.skills.stat("receivedReductionPct"), base), "gone after %d s" % spell(55744, "SpellBuffDuration"))
@@ -381,7 +381,7 @@ func self_costs() -> void:
 		t.world.inventory.erase("명예 코인")
 		t.world.inventory["마력의 돌"] = 50
 		var mp: int = t.world.mp
-		t.check(t.skills.cast(t.record("이뮨 투 함"), true) and int(t.world.inventory["마력의 돌"]) == 50 - int(items.get("마력의 돌", 0)) and mp - t.world.mp == int(rows[0].MPCost), "%d is cast without coins: %s left" % [id, t.world.inventory["마력의 돌"]])
+		t.check(t.skills.cast(t.record("이뮨 투 함"), true) and int(t.world.inventory["마력의 돌"]) == 50 - int(items.get("마력의 돌", 0)) and mp - t.world.mp == t.world.STAT_EFFECTS523.skill_mp(t.world, {"mp":int(rows[0].MPCost)}), "%d is cast without coins: %s left, %d MP" % [id, t.world.inventory["마력의 돌"], mp - t.world.mp])
 	t.check(seen == [333, 77541, 101591, 77551], "every form of the skill: %s" % [seen])
 
 ## A stat that is on while learned (ActiveSpellPassiveSpellClassID) counts
