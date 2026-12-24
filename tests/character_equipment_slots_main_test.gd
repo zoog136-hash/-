@@ -4,7 +4,7 @@ extends "res://tests/equipment_pages_effects_main_test.gd"
 # Earrings use different 523 EquipGroupID sets so both can be worn.
 const WORN = [
 	{601:"gaiters",140671:"shoulder",183681:"badge"},
-	{632:"earring1",226892:"earring2",681:"belt",394:"necklace",651:"ring1",652:"ring2",149343:"bracelet"},
+	{632:"earring1",226892:"earring2",681:"belt",394:"necklace",651:"ring1",652:"ring2",653:"ring3",654:"ring4",149343:"bracelet",315942:"bracelet2",158761:"bracelet_bm"},
 	{30671:"seal1",130551:"seal2",882:"rune",289062:"catalyst",213481:"crystal",121543:"relic_item"}
 ]
 

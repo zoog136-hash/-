@@ -284,6 +284,7 @@ var local_presentation_signature: String = ""
 const ANIMATION_CATALOG = preload("res://scripts/animation/animation_catalog.gd")
 const ELEMENT_RULES = preload("res://scripts/elemental_rules.gd")
 const CONSUMABLE_AUTO = preload("res://scripts/consumable_auto_policy.gd")
+const ORIGINAL_ITEM_USES = preload("res://scripts/loot/original_item_uses523.gd")
 const HP_POTION_COOLDOWN_SECONDS: float = 1.0
 const HP_POTION_COOLDOWN_KEY: String = "__hp_potion_shared__"
 const CONSUMABLE_RULES = preload("res://scripts/consumable_rules.gd")
@@ -298,6 +299,8 @@ const LEVEL_STAT_POINTS = preload("res://scripts/growth/level_stat_points523.gd"
 const STAT_RESET523 = preload("res://scripts/growth/stat_reset523.gd")
 const EQUIPMENT_SETS = preload("res://scripts/loot/equipment_sets523.gd")
 const SLOT_EXPANDERS = preload("res://scripts/loot/source_slot_expanders523.gd")
+const BANGLE_SLOT523 = preload("res://scripts/loot/bangle_slot523.gd")
+const EQUIP_GROUP_LIMIT523 = preload("res://scripts/loot/current523_equip_group_limit.gd")
 const EVA_AUTO_POTION = preload("res://scripts/loot/source_eva_auto_potion523.gd")
 const EQUIPMENT_BLESSING = preload("res://scripts/equipment_blessing.gd")
 const PATCH523_ENHANCE = preload("res://scripts/crafting/patch523_enhancement.gd")
@@ -537,8 +540,8 @@ var card_draw_fusion: TwilightCardDrawFusion = CARD_DRAW_FUSION.new()
 var equipped_catalog: Dictionary = {"변신": {}, "마법인형": {}, "성물": {}}
 var equipped_items: Dictionary = {
 	"weapon": {}, "offhand": {}, "helmet": {}, "tshirt": {}, "body": {}, "pants": {}, "cloak": {},
-	"belt": {}, "earring1": {}, "earring2": {}, "ring1": {}, "ring2": {}, "seal1": {}, "seal2": {},
-	"gaiters": {}, "boots": {}, "gloves": {}, "bracelet": {}, "necklace": {}, "badge": {},
+	"belt": {}, "earring1": {}, "earring2": {}, "ring1": {}, "ring2": {}, "ring3": {}, "ring4": {}, "seal1": {}, "seal2": {},
+	"gaiters": {}, "boots": {}, "gloves": {}, "bracelet": {}, "bracelet2": {}, "bracelet_bm": {}, "necklace": {}, "badge": {},
 	"crystal": {}, "catalyst": {}, "rune": {}, "domination_stone": {}, "relic_item": {}, "fishing_rod": {}
 }
 var enhancement_levels: Dictionary = {} # legacy name-level lookup; migration only
@@ -692,21 +695,27 @@ const WEAPON_BASE_ATTACK_SPEED: Dictionary = {
 const SHIELD_COMPATIBLE_WEAPONS: Array[String] = ["단검", "한손검", "지팡이", "마검"]
 const EQUIPMENT_SLOT_ORDER: Array[String] = [
 	"weapon", "offhand", "helmet", "tshirt", "body", "pants", "cloak", "shoulder", "belt",
-	"earring1", "earring2", "ring1", "ring2", "seal1", "seal2", "gaiters",
-	"boots", "gloves", "bracelet", "necklace", "badge", "crystal", "catalyst", "rune", "rune2", "domination_stone", "relic_item", "fishing_rod"
+	"earring1", "earring2", "ring1", "ring2", "ring3", "ring4", "seal1", "seal2", "gaiters",
+	"boots", "gloves", "bracelet", "bracelet2", "bracelet_bm", "necklace", "badge", "crystal", "catalyst", "rune", "rune2", "domination_stone", "relic_item", "fishing_rod"
 ]
 const ARMOR_EQUIPMENT_SLOTS: Array[String] = [
 	"offhand", "helmet", "tshirt", "body", "pants", "cloak", "shoulder", "gaiters", "boots", "gloves"
 ]
 const ACCESSORY_EQUIPMENT_SLOTS: Array[String] = [
-	"belt", "earring1", "earring2", "ring1", "ring2", "seal1", "seal2",
-	"bracelet", "necklace", "badge", "crystal", "catalyst", "rune", "rune2"
+	"belt", "earring1", "earring2", "ring1", "ring2", "ring3", "ring4", "seal1", "seal2",
+	"bracelet", "bracelet2", "bracelet_bm", "necklace", "badge", "crystal", "catalyst", "rune", "rune2"
 ]
+## Slots of one kind (original EquipSlotConfig.MaxEquipCount: Ear 2, Finger 4,
+## Badge 2, Bangle_normal 2). The paid bangle has its own slot (bangle_slot523).
+const MULTI_EQUIPMENT_SLOTS: Dictionary = {
+	"earring":["earring1","earring2"], "ring":["ring1","ring2","ring3","ring4"],
+	"seal":["seal1","seal2"], "bracelet":["bracelet","bracelet2"]
+}
 const EQUIPMENT_SLOT_LABELS: Dictionary = {
 	"weapon":"무기", "offhand":"보조무기", "helmet":"투구", "tshirt":"티셔츠", "body":"갑옷",
 	"pants":"하의", "cloak":"망토", "shoulder":"견갑", "belt":"벨트", "earring1":"귀걸이1", "earring2":"귀걸이2",
-	"ring1":"반지1", "ring2":"반지2", "seal1":"인장1", "seal2":"인장2", "gaiters":"각반",
-	"boots":"신발", "gloves":"장갑", "bracelet":"팔찌", "necklace":"목걸이", "badge":"휘장",
+	"ring1":"반지1", "ring2":"반지2", "ring3":"반지3", "ring4":"반지4", "seal1":"인장1", "seal2":"인장2", "gaiters":"각반",
+	"boots":"신발", "gloves":"장갑", "bracelet":"팔찌", "bracelet2":"팔찌2", "bracelet_bm":"유료 팔찌", "necklace":"목걸이", "badge":"휘장",
 	"crystal":"수정", "catalyst":"카탈리스트", "rune":"룬", "rune2":"룬 II", "domination_stone":"지배석", "relic_item":"유물", "fishing_rod":"낚싯대"
 }
 
@@ -1849,6 +1858,8 @@ func _index_catalog_item_sources() -> void:
 			catalog_item_by_source_id[source_id] = record
 		if item_name != "":
 			catalog_item_variant_count[item_name] = int(catalog_item_variant_count.get(item_name, 0)) + 1
+	for id: int in carried_weight.ORIGINAL_ROW_IDS:
+		carried_weight.pin(str(_catalog_item_from_source_id("m523:item:%d" % id).get("name", "")), id)
 
 func _catalog_item_from_source_id(source_id: String) -> Dictionary:
 	var source: Variant = catalog_item_by_source_id.get(source_id, {})
@@ -5793,6 +5804,9 @@ func _original_final_blow(amount: int) -> Dictionary:
 	var chance: float=float(title_terms.chance)+float(collection_terms.chance)+_equipped_numeric_sum("source_card_final_blow_pct")
 	var flat: int=int(title_terms.flat)+int(collection_terms.flat)+int(_equipped_numeric_sum("source_card_final_blow_damage"))
 	var amplification: float=float(title_terms.amplification)+float(collection_terms.amplification)+_equipped_numeric_sum("source_card_final_blow_scale")
+	if active_item_buffs.has(ORIGINAL_ITEM_USES.GRANKAIN_KEY):
+		chance+=ORIGINAL_ITEM_USES.grankain(active_item_buffs,"source_item_final_blow_pct")
+		amplification+=ORIGINAL_ITEM_USES.grankain(active_item_buffs,"source_item_final_blow_scale")
 	if chance<=0.0:return {"damage":amount,"triggered":false}
 	return BLOCK_FINAL.final_blow(amount,chance,flat,amplification,rng)
 
@@ -6531,8 +6545,8 @@ func _item_requests_map_loading(reference: String) -> bool:
 	var effects: Script = preload("res://scripts/loot/source523_item_effects.gd")
 	# 에바 III 순간이동 조종 opens the remembered-location choice; only the
 	# confirmed move loads its point (symbol_travel.travel_loading).
-	if source_random_teleport_scroll(record) and growth.travel.enabled(): return false
-	if not effects.travel_kind(record).is_empty(): return true
+	if source_random_teleport_scroll(record) and (growth.travel.enabled() or growth.travel.blessed_scroll(record)): return false
+	if not effects.travel_kind(record).is_empty() or ORIGINAL_ITEM_USES.travels(record): return true
 	var kind: String = str(CONSUMABLE_RULES.definition(item_name).get("kind",""))
 	return kind == "return" or (kind == "teleport" and not growth.travel.enabled()) or REGIONAL_RETURN.claims_identity(item_name,record)
 
@@ -6623,10 +6637,12 @@ func _activate_inventory_input(reference: String, automatic: bool = false, obser
 ## growth.travel spends one scroll through the scroll's own original use when
 ## the chosen move is confirmed, and a cancelled choice keeps it.
 func _open_source_scroll_travel(item_name: String, selected_id: String = "") -> bool:
-	if not growth.travel.enabled() or consumable_service.travel_destination.is_finite(): return false
+	if consumable_service.travel_destination.is_finite(): return false
 	var record: Dictionary = item_instances.get(selected_id,{}).get("record",{}) if not selected_id.is_empty() else {}
 	if record.is_empty(): record = _find_catalog_item_record(item_name)
-	if not source_random_teleport_scroll(record): return false
+	# A blessed scroll itself moves to a remembered place (DescData 188451
+	# "지정된 기억 장소로 순간 이동"); the choice spends it, closing keeps it.
+	if not source_random_teleport_scroll(record) or not (growth.travel.enabled() or growth.travel.blessed_scroll(record)): return false
 	growth.travel.open({"kind":"scroll","name":item_name})
 	return true
 
@@ -6711,6 +6727,17 @@ func _activate_inventory_impl(item_name: String, loading: bool, observed: Varian
 	if STAT_RESET523.handles(selected_source):STAT_RESET523.use_item(self,str(selected.get("id","")));return
 	route_started = FRAME_HITCH.detail_next("item.route_lookup", route_started)
 	if _open_primary_card_scroll(item_name, str(selected.get("id","")), selected_source):return
+	var original_use: Dictionary
+	if loading: original_use = await ORIGINAL_ITEM_USES.try_use_loading(self, item_name, str(selected.get("id","")), selected_source)
+	else: original_use = ORIGINAL_ITEM_USES.try_use(self, item_name, str(selected.get("id","")), selected_source)
+	if original_use.get("handled",false):
+		if original_use.get("silent",false): return # Its own chooser is open.
+		if observed is Dictionary: observed["used"] = original_use.get("ok",false)
+		hud.show_message(str(original_use.get("message",original_use.get("reason",""))))
+		if original_use.get("ok",false):
+			if original_use.get("effect_kind") == "buff": _publish_timed_buff_hud()
+			else: hud.refresh_inventory(inventory); _update_hud()
+		return
 	route_started = FRAME_HITCH.detail_next("item.route_card_scroll", route_started)
 	# An old save (or a name-quantity grant) keeps an original item as a plain
 	# name balance. Owners that act on one physical stack refused it ("실제 …
@@ -7093,7 +7120,7 @@ func _active_item_buff_percent(key: String) -> float:
 		if value is Dictionary:
 			var amount: Variant = (value as Dictionary).get(key, 0)
 			if not (amount is int or amount is float) or float(amount) == 0.0: continue
-			if key in ["move_speed", "attack_speed", "cast_speed"] and speed_buff_outranked(value.get("source_buff_class")): continue
+			if key in ["move_speed", "attack_speed", "cast_speed"] and _speed_passive_outranks(value.get("source_buff_class")): continue
 			total += float(amount)
 	return total + float(_active_item_buff_total(key, {})) + ENCHANT_AURA523.buff_fraction(self, key)
 
@@ -7107,6 +7134,25 @@ func _active_item_buff_percent(key: String) -> float:
 const SPEED_BUFF_GROUP: int = 28
 const HASTE_BUFF_GROUP: int = 27
 func speed_buff_outranked(source: Variant) -> bool:
+	return _speed_passive_outranks(source) or _item_buff_outranks(source)
+
+## The same rule between two item buffs: in a BuffGroup without overlap a
+## running buff of higher BuffGroupPriority stays and the weaker item is kept
+## (강화 초록 물약 2 over 초록 물약 1; error 22791 "우선순위가 높은 버프가 이미
+## 적용 중입니다."). An equal or higher one replaces it as before. TWILIGHT 근사:
+## IsAllowPriority is false for these groups and no row says what that means,
+## as for SPEED_BUFF_GROUP. Asked by the
+## item-use owners (current523_native_stack.speed_buff_problem), by hand and AUTO.
+func _item_buff_outranks(source: Variant) -> bool:
+	if active_item_buffs.is_empty() or not source is Dictionary or int(source.get("BuffGroupID", 0)) <= 0: return false
+	for value: Variant in active_item_buffs.values():
+		if not value is Dictionary or not value.get("source_buff_class") is Dictionary or float(value.get("remaining", 0.0)) <= 0.0: continue
+		var running: Dictionary = value.source_buff_class
+		if int(running.get("BuffGroupID", 0)) != int(source.BuffGroupID) or int(running.get("BuffGroupPriority", 0)) <= int(source.get("BuffGroupPriority", 0)): continue
+		if value.get("source_buff_group") is Dictionary and value.source_buff_group.get("IsAllowOverlap") == false: return true
+	return false
+
+func _speed_passive_outranks(source: Variant) -> bool:
 	if not source is Dictionary: return false
 	var held: int = 0
 	match int(source.get("BuffGroupID", 0)):
@@ -7175,10 +7221,11 @@ func _publish_item_buff_tick(change: ItemBuffTick) -> void:
 			if not _try_publish_speed_buff_hud(false): _publish_timed_buff_hud()
 
 func _tick_item_buffs(delta: float, publish: bool = true) -> ItemBuffTick:
+	var change: ItemBuffTick = ItemBuffTick.EFFECTS if ORIGINAL_ITEM_USES.tick(self) else ItemBuffTick.NONE
 	if active_item_buffs.is_empty():
 		_tick_cooldown_map(item_use_cooldowns, delta)
-		return ItemBuffTick.NONE
-	var change: ItemBuffTick = ItemBuffTick.NONE
+		if publish: _publish_item_buff_tick(change)
+		return change
 	var granted_reward: bool = false
 	var expired: Array[String] = []
 	for key_value: Variant in active_item_buffs.keys():
@@ -7202,7 +7249,7 @@ func _tick_item_buffs(delta: float, publish: bool = true) -> ItemBuffTick:
 				var previous_hp: int = hp
 				mp = mini(_effective_max_mp(), mp + maxi(0, int(buff.get("mp_regen_tick", 0))) * ticks)
 				hp = mini(_effective_max_hp(), hp + maxi(0, int(buff.get("hp_regen_tick", 0))) * ticks)
-				if hp != previous_hp or mp != previous_mp: change = ItemBuffTick.VITALS
+				if (hp != previous_hp or mp != previous_mp) and change == ItemBuffTick.NONE: change = ItemBuffTick.VITALS
 		buff["remaining"] = maxf(0.0, remaining_before - delta)
 		# 원본 IsAbsoluteTimeBuff: real time, also while the game was closed.
 		if buff.has("absolute_until"): buff["remaining"] = maxf(0.0, float(buff.absolute_until) - Time.get_unix_time_from_system())
@@ -9866,7 +9913,7 @@ func _use_healing_item_core(item_name: String, heal_amount: int, reroll: Callabl
 func _potion_heal(heal_amount: int) -> int:
 	var healed: int = maxi(1, heal_amount + _catalog_stat_sum("potionHealFlat") + _equipment_potion_heal_stat("물약 회복량") + _enhancement_stat_for_slots(EQUIPMENT_SLOT_ORDER, "potion_heal_flat") + int(original_skills.stat("potionFlat") if original_skills != null else 0))
 	var skill_heal_percent: float = original_skills.stat("potionPct") if original_skills != null else 0.0
-	healed += int(round(float(heal_amount) * float(_catalog_stat_sum("potionHealPct") + _equipment_potion_heal_stat("물약 회복률") + _enhancement_float_for_slots(EQUIPMENT_SLOT_ORDER, "potion_heal_pct") + _equipped_bless_bonus("potion_heal_pct") + skill_heal_percent + STAT_EFFECTS523.con_potion_percent(STAT_EFFECTS523.final_stat(self, "CON"))) / 100.0))
+	healed += int(round(float(heal_amount) * float(_catalog_stat_sum("potionHealPct") + _equipment_potion_heal_stat("물약 회복률") + _enhancement_float_for_slots(EQUIPMENT_SLOT_ORDER, "potion_heal_pct") + _equipped_bless_bonus("potion_heal_pct") + _active_item_buff_total("potion_heal_pct") + skill_heal_percent + STAT_EFFECTS523.con_potion_percent(STAT_EFFECTS523.final_stat(self, "CON"))) / 100.0))
 	return healed
 
 ## 더블 포션: how many of a listed potion one use drinks (2 at the original
@@ -9888,7 +9935,7 @@ func _source_hp_potion_parameters(heal_amount: int) -> Dictionary:
 	_stat_memo_begin()
 	var enhanced: int=maxi(1,heal_amount+_catalog_stat_sum("potionHealFlat")+_equipment_potion_heal_stat("물약 회복량")+_enhancement_stat_for_slots(ACCESSORY_EQUIPMENT_SLOTS,"potion_heal_flat")+int(original_skills.stat("potionFlat") if original_skills!=null else 0))
 	var skill_heal_percent: float = original_skills.stat("potionPct") if original_skills != null else 0.0
-	enhanced+=int(round(float(heal_amount)*float(_catalog_stat_sum("potionHealPct")+_equipment_potion_heal_stat("물약 회복률")+_enhancement_stat_for_slots(ACCESSORY_EQUIPMENT_SLOTS,"potion_heal_pct")+_active_item_buff_total("potion_heal_pct")+skill_heal_percent+STAT_EFFECTS523.con_potion_percent(_effective_attribute("CON")))/100.0))
+	enhanced+=int(round(float(heal_amount)*float(_catalog_stat_sum("potionHealPct")+_equipment_potion_heal_stat("물약 회복률")+_enhancement_stat_for_slots(ACCESSORY_EQUIPMENT_SLOTS,"potion_heal_pct")+_equipped_bless_bonus("potion_heal_pct")+_active_item_buff_total("potion_heal_pct")+skill_heal_percent+STAT_EFFECTS523.con_potion_percent(_effective_attribute("CON")))/100.0))
 	var parameters: Dictionary = {"heal_amount":maxi(1,enhanced),"cooldown_key":HP_POTION_COOLDOWN_KEY,"cooldown_seconds":HP_POTION_COOLDOWN_SECONDS*(1.0-clampf(growth.bonus("potion_cooldown:percent")+equipment_collections.bonus("potion_cooldown:percent")+_enhancement_float_for_slots(EQUIPMENT_SLOT_ORDER,"potion_cooldown_pct")+(original_skills.stat("potionCooldownPct") if original_skills!=null else 0.0),0.0,90.0)/100.0)}
 	_stat_memo_end()
 	return parameters
@@ -11886,7 +11933,7 @@ func _load_game_steps(quiet: bool, boot_frames: bool) -> void:
 	if equipped_value is Dictionary:
 		equipped_catalog = equipped_value as Dictionary
 	for category: String in PRIMARY_CARD_SCROLL.expired_categories(equipped_catalog, int(Time.get_unix_time_from_system())):
-		equipped_catalog[category] = {}
+		equipped_catalog[category] = PRIMARY_CARD_SCROLL.previous_card(self, category, equipped_catalog[category])
 	var equipped_items_value: Variant = data.get("equipped_items", equipped_items)
 	if equipped_items_value is Dictionary:
 		equipped_items = equipped_items_value as Dictionary
@@ -11926,6 +11973,7 @@ func _load_game_steps(quiet: bool, boot_frames: bool) -> void:
 	next_item_instance_id = maxi(next_item_instance_id, equipment_collections.next_safe_id())
 	for death_entry: Dictionary in death_recovery.state.records:
 		if not death_entry.item.is_empty() and str(death_entry.item.id).is_valid_int(): next_item_instance_id = maxi(next_item_instance_id,int(death_entry.item.id)+1)
+	growth96.deliver_held_medals()
 	# Pre-November items -> the original 523 item of exactly the same name
 	# (smallest ID for a shared name); unmatched ones are deleted (user
 	# decisions 2026-11-13), before the physical-record sync below.
@@ -12552,6 +12600,7 @@ func _quickslot_item_supported(reference: String) -> bool:
 	if not uid.is_empty() and (not _seal_scroll_id(record).is_empty() or not ELEMENT_MANAGEMENT.kind(record).is_empty()):return true
 	if not uid.is_empty() and not EQUIPMENT523_SERVICE.NATIVE_SMITH.input(record).is_empty():return true
 	if not uid.is_empty() and not EQUIPMENT523_SERVICE.NATIVE_SMELT.kind(record).is_empty():return true
+	if not ORIGINAL_ITEM_USES.profile(record).is_empty():return true
 	var stack: Script = preload("res://scripts/loot/current523_native_stack.gd")
 	if not stack.profile(record).is_empty() or not stack.draw_ticket_profile(record).is_empty() or not stack.mystery_card_rule(record).is_empty():return true
 	if source_shop.inventory_tickets.supports_bag_record(item_name,record,uid):return true
@@ -12750,6 +12799,8 @@ func _quickslot_auto_item_spec(item: String, record: Dictionary) -> Dictionary:
 		if NATIVE_FIELDS.field(record,"source_category_name") == "EinasadRecharager":
 			var charge: Dictionary = SOURCE_ITEM_EFFECTS.auto_charge(record)
 			return {"kind":"ain_charge","source_item_id":id,"charge":charge} if not charge.is_empty() else {}
+		var original_use: Dictionary = ORIGINAL_ITEM_USES.auto_spec(record)
+		if not original_use.is_empty(): return original_use
 		var stack: Script = preload("res://scripts/loot/current523_native_stack.gd")
 		var effect: Dictionary = stack.profile(record)
 		match str(effect.get("kind", "")):
@@ -12866,6 +12917,10 @@ func _remember_automatic_item_use(item: String, charge: bool) -> void:
 	_auto_item_used_name = item
 	if charge: _delay_automatic_charge()
 
+## ItemBonus AutoBuffOverlapDuration 5000 ms of 마법 주문서 (디크리즈 웨이트):
+## AUTO reads the next one 5 seconds before the running one ends.
+const AUTO_BUFF_OVERLAP_SECONDS := {NATIVE_MANUAL_SCROLLS.WEIGHT:5.0}
+
 ## Returns whether use already published a new timed buff and its live stats.
 func _run_auto_item_quickslots(delta: float) -> bool:
 	auto_item_clock -= delta
@@ -12879,7 +12934,7 @@ func _run_auto_item_quickslots(delta: float) -> bool:
 	var seen: Dictionary = {}
 	var active_source_items: Dictionary = {}
 	for effect: Variant in active_item_buffs.values():
-		if effect is Dictionary and float(effect.get("remaining",0)) > 0.0:
+		if effect is Dictionary and float(effect.get("remaining",0)) > float(AUTO_BUFF_OVERLAP_SECONDS.get(int(effect.get("source_item_class_id",0)),0.0)):
 			active_source_items[int(effect.get("source_item_class_id",0))] = true
 	# Candidate collection does not consume items or change buffs. Reuse these
 	# expensive derived stats for this poll; the next poll reads fresh values.
@@ -12907,7 +12962,7 @@ func _run_auto_item_quickslots(delta: float) -> bool:
 		var record: Dictionary = ITEM_CATALOG_LOOKUP.find_one(sources,item_instances,item) if str(selected.id).is_empty() else _quickslot_item_record(selected)
 		if RETIRED_ITEMS.retired_reference(item) or RETIRED_ITEMS.record(record): continue
 		var source_id: int = int(record.get("source_item_class_id", 0))
-		if source_id == 310 and not player.is_poisoned(): continue
+		if source_id in [310, ORIGINAL_ITEM_USES.CURE] and not player.is_poisoned(): continue
 		if SECONDARY_SUMMON_SCROLL.TIMERS.has(source_id):
 			if not self_mode_enabled and option_awakening.source_scroll_auto_ready(item,source_id,str(selected.id)):
 				seen[seen_key] = true
@@ -12959,6 +13014,7 @@ func _run_auto_item_quickslots(delta: float) -> bool:
 			if is_player_concealed() and not spec.native_spec.get("can_use_when_invisible", false): continue
 			if not stack.buff_rule_problem(self, spec.native_spec).is_empty() or not stack._trial_tower_problem(self, spec.native_spec).is_empty():
 				continue
+			if spec.get("original_item_use", false) and not ORIGINAL_ITEM_USES.buff_problem(self, spec.native_spec).is_empty(): continue
 		var reference: String = _native_auto_use_reference(item,source_id) if str(selected.id).is_empty() and source_id > 0 and not entry.has("catalog_source") else selected_reference
 		if reference.is_empty(): continue
 		seen[seen_key] = true
@@ -14412,16 +14468,17 @@ func _confirm_primary_card_scroll(record: Dictionary, selection: Dictionary) -> 
 
 
 func _expire_primary_card_scrolls() -> void:
+	# The card worn before the scroll comes back; no scroll is read by itself.
 	var expired: Array[String] = PRIMARY_CARD_SCROLL.expired_categories(equipped_catalog, int(Time.get_unix_time_from_system()))
 	if expired.is_empty():return
 	for category: String in expired:
-		equipped_catalog[category] = {}
+		equipped_catalog[category] = PRIMARY_CARD_SCROLL.previous_card(self, category, equipped_catalog[category])
 	_invalidate_equipment_static()
 	for category: String in expired:
 		match category:
-			"변신": _apply_transform_visual({})
-			"마법인형": _apply_doll_visual({})
-			"성물": _apply_relic_visual({})
+			"변신": _apply_transform_visual(equipped_catalog[category])
+			"마법인형": _apply_doll_visual(equipped_catalog[category])
+			"성물": _apply_relic_visual(equipped_catalog[category])
 	_refresh_speed_modifiers()
 	hp = mini(hp, _effective_max_hp())
 	mp = mini(mp, _effective_max_mp())
@@ -14456,6 +14513,13 @@ func _select_catalog_card(category: String, record: Dictionary, scroll: Dictiona
 			return false
 		record = record.duplicate()
 		record[PRIMARY_CARD_SCROLL.EXPIRES] = int(Time.get_unix_time_from_system()) + int(rule.seconds)
+		var worn: Dictionary = equipped_catalog[category]
+		if category == "변신" and ORIGINAL_ITEM_USES.form_active(self): worn = ORIGINAL_ITEM_USES.state_of(self).get("paused_transform", {})
+		record[PRIMARY_CARD_SCROLL.PREVIOUS] = PRIMARY_CARD_SCROLL.previous_identity(worn)
+	if category == "변신" and record.is_empty() and ORIGINAL_ITEM_USES.form_active(self):
+		ORIGINAL_ITEM_USES.end_form(self,false)
+		hud.show_message("변신 해제");hud.append_log("변신 해제");_update_hud()
+		return true
 	if record.is_empty() and (equipped_catalog[category] as Dictionary).is_empty():
 		# 해제 with nothing worn: say so, no save and no redraw.
 		hud.show_message("변신 중이 아닙니다" if category == "변신" else "소환 중이 아닙니다")
@@ -14495,6 +14559,7 @@ func _select_catalog_card(category: String, record: Dictionary, scroll: Dictiona
 		equipped_catalog=next;hp=staged_hp;mp=staged_mp
 	else:equipped_catalog[category] = record.duplicate(true)
 	_invalidate_equipment_static()
+	if category == "변신" and ORIGINAL_ITEM_USES.form_active(self): ORIGINAL_ITEM_USES.end_form(self,false)
 	if category == "마법인형" or category == "성물":
 		hp_recovery_elapsed = 0.0
 		mp_recovery_elapsed = 0.0
@@ -14552,10 +14617,16 @@ func switch_equipment_set(index: int) -> Dictionary:
 	if index < 0 or index >= EQUIPMENT_SETS.COUNT: return {"ok":false,"code":"equipment_set_index"}
 	var active: int = equipment_set_active()
 	if index == active: return {"ok":true,"active":index,"changed":false}
+	_move_worn_paid_bangle()
 	var current: Dictionary = EQUIPMENT_SETS.capture(equipped_items)
 	var sets: Array = equipment_sets.sets
 	sets[active] = {"slots":current.duplicate()}
 	var target: Dictionary = (sets[index] as Dictionary).get("slots",{}) if not (sets[index] as Dictionary).is_empty() else current.duplicate()
+	# A SET stored before the paid bangle had its own slot names it "bracelet".
+	var stored: String = str(target.get("bracelet",""))
+	if not stored.is_empty() and not target.has("bracelet_bm") and BANGLE_SLOT523.paid(item_instances.get(stored,{}).get("record",{})) and BANGLE_SLOT523.open(self):
+		target.erase("bracelet")
+		target["bracelet_bm"] = stored
 	sets[index] = {"slots":target.duplicate()}
 	var steps: Dictionary = EQUIPMENT_SETS.plan(current,target)
 	for pair: Array in steps.remove:
@@ -14583,14 +14654,23 @@ func _equip_reference_in_slot(reference: String, target: String) -> void:
 	if str(physical.get("name","")) != parts[0] or int(inventory.get(parts[0],0)) < 1: return
 	var record: Dictionary = physical.get("record",_find_catalog_item_record(parts[0]))
 	if RETIRED_ITEMS.record(record):hud.show_message(RETIRED_ITEMS.REASON);return
-	if quest_item_provider.equipment_owner.activate(self,parts[1],target):return
+	if _wear_quest_equipment(parts[1],target):return
 	_equip_or_acquire_item(record,false,parts[1],target)
 	_request_deferred_save("equip_reference_in_slot")
+
+## The reward owner takes the slot from _equipment_slot_for_record and lets only
+## the first two rings be named; the slot asked for is answered there meanwhile.
+var _quest_wear_slot: String = ""
+func _wear_quest_equipment(id: String, target: String) -> bool:
+	_quest_wear_slot = target
+	var handled: bool = quest_item_provider.equipment_owner.activate(self, id, target)
+	_quest_wear_slot = ""
+	return handled
 
 func _equip_or_acquire_item(record: Dictionary, add_to_inventory: bool = true, requested_id: String = "", requested_slot: String = "") -> void:
 	if RETIRED_ITEMS.record(record) or (not requested_id.is_empty() and RETIRED_ITEMS.record(item_instances.get(requested_id,{}).get("record",{}))):hud.show_message(RETIRED_ITEMS.REASON);return
 	if not add_to_inventory and requested_id.is_empty() and quest_item_provider.equipment_owner.requires_selected(self,str(record.get("name",""))):hud.show_message("실제 장비 개체를 선택하세요");return
-	if not add_to_inventory and quest_item_provider.equipment_owner.activate(self,requested_id,requested_slot):return
+	if not add_to_inventory and _wear_quest_equipment(requested_id,requested_slot):return
 	if bool(record.get("source_pending_use",false)):
 		hud.show_message("원본 보상 보관 중 · 장착 기능 연결 대기")
 		return
@@ -14645,11 +14725,13 @@ func _equip_or_acquire_item(record: Dictionary, add_to_inventory: bool = true, r
 		hud.refresh_inventory(inventory)
 		_update_hud()
 		return
+	if _equipment_slot_base(record) == "bracelet": _move_worn_paid_bangle()
 	var equip_slot: String = _equipment_slot_for_record(record)
+	if equip_slot == "bracelet_bm" and requested_slot in MULTI_EQUIPMENT_SLOTS.bracelet: requested_slot = "bracelet_bm"
 	if not requested_slot.is_empty():
 		var compatible: bool = equip_slot == requested_slot
-		for pair: Array in [["ring1","ring2"],["earring1","earring2"],["seal1","seal2"]]:
-			if equip_slot in pair and requested_slot in pair: compatible = true
+		for family: Array in MULTI_EQUIPMENT_SLOTS.values():
+			if equip_slot in family and requested_slot in family: compatible = true
 		if equip_slot in ["rune", "rune2"] and requested_slot == "rune":
 			compatible = true
 		if equip_slot in ["rune", "rune2"] and requested_slot == "rune2":
@@ -14666,7 +14748,7 @@ func _equip_or_acquire_item(record: Dictionary, add_to_inventory: bool = true, r
 			hud.refresh_inventory(inventory)
 			_update_hud()
 			return
-	var group_limit: String = preload("res://scripts/loot/current523_equip_group_limit.gd").reason(record, equip_slot, equipped_items)
+	var group_limit: String = EQUIP_GROUP_LIMIT523.reason(record, equip_slot, equipped_items)
 	if not group_limit.is_empty():
 		hud.show_message(group_limit)
 		hud.append_log("착용 제한 · %s · 아이템은 인벤토리에 보관" % group_limit)
@@ -14755,7 +14837,7 @@ func _current_transform_visual_record(saved: Dictionary) -> Dictionary:
 ## no limit rows, an allowed weapon) the held weapon's actions are used.
 func _transform_visual_weapon_type() -> String:
 	var weapon: String = _current_weapon_type()
-	var transform: Variant = equipped_catalog.get("변신", {})
+	var transform: Variant = worn_transform_record()
 	if not transform is Dictionary or (transform as Dictionary).is_empty(): return weapon
 	return "" if not POLYMORPH_WEAPON_LIMIT.attack_reason(self).is_empty() else weapon
 
@@ -14787,7 +14869,7 @@ func _apply_transform_visual(record: Dictionary) -> void:
 func apply_reference_skill_look(kind: String) -> void:
 	match kind:
 		"transform":
-			var record: Dictionary = equipped_catalog.get("변신", {})
+			var record: Dictionary = worn_transform_record()
 			if not record.is_empty(): _apply_transform_visual(record)
 		"relic":
 			var record: Dictionary = equipped_catalog.get("성물", {})
@@ -14882,8 +14964,14 @@ func _sync_option_awakening_aura(category: String) -> void:
 	aura.call("configure", target, category, str(record.get("grade", "영웅")), awakened, presentation_settings)
 	aura.z_index = target.z_index
 
+## The 변신 card shown on the character: the form of a running 영웅 변신
+## 주문서, else the worn card.
+func worn_transform_record() -> Dictionary:
+	var form: Dictionary = ORIGINAL_ITEM_USES.form_record(self) if ORIGINAL_ITEM_USES.form_active(self) else {}
+	return form if not form.is_empty() else equipped_catalog.get("변신", {})
+
 func _restore_equipped_visuals() -> void:
-	var transform_value: Variant = equipped_catalog.get("변신", {})
+	var transform_value: Variant = worn_transform_record()
 	if transform_value is Dictionary:
 		_apply_transform_visual(transform_value as Dictionary)
 	var doll_value: Variant = equipped_catalog.get("마법인형", {})
@@ -15165,12 +15253,8 @@ func _equipment_slot_base(record: Dictionary) -> String:
 
 func _choose_multi_equipment_slot(base_slot: String, container: Dictionary = {}) -> String:
 	var source: Dictionary = equipped_items if container.is_empty() else container
-	var options: Array[String] = []
-	match base_slot:
-		"earring": options = ["earring1", "earring2"]
-		"ring": options = ["ring1", "ring2"]
-		"seal": options = ["seal1", "seal2"]
-		_: return base_slot
+	if not MULTI_EQUIPMENT_SLOTS.has(base_slot): return base_slot
+	var options: Array = MULTI_EQUIPMENT_SLOTS[base_slot]
 	for slot_name: String in options:
 		var value: Variant = source.get(slot_name, {})
 		if not (value is Dictionary) or (value as Dictionary).is_empty():
@@ -15182,7 +15266,26 @@ func _equipment_slot_for_record(record: Dictionary) -> String:
 	if base == "rune" and rune_slot2_unlocked and SLOT_EXPANDERS.exact_rune(record) \
 			and not equipped_items.get("rune", {}).is_empty() and equipped_items.get("rune2", {}).is_empty():
 		return "rune2"
-	return _choose_multi_equipment_slot(base)
+	if base == "bracelet" and BANGLE_SLOT523.paid(record) and BANGLE_SLOT523.open(self): return "bracelet_bm"
+	var slot: String = _choose_multi_equipment_slot(base)
+	if base not in ["ring", "bracelet"]: return slot
+	# The reward owner has no limit check of its own: "" makes it refuse the slot.
+	if _quest_wear_slot in MULTI_EQUIPMENT_SLOTS[base]:
+		return _quest_wear_slot if EQUIP_GROUP_LIMIT523.reason(record, _quest_wear_slot, equipped_items).is_empty() else ""
+	# An empty slot the source limits refuse (two rings of the same group, one
+	# bangle per group): the new item replaces the worn one it conflicts with.
+	for candidate: String in [slot] + MULTI_EQUIPMENT_SLOTS[base]:
+		if EQUIP_GROUP_LIMIT523.reason(record, candidate, equipped_items).is_empty(): return candidate
+	return slot
+
+## A save of before the paid bangle had its own slot wears it as the bracelet.
+## It opens like that and moves when a bangle or a SET is put on.
+func _move_worn_paid_bangle() -> void:
+	var worn: Variant = equipped_items.get("bracelet", {})
+	if not BANGLE_SLOT523.paid(worn) or not equipped_items.get("bracelet_bm", {}).is_empty() or not BANGLE_SLOT523.open(self): return
+	equipped_items["bracelet_bm"] = worn
+	equipped_items["bracelet"] = {}
+	_invalidate_equipment_static()
 
 func _empty_equipment_slots() -> Dictionary:
 	var result: Dictionary = {}
@@ -15203,7 +15306,7 @@ func _place_migrated_equipment(container: Dictionary, record: Dictionary, prefer
 	var current: Variant = container.get(target_slot, {})
 	if current is Dictionary and not (current as Dictionary).is_empty():
 		var base_slot: String = _equipment_slot_base(record)
-		if base_slot in ["earring", "ring", "seal"]:
+		if MULTI_EQUIPMENT_SLOTS.has(base_slot):
 			target_slot = _choose_multi_equipment_slot(base_slot, container)
 	container[target_slot] = record.duplicate(true)
 
@@ -15970,6 +16073,7 @@ func _catalog_critical_bonus_uncached(kind: String) -> int:
 			var critical_field: String={"melee":"meleeCrit","ranged":"rangedCrit","magic":"magicCrit"}.get(kind,"")
 			if BASE508.native(normalized) and normalized.has(critical_field):continue
 			total += CATALOG_EFFECTS.critical_by_style(normalized, kind)
+	if kind == "melee" and active_item_buffs.has(ORIGINAL_ITEM_USES.FORM_KEY): total += int(active_item_buffs[ORIGINAL_ITEM_USES.FORM_KEY].get("source_item_melee_critical_pct", 0))
 	return total
 
 func _ranged_normal_damage_stat() -> int:
@@ -18346,10 +18450,12 @@ const ITEM523_TELEPORT_WAIVE: Array[String] = CURRENT523_ADEN_PLAY.TELEPORT_AREA
 ## DUNGEON523_ENTRY_WAIVE): BlockLoginEnter is a login rule; AlwaysWakeNpc,
 ## NoSpell, NoBuffGroup, NoHellVirtuePoint, WeaponDisable and GivenSpellClassID
 ## describe play inside the Land; NoReusableSoloLand limits a server re-entry
-## (TWILIGHT 근사: single player, not counted). MinLevel/MaxLevel and CloseTime
-## still apply.
+## (TWILIGHT 근사: single player, not counted); PccheckLog (지배의 탑 정상) is a
+## server log setting and NoHellKillCount (공허의 사원) a kill-count rule inside
+## the Land. MinLevel/MaxLevel and CloseTime still apply.
 const ITEM523_SCROLL_ARRIVAL_WAIVE: Array[String] = ITEM523_TELEPORT_WAIVE + [
-	"BlockLoginEnter","AlwaysWakeNpc","NoSpell","NoBuffGroup","NoHellVirtuePoint","WeaponDisable","GivenSpellClassID","NoReusableSoloLand"]
+	"BlockLoginEnter","AlwaysWakeNpc","NoSpell","NoBuffGroup","NoHellVirtuePoint","WeaponDisable","GivenSpellClassID","NoReusableSoloLand",
+	"PccheckLog","NoHellKillCount"]
 
 ## In-Land mechanics are applied after entry. The verified tariff is the
 ## entry itself; its landing still judges levels and genuine entry holds.
@@ -18836,7 +18942,7 @@ func _request_protection523_use(item_name: String) -> void:
 		if not bool(result.get("ok",false)): hud.show_message(str(result.get("error","가호 사용 실패"))))
 
 func equipment523_can_reveal(flag: String) -> bool:
-	return equipment523.capability(self,flag)
+	return equipment523.capability(self,flag) or ORIGINAL_ITEM_USES.reveals(self,flag)
 
 func equipment523_emit_spell(spell: Dictionary, target: Node) -> Array:
 	return equipment523.emit_spell_visuals(self,spell,target)
