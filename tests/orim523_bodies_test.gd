@@ -8,6 +8,11 @@ const SELECTION = preload("res://scripts/monsters/current523_source_bank_selecti
 const STORE = preload("res://scripts/resources/cooked_actor_store.gd")
 const SOURCE = preload("res://scripts/resources/current523_definition_rows.gd")
 const PRESENCE = preload("res://tests/pack_presence.gd")
+## The full pack run installs the older original bank (pack-63fb1355), which
+## compiled only the death of these two boxes. The bank the game ships with
+## (cooked_actor_pins.SOURCE_BANK_MANIFEST_SHA256) also has their idle, so every
+## actor must have a body there. With the older bank exactly these have none.
+const WITHOUT_IDLE := {"587b419b38fd9e66639b315788011c986439a005b2525942162ff71febc81eeb": [23752,23753]}
 var checks: int = 0
 var failures: Array[String] = []
 var evidence: Dictionary = {}
@@ -22,12 +27,18 @@ func _initialize() -> void: call_deferred("run")
 func bodies() -> void:
 	var missing: Array = []
 	var partial: Dictionary = {}
+	var bank: String = str(VIEW.BANK_SOURCE.source_tables({}).get("options",{}).get("manifest_sha256",""))
+	var no_idle: Array = WITHOUT_IDLE.get(bank,[])
+	var refused: Dictionary = {}
 	var npc_rows: Array = SOURCE.rows("OrimsTrailNpc")
 	for row: Dictionary in npc_rows:
 		var id: int = int(row.NpcClassID)
 		var own: int = int(SOURCE.row("NpcClass",id).get("Sprite",0))
 		var view: Node = VIEW.new()
-		if not view.configure_orim(id): missing.append([id,own,str(view.selection_status.get("reason","")).left(80)])
+		if own in no_idle:
+			check(not view.configure_orim(id),"%d: this bank has no pose for sprite %d" % [id,own])
+			refused[own] = int(refused.get(own,0))+1
+		elif not view.configure_orim(id): missing.append([id,own,str(view.selection_status.get("reason","")).left(80)])
 		else:
 			var drawn: int = int(view.selection_status.sprite_id)
 			check(drawn==own or VIEW.BOSS_BODY_ALTERNATES.get(own,0)==drawn,"%d keeps its own sprite %d: %d" % [id,own,drawn])
@@ -44,8 +55,10 @@ func bodies() -> void:
 		view.free()
 	evidence["actors"] = npc_rows.size()
 	evidence["partial"] = partial
+	evidence["bank"] = bank.left(8)
+	evidence["without_idle"] = refused
 	check(npc_rows.size()>200 and missing.is_empty(),"every actor has an original body, without: "+str(missing))
-	for sprite: int in [23752,23753,13274,16258]: check(partial.has(sprite),"box or sphere %d is drawn with the actions it has" % sprite)
+	for sprite: int in [23752,23753,13274,16258]: check(refused.has(sprite) if sprite in no_idle else partial.has(sprite),"box or sphere %d is drawn with the actions it has" % sprite)
 	for id: int in [79252,82651,80122,81781]:
 		var selected: Dictionary = VIEW.selection(id)
 		check(int(selected.get("sprite_id",0))==(14316 if id in [79252,82651] else 8470),"boss %d has a body of its creature" % id)
