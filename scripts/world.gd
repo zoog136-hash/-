@@ -1966,7 +1966,8 @@ func _deal_held_player_hit(target: TwilightMonster, normal_damage: int, critical
 	var source_resistance: Dictionary = {}
 	for element_channel: String in EQUIPMENT523_COMBAT.CHANNELS:
 		source_resistance[element_channel] = target.elemental_resistance_percent(element_channel)
-	var equipment523_extra: int = EQUIPMENT523_COMBAT.elemental_extra(source_records+[_elemental_weapon()] if not _elemental_weapon().is_empty() else source_records,source_resistance,rng,float(equipment523.policy.get("elemental_critical_multiplier",2.0)),float(target.get_meta("equipment523_element_critical_resistance",0.0)),_equipment_runtime_typed_sum("equipment523_element_crit_pct")+float(_elemental_weapon().get("element_crit_pct",0.0)))
+	var elemental_criticals: Array = []
+	var equipment523_extra: int = EQUIPMENT523_COMBAT.elemental_extra(source_records+[_elemental_weapon()] if not _elemental_weapon().is_empty() else source_records,source_resistance,rng,float(equipment523.policy.get("elemental_critical_multiplier",2.0)),float(target.get_meta("equipment523_element_critical_resistance",0.0)),_equipment_runtime_typed_sum("equipment523_element_crit_pct")+float(_elemental_weapon().get("element_crit_pct",0.0)),elemental_criticals)
 	equipment523_extra += EQUIPMENT523_COMBAT.death_extra(source_records,float(equipment523.policy.get("death_damage_per_point",0.0)))
 	patch523_npc_spells.extensions.begin_incoming(target,int(final.damage)+equipment523_extra+stolen,kind,by_spell)
 	target.set_meta("title523_direct_life",target.life_id)
@@ -1974,6 +1975,7 @@ func _deal_held_player_hit(target: TwilightMonster, normal_damage: int, critical
 	var critical_weapon_type: int = int(context.get("critical_weapon_type",0)) if ordinary_attack and critical else 0
 	var hits_before: int = target.damage_hit_count
 	target.take_damage(int(final.damage) + equipment523_extra + stolen, critical or bool(final.triggered), "", critical_weapon_type, bool(final.triggered))
+	if not elemental_criticals.is_empty(): EVENT_PICTURES.elemental_critical(self,str(elemental_criticals[0]),target.global_position)
 	# Return the direct hit to the skill log before equipment can add another
 	# damage number. An absorbed hit cannot reuse a previous hit's value.
 	if by_spell and context.has("skill_damage") and target.damage_hit_count > hits_before:
@@ -9653,8 +9655,8 @@ func _dual_potion_count(item_class_id: int, held: int, roller: RandomNumberGener
 	var count: int = int(original_skills.stat("dualPotion%d" % item_class_id))
 	if count < 2 or held < count: return 1
 	if roller.randf() * 100.0 >= original_skills.stat("dualPotionPct"): return 1
-	# 더블 포션: BuffBonus BuffChainingEffect 21.
-	original_skills.show_table_picture("BuffChainingEffect", 21, "EffectSpriteId", 3)
+	# 더블 포션: BuffBonus BuffChainingEffect 21; action 3 is its walking one.
+	original_skills.show_table_picture("BuffChainingEffect", 21, "EffectSpriteId", 0)
 	return count
 
 func _source_hp_potion_parameters(heal_amount: int) -> Dictionary:
