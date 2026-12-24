@@ -53,10 +53,10 @@ func daily_offer(id: String, consume: bool = true) -> Dictionary:
 	if not invalid.is_empty():return runtime.fail(invalid)
 	var day: int = today()
 	var saved: Dictionary = runtime.state.get("symbol_daily",{})
-	if day<0 or day<int(saved.get("day",day)): return runtime.fail("게임 일자가 이전 기록보다 과거입니다 · 기록 보존, 날짜 확인 후 재시도")
+	if day<0 or day<int(saved.get("day",day)): return runtime.fail("기기의 날짜가 지난 기록보다 이전입니다. 날짜를 확인해 주세요.")
 	var used: int = int(saved.get("counts",{}).get(id,0)) if day==int(saved.get("day",day)) else 0
 	var limit: int = int(policy.daily_reset_limit_per_emblem)
-	if consume and limit>0 and used>=limit: return runtime.fail("일일 문양 초기화 횟수 초과 · 자체 한도 문양별 %d회" % limit)
+	if consume and limit>0 and used>=limit: return runtime.fail(preload("res://scripts/ui/use_refusal_text.gd").original(["UITextData_Korean",56445,"일일 문양 초기화 횟수가 초과되었습니다."]))
 	return {"ok":true,"day":day,"used":used,"limit":limit}
 
 func record(id: String) -> Dictionary:
@@ -66,16 +66,16 @@ func status(id: String) -> String:
 	var d: Dictionary = daily_offer(id,false)
 	var daily: String = "%d/%s" % [int(d.used),str(d.limit) if int(d.limit)>0 else "무제한"] if d.ok else str(d.message)
 	var saved: Dictionary = record(id)
-	var checkpoint: String = "보관 기록 없음" if saved.is_empty() else "%d단계/%d회 · %d포인트 · 복구권#%d %s" % [int(saved.progress.stage),int(saved.progress.attempts),int(saved.progress.spent),int(saved.ticket),"사용 완료" if saved.used else "사용 가능"]
-	return "자체 일일 정책 · 기존 게임05시 기준 · 문양별 초기화 %s\n강화 기록 보관: %s" % [daily,checkpoint]
+	var checkpoint: String = "저장 기록 없음" if saved.is_empty() else "%d단계/%d회 · %d포인트 · 복구 %s" % [int(saved.progress.stage),int(saved.progress.attempts),int(saved.progress.spent),"사용 완료" if saved.used else "사용 가능"]
+	return "오늘 초기화 %s · 매일 05시 갱신\n저장한 문양: %s" % [daily,checkpoint]
 
 func quote(action: String, id: String) -> Dictionary:
-	if runtime.development or not bool(policy.history_enabled): return runtime.fail("현재 프로필의 문양 기록 보관/복구는 꺼져 있습니다")
+	if runtime.development or not bool(policy.history_enabled): return runtime.fail("지금은 문양 강화 정보를 저장하거나 복구할 수 없습니다")
 	if runtime.emblem(id).is_empty(): return runtime.fail("알 수 없는 문양")
 	var stage_limit: int = runtime.symbol_stage_limit()
-	if stage_limit<1: return runtime.fail("원본 문양 강화 단계 정의가 유효하지 않습니다 · 보관 기록 유지")
+	if stage_limit<1: return runtime.fail("지금은 이용할 수 없습니다.")
 	var current: Dictionary = runtime.progress(id)
-	if int(current.stage)>=stage_limit: return runtime.fail("완성한%d단계 문양은 강화 정보 저장/복구 불가" % stage_limit)
+	if int(current.stage)>=stage_limit: return runtime.fail("완성한 %d단계 문양은 저장하거나 복구할 수 없습니다" % stage_limit)
 	var consume: bool = action=="restore_emblem" and bool(policy.restore_uses_reset_quota)
 	var d: Dictionary = daily_offer(id,consume)
 	if not d.ok: return d
@@ -83,15 +83,17 @@ func quote(action: String, id: String) -> Dictionary:
 	var points: int = 0
 	var message: String = ""
 	if action=="save_emblem":
-		if int(current.attempts)<=0: return runtime.fail("보관할 실제 문양 강화 기록이 없습니다")
-		if not saved.is_empty() and fingerprint(saved.progress)==fingerprint(current): return runtime.fail("동일한 강화 기록이 이미 보관되어 있습니다 · 재사용권을 생성하지 않습니다")
+		if int(current.attempts)<=0: return runtime.fail("저장할 문양 강화 정보가 없습니다")
+		if not saved.is_empty() and fingerprint(saved.progress)==fingerprint(current): return runtime.fail("같은 강화 정보가 이미 저장되어 있습니다")
 		points=int(policy.save_fee_points)
-		message="현재 %d단계/%d회 실제 기록 %s · 자체 보관료 %d 축복 포인트\n보관 슬롯1개, 복구권1회. 포인트·아이템 잔고를 복사하지 않습니다." % [int(current.stage),int(current.attempts),"덮어쓰기" if not saved.is_empty() else "보관",points]
+		message=preload("res://scripts/ui/use_refusal_text.gd").original(["UITextData_Korean",48412,"현재 문양 정보를 저장하시겠습니까?"])+"\n%d단계/%d회 · 축복 포인트 %d 소모\n%s한 번 복구할 수 있습니다." % [int(current.stage),int(current.attempts),points,"전에 저장한 정보는 지워집니다. " if not saved.is_empty() else ""]
 	else:
-		if saved.is_empty() or bool(saved.used): return runtime.fail("사용 가능한 실제 강화 복구 기록이 없습니다")
-		if fingerprint(saved.progress)==fingerprint(current): return runtime.fail("현재 강화 정보가 보관 기록과 같습니다")
+		if saved.is_empty() or bool(saved.used): return runtime.fail("복구할 수 있는 저장 기록이 없습니다")
+		if fingerprint(saved.progress)==fingerprint(current): return runtime.fail("현재 문양이 저장 기록과 같습니다")
 		points=maxi(0,int(saved.progress.spent)+int(policy.restore_fee_points)-int(current.spent))
-		message="보관된 %d단계/%d회로 복구 · 복구권#%d 1회 소비\n현재 강화 %d포인트 반환 → 보관 강화 %d포인트 재지출 + 자체 수수료 %d포인트\n추가 필요 %d 축복 포인트 · %s\n지갑·아이템·다른 문양은 현재 상태를 유지합니다." % [int(saved.progress.stage),int(saved.progress.attempts),int(saved.ticket),int(current.spent),int(saved.progress.spent),int(policy.restore_fee_points),points,"문양별 일일 초기화1회 사용" if consume else "일일 횟수 별도"]
+		# stage() returns what the present enhancement cost beyond the saved one.
+		var refund: int=maxi(0,int(current.spent)-int(saved.progress.spent)-int(policy.restore_fee_points))
+		message="저장한 문양(%d단계/%d회)으로 복구합니다.\n축복 포인트 %d %s%s · 저장 기록은 한 번만 쓸 수 있습니다.%s" % [int(saved.progress.stage),int(saved.progress.attempts),refund if refund>0 else points,"환급" if refund>0 else "소모"," (수수료 %d 포함)" % int(policy.restore_fee_points) if int(policy.restore_fee_points)>0 else "","\n오늘의 문양 초기화 1회를 사용합니다." if consume else ""]
 	return {"ok":true,"message":message,"points":points,"costs":{},"revision":runtime.state.revision,"consume_instance":"","day":d.day}
 
 func stage_day(next: Dictionary, id: String, day: int, consume: bool) -> void:
@@ -118,4 +120,4 @@ func stage(next: Dictionary, action: String, id: String, offer: Dictionary) -> S
 		next.emblems[id]=row.progress.duplicate(true);row.used=true
 	next.symbol_history=history
 	stage_day(next,id,int(offer.day),action=="restore_emblem" and bool(policy.restore_uses_reset_quota))
-	return "실제 문양 강화 기록 보관 완료" if action=="save_emblem" else "보관된 실제 강화 기록 복구 완료 · 복구권 사용 완료"
+	return preload("res://scripts/ui/use_refusal_text.gd").original(["UITextData_Korean",48592,"강화 정보가 저장됐습니다."]) if action=="save_emblem" else "저장한 강화 정보로 복구했습니다"

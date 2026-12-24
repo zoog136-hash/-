@@ -115,8 +115,8 @@ func rules() -> void:
 		seen[id]=int(seen.get(id,0))+1
 	ck(seen.size()==6 and absf(seen[2]/4000.0-0.175)<0.03 and absf(seen[43]/4000.0-0.15)<0.03 and ENTRY.hero_of(model,12,rng)==12,"the drawn card follows Probability: "+str(seen))
 	ck(ENTRY.hero_of({},ENTRY.DRAW_ID,rng)==0,"no model, no hero")
-	for untrue: String in ["2026","이벤트","서버 통합","숨겨진"]:ck(not ENTRY.notice(1).contains(untrue),"the notice leaves out "+untrue)
-	ck(ENTRY.notice(1).split("\n").size()==3 and ENTRY.text(52042)=="오림의 흔적에 도전하시겠습니까?","three rules and the client's question")
+	for untrue: String in ["2026","이벤트","서버 통합"]:ck(not ENTRY.notice(1).contains(untrue),"the notice leaves out "+untrue)
+	ck(ENTRY.notice(1).split("\n").size()==4 and ENTRY.notice(1).contains("새로 고침 시, 정해진 확률에 따라 숨겨진 스킬") and ENTRY.text(52042)=="오림의 흔적에 도전하시겠습니까?","four rules and the client's question")
 	ck(ENTRY.notice(1).contains("하루 기본 1회, 추가 1회 도전 가능하며"),"the client's own line about the tries")
 	ck(DUNGEON.cost_text({174:10,1:500000,4:20})=="아인하사드 10 · 아데나 500,000 · 다이아 20" and DUNGEON.cost_text({174:10,1:5},{174:10})=="아데나 5","costs by name")
 
@@ -370,6 +370,10 @@ func prepare_and_enter() -> void:
 	await pressed(CHALLENGE)
 	await touch(centre(dialog().confirm_button))
 	await travel(true)
+	# 사용자 결정 2026-12-24: a dungeon entry is one 일간 "파티 던전 성공" (2918) and
+	# no other mission; the refused entry above was none.
+	ck([w.routines.progress(2918),w.routines.progress(2998),w.routines.progress(3108)]==[1,0,0] and w.routines.receivable(2918),"the entry achieves the daily party dungeon mission only")
+	ck(w.routines.contract().by_type[4].size()==7 and w.routines.contract().by_type[4].all(func(id: int) -> bool:return (w.routines.mission(id).reasons as Array).is_empty()),"all seven daily missions can be achieved")
 	var run: Dictionary=play.state.active
 	if not ck(run.get("kind","")=="orim" and int(run.get("orim",{}).get("character",0))==32 and int(run.get("stage_id",0))==FIRST_STAGE,"the run started: "+shown()):return
 	ck(w.gold==start[0]-200000 and w.ain_service.blessing==start[1]-10 and int(w.inventory["다이아"])==start[2]-20,"the fee and both buffs are paid once: "+str(purse()))

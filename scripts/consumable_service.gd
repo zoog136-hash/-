@@ -745,7 +745,7 @@ func apply_bless_scroll(scroll_reference: String, target_reference: String, forc
 	var item_name: String = str(selected.get("name", ""))
 	var item_id: String = str(selected.get("id", ""))
 	if item_id.is_empty():
-		_message("장비 개체 ID를 지정해야 축복을 부여할 수 있습니다")
+		_message("축복을 부여할 장비를 선택하세요")
 		return false
 	world.call("_sync_item_instances")
 	var instances: Dictionary = world.get("item_instances") as Dictionary

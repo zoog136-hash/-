@@ -85,12 +85,11 @@ func _run() -> void:
 	check(host.hud.card_collection_state.owned==owned_before,"listing ignores the 309 legacy cards without changing ownership")
 	check(window.shown(all[0]).name=="전설 C" and window.shown(all[1]).name=="영웅 A","a waiting slot shows its result")
 	window._toggle_owned()
-	check(window._visible_cards().size()==12 and window._rows(true).size()==312,"old owned cards can still be browsed twelve at a time")
+	check(window._visible_cards().size()==312 and window._rows(true).size()==312,"every old owned card can be browsed in one swiped list")
 	var page_first: String=str(window._visible_cards()[0].identity)
-	window._next_owned_page()
-	check(window._visible_cards().size()==12 and str(window._visible_cards()[0].identity)!=page_first,"next page exposes different reroll cards")
-	window._retry(0)
-	check(world.last_quoted==window._visible_cards()[0].identity,"reroll resolves the selected card on a later page, not the first page")
+	check(str(window._visible_cards()[200].identity)!=page_first,"swiping exposes different reroll cards")
+	window._retry(200)
+	check(world.last_quoted==window._visible_cards()[200].identity,"reroll resolves the selected card far down the list, not the first one")
 	check(not window._confirm_all().get("ok",true),"bulk confirm is unavailable in owned-card browsing")
 	window._toggle_owned()
 	check(window._visible_cards().size()==2,"return to the two genuine pending rows")
@@ -126,8 +125,10 @@ func _run() -> void:
 	# the list stays).
 	world.picks=0
 	window._pack=FakePack.new()
+	var told: int=host.hud.messages.size()
 	window._retry(1)
 	window._swap()
+	check(host.hud.messages.size()==told,"the flip is not told by a message before it runs: "+str(host.hud.messages))
 	check(window.popup=="gacha" and window.reveal.after.name=="영웅 Z" and window.reveal.before.name=="영웅 A" and window.reveal.category=="변신","다시 뽑기 shows the flip of the card before and the result: "+str(window.reveal))
 	window._close_popup()
 	check(window.popup=="","a tap returns to the list")
@@ -137,13 +138,22 @@ func _run() -> void:
 	window._close_popup()
 	window._pack=null
 	window._confirm_all()
-	check(window.popup=="confirm_all","전체 확정 opens the confirmation popup")
+	check(window.popup=="confirm_all","선택 확정 opens the confirmation popup")
 	window._confirm_all_results()
-	check(world.calls[-1]==["confirm_all","bulk"] and window.popup=="","전체 확정 submits the exact bulk quote")
+	check(world.calls[-1]==["confirm_all","bulk"] and window.popup=="","선택 확정 submits the exact bulk quote")
 	var call_count: int=world.calls.size()
 	check(not window._confirm_all_results().get("ok",true) and world.calls.size()==call_count,"repeat activation of the removed popup cannot submit again")
 	var offer: Dictionary={"candidate_count":3,"candidates":[{"name":"가"},{"name":"나"},{"name":"다"}]}
 	check(WINDOW.probability_text(offer)=="같은 등급 카드 3종 중 1장이 나옵니다 (각 33.3333%, 지금 카드 제외)","뽑기 확률: each candidate 1 / count: "+WINDOW.probability_text(offer))
+	# 다시뽑기 카드 컬렉션 보기: only a collection that lacks this one card.
+	var member:=func(id: String, met: bool, awakened: bool=false) -> Dictionary:return {"category":"변신","id":id,"met":met,"awakened":awakened}
+	var lacks: Dictionary={"available":true,"completed":false,"requirements":[member.call("a",false),member.call("b",true)]}
+	check(WINDOW.completes(lacks,"변신","a") and not WINDOW.completes(lacks,"변신","b") and not WINDOW.completes(lacks,"마법인형","a"),"the card completes a collection that lacks it alone")
+	check(not WINDOW.completes({"available":true,"completed":false,"requirements":[member.call("a",false),member.call("c",false)]},"변신","a")
+		and not WINDOW.completes({"available":true,"completed":false,"requirements":[member.call("a",false,true)]},"변신","a")
+		and not WINDOW.completes(lacks.merged({"completed":true},true),"변신","a"),"not one that lacks another card, needs it awakened or is complete")
+	var long: Array[String]=["근거리 대미지 +1","원거리 대미지 +1","마법 대미지 +1","대미지 리덕션 +1"]
+	check(WINDOW.short_options(["대미지 +1"])=="대미지 +1" and WINDOW.short_options(long)=="근거리 대미지 +1, 원거리 대미지 +1, 마법 대미지 +1 외 1","a title line keeps the options that fit: "+WINDOW.short_options(long))
 	check(WINDOW.list_text(offer)=="다시 뽑기 후보 3종: 가 · 나 · 다" and WINDOW.probability_text({}).contains("없습니다"),"목록 보기 lists the quote's candidates")
 	var renewal: String=FileAccess.get_file_as_string("res://scripts/ui/renewal_hud.gd")
 	check(renewal.contains("[\"card_swap523\",\"카드 다시 뽑기\"]") and renewal.contains("_open_original_feature(\"card_change\")"),"the menu opens the original window")
@@ -187,6 +197,28 @@ func _real_pack(pack_dir: String) -> void:
 	check(window.configure(pack,host.hud).get("ok",false),"window configures")
 	var opened: Dictionary=window.open(parent)
 	check(opened.get("handled",false) and int(opened.filled.cards)==2,"CardChange_All mounts the cards: "+str(opened).left(300))
+	for state_name: String in ["Nd_Normal","Nd_Disable"]:
+		var face: Dictionary=window._locate(window._scene,window._out,"Btn_Confirm/"+state_name)
+		check(face.player.source_nodes[face.offset].visible==(state_name=="Nd_Normal"),"an enabled 선택 확정 shows its lit label: "+state_name)
+	for number: int in range(500,540):
+		host.hud.catalog_data["변신"].append({"sourceId":str(number),"name":"기존 카드 %d" % number,"grade":"영웅"})
+		host.hud.card_collection_state.owned["변신"]["source:"+str(number)]=true
+	var many: Dictionary=window._toggle_owned()
+	check(int(many.filled.cards)==43 and int(many.filled.mounted)<=7,"the owned cards mount only the slots in view: "+str(many.filled).left(200))
+	for key: String in window._scrolls:
+		window._scroll_to(key,-1.0e9)
+		var mounted: Array=window._scrolls[key].built.keys()
+		check(mounted.has(42) and not mounted.has(0) and mounted.size()<=7,"the end of the list mounts its last cards alone: "+str(mounted))
+	if window._collection_ready():
+		for turn: int in 2:
+			var shown: Dictionary=window._open_collections()
+			check(shown.get("handled",false) and window.popup=="collection","CardChange_Popup_CollectionView mounts: "+str(shown).left(300))
+			for key: String in window._scrolls:
+				if not key.ends_with("ListView_Card"):continue
+				check(window._scrolls[key].value==0.0,"the popup starts at its first card (time %d)" % (turn+1))
+				window._scroll_to(key,-1.0e9)
+			window._close_popup()
+	window._toggle_owned()
 	var retry: Dictionary=window._retry(1)
 	check(retry.get("handled",false) and retry.filled.popup=="retry","CardChange_Popup_Retry mounts: "+str(retry).left(300))
 	host.world.picks=5

@@ -62,10 +62,10 @@ func thunder_mark() -> void:
 ## the row needs 썬더 마크 (RequiredSpellClassID).
 func flash_mark() -> void:
 	# Out of the village: no skill is cast in a safe zone.
-	for i: int in 400:
-		if not world._skill_zone_blocked(): break
-		var spot: Vector2 = world._random_walkable_position(world.player.global_position, 96, 600)
-		if spot.is_finite(): world.player.global_position = spot
+	# (A random walk did not always get out.)
+	var place: Vector2 = preload("res://tests/active_source_test_positions.gd").combat(world, [Vector2(130, 0)], 25)
+	if check(place.is_finite(), "a place outside the towns"): world.player.global_position = place
+	check(not world._skill_zone_blocked(), "skills are allowed there")
 	for with_mark: bool in [false, true]:
 		prepare(["플래시"] + (["썬더 마크"] if with_mark else []))
 		var flash: Dictionary = catalog.record_for("플래시")

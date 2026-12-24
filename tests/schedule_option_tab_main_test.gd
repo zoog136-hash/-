@@ -212,9 +212,125 @@ func _main(world: Node, hud: Node, controller: Object) -> bool:
 	await frames()
 	for option: String in IMPLEMENTED:_check_display(window,option,"after reload")
 	_report(window,"reloaded")
+	await _touch_auto_return(world,window,m)
 	window._tab("hunt")
 	await frames()
 	check(window.tab=="hunt" and window.is_open() and int(window.last_result.get("filled",{}).get("grounds",-1))>=0,"사냥터 tab back: "+str(window.last_result).left(200))
+	await _touch_hunt_tab(world,hud,window,m)
 	window.close()
 	hud.call("_close_workspace")
 	return true
+
+## --- Real touches ----------------------------------------------------------------
+
+func _node_at(window: Object, suffix: String) -> Node2D:
+	var located: Dictionary=window._locate(window._scene,window._out,suffix)
+	return located.player.source_nodes.get(located.offset) if located.get("ok",false) else null
+
+func _text_at(window: Object, suffix: String) -> String:
+	var node: Node2D=_node_at(window,suffix)
+	if node==null or not node.is_visible_in_tree() or not node.has_meta("source_text"):return ""
+	return "\n".join(node.get_meta("source_text").source_lines)
+
+func _finger(at: Vector2, pressed: bool) -> void:
+	var event:=InputEventScreenTouch.new()
+	event.position=at
+	event.pressed=pressed
+	root.push_input(event,true)
+	await process_frame
+
+func _tap(node: Node2D, label: String) -> void:
+	var area: Variant=node.get_meta("source_button")._input_area if node!=null and node.has_meta("source_button") else null
+	check(area is Control and (area as Control).is_visible_in_tree(),"touchable: "+label)
+	if not area is Control:return
+	var at: Vector2=(area as Control).get_global_transform_with_canvas()*((area as Control).size*0.5)
+	await _finger(at,true)
+	await _finger(at,false)
+	await frames(4)
+
+## 자동 귀환: the slider follows a finger under the row's button, the values the
+## client fills are the character's, and the slot shows the return scroll.
+func _touch_auto_return(world: Node, window: Object, m: Object) -> void:
+	if int(m.schedule_settings().save_life_percent)==0:_activate(window,"save_life")
+	await frames(2)
+	var node: Node2D=_node_at(window,"Panel_AutoTeleport/Slider_Right")
+	var slider: Node2D=node.get_meta("source_slider") if node!=null else null
+	check(slider!=null and slider.input_area() is Control,"the original 자동 귀환 slider is mounted")
+	if slider==null:return
+	var area: Control=slider.input_area()
+	var to: Transform2D=area.get_global_transform_with_canvas()
+	var start: Vector2=to*Vector2(area.size.x*0.3,area.size.y*0.5)
+	var step: Vector2=to.basis_xform(Vector2(area.size.x*0.1,0.0))
+	await _finger(start,true)
+	for index: int in 4:
+		var move:=InputEventScreenDrag.new()
+		move.position=start+step*float(index+1)
+		move.relative=step
+		root.push_input(move,true)
+		await process_frame
+	await _finger(start+step*4.0,false)
+	await frames(2)
+	var percent: int=int(m.schedule_settings().save_life_percent)
+	check(percent>60 and percent<80,"a drag along the slider sets the return HP: %d%%" % percent)
+	check(_text_at(window,"Panel_AutoTeleport/Label_Per")=="%d%%" % percent,"Label_Per shows the set percent")
+	check(_text_at(window,"Panel_AutoTeleport/Label_Amount")=="%d/%d" % [int(world.max_hp)*percent/100,int(world.max_hp)],"Label_Amount shows the HP it stands for")
+	check(_node_at(window,"Option_Slot/Nd_Count/Text_Count")==null and _node_at(window,"Option_Slot/Nd_Skill_1/Sp_IconSample").is_visible_in_tree(),"the slot shows the return scroll without the sample marks")
+	check(_text_at(window,"Option_Slot/Nd_Skill_1/Text_Amount")==str(m.schedule_owned(m.schedule_scroll_key(int(m.schedule_definitions().scroll_id)))),"the slot counts the held scrolls")
+	await _tap(_node_at(window,"Panel_AutoTeleport/Btn_On"),"자동 귀환 row")
+	check(int(m.schedule_settings().save_life_percent)==0,"the row above the slider still switches the option off")
+
+func _rows_of(window: Object, list: String) -> Array:
+	for key: String in window._scrolls:
+		if key.ends_with("/"+list):return window._scrolls[key].rows
+	return []
+
+## 사냥터 설정: help, 난이도 order, the original 스케줄 리스트 row, and an opening
+## 스케줄 시작 with one confirmation.
+func _touch_hunt_tab(world: Node, hud: Node, window: Object, m: Object) -> void:
+	await _tap(_node_at(window,"Schedule_Tap_Hunt/Nd_Hunt/Btn_Help"),"스케줄 도움말")
+	check(window._help_box!=null and window._help_box.is_open() and window._help_box.page()==0,"스케줄 도움말 opens the original tooltip at its first page")
+	if window._help_box!=null:window._help_box.close()
+	for want: Array in [[1,"난이도 낮은순"],[2,"난이도 높은순"],[0,"기본"]]:
+		await _tap(_node_at(window,"Nd_Hunt/Btn_Sort"),"정렬")
+		var levels: Array=_rows_of(window,"ListView_Hunt").map(func(row: Dictionary) -> int:return int(row.level))
+		var ordered: Array=levels.duplicate()
+		ordered.sort()
+		if want[0]==2:ordered.reverse()
+		check(_text_at(window,"Btn_Sort/Text_Sort")==want[1] and (want[0]==0 or levels==ordered),"정렬 "+want[1])
+	check(_text_at(window,"Nd_Category/Label_Order")=="순서" and _text_at(window,"Nd_Category/Label_HuntName")=="사냥터 이름","the 스케줄 리스트 heads its columns")
+	var saved: Array=_rows_of(window,"ListView_Schedule")
+	check(saved.size()==SCHEDULE.MANUAL_SLOTS and saved[0].member==WINDOW.SAVED_ROW,"every free slot of the 스케줄 리스트 is an original empty row")
+	var ground: int=int(window._grounds.values().filter(func(entry: Dictionary) -> bool:return int(entry.category.ID)==11)[0].schedule.ID)
+	window._select(ground)
+	window._select(ground)
+	var dialog: Node=hud.get_node_or_null("Root/TwilightConfirmation")
+	check(dialog!=null,"a second tap asks before it adds the ground")
+	if dialog!=null:dialog._accept()
+	await frames(3)
+	check(_rows_of(window,"ListView_Schedule")[0].get("ground",0)==ground,"the added ground takes the first slot")
+	var row: Node2D=null
+	for key: String in window._scrolls:
+		if key.ends_with("/ListView_Schedule"):row=window._scrolls[key].mounted[0]
+	await _tap(row.source_nodes[6372] if row!=null else null,"등록된 사냥터")
+	check(window.selected==ground,"a touch on the original row selects its ground")
+	check(not world.auto_hunting_local_settings().enabled and window._assess(window._entry(ground)).get("enable_policy",false),"the local movement is still off and is read as the confirmed 스케줄 시작 will find it")
+	world.level=maxi(world.level,80)
+	world.gold=maxi(world.gold,1000000)
+	var assessed: Dictionary=window._assess(window._entry(ground))
+	var before: int=int(world.gold)
+	window._start()
+	dialog=hud.get_node_or_null("Root/TwilightConfirmation")
+	if not assessed.get("ok",false):
+		check(dialog==null and not world.auto_hunting_local_settings().enabled,"a ground the world refuses changes nothing: "+str(assessed.get("reason","")))
+		return
+	check(dialog!=null,"스케줄 시작 asks once with its cost")
+	if dialog==null:return
+	dialog._cancel()
+	await frames(2)
+	check(int(world.gold)==before and not world.auto_hunting_local_settings().enabled,"취소 changes nothing")
+	window._start()
+	dialog=hud.get_node_or_null("Root/TwilightConfirmation")
+	if dialog!=null:dialog._accept()
+	await frames(4)
+	check(world.auto_hunting_local_settings().enabled and world.player.auto_enabled and int(world.gold)==before-int(assessed.price),"one confirmation moves, charges once and starts the schedule")
+	window._stop()
