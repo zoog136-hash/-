@@ -35,6 +35,9 @@ func screen() -> void:
 			world.rng.seed=value
 			writes=world.equipment_collections.save_writes
 			window._enchant_requested()
+			# Any later save would be a second one, whether or not the clock has
+			# moved on and the file then differs.
+			check(not world.general_save_pending and not world.background_save_pending(),"nothing asks for another save after a roll: "+outcome)
 			window.end_presentation())
 		check(world.equipment_collections.save_writes==writes+1,"a roll is one save (%d)" % (world.equipment_collections.save_writes-writes))
 	check(window._candidates.size()==43 and ring_level(ids[5])==-1,"the lost ring left the list")

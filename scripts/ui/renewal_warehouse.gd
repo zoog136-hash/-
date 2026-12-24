@@ -38,7 +38,7 @@ func configure(controller: Node) -> void:
 	quantity = SpinBox.new()
 	quantity.name = "WarehouseQuantity"
 	quantity.min_value = 1
-	quantity.max_value = 99
+	quantity.max_value = 1
 	quantity.step = 1
 	quantity.value = 1
 	quantity.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -182,7 +182,7 @@ func _selected(index: int) -> void:
 		return
 	selected_index = index
 	var entry: Dictionary = entries[index]
-	quantity.max_value = mini(99,int(entry.get("count",1)))
+	quantity.max_value = int(entry.get("count",1))
 	quantity.value = 1
 	transfer_sheet.refresh()
 	if auto_controls != null: auto_controls.refresh()
@@ -252,4 +252,4 @@ func _transfer_limit(item: String, id: String, deposit: bool) -> int:
 	var entry: Dictionary = instances.get(id,{})
 	if entry.get("name") != item: return 0
 	if not entry.has(STACK.RECEIPT): return 1
-	return mini(99, int(STACK.proof_entry(entry,id).get("remaining",0)))
+	return int(STACK.proof_entry(entry,id).get("remaining",0))

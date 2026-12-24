@@ -1517,7 +1517,7 @@ func _special_pressed(i: int) -> Dictionary:
 	var play: RefCounted=hud.get_parent().dungeon_play if hud!=null else null
 	# Inside a special dungeon its row button is 나가기 (back to the village).
 	if play!=null and str(play.state.active.get("kind",""))=="special":
-		var current: Dictionary=play.rules.special_by_id.get(int(play.state.active.stage_id),{})
+		var current: Dictionary=play.special_entry(int(play.state.active.stage_id))
 		return _confirm("특수 던전 · 나가기","%s\n남은 이용 시간: %s\n던전에서 나가 마을로 귀환합니다." % [special_name(current) if not current.is_empty() else special_name(entry),clock_text(play.special_left())],"나가기",func() -> void:
 			var result: Dictionary=await play.stop_loading()
 			if is_instance_valid(hud) and not result.get("ok",false):hud.show_message(str(result.get("reason",""))))
@@ -1563,6 +1563,8 @@ func _competition_pressed(id: int) -> Dictionary:
 		hud.show_message(str(quote.get("reason","입구 이동 보류")))
 		return {"ok":false,"handled":true,"blocked":str(quote.get("reason",""))}
 	var entry: Dictionary=quote.row
+	var offer: String=str(entry.get("offer_text",""))
+	if not offer.is_empty():return _confirm_entry("%s · 입장"%str(entry.name),"입장 비용: %s %s\n%s" % [number_text(int(entry.tariff.TeleportCost)),str(entry.currency_name),offer],"입장",Callable(world,"competition523_enter_loading").bind(id,quote.ticket))
 	return _confirm_entry("원본 입구 이동 · 오프라인","%s\n이동 비용: %s %s\n원본 서버·전투 입장이 아닌 입구 탐방입니다." % [str(entry.name),number_text(int(entry.tariff.TeleportCost)),str(entry.currency_name)],"입구 이동",Callable(world,"competition523_enter_loading").bind(id,quote.ticket))
 
 func _recharge_pressed(i: int) -> Dictionary:

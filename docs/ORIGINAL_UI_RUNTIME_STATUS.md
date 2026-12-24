@@ -618,6 +618,9 @@ This is unexecuted code; no render/game-consumption count advances.
   overlay and the set/info popups are the original scenes. Not connected:
   보관함 사용, 일괄 재파견, daily count, reset, and the popups' reward, item,
   exp and log lists (the TWILIGHT expedition view keeps them).
+  Since 2026-12-24 the spots stand at their `MagicDollExpeditionSpotAsset`
+  coordinates on the page's map, the 준비 popup lists its rewards, and the
+  original 시너지 효과 리스트 and 보상 windows open.
 - 조합 (`UI/Compose/Compose_All.csb`): not connected; the current window
   stays. The original screen is 재료 선택 -> 제 작 -> 아데나로 결과 변경
   (`Compose_Production`, `Compose_Inventory`, `Compose_Roulette`). The

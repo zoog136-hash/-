@@ -14,18 +14,25 @@ func open_two(id: int, all_boxes: bool = false, expected: int = 2) -> void:
 		for row: Dictionary in chooser._rows:
 			if int(row.item_class_id)==CHOICE_ID:
 				if not _pick(int(row.entity_id)):return
-		await _press("Btn_OK")
-		for frame in 4:await process_frame
+		# The choice window's own quantity row; no second keypad.
+		await key(chooser,"Nd_Amount/Btn_Max" if all_boxes else "Nd_Amount/Btn_1")
+		ck(chooser.count==expected,"requested quantity")
+		var confirm:Dictionary=POPUP.NamedTree.locate(chooser._scene,chooser._out,"Btn_OK")
+		if not ck(confirm.get("ok",false),"confirm bound"):return
+		await tap_twice(id,point(confirm.player.source_nodes[confirm.offset].get_meta("source_button")._input_area))
+		return
 	var popup: RefCounted = _controller().drop_confirm_popup()
 	if not ck(popup!=null and popup.is_open(),"real keypad"):return
 	await key(popup,"Btn_Max" if all_boxes else "Btn_No_2")
 	ck(popup.count()==expected,"requested quantity")
 	var node: Dictionary=POPUP.NamedTree.locate(popup._scene,popup._out,"Btn_Select")
 	if not ck(node.get("ok",false),"confirm bound"):return
-	var target:Vector2=point(node.player.source_nodes[node.offset].get_meta("source_button")._input_area)
+	await tap_twice(id,point(node.player.source_nodes[node.offset].get_meta("source_button")._input_area))
+
+func tap_twice(id: int, target: Vector2) -> void:
 	tap(target)
 	tap(target)
-	for frame in 3:await process_frame
+	for frame in 4:await process_frame
 	print("PLAY_OPEN ",id," slots=",slots()," cap=",SLOTS._slot_capacity_memo," boxes=",_amount(id)," rewards=",_amount(CHOICE_ID)," equip=",_amount(629)," scroll=",_amount(320802)," msg=",world.hud.message_label.text.left(65))
 
 func installed() -> void:

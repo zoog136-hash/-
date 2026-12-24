@@ -13,7 +13,15 @@ const SPELL_ATTACK_VIEW_FIELDS = ["ID","NpcClassID","SpellID","MotionType","Weap
 const NUMERIC_INPUT_POLICY_PATH = "res://data/monsters/current523_numeric_input_policy.json"
 const NPC_RANGE_INPUT_POLICY_PATH = "res://data/monsters/current523_npc_range_input_policy.json"
 const NPC_RESISTANCE_FIELDS = {"fire":"FireResistance","water":"WaterResistance","earth":"EarthResistance","wind":"AirResistance"}
-const NPC_SPECIAL_RESISTANCE_FIELDS = {"Stun":"stun_resistance","Hold":"hold_resistance","Fear":"fear_resistance"}
+const NPC_SPECIAL_RESISTANCE_FIELDS = {"Stun":"stun_resistance","Hold":"hold_resistance","Fear":"fear_resistance",
+	"Silence":"silence_resistance","Poison":"poison_resistance","Dark":"dark_resistance","Ice":"ice_resistance",
+	"Lapidification":"lapidification_resistance"}
+## The host status each type names (Monster.status_immunities). The original
+## bosses hold 10,000,000 = 1,000%: from 100% on, the status never lands. The
+## host has no sleep, polymorph or forced-teleport status for the other types.
+const NPC_SPECIAL_IMMUNITIES = {"Stun":"stun","Hold":"hold","Fear":"fear","Silence":"silence","Poison":"poison",
+	"Dark":"dark","Ice":"ice","Lapidification":"lapidification"}
+const NPC_SPECIAL_SCOPE := "admitted_actor_NpcSpecialResistance_types_with_a_host_status"
 ## Derived, successful policy projections only. This cache owns no actor or
 ## admission. Bounded per catalog and invalidated when the registry publishes.
 const ACTOR_PROJECTION_CACHE_LIMIT := 128
@@ -503,7 +511,36 @@ static func _apply_cached_special(record: Dictionary, template: Dictionary) -> v
 		detail["prior_present"] = record.has(field)
 		detail["prior"] = record.get(field)
 		if detail.applied: record[field] = detail.receiver_value
+	_add_immunities(record, evidence.fields)
 	record[SPECIAL_PROJECTION_KEY] = evidence
+
+## Immunities named by the actor's own record stay.
+static func _add_immunities(record: Dictionary, fields: Dictionary) -> void:
+	var result: Array = []
+	for name_value: String in fields:
+		if fields[name_value].get("immune", false): result.append(NPC_SPECIAL_IMMUNITIES[name_value])
+	if result.is_empty(): return
+	for kind: Variant in record.get("status_immunities", []):
+		if not result.has(kind): result.append(kind)
+	record["status_immunities"] = result
+
+## NpcClass element and NpcSpecialResistance values of one class in host percent,
+## with the scales of the numeric input policy, for hosts that name an original
+## NpcClass without projecting a source actor (npc_traits523.gd declared()).
+static func declared_resistances(npc: Dictionary) -> Dictionary:
+	var policy: Dictionary = _policy_file(NUMERIC_INPUT_POLICY_PATH).get("policy", {})
+	var result: Dictionary = {"element":{}, "status":{}, "immune":[]}
+	if policy.get("enabled") != true: return result
+	for channel: String in NPC_RESISTANCE_FIELDS:
+		result.element[channel] = float(npc.get(NPC_RESISTANCE_FIELDS[channel], 0)) * float(policy.raw_resistance_to_host_percent)
+	if policy.special_resistance.get("enabled") != true: return result
+	for link: Dictionary in DEFINITIONS.related("NpcSpecialResistance", "NpcClassID", int(npc.ID)):
+		var name_value: String = str(DEFINITIONS.row("SpecialResistanceType", int(link.SpecialResistanceTypeID)).get("Name", ""))
+		if not NPC_SPECIAL_RESISTANCE_FIELDS.has(name_value): continue
+		var value: float = float(link.Value) * float(policy.special_resistance.raw_to_host_percent)
+		result.status[NPC_SPECIAL_RESISTANCE_FIELDS[name_value]] = int(clampf(value, 0.0, 100.0))
+		if value >= 100.0: result.immune.append(NPC_SPECIAL_IMMUNITIES[name_value])
+	return result
 
 func _project_numeric_resistance_input(record: Dictionary, source: Dictionary) -> Dictionary:
 	# Called only after the same exact actor/source admission above. This is an
@@ -544,8 +581,9 @@ func _project_numeric_resistance_input(record: Dictionary, source: Dictionary) -
 
 func _project_named_special_resistance_input(record: Dictionary, source: Dictionary) -> Dictionary:
 	# Existing admitted actor -> existing Monster.setup resistance operands.
-	# The original numeric unit is unconfirmed; only an explicitly enabled
-	# TWILIGHT estimate may supply a finite value below the host immunity gate.
+	# 1,000,000 = 100%, the unit of the SpecialResistance bonus (Percentage).
+	# From 100% on the status is an immunity: a plain resistance of 100 still
+	# loses to the 5% floor of World._status_effect_chance.
 	var identity: Dictionary = DEFINITIONS.identity()
 	if identity.is_empty() or not source_available or source_mode!="current523_original" or source_identity!=identity or not source_integer(source.get("ID")) or int(source.ID)<=0: return record
 	var npc_id: int = int(source.ID)
@@ -564,7 +602,7 @@ func _project_named_special_resistance_input(record: Dictionary, source: Diction
 	if typeof(policy.get("enabled"))!=TYPE_BOOL or not policy.enabled or policy.get("origin")!="twilight_adjustable_numeric_estimate" or policy.get("source_raw_unit_scale")!="unconfirmed" or typeof(policy.get("native_server_damage_formula_recovered"))!=TYPE_BOOL or policy.native_server_damage_formula_recovered or policy.get("host_formula")!="existing_host_formula_retained": return record
 	var nested: Variant = policy.get("special_resistance")
 	if not nested is Dictionary or typeof(nested.get("enabled"))!=TYPE_BOOL or not nested.enabled: return record
-	if nested.get("origin")!="twilight_adjustable_numeric_estimate" or nested.get("scope")!="admitted_actor_NpcSpecialResistance_named_Stun_Hold_Fear_only" or nested.get("source_raw_unit_scale")!="unconfirmed" or typeof(nested.get("native_server_status_formula_recovered"))!=TYPE_BOOL or nested.native_server_status_formula_recovered or nested.get("host_formula")!="existing_host_status_formula_retained": return record
+	if nested.get("origin")!="twilight_adjustable_numeric_estimate" or nested.get("scope")!=NPC_SPECIAL_SCOPE or nested.get("source_raw_unit_scale")!="unconfirmed" or typeof(nested.get("native_server_status_formula_recovered"))!=TYPE_BOOL or nested.native_server_status_formula_recovered or nested.get("host_formula")!="existing_host_status_formula_retained": return record
 	var scale: Variant = nested.get("raw_to_host_percent")
 	if typeof(scale) not in [TYPE_INT,TYPE_FLOAT] or not is_finite(float(scale)) or float(scale)<0.0: return record
 	var grouped: Dictionary = {}
@@ -608,17 +646,18 @@ func _project_named_special_resistance_input(record: Dictionary, source: Diction
 			continue
 		var value: float = float(raw)*float(scale)
 		detail["derived_host_percent"] = value
-		if not is_finite(value) or value<0.0 or value>=100.0:
-			detail["hold_reason"] = "derived_value_outside_non_immunity_input_range"
+		if not is_finite(value) or value<0.0:
+			detail["hold_reason"] = "derived_value_outside_input_range"
 			continue
-		# Monster.setup already uses int() for these existing operands. Keep
-		# that conversion explicit without capping/summing or changing its rules.
-		applied[field] = int(value)
-		detail["receiver_value"] = int(value)
+		detail["immune"] = value>=100.0
+		# Monster.setup already uses int() and 0..100 for these operands.
+		applied[field] = int(minf(value,100.0))
+		detail["receiver_value"] = applied[field]
 		detail["integer_receiver_policy"] = "existing_Monster_setup_int_conversion"
 		detail.applied = true
 	var policy_sha: String = str(policy_file.sha256)
 	for field: String in applied: record[field] = applied[field]
+	_add_immunities(record, evidence)
 	record["source_m_special_resistance_input_policy"] = {"origin":"twilight_adjustable_numeric_estimate",
 		"policy_path":NUMERIC_INPUT_POLICY_PATH,"policy_schema":policy.schema,"policy_sha256":policy_sha,
 		"policy":nested.duplicate(true),"source":identity,"admission":admitted.duplicate(true),"npc_class_id":npc_id,

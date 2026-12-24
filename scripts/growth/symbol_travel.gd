@@ -208,8 +208,9 @@ func _commit_same_land(index: int, source: Dictionary, offer: Dictionary) -> Dic
 	if source.kind=="original":
 		var record: Dictionary=world.original_skills.catalog.record_for(str(source.id))
 		world.original_skills.vfx.emit_skill(str(source.id),"impact",world.player.global_position)
-		world.original_skills.trigger("on_skill",null,world.original_skills.catalog.resolve(record))
-		world.player.pulse_attack()
+		var skill: Dictionary=world.original_skills.catalog.resolve(record)
+		world.original_skills.trigger("on_skill",null,skill)
+		world.original_skills.pose_cast(skill)
 	world._refresh_skill_stealth_visual();world._update_hud()
 	return {"ok":true,"message":"기억 장소로 순간이동했습니다 · "+str(marks()[index].name)}
 
