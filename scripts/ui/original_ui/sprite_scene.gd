@@ -140,6 +140,7 @@ func configure(pack: RefCounted, member: String, inspect_only: bool=false, bindi
 	if _bindings.has("frame_events") and not _bindings.frame_events is Dictionary:return {"ok":false,"error":"source_frame_event_binding_shape"}
 	var tree: Dictionary={}
 	var shared_projection: bool=false
+	var shared_entry: Array=[]
 	var scope_key: String=""
 	var pack_sha: Variant=pack.get("manifest_sha256")
 	# Only a pinned pack (its manifest SHA in the key) is cached.
@@ -158,6 +159,7 @@ func configure(pack: RefCounted, member: String, inspect_only: bool=false, bindi
 			# root's options below, touch the copied levels.
 			tree=(hit[1] as Dictionary).duplicate(false)
 			shared_projection=true
+			shared_entry=hit
 	if tree.is_empty():
 		var owned_record: bool=false
 		if not _requested_source_nodes.is_empty() and _stage_records is Dictionary:
@@ -211,7 +213,14 @@ func configure(pack: RefCounted, member: String, inspect_only: bool=false, bindi
 	# seek index retain references into this instance's own projected tree.
 	var timelines: Array=action.get("timeLines",[])
 	var validated: Array=[]
-	for timeline: Dictionary in timelines:
+	# The tracks of a shared projection were checked frame by frame when they
+	# were first shared; only an owner's frame-event callbacks differ per scene.
+	var tracks_known: bool=shared_entry.size()==3 and problems.is_empty() and not _bindings.has("frame_events")
+	if tracks_known:
+		validated.assign(shared_entry[2].frames)
+		excluded_audio_events=shared_entry[2].excluded.duplicate(true)
+		_audio_frame_offsets=shared_entry[2].audio.duplicate()
+	for timeline: Dictionary in timelines if not tracks_known else []:
 		var values: Array=[]
 		validated.append(values)
 		var expected: String=NUMERIC_TRACKS.get(str(timeline.get("property")),"")
@@ -252,6 +261,8 @@ func configure(pack: RefCounted, member: String, inspect_only: bool=false, bindi
 		source_pack=null
 		source_member=""
 		return {"ok":false,"error":"unsupported_source_scene","details":problems}
+	if shared_entry.size()==2 and not _bindings.has("frame_events") and not inspection_only:
+		shared_entry.append({"frames":validated.duplicate(),"excluded":excluded_audio_events.duplicate(true),"audio":_audio_frame_offsets.duplicate()})
 	source_tree=tree
 	# Every cell seeks at frame zero and again as the deal plays. Keep
 	# its already validated values, scoped to this scene like long tracks.
@@ -932,7 +943,9 @@ static func forward_row_drags(node: Node, input: Callable) -> void:
 		if not is_instance_valid(button) or (button as Object).has_meta(ROUTER_DRAG_META):continue
 		(button as Object).set_meta(ROUTER_DRAG_META,input)
 		(button as Object).set_meta(LIST_DRAG_AUTO_META,true)
-	for child: Node in node.get_children():forward_row_drags(child,input)
+	# A source node always holds its content origin: a childless node is a picture.
+	for child: Node in node.get_children():
+		if child.get_child_count()>0:forward_row_drags(child,input)
 
 func _node_texture(source: Dictionary, original_reference: Dictionary) -> Texture2D:
 	var binding: Dictionary=_bindings.get(int(source._offset),{})
@@ -1375,7 +1388,9 @@ func _sync_source_display(node: Node, inherited: Color, force: bool=true) -> voi
 			if node.has_meta("source_checkbox"):node.get_meta("source_checkbox").set_source_display(display)
 			if node.has_meta("source_button"):node.get_meta("source_button").set_source_display(display)
 	if node.has_meta("source_display_leaf"):return
-	for child: Node in node.get_children():_sync_source_display(child,display,force)
+	# A childless node without a colour of its own is a picture slice.
+	for child: Node in node.get_children():
+		if child.get_child_count()>0 or child.has_meta("source_rgba"):_sync_source_display(child,display,force)
 
 
 func project_player(project_offsets: Array) -> Dictionary:
