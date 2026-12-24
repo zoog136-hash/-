@@ -83,8 +83,6 @@ const ROW_HEIGHT: float=80.0
 const LIST_SIZE:=Vector2(450,460)
 ## The list content origin sits this far below the ListView's top edge.
 const LIST_TOP_INSET: float=50.0
-## text_page() page size (its own maximum); the window reads every page.
-const MAX_ROWS: int=60
 const ROW_OVERSCAN: int=1
 signal closed
 var _pack: RefCounted
@@ -221,7 +219,7 @@ func _with_growth(world: Object, shown: Array[Dictionary]) -> Array[Dictionary]:
 
 ## Resident text rows (quest_service.text_page, every page): the tab's
 ## selected chapter, acceptable first, then still waiting, then completed.
-## text_page() keeps its status texts, gate and repeat cycle.
+## text_rows() keeps text_page()'s status texts, gate and repeat cycle.
 func _text_rows(world: Object, service: Object) -> Array[Dictionary]:
 	var level: int=int(world.get("level"))
 	var source: Variant=service.get("source")
@@ -229,13 +227,10 @@ func _text_rows(world: Object, service: Object) -> Array[Dictionary]:
 	var class_id: int=int(classes.get(str(world.get("job_class")),-1)) if classes is Dictionary else -1
 	var listed: Array[Dictionary]=[]
 	var open: Dictionary={}
-	var first: Dictionary=service.text_page(level,_category,0,MAX_ROWS,"","all",-1,class_id)
-	for page: int in range(int(first.get("pages",1))):
-		var rows: Array=first.get("rows",[]) if page==0 else service.text_page(level,_category,page,MAX_ROWS,"","all",-1,class_id).get("rows",[])
-		for row: Dictionary in rows:
-			if not _listed(world,int(row.get("source_id",0)),bool(row.get("completed",false))):continue
-			listed.append(row)
-			if bool(row.get("can_accept",false)):open[_quest_chapter(int(row.get("source_id",0)))]=true
+	for row: Dictionary in service.text_rows(level,_category,class_id):
+		if not _listed(world,int(row.get("source_id",0)),bool(row.get("completed",false))):continue
+		listed.append(row)
+		if bool(row.get("can_accept",false)):open[_quest_chapter(int(row.get("source_id",0)))]=true
 	var chapter: int=_current_chapter(world,service,open)
 	var ready: Array[Dictionary]=[]
 	var waiting: Array[Dictionary]=[]
