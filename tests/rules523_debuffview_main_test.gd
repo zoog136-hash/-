@@ -212,8 +212,7 @@ func timers() -> void:
 	player.apply_stun(3.0)
 	player.apply_hold(5.0)
 	check(said("스턴") == 0 and said("홀드") == 0, "a longer one of the same kind says nothing")
-	var row: Dictionary = hud._debuffs[3]
-	check(not row.effect.has("source_buff_class"), "공포 has no single original icon")
+	for index: int in [3, 5]: check(not hud._debuffs[index].effect.has("source_buff_class"), "%s has no single original icon" % hud._debuffs[index].key)
 	put(STUN, 5.0, null, "stun")
 	put(HOLD, 5.0, null, "hold")
 	debuffs.frame(world, 0.0)

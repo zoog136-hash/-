@@ -7,9 +7,10 @@ extends RefCounted
 const Rows = preload("res://scripts/resources/current523_definition_rows.gd")
 ## player.gd status timer -> [its state's name, the BuffClass whose ON icon the
 ## HUD shows]. 스턴, 사일런스, 홀드 and 중독 are the rows every ordinary monster
-## stun, silence, hold and poison shares one icon with; 출혈 is the only row named
-## a bleeding state. The 공포 rows carry different icons, so a bare fear has none.
-const STATUS: Dictionary = {"stun":["스턴", 86], "silence":["사일런스", 9], "hold":["홀드", 87], "fear":["공포", 0], "poison":["중독", 88], "bleed":["출혈", 51984]}
+## stun, silence, hold and poison shares one icon with. A bare fear or bleed has
+## none: the 공포 rows carry different icons, and so do the two rows that say 출혈
+## 상태 (a gunner's skill and 플링), neither of them a monster's bleed.
+const STATUS: Dictionary = {"stun":["스턴", 86], "silence":["사일런스", 9], "hold":["홀드", 87], "fear":["공포", 0], "poison":["중독", 88], "bleed":["출혈", 0]}
 ## BuffBonus flags that stop moving, attacking, casting or using items.
 const LOCKS: Array[String] = ["CannotMove", "CannotAttack", "CannotCastSpell", "CannotCastSkill", "CannotUseItem", "Stunned"]
 ## BuffBonus number -> the shown stats it is part of (_character_stats_snapshot).
