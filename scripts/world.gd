@@ -1631,6 +1631,47 @@ func _kept_worn_sums() -> Dictionary:
 	if not _worn_held.has("worn_sums"): _worn_held["worn_sums"] = _current_worn_sums()
 	return _worn_held["worn_sums"]
 
+## Lists made from the worn items (the invokes a hit rolls), kept with the sums
+## above: a hit walked every slot again for each kind it asks for. The sums'
+## store ends with any worn row. What only these lists read, and what may
+## change in the middle of a hit, is compared here on every read. {} = nothing
+## may be kept: the caller walks the items as before.
+func worn_lists() -> Dictionary:
+	var kept: Dictionary = _kept_worn_sums()
+	if not is_same(kept, _worn_sums) or _worn_sums_rows.is_empty(): return {}
+	var rolled: Variant = item_invoke523.state.get("rolled", {}) if item_invoke523 != null else {}
+	var lists: Dictionary = kept.get("worn_lists", {})
+	if not lists.is_empty() and lists.changes == _equipment_changes and _same_worn_list_inputs(lists.inputs, rolled): return lists
+	var inputs: Array = []
+	for slot: String in EQUIPMENT_SLOT_ORDER:
+		var worn: Variant = equipped_items.get(slot)
+		var uid: String = str(worn.get("instance_id", "")) if worn is Dictionary else ""
+		if uid.is_empty():
+			inputs.append([worn])
+			continue
+		var physical: Variant = item_instances.get(uid)
+		if not physical is Dictionary: return {}
+		var record: Variant = physical.get("record")
+		if rolled.has(uid) or not record is Dictionary or not (record as Dictionary).is_read_only(): return {}
+		inputs.append([worn, uid, physical, record, _worn_list_fields(physical)])
+	lists = {"changes":_equipment_changes, "inputs":inputs}
+	kept["worn_lists"] = lists
+	return lists
+
+static func _worn_list_fields(physical: Dictionary) -> Array:
+	return [physical.get("level"), physical.get("name"), physical.get("sourceId"), physical.get("bless_state"), physical.get("blessed"), physical.get("source_bless_code")]
+
+func _same_worn_list_inputs(inputs: Array, rolled: Dictionary) -> bool:
+	var any_rolled: bool = not rolled.is_empty()
+	for index: int in inputs.size():
+		var row: Array = inputs[index]
+		if not is_same(equipped_items.get(EQUIPMENT_SLOT_ORDER[index]), row[0]): return false
+		if row.size() == 1: continue
+		if any_rolled and rolled.has(row[1]): return false
+		var physical: Variant = item_instances.get(row[1])
+		if not is_same(physical, row[2]) or not is_same(physical.get("record"), row[3]) or _worn_list_fields(physical) != row[4]: return false
+	return true
+
 func _current_worn_sums() -> Dictionary:
 	var rows: Array = []
 	for slot: String in EQUIPMENT_SLOT_ORDER:
@@ -15251,12 +15292,25 @@ func _equipped_weapon_record() -> Dictionary:
 	if frame == _weapon_memo_frame and is_same(value, _weapon_memo_source) and _weapon_memo_size == fingerprint:
 		if _worn_hold_depth > 0: _worn_held["weapon_record"] = [value, _weapon_memo]
 		return _weapon_memo
-	_weapon_memo = _source_catalog_record("아이템", value as Dictionary)
+	_weapon_memo = _held_weapon_record(value as Dictionary)
+	if _weapon_memo.is_empty(): _weapon_memo = _source_catalog_record("아이템", value as Dictionary)
 	_weapon_memo_frame = frame
 	_weapon_memo_source = value
 	_weapon_memo_size = fingerprint
 	if _worn_hold_depth > 0: _worn_held["weapon_record"] = [value, _weapon_memo]
 	return _weapon_memo
+
+## Inside a hit or a stat scope the worn weapon is checked like every worn slot,
+## and its kept row holds this very record: {} when no such row is current.
+func _held_weapon_record(worn: Dictionary) -> Dictionary:
+	if equipment_records_dirty or (_worn_hold_depth == 0 and _stat_memo_depth == 0): return {}
+	_equipment_record_for_stats("weapon", worn)
+	var checked: Variant = _worn_checked_rows.get("weapon")
+	if not (checked is Array and is_same(checked[0], worn) and is_same(checked[1], _worn_stat_rows.get("weapon"))): return {}
+	var row: Dictionary = checked[1]
+	if equipment_records_dirty or row.worn != worn or row.rank != int(item_instances.get(row.uid, {}).get("level", 0)): return {}
+	return row.value
+
 ## Content hash of the worn weapon entry the memo was built from.
 var _weapon_memo_size: int = 0
 
