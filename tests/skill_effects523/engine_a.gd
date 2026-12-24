@@ -116,12 +116,13 @@ func stages(name: String, from: int) -> void:
 			if stunned or to == spell(from, "FailChangeSpellClassID"): seen[to] = true
 			t.check(to == spell(from, "SuccessChangeSpellClassID" if stunned else "FailChangeSpellClassID"), "%d after %s" % [to, "a stun" if stunned else "a failure"])
 			if to == spell(from, "SuccessChangeSpellClassID") and not seen.has("struck"):
-				seen["struck"] = true
 				t.world.skill_global_cooldown = 0
 				var hp: int = target.hp
 				t.check(int(stage.power) == spell(to, "SpellDamageBase") and int(stage.mp) == int(row(to).MPCost), "%d own damage and cost" % to)
-				t.check(t.cast(name, target, true) and target.hp < hp and t.skills.stage_skill(t.record(name)).is_empty(), "%d strikes once" % to)
+				t.check(t.cast(name, target, true) and t.skills.stage_skill(t.record(name)).is_empty(), "%d is used once" % to)
+				if target.hp < hp: seen["struck"] = true # it rolls to hit like any strike
 		target.free()
+	t.check(seen.has("struck"), "the success follow-up strikes")
 	t.check(seen.has(spell(from, "SuccessChangeSpellClassID")) and seen.has(spell(from, "FailChangeSpellClassID")), "both follow-ups open: %s" % [seen.keys()])
 	t.pass_time(3.2)
 	t.check(t.skills.stages.is_empty(), "and close after their own delay")
@@ -373,6 +374,7 @@ func bosses() -> void:
 		t.skills.stages.clear()
 		for i: int in 3000: # 300 s
 			t.world.skill_global_cooldown = 0
+			for item: Variant in t.skills.stage_skill(t.record("쇼크 스턴")).get("items", {}): t.world.inventory[str(item)] = 100
 			if t.skills.ready(t.record("쇼크 스턴")):
 				t.world.mp = 5000
 				var stage: bool = not t.skills.stage_skill(t.record("쇼크 스턴")).is_empty()
@@ -389,7 +391,7 @@ func bosses() -> void:
 			target.hp = target.max_hp
 			elapse(target, 0.1)
 		t.evidence["쇼크 스턴 300초 " + kind] = {"casts":casts, "follow_ups":follow_ups, "stunned_s":stunned / 10.0, "longest_s":longest / 10.0}
-		t.check(casts > 30 and follow_ups > (0 if kind == "면역 보스" else 5), "%s: %d casts, %d follow-ups" % [kind, casts, follow_ups])
+		t.check(casts > 30 and follow_ups > 5, "%s: %d casts, %d follow-ups" % [kind, casts, follow_ups])
 		if kind == "보스": t.check(stunned > 0 and stunned < 600, "a boss is stunned well under a fifth of the time: %.1f of 300 s" % (stunned / 10.0))
 		if kind == "면역 보스": t.check(stunned == 0, "an immune boss never: %d" % stunned)
 		elapse(target, 9.0)
