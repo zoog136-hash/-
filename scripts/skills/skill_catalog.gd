@@ -141,6 +141,8 @@ func configure(owner: Node) -> void:
 		# the saved 세팅 업 identity (official_roster.json aliases).
 		if not by_name.has(str(built.name)): by_name[str(built.name)] = str(built.id)
 	var public_profiles: Dictionary = REFERENCE_PROFILES523.profiles()
+	# 총사 아머 피어싱, 광전사 크리티컬 크래쉬 and 익스플로전, from their rows.
+	preload("res://scripts/skills/combat_book_spells523.gd").install(self)
 	var direct_key: String = _source_direct_key()
 	var stored: Variant = BAKE.read(SOURCE_DIRECT_BAKE, direct_key) if not direct_key.is_empty() else null
 	var baked: Dictionary = stored.get("records", {}) if stored is Dictionary and stored.get("records") is Dictionary and stored.get("count") == records.size() else {}

@@ -528,6 +528,7 @@ func _cast_impl(record: Dictionary, manual: bool, loading: bool, area_only: bool
 	var area_quote: Dictionary = material_plan(skill) if defer_materials else {}
 	if not str(area_quote.get("reason", "")).is_empty(): return false
 	var dash_end := Vector2.INF
+	if mode == "attack" and target != null and not ground_area: original_procs.prepare_leap(skill, target)
 	if not ground_area and (estimated_nodes.kind(skill) == "grab" or bool(skill.get("reference_dash", false))):
 		# A pressed dash/grab that has no free path says why (no silent slot).
 		if world.field_map == null and not skill.get("reference_dash", false):
@@ -754,6 +755,7 @@ func _commit_held_cast(skill: Dictionary, mode: String, target: TwilightMonster,
 	var npc_buffs_before: int = world.player_npc_buff_signature() if direct or (light_area_hud and native_material_only) else 0
 	trigger("on_skill", target, skill)
 	if dash_only and is_instance_valid(target): original_procs.on_dash(skill, target)
+	if skill.has("landing523"): original_procs.on_landing(skill, target)
 	if timing != 0:
 		timing = FRAME_HITCH.detail_next("skill.area_feedback" if area else "skill.buff_feedback",timing)
 	# A direct self effect can publish the live stats and paid materials

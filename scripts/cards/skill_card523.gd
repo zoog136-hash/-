@@ -277,7 +277,7 @@ const INDEX_CODE: Array[String] = [
 	"res://scripts/loot/current523_native_item_projection.gd", "res://scripts/loot/current523_native_fields.gd",
 	"res://scripts/loot/patch523_monster_drops.gd", "res://scripts/loot/current523_native_stack.gd",
 	"res://scripts/shop/source523_cash_packages.gd", "res://scripts/skills/player_skills523.gd",
-	"res://scripts/skills/elven_gravity523.gd", "res://scripts/skills/clan_book_spells523.gd",
+	"res://scripts/skills/elven_gravity523.gd", "res://scripts/skills/clan_book_spells523.gd", "res://scripts/skills/combat_book_spells523.gd",
 	"res://scripts/resources/current523_definition_rows.gd",
 ]
 var _index: Dictionary = {}
