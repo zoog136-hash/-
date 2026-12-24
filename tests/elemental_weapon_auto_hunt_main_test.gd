@@ -77,7 +77,9 @@ func hunt(setup: Array) -> void:
 		w.hp = w._effective_max_hp()
 		# Without MP only normal attacks: the first and the last quarter.
 		w.mp = w._effective_max_mp() if t > float(setup[3])*0.25 and t < float(setup[3])*0.75 else 0
-		if gone < 0.0 and int(w.inventory.get(setup[1],0)) <= 0: gone = t; hps.clear()
+		if gone < 0.0 and int(w.inventory.get(setup[1],0)) <= 0:
+			gone = t; hps.clear()
+			last = int(w.pending_attack.get("id",-1)) # paid with the last real arrow, flies as that
 		if not w.player.auto_enabled: seen.off += 1
 		seen.far = maxf(seen.far,start.distance_to(w.player.global_position))
 		var note: String = w.hud.message_label.text

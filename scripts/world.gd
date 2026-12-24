@@ -3867,6 +3867,7 @@ func _attack(automatic_acquisition: bool = false) -> void:
 		return
 	stage = FRAME_HITCH.detail_next("attack.refusal", stage)
 	var native_ammo_bonus: int=-1
+	var shot_ammo: String = _current_ammo_name()
 	var native_ammo: Dictionary=load("res://scripts/loot/current523_native_stack.gd").call("consume_ammo",self,_current_ammo_name(),1,0,target,true)
 	if native_ammo.get("handled",false):
 		if not native_ammo.get("ok",false) or not native_ammo.get("saved",false) or native_ammo.get("consumed")!=1:
@@ -3882,7 +3883,8 @@ func _attack(automatic_acquisition: bool = false) -> void:
 	var attack_weapon_type: int = _mastery_actual_weapon_type()
 	var source_weapon_type: int = _critical_effect_weapon_type(weapon,source_weapon)
 	stage = FRAME_HITCH.detail_next("attack.prepare", stage)
-	_queue_player_attack(target,attack_kind,_resolve_normal_attack.bind(target,attack_kind,attack_weapon_type,source_ammo,native_ammo_bonus,source_weapon_type),auto_attack_timer,true)
+	if _queue_player_attack(target,attack_kind,_resolve_normal_attack.bind(target,attack_kind,attack_weapon_type,source_ammo,native_ammo_bonus,source_weapon_type),auto_attack_timer,true):
+		pending_attack["shot_ammo"] = shot_ammo # drawn as itself, also when it was the last one
 	FRAME_HITCH.detail("attack.queue", stage)
 
 func _resolve_normal_attack(target: TwilightMonster, attack_kind: String, attack_weapon_type: int = -1, source_ammo: Dictionary = {}, native_ammo_bonus: int=-1, source_weapon_type: int = 0) -> void:
@@ -16415,7 +16417,7 @@ func _release_player_attack_timed(id: int) -> void:
 	if action.kind in ["ranged", "magic"]:
 		# Normal bow/sting/gun shots follow the original 523 ammo sprite when the
 		# pack has it; the flight itself (speed, hit, cancel) is unchanged.
-		var flight_options: Dictionary = preload("res://scripts/animation/current523_ammo_flight.gd").options(self, player.combat_projectile_origin(), target) if action.kind == "ranged" and bool(action.get("normal", false)) else {}
+		var flight_options: Dictionary = preload("res://scripts/animation/current523_ammo_flight.gd").options(self, player.combat_projectile_origin(), target, action.get("shot_ammo")) if action.kind == "ranged" and bool(action.get("normal", false)) else {}
 		combat_flights.launch(player.combat_projectile_origin(), target, action.kind, _impact_player_attack.bind(action), 900.0 if action.kind == "magic" else 1300.0, 0.0, flight_options)
 	else:
 		_impact_player_attack(action)

@@ -10,6 +10,7 @@ const AUTO_AREA_TARGETS = preload("res://scripts/skills/auto_area_targets.gd")
 const EQUIPMENT523_COMBAT = preload("res://scripts/equipment523/combat.gd")
 const AMMO_FLIGHT = preload("res://scripts/animation/current523_ammo_flight.gd")
 const WEAPON_AMMO = preload("res://scripts/shop/source523_ammo.gd")
+const PATCH_AMMO = preload("res://scripts/loot/patch523_ammo.gd")
 const CURRENT523_EFFECT = preload("res://scripts/resources/current523_source_effect_selection.gd")
 const HEART_SEEKER := "lmref_8f924b6a5bd9ab0a"
 const PUBLIC_PROFILES = preload("res://scripts/skills/reference_profiles523.gd")
@@ -330,6 +331,9 @@ func spend(skill: Dictionary, changed: Variant = null, area_quote: Dictionary = 
 	var plan: Dictionary = area_quote if quoted_native else material_plan(skill)
 	if not str(plan.get("reason","")).is_empty():return false
 	if plan.has("invisible_arrow"): skill["invisible_arrow"] = true
+	elif str(skill.get("attack_type", "")) == "ranged" and not skill.get("items", {}).is_empty() and world.has_method("_elemental_weapon") and world._elemental_weapon().has("arrow"):
+		# The last arrows still hit as themselves, not as 무형 화살.
+		skill["paid_arrow"] = {"shop":WEAPON_AMMO.selected(world, "화살"), "profile":PATCH_AMMO.profile(world._find_catalog_item_record(str(world.equipped_ammo)))}
 	var physical: Dictionary=plan.get("physical_ammo",{})
 	if not physical.is_empty():
 		var owner: Script=load("res://scripts/loot/current523_native_stack.gd")
@@ -1517,7 +1521,12 @@ func _roll_skill_damage(skill: Dictionary, target: TwilightMonster) -> Dictionar
 		# + element). The arrows were paid by spend().
 		var weapon_kind: String = "ranged" if str(skill.get("attack_type", "melee")) == "ranged" else "melee"
 		var invisible: bool = bool(skill.get("invisible_arrow", false)) # 무형 화살, whatever is worn
-		var roll: Dictionary = world._normal_hit_damage_roll(target, weapon_kind, WEAPON_AMMO.selected(world, world._weapon_ammo_family()) if weapon_kind == "ranged" and not invisible else {}, world._roll_ammo_profile(world._elemental_weapon().get("arrow", {}), target) if invisible else -1)
+		var shop: Dictionary = WEAPON_AMMO.selected(world, world._weapon_ammo_family()) if weapon_kind == "ranged" and not invisible else {}
+		var bonus: int = world._roll_ammo_profile(world._elemental_weapon().get("arrow", {}), target) if invisible else -1
+		if skill.has("paid_arrow") and world._weapon_ammo_family().is_empty():
+			shop = skill.paid_arrow.shop
+			bonus = world._roll_ammo_profile(skill.paid_arrow.profile, target)
+		var roll: Dictionary = world._normal_hit_damage_roll(target, weapon_kind, shop, bonus)
 		amount = int(roll.damage) + (0 if skill.has("proc523") else progression.consume_attack_buff(weapon_kind)); critical = bool(roll.critical)
 		# SpellWeaponBasedDamage / UseAmmoDamage with its own SpellDamageBase +
 		# dice (쇼크 스턴, 블레이드 스턴, 하울 ...): the weapon attack plus the

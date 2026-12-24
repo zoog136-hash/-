@@ -334,10 +334,33 @@ func few_arrows() -> void:
 		world.inventory[item] = 2
 		world.equipped_ammo = item
 		check(shoot(target) > 0 and int(world.inventory[item]) < 2, item + ": a normal attack uses them")
+	last_arrows()
 	catalog.learned.erase(ID)
 	world.inventory["화살"] = 2
 	world.equipped_ammo = "화살"
 	check(not str(skills.material_plan({"id":"검증", "items":{"화살":3}}).reason).is_empty(), "not learned: two are too few")
+
+## The last arrows hit, and fly, as themselves.
+func last_arrows() -> void:
+	for id: String in ["337", "389"]:
+		var name: String = str(AMMO._items()[id].name)
+		var target: TwilightMonster = arrange("활")
+		var most: Dictionary = {}
+		for left: int in [100, 3]:
+			world.inventory[name] = left
+			world.equipped_ammo = name
+			var skill: Dictionary = {"id":"검증", "name":"검증", "items":{name:3}, "attack_type":"ranged", "source523_weapon_attack":true, "proc523":true}
+			check(skills.spend(skill) and int(world.inventory[name]) == left - 3 and not skill.has("invisible_arrow"), "%s: %d - 3" % [name, left])
+			world.rng.seed = 12
+			most[left] = range(200).map(func(_index: int) -> int: return int(skills._roll_skill_damage(skill, target).amount))
+		check(most[3] == most[100], "%s: the last three hit as before" % name)
+		world.equipped_items.weapon = native_bow(false)
+		world._invalidate_equipment_static()
+		FLIGHT.options(world, world.player.combat_projectile_origin(), target, name)
+		var last: int = int(FLIGHT.last_status.flight.get("sprite_id", 0))
+		FLIGHT.options(world, world.player.combat_projectile_origin(), target, "")
+		check(last != int(arrow.AmmoEffectSpriteID) and int(FLIGHT.last_status.flight.sprite_id) == int(arrow.AmmoEffectSpriteID), "%s: its own picture, then 무형 화살" % name)
+	world.inventory.erase(str(AMMO._items()["337"].name))
 
 ## The skill window says whether it works now, and what it lacks.
 func window_rows() -> void:
