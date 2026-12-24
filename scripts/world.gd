@@ -16857,20 +16857,12 @@ const OVERHEAD = preload("res://scripts/ui/original_ui/source_overhead.gd")
 var player_clan_card: Label
 var _player_overhead_key: String = ""
 
-## Display only: the saved alignment and the purple name on the original HUD.
-func _publish_player_alignment() -> void:
-	if ai_users == null or ai_users.get("state") == null or not is_instance_valid(hud): return
-	var controller: Variant = hud.get("original_main_ui_controller")
-	if is_instance_valid(controller) and controller.has_method("set_player_alignment"):
-		controller.set_player_alignment(ai_users.state.alignment(AI_USERS.STATE.PLAYER), ai_users.state.is_purple(AI_USERS.STATE.PLAYER))
-
 ## The player character's overhead stack (source_overhead, UIOverhead slot 4
 ## from the head up): Name 8, NickName 10 (the held title, title_badge),
 ## ClanName 11. The name is coloured by its name state
 ## (ai_user_state.name_color). Only changed values are written (called on
 ## every full HUD publish and once a second by the AI user service).
 func refresh_player_name_card() -> void:
-	_publish_player_alignment()
 	if not is_instance_valid(player_name_card): return
 	var font: FontFile = hud.original_world_name_font() if is_instance_valid(hud) and hud.has_method("original_world_name_font") else null
 	var color: Color = AI_USERS.STATE.name_color(ai_users.state.name_state(AI_USERS.STATE.PLAYER)) if ai_users != null and ai_users.get("state") != null else Color.WHITE

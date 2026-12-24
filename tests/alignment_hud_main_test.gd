@@ -31,9 +31,13 @@ func run() -> void:
 	if PRESENCE.definitions() and check(QA.enter_game(w,"기사"),"actual Main map entry"):
 		hud=w.hud
 		var controller: Variant=hud.get("original_main_ui_controller")
-		# Mounted before the first frame after the map entry = under the
-		# loading screen, not during play.
-		evidence["mounted_at_entry"]=is_instance_valid(controller) and controller._alignment!=null
+		# When the one-time read happens: with which frame after the entry, and
+		# whether the loading screen still covers the map.
+		for i: int in range(600):
+			if is_instance_valid(controller) and controller._alignment!=null:
+				evidence["mounted"]={"frames_after_entry":i,"loading":w.MAP_LOADING.busy(w),"map_active":w.current523_aden_source_active()}
+				break
+			await process_frame
 		await QA.wait_for_aden_source(self,w)
 		w.field_population.set_process(false);w.player.set_physics_process(false)
 		w._clear_monsters();w._clear_drops()

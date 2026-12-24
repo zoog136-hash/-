@@ -2573,10 +2573,16 @@ func apply_player_values(level: int, hp: int, max_hp: int, mp: int, max_mp: int,
 	if first:refresh_primary_stats()
 	if gold_changed:_refresh_wallet(true)
 
-## Hud_CharInfo's alignment icon and number. The world calls this with every
-## full publish; nothing is written while both are unchanged.
-func set_player_alignment(value: int, purple: bool) -> void:
-	if not is_instance_valid(_char_scene):return
+## Hud_CharInfo's alignment icon and number, read with every full publish and
+## with the AI users' once-a-second name refresh (a purple name runs out);
+## nothing is written while both are unchanged.
+func refresh_alignment() -> void:
+	var hud: Node=_hud.get_ref() if _hud!=null else null
+	var world: Node=hud.get_parent() if hud!=null else null
+	var users: Variant=world.get("ai_users") if world!=null else null
+	if not is_instance_valid(_char_scene) or not users is Object or not users.get("state") is Object:return
+	var value: int=users.state.alignment("player")
+	var purple: bool=users.state.is_purple("player")
 	if _alignment==null:
 		_alignment=Alignment.new()
 		_alignment.mount(_coordinates,_pack,HEADER,HEADER_PROJECT)
@@ -2587,6 +2593,7 @@ func set_player_alignment(value: int, purple: bool) -> void:
 	_alignment.show_value(value,purple)
 
 func refresh_primary_stats() -> Dictionary:
+	refresh_alignment()
 	var owned_before: bool=_chrome_owned("stats")
 	var result: Dictionary=_refresh_primary_stats()
 	if _chrome_owned("stats")!=owned_before:_sync_chrome("stats")
