@@ -11,13 +11,24 @@ const QUEST_RETURN239 = preload("res://scripts/quests/quest_return239.gd")
 const BLESSING = preload("res://scripts/equipment_blessing.gd")
 const NATIVE_STACK = preload("res://scripts/loot/current523_native_stack.gd")
 const ITEM_EFFECTS = preload("res://scripts/loot/source523_item_effects.gd")
-const ELIXIR_LIMIT: int = 10
-const STAT_CAP: int = 45
+const BONUS_STAT_CAP = preload("res://scripts/loot/source_bonus_stat_cap523.gd")
+## Original 523 ConstantData: 651 MaxElixirCount (the 35 to 45 extension of
+## ElixirExtendCost is not built) and 52661 LimitElixirStatCount, the elixirs
+## one stat can take ("스탯 별로 투자 가능한 최대치가 존재하며", HELPBOX_ELIXIR 1/4).
+const ELIXIR_LIMIT: int = 35
+const ELIXIR_STAT_LIMIT: int = 20
+## 282 MaxStatValue; the 성장의 심장 extension is added by stat_cap().
+const STAT_CAP: int = BONUS_STAT_CAP.BASE_LIMIT
+## The retired half elixir and damage counters keep their own TWILIGHT limit.
+const LEGACY_HALF_ELIXIR_LIMIT: int = 10
 
 var world: Variant = null
 var source_skill_book_receipts: Array = []
 var elemental_enchants: Dictionary = {}
 var elixirs_used: int = 0
+## Elixirs per stat, counted since the per-stat limit exists: an older save has
+## only the total, so its earlier uses are not charged to any stat.
+var elixir_stats_used: Dictionary = {}
 var half_elixirs_used: int = 0
 var permanent_damage_bonuses: Dictionary = {
 	"melee_damage": 0, "ranged_damage": 0, "magic_damage": 0
@@ -183,6 +194,7 @@ func _export_state(owned: bool) -> Dictionary:
 		"source_skill_book_receipts": _export_value(source_skill_book_receipts,owned)
 	}
 
+	if not elixir_stats_used.is_empty():state["elixir_stats_used"]=_export_value(elixir_stats_used,owned)
 	if source_native_bag_uses_present:state["source_native_bag_uses"]=_export_value(source_native_bag_uses,owned)
 	if source_native_stack_merges_present:state["source_native_stack_merges"]=_export_value(source_native_stack_merges,owned)
 	if source_native_stack_partitions_present:state["source_native_stack_partitions"]=_export_value(source_native_stack_partitions,owned)
@@ -234,6 +246,7 @@ func import_state(input: Variant) -> void:
 	source_skill_book_receipts.clear()
 	elemental_enchants.clear()
 	elixirs_used = 0
+	elixir_stats_used = {}
 	half_elixirs_used = 0
 	source_skill_book_receipts = []
 	permanent_damage_bonuses = {"melee_damage":0, "ranged_damage":0, "magic_damage":0}
@@ -241,12 +254,18 @@ func import_state(input: Variant) -> void:
 		return
 	var data: Dictionary = input as Dictionary
 	if data.get("source_skill_book_receipts") is Array:source_skill_book_receipts=data.source_skill_book_receipts.duplicate(true)
-	elixirs_used = clampi(int(data.get("elixirs_used", 0)), 0, ELIXIR_LIMIT)
-	half_elixirs_used = clampi(int(data.get("half_elixirs_used", 0)), 0, ELIXIR_LIMIT)
+	# A saved count above the limit stays; it only refuses the next use.
+	elixirs_used = maxi(0, int(data.get("elixirs_used", 0)))
+	var stat_uses: Variant = data.get("elixir_stats_used", {})
+	if stat_uses is Dictionary:
+		for stat_name: String in RULES.STAT_KEYS:
+			var uses: int = maxi(0, int((stat_uses as Dictionary).get(stat_name, 0)))
+			if uses > 0: elixir_stats_used[stat_name] = uses
+	half_elixirs_used = clampi(int(data.get("half_elixirs_used", 0)), 0, LEGACY_HALF_ELIXIR_LIMIT)
 	var raw_bonuses: Variant = data.get("permanent_damage_bonuses", {})
 	if raw_bonuses is Dictionary:
 		for key: String in permanent_damage_bonuses.keys():
-			permanent_damage_bonuses[key] = clampi(int((raw_bonuses as Dictionary).get(key, 0)), 0, ELIXIR_LIMIT)
+			permanent_damage_bonuses[key] = clampi(int((raw_bonuses as Dictionary).get(key, 0)), 0, LEGACY_HALF_ELIXIR_LIMIT)
 	var raw_enchants: Variant = data.get("elemental_enchants", {})
 	if raw_enchants is Dictionary:
 		for item_key: Variant in (raw_enchants as Dictionary).keys():
@@ -619,21 +638,28 @@ func _increase_stat(stat_name: String) -> void:
 		"WIS": world.set("wis_stat", int(world.get("wis_stat")) + 1)
 		"CHA": world.set("cha_stat", int(world.get("cha_stat")) + 1)
 
+func stat_cap() -> int:
+	return STAT_CAP + int(world.bonus_stat_cap_extension)
+
+## Why an elixir cannot raise `stat_name` now (UIErrorTextData 541 / 5641).
+func elixir_refusal(stat_name: String) -> String:
+	if elixirs_used >= ELIXIR_LIMIT: return "엘릭서를 더 이상 사용할 수 없습니다 · 최대 %d개" % ELIXIR_LIMIT
+	if not RULES.STAT_KEYS.has(stat_name) or _stat_value(stat_name) >= stat_cap() or int(elixir_stats_used.get(stat_name, 0)) >= ELIXIR_STAT_LIMIT: return "적용 가능한 스탯을 초과하였습니다"
+	return ""
+
 func open_owned_elixir(uid: String, owned: Dictionary) -> void:
-	if elixirs_used >= ELIXIR_LIMIT:
-		_message("엘릭서는 최대 %d회까지 사용할 수 있습니다" % ELIXIR_LIMIT)
-		return
 	var choices: Array[String] = []
 	for stat_name: String in RULES.STAT_KEYS:
-		if _stat_value(stat_name) < STAT_CAP: choices.append(stat_name)
+		if elixir_refusal(stat_name).is_empty(): choices.append(stat_name)
 	if choices.is_empty():
-		_message("상승 가능한 스탯이 없습니다 · 엘릭서 보존")
+		_message(elixir_refusal(RULES.STAT_KEYS[0]) + " · 엘릭서 보존")
 		return
 	_select_option("엘릭서", choices, "elixir", false, apply_owned_elixir.bind(uid, owned.receipt.duplicate(true), int(owned.remaining)))
 
 func apply_owned_elixir(stat_name: String, uid: String, receipt: Dictionary, expected_remaining: int) -> bool:
-	if not RULES.STAT_KEYS.has(stat_name) or _stat_value(stat_name) >= STAT_CAP or elixirs_used >= ELIXIR_LIMIT:
-		_message("엘릭서 스탯·사용 한도 초과 · 아이템 보존")
+	var refusal: String = elixir_refusal(stat_name)
+	if not refusal.is_empty():
+		_message(refusal + " · 아이템 보존")
 		return false
 	if NATIVE_STACK.busy or world.hp <= 0 or world.death_recovery.blocked() or not world._patch523_item_allowed() or world._option_awakening_busy():
 		_message("현재 엘릭서를 사용할 수 없습니다 · 아이템 보존")
@@ -654,6 +680,9 @@ func apply_owned_elixir(stat_name: String, uid: String, receipt: Dictionary, exp
 		return false
 	var payload: Dictionary = paid.overrides
 	payload.consumable_state["elixirs_used"] = elixirs_used + 1
+	var stat_uses: Dictionary = elixir_stats_used.duplicate()
+	stat_uses[stat_name] = int(stat_uses.get(stat_name, 0)) + 1
+	payload.consumable_state["elixir_stats_used"] = stat_uses
 	# The existing save schema serializes the selected base stat from World.
 	# Install it temporarily so the physical debit, shared use counter and
 	# stat adjustment are written in the same validated transaction.

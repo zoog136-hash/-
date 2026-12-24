@@ -70,6 +70,8 @@ func _run() -> void:
 	var character_view: Variant = controller.get("_character_view") if is_instance_valid(controller) else null
 	var character_before: bool = character_view != null and character_view.is_open()
 	world.hud.original_main_ui_status.erase("character_equipment")
+	# 50 and 51 give a stat point in the original Experience.StatBonus; 36 does not.
+	world.level = 49
 	_level_up(world, "first level-up")
 	check(str(world.hud.message_label.text).contains("레벨 업") and str(world.hud.message_label.text).contains("스탯 포인트"), "the level-up message names the level and the new stat point: " + str(world.hud.message_label.text))
 	await process_frame

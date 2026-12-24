@@ -9,6 +9,7 @@ const StatAdapter = preload("res://scripts/collections/equipment_collection_stat
 const QuestOwnership = preload("res://scripts/quests/quest_reward_ownership.gd")
 const QuestConsumption = preload("res://scripts/quests/quest_reward_consumption.gd")
 const SourceUICaller = preload("res://scripts/unconfirmed523/source_ui_service.gd")
+const LevelStatPoints = preload("res://scripts/growth/level_stat_points523.gd")
 const SAVE_KEY = "unconfirmed523"
 const DOMAIN_PATHS = {"events":"events_domain", "jade_grail":"jade_grail_domain", "challenge":"challenge_domain", "mailbox":"mailbox_domain"}
 ## Domains added after saves already existed: a save without one loads with
@@ -807,7 +808,7 @@ func _reward(reward: Dictionary, staged: Dictionary, next: Dictionary, ctx: Dict
 			staged.experience = int(staged.experience)+amount
 			var loop_count: int = 0
 			while staged.experience >= staged.exp_need and loop_count < 150:
-				staged.experience -= int(staged.exp_need); staged.level += 1; staged.stat_points += 1
+				staged.experience -= int(staged.exp_need); staged.level += 1; staged.stat_points += LevelStatPoints.points(int(staged.level))
 				staged.exp_need = world.EXP_PROGRESSION.required_for_level(int(staged.level),int(staged.exp_need)); loop_count += 1
 			return "" if loop_count < 150 else "경험치 보상 상한 오류"
 		"pass_exp":

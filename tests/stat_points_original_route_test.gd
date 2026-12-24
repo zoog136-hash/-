@@ -305,7 +305,8 @@ func _real_touches(base: String) -> void:
 	# one; the points wait for the player (the menu tile above opens the
 	# original window).
 	var points_before: int = int(world.get("stat_points"))
-	world.set("experience", int(world.get("experience")) + 1000000)
+	world.set("level", 49)
+	world.set("experience", int(world.get("exp_need")))
 	world.call("_check_level_up")
 	await frames(10)
 	check(int(world.get("stat_points")) > points_before and not controller.character_is_open() and not side.character_panel.is_visible_in_tree(), "a level-up with points grants them and opens no window by itself")
