@@ -109,11 +109,13 @@ func _source_at(point: Vector2) -> Dictionary:
 	if hud.has_method("original_skill_window_hit_at"):
 		var native_skill: Dictionary=hud.original_skill_window_hit_at(point)
 		if not native_skill.is_empty():return native_skill
-	if hud.has_method("original_quickslot_hit_at") and (not hud.workspace.visible or not inside(hud.workspace,point)):
+	# A quick slot below an open original window is not shown: it takes no press.
+	var covered: bool=hud.has_method("original_window_covers_point") and hud.original_window_covers_point(point)
+	if not covered and hud.has_method("original_quickslot_hit_at") and (not hud.workspace.visible or not inside(hud.workspace,point)):
 		var native: Dictionary=hud.original_quickslot_hit_at(point)
 		if not native.is_empty():return native
 	for i: int in range(hud.v20_quickslot_buttons.size()):
-		if inside(hud.v20_quickslot_buttons[i],point) and (not hud.workspace.visible or not inside(hud.workspace,point)):
+		if not covered and inside(hud.v20_quickslot_buttons[i],point) and (not hud.workspace.visible or not inside(hud.workspace,point)):
 			var slot: int = hud.quickslot_index(i)
 			return {"from":"quick","slot":slot,"visible":i,"entry":hud.get_parent().quickslots[slot].duplicate(true),"texture":hud.quickslot_icons[i].texture}
 	var bag: Control = hud.lineage_inventory_ui
