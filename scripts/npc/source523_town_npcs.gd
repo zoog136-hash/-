@@ -266,7 +266,7 @@ const WAIVED_PREREQUISITES: Array[String] = ["RequiredWorldBossRaid"]
 ## AllowMapTeleport=false keeps it out of the generic world map/Hadin list.
 static func portal_quote(world: Node, npc_id: String) -> Dictionary:
 	var npc: Dictionary = record(world,npc_id)
-	if not has_own_destination(npc): return {"ok":false,"reason":"현재 지도에 연결된 원본 포털이 없습니다."}
+	if not has_own_destination(npc): return {"ok":false,"reason":"이 포털은 이용할 수 없습니다."}
 	if not nearby(world,npc) or not portal_in_range(world.field_map,npc,world.player.global_position):
 		return {"ok":false,"reason":"현재 지역의 포털에 가까이 가세요."}
 	var class_id: int = int(npc.source523_earth_object_class_id)
@@ -281,12 +281,12 @@ static func portal_quote(world: Node, npc_id: String) -> Dictionary:
 		return {"ok":false,"reason":"포털의 원본 이동 동작을 확인할 수 없습니다."}
 	var units: Array[Dictionary] = DEF.related("EarthObjectUnit","EarthObjectClassID",class_id)
 	var targets: Array[Dictionary] = units.filter(func(row: Dictionary) -> bool: return row.UnitID == 32)
-	if targets.size()!=1: return {"ok":false,"reason":"포털에 연결된 원본 목적지가 없습니다."}
+	if targets.size()!=1: return {"ok":false,"reason":"이 포털은 이용할 수 없습니다."}
 	var route: Dictionary = LAND_TRAVEL.teleport(DEF,int(targets[0].Value))
 	if int(route.get("targets",0))>1:
 		return {"ok":false,"reason":"원본 도착 지점이 여러 곳이라 이 포털의 이동 조건을 확인할 수 없습니다."}
 	if route.is_empty() or route.territory.is_empty() or _first("Land",int(route.land_id)).is_empty():
-		return {"ok":false,"reason":"포털에 연결된 원본 목적지가 없습니다."}
+		return {"ok":false,"reason":"이 포털은 이용할 수 없습니다."}
 	# The words of the arrival name it without the client's work labels
 	# ("[이벤트][마스터던전] 지배의 탑 정상").
 	route = route.duplicate()

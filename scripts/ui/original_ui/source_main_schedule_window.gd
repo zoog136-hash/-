@@ -450,7 +450,7 @@ func _select(schedule_id: int) -> Dictionary:
 		return _review_edit("add",schedule_id)
 	selected=schedule_id
 	var assessed: Dictionary=_assess(_entry(schedule_id))
-	var reason: String=str(assessed.get("reason","이동 조건 확인 중"))
+	var reason: String=str(assessed.get("reason","이동 조건을 확인하고 있습니다."))
 	if _editor and not _running() and not _active_ids(_presets).has(schedule_id):
 		reason+=" · 한 번 더 눌러 추가"
 	_message(reason)
