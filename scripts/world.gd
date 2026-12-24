@@ -327,6 +327,8 @@ const PATCH523_EQUIPMENT = preload("res://scripts/crafting/patch523_rules.gd")
 var patch523_equipment = PATCH523_EQUIPMENT.new()
 const PATCH523_ITEM_USE = preload("res://scripts/crafting/patch523_item_use.gd")
 const POLYMORPH_WEAPON_LIMIT = preload("res://scripts/cards/polymorph_weapon_limit523.gd")
+## The equipped form's original attack-range cap (MaxAttackRange).
+var transform_range_limit := preload("res://scripts/cards/transform_range_limit523.gd").new(self)
 const PATCH523_SEAL_ACTIONS = preload("res://scripts/crafting/patch523_seal_actions.gd")
 var patch523_material_choices: Dictionary = {}
 const PATCH523_QUEST_MATERIALS=preload("res://scripts/crafting/quest_material_inputs.gd")
@@ -1941,6 +1943,7 @@ func _invalidate_equipment_static() -> void:
 	combinations.invalidate()
 	card_collections.invalidate()
 	equipment_buff523.invalidate()
+	transform_range_limit.invalidate()
 	equipment_effects_dirty=true
 	equipment_records_dirty=true
 
@@ -15447,10 +15450,18 @@ func _current_attack_range_cells() -> int:
 	if original_skills != null and job_class == "다크엘프":
 		changed = maxi(1, int(original_skills.stat("weaponRange%d" % original_skills.catalog.source_weapon_type_id())))
 	var native: Dictionary = preload("res://scripts/loot/patch523_ammo.gd").weapon_type(weapon)
-	if not native.is_empty(): return maxi(changed,int(native.get("AttackRange",1))) + bonus
-	if weapon.has("attackRangeCells"):
-		return maxi(changed, int(weapon.get("attackRangeCells", 1))) + bonus
-	return maxi(changed, _weapon_range_cells_from_type(_current_weapon_type())) + bonus
+	var cells: int
+	if not native.is_empty(): cells = int(native.get("AttackRange",1))
+	elif weapon.has("attackRangeCells"): cells = int(weapon.get("attackRangeCells", 1))
+	else: cells = _weapon_range_cells_from_type(_current_weapon_type())
+	cells = maxi(changed, cells) + bonus
+	# The worn form's MaxAttackRange. AUTO, the attack button and every
+	# weapon-range check read this function, so they all walk that close.
+	# Shooting weapons are not capped: 추정(해석), see the preloaded file.
+	var limit: int = transform_range_limit.cap()
+	if limit <= 0 or cells <= limit or _attack_kind_for_weapon(weapon, native) == "ranged" \
+		or transform_range_limit.lifted(_weapon_type_id_of(weapon)): return cells
+	return limit
 
 func _weapon_cell_distance(target: TwilightMonster) -> int:
 	if target == null:
