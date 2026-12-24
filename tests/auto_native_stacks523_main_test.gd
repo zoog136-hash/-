@@ -1,13 +1,15 @@
 extends "res://tests/original_trade_actions_main_audit.gd"
-## Automatic sale and deposit of what monsters drop: 523 stacks held by
-## receipts, on their own and mixed with older units kept by count alone, and
-## 523 gear by its ID. Actual Main with the 523 pack: real floor drops, whole
+## Automatic sale and deposit of what a player really holds: 523 stacks with
+## receipts from the floor, a merchant, a craft, a box, on their own and mixed
+## with units kept by count alone, and 523 gear by its ID. Actual Main with the 523 pack: real floor drops, whole
 ## plans through one save each, what is kept, a locked stack, a refused write
 ## and a reload. The part a rule keeps is split off by the stack owner.
 const NEARBY := preload("res://tests/hud_pickup_nearby_test.gd")
 const DROPS := preload("res://scripts/loot/patch523_monster_drops.gd")
 const SHARD := 111573 # [재료] 영혼석 파편 (각인): BuyList, storable
 const STONE := 323353
+const HIDE := 366 # 가죽
+const BOX := 146004 # 아인하사드의 성장 물약 상자: 전투 강화의 주문서 #859 ×6
 const ORIGIN := {"kind":"auto_native_stacks_test", "initial_level_origin":"twilight_debug_default_zero"}
 var pack_ran: bool = false
 var auto: RefCounted
@@ -61,6 +63,11 @@ func _receipted(side: Dictionary, item: String) -> int:
 func _sides(item: String) -> Array:
 	return [_count(item), _receipted(world.item_instances, item), int(world.warehouse.stacks.get(item, 0)), _receipted(world.warehouse.instances, item)]
 
+## The same four numbers as the save file holds them.
+func _filed(item: String) -> Array:
+	var file: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(world.save_path()))
+	return [int(file.inventory.get(item, 0)), _receipted(file.item_instances, item), int(file.warehouse.stacks.get(item, 0)), _receipted(file.warehouse.instances, item)]
+
 func _proven() -> String:
 	return STACK.state_error(world.inventory, world.item_instances, world.consumable_service.export_state(), world.warehouse.snapshot(), world._ground_drops_snapshot(), world.dormant_character_items())
 
@@ -93,6 +100,8 @@ func _exercise() -> void:
 	await _deposit()
 	await _together()
 	await _mixed_kinds()
+	await _every_source()
+	await _left_alone()
 	await _refused_write()
 	await _worn_stone()
 
@@ -249,14 +258,97 @@ func _mixed_kinds() -> void:
 		var gold: int = world.gold
 		var worth: int = int(world.source_shop.buy_list_price(sample[1], 1).get("unit", 0))
 		var done: Dictionary = await _run_plan(mode)
-		var file: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(world.save_path()))
 		if mode == "deposit":
 			check(done.ok and _sides(plain) == [0, 0, 30, 0] and _sides(shard) == [0, 0, shards[2] + 40, shards[3] + 40], "one plan stores 30 count-only and 40 receipted units: %s %s %s" % [done, _sides(plain), _sides(shard)])
-			check(int(file.warehouse.stacks.get(plain, 0)) == 30 and int(file.warehouse.stacks.get(shard, 0)) == shards[2] + 40 and not file.inventory.has(plain) and not file.inventory.has(shard), "both are in the saved warehouse")
 		else:
-			check(done.ok and worth > 0 and _count(plain) == 0 and _count(shard) == 0 and world.gold == gold + 30 * worth + 40 * unit and int(file.gold) == world.gold, "one plan sells both: %s, gold +%d of %d" % [done, world.gold - gold, 30 * worth + 40 * unit])
+			check(done.ok and worth > 0 and _count(plain) == 0 and _count(shard) == 0 and world.gold == gold + 30 * worth + 40 * unit, "one plan sells both: %s, gold +%d of %d" % [done, world.gold - gold, 30 * worth + 40 * unit])
+		check(_filed(plain) == _sides(plain) and _filed(shard) == _sides(shard), "%s: the save file holds the same: %s %s" % [mode, _filed(plain), _filed(shard)])
 		check(_proven().is_empty(), mode + ": the stack owner accepts what is held: " + _proven())
 		_clear(mode)
+
+func _name_of(id: int) -> String:
+	return str(world.source_item_definition(id).get("native_record", {}).get("name", ""))
+
+## Registers `item`, keeps `keep` and carries the plan out; the live state and
+## the save file must both hold exactly the rest on the other side.
+func _carry(item: String, mode: String, keep: int, label: String) -> void:
+	var before: Array = _sides(item)
+	if not check(before[0] > keep and before[1] == before[0], "%s: %d receipted in the bag: %s" % [label, before[0], before]): return
+	var added: Dictionary = auto.set_target(mode, item, "", true, keep)
+	if not check(added.ok, "%s: can be registered (%s): %s" % [label, mode, added.get("reason", "")]): return
+	var gold: int = world.gold
+	var moved: int = before[0] - keep
+	var done: Dictionary = await _run_plan(mode)
+	var wanted: Array = [keep, keep, before[2] + (moved if mode == "deposit" else 0), before[3] + (moved if mode == "deposit" else 0)]
+	check(done.ok and _sides(item) == wanted and (mode == "deposit" or world.gold > gold), "%s: %s moves %d and keeps %d: %s %s, wanted %s" % [label, mode, moved, keep, done.get("reason", ""), _sides(item), wanted])
+	check(_filed(item) == wanted and _proven().is_empty(), "%s: the save file holds the same: %s %s" % [label, _filed(item), _proven()])
+	_clear(mode)
+
+## Stacks from the floor, a shop, a craft, a box and the diamond shop.
+func _every_source() -> void:
+	world.level = 85
+	world.gold = 100000000
+	var picked: String = _name_of(HIDE)
+	for unit_index: int in 3: if not await _loot(HIDE): return
+	world._refresh_inventory_hud()
+	await _carry(picked, "deposit", 1, "picked up")
+	var before: Dictionary = world.inventory.duplicate()
+	var bought: Dictionary = world.source_shop.buy_merchant(16884, 5, 1)
+	await _save_worker()
+	var goods: Array = world.inventory.keys().filter(func(item: String) -> bool: return int(world.inventory[item]) > int(before.get(item, 0)))
+	if check(bought.ok and goods.size() == 1, "five are bought from a merchant: %s %s" % [bought.get("reason", ""), goods]): await _carry(goods[0], "deposit", 2, "bought")
+	# 철 ×10 → 고급 철: ten each, three times.
+	if check(await _give(379, 30), "30 철"):
+		for craft: int in 3:
+			world._patch523_craft_requested("patch523:1772", 1)
+			await frames(4)
+			await _save_worker()
+		check(_count(_name_of(379)) == 0, "three crafts use them: " + str(world.hud.message_label.text))
+		await _carry(_name_of(3662), "deposit", 1, "crafted")
+	if check(await _give(BOX, 1), "a box"):
+		await world._activate_inventory_input(_name_of(BOX))
+		await frames(6)
+		await _save_worker()
+		check(_count(_name_of(BOX)) == 0, "it is opened: " + str(world.hud.message_label.text))
+		await _carry(_name_of(859), "deposit", 2, "from a box")
+	if check(await _give(767, 20), "20 할파스의 집념"): await _carry(_name_of(767), "sell", 5, "sold")
+	# Sold stock is gone for good: the same item comes in again as a new stack.
+	if check(await _give(767, 10), "ten more"): await _carry(_name_of(767), "sell", 0, "sold again")
+
+## What automatic sale and deposit must not touch: locked goods, a quest
+## reward, and goods paid with diamonds, which no merchant buys.
+func _left_alone() -> void:
+	world.inventory["다이아"] = 1000
+	world.mark_ownership_changed()
+	var stone: String = _name_of(549)
+	var bought: Dictionary = world.source_shop.buy(1381, 1, 1)
+	await _save_worker()
+	if check(bought.ok and _count(stone) == 10, "ten 드래곤의 다이아몬드 for diamonds: " + str(bought.get("reason", ""))):
+		var refused: Dictionary = auto.set_target("sell", stone, "", true)
+		check(not refused.ok and not str(refused.reason).is_empty(), "they can not be registered for sale: " + str(refused.get("reason", "")))
+	if not check(await _give(SHARD, 20), "20 shards"): return
+	world._set_item_locked(shard, true)
+	for mode: String in ["sell", "deposit"]: check(not auto.set_target(mode, shard, "", true).ok, mode + ": a locked item can not be registered")
+	world.ui_preferences.item_locks.clear()
+	# Rules saved earlier, for the diamond goods and a locked stack.
+	var next: Dictionary = auto.state.duplicate(true)
+	for item: String in [stone, shard]: next.sell.append({"name":item, "id":"", "keep":0, "identity":auto._identity(item, "")})
+	next.deposit.append({"name":shard, "id":"", "keep":0, "identity":auto._identity(shard, "")})
+	check(auto.save_settings(next).ok, "older rules")
+	world._set_item_locked(shard, true)
+	var before: Array = [_sides(stone), _sides(shard), world.gold]
+	for mode: String in ["sell", "deposit"]:
+		var done: Dictionary = await _run_plan(mode)
+		check(not done.ok and not done.skipped.is_empty() and [_sides(stone), _sides(shard), world.gold] == before, "%s leaves them: %s" % [mode, done.skipped])
+	check(_filed(stone) == _sides(stone) and _filed(shard) == _sides(shard), "and so does the save file")
+	world.ui_preferences.item_locks.clear()
+	_clear("sell")
+	_clear("deposit")
+	check(auto._protected("[원본 보상] 확인", "", "deposit") and auto._protected("[원본 보상] 확인", "", "sell") and not auto.set_target("deposit", "[원본 보상] 확인", "", true).ok, "a quest reward by name is protected in both")
+	auto.set_target("sell", shard, "", true)
+	var sold: Dictionary = await _run_plan("sell")
+	check(sold.ok and _count(shard) == 0, "unlocked, the shards sell")
+	_clear("sell")
 
 func _refused_write() -> void:
 	if not check(await _give(SHARD, 100), "100 shards for the refused write"): return
