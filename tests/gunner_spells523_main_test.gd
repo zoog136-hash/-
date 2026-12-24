@@ -269,6 +269,7 @@ func bullets() -> void:
 		var target: TwilightMonster = spawn(Vector2(150, 0))
 		target.monster_level = 90
 		target.magic_resistance = 0
+		target.set(entry[1] + "_resistance", 0) # a bare monster resists 5 %
 		var landed: int = 0
 		var times: Array = []
 		var damage: int = 0
@@ -627,8 +628,11 @@ func entry_points() -> void:
 		# The real marker: the shot flies and its landing runs the skill.
 		var before: int = target.damage_hit_count
 		if not world.pending_attack.has("original_skill"): continue
-		skills.launch_at_marker(world.pending_attack, target)
-		for i: int in 60: world.combat_flights._physics_process(0.05)
+		# A shot may miss (5 %): fire again until one has landed.
+		for shot: int in 8:
+			skills.launch_at_marker(world.pending_attack.duplicate(true), target)
+			for i: int in 60: world.combat_flights._physics_process(0.05)
+			if target.damage_hit_count > before or not gunner.enemies.is_empty(): break
 		if spell != GUNNER.BREAK: check(target.damage_hit_count > before or not gunner.enemies.is_empty(), "%s lands" % name)
 		world.pending_attack.clear()
 		world.player.cancel_attack()
