@@ -1,17 +1,18 @@
 extends "res://tests/source523_npc_local_main_test.gd"
 ## Original 523 NPC store (Store_All) on the real Main with the original pack:
 ## the TWILIGHT fallback shop panel is not built when the original window
-## opens, bag grid lines and goods rows are built only as far as they are
-## revealed (any scroll builds the rest), and the NPC's goods equal the former
-## scan of the whole MerchantGoods table. Disposable character.
+## opens, bag grid lines and goods rows are built only as they are shown (the
+## 소지품 grid once a category is chosen, then the lines in view), and the
+## NPC's goods equal a scan of the whole MerchantGoods table. Runs with the
+## original pack on a disposable character; otherwise it says it was skipped.
+const PRESENCE = preload("res://tests/pack_presence.gd")
 const TOWN = preload("res://scripts/npc/source523_town_npcs.gd")
 const STORE = preload("res://scripts/ui/original_ui/source_main_store_window.gd")
 const STORAGE = preload("res://scripts/ui/original_ui/source_main_storage_window.gd")
 
+var pack_ran: bool = false
+
 func run() -> void:
-	if OS.get_environment("XDG_DATA_HOME").is_empty() or FileAccess.file_exists("user://twilight_v20_save.json"):
-		quit(2)
-		return
 	root.size = Vector2i(1280,720)
 	DisplayServer.window_set_size(root.size)
 	var world: TwilightWorld = load("res://Main.tscn").instantiate()
@@ -20,12 +21,15 @@ func run() -> void:
 	freeze(world)
 	if QA.enter_game(world,"기사"):
 		await frames()
-		await _exercise(world)
+		if PRESENCE.definitions() and is_instance_valid(world.hud.original_main_ui_controller):
+			await QA.wait_for_aden_source(self,world)
+			await _exercise(world)
+			pack_ran = true
 	else:
 		check(false,"enter original Main with a fresh character")
 	world.queue_free()
 	await frames()
-	print("STORE_WINDOW_LAZY_ROWS_RESULT ",JSON.stringify({"checks":checks,"failures":failures}))
+	print("STORE_WINDOW_LAZY_ROWS_RESULT ",JSON.stringify(PRESENCE.partial({"checks":checks,"failures":failures},pack_ran,"rows of the original store window built as they are shown")))
 	quit(0 if failures == 0 else 1)
 
 func _exercise(world: TwilightWorld) -> void:
@@ -36,10 +40,12 @@ func _exercise(world: TwilightWorld) -> void:
 	var window: RefCounted = await _open(world)
 	if window == null: return
 	check(world.hud.shop_view == null and world.hud.workspace.content.get_children().filter(func(n: Node) -> bool: return not n.is_queued_for_deletion()).is_empty(),"the original store opens without building the TWILIGHT shop panel")
+	check(window._tab.is_empty() and window._line_pool.is_empty() and int(window.line_stats.built) == 0 and window.bag_rows().is_empty(),"no bag line is built before a category is chosen")
+	check(window._set_tab("all").get("ok",false),"the original All category")
 	var lines: int = window._bag_line_count()
 	var bag: RefCounted = window._bag
-	check(lines > STORE.BAG_FIRST_LINES,"the bag needs more lines than are built at first: %d" % lines)
-	check(window._bag_lines_built == STORE.BAG_FIRST_LINES and bag.content.get_child_count() == STORE.BAG_FIRST_LINES,"only the first bag lines are built on open: %d" % bag.content.get_child_count())
+	check(lines > STORE.BAG_FIRST_LINES * 2,"the bag needs more lines than are built at first: %d" % lines)
+	check(_mounted(window) == range(STORE.BAG_FIRST_LINES) and int(window.line_stats.built) == STORE.BAG_FIRST_LINES,"only the first bag lines are built: %s" % [_mounted(window)])
 	# Goods equal the former whole-table scan, in the shown order.
 	var runtime: Object = world.source_shop
 	var wanted: Dictionary = {}
@@ -60,9 +66,15 @@ func _exercise(world: TwilightWorld) -> void:
 	# A set scroll position is revealed on the next frame.
 	bag.content.position.y = bag.bottom
 	await process_frame
-	check(window._bag_lines_built == lines and bag.content.get_child_count() == lines,"scrolling the bag to its end builds every line")
-	var last: Node = bag.content.get_child(lines - 1)
+	var tail: Array = range(window._shown_first,lines)
+	check(window._shown_end == lines and tail.size() <= STORE.BAG_FIRST_LINES + 2 and _mounted(window) == range(STORE.BAG_FIRST_LINES) + tail and int(window.line_stats.built) == STORE.BAG_FIRST_LINES + tail.size(),"a jump to the end builds the lines in view, none between: %s of %d" % [_mounted(window),lines])
+	var last: Node = window._line_pool.get(lines - 1,{}).get("scene")
 	check(is_instance_valid(last) and is_equal_approx(last.position.y,STORE.BAG_ROW_POSITION.y + STORAGE.ROW_PITCH * float(lines - 1)),"the last bag line sits at its own row")
+	# Scrolling over the whole bag shows every line, each built once.
+	for line: int in lines:
+		bag.content.position.y = maxf(bag.bottom,bag.top - STORAGE.ROW_PITCH * float(line))
+		window._ensure_bag_lines()
+	check(_mounted(window) == range(lines) and int(window.line_stats.built) == lines,"scrolling over the bag builds every line once: %d of %d" % [int(window.line_stats.built),lines])
 	# Wheel input on the goods list builds the rows it reveals.
 	for step: int in goods:
 		var wheel := InputEventMouseButton.new()
@@ -73,10 +85,19 @@ func _exercise(world: TwilightWorld) -> void:
 	# A refresh keeps the scroll position and its revealed rows.
 	window.refresh()
 	await process_frame
-	check(window._bag_lines_built == lines and window._goods_built == goods,"a refresh at the list ends rebuilds the revealed rows")
+	check(window._shown_end == lines and window._line_pool.has(lines - 1) and window._goods_built == goods,"a refresh at the list ends shows the revealed rows")
+	check(int(window.line_stats.built) == 0 and int(window.line_stats.reused) >= tail.size(),"and keeps the bag lines it had built: %s" % [window.line_stats])
 	world.hud._close_workspace()
 	await frames()
 	check(not window.is_open(),"the store closes")
+
+## The lines whose built row is attached at its own place, in order.
+func _mounted(window: RefCounted) -> Array:
+	var shown: Array = window._line_pool.keys().filter(func(line: int) -> bool:
+		var scene: Variant = window._line_pool[line].scene
+		return is_instance_valid(scene) and scene.get_parent() == window._bag.content and is_equal_approx(scene.position.y,STORE.BAG_ROW_POSITION.y + STORAGE.ROW_PITCH * float(line)))
+	shown.sort()
+	return shown if shown.size() == window._bag.content.get_child_count() else [-1,window._bag.content.get_child_count()]
 
 func _refused(world: TwilightWorld, window: RefCounted, rows: Array) -> int:
 	# Rows the window itself filters out (retired items or class problems).
@@ -108,9 +129,11 @@ func _open(world: TwilightWorld) -> RefCounted:
 	if npc_id <= 0: return null
 	var ref: String = "m523npc:%d" % npc_id
 	var at: Vector2 = world.player.global_position + Vector2(40,0)
+	# A merchant that does not buy: its 소지품 grid shows the whole bag, these
+	# made-up materials included (a buyer lists only what it really buys).
 	var field := PlayableField.new()
-	field.data = {"npc_spawn":[{"id":ref,"name":"[잡화상인] 확인","source523_earth_object_class_id":npc_id,
-		"source523_actions":TOWN.actions_for_class(npc_id),"position":[at.x,at.y]}]}
+	field.data = {"npc_spawn":[{"id":ref,"name":"[상인] 확인","source523_earth_object_class_id":npc_id,
+		"source523_actions":["shop"],"position":[at.x,at.y]}]}
 	world.field_map = field
 	world.hud.open_npc_shop(ref)
 	await frames()

@@ -62,7 +62,9 @@ func exact(_source: String) -> void:
 	disk=hash_file()
 	var sold: Dictionary=w.source_shop.state.duplicate(true)
 	if not await order("failure"):return
-	ck(w.source_shop.save_blocked and balance==w.gold and bought==w.inventory and sold==w.source_shop.state and disk==hash_file(),"write failure preserves previous order, funds, goods and save")
+	# The write failed and the file is the last confirmed one: the shop stays
+	# usable (32d8f6534, 2026-12-22; it was blocked for the session before).
+	ck(not w.source_shop.save_blocked and balance==w.gold and bought==w.inventory and sold==w.source_shop.state and disk==hash_file(),"write failure preserves previous order, funds, goods and save")
 	ck(not h.has_node("Root/TwilightConfirmation"),"no success after failed write")
 	if not await tap(area(view._scene.source_nodes[Shop.CLOSE]),"shop close"):return
 	await frames()
