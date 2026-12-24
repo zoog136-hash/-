@@ -164,12 +164,13 @@ func window_counts() -> void:
 	check(window._available("희귀") == 4 and window._available("고급") == engine.pools["변신"]["고급"].size() and window._available("고급") == engine.spare_count("변신", "고급"), "the window counts what the fusion takes: %d, %d" % [window._available("희귀"), window._available("고급")])
 	window._select_filter("희귀")
 	window._auto_register()
-	check(window._registered == [held, held, held, held] and window._can_fuse(), "카드 자동 등록 takes the free copies: %s" % [window._registered])
+	check(window._registered == [held, held, held, held] and window._can_fuse(), "카드 자동 등록 takes the free copies: %d" % window._registered.size())
 	world.hud._close_workspace()
 	engine.source_card_receipts = []
 
 ## The save holds no new field; cards an older version refused are material.
 func existing_save() -> void:
+	engine.import_state({})
 	var identity: String = barred_card("영웅").id
 	engine.owned["변신"] = {identity:true}
 	engine.spare["변신"] = {identity:4}
@@ -181,5 +182,5 @@ func existing_save() -> void:
 	var fresh: RefCounted = engine.get_script().new()
 	fresh.configure(world.catalog_db)
 	fresh.import_state(saved)
-	check(fresh.owned["변신"] == {identity:true} and fresh.spare["변신"] == {identity:4} and JSON.parse_string(JSON.stringify(fresh.export_state())) == saved, "the save opens unchanged: %s / %s" % [saved, fresh.export_state()])
+	check(fresh.owned["변신"] == {identity:true} and fresh.spare["변신"] == {identity:4} and JSON.parse_string(JSON.stringify(fresh.export_state())) == saved, "the save opens unchanged")
 	check(fresh.spare_count("변신", "영웅") == 4 and fresh.fuse("변신", "영웅").ok, "and its four copies are material at once")

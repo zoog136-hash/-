@@ -220,7 +220,7 @@ func _fusion_rules() -> void:
 	window._auto_register()
 	window._collect()
 	var used: int=window._materials.size()
-	check(used==int(CARDS.FUSION_MATERIALS["고급"]) and window._can_fuse(),"the existing rule's material count is registered")
+	check(used==2*int(CARDS.FUSION_MATERIALS["고급"]) and window._can_fuse(),"the eight duplicates are registered as two fusions")
 	window.grade="유일"
 	check(not window._can_fuse(),"the top grade cannot be fused")
 	hud.free()
