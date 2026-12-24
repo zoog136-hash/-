@@ -245,6 +245,13 @@ func build_jobs(kinds: PackedStringArray, context: Dictionary, options: Dictiona
 		var npc_ids: Dictionary = {}
 		for row: Dictionary in SOURCE.table_rows("NpcSpawnPackNpcClassView") if not DEF.table_metadata("NpcSpawnPackNpcClassView").is_empty() else []:
 			if int(row.get("IsSpawn", 0)) == 1 and SELECTION._admitted_server_set(row.get("ServerLimitSetID", 0)): npc_ids[int(row.get("NpcClassID", -1))] = true
+		# The classes those change into when beaten have no spawn row of their own.
+		var forms: Script = preload("res://scripts/monsters/npc_second_form523.gd")
+		for first: int in npc_ids.keys():
+			var form: int = forms.next_form(first)
+			while form > 0 and not npc_ids.has(form):
+				npc_ids[form] = true
+				form = forms.next_form(form)
 		_effect_index_stats["admitted_spawn_npc_classes"] = npc_ids.size()
 		var sprites: Dictionary = {}
 		for row: Dictionary in SOURCE.table_rows("NpcClass"):
