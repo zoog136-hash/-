@@ -65,7 +65,8 @@
     "MagicHit": {"stat": "magicHit", "unit": "Value", "scale": 1, "note": "TWILIGHT 근사 2026-11-17: 마법 명중 → world._magic_accuracy_stat에 새로 더함."},
     "FixedMoveSpeedBonus": {"stat": "moveSpeedPct", "unit": "Percentage", "scale": 0.0001, "note": "TWILIGHT 근사(근거 약함) 2026-11-17: 고정 이동 속도 보너스(1000000 = 100%) → 이동 속도 %. 같은 버프의 CannotLoot(줍기 불가)는 패시브에도 같은 받는 곳을 쓰게 되므로 연결하지 않음."},
     "MeleeDamageReductionPercent": {"stat": "receivedMeleeReductionPct", "unit": "Percentage", "scale": 0.0001, "note": "원본 의미(2026-12-10): 근거리 공격에만 적용한다(원거리·마법 제외)."},
-    "SpecialResistance": {"unit": "Percentage", "scale": 0.0001, "application_type": 2, "targets": {"6": "stunResistance", "7": "holdResistance", "8": "fearResistance", "41": "silenceResistance", "22": "poisonResistance"}, "note": "BonusApplicationType 2 + SpecialResistanceType(6 Stun …). 인벤 '스턴 내성 +5%' = 원본 50000/10000."}
+    "SpecialResistance": {"unit": "Percentage", "scale": 0.0001, "application_type": 2, "targets": {"6": "stunResistance", "7": "holdResistance", "8": "fearResistance", "41": "silenceResistance", "22": "poisonResistance"}, "note": "BonusApplicationType 2 + SpecialResistanceType(6 Stun …). 인벤 '스턴 내성 +5%' = 원본 50000/10000."},
+    "HitSpecialResistance": {"unit": "Percentage", "scale": 0.0001, "application_type": 2, "targets": {"6": "stunAccuracy"}, "opens": false, "note": "opens=false: 이 행만으로는 자체 근사로 열린 패시브(발키리 등)의 실행 경로를 바꾸지 않는다. 스턴 적중(원본 설명 '적중', 30000 = 3%p). 실제 기절 판정(status_service.chance)과 표시(world._stun_accuracy_stat)가 읽는다."}
   },
   "basic_passives": {
     "decision": "사용자 결정 2026-12-22 \"모두 원본대로\": 직업 기본 패시브의 임시 수치(balance.json, original number unconfirmed)를 원본 BuffBonus 행으로 바꾼다. 원본 정의가 없으면 기존 수치를 쓴다.",
@@ -451,7 +452,7 @@
     "child_spell": {
       "read": ["SpellDamageBase", "SpellDamageDiceNumber", "SpellDamageDiceSpotCount", "SpellAttackType", "SpellBuffDuration", "SpellDebuffMinDuration", "SpellDebuffMaxDuration", "SpellHitProbabilityBase", "SpellHitProbabilityMin", "SpellHitProbabilityMax"],
       "blocking": ["NextSpellClassID", "SpellCastAll", "AdditionalSpellClassID", "SpellMove", "UncontrollableCompanionID", "NpcSummonSetID"],
-      "rules": "피해 = SpellDamageBase + DiceNumber d DiceSpotCount (기존 deal_damage 단계: 치명·속성·대상 감소), 무기 피해 결합(SpellWeaponBasedDamage)·흡수 등은 적용하지 않음. 대상 디버프 = 원본 BuffClass 행을 기존 장비 발동 디버프와 같은 대상 수정치(patch523_equipment_spells.BUFF_FIELDS)로, 지속 = Min~Max 사이 무작위, 적중 = SpellHitProbabilityBase(Min~Max로 자름, MR·레벨 보정 없음 — 가장 단순한 해석). 자기 버프 = 위 receivers, 지속 SpellBuffDuration초.",
+      "rules": "피해 = SpellDamageBase + DiceNumber d DiceSpotCount (기존 deal_damage 단계: 치명·속성·대상 감소), SpellDrainHP는 실제로 깎인 HP의 그 비율을 회복(버림). 대상 디버프 = 원본 BuffClass 행을 기존 장비 발동 디버프와 같은 대상 수정치(patch523_equipment_spells.BUFF_FIELDS, player_skills523.APPROX_TARGET_FIELDS)로 기본 단계(MinSpellLevel 0) 행만, 지속 = Min~Max 사이 무작위, 적중 = SpellHitProbabilityBase(Min~Max로 자름, MR·레벨 보정 없음 — 가장 단순한 해석). 자기 버프 = 위 receivers, 지속 SpellBuffDuration초.",
       "source": "TWILIGHT 근사(발동 하위 주문의 실행 순서·계수는 공식 문서·인벤 DB에 없음). 인벤 스킬 DB 설명과 같은 방향의 효과만 연결 — 예: 투사 가드 브레이크 '공격 시 정해진 확률에 따라 대상의 갑옷을 파괴하여 물리 방어력을 감소시킨다', 'AC +10' (https://lineagem.inven.co.kr/db/skill/31442), 사신 데스 사이드 '공격 시 정해진 확률에 따라 대상을 약화 … AC 증가 / DG 감소' (https://lineagem.inven.co.kr/db/skill/62834).",
       "checked": "2026-11-16"
     },

@@ -341,13 +341,33 @@ const EQUIPMENT_SPELLS = preload("res://scripts/crafting/patch523_equipment_spel
 ## TWILIGHT 근사 (4) switch: heal / cleanse / dash / control statuses (docs (4)).
 const APPROX_EXTRA_EFFECTS := true
 ## Target rows the equipment-spell fields lack: [modifier, UnitID, scale].
-## TWILIGHT 근사(근거 약함) 2026-11-17: AttackedMeleeDamageScale (Percentage, 350000 = 35 %)
-## = the target takes that much more damage → the existing "taken" multiplier (fraction).
-## The Range/Magic/Dark rows of the same buff are not added on top (one multiplier).
+## Attacked*DamageScale (Percentage, 350000 = 35 %; BonusType 1083 "근접 공격
+## 피격시 대미지 증폭"): more damage from attacks and spells of that kind
+## (skill_service.received_damage). The ForArmorBreak rows of 아머 브레이크 are
+## the same increase. AttackedMeleeMagicDamageScale has UnitID 1 but the same
+## numbers as its Percentage neighbours (21643: all 580000), so it is read alike.
 ## Upper bound for an original SpellAttackMultiple (the existing marker launch
 ## bound; the largest 523 player value is 4).
 const MAX_SOURCE_HITS := 12
-const APPROX_TARGET_FIELDS := {"ArmorClass":["ac",1,-1.0],"AttackedMeleeDamageScale":["taken",3,0.000001]}
+const APPROX_TARGET_FIELDS := {"ArmorClass":["ac",1,-1.0],
+	"AttackedMeleeDamageScale":["source_melee_taken_pct",3,0.0001],"AttackedRangeDamageScale":["source_ranged_taken_pct",3,0.0001],
+	"AttackedMagicDamageScale":["source_magic_taken_pct",3,0.0001],"AttackedDarkDamageScale":["source_dark_taken_pct",3,0.0001],
+	"AttackedMeleeMagicDamageScale":["source_magic_attack_taken_pct",1,0.0001],
+	"AttackedMeleeDamageScaleForArmorBreak":["source_melee_taken_pct",3,0.0001],"AttackedDarkDamageScaleForArmorBreak":["source_dark_taken_pct",3,0.0001],
+	"AttackedMeleeMagicDamageScaleForArmorBreak":["source_magic_attack_taken_pct",1,0.0001],
+	"DamageReductionPercent":["source_reduction_pct",3,0.0001],"DamageReductionDecreasePercent":["source_reduction_decrease_pct",3,0.0001],
+	"MoveSpeedDecrease":["source_move_decrease_pct",3,0.0001],"CannotSee":["source_cannot_see",20,1.0],
+	"ArmorClassDecreasePercent":["source_ac_decrease_pct",3,0.0001],"ArmorClassDecreaseMinimum":["source_ac_decrease_min",1,1.0]}
+## SpecialResistanceType ID -> the host's status name (status_service).
+const RESISTANCE_KINDS := {4:"sleep", 5:"dark", 6:"stun", 7:"hold", 8:"fear", 22:"poison", 41:"silence"}
+## Kinds the host monsters have a resistance value for.
+const HOST_RESISTANCES := ["dark", "stun", "hold", "fear", "poison", "silence"]
+## Spell rows of a target debuff beyond the policy's `read` list.
+const STATUS_SPELL_ROWS := ["SpecialResistanceTypeID", "SpellDebuffCastFear", "SpellDebuffInterval", "SpellDrainHP"]
+## The spell that puts each AmmoAttackBuffOnDie BuffClass on a surviving
+## target (it names the BuffClass and holds its duration).
+const KILL_DEBUFF_SPELLS := {71882:113662, 84873:107393, 82421:101621, 78203:93663, 75671:86901, 82391:101551,
+	91004:116314, 74302:78992, 93244:118054, 94612:120222, 96902:123092}
 ## Enemy-PC area target kinds: 244 PCEnemyNCompanyButEnemyClan, 352
 ## AlertPCEnemyNCompanyButEnemyClan.
 const PC_AREA_TARGET_KINDS := [244, 352]
@@ -377,6 +397,7 @@ func approx_child_spell(spell_id: int, allow_next: int = 0) -> Dictionary:
 		if int(entry.link.get("MinSpellLevel",0)) != 0: continue
 		var name: String = str(entry.type.get("Name",""))
 		if not _source_integer(entry.bonus.get("Value")): ignored.append(name); continue
+		if _read_status_row(name, entry.bonus, values): continue
 		if name == "NextSpellClassID" and allow_next > 0 and int(entry.bonus.get("BonusApplicationTypeID",0)) == 5 \
 				and not _pc_area(SOURCE_ROWS.row("SpellClass", int(entry.bonus.Value))).is_empty():
 			# 사용자 결정 B 2026-12-10 (2026-11-16 pvp_only_to_npc 방침): the
@@ -423,7 +444,11 @@ func approx_child_spell(spell_id: int, allow_next: int = 0) -> Dictionary:
 		elif APPROX_EXTRA_EFFECTS and name == "HPRestorationPercent":
 			# Several level rows: the lowest (가장 보수적인 값).
 			values["HPRestorationPercent"] = mini(int(values.get("HPRestorationPercent", int(entry.bonus.Value))), int(entry.bonus.Value))
-		elif APPROX_EXTRA_EFFECTS and name == "SpellBuffGroup": values["_cleanse"] = true
+		elif APPROX_EXTRA_EFFECTS and name == "SpellBuffGroup":
+			# On an enemy the named BuffGroups end on it (세인트 퍼니셔 61254),
+			# never the caster's own status effects.
+			if _aims_at_enemy(row): values["_dispel"] = values.get("_dispel", []) + [int(entry.bonus.Value)]
+			else: values["_cleanse"] = true
 		elif APPROX_EXTRA_EFFECTS and name == "SpellMoveMultiple": values["_dash"] = int(entry.bonus.Value)
 		elif name not in ignored: ignored.append(name)
 	values.erase("_skipped_children")
@@ -468,6 +493,10 @@ func approx_child_spell(spell_id: int, allow_next: int = 0) -> Dictionary:
 		if bool(values.get("_weapon", false)): base["weapon_based"] = true
 		var own_area: Dictionary = _pc_area(row)
 		if not own_area.is_empty(): base["pc_area"] = own_area
+		if int(values.get("SpellAttackType",0)) == 42: base["dark"] = true
+		if int(values.get("SpellDrainHP",0)) > 0: base["drain"] = float(values.SpellDrainHP) / 1000000.0
+		var ignores: Dictionary = original_ignore_flags(spell_id)
+		if not ignores.is_empty(): base["ignores"] = ignores
 		if buff_id > 0 and APPROX_EXTRA_EFFECTS and int(values.get("SpellBuffDuration",0)) <= 0:
 			# TWILIGHT 근사 2026-12-06 ("스킬은 100%구현해"): a damage spell that also
 			# carries a target buff (데스 스턴 #스턴: 피해 + CannotMove/CannotAttack)
@@ -476,6 +505,9 @@ func approx_child_spell(spell_id: int, allow_next: int = 0) -> Dictionary:
 			if not rider.has("reason") and str(rider.get("effect","")) == "debuff":
 				if base.has("next"): rider["next"] = base.next
 				base["next"] = rider
+		return base
+	if values.has("_dispel"):
+		base.merge({"effect":"dispel","groups":values._dispel,"immunity_buff":maxi(0, buff_id),"immunity_seconds":float(values.get("SpellBuffDuration",0))})
 		return base
 	if buff_id <= 0 and APPROX_EXTRA_EFFECTS:
 		# TWILIGHT 근사 (4): self heal (HPRestorationPercent, 1/10000 %) and status
@@ -512,7 +544,11 @@ func _with_expire_spell(child: Dictionary, buff_id: int) -> Dictionary:
 	for entry: Dictionary in SOURCE_SPELLS.describe(spell_id).get("bonuses", []):
 		if int(entry.link.get("MinSpellLevel",0)) != 0 or int(entry.bonus.get("BonusApplicationTypeID",-1)) != 0 or not _source_integer(entry.bonus.get("Value")): continue
 		values[str(entry.type.get("Name",""))] = int(entry.bonus.Value)
-	if int(values.get("SpellDamagePercentByHPType",0)) != 4 or int(values.get("SpellDamagePercentByHP",0)) <= 0: return child
+	if int(values.get("SpellDamagePercentByHPType",0)) != 4 or int(values.get("SpellDamagePercentByHP",0)) <= 0:
+		# Any other spell that reduces to a hit or a debuff (앱솔루트 제로 84021 → 104781).
+		var after: Dictionary = approx_child_spell(spell_id)
+		if str(after.get("effect","")) in ["damage","debuff"]: child["on_expire"] = {"spell_id":spell_id, "child":after}
+		return child
 	var denominator: float = float(recovery_rules.percent_denominator) * 100.0
 	if denominator <= 0: return child
 	child["on_expire"] = {"spell_id":spell_id, "lost_hp_percent":float(values.SpellDamagePercentByHP) / denominator,
@@ -555,32 +591,223 @@ func _approx_buff_child(spell_id: int, buff_id: int, values: Dictionary, base: D
 	var modifiers: Dictionary = {}
 	var control: Dictionary = {}
 	for entry: Dictionary in buff.get("bonuses",[]):
+		# Base level only: a card / relic step row replaces the base row of its
+		# level, it is never added to it.
+		if int(entry.get("link",{}).get("MinSpellLevel",0)) != 0: continue
 		var t: Dictionary = entry.get("type",{}); var b: Dictionary = entry.get("bonus",{}); var name: String = str(t.get("Name",""))
+		var at: int = int(b.get("BonusApplicationTypeID",0)); var aim: int = int(b.get("BonusApplicationTargetID",0))
 		var field: Array = EQUIPMENT_SPELLS.BUFF_FIELDS.get(name, APPROX_TARGET_FIELDS.get(name, []) if APPROX_EXTRA_EFFECTS else [])
-		if APPROX_EXTRA_EFFECTS and name in ["CannotMove","CannotAttack","CannotCastSpell","CannotCastSkill","PoisonDamageDiceNumber","PoisonDamageDiceSpotCount"] and _source_integer(b.get("Value")):
+		if APPROX_EXTRA_EFFECTS and name in CONTROL_ROWS and _source_integer(b.get("Value")):
 			control[name] = int(b.Value); continue
-		var flat: bool = int(entry.get("link",{}).get("CharacterLevel",0)) == 0 and int(b.get("BonusApplicationTypeID",0)) == 0 and int(b.get("BonusApplicationTargetID",0)) == 0
-		if field.is_empty() or not flat or int(t.get("UnitID",-1)) != int(field[1]) or not _source_integer(b.get("Value")):
+		if name == "SpecialResistance" and at == 2 and RESISTANCE_KINDS.has(aim): field = ["source_%s_resistance" % RESISTANCE_KINDS[aim], 3, 0.0001]
+		elif name == "ElementalResistance" and at == 3:
+			var channel: String = str(SOURCE_ELEMENT_CHANNELS.get(str(SOURCE_ROWS.row("ElementalType", aim).get("Name","")), ""))
+			field = ["source_resist_" + channel, 3, 0.0001] if not channel.is_empty() else []
+		elif at != 0 or aim != 0: field = []
+		if field.is_empty() or int(entry.get("link",{}).get("CharacterLevel",0)) != 0 or int(t.get("UnitID",-1)) != int(field[1]) or not _source_integer(b.get("Value")):
 			if name not in ignored: ignored.append(name)
 			continue
 		modifiers[str(field[0])] = float(modifiers.get(str(field[0]),0.0)) + float(b.Value) * float(field[2])
 	# TWILIGHT 근사 (4): control rows → the existing monster statuses (근거 약함):
-	# CannotMove + CannotAttack = stun (잠·기절), CannotMove = hold, CannotCastSpell/Skill = silence,
-	# PoisonDamageDice = poison (tick = average die, 1 s).
+	# SpellDebuffCastFear = fear, Stunned or CannotMove + CannotAttack = stun
+	# (잠·기절), CannotMove = hold, CannotCastSpell/Skill = silence,
+	# PoisonDamageDice = poison (tick = average die, PoisonDamageBuffInterval ms or 1 s).
 	var status_kind := ""
 	var tick := 0
-	if control.has("CannotMove") and control.has("CannotAttack"): status_kind = "stun"
+	if int(values.get("SpellDebuffCastFear",0)) == 1: status_kind = "fear"
+	elif control.has("Stunned") or (control.has("CannotMove") and control.has("CannotAttack")): status_kind = "stun"
 	elif control.has("CannotMove"): status_kind = "hold"
 	elif control.has("CannotCastSpell") or control.has("CannotCastSkill"): status_kind = "silence"
 	elif control.has("PoisonDamageDiceNumber"):
 		status_kind = "poison"; tick = maxi(1, int(round(float(control.PoisonDamageDiceNumber) * (float(control.get("PoisonDamageDiceSpotCount",1)) + 1.0) / 2.0)))
-	if modifiers.is_empty() and status_kind.is_empty(): return {"reason":"대상 버프 %d 받는 곳 없음" % buff_id}
-	if not status_kind.is_empty(): base.merge({"status":status_kind,"tick_damage":tick})
+		if int(control.get("PoisonDamageBuffInterval",0)) > 0: base["tick_interval"] = float(control.PoisonDamageBuffInterval) / 1000.0
+	var debuff: Dictionary = _source_debuff(buff_id)
+	if modifiers.is_empty() and status_kind.is_empty() and not debuff.has("on_kill"): return {"reason":"대상 버프 %d 받는 곳 없음" % buff_id}
+	if not status_kind.is_empty():
+		base.merge({"status":status_kind,"tick_damage":tick})
+		var resisted: String = str(RESISTANCE_KINDS.get(int(values.get("SpecialResistanceTypeID",0)), ""))
+		if resisted != status_kind and resisted in HOST_RESISTANCES: base["resist_kind"] = resisted
+		var ignores: Dictionary = values.get("_ignore_resistance", {})
+		if ignores.has(int(values.get("SpecialResistanceTypeID",0))): base["resist_ignore"] = float(ignores[int(values.SpecialResistanceTypeID)]) * 0.0001
+		if control.has("AttackRandomCompany"): base["attack_company"] = maxf(0.25, float(values.get("SpellDebuffInterval",1)))
 	var chance := 1.0
 	if values.has("SpellHitProbabilityBase"):
-		chance = clampf(float(values.SpellHitProbabilityBase) / 1000000.0, float(values.get("SpellHitProbabilityMin",0)) / 1000000.0, float(values.get("SpellHitProbabilityMax",1000000)) / 1000000.0)
-	base.merge({"effect":"debuff","buff_id":buff_id,"duration":[float(low),float(high)],"modifiers":modifiers,"hit_chance":chance})
+		var bounds: Array = [float(values.get("SpellHitProbabilityMin",0)) / 1000000.0, float(values.get("SpellHitProbabilityMax",1000000)) / 1000000.0]
+		chance = clampf(float(values.SpellHitProbabilityBase) / 1000000.0, bounds[0], bounds[1])
+		if not status_kind.is_empty(): base["status_chance_bounds"] = bounds
+	base.merge({"effect":"debuff","buff_id":buff_id,"duration":[float(low),float(high)],"modifiers":modifiers,"hit_chance":chance,"source_debuff":debuff})
 	return base
+
+const CONTROL_ROWS := ["CannotMove","CannotAttack","CannotCastSpell","CannotCastSkill","Stunned","AttackRandomCompany","PoisonDamageDiceNumber","PoisonDamageDiceSpotCount","PoisonDamageBuffInterval"]
+
+## SpellBonus rows of a debuff spell whose application is not 0/0 or that the
+## policy list does not name. True when `name` was one of them.
+static func _read_status_row(name: String, bonus: Dictionary, values: Dictionary) -> bool:
+	var at: int = int(bonus.get("BonusApplicationTypeID",0))
+	if name == "IgnoreSpecialResistance" and at == 2:
+		if not values.has("_ignore_resistance"): values["_ignore_resistance"] = {}
+		values._ignore_resistance[int(bonus.get("BonusApplicationTargetID",0))] = int(bonus.Value)
+		return true
+	if at != 0 or int(bonus.get("BonusApplicationTargetID",0)) != 0 or name not in STATUS_SPELL_ROWS: return false
+	values[name] = int(bonus.Value)
+	return true
+
+static func _aims_at_enemy(row: Dictionary) -> bool:
+	return int(row.get("TargettingTypeID",0)) == 2 and int(row.get("TargetKindID",0)) not in FRIENDLY_TARGET_KINDS and int(row.get("TargetKindID",0)) != 2
+
+## Identity and removal rules of a target BuffClass for status_service:
+## BuffGroup and priority, IsEraseOn* (수면 wakes on any hit, 이레이즈 매직 on
+## one magic hit) and the RemoveBuffAfterActionByOnDie spell.
+func _source_debuff(buff_id: int) -> Dictionary:
+	var row: Dictionary = SOURCE_ROWS.row("BuffClass", buff_id)
+	var group: int = int(row.get("BuffGroupID",0))
+	var result: Dictionary = {"buff_id":buff_id, "group":group, "priority":int(row.get("BuffGroupPriority",0)),
+		"overlap":SOURCE_ROWS.row("BuffGroup", group).get("IsAllowOverlap") == true}
+	if float(row.get("IsEraseOnAttacked",0)) != 0.0: result["wake"] = true
+	elif row.get("IsEraseOnSpellAttacked") == true: result["one_magic"] = true
+	var spell_id: int = 0
+	var on_die: bool = false
+	for entry: Dictionary in SOURCE_BUFFS.describe(buff_id).get("bonuses", []):
+		if int(entry.get("link",{}).get("MinSpellLevel",0)) != 0 or not _source_integer(entry.bonus.get("Value")): continue
+		match str(entry.get("type",{}).get("Name","")):
+			"RemoveBuffAfterSpellClassID": spell_id = int(entry.bonus.Value)
+			"RemoveBuffAfterActionByOnDie": on_die = int(entry.bonus.Value) == 1
+	if not on_die or spell_id <= 0: return result
+	# SpellCastGroupClear of that spell; SpellSuccessCooltime (ms), else its own
+	# CastDelay, is how soon it may run again.
+	var groups: Array[int] = []
+	var throttle: float = float(SOURCE_ROWS.row("SpellClass", spell_id).get("CastDelay",0)) / 1000.0
+	for entry: Dictionary in SOURCE_SPELLS.describe(spell_id).get("bonuses", []):
+		if int(entry.link.get("MinSpellLevel",0)) != 0 or not _source_integer(entry.bonus.get("Value")): continue
+		var name: String = str(entry.type.get("Name",""))
+		if name == "SpellCastGroupClear": groups.append(int(entry.bonus.Value))
+		elif name == "SpellSuccessCooltime" and int(entry.bonus.get("BonusApplicationTypeID",0)) == 0: throttle = float(entry.bonus.Value) / 1000.0
+	if not groups.is_empty(): result["on_kill"] = {"spell_id":spell_id, "groups":groups, "throttle":throttle}
+	return result
+
+## The debuff child of the spell's own rows, its follow-up spells aside: for a
+## record that runs on the host's status or reference path instead of the
+## child-spell one. Two BuffClass rows are one debuff when both have a
+## receiver. {"reason":...} when the spell has none.
+var _status_children: Dictionary = {}
+var _status_children_generation: int = -1
+func original_status_child(spell_id: int) -> Dictionary:
+	var generation: int = SOURCE_ROWS.cache_generation()
+	if generation != _status_children_generation: _status_children.clear(); _status_children_generation = generation
+	if not _status_children.has(spell_id): _status_children[spell_id] = _read_status_child(spell_id)
+	return _status_children[spell_id]
+
+func _read_status_child(spell_id: int) -> Dictionary:
+	var values: Dictionary = {}
+	var buffs: Array[int] = []
+	var extended: Array[int] = []
+	var seconds: float = 0.0
+	var targeting: int = 0
+	var read: Array = approx_rules().get("invokes",{}).get("child_spell",{}).get("read",[])
+	for entry: Dictionary in SOURCE_SPELLS.describe(spell_id).get("bonuses",[]):
+		if int(entry.link.get("MinSpellLevel",0)) != 0 or not _source_integer(entry.bonus.get("Value")): continue
+		var name: String = str(entry.type.get("Name",""))
+		if _read_status_row(name, entry.bonus, values): continue
+		if name == "IncreaseDebuffDuration" and int(entry.bonus.get("BonusApplicationTypeID",0)) == 9:
+			extended.append(int(entry.bonus.get("BonusApplicationTargetID",0)))
+			seconds = float(entry.bonus.Value)
+			continue
+		if int(entry.bonus.get("BonusApplicationTypeID",0)) != 0 or int(entry.bonus.get("BonusApplicationTargetID",0)) != 0: continue
+		if name == "BuffClassID": buffs.append(int(entry.bonus.Value))
+		elif name == "TargetingDuration": targeting = int(entry.bonus.Value)
+		elif name in read: values[name] = int(entry.bonus.Value)
+	# SpellTargeting (트루 타겟 2341) names its debuff's length TargetingDuration.
+	if targeting > 0 and not values.has("SpellDebuffMinDuration"): values.merge({"SpellDebuffMinDuration":targeting, "SpellDebuffMaxDuration":targeting})
+	if not extended.is_empty(): return {"effect":"extend","buff_ids":extended,"seconds":seconds}
+	var result: Dictionary = {"reason":"%d 대상 약화 없음" % spell_id}
+	if int(values.get("SpellBuffDuration",0)) > 0: return result
+	for buff_id: int in buffs:
+		var ignored: Array[String] = []
+		var child: Dictionary = _with_expire_spell(_approx_buff_child(spell_id, buff_id, values, {"spell_id":spell_id}, ignored), buff_id)
+		if child.has("reason"): continue
+		if result.has("reason"): result = child; continue
+		# The control row names the debuff; the other one adds its values.
+		var main: Dictionary = result if result.has("status") or not child.has("status") else child
+		main.modifiers.merge((child if main == result else result).modifiers)
+		result = main
+	return result
+
+## The original rows of the record's own spell in place of the self-made
+## status numbers of balance.json / reference_profiles523: kind, chance
+## (SpellHitProbabilityBase within Min and Max; how Multiplier and ByLevel
+## enter it is in no table, so they stay out), duration, resistance ignore and
+## every debuff row with a receiver. Card and relic steps and public tier
+## patches still come after this. A row without a debuff changes nothing.
+func _apply_original_status_rows(record: Dictionary, spell_id: int) -> void:
+	var mode: String = str(record.get("mode", ""))
+	if mode not in ["attack", "status"] or record.has("approx_child") or record.has("estimated523"): return
+	var debuff_only: bool = bool(record.get("reference_debuff_only", false))
+	if not debuff_only and not record.has("status"): return
+	var child: Dictionary = original_status_child(spell_id)
+	if child.has("reason"): return
+	if str(child.effect) == "extend":
+		if not debuff_only: return
+		record["reference_extend_debuff"] = float(child.seconds)
+		record["reference_extend_buffs"] = child.buff_ids
+		record.erase("reference_debuff")
+	else:
+		var values: Dictionary = child.modifiers.duplicate()
+		record["source_debuff"] = child.source_debuff
+		record["duration"] = float(child.duration[1])
+		record["duration_bounds"] = child.duration.duplicate()
+		if child.has("status") or not debuff_only:
+			# A plain MoveSpeedDecrease debuff keeps the host's slow status.
+			if not child.has("status") and str(record.status) != "slow": return
+			if child.has("status"): record["status"] = str(child.status)
+			else: record["slow"] = 1.0 - float(values.get("source_move_decrease_pct", 0)) / 100.0
+			if str(record.status) == "slow": values.erase("source_move_decrease_pct")
+			else: record.erase("slow")
+			if debuff_only: record["mode"] = "status"
+			for key: String in ["reference_debuff_only", "reference_debuff", "reference_dot", "reference_dot_seconds"]: record.erase(key)
+			# "회복 시 대미지로 변환" is the text's rule; the rows give its rate.
+			if float((record.get("debuff") if record.get("debuff") is Dictionary else {}).get("healing_taken", 0)) == -1.0: values["healing_taken"] = -1.0
+			record["debuff"] = values
+			record["status_chance"] = float(child.hit_chance)
+			for key: String in ["status_chance_bounds", "resist_kind", "resist_ignore", "tick_damage", "tick_interval", "on_expire", "attack_company"]:
+				if child.has(key): record[key] = child[key]
+			if child.has("on_expire"): record.erase("reference_status_execute")
+		else:
+			record["reference_debuff"] = values
+			record["source_debuff_values"] = values
+			record["reference_hit_chance"] = float(child.hit_chance)
+	if record.get("source523") is Dictionary and record.source523.get("applied") is Array: record.source523.applied.append("status_rows")
+
+## AmmoAttackBuffOnDie of the record's spell (or of the spell its #SpellCastAll
+## row runs): the debuff each hit leaves, and the reuse reset when the target
+## dies with it (KILL_DEBUFF_SPELLS). Replaces the self-made reset flag.
+var _kill_debuffs: Dictionary = {}
+func _apply_kill_debuff_row(record: Dictionary, spell_id: int) -> void:
+	if str(record.get("mode","")) not in ["attack", "status"]: return
+	if not _kill_debuffs.has(spell_id): _kill_debuffs[spell_id] = _read_kill_debuff(spell_id, 1)
+	var child: Dictionary = _kill_debuffs[spell_id]
+	if child.is_empty(): return
+	child = child.duplicate()
+	var cursor: Dictionary = record.get("approx_child", {})
+	while not cursor.is_empty():
+		if int(cursor.get("buff_id",0)) == int(child.buff_id): child["chained"] = true
+		cursor = cursor.get("next", {})
+	record["source_kill_debuff"] = child
+	record.erase("reference_reset_on_kill")
+	if not child.modifiers.is_empty() and not bool(record.get("reference_debuff_only", false)): record.erase("reference_debuff")
+
+func _read_kill_debuff(spell_id: int, depth: int) -> Dictionary:
+	var children: Array[int] = []
+	for entry: Dictionary in SOURCE_SPELLS.describe(spell_id).get("bonuses", []):
+		if int(entry.link.get("MinSpellLevel",0)) != 0 or not _source_integer(entry.bonus.get("Value")): continue
+		var name: String = str(entry.type.get("Name",""))
+		if name == "AmmoAttackBuffOnDie" and KILL_DEBUFF_SPELLS.has(int(entry.bonus.Value)):
+			var child: Dictionary = original_status_child(int(KILL_DEBUFF_SPELLS[int(entry.bonus.Value)]))
+			if not child.has("reason") and int(child.get("buff_id",0)) == int(entry.bonus.Value) and child.source_debuff.has("on_kill"): return child
+		elif name == "SpellClassID": children.append(int(entry.bonus.Value))
+	for id: int in children if depth > 0 else ([] as Array[int]):
+		var found: Dictionary = _read_kill_debuff(id, depth - 1)
+		if not found.is_empty(): return found
+	return {}
 
 ## Approximated passive contract. Returns {"reason":...} when still held.
 ## owner_id: the bound skill this (child) spell belongs to; the basic-passive
@@ -646,6 +873,8 @@ func source_approx_passive(id: String, job: String, given_profile: Dictionary = 
 	var transforms: Array = []
 	var ignored: Dictionary = {}
 	var group: Dictionary = {}
+	# A row marked opens=false joins an adopted passive and opens none by itself.
+	var opens: bool = false
 	for buff: Dictionary in profile.buffs:
 		if int(buff.row.ID) not in buff_ids: continue
 		for key: String in buff.row:
@@ -697,6 +926,7 @@ func source_approx_passive(id: String, job: String, given_profile: Dictionary = 
 			# JSON numbers are floats; 7 in [7.0] is false in Godot 4.
 			for weapon: Variant in receiver.get("weapon_types",[]): row_weapons.append(int(weapon))
 			rows.append({"type":name,"stat":stat,"value":value * float(receiver.get("scale",1)),"level":level,"weapons":row_weapons})
+			opens = opens or bool(receiver.get("opens", true))
 	for sub: Dictionary in children:
 		for entry: Dictionary in sub.rows:
 			var merged: Dictionary = entry.duplicate(true)
@@ -710,7 +940,8 @@ func source_approx_passive(id: String, job: String, given_profile: Dictionary = 
 		for required: String in sub.requires:
 			if required not in requires: requires.append(required)
 		for key: String in sub.ignored: ignored[key] = int(ignored.get(key,0)) + int(sub.ignored[key])
-	if rows.is_empty() and invokes.is_empty() and transforms.is_empty(): return {"reason":"받는 곳이 있는 수치 없음(" + ", ".join(PackedStringArray(ignored.keys())) + ")"}
+	if not children.is_empty(): opens = true
+	if not opens and invokes.is_empty() and transforms.is_empty(): return {"reason":"받는 곳이 있는 수치 없음(" + ", ".join(PackedStringArray(ignored.keys())) + ")"}
 	if child_depth > 0:
 		return {"spell_id":int(row.ID),"rows":rows,"invokes":invokes,"transforms":transforms,"weapons":weapons,"requires":requires,"group":group,"minimum_level":0,"ignored":ignored}
 	var minimum := -1
@@ -937,12 +1168,13 @@ func _open_approx_active(record: Dictionary, spec: Dictionary) -> void:
 		match str(cursor.get("effect","")):
 			"damage": parts.append(("HP %d+%dd%d 회복" if bool(spec.get("friendly",false)) and cursor == child else "피해 %d+%dd%d") % [int(cursor.base),int(cursor.number),int(cursor.sides)])
 			"debuff":
-				var status_name: String = str({"stun":"기절","hold":"속박","silence":"침묵","poison":"중독"}.get(str(cursor.get("status","")), ""))
+				var status_name: String = str({"stun":"기절","hold":"속박","fear":"공포","silence":"침묵","poison":"중독"}.get(str(cursor.get("status","")), ""))
 				if not status_name.is_empty(): parts.append("대상 %s (%.0f~%.0f초)" % [status_name,float(cursor.duration[0]),float(cursor.duration[1])])
 				else: parts.append("대상 약화 %s (%.0f~%.0f초)" % [str(cursor.modifiers.keys()),float(cursor.duration[0]),float(cursor.duration[1])])
 			"self_buff": parts.append("자기 강화 %s (%.0f초)" % [str(cursor.stats.keys()),float(cursor.duration)])
 			"heal_pct": parts.append("HP %.0f%% 회복" % float(cursor.percent))
 			"cleanse": parts.append("상태 이상 해제")
+			"dispel": parts.append("대상 강화 효과 해제")
 			"dash": parts.append("대상에게 이동")
 		cursor = cursor.get("next",{})
 	var summary := "액티브 · 원본 523 수치 + TWILIGHT 근사 · " + " → ".join(parts)
@@ -970,9 +1202,12 @@ func _open_approx_active(record: Dictionary, spec: Dictionary) -> void:
 		runtime.merge({"mode":"buff","stats":{},"duration":0.1,"shape":"self","approx_self_child":child.duplicate(true)})
 	else:
 		var shape := "single"
+		# The hit kind of the bundle, whatever child comes first (프라임 소드: its mark).
+		var hit: Dictionary = child
+		while str(hit.get("effect","")) != "damage" and hit.has("next"): hit = hit.next
 		if float(spec.get("radius",0.0)) > 0.0: shape = "self_circle" if int(SOURCE_ROWS.row("SpellClass", int(spec.spell_id)).get("TargettingTypeID",2)) == 1 else "target_circle"
 		runtime.merge({"mode":"attack","shape":shape,"targets":1 if shape == "single" else int(spec.get("targets",8)),"radius":float(spec.get("radius",0.0)),
-			"attack_type":str(child.get("attack_type","magic")),"power":int(child.get("base",0)),"approx_child":child.duplicate(true)})
+			"attack_type":str(hit.get("attack_type","magic")),"power":int(hit.get("base",0)),"approx_child":child.duplicate(true)})
 	if not spec.weapons.is_empty():
 		var names: Array = []
 		for weapon: int in spec.weapons:
@@ -1708,6 +1943,7 @@ func _apply_original_weapon_attack(record: Dictionary, mode: String, spell_id: i
 			# used "none" while only their control effect was connected.
 			record["attack_type"] = {1:"melee", 2:"ranged"}.get(int(flags.attack_type), "magic")
 		if int(flags.hits) > 1: record["hits"] = int(flags.hits)
+	if int(flags.attack_type) == 42: record["source_dark_attack"] = true
 	if dice is Dictionary and bool(flags.weapon):
 		record["source523_weapon_based"] = true
 	elif not dice is Dictionary and mode == "attack" and int(flags.attack_type) in [1, 2] and original_damage_values(spell_id).is_empty():
@@ -1884,6 +2120,8 @@ func apply_to(record: Dictionary, job: String, upgraded: bool) -> Dictionary:
 		if id.begins_with(prefix) and estimate.is_empty():
 			_apply_reference_cast_delay(record, timing)
 			_apply_reference_row_values(record, row)
+			_apply_original_status_rows(record, int(row.ID))
+			if str(record.get("activation","")) == "active" and not bool(record.get("runtime_blocked", false)): _apply_kill_debuff_row(record, int(row.ID))
 			# Coordinator decision 2026-12-10: the bound original spell's
 			# SpellBonus calculation flags are properties of that spell, so a
 			# reference-only skill carries them too; its damage stays the
@@ -2005,6 +2243,8 @@ func apply_to(record: Dictionary, job: String, upgraded: bool) -> Dictionary:
 	_apply_original_damage_dice(record, mode, int(row.ID))
 	_apply_original_weapon_attack(record, mode, int(row.ID))
 	_apply_original_ignore_flags(record, mode, int(row.ID))
+	_apply_original_status_rows(record, int(row.ID))
+	_apply_kill_debuff_row(record, int(row.ID))
 	for entry: Dictionary in profile.bonuses:
 		if str(entry.type.Name) == "NextSpellClassID":
 			# 2026-12-06 "스킬은 100%구현해" (언케니 닷지 showed "추가 연계 효과:
@@ -2226,7 +2466,7 @@ static func target_allowed(skill: Dictionary, target) -> bool:
 ## still name a hostile monster in this single-player game, as do the NPC
 ## kinds. Siege-only kinds stay out.
 static func monster_target_kind(kind: String) -> bool:
-	if kind in ["Npc", "NPCNotCompanyNotMe", "ProvokableNpc", "AllButCompany", "PCOrNPC", "HitPriority", "TargetOnly", "EnemyNnotSiegeNpc"]: return true
+	if kind in ["Npc", "NPCNotCompanyNotMe", "ProvokableNpc", "AllButCompany", "PCOrNPC", "HitPriority", "TargetOnly", "EnemyNnotSiegeNpc", "AllButMeAndOnlyFieldPC"]: return true
 	return kind.contains("Enemy") and not kind.contains("Siege")
 
 static func target_text(source: Dictionary) -> String:

@@ -3,12 +3,18 @@ class_name TwilightSkillStatusService
 
 var rules: Dictionary = {}
 var debuffs: Dictionary = {}
+## Seconds the last applied status or debuff was given.
+var last_duration: float = 0.0
+## Called with (target, source) for each on_kill source of a target that died.
+var on_target_died: Callable = Callable()
 
 func _init() -> void:
 	rules = preload("res://scripts/skills/skill_catalog.gd").read_json("status_rules.json")
 
 func clear() -> void:
+	var held: Array = debuffs.values()
 	debuffs.clear()
+	for entry: Dictionary in held: _sync_target(entry, {})
 
 static func same_life(entry: Dictionary, target: Node) -> bool:
 	return is_instance_valid(target) and int(entry.get("life_id", -1)) == int(target.get("life_id"))
@@ -19,6 +25,9 @@ func tick(delta: float) -> void:
 		var target: Node = entry.target.get_ref()
 		if not same_life(entry, target) or target.dead:
 			debuffs.erase(key)
+			if same_life(entry, target) and on_target_died.is_valid():
+				for effect: Dictionary in entry.sources.values():
+					if effect.has("on_kill"): on_target_died.call(target, effect)
 			continue
 		for effect: Dictionary in entry.sources.values():
 			effect.remaining -= delta
@@ -38,11 +47,102 @@ func refresh_entry(key: int) -> void:
 		# CUSTOM_BALANCE: keep the latest live value for an overlapping field,
 		# without adding sources together or erasing unrelated modifier fields.
 		values.merge(effect.values, true)
+	_add_source_values(sources, values)
+	_sync_target(entry, values)
 	if sources.is_empty():
 		debuffs.erase(key)
 	else:
 		entry.remaining = remaining
 		entry.values = values
+
+## Rows of different original debuffs that are on the target together add up
+## (their BuffGroup already decided which may coexist). A slow and a healing
+## decrease keep the strongest one, as the monster's other sources do.
+const STRONGEST_VALUES: Array[String] = ["source_move_decrease_pct", "source_hp_heal_decrease_raw", "source_potion_heal_decrease_raw", "source_cannot_see"]
+static func _add_source_values(sources: Dictionary, values: Dictionary) -> void:
+	var added: Dictionary = {}
+	for effect: Dictionary in sources.values():
+		if not effect.has("buff_id"): continue
+		for key: String in effect.values:
+			var value: float = float(effect.values[key])
+			if added.has(key): value = maxf(value, float(added[key])) if key in STRONGEST_VALUES else value + float(added[key])
+			added[key] = value
+	values.merge(added, true)
+
+## The movement and sight rows act on the actor itself, only when they change.
+static func _sync_target(entry: Dictionary, values: Dictionary) -> void:
+	if not entry.get("target") is WeakRef: return
+	var target: Node = entry.target.get_ref()
+	if not same_life(entry, target) or not target.has_method("set_source_debuff_state"): return
+	target.set_source_debuff_state(float(values.get("source_move_decrease_pct", 0)), float(values.get("source_cannot_see", 0)) > 0)
+
+## Whether an original debuff may be put on the target: another BuffClass of
+## its non-overlapping BuffGroup with a higher priority keeps it out.
+func source_debuff_allowed(target: Node, debuff: Dictionary) -> bool:
+	var entry: Dictionary = debuffs.get(target.get_instance_id(), {})
+	if bool(debuff.get("overlap", false)) or not same_life(entry, target): return true
+	for held: Dictionary in entry.sources.values():
+		if int(held.get("group", held.get("native_group", -1))) == int(debuff.group) and int(held.get("priority", held.get("native_priority", 0))) > int(debuff.priority): return false
+	return true
+
+## One original BuffClass on the target (`debuff`: buff_id, group, priority,
+## overlap and the removal rows). The same BuffClass is refreshed and another
+## one of its non-overlapping group is replaced; every other debuff stays.
+func set_source_debuff(target: Node, source: String, duration: float, values: Dictionary, debuff: Dictionary) -> bool:
+	if not is_instance_valid(target) or target.dead or duration <= 0 or not source_debuff_allowed(target, debuff): return false
+	var id: int = target.get_instance_id()
+	var entry: Dictionary = debuffs.get(id, {})
+	if not same_life(entry, target): entry = {"target":weakref(target),"life_id":target.life_id,"sources":{}}
+	var remaining: float = duration
+	for key: String in entry.sources.keys():
+		var held: Dictionary = entry.sources[key]
+		var same: bool = key == source or int(held.get("buff_id", -1)) == int(debuff.buff_id)
+		if same: remaining = maxf(remaining, float(held.remaining))
+		elif bool(debuff.get("overlap", false)) or int(held.get("group", held.get("native_group", -1))) != int(debuff.group): continue
+		entry.sources.erase(key)
+	var added: Dictionary = debuff.duplicate()
+	added.merge({"remaining":remaining, "values":values.duplicate(true)}, true)
+	entry.sources[source] = added
+	debuffs[id] = entry
+	refresh_entry(id)
+	last_duration = duration
+	return true
+
+func has_source_debuff(target: Node, buff_id: int) -> bool:
+	var entry: Dictionary = debuffs.get(target.get_instance_id(), {})
+	return same_life(entry, target) and entry.sources.values().any(func(held: Dictionary) -> bool: return int(held.get("buff_id", -1)) == buff_id)
+
+## Original IncreaseDebuffDuration: each listed BuffClass still on the target
+## lasts `seconds` longer, with the control it carries.
+const CONTROL_TIMERS: Dictionary = {"stun":"stun_remaining", "sleep":"sleep_remaining", "hold":"hold_remaining", "fear":"fear_remaining", "silence":"silence_remaining", "poison":"poison_remaining", "bleed":"bleed_remaining", "slow":"slow_remaining"}
+func extend_source_debuffs(target: Node, seconds: float, buff_ids: Array) -> int:
+	var id: int = target.get_instance_id()
+	var entry: Dictionary = debuffs.get(id, {})
+	if not same_life(entry, target): return 0
+	var extended: Dictionary = {}
+	var count: int = 0
+	for held: Dictionary in entry.sources.values():
+		if not buff_ids.has(int(held.get("buff_id", -1))) or float(held.remaining) <= 0: continue
+		held.remaining = float(held.remaining) + seconds
+		count += 1
+		var timer: String = str(CONTROL_TIMERS.get(str(held.get("control", "")), ""))
+		if timer.is_empty() or extended.has(timer) or float(target.get(timer)) <= 0: continue
+		extended[timer] = true
+		target.set(timer, float(target.get(timer)) + seconds)
+	if count > 0: refresh_entry(id)
+	return count
+
+## IsEraseOnAttacked: a landed hit ends the debuff (수면).
+func wake(target: Node) -> void:
+	var id: int = target.get_instance_id()
+	var entry: Dictionary = debuffs.get(id, {})
+	if not same_life(entry, target): return
+	var removed: bool = false
+	for key: String in entry.sources.keys():
+		if not bool(entry.sources[key].get("wake", false)): continue
+		entry.sources.erase(key)
+		removed = true
+	if removed: refresh_entry(id)
 
 func set_modifiers(target: Node, source: String, duration: float, values: Dictionary) -> void:
 	if not is_instance_valid(target) or target.dead: return
@@ -109,6 +209,7 @@ func set_native_equipment_modifiers(target: Node,profile: Dictionary,duration: f
 	entry=debuffs.get(target.get_instance_id(),{})
 	if not same_life(entry,target) or not entry.sources.has(key):return false
 	entry.sources[key]["native_priority"]=int(raw.BuffGroupPriority)
+	entry.sources[key]["native_group"]=int(raw.BuffGroupID)
 	entry.sources[key]["native_buff_id"]=int(raw.ID)
 	entry.sources[key]["native_spell_id"]=int(profile.source_spell.ID)
 	entry.sources[key]["equipment_source"]=context.duplicate(true)
@@ -128,7 +229,10 @@ func modifier(target: Node, key: String) -> float:
 	if not is_instance_valid(target): return 0.0
 	var id := target.get_instance_id()
 	var entry: Dictionary = debuffs.get(id, {})
-	if not same_life(entry, target) or target.dead or float(entry.get("remaining", 0)) <= 0:
+	if entry.is_empty(): return 0.0
+	# A dead target keeps its entry until tick: its death may start an on_kill row.
+	if same_life(entry, target) and target.dead: return 0.0
+	if not same_life(entry, target) or float(entry.get("remaining", 0)) <= 0:
 		debuffs.erase(id)
 		return 0.0
 	return float(entry.get("values", {}).get(key, 0))
@@ -152,21 +256,29 @@ func effective_resistance(target: TwilightMonster, kind: String) -> float:
 		resistance = float(target.get(kind + "_resistance"))
 	# Preserve existing host mappings. The source stun debuff uses axis 6;
 	# a host control name does not establish a new source resistance mapping.
-	if kind=="stun":resistance+=modifier(target,"source_stun_resistance")
+	resistance+=modifier(target,"source_"+kind+"_resistance")
 	resistance += modifier(target,"status_resistance_"+str(6 if kind=="stun" else 8 if kind=="fear" else -1))
 	# Each existing chance formula keeps its own clamping policy.
 	return resistance
+
+## The resistance the skill's roll meets: the original SpecialResistanceTypeID
+## when the target has that kind, less the spell's own IgnoreSpecialResistance
+## (Value 10000 = 1, the scale of SpecialResistance), never below 0.
+func roll_resistance(skill: Dictionary, target: TwilightMonster, kind: String) -> float:
+	var resistance: float = effective_resistance(target, str(skill.get("resist_kind", kind)))
+	var ignored: float = float(skill.get("resist_ignore", 0))
+	return maxf(0.0, resistance - ignored) if ignored > 0.0 and resistance > 0.0 else resistance
 
 func can_affect(skill: Dictionary, target: TwilightMonster) -> bool:
 	if not is_instance_valid(target) or target.dead: return false
 	var kind := str(skill.get("status", ""))
 	if kind not in ["stun", "hold", "fear", "silence", "slow", "poison", "bleed", "dark", "ice"] or target.status_immunities.has(kind): return false
-	if kind != "slow" and effective_resistance(target,kind) >= 100: return false
+	if kind != "slow" and roll_resistance(skill,target,kind) >= 100: return false
 	return float(skill.get("status_chance", .6)) > 0
 
 func chance(skill: Dictionary, target: TwilightMonster, world: Node) -> float:
 	var kind: String=str(skill.get("status",""))
-	var resistance: float=effective_resistance(target,kind)
+	var resistance: float=roll_resistance(skill,target,kind)
 	var accuracy_bonus: float=0.0
 	var halphas: Variant=world.get("halphas_star")
 	if halphas!=null:accuracy_bonus=float(halphas.status_hit_bonus(kind))/100.0
@@ -184,9 +296,15 @@ func chance(skill: Dictionary, target: TwilightMonster, world: Node) -> float:
 	var growth: Variant=world.get("growth")
 	var guardian: Variant=growth.get("guardian_combat") if growth!=null else null
 	if guardian!=null:result+=float(guardian.status_hit(kind))/100.0
+	# Original HitSpecialResistance (Stun) of the learned skills. The STR, item
+	# and guardian parts of world._stun_accuracy_stat are not part of this roll.
+	if kind=="stun" and str(skill.get("resist_kind","stun"))=="stun":result+=world.original_skills.stat("stunAccuracy")/100.0
 	if kind=="bleed":result+=world.card_collections.spell_hit_bonus(skill)/100.0
 	else:result+=world.card_collections.active_card_spell_hit_bonus(skill)/100.0
 	if result!=unbonused:result=clampf(result,0,maxf(1.0,unbonused))
+	# Original SpellHitProbabilityMin / Max bound the final chance (TWILIGHT:
+	# after resistance and hit bonuses, before the boss factor).
+	if skill.has("status_chance_bounds"):result=clampf(result,float(skill.status_chance_bounds[0]),maxf(float(skill.status_chance_bounds[1]),float(skill.get("status_chance",0))))
 	if target.is_boss:result*=float(rules.get("boss_chance_factor",.35))
 	return result
 
@@ -194,6 +312,8 @@ func apply(skill: Dictionary, target: TwilightMonster, world: Node) -> bool:
 	if not can_affect(skill, target): return false
 	var kind := str(skill.get("status", ""))
 	if kind in ["dark","ice"] and not world.halphas_star.combat.enabled():return false
+	var source_debuff: Dictionary = skill.get("source_debuff", {})
+	if not source_debuff.is_empty() and not source_debuff_allowed(target, source_debuff): return false
 	if world.rng.randf() >= chance(skill,target,world): return false
 	var duration := float(skill.get("duration", 3))
 	var bounds: Array = skill.get("duration_bounds", [])
@@ -202,7 +322,9 @@ func apply(skill: Dictionary, target: TwilightMonster, world: Node) -> bool:
 	match kind:
 		"dark", "ice":
 			if not world.halphas_star.combat.apply_status(target,kind,duration):return false
-		"stun": target.apply_stun(duration)
+		"stun":
+			if bool(source_debuff.get("wake", false)): target.apply_sleep(duration)
+			else: target.apply_stun(duration)
 		"hold": target.apply_hold(duration)
 		"fear": target.apply_fear(duration, world.player.global_position)
 		"silence": target.apply_silence(duration)
@@ -210,7 +332,13 @@ func apply(skill: Dictionary, target: TwilightMonster, world: Node) -> bool:
 		"poison": target.apply_poison(duration, int(skill.get("tick_damage", 8)), float(skill.get("tick_interval", 1)))
 		"bleed": target.apply_bleed(duration, int(skill.get("tick_damage", 8)), float(skill.get("tick_interval", 1)))
 		_: return false
-	set_modifiers(target, "status:" + str(skill.get("id", kind)), duration, skill.get("debuff", {}))
+	last_duration = duration
+	var source: String = "status:" + str(skill.get("id", kind))
+	if source_debuff.is_empty(): set_modifiers(target, source, duration, skill.get("debuff", {}))
+	else:
+		source_debuff = source_debuff.duplicate()
+		source_debuff["control"] = "sleep" if bool(source_debuff.get("wake", false)) else kind
+		set_source_debuff(target, source, duration, skill.get("debuff", {}), source_debuff)
 	return true
 
 ## Read the same player timers that cleanse can clear. Separate NPC spell

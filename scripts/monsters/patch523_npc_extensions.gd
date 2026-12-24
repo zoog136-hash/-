@@ -96,8 +96,10 @@ func release(actor: Node, spell: Dictionary, already_paid: bool = false) -> bool
 		var generation: int = int(service.world.combat_generation)
 		if target == service.world.player: service.world.apply_patch523_healing(amount,false)
 		else:
-			amount = target.source_option_healing(amount)
+			# A healing reversal reads the whole heal; the 0 floor of the healing
+			# decrease comes after it.
 			if service.world.original_skills != null: amount = service.world.original_skills.reference_npc_healing(target, amount)
+			amount = target.source_option_healing(amount)
 			target.hp = mini(target.max_hp,target.hp+amount); target.hp_bar.value = target.hp
 		if generation != int(service.world.combat_generation): return true
 		last_event = {"kind":"heal","spell":id,"source_dice":dice,"host_target_mode":heal_target,"amount":amount}
@@ -186,6 +188,22 @@ func dispel_reference_target(actor: TwilightMonster) -> void:
 			and not bool(entry.source.get("IsGood", false)))
 	if kept.is_empty(): actor_buffs.erase(id)
 	else: actor_buffs[id] = kept
+
+## Original SpellCancelation aimed at an enemy (세인트 퍼니셔 61254 ...): its
+## self buffs of exactly these BuffGroups end, and the spell's own BuffClass
+## holds each group for `seconds` so it cannot be raised again.
+func dispel_groups(actor: TwilightMonster, groups: Array, immunity_buff: int = 0, seconds: float = 0.0) -> int:
+	if not is_instance_valid(actor) or actor.dead: return 0
+	var id: int = actor.get_instance_id()
+	var held: Array = actor_buffs.get(id, [])
+	var kept: Array = held.filter(func(entry: Dictionary) -> bool: return not groups.has(int(entry.source.get("BuffGroupID", -1))) or bool(entry.source.get("IsImmuneToCancellation", false)))
+	var removed: int = held.size() - kept.size()
+	if enabled and immunity_buff > 0 and seconds > 0.0:
+		var source: Dictionary = service.catalog.row("BuffClass", immunity_buff)
+		if not source.is_empty(): kept.append({"actor":weakref(actor),"life":actor.life_id,"generation":service.world.combat_generation,"source":source,"id":immunity_buff,"remaining":seconds})
+	if kept.is_empty(): actor_buffs.erase(id)
+	else: actor_buffs[id] = kept
+	return removed
 
 func actor_invisible(actor: Node) -> bool:
 	if service == null or not enabled or not service.host_enabled or not is_instance_valid(actor): return false
@@ -280,7 +298,10 @@ func before_damage(actor: Node, amount: int, kind: String) -> int:
 	var packet: Dictionary = incoming.get(actor.get_instance_id(),{})
 	incoming.erase(actor.get_instance_id())
 	# The hit's leftover damage-reduction ignore (skill_service.target_damage).
-	var reduction: int = preload("res://scripts/crafting/patch523_equipment_combat.gd").reduction_after_ignore(int(actor_values(actor).get("DamageReduction",0)), preload("res://scripts/crafting/patch523_equipment_combat.gd").take_ignore(actor))
+	# DamageReductionDecreasePercent on the actor lowers its own reduction only.
+	var own: float = float(actor_values(actor).get("DamageReduction",0))
+	if own > 0 and actor.has_method("source_equipment_modifier"): own *= 1.0 - clampf(actor.source_equipment_modifier("source_reduction_decrease_pct") / 100.0, 0, 1)
+	var reduction: int = preload("res://scripts/crafting/patch523_equipment_combat.gd").reduction_after_ignore(int(own), preload("res://scripts/crafting/patch523_equipment_combat.gd").take_ignore(actor))
 	var reduced: int = maxi(0,amount-reduction)
 	if not reaction_enabled or packet.is_empty() or reaction_depth > 0 or amount <= 0: return reduced
 	for binding: Dictionary in matching:

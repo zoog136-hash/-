@@ -98,7 +98,8 @@ static func install(record: Dictionary, entry: Dictionary, catalog) -> void:
 		# 스턴 #스턴) but not the documented rider the public profile reads from the
 		# official description (HP 회복 반전 healing_taken -1); the status it
 		# applies carries this debuff too (skill_service.approx_cast_child).
-		record["reference_status_debuff523"] = entry.runtime.debuff.duplicate(true)
+		# Only that rider: every other number of the debuff is in its original rows.
+		if entry.runtime.debuff.has("healing_taken"): record["reference_status_debuff523"] = {"healing_taken":entry.runtime.debuff.healing_taken}
 	record["reference_visual523"] = entry.get("visual", {})
 	if not blocked: return
 	var runtime: Dictionary = entry.get("runtime", {}).duplicate(true)

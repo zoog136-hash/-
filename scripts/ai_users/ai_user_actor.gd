@@ -236,7 +236,7 @@ func take_damage(amount: int, critical: bool = false, damage_kind: String = "", 
 	var pierce: int = int(service.world._pvp_stat("pvp_reduction_ignore")) if service != null and is_instance_valid(service.world) else 0
 	# The hit's leftover damage-reduction ignore (skill_service.target_damage)
 	# lowers this AI user's own damage reduction, never below 0.
-	var own: int = preload("res://scripts/crafting/patch523_equipment_combat.gd").reduction_after_ignore(damage_reduction, preload("res://scripts/crafting/patch523_equipment_combat.gd").take_ignore(self))
+	var own: int = preload("res://scripts/crafting/patch523_equipment_combat.gd").reduction_after_ignore(int(damage_reduction * (1.0 - clampf(source_equipment_modifier("source_reduction_decrease_pct") / 100.0, 0, 1))), preload("res://scripts/crafting/patch523_equipment_combat.gd").take_ignore(self))
 	var reduced: int = maxi(1, amount - maxi(0, pvp_reduction - pierce) - own)
 	# The original critical picture belongs to the attacker's weapon or spell
 	# (WeaponType / SpellClass CriticalEffectSpriteID); spells that only target
@@ -256,6 +256,7 @@ func receive_monster_hit(attacker: TwilightMonster) -> void:
 
 func _apply_damage(amount: int, critical: bool, final_blow: bool, attacker_id: String, _damage_kind: String) -> void:
 	damage_hit_count += 1
+	_wake_on_hit(_damage_kind)
 	hp = maxi(0, hp - amount)
 	hp_bar.value = hp
 	_show_damage_number(amount, critical, final_blow)
