@@ -84,6 +84,12 @@ func chain_off() -> void:
 		rate(CHAIN + ":0", target, base_chance + (more if mystic else 0.0), 2000)
 		check(other.hp == hp, "OFF strikes one target")
 		check(fired(CHAIN + ":2") == 0, "and not the chain")
+		var strikes: int = fired(CHAIN + ":0")
+		var losses: int = 0
+		for i: int in 400:
+			world.skill_cooldowns.clear()
+			if float(lost([target], func() -> void: world._try_trigger_passives("on_hit", target, "melee", true, false))[0]) > 0.0: losses += 1
+		check(losses == fired(CHAIN + ":0") - strikes, "one strike each: %d losses, %d fired" % [losses, fired(CHAIN + ":0") - strikes])
 		adds("proc523:" + CHAIN + ":0", target, spell_range(69961 if mystic else 69931), "OFF mystic" if mystic else "OFF")
 		check(not until(CHAIN + ":0", target, 200, "melee", false), "not on a miss")
 		var before: int = fired(CHAIN + ":0")
@@ -157,9 +163,11 @@ func chain_toggle() -> void:
 	world.mp = 77
 	var record: Dictionary = catalog.record_for(CHAIN)
 	world.inventory.erase("번개석")
+	check(not skills.auto_wants(record), "AUTO never switches it")
 	check(str(record.activation) == "active" and skills.cast(record) and bool(skills.toggles.get(CHAIN, false)), "ON: %s" % world.hud.message_label.text)
 	world.skill_cooldowns.clear()
 	world.skill_global_cooldown = 0.0
+	check(not skills.auto_wants(record), "nor back")
 	check(skills.cast(record) and not bool(skills.toggles.get(CHAIN, false)) and world.mp == 77 and world.hp == 1000, "OFF, free: %s" % world.hud.message_label.text)
 	check(is_equal_approx(float(record.proc_chance), 0.15) and int(record.proc_items.get("번개석", 0)) == 3 and int(record.power) == 49 and str(record.desc).contains("번개석 3개"), "shown values")
 
@@ -258,7 +266,9 @@ func death_sniping() -> void:
 	var shooter: TwilightMonster = spawn(Vector2(60, 0))
 	for i: int in 50: attack(shooter, "ranged")
 	check(int(skills.reference_hit_counts.get("proc523:" + SNIPE + ":snipe", 0)) == 0, "normal attacks do not count")
-	real_casts()
+	real_casts([])
+	# 트루퍼 and 피스메이커 fire more bullets a cast: still one cast each.
+	real_casts([str(catalog.record_for("래피드 샷(트루퍼)").id), str(catalog.record_for("피스메이커").id)])
 	held = "한손검"
 	learn([RAPID, SNIPE])
 	catalog.stat("hp")
@@ -270,9 +280,9 @@ func death_sniping() -> void:
 
 ## Whole casts, each with its cost, motion and two bullets in flight: the
 ## bullets are one cast.
-func real_casts() -> void:
+func real_casts(upgrades: Array) -> void:
 	held = "라이플"
-	learn([RAPID, SNIPE])
+	learn([RAPID, SNIPE] + upgrades)
 	var target: TwilightMonster = spawn(Vector2(150, 0))
 	world.selected_monster = target
 	world.max_mp = 3000
@@ -293,7 +303,7 @@ func real_casts() -> void:
 		if fired(SNIPE + ":snipe") > before:
 			before = fired(SNIPE + ":snipe")
 			at.append(shot)
-	check(at == [10, 20], "on the tenth real cast: %s" % [at])
+	check(at == [10, 20], "on the tenth real cast, %s: %s" % [upgrades, at])
 	for item: String in ["정제석", "총알"]: world.inventory.erase(item)
 	world.equipped_ammo = ""
 
