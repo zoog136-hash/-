@@ -24,7 +24,7 @@ func confirm(world, name: String) -> void:
 		if name == "MasteryRepair":
 			var explicit_repair: bool = false
 			for label: Node in dialog.find_children("*","Label",true,false):
-				if label.text.contains("자체 복구") and label.text.contains("재추첨하지"): explicit_repair = true
+				if label.text.contains("빠진 옵션만 되살립니다") and label.text.contains("바뀌지 않습니다"): explicit_repair = true
 			check(explicit_repair,"actual repair confirmation explains inferred fixed-only recovery and no reroll")
 		dialog.confirm_button.pressed.emit()
 

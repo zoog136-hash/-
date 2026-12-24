@@ -78,8 +78,8 @@ func candidates(config: Dictionary) -> Array[Dictionary]:
 	return result
 
 func _prepare(config: Dictionary, allow_custom: bool) -> Dictionary:
-	if not valid(config) or not config.enabled or config.targets.is_empty(): return _fail("범주 사용·등급·슬롯·정확한 소지 ID를 직접 선택해주세요")
-	if owner.state.get("source_only",false) and not allow_custom: return _fail("자체 범주 사용을 위해 원본 ID 전용 모드 해제를 명시적으로 선택해주세요")
+	if not valid(config) or not config.enabled or config.targets.is_empty(): return _fail("판매할 등급과 부위, 장비를 선택해주세요")
+	if owner.state.get("source_only",false) and not allow_custom: return _fail("자동 판매 설정에서 장비 직접 선택을 켜 주세요")
 	var current: Dictionary = {}
 	for candidate: Dictionary in candidates(config): current[candidate.id] = candidate
 	var next: Dictionary = owner.state.duplicate(true)
@@ -88,7 +88,7 @@ func _prepare(config: Dictionary, allow_custom: bool) -> Dictionary:
 		if rule.get("category_owner","") != MARKER: targets.append(rule)
 	for target: Dictionary in config.targets:
 		var candidate: Dictionary = current.get(target.id,{})
-		if candidate.is_empty() or not candidate.ok or candidate.name != target.name or candidate.identity != target.identity: return _fail("선택한 ID·장비 정보·조건·보호 상태가 바뀌었습니다. 목록을 새로 확인해주세요")
+		if candidate.is_empty() or not candidate.ok or candidate.name != target.name or candidate.identity != target.identity: return _fail("선택한 장비의 상태가 바뀌었습니다. 목록을 다시 확인해주세요")
 		targets.append({"name":target.name,"id":target.id,"identity":target.identity,"keep":0,"category_owner":MARKER})
 	if targets.size() > 256: return _fail("자동 판매 대상은 최대256개입니다")
 	next["sell"] = targets

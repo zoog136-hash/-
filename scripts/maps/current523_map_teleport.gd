@@ -114,14 +114,19 @@ static func arrival_refusal(problem: String) -> String:
 	if problem.contains("source_integrity_failure") or problem.begins_with("원문 필드 보류:"):
 		return "목적지 지형 자료를 불러올 수 없습니다."
 	if problem.contains("no_confirmed_clear_cell"):
-		return "목적지에 확인된 보행 위치가 없습니다."
+		return "목적지에 도착할 수 있는 자리가 없습니다."
 	if problem.contains("actor_level_requirement_not_met"):
 		return _refusal_text(LEVEL_REFUSAL_TEXT_ID, "캐릭터 레벨이 낮아 입장할 수 없습니다.")
 	# The code of a rule the Land still holds is for the log, not the player.
 	if problem.contains("native_"):
 		print("CURRENT523_ARRIVAL_REFUSED ", problem.left(400))
 		return _refusal_text(TELEPORT_REFUSAL_TEXT_ID, "텔레포트 할 수 없습니다.")
-	return "이동 보류: "+problem
+	if preload("res://scripts/boot/build_flags.gd").developer_ui(): return "이동 보류: "+problem
+	# A sentence is shown as it is; a code is for the log.
+	if problem.contains("_") or problem.is_empty():
+		print("CURRENT523_ARRIVAL_REFUSED ", problem.left(400))
+		return _refusal_text(TELEPORT_REFUSAL_TEXT_ID, "텔레포트 할 수 없습니다.")
+	return problem
 
 ## Original entry refusals: ErrorMessage ProtocolID 1803, ErrorCode 4 and 3 ->
 ## UIErrorTextData_Korean. The fallback is the same sentence for a missing row.

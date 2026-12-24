@@ -658,5 +658,5 @@ func _probability() -> Dictionary:
 ## Btn_HelpBox: the original Symbol_Popup_Help over the window.
 func _help() -> Dictionary:
 	var shown: Dictionary=_open_help(HelpBox.SYMBOL)
-	if not shown.get("handled",false):_message("문양 도움말: 원본 도움말(Symbol_Popup_Help)이 UI 팩에 없습니다")
+	if not shown.get("handled",false):_message("지금은 도움말을 볼 수 없습니다")
 	return {"ok":true,"original_help":shown.get("handled",false)}

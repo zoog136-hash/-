@@ -163,11 +163,12 @@ func bind(field_map: Object, world_id: int, world_label: String) -> Dictionary:
 		spec["CheckBox_Land/Btn_%s_Off" % name]={"visible":_filter!=key,"activate":Callable(self,"_set_filter").bind(key)}
 	if _star_texture!=null:
 		spec["Btn_CheckBox/Btn_Collection"]={"visible":true,"activate":Callable(self,"_set_favorites_filter").bind(true)}
-		spec["Btn_CheckBox/Btn_Collection/Label"]={"role":"source_text","text":"즐겨찾기"}
+		# MAP_TAB_AREA (UIStaticTextData): the original button texts.
+		spec["Btn_CheckBox/Btn_Collection/Label"]={"role":"source_text","text":"즐겨찾기 목록 보기"}
 		spec["Btn_CheckBox/Btn_All"]={"visible":false,"activate":Callable(self,"_set_favorites_filter").bind(false)}
-		spec["Btn_CheckBox/Btn_All/Label"]={"role":"source_text","text":"전체"}
+		spec["Btn_CheckBox/Btn_All/Label"]={"role":"source_text","text":"전체 목록 보기"}
 		spec["Nd_Collection"]={"visible":false}
-		spec["Nd_Collection/Label"]={"role":"source_text","text":"즐겨찾기"}
+		spec["Nd_Collection/Label"]={"role":"source_text","text":"즐겨찾기 목록"}
 	elif _favorites_connected:
 		spec["Btn_CheckBox"]={"exclude":true}
 		spec["Nd_Collection"]={"exclude":true}
@@ -469,7 +470,7 @@ func _set_filter_buttons() -> void:
 		player.set_bound_visible(_offset("Btn_CheckBox/Btn_All"),_favorites_only)
 		player.set_bound_visible(_offset("Btn_CheckBox/Btn_Collection"),not _favorites_only)
 		player.set_bound_visible(_offset("Nd_Collection"),_favorites_only)
-		player.set_bound_text(_offset("Nd_Collection/Label"),"즐겨찾기 없음" if _areas.is_empty() else "즐겨찾기")
+		player.set_bound_text(_offset("Nd_Collection/Label"),"즐겨찾기 목록 (%d)" % _areas.size())
 
 func _show_selection() -> void:
 	for row: Dictionary in _rows:

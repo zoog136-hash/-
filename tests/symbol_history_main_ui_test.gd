@@ -55,7 +55,7 @@ func run() -> void:
 	world.hud.open_growth("emblems");await frames()
 	check(view().find_child("GrowthHistory_save_emblem",true,false)!=null,"history actions in existing native symbol menu")
 	await prepare("save_emblem")
-	check(view().result.text.contains("자체 보관료 0") and not view().request.is_empty(),"native save confirmation shows configured zero cost")
+	check(view().result.text.contains("축복 포인트 0 소모") and not view().request.is_empty(),"native save confirmation shows configured zero cost")
 	var state: Dictionary=rt.state.duplicate(true)
 	if DisplayServer.get_name()!="headless":await tap(view().find_child("GrowthCancel",true,false))
 	else:view().request={};view()._refresh()
@@ -69,7 +69,7 @@ func run() -> void:
 	var current_principal: int=int(rt.progress("eva").spent)
 	var invested_balance: int=int(rt.state.points)+current_principal
 	await prepare("restore_emblem")
-	check(view().result.text.contains("자체 수수료 100") and view().result.text.contains("일일 초기화1회"),"native restore confirmation shows principal settlement, fee and quota")
+	check(view().result.text.contains("수수료 100 포함") and view().result.text.contains("오늘의 문양 초기화 1회"),"native restore confirmation shows principal settlement, fee and quota")
 	await capture("symbol523-history-restore-confirm-1280x720")
 	state=rt.state.duplicate(true)
 	if DisplayServer.get_name()!="headless":await tap(view().find_child("GrowthCancel",true,false))

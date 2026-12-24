@@ -770,7 +770,9 @@ func _spec(world: Node, ids: Array[String], recipe: Dictionary, quantity: Dictio
 	var level: int=int(result.get("level",0))
 	spec[P_PROD+"ProgressBar/Label_Item_Name"]={"role":"source_text","text":("+%d " % level if level>0 else "")+str(result.get("item","")).get_slice(" · 원본#",0)}
 	var outcomes: bool=recipe.has("outcomes")
-	spec[P_PROD+"Material/Label_Notice"]={"visible":outcomes,"exclude":not outcomes}
+	# UITextData 60588 "제작 실패 확률이 존재하는 아이템입니다.": only then.
+	var can_fail: bool=recipe.has("missing_failure_policy") or recipe.get("outcomes",[]).any(func(row: Dictionary) -> bool:return bool(row.get("empty_result",false)) or str(row.get("label",""))=="실패")
+	spec[P_PROD+"Material/Label_Notice"]={"visible":can_fail,"exclude":not can_fail}
 	spec[P_PROD+"Material/ListView_Material"]={"input":Callable(_scrolls.materials,"input")}
 	spec[P_PROD+"Btn_Probability"]={"visible":outcomes,"exclude":not outcomes,"activate":Callable(self,"_probability")}
 	spec[P_PROD+"Btn_Production/Normal/Sp_Block"]={"visible":false}
@@ -1508,7 +1510,7 @@ func _collection_pressed() -> Dictionary:
 	var controller: Variant=hud.get("original_main_ui_controller") if hud!=null else null
 	if not is_instance_valid(controller) or not controller.has_method("try_open_overlay_window"):return _fail("source_production_collection_controller_unavailable")
 	var opened: Dictionary=controller.try_open_overlay_window("item_book",[_product_class_id(world,recipe),"",false])
-	if not opened.get("ok",false):return _notice("이 아이템의 원본 컬렉션을 열 수 없습니다.")
+	if not opened.get("ok",false):return _notice("이 아이템의 컬렉션을 열 수 없습니다.")
 	controller.close_feature_windows("item_book")
 	return opened
 

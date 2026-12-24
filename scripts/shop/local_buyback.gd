@@ -30,16 +30,16 @@ static func quote(item_name: String, quantity: int, instance_id: String, invento
 	var enhancement: int = 0
 	if is_equipment:
 		if quantity != 1 or instance_id.is_empty() or not physical.has(instance_id):
-			return {"ok":false,"reason":"장비는 고유 ID를 지정해 한 개씩 판매해야 합니다"}
+			return {"ok":false,"reason":"장비는 한 개씩 선택해 판매하세요"}
 		var instance: Dictionary = physical[instance_id]
 		if str(instance.get("name","")) != item_name or _is_equipped(instance_id,equipped):
 			return {"ok":false,"reason":"장착 장비 또는 다른 아이템은 판매할 수 없습니다"}
 		enhancement = clampi(int(instance.get("level",0)),0,20)
 	elif not instance_id.is_empty():
-		return {"ok":false,"reason":"소모품에 장비 ID를 사용할 수 없습니다"}
+		return {"ok":false,"reason":"판매할 수 없는 아이템입니다"}
 	var unit_price: int = int(GRADE_BUYBACK.get(str(record.get("grade","일반")),0))
 	if unit_price <= 0:
-		return {"ok":false,"reason":"아이템 매입가가 정의되지 않았습니다"}
+		return {"ok":false,"reason":"판매할 수 없는 아이템입니다"}
 	# Never pay more for a stocked consumable than its authoritative purchase
 	# price. Keep legacy purchase prices and equipment valuations unchanged.
 	if not is_equipment:

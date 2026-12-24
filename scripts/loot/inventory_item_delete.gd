@@ -88,17 +88,17 @@ static func _unit(world: Node, uid: String) -> Dictionary:
 	var entry: Dictionary=world.item_instances[uid]
 	if entry.has(STACK.RECEIPT):
 		var owned: Dictionary=STACK.proof(world,uid)
-		if owned.is_empty():return _fail("원본 물리 묶음의 영수증을 확인할 수 없어 보존합니다.")
+		if owned.is_empty():return _fail("삭제할 수 없는 아이템입니다.")
 		return {"ok":true,"unit":{"kind":"native_stack","uid":uid,"amount":int(owned.remaining),"entry":entry.duplicate(true)}}
 	if entry.has("quest_reward_receipt"):
 		var owned: Dictionary=OWN.proof(world,uid)
-		if not owned.get("ok",false):return _fail("원본 보상 지급 영수증을 확인할 수 없어 보존합니다: "+str(owned.get("reason","")))
+		if not owned.get("ok",false):return _fail("삭제할 수 없는 아이템입니다.")
 		return {"ok":true,"unit":{"kind":"quest_reward","uid":uid,"amount":int(owned.quantity),"entry":entry.duplicate(true)}}
 	for field: String in QUANTITY_FIELDS:
 		if entry.has(field):
 			if not STACK.integer(entry[field]) or int(entry[field])<1:return _fail("선택한 아이템 개체의 수량을 확인할 수 없습니다.")
 			return {"ok":true,"unit":{"kind":"counted","field":field,"uid":uid,"amount":int(entry[field]),"entry":entry.duplicate(true)}}
-	if entry.has("source_reward_quantity"):return _fail("원본 보상 지급 영수증을 확인할 수 없어 보존합니다.")
+	if entry.has("source_reward_quantity"):return _fail("삭제할 수 없는 아이템입니다.")
 	return {"ok":true,"unit":{"kind":"single","uid":uid,"amount":1,"entry":entry.duplicate(true)}}
 
 ## The bag's own slot grouping (member reference -> shown reference).
@@ -231,7 +231,7 @@ static func commit(world: Node, expected: Dictionary, quantity: int) -> Dictiona
 ## so its grant proof stays consistent after the units leave.
 static func _quest_debit(world: Node, state: Dictionary, uid: String, quantity: int) -> String:
 	var owned: Dictionary=OWN.proof(world,uid)
-	if not owned.get("ok",false):return "원본 보상 지급 영수증을 확인할 수 없어 보존합니다."
+	if not owned.get("ok",false):return "삭제할 수 없는 아이템입니다."
 	if quantity<1 or quantity>int(owned.quantity):return "원본 보상 수량을 확인할 수 없습니다."
 	if not state.has("item_grants"):state["item_grants"]={}
 	if not state.item_grants.has(owned.quest_id):state.item_grants[owned.quest_id]=[]
@@ -242,8 +242,8 @@ static func _quest_debit(world: Node, state: Dictionary, uid: String, quantity: 
 		if int(row.reward_id)==int(owned.reward_id):existing=row
 	if not existing.is_empty():
 		if existing.get("origin")!="held_use" or int(existing.get("used_quantity",0))!=used or int(existing.quantity)!=int(owned.original_quantity) or existing.inventory_key!=owned.inventory_key or existing.get("source_sha256")!=owned.source_sha256:
-			return "원본 보상 사용 영수증 불일치 · 아이템 보존"
-	elif used!=0:return "원본 보상 잔여 수량의 이전 사용 영수증 없음 · 아이템 보존"
+			return "삭제할 수 없는 아이템입니다."
+	elif used!=0:return "삭제할 수 없는 아이템입니다."
 	else:
 		existing={"schema":1,"origin":"held_use","source_sha256":owned.source_sha256,"reward_id":int(owned.reward_id),"item_class_id":int(owned.item_class_id),"quantity":int(owned.original_quantity),"bless_raw":int(owned.bless_code_id),"inventory_key":str(owned.inventory_key),
 			"pack_sha256":JSON.stringify({"consumer":CONSUMER,"source_sha256":str(owned.source_sha256)}).sha256_text()}

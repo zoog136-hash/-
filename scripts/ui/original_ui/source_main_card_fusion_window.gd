@@ -382,9 +382,9 @@ func _help() -> Dictionary:
 	if _open_reward_shares():return {"ok":true,"window":true}
 	var points:Dictionary=_point_progress(grade)
 	if points.get("known",false):_message("합성 실패나 전용 주문서로 점수를 모으세요. %d점마다 보상을 한 번 받고, 남은 점수는 이월됩니다." % Cards.PITY_LIMIT)
-	else:_message("희귀·영웅·전설 합성 실패마다 1점이 쌓입니다. %d점 보상은 원본 보상 자료가 확인되면 받을 수 있고, 점수는 보존됩니다." % Cards.PITY_LIMIT)
+	else:_message("희귀·영웅·전설 합성 실패마다 1점이 쌓입니다. %d점이 되면 보상을 받을 수 있고, 점수는 사라지지 않습니다." % Cards.PITY_LIMIT)
 	return {"ok":true}
 
 func _fixed() -> Dictionary:
-	_message("확정 합성: 원본 규칙 데이터가 없어 연결하지 않았습니다")
+	_message("확정 합성은 지금 이용할 수 없습니다.")
 	return {"ok":false,"code":"card_fixed_fusion_not_connected"}

@@ -178,7 +178,7 @@ func _filter(preserve_scroll: bool=false) -> void:
 	filtered.clear()
 	list.clear()
 	var overview: Dictionary = runtime.summary()
-	summary_label.text = "완성 %d / %d · 지원 %d · 보류 %d · 영구 등록" % [overview.completed,overview.total,overview.available,overview.blocked]
+	summary_label.text = "완성 %d / %d · 등록 가능 %d · 이용 불가 %d" % [overview.completed,overview.total,overview.available,overview.blocked]
 	for row: Dictionary in rows:
 		if not _matches(row): continue
 		filtered.append(row)
@@ -187,7 +187,7 @@ func _filter(preserve_scroll: bool=false) -> void:
 		for req: Dictionary in row.requirements:
 			done += runtime.slot_count(str(row.id),str(req.slot_id))
 			required += int(req.quantity)
-		var mark: String = "완성" if runtime.completed(str(row.id)) else ("%d/%d" % [done,required] if bool(runtime.availability(str(row.id)).get("ok",false)) else "보류")
+		var mark: String = "완성" if runtime.completed(str(row.id)) else ("%d/%d" % [done,required] if bool(runtime.availability(str(row.id)).get("ok",false)) else "이용 불가")
 		list.add_collection(row,mark,runtime.progress.favorites.has(str(row.id)))
 	for index: int in range(grade_buttons.size()):
 		var total: int=0
@@ -299,7 +299,7 @@ func _render_detail() -> void:
 	if not description.is_empty():_text(description,12,UI.MUTED)
 	var available: Dictionary = runtime.availability(selected_id)
 	if not bool(available.get("ok",false)):
-		_text("보류: "+str(available.get("message","확인 필요")),12,Color("e8a077"))
+		_text(("보류: "+str(available.get("message","확인 필요"))) if preload("res://scripts/boot/build_flags.gd").developer_ui() else "지금은 등록할 수 없는 컬렉션입니다",12,Color("e8a077"))
 	_text("필요 아이템 · %d종" % row.requirements.size(),12,UI.MUTED)
 	var materials:=GridContainer.new()
 	materials.name="CollectionAllMaterials";materials.columns=4
@@ -339,7 +339,7 @@ func _choose(cid: String, sid: String) -> void:
 	picked_candidates = runtime.candidates(cid,sid)
 	_text("등록할 실물 장비 선택",15,UI.GOLD)
 	if picked_candidates.is_empty():
-		_text("조건에 맞는 미장착·잠금 해제 장비가 없습니다. 강화 수치와 장비 원본 ID도 검사합니다.",13,UI.MUTED)
+		_text("조건에 맞는 장비가 없습니다. 장착하거나 잠근 장비는 제외됩니다.",13,UI.MUTED)
 		return
 	candidates_list = NativeList.new()
 	candidates_list.name = "CollectionCandidates"
@@ -350,9 +350,9 @@ func _choose(cid: String, sid: String) -> void:
 		var physical: Dictionary = runtime.world.item_instances.get(str(item.instance_id),{})
 		var source: Dictionary = physical.get("record",{})
 		var visual: Dictionary = SourceImages.describe_item(source,str(item.name))
-		var index: int = candidates_list.add_item("+%d %s  · ID %s" % [int(item.enchant),Core.normalize_name(str(item.name)),item.instance_id],visual.get("texture") as Texture2D)
+		var index: int = candidates_list.add_item("+%d %s%s" % [int(item.enchant),Core.normalize_name(str(item.name)),"  · ID "+str(item.instance_id) if preload("res://scripts/boot/build_flags.gd").developer_ui() else ""],visual.get("texture") as Texture2D)
 		candidates_list.set_item_metadata(index,str(item.instance_id))
-		candidates_list.set_item_tooltip(index,Core.normalize_name(str(item.name))+"\n원본 ID: "+str(item.source_id))
+		candidates_list.set_item_tooltip(index,Core.normalize_name(str(item.name))+("\n원본 ID: "+str(item.source_id) if preload("res://scripts/boot/build_flags.gd").developer_ui() else ""))
 		var evidence: Dictionary = visual.duplicate(true)
 		evidence.erase("texture")
 		source_images[str(item.instance_id)] = evidence
@@ -362,7 +362,7 @@ func _choose(cid: String, sid: String) -> void:
 		if candidates_list == null or candidates_list.get_selected_items().is_empty(): hud.show_message("등록할 장비를 먼저 선택하세요"); return
 		var chosen: Dictionary = picked_candidates[candidates_list.get_selected_items()[0]]
 		var request: Dictionary = runtime.request_for(cid,sid,[str(chosen.instance_id)])
-		FixedReview.request(hud,"장비 컬렉션 등록", "+%d %s\n실물 ID %s\n이 장비 1개가 영구히 소모됩니다." % [int(chosen.enchant),Core.normalize_name(str(chosen.name)),chosen.instance_id],"소모하고 등록",func(_count: int) -> void:
+		FixedReview.request(hud,"장비 컬렉션 등록", "+%d %s\n이 장비 1개가 영구히 소모됩니다." % [int(chosen.enchant),Core.normalize_name(str(chosen.name))],"소모하고 등록",func(_count: int) -> void:
 			var outcome: Dictionary = runtime.register(request)
 			hud.show_message("컬렉션 완성" if bool(outcome.get("ok",false)) and bool(outcome.get("completed",false)) else ("장비 등록 완료" if bool(outcome.get("ok",false)) else str(outcome.get("message","등록 실패"))))
 			if is_instance_valid(self) and is_inside_tree(): _filter(true)),Vector2(0,44))

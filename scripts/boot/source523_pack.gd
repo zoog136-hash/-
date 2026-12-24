@@ -453,6 +453,13 @@ func status_lines() -> PackedStringArray:
 	if cooked_feedback_eligible_host() and configured: lines.append(cooked_feedback_status_line(cooked_feedback_result))
 	return lines
 
+## The status lines a player has to act on: something missing or damaged.
+static func problem_lines(lines: PackedStringArray) -> PackedStringArray:
+	var result := PackedStringArray()
+	for line: String in lines:
+		if line.contains("설치 필요") or line.contains("실패") or line.contains("손상") or line.contains("설치 안 됨"): result.append(line.replace("원본 리소스 팩", "리소스 팩"))
+	return result
+
 static func _smelt_file_intact(path:String)->bool:
 	return FileAccess.file_exists(path) and FileAccess.get_sha256(path)==SMELT.SHA
 

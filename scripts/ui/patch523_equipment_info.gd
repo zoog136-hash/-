@@ -3,6 +3,7 @@ const FixedReview = preload("res://scripts/ui/original_ui/source_main_awakening_
 const PROTECTION_ENTRY_SHOWN: bool = false
 ## Inspection of exact source branches; spending remains in authoritative Main.
 const UI = preload("res://scripts/ui/renewal_theme.gd")
+const FLAGS = preload("res://scripts/boot/build_flags.gd")
 const SOURCE_IMAGES = preload("res://scripts/ui/source523_image_assets.gd")
 var hud: Node
 var world: Node
@@ -26,7 +27,8 @@ func configure(controller: Node, selected_scroll: String = "", selected_uid: Str
 	size_flags_vertical = Control.SIZE_EXPAND_FILL
 	add_child(UI.label("원본523 장비 강화 정보", 20, UI.GOLD))
 	add_child(UI.label("아이템·주문서 그룹별 원본 강화 확률과 적용 효과를 확인합니다.", 12, UI.MUTED))
-	catalog_status=UI.label("제작 재료·결과의 정확한 아이템 정체를 등록합니다.",11,UI.MUTED)
+	catalog_status=UI.label("",11,UI.MUTED)
+	catalog_status.visible=FLAGS.developer_ui()
 	catalog_status.name="Patch523CraftCatalogStatus"
 	if world.patch523_craft_catalog_status.get("ok",false):catalog_status.text="공통 제작 아이템 %d개 등록됨 · 원본 정의 표" % int(world.patch523_craft_catalog_status.get("registered_count",0))
 	add_child(catalog_status)
@@ -67,7 +69,7 @@ func configure(controller: Node, selected_scroll: String = "", selected_uid: Str
 		if not bag_scroll_id.is_empty() and source_id not in ["30671","130551"]:
 			continue
 		ids.append(str(id))
-		equipment.add_item("%s +%d · %s · ID %s" % [str(physical.name), int(physical.level), "축복" if book.bless_code(physical) == 2 else "일반", str(id)])
+		equipment.add_item("%s +%d · %s%s" % [str(physical.name), int(physical.level), "축복" if book.bless_code(physical) == 2 else "일반", " · ID "+str(id) if FLAGS.developer_ui() else ""])
 		_option_source_image(equipment,equipment.item_count-1,int(source_id))
 	for source_id: String in book.data.get("items", {}):
 		var item: Dictionary = book.item_entry(source_id)
@@ -118,7 +120,7 @@ func _option_source_image(choice: OptionButton, index: int, item_class_id: int) 
 func _refresh() -> void:
 	source_action.disabled = true
 	if ids.is_empty() or scroll_ids.is_empty():
-		detail.text = "보유한 수호의 인장 또는 회복의 인장이 필요합니다." if not bag_scroll_id.is_empty() else "원본523 규칙 팩과 정확한 원본 ID를 가진 보유 장비가 필요합니다."
+		detail.text = "보유한 수호의 인장 또는 회복의 인장이 필요합니다." if not bag_scroll_id.is_empty() else "강화할 수 있는 장비가 없습니다."
 		return
 	var book: Object = world.patch523_equipment
 	var physical: Dictionary = world.item_instances.get(ids[equipment.selected], {})
@@ -136,11 +138,11 @@ func _refresh() -> void:
 	var prepared: Dictionary=world.PATCH523_ENHANCE.prepare(book,record,blessing)
 	var source_rule: Dictionary=world.PATCH523_ENHANCE.rule(book,record,str(scroll_id),level_value,blessing,1)
 	if source_rule.get("source_rule",false) and float(source_rule.get("success",0))>0:
-		text+="\n[b]선택한 원본 정의의 규칙[/b]\n안전 강화 +%d · 성공 %.4f%% · 유지 %.4f%% · 하락 %.4f%% · 소실 %.4f%%\n성공 %s · 주문서 %d개 · %d 아데나\n%s\n실행 시에는 보유 주문서의 실제 정체를 다시 확인합니다.\n" % [int(source_rule.safe_level),float(source_rule.success),float(source_rule.no_change),float(source_rule.decrease),float(source_rule.destroy),str(source_rule.gain_text),int(source_rule.count),int(source_rule.cost),UI.safe(source_rule.basis)]
+		text+="\n[b]선택한 원본 정의의 규칙[/b]\n안전 강화 +%d · 성공 %.4f%% · 유지 %.4f%% · 하락 %.4f%% · 소실 %.4f%%\n성공 %s · 주문서 %d개 · %d 아데나\n%s\n" % [int(source_rule.safe_level),float(source_rule.success),float(source_rule.no_change),float(source_rule.decrease),float(source_rule.destroy),str(source_rule.gain_text),int(source_rule.count),int(source_rule.cost),UI.safe(source_rule.basis)]
 	if prepared.has("patch523_effect_basis"):
 		text+="\n[b]현재 단계 적용 효과[/b]\n%s\n축복 옵션: %s\n" % [UI.safe(world.ENCHANT.summary(world._enhancement_kind_for_record(record),level_value,prepared)),UI.safe(world.EQUIPMENT_BLESSING.effect_text(str(record.get("grade","")),world._enhancement_kind_for_record(record),prepared))]
 		var unconnected: Array=prepared.patch523_effect_basis.get("unconnected_effect_row_ids",[])
-		if not unconnected.is_empty(): text+="이 아이템의 전체 단계 중 조건부·발동 등 미연결 원본 행 %d개: 원문 보존, 수치로 대체 적용하지 않음\n" % unconnected.size()
+		if FLAGS.developer_ui() and not unconnected.is_empty(): text+="이 아이템의 전체 단계 중 조건부·발동 등 미연결 원본 행 %d개: 원문 보존, 수치로 대체 적용하지 않음\n" % unconnected.size()
 	var quote: Dictionary = world.patch523_seal_quote(ids[equipment.selected],str(scroll_id),_selected_scroll_uid(str(scroll_id)))
 	if bool(quote.get("ok",false)):
 		source_action.disabled = false
@@ -148,13 +150,13 @@ func _refresh() -> void:
 	else:
 		text += "\n원본 인장 강화: %s\n" % UI.safe(str(quote.get("reason","실행 조건을 확인하세요")))
 	var final_base: Dictionary=preload("res://scripts/crafting/patch523_final_blow.gd").base(book,physical.get("record",{}),blessing)
-	if not final_base.is_empty():text+="\n원본 기본 결정타 %.2f%% · 증폭 %.2f%% · 적용 범위/계산 순서는 TWILIGHT 설정\n" % [float(final_base.get("source_final_blow_chance_pct",0)),float(final_base.get("source_final_blow_amp_pct",0))]
-	text+="\n스턴 조건 주체: %s · 원본 상태6/단위/수치 보존, 주체와 계산 범위는 TWILIGHT 설정\n" % UI.safe(str(world.PATCH523_ENHANCE.policy().get("source_stun_condition_subject","disabled")))
-	text+="\nPVP 수치(PvP 전용, AI 유저 대상): %s / PVP 스킬 성공 가상 레벨: %s\n실제 캐릭터 레벨·경험치 불변 · 여섯 기존 상태 성공 계산만 사용(TWILIGHT 설정)\n공포8 조건 대미지 감소 무시: 대상의 대미지 감소에서 차감(0 미만 없음) · 주체 %s · 범위 %s · 처리 %s\n" % [UI.safe(preload("res://scripts/crafting/patch523_equipment_combat.gd").pvp_consumer_label("source_pvp_flat_ignore_consumer")),UI.safe(preload("res://scripts/crafting/patch523_equipment_combat.gd").pvp_consumer_label("source_pvp_status_level_consumer")),UI.safe(str(world.PATCH523_ENHANCE.policy().get("source_fear_condition_subject","disabled"))),UI.safe(str(world.PATCH523_ENHANCE.policy().get("source_fear_flat_ignore_scope","disabled"))),UI.safe(str(world.PATCH523_ENHANCE.policy().get("source_fear_flat_ignore_consumer","disabled")))]
-	text+="\n유형별 대미지 감소 무시: 원본 수치 보존 · 대상의 대미지 감소에서 차감(0 미만 없음) · NPC AC/리덕션 공식 복원 아님 · 정책 값 %s\n" % UI.safe(str(world.PATCH523_ENHANCE.policy().get("source_typed_flat_ignore_consumer","disabled")))
+	if not final_base.is_empty():text+="\n기본 결정타 %.2f%% · 증폭 %.2f%%\n" % [float(final_base.get("source_final_blow_chance_pct",0)),float(final_base.get("source_final_blow_amp_pct",0))]
+	if FLAGS.developer_ui(): text+="\n스턴 조건 주체: %s · 원본 상태6/단위/수치 보존, 주체와 계산 범위는 TWILIGHT 설정\n" % UI.safe(str(world.PATCH523_ENHANCE.policy().get("source_stun_condition_subject","disabled")))
+	if FLAGS.developer_ui(): text+="\nPVP 수치(PvP 전용, AI 유저 대상): %s / PVP 스킬 성공 가상 레벨: %s\n실제 캐릭터 레벨·경험치 불변 · 여섯 기존 상태 성공 계산만 사용(TWILIGHT 설정)\n공포8 조건 대미지 감소 무시: 대상의 대미지 감소에서 차감(0 미만 없음) · 주체 %s · 범위 %s · 처리 %s\n" % [UI.safe(preload("res://scripts/crafting/patch523_equipment_combat.gd").pvp_consumer_label("source_pvp_flat_ignore_consumer")),UI.safe(preload("res://scripts/crafting/patch523_equipment_combat.gd").pvp_consumer_label("source_pvp_status_level_consumer")),UI.safe(str(world.PATCH523_ENHANCE.policy().get("source_fear_condition_subject","disabled"))),UI.safe(str(world.PATCH523_ENHANCE.policy().get("source_fear_flat_ignore_scope","disabled"))),UI.safe(str(world.PATCH523_ENHANCE.policy().get("source_fear_flat_ignore_consumer","disabled")))]
+	if FLAGS.developer_ui(): text+="\n유형별 대미지 감소 무시: 원본 수치 보존 · 대상의 대미지 감소에서 차감(0 미만 없음) · NPC AC/리덕션 공식 복원 아님 · 정책 값 %s\n" % UI.safe(str(world.PATCH523_ENHANCE.policy().get("source_typed_flat_ignore_consumer","disabled")))
 	if book.data.get("equipment_spell_item_constraints",{}).has(str(source_id)):
 		var source_spell_reason: String=preload("res://scripts/crafting/patch523_equipment_spells.gd").item_reason(world,record,str(source_id))
-		text+="\n장비 발동 실행 자격: %s\n원본 주문 수치·확률·기간 보존 / MR·속성·리덕션 단계와 반격 순서는 TWILIGHT 설정\n" % UI.safe("현재 소유/직업/기간 조건 충족" if source_spell_reason.is_empty() else source_spell_reason)
+		if FLAGS.developer_ui(): text+="\n장비 발동 실행 자격: %s\n원본 주문 수치·확률·기간 보존 / MR·속성·리덕션 단계와 반격 순서는 TWILIGHT 설정\n" % UI.safe("현재 소유/직업/기간 조건 충족" if source_spell_reason.is_empty() else source_spell_reason)
 	var effect_text: String = ""
 	var effects: Array = book.effect_evidence(source_id, level_value, 2 if blessing == 2 else 0)
 	if not effects.is_empty():
@@ -197,7 +199,7 @@ func _refresh() -> void:
 					for live: Dictionary in world.PATCH523_EQUIPMENT_COMBAT.level_effects(prepared,level_value):
 						if int(live.row_id)==int(effect.row.ID):applied=true;break
 			var sign: String="-" if kind=="ArmorClass" else "+"
-			var application_label: String="적용 연결" if applied else "참고·적용 미연결"
+			var application_label: String=("적용 연결" if applied else "참고·적용 미연결") if FLAGS.developer_ui() else ("적용" if applied else "미적용")
 			if applied and kind in ["PiercePVPDamageReduction","PVPSpellByLevelAdditionLevel"]:
 				var setting: String="source_pvp_flat_ignore_consumer" if kind=="PiercePVPDamageReduction" else "source_pvp_status_level_consumer"
 				application_label="PvP 전용 연결(AI 유저 대상)" if preload("res://scripts/crafting/patch523_equipment_combat.gd").pvp_only(setting) else "설정 꺼짐·원본 보존"
@@ -225,11 +227,11 @@ func _refresh() -> void:
 				continue
 			text += "원본 단계 %d · %s\n성공 %.4f%% · 소실 %.4f%% · 부작용 %.4f%% · 유지 %.4f%%\n" % [int(row.EnchantLevel), "기본 대상 선택(원본0·게임 해석)" if int(row.TargetItemBlessCode) == 0 else ("축복 장비" if int(row.TargetItemBlessCode) == 2 else "일반 장비"), 100.0 * float(row.Success)/total, 100.0 * float(row.Vaporize)/total, 100.0 * float(row.SideEffect)/total, 100.0 * float(row.Remain)/total]
 		for row: Dictionary in evidence.costs:
-			text += "원본 재료 수량 %d · 비용 값 %d(통화 미확정)\n" % [int(row.ConsumeAmount), int(row.Cost)]
+			text += ("원본 재료 수량 %d · 비용 값 %d(통화 미확정)\n" if FLAGS.developer_ui() else "주문서 %d개 · 비용 %d\n") % [int(row.ConsumeAmount), int(row.Cost)]
 	if displayed.is_empty():
-		text += "\n선택한 장비·주문서·단계에 표시 가능한 원본 확률 행이 없습니다. 안전 강화나 확률을 추정하지 않습니다.\n"
+		text += "\n이 장비와 주문서로는 강화할 수 없습니다.\n"
 	text += effect_text
-	text += "\n[color=#b9a67e]현재 강화 화면은 원본 아이템·주문서 그룹을 우선 적용합니다. 비용값은 원본이며 통화·수량0·기본축복 선택·부작용 하락폭은 별도 게임 설정입니다. 표에 없는 기존 장비는 기존 규칙을 유지합니다.[/color]"
+	if FLAGS.developer_ui(): text += "\n[color=#b9a67e]현재 강화 화면은 원본 아이템·주문서 그룹을 우선 적용합니다. 비용값은 원본이며 통화·수량0·기본축복 선택·부작용 하락폭은 별도 게임 설정입니다. 표에 없는 기존 장비는 기존 규칙을 유지합니다.[/color]"
 	detail.text = text
 
 func _selected_scroll_uid(scroll_id: String) -> String:

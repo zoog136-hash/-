@@ -155,8 +155,8 @@ func final_blow_terms() -> Dictionary:
 func gate(expected_revision: int) -> String:
 	if busy or blocked: return "작위 저장 보호 중"
 	if not source.problem.is_empty(): return source.problem
-	if not integer(policy.get("donation_denominator"),1500000,2147483647) or not integer(policy.get("reset_hour_utc"),0,23): return "작위 자체 정책 설정 오류"
-	if not (policy.get("quest_success_percent") is float or policy.get("quest_success_percent") is int) or not is_finite(float(policy.quest_success_percent)) or float(policy.quest_success_percent)<0 or float(policy.quest_success_percent)>100: return "일반 심사 자체 확률 오류"
+	if not integer(policy.get("donation_denominator"),1500000,2147483647) or not integer(policy.get("reset_hour_utc"),0,23): return "지금은 작위 심사를 할 수 없습니다"
+	if not (policy.get("quest_success_percent") is float or policy.get("quest_success_percent") is int) or not is_finite(float(policy.quest_success_percent)) or float(policy.quest_success_percent)<0 or float(policy.quest_success_percent)>100: return "지금은 작위 심사를 할 수 없습니다"
 	if not validate(state).is_empty(): return "작위 상태 오류"
 	if expected_revision != int(state.revision): return "작위 정보가 변경되었습니다. 다시 확인해 주세요."
 	if now()<int(state.last_clock): return "시계가 이전으로 이동했습니다. 원래 시각 이후 재시도해 주세요."
@@ -185,7 +185,8 @@ func commit(candidate: Dictionary, inventory: Variant = null, native: Dictionary
 		world.consumable_service.import_state(native.consumable_state)
 	busy=false
 	world._update_hud()
-	return {"ok":true,"message":"작위 상태 저장 완료"}
+	# The window shows the new state; the callers skip an empty message.
+	return {"ok":true,"message":""}
 
 func start_trial(quest_id: int, revision: int) -> Dictionary:
 	var error := gate(revision)
@@ -329,7 +330,7 @@ func review(route: String, revision: int) -> Dictionary:
 	if int(state.active.count)<int(q.amount): return {"ok":false,"message":"직접 막타 목표 미달성"}
 	var used:=int(state.attempts) if int(state.day)==day(now()) else 0
 	if used>=source.daily_limit: return {"ok":false,"message":"오늘 일반 심사 10회를 모두 사용했습니다."}
-	return {"ok":true,"message":"%s 일반 심사\n완료한 목표 자격과 오늘 심사 1회를 소비합니다.\n원본 확률 미확정 · 자체 성공률 %.1f%%\n기부 재료는 소비하지 않습니다."%[stage.name,float(policy.quest_success_percent)]}
+	return {"ok":true,"message":"%s 일반 심사\n완료한 목표 자격과 오늘 심사 1회를 소비합니다.\n성공률 %.1f%%\n기부 재료는 소비하지 않습니다."%[stage.name,float(policy.quest_success_percent)]}
 
 func attempt(route: String, revision: int) -> Dictionary:
 	var checked:=review(route,revision)

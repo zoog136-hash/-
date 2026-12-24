@@ -106,5 +106,5 @@ static func damage(world: Node,amount: int,by_spell: bool,target: Node=null) -> 
 	var extra: float=float(amount)*amplification/100.0
 	var increase: int=maxi(0,int(floor(extra)) if policy.get("source_final_blow_rounding","")=="floor" else int(round(extra)))
 	world.patch523_final_blow_fired=true
-	world.hud.append_log("결정타 · 대미지 +%d · 원본 증폭 %.2f%% · 계산 순서는 TWILIGHT 설정" % [increase,amplification])
+	world.hud.append_log("결정타 · 대미지 +%d" % increase)
 	return amount+increase
