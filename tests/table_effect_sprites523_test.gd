@@ -40,7 +40,12 @@ func original() -> void:
 	var tool: Object = load(COOK_TOOL).new()
 	tool.set("_effect_index", {"domains":{"sprite:15873":PackedInt32Array([0]), "sprite:18953":PackedInt32Array([0, 3]), "sprite:13758":PackedInt32Array([3])}})
 	var asked: Dictionary = {}
-	for row: Array in tool.call("effect_sprites", {}):
+	# The bank options the cook run itself puts in its context.
+	var bank: Dictionary = SOURCE.options({})
+	check(bank.get("ok", false), "original bank options")
+	var rows: Variant = tool.call("effect_sprites", {"current523_source_bank":bank.get("options", {})})
+	check(rows is Array and rows.any(func(row: Array) -> bool: return row[0] == "orim") and rows.any(func(row: Array) -> bool: return row[0] == "death"), "the cook tool's walk reaches its last fields")
+	for row: Array in rows if rows is Array else []:
 		if row[0] != "table": continue
 		if not asked.has(row[1]): asked[row[1]] = []
 		asked[row[1]].append(row[2])
