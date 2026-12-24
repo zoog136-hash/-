@@ -472,6 +472,11 @@ func _shared_save() -> void:
 	state.player_level=80
 	for id: String in state.state.roster:state.state.roster[id].level=80
 	state.rank_users.ensure(state)
+	# Their clans and levels are random: one clan never fights itself, and a
+	# level that is 79 already is no change.
+	for user: Dictionary in state.rank_users.users.values():
+		user.clan=""
+		user.level=80
 	for i: int in range(1,40):
 		state.now_override+=301
 		state.off_field_kill("r%d" % i,"r%d" % (i+1))
