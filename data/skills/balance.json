@@ -659,7 +659,7 @@
       },
       "stats": {
         "value": {
-          "weight": 120
+          "weight": 180
         },
         "status": "CUSTOM_BALANCE",
         "note": "TWILIGHT offline fallback; original number unconfirmed"

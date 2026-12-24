@@ -275,7 +275,7 @@
 ### TWILIGHT 근사 — 참고 액티브 계약 (`source_approx_active`)
 - 대상: SpellType ≠ 3, 조건 노드·대상별 비용(SpellCost)·VP 비용 없음, 대상 지정 방식 1(자기) 또는 2(대상).
   - 재료(SpellMaterialTypeID/Amount): 기존 검토된 재료 연결(`bindings.material_inventory_keys`)이 있고 원본 재료 보류가 아닐 때 그 수량을 시전 비용으로 그대로 쓴다.
-  - 범위(TargetAreaRadius > 0): 반경 × 48(거리 정책의 기존 환산값), 대상 수 = TargetLimitCount(0이면 8, 근거 약함). 자기 대상 범위는 내 주위, 대상 지정 범위는 대상 주위.
+  - 범위(TargetAreaRadius > 0): 반경 × 48(거리 정책의 기존 환산값), 대상 수 = TargetLimitCount(0이고 SampleTargetMaxCount도 없으면 제한 없음. 2026-12-23 이전에는 8로 잘랐음). 자기 대상 범위는 내 주위, 대상 지정 범위는 대상 주위.
     파티 대상 범위 자기 버프는 계속 보류(파티 없음).
 - 주문 자체를 발동 하위 주문과 같은 규칙(`approx_child_spell`)으로 줄인다: 피해 / 대상 디버프 / 자기 버프. **후속 주문(`NextSpellClassID`)**은 최대 2단계까지 같은 대상에 이어서 실행(같은 세 효과로 줄어들 때만).
 - 원본 값 그대로: MPCost·HPCost, CastDelay(재사용), 학습 레벨(SpellLearnLimit), 무기 조건(WeaponType/WeaponGroup → 착용 무기의 원본 WeaponType 검사), 사거리 = CastRange × 32(거리 정책의 기존 환산값).

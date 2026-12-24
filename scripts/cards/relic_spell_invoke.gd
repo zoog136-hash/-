@@ -43,7 +43,7 @@ static func attach(profile: Dictionary, definitions: Dictionary) -> Dictionary:
 		weapon_names.append(str(definitions.weapons[id].Name))
 	var links: Array = []
 	for row: Dictionary in profile.buff:
-		if row.name_value != "InvokeOption" or row.spell_level > 1: continue
+		if row.name_value != "InvokeOption" or row.spell_level > 4: continue
 		if row.application != 10 or row.target != int(expected.option_id) or row.unit != "Percentage" or row.character_class != 0: return {}
 		links.append(row)
 	if links.is_empty(): return {}
@@ -63,8 +63,8 @@ static func project(record: Dictionary, profile: Dictionary, meta: Dictionary, c
 	var spec: Dictionary = profile.get("invoke", {})
 	if spec.is_empty(): return false
 	var before: Dictionary = _pick(spec.links, 0, character_level)
-	var after: Dictionary = _pick(spec.links, 1, character_level)
-	if before.is_empty() or after.is_empty() or int(after.spell_level) != 1: return false
+	var after: Dictionary = _pick(spec.links, clampi(int(meta.get("effective_level", 1)), 1, 4), character_level)
+	if before.is_empty() or after.is_empty() or int(after.spell_level) < 1: return false
 	var delta: float = (float(after.value) - float(before.value)) / float(after.denominator) / 100.0
 	if delta <= 0: return false
 	# Upgrade cards describe the base action but never become a new proc action.

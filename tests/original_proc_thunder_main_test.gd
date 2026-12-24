@@ -145,7 +145,8 @@ func thunder_flick() -> void:
 	check(int(SOURCE.row("InvokeOption", 19083).Param1) == 50 and read_value(107273, "SpellAttackMultiple") == 2, "50, twice, in the rows")
 	var amounts: Dictionary = {}
 	for i: int in 60: amounts[lost([target], procs._run.bind(procs.options()[0], target))[0]] = true
-	check(amounts.keys().min() == 100, "50 twice, no weapon damage: %s" % [amounts.keys()])
+	# 107273 is SpellAttackWeapon with SpellAttackType 1: the weapon attack, and 50 more, twice.
+	check(amounts.keys().min() > 100 and amounts.size() > 1, "a weapon attack + 50, twice: %s" % [amounts.keys()])
 	held = "한손검"
 	prepare(["썬더 플릭"])
 	attack(spawn(Vector2(40, 0)))

@@ -43,7 +43,7 @@
       "on_id": 99181,
       "effect_id": 99231,
       "defaults": {
-        "radius": 160,
+        "radius": 480,
         "interval": 8
       }
     },
@@ -86,7 +86,7 @@
       "on_id": 70961,
       "effect_id": 107963,
       "defaults": {
-        "radius": 128,
+        "radius": 144,
         "interval": 1,
         "average_dice": 0
       }

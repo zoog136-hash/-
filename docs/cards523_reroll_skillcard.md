@@ -189,7 +189,10 @@ var lr: Dictionary = world.skill_card523_levelup_execute(l.token)
 | `SpellHitProbabilityBase`, `IgnoreSpecialResistance` (Percentage) | 스킬의 상태이상 성공 확률 `status_chance`에 단계 차이만큼 더함(0~100%) |
 | `SpellHitProbabilityMin` (Percentage) | `status_chance`의 하한 |
 | `SpellDebuffMinDuration` / `SpellDebuffMaxDuration` (Seconds) | 상태이상 지속 `duration_bounds`의 최소/최대 |
-- 계속 남는 것: 자식 주문 교체(`SpellClassID`)와 바인딩에 없는 카드(힐 올, 셰이프 체인지, 블레이드 스턴 등 10종) — 바꿀 기존 스킬 기록 자체가 없다.
+- 바인딩에 없는 카드와 자식 주문(2026-12-23): `player_skills523.apply_stage`가 원본 행에서 자동으로 연결한다. 카드는 `BuffCard.SpellClassID`(덱 41),
+  단계는 카드 단계 + 장착 성물, 자식 주문은 `SpellLevelFrom`이 가리키는 스킬의 단계(없으면 부모 단계)다. 같은 종류·적용 조건·캐릭터 레벨의
+  `MinSpellLevel ≤ 단계` 중 가장 높은 행이 기본 행을 대신하고, 0단계 결과와의 차이만 기록에 더한다. 119개 바인딩 스킬은 자기 행을 기존 경로가 더하므로
+  자식 주문 값만 여기서 더한다. 자체 수치만 쓰는 참고 프로필(원본 행을 읽지 않는 능력치·확률)은 바탕값이 원본이 된 뒤에 적용된다.
 
 ### 확인 (`tests/cards523_reroll_skillcard_test.gd`, 실제 Main·원본 팩)
 - 장착 + 스킬 각성 기록이 있는 마지막 1장: 견적 가능(옮길 진행 표시) → 다시 뽑기 → 확정하면 장착 칸·스킬 각성이 결과 카드로 옮겨짐.

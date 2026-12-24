@@ -76,6 +76,11 @@ func contact(service, skill: Dictionary, target: TwilightMonster, damage: int) -
 		mana = mini(mana, world._effective_max_mp() - world.mp)
 		target.mp -= mana
 		world.mp += mana
+	if skill.has("source_drain_mp"):
+		# SpellDrainMP: that share of the target's MP, as far as the caster has room.
+		var drained: int = mini(int(floorf(float(maxi(0, target.mp)) * float(skill.source_drain_mp))), maxi(0, world._effective_max_mp() - world.mp))
+		target.mp -= drained
+		world.mp += drained
 	var modifiers: Dictionary = skill.get("reference_debuff", {})
 	if not modifiers.is_empty():
 		service.status.set_reference_modifiers(target, id, duration, modifiers, int(skill.get("reference_debuff_stacks", 1)),

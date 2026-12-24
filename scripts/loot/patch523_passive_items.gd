@@ -32,6 +32,8 @@ static func tick(world: Node, delta: float) -> void:
 	var permitted: bool = world._inventory_total_weight()*2 < world._carrying_capacity() or int(effects.get("HPMPRegenOverWeight",0)) > 0
 	var hp_gain: int = int(effects.get("AbsoluteRegenHP",0))+(int(effects.get("RegenHP",0)) if permitted else 0)
 	var mp_gain: int = int(effects.get("AbsoluteRegenMP",0))+(int(effects.get("RegenMP",0)) if permitted else 0)
+	# 메디테이션 (BuffClass 253 RegenMP 5): the same tick and weight rule.
+	if permitted and world.get("original_skills") != null: mp_gain += int(world.original_skills.stat("tickRegenMP"))
 	# 멘탈 포커스 (MPRegenOverWeightProbability): this share of the MP the
 	# weight penalty takes away comes back.
 	var kept_mp: int = 0

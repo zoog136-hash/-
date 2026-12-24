@@ -137,8 +137,11 @@ func run() -> void:
 	world.skill_global_cooldown = 0
 	world.rng.seed = 282026
 	var service: QuoteProbe = world.original_skills
-	var base: Dictionary = service.catalog.record_for("미티어 스트라이크")
-	if not check(not base.is_empty(), "the installed game catalog contains Meteor Strike"):
+	# 파이어스톰 (SpellClass 47, TargettingType 1): an area around the caster. 미티어
+	# 스트라이크 62 and 파이어 볼 51 (TargettingType 2) are cast at a target with the
+	# original rows (2026-12-23), so they no longer stand for the target-free cast.
+	var base: Dictionary = service.catalog.record_for("파이어스톰")
+	if not check(not base.is_empty(), "the installed game catalog contains 파이어스톰"):
 		world.queue_free()
 		finish({})
 		return
@@ -231,6 +234,11 @@ func run() -> void:
 		service.catalog.learned[str(row.id)] = 1
 		service.catalog.revision += 1
 		world.selected_monster = null
+		if bool(service.catalog.resolve(row).get("aimed_area523", false)):
+			var paid_before: int = world.mp
+			check(not world._cast_job_skill(str(row.id)) and world.mp == paid_before and world.pending_attack.is_empty(),
+				name + " is an area around a target (TargettingType 2): none in range refuses it")
+			continue
 		check(world._cast_job_skill(str(row.id)) and world.pending_attack.has("area_skill") and not world.pending_attack.has("target"),
 			name + " uses the same target-free registration")
 
@@ -328,7 +336,7 @@ func check_lethal_impact(world: TwilightWorld, base: Dictionary, origin: Vector2
 	world.selected_monster = null
 	world.quickslots = [{"kind":"skill", "id":str(base.id), "auto":false}]
 	world._on_quickslot_pressed(0)
-	if not check(world.pending_attack.has("area_skill"), "lethal test registers Meteor through the quickslot"): return
+	if not check(world.pending_attack.has("area_skill"), "lethal test registers the area spell through the quickslot"): return
 	var before_vitals: int = int(world.hud_publish_counts.vitals)
 	marker(world)
 	check(order == [first, second] and first.damage_hit_count == 1 and second.damage_hit_count == 1,

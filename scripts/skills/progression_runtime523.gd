@@ -566,7 +566,7 @@ func on_normal_hit(target: TwilightMonster, source_skill: Dictionary) -> void:
 	var bridge: Dictionary=source().bindings.material_inventory_keys.get(str(int(option.MaterialTypeID)),{})
 	if bridge.is_empty() or source().material_holds.has(str(int(option.MaterialTypeID))):return
 	var skill: Dictionary=service.catalog.resolve(record)
-	skill.merge({"mode":"attack","shape":"self_circle","attack_type":"melee","element":"physical","items":{str(bridge.inventory_key):int(option.MaterialAmount)},"targets":6,"stats":{}},true)
+	skill.merge({"mode":"attack","shape":"self_circle","attack_type":"melee","element":"physical","items":{str(bridge.inventory_key):int(option.MaterialAmount)},"targets":source().NO_TARGET_LIMIT,"stats":{}},true)
 	skill.source523.target_kind="Enemy";skill.source523.applied=["materials","reviewed_execution"]
 	var effect:=RULES.node_for(detail.graph,107963)
 	var base:=RECOVERY.values(effect,"SpellDamageBase","Value")
@@ -577,13 +577,15 @@ func on_normal_hit(target: TwilightMonster, source_skill: Dictionary) -> void:
 	if not service.cost_reason(skill).is_empty() or service.world.rng.randf()>=float(chances[0]):return
 	if not service.spend(skill):return
 	var policy: RefCounted=source().progression_rules
-	skill["power"]=int(base[0]);skill["radius"]=maxf(24,policy.value(id,"radius"))
+	# Skill card stage: 107963 SpellDamageBase 123 -> 131/139/146/154.
+	var staged_base: Dictionary=STATIC_FIELD.spec(STATIC_FIELD.EFFECT,service.catalog.skill_stage(id))
+	skill["power"]=int(staged_base.get("base",base[0]));skill["radius"]=maxf(24,policy.value(id,"radius"))
 	for _die: int in range(clampi(int(dice[0]),0,100)):
 		skill.power+=int((int(sides[0])+1)/2.0) if policy.value(id,"average_dice")>=.5 else service.world.rng.randi_range(1,int(sides[0]))
 	clocks[id]=maxf(.1,policy.value(id,"interval"))
 	skill = _apply_reviewed_child_element_input(skill,record,detail,effect)
 	# 기가 드라이브 replaces the effect: the same damage row, its own sprites and a field.
-	var original: Dictionary=STATIC_FIELD.spec(source().transformed_effect(STATIC_FIELD.EFFECT,_owns,service.catalog.possible_owned_records()))
+	var original: Dictionary=STATIC_FIELD.spec(source().transformed_effect(STATIC_FIELD.EFFECT,_owns,service.catalog.possible_owned_records()),service.catalog.skill_stage(str(skill.id)))
 	if int(original.get("id",STATIC_FIELD.EFFECT))!=STATIC_FIELD.EFFECT:skill["source523_effect_row"]=original.row
 	for victim: TwilightMonster in service.targets(skill,null):
 		service.deal_damage(skill,victim)

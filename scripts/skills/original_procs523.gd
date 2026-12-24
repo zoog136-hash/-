@@ -10,16 +10,16 @@ extends RefCounted
 ##  - a wave marked SpellWeaponBasedDamage adds its base + dice to the weapon
 ##    attack, as every other such skill here does;
 ##  - CastDelay of the invoked check spell is the proc's reuse time;
-##  - TargetLimitCount 0 is the usual 8 targets;
+##  - TargetLimitCount 0 names no limit: everyone in the area (2026-12-23, was 8);
 ##  - a delayed wave starts where the caster (or its target) then is, and the
 ##    waves left stop on death, a map change or when the skill is turned off;
 ##  - procs land without a hit roll and start no other proc, as before.
 ## The first file holds the 투사 skills; each other class has its own.
 const PATH := "res://data/skills/original_procs523%s.json"
-const PARTS := ["", "_elf", "_berserker", "_reaper", "_thunder", "_rune", "_darkelf", "_darkknight", "_holyknight"]
+const PARTS := ["", "_elf", "_berserker", "_reaper", "_thunder", "_rune", "_darkelf", "_darkknight", "_holyknight", "_gunner"]
 const CELL := 48.0
 const STACK = preload("res://scripts/loot/current523_native_stack.gd")
-const DEFAULT_TARGETS := 8
+const DEFAULT_TARGETS := 999
 
 static var _data: Dictionary = {}
 
@@ -98,6 +98,7 @@ func options() -> Array:
 		if record.is_empty() or int(catalog.learned.get(id, 0)) <= 0: continue
 		var entry: Dictionary = data()[id]
 		var tier: Dictionary = _tier(entry, catalog.learned)
+		var stage: int = catalog.skill_stage(id)
 		if tier.has("stats") and catalog.enabled(record): _tier_stats.merge(tier.stats)
 		var rows: Array = entry.get("options", []) + tier.get("options", [])
 		for index: int in rows.size():
@@ -109,6 +110,8 @@ func options() -> Array:
 			if not option.get("weapons", []).is_empty() and not option.weapons.has(float(weapon)): continue
 			option["record"] = record
 			option["skill"] = catalog.resolve(record)
+			# Skill card / relic stage: the chance and damage of its own stage rows.
+			if stage > 0 and not option.skill.has("relic_invoke_probability"): catalog.source523.stage_option(option, stage)
 			option["key"] = "proc523:" + id + ":" + str(option.get("reuse_key", index))
 			_options.append(option)
 	return _options
@@ -347,7 +350,7 @@ func _strike(entry: Dictionary) -> void:
 	var skill: Dictionary = entry.option.skill.duplicate()
 	for field: String in ["heal", "mana", "hits", "status", "source_spell_ignores"]: skill.erase(field)
 	skill.merge({"power":int(wave.base), "source_damage_dice":{"number":int(wave.get("dice", 0)), "sides":int(wave.get("sides", 1))},
-		"source523_weapon_based":bool(wave.get("weapon", false)), "proc523":true, "attack_type":str(wave.get("attack_type", "melee")), "element":str(wave.get("element", "physical")),
+		"source523_weapon_attack":false, "source523_weapon_based":bool(wave.get("weapon", false)), "proc523":true, "attack_type":str(wave.get("attack_type", "melee")), "element":str(wave.get("element", "physical")),
 		"shape":str(wave.get("shape", "single"))}, true)
 	if bool(wave.get("weapon_large_max", false)): skill["weapon_large_max"] = true
 	if bool(wave.get("no_percent_reduction", false)): skill["source_spell_ignores"] = {"reduction_percent":true}

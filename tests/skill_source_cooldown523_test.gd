@@ -51,6 +51,12 @@ func timing_rules() -> void:
 	var fire_ball := {"row":{"ID":51,"CastDelay":500,"CastGroupID":1},"cast_groups":[{"CharacterClassID":3,"SpellClassID":51,"CastGroupID":1,"CastDelay":400}]}
 	var wizard: Dictionary = adapter.source_cast_timing(fire_ball,"마법사")
 	check(wizard.delay_ms == 400 and wizard.group == 1 and wizard.class_change, "마법사 파이어 볼: class CastDelay 400 " + str(wizard))
+	# RequiredChangeCastGroupSpellClassID 47372 (매직 마스터): only while it is in effect.
+	var conditional: Dictionary = fire_ball.duplicate(true)
+	conditional["bonuses"] = [{"link":{"MinSpellLevel":0},"bonus":{"Value":47372},"type":{"Name":"RequiredChangeCastGroupSpellClassID"},"unit":{"Name":"SpellClassID"}}]
+	for held: bool in [false, true]:
+		adapter.spell_in_effect = func(spell: int) -> bool: return held and spell == 47372
+		check(adapter.source_cast_timing(conditional,"마법사").delay_ms == (400 if held else 500), "파이어 볼 with 매직 마스터 %s" % held)
 	var elf: Dictionary = adapter.source_cast_timing(fire_ball,"요정")
 	check(elf.delay_ms == 500 and not elf.class_change, "요정 파이어 볼: SpellClass CastDelay 500 " + str(elf))
 	var weakness := {"row":{"ID":372,"CastDelay":500,"CastGroupID":1},"cast_groups":[{"CharacterClassID":3,"SpellClassID":372,"CastGroupID":3,"CastDelay":0}]}

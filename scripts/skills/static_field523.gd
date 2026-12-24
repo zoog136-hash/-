@@ -38,14 +38,15 @@ static func _whole(rows: Array, name: String) -> int:
 
 ## {row, base, number, sides, debuff, field} of an effect spell; debuff and
 ## field are {} when its rows run none.
-static func spec(effect_id: int) -> Dictionary:
+## `stage`: the skill card stage (107963 SpellDamageBase 123 -> 131/139/146/154).
+static func spec(effect_id: int, stage: int = 0) -> Dictionary:
 	if SOURCE.not_installed(): return {}
-	var key: String = "%d|%d" % [effect_id, SOURCE.cache_generation()]
-	if not _specs.has(key): _specs[key] = _read(effect_id)
+	var key: String = "%d|%d|%d" % [effect_id, stage, SOURCE.cache_generation()]
+	if not _specs.has(key): _specs[key] = _read(effect_id, stage)
 	return _specs[key]
 
-static func _read(effect_id: int) -> Dictionary:
-	var rows: Array = ROWS._bonus_rows(effect_id)
+static func _read(effect_id: int, stage: int = 0) -> Dictionary:
+	var rows: Array = ROWS._bonus_rows(effect_id, stage)
 	var result: Dictionary = {"id":effect_id, "row":SOURCE.row("SpellClass", effect_id), "base":_whole(rows, "SpellDamageBase"), "number":_whole(rows, "SpellDamageDiceNumber"),
 		"sides":_whole(rows, "SpellDamageDiceSpotCount"), "debuff":_debuff(rows), "field":{}}
 	# The debuff spell, then the field spell and the spell the field runs.
@@ -55,7 +56,7 @@ static func _read(effect_id: int) -> Dictionary:
 		var linked: Array = ROWS._bonus_rows(next)
 		var interval: float = _whole(linked, "SpellPlateInterval") / 1000.0
 		if interval > 0.0:
-			var hit: Dictionary = _read(_whole(linked, "NextSpellClassID"))
+			var hit: Dictionary = _read(_whole(linked, "NextSpellClassID"), stage)
 			result.field = {"row":SOURCE.row("SpellClass", next), "interval":interval, "duration":_whole(linked, "SpellPlateDuration") / 1000.0,
 				"hits":_whole(linked, "SpellPlateDuration") / _whole(linked, "SpellPlateInterval") + 1,
 				"erase":float(_whole(linked, "EraseOnDistance")) * ROWS.CELL, "hit":hit}

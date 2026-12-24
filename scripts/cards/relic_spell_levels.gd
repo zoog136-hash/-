@@ -18,7 +18,7 @@ static var last_error: String = "source_missing"
 
 const BAKE = preload("res://scripts/resources/current523_bake_cache.gd")
 const BAKE_NAME := "relic_spell_levels"
-const BAKE_CODE: Array[String] = ["res://scripts/cards/relic_spell_levels.gd", "res://scripts/cards/relic_spell_effects.gd", "res://scripts/resources/zip_table_rows.gd"]
+const BAKE_CODE: Array[String] = ["res://scripts/cards/relic_spell_levels.gd", "res://scripts/cards/relic_spell_effects.gd", "res://scripts/cards/relic_spell_invoke.gd", "res://scripts/resources/zip_table_rows.gd"]
 static var bake_enabled: bool = true
 
 static func _table(archive: ZIPReader, name_value: String) -> Array:

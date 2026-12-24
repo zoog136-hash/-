@@ -40,12 +40,19 @@ func clear() -> void:
 	gaps.clear()
 	for id: String in charges: charges[id]["active"] = 0
 
-static func _bonus_rows(spell_id: int) -> Array:
+## `stage`: the skill card stage; a stage row replaces the base row of its type.
+static func _bonus_rows(spell_id: int, stage: int = 0) -> Array:
 	var result: Array = []
-	for link: Dictionary in SOURCE.related("SpellBonus","SpellClassID",spell_id):
-		if int(link.get("MinSpellLevel",0))!=0: continue
+	var links: Array = SOURCE.related("SpellBonus","SpellClassID",spell_id)
+	var raised: Dictionary = {}
+	if stage>0:
+		for link: Dictionary in links:
+			var level: int = int(link.get("MinSpellLevel",0))
+			var type: int = int(SOURCE.row("Bonus",int(link.get("BonusID",-1))).get("BonusTypeID",-1))
+			if level<=stage and level>int(raised.get(type,0)): raised[type] = level
+	for link: Dictionary in links:
 		var bonus: Dictionary = SOURCE.row("Bonus",int(link.get("BonusID",-1)))
-		if bonus.is_empty(): continue
+		if bonus.is_empty() or int(link.get("MinSpellLevel",0))!=int(raised.get(int(bonus.get("BonusTypeID",-1)),0)): continue
 		result.append({"type":str(SOURCE.row("BonusType",int(bonus.get("BonusTypeID",-1))).get("Name","")),"bonus":bonus})
 	return result
 

@@ -36,11 +36,11 @@
   "lmref_60123ce76d64b94a": {
    "name": "썬더 플릭",
    "rows": "107293 -> 313473 -> 107273 (SpellAttackMultiple 2, CastDelay 1000); BuffClass 84883 -> InvokeOption 19083 (+50); 기가 드라이브 107403",
-   "summary": "창의 일반 공격이 빗나가도 5% 확률로 50의 피해를 두 번 줍니다. 회피되지 않습니다.",
+   "summary": "창의 일반 공격이 빗나가도 5% 확률로 창 피해에 50을 더해 두 번 공격합니다. 회피되지 않습니다.",
    "set": {"power": 50, "proc_chance": 0.05, "hits": 2, "element": "physical", "proc_cooldown": 1},
    "drop": ["status", "status_chance", "duration"],
    "options": [
-    {"chance": 0.05, "weapons": [4], "on_miss": true, "main_target": true, "reuse": 1.0, "waves": [{"base": 50, "own_hits": true}], "link": 313473, "option": 19073}
+    {"chance": 0.05, "weapons": [4], "on_miss": true, "main_target": true, "reuse": 1.0, "waves": [{"base": 50, "weapon": true, "own_hits": true}], "link": 313473, "option": 19073}
    ]
   }
  }

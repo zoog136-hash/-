@@ -124,6 +124,7 @@ func configure(owner: Node) -> void:
 		if str(fact.hp_display).is_valid_int(): row.class_costs[job]["hp"]=int(fact.hp_display)
 		row.class_references[job]=fact.duplicate(true)
 	relations.merge(current_official.local_design.get("relations",{}))
+	source523.spell_in_effect = _spell_in_effect
 	source523.configure_arguments()
 	var gravity: Dictionary = source523.elven_gravity_record()
 	if not gravity.is_empty():
@@ -599,15 +600,97 @@ func _resolve_in_current_cache(record: Dictionary) -> Dictionary:
 			var result: Dictionary = _resolve_uncached(by_id[id])
 			var identity: Dictionary = by_id.get(str(result.get("relic_resolved_id", id)), {})
 			resolved_cache[id] = RELIC_LEVELS.project(world, result, identity, enabled(record))
+			_apply_spell_stage(resolved_cache[id], by_id[id])
 		return resolved_cache[id]
 	return _resolve_uncached(record)
+
+## Stage (0..4) of a SpellClass: its skill card's enhancement stage plus the
+## equipped relic's raise of that card's grade (player_skills523.apply_stage).
+var _stage_state: Dictionary = {}
+var _spell_card_memo: Dictionary = {}
+
+func _stages() -> Dictionary:
+	if _stage_state.get("signature", "") == resolved_signature and not _stage_state.is_empty(): return _stage_state
+	var cards: Variant = world.get("skill_cards523")
+	var raised: bool = cards != null and cards.get("state") is Dictionary and cards.state.get("cards", {}).values().any(func(card: Dictionary) -> bool: return int(card.get("level", 0)) > 0)
+	var relic: Dictionary = {}
+	if RELIC_LEVELS.ensure_loaded():
+		var view: Dictionary = RELIC_LEVELS.for_world(world, world.equipped_catalog.get("성물", {}))
+		if view.active: relic = view.bonus_by_grade
+	_stage_state = {"signature":resolved_signature, "relic":relic, "any":raised or not relic.is_empty(), "levels":{},
+		"key":hash([RELIC_LEVELS.skill_card_key(world), relic, LEARNING_SOURCE.cache_generation()])}
+	return _stage_state
+
+func spell_stage(spell_id: int) -> int:
+	var state: Dictionary = _stages()
+	if not state.any: return 0
+	if not state.levels.has(spell_id):
+		var generation: int = LEARNING_SOURCE.cache_generation()
+		if int(_spell_card_memo.get("generation", -1)) != generation: _spell_card_memo = {"generation":generation}
+		if not _spell_card_memo.has(spell_id):
+			_spell_card_memo[spell_id] = {}
+			for card: Dictionary in LEARNING_SOURCE.related("BuffCard", "SpellClassID", spell_id):
+				if int(card.get("BuffCardDeckID", 0)) == SOURCE523.SKILL_CARD_DECK: _spell_card_memo[spell_id] = card
+		var card: Dictionary = _spell_card_memo[spell_id]
+		state.levels[spell_id] = 0 if card.is_empty() else clampi(RELIC_LEVELS.skill_card_level(world, int(card.ID)) + int(state.relic.get(int(card.GradeID), 0)), 0, SOURCE523.MAX_SPELL_STAGE)
+	return int(state.levels[spell_id])
+
+## The stage a skill's own rows are read at.
+func skill_stage(id: String) -> int:
+	if not _stages().any: return 0
+	var spell_id: int = int(by_id.get(id, {}).get("source_spell_class_id", source523.profiles.get(id, {}).get("row", {}).get("ID", 0)))
+	if spell_id <= 0: return 0
+	var from: int = source523.stage_source(spell_id)
+	return spell_stage(from if from > 0 else spell_id)
+
+func _apply_spell_stage(result: Dictionary, record: Dictionary) -> void:
+	var stage: int = skill_stage(str(record.get("id", "")))
+	if stage <= 0 or bool(result.get("runtime_blocked", false)) or not str(result.get("source523_block_reason", "")).is_empty() or not enabled(record): return
+	source523.stage_of = spell_stage
+	source523.apply_stage(result, record, str(world.job_class), stage, result.has("relic_spell_effect"), int(_stage_state.key))
 
 func resolve(record: Dictionary) -> Dictionary:
 	# Callers may alter a resolved action; never hand out the cached source.
 	return _resolved_reference(record).duplicate(true)
 
+## Whether an original spell is in effect: a timed buff while it runs, a passive
+## while it is learned and usable.
+func _spell_in_effect(spell_id: int) -> bool:
+	var record: Dictionary = by_id.get(source523.record_for_spell(spell_id), {})
+	if record.is_empty() or not enabled(record): return false
+	return str(record.get("activation", "")) == "passive" or world.active_skill_buffs.has(str(record.name))
+
+## The timed buffs other skills' cast groups wait for (매직 마스터): their state
+## is part of the projection signature.
+var _cast_group_buffs: PackedStringArray = []
+var _cast_group_revision: int = -1
+func _cast_group_state() -> int:
+	if _cast_group_revision != source523.revision:
+		_cast_group_revision = source523.revision
+		_cast_group_buffs = []
+		for profile: Dictionary in source523.profiles.values():
+			var needed: Dictionary = by_id.get(source523.record_for_spell(SOURCE523.cast_group_condition(profile)), {})
+			if str(needed.get("activation", "")) == "active" and not _cast_group_buffs.has(str(needed.name)): _cast_group_buffs.append(str(needed.name))
+	var state: int = 0
+	var buffs: Variant = world.get("active_skill_buffs")
+	if buffs is Dictionary:
+		for index: int in _cast_group_buffs.size():
+			if buffs.has(_cast_group_buffs[index]): state |= 1 << index
+	return state
+
+## 썬더 플릭, 나이트메어: the damage of the effect spell the caster's owned
+## SpellTransformID rows select.
+func _apply_effect_spell(result: Dictionary) -> void:
+	var effect: int = int(SOURCE523.REFERENCE_SOURCE_EFFECTS.get(str(result.get("id", "")), 0))
+	if effect <= 0 or source523.profiles.is_empty() or LEARNING_SOURCE.not_installed(): return
+	source523.apply_effect_spell(result, source523.transformed_effect(effect, func(id: String) -> bool: return owned(by_id.get(id, {})), possible_owned_records()))
+
+func _apply_weapon_range(result: Dictionary) -> void:
+	if result.has("source_weapon_range"): result["range"] = float(result.get("range", 0)) + float(result.source_weapon_range.get(source_weapon_type_id(), 0.0))
+	if bool(result.get("source523_attack_range", false)): result["range"] = maxf(float(world.tile_size), float(world._current_attack_range_cells()) * float(world.tile_size))
+
 func _relic_signature() -> String:
-	return "|relic:%d|%d|%d|%d" % [RELIC_LEVELS.state_key(world), int(world.level), hash(world.equipped_items.get("weapon", {})), hash(schools)]
+	return "|cast:%d|relic:%d|%d|%d|%d" % [_cast_group_state(), RELIC_LEVELS.state_key(world), int(world.level), hash(world.equipped_items.get("weapon", {})), hash(schools)]
 
 func _resolve_uncached(record: Dictionary) -> Dictionary:
 	var result: Dictionary = record.duplicate(true)
@@ -652,6 +735,8 @@ func _resolve_uncached(record: Dictionary) -> Dictionary:
 	if result.has("bow_range") and world._current_weapon_type() == "활": result["range"] = float(result.bow_range)
 	result = source523.apply_to(result, job, native_upgrade)
 	_replace_cost_and_mana(result)
+	_apply_effect_spell(result)
+	_apply_weapon_range(result)
 	for patch: Dictionary in public_upgrades:
 		result.merge(patch, true)
 		result["reference_upgrade523"] = true
@@ -726,7 +811,8 @@ func _ensure_stat_index() -> void:
 			projected.merge(resolved.get("reference_upgrade_stats", {}), true)
 			# A basic passive's own `stats` hold only the relic / skill card
 			# increments over the base rows (relic_spell_effects.project).
-			if record.has("basic_original523") and (spec.weapons.is_empty() or approx_weapon in spec.weapons):
+			# (its own rows already stand at the stage when stage523 is set).
+			if record.has("basic_original523") and not resolved.has("stage523") and (spec.weapons.is_empty() or approx_weapon in spec.weapons):
 				for key: String in resolved.get("stats",{}):
 					# `speed` is a multiplier (1.0 + increment), the rows are percents.
 					if key == "speed": projected["moveSpeedPct"] = float(projected.get("moveSpeedPct",0.0)) + (float(resolved.stats[key]) - 1.0) * 100.0

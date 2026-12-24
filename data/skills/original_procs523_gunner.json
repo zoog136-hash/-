@@ -1,0 +1,15 @@
+{
+ "schema": 1,
+ "note": "Same form as original_procs523.json (its note explains the fields).",
+ "skills": {
+  "lmref_66ee12f1915f0eb5": {
+   "name": "멀티 샷",
+   "rows": "17314 (#OFF) -> 105551 (#ON) BuffClass 84301: InvokeOption 18981, WeaponGroup 44 -> 105741 -> 105541",
+   "summary": "켜면 총 일반 공격이 빗나가도 10% 확률로 정제석 5개를 쓰고 대상 주변 3칸의 적을 공격합니다.",
+   "set": {"power": 80, "proc_chance": 0.1, "attack_type": "ranged", "element": "physical", "radius": 144, "proc_items": {"정제석": 5}},
+   "options": [
+    {"toggle": true, "chance": 0.1, "on_miss": true, "weapons": [34, 54, 74], "items": {"정제석": 5}, "waves": [{"shape": "target_circle", "cells": 3, "base": 80, "dice": 20, "sides": 6, "weapon": true, "attack_type": "ranged", "spell": 105541}], "link": 306451, "option": 18981}
+   ]
+  }
+ }
+}

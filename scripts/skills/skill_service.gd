@@ -440,6 +440,11 @@ func _end_refusal(manual: bool, previous: String) -> void:
 static func is_area_cast(skill: Dictionary) -> bool:
 	return AREA_CAST_MODES.has(str(skill.get("mode", ""))) and AREA_CAST_SHAPES.has(str(skill.get("shape", "single")))
 
+## An area cast at one target (player_skills523._aim_area, and the public
+## profiles' target_circle): it needs that target in range like a single cast.
+static func aimed_area(skill: Dictionary) -> bool:
+	return str(skill.get("shape", "")) == "target_circle" and (bool(skill.get("aimed_area523", false)) or PUBLIC_COMBAT.uses_local_effect(skill))
+
 const AREA_CAST_MODES: Array[String] = ["attack", "status", "turn_undead"]
 const AREA_CAST_SHAPES: Array[String] = ["self_circle", "circle", "target_circle", "area", "line", "cone"]
 
@@ -448,7 +453,7 @@ func is_area_quickslot(record: Dictionary) -> bool:
 	# the resolved shape without making a mutable copy on the regular poll.
 	if not is_area_cast(record): return false
 	var skill: Dictionary = catalog._resolved_reference(record)
-	return is_area_cast(skill) and not bool(skill.get("spell_move523", {}).get("ok", false)) \
+	return is_area_cast(skill) and not bool(skill.get("aimed_area523", false)) and not bool(skill.get("spell_move523", {}).get("ok", false)) \
 		and not progression.is_toggle(skill) and not stackable.handles(skill)
 
 func cast_auto_area(record: Dictionary) -> bool:
@@ -466,7 +471,7 @@ func _cast_impl(record: Dictionary, manual: bool, loading: bool, area_only: bool
 	var resolved: Dictionary = catalog._resolved_reference(record)
 	var area: bool = is_area_cast(resolved)
 	var local_effect: bool = PUBLIC_COMBAT.uses_local_effect(resolved)
-	var targeted_area: bool = local_effect and str(resolved.get("shape", "")) == "target_circle"
+	var targeted_area: bool = aimed_area(resolved)
 	var ground_area: bool = area and not targeted_area
 	if area_only:
 		if not area or bool(resolved.get("spell_move523", {}).get("ok", false)) \
@@ -494,6 +499,7 @@ func _cast_impl(record: Dictionary, manual: bool, loading: bool, area_only: bool
 	# Cast-speed options reduce cooldown through the world's shared policy;
 	# they must not also accelerate the contact/presentation timeline.
 	skill["cast_time"] = float(skill.get("cast_time", .42))
+	if manual and skill.has("undead_heal523"): _aim_heal_at_undead(skill)
 	var mode := str(skill.mode)
 	if bool(skill.get("spell_move523", {}).get("ok", false)): return _cast_spell_move(skill)
 	if mode=="teleport" and world.get("growth")!=null and world.growth.travel.enabled():
@@ -577,6 +583,17 @@ func _cast_impl(record: Dictionary, manual: bool, loading: bool, area_only: bool
 		return outcome.get("ok",false)
 	return _commit_cast(skill,mode,target,dash_only,dash_end,teleport_landing,area_quote)
 
+## A pressed heal on a selected undead in range is that heal's damage. AUTO
+## recovery stays on the caster.
+func _aim_heal_at_undead(skill: Dictionary) -> void:
+	var rule: Dictionary = skill.undead_heal523
+	var target: TwilightMonster = world._skill_target(float(rule.range)) if is_instance_valid(world.selected_monster) else null
+	if not is_instance_valid(target) or not target.is_undead(): return
+	var dice: Dictionary = skill.heal_dice
+	for key: String in ["heal", "heal_percent", "heal_dice", "statuses", "stats", "source_next523"]: skill.erase(key)
+	skill.merge({"mode":"attack", "shape":"single", "targets":1, "attack_type":"magic", "element":str(rule.element), "range":float(rule.range), "power":int(dice.base),
+		"source_damage_dice":{"number":int(dice.number), "sides":int(dice.sides)}, "mp":int(rule.mp), "hp":int(rule.hp), "items":rule.get("items", {}).duplicate()}, true)
+
 static func _has_custom_cast_owner(skill: Dictionary) -> bool:
 	return bool(skill.get("local_design", false)) and str(skill.get("local_kind", "")) != "generic"
 
@@ -607,7 +624,7 @@ func _commit_held_cast(skill: Dictionary, mode: String, target: TwilightMonster,
 		world._update_hud()
 		return true
 	var registers: bool = mode in ["attack", "status", "turn_undead"] and not dash_only
-	var area: bool = is_area_cast(skill) and not (local_effect and str(skill.get("shape", "")) == "target_circle")
+	var area: bool = is_area_cast(skill) and not aimed_area(skill)
 	var origin: Vector2 = world.player.global_position
 	if dash_end.is_finite(): estimated_nodes.move_to(dash_end)
 	var registered: int = -1
@@ -677,6 +694,9 @@ func _commit_held_cast(skill: Dictionary, mode: String, target: TwilightMonster,
 			if skill.has("approx_self_child"):
 				var self_child: Dictionary = skill.approx_self_child
 				while not self_child.is_empty():
+					if self_child.has("pc_area"):
+						approx_pc_area(id, self_child, null)
+						break
 					approx_cast_child(id, self_child, null)
 					self_child = self_child.get("next", {})
 		"detect":
@@ -733,6 +753,9 @@ func _commit_held_cast(skill: Dictionary, mode: String, target: TwilightMonster,
 	var follow: Dictionary = skill.get("source_next523", {})
 	_approx_effects_deferred = true
 	while not follow.is_empty():
+		if follow.has("pc_area"):
+			approx_pc_area(id, follow, target if is_instance_valid(target) else null)
+			break
 		approx_cast_child(id, follow, target if is_instance_valid(target) else null)
 		follow = follow.get("next", {})
 	_flush_approx_target_effects()
@@ -839,7 +862,7 @@ func launch_at_marker(action: Dictionary, target: TwilightMonster) -> void:
 		var ammo_id: int = Catalog.SOURCE523.visual_ammo_id(own)
 		ammo = AMMO_FLIGHT.source_spell_ammo(spell_row,ammo_id,world.player.original_source_preview)
 	var landed_skill: Dictionary = skill
-	if hits > 1 and local_effect:
+	if hits > 1 and (local_effect or aimed_area(skill)):
 		# The marker already split this cast into one flight per original hit.
 		# Re-reading SpellAttackMultiple in each callback made four hits sixteen.
 		landed_skill = skill.duplicate(false)
@@ -1074,6 +1097,8 @@ func _area_candidates(skill: Dictionary, shape: String, origin: Vector2, center:
 	var radius_squared: float = radius * radius
 	var line: bool = shape == "line"
 	var cone: bool = shape == "cone" and direction != Vector2.ZERO
+	# A circular sector (TargettingType 111): `radius` cells within the angle.
+	var sector: float = cos(deg_to_rad(float(skill.get("sector_angle", 90.0)) / 2.0)) - 0.0001 if shape == "sector" and direction != Vector2.ZERO else -2.0
 	var reach: float = float(skill.get("range", 0.0))
 	var forward: Vector2 = direction.normalized() if direction != Vector2.ZERO else origin.direction_to(center)
 	var end: Vector2 = origin + forward * reach if line else origin
@@ -1121,6 +1146,7 @@ func _area_candidates(skill: Dictionary, shape: String, origin: Vector2, center:
 				and absf(offset.cross(forward)) * reach <= radius * depth): continue
 		elif not (position.distance_squared_to(nearest) <= radius_squared):
 			continue
+		if sector > -2.0 and forward.dot(origin.direction_to(position)) < sector and not position.is_equal_approx(origin): continue
 		if not Catalog.SOURCE523.target_allowed(skill, monster):
 			can_remember = false
 			continue
@@ -1158,6 +1184,9 @@ func impact(skill: Dictionary, primary: TwilightMonster, expected_life: int = -1
 	# checked once for all of them.
 	var holds: bool = world.has_method("_worn_hold_begin")
 	if holds: world._worn_hold_begin()
+	# The original area around its target (파이어 볼) lands as one explosion there.
+	if bool(skill.get("aimed_area523", false)) and is_instance_valid(primary) and aimed_area(skill):
+		area_cast = true; effect_on_target = true; aimed = primary
 	_held_impact(skill, primary, expected_life, direction, area_cast, effect_on_target, aimed)
 	if skill.has("execution_spell_id") and is_instance_valid(primary) and (expected_life < 0 or primary.life_id == expected_life): original_procs.on_cast(skill, primary)
 	if holds: world._worn_hold_end()
@@ -1186,6 +1215,7 @@ func _held_impact(skill: Dictionary, primary: TwilightMonster, expected_life: in
 			else: npcs.append(victim)
 		requiem_genocide_strikes(skill, npcs, area_cast)
 		victims = players
+	var follow_area: Dictionary = {}
 	for target: TwilightMonster in victims:
 		if not is_instance_valid(target) or target.dead: continue
 		if str(skill.mode) == "turn_undead":
@@ -1212,11 +1242,14 @@ func _held_impact(skill: Dictionary, primary: TwilightMonster, expected_life: in
 		if skill.has("approx_child"):
 			# TWILIGHT 근사 active: the original spell (and its follow-ups) as damage/debuff.
 			var child: Dictionary = skill.approx_child
+			var single: bool = str(skill.get("shape","single")) == "single"
 			_approx_effects_deferred = true
 			while not child.is_empty() and is_instance_valid(target) and not target.dead:
 				# The root row of an area active is already this cast's own area.
-				if child.has("pc_area") and (child != skill.approx_child or str(skill.get("shape","single")) == "single"):
-					approx_pc_area(str(skill.id), child, target)
+				if child.has("pc_area") and (single or not is_same(child, skill.approx_child)):
+					# A follow-up area of an area cast runs once (다크스타 58812), not per victim.
+					if single: approx_pc_area(str(skill.id), child, target)
+					else: follow_area = child
 					break
 				approx_cast_child(str(skill.id), child, target)
 				child = child.get("next", {})
@@ -1263,6 +1296,7 @@ func _held_impact(skill: Dictionary, primary: TwilightMonster, expected_life: in
 				vfx.emit_skill(presentation_id(skill), "resist", target.combat_hit_position())
 				_emit_verified_source_effect(skill, "fail", target.combat_hit_position())
 		if not target.dead: trigger("on_hit", target, skill)
+	if not follow_area.is_empty(): approx_pc_area(str(skill.id), follow_area, primary if is_instance_valid(primary) and not primary.dead else null)
 	if skill.has("self_stacks"):
 		var config: Dictionary = skill.self_stacks
 		stack(str(skill.id), {"atk":config.get("atk", 2)}, int(config.get("max", 3)), float(config.get("duration", 15)))
@@ -1415,15 +1449,35 @@ func fire_expire_spell(owner: String, spec: Dictionary, target: TwilightMonster)
 ## 사용자 결정 B 2026-12-10 (2026-11-16 pvp_only_to_npc 방침): an original
 ## enemy-PC area row (player_skills523 `pc_area`) runs the rest of the chain on
 ## up to `limit` living monsters within `radius` of the struck target, nearest
-## first (the target itself first). One pass each; no per-hit nodes.
+## first (the target itself first, unless the row leaves it out). One pass each;
+## no per-hit nodes. An area around the caster needs no `center`; a follow-up
+## with an area of its own starts over with that one.
 func approx_pc_area(owner: String, child: Dictionary, center: TwilightMonster) -> void:
-	var area: Dictionary = child.pc_area
-	var victims: Array[TwilightMonster] = targets({"shape":"target_circle","radius":float(area.radius),"targets":int(area.limit)}, center)
-	for victim: TwilightMonster in victims:
-		var cursor: Dictionary = child
-		while not cursor.is_empty() and is_instance_valid(victim) and not victim.dead:
-			approx_cast_child(owner, cursor, victim)
-			cursor = cursor.get("next", {})
+	var start: Dictionary = child
+	var facing: Vector2 = world.player.global_position.direction_to(center.global_position) if is_instance_valid(center) else world.player.motion.direction
+	while not start.is_empty():
+		var area: Dictionary = start.pc_area
+		var around_caster: bool = bool(area.get("around_caster", false))
+		var after: Dictionary = {}
+		var victims: Array[TwilightMonster] = []
+		if around_caster or is_instance_valid(center):
+			if bool(start.get("dash", false)): _approx_dash(center)
+			var skip: bool = bool(area.get("skip_target", false)) and not around_caster
+			var shape: Dictionary = {"shape":"sector" if area.has("angle") else "self_circle" if around_caster else "target_circle", "radius":float(area.radius), "targets":int(area.limit) + int(skip)}
+			if area.has("angle"): shape["sector_angle"] = float(area.angle)
+			victims = targets(shape, null if around_caster else center, facing)
+			if skip:
+				victims.erase(center)
+				if victims.size() > int(area.limit): victims.resize(int(area.limit))
+		for victim: TwilightMonster in victims:
+			var cursor: Dictionary = start
+			while not cursor.is_empty() and is_instance_valid(victim) and not victim.dead:
+				if not is_same(cursor, start) and cursor.has("pc_area"): break
+				approx_cast_child(owner, cursor, victim, false)
+				cursor = cursor.get("next", {})
+		after = start.get("next", {})
+		while not after.is_empty() and not after.has("pc_area"): after = after.get("next", {})
+		start = after
 
 ## 우라칸: the bundle's enemy-PC damage/debuff children on monsters around the caster.
 func approx_pc_area_after_buff(skill: Dictionary) -> void:
@@ -1446,9 +1500,22 @@ func turn_undead_chance(skill: Dictionary, target: TwilightMonster) -> float:
 	if target.status_immunities.has("turnUndead") or target.status_immunities.has("turn_undead"): return 0.0
 	# The original formula is undisclosed. These bounds, the upgrade bonus and
 	# the default boss exclusion are explicitly CUSTOM_BALANCE in balance.json.
-	var chance := clampf(hit_chance(skill, target) + float(skill.get("turn_accuracy_bonus", 0)), float(skill.get("turn_min_chance", .05)), float(skill.get("turn_max_chance", .99)))
+	var chance: float = clampf(hit_chance(skill, target) + float(skill.get("turn_accuracy_bonus", 0)), float(skill.get("turn_min_chance", .05)), float(skill.get("turn_max_chance", .99)))
+	# With the original rows the chance is theirs (81: 30 %, at most 61 %).
+	if skill.has("source_hit_chance"): chance = clampf(float(skill.source_hit_chance) + float(skill.get("turn_accuracy_bonus", 0)), 0.0, 1.0)
 	if target.is_boss: chance *= clampf(float(skill.get("turn_boss_factor", 0)), 0, 1)
 	return chance
+
+## SideEffectBuffClassID of a failed 턴 언데드 (31521 버서커스, 320 s).
+func _turn_undead_side_effect(skill: Dictionary, target: TwilightMonster) -> void:
+	var side: Dictionary = skill.get("source_side_effect", {})
+	if side.is_empty() or world.rng.randf() >= float(side.chance): return
+	status.set_modifiers(target, "side:" + str(skill.id), float(side.seconds), side.modifiers)
+	var row: Dictionary = _current_source_effect_row(skill)
+	if int(side.sprite) <= 0 or row.is_empty(): return
+	row = row.duplicate()
+	row["EffectSpriteID"] = int(side.sprite)
+	world.player.original_source_preview.notify_current_source_spell_event(row, "effect", target.combat_hit_position(), world.player.motion.facing8)
 
 static func roll_turn_undead(random: RandomNumberGenerator, chance: float) -> bool:
 	return random.randf() < clampf(chance, 0, 1)
@@ -1463,6 +1530,7 @@ func resolve_turn_undead(skill: Dictionary, target: TwilightMonster) -> void:
 		vfx.emit_skill(presentation_id(skill), "resist", target.combat_hit_position())
 		_emit_verified_source_effect(skill, "fail", target.combat_hit_position())
 		world.hud.append_log(str(skill.name) + " · " + target.monster_name + " 저항")
+		_turn_undead_side_effect(skill, target)
 		return
 	# Use the NPC death signal/drop/XP path, with no weapon lifesteal, critical
 	# roll or recursive on-hit proc attached to this instant-death effect.
@@ -1480,20 +1548,25 @@ static func spell_ignores(skill: Dictionary, flag: String) -> bool:
 	return flags is Dictionary and bool(flags.get(flag, false))
 
 func hit_chance(skill: Dictionary, target: TwilightMonster) -> float:
+	# 마나 드레인 348: the spell's own SpellHitProbabilityBase.
+	if skill.has("source_hit_chance"): return float(skill.source_hit_chance)
 	if str(skill.get("attack_type", "")) == "magic":
 		# Original IgnoreMagicResistance: the target's MR does not lower the hit.
 		var resistance: int = 0 if spell_ignores(skill, "magic_resistance") else world.card_collections.magic_resistance_after_pierce(maxi(0, target.magic_resistance + int(status.modifier(target, "mr"))))
 		return world._magic_hit_chance(world._magic_accuracy_stat() + int(stat("magicPenetration")), resistance)*world.halphas_star.combat.hit_factor(world.player)
 	var accuracy: int = world._ranged_accuracy_stat() if str(skill.get("attack_type", "")) == "ranged" else world._melee_accuracy_stat()
-	return physical_hit_chance(accuracy, target,str(skill.get("attack_type","melee")))
+	accuracy += int(skill.get("source_addition_hit", 0))
+	return physical_hit_chance(accuracy, target,str(skill.get("attack_type","melee")), float(skill.get("source_ignore_dodge", 0.0)))
 
-func physical_hit_chance(accuracy: int, target: TwilightMonster,attack_kind: String="melee") -> float:
+func physical_hit_chance(accuracy: int, target: TwilightMonster,attack_kind: String="melee", ignore_dodge: float=0.0) -> float:
 	# Normal attacks and physical skills read the same live, life-scoped defense.
 	# Keep the shared formula's AC normalization and nonnegative DG floor.
 	var avoidance: float=status.modifier(target,"er" if attack_kind=="ranged" else "dg")
 	avoidance+=status.modifier(target,"source_ranged_evasion" if attack_kind=="ranged" else "source_melee_evasion")
 	if attack_kind == "ranged" and world.job_class == "요정": avoidance -= stat("rangedPierce")
 	if bool(target.get_meta("is_player_combatant",false)):avoidance-=world.pvp_evasion_ignore_stat(attack_kind)
+	# IgnoreDodgeProb of the skill's own spell: that share of the evasion is passed by.
+	if ignore_dodge > 0.0 and avoidance > 0.0: avoidance *= 1.0 - ignore_dodge
 	# Original Pierce{Melee,Range}Evasion lowers the target's DG/ER at this
 	# avoidance step, never below 0, and is never accuracy (decision a-2,
 	# 2026-12-10): a target with no evasion is hit exactly as before.
@@ -2139,7 +2212,8 @@ func approx_attack_spells(target: TwilightMonster, attack: Dictionary) -> void:
 		if fired.has(owner) or (bool(invoke.get("main_target_only",false)) and not bool(attack.get("main_target",true))): continue
 		if world.rng.randf() >= clampf(float(invoke.get("chance",0)), 0, 1): continue
 		fired[owner] = true
-		approx_cast_child(owner, invoke.spell, target)
+		if invoke.spell.has("pc_area"): approx_pc_area(owner, invoke.spell, target)
+		else: approx_cast_child(owner, invoke.spell, target)
 
 ## TWILIGHT 근사 (4) "이동기": move next to the target (walkable cell only).
 func _approx_dash(target: TwilightMonster) -> void:
@@ -2167,10 +2241,10 @@ func _flush_approx_target_effects() -> void:
 		var target: Variant = entry[2]
 		if is_instance_valid(target) and not target.dead: _emit_verified_source_effect(entry[0], entry[1], target.combat_hit_position())
 
-func approx_cast_child(owner: String, child: Dictionary, target: TwilightMonster) -> void:
+func approx_cast_child(owner: String, child: Dictionary, target: TwilightMonster, may_dash: bool = true) -> void:
 	var record: Dictionary = catalog.record_for(owner)
 	var name: String = str(record.get("name", owner))
-	if bool(child.get("dash", false)) and str(child.get("effect","")) != "dash": _approx_dash(target)
+	if may_dash and bool(child.get("dash", false)) and str(child.get("effect","")) != "dash": _approx_dash(target)
 	match str(child.get("effect","")):
 		"damage":
 			# A self-cast child chain (approx_self_child) has no target to hit.
@@ -2329,7 +2403,7 @@ func auto_wants(skill: Dictionary, target: TwilightMonster = null) -> bool:
 	if not ready(skill): return false
 	skill = catalog._resolved_reference(skill)
 	if progression.is_toggle(skill) or str(skill.get("mode",""))=="source_toggle" or (bool(skill.get("reference_approx523",false)) and skill.mode=="toggle_proc"):return false
-	if is_area_cast(skill) and not (PUBLIC_COMBAT.uses_local_effect(skill) and skill.get("shape") == "target_circle"): return _has_area_target(skill)
+	if is_area_cast(skill) and not aimed_area(skill): return _has_area_target(skill)
 	if str(skill.get("mode", "")) in ["attack", "status", "turn_undead"] and is_instance_valid(target) and not Catalog.SOURCE523.target_allowed(skill, target): return false
 	if bool(skill.get("local_design",false)) and str(skill.get("local_kind",""))!="generic": return local_runtime.auto_wants(skill)
 	match str(skill.mode):

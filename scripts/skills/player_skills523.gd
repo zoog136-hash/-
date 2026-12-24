@@ -185,7 +185,7 @@ const SOURCE_DIRECT_PASSIVE_STATS := {
 ## row is read against AI users (world._pvp_stat) or, without a reader, kept as
 ## data; alone it does not open a skill. Returns {"reason":...} otherwise.
 func source_direct_passive(id: String, job: String) -> Dictionary:
-	var profile: Dictionary = profiles.get(id, {})
+	var profile: Dictionary = _profile(id)
 	if profile.is_empty(): return {"reason":"원본 프로필 없음"}
 	var row: Dictionary = profile.row
 	if int(row.SpellTypeID) != 3: return {"reason":"액티브 주문(SpellType %d)의 효과 실행 계약 없음(아래 보류 이유 참고)" % int(row.SpellTypeID)}
@@ -290,6 +290,214 @@ func approx_rules() -> Dictionary:
 		approx_policy = value if value is Dictionary and int(value.get("schema",0)) == 1 else {"schema":0}
 	return approx_policy
 
+## ---- Skill card / relic stages (SpellBonus·BuffBonus MinSpellLevel 1..4) ----
+## Full skill audit 2026-12-23: a stage row replaces the base row of the same
+## bonus, application and character condition. The rows are read here as they
+## stand at the stage and handed on as base rows (MinSpellLevel 0), so every
+## reader below, child spells and InvokeOption chances included, needs no stage
+## rule of its own. A child spell with a SpellLevelFrom row takes the stage of
+## the spell named there; any other child takes the stage of the spell read.
+const SKILL_CARD_DECK := 41
+const MAX_SPELL_STAGE := 4
+## SpellClass ID -> stage (skill_catalog.spell_stage).
+var stage_of: Callable = Callable()
+var _staging: bool = false
+var _stage: int = 0
+var _stage_reads_cards: bool = false
+var _stage_from: Dictionary = {}
+var _stage_memo: Dictionary = {}
+var _stage_generation: int = -1
+
+static func rows_at_stage(rows: Array, stage: int) -> Array:
+	var best: Dictionary = {}
+	var keys: Array[String] = []
+	for entry: Dictionary in rows:
+		var level: int = int(entry.link.get("MinSpellLevel", 0))
+		var key: String = "%d|%d|%d|%d|%d" % [int(entry.bonus.get("BonusTypeID", -1)), int(entry.bonus.get("BonusApplicationTypeID", 0)), int(entry.bonus.get("BonusApplicationTargetID", 0)),
+			int(entry.link.get("CharacterLevel", 0)), int(entry.link.get("CharacterClass", 0))]
+		keys.append(key)
+		if level <= stage and level > int(best.get(key, -1)): best[key] = level
+	var result: Array = []
+	for index: int in rows.size():
+		var entry: Dictionary = rows[index]
+		var level: int = int(entry.link.get("MinSpellLevel", 0))
+		if level != int(best.get(keys[index], -1)): continue
+		if level > 0:
+			entry = entry.duplicate()
+			entry["link"] = entry.link.duplicate()
+			entry.link["MinSpellLevel"] = 0
+		result.append(entry)
+	return result
+
+## The spell whose card gives `spell_id` its stage: SpellLevelFrom, 0 when it names none.
+func stage_source(spell_id: int) -> int:
+	if not _stage_from.has(spell_id):
+		var from: int = 0
+		for entry: Dictionary in SOURCE_SPELLS.describe(spell_id).get("bonuses", []):
+			if str(entry.type.get("Name", "")) == "SpellLevelFrom" and _source_integer(entry.bonus.get("Value")): from = int(entry.bonus.Value)
+		_stage_from[spell_id] = from
+	return int(_stage_from[spell_id])
+
+func _stage_for(spell_id: int) -> int:
+	var from: int = stage_source(spell_id)
+	return int(stage_of.call(from)) if from > 0 and stage_of.is_valid() and _stage_reads_cards else _stage
+
+func _spell_detail(spell_id: int) -> Dictionary:
+	var detail: Dictionary = SOURCE_SPELLS.describe(spell_id)
+	if _staging: detail["bonuses"] = rows_at_stage(detail.get("bonuses", []), _stage_for(spell_id))
+	return detail
+
+## The buff of `spell_id`, at that spell's stage.
+func _buff_detail(buff_id: int, spell_id: int) -> Dictionary:
+	var detail: Dictionary = SOURCE_BUFFS.describe(buff_id)
+	if _staging: detail["bonuses"] = rows_at_stage(detail.get("bonuses", []), _stage_for(spell_id))
+	return detail
+
+func _profile(id: String) -> Dictionary:
+	var profile: Dictionary = profiles.get(id, {})
+	return _profile_at_stage(profile, _stage) if _staging and not profile.is_empty() else profile
+
+static func _profile_at_stage(profile: Dictionary, stage: int) -> Dictionary:
+	var result: Dictionary = profile.duplicate(false)
+	result["bonuses"] = rows_at_stage(profile.bonuses, stage)
+	result["buffs"] = profile.buffs.map(func(buff: Dictionary) -> Dictionary:
+		var staged: Dictionary = buff.duplicate(false)
+		staged["bonuses"] = rows_at_stage(buff.bonuses, stage)
+		return staged)
+	return result
+
+## Runs `build` with the rows of `stage`.
+func _at_stage(stage: int, build: Callable) -> Variant:
+	_staging = true
+	_stage = stage
+	_stage_reads_cards = stage > 0
+	var result: Variant = build.call()
+	_staging = false
+	_stage = 0
+	_stage_reads_cards = false
+	return result
+
+## Record fields an active's stage rows can change. A skill bound in
+## relic_spell_bindings523 already has its own SpellClass's direct rows raised
+## (relic_spell_effects); only what its child spells hold is left for it.
+const STAGE_FIELDS: Array[String] = ["power", "source_damage_dice", "heal_dice", "stats", "duration", "duration_bounds", "status_chance", "mana", "heal_percent", "source_next523",
+	"approx_child", "approx_self_child", "approx_pc_area_after_buff", "runtime_desc"]
+const STAGE_CHILD_FIELDS: Array[String] = ["source_next523", "approx_child", "approx_self_child", "approx_pc_area_after_buff"]
+
+## The stage increments of `record` (its catalog row) added to `result` (the
+## resolved copy). `stages` is the state every stage comes from; the rows are
+## read once per skill and state.
+func apply_stage(result: Dictionary, record: Dictionary, job: String, stage: int, bound: bool, stages: int) -> void:
+	if _stage_generation != stages:
+		_stage_memo.clear()
+		_stage_generation = stages
+	var id: String = str(record.get("id", ""))
+	var key: String = "%s|%s|%d|%s" % [id, job, stage, bound]
+	if not _stage_memo.has(key): _stage_memo[key] = _stage_changes(record, job, stage, bound)
+	var change: Dictionary = _stage_memo[key]
+	if change.is_empty(): return
+	if change.has("passive"): result["source_approx523"] = change.passive
+	for field: String in change.get("fields", {}):
+		var pair: Array = change.fields[field]
+		if result.has(field): result[field] = _shifted(result[field], pair[0], pair[1])
+		elif pair[1] != null: result[field] = pair[1].duplicate(true) if pair[1] is Dictionary or pair[1] is Array else pair[1]
+	result["stage523"] = stage
+	if not bound:
+		result["relic_spell_effect"] = {"spell_id":int(change.spell_id), "base_level":stage, "effective_level":stage, "active":true, "code":"ready",
+			"applied":change.applied, "pending":[], "blockers":[], "buff_level_changes":false}
+
+func _stage_changes(record: Dictionary, job: String, stage: int, bound: bool) -> Dictionary:
+	var id: String = str(record.get("id", ""))
+	var spell_id: int = int(record.get("source_spell_class_id", profiles.get(id, {}).get("row", {}).get("ID", 0)))
+	var change: Dictionary = {"spell_id":spell_id, "applied":[]}
+	if record.has("source_approx523"):
+		var spec: Dictionary = _at_stage(stage, _stage_passive.bind(id, str(record.get("class", "")), spell_id))
+		if not spec.has("rows"): return {}
+		var kept: Array = record.source_approx523.rows.filter(func(row: Dictionary) -> bool: return str(row.type).begins_with("kept_"))
+		if spec.rows + kept == record.source_approx523.rows and spec.invokes == record.source_approx523.invokes and spec.transforms == record.source_approx523.transforms: return {}
+		spec.rows.append_array(kept)
+		change["passive"] = spec
+		change.applied = _stage_notes(record.source_approx523, spec)
+		return change
+	var before: Dictionary = _at_stage(0, _stage_active.bind(record, job))
+	var after: Dictionary = _at_stage(stage, _stage_active.bind(record, job))
+	var fields: Dictionary = {}
+	var names: Array = STAGE_CHILD_FIELDS.duplicate() if bound else STAGE_FIELDS.duplicate()
+	var dice: Dictionary = before.get("source_damage_dice", {}) if before.get("source_damage_dice") is Dictionary else {}
+	if bound and int(dice.get("damage_spell_id", spell_id)) != spell_id: names.append_array(["power", "source_damage_dice"])
+	for field: String in names:
+		if before.get(field) != after.get(field): fields[field] = [before.get(field), after.get(field)]
+	if fields.is_empty(): return {}
+	change["fields"] = fields
+	if fields.has("power"): change.applied.append({"field":"power", "delta":float(fields.power[1]) - float(fields.power[0])})
+	return change
+
+func _stage_passive(id: String, job: String, spell_id: int) -> Dictionary:
+	if CLAN_BOOK.SPELLS.has(spell_id): return CLAN_BOOK.record(_source_profile(spell_id).get("profile", {}), bindings.get("class_ids", {})).get("source_approx523", {})
+	return source_approx_passive(id, job)
+
+func _stage_active(record: Dictionary, job: String) -> Dictionary:
+	var id: String = str(record.get("id", ""))
+	if record.get("source_direct523", {}).get("kind", "") == "passive_stats": return source_direct_passive(id, job)
+	var result: Dictionary = apply_to(record.duplicate(true), job, false)
+	if record.has("source_approx523_active"):
+		var spec: Dictionary = source_approx_active(id, str(record.get("class", "")))
+		if spec.has("reason"): return result
+		var opened: Dictionary = {"id":id}
+		_open_approx_active(opened, spec)
+		for field: String in STAGE_FIELDS:
+			if opened.has(field): result[field] = opened[field]
+	return result
+
+static func _shifted(current: Variant, before: Variant, after: Variant) -> Variant:
+	if before == after: return current
+	if before is Dictionary and after is Dictionary and current is Dictionary:
+		for key: Variant in after:
+			if not before.has(key): current[key] = after[key]
+			elif current.has(key): current[key] = _shifted(current[key], before[key], after[key])
+		return current
+	if before is Array and after is Array and current is Array and before.size() == after.size() and current.size() == after.size():
+		for index: int in after.size(): current[index] = _shifted(current[index], before[index], after[index])
+		return current
+	if (before is int or before is float) and (after is int or after is float) and (current is int or current is float): return current + (after - before)
+	return after.duplicate(true) if after is Dictionary or after is Array else after
+
+## What the stage adds, for the skill window.
+static func _stage_notes(before: Dictionary, after: Dictionary) -> Array:
+	var notes: Array = []
+	var low: Dictionary = approx_values({"rows":before.rows}, 999, -2)
+	var high: Dictionary = approx_values({"rows":after.rows}, 999, -2)
+	for stat: String in high:
+		var delta: float = float(high[stat]) - float(low.get(stat, 0.0))
+		if not is_zero_approx(delta): notes.append({"field":stat, "delta":delta})
+	for index: int in mini(before.invokes.size(), after.invokes.size()):
+		var delta: float = (float(after.invokes[index].chance) - float(before.invokes[index].chance)) * 100.0
+		if not is_zero_approx(delta): notes.append({"field":"발동률(%p)", "delta":delta})
+	return notes
+
+## One option of original_procs523*.json at `stage`: the chance of its BuffBonus
+## row and the damage of its wave spells.
+func stage_option(option: Dictionary, stage: int) -> void:
+	var link: Dictionary = SOURCE_ROWS.row("BuffBonus", int(option.get("link", 0)))
+	if option.has("chance") and not link.is_empty():
+		var own: Dictionary = SOURCE_ROWS.row("Bonus", int(link.BonusID))
+		var best: int = int(link.get("MinSpellLevel", 0))
+		for row: Dictionary in SOURCE_ROWS.related("BuffBonus", "BuffClassID", int(link.BuffClassID)):
+			if int(row.get("MinSpellLevel", 0)) <= best or int(row.MinSpellLevel) > stage or int(row.get("CharacterLevel", 0)) != int(link.get("CharacterLevel", 0)): continue
+			var bonus: Dictionary = SOURCE_ROWS.row("Bonus", int(row.BonusID))
+			if bonus.get("BonusTypeID") != own.get("BonusTypeID") or bonus.get("BonusApplicationTypeID") != own.get("BonusApplicationTypeID") or bonus.get("BonusApplicationTargetID") != own.get("BonusApplicationTargetID"): continue
+			best = int(row.MinSpellLevel)
+			option["chance"] = float(bonus.Value) / 1000000.0
+	if not option.has("waves"): return
+	option["waves"] = option.waves.map(func(wave: Dictionary) -> Dictionary:
+		if not wave.has("spell"): return wave
+		var before: Dictionary = original_damage_values(int(wave.spell))
+		var after: Dictionary = _at_stage(stage, original_damage_values.bind(int(wave.spell)))
+		if before == after: return wave
+		var staged: Dictionary = wave.duplicate()
+		staged["base"] = int(wave.base) + int(after.get("base", 0)) - int(before.get("base", 0))
+		return staged)
+
 ## Bound record id for an original SpellClass ID ("" when not bound).
 func record_for_spell(spell_id: int) -> String:
 	if _spell_records.is_empty():
@@ -356,20 +564,45 @@ const PC_AREA_TARGET_KINDS := [244, 352]
 ## row aimed at enemy PCs (TargetKind 244/352) hits that many monsters too.
 ## `row` gives TargetAreaRadius / TargetLimitCount, `effect_row` (default: the
 ## same row) the TargetKind. {} when it is not such an area.
+## 2026-12-23: every hostile target kind (데몰리션 98831, 샌드 스톰 97122), not
+## only enemy PCs. The area is around the caster (TargettingType 1 Self and 111
+## CircularSector, the latter only within its angle) or around the target;
+## IncludeTargettingTarget false leaves that target out (카이저 87478, 블레이드
+## 스턴 99741). No limit row = everyone in the area.
 func _pc_area(row: Dictionary, effect_row: Dictionary = {}) -> Dictionary:
 	var kind_row: Dictionary = row if effect_row.is_empty() else effect_row
-	if row.is_empty() or int(kind_row.get("TargetKindID",0)) not in PC_AREA_TARGET_KINDS: return {}
+	if row.is_empty() or not _hostile_kind(int(kind_row.get("TargetKindID",0))): return {}
 	var radius: float = float(row.get("TargetAreaRadius",0))
-	var limit: int = int(row.get("TargetLimitCount",0))
-	if radius <= 0.0 or limit <= 0: return {}
-	return {"radius":radius * 48.0, "limit":limit, "spell_id":int(row.get("ID",0))}
+	if radius <= 0.0: return {}
+	var area: Dictionary = {"radius":radius * 48.0, "limit":_sampled_target_count(row), "spell_id":int(row.get("ID",0))}
+	var targeting: int = int(row.get("TargettingTypeID",2))
+	if targeting in [1, SECTOR_TARGETING]: area["around_caster"] = true
+	elif row.get("IncludeTargettingTarget") == false: area["skip_target"] = true
+	if targeting == SECTOR_TARGETING: area["angle"] = _spell_value(int(row.get("ID",0)), "ShiftedCircularSectorAngle", 90)
+	return area
+
+const SECTOR_TARGETING := 111
+## TargetLimitCount 0 and no SampleTargetMaxCount: the rows and the texts
+## ("3칸 내 적", "3칸 내 PC 또는 NPC 모두") name no limit.
+const NO_TARGET_LIMIT := 999
+
+static func _hostile_kind(kind_id: int) -> bool:
+	if kind_id in PC_AREA_TARGET_KINDS: return true
+	var kind: String = str(SOURCE_ROWS.row("TargetKind", kind_id).get("Name", ""))
+	return kind in ["AllButMe", "Enemy", "TargetNEnemy", "AttackableNPC"] or monster_target_kind(kind)
+
+## One level-0 number of a spell's own rows, `fallback` when it has none.
+func _spell_value(spell_id: int, name: String, fallback: int = 0) -> int:
+	for entry: Dictionary in _spell_detail(spell_id).get("bonuses", []):
+		if str(entry.type.get("Name", "")) == name and int(entry.link.get("MinSpellLevel", 0)) == 0 and int(entry.bonus.get("BonusApplicationTypeID", 0)) == 0 and _source_integer(entry.bonus.get("Value")): return int(entry.bonus.Value)
+	return fallback
 
 func approx_child_spell(spell_id: int, allow_next: int = 0) -> Dictionary:
 	var row: Dictionary = SOURCE_ROWS.row("SpellClass", spell_id)
 	if row.is_empty() or row.get("TestSpell") != false: return {"reason":"%d 없음/테스트" % spell_id}
 	if int(row.get("SpellCompositionNode",0)) != 0 or int(row.get("SpellCategoryID",0)) == 371: return {"reason":"%d 조건 노드" % spell_id}
 	var rule: Dictionary = approx_rules().get("invokes",{}).get("child_spell",{})
-	var detail: Dictionary = SOURCE_SPELLS.describe(spell_id)
+	var detail: Dictionary = _spell_detail(spell_id)
 	var values: Dictionary = {}
 	var buff_id := 0
 	var ignored: Array[String] = []
@@ -490,7 +723,11 @@ func approx_child_spell(spell_id: int, allow_next: int = 0) -> Dictionary:
 			base.merge({"effect":"dash"})
 			return base
 	if buff_id <= 0: return {"reason":"%d 효과 없음" % spell_id}
-	return _with_expire_spell(_approx_buff_child(spell_id, buff_id, values, base, ignored), buff_id)
+	var buffed: Dictionary = _with_expire_spell(_approx_buff_child(spell_id, buff_id, values, base, ignored), buff_id)
+	if str(buffed.get("effect","")) == "debuff":
+		var debuff_area: Dictionary = _pc_area(row)
+		if not debuff_area.is_empty(): buffed["pc_area"] = debuff_area
+	return buffed
 
 ## A target debuff whose original buff casts a spell when it runs out
 ## (BuffBonus RemoveBuffAfterSpellClassID with RemoveBuffAfterActionByTimeout):
@@ -509,7 +746,7 @@ func _with_expire_spell(child: Dictionary, buff_id: int) -> Dictionary:
 		elif name == "RemoveBuffAfterActionByTimeout" and int(entry.bonus.get("Value",0)) == 1: timeout = true
 	if spell_id <= 0 or not timeout: return child
 	var values: Dictionary = {}
-	for entry: Dictionary in SOURCE_SPELLS.describe(spell_id).get("bonuses", []):
+	for entry: Dictionary in _spell_detail(spell_id).get("bonuses", []):
 		if int(entry.link.get("MinSpellLevel",0)) != 0 or int(entry.bonus.get("BonusApplicationTypeID",-1)) != 0 or not _source_integer(entry.bonus.get("Value")): continue
 		values[str(entry.type.get("Name",""))] = int(entry.bonus.Value)
 	if int(values.get("SpellDamagePercentByHPType",0)) != 4 or int(values.get("SpellDamagePercentByHP",0)) <= 0: return child
@@ -524,7 +761,7 @@ func _with_expire_spell(child: Dictionary, buff_id: int) -> Dictionary:
 ## The BuffClassID part of an approximated child spell: a self buff
 ## (SpellBuffDuration) or a target debuff / control status.
 func _approx_buff_child(spell_id: int, buff_id: int, values: Dictionary, base: Dictionary, ignored: Array[String]) -> Dictionary:
-	var buff: Dictionary = SOURCE_BUFFS.describe(buff_id)
+	var buff: Dictionary = _buff_detail(buff_id, spell_id)
 	if buff.get("buff_class",{}).is_empty() or buff.get("excluded") == true: return {"reason":"버프 %d 없음" % buff_id}
 	if int(values.get("SpellBuffDuration",0)) > 0:
 		var stats: Dictionary = {}
@@ -554,8 +791,13 @@ func _approx_buff_child(spell_id: int, buff_id: int, values: Dictionary, base: D
 	if low <= 0 or high < low: return {"reason":"%d 지속시간 없음" % spell_id}
 	var modifiers: Dictionary = {}
 	var control: Dictionary = {}
+	var later: bool = false # only its stage rows have a receiver (쉐도우 블라인드 41621)
 	for entry: Dictionary in buff.get("bonuses",[]):
 		var t: Dictionary = entry.get("type",{}); var b: Dictionary = entry.get("bonus",{}); var name: String = str(t.get("Name",""))
+		# A stage row replaces the base row (rows_at_stage); it is never added to it.
+		if int(entry.get("link",{}).get("MinSpellLevel",0)) != 0:
+			later = later or EQUIPMENT_SPELLS.BUFF_FIELDS.has(name) or APPROX_TARGET_FIELDS.has(name)
+			continue
 		var field: Array = EQUIPMENT_SPELLS.BUFF_FIELDS.get(name, APPROX_TARGET_FIELDS.get(name, []) if APPROX_EXTRA_EFFECTS else [])
 		if APPROX_EXTRA_EFFECTS and name in ["CannotMove","CannotAttack","CannotCastSpell","CannotCastSkill","PoisonDamageDiceNumber","PoisonDamageDiceSpotCount"] and _source_integer(b.get("Value")):
 			control[name] = int(b.Value); continue
@@ -574,7 +816,7 @@ func _approx_buff_child(spell_id: int, buff_id: int, values: Dictionary, base: D
 	elif control.has("CannotCastSpell") or control.has("CannotCastSkill"): status_kind = "silence"
 	elif control.has("PoisonDamageDiceNumber"):
 		status_kind = "poison"; tick = maxi(1, int(round(float(control.PoisonDamageDiceNumber) * (float(control.get("PoisonDamageDiceSpotCount",1)) + 1.0) / 2.0)))
-	if modifiers.is_empty() and status_kind.is_empty(): return {"reason":"대상 버프 %d 받는 곳 없음" % buff_id}
+	if modifiers.is_empty() and status_kind.is_empty() and not later: return {"reason":"대상 버프 %d 받는 곳 없음" % buff_id}
 	if not status_kind.is_empty(): base.merge({"status":status_kind,"tick_damage":tick})
 	var chance := 1.0
 	if values.has("SpellHitProbabilityBase"):
@@ -590,7 +832,7 @@ func source_approx_passive(id: String, job: String, given_profile: Dictionary = 
 	var policy: Dictionary = approx_rules()
 	var basic: Dictionary = policy.get("basic_passives",{})
 	var direct: Dictionary = basic.get("direct",{}).get(owner_id,{})
-	var profile: Dictionary = given_profile if not given_profile.is_empty() else profiles.get(id, {})
+	var profile: Dictionary = given_profile if not given_profile.is_empty() else _profile(id)
 	if profile.is_empty() or int(policy.get("schema",0)) != 1: return {"reason":"근사 규칙 파일 없음"}
 	var row: Dictionary = profile.row
 	# A party aura whose own text says "패시브" (프라임 오더) is on while learned.
@@ -827,7 +1069,7 @@ func _open_approx_passive(record: Dictionary, spec: Dictionary) -> void:
 const FRIENDLY_TARGET_KINDS: Array[int] = [1, 4, 5, 6, 172, 458, 472]
 
 func source_approx_active(id: String, job: String) -> Dictionary:
-	var profile: Dictionary = profiles.get(id, {})
+	var profile: Dictionary = _profile(id)
 	if profile.is_empty() or int(approx_rules().get("schema",0)) != 1: return {"reason":"근사 규칙 파일 없음"}
 	var row: Dictionary = profile.row
 	if int(row.SpellTypeID) == 3: return {"reason":"패시브"}
@@ -901,7 +1143,7 @@ func _pc_area_after_buff(child: Dictionary) -> Dictionary:
 		cursor = cursor.get("next", {})
 	# The count can sit on a bundle child that has no monster effect of its
 	# own (우라칸 107843 번개 표식, TargetLimitCount 4): read the bundle rows.
-	for entry: Dictionary in SOURCE_SPELLS.describe(int(child.get("spell_id",0))).get("bonuses",[]):
+	for entry: Dictionary in _spell_detail(int(child.get("spell_id",0))).get("bonuses",[]):
 		if str(entry.type.get("Name","")) != "SpellClassID" or int(entry.link.get("MinSpellLevel",0)) != 0 or not _source_integer(entry.bonus.get("Value")): continue
 		for limited: int in _bundle_limits(int(entry.bonus.Value)):
 			limit = limited if limit <= 0 else mini(limit, limited)
@@ -918,16 +1160,31 @@ func _bundle_limits(spell_id: int) -> Array[int]:
 ## Targets of an approximated area active: SampleTargetMaxCount (the count
 ## actually struck among the candidates; 골든 플레이트 73102: 4, its text
 ## "적 PC 4인") when it is below TargetLimitCount (73102: 5), else
-## TargetLimitCount, else 8 (TWILIGHT default).
+## TargetLimitCount, else no limit.
 func _sampled_target_count(row: Dictionary) -> int:
 	var limit: int = int(row.get("TargetLimitCount",0))
-	for entry: Dictionary in SOURCE_SPELLS.describe(int(row.get("ID",0))).get("bonuses",[]):
+	for entry: Dictionary in _spell_detail(int(row.get("ID",0))).get("bonuses",[]):
 		if str(entry.type.get("Name","")) != "SampleTargetMaxCount" or int(entry.link.get("MinSpellLevel",0)) != 0: continue
 		if int(entry.bonus.get("BonusApplicationTypeID",0)) != 0 or not _source_integer(entry.bonus.get("Value")): continue
 		var sampled: int = int(entry.bonus.Value)
 		if sampled > 0 and (limit <= 0 or sampled < limit): return sampled
-	return limit if limit > 0 else 8
+	return limit if limit > 0 else NO_TARGET_LIMIT
 
+## The count of an area cast: of the row, else of the spell that holds its
+## damage rows (토마호크 114392 -> 115262 SampleTargetMaxCount 4).
+func _cast_target_count(row: Dictionary, record: Dictionary) -> int:
+	var limit: int = _sampled_target_count(row)
+	var dice: Variant = record.get("source_damage_dice")
+	if limit < NO_TARGET_LIMIT or not dice is Dictionary or int(dice.get("damage_spell_id", row.ID)) == int(row.ID): return limit
+	return _sampled_target_count(SOURCE_ROWS.row("SpellClass", int(dice.damage_spell_id)))
+
+## An area around the chosen target (TargettingType 2 SingleObject with a
+## TargetAreaRadius: 파이어 볼 51, 프로즌 클라우드 1133, 미티어 스트라이크 62): the
+## cast needs a target within CastRange and lands around it.
+static func _aim_area(record: Dictionary, row: Dictionary) -> void:
+	if int(row.get("TargettingTypeID", 0)) != 2 or float(row.get("TargetAreaRadius", 0)) <= 0.0 or str(record.get("shape", "")) not in ["area", "circle", "target_circle"]: return
+	record["shape"] = "target_circle"
+	record["aimed_area523"] = true
 func _open_approx_active(record: Dictionary, spec: Dictionary) -> void:
 	var child: Dictionary = spec.child
 	var effect := str(child.effect)
@@ -957,6 +1214,7 @@ func _open_approx_active(record: Dictionary, spec: Dictionary) -> void:
 		# TWILIGHT 근사: the original dice heal the caster (no party here).
 		runtime.merge({"mode":"heal","shape":"self","heal":0,"heal_percent":0.0,
 			"heal_dice":{"base":int(child.get("base",0)),"number":int(child.get("number",0)),"sides":int(child.get("sides",0)),"sp_scale":0.0,"sp_class_id":-1,"average":false}})
+		runtime.heal_dice.merge(_heal_sp(int(spec.spell_id)), true)
 		record.erase("approx_child")
 	elif effect == "cleanse" and str(profiles.get(str(record.get("id","")),{}).get("target_kind",{}).get("Name","")) == "InvisibleObject":
 		# 2026-12-06 "미구현 스킬": 디텍션 (TargetKind InvisibleObject) was opened as a
@@ -971,8 +1229,9 @@ func _open_approx_active(record: Dictionary, spec: Dictionary) -> void:
 	else:
 		var shape := "single"
 		if float(spec.get("radius",0.0)) > 0.0: shape = "self_circle" if int(SOURCE_ROWS.row("SpellClass", int(spec.spell_id)).get("TargettingTypeID",2)) == 1 else "target_circle"
-		runtime.merge({"mode":"attack","shape":shape,"targets":1 if shape == "single" else int(spec.get("targets",8)),"radius":float(spec.get("radius",0.0)),
+		runtime.merge({"mode":"attack","shape":shape,"targets":1 if shape == "single" else int(spec.get("targets",NO_TARGET_LIMIT)),"radius":float(spec.get("radius",0.0)),
 			"attack_type":str(child.get("attack_type","magic")),"power":int(child.get("base",0)),"approx_child":child.duplicate(true)})
+		if shape == "target_circle": runtime["aimed_area523"] = true
 	if not spec.weapons.is_empty():
 		var names: Array = []
 		for weapon: int in spec.weapons:
@@ -1029,7 +1288,7 @@ func equipment_spell_records(jobs: Array) -> Array:
 		var record: Dictionary = {"id":"eqspell523_%d" % spell_id, "name":title + " (장비)", "class":"장비", "classes":jobs.duplicate(), "stage":1, "trigger":"always",
 			"equipment_spell523":spell_id, "equipment_spell_items":(equip_spell_items[spell_id] as Dictionary).keys()}
 		var spec: Dictionary = {"spell_id":spell_id,"child":child,"weapons":[],"minimum_level":0,"mp":int(spell.get("MPCost",0)),"hp":int(spell.get("HPCost",0)),"items":{},
-			"radius":float(spell.get("TargetAreaRadius",0)) * 48.0,"targets":int(spell.TargetLimitCount) if int(spell.get("TargetLimitCount",0)) > 0 else 8,
+			"radius":float(spell.get("TargetAreaRadius",0)) * 48.0,"targets":_sampled_target_count(spell),
 			"cooldown":maxf(0.0,float(spell.get("CastDelay",0)))/1000.0,"range":maxf(64.0,float(spell.get("CastRange",0))*32.0),"pvp_only_to_npc":false}
 		_open_approx_active(record, spec)
 		record["local_kind"] = "source_approx523_equip_spell"
@@ -1068,7 +1327,7 @@ func map_spell_records(jobs: Array) -> Array:
 		var record: Dictionary = {"id":"mapspell523_%d" % spell_id, "name":title if title.contains("맵스킬") or title.contains("맵 스킬") else title + " (맵 스킬)", "class":"맵 스킬", "classes":jobs.duplicate(), "stage":1, "trigger":"always",
 			"map_spell523":spell_id}
 		var spec: Dictionary = {"spell_id":spell_id,"child":child,"weapons":[],"minimum_level":0,"mp":int(spell.get("MPCost",0)),"hp":int(spell.get("HPCost",0)),"items":{},
-			"radius":float(spell.get("TargetAreaRadius",0)) * 48.0,"targets":int(spell.TargetLimitCount) if int(spell.get("TargetLimitCount",0)) > 0 else 8,
+			"radius":float(spell.get("TargetAreaRadius",0)) * 48.0,"targets":_sampled_target_count(spell),
 			"cooldown":maxf(0.0,float(spell.get("CastDelay",0)))/1000.0,"range":maxf(64.0,float(spell.get("CastRange",0))*32.0),"pvp_only_to_npc":false}
 		_open_approx_active(record, spec)
 		record["local_kind"] = "source_approx523_map_spell"
@@ -1126,7 +1385,7 @@ func _source_profile(spell_id: int, expected_row_sha: String = "") -> Dictionary
 	if row.get("TestSpell") is not bool or row.TestSpell: return {"reason":"source_TestSpell_not_false"}
 	var row_json: String = _source_row_json(row,expected_row_sha)
 	if row_json.is_empty(): return {"reason":"canonical_source_row_sha_mismatch"}
-	var detail: Dictionary = SOURCE_SPELLS.describe(spell_id)
+	var detail: Dictionary = _spell_detail(spell_id)
 	if detail.get("excluded")==true: return {"reason":"source_TestSpell_true"}
 	var bonuses: Array = []
 	var buff_ids: Array[int] = []
@@ -1142,7 +1401,7 @@ func _source_profile(spell_id: int, expected_row_sha: String = "") -> Dictionary
 	buff_ids.sort()
 	var buffs: Array = []
 	for buff_id: int in buff_ids:
-		var buff: Dictionary = SOURCE_BUFFS.describe(buff_id)
+		var buff: Dictionary = _buff_detail(buff_id, spell_id)
 		if buff.get("buff_class",{}).is_empty() or buff.get("excluded")==true: return {"reason":"source_buff_unavailable_or_excluded"}
 		var buff_bonuses: Array = []
 		for entry: Dictionary in buff.get("bonuses",[]):
@@ -1543,7 +1802,7 @@ func source_transforms(candidates: Variant = null) -> Dictionary:
 		var spell_id: int = int(bindings.skills[id].get("spell_id", -1))
 		var profile: Dictionary = profiles.get(id, {}) if resident else {}
 		if int(profile.get("row", {}).get("ID", -1)) != spell_id: profile = {}
-		var spell: Dictionary = profile if not profile.is_empty() else SOURCE_SPELLS.describe(spell_id)
+		var spell: Dictionary = profile if not profile.is_empty() else _spell_detail(spell_id)
 		for entry: Dictionary in spell.get("bonuses", []):
 			if str(entry.type.get("Name", "")) != "BuffClassID" or int(entry.link.get("MinSpellLevel", 0)) != 0 or not _source_integer(entry.bonus.get("Value")): continue
 			var buff_id: int = int(entry.bonus.Value)
@@ -1570,7 +1829,7 @@ func source_attack_multiple(spell_id: int) -> int:
 		_hits_generation = generation
 	if _source_hits_memo.has(spell_id): return int(_source_hits_memo[spell_id])
 	var hits: int = 1
-	for entry: Dictionary in SOURCE_SPELLS.describe(spell_id).get("bonuses", []):
+	for entry: Dictionary in _spell_detail(spell_id).get("bonuses", []):
 		if str(entry.type.get("Name", "")) != "SpellAttackMultiple" or int(entry.link.get("MinSpellLevel", 0)) != 0: continue
 		if int(entry.bonus.get("BonusApplicationTypeID", -1)) != 0 or not _source_integer(entry.bonus.get("Value")): continue
 		hits = clampi(int(entry.bonus.Value), 1, MAX_SOURCE_HITS)
@@ -1584,7 +1843,7 @@ func source_attack_multiple(spell_id: int) -> int:
 func source_splash_multiple(spell_id: int) -> Dictionary:
 	var denominator: float = float(recovery_rules.percent_denominator)
 	if denominator <= 0: return {}
-	for entry: Dictionary in SOURCE_SPELLS.describe(spell_id).get("bonuses", []):
+	for entry: Dictionary in _spell_detail(spell_id).get("bonuses", []):
 		if str(entry.type.get("Name", "")) != "SpellSplashMultiple" or int(entry.link.get("MinSpellLevel", 0)) != 0: continue
 		if int(entry.bonus.get("BonusApplicationTypeID", -1)) != 4 or not _source_integer(entry.bonus.get("Value")): continue
 		var count: int = int(entry.bonus.get("BonusApplicationTargetID", 0))
@@ -1655,13 +1914,25 @@ func may_project_static_stats(id: String) -> bool:
 ## CastDelay above 0, replaces the delay (마법사: 파이어 볼 500 -> 400, 미티어
 ## 스트라이크 3000 -> 2400; 신성검사 세인트 크로스 6000 -> 4000). A change row
 ## with CastDelay 0 only moves the group (마법사 위크니스·사일런스 -> 특수스킬).
+## RequiredChangeCastGroupSpellClassID (2026-12-23): the change needs that spell
+## in effect (매직 마스터 47372 its buff; the passives 37821, 59924 and 41611 while
+## learned). A change without such a row always applies.
+var spell_in_effect: Callable = Callable()
+
+static func cast_group_condition(profile: Dictionary) -> int:
+	for entry: Dictionary in profile.get("bonuses", []):
+		if str(entry.type.Name) == "RequiredChangeCastGroupSpellClassID" and _source_integer(entry.bonus.get("Value")): return int(entry.bonus.Value)
+	return 0
+
 func source_cast_timing(profile: Dictionary, job: String) -> Dictionary:
 	var row: Dictionary = profile.get("row", {})
 	var delay: int = int(row.CastDelay) if _source_integer(row.get("CastDelay")) else -1
 	var group: int = int(row.CastGroupID) if _source_integer(row.get("CastGroupID")) else 0
 	var changed: bool = false
 	var class_id := int(bindings.get("class_ids", {}).get(job, -1))
-	for change: Variant in profile.get("cast_groups", []):
+	var needed: int = cast_group_condition(profile)
+	var changes: Array = profile.get("cast_groups", []) if needed <= 0 or (spell_in_effect.is_valid() and bool(spell_in_effect.call(needed))) else []
+	for change: Variant in changes:
 		if not change is Dictionary or int(change.get("CharacterClassID", -1)) != class_id: continue
 		if _source_integer(change.get("CastGroupID")): group = int(change.CastGroupID)
 		if _source_integer(change.get("CastDelay")) and int(change.CastDelay) > 0:
@@ -1678,13 +1949,14 @@ func source_cast_timing(profile: Dictionary, job: String) -> Dictionary:
 ## Turn undead keeps its own kill rule (its original row is 9999 + 1000d1000).
 const ORIGINAL_DAMAGE_MODES: Array[String] = ["attack", "status"]
 ## Level-0 SpellBonus flags that make a spell's hit a weapon attack.
+const WEAPON_SPLASH_CATEGORY := 234
 const WEAPON_DAMAGE_FLAGS: Array[String] = ["SpellWeaponBasedDamage", "UseAmmoDamage"]
 
 ## Whether a SpellClass's own level-0 rows (application 0/0) name `names`
 ## with value 1, and its SpellAttackType (0 when none).
 func spell_flag_values(spell_id: int) -> Dictionary:
 	var result: Dictionary = {"weapon":false, "attack_type":0, "hits":1}
-	for entry: Dictionary in SOURCE_SPELLS.describe(spell_id).get("bonuses", []):
+	for entry: Dictionary in _spell_detail(spell_id).get("bonuses", []):
 		if int(entry.link.get("MinSpellLevel", 0)) != 0 or int(entry.bonus.get("BonusApplicationTypeID", 0)) != 0 or int(entry.bonus.get("BonusApplicationTargetID", 0)) != 0: continue
 		if not _source_integer(entry.bonus.get("Value")): continue
 		var name: String = str(entry.type.get("Name", ""))
@@ -1708,11 +1980,21 @@ func _apply_original_weapon_attack(record: Dictionary, mode: String, spell_id: i
 			# used "none" while only their control effect was connected.
 			record["attack_type"] = {1:"melee", 2:"ranged"}.get(int(flags.attack_type), "magic")
 		if int(flags.hits) > 1: record["hits"] = int(flags.hits)
+	_apply_hit_rows(record, damage_spell)
 	if dice is Dictionary and bool(flags.weapon):
 		record["source523_weapon_based"] = true
+		# A weapon hit rolls and is reduced as its own SpellAttackType (룬 버스트
+		# 95542: melee), whatever the record's older channel was.
+		if int(flags.attack_type) in [1, 2]: record["attack_type"] = "ranged" if int(flags.attack_type) == 2 else "melee"
 	elif not dice is Dictionary and mode == "attack" and int(flags.attack_type) in [1, 2] and original_damage_values(spell_id).is_empty():
 		record["source523_weapon_attack"] = true
 		record["attack_type"] = "ranged" if int(flags.attack_type) == 2 else "melee"
+	elif not dice is Dictionary and mode == "attack" and int(SOURCE_ROWS.row("SpellClass", spell_id).get("SpellCategoryID", 0)) == WEAPON_SPLASH_CATEGORY:
+		# 제노사이드 62624: SpellAttackWeaponSplash, IsAttackRange and no damage row =
+		# the weapon's own attack on each target, at the weapon's range (추정: read
+		# from the category's name). Its CastDelay is 0, so the reuse time stays.
+		record["source523_weapon_attack"] = true
+		record["source523_attack_range"] = SOURCE_ROWS.row("SpellClass", spell_id).get("IsAttackRange") == true
 	else: return
 	if record.get("source523") is Dictionary and record.source523.get("applied") is Array: record.source523.applied.append("weapon_attack")
 func _apply_original_damage_dice(record: Dictionary, mode: String, spell_id: int) -> void:
@@ -1764,7 +2046,7 @@ func passes_reduction(spell_id: int) -> bool:
 
 func original_ignore_flags(spell_id: int) -> Dictionary:
 	var result: Dictionary = {}
-	for entry: Dictionary in SOURCE_SPELLS.describe(spell_id).get("bonuses", []):
+	for entry: Dictionary in _spell_detail(spell_id).get("bonuses", []):
 		var name: String = str(entry.type.get("Name", ""))
 		if not ORIGINAL_IGNORE_FLAGS.has(name) or int(entry.link.get("MinSpellLevel", 0)) != 0: continue
 		if int(entry.bonus.get("BonusApplicationTypeID", 0)) != 0 or int(entry.bonus.get("BonusApplicationTargetID", 0)) != 0: continue
@@ -1779,7 +2061,7 @@ func original_ignore_flags(spell_id: int) -> Dictionary:
 func original_damage_values(spell_id: int, depth: int = 2, top: bool = true) -> Dictionary:
 	var values: Dictionary = {}
 	var children: Array[int] = []
-	for entry: Dictionary in SOURCE_SPELLS.describe(spell_id).get("bonuses", []):
+	for entry: Dictionary in _spell_detail(spell_id).get("bonuses", []):
 		if int(entry.link.get("MinSpellLevel", 0)) != 0: continue
 		var name: String = str(entry.type.get("Name", ""))
 		if not _source_integer(entry.bonus.get("Value")): continue
@@ -1825,7 +2107,7 @@ static func roll_power(skill: Dictionary, rng: RandomNumberGenerator) -> int:
 func apply_to(record: Dictionary, job: String, upgraded: bool) -> Dictionary:
 	var id := str(record.get("id", ""))
 	if not profiles.has(id): return record
-	var profile: Dictionary = profiles[id]
+	var profile: Dictionary = _profile(id)
 	var row: Dictionary = profile.row
 	var estimate := estimated_rule(id) if record.has("estimated523") else {}
 	var recovery: Dictionary = recovery_rules.spec_for(id,profile)
@@ -1884,6 +2166,9 @@ func apply_to(record: Dictionary, job: String, upgraded: bool) -> Dictionary:
 		if id.begins_with(prefix) and estimate.is_empty():
 			_apply_reference_cast_delay(record, timing)
 			_apply_reference_row_values(record, row)
+			_apply_original_buff_values(record, profile)
+			_apply_undead_heal(record, profile)
+			_apply_weapon_range(record, profile)
 			# Coordinator decision 2026-12-10: the bound original spell's
 			# SpellBonus calculation flags are properties of that spell, so a
 			# reference-only skill carries them too; its damage stays the
@@ -1985,7 +2270,6 @@ func apply_to(record: Dictionary, job: String, upgraded: bool) -> Dictionary:
 		record["cooldown"] = float(delay) / 1000.0
 		record.source523["time_policy"] = "SOURCE523_CASTDELAY_MS"
 		record.source523.applied.append("cooldown")
-	if int(row.TargetLimitCount) > 0: record["targets"] = int(row.TargetLimitCount)
 	var duration := scalar_values(profile, "SpellBuffDuration", "Seconds")
 	if mode in ["buff", "counter", "stealth"] and duration.size() == 1 and float(duration[0]) > 0:
 		record["duration"] = float(duration[0])
@@ -2005,8 +2289,15 @@ func apply_to(record: Dictionary, job: String, upgraded: bool) -> Dictionary:
 	_apply_original_damage_dice(record, mode, int(row.ID))
 	_apply_original_weapon_attack(record, mode, int(row.ID))
 	_apply_original_ignore_flags(record, mode, int(row.ID))
+	if mode in ["attack", "status", "turn_undead"] and str(record.get("shape", "single")) in REFERENCE_AREA_SHAPES:
+		record["targets"] = _cast_target_count(row, record)
+		_aim_area(record, row)
 	for entry: Dictionary in profile.bonuses:
 		if str(entry.type.Name) == "NextSpellClassID":
+			# The follow-up this cast already deals as its own damage (하울 48551 -> 114842).
+			if record.get("source_damage_dice", {}).get("via", []).has(int(entry.bonus.Value)):
+				record.source523.applied.append("next_spell")
+				break
 			# 2026-12-06 "스킬은 100%구현해" (언케니 닷지 showed "추가 연계 효과:
 			# 발동 조건 확인 전 적용 보류"): TWILIGHT 근사, the same reading as the
 			# active child spells (approx_child_spell "후속 주문"): the follow-up
@@ -2019,8 +2310,46 @@ func apply_to(record: Dictionary, job: String, upgraded: bool) -> Dictionary:
 				record["source_next523"] = next
 				record.source523.applied.append("next_spell")
 			break
+	if mode == "turn_undead": _apply_original_chance(record, int(row.ID))
+	_apply_original_buff_values(record, profile)
+	_apply_undead_heal(record, profile)
 	record = _apply_numeric_distance_input(record,profile)
+	_apply_weapon_range(record, profile)
 	return _apply_original_element_input(record,profile)
+
+## SpellRangeByWeapon (application 22 WeaponType): that many more cells of cast
+## range with the weapon (스트라이커 게일 91 and the bow: 6 + 4). The catalog adds
+## it for the weapon in hand (skill_catalog._apply_weapon_range).
+func _apply_weapon_range(record: Dictionary, profile: Dictionary) -> void:
+	var ranges: Dictionary = {}
+	for entry: Dictionary in profile.bonuses:
+		if str(entry.type.Name) == "SpellRangeByWeapon" and int(entry.link.get("MinSpellLevel", 0)) == 0 and int(entry.bonus.get("BonusApplicationTypeID", 0)) == 22 and _source_integer(entry.bonus.get("Value")):
+			ranges[int(entry.bonus.BonusApplicationTargetID)] = float(entry.bonus.Value) * 32.0
+	if not ranges.is_empty(): record["source_weapon_range"] = ranges
+
+## The effect spell another one casts in its place (REFERENCE_SOURCE_EFFECTS after
+## the owned SpellTransformID rows): its damage rows, or its plain weapon attack
+## when it names a melee / ranged attack and no damage (썬더 플릭 107273, 나이트메어
+## 101811). `hits` is read per cast (skill_service.source_reference_hits).
+func apply_effect_spell(record: Dictionary, effect: int) -> void:
+	var values: Dictionary = original_damage_values(effect)
+	var flags: Dictionary = spell_flag_values(effect)
+	if not values.is_empty():
+		record["power"] = int(values.base)
+		record["source_damage_dice"] = {"number":int(values.number), "sides":int(values.sides), "spell_id":effect, "damage_spell_id":int(values.spell_id)}
+		if bool(flags.weapon): record["source523_weapon_based"] = true
+	elif int(flags.attack_type) in [1, 2]: record["source523_weapon_attack"] = true
+	else: return
+	if int(flags.attack_type) in [1, 2]: record["attack_type"] = "ranged" if int(flags.attack_type) == 2 else "melee"
+	_apply_hit_rows(record, effect)
+
+## SpellPhysicalDamageAdditionHit (added to the attacker's accuracy) and
+## IgnoreDodgeProb (share of the target's evasion passed by) of the damage spell.
+func _apply_hit_rows(record: Dictionary, damage_spell: int) -> void:
+	var addition: int = _spell_value(damage_spell, "SpellPhysicalDamageAdditionHit")
+	var dodge: float = _spell_value(damage_spell, "IgnoreDodgeProb") / 1000000.0
+	if addition != 0: record["source_addition_hit"] = addition
+	if dodge > 0.0: record["source_ignore_dodge"] = minf(1.0, dodge)
 
 ## Audit 2026-12-11 ("트리플 애로우 하나만 보지 말고 전체로"): a castable
 ## public-profile / local-design attack or status record bound to an original
@@ -2046,6 +2375,7 @@ func _apply_reference_heal(record: Dictionary, spell_id: int) -> void:
 	if base < 0 or base + number <= 0: return
 	record["heal_dice"] = {"base":base, "number":number, "sides":sides,
 		"sp_scale":0.0, "sp_class_id":-1, "average":false, "spell_id":int(values.spell_id)}
+	record.heal_dice.merge(_heal_sp(spell_id), true)
 	record["heal"] = 0
 	record["heal_percent"] = 0.0
 	record["shape"] = "self"
@@ -2053,6 +2383,71 @@ func _apply_reference_heal(record: Dictionary, spell_id: int) -> void:
 	record["runtime_desc"] = "자신의 HP를 %d~%d 회복합니다." % [base + number, base + number * sides]
 	record["desc"] = record.runtime_desc
 	record.source523.applied.append("heal_dice")
+
+## HealIncreaseBySP of a heal for its class (application 62 Class): 그레이터 힐 66
+## 120 %, 힐 올 72 180 %, as recovery_rules523 reads 풀 힐 47412.
+func _heal_sp(spell_id: int) -> Dictionary:
+	for entry: Dictionary in _spell_detail(spell_id).get("bonuses", []):
+		if str(entry.type.get("Name", "")) == "HealIncreaseBySP" and int(entry.link.get("MinSpellLevel", 0)) == 0 and int(entry.bonus.get("BonusApplicationTypeID", 0)) == 62 and _source_integer(entry.bonus.get("Value")):
+			return {"sp_scale":float(entry.bonus.Value) / (float(recovery_rules.percent_denominator) * 100.0), "sp_class_id":int(entry.bonus.BonusApplicationTargetID)}
+	return {}
+
+## A heal the original also aims at others (SpellHeal, TargettingType 2, kind All:
+## 그레이터 힐 66, 풀 힐 47412 "언데드라면 피해를 준다"): on an undead target the
+## same dice are magic damage, at the cost of the TargetKind 571 row (everyone
+## outside the clan). HealIncreaseBySP is a recovery row and stays out of it.
+const OTHERS_COST_KIND := 571
+func _apply_undead_heal(record: Dictionary, profile: Dictionary) -> void:
+	var row: Dictionary = profile.row
+	if str(record.get("mode", "")) != "heal" or not record.has("heal_dice") or int(row.TargettingTypeID) != 2 or int(row.TargetKindID) != 2: return
+	for cost: Dictionary in profile.get("costs", []):
+		if int(cost.get("TargetKindID", 0)) != OTHERS_COST_KIND: continue
+		var items: Dictionary = {}
+		for index: int in range(1, 4):
+			var amount: int = int(cost.get("SpellMaterialItemAmount%d" % index, 0))
+			var bridge: Dictionary = bindings.get("material_inventory_keys", {}).get(str(int(cost.get("SpellMaterialTypeID%d" % index, 0))), {})
+			if amount > 0 and bridge.is_empty(): return
+			if amount > 0: items[str(bridge.inventory_key)] = amount
+		record["undead_heal523"] = {"range":float(row.CastRange) * 32.0, "mp":int(cost.MPCost), "hp":int(cost.HPCost), "items":items, "element":_row_element(row, int(row.ID))}
+
+## Buff rows of a self buff whose record still held a TWILIGHT number:
+## 메디테이션 347 RegenMP 5 (per recovery tick, patch523_passive_items), 디크리즈
+## 웨이트 74 CarryPlus 18000 (Weight unit, 100 = 1, as elven_gravity523).
+func _apply_original_buff_values(record: Dictionary, profile: Dictionary) -> void:
+	if str(record.get("mode", "")) != "buff" or not record.get("stats") is Dictionary or profile.buffs.size() != 1: return
+	for entry: Dictionary in profile.buffs[0].bonuses:
+		if int(entry.link.get("MinSpellLevel", 0)) != 0 or int(entry.link.get("CharacterLevel", 0)) != 0 or int(entry.bonus.get("BonusApplicationTypeID", 0)) != 0 or not _source_integer(entry.bonus.get("Value")): continue
+		match str(entry.type.Name):
+			"RegenMP":
+				if record.stats.has("mpRegen"):
+					record.stats.erase("mpRegen")
+					record.stats["tickRegenMP"] = int(entry.bonus.Value)
+			"CarryPlus":
+				if record.stats.has("weight"): record.stats["weight"] = float(entry.bonus.Value) / 100.0
+
+## 마나 드레인 348: SpellHitProbabilityBase 20 % (at most Max), SpellDrainMP 50 % of
+## the target's MP (추정: the row names no base of the share). 턴 언데드 81: base 30 %,
+## at most 61 %; a miss leaves SideEffectBuffClassID on the target at
+## SideEffectProbability. SpellHitProbabilityMultiplier has no formula in the
+## tables and is not read, as in _approx_buff_child.
+func _apply_original_chance(record: Dictionary, spell_id: int) -> void:
+	var drain: int = _spell_value(spell_id, "SpellDrainMP") if bool(record.get("reference_debuff_only", false)) else 0
+	if str(record.get("mode", "")) != "turn_undead" and drain <= 0: return
+	var chance: float = clampf(_spell_value(spell_id, "SpellHitProbabilityBase", 1000000) / 1000000.0, _spell_value(spell_id, "SpellHitProbabilityMin") / 1000000.0, _spell_value(spell_id, "SpellHitProbabilityMax", 1000000) / 1000000.0)
+	record["source_hit_chance"] = chance
+	if drain > 0:
+		record["source_drain_mp"] = drain / 1000000.0
+		record.erase("reference_mana_gain")
+		record.erase("reference_debuff")
+		return
+	var side: int = _spell_value(spell_id, "SideEffectBuffClassID")
+	var modifiers: Dictionary = {}
+	for entry: Dictionary in SOURCE_BUFFS.describe(side).get("bonuses", []) if side > 0 else []:
+		var field: Array = EQUIPMENT_SPELLS.BUFF_FIELDS.get(str(entry.type.get("Name", "")), [])
+		if not field.is_empty() and int(entry.link.get("MinSpellLevel", 0)) == 0: modifiers[str(field[0])] = float(entry.bonus.Value) * float(field[2])
+	if not modifiers.is_empty():
+		record["source_side_effect"] = {"chance":_spell_value(spell_id, "SideEffectProbability") / 1000000.0, "seconds":float(_spell_value(spell_id, "SideEffectBuffMinDuration")),
+			"modifiers":modifiers, "sprite":_spell_value(spell_id, "SideEffectSpriteID")}
 
 func _apply_reference_row_values(record: Dictionary, row: Dictionary) -> void:
 	if str(record.get("activation", "")) != "active" or bool(record.get("runtime_blocked", false)) or record.has("estimated523") or record.has("approx_child"): return
@@ -2062,6 +2457,7 @@ func _apply_reference_row_values(record: Dictionary, row: Dictionary) -> void:
 		return
 	if mode not in ["attack", "status", "turn_undead"]: return
 	var applied: Array = []
+	_apply_original_chance(record, int(row.ID))
 	if mode in ORIGINAL_DAMAGE_MODES and not bool(record.get("reference_debuff_only", false)):
 		var child: Dictionary = original_damage_values(int(row.ID))
 		if not child.is_empty():
@@ -2076,12 +2472,33 @@ func _apply_reference_row_values(record: Dictionary, row: Dictionary) -> void:
 		applied.append("range")
 	if str(record.get("shape", "single")) in REFERENCE_AREA_SHAPES and _source_integer(row.get("TargetAreaRadius")) and int(row.TargetAreaRadius) > 0:
 		record["radius"] = float(row.TargetAreaRadius) * 48.0
-		var limit: int = _sampled_target_count(row)
-		if int(row.get("TargetLimitCount", 0)) > 0 or limit != 8: record["targets"] = limit
+		record["targets"] = _cast_target_count(row, record)
+		# TargettingType 1 is an area around the caster (토마호크 114392).
+		if int(row.TargettingTypeID) == 1: record["shape"] = "self_circle"
+		_aim_area(record, row)
 		applied.append("area")
+	elif record.has("source_damage_dice") and int(row.TargettingTypeID) == 2 and str(record.get("shape", "single")) != "single" \
+			and int(SOURCE_ROWS.row("SpellClass", int(record.source_damage_dice.damage_spell_id)).get("TargetAreaRadius", 0)) == 0:
+		# No radius on the spell or on the one that deals its damage: one target
+		# (콘 오브 콜드 59 "PC 또는 NPC 1인"), as the native route reads it.
+		record["shape"] = "single"
+		record["targets"] = 1
+		applied.append("single")
+	if mode == "attack" and record.has("source_damage_dice"):
+		var element: String = _row_element(row, int(record.source_damage_dice.damage_spell_id))
+		if not element.is_empty():
+			record["element"] = element
+			applied.append("element")
 	if applied.is_empty() or not record.get("source523") is Dictionary: return
 	record.source523["reference_row_values"] = applied
 	if record.source523.get("applied") is Array: record.source523.applied.append_array(applied)
+
+## The element channel of ElementalTypeID, of the damage spell when the cast row
+## names none (콜 라이트닝 58: None). "" for All / Ignored, which have no channel.
+static func _row_element(row: Dictionary, damage_spell: int) -> String:
+	var id: int = int(row.get("ElementalTypeID", 0))
+	if id == 0 and damage_spell != int(row.ID): id = int(SOURCE_ROWS.row("SpellClass", damage_spell).get("ElementalTypeID", 0))
+	return str(SOURCE_ELEMENT_CHANNELS.get(str(SOURCE_ROWS.row("ElementalType", id).get("Name", "")), ""))
 
 ## User decision 2026-11-12 (CastDelay = the skill's own reuse delay) for the
 ## castable reference/local-design records bound to an original row. Those
