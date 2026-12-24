@@ -100,7 +100,7 @@ static func finish(job: Dictionary, catalog: Dictionary, clock_minutes: int) -> 
 	var identity: Dictionary = job.identity.duplicate(false)
 	identity["source_clock_offset_minutes"] = clock_minutes
 	var previous: Dictionary = Drops.diagnostics
-	var groups := Added.extend(Drops.candidates_for_roll(identity, catalog, true), identity, catalog)
+	var groups := Added.extend(preload("res://scripts/loot/reward_row_drops523.gd").candidates_for_roll(identity, catalog, true), identity, catalog)
 	Drops.diagnostics = previous
 	Hitch.detail("drop.idle_bind", started)
 	return groups

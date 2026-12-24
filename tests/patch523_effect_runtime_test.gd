@@ -32,8 +32,7 @@ func run() -> void:
 			if not effect.native_supported and raw.nested_intervals.is_empty():missing[raw.bonus_type.Name]=int(missing.get(raw.bonus_type.Name,0))+1
 			if effect.native_supported:
 				supported+=1
-				# PVPPierceDamageReductionPercent has no receiver on purpose (native_collection_rules).
-				check(core.availability[row.id].any(func(code: String) -> bool:return code=="effect_unsupported:"+Native.effect_code(effect))==(raw.bonus_type.Name=="PVPPierceDamageReductionPercent"),"registered effect capability "+str(raw.bonus.ID))
+				check(not core.availability[row.id].has("effect_unsupported:"+Native.effect_code(effect)),"registered effect capability "+str(raw.bonus.ID))
 				var denominator: float=float(raw.ui_unit.get("Denominator",0))
 				if effect.unit=="percent":check(denominator>0 and float(effect.value)==float(raw.bonus.Value)/denominator,"exact source percentage "+str(raw.bonus.ID))
 			if effect.get("runtime_policy","")=="original_pvp_only_ai_users":

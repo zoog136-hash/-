@@ -158,6 +158,14 @@ func castle_shop() -> void:
 		check(bought.ok and int(world.inventory["다이아"]) == before-int(row[1]),"%s is bought: %s" % [quote.name,bought.get("reason","")])
 		check(str(shop.quote(row[0]).get("reason","")).contains("한도"),"once a day")
 		evidence[str(quote.name)] = shop.state.orders[bought.order_id].status if bought.has("order_id") else ""
+	# Their random rows are 5.5%, 5% and 5% of the openings, not every one.
+	const PK = preload("res://scripts/shop/source523_cash_packages.gd")
+	var random := RandomNumberGenerator.new()
+	random.seed = 523
+	for row: Array in [[196001,1,0.055],[196011,2,0.05],[196021,3,0.05]]:
+		var extra: int = 0
+		for index: int in 20000: extra += (PK.roll_bag(PK.definition(row[0]),1,random).rewards as Array).size()-int(row[1])
+		check(absf(extra/20000.0-float(row[2])) < 0.01,"%s: %.3f random rewards an opening" % [PK.label(row[0]),extra/20000.0])
 	# Midnight KST, not the cash shop's 05:00.
 	var midnight: int = SUNDAY+4*3600
 	for purchase: Dictionary in shop.state.purchases["69991"]: purchase.at = midnight-60

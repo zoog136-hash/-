@@ -231,6 +231,21 @@ func settled(status: String) -> bool:
 		if not LOADING.busy(w) and play.state.active.get("status","") == status and int(w.orim_current_land().get("land_id",-1))!=48752:return true
 	return false
 
+## The original result screen of the run that just ended, closed by touches. Of a
+## cleared run that is when its rewards are paid.
+func leave_result() -> void:
+	var until: int=Time.get_ticks_msec()+60000
+	while Time.get_ticks_msec()<until and not controller.orim_result_is_open():await process_frame
+	ck(controller.orim_result_is_open(),"the original result screen opens")
+	while Time.get_ticks_msec()<until and controller.orim_result_is_open():
+		await process_frame
+		if not controller._orim_result_window.can_go_on():continue
+		press_screen(Vector2(200,600),true)
+		await process_frame
+		press_screen(Vector2(200,600),false)
+		await process_frame;await process_frame
+	ck(not controller.orim_result_is_open(),"and closes")
+
 func endings() -> void:
 	var bag: String=JSON.stringify(w.inventory)
 	run_state().orim.hero_hp=5
@@ -238,6 +253,7 @@ func endings() -> void:
 	any.player_hit.emit(any,1,"melee")
 	ck(run_state().status=="failed" and run_state().rewards.is_empty() and run_state().success==false,"death fails the run and gives nothing")
 	await settled("")
+	await leave_result()
 	ck(play.state.active.is_empty() and not w.hud==null and JSON.stringify(w.inventory)==bag,"the failed run is closed after the way back")
 	ck(int(w.orim_current_land().get("land_id",-1))==4 and not play.hero_run(),"back in the village")
 	await refused_return()
@@ -248,7 +264,8 @@ func endings() -> void:
 	ck(await settled("cleared"),"420 seconds survived clear the stage")
 	var base: int=play.rules.stage("orim",2).normal_rewards.size()
 	ck(run_state().success==true and run_state().rewards.size()==base,"survival gives the clear reward only: %d of %d" % [run_state().rewards.size(),base])
-	ck(play.claim().get("ok",false) and play.state.active.is_empty(),"and it is paid")
+	await leave_result()
+	ck(play.state.active.is_empty() and JSON.stringify(w.inventory)!=bag,"and it is paid")
 	# The boss: at once, with what its remaining time earns.
 	play.state.attempts.clear()
 	if not await fresh():return
@@ -261,7 +278,9 @@ func endings() -> void:
 	boss[0].take_hero_damage(4000)
 	ck(run_state().status=="cleared" and run_state().success==true and run_state().rewards.size()>base+1,"the boss killed clears at once with care and lucky rewards: %d" % run_state().rewards.size())
 	await settled("cleared")
-	ck(play.claim().get("ok",false),"boss rewards are paid")
+	bag=JSON.stringify(w.inventory)
+	await leave_result()
+	ck(play.state.active.is_empty() and JSON.stringify(w.inventory)!=bag,"boss rewards are paid")
 
 ## A failed run whose starting point refuses the hero: the village takes him; if
 ## that is refused too, the run is closed after that one try.
