@@ -259,6 +259,10 @@ func run() -> void:
 	var auto_mp: int = world.mp
 	# This spell can reach, but normal melee cannot. Exercise the full hunt
 	# owner rather than just the skill helper, including a due area pulse.
+	# #1846 made every class walk into weapon range before an AUTO spell; since
+	# the user's decision of 2026-12-24 that is the rule of all but a 마법사
+	# (mage_range below), so this part hunts as a 기사.
+	world.job_class="기사"
 	var previous_pos:=primary.global_position
 	var inventory_before:=world.inventory.duplicate(true)
 	var quotes_before:=service.quotes
@@ -278,6 +282,8 @@ func run() -> void:
 	world.player.cancel_attack()
 	world.pending_attack.clear()
 	world.auto_attack_timer=old_interval
+	world.job_class="마법사"
+	mage_range(world,service,primary,origin,unit,single,base)
 	primary.global_position=origin+Vector2(0,unit*3)
 	world.equipped_items["weapon"]={"name":"range_fixture","type":"활","attackRangeCells":6}
 	check(world._current_attack_kind()=="ranged" and world._target_in_current_weapon_range(primary),"ranged approach keeps the equipped range")
@@ -614,3 +620,114 @@ func check_village_casts(world: TwilightWorld, service: QuoteProbe, target: Twil
 	target.global_position = old_target
 	world.selected_monster = null
 	field.close()
+
+## A 마법사 with a staff opens from the range of the spell and casts it on the
+## way in; whatever stops the spell, the hunter walks on.
+func mage_range(world: Node, service: QuoteProbe, target: TwilightMonster, origin: Vector2, unit: float, single: Dictionary, area: Dictionary) -> void:
+	var slots: Array=world.quickslots.duplicate(true)
+	var had: Array=[world.mp,world.auto_attack_timer]
+	var cost: int=int(service.catalog.resolve(single).mp)
+	var name: String=str(service.catalog.resolve(single).name)
+	var reach: float=world._auto_skill_range(single)
+	world.equipped_items["weapon"]={"name":"staff_fixture","type":"지팡이","attackRangeCells":1}
+	world.quickslots=[{"kind":"skill","id":str(single.id),"auto":true}]
+	world._auto_area_sweep_due=false
+	var go: Callable=func(away: float, mp: int, cooldown: float=0.0, own: float=0.0) -> Dictionary:
+		world.player.cancel_attack()
+		world.pending_attack.clear()
+		world.player.global_position=origin
+		world.player.clear_click_path()
+		target.global_position=origin+Vector2(0,away)
+		clear_cooldown(world)
+		world.skill_global_cooldown=cooldown
+		if own>0.0:world.skill_cooldowns[name]=own
+		world.mp=mp
+		world.auto_attack_timer=1.0
+		world.world_interactions.clear_selection()
+		world.world_interactions.select_monster(target)
+		if away>unit*1.5:world._auto_cast_next_ms=0
+		world._run_auto_hunt()
+		return {"cast":not world.pending_attack.is_empty(),"walks":not world.player.click_path.is_empty(),"paid":mp-int(world.mp)}
+	check(world._auto_caster() and reach>unit*4.0,"a staff 마법사 is a caster, spell range %.0f" % reach)
+	var row: Dictionary=go.call(unit*3,1000)
+	check(row.cast and not row.walks and row.paid==cost,"the spell goes out from its own range %s" % str(row))
+	# After it a stretch of walking, though the spell is ready again.
+	world.player.cancel_attack()
+	world.pending_attack.clear()
+	clear_cooldown(world)
+	var mp: int=world.mp
+	world._run_auto_hunt()
+	check(world.pending_attack.is_empty() and world.mp==mp and not world.player.click_path.is_empty(),"then the hunter walks on")
+	world.player.clear_click_path()
+	world.auto_stuck_time=0.5
+	world.auto_repath_timer=1.0
+	world._run_auto_hunt()
+	check(not world.pending_attack.is_empty(),"unless something holds it up: then it casts again")
+	world.auto_stuck_time=0.0
+	row=go.call(unit*3,1000,0.3)
+	check(not row.cast and row.walks and row.paid==0,"a cooldown is walked through %s" % str(row))
+	row=go.call(unit*3,cost-1)
+	check(not row.cast and row.walks and row.paid==0,"without MP the hunter walks in %s" % str(row))
+	# Around the edge of the range: in by a step, never back out.
+	row=go.call(reach-world.AUTO_CAST_EDGE_PX-1.0,1000)
+	var inside: bool=row.cast or not world._has_line_of_sight_world(origin,target.global_position)
+	row=go.call(reach-world.AUTO_CAST_EDGE_PX+1.0,1000)
+	check(inside and not row.cast and row.walks,"the first cast waits until a little inside the range %s" % str(row))
+	# A wall between: closer, as before.
+	world.world_interactions.clear_selection()
+	var behind: Vector2=origin+Vector2(unit*3,0)
+	if check(not world._has_line_of_sight_world(origin,behind),"a wall stands there"):
+		target.global_position=behind
+		check(world._auto_ranged_cast(target),"the wall alone is what stops this cast")
+		row=go.call(unit*3,1000)
+		world.player.cancel_attack()
+		world.pending_attack.clear()
+		clear_cooldown(world)
+		target.global_position=behind
+		world.mp=1000
+		world._run_auto_hunt()
+		check(world.pending_attack.is_empty() and world.mp==1000,"no spell is thrown at a wall")
+	# Weapon range: the strike and the spells mix as before.
+	row=go.call(unit,1000)
+	check(row.cast and not row.walks and row.paid==cost,"next to the target the spell still goes out %s" % str(row))
+	# The area slot fires at whoever stands in its circle.
+	world.quickslots=[{"kind":"skill","id":str(area.id),"auto":true}]
+	world._auto_area_sweep_due=true
+	row=go.call(unit*3,1000)
+	check(world.pending_attack.has("area_skill"),"an area spell reaches a target inside its circle %s" % str(row))
+	# The same on the way in, with the next strike ready.
+	row=go.call(unit*3,0)
+	world.player.set_click_path(PackedVector2Array([target.global_position]),target.global_position)
+	world.mp=1000
+	world.auto_attack_timer=0.0
+	world._auto_area_sweep_due=true
+	world._run_auto_hunt()
+	check(world.pending_attack.has("area_skill"),"and on the way there")
+	# A spell that only weakens the target does not keep the hunter away.
+	var drain: Dictionary=service.catalog.record_for("마나 드레인")
+	if check(not drain.is_empty() and not service.deals_damage(drain) and service.deals_damage(single) and service.deals_damage(area),"마나 드레인 deals no damage"):
+		service.catalog.learned[str(drain.id)]=1
+		service.catalog.revision+=1
+		world.quickslots=[{"kind":"skill","id":str(drain.id),"auto":true}]
+		row=go.call(unit*2,1000)
+		check(not row.cast and row.walks,"with 마나 드레인 alone the hunter walks in %s" % str(row))
+	# Everybody else, and a 마법사 with a bow, hunts as before.
+	world.quickslots=[{"kind":"skill","id":str(single.id),"auto":true}]
+	for other: Array in [["기사","한손검"],["요정","한손검"],["마법사","활"]]:
+		world.job_class=other[0]
+		world.equipped_items["weapon"]={"name":"other_fixture","type":other[1],"attackRangeCells":1}
+		check(not world._auto_caster(),"%s with %s is no caster" % other)
+	world.job_class="기사"
+	world.equipped_items["weapon"]={"name":"sword_fixture","type":"한손검","attackRangeCells":1}
+	row=go.call(unit*3,1000)
+	check(not row.cast and row.walks and row.paid==0,"a 기사 walks in first %s" % str(row))
+	world.job_class="마법사"
+	world.player.cancel_attack()
+	world.pending_attack.clear()
+	clear_cooldown(world)
+	world.quickslots=slots
+	world.mp=had[0]
+	world.auto_attack_timer=had[1]
+	world.world_interactions.clear_selection()
+	world.player.clear_click_path()
+	world._auto_area_sweep_due=false

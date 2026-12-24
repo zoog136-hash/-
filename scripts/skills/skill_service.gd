@@ -1150,6 +1150,7 @@ func _area_candidates(skill: Dictionary, shape: String, origin: Vector2, center:
 		FRAME_HITCH.count("skill.area_candidate_rows", actors.size())
 	else:
 		FRAME_HITCH.count("skill.area_release_candidate_rows", actors.size())
+	var caster: bool = first_only and world.has_method("_auto_caster") and world._auto_caster()
 	for child: Node in actors:
 		if not child is TwilightMonster: continue
 		if child.dead or child.is_queued_for_deletion():
@@ -1173,8 +1174,9 @@ func _area_candidates(skill: Dictionary, shape: String, origin: Vector2, center:
 			continue
 		if first_only:
 			# Only the auto cast probe needs a reachable normal attack target.
-			# Manual casts and the paid area hit retain the full skill radius.
-			if not world._target_in_current_weapon_range(monster) or not world._auto_offense_ready(monster):
+			# Manual casts and the paid area hit retain the full skill radius, and
+			# so does a 마법사, who casts on the way to the target.
+			if not (caster or world._target_in_current_weapon_range(monster)) or not world._auto_offense_ready(monster):
 				can_remember = false
 				continue
 			if not monster.permits_auto_selection() \
@@ -1192,6 +1194,20 @@ func _area_candidates(skill: Dictionary, shape: String, origin: Vector2, center:
 	# A miss earned while actors are temporarily ineligible cannot be reused.
 	if can_remember and result.is_empty(): _auto_area_targets.remember_geometry_miss(geometry)
 	return result
+
+## Whether a hit of this spell costs the target HP. One that only weakens (마나
+## 드레인, 디지즈) kills nobody, however often it is cast.
+func deals_damage(record: Dictionary) -> bool:
+	var skill: Dictionary = catalog._resolved_reference(record)
+	var mode: String = str(skill.get("mode", ""))
+	if mode == "status": return _has_status_damage(skill)
+	if bool(skill.get("reference_debuff_only", false)): return false
+	if mode != "attack" or not skill.has("approx_child"): return true
+	var child: Dictionary = skill.approx_child
+	while not child.is_empty():
+		if str(child.get("effect", "")) == "damage": return true
+		child = child.get("next", {})
+	return false
 
 ## A host status row can also carry an original direct hit. A replacement
 ## child owns its own damage, and an unbound status has no implicit attack.

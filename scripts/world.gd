@@ -4204,6 +4204,47 @@ func _auto_attack_position(target: TwilightMonster) -> bool:
 	return is_instance_valid(target) and not target.dead and _target_in_current_weapon_range(target) \
 		and _has_line_of_sight_world(player.global_position,target.global_position) and _auto_offense_ready(target)
 
+## A 마법사 without a ranged weapon opens with an attack spell of an AUTO slot
+## from its range and goes on casting on the way in (user 2026-12-24). Next to
+## the target nothing changes: standing off costs the strikes, which do most of
+## a geared 마법사's damage. The others still walk into weapon range before
+## their first spell (#1846).
+func _auto_caster() -> bool:
+	return job_class == "마법사" and original_skills != null and _current_attack_kind() != "ranged"
+
+## The skill of a slot that AUTO may throw at its target, {} for any other slot.
+func _auto_attack_slot(value: Variant) -> Dictionary:
+	if not (value is Dictionary): return {}
+	var entry: Dictionary = value
+	if not bool(entry.get("auto", false)) or str(entry.get("kind", "")) != "skill": return {}
+	var skill: Dictionary = _skill_record(str(entry.get("skill_id", entry.get("id", ""))))
+	if skill.is_empty() or not SKILL_RULES.can_auto_cast(skill) or SKILL_RULES.effect_kind(skill) == "heal" or _is_buff_skill(skill): return {}
+	return skill
+
+## For a caster the range the cast itself uses (the original CastRange).
+func _auto_skill_range(skill: Dictionary) -> float:
+	return SKILL_RULES.range_pixels(original_skills.catalog._resolved_reference(skill) if _auto_caster() else skill)
+
+const AUTO_ATTACK_SPELL_ORIGINS: Array[String] = ["LINEAGEM_20250617", "LINEAGEM_CURRENT_LOCAL_20261029", "OFFICIAL_REFERENCE_20261029"]
+## From the start of one such cast to the next: the motion, then about a second
+## of walking, so the hunter still comes near (TWILIGHT value).
+const AUTO_CAST_WALK_MS: int = 1400
+var _auto_cast_next_ms: int = 0
+## Casts from this far inside the range, or a step of the target voids a paid cast.
+const AUTO_CAST_EDGE_PX: float = 16.0
+## Whether a visible target out of weapon range can be attacked with a spell on
+## the way to it. Casts and pays nothing.
+func _auto_ranged_cast(target: TwilightMonster) -> bool:
+	if not _auto_caster() or not _auto_offense_ready(target): return false
+	var distance: float = player.global_position.distance_to(target.global_position)
+	for value: Variant in quickslots:
+		var skill: Dictionary = _auto_attack_slot(value)
+		if skill.is_empty() or str(skill.get("origin", "")) not in AUTO_ATTACK_SPELL_ORIGINS or original_skills.is_area_quickslot(skill): continue
+		if not original_skills.deals_damage(skill): continue
+		if distance > _auto_skill_range(skill) - AUTO_CAST_EDGE_PX: continue
+		if original_skills.auto_wants(skill, target) and (SKILL_RULES.effect_kind(skill) != "turnUndead" or target.is_undead()): return true
+	return false
+
 func _run_auto_hunt(now_ms: int = -1) -> void:
 	if auto_range.tick(_world_to_cell(player.global_position), str(active_map_id), player.has_manual_movement()):
 		auto_far.reset()
@@ -4267,13 +4308,18 @@ func _run_auto_hunt(now_ms: int = -1) -> void:
 	# succession of paid casts can keep postponing that first normal hit.
 	var closing:=is_instance_valid(auto_target) and auto_attack_timer<=0.0 and not player.manual_navigation \
 		and not player.auto_roaming_navigation and player.path_index<player.click_path.size()
-	if _auto_area_sweep_due and not closing and (not is_instance_valid(auto_target) or _auto_attack_position(auto_target)):
+	# A caster's area spell goes out on the way in too, in turn with the others.
+	var cast_ms: int = Time.get_ticks_msec() if now_ms < 0 else now_ms
+	var walking_in: bool = is_instance_valid(auto_target) and _auto_caster() and not _target_in_current_weapon_range(auto_target)
+	if _auto_area_sweep_due and (cast_ms >= _auto_cast_next_ms if walking_in \
+			else not closing and (not is_instance_valid(auto_target) or _auto_attack_position(auto_target))):
 		_auto_area_sweep_due = false
 		auto_rules.begin(self)
 		var area_cast: bool = _run_auto_area_quickslots()
 		auto_rules.end(self)
 		auto_stage = FRAME_HITCH.detail_next("auto.area_quickslots", auto_stage)
 		if area_cast:
+			if walking_in: _auto_cast_next_ms = cast_ms + AUTO_CAST_WALK_MS
 			_cancel_auto_roam()
 			return
 	var acquired_path := PackedVector2Array()
@@ -4346,7 +4392,12 @@ func _run_auto_hunt(now_ms: int = -1) -> void:
 			return
 	var reachable:=can_see and _target_in_current_weapon_range(auto_target) and not _skill_zone_blocked()
 	auto_rules.begin(self)
-	var cast: bool = reachable and not closing and _run_auto_combat_quickslots()
+	# On the way in one cast, then a stretch of walking; without a way in
+	# (held, blocked) every cast there is.
+	var from_here: bool = can_see and not reachable \
+		and (now >= _auto_cast_next_ms or player.is_held() or auto_stuck_time >= 0.12) and _auto_ranged_cast(auto_target)
+	var cast: bool = ((reachable and not closing) or from_here) and _run_auto_combat_quickslots()
+	if cast and from_here: _auto_cast_next_ms = now + AUTO_CAST_WALK_MS
 	auto_rules.end(self)
 	auto_stage = FRAME_HITCH.detail_next("auto.quickslots", auto_stage)
 	if cast:
@@ -13187,22 +13238,15 @@ func _run_auto_combat_quickslots() -> bool:
 		return false
 	for index: int in _auto_quickslot_order():
 		if index >= quickslots.size(): break
-		var value: Variant = quickslots[index]
-		if not (value is Dictionary):
-			continue
-		var entry: Dictionary = value as Dictionary
-		if not bool(entry.get("auto", false)) or str(entry.get("kind", "")) != "skill":
-			continue
-		var skill_name: String = str(entry.get("skill_id", entry.get("id", "")))
-		var skill: Dictionary = _skill_record(skill_name)
-		if skill.is_empty() or not SKILL_RULES.can_auto_cast(skill) or SKILL_RULES.effect_kind(skill) == "heal" or _is_buff_skill(skill):
-			continue
+		var skill: Dictionary = _auto_attack_slot(quickslots[index])
+		if skill.is_empty(): continue
+		var skill_name: String = str(quickslots[index].get("skill_id", quickslots[index].get("id", "")))
 		# Reject the same out-of-range quickslot before original readiness can
 		# prepare material checks or probe a whole self-centred area.
-		if player.global_position.distance_to(selected_monster.global_position) > SKILL_RULES.range_pixels(skill):
+		if player.global_position.distance_to(selected_monster.global_position) > _auto_skill_range(skill):
 			continue
 		if not _auto_offense_ready(selected_monster):return false
-		if skill.get("origin", "") in ["LINEAGEM_20250617","LINEAGEM_CURRENT_LOCAL_20261029","OFFICIAL_REFERENCE_20261029"]:
+		if str(skill.get("origin", "")) in AUTO_ATTACK_SPELL_ORIGINS:
 			if original_skills.is_area_quickslot(skill): continue
 			if halphas_star.combat.frozen(player) or not halphas_star.combat.charge.is_empty(): return false
 			# auto_wants already ran the original readiness check. The final
