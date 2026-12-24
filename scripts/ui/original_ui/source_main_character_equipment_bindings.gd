@@ -4,10 +4,13 @@ extends RefCounted
 const COMMON="UI/CommonUi/Common_Slot.csb"
 const COMMON_SHA="b0153e2324de4789e3a5f1d09030f370ed109583e893247656bee5affa3520d6"
 const SLOT_EXPANDERS=preload("res://scripts/loot/source_slot_expanders523.gd")
+const BANGLE_SLOT=preload("res://scripts/loot/bangle_slot523.gd")
 const EXTRA=preload("res://scripts/ui/original_ui/source_character_extra_page.gd")
 ## Authored equipment pages. physical_slot names the
 ## TWILIGHT equipped_items key the slot shows; "" keeps the original empty
-## slot (no corresponding physical slot for extra rings or generic Etc).
+## slot (no corresponding physical slot for generic Etc).
+## Slot_Bangle_3 is the paid bangle: Panel_Reboot, the servers whose
+## EquipSlotConfig closes Bangle_BM, authors only that node hidden.
 const PAGES={
  EXTRA.MEMBER:{
   "sha256":EXTRA.SOURCE_SHA,"panel":608,
@@ -24,14 +27,14 @@ const PAGES={
   "slots":{24680:{"source_name":"Slot_Helmet","physical_slot":"helmet"},22860:{"source_name":"Slot_Insignia","physical_slot":"badge"},21044:{"source_name":"Slot_Weapon","physical_slot":"weapon"},19228:{"source_name":"Slot_Armor","physical_slot":"body"},17416:{"source_name":"Slot_Boot","physical_slot":"boots"},15596:{"source_name":"Slot_Legging","physical_slot":"gaiters"},13780:{"source_name":"Slot_Shirt","physical_slot":"tshirt"},11960:{"source_name":"Slot_Spaulder","physical_slot":"shoulder"},10148:{"source_name":"Slot_Cape","physical_slot":"cloak"},8332:{"source_name":"Slot_Shield","physical_slot":"offhand"},6516:{"source_name":"Slot_Glove","physical_slot":"gloves"},396:{"source_name":"Slot_Etc","physical_slot":""}}},
  "UI/FloatingUi/CharacterInfo_EquipSlotSet_B.csb":{
   "sha256":"404798592672d54ef558ceaf18c0e6d0889cbf881a3b17a17c9bf83f1072c0af","panel":436,
-  "slots":{22332:{"source_name":"Slot_Earring","physical_slot":"earring1"},20520:{"source_name":"Slot_Belt","physical_slot":"belt"},18708:{"source_name":"Slot_Ring","physical_slot":"ring1"},16896:{"source_name":"Slot_Ring_2","physical_slot":""},15080:{"source_name":"Slot_Loon","physical_slot":"rune"},13260:{"source_name":"Slot_Earring_1","physical_slot":"earring2"},11440:{"source_name":"Slot_Necklace","physical_slot":"necklace"},9628:{"source_name":"Slot_Ring_1","physical_slot":"ring2"},7816:{"source_name":"Slot_Ring_3","physical_slot":""},5996:{"source_name":"Slot_Loon_1","physical_slot":"rune2"}}}
+  "slots":{22332:{"source_name":"Slot_Earring","physical_slot":"earring1"},20520:{"source_name":"Slot_Belt","physical_slot":"belt"},18708:{"source_name":"Slot_Ring","physical_slot":"ring1"},16896:{"source_name":"Slot_Ring_2","physical_slot":"ring3"},15080:{"source_name":"Slot_Loon","physical_slot":"rune"},13260:{"source_name":"Slot_Earring_1","physical_slot":"earring2"},11440:{"source_name":"Slot_Necklace","physical_slot":"necklace"},9628:{"source_name":"Slot_Ring_1","physical_slot":"ring2"},7816:{"source_name":"Slot_Ring_3","physical_slot":"ring4"},5996:{"source_name":"Slot_Loon_1","physical_slot":"rune2"},4176:{"source_name":"Slot_Bangle_2","physical_slot":"bracelet2"},2356:{"source_name":"Slot_Bangle_3","physical_slot":"bracelet_bm"},532:{"source_name":"Slot_Bangle_1","physical_slot":"bracelet"}}}
 }
 ## TWILIGHT physical slots shown by the pages above.
-const PHYSICAL_SLOTS: Array[String]=["helmet","badge","gaiters","shoulder","weapon","body","boots","tshirt","cloak","offhand","gloves","belt","ring1","ring2","necklace","rune","rune2","earring1","earring2","relic_item","seal1","seal2","crystal","catalyst"]
+const PHYSICAL_SLOTS: Array[String]=["helmet","badge","gaiters","shoulder","weapon","body","boots","tshirt","cloak","offhand","gloves","belt","ring1","ring2","ring3","ring4","bracelet","bracelet2","bracelet_bm","necklace","rune","rune2","earring1","earring2","relic_item","seal1","seal2","crystal","catalyst"]
 ## Korean slot names for the empty-slot notice (TWILIGHT 근사: an empty slot
 ## opens the bag to choose the item; a slot TWILIGHT has no equipment for
 ## says so instead of staying silent).
-const SLOT_TITLES={"Slot_Helmet":"투구","Slot_Insignia":"휘장","Slot_Weapon":"무기","Slot_Armor":"갑옷","Slot_Boot":"부츠","Slot_Legging":"각반","Slot_Shirt":"티셔츠","Slot_Spaulder":"견갑","Slot_Cape":"망토","Slot_Shield":"방패·보조","Slot_Glove":"장갑","Slot_Etc":"기타","Slot_Earring":"귀걸이","Slot_Earring_1":"귀걸이","Slot_Belt":"벨트","Slot_Ring":"반지","Slot_Ring_1":"반지","Slot_Ring_2":"반지","Slot_Ring_3":"반지","Slot_Loon":"룬","Slot_Loon_1":"룬","Slot_Necklace":"목걸이","Slot_Relic":"유물","Slot_Seal_1":"인장","Slot_Seal_2":"인장","Slot_Artefact":"수정","Slot_Catalyst":"카탈리스트"}
+const SLOT_TITLES={"Slot_Helmet":"투구","Slot_Insignia":"휘장","Slot_Weapon":"무기","Slot_Armor":"갑옷","Slot_Boot":"부츠","Slot_Legging":"각반","Slot_Shirt":"티셔츠","Slot_Spaulder":"견갑","Slot_Cape":"망토","Slot_Shield":"방패·보조","Slot_Glove":"장갑","Slot_Etc":"기타","Slot_Earring":"귀걸이","Slot_Earring_1":"귀걸이","Slot_Belt":"벨트","Slot_Ring":"반지","Slot_Ring_1":"반지","Slot_Ring_2":"반지","Slot_Ring_3":"반지","Slot_Bangle_1":"팔찌","Slot_Bangle_2":"팔찌","Slot_Bangle_3":"유료 팔찌","Slot_Loon":"룬","Slot_Loon_1":"룬","Slot_Necklace":"목걸이","Slot_Relic":"유물","Slot_Seal_1":"인장","Slot_Seal_2":"인장","Slot_Artefact":"수정","Slot_Catalyst":"카탈리스트"}
 const BUTTON=15728
 const BACKGROUND=15316
 const ICON=15012
@@ -110,6 +113,9 @@ func build(member: String, extra: RefCounted=null) -> Dictionary:
 			bindings[offset]["visible"] = true
 		elif physical_slot == "rune2":
 			bindings[offset]["visible"] = bool(state.get(SLOT_EXPANDERS.RUNE_KEY, false))
+		elif physical_slot == "bracelet_bm":
+			var hud: Object=_hud.get_ref() if _hud!=null else null
+			bindings[offset]["visible"] = not record.is_empty() or BANGLE_SLOT.open(hud.get_parent() if hud!=null else null)
 		rows.append({"source_project_offset":offset,"source_name":slot.source_name,"physical_slot":physical_slot,"record":record.duplicate(true),"owner_button":input_button,"input_basis":"existing equipment_buttons[physical_slot].pressed callback owns equipment_requested/reference construction","original_widget":_widget(raw).duplicate(true)})
 	return {"ok":true,"member":member,"sha256":spec.sha256,"source_node_offsets":scope,"bindings":bindings,"rows":rows,"owner_results":owners,"missing_pictures":missing,"panel_offset":spec.panel,"original_panel_widget":panel_widget.duplicate(true),"viewport_extent":Vector2(326,428),"page_registration_ready":true,"page_registration_basis":"Cocos2d-x3.6 PageView preserves original Layout anchor; changes position/size only","page_selection_inferred":false,"partial_source_scene":true,"complete_screen_contract":false,"unresolved_fields":["original class/mode to caller-selected page member and page order","remaining physical slot aliases/numbering and source modes","original per-slot Border/Broken/Clear visibility and unsupported detail/unequip modes"]}
 

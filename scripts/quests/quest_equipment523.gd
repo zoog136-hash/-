@@ -287,7 +287,7 @@ func quote(world: Node,id: String,target: String="",remove: bool=false)->Diction
   if not offhand.is_empty() and world._offhand_kind(offhand)=="shield" and not world._weapon_supports_shield(record):return fail("선택 무기·방패 공동 교체 소유자 연결 필요")
  var slot: String=world._equipment_slot_for_record(record)
  if not target.is_empty():
-  if target!=slot and not (["ring1","ring2"].has(target) and ["ring1","ring2"].has(slot)):return fail("선택 장착 부위 불일치")
+  if target!=slot and not ["ring","bracelet"].any(func(family: String)->bool:return world.MULTI_EQUIPMENT_SLOTS[family].has(target) and world.MULTI_EQUIPMENT_SLOTS[family].has(slot)):return fail("선택 장착 부위 불일치")
   slot=target
  if not world.EQUIPMENT_SLOT_ORDER.has(slot):return fail("현재 장착 부위 소유자 없음")
  if remove:

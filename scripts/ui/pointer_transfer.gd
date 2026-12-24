@@ -511,7 +511,7 @@ func _show_drag() -> void:
 		var slot: String = hud.get_parent()._equipment_slot_for_record(record)
 		for key: String in hud.lineage_side_ui.equipment_buttons:
 			var compatible: bool = key == slot
-			for pair: Array in [["ring1","ring2"],["earring1","earring2"],["seal1","seal2"]]:
+			for pair: Array in [["ring1","ring2","ring3","ring4"],["earring1","earring2"],["seal1","seal2"],["bracelet","bracelet2"]]:
 				if slot in pair and key in pair: compatible = true
 			hud.lineage_side_ui.equipment_buttons[key].modulate = Color("b3f3c0") if compatible else Color("817d75")
 	hint.text = "퀵슬롯에 놓아 등록" if source.from != "quick" else "슬롯 이동 · 아래 AUTO · 위 AUTO 해제"

@@ -124,9 +124,9 @@ const CLASS_NAMES: Array[String] = ["전사", "마법사", "궁수", "암살자"
 const EQUIPMENT_SLOT_DISPLAY: Array = [
 	["weapon","무기"], ["offhand","보조무기"], ["helmet","투구"], ["tshirt","티셔츠"],
 	["body","갑옷"], ["pants","하의"], ["cloak","망토"], ["shoulder","견갑"], ["belt","벨트"],
-	["earring1","귀걸이1"], ["earring2","귀걸이2"], ["ring1","반지1"], ["ring2","반지2"],
+	["earring1","귀걸이1"], ["earring2","귀걸이2"], ["ring1","반지1"], ["ring2","반지2"], ["ring3","반지3"], ["ring4","반지4"],
 	["seal1","인장1"], ["seal2","인장2"], ["gaiters","각반"], ["boots","신발"],
-	["gloves","장갑"], ["bracelet","팔찌"], ["necklace","목걸이"], ["badge","휘장"],
+	["gloves","장갑"], ["bracelet","팔찌"], ["bracelet2","팔찌2"], ["bracelet_bm","유료 팔찌"], ["necklace","목걸이"], ["badge","휘장"],
 	["crystal","수정"], ["catalyst","카탈리스트"], ["rune","룬"]
 ]
 

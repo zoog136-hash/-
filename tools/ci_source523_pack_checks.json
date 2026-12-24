@@ -7,6 +7,9 @@
   "original_proc_warrior_main_test": {
    "reason": "투사 발동 패시브의 확률·위력·효과를 원본 행과 실제 Main에서 확인"
   },
+  "rules523_slots_main_test": {
+    "reason": "반지 4칸·팔찌 2칸·유료 팔찌 칸과 원본 착용 제한, 기존 저장 유지를 실제 Main에서 확인"
+  },
   "skill_original_effects_main_test": {
    "reason": "13개 직업의 스킬 효과를 원본 523 행·설명문과 실제 Main에서 한 번에 대조 (tests/skill_effects523/)"
   },
