@@ -206,8 +206,16 @@ def build(args) -> dict:
         members += decoded_scenes(wanted.get("decoded_scenes") or {}, sources)
     if args.cooked_zip:
         game.require(args.cooked_record and args.base_zip, "--cooked-zip needs --cooked-record and --base-zip")
-        cooked_new, cooked_same = new_cooked_members(args.cooked_zip, args.cooked_record, args.base_zip, base)
+    cooks = [(args.cooked_zip, args.cooked_record)] if args.cooked_zip else []
+    for folder in args.cooked_dir:
+        game.require(args.base_zip, "--cooked-dir needs --base-zip")
+        record = folder / "cooked_manifest.json"
+        game.require(record.is_file(), f"{folder}: no cooked_manifest.json")
+        cooks.append((sorted(folder.glob("*.zip")), record))
+    for paths, record in cooks:
+        cooked_new, same = new_cooked_members(paths, record, args.base_zip, base)
         members += cooked_new
+        cooked_same += same
     startup = []
     for folder in args.startup_dir:
         raw = (folder / game.STARTUP_INDEX).read_bytes()
@@ -304,6 +312,8 @@ def main(argv=None):
     parser.add_argument("--cooked-zip", type=Path, action="append", default=[],
                         help="part of a later cook-actors release whose new actors are added")
     parser.add_argument("--cooked-record", type=Path, help="that release's cooked_manifest.json")
+    parser.add_argument("--cooked-dir", type=Path, action="append", default=[],
+                        help="one cook-actors release (its ZIPs and cooked_manifest.json); may be given for several cooks")
     parser.add_argument("--startup-dir", type=Path, action="append", default=[],
                         help="regenerated startup/prebaked folder (startup_bakes.json + <name>.bin)")
     parser.add_argument("--startup-zip", type=Path, action="append", default=[],

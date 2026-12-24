@@ -473,6 +473,25 @@ class MakeAddonPackTest(PackCase):
         self.assertEqual(addon.main(self.addon_args("other", parts, *self.cook({"cooked/v2/actors/b1.twca": other, **fresh}, "c-other"))), 1)
         self.assertEqual(addon.main(self.addon_args("only", parts, *self.cook({"cooked/v2/actors/b1.twca": held}, "c-only"))), 1)
 
+    def test_several_cooks(self):
+        """Two cook releases (same part file name) become one add-on."""
+        _, parts = self.base()
+        name = "cooked/v2/actors/npc_%d.twca"
+        self.cook({name % 9: b"N" * 90}, "first")
+        self.cook({name % 10: b"M" * 80}, "second")
+        self.cook({name % 9: b"X" * 90}, "again")
+        self.cook({name % 11: b"L" * 70}, "failed", totals={"bundles": 1, "failed_bundles": 0, "failed_entries": 1})
+        def run(label, *folders):
+            args = [a for f in folders for a in ("--cooked-dir", str(self.tmp / f))]
+            return addon.main(self.addon_args(label, parts, *args))
+        self.assertEqual(run("two", "first", "second"), 0)
+        out = json.loads((self.tmp / "two" / "addon_pack_report.json").read_text())
+        self.assertEqual(out["cooked"], [name % 10, name % 9])
+        self.assertEqual(run("twice", "first", "again"), 1)
+        self.assertEqual(run("bad", "first", "failed"), 1)
+        (self.tmp / "bare").mkdir()
+        self.assertEqual(run("bare-out", "first", "bare"), 1)
+
     def test_decoded_scenes(self):
         """A scene record is made from the named original only."""
         import types
