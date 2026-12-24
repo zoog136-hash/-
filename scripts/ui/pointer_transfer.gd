@@ -222,6 +222,12 @@ func _input(event: InputEvent) -> void:
 		cancel()
 		get_viewport().set_input_as_handled()
 		return
+	# A window that opened over the held quick slot (a level-up, another finger's
+	# tap) hides it: its release must not use the potion or skill below.
+	if (move or release) and source.get("from") == "quick" and hud.has_method("original_window_covers_point") and hud.original_window_covers_point(origin):
+		cancel()
+		get_viewport().set_input_as_handled()
+		return
 	if move:
 		# A move after a busy frame keeps the wall-clock hold: a real
 		# stationary hold must not need a timer tick (skill scroll drag test).

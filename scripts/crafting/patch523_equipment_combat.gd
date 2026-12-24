@@ -94,9 +94,9 @@ static func attack_matches(option: Dictionary,kind: String) -> bool:
 	return required==0 or required==int({"melee":1,"ranged":2,"magic":3}.get(kind,-2))
 
 static func emit(world: Node,effect: Dictionary,target: Node2D) -> void:
-	# Reuse the existing private source compositor; no fallback is called original.
+	# The option row itself names the picture: a bare sprite number is refused.
 	var sprite: int=int(effect.option.get("TargetEffectSpriteID",0))
-	if sprite>0 and world.option_awakening!=null and OPTION_PREFS.invoke_effects():world.option_awakening.combat.emit_sprite(sprite,target)
+	if sprite>0 and world.option_awakening!=null and OPTION_PREFS.invoke_effects():world.option_awakening.combat.emit_option_effect(effect.option,"TargetEffectSpriteID",target)
 
 static func on_hit(world: Node,target: Node,attack_kind: String,main_target: bool,by_spell: bool) -> void:
 	fired.clear();spell_fired.clear()

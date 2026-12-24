@@ -213,6 +213,8 @@ func apply(skill: Dictionary, target: TwilightMonster, world: Node) -> bool:
 		"bleed": target.apply_bleed(duration, int(skill.get("tick_damage", 8)), float(skill.get("tick_interval", 1)))
 		_: return false
 	set_modifiers(target, "status:" + str(skill.get("id", kind)), duration, skill.get("debuff", {}))
+	var owner: Variant = world.get("original_skills")
+	if owner is TwilightOriginalSkillService: owner.status_pictures.on_target(skill, target, kind)
 	return true
 
 ## Read the same player timers that cleanse can clear. Separate NPC spell
