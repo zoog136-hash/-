@@ -131,12 +131,9 @@ func import_state(raw: Variant) -> void:
 		for raw_entry: Variant in book:
 			if raw_entry is Dictionary and str((raw_entry as Dictionary).get("kind","")) in ["kill","death","help"] and not str((raw_entry as Dictionary).get("id","")).is_empty():
 				var entry: Dictionary = raw_entry
-				var record: Dictionary = {"at":maxi(0,int(_number(entry.get("at"),0))),"kind":str(entry.kind),"id":str(entry.id),"name":str(entry.get("name","")),
-					"class_id":str(entry.get("class_id","")),"level":clampi(int(_number(entry.get("level"),1)),1,99),"clan":str(entry.get("clan",""))}
-				# 복수 이동 already used against this death (absent = none).
-				var used: int = int(_number(entry.get("revenge"),0))
-				if used > 0: record["revenge"] = mini(used,REVENGE_LIMIT)
-				state.pvp_book.append(record)
+				state.pvp_book.append({"at":maxi(0,int(_number(entry.get("at"),0))),"kind":str(entry.kind),"id":str(entry.id),"name":str(entry.get("name","")),
+					"class_id":str(entry.get("class_id","")),"level":clampi(int(_number(entry.get("level"),1)),1,99),"clan":str(entry.get("clan",""))})
+				if str(entry.kind) == "death": set_revenge_used(state.pvp_book[-1], revenge_used(entry))
 		while state.pvp_book.size() > BOOK_LIMIT: state.pvp_book.pop_front()
 	for key: Variant in state.requests.keys():
 		if not state.roster.has(key): state.requests.erase(key)
@@ -502,40 +499,57 @@ func pvp_records() -> Array:
 	result.reverse()
 	return result
 
-## 복수, original PvP 도감 help (UIStaticTextData_Korean PVPBOOK_POPUP_HELPBOX):
-## within 12 hours of the death, up to 3 times, for 10 / 20 / 30 diamonds
-## (PVPBook 44 / 54 GemCost 10 is the first).
-const REVENGE_SECONDS := 43200
-const REVENGE_LIMIT := 3
-const REVENGE_GEM_COST := 10
+## 복수 이동 of a death record: optional key, absent while unused.
+const REVENGE_USED := "revenge_used"
 
-## The player's latest death to `id` that can still be avenged (the live
-## record), {} after 12 hours. A kill in between does not end it: the original
-## counts only the time and the three tries.
-func revenge_record(id: String) -> Dictionary:
-	for index: int in range(state.pvp_book.size()-1,-1,-1):
-		var entry: Dictionary = state.pvp_book[index]
-		if str(entry.id) != id or str(entry.kind) != "death": continue
-		if now() - int(entry.at) >= REVENGE_SECONDS: return {}
-		return entry
+## 다이아 of the first, second, ... use; their number is the limit.
+static func revenge_costs() -> Array:
+	return (rule("revenge","costs",[10, 20, 30]) as Array).map(func(cost: Variant) -> int: return int(cost))
+
+static func revenge_used(record: Dictionary) -> int:
+	return clampi(int(_number(record.get(REVENGE_USED), 0)), 0, revenge_costs().size())
+
+static func set_revenge_used(record: Dictionary, used: int) -> void:
+	if used > 0: record[REVENGE_USED] = used
+	else: record.erase(REVENGE_USED)
+
+## A death can be avenged for 12 hours. One that lies in the future (a clock set
+## back) waits until the clock has reached it again.
+func _revenge_open(record: Dictionary) -> bool:
+	var age: int = now() - int(record.at)
+	return str(record.kind) == "death" and age >= 0 and age < int(rule("revenge","window_seconds",43200))
+
+## The player's open death to `id` at `at` in the book itself, or {}.
+func revenge_record(id: String, at: int) -> Dictionary:
+	for record: Dictionary in state.pvp_book:
+		if str(record.id) == id and int(record.at) == at and _revenge_open(record): return record
 	return {}
 
-## PvP 도감 복수 대상: AI users that killed the player and can still be avenged,
-## newest death first, with the tries left and the next price.
+## PvP 도감 복수 대상, newest first: every death of the last 12 hours to an AI
+## user ("used" of "limit"), and who else the player holds a grudge against
+## (grudge.kill_seconds) without such a record ("limit" 0).
 func revenge_targets() -> Array:
 	var result: Array = []
-	var seen: Dictionary = {}
-	for entry: Dictionary in pvp_records():
-		var id: String = str(entry.id)
-		if seen.has(id) or not state.roster.has(id): continue
-		seen[id] = true
-		var death: Dictionary = revenge_record(id)
-		if death.is_empty(): continue
-		var who: Dictionary = member(id)
-		var used: int = int(death.get("revenge",0))
-		result.append({"id":id,"name":str(who.get("name","")),"class_id":str(who.get("class_id","")),"level":int(who.get("level",1)),
-			"clan":clan_of(id),"until":int(death.at)+REVENGE_SECONDS,"at":int(death.at),"left":REVENGE_LIMIT-used,"cost":REVENGE_GEM_COST*(used+1)})
+	var listed: Dictionary = {}
+	for record: Dictionary in state.pvp_book:
+		if not state.roster.has(record.id) or not _revenge_open(record): continue
+		listed[record.id] = true
+		result.append(_revenge_row(str(record.id), int(record.at), revenge_used(record), revenge_costs().size()))
+	var t: int = now()
+	for key: String in state.grudges:
+		var id: String = key.trim_prefix(PLAYER + ">")
+		if not key.begins_with(PLAYER + ">") or int(state.grudges[key]) <= t or listed.has(id) or not state.roster.has(id): continue
+		var last: Dictionary = {}
+		for entry: Dictionary in state.pvp_book:
+			if str(entry.id) == id and str(entry.kind) == "death": last = entry
+		result.append(_revenge_row(id, int(last.get("at",maxi(0,int(state.grudges[key]) - int(rule("grudge","kill_seconds",1800.0))))), 0, 0))
+	result.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return int(a.at) > int(b.at))
 	return result
+
+func _revenge_row(id: String, at: int, used: int, limit: int) -> Dictionary:
+	var who: Dictionary = member(id)
+	return {"id":id,"name":str(who.get("name","")),"class_id":str(who.get("class_id","")),"level":int(who.get("level",1)),
+		"clan":clan_of(id),"until":int(state.grudges.get(PLAYER + ">" + id, 0)),"at":at,"used":used,"limit":limit}
 
 func declare_war(clan: String, enabled: bool) -> bool:
 	if clan_record(clan).is_empty(): return false

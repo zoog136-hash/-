@@ -143,6 +143,8 @@ func society() -> RefCounted:
 var _society_clock: float = 0.0
 var raid: RefCounted = RAID.new(self)
 var siege:=preload("res://scripts/ai_users/kent_siege.gd").new(self)
+## 복수 이동 of the PVP북.
+var revenge:=preload("res://scripts/ai_users/pvp_revenge.gd").new(self)
 ## The Sunday sieges, one for each castle (scripts/siege523/castle_war.gd);
 ## `war` is 켄트 성's, `siege` is practice.
 const CASTLE_WAR=preload("res://scripts/siege523/castle_war.gd")
@@ -209,54 +211,7 @@ func call_raid_helpers(count: int, near: Vector2) -> int:
 		joined += 1
 	return joined
 
-## Original UIErrorTextData 17694 / 17784.
-const REVENGE_UNAVAILABLE := "복수 이동을 이용할 수 없는 상태입니다."
-const REVENGE_OWN_CLAN := "동일한 혈맹원에게는 복수할 수 없습니다."
-
-## Why the player cannot take 복수 on `id` now, "" when they can.
-func revenge_refusal(id: String) -> String:
-	var death: Dictionary = state.revenge_record(id)
-	if world == null or not enabled() or not hunting_field() or battle() != null or int(world.hp) <= 0 or state.member(id).is_empty() or death.is_empty(): return REVENGE_UNAVAILABLE
-	if not player_clan().is_empty() and state.clan_of(id) == PLAYER_CLAN: return REVENGE_OWN_CLAN
-	var used: int = int(death.get("revenge",0))
-	if used >= STATE.REVENGE_LIMIT: return "복수 이동은 %d회까지 가능합니다." % STATE.REVENGE_LIMIT
-	if int(world.inventory.get("다이아",0)) < STATE.REVENGE_GEM_COST*(used+1): return "다이아가 부족합니다"
-	return ""
-
-## 복수: the original moves the player to the killer. An AI user has no place
-## of its own outside the player's field, so the two meet here: the killer is
-## placed beside the player (TWILIGHT 근사, as the clan raid's helpers are).
-## The diamonds and the used try are saved together before anyone moves.
-func revenge(id: String) -> Dictionary:
-	var refusal: String = revenge_refusal(id)
-	if not refusal.is_empty(): return {"ok":false,"reason":refusal}
-	var point: Vector2 = field_point(world.player.global_position, 120.0, 360.0)
-	if not point.is_finite(): return {"ok":false,"reason":REVENGE_UNAVAILABLE}
-	var death: Dictionary = state.revenge_record(id)
-	var used: int = int(death.get("revenge",0))
-	var cost: int = STATE.REVENGE_GEM_COST*(used+1)
-	var bag: Dictionary = world.inventory.duplicate(true)
-	bag["다이아"] = int(bag["다이아"])-cost
-	var grudges: Dictionary = state.state.grudges.duplicate(true)
-	death["revenge"] = used+1
-	state.add_grudge(STATE.PLAYER, id, float(STATE.rule("grudge","kill_seconds",1800.0)))
-	if world._save_game(true,{"inventory":bag}) != OK:
-		if used > 0: death["revenge"] = used
-		else: death.erase("revenge")
-		state.state.grudges = grudges
-		return {"ok":false,"reason":"복수 저장 실패 · 다이아 보존"}
-	world.inventory = bag
-	var actor: Variant = actors.get(id)
-	if is_instance_valid(actor) and not actor.dead:
-		actor.global_position = point
-		actor._prev_position = point
-		actor.path = PackedVector2Array(); actor.path_index = 0
-		actor.foe = null; actor.foe_kind = ""
-	else: actor = spawn_member(id, world.player.global_position, point)
-	if world.has_method("_update_hud"): world._update_hud()
-	return {"ok":true,"actor":actor,"cost":cost,"reason":"%s 복수 · 다이아 %d" % [str(state.member(id).get("name","")),cost]}
-
-## Places one roster member near `near` (raid helpers), or at `at`.
+## Places one roster member near `near` (raid helpers), or exactly at `at`.
 func spawn_member(id: String, near: Vector2, at: Vector2 = Vector2.INF) -> Variant:
 	if state.member(id).is_empty(): return null
 	var position: Vector2 = at if at.is_finite() else field_point(near, 120.0, 360.0)
@@ -269,6 +224,24 @@ func spawn_member(id: String, near: Vector2, at: Vector2 = Vector2.INF) -> Varia
 	actor.player_hit.connect(world._on_player_hit)
 	actors[id] = actor
 	return actor
+
+## 복수 이동 (pvp_revenge.gd): roster member `id` stands at the clear point `at`.
+## On a full field the user farthest from the player goes home for him, as in
+## retreat(), so the number of users stays the same.
+func bring(id: String, at: Vector2) -> void:
+	if _populate_pending or not _populated: on_map_changed()
+	var actor: Variant = actors.get(id)
+	if is_instance_valid(actor):
+		actor.global_position = at
+		actor._prev_position = at
+		return
+	if actors.size() >= int(STATE.rule("population","per_field",5)):
+		var last: Variant = null
+		for other: Variant in actors.values():
+			if is_instance_valid(other) and (last == null or other.global_position.distance_to(at) > last.global_position.distance_to(at)): last = other
+		if last != null: _remove(last)
+	spawn_member(id, at, at)
+	_populated = true
 
 ## Wall-clock join requests from AI users (TWILIGHT AI behaviour; the limits
 ## are the original ClanPolicies inside clan523_society).

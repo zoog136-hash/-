@@ -103,7 +103,7 @@ static func finish(job: Dictionary, catalog: Dictionary, clock_minutes: int) -> 
 	var previous: Dictionary = Drops.diagnostics
 	# As the kill's own read does: it reuses this answer.
 	LocalCards.admit(identity)
-	var groups := Added.extend(Drops.candidates_for_roll(identity, catalog, true), identity, catalog)
+	var groups := Added.extend(preload("res://scripts/loot/reward_row_drops523.gd").candidates_for_roll(identity, catalog, true), identity, catalog)
 	Drops.diagnostics = previous
 	Hitch.detail("drop.idle_bind", started)
 	return groups

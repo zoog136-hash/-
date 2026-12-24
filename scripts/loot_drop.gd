@@ -33,6 +33,7 @@ const CURRENCY_DROPS = preload("res://scripts/loot/currency_drops.gd")
 const PATCH523_DROPS = preload("res://scripts/loot/patch523_monster_drops.gd")
 const LOCAL_CARDS = preload("res://scripts/loot/local_server_card_drops523.gd")
 const ADDED_DROPS = preload("res://scripts/loot/added_drops523.gd")
+const REWARD_ROW_DROPS = preload("res://scripts/loot/reward_row_drops523.gd")
 const FRAME_HITCH = preload("res://scripts/boot/frame_hitch_log.gd")
 const BUILD_FLAGS = preload("res://scripts/boot/build_flags.gd")
 
@@ -357,7 +358,7 @@ static func roll_detailed(monster_drops: Array[String], is_boss: bool, catalog: 
 		var provider := func() -> Dictionary:
 			var started: int = FRAME_HITCH.now()
 			LOCAL_CARDS.admit(monster_identity)
-			var groups: Dictionary = ADDED_DROPS.extend(PATCH523_DROPS.candidates_for_roll(monster_identity, catalog, true), monster_identity, catalog)
+			var groups: Dictionary = ADDED_DROPS.extend(REWARD_ROW_DROPS.candidates_for_roll(monster_identity, catalog, true), monster_identity, catalog)
 			FRAME_HITCH.detail("drop.candidates", started)
 			return groups
 		# Developer drop-source UI observes all admitted killed NPCs, even

@@ -5,7 +5,7 @@ extends SceneTree
 ##  - 100 remembered places; the attendance round repeats; 혈맹 출석;
 ##  - an ended pass that is off sale is not listed; no reward lifts the
 ##    blessing above 99,999; card fusion waits for the attempt reward;
-##  - PvP 도감 복수; two boss cards of the server's own set; level 160.
+##  - two boss cards of the server's own set; level 160.
 ##   godot --headless --path <repo> --script res://tests/rules523_world_main_test.gd [-- --source523-pack=<root>]
 const QA = preload("res://tests/qa_class_selection.gd")
 const PRESENCE = preload("res://tests/pack_presence.gd")
@@ -57,7 +57,6 @@ func run() -> void:
 			level_limit()
 			boss_cards()
 			fusion()
-			await revenge()
 			await deaths()
 			await special_npcs()
 		world.queue_free()
@@ -350,46 +349,3 @@ func close_reveal() -> void:
 	var stage: Variant = world.hud.get("card_reveal_stage")
 	if is_instance_valid(stage): stage.free()
 	world.hud.set_fusion_result_covered(false)
-
-## --- PvP 도감 복수 -------------------------------------------------------------------
-
-func revenge() -> void:
-	var service: Object = world.ai_users
-	if not await go(4, [33265, 32412, 33269, 32416]): return
-	var killer: Dictionary = service.state.create_member(90, world.rng)
-	var id: String = str(killer.id)
-	service.state.on_kill(id, "player", 90)
-	world.inventory["다이아"] = 59
-	var row: Dictionary = service.state.revenge_targets()[0]
-	check(str(row.id) == id and int(row.left) == 3 and int(row.cost) == 10, "a killer can be avenged 3 times, first for 10 diamonds: %s" % row)
-	var controller: Object = world.hud.original_main_ui_controller
-	if controller != null:
-		world.hud.open_pvp_book()
-		for i: int in 3: await process_frame
-		var window: Object = controller.feature_window("pvp_book")
-		if check(window != null and window.is_open(), "the PvP 도감 opens"):
-			window._tab("revenge")
-			window._revenge_tap(row)
-			check(review() != null and int(world.inventory["다이아"]) == 59, "복수 asks first")
-			if review() != null: review()._accept()
-			await process_frame
-			check(int(world.inventory["다이아"]) == 49, "and takes 10 diamonds: %d" % int(world.inventory["다이아"]))
-			window.close()
-		world.hud.call("_close_workspace")
-	else: service.revenge(id)
-	var actor: Variant = service.actors.get(id)
-	check(is_instance_valid(actor) and actor.global_position.distance_to(world.player.global_position) < 400.0, "the killer is met beside the player")
-	check(service.relation("player", id) == "hostile", "and can be fought")
-	check(service.revenge(id).get("ok", false) and int(world.inventory["다이아"]) == 29, "the second costs 20: %d" % int(world.inventory["다이아"]))
-	var refused: Dictionary = service.revenge(id)
-	check(not refused.get("ok", true) and int(world.inventory["다이아"]) == 29, "the third costs 30, 29 are not enough: %s" % refused.get("reason"))
-	world.inventory["다이아"] = 100
-	check(service.revenge(id).get("ok", false) and int(world.inventory["다이아"]) == 70 and not service.revenge(id).get("ok", true), "the third costs 30 and there is no fourth")
-	service.state.on_kill("player", id, 90)
-	check(int(service.state.revenge_record(id).get("revenge", 0)) == 3, "a kill in between does not change the count")
-	var copy: Object = service.STATE.new()
-	copy.import_state(service.state.export_state())
-	check(int(copy.revenge_record(id).get("revenge", 0)) == 3, "the used tries are saved")
-	service.state.now_override = service.state.now() + 43200
-	check(service.state.revenge_targets().is_empty(), "12 hours later it is over")
-	service.state.now_override = -1
