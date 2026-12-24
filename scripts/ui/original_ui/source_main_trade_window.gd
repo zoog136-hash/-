@@ -1,4 +1,6 @@
 extends "res://scripts/ui/original_ui/source_main_window_kit.gd"
+const Texts=preload("res://scripts/ui/use_refusal_text.gd")
+const NO_RESULT=["UITextData_Korean",13561,"현재 판매 중인 아이템이 없습니다.\n\n검색 조건이 올바르게 설정되어 있는지 확인해주세요."]
 ## The original 523 거래소 window (Trade_All, 서버 거래소) over the offline
 ## trade runtime (scripts/exchange/trade523_market.gd: original category
 ## tree, frozen real-server rows, TWILIGHT 근사 rows, 판매 / 정산 rules).
@@ -342,7 +344,7 @@ func _search_spec() -> Dictionary:
 		var unavailable: String="비교할 가격 자료가 없습니다." if _view.get("price_reference",{}).is_empty() else "오늘 구매할 수 있는 매물이 없습니다."
 		spec[SEARCH+"Text_Message"].merge({"role":"source_text","text":unavailable},true)
 	elif not showing_result and items.is_empty() and (category!=0 or not query.is_empty()):
-		spec[SEARCH+"Text_Message"].merge({"role":"source_text","text":"일치하는 TWILIGHT 아이템이 없습니다."},true)
+		spec[SEARCH+"Text_Message"].merge({"role":"source_text","text":Texts.original(NO_RESULT).replace("\\n","\n").replace("\r","")},true)
 	if showing_result:
 		spec[SEARCH+"Tab_Search_Category"]={"exclude":true}
 		var r: String=SEARCH+"Tab_Search_Result/"

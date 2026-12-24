@@ -5,6 +5,7 @@ const QuantityReview = preload("res://scripts/ui/original_ui/source_main_quantit
 const GRADE_COLORS = preload("res://scripts/loot/current523_item_grade.gd")
 const ORIGINAL_UI_REQUIRED = preload("res://scripts/ui/original_ui_required_gate.gd")
 const FRAME_HITCH = preload("res://scripts/boot/frame_hitch_log.gd")
+const BUILD_FLAGS_UI = preload("res://scripts/boot/build_flags.gd")
 const WINDOW_TRAIL_SECONDS: int = 10
 
 signal equipment523_open_requested
@@ -391,13 +392,18 @@ func set_character_state(value: Dictionary) -> void:
 func blocks_keyboard_input() -> bool:
 	return blocks_keyboard_input_except_source_editor(null)
 
-func blocks_keyboard_input_except_source_editor(editor: Control) -> bool:
+## The same for the stick alone: it still walks while another finger holds the
+## slot that charges a shot (pointer_transfer.gd).
+func blocks_stick_input() -> bool:
+	return blocks_keyboard_input_except_source_editor(null, true)
+
+func blocks_keyboard_input_except_source_editor(editor: Control, stick: bool = false) -> bool:
 	if get_parent().has_method("_resume_death523") and get_parent().death_recovery.blocked(): return true
 	if is_enhancement_presenting() or is_option_awakening_busy(): return true
 	if active_section == "option_awakening" and is_instance_valid(option_awakening_view): return true
 	var focused: Control = get_viewport().gui_get_focus_owner()
 	if (focused is LineEdit or focused is TextEdit) and focused!=editor: return true
-	if pointer_transfer != null and pointer_transfer.pointer != -2: return true
+	if pointer_transfer != null and pointer_transfer.pointer != -2 and not (stick and pointer_transfer.holds_charge_slot()): return true
 	for dialog: Node in $Root.get_children():
 		if dialog.name in ["TwilightConfirmation","SpellGroupConversionView"] and dialog.visible: return true
 	return false
@@ -623,11 +629,13 @@ func _build_v20_bottom_bar() -> void:
 	v20_layer.add_child(coordinates_readout)
 	# Tapping the coordinates toggles the 523 map tile inspector (labels of the
 	# TI2 blocks near the player, so a screenshot names a broken block).
-	coordinates_readout.mouse_filter = Control.MOUSE_FILTER_STOP
-	coordinates_readout.gui_input.connect(_on_coordinates_input)
+	# A phone build has no inspector: the tap goes to the field below.
+	if BUILD_FLAGS_UI.developer_ui():
+		coordinates_readout.mouse_filter = Control.MOUSE_FILTER_STOP
+		coordinates_readout.gui_input.connect(_on_coordinates_input)
 
 func _on_coordinates_input(event: InputEvent) -> void:
-	if not event is InputEventScreenTouch or not (event as InputEventScreenTouch).pressed: return
+	if not BUILD_FLAGS_UI.developer_ui() or not event is InputEventScreenTouch or not (event as InputEventScreenTouch).pressed: return
 	coordinates_readout.accept_event()
 	toggle_tile_inspector()
 
@@ -941,7 +949,15 @@ func passive_buff_detail_values(id: String) -> Dictionary:
 
 func passive_buff_rows() -> Dictionary:
 	var service: Variant = get_parent().get("original_skills") if get_parent() != null else null
-	return service.catalog.passive_buff_rows() if service is Object and service.get("catalog") is Object else {}
+	var rows: Dictionary = service.catalog.passive_buff_rows() if service is Object and service.get("catalog") is Object else {}
+	# The held alignment stage comes first, so eight learned passives never hide it.
+	var alignment: Variant = get_parent().get("alignment_buff") if get_parent() != null else null
+	var stage: Dictionary = alignment.display_row() if alignment is Object else {}
+	if stage.is_empty(): return rows
+	# The stage is in the key, so an open 버프 정보 window rebuilds on a change.
+	var shown: Dictionary = {"alignment_%d" % alignment.stage():stage}
+	shown.merge(rows)
+	return shown
 
 func _add_active_buff_view(key: String, identity: Dictionary) -> Dictionary:
 	var button := UI.button("", open_buff_info.bind(key), Vector2(36, 42))
@@ -1068,7 +1084,7 @@ func _render_quickslots(inventory: Dictionary,_buffs: Dictionary) -> void:
 		var entry: Dictionary = quickslot_entries[absolute]
 		if entry.is_empty(): continue
 		var id: String = str(entry.get("id",""))
-		button.tooltip_text = id+" · 아래로 끌기: AUTO / 위로 끌기: 해제"
+		button.tooltip_text = (id if BUILD_FLAGS_UI.developer_ui() else id.get_slice(" · 원본#",0))+" · 아래로 끌기: AUTO / 위로 끌기: 해제"
 		if entry.get("kind","") == "item":
 			UI.apply_item_visual(quickslot_icons[index],slot_record,id,item_image_index.get("아이템",{}),"quickslot")
 			quickslot_captions[index].text = str(slot_count)
@@ -1855,8 +1871,7 @@ func open_crafting(recipe_id: String = "") -> void:
 	if not recipe_id.is_empty():
 		CraftUI.pending_focus = recipe_id
 		CraftUI.last_focus = {}
-	var source_note: String = " / 원본523 확정 제작" if not get_parent().patch523_equipment.data.is_empty() else ""
-	_open_window("crafting","제작 장인","재료·비용 검사 · 자체 제작식" + source_note)
+	_open_window("crafting","제작 장인","재료와 비용을 확인하고 제작합니다")
 	if _open_original_production(): return
 	if _hold_original_inventory_window("제작",original_main_ui_status.get("production_window",original_main_ui_bind_problem)):
 		CraftUI.pending_focus=""
@@ -2043,14 +2058,14 @@ func open_item_sell(npc_id: String="") -> void:
 	show_companion_bag()
 
 func open_inventory_automation_settings(mode: String) -> void:
-	_open_window("inventory_automation","원본 자동 대상·로컬 정비","원본/자체 매입값 · 기존 이동진 이용 전 한 번 정비")
+	_open_window("inventory_automation","자동 정비","자동으로 보관하거나 판매할 아이템")
 	var screen := preload("res://scripts/ui/inventory_automation_settings.gd").new()
 	workspace.mount(screen)
 	screen.configure(self,mode)
 	transaction_view = screen
 
 func open_equipment_category_settings(selector_id: int = 45011) -> void:
-	_open_window("equipment_category","TWILIGHT 자체 범주 장비 선택","현재 소지한 정확한 ID만 · 미리보기 후 확인")
+	_open_window("equipment_category","장비 범주 선택","가지고 있는 장비만 · 미리 보기 후 확인")
 	var screen := preload("res://scripts/ui/equipment_category_settings.gd").new()
 	workspace.mount(screen)
 	screen.configure(self,selector_id)
@@ -2843,6 +2858,14 @@ func open_clan_manage523(section: String = "all") -> void:
 	var view := preload("res://scripts/clan523/clan523_manage_panel.gd").new()
 	scroll.add_child(view)
 	view.configure(self, scroll, section)
+
+## The original 혈맹 레이드 popup (source_main_clan_raid_window); without its
+## records the 레이드 list of 혈맹 관리.
+func open_clan_raid523() -> void:
+	if get_parent().clan523.has_clan():
+		_open_window("clan_raid523","혈맹 레이드","")
+		if _open_original_feature("clan_raid"):return
+	open_clan_manage523("raids")
 
 func open_clan523() -> void:
 	_open_window("clan523","혈맹","혈맹 정보 · 기부 · 혈맹 관리")
@@ -4175,7 +4198,7 @@ func _apply_catalog_page() -> void:
 				var path := str(record.get("image_path", ""))
 				if path != "" and preload("res://scripts/resources/retired_assets.gd").usable(path):
 					catalog_list.set_item_icon(index, load(path) as Texture2D)
-		catalog_list.set_item_tooltip(index,"%s · %s · 원본 ID: %s" % [grade_name,record.get("name",""),record.get("sourceId","")])
+		catalog_list.set_item_tooltip(index,"%s · %s%s" % [grade_name,record.get("name","")," · 원본 ID: %s" % record.get("sourceId","") if BUILD_FLAGS_UI.developer_ui() else ""])
 	catalog_list.set_meta("source523_card_images",source_card_images)
 	_refresh_option_awakening_markers()
 	_refresh_option_awakening_entry()
@@ -5440,6 +5463,17 @@ func original_source_pointer_capture_blocked(viewport_point: Vector2) -> bool:
 ## field below it must not take the press.
 func original_window_covers_point(viewport_point: Vector2) -> bool:
 	return is_instance_valid(original_main_ui_controller) and original_main_ui_controller.has_method("window_covers_point") and original_main_ui_controller.window_covers_point(viewport_point)
+
+## What lies over the field now ("" for nothing): a held charge ends when
+## another one opens (pointer_transfer.gd).
+func open_layer() -> String:
+	if is_card_reveal_busy() or is_option_awakening_busy() or reward_choice_blocks_pointer() or is_enhancement_presenting(): return "presenting"
+	if _source_modal_owns_pointer() or original_drop_confirm_is_open(): return "modal"
+	for dialog: Node in $Root.get_children():
+		if dialog.name in ["TwilightConfirmation","SpellGroupConversionView"] and dialog.visible: return "dialog"
+	var window: String = original_main_ui_controller.open_window_name() if is_instance_valid(original_main_ui_controller) else ""
+	if window.is_empty() and is_instance_valid(original_main_ui_controller) and original_main_ui_controller.emblem_window_is_open(): window = "emblem"
+	return active_section + window
 
 func _source_modal_owns_pointer() -> bool:
 	return is_instance_valid(original_main_ui_controller) and original_main_ui_controller.has_method("modal_owns_pointer") and original_main_ui_controller.modal_owns_pointer()

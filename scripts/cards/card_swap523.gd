@@ -530,7 +530,7 @@ func quote_all() -> Dictionary:
 
 func confirm_all(token: String) -> Dictionary:
 	var held: Dictionary = _quotes.get(token,{})
-	if held.get("kind") != "confirm_all": return _fail("전체 확정 견적이 만료되었습니다 · 다시 확인하세요")
+	if held.get("kind") != "confirm_all": return _fail("선택 확정 견적이 만료되었습니다 · 다시 확인하세요")
 	_quotes.erase(token)
 	return _commit_confirmations(held.entries)
 
@@ -564,7 +564,7 @@ func _commit_confirmations(entries: Array[Dictionary]) -> Dictionary:
 		for entry: Dictionary in moved:
 			_restore_progress(str(entry.category),entry.before)
 		return _fail(reason)
-	var message: String = "카드 다시 뽑기 전체 확정 · %d장" % results.size()
+	var message: String = "카드 다시 뽑기 선택 확정 · %d장" % results.size()
 	if results.size() == 1:
 		var result: Dictionary = results[0]
 		message = "카드 다시 뽑기 확정 · %s → %s (%s)" % [str(result.from.name),str(result.result.get("name","")),str(result.category)]

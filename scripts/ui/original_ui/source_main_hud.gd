@@ -1303,7 +1303,7 @@ func inventory_is_topmost() -> bool:
 			after=true
 			continue
 		# Passing notices are drawn over every window and are not windows.
-		if is_same(scene,_system_message_scene) or is_same(scene,_loot_notice) or is_same(scene,_collection_notice):continue
+		if is_same(scene,_system_message_scene) or is_same(scene,_loot_notice) or is_same(scene,_collection_notice) or (_siege_hud!=null and is_same(scene,_siege_hud.notice())):continue
 		if not scene is CanvasItem or scene.is_queued_for_deletion() or not (scene as CanvasItem).is_visible_in_tree():continue
 		var z: int=(scene as CanvasItem).z_index
 		if z>=CHROME_Z_LIMIT and (z>bag_z or (z==bag_z and after)):return false
@@ -1656,6 +1656,7 @@ const FEATURE_WINDOW_PATHS={
 	"guardian_enchant":"res://scripts/ui/original_ui/source_main_guardian_enchant_window.gd",
 	"weapon_mastery":"res://scripts/ui/original_ui/source_main_mastery_window.gd",
 	"schedule":"res://scripts/ui/original_ui/source_main_schedule_window.gd",
+	"clan_raid":"res://scripts/ui/original_ui/source_main_clan_raid_window.gd",
 	"attendance":"res://scripts/ui/original_ui/source_main_attendance_window.gd",
 	"post":"res://scripts/ui/original_ui/source_main_post_window.gd",
 	"pass":"res://scripts/ui/original_ui/source_main_pass_window.gd",
@@ -1845,9 +1846,10 @@ func feature_window(key: String) -> RefCounted:
 
 ## The windows that open their original 확률 popup over themselves; the 던전
 ## window's 오림 hero popup and the 작위 result letter are modal the same way.
-const PROBABILITY_OWNERS: Array[String]=["skill_cards","card_fusion","emblems","titles"]
+const PROBABILITY_OWNERS: Array[String]=["skill_cards","card_fusion","emblems","titles","card_change"]
 
 func _probability_owner() -> RefCounted:
+	if _change_window!=null and _change_window.probability_scene()!=null:return _change_window
 	for key: String in PROBABILITY_OWNERS:
 		var window: Variant=_feature_windows.get(key)
 		if window!=null and window.has_method("probability_scene") and window.probability_scene()!=null:return window
@@ -2879,6 +2881,22 @@ func _mount_death_alarm(hud: Node) -> void:
 
 func death_alarm() -> RefCounted:
 	return _death_alarm
+
+## 켄트 성 공성전 on the HUD (source_main_siege_hud), made for the first siege.
+var _siege_hud: RefCounted
+func siege_hud() -> RefCounted:
+	return _siege_hud
+
+## True while the original siege time bar is on the screen.
+func refresh_siege(now: Dictionary,room: bool) -> bool:
+	if _siege_hud==null:
+		if now.is_empty() or _pack==null or _hud==null:return false
+		_siege_hud=preload("res://scripts/ui/original_ui/source_main_siege_hud.gd").new(_pack,_hud.get_ref())
+	var alarm: bool=_death_alarm!=null and _death_alarm.last_state.get("shown",false)
+	return _siege_hud.refresh(now,_menu_scene if is_instance_valid(_menu_scene) else null,_coordinates if is_instance_valid(_coordinates) else null,room,alarm)
+
+func show_siege_end(words: String) -> bool:
+	return _siege_hud!=null and _siege_hud.show_end(words,_coordinates if is_instance_valid(_coordinates) else null)
 
 func refresh_inventory_notice() -> void:
 	if _menu!=null:_menu.refresh_inventory_notice(_menu_scene)

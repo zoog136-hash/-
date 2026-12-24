@@ -5,7 +5,8 @@ const RETIRED_ITEMS = preload("res://scripts/loot/retired_enhancement_items523.g
 const ECONOMY = preload("res://scripts/dungeons/dungeon_economy.gd")
 const CLOCK = preload("res://scripts/quests/quest_service.gd")
 const ORIM = preload("res://scripts/orim523/orim523.gd")
-const ORIM_NPC = preload("res://scripts/orim523/orim523_npc_rules.gd")
+const ORIM_SKILLS = preload("res://scripts/orim523/orim523_skill_rules.gd")
+const ORIM_CAST = preload("res://scripts/orim523/orim523_cast.gd")
 const ORIM_RUN = preload("res://scripts/orim523/orim523_run.gd")
 const ORIM_ENTRY = preload("res://scripts/orim523/orim523_entry.gd")
 const ORIM_CARDS = preload("res://scripts/orim523/orim523_cards.gd")
@@ -60,10 +61,8 @@ var actors: Dictionary = {}
 var template: Dictionary = {}
 var tick_clock := 0.0
 var placement_blocked := false
-var orim_clock_ms := 0.0
-var orim_ready: Dictionary = {}
-var orim_casters: Array = []
-var orim_casters_key := ""
+## The hero's magic: his skills' chains, buffs, walls and summons (memory only).
+var orim_magic: RefCounted = ORIM_CAST.new()
 var orim_dirty := false
 var orim_last_save_ms := 0
 var orim_travel_note := ""
@@ -89,7 +88,7 @@ var orim_plan: Dictionary = {}
 var orim_grid: Dictionary = {}
 
 func orim_model() -> Dictionary:
-	return ORIM_NPC.installed()
+	return ORIM_SKILLS.installed()
 
 ## True while the player is an Orim hero: his own attacks, skills, AUTO hunting
 ## and speed do not count ("모든 능력치 초기화", "이동만 조작 가능").
@@ -386,7 +385,7 @@ func _start_land_session(now: int) -> void:
 	next.active.land=int(here.land_id)
 	next.active.home={}
 	next.next=int(next.next)+1;next.day=day(now)
-	if commit(next).get("ok",false):special_last_tick=now;special_skip=0;special_note=""
+	if _entered(commit(next)).get("ok",false):special_last_tick=now;special_skip=0;special_note=""
 
 const ORIM_BUSY_TEXT: String="오림의 흔적 도전 또는 보상 수령을 먼저 마쳐 주세요."
 func _fresh_run(kind: String, identifier: int, now: int, groups: Array) -> Dictionary:
@@ -501,13 +500,18 @@ func orim_entry_status(identifier: int, now: int = -1) -> Dictionary:
 ## how long a bought buff stays; a refused entry then costs nothing).
 func begin(kind: String, identifier: int, now: int = -1, character_id: int = 0, buffs: Array = []) -> Dictionary:
 	if _begin_loading_busy: return {"ok":false,"reason":"던전 이동을 준비하고 있습니다."}
-	return call("_begin_impl",kind,identifier,now,character_id,false,buffs)
+	return _entered(call("_begin_impl",kind,identifier,now,character_id,false,buffs))
 
 func begin_loading(kind: String, identifier: int, now: int = -1, character_id: int = 0, buffs: Array = []) -> Dictionary:
 	if _begin_loading_busy: return {"ok":false,"reason":"던전 이동을 준비하고 있습니다."}
 	_begin_loading_busy=true
 	var result: Dictionary=await _begin_impl(kind,identifier,now,character_id,true,buffs)
 	_begin_loading_busy=false
+	return _entered(result)
+
+## A dungeon was entered: the 일간 party dungeon mission counts it (routine523).
+func _entered(result: Dictionary) -> Dictionary:
+	if result.get("ok",false) and world.get("routines")!=null:world.routines.record("dungeon_enter",{"amount":1})
 	return result
 
 func _begin_impl(kind: String, identifier: int, now: int, character_id: int, loading: bool, buffs: Array = []) -> Dictionary:
@@ -846,7 +850,7 @@ func _orim_return_impl(loading: bool) -> void:
 
 func _reset_orim_clock() -> void:
 	orim_clock_id=""
-	orim_clock_ms=0.0;orim_ready.clear();orim_casters.clear();orim_casters_key="";orim_dirty=false;orim_last_save_ms=Time.get_ticks_msec()
+	orim_magic.clear(self);orim_dirty=false;orim_last_save_ms=Time.get_ticks_msec()
 
 func consume_source(item_id: int, amount: int) -> Dictionary:
 	var inventory: Dictionary=world.inventory.duplicate(true);var instances: Dictionary=world.item_instances.duplicate(true);var selected: Array[String]=[];var name: String=""
@@ -911,7 +915,7 @@ func choose_template() -> bool:
 func tick(delta: float, now: int = -1) -> void:
 	var timed: bool=now>=0
 	if timed:
-		if hero_run() and pending.is_empty():_orim_cast(delta)
+		if orim_casts():orim_magic.tick(self,delta)
 		_orim_hero_visual(delta)
 	tick_clock+=delta
 	if tick_clock<0.5:return
@@ -982,9 +986,10 @@ func frame(delta: float) -> void:
 	if LOADING.busy(world):return
 	if not orim_ruled:_orim_rules(true)
 	_orim_hero_visual(delta)
-	if not pending.is_empty():return
+	if not pending.is_empty():orim_magic.still();return
 	var played: float=_orim_clock(delta)
-	if played>0.0:_orim_cast(played)
+	if played>0.0 and orim_casts():orim_magic.tick(self,played)
+	else:orim_magic.still()
 	orim_step_left-=delta
 	if orim_step_left>0.0 or not hero_run():return
 	orim_step_left=ORIM_STEP
@@ -1009,8 +1014,31 @@ func _orim_rules(on: bool) -> void:
 	if on:
 		if world.player.auto_enabled:world.player.set_auto_enabled(false)
 		world._break_invisibility()
+	else:orim_magic.clear(self)
 	world._refresh_speed_modifiers()
 	world.player.set_skill_speed_multiplier(world._active_skill_speed_multiplier())
+	if on:orim_speed()
+
+## Whether the hero's magic goes on: not while a card is open or a save waits.
+func orim_casts() -> bool:
+	return hero_run() and pending.is_empty() and not (ORIM_CARD_STOPS_CLOCK and not (state.active.orim.offer as Array).is_empty())
+
+## The hero's speed from the run's own bonuses, 대시 included. The player keeps two
+## bounded factors (2.5 and 2.0); the second takes what the first cannot hold.
+func orim_speed() -> void:
+	if not hero_run() or not is_instance_valid(world) or not is_instance_valid(world.player):return
+	var wanted: float=1.0+modifier("move_speed")/100.0
+	world.player.set_equipment_speed_multipliers(wanted,world.player.attack_speed_multiplier)
+	world.player.set_skill_speed_multiplier(maxf(1.0,wanted/world.player.equipment_move_speed_multiplier))
+
+func orim_heal(amount: int) -> void:
+	var orim: Dictionary=orim_state()
+	if amount<=0 or orim.is_empty() or int(orim.hero_hp)<=0:return
+	var given: int=mini(amount,int(orim.hero_max)-int(orim.hero_hp))
+	if given<=0:return
+	orim.hero_hp=int(orim.hero_hp)+given;orim_dirty=true
+	if world.has_method("show_combat_number"):world.show_combat_number(world.player.global_position+Vector2(0,-70),"+"+str(given),Color(0.5,1.0,0.6))
+	_orim_notify()
 
 ## Seconds of play in this frame (0 = the clock stands). It counts what the
 ## engine really simulated: a slow frame runs only its bounded physics steps,
@@ -1040,11 +1068,11 @@ func _orim_clock(delta: float) -> float:
 		if played>0.0:_orim_recall_stranded()
 	return played
 
-## Once a second.
+## Once a second. Who sleeps, is bound or is stunned has no path either, and stays.
 func _orim_recall_stranded() -> void:
 	for actor: Variant in actors.values():
 		if not is_instance_valid(actor) or actor.dead or actor.cell_speed<=0.0:continue
-		var walks: bool=actor.motion.active or actor.path_index<actor.path.size() or actor._target_distance()<=actor.cell_reach
+		var walks: bool=actor.motion.active or actor.path_index<actor.path.size() or actor._target_distance()<=actor.cell_reach or actor.is_stunned() or actor.is_held()
 		var idle: int=0 if walks else int(actor.get_meta("orim_idle",0))+1
 		if idle>=ORIM_STRANDED_SECONDS:
 			var point: Vector2=_orim_ring_point(world.player.global_position)
@@ -1270,6 +1298,11 @@ func cells_between(from: Vector2, to: Vector2) -> float:
 	var offset: Vector2=(grid.basis as Transform2D).basis_xform(to-from)
 	return maxf(absf(offset.x),absf(offset.y))
 
+## Screen offset -> cells, as cells_between() counts them.
+func orim_to_cells() -> Transform2D:
+	var grid: Dictionary=_orim_cells()
+	return grid.basis if not grid.is_empty() else Transform2D.IDENTITY.scaled(Vector2.ONE/cell_px())
+
 func spawn_actor(row: Dictionary, source_id: int, token: String) -> bool:
 	if actors.has(token):return true
 	var point:=placement_point(row)
@@ -1325,7 +1358,7 @@ func spawn_actor(row: Dictionary, source_id: int, token: String) -> bool:
 	monster.set_meta("dungeon_play_run",str(state.active.id));monster.set_meta("dungeon_play_token",token)
 	state.active.issued[token]={"row":row.duplicate(true),"source_id":source_id,"hp":monster.hp,"mp":monster.mp}
 	monster.set_meta("dungeon_play_role",role);monster.set_meta("declared_npc",source_id)
-	monster.name_label.text=str(definition.get("name","오림"))+("" if view!=null else " · 자체 외형")
+	monster.name_label.text=str(definition.get("name","오림"))+("" if view!=null or not preload("res://scripts/boot/build_flags.gd").developer_ui() else " · 자체 외형")
 	if monster.is_boss: monster._attach_boss_overhead(source_id)
 	monster.died.connect(world._on_monster_died);monster.player_hit.connect(actor_hit)
 	actors[token]=monster
@@ -1363,6 +1396,7 @@ func actor_hit(actor: TwilightMonster, _display_damage: int, kind: String) -> vo
 	if bool(rules.stage("orim",int(state.active.stage_id)).stage.IsHard):damage*=int(state.settings.hard_multiplier)
 	var orim: Dictionary=orim_state()
 	if not orim.is_empty():
+		damage=orim_magic.guard(self,actor,maxi(0,damage))
 		# The hero (OrimsTrailCharacter.Hp) takes the NpcAttack dice, not the player.
 		orim.hero_hp=maxi(0,int(orim.hero_hp)-maxi(0,damage));orim_dirty=true
 		if world.has_method("show_combat_number"):world.show_combat_number(world.player.global_position+Vector2(0,-70),str(maxi(0,damage)),Color(1.0,0.45,0.4))
@@ -1397,6 +1431,7 @@ func monster_died(monster: TwilightMonster, now: int = -1) -> void:
 		var gained:=ORIM_RUN.gain(orim_model(),orim,ORIM_RUN.npc_exp(orim_model(),npc_id),hard)
 		gained+=ORIM_RUN.raise(orim_model(),orim,int(orim_model().npc.get(npc_id,{}).get("level_bonus",0)),hard)
 		if int(orim.pending)>0 and (orim.offer as Array).is_empty():_orim_offer()
+		orim_magic.killed(self)
 		if gained>0:orim_level_said=int(orim.level)
 		orim_dirty=true;_orim_notify()
 		if not orim_notice:_orim_say_level()
@@ -1607,19 +1642,20 @@ func buy_buff(buff_id: int) -> Dictionary:
 	return {"ok":false,"reason":"준비 강화 원본 없음"}
 
 func reroll() -> Dictionary:
-	if state.active.is_empty() or state.active.kind!="orim" or state.active.status!="active":return {"ok":false,"reason":"실행 중에만 자체 능력 재선택 가능"}
+	if state.active.is_empty() or state.active.kind!="orim" or state.active.status!="active":return {"ok":false,"reason":"던전 안에서만 능력을 다시 고를 수 있습니다"}
 	var count:=int(state.active.get("rerolls",0))+1;var amount: int=-1
 	for row: Dictionary in rules.data.declarations.OrimsTrailRerollCurrencyCost:
 		if int(row.RerollCount)==count:amount=int(row.Cost)
 	if amount<0:return {"ok":false,"reason":"원본 재선택 횟수 상한"}
 	if not orim_state().is_empty() and (orim_state().offer as Array).is_empty():return {"ok":false,"reason":"다시 고를 스킬 카드가 없습니다"}
+	if state.active.has("orim") and ORIM_RUN.refresh_candidates(orim_model(),state.active.orim).is_empty():return {"ok":false,"reason":"새로고침으로 나올 다른 스킬이 없습니다"}
 	var cost:=payment(int(state.settings.reroll_currency),amount)
 	if not cost.get("ok",false):return cost
 	cost.erase("ok");cost.erase("reason")
 	var next:=state.duplicate(true);var rng:=RandomNumberGenerator.new();rng.seed=int(next.active.seed)+count
 	if next.active.has("orim"):
 		# OrimsTrailRerollCurrencyCost: the Nth reroll of the shown skill cards.
-		next.active.rerolls=count;ORIM_RUN.offer(orim_model(),next.active.orim,rng)
+		next.active.rerolls=count;ORIM_RUN.offer(orim_model(),next.active.orim,rng,true)
 		return commit(next,cost)
 	next.active.rerolls=count;next.active.reroll_stat=["move_speed","attack_speed","boss_damage"][rng.randi_range(0,2)]
 	return commit(next,cost)
@@ -1631,7 +1667,7 @@ func modifier(stat: String) -> float:
 		# Original BuffClass bonuses: bought preparation buffs + owned skills.
 		var own: Dictionary=ORIM_RUN.effects(orim_model(),state.active.orim)
 		var bought: Dictionary=ORIM_RUN.buff_effects(orim_model(),state.active.buffs)
-		return float(own.get(stat,0.0))+float(bought.get(stat,0.0))
+		return float(own.get(stat,0.0))+float(bought.get(stat,0.0))+(orim_magic.speed if stat=="move_speed" else 0.0)
 	if stat in ["move_speed","attack_speed"]:
 		for key: String in state.active.buffs:
 			if key in ["71672","71682"]:result+=float(state.settings.speed_percent)
@@ -1691,12 +1727,12 @@ func buy_recharger(item_id: int) -> Dictionary:
 	var error:=charge_refusal()
 	if not error.is_empty():return {"ok":false,"reason":error}
 	var charger: Dictionary=rules.recharge_by_item.get(item_id,{})
-	if charger.is_empty() or charger.item.row.TestItem:return {"ok":false,"reason":"구입할 충전석 정의 없음"}
+	if charger.is_empty() or charger.item.row.TestItem:return {"ok":false,"reason":"지금은 구입할 수 없는 충전석입니다"}
 	var name: String="TWILIGHT · "+str(charger.item.name)
 	if RETIRED_ITEMS.item(item_id) or RETIRED_ITEMS.display_name(str(charger.item.name)):return {"ok":false,"reason":RETIRED_ITEMS.REASON}
-	if not state.settings.preserve_items and expired(charger.item,int(Time.get_unix_time_from_system())):return {"ok":false,"reason":"원본 날짜 기준 만료된 충전석 · 자체 상점 구입 거부"}
+	if not state.settings.preserve_items and expired(charger.item,int(Time.get_unix_time_from_system())):return {"ok":false,"reason":"기간이 끝난 충전석입니다"}
 	var amount:=int(state.settings.recharger_price)
-	if world.gold<amount:return {"ok":false,"reason":"자체 상점 아데나 부족"}
+	if world.gold<amount:return {"ok":false,"reason":"아데나가 부족합니다"}
 	var inventory: Dictionary=world.inventory.duplicate(true);var instances: Dictionary=world.item_instances.duplicate(true)
 	inventory[name]=int(inventory.get(name,0))+1
 	instances["dungeon:"+Crypto.new().generate_random_bytes(16).hex_encode()]={"name":name,"level":0,"element":"","element_level":0,"record":local_item(name,item_id,1)}
@@ -1709,7 +1745,7 @@ func consume_own_recharger(item_id: int) -> Dictionary:
 	var charger: Dictionary=rules.recharge_by_item.get(item_id,{})
 	if charger.is_empty():return {"ok":false,"reason":"충전석 없음"}
 	var name: String="TWILIGHT · "+str(charger.item.name);var id:=own_physical(name,item_id)
-	if id.is_empty() or ECONOMY.count(world.inventory.get(name,0))<1:return {"ok":false,"reason":"원본 확인 충전석 또는 자체 충전석 부족"}
+	if id.is_empty() or ECONOMY.count(world.inventory.get(name,0))<1:return {"ok":false,"reason":"충전석이 부족합니다"}
 	var inventory: Dictionary=world.inventory.duplicate(true);var instances: Dictionary=world.item_instances.duplicate(true)
 	inventory[name]=int(inventory[name])-1;instances.erase(id)
 	if int(inventory[name])==0:inventory.erase(name)
@@ -1742,7 +1778,7 @@ func try_use_item(name: String, requested_id: String = "") -> bool:
 	var result:=commit(next,changes)
 	if not result.get("ok",false):defer_candidate(next,changes)
 	else:world._check_level_up();world._request_deferred_save()
-	world.hud.show_message("TWILIGHT 성수 사용 · EXP %d · 자체 환산 아인 %d" % [experience_gain,int(state.settings.holy_ain)] if result.get("ok",false) else str(result.reason));return true
+	world.hud.show_message("성수 사용 · EXP %d · 아인하사드의 축복 %d" % [experience_gain,int(state.settings.holy_ain)] if result.get("ok",false) else str(result.reason));return true
 
 ## Dungeon-play records are kept to the minimum (사용자 결정 2026-12-08 "던전
 ## 기록도 필요 없으면 전부 삭제해"): the one active run, today's tries per mode,
@@ -1911,20 +1947,22 @@ func _orim_hero_visual(delta: float) -> void:
 func cleanup() -> void:
 	for actor: Variant in actors.values():
 		if is_instance_valid(actor):actor.queue_free()
+	orim_magic.clear(self)
 	actors.clear();template.clear();_orim_unfreeze()
 
 func status_text(now: int = -1) -> String:
 	if now<0:now=int(Time.get_unix_time_from_system())
 	if state.active.is_empty():return "실행 없음"
 	var run: Dictionary=state.active
+	var progress: String="진행 중" if str(run.get("status",""))=="active" else "종료"
 	if run.kind=="orim" and run.has("orim"):
 		var o: Dictionary=orim_status()
 		var at2: int=int(run.get("completed_at",now)) if run.status!="active" else now
-		return "오림의 흔적 · %s · %s HP %d/%d · 오림 Lv %d (%d/%d) · 스킬 %d · 남은 %d초 · 웨이브 %d · %s" % [str(run.status),str(o.hero),int(o.hp),int(o.max),int(o.level),int(o.exp),int(o.next),(o.skills as Array).size(),maxi(0,int(run.started)+int(run.duration)-at2),int(run.cursor),str(o.land) if not str(o.land).is_empty() else "현재 지역"]
+		return "오림의 흔적 · %s · %s HP %d/%d · 오림 Lv %d (%d/%d) · 스킬 %d · 남은 %d초 · 웨이브 %d · %s" % [progress,str(o.hero),int(o.hp),int(o.max),int(o.level),int(o.exp),int(o.next),(o.skills as Array).size(),maxi(0,int(run.started)+int(run.duration)-at2),int(run.cursor),str(o.land) if not str(o.land).is_empty() else "현재 지역"]
 	if run.kind=="orim":
 		var at: int=int(run.get("completed_at",now)) if run.status!="active" else now
 		var ability: String={"move_speed":"이동속도","attack_speed":"공격속도","boss_damage":"기본공격 보스피해"}.get(str(run.get("reroll_stat","")),"없음")
-		return "오림 자체 실행 · %s · 남은 %d초 · 웨이브 %d · 외형 대체 %d · 이동+%d%% 공격+%d%% · 능력 %s%s%s" % [str(run.status),maxi(0,int(run.started)+int(run.duration)-at),int(run.cursor),actors.size(),int(modifier("move_speed")),int(modifier("attack_speed")),ability," · 배치 공간 대기" if placement_blocked else "","" if ability=="없음" else " +%d%%" % int(state.settings.reroll_percent)]
+		return "오림의 흔적 · %s · 남은 %d초 · 웨이브 %d · 이동+%d%% 공격+%d%% · 능력 %s%s%s" % [progress,maxi(0,int(run.started)+int(run.duration)-at),int(run.cursor),int(modifier("move_speed")),int(modifier("attack_speed")),ability," · 배치 공간 대기" if placement_blocked else "","" if ability=="없음" else " +%d%%" % int(state.settings.reroll_percent)]
 	return "특수 던전 · 남은 시간 %d초" % special_left(now)
 
 # --- 오림의 흔적: hero, skill cards, auto-cast -------------------------------
@@ -1943,7 +1981,6 @@ func choose_skill(group_id: int) -> Dictionary:
 	var result:=ORIM_RUN.choose(orim_model(),orim,group_id)
 	if not result.get("ok",false):return result
 	if int(orim.pending)>0:_orim_offer()
-	orim_casters_key=""
 	var synergy: Dictionary=ORIM_RUN.synergy_for(orim_model(),group_id) if not was_owned else {}
 	var saved: Dictionary
 	if not synergy.is_empty():
@@ -1979,51 +2016,6 @@ func cell_px() -> float:
 		var d: float=(coords.to_world(Vector2(1,0)) as Vector2).distance_to(coords.to_world(Vector2.ZERO))
 		if d>1.0 and is_finite(d):return d
 	return 32.0
-
-## Each owned skill entry casts on its own CastDelay (minus the owned
-## OrimsTrailSpellCastDelayDecreasePercent): SpellDamageBase to the actors in
-## TargetAreaRadius around the nearest actor inside CastRange (around the
-## hero for Self spells), plus ChainReactionCount more nearest actors.
-func _orim_cast(delta: float) -> void:
-	var orim: Dictionary=orim_state()
-	var key:=str(orim.spells.hash())
-	if key!=orim_casters_key:orim_casters=ORIM_RUN.casters(orim_model(),orim);orim_casters_key=key
-	orim_clock_ms+=delta*1000.0
-	if orim_casters.is_empty() or actors.is_empty() or not orim_casters.any(func(c: Dictionary)->bool:return orim_clock_ms>=float(orim_ready.get(c.key,0.0))):return
-	var origin: Vector2=world.player.global_position
-	var boss_bonus: float=float(ORIM_RUN.effects(orim_model(),orim).boss_damage)
-	for caster: Dictionary in orim_casters:
-		if orim_clock_ms<float(orim_ready.get(caster.key,0.0)):continue
-		var spell: Dictionary=caster.spell
-		# CastRange and TargetAreaRadius are cells of the field's grid.
-		var reach: float=maxf(1.0,float(spell.range))+ORIM_CELL_ROUNDING
-		var area: float=float(spell.radius)+ORIM_CELL_ROUNDING if int(spell.radius)>0 else 0.0
-		var targets: Array=[]
-		for actor: Variant in actors.values():
-			if is_instance_valid(actor) and not actor.dead and actor.get_meta("dungeon_play_role","") not in ["HealingSphere","LastHealingSphere"]:targets.append(actor)
-		if targets.is_empty():return
-		var away: Dictionary={}
-		for actor: Node2D in targets:away[actor]=cells_between(origin,actor.global_position)
-		targets.sort_custom(func(a: Node2D,b: Node2D)->bool:return float(away[a])<float(away[b]))
-		var hit: Array=[]
-		if str(spell.targeting)=="Self":
-			for actor: Node2D in targets:
-				if float(away[actor])<=maxf(area,reach):hit.append(actor)
-		elif float(away[targets[0]])<=reach:
-			var center: Vector2=targets[0].global_position
-			for actor: Node2D in targets:
-				if actor==targets[0] or (area>0.0 and cells_between(center,actor.global_position)<=area):hit.append(actor)
-			var chain: int=int(spell.effects.get("chain",0))
-			for actor: Node2D in targets:
-				if chain<=0:break
-				if not actor in hit and float(away[actor])<=reach:hit.append(actor);chain-=1
-		if hit.is_empty():continue
-		orim_ready[caster.key]=orim_clock_ms+float(maxi(100,int(caster.cooldown_ms)))
-		for actor: Variant in hit:
-			if not is_instance_valid(actor) or actor.dead:continue
-			var amount: float=float(spell.effects.damage)
-			if actor.get_meta("dungeon_play_role","") in ["Boss","MiddleBoss"]:amount*=1.0+boss_bonus/100.0
-			actor.take_hero_damage(maxi(1,int(round(amount))))
 
 ## The original card window says it itself, and the notice lay on its cards:
 ## so it is judged only after `changed` has opened that window.
