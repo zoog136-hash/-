@@ -394,7 +394,7 @@ func start_multi() -> Dictionary:
 	_multi=true
 	_checked.clear()
 	_apply_mode(scene)
-	_notify("용해할 장비를 선택하세요.")
+	_notify("용해할 아이템을 선택하시오.")
 	multi_changed.emit()
 	return {"ok":true,"multi":true}
 
@@ -418,18 +418,27 @@ func toggle_check(reference: String) -> Dictionary:
 		var uid: String=reference.get_slice("@@@",1) if "@@@" in reference else ""
 		var quote: Dictionary=DISSOLVE_SERVICE.dissolve_quote(world,[uid]) if world!=null and not uid.is_empty() else {"ok":false,"reason":"용해할 수 없는 아이템입니다."}
 		if not quote.get("ok",false):
-			_notify(str(quote.get("reason","용해할 수 없는 아이템입니다.")))
-			return {"ok":false,"reference":reference,"reason":str(quote.get("reason",""))}
+			var why: String=dissolve_refusal(quote)
+			_notify(why)
+			return {"ok":false,"reference":reference,"reason":why}
 		_checked.append(reference)
 	_apply_mode(_scene.get_ref() if _scene!=null else null)
 	multi_changed.emit()
 	return {"ok":true,"reference":reference,"checked":_checked.has(reference),"count":_checked.size()}
 
+## The client's sentence for an item that cannot be dissolved
+## (UIErrorTextData 17374, UITextData 21292); a lock keeps its own reason.
+static func dissolve_refusal(quote: Dictionary) -> String:
+	match str(quote.get("code","")):
+		"equipped":return "장착 중인 아이템은 용해할 수 없습니다."
+		"locked","amount_overflow":return str(quote.reason)
+	return "용해할 수 없는 아이템입니다."
+
 ## Btn_Dissolve: the existing original 용해 confirmation for every checked
 ## item; its 확인 runs the existing atomic dissolve transaction.
 func dissolve_checked() -> Dictionary:
 	if not _multi or _checked.is_empty():
-		_notify("용해할 장비를 선택하세요.")
+		_notify("용해할 아이템을 선택하시오.")
 		return _fail("source_inventory_multi_nothing_checked")
 	var owner: Object=_dissolve_owner()
 	var world: Node=_world()
@@ -437,7 +446,7 @@ func dissolve_checked() -> Dictionary:
 	var uids: Array=[]
 	for reference: String in _checked:uids.append(reference.get_slice("@@@",1))
 	var finished: Callable=func(result: Dictionary) -> void:
-		_notify(str(result.get("detail",result.get("reason","용해"))))
+		_notify(preload("res://scripts/ui/original_ui/source_main_dissolve_popup.gd").result_text(result))
 		if result.get("ok",false):cancel_multi()
 	var opened: Dictionary=owner.call("try_open_dissolve_confirm",world,uids,finished)
 	if not opened.get("handled",opened.get("ok",false)):_notify(str(opened.get("reason","원본 용해 확인창을 열 수 없습니다.")))

@@ -1,6 +1,7 @@
 extends RefCounted
 ## Optional PR217 source compositor. No name aliases or replacement artwork.
 ## Placement follows the existing local hit integration, not recovered server timing.
+const OPTION_PREFS = preload("res://scripts/ui/original_ui/source_option_prefs.gd")
 const FIELDS={"cast":"CasterEffectSpriteID","effect":"EffectSpriteID","impact":"EffectExplosionSpriteID","success":"SuccessEffectSpriteID"}
 var last_result: Dictionary={}
 var partial_effects: Node2D
@@ -16,6 +17,8 @@ func emit_spell(world: Node,spell: Dictionary,target: Node) -> Dictionary:
 	for stage: String in FIELDS:
 		if int(spell.get(FIELDS[stage],0))>0:requested.append(stage)
 	last_result={"spell_id":int(spell.get("ID",0)),"requested":requested,"played":[],"unavailable":[],"status":"unavailable","source_visual_complete":false,"incomplete_sources":[],"stage_results":{},"input":"current523_source_bank_only"}
+	if not OPTION_PREFS.invoke_effects():
+		last_result.status="hidden";return last_result.duplicate(true)
 	var player: Node=property(world,"player")
 	var preview: Node=property(player,"original_source_preview")
 	if not player is Node2D or not target is Node2D or preview==null or not preview.has_method("notify_current_source_spell_event"):
