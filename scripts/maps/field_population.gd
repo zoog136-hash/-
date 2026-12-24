@@ -1491,6 +1491,7 @@ func summon_for(owner: TwilightMonster, requested: int = 2) -> Array[TwilightMon
 		world.monsters_root.add_child(monster)
 		monster.global_position = p
 		if not monster.setup(record,world.player,world,world._monster_texture(record)): continue
+		monster.local_power = true
 		monster.home_position = owner.home_position
 		monster.collision_mask = 4
 		monster.aggro_remaining = 20.
