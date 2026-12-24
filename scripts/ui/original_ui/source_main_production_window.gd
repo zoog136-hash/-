@@ -1656,14 +1656,20 @@ func _present_saved_result(entry: Dictionary) -> void:
 static func craft_result(world: Node, entry: Dictionary) -> Dictionary:
 	var name: String=str(entry.get("output",""))
 	var label: String=""
-	for outcome: Dictionary in Craft.recipe_of(world,str(entry.get("recipe_id",""))).get("outcomes",[]):
+	var recipe: Dictionary=Craft.recipe_of(world,str(entry.get("recipe_id","")))
+	# The original ItemBlessCodeID the craft's output row grants.
+	var planned: Variant=recipe.get("result")
+	var bless: int=int(planned.get("bless_code",1)) if planned is Dictionary and str(planned.get("item",""))==name else 1
+	for outcome: Dictionary in recipe.get("outcomes",[]):
 		if int(entry.get("quantity",0))<=0 or str(outcome.get("item",""))!=name:continue
 		# 성공 and 대성공 can give the same item: the amount tells them apart.
-		if label.is_empty() or int(outcome.get("quantity",0))==int(entry.quantity):label=str(outcome.get("label",""))
+		if label.is_empty() or int(outcome.get("quantity",0))==int(entry.quantity):
+			label=str(outcome.get("label",""))
+			bless=int(outcome.get("bless_code",1))
 	var record: Variant=world.call("_find_catalog_item_record",name) if world.has_method("_find_catalog_item_record") else {}
 	var id: Variant=record.get("source_item_class_id",0) if record is Dictionary else 0
 	return {"name":name.get_slice(" · 원본#",0),"quantity":int(entry.get("quantity",0)),"batch":int(entry.get("batch",1)),"label":label,
-		"item_class_id":int(id) if typeof(id) in [TYPE_INT,TYPE_FLOAT] else 0}
+		"item_class_id":int(id) if typeof(id) in [TYPE_INT,TYPE_FLOAT] else 0,"bless_raw":bless}
 
 func _close_requested() -> Dictionary:
 	# Closing the workspace also dismisses feature windows. Only an explicit

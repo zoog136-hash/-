@@ -212,6 +212,15 @@ var quest_item_provider = preload("res://scripts/quests/quest_item_provider238.g
 const GROUND_LOOT_MANAGER = preload("res://scripts/loot/ground_loot_manager.gd")
 const LOOT_PICKUP_CONTROLLER = preload("res://scripts/loot/loot_pickup_controller.gd")
 var ground_loot: TwilightGroundLootManager = GROUND_LOOT_MANAGER.new()
+const HUNT_RANGE = preload("res://scripts/auto_hunting/hunt_range.gd")
+var auto_range := HUNT_RANGE.new()
+var auto_far := preload("res://scripts/auto_hunting/far_search.gd").new()
+var _auto_near_skipped: Dictionary[String, int] = {}
+## Where the hunter stood when the present near search of a far walk began.
+var _auto_near_from: Vector2
+## The far monster (instance id) whose long way round is being walked.
+var _auto_long_target: int = 0
+var _auto_roam_anywhere: bool = false
 var auto_rules := preload("res://scripts/skills/auto_hunt_rules.gd").new()
 var loot_pickup: TwilightLootPickupController = LOOT_PICKUP_CONTROLLER.new()
 const PRESENTATION_AUDIO = preload("res://scripts/audio/presentation_audio.gd")
@@ -386,6 +395,10 @@ const AUTO_TARGET_CANDIDATE_SCAN_USEC: int = 500
 const AUTO_TARGET_REFRESH_MS: int = 3000
 const AUTO_TARGET_SEARCH_RADIUS_CELLS: int = 10
 const AUTO_ROAM_CELLS: int = 3
+## On the way to a far monster: how often the near ones are looked at, and how
+## long one whose way was closed is left out of that.
+const AUTO_NEAR_SKIP_MS: int = 3000
+const AUTO_FAR_REFRESH_MS: int = 1000
 const AUTO_ROAM_HEADINGS_PER_FRAME: int = 2
 const AUTO_ROAM_RETRY_MS: int = 500
 const AUTO_ROAM_STUCK_SECONDS: float = 0.8
@@ -1090,6 +1103,8 @@ func _process_frame(delta: float) -> void:
 	# _patch523_craft_items_for_ids): no background warm build.
 	if _boot_static_indexes_loaded and not static_index_repair.done(): static_index_repair.tick(self, delta)
 	step = FRAME_HITCH.detail_next("world.begin", step)
+	dungeon_play.frame(delta)
+	step = FRAME_HITCH.detail_next("dungeon.orim_frame", step)
 	_slow_tick_delta += delta
 	_slow_tick_clock -= delta
 	if _slow_tick_clock <= 0.0:
@@ -1159,7 +1174,7 @@ func _process_frame(delta: float) -> void:
 	# the heal spell pass). Auto hunt itself keeps its per-frame cadence.
 	var heal_tick: Dictionary = ORIGINAL_AUTOSLOT.timer_step(auto_heal_sweep_elapsed, delta)
 	auto_heal_sweep_elapsed = float(heal_tick.elapsed)
-	var auto_active: bool = player.auto_enabled and not player.is_stunned() and charge_skill.is_empty()
+	var auto_active: bool = player.auto_enabled and not dungeon_play.hero_run() and not player.is_stunned() and charge_skill.is_empty()
 	if bool(heal_tick.fired):
 		ORIGINAL_AUTOSLOT.manager_callback(auto_active, true, _auto_quickslot_queued_pass, _auto_quickslot_spell_pass, _auto_quickslot_aux_pass)
 		FRAME_HITCH.detail("world.auto_slots", step)
@@ -2818,6 +2833,7 @@ func _set_map(map_id: String, keep_position: bool) -> void:
 	auto_target_failed_paths.clear()
 	auto_target_stuck_until.clear()
 	_auto_stall_watch.clear()
+	auto_far.stop()
 	_clear_auto_target_search()
 	auto_target_next_search_ms = 0
 	auto_target_failed_search_actor_count = -1
@@ -3115,9 +3131,19 @@ func _open_npc_destination(npc_id: String) -> void:
 	var review: Dictionary = TOWN_NPCS.travel_review(offer.route,int(field_map.data.get("source_land_id",-1)))
 	hud.confirm_source_action(review.title,review.body,review.action,func(_count: int) -> void: await _open_placed_portal(npc_id))
 
+## A way into a 특수 던전 the player chose was refused for its spent hours: its
+## charge window opens, as from its card (never for an automatic move).
+func _offer_land_time(reason: String) -> void:
+	var group: int = dungeon_play.refused_pool(reason)
+	if group <= 0 or not is_instance_valid(hud): return
+	hud.open_source_dungeons()
+	var ui: Variant = hud.get("original_main_ui_controller")
+	if is_instance_valid(ui) and ui.has_method("dungeon_window_is_open") and ui.dungeon_window_is_open(): ui.dungeon_window()._open_time(group)
+
 func _open_placed_portal(npc_id: String) -> void:
 	var result: Dictionary = await _run_teleport_preparation(_use_placed_portal.bind(npc_id))
 	if not result.get("busy",false): hud.show_message(str(result.reason))
+	if not result.get("ok",false): _offer_land_time(str(result.get("reason","")))
 
 func _npc_travel_quote(npc_id: String) -> Dictionary:
 	if not current523_aden_source_active(): return {"ok":false,"reason":"현재 원본 지도에서 포털을 사용할 수 없습니다."}
@@ -3819,7 +3845,7 @@ func _cast_combat_skill_from_hud(skill_id: String) -> void:
 			hud.show_message("알 수 없는 스킬입니다")
 
 func _attack(automatic_acquisition: bool = false) -> void:
-	if death_recovery.blocked(): return
+	if death_recovery.blocked() or dungeon_play.hero_run(): return
 	if patch523_npc_spells.blocks("CannotAttack"): return
 	if _source_combat_targets_hidden(): return
 	if is_instance_valid(world_interactions) and world_interactions.primary_is_npc(): return
@@ -4054,6 +4080,7 @@ func auto_hunting_move(schedule_id: int, landing_link_id: int) -> Dictionary:
 	auto_target_failed_paths.clear()
 	auto_target_stuck_until.clear()
 	_auto_stall_watch.clear()
+	auto_far.stop()
 	_clear_auto_target_search()
 	auto_target_next_search_ms = 0
 	auto_target_failed_search_actor_count = -1
@@ -4095,6 +4122,14 @@ func _auto_attack_position(target: TwilightMonster) -> bool:
 		and _has_line_of_sight_world(player.global_position,target.global_position) and _auto_offense_ready(target)
 
 func _run_auto_hunt(now_ms: int = -1) -> void:
+	if auto_range.tick(_world_to_cell(player.global_position), str(active_map_id), player.has_manual_movement()):
+		auto_far.reset()
+		# A walk by hand or a jump ends the hunt that was going on elsewhere.
+		if is_instance_valid(auto_target) and not _near_auto_target(_world_to_cell(player.global_position), auto_target.global_position):
+			auto_target = null
+			_clear_auto_target_search()
+			_stable_auto_route.clear()
+			auto_target_next_search_ms = 0
 	if player.has_manual_movement():
 		_cancel_auto_roam()
 		_stable_auto_route.clear()
@@ -4180,8 +4215,12 @@ func _run_auto_hunt(now_ms: int = -1) -> void:
 		# 아이템 우선 획득 Off: floor items wait until nothing is left to attack.
 		if automatic and not loot_pickup.rules.loot_first and (loot_pickup.mode == "auto" or auto_search_candidates.is_empty()) \
 			and loot_pickup.run_auto(true):
+			auto_far.stop()
 			_cancel_auto_roam()
 			FRAME_HITCH.detail("auto.pickup", auto_stage)
+			return
+		if automatic and auto_search_candidates.is_empty() and _run_auto_far_search(now):
+			FRAME_HITCH.detail("auto.far_search", auto_stage)
 			return
 		if automatic:
 			_run_auto_roam(now)
@@ -4192,7 +4231,12 @@ func _run_auto_hunt(now_ms: int = -1) -> void:
 	_cancel_auto_roam()
 	if not loot_pickup.rules.loot_first and loot_pickup.mode == "auto": loot_pickup.cancel()
 	selected_monster = auto_target
-	var can_see: bool = _has_line_of_sight_world(player.global_position, auto_target.global_position)
+	auto_far.stop()
+	# AUTO's own target a long way off, out of weapon range, needs no sight line
+	# yet. One the player chose is judged as ever.
+	var target_near: bool = not automatic or _near_auto_target(_world_to_cell(player.global_position), auto_target.global_position) \
+		or _target_in_current_weapon_range(auto_target)
+	var can_see: bool = target_near and _has_line_of_sight_world(player.global_position, auto_target.global_position)
 	auto_stage = FRAME_HITCH.detail_next("auto.sight", auto_stage)
 	# Re-evaluate position every step, including along a ranged approach.
 	# A target in a protected cell cannot be made legal by walking closer.
@@ -4239,6 +4283,9 @@ func _run_auto_hunt(now_ms: int = -1) -> void:
 	# Finish the local acquisition slices before asking for another pursuit
 	# route. The existing walk or attack can continue while they run.
 	if not auto_search_candidates.is_empty(): return
+	# A long way is searched once and walked; near the target the usual repath
+	# follows its moves again.
+	if acquired_path.is_empty() and player.path_index < player.click_path.size() and auto_stuck_time < 0.12 and not target_near: return
 	if not acquired_path.is_empty() or player.click_path.is_empty() or player.path_index >= player.click_path.size() or auto_repath_timer <= 0.0:
 		auto_repath_timer = 0.65
 		if auto_stuck_time > 2.0:
@@ -4261,6 +4308,18 @@ func _run_auto_hunt(now_ms: int = -1) -> void:
 				player.set_click_path(side,side[-1])
 				_stable_auto_route.clear()
 				return
+		if not target_near and acquired_path.is_empty():
+			# Held up on the way: the stuck time above sets it aside.
+			if player.path_index < player.click_path.size(): return
+			# The way to a far monster ended or closed. The far search finds
+			# the next one, this or another, while AUTO goes on moving.
+			auto_target = null
+			selected_monster = null
+			auto_target_next_search_ms = 0
+			auto_stuck_time = 0.0
+			_stable_auto_route.clear()
+			player.clear_click_path()
+			return
 		# A neighboring source cell may be in combat sight even when the
 		# straight foot line grazes a blocked third cell.
 		var goal: Vector2 = auto_target.global_position
@@ -4270,7 +4329,7 @@ func _run_auto_hunt(now_ms: int = -1) -> void:
 		# Only probe the usual local AUTO range, and keep the route if the
 		# player's actual walking legs still hit something.
 		if player.has_active_obstacle_detour() and (not direct_walk \
-			or not _in_auto_target_range(_world_to_cell(player.global_position), goal) \
+			or not _near_auto_target(_world_to_cell(player.global_position), goal) \
 			or not player.can_resume_pursuit(goal)):
 			return
 		if acquired_path.is_empty() and not direct_walk and _can_keep_stable_auto_route(auto_target):
@@ -4303,6 +4362,9 @@ func _run_auto_hunt(now_ms: int = -1) -> void:
 				auto_repath_timer=0.05
 				auto_stuck_time=0.0
 				return
+			# The long way round to a far monster was found by the wider search;
+			# the capped one failing near its end is no reason to turn back.
+			if automatic and auto_target.get_instance_id() == _auto_long_target and player.path_index < player.click_path.size() and auto_stuck_time < 0.12: return
 			_remember_auto_target_path_failure(auto_target)
 			if ranked:
 				world_interactions.release_ranked()
@@ -4326,6 +4388,26 @@ func _cancel_auto_roam() -> void:
 	_auto_roam_headings.clear()
 	if player.auto_roaming_navigation:
 		player.clear_click_path()
+
+## Nobody near: the rest of the range. True when it found somebody.
+func _run_auto_far_search(now: int) -> bool:
+	var route: PackedVector2Array = auto_far.step(self, now)
+	if auto_far.target == null or route.is_empty(): return false
+	_cancel_auto_roam()
+	auto_target = auto_far.target
+	selected_monster = auto_target
+	auto_far.stop()
+	_auto_long_target = auto_target.get_instance_id()
+	_auto_pursuit_work = {}
+	_stable_auto_route.clear()
+	_auto_target_refresh_ms = now + AUTO_FAR_REFRESH_MS
+	auto_target_next_search_ms = 0
+	auto_stuck_time = 0.0
+	auto_repath_timer = 0.0
+	player.clear_click_path()
+	player.set_click_path(route, auto_target.global_position)
+	auto_repath_timer = 0.65
+	return true
 
 func _run_auto_roam(now: int) -> void:
 	# Finish any in-flight target search from the same cell before moving.
@@ -4358,15 +4440,18 @@ func _run_auto_roam(now: int) -> void:
 		for steps: int in range(AUTO_ROAM_CELLS, 0, -1):
 			var goal: Vector2 = field_map.cell_to_world(cell + direction * steps)
 			if not goal.is_finite() or origin.distance_to(goal) <= TwilightPlayer.CLICK_ARRIVAL_DISTANCE \
-				or not player.can_resume_pursuit(goal):
+				or (not _auto_roam_anywhere and not auto_range.allows_step(cell, cell + direction * steps)) or not player.can_resume_pursuit(goal):
 				continue
 			player.set_auto_roam_path(goal)
 			_auto_roam_direction = direction
 			_auto_roam_retry_ms = 0
 			_auto_roam_headings.clear()
+			_auto_roam_anywhere = false
 			auto_stuck_time = 0.0
 			return
 	if _auto_roam_headings.is_empty():
+		# At the edge with walls on the inner side any way out will do.
+		_auto_roam_anywhere = not _auto_roam_anywhere
 		_auto_roam_retry_ms = now + AUTO_ROAM_RETRY_MS
 
 func _shuffled_auto_roam_headings() -> Array[Vector2i]:
@@ -4388,7 +4473,7 @@ func _refresh_auto_hunt_target(now: int) -> PackedVector2Array:
 	var current: TwilightMonster = previous
 	if current != null and (_source_combat_targets_hidden() or current.dead or current.is_queued_for_deletion() \
 		or current.get_parent() != monsters_root or not current.permits_auto_selection() or not equipment523_can_detect(current) \
-		or not _in_auto_target_range(_world_to_cell(player.global_position), current.global_position)):
+		or not _auto_may_hunt(current, HUNT_RANGE.EDGE_CELLS)):
 		current = null
 	var path := PackedVector2Array()
 	var actor_count: int = monsters_root.get_child_count()
@@ -4405,7 +4490,9 @@ func _refresh_auto_hunt_target(now: int) -> PackedVector2Array:
 		else:
 			auto_target_next_search_ms = now + AUTO_TARGET_EMPTY_RETRY_MS
 		if auto_search_candidates.is_empty():
-			_auto_target_refresh_ms = now + AUTO_TARGET_REFRESH_MS
+			# On the way to a far monster a near one that turns up comes first.
+			var walking_far: bool = current != null and not _near_auto_target(_world_to_cell(player.global_position), current.global_position)
+			_auto_target_refresh_ms = now + (AUTO_FAR_REFRESH_MS if walking_far else AUTO_TARGET_REFRESH_MS)
 	auto_target = current
 	if auto_target != previous:
 		_auto_pursuit_work = {}
@@ -4521,7 +4608,10 @@ func _pursuit_route(start: Vector2, target: TwilightMonster, sliced: bool) -> Pa
 		var distance: int = maxi(delta_cell.x,delta_cell.y)
 		if distance > 0 and distance <= AUTO_TARGET_SEARCH_RADIUS_CELLS and field_map.line_clear(previous,live):
 			goal = previous
-	var step: Dictionary = field_map.hunt_path_step(start, goal, _auto_pursuit_work)
+	# Still walking the long way: nothing hurries.
+	var step: Dictionary = auto_far.small_step(field_map, start, goal, _auto_pursuit_work) \
+		if target.get_instance_id() == _auto_long_target and player.path_index < player.click_path.size() \
+		else field_map.hunt_path_step(start, goal, _auto_pursuit_work)
 	if step.pending:
 		_auto_pursuit_work = step.work
 		_auto_pursuit_work.goal = goal
@@ -4676,12 +4766,20 @@ func _clear_auto_target_search() -> void:
 	auto_search_index = 0
 	_clear_auto_source_search()
 
-func _in_auto_target_range(origin: Vector2i, position: Vector2) -> bool:
-	if not position.is_finite(): return false
-	var offset: Vector2i = (_world_to_cell(position) - origin).abs()
-	# 설정 > 조작 > 자동 탐색 > 탐색 범위 (Off: no limit).
-	var radius: int = OPTION_PREFS.search_radius_cells(AUTO_TARGET_SEARCH_RADIUS_CELLS)
-	return radius <= 0 or maxi(offset.x, offset.y) <= radius
+## Around the player: what one search looks at first.
+func _near_auto_target(origin: Vector2i, position: Vector2) -> bool:
+	return position.is_finite() and HUNT_RANGE.distance(_world_to_cell(position), origin) <= AUTO_TARGET_SEARCH_RADIUS_CELLS
+
+## In the range, or already attacking the hunter.
+func _auto_may_hunt(monster: TwilightMonster, slack: int = 0) -> bool:
+	return _in_auto_target_range(monster.global_position, slack) or (monster.aggro_remaining > 0.0 and not monster.returning_home and not is_instance_valid(monster.ai_user_foe))
+
+func _has_walk_line(from: Vector2, to: Vector2) -> bool:
+	return field_map == null or field_map.line_clear(from, to)
+
+## 설정 > 조작 > 자동 탐색 > 탐색 범위, around the start point.
+func _in_auto_target_range(position: Vector2, slack: int = 0) -> bool:
+	return position.is_finite() and auto_range.allows(_world_to_cell(position), slack)
 
 func _acquire_auto_target(current: TwilightMonster = null) -> PackedVector2Array:
 	auto_target = null
@@ -4691,14 +4789,20 @@ func _acquire_auto_target(current: TwilightMonster = null) -> PackedVector2Array
 	var origin: Vector2 = player.global_position
 	var cell: Vector2i = _world_to_cell(origin)
 	var actor_count: int = monsters_root.get_child_count()
-	if auto_search_candidates.is_empty() or auto_search_cell != cell or auto_search_actor_count != actor_count or auto_search_generation != combat_generation:
+	var now: int = Time.get_ticks_msec()
+	var walking_far: bool = current != null and not _near_auto_target(cell, current.global_position)
+	if not walking_far and not _auto_near_skipped.is_empty(): _auto_near_skipped.clear()
+	# On a far walk the cell changes faster than a way round is searched: that
+	# search goes on from where it began.
+	var going_on: bool = walking_far and not _auto_source_search_work.is_empty()
+	if auto_search_candidates.is_empty() or auto_search_generation != combat_generation \
+		or (not going_on and (auto_search_cell != cell or auto_search_actor_count != actor_count)):
 		_clear_auto_source_search()
 		auto_search_candidates = _reachable_target_candidates(INF, true, true)
 		auto_search_cell = cell
 		auto_search_actor_count = actor_count
 		auto_search_generation = combat_generation
 		auto_search_index = 0
-	var now: int = Time.get_ticks_msec()
 	var scan_deadline: int = Time.get_ticks_usec() + AUTO_TARGET_CANDIDATE_SCAN_USEC
 	var first_index: int = auto_search_index
 	var incumbent_tier: int = _auto_target_tier(current, cell) if current != null else 1
@@ -4712,7 +4816,8 @@ func _acquire_auto_target(current: TwilightMonster = null) -> PackedVector2Array
 		if monster == null or monster.get_parent() != monsters_root or monster.life_id != int(candidate.life_id): continue
 		if monster.dead or monster.is_queued_for_deletion() or not monster.permits_auto_selection() or not equipment523_can_detect(monster): continue
 		if _auto_stall_watch.excluded(_auto_target_life_key(monster), now): continue
-		if not _in_auto_target_range(cell, monster.global_position): continue
+		if monster != current and not _auto_may_hunt(monster): continue
+		if walking_far and int(_auto_near_skipped.get(_auto_target_life_key(monster), 0)) > now: continue
 		if monster == current:
 			if field_map != null and field_map.is_safe(monster.global_position):continue
 			auto_target = current
@@ -4743,17 +4848,24 @@ func _acquire_auto_target(current: TwilightMonster = null) -> PackedVector2Array
 			if frame == _auto_source_search_frame:
 				auto_search_index -= 1
 				return PackedVector2Array()
-			var new_search: bool = _auto_source_search_key != key
+			var search_key: String = key if not walking_far else "%s|%s" % [_auto_target_life_key(monster), str(_world_to_cell(monster.global_position))]
+			var new_search: bool = _auto_source_search_key != search_key
 			if new_search:
 				_clear_auto_source_search()
-			var step: Dictionary = field_map.hunt_path_step(origin,monster.global_position,_auto_source_search_work)
+			var step: Dictionary
+			if walking_far:
+				if _auto_source_search_work.is_empty(): _auto_near_from = origin
+				field_map.path_search_limit_override = AUTO_PURSUIT_SEARCH_NODES
+				step = auto_far.small_step(field_map, _auto_near_from, monster.global_position, _auto_source_search_work)
+				field_map.path_search_limit_override = -1
+			else: step = field_map.hunt_path_step(origin,monster.global_position,_auto_source_search_work)
 			if step.get("known_disconnected", false):
 				_clear_auto_source_search()
 				_remember_auto_target_path_failure(monster, key)
 				continue
 			_auto_source_search_frame = frame
 			if new_search:
-				_auto_source_search_key = key
+				_auto_source_search_key = search_key
 				auto_target_path_checks += 1
 			FRAME_HITCH.detail("auto.search_route", started)
 			if bool(step.pending):
@@ -4762,6 +4874,12 @@ func _acquire_auto_target(current: TwilightMonster = null) -> PackedVector2Array
 				return PackedVector2Array()
 			_clear_auto_source_search()
 			route = step.path
+			# Walked on meanwhile and the way does not start here: the usual
+			# pursuit of a near target finds its own.
+			if walking_far and not route.is_empty() and _auto_near_from != origin and not _has_walk_line(origin, route[0]):
+				_clear_auto_target_search()
+				auto_target = monster
+				return PackedVector2Array()
 		else:
 			_clear_auto_source_search()
 			auto_target_path_checks += 1
@@ -4776,9 +4894,14 @@ func _acquire_auto_target(current: TwilightMonster = null) -> PackedVector2Array
 			auto_search_index -= 1
 		else:
 			_remember_auto_target_path_failure(monster, key)
+			if walking_far: _auto_near_skipped[_auto_target_life_key(monster)] = now + AUTO_NEAR_SKIP_MS
 		# Preserve the field's full route limit, but run only one route per frame.
 		break
-	if auto_search_index >= auto_search_candidates.size(): _clear_auto_target_search()
+	if auto_search_index >= auto_search_candidates.size():
+		# Nobody took over: a route search to the present target goes on.
+		var pursuit: Dictionary = _auto_pursuit_work if current != null else {}
+		_clear_auto_target_search()
+		_auto_pursuit_work = pursuit
 	return PackedVector2Array()
 
 ## 선공 몬스터 우선 탐색: 0 for an aggressive monster around the player, else 1.
@@ -4803,7 +4926,7 @@ func _reachable_target_candidates(max_distance: float, automatic_acquisition: bo
 		var monster: TwilightMonster = node
 		if monster.dead or monster.is_queued_for_deletion(): continue
 		if automatic_acquisition and not monster.permits_auto_selection(): continue
-		if local_only and not _in_auto_target_range(origin_cell, monster.global_position): continue
+		if local_only and not (_near_auto_target(origin_cell, monster.global_position) and _auto_may_hunt(monster)): continue
 
 		if not equipment523_can_detect(monster): continue
 		var distance_squared: float = origin.distance_squared_to(monster.global_position)
@@ -4836,7 +4959,7 @@ func _nearest_reachable_monster(max_distance: float, force_refresh: bool = false
 	return null
 
 func _select_monster(monster: TwilightMonster) -> void:
-	if not equipment523_can_detect(monster): return
+	if not equipment523_can_detect(monster) or monster.hero_magic_only: return
 	var locked: TwilightMonster = _equipment523_locked_target()
 	if locked != null and monster != locked:
 		hud.show_message("세트 효과가 유지되는 동안 공격 대상을 바꿀 수 없습니다")
@@ -5580,7 +5703,11 @@ func _respawn_player(message_text: String) -> void:
 	preload("res://scripts/loot/patch523_item_use.gd").clear_on_death(self)
 
 	equipment523.on_death(self)
-	if not dungeon_play.state.active.is_empty() and dungeon_play.state.active.status=="active": dungeon_play.stop()
+	# Read before anything below can turn AUTO off. A 특수 던전 hour only ends
+	# here: the restart moves the character, no village return is tried.
+	var schedule_hunting: bool = player.auto_enabled
+	var schedule_record: Dictionary = auto_schedule_position()
+	if not dungeon_play.state.active.is_empty() and dungeon_play.state.active.status=="active": dungeon_play.stop(-1,dungeon_play.state.active.kind!="special")
 	if source_dungeon_runs.state.active.get("host_kind","") == "twilight_local" and source_dungeon_runs.state.active.get("status","") == "active":
 		local_dungeon_failure_pending = true
 		LOCAL_TOWER.tick(self)
@@ -5597,8 +5724,6 @@ func _respawn_player(message_text: String) -> void:
 	var death_offset: Vector2 = death_sprite.position
 	# The schedule route (ReturnByDead / CancelByDead) learns where and whether
 	# AUTO hunting was on before the existing death runtime turns AUTO off.
-	var schedule_hunting: bool = player.auto_enabled
-	var schedule_record: Dictionary = auto_schedule_position()
 	death_recovery.begin_death(message_text)
 	inventory_automation.maintenance.schedule_after_death(schedule_hunting,schedule_record)
 	if player.original_source_preview.current523_source_only_presentation():
@@ -6061,6 +6186,7 @@ func _play_original_level_up(reached: Array) -> void:
 	controller.play_level_up(int(reached[-1]), guidance)
 
 func _select_nearest_target() -> void:
+	if dungeon_play.hero_run(): return
 	# An explicit tap must retry even if AUTO recently cached a failed route.
 	var target: TwilightMonster = _nearest_reachable_monster(600.0, true)
 	if target == null:
@@ -7042,8 +7168,11 @@ func _sync_item_instances() -> void:
 	# A pickup changes one or two names of a large bag. Every other name was
 	# walked with these same inputs, so its walk would repeat the same answer
 	# (a full walk of a 500-name bag cost ~6 ms on PC per pickup HUD refresh).
-	var changed: Variant = _instance_sync_changed_names(physical, context)
+	var context_hash: int = _instance_sync_context_of(context)
+	var changed: Variant = _instance_sync_changed_names(physical, context_hash)
 	var edits: int = _instance_walk_edits
+	var next_id: int = next_item_instance_id
+	var owner_problem: String = patch523_owner_state_problem
 	if changed is Dictionary:
 		_sync_item_instance_walk(changed)
 		FRAME_HITCH.count("item.sync_by_name")
@@ -7052,18 +7181,20 @@ func _sync_item_instances() -> void:
 		FRAME_HITCH.count("item.sync_full")
 	# The walk edits only item_instances (counted), the next ID and the owner
 	# problem text; unedited rows are still current.
+	# With none of the three changed the signature above is still exact.
 	if edits != _instance_walk_edits: physical = _instance_sync_physical_rows()
-	context = _instance_sync_context()
-	_instance_sync_key = _instance_sync_signature_of(physical, context)
+	if edits != _instance_walk_edits or next_id != next_item_instance_id or owner_problem != patch523_owner_state_problem:
+		key = _instance_sync_signature_of(physical, context)
+	_instance_sync_key = key
 	_instance_sync_bag = inventory.duplicate()
 	_instance_sync_rows = physical
-	_instance_sync_context_hash = _instance_sync_context_of(context)
+	_instance_sync_context_hash = context_hash
 	_instance_sync_based = true
 
 ## Names whose bag count or physical rows differ from the last walk's inputs,
 ## or null when another input differs (or too many names changed): full walk.
-func _instance_sync_changed_names(physical: Array, context: Array) -> Variant:
-	if not _instance_sync_based or _instance_sync_context_of(context) != _instance_sync_context_hash: return null
+func _instance_sync_changed_names(physical: Array, context_hash: int) -> Variant:
+	if not _instance_sync_based or context_hash != _instance_sync_context_hash: return null
 	var names: Dictionary = {}
 	var before: Dictionary = _instance_sync_bag
 	for raw_name: Variant in inventory:
@@ -7351,6 +7482,7 @@ func _enhancement_candidate_rows(kind: String, mode: String, scroll_name: String
 			"seal":seal,
 			"level": level_value,
 			"safe_level": int(chance.get("safe_level",_safe_enhancement_level(kind))),
+			"elemental":elemental,
 			"success_chance": float(chance.get("success", 0.0)),
 			"no_change_chance": float(chance.get("no_change", 0.0)),
 			"destroy_chance": float(chance.get("destroy", 0.0)),
@@ -7980,12 +8112,16 @@ func _attempt_enhancement_timed(scroll_name: String, target_name: String) -> voi
 		banner="속성 강화 성공 · "+step if result_type=="success" else "속성 강화 실패"+(" · %s 유지" % step if not step.is_empty() else "")
 		result_message="%s · %s" % [banner,target_name]
 		result_log=result_message
-	_after_enhancement(hud.append_log.bind(result_log))
-	if powder_amount>0:
-		_after_enhancement(func() -> void:
-			preload("res://scripts/loot/patch523_item_inventory.gd").note_committed_acquisitions(self,powder_acquisitions)
-			hud.append_log("축복의 가루 %d개를 획득했습니다" % powder_amount)
-			_request_general_save())
+	var logs: PackedStringArray=[result_log]
+	if powder_amount>0:logs.append("축복의 가루 %d개를 획득했습니다" % powder_amount)
+	var note_powder: Callable=func() -> void:
+		if powder_amount<=0:return
+		preload("res://scripts/loot/patch523_item_inventory.gd").note_committed_acquisitions(self,powder_acquisitions)
+		_request_general_save()
+	if batched or enhancement_series_quiet:
+		for line: String in logs:_after_enhancement(_tell_enhancement.bind(line))
+	# Before the bag is published below, which marks the new stack.
+	_after_enhancement(note_powder)
 	var phase_usec: int = Time.get_ticks_usec()
 	# _update_hud already redraws an open bag; a second full redraw is wasted.
 	if not batched:
@@ -8001,6 +8137,8 @@ func _attempt_enhancement_timed(scroll_name: String, target_name: String) -> voi
 			"screen":ENHANCEMENT_SCREEN.shows_screen(result_type,current_level,result_level,chance)}
 		return
 	_present_enhancement(result_type,target_name,current_level,result_level,powder_amount,chance,result_message,banner)
+	# The log and the 가루 line must not tell the outcome before the player sees it.
+	for line: String in logs:_tell_enhancement(line)
 
 	phase_usec = Time.get_ticks_usec()
 	if int(inventory.get(scroll_name, 0)) > 0:
@@ -8056,6 +8194,11 @@ func _equipped_instance(item_id: String) -> bool:
 func _after_enhancement(note: Callable) -> void:
 	if _enhancement_batch.is_empty():note.call()
 	else:_enhancement_batch.after.append(note)
+
+## A roll's log line, once the player has seen its result.
+func _tell_enhancement(line: String) -> void:
+	if hud.has_method("after_enhancement_reveal"):hud.after_enhancement_reveal(hud.append_log.bind(line))
+	else:hud.append_log(line)
 
 ## False when a save is not possible now (nothing is rolled then).
 func enhancement_batch_begin() -> bool:
@@ -8928,7 +9071,9 @@ func _patch523_attempt_seal(item_id: String, scroll_id: String, scroll_uid: Stri
 		item_instances=staged.item_instances
 		if staged.has("consumable_state"):consumable_service.import_state(staged.consumable_state)
 	_update_hud()
-	_after_enhancement(hud.append_log.bind("원본 인장 강화 · %s +%d · %s" % [target_name,int(quote.level),result_type]))
+	var seal_log: String="원본 인장 강화 · %s +%d · %s" % [target_name,int(quote.level),result_type]
+	var single: bool=_enhancement_batch.is_empty() and not enhancement_series_quiet
+	if not single:_after_enhancement(_tell_enhancement.bind(seal_log))
 	_note_enhancement_failure(result_type,target_name,{},int(quote.level),result_level,false)
 	# The quote has no group row of its own: 빛나는 장비 보호 주문서 (protected) is
 	# the original group 781, 빛나는 장비 강화 주문서 group 81.
@@ -8940,6 +9085,7 @@ func _patch523_attempt_seal(item_id: String, scroll_id: String, scroll_uid: Stri
 	if forge_scroll_name.is_empty(): hud.open_patch523_equipment_info(scroll_id,scroll_uid)
 	_present_enhancement(result_type,target_name,int(quote.level),result_level,0,group,
 		"강화 실패 · %s 소실" % target_name if result_type=="destroy" else ("강화 성공! +%d %s" if result_type=="success" else "강화 실패 · +%d %s 유지") % [result_level,target_name])
+	if single:_tell_enhancement(seal_log)
 	if not forge_scroll_name.is_empty():
 		hud.open_enhancement(forge_scroll_name,_enhancement_candidates("source",_scroll_mode(forge_scroll_name),forge_scroll_name) if int(inventory.get(forge_scroll_name,0))>0 else [])
 
@@ -9561,6 +9707,8 @@ func _on_auto_toggled(enabled: bool) -> void:
 	hud.set_auto(enabled)
 	_auto_target_was_explicit = false
 	_auto_stall_watch.clear()
+	auto_range.clear()
+	auto_far.reset()
 	_auto_target_refresh_ms = 0
 	_auto_roam_direction = Vector2i.ZERO
 	_auto_roam_retry_ms = 0
@@ -12723,7 +12871,7 @@ func _quickslot_toggle_state(skill: Dictionary) -> int:
 	var resolved: Dictionary = original_skills.catalog.resolve(skill) if skill.get("origin","") in ORIGINAL_SKILL_ORIGINS else skill
 	match str(resolved.get("mode","")):
 		"source_toggle": return 1 if original_skills.progression.is_on(skill) else 0
-		"toggle_proc", "local_toggle": return 1 if bool(original_skills.toggles.get(str(resolved.get("id", skill.get("id",""))),false)) else 0
+		"toggle_proc": return 1 if bool(original_skills.toggles.get(str(resolved.get("id", skill.get("id",""))),false)) else 0
 	return -1
 
 ## The AUTO pull of an ON/OFF skill slot switches the skill itself with the
@@ -13689,6 +13837,7 @@ func _active_skill_buff_total(key: String) -> int:
 
 func _active_skill_speed_multiplier() -> float:
 	var multiplier: float = 1.0
+	if dungeon_play.hero_run(): return multiplier
 	for value: Variant in active_skill_buffs.values():
 		if value is Dictionary:
 			multiplier = maxf(multiplier, float((value as Dictionary).get("speed", 1.0)))
@@ -15303,7 +15452,11 @@ func _is_ammo_record(record: Dictionary) -> bool:
 func _roll_source_ammo_damage(target: TwilightMonster, paid: bool = false) -> int:
 	if target == null: return 0
 	var ammo: String = _current_ammo_name()
-	if ammo.is_empty(): return 0 if paid else _roll_ammo_profile(_elemental_weapon().get("arrow", {}), target)
+	if ammo.is_empty():
+		if paid: return 0
+		# 무형 화살 of 엘리멘탈 웨폰, else the arrow of the bow itself.
+		var arrow: Dictionary = _elemental_weapon().get("arrow", {})
+		return _roll_ammo_profile(arrow if not arrow.is_empty() else preload("res://scripts/loot/weapon_own_arrow523.gd").profile(_equipped_weapon_record()), target)
 	return _roll_ammo_profile(preload("res://scripts/loot/patch523_ammo.gd").profile(_find_catalog_item_record(ammo)), target)
 
 func _roll_ammo_profile(profile: Dictionary, target: TwilightMonster) -> int:
@@ -15464,6 +15617,8 @@ func _effective_move_speed_multiplier() -> float:
 	return _stat_memo[memo_key]
 
 func _effective_move_speed_multiplier_uncached() -> float:
+	# 오림의 흔적: every ability is reset; only the run's own bonuses count.
+	if dungeon_play.hero_run(): return clampf(1.0+dungeon_play.modifier("move_speed")/100.0, 0.5, 2.5)
 	var multiplier: float = 1.0
 	var awakening_percent: float = 0.0
 	for record: Dictionary in _all_equipped_records():
@@ -16238,7 +16393,9 @@ func _update_field_triggers() -> void:
 		var walked: Dictionary = await _aden_play_controller().call("step_source_portal_loading")
 		if not walked.is_empty():
 			current523_aden_play_active = bool(_aden_play_controller().get("active"))
-			if not bool(walked.get("ok",false)): hud.show_message(CURRENT523_MAP_TELEPORT.arrival_refusal(str(walked.get("reason",""))))
+			if not bool(walked.get("ok",false)):
+				hud.show_message(CURRENT523_MAP_TELEPORT.arrival_refusal(str(walked.get("reason",""))))
+				_offer_land_time(str(walked.get("reason","")))
 			return
 	if portal_cooldown > 0.0 or player.auto_enabled:
 		return
@@ -17885,7 +18042,9 @@ func _current523_map_teleport_impl(id: String, loading: bool, preserve_auto: boo
 		return {"ok":false,"reason":"이동 불가 상태에서는 텔레포트할 수 없습니다"}
 	if not current523_aden_source_active(): return {"ok":false,"reason":"원본 523 지도에서만 사용할 수 있습니다"}
 	var quote: Dictionary = CURRENT523_MAP_TELEPORT.quote(self, id)
-	if not quote.get("ok",false): return {"ok":false,"reason":str(quote.get("reason","텔레포트할 수 없습니다"))}
+	if not quote.get("ok",false):
+		_offer_land_time.call_deferred(str(quote.get("reason","")))
+		return {"ok":false,"reason":str(quote.get("reason","텔레포트할 수 없습니다"))}
 	var row: Dictionary = quote.row
 	var controller: RefCounted = _aden_play_controller()
 	var moved: bool
@@ -18139,6 +18298,7 @@ func _exit_tree() -> void:
 	if _background_save_task >= 0:
 		WorkerThreadPool.wait_for_task_completion(_background_save_task)
 		_background_save_task = -1
+	auto_far.stop()
 	if _current523_aden_play_controller != null:
 		current523_prior_rebuild_suppressed = true
 		_current523_aden_play_controller.call("close", false)

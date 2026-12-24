@@ -181,11 +181,14 @@ static func title(family: String) -> String:
 ## these two (an open window, an old reference) is taken to the village.
 const UNLISTED: Array[int] = [393,304]
 const VILLAGE_ENTRY: int = 182
+## User decision 2026-12-24: #164 is the 격돌의 탑 waiting room (Land 46663), a
+## place without monsters. It leaves the list only.
+const HIDDEN: Array[int] = [164]
 
 static func entries(category_id: int) -> Array:
 	var out: Array = []
 	for row: Dictionary in _projection().get("rows", {}).values():
-		if row.category_id == category_id and int(row.id) not in UNLISTED: out.append(row.duplicate(true))
+		if row.category_id == category_id and int(row.id) not in UNLISTED and int(row.id) not in HIDDEN: out.append(row.duplicate(true))
 	out.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
 		if a.original.ViewOrder != b.original.ViewOrder: return a.original.ViewOrder < b.original.ViewOrder
 		return a.id < b.id)
