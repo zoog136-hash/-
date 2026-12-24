@@ -33,10 +33,6 @@
   "rules523_weaponrange_main_test": {
    "reason": "무기 기본 사거리가 원본 WeaponType.AttackRange와 같은지, 탄약·공격 종류·대미지·스킬 거리는 그대로인지, 자동 사냥이 그 거리에서 멈춰 때리고 벽 너머나 화면 밖은 때리지 않는지 실제 Main에서 확인"
   },
-  "rules523_statfx_main_test": {
-   "reason": "죽음의 방향, CON 물약 회복, INT MP 소모 감소(일반·탄약·재료·토글·텔레포트), MP 자연 회복, 면역 대상의 상태이상 실패를 착용 장비와 저장 불러오기까지 실제 Main에서 확인"
-  },
-  },
   "original_proc_warrior_main_test": {
    "reason": "투사 발동 패시브의 확률·위력·효과를 원본 행과 실제 Main에서 확인"
   },
