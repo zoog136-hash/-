@@ -169,6 +169,15 @@ func skill_bonuses() -> void:
 		["뇌신", 302, 1, ["발키리"], 70171], ["마검사", 326, 6, ["룬 마스터리", "룬 마스터리(에이스)", "룬 마스터리(레전드)"], 79642], ["암흑기사", 302, 1, ["다크 블레이드", "다크 블레이드(어벤져)"], 54752]]:
 		be(row[0], row[1], row[3])
 		table.append([row[0], world._current_weapon_type(), row[3][-1], reach(), maxi(original(row[2]), changed(row[4], row[2])), "evidence"])
+	# 트리플 애로우 (94182) OverridePlanAttackRange: 10 instead of the bow's 12 while ON.
+	be("요정", BOW, ["트리플 애로우"])
+	var triple: String = str(catalog.record_for("트리플 애로우").id)
+	check(reach() == 12, "트리플 애로우 OFF: %d cells" % reach())
+	skills.progression.on[triple] = true
+	check(reach() == 10, "트리플 애로우 ON: %d cells" % reach())
+	skills.progression.on[triple] = false
+	check(reach() == 12, "OFF again: %d cells" % reach())
+	skills.progression.on.erase(triple)
 	evidence["skills"] = table
 
 ## Measured here, not asked of the rule under test.
