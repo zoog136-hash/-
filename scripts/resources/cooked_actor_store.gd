@@ -483,24 +483,46 @@ static func entry_pages(actor: CookedActor, entry: Dictionary) -> Array:
 					out.append([page, int(actor.index.pages[page].raw)])
 	return out
 
-## The pages the one-shot `idle` track of `entry` draws in one stored facing,
-## as [page, raw bytes] pairs without repeats.
-static func facing_pages(actor: CookedActor, entry: Dictionary, direction: int) -> Array:
+## How a one-shot `idle` track of `entry` goes through its pages in one stored
+## facing. A step begins with each state that needs a page not shown before.
+## {states: first state of each step, passed: pages never needed again from
+## that step on, bytes: all its pages, held: the most held at once when `ahead`
+## further steps are read early and passed pages are let go}
+static func facing_plan(actor: CookedActor, entry: Dictionary, direction: int, ahead: int) -> Dictionary:
 	var own: Dictionary = entry.tracks.idle.directions[direction]
-	var pages: Dictionary = {}
+	var states: PackedInt32Array = []
+	var first: Dictionary = {}
+	var last: Dictionary = {}
+	var seen: Dictionary = {}
 	for state: int in Array(own.seg_state) + [int(own.get("end_state", -1))]:
-		if state >= 0 and state < actor.index.states.size(): pages.merge(state_pages(actor, state))
-	return pages.keys().map(func(page: int) -> Array: return [page, int(actor.index.pages[page].raw)])
-
-## What a one-shot of `entry` charges a shared texture budget of `limit` bytes
-## that already holds `charged`: the pages of its one facing. -1: no room. An
-## effect larger than the whole budget (발라카스 범위 스턴, 86 MB of frames, a
-## page or two shown at a time) plays when it is alone.
-static func effect_charge(actor: CookedActor, entry: Dictionary, direction: int, limit: int, charged: int) -> int:
+		if state < 0 or state >= actor.index.states.size(): continue
+		var pages: Array = seen.get_or_add(state, state_pages(actor, state).keys())
+		if states.is_empty() or not first.has_all(pages): states.append(state)
+		for page: int in pages:
+			first.get_or_add(page, states.size() - 1)
+			last[page] = states.size() - 1
+	var passed: Array = []
+	for step: int in states.size(): passed.append([])
 	var bytes: int = 0
-	for page: Array in facing_pages(actor, entry, direction): bytes += int(page[1])
-	if charged == 0: bytes = mini(bytes, limit)
-	return bytes if bytes <= limit - charged else -1
+	var held: PackedInt64Array = []
+	held.resize(states.size())
+	for page: int in first:
+		var raw: int = int(actor.index.pages[page].raw)
+		bytes += raw
+		if last[page] + 1 < states.size(): passed[last[page] + 1].append(page)
+		for step: int in range(maxi(0, first[page] - ahead), last[page] + 1): held[step] += raw
+	var most: int = 0
+	for step: int in held: most = maxi(most, step)
+	return {"states":states, "passed":passed, "bytes":bytes, "held":most}
+
+## Lets go of a loaded page that a large effect has passed, so that one boss
+## spell does not push the actors' pages out of the shared reserve. Another
+## sprite showing it keeps its texture.
+static func release_page(actor: CookedActor, page: int) -> void:
+	var key: String = actor.path + "#" + str(page)
+	if not _pages.has(key) or _pinned.has(key): return
+	_demote_page(key)
+	_count("page_passed")
 
 ## Starts (or keeps) warming `entry` of `actor`. Repeated calls with the same
 ## actor and entry only pump. Returns the number of pinned pages.
