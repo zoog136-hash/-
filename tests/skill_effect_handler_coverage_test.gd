@@ -309,6 +309,19 @@ func player_state() -> Dictionary:
 		"concealed":world.is_player_concealed(),"cloak":float(service.estimated_nodes.get("cloak_lock")),
 		"poisoned":world.player.is_poisoned(),"pos":world.player.global_position,"moving":service.spell_move.busy()}
 
+## A skill that takes hold by chance is cast until it does. The number of casts
+## follows its own chance p, so that all of them missing is under one in a
+## million: (1 - p)^n < 0.000001. The lowest is 위크니스 / 디지즈: 0.14, with the
+## 0.95 of a magic hit 0.133, so 97 casts; the former fixed 30 missed in
+## 0.86^30 = 1.1 % of the runs.
+func casts_for(resolved: Dictionary) -> int:
+	var chance: float = minf(float(resolved.get("approx_child", {}).get("hit_chance", 1.0)), float(resolved.get("status_chance", 1.0)))
+	var actor: TwilightMonster = spawn()
+	chance *= service.hit_chance(resolved, actor)
+	actor.free()
+	if chance <= 0.0: return 30
+	return maxi(30, ceili(log(0.000001) / log(1.0 - minf(chance, 0.95))))
+
 ## One cast with every resource a cast may ask for. "effect" lists what changed.
 func cast_once(record: Dictionary) -> Dictionary:
 	# Finish an earlier original spell move (플래시 ...) of this stopped world.
@@ -439,7 +452,7 @@ func live_admitted() -> void:
 		unequip_weapon()
 		if not c.enabled(r): equip_for(r)
 		var outcome: Dictionary = {}
-		for attempt: int in 12:
+		for attempt: int in casts_for(res):
 			outcome = await cast_once(r)
 			if outcome.cast and outcome.effect: break
 		outcome["msg"] = str(outcome.get("msg",""))
@@ -494,7 +507,7 @@ func live_all() -> void:
 			unequip_weapon()
 			if not c.enabled(r): equip_for(r)
 			var outcome: Dictionary = {}
-			for attempt: int in 30:
+			for attempt: int in casts_for(res):
 				outcome = await cast_once(r)
 				if outcome.effect: break
 			if outcome.effect: counts.measured += 1
