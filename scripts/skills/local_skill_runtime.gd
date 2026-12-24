@@ -100,7 +100,7 @@ func cast(row: Dictionary, manual: bool = false) -> bool:
 	match kind:
 		"pride","berserk":
 			var buff := row.duplicate(true)
-			if kind == "berserk": buff.stats.meleeDamage += int(world._effective_attribute("INT") * float(row.int_damage_scale))
+			if kind == "berserk": buff.stats = berserk_stats(row)
 			service.apply_buff(buff)
 			if str(row.get("source_next523",{}).get("effect","")) == "self_buff": service.approx_cast_child(str(row.id), row.source_next523, null)
 		"aqua_heal": service.heal(row,int(row.heal))
@@ -303,13 +303,19 @@ func restore(saved: Dictionary) -> void:
 		else:turn_off(row)
 	for row: Dictionary in rows():
 		if str(row.local_kind)=="berserk" and world.active_skill_buffs.has(str(row.name)):
-			var stats: Dictionary = row.stats.duplicate(true)
-			stats.meleeDamage += int(world._effective_attribute("INT")*float(row.int_damage_scale))
-			world.active_skill_buffs[str(row.name)].skill_stats=stats
+			world.active_skill_buffs[str(row.name)].skill_stats=berserk_stats(service.catalog._resolved_reference(row))
+			service.hit_stats_dirty=true
+
+## 버서커스's stats with its INT share; nothing while the weapon does not count.
+func berserk_stats(row: Dictionary) -> Dictionary:
+	var stats: Dictionary = row.get("stats",{}).duplicate(true)
+	if stats.has("meleeDamage"): stats.meleeDamage += int(world._effective_attribute("INT") * float(row.int_damage_scale))
+	return stats
 
 func attack_range_bonus() -> int:
+	if not world.active_skill_buffs.has("버서커스"): return 0
 	var row := row_named("버서커스")
-	if not active(row) or not world.active_skill_buffs.has(str(row.name)): return 0
+	if not active(row): return 0
 	# The original buff states the whole range (weaponRangeAll).
-	if world.active_skill_buffs[str(row.name)].get("skill_stats",{}).has("weaponRangeAll"): return 0
+	if service.hit_stats().has("weaponRangeAll"): return 0
 	return int(row.stats.get("attackRangeCells",0))

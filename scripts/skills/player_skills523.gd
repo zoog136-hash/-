@@ -311,8 +311,7 @@ static func weapon_group_types(group_id: int) -> Array[int]:
 ## One original stat row as {type,stat,value,level,weapons} entries for the
 ## receivers of source_approx523.json; [] when no receiver takes it.
 ##  targets: application target -> stat; target_stat: "<stat><target>";
-##  target_weapon: the target is the WeaponType the row counts with;
-##  formula: FormulaEntity argument -> stat (the formula itself is in no table).
+##  target_weapon: the target is the WeaponType the row counts with.
 func _receiver_rows(entry: Dictionary, receivers: Dictionary) -> Array:
 	var name: String = str(entry.get("type",{}).get("Name",""))
 	var receiver: Dictionary = receivers.get(name, {})
@@ -327,19 +326,9 @@ func _receiver_rows(entry: Dictionary, receivers: Dictionary) -> Array:
 	if receiver.has("targets"): stat = str(receiver.targets.get(str(target),""))
 	elif bool(receiver.get("target_stat",false)): stat += str(target)
 	elif bool(receiver.get("target_weapon",false)): weapons.append(target)
-	elif target != 0 and not receiver.has("formula"): return []
+	elif target != 0: return []
 	var level: int = int(entry.get("link",{}).get("CharacterLevel",0))
 	var scale: float = float(receiver.get("scale",1))
-	if receiver.has("formula"):
-		var rows: Array = []
-		var arguments: Variant = null
-		for line: Dictionary in SOURCE_ROWS.related("FormulaEntity","FormulaID",int(bonus.Value)):
-			if int(line.get("Level",0)) == 0: arguments = JSON.parse_string(str(line.get("Argument","")))
-		if not arguments is Dictionary: return []
-		for argument: String in receiver.formula:
-			if not (arguments as Dictionary).has(argument): return []
-			rows.append({"type":name + ":" + argument,"stat":str(receiver.formula[argument]),"value":float(arguments[argument]),"level":level,"weapons":weapons.duplicate()})
-		return rows
 	if stat.is_empty(): return []
 	var row: Dictionary = {"type":name,"stat":stat,"value":float(bonus.Value) * scale,"level":level,"weapons":weapons}
 	if bool(receiver.get("quiet",false)): row["quiet"] = true
@@ -529,9 +518,6 @@ func project_self_buff(record: Dictionary, job: String, level: int, weapon: int)
 	var spell_id: int = int(bindings.skills[str(record.id)].spell_id)
 	var seconds: int = _duration_of(spell_id)
 	if seconds > 0: record["duration"] = float(seconds)
-	if record.has("int_damage_scale"):
-		var step: float = float(record.stats.get("intDamageStep", 0.0))
-		record["int_damage_scale"] = 1.0 / step if step > 0.0 else 0.0
 	# A shorter follow-up buff on the caster (프라이드 43193 → 100943) runs beside it.
 	if not record.has("source_next523"):
 		for next: Variant in scalar_values(profiles.get(str(record.id),{"bonuses":[]}), "NextSpellClassID", "SpellClassID"):

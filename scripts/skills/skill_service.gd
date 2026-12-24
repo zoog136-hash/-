@@ -231,19 +231,25 @@ func refresh_buffs_after_learning(learned_id: String) -> void:
 		var skill := catalog.resolve(base)
 		buff["skill_stats"] = skill.get("stats", {}).duplicate(true)
 		buff["speed"] = float(buff.skill_stats.get("speed", 1))
+	hit_stats_dirty = true
 
 func refresh_relic_buffs() -> void:
 	var signature: String = catalog._projection_signature()
 	if signature == relic_buff_signature: return
 	relic_buff_signature = signature
+	hit_stats_dirty = true
 	for buff: Dictionary in world.active_skill_buffs.values():
 		var base: Dictionary = catalog.record_for(str(buff.get("skill_id", "")))
 		if base.is_empty() or bool(buff.get("transformed", false)) or not (catalog.RELIC_LEVELS.EFFECTS.needs_buff_refresh(base) or buff.has("source_buff_class_id")): continue
 		var skill: Dictionary = catalog._resolved_reference(base)
-		# A weapon or level row of the original buff may count differently now.
-		if not catalog.RELIC_LEVELS.EFFECTS.needs_buff_refresh(base) and (not skill.has("source_self_buff523") or bool(skill.get("local_design", false)) or not catalog.enabled(base)): continue
+		# A weapon or level row of the original buff may count differently now:
+		# 버서커스 (54513, staff) gives nothing while another weapon is held. A
+		# second buff worn under the same skill keeps its own rows.
+		if skill.has("source_self_buff523"):
+			if int(buff.get("source_buff_class_id", skill.source_self_buff523.buff_id)) != int(skill.source_self_buff523.buff_id): continue
+		elif not catalog.RELIC_LEVELS.EFFECTS.needs_buff_refresh(base): continue
 		if buff.has("still_stats"): buff["still_stats"] = skill.get("stats", {}).duplicate(true); continue
-		buff["skill_stats"] = skill.get("stats", {}).duplicate(true)
+		buff["skill_stats"] = local_runtime.berserk_stats(skill) if str(skill.get("local_kind", "")) == "berserk" else skill.get("stats", {}).duplicate(true)
 		buff["speed"] = float(buff.skill_stats.get("speed", 1))
 	# Never extend remaining time, cast, spend, heal or write a save on refresh.
 	world.hp = mini(world.hp, world._effective_max_hp())
@@ -261,34 +267,72 @@ func stat(key: String) -> float:
 	for entry: Dictionary in stacks.values(): result += float(entry.get("stats", {}).get(key, 0)) * float(entry.get("count", 0))
 	return result
 
-## stat() for keys only a few original rows give (critical damage, reduction
-## ignore, attack range ...), asked on every hit: with a current stat index the
-## answer is two lookups and the worn skill buffs, no signature.
-func extra_stat(key: String) -> float:
-	if not catalog.stat_index_current(relic_buff_signature): return stat(key)
-	var result: float = float(catalog.static_stat_totals.get(key, 0.0)) + original_procs.stat(key)
-	for buff: Dictionary in world.active_skill_buffs.values():
-		if buff.has("skill_id"): result += float(buff.get("skill_stats", {}).get(key, 0))
-	return result
+## Keys only a few original rows give (critical damage, reduction ignore, attack
+## range ...) and every hit asks for: their totals over the learned passives and
+## the worn skill buffs, made again only when one of those changes. Empty for a
+## character without any, so a hit asks once and is done.
+const HIT_STATS: Array[String] = ["reductionIgnore","meleeReductionIgnore","rangedReductionIgnore","magicReductionIgnore",
+	"reductionIgnorePct","meleeReductionIgnorePct","rangedReductionIgnorePct","magicReductionIgnorePct",
+	"meleeCritDamage","rangedCritDamage","magicCritDamage","elementFlat_fire","elementFlat_water","elementFlat_wind","elementFlat_earth",
+	"undeadDamageMax","meleeDamageVsStunned","attackDrainHp","finalBlowChance","finalBlowScale","magicShieldPierce","potionDecreaseResistPct",
+	"poisonDamageReductionPct","hitHealPct","counterEvadePct","voidEvasion_melee","voidEvasion_ranged","weaponRangeAll"]
+const HIT_STAT_FAMILIES: Array[String] = ["weaponRange","scytheDistanceDamage","counterIgnore"]
+var hit_stats_dirty: bool = true
+## The cells an original row gives the held weapon (0: none), and cells on top.
+var weapon_range: Vector2i = Vector2i.ZERO
+var _hit_stats: Dictionary = {}
+var _hit_stats_worn: Dictionary = {}
+var _hit_stats_count: int = -1
+var _hit_stats_build: int = -1
+var _hit_stats_revision: int = -1
+var _hit_stats_learned: int = -1
+var _hit_stats_weapon: Variant = null
 
-## Flat melee damage of an ordinary attack that depends on the target:
-## MeleeDamageOnTargetStunned, ScytheDamageBonusByDistance.
-func target_melee_damage(target: TwilightMonster) -> int:
-	var result: int = int(extra_stat("meleeDamageVsStunned")) if target.is_stunned() else 0
-	if world.job_class == "사신" and catalog.source_weapon_type_id() == SCYTHE_TYPE: result += int(extra_stat("scytheDistanceDamage%d" % world._weapon_cell_distance(target)))
+func hit_stats() -> Dictionary:
+	var index: Catalog = catalog
+	# The same check as the index's own, without its signature hashes.
+	if not hit_stats_dirty and _hit_stats_build == index.stat_rebuild_count and _hit_stats_revision == index.revision and _hit_stats_learned == index.learned.size() \
+		and is_same(_hit_stats_weapon, world.equipped_items.get("weapon")) and is_same(_hit_stats_worn, world.active_skill_buffs) \
+		and _hit_stats_count == world.active_skill_buffs.size() and not index.stat_signature.is_empty(): return _hit_stats
+	refresh_relic_buffs()
+	catalog._ensure_stat_index()
+	_hit_stats = {}
+	_add_hit_stats(catalog.static_stat_totals)
+	for buff: Dictionary in world.active_skill_buffs.values():
+		if buff.has("skill_id"): _add_hit_stats(buff.get("skill_stats", {}))
+	var weapon: int = catalog.source_weapon_type_id()
+	weapon_range = Vector2i(maxi(int(_hit_stats.get("weaponRange%d" % weapon, 0)), int(_hit_stats.get("weaponRangeAll", 0))), int(_hit_stats.get("weaponRangeAdd%d" % weapon, 0)))
+	_hit_stats_worn = world.active_skill_buffs
+	_hit_stats_count = world.active_skill_buffs.size()
+	_hit_stats_build = catalog.stat_rebuild_count
+	_hit_stats_revision = catalog.revision
+	_hit_stats_learned = catalog.learned.size()
+	_hit_stats_weapon = world.equipped_items.get("weapon")
+	hit_stats_dirty = false
+	return _hit_stats
+
+func _add_hit_stats(stats: Dictionary) -> void:
+	for key: String in stats:
+		if key in HIT_STATS or HIT_STAT_FAMILIES.any(func(family: String) -> bool: return key.begins_with(family)):
+			_hit_stats[key] = float(_hit_stats.get(key, 0.0)) + float(stats[key])
+
+func hit_stat(key: String) -> float: return float(hit_stats().get(key, 0.0))
+
+## MeleeDamageOnTargetStunned on every melee hit, a skill's hits included (as
+## the other flat melee damage); ScytheDamageBonusByDistance on ordinary ones.
+func target_melee_damage(target: TwilightMonster, ordinary: bool) -> int:
+	var worn: Dictionary = hit_stats()
+	if worn.is_empty(): return 0
+	var result: int = int(worn.meleeDamageVsStunned) if worn.has("meleeDamageVsStunned") and target.is_stunned() else 0
+	if ordinary and world.job_class == "사신" and catalog.source_weapon_type_id() == SCYTHE_TYPE: result += int(worn.get("scytheDistanceDamage%d" % world._weapon_cell_distance(target), 0))
 	return result
 const SCYTHE_TYPE := 84
-
-## MeleeDamageIncreaseByMaxHP (추정: source_approx523.json receivers).
-func max_hp_melee_damage() -> int:
-	var step: float = extra_stat("maxHpDamageStep")
-	if step <= 0.0: return 0
-	return mini(int(extra_stat("maxHpDamageCap")), int(floor(world._effective_max_hp() / step)) * int(extra_stat("maxHpDamagePer")))
 
 ## Whether this original counter (InvokeOption `option_id` of a monster) is
 ## avoided: CounterBarrierEvadePercent, IgnoreCounterBarrierProbability.
 func counter_avoided(option_id: int) -> bool:
-	var percent: float = extra_stat("counterEvadePct") + extra_stat("counterIgnore%d" % option_id)
+	var worn: Dictionary = hit_stats()
+	var percent: float = float(worn.get("counterEvadePct", 0)) + float(worn.get("counterIgnore%d" % option_id, 0)) if not worn.is_empty() else 0.0
 	return percent > 0.0 and world.rng.randf() * 100.0 < percent
 
 ## The part of a counter's damage that is left (Defence_Decrease_Counter_Damage).
@@ -308,6 +352,7 @@ func end_buffs(flag: String, keep: String = "") -> void:
 	if ended: _buffs_changed()
 
 func _buffs_changed() -> void:
+	hit_stats_dirty = true
 	world._refresh_skill_stealth_visual()
 	world._refresh_speed_modifiers()
 	if world.player != null: world.player.set_skill_speed_multiplier(world._active_skill_speed_multiplier())
@@ -334,6 +379,7 @@ func peace_speed_percent() -> float:
 ## SubstitueHealForPercent / MaxDamage: part of the damage taken comes back
 ## until the buff has given its maximum, then it ends.
 func heal_from_damage(amount: int) -> void:
+	if not hit_stats().has("hitHealPct"): return
 	for name: String in world.active_skill_buffs.keys():
 		var buff: Dictionary = world.active_skill_buffs[name]
 		var percent: float = float(buff.get("skill_stats", {}).get("hitHealPct", 0))
@@ -359,11 +405,11 @@ func _tick_buff_rules(delta: float) -> void:
 		if after.is_empty():
 			if moved: world.active_skill_buffs.erase(name); changed = true
 		elif moved:
-			if not buff.has("still_stats"): buff["still_stats"] = buff.skill_stats; buff["skill_stats"] = after.stats.duplicate()
+			if not buff.has("still_stats"): buff["still_stats"] = buff.skill_stats; buff["skill_stats"] = after.stats.duplicate(); changed = true
 			buff["held_for"] = 0.0
 		elif buff.has("still_stats"):
 			buff["held_for"] = float(buff.get("held_for", 0.0)) + delta
-			if float(buff.held_for) >= float(after.hold): buff["skill_stats"] = buff.still_stats; buff.erase("still_stats")
+			if float(buff.held_for) >= float(after.hold): buff["skill_stats"] = buff.still_stats; buff.erase("still_stats"); changed = true
 	if changed: _buffs_changed()
 
 func equipment_modifier(skill: Dictionary, key: String) -> float:
@@ -1778,6 +1824,7 @@ func apply_buff(skill: Dictionary, force_stealth: bool = false, present: bool = 
 				var held: Array = world.active_skill_buffs[other].get("source_buff_group", [])
 				if other != str(skill.name) and not held.is_empty() and int(held[0]) == int(group[0]): dispel_active_buff(other)
 	world.active_skill_buffs[str(skill.name)] = buff
+	hit_stats_dirty = true
 	vfx.maintain(str(skill.id), world.player, float(skill.duration))
 	world._refresh_skill_stealth_visual()
 	world._refresh_speed_modifiers()
@@ -2220,10 +2267,10 @@ func _amplify_multiplier(attack: Dictionary, after_reduction: bool) -> float:
 	# amplify records go through the full enabled() check (no side effects).
 	begin_pass()
 	for record: Dictionary in catalog.possible_owned_records():
-		if _hit_role(record, ROLE_NOT_AMPLIFY) or catalog.superseded.has(str(record.id)) or not may_run_in_pass(record): continue
+		if _hit_role(record, ROLE_NOT_AMPLIFY) or not may_run_in_pass(record): continue
 		var skill: Dictionary = reference_in_pass(record)
 		_note_hit_role(record, skill)
-		if skill.mode != "amplify" or after_ids.has(str(skill.get("id", record.get("id","")))) != after_reduction: continue
+		if skill.mode != "amplify" or catalog.superseded.has(str(record.id)) or after_ids.has(str(skill.get("id", record.get("id","")))) != after_reduction: continue
 		if not catalog.enabled(record): continue
 		var chance: float = float(skill.get("proc_chance", 0)) + Catalog.RELIC_LEVELS.EFFECTS.INVOKE.delta_for(skill, attack)
 		if world.rng.randf() < clampf(chance, 0, 1): multiplier = maxf(multiplier, float(skill.get("multiplier", 1)))
@@ -2516,7 +2563,7 @@ func incoming_damage(attacker: TwilightMonster, kind: String, amount: int) -> in
 		last_evaded = true
 		return 0
 	# VoidFieldEvasion (보이드 필드(어벤져) 90914): the hit misses at this chance.
-	if kind in ["melee","ranged"] and world.job_class == "암흑기사" and world.rng.randf() * 100.0 < extra_stat("voidEvasion_" + kind):
+	if kind in ["melee","ranged"] and world.job_class == "암흑기사" and world.rng.randf() * 100.0 < hit_stat("voidEvasion_" + kind):
 		last_evaded = true
 		return 0
 	var multiplier := 1.0
@@ -2527,10 +2574,7 @@ func incoming_damage(attacker: TwilightMonster, kind: String, amount: int) -> in
 	var from_player: bool = attacker != null and bool(attacker.get_meta("is_player_combatant", false))
 	multiplier *= 1.0 - received_reduction_percent(kind, from_player) / 100.0
 	var reduction := stat("damageReduction") + stat("receivedReduction")
-	if not from_player:
-		reduction += stat("pveDamageReduction")
-		var armor_step: float = extra_stat("pveReductionArmorStep") # 추정 (source_approx523.json)
-		if armor_step > 0.0: reduction += floor(maxf(0.0, -float(world._effective_ac())) / armor_step)
+	if not from_player: reduction += stat("pveDamageReduction")
 	# The relic / skill card PvP damage reduction increment (브레이브 아머,
 	# 썬더 프로텍션) is PvP-only (original meaning, 2026-12-10): world._pvp_stat
 	# reads it against AI users, never against monsters.
@@ -2629,7 +2673,8 @@ func import_state(data: Dictionary) -> void:
 		if skill.has("progression523") and str(skill.activation)=="passive":
 			world.active_skill_buffs.erase(name)
 			continue
-		if not bool(buff.get("transformed", false)): buff["skill_stats"] = skill.get("stats", {}).duplicate(true)
+		var second: bool = skill.has("source_self_buff523") and int(buff.get("source_buff_class_id", skill.source_self_buff523.buff_id)) != int(skill.source_self_buff523.buff_id)
+		if not second and not bool(buff.get("transformed", false)): buff["skill_stats"] = skill.get("stats", {}).duplicate(true)
 		if not buff.has("source_buff_class_id"): buff.merge(skill.get("buff_flags", {}).duplicate(true), true)
 		for key: String in ["stood_at", "still_stats"]: buff.erase(key)
 		if skill.has("reference_pulse"):
@@ -2642,6 +2687,7 @@ func import_state(data: Dictionary) -> void:
 			buff["reference_origin"] = world.player.global_position
 		vfx.maintain(str(skill.id), world.player, float(buff.get("remaining", 0)))
 	local_runtime.restore(data.get("local_design",{}))
+	hit_stats_dirty = true
 	stackable.import_state(data.get("stackable523",{}))
 
 func _source_only_skill_presentation() -> bool:

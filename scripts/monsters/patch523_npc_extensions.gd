@@ -143,7 +143,7 @@ func healing(amount: int, potion: bool) -> int:
 	var raw: float = 0
 	for buff: Dictionary in service.player_buffs.values(): raw = maxf(raw,float(buff.values.get("HPPotionDecreasePercent" if potion else "HPHealDecreasePercent",0)))
 	# HPPotionDecreaseResist (리커버리 아머): that many points of the decrease are undone.
-	if potion and raw > 0 and service.world.get("original_skills") != null: raw = maxf(0,raw-service.world.original_skills.extra_stat("potionDecreaseResistPct")*10000.0)
+	if potion and raw > 0 and service.world.get("original_skills") != null: raw = maxf(0,raw-service.world.original_skills.hit_stat("potionDecreaseResistPct")*10000.0)
 	var result: int = (maxi(0,amount)*(1000000-int(raw)))/1000000
 	return result if enabled and reverse_healing and not potion else maxi(0,result)
 

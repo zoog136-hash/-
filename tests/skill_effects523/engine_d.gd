@@ -33,8 +33,11 @@ func run(test) -> void:
 	var chosen: Dictionary = t.world.spell_group_conversion.state.duplicate(true)
 	passive_rows()
 	receivers()
+	stat_limit()
 	groups()
 	cast_buffs()
+	weapon_change()
+	pearls()
 	states()
 	t.catalog.schools = schools
 	t.world.spell_group_conversion.state = chosen
@@ -100,16 +103,6 @@ func receivers() -> void:
 	t.current_job = "기사"
 	t.arrange(["소드 마스터리"], "한손검")
 	t.check(world._current_attack_range_cells() == 1, "소드 마스터리 lengthens the two-handed sword only")
-	t.current_job = "광전사"
-	t.arrange(["오버 파워"], "도끼")
-	world.stat_points = 1
-	world.str_stat = world.BONUS_STAT_CAP.BASE_LIMIT + world.bonus_stat_cap_extension + int(value(61581, "AllowMaxStatAmount", 1)) - 1
-	var top: int = world.str_stat
-	world._on_stat_increase_requested("STR")
-	world.stat_points = 1
-	world._on_stat_increase_requested("STR")
-	t.check(world.str_stat == top + 1, "오버 파워 raises the STR limit by its row: %d" % world.str_stat)
-	world.str_stat = 18
 	# Damage that depends on the target.
 	t.current_job = "기사"
 	t.arrange(["마이티 어택"], "한손검")
@@ -118,16 +111,25 @@ func receivers() -> void:
 	foe.apply_stun(5.0)
 	var stunned: int = t.lost([foe], func() -> void: world._deal_successful_player_hit(foe, 100, false, "melee", true, false, {}, true))[0]
 	near(stunned - calm, value(68551, "MeleeDamageOnTargetStunned"), "melee damage on a stunned target")
+	# A melee skill's hit too, a magic one's not.
+	for kind: String in ["melee", "magic"]:
+		foe = t.spawn(Vector2(world.tile_size, 0))
+		var spell: Dictionary = {"id":"", "name":"", "attack_type":kind}
+		calm = t.lost([foe], func() -> void: t.skills.deal_damage(spell, foe, Vector2.INF, false, {"amount":100, "critical":false}))[0]
+		foe.apply_stun(5.0)
+		stunned = t.lost([foe], func() -> void: t.skills.deal_damage(spell, foe, Vector2.INF, false, {"amount":100, "critical":false}))[0]
+		t.check(stunned - calm == (int(value(68551, "MeleeDamageOnTargetStunned")) if kind == "melee" else 0), "%s skill on a stunned target: +%d" % [kind, stunned - calm])
 	t.current_job = "사신"
 	t.arrange(["사이드 마스터리"], "사이드")
 	for cells: int in [2, 3]:
 		foe = t.spawn(Vector2(world.tile_size * cells, 0))
-		if world._weapon_cell_distance(foe) == cells: near(t.skills.target_melee_damage(foe), value(65864, "ScytheDamageBonusByDistance", cells), "scythe damage at %d cells" % cells)
+		if world._weapon_cell_distance(foe) == cells: near(t.skills.target_melee_damage(foe, true), value(65864, "ScytheDamageBonusByDistance", cells), "scythe damage at %d cells" % cells)
+	t.check(t.skills.target_melee_damage(foe, false) == 0, "scythe distance counts for the ordinary attack only")
 	t.current_job = "신성검사"
 	t.arrange(["세인트 홀리"], "한손검")
 	foe = t.spawn(Vector2(world.tile_size, 0))
 	foe.set_meta("undead", true)
-	near(t.skills.extra_stat("undeadDamageMax"), value(58061, "UndeadAdditionalMaxDamage"), "undead damage")
+	near(t.skills.hit_stat("undeadDamageMax"), value(58061, "UndeadAdditionalMaxDamage"), "undead damage")
 	# Final blow, counters, recovery cycle, weaker potion debuff.
 	t.current_job = "마검사"
 	t.arrange(["플라잉 소드"], "마검")
@@ -146,11 +148,101 @@ func receivers() -> void:
 	near(world.hp - 100, value(67541, "AbsoluteRegenHP"), "HP of one recovery cycle")
 	t.current_job = "기사"
 	t.arrange(["리커버리 아머"], "한손검")
-	near(t.skills.extra_stat("potionDecreaseResistPct"), value(52981, "HPPotionDecreaseResist") / 10000.0, "potion decrease resist")
+	near(t.skills.hit_stat("potionDecreaseResistPct"), value(52981, "HPPotionDecreaseResist") / 10000.0, "potion decrease resist")
 	t.current_job = "암흑기사"
 	t.arrange(["보이드 필드", "보이드 필드(어벤져)"], "한손검")
 	foe = t.spawn(Vector2(world.tile_size, 0))
 	t.success_rate("void evasion", value(90914, "VoidFieldEvasion", 1) / 1000000.0, 2000, func() -> bool: return t.skills.incoming_damage(foe, "melee", 100) == 0)
+
+## The original stat page without its scene: values, buttons, stage, decide.
+class StatPage extends "res://scripts/ui/original_ui/source_main_stat_window.gd":
+	func _stage() -> Dictionary: return {"ok":true}
+	func _message(_text: String) -> void: pass
+
+func stat_limit() -> void:
+	var world: Node = t.world
+	t.current_job = "광전사"
+	t.arrange(["오버 파워"], "도끼")
+	var base: int = world.BONUS_STAT_CAP.BASE_LIMIT + world.bonus_stat_cap_extension
+	var more: int = int(value(61581, "AllowMaxStatAmount", 1))
+	near(world.base_stat_limit("STR") - base, more, "오버 파워 STR limit")
+	var before: Array = [world.str_stat, world.dex_stat, world.stat_points]
+	world.str_stat = base
+	world.dex_stat = base
+	world.stat_points = more + 5
+	world._update_hud()
+	var page := StatPage.new()
+	page._hud = weakref(world.hud)
+	t.check(page._row_spec("STR", page._values())["Panel_StatInfo/Btn_Up"].visible and not page._row_spec("DEX", page._values())["Panel_StatInfo/Btn_Up"].visible, "the stat page opens STR above %d, DEX not" % base)
+	t.check(page._step("DEX", 1).get("code") == "cap" and page._step("STR", 1).get("ok", false), "a STR point can be staged, a DEX point cannot")
+	page._decide()
+	t.check(world.str_stat == base + 1 and world.dex_stat == base, "스탯 결정 spends it: STR %d DEX %d" % [world.str_stat, world.dex_stat])
+	page._step("STR", 1, true)
+	page._decide()
+	t.check(world.str_stat == base + more and page._step("STR", 1).get("code") == "cap", "and stops at the row's limit: %d" % world.str_stat)
+	world._on_stat_increase_requested("DEX")
+	t.check(world.dex_stat == base and int(world._character_stats_snapshot().base_stat_allocation_caps.str) == base + more, "the other window reads the same limit")
+	t.arrange([], "도끼")
+	t.check(world.base_stat_limit("STR") == base, "no limit without the skill")
+	world.str_stat = before[0]
+	world.dex_stat = before[1]
+	world.stat_points = before[2]
+
+func hold(weapon: String) -> void:
+	t.held = weapon
+	t.world.equipped_items = {"weapon":t.weapon()}
+	t.world._invalidate_equipment_static()
+
+## 버서커스 (54513) is a staff buff: another weapon has none of it, the staff
+## in hand again has all of it.
+func weapon_change() -> void:
+	var world: Node = t.world
+	var read := func() -> Array: return [world._current_attack_range_cells(), world._melee_accuracy_stat(), world._melee_damage_stat()]
+	t.current_job = "마법사"
+	t.arrange(["버서커스"], "지팡이")
+	var plain: Dictionary = {}
+	for weapon: String in ["지팡이", "한손검", "활"]:
+		hold(weapon)
+		plain[weapon] = read.call()
+	hold("지팡이")
+	t.cast("버서커스")
+	var staff: Array = read.call()
+	var share: int = int(world._effective_attribute("INT") * 0.15)
+	t.check(staff[0] == int(value(54513, "AttackRange")) and staff[1] - plain["지팡이"][1] == int(value(54513, "MeleeHit")) and staff[2] - plain["지팡이"][2] == int(value(54513, "MeleeDamage")) + share, "버서커스 with a staff: %s from %s, INT share %d" % [staff, plain["지팡이"], share])
+	for weapon: String in ["한손검", "활"]:
+		hold(weapon)
+		t.check(read.call() == plain[weapon] and world.active_skill_buffs.has("버서커스"), "버서커스 gives %s nothing: %s, %s without it" % [weapon, read.call(), plain[weapon]])
+	hold("지팡이")
+	t.check(read.call() == staff, "and the staff its numbers again: %s, %s at the cast" % [read.call(), staff])
+
+## 스피드 마스터 (group 33, priority 2) with a pearl of priority 2 (165493,
+## accuracy) and 3 (165503, damage): one move speed, the rest of the pearl kept.
+func pearls() -> void:
+	var world: Node = t.world
+	var drops: GDScript = load("res://scripts/loot/patch523_monster_drops.gd")
+	var fields: GDScript = load("res://scripts/loot/current523_native_fields.gd")
+	var once: float = 1.0 + value(51994, "MoveSpeedBonus") / 1000000.0
+	for case: Array in [[165493, "melee_accuracy", "MeleeHit"], [165503, "melee_damage", "MeleeDamage"]]:
+		t.current_job = "총사"
+		t.arrange(["스피드 마스터"], "라이플")
+		world.active_item_buffs = {}
+		var spec: Dictionary = fields.full(drops.variant_item(drops.definition_id(str(case[0])).get("native_record", {}), 1)).get("source_use_spec", {})
+		if not t.check(not spec.get("typed_effects", {}).is_empty(), "pearl %d" % case[0]): continue
+		var source: Dictionary = spec.source_buff_class
+		var bare: float = world._effective_move_speed_multiplier()
+		var other: int = world._active_item_buff_total(case[1])
+		t.cast("스피드 마스터")
+		t.check(t.STACK.speed_buff_problem(world, spec).is_empty(), "pearl %d (priority %d) can be drunk under 스피드 마스터" % [case[0], int(source.BuffGroupPriority)])
+		world.active_item_buffs = {"진주":spec.typed_effects.merged({"remaining":300.0, "duration":300.0, "source_buff_class":source.duplicate(true)})}
+		world._refresh_speed_modifiers()
+		var total: float = world._effective_move_speed_multiplier() / bare * world.player.skill_speed_multiplier
+		near(total, once, "one move speed with pearl %d" % case[0])
+		t.check(is_equal_approx(world.player.skill_speed_multiplier, once if int(source.BuffGroupPriority) <= 2 else 1.0), "priority %d decides whose" % int(source.BuffGroupPriority))
+		near(world._active_item_buff_total(case[1]) - other, value(int(source.ID), case[2]), "pearl %d keeps its %s" % [case[0], case[1]])
+		near(world._active_item_buff_percent("attack_speed"), value(int(source.ID), "AttackSpeedBonus") / 10000.0, "and its attack speed")
+		world.active_item_buffs = {}
+		world._refresh_speed_modifiers()
+		near(world.player.skill_speed_multiplier, once, "스피드 마스터 after pearl %d" % case[0])
 
 func groups() -> void:
 	var titans: Array = ["타이탄 : 락", "타이탄 : 블릿", "타이탄 : 매직", "타이탄(라이징)"]
@@ -163,6 +255,10 @@ func groups() -> void:
 	t.check(t.skills.stat("mr") == 0.0 and t.catalog.relations.get(str(t.record("타이탄(라이징)").id), {}).get("requires_skill", []).is_empty(), "the other parts wait, the skill can be learned")
 	t.arrange(["기간틱", "기간틱(라이징)", "버닝 하트"], "도끼")
 	near(t.skills.stat("hpPct") * 100.0, value(89772, "HPPlusPercent"), "버닝 하트 replaces 기간틱(라이징)'s HP")
+	var hard: int = t.world._melee_damage_stat()
+	t.world.max_hp += 5000
+	t.check(t.world._melee_damage_stat() == hard, "MeleeDamageIncreaseByMaxHP has no formula in the tables: no damage made up")
+	t.world.max_hp -= 5000
 	t.current_job = "투사"
 	school("각성(안타라스)")
 	for tier: Array in [[[], 61821], [["드래곤 마스터리 (임팩트)"], 69071], [["드래곤 마스터리 (임팩트)", "아우라키아"], 67571]]:
@@ -231,7 +327,6 @@ func cast_buffs() -> void:
 	t.arrange(["스피드 마스터"], "라이플")
 	t.cast("스피드 마스터")
 	near(t.world.player.skill_speed_multiplier, 1.0 + value(51994, "MoveSpeedBonus") / 1000000.0, "스피드 마스터 moves the player at once")
-	t.check(t.world.speed_buff_outranked({"BuffGroupID":33, "BuffGroupPriority":2}), "and the dragon pearl of its group adds nothing")
 
 func states() -> void:
 	var world: Node = t.world
@@ -252,6 +347,20 @@ func states() -> void:
 	world.hp = 100
 	world._source_hp_potion_committed(10)
 	t.check(int(barrier.IsEraseOnItemUse) == 1 and world.active_skill_buffs.is_empty(), "a potion ends it")
+	# AUTO potions wait for the barrier too, and drink again after it.
+	t.cast("앱솔루트 배리어")
+	var slots: Array = world.quickslots.duplicate(true)
+	world.inventory["체력 회복제"] = 100
+	world.quickslots[0] = {"kind":"item", "id":"체력 회복제", "label":"체력 회복제", "auto":true}
+	for paused: bool in [true, false]:
+		if not paused: t.skills.dispel_active_buff("앱솔루트 배리어")
+		world.hp = 50
+		for i: int in 5:
+			world.item_use_cooldowns.clear()
+			world.auto_item_clock = 0.0
+			world._run_auto_item_quickslots(0.3)
+		t.check((world.hp == 50 and int(world.inventory["체력 회복제"]) == 100 and world.active_skill_buffs.has("앱솔루트 배리어")) if paused else world.hp > 50, "AUTO potion %s the barrier: HP %d" % ["under" if paused else "after", world.hp])
+	world.quickslots = slots
 	# 인비지블리티: MP each second, gone when hit.
 	var hidden: Dictionary = t.SOURCE.row("BuffClass", 252)
 	t.arrange(["인비지블리티"], "지팡이")

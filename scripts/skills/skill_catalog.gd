@@ -45,9 +45,6 @@ var superseded: Dictionary = {}
 ## The move speed that comes back this many seconds after a fight
 ## (NonCombatBuff, 어쏘리티 103841): [percent, seconds].
 var peace_speed: Array = []
-var _stat_revision: int = -1
-var _stat_learned: int = -1
-var _stat_weapon: Variant = null
 var stat_rebuild_count: int = 0
 const RELIC_LEVELS = preload("res://scripts/cards/relic_spell_levels.gd")
 const REFERENCE_PROFILES523 = preload("res://scripts/skills/reference_profiles523.gd")
@@ -706,9 +703,6 @@ func _ensure_stat_index() -> void:
 	_speed_priorities.clear()
 	superseded.clear()
 	peace_speed.clear()
-	_stat_revision=revision
-	_stat_learned=learned.size()
-	_stat_weapon=world.equipped_items.get("weapon",{})
 	stat_rebuild_count+=1
 	# TWILIGHT 근사 passives (data/skills/source_approx523.json): a non-overlap
 	# original BuffGroup keeps only its highest-priority learned passive.
@@ -822,11 +816,6 @@ func _group_parts(groups: Dictionary, id: String, spec: Dictionary, weapon: int,
 		var key: String = "%s#%d" % [id, index] if group.is_empty() or bool(group.get("overlap",true)) else "group:%d" % int(group.id)
 		var rank: Array = [int(group.get("priority",0)), int(group.get("buff_id",0))]
 		if not groups.has(key) or rank > groups[key].rank: groups[key] = {"rank":rank,"entry":{"id":id,"stats":stats,"invokes":invokes}}
-
-## Whether static_stat_totals still describe this character. Reads no hash:
-## the hit receivers ask it for keys most characters do not have.
-func stat_index_current(signature: String) -> bool:
-	return stat_signature == signature and _stat_revision == revision and _stat_learned == learned.size() and is_same(_stat_weapon, world.equipped_items.get("weapon",{}))
 
 ## BuffGroupPriority of the learned passive that gives speed now in this
 ## original BuffGroup, 0 when none does.

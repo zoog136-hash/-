@@ -112,7 +112,7 @@ func close() -> void:
 	staged.clear()
 	super.close()
 
-## {points, cap, base:{STR:..}, total:{STR:..}} from the world and the HUD
+## {points, cap, caps:{STR:..}, base:{STR:..}, total:{STR:..}} from the world and the HUD
 ## character state; empty when either is missing.
 func _values() -> Dictionary:
 	var owner: Object=world()
@@ -122,14 +122,18 @@ func _values() -> Dictionary:
 	if not state is Dictionary:return {}
 	var base: Dictionary={}
 	var total: Dictionary={}
+	var caps: Dictionary={}
+	var cap: int=CAP.BASE_LIMIT+int(owner.get("bonus_stat_cap_extension"))
 	for stat: String in LEFT+RIGHT:
 		var value: Variant=owner.get(stat.to_lower()+"_stat")
 		if typeof(value)!=TYPE_INT:return {}
 		base[stat]=value
+		# One stat's own limit (오버 파워: STR +10).
+		caps[stat]=int(owner.call("base_stat_limit",stat)) if owner.has_method("base_stat_limit") else cap
 		total[stat]=int(state.get(stat.to_lower(),value))
 	var points: Variant=owner.get("stat_points")
 	if typeof(points)!=TYPE_INT:return {}
-	return {"points":points,"cap":CAP.BASE_LIMIT+int(owner.get("bonus_stat_cap_extension")),"base":base,"total":total}
+	return {"points":points,"cap":cap,"caps":caps,"base":base,"total":total}
 
 func _staged_total() -> int:
 	var sum: int=0
@@ -220,7 +224,7 @@ func _row_spec(stat: String, values: Dictionary, has_max: bool=true) -> Dictiona
 	var added: int=int(staged.get(stat,0))
 	var base: int=int(values.base[stat])+added
 	var free: int=int(values.points)-_staged_total()
-	var can_up: bool=free>0 and base<int(values.cap)
+	var can_up: bool=free>0 and base<int(values.caps[stat])
 	var spec: Dictionary={"Panel_StatInfo/Text_Title":{"role":"source_text","text":stat},
 		"Panel_StatInfo/Text_Title_Value":{"role":"source_text","text":"%d (%d)" % [base,int(_projected.get(stat,int(values.total[stat])+added))]},
 		# Their disabledData is the Cocos Studio Default/Button_Disable.png
@@ -252,12 +256,12 @@ func _step(stat: String, delta: int, maximum: bool=false) -> Dictionary:
 	var next: int=added
 	if delta>0:
 		var free: int=int(values.points)-_staged_total()
-		var room: int=int(values.cap)-int(values.base[stat])-added
+		var room: int=int(values.caps[stat])-int(values.base[stat])-added
 		if free<=0:
 			_message("남은 스탯 포인트가 없습니다")
 			return {"ok":false,"code":"no_points"}
 		if room<=0:
-			_message("%s 기본 스탯 상한 %d에 도달했습니다" % [stat,int(values.cap)])
+			_message("%s 기본 스탯 상한 %d에 도달했습니다" % [stat,int(values.caps[stat])])
 			return {"ok":false,"code":"cap"}
 		next=added+(mini(free,room) if maximum else mini(delta,mini(free,room)))
 	else:

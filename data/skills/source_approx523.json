@@ -91,9 +91,6 @@
     "AttackRange": {"stat": "weaponRangeAll", "unit": "Value", "scale": 1, "note": "들고 있는 무기의 사거리가 이 칸 수가 된다."},
     "ScytheDamageBonusByDistance": {"stat": "scytheDistanceDamage", "unit": "Value", "scale": 1, "application_type": 4, "target_stat": true, "note": "대상까지 그 칸 수일 때 사이드 일반 공격 추가 대미지."},
     "MeleeDamageOnTargetStunned": {"stat": "meleeDamageVsStunned", "unit": "Value", "scale": 1},
-    "PVEDamageReductionByArmorClass": {"unit": "FormulaID", "scale": 1, "formula": {"num1": "pveReductionArmorStep"}, "note": "추정: 식 본체가 표에 없다. 인자가 하나(10)라 AC 10당 PVE 대미지 리덕션 1로 읽는다."},
-    "MeleeDamageIncreaseByInt": {"unit": "FormulaID", "scale": 1, "formula": {"num1": "intDamageStep"}, "note": "추정: 식 본체가 표에 없다. 인자가 하나(5)라 INT 5당 근거리 대미지 1로 읽는다."},
-    "MeleeDamageIncreaseByMaxHP": {"unit": "FormulaID", "scale": 1, "application_type": 8, "formula": {"num1": "maxHpDamageStep", "num2": "maxHpDamagePer", "num3": "maxHpDamageCap"}, "note": "추정: 식 본체가 표에 없다. MaxHP num1마다 근거리 대미지 +num2, 합계 num3까지(두 읽기 중 작은 쪽)."},
     "AbsoluteRegenHP": {"stat": "regenHpAbsolute", "unit": "Value", "scale": 1, "note": "원본 장비 회복과 같은 회복 주기(patch523_passive_items.tick)."},
     "RegenHP": {"stat": "regenHp", "unit": "Value", "scale": 1},
     "RegenMP": {"stat": "regenMp", "unit": "Value", "scale": 1},
@@ -118,8 +115,8 @@
   },
   "self_buffs": {
     "note": "시전하는 자기 버프의 능력치를 원본 BuffBonus 행으로 읽는다(player_skills523.self_buff). replaces_local: 자체 프로필을 쓰던 기록은 neutral 밖의 모르는 행이 하나도 없을 때만 원본으로 바꾼다.",
-    "neutral": ["StatusEffectID", "RunSpritePoint", "CannotUseAutoSystem", "StopActionByTargetting", "AmmoClassID", "RemoveBuffGroup", "LightRadius", "IgnoreEraseFalseBuffGroup", "PVPSpellByLevelAdditionLevel", "IgnoreMoveOccupy", "WeaponErodeProof", "IgnoreMaxAttackRange", "EquipSlotBonusGroupID", "ClassLevelDenominatorOverwrite"],
-    "neutral_note": "표시·자동 사냥 제한·다른 플레이어·충돌 무시처럼 능력치가 아니거나, 값의 표가 원본 자료에 없는 행(EquipSlotBonusGroupID).",
+    "neutral": ["StatusEffectID", "RunSpritePoint", "CannotUseAutoSystem", "StopActionByTargetting", "AmmoClassID", "RemoveBuffGroup", "LightRadius", "IgnoreEraseFalseBuffGroup", "PVPSpellByLevelAdditionLevel", "IgnoreMoveOccupy", "WeaponErodeProof", "IgnoreMaxAttackRange", "EquipSlotBonusGroupID", "ClassLevelDenominatorOverwrite", "MeleeDamageIncreaseByInt"],
+    "neutral_note": "표시·자동 사냥 제한·다른 플레이어·충돌 무시처럼 능력치가 아니거나, 값의 표나 식이 원본 자료에 없는 행(EquipSlotBonusGroupID, MeleeDamageIncreaseByInt: Formula 82는 인자 5만 있어 버서커스는 기존 추정 0.15를 유지).",
     "neutral_invokes": [18721],
     "neutral_invokes_note": "18721: 버서커스의 매너 모드 타격 권한(이 게임에 대상 없음)."
   },
