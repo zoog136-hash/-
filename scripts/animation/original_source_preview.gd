@@ -2399,7 +2399,7 @@ const PAGES_AHEAD: int = 2
 const LARGE_EFFECT_BYTES: int = 24 * 1024 * 1024
 var _page_plan: Dictionary = {} # COOKED_STORE.facing_plan
 var _ahead_shown: int = 0
-var _ahead_held: Array = [] # prepared textures, dropped once their pages were shown
+var _ahead_held: Dictionary = {} # page -> its texture until its step is over
 
 func _plan_pages_ahead() -> void:
 	_page_plan = COOKED_STORE.facing_plan(_cooked,_cooked_entry,_overlay_facing,PAGES_AHEAD)
@@ -2410,18 +2410,18 @@ func _planned_bytes() -> int:
 	return int(_page_plan.bytes if _page_plan.bytes <= LARGE_EFFECT_BYTES else _page_plan.held)
 
 func _read_pages_ahead(state: int) -> void:
-	var states: PackedInt32Array = _page_plan.states
-	var at: int = states.find(state,_ahead_shown)
+	var at: int = _page_plan.states.find(state,_ahead_shown)
 	if at > _ahead_shown:
-		for step: int in range(_ahead_shown+1,at+1):
-			_ahead_held.pop_front()
+		for step: int in range(_ahead_shown,at):
+			for page: int in _page_plan.opened[step]: _ahead_held.erase(page)
 			if _page_plan.bytes > LARGE_EFFECT_BYTES:
-				for page: int in _page_plan.passed[step]: COOKED_STORE.release_page(_cooked,page)
+				for page: int in _page_plan.passed[step+1]: COOKED_STORE.release_page(_cooked,page)
 		_ahead_shown = at
-	var next: int = _ahead_shown + _ahead_held.size() + 1
-	if _ahead_held.size() >= PAGES_AHEAD or next >= states.size(): return
-	var prepared: Dictionary = COOKED_STORE.prepare_state(_cooked,states[next])
-	if prepared.status != "pending": _ahead_held.append(prepared.get("textures",{}))
+	for step: int in range(_ahead_shown+1,mini(_ahead_shown+1+PAGES_AHEAD,_page_plan.states.size())):
+		for page: int in _page_plan.opened[step]:
+			if _ahead_held.has(page): continue
+			var texture: Texture2D = COOKED_STORE.effect_page_ahead(_cooked,page)
+			if texture != null: _ahead_held[page] = texture
 
 func _spawn_current523_source_effect(selected: Dictionary, world_point: Vector2, facing: int, fixed_world_point: bool = false, align_above: bool = false) -> bool:
 	var overlay: Variant = _make_selected_current_source_effect(selected,facing)

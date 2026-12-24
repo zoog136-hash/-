@@ -40,6 +40,7 @@ func _initialize() -> void:
 	check(Array(plan.states) == [15, 16, 17, 18, 19], "one facing's own steps")
 	check(plan.bytes == 20 * MB, "a 160 MB file holds 20 MB for its facing")
 	check(plan.held == 12 * MB, "at most one step shown and two read ahead")
+	check(plan.opened == [[15], [16], [17], [18], [19]], "each step names its new page")
 	check(plan.passed == [[], [15], [16], [17], [18]], "each page is let go once it was passed")
 	# A page used again later stays until its last use.
 	var again: Array = effect(5, 4 * MB)
