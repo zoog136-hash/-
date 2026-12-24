@@ -272,14 +272,15 @@ static func _return_scope(field: Object, catalog: RefCounted, seconds: float) ->
 		MAP_CONTEXT.OFFLINE_PROFILE.ServiceRegionCode,MAP_CONTEXT.OFFLINE_PROFILE.WorldNo]
 
 ## Gives `slots` actors of one relation to its pack's normal views. The tables
-## carry no weight per view, so every kind of a pack is worth the same: one the
-## Land does not have yet comes first (the one with the fewest places before
-## the others), then the one placed least so far in all
-## places with the same list of kinds, then the one placed least in the Land. (The start used to
-## be the relation ID, which steps by 10: lists of 4, 5, 6 ... kinds always
-## began on the same ones and the rest never appeared, e.g. 레비아탄 of 오만의 탑
-## 10층.) `placed` lives for one apply(); the result depends on the original
-## rows only, not on the save, the clock or the player.
+## have no weight or count column, but 1,613 packs name one kind in more rows
+## than another: every row is one share, so a kind in two rows gets two
+## (TWILIGHT approximation). A kind the Land does not have yet comes first (the
+## one with the fewest places before the others), then the row used least so far
+## in all places with the same list, then the kind placed least in the Land.
+## The start used to be the relation ID, which steps by 10: lists of 4, 5, 6 ...
+## kinds always began on the same ones and the rest never appeared, e.g. 18
+## kinds of 공허의 사원. `placed` lives for one apply(); the result depends on
+## the original rows only, not on the save, the clock or the player.
 static func share_out(normal: Array, slots: int, per_view: int, placed: Dictionary, counts: Dictionary) -> void:
 	if normal.is_empty(): return
 	normal.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return [int(a.NpcClassID), int(a.ID)] < [int(b.NpcClassID), int(b.ID)])

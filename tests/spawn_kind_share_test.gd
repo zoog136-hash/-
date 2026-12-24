@@ -50,6 +50,15 @@ func share() -> void:
 		check(counts.size() == 2 and counts.values() == [1, 1], "a place of two shows two kinds: %s" % [counts])
 		for view: Dictionary in normal: total[view.NpcClassID] = int(total.get(view.NpcClassID, 0)) + int(counts.get(int(view.ID), 0))
 	check(total == {1: 3, 2: 3, 3: 3, 4: 3}, "four kinds share twelve places evenly: %s" % [total])
+	# A kind the pack names in two rows gets two shares.
+	var twice: Dictionary = {}
+	var shares: Dictionary = {}
+	for relation: int in 6:
+		var counts: Dictionary = {}
+		var normal: Array = views([1, 2, 2], 5000 + relation * 100)
+		SPAWNS.share_out(normal, 2, 4, shares, counts)
+		for view: Dictionary in normal: twice[view.NpcClassID] = int(twice.get(view.NpcClassID, 0)) + int(counts.get(int(view.ID), 0))
+	check(twice == {1: 4, 2: 8}, "two rows are two shares: %s" % [twice])
 	# The cap per kind and place, and a boss already counted there.
 	var capped: Dictionary = {7: 1}
 	SPAWNS.share_out(views([1, 2], 10), 8, 4, {}, capped)
