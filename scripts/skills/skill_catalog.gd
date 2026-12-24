@@ -856,8 +856,15 @@ func _ensure_stat_index() -> void:
 
 ## An estimated number whose original row counts instead
 ## (basic_passives.beside, drop) leaves the record and its upgrade patch.
+## So does a made-up cast value of a stat that is always on (세인트 이뮨 홀드
+## 내성 93644, 헤라클레스 STR 89372).
 func drop_replaced_stats(record: Dictionary) -> void:
-	for stat_name: String in record.get("source_active_passive523",{}).get("drop",[]):
+	var spec: Dictionary = record.get("source_active_passive523",{})
+	var names: Array = spec.get("drop",[]).duplicate()
+	if str(record.get("activation","")) == "active" and not spec.is_empty() and spec.weapons.is_empty() and spec.requires.is_empty():
+		for entry: Dictionary in spec.rows:
+			if int(entry.level) == 0 and entry.weapons.is_empty() and not entry.has("requires"): names.append(str(entry.stat))
+	for stat_name: String in names:
 		record.get("stats",{}).erase(stat_name)
 		relations.get(str(record.id),{}).get("patch",{}).get("stats",{}).erase(stat_name)
 
@@ -932,7 +939,7 @@ func approx_transform_for(id: String) -> Dictionary:
 	var resolved: Dictionary = _resolved_reference(by_id[id])
 	var transform: Dictionary = resolved.get("approx_transform", {})
 	if transform.is_empty(): return {}
-	return transform.merged({"record":id, "child":source523.approx_child_spell(int(transform.to_spell), source523.ACTIVE_CHAIN_DEPTH, spell_swaps())})
+	return transform.merged({"record":id, "child":source523.follow_chain(int(transform.to_spell), source523.ACTIVE_CHAIN_DEPTH, spell_swaps())})
 
 ## Active TWILIGHT 근사 invoke options of learned passives at this level/weapon.
 func approx_invoke_list() -> Array:

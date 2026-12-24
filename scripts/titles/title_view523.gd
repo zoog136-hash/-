@@ -112,8 +112,8 @@ func build(message: String="") -> void:
 	if benefits.is_empty(): label("아직 달성한 작위가 없습니다.")
 	for kind: String in benefits:
 		var connected:=kind in ["ArmorClass","MagicResist","MeleeDamage","RangeDamage","MagicDamage","MeleeHit","RangeHit","MagicHit","SpecialResistance","HitSpecialResistance"]
-		label("%s: %s · %s"%[runtime.effect_label(kind),str(benefits[kind]),"실제 전투 반영" if connected else "자체 전투 정책으로 실행 · 원본 값 보존"])
-	button("규칙과 자체 정책 보기",func() -> void: details.visible=not details.visible,"TitleRules")
+		label("%s: %s · %s"%[runtime.effect_label(kind),str(benefits[kind]),"적용 중" if not preload("res://scripts/boot/build_flags.gd").developer_ui() else "실제 전투 반영" if connected else "자체 전투 정책으로 실행 · 원본 값 보존"])
+	if preload("res://scripts/boot/build_flags.gd").developer_ui(): button("규칙과 자체 정책 보기",func() -> void: details.visible=not details.visible,"TitleRules")
 	details=VBoxContainer.new(); column.add_child(details); details.hide()
 	var notes: Array[String]=[
 		"원본: 순차 승급 ·85레벨 ·선택 목표24시간 ·일반10회/일 ·기부 횟수 제한 없음. 가루의 창고 보관·거래 불가와 최대 스택을 유지합니다.",
@@ -141,7 +141,7 @@ func build_personal() -> void:
 		if personal_open: reveal_personal(),"OpenPersonalTitle")
 	personal_box=VBoxContainer.new(); personal_box.name="PersonalTitleEditor"; column.add_child(personal_box); personal_box.visible=personal_open
 	var note:=Label.new(); note.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
-	note.text="원본: 남작I부터 보관5개 ·색상8개는 각각 추가 작위 조건 ·표시 변경2초 대기. 영문·숫자2~16자, 한글·특수1~8자. 혼합은 자체 정책1~8 Unicode 문자입니다. 계정 공유는 없습니다."
+	note.text="남작 I부터 5개까지 보관할 수 있습니다. 색상은 작위에 따라 열립니다. 영문·숫자 2~16자, 한글·특수문자 1~8자."
 	personal_box.add_child(note)
 	if not runtime.personal.unlocked(runtime.state):
 		var locked:=Label.new(); locked.text="남작I를 달성하면 편집할 수 있습니다."; personal_box.add_child(locked); return

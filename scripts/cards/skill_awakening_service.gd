@@ -70,7 +70,7 @@ func profile(identity: String,level: int) -> Dictionary:
 
 func eligibility(identity: String) -> Dictionary:
 	var card: Dictionary=cards.get(identity,{})
-	if card.is_empty():return fail("identity","원본 카드 ID 연결 없음")
+	if card.is_empty():return fail("identity","각성할 카드를 찾을 수 없습니다")
 	if profile(identity,1).is_empty():return fail("profile","원본 스킬 각성 레벨 프로필 없음")
 	var raw: Dictionary=card.source_card
 	if int(raw.StartDateTimeID)!=0 or int(raw.EndDateTimeID)!=0:return fail("time_condition","원본 카드 기간 조건 확인 필요")
@@ -120,7 +120,7 @@ func candidates(identity: String) -> Array[Dictionary]:
 
 func view(state: Dictionary,owned: Dictionary,identity: String,preview_level: int=1) -> Dictionary:
 	var card: Dictionary=cards.get(identity,{})
-	if card.is_empty():return fail("identity","원본 카드 ID 연결 없음")
+	if card.is_empty():return fail("identity","각성할 카드를 찾을 수 없습니다")
 	var entry: Dictionary=state.cards.get(identity,{"spell_id":0,"level":0,"experience":"0"})
 	var available: Dictionary=eligibility(identity)
 	return {"ok":true,"card":card.duplicate(true),"target_id":identity,"owned":owned.get(card.category,{}).get(identity,false)==true,"entry":entry.duplicate(true),"saved_profile":profile(identity,int(entry.level)) if int(entry.spell_id)>0 else {},"preview_profile":profile(identity,preview_level),"eligibility":available,"candidates":candidates(identity),"book":book_for(identity).duplicate(true),"book_requirement":book_requirement(identity),"can_awaken":available.ok and owned.get(card.category,{}).get(identity,false)==true,"can_feed":false,"blocked_reason":"각성서 1장 + "+str(book_requirement(identity).get("fee",0))+" 아데나 · 재각성 시 Lv.1 · 경험치 0부터","unknown_rules":data.unknown_rules}

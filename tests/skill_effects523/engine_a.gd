@@ -15,6 +15,9 @@ func run(test) -> void:
 	holy_knight()
 	dark_knight()
 	others()
+	self_costs()
+	always_on()
+	kept_casts()
 	bosses()
 	debuffs_end()
 
@@ -348,6 +351,70 @@ func others() -> void:
 	t.check(int(final.mp) == int(row(62804).MPCost) and near(final.cooldown, 25.0) and near(final.reference_execute_below, 0.25), "파이널 데스 casts 62804: %s MP %s s %s" % [final.mp, final.cooldown, final.get("reference_execute_below")])
 	use("사신", ["사이드 그랩", "사이드 그랩(레퀴엠)"], "사이드")
 	t.check(near(replaced("사이드 그랩", 62694).status_chance, 0.7), "one 70 % hold")
+
+## 이뮨 투 함 and what stands in for it, on oneself: MP, HP and material of the
+## SpellCost row of TargetKind 1, and the same leaves the bag.
+func self_costs() -> void:
+	var seen: Array = []
+	for upgrades: Array in [[], ["이뮨 투 함(에이션트)"], ["매직 마스터", "매직 마스터(에이션트)"], ["매직 마스터", "매직 마스터(에이션트)", "이뮨 투 함(에이션트)"]]:
+		use("마법사", ["이뮨 투 함"] + upgrades, "지팡이")
+		var skill: Dictionary = t.resolved("이뮨 투 함")
+		var id: int = int(skill.get("approx_transform", {}).get("to_spell", 333))
+		seen.append(id)
+		var rows: Array = t.SOURCE.related("SpellCost", "SpellClassID", id).filter(func(cost: Dictionary) -> bool: return int(cost.TargetKindID) == 1)
+		t.check(rows.size() == 1, "%d has one row for oneself" % id)
+		var items: Dictionary = {}
+		for n: int in [1, 2, 3]:
+			if int(rows[0]["SpellMaterialItemAmount%d" % n]) > 0: items[str(t.catalog.source523.bindings.material_inventory_keys[str(int(rows[0]["SpellMaterialTypeID%d" % n]))].inventory_key)] = int(rows[0]["SpellMaterialItemAmount%d" % n])
+		t.check(int(skill.mp) == int(rows[0].MPCost) and int(skill.hp) == int(rows[0].HPCost) and skill.items == items, "%d costs MP %s, %s: %s MP, %s" % [id, rows[0].MPCost, items, skill.mp, skill.items])
+		t.world.inventory.erase("명예 코인")
+		t.world.inventory["마력의 돌"] = 50
+		var mp: int = t.world.mp
+		t.check(t.skills.cast(t.record("이뮨 투 함"), true) and int(t.world.inventory["마력의 돌"]) == 50 - int(items.get("마력의 돌", 0)) and mp - t.world.mp == int(rows[0].MPCost), "%d is cast without coins: %s left" % [id, t.world.inventory["마력의 돌"]])
+	t.check(seen == [333, 77541, 101591, 77551], "every form of the skill: %s" % [seen])
+
+## A stat that is on while learned (ActiveSpellPassiveSpellClassID) counts
+## once: the cast adds nothing to it.
+func always_on() -> void:
+	for entry: Array in [["신성검사", "세인트 이뮨", "한손검", "holdResistance", link(93644, "SpecialResistance"), 0.0001], ["광전사", "헤라클레스", "도끼", "str", link(89372, "Strength"), 1.0]]:
+		use(entry[0], [], entry[2])
+		var before: float = t.skills.stat(entry[3])
+		var value: float = t.original("BuffBonus", entry[4]) * float(entry[5])
+		use(entry[0], [entry[1]], entry[2])
+		t.check(value > 0.0 and near(t.skills.stat(entry[3]) - before, value), "%s while learned: %s of %s" % [entry[1], t.skills.stat(entry[3]) - before, value])
+		t.check(t.cast(entry[1]) and t.world.active_skill_buffs.has(entry[1]) and near(t.skills.stat(entry[3]) - before, value), "and the same during its buff: %s" % [t.skills.stat(entry[3]) - before])
+	# No cast of any class repeats a stat of its always-on part.
+	for item: Dictionary in t.catalog.records:
+		for part: Dictionary in (item.get("source_active_passive523", {}) if str(item.get("activation", "")) == "active" else {}).get("rows", []):
+			if int(part.level) == 0 and part.weapons.is_empty() and not part.has("requires"): t.check(not item.get("stats", {}).has(part.stat), "%s keeps %s in its passive part only" % [item.name, part.stat])
+
+## A level or a weapon change resolves the skills again without reading their
+## original chains again, and what was kept is what the rows give.
+func kept_casts() -> void:
+	var source = t.catalog.source523
+	for entry: Array in [["기사", "양손검"], ["신성검사", "한손검"], ["뇌신", "창"], ["마법사", "지팡이"]]:
+		use(entry[0], [], entry[1])
+		for item: Dictionary in t.catalog.records:
+			if str(item.get("class", "")) == entry[0]: t.catalog.learned[str(item.id)] = 1
+		t.catalog.revision += 1
+		var ids: Array = t.catalog.learned.keys()
+		var first: Array = ids.map(func(id: String) -> Dictionary: return t.catalog.resolve(t.catalog.by_id[id]))
+		var kept: Dictionary = source._cast_memo.duplicate()
+		t.world.level = 85
+		for id: String in ids: t.catalog.resolve(t.catalog.by_id[id])
+		t.world.level = 90
+		var again: Array = ids.map(func(id: String) -> Dictionary: return t.catalog.resolve(t.catalog.by_id[id]))
+		t.check(not kept.is_empty() and source._cast_memo.size() == kept.size() and kept.keys().all(func(key: String) -> bool: return is_same(kept[key], source._cast_memo[key])), "%s: %d kept casts serve a new level" % [entry[0], kept.size()])
+		t.check(first == again, "%s: and give the same skills" % entry[0])
+		source._cast_memo.clear()
+		t.catalog.revision += 1
+		t.check(first == ids.map(func(id: String) -> Dictionary: return t.catalog.resolve(t.catalog.by_id[id])), "%s: as the rows do when read again" % entry[0])
+		var swap: Dictionary = t.catalog.spell_swaps()
+		for from: int in swap:
+			var chain: Dictionary = source.follow_chain(from, source.ACTIVE_CHAIN_DEPTH, swap)
+			chain["spoiled"] = true
+			if chain.has("next"): chain.next["spoiled"] = true
+			t.check(source.follow_chain(from, source.ACTIVE_CHAIN_DEPTH, swap) == source.approx_child_spell(from, source.ACTIVE_CHAIN_DEPTH, swap) and source.follow_chain(from, source.ACTIVE_CHAIN_DEPTH, {}) == source.approx_child_spell(from, source.ACTIVE_CHAIN_DEPTH), "%d is kept apart with and without its replacements" % from)
 
 ## Time for skills and for the target's own timers.
 func elapse(target, seconds: float) -> void:
