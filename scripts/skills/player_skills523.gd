@@ -18,6 +18,7 @@ const RELIC_SOURCE_INPUT = preload("res://scripts/resources/current523_relic_spe
 const SPELL_MOVE = preload("res://scripts/skills/spell_move523.gd")
 const ELVEN_GRAVITY = preload("res://scripts/skills/elven_gravity523.gd")
 const CLAN_BOOK = preload("res://scripts/skills/clan_book_spells523.gd")
+const CLASS_EXTRAS = preload("res://scripts/skills/class_extras523.gd")
 # Exact ordered node lists from build_player_skills523.py. No composition-node
 # traversal or unreviewed recursive expansion is performed by the reader.
 const REVIEWED_EXECUTION_GRAPHS := {
@@ -872,6 +873,7 @@ func source_approx_active(id: String, job: String) -> Dictionary:
 	var radius := float(row.TargetAreaRadius)
 	var child := approx_child_spell(int(row.ID), 2)
 	if child.has("reason"): return {"reason":str(child.reason)}
+	child = CLASS_EXTRAS.with_weapon_hit(id, child)
 	var effect := str(child.get("effect",""))
 	# TWILIGHT 근사 (4): self heal / cleanse on oneself; an ally-targeted buff
 	# (TargettingType 2) has no party here, so it is cast on oneself (근거 약함).
@@ -971,6 +973,7 @@ func _open_approx_active(record: Dictionary, spec: Dictionary) -> void:
 			"dash": parts.append("대상에게 이동")
 		cursor = cursor.get("next",{})
 	var summary := "액티브 · 원본 523 수치 + TWILIGHT 근사 · " + " → ".join(parts)
+	summary = CLASS_EXTRAS.described(str(record.get("id","")), summary)
 	if bool(spec.pvp_only_to_npc): summary += " · 원본 PC 전용 대상 → 몬스터에 적용(사용자 결정 2026-11-16)"
 	var runtime: Dictionary = {"runtime_blocked":false,"activation":"active","mp":int(spec.mp),"hp":int(spec.hp),"items":spec.get("items",{}).duplicate(),"cooldown":float(spec.cooldown),
 		"minimum_level":int(spec.minimum_level),"local_kind":"source_approx523_active","desc":summary,"range":float(spec.range)}
@@ -997,7 +1000,7 @@ func _open_approx_active(record: Dictionary, spec: Dictionary) -> void:
 		var shape := "single"
 		if float(spec.get("radius",0.0)) > 0.0: shape = "self_circle" if int(SOURCE_ROWS.row("SpellClass", int(spec.spell_id)).get("TargettingTypeID",2)) == 1 else "target_circle"
 		runtime.merge({"mode":"attack","shape":shape,"targets":1 if shape == "single" else int(spec.get("targets",8)),"radius":float(spec.get("radius",0.0)),
-			"attack_type":str(child.get("attack_type","magic")),"power":int(child.get("base",0)),"approx_child":child.duplicate(true)})
+			"attack_type":str(child.get("cast_type",child.get("attack_type","magic"))),"power":int(child.get("base",0)),"approx_child":child.duplicate(true)})
 	if not spec.weapons.is_empty():
 		var names: Array = []
 		for weapon: int in spec.weapons:

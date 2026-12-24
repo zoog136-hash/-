@@ -60,6 +60,7 @@ var equipment_links: Dictionary = {}
 var equipment_balance: Dictionary = {}
 var runtime_defaults: Dictionary = {}
 var summons: TwilightOriginalSummonService = Summons.new()
+var class_extras := preload("res://scripts/skills/class_extras523.gd").new()
 
 func configure(owner: Node) -> void:
 	world = owner
@@ -78,6 +79,7 @@ func configure(owner: Node) -> void:
 	summons.configure(self)
 	local_runtime.configure(self)
 	estimated_nodes.configure(self)
+	class_extras.configure(self)
 	spell_move.configure(owner)
 	progression.configure(self)
 	stackable.configure(self)
@@ -522,6 +524,7 @@ func _cast_impl(record: Dictionary, manual: bool, loading: bool, area_only: bool
 		skill["approx_transform"] = {"from_spell":int(transform.from_spell),"to_spell":int(transform.to_spell)}
 	# 보고서2 R1: original stackable (충전형) spells cast from their own charge store.
 	if stackable.handles(skill): return stackable.cast(record)
+	if manual: class_extras.charge(skill)
 	if progression.is_toggle(skill):return progression.toggle(skill)
 	if _has_custom_cast_owner(skill): return local_runtime.cast(skill, manual)
 	if skill.has("gunner523"):
@@ -783,6 +786,7 @@ func _commit_held_cast(skill: Dictionary, mode: String, target: TwilightMonster,
 		follow = follow.get("next", {})
 	_flush_approx_target_effects()
 	if mode not in ["attack","status","turn_undead"]: pose_cast(skill)
+	else: class_extras.on_cast(skill)
 	var native_material_only: bool = area_has_materials and spending.get("native_material_only", false)
 	var light_area_hud: bool = area and kept_buffs.is_empty() and not concealed_before \
 		and (not area_has_materials or native_material_only)
@@ -2301,6 +2305,10 @@ func approx_cast_child(owner: String, child: Dictionary, target: TwilightMonster
 			# hit rolls its own dice and runs the whole deal_damage stage (hit
 			# check is the caller's, critical/element/reduction per hit, one
 			# number each). A target that dies mid-sequence takes no more hits.
+			if bool(child.get("hit_roll", false)) and is_instance_valid(target) and world.rng.randf() >= hit_chance(child, target):
+				target.show_miss()
+				log_multi_hit({"name":name}, target, 0, false, true)
+				return
 			var hits: int = clampi(int(child.get("hits",1)), 1, Catalog.SOURCE523.MAX_SOURCE_HITS)
 			for hit: int in hits:
 				if not is_instance_valid(target) or target.dead: return
@@ -2330,6 +2338,7 @@ func approx_cast_child(owner: String, child: Dictionary, target: TwilightMonster
 					# (쉐도우 블라인드, 임페리얼 오더 ... showed nothing: user
 					# report 2026-12-07). Without either nothing is drawn.
 					_approx_target_effect(record, "success", target)
+					class_extras.on_debuff(child, target)
 				return
 			if not is_instance_valid(target) or world.rng.randf() >= clampf(float(child.get("hit_chance",1)), 0, 1): return
 			status.set_modifiers(target, "approx523:" + owner, world.rng.randf_range(float(span[0]), float(span[1])), child.get("modifiers",{}))
