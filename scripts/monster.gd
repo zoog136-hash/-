@@ -31,6 +31,8 @@ const SOURCE_VIEW_RETRY_SECONDS: Array[float] = [1.0, 2.0, 4.0, 8.0, 16.0, 30.0]
 var _source_view_inputs: Array = []
 var _source_view_retry_clock: float = 0.0
 var _source_view_retry_attempts: int = 0
+## -1 until asked in this life, then whether an original pack is installed.
+var _source_view_expected: int = -1
 var mp: int = 0
 var max_mp: int = 0
 const MOTION = preload("res://scripts/animation/actor_motion.gd")
@@ -376,6 +378,7 @@ func _setup_traced(record: Dictionary, player_ref: TwilightPlayer, world_ref: No
 	_source_view_inputs = []
 	_source_view_retry_clock = 0.0
 	_source_view_retry_attempts = 0
+	_source_view_expected = -1
 	if has_meta("current523_source_view_recovery"): remove_meta("current523_source_view_recovery")
 	if _source_only_native_visuals: _source_view_inputs = [source_record, admission]
 	if not is_instance_valid(source_m_view) and (admission.applied or _source_only_native_visuals):
@@ -643,6 +646,7 @@ func _clear_source_m_view() -> void:
 	source_m_view = null
 
 func permits_auto_selection() -> bool:
+	if source_view_withheld(): return false
 	return source_targeting.is_empty() or (source_targeting.get("IsAutoSelectable") is bool and source_targeting.IsAutoSelectable)
 
 var _source_view_frame: int = -1
@@ -662,8 +666,24 @@ func source_view_missing() -> bool:
 	if not is_instance_valid(source_m_view): return true
 	return source_m_view is CURRENT523_SOURCE_M_VIEW and not source_m_view.visible
 
+## Its body cannot be drawn although an original pack is installed (a damaged
+## file, or a cooked file without the asked action): the player cannot see it,
+## so it neither strikes nor is picked by auto hunt until the body is back.
+## Without a pack no body is expected and every monster acts as before.
+func source_view_withheld() -> bool:
+	if not source_view_missing(): return false
+	if _source_view_expected < 0:
+		var record: Variant = _source_view_inputs[0]
+		_source_view_expected = 1 if record is Dictionary and CURRENT523_SOURCE_M_VIEW.SELECTION.SOURCE.options(record).get("ok", false) else 0
+	return _source_view_expected == 1
+
 func _tick_source_view_recovery(delta: float) -> void:
-	if _source_view_retry_attempts >= SOURCE_VIEW_RETRY_SECONDS.size(): return
+	if _source_view_retry_attempts >= SOURCE_VIEW_RETRY_SECONDS.size():
+		# Every attempt failed: the field takes it away and tries a new one later.
+		if source_view_withheld() and is_instance_valid(world_controller):
+			var population: Variant = world_controller.get("field_population")
+			if population is FieldPopulation: population.put_away(self)
+		return
 	_source_view_retry_clock += maxf(delta, 0.0)
 	if _source_view_retry_clock < SOURCE_VIEW_RETRY_SECONDS[_source_view_retry_attempts]: return
 	_source_view_retry_clock = 0.0
@@ -848,6 +868,12 @@ func _tick_ai(delta: float) -> void:
 	sight_clock = maxf(0.,sight_clock-delta)
 	home_blocked_remaining = maxf(0.,home_blocked_remaining-delta)
 	foe_blocked_remaining = maxf(0.,foe_blocked_remaining-delta)
+	if source_view_withheld():
+		# Clocks above keep running: it strikes at once when its body is back.
+		motion.cancel_attack()
+		if is_instance_valid(species_visual): species_visual.warning_active = false
+		velocity = Vector2.ZERO
+		return
 	if ai_user_foe != null and _tick_ai_user_foe(delta): return
 	var distance: float = global_position.distance_to(target_player.global_position)
 	var enrage_value: Variant = ai.get("enrage", {})

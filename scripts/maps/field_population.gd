@@ -1241,6 +1241,29 @@ func release(monster: TwilightMonster) -> void:
 		_hunt_due[_hunt_tail] = {"at":_hunt_clock + HUNT_RESPAWN_SECONDS,"slot":slot}
 		_hunt_tail += 1
 
+## Takes away a live monster whose original body cannot be drawn and lets its
+## slot place it again later. This is no death: no reward, no kill count and no
+## boss timer; a boss keeps its saved life (HP, form) and a later form its form.
+const PUT_AWAY_SECONDS: float = 60.0
+func put_away(monster: TwilightMonster) -> bool:
+	var id: int = int(monster.get_meta("field_slot",-1))
+	if field == null or monster.dead or int(monster.get_meta("population_generation",-1)) != generation: return false
+	if id < 0 or id >= slots.size() or not is_same(slots[id].monster, monster): return false
+	var slot: Dictionary = slots[id]
+	if str(slot.region.get("mode","normal")) == "boss":
+		boss_director.capture(str(field.data.map_id), slot.region, monster)
+		_clear_summons(monster.get_instance_id())
+	slot.monster = null
+	slot.remaining = PUT_AWAY_SECONDS
+	if world.selected_monster == monster: world.selected_monster = null
+	if world.auto_target == monster: world.auto_target = null
+	monster.set_physics_process(false)
+	monster.hide()
+	# Freed, not pooled: whoever still holds it (an AI user) sees it is gone.
+	monster.queue_free()
+	FRAME_HITCH.count("population.put_away")
+	return true
+
 ## A beaten first form stands up again as the class the original names for it
 ## (npc_second_form523), where it fell and in the same slot: its own rewards
 ## were paid, and the slot's respawn or the boss timer starts when the last form
