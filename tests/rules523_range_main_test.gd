@@ -174,7 +174,7 @@ func passives() -> void:
 	for row: Array in [["마검사", RUNE_SWORD, ["룬 마스터리"], 102, true], ["마검사", SPEAR, ["룬 마스터리"], 4, false], # its buff names the rune sword
 		["투사", CHAIN_SWORD, ["체인소드 마스터리"], 11, false], ["투사", CHAIN_SWORD, ["체인소드 마스터리", "체인소드 마스터리 (임팩트)"], 11, true],
 		["기사", SPEAR, ["소드 마스터리"], 4, false], ["기사", GREAT_SWORD, ["소드 마스터리"], 7, true], ["다크엘프", SCYTHE, ["어쌔신"], 84, true], ["신성검사", GREAT_SWORD, ["인카네이션"], 7, true],
-		["요정", SPEAR, ["소울 오브 프레임"], 4, true]]: # its WeaponGroup 81 holds every weapon type
+		["요정", SPEAR, ["소울 오브 프레임"], 4, false]]: # only its 지구라트 spell 80148 has the row, not the learned 339
 		transform(0)
 		be(row[0], row[1], row[2])
 		var before: int = reach()
