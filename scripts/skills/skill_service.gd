@@ -626,6 +626,15 @@ func _commit_cast(skill: Dictionary, mode: String, target: TwilightMonster, dash
 	if hold: world._worn_hold_end()
 	return cast
 
+## The body's movement of a cast that strikes nothing by itself: the original
+## SpellClass.CastingMotionType. Attack swings the weapon; None (shields, heals,
+## haste, teleport ...) moves nothing. SpellDir/SpellNoDir (actions 18/19) are
+## not in the cooked bodies, so those casts show their effect only.
+const CASTING_MOTION_ATTACK: int = 2
+func pose_cast(skill: Dictionary) -> void:
+	var row: Dictionary = catalog.source523.profiles.get(str(skill.get("id", "")), {}).get("row", {})
+	if int(row.get("CastingMotionType", 0)) == CASTING_MOTION_ATTACK: world.player.pulse_attack()
+
 func _commit_held_cast(skill: Dictionary, mode: String, target: TwilightMonster, dash_only: bool, dash_end: Vector2, teleport_landing: Vector2, area_quote: Dictionary = {}) -> bool:
 	# Validation ends here. Order: register the attack motion (cancellable)
 	# -> pay the cost (MP/HP/materials/ammo; atomic and saved by its owner)
@@ -772,7 +781,7 @@ func _commit_held_cast(skill: Dictionary, mode: String, target: TwilightMonster,
 		approx_cast_child(id, follow, target if is_instance_valid(target) else null)
 		follow = follow.get("next", {})
 	_flush_approx_target_effects()
-	if mode not in ["attack","status","turn_undead"]: world.player.pulse_attack()
+	if mode not in ["attack","status","turn_undead"]: pose_cast(skill)
 	var native_material_only: bool = area_has_materials and spending.get("native_material_only", false)
 	var light_area_hud: bool = area and kept_buffs.is_empty() and not concealed_before \
 		and (not area_has_materials or native_material_only)
