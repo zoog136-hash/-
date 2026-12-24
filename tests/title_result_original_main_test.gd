@@ -6,6 +6,8 @@ extends SceneTree
 const QA=preload("res://tests/qa_class_selection.gd")
 const PRESENCE=preload("res://tests/pack_presence.gd")
 const RESULT=preload("res://scripts/ui/original_ui/source_main_title_result.gd")
+const WINDOW=preload("res://scripts/ui/original_ui/source_main_title_window.gd")
+const SOURCE=preload("res://scripts/resources/current523_definition_rows.gd")
 const MARKER="TITLE_RESULT_ORIGINAL_RESULT"
 var checks: int=0
 var failures: Array[String]=[]
@@ -63,6 +65,72 @@ func _run() -> void:
 	await process_frame
 	quit(0 if failures.is_empty() else 1)
 
+static func picture(scene: Node2D, out: Dictionary, suffix: String) -> String:
+	var at: Dictionary=WINDOW._locate(scene,out,suffix)
+	var node: Variant=at.player.source_nodes.get(at.offset) if at.get("ok",false) else null
+	return str(node.get_meta("source523_original_asset").provenance.member.path).get_file() if node is Node2D and node.visible and node.has_meta("source523_original_asset") else ""
+
+func button_at(scene: Node2D, out: Dictionary, suffix: String) -> Vector2:
+	var at: Dictionary=WINDOW._locate(scene,out,suffix)
+	if not check(at.get("ok",false),"button "+suffix):return Vector2.ZERO
+	var area: Control=at.player.source_nodes[at.offset].get_meta("source_button")._input_area
+	return area.get_global_transform_with_canvas()*(area.size*0.5)
+
+## The window's own pictures per stage and the upgrade popup, by touches.
+func window_pictures(titles: RefCounted) -> void:
+	for entry: Array in [WINDOW.LOCKED_TEXT,WINDOW.CHALLENGE_TEXT,WINDOW.ASK_TEXT]:
+		check(str(SOURCE.row(entry[0],entry[1]).get("Description","")).strip_edges()==entry[2],"original sentence %d" % entry[1])
+	var held: Array=titles.state.achieved.duplicate()
+	var seen_grades: Dictionary={}
+	for count: int in [0,1,4,9,13,18,25]:
+		titles.state.achieved.clear()
+		for stage: Dictionary in titles.source.stages.slice(0,count):titles.state.achieved.append(int(stage.id))
+		window.refresh()
+		var current: Dictionary=titles.source.stages[maxi(0,count-1)]
+		var main: Dictionary=SOURCE.row("MainTitle",int(current.main))
+		var file: Callable=func(asset: int) -> String:return str(SOURCE.related("AssetView","AssetId",asset)[0].FilePath).get_file()
+		check(WINDOW.ICON_ASSETS.get(int(main.IconID))==int(SOURCE.row("Icon",int(main.IconID)).AssetID),"icon asset of MainTitle %d" % int(current.main))
+		check(picture(window._scene,window._out,"Title_List_Symbol/Nd_Symbol/Sp_Symbol_01")==file.call(int(main.SymbolID)),"%d titles: the current title's flag stands in front" % count)
+		var icon: Dictionary=WINDOW._locate(window._scene,window._out,"Nd_Symbol/Nd_Icon/Icon")
+		check(str(icon.player._resolved_assets.get(icon.offset,{}).get("provenance",{}).get("member",{}).get("path","")).get_file()==file.call(int(WINDOW.ICON_ASSETS[int(main.IconID)])),"%d titles: its own icon" % count)
+		check(int(window.last_result.filled.flags)==mini(3,6-[8,18,28,38,48,62].find(int(current.main))),"%d titles: the next titles' flags behind it: %d" % [count,int(window.last_result.filled.flags)])
+		var built: Dictionary=window._badge_row(maxi(0,count-1),"",Vector2.ZERO)
+		check(int(built.get("pictures",0))==1,"%d titles: the stage's own numeral" % count)
+		seen_grades[int(main.GradeID)]=built.scene.find_children("*","Node2D",true,false).filter(func(n: Node) -> bool:return n.has_meta("original_ui_source") and int(n.get_meta("original_ui_source").node_offset) in [8760,8320,7924,7528,7136,6744]).map(func(n: Node) -> int:return int(n.get_meta("original_ui_source").node_offset))
+		built.scene.free()
+	check(seen_grades=={1:[8760],2:[8320],3:[7924],4:[7528],5:[7136]},"each grade has its own row background: "+str(seen_grades))
+	titles.state.achieved.assign(held)
+	window.refresh()
+	await frames(3)
+	var scene: Node2D=window._scene
+	var rows: Dictionary=window._scrolls["/Nd_Badge/ListView"].mounted
+	check(rows.size()<=8 and int(window.last_result.filled.stages)==25,"only the stages in view are mounted: %d" % rows.size())
+	await touch(rows[held.size()].get_global_transform_with_canvas().origin)
+	if not check(window._popup and is_instance_valid(window._popup_scene) and window._scene==scene,"the next stage opens the popup over the same window"):return
+	check(window._quest_rows.size()==titles.next_stage().quests.size(),"every quest of the stage")
+	for row: Dictionary in window._quest_rows:
+		check(row.spec["Nd_Probability/Label_20%"].text=="10%" and row.spec["Nd_Probability/Label_100%"].has("exclude") and float(titles.policy.quest_success_percent)==10.0,"the odds are the game's own")
+	var other: Dictionary=window._quest_rows[1]
+	await touch(button_at(other.scene,other.out,"Nd_CheckBox/Btn_Normal"))
+	check(window._popup and window._quest==int(titles.next_stage().quests[1]) and other==window._quest_rows[1] and other.spec["Nd_CheckBox/Btn_Pressed"].visible,"a checkbox chooses its quest in place")
+	var labels: Array=window._popup_scene.find_children("*","Node2D",true,false).filter(func(n: Node) -> bool:return n.has_meta("source_text") and n.is_visible_in_tree()).map(func(n: Node) -> String:return str(n.get_meta("source_text").original_options.text))
+	check("상급 축복의 가루" in labels and not labels.any(func(t: String) -> bool:return "#" in t or "원본" in t),"the donated item by its original name")
+	# ? and X lie under the popup: a touch there closes only the popup.
+	for suffix: String in ["Btn_Help","Nd_TopMenu/Btn_Close"]:
+		var place: Vector2=button_at(window._scene,window._out,suffix)
+		await touch(place)
+		check(not window._popup and window.is_open() and (window._help_box==null or not window._help_box.is_open()),suffix+" under the popup opens nothing")
+		window._stage_pressed(held.size())
+		await frames(3)
+	window._close_popup()
+	world.hud.message_label.text=""
+	await frames(3)
+	await touch(button_at(window._scene,window._out,"Btn_Help"))
+	check(window._help_box.is_open() and str(world.hud.message_label.text).is_empty(),"the help opens without a message over it: "+str(world.hud.message_label.text))
+	window._help_box.close()
+	await touch(rows[held.size()+1].get_global_transform_with_canvas().origin)
+	check(not window._popup and str(world.hud.message_label.text)==WINDOW.LOCKED_TEXT[2],"a later stage says why it is closed")
+
 func exercise() -> void:
 	var titles: RefCounted=world.titles
 	if not check(titles.source.problem.is_empty(),"title definitions"):return
@@ -73,6 +141,7 @@ func exercise() -> void:
 	window=hud.original_main_ui_controller.feature_window("titles")
 	if not check(window!=null and window.is_open(),"작위 window: "+str(opened)):return
 	await frames(5)
+	await window_pictures(titles)
 	# Real donation reviews, one with each result (the fixture sets only the odds).
 	for success: bool in [false,true]:
 		var stage: Dictionary=titles.next_stage()
@@ -82,6 +151,9 @@ func exercise() -> void:
 		await frames(3)
 		var dialog: Node=hud.find_child("TwilightConfirmation",true,false)
 		if not check(dialog!=null,"review dialog"):return
+		var asked: String=dialog._pages[0]
+		check(asked.begins_with(WINDOW.ASK_TEXT[2]) and asked.contains("%s개" % WINDOW._number(int(stage.cost))) and asked.contains("성공 확률 %s" % ("100%" if success else "0%")) and asked.contains("사라집니다"),
+			"the review names the price, the real odds and the loss: "+asked)
 		dialog._accept()
 		await frames(2)
 		var screen: RefCounted=window._result_screen
