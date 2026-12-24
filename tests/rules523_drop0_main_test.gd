@@ -100,6 +100,14 @@ func every_drop_item(before: Dictionary) -> void:
 	evidence["starts"] = starts.map(item_name)
 	check(level.size() == 2379 and not level.values().has(-1), "2,379 original drop items (%d)" % level.size())
 	check(wrong.is_empty(), "every drop item follows its EinasadLevel or the quest table: %s" % str(wrong.slice(0, 20)))
+	# An entry without an original ID has no column: equipment stops, the rest
+	# drops, as before.
+	var gear: String = ""
+	for item: Variant in (world.loot_catalog.get("patch523_by_name", {}) as Dictionary).values():
+		if item is Dictionary and world._equipment_slot_base(world._find_catalog_item_record(str(item.get("name", "")))) != "":
+			gear = str(item.name)
+			break
+	check(gear != "" and not world._drops_without_blessing({"item_name":gear}) and world._drops_without_blessing({"item_name":""}), "without an original ID equipment stops and the rest drops (%s)" % gear)
 	# 고급 가죽 is a quest item; 기술서 (쇼크 스턴) 1, 무기 마법 주문서 0.
 	check(not drops_now(244) and drops_now(137) and drops_now(3642), "기술서 stops, 무기 마법 주문서 and the quest's 고급 가죽 drop")
 

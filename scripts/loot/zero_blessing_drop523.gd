@@ -61,10 +61,12 @@ const QUEST_ITEMS: Dictionary = {
 static var _known: Dictionary = {}
 static var _generation: int = -1
 
-## Whether a rolled `item_class_id` drops at benefit stage 0. An entry without
-## an original row has no level to stop it and drops.
+## Whether the original column can be read for this item at all.
+static func readable(item_class_id: int) -> bool:
+	return item_class_id > 0 and not SOURCE.not_installed()
+
+## Whether a rolled `item_class_id` (readable() above) drops at benefit stage 0.
 static func drops(item_class_id: int) -> bool:
-	if item_class_id <= 0 or SOURCE.not_installed(): return true
 	if QUEST_ITEMS.has(item_class_id): return true
 	if _generation != SOURCE.cache_generation():
 		_generation = SOURCE.cache_generation()
