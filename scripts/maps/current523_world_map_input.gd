@@ -199,8 +199,9 @@ func _on_image_clicked(pixel: Dictionary) -> void:
 	var result: Dictionary=WALK.request(world,field,projected.source_components,submission.ticket)
 	result["coordinate_registration"]=projected
 	_remember(result)
-	if world.hud.has_method("show_message"):
-		world.hud.call("show_message","자체 지도 좌표 정책으로 보행합니다." if result.get("ok",false) else "지도 이동 보류: "+str(result.get("reason","world_map_walk_unavailable")))
+	# A walk that starts needs no words: the character is seen walking.
+	if not result.get("ok",false) and world.hud.has_method("show_message"):
+		world.hud.call("show_message",str(result.get("reason","이동할 수 없는 곳입니다.")))
 
 func _current_gesture(world: Node, field: RefCounted, ui: Object) -> bool:
 	return _gesture.get("epoch")==_open_epoch and _gesture.ui.get_ref()==ui and ui.call("is_open") and _gesture.get("image_pack")==_image_pack_identity() and _gesture.get("ticket")==WALK.ticket(world,field)
