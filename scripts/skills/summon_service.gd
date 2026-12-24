@@ -26,6 +26,7 @@ var attack_clock: float = 0
 var path_clock: float = 0
 var route: PackedVector2Array = []
 var hit_events: int = 0
+var sighted_life: int = -1
 var shield_events: int = 0
 
 func configure(service: RefCounted) -> void:
@@ -177,6 +178,9 @@ func tick(delta: float) -> void:
 	if remaining <= 0 or not world.active_skill_buffs.has(str(skill.name)):
 		clear();return
 	attack_clock = maxf(0,attack_clock-delta);path_clock -= delta
+	# From 7 cells the sight line is long: the 엘리멘탈 가디언 looks once per attack.
+	var elemental: bool = bool(skill.get("elemental_guardian",false))
+	if elemental: owner_service.elf523.guardian_aura()
 	if not pending_hit.is_empty():
 		pending_hit.remaining -= delta
 		if float(pending_hit.remaining) <= 0: release_hit()
@@ -193,12 +197,21 @@ func tick(delta: float) -> void:
 		actor.global_position = landing
 		pending_hit.clear();route.clear()
 		owner_service.vfx.emit_skill(str(skill.id),"summon",actor.global_position)
-	var can_strike: bool = enemy != null and actor.global_position.distance_to(enemy.global_position) <= float(skill.summon_attack_range) and world._has_line_of_sight_world(actor.global_position,enemy.global_position)
+	var can_strike: bool = enemy != null and actor.global_position.distance_to(enemy.global_position) <= float(skill.summon_attack_range) \
+		and (elemental and attack_clock > 0 and sighted_life == enemy.life_id or world._has_line_of_sight_world(actor.global_position,enemy.global_position))
+	sighted_life = enemy.life_id if can_strike else -1
 	var direction := actor.global_position.direction_to(destination)
 	var moving := false
 	if can_strike:
+		var chosen: Dictionary = {}
 		if attack_clock <= 0 and pending_hit.is_empty() and actor.age >= float(skill.summon_materialize_time):
-			pending_hit = {"remaining":float(skill.summon_strike_time),"total":float(skill.summon_strike_time),"target":weakref(enemy),"life":enemy.life_id,"generation":generation}
+			if elemental: chosen = owner_service.elf523.guardian_attack(enemy,actor.global_position)
+			if elemental and chosen.is_empty():
+				# None of its attacks is ready: look again soon, not every frame.
+				attack_clock = 0.1
+				actor.update_pose(delta,false,direction,-1)
+				return
+			pending_hit = {"remaining":float(skill.summon_strike_time),"total":float(skill.summon_strike_time),"target":weakref(enemy),"life":enemy.life_id,"generation":generation,"attack":chosen}
 			attack_clock = float(skill.summon_attack_interval)
 	elif pending_hit.is_empty() and actor.global_position.distance_to(destination) > 18:
 		if path_clock <= 0:
@@ -220,14 +233,14 @@ func release_hit() -> void:
 	if not active() or enemy == null or int(event.generation) != world.combat_generation or enemy.life_id != int(event.life): return
 	if actor.global_position.distance_to(enemy.global_position) > float(skill.summon_attack_range) or not world._has_line_of_sight_world(actor.global_position,enemy.global_position): return
 	actor.finish_strike(float(skill.summon_recovery_time))
+	if bool(skill.get("elemental_guardian",false)):
+		owner_service.elf523.guardian_strike(skill,enemy,event.get("attack",{}))
+		hit_events += 1
+		return
 	var accuracy := int(skill.summon_accuracy)+int(world.level)
 	var chance: float = world._physical_hit_chance(accuracy,enemy.hit_armor_class(),0)
 	if world.rng.randf() >= chance:
 		enemy.show_miss();return
-	if bool(skill.get("elemental_guardian",false)):
-		owner_service.local_runtime.guardian_impact(skill,enemy,actor.global_position)
-		hit_events += 1
-		return
 	var damage := maxi(1,int(skill.summon_power)+int(world._spell_power_stat()*float(skill.summon_sp_scale))-enemy.defense_value)
 	damage = world._elemental_damage_to_monster(damage,str(skill.get("element","physical")),enemy)
 	# NPC deaths award ordinary owner XP/drop. Guardian attacks never recurse

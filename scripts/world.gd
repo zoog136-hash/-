@@ -13239,7 +13239,13 @@ func is_player_concealed() -> bool:
 
 func _refresh_skill_stealth_visual() -> void:
 	if player != null:
-		player.modulate.a = 0.5 if is_player_concealed() else 1.0
+		player.modulate.a = 0.5 if is_player_concealed() or _is_player_translucent() else 1.0
+
+## 플라즈마 다이브: only drawn like the hidden player, nobody loses sight of it.
+func _is_player_translucent() -> bool:
+	for value: Variant in active_skill_buffs.values():
+		if value is Dictionary and int(value.get("skill_stats", {}).get("translucent", 0)) > 0: return true
+	return false
 
 func _break_invisibility() -> void:
 	if not is_player_concealed():
@@ -16630,6 +16636,7 @@ func _withdraw_player_attack(id: int, kept_buffs: Dictionary = {}) -> void:
 	if int(pending_attack.get("id", -1)) == id: pending_attack.clear()
 	for name: String in kept_buffs:
 		if not active_skill_buffs.has(name): active_skill_buffs[name] = kept_buffs[name]
+	if not kept_buffs.is_empty(): _refresh_skill_stealth_visual()
 
 func _queue_player_attack(target: TwilightMonster, kind: String, callback: Callable, duration: float, normal: bool = false, max_range: float = 0.0) -> bool:
 	if _player_attack_gate_refused(target, kind, normal): return false
@@ -16640,6 +16647,7 @@ func _queue_player_attack(target: TwilightMonster, kind: String, callback: Calla
 	var id: int = player.start_combat_attack(target.global_position, duration, style, marker)
 	if id < 0: return false
 	if original_skills!=null:original_skills.break_attack_buffs()
+	_refresh_skill_stealth_visual()
 	player.motion.weapon_variant = _current_weapon_type()
 	pending_attack = {"id":id, "target":weakref(target), "callback":callback, "kind":kind,
 		"style":style, "normal":normal, "range":max_range, "start":player.global_position, "generation":combat_generation,
@@ -16662,6 +16670,7 @@ func _queue_player_area_attack(skill: Dictionary) -> bool:
 		float(skill.get("cast_time", 0.42)), style, player.motion.profile.marker_for(style))
 	if id < 0: return false
 	if original_skills!=null:original_skills.break_attack_buffs()
+	_refresh_skill_stealth_visual()
 	player.motion.weapon_variant = weapon
 	pending_attack = {"id":id, "kind":kind, "style":style, "area_skill":skill.duplicate(true), "area_direction":direction,
 		"start":player.global_position, "generation":combat_generation}
