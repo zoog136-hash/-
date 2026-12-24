@@ -23,6 +23,13 @@ static func odds(deck_id: int, grade_id: int) -> Dictionary:
 		return {"chance":int(row.MysterySuccessProbability), "success":GRADE_NAMES[int(row.SuccessGradeID)], "failure":GRADE_NAMES[grade_id]}
 	return {}
 
+## The item text's own line; "" for every other item.
+static func text(record: Dictionary) -> String:
+	var rule: Dictionary = STACK.mystery_card_rule(record) if record.get("source_m_native_item") == true else {}
+	var chances: Dictionary = odds(rule.deck_id, rule.grade_id) if not rule.is_empty() else {}
+	if chances.is_empty(): return ""
+	return "\n%s 카드 획득 확률 %s%% · 실패 시 %s 카드 1종 획득" % [chances.success, String.num(chances.chance * 100.0 / WHOLE), chances.failure]
+
 ## The fusion results of `grade` that this world can give.
 static func pool(world: Node, category: String, grade: String) -> Array:
 	return world.card_draw_fusion.fusion_pool(category, grade).filter(func(entry: Dictionary) -> bool:

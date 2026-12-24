@@ -28,6 +28,11 @@ func odds() -> void:
 		check(rule.get("card_kind") == want[0] and rule.get("deck_id") == want[1] and rule.get("grade_id") == want[2], "#%d deck and grade: %s" % [id, rule])
 		check(MYSTERY.odds(want[1], want[2]) == {"chance":want[3], "success":want[4], "failure":want[5]}, "#%d original chance: %s" % [id, MYSTERY.odds(want[1], want[2])])
 	check(MYSTERY.odds(1, 999).is_empty(), "no row, no draw")
+	# What the bag says is what a use rolls.
+	var shown: String = MYSTERY.text(D.definition_id("123461").native_record)
+	check(shown == "\n전설 카드 획득 확률 1% · 실패 시 영웅 카드 1종 획득", "the hero card's text: " + shown)
+	check("신화 카드 획득 확률 2%" in MYSTERY.text(D.definition_id("123471").native_record), "the legend card's text")
+	check(MYSTERY.text(D.definition_id("236").native_record).is_empty(), "no line on another item")
 
 func draws() -> void:
 	var rng := RandomNumberGenerator.new()
@@ -78,6 +83,9 @@ func uses(id: int) -> void:
 	var given: bool = INV.commit(world, [{"item_class_id":id, "amount":4, "bless_raw":1, "enchant":0}], {"kind":"twilight_debug_catalog", "initial_level_origin":"twilight_debug_default_zero"})
 	var name: String = str(D.definition_id(str(id)).native_record.name)
 	check(int(world.inventory.get(name, 0)) == 4 and given, "#%d held" % id)
+	world.hud.refresh_inventory(world.inventory)
+	world.hud.lineage_inventory_ui._refresh_detail(name)
+	check("%s 카드 획득 확률 1%% · 실패 시 %s 카드 1종 획득" % [want[4], want[5]] in world.hud.lineage_inventory_ui.detail_text.get_parsed_text(), "#%d the bag shows the chance: %s" % [id, world.hud.lineage_inventory_ui.detail_text.get_parsed_text().right(160)])
 	for won: bool in [false, true]:
 		world.item_use_cooldowns.clear()
 		world.hud.set("card_reveal_stage", null)

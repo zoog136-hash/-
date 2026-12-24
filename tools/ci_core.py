@@ -794,6 +794,7 @@ CHECKS = [
     ('items523_removal_test', []),
     ('market_dated_removal523_test', []),
     ('market_box_contents_open_main_test', []),
+    ('rules523_boxes_main_test', []),
     ('tj_coupon_items523_test', []),
     ('defence_spell523_test', []),
     ('enchant_attack_spell523_test', []),
@@ -1597,6 +1598,7 @@ ISOLATED_CHECKS = frozenset({
     # Creates three characters and reloads their saves.
     'growth_package_once_per_character_main_test',
     'market_box_contents_open_main_test',
+    'rules523_boxes_main_test',
     'enchant_multi_original_screen_main_test',
     'enchant_multi_round_main_test',
     'original_ui_refine_outcome_main_test',
@@ -3525,6 +3527,7 @@ def main():
                       'items523_removal_test':'ITEMS523_REMOVAL_RESULT',
                       'market_dated_removal523_test':'MARKET_DATED_REMOVAL523_RESULT',
                       'market_box_contents_open_main_test':'MARKET_BOX_CONTENTS_OPEN_RESULT',
+                      'rules523_boxes_main_test':'RULES523_BOXES_RESULT',
                       'tj_coupon_items523_test':'TJ_COUPON_ITEMS_RESULT',
                       'enchant_attack_spell523_test':'ENCHANT_ATTACK_SPELL523_RESULT',
                       'enchant_aura523_test':'ENCHANT_AURA523_RESULT',

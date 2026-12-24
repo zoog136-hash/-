@@ -429,6 +429,7 @@ func _prewarm_kind_drops(kinds: Array[Dictionary], catalog: Variant, at: Vector2
 			if IDLE_DROPS.append_kind(_idle_drop_queue, identity):
 				summary["queued"] = int(summary.get("queued", 0)) + 1
 			continue
+		preload("res://scripts/loot/reward_row_drops523.gd").prepare(identity)
 		var groups: Dictionary = PATCH523_DROPS.prewarm(identity, loot_catalog)
 		if PATCH523_DROPS.membership_cached(npc_id): summary.warmed += 1
 		for group: Variant in groups.values():

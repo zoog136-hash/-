@@ -881,7 +881,7 @@ func _refresh_detail(item_name: String) -> void:
 	if record.has("weight"):
 		lines.append("")
 		lines.append("무게    %d" % int(record.get("weight", 0)))
-	var source_details: String = preload("res://scripts/loot/patch523_monster_drops.gd").item_details(record)
+	var source_details: String = preload("res://scripts/loot/patch523_monster_drops.gd").item_details(record) + preload("res://scripts/loot/box_original_chance523.gd").text(record) + preload("res://scripts/cards/mystery_card523.gd").text(record)
 	if not source_details.is_empty():
 		lines.append("")
 		lines.append(source_details)
