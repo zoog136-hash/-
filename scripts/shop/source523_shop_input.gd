@@ -2,7 +2,6 @@ extends RefCounted
 ## Verified shop tables and their persistent projection. Offer and purchase code
 ## consume the staged model through the separate commerce catalog.
 const Definitions = preload("res://scripts/resources/current523_definition_rows.gd")
-const ServerProfile = preload("res://scripts/loot/current523_server_profile.gd")
 const SCHEMA: String = "twilight.source523.shop.v1"
 const SOURCE_SHA256: String = "d5192c3c735ff95c6b181bf2d4d77448d8b562fdb28dbd43f897fa4eae1f4832"
 const REQUIRED_TABLES: Array[String] = [
@@ -437,15 +436,16 @@ func _selected_has(table: String, id: int) -> bool:
 		return at < (ids as PackedInt64Array).size() and (ids as PackedInt64Array)[at] == id
 	return ids is Dictionary and (ids as Dictionary).has(str(id))
 
-## Whether ServerLimit set `id` names this server. The packed rows never change
+## Whether ServerLimit set `id` names this server; `rows_allow` answers for the
+## set's rows (current523_server_profile.rows_allow). The packed rows never change
 ## while the table is loaded, so each set is read once per server: opening the
 ## market asked for 576 offers and unpacked 102,660 rows of a few sets.
 var _server_allowed: Dictionary = {}
-func server_set_allows(id: int, region: String, world_no: int) -> bool:
+func server_set_allows(id: int, region: String, world_no: int, rows_allow: Callable) -> bool:
 	if not _links.get("ServerLimit", {}).get(str(id), []) is PackedInt32Array:
-		return ServerProfile.rows_allow(_related("ServerLimit", id), region, world_no)
+		return rows_allow.call(_related("ServerLimit", id), region, world_no)
 	var key: String = "%d|%s|%d" % [id, region, world_no]
-	if not _server_allowed.has(key): _server_allowed[key] = ServerProfile.rows_allow(_related("ServerLimit", id), region, world_no)
+	if not _server_allowed.has(key): _server_allowed[key] = rows_allow.call(_related("ServerLimit", id), region, world_no)
 	return _server_allowed[key]
 
 func _related(table: String, id: int) -> Array:

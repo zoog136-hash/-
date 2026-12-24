@@ -35,13 +35,13 @@ func _initialize() -> void:
 		for set_id: int in [7, 8, 9]:
 			for server: Array in [["KR", 3], ["KR", 33], ["TW", 3]]:
 				var own: Array = rows.filter(func(row: Dictionary) -> bool: return row.ServerLimitSetID == set_id)
-				check(input.server_set_allows(set_id, server[0], server[1]) == PROFILE.rows_allow(own, server[0], server[1]), "set %d on %s %d" % [set_id, server[0], server[1]])
+				check(input.server_set_allows(set_id, server[0], server[1], PROFILE.rows_allow) == PROFILE.rows_allow(own, server[0], server[1]), "set %d on %s %d" % [set_id, server[0], server[1]])
 	check(input.unpacked == (30 + 10) * 3, "each set unpacked once per server: %d rows" % input.unpacked)
 	var plain := INPUT.new()
 	var own_rows: Array = [{"WorldNo":1, "ServiceRegionCode":"KR"}]
 	plain._links = {"ServerLimit":{"7":own_rows}}
-	check(not plain.server_set_allows(7, "KR", 2), "a fixture's rows are read")
+	check(not plain.server_set_allows(7, "KR", 2, PROFILE.rows_allow), "a fixture's rows are read")
 	own_rows.append({"WorldNo":2, "ServiceRegionCode":"KR"})
-	check(plain.server_set_allows(7, "KR", 2), "and read again after they change")
+	check(plain.server_set_allows(7, "KR", 2, PROFILE.rows_allow), "and read again after they change")
 	print("SHOP_SERVER_SET_MEMO_RESULT ", JSON.stringify({"checks":checks, "failures":failures}))
 	quit(0 if failures.is_empty() else 1)
