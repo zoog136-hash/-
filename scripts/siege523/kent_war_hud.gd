@@ -4,6 +4,7 @@ extends PanelContainer
 ## holder who left the castle how long the crown still waits (user decision
 ## 2026-12-23). Plain text, no picture; it takes no touch.
 signal second
+const UI = preload("res://scripts/ui/renewal_theme.gd")
 const TOP: float = 64.0
 ## Panels of the same place; the strip goes below them.
 const NEIGHBOURS: Array[String] = ["Orim523Hud","EscarosArtifacts"]
@@ -28,25 +29,22 @@ func _init() -> void:
 	add_child(timer)
 
 func _line(box: Node, title: String, font: int, color: Color) -> Label:
-	var line := Label.new()
+	var line: Label = UI.label("",font,color)
 	line.name = title
 	line.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	line.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	line.add_theme_font_size_override("font_size",font)
-	line.add_theme_color_override("font_color",color)
-	line.add_theme_color_override("font_outline_color",Color.BLACK)
-	line.add_theme_constant_override("outline_size",4)
+	line.add_theme_color_override("font_shadow_color",Color.BLACK)
 	box.add_child(line)
 	return line
 
-func show_status(now: Dictionary, dead: bool) -> void:
+## `boss`: the boss HP bar of the same place (boss_hud.gd), or null.
+func show_status(now: Dictionary, dead: bool, boss: Control = null) -> void:
 	visible = not now.is_empty()
 	if not visible: return
 	# The death screen (z 4000) must not hide how long the crown waits.
 	z_index = 4001 if dead else 10
 	var top: float = TOP
-	for neighbour: String in NEIGHBOURS:
-		var panel: Node = get_parent().get_node_or_null(neighbour)
+	for panel: Variant in NEIGHBOURS.map(get_parent().get_node_or_null)+[boss]:
 		if panel is Control and panel.visible: top = maxf(top,panel.position.y+panel.size.y+4.0)
 	# No size of its own: as wide and high as the words, around the middle.
 	offset_left = 0; offset_right = 0; offset_top = top; offset_bottom = top

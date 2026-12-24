@@ -51,6 +51,7 @@ func cases() -> void:
 	element_flat(15)
 	nothing_without()
 	arrows()
+	swings()
 	arrow_skills()
 	full_bag()
 	window_rows()
@@ -347,6 +348,57 @@ func native_bow(own_arrow: bool) -> Dictionary:
 		var category: int = preload("res://scripts/loot/patch523_ammo.gd").weapon_category(row)
 		if (category == 0) == own_arrow: return row.duplicate(true)
 	return {}
+
+## The cut of the chosen school at the player for each landed normal melee
+## attack: the two mirrored pictures of its original group in turn.
+func swings() -> void:
+	var pictures: Script = preload("res://scripts/animation/event_pictures523.gd")
+	var preview: Node2D = world.player.original_source_preview
+	for school: String in SCHOOLS:
+		var target: TwilightMonster = arrange("한손검", true, school)
+		var group: Dictionary = SOURCE.rows("SpriteGroup").filter(func(row: Dictionary) -> bool: return row.Name == "Elf_ElementalWeapon_" + school.capitalize())[0]
+		var own: Array = SOURCE.related("SpriteGroupData", "SpriteGroupID", int(group.ID)).map(func(row: Dictionary) -> int: return int(row.SpriteID))
+		check(own.size() == 2 and pictures.swing_rows(school).map(func(row: Dictionary) -> int: return int(row.SpriteID)) == own, "%s: the pictures of its group %s" % [school, own])
+		skills.local_runtime._swings = 0
+		var shown: Array = []
+		var facings: Dictionary = {}
+		for index: int in 4:
+			target.global_position = world.player.global_position + [Vector2(40, 0), Vector2(-40, 0)][int(index / 2.0)]
+			var before: Array = preview._overlay_nodes.duplicate()
+			world._resolve_normal_attack(target, "melee", -2, {}, 0)
+			for node: Variant in preview._overlay_nodes:
+				if is_instance_valid(node) and not before.has(node) and own.has(int(node._record.get("source_sprite_id", 0))):
+					shown.append(int(node._record.source_sprite_id))
+					facings[int(node._overlay_facing)] = true
+					check(node.global_position == world.player.global_position, "at the attacker")
+		var landed: int = skills.local_runtime._swings
+		evidence["swings " + school] = [shown, facings.keys()]
+		check(landed >= 2 and shown == range(landed).map(func(index: int) -> int: return own[index % 2]), "%s: one cut per landed attack, in turn: %s" % [school, shown])
+		# Looked up once for each picture; an empty answer is not kept.
+		check(is_same(pictures.swing_rows(school), pictures.swing_rows(school)) and is_same(pictures.swing_picture(world, school, 0), pictures.swing_picture(world, school, 2)) and not is_same(pictures.swing_picture(world, school, 0), pictures.swing_picture(world, school, 1)), school + ": rows and pictures are kept")
+	check(pictures.swing_rows("none").is_empty() and not pictures._swing_rows.has("none"), "no rows, nothing kept")
+	# Neither a bow, an unlearned skill, a skill's hit nor a miss.
+	var target: TwilightMonster = arrange("활")
+	skills.local_runtime._swings = 0
+	for index: int in 10: world._resolve_normal_attack(target, "ranged", -2, {}, 0)
+	target = arrange("한손검", false)
+	for index: int in 10: world._resolve_normal_attack(target, "melee", -2, {}, 0)
+	target = arrange("한손검")
+	for index: int in 10: world._deal_successful_player_hit(target, 1, false, "melee", true, true)
+	check(skills.local_runtime._swings == 0, "no cut for a bow, an unlearned skill or a skill's hit")
+	var misses: int = 0
+	var start: int = Time.get_ticks_usec()
+	for index: int in 300:
+		var health: int = target.hp
+		var cuts: int = skills.local_runtime._swings
+		world._resolve_normal_attack(target, "melee", -2, {}, 0)
+		if target.hp == health:
+			misses += 1
+			check(skills.local_runtime._swings == cuts, "a miss shows none")
+	evidence["melee attack us, misses"] = [(Time.get_ticks_usec() - start) / 300, misses]
+	start = Time.get_ticks_usec()
+	for index: int in 300: skills.local_runtime.elemental_swing(target, "melee")
+	evidence["cut us"] = (Time.get_ticks_usec() - start) / 300
 
 func arrow_skills() -> void:
 	arrange("활")
