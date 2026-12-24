@@ -241,6 +241,10 @@ func prepare_source_direct(record: Dictionary) -> void:
 	var id := str(record.get("id", ""))
 	var carried: Dictionary = source_active_passive(id, str(record.get("class", "")))
 	if not carried.is_empty(): record["source_active_passive523"] = carried
+	if str(record.get("mode","")) == "local_buff":
+		# The cast's own WeaponType row (버서커스 35453: the staff).
+		var worn: Dictionary = self_buff(int(bindings.get("skills",{}).get(id,{}).get("spell_id",-1)), str(record.get("class","")))
+		if int(worn.get("unread",1)) == 0 and not worn.get("cast_weapons",[]).is_empty(): record["approx_weapon_types"] = worn.cast_weapons.duplicate()
 	if _open_basic_passive(record): return
 	if not id.begins_with("lmref_") or not profiles.has(id) or record.has("estimated523") or bool(record.get("local_design", false)): return
 	var row: Dictionary = profiles[id].row
@@ -522,7 +526,6 @@ func project_self_buff(record: Dictionary, job: String, level: int, weapon: int)
 	if not local: return
 	for key: String in ["reference_pulse","reference_hit_status","reference_kill_stacks","reference_upgrade_stats"]: record.erase(key)
 	if spec.has("aura"): record["reference_pulse"] = spec.aura.duplicate(true)
-	if not spec.cast_weapons.is_empty(): record["approx_weapon_types"] = spec.cast_weapons.duplicate(); record["weapons"] = []
 	var spell_id: int = int(bindings.skills[str(record.id)].spell_id)
 	var seconds: int = _duration_of(spell_id)
 	if seconds > 0: record["duration"] = float(seconds)
@@ -995,7 +998,7 @@ func source_active_passive(id: String, job: String) -> Dictionary:
 		# basic_passives.beside: the public profile still runs the parts of this
 		# passive that have no reader; its original stat rows count with it.
 		var entry: Dictionary = approx_rules().get("basic_passives",{}).get("beside",{}).get(id,{})
-		var own: Dictionary = source_approx_passive(id, job, {}, 0, id, true) if not entry.is_empty() else {"reason":""}
+		var own: Dictionary = source_approx_passive(id, job, {}, 0, id, true) if bool(entry.get("rows",not entry.is_empty())) else {"reason":""}
 		if own.has("reason") or own.rows.is_empty(): return {}
 		own.invokes = []
 		own["drop"] = entry.get("drop",[])

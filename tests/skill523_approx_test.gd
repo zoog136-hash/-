@@ -56,7 +56,7 @@ func unit() -> void:
 	var profile: Dictionary = {"row":{"ID":55674.0,"SpellTypeID":3.0,"SpellCompositionNode":0.0,"SpellMaterialItemAmount":0.0,"MPCost":0.0,"HPCost":0.0},"costs":[],
 		"bonuses":[entry.call("BuffClassID",9.0,"BuffClassID"),entry.call("RequiredSpellClassID",83.0,"SpellClassID")],
 		"buffs":[{"row":{"ID":9.0,"IsBuffGroup":false},"bonuses":[entry.call("ArmorClass",10.0,"Value"),entry.call("PVEDamageReduction",8.0,"Value",{"CharacterLevel":89.0}),
-			entry.call("SpecialResistance",50000.0,"Percentage",{},2.0,6.0),entry.call("PVPDamageReduction",3.0,"Value"),entry.call("IgnoreCounterBarrierProbability",1.0,"Percentage",{},10.0,861.0)]}],
+			entry.call("SpecialResistance",50000.0,"Percentage",{},2.0,6.0),entry.call("PVPDamageReduction",3.0,"Value"),entry.call("RunSpritePoint",1.0,"Value",{},394.0,2.0)]}],
 		"learn_limits":[{"ClassID":1.0,"IsTutorialSpell":false,"CharacterMinLevel":70.0,"CharacterPolymorphGradeID":0.0,"LimitBuffCardID":0.0}]}
 	adapter.profiles = {"lmref_v":profile}
 	var opened: Dictionary = adapter.source_approx_passive("lmref_v","기사")
@@ -64,7 +64,7 @@ func unit() -> void:
 	# Original PvP rows apply only against AI users (2026-12-10): the PvP row
 	# keeps its own pvpDamageReduction stat and never adds to the PvE one.
 	check(ADAPTER.approx_values(opened, 90, 0) == {"def":10.0,"pveDamageReduction":8.0,"pvpDamageReduction":3.0,"stunResistance":5.0}, "receivers + level row + stun resistance + PvP row kept PvP-only: "+str(ADAPTER.approx_values(opened,90,0)))
-	check(not opened.get("ignored",{}).has("PVPDamageReduction") and opened.get("ignored",{}).has("IgnoreCounterBarrierProbability"), "unreceived rows listed, not applied")
+	check(not opened.get("ignored",{}).has("PVPDamageReduction") and opened.get("ignored",{}).has("RunSpritePoint"), "unreceived rows listed, not applied")
 	profile.bonuses.append(entry.call("CounterRevenge",1.0,"Value"))
 	check(adapter.source_approx_passive("lmref_v","기사").has("reason"), "unsupported spell bonus still holds")
 

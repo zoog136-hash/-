@@ -486,7 +486,7 @@
       "lmref_4460f363814d0aef": {"name": "포우 슬레이어(임팩트)", "class": "투사", "why": "스킬 대체"},
       "lmref_5a981b54f9671b9d": {"name": "베놈 마스터리(데스티니)", "class": "다크엘프", "why": "발동 하위 주문 66271의 후속 주문"},
       "lmref_816e9fd2e2e8a4e8": {"name": "아우라키아", "class": "투사", "why": "권능(123922)·드래곤 스트라이크(124102), 회복량 RestorationID 612 없음", "drop": ["silenceResistance", "stunResistance"]},
-      "lmref_91c2505f87247504": {"name": "베놈 마스터리", "class": "다크엘프", "why": "발동은 original_procs523가 실행"},
+      "lmref_91c2505f87247504": {"name": "베놈 마스터리", "class": "다크엘프", "why": "독 면역과 발동은 original_procs523가 실행", "rows": false},
       "lmref_ba6496bc8ad742dc": {"name": "체인소드 마스터리 (임팩트)", "class": "투사", "why": "발동 하위 주문 123962 조건 노드"},
       "lmref_e8e529f76a774db3": {"name": "저지먼트(디바인)", "class": "신성검사", "why": "스킬 대체 118024 외 3개"}
     },

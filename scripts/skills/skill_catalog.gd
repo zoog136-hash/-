@@ -717,12 +717,17 @@ func _ensure_stat_index() -> void:
 	var job: String = str(world.job_class)
 	var upgrade_ancestors := _static_stat_upgrade_ancestors()
 	var amplifiers: Array = []
+	# Prerequisites of single parts: a spirit or awakening skill of another
+	# group is kept but not in use.
+	var in_use: Dictionary = learned.duplicate()
+	for id: String in learned:
+		if by_id.has(id) and school_locked(by_id[id]): in_use.erase(id)
 	for record: Dictionary in possible_owned_records():
 		# The passive an active skill brings (ActiveSpellPassiveSpellClassID)
 		# is on while the skill is learned, whatever weapon its cast needs.
 		if record.has("source_active_passive523") and owned(record) and not level_locked(record) and not school_locked(record) \
-				and record.source_active_passive523.get("requires",[]).all(func(id: String) -> bool: return int(learned.get(id,0))>0):
-			_group_parts(approx_groups, str(record.id), record.source_active_passive523, approx_weapon, {})
+				and record.source_active_passive523.get("requires",[]).all(func(id: String) -> bool: return int(in_use.get(id,0))>0):
+			_group_parts(approx_groups, str(record.id), record.source_active_passive523, approx_weapon, in_use)
 		# A cast-only record gets its full projection on demand. Upgrades and
 		# original progression can supply a passive even if the base mode differs.
 		var local_design: bool = bool(record.get("local_design", false))
@@ -743,7 +748,7 @@ func _ensure_stat_index() -> void:
 			for transform: Dictionary in spec.get("transforms",[]):
 				if int(transform.get("level",0))>int(world.level):continue
 				var current: Dictionary=approx_transforms.get(str(transform.record),{})
-				if not transform.get("requires",[]).all(func(id: String) -> bool: return int(learned.get(id,0))>0):continue
+				if not transform.get("requires",[]).all(func(id: String) -> bool: return int(in_use.get(id,0))>0):continue
 				if current.is_empty() or int(transform.level)>int(current.level):approx_transforms[str(transform.record)]=transform
 			var projected: Dictionary = {}
 			for row: Dictionary in spec.get("rows",[]):
@@ -755,7 +760,7 @@ func _ensure_stat_index() -> void:
 					# `speed` is a multiplier (1.0 + increment), the rows are percents.
 					if key == "speed": projected["moveSpeedPct"] = float(projected.get("moveSpeedPct",0.0)) + (float(resolved.stats[key]) - 1.0) * 100.0
 					else: projected[key] = float(projected.get(key,0.0)) + float(resolved.stats[key])
-			_group_parts(approx_groups, str(record.id), spec, approx_weapon, projected, resolved.get("reference_upgrade_stats", {}))
+			_group_parts(approx_groups, str(record.id), spec, approx_weapon, in_use, projected, resolved.get("reference_upgrade_stats", {}))
 			continue
 		if str(resolved.mode)=="amplify": amplifiers.append(str(record.id))
 		if str(resolved.mode)!="stats" and not reference_stats:continue
@@ -803,9 +808,9 @@ func _ensure_stat_index() -> void:
 ## non-overlap BuffGroup keeps only the highest priority across all skills. A
 ## buff whose weapon or level is not met is not worn and takes no group.
 ## `added`: increments over the passive's own rows; `patch`: values instead.
-func _group_parts(groups: Dictionary, id: String, spec: Dictionary, weapon: int, added: Dictionary, patch: Dictionary = {}) -> void:
+func _group_parts(groups: Dictionary, id: String, spec: Dictionary, weapon: int, in_use: Dictionary, added: Dictionary = {}, patch: Dictionary = {}) -> void:
 	var index: int = 0
-	for part: Dictionary in SOURCE523.approx_parts(spec, learned):
+	for part: Dictionary in SOURCE523.approx_parts(spec, in_use):
 		var stats: Dictionary = SOURCE523.approx_values({"rows":part.rows,"weapons":spec.get("weapons",[])}, int(world.level), weapon)
 		if index == 0:
 			stats.merge(patch, true)

@@ -105,13 +105,15 @@ func run() -> void:
 	check(world._cast_job_skill(str(pride.id)),"Pride paid cast")
 	check(world.mp==0 and world.inventory["명예 코인"]==0,"official Pride MP30 coin8")
 	check(float(world.active_skill_buffs[str(pride.name)].remaining)==7 and world._active_skill_speed_multiplier()>1,"official Pride seven seconds / local speed")
-	check(service.stat("attackSpeed")==10,"Pride passive two-hand speed")
+	# Original passive 99241: BuffClass 58493 AttackSpeedBonus 10 % and 81061
+	# AttackSpeedPercentIncrease 16 % (two-handed sword); 10 without the pack.
+	check(service.stat("attackSpeed")==(26.0 if pride.has("source_active_passive523") else 10.0),"Pride passive two-hand speed")
 	reset(["버서커스"],"마법사","지팡이")
 	var berserk:=row("버서커스");var melee_before:=world._melee_damage_stat();var range_before:=world._current_attack_range_cells()
 	world.inventory["명예 코인"]=5;world.mp=40
 	check(world._cast_job_skill(str(berserk.id)),"Berserk cast")
 	check(world.mp==0 and world.inventory["명예 코인"]==0 and world.active_skill_buffs[str(berserk.name)].remaining==1800,"official Berserk costs/duration")
-	check(world._melee_damage_stat()>melee_before and world._current_attack_range_cells()==range_before+1,"Berserk melee/INT/range implemented")
+	check(world._melee_damage_stat()>melee_before and world._current_attack_range_cells()==(5 if catalog.resolve(berserk).stats.has("weaponRangeAll") else range_before+1),"Berserk melee/INT/range implemented")
 	reset(["아쿠아 애로우"],"요정","활")
 	var aqua:=row("아쿠아 애로우");world.hp-=100;var hp_before:=world.hp;world.mp=5;world.inventory["명예 코인"]=1
 	check(world._cast_job_skill(str(aqua.id)) and world.hp==hp_before+80 and world.mp==0 and world.inventory["명예 코인"]==0,"Aqua actual self healing single-player adaptation / official cost")

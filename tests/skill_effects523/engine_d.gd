@@ -278,6 +278,13 @@ func states() -> void:
 	near(t.skills.stat("rangedHit"), value(53564, "RangeHit"), "홀딩 포지션 after a move")
 	t.pass_time(value(53564, "HoldPositionSecond") + 0.3)
 	near(t.skills.stat("rangedHit"), value(52574, "RangeHit"), "홀딩 포지션 after standing again")
+	# 클리어: the PvP reduction of its buff, after the heal.
+	t.current_job = "기사"
+	t.arrange(["클리어"], "한손검")
+	world.hp = 100
+	var before: float = world._pvp_stat("pvp_damage_reduction")
+	t.cast("클리어")
+	near(world._pvp_stat("pvp_damage_reduction") - before, value(68641, "PVPDamageReduction"), "클리어 PvP reduction")
 	# 세인트 그레이스: damage taken comes back, up to its maximum.
 	t.current_job = "신성검사"
 	t.arrange(["세인트 그레이스"], "한손검")
