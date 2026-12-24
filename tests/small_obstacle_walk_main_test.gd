@@ -91,6 +91,11 @@ func agree(name: String, spot: Array) -> void:
 	check(not bool(hunt.get("pending",false)) and (hunt.path as PackedVector2Array).size() == 1, name + ": auto hunting takes the straight way")
 	# The player stands where the walk ended; bodies do not pass each other.
 	world.player.global_position = start + finish.direction_to(start) * 100.0
+	# Nor do the monsters and AI users that live here.
+	world.field_population.set_process(false)
+	world.ai_users.clear_actors()
+	world._clear_monsters()
+	await process_frame
 	var monster: Variant = MONSTER.instantiate()
 	world.add_child(monster)
 	monster.set_physics_process(false)
@@ -106,6 +111,7 @@ func agree(name: String, spot: Array) -> void:
 		if monster.global_position.distance_to(finish) <= 9: break
 	check(monster.global_position.distance_to(finish) <= 9 and deviation < 3.0, name + ": a monster walks through the obstacle (%.1f px left)" % monster.global_position.distance_to(finish))
 	monster.queue_free()
+	world.field_population.set_process(true)
 
 ## Every navigation row the field holds (worker result, arrival preparation or
 ## main-thread fallback) against the main-thread computation of the same bytes.
