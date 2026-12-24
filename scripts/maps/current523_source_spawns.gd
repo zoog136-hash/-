@@ -229,7 +229,7 @@ static func seconds_until_open(windows: Array, unix_time: int) -> int:
 ## NPCs (source523_town_npc_inputs.local_server_set) and the item paths
 ## (current523_server_profile) resolve. Before, every such view was dropped.
 static func local_server_set(local_sets: Dictionary, set_id: int) -> bool:
-	return set_id == 0 or local_sets.has(set_id)
+	return set_id == 0 or local_sets.has(set_id) or set_id in preload("res://scripts/monsters/spawn_server_sets523.gd").OPENED
 
 static func context_key(npc_id: int, view_id: int, link_id: int) -> String:
 	# Stable encounter tuple format shared with the roster/admission gate.
