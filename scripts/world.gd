@@ -1852,7 +1852,7 @@ func _deal_held_player_hit(target: TwilightMonster, normal_damage: int, critical
 	normal_damage+=card_collections.death_damage_bonus()
 	normal_damage+=preload("res://scripts/crafting/patch523_final_blow.gd").conditional_magic_damage(self,target,by_spell)
 	var skill_attack: Dictionary = (original_skills.attack_context(attack_kind, by_spell, true, main_target) if ordinary_attack else relic_attack_context) if original_skills != null else {}
-	if original_skills != null: normal_damage = original_skills.outgoing_damage(normal_damage, skill_attack)
+	if original_skills != null: normal_damage = original_skills.outgoing_damage(original_skills.gunner.strengthen(target, normal_damage, skill_attack), skill_attack)
 	# Original …AfterReduction invoke scale: rolled with the hit, applied to the
 	# damage left after the target's reduction (below).
 	var after_reduction_scale: float = original_skills.after_reduction_multiplier(skill_attack) if original_skills != null else 1.0
@@ -13294,7 +13294,7 @@ func _source_elemental_flat_damage(target: TwilightMonster, by_spell: bool=false
 	if by_spell and settings.get("source_elemental_scope","")!="all_successful_hits":return 0
 	var result: int=0
 	for channel: String in ["fire","water","wind","earth"]:
-		var amount: float=maxf(0.0,_equipment_inven_sum("source_elemental_flat_"+channel))
+		var amount: float=maxf(0.0,_equipment_inven_sum("source_elemental_flat_"+channel))+(original_skills.gunner.element_damage(channel) if original_skills!=null else 0.0)
 		if amount<=0:continue
 		var resistance: float=clampf(target.elemental_resistance_percent(channel),float(settings.get("source_elemental_resistance_min",-80)),float(settings.get("source_elemental_resistance_max",85)))
 		var adjusted: float=amount*(1.0-resistance/100.0)

@@ -4,6 +4,7 @@ extends "res://tests/original_proc_main_base.gd"
 ## grave, standing up again, 턴 언데드's instant death, 데스 리퍼's drain and a
 ## doubled potion. Each is asked through the game's own event.
 const PICTURES = preload("res://scripts/animation/event_pictures523.gd")
+const PREWARM = preload("res://scripts/animation/effect_prewarm523.gd")
 const PREVIEW = preload("res://scripts/animation/original_source_preview.gd")
 const EFFECT = preload("res://scripts/resources/current523_source_effect_selection.gd")
 const COOKED = preload("res://scripts/resources/cooked_actor_store.gd")
@@ -19,6 +20,7 @@ func cases() -> void:
 		COOKED.COMPOSITOR.screen_copy_available = false
 		COOKED.reset_for_tests()
 	else: original_domains()
+	await prewarm()
 	await teleports()
 	await touches()
 	block()
@@ -40,6 +42,25 @@ func asked(act: Callable) -> Dictionary:
 			if not before.has(node): out[int(node._record.source_sprite_id)] = node.global_position
 		await process_frame
 	return out
+
+## The loading screen of a map entry reads these pictures ahead.
+func prewarm() -> void:
+	check(COOKED.available() == PREWARM.last.has("usec"), "actual Main's map entry prepared the first effects: %s" % [PREWARM.last])
+	if not COOKED.available(): return
+	PREWARM.prepare(world)
+	var state: Dictionary = PREWARM.last
+	for name: String in state:
+		if name != "usec": check(state[name] == "prepared", "%s is prepared: %s" % [name, state[name]])
+	check(state.size() >= 16 and not PREWARM._waiting.is_empty(), "each picture waits for its pages")
+	for i: int in 600:
+		PREWARM.pump()
+		if PREWARM._waiting.is_empty(): break
+		await process_frame
+	check(PREWARM._waiting.is_empty(), "a worker reads them one by one")
+	var before: int = int(COOKED._counters.get("page_demand_read", 0))
+	await asked(func() -> void: PICTURES.touch_ground(world, world.player.global_position))
+	world._play_original_combat_result("block", world.player.global_position, true)
+	check(int(COOKED._counters.get("page_demand_read", 0)) == before, "the first touch and block read nothing in their frame")
 
 func teleports() -> void:
 	world.level = 90
