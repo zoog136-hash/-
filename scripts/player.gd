@@ -88,17 +88,37 @@ var attack_clock: float = 0.0
 var transform_active: bool = false
 var _source_only_transform_key: String = ""
 var transform_bob_clock: float = 0.0
-var stun_remaining: float = 0.0
-var silence_remaining: float = 0.0
-var hold_remaining: float = 0.0
-var fear_remaining: float = 0.0
+## Grows when one of these status timers starts or ends (player_debuffs523.gd).
+var status_changes: int = 0
+var stun_remaining: float = 0.0:
+	set(value):
+		if (value > 0.0) != (stun_remaining > 0.0): status_changes += 1
+		stun_remaining = value
+var silence_remaining: float = 0.0:
+	set(value):
+		if (value > 0.0) != (silence_remaining > 0.0): status_changes += 1
+		silence_remaining = value
+var hold_remaining: float = 0.0:
+	set(value):
+		if (value > 0.0) != (hold_remaining > 0.0): status_changes += 1
+		hold_remaining = value
+var fear_remaining: float = 0.0:
+	set(value):
+		if (value > 0.0) != (fear_remaining > 0.0): status_changes += 1
+		fear_remaining = value
 var fear_source_position: Vector2 = Vector2.ZERO
 var fear_move_multiplier: float = 0.82
-var poison_remaining: float = 0.0
+var poison_remaining: float = 0.0:
+	set(value):
+		if (value > 0.0) != (poison_remaining > 0.0): status_changes += 1
+		poison_remaining = value
 var poison_tick_interval: float = 1.0
 var poison_tick_clock: float = 0.0
 var poison_tick_damage: int = 0
-var bleed_remaining: float = 0.0
+var bleed_remaining: float = 0.0:
+	set(value):
+		if (value > 0.0) != (bleed_remaining > 0.0): status_changes += 1
+		bleed_remaining = value
 var bleed_tick_interval: float = 0.75
 var bleed_tick_clock: float = 0.0
 var bleed_tick_damage: int = 0
@@ -825,18 +845,20 @@ func show_bleed_damage(amount: int) -> void:
 	_show_combat_text("BLEED " + str(amount), Color(1.0, 0.30, 0.25, 1.0), Vector2(-50.0, -126.0))
 
 func _tick_fear(delta: float) -> void:
-	fear_remaining = maxf(0.0, fear_remaining - delta)
+	if fear_remaining > 0.0: fear_remaining = maxf(0.0, fear_remaining - delta)
 
 func is_feared() -> bool:
 	return fear_remaining > 0.0
 
-func apply_fear(duration: float, source_position: Vector2) -> void:
+## `named`: the effect that brought it already shows its own name.
+func apply_fear(duration: float, source_position: Vector2, named: bool = false) -> void:
+	var landed: bool = not is_feared()
 	fear_remaining = maxf(fear_remaining, maxf(0.0, duration))
 	fear_source_position = source_position
 	if is_feared(): cancel_attack()
 	touch_vector = Vector2.ZERO
 	clear_click_path()
-	show_status_text("FEAR")
+	if landed and is_feared() and not named: show_debuff_name("공포")
 
 func _fear_velocity() -> Vector2:
 	var away: Vector2 = global_position - fear_source_position
@@ -845,45 +867,58 @@ func _fear_velocity() -> Vector2:
 	return _walk_velocity(away, move_speed) * fear_move_multiplier
 
 func _tick_hold(delta: float) -> void:
-	hold_remaining = maxf(0.0, hold_remaining - delta)
+	if hold_remaining > 0.0: hold_remaining = maxf(0.0, hold_remaining - delta)
 
 func is_held() -> bool:
 	return hold_remaining > 0.0
 
 func apply_hold(duration: float) -> void:
+	var landed: bool = not is_held()
 	hold_remaining = maxf(hold_remaining, maxf(0.0, duration))
 	velocity = Vector2.ZERO
 	touch_vector = Vector2.ZERO
 	clear_click_path()
-	show_status_text("HOLD")
+	if landed and is_held(): show_debuff_name("홀드")
 
 func _tick_silence(delta: float) -> void:
-	silence_remaining = maxf(0.0, silence_remaining - delta)
+	if silence_remaining > 0.0: silence_remaining = maxf(0.0, silence_remaining - delta)
 
 func is_silenced() -> bool:
 	return silence_remaining > 0.0 or source_523_spell_blocked
 
 func apply_silence(duration: float) -> void:
+	var landed: bool = silence_remaining <= 0.0
 	silence_remaining = maxf(silence_remaining, maxf(0.0, duration))
 	if is_silenced() and motion.active and motion.attack_style == "magic": cancel_attack()
-	show_status_text("SILENCE")
+	if landed and silence_remaining > 0.0: show_debuff_name("사일런스")
 
 func _tick_stun(delta: float) -> void:
-	stun_remaining = maxf(0.0, stun_remaining - delta)
+	if stun_remaining > 0.0: stun_remaining = maxf(0.0, stun_remaining - delta)
 
 func is_stunned() -> bool:
 	return stun_remaining > 0.0 or source_523_stunned
 
+## The name of a control over the head once, when it lands (original BuffClass
+## names, see player_debuffs523.gd); a refresh of the same one stays silent.
 func apply_stun(duration: float) -> void:
+	var landed: bool = stun_remaining <= 0.0
 	stun_remaining = maxf(stun_remaining, maxf(0.0, duration))
 	if is_stunned(): cancel_attack()
 	velocity = Vector2.ZERO
 	touch_vector = Vector2.ZERO
 	clear_click_path()
-	show_status_text("STUN")
+	if landed and stun_remaining > 0.0: show_debuff_name("스턴")
 
 func show_status_text(text_value: String) -> void:
 	_show_combat_text(text_value, Color(0.93, 0.78, 0.30, 1.0), Vector2(-45.0, -136.0))
+
+## The name of what stops the character, once when it lands. It uses the layer of
+## the numbers over monsters; hits, MISS and GUARD stay without text over the
+## player in play (_show_combat_text).
+func show_debuff_name(title: String) -> void:
+	var host: Node = get_parent()
+	if host is TwilightWorld: host.show_combat_number(global_position + Vector2(0.0, -136.0), title, Color(0.93, 0.78, 0.30, 1.0))
+	else: show_status_text(title)
 
 func clear_status_effects() -> void:
 	stun_remaining = 0.0

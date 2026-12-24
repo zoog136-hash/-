@@ -947,6 +947,9 @@
   },
   "rules523_npcattack_main_test": {
    "reason": "몬스터가 원본 NpcAttack 행(주사위·확률 비중·사거리)과 원본 마법으로 공격하고, 디버프가 제때 끝나며, 회복이 플레이어에게 가지 않는지 실제 Main에서 확인"
+  },
+  "rules523_debuffview_main_test": {
+   "reason": "몬스터 디버프가 원본 ListView_DBuff에 아이콘·남은 초로 보이고, 이름이 한 번 뜨고, 다음 타격과 표시 능력치가 함께 바뀌고 돌아오며, 잠금·스턴 뒤 AUTO가 스스로 다시 사냥하는지 실제 Main에서 확인"
   }
  }
 }
