@@ -1831,6 +1831,7 @@ func _refresh_equipment_effects() -> void:
 	var pve_part: float=TARGET_SCOPE523.worn_part(self,"damage_amp_pct","pve_amplification") if float(flags.damage_amp_pct)>0.0 else 0.0
 	flags.damage_amp_pct=float(flags.damage_amp_pct)-pve_part
 	flags.pve_damage_amp_pct=float(flags.pve_damage_amp_pct)+pve_part
+	flags.worn_general_reduction_pct=TARGET_SCOPE523.worn_part(self,"pve_damage_reduction_pct","general_reduction")
 	flags.hp_tick_amount=quest_recovery_hp+(UNIQUE_RECOVERY_AMOUNT if bool(flags.hpAbsoluteRecovery) or bool(flags.hpRecoveryTick) else 0)+int(card_collections.bonus("hp_regeneration:flat"))+halphas_star.catalog_bonus("hp_regen")
 	flags.mp_tick_amount=quest_recovery_mp+(UNIQUE_RECOVERY_AMOUNT if bool(flags.mpRecoveryTick) else 0)+source_mp_regeneration+_enhancement_stat_for_slots(EQUIPMENT_SLOT_ORDER,"mp_recovery")+int(growth.bonus("mp_regeneration:flat"))+int(card_collections.bonus("mp_regeneration:flat"))
 	flags.mp_tick_amount+=int(card_collections.bonus("absolute_mp_regeneration:flat"))+halphas_star.catalog_bonus("mp_regen")
@@ -13654,7 +13655,6 @@ func _apply_job_skill_damage(skill: Dictionary, target: TwilightMonster) -> void
 		stat_damage = _ranged_damage_stat()
 		crit_rate = _player_critical_rate("ranged")
 		hit_chance = _ranged_hit_chance(target)
-	stat_damage -= _pve_only_damage(target, "magic" if magic_style else "ranged" if ranged_style else "melee")
 	var hits: int = clampi(int(skill.get("hits", 1)), 1, 8)
 	var targets: Array[TwilightMonster] = [target]
 	var area_radius: float = maxf(0.0, float(skill.get("area_radius", 0.0)))
@@ -13706,6 +13706,8 @@ func _apply_job_skill_damage(skill: Dictionary, target: TwilightMonster) -> void
 		else:
 			victim_hit_chance = _melee_hit_chance(victim)
 		victim_hit_chance = clampf(victim_hit_chance + transform_accuracy, 0.05, 0.95)
+		# The PVE share leaves the damage of an AI user only: an area can hold both.
+		var victim_total: int = maxi(1, total_damage - int(round(float(_pve_only_damage(victim, style)) * transform_multiplier)))
 		var first_hit: int = int(skill.get("_single_hit_index", 0))
 		var last_hit: int = first_hit + 1 if skill.has("_single_hit_index") else hits
 		for hit_index: int in range(first_hit, last_hit):
@@ -13717,7 +13719,7 @@ func _apply_job_skill_damage(skill: Dictionary, target: TwilightMonster) -> void
 				continue
 			var chain_factor: float = pow(clampf(float(skill.get("chain_falloff", 1.0)), 0.2, 1.0), chain_index) if chain_limit > 1 else 1.0
 			var execute_factor: float = maxf(1.0, float(skill.get("execute_multiplier", 1.0))) if float(victim.hp) / maxf(1.0, float(victim.max_hp)) <= float(skill.get("execute_threshold", 0.0)) else 1.0
-			var damage: int = maxi(1, int(ceil(float(total_damage) / float(hits) * chain_factor * execute_factor)))
+			var damage: int = maxi(1, int(ceil(float(victim_total) / float(hits) * chain_factor * execute_factor)))
 			if style != "magic":
 				# A fresh size roll per successful physical skill hit; never on spells.
 				damage += _roll_weapon_damage(victim)
@@ -17742,9 +17744,11 @@ func _mastery_actual_weapon_type_uncached() -> int:
 
 
 ## Original DamageReductionPercent ("대미지 감소", every attacker) of the title,
-## cards, monster book, item collections and worn items.
+## cards, monster book, item collections and worn items (their part is kept
+## until the equipment changes).
 func _general_reduction_percent() -> float:
-	return float(_active_item_buff_total("damage_reduction_pct")+_catalog_stat_sum("damage_reduction_pct"))+TARGET_SCOPE523.worn_part(self,"pve_damage_reduction_pct","general_reduction")
+	_refresh_equipment_effects()
+	return float(_active_item_buff_total("damage_reduction_pct")+_catalog_stat_sum("damage_reduction_pct"))+float(equipment_effects.get("worn_general_reduction_pct",0.0))
 
 func _pve_reduction_percent(attack_type: String="",attacker_is_pc:bool=false) -> float:
 	var oracle:Script=preload("res://scripts/loot/native_manual_scrolls523.gd")

@@ -399,8 +399,28 @@ func pve_only() -> void:
 	var after: Array = [chances(npc), chances(user)]
 	evidence["hit chance"] = [chance, after]
 	for kind: int in 3: check(after[0][kind] > chance[0][kind] and is_equal_approx(after[1][kind], chance[1][kind]), "PVE 명중 on monsters only: %s -> %s" % [chance, after])
+	area_skill(totals)
 	world.card_collections.totals = totals
 	refresh()
+
+## One area that holds a monster and an AI user: each takes its own share,
+## whichever of them was aimed at.
+func area_skill(totals: Dictionary) -> void:
+	world.card_collections.totals = totals.merged({"pve_melee_damage:flat":400}, true)
+	for aimed: TwilightMonster in [npc, user]:
+		var lost: Dictionary = {}
+		for i: int in 60:
+			if lost.size() == 2: break
+			for target: TwilightMonster in [npc, user]:
+				target.max_hp = 2000000000
+				target.hp = target.max_hp
+				target.critical_resistance = 1000
+			user.damage_reduction = 0
+			user.pvp_reduction = 0
+			world._apply_job_skill_damage({"name":"검증 범위", "attack_style":"melee", "area_radius":300.0, "_volley_runtime":{"total_damage":1000}}, aimed)
+			if npc.hp < npc.max_hp: lost["monster"] = npc.max_hp - npc.hp
+			if user.hp < user.max_hp: lost["user"] = user.max_hp - user.hp
+		check(int(lost.get("monster", 0)) - int(lost.get("user", 0)) == 400, "PVE 추가 대미지 400 in an area reaches the monster only: %s" % [lost])
 
 func original_percent(id: int, level: int, types: Array) -> float:
 	var total: float = 0.0
