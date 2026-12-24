@@ -96,7 +96,8 @@ func both_ways(view: Control, label: String) -> void:
 	var saved: bool = BLEND.screen_copy_available
 	var spine: Node = view._nodes.spine
 	var most: int = 0
-	spine.set_process(false)
+	# The flames and lights of the effect layers would move between two pictures.
+	paused = true
 	for part: float in [0.0, 0.35, 0.7]:
 		spine.advance(spine._clips[spine._clip].duration * (0.0 if part == 0.0 else 0.35))
 		var pictures: Array[Image] = []
@@ -114,7 +115,7 @@ func both_ways(view: Control, label: String) -> void:
 				if absf(exact.r - phone.r) + absf(exact.g - phone.g) + absf(exact.b - phone.b) > 0.3: different += 16
 		most = maxi(most, different)
 	BLEND.screen_copy_available = saved
-	spine.set_process(true)
+	paused = false
 	evidence[label + " differs"] = most
 	check(most < 440 * 560 / 50, label + ": the phone's drawing shows the exact picture (%d pixels differ)" % most)
 
