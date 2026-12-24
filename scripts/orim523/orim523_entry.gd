@@ -28,6 +28,7 @@ const HIDDEN_ROW := 43
 ## UITextData_Korean sentences of this screen: id -> the same text for a
 ## launch without the tables.
 const TEXTS := {
+	44854:"이전 스테이지를 클리어해야 합니다.",
 	51982:"캐릭터를 선택하세요.",
 	51992:"레벨 {0} 이상의 캐릭터만 입장 가능합니다.",
 	52002:"1일 이용 가능한 모든 횟수를 소진하였습니다.",

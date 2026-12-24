@@ -7,7 +7,7 @@ extends "res://tests/skill_merge_probability_main_test.gd"
 ## and the share rows run.
 ## -- --capture-dir=<dir> saves screenshots (never commit them).
 const FUSION=preload("res://scripts/ui/original_ui/source_main_card_fusion_window.gd")
-const CARDS=preload("res://scripts/card_draw_fusion.gd")
+const CARDS=preload("res://scripts/cards/card_fusion523.gd")
 const POINTS=preload("res://scripts/cards/source_fusion_points523.gd")
 const MIX: String=FUSION.P+"Nd_CardMix/"
 const HELP: String=FUSION.P+"Nd_Mileage/Btn_HelpBox"
@@ -70,7 +70,9 @@ func draws_from_list(rules: RefCounted, category: String, grade: String, count: 
 	var cards: Array=target.cards
 	var rows: Array=POPUP.card_shares(cards)
 	ck(not rows.is_empty() and rows.size()==cards.size() and absf(total(rows)-100.0)<0.0000001,"%s %s %s: the shares of a success sum to 100%%" % [where,category,grade])
-	var materials: Array=rules.pools[category][grade].filter(func(card: Dictionary) -> bool:return not rules.source_merge_blocked.has(category+":"+str(card.id)))
+	# A card that never comes out of a fusion is material like any other.
+	var materials: Array=rules.pools[category][grade].filter(func(card: Dictionary) -> bool:return rules.source_merge_blocked.has(category+":"+str(card.id)))
+	if materials.is_empty():materials=rules.pools[category][grade]
 	if not ck(not materials.is_empty(),"%s %s %s: a material" % [where,category,grade]):return target
 	var material: String=str(materials[0].id)
 	rules.owned[category][material]=true
@@ -82,7 +84,7 @@ func draws_from_list(rules: RefCounted, category: String, grade: String, count: 
 		probe.seed=value
 		rules.rng.seed=value
 		var success: bool=probe.randi_range(0,9999)<int(target.chance)
-		var pool: Array=cards if success else rules.pools[category][grade]
+		var pool: Array=cards if success else rules.fusion_pools[category][grade]
 		var picked: String=str(pool[probe.randi_range(0,pool.size()-1)].id)
 		var done: Dictionary=rules.fuse(category,grade)
 		if not done.get("ok",false):
@@ -105,7 +107,7 @@ func rule_checks() -> void:
 	for category: String in CARDS.CATEGORIES:
 		for grade: String in CARDS.GRADES:
 			var target: Dictionary=draws_from_list(rules,category,grade,60,"rule")
-			if grade!="유일":ck(target.grade==CARDS.FUSION_NEXT[grade] and target.chance==CARDS.FUSION_WEIGHTS[grade] and target.cards.size()==3+CARDS.GRADES.find(target.grade),"%s %s: every drawable %s card, the cards barred as material too, no pending one" % [category,grade,target.grade])
+			if grade!="유일":ck(target.grade==CARDS.FUSION_NEXT[grade] and target.chance==CARDS.FUSION_WEIGHTS[grade] and target.cards.size()==2+CARDS.GRADES.find(target.grade),"%s %s: every %s card but the one that never comes out of a fusion and the pending one" % [category,grade,target.grade])
 	ck(FUSION.fusion_target(rules,"스킬","고급").is_empty() and FUSION.fusion_target(rules,"변신","없음").is_empty() and FUSION.fusion_target(null,"변신","고급").is_empty(),"unknown category and grade")
 	var weighted: Array=POPUP.weighted_shares([{"record":{"name":"가","source_card_id":85},"chance":58000},{"record":{"name":"나"},"chance":942000}],POINTS.WEIGHT)
 	ck(is_equal_approx(weighted[0].percent,5.8) and is_equal_approx(weighted[1].percent,94.2) and weighted[0].card_id==85,"the reward rows keep their own weights")
@@ -342,7 +344,7 @@ func sentences() -> void:
 	hud.message_label.text=""
 	await press(window,MIX+"Btn_Auto")
 	ck(shown()=="자동 등록할 카드가 없습니다." and shown()==str(DEF.row("UITextData_Korean",21243).Description),"자동 등록 without a duplicate: "+shown())
-	var material: String=str(cards.pools["변신"]["고급"].filter(func(card: Dictionary) -> bool:return FUSION._eligible(card.record))[0].id)
+	var material: String=str(cards.pools["변신"]["고급"][0].id)
 	cards.owned["변신"][material]=true
 	cards.spare["변신"][material]=4
 	w._update_hud()
@@ -365,7 +367,7 @@ func fusion_still_works() -> void:
 	var cards: RefCounted=w.card_draw_fusion
 	for category: String in CARDS.CATEGORIES:
 		var pool: Array=FUSION.fusion_target(cards,category,"고급").cards
-		var material: Dictionary=cards.pools[category]["고급"].filter(func(card: Dictionary) -> bool:return FUSION._eligible(card.record))[0]
+		var material: Dictionary=cards.pools[category]["고급"][0]
 		cards.owned[category][material.id]=true
 		cards.spare[category][material.id]=4
 		w._update_hud()

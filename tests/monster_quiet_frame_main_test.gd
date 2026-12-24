@@ -69,7 +69,21 @@ func spawn(world: Node) -> TwilightMonster:
 	mob.setup({"name":"시험 몬스터", "hp":100000, "lv":50, "atk":0, "def":0}, world.player, world, null)
 	mob.set_physics_process(false)
 	mob.global_position = world.player.global_position + Vector2(60, 0)
+	# As the field places it: a monster far from its home walks back instead.
+	mob.home_position = mob.global_position
 	return mob
+
+## The hero enters the world in a town, where every monster gives up its fight.
+func leave_safe_ground(world: Node) -> void:
+	if world.field_map == null: return
+	var from: Vector2 = world.player.global_position
+	for step: int in 200:
+		for turn: int in 8:
+			var near: Dictionary = world.field_map.nearest_clear_point(from + Vector2.from_angle(turn * TAU / 8.0) * step * 150.0)
+			if near.ok and not world.field_map.is_safe(near.position):
+				world.player.global_position = near.position
+				return
+	check(false, "ground outside the safe zone is found")
 
 func held(mob: TwilightMonster) -> bool: return mob.is_stunned() or mob.is_held() or mob.is_feared() or mob.custom_frozen()
 
@@ -255,6 +269,7 @@ func run() -> void:
 	root.add_child(world); world.set_process(false); world.save_timer = -100000
 	check(QA.enter_game(world), "actual Main entry")
 	world.field_population.set_process(false); world.player.set_physics_process(false); world.player.auto_enabled = false
+	leave_safe_ground(world)
 	controls(world)
 	hidden_media(world)
 	world.queue_free(); await process_frame

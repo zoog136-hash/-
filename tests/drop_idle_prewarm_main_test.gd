@@ -71,10 +71,12 @@ func _run() -> void:
 		evidence["runtime"] = "no admitted original kind on this map: idle checks skipped"
 		_finish(world); return
 	identities = identities.slice(0, mini(identities.size(), DROPS.DOCUMENT_CACHE_LIMIT))
-	# Reference: a cold build of each kind's candidates.
+	# Reference: a cold build of each kind's candidates, read as a kill reads
+	# them (reward_row_drops523 lets the original box and recipe book rows in).
 	var reference: Dictionary = {}
 	for identity: Dictionary in identities:
 		_cold()
+		preload("res://scripts/loot/reward_row_drops523.gd").prepare(identity)
 		reference[int(identity.source_npc_id)] = DROPS.candidates(identity, world.loot_catalog, true)
 	# Cold caches, every kind queued as if the loading time had run out.
 	_cold()

@@ -1,5 +1,6 @@
 extends "res://scripts/hud_v20.gd"
 const BACK_KEY = preload("res://scripts/ui/back_key.gd")
+const AUTO_SALE_QUESTION = preload("res://scripts/ui/auto_sale_question.gd")
 const FixedReview = preload("res://scripts/ui/original_ui/source_main_awakening_review.gd")
 const QuantityReview = preload("res://scripts/ui/original_ui/source_main_quantity_review.gd")
 const GRADE_COLORS = preload("res://scripts/loot/current523_item_grade.gd")
@@ -1155,6 +1156,7 @@ func _render_quickslots(inventory: Dictionary,_buffs: Dictionary) -> void:
 		elif not counted.is_empty(): original_main_ui_controller.refresh_quickslots(counted)
 
 func append_log(value: String) -> void:
+	if _craft_report_held(value,false):return
 	value = preload("res://scripts/ui/release_text.gd").notice(value)
 	value = preload("res://scripts/ui/source523_item_identity.gd").screen_text(value)
 	log_history.append(value)
@@ -1172,6 +1174,7 @@ func show_message(text: String) -> void:
 	# The original 카드 뽑기 window covers the screen: the grant line stays in
 	# the log (callers append it) and does not lie over the cards.
 	if original_gacha_reveal_open():return
+	if _craft_report_held(text,true):return
 	_show_local_message(text)
 
 ## A refusal of the player's own use while the result is open (hud.gd): the
@@ -1847,6 +1850,7 @@ func open_npc_shop(npc_id: String = "") -> void:
 			if pointer_transfer != null: pointer_transfer.cancel()
 			workspace.hide()
 			_sync_screen_focus()
+			if original_main_ui_controller.store_window_is_open() and original_main_ui_controller.store_window().sells(): AUTO_SALE_QUESTION.window_opened(self)
 			return
 	# The TWILIGHT shop panel is built only when the original store window
 	# did not open (it was built and hidden on every original store visit).
@@ -1922,6 +1926,11 @@ func open_crafting(recipe_id: String = "") -> void:
 	var screen := CraftUI.new()
 	workspace.mount(screen)
 	screen.configure(self)
+
+## A committed craft names its result in a notice and a log line. The original
+## 제작 window shows the result itself, after its bar: until then it keeps both.
+func _craft_report_held(text: String, notice: bool) -> bool:
+	return text.begins_with("제작 ") and is_instance_valid(original_main_ui_controller) and original_main_ui_controller.production_window_is_open() and original_main_ui_controller.production_window().hold_craft_report(text,notice)
 
 func finish_crafting_transaction() -> void:
 	# The mounted production window was refreshed with the new inventory.
@@ -2099,13 +2108,15 @@ func open_item_sell(npc_id: String="") -> void:
 	screen.configure(self)
 	transaction_view = screen
 	show_companion_bag()
+	AUTO_SALE_QUESTION.window_opened(self)
 
-func open_inventory_automation_settings(mode: String) -> void:
+func open_inventory_automation_settings(mode: String, ask: bool = true) -> void:
 	_open_window("inventory_automation","자동 정비","자동으로 보관하거나 판매할 아이템")
 	var screen := preload("res://scripts/ui/inventory_automation_settings.gd").new()
 	workspace.mount(screen)
 	screen.configure(self,mode)
 	transaction_view = screen
+	if ask: AUTO_SALE_QUESTION.window_opened(self)
 
 func open_equipment_category_settings(selector_id: int = 45011) -> void:
 	_open_window("equipment_category","장비 범주 선택","가지고 있는 장비만 · 미리 보기 후 확인")
@@ -2229,8 +2240,8 @@ func open_pvp_book() -> void:
 
 func open_schedule() -> void:
 	_open_window("auto","자동사냥","")
-	if _open_original_feature("schedule"):return
-	open_macro_info()
+	if not _open_original_feature("schedule"): open_macro_info()
+	AUTO_SALE_QUESTION.window_opened(self)
 
 func open_macro_info() -> void:
 	_open_window("auto","자동사냥","사냥 상태 · 전투와 습득")
@@ -2869,14 +2880,15 @@ func open_siege523() -> void:
 	_open_window("siege523","성 관리","")
 	if not _open_original_feature("siege"): open_ai_users()
 
-## 켄트 성 관리 (castle_panel.gd): what the castle gives its holder.
-func open_kent_castle523() -> void:
-	_open_window("kent_castle523","켄트 성","성주 혜택")
+## 성 관리 (castle_panel.gd): what a castle gives its holder.
+func open_kent_castle523(castle: int = 3) -> void:
+	_open_window("kent_castle523",{3:"켄트 성",54:"기란 성",68:"아덴 성"}[castle],"성주 혜택")
 	var scroll := ScrollContainer.new()
 	scroll.name = "KentCastleScroll"
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	workspace.mount(scroll)
 	var view := preload("res://scripts/siege523/castle_panel.gd").new()
+	view.castle = castle
 	scroll.add_child(view)
 	view.configure(self, scroll)
 
@@ -3949,6 +3961,7 @@ func _refresh_card_controls() -> void:
 	var grade_name: String = source_grades[clampi(grade_index, 0, source_grades.size() - 1)]
 	var available: int = 0
 	var seen: Dictionary = {}
+	category_spare = _fusion_spares(category)
 	for raw: Variant in catalog_data.get(category, []) as Array:
 		if not (raw is Dictionary):
 			continue
@@ -3967,6 +3980,10 @@ func _refresh_card_controls() -> void:
 func _request_card_pack_draw() -> void:
 	if developer_tools_visible() and CARD_RULES.CATEGORIES.has(catalog_category):
 		card_pack_draw_requested.emit(catalog_category)
+
+## The copies a fusion may spend (card_fusion523.gd).
+func _fusion_spares(category: String) -> Dictionary:
+	return preload("res://scripts/cards/card_fusion523.gd").free_spares(card_collection_state.get("spare",{}).get(category,{}),card_collection_state.get("source_card_receipts",[]),category)
 
 func _request_card_fusion() -> void:
 	if card_fusion_grade_select == null or not CARD_RULES.CATEGORIES.has(catalog_category): return
@@ -3992,10 +4009,9 @@ func _confirm_card_fusion_request(category: String, grade_name: String, selectio
 	# Like the 11-card draw, several fusions can run at once (up to 10).
 	var available: int = 0
 	var seen: Dictionary = {}
-	var category_spare: Dictionary = (card_collection_state.get("spare",{}) as Dictionary).get(category,{}) as Dictionary
+	var category_spare: Dictionary = _fusion_spares(category)
 	for raw: Variant in catalog_data.get(category,[]) as Array:
 		if not raw is Dictionary or str((raw as Dictionary).get("grade","")) != grade_name: continue
-		if not preload("res://scripts/ui/original_ui/source_main_card_fusion_window.gd")._eligible(raw): continue
 		var identity: String = CARD_RULES.card_id(raw as Dictionary)
 		if identity.is_empty() or seen.has(identity): continue
 		seen[identity] = true
@@ -4409,7 +4425,7 @@ func _on_catalog_item_selected(index: int) -> void:
 	if catalog_category=="아이템":
 		var owned := int(lineage_inventory_ui.inventory.get(item_name,0)) if lineage_inventory_ui!=null else 0
 		catalog_detail.text+="\n보유 수량: %d" % owned
-		var native_details: String = preload("res://scripts/loot/patch523_monster_drops.gd").item_details(selected_catalog_record)
+		var native_details: String = preload("res://scripts/cards/mystery_card523.gd").described(preload("res://scripts/loot/patch523_monster_drops.gd").item_details(selected_catalog_record) + preload("res://scripts/loot/box_original_chance523.gd").text(selected_catalog_record), selected_catalog_record)
 		if not native_details.is_empty(): catalog_detail.text += "\n\n" + UI.safe(native_details)
 		var developer: bool = developer_tools_visible()
 		if developer: catalog_detail.text += "\n\n" + UI.safe(preload("res://scripts/loot/patch523_monster_drops.gd").source_text(selected_catalog_record))

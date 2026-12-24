@@ -38,6 +38,35 @@ class Host extends Node:
 		saved = staged.duplicate(true)
 		return OK
 	func snapshot() -> String: return JSON.stringify([inventory,item_instances,warehouse.snapshot(),gold,automation.state])
+## Rules of an earlier version sell what they sold and wait for the player's
+## answer with the rest; a list started from empty needs none.
+func _consent() -> void:
+	var host := Host.new()
+	var service = AUTO.new()
+	host.automation = service
+	service.configure(host)
+	check(not AUTO.valid({"sell_confirmed":1}) and AUTO.valid({"sell_confirmed":true}),"the answer is a boolean")
+	check(service.sale_confirmed() and service.set_target("deposit","HP 물약","",true).ok and not service.state.has("sell_confirmed"),"a deposit rule asks and answers nothing")
+	check(service.set_target("sell","HP 물약","",true,50).ok and service.state.sell_confirmed == true,"the first sale rule is the answer")
+	var older: Dictionary = service.state.duplicate(true)
+	older.erase("sell_confirmed")
+	service.restore(JSON.parse_string(JSON.stringify(older)))
+	check(not service.sale_confirmed() and not service.state.has("sell_confirmed"),"older rules have none")
+	check(service.set_target("sell","수정 단검","c",true).ok and not service.sale_confirmed(),"and a new rule beside them gives none")
+	var question: Dictionary = service.sale_question()
+	check(question.ok and question.rows.size() == 2 and question.rows[0].held == 250 and question.rows[0].quantity == 200 and question.payment == question.rows[0].payment+question.rows[1].payment and question.payment > 0,"the question carries the real plan: %s" % [question])
+	var plan: Dictionary = service.preview("sell")
+	check(plan.ok and plan.payment == question.payment and plan.skipped.is_empty(),"items it already sold keep selling")
+	check(not service.confirm_sale([]).ok and not service.sale_confirmed(),"another list than the one shown is refused")
+	host.fail_write = true
+	check(not service.confirm_sale(question.rules).ok and not service.sale_confirmed(),"a failed save is no answer")
+	host.fail_write = false
+	check(service.confirm_sale(question.rules).ok and service.sale_confirmed() and host.saved.inventory_automation.sell_confirmed == true,"판매 시작 is saved")
+	service.restore(older)
+	check(service.clear("sell").ok and not service.state.has("sell_confirmed") and service.set_target("sell","HP 물약","",true).ok and service.sale_confirmed(),"a list cleared and filled again counts as new")
+	host.hud.free()
+	host.free()
+
 func check(ok: bool, label: String) -> void:
 	checks += 1
 	if not ok: failures.append(label); printerr("AUTO_FAIL: "+label)
@@ -47,6 +76,7 @@ func run() -> void:
 	var service = AUTO.new()
 	host.automation = service
 	service.configure(host)
+	_consent()
 	check(AUTO.valid({}),"legacy missing state defaults empty")
 	for malformed: Variant in [null,{"version":2},{"sell":"all"},{"sell":[{"name":"HP 물약","identity":"x","keep":-1}]},{"sell":[{"name":"HP 물약","identity":"x","keep":1.5}]}]: check(not AUTO.valid(malformed),"malformed state rejected")
 	check(not service.set_target("sell","귀속품","",true).ok,"bound sale denied")
