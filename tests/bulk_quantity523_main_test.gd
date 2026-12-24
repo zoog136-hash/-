@@ -12,6 +12,7 @@ extends "res://tests/original_held_potion_trade_audit.gd"
 ## restart. `--shots=<absolute dir>` keeps pictures (GL only).
 const VAULT := preload("res://scripts/warehouse/local_warehouse.gd")
 const BATCH := preload("res://scripts/warehouse/warehouse_batch.gd")
+const IDENTITY := preload("res://scripts/ui/source523_item_identity.gd")
 const SALE := preload("res://scripts/shop/local_buyback.gd")
 const KEYPAD := preload("res://scripts/ui/original_ui/source_main_calculator.gd")
 ## [일반] 약탈한 금화: MaxStackAmount 99,999,999, Weight 1, Cost 50,000 × 100%.
@@ -220,6 +221,10 @@ func _sell_amount(window: RefCounted, item: String, uid: String, amount: int, la
 	var unit: int = int(world.source_shop.sale_quote(item, 1, uid).unit)
 	var asked: String = "".join(asks._pages).replace("\n", "").replace(" ", "")
 	check(asked.contains("×" + STORE.price_text(amount)) and asked.contains("총" + STORE.price_text(amount * unit) + "아데나"), "the box names count and total: " + asked)
+	var entry: Dictionary = world.item_instances.get(uid, {}).get("record", {})
+	var shown: String = IDENTITY.display_name(entry if not entry.is_empty() else world._find_catalog_item_record(item), item)
+	check(asked.begins_with(shown.replace(" ", "") + "×") and not asked.contains("원본#") and not asked.contains("[원본") and not shown.is_empty(), "the box shows the item's own name: %s / %s" % [asked, shown])
+	evidence["box " + shown] = asked
 	if not label.is_empty(): await shot(label + "-review")
 	if cancel:
 		await SALE_REVIEW.confirm_sale(self, world.hud, false)

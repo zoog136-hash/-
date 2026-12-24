@@ -983,11 +983,15 @@ func _sale_review(amount: int, name: String, id: String, original_sale: bool, ti
 	if not is_open() or not sells() or ticket!=_sale_ticket:return
 	var hud: Node=_hud.get_ref()
 	if hud==null:return
-	var quote: Dictionary=_sale_quote(hud.get_parent(),amount,name,id,original_sale)
+	var world: Object=hud.get_parent()
+	var quote: Dictionary=_sale_quote(world,amount,name,id,original_sale)
 	if not quote.get("ok",false):
 		hud.show_message(str(quote.get("reason","판매할 수 없는 아이템입니다")))
 		return
-	var body: String="%s ×%s\n총 %s 아데나에 판매합니다" % [name,price_text(amount),price_text(int(quote.payment))]
+	var record: Dictionary=world.item_instances.get(id,{}).get("record",{})
+	if record.is_empty():record=world._find_catalog_item_record(name)
+	var shown: String=preload("res://scripts/ui/source523_item_identity.gd").display_name(record,name)
+	var body: String="%s ×%s\n총 %s 아데나에 판매합니다" % [shown,price_text(amount),price_text(int(quote.payment))]
 	hud.confirm_source_action("판매 확인",body,"판매",Callable(self,"_sale_confirmed").bind(amount,int(quote.payment),name,id,original_sale,ticket),true)
 
 func _sale_confirmed(_count: int, amount: int, payment: int, name: String, id: String, original_sale: bool, ticket: int) -> void:
