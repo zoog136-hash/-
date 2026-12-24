@@ -113,13 +113,16 @@ func fight() -> void:
 	press_screen(wolf.get_global_transform_with_canvas().origin,true);await process_frame
 	press_screen(wolf.get_global_transform_with_canvas().origin,false);await process_frame
 	ck(w.selected_monster==before,"a touch does not make it the character's target")
+	# The original screen shows no attack, target or AUTO button in the run; what
+	# still sends their signals (a key) changes nothing either.
 	var combat: Dictionary=controller._combat.ROOTS[controller._combat_scene.source_member]
-	for button: String in ["attack","target"]:
-		if combat.has(button) and not await tap(area(controller._combat_scene.source_nodes.get(combat[button])),"original "+button+" button"):return
-	ck(w.pending_attack.is_empty() and w.selected_monster==before,"attack and target buttons stay without effect")
+	ck(controller.orim_run_is_shown() and [combat.attack,combat.auto,24560].all(func(offset: int) -> bool:return not controller._combat_scene.source_nodes[offset].is_visible_in_tree()),"the original run screen has no attack, target or AUTO button")
+	h.attack_pressed.emit();h.target_pressed.emit()
+	await process_frame
+	ck(w.pending_attack.is_empty() and w.selected_monster==before,"attack and target stay without effect")
 	wolf.take_damage(9999,false,"melee");wolf.take_damage(9999,false,"skill_counter")
 	ck(wolf.hp==hits and not wolf.dead,"no hit of the character hurts it")
-	if not await tap(area(controller._combat_scene.source_nodes.get(combat.auto)),"original AUTO button"):return
+	h.auto_pressed.emit()
 	for i: int in 20:await process_frame
 	ck(not w.player.auto_enabled,"AUTO is put back off")
 	ck(is_equal_approx(w.player.walk_speed_multiplier(),1.0),"the hero walks at the original base speed: %.2f" % w.player.walk_speed_multiplier())

@@ -58,7 +58,7 @@ func enabled() -> bool:
 	return not (prefs is Dictionary and (prefs as Dictionary).get(SETTING_ENABLED, true) == false)
 
 func set_enabled(value: bool) -> void:
-	if world == null or battle() != null or war.running(): return
+	if world == null or battle() != null or siege_running(): return
 	world.ui_preferences[SETTING_ENABLED] = value
 	if value: on_map_changed()
 	else: clear_actors()
@@ -86,15 +86,16 @@ func export_state() -> Dictionary:
 	var saved: Dictionary=state.export_state()
 	var battle: Dictionary=siege.export_state()
 	if not battle.is_empty():saved[siege.KEY]=battle
-	var castle: Dictionary=war.export_state()
-	if not castle.is_empty():saved[war.KEY]=castle
+	for castle: RefCounted in wars:
+		var held: Dictionary=castle.export_state()
+		if not held.is_empty():saved[castle.key]=held
 	return saved
 
 ## `level`: the loaded level of the player. The save is read while the game
 ## starts, before configure() gives this service the world.
 func import_state(raw: Variant, level: int = 0) -> void:
 	siege.import_state(raw.get(siege.KEY,{}) if raw is Dictionary else {})
-	war.import_state(raw.get(war.KEY,{}) if raw is Dictionary else {})
+	for castle: RefCounted in wars:castle.import_state(raw.get(castle.key,{}) if raw is Dictionary else {})
 	clear_actors()
 	state.player_level = level if level > 0 else player_level()
 	state.import_state(raw)
@@ -142,12 +143,50 @@ func society() -> RefCounted:
 var _society_clock: float = 0.0
 var raid: RefCounted = RAID.new(self)
 var siege:=preload("res://scripts/ai_users/kent_siege.gd").new(self)
-## The Sunday 켄트 성 공성전 (scripts/siege523/kent_war.gd); `siege` is practice.
-var war:=preload("res://scripts/siege523/kent_war.gd").new(self)
+## The Sunday sieges, one for each castle (scripts/siege523/castle_war.gd);
+## `war` is 켄트 성's, `siege` is practice.
+const CASTLE_WAR=preload("res://scripts/siege523/castle_war.gd")
+var wars: Array=CASTLE_WAR.RULES.CASTLES.keys().map(func(id: int) -> RefCounted:return CASTLE_WAR.new(self,id))
+var war: RefCounted=wars[0]
+
+func castle_war(id: int) -> RefCounted:
+	for castle: RefCounted in wars:if castle.castle==id:return castle
+	return null
+
+func siege_running() -> bool:return wars.any(func(castle: RefCounted) -> bool:return castle.running())
+
+## Whether the player holds this castle (0: any).
+func owns_castle(id: int=0) -> bool:
+	for castle: RefCounted in wars:if (id==0 or castle.castle==id) and castle.owned():return true
+	return false
+
+func seal_value(bonus: String) -> int:
+	var total: int=0
+	for castle: RefCounted in wars:if castle.mounted:total+=castle.seal_value(bonus)
+	return total
+
+## The siege on the screen: first one whose crown is about to be lost.
+func shown_war() -> RefCounted:
+	var losing: RefCounted=null
+	for castle: RefCounted in wars:
+		if castle.away_left()>=0 and (losing==null or castle.away_left()<losing.away_left()):losing=castle
+	return losing if losing!=null else siege_war()
+
+## From the strip itself: a dead player's service stands still.
+func show_sieges() -> void:
+	for castle: RefCounted in wars:castle._show_strip()
+
+## The siege that counts now: the one on this field, a running one, one
+## that takes declarations, else 켄트 성's.
+func siege_war() -> RefCounted:
+	if wars.size()==1:return war
+	for asked: String in ["active","attacking","running","preparing"]:
+		for castle: RefCounted in wars:if castle.call(asked):return castle
+	return war
 
 ## The siege whose people the AI users on this field are now, or null.
 func battle() -> Object:
-	return siege if siege.active() else (war if war.active() else null)
+	return siege if siege.active() else (siege_war() if siege_war().active() else null)
 
 ## Brings up to `count` of the clan's AI members next to `near` for a clan
 ## raid (those already on the field included). Returns how many fight.
@@ -254,7 +293,7 @@ func clear_actors() -> void:
 	_populated = false
 
 func on_map_changed() -> void:
-	war.leave_map()
+	for castle: RefCounted in wars:castle.leave_map()
 	if siege.active():
 		siege.detach()
 		clear_actors()
@@ -291,8 +330,8 @@ func _spawn_position() -> Vector2:
 	return field_point(world.player.global_position, float(STATE.rule("population","spawn_min_distance",260.0)), float(STATE.rule("population","spawn_max_distance",1100.0)))
 
 func wander_point(actor: TwilightAiUser) -> Vector2:
-	if war.active():
-		var post: Vector2 = war.post(actor)
+	if siege_war().active():
+		var post: Vector2 = siege_war().post(actor)
 		return field_point(post, 0.0, 160.0) if post.is_finite() else Vector2.INF
 	return field_point(actor.global_position, 80.0, 460.0)
 
@@ -360,8 +399,8 @@ func tick(delta: float) -> void:
 		siege.tick()
 		if siege.mounted:refresh_source_bodies()
 		return
-	war.tick(delta)
-	if war.active():
+	for castle: RefCounted in wars:castle.tick(delta)
+	if siege_war().active():
 		refresh_source_bodies()
 		return
 	_society_tick(delta)
@@ -717,7 +756,7 @@ func claim_monster_kill(monster: TwilightMonster) -> bool:
 ## Excluded from "attack the nearest visible target" unless hostile to the
 ## player (원본: 공격 버튼은 몬스터 우선, 적대 유저만 자동 지정).
 func excluded_from_nearest(actor: TwilightMonster) -> bool:
-	if actor.has_meta("kent_castle") and actor.get("siege_kind")!=null: return not war.may_hit(actor,false)
+	if actor.has_meta(CASTLE_WAR.MARK) and actor.get("siege_kind")!=null: return not siege_war().may_hit(actor,false)
 	if not actor is TwilightAiUser: return false
 	if battle()!=null:return actor.get_meta(siege.KEY,"")!="guard"
 	return relation(PLAYER, (actor as TwilightAiUser).user_id) != "hostile" and relation((actor as TwilightAiUser).user_id, PLAYER) != "hostile"
