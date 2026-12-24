@@ -17,6 +17,9 @@ const STEP: float = 0.1
 const TARGET_LIMIT: int = 32
 const TARGET_LIMIT_LOW: int = 12
 const SCREEN_MARGIN: float = 160.0
+## An area debuff starts its pictures over the next frames: 32 made in one frame
+## held it for 15 ms and more on a PC.
+const STARTS_PER_FRAME: int = 2
 ## A state given without a spell row of its own (a monster's plain stunning
 ## hit, a converted skill): the row every ordinary NPC stun, the common 사일런스
 ## and the common 슬로우 use. The original has no picture for NPC_hold.
@@ -35,6 +38,8 @@ var _player_key: String = ""
 var _player_wanted: Dictionary = {} # sprite -> StatusEffectAttr row
 var _player_shown: Dictionary = {} # sprite -> picture
 var _targets: Array[Dictionary] = []
+var _actions: Dictionary = {} # sprite -> 1, or 2 with an action for each body pose
+var _starts: int = 0
 var _absent: Dictionary = {} # sprite -> why the installed pack cannot draw it
 static var _data: Dictionary = {}
 
@@ -144,6 +149,7 @@ func tick(delta: float) -> void:
 	_clock += delta
 	if _clock < STEP: return
 	_clock = 0.0
+	_starts = STARTS_PER_FRAME
 	var world: Node = _world()
 	if world == null or not is_instance_valid(world.player): return
 	_tick_player(world)
@@ -160,6 +166,7 @@ func tick(delta: float) -> void:
 			_show(world, target, entry.row, entry.picture)
 			limit -= 1
 		else: _rest(entry.picture)
+	if _starts <= 0: _clock = STEP
 
 static func _on_screen(body: Node2D) -> bool:
 	return body.is_visible_in_tree() and body.get_viewport().get_visible_rect().grow(SCREEN_MARGIN).has_point(body.get_global_transform_with_canvas().origin)
@@ -239,17 +246,18 @@ func _wanted(world: Node) -> Dictionary:
 func _show(world: Node, body: Node2D, row: Dictionary, picture: Dictionary) -> void:
 	var sprite: int = _int(row.Value)
 	if _absent.has(sprite): return
-	if not picture.has("actions"):
-		# One action, or one for each body pose: asked once per picture.
+	if not _actions.has(sprite):
 		var alone: Dictionary = EFFECT.select_table_effect(ATTR, row, "Value", world.player.original_source_preview._reference_request_context)
-		if alone.get("ok", false): picture["actions"] = 1
-		elif str(alone.get("reason", "")) == "current523_effect_original_action_selection_not_unique": picture["actions"] = 2
+		if alone.get("ok", false): _actions[sprite] = 1
+		elif str(alone.get("reason", "")) == "current523_effect_original_action_selection_not_unique": _actions[sprite] = 2
 		else:
 			_absent[sprite] = str(alone.get("reason", ""))
 			return
 	var walking: bool = body.get("velocity") is Vector2 and not (body.velocity as Vector2).is_zero_approx()
-	var action: int = -1 if int(picture.actions) == 1 else (WALK_ACTION if walking else STAND_ACTION)
+	var action: int = -1 if int(_actions[sprite]) == 1 else (WALK_ACTION if walking else STAND_ACTION)
 	if not picture.has(action) or not is_instance_valid(picture[action]):
+		if _starts <= 0: return
+		_starts -= 1
 		var view: Node2D = world.player.original_source_preview.make_looping_table_effect(ATTR, row, "Value", action)
 		if view == null:
 			_absent[sprite] = str(world.player.original_source_preview.source_effect_status.get("reason", ""))
@@ -281,4 +289,5 @@ func clear() -> void:
 	_player_wanted.clear()
 	_player_key = ""
 	_absent.clear()
+	_actions.clear()
 	_source_rows.clear()
