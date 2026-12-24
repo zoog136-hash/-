@@ -80,11 +80,11 @@ func _build_spec(record: Dictionary) -> Dictionary:
 		var grade_label: Dictionary = runtime.catalog.row("DescData_Korean",int(grade.get("DescID",0)))
 		if category.is_empty() or grade_label.get("Description") != "희귀": return {"error":"원본 미스터리 카드 덱·등급 연결 필요"}
 		var hero: int = int(runtime.economy.settings.get("mystery_hero_weight_per_10000",-1))
-		if hero < 0 or hero > 10000: return {"error":"미스터리 자체 확률 설정 확인 필요"}
+		if hero < 0 or hero > 10000: return {"error":"지금은 사용할 수 없는 아이템입니다"}
 		for title: String in ["희귀","영웅"]:
 			if _mystery_pool(category,title).is_empty(): return {"error":"현재 카드 추첨 풀 필요"}
-		var pool_label: String = "현재 원본의 제한 없는 카드" if runtime.economy.settings.get("mystery_pool_policy","current_unrestricted_pack_cards") == "current_unrestricted_pack_cards" else "기존 게임 카드"
-		return {"kind":"mystery","category":category,"hero_weight":hero,"label":"자체 확률 · 영웅 %.2f%% / 희귀 %.2f%% · 선택 등급 내 동일 확률 · %s" % [float(hero)/100.0,float(10000-hero)/100.0,pool_label]}
+		var pool_label: String = "지금 뽑을 수 있는 카드" if runtime.economy.settings.get("mystery_pool_policy","current_unrestricted_pack_cards") == "current_unrestricted_pack_cards" else "기존 게임 카드"
+		return {"kind":"mystery","category":category,"hero_weight":hero,"label":"영웅 %.2f%% / 희귀 %.2f%% · 선택 등급 내 동일 확률 · %s" % [float(hero)/100.0,float(10000-hero)/100.0,pool_label]}
 	return {"error":"이 아이템의 사용은 해당 제작·상점·강화 화면에서 연결됩니다"}
 
 func _mystery_pool(category: String, grade: String) -> Array:

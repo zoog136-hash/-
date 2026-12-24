@@ -3,7 +3,7 @@ extends SceneTree
 ## original controls hidden (actual Main, the private 523 pack):
 ## - 변신 / 마법인형 / 성물 list page (source_main_change_window): the 합성 시도
 ##   보상 gauges show the category's failure points, 도움말 answers,
-##   변신 등록 / 소환 등록 puts the selected card in the 빠른 변신 / 빠른 소환
+##   변신 등록 / 인형 등록 puts the selected card in the 빠른 변신 / 빠른 소환
 ##   save list and takes it out again, 성물 says it has no quick list,
 ##   Btn_Swap hides / shows the option panel, and the 도펠겡어 card shows its
 ##   two option rows whose taps explain they are server features.
@@ -160,6 +160,9 @@ func open_change(category: String) -> bool:
 	await frames(3)
 	return opened and change_window() != null and change_window().is_open()
 
+func info_node(offset: int) -> Node:
+	return change_window()._info.source_nodes.get(offset)
+
 func change_page() -> void:
 	var records: Array = hud.catalog_data.get("변신", [])
 	var first: Dictionary = {}
@@ -184,7 +187,9 @@ func change_page() -> void:
 	check(shown >= 2, "합성 시도 보상 gauges are drawn: %d" % shown)
 	var rare: Node = change_node(int(CHANGE.MILEAGE_GAUGES[0][3]))
 	check(rare != null and str(rare.get_meta("source_text").original_options.text) == "07", "희귀 gauge counts the saved failure points")
-	check(await tap_node(change_node(CHANGE.MILEAGE_HELP)) and message().contains("합성"), "합성 시도 보상 도움말 answers: " + message())
+	check(await tap_node(change_node(CHANGE.MILEAGE_HELP)) and (window.probability_scene() != null or message().contains("합성")), "합성 시도 보상 도움말 answers: " + message())
+	check(window.probability_scene() != null and window._probability.half == "Nd_TryInfo" and not visible_node(rare), "it opens the reward's cards and shares, as the 합성 tab's ?")
+	check(hud.original_main_ui_controller.close_probability_popup() and window.is_open() and visible_node(rare), "the back key closes that popup alone")
 	# 변신 등록 on the selected card.
 	window._selected = first_id
 	window._stage()
@@ -197,6 +202,21 @@ func change_page() -> void:
 	var label: Node = change_node(CHANGE.CHANGE_ADD_LABELS[0])
 	check(label != null and str(label.get_meta("source_text").original_options.text) == "등록 해제", "a registered card offers 등록 해제")
 	check(await tap_node(change_node(CHANGE.CHANGE_ADD)) and not w.ui_preferences.quick_card523["변신"].has(first_id), "a second tap takes it out")
+	# 잠금: UITextData 439 / 440, kept out of the 합성 materials.
+	w.ui_preferences.erase("card_locks523")
+	w.card_draw_fusion.spare["변신"][first_id] = 3
+	w._publish_card_collection_state()
+	check(await tap_node(info_node(CHANGE.LOCK_OFF[0])) and w.ui_preferences.get("card_locks523", {}).get("변신", []) == [first_id] and message().contains("잠금 상태에서는 합성"), "the open lock locks the card: " + message())
+	check(visible_node(info_node(CHANGE.LOCK_ON[0])) and not visible_node(info_node(CHANGE.LOCK_OFF[0])), "a locked card shows the closed lock")
+	var fusion: RefCounted = load(CHANGE.CARD_FUSION).new()
+	fusion._hud = weakref(hud)
+	fusion.category = "변신"
+	fusion.grade = str(first.grade)
+	fusion._collect()
+	check(not fusion._owned_records.any(func(entry: Dictionary) -> bool: return CHANGE.Cards.card_id(entry) == first_id), "a locked card is no 합성 material")
+	check(await tap_node(info_node(CHANGE.LOCK_ON[0])) and w.ui_preferences.card_locks523["변신"].is_empty() and message().contains("잠금이 해제되어"), "the closed lock opens it again: " + message())
+	fusion._collect()
+	check(fusion._owned_records.any(func(entry: Dictionary) -> bool: return CHANGE.Cards.card_id(entry) == first_id), "an unlocked card is listed again")
 	# Btn_Swap toggles the option panel.
 	check(await tap_node(change_node(CHANGE.SWAP)) and not change_window()._info_shown and not visible_node(change_node(CHANGE.INFO_PROJECT)), "Btn_Swap hides the option panel")
 	check(await tap_node(change_node(CHANGE.SWAP)) and change_window()._info_shown and visible_node(change_node(CHANGE.INFO_PROJECT)), "Btn_Swap shows it again")
@@ -215,7 +235,7 @@ func change_page() -> void:
 			change_window()._stage()
 			await frames(2)
 			check(await tap_node(change_node(CHANGE.CHANGE_ADD)) and message().contains("성물은 빠른 등록"), "성물 변신 등록 says there is no quick list: " + message())
-	# 마법인형: 소환 등록.
+	# 마법인형: 인형 등록.
 	var dolls: Array = hud.catalog_data.get("마법인형", [])
 	if check(not dolls.is_empty(), "catalog has 마법인형"):
 		var doll_id: String = own("마법인형", dolls[0])
@@ -223,9 +243,10 @@ func change_page() -> void:
 			change_window()._selected = doll_id
 			change_window()._stage()
 			await frames(2)
+			check(str(change_window()._detail._bindings[CHANGE.APPLY].get("title", "")) == "즉시 소환", "마법인형 is summoned, not transformed into")
 			var doll_label: Node = change_node(CHANGE.CHANGE_ADD_LABELS[0])
-			check(doll_label != null and str(doll_label.get_meta("source_text").original_options.text) == "소환 등록", "마법인형 shows 소환 등록: %s %s %s" % [change_window()._category, change_window()._selected, str(doll_label.get_meta("source_text").original_options.text) if doll_label != null else "null"])
-			check(await tap_node(change_node(CHANGE.CHANGE_ADD)) and w.ui_preferences.quick_card523.get("마법인형", []).has(doll_id), "소환 등록 saves into 빠른 소환")
+			check(doll_label != null and str(doll_label.get_meta("source_text").original_options.text) == "인형 등록", "마법인형 shows 인형 등록: %s %s %s" % [change_window()._category, change_window()._selected, str(doll_label.get_meta("source_text").original_options.text) if doll_label != null else "null"])
+			check(await tap_node(change_node(CHANGE.CHANGE_ADD)) and w.ui_preferences.quick_card523.get("마법인형", []).has(doll_id), "인형 등록 saves into 빠른 소환")
 	w.ui_preferences["quick_card523"] = {}
 	hud.original_main_ui_controller.close_change_window()
 
