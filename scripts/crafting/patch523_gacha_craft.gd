@@ -220,10 +220,11 @@ static func candidates(drawn: Dictionary, rng: RandomNumberGenerator) -> Array:
 				break
 	return result
 
-## Compose_Slot Label_Probability: GroupSelectProbability on the authored
-## "00.00000%" pattern (SCALE 10,000,000 = 100.00000%).
-static func group_percent_text(group_weight: int) -> String:
-	return "%.5f%%" % (100.0 * float(group_weight) / float(SCALE))
+## Compose_Slot Label_Probability on the authored "00.00000%" pattern: the
+## cell's share of what pick_candidate draws from (`total`: the listed groups,
+## candidate_roll_total; a group without an item offline is not drawn).
+static func group_percent_text(group_weight: int, total: int = SCALE) -> String:
+	return "%.5f%%" % (100.0 * float(group_weight) / float(maxi(1,total)))
 
 ## The listed cell 제 작 gives: one cell by GroupSelectProbability (`roll` in
 ## [0, sum of the listed group weights)).
