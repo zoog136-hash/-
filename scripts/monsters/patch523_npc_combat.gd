@@ -364,6 +364,7 @@ func begin_action(actor: Node, attack: Dictionary, seen: Array, selection: Strin
 	var speed: float = float(actor.attack_speed_factor()) if actor.has_method("attack_speed_factor") else 1.0
 	var sequence: int = actor.motion.begin_attack(minf(.68,float(actor.attack_interval)*.75)/speed,world.player.global_position-actor.global_position,style,actor.motion.profile.marker_for(style))
 	if sequence < 0: return false
+	if actor is TwilightMonster: actor.last_attack_row = row
 	choices.erase(key)
 	if int(row.wait_msec) > 0:
 		if int(reuse.get(key,{}).get("life",-1)) != int(actor.life_id): reuse[key] = {"life":int(actor.life_id)}

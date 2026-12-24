@@ -217,7 +217,9 @@ func ranges() -> void:
 		service.choices[archer.get_instance_id()] = {"life":archer.life_id, "row":bow, "at":int(service._clock_msec)}
 		check(is_equal_approx(service.reach(archer, 400.0), pair[1] * CELL), "#%d stands off at its bow's range %d" % pair)
 		archer.attack_cooldown = 0.0
+		check(archer.last_attack_row.is_empty(), "#%d has no last row before its first attack" % pair[0])
 		check(service.try_begin(archer, true) and service.pending[archer.get_instance_id()].attack.ID == bow.id, "#%d shoots from there" % pair[0])
+		check(int(archer.last_attack_row.get("id", 0)) == int(bow.id) and archer.last_attack_row.has("change_target"), "#%d keeps the row it began" % pair[0])
 		service.clear()
 		# A row that does not reach is walked up to, never used from afar.
 		var close: Array = plan.picks.filter(func(row: Dictionary) -> bool: return row.reach < 4 * CELL)

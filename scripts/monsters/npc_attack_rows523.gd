@@ -156,7 +156,7 @@ func _compile(service: RefCounted, attack: Dictionary) -> Dictionary:
 		"near":float(maxi(0,int(spell.get("MinCastRange",0))))*cell(),
 		"ratio":spell_ratio(int(attack.get("NpcClassID",0))) if native else 1.0,
 		# Raw NpcAttack.ChangeTarget, probably the % chance to change the target
-		# after this attack (추정). Kept for later: nothing reads it yet.
+		# after this attack (추정). Read it from monster.last_attack_row.
 		"change_target":int(attack.get("ChangeTarget",0)),
 		"through_silence":native and scalar("SpellBonus",int(attack.get("SpellID",0)),"IgnoreCannotCastSpell","TrueFalse") == 1,
 		"dice":service.damage_spec(attack,spell) if not native or not spell.is_empty() else {}}

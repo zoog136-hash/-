@@ -459,6 +459,7 @@ func _setup_traced(record: Dictionary, player_ref: TwilightPlayer, world_ref: No
 	_hunt_scaled = false
 	_hunt_boss = false
 	local_power = false
+	last_attack_row = {}
 	cell_speed = 0.0
 	cell_reach = 0.0
 	hero_magic_only = false
@@ -1127,6 +1128,10 @@ func apply_hunt_balance() -> void:
 ## summoned helpers) sets local_power and keeps the former result.
 const LOCAL_POWER: int = 2
 var local_power: bool = false
+## The compiled original NpcAttack row of the last attack begun on the player
+## (npc_attack_rows523.gd: "id", "change_target", ...); {} before the first one.
+## A strike on an AI user picks no row and leaves this as it is.
+var last_attack_row: Dictionary = {}
 
 # Physical NpcAttack dice replace attack_power; never scale both inputs.
 func hunt_physical_roll(amount: int) -> int:
