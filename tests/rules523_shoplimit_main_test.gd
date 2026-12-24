@@ -102,6 +102,8 @@ func shop_window() -> void:
 		if window.calculator.is_open():
 			window.calculator.press_digit(1)
 			window.calculator.select()
+			check(held() == 0 and int(world.gold) == 2500000, "nothing is paid before the question is answered")
+			await preload("res://tests/shop_purchase523_test.gd").confirm_sale(self, world.hud)
 			await frames(3)
 			check(window.last_purchase.get("ok") == true and held() == 1 and int(world.gold) == 1500000, "bought through the window: " + str(window.last_purchase.get("reason", "")))
 			var receipt: Variant = window.get("_receipt")
