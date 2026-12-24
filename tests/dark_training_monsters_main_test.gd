@@ -59,6 +59,8 @@ func play() -> void:
 	if check(QA.enter_game(world), "enter Main"):
 		await QA.wait_for_aden_source(self, world)
 		world.player.set_physics_process(false)
+		# AI users hunt here too: one they beat is back only after a minute or two.
+		world.ai_users.set_enabled(false)
 		for floor_row: Array in FLOORS:
 			world.level = LEVEL
 			if walk_in(floor_row[1], floor_row[0]): await inhabited(floor_row[0], floor_row[2])
