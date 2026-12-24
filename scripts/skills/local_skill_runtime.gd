@@ -58,6 +58,7 @@ func cast(row: Dictionary, manual: bool = false) -> bool:
 	if kind == "aqua_heal" and world.hp >= world._effective_max_hp():
 		if manual: world.hud.show_message("HP가 가득 차 있습니다")
 		return false
+	if kind == "aqua_heal": row["heal"] = service.elf523.aqua_amount()
 	var prepared_landing := Vector2.INF
 	if kind == "guardian":
 		# Validate placement before consuming 600 MP / 100 gems.
@@ -79,7 +80,7 @@ func cast(row: Dictionary, manual: bool = false) -> bool:
 			if kind == "berserk": buff.stats.meleeDamage += int(world._effective_attribute("INT") * float(row.int_damage_scale))
 			service.apply_buff(buff)
 			world.player.set_skill_speed_multiplier(world._active_skill_speed_multiplier())
-		"aqua_heal": service.heal(row,int(row.heal))
+		"aqua_heal": service.heal(row,service.elf523.healing(int(row.heal)))
 		"guardian":
 			if not service.summons.spawn(row,prepared_landing): return false
 	service.pose_cast(row)
@@ -218,13 +219,6 @@ func incoming(attacker: TwilightMonster, kind: String, amount: int) -> int:
 		_emit_source(wings,"success",world.player.global_position)
 	depth -= 1
 	return amount
-
-func guardian_impact(row: Dictionary, primary: TwilightMonster, from: Vector2) -> void:
-	var area := row.duplicate(true)
-	area.shape = "area"
-	area.element = str(service.catalog.schools.get("요정","water"))
-	var power := int(row.summon_power)+int(world._spell_power_stat()*float(row.summon_sp_scale))
-	for enemy: TwilightMonster in service.targets(area,primary): damage(area,enemy,maxi(1,power-enemy.defense_value),from)
 
 ## The self-made reagent shop (local_design reagent_prices) was removed
 ## (user decision 2026-12-08 (B)).

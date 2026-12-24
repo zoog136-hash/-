@@ -334,6 +334,20 @@ func audit_range(target: TwilightMonster) -> void:
 	metrics["range"] = {"repeat_range_cells":skill.get("range_cells"), "attack_range_cells_on":cells_on, "attack_range_cells_off":metrics.get("attack_range_cells_toggle_off"), "cast_buff":buff}
 	check(int(skill.get("range_cells", 0)) == 10, "트리플 애로우 range is CastRange 10 cells (%s)" % str(skill.get("range_cells")))
 	check(cells_on == 10, "while ON the approach/target range is OverridePlanAttackRange 10 cells (%d)" % cells_on)
+	# From the row itself, not the catalog bow's own 10 cells, and for a bow only.
+	check(progression.plan_range_override() == 10, "with a catalog bow in hand (%d)" % progression.plan_range_override())
+	var bow: Variant = world.equipped_items.weapon
+	world.equipped_items.weapon = first_weapon("체인소드")
+	check(not first_weapon("체인소드").is_empty() and progression.plan_range_override() == 0, "not with another weapon (%d)" % progression.plan_range_override())
+	# Invoke 15618 is for WeaponGroup 203, the chain sword.
+	var added: Array = []
+	for weapon: Variant in [world.equipped_items.weapon, bow]:
+		world.equipped_items.weapon = weapon
+		progression.attack_buff = {"active":true, "range_damage":0, "additional":35, "chance":1.0, "weapon_types":[11], "attacks":4, "left":4}
+		added.append(progression.consume_attack_buff("melee"))
+	progression.attack_buff = {}
+	metrics["range"]["foe_slayer_buff_added"] = added
+	check(added == [35, 0], "포우 슬레이어's +35 comes with a catalog chain sword only (%s)" % [added])
 	check(int(buff.get("buff_class_id", 0)) == 53011 and int(buff.get("spell_level", -1)) == 0 and not bool(buff.get("active", true)), "buff 53011 RangeDamage needs spell level >= 1; level 0 adds nothing (%s)" % str(buff))
 	await settle()
 	var home: Vector2 = target.global_position
