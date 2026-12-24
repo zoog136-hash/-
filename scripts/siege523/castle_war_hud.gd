@@ -1,6 +1,6 @@
 extends PanelContainer
 ## The 켄트 성 공성전 status strip: shown on every map while the siege runs
-## (kent_war.gd makes and refreshes it once a second). Above all it tells a
+## (castle_war.gd makes and refreshes it once a second). Above all it tells a
 ## holder who left the castle how long the crown still waits (user decision
 ## 2026-12-23). Plain text, no picture; it takes no touch. With the original
 ## siege time bar on the screen (source_main_siege_hud.gd) it stands below it
