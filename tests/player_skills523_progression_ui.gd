@@ -13,11 +13,11 @@ func run() -> void:
 	dummy.setup({"name":"반복 발사 표시 검증","hp":100000,"lv":1,"ac":0,"mr":0,"atk":1},world.player,world,null);dummy.set_physics_process(false)
 	enter("요정","활");world.inventory["화살"]=30
 	var view:=await learn_ui(IDS.triple)
-	check(view.selection_sheet.info_text.contains("반복 발사 MP / HP") and view.selection_sheet.info_text.contains("15 / 0") and view.selection_sheet.info_text.contains("화살 3개"),"compact card shows actual per-shot native cost rather than only free toggle")
+	check(view.selection_sheet.info_text.contains("반복 발사 MP / HP") and view.selection_sheet.info_text.contains("%d / 0" % world.STAT_EFFECTS523.skill_mp(world, {"mp":15})) and view.selection_sheet.info_text.contains("화살 3개"),"compact card shows actual per-shot native cost rather than only free toggle")
 	check(view.quick_button.text=="퀵슬롯 · 수동 전환","quickslot control clearly separates manual toggle from AUTO")
 	world.mp=world._effective_max_mp();var mp_before: int=world.mp
 	view.use_button.pressed.emit();world.auto_attack_timer=0;world._attack();CLOCK.settle(world)
-	check(world.mp==mp_before-15 and int(world.inventory["화살"])==27,"actual UI ON and normal-shot contact use displayed payment")
+	check(world.mp==mp_before-world.STAT_EFFECTS523.skill_mp(world, {"mp":15}) and int(world.inventory["화살"])==27,"actual UI ON and normal-shot contact use displayed payment")
 	view=await select_skill(IDS.triple)
 	check(view.use_button.text.begins_with("OFF"),"actual state button remains usable during firing cooldown")
 	await capture("triple-per-shot-cost",Vector2i(960,540))

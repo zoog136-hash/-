@@ -129,6 +129,8 @@ func run() -> void:
 		printerr("SOURCE_UI_COPY_POLICY_REQUIRES_COMPATIBILITY_GL")
 		quit(2);return
 	var original_policy: bool = BLEND.screen_copy_available
+	# The copies between sprites; the one-item drawing has its own pixel test.
+	PARTICLE.one_item = false
 	for transparent: bool in [false,true]:
 		for pair_index: int in BLEND.PAIRS.size():
 			var pair: String = BLEND.PAIRS[pair_index]

@@ -1043,6 +1043,13 @@ func jade_status() -> Dictionary:
 func bonus(key: String) -> float:
 	return float(totals.get(key,0))
 
+## True when the current totals hold the possession rows of this 성배.
+func counts_grail(item_id: int) -> bool:
+	if not domains.has("jade_grail") or not domains.jade_grail.has_method("is_grail_item") or not domains.jade_grail.is_grail_item(item_id): return false
+	for effect: Variant in effect_details.get("effects",[]):
+		if effect is Dictionary and effect.get("origin")=="possession" and _carried_id(str(effect.get("instance_id","")),world.item_instances.get(str(effect.get("instance_id","")),{}).get("record",{}))==item_id: return true
+	return false
+
 func combat_context(kind: String, target_context: Dictionary = {}) -> Dictionary:
 	# These APIs consume explicit engine flags, never names or inferred PvP status.
 	var result: Dictionary = {"percent_ignore":0.0,"pvp_reduction_percent":0.0,"undead_max_damage":0,"policy":policy.get("conditional_percent_mode","disabled"),"undead_policy":policy.get("undead_damage_mode","disabled")}

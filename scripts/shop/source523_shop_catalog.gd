@@ -208,7 +208,7 @@ func market_purchase_restrictions(offer: Dictionary) -> Array:
 	# 용옥: the two-factor account row means nothing offline (dragon_jade523.gd).
 	if purchase_id == DragonJade.PURCHASE: rows = rows.filter(func(row: Dictionary) -> bool: return not DragonJade.waives(purchase_id, row))
 	if CashMarket.once_per_character(purchase_id): return rows + [CashMarket.once_restriction(purchase_id)]
-	if not rows.any(_daily_market_count): return rows
+	if CashMarket.KEEPS_DAILY_LIMIT.has(purchase_id) or not rows.any(_daily_market_count): return rows
 	var payment: Dictionary = offer.payment
 	var unit: int = int(payment.get("UnitID", 0))
 	if unit == CashMarket.STORE_UNIT:

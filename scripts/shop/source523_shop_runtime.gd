@@ -782,6 +782,9 @@ func _products(offer: Dictionary, quantity: int) -> Dictionary:
 		var multiplied: Dictionary = Catalog._checked_product([product.get("Amount", -1), quantity])
 		if not multiplied.ok or int(multiplied.value) < 1: return fail("상품 지급 수량 오류")
 		var token: Dictionary = _token(int(product.UnitID),int(product.ClassID),int(multiplied.value))
+		# A TestItem 드래곤의 다이아몬드 (각인) is delivered as the kept item, as
+		# the boxes and every other grant do; the checks below ask about that one.
+		if int(token.unit_id) == 4: token.class_id = int(MARKET.BOX_REMOVED.KEPT_SUBSTITUTES.get(int(token.class_id), token.class_id))
 		if int(token.unit_id) == DRAW_UNIT:
 			# Original draw offer (GotChaClassID pool): drawn at purchase.
 			draws.append({"product_id":int(product.ID),"pool_id":int(token.class_id),"count":int(token.amount)})
@@ -843,6 +846,7 @@ static func _named_bonus_draw(name: String, draws: Array, quantity: int) -> void
 ## Other offers list only inside their original sale window (the same _window
 ## the purchase checks), so an ended offer no longer lists (2026-12-10).
 func served_here(id: int) -> bool:
+	if CashMarket.HIDDEN_UNBUYABLE.has(id):return false
 	if catalog != null and catalog.available() and catalog.market_offer_retired(id):return false
 	if CashMarket.listed(id): return true
 	if catalog == null or not catalog.available(): return true

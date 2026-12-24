@@ -175,7 +175,7 @@ func owned_stack(name: String, inventory: Dictionary) -> int:
 
 ## The native inventory owns the debit; this owner owns the linked source,
 ## context, capacity and point state. No save or live mutation during planning.
-func plan_native_charge(item_id: int, original_item: Dictionary) -> Dictionary:
+func plan_native_charge(item_id: int, original_item: Dictionary, count: int = 1) -> Dictionary:
 	if busy or save_blocked:return failure("하프 엘릭서 처리 중이거나 저장 보호 중입니다.")
 	if state.get("source_sha256")!=DEFINITIONS.SOURCE_SHA:return failure("하프 엘릭서 메뉴에서 같은 원본과 지역·월드를 먼저 연결하세요.")
 	var data = source_for(state)
@@ -184,7 +184,7 @@ func plan_native_charge(item_id: int, original_item: Dictionary) -> Dictionary:
 	var item: Dictionary=data.charges.get(str(item_id),{})
 	if original_item.is_empty() or item.get("raw")!=original_item or item.get("blocked",true) or item.get("amount")!=1:return failure("하프 엘릭서 원본 정의가 일치하지 않습니다.")
 	var next: Dictionary=state.duplicate(true)
-	next.points+=1
+	next.points+=count
 	next.revision+=1
 	var problem: String=validate(next)
 	if not problem.is_empty():return failure(problem)
@@ -285,7 +285,7 @@ func execute(command: Dictionary) -> Dictionary:
 				if won or bool(policy.get("failure_consumes_cost", true)):
 					if material.is_empty(): gold -= int(row.Cost)
 					else: inventory[material] = int(inventory[material]) - int(row.Cost)
-				message = "확장 성공" if won else "확장 실패 · TWILIGHT 실패 차감 정책을 적용했습니다."
+				message = "확장 성공" if won else "확장 실패"
 			_: return failure("알 수 없는 하프 엘릭서 동작입니다.")
 	next.revision += 1
 	var result: Dictionary = {"ok":true, "message":message, "revision":int(next.revision)}
@@ -339,9 +339,6 @@ func incoming(amount: int, kind: String, elemental: bool, pvp: bool = false, poi
 
 func status_chance(base: float, name: String) -> float:
 	return clampf(base * (1.0 - clampf(value("SpecialResistance", name), 0, 100) / 100.0), 0, 1)
-
-func shield_damage(amount: int, shield_percent: float) -> int:
-	return maxi(1, int(round(amount * (1.0 - clampf(shield_percent - value("PierceMagicShieldPercent"), 0, 100) / 100.0))))
 
 func item_action(name: String) -> Dictionary:
 	var data = source_for(state)

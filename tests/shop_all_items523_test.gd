@@ -413,6 +413,7 @@ func market(world: Node, ctl: Object, base: Dictionary) -> void:
 				continue
 			window.calculator.press_digit(count)
 			window.calculator.select()
+			await preload("res://tests/shop_purchase523_test.gd").confirm_sale(self, hud)
 			await process_frame
 			var stage: Variant = hud.get("card_reveal_stage")
 			if is_instance_valid(stage):

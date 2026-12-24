@@ -4,6 +4,7 @@ extends "res://tests/source_full_menu_shell_main_test.gd"
 
 const MAP = preload("res://scripts/ui/original_ui/source_main_map_bindings.gd")
 const MEMORY = preload("res://scripts/ui/original_ui/source_main_memory_window.gd")
+const NAME_INPUT = preload("res://scripts/ui/original_ui/source_main_name_input.gd")
 const SOURCE_POINT = 13404
 var world: Node
 var h: Node
@@ -82,11 +83,22 @@ func memory_once(button: Node, window_size: Vector2i) -> void:
 	ck(calls.size() == count and not source.feature_window_is_open("memory_places"), "holding keeps the action pending")
 	viewport_touch(viewport_position,false)
 	await frames()
-	if not ck(source.feature_window_is_open("memory_places") and h.active_section == "teleport" and calls.size()==count+1 and calls.back().get("routed")=="memory_places", "release opens actual Memory_All once"):
+	# The client's own words for this icon: it remembers the current place.
+	var box: Node = h.get_node_or_null("Root/TwilightConfirmation")
+	if not ck(box is NAME_INPUT and calls.size()==count+1 and calls.back().get("asked")=="remember" and not source.feature_window_is_open("memory_places"), "release asks for the place's name once"):
 		return
 	mouse_twin(viewport_position)
 	await frames()
 	ck(calls.size()==count+1 and not source.world_map_is_open() and world.player.click_path.is_empty(), "duplicate pointer and minimap walking do not fire")
+	# The box routes its own buttons, also while its field has the focus.
+	box.editor.grab_focus()
+	box.editor.edit()
+	await tap_physical(box._buttons[0]._input_area)
+	ck(not h.get_node("Root").has_node("TwilightConfirmation") and world.growth.travel.marks().size()==2, "취소 remembers nothing")
+	h._navigate("memory_places")
+	await frames()
+	if not ck(source.feature_window_is_open("memory_places") and h.active_section == "teleport", "the menu's 기억장소 opens actual Memory_All"):
+		return
 	var window: RefCounted = source.feature_window("memory_places")
 	ck(window._scene.source_member == MEMORY.ROOT and window.source.is_empty() and window.selected == -1, "opens the existing browse mode")
 	check_rename_face(window,false)
