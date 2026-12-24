@@ -16,8 +16,8 @@
   "ai_user_critical_effect_main_test": {
    "reason": "AI 유저 치명타가 몬스터와 같은 원본 치명타 그림을 그리는지 실제 Main에서 확인"
   },
-  "rules523_monster_main_test": {
-   "reason": "몬스터의 속성 저항·크기·언데드 표시·보스 상태 이상 면역이 원본 행과 같은지 실제 Main에서 확인"
+  "gunner_spells523_main_test": {
+   "reason": "총사 523 스킬 11개의 습득·비용·확률·효과·해제를 원본 행과 실제 Main에서 확인"
   },
   "original_proc_warrior_main_test": {
    "reason": "투사 발동 패시브의 확률·위력·효과를 원본 행과 실제 Main에서 확인"
@@ -425,6 +425,9 @@
    "args": ["--own-destination"],
    "reason": "Require real travel through RequestTeleport NPCs and walk-in stairs, with the original price and level."
   },
+  "npc_effect_budget523_test": {
+   "reason": "몬스터 주문 이펙트의 텍스처 예산이 한 방향 페이지만 세는지 확인"
+  },
   "hero_buyback523_test": {
    "args": ["--hero-sale"],
    "reason": "Require real Store_All touch sales and price coverage on the private original inventory."
@@ -494,6 +497,9 @@
   },
   "elemental_weapon_auto_hunt_main_test": {
    "reason": "원본 523 표와 활이 필요합니다: 화살이 없거나 사냥 중 다 떨어져도 평타와 트리플 애로우가 무형 화살로 이어지고 AUTO가 멈추지 않는지 실제 Main 자동 사냥으로 봅니다."
+  },
+  "rules523_monster_main_test": {
+   "reason": "몬스터의 속성 저항·크기·언데드 표시·보스 상태 이상 면역이 원본 행과 같은지 실제 Main에서 확인"
   },
   "ui_pointer_transfer_test": {
    "reason": "With the original bag: real touches lift, cancel, register, move and clear items between the bag and the quick slots; the worn-slot and locked-gear checks need the original gear definitions. The pack-free bag runs the same gestures in core CI."

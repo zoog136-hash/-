@@ -41,6 +41,7 @@ var two_handed_shield_types: Array = []
 var _speed_priorities: Dictionary = {}
 var stat_rebuild_count: int = 0
 const RELIC_LEVELS = preload("res://scripts/cards/relic_spell_levels.gd")
+const GUNNER523 = preload("res://scripts/skills/gunner_spells523.gd")
 const REFERENCE_PROFILES523 = preload("res://scripts/skills/reference_profiles523.gd")
 ## Each record as player_skills523.prepare_source_direct() leaves it (the
 ## original 523 passive/approximation rules derived from the tables: ~0.58 s
@@ -140,6 +141,7 @@ func configure(owner: Node) -> void:
 		# An existing name stays where it is: "셋팅 업" is the roster alias of
 		# the saved 세팅 업 identity (official_roster.json aliases).
 		if not by_name.has(str(built.name)): by_name[str(built.name)] = str(built.id)
+	GUNNER523.install(self) # 총사 skills built from their original rows
 	var public_profiles: Dictionary = REFERENCE_PROFILES523.profiles()
 	var direct_key: String = _source_direct_key()
 	var stored: Variant = BAKE.read(SOURCE_DIRECT_BAKE, direct_key) if not direct_key.is_empty() else null
@@ -279,7 +281,7 @@ func _ensure_combat_record_index() -> void:
 	# Only the current class's records: every receiver ends in owned() or
 	# enabled(), which require permitted().
 	for base: Dictionary in class_records():
-		if str(base.get("mode", "")) in COMBAT_PROC_MODES:
+		if str(base.get("mode", "")) in COMBAT_PROC_MODES and not base.has("gunner523"):
 			procs.append(base)
 		if base.has("equipment_spell523") or base.has("map_spell523") or int(learned.get(str(base.get("id", "")), 0)) > 0:
 			possible.append(base)
@@ -650,6 +652,7 @@ func _resolve_uncached(record: Dictionary) -> Dictionary:
 			result.official["learning_level"]=result.minimum_level
 			result.official["mp_cost"]=result.mp
 	if result.has("bow_range") and world._current_weapon_type() == "활": result["range"] = float(result.bow_range)
+	if result.has("other_gun_range") and world._current_weapon_type() != "라이플": result["range"] = float(result.other_gun_range)
 	result = source523.apply_to(result, job, native_upgrade)
 	_replace_cost_and_mana(result)
 	for patch: Dictionary in public_upgrades:
@@ -959,6 +962,7 @@ func import_state(data: Dictionary) -> void:
 	var state: Dictionary = data.get("original_skill_state", {})
 	source_quest_knowledge=SOURCE_LEARNING.restore(state,data)
 	learned = state.get("learned", {}).duplicate(true)
+	GUNNER523.adopt(self)
 	archived = state.get("archived", {}).duplicate(true)
 	class_slots = state.get("class_slots", {}).duplicate(true)
 	schools = state.get("schools", {"요정":"water"}).duplicate(true)

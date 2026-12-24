@@ -66,6 +66,11 @@ func reset(hint: Label) -> void:
 	if is_instance_valid(_scene):_scene.hide()
 	hint.self_modulate.a=1.0
 
+## Height the shown band takes in the hint's parent (0: the hint's own text shows).
+func height(hint: Label, controller: Node) -> float:
+	if not _text_fits or not is_instance_valid(_scene):return 0.0
+	return _size.y*(hint.get_parent().get_global_transform_with_canvas().affine_inverse()*controller._coordinates.get_global_transform_with_canvas()).get_scale().x
+
 func position_at(hint: Label, controller: Node, slot: Rect2, bounds: Rect2, gap: float) -> void:
 	if not _text_fits or not is_instance_valid(_scene):return
 	var inverse: Transform2D=hint.get_parent().get_global_transform_with_canvas().affine_inverse()
