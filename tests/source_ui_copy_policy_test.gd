@@ -88,7 +88,10 @@ func run() -> void:
 	sprite.hide()
 	check(sync([copy]) == 0,"hidden exact sprite remains copy-disabled")
 	sprite.show()
-	# Real emitter quad creation and per-particle private display materials.
+	# Real emitter quad creation and per-particle private display materials. A
+	# copy-free emitter now draws itself (source_particle_one_item_test); the
+	# sprites and their copy rules stay for the exact blends.
+	PARTICLE.one_item = false
 	var pack := FakePack.new()
 	pack.image = texture
 	var before_emitter: int = RenderingServer.frame_pre_draw.get_connections().size()
@@ -137,5 +140,6 @@ func run() -> void:
 	PANEL._layer_material = null
 	BLEND._cache.clear()
 	BLEND.screen_copy_available = was
+	PARTICLE.one_item = true
 	print("SOURCE_UI_COPY_POLICY_RESULT ",JSON.stringify({"checks":checks,"failures":failures,"synthetic_only":true}))
 	quit(0 if failures.is_empty() else 1)

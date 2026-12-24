@@ -9,6 +9,12 @@ var original_member: String=""
 var texture_member: String=""
 var blend_pair: String=""
 var opacity_modify_rgb: bool=false
+## A blend that reads no destination copy (the phone's fixed ones) needs no node
+## between two particles: the emitter draws all of them itself, one canvas item
+## with one texture, instead of one item and one draw call per particle. Same
+## order, transforms and colours. false keeps a sprite per particle (tests).
+static var one_item: bool=true
+var _drawn_by_self: bool=false
 var _quads: Array[Sprite2D]=[]
 var _copies: Array[BackBufferCopy]=[]
 var _configured: bool=false
@@ -57,6 +63,9 @@ func advance(delta: float) -> void:
 
 func _sync_quads() -> void:
 	if not is_visible_in_tree():return
+	if _draws_itself():
+		queue_redraw()
+		return
 	while _quads.size()<state.particles.size():
 		var copy:=DESTINATION_COPY.new(false)
 		add_child(copy);_copies.append(copy)
@@ -75,14 +84,38 @@ func _sync_quads() -> void:
 		quad.position=Vector2(particle.position.x,-particle.position.y)
 		quad.rotation=deg_to_rad(float(particle.rotation))
 		quad.scale=Vector2(float(particle.size)/original_texture.get_width(),float(particle.size)/original_texture.get_height())
-		var color: Color=particle.color
-		var rgb_alpha: float=color.a if opacity_modify_rgb else 1.0
-		var vertex:=Color(float(int(color.r*rgb_alpha*255.0))/255.0,float(int(color.g*rgb_alpha*255.0))/255.0,float(int(color.b*rgb_alpha*255.0))/255.0,float(int(color.a*255.0))/255.0)
+		var vertex: Color=_vertex_color(particle)
 		# The particle shader multiplies vertex COLOR, which already carries
 		# self_modulate: the same pixels as a per-colour material variant
 		# (checked under the exact and Android blends), without duplicating a
 		# ShaderMaterial for every particle on every frame.
 		if quad.self_modulate!=vertex:quad.self_modulate=vertex
+
+func _vertex_color(particle: Dictionary) -> Color:
+	var color: Color=particle.color
+	var rgb_alpha: float=color.a if opacity_modify_rgb else 1.0
+	return Color(float(int(color.r*rgb_alpha*255.0))/255.0,float(int(color.g*rgb_alpha*255.0))/255.0,float(int(color.b*rgb_alpha*255.0))/255.0,float(int(color.a*255.0))/255.0)
+
+## Settles who draws: the emitter for a copy-free blend, else its sprites.
+func _draws_itself() -> bool:
+	var blend: ShaderMaterial=BLEND.material(original_texture,blend_pair,true) if one_item and _quads.is_empty() else null
+	var own: bool=blend!=null and not DESTINATION_COPY.shader_reads_copy(blend.shader)
+	if own!=_drawn_by_self:
+		_drawn_by_self=own
+		texture_filter=CanvasItem.TEXTURE_FILTER_LINEAR if own else CanvasItem.TEXTURE_FILTER_PARENT_NODE
+		if not own:queue_redraw()
+	if own:material=blend
+	elif material!=null:material=null
+	return own
+
+func _draw() -> void:
+	if not _drawn_by_self:return
+	var pixels: Vector2=original_texture.get_size()
+	var rect:=Rect2(-pixels/2.0,pixels)
+	for particle: Dictionary in state.particles:
+		var size: float=float(particle.size)
+		draw_set_transform(Vector2(particle.position.x,-particle.position.y),deg_to_rad(float(particle.rotation)),Vector2(size/pixels.x,size/pixels.y))
+		draw_texture_rect(original_texture,rect,false,_vertex_color(particle))
 
 func set_source_blend(pair: String) -> bool:
 	if pair not in BLEND.PAIRS or original_texture==null:return false
