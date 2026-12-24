@@ -17,7 +17,7 @@ class Actor extends Node2D:
  func show_status_text(_text: String) -> void:pass
 class Art extends RefCounted:
  func emit_sprite(_sprite: int,_target: Node) -> void:pass
- func emit_spell(_spell: Dictionary,_target: Node) -> void:pass
+ func emit_spell(_spell: Dictionary,_target: Node,_triggered: bool=true) -> void:pass
 class Catalog extends RefCounted:
  var current_official: Dictionary={"local_design":{}}
  func record_for(_id: String) -> Dictionary:return {"owned":false}

@@ -187,7 +187,7 @@ func _stack(option: Dictionary) -> void:
 	for level: String in option.stack.limits:
 		if int(level) <= int(service.world.level): limit = maxi(limit, int(option.stack.limits[level]))
 	var id: String = str(option.record.id)
-	service.stack(id, option.stack.stats, limit, float(option.stack.seconds))
+	service.stack(id, option.stack.stats, limit, float(option.stack.seconds), true)
 	service.stacks[id]["decay"] = float(option.stack.seconds)
 
 ## 플래시 (69391, 69791) leaves 썬더 마크's certain mark (70431) on its target
@@ -197,7 +197,10 @@ func on_dash(skill: Dictionary, target: TwilightMonster) -> void:
 	for id: String in data():
 		if not data()[id].get("mark_casts", []).has(str(skill.id)) or int(catalog.learned.get(id, 0)) <= 0: continue
 		var record: Dictionary = catalog.by_id.get(id, {})
-		if not record.is_empty() and catalog.enabled(record): service.apply_thunder_mark(catalog.resolve(record), target)
+		if not record.is_empty() and catalog.enabled(record):
+			service.triggered_fx += 1
+			service.apply_thunder_mark(catalog.resolve(record), target)
+			service.triggered_fx -= 1
 
 ## A lightning mark was left: 오버 차지 starts at the fifth one, and none counts
 ## during its reuse time.
@@ -210,7 +213,9 @@ func on_mark() -> void:
 		service.reference_hit_counts[id] = count % int(data()[id].mark_count)
 		if count < int(data()[id].mark_count): continue
 		var skill: Dictionary = catalog.resolve(catalog.by_id[id])
+		service.triggered_fx += 1
 		service.PUBLIC_COMBAT.temporary_buff(service, skill)
+		service.triggered_fx -= 1
 		world.skill_cooldowns[id] = float(skill.proc_cooldown)
 		if skill.has("reset_cast_group"):
 			for peer: Dictionary in service.cast_group_peers(int(skill.reset_cast_group)): world.skill_cooldowns.erase(str(peer.name))
@@ -243,7 +248,10 @@ func _run(option: Dictionary, target: TwilightMonster) -> void:
 	for spell: Variant in option.get("block", {}).get("spells", []):
 		var blocked: String = str(service.catalog.by_id.get(service.catalog.source523.record_for_spell(int(spell)), {}).get("name", ""))
 		if not blocked.is_empty(): world.skill_cooldowns[blocked] = maxf(float(world.skill_cooldowns.get(blocked, 0)), float(option.block.seconds))
-	if option.has("heal"): service.heal({"id":str(option.record.id), "mode":"proc"}, int(option.heal))
+	if option.has("heal"):
+		service.triggered_fx += 1
+		service.heal({"id":str(option.record.id), "mode":"proc"}, int(option.heal))
+		service.triggered_fx -= 1
 	if option.has("mana"): world.mp = mini(world._effective_max_mp(), world.mp + int(option.mana))
 	if bool(option.get("buff", false)): service.PUBLIC_COMBAT.temporary_buff(service, option.skill)
 
@@ -272,7 +280,9 @@ func on_player_kill(victim: TwilightMonster) -> void:
 		if rule.has("chance") and world.rng.randf() >= float(rule.chance): continue
 		var skill: Dictionary = catalog.resolve(catalog.by_id[id])
 		if bool(rule.get("buff", false)) and float(world.skill_cooldowns.get(id, 0)) <= 0:
+			service.triggered_fx += 1
 			service.PUBLIC_COMBAT.temporary_buff(service, skill)
+			service.triggered_fx -= 1
 			world.skill_cooldowns[id] = float(skill.get("proc_cooldown", 0))
 		if world.hp > 0: world.hp = mini(world._effective_max_hp(), world.hp + int(world._effective_max_hp() * float(rule.get("hp_percent", 0)) / 100.0))
 		world.mp = mini(world._effective_max_mp(), world.mp + int(world._effective_max_mp() * float(rule.get("mp_percent", 0)) / 100.0))

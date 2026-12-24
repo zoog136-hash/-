@@ -5653,6 +5653,12 @@ func _on_player_hit(attacker: TwilightMonster, damage_value: int, attack_type: S
 		_update_hud()
 	else:
 		_refresh_combat_hud()
+		# After the refresh, so its own HP warning does not replace this line.
+		if player.auto_enabled and bool(attacker.get_meta("is_player_combatant",false)):
+			var warning: String = OPTION_WARNINGS.attacked(attacker.monster_name)
+			if not warning.is_empty():
+				hud.append_log(warning)
+				hud.show_message(warning)
 	FRAME_HITCH.detail("pchit.hud", _ph)
 
 ## The monster hit up to the new hp; false when it ended early (miss, guard,
@@ -9776,7 +9782,7 @@ func _publish_bag_titles() -> void:
 		title_badge.add_theme_color_override("font_color",titles.personal.display_color())
 		# TWILIGHT 근사: with no 작위/개인 호칭 shown, the held possession title (보유 칭호).
 		if title_badge.text.is_empty() and item_appellation523 != null: title_badge.text=item_appellation523.display_name()
-		title_badge.visible=not title_badge.text.is_empty()
+		title_badge.visible=not title_badge.text.is_empty() and OPTION_PREFS.enabled(OPTION_PREFS.CHARACTER_NICKNAMES_KEY,true)
 		refresh_player_name_card()
 		FRAME_HITCH.detail("hud.titles_badge",badge_started)
 	if protection523!=null and not protection523.get("source").is_empty():
@@ -16744,6 +16750,12 @@ func set_character_names_visible(enabled: bool) -> void:
 	if is_instance_valid(player_name_card): player_name_card.visible = enabled
 	if is_instance_valid(player_clan_card): player_clan_card.visible = enabled and not player_clan_card.text.is_empty()
 	if ai_users != null and ai_users.has_method("set_name_cards_shown"): ai_users.set_name_cards_shown(enabled)
+
+## 설정 > 출력 > 플레이어 캐릭터 호칭 출력: the held title over the player.
+func set_character_nicknames_visible(enabled: bool) -> void:
+	if not is_instance_valid(title_badge): return
+	title_badge.visible = enabled and not title_badge.text.is_empty()
+	_layout_player_overhead()
 
 ## 설정 > 출력 > 드롭 아이템 이름 출력: the floor items' name cards.
 func set_drop_item_names_visible(enabled: bool) -> void:
