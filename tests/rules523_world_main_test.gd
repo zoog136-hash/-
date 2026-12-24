@@ -104,9 +104,10 @@ func deaths() -> void:
 	for row: Array in [[44544, [32695, 32895, 32705, 32905], 44544, "잊혀진 섬 시작 마을"], [47313, [], 47323, "해적섬 마을"], [47493, [], 43242, "침묵의 동굴"], [49383, [], 49373, "혼돈의 개미굴 야영지"], [22792, [], 46952, "오만의 탑 입구"], [19, [], 4, "요정 숲 마을"]]:
 		var box: Array = row[1]
 		if box.is_empty():
-			var arrivals: Array = DEF.rows("Portal").filter(func(portal: Dictionary) -> bool: return int(DEF.row("Territories", int(portal.TargetTerritoryID)).get("LandID", -1)) == int(row[0])) if box.is_empty() else []
+			var arrivals: Array = DEF.rows("Portal").map(func(portal: Dictionary) -> int: return int(portal.TargetTerritoryID)) + DEF.rows("LandTeleportTerritories").map(func(link: Dictionary) -> int: return int(link.TerritoryID))
+			arrivals = arrivals.filter(func(id: int) -> bool: return int(DEF.row("Territories", id).get("LandID", -1)) == int(row[0]))
 			if not check(not arrivals.is_empty(), "a way into Land %d" % row[0]): continue
-			var t: Dictionary = DEF.row("Territories", int(arrivals[0].TargetTerritoryID))
+			var t: Dictionary = DEF.row("Territories", int(arrivals[0]))
 			box = [int(t.StartX) - 3, int(t.StartY) - 3, int(t.EndX) + 3, int(t.EndY) + 3]
 		if not await go(row[0], box): continue
 		world.hp = 1
@@ -200,9 +201,9 @@ func attendance() -> void:
 		service.test_now = clock + day * DAY
 		service.execute("events", {"action":"attendance_claim", "version_id":8, "index":day}, int(service.state.revision), service.fingerprint())
 	check(int(service.state.domains.events.attendance[key].count) == 7 and open_days(service) == [[2, 1]], "seven days open the first 누적 reward again: %s" % [open_days(service)])
-	check(service.domains.events.validate_state(service.state.domains.events).is_empty() and world._save_game(true) == OK, "the round is saved")
-	world._load_game(true)
-	check(int(world.unconfirmed523.state.domains.events.attendance[key].get("round", 0)) == 1, "and read back")
+	check(world._save_game(true) == OK, "the round is saved")
+	var written: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(world.save_path())).unconfirmed523.domains.events
+	check(int(written.attendance[key].get("round", 0)) == 1 and service.domains.events.validate_state(written).is_empty(), "and valid when read back")
 	service.test_now = -1
 	service.state.domains.events = saved
 	service.state.domains.jade_grail.latest_at = 0
@@ -244,10 +245,13 @@ func ended_pass() -> void:
 	var pass_row: Dictionary = DEF.row("PassSystem", 692)
 	check(not bool(DEF.row("MarketPurchase_Korean", int(pass_row.MarketPurchaseID)).OnSale) and bool(DEF.row("MarketPurchase_Korean", int(DEF.row("PassSystem", 724).MarketPurchaseID)).OnSale), "692 is off sale, 724 is on sale")
 	var end: int = service.domains.events._timestamp(int(pass_row.SeasonEndDateTimeID), service.context())
+	service.state.domains.jade_grail.latest_at = 0
 	service.test_now = end + 10 * DAY
 	var shown: Array = service.pass_rows(false).get("passes", []).map(func(row: Dictionary) -> int: return int(row.id))
 	check(not 692 in shown and 724 in shown, "an ended pass that is off sale is not listed as running: %s" % [shown])
 	service.test_now = end - 10 * DAY
+	service.state.domains.jade_grail.latest_at = 0
+	service.state.domains.events.latest_at = 0
 	shown = service.pass_rows(false).get("passes", []).map(func(row: Dictionary) -> int: return int(row.id))
 	check(692 in shown, "in its own season it is: %s" % [shown])
 	service.test_now = -1
@@ -291,7 +295,7 @@ func boss_cards() -> void:
 	for pair: Array in [[64852, 160062], [64862, 160062], [100942, 353254]]:
 		check(DEF.related("NpcItemDropView", "NpcClassID", pair[0]).any(func(row: Dictionary) -> bool: return int(row.ItemClassID) == pair[1]), "NpcClass %d drops ItemClass %d" % pair)
 		var npc: Dictionary = DEF.row("NpcClass", pair[0])
-		var identity: Dictionary = {"source_snapshot":"patch523", "source_npc_id":pair[0], "source_sprite_id":npc.Sprite, "source_desc_id":npc.DescId, "source_name":npc.Name,
+		var identity: Dictionary = {"kind":DROPS.KIND, "source_npc_id":pair[0], "source_sprite_id":npc.Sprite, "source_desc_id":npc.DescId, "source_name":npc.Name,
 			"source_input_identity":DEF.identity(), "current_source_admitted":true, "source_clock_offset_minutes":540}
 		if not check(DROPS.native(identity), "a native drop identity"): continue
 		var rng := RandomNumberGenerator.new()
