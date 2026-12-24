@@ -28,10 +28,16 @@ const PLAYER := "player"
 ## AlignmentSection ID -> its BuffClass (name DescID), and ArmorClassBonus as
 ## the [BuffBonus ID, Bonus ID, Value] row. `def` is what every other
 ## ArmorClassBonus row feeds: +1 is one AC better (shown AC -1).
+## "potion" is the HPPotionDecreasePercent row (BonusType 128, per 1,000,000):
+## 20000 / 50000 / 80000 are 2 / 5 / 8 %. The unit follows from other rows of
+## the same type and their own text: BuffClass 58614 (100000, "회복량 -10%"),
+## 64682 (200000, "감소 20%"), 100 (500000, "치유 효과 반감") and 94108
+## (1000000, "회복 불가 상태"). HP potions only: the stages have no
+## HPHealDecreasePercent row, so healing magic and regeneration stay as they are.
 const STAGES: Dictionary={
-	13:{"buff":67,"name":1284,"ac":[6302,80782,-5]},
-	12:{"buff":66,"name":1283,"ac":[6292,80772,-3]},
-	9:{"buff":65,"name":1282,"ac":[6282,80762,-1]},
+	13:{"buff":67,"name":1284,"ac":[6302,80782,-5],"potion":[6332,80812,80000]},
+	12:{"buff":66,"name":1283,"ac":[6292,80772,-3],"potion":[6322,80802,50000]},
+	9:{"buff":65,"name":1282,"ac":[6282,80762,-1],"potion":[6312,80792,20000]},
 	1:{"buff":68,"name":1285},
 	2:{"buff":62,"name":1279,"ac":[85,1097,1]},
 	3:{"buff":63,"name":1280,"ac":[86,1098,2]},
@@ -61,6 +67,10 @@ func stage() -> int:
 func buff_value(key: String) -> int:
 	return int((STAGES[stage()].get("ac",[0,0,0]) as Array)[2]) if key=="def" else 0
 
+## HPPotionDecreasePercent of the held stage, per 1,000,000.
+func potion_decrease() -> int:
+	return int((STAGES[stage()].get("potion",[0,0,0]) as Array)[2])
+
 ## The player killed `level`'s monster for experience. True when the stage changed.
 func on_player_kill(level: int) -> bool:
 	var world: Object=_world.get_ref() if _world!=null else null
@@ -81,6 +91,6 @@ func display_row() -> Dictionary:
 		var source: Dictionary=ROWS.row("BuffClass",int(held.buff))
 		var name: String=str(ROWS.row("DescData_Korean",int(held.name)).get("Description",""))
 		if not source.is_empty() and not name.is_empty():
-			_row={"passive":true,"display_name":name,"desc":"","source_buff_class":source,"source_snapshot":"patch523","def":buff_value("def")}
+			_row={"passive":true,"display_name":name,"desc":"","source_buff_class":source,"source_snapshot":"patch523","def":buff_value("def"),"potion_heal_pct":-potion_decrease()/10000.0}
 			_row_stage=now
 	return _row

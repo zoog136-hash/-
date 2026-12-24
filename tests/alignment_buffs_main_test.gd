@@ -39,6 +39,7 @@ func run() -> void:
 	for value: int in expected:check(_def_at(value)==expected[value],"AC effect at %d is %+d" % [value,expected[value]])
 	if PRESENCE.definitions():
 		tables()
+		potion_unit()
 		await main()
 	print("ALIGNMENT_BUFFS_RESULT ",JSON.stringify(PRESENCE.partial({"checks":checks,"failures":failures,"evidence":evidence},ran,"original rows and actual Main")))
 	quit(0 if failures.is_empty() else 1)
@@ -70,9 +71,11 @@ func tables() -> void:
 	var rows: Array=archive_rows("AlignmentSection")
 	check(rows.size()==BUFF.SECTIONS.size(),"AlignmentSection has the seven rows (%d)" % rows.size())
 	var ac_type: int=0
+	var potion_type: int=0
 	for index: int in range(ROWS.row_count("BonusType")):
 		var row: Dictionary=ROWS.row_at("BonusType",index)
 		if row.get("Name")=="ArmorClassBonus":ac_type=int(row.ID)
+		elif row.get("Name")=="HPPotionDecreasePercent":potion_type=int(row.ID)
 	for original: Dictionary in rows:
 		var id: int=int(original.ID)
 		var own: Array=BUFF.SECTIONS.filter(func(row: Array) -> bool:return int(row[0])==id)
@@ -80,10 +83,54 @@ func tables() -> void:
 		var held: Dictionary=BUFF.STAGES[id]
 		check(int(held.buff)==int(original.BuffClassID) and int(ROWS.row("BuffClass",int(held.buff)).get("DescID",0))==int(held.name),"section %d BuffClass and its name" % id)
 		var found: Array=[]
+		var potion: Array=[]
 		for link: Dictionary in ROWS.related("BuffBonus","BuffClassID",int(held.buff)):
 			var bonus: Dictionary=ROWS.row("Bonus",int(link.BonusID))
 			if int(bonus.get("BonusTypeID",0))==ac_type:found=[int(link.ID),int(bonus.ID),int(bonus.Value)]
+			elif int(bonus.get("BonusTypeID",0))==potion_type:potion=[int(link.ID),int(bonus.ID),int(bonus.Value)]
+		check(potion==held.get("potion",[]),"section %d HPPotionDecreasePercent row: %s" % [id,str(potion)])
 		check(found==held.get("ac",[]),"section %d ArmorClassBonus row: %s" % [id,str(found)])
+
+## The unit: rows of the same type whose own text states the percentage.
+func potion_unit() -> void:
+	for row: Array in [[58614,100000,"-10%"],[64682,200000,"20%"],[100,500000,"반감"],[94108,1000000,"회복 불가"]]:
+		var values: Array=ROWS.related("BuffBonus","BuffClassID",row[0]).map(func(link: Dictionary) -> Dictionary:return ROWS.row("Bonus",int(link.BonusID))).filter(func(bonus: Dictionary) -> bool:return int(bonus.get("BonusTypeID",0))==128).map(func(bonus: Dictionary) -> int:return int(bonus.Value))
+		var buff: Dictionary=ROWS.row("BuffClass",row[0])
+		var text: String=str(ROWS.row("DescData_Korean",int(buff.get("SubDescID",0))).get("Description",""))
+		check(values==[row[1]] and text.contains(row[2]),"BuffClass %d: %s is \"%s\"" % [row[0],str(values),text.replace("\n"," ")])
+
+## Every HP potion path ends in extensions.healing(amount, true).
+func potions() -> void:
+	var healing: Object=w.patch523_npc_spells.extensions
+	for row: Array in [[0,1000],[600,1000],[-1,980],[-20000,950],[-30000,920]]:
+		set_value(row[0])
+		check(healing.healing(1000,true)==row[1],"a 1000 HP potion heals %d at %d" % [row[1],row[0]])
+		check(healing.healing(1000,false)==1000,"healing magic stays 1000 at %d" % row[0])
+	# A real potion (#233 체력 회복제) through the quick slot, same draw.
+	var supply: Script=preload("res://scripts/loot/patch523_item_inventory.gd")
+	check(supply.commit(w,[{"item_class_id":233,"amount":10,"bless_raw":1,"enchant":0}],{"kind":"twilight_debug_catalog","initial_level_origin":"twilight_debug_default_zero"}),"issue HP potions")
+	var name: String=""
+	for key: String in w.inventory:
+		if int(w._find_catalog_item_record(key).get("source_item_class_id",0))==233:name=key
+	var drunk: Dictionary={}
+	for value: int in [0,-30000]:
+		set_value(value)
+		w.item_use_cooldowns.clear()
+		w.rng.seed=523
+		w.hp=1
+		w._use_quick_item(name)
+		drunk[value]=int(w.hp)-1
+	evidence["potion_233"]=drunk
+	check(drunk[0]>0 and drunk[-30000]==int(drunk[0]*0.92),"a drunk potion heals 8 %% less at chaotic 3: %s" % str(drunk))
+	set_value(-30000)
+	w.hp=1
+	w.apply_patch523_healing(100,false)
+	var magic: int=int(w.hp)
+	set_value(0)
+	w.hp=1
+	w.apply_patch523_healing(100,false)
+	check(magic==int(w.hp),"a heal spell gives the same at chaotic 3 and neutral")
+	w.hp=w._effective_max_hp()
 
 func set_value(value: int) -> void:
 	w.ai_users.state.set_alignment(PLAYER,value)
@@ -111,6 +158,7 @@ func main() -> void:
 	if not await start_main():return
 	ran=true
 	hits()
+	potions()
 	await kills()
 	await player_kill()
 	await saves()
@@ -223,7 +271,7 @@ func player_kill() -> void:
 	check(str(w.hud.passive_buff_rows().get("alignment",{}).get("display_name","")).contains("카오틱 1단계"),"and the effect row follows")
 	var info: Script=preload("res://scripts/ui/original_ui/source_main_buff_info_window.gd")
 	evidence["effect_text"]=[info._effect_description(rows.alignment),info._effect_description(w.hud.passive_buff_rows().alignment)]
-	check(str(evidence.effect_text[0]).begins_with("AC -1") and str(evidence.effect_text[1]).begins_with("AC +1"),"버프 정보 states the applied AC: "+str(evidence.effect_text))
+	check(str(evidence.effect_text[0]).begins_with("AC -1") and str(evidence.effect_text[1]).begins_with("AC +1") and str(evidence.effect_text[1]).contains("물약 회복량 -2%"),"버프 정보 states the applied values: "+str(evidence.effect_text))
 	set_value(0)
 	check(not w.hud.passive_buff_rows().has("alignment"),"neutral shows no effect row")
 	# Death and respawn: IsImmuneToDead, so the stage stays.
