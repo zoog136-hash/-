@@ -161,9 +161,14 @@ func seal_value(bonus: String) -> int:
 
 ## The siege on the screen: first one whose crown is about to be lost.
 func shown_war() -> RefCounted:
-	if wars.size()>1:
-		for castle: RefCounted in wars:if castle.away_left()>=0:return castle
-	return siege_war()
+	var losing: RefCounted=null
+	for castle: RefCounted in wars:
+		if castle.away_left()>=0 and (losing==null or castle.away_left()<losing.away_left()):losing=castle
+	return losing if losing!=null else siege_war()
+
+## From the strip itself: a dead player's service stands still.
+func show_sieges() -> void:
+	for castle: RefCounted in wars:castle._show_strip()
 
 ## The siege that counts now: the one on this field, a running one, one
 ## that takes declarations, else 켄트 성's.

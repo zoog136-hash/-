@@ -37,6 +37,7 @@ static var shown_kinds: Dictionary={"field":true,"dungeon":true,"village":true}
 static var shown_dots: Dictionary={"ally":true,"foe":true,"other":true}
 var _dot_nodes: Array[Sprite2D]=[]
 var _siege_words: Array=[]
+var _siege_castle: int=0
 var mode: String=""
 var _pack: RefCounted
 var _hud: WeakRef
@@ -76,6 +77,8 @@ func open(which: String, area_node: Node2D) -> Dictionary:
 	if which=="Siege" and siege_picture().is_empty():return _remember({"ok":false,"code":"source_map_overview_siege_unavailable"})
 	close()
 	mode=which
+	# The picture is of one castle: the view stays with it.
+	if which=="Siege":_siege_castle=_war().castle
 	var member: String={"World":WORLD_MEMBER,"Siege":SIEGE_MEMBER}.get(which,DUNGEON_MEMBER)
 	var spec: Dictionary={}
 	for fx: String in ["Fx_CloudLoop_01","Fx_CloudLoop_02","Fx_Smog"]:spec["Panel_Map/"+fx]={"exclude":true}
@@ -151,6 +154,7 @@ func close(area_node: Node2D=null) -> void:
 	_layer=null
 	markers=[]
 	_dot_nodes.clear()
+	_siege_castle=0
 	_press=Vector2.INF
 	if is_instance_valid(area_node):area_node.visible=true
 
@@ -227,7 +231,7 @@ func _say(text: String) -> Dictionary:
 func _war() -> Object:
 	var world: Node=_world.get_ref() if _world!=null else null
 	var users: Variant=world.get("ai_users") if world!=null else null
-	var war: Variant=users.siege_war() if users is Object else null
+	var war: Variant=(users.castle_war(_siege_castle) if _siege_castle>0 else users.siege_war()) if users is Object else null
 	return war if war is Object and war.status().get("ok",false) else null
 
 ## {info, texture} of the castle's picture; {} = this pack or siege has none.

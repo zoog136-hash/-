@@ -27,6 +27,8 @@ const ALLIES: int = 4
 const ENEMIES: int = 6
 ## UITextData_Korean: "{0} 혈맹이 ...의 기운을 획득하였습니다."
 const SEAL_WORDS: Dictionary = {"jow":53278,"gillian":53288,"atun":53298,"crister":53308}
+## Cells between a wall and the corner one walks round.
+const CORNER: float = 7.0
 const RETURN_SECONDS: int = 30
 ## How long the crown stays with a player who took it and left the castle (long
 ## enough to die, rise and travel back). An owner who stays away is another case.
@@ -60,6 +62,7 @@ var _to_place: Array[Callable] = []
 var _announced: String = ""
 var _strip: Control = null
 var _told_seal: int = 0
+var _corners: Dictionary = {}
 
 func _init(owner: RefCounted, id: int = RULES.KENT) -> void:
 	owner_ref = weakref(owner)
@@ -237,9 +240,9 @@ func _rules_step(at: int) -> void:
 	if int(state.seen) == 0: state.seen = start - period() if at < start + int(own.seconds) else start
 	# A clock that was once ahead must not close the coming Sundays.
 	elif int(state.seen) > start and not running(): state.seen = start - period() if at < start + int(own.seconds) else start
-	if int(state.declared) > start and not running():
-		# Declared for a Sunday the castle's calendar no longer has.
-		var moved: bool = start_of(int(state.declared)) != int(state.declared)
+	# Declared for a Sunday the castle's calendar no longer has, or by a clock ahead.
+	var moved: bool = int(state.declared) > 0 and start_of(int(state.declared)) != int(state.declared)
+	if (moved or int(state.declared) > start) and not running():
 		if not _refund(): return
 		if moved: _say("%s 공성 일정이 바뀌어 선포 비용을 돌려받았습니다 · %s" % [own.name,RULES.when(castle)])
 	if running():
@@ -337,6 +340,7 @@ func mount() -> void:
 	state.war.fought = true
 	waiting = false
 	_field = world().field_map
+	_corners.clear()
 	_back_at.clear()
 	_taking = 0.0
 	var own: Dictionary = rules()
@@ -558,7 +562,7 @@ func way(actor: Node2D, goal: Vector2) -> Vector2:
 	if not mounted or not goal.is_finite(): return goal
 	var from: int = _ward(actor)
 	var to: int = RULES.ward(rules(),_field.coordinates.to_source(goal))
-	if from == to: return goal
+	if from == to: return _around(actor,goal,from)
 	var best: Vector2 = Vector2.INF
 	var beyond: Vector2 = goal
 	for kind: String in plan.layers[from if from < to else from-1]:
@@ -568,7 +572,42 @@ func way(actor: Node2D, goal: Vector2) -> Vector2:
 			best = stand
 			if absi(from-to) > 1: beyond = _behind(kind,from+1) if from < to else stand
 	if not best.is_finite(): return goal
-	return beyond if (_field.coordinates.to_source(actor.global_position) - _field.coordinates.to_source(best)).length() <= 2.5 else best
+	return beyond if (_field.coordinates.to_source(actor.global_position) - _field.coordinates.to_source(best)).length() <= 2.5 else _around(actor,best,from)
+
+## The next wall stands between two gates of it: round its corner first, which a
+## walker's search would not find from the one to the other.
+func _around(actor: Node2D, goal: Vector2, wall: int) -> Vector2:
+	var walls: Array = rules().wards
+	if wall >= walls.size(): return goal
+	var area: Rect2 = Rect2(walls[wall][0])
+	var from: Vector2 = _field.coordinates.to_source(actor.global_position)
+	var to: Vector2 = _field.coordinates.to_source(goal)
+	if area.has_point(from) or area.has_point(to) or not _crosses(area,from,to): return goal
+	var out: Rect2 = area.grow(CORNER)
+	var corners: Array[Vector2] = [out.position,Vector2(out.end.x,out.position.y),out.end,Vector2(out.position.x,out.end.y)]
+	var best: Vector2 = Vector2.INF
+	var least: float = INF
+	for index: int in 4:
+		if _crosses(area,from,corners[index]) or from.distance_to(corners[index]) <= 3.0: continue
+		var rest: float = corners[index].distance_to(to) if not _crosses(area,corners[index],to) else INF
+		for step: int in [1,3]:
+			var second: Vector2 = corners[(index+step)%4]
+			if not _crosses(area,second,to): rest = minf(rest,corners[index].distance_to(second)+second.distance_to(to))
+		var length: float = from.distance_to(corners[index])+rest
+		if length < least:
+			least = length
+			best = corners[index]
+	if not best.is_finite(): return goal
+	if not _corners.has(best):
+		var landing: Dictionary = _field.nearest_clear_point(_field.coordinates.to_world(best),10)
+		_corners[best] = landing.position if landing.get("ok",false) else goal
+	return _corners[best]
+
+static func _crosses(area: Rect2, from: Vector2, to: Vector2) -> bool:
+	if area.has_point(from) or area.has_point(to): return true
+	var points: Array[Vector2] = [area.position,Vector2(area.end.x,area.position.y),area.end,Vector2(area.position.x,area.end.y)]
+	for index: int in 4: if Geometry2D.segment_intersects_segment(from,to,points[index],points[(index+1)%4]) != null: return true
+	return false
 
 ## The first cell behind a gate that lies in the ward it opens.
 func _behind(kind: String, ward: int) -> Vector2:
@@ -892,7 +931,7 @@ func _show_strip() -> void:
 		# The game's own font.
 		var screen: Node = hud.get_node_or_null("Root")
 		if screen is Control: _strip.theme = screen.theme
-		_strip.second.connect(_show_strip)
+		_strip.second.connect(service().show_sieges)
 		hud.add_child(_strip)
 	_strip.show_status(now_shown,int(world().hp) <= 0,boss,bar)
 

@@ -11,6 +11,8 @@ const PROFILE=preload("res://tests/pack_profile.gd")
 const RULES=preload("res://scripts/siege523/castle_rules.gd")
 const WAR=preload("res://scripts/siege523/castle_war.gd")
 const CATALOG=preload("res://scripts/monsters/base508_authoritative_catalog.gd")
+const RESUME=preload("res://scripts/maps/current523_aden_play_controller.gd").RESUME_WAIVE
+const MONSTER=preload("res://scripts/monster.gd")
 const SHOP=preload("res://scripts/siege523/castle_shop.gd")
 ## Sunday 2026-12-27 20:00 KST, a Sunday of 켄트 성.
 const SUNDAY: int=1798369200
@@ -144,9 +146,32 @@ func fee(kent: RefCounted,giran: RefCounted,aden: RefCounted) -> void:
 	gold=world.gold
 	clock(start-86400)
 	check(int(kent.state.declared)==0 and world.gold==gold+10000,"a 켄트 성 declaration for a Sunday that is 기란 성's now gives the fee back")
+	# The same, opened again only in the next hour of 켄트 성's own.
 	kent.state=WAR.fresh()
+	kent.state.declared=start
+	kent.state.paid=10000
+	kent.state.seen=SUNDAY
+	gold=world.gold
+	clock(SUNDAY+2*RULES.WEEK-1800)
+	check(int(kent.state.declared)==0 and world.gold==gold+10000 and not kent.declare_problem().contains("이미"),"also when the game is opened next in 켄트 성's own hour: "+kent.declare_problem())
+	kent.state=WAR.fresh()
+	two_crowns(kent,aden)
 	clock(start-1800)
 	check(giran.declare().ok and int(world.inventory[COIN])==50,"declared for the siege below")
+
+## With two crowns out of reach the screen counts the one that is lost first.
+func two_crowns(kent: RefCounted,aden: RefCounted) -> void:
+	var at: int=SUNDAY+4*RULES.WEEK
+	users.state.now_override=at+500
+	for war: RefCounted in [kent,aden]:
+		var hp: Dictionary={}
+		for kind: String in war.solid():hp[kind]=1
+		war.state.war={"start":at,"ends":at+3000,"since":at+300,"there":at+(480 if war==kent else 340),"holder":WAR.PLAYER_SIDE,"taken":true,"crown":false,"fought":true,"income":0,"hp":hp}
+	check(kent.away_left()==160 and aden.away_left()==20 and users.shown_war()==aden,"아덴 성's 20 seconds before 켄트 성's 160")
+	users.show_sieges()
+	check(str(world.hud.find_child("KentWarAway",true,false).text if world.hud.find_child("KentWarAway",true,false)!=null else "").contains("0분 20초"),"and the strip says it")
+	for war: RefCounted in [kent,aden]:war.state=WAR.fresh()
+	users.show_sieges()
 
 ## The whole course of one castle.
 func siege(war: RefCounted,start: int) -> void:
@@ -169,6 +194,8 @@ func siege(war: RefCounted,start: int) -> void:
 	var placed: Array=placed_classes()
 	check((placed.is_empty() if war.castle==RULES.ADEN else placed.size()>=6) and not placed.any(func(npc: int) -> bool:return str(RULES.SOURCE.row("NpcClass",npc).Name).begins_with("[공성전]")),"%s: its own monsters outside, no legion of a 공성 병기: %s"%[title,placed])
 	ground(war)
+	var held: Array=RULES.SOURCE.related("LandAttribute","LandID",land()).filter(func(row: Dictionary) -> bool:return int(row.Value)!=0).map(func(row: Dictionary) -> String:return str(RULES.SOURCE.row("LandAttributeType",int(row.LandAttributeTypeID)).Name)).filter(func(rule: String) -> bool:return not RESUME.has(rule))
+	check(held.is_empty(),"%s: a game closed here opens here again: %s"%[title,held])
 	# Outer gate, inner gate, seals, tower: nothing before its turn.
 	var tower: Node=war.objects.tower
 	var full: int=tower.hp
@@ -290,10 +317,11 @@ func route(war: RefCounted,first: String,second: String) -> void:
 		ally.global_position=start.position
 		var steps: int=0
 		var gone: bool=true
-		while steps<12 and gone:
+		while steps<16 and gone:
 			var next: Vector2=war.way(ally,goal)
-			field.path_search_limit_override=60000
-			gone=next.distance_to(ally.global_position)<1.0 or not field.path(ally.global_position,next).is_empty()
+			# As far as an AI user looks (monster.gd _move_toward).
+			field.path_search_limit_override=MONSTER.PATH_SEARCH_NODES
+			gone=next.distance_to(ally.global_position)<1.0 or field.line_clear(ally.global_position,next) or not field.path(ally.global_position,next).is_empty()
 			field.path_search_limit_override=-1
 			if gone:ally.global_position=next
 			steps+=1
