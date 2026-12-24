@@ -24,6 +24,9 @@
   "item_book_pvp_main_test": {
    "reason": "원본 523 팩이 있어야 실제 Main의 아이템 컬렉션 PvP 보상(26/12/23/22/8/8행)을 실물 등록·AI 유저 타격·재시작으로 검사합니다. 가이드 컬렉션과 연결돼도 한 번만 더해지고 몬스터 전투는 그대로인지 봅니다."
   },
+  "dark_elder_ordinary_main_test": {
+   "reason": "흑장로(358)가 원본대로 일반 몬스터이고 대 흑장로(370)는 보스인지, 아덴 필드의 다른 일반 몬스터가 이름 때문에 보스가 되지 않는지 실제 Main에서 확인"
+  },
   "acceleration523_potion_test": {
    "args": ["--runtime"],
    "reason": "The original-table and actual Main part runs only with --runtime; without it the check reports SKIPPED."
@@ -368,9 +371,6 @@
   "original_second_form_main_test": {
    "args": ["--second-forms"],
    "reason": "Require the original changes of beaten monsters (야히, 발록, 타이탄 골렘, 에이션트 가디언, 감시자 리퍼, 오만 정상 히든 보스) on actual Main."
-  },
-  "dark_elder_ordinary_main_test": {
-   "reason": "흑장로(358)가 원본대로 일반 몬스터이고 대 흑장로(370)는 보스인지, 아덴 필드의 다른 일반 몬스터가 이름 때문에 보스가 되지 않는지 실제 Main에서 확인"
   },
   "original_boss_presence_main_test": {
    "args": ["--original-bosses"],
