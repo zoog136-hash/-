@@ -343,6 +343,21 @@ func _popups(window: RefCounted) -> void:
 	window._filter_toggle("grades",3)
 	window._filter_slider(40.0,"enchant",0)
 	check(window._scene==scene,"검색 조건 presses keep the window")
+	# A released ball rests on the applied stop: the one it left, or the other end's.
+	for drag: Array in [[0,[0,13],3.0,0],[0,[5,5],10.0,1],[0,[5,5],60.0,0]]:
+		window._draft["enchant"]=(drag[1] as Array).duplicate()
+		window._update_filter()
+		var end_name: String=["Slider_Left","Slider_Right"][drag[3]]
+		var at_ball: Dictionary=window._locate(scene,window._out,WINDOW.FILTER+"ListView_Filter/Panel_Enchant/Nd_Step/"+end_name)
+		var ball: Object=at_ball.player.source_nodes[at_ball.offset].get_meta("source_slider")
+		ball.set_source_percent(float(drag[2]))
+		var span: Array=window._filter_slider(float(drag[2]),"enchant",int(drag[3])).range
+		check(is_equal_approx(ball.percent,100.0*float(span[drag[3]])/WINDOW.ENCHANT_TOP),"%s from %s%% rests on +%d: %s" % [end_name,drag[2],span[drag[3]],ball.percent])
+	window._draft["enchant"]=[5,13]
+	window._update_filter()
+	var before_class: int=window.class_filter
+	window._choose_class(142)
+	check(window.class_filter==before_class and window.popup=="filter","a class button behind 검색 조건 takes no press")
 	var step: String=WINDOW.FILTER+"ListView_Filter/Panel_Attribute/Nd_Step/Label_Step_"
 	check(_label(window,step+"1_On").original_options.fontSize==18 and _label(window,step+"2_On").original_options.fontSize==18,"1단 is as large as the other steps")
 	window._filter_toggle("bless",1)
@@ -400,6 +415,18 @@ func _large_lists(window: RefCounted, fake: FakeMarket) -> void:
 	button=_row_action(state.mounted.get(239),&"_listing_pressed")
 	var bought: Dictionary=button.call() if button.is_valid() else {}
 	check(bought.get("ok",false) and window.popup_key=="approx:40001:239","last listing opens the exact purchase popup: %s %s" % [window.popup_key,str(bought).left(200)])
+	window._close_popup()
+	key=str(_list_key(window,WINDOW.RESULT_ROW))
+	window._scroll_to(key,-900.0)
+	window._refresh_pressed()
+	check(is_equal_approx(float(window._scrolls[_list_key(window,WINDOW.RESULT_ROW)].value),-900.0),"새로 고침 keeps the place in the list")
+	window._listing_pressed("approx:40001:20")
+	window._buy_confirmed()
+	check(is_equal_approx(float(window._scrolls[_list_key(window,WINDOW.RESULT_ROW)].value),-900.0),"a purchase keeps the place in the list")
+	window._listing_pressed("approx:40001:21")
+	check(window.popup=="","the tap right after a purchase opens no other offer")
+	window._sort_pressed(1)
+	check(is_zero_approx(float(window._scrolls[_list_key(window,WINDOW.RESULT_ROW)].value)),"another order starts at the top")
 
 static func _row_action(scene: Node2D, method: StringName) -> Callable:
 	if not is_instance_valid(scene):return Callable()

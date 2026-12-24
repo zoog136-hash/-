@@ -197,7 +197,8 @@ func _stage() -> Dictionary:
 var _shown_spec: Dictionary={}
 var _popup_scene: Node2D
 
-func _update(lists: Array) -> Dictionary:
+## `keep`: the same list again (새로 고침, a purchase) stays where it was.
+func _update(lists: Array, keep: bool=false) -> Dictionary:
 	if not is_open():return _stage()
 	var before: Dictionary=_shown_spec
 	if not _write_changes(before,_spec()):return _stage()
@@ -205,7 +206,7 @@ func _update(lists: Array) -> Dictionary:
 		var suffix: String=SEARCH+str({"tree":"ListView_Button","items":"Tab_Search_Category/ListView","results":"Tab_Search_Result/ListView"}[name])
 		var list: Dictionary=_list(_scene,_out,suffix)
 		if not list.get("ok",false):return _stage()
-		var at: float=float(_scrolls.get(list.key,{}).get("value",0.0)) if name=="tree" else 0.0
+		var at: float=float(_scrolls.get(list.key,{}).get("value",0.0)) if name=="tree" or keep else 0.0
 		for row: Node in (list.content as Node).get_children():
 			if row.get_meta(ROW_LIST_META,"")!=list.key:continue
 			(row as Node2D).hide()
@@ -604,6 +605,11 @@ func _filter_slider(percent: float, group: String, end: int) -> Dictionary:
 	else:span[1]=maxi(stop,int(span[0]))
 	_draft[group]=span
 	_update_filter()
+	# The drag moved the ball itself: it rests on the stop that is applied, also
+	# when that is the one it came from or the other end's.
+	var path: String=FILTER+"ListView_Filter/"+str({"enchant":"Panel_Enchant","steps":"Panel_Attribute"}[group])+"/Nd_Step/"+["Slider_Left","Slider_Right"][end]
+	var ball: Dictionary=_locate(_scene,_out,path)
+	if ball.get("ok",false):ball.player.set_bound_percent(ball.offset,float(_range_spec()[path].percent))
 	return {"ok":true,"range":span}
 
 func _filter_element(element: String) -> Dictionary:
@@ -1143,7 +1149,7 @@ func _back_to_items() -> Dictionary:
 
 func _refresh_pressed() -> Dictionary:
 	if _behind_popup():return _ignore()
-	return _update(["results" if result_item>0 else "items"])
+	return _update(["results" if result_item>0 else "items"],true)
 
 func _reset_search() -> Dictionary:
 	if _behind_popup():return _ignore()
@@ -1183,8 +1189,13 @@ func _close_popup() -> Dictionary:
 	_drop_popup()
 	return last_result
 
+## A quick second tap on 확 인 falls on the offer that lay behind the popup.
+const AFTER_PURCHASE_MSEC: int=400
+var _bought_at: int=-AFTER_PURCHASE_MSEC
+
 func _listing_pressed(key: String) -> Dictionary:
 	if _dragged():return {"ok":true,"ignored_after_drag":true}
+	if Time.get_ticks_msec()-_bought_at<AFTER_PURCHASE_MSEC:return _ignore()
 	if _behind_popup():return _ignore()
 	_close_item_details()
 	popup="buy"
@@ -1224,7 +1235,8 @@ func _buy_confirmed(serial: int=-1) -> Dictionary:
 	if result.get("ok",false) and _current_listings().is_empty():result_item=0
 	phase=FRAME_HITCH.detail_next("trade.listings",phase)
 	_drop_popup()
-	_update(["results"] if result_item>0 else [])
+	_update(["results"] if result_item>0 else [],true)
+	if result.get("ok",false):_bought_at=Time.get_ticks_msec()
 	FRAME_HITCH.detail("trade.window_stage",phase)
 	return result
 
@@ -1262,6 +1274,7 @@ func _toggle_class() -> Dictionary:
 	return _stage()
 
 func _choose_class(class_id: int) -> Dictionary:
+	if _behind_popup():return _ignore()
 	class_filter=class_id
 	choosing_class=false
 	return _stage()
