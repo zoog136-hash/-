@@ -756,6 +756,9 @@ func _fill_fusion(root: Node2D, out: Dictionary, runtime: Object) -> Dictionary:
 		var located: Dictionary=_locate(root,out,"Nd_Roulette/Common_Slot_0/Sp_IconSample")
 		if located.get("ok",false) and _picture(located.player,located.offset,_result.get("record",{})):pictures+=1
 	else:pictures=_fill_fusion_slots(root,out,runtime)
+	# Without an amount before it 합성 시작 stands in the middle, as when disabled.
+	var start: Dictionary=_locate(root,out,"Btn_Fusion/Normal/Label")
+	if start.get("ok",false):(start.player.source_nodes[start.offset] as Node2D).position.x=0.0
 	# The original Tab_Fusion "Ok_On" clip brings in the 확인 button.
 	var clip: String=""
 	if not _result.is_empty():
@@ -893,7 +896,7 @@ func _open_chances(rows: Array) -> Dictionary:
 			if at>=rows.size():continue
 			spec[cell+"/Inventory_Slot/CommonSlot/Sp_IconSample"]={"role":"source_asset_slot","visible":false}
 			spec[cell+"/Inventory_Slot/CommonSlot/Btn"]={"activate":Callable(self,"_reward_info").bind(int(rows[at][0])),"route_feature_slot":true}
-			spec[cell+"/Label_Probability"]={"role":"source_text","text":String.num(float(rows[at][1]),5)+"%"}
+			spec[cell+"/Label_Probability"]={"role":"source_text","text":("%.5f" % float(rows[at][1])).rstrip("0").rstrip(".")+"%"}
 		var row_out: Dictionary={}
 		var row: Dictionary=_scene_of(POPUP_ROW,spec,row_out)
 		if not row.get("ok",false):
@@ -905,7 +908,8 @@ func _open_chances(rows: Array) -> Dictionary:
 			var id: int=int(rows[line*5+column][0])
 			if icon.get("ok",false):preload("res://scripts/ui/original_ui/source_native_icon_scenes.gd").show_item(icon.player,icon.offset,SourceImages.describe_item_class(id,""),_hud.get_ref())
 	_popup=built.scene
-	_popup.position=Vector2.ZERO
+	# Right of the FusionBox, over the stone inventory (HelpBox_DominationStone 4).
+	_popup.position=Vector2(770.0,-337.5)
 	_popup.set_meta("scroll",[content,minf(0.0,size.y-78.0*ceilf(float(rows.size())/5.0))])
 	_scene.add_child(_popup)
 	return {"ok":true,"stones":rows.size()}
@@ -935,7 +939,8 @@ func _merge() -> Dictionary:
 		possible.shuffle()
 		_reel=possible.slice(0,5).map(func(row: Array) -> int:return int(row[0]))
 		_fusion.clear()
-		_message("합성 결과: %s [%s]" % [str(result.name),str(SRC.GRADE_NAMES.get(int(result.grade),""))])
+		# The roulette tells the result; without the window it is a line of text.
+		if _reel.is_empty() or not is_open():_message("합성 결과: %s [%s]" % [str(result.name),str(SRC.GRADE_NAMES.get(int(result.grade),""))])
 	else:_notify(result,"")
 	_stage()
 	return result
