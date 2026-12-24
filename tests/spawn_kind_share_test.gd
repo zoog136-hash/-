@@ -9,8 +9,9 @@ const LINKS = preload("res://scripts/maps/patch523_world_links.gd")
 const PACK = preload("res://scripts/boot/source523_pack.gd")
 const POLICY = preload("res://scripts/monsters/patch523_spawn_policy.gd")
 const PRESENCE = preload("res://tests/pack_presence.gd")
-## Land -> [actors in all, kinds that were missing].
-const LANDS: Dictionary = {48962: [38, [90774, 90784, 90794, 90804, 105543, 105563]], 48482: [266, [76972, 76982]], 283: [17, [526, 40194]], 811: [13, [285]], 20: [33, [459]]}
+## Land -> [actors in all, kinds that were missing]. 48482 had 266 until its
+## five 나그바스 guardians (타임어택) came to stand there always (240e6359).
+const LANDS: Dictionary = {48962: [38, [90774, 90784, 90794, 90804, 105543, 105563]], 48482: [271, [76972, 76982]], 283: [17, [526, 40194]], 811: [13, [285]], 20: [33, [459]]}
 var checks: int = 0
 var failures: Array[String] = []
 var evidence: Dictionary = {}
