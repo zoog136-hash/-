@@ -675,6 +675,7 @@ CHECKS = [
     ('original_lobby_scope_test', []),
     ('lobby_character_pictures_main_test', []),
     ('lobby_character_body_original_test', []),
+    ('original_lobby_texts_main_test', []),
     ('release_dev_tools_gate_main_test', []),
     ('repeat_attack_procs_main_test', []),
     ('release_screen_scrub_test', []),
@@ -1586,6 +1587,8 @@ ISOLATED_CHECKS = frozenset({
     'original_lobby_scope_test',
     # Creates two characters in the real account store and writes the lobby scope.
     'lobby_character_pictures_main_test',
+    # Writes the lobby scope.
+    'original_lobby_texts_main_test',
     # Enters the actual Main (writes a save) with the release screens previewed.
     'release_dev_tools_gate_main_test',
     'repeat_attack_procs_main_test',
@@ -3331,6 +3334,7 @@ def main():
                       'original_lobby_scope_test':'ORIGINAL_LOBBY_SCOPE_RESULT',
                       'lobby_character_pictures_main_test':'LOBBY_CHARACTER_PICTURES_RESULT',
                       'lobby_character_body_original_test':'LOBBY_CHARACTER_BODY_RESULT',
+                      'original_lobby_texts_main_test':'ORIGINAL_LOBBY_TEXTS_RESULT',
                       'release_dev_tools_gate_main_test':'RELEASE_DEV_TOOLS_GATE_RESULT',
                       'repeat_attack_procs_main_test':'REPEAT_ATTACK_PROCS_RESULT',
                       'release_screen_scrub_test':'RELEASE_SCREEN_SCRUB_RESULT',

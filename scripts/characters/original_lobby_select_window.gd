@@ -59,7 +59,7 @@ func _spec() -> Dictionary:
 	var entry: Dictionary = _selected_entry()
 	spec["ButtonStart"]["visible"] = not entry.is_empty()
 	var details := {"TextBirth": str(entry.get("created", "")).left(10), "TextAc": str(entry.get("last_played", "")).left(10),
-		"TextKarma": "", "TextPledge": ""}
+		"TextKarma": "", "TextPledge": str(entry.get("clan", ""))}
 	for key: String in details:
 		var value: String = details[key]
 		spec[key] = {"role": "source_text", "text": value if not value.is_empty() else "-"}
