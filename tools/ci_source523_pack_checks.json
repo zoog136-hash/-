@@ -108,6 +108,9 @@
    "args": ["--runtime"],
    "reason": "The original-table and actual Main part runs only with --runtime; without it the check reports SKIPPED."
   },
+  "missing_original_skills_main_test": {
+   "reason": "없던 원본 스킬 3개(아머 피어싱·크리티컬 크래쉬·익스플로전)의 습득·발동·이펙트를 원본 행과 실제 Main에서 확인"
+  },
   "item_use523_buffs_test": {
    "args": ["--runtime"],
    "reason": "The original-table and actual Main part runs only with --runtime; without it the check reports SKIPPED."
@@ -499,6 +502,9 @@
   },
   "quickslot_empty_tap_register_main_test": {
    "reason": "Require the original skill window and bag: a vacant quick slot takes the tapped skill or item only while its name shows, by touch on actual Main at 2000x897, and keeps it over a reload."
+  },
+  "missing_original_skills_touch_main_test": {
+   "reason": "없던 원본 스킬 3개의 책을 마법상인 창에서 눌러 사고 가방에서 눌러 배우는 과정을 실제 Main에서 확인"
   },
   "skill_drag_register_hitch_main_test": {
    "timeout": 600,

@@ -1398,6 +1398,7 @@ const PRODUCERS := {
 			"res://scripts/shop/source523_skill_books.gd",
 			"res://scripts/skills/archived_rows523.gd",
 			"res://scripts/skills/clan_book_spells523.gd",
+			"res://scripts/skills/combat_book_spells523.gd",
 			"res://scripts/skills/current_official_skills.gd",
 			"res://scripts/skills/elven_gravity523.gd",
 			"res://scripts/skills/gunner_spells523.gd",

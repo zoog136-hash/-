@@ -13,6 +13,13 @@
     {"casts": [17324], "cast_rows": [104991, 105011, 105071], "every": 10, "weapons": [34], "cells": 10, "reuse_key": "snipe", "buff": true, "waves": [{"base": 200, "dice": 22, "sides": 54, "weapon": true, "spell": 47702, "attack_type": "ranged"}], "with": {"lmref_650c4866304945bb": {"every": 5, "cast_rows": [104971, 105051, 105091], "waves": [{"base": 200, "dice": 22, "sides": 54, "weapon": true, "spell": 67551, "attack_type": "ranged"}]}}},
     {"casts": [17324], "cast_rows": [104991, 105011, 105071], "every": 10, "weapons": [54, 74], "cells": 9, "reuse_key": "snipe", "buff": true, "waves": [{"base": 200, "dice": 22, "sides": 54, "weapon": true, "spell": 47702, "attack_type": "ranged"}], "with": {"lmref_650c4866304945bb": {"every": 5, "cast_rows": [104971, 105051, 105091], "waves": [{"base": 200, "dice": 22, "sides": 54, "weapon": true, "spell": 67551, "attack_type": "ranged"}]}}}
    ]
+  },
+  "m523:spell:17584": {
+   "name": "아머 피어싱",
+   "rows": "17584 -> BuffClass 84221: 305621 -> InvokeOption 18931 (WeaponGroup 44) -> 105491 (16 s) -> BuffClass 84231: 305671 DamageReductionDecreasePercent 100000",
+   "options": [
+    {"chance": 0.05, "weapons": [34, 54, 74], "weaken": {"seconds": 16, "reduction_percent": 10}, "spell": 105491, "link": 305621, "option": 18931}
+   ]
   }
  }
 }
