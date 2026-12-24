@@ -11,6 +11,7 @@ const PRESENCE=preload("res://tests/pack_presence.gd")
 const ORIM=preload("res://scripts/orim523/orim523.gd")
 const ORIM_CARDS=preload("res://scripts/orim523/orim523_cards.gd")
 const RUN=preload("res://scripts/orim523/orim523_run.gd")
+const SKILL_RULES=preload("res://scripts/orim523/orim523_skill_rules.gd")
 const SLOTS=preload("res://scripts/ui/original_ui/source_orim_skill_slots.gd")
 const POPUP=preload("res://scripts/ui/original_ui/source_main_orim_skill_popup.gd")
 const WINDOW=preload("res://scripts/ui/original_ui/source_main_orim_skill_window.gd")
@@ -77,9 +78,12 @@ func rules() -> void:
 	ck(SLOTS.level_text(0,false)=="Lv.0" and SLOTS.level_text(5,true)=="Lv.Max","level captions")
 	ck(SLOTS.frame_of("Attack",false)=="Attack" and SLOTS.frame_of("Utility",true)=="Max" and SLOTS.frame_of("Synergy",true)=="Max_Synergy" and SLOTS.frame_of("Other",false).is_empty(),"one frame per type, gold at the last level")
 	ck(POPUP.share_text(100.0/3.0)=="33.33333%" and POPUP.share_text(100.0/37.0)=="2.70270%" and POPUP.share_text(100.0)=="100.00000%" and POPUP.share_text(12.5)=="12.50000%","shares are rounded down at the fifth decimal")
-	var small: Dictionary={"groups":{},"casts":{1:[{"spell":10}],2:[{"spell":11}]},"spells":{10:{"id":10,"effect_desc":0,"delay_ms":1000,"effects":{"damage":5}},11:{"id":11,"effect_desc":0}},"max_count":{"Attack":2,"Synergy":1},
+	var small: Dictionary={"groups":{},"casts":{1:[{"spell":10}],2:[{"spell":11}]},"spells":{10:{"id":10,"effect_desc":0},11:{"id":11,"effect_desc":0}},"max_count":{"Attack":2,"Synergy":1},
 		"synergies":[{"id":1,"result":3,"requires":[{"group":1,"min_level":1},{"group":2,"min_level":0}]}]}
 	for gid: int in [1,2,3]:small.groups[gid]={"type":"Synergy" if gid==3 else "Attack","max_level":1,"levels":{0:{"name":"가(Lv 0)","cast_group":1,"hidden":false},1:{"name":"나(Lv 1)","cast_group":1,"hidden":false}}}
+	var idle: Dictionary={"summon":[],"clear":"","procs":[],"also":[],"next":0,"passive":false,"stun":false,"hold":false,"invulnerable":false,"plate_ms":0.0,"chain":0}
+	for key: String in ["damage","heal","drain","slow","attack_slow","poison","speed","reduction","reduction_pct","kill_heal","scale","dash"]:idle[key]=0.0
+	small[SKILL_RULES.ADDED]={10:idle.merged({"damage":5.0},true),11:idle}
 	# A skill without an effect built is not drawn, so it has no chance to show.
 	small.groups[4]={"type":"Attack","max_level":0,"levels":{0:{"name":"다(Lv 0)","cast_group":2,"hidden":false}}}
 	var orim: Dictionary={"spells":{"1":0},"offer":[]}
@@ -362,10 +366,27 @@ func popups() -> void:
 	ck(not popup().is_open() and window().is_open(),"the authored X closes it")
 	if not await touch(at("Nd_Probability/Btn_Probability"),"the 확률 mark"):return
 	var pool: Array=RUN.candidates(model,orim)
-	var cells: Array=[]
-	for line: Array in popup().rows:cells.append_array(line)
+	var drawn: Array=[]
+	for line: Array in popup().rows:
+		if line[0].has("caption"):drawn.append({"caption":line[0].caption,"cells":[]})
+		else:drawn.back().cells.append_array(line)
 	if not ck(popup().is_open() and popup().member==POPUP.CHANCE,"스킬 등장 확률 opens: "+str(popup().last_result)):return
+	if not ck(drawn.map(func(part: Dictionary) -> String:return part.caption)==[POPUP.CAPTIONS[false],POPUP.CAPTIONS[true]],"both draws stand under their captions"):return
+	var list: Node2D=node_at(popup()._scene,popup()._out,"ListView")
+	var captions: Array=popup()._scene.find_children("*","",true,false).filter(func(node: Node) -> bool:return node is Node2D and text(node) in POPUP.CAPTIONS.values() and node.is_visible_in_tree())
+	# A right-aligned label ends at its box's right edge; the list's origin is its middle.
+	ck(not captions.is_empty() and captions.all(func(node: Node2D) -> bool:
+		var options: Dictionary=node.get_meta("source_text").original_options
+		var right: float=(list.get_global_transform_with_canvas().affine_inverse()*node.get_global_transform_with_canvas()).origin.x+float(options.widgetOptions.size[0])
+		return right-METRICS.width(ui._pack.font({"path":"Font/font_B.ttf","resourceType":0}),text(node),int(options.fontSize))>=-float(list.get_meta("source_size")[0])*0.5),"no caption is cut at the list's left edge")
+	var cells: Array=drawn[0].cells
 	ck(cells.map(func(cell: Dictionary) -> int:return cell.group)==pool and cells.all(func(cell: Dictionary) -> bool:return is_equal_approx(cell.percent,100.0/pool.size())),"it lists exactly the %d candidates of the draw" % pool.size())
+	var again: Array=drawn[1].cells
+	var secret: Array=again.filter(func(cell: Dictionary) -> bool:return cell.hidden)
+	ck(again.map(func(cell: Dictionary) -> int:return cell.group)==RUN.refresh_candidates(model,orim)+RUN.hidden_candidates(model,orim) and again.all(func(cell: Dictionary) -> bool:return cell.type!="Synergy") \
+		and is_equal_approx(again.reduce(func(sum: float, cell: Dictionary) -> float:return sum+float(cell.percent),0.0),100.0) \
+		and is_equal_approx(secret.reduce(func(sum: float, cell: Dictionary) -> float:return sum+float(cell.percent),0.0),5.0 if not secret.is_empty() else 0.0),"a refresh: no synergy, the %d hidden skills share 5%%" % secret.size())
+	evidence["hidden"]=secret.size()
 	evidence["candidates"]=pool.size()
 	ck(not shown("Nd_SlotGroup"),"nothing lies under the popup's notice")
 	await capture("07_chances")
@@ -392,7 +413,7 @@ func drag_list(suffix: String, note: String) -> void:
 	press.index=2;press.pressed=true;press.position=from
 	root.push_input(press,true)
 	await process_frame
-	for i: int in 30:
+	for i: int in 60:
 		var move:=InputEventScreenDrag.new()
 		move.index=2;move.relative=Vector2(0,-30);move.position=from+Vector2(0,-30*(i%8+1))
 		root.push_input(move,true)

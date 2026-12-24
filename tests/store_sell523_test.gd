@@ -40,7 +40,7 @@ func synthetic() -> void:
 	check(not window.sells(), "another merchant does not buy")
 	check(window._bag_tapped(0).get("shown_only", false), "elsewhere the 소지품 grid is shown only")
 	var text: String = FileAccess.get_file_as_string("res://scripts/ui/original_ui/source_main_store_window.gd")
-	check(text.contains("call(\"sale_quote\",name,1,id)") and text.contains("call(\"sell_to_merchant\",name,amount,id)") and text.contains("call(\"sale_quote\",name,1,id,") and text.contains("world.call(\"_sell_shop_item\",name,amount,id)") and text.contains("calculator.open(parent,limit,Callable(self,\"sell\").bind(name,id,original_sale))"), "sale: original keypad keeps the physical ID and the selected quote owner")
+	check(text.contains("Sellable.decide(world,row,_diamonds)") and FileAccess.get_file_as_string("res://scripts/shop/sellable523.gd").contains("shop.sale_quote(name, 1, id)") and text.contains("call(\"sell_to_merchant\",name,amount,id)") and text.contains("call(\"sale_quote\",name,amount,id,") and text.contains("world.call(\"_sell_shop_item\",name,amount,id)") and text.contains("calculator.open(parent,limit,Callable(self,\"sell\").bind(name,id,original_sale))"), "sale: original keypad keeps the physical ID and the selected quote owner")
 	check(text.contains("if sells():_route_slots(scene)"), "the 소지품 slots answer the router only at a 잡화상인")
 	check(not text.contains("hud.confirm_action("), "a native store never swaps in the TWILIGHT quantity confirmation")
 	check(not text.contains("Image.create") and not text.contains("draw_rect"), "no picture is drawn")

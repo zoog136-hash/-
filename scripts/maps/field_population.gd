@@ -136,6 +136,7 @@ func configure(controller: Node, value: PlayableField) -> void:
 	field = value
 	slots.clear()
 	_boss_slot_count = -1
+	_hidden_slot_count = -1
 	_reset_parking()
 	pending_initial_spawns.clear()
 	pending_spawn_ids.clear()
@@ -1105,7 +1106,7 @@ func _spawn_slot_measured(slot: Dictionary) -> void:
 	slot.erase("form_at")
 	slot.has_spawned=true
 	slot.remaining = 0.
-	if boss:
+	if _keeps_life(region):
 		var state: Dictionary = boss_director.state_for(str(field.data.map_id),region)
 		var position: Array = state.position
 		var home: Array = state.get("home",[])
@@ -1130,6 +1131,21 @@ func _spawn_slot_measured(slot: Dictionary) -> void:
 		restore_boss_hp(monster,state)
 		boss_director.capture(str(field.data.map_id),region,monster)
 	_update_activity(monster)
+
+## A life whose HP and place are saved: a boss, or the boss a hidden monster or
+## a 보스 소환석 has turned into (its slot is no boss slot; the first form is
+## not kept).
+func _keeps_life(region: Dictionary) -> bool:
+	if str(region.get("mode","normal")) == "boss": return true
+	return region.has("hidden_monster") and boss_director.form_of(str(field.data.map_id), region) > 0
+
+func _hidden_slots() -> Array[Dictionary]:
+	if _hidden_slot_count != slots.size():
+		_hidden_slot_rows = slots.filter(func(slot: Dictionary) -> bool: return slot.region.has("hidden_monster") and str(slot.region.get("mode","normal")) != "boss")
+		_hidden_slot_count = slots.size()
+	return _hidden_slot_rows
+var _hidden_slot_rows: Array[Dictionary] = []
+var _hidden_slot_count: int = -1
 
 ## The boss slots of `slots` (its regions keep their mode for a whole visit).
 var _boss_slot_rows: Array[Dictionary] = []
@@ -1255,7 +1271,7 @@ func put_away(monster: TwilightMonster) -> bool:
 	if field == null or monster.dead or int(monster.get_meta("population_generation",-1)) != generation: return false
 	if id < 0 or id >= slots.size() or not is_same(slots[id].monster, monster): return false
 	var slot: Dictionary = slots[id]
-	if str(slot.region.get("mode","normal")) == "boss":
+	if _keeps_life(slot.region):
 		boss_director.capture(str(field.data.map_id), slot.region, monster)
 		_clear_summons(monster.get_instance_id())
 	slot.monster = null
@@ -1502,6 +1518,8 @@ func capture_bosses() -> void:
 	if field==null: return
 	for slot: Dictionary in _boss_slots():
 		if is_instance_valid(slot.monster): boss_director.capture(str(field.data.map_id),slot.region,slot.monster as TwilightMonster)
+	for slot: Dictionary in _hidden_slots():
+		if is_instance_valid(slot.monster) and _keeps_life(slot.region): boss_director.capture(str(field.data.map_id),slot.region,slot.monster as TwilightMonster)
 
 func export_state() -> Dictionary:
 	capture_bosses()
@@ -1604,7 +1622,7 @@ func _wake_slots(delta: float, refresh: bool) -> void:
 			# (no death: no reward, no boss timer); the slot waits for the next.
 			slot.monster = null
 			slot.erase("form")
-			if str(slot.region.get("mode","normal")) == "boss": boss_director.state_for(str(field.data.map_id), slot.region).erase("form")
+			if _keeps_life(slot.region): boss_director.state_for(str(field.data.map_id), slot.region).erase("form")
 			slot.remaining = 1.0
 			_clear_summons(monster.get_instance_id())
 			monster.set_physics_process(false)
