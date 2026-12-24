@@ -10,6 +10,12 @@ var t
 ## `--effect-index=<decoded effect index>`: the sprites are selected as on the
 ## phone, so what a cast shows is checked too; without it which rows it asks for.
 var rendering: bool = false
+var effect_index: Dictionary = {}
+
+## Only the cases that look at sprites draw them: a loop of thousands of
+## attacks within one frame would keep every overlay.
+func draw(on: bool) -> void:
+	if rendering: EFFECT.cooked_domain_index = effect_index if on else {}
 
 func run(suite) -> void:
 	t = suite
@@ -17,7 +23,7 @@ func run(suite) -> void:
 		if not arg.begins_with("--effect-index="): continue
 		var index: Variant = bytes_to_var(COOKED.zstd_frame_bytes(FileAccess.get_file_as_bytes(arg.trim_prefix("--effect-index=")), 256 * 1024 * 1024))
 		rendering = index is Dictionary and index.has("domains")
-		if rendering: EFFECT.cooked_domain_index = index
+		if rendering: effect_index = index
 	var cases: Array[Callable] = [counter_barrier, titan, saint_counter, thunder_armor, imperial_armor, illusion, ghost_counter, counter_revenge, berserker, burning_heart, howl, urakan, saint_cast_effects, rune, lunatic_and_double, brave_mental, grim_reaper, aqua_arrow, magic_mirror, counter_magic, upkeep, recovery, enemy_counters, imperial_master, waves, proc_choices, triple_spirit]
 	var only: String = ""
 	for arg: String in OS.get_cmdline_user_args():
@@ -346,7 +352,7 @@ func counter_magic() -> void:
 	t.check(t.skills.incoming_damage(enemy, "magic", 100) == 0 and not t.world.active_skill_buffs.has("카운터 매직"), "any other is cancelled once")
 
 func enemy_counters() -> void:
-	job("기사", ["블로우 어택"], "한손검")
+	job("기사", ["블로우 어택"], "양손검")
 	var row: Dictionary = t.catalog.approx_invoke_list().filter(func(entry: Dictionary) -> bool: return entry.kind == "counter_ignore")[0]
 	var passed: int = 0
 	for i: int in 3000:
@@ -382,6 +388,7 @@ func upkeep() -> void:
 	t.check(1000 - t.world.mp == 2 * maxi(15, int(t.world._effective_max_mp() * 0.01)), "쉐도우 하이딩: 1%% of the maximum MP a second, at least 15: %d" % (1000 - t.world.mp))
 
 func recovery() -> void:
+	draw(true)
 	job("기사", ["클리어"], "한손검")
 	t.world.hp = 500
 	t.check(t.cast("클리어"), "클리어")
@@ -390,6 +397,7 @@ func recovery() -> void:
 	t.world.mp = 10
 	t.cast("마나 체인지")
 	shows("마나 체인지", [18304])
+	draw(false)
 
 func shows(name: String, rows: Array) -> void:
 	var asked: Array = t.skills.invokes.reader.self_rows(t.skills.invokes.current_spell(str(t.record(name).id))).map(func(row: Dictionary) -> int: return int(row.ID))
@@ -401,11 +409,12 @@ func waves() -> void:
 	var enemy = t.spawn(Vector2(64, 0))
 	t.skills.toggles[str(t.record("사이클론").id)] = true
 	t.world.inventory["정령옥"] = 100000
-	t.until("lmref_8d35ed15be816721:0", enemy, 1) # the option index depends on the weapon
-	for i: int in 2000:
+	draw(true)
+	for i: int in 500:
 		t.attack(enemy, "ranged")
 		if seen("row_effect:120512:effect") + seen("row_effect:120462:effect") > 0: break
 	if rendering: t.check(seen("row_effect:120512:effect") + seen("row_effect:120462:effect") == 1, "사이클론's first hit shows its own row once")
+	draw(false)
 	# 발라카스 65051 (needs its own awakening): the burn, then 87908.
 	var burn: Array = t.skills.invokes.reader.nodes(65051)
 	t.check(burn.size() == 2 and burn[0].status == "poison" and int(burn[0].tick_damage) == 300 and int(burn[1].row_id) == 87908, "the burn and its extra hit both run: %s" % [burn])
