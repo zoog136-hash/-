@@ -406,6 +406,7 @@ func blocks_keyboard_input_except_source_editor(editor: Control) -> bool:
 func blocks_world_input(point: Vector2) -> bool:
 	if is_enhancement_presenting() or is_option_awakening_busy() or source_option_awakening_is_open(): return true
 	if _source_modal_owns_pointer(): return true
+	if original_window_covers_point(point): return true
 	# Native ScreenTouch may reach _unhandled_input on passive panel areas.
 	# Use the same canvas and clipping coordinates as the real controls so
 	# responsive shelves and dragged windows cannot issue a world destination.
@@ -1574,6 +1575,10 @@ func original_world_name_font() -> FontFile:
 	if not is_instance_valid(original_main_ui_controller) or not original_main_ui_controller.has_method("original_font"):
 		return null
 	return original_main_ui_controller.original_font("Font/font_B.ttf")
+
+## The mounted UI pack the overhead HP bar takes its pictures from.
+func original_overhead_pack() -> RefCounted:
+	return original_main_ui_controller.get("_pack") if is_instance_valid(original_main_ui_controller) else null
 
 func original_item_name_font() -> FontFile:
 	return original_world_name_font()
@@ -5401,6 +5406,11 @@ func original_source_pointer_capture_blocked(viewport_point: Vector2) -> bool:
 	if original_main_ui_controller.dungeon_blocks_point(viewport_point):return true
 	if original_main_ui_controller.workspace_controls_block_point(viewport_point):return true
 	return original_main_ui_controller.inventory_blocks_point(viewport_point)
+
+## An original window lies over this point: the quick slots, the HUD and the
+## field below it must not take the press.
+func original_window_covers_point(viewport_point: Vector2) -> bool:
+	return is_instance_valid(original_main_ui_controller) and original_main_ui_controller.has_method("window_covers_point") and original_main_ui_controller.window_covers_point(viewport_point)
 
 func _source_modal_owns_pointer() -> bool:
 	return is_instance_valid(original_main_ui_controller) and original_main_ui_controller.has_method("modal_owns_pointer") and original_main_ui_controller.modal_owns_pointer()

@@ -1,5 +1,6 @@
 extends RefCounted
 ## Contextual source invokes. No passive flattening, persistence or nested attacks.
+const OPTION_PREFS = preload("res://scripts/ui/original_ui/source_option_prefs.gd")
 const INPUT=preload("res://scripts/cards/current523_option_combat_input.gd")
 const RELIC=preload("res://scripts/cards/patch523_slot_data.gd")
 const Cards=preload("res://scripts/card_draw_fusion.gd")
@@ -330,7 +331,9 @@ func _apply_base_damage_proc(effect: Dictionary, spell: Dictionary, target: Node
 	target.take_damage(maxi(0,damage),false,"magic")
 	fired.append(int(option.ID))
 
-func emit_spell(spell: Dictionary,target: Node2D) -> void:
+## `triggered` false: a skill the player used (never hidden by the setting).
+func emit_spell(spell: Dictionary,target: Node2D,triggered: bool=true) -> void:
+	if triggered and not OPTION_PREFS.invoke_effects():return
 	var seen: Dictionary={}
 	var player: Node=runtime.world.player
 	var preview: Node=null;var manifest: String="";var facing: int=5
@@ -357,6 +360,7 @@ func emit_spell(spell: Dictionary,target: Node2D) -> void:
 func emit_option_pair(option: Dictionary,attacker: Node,target: Node) -> void:
 	# Called only inside an already accepted Invoke branch. The existing owner
 	# supplies both participants; visual selection never rolls or fires an option.
+	if not OPTION_PREFS.invoke_effects():return
 	if is_instance_valid(attacker) and attacker is Node2D:
 		emit_option_effect(option,"AttackerEffectSpriteID",attacker)
 	if is_instance_valid(target) and target is Node2D:
