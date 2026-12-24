@@ -14,6 +14,7 @@ extends RefCounted
 const RULES = preload("res://scripts/siege523/kent_rules.gd")
 const VIEW = preload("res://scripts/siege523/siege_object_view.gd")
 const OBJECT = preload("res://scripts/siege523/siege_object.gd")
+const MAP_LOADING = preload("res://scripts/boot/dungeon_loading.gd")
 const STRIP = preload("res://scripts/siege523/kent_war_hud.gd")
 const KEY: String = "kent_castle"
 ## Side mark of an AI user, shared with the practice siege: "ally" fights with
@@ -87,7 +88,7 @@ func import_state(raw: Variant) -> void:
 		if not whole(war.get(field)): return
 	for kind: String in RULES.GATES + ["tower"]:
 		if not whole(war.hp.get(kind)): return
-	state.war = {"start":int(war.start),"ends":int(war.ends),"since":int(war.since),"there":int(war.there),"holder":str(war.holder),"taken":war.get("taken")==true,"crown":war.get("crown")==true,"fought":war.get("fought")==true,"hp":{}}
+	state.war = {"start":int(war.start),"ends":int(war.ends),"since":int(war.since),"there":int(war.there),"holder":str(war.holder),"taken":war.get("taken")==true,"crown":war.get("crown")==true,"fought":war.get("fought")==true,"income":int(war.income) if whole(war.get("income")) else 0,"hp":{}}
 	for kind: String in RULES.GATES + ["tower"]: state.war.hp[kind] = int(war.hp[kind])
 
 func _save(overrides: Dictionary = {}) -> bool:
@@ -169,6 +170,7 @@ func tick(delta: float) -> void:
 	if at == _second: return
 	_second = at
 	_rules_step(at)
+	_leave_inner()
 	_show_strip()
 
 func _rules_step(at: int) -> void:
@@ -211,7 +213,7 @@ func _missed(start: int, at: int, rules: Dictionary) -> void:
 func _open(start: int, rules: Dictionary) -> void:
 	if not service().enabled() or not has_clan(): return
 	var previous: Dictionary = state.duplicate(true)
-	state.war = {"start":start,"ends":start+int(rules.seconds),"since":now(),"there":now(),"holder":state.owner,"taken":false,"crown":false,"fought":false,"hp":{}}
+	state.war = {"start":start,"ends":start+int(rules.seconds),"since":now(),"there":now(),"holder":state.owner,"taken":false,"crown":false,"fought":false,"income":int(state.paid),"hp":{}}
 	for kind: String in RULES.GATES + ["tower"]: state.war.hp[kind] = int(rules.objects[kind].hp)
 	state.seen = start
 	if not _save():
@@ -225,18 +227,24 @@ func _finish(reason: String) -> void:
 	var rules: Dictionary = RULES.data()
 	var winner: String = str(state.war.holder)
 	# Staying away from the own siege keeps the castle, but is no defence.
-	if winner != state.owner: state.defended = 0
+	# The original counts a defence only when the crown was never lost.
+	if winner != state.owner or state.war.taken: state.defended = 0
 	elif state.war.fought: state.defended = int(state.defended)+1
+	# 전쟁 수입: what this siege cost goes to the side that won it.
+	var income: int = int(state.war.income) if winner == PLAYER_SIDE else 0
 	state.last = {"at":now(),"winner":winner,"before":state.owner,"reason":reason}
 	state.owner = winner
 	state.declared = 0
 	state.paid = 0
 	state.war = {}
-	if not _save():
+	if not _save({"gold":int(world().gold)+income} if income > 0 else {}):
 		state = previous
 		return
 	unmount()
-	_say("%s 공성전 종료 · %s 혈맹이 성을 차지했습니다" % [rules.get("name","켄트 성"),side_name(winner)])
+	if income > 0:
+		world().gold += income
+		world()._update_hud()
+	_say("%s 공성전 종료 · %s 혈맹이 성을 차지했습니다%s" % [rules.get("name","켄트 성"),side_name(winner)," · 전쟁 수입 %d 아데나" % income if income > 0 else ""])
 
 # ------------------------------------------------------------------ the ground
 
@@ -538,9 +546,14 @@ func _put_player(at: Vector2) -> void:
 func travel_problem(place: String) -> String:
 	if not running(): return "공성전 중에만 이동할 수 있습니다"
 	if (place in ["gate","tower"]) != player_holds(): return "성을 가진 쪽만 성 안으로 이동할 수 있습니다" if place in ["gate","tower"] else "성을 지키는 중에는 성 안으로 이동하세요"
+	var block: String = _travel_block()
+	if not block.is_empty(): return block
+	if int(world().gold) < int(RULES.data().travel): return "이동 비용 아데나 %d 부족" % RULES.data().travel
+	return ""
+
+func _travel_block() -> String:
 	var w: Node = world()
 	if w.death_recovery.blocked() or int(w.hp) <= 0 or w.player.movement_locked or w.player.is_stunned() or w.player.is_held() or w.player.is_feared() or not w.charge_skill.is_empty() or w.patch523_npc_spells.blocks("CannotTeleport"): return "지금 상태에서는 이동할 수 없습니다"
-	if int(world().gold) < int(RULES.data().travel): return "이동 비용 아데나 %d 부족" % RULES.data().travel
 	return ""
 
 func travel(place: String) -> Dictionary:
@@ -557,8 +570,61 @@ func _travel(place: String) -> Dictionary:
 	var moved: Dictionary = await world().item523_teleport_land_loading(RULES.LAND,[cell.x-2,cell.y-2,cell.x+2,cell.y+2],{"gold":left})
 	if not moved.get("ok",false): return {"ok":false,"reason":str(moved.get("reason","이동 실패"))}
 	world().gold = left
+	# Counted once it is paid: a save made while the place loads holds neither.
+	if running():
+		state.war.income = int(state.war.income)+int(RULES.data().travel)
+		_save()
 	world()._update_hud()
 	return {"ok":true,"reason":"%s(으)로 이동했습니다" % RULES.PLACE_NAMES[place]}
+
+# ------------------------------------------------------------------ the holder's castle
+
+func owned() -> bool: return state.owner == PLAYER_SIDE
+## 성주의 위엄: the original names the buff and its values, not who has it or how
+## long. Here it is the holder's for as long as the castle is (user decision
+## 2026-12-24). Read by every hit: the tables open for a holder only.
+func lord_value(key: String) -> int:
+	return int(RULES.data().get("lord",{}).get(key,0)) if state.owner == PLAYER_SIDE and key in RULES.LORD_BONUS.values() else 0
+
+func title() -> String: return str(RULES.data().get("title","켄트 성주"))
+
+func _in_inner() -> bool:
+	var w: Node = world()
+	return w.current523_aden_source_active() and int(w.field_map.data.get("source_land_id",-1)) == RULES.INNER
+
+## While the siege runs the castle belongs to whoever has the crown: its inner
+## way out leads past the walls.
+func _may_be_inner() -> bool: return player_holds() if running() else owned()
+
+func inner_problem() -> String:
+	if owned() and not _may_be_inner(): return "성을 가진 쪽만 성 안으로 이동할 수 있습니다"
+	if not _may_be_inner(): return "%s의 성주만 들어갈 수 있습니다" % RULES.data().get("name","켄트 성")
+	if not RULES.data().has("inner"): return "내성의 원본 위치를 확인할 수 없습니다"
+	if _in_inner(): return "이미 내성에 있습니다"
+	return _travel_block()
+
+func enter_inner() -> Dictionary:
+	var problem: String = inner_problem()
+	if not problem.is_empty(): return {"ok":false,"reason":problem}
+	return await world()._run_teleport_preparation(_enter_inner)
+
+## The original names the place but no price: the way in is free.
+func _enter_inner() -> Dictionary:
+	var problem: String = inner_problem()
+	if not problem.is_empty(): return {"ok":false,"reason":problem}
+	var w: Node = world()
+	var cell: Vector2i = RULES.data().inner.cell
+	var moved: Dictionary = await w.content523_enter_land_loading(int(RULES.data().inner.land),[cell.x-1,cell.y-1,cell.x+1,cell.y+1],w.ITEM523_SCROLL_ARRIVAL_WAIVE+["InnerCastle","NoLoseExperience","NoDropItem","NoBookmark"],{})
+	if not moved.get("ok",false): return {"ok":false,"reason":str(moved.get("reason","이동 실패"))}
+	# TurnOffAutoForTeleport of the Land, as every other way in.
+	if w.player.auto_enabled: w.player.set_auto_enabled(false)
+	return {"ok":true,"reason":"내성으로 이동했습니다"}
+
+## Who no longer holds the castle does not stay in it.
+func _leave_inner() -> void:
+	if _may_be_inner() or not _in_inner() or int(world().hp) <= 0 or MAP_LOADING.busy(world()): return
+	var moved: Dictionary = await world().run_map_loading(world().dungeon523_return_to_village_loading,"마을로 돌아가는 중")
+	if moved.get("ok",false) and service() != null and world() != null: _say("성을 빼앗겨 내성에서 나왔습니다")
 
 # ------------------------------------------------------------------ targets
 
@@ -670,9 +736,13 @@ func _show_strip() -> void:
 		var hud: Variant = world().get("hud")
 		if now_shown.is_empty() or not hud is Node: return
 		_strip = STRIP.new()
+		# The game's own font.
+		var screen: Node = hud.get_node_or_null("Root")
+		if screen is Control: _strip.theme = screen.theme
 		_strip.second.connect(_show_strip)
 		hud.add_child(_strip)
-	_strip.show_status(now_shown,int(world().hp) <= 0)
+	var bosses: Variant = world().field_population.get("boss_hud") if is_instance_valid(world().get("field_population")) else null
+	_strip.show_status(now_shown,int(world().hp) <= 0,bosses.panel if is_instance_valid(bosses) else null)
 
 ## The 공성전 tab of the original map.
 func map_words() -> String:

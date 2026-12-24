@@ -26,7 +26,8 @@ static func rows(world: Node, shot: Variant = null) -> Dictionary:
 	var ammo: Array = []
 	# 엘리멘탈 웨폰's 무형 화살 is drawn as itself, like a bow's own arrow.
 	if world.has_method("_shoots_invisible_arrow") and (world._shoots_invisible_arrow() if shot == null else shot == "" and world._elemental_weapon().has("arrow")):
-		return {"weapon":weapon,"ammo":[SELECT.SOURCE.table_row("ItemClass",int(world._elemental_weapon().arrow.item_class_id))]}
+		var given: Dictionary = world._elemental_weapon()
+		return {"weapon":weapon,"ammo":[SELECT.SOURCE.table_row("ItemClass",int(given.arrow.item_class_id))],"element_sprite":int(given.arrow.get("element_sprites",{}).get(str(given.get("element","")),0))}
 	var quiver: Variant = world.equipped_items.get("offhand",{})
 	if quiver is Dictionary and "Quiver" in FIELDS.full(quiver).get("source_equip_slots",[]):
 		var row: Dictionary = _original(quiver)
@@ -48,6 +49,14 @@ static func _make(world: Node, inputs: Dictionary, stage: String, facing: int) -
 	var picked: Dictionary = SELECT.ammo_sprite(inputs.weapon,inputs.ammo,stage)
 	last_status[stage] = picked.duplicate(true)
 	if not picked.get("ok",false): return null
+	# The chosen school's own arrow, or 무형 화살's while its picture is not installed.
+	# (사이하의 활 shoots an arrow of its own, which keeps its picture.)
+	var element_sprite: int = int(inputs.get("element_sprite",0)) if stage == "flight" and picked.source_reference.get("weapon_field") != "ShotWithoutArrow" else 0
+	var element_view: Node2D = _sprite(picked.options,element_sprite,stage,facing,{},true)
+	if element_view != null:
+		last_status[stage].erase("options")
+		last_status[stage].merge({"status":"configured_original_ammo_effect","sprite_id":element_sprite},true)
+		return element_view
 	var detail: Dictionary = {}
 	var uses_bound_arrow: bool = picked.source_reference.get("weapon_field") == "ShotWithoutArrow"
 	var view: Node2D = _sprite(picked.options,int(picked.sprite_id),stage,facing,detail,uses_bound_arrow)
