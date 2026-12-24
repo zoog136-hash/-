@@ -5,6 +5,7 @@ const QuantityReview = preload("res://scripts/ui/original_ui/source_main_quantit
 const GRADE_COLORS = preload("res://scripts/loot/current523_item_grade.gd")
 const ORIGINAL_UI_REQUIRED = preload("res://scripts/ui/original_ui_required_gate.gd")
 const FRAME_HITCH = preload("res://scripts/boot/frame_hitch_log.gd")
+const BUILD_FLAGS_UI = preload("res://scripts/boot/build_flags.gd")
 const WINDOW_TRAIL_SECONDS: int = 10
 
 signal equipment523_open_requested
@@ -628,11 +629,13 @@ func _build_v20_bottom_bar() -> void:
 	v20_layer.add_child(coordinates_readout)
 	# Tapping the coordinates toggles the 523 map tile inspector (labels of the
 	# TI2 blocks near the player, so a screenshot names a broken block).
-	coordinates_readout.mouse_filter = Control.MOUSE_FILTER_STOP
-	coordinates_readout.gui_input.connect(_on_coordinates_input)
+	# A phone build has no inspector: the tap goes to the field below.
+	if BUILD_FLAGS_UI.developer_ui():
+		coordinates_readout.mouse_filter = Control.MOUSE_FILTER_STOP
+		coordinates_readout.gui_input.connect(_on_coordinates_input)
 
 func _on_coordinates_input(event: InputEvent) -> void:
-	if not event is InputEventScreenTouch or not (event as InputEventScreenTouch).pressed: return
+	if not BUILD_FLAGS_UI.developer_ui() or not event is InputEventScreenTouch or not (event as InputEventScreenTouch).pressed: return
 	coordinates_readout.accept_event()
 	toggle_tile_inspector()
 
@@ -1869,8 +1872,7 @@ func open_crafting(recipe_id: String = "") -> void:
 	if not recipe_id.is_empty():
 		CraftUI.pending_focus = recipe_id
 		CraftUI.last_focus = {}
-	var source_note: String = " / 원본523 확정 제작" if not get_parent().patch523_equipment.data.is_empty() else ""
-	_open_window("crafting","제작 장인","재료·비용 검사 · 자체 제작식" + source_note)
+	_open_window("crafting","제작 장인","재료와 비용을 확인하고 제작합니다")
 	if _open_original_production(): return
 	if _hold_original_inventory_window("제작",original_main_ui_status.get("production_window",original_main_ui_bind_problem)):
 		CraftUI.pending_focus=""
@@ -2055,14 +2057,14 @@ func open_item_sell(npc_id: String="") -> void:
 	show_companion_bag()
 
 func open_inventory_automation_settings(mode: String) -> void:
-	_open_window("inventory_automation","원본 자동 대상·로컬 정비","원본/자체 매입값 · 기존 이동진 이용 전 한 번 정비")
+	_open_window("inventory_automation","자동 정비","자동으로 보관하거나 판매할 아이템")
 	var screen := preload("res://scripts/ui/inventory_automation_settings.gd").new()
 	workspace.mount(screen)
 	screen.configure(self,mode)
 	transaction_view = screen
 
 func open_equipment_category_settings(selector_id: int = 45011) -> void:
-	_open_window("equipment_category","TWILIGHT 자체 범주 장비 선택","현재 소지한 정확한 ID만 · 미리보기 후 확인")
+	_open_window("equipment_category","장비 범주 선택","가지고 있는 장비만 · 미리 보기 후 확인")
 	var screen := preload("res://scripts/ui/equipment_category_settings.gd").new()
 	workspace.mount(screen)
 	screen.configure(self,selector_id)
@@ -4187,7 +4189,7 @@ func _apply_catalog_page() -> void:
 				var path := str(record.get("image_path", ""))
 				if path != "" and preload("res://scripts/resources/retired_assets.gd").usable(path):
 					catalog_list.set_item_icon(index, load(path) as Texture2D)
-		catalog_list.set_item_tooltip(index,"%s · %s · 원본 ID: %s" % [grade_name,record.get("name",""),record.get("sourceId","")])
+		catalog_list.set_item_tooltip(index,"%s · %s%s" % [grade_name,record.get("name","")," · 원본 ID: %s" % record.get("sourceId","") if BUILD_FLAGS_UI.developer_ui() else ""])
 	catalog_list.set_meta("source523_card_images",source_card_images)
 	_refresh_option_awakening_markers()
 	_refresh_option_awakening_entry()

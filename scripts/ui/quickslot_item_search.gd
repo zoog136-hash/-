@@ -12,6 +12,7 @@ const TouchButton = preload("res://scripts/ui/native_touch_button.gd")
 const IDENTITY = preload("res://scripts/ui/source523_item_identity.gd")
 const BINDING = preload("res://scripts/quickslots/item_binding.gd")
 const IMAGES = preload("res://scripts/ui/source523_image_assets.gd")
+const FLAGS = preload("res://scripts/boot/build_flags.gd")
 const PAGE_SIZE := 6
 
 var _world: Node
@@ -34,7 +35,7 @@ func configure(world: Node, slot: int, assign: Callable) -> void:
 	add_child(bar)
 	_search = preload("res://scripts/ui/native_touch_line_edit.gd").new() # a plain LineEdit never takes a tap on Android
 	_search.name = "QuickslotSearchQuery"
-	_search.placeholder_text = "아이템 이름 또는 번호"
+	_search.placeholder_text = "아이템 이름 또는 번호" if FLAGS.developer_ui() else "아이템 이름"
 	_search.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_search.custom_minimum_size.y = 40
 	bar.add_child(_search)
@@ -85,6 +86,7 @@ func _run_search(value: String) -> void:
 		var seen: Dictionary = {}
 		var catalog_exact: Array = []
 		var catalog_partial: Array = []
+		var grades: Dictionary = {}
 		for raw: Variant in _world.catalog_db.get("아이템", []):
 			if not raw is Dictionary:
 				continue
@@ -107,13 +109,31 @@ func _run_search(value: String) -> void:
 				continue
 			seen[key] = true
 			var suffix: String = stored_name if key.begins_with("catalog-name:m523-growth-item:") else source
-			var result: Array = ["catalog_item", key, label if suffix.is_empty() else "%s  ·  %s" % [label, suffix]]
+			var result: Array = ["catalog_item", key, IDENTITY.plain_text(label).strip_edges() if not FLAGS.developer_ui() else label if suffix.is_empty() else "%s  ·  %s" % [label, suffix]]
 			if exact_hit:
 				catalog_exact.append(result)
 			else:
 				catalog_partial.append(result)
+			grades[key] = str(record.get("grade", ""))
 		_hits = exact + catalog_exact + partial + catalog_partial
+		if not FLAGS.developer_ui(): _tell_twins_apart(grades)
 	_render()
+
+## Different items of one name: the grade, then a running number, tells them
+## apart (a developer build shows the item numbers instead).
+func _tell_twins_apart(grades: Dictionary) -> void:
+	for with_grade: bool in [true, false]:
+		var seen: Dictionary = {}
+		for hit: Array in _hits: seen[hit[2]] = int(seen.get(hit[2], 0)) + 1
+		var number: Dictionary = {}
+		for hit: Array in _hits:
+			var label: String = hit[2]
+			if hit[0] != "catalog_item" or int(seen[label]) < 2: continue
+			if with_grade:
+				if not str(grades.get(hit[1], "")).is_empty(): hit[2] = "%s · %s" % [label, grades[hit[1]]]
+			else:
+				number[label] = int(number.get(label, 0)) + 1
+				hit[2] = "%s (%d)" % [label, number[label]]
 
 ## Bag rows whose shown name (or stored name / original number) matches.
 func _held_hits(query: String, exact: Array, partial: Array) -> void:
@@ -142,7 +162,7 @@ func _held_hits(query: String, exact: Array, partial: Array) -> void:
 
 func _render() -> void:
 	var begin: int = _page * PAGE_SIZE
-	_summary.text = "검색 결과가 없습니다." if _hits.is_empty() else "%d–%d / %d" % [begin + 1, mini(begin + PAGE_SIZE, _hits.size()), _hits.size()]
+	_summary.text = "검색 결과가 없습니다." if _hits.is_empty() else "%d~%d / %d" % [begin + 1, mini(begin + PAGE_SIZE, _hits.size()), _hits.size()]
 	for i: int in range(PAGE_SIZE):
 		var index: int = begin + i
 		_rows[i].visible = index < _hits.size()

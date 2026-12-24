@@ -126,14 +126,14 @@ func operation_button(id: String, title: String, action: String, weapon: int, ta
 		_bind_payment_button(button, payment_image)
 		var price: String = "%s %d" % [runtime.currency_name(int(charge.CurrencyID)),int(charge.Cost)]
 		line("비용: %s · 보유 %d" % [price,runtime.balance(int(charge.CurrencyID))])
-		if action == "reset" and not quote.frozen_levels.is_empty(): line("자체 범위: 부분 보유 레벨 %s는 보존하고, 완전한 보유 레벨만 변경합니다" % str(quote.frozen_levels))
+		if action == "reset" and not quote.frozen_levels.is_empty(): line("옵션을 일부만 가진 레벨은 바꾸지 않습니다")
 		button.pressed.connect(func() -> void:
 			var warning: String = ""
-			if action == "reset": warning = "\n잠기지 않은 종류·수치 슬롯의 색상과 수치를 원본 확률로 재결정합니다. 수치 슬롯을 잠그면 해당 옵션 수치도 보존합니다."
-			elif action == "acquire": warning = "\n두 옵션 수치와 네 색상을 추첨합니다. 최초 획득 비용은 자체 설정입니다."
-			elif action == "repair": warning = "\n자체 복구: 원본 결과가 하나로 확정되는 누락 값만 복원합니다. 기존 수치·색상·잠금은 바꾸거나 재추첨하지 않습니다. 기존 저장을 별도로 보존합니다."
-			else: warning = "\n무기 통합 하루 5회. 로컬 초기화 시각은 자체 설정입니다."
-			if action == "reset" and not quote.frozen_levels.is_empty(): warning += "\n자체 범위: 부분 보유 레벨 %s는 재추첨하지 않습니다. 변경 대상의 잠금 수로 원본 비용을 계산합니다." % str(quote.frozen_levels)
+			if action == "reset": warning = "\n잠기지 않은 종류·수치 슬롯의 색상과 수치를 다시 정합니다. 수치 슬롯을 잠그면 옵션 수치도 그대로입니다."
+			elif action == "acquire": warning = "\n옵션 수치 2개와 색상 4개가 무작위로 정해집니다."
+			elif action == "repair": warning = "\n빠진 옵션만 되살립니다. 가지고 있는 수치·색상·잠금은 바뀌지 않습니다."
+			else: warning = "\n모든 무기를 합쳐 하루 5회 구매할 수 있습니다."
+			if action == "reset" and not quote.frozen_levels.is_empty(): warning += "\n옵션을 일부만 가진 레벨은 바꾸지 않습니다."
 			var dialog = runtime.world.hud.confirm_action(title,price+warning,"실행",func(_count: int) -> void:
 				var result: Dictionary = runtime.execute(action,weapon,target,prefix,quote.before,payment)
 				runtime.world.hud.show_message(title+" 완료" if result.ok else runtime.reason_text(str(result.get("reason","실패")))),0,true)
@@ -180,8 +180,8 @@ func refresh() -> void:
 			line("다음 레벨 누적 숙련치 %d" % int(runtime.core.levels[weapon][level].CumulativePoint))
 		var partial: Dictionary = runtime.core.partial_status(runtime.state,weapon)
 		if not partial.frozen.is_empty():
-			line("부분 보유 레벨 %s · 확인되지 않은 값과 색상은 보존합니다" % str(partial.frozen)).set_meta("mastery_partial_state",true)
-			for repair: Dictionary in partial.repairs: line("자체 복구 가능: Lv.%d 옵션%d · 원본 고정 결과" % [int(repair.level),int(repair.slot)])
+			line("옵션을 일부만 가진 레벨: %s" % ", ".join(PackedStringArray(Array(partial.frozen).map(func(value: Variant) -> String: return str(value))))).set_meta("mastery_partial_state",true)
+			for repair: Dictionary in partial.repairs: line("되살릴 수 있음: Lv.%d 옵션%d" % [int(repair.level),int(repair.slot)])
 			operation_button("MasteryRepair","부분 옵션 복구","repair",weapon)
 		for claim_level: int in range(1,level+1):
 			if runtime.core._owned_slots(entry,weapon,claim_level).is_empty() and not entry.colors.has(str(claim_level)):
@@ -211,12 +211,12 @@ func refresh() -> void:
 				toggle.toggled.connect(func(locked: bool) -> void: runtime.set_color_lock(weapon,int(level_key),slot,locked))
 				body.add_child(toggle)
 		var quote: Dictionary = runtime.core.reroll_availability(runtime.state,weapon,str(runtime.balance_config.partial_reroll))
-		if quote.ok: line("재설정 대상의 잠금 %d칸 · 원본 비용 기준" % int(quote.charge.LockSlotCount))
+		if quote.ok: line("잠근 칸 %d개" % int(quote.charge.LockSlotCount))
 		if reset_payment.is_empty(): reset_payment = str(runtime.balance_config.reset_payment_default)
 		var payment := OptionButton.new()
 		payment.name = "MasteryResetPayment"
 		payment.expand_icon = true
-		payment.add_item("재화로 지불 · 원본 아데나/다이아",0)
+		payment.add_item("아데나 / 다이아로 지불",0)
 		payment.add_item("숙련 옵션 변경 티켓으로 지불",1)
 		var currency_charge: Variant = quote.get("charge")
 		_bind_payment_option(payment, 0, _charge_image(currency_charge) if currency_charge is Dictionary and currency_charge.has("CurrencyID") else {})
@@ -228,7 +228,7 @@ func refresh() -> void:
 		operation_button("MasteryReset","숙련 옵션 재설정","reset",weapon,0,0,reset_payment)
 	line("목표 무기 옵션 미리보기")
 	for purchase: Dictionary in runtime.core.tables.MasteryPointPurchaseView:
-		line("원본 숙련치 구매량 %d" % int(purchase.PointAmount))
+		line("구매하면 얻는 숙련치 %d" % int(purchase.PointAmount))
 	for payment: Dictionary in runtime.core.tables.MasteryPointPayment:
 		line("구매 %d회: %s %d" % [int(payment.Count),runtime.currency_name(int(payment.CurrencyID)),int(payment.Cost)])
 	var usage: Dictionary = runtime.core.purchase_usage(runtime.state,runtime.purchase_period())

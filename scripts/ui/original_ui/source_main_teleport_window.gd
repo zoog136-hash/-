@@ -364,7 +364,7 @@ func _source_oman_selected(map_id: String) -> Dictionary:
 			return {"ok":false,"handled":true}
 		hud.confirm_source_action(str(OMAN_TRAVEL.entrance().label),"%s 아데나" % _number(int(quote.row.tariff.TeleportCost)),"입구 이동",func(_amount: int) -> void:
 			var entered: Dictionary=await world.run_dungeon_loading(Callable(world,"competition523_enter_loading").bind(OMAN_TRAVEL.ENTRANCE,quote.ticket))
-			hud.show_message(str(entered.get("reason","입구 이동 보류")))
+			hud.show_message(str(entered.get("reason","입구로 이동할 수 없습니다")))
 			if entered.get("ok",false) and is_open():_close_requested(true))
 		return {"ok":true,"handled":true}
 	for floor: Dictionary in OMAN_TRAVEL.floors():

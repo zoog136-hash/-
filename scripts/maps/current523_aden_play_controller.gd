@@ -477,7 +477,7 @@ func _return_pressed() -> void:
 		# ground is ready when it opens.
 		if preload("res://scripts/boot/dungeon_loading.gd").busy(world): return
 		var result: Dictionary = await world.call("_run_teleport_preparation",Callable(world,"return_current523_source_to_aden_loading"))
-		if not result.get("ok", false) and is_instance_valid(world.get("hud")): world.hud.show_message(str(result.get("reason", "기란 마을 귀환 보류")))
+		if not result.get("ok", false) and is_instance_valid(world.get("hud")): world.hud.show_message(str(result.get("reason", "지금은 귀환할 수 없습니다")))
 		return
 	world.call("close_current523_aden_play")
 
