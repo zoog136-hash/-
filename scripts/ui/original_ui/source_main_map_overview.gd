@@ -26,7 +26,7 @@ const WORLD_MEMBER="UI/Map/Map_Tab_World.csb"
 const DUNGEON_MEMBER="UI/Map/Map_Tab_Dungeon.csb"
 const SIEGE_MEMBER="UI/Map/Map_Tab_Siege.csb"
 const IMAGES=preload("res://scripts/ui/source523_image_assets.gd")
-const RULES=preload("res://scripts/siege523/kent_rules.gd")
+const RULES=preload("res://scripts/siege523/castle_rules.gd")
 ## Btn_Dot_<n> of Map_Tab_Siege and Com_Siege_Dot_<n>.png of Map_Dot_Siege.
 const DOTS: Dictionary={"ally":1,"foe":3,"other":4}
 const KINDS: Dictionary={"Field":"field","Dungeon":"dungeon","Village":"village"}
@@ -227,13 +227,14 @@ func _say(text: String) -> Dictionary:
 func _war() -> Object:
 	var world: Node=_world.get_ref() if _world!=null else null
 	var users: Variant=world.get("ai_users") if world!=null else null
-	var war: Variant=users.get("war") if users is Object else null
+	var war: Variant=users.siege_war() if users is Object else null
 	return war if war is Object and war.status().get("ok",false) else null
 
 ## {info, texture} of the castle's picture; {} = this pack or siege has none.
 func siege_picture() -> Dictionary:
-	if _war()==null or not _pack.manifest.get("scenes",{}).has(SIEGE_MEMBER):return {}
-	for row: Dictionary in DEF.related("UIMapSiege","CastleID",RULES.CASTLE):
+	var war: Object=_war()
+	if war==null or not _pack.manifest.get("scenes",{}).has(SIEGE_MEMBER):return {}
+	for row: Dictionary in DEF.related("UIMapSiege","CastleID",war.castle):
 		var info: Dictionary=DEF.row("UIMapImageInfo",int(row.get("UIMapImageInfoID",0)))
 		var found: Dictionary=IMAGES.resolve_asset(int(info.get("ImageID",0))) if not info.is_empty() else {}
 		if found.get("texture") is Texture2D and float(info.get("Ratio",0))>0.0:return {"info":info,"texture":found.texture}

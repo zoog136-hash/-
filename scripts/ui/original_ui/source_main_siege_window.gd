@@ -1,12 +1,12 @@
 extends "res://scripts/ui/original_ui/source_main_window_kit.gd"
 ## The original 523 공성전 window (Siege_All: 성 이동 / 선포) and its declaration
-## page (Siege_Etc_Proclaim) over the 켄트 성 공성전 (scripts/siege523/kent_war.gd,
+## page (Siege_Etc_Proclaim) over the 켄트 성 공성전 (scripts/siege523/castle_war.gd,
 ## world.ai_users.war), which owns every rule, price and save. The castle row is
 ## the original Siege_List_Castle, read from the scoped complete pack.
 ## TWILIGHT choices, as the original data does not tell them: the holder's two
 ## inner places are 성문 안쪽 and 수호탑 (the original names three, 켄트 has two
 ## locations); 공성전 이동 becomes 면류관 획득 inside the castle once the tower
-## has fallen (kent_war.gd says what is still missing).
+## has fallen (castle_war.gd says what is still missing).
 ## Left out (no TWILIGHT feature): 공격 설정, 공성 병기, help. The castle row
 ## opens the page of the castle's benefits (castle_panel.gd).
 const FeatureReview=preload("res://scripts/ui/original_ui/source_main_awakening_review.gd")
@@ -43,7 +43,7 @@ func _pack_for(member: String) -> RefCounted:
 func _war() -> Object:
 	var owner: Object=world()
 	var users: Variant=owner.get("ai_users") if owner!=null else null
-	return users.get("war") if users is Object else null
+	return users.siege_war() if users is Object else null
 
 func open(parent: Node, first: String="move") -> Dictionary:
 	var war: Object=_war()
@@ -92,7 +92,7 @@ func _spec() -> Dictionary:
 	_shown=_state(now)
 	var spec: Dictionary={"Btn_Close":{"activate":Callable(self,"_back" if page=="proclaim" else "_close_requested")}}
 	if page=="proclaim":
-		spec["Cost/Label_Cost"]={"role":"source_text","text":_number(int(war.RULES.data().cost))}
+		spec["Cost/Label_Cost"]={"role":"source_text","text":_number(war.cost())}
 		spec["Btn_Proclaim"]={"activate":Callable(self,"_declare"),"visible":not now.declared or now.running}
 		spec["Btn_Cancel"]={"activate":Callable(self,"_withdraw"),"visible":now.declared and not now.running}
 		return spec
@@ -111,7 +111,7 @@ func _spec() -> Dictionary:
 		if not tip.is_empty():spec["Siege_Tap_Etc/Label_Tip"]={"role":"source_text","text":tip,"cocos_wrap":true}
 		return spec
 	spec["Siege_Tap_Etc"]={"exclude":true}
-	spec["Siege_Tap_Move/Cost/Label_Cost"]={"role":"source_text","text":_number(int(war.RULES.data().travel))}
+	spec["Siege_Tap_Move/Cost/Label_Cost"]={"role":"source_text","text":_number(int(war.rules().travel))}
 	if war.crown_here():
 		for name: String in ["Nd_Outside","Nd_Inside"]:spec[name]={"exclude":true}
 		spec["Btn_Move_Siege"]={"visible":true,"activate":Callable(self,"_claim")}
@@ -155,12 +155,12 @@ func _declare() -> Dictionary:
 	if not problem.is_empty():
 		_message(problem)
 		return {"ok":true,"refused":problem}
-	FeatureReview.request(hud(),"공성 선포","%s\n선포 비용: %s 아데나" % [war.RULES.text("UITextData_Korean",18863,"{0}에 선포하시겠습니까?",[war.RULES.data().name]),_number(int(war.RULES.data().cost))],"선포",func(_count: int) -> void:_done(war.declare()))
+	FeatureReview.request(hud(),"공성 선포","%s\n선포 비용: %s %s" % [war.RULES.text("UITextData_Korean",18863,"{0}에 선포하시겠습니까?",[war.rules().name]),_number(war.cost()),war.wallet_name()],"선포",func(_count: int) -> void:_done(war.declare()))
 	return {"ok":true,"confirming":"declare"}
 
 func _withdraw() -> Dictionary:
 	var war: Object=_war()
-	FeatureReview.request(hud(),"공성 선포 취소",war.RULES.text("UITextData_Korean",18873,"{0} 선포를 취소하시겠습니까?",[war.RULES.data().name]),"선포 취소",func(_count: int) -> void:_done(war.withdraw()))
+	FeatureReview.request(hud(),"공성 선포 취소",war.RULES.text("UITextData_Korean",18873,"{0} 선포를 취소하시겠습니까?",[war.rules().name]),"선포 취소",func(_count: int) -> void:_done(war.withdraw()))
 	return {"ok":true,"confirming":"withdraw"}
 
 func _done(result: Dictionary) -> void:

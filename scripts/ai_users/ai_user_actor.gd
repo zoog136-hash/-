@@ -384,7 +384,7 @@ func _act(delta: float) -> void:
 			var style: String = "slash" if attack_type == "melee" else ("magic" if attack_type == "magic" else "bow")
 			motion.begin_attack(minf(0.6, attack_interval * 0.7), target_position - global_position, style)
 		return
-	_move_toward(service.war.way(self, target_position), delta)
+	_move_toward(service.siege_war().way(self, target_position), delta)
 
 func _wander(delta: float) -> void:
 	wander_clock -= delta
@@ -395,7 +395,7 @@ func _wander(delta: float) -> void:
 	if wander_goal == Vector2.INF:
 		velocity = Vector2.ZERO
 		return
-	_move_toward(service.war.way(self, wander_goal), delta, 0.6)
+	_move_toward(service.siege_war().way(self, wander_goal), delta, 0.6)
 
 func _on_strike(id: int) -> void:
 	if dead or id != motion.sequence or service == null: return

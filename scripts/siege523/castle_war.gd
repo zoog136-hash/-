@@ -1,22 +1,23 @@
 extends RefCounted
-## 켄트 성 공성전, stage 1: the original course for one player (user decisions
-## 2026-12-23). Declare in the hour before Sunday 20:00, break a gate, break the
+## The siege of one castle (castle_rules.gd CASTLES; 켄트 성 is the first): the
+## original course for one player (user decisions 2026-12-23). Declare in the hour before Sunday 20:00, break a gate, break the
 ## 수호탑, take the 면류관 untransformed, hold it 20 minutes (or 30 while the
 ## castle's own holder keeps it), at most 50 minutes; the holder owns the castle.
 ## When the crown changes hands the gates and the tower stand again and everyone
 ## but the new holder's side is put outside. AI users stand in for the clans.
 ##
-## Original: places, objects, HP, cost, level, times, words (kent_rules.gd).
+## Original: places, objects, HP, cost, level, times, words (castle_rules.gd).
 ## TWILIGHT: a hit takes 1 HP (siege_object.gd); the sides' size and return;
 ## 붉은 기사단 holds the castle first (the original's keeper of a castle whose
 ## siege was void); a Sunday the player is not in the game opens no siege, the
 ## castle stays with its owner and a paid declaration is returned.
-const RULES = preload("res://scripts/siege523/kent_rules.gd")
+const RULES = preload("res://scripts/siege523/castle_rules.gd")
 const VIEW = preload("res://scripts/siege523/siege_object_view.gd")
 const OBJECT = preload("res://scripts/siege523/siege_object.gd")
 const MAP_LOADING = preload("res://scripts/boot/dungeon_loading.gd")
-const STRIP = preload("res://scripts/siege523/kent_war_hud.gd")
-const KEY: String = "kent_castle"
+const STRIP = preload("res://scripts/siege523/castle_war_hud.gd")
+## On every gate, tower and guard of a siege.
+const MARK: String = "castle_siege"
 ## Side mark of an AI user, shared with the practice siege: "ally" fights with
 ## the player, "guard" against.
 const SIDE: String = "kent_siege"
@@ -35,6 +36,11 @@ const SIGHT: float = 420.0
 const ZONE_MARGIN: int = 24
 
 var owner_ref: WeakRef
+var castle: int = RULES.KENT
+## castle_rules.gd CASTLES: what the tables do not tell of this castle.
+var plan: Dictionary = {}
+## The castle's own entry in the save.
+var key: String: get = _key
 var state: Dictionary = fresh()
 var mounted: bool = false
 var waiting: bool = false
@@ -52,7 +58,25 @@ var _to_place: Array[Callable] = []
 var _announced: String = ""
 var _strip: Control = null
 
-func _init(owner: RefCounted) -> void: owner_ref = weakref(owner)
+func _init(owner: RefCounted, id: int = RULES.KENT) -> void:
+	owner_ref = weakref(owner)
+	castle = id
+	plan = RULES.CASTLES[id]
+
+func _key() -> String: return plan.key
+
+## The original castle; {} = its tables cannot be read.
+func rules() -> Dictionary: return RULES.data(castle)
+func land() -> int: return int(plan.land)
+func start_of(at: int) -> int: return RULES.start_of(at,castle)
+func period() -> int: return RULES.period(castle)
+func title_of(kind: String) -> String: return plan.titles[kind]
+## Gates, seals and tower by name, also without the tables (a save is read then too).
+func solid() -> Array:
+	var out: Array = []
+	for layer: Array in plan.layers: out.append_array(layer)
+	return out+plan.seals+["tower"]
+func gates() -> Array: return solid().slice(0,-1-plan.seals.size())
 
 static func fresh() -> Dictionary:
 	return {"schema":1,"owner":KEEPER.id,"declared":0,"paid":0,"defended":0,"seen":0,"last":{},"war":{}}
@@ -61,6 +85,9 @@ func service() -> Object: return owner_ref.get_ref()
 func world() -> Node: return service().world if service() != null else null
 func now() -> int: return int(service().state.now())
 func running() -> bool: return not state.war.is_empty()
+func preparing() -> bool: return RULES.phase(now(),3000,castle) == "prepare"
+## No loss on dying here (UITextData_Korean 20132).
+func death_exempt() -> bool: return mounted and plan.death_exempt
 ## True while the battle itself is on this field: the AI users belong to it.
 func active() -> bool: return mounted
 
@@ -86,10 +113,10 @@ func import_state(raw: Variant) -> void:
 	if not str(war.get("holder","")) in [KEEPER.id,PLAYER_SIDE]: return
 	for field: String in ["start","ends","since","there"]:
 		if not whole(war.get(field)): return
-	for kind: String in RULES.GATES + ["tower"]:
+	for kind: String in solid():
 		if not whole(war.hp.get(kind)): return
 	state.war = {"start":int(war.start),"ends":int(war.ends),"since":int(war.since),"there":int(war.there),"holder":str(war.holder),"taken":war.get("taken")==true,"crown":war.get("crown")==true,"fought":war.get("fought")==true,"income":int(war.income) if whole(war.get("income")) else 0,"hp":{}}
-	for kind: String in RULES.GATES + ["tower"]: state.war.hp[kind] = int(war.hp[kind])
+	for kind: String in solid(): state.war.hp[kind] = int(war.hp[kind])
 
 func _save(overrides: Dictionary = {}) -> bool:
 	return world()._save_game(true,overrides) == OK
@@ -114,51 +141,71 @@ func has_clan() -> bool:
 
 ## Why the player cannot declare now ("" = can).
 func declare_problem() -> String:
-	var rules: Dictionary = RULES.data()
-	if rules.is_empty(): return "원본 공성 정보를 확인할 수 없습니다"
-	var phase: String = RULES.phase(now(),rules.seconds)
+	var own: Dictionary = rules()
+	if own.is_empty(): return "원본 공성 정보를 확인할 수 없습니다"
+	var phase: String = RULES.phase(now(),own.seconds,castle)
 	if phase == "war": return RULES.text("UIErrorTextData_Korean",4771,"공성전 진행 시간 동안에는 공성 선포를 할 수 없습니다.")
-	if state.owner == PLAYER_SIDE: return "%s의 성주는 선포할 수 없습니다 · 공성 시간에 성을 지키세요" % rules.name
+	if state.owner == PLAYER_SIDE: return "%s의 성주는 선포할 수 없습니다 · 공성 시간에 성을 지키세요" % own.name
 	if int(state.declared) > 0: return "이미 선포했습니다"
-	if phase != "prepare": return "선포는 일요일 19:00부터 20:00까지 할 수 있습니다"
+	if phase != "prepare": return "선포는 %s 할 수 있습니다" % RULES.declare_hours(castle)
 	if not has_clan(): return "혈맹을 만든 뒤 선포할 수 있습니다"
-	if int(world().level) < int(rules.level): return "%d레벨 이상부터 선포할 수 있습니다" % rules.level
+	if int(own.needs_castle) > 0 and not service().owns_castle(int(own.needs_castle)): return "%s의 성주만 선포할 수 있습니다" % RULES.data(int(own.needs_castle)).get("name","성")
+	if int(world().level) < int(own.level): return "%d레벨 이상부터 선포할 수 있습니다" % own.level
 	if not service().enabled(): return "AI 유저를 켜야 공성전을 할 수 있습니다"
-	if int(world().gold) < int(rules.cost): return "선포 비용 아데나 %d 부족" % rules.cost
+	if purse() < cost(): return "선포 비용 %s %d 부족" % [wallet_name(),cost()]
 	return ""
+
+## What a declaration costs the player now, and from which purse.
+func cost() -> int: return 0 if rules().get("owner_free") == true and service().owns_castle() else int(rules().get("cost",0))
+func wallet() -> String: return str(rules().get("wallet",""))
+func wallet_name() -> String: return "아데나" if wallet().is_empty() else wallet()
+func purse() -> int: return int(world().gold) if wallet().is_empty() else int(world().inventory.get(wallet(),0))
+
+## Saves the war with `amount` more in the purse (less than nothing: paid); the
+## purse changes only with the save.
+func _settle(amount: int) -> bool:
+	var w: Node = world()
+	if wallet().is_empty():
+		if not _save({"gold":int(w.gold)+amount}): return false
+		w.gold += amount
+	else:
+		var bag: Dictionary = w.inventory.duplicate(true)
+		bag[wallet()] = purse()+amount
+		if int(bag[wallet()]) <= 0: bag.erase(wallet())
+		if not _save({"inventory":bag}): return false
+		w.inventory = bag
+		w.hud.refresh_inventory(bag)
+	w._update_hud()
+	return true
 
 func declare() -> Dictionary:
 	var problem: String = declare_problem()
 	if not problem.is_empty(): return {"ok":false,"reason":problem}
-	var rules: Dictionary = RULES.data()
+	var own: Dictionary = rules()
 	var previous: Dictionary = state.duplicate(true)
-	state.declared = RULES.start_of(now())
-	state.paid = int(rules.cost)
-	state.seen = int(state.declared) - RULES.WEEK
-	if not _save({"gold":int(world().gold)-int(rules.cost)}):
+	var price: int = cost()
+	state.declared = start_of(now())
+	state.paid = price
+	state.seen = int(state.declared) - period()
+	if not _settle(-price):
 		state = previous
-		return {"ok":false,"reason":"선포 저장 실패 · 아데나 보존"}
-	world().gold -= int(rules.cost)
-	world()._update_hud()
-	return {"ok":true,"reason":RULES.text("UITextData_Korean",19323,"{0} 혈맹이 {1}에 공성 선포를 했습니다.",[side_name(PLAYER_SIDE),rules.name])}
+		return {"ok":false,"reason":"선포 저장 실패 · %s 보존" % wallet_name()}
+	return {"ok":true,"reason":RULES.text("UITextData_Korean",19323,"{0} 혈맹이 {1}에 공성 선포를 했습니다.",[side_name(PLAYER_SIDE),own.name])}
 
 ## A declaration can be taken back until the siege starts; the cost returns.
 func withdraw() -> Dictionary:
 	if int(state.declared) <= 0 or running(): return {"ok":false,"reason":"취소할 선포가 없습니다"}
 	if not _refund(): return {"ok":false,"reason":RULES.text("UIErrorTextData_Korean",4841,"공성 선포 취소를 실패했습니다.")}
-	return {"ok":true,"reason":RULES.text("UITextData_Korean",19333,"{0} 혈맹이 {1} 공성 선포를 취소했습니다.",[side_name(PLAYER_SIDE),RULES.data().get("name","켄트 성")])}
+	return {"ok":true,"reason":RULES.text("UITextData_Korean",19333,"{0} 혈맹이 {1} 공성 선포를 취소했습니다.",[side_name(PLAYER_SIDE),rules().get("name","성")])}
 
 func _refund() -> bool:
 	var previous: Dictionary = state.duplicate(true)
 	var back: int = int(state.paid)
 	state.declared = 0
 	state.paid = 0
-	if not _save({"gold":int(world().gold)+back}):
-		state = previous
-		return false
-	world().gold += back
-	world()._update_hud()
-	return true
+	if _settle(back): return true
+	state = previous
+	return false
 
 # ------------------------------------------------------------------ calendar
 
@@ -174,17 +221,17 @@ func tick(delta: float) -> void:
 	_show_strip()
 
 func _rules_step(at: int) -> void:
-	var start: int = RULES.start_of(at)
+	var start: int = start_of(at)
 	# Nothing to do for a player without part in a siege: the tables stay closed.
 	if not running() and int(state.declared) == 0 and state.owner != PLAYER_SIDE and (at >= start or not has_clan()): return
-	var rules: Dictionary = RULES.data()
-	if rules.is_empty(): return
-	if int(state.seen) == 0: state.seen = start - RULES.WEEK if at < start + int(rules.seconds) else start
+	var own: Dictionary = rules()
+	if own.is_empty(): return
+	if int(state.seen) == 0: state.seen = start - period() if at < start + int(own.seconds) else start
 	# A clock that was once ahead must not close the coming Sundays.
-	elif int(state.seen) > start and not running(): state.seen = start - RULES.WEEK if at < start + int(rules.seconds) else start
+	elif int(state.seen) > start and not running(): state.seen = start - period() if at < start + int(own.seconds) else start
 	if int(state.declared) > start and not running() and not _refund(): return
 	if running():
-		var hold: int = int(rules.take if state.war.taken else rules.keep)
+		var hold: int = int(own.take if state.war.taken else own.keep)
 		if mounted: state.war.there = at
 		elif state.war.taken and player_holds() and mini(at,mini(int(state.war.ends),int(state.war.since)+hold)) - int(state.war.there) > AWAY_SECONDS:
 			_say("성을 비워 면류관을 빼앗겼습니다")
@@ -195,36 +242,36 @@ func _rules_step(at: int) -> void:
 		else: _place()
 		return
 	# A Sunday that ended without a siege here.
-	if at >= start + int(rules.seconds) and int(state.seen) < start or int(state.seen) < start - RULES.WEEK: _missed(start,at,rules)
-	if RULES.phase(at,rules.seconds) == "war" and int(state.seen) < start and (int(state.declared) == start or state.owner == PLAYER_SIDE): _open(start,rules)
+	if at >= start + int(own.seconds) and int(state.seen) < start or int(state.seen) < start - period(): _missed(start,at,own)
+	if RULES.phase(at,own.seconds,castle) == "war" and int(state.seen) < start and (int(state.declared) == start or state.owner == PLAYER_SIDE): _open(start,own)
 	elif at < start and _announced != str(start):
 		_announced = str(start)
-		if state.owner == PLAYER_SIDE: _say("%s 공성 준비 시간입니다 · %s 뒤 성을 지키세요" % [rules.name,RULES.clock(start-at)])
-		elif has_clan() and int(state.declared) == 0: _say("%s 공성 선포 시간입니다 · 20:00까지 (메뉴 → 성 관리)" % rules.name)
+		if state.owner == PLAYER_SIDE: _say("%s 공성 준비 시간입니다 · %s 뒤 성을 지키세요" % [own.name,RULES.clock(start-at)])
+		elif has_clan() and int(state.declared) == 0: _say("%s 공성 선포 시간입니다 · 20:00까지 (메뉴 → 성 관리)" % own.name)
 
-func _missed(start: int, at: int, rules: Dictionary) -> void:
-	var ended: int = start if at >= start + int(rules.seconds) else start - RULES.WEEK
+func _missed(start: int, at: int, own: Dictionary) -> void:
+	var ended: int = start if at >= start + int(own.seconds) else start - period()
 	if int(state.declared) > 0 and int(state.declared) <= ended:
 		if not _refund(): return
-		_say("지난 %s 공성은 열리지 않았습니다 · 선포 비용을 돌려받았습니다" % rules.name)
-	elif state.owner == PLAYER_SIDE: _say("지난 %s 공성은 열리지 않았습니다 · 성은 그대로입니다" % rules.name)
+		_say("지난 %s 공성은 열리지 않았습니다 · 선포 비용을 돌려받았습니다" % own.name)
+	elif state.owner == PLAYER_SIDE: _say("지난 %s 공성은 열리지 않았습니다 · 성은 그대로입니다" % own.name)
 	state.seen = ended
 
-func _open(start: int, rules: Dictionary) -> void:
+func _open(start: int, own: Dictionary) -> void:
 	if not service().enabled() or not has_clan(): return
 	var previous: Dictionary = state.duplicate(true)
-	state.war = {"start":start,"ends":start+int(rules.seconds),"since":now(),"there":now(),"holder":state.owner,"taken":false,"crown":false,"fought":false,"income":int(state.paid),"hp":{}}
-	for kind: String in RULES.GATES + ["tower"]: state.war.hp[kind] = int(rules.objects[kind].hp)
+	state.war = {"start":start,"ends":start+int(own.seconds),"since":now(),"there":now(),"holder":state.owner,"taken":false,"crown":false,"fought":false,"income":int(state.paid) if wallet().is_empty() else 0,"hp":{}}
+	for kind: String in solid(): state.war.hp[kind] = int(own.objects[kind].hp)
 	state.seen = start
 	if not _save():
 		state = previous
 		return
-	_say("%s 공성전이 시작되었습니다 · %s" % [rules.name,"성을 지키세요" if state.owner == PLAYER_SIDE else "성문을 돌파하세요"])
+	_say("%s 공성전이 시작되었습니다 · %s" % [own.name,"성을 지키세요" if state.owner == PLAYER_SIDE else "성문을 돌파하세요"])
 	_place()
 
 func _finish(reason: String) -> void:
 	var previous: Dictionary = state.duplicate(true)
-	var rules: Dictionary = RULES.data()
+	var own: Dictionary = rules()
 	var winner: String = str(state.war.holder)
 	# Staying away from the own siege keeps the castle, but is no defence.
 	# The original counts a defence only when the crown was never lost.
@@ -241,15 +288,15 @@ func _finish(reason: String) -> void:
 		state = previous
 		return
 	unmount()
-	if _screen() != null: _screen().show_siege_end(RULES.text("UITextData_Korean",19293,"{0} 혈맹이 {1} 공성전에 승리하였습니다.",[side_name(winner),rules.get("name","켄트 성")]))
+	if _screen() != null: _screen().show_siege_end(RULES.text("UITextData_Korean",19293,"{0} 혈맹이 {1} 공성전에 승리하였습니다.",[side_name(winner),own.get("name","성")]))
 	if income > 0:
 		world().gold += income
 		world()._update_hud()
-	_say("%s 공성전 종료 · %s 혈맹이 성을 차지했습니다%s" % [rules.get("name","켄트 성"),side_name(winner)," · 전쟁 수입 %d 아데나" % income if income > 0 else ""])
+	_say("%s 공성전 종료 · %s 혈맹이 성을 차지했습니다%s" % [own.get("name","성"),side_name(winner)," · 전쟁 수입 %d 아데나" % income if income > 0 else ""])
 
 # ------------------------------------------------------------------ the ground
 
-func zone() -> Rect2i: return (RULES.data().get("zone",Rect2i()) as Rect2i).grow(ZONE_MARGIN)
+func zone() -> Rect2i: return (rules().get("zone",Rect2i()) as Rect2i).grow(ZONE_MARGIN)
 
 func cell_point(cell: Vector2i) -> Vector2: return world().field_map.coordinates.to_world(Vector2(cell))
 
@@ -257,7 +304,7 @@ func player_cell() -> Vector2i: return Vector2i(world().field_map.coordinates.to
 
 func _here() -> bool:
 	var w: Node = world()
-	return w.current523_aden_source_active() and int(w.field_map.data.get("source_land_id",-1)) == RULES.LAND and w.field_map.has_method("set_closed_cells") and zone().has_point(player_cell())
+	return w.current523_aden_source_active() and int(w.field_map.data.get("source_land_id",-1)) == land() and w.field_map.has_method("set_closed_cells") and zone().has_point(player_cell())
 
 ## Puts the siege on the ground while the player is there, and takes it away
 ## when the player leaves; the war itself goes on by the clock.
@@ -280,16 +327,16 @@ func mount() -> void:
 	_field = world().field_map
 	_back_at.clear()
 	_taking = 0.0
-	var rules: Dictionary = RULES.data()
+	var own: Dictionary = rules()
 	_close_gates()
 	# Whoever walked in before the start does not begin behind the closed gates.
-	if not player_holds() and not _open_gate() and not _outside(world().player) and _field.path(world().player.global_position,cell_point(rules.places.center)).is_empty(): _put_player(cell_point(rules.places.center))
+	if not player_holds() and not _open_between(0,_ward(world().player)) and _field.path(world().player.global_position,cell_point(own.places.center)).is_empty(): _put_player(cell_point(own.places.center))
 	_to_place.clear()
-	for kind: String in RULES.GATES + ["tower"]: _to_place.append(_raise.bind(kind))
+	for kind: String in solid(): _to_place.append(_raise.bind(kind))
 	_gather()
 	if state.war.holder != PLAYER_SIDE and not state.war.taken:
-		for post: Dictionary in rules.guards: _to_place.append(_post_guard.bind(post))
-	for flag: Dictionary in rules.flags: _to_place.append(_plant.bind(flag))
+		for post: Dictionary in own.guards: _to_place.append(_post_guard.bind(post))
+	for flag: Dictionary in own.flags: _to_place.append(_plant.bind(flag))
 
 	if not (Engine.get_main_loop() as SceneTree).process_frame.is_connected(_place_next): (Engine.get_main_loop() as SceneTree).process_frame.connect(_place_next)
 
@@ -332,9 +379,9 @@ func unmount() -> void:
 
 func _close_gates() -> void:
 	var cells: Array = []
-	for kind: String in RULES.GATES:
+	for kind: String in gates():
 		if int(state.war.hp[kind]) <= 0: continue
-		var box: Rect2i = RULES.data().objects[kind].box
+		var box: Rect2i = rules().objects[kind].box
 		for y: int in range(box.position.y,box.end.y):
 			for x: int in range(box.position.x,box.end.x): cells.append(Vector2i(x,y))
 	_field.set_closed_cells(cells)
@@ -344,9 +391,10 @@ func _close_gates() -> void:
 func _raise(kind: String) -> void:
 	var left: int = int(state.war.hp[kind])
 	if left <= 0: return
-	var row: Dictionary = RULES.data().objects[kind]
-	var stand: Vector2 = cell_point(row.cell - Vector2i(1,0) if kind != "tower" else row.cell)
-	var object: Node = _actor(OBJECT,{"name":"%s %s" % [RULES.data().name,RULES.TITLES[kind]],"lv":1,"hp":int(row.hp)},stand,int(row.npc),cell_point(row.cell)-stand)
+	var own: Dictionary = rules()
+	var row: Dictionary = own.objects[kind]
+	var stand: Vector2 = cell_point(row.cell + own.front if own.gates.has(kind) else row.cell)
+	var object: Node = _actor(OBJECT,{"name":"%s %s" % [own.name,title_of(kind)],"lv":1,"hp":int(row.hp)},stand,int(row.npc),cell_point(row.cell)-stand)
 	if object == null: return
 	object.siege_kind = kind
 	object.war = weakref(self)
@@ -361,13 +409,13 @@ func _actor(script: Script, record: Dictionary, at: Vector2, npc: int, offset: V
 	if script != null: actor.set_script(script)
 	actor.position = w.monsters_root.to_local(at)
 	w.monsters_root.add_child(actor)
-	var data: Dictionary = {"source":"kent_castle","atk":0,"ac":0,"mr":0,"drop":[],"exp":0,"gold":0,"speed":0,"attack_type":"melee"}
+	var data: Dictionary = {"source":MARK,"atk":0,"ac":0,"mr":0,"drop":[],"exp":0,"gold":0,"speed":0,"attack_type":"melee"}
 	data.merge(record,true)
 	if not actor.setup(data,w.player,w,null):
 		actor.queue_free()
 		return null
 	actor.set_meta("summoned",true)
-	actor.set_meta("kent_castle",true)
+	actor.set_meta(MARK,true)
 	actor.social_alert_cooldown = 1.0e9
 	actor.sprite.hide()
 	if is_instance_valid(actor.species_visual): actor.species_visual.hide()
@@ -390,10 +438,12 @@ func _actor(script: Script, record: Dictionary, at: Vector2, npc: int, offset: V
 ## One of the two 근위병 of the original gate posts (level 50, their own stats).
 ## A guard whose body cannot be drawn (a phone without the add-on that holds it)
 ## is not posted: nobody is struck by someone unseen.
-func _post_guard(post: Dictionary, npc_id: int = RULES.GUARD_NPC) -> void:
+func _post_guard(post: Dictionary, npc_id: int = 0) -> void:
+	var original: int = int(rules().guard_npc)
+	if npc_id == 0: npc_id = original
 	var npc: Dictionary = RULES.SOURCE.row("NpcClass",npc_id)
 	var hit: Dictionary = {}
-	for row: Dictionary in RULES.SOURCE.related("NpcAttack","NpcClassID",RULES.GUARD_NPC):
+	for row: Dictionary in RULES.SOURCE.related("NpcAttack","NpcClassID",original):
 		if row.get("IsSpell") != true: hit = row; break
 	var attack: int = int(round(float(hit.get("DiceCount",0))*(float(hit.get("DiceSpots",0))+1.0)/2.0+float(hit.get("DiceBonus",0))))
 	var guard: Node = _actor(null,{"name":"근위병","lv":int(post.level),"hp":int(npc.get("HP",1)),"atk":maxi(1,attack),"ac":int(npc.get("AC",0)),"mr":int(npc.get("MR",0)),"speed":70,"ai":{"aggressive":true}},cell_point(post.cell),npc_id)
@@ -432,7 +482,7 @@ func _gather() -> void:
 
 func _enter(id: String) -> void:
 	var holding: bool = (_roles[id] == "ally") == player_holds()
-	var place: Vector2i = RULES.data().places["tower" if holding else ["left","center","right"][absi(id.hash())%3]]
+	var place: Vector2i = rules().places["tower" if holding else ["left","center","right"][absi(id.hash())%3]]
 	var actor: Variant = service().spawn_member(id,cell_point(place))
 	if actor == null:
 		_back_at[id] = now()+5
@@ -459,26 +509,47 @@ func _battle(delta: float) -> void:
 	_taking = _taking+delta if there else 0.0
 	if _taking >= AI_CROWN_SECONDS: _take(str(KEEPER.id))
 
-func crown_point() -> Vector2: return cell_point(RULES.data().objects.tower.cell)
+func crown_point() -> Vector2: return cell_point(rules().objects.tower.cell)
 
 ## Only the side that does not hold the castle strikes its gates and tower.
 func may_hit(object: Node, by_ai: bool) -> bool:
-	return mounted and running() and not object.dead and (by_ai or not player_holds()) and (object.siege_kind != "tower" or _open_gate())
+	return mounted and running() and not object.dead and (by_ai or not player_holds()) and _reachable(object.siege_kind)
 
-func _open_gate() -> bool: return RULES.GATES.any(func(kind: String) -> bool: return int(state.war.hp[kind]) <= 0)
+## A gate can be struck once the walls before its own are open, the tower and its
+## seals once all are, and the tower after the last seal.
+func _reachable(kind: String) -> bool:
+	var shut: int = _shut_wall()
+	for wall: int in plan.layers.size(): if plan.layers[wall].has(kind): return shut < 0 or shut >= wall
+	return shut < 0 and (kind != "tower" or _seals_left().is_empty())
 
-## West of the gates' line, where the attackers' camps are.
-func _outside(node: Node2D) -> bool: return _field.coordinates.to_source(node.global_position).x < float(RULES.data().objects.main.box.position.x)
+## How many walls lie between `node` and the open ground, where the attackers'
+## camps are.
+func _ward(node: Node2D) -> int: return RULES.ward(rules(),_field.coordinates.to_source(node.global_position))
 
-## Where to walk first for `goal`: the nearest broken gate when it is on the
-## other side of the wall. A walker looks only a short way ahead
-## (monster.gd PATH_SEARCH_NODES), too short from the side camps to the tower.
+## Whether one can walk between two wards: a gate is broken in every wall between.
+func _open_between(a: int, b: int) -> bool: return range(mini(a,b),maxi(a,b)).all(_wall_open)
+
+func _wall_open(wall: int) -> bool: return plan.layers[wall].any(func(kind: String) -> bool: return int(state.war.hp[kind]) <= 0)
+
+## The first wall from the outside without a broken gate (-1 = all are open).
+func _shut_wall() -> int:
+	for wall: int in plan.layers.size(): if not _wall_open(wall): return wall
+	return -1
+
+func _seals_left() -> Array: return plan.seals.filter(func(kind: String) -> bool: return int(state.war.hp[kind]) > 0)
+
+## Where to walk first for `goal`: the nearest broken gate of the next wall when
+## one is between. A walker looks only a short way ahead (monster.gd
+## PATH_SEARCH_NODES), too short from the side camps to the tower.
 func way(actor: Node2D, goal: Vector2) -> Vector2:
-	if not mounted or not goal.is_finite() or _outside(actor) == (_field.coordinates.to_source(goal).x < float(RULES.data().objects.main.box.position.x)): return goal
+	if not mounted or not goal.is_finite(): return goal
+	var from: int = _ward(actor)
+	var to: int = RULES.ward(rules(),_field.coordinates.to_source(goal))
+	if from == to: return goal
 	var best: Vector2 = Vector2.INF
-	for kind: String in RULES.GATES:
+	for kind: String in plan.layers[from if from < to else from-1]:
 		if int(state.war.hp[kind]) > 0: continue
-		var stand: Vector2 = cell_point(RULES.data().objects[kind].cell - Vector2i(1,0))
+		var stand: Vector2 = cell_point(rules().objects[kind].cell + rules().front)
 		if not best.is_finite() or actor.global_position.distance_squared_to(stand) < actor.global_position.distance_squared_to(best): best = stand
 	if not best.is_finite(): return goal
 	return goal if (_field.coordinates.to_source(actor.global_position) - _field.coordinates.to_source(best)).length() <= 2.5 else best
@@ -493,7 +564,7 @@ func broken(object: Node) -> void:
 		_say("수호탑이 무너졌습니다 · %s" % ("면류관을 지키세요" if player_holds() else "면류관을 획득하세요 (메뉴 → 성 관리)"))
 	else:
 		_close_gates()
-		_say("%s이 무너졌습니다" % RULES.TITLES[kind])
+		_say("%s이 무너졌습니다" % title_of(kind))
 	_save()
 
 func crown_problem() -> String:
@@ -509,17 +580,17 @@ func claim() -> Dictionary:
 	var problem: String = crown_problem()
 	if not problem.is_empty(): return {"ok":false,"reason":problem}
 	if not _take(PLAYER_SIDE): return {"ok":false,"reason":"면류관 저장 실패 · 다시 시도하세요"}
-	return {"ok":true,"reason":RULES.text("UITextData_Korean",19263,"{0}의 면류관을 수호하십시오!",[RULES.data().name])}
+	return {"ok":true,"reason":RULES.text("UITextData_Korean",19263,"{0}의 면류관을 수호하십시오!",[rules().name])}
 
 func _take(side: String) -> bool:
 	var previous: Dictionary = state.duplicate(true)
-	var rules: Dictionary = RULES.data()
+	var own: Dictionary = rules()
 	state.war.holder = side
 	state.war.since = now()
 	state.war.there = now()
 	state.war.taken = true
 	state.war.crown = false
-	for kind: String in RULES.GATES + ["tower"]: state.war.hp[kind] = int(rules.objects[kind].hp)
+	for kind: String in solid(): state.war.hp[kind] = int(own.objects[kind].hp)
 	if not _save():
 		state = previous
 		return false
@@ -528,7 +599,7 @@ func _take(side: String) -> bool:
 	unmount()
 	service()._populate_pending = false
 	# Everyone but the new holder's side leaves the castle.
-	if side != PLAYER_SIDE and _here() and int(w.hp) > 0: _put_player(cell_point(rules.places.center))
+	if side != PLAYER_SIDE and _here() and int(w.hp) > 0: _put_player(cell_point(own.places.center))
 	if _here(): mount()
 	return true
 
@@ -549,7 +620,7 @@ func travel_problem(place: String) -> String:
 	if (place in ["gate","tower"]) != player_holds(): return "성을 가진 쪽만 성 안으로 이동할 수 있습니다" if place in ["gate","tower"] else "성을 지키는 중에는 성 안으로 이동하세요"
 	var block: String = _travel_block()
 	if not block.is_empty(): return block
-	if int(world().gold) < int(RULES.data().travel): return "이동 비용 아데나 %d 부족" % RULES.data().travel
+	if int(world().gold) < int(rules().travel): return "이동 비용 아데나 %d 부족" % rules().travel
 	return ""
 
 func _travel_block() -> String:
@@ -566,14 +637,16 @@ func travel(place: String) -> Dictionary:
 func _travel(place: String) -> Dictionary:
 	var problem: String = travel_problem(place)
 	if not problem.is_empty(): return {"ok":false,"reason":problem}
-	var cell: Vector2i = RULES.data().places[place]
-	var left: int = int(world().gold)-int(RULES.data().travel)
-	var moved: Dictionary = await world().item523_teleport_land_loading(RULES.LAND,[cell.x-2,cell.y-2,cell.x+2,cell.y+2],{"gold":left})
+	var cell: Vector2i = rules().places[place]
+	var left: int = int(world().gold)-int(rules().travel)
+	var box: Array = [cell.x-2,cell.y-2,cell.x+2,cell.y+2]
+	var waive: Array = rules().entry_waive
+	var moved: Dictionary = await world().item523_teleport_land_loading(land(),box,{"gold":left}) if waive.is_empty() else await world().content523_enter_land_loading(land(),box,world().ITEM523_SCROLL_ARRIVAL_WAIVE+waive,{"gold":left})
 	if not moved.get("ok",false): return {"ok":false,"reason":str(moved.get("reason","이동 실패"))}
 	world().gold = left
 	# Counted once it is paid: a save made while the place loads holds neither.
 	if running():
-		state.war.income = int(state.war.income)+int(RULES.data().travel)
+		state.war.income = int(state.war.income)+int(rules().travel)
 		_save()
 	world()._update_hud()
 	return {"ok":true,"reason":"%s(으)로 이동했습니다" % RULES.PLACE_NAMES[place]}
@@ -583,15 +656,16 @@ func _travel(place: String) -> Dictionary:
 func owned() -> bool: return state.owner == PLAYER_SIDE
 ## 성주의 위엄: the original names the buff and its values, not who has it or how
 ## long. Here it is the holder's for as long as the castle is (user decision
-## 2026-12-24). Read by every hit: the tables open for a holder only.
-func lord_value(key: String) -> int:
-	return int(RULES.data().get("lord",{}).get(key,0)) if state.owner == PLAYER_SIDE and key in RULES.LORD_BONUS.values() else 0
+## 2026-12-24), once, whichever castles are held. Read by every hit: the tables
+## open for a holder only.
+func lord_value(bonus: String) -> int:
+	return int(rules().get("lord",{}).get(bonus,0)) if service().owns_castle() and bonus in RULES.LORD_BONUS.values() else 0
 
-func title() -> String: return str(RULES.data().get("title","켄트 성주"))
+func title() -> String: return str(rules().get("title","성주"))
 
 func _in_inner() -> bool:
 	var w: Node = world()
-	return w.current523_aden_source_active() and int(w.field_map.data.get("source_land_id",-1)) == RULES.INNER
+	return w.current523_aden_source_active() and int(w.field_map.data.get("source_land_id",-1)) == int(plan.inner)
 
 ## While the siege runs the castle belongs to whoever has the crown: its inner
 ## way out leads past the walls.
@@ -599,8 +673,8 @@ func _may_be_inner() -> bool: return player_holds() if running() else owned()
 
 func inner_problem() -> String:
 	if owned() and not _may_be_inner(): return "성을 가진 쪽만 성 안으로 이동할 수 있습니다"
-	if not _may_be_inner(): return "%s의 성주만 들어갈 수 있습니다" % RULES.data().get("name","켄트 성")
-	if not RULES.data().has("inner"): return "내성의 원본 위치를 확인할 수 없습니다"
+	if not _may_be_inner(): return "%s의 성주만 들어갈 수 있습니다" % rules().get("name","성")
+	if not rules().has("inner"): return "내성의 원본 위치를 확인할 수 없습니다"
 	if _in_inner(): return "이미 내성에 있습니다"
 	return _travel_block()
 
@@ -614,8 +688,8 @@ func _enter_inner() -> Dictionary:
 	var problem: String = inner_problem()
 	if not problem.is_empty(): return {"ok":false,"reason":problem}
 	var w: Node = world()
-	var cell: Vector2i = RULES.data().inner.cell
-	var moved: Dictionary = await w.content523_enter_land_loading(int(RULES.data().inner.land),[cell.x-1,cell.y-1,cell.x+1,cell.y+1],w.ITEM523_SCROLL_ARRIVAL_WAIVE+["InnerCastle","NoLoseExperience","NoDropItem","NoBookmark"],{})
+	var cell: Vector2i = rules().inner.cell
+	var moved: Dictionary = await w.content523_enter_land_loading(int(rules().inner.land),[cell.x-1,cell.y-1,cell.x+1,cell.y+1],w.ITEM523_SCROLL_ARRIVAL_WAIVE+["InnerCastle","NoLoseExperience","NoDropItem","NoBookmark"],{})
 	if not moved.get("ok",false): return {"ok":false,"reason":str(moved.get("reason","이동 실패"))}
 	# TurnOffAutoForTeleport of the Land, as every other way in.
 	if w.player.auto_enabled: w.player.set_auto_enabled(false)
@@ -629,35 +703,40 @@ func _leave_inner() -> void:
 
 # ------------------------------------------------------------------ targets
 
-func _objective() -> Node:
-	var tower: Variant = objects.get("tower")
-	if _open_gate(): return tower if is_instance_valid(tower) and not tower.dead else null
-	return null
-
-func _gate_for(actor: Node) -> Node:
+## The nearest of these objects that still stands.
+func _nearest(actor: Node, kinds: Array) -> Node:
 	var best: Node = null
-	for kind: String in RULES.GATES:
-		var gate: Variant = objects.get(kind)
-		if not is_instance_valid(gate) or gate.dead: continue
-		if best == null or actor.global_position.distance_squared_to(gate.global_position) < actor.global_position.distance_squared_to(best.global_position): best = gate
+	for kind: String in kinds:
+		var object: Variant = objects.get(kind)
+		if not is_instance_valid(object) or object.dead: continue
+		if best == null or actor.global_position.distance_squared_to(object.global_position) < actor.global_position.distance_squared_to(best.global_position): best = object
 	return best
+
+## What an attacker strikes with no enemy near: the next shut wall's gates, then
+## the seals, then the tower; a gate that still stands if the tower does not.
+func _objective(actor: Node) -> Node:
+	if state.war.crown: return null
+	var shut: int = _shut_wall()
+	if shut >= 0: return _nearest(actor,plan.layers[shut])
+	var left: Array = _seals_left()
+	var target: Node = _nearest(actor,left if not left.is_empty() else ["tower"])
+	return target if target != null else _nearest(actor,gates())
 
 func foe(actor: Node) -> Dictionary:
 	if not mounted: return {}
 	var side: String = str(actor.get_meta(SIDE,""))
 	var attacking: bool = (side == "ally") != player_holds()
 	var s: Object = service()
-	# Closed gates let a look through, not a sword.
-	var shut: bool = not _open_gate()
-	var out: bool = _outside(actor)
+	# Shut walls let a look through, not a sword.
+	var here: int = _ward(actor)
 	var near: Node2D = null
 	var kind: String = ""
 	var distance: float = SIGHT if attacking else SIGHT*2.0
 	for other: Variant in s.actors.values():
-		if not is_instance_valid(other) or other.dead or other.get_meta(SIDE,"") == side or shut and _outside(other) != out: continue
+		if not is_instance_valid(other) or other.dead or other.get_meta(SIDE,"") == side or not _open_between(_ward(other),here): continue
 		var d: float = actor.global_position.distance_to(other.global_position)
 		if d < distance and world().field_map.line_clear(actor.global_position,other.global_position): near = other; distance = d; kind = "ai"
-	if side == "guard" and s._player_available(actor) and not (shut and _outside(world().player) != out):
+	if side == "guard" and s._player_available(actor) and _open_between(_ward(world().player),here):
 		var d: float = actor.global_position.distance_to(world().player.global_position)
 		if d < distance and world().field_map.line_clear(actor.global_position,world().player.global_position): near = world().player; distance = d; kind = "player"
 	if side == "ally":
@@ -665,14 +744,13 @@ func foe(actor: Node) -> Dictionary:
 			if is_instance_valid(guard) and not guard.dead and actor.global_position.distance_to(guard.global_position) < distance: near = guard; distance = actor.global_position.distance_to(guard.global_position); kind = "monster"
 	if near != null: return {"node":near,"kind":kind}
 	if not attacking: return {}
-	var target: Node = _objective()
-	if target == null and not state.war.crown: target = _gate_for(actor)
+	var target: Node = _objective(actor)
 	return {"node":target,"kind":"monster"} if target != null else {}
 
 func valid(actor: Node, other: Node, kind: String) -> bool:
 	if not mounted or not actor.has_meta(SIDE): return false
 	match kind:
-		"monster": return not other.dead and other.has_meta("kent_castle") and other.get_parent() == world().monsters_root
+		"monster": return not other.dead and other.has_meta(MARK) and other.get_parent() == world().monsters_root
 		"ai": return other.has_meta(SIDE) and not other.dead and other.get_meta(SIDE) != actor.get_meta(SIDE)
 		"player": return actor.get_meta(SIDE) == "guard" and other == world().player and service()._player_available(actor)
 	return false
@@ -682,25 +760,25 @@ func valid(actor: Node, other: Node, kind: String) -> bool:
 func post(actor: Node) -> Vector2:
 	if not mounted: return Vector2.INF
 	if state.war.crown: return crown_point()
-	var rules: Dictionary = RULES.data()
-	return cell_point(rules.places["gate" if absi(str(actor.user_id).hash())%2 == 0 else "tower"])
+	var own: Dictionary = rules()
+	return cell_point(own.places["gate" if absi(str(actor.user_id).hash())%2 == 0 else "tower"])
 
 # ------------------------------------------------------------------ status
 
 func status() -> Dictionary:
-	var rules: Dictionary = RULES.data()
-	if rules.is_empty(): return {"ok":false,"reason":"원본 공성 정보를 확인할 수 없습니다"}
+	var own: Dictionary = rules()
+	if own.is_empty(): return {"ok":false,"reason":"원본 공성 정보를 확인할 수 없습니다"}
 	var at: int = now()
-	var out: Dictionary = {"ok":true,"name":rules.name,"owner":side_name(state.owner),"mine":state.owner==PLAYER_SIDE,"running":running(),"declared":int(state.declared)>0,"defended":int(state.defended),"last":state.last}
+	var out: Dictionary = {"ok":true,"name":own.name,"owner":side_name(state.owner),"mine":state.owner==PLAYER_SIDE,"running":running(),"declared":int(state.declared)>0,"defended":int(state.defended),"last":state.last}
 	if running():
 		out.left = maxi(0,int(state.war.ends)-at)
-		out.hold = maxi(0,int(rules.take if state.war.taken else rules.keep)-(at-int(state.war.since)))
+		out.hold = maxi(0,int(own.take if state.war.taken else own.keep)-(at-int(state.war.since)))
 		out.holder = side_name(state.war.holder)
 		out.crown = state.war.crown
 	else:
 		# Without a siege of the player's own, this Sunday's hour is past.
-		var start: int = RULES.next_start(at,rules.seconds)
-		out.next = (start if start > at else start+RULES.WEEK)-at
+		var start: int = RULES.next_start(at,own.seconds,castle)
+		out.next = (start if start > at else start+period())-at
 	return out
 
 ## Seconds before a holder outside the castle loses the crown (-1 = no danger:
@@ -708,7 +786,7 @@ func status() -> Dictionary:
 func away_left() -> int:
 	if mounted and int(world().hp) > 0 or not player_holds() or not state.war.taken: return -1
 	var until: int = int(state.war.there)+AWAY_SECONDS
-	if until >= mini(int(state.war.ends),int(state.war.since)+int(RULES.data().take)): return -1
+	if until >= mini(int(state.war.ends),int(state.war.since)+int(rules().take)): return -1
 	return maxi(0,until-now())
 
 ## What the original HUD button and time bar show ({} = nothing): the hour of
@@ -716,16 +794,16 @@ func away_left() -> int:
 func bar_status() -> Dictionary:
 	var at: int = now()
 	if not running():
-		if RULES.phase(at) != "prepare" or not has_clan() or RULES.data().is_empty(): return {}
-		return {"war":false,"left":RULES.start_of(at)-at}
-	if RULES.data().is_empty(): return {}
-	var rules: Dictionary = RULES.data()
+		if not preparing() or not has_clan() or rules().is_empty(): return {}
+		return {"war":false,"left":start_of(at)-at}
+	if rules().is_empty(): return {}
+	var own: Dictionary = rules()
 	var shown: Dictionary = status()
 	if shown.crown:
-		return {"war":true,"left":shown.left,"hold":shown.left,"percent":100.0*shown.left/int(rules.seconds),
-			"words":RULES.text("UITextData_Korean",19243,"{0}의 면류관을 빼앗아야 합니다!",[rules.name])}
-	return {"war":true,"left":shown.left,"hold":shown.hold,"percent":100.0*shown.hold/int(rules.take if state.war.taken else rules.keep),
-		"words":"%s %s %s" % [shown.holder,rules.name,RULES.text("UITextData_Korean",19483,"점령 중")]}
+		return {"war":true,"left":shown.left,"hold":shown.left,"percent":100.0*shown.left/int(own.seconds),
+			"words":RULES.text("UITextData_Korean",19243,"{0}의 면류관을 빼앗아야 합니다!",[own.name])}
+	return {"war":true,"left":shown.left,"hold":shown.hold,"percent":100.0*shown.hold/int(own.take if state.war.taken else own.keep),
+		"words":"%s %s %s" % [shown.holder,own.name,RULES.text("UITextData_Korean",19483,"점령 중")]}
 
 func _screen() -> Object:
 	var hud: Variant = world().get("hud") if world() != null else null
@@ -734,12 +812,12 @@ func _screen() -> Object:
 
 ## The words of the status strip ({} = no siege runs).
 func hud_status() -> Dictionary:
-	if not running() or RULES.data().is_empty(): return {}
+	if not running() or rules().is_empty(): return {}
 	var at: Dictionary = status()
 	var walls: Array[String] = []
-	for kind: String in RULES.GATES + ["tower"]:
+	for kind: String in solid():
 		var hp: int = int(state.war.hp[kind])
-		walls.append("%s %s" % [RULES.TITLES[kind],str(hp) if hp > 0 else "무너짐"])
+		walls.append("%s %s" % [title_of(kind),str(hp) if hp > 0 else "무너짐"])
 	var away: int = away_left()
 	return {"name":at.name,"left":RULES.clock(at.left),
 		"crown":"면류관이 떨어졌습니다" if at.crown else "%s 혈맹 수호 중 %s" % [at.holder,RULES.clock(at.hold)],
@@ -747,17 +825,18 @@ func hud_status() -> Dictionary:
 
 ## Inside the walls with the crown on the ground.
 func crown_here() -> bool:
-	return mounted and running() and state.war.crown and not player_holds() and not _outside(world().player)
+	return mounted and running() and state.war.crown and not player_holds() and _ward(world().player) == plan.layers.size()
 
 ## Also called by the strip itself: this service stands still while the player
 ## is dead, the three minutes do not.
 func _show_strip() -> void:
 	if world() == null: return
-	var now_shown: Dictionary = hud_status()
+	# One siege at a time on the screen.
+	var now_shown: Dictionary = hud_status() if service().siege_war() == self else {}
 	var bosses: Variant = world().field_population.get("boss_hud") if is_instance_valid(world().get("field_population")) else null
 	var boss: Control = bosses.panel if is_instance_valid(bosses) else null
 	var screen_ui: Object = _screen()
-	var bar: bool = screen_ui != null and screen_ui.refresh_siege(bar_status(),STRIP.room(world().get("hud")))
+	var bar: bool = service().siege_war() == self and screen_ui != null and screen_ui.refresh_siege(bar_status(),STRIP.room(world().get("hud")))
 	if not is_instance_valid(_strip):
 		var hud: Variant = world().get("hud")
 		if now_shown.is_empty() or not hud is Node: return

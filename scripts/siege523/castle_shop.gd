@@ -19,8 +19,7 @@ static func war_of(world: Variant) -> Object:
 ## they sell on, so that a hunt's own shopping is not stopped by it (TWILIGHT:
 ## the original closes these rows for everyone in siege time).
 static func siege_running(world: Variant) -> bool:
-	var war: Object = war_of(world)
-	return war != null and war.active()
+	return war_of(world) != null and world.ai_users.siege_war().active()
 
 ## Why `offer` is not for sale now ("" = it is, or it is no castle row).
 static func refusal(world: Variant, offer: int) -> String:

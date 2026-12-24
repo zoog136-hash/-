@@ -209,7 +209,7 @@ func death_policy() -> Dictionary:
 	p["exempt"] = bool(p.no_penalty) or (safe and not bool(p.npc_penalty))
 	# UITextData_Korean 20132: no experience is lost on the siege ground.
 	var users: Variant = world.get("ai_users")
-	if users != null and users.get("war") != null and users.war.active(): p["exempt"] = true
+	if users != null and users.get("war") != null and users.siege_war().death_exempt(): p["exempt"] = true
 	return p
 
 func death_stats() -> Dictionary:

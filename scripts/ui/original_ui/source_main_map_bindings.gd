@@ -331,7 +331,7 @@ func map_tab_pressed(name: String) -> Dictionary:
 static func _siege_words(hud: Object) -> String:
 	var owner: Variant=hud.get_parent() if hud is Node else null
 	var users: Variant=owner.get("ai_users") if owner is Object else null
-	var war: Variant=users.get("war") if users is Object else null
+	var war: Variant=users.siege_war() if users is Object else null
 	return war.map_words() if war is Object else "진행 중인 공성전이 없습니다."
 
 ## The tab bar's On / Off faces for the shown view.

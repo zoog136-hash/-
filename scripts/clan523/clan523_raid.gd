@@ -161,7 +161,7 @@ func quote(raid_id: int) -> Dictionary:
 	return _quote(raid_id,{})
 
 func _quote(raid_id: int, counts: Dictionary) -> Dictionary:
-	if service!=null and service.get("siege")!=null and service.has_method("battle") and (service.battle()!=null or service.war.running()):return {"ok":false,"reason":"공성전 진행 중입니다"}
+	if service!=null and service.get("siege")!=null and service.has_method("battle") and (service.battle()!=null or service.siege_running()):return {"ok":false,"reason":"공성전 진행 중입니다"}
 	var data: Dictionary = definition()
 	if not data.get("ok", false): return {"ok":false,"reason":str(data.get("problem",""))}
 	var c: Object = clan()

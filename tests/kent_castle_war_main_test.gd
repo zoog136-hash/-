@@ -7,9 +7,9 @@ extends SceneTree
 const QA=preload("res://tests/qa_class_selection.gd")
 const PRESENCE=preload("res://tests/pack_presence.gd")
 const PROFILE=preload("res://tests/pack_profile.gd")
-const RULES=preload("res://scripts/siege523/kent_rules.gd")
-const STRIP=preload("res://scripts/siege523/kent_war_hud.gd")
-const WAR=preload("res://scripts/siege523/kent_war.gd")
+const RULES=preload("res://scripts/siege523/castle_rules.gd")
+const STRIP=preload("res://scripts/siege523/castle_war_hud.gd")
+const WAR=preload("res://scripts/siege523/castle_war.gd")
 ## Sunday 2026-12-27 20:00 KST.
 const SUNDAY: int=1798369200
 var world: Node
@@ -29,6 +29,7 @@ func _initialize() -> void: run.call_deferred()
 
 func run() -> void:
 	calendar()
+	walls()
 	var installed: bool=PROFILE.pack_configured()
 	if installed:await play()
 	else: check(not "--kent-castle" in OS.get_cmdline_user_args(),"the original pack is required")
@@ -41,6 +42,31 @@ func calendar() -> void:
 	check(RULES.start_of(SUNDAY-3601)==SUNDAY-RULES.WEEK,"before 19:00 it is still last Sunday's week")
 	check(RULES.phase(SUNDAY-3600)=="prepare" and RULES.phase(SUNDAY-3601)=="none" and RULES.phase(SUNDAY)=="war" and RULES.phase(SUNDAY+2999)=="war" and RULES.phase(SUNDAY+3000)=="none","19:00 declare, 20:00 siege, 20:50 over")
 	check(RULES.next_start(SUNDAY+3000)==SUNDAY+RULES.WEEK and RULES.next_start(SUNDAY-86400)==SUNDAY,"the next siege is the next Sunday")
+
+## A castle with two walls and a sealed tower, as 기란 성 and 아덴 성 are: the
+## order in which its objects can be struck. 켄트 성 has one wall and no seal.
+func walls() -> void:
+	var castle:=WAR.new(null)
+	check(castle.solid()==["main","west","east","tower"] and castle.gates()==["main","west","east"] and castle.key=="kent_castle","켄트 성: one wall of three gates")
+	castle.plan=castle.plan.duplicate(true)
+	castle.plan.layers=[["left","right"],["inner"]]
+	castle.plan.seals=["first","second"]
+	check(castle.solid()==["left","right","inner","first","second","tower"] and castle.gates()==["left","right","inner"],"two walls, two seals and the tower: %s"%[castle.solid()])
+	var hp: Dictionary={}
+	for kind: String in castle.solid():hp[kind]=1
+	castle.state.war={"hp":hp}
+	var open:=func() -> Array:return castle.solid().filter(castle._reachable)
+	check(open.call()==["left","right"] and castle._shut_wall()==0 and not castle._open_between(0,1),"only the outer gates at first: %s"%[open.call()])
+	hp.right=0
+	check(open.call()==["left","right","inner"] and castle._shut_wall()==1 and castle._open_between(1,0) and not castle._open_between(0,2),"then the inner gate: %s"%[open.call()])
+	hp.inner=0
+	check(open.call()==["left","right","inner","first","second"] and castle._shut_wall()==-1 and castle._open_between(0,2),"then the seals: %s"%[open.call()])
+	hp.first=0
+	check(not castle._reachable("tower") and castle._seals_left()==["second"],"the tower waits for the last seal")
+	hp.second=0
+	check(castle._reachable("tower"),"and falls after it")
+	var wards: Dictionary={"wards":[Rect2i(10,0,100,100),Rect2i(20,0,50,100)]}
+	check([Vector2(9.9,5),Vector2(10,5),Vector2(20.5,5),Vector2(80,5)].map(func(cell: Vector2) -> int:return RULES.ward(wards,cell))==[0,1,2,1],"a cell lies behind as many walls as hold it")
 
 func clock(at: int) -> void:
 	world.ai_users.state.now_override=at
@@ -299,7 +325,7 @@ func routes(field: Object) -> void:
 		ally.global_position=first
 		check(war.way(ally,tower)==tower and not field.path(first,tower).is_empty(),"%s camp: and on to the tower"%camp)
 	field.path_search_limit_override=-1
-	check(war._objective()==war.objects.tower,"behind a broken gate the tower is next")
+	check(war._objective(ally)==war.objects.tower,"behind a broken gate the tower is next")
 	ally.global_position=stood
 
 func returning() -> void:
