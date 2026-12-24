@@ -155,7 +155,7 @@ func every_class() -> void:
 
 func multipliers() -> void:
 	var wolf: TwilightMonster = spawn(WEREWOLF)
-	check(world.monster_hit_multiplier(wolf) == 1.0 and world.monster_damage_multiplier(wolf) == 1.0 and wolf.hunt_physical_roll(10) == 10 and wolf.attack_power == 8, "no multiplier on an ordinary monster")
+	check(world.monster_hit_multiplier(wolf) == 1.0 and world.monster_damage_multiplier(wolf) == 1.0 and wolf.hunt_physical_roll(10) == 10 and wolf.attack_power == 8 and wolf.melee_accuracy == wolf.monster_level + 12, "no multiplier on an ordinary monster: accuracy %d" % wolf.melee_accuracy)
 	check(is_equal_approx(world._monster_chance_for_accuracy(wolf, "melee", 40), world._physical_hit_chance(40, world._effective_ac(), world._avoidance_for_attack_type("melee"))), "its hit chance is the base formula")
 	check(wolf.ai_user_power() == 16, "an AI user takes the same strike as before: %d" % wolf.ai_user_power())
 	wolf.field_boss_presentation = true

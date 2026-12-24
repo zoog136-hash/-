@@ -1089,13 +1089,13 @@ func apply_hunt_balance() -> void:
 		hp = mini(hp, max_hp)
 		hp_bar.max_value = max_hp
 		hp_bar.value = hp
-	else:
+	elif local_power:
 		melee_accuracy *= 2
 		ranged_accuracy *= 2
 		magic_accuracy *= 2
 
-## The hunt adjustment's x2 on damage. Since 2026-12-24 ("몬스터 공격력
-## 원본대로해") a monster hits with its original numbers; only a host whose foes
+## The hunt adjustment's x2 on damage and accuracy. Since 2026-12-24 ("몬스터 공격력
+## 원본대로해") a monster has neither; only a host whose foes
 ## are balanced by the game itself (혈맹 레이드, 켄트 공성 근위병, a boss's
 ## summoned helpers) sets local_power and keeps the former result.
 const LOCAL_POWER: int = 2
