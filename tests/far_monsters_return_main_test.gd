@@ -110,7 +110,7 @@ func fixture() -> void:
 		var deaths: Array=[]
 		boss.died.connect(func(_m: Variant) -> void:deaths.append(1))
 		stage.player.global_position=Vector2(20000,0)
-		step.call(1.0)
+		step.call(3.0)
 		await process_frame
 		check(slots[0].monster==null and boss.get_parent()!=stage.monsters_root and deaths.is_empty(),"the boss is taken back without a death")
 		check(not is_instance_valid(servant) and population.summons.is_empty(),"what it called leaves with it")
@@ -139,18 +139,21 @@ func fixture() -> void:
 ## Actors taken back so far, by watching the slots of the population.
 var _held: Dictionary={}
 var _taken: int=0
-var _slowest_usec: int=0
-var _largest: int=0
+var _beaten: Dictionary={}
 func watch() -> void:
 	var now: Dictionary={}
 	var gone: int=0
 	for slot: Dictionary in world.field_population._wake_list():
-		if is_instance_valid(slot.monster):now[int(slot.slot_id)]=slot.monster.get_instance_id()
+		if not is_instance_valid(slot.monster):continue
+		now[int(slot.slot_id)]=slot.monster.get_instance_id()
 	for monster: Variant in world.field_population.available:
 		if is_instance_valid(monster) and not monster.dead and _held.has(monster.get_instance_id()):gone+=1
 	_held.clear()
 	for id: int in now:_held[now[id]]=true
 	_taken+=gone
+
+func _on_beaten(monster: TwilightMonster) -> void:
+	_beaten[monster.life_id if monster.get("life_id")!=null else monster.get_instance_id()]=true
 
 func near_count() -> int:
 	return world.field_population.slots.filter(func(slot: Dictionary) -> bool:return is_instance_valid(slot.monster) and not slot.monster.dead and slot.monster.global_position.distance_to(world.player.global_position)<=1800.0).size()
@@ -239,14 +242,21 @@ func play() -> void:
 	await wait(STAND_SECONDS)
 	evidence.standing=_taken
 	check(_taken==0,"a minute on one spot takes nobody back: %d"%_taken)
+	for item: Variant in world.catalog_db.get("아이템",[]):
+		if item is Dictionary and str(item.get("slot",""))=="weapon" and not bool(item.get("source_test_item",false)) and world._normalized_weapon_type(str(item.get("type","")))=="한손검":
+			world._equip_or_acquire_item(item)
+			if world._current_weapon_type()=="한손검":break
 	world.player.set_auto_enabled(true)
 	_taken=0
+	_beaten.clear()
+	for slot: Dictionary in population.slots:
+		if is_instance_valid(slot.monster) and not slot.monster.died.is_connected(_on_beaten):slot.monster.died.connect(_on_beaten)
 	var start: Vector2=world.player.global_position
 	await wait(AUTO_SECONDS)
 	world.player.set_auto_enabled(false)
-	evidence.auto_hunt={"taken":_taken,"moved":int(world.player.global_position.distance_to(start)),"near":near_count()}
-	check(_taken<=20 and near_count()>0,"auto hunting does not build them again and again: %s"%[evidence.auto_hunt])
-	# The frame that takes a whole place back.
+	evidence.auto_hunt={"beaten":_beaten.size(),"taken":_taken,"moved":int(world.player.global_position.distance_to(start)),"near":near_count()}
+	check(_beaten.size()>0 and _taken<=20 and near_count()>0,"auto hunting does not build them again and again: %s"%[evidence.auto_hunt])
+	# The time of one sweep that takes actors back.
 	var costs: Array=[]
 	for place: Array in visited.slice(0,8):
 		await jump(place[1])
@@ -255,7 +265,7 @@ func play() -> void:
 		world.player.global_position=place[1]+Vector2(0,1000000)
 		var started: int=Time.get_ticks_usec()
 		population._release_far()
-		costs.append([held,Time.get_ticks_usec()-started])
+		costs.append([mini(held,population.RELEASES_PER_SWEEP),Time.get_ticks_usec()-started])
 		world.player.global_position=place[1]
 	evidence.release_usec=costs
 	world.queue_free()

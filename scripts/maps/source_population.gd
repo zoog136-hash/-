@@ -52,11 +52,14 @@ func _process(delta: float) -> void:
 
 ## Takes back the live actors the player has left behind. No death: no reward and
 ## no boss timer. A boss keeps its HP, place and form; an ordinary monster is
-## placed anew when the player returns.
+## placed anew when the player returns. One costs about 1 ms on a PC, so a jump
+## away from a full place is spread over the next sweeps.
+const RELEASES_PER_SWEEP: int=4
 func _release_far() -> void:
 	var started: int=FRAME_HITCH.now()
 	var taken: int=0
 	for slot: Dictionary in _wake_list():
+		if taken>=RELEASES_PER_SWEEP: break
 		if not is_instance_valid(slot.monster): continue
 		var monster: TwilightMonster=slot.monster as TwilightMonster
 		if monster.dead or monster.global_position.distance_squared_to(world.player.global_position)<=PARK_DISTANCE*PARK_DISTANCE: continue
