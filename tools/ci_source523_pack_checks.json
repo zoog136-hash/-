@@ -449,6 +449,10 @@
    "args": ["--dungeon-time"],
    "reason": "상아탑으로 가는 모든 길과, 하루 이용 시간을 다 썼을 때 카드 표시·이유·충전 창을 실제 Main에서 확인한다."
   },
+  "castle_sieges523_main_test": {
+   "args": ["--castle-sieges"],
+   "reason": "Needs the original definitions, maps 13225 and 13496 and the bodies of their gates, statues and towers on actual Main: 기란 성 is declared for 10,000 명예 코인 (free with another castle) and 아덴 성 only by 기란 성's holder, both sieges run on their own ground from the camps through both walls, the four seals and the tower to the crown, their buff, the way home, the inner castle and the castle's own 전리품. Without the pack only the calendar of the three castles runs."
+  },
   "kent_castle_war_main_test": {
    "args": ["--kent-castle"],
    "reason": "켄트 성 공성전(선포, 성문·서문·동문·수호탑, 면류관, 수성, 놓친 일요일, 저장, 원본 공성 창, 3분 안내)을 원본 아덴 필드의 실제 Main에서 확인한다."

@@ -1169,14 +1169,16 @@ var _resume_land: int=-1
 ## ITEM523_SCROLL_ARRIVAL_WAIVE, MAP523_ARRIVAL_WAIVE, WALK_IN_WAIVE and
 ## CONTENT_ENTRY_WAIVE) do not send it to Giran either. With NoTeleportCome
 ## alone, closing the game inside a paid 특수 던전, 클라우디아 or 말하는 섬 던전
-## 2층 lost the place. InnerCastle (켄트 내성): kent_war.gd puts out who lost
-## the castle. Still held: BlockLoginEnter (the original login rule,
+## 2층 lost the place. InnerCastle (켄트 내성): castle_war.gd puts out who lost
+## the castle. SiegeItemDrop and RemoveBuffOnLeave (the siege grounds of 기란 성 and
+## 아덴 성): castle_war.gd takes the player home once the siege is over. Still held: BlockLoginEnter (the original login rule,
 ## e.g. 이계의 균열), MinLevel / MaxLevel, CloseTime and any undeclared rule.
 const RESUME_WAIVE: Array[String] = ["NoTeleportCome","NoTeleport","NeverTeleport","CannotEscape","TurnOffAutoForTeleport",
 	"NoPurplePushOnDie","NpcBuff","ObjectLazyLoad","LandPlayerSocketTimeoutSecond","IdleTime","UsableCallClan","LandCondition",
 	"CompetitionDungeonLand","NoDropItem","NoLoseExperience","NoBookmark","Underground","Underwarter","FlagTerritory",
 	"TakeDeathPenaltyFromNPC","NoSpell","NoBuffGroup","NoHellVirtuePoint","KillStreakClassID","AlwaysWakeNpc","WeaponDisable",
-	"GivenSpellClassID","NoReusableSoloLand","TheberasBoss","RemoveEarthObjectUserCountOnLeave","PccheckLog","NoHellKillCount","InnerCastle"]
+	"GivenSpellClassID","NoReusableSoloLand","TheberasBoss","RemoveEarthObjectUserCountOnLeave","PccheckLog","NoHellKillCount","InnerCastle",
+	"SiegeItemDrop","SiegeItemDropGrade3","SiegeItemDropGrade4","SiegeItemDropGrade5","SiegeItemDropGrade6","SiegeItemDropGrade7","RemoveBuffOnLeave"]
 ## Geographic restrictions ignored during normal teleport and return.
 const TELEPORT_AREA_WAIVE: Array[String] = ["NoTeleport", "NoTeleportCome", "NeverTeleport", "CannotEscape"]
 ## Names of the original LandAttribute declarations in force at a position

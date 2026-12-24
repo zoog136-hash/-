@@ -2873,14 +2873,15 @@ func open_siege523() -> void:
 	_open_window("siege523","성 관리","")
 	if not _open_original_feature("siege"): open_ai_users()
 
-## 켄트 성 관리 (castle_panel.gd): what the castle gives its holder.
-func open_kent_castle523() -> void:
-	_open_window("kent_castle523","켄트 성","성주 혜택")
+## 성 관리 (castle_panel.gd): what a castle gives its holder.
+func open_kent_castle523(castle: int = 3) -> void:
+	_open_window("kent_castle523",{3:"켄트 성",54:"기란 성",68:"아덴 성"}[castle],"성주 혜택")
 	var scroll := ScrollContainer.new()
 	scroll.name = "KentCastleScroll"
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	workspace.mount(scroll)
 	var view := preload("res://scripts/siege523/castle_panel.gd").new()
+	view.castle = castle
 	scroll.add_child(view)
 	view.configure(self, scroll)
 
