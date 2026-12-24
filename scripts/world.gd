@@ -5767,29 +5767,24 @@ func _monster_chance_for_accuracy(attacker: TwilightMonster, normalized_type: St
 		)*halphas_star.combat.hit_factor(attacker)
 	return minf(chance * monster_hit_multiplier(attacker), MONSTER_HIT_CHANCE_CAP)
 
-## 사용자 지시 2026-12-07 "몬스터들 명중이 너무 낮아 3배정도 올려 보스는5배":
-## the resolved hit chance is scaled (normal ×3, boss or field boss ×5) and
-## capped, so the player's AC/DG/ER/MR still matter below the cap.
-const MONSTER_HIT_MULTIPLIER: float = 3.0
-const BOSS_HIT_MULTIPLIER: float = 5.0
+## 사용자 지시 2026-12-24 "몬스터 공격력 원본대로해": the former multipliers on
+## monsters (hit chance x3, boss x5, 2026-12-07; damage x2, 2026-12-08) are gone.
+## They stay only where the game balances the foe itself: AI users (hit x3), the
+## clan raid boss, the siege guard and a boss's summoned helpers (local_power).
+const LOCAL_HIT_MULTIPLIER: float = 3.0
+const LOCAL_BOSS_HIT_MULTIPLIER: float = 5.0
 const MONSTER_HIT_CHANCE_CAP: float = 0.95
-
-## 사용자 지시 2026-12-08 "몬스터들 대미지 2배로 올려": a monster's raw hit
-## (melee, ranged, its spells; normal and boss) is doubled before the player's
-## reductions, so AC/reduction/resistance still apply. AI users (PvP
-## combatants) keep their own PvP numbers.
-const MONSTER_DAMAGE_MULTIPLIER: float = 2.0
-## Fixtures that check exact reduction arithmetic on a fixed raw hit pin this
-## to 1.0; the game always uses MONSTER_DAMAGE_MULTIPLIER.
-var monster_damage_scale: float = MONSTER_DAMAGE_MULTIPLIER
+const LOCAL_DAMAGE_MULTIPLIER: float = 2.0
+## Fixtures that check exact reduction arithmetic pin this to 1.0.
+var monster_damage_scale: float = LOCAL_DAMAGE_MULTIPLIER
 
 func monster_damage_multiplier(attacker: TwilightMonster) -> float:
-	if attacker == null or bool(attacker.get_meta("is_player_combatant", false)): return 1.0
+	if attacker == null or not attacker.local_power or bool(attacker.get_meta("is_player_combatant", false)): return 1.0
 	return monster_damage_scale
 
 func monster_hit_multiplier(attacker: TwilightMonster) -> float:
-	if attacker == null: return 1.0
-	return BOSS_HIT_MULTIPLIER if attacker.shows_boss_marker() else MONSTER_HIT_MULTIPLIER
+	if attacker == null or not (attacker.local_power or bool(attacker.get_meta("is_player_combatant", false))): return 1.0
+	return LOCAL_BOSS_HIT_MULTIPLIER if attacker.shows_boss_marker() else LOCAL_HIT_MULTIPLIER
 
 func _roll_monster_hit(attacker: TwilightMonster, attack_type: String = "melee", chance: Variant = null) -> bool:
 	return rng.randf() < (_monster_hit_chance(attacker, attack_type) if chance == null else float(chance))
@@ -5898,11 +5893,18 @@ func _resolve_player_hit(attacker: TwilightMonster, damage_value: int, attack_ty
 		return false
 	if field_map != null and field_map.is_safe(player.global_position):
 		return false
+	# 동빙, 석화: the one frozen by a monster's spell takes no damage meanwhile.
+	if patch523_npc_spells.blocks("Invulnerable"): return false
 	damage_value = patch523_npc_spells.extensions.outgoing(attacker,damage_value,attack_type)
 	var normalized_type: String = attack_type
 	if normalized_type != "ranged" and normalized_type != "magic":
 		normalized_type = "melee"
 	damage_value = EQUIPMENT523_INVOKE_DEBUFF.outgoing(attacker,damage_value,normalized_type)
+	# 공포 and the like: Attacked<Kind>DamageScale of a monster's debuff.
+	if not patch523_npc_spells.player_buffs.is_empty():
+		var weakened: float = patch523_npc_spells.modifier({"melee":"AttackedMeleeDamageScale","ranged":"AttackedRangeDamageScale","magic":"AttackedMagicDamageScale"}[normalized_type])
+		if attacker.attack_element == "dark": weakened += patch523_npc_spells.modifier("AttackedDarkDamageScale")
+		if weakened != 0.0: damage_value = maxi(0,int(round(float(damage_value)*(1.0+weakened/1000000.0))))
 	# A typed source physical spell affects only the guard selector. Keep the
 	# established hit, damage, resistance and critical channel unchanged.
 	var source_spell: bool = by_spell or attacker.symbol_hit_context.has("boss_kind")
@@ -15768,6 +15770,7 @@ func _effective_move_speed_multiplier_uncached() -> float:
 	multiplier *= 1.0 + _active_item_buff_percent("move_speed") / 100.0
 	multiplier *= 1.0+dungeon_play.modifier("move_speed")/100.0
 	multiplier *= _inventory_encumbrance_multiplier()
+	multiplier *= maxf(0.0,1.0-patch523_npc_spells.modifier("MoveSpeedDecrease")/1000000.0)
 	return clampf(multiplier, 0.5, 2.5)
 
 func _effective_attack_speed_bonus_percent() -> float:
@@ -15786,7 +15789,7 @@ func _effective_attack_speed_multiplier() -> float:
 	return _stat_memo[memo_key]
 
 func _effective_attack_speed_multiplier_uncached() -> float:
-	return clampf(1.0 + _effective_attack_speed_bonus_percent() / 100.0, 0.5, 4.0)
+	return clampf(1.0 + (_effective_attack_speed_bonus_percent() + patch523_npc_spells.modifier("AttackSpeedBonus") / 10000.0) / 100.0, 0.5, 4.0)
 
 func _normal_attack_interval() -> float:
 	return clampf(0.72 / _effective_attack_speed_multiplier(), 0.12, 1.50)
@@ -15814,7 +15817,7 @@ func _stat_step_bonus(value: int, baseline: int, divisor: float) -> int:
 	return int(floor(float(delta) / divisor))
 
 func _melee_damage_stat() -> int:
-	return _effective_attack() + int(original_skills.stat("meleeDamage") if original_skills != null else 0) + _catalog_damage_adjustment("melee") + _catalog_stat_sum("pve_melee_damage") + _stat_step_bonus(_effective_attribute("STR") + _active_skill_buff_total("strFlat"), 10, 2.0) + _equipment_additional_damage("melee") + _active_item_buff_total("melee_damage") + int(consumable_service.call("permanent_damage_bonus", "melee_damage"))
+	return int(patch523_npc_spells.modifier("MeleeDamage")) + _effective_attack() + int(original_skills.stat("meleeDamage") if original_skills != null else 0) + _catalog_damage_adjustment("melee") + _catalog_stat_sum("pve_melee_damage") + _stat_step_bonus(_effective_attribute("STR") + _active_skill_buff_total("strFlat"), 10, 2.0) + _equipment_additional_damage("melee") + _active_item_buff_total("melee_damage") + int(consumable_service.call("permanent_damage_bonus", "melee_damage"))
 
 # Each accuracy read visits the same physical gear for attributes, enchant
 # and hit bonuses. End the scope before a roll, impact or another target.
@@ -15825,11 +15828,11 @@ func _melee_accuracy_stat() -> int:
 	return accuracy
 
 func _ranged_damage_stat() -> int:
-	return _effective_attack() + int(original_skills.stat("rangedDamage") if original_skills != null else 0) + _catalog_damage_adjustment("ranged") + _catalog_stat_sum("pve_ranged_damage") + _stat_step_bonus(_effective_attribute("DEX") + _active_skill_buff_total("dexFlat"), 10, 2.0) + _active_skill_buff_total("ranged_bonus") + _equipment_additional_damage("ranged") + _active_item_buff_total("ranged_damage") + int(consumable_service.call("permanent_damage_bonus", "ranged_damage"))
+	return int(patch523_npc_spells.modifier("RangeDamage")) + _effective_attack() + int(original_skills.stat("rangedDamage") if original_skills != null else 0) + _catalog_damage_adjustment("ranged") + _catalog_stat_sum("pve_ranged_damage") + _stat_step_bonus(_effective_attribute("DEX") + _active_skill_buff_total("dexFlat"), 10, 2.0) + _active_skill_buff_total("ranged_bonus") + _equipment_additional_damage("ranged") + _active_item_buff_total("ranged_damage") + int(consumable_service.call("permanent_damage_bonus", "ranged_damage"))
 
 func _ranged_accuracy_stat() -> int:
 	_stat_memo_begin()
-	var accuracy: int = int(original_skills.stat("rangedHit") if original_skills != null else 0) + level + _effective_attribute("DEX") + _active_skill_buff_total("dexFlat") + 5 + _enhancement_weapon_stat("accuracy") + _enhancement_stat_for_slots(EQUIPMENT_SLOT_ORDER, "ranged_accuracy") + _equipment_accuracy_bonus("ranged") + _catalog_accuracy_bonus("ranged") + _active_skill_buff_total("ranged_accuracy") + _active_item_buff_total("ranged_accuracy")
+	var accuracy: int = int(patch523_npc_spells.modifier("RangeHit")) + int(original_skills.stat("rangedHit") if original_skills != null else 0) + level + _effective_attribute("DEX") + _active_skill_buff_total("dexFlat") + 5 + _enhancement_weapon_stat("accuracy") + _enhancement_stat_for_slots(EQUIPMENT_SLOT_ORDER, "ranged_accuracy") + _equipment_accuracy_bonus("ranged") + _catalog_accuracy_bonus("ranged") + _active_skill_buff_total("ranged_accuracy") + _active_item_buff_total("ranged_accuracy")
 	_stat_memo_end()
 	return accuracy
 
@@ -15838,7 +15841,7 @@ func _magic_damage_stat() -> int:
 
 func _magic_accuracy_stat() -> int:
 	_stat_memo_begin()
-	var accuracy: int = (0 if TOTEMS_REMOVED523 else _totem_bonus("MagicHit")) + int(original_skills.stat("magicHit") if original_skills != null else 0) + level + _effective_attribute("INT") + _active_skill_buff_total("intFlat") + _enhancement_stat_for_slots(EQUIPMENT_SLOT_ORDER, "magic_accuracy") + _equipment_accuracy_bonus("magic") + _catalog_accuracy_bonus("magic") + _active_item_buff_total("magic_accuracy")
+	var accuracy: int = int(patch523_npc_spells.modifier("MagicHit")) + (0 if TOTEMS_REMOVED523 else _totem_bonus("MagicHit")) + int(original_skills.stat("magicHit") if original_skills != null else 0) + level + _effective_attribute("INT") + _active_skill_buff_total("intFlat") + _enhancement_stat_for_slots(EQUIPMENT_SLOT_ORDER, "magic_accuracy") + _equipment_accuracy_bonus("magic") + _catalog_accuracy_bonus("magic") + _active_item_buff_total("magic_accuracy")
 	_stat_memo_end()
 	return accuracy
 
@@ -16168,7 +16171,7 @@ func _effective_ac() -> int:
 func _effective_ac_uncached() -> int:
 	var dex_ac_bonus: int = _stat_step_bonus(_effective_attribute("DEX"), 10, 3.0)
 	var skill_ac: int = int(original_skills.stat("referenceArmor")) if original_skills != null else 0
-	return -(_effective_defense() + dex_ac_bonus) + skill_ac + int(equipment_collections.bonus("ac:flat") + growth.bonus("ac:flat") + card_collections.bonus("ac:flat")) - int(patch523_npc_spells.modifier("ArmorClassBonus")) + int(titles.bonus("ArmorClass")) - _totem_bonus("ArmorClass")
+	return -(_effective_defense() + dex_ac_bonus) + skill_ac + int(equipment_collections.bonus("ac:flat") + growth.bonus("ac:flat") + card_collections.bonus("ac:flat")) - int(patch523_npc_spells.modifier("ArmorClassBonus") + patch523_npc_spells.modifier("ArmorClass")) + int(titles.bonus("ArmorClass")) - _totem_bonus("ArmorClass")
 
 func _record_dg(record: Dictionary) -> int:
 	if record.has("dg"):
@@ -16199,7 +16202,7 @@ func _effective_er() -> int:
 	for record: Dictionary in _all_equipped_records():
 		total += _record_er(record)
 	# TWILIGHT 근사: clan RangeEvasion (and any other held "ranged_evasion" buff) adds to ER.
-	return maxi(0, total + int(original_skills.stat("er") if original_skills != null else 0) + _active_item_buff_total("ranged_evasion"))
+	return maxi(0, total + int(original_skills.stat("er") if original_skills != null else 0) + _active_item_buff_total("ranged_evasion") + int(patch523_npc_spells.modifier("RangeEvasion")))
 
 func _record_mr(record: Dictionary) -> int:
 	if record.has("mr"):
@@ -16226,6 +16229,7 @@ func _effective_mr_uncached() -> int:
 	total += _enhancement_stat_for_slots(EQUIPMENT_SLOT_ORDER, "mr")
 	total += _equipped_bless_bonus("mr")
 	total += int(titles.bonus("MagicResist"))
+	total += int(patch523_npc_spells.modifier("MagicResist"))
 	return maxi(0, total + int(original_skills.stat("mr") if original_skills != null else 0))
 
 func _record_damage_reduction(record: Dictionary) -> int:
@@ -16268,6 +16272,7 @@ func _damage_reduction_stat_uncached() -> int:
 	total += _active_item_buff_total("damage_reduction")
 	total += _enhancement_stat_for_slots(EQUIPMENT_SLOT_ORDER, "reduction")
 	total += _protection_title_reduction()
+	total += int(patch523_npc_spells.modifier("DamageReduction"))
 	return maxi(0, total + (0 if TOTEMS_REMOVED523 else totem_combat.barrier_flat()))
 
 ## Original PvP-only numbers (user decision 2026-12-07, reverting the 2026-11-13
@@ -17812,6 +17817,7 @@ func resolve_patch523_npc_hit(actor: TwilightMonster, raw: int, spell: Dictionar
 	# Keep one authoritative hit/crit/counter/resistance/death call. Suppress
 	# unrelated legacy status fields for this exact source spell only.
 	if not is_instance_valid(actor): return false
+	raw = patch523_npc_spells.attack_rows.boss_damage(actor,raw)
 	var life: int = actor.life_id
 	var before_hp: int = hp
 	var old: Dictionary = {}
@@ -17821,7 +17827,7 @@ func resolve_patch523_npc_hit(actor: TwilightMonster, raw: int, spell: Dictionar
 			old[property] = actor.get(property)
 			actor.set(property,0)
 	var old_element: String = actor.attack_element
-	var element: Dictionary = patch523_npc_spells.catalog.row("ElementalType",int(spell.get("ElementalTypeID",0)))
+	var element: Dictionary = {} if spell.is_empty() else patch523_npc_spells.catalog.row("ElementalType",int(spell.get("ElementalTypeID",0)))
 	var channels: Dictionary = {"None":"physical","Fire":"fire","Water":"water","Air":"wind","Earth":"earth","Light":"holy","Dark":"dark"}
 	if not spell.is_empty() and channels.has(element.get("Name","")): actor.attack_element = channels[element.Name]
 	var guard_kind: String = patch523_npc_spells.guard_attack_kind(spell,channel)
