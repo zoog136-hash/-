@@ -80,7 +80,9 @@ func on_player_kill(level: int) -> bool:
 	return stage()!=before
 
 ## The held stage for the effect row and the 버프 정보 window; {} without an
-## effect (neutral) or without the original tables.
+## effect (neutral) or without the original tables. The original effect text of
+## these buffs only says that the benefit or penalty applies, without a number:
+## the value lines ("AC +1, 물약 회복량 -2%") are ours.
 func display_row() -> Dictionary:
 	var now: int=stage()
 	if now==_row_stage:return _row
@@ -91,6 +93,6 @@ func display_row() -> Dictionary:
 		var source: Dictionary=ROWS.row("BuffClass",int(held.buff))
 		var name: String=str(ROWS.row("DescData_Korean",int(held.name)).get("Description",""))
 		if not source.is_empty() and not name.is_empty():
-			_row={"passive":true,"display_name":name,"desc":"","source_buff_class":source,"source_snapshot":"patch523","def":buff_value("def"),"potion_heal_pct":-potion_decrease()/10000.0}
+			_row={"passive":true,"display_name":name,"desc":"","source_buff_class":source,"source_snapshot":"patch523","def":buff_value("def"),"potion_heal_pct":-potion_decrease()/10000.0,"row_values":2 if held.has("potion") else 1}
 			_row_stage=now
 	return _row

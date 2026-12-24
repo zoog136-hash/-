@@ -213,6 +213,11 @@ static func _effect_description(effect: Dictionary, weapon_matches: bool = true)
 	if not body.is_empty(): lines.append(body)
 	return "\n".join(lines)
 
+## The one line of a list row: the first value, or the first `row_values`
+## values of an effect that must show more than one.
+static func _row_text(effect: Dictionary) -> String:
+	return ", ".join(_effect_description(effect).split("\n").slice(0,maxi(1,int(effect.get("row_values",1)))))
+
 func _tooltip_path() -> String:
 	return str(TABS[tab][2])+"/ToolTip_HudType_Buff"
 
@@ -263,7 +268,7 @@ func _fill(root: Node2D, out: Dictionary) -> Dictionary:
 		var remaining: float=float(effect.get("remaining",-1.0))
 		var spec: Dictionary={"Panel/Btn_Normal":{"activate":select},"Panel/Btn_Pressed":{"exclude":true},"Panel/Btn_Disabled":{"exclude":true},
 			"Btn_Normal/Label_Exp":{"role":"source_text","text":str(effect.get("display_name",key))},
-			"Btn_Normal/Label_Content":{"role":"source_text","text":_effect_description(effect).split("\n")[0]},
+			"Btn_Normal/Label_Content":{"role":"source_text","text":_row_text(effect)},
 			"Btn_Normal/Lable_Info":{"role":"source_text","text":remaining_text(remaining)} if remaining>=0.0 else {"visible":false},
 			"Btn_Normal/Lable_Id":{"visible":false},
 			"Slot/Btn":{"activate":select},

@@ -276,12 +276,46 @@ func kills() -> void:
 func picture(name: String) -> void:
 	for arg: String in OS.get_cmdline_user_args():
 		if arg.begins_with("--abuff-shots=") and DisplayServer.get_name()!="headless":
-			await frames(6)
-			w.hud.open_buff_info("alignment")
-			await frames(30)
+			await frames(10)
 			await RenderingServer.frame_post_draw
 			root.get_texture().get_image().save_png(arg.trim_prefix("--abuff-shots=").path_join(name+".png"))
-			w.hud._close_workspace()
+
+func window_texts(window: RefCounted) -> Array:
+	var result: Array=[]
+	for node: Node in window._scene.find_children("*","",true,false):
+		if node.has_meta("source_text") and node.is_visible_in_tree():result.append(str(node.get_meta("source_text").original_options.text))
+	return result
+
+## The real 버프 정보 window: the list row and 상세보기 both state every value.
+func buff_window() -> void:
+	set_value(-3000)
+	w._update_hud()
+	var controller: Object=w.hud.original_main_ui_controller
+	w.hud.open_buff_info("alignment_%d" % w.alignment_buff.stage())
+	await frames(5)
+	var window: RefCounted=controller.feature_window("buff_info")
+	if not check(window!=null and window.is_open(),"버프 정보 opens"):return
+	var texts: Array=window_texts(window)
+	evidence["window_row"]=texts
+	check(texts.has("AC +1, 물약 회복량 -2%"),"the list row shows AC and the potion penalty: "+str(texts))
+	await picture("chaotic_row")
+	check(window._show_details().get("opened",false),"상세보기 opens")
+	await frames(2)
+	var details: Array=window_texts(window).filter(func(text: String) -> bool:return text.contains("패널티"))
+	evidence["window_details"]=details
+	check(details.size()==1 and details[0].contains("AC +1") and details[0].contains("물약 회복량 -2%"),"상세보기 states both values and the original text: "+str(details))
+	await picture("chaotic_details")
+	window._hide_details()
+	set_value(-20000)
+	window._tick()
+	await frames(5)
+	check(window_texts(window).has("AC +3, 물약 회복량 -5%"),"an open window follows a stage change: "+str(window_texts(window)))
+	set_value(25000)
+	window._tick()
+	await frames(5)
+	check(window_texts(window).has("AC -2"),"a lawful row shows its only value: "+str(window_texts(window)))
+	window._close_requested()
+	await frames(2)
 
 func controller_text() -> String:
 	var shown: RefCounted=w.hud.original_main_ui_controller._alignment
@@ -302,7 +336,7 @@ func player_kill() -> void:
 	w._update_hud()
 	var ac: int=w._effective_ac()
 	var rows: Dictionary=w.hud.passive_buff_rows()
-	check(str(rows.get("alignment",{}).get("display_name","")).contains("로우풀 1단계"),"the effect row names the held stage")
+	check(str(rows.get("alignment_2",{}).get("display_name","")).contains("로우풀 1단계"),"the effect row names the held stage")
 	var actor: Node=ai_user()
 	w.ai_users.state.set_alignment(actor.user_id,0)
 	w.ai_users.state.purple.clear();w.ai_users.state.state.grudges.clear()
@@ -310,13 +344,13 @@ func player_kill() -> void:
 	actor.receive_damage(100000000,PLAYER)
 	check(w.ai_users.state.alignment(PLAYER)==-(1000+50*int(actor.monster_level)),"the loss for a PK is as before")
 	check(w._effective_ac()==ac+2 and w.hud_publish_counts.full>full,"the PK stage applies at once (AC %d -> %d)" % [ac,w._effective_ac()])
-	check(str(w.hud.passive_buff_rows().get("alignment",{}).get("display_name","")).contains("카오틱 1단계"),"and the effect row follows")
-	await picture("chaotic_effect")
+	check(str(w.hud.passive_buff_rows().get("alignment_%d" % w.alignment_buff.stage(),{}).get("display_name","")).contains("카오틱 1단계"),"and the effect row follows")
 	var info: Script=preload("res://scripts/ui/original_ui/source_main_buff_info_window.gd")
-	evidence["effect_text"]=[info._effect_description(rows.alignment),info._effect_description(w.hud.passive_buff_rows().alignment)]
+	evidence["effect_text"]=[info._effect_description(rows.alignment_2),info._effect_description(w.hud.passive_buff_rows().values()[0])]
 	check(str(evidence.effect_text[0]).begins_with("AC -1") and str(evidence.effect_text[1]).begins_with("AC +1") and str(evidence.effect_text[1]).contains("물약 회복량 -2%"),"버프 정보 states the applied values: "+str(evidence.effect_text))
+	await buff_window()
 	set_value(0)
-	check(not w.hud.passive_buff_rows().has("alignment"),"neutral shows no effect row")
+	check(not w.hud.passive_buff_rows().keys().any(func(key: Variant) -> bool:return str(key).begins_with("alignment")),"neutral shows no effect row")
 	# Death and respawn: IsImmuneToDead, so the stage stays.
 	set_value(-25000)
 	var worse: int=w._effective_ac()

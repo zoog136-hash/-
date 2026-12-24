@@ -947,7 +947,8 @@ func passive_buff_rows() -> Dictionary:
 	var alignment: Variant = get_parent().get("alignment_buff") if get_parent() != null else null
 	var stage: Dictionary = alignment.display_row() if alignment is Object else {}
 	if stage.is_empty(): return rows
-	var shown: Dictionary = {"alignment":stage}
+	# The stage is in the key, so an open 버프 정보 window rebuilds on a change.
+	var shown: Dictionary = {"alignment_%d" % alignment.stage():stage}
 	shown.merge(rows)
 	return shown
 
