@@ -111,17 +111,24 @@ static func _strip_tags(text: String) -> String:
 
 ## Keep failures at the actual travel stage visible with release UI wording.
 static func arrival_refusal(problem: String) -> String:
+	# The hours of the Land are spent: already a whole sentence.
+	if not problem.is_empty() and problem == preload("res://scripts/dungeons/dungeon_play_service.gd").last_land_refusal: return problem
 	if problem.contains("source_integrity_failure") or problem.begins_with("원문 필드 보류:"):
 		return "목적지 지형 자료를 불러올 수 없습니다."
 	if problem.contains("no_confirmed_clear_cell"):
-		return "목적지에 확인된 보행 위치가 없습니다."
+		return "목적지에 도착할 수 있는 자리가 없습니다."
 	if problem.contains("actor_level_requirement_not_met"):
 		return _refusal_text(LEVEL_REFUSAL_TEXT_ID, "캐릭터 레벨이 낮아 입장할 수 없습니다.")
 	# The code of a rule the Land still holds is for the log, not the player.
 	if problem.contains("native_"):
 		print("CURRENT523_ARRIVAL_REFUSED ", problem.left(400))
 		return _refusal_text(TELEPORT_REFUSAL_TEXT_ID, "텔레포트 할 수 없습니다.")
-	return "이동 보류: "+problem
+	if preload("res://scripts/boot/build_flags.gd").developer_ui(): return "이동 보류: "+problem
+	# A sentence is shown as it is; a code is for the log.
+	if problem.contains("_") or problem.is_empty():
+		print("CURRENT523_ARRIVAL_REFUSED ", problem.left(400))
+		return _refusal_text(TELEPORT_REFUSAL_TEXT_ID, "텔레포트 할 수 없습니다.")
+	return problem
 
 ## Original entry refusals: ErrorMessage ProtocolID 1803, ErrorCode 4 and 3 ->
 ## UIErrorTextData_Korean. The fallback is the same sentence for a missing row.
@@ -138,6 +145,9 @@ static func quote(world: Node, id: String) -> Dictionary:
 	if not (row.unsupported_prerequisites as Array).is_empty(): return {"ok": false, "reason": "원본 전제조건 미지원 지역입니다", "row": row}
 	if int(world.get("level")) < int(row.min_level): return {"ok": false, "reason": "이 지역은 %d레벨부터 이동 가능합니다" % int(row.min_level), "row": row}
 	if int(row.get("max_level", 0)) > 0 and int(world.get("level")) > int(row.max_level): return {"ok": false, "reason": "이 지역은 %d레벨까지 이동 가능합니다" % int(row.max_level), "row": row}
+	var hours: Variant = world.get("dungeon_play")
+	var spent: String = hours.land_refusal(int(row.land_id)) if hours != null and hours.has_method("land_refusal") else ""
+	if not spent.is_empty(): return {"ok": false, "reason": spent, "row": row, "land_time": int(row.land_id)}
 	var availability: String = ""
 	if world.has_method("source_travel_landing_readiness"):
 		var destinations: Array[Dictionary] = [{"land":int(row.land_id), "bounds":row.bounds}]

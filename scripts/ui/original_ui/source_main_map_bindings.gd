@@ -310,22 +310,29 @@ func map_tab_pressed(name: String) -> Dictionary:
 			overview_handler.call("")
 			_show_tab(map_tab)
 		return {"ok":true,"handled":true,"tab":name,"current":true}
-	if name in ["World","Dungeon"] and overview_handler.is_valid():
+	if name in ["World","Dungeon","Siege"] and overview_handler.is_valid():
 		var shown: Variant=overview_handler.call(name)
 		if shown is Dictionary and shown.get("ok",false):
 			_show_tab(name)
 			return {"ok":true,"handled":true,"tab":name,"current":false,"overview":shown}
 	var text: String=""
+	var hud: Object=_hud.get_ref() if _hud!=null else null
 	match name:
 		"World":text="월드맵은 현재 지역 지도로 표시됩니다. 다른 대륙 지도는 그 지역에서 열 수 있습니다."
 		"Island":text="말하는 섬 지도는 말하는 섬 지역에서 열 수 있습니다."
 		"Aden":text="아덴 대륙 지도는 아덴 대륙 지역에서 열 수 있습니다."
 		"Dungeon":text="던전 지도는 던전 안에서 열 수 있습니다."
-		"Siege":text="진행 중인 공성전이 없습니다."
+		"Siege":text=_siege_words(hud)
 	last_tab_message=text
-	var hud: Object=_hud.get_ref() if _hud!=null else null
 	if hud!=null and hud.has_method("show_message"):hud.call("show_message",text)
 	return {"ok":true,"handled":true,"tab":name,"current":false,"message":text}
+
+## 공성전 without its own map view (an older UI pack): the state in words.
+static func _siege_words(hud: Object) -> String:
+	var owner: Variant=hud.get_parent() if hud is Node else null
+	var users: Variant=owner.get("ai_users") if owner is Object else null
+	var war: Variant=users.get("war") if users is Object else null
+	return war.map_words() if war is Object else "진행 중인 공성전이 없습니다."
 
 ## The tab bar's On / Off faces for the shown view.
 func _show_tab(name: String) -> void:

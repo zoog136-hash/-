@@ -43,6 +43,36 @@ func check(ok: bool, label: String) -> bool:
 func frames(count: int=2) -> void:
 	for i: int in range(count):await process_frame
 
+## % opens the original popup with this stage's ranges; it takes every press,
+## and its X closes only itself.
+func _probability_popup_checks(window: RefCounted, controller: Node) -> void:
+	var popup: Node2D=window.probability_scene()
+	if not check(popup!=null,"% opens the original 문양 강화 확률 popup"):return
+	var stage: int=int(window._runtime().progress(window.selected).stage)
+	var ranges: Dictionary=window._probability_popup.ranges
+	var texts: Array=popup.find_children("*","Node2D",true,false).filter(func(n: Node) -> bool:return n.has_meta("source_text") and n.is_visible_in_tree()) \
+		.map(func(n: Node) -> String:return str(n.get_meta("source_text").original_options.text))
+	print("SYMBOL_PROBABILITY ",JSON.stringify({"stage":stage,"ranges":ranges,"texts":texts}))
+	for step: int in ranges:
+		var span: String="%s%% ~ %s%%" % ranges[step].map(func(value: int) -> String:return String.num(value/10000.0).trim_suffix(".0"))
+		check(texts.any(func(t: String) -> bool:return t.contains("+%d" % step) and t.ends_with(span)),"the +%d range of stage %d is drawn: %s" % [step,stage,texts])
+	var areas: Array=[]
+	controller._collect_native_buttons(popup,areas)
+	if not check(areas.size()==1,"the popup has only its X: "+str(areas.size())):return
+	await frames(3)
+	var area: Control=areas[0]._input_area
+	var at: Vector2=area.get_global_transform_with_canvas()*(area.size*0.5)
+	for point: Vector2 in [Vector2(300,60),at]:
+		for pressed: bool in [true,false]:
+			var event:=InputEventScreenTouch.new()
+			event.position=point
+			event.pressed=pressed
+			root.push_input(event,true)
+			await process_frame
+		await frames(3)
+		if point!=at:check(window.is_open() and window.probability_scene()!=null,"a press outside changes nothing")
+	check(window.is_open() and window.probability_scene()==null,"the X closes only the popup")
+
 ## Times `call` (sync) and the next frame (deferred work, frees).
 func measure(label: String, call: Callable) -> Variant:
 	await process_frame
@@ -179,6 +209,7 @@ func _symbol(world: Node, hud: Node, controller: Node) -> void:
 	check(revisit<last_ms()*0.75,"symbol tab revisit (%.1f ms) well under a full rebuild (%.1f ms)" % [revisit,last_ms()])
 	await measure("symbol.tab_eva_back",func() -> Variant:return window._select("eva"))
 	await measure("symbol.probability",func() -> Variant:return window._probability())
+	await _probability_popup_checks(window,controller)
 	await measure("symbol.review_dialog(real hud)",func() -> Variant:return window._ask("reroll","eva",1))
 	_dismiss_review(hud)
 	var proxy:=AcceptHud.new()

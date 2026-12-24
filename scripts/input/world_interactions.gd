@@ -409,7 +409,7 @@ func _refresh() -> void:
 func _all_targets() -> Array[Dictionary]:
 	var targets: Array[Dictionary] = []
 	for actor: Node in world.monsters_root.get_children():
-		if actor is TwilightMonster and not actor.dead and not actor.concealed523 and actor.is_visible_in_tree() and not actor.is_queued_for_deletion(): targets.append(monster_entry(actor))
+		if actor is TwilightMonster and not actor.dead and not actor.concealed523 and not actor.hero_magic_only and actor.is_visible_in_tree() and not actor.is_queued_for_deletion(): targets.append(monster_entry(actor))
 	targets.append_array(npc_entries())
 	return targets
 
@@ -468,7 +468,7 @@ func _target_at(point: Vector2) -> Dictionary:
 		index=_local_index
 	var bounds:=Rect2(at,Vector2.ZERO).grow(maxf(1024.0,pad))
 	for monster: TwilightMonster in index.candidates(world.monsters_root,bounds):
-		if monster.dead or monster.concealed523 or not monster.is_visible_in_tree() or monster.is_queued_for_deletion():continue
+		if monster.dead or monster.concealed523 or monster.hero_magic_only or not monster.is_visible_in_tree() or monster.is_queued_for_deletion():continue
 		if not PICK.front(monster,front):continue
 		var hit:=PICK.actor(monster,point)
 		if hit==PICK.HIT:

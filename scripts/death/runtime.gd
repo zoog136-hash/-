@@ -313,7 +313,7 @@ func begin_death(cause: String) -> void:
 		state = pending.state
 		_publish(pending.fields)
 		pending.clear()
-		world.hud.append_log("사망 내역 저장 · 복구 화면에서 손실과 부활을 확인하세요")
+		world.hud.append_log("복구 화면에서 잃은 경험치와 아이템을 확인하세요")
 		_refresh_alarm()
 	show_death()
 
@@ -407,7 +407,7 @@ func expand_slot(request: Dictionary) -> Dictionary:
 	if world._save_game(true,{"inventory":inventory,KEY:next}) != OK:
 		busy = false; return fail("저장 실패 · 다이아와 슬롯을 보존했습니다")
 	state = next; world.inventory = inventory; busy = false; world._update_hud()
-	return {"ok":true,"message":"복구 슬롯 확장 완료 · 저장했습니다"}
+	return {"ok":true,"message":"복구 슬롯을 확장했습니다"}
 
 ## UITextData_Korean 10962: the adena recovery returns 70 % of the lost
 ## experience; 10952 (free), 10972 (certificate) and 10982 return all of it.
@@ -504,7 +504,7 @@ func recover(request: Dictionary) -> Dictionary:
 	_publish(fields); busy = false
 	world._update_hud()
 	_refresh_alarm()
-	return {"ok":true,"message":"복구 완료 · 저장했습니다"}
+	return {"ok":true,"message":"복구했습니다"}
 
 ## The top menu's 복구 알림 follows the unclaimed losses.
 func _refresh_alarm() -> void:

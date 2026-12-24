@@ -14,6 +14,10 @@ const FeatureReview=preload("res://scripts/ui/original_ui/source_main_awakening_
 ## HUD's existing confirmation; every rule, cost and save stays there.
 ## Left empty (no rule here): the grade icon of an experience row
 ## (Icon_Exp_<grade>), the discount label, the war-zone mark and 상세보기.
+const Texts=preload("res://scripts/ui/use_refusal_text.gd")
+## The original question of an item recovery (UITextData_Korean). The one of
+## an experience recovery is runtime.gd exp_confirm_text().
+const ASK_ITEM=["UITextData_Korean",10902,"선택된 아이템을 복구하시겠습니까?"]
 const NamedTree=preload("res://scripts/ui/original_ui/source_main_named_tree.gd")
 const NativeIcons=preload("res://scripts/ui/original_ui/source_native_icon_scenes.gd")
 const SourceImages=preload("res://scripts/ui/source523_image_assets.gd")
@@ -297,7 +301,9 @@ func _recover(mode: String) -> Dictionary:
 		_message(str(response.get("message","")))
 		if is_open():_stage()
 	if hud!=null and hud.has_method("confirm_action"):
-		FeatureReview.request(hud,"사망 복구 확인","%s\n소모: %s" % ["#%s %s" % [str(request.id),_service.exp_confirm_text(request)] if _tab=="exp" else "#%s 원래 장비를 복구합니다." % str(request.id),currency_text],"복구",apply)
+		# The adena recovery gives back 70%, so the original question names the exact share and amount.
+		var question: String=_service.exp_confirm_text(request) if _tab=="exp" else Texts.original(ASK_ITEM).replace("\\n","\n").replace("\r","")
+		FeatureReview.request(hud,"사망 복구 확인","%s\n소모: %s" % [question,currency_text],"복구",apply)
 		return {"ok":true,"confirmation":true,"request":request}
 	apply.call(0)
 	return last_action
@@ -323,7 +329,7 @@ func _recover_all() -> Dictionary:
 			if not _service.recover(current).get("ok",false):break
 			done+=1
 		last_action={"ok":done>0,"recovered":done,"requested":requests.size()}
-		_message("아이템 %d / %d개 복구 · 저장했습니다" % [done,requests.size()])
+		_message("아이템 %d / %d개를 복구했습니다" % [done,requests.size()])
 		if is_open():_stage()
 	if hud!=null and hud.has_method("confirm_action"):
 		FeatureReview.request(hud,"사망 복구 확인","아이템 %d개를 모두 복구합니다.\n소모: %s %s" % [requests.size(),_number(total),"아데나" if _currency=="adena" else "다이아"],"복구",apply)

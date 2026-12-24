@@ -143,6 +143,8 @@ func configure(owner: Node) -> void:
 		if not by_name.has(str(built.name)): by_name[str(built.name)] = str(built.id)
 	GUNNER523.install(self) # 총사 skills built from their original rows
 	var public_profiles: Dictionary = REFERENCE_PROFILES523.profiles()
+	# 총사 아머 피어싱, 광전사 크리티컬 크래쉬 and 익스플로전, from their rows.
+	preload("res://scripts/skills/combat_book_spells523.gd").install(self)
 	var direct_key: String = _source_direct_key()
 	var stored: Variant = BAKE.read(SOURCE_DIRECT_BAKE, direct_key) if not direct_key.is_empty() else null
 	var baked: Dictionary = stored.get("records", {}) if stored is Dictionary and stored.get("records") is Dictionary and stored.get("count") == records.size() else {}
@@ -599,6 +601,9 @@ func _resolve_in_current_cache(record: Dictionary) -> Dictionary:
 	if not id.is_empty() and by_id.has(id) and (is_same(by_id[id],record) or by_id[id] == record):
 		if not resolved_cache.has(id):
 			var result: Dictionary = _resolve_uncached(by_id[id])
+			# elf_original523: the rows' amount replaced the text; its note goes last.
+			if result.has("heal_note") and not str(result.get("runtime_desc", "")).ends_with(str(result.heal_note)):
+				for field: String in ["desc", "runtime_desc"]: result[field] = str(result.get(field, "")) + " " + str(result.heal_note)
 			var identity: Dictionary = by_id.get(str(result.get("relic_resolved_id", id)), {})
 			resolved_cache[id] = RELIC_LEVELS.project(world, result, identity, enabled(record))
 		return resolved_cache[id]

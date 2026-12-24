@@ -220,8 +220,10 @@ func set_name_held(held: bool) -> void:
 func permits_auto_selection() -> bool:
 	return false
 
+## One cell is the range of the close-combat classes (ai_user_rules.json).
+const MELEE_CELL := 70.0
 func current_attack_range() -> float:
-	return configured_attack_range
+	return minf(configured_attack_range, MELEE_CELL * taunt_reach) if taunt_remaining > 0.0 and taunt_reach > 0 else configured_attack_range
 
 func combat_hit_position() -> Vector2:
 	return global_position + Vector2(0, -32)
@@ -243,8 +245,10 @@ func take_damage(amount: int, critical: bool = false, damage_kind: String = "", 
 	# card, collection rows) pierces only this PvP reduction, never below zero.
 	var pierce: int = int(service.world._pvp_stat("pvp_reduction_ignore")) if service != null and is_instance_valid(service.world) else 0
 	# The hit's leftover damage-reduction ignore (skill_service.target_damage)
-	# lowers this AI user's own damage reduction, never below 0.
-	var own: int = preload("res://scripts/crafting/patch523_equipment_combat.gd").reduction_after_ignore(damage_reduction, preload("res://scripts/crafting/patch523_equipment_combat.gd").take_ignore(self))
+	# lowers this AI user's own damage reduction, never below 0. 아머 피어싱 cuts it first.
+	var held: int = damage_reduction
+	if service != null and is_instance_valid(service.world) and service.world.original_skills != null: held = roundi(service.world.original_skills.status.cut_reduction(self, float(held)))
+	var own: int = preload("res://scripts/crafting/patch523_equipment_combat.gd").reduction_after_ignore(held, preload("res://scripts/crafting/patch523_equipment_combat.gd").take_ignore(self))
 	var reduced: int = maxi(1, amount - maxi(0, pvp_reduction - pierce) - own)
 	# The original critical picture belongs to the attacker's weapon or spell
 	# (WeaponType / SpellClass CriticalEffectSpriteID); spells that only target
@@ -310,6 +314,7 @@ func _physics_process(delta: float) -> void:
 	if service == null or not is_instance_valid(world_controller): return
 	_tick_stun(delta); _tick_silence(delta); _tick_hold(delta); _tick_fear(delta)
 	_tick_poison(delta); _tick_bleed(delta); _tick_slow(delta)
+	if taunt_remaining > 0.0: taunt_remaining = maxf(0.0, taunt_remaining - delta)
 	if dead: return
 	attack_cooldown = maxf(0.0, attack_cooldown - delta)
 	repath_cooldown = maxf(0.0, repath_cooldown - delta)
@@ -342,6 +347,13 @@ func _physics_process(delta: float) -> void:
 
 func _think() -> void:
 	if retreating: return
+	# Forced on the caster: no other foe, no potion (CannotUseItem) and no way
+	# home (CannotTeleport) until it ends.
+	if taunt_remaining > 0.0 and service.foe_valid(self, target_player, "player"):
+		if foe != target_player:
+			foe = target_player; foe_kind = "player"
+			path = PackedVector2Array(); path_index = 0; repath_cooldown = 0.0
+		return
 	var ratio: float = 1.0 if has_meta("kent_siege") else hp_ratio()
 	if ratio < float(STATE.rule("combat","potion_threshold",0.45)) and drink_potion(): return
 	if ratio < float(STATE.rule("combat","retreat_threshold",0.18)) and potions <= 0:
@@ -374,7 +386,7 @@ func _act(delta: float) -> void:
 	if motion.active:
 		velocity = Vector2.ZERO
 		return
-	if distance <= configured_attack_range and world_controller._has_line_of_sight_world(global_position, target_position):
+	if distance <= current_attack_range() and world_controller._has_line_of_sight_world(global_position, target_position):
 		velocity = Vector2.ZERO
 		if attack_cooldown <= 0.0:
 			attack_cooldown = attack_interval
@@ -399,6 +411,6 @@ func _on_strike(id: int) -> void:
 	if dead or id != motion.sequence or service == null: return
 	if foe == null or not is_instance_valid(foe) or not service.foe_valid(self, foe, foe_kind): return
 	var target_position: Vector2 = _foe_position()
-	if global_position.distance_to(target_position) > configured_attack_range * 1.35: return
+	if global_position.distance_to(target_position) > current_attack_range() * 1.35: return
 	if not world_controller._has_line_of_sight_world(global_position, target_position): return
 	service.resolve_strike(self, foe, foe_kind, _strike_kind)

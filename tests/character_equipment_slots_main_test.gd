@@ -4,7 +4,7 @@ extends "res://tests/equipment_pages_effects_main_test.gd"
 # Earrings use different 523 EquipGroupID sets so both can be worn.
 const WORN = [
 	{601:"gaiters",140671:"shoulder",183681:"badge"},
-	{632:"earring1",226892:"earring2",681:"belt",394:"necklace",651:"ring1",652:"ring2"},
+	{632:"earring1",226892:"earring2",681:"belt",394:"necklace",651:"ring1",652:"ring2",149343:"bracelet"},
 	{30671:"seal1",130551:"seal2",882:"rune",289062:"catalyst",213481:"crystal",121543:"relic_item"}
 ]
 
@@ -40,6 +40,7 @@ func exercise(controller: Node) -> void:
 	for index: int in WORN.size():
 		if index>0:await swipe(center(view._page_view.input_control()),Vector2(-144,0))
 		if not check(view._page_index==index,"equipment page "+str(index)):return
+		check(lit_dots(view)==[index] and view._dots.size()==4,"page dot %d of 4 is lit: %s" % [index,str(lit_dots(view))])
 		for slot: String in WORN[index].values():
 			if not refs.has(slot):continue
 			var control:=button_for(view.presentation().scene,"activate",[slot])
@@ -51,9 +52,21 @@ func exercise(controller: Node) -> void:
 			if controller.item_tooltip_is_open():
 				await tap(center(tooltip_button("Btn_Close")))
 				check(not controller.item_tooltip_is_open() and controller.character_is_open(),"close "+slot)
+	for index: int in 3:
+		var set_button: Node=view._scene.project_player([view.PROJECT,view.EQUIP_PROJECT]).player.source_nodes[view.EQUIP_SETS[index][0]].get_meta("source_button")
+		check(set_button.current_state=="normal","%dSET is drawn as a usable button" % (index+1))
+		if index==0:
+			await tap(center(set_button._input_area))
+			check(hud.message_label.text=="현재 장비 세트와 동일한 상태입니다.","the worn set says so: "+hud.message_label.text)
 	hud._close_workspace()
 	await frames(4)
 	check(FileAccess.get_sha256(w.save_path())==before,"inspection does not save")
 	w._load_game(true)
 	await frames(6)
 	for slot: String in refs:check(w.equipped_items.get(slot,{}).get("instance_id")==refs[slot].get_slice("@@@",1),"restore "+slot)
+
+func lit_dots(view: RefCounted) -> Array:
+	var lit: Array=[]
+	for index: int in view._dots.size():
+		if view._dots[index].source_nodes[view.DOT_ON].is_visible_in_tree():lit.append(index)
+	return lit

@@ -53,6 +53,7 @@ static func quote(world: Node, reference: String) -> Dictionary:
 		# quantity covers every grant in the row (each still proven alone).
 		for member: String in _group_members(world,reference):
 			var unit: Dictionary=_unit(world,member)
+			if "unproven_reward" in [str(head.unit.kind),str(unit.get("unit",{}).get("kind",""))]:continue
 			if unit.get("ok",false) and not world._item_locked(name,member) and not world._is_instance_equipped(member):units.append(unit.unit)
 		record=physical.get("record",{}) if physical.get("record") is Dictionary else {}
 	else:
@@ -73,7 +74,7 @@ static func quote(world: Node, reference: String) -> Dictionary:
 		for id: String in copies:
 			if world._item_locked(name,id) or world._is_instance_equipped(id):continue
 			var unit: Dictionary=_unit(world,id)
-			if unit.get("ok",false):units.append(unit.unit)
+			if unit.get("ok",false) and unit.unit.kind!="unproven_reward":units.append(unit.unit)
 		if units.is_empty():return _fail(WORN_OR_LOCKED if _worn_by_name(world,name)>0 else "합쳐진 이름으로는 삭제할 수 없습니다. 아이템 개체를 선택하세요.")
 	if record.is_empty():record=world._find_catalog_item_record(name)
 	var maximum: int=0
@@ -88,18 +89,31 @@ static func _unit(world: Node, uid: String) -> Dictionary:
 	var entry: Dictionary=world.item_instances[uid]
 	if entry.has(STACK.RECEIPT):
 		var owned: Dictionary=STACK.proof(world,uid)
-		if owned.is_empty():return _fail("원본 물리 묶음의 영수증을 확인할 수 없어 보존합니다.")
+		if owned.is_empty():return _fail("삭제할 수 없는 아이템입니다.")
 		return {"ok":true,"unit":{"kind":"native_stack","uid":uid,"amount":int(owned.remaining),"entry":entry.duplicate(true)}}
 	if entry.has("quest_reward_receipt"):
+		# A quest row that cannot be read right now proves nothing either way.
+		var quest_id: String=str(entry.quest_reward_receipt.get("quest_id","")) if entry.quest_reward_receipt is Dictionary else ""
+		if world.quest_service.index.has(quest_id) and not world.quest_service.full_quest(quest_id).has("source_rewards"):return _fail("삭제할 수 없는 아이템입니다.")
 		var owned: Dictionary=OWN.proof(world,uid)
-		if not owned.get("ok",false):return _fail("원본 보상 지급 영수증을 확인할 수 없어 보존합니다: "+str(owned.get("reason","")))
+		if not owned.get("ok",false):return _unproven(world,uid)
 		return {"ok":true,"unit":{"kind":"quest_reward","uid":uid,"amount":int(owned.quantity),"entry":entry.duplicate(true)}}
 	for field: String in QUANTITY_FIELDS:
 		if entry.has(field):
 			if not STACK.integer(entry[field]) or int(entry[field])<1:return _fail("선택한 아이템 개체의 수량을 확인할 수 없습니다.")
 			return {"ok":true,"unit":{"kind":"counted","field":field,"uid":uid,"amount":int(entry[field]),"entry":entry.duplicate(true)}}
-	if entry.has("source_reward_quantity"):return _fail("원본 보상 지급 영수증을 확인할 수 없어 보존합니다.")
+	if entry.has("source_reward_quantity"):return _unproven(world,uid)
 	return {"ok":true,"unit":{"kind":"single","uid":uid,"amount":1,"entry":entry.duplicate(true)}}
+
+## A held reward an older build stored without a provable grant (no receipt, or
+## one no quest row matches any more). Nothing can debit it, so only deletion of
+## this exact piece is left; the quest ledger is not touched. While the quest
+## owner itself is unavailable the proof may still exist: refused as before.
+static func _unproven(world: Node, uid: String) -> Dictionary:
+	var service: Variant=world.quest_service
+	if service.save_blocked or service.index.is_empty() or not str(service.problem).is_empty():return _fail("삭제할 수 없는 아이템입니다.")
+	var entry: Dictionary=world.item_instances[uid]
+	return {"ok":true,"unit":{"kind":"unproven_reward","uid":uid,"amount":clampi(OWN.positive(entry.get("source_reward_quantity")),1,maxi(1,int(world.inventory.get(str(entry.name),0)))),"entry":entry.duplicate(true)}}
 
 ## The bag's own slot grouping (member reference -> shown reference).
 static func _bag_groups(world: Node) -> Dictionary:
@@ -135,7 +149,11 @@ static func request(world: Node, reference: String) -> Dictionary:
 	if not offered.get("ok",false):
 		world.hud.show_message(offered.message)
 		return offered
-	var opened: Dictionary=world.hud.confirm_inventory_delete(str(offered.display_name),int(offered.item_class_id),int(offered.maximum),
+	# The name the bag shows (+7 축복받은 장검): a +0 and a +7 one must not
+	# read alike in the question that deletes them.
+	var bag: Object=world.hud.lineage_inventory_ui
+	var title: String=bag._enhanced_display_name(bag._find_item_record(reference),reference) if is_instance_valid(bag) else ""
+	var opened: Dictionary=world.hud.confirm_inventory_delete(title if not title.is_empty() else str(offered.display_name),int(offered.item_class_id),int(offered.maximum),
 		func(quantity: int) -> bool:
 			if world.hud.lineage_inventory_ui.selected_item!=reference:
 				world.hud.show_message("선택한 아이템이 바뀌어 삭제하지 않았습니다.")
@@ -180,8 +198,11 @@ static func commit(world: Node, expected: Dictionary, quantity: int) -> Dictiona
 					instances[uid].source_native_stack_used_quantity=used
 			"quest_reward":
 				if quest_state.is_empty():quest_state=world.quest_service.export_state()
-				var issue: String=_quest_debit(world,quest_state,uid,take)
+				var issue: String=quest_debit(world,quest_state,uid,take)
 				if not issue.is_empty():return _fail(issue)
+				if rest==0:instances.erase(uid)
+				else:instances[uid].source_reward_quantity=rest
+			"unproven_reward":
 				if rest==0:instances.erase(uid)
 				else:instances[uid].source_reward_quantity=rest
 			"counted":
@@ -229,9 +250,10 @@ static func commit(world: Node, expected: Dictionary, quantity: int) -> Dictiona
 
 ## The held reward's own use receipt (the same row quest consumers write),
 ## so its grant proof stays consistent after the units leave.
-static func _quest_debit(world: Node, state: Dictionary, uid: String, quantity: int) -> String:
+## quest_held_trade523 books the sale of reward gear with this same debit.
+static func quest_debit(world: Node, state: Dictionary, uid: String, quantity: int, consumer: String=CONSUMER) -> String:
 	var owned: Dictionary=OWN.proof(world,uid)
-	if not owned.get("ok",false):return "원본 보상 지급 영수증을 확인할 수 없어 보존합니다."
+	if not owned.get("ok",false):return "삭제할 수 없는 아이템입니다."
 	if quantity<1 or quantity>int(owned.quantity):return "원본 보상 수량을 확인할 수 없습니다."
 	if not state.has("item_grants"):state["item_grants"]={}
 	if not state.item_grants.has(owned.quest_id):state.item_grants[owned.quest_id]=[]
@@ -242,11 +264,11 @@ static func _quest_debit(world: Node, state: Dictionary, uid: String, quantity: 
 		if int(row.reward_id)==int(owned.reward_id):existing=row
 	if not existing.is_empty():
 		if existing.get("origin")!="held_use" or int(existing.get("used_quantity",0))!=used or int(existing.quantity)!=int(owned.original_quantity) or existing.inventory_key!=owned.inventory_key or existing.get("source_sha256")!=owned.source_sha256:
-			return "원본 보상 사용 영수증 불일치 · 아이템 보존"
-	elif used!=0:return "원본 보상 잔여 수량의 이전 사용 영수증 없음 · 아이템 보존"
+			return "삭제할 수 없는 아이템입니다."
+	elif used!=0:return "삭제할 수 없는 아이템입니다."
 	else:
 		existing={"schema":1,"origin":"held_use","source_sha256":owned.source_sha256,"reward_id":int(owned.reward_id),"item_class_id":int(owned.item_class_id),"quantity":int(owned.original_quantity),"bless_raw":int(owned.bless_code_id),"inventory_key":str(owned.inventory_key),
-			"pack_sha256":JSON.stringify({"consumer":CONSUMER,"source_sha256":str(owned.source_sha256)}).sha256_text()}
+			"pack_sha256":JSON.stringify({"consumer":consumer,"source_sha256":str(owned.source_sha256)}).sha256_text()}
 		rows.append(existing)
 	existing["used_quantity"]=used+quantity
 	return ""

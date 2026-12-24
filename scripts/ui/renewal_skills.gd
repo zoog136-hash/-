@@ -535,8 +535,8 @@ func _process(delta: float) -> void:
 	var world: Node=hud.get_parent()
 	if selected.get("origin", "") in ["LINEAGEM_20250617","LINEAGEM_CURRENT_LOCAL_20261029","OFFICIAL_REFERENCE_20261029"]:
 		use_button.disabled = not world.original_skills.ready(selected)
-		if bool(selected.get("local_design",false)) and selected.mode=="local_toggle":
-			use_button.text = "OFF · 범위 해제" if world.original_skills.local_runtime.is_on(selected) else "ON · 활성화"
+		if bool(selected.get("local_design",false)) and selected.mode=="toggle_proc":
+			use_button.text = "OFF · 비활성화" if world.original_skills.original_procs.is_on(str(selected.id)) else "ON · 활성화"
 		var registration_error: String = world._quickslot_registration_error("skill",str(selected.id))
 		var effective: Dictionary = world.original_skills.catalog.resolve(selected)
 		if effective.has("progression523"):
@@ -615,10 +615,10 @@ func select_local() -> void:
 	reagent_button.disabled = not catalog.permitted(selected)
 	reagent_button.tooltip_text = "재료 가격 · 명예 코인 100 / 정령옥 200 / 흑요석 500 아데나 (필요 수량 구입)"
 	use_button.disabled = not service.ready(selected)
-	use_button.text = "패시브 · 자동 발동" if passive else ("OFF · 범위 해제" if service.local_runtime.is_on(selected) else "ON · 활성화") if selected.mode=="local_toggle" else "스킬 사용"
+	use_button.text = "패시브 · 자동 발동" if passive else ("OFF · 비활성화" if service.original_procs.is_on(str(selected.id)) else "ON · 활성화") if selected.mode=="toggle_proc" else "스킬 사용"
 	quick_button.disabled = passive or not owned
 	summon_controls.visible = selected.mode=="summon" and owned
-	cooldown.text = "패시브 적용" if passive and owned else "미습득" if not owned else "ON" if service.local_runtime.is_on(selected) else "준비 / 재사용 확인"
+	cooldown.text = "패시브 적용" if passive and owned else "미습득" if not owned else "ON" if service.original_procs.is_on(str(selected.id)) else "준비 / 재사용 확인"
 	clock = 0
 	selection_sheet.show_skill()
 

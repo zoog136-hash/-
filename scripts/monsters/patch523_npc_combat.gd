@@ -368,6 +368,13 @@ func emit_effect(actor: Node, spell: Dictionary, field: String, point: Vector2) 
 	if sprite <= 0: return false
 	var key: String = "%d:%s" % [int(spell.get("ID",0)),field]
 	effect_status[key] = {"sprite_id":sprite,"state":"pending"}
+	if int(spell.get("ID",0)) == 0:
+		# No SpellClass row: the picture is a buff's own Bonus (피지컬가드 breaking,
+		# OnBuffRemovedEffectSpriteID 29090), named by the field.
+		var preview: Variant = actor.get("original_source_preview")
+		var shown: bool = is_instance_valid(preview) and preview.has_method("notify_current_source_bonus_effect") and preview.notify_current_source_bonus_effect(field,sprite,point,0)
+		effect_status[key].state = "current_bonus_source" if shown else "original_bonus_picture_unavailable"
+		return shown
 	var requested_action: int = int(spell.get("EffectSpriteActionNo",0)) if field == "EffectSpriteID" else -1
 	var visual_policy: Variant = actor.get_meta("current523_source_only_visual",{})
 	if visual_policy is Dictionary and visual_policy.get("required") == true:

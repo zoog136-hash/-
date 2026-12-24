@@ -272,7 +272,7 @@ func _run() -> void:
 		check(bool(chosen.get("image_applied", false)), "the 523 World image is shown: " + _reason(chosen))
 		for _frame: int in 30: await process_frame
 		# Map_All's tab bar: the shown World's tab is On; a touch on 공성전
-		# says there is no siege (no other view in TWILIGHT).
+		# opens the castle's own picture, and the World's tab leads back.
 		if is_instance_valid(presenter) and opened.get("ok", false):
 			var bindings: Variant = presenter.get("_bindings")
 			var current: String = str(bindings.get("map_tab"))
@@ -282,7 +282,10 @@ func _run() -> void:
 			check(current in ["Island", "Aden", "Dungeon"] and on_node is CanvasItem and (on_node as CanvasItem).is_visible_in_tree(), "the map's own World tab is On: " + current)
 			var siege: Variant = nodes.get(int(bindings.MAP_TABS.Siege[2]))
 			check(siege is CanvasItem and (siege as CanvasItem).is_visible_in_tree() and await _touch(siege), "the 공성전 tab is shown and touched")
-			check(str(bindings.get("last_tab_message")) == "진행 중인 공성전이 없습니다.", "the 공성전 tab says there is no siege: " + str(bindings.get("last_tab_message")))
+			var siege_view: Variant = presenter.call("overview")
+			check(siege_view != null and siege_view.mode == "Siege" and siege_view.is_open() and str(siege_view.siege_texts()[0]).begins_with("켄트 성 · 소유 혈맹 : ") and str(siege_view.siege_texts()[1]).contains("쟁탈까지 남은시간 : "), "without a siege the 공성전 tab shows the castle, its owner and the time to the next one: " + (str(siege_view.siege_texts()) if siege_view != null else ""))
+			var own: Variant = nodes.get(int(bindings.MAP_TABS.get(current, [0, 0, 0])[2]))
+			check(own is CanvasItem and (own as CanvasItem).is_visible_in_tree() and await _touch(own) and not siege_view.is_open(), "the World's own tab is touched and leads back")
 			# NPC filters (상인 / 창고 / 신녀 / 기타): markers of the town's NPCs.
 			var tab: Variant = presenter.call("area_tab")
 			if tab != null:

@@ -10,6 +10,7 @@ extends RefCounted
 ## 4단계 사망: PvP로 죽으면 경험치만 잃습니다(death/runtime.gd pvp_killer).
 ## 5단계 저장·보복: 명단·성향·원한·적대 선포를 저장 키 ai_users 로 보존.
 const STATE = preload("res://scripts/ai_users/ai_user_state.gd")
+const GIRTAS = preload("res://scripts/dungeons/girtas_raid523.gd")
 ## Not a global class_name: a new global class changes the OTA compat key
 ## (.godot/global_script_class_cache.cfg) and would force a new APK.
 const TwilightAiUser = preload("res://scripts/ai_users/ai_user_actor.gd")
@@ -227,11 +228,12 @@ func clan_action(kind: String, id: String, value: int = 0) -> Dictionary:
 
 # ------------------------------------------------------------------ population
 
-## A hunting field: a playable field map that is not a dungeon instance.
+## A hunting field: a playable field map that is not a dungeon instance. A 특수
+## 던전 is an open Land whose hours run (dungeon_play_service.timed_land).
 func hunting_field() -> bool:
-	if world == null or world.field_map == null: return false
+	if world == null or world.field_map == null or GIRTAS.raid_ground(world.field_map): return false
 	var dungeon: Variant = world.get("dungeon_play")
-	if dungeon != null and dungeon.state.get("active",{}) is Dictionary and not (dungeon.state.active as Dictionary).is_empty(): return false
+	if dungeon != null and dungeon.state.get("active",{}) is Dictionary and not (dungeon.state.active as Dictionary).is_empty() and str(dungeon.state.active.get("kind","")) != "special": return false
 	return true
 
 func clear_actors() -> void:
@@ -320,8 +322,11 @@ func stats_for(entry: Dictionary) -> Dictionary:
 	var max_hp: int = maxi(30, int(player_hp * float(STATE.rule("combat","hp_per_player_hp",0.9)) * float(cls.get("hp_scale",1.0)) * gear * level_factor))
 	var player_reduction: int = maxi(0, int(world._damage_reduction_stat()))
 	var attack: int = maxi(1, int(float(player_hp) / float(STATE.rule("combat","attack_hits_to_kill_player",14.0)) * float(cls.get("damage_scale",1.0)) * gear * level_factor) + player_reduction)
+	# Their power follows the player's gear, not the player's own alignment stage.
+	var stages: Variant = world.get("alignment_buff")
+	var player_ac: int = world._effective_ac() + (stages.buff_value("def") if stages is Object else 0)
 	return {"max_hp":max_hp,"attack_power":attack,
-		"armor_class":int(world._effective_ac() * gear),"magic_resistance":int(world._effective_mr() * gear),
+		"armor_class":int(player_ac * gear),"magic_resistance":int(world._effective_mr() * gear),
 		"accuracy":int(world._melee_accuracy_stat() * level_factor),
 		"damage_reduction":int(player_reduction * gear * 0.5),
 		"pvp_damage":int(round(float(STATE.rule("combat","pvp_damage_per_gear",6)) * gear)),
@@ -372,6 +377,8 @@ func tick(delta: float) -> void:
 			if is_instance_valid(actor) and not actor.dead: actor.refresh_name()
 		# The player's own name card follows its name state too.
 		if world != null and world.has_method("refresh_player_name_card"): world.refresh_player_name_card()
+		var shown: Variant = world.hud.get("original_main_ui_controller") if world != null and is_instance_valid(world.get("hud")) else null
+		if is_instance_valid(shown) and shown.has_method("refresh_alignment"): shown.refresh_alignment()
 		_relocate_far_users()
 		FRAME_HITCH.detail("ai.names", names_started)
 
@@ -557,8 +564,12 @@ func on_ai_died(actor: TwilightAiUser, killer_id: String) -> void:
 	if battle()!=null and actor.has_meta(siege.KEY):return
 	var lost: int = state.apply_death_exp_loss(actor.user_id)
 	if killer_id == PLAYER or (killer_id != "monster" and state.state.roster.has(killer_id)):
+		var stages: Variant = world.get("alignment_buff") if killer_id == PLAYER else null
+		var stage: int = stages.stage() if stages != null else 0
 		var result: Dictionary = state.on_kill(killer_id, actor.user_id, actor.monster_level)
 		if killer_id == PLAYER:
+			# A new alignment stage changes AC: publish the stats once.
+			if stages != null and stages.stage() != stage and world.has_method("_update_hud"): world._update_hud()
 			if world.get("original_skills") != null: world.original_skills.original_procs.on_player_kill(actor)
 			var text: String = "%s 처치(PvP)" % actor.monster_name
 			if result.innocent:
