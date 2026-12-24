@@ -1187,7 +1187,7 @@ func _marker_inputs() -> int:
 	var bag: Object=_bag.get_ref() if _bag!=null else null
 	var state: Variant=bag.get("character_state") if bag!=null else null
 	if not state is Dictionary:return 0
-	return hash([state.get("equipped_items"),state.get("equipped_ammo"),state.get("item_locks"),bag.get("item_notice_revision")])
+	return hash([state.get("equipped_items"),state.get("equipped_ammo"),state.get("item_locks"),bag.get("item_notice_revision"),bag.call("extra_worn") if bag.has_method("extra_worn") else null])
 
 static func _source_consume_control(scene: Node2D, offset: int) -> Control:
 	var node: Variant=scene.get("source_nodes").get(offset)

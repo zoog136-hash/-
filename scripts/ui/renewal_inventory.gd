@@ -323,6 +323,22 @@ func item_action_label(reference: String) -> String:
 	if reference.is_empty() or reference != item_name_reference or reference != selected_item or Time.get_ticks_msec() >= item_name_until: return ""
 	return item_action_kind(reference)
 
+## A 지배석 worn in slot 2 or 3 is kept by its physical ID outside
+## equipped_items; the world's own mark knows it.
+func _is_item_equipped(reference: String) -> bool:
+	if super._is_item_equipped(reference): return true
+	var uid: String = _ref_instance_id(reference)
+	var world: Node = controller.get_parent() if not uid.is_empty() and is_instance_valid(controller) else null
+	if world == null or not world.has_method("_is_instance_equipped"): return false
+	return world.item_instances.get(uid,{}).get("name") == _base_item_name(reference) and world._is_instance_equipped(uid)
+
+## The 지배석 IDs of slots 2 and 3: what equipped_items does not tell a cached
+## bag about its worn marks.
+func extra_worn() -> Variant:
+	var world: Node = controller.get_parent() if is_instance_valid(controller) else null
+	var stones: Variant = world.get("domination_stones") if world != null else null
+	return stones.state.get("slots") if stones is Object else null
+
 func item_action_kind(reference: String) -> String:
 	var uid: String = _ref_instance_id(reference)
 	var host: Node = controller.get_parent() if is_instance_valid(controller) else null
@@ -1058,7 +1074,7 @@ func reset_new_items_notice() -> void:
 func set_character_state(value: Dictionary) -> void:
 	if not (_bag_digest_held and is_same(value.get("item_instances"), character_state.get("item_instances"))):
 		_bag_digest = preload("res://scripts/loot/bag_digest.gd").of(value.get("item_instances",{}))
-	var fingerprint: int = hash([value.get("equipped_items",{}),value.get("equipped_ammo",""),value.get("enhancement_levels",{}),_bag_digest,value.get("item_locks",{})])
+	var fingerprint: int = hash([value.get("equipped_items",{}),value.get("equipped_ammo",""),value.get("enhancement_levels",{}),_bag_digest,value.get("item_locks",{}),extra_worn()])
 	character_state = value
 	gold_label.text = "아데나  "+_format_number(int(value.get("gold",0)))
 	_refresh_weight()
