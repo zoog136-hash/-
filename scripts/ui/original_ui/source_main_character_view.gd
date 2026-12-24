@@ -265,7 +265,9 @@ func open_equipment(parent: Node) -> Dictionary:
 				var icon: Variant=slot.player.get("source_nodes").get(Equipment.ICON)
 				# Original Fx_Item_Bless glint on a blessed equipped item.
 				if icon is Node2D:BLESS_FX.apply(icon,_glint_record(hud.get("character_state"),row.record))
-	if not members.has(Equipment.EXTRA.MEMBER):_hide_slot("bracelet")
+	# Without C the runes stay on B, on top of the two normal bangles.
+	if not members.has(Equipment.EXTRA.MEMBER):
+		for name: String in ["bracelet","bracelet2"]:_hide_slot(name)
 	_page_total=members.size()+(1 if members.has(Equipment.EXTRA.MEMBER) else 0)
 	if _page_index==members.size() and _mount_card_page(pages):members.append(_cards.MEMBER)
 	_page_index=clampi(_page_index,0,members.size()-1)
