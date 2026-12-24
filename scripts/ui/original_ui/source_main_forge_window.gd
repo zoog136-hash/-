@@ -255,15 +255,17 @@ func _craft_quote() -> Dictionary:
 	return world()._craft_quote(recipe,amount) if world()!=null and world().has_method("_craft_quote") else {}
 
 ## [{id, record, name, held, need}] of the chosen recipe (아데나 last), as the
-## 제작 window lists them. A good quote names only the amount it takes, so the
-## bag's count stands there.
+## 제작 window lists them. A quote names only the amount it takes, so a
+## stack shows the bag's count; equipment shows what the recipe accepts.
 func _craft_materials(offer: Dictionary) -> Array:
 	var rows: Array=[]
 	if recipe.is_empty():return rows
 	for status: Dictionary in _production()._material_rows(world(),offer):
 		var id: int=int(str(status.get("source_id","0"))) if str(status.get("source_id","")).is_valid_int() else 0
 		if str(status.item)=="아데나":id=26
-		rows.append({"id":id,"record":status.get("record",{}),"name":str(status.item).get_slice(" · 원본#",0),"held":maxi(int(status.available),int(world().inventory.get(str(status.item),0))) if offer.get("ok",false) else int(status.available),"need":int(status.required),"slot":str(status.get("slot",""))})
+		var held: int=int(status.available)
+		if not bool(status.get("material",{}).get("physical",false)):held=maxi(held,int(world().inventory.get(str(status.item),0)))
+		rows.append({"id":id,"record":status.get("record",{}),"name":str(status.item).get_slice(" · 원본#",0),"held":held,"need":int(status.required),"slot":str(status.get("slot",""))})
 	return rows
 
 ## The 제작 window's own rules for one recipe (material rows, substitutes),
@@ -566,11 +568,12 @@ func _restage() -> Dictionary:
 		var spec: Dictionary=_line_spec(line)
 		if not _apply_changed_bindings(_lines[line].scene,_lines[line].out,_lines[line].spec,spec):return _stage()
 		_lines[line].spec=spec
-	if page=="craft":
-		_clear_list(P_CRAFT+"Nd_Craft/Nd_Material/ListView")
-		return _fill_craft_materials(_scene,_out)
-	_clear_list(P_SHARPEN+"Nd_Material/ListView")
-	return _fill_target(_scene,_out)
+	_clear_list(P_CRAFT+"Nd_Craft/Nd_Material/ListView" if page=="craft" else P_SHARPEN+"Nd_Material/ListView")
+	var filled: Dictionary=_fill_craft_materials(_scene,_out) if page=="craft" else _fill_target(_scene,_out)
+	if not filled.get("ok",false):return filled
+	last_result={"ok":true,"handled":true,"member":ROOT,"filled":{"ok":true,"weapons":_weapons.size(),"selected":selected,
+		"materials":int(filled.get("rows",filled.get("materials",0))),"pictures":int(filled.get("pictures",0)),"lines":_lines.size()}}
+	return last_result
 
 func _clear_list(suffix: String) -> void:
 	var list: Dictionary=_list(_scene,_out,suffix)
@@ -684,7 +687,8 @@ func _hone() -> Dictionary:
 		var result: Dictionary=attempt(uid)
 		var text: String=str(result.get("detail",result.get("reason","")))
 		if result.get("ok",false):
-			_message(WindowTexts.original_text(TEXT_SUCCESS if result.get("success",false) else TEXT_FAILURE))
+			# Forge_Result shows the same sentence.
+			if skip_result or not is_open():_message(WindowTexts.original_text(TEXT_SUCCESS if result.get("success",false) else TEXT_FAILURE))
 			if owner.has_method("append_log"):owner.call("append_log",text)
 		else:_message(text)
 		if is_open():
@@ -707,6 +711,7 @@ func _show_result(uid: String, weapon: String, success: bool, option: String) ->
 	if not built.get("ok",false):return built
 	_result=built.scene
 	_scene.add_child(_result)
+	_action_shown(false) # 화면을 터치하세요 stands there
 	var icon: Dictionary=_locate(_result,out,"Common_Slot/Sp_IconSample")
 	if icon.get("ok",false):_show_item_icon(icon.player,icon.offset,_item_picture(item_class(uid),weapon))
 	var clip: String="Fx_Success" if success else "Fx_Fail"
@@ -718,8 +723,14 @@ func _show_result(uid: String, weapon: String, success: bool, option: String) ->
 	if message.get("ok",false):message.player.play("Fx_Message_On",false)
 	return {"ok":true,"clip":clip}
 
+func _action_shown(shown: bool) -> void:
+	for suffix: String in ["Nd_Btn_Sharpen","Nd_Notice"]:
+		var located: Dictionary=_locate(_scene,_out,suffix)
+		if located.get("ok",false):located.player.set_bound_visible(located.offset,shown)
+
 func _close_result() -> Dictionary:
 	if is_instance_valid(_result):
+		_action_shown(true)
 		_result.hide()
 		_result.queue_free()
 	_result=null

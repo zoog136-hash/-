@@ -13,7 +13,8 @@ extends SceneTree
 ##    (SortOrder); a Sub2 group lists only its recipes,
 ##  - 기타's 22 category rows are mounted a screen at a time,
 ##  - a focused recipe of no tab (ElixirCraft, MainCategoryID 0) opens on it,
-##  - the 대장간 window's 제작 tab opens the Forge (MainCategoryID 68) crafts.
+##  - the 대장간 window's 제작 tab lists the Forge (MainCategoryID 68) crafts in
+##    that window and shows the materials of the chosen one.
 const PRESENCE = preload("res://tests/pack_presence.gd")
 const QA = preload("res://tests/qa_class_selection.gd")
 const WINDOW = preload("res://scripts/ui/original_ui/source_main_production_window.gd")
@@ -140,12 +141,20 @@ func runtime() -> void:
 	if check(forge != null and controller.feature_window_is_open("forge"), "the original 대장간 window opens"):
 		var routed: Dictionary = forge._craft_missing()
 		await frames(4)
-		var production: RefCounted = controller.production_window()
-		var forge_list: Array = sorted(production._recipes(world, false)) if production != null and production.is_open() else []
+		var forge_list: Array = sorted(forge.recipes())
 		var want_forge: Array = expected_main(world, 68)
 		evidence["forge"] = [forge_list.size(), want_forge.size()]
-		check(routed.get("forge", false) and production.tab() == "forge" and forge_list == want_forge and want_forge.size() > 0, "대장간 제작 opens the 제작 window on the MainCategoryID 68 recipes: " + str(evidence.forge))
-		if production != null: production.close()
+		check(routed.get("ok", false) and forge.is_open() and forge.crafts_in_place() and not controller.production_window_is_open() and forge_list == want_forge and want_forge.size() > 0, "대장간 제작 lists the MainCategoryID 68 recipes in the 대장간 window")
+		# 태고의 별: 태고의 조각 10 and one of its substitutes 5.
+		const STAR = "patch523:253328"
+		preload("res://scripts/loot/patch523_item_inventory.gd").commit(world, [{"item_class_id":355223,"amount":25,"bless_raw":1,"enchant":0}], {"kind":"twilight_debug_catalog","initial_level_origin":"twilight_debug_default_zero"})
+		forge._choose_recipe(STAR)
+		var star_rows: Array = forge._craft_materials(forge._craft_quote())
+		check(star_rows[0].held == 25 and star_rows[0].need == 10, "the chosen recipe shows held and needed materials: " + str(star_rows.map(func(row: Dictionary) -> Array: return [row.name, row.held, row.need])))
+		var built: Node2D = forge._scene
+		forge._set_amount(1)
+		check(forge.amount == 2 and is_same(forge._scene, built) and forge._craft_materials(forge._craft_quote())[0].need == 20, "a count press rewrites the built window")
+		forge.close()
 	world.queue_free()
 	await frames(4)
 

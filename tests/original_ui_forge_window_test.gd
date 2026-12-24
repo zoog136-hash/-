@@ -21,7 +21,7 @@ class TestWindow extends "res://scripts/ui/original_ui/source_main_forge_window.
 		return weapons
 	func quote(uid: String) -> Dictionary:
 		calls.append(["quote",uid])
-		var rule: Dictionary={"probability":330000,"costs":[{"item_class_id":1001,"amount":2},{"item_class_id":1002,"amount":1}],"epithet":{"name":"태고의"}}
+		var rule: Dictionary={"probability":330000,"costs":[{"item_class_id":1001,"amount":2},{"item_class_id":1002,"amount":1}],"epithet":{"name":"태고의"},"damage_percent":5.0}
 		return {"ok":uid=="w1","rule":rule,"percent":"33%","reason":"" if uid=="w1" else "연마 재료가 부족합니다"}
 	func attempt(uid: String) -> Dictionary:
 		calls.append(["attempt",uid])
@@ -30,6 +30,8 @@ class TestWindow extends "res://scripts/ui/original_ui/source_main_forge_window.
 		return 4 if item_class_id==1001 else 0
 	func item_class(_uid: String) -> int:
 		return 0
+	func materials() -> Array[int]:
+		return [1001,1002]
 
 class FakeHud extends Node:
 	var messages: Array[String]=[]
@@ -71,11 +73,20 @@ func _run() -> void:
 	check(not window._hone().get("ok",true) and host.hud.messages[-1]=="연마할 무기를 고르세요","no weapon: nothing runs")
 	window._pressed(0)
 	window._probability()
-	check(host.hud.messages[-1].begins_with("연마 성공 확률 33%") and host.hud.messages[-1].contains("태고의"),"확률 shows the original rule's chance: "+host.hud.messages[-1])
+	check(host.hud.messages[-1]=="연마 성공 확률은 33% 입니다.","확률 shows the original rule's chance in the original sentence: "+host.hud.messages[-1])
 	window._hone()
-	check(window.calls[-1]==["attempt","w1"] and host.hud.confirmations[-1][1].contains("성공 확률 33%") and host.hud.logs[-1]=="대장간 연마 성공","연마 confirms and runs the attempt: "+str(window.calls.slice(-2)))
+	check(window.calls[-1]==["attempt","w1"] and host.hud.confirmations[-1][1].contains("성공 확률은 33%") and host.hud.confirmations[-1][1].contains("수식어 '태고의'와 대미지 +5%") and host.hud.messages[-1]=="연마에 성공하였습니다." and host.hud.logs[-1]=="대장간 연마 성공","연마 confirms and runs the attempt: "+str(window.calls.slice(-2)))
 	window._craft_missing()
 	check(host.hud.messages[-1].contains("제작"),"제작 has no TWILIGHT feature")
+	# The right grid: weapons first, then the held 연마 materials (기타), each
+	# marked while the chosen weapon takes it.
+	window.selected="w1"
+	var listed: Array=window._listed(window.quote("w1"))
+	check(listed.map(func(row: Dictionary) -> String:return row.key)==["w1","w2","w3","m1001"] and listed[0].mark and listed[3].mark and listed[3].text=="4","the grid lists weapons and held materials and marks what is used: "+str(listed))
+	window.bag_tab="etc"
+	window._weapons=[]
+	check(window._listed({}).map(func(row: Dictionary) -> String:return row.key)==["m1001"],"기타 lists the held materials")
+	window.bag_tab="all"
 	# Bag tabs: every candidate is a weapon; 소모 / 기타 list nothing and keep the choice.
 	window.selected="w1"
 	window.bag_tab="consume"
@@ -115,9 +126,17 @@ func _real_pack(pack_dir: String) -> void:
 	var window:=TestWindow.new()
 	check(window.configure(pack,host.hud).get("ok",false),"window configures")
 	var opened: Dictionary=window.open(parent)
-	check(opened.get("handled",false) and int(opened.filled.weapons)==3 and int(opened.filled.lines)==1,"Forge_All mounts the weapons: "+str(opened).left(300))
+	check(opened.get("handled",false) and int(opened.filled.weapons)==3 and int(opened.filled.lines)==WINDOW.LINES,"Forge_All mounts the weapons: "+str(opened).left(300))
 	var chosen: Dictionary=window._pressed(0)
 	check(chosen.get("handled",false) and chosen.filled.selected=="w1" and int(chosen.filled.materials)==2,"the chosen weapon mounts with its material rows: "+str(chosen).left(300))
+	var scene: Node2D=window._scene
+	window._clear()
+	check(window.selected=="" and is_same(window._scene,scene) and not window._fill_target(scene,window._out).has("rows"),"clearing the choice keeps the built window")
+	window._pressed(0)
+	var shown: Dictionary=window._show_result("w1","+9 진명황의 집행검",true,"태고의\n대미지 +5%")
+	check(shown.get("clip")=="Fx_Success" and is_instance_valid(window._result),"a finished 연마 plays the original result clip")
+	window._close_result()
+	check(window._result==null,"a touch closes the result")
 	window.close()
 	await process_frame
 	parent.queue_free()
