@@ -82,6 +82,8 @@ def decoded_scenes(rows, sources):
     decoded originals may not be written inside the checkout. A record with
     anything the decoder does not know is refused.
     """
+    if not rows:
+        return []  # The decoder is needed (and checked out) only for a list with scenes.
     sys.path.insert(0, str(game.REPO / "tools/ui"))
     import read_source_csb as csb
     members = []
