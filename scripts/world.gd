@@ -1635,6 +1635,47 @@ func _kept_worn_sums() -> Dictionary:
 	if not _worn_held.has("worn_sums"): _worn_held["worn_sums"] = _current_worn_sums()
 	return _worn_held["worn_sums"]
 
+## Lists made from the worn items (the invokes a hit rolls), kept with the sums
+## above: a hit walked every slot again for each kind it asks for. The sums'
+## store ends with any worn row. What only these lists read, and what may
+## change in the middle of a hit, is compared here on every read. {} = nothing
+## may be kept: the caller walks the items as before.
+func worn_lists() -> Dictionary:
+	var kept: Dictionary = _kept_worn_sums()
+	if not is_same(kept, _worn_sums) or _worn_sums_rows.is_empty(): return {}
+	var rolled: Variant = item_invoke523.state.get("rolled", {}) if item_invoke523 != null else {}
+	var lists: Dictionary = kept.get("worn_lists", {})
+	if not lists.is_empty() and lists.changes == _equipment_changes and _same_worn_list_inputs(lists.inputs, rolled): return lists
+	var inputs: Array = []
+	for slot: String in EQUIPMENT_SLOT_ORDER:
+		var worn: Variant = equipped_items.get(slot)
+		var uid: String = str(worn.get("instance_id", "")) if worn is Dictionary else ""
+		if uid.is_empty():
+			inputs.append([worn])
+			continue
+		var physical: Variant = item_instances.get(uid)
+		if not physical is Dictionary: return {}
+		var record: Variant = physical.get("record")
+		if rolled.has(uid) or not record is Dictionary or not (record as Dictionary).is_read_only(): return {}
+		inputs.append([worn, uid, physical, record, _worn_list_fields(physical)])
+	lists = {"changes":_equipment_changes, "inputs":inputs}
+	kept["worn_lists"] = lists
+	return lists
+
+static func _worn_list_fields(physical: Dictionary) -> Array:
+	return [physical.get("level"), physical.get("name"), physical.get("sourceId"), physical.get("bless_state"), physical.get("blessed"), physical.get("source_bless_code")]
+
+func _same_worn_list_inputs(inputs: Array, rolled: Dictionary) -> bool:
+	var any_rolled: bool = not rolled.is_empty()
+	for index: int in inputs.size():
+		var row: Array = inputs[index]
+		if not is_same(equipped_items.get(EQUIPMENT_SLOT_ORDER[index]), row[0]): return false
+		if row.size() == 1: continue
+		if any_rolled and rolled.has(row[1]): return false
+		var physical: Variant = item_instances.get(row[1])
+		if not is_same(physical, row[2]) or not is_same(physical.get("record"), row[3]) or _worn_list_fields(physical) != row[4]: return false
+	return true
+
 func _current_worn_sums() -> Dictionary:
 	var rows: Array = []
 	for slot: String in EQUIPMENT_SLOT_ORDER:
@@ -10866,7 +10907,7 @@ func _save_game(quiet: bool, collection_override: Dictionary = {}, movement_over
 		# The staged dungeon candidate already captured actors' HP/MP; it is
 		# still detached by staged_overrides below. Do not rebuild the live copy.
 		"source_dungeon_play":{} if collection_override.has("source_dungeon_play") else SAVE_SNAPSHOT.capture(owned_save_fields,"source_dungeon_play",dungeon_play.snapshot()),
-		"source_dungeon523": source_dungeon_runs.state.duplicate(true),
+		"source_dungeon523": SAVE_SNAPSHOT.capture(owned_save_fields,"source_dungeon523",source_dungeon_runs.state.duplicate(true)),
 		"map_id": active_map_id,
 		"map_layout_revision": int(field_map.data.get("layout_revision", 0)) if field_map != null else 0,
 		"position": [player.global_position.x, player.global_position.y],
@@ -10901,32 +10942,32 @@ func _save_game(quiet: bool, collection_override: Dictionary = {}, movement_over
 		"protection523": {} if staged_protection else SAVE_SNAPSHOT.capture(owned_save_fields,"protection523",protection_snapshot),
 		"equipment_collections": SAVE_SNAPSHOT.capture(owned_save_fields,"equipment_collections",equipment_collections.export_state()),
 		"totem_state": {} if collection_override.has("totem_state") else SAVE_SNAPSHOT.capture(owned_save_fields,"totem_state",totem_snapshot),
-		"growth": {} if collection_override.has("growth") else growth.state.duplicate(true),
-		"growth96": growth96.state.duplicate(true),
-		"half_elixir523": half_elixir.state.duplicate(true),
+		"growth": {} if collection_override.has("growth") else SAVE_SNAPSHOT.capture(owned_save_fields,"growth",growth.state.duplicate(true)),
+		"growth96": SAVE_SNAPSHOT.capture(owned_save_fields,"growth96",growth96.state.duplicate(true)),
+		"half_elixir523": SAVE_SNAPSHOT.capture(owned_save_fields,"half_elixir523",half_elixir.state.duplicate(true)),
 		DOMINATION_STONES.SAVE_KEY: domination_stones.export_state(),
 		ROUTINE523.SAVE_KEY: routines.export_state(),
 		EMBLEM523.SAVE_KEY: emblem523.export_state(),
-		CLAN523.SAVE_KEY: clan523.export_state(),
-		AI_USER_STATE.SAVE_KEY: ai_users.export_state(),
-		CONTENT523.SAVE_KEY: content523.export_state(),
+		CLAN523.SAVE_KEY: SAVE_SNAPSHOT.capture(owned_save_fields,CLAN523.SAVE_KEY,clan523.export_state()),
+		AI_USER_STATE.SAVE_KEY: SAVE_SNAPSHOT.capture(owned_save_fields,AI_USER_STATE.SAVE_KEY,ai_users.export_state()),
+		CONTENT523.SAVE_KEY: SAVE_SNAPSHOT.capture(owned_save_fields,CONTENT523.SAVE_KEY,content523.export_state()),
 		CARD_SWAP523.SAVE_KEY: card_swap523.export_state(),
-		ITEM_LIFE523.SAVE_KEY: item_life523.export_state(),
-		ITEM_BOOK523.SAVE_KEY: item_book523.export_state(),
-		ITEM_INVOKE523.SAVE_KEY: item_invoke523.export_state(),
-		DUNGEON_EXTRAS523.SAVE_KEY: dungeon_extras523.export_state(),
+		ITEM_LIFE523.SAVE_KEY: SAVE_SNAPSHOT.capture(owned_save_fields,ITEM_LIFE523.SAVE_KEY,item_life523.export_state()),
+		ITEM_BOOK523.SAVE_KEY: SAVE_SNAPSHOT.capture(owned_save_fields,ITEM_BOOK523.SAVE_KEY,item_book523.export_state()),
+		ITEM_INVOKE523.SAVE_KEY: SAVE_SNAPSHOT.capture(owned_save_fields,ITEM_INVOKE523.SAVE_KEY,item_invoke523.export_state()),
+		DUNGEON_EXTRAS523.SAVE_KEY: SAVE_SNAPSHOT.capture(owned_save_fields,DUNGEON_EXTRAS523.SAVE_KEY,dungeon_extras523.export_state()),
 		SKILL_CARD523.SAVE_KEY: skill_cards523.export_state(),
 		"ground_drops": SAVE_SNAPSHOT.capture(owned_save_fields,"ground_drops",_ground_drops_snapshot()),
-		"warehouse": SAVE_SNAPSHOT.capture(owned_save_fields,"warehouse",warehouse.snapshot()),
-		"inventory_automation": inventory_automation.state.duplicate(true),
+		"warehouse": SAVE_SNAPSHOT.capture(owned_save_fields,"warehouse",warehouse.save_snapshot() if warehouse.has_method("save_snapshot") else warehouse.snapshot()),
+		"inventory_automation": SAVE_SNAPSHOT.capture(owned_save_fields,"inventory_automation",inventory_automation.state.duplicate(true)),
 		"crafting_log": crafting_log,
 		"patch523_crafting_usage":patch523_crafting_usage,
 		"monster_world": legacy_population.export_state(),
 		"original_monster_world": _original_monsters_state(),
 		"original_position": SOURCE_TRAVEL.snapshot(self),
-		"character_source_cursor":character_source_cursor.duplicate(true),
-		OLD_MAP_RELOCATION523.KEY:old_map_relocation523.duplicate(true),
-		TUTORIAL523.KEY:tutorial523.duplicate(true),
+		"character_source_cursor": SAVE_SNAPSHOT.capture(owned_save_fields,"character_source_cursor",character_source_cursor.duplicate(true)),
+		OLD_MAP_RELOCATION523.KEY: SAVE_SNAPSHOT.capture(owned_save_fields,OLD_MAP_RELOCATION523.KEY,old_map_relocation523.duplicate(true)),
+		TUTORIAL523.KEY: SAVE_SNAPSHOT.capture(owned_save_fields,TUTORIAL523.KEY,tutorial523.duplicate(true)),
 		"class_index": class_index,
 		"job_class": job_class,
 		"source_visual_context": {"snapshot":"base508","gender_id":source_gender_id,"active_card_options":source_card_visual_options.duplicate(true)},
@@ -10937,7 +10978,7 @@ func _save_game(quiet: bool, collection_override: Dictionary = {}, movement_over
 		"skill_cooldowns": skill_cooldowns,
 		"skill_global_cooldown": skill_global_cooldown,
 		"spell_group_conversion": spell_group_conversion.export_state(),
-		"original_skill_state": original_skills.catalog.export_state() if original_skills != null else {},
+		"original_skill_state": SAVE_SNAPSHOT.capture(owned_save_fields,"original_skill_state",original_skills.catalog.export_state()) if original_skills != null else {},
 		"original_combat_state": original_skills.export_state() if original_skills != null else {},
 		"active_item_buffs": active_item_buffs,
 		"item_use_cooldowns": item_use_cooldowns,
@@ -10948,12 +10989,12 @@ func _save_game(quiet: bool, collection_override: Dictionary = {}, movement_over
 		"ainhasad_state": ain_service.export_state(),
 		"equipped_catalog": equipped_catalog,
 		"combination523":combinations.export_state(),
-		"card_draw_fusion": card_draw_fusion.export_state(),
+		"card_draw_fusion": SAVE_SNAPSHOT.capture(owned_save_fields,"card_draw_fusion",card_draw_fusion.export_state()),
 		"card_collection_policy":card_collections.export_policy(),
 		"card_option_awakening": option_awakening.export_state(),
 		"card_skill_awakening": skill_awakening.export_state(),
 		"halphas_star_enchant": halphas_star.export_state(),
-		"title523": titles.state.duplicate(true),
+		"title523": SAVE_SNAPSHOT.capture(owned_save_fields,"title523",titles.state.duplicate(true)),
 		EQUIPMENT_SETS.SAVE_KEY: EQUIPMENT_SETS.copy(equipment_sets_preserved_raw if equipment_sets_preserved_raw != null else equipment_sets),
 
 		"equipment523_set_effects": equipment523.export_state(self),
@@ -11042,7 +11083,7 @@ func _save_game(quiet: bool, collection_override: Dictionary = {}, movement_over
 	if warehouse != null: SAVE_TRIM.lock_records(warehouse.get("instances"))
 	if staged_instances: SAVE_TRIM.share_unchanged(collection_override.item_instances, item_instances)
 	trim_started = FRAME_HITCH.detail_next("save.trim_lock", trim_started)
-	data = SAVE_TRIM.for_file(data, owned_save_fields, not staged_instances)
+	data = SAVE_TRIM.for_file(data, owned_save_fields, not staged_instances, true)
 	trim_started = FRAME_HITCH.detail_next("save.trim_file", trim_started)
 	if staged_instances:
 		data.item_instances = SAVE_SNAPSHOT.capture(owned_save_fields, "item_instances", SAVE_SNAPSHOT.copy_sharing_locked(data.item_instances))
@@ -15261,12 +15302,25 @@ func _equipped_weapon_record() -> Dictionary:
 	if frame == _weapon_memo_frame and is_same(value, _weapon_memo_source) and _weapon_memo_size == fingerprint:
 		if _worn_hold_depth > 0: _worn_held["weapon_record"] = [value, _weapon_memo]
 		return _weapon_memo
-	_weapon_memo = _source_catalog_record("아이템", value as Dictionary)
+	_weapon_memo = _held_weapon_record(value as Dictionary)
+	if _weapon_memo.is_empty(): _weapon_memo = _source_catalog_record("아이템", value as Dictionary)
 	_weapon_memo_frame = frame
 	_weapon_memo_source = value
 	_weapon_memo_size = fingerprint
 	if _worn_hold_depth > 0: _worn_held["weapon_record"] = [value, _weapon_memo]
 	return _weapon_memo
+
+## Inside a hit or a stat scope the worn weapon is checked like every worn slot,
+## and its kept row holds this very record: {} when no such row is current.
+func _held_weapon_record(worn: Dictionary) -> Dictionary:
+	if equipment_records_dirty or (_worn_hold_depth == 0 and _stat_memo_depth == 0): return {}
+	_equipment_record_for_stats("weapon", worn)
+	var checked: Variant = _worn_checked_rows.get("weapon")
+	if not (checked is Array and is_same(checked[0], worn) and is_same(checked[1], _worn_stat_rows.get("weapon"))): return {}
+	var row: Dictionary = checked[1]
+	if equipment_records_dirty or row.worn != worn or row.rank != int(item_instances.get(row.uid, {}).get("level", 0)): return {}
+	return row.value
+
 ## Content hash of the worn weapon entry the memo was built from.
 var _weapon_memo_size: int = 0
 
@@ -16482,7 +16536,7 @@ func _update_field_triggers() -> void:
 	var region: Dictionary = field_map.region_at(player.global_position)
 	if str(region["id"]) != region_id:
 		region_id = str(region["id"])
-		hud.set_map_name(str(region["name"]) + (" · 안전 지역" if str(region["type"])=="safe" else " · " + str(field_map.data.get("short_name", "아덴"))))
+		hud.set_map_name(str(region["name"]) + (" · 안전 지역" if str(region["type"])=="safe" else ""))
 	# Original 523 walk-in portals (Portal table) on a 523 Land field.
 	if current523_aden_source_active():
 		var walked: Dictionary = await _aden_play_controller().call("step_source_portal_loading")

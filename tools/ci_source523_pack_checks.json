@@ -926,6 +926,24 @@
   "critical_screen_probe_covered_gl_test": {
    "reason": "Compares drawn frames, which a headless run never has.",
    "display": true
+  },
+  "far_monsters_return_main_test": {
+   "args": ["--far-monsters"],
+   "reason": "Require that monsters and bosses keep coming over many far moves on actual Aden, that a boss left behind returns with its HP, and that nobody is taken back and built again while the player stands or hunts."
+  },
+  "enchant_scroll_spends_chosen_main_test": {
+   "timeout": 600,
+   "reason": "Needs the original 523 tables and UI pack: 무기 / 갑옷 마법 주문서 #137, #138 and 각인 #6401, #6411, each 일반, 축복 and 저주, all twelve held as name balances and then as native stacks. 56 rolls by touches on the original Enchant window of actual Main, most waiting for the original streak: each spends one of the chosen scroll and no other, with the gains of the original leap table."
+  },
+  "inventory_registry_automatic_ui_test": {
+   "timeout": 960,
+   "reason": "Needs the original 523 tables and maps: the registered automatic deposit / sale rows on actual Main, the #137 scroll's 일반, 축복 and 저주 stacks as three items, and whole original 스케줄 return loops (hunting ground, town, warehouse, sale, re-entry). The test ends itself after 900 s."
+  },
+  "store_window_lazy_rows_main_test": {
+   "reason": "원본 상인 창에서 소지품 줄은 분류를 고른 뒤 보이는 줄만, 상품 줄은 보이는 만큼만 만들어지는지, 끝까지 넘기면 모든 줄이 한 번씩 만들어지는지, 상품 목록이 원본 판매표와 같은지 확인한다."
+  },
+  "shop_points523_main_test": {
+   "reason": "아무도 살 수 없는 세 상품이 목록에 없고 실제로도 거절되는지, 구매 전에 상품·개수·총액을 한 번 더 묻고 한 번만 결제되는지, 드래곤의 다이아몬드 (각인)이 하루 3개·60레벨로 팔리고 재접속·다음 날에도 맞는지, 다이아 매입 아이템이 자동 판매에서 빠지는지, 2번 칸 지배석에 착용 표시가 나오는지 원본 창 터치로 확인한다."
   }
  }
 }

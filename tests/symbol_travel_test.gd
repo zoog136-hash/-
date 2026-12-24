@@ -101,7 +101,7 @@ func run() -> void:
 		if not destination.is_finite() or areas==null or not "NoBookmark" in areas.area_declarations(destination):break
 		world.player.global_position=destination
 		var refused: Dictionary=travel.remember("기억 금지",int(rt.state.revision))
-		check(not refused.ok and str(refused.get("message",""))=="이 지역은 기억할 수 없습니다" and travel.marks().size()==1,"a NoBookmark area is not remembered: "+str(refused))
+		check(not refused.ok and str(refused.get("message",""))=="장소 기억이 불가능한 지역입니다." and travel.marks().size()==1,"a NoBookmark area is not remembered: "+str(refused))
 		world.player.global_position=origin
 	check(destination.is_finite() and world.field_map.point_clear(destination,4),"real current source-map second location")
 	world.player.global_position=destination

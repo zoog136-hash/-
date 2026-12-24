@@ -436,6 +436,9 @@ func _stage() -> Dictionary:
 		next.free()
 		last_result=filled
 		return filled
+	# The full-screen Btn_Close lies behind the pages' lists.
+	var close: Dictionary=NamedTree.locate(next,out,"Btn_Close")
+	if close.get("ok",false) and close.player==next:preload("res://scripts/ui/original_ui/source_button_router.gd").close_behind_lists(next.source_nodes[close.offset].get_meta("source_button"),next)
 	# The 마스터 던전 page rests at the first frame of its opening likewise.
 	if _master_page():_rest_page(next,out,"Mission_Dungeon_MasterDungeon")
 	# The 오림 page starts transparent at its Popup_On keyframe: its own loop clip.

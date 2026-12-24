@@ -55,8 +55,9 @@ func configure(owner_world: Node) -> void:
 	world = owner_world
 	panel = PanelContainer.new()
 	panel.name = "OrderedTargetSelection"
-	panel.position = Vector2(12,132)
-	panel.size = Vector2(256,160)
+	# Below the left column's buttons (기란 마을로, 보스 기술).
+	panel.position = Vector2(12,240)
+	panel.minimum_size_changed.connect(panel.reset_size)
 	panel.z_index = 12
 	panel.add_theme_stylebox_override("panel",UI.box(Color(0.06,0.055,0.045,0.90),UI.BRONZE,7))
 	world.hud.get_node("Root").add_child(panel)
@@ -75,7 +76,7 @@ func configure(owner_world: Node) -> void:
 	listing = NativeList.new()
 	listing.name = "SelectedTargets"
 	listing.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	listing.custom_minimum_size = Vector2(238,112)
+	listing.custom_minimum_size = Vector2(238,30)
 	listing.item_selected.connect(_promote_row)
 	column.add_child(listing)
 	overlay = preload("res://scripts/input/selection_overlay.gd").new()
@@ -404,6 +405,8 @@ func _refresh() -> void:
 		var row: int = listing.add_item("%d. %s" % [index+1,caption])
 		listing.set_item_metadata(row,entry.key)
 	if listing.item_count > 0: listing.select(0)
+	# As tall as its rows; more than five scroll.
+	listing.custom_minimum_size.y = clampi(listing.item_count,1,5)*20+10
 	panel.visible = not selections.is_empty()
 
 func _all_targets() -> Array[Dictionary]:

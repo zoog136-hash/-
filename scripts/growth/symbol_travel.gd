@@ -65,17 +65,23 @@ func open_native(source: Dictionary = {}) -> void:
 	world.hud._open_window("teleport","기억 장소","에바 III · 기억한 지역·위치 선택 · 기존 입장 조건 적용")
 	var view=View.new();world.hud.workspace.mount(view);view.configure(self,source)
 
-func remember(label: String, revision: int) -> Dictionary:
-	if not allowed() or not world._is_walkable_world(world.player.global_position): return runtime.fail("현재 위치를 기억할 수 없습니다")
+## Why the current spot cannot be remembered; empty when it can.
+## UITextData 178 and 177 for the area and the full list.
+func remember_refusal() -> String:
+	if not allowed() or not world._is_walkable_world(world.player.global_position): return "현재 위치를 기억할 수 없습니다"
 	if world.field_map is OriginalPlayableField and world.field_map.uses_original_gameplay_rules() and not bool(world.field_map.definition.rules.get("teleportable",0)):
-		return runtime.fail("현재 위치를 기억할 수 없습니다")
+		return "현재 위치를 기억할 수 없습니다"
 	# A 523 Land with LandAttribute NoBookmark (2; 1,023 rows) cannot be
 	# remembered (the 523 field's uses_original_gameplay_rules is false).
 	var controller: Variant = world.consumable_service._area_controller()
 	if controller != null and "NoBookmark" in controller.area_declarations(world.player.global_position):
-		return runtime.fail("이 지역은 기억할 수 없습니다")
+		return "장소 기억이 불가능한 지역입니다."
+	return "기억 공간이 부족하여 장소를 기억할 수 없습니다." if marks().size()>=int(POLICY.bookmark_limit) else ""
+
+func remember(label: String, revision: int) -> Dictionary:
+	var refusal: String=remember_refusal()
+	if not refusal.is_empty(): return runtime.fail(refusal)
 	var values: Array=marks()
-	if values.size()>=int(POLICY.bookmark_limit): return runtime.fail("기억 장소가 가득 찼습니다")
 	label=label.strip_edges().left(int(POLICY.name_limit))
 	if label.is_empty(): label="기억 장소 "+str(values.size()+1)
 	values.append({"name":label,"map_id":world.active_map_id,"layout_key":layout_key(),"position":[world.player.global_position.x,world.player.global_position.y]})
