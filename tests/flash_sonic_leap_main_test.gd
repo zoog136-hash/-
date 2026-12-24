@@ -77,6 +77,15 @@ func use(id: String, target: TwilightMonster, manual: bool = true) -> bool:
 	if done: CLOCK.settle(world)
 	return done
 
+## The same cast from the same place until it lands (a weapon roll can miss).
+func land(id: String, target: TwilightMonster) -> int:
+	for i: int in 40:
+		world.player.global_position = home
+		world.skill_cooldowns.clear()
+		var hits: Array = lost([target], func() -> void: check(use(id, target), "%s: %s" % [id, said()]))
+		if hits[0] > 0: return hits[0]
+	return 0
+
 func gap(target: Node2D) -> float: return world.player.global_position.distance_to(target.global_position)
 
 func bonus(spell: int, name: String) -> Dictionary:
@@ -141,7 +150,9 @@ func second_dash() -> void:
 	check(skills.stages.is_empty() and not use(FLASH, target), "once only, then the reuse time: %s" % said())
 	# AUTO uses it too, and it closes by itself.
 	world.skill_cooldowns.clear()
-	check(use(FLASH, target, false) and skills.auto_wants(catalog.by_id[FLASH], target), "AUTO wants the second dash")
+	check(use(FLASH, target, false), "AUTO dashes")
+	free_hands()
+	check(skills.auto_wants(catalog.by_id[FLASH], target), "AUTO wants the second dash")
 	skills.tick(SOURCE.row("SpellClass", 107783).CastDelay / 1000.0 - 0.1)
 	check(skills.stages.has(FLASH), "still open")
 	skills.tick(0.2)
@@ -164,15 +175,19 @@ func lost_hp_share() -> void:
 		if str(cursor.effect) == "lost_hp": node = cursor
 		cursor = cursor.get("next", {})
 	if not check(int(node.get("spell", 0)) == 69851, "69851 is in the chain"): return
+	# A geared character: the limit is above the least damage.
+	world.active_skill_buffs["검증"] = {"remaining":600.0, "skill_id":FLASH, "skill_stats":{"meleeDamage":200}, "speed":1.0}
 	var top: int = int(world._melee_damage_stat() * int(bonus(69851, "SpellDamageMaxByHPDamage").Value) / 1000000.0)
 	var least: int = read_value(69851, "SpellDamageMinByHP")
 	evidence["melee damage, upper limit"] = [world._melee_damage_stat(), top]
 	target.magic_resistance = 100000
-	target.damage_reduction = 1000
+	skills.status.set_modifiers(target, "test", 60.0, {"reduction":1000.0})
 	for part: Array in [[0, least], [least * 20, maxi(least, mini(top, least * 2))], [1500000000, maxi(least, top)]]:
 		target.hp = target.max_hp - int(part[0])
 		var hits: Array = lost([target], func() -> void: skills.approx_cast_child(FLASH, node, target))
 		check(hits[0] == int(part[1]), "%d lost: %s of %d, past resistance and reduction" % [part[0], hits, part[1]])
+	world.active_skill_buffs.clear()
+	check(top > least * 2, "both ends are seen: %d, %d" % [least, top])
 	evidence["lost 1.5 billion HP: with the row's limit, without"] = [maxi(least, top), 150000000]
 
 func dash_reset() -> void:
@@ -199,7 +214,8 @@ func dash_refusals() -> void:
 	arrange("뇌신", "창", [FLASH, MYSTIC])
 	var target: TwilightMonster = spawn(Vector2(150, 0))
 	world.player.hold_remaining = 5.0
-	check(not use(FLASH, target) and said().contains("돌진") and world.player.global_position == home and world.mp == 1000, "held in place: %s" % said())
+	check(not use(FLASH, target) and said().contains("돌진"), "held in place: %s" % said())
+	check(world.player.global_position == home and reuse(FLASH) == 0.0 and int(world.inventory["번개석"]) == 1000000, "nothing spent: %s %s %s" % [world.player.global_position - home, reuse(FLASH), world.inventory.get("번개석")])
 	world.player.hold_remaining = 0.0
 	check(use(FLASH, target), "free again")
 	world.player.hold_remaining = 5.0
@@ -219,8 +235,8 @@ func sonic() -> void:
 			arrange("마검사", "한손검", [SONIC], [SONIC] if on else [])
 			var target: TwilightMonster = user(Vector2(230, 0)) if player else spawn(Vector2(230, 0))
 			var crystals: int = int(world.inventory["에테르 결정체"])
-			var hits: Array = lost([target], func() -> void: check(use(SONIC, target), "소닉 블레이드: %s" % said()))
-			check(hits[0] > 0 and crystals - int(world.inventory["에테르 결정체"]) == 1, "ON %s strikes for one crystal: %s" % [on, hits])
+			check(use(SONIC, target) and crystals - int(world.inventory["에테르 결정체"]) == 1, "ON %s costs one crystal: %s" % [on, said()])
+			check(land(SONIC, target) > 0, "and strikes")
 			check(absf(gap(target) - (CELL * read_value(94882, "CasterMoveLimitMaxRange") if on else 230.0)) < 1.0, "ON %s, player %s: %.1f away" % [on, player, gap(target)])
 			check(skills.status.modifier(target, "magic_taken") == 0.0 and skills.status.modifier(target, "taken") == 0.0, "no invented weakness")
 			check(reuse(SONIC) > 0.0 and not use(SONIC, target), "then the reuse time")
@@ -244,8 +260,8 @@ func leap_forms() -> void:
 			arrange("광전사", "도끼", [LEAP], [LEAP] if on else [])
 			var target: TwilightMonster = user(Vector2(220, 0)) if player else spawn(Vector2(220, 0))
 			var stones: int = int(world.inventory["인장석"])
-			var hits: Array = lost([target], func() -> void: check(use(LEAP, target), "리프 어택: %s" % said()))
-			check(hits[0] > 0 and stones - int(world.inventory["인장석"]) == int(SOURCE.row("SpellClass", 74042).SpellMaterialItemAmount), "it strikes for its stones: %s" % [hits])
+			check(use(LEAP, target) and stones - int(world.inventory["인장석"]) == int(SOURCE.row("SpellClass", 74042).SpellMaterialItemAmount), "for its stones: %s" % said())
+			check(land(LEAP, target) > 0, "it strikes")
 			check((gap(target) < 30.0) == (on and not player) and (world.player.global_position == home) == not (on and not player), "ON %s leaps to a monster, not to a player (%s)" % [on, player])
 			check(skills.status.modifier(target, "taken") == 0.0, "no invented weakness")
 	# 익스플로전 changes the ON form only (113642 -> 113792), once per landing.
