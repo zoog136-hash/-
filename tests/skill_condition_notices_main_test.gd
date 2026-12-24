@@ -9,6 +9,8 @@ extends "res://tests/quickslot_empty_tap_register_main_test.gd"
 ##  - a slot tapped twice casts an attack, a buff and an ON/OFF skill;
 ##  - chances, payments and the weapon rows of the procs stay as they were.
 const PROCS = preload("res://scripts/skills/original_procs523.gd")
+const RELEASE = preload("res://scripts/ui/release_text.gd")
+const IDENTITY_TEXT = preload("res://scripts/ui/source523_item_identity.gd")
 const BURNING := "버닝 드라이브"
 const CYCLONE := "사이클론"
 const TRIPLE := "트리플 애로우"
@@ -338,6 +340,10 @@ func _every_class() -> void:
 	hold("양손검")
 	await frames(2)
 	check(said() == "체인 플레임, 팬텀 체인 · 체인소드 착용 필요", "two skills of one weapon: "+said())
+	check(skills.original_procs.weapon_need(id_of("아우라키아")) == "" and skills.original_procs.weapon_need(id_of("체인소드 마스터리")) == "체인소드 착용 필요", "아우라키아 keeps a proc that any weapon fires")
+	# A release build filters owners' words out of a notice; none of these is one.
+	for line: String in [said(), "다크 웨이브 ON · 흑마법 결정체가 부족합니다. (0/1)", "디그니티 OFF · 근거리 무기 착용 필요"]:
+		check(RELEASE.notice(line, false) == line and IDENTITY_TEXT.screen_text(line, false) == line, "a release build keeps it: "+RELEASE.notice(line, false))
 
 ## The timed ones pay to start, so the wrong weapon still refuses them; ending
 ## for a new weapon now says so.

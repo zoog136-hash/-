@@ -330,6 +330,8 @@ func weapon_need(id: String, toggled: Variant = null) -> String:
 	if not names.is_empty(): return "" if names.has(service.world._current_weapon_type()) else _weapon_words(names)
 	var types: Array = []
 	var entry: Dictionary = data().get(id, {})
+	# Its other proc fires with any weapon (아우라키아).
+	if bool(entry.get("keeps_proc", false)): return ""
 	for option: Dictionary in entry.get("options", []) + _tier(entry, catalog.learned).get("options", []):
 		if toggled != null and option.has("toggle") and bool(option.toggle) != bool(toggled): continue
 		if option.get("weapons", []).is_empty(): return ""
