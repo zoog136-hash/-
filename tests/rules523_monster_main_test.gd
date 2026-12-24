@@ -11,7 +11,7 @@ const ROSTER = preload("res://scripts/monsters/base508_source_roster.gd")
 const CHANNELS := {"fire":"FireResistance", "water":"WaterResistance", "wind":"AirResistance", "earth":"EarthResistance"}
 ## SpecialResistanceType -> the status of the game.
 const STATUS := {6:"stun", 7:"hold", 8:"fear", 41:"silence", 22:"poison", 5:"dark", 1:"ice", 2:"lapidification"}
-const SPIDER := 265 # 필드보스 셸로브
+const SPIDER := 265 # field boss, shown as 아르피어
 const ZOMBIE := 280
 const WEREWOLF := 248
 const TURN := {"mode":"turn_undead", "name":"턴 언데드", "turn_min_chance":0.05, "turn_max_chance":0.99}
@@ -183,7 +183,7 @@ func undead() -> void:
 
 func boss_status() -> void:
 	var boss: TwilightMonster = spawn(SPIDER, true)
-	if not check(boss != null, "셸로브 stands"): return
+	if not check(boss != null, "아르피어 stands"): return
 	check(immune(SPIDER).size() == STATUS.size(), "its rows name every status: %s" % [immune(SPIDER)])
 	var status = world.original_skills.status
 	for kind: String in ["stun", "hold", "fear", "silence", "poison", "dark", "ice"]:
@@ -228,7 +228,51 @@ func declared_boss() -> void:
 		var wrong: Dictionary = {}
 		monster.source_m_npc_id = SPIDER
 		compare(monster, wrong)
-		check(wrong.is_empty() and immune(SPIDER).all(func(kind: String) -> bool: return monster.status_immunities.has(kind)), "셸로브 by name: %s" % JSON.stringify(wrong))
+		check(wrong.is_empty() and immune(SPIDER).all(func(kind: String) -> bool: return monster.status_immunities.has(kind)), "아르피어 by name: %s" % JSON.stringify(wrong))
 	monster.free()
-	for path: String in ["res://scripts/clan523/clan523_raid.gd", "res://scripts/dungeons/dungeon_play_service.gd"]:
-		check(FileAccess.get_file_as_string(path).contains("monster.adopt_declared_npc("), path.get_file() + " uses it")
+	clan_raid()
+	orim_dungeon()
+
+func same_rows(monster: TwilightMonster, npc: int) -> Dictionary:
+	var wrong: Dictionary = {}
+	monster.source_m_npc_id = npc # compare() reads the rows of this class
+	compare(monster, wrong)
+	return wrong
+
+## The raid's own spawn, not a copy of it.
+func clan_raid() -> void:
+	var raid: Object = world.ai_users.raid
+	var rows: Array = raid.definition().get("raids", []).filter(func(entry: Dictionary) -> bool: return entry.has("boss") and immune(int(entry.boss.npc_id)).size() > 0)
+	if not check(not rows.is_empty(), "a raid boss has immunity rows"): return
+	var npc: int = int(rows[0].boss.npc_id)
+	world.clan523.state = {"name":"검증", "raid":{"active":{"id":int(rows[0].id)}}}
+	if check(raid.spawn_boss(), "raid %d calls its boss" % int(rows[0].id)):
+		var wrong: Dictionary = same_rows(raid.boss, npc)
+		evidence["raid"] = [npc, immune(npc), large(npc), marked(npc)]
+		check(wrong.is_empty(), "혈맹 레이드 boss #%d follows its rows: %s" % [npc, JSON.stringify(wrong).left(400)])
+		raid.boss.free()
+	world.clan523.state = {}
+
+func orim_dungeon() -> void:
+	var play: Object = world.dungeon_play
+	if not check(play.rules.ensure_orim(), "오림 rows"): return
+	var picked: Dictionary = {}
+	var stage_id: int = 0
+	for stage: Dictionary in DEF.rows("OrimsTrailStage"):
+		for wave: Dictionary in play.timeline(int(stage.ID)):
+			if play.rules.orim_actor_types.get(int(wave.NpcClassID), "") == "Boss" and immune(int(wave.NpcClassID)).size() > 0:
+				picked = wave
+				stage_id = int(stage.ID)
+				break
+		if not picked.is_empty(): break
+	if not check(not picked.is_empty(), "an 오림 boss has immunity rows"): return
+	var npc: int = int(picked.NpcClassID)
+	play.state.active = {"id":"qa", "kind":"orim", "status":"active", "stage_id":stage_id, "issued":{}, "orim":{}}
+	if check(play.spawn_actor(picked, npc, "qa:boss"), "오림 stage %d calls #%d" % [stage_id, npc]):
+		var monster: TwilightMonster = play.actors["qa:boss"]
+		var wrong: Dictionary = same_rows(monster, npc)
+		evidence["orim"] = [npc, immune(npc), large(npc), marked(npc)]
+		check(wrong.is_empty(), "오림 boss #%d follows its rows: %s" % [npc, JSON.stringify(wrong).left(400)])
+		play.actors.erase("qa:boss")
+		monster.free()
+	play.state.active = {}
