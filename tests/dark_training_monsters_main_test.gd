@@ -6,7 +6,8 @@ extends SceneTree
 ## kinds stands there with its original body, and on floor 4 the boss 칠흑의
 ## 군단장 듀라한 stands where the player can walk to. From 18:00 to 06:00 KST the
 ## same places spawn each kind's [밤] class with its own HP, reward and drops,
-## and one standing at dusk stays; the boss has no night class.
+## and one standing at dusk stays; the boss has no night class. A beaten normal
+## monster is due again after a second as on other fields, the boss as before.
 const FRESH = preload("res://tests/support/fresh_start.gd")
 const QA = preload("res://tests/qa_class_selection.gd")
 const PRESENCE = preload("res://tests/pack_presence.gd")
@@ -86,6 +87,7 @@ func inhabited(land: int, kinds: Array) -> void:
 		if check(not own.is_empty(), "Land %d places %d" % [land, kind]):
 			shown[kind] = await stands(own[0], kind)
 			shown["%d night" % kind] = await at_night(own[0], kind)
+	if land == FLOORS[0][0]: await comes_back(regions.filter(func(region: Dictionary) -> bool: return npc_of(region) == kinds[0])[0], kinds[0])
 	if land == 48431:
 		var bosses: Array = regions.filter(func(region: Dictionary) -> bool: return npc_of(region) == BOSS)
 		world.field_population.now_override = EVENING
@@ -94,6 +96,7 @@ func inhabited(land: int, kinds: Array) -> void:
 			var living: Node = alive(bosses[0])
 			check(living != null and living.shows_boss_marker(), "the boss carries its mark")
 			check(living != null and not world.field_map.path(arrival, living.global_position).is_empty(), "the player can walk from the arrival to the boss")
+			if living != null: boss_waits(bosses[0], living)
 	evidence[str(land)] = {"regions":regions.size(), "shown":shown}
 
 func alive(region: Dictionary) -> Node:
@@ -109,6 +112,7 @@ func stands(region: Dictionary, kind: int) -> String:
 	var until: int = Time.get_ticks_msec() + WAIT_MSEC
 	while Time.get_ticks_msec() < until:
 		await process_frame
+		again(region)
 		var monster: Node = alive(region)
 		if monster != null and monster.source_m_npc_id == kind and is_instance_valid(monster.source_m_view): return "" if not check(monster.hp > 0, "%s lives" % monster.monster_name) else str(monster.monster_name)
 		# One that came at the real hour before the clock was set.
@@ -136,6 +140,45 @@ func at_night(region: Dictionary, day_kind: int) -> String:
 	replace(region)
 	await stands(region, day_kind)
 	return shown
+
+## Beaten at 17:59:59, its place is due again after a second as on any other
+## field, not after 60-120 s, and what comes is already the night class.
+func comes_back(region: Dictionary, day_kind: int) -> void:
+	var population: Node = world.field_population
+	population.now_override = NOON
+	if await stands(region, day_kind) == "": return
+	population.now_override = NOON + 6 * 3600 - 1
+	var slot: Dictionary = population.slots.filter(func(entry: Dictionary) -> bool: return entry.region.id == region.id and is_instance_valid(entry.monster) and not entry.monster.dead)[0]
+	var monster: Node = slot.monster
+	monster.hp = 1
+	monster.take_damage(1000000)
+	if slot.monster == monster: population.release(monster)
+	check(is_equal_approx(float(slot.remaining), 1.0), "%d is due again after a second: %s" % [day_kind, slot.remaining])
+	population.now_override += 1
+	var beaten: int = Time.get_ticks_msec()
+	while not is_instance_valid(slot.monster) and Time.get_ticks_msec() - beaten < WAIT_MSEC:
+		await process_frame
+		if Time.get_ticks_msec() - beaten > 3000: again(region)
+	evidence["back_after_ms"] = Time.get_ticks_msec() - beaten
+	check(is_instance_valid(slot.monster) and slot.monster.source_m_npc_id == FORMS.night_form(day_kind), "beaten before 18:00, back after it as the night class")
+
+## The boss keeps its own return time.
+func boss_waits(region: Dictionary, boss: Node) -> void:
+	var population: Node = world.field_population
+	boss.hp = 1
+	boss.take_damage(1000000)
+	population.release(boss)
+	var wait: float = float(population.boss_director.state_for(str(world.field_map.data.map_id), region).ready_at) - Time.get_unix_time_from_system()
+	check(absf(wait - float(region.respawn_time)) < 5.0 and wait > 60.0, "the boss returns after its own time: %.0f of %.0f s" % [wait, region.respawn_time])
+	evidence["boss_wait_s"] = roundi(wait)
+
+## Nothing returns in view, and each refused point doubles the wait for the
+## next try. The player stands in the middle of the place here: ask again.
+func again(region: Dictionary) -> void:
+	for slot: Dictionary in world.field_population.slots:
+		if slot.region.id != region.id or is_instance_valid(slot.monster) or int(slot.get("spawn_failures", 0)) < 1: continue
+		slot.spawn_failures = 0
+		slot.remaining = minf(float(slot.remaining), 0.5)
 
 ## The place's monster dies and its place is due again at once.
 func replace(region: Dictionary) -> void:

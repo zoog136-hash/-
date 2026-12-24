@@ -1226,12 +1226,14 @@ func release(monster: TwilightMonster) -> void:
 	if slot.region.has("source_respawn_seconds"):
 		var delay:Array=slot.region.source_respawn_seconds
 		slot.remaining=float(world.rng.randi_range(int(delay[0]),maxi(int(delay[0]),int(delay[1])-1)))
+	# A day/night kind (source_night_key) is always open, so it returns like any
+	# other field's; a pack with real hours keeps the delay drawn above.
 	if str(slot.region.get("mode","normal"))=="boss":
 		boss_director.died(str(field.data.map_id),slot.region)
 		_clear_summons(monster.get_instance_id())
 	elif monster.dead and not slot.region.has("hidden_monster") and not monster.shows_boss_marker() and not monster.get_meta("summoned",false) \
 			and str(slot.region.get("mode","normal")) in ["normal","dense"] \
-			and (not slot.region.has("source_open_windows") or slot.region.has("hotspot")) and float(slot.remaining) > 0.0 and is_finite(float(slot.remaining)) \
+			and (not slot.region.has("source_open_windows") or slot.region.has("source_night_key") or slot.region.has("hotspot")) and float(slot.remaining) > 0.0 and is_finite(float(slot.remaining)) \
 			and not _active_elf_clear():
 		# Keep the source delay draw above in the same RNG position as before.
 		if slot.region.has("hotspot"):
