@@ -331,6 +331,7 @@ func cast_buffs() -> void:
 		if not t.check(t.cast(case[1]) and t.world.active_skill_buffs.has(case[1]), case[1] + " is cast"): continue
 		var stats: Dictionary = t.world.active_skill_buffs[case[1]].skill_stats
 		for row: Array in case[3]: near(float(stats.get(row[0], 0)), value(row[1], row[2]) * float(row[3]), "%s %s" % [case[1], row[0]])
+		if case[1] == "에이션트 레벨레이션": near(t.world.card_collections.magic_resistance_after_pierce(100), 100.0 - value(52991, "PierceMagicShieldPercent"), "and the target's MR counts that much less")
 	t.check(not t.world.active_skill_buffs["어쏘리티"].skill_stats.has("stunHit"), "어쏘리티 has no number of its own left")
 	# 어쏘리티's aura: a foe 300 px away, every five seconds.
 	var foe: TwilightMonster = t.spawn(Vector2(300, 0))

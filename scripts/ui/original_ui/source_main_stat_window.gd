@@ -1,4 +1,4 @@
-extends "res://scripts/ui/original_ui/source_main_window_kit.gd"
+extends "res://scripts/ui/original_ui/source_main_elixir_window.gd"
 ## The original 523 stat investment page: Elixir_All (frame, title, close,
 ## help) with Elixir_Tab_StatInfo showing Elixir_Tab_StatInfo_Group_Stat:
 ## 보너스 스탯 (unspent points), one Elixir_List_Stat row per base stat
@@ -9,107 +9,56 @@ extends "res://scripts/ui/original_ui/source_main_window_kit.gd"
 ## Up/Down only stage points in this window; 스탯 결정 sends each staged
 ## point through the existing HUD stat_increase_requested signal, so the
 ## world's point, base-stat cap (ConstantData MaxStatValue + extension) and
-## save rules stay where they are. Not connected (left in their original
-## disabled look or hidden): 스탯 초기화 (TWILIGHT has no stat reset), the
-## 엘릭서 / 확장 횟수 counters, 확장 and 복용 (the 하프 엘릭서 tab owns those).
-const ROOT="UI/Elixir/Elixir_All.csb"
+## save rules stay where they are. 복 용 (or an 엘릭서 used from the bag) takes
+## one held 엘릭서: its one point is staged the same way and 스탯 결정 uses that
+## elixir on the chosen stat (consumable_service.apply_owned_elixir: its limit,
+## debit and save). Not connected: 스탯 초기화 (TWILIGHT has no stat reset) and
+## 확장 (no rule for more elixirs), so their original controls stay disabled or
+## hidden, as do the original's LFE / DTH rows.
 const ROW="UI/Elixir/Elixir_List_Stat.csb"
-const TAB="UI/Elixir/Elixir_List_Button.csb"
-const ELIXIR=preload("res://scripts/ui/original_ui/source_main_half_elixir_window.gd")
-
-## 엘릭서 제조 tab: the existing production window on the first elixir recipe.
-func _production_requested() -> Dictionary:
-	var ids: Array[String]=ELIXIR.elixir_recipe_ids(world())
-	var host: Object=hud()
-	if ids.is_empty() or host==null or not host.has_method("open_crafting"):
-		_message("엘릭서 제조식을 찾을 수 없습니다")
-		return {"ok":false}
-	close()
-	host.call("open_crafting",ids[0])
-	return {"ok":true,"recipe_id":ids[0],"recipes":ids}
 const G="Elixir_Tab_StatInfo/Nd_StatInfo_Group/Elixir_Tab_StatInfo_Group_Stat/"
 const LEFT: Array[String]=["STR","DEX","CON"]
 const RIGHT: Array[String]=["INT","WIS","CHA"]
 const CAP=preload("res://scripts/loot/source_bonus_stat_cap523.gd")
-## Points staged on this page, by stat name; cleared on close and commit.
+const ELIXIR_CLASS: int=4151
 const MAX_ROW_SHA="95138afc78987c6f0c83490013e78abe0ea3a50c3448176c661ae9f9c510b4bf"
+## Points staged on this page, by stat name; cleared on close and commit.
 var staged: Dictionary={}
 
-const DETAIL_ROW="UI/Elixir/Elixir_StatInfo_Detail_Text.csb"
-const INFO="Nd_Info_Set/Nd_Info_Elixir/"
-const DETAIL_SHA="17b9971310842e2a22d9c8937246cede12c2b733a158e160efd55c2feaa40d27"
-var _detail_record: Dictionary={}
-var _detail_key: String=""
 var _current: Dictionary={}
 var _projected: Dictionary={}
+var _shown: Dictionary={}
+var _rows: Dictionary={}
+var _tab_row: Dictionary={}
+## The 엘릭서 being used: {uid, receipt, remaining}; empty while unspent points
+## are distributed.
+var _elixir: Dictionary={}
 
-# UI52 carries the parent and list. Read only its original 523 text row
-# from the existing selected icon pack, not the full decoded scene archive.
 func _prepare_info() -> void:
 	_current={}
 	_projected={}
-	if not world().has_method("investment_sheet"):return
-	var selection:=OS.get_environment("TWILIGHT_SOURCE523_UI_ICONS")
-	if selection.is_empty():return
-	var key:=str(_pack.get_instance_id())+"|"+selection
-	if key!=_detail_key:
-		_detail_record={}
-		_detail_key=key
-		var file:=FileAccess.open(selection.get_base_dir().path_join("complete_pack/original_ui.json"),FileAccess.READ)
-		if file==null:return
-		file.seek(81474411)
-		var bytes:=file.get_buffer(8233)
-		var hash:=HashingContext.new()
-		hash.start(HashingContext.HASH_SHA256)
-		hash.update(bytes)
-		if hash.finish().hex_encode()!=DETAIL_SHA:return
-		var row: Variant=JSON.parse_string(bytes.get_string_from_utf8())
-		if row is Dictionary and row.get("nodeTree") is Dictionary:_detail_record=row
-	if _detail_record.is_empty():return
+	if not _extended() or not world().has_method("investment_sheet"):return
 	_current=world().investment_sheet({})
 	_projected=world().investment_sheet(staged) if not staged.is_empty() else _current
 
-func _read_stage_tree(member: String) -> Dictionary:
-	if member==DETAIL_ROW:return _detail_record.nodeTree
-	return super._read_stage_tree(member)
-
-func _scene_of(member: String, spec: Dictionary, out: Dictionary, list_key: String="") -> Dictionary:
-	if member!=DETAIL_ROW:return super._scene_of(member,spec,out,list_key)
-	var bound:=_bind(member,"",[],spec,out,list_key)
-	var scene:=Scene.new()
-	var scratch: Dictionary={}
-	scratch["scene|"+str(_pack.get_instance_id())+"|"+member]=_detail_record
-	var configured: Dictionary=scene.configure_nodes(_pack,member,bound.scope,bound.bindings,"",scratch)
-	if not configured.get("ok",false):
-		scene.free()
-		return configured
-	return {"ok":true,"scene":scene}
-
-func _fill_info(root: Node2D,out: Dictionary) -> Dictionary:
-	var rows: Array=[]
-	for label: String in _projected:
-		var value: int=_projected[label]
-		var delta: int=value-int(_current[label])
-		var unit: String="%" if label.ends_with("내성") else ""
-		rows.append({"member":DETAIL_ROW,"spec":{
-			"Text_Stat":{"role":"source_text","text":label},
-			"Text_Value_Modify":{"role":"source_text","visible":delta!=0,"text":("%+d" % delta)+unit},
-			"Text_Value":{"role":"source_text","text":str(value)+unit},
-			"Text_Value_1":{"exclude":true}}})
-	return _fill_list(root,out,INFO+"ListView_Stat",rows,2.0)
+func _sheets() -> Array[Dictionary]:
+	return [_current,_projected]
 
 func required_members() -> Array[String]:
 	return [ROOT,ROW,TAB]
 
-func _root_member() -> String:
-	return ROOT
-
-func open(parent: Node) -> Dictionary:
+## `elixir`: the held 엘릭서 the bag's 사용 opens this page for.
+func open(parent: Node, elixir: Dictionary={}) -> Dictionary:
 	staged.clear()
-	return open_window(parent)
+	_elixir=elixir
+	var opened: Dictionary=open_window(parent)
+	if opened.get("handled",false) and not elixir.is_empty():_message(TEXT_CHOOSE)
+	return opened
 
 func close() -> void:
 	staged.clear()
+	_elixir={}
+	_rows={}
 	super.close()
 
 ## {points, cap, caps:{STR:..}, base:{STR:..}, total:{STR:..}} from the world and the HUD
@@ -133,6 +82,10 @@ func _values() -> Dictionary:
 		total[stat]=int(state.get(stat.to_lower(),value))
 	var points: Variant=owner.get("stat_points")
 	if typeof(points)!=TYPE_INT:return {}
+	# An 엘릭서 gives one point under its own stat cap.
+	if not _elixir.is_empty():
+		for stat: String in caps:caps[stat]=int(_consumables().STAT_CAP)
+		return {"points":1,"cap":_consumables().STAT_CAP,"caps":caps,"base":base,"total":total}
 	return {"points":points,"cap":cap,"caps":caps,"base":base,"total":total}
 
 func _staged_total() -> int:
@@ -140,42 +93,32 @@ func _staged_total() -> int:
 	for stat: String in staged:sum+=int(staged[stat])
 	return sum
 
+func _consumables() -> Object:
+	return world().get("consumable_service") if world()!=null else null
+
 func _stage() -> Dictionary:
 	if _values().is_empty():
 		close()
 		return _fail("source_stat_window_values_unavailable")
 	_prepare_info()
-	var result:=super._stage()
-	if not result.get("ok",false) and not _projected.is_empty():
-		# Optional text or atlas unavailable on older installs.
-		_projected={}
-		return super._stage()
-	return result
+	return super._stage()
 
 func _spec() -> Dictionary:
 	var values: Dictionary=_values()
 	var pending: int=_staged_total()
-	var spec: Dictionary={}
-	spec["Nd_TopMenu/Btn_Close"]={"activate":Callable(self,"_close_requested")}
-	spec["Btn_Help"]={"activate":Callable(self,"_help")}
-	spec["Nd_Tab/Btn_Elixir_On"]={"visible":true}
-	spec["Nd_Tab/Btn_Elixir_Off"]={"visible":false}
-	spec["Nd_Tab/Btn_ElixirProduction_On"]={"visible":false}
-	spec["Nd_Tab/Btn_ElixirProduction_Off"]={"visible":not ELIXIR.elixir_recipe_ids(world()).is_empty(),"activate":Callable(self,"_production_requested")}
-	spec["Nd_Info_Set"]={"visible":not _projected.is_empty()}
-	spec["Nd_Info_Set/Nd_Info_Achievement"]={"exclude":true}
-	spec["Nd_Info_Set/Nd_Info_Elixir"]={"visible":true}
-	spec[INFO+"Btn_Achievement"]={"exclude":true}
-	spec[INFO+"Sp_Light_0"]={"exclude":true}
-	spec["Elixir_Tab_Recipe"]={"exclude":true}
-	spec["Elixir_Popup_ItemSet"]={"exclude":true}
+	var spec: Dictionary=_shared_spec()
 	spec["Elixir_Tab_StatInfo_Group_Elixir"]={"visible":false}
 	spec[G+"Nd_StatInfo/Nd_Etc/Text_Bonus_Value"]={"role":"source_text","text":str(int(values.get("points",0))-pending)}
-	spec[G+"Nd_StatInfo/Nd_Etc/Text_Elixir"]={"visible":false}
-	spec[G+"Nd_StatInfo/Nd_Etc/Text_Elixir_Value"]={"visible":false}
+	var consumables: Object=_consumables()
+	spec[G+"Nd_StatInfo/Nd_Etc/Text_Elixir"]={"visible":consumables!=null}
+	spec[G+"Nd_StatInfo/Nd_Etc/Text_Elixir_Value"]={"role":"source_text","visible":consumables!=null,"text":"%d / %d" % [int(consumables.elixirs_used),int(consumables.ELIXIR_LIMIT)] if consumables!=null else ""}
 	spec[G+"Nd_StatInfo/Nd_Etc/Nd_ElixirExtand"]={"visible":false}
 	spec[G+"Nd_StatInfo/Btn_Elixir_Extand"]={"visible":false}
-	spec[G+"Nd_Amount_Elixir"]={"visible":false}
+	var held: bool=not _take_rows().is_empty()
+	spec[G+"Nd_Amount_Elixir"]={"visible":consumables!=null and _extended()}
+	spec[G+"Nd_Amount_Elixir/Nd_Item_1/BTN_Plus"]={"activate":Callable(self,"_take_requested")}
+	spec[G+"Nd_Amount_Elixir/Nd_Item_1/BTN_Plus/Normal"]={"visible":held}
+	spec[G+"Nd_Amount_Elixir/Nd_Item_1/BTN_Plus/Disable"]={"visible":not held}
 	# The original swaps 스탯 초기화 for 스탯 결정 while points are staged.
 	spec[G+"Nd_StatInfo/Btn_Stat_Reset"]={"visible":pending==0,"displaystate":false,"activate":Callable(self,"_reset")}
 	spec[G+"Nd_StatInfo/Btn_Stat_Reset/Normal"]={"visible":false}
@@ -183,27 +126,30 @@ func _spec() -> Dictionary:
 	spec[G+"Nd_StatInfo/Btn_Stat_Decision"]={"visible":pending>0,"activate":Callable(self,"_decide")}
 	spec[G+"Nd_StatInfo/Btn_Stat_Decision/Normal"]={"visible":true}
 	spec[G+"Nd_StatInfo/Btn_Stat_Decision/Disabled"]={"visible":false}
+	_shown=spec
 	return spec
 
 func _fill(root: Node2D, out: Dictionary) -> Dictionary:
 	var values: Dictionary=_values()
-	var tabs: Dictionary=_fill_list(root,out,"Elixir_Tab_StatInfo/Nd_Tab/ListView_Elixir",[
-		{"member":TAB,"spec":{"Panel/Btn_Normal":{"visible":false},"Panel/Btn_Pressed":{"visible":true,"activate":Callable(self,"_ignore")},"Panel/Icon_New":{"visible":int(values.points)>0}}},
-		{"member":TAB,"spec":{"Panel/Btn_Normal":{"activate":Callable(self,"_route").bind("open_half_elixir")},"Panel/Btn_Pressed":{"visible":false},
-			"Btn_Normal/Label_Normal":{"role":"source_text","text":"하프 엘릭서"}}}])
+	var tabs: Dictionary=_page_tabs(root,out,false,int(values.points)>0)
 	if not tabs.get("ok",false):return tabs
+	_tab_row={"scene":tabs.scenes[0],"out":tabs.outs[0]}
+	_rows={}
 	var has_max: bool=_pack.manifest.files.get(ROW,{}).get("sha256","")==MAX_ROW_SHA
 	for pair: Array in [["ListView_StatInfo_Left",LEFT],["ListView_StatInfo_Right",RIGHT]]:
 		var rows: Array=[]
 		for stat: String in pair[1]:rows.append({"member":ROW,"spec":_row_spec(stat,values,has_max)})
 		var listed: Dictionary=_fill_list(root,out,G+"Nd_StatInfo/"+str(pair[0]),rows)
 		if not listed.get("ok",false):return listed
+		for index: int in rows.size():_rows[pair[1][index]]={"scene":listed.scenes[index],"out":listed.outs[index],"spec":rows[index].spec}
 		if not has_max:continue
 		for row: Node2D in listed.scenes:
 			_show_max_buttons(row)
-	if not _projected.is_empty():
-		var info:=_fill_info(root,out)
-		if not info.get("ok",false):return info
+	var info: Dictionary=_fill_info(root,out)
+	if not info.get("ok",false):return info
+	if _panel!="stats":
+		var achieved: Dictionary=_fill_achieved(root,out)
+		if not achieved.get("ok",false):return achieved
 	return {"ok":true,"points":int(values.points),"staged":staged.duplicate(),"cap":int(values.cap)}
 
 ## The two On clips occupy separate frame ranges and each resets the
@@ -236,6 +182,7 @@ func _row_spec(stat: String, values: Dictionary, has_max: bool=true) -> Dictiona
 		"Nd_Btn_Max/Btn_UpMax":{"enabled_variants_only":true,"activate":_maximum.bind(stat,true),"visible":can_up},
 		"Nd_Btn_Max/Btn_DownMax":{"enabled_variants_only":true,"activate":_maximum.bind(stat,false),"visible":added>0}}
 
+	if added>0:spec["Panel_StatInfo/Text_Title_Value"]["color"]=STAGED_COLOR
 	if not has_max:
 		spec.erase("Nd_Btn_Max/Btn_UpMax")
 		spec.erase("Nd_Btn_Max/Btn_DownMax")
@@ -269,10 +216,79 @@ func _step(stat: String, delta: int, maximum: bool=false) -> Dictionary:
 	if next==added:return {"ok":true,"changed":false}
 	if next==0:staged.erase(stat)
 	else:staged[stat]=next
-	return _stage()
+	return {"ok":true,"changed":true} if _update_values() else _stage()
 
-## 스탯 결정: each staged point goes through the existing stat request.
+## Writes only what a press changed: the arrows and numbers of the stat rows,
+## the counters, the buttons and the values of the right panel.
+func _update_values() -> bool:
+	if not is_open() or _rows.is_empty():return false
+	var values: Dictionary=_values()
+	if values.is_empty():return false
+	_prepare_info()
+	var has_max: bool=_pack.manifest.files.get(ROW,{}).get("sha256","")==MAX_ROW_SHA
+	var before: Dictionary=_shown
+	if not _apply_changed_bindings(_scene,_out,before,_spec()):return false
+	for stat: String in _rows:
+		if not _update_row(_rows[stat],_row_spec(stat,values,has_max)):return false
+	var mark: Dictionary=_locate(_tab_row.scene,_tab_row.out,"Panel/Icon_New")
+	if mark.get("ok",false):mark.player.set_bound_visible(mark.offset,int(values.points)>0)
+	_update_info()
+	_update_take()
+	return true
+
+## The game asks for this after a level, an elixir or a stat change.
+func refresh() -> Dictionary:
+	if not is_open():return {"ok":true,"handled":false}
+	if _recipe!=null:_recipe.refresh()
+	return {"ok":true,"handled":true} if _update_values() else _stage()
+
+## --- 엘릭서 복용 (엘릭서 #4151) ----------------------------------------------
+const STACK=preload("res://scripts/loot/current523_native_stack.gd")
+const TEXT_CHOOSE="엘릭서로 올릴 스탯을 고르고 스탯 결정을 누르세요"
+
+func _take_rows() -> Array:
+	var rows: Array=[]
+	var owner: Object=world()
+	if _consumables()==null or not owner.get("item_instances") is Dictionary:return rows
+	for uid: String in owner.item_instances:
+		var entry: Dictionary=owner.item_instances[uid]
+		if int((entry.get("record",{}) as Dictionary).get("source_item_class_id",0))!=ELIXIR_CLASS or not entry.has(STACK.RECEIPT):continue
+		if owner._item_locked(str(entry.name),uid) or owner._item_locked(str(entry.name)):continue
+		var owned: Dictionary=STACK.proof_entry(entry,uid)
+		if owned.is_empty() or int(owned.remaining)<=0:continue
+		# One elixir, one stat: the original popup's 전체 복용 has no use here.
+		rows.append({"id":ELIXIR_CLASS,"name":str(entry.name).get_slice(" · 원본#",0),"held":int(owned.remaining),"all":0,"many":false,
+			"use":func(_doses: int) -> Dictionary:return _choose(uid,owned)})
+		break
+	return rows
+
+func _take_requested() -> Dictionary:
+	if _take.is_empty() and _take_rows().is_empty():
+		_message("사용할 엘릭서가 없습니다")
+		return {"ok":false}
+	return _toggle_take()
+
+func _choose(uid: String, owned: Dictionary) -> Dictionary:
+	var consumables: Object=_consumables()
+	if int(consumables.elixirs_used)>=int(consumables.ELIXIR_LIMIT):
+		_message("엘릭서는 최대 %d회까지 사용할 수 있습니다" % int(consumables.ELIXIR_LIMIT))
+		return {"ok":false,"code":"elixir_limit"}
+	staged.clear()
+	_elixir={"uid":uid,"receipt":owned.receipt.duplicate(true),"remaining":int(owned.remaining)}
+	_close_take()
+	_message(TEXT_CHOOSE)
+	return refresh()
+
+## 스탯 결정: each staged point goes through the existing stat request; the
+## point of an 엘릭서 goes to its own owner.
 func _decide() -> Dictionary:
+	if not _elixir.is_empty():
+		if staged.is_empty():return {"ok":false,"code":"no_points"}
+		var used: bool=_consumables().apply_owned_elixir(str(staged.keys()[0]),str(_elixir.uid),_elixir.receipt,int(_elixir.remaining))
+		staged.clear()
+		_elixir={}
+		if is_open():refresh()
+		return {"ok":used,"elixir":true}
 	var screen: Object=hud()
 	if screen==null or not screen.has_signal("stat_increase_requested"):return _fail("source_stat_window_request_unavailable")
 	var applied: int=0
@@ -283,13 +299,9 @@ func _decide() -> Dictionary:
 			screen.emit_signal("stat_increase_requested",stat)
 			if int(world().get("stat_points"))<before:applied+=1
 	staged.clear()
-	if is_open():_stage()
+	if is_open():refresh()
 	return {"ok":true,"applied":applied}
 
 func _reset() -> Dictionary:
 	_message("스탯 초기화는 지원하지 않습니다")
 	return {"ok":false,"code":"stat_reset_unavailable"}
-
-func _help() -> Dictionary:
-	var shown: Dictionary=_open_help(HelpBox.ELIXIR)
-	return {"ok":true,"original_help":shown.get("handled",false)}
