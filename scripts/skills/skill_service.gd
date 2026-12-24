@@ -1206,6 +1206,13 @@ func _repeat_landed(skill: Dictionary, target: TwilightMonster) -> void:
 	attack["repeat_cast"] = true
 	trigger("on_hit", target, {}, attack)
 
+## 엘리멘탈 웨폰 for this hit. Its added element damage is an option of normal
+## attacks (BySpellAttack false) in an exclusive group, so one attack carries
+## it once: a normal attack's own hit, or the first hit of a repeat that lands.
+func elemental_weapon_for_hit(ordinary: bool) -> Dictionary:
+	if ordinary or (proc_depth == 0 and not _repeat_attack.is_empty() and not bool(_repeat_attack.fired)): return local_runtime.elemental_weapon()
+	return local_runtime.elemental_weapon_no_flat()
+
 func impact(skill: Dictionary, primary: TwilightMonster, expected_life: int = -1, direction: Vector2 = Vector2.ZERO, area_cast: bool = false, effect_on_target: bool = false, aimed: TwilightMonster = null) -> void:
 	# One cast reaches its targets and hits in one call: the worn items are
 	# checked once for all of them.
