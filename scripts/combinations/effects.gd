@@ -17,6 +17,8 @@ static func record(effects: Array) -> Dictionary:
 		var key: String=str(FLAT_FIELDS.get(kind,""))
 		if kind in ["HitSpecialResistance","SpecialResistance"]:key=str(STATUS[int(effect.target)])+("_accuracy" if kind=="HitSpecialResistance" else "_resistance")
 		if not key.is_empty():out[key]=float(out.get(key,0))+value
+		# KarmaDeath: the field the cards' and items' 죽음 damage is read from.
+		if kind=="KarmaDeath":out.equipment523_dth=float(out.get("equipment523_dth",0))+value
 		match kind:
 			"AttackSpeedBonus":out.collection_attack_speed=value
 			"MoveSpeedBonus":out.speed=1.0+value/100.0

@@ -185,7 +185,7 @@ var title_badge: Label
 ## The player character's original overhead name card (source_name_card).
 var player_name_card: Label
 var _player_name_card_font: bool = false
-const CARD_DRAW_FUSION = preload("res://scripts/card_draw_fusion.gd")
+const CARD_DRAW_FUSION = preload("res://scripts/cards/card_fusion523.gd")
 const OPTION_AWAKENING = preload("res://scripts/cards/option_awakening_runtime.gd")
 const PRIMARY_CARD_SCROLL = preload("res://scripts/cards/native_primary_card_scroll.gd")
 const SECONDARY_SUMMON_SCROLL = preload("res://scripts/cards/native_secondary_summon_scroll.gd")
@@ -293,6 +293,7 @@ const POTION_LIGHT = preload("res://scripts/animation/potion_feedback.gd")
 @export var potion_feedback_enabled: bool = false
 var potion_feedback: TwilightPotionFeedback = null
 const BONUS_STAT_CAP = preload("res://scripts/loot/source_bonus_stat_cap523.gd")
+const STAT_RESET523 = preload("res://scripts/growth/stat_reset523.gd")
 const EQUIPMENT_SETS = preload("res://scripts/loot/equipment_sets523.gd")
 const SLOT_EXPANDERS = preload("res://scripts/loot/source_slot_expanders523.gd")
 const BANGLE_SLOT523 = preload("res://scripts/loot/bangle_slot523.gd")
@@ -599,6 +600,8 @@ const DEFERRED_SAVE_GATE = preload("res://scripts/deferred_save_gate.gd")
 const NATIVE_PROJECTION523 = preload("res://scripts/loot/current523_native_item_projection.gd")
 const ORIGINAL_DEFENSE523 = preload("res://scripts/loot/equipment_original_defense523.gd")
 const REGEN_WEIGHT523 = preload("res://scripts/loot/regen_weight523.gd")
+const CARD_ROWS523 = preload("res://scripts/cards/card_row_effects523.gd")
+const TARGET_SCOPE523 = preload("res://scripts/combat/original_target_scope523.gd")
 const DEFENCE_SPELL523 = preload("res://scripts/crafting/defence_spell523.gd")
 const ENCHANT_ATTACK_SPELL523 = preload("res://scripts/crafting/enchant_attack_spell523.gd")
 const ENCHANT_AURA523 = preload("res://scripts/crafting/enchant_aura523.gd")
@@ -1927,7 +1930,7 @@ func _verified_catalog_record_uncached(category: String, source_record: Dictiona
 		if not BASE508.native(source_record): return {}
 		var canonical: Dictionary=BASE508.canonical(source_record)
 		if canonical.get("source_snapshot","")=="patch523" and not _patch523_card_available(category,canonical):return {}
-		return canonical
+		return CARD_ROWS523.apply(canonical)
 	return _source_catalog_record(category, source_record)
 
 func _has_hp_absorption() -> bool:
@@ -1946,6 +1949,7 @@ func _refresh_equipment_effects() -> void:
 	var flags: Dictionary={"hpAbsoluteRecovery":false,"hpRecoveryTick":false,"mpRecoveryTick":false,"hp_absorption":false,"damage_amp_pct":0.0,"pve_damage_amp_pct":0.0,"reduction_ignore_pct":0.0,"melee_reduction_ignore_pct":0.0,"ranged_reduction_ignore_pct":0.0,"magic_reduction_ignore_pct":0.0}
 	var native_passives: Dictionary = {}
 	var source_mp_regeneration: int=0
+	var passive_npcs: Dictionary={}
 	for record: Dictionary in _all_equipped_records():
 		var effects: Dictionary = preload("res://scripts/loot/patch523_passive_items.gd").effects(record)
 		for key: String in effects: native_passives[key] = int(native_passives.get(key,0))+int(effects[key])
@@ -1964,6 +1968,13 @@ func _refresh_equipment_effects() -> void:
 		flags.damage_amp_pct=float(flags.damage_amp_pct)+float(record.get("damage_amp_pct",0.0))
 		for key: String in ["pve_damage_amp_pct","reduction_ignore_pct","melee_reduction_ignore_pct","ranged_reduction_ignore_pct","magic_reduction_ignore_pct"]:
 			flags[key]=float(flags[key])+float(record.get(key,0.0))
+		if record.get("source_card_passive_npcs") is Dictionary:passive_npcs.merge(record.source_card_passive_npcs)
+	flags.passive_npcs=passive_npcs
+	# An enchant's "PVE 대미지 증가" is in the general field: monsters only.
+	var pve_part: float=TARGET_SCOPE523.worn_part(self,"damage_amp_pct","pve_amplification") if float(flags.damage_amp_pct)>0.0 else 0.0
+	flags.damage_amp_pct=float(flags.damage_amp_pct)-pve_part
+	flags.pve_damage_amp_pct=float(flags.pve_damage_amp_pct)+pve_part
+	flags.worn_general_reduction_pct=TARGET_SCOPE523.worn_part(self,"pve_damage_reduction_pct","general_reduction")
 	flags.hp_tick_amount=quest_recovery_hp+(UNIQUE_RECOVERY_AMOUNT if bool(flags.hpAbsoluteRecovery) or bool(flags.hpRecoveryTick) else 0)+int(card_collections.bonus("hp_regeneration:flat"))+halphas_star.catalog_bonus("hp_regen")
 	flags.mp_tick_amount=quest_recovery_mp+(UNIQUE_RECOVERY_AMOUNT if bool(flags.mpRecoveryTick) else 0)+source_mp_regeneration+_enhancement_stat_for_slots(EQUIPMENT_SLOT_ORDER,"mp_recovery")+int(growth.bonus("mp_regeneration:flat"))+int(card_collections.bonus("mp_regeneration:flat"))
 	flags.mp_tick_amount+=int(card_collections.bonus("absolute_mp_regeneration:flat"))+halphas_star.catalog_bonus("mp_regen")
@@ -1976,6 +1987,11 @@ func _refresh_equipment_effects() -> void:
 	flags.hp_tick_always = int(absolute.hp)+(UNIQUE_RECOVERY_AMOUNT if bool(flags.hpAbsoluteRecovery) or bool(flags.hpRecoveryTick) else 0)+halphas_star.catalog_bonus("hp_regen")
 	flags.mp_tick_always = int(absolute.mp)+(UNIQUE_RECOVERY_AMOUNT if bool(flags.mpRecoveryTick) else 0)+int(card_collections.bonus("absolute_mp_regeneration:flat"))+halphas_star.catalog_bonus("mp_regen")
 	equipment_effects=flags
+
+## An equipped card's original "선공 인식 불가" for this NPC's group.
+func card_hides_from_first_attack(npc_id: int) -> bool:
+	_refresh_equipment_effects()
+	return (equipment_effects.get("passive_npcs",{}) as Dictionary).has(npc_id)
 
 func _invalidate_equipment_static() -> void:
 	mp_cost_percent = -1
@@ -2069,7 +2085,7 @@ func _deal_held_player_hit(target: TwilightMonster, normal_damage: int, critical
 	# PVEPierceDamageReductionPercent ("PVE 대미지 증가") counts against monsters only.
 	var vs_player: bool = bool(target.get_meta("is_player_combatant",false))
 	var pve_amp: float = 0.0 if vs_player else float(equipment_effects.get("pve_damage_amp_pct",0.0))
-	var amplification: float = clampf(float(equipment_effects.damage_amp_pct)+pve_amp+card_collections.damage_amplification(kind,vs_player)+monsterbook523_runtime.pve_damage_amplification(vs_player)+oracle_amp+domination_power.damage_percent(target)+ENCHANT_AURA523.buff_value(self,"damage_amp_pct"), 0.0, 300.0)
+	var amplification: float = clampf(float(equipment_effects.damage_amp_pct)+pve_amp+card_collections.damage_amplification(kind,vs_player)+(_pvp_stat("pvp_damage_pct") if vs_player else 0.0)+monsterbook523_runtime.pve_damage_amplification(vs_player)+oracle_amp+domination_power.damage_percent(target)+ENCHANT_AURA523.buff_value(self,"damage_amp_pct"), 0.0, 300.0)
 	var adjusted_damage: int = maxi(1, int(round(float(normal_damage) * (1.0 + amplification / 100.0))))
 	adjusted_damage=growth.combat.outgoing(adjusted_damage,attack_kind)
 	adjusted_damage=preload("res://scripts/crafting/patch523_final_blow.gd").damage(self,adjusted_damage,by_spell,target)
@@ -3550,7 +3566,7 @@ func _magic_hit_chance(attacker_magic_accuracy: int, target_mr: int) -> float:
 func _player_magic_hit_chance(target: TwilightMonster) -> float:
 	if target == null:
 		return 0.05
-	return _magic_hit_chance(_magic_accuracy_stat(), card_collections.magic_resistance_after_pierce(target.magic_resistance+int(original_skills.status.modifier(target,"mr") if original_skills!=null else 0)+int(patch523_npc_spells.extensions.actor_values(target).get("MagicResist",0))))*halphas_star.combat.hit_factor(player)
+	return _magic_hit_chance(_magic_accuracy_stat() - _pve_only_accuracy(target,"magic"), card_collections.magic_resistance_after_pierce(target.magic_resistance+int(original_skills.status.modifier(target,"mr") if original_skills!=null else 0)+int(patch523_npc_spells.extensions.actor_values(target).get("MagicResist",0))))*halphas_star.combat.hit_factor(player)
 
 func _cast_bleed_skill(target: TwilightMonster, mp_cost: int = 6, power: int = 28, bleed_duration: float = 4.5, tick_damage: int = 9, tick_interval: float = 0.75, skill_name: String = "출혈 베기") -> bool:
 	if patch523_npc_spells.blocks("CannotCastSkill"): return false
@@ -3900,7 +3916,7 @@ func _cast_magic_attack(target: TwilightMonster, power: int, mp_cost: int, skill
 		_update_hud()
 		_update_target_hud()
 		return false
-	var damage: int = maxi(1, power + _magic_damage_stat() + rng.randi_range(-4, 6))
+	var damage: int = maxi(1, power + _magic_damage_stat() - _pve_only_damage(target,"magic") + rng.randi_range(-4, 6))
 	var critical_chance: float = _critical_chance(_player_critical_rate("magic"), target.critical_resistance)
 	var critical: bool = rng.randf() < critical_chance
 	if critical:
@@ -4108,7 +4124,8 @@ func _normal_hit_damage_roll(target: TwilightMonster, attack_kind: String, sourc
 	_stat_memo_begin()
 	var weapon: Dictionary = _equipped_weapon_record()
 	var damage_stat: int = _ranged_normal_damage_stat() if attack_kind == "ranged" else _spell_power_stat() if attack_kind == "magic" else _melee_damage_stat()
-	if attack_kind == "magic": damage_stat += _weapon_item_buff_damage("magic")
+	if attack_kind == "magic": damage_stat += _magic_item_buff_damage()
+	else: damage_stat -= _pve_only_damage(target,attack_kind)
 	# Size-specific weapon base is rolled separately; no legacy -6..+9 spread.
 	var weapon_roll: int=_roll_weapon_damage(target, true, weapon)
 	weapon_roll=PATCH523_EQUIPMENT_COMBAT.weapon_scale(self,weapon_roll,attack_kind,target)
@@ -5782,7 +5799,7 @@ func _monster_hit_chance(attacker: TwilightMonster, attack_type: String = "melee
 		normalized_type = "melee"
 	return _monster_chance_for_accuracy(attacker, normalized_type, _monster_accuracy_for_attack_type(attacker, normalized_type))
 
-## Original PVP{Melee,Range}Evasion (어쌔신, card collections): extra DG / ER
+## Original PVP{Melee,Range}Evasion (어쌔신, card collections, half elixir): extra DG / ER
 ## against another player only.
 func _pvp_evasion(attacker: TwilightMonster, attack_type: String) -> int:
 	if attacker == null or not bool(attacker.get_meta("is_player_combatant", false)): return 0
@@ -5791,14 +5808,18 @@ func _pvp_evasion(attacker: TwilightMonster, attack_type: String) -> int:
 func pvp_evasion_stat(kind: String) -> int:
 	var ranged: bool = kind == "ranged"
 	return (int(original_skills.stat("pvpEr" if ranged else "pvpDg")) if original_skills != null else 0) \
-		+ (int(card_collections.bonus("pvp_ranged_evasion:flat" if ranged else "pvp_melee_evasion:flat")) if card_collections != null else 0)
+		+ (int(card_collections.bonus("pvp_ranged_evasion:flat" if ranged else "pvp_melee_evasion:flat")) if card_collections != null else 0) \
+		+ int(half_elixir.pvp_evasion("ranged" if ranged else "melee"))
 
-## Original PVPPierce{Melee,Range}Evasion (guardian, card collections): taken
+## Original PVPPierce{Melee,Range}Evasion (guardian, card collections, symbol,
+## half elixir): taken
 ## off another player's DG / ER only.
 func pvp_evasion_ignore_stat(kind: String) -> int:
 	var ranged: bool = kind == "ranged"
 	return int(growth.guardian_combat.value("PVPPierceRangeEvasion" if ranged else "PVPPierceMeleeEvasion")) \
-		+ (int(card_collections.bonus("pvp_ranged_evasion_ignore:flat" if ranged else "pvp_melee_evasion_ignore:flat")) if card_collections != null else 0)
+		+ (int(card_collections.bonus("pvp_ranged_evasion_ignore:flat" if ranged else "pvp_melee_evasion_ignore:flat")) if card_collections != null else 0) \
+		+ int(growth.bonus("pvp_ranged_evasion_ignore:flat" if ranged else "pvp_melee_evasion_ignore:flat")) \
+		+ int(half_elixir.pvp_evasion("ranged" if ranged else "melee", true))
 
 func _monster_chance_for_accuracy(attacker: TwilightMonster, normalized_type: String, accuracy: int) -> float:
 	var chance: float
@@ -6663,6 +6684,7 @@ func _activate_inventory_impl(item_name: String, loading: bool, observed: Varian
 	if not period_problem.is_empty():hud.show_message(period_problem);return
 	var dummy_reason: String=preload("res://scripts/quests/source_dummy523.gd").reason(selected_source)
 	if not dummy_reason.is_empty():hud.show_message(dummy_reason);return
+	if STAT_RESET523.handles(selected_source):STAT_RESET523.use_item(self,str(selected.get("id","")));return
 	route_started = FRAME_HITCH.detail_next("item.route_lookup", route_started)
 	if _open_primary_card_scroll(item_name, str(selected.get("id","")), selected_source):return
 	route_started = FRAME_HITCH.detail_next("item.route_card_scroll", route_started)
@@ -6728,8 +6750,9 @@ func _activate_inventory_impl(item_name: String, loading: bool, observed: Varian
 	var npc_buffs_before: int = player_npc_buff_signature()
 	var growth_before: Array = player_growth_signature()
 	route_started = FRAME_HITCH.detail_next("item.use_route", route_started)
-	var native_stack: Dictionary
-	if loading: native_stack = await stack_owner.try_use_loading(self,item_name,selected_id,false)
+	var native_stack: Dictionary = preload("res://scripts/cards/mystery_card523.gd").try_use(self,item_name,selected_id)
+	if not native_stack.is_empty(): pass
+	elif loading: native_stack = await stack_owner.try_use_loading(self,item_name,selected_id,false)
 	elif observed is Dictionary and (observed.has("ask_box_count") or observed.has("box_quote")):
 		native_stack = preload("res://scripts/loot/box_open_quantity.gd").activate(self,item_name,selected_id,selected_source,observed)
 		if native_stack.is_empty():native_stack = stack_owner.try_use(self,item_name,selected_id,false)
@@ -6737,7 +6760,8 @@ func _activate_inventory_impl(item_name: String, loading: bool, observed: Varian
 		# A use reads the worn items for its limits, its amount and its cooldown:
 		# checked once. A change of equipment drops what is held at once.
 		_worn_hold_begin()
-		native_stack = stack_owner.try_use(self,item_name,selected_id,false)
+		native_stack = preload("res://scripts/loot/box_open_quantity.gd").open_one(self,item_name,selected_id,selected_source)
+		if native_stack.is_empty():native_stack = stack_owner.try_use(self,item_name,selected_id,false)
 		_worn_hold_end()
 	FRAME_HITCH.detail("item.use_native", route_started)
 	if native_stack.get("handled",false):
@@ -7019,6 +7043,13 @@ func _timed_item_buff_total(key: String, selected: Dictionary, weapon_scoped_onl
 func _weapon_item_buff_damage(kind: String) -> int:
 	if active_item_buffs.is_empty(): return 0
 	return _timed_item_buff_total(kind + "_damage", active_item_buffs, true)
+
+## Original MagicDamage of every running item buff (강화 드래곤의 진주 #165503,
+## the weapon-group scroll while its weapon is worn). The clan's and the
+## carried items' MagicDamage are counted by _catalog_damage_bonus.
+func _magic_item_buff_damage() -> int:
+	if active_item_buffs.is_empty(): return 0
+	return _timed_item_buff_total("magic_damage", active_item_buffs)
 
 func _active_item_buff_total(key: String, item_buff_override: Variant = null) -> int:
 	var selected: Dictionary = item_buff_override if item_buff_override is Dictionary else active_item_buffs
@@ -9787,7 +9818,7 @@ func _use_healing_item_core(item_name: String, heal_amount: int, reroll: Callabl
 	next_inventory[item_name] = int(next_inventory.get(item_name, 0)) - used
 	if is_source and int(next_inventory[item_name]) == 0: next_inventory.erase(item_name)
 	var next_cooldowns: Dictionary = item_use_cooldowns.duplicate(true)
-	next_cooldowns[HP_POTION_COOLDOWN_KEY] = HP_POTION_COOLDOWN_SECONDS * (1.0-clampf(growth.bonus("potion_cooldown:percent") + _enhancement_float_for_slots(EQUIPMENT_SLOT_ORDER, "potion_cooldown_pct") + (original_skills.stat("potionCooldownPct") if original_skills != null else 0.0),0.0,90.0)/100.0)
+	next_cooldowns[HP_POTION_COOLDOWN_KEY] = HP_POTION_COOLDOWN_SECONDS * (1.0-clampf(growth.bonus("potion_cooldown:percent") + equipment_collections.bonus("potion_cooldown:percent") + _enhancement_float_for_slots(EQUIPMENT_SLOT_ORDER, "potion_cooldown_pct") + (original_skills.stat("potionCooldownPct") if original_skills != null else 0.0),0.0,90.0)/100.0)
 	var enhanced_heal: int = 0
 	for roll: int in rolls: enhanced_heal += _potion_heal(roll)
 	var adjusted_heal: int = patch523_npc_spells.extensions.healing(maxi(1, enhanced_heal),true)
@@ -9834,7 +9865,7 @@ func _source_hp_potion_parameters(heal_amount: int) -> Dictionary:
 	var enhanced: int=maxi(1,heal_amount+_catalog_stat_sum("potionHealFlat")+_equipment_potion_heal_stat("물약 회복량")+_enhancement_stat_for_slots(ACCESSORY_EQUIPMENT_SLOTS,"potion_heal_flat")+int(original_skills.stat("potionFlat") if original_skills!=null else 0))
 	var skill_heal_percent: float = original_skills.stat("potionPct") if original_skills != null else 0.0
 	enhanced+=int(round(float(heal_amount)*float(_catalog_stat_sum("potionHealPct")+_equipment_potion_heal_stat("물약 회복률")+_enhancement_stat_for_slots(ACCESSORY_EQUIPMENT_SLOTS,"potion_heal_pct")+_active_item_buff_total("potion_heal_pct")+skill_heal_percent+STAT_EFFECTS523.con_potion_percent(_effective_attribute("CON")))/100.0))
-	var parameters: Dictionary = {"heal_amount":maxi(1,enhanced),"cooldown_key":HP_POTION_COOLDOWN_KEY,"cooldown_seconds":HP_POTION_COOLDOWN_SECONDS*(1.0-clampf(growth.bonus("potion_cooldown:percent")+_enhancement_float_for_slots(EQUIPMENT_SLOT_ORDER,"potion_cooldown_pct")+(original_skills.stat("potionCooldownPct") if original_skills!=null else 0.0),0.0,90.0)/100.0)}
+	var parameters: Dictionary = {"heal_amount":maxi(1,enhanced),"cooldown_key":HP_POTION_COOLDOWN_KEY,"cooldown_seconds":HP_POTION_COOLDOWN_SECONDS*(1.0-clampf(growth.bonus("potion_cooldown:percent")+equipment_collections.bonus("potion_cooldown:percent")+_enhancement_float_for_slots(EQUIPMENT_SLOT_ORDER,"potion_cooldown_pct")+(original_skills.stat("potionCooldownPct") if original_skills!=null else 0.0),0.0,90.0)/100.0)}
 	_stat_memo_end()
 	return parameters
 
@@ -13897,6 +13928,8 @@ func _apply_job_skill_damage(skill: Dictionary, target: TwilightMonster) -> void
 		else:
 			victim_hit_chance = _melee_hit_chance(victim)
 		victim_hit_chance = clampf(victim_hit_chance + transform_accuracy, 0.05, 0.95)
+		# The PVE share leaves the damage of an AI user only: an area can hold both.
+		var victim_total: int = maxi(1, total_damage - int(round(float(_pve_only_damage(victim, style)) * transform_multiplier)))
 		var first_hit: int = int(skill.get("_single_hit_index", 0))
 		var last_hit: int = first_hit + 1 if skill.has("_single_hit_index") else hits
 		for hit_index: int in range(first_hit, last_hit):
@@ -13908,7 +13941,7 @@ func _apply_job_skill_damage(skill: Dictionary, target: TwilightMonster) -> void
 				continue
 			var chain_factor: float = pow(clampf(float(skill.get("chain_falloff", 1.0)), 0.2, 1.0), chain_index) if chain_limit > 1 else 1.0
 			var execute_factor: float = maxf(1.0, float(skill.get("execute_multiplier", 1.0))) if float(victim.hp) / maxf(1.0, float(victim.max_hp)) <= float(skill.get("execute_threshold", 0.0)) else 1.0
-			var damage: int = maxi(1, int(ceil(float(total_damage) / float(hits) * chain_factor * execute_factor)))
+			var damage: int = maxi(1, int(ceil(float(victim_total) / float(hits) * chain_factor * execute_factor)))
 			if style != "magic":
 				# A fresh size roll per successful physical skill hit; never on spells.
 				damage += _roll_weapon_damage(victim)
@@ -15868,6 +15901,19 @@ func _catalog_accuracy_bonus_uncached(kind: String) -> int:
 			total += CATALOG_EFFECTS.accuracy_by_style(_verified_catalog_record(category, value as Dictionary), kind)
 	return total
 
+## The PVE*AdditionDamage / PVE*Hit share of the damage and accuracy stats: 0
+## against a monster, taken off again when the target is a player combatant
+## (AI user), which these original rows never count for.
+func _pve_only_damage(target: Node, kind: String) -> int:
+	if not bool(target.get_meta("is_player_combatant", false)): return 0
+	var code: String = "pve_" + kind + "_damage"
+	return _catalog_stat_sum(code) + int(_equipment_inven_sum(code)) + int(growth.bonus(code + ":flat") + equipment_collections.bonus(code + ":flat") + card_collections.bonus(code + ":flat"))
+
+func _pve_only_accuracy(target: Node, kind: String) -> int:
+	if not bool(target.get_meta("is_player_combatant", false)): return 0
+	var code: String = "pve_" + kind + "_hit"
+	return _catalog_stat_sum(code) + int(half_elixir.value({"melee":"PVEMeleeHit", "ranged":"PVERangeHit", "magic":"PVEMagicHit"}.get(kind, ""))) + int(equipment_collections.bonus(code + ":flat") + card_collections.bonus(code + ":flat"))
+
 func _catalog_critical_bonus(kind: String) -> int:
 	if _stat_memo_depth == 0: return _catalog_critical_bonus_uncached(kind)
 	var memo_key: String = "catalog_critical:"+kind
@@ -15993,7 +16039,7 @@ func _ranged_accuracy_stat() -> int:
 	return accuracy
 
 func _magic_damage_stat() -> int:
-	return 5 + _stat_step_bonus(_effective_attribute("INT") + _active_skill_buff_total("intFlat"), 8, 2.0) + _catalog_damage_bonus("magic") + _catalog_stat_sum("pve_magic_damage") + _catalog_stat_sum("sp") + int(_equipment_inven_sum("sp")) + _enhancement_stat_for_slots(EQUIPMENT_SLOT_ORDER, "sp") + _equipment_additional_damage("magic") + _active_item_buff_total("sp") + _weapon_item_buff_damage("magic") + int(consumable_service.call("permanent_damage_bonus", "magic_damage")) + int(original_skills.stat("magicDamage") if original_skills != null else 0)
+	return 5 + _stat_step_bonus(_effective_attribute("INT") + _active_skill_buff_total("intFlat"), 8, 2.0) + _catalog_damage_bonus("magic") + _catalog_stat_sum("pve_magic_damage") + _catalog_stat_sum("sp") + int(_equipment_inven_sum("sp")) + _enhancement_stat_for_slots(EQUIPMENT_SLOT_ORDER, "sp") + _equipment_additional_damage("magic") + _active_item_buff_total("sp") + _magic_item_buff_damage() + int(consumable_service.call("permanent_damage_bonus", "magic_damage")) + int(original_skills.stat("magicDamage") if original_skills != null else 0)
 
 func _magic_accuracy_stat() -> int:
 	_stat_memo_begin()
@@ -16446,7 +16492,8 @@ const PVP_STAT_CODES := {
 	"pvp_damage_reduction_pct":["pvp_damage_reduction:percent","pvp_damage_reduction_rate:percent"],
 	"pvp_melee_damage":["pvp_melee_damage:flat"],"pvp_ranged_damage":["pvp_ranged_damage:flat"],"pvp_magic_damage":["pvp_magic_damage:flat"],
 	"pvp_reduction_ignore":["pvp_reduction_ignore:flat","pvp_ignore_damage_reduction:flat"],
-	"pvp_reduction_ignore_pct":["pvp_reduction_ignore:percent","pvp_ignore_damage_reduction_rate:percent"]}
+	"pvp_reduction_ignore_pct":["pvp_reduction_ignore:percent","pvp_ignore_damage_reduction_rate:percent"],
+	"pvp_damage_pct":["pvp_damage_amplification:percent"]}
 const PVP_SKILL_STATS := {"pvp_damage_reduction":"pvpDamageReduction","pvp_damage_reduction_pct":"pvpDamageReductionPct","pvp_melee_damage":"pvpMeleeDamage"}
 
 func _pvp_stat(key: String) -> float:
@@ -16458,6 +16505,8 @@ func _pvp_stat(key: String) -> float:
 			var protection: Dictionary = _patch523_protection_effects()
 			total += titles.pvp_reduction() + float(protection.get("possession_flat",0)) + float(protection.get("active_flat",0))
 		"pvp_damage_reduction_pct": total += float(_patch523_protection_effects().get("possession_percent_raw",0))/10000.0
+		"pvp_damage_pct":
+			for buff: Variant in active_item_buffs.values(): total += TARGET_SCOPE523.buff_pvp_damage(buff)
 		"pvp_reduction_ignore": total += titles.pvp_pierce() + PATCH523_EQUIPMENT_COMBAT.pvp_flat_ignore(self, "melee")
 	if original_skills != null and PVP_SKILL_STATS.has(key): total += original_skills.stat(PVP_SKILL_STATS[key])
 	return total
@@ -16476,7 +16525,10 @@ func _source_dot_damage(raw_damage: int,kind: String) -> int:
 func _pve_damage_after_item_buffs(raw_damage: int,ignore_percent: float=0.0,attack_type: String="",attacker_is_pc:bool=false) -> int:
 	# 가호 PvP numbers are PvP-only (original meaning; the PvE switch is
 	# removed 2026-12-10): _pvp_stat, read only for an AI user's hit.
-	var reduced: int = maxi(1, raw_damage - _active_item_buff_total("pve_damage_reduction") - _catalog_stat_sum("pve_damage_reduction") - int(_equipment_inven_sum("pve_damage_reduction")) - (int(_pvp_stat("pvp_damage_reduction")) if attacker_is_pc else 0))
+	# PVEDamageReduction counts against monsters only, PVPDamageReduction
+	# against AI users only.
+	var flat: int = int(_pvp_stat("pvp_damage_reduction")) if attacker_is_pc else _active_item_buff_total("pve_damage_reduction") + _catalog_stat_sum("pve_damage_reduction") + int(_equipment_inven_sum("pve_damage_reduction"))
+	var reduced: int = maxi(1, raw_damage - flat)
 	var percent: float = maxf(0.0,_pve_reduction_percent(attack_type,attacker_is_pc)-ignore_percent)
 	if percent > 0:
 		reduced = maxi(1, int(round(float(reduced) * (1.0 - float(percent) / 100.0))))
@@ -16528,7 +16580,7 @@ func _character_stats_snapshot() -> Dictionary:
 		"ice_resistance": int(_equipment_original_defense_sum("ice_resistance")),
 		"stone_resistance": int(_equipment_original_defense_sum("stone_resistance")),
 		"sleep_resistance": int(_equipment_original_defense_sum("sleep_resistance")),
-		"dark_resistance": int(_equipment_original_defense_sum("dark_resistance")),
+		"dark_resistance": int(_equipment_original_defense_sum("dark_resistance") + half_elixir.value("SpecialResistance", "Dark")),
 		"silence_accuracy": _silence_accuracy_stat(),
 		"silence_resistance": _silence_resistance_stat(),
 		"hold_accuracy": _hold_accuracy_stat(),
@@ -18031,10 +18083,21 @@ func _mastery_actual_weapon_type_uncached() -> int:
 	return preload("res://scripts/animation/source_weapon_banks.gd").local_type(_current_weapon_type())
 
 
+## Original DamageReductionPercent ("대미지 감소", every attacker) of the title,
+## cards, monster book, item collections and worn items (their part is kept
+## until the equipment changes).
+func _general_reduction_percent() -> float:
+	_refresh_equipment_effects()
+	return float(_active_item_buff_total("damage_reduction_pct")+_catalog_stat_sum("damage_reduction_pct"))+float(equipment_effects.get("worn_general_reduction_pct",0.0))
+
 func _pve_reduction_percent(attack_type: String="",attacker_is_pc:bool=false) -> float:
 	var oracle:Script=preload("res://scripts/loot/native_manual_scrolls523.gd")
 	var oracle_guard:int=oracle.oracle_damage_percent(active_item_buffs,attacker_is_pc,"source_manual_pve_guard_pct") if active_item_buffs.has(oracle.ORACLE_KEY) else 0
-	var percent: float=clampf(oracle_guard+_active_item_buff_total("pve_damage_reduction_pct")+_catalog_stat_sum("pve_damage_reduction_pct")+_equipment_inven_sum("pve_damage_reduction_pct")+(_pvp_stat("pvp_damage_reduction_pct") if attacker_is_pc else 0.0),0.0,90.0)
+	# pve_damage_reduction_pct holds the PVEDamageReductionPercent and the general
+	# DamageReductionPercent rows: against a monster both count. An AI user's hit
+	# meets the general rows and the PvP ones.
+	var own: float=_general_reduction_percent()+_pvp_stat("pvp_damage_reduction_pct") if attacker_is_pc else float(_active_item_buff_total("pve_damage_reduction_pct")+_catalog_stat_sum("pve_damage_reduction_pct"))+_equipment_inven_sum("pve_damage_reduction_pct")
+	var percent: float=clampf(oracle_guard+own,0.0,90.0)
 	if attack_type in ["melee","ranged","magic"]:
 		var growth:int=0
 		if attack_type!="melee":

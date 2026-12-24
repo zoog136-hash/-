@@ -821,7 +821,7 @@ static func _signed(value: float) -> String:
 	return ("+" if value>0.0 else "")+text
 
 const APPELLATION_LABELS: Dictionary={"xp":"경험치","pve_damage_reduction":"대미지 감소","pve_damage_reduction_pct":"대미지 감소 %","damage_reduction":"리덕션","melee_accuracy":"근거리 명중","ranged_accuracy":"원거리 명중","magic_accuracy":"마법 명중","def":"AC","mr":"MR","attack_speed":"공격 속도","move_speed":"이동 속도",
-	"hp_flat":"최대 HP","ranged_evasion":"원거리 회피력","ain_saving_pct":"축복 소모 감소 %","stun_resistance":"스턴 내성 %","pvp_damage_reduction":"PVP 리덕션","pvp_reduction_ignore":"PVP 리덕션 무시"}
+	"hp_flat":"최대 HP","ranged_evasion":"원거리 회피력","ain_saving_pct":"축복 소모 감소 %","stun_resistance":"스턴 내성 %","pvp_damage_reduction":"PVP 리덕션","pvp_reduction_ignore":"PVP 리덕션 무시","pvp_damage_pct":"PVP 대미지 증가 %"}
 
 static func _appellation_label(key: String) -> String:
 	return str(APPELLATION_LABELS.get(key,key))

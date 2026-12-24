@@ -915,7 +915,14 @@ static func _eligible(entry: Dictionary, class_id: int, select: bool) -> bool:
 	if select: return int(entry.class_id) == 0 or int(entry.class_id) == class_id
 	return int(entry.limit_class) == ALL_CLASSES or int(entry.limit_class) == class_id
 
-## The rewards one opening of a bag yields for the player's class.
+## LuckyBagEntityView.Probability is out of this many.
+const WHOLE_CHANCE: int = 10000000
+
+## The rewards one opening of a bag yields for the player's class. The random
+## rows of 켄트 성의 전리품 add up to 5%: the rest gives only the fixed rows (user
+## decision 2026-12-24, as box_original_chance523 for the boxes monsters drop).
+## A box that only lacks removed rows still draws over the rows it has, and so
+## does one without a fixed row (none is sold): its opening always gives.
 static func roll_bag(spec: Dictionary, class_id: int, random: RandomNumberGenerator) -> Dictionary:
 	var rewards: Array = []
 	var weighted: Array = []
@@ -928,6 +935,11 @@ static func roll_bag(spec: Dictionary, class_id: int, random: RandomNumberGenera
 		elif int(entry.probability) > 0:
 			weighted.append(entry)
 			total += int(entry.probability)
+	if not weighted.is_empty() and not rewards.is_empty():
+		var original: int = total
+		for entry: Dictionary in spec.get("removed_entries", []):
+			if not entry.given and _eligible(entry, class_id, false): original += int(entry.probability)
+		if original < WHOLE_CHANCE: total = WHOLE_CHANCE
 	if not weighted.is_empty():
 		var pick: int = random.randi_range(1, total)
 		for entry: Dictionary in weighted:
