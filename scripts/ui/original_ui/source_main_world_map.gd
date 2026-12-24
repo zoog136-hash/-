@@ -178,6 +178,9 @@ func _input(event: InputEvent) -> void:
 		_cancel_native_input()
 		return
 	var tab: RefCounted=area_tab()
+	if tab!=null and event is InputEventScreenTouch and event.pressed and tab.close_drop_info():
+		get_viewport().set_input_as_handled()
+		return
 	if tab!=null and _touch_button==null and _scroll_touch<0:
 		var routed: Dictionary=_tab_router.route(event,event.position,_tab_buttons(event.position) if not _tab_router.is_capturing() else [])
 		if not routed.get("handled",false) and tab.area_info_open():tab.popup_touch(event)

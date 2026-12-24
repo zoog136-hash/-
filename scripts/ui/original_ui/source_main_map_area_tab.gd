@@ -634,6 +634,7 @@ func open_area_info() -> Dictionary:
 	return _stage_popup(mount,area,monsters)
 
 func close_area_info() -> Dictionary:
+	close_drop_info()
 	if area_info_open():
 		_popup.hide()
 		_popup.queue_free()
@@ -761,7 +762,20 @@ func _stage_popup(mount: Node2D, area: Dictionary, monsters: Array) -> Dictionar
 
 func _drop_info(item_class_id: int) -> Dictionary:
 	if _popup_moved()>12.0:return {"ok":true,"ignored_after_drag":true}
-	return preload("res://scripts/ui/original_ui/source_reward_item_info.gd").toggle(_hud.get_ref(),item_class_id)
+	var shown: Dictionary=preload("res://scripts/ui/original_ui/source_reward_item_info.gd").toggle(_hud.get_ref(),item_class_id)
+	_drop_shown=shown.get("handled",false) and not shown.get("closed",false)
+	return shown
+
+## The item information a drop's slot opened: the next touch, and the popup
+## itself when it closes, put it away. True when there was one.
+var _drop_shown: bool=false
+func close_drop_info() -> bool:
+	var hud: Object=_hud.get_ref() if _drop_shown and _hud!=null else null
+	_drop_shown=false
+	var controller: Variant=hud.get("original_main_ui_controller") if hud!=null else null
+	if not is_instance_valid(controller) or not controller.item_tooltip_is_open():return false
+	controller.close_item_tooltip()
+	return true
 
 static func _type_text(monster: Dictionary) -> String:
 	if monster.is_empty():return ""
