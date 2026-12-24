@@ -1868,6 +1868,8 @@ func open_crafting(recipe_id: String = "") -> void:
 func finish_crafting_transaction() -> void:
 	# The mounted production window was refreshed with the new inventory.
 	if is_instance_valid(original_main_ui_controller) and original_main_ui_controller.production_window_is_open(): return
+	# So does a window that crafts on a page of its own (엘릭서 제조).
+	if is_instance_valid(original_main_ui_controller) and original_main_ui_controller.has_method("crafts_in_place") and original_main_ui_controller.crafts_in_place(): return
 	open_crafting()
 
 ## The offline crafting board keeps its existing spellbook flow. The
