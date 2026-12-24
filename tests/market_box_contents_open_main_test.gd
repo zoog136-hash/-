@@ -309,7 +309,7 @@ func _oracle() -> void:
 	if not ck(not entry.is_empty() and int(entry.amount) == 1, "the box holds %s ×1" % PK.label(ORACLE)): return
 	var held: int = _amount(ORACLE)
 	var result: Dictionary = _give(ORACLE_BOX, entry)
-	ck(result.get("ok", false) and _amount(ORACLE) == held + 1, "it gives the original stack: %s" % result.get("reason", ""))
+	ck(result.get("ok", false) and _amount(ORACLE) == held + 1, "it gives the original stack: %s %d -> %d" % [result, held, _amount(ORACLE)])
 
 ## Each scroll of the selection box, used from the bag in the original window.
 func _elements() -> void:

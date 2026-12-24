@@ -223,11 +223,8 @@ func _run() -> void:
 				if REMOVED.item(int(record.get("source_item_class_id", 0))): removed_names.append(key)
 			evidence["bag_open"] = {"box":box_name, "added":added, "message":str(w.hud.message_label.text)}
 			ck(int(w.inventory.get(box_name, 0)) == int(before[box_name]) - 1 and not added.is_empty() and removed_names.is_empty(), "an actual bag opening lands only kept items: %s" % str(evidence.bag_open))
-	if ck(shrunk_select > 0, "a selection box lost removed entries"):
-		var spec: Dictionary = CASH.definition(shrunk_select)
-		var offered: Array = CASH.options(spec, class_id).map(func(e: Dictionary) -> int: return int(e.item_class_id))
-		evidence["select"] = {"id":shrunk_select, "name":CASH.label(shrunk_select), "offered":offered.size()}
-		ck(offered.all(func(id: int) -> bool: return not REMOVED.item(id)), "the selection box offers only kept entries")
+	# Since 2026-12-24 (그랑카인의 신탁서) every selection box has its original rows.
+	ck(shrunk_select == 0, "no usable selection box lacks an original row: %d" % shrunk_select)
 	# 3b. The 드래곤의 다이아몬드 boxes stay and give the kept substitute
 	# (user decision 2026-12-08, cash_box_removed523.KEPT_SUBSTITUTES), in the rows' amounts.
 	for box: int in [265778, 245961]:
