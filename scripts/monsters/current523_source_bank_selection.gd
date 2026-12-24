@@ -152,7 +152,12 @@ static func _weapon_family_roles(declared: Dictionary) -> Array:
 ## 47 74 95 148 150 over the same shared layers 13425 / 13612 / 13613; the
 ## guardian is drawn with that original body (2026-12-08 user decision "없는
 ## 보스 3종은 원본 리소스를 찾아봐": same creature, original pixels).
-const BODY_ALTERNATES = {19339: 20936, 17561: 13424}
+## 13073 (오만 정상 머미 로드, 63032 / 63132 / 63332): the build rejected its
+## actions over one absent clothes layer (docs/BANK_REJECTED_BODIES_20261223.md);
+## 19651 (지배의 탑 정상 머미 로드, 65093 / 66044), the same-named boss, declares
+## every action 13073 has (0 1 2 3 8 18 30). TWILIGHT approximation: its look
+## and size are 19651's own.
+const BODY_ALTERNATES = {19339: 20936, 17561: 13424, 13073: 19651}
 static func body_sprite(sprite_id: int, manifest_path: String, manifest_sha: String) -> int:
 	if not BODY_ALTERNATES.has(sprite_id) or _declared_actions(sprite_id, manifest_path, manifest_sha) != null: return sprite_id
 	var alternate: int = int(BODY_ALTERNATES[sprite_id])

@@ -1,14 +1,15 @@
 extends "res://tests/original_boss_presence_main_test.gd"
 ## Monsters the original changes into another when they are beaten
 ## (NpcAttribute type 25): 야히, 발록, 이계의 발록, 타이탄 골렘, 에이션트 가디언,
-## the hidden 감시자 리퍼 of an 오만의 탑 floor and the hidden boss of its top.
+## the hidden 감시자 리퍼 of an 오만의 탑 floor and the hidden bosses of its top
+## (머미 로드 63132 / 63332 with the reviewed body 19651).
 ## Actual Main on the original pack: the first form is beaten, the second
 ## stands up in its place, is kept by the save, and only its death ends the life.
 const FORMS=preload("res://scripts/monsters/npc_second_form523.gd")
 const DIRECTOR=preload("res://scripts/monsters/boss_director.gd")
 ## [Land, first form, later forms ..., boss]
 const LIVES: Array=[[47794,[70534,70544],true],[47824,[70554,70564],true],[47111,[64071,64101],true],[47722,[70112,70122],true],[44544,[53571,53064],true],[48482,[76992,77002],true],
-	[22792,[17032,17092],false],[22901,[63082,63192,63282],false],[47742,[69882,70302],false]]
+	[22792,[17032,17092],false],[22901,[63082,63192,63282],false],[22901,[63132,63242,63332],false],[47742,[69882,70302],false]]
 
 func run() -> void:
 	saved_form()

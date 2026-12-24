@@ -14,6 +14,9 @@ const SUPPLY = preload("res://scripts/loot/patch523_item_inventory.gd")
 const QA = preload("res://tests/qa_class_selection.gd")
 const EFFECTS = preload("res://scripts/loot/source523_item_effects.gd")
 const DROPS = preload("res://scripts/loot/patch523_monster_drops.gd")
+## 트리스탄의 라이플 (safe 6), 마족의 체인소드 (safe 0), 무관의 장검, 마족의 검.
+const MEASURED_ADVANCED: Array = [[96554,0,0,90],[96554,0,6,90],[96554,0,7,180],[96554,0,10,1440],
+	[114072,0,2,90],[114072,0,3,180],[114072,0,6,1440],[430,1,7,270],[3192,3,3,1050]]
 var checks: int = 0
 var failures: Array[String] = []
 var evidence: Dictionary = {}
@@ -46,7 +49,7 @@ func rules() -> void:
 	check(RULES.normal_amount(100,15)==116 and RULES.normal_amount(6000,15)==6901, "float32 0.15f×100 = 15.000001f -> ceil 16 (원본 float32 규칙 그대로, 정수 계산이면 115)")
 	check(RULES.normal_amount(5,20)==6, "float32 share 0.2f×5 = 1.0f -> ceil 1 (a double would give 2)")
 	check(RULES.advanced_amount(100,2.0,7,5,9)==409 and RULES.advanced_amount(100,2.0,3,5,9)==109 and RULES.advanced_amount(100,2.0,7,5,9,3)==1227, "상급: 100×2^(7−5)+9 = 409, at/below safe 109, ×3 수량 1227")
-	check(RULES.advanced_amount(180,1.3,3,0,870)==1265 and RULES.advanced_amount(4000,2.0,6,6,90)==4090, "상급: 180×1.3^3 cut 395 + 870; 영웅 무기 6강(safe 6)+속성1단 = 4090 (인벤 예)")
+	check(RULES.advanced_amount(180,1.3,3,0,870)==1265 and RULES.advanced_amount(4000,2.0,6,6,90)==4090, "상급: 180×1.3^3 cut 395 + 870 (희귀 장신구); 영웅 무기 6강(safe 6)+속성1단 = 4090 (인벤 예)")
 	check(RULES.advanced_amount(1,2.0,80,0,0)==-1, "an int64 overflow is refused, not wrapped")
 	if SOURCE.not_installed():
 		check(not RULES.installed() and RULES.dissolve_yield(1,0,0).get("code")=="source_not_installed" and RULES.refine_entry(1,0).get("code")=="source_not_installed", "without the original archive both features are held")
@@ -100,6 +103,11 @@ func table() -> void:
 			check(int(RULES.advanced_dissolve_yield(item,1,method,6).get("amount",-1))==4090, "영웅 무기 6강 + 속성 1단 = 4090 (인벤 예와 일치)")
 			evidence["hero_weapon_4090"] = item
 	evidence["advanced_dissolve"] = advanced
+	# Yields measured in the original (official CM test 2018-10-26, 인벤
+	# 2021-07-26; docs "상급 용해 수량 확인"): [item, element, enchant, powder].
+	for measured: Array in MEASURED_ADVANCED:
+		var measured_yield: Dictionary = RULES.advanced_dissolve_yield(int(measured[0]),int(measured[1]),24,int(measured[2]))
+		check(int(measured_yield.get("amount",-1))==int(measured[3]), "상급 용해 #%d +%d 속성 %d단 = %d: %s" % [measured[0],measured[2],measured[1],measured[3],str(measured_yield.get("amount",measured_yield.get("code")))])
 	check(advanced.size()>=10, "advanced rows resolve to real soluble items: %d" % advanced.size())
 	check(int(RULES.solvent(118682).get("method",0))==24 and int(RULES.solvent(118682).get("output_item_class_id",0))==117544 and int(RULES.solvent(192664).get("method",0))==34 and int(RULES.solvent(192664).get("output_item_class_id",0))==192654, "상급/최상급 용해제 -> method and output from ItemBonus")
 	for solvent_id: int in [117534,118682,149423,192664]:

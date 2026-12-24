@@ -22,14 +22,16 @@ const INVEN_ONLY: Dictionary = {
 	226368:true, # 상급 룬 변환석
 	226378:true, # 최상급 룬 변환석
 }
-## C: no 523 owner at all, issued as "cash523:<id>" (28). 수호석 #147672 and
+## C: no 523 owner at all, issued as "cash523:<id>" (24). 수호석 #147672 and
 ## 숙련 옵션 변경 티켓 #184652 are not here (2026-12-23, boxes as the original):
 ## the first has been the 수호석 wallet of the guardian growth since 2026-12-10
 ## (patch523_item_inventory COIN_WALLETS), the second is the mastery runtime's
 ## own ticket (mastery_reset_ticket). Nor are the 45 수련의 서 (each adds its
 ## original mastery points, source523_cash_packages mastery_spec) and 기사단의
 ## 증표 #215394 (the material of 17 permanent original crafts, paid from its
-## original stack). 빛나는 장비 강화
+## original stack), nor the four 속성 무기 강화 주문서 (각인) #175582, #175592,
+## #175602 and #175612, which the enhancement window spends from their original
+## stack. 빛나는 장비 강화
 ## 주문서 #320802 is not here (user decision 2026-12-20): since 08985dffc its
 ## original stack has a 523 supply route (source523_cash_packages
 ## _native_supply_matches, the enchant-scroll branch), so the diamond
@@ -56,10 +58,6 @@ const NO_OWNER: Dictionary = {
 	126363:true, # [미스터리 변신 카드] 희귀
 	126414:true, # [미스터리 마법인형 카드] 희귀
 	134862:true, # 장인의 무기 마법 주문서
-	175582:true, # 지령의 무기 강화 주문서 (각인)
-	175592:true, # 수령의 무기 강화 주문서 (각인)
-	175602:true, # 화령의 무기 강화 주문서 (각인)
-	175612:true, # 풍령의 무기 강화 주문서 (각인)
 	234774:true, # 쿠작의 두건
 	234784:true, # 쿠작의 어깨 보호대
 	234794:true, # 쿠작의 손목 보호대
@@ -80,6 +78,10 @@ const RETURNED: Dictionary = {
 	320802:true, # 빛나는 장비 강화 주문서 (user decision 2026-12-20)
 	184652:true, # 숙련 옵션 변경 티켓 (2026-12-23)
 	215394:true, # 기사단의 증표 (2026-12-23)
+	175582:true, # 지령의 무기 강화 주문서 (각인) (2026-12-24)
+	175592:true, # 수령의 무기 강화 주문서 (각인) (2026-12-24)
+	175602:true, # 화령의 무기 강화 주문서 (각인) (2026-12-24)
+	175612:true, # 풍령의 무기 강화 주문서 (각인) (2026-12-24)
 	197541:true, # 수호석 상자 (특수던전), a box again (2026-12-23); no offer sells it
 	168703:true, # 수련의 서 선택 상자(각인), likewise
 	267854:true, # 최상급 수련의 서 선택 상자(각인), likewise
@@ -109,7 +111,6 @@ static func item(item_class_id: int) -> bool:
 ## here since #320802 left NO_OWNER (user decision 2026-12-20, option (a)).
 ## They are sold only where an original MarketDisplay row lists them.
 const EMPTIED_BOXES: Dictionary = {
-	175632:true, # 속성 무기 강화 주문서 선택 상자(2개입)
 	196031:true, # 국왕의 코인 상자
 	198958:true, # [미스터리 변신 카드 상자] 희귀(각인)
 	198968:true, # [미스터리 마법인형 카드 상자] 희귀(각인)
