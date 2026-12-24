@@ -92,6 +92,7 @@ func _exercise() -> void:
 	await _sale()
 	await _deposit()
 	await _together()
+	await _mixed_kinds()
 	await _refused_write()
 	await _worn_stone()
 
@@ -228,6 +229,34 @@ func _together() -> void:
 	await _reload([0, 0, held[2] + 40, held[3] + 40], "both")
 	_clear("deposit")
 	_clear("sell")
+
+## Items kept by count alone beside a receipted stack: until 2026-12-24 the
+## stack made the save, and with it the whole plan, fail.
+func _mixed_kinds() -> void:
+	for sample: Array in [["deposit", 6411], ["sell", 767]]:
+		var mode: String = sample[0]
+		var record: Dictionary = world.source_item_definition(sample[1]).get("native_record", {})
+		if world._catalog_item_from_source_id(str(record.get("sourceId", ""))).is_empty():
+			world.catalog_db["아이템"].append(record)
+			world._index_catalog_item_sources()
+		var plain: String = str(record.name)
+		if not check(await _give(SHARD, 40) and _sides(plain) == [0, 0, 0, 0], mode + ": 40 receipted shards"): return
+		world.inventory[plain] = 30
+		world.mark_ownership_changed()
+		var shards: Array = _sides(shard)
+		var count_only: Dictionary = auto.set_target(mode, plain, "", true)
+		if not check(count_only.ok and auto.set_target(mode, shard, "", true).ok, "%s: both are registered: %s" % [mode, count_only.get("reason", "")]): return
+		var gold: int = world.gold
+		var worth: int = int(world.source_shop.buy_list_price(sample[1], 1).get("unit", 0))
+		var done: Dictionary = await _run_plan(mode)
+		var file: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(world.save_path()))
+		if mode == "deposit":
+			check(done.ok and _sides(plain) == [0, 0, 30, 0] and _sides(shard) == [0, 0, shards[2] + 40, shards[3] + 40], "one plan stores 30 count-only and 40 receipted units: %s %s %s" % [done, _sides(plain), _sides(shard)])
+			check(int(file.warehouse.stacks.get(plain, 0)) == 30 and int(file.warehouse.stacks.get(shard, 0)) == shards[2] + 40 and not file.inventory.has(plain) and not file.inventory.has(shard), "both are in the saved warehouse")
+		else:
+			check(done.ok and worth > 0 and _count(plain) == 0 and _count(shard) == 0 and world.gold == gold + 30 * worth + 40 * unit and int(file.gold) == world.gold, "one plan sells both: %s, gold +%d of %d" % [done, world.gold - gold, 30 * worth + 40 * unit])
+		check(_proven().is_empty(), mode + ": the stack owner accepts what is held: " + _proven())
+		_clear(mode)
 
 func _refused_write() -> void:
 	if not check(await _give(SHARD, 100), "100 shards for the refused write"): return
