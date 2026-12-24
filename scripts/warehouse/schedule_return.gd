@@ -702,13 +702,13 @@ func advance(schedule: Dictionary) -> bool:
 		# the active list follows, or the schedule ends in town.
 		var expired: bool = str(schedule.get("report","")) == RETURN_TIME_EXPIRED or (feature(definitions,"time") and _time_left(definitions) == 0)
 		if expired:
-			# The arrival's portal cooldown also holds the next ground's teleport.
-			if host.schedule_return_block() in RETRY_BLOCKS: _wait_for(str(host.schedule_return_block())); return false
-			waiting_block = ""
 			if last_step != "heal_wait":
 				var next_ground: Dictionary = _next_ground()
 				if next_ground.is_empty(): return _end_time_expired(schedule,definitions)
 				if next_ground.has("report"): return _cancel(schedule,definitions,str(next_ground.report),str(next_ground.get("reason","")))
+			# The arrival's portal cooldown also holds the next ground's teleport.
+			if host.schedule_return_block() in RETRY_BLOCKS: _wait_for(str(host.schedule_return_block())); return false
+			waiting_block = ""
 		# A full bag of which nothing was stored or sold would only return again.
 		if _stocked_nothing and str(schedule.get("report","")) == RETURN_FULL and feature(definitions,"full") and int(host.schedule_occupied_slots()) >= int(definitions.slot_capacity):
 			return _cancel(schedule,definitions,CANCEL_FULL)
