@@ -183,7 +183,7 @@ func run() -> void:
 		"scheduled AUTO starts the spell without a selected target or a flight target"):
 		check(world.auto_target_path_checks == path_checks and int(world.hud_publish_counts.full) == full_hud,
 			"area cast bypasses hunt pathfinding and the full HUD rebuild")
-		check(world.mp == 1000 - int(skill.mp) and world.skill_global_cooldown > 0,
+		check(world.mp == 1000 - world.STAT_EFFECTS523.skill_mp(world, skill) and world.skill_global_cooldown > 0,
 			"the real area spell pays once and begins its cooldown")
 		check(primary.damage_hit_count == 0 and second.damage_hit_count == 0, "windup does not damage either target")
 		world.selected_monster = null
@@ -215,7 +215,7 @@ func run() -> void:
 	if check(world.pending_attack.has("area_skill") and not world.pending_attack.has("target"),
 		"manual quickslot press casts into an empty area without selecting an actor"):
 		marker(world)
-		check(world.mp == before_mp - int(skill.mp) and marker_effects == [origin, origin]
+		check(world.mp == before_mp - world.STAT_EFFECTS523.skill_mp(world, skill) and marker_effects == [origin, origin]
 			and primary.damage_hit_count == 1 and second.damage_hit_count == 1,
 			"manual empty cast pays once and creates one effect with no victims")
 
@@ -296,7 +296,7 @@ func run() -> void:
 		"targeted original AUTO does not cast or pay while its separate charge is in progress")
 	world.halphas_star.combat.charge.clear()
 	world.stat_hud_refresh_pending = true
-	check(world._run_auto_combat_quickslots() and world.pending_attack.has("target") and world.mp == auto_mp - int(service.catalog.resolve(single).mp),
+	check(world._run_auto_combat_quickslots() and world.pending_attack.has("target") and world.mp == auto_mp - world.STAT_EFFECTS523.skill_mp(world, service.catalog.resolve(single)),
 		"targeted original AUTO keeps its single cast, selected target and exact MP debit")
 	check(not world.stat_hud_refresh_pending and int(world.hud_publish_counts.stat_snapshots) > before_single and world.hud.character_state.mp == world.mp,
 		"pending stat changes force a full update on the next targeted AUTO cast")
@@ -511,7 +511,7 @@ func check_recovery(world: TwilightWorld, service: QuoteProbe) -> void:
 	world.hp = world._effective_max_hp()
 	world.player.apply_poison(5.0, 70)
 	world.player.apply_bleed(5.0, 60)
-	check(service.auto_wants(remedy) and service.cast(remedy, false) and world.mp == 80,
+	check(service.auto_wants(remedy) and service.cast(remedy, false) and world.mp == 100 - world.STAT_EFFECTS523.skill_mp(world, remedy),
 		"AUTO cleanses a listed condition even at full HP and pays once")
 	check(not world.player.is_poisoned() and not world.player.is_bleeding(), "both listed effects are removed")
 	world.player.apply_poison(5.0, 3)

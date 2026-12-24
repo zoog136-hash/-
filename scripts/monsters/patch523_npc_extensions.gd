@@ -119,7 +119,7 @@ func release(actor: Node, spell: Dictionary, already_paid: bool = false) -> bool
 	if duration.x > 0:
 		for value: Variant in service.catalog.values("SpellBonus",id,"BuffClassID","BuffClassID"):
 			service.apply_player_buff(int(value),duration.x,service.buff_values(int(value)))
-	service.sync_restrictions()
+	service.player_buffs_changed()
 	last_event = {"kind":"cancel","spell":id,"removed":removed,"scope":"source-managed buffs only; source group/immunity respected"}
 	return true
 
@@ -205,9 +205,10 @@ func healing(amount: int, potion: bool) -> int:
 func on_player_event(event: String) -> void:
 	var fields: Dictionary = {"attacked":"IsEraseOnAttacked","spell_attacked":"IsEraseOnSpellAttacked","attack":"IsEraseOnAttack","cast":"IsEraseOnCast","healed":"IsEraseOnHealed","move":"IsEraseOnMove"}
 	if not fields.has(event) or service.player_buffs.is_empty(): return
+	var ended: bool = false
 	for id: int in service.player_buffs.keys():
-		if bool(service.catalog.row("BuffClass",id).get(fields[event],false)): service.player_buffs.erase(id)
-	service.sync_restrictions()
+		if bool(service.catalog.row("BuffClass",id).get(fields[event],false)): ended = service.player_buffs.erase(id) or ended
+	if ended: service.player_buffs_changed()
 
 func tick_player(delta: float) -> void:
 	if not enabled: return

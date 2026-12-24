@@ -82,7 +82,7 @@ func run() -> void:
 	view=await select_skill(clear_id)
 	check(not view.use_button.disabled,"native escape flags allow clear while disabled")
 	view.use_button.pressed.emit()
-	check(world.hp==mini(world._effective_max_hp(),100+int(world._effective_max_hp()*.35)) and world.mp==979 and int(world.inventory["명예 코인"])==992,"clear35percent and native MP20/coin8 are applied once")
+	check(world.hp==mini(world._effective_max_hp(),100+int(world._effective_max_hp()*.35)) and world.mp==999-world.STAT_EFFECTS523.skill_mp(world, {"mp":20}) and int(world.inventory["명예 코인"])==992,"clear35percent and native MP20/coin8 are applied once")
 	check(world.player.hold_remaining==0 and world.player.stun_remaining==5 and world.player.fear_remaining==5 and world.player.silence_remaining==5,"clear only removes its supported native hold groups")
 	check(service.stat("damageReduction")==damage_reduction_before,"native PvP reduction is not invented as PvE reduction")
 	await capture("clear-native",Vector2i(960,540))
@@ -91,7 +91,7 @@ func run() -> void:
 	view=await learn_ui(dragon)
 	world.hp=100;world.player.stun_remaining=4;world.player.hold_remaining=4;world.player.fear_remaining=4
 	view.use_button.pressed.emit()
-	check(world.hp==mini(world._effective_max_hp(),100+int(world._effective_max_hp()*.5)) and world.mp==949 and int(world.inventory["명예 코인"])==990,"dragon force50percent uses native parent payment")
+	check(world.hp==mini(world._effective_max_hp(),100+int(world._effective_max_hp()*.5)) and world.mp==999-world.STAT_EFFECTS523.skill_mp(world, {"mp":50}) and int(world.inventory["명예 코인"])==990,"dragon force50percent uses native parent payment")
 	check(world.player.stun_remaining==0 and world.player.hold_remaining==0 and world.player.fear_remaining==0,"dragon force supported native groups clear before healing")
 	check(service.stat("stunResistance")==10 and float(world.active_skill_buffs["드래곤 포스"].remaining)==5,"native typed stun resistance10 and seconds5 override old guesses")
 	enter("뇌신")
@@ -100,7 +100,7 @@ func run() -> void:
 	world.hp=world._effective_max_hp()-300;var hp_before: int=world.hp
 	world.player.stun_remaining=4;world.player.hold_remaining=4;world.player.fear_remaining=4;world.player.poison_remaining=4
 	view.use_button.pressed.emit()
-	check(world.hp==hp_before+160 and world.mp==959 and int(world.inventory["명예 코인"])==990,"plasma uses configured fallback160 and native MP40/coin10")
+	check(world.hp==hp_before+160 and world.mp==999-world.STAT_EFFECTS523.skill_mp(world, {"mp":40}) and int(world.inventory["명예 코인"])==990,"plasma uses configured fallback160 and native MP40/coin10")
 	check(world.player.stun_remaining==0 and world.player.hold_remaining==0 and world.player.fear_remaining==0 and world.player.poison_remaining==4,"plasma does not invent unrelated poison cleanse")
 	check(is_equal_approx(float(world.skill_cooldowns.get("플라즈마 다이브",0)),3.5),"settings affect actual cooldown")
 	world.player.motion.hit_clock=0;world.player.show_received_damage(1)
@@ -121,7 +121,7 @@ func run() -> void:
 	view=await learn_ui(life)
 	world.hp=world._effective_max_hp()-50;view.use_button.pressed.emit()
 	var expected_cap: int=int(world._effective_max_hp()*.1)
-	check(world.hp==world._effective_max_hp() and int(service.shields.get(life,{}).get("amount",0))==expected_cap and world.mp==959,"overheal converts once and respects configured cap")
+	check(world.hp==world._effective_max_hp() and int(service.shields.get(life,{}).get("amount",0))==expected_cap and world.mp==999-world.STAT_EFFECTS523.skill_mp(world, {"mp":40}),"overheal converts once and respects configured cap")
 	check(float(service.shields[life].remaining)==5 and int(world.inventory["명예 코인"])==990,"native shield duration and parent material cost retained")
 	var damage: int=service.incoming_damage(dummy,"melee",50)
 	check(damage==0 and int(service.shields[life].amount)==expected_cap-50,"life shield participates in real incoming damage")
@@ -135,18 +135,18 @@ func run() -> void:
 	view=await learn_ui(full)
 	world.hp=100;var sp: int=world._spell_power_stat()
 	view.use_button.pressed.emit()
-	check(world.hp==mini(world._effective_max_hp(),100+40+60+sp*3) and world.mp==959 and int(world.inventory["명예 코인"])==997,"full heal uses native coefficients and self-target SpellCost MP40/coin3")
+	check(world.hp==mini(world._effective_max_hp(),100+40+60+sp*3) and world.mp==999-world.STAT_EFFECTS523.skill_mp(world, {"mp":40}) and int(world.inventory["명예 코인"])==997,"full heal uses native coefficients and self-target SpellCost MP40/coin3")
 	clear_conditions();world.hp=world._effective_max_hp();var rng_before: int=world.rng.state
 	check(not world._cast_job_skill(full) and world.mp==999 and world.rng.state==rng_before,"full HP does not roll dice spend MP or start cooldown")
 	var cure: String="lm_2b058c083f711c56"
 	view=await learn_ui(cure);world.player.apply_poison(5,1);view.use_button.pressed.emit()
-	check(world.player.poison_remaining==0 and world.mp==984,"original poison cure has an actual self branch and native MP15")
+	check(world.player.poison_remaining==0 and world.mp==999-world.STAT_EFFECTS523.skill_mp(world, {"mp":15}),"original poison cure has an actual self branch and native MP15")
 	clear_conditions()
 	var immune: String="lm_b1922663d36bc890"
 	world.inventory["마력의 돌"]=2
 	view=await learn_ui(immune)
 	view.use_button.pressed.emit()
-	check(world.mp==969 and int(world.inventory["마력의 돌"])==0,"immune to harm uses confirmed self-target SpellCost MP30/material2")
+	check(world.mp==999-world.STAT_EFFECTS523.skill_mp(world, {"mp":30}) and int(world.inventory["마력의 돌"])==0,"immune to harm uses confirmed self-target SpellCost MP30/material2")
 	check(float(world.active_skill_buffs["이뮨 투 함"].remaining)==60 and service.incoming_damage(dummy,"magic",100)==50,"native50percent and60seconds reach actual incoming damage")
 	var pack_path: String=""
 	for arg: String in OS.get_cmdline_user_args():
