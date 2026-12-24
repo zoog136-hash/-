@@ -317,6 +317,9 @@ func _refresh_model(scene: Node2D, model: Dictionary) -> Dictionary:
 			var result: Dictionary=scene.set_bound_text(int(entry[0]),model[entry[1]])
 			if not result.get("ok",false):return result
 	_fit_footer(scene)
+	# A long press selects through the bag itself; the selection's buttons
+	# (trash, lock, move) follow it here as they do after a slot tap.
+	refresh_selected_controls(scene)
 	if _sort_open and scene.source_nodes.has(SORT_OPTIONS):_show_sort(scene,true)
 	return {"ok":true,"model":model,"partial_source_scene":true,"complete_screen_contract":false}
 
@@ -467,6 +470,10 @@ func _notify(text: String) -> void:
 	var hud: Node=_hud.get_ref() if _hud!=null else null
 	if is_instance_valid(hud) and hud.has_method("show_message"):hud.call("show_message",text)
 
+## UITextData_Korean 76 / 11232.
+const MOVE_PICK_TEXT="먼저 이동할 아이템을 선택하시오."
+const MOVE_PLACE_TEXT="이동할 장소를 선택하시오."
+
 func move_pending() -> bool:
 	return not _move_reference.is_empty()
 
@@ -475,13 +482,16 @@ func start_move() -> Dictionary:
 	var scene: Node2D=_scene.get_ref() if _scene!=null else null
 	if bag==null or not is_instance_valid(scene) or not scene.source_nodes.has(MOVE_CANCEL):return _fail("source_inventory_move_unavailable")
 	var reference: String=str(bag.get("selected_item"))
-	if reference.is_empty() or not bag.get("sorted_references").has(reference):return _fail("source_inventory_existing_selection_required")
+	if reference.is_empty() or not bag.get("sorted_references").has(reference):
+		_notify(MOVE_PICK_TEXT)
+		return _fail("source_inventory_existing_selection_required")
 	cancel_multi()
 	close_sort()
 	bag.call("close_item_info")
 	bag.call("disarm_item_action")
 	_move_reference=reference
 	_refresh_move_controls(scene)
+	_notify(MOVE_PLACE_TEXT)
 	move_mode_changed.emit()
 	return {"ok":true,"moving":true}
 
@@ -601,12 +611,9 @@ func select_category(category: String) -> Dictionary:
 func toggle_expanded() -> Dictionary:
 	var bag: Object=_live_inventory()
 	if bag==null or not bag.has_method("_toggle_expanded"):return _fail("source_main_inventory_existing_expand_api_missing")
-	# Same exact host-window relationship used by renewal_inventory. No
-	# native width, capacity cost, slot purchase or resize rule is recreated.
-	var window: Node=bag.get_parent()
-	for index: int in range(2):
-		window=window.get_parent() if window!=null else null
-	if window==null or not window.has_method("fit_viewport"):return _fail("source_main_inventory_existing_expand_window_unavailable")
+	# The same window renewal_inventory marks. No native width, capacity
+	# cost, slot purchase or resize rule is recreated.
+	if not bag.has_method("expand_window") or bag.call("expand_window")==null:return _fail("source_main_inventory_existing_expand_window_unavailable")
 	cancel_move()
 	bag.call("_toggle_expanded")
 	var model: Dictionary=snapshot()

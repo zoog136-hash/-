@@ -1,5 +1,7 @@
 extends RefCounted
 ## Source thresholds/colors; existing Unicode shape and length rules remain.
+## UITextData_Korean 52182.
+const NAME_ERROR="사용할 수 없는 개인 호칭입니다.\n(한글/특수문자 1~8자, 영문/숫자 2~16자 입력 가능)"
 var runtime_ref: WeakRef
 var runtime:
 	get: return runtime_ref.get_ref() if runtime_ref!=null else null
@@ -28,16 +30,16 @@ func colors(value: Dictionary) -> Array:
 
 func name_error(text: String) -> String:
 	var result: String=""
-	if text.is_empty() or text!=text.strip_edges(): result="앞뒤 공백 없이 호칭을 입력해 주세요."
+	if text.is_empty() or text!=text.strip_edges(): result=NAME_ERROR
 	var ascii_only:=true
 	for i: int in text.length():
 		var code:=text.unicode_at(i)
 		if not (code>=48 and code<=57 or code>=65 and code<=90 or code>=97 and code<=122): ascii_only=false
 		if code<32 or code>=127 and code<=159 or code>=0x200b and code<=0x200f or code>=0x202a and code<=0x202e or code>=0x2060 and code<=0x206f or code==0xfeff:
-			result="제어·비표시 문자는 사용할 수 없습니다."
+			result=NAME_ERROR
 	if ascii_only:
-		if text.length()<2 or text.length()>16: result="영문·숫자는 2~16자로 입력해 주세요."
-	elif text.length()<1 or text.length()>int(runtime.policy.get("personal_mixed_max_codepoints",8)): result="한글·특수·혼합 문자는 자체 정책 범위로 입력해 주세요."
+		if text.length()<2 or text.length()>16: result=NAME_ERROR
+	elif text.length()<1 or text.length()>int(runtime.policy.get("personal_mixed_max_codepoints",8)): result=NAME_ERROR
 	return result
 
 func validate(value: Dictionary) -> String:

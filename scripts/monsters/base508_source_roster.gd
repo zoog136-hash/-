@@ -50,6 +50,10 @@ static func _later_form_record(npc_id: int,view_id: int,link_id: int,host: Dicti
 	result["source_m_sprite_id"]=int(joined.npc.Sprite)
 	result["source_m_context"]=joined
 	result["source_m_first_form"]=first
+	# The 보스 소환석 spawn at level 1; what they bring does not.
+	if result.has("source_m_spawn_npc_level"):
+		result["source_m_spawn_npc_level"]=FORMS.spawn_level(npc_id,int(result.source_m_spawn_npc_level))
+		result["lv"]=int(result.source_m_spawn_npc_level)
 	return result
 
 ## CONTEXT.context() of the spawned class with the later form's own rows.

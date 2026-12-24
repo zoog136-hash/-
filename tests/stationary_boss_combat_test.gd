@@ -47,6 +47,7 @@ const SELECTION = preload("res://scripts/monsters/current523_source_bank_selecti
 const VIEW = preload("res://scripts/monsters/current523_source_bank_view.gd")
 const ROSTER = preload("res://scripts/monsters/base508_source_roster.gd")
 const LINKS = preload("res://scripts/maps/patch523_world_links.gd")
+const FORMS = preload("res://scripts/monsters/npc_second_form523.gd")
 
 ## [npc id, view id, territory link id, Land id, Land AssetPath, name]
 const FIXED_BOSSES: Array = [
@@ -314,6 +315,22 @@ func _fight(boss: Array, region: Dictionary) -> Dictionary:
 		check(actor.has_meta("rewarded_life_id") or int(row.experience) > 0, label + ": hit by an AI user before, its kill still rewards the player (%d)" % int(row.experience))
 		check(int(world.ai_users.state.member(str(row.ai_user)).get("exp", 0)) == int(row.ai_user_exp), label + ": the AI user gets no part of that kill")
 	check(not is_instance_valid(slot.monster) or slot.monster != actor or actor.dead, label + ": slot released")
+	# A boss that changes into another one (기르타스 -> 진 기르타스) has one life
+	# over all its forms: no timer yet, and each later form is beaten too.
+	var form: int = FORMS.next_form(int(boss[0]))
+	while form > 0:
+		var next_form: int = form
+		var changed: bool = await _wait_for(func() -> bool:
+			if not is_instance_valid(slot.monster) or slot.monster.dead:
+				world.field_population._wake_slots(0.0, true)
+			return is_instance_valid(slot.monster) and not slot.monster.dead and slot.monster.source_m_npc_id == next_form, 900)
+		if not check(changed, label + ": changes into its next form (NpcClass %d)" % form): break
+		check(str(world.field_population.boss_director.state_for(str(world.field_map.data.map_id), slot.region).get("phase", "")) != "cooldown", label + ": its boss timer waits for the last form")
+		slot.monster.set_physics_process(false)
+		world._deal_successful_player_hit(slot.monster, slot.monster.hp + 1)
+		for i: int in 10: await process_frame
+		check(not is_instance_valid(slot.monster) or slot.monster.dead, label + ": NpcClass %d dies" % form)
+		form = FORMS.next_form(form)
 	# Boss respawn timer: the boss director's wall-clock deadline is the boss
 	# time of its Land (a boss slot's own countdown is not used).
 	var map_id: String = str(world.field_map.data.map_id)
@@ -357,6 +374,7 @@ func _fight(boss: Array, region: Dictionary) -> Dictionary:
 	if again:
 		var reborn: TwilightMonster = slot.monster
 		check(reborn.source_host_stationary, label + ": respawned life is fixed too")
+		check(reborn.source_m_npc_id == int(boss[0]), label + ": respawned life starts as its first form")
 		check(reborn.rolls_boss_drops() and int(reborn.loot_source_identity.get("source_npc_id", -1)) == drop_npc, label + ": respawned life is a boss with the same drop table")
 		reborn.set_physics_process(false)
 		reborn.take_damage(reborn.hp + 1)

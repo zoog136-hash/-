@@ -13,6 +13,7 @@ extends "res://tests/original_storage_transfer_main_test.gd"
 ## DialogActionType BuyList) and the 잡화상인 (TWILIGHT 근사 seller).
 ## Without the pack (CI) the same item forms run through the store window's
 ## sale contract. Everything written under user:// is put back.
+const SALE_REVIEW := preload("res://tests/shop_purchase523_test.gd")
 const COORD := preload("res://scripts/maps/world_coordinates.gd")
 const STORE := preload("res://scripts/ui/original_ui/source_main_store_window.gd")
 const RETIRED := preload("res://scripts/loot/retired_enhancement_items523.gd")
@@ -185,6 +186,7 @@ func _sell(window: RefCounted, name: String, id: String, count: int) -> Dictiona
 	var select: Control=_calc_button(calc,"Btn_Select")
 	if select==null:out["result"]="no_select";calc.cancel();return out
 	await tap(center(select))
+	await SALE_REVIEW.confirm_sale(self,hud)
 	await frames(4)
 	out["message"]=str(hud.message_label.text)
 	out["bag_after"]=_count(name)

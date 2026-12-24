@@ -452,6 +452,25 @@ static func confirm_cart(tree: SceneTree, window: Object) -> void:
 		tree.root.push_input(event,true)
 		await tree.process_frame
 
+## A stack sale asks once more with its total (source_main_store_window
+## _sale_review): touches 확인 on every page, or 취소. False when none is open.
+static func confirm_sale(tree: SceneTree, hud: Node, accept: bool = true) -> bool:
+	var asked: bool = false
+	for page: int in 4:
+		var dialog: Node = hud.get_node_or_null("Root/TwilightConfirmation")
+		if not is_instance_valid(dialog) or not dialog.is_visible_in_tree(): return asked
+		asked = true
+		var button: Control = dialog.confirm_button if accept else dialog.cancel_button
+		var point: Vector2 = button.get_global_transform_with_canvas() * (button.size * 0.5)
+		for down: bool in [true,false]:
+			var event := InputEventScreenTouch.new()
+			event.position = tree.root.get_final_transform() * point
+			event.index = 42
+			event.pressed = down
+			tree.root.push_input(event,false)
+			await tree.process_frame
+	return asked
+
 static func first_button(node: Node, visible_only: bool = false) -> Variant:
 	if visible_only and node is CanvasItem and not (node as CanvasItem).visible: return null
 	if node.has_meta("source_button"): return node
