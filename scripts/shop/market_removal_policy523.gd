@@ -56,8 +56,9 @@ const PACKAGE_SELL_ALL_USER_DECISION_20261210 := true
 ## MarketDisplayCategoryType.Name of the Package tab (DescID label "패키지";
 ## tests/acquisition_emblem523_test.gd reads the same row).
 const PACKAGE_CATEGORY_NAME := "Package"
-## The castle owners' shop: siege is not in this game (user decision
-## 2026-12-10), so its offers keep nothing of the siege-only removal.
+## The castle owners' shop. The siege-only items are removed for good (user
+## decision 2026-12-10, also with a siege of TWILIGHT's own), so its offers
+## exempt nothing.
 const SIEGE_CATEGORY_NAME := "CastleClanBM"
 const ITEM_UNIT := 4
 const CURRENCY_UNIT := 201
