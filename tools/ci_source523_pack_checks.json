@@ -625,6 +625,9 @@
    "reason": "Compares drawn frames of the original Fx_Item_Bless particles, drawn as one item and as one sprite each: needs the original pack and a display. Headless without the pack only the structure runs (partial).",
    "display": true
   },
+  "phone_drawing_switch_test": {
+   "reason": "Needs the original tables, UI and map: the town of actual Main drawn with the shared phone switch, no visible part reading the screen and the world in its own 0.8 viewport. Without the pack only the switch itself runs (partial)."
+  },
   "source_item_bless_fx_test": {
    "reason": "The panels of Fx_Item_Bless and the Grade colours come from the original pack; without it only the bless state rules are checked."
   },
