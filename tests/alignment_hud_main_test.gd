@@ -33,7 +33,8 @@ func run() -> void:
 		var controller: Variant=hud.get("original_main_ui_controller")
 		# When the one-time read happens: with which frame after the entry, and
 		# whether the loading screen still covers the map.
-		for i: int in range(600):
+		for i: int in range(1200):
+			controller=hud.get("original_main_ui_controller")
 			if is_instance_valid(controller) and controller._alignment!=null:
 				evidence["mounted"]={"frames_after_entry":i,"loading":w.MAP_LOADING.busy(w),"map_active":w.current523_aden_source_active()}
 				break
@@ -112,21 +113,23 @@ func exercise(controller: Node) -> void:
 func cost(controller: Node) -> void:
 	# A second one measures what the first holds and what each step takes.
 	var children: int=controller._coordinates.get_child_count()
-	var before: int=OS.get_static_memory_usage()
 	var started: int=Time.get_ticks_usec()
 	var again: RefCounted=ALIGN.new()
 	check(again.mount(controller._coordinates,controller._pack,controller.HEADER,controller.HEADER_PROJECT),"a second mount works")
 	var read: int=Time.get_ticks_usec()
 	again.show_value(-1,false)
 	var built: int=Time.get_ticks_usec()
-	evidence["mount"]={"read_ms":(read-started)/1000.0,"build_ms":(built-read)/1000.0,"kb":int((OS.get_static_memory_usage()-before)/1024.0)}
+	evidence["mount"]={"read_ms":(read-started)/1000.0,"build_ms":(built-read)/1000.0}
 	started=Time.get_ticks_usec()
 	again.show_value(-20000,true)
 	evidence["mount"]["group_change_ms"]=(Time.get_ticks_usec()-started)/1000.0
 	started=Time.get_ticks_usec()
 	for i: int in range(1000):again.show_value(-20000,true)
 	evidence["mount"]["unchanged_us"]=(Time.get_ticks_usec()-started)/1000.0
+	var held: int=OS.get_static_memory_usage()
 	again.scene.free()
+	again=null
+	evidence["mount"]["kb"]=int((held-OS.get_static_memory_usage())/1024.0)
 	# Without the records the HUD is as before.
 	var missing: RefCounted=ALIGN.new()
 	check(not missing.mount(controller._coordinates,controller._pack,controller.HEADER,controller.HEADER_PROJECT,"res://no_such_index.json") and not missing.show_value(5,false) and not missing.problem.is_empty(),"without the records nothing is mounted")
