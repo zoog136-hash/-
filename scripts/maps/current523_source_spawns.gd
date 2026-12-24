@@ -423,7 +423,11 @@ static func apply(field: Object, catalog: RefCounted = null, memo: Variant = nul
 			per_view = maxi(MAX_PER_VIEW, ceili(float(budget) / float(normal.size())))
 			summary.hotspot_zones = summary.get("hotspot_zones", {})
 			summary.hotspot_zones[hotspot.key] = int(summary.hotspot_zones.get(hotspot.key, 0)) + budget
-		share_out(normal, mini(budget, normal.size() * per_view), per_view, placed, counts)
+		# The added actors of a listed spot are shared out last and not counted, so
+		# the list changes no other place.
+		var extra: int = int(hotspot.get("extra", 0))
+		share_out(normal, mini(budget - extra, normal.size() * MAX_PER_VIEW), MAX_PER_VIEW, placed, counts)
+		if extra > 0: share_out(normal, extra, per_view, placed.duplicate(true), counts)
 		for view: Dictionary in views:
 			var count: int = int(counts.get(int(view.ID), 0))
 			if count < 1: continue
