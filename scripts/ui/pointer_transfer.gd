@@ -86,6 +86,35 @@ func configure(controller: Node) -> void:
 	get_viewport().size_changed.connect(cancel)
 	get_window().focus_exited.connect(cancel)
 
+func _notification(what: int) -> void:
+	# The app goes to the back: a held charge must not shoot on return.
+	if what in [NOTIFICATION_APPLICATION_PAUSED, NOTIFICATION_APPLICATION_FOCUS_OUT] and source.has("charge"): cancel()
+
+## The 총사 whose 매지컬 샷 slot this is and who holds it to charge
+## (gunner_runtime523.gd), or null: every other slot and character.
+func _charger(entry: Dictionary) -> RefCounted:
+	if str(entry.get("kind","")) != "skill" or not hud.pending_quickslot_binding.is_empty(): return null
+	var skills: Variant = hud.get_parent().get("original_skills")
+	return skills.gunner if skills != null and skills.gunner.charges(entry) else null
+
+## The pressed slot is one held to charge, also when the charge was refused:
+## the stick keeps walking.
+func holds_charge_slot() -> bool: return pointer != -2 and source.has("area")
+
+## The held 매지컬 샷 slot past the time of a tap. False: refused, the slot is
+## held like any other (it can be picked up and moved).
+func _hold_charge() -> bool:
+	if hud.open_layer() not in ["", source.layer]:
+		cancel()
+		return true
+	if mode == "charge": return true
+	var begun: int = source.charge.hold(L.DETAIL_HOLD_SECONDS)
+	if begun < 0: source.erase("charge")
+	elif begun > 0:
+		mode = "charge"
+		reset_tap_history()
+	return begun >= 0
+
 func inside(control: Control, point: Vector2) -> bool:
 	if not is_instance_valid(control) or not control.is_visible_in_tree(): return false
 	if not Rect2(Vector2.ZERO,control.size).has_point(control.get_global_transform_with_canvas().affine_inverse()*point): return false
@@ -176,6 +205,8 @@ func _input(event: InputEvent) -> void:
 	var press: bool = event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and event.pressed or event is InputEventScreenTouch and event.pressed and not event.canceled
 	if press:
 		if pointer != -2:
+			# Another finger still moves the stick and aims during a charge.
+			if source.has("charge") and event is InputEventScreenTouch and event.index != pointer and _source_at(event.position).is_empty(): return
 			get_viewport().set_input_as_handled()
 			return
 		var candidate: Dictionary = _source_at(event.position)
@@ -186,6 +217,11 @@ func _input(event: InputEvent) -> void:
 		source = candidate
 		origin = event.position
 		position = origin
+		if source.from == "quick":
+			var charger: RefCounted = _charger(source.entry)
+			if charger != null:
+				var slot: Control = _quickslot_control(int(source.visible))
+				source.merge({"charge":charger,"layer":hud.open_layer(),"area":slot.get_global_transform_with_canvas()*Rect2(Vector2.ZERO,slot.size)})
 		elapsed = 0
 		pressed_at = Time.get_ticks_msec()
 		down_seen_at = pressed_at
@@ -226,6 +262,15 @@ func _input(event: InputEvent) -> void:
 	# tap) hides it: its release must not use the potion or skill below.
 	if (move or release) and source.get("from") == "quick" and hud.has_method("original_window_covers_point") and hud.original_window_covers_point(origin):
 		cancel()
+		get_viewport().set_input_as_handled()
+		return
+	if mode == "charge" and (move or release):
+		position = event.position
+		source.charge.hold_outside(not source.area.has_point(position))
+		if release:
+			mode = "charged"
+			source.charge.release()
+			_finish_gesture()
 		get_viewport().set_input_as_handled()
 		return
 	if move:
@@ -296,6 +341,8 @@ func _input(event: InputEvent) -> void:
 		if source.from in ["quick","inventory"]:
 			# Some devices deliver only the endpoint. A missed process tick
 			# must neither bypass the hold nor consume a stationary hold.
+			# A charge that could not begin yet is let go of: an ordinary press.
+			if mode == "pending" and source.has("charge") and not moved: held_ms = 0
 			if mode == "pending" and held_ms >= L.TOUCH_HOLD_SECONDS * 1000.0:
 				mode = "drag"
 			if mode in ["pending","pull"]: _quick_pull_at_touch_end(position)
@@ -434,6 +481,7 @@ func _process(_delta: float) -> void:
 	if source.from == "warehouse" and (not hud.workspace.visible or hud.active_section != "warehouse" or not is_instance_valid(hud.transaction_view) or hud.transaction_view.mode.selected != 1):
 		cancel()
 		return
+	if mode in ["pending","charge"] and source.has("charge") and elapsed>=L.DETAIL_HOLD_SECONDS and _hold_charge(): return
 	if mode=="pending" and elapsed>=L.DETAIL_HOLD_SECONDS:
 		if source.from in ["inventory","quick"]:
 			if elapsed < L.TOUCH_HOLD_SECONDS:
@@ -647,6 +695,7 @@ func _finish_gesture() -> void:
 	var had_capture: bool = pointer != -2
 	set_process(false)
 	pointer = -2
+	if mode == "charge": source.charge.drop_charge()
 	source.clear()
 	mode = ""
 	skill_hold_moved = false
