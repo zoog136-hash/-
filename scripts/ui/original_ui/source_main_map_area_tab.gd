@@ -99,6 +99,9 @@ const ROW_MARGIN: int=3
 var _content: Node2D
 var _list_size: Vector2
 var _scroll: float=0.0
+## Rows kept ready above and below the visible ones: none in the frame that
+## fills the list, one more each side per following frame (settle).
+var _margin: int=ROW_MARGIN
 var _scroll_min: float=0.0
 var _drag: bool=false
 var _moved: float=0.0
@@ -107,6 +110,9 @@ var _popup_monster: int=-1
 var _popup_out: Dictionary={}
 var _popup_monsters: Dictionary={}
 var _popup_content: Dictionary={}
+## [work, list] of the 지역 정보 rows and item pictures still to come.
+var _popup_waiting: Array=[]
+const SETTLE_USEC: int=4000
 var _zoom: int=0
 var _zoom_connected: bool=false
 var _favorites_connected: bool=false
@@ -416,6 +422,7 @@ func _fill_rows() -> Dictionary:
 		_content.remove_child(child)
 		child.queue_free()
 	_rows=[]
+	_margin=0
 	if _favorites_only:
 		var favorites: Dictionary=_favorites()
 		_areas=AREAS.areas(_world_id).filter(func(area: Dictionary) -> bool:return favorites.get(_favorite_key(int(area.area_id)))==true)
@@ -431,11 +438,23 @@ func _fill_rows() -> Dictionary:
 	_set_filter_buttons()
 	return {"ok":true,"rows":_areas.size(),"mounted_rows":_rows.size()}
 
+## Called once per frame while the map is open: what the opening frame left
+## out, a little at a time. Its places are already kept, so nothing moves.
+func settle() -> void:
+	if not _popup_waiting.is_empty():
+		var started: int=Time.get_ticks_usec()
+		while not _popup_waiting.is_empty() and Time.get_ticks_usec()-started<SETTLE_USEC:
+			var waiting: Array=_popup_waiting.pop_front()
+			if area_info_open():(waiting[0] as Callable).call()
+	elif _margin<ROW_MARGIN and is_instance_valid(_content):
+		_margin+=1
+		_ensure_rows()
+
 ## The row indices on screen at the current scroll, with a small margin.
 func visible_row_range() -> Vector2i:
 	if _areas.is_empty() or _row_height<=0.0:return Vector2i(0,-1)
-	var first: int=maxi(0,floori(-_scroll/_row_height)-ROW_MARGIN)
-	var last: int=mini(_areas.size()-1,ceili((-_scroll+_list_size.y)/_row_height)+ROW_MARGIN)
+	var first: int=maxi(0,floori(-_scroll/_row_height)-_margin)
+	var last: int=mini(_areas.size()-1,ceili((-_scroll+_list_size.y)/_row_height)+_margin)
 	return Vector2i(first,last)
 
 ## Mounts the rows in visible_row_range() and frees the others. Each row is
@@ -641,6 +660,7 @@ func close_area_info() -> Dictionary:
 		_popup.queue_free()
 	_popup=null
 	_popup_content={}
+	_popup_waiting.clear()
 	return {"ok":true,"closed":true}
 
 ## Another monster of the list: its row, 정보 and 획득 가능 아이템 change, the
@@ -652,6 +672,7 @@ func _pick_monster(npc_id: int) -> Dictionary:
 	var drops: Array=AREAS.drops(npc_id)
 	var rows: Dictionary={"info":[],"drops":[]}
 	_monster_rows(chosen,drops,rows)
+	_popup_waiting=_popup_waiting.filter(func(waiting: Array) -> bool:return not rows.has(waiting[1]))
 	for key: String in rows:
 		var list: Dictionary=_popup_content[key]
 		for child: Node in list.content.get_children():
@@ -661,13 +682,15 @@ func _pick_monster(npc_id: int) -> Dictionary:
 		if not listed.get("ok",false):return _remember(listed)
 		list.scroll=0.0
 		list.content.position.y=0.0
-	for row: Array in _popup_content.monsters.rows:
-		for state: String in ["Btn_Normal","Btn_Pressed"]:_popup_visible(row[1],row[2],state,(state=="Btn_Pressed")==(row[0]==npc_id))
+	for row: Array in _popup_content.monsters.rows:_mark_monster(row,npc_id)
 	var type: Dictionary=NamedTree.locate(_popup,_popup_out,"Nd_Info/Label_Type")
 	if type.get("ok",false):type.player.set_bound_text(type.offset,_type_text(chosen))
 	_popup_visible(_popup,_popup_out,"Nd_Info/Label_Empty",drops.is_empty())
 	_popup_monster=npc_id
 	return {"ok":true,"monster":npc_id,"drops":drops.size()}
+
+static func _mark_monster(row: Array, npc_id: int) -> void:
+	for state: String in ["Btn_Normal","Btn_Pressed"]:_popup_visible(row[1],row[2],state,(state=="Btn_Pressed")==(row[0]==npc_id))
 
 static func _popup_visible(scene: Node2D, out: Dictionary, path: String, value: bool) -> void:
 	var located: Dictionary=NamedTree.locate(scene,out,path)
@@ -685,22 +708,42 @@ func _monster_rows(chosen: Dictionary, drops: Array, rows: Dictionary) -> void:
 		for name: String in SLOT_EXCLUDED:spec["Common_Slot/"+name]={"exclude":true}
 		rows.drops.append({"member":DROP_ROW,"item_id":int(drop.item_id),"spec":spec})
 
-## Mounts `rows` in one of the popup's lists.
+## Mounts the visible `rows` in one of the popup's lists. The item pictures and
+## the rows below the view follow in settle(); the list's length and every
+## row's place are known now.
 func _popup_list(tree: RefCounted, key: String, rows: Array, list: Dictionary) -> Dictionary:
-	var height: float=0.0
 	list.rows=[]
-	for row: Dictionary in rows:
-		var out: Dictionary={}
-		var built: Dictionary=NamedTree.new(_pack).scene_of(str(row.member),row.spec,out)
+	list.min=0.0
+	if rows.is_empty():return {"ok":true,"rows":0}
+	var height: float=float(tree.row_panel(str(rows[0].member)).size[1])
+	list.min=minf(0.0,float((list.size as Vector2).y)-height*rows.size())
+	var visible: int=ceili(float((list.size as Vector2).y)/maxf(1.0,height))
+	for index: int in rows.size():
+		if index>=visible:
+			_popup_waiting.append([_popup_row.bind(tree,key,rows[index],list,index),key])
+			continue
+		var built: Dictionary=_popup_row(tree,key,rows[index],list,index)
 		if not built.get("ok",false):return built
-		if row.has("item_id"):
-			var icon: Dictionary=NamedTree.locate(built.scene,out,"Common_Slot/Sp_IconSample")
-			if icon.get("ok",false):Icons.show_item(icon.player,icon.offset,Images.describe_item_class(int(row.item_id)),_hud.get_ref())
-		forward_drags(built.scene,Callable(self,"_popup_input").bind(key))
-		height+=tree.add_row(list.content,str(row.member),built.scene,list.rows.size(),list.size)
-		list.rows.append([row.get("npc_id",0),built.scene,out])
-	list.min=minf(0.0,float((list.size as Vector2).y)-height)
 	return {"ok":true,"rows":rows.size()}
+
+func _popup_row(tree: RefCounted, key: String, row: Dictionary, list: Dictionary, index: int) -> Dictionary:
+	var out: Dictionary={}
+	var built: Dictionary=NamedTree.new(_pack).scene_of(str(row.member),row.spec,out)
+	if not built.get("ok",false):return _remember(built)
+	forward_drags(built.scene,Callable(self,"_popup_input").bind(key))
+	tree.add_row(list.content,str(row.member),built.scene,index,list.size)
+	var mounted: Array=[row.get("npc_id",0),built.scene,out]
+	list.rows.append(mounted)
+	# A row that came after another monster was picked.
+	if row.has("npc_id"):_mark_monster(mounted,_popup_monster)
+	if row.has("item_id"):_popup_waiting.append([_popup_icon.bind(weakref(built.scene),out,int(row.item_id)),key])
+	return {"ok":true}
+
+func _popup_icon(row: WeakRef, out: Dictionary, item_id: int) -> void:
+	var scene: Node2D=row.get_ref()
+	if scene==null or scene.is_queued_for_deletion():return
+	var icon: Dictionary=NamedTree.locate(scene,out,"Common_Slot/Sp_IconSample")
+	if icon.get("ok",false):Icons.show_item(icon.player,icon.offset,Images.describe_item_class(item_id),_hud.get_ref())
 
 func _stage_popup(mount: Node2D, area: Dictionary, monsters: Array) -> Dictionary:
 	var chosen: Dictionary={}
@@ -733,6 +776,7 @@ func _stage_popup(mount: Node2D, area: Dictionary, monsters: Array) -> Dictionar
 			next.free()
 			return _remember({"ok":false,"code":"source_map_area_info_list_missing","list":pair[0]})
 		lists[pair[0]]={"content":content,"size":NamedTree.list_size(out,_pack,POPUP,str(pair[1])),"scroll":0.0,"min":0.0,"moved":0.0}
+	_popup_waiting.clear()
 	var rows: Dictionary={"monsters":[],"info":[],"drops":[]}
 	for monster: Dictionary in monsters:
 		var picked: bool=int(monster.npc_id)==_popup_monster

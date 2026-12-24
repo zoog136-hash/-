@@ -4449,7 +4449,22 @@ func _equip_selected_catalog() -> void:
 
 ## The current Land's original World (the single authored offer) is shown
 ## right away instead of waiting for its row button; same select call.
+## The window is shown first; its World's picture (decoded by a worker) and the
+## player's spot in the middle follow a few frames later.
 func _select_current_world_map() -> void:
+	var offered: Variant=original_main_ui_status.get("world_map",{}).get("offered_world_id")
+	var view: Variant=original_main_ui_controller.get("_world_map")
+	var opened: Variant=view.get("_scene") if is_instance_valid(view) else null
+	if typeof(offered)==TYPE_INT and int(offered)>0 and is_instance_valid(opened):
+		var shown: WeakRef=weakref(opened)
+		var ready:=func() -> void:
+			if shown.get_ref()!=null and original_main_ui_controller.world_map_is_open() and original_main_ui_controller.get("_world_map").get("_scene")==shown.get_ref():_apply_current_world_map()
+		if preload("res://scripts/maps/current523_map_images.gd").prepare_window(int(offered),ready):
+			original_main_ui_status["world_map_selection"]={"ok":false,"pending":true,"selected_world_id":int(offered)}
+			return
+	_apply_current_world_map()
+
+func _apply_current_world_map() -> void:
 	var opened: Dictionary=original_main_ui_status.get("world_map",{})
 	var offered: Variant=opened.get("offered_world_id")
 	var view: Variant=original_main_ui_controller.get("_world_map")

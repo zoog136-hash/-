@@ -366,25 +366,44 @@ func _browse(world_id: int) -> Dictionary:
 	var assets: Array=AreaTab.MAP_IMAGES.DEF.related("AssetView","AssetId",int(info.get("ImageID",0)))
 	var type: Dictionary=AreaTab.MAP_IMAGES.DEF.row("AssetType",int(assets[0].AssetTypeId)) if assets.size()==1 else {}
 	if type.is_empty() or AreaTab.AREAS.areas(world_id).is_empty():return _fail("source_main_map_continent_rows_missing")
-	var picture: Dictionary=AreaTab.MAP_IMAGES.window_texture(int(info.ImageID),int(type.ID),str(type.Path)+str(assets[0].FilePath))
-	if not picture.get("ok",false):return picture
-	if not scene.set_bound_source_asset_result(AREA_IMAGE,picture).get("texture_assigned",false):return _fail("source_main_map_continent_picture_not_shown")
-	scene.set_bound_visible(AREA_IMAGE,true)
+	# Never the other continent's pixels under this one's list.
+	scene.set_bound_visible(AREA_IMAGE,false)
 	# No click registration for this picture: its World is not the field's.
 	_displayed_world_id=0
 	_displayed_texture=null
 	if browsed_world==0:_browsed_home_label=area_tab.world_label()
 	browsed_world=world_id
 	area_tab.show_world(world_id,AreaTab.MAP_IMAGES.korean_name(int(world.get("LandID",0))))
+	_with_picture(world_id,_show_browsed.bind(info,int(type.ID),str(type.Path)+str(assets[0].FilePath)))
+	return {"ok":true,"world_id":world_id}
+
+## `show` now, or when a worker has the World's picture ready and the map
+## still shows that World: the list and the tab answer the press at once.
+func _with_picture(world_id: int, show: Callable) -> void:
+	var held: WeakRef=_area_scene
+	var shown: int=browsed_world
+	var ready:=func() -> void:
+		if held!=null and is_same(held,_area_scene) and held.get_ref()!=null and browsed_world==shown:show.call()
+	if not AreaTab.MAP_IMAGES.prepare_window(world_id,ready):show.call()
+
+func _show_browsed(info: Dictionary, type_id: int, path: String) -> void:
+	var scene: Object=_area_scene.get_ref()
+	var picture: Dictionary=AreaTab.MAP_IMAGES.window_texture(int(info.ImageID),type_id,path)
+	if not picture.get("ok",false) or not scene.set_bound_source_asset_result(AREA_IMAGE,picture).get("texture_assigned",false):
+		push_warning("source_main_map_continent_picture_not_shown")
+		return
+	scene.set_bound_visible(AREA_IMAGE,true)
 	# The picture's own base point: the continent's main town.
 	browsed.emit(Vector2(float(info.get("BasePixelX",0)),float(info.get("BasePixelY",0))))
-	return {"ok":true,"world_id":world_id}
 
 func _browse_home() -> void:
 	browsed_world=0
 	area_tab.show_world(tab_world,_browsed_home_label)
-	select_world(tab_world)
-	area_tab.self_position()
+	var scene: Object=_area_scene.get_ref() if _area_scene!=null else null
+	if scene!=null:scene.set_bound_visible(AREA_IMAGE,false)
+	_with_picture(tab_world,func() -> void:
+		select_world(tab_world)
+		area_tab.self_position())
 
 ## 내 위치 보기 from any tab: the open World's map, then the player's spot.
 func self_position() -> Dictionary:

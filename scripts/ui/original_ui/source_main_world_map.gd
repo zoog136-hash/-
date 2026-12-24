@@ -359,6 +359,7 @@ func scroll_geometry() -> Dictionary:
 func close() -> Dictionary:
 	if _bindings!=null:_bindings.close_map()
 	_clear_presented()
+	AreaTab.MAP_IMAGES.release_window()
 	return _remember({"ok":true,"closed":true,"game_state_written":false})
 
 func set_hadin_open(opened: bool) -> void:
@@ -385,7 +386,9 @@ func _clear_presented() -> void:
 
 func _process(_delta: float) -> void:
 	if _field==null or not is_instance_valid(_field.get_ref()):close()
-	elif area_tab()!=null:area_tab().refresh_self_marker()
+	elif area_tab()!=null:
+		area_tab().refresh_self_marker()
+		area_tab().settle()
 
 func _exit_tree() -> void:
 	close()

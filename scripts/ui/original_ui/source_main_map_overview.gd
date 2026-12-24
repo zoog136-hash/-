@@ -343,7 +343,13 @@ func _center(here: int) -> void:
 
 ## The world-picture pixel of an area: its own UIMapShortcut, else that of the
 ## nearest area with one on the same Land.
+static var _pixels: Dictionary={}
 static func _marker_pixel(area_id: int) -> Vector2:
+	if _pixels.get("generation")!=DEF.cache_generation():_pixels={"generation":DEF.cache_generation()}
+	if not _pixels.has(area_id):_pixels[area_id]=_find_marker_pixel(area_id)
+	return _pixels[area_id]
+
+static func _find_marker_pixel(area_id: int) -> Vector2:
 	var here: Dictionary=area_of(area_id)
 	var best: Vector2=Vector2.INF
 	var least: float=INF
