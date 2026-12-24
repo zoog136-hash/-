@@ -414,15 +414,16 @@ func states() -> void:
 	world.mp = 5000
 	t.pass_time(1.05)
 	near(5000 - world.mp, maxi(int(camouflage.MinMPCost), ceili(world._effective_max_mp() * float(camouflage.MPCostPercent) / 1000000.0)), "카므플라주 MP of a second")
+	world.mp = 1
+	t.pass_time(1.05)
+	t.check(world.mp == 0 and not world.active_skill_buffs.has("카므플라주") and is_equal_approx(world.player.skill_speed_multiplier, 1.0) and is_equal_approx(world.player.modulate.a, 1.0), "without MP it ends, at %s times the speed" % world.player.skill_speed_multiplier)
 	# A refused payment gives the buff its attack took off back, speed included.
+	t.cast("카므플라주")
 	var kept: Dictionary = world._break_on_attack_buffs()
 	foe = t.spawn(Vector2(world.tile_size, 0))
 	t.check(kept.has("카므플라주") and world._queue_player_attack(foe, "melee", func() -> void: pass, 0.5) and is_equal_approx(world.player.skill_speed_multiplier, 1.0), "an attack ends 카므플라주 with its speed")
 	world._withdraw_player_attack(int(world.pending_attack.get("id", -1)), kept)
 	near(world.player.skill_speed_multiplier, 1.0 + value(79032, "FixedMoveSpeedBonus") / 1000000.0, "and a withdrawn attack gives both back")
-	world.mp = 1
-	t.pass_time(1.05)
-	t.check(world.mp == 0 and not world.active_skill_buffs.has("카므플라주") and is_equal_approx(world.player.skill_speed_multiplier, 1.0) and is_equal_approx(world.player.modulate.a, 1.0), "without MP it ends, at %s times the speed" % world.player.skill_speed_multiplier)
 	# 썬더 아머(미스틱): its defence is in unread InvokeOption rows, so the kept
 	# numbers stay beside the row that is read.
 	t.current_job = "뇌신"
