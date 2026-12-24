@@ -3184,6 +3184,10 @@ func _npc_dialogue_action(npc_id: String,node_id: String,action: String) -> void
 ## 사망 복구 -> recovery; an NPC with no function only shows its name.
 func _open_town_npc_function(npc: Dictionary) -> void:
 	var npc_id: String = str(npc.get("id",""))
+	var refusal: String = TOWN_NPCS.hideout_refusal(self,npc)
+	if not refusal.is_empty():
+		hud.show_message(refusal)
+		return
 	var function: String = TOWN_NPCS.primary_action(self,npc_id)
 	if TOWN_NPCS.is_placed_portal(npc) or (function == "teleport" and TOWN_NPCS.has_own_destination(npc)):
 		await _open_npc_destination(npc_id)
@@ -5429,7 +5433,7 @@ func _refresh_inventory_hud(refresh_bag: bool = false, blessing_charge: bool = f
 	var started: int=FRAME_HITCH.now()
 	_merge_native_stacks()
 	started = FRAME_HITCH.detail_next("loot.stack_fold_hud",started)
-	_sync_item_instances()
+	if not _counted_debit_is_current(): _sync_item_instances()
 	started = FRAME_HITCH.detail_next("loot.hud_sync",started)
 	combinations.invalidate();combinations.reconcile()
 	started = FRAME_HITCH.detail_next("loot.hud_combinations",started)
@@ -6711,7 +6715,12 @@ func _activate_inventory_impl(item_name: String, loading: bool, observed: Varian
 	elif observed is Dictionary and (observed.has("ask_box_count") or observed.has("box_quote")):
 		native_stack = preload("res://scripts/loot/box_open_quantity.gd").activate(self,item_name,selected_id,selected_source,observed)
 		if native_stack.is_empty():native_stack = stack_owner.try_use(self,item_name,selected_id,false)
-	else: native_stack = stack_owner.try_use(self,item_name,selected_id,false)
+	else:
+		# A use reads the worn items for its limits, its amount and its cooldown:
+		# checked once. A change of equipment drops what is held at once.
+		_worn_hold_begin()
+		native_stack = stack_owner.try_use(self,item_name,selected_id,false)
+		_worn_hold_end()
 	FRAME_HITCH.detail("item.use_native", route_started)
 	if native_stack.get("handled",false):
 		if observed is Dictionary:
@@ -6735,8 +6744,10 @@ func _activate_inventory_impl(item_name: String, loading: bool, observed: Varian
 				var publish: Callable = _publish_player_hud.bind(true, false, true) if domains == HUD_FULL else publish_hud.bind(domains, true)
 				if native_stack.get("blessing_only",false) or native_stack.get("blessing_experience",false):
 					publish=publish_ain_use_hud.bind(native_stack.get("blessing_experience",false))
+				_worn_hold_begin()
 				if hud.has_method("publish_committed_ticket_hud"): hud.publish_committed_ticket_hud(publish)
 				else: publish.call()
+				_worn_hold_end()
 				FRAME_HITCH.detail("item.consume_hud", hud_started)
 		return
 	if loading:
@@ -7235,8 +7246,8 @@ func _instance_sync_physical_rows() -> Array:
 		at += 9
 	return physical
 
-func _instance_sync_signature_of(physical: Array, context: Array) -> int:
-	return hash([inventory, physical, equipped_items, context[0], enhancement_levels, item_db.size(), catalog_item_variant_count.size(), context[1], next_item_instance_id, patch523_owner_state_problem])
+func _instance_sync_signature_of(physical: Array, context: Array, worn_hash: int = 0) -> int:
+	return hash([inventory, physical, worn_hash if worn_hash != 0 else equipped_items.hash(), context[0], enhancement_levels, item_db.size(), catalog_item_variant_count.size(), context[1], next_item_instance_id, patch523_owner_state_problem])
 
 ## Everything the walk reads that is not per bag name. The next ID and the
 ## owner problem text only matter to names that change anyway.
@@ -7312,17 +7323,55 @@ static func _instance_sync_row_name(value: Variant) -> String:
 ## if none of its other inputs changed since normalization.
 func _commit_native_play_use_items(next_inventory: Dictionary, next_instances: Dictionary, count_only: bool,
 		name_value: String = "", uid: String = "") -> void:
-	var synchronized: bool = count_only and _instance_sync_key != 0 and _instance_sync_key == _instance_sync_signature()
+	# The debit changes one count and one entry; the worn items and the rest of
+	# the physical table are read once for the signatures before and after it.
+	var worn_hash: int = 0
+	var physical: Array = []
+	var context: Array = []
+	if count_only and _instance_sync_key != 0:
+		worn_hash = equipped_items.hash()
+		physical = _instance_sync_physical_rows()
+		context = _instance_sync_context()
+	var synchronized: bool = count_only and _instance_sync_key != 0 and _instance_sync_key == _instance_sync_signature_of(physical, context, worn_hash)
+	var before_instances: Dictionary = item_instances
 	_counted_bag_debit = {}
 	if synchronized and not name_value.is_empty() and not uid.is_empty():
 		_counted_bag_debit = {"name":name_value, "id":uid, "before":ownership_revision,
 			"before_sync":_instance_sync_key, "before_instances":item_instances, "before_count":inventory.get(name_value, 0)}
 	inventory = next_inventory
 	item_instances = next_instances
-	if synchronized: _instance_sync_key = _instance_sync_signature()
+	if synchronized:
+		if not _same_instance_rows(before_instances, uid): physical = _instance_sync_physical_rows()
+		_instance_sync_key = _instance_sync_signature_of(physical, context, worn_hash)
 	if not _counted_bag_debit.is_empty():
 		_counted_bag_debit["after"] = ownership_revision
 		_counted_bag_debit["after_sync"] = _instance_sync_key
+		_counted_bag_debit["frame"] = Engine.get_process_frames()
+		_counted_bag_debit["equipment"] = _equipment_changes
+
+## Every physical entry but `uid` is the one it was, and that one keeps the
+## fields the sync signature reads (a debit edits only its quantities).
+func _same_instance_rows(before: Dictionary, uid: String) -> bool:
+	if uid.is_empty() or before.size() != item_instances.size(): return false
+	for key: Variant in item_instances:
+		var entry: Variant = item_instances[key]
+		var previous: Variant = before.get(key)
+		if is_same(entry, previous): continue
+		if str(key) != uid or not entry is Dictionary or not previous is Dictionary: return false
+		for field: String in ["name", "level", "element", "element_level", "bless_state"]:
+			if entry.get(field) != previous.get(field): return false
+		if entry.has("source_native_stack_receipt") != previous.has("source_native_stack_receipt"): return false
+		var record: Variant = entry.get("record")
+		var held: Variant = previous.get("record")
+		if not is_same(record, held) and (not record is Dictionary or not held is Dictionary or record.get("sourceId") != held.get("sourceId") or record.size() != held.size()): return false
+	return true
+
+## The counted debit just committed is still the last change of the bag: its
+## signatures were made from this very state, so it needs no second walk.
+func _counted_debit_is_current() -> bool:
+	return not _counted_bag_debit.is_empty() and _counted_bag_debit.get("after", -1) == ownership_revision \
+		and _counted_bag_debit.get("after_sync") == _instance_sync_key and _counted_bag_debit.get("frame") == Engine.get_process_frames() \
+		and _counted_bag_debit.get("equipment") == _equipment_changes
 
 func _sync_item_instances_now() -> void:
 	_sync_item_instance_walk(null)
@@ -17553,7 +17602,7 @@ func _competition523_enter_impl(id: int, ticket: Dictionary, loading: bool) -> D
 		_update_hud()
 	if player.auto_enabled:player.set_auto_enabled(false)
 	return {"ok":true,"saved":true,"land_id":row.arrival.land_id,"cost":row.tariff.TeleportCost,
-		"reason":str(row.arrival_text) if not str(row.get("arrival_text","")).is_empty() else str(row.name)+" 원본 입구로 이동했습니다 · 오프라인 탐방"}
+		"reason":str(row.arrival_text) if not str(row.get("arrival_text","")).is_empty() else str(row.name)+"에 도착했습니다."}
 
 func competition523_return() -> Dictionary:
 	var model: Script=preload("res://scripts/dungeons/competition_dungeon523.gd")

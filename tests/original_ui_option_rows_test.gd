@@ -136,8 +136,24 @@ func _reset_review() -> void:
 		host.edits.clear()
 	host.free()
 
+## A touch panel authored in a page's ListView (a settings row) hands its
+## drag to that list; one outside a list keeps consuming it.
+func _row_panels_drag() -> void:
+	var panel: Dictionary={"_offset":2,"classname":"Panel","options":{"widgetOptions":{"name":"Panel_Row","touchEnabled":1}},"children":[]}
+	var list: Dictionary={"_offset":1,"classname":"ListView","options":{"widgetOptions":{"name":"ListView","touchEnabled":1}},"children":[panel]}
+	var settings:=WINDOW.new()
+	var scope: Array[int]=[]
+	var bindings: Dictionary={}
+	settings._walk(list,"page.csb","Page",[],{},scope,bindings,[],{},"")
+	var input: Variant=bindings.get(2,{}).get("input")
+	check(input is Callable and input.get_bound_arguments()==["Page/ListView"] and not bindings[2].has("role"),"a settings row hands its drag to its list")
+	bindings.clear()
+	settings._walk(panel,"page.csb","Page",[],{},scope,bindings,[],{},"")
+	check(bindings.get(2,{}).get("role")=="consume","a panel outside a list keeps its touch")
+
 func _run() -> void:
 	_reset_review()
+	_row_panels_drag()
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(Prefs.OPTION_PATH))
 	Prefs.reload_saved()
 	check(Prefs.active_fps()==60 and Prefs.search_radius_cells()==60 and Prefs.power_save_msec()==0,"defaults keep the TWILIGHT frame cap, search radius and power use")
@@ -250,10 +266,45 @@ func _real_pack(pack_dir: String) -> void:
 					check(not row.is_empty() and window.hunt_page==entry[0],"the 조작 menu opens "+str(entry[1])+" by touch")
 				await _rows(window,host,name)
 		else:await _rows(window,host,name)
+		await _drag_from_row_text(window,name)
 	window.close()
 	await process_frame
 	parent.queue_free()
 	host.world.queue_free()
+	await process_frame
+
+## A finger that lands on a row's text scrolls the page's lists.
+func _drag_from_row_text(window: Object, name: String) -> void:
+	for key: String in window._scrolls.keys():
+		var state: Dictionary=window._scrolls[key]
+		if not state.has("base") or float(state.min)>=-1.0:continue
+		window._scroll_to(key,0.0)
+		var list: String=key.substr(key.rfind("/")+1)
+		var row: Node2D=null
+		for entry: String in window._out:
+			if entry.contains("/"+list+"/") and entry.ends_with("/Label"):
+				var target: Dictionary=window._locate(window._scene,window._out,entry.trim_prefix("/"))
+				if target.get("ok",false) and (target.player.source_nodes.get(target.offset) as Node2D).is_visible_in_tree():
+					row=target.player.source_nodes[target.offset]
+					break
+		check(row!=null,"a row text of "+name+"/"+list)
+		if row==null:continue
+		var at: Vector2=row.get_global_transform_with_canvas().origin
+		await _finger(at,true)
+		for step: int in 4:
+			var move:=InputEventScreenDrag.new()
+			move.position=at+Vector2(0.0,-20.0*float(step+1))
+			move.relative=Vector2(0.0,-20.0)
+			root.push_input(move,true)
+			await process_frame
+		await _finger(at+Vector2(0.0,-80.0),false)
+		check(float(state.value)<-20.0,"a drag from the row text scrolls "+name+"/"+list+": "+str(state.value))
+
+func _finger(at: Vector2, pressed: bool) -> void:
+	var touch:=InputEventScreenTouch.new()
+	touch.pressed=pressed
+	touch.position=at
+	root.push_input(touch,true)
 	await process_frame
 
 ## The Trade_List_Button row of the 조작 menu for `page`.
