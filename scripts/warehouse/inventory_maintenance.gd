@@ -100,7 +100,10 @@ func mode_changed(enabled: bool) -> void:
 		schedule_machine.paused = false
 		schedule_machine.status = ""
 		# 스케줄 시작 전 부족한 소모품 구매 먼저 시작 (schedule start = AUTO on).
-		if schedule_enabled() and not reconnect_wait: schedule_machine.start_buy(schedule_settings())
+		if schedule_enabled() and not reconnect_wait:
+			var no_way_back: String = TOWER_RETURN.warning(world) if is_instance_valid(world) else ""
+			if not no_way_back.is_empty(): schedule_message(no_way_back)
+			schedule_machine.start_buy(schedule_settings())
 	if settings().armed:
 		_pause("AUTO 모드를 직접 변경해 정비를 중지했습니다. 다시 확인해주세요")
 	elif enabled:
@@ -483,7 +486,9 @@ func schedule_use_return_scroll(key: String) -> Dictionary:
 func schedule_stock(do_store: bool, do_sell: bool, next_schedule: Dictionary) -> Dictionary:
 	var local: Dictionary = settings()
 	local["schedule"] = next_schedule
+	owner.held_names = TOWER_RETURN.held(world,next_schedule.get("record",{}))
 	var plan: Dictionary = preview(do_store,do_sell) if do_store or do_sell else {"ok":true,"cart":[]}
+	owner.held_names.clear()
 	if not plan.get("ok",false): return plan
 	if plan.cart.is_empty():
 		var next: Dictionary = owner.state.duplicate(true)

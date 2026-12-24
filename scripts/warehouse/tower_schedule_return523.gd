@@ -11,13 +11,33 @@ const EFFECTS = preload("res://scripts/loot/source523_item_effects.gd")
 const STACK = preload("res://scripts/loot/current523_native_stack.gd")
 const RAID = preload("res://scripts/clan523/clan523_raid.gd")
 const SOURCE = preload("res://scripts/resources/current523_definition_rows.gd")
-## Land.ID of every tower floor (오만 1~10층, 정상, 신념 1~4층).
-const FLOORS: Array[int] = [22792,22802,22812,22822,22832,22842,22852,22862,22872,22882,22901,47914,48274,48774,49324]
+## Land.ID of every tower floor reached by scroll (오만 2~10층, 정상, 신념
+## 2~4층). The first floors (22792, 47914) are reached through the village
+## portal, so a schedule returns to them without a scroll, as before.
+const FLOORS: Array[int] = [22802,22812,22822,22832,22842,22852,22862,22872,22882,22901,48274,48774,49324]
 
 ## True when this recorded spot is on a tower floor the player is not on now.
 static func applies(world: Node, record: Dictionary) -> bool:
 	return record.get("kind") == "source" and int(record.get("land_id",-1)) in FLOORS and world.has_method("orim_current_land") \
 		and int(world.orim_current_land().get("land_id",-1)) != int(record.land_id)
+
+## Bag names the schedule's town stop must not store or sell: this floor's own
+## scrolls and amulet, which bring it back.
+static func held(world: Node, record: Dictionary) -> Array[String]:
+	var names: Array[String] = []
+	if not applies(world,record): return names
+	for name_value: Variant in world.inventory:
+		var item: Dictionary = world._find_catalog_item_record(str(name_value))
+		if not item.is_empty() and EFFECTS.claims(item) == "teleport_location" and int(EFFECTS.location_teleport(item).get("land_id",-1)) == int(record.land_id): names.append(str(name_value))
+	return names
+
+## What to tell the player when AUTO starts here with a schedule but without
+## the way back ("" = nothing).
+static func warning(world: Node) -> String:
+	if not world.has_method("orim_current_land"): return ""
+	var land_id: int = int(world.orim_current_land().get("land_id",-1))
+	if not land_id in FLOORS or not floor_item(world,land_id).is_empty(): return ""
+	return "%s 이동 주문서가 없습니다 · 스케줄이 마을에 다녀오면 그곳에서 멈춥니다" % floor_name(land_id)
 
 ## The bag's item for this floor: {"name", "record", "reusable"} or {}.
 static func floor_item(world: Node, land_id: int) -> Dictionary:

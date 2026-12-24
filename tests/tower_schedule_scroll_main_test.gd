@@ -68,11 +68,26 @@ func play() -> void:
 	if not check(entered.get("ok",false) and land()==FLOOR,"on 오만의 탑 2층: "+str(entered.get("reason",""))):return
 	var record: Dictionary=host.schedule_record_position()
 	check(record.kind=="source" and int(record.land_id)==FLOOR and not RETURN.applies(world,record),"the hunting spot is recorded; on the floor itself no scroll is asked for")
+	check(RETURN.warning(world).contains("이동 주문서가 없습니다"),"AUTO with a schedule starts here with a warning: "+RETURN.warning(world))
 	if not await to_town():return
+	check(RETURN.warning(world).is_empty(),"none elsewhere")
 	var none: Dictionary=host.schedule_reenter(record)
 	check(not none.ok and land()==4 and str(none.reason).contains("이동 주문서가 없어 마을에서 멈춥니다"),"no scroll: it stays in town and says why: "+str(none.reason))
 	var scroll: String=grant(SCROLL,2)
 	if scroll.is_empty():return
+	# The town stop keeps the way back, whatever is registered for it.
+	var auto: RefCounted=world.inventory_automation
+	for mode: String in ["deposit","sell"]:
+		var before: Dictionary=auto.state.duplicate(true)
+		auto.state[mode]=[{"name":scroll,"id":"","keep":0,"identity":auto._identity(scroll,"")}]
+		var next: Dictionary=host.schedule_settings()
+		next.record=record
+		var stocked: Dictionary=host.schedule_stock(mode=="deposit",mode=="sell",next)
+		check(stocked.ok and int(world.inventory.get(scroll,0))==2 and auto.state[mode].size()==1,"the schedule's %s leaves the floor's scroll in the bag: %s"%[mode,stocked])
+		var plan: Dictionary=auto.preview(mode)
+		if mode=="deposit":check(plan.ok and plan.cart.size()==1 and int(plan.cart[0].quantity)==2,"the player's own deposit still takes it: %s"%[plan.get("cart",plan)])
+		check(auto.held_names.is_empty() and RETURN.held(world,{"kind":"source","land_id":4,"cell":record.cell}).is_empty(),"nothing is held for another ground, nor after the town stop")
+		auto.state=before
 	world.level=60
 	var low: Dictionary=host.schedule_reenter(record)
 	check(not low.ok and land()==4 and int(world.inventory.get(scroll,0))==2,"below the floor's level nothing is spent: "+str(low.reason))
@@ -93,5 +108,14 @@ func play() -> void:
 		if not await to_town():return
 	var field: Dictionary={"kind":"source","land_id":4,"cell":world.orim_current_land().cell}
 	check(not RETURN.applies(world,field) and host.schedule_reenter(field).ok,"an ordinary hunting ground is re-entered as before")
+	# The first floors are behind the village portal, not a scroll.
+	for first: Array in [[22792,33172],[47914,204424]]:
+		check(not first[0] in RETURN.FLOORS,"Land %d takes no scroll"%first[0])
+	var one: Dictionary=preload("res://scripts/resources/current523_definition_rows.gd").row("Territories",33172)
+	check(world.content523_enter_land(22792,[int(one.StartX),int(one.StartY),int(one.EndX),int(one.EndY)],world.DUNGEON523_ENTRY_WAIVE+world.MAP523_ARRIVAL_WAIVE).ok and RETURN.warning(world).is_empty(),"on 오만의 탑 1층: no warning")
+	var floor_one: Dictionary=host.schedule_record_position()
+	if not await to_town():return
+	world.inventory.erase(amulet)
+	check(host.schedule_reenter(floor_one).ok and land()==22792,"back to 오만의 탑 1층 without a scroll")
 	world.queue_free()
 	await process_frame
