@@ -94,6 +94,8 @@ func refresh() -> void:
 	var captions: Array[String] = []
 	for rule: Dictionary in rules:
 		captions.append(str(rule.name)+(" ["+str(rule.id)+"]" if str(rule.get("id","")) != "" else "")+" · 남김 %d" % int(rule.get("keep",0)))
+		var refusal: String = world.inventory_automation.sale_refusal(str(rule.name),str(rule.get("id",""))) if mode == "sell" and int(world.inventory.get(rule.name,0)) > 0 else ""
+		if not refusal.is_empty(): captions[-1] += " · 판매 안 함(%s)" % refusal
 	summary.text = "자동 %s %d항목 · 설정 저장됨\n%s\n%s" % ["보관" if mode == "deposit" else "판매",rules.size(),", ".join(captions) if not captions.is_empty() else "대상을 직접 등록하세요.","TWILIGHT 기존 매입가 적용 · 잠금/장착/귀속/퀘스트 보호" if mode == "sell" else "잠금/장착/퀘스트 보호 · 개별 장비 상태 보존"]
 	# Keep long saved lists inspectable without pushing controls off small screens.
 	summary.max_lines_visible = 3

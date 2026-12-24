@@ -321,6 +321,9 @@ func _select(index: int) -> void:
 	category_action.visible = mode == "sell" and bool(item.virtual)
 	details.text = "#%s %s\n%s" % [id,str(item.label),"범주 선택자 · 실제 아이템 등록 안 함" if item.virtual else "원본 TestItem · 자동 처리 보류" if item.test_item else ("소지: "+str(held.name) if not held.is_empty() else "일치하는 소지품 없음 · 이름 추정 연결 안 함")]
 	if mode == "sell" and not item.virtual: details.text += "\n매입 %d 아데나 · %s" % [unit,str(original.price_basis)] if original.get("ok",false) else "\n%s" % str(original.get("reason","원본 매입 대상이 아닙니다"))
+	# A held item automatic sale leaves alone, registered or not, says why.
+	var refusal: String = service.sale_refusal(str(held.name),"") if mode == "sell" and not held.is_empty() and str(world._enhancement_kind_for_record(held)).is_empty() else ""
+	if not refusal.is_empty(): details.text += "\n자동 판매 안 함: "+refusal
 
 func _source_item_image(item_class_id: int) -> Dictionary:
 	return SOURCE_IMAGES.describe_item_class(item_class_id) if SOURCE_IMAGES.selected() else {}
