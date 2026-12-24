@@ -1,6 +1,8 @@
 extends "res://scripts/ui/original_ui/source_main_window_kit.gd"
 const Texts=preload("res://scripts/ui/use_refusal_text.gd")
 const NO_RESULT=["UITextData_Korean",13561,"현재 판매 중인 아이템이 없습니다.\n\n검색 조건이 올바르게 설정되어 있는지 확인해주세요."]
+## Trade_Tab_Search Text_Message as stored.
+const CHOOSE_TEXT="아이템 종류를 선택하거나 검색할 아이템 이름을 입력하세요."
 ## The original 523 거래소 window (Trade_All, 서버 거래소) over the offline
 ## trade runtime (scripts/exchange/trade523_market.gd: original category
 ## tree, frozen real-server rows, TWILIGHT 근사 rows, 판매 / 정산 rules).
@@ -183,9 +185,69 @@ func _trim_icon_caches(slack: int) -> void:
 			pack.trim_texture_cache(int(floors.get(pack.get_instance_id(),0))+slack)
 
 func _stage() -> Dictionary:
+	_popup_scene=null
 	var result: Dictionary=super._stage()
 	_trim_icon_caches(ICON_CACHE_SLACK_BYTES)
 	return result
+
+## --- In-place updates ----------------------------------------------------------
+## A press changes only what it affects: the bound texts and states that
+## differ and the named lists. Anything else (another tab, popup or list
+## view, whose nodes are not mounted) builds the window.
+var _shown_spec: Dictionary={}
+var _popup_scene: Node2D
+
+## `keep`: the same list again (새로 고침, a purchase) stays where it was.
+func _update(lists: Array, keep: bool=false) -> Dictionary:
+	if not is_open():return _stage()
+	var before: Dictionary=_shown_spec
+	if not _write_changes(before,_spec()):return _stage()
+	for name: String in lists:
+		var suffix: String=SEARCH+str({"tree":"ListView_Button","items":"Tab_Search_Category/ListView","results":"Tab_Search_Result/ListView"}[name])
+		var list: Dictionary=_list(_scene,_out,suffix)
+		if not list.get("ok",false):return _stage()
+		var at: float=float(_scrolls.get(list.key,{}).get("value",0.0)) if name=="tree" or keep else 0.0
+		for row: Node in (list.content as Node).get_children():
+			if row.get_meta(ROW_LIST_META,"")!=list.key:continue
+			(row as Node2D).hide()
+			row.queue_free()
+		_scrolls.erase(list.key)
+		var filled: Dictionary=_fill_tree(_scene,_out) if name=="tree" else (_fill_items(_scene,_out) if name=="items" else _fill_results(_scene,_out))
+		if not filled.get("ok",false):return _stage()
+		_scroll_to(list.key,at)
+		last_result.filled[{"tree":"category_rows","items":"items","results":"listings"}[name]]=filled.rows
+	_trim_icon_caches(ICON_CACHE_SLACK_BYTES)
+	return last_result
+
+func _write_changes(before: Dictionary, after: Dictionary) -> bool:
+	if not _same_unbound(before,after) or not _apply_changed_bindings(_scene,_out,before,after):return false
+	_shown_spec=after
+	return true
+
+## 검색 조건 popup: only its own buttons, sliders and step captions.
+func _update_filter() -> Dictionary:
+	if not is_open() or popup!="filter":return _stage()
+	var spec: Dictionary=_filter_spec()
+	var before: Dictionary={}
+	for path: String in spec:
+		before[path]=_shown_spec.get(path,{})
+		# The step sliders wake up with an element (no bound state of the scene).
+		if spec[path].get("role")!="source_slider" or before[path].get("displaystate",true)==spec[path].get("displaystate",true):continue
+		var slider: Dictionary=_locate(_scene,_out,path)
+		if not slider.get("ok",false):return _stage()
+		slider.player.source_nodes[slider.offset].get_meta("source_slider").set_enabled(spec[path].displaystate)
+		before[path]=before[path].merged({"displaystate":spec[path].displaystate},true)
+	var whole: Dictionary=_shown_spec
+	if not _write_changes(before,spec):return _stage()
+	_shown_spec=whole.merged(spec,true)
+	return last_result
+
+func _drop_popup() -> void:
+	if is_instance_valid(_popup_scene):
+		_popup_scene.hide()
+		_popup_scene.queue_free()
+	_popup_scene=null
+	if last_result.get("filled") is Dictionary:last_result.filled.erase("popup_member")
 
 ## --- View model ----------------------------------------------------------------
 
@@ -323,7 +385,15 @@ func _spec() -> Dictionary:
 		"calculate":spec.merge(_calculate_spec(),true)
 		"history":spec.merge(_history_spec(),true)
 	if popup=="keypad":spec.merge(_keypad_spec(),true)
+	_pending_spec=spec
 	return spec
+
+var _pending_spec: Dictionary={}
+
+func _build_stage() -> Dictionary:
+	var built: Dictionary=super._build_stage()
+	_shown_spec=_pending_spec if built.get("ok",false) else {}
+	return built
 
 func _search_spec() -> Dictionary:
 	var spec: Dictionary={}
@@ -337,7 +407,7 @@ func _search_spec() -> Dictionary:
 	var items: Array=_view.get("items",[])
 	var save_issue: String=str(_view.get("save_problem",""))
 	var no_listings: bool=showing_result and _view.get("listings",[]).is_empty()
-	spec[SEARCH+"Text_Message"]={"visible":not save_issue.is_empty() or no_listings or (not showing_result and items.is_empty())}
+	spec[SEARCH+"Text_Message"]={"role":"source_text","text":CHOOSE_TEXT,"visible":not save_issue.is_empty() or no_listings or (not showing_result and items.is_empty())}
 	if not save_issue.is_empty():
 		spec[SEARCH+"Text_Message"].merge({"role":"source_text","text":"거래소 저장을 확인해 주세요. 기존 내역은 보존됩니다."},true)
 	elif no_listings:
@@ -534,12 +604,17 @@ func _filter_slider(percent: float, group: String, end: int) -> Dictionary:
 	if end==0:span[0]=mini(stop,int(span[1]))
 	else:span[1]=maxi(stop,int(span[0]))
 	_draft[group]=span
-	_stage()
+	_update_filter()
+	# The drag moved the ball itself: it rests on the stop that is applied, also
+	# when that is the one it came from or the other end's.
+	var path: String=FILTER+"ListView_Filter/"+str({"enchant":"Panel_Enchant","steps":"Panel_Attribute"}[group])+"/Nd_Step/"+["Slider_Left","Slider_Right"][end]
+	var ball: Dictionary=_locate(_scene,_out,path)
+	if ball.get("ok",false):ball.player.set_bound_percent(ball.offset,float(_range_spec()[path].percent))
 	return {"ok":true,"range":span}
 
 func _filter_element(element: String) -> Dictionary:
 	_draft["element"]=element
-	return _stage()
+	return _update_filter()
 
 static func _names(codes: Array, names: Dictionary) -> String:
 	var parts: PackedStringArray=[]
@@ -573,6 +648,13 @@ func _class_spec(c: String) -> Dictionary:
 
 func _fill(root: Node2D, out: Dictionary) -> Dictionary:
 	if _view.reclaimable:_fit_reclaim_label(root,out)
+	if tab=="search":
+		_place_conditions(root,out)
+		_part_item_links(root,out)
+	if popup=="filter":_fit_first_step(root,out)
+	for name: String in [SEARCH+"Popup_Filter","Trade_Popup_Keypad"]:
+		var front: Dictionary=_locate(root,out,name)
+		if front.get("ok",false):(front.player.source_nodes[front.offset] as Node2D).z_index=POPUP_Z
 	var filled: Dictionary={"tab":tab,"popup":popup}
 	match tab:
 		"search":
@@ -602,6 +684,56 @@ func _fill(root: Node2D, out: Dictionary) -> Dictionary:
 	if popup=="keypad":call_deferred("_attach_editor")
 	return filled.merged({"ok":true})
 
+## The popups lie over the window. Its rows hold nodes with an authored zOrder
+## (an order among siblings only, here a z_index of the whole window), which
+## showed through them.
+const POPUP_Z: int=8
+
+func _label_of(root: Node2D, out: Dictionary, suffix: String) -> Node2D:
+	var located: Dictionary=_locate(root,out,suffix)
+	var owner: Variant=located.player.source_nodes.get(located.offset) if located.get("ok",false) else null
+	return owner.get_meta("source_text") if is_instance_valid(owner) and owner.has_meta("source_text") else null
+
+## Label_Step_1_On is stored with fontSize 100; the other nine steps have 18.
+func _fit_first_step(root: Node2D, out: Dictionary) -> void:
+	var step: String=FILTER+"ListView_Filter/Panel_Attribute/Nd_Step/Label_Step_1_"
+	var lit: Node2D=_label_of(root,out,step+"On")
+	var off: Node2D=_label_of(root,out,step+"Off")
+	if lit==null or off==null:return
+	var options: Dictionary=lit.original_options.duplicate(true)
+	options.fontSize=off.original_options.fontSize
+	lit.configure(lit.original_font,options,lit.original_size)
+
+## The applied conditions side by side: each is as wide as its text (the
+## authored cells hold 94), narrowed together when the 378 wide list is short.
+const CONDITION_LABELS: Array[String]=["Label_Enchant","Label_Elemental","Label_Bless","Label_Grade"]
+const CONDITION_GAP: float=14.0
+const CONDITION_WIDTH: float=378.0
+func _place_conditions(root: Node2D, out: Dictionary) -> void:
+	var labels: Array[Node2D]=[]
+	var total: float=-CONDITION_GAP
+	for name: String in CONDITION_LABELS:
+		var label: Node2D=_label_of(root,out,SEARCH+"Nd_Details/ListView/"+name)
+		if label==null:continue
+		labels.append(label)
+		total+=label.source_block().size.x+CONDITION_GAP
+	var fit: float=minf(1.0,CONDITION_WIDTH/maxf(1.0,total))
+	var left: float=0.0
+	for label: Node2D in labels:
+		var block: Rect2=label.source_block()
+		var origin: Node2D=label.get_parent()
+		label.scale=Vector2(fit,fit)
+		label.position=Vector2(left-origin.position.x-(origin.get_parent() as Node2D).position.x-block.position.x*fit,block.get_center().y*(1.0-fit))
+		left+=(block.size.x+CONDITION_GAP)*fit
+
+## Btn_Collection and Btn_Production are authored on one spot (187 wide). An
+## item with both keeps them side by side (TWILIGHT 근사).
+const ITEM_LINK_STEP: float=195.0
+func _part_item_links(root: Node2D, out: Dictionary) -> void:
+	if result_item<=0 or _craft_links(result_item).is_empty():return
+	var located: Dictionary=_locate(root,out,SEARCH+"Btn_Collection")
+	if located.get("ok",false):(located.player.source_nodes[located.offset] as Node2D).position.x-=ITEM_LINK_STEP
+
 func _fit_reclaim_label(root: Node2D, out: Dictionary) -> void:
 	var suffix: String="Btn_Sell_On" if tab=="sell" else "Btn_Sell_Off"
 	var located: Dictionary=_locate(root,out,S+"Nd_TabMenu/"+suffix+"/Label")
@@ -616,6 +748,7 @@ func _fit_reclaim_label(root: Node2D, out: Dictionary) -> void:
 
 func _fill_tree(root: Node2D, out: Dictionary) -> Dictionary:
 	var rows: Array=[]
+	var subs: Dictionary={}
 	# A category tap restages the tree. Only its currently shown authored
 	# face needs a texture, label and hit target in this stage.
 	for top: Dictionary in market.categories():
@@ -627,14 +760,41 @@ func _fill_tree(root: Node2D, out: Dictionary) -> Dictionary:
 			"Panel/Btn_Pressed/Img_World":{"visible":false},"Panel/Nd_Star":{"visible":false}}})
 		if on:
 			for child: Dictionary in top.children:
-				var picked: bool=int(child.id)==category
-				var name: String=str(child.name)
-				rows.append({"member":SUB_ROW,"spec":{"Panel/Btn_Normal":{"visible":not picked,"exclude":picked,"activate":Callable(self,"_category_pressed").bind(int(child.id))},
-					"Panel/Btn_Pressed":{"visible":picked,"exclude":not picked,"activate":Callable(self,"_category_pressed").bind(int(child.id))},
-					"Panel/Btn_Normal/Label":{"role":"source_text","text":name},"Panel/Btn_Pressed/Label":{"role":"source_text","text":name}}})
+				subs[int(child.id)]=rows.size()
+				rows.append(_sub_row(child))
 	var listed: Dictionary=_fill_list(root,out,SEARCH+"ListView_Button",rows)
 	if not listed.get("ok",false):return listed
+	_sub_scenes.clear()
+	for id: int in subs:_sub_scenes[id]=listed.scenes[subs[id]]
 	return {"ok":true,"rows":rows.size()}
+
+func _sub_row(child: Dictionary) -> Dictionary:
+	var picked: bool=int(child.id)==category
+	var name: String=str(child.name)
+	return {"member":SUB_ROW,"spec":{"Panel/Btn_Normal":{"visible":not picked,"exclude":picked,"activate":Callable(self,"_category_pressed").bind(int(child.id))},
+		"Panel/Btn_Pressed":{"visible":picked,"exclude":not picked,"activate":Callable(self,"_category_pressed").bind(int(child.id))},
+		"Panel/Btn_Normal/Label":{"role":"source_text","text":name},"Panel/Btn_Pressed/Label":{"role":"source_text","text":name}}}
+
+## Mounted sub category rows by id. Another sub category of the open list
+## remakes only the row left and the row pressed, in their places.
+var _sub_scenes: Dictionary={}
+func _repick_subs(ids: Array[int]) -> bool:
+	for top: Dictionary in market.categories():
+		for child: Dictionary in top.children:
+			var old: Variant=_sub_scenes.get(int(child.id))
+			if int(child.id) not in ids or not is_instance_valid(old):continue
+			var row: Dictionary=_sub_row(child)
+			var key: String=str((old as Node).get_meta(ROW_LIST_META,""))
+			var built: Dictionary=_scene_of(row.member,row.spec,{},key)
+			if not built.get("ok",false):return false
+			built.scene.position=(old as Node2D).position
+			(old as Node).get_parent().add_child(built.scene)
+			built.scene.set_meta(ROW_LIST_META,key)
+			_forward_row_drags(built.scene,key)
+			(old as Node2D).hide()
+			(old as Node).queue_free()
+			_sub_scenes[int(child.id)]=built.scene
+	return true
 
 func _slot_spec(prefix: String) -> Dictionary:
 	var spec: Dictionary={}
@@ -904,6 +1064,8 @@ func _mount_popup(root: Node2D) -> Dictionary:
 	var built: Dictionary=_scene_of(BUY_POPUP,spec,out)
 	if not built.get("ok",false):return built
 	root.add_child(built.scene)
+	built.scene.z_index=POPUP_Z
+	_popup_scene=built.scene
 	if item_class_id>0:_class_picture(built.scene,out,"Nd_Item/Common_Slim_ItemSlot/Sp_IconSample",item_class_id)
 	return {"ok":true,"member":BUY_POPUP}
 
@@ -942,7 +1104,14 @@ func _release_editor() -> void:
 
 ## --- Actions -------------------------------------------------------------------
 
+## The popups lie over the window: what is behind them takes no press (they
+## have no full-screen touch panel of their own; the original's input rule is
+## not confirmed). The tabs above 검색 조건 and the name search stay usable.
+func _behind_popup() -> bool:
+	return not popup.is_empty()
+
 func _set_tab(name: String) -> Dictionary:
+	if popup=="buy":return _ignore()
 	tab=name
 	popup=""
 	result_item=0
@@ -950,31 +1119,40 @@ func _set_tab(name: String) -> Dictionary:
 
 func _top_pressed(id: int) -> Dictionary:
 	if _dragged():return {"ok":true,"ignored_after_drag":true}
+	if _behind_popup():return _ignore()
 	open_top=0 if open_top==id else id
 	category=id
 	result_item=0
-	return _stage()
+	return _update(["tree","items"])
 
 func _category_pressed(id: int) -> Dictionary:
 	if _dragged():return {"ok":true,"ignored_after_drag":true}
+	if _behind_popup():return _ignore()
+	var left: int=category
 	category=id
 	result_item=0
-	return _stage()
+	# With offers shown the item list is not mounted: the window is built.
+	if is_open() and _shown_spec.has(SEARCH+"Tab_Search_Category/Btn_Reset") and _sub_scenes.has(id) and _repick_subs([left,id]):return _update(["items"])
+	return _update(["tree","items"])
 
 func _item_pressed(id: int, bless: int=1) -> Dictionary:
 	if _dragged():return {"ok":true,"ignored_after_drag":true}
+	if _behind_popup():return _ignore()
 	result_item=id
 	result_bless=bless
 	return _stage()
 
 func _back_to_items() -> Dictionary:
+	if _behind_popup():return _ignore()
 	result_item=0
 	return _stage()
 
 func _refresh_pressed() -> Dictionary:
-	return _stage()
+	if _behind_popup():return _ignore()
+	return _update(["results" if result_item>0 else "items"],true)
 
 func _reset_search() -> Dictionary:
+	if _behind_popup():return _ignore()
 	category=0
 	open_top=0
 	query=""
@@ -983,6 +1161,7 @@ func _reset_search() -> Dictionary:
 	return _stage()
 
 func _open_keypad() -> Dictionary:
+	if _behind_popup():return _ignore()
 	popup="keypad"
 	return _stage()
 
@@ -1002,17 +1181,30 @@ func _clear_query() -> Dictionary:
 	return {"ok":true}
 
 func _close_popup() -> Dictionary:
+	var bought: bool=popup=="buy" and is_instance_valid(_popup_scene)
 	_end_purchase()
 	_release_editor()
 	popup=""
-	return _stage()
+	if not bought:return _stage()
+	_drop_popup()
+	return last_result
+
+## A quick second tap on 확 인 falls on the offer that lay behind the popup.
+const AFTER_PURCHASE_MSEC: int=400
+var _bought_at: int=-AFTER_PURCHASE_MSEC
 
 func _listing_pressed(key: String) -> Dictionary:
 	if _dragged():return {"ok":true,"ignored_after_drag":true}
+	if Time.get_ticks_msec()-_bought_at<AFTER_PURCHASE_MSEC:return _ignore()
+	if _behind_popup():return _ignore()
 	_close_item_details()
 	popup="buy"
 	popup_key=key
-	return _stage()
+	if not is_open() or not last_result.get("filled") is Dictionary:return _stage()
+	var shown: Dictionary=_mount_popup(_scene)
+	if not shown.get("ok",false):return _stage()
+	last_result.filled["popup_member"]=shown.member
+	return last_result
 
 static func _offer_terms(row: Dictionary) -> Array:
 	return [str(row.get("key","")),int(row.get("item_class_id",0)),int(row.get("bless_raw",1)),
@@ -1042,11 +1234,14 @@ func _buy_confirmed(serial: int=-1) -> Dictionary:
 	_message(str(result.get("message",result.get("reason",""))))
 	if result.get("ok",false) and _current_listings().is_empty():result_item=0
 	phase=FRAME_HITCH.detail_next("trade.listings",phase)
-	_stage()
+	_drop_popup()
+	_update(["results"] if result_item>0 else [],true)
+	if result.get("ok",false):_bought_at=Time.get_ticks_msec()
 	FRAME_HITCH.detail("trade.window_stage",phase)
 	return result
 
 func _open_filter() -> Dictionary:
+	if _behind_popup():return _ignore()
 	_close_item_details()
 	_release_editor()
 	_draft=conditions.duplicate(true)
@@ -1060,11 +1255,11 @@ func _filter_toggle(group: String, code: int) -> Dictionary:
 	else:chosen.append(code)
 	chosen.sort()
 	_draft[group]=chosen
-	return _stage()
+	return _update_filter()
 
 func _filter_reset() -> Dictionary:
 	_draft=default_conditions()
-	return _stage()
+	return _update_filter()
 
 func _filter_apply() -> Dictionary:
 	conditions=default_conditions()
@@ -1074,20 +1269,23 @@ func _filter_apply() -> Dictionary:
 	return _stage()
 
 func _toggle_class() -> Dictionary:
+	if _behind_popup():return _ignore()
 	choosing_class=not choosing_class
 	return _stage()
 
 func _choose_class(class_id: int) -> Dictionary:
+	if _behind_popup():return _ignore()
 	class_filter=class_id
 	choosing_class=false
 	return _stage()
 
 func _sort_pressed(index: int) -> Dictionary:
+	if _behind_popup():return _ignore()
 	if sort_key==index:sort_up=not sort_up
 	else:
 		sort_key=index
 		sort_up=true
-	return _stage()
+	return _update(["results"])
 
 func _has_collection(item_class_id: int) -> bool:
 	var owner: Object=world()
@@ -1107,6 +1305,7 @@ func _craft_links(item_class_id: int) -> Array[Dictionary]:
 
 ## 컬렉션 이동: the item's original collection over the trade window.
 func _collection_pressed() -> Dictionary:
+	if _behind_popup():return _ignore()
 	var id: int=result_item
 	if not _has_collection(id):
 		_message("이 아이템이 포함된 컬렉션이 없습니다.")
@@ -1121,6 +1320,7 @@ func _collection_pressed() -> Dictionary:
 
 ## 제작 이동: the item's craft recipes (the original acquisition popup).
 func _production_pressed() -> Dictionary:
+	if _behind_popup():return _ignore()
 	var links: Array[Dictionary]=_craft_links(result_item)
 	var owner: Object=hud()
 	if links.is_empty() or owner==null or not owner.has_method("open_item_acquisition523"):
