@@ -307,6 +307,11 @@ func _inner_layers() -> void:
 	hud._navigate("domination_stone"); await frames(10)
 	var stone: RefCounted = ui._domination_window
 	await _inner("지배석 도움말",stone,func() -> void: stone._open_help(),func() -> bool: return is_instance_valid(stone._help))
+	await _inner("지배석 합성 확률",stone,func() -> void: stone._select_tab("fusion"); stone._open_chances([[323853,0.5]]),func() -> bool: return is_instance_valid(stone._popup))
+	var own_level: int = world.level
+	world.level = 90 # The stone slots open by level.
+	await _inner("지배석 선택 목록",stone,func() -> void: stone._select_tab("power"); stone._stone_tapped(0),func() -> bool: return stone._choosing >= 0)
+	world.level = own_level
 	await clear_all()
 	hud._navigate("card_collections"); await frames(10)
 	var cards: RefCounted = ui.feature_window("card_collection")

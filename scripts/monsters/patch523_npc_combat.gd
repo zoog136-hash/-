@@ -1,21 +1,46 @@
 extends RefCounted
 const FRAME_HITCH = preload("res://scripts/boot/frame_hitch_log.gd")
-## Optional host-clock adapter. Does not claim native AI/selection/geometry/formulas.
+## The one owner of an original NpcClass's attacks on the player (2026-12-24 user
+## decision "몬스터 공격력 원본대로해"): one NpcAttack row per attack
+## (npc_attack_rows523.gd), its own dice or spell and its own range. The attack
+## clock, the hit and damage formulas and the pixels of a range step stay the
+## game's own. A class without a row that can run keeps the game's basic strike.
+const ROWS = preload("res://scripts/monsters/npc_attack_rows523.gd")
+const AI_POLICY = preload("res://scripts/monsters/monster_ai_policy.gd")
+const DEBUFF_TIME = preload("res://scripts/crafting/debuff_time_decrease523.gd")
+const BUILD_FLAGS = preload("res://scripts/boot/build_flags.gd")
 const DEFAULT_MANIFEST_SHA = "ca260fc0481076fd9de0327cbb4b24df45d75d47d16b4fc6578713a44aff4a64"
 const CATALOG = preload("res://scripts/monsters/patch523_npc_catalog.gd")
 const DEFAULT_EFFECT_SHA = "507d5e16fe860ad38960adabc2673693fb9479adff3e4b5294561c78c73c54cf"
 const PREVIOUS_EFFECT_SHA = "f9e9ce484e45e83fa0cb98a60a3778dc0f482d59968bda4c7ac6a8a602b79f2d"
-var catalog: CATALOG = CATALOG.new()
+var catalog: CATALOG = CATALOG.new():
+	set(value):
+		catalog = value
+		attack_rows.catalog = value
+		attack_rows.reset()
+var attack_rows = ROWS.new()
+## A mobile monster walks up to the row it chose. One that could not start it for
+## this long (no path, a held body) takes a row that reaches the player instead.
+const REACH_PATIENCE_MSEC: int = 3000
+## instance id -> {"life", "row", "at"}: the row of the next attack.
+var choices: Dictionary = {}
+## instance id -> {"life", row id -> time it may be chosen again}.
+var reuse: Dictionary = {}
+var row_rng := RandomNumberGenerator.new()
+## Game time of this service (ms), so a pause does not run a wait out.
+var _clock_msec: float = 0.0
 var source_effects = preload("res://scripts/monsters/patch523_effect_frames.gd").new()
 var compatibility = preload("res://scripts/monsters/patch523_boss_compat.gd").new()
 var extensions = preload("res://scripts/monsters/patch523_npc_extensions.gd").new()
 var world: Node
 var host_enabled: bool = false
 var pending: Dictionary = {}
-var cursor: Dictionary = {}
 var followups: Dictionary = {}
 var effect_status: Dictionary = {}
 var player_buffs: Dictionary = {}
+## Move and attack speed the player's speeds were last set with.
+var _speed_debuffs: Array = [0.0,0.0]
+var _guard_kinds: Dictionary = {}
 var last_event: Dictionary = {}
 var generation: int = -1
 const EFFECT_TEXTURE_LIMIT: int = 64 * 1024 * 1024
@@ -26,13 +51,17 @@ var effect_manifest: String = ""
 var effect_manifest_sha: String = ""
 var input_status: Dictionary = {}
 
+func _init() -> void:
+	attack_rows.catalog = catalog
+
 func configure(scene: Node) -> bool:
 	world = scene
+	attack_rows.catalog = catalog
+	host_enabled = true
 	var path: String = ""; var digest: String = ""
 	for arg: String in OS.get_cmdline_user_args():
 		if arg.begins_with("--patch523-npc-catalog="): path = arg.trim_prefix("--patch523-npc-catalog=")
 		if arg.begins_with("--patch523-npc-sha256="): digest = arg.trim_prefix("--patch523-npc-sha256=")
-		if arg == "--patch523-host-combat": host_enabled = true
 		if arg.begins_with("--patch523-effect-manifest="): effect_manifest = arg.trim_prefix("--patch523-effect-manifest=")
 		if arg.begins_with("--patch523-effect-manifest-sha256="): effect_manifest_sha = arg.trim_prefix("--patch523-effect-manifest-sha256=")
 	source_effects.load_settings()
@@ -47,6 +76,7 @@ func configure(scene: Node) -> bool:
 		"visual":"independent_current_visual_pin_required"}
 	compatibility.configure(self)
 	extensions.configure(self)
+	extensions.enabled = true # Spells with an MP cost, heals, buffs and cancels are part of play.
 	return loaded
 
 func clear() -> void:
@@ -55,7 +85,7 @@ func clear() -> void:
 	if is_instance_valid(world) and is_instance_valid(world.get("player")):
 		world.player.set("source_523_movement_blocked",false)
 	var old_actions: Array = pending.values()
-	pending.clear(); cursor.clear(); followups.clear(); player_buffs.clear(); last_event.clear(); effect_status.clear()
+	pending.clear(); choices.clear(); reuse.clear(); followups.clear(); player_buffs.clear(); last_event.clear(); effect_status.clear()
 	sync_restrictions()
 	for action: Dictionary in old_actions:
 		var actor: Node = action.actor.get_ref()
@@ -66,12 +96,16 @@ func clear() -> void:
 	effects.clear()
 
 func tick(delta: float) -> void:
+	_clock_msec += maxf(0.0,delta)*1000.0
 	if int(world.get("combat_generation")) != generation or int(world.get("hp")) <= 0:
 		clear(); generation = int(world.get("combat_generation"))
 	if host_enabled: extensions.tick_player(delta)
 	for id: int in player_buffs.keys():
 		player_buffs[id].remaining -= maxf(0.0,delta)
-		if float(player_buffs[id].remaining) <= 0.0: player_buffs.erase(id)
+		if float(player_buffs[id].remaining) > 0.0: continue
+		var ended: Dictionary = player_buffs[id]
+		player_buffs.erase(id)
+		_start_chain(ended)
 	if is_instance_valid(world.get("player")):
 		world.player.set("source_523_movement_blocked",blocks("CannotMove"))
 	for key: int in pending.keys():
@@ -83,7 +117,7 @@ func tick(delta: float) -> void:
 		var action: Dictionary = followups[key]
 		var actor: Node = action.actor.get_ref()
 		if not valid_action(actor,action) or int(actor.motion.sequence) != int(action.sequence) or actor.is_stunned() or actor.is_feared() or not actor._target_attackable() or bool(actor.get("returning_home")) or silenced_for_attack(actor,action.attack): followups.erase(key)
-	effects = effects.filter(func(effect: Node2D) -> bool: return is_instance_valid(effect) and not effect.is_queued_for_deletion())
+	if not effects.is_empty(): effects = effects.filter(func(effect: Node2D) -> bool: return is_instance_valid(effect) and not effect.is_queued_for_deletion())
 	compatibility.tick(delta)
 	sync_restrictions()
 	extensions.tick_environment(delta)
@@ -92,7 +126,8 @@ func forget(actor: Node) -> void:
 	extensions.remaining.forget(actor)
 	compatibility.forget(actor)
 	var action: Dictionary = pending.get(actor.get_instance_id(),{})
-	pending.erase(actor.get_instance_id()); cursor.erase(actor.get_instance_id()); followups.erase(actor.get_instance_id())
+	pending.erase(actor.get_instance_id()); followups.erase(actor.get_instance_id())
+	choices.erase(actor.get_instance_id()); reuse.erase(actor.get_instance_id())
 	for effect: Node2D in effects.duplicate():
 		if is_instance_valid(effect) and (effect.get_parent() == actor or int(effect.get_meta("patch523_owner_id",0)) == actor.get_instance_id()):
 			effect.clear(); effect.queue_free(); effects.erase(effect)
@@ -101,51 +136,142 @@ func forget(actor: Node) -> void:
 func valid_actor(actor: Node) -> bool:
 	if not is_instance_valid(actor) or bool(actor.get("dead")): return false
 	var id: int = int(actor.get("source_m_npc_id"))
-	var source: Dictionary = catalog.row("NpcClass",id)
+	if id < 0: return false
+	var source: Dictionary = catalog.content.get("tables",{}).get("NpcClass",{}).get(str(id),{}).get("row",{}) if catalog.source_available else {}
 	var original: Variant = actor.get("source_m_original")
 	return not source.is_empty() and not bool(source.get("TestNPC",false)) and original is Dictionary and int(original.get("ID",-1)) == id and int(original.get("Sprite",-1)) == int(source.get("Sprite",-2))
 
 func owns_actor(actor: Node) -> bool:
-	return host_enabled and valid_actor(actor)
+	if not host_enabled or not valid_actor(actor) or actor.get("local_power") == true: return false
+	var plan: Dictionary = attack_rows.plan(self,int(actor.source_m_npc_id))
+	if plan.is_empty(): return false
+	# Seven classes only cast spells with an MP cost. Without MP they strike with
+	# the game's basic attack instead of standing still.
+	return bool(plan.free) or plan.picks.any(func(row: Dictionary) -> bool: return extensions.can_pay(actor,row.spell))
+
+## The rows of a class are read when its first monster is set up, never in the
+## frame of an attack.
+func prepare(npc_id: int) -> void:
+	if host_enabled and catalog.source_available: attack_rows.plan(self,npc_id)
+
+func _reach(actor: Node, row: Dictionary) -> float:
+	return float(row.reach) if float(row.reach) > 0.0 else float(actor.current_attack_range())
+
+func _usable(actor: Node, row: Dictionary) -> bool:
+	if not bool(row.native): return true
+	if actor.is_silenced() and not bool(row.through_silence): return false
+	return int(row.cost) == 0 or extensions.can_pay(actor,row.spell)
+
+## One row by its Prob weight. `within` limits it to rows that reach that far; a
+## player nearer than a spell's MinCastRange rules that spell out.
+func _pick(actor: Node, plan: Dictionary, within: float = 0.0, distance: float = INF) -> Dictionary:
+	var waits: Dictionary = reuse.get(actor.get_instance_id(),{})
+	if not waits.is_empty() and int(waits.life) != int(actor.life_id): waits = {}
+	var now: int = int(_clock_msec)
+	var picks: Array = plan.picks
+	var weights: Array[int] = plan.weights
+	for honour_waits: bool in ([true,false] if not waits.is_empty() else [false]):
+		var total: int = 0
+		for i: int in picks.size():
+			if _choosable(actor,picks[i],within,waits,now,honour_waits,distance): total += weights[i]
+		if total <= 0: continue
+		var roll: int = row_rng.randi_range(1,total)
+		for i: int in picks.size():
+			if not _choosable(actor,picks[i],within,waits,now,honour_waits,distance): continue
+			roll -= weights[i]
+			if roll <= 0: return picks[i]
+	return {}
+
+func _choosable(actor: Node, row: Dictionary, within: float, waits: Dictionary, now: int, honour_waits: bool, distance: float) -> bool:
+	return _usable(actor,row) and float(row.near) <= distance and (within <= 0.0 or _reach(actor,row) >= within) and not (honour_waits and int(waits.get(row.id,0)) > now)
+
+## The row of the monster's next attack: the queued NextAttack, else the row
+## chosen by Prob, kept until it starts. A body that cannot walk takes only rows
+## that reach the player where they stand.
+func next_row(actor: Node, distance: float) -> Dictionary:
+	var key: int = actor.get_instance_id()
+	var plan: Dictionary = attack_rows.plan(self,int(actor.source_m_npc_id))
+	if plan.is_empty(): return {}
+	var fixed: bool = actor.get("source_host_stationary") == true or (actor.has_method("is_held") and actor.is_held())
+	if followups.has(key):
+		var queued: Dictionary = followups[key]
+		if distance <= float(queued.reach) or not (fixed or int(_clock_msec)-int(queued.at) >= REACH_PATIENCE_MSEC): return queued.row
+		followups.erase(key)
+	var choice: Dictionary = choices.get(key,{})
+	var row: Dictionary = choice.get("row",{})
+	var now: int = int(_clock_msec)
+	if row.is_empty() or int(choice.life) != int(actor.life_id) or not _usable(actor,row) or float(row.near) > distance:
+		row = _pick(actor,plan,0.0,distance)
+		if row.is_empty(): return {}
+		choices[key] = {"life":int(actor.life_id),"row":row,"at":now}
+		choice = choices[key]
+	if distance > _reach(actor,row):
+		if fixed or now-int(choice.at) >= REACH_PATIENCE_MSEC:
+			var near: Dictionary = _pick(actor,plan,distance,distance)
+			if not near.is_empty(): row = near
+			choices[key] = {"life":int(actor.life_id),"row":row,"at":now}
+	return row
+
+## Pixels the monster's current or next attack reaches; 0: not this owner's.
+func reach(actor: Node, distance: float) -> float:
+	var action: Dictionary = pending.get(actor.get_instance_id(),{})
+	if not action.is_empty() and int(action.life) == int(actor.life_id): return float(action.reach)
+	var row: Dictionary = next_row(actor,distance)
+	return _reach(actor,row) if not row.is_empty() else 0.0
 
 func valid_action(actor: Node, action: Dictionary) -> bool:
 	return valid_actor(actor) and int(actor.get("life_id")) == int(action.life) and actor.motion.get_instance_id() == int(action.motion_id) and int(world.get("combat_generation")) == int(action.generation) and is_instance_valid(world.get("player")) and world.player.get_instance_id() == int(action.target) and int(world.get("hp")) > 0
 
+## The timed effects of a spell on the player (npc_attack_rows523.gd status()).
 func status_plan(spell_id: int) -> Dictionary:
-	var duration: Vector2 = catalog.duration(spell_id)
-	if duration.x <= 0 or duration.y < duration.x or duration.y > 86400: return {}
-	var buffs: Array = []
-	for value: Variant in catalog.values("SpellBonus",spell_id,"BuffClassID","BuffClassID"):
-		var id: int = int(value)
-		var supported: Dictionary = buff_values(id)
-		if not supported.is_empty(): buffs.append({"id":id,"values":supported})
-	return {"duration":duration,"buffs":buffs} if not buffs.is_empty() else {}
+	return attack_rows.status(self,spell_id)
+
+const FLAGS := ["CannotMove","CannotUseItem","CannotAttack","CannotCastSpell","CannotCastSkill","CannotLoot","CannotTeleport","Stunned","Invulnerable","CannotHealed"]
+## The player's own numbers a debuff changes. Every one has a reader in the game.
+const NUMBERS := ["MeleeHit","RangeHit","MagicHit","MeleeDamage","RangeDamage","ArmorClassBonus","ArmorClass","MagicResist","RangeEvasion","DamageReduction",
+	"HPHealDecreasePercent","HPPotionDecreasePercent","PoisonDamageDiceNumber","PoisonDamageDiceSpotCount","MoveSpeedDecrease","AttackSpeedBonus",
+	"AttackedMeleeDamageScale","AttackedRangeDamageScale","AttackedMagicDamageScale","AttackedDarkDamageScale","ChainBuffClassID","ChainBuffDuration"]
 
 func buff_values(id: int) -> Dictionary:
 	var result: Dictionary = {}
-	for name: String in ["CannotMove","CannotUseItem","CannotAttack","CannotCastSpell","CannotCastSkill","CannotLoot","CannotTeleport","Stunned"]:
-		if catalog.scalar("BuffBonus",id,name,"TrueFalse") == 1: result[name] = 1
-	for name: String in ["MeleeHit","ArmorClassBonus","HPHealDecreasePercent","HPPotionDecreasePercent","PoisonDamageDiceNumber","PoisonDamageDiceSpotCount","DamageReduction"]:
-		var values: Array = catalog.values("BuffBonus",id,name)
-		if values.size() == 1: result[name] = values[0]
+	for name: String in FLAGS:
+		if attack_rows.scalar("BuffBonus",id,name) == 1: result[name] = 1
+	for name: String in NUMBERS:
+		var values: Array = attack_rows.values("BuffBonus",id,name)
+		if values.size() == 1 and values[0] != 0: result[name] = values[0]
+	# SpecialResistance names its SpecialResistanceType (application type 2).
+	for term: Array in attack_rows.terms("BuffBonus",id).get("SpecialResistance",[]):
+		if term[2] == 2: result["SpecialResistance:%d" % term[3]] = term[0]
 	return result
 
 func sync_restrictions() -> void:
 	if is_instance_valid(world) and is_instance_valid(world.get("player")):
 		world.player.set("source_523_movement_blocked",blocks("CannotMove"))
 		if world.player.has_method("set_source_523_restrictions"):
-			world.player.set_source_523_restrictions({"spell":blocks("CannotCastSpell"),"stunned":blocks("Stunned"),"attack":blocks("CannotAttack"),"skill":blocks("CannotCastSkill")})
+			world.player.set_source_523_restrictions({"spell":blocks("CannotCastSpell"),"stunned":blocks("Stunned"),"attack":blocks("CannotAttack"),"skill":blocks("CannotCastSkill"),"poisoned":blocks("PoisonDamageDiceNumber")})
+	var speeds: Array = [modifier("MoveSpeedDecrease"),modifier("AttackSpeedBonus")]
+	if speeds != _speed_debuffs:
+		_speed_debuffs = speeds
+		if is_instance_valid(world) and world.has_method("_refresh_speed_modifiers"): world._refresh_speed_modifiers()
 
 func damage_spec(attack: Dictionary, spell: Dictionary = {}) -> Dictionary:
 	var id: int = int(spell.get("ID",0))
 	var native_spell: bool = bool(attack.get("IsSpell",false))
-	var base: int = int(catalog.scalar("SpellBonus",id,"SpellDamageBase","Value")) if native_spell else int(attack.get("DiceBonus",0))
-	var count: int = int(catalog.scalar("SpellBonus",id,"SpellDamageDiceNumber","Value")) if native_spell else int(attack.get("DiceCount",0))
-	var spots: int = int(catalog.scalar("SpellBonus",id,"SpellDamageDiceSpotCount","Value")) if native_spell else int(attack.get("DiceSpots",0))
+	var base: int = int(attack_rows.scalar("SpellBonus",id,"SpellDamageBase","Value")) if native_spell else int(attack.get("DiceBonus",0))
+	var count: int = int(attack_rows.scalar("SpellBonus",id,"SpellDamageDiceNumber","Value")) if native_spell else int(attack.get("DiceCount",0))
+	var spots: int = int(attack_rows.scalar("SpellBonus",id,"SpellDamageDiceSpotCount","Value")) if native_spell else int(attack.get("DiceSpots",0))
 	if base < 0 or count < 0 or count > 1000 or spots < 0 or spots > 1000000 or (count > 0 and spots <= 0) or (base == 0 and count == 0): return {}
 	return {"base":base,"count":count,"spots":spots}
 
+## Kept per spell: the full check walks every bonus row of the spell.
 func guard_attack_kind(spell: Dictionary, fallback: String = "magic") -> String:
+	if spell.is_empty(): return fallback
+	if catalog.source_mode != "current523_original" or catalog.source_identity.is_empty(): return _guard_attack_kind(spell,fallback)
+	var key: Array = [int(spell.get("ID",0)),fallback]
+	if not _guard_kinds.has(key): _guard_kinds[key] = _guard_attack_kind(spell,fallback)
+	return _guard_kinds[key]
+
+func _guard_attack_kind(spell: Dictionary, fallback: String) -> String:
 	# SpellAttackType is a typed guard context, not a replacement damage formula.
 	var id: int = int(spell.get("ID",0))
 	if id <= 0 or catalog.row("SpellClass",id).is_empty(): return fallback
@@ -170,12 +296,12 @@ func support_reason(attack: Dictionary) -> String:
 	if compatibility.handles(spell): return "사용 가능 · TWILIGHT 자체 후속/지면/소환 규칙"
 	if extensions.handles(spell): return "사용 가능 · 자체 대상/해제 계약"
 	if bool(spell.get("TestSpell",false)): return "테스트 정의 · 실행 보류"
-	if int(spell.get("TargettingTypeID",0)) not in [1,2] or int(spell.get("TargetKindID",0)) != 3: return "대상·장판·소환 해석 필요"
+	if int(spell.get("TargettingTypeID",0)) not in [1,2] or not ROWS.HOSTILE_KINDS.has(int(spell.get("TargetKindID",0))): return "대상·장판·소환 해석 필요"
 	if not extensions.flat_cost_supported(spell) or (int(spell.get("MPCost",0)) > 0 and not extensions.enabled): return "자원 소모 계약 필요"
 	var category: int = int(spell.get("SpellCategoryID",0))
 	if category == 4: return "회복 주문 · 대상 선택 해석 필요"
-	if category == 8: return "사용 가능 · 일부 상태" if not status_plan(id).is_empty() else "상태 수식·효과 해석 필요"
-	if category != 1: return "주문 종류 실행 규칙 필요"
+	if category == 8: return "사용 가능 · 일부 상태" if not status_plan(id).is_empty() or not damage_spec(attack,spell).is_empty() else "상태 수식·효과 해석 필요"
+	if category not in [1,10]: return "주문 종류 실행 규칙 필요"
 	return "사용 가능 · 공격" if not damage_spec(attack,spell).is_empty() else "피해 정의 확인 필요"
 
 func supported(attack: Dictionary) -> bool:
@@ -184,15 +310,15 @@ func supported(attack: Dictionary) -> bool:
 func silenced_for_attack(actor: Node, attack: Dictionary) -> bool:
 	if not bool(attack.get("IsSpell",false)) or not actor.is_silenced(): return false
 	# Caster permission is separate from the target's CannotCastSpell/Skill.
-	return catalog.scalar("SpellBonus",int(attack.get("SpellID",0)),"IgnoreCannotCastSpell","TrueFalse") != 1
+	return attack_rows.scalar("SpellBonus",int(attack.get("SpellID",0)),"IgnoreCannotCastSpell","TrueFalse") != 1
 
 func try_begin(actor: Node, line_of_sight: bool, explicit_attack_id: int = -1) -> bool:
 	if not host_enabled or not valid_actor(actor) or not line_of_sight: return false
 	if pending.has(actor.get_instance_id()) or actor.motion.active or float(actor.attack_cooldown) > 0 or actor.is_stunned() or actor.is_feared() or not actor._target_attackable(): return false
-	if actor.global_position.distance_to(world.player.global_position) > float(actor.current_attack_range()): return false
+	var distance: float = actor.global_position.distance_to(world.player.global_position)
 	if explicit_attack_id < 0:
 		var linked: Dictionary = compatibility.take_ready(actor)
-		if not linked.is_empty():
+		if not linked.is_empty() and distance <= float(linked.action.reach):
 			var source_attack: Dictionary = linked.action.attack
 			var child_spell: Dictionary = catalog.row("SpellClass",int(linked.spell_id))
 			if compatibility.handles(child_spell) and not (actor.is_silenced() and catalog.scalar("SpellBonus",int(child_spell.ID),"IgnoreCannotCastSpell","TrueFalse") != 1):
@@ -202,7 +328,7 @@ func try_begin(actor: Node, line_of_sight: bool, explicit_attack_id: int = -1) -
 	var key: int = actor.get_instance_id()
 	var attack: Dictionary = {}
 	var seen: Array = []
-	var selection: String = "explicit_host_source_graph_roots"
+	var selection: String = "NpcAttack.Prob"
 	if explicit_attack_id > 0:
 		attack = catalog.attack(int(actor.source_m_npc_id),explicit_attack_id)
 		selection = "explicit_host_start_attack_id"
@@ -210,36 +336,49 @@ func try_begin(actor: Node, line_of_sight: bool, explicit_attack_id: int = -1) -
 		if attack.is_empty(): return false
 	elif followups.has(key):
 		var queued: Dictionary = followups[key]
+		if distance > float(queued.reach): return false
 		followups.erase(key)
 		if valid_action(actor,queued) and int(actor.motion.sequence) == int(queued.sequence):
 			attack = queued.attack; seen = queued.chain.duplicate()
 			selection = "exact_source_NextAttack_at_host_clock"
 	if attack.is_empty():
-		var choices: Array = []
-		for candidate: Dictionary in catalog.attack_roots(int(actor.source_m_npc_id)):
-			if supported(candidate) and not silenced_for_attack(actor,candidate) and extensions.can_start(actor,candidate): choices.append(candidate)
-		if choices.is_empty(): return false
-		var next: int = int(cursor.get(key,0)) % choices.size()
-		attack = choices[next]; cursor[key] = next + 1
-	if not supported(attack) or silenced_for_attack(actor,attack) or not extensions.can_start(actor,attack): return false
+		var row: Dictionary = next_row(actor,distance)
+		if row.is_empty() or distance > _reach(actor,row): return false
+		attack = row.attack
+	var kept: Dictionary = _row_for(actor,attack)
+	if not bool(kept.runs) or not _usable(actor,kept) or distance > _reach(actor,kept): return false
 	return begin_action(actor,attack,seen,selection)
+
+## The kept row of an attack; an attack outside the class plan reads its own.
+func _row_for(actor: Node, attack: Dictionary) -> Dictionary:
+	var plan: Dictionary = attack_rows.plan(self,int(actor.source_m_npc_id))
+	var row: Dictionary = plan.get("by_id",{}).get(int(attack.ID),{})
+	return row if not row.is_empty() else attack_rows._compile(self,attack)
 
 func begin_action(actor: Node, attack: Dictionary, seen: Array, selection: String, spell_override: Dictionary = {}, linked: Dictionary = {}) -> bool:
 	var key: int = actor.get_instance_id()
-	var native_spell: bool = bool(attack.get("IsSpell",false))
-	var kind: String = "magic" if native_spell else str(actor.current_attack_type())
-	var style: String = "magic" if native_spell else (str(actor.motion.profile.motion_style) if kind == "melee" else ("bow" if kind == "ranged" else "magic"))
-	var sequence: int = actor.motion.begin_attack(minf(.68,float(actor.attack_interval)*.75),world.player.global_position-actor.global_position,style,actor.motion.profile.marker_for(style))
+	var row: Dictionary = _row_for(actor,attack)
+	var native_spell: bool = bool(row.native)
+	var kind: String = str(row.kind)
+	var style: String = "magic" if native_spell else (str(actor.motion.profile.motion_style) if kind == "melee" else "bow")
+	var speed: float = float(actor.attack_speed_factor()) if actor.has_method("attack_speed_factor") else 1.0
+	var sequence: int = actor.motion.begin_attack(minf(.68,float(actor.attack_interval)*.75)/speed,world.player.global_position-actor.global_position,style,actor.motion.profile.marker_for(style))
 	if sequence < 0: return false
-	pending[key] = {"actor":weakref(actor),"life":actor.life_id,"generation":world.combat_generation,"target":world.player.get_instance_id(),"sequence":sequence,"motion_id":actor.motion.get_instance_id(),"attack":attack,"reach":float(actor.current_attack_range()),"kind":kind,"chain":seen}
+	if actor is TwilightMonster: actor.last_attack_row = row
+	choices.erase(key)
+	if int(row.wait_msec) > 0:
+		if int(reuse.get(key,{}).get("life",-1)) != int(actor.life_id): reuse[key] = {"life":int(actor.life_id)}
+		reuse[key][row.id] = int(_clock_msec)+int(row.wait_msec)
+	pending[key] = {"actor":weakref(actor),"life":actor.life_id,"generation":world.combat_generation,"target":world.player.get_instance_id(),"sequence":sequence,"motion_id":actor.motion.get_instance_id(),"attack":attack,"row":row,"reach":_reach(actor,row),"kind":kind,"chain":seen}
 	if not spell_override.is_empty():
 		pending[key]["spell_override"] = spell_override
 		pending[key]["compat_point"] = linked.point
 		pending[key]["compat_warning"] = linked.marker
-	actor.attack_cooldown = preload("res://scripts/monsters/monster_ai_policy.gd").attack_interval(float(actor.attack_interval),bool(actor.enraged))
+	actor.attack_cooldown = AI_POLICY.attack_interval(float(actor.attack_interval),bool(actor.enraged))/speed
 	actor.velocity = Vector2.ZERO
-	var spell: Dictionary = spell_override if not spell_override.is_empty() else catalog.row("SpellClass",int(attack.get("SpellID",0))) if native_spell else {}
-	world.show_combat_number(actor.global_position+Vector2(0,-actor.visual_height-22),str(spell.get("Name","기본 공격")),Color("efbd75"))
+	var spell: Dictionary = spell_override if not spell_override.is_empty() else row.spell
+	# SpellClass.Name is an internal label ("NPC_island shelob storm1").
+	if native_spell and BUILD_FLAGS.developer_ui(): world.show_combat_number(actor.global_position+Vector2(0,-actor.visual_height-22),str(spell.get("Name","")),Color("efbd75"))
 	last_event = {"phase":"cast","attack_id":attack.ID,"spell_id":spell.get("ID",0),"selection":selection,"native_cast_delay_raw":spell.get("CastDelay",0),"native_fixed_delay_raw":attack.get("FixedDelayTime",0)}
 	if native_spell: emit_effect(actor,spell,"CasterEffectSpriteID",actor.global_position)
 	return true
@@ -268,70 +407,142 @@ func _release_timed(actor: Node, sequence: int) -> bool:
 	if actor.global_position.distance_to(world.player.global_position) > float(action.reach) or not world._has_line_of_sight_world(actor.global_position,world.player.global_position): return true
 	var attack: Dictionary = action.attack
 	var native_spell: bool = bool(attack.get("IsSpell",false))
-	var spell: Dictionary = action.get("spell_override",catalog.row("SpellClass",int(attack.get("SpellID",0))) if native_spell else {})
-	if native_spell and actor.is_silenced() and catalog.scalar("SpellBonus",int(spell.get("ID",0)),"IgnoreCannotCastSpell","TrueFalse") != 1: return true
+	var row: Dictionary = action.row
+	var spell: Dictionary = action.get("spell_override",row.spell)
+	if native_spell and actor.is_silenced() and not bool(row.through_silence if not action.has("spell_override") else attack_rows.scalar("SpellBonus",int(spell.get("ID",0)),"IgnoreCannotCastSpell","TrueFalse") == 1): return true
 	var id: int = int(spell.get("ID",0))
 	var hit: bool = false
+	var harmful: bool = true
+	var raw: int = 0
 	if native_spell and int(spell.get("MPCost",0)) > 0:
 		if not extensions.enabled or not extensions.flat_cost_supported(spell) or not extensions.can_pay(actor,spell): return true
 		actor.mp -= int(spell.MPCost)
+	if native_spell and extensions.handles(spell): harmful = int(spell.SpellCategoryID) == 3
+	if harmful and float(row.area) > 0.0 and not action.has("spell_override") and actor.global_position.distance_to(world.player.global_position) > float(row.area):
+		# Cast in the row's range, but the area around the caster ends before the player.
+		last_event = {"phase":"impact","npc":int(actor.source_m_npc_id),"attack_id":attack.ID,"spell_id":id,"raw":0,"host_resolved":false,"outside_area":true}
+		emit_effect(actor,spell,"EffectSpriteID",actor.global_position)
+		queue_next_attack(actor,action)
+		return true
 	if native_spell and extensions.handles(spell):
 		hit = extensions.release(actor,spell,true)
 	elif native_spell and compatibility.handles(spell):
 		hit = bool(compatibility.release(actor,spell,action).get("hit",false))
-	elif not native_spell or int(spell.get("SpellCategoryID",0)) == 1:
-		var dice: Dictionary = damage_spec(attack,spell)
-		if dice.is_empty(): return true
-		var raw: int = CATALOG.roll_damage(dice,world.rng)
-		if not native_spell and actor is TwilightMonster: raw = actor.hunt_physical_roll(raw)
-		var hit_started: int = FRAME_HITCH.now()
-		hit = bool(world.resolve_patch523_npc_hit(actor,raw,spell,str(action.kind)))
-		FRAME_HITCH.detail("npc523.hit", hit_started)
 	else:
-		var dice: Dictionary = damage_spec(attack,spell)
+		var dice: Dictionary = row.dice if not action.has("spell_override") else damage_spec(attack,spell)
 		if not dice.is_empty():
-			var raw: int = CATALOG.roll_damage(dice,world.rng)
+			raw = CATALOG.roll_damage(dice,world.rng)
+			if not native_spell and str(action.kind) == "ranged" and int(row.ammo) > 0 and actor is TwilightMonster and world.get("combat_flights") != null:
+				# The arrow owns this hit from here on.
+				actor.fire_npc_arrow(raw,int(row.ammo))
+				queue_next_attack(actor,action)
+				return true
+			var before_hp: int = int(world.hp)
+			var hit_started: int = FRAME_HITCH.now()
 			hit = bool(world.resolve_patch523_npc_hit(actor,raw,spell,str(action.kind)))
-		else: hit = world._roll_monster_hit(actor,"magic")
+			FRAME_HITCH.detail("npc523.hit", hit_started)
+			if hit and int(spell.get("SpellCategoryID",0)) == 10: _drain(actor,id,before_hp-int(world.hp))
+		elif native_spell and int(spell.get("SpellCategoryID",0)) == 8:
+			hit = world._roll_monster_hit(actor,"magic") and not countered(spell)
+		else: return true
 	if not valid_action(actor,action): return true
-	last_event = {"phase":"impact","attack_id":attack.ID,"spell_id":id,"host_resolved":hit,"followups":catalog.spell_chain(id).get("next",[]) if native_spell else [],"followup_execution":"NextSpell pending native trigger/target; NextAttack uses explicit host-release contract"}
+	last_event = {"phase":"impact","npc":int(actor.source_m_npc_id),"attack_id":attack.ID,"spell_id":id,"raw":raw,"host_resolved":hit,"followup_execution":"NextSpell pending native trigger/target; NextAttack uses explicit host-release contract"}
 	if native_spell and compatibility.handles(spell):
 		last_event["host_compat_rules"] = compatibility.last_event.duplicate(true)
 		last_event["followup_execution"] = "TWILIGHT conditional followup/ground/summon policy; native activation/geometry/membership not asserted"
 	if native_spell:
 		if hit:
-			var plan: Dictionary = {} if extensions.handles(spell) else status_plan(id)
-			if not plan.is_empty():
-				var chance: float = world._status_effect_chance(int(actor.magic_accuracy),int(actor.monster_level),int(world._effective_mr()),int(world.level))
-				if world.rng.randf() < chance:
-					for buff: Dictionary in plan.buffs: apply_player_buff(int(buff.id),world.rng.randf_range(plan.duration.x,plan.duration.y),buff.values)
-			emit_effect(actor,spell,"SuccessEffectSpriteID",world.player.global_position)
-		else: emit_effect(actor,spell,"FailEffectSpriteID",world.player.global_position)
-		var center: Vector2 = actor.global_position if int(spell.get("TargettingTypeID",0)) == 1 else world.player.global_position
+			if not extensions.handles(spell): apply_status(actor,id)
+			emit_effect(actor,spell,"SuccessEffectSpriteID",world.player.global_position if harmful else actor.global_position)
+		elif harmful: emit_effect(actor,spell,"FailEffectSpriteID",world.player.global_position)
+		var center: Vector2 = actor.global_position if int(spell.get("TargettingTypeID",0)) == 1 or not harmful else world.player.global_position
 		emit_effect(actor,spell,"EffectSpriteID",center)
-		if hit: emit_effect(actor,spell,"EffectExplosionSpriteID",world.player.global_position)
+		if hit and harmful: emit_effect(actor,spell,"EffectExplosionSpriteID",world.player.global_position)
 	if not action.has("spell_override"): queue_next_attack(actor,action)
 	return true
 
 func queue_next_attack(actor: Node, action: Dictionary) -> void:
 	var next: int = int(action.attack.get("NextAttack",0))
 	if next <= 0: return
-	var target: Dictionary = catalog.attack(int(actor.source_m_npc_id),next)
+	var row: Dictionary = attack_rows.plan(self,int(actor.source_m_npc_id)).get("by_id",{}).get(next,{})
 	var seen: Array = action.chain.duplicate(); seen.append(int(action.attack.ID))
 	var reason: String = ""
-	if target.is_empty(): reason = "missing_or_different_npc_attack"
+	if row.is_empty(): reason = "missing_or_different_npc_attack"
 	elif seen.has(next) or seen.size() >= 32: reason = "cycle_or_depth_limit"
-	elif not supported(target): reason = support_reason(target)
+	elif not bool(row.runs): reason = str(row.reason)
 	if not reason.is_empty():
 		last_event["next_attack_pending"] = {"id":next,"reason":reason}
 		return
 	var queued: Dictionary = action.duplicate()
-	queued["attack"] = target; queued["chain"] = seen
+	queued["attack"] = row.attack; queued["chain"] = seen
+	queued["row"] = row
+	queued["reach"] = _reach(actor,row)
+	queued["at"] = int(_clock_msec)
 	followups[actor.get_instance_id()] = queued
 	last_event["queued_next_attack_id"] = next
 	last_event["next_attack_clock"] = "after valid host impact attempt; existing recovery/cooldown; native trigger/time not asserted"
 
-func apply_player_buff(id: int, seconds: float, values: Dictionary) -> bool:
+## 카운터 매직 also stops a spell that deals no damage (a debuff or a cancel).
+func countered(spell: Dictionary) -> bool:
+	return world.get("active_item_buffs") is Dictionary and world.active_item_buffs.has("카운터 매직") and world._try_counter_magic523(spell,false)
+
+## SpellDrainHP: the monster heals itself by that share of the HP it took.
+func _drain(actor: Node, spell_id: int, taken: int) -> void:
+	var share: float = attack_rows.scalar("SpellBonus",spell_id,"SpellDrainHP","Percentage")/1000000.0
+	if share > 0.0 and taken > 0 and is_instance_valid(actor) and not bool(actor.dead): extensions.heal_actor(actor,int(float(taken)*share))
+
+## The timed effects of a spell that landed. A spell that names a
+## SpecialResistanceType rolls against that resistance of the player, any other
+## against MR; both with the game's one status formula.
+func apply_status(actor: Node, spell_id: int) -> bool:
+	var plan: Dictionary = status_plan(spell_id)
+	if plan.is_empty() or int(world.hp) <= 0: return false
+	var kind: String = str(plan.kind)
+	var extra: float = modifier("SpecialResistance:%d" % int(plan.resist)) if int(plan.resist) > 0 else 0.0
+	if extra >= 1000000.0: return false # Resistance of 100% or more is an immunity.
+	var skills: Variant = world.get("original_skills")
+	if kind == "poison" and skills != null and skills.stat("poisonImmune") > 0.0: return false
+	var accuracy: int = int(actor.magic_accuracy)
+	var resistance: int
+	var reader: String = "_%s_resistance_stat" % kind
+	if kind in ["stun","hold","fear","silence","poison"] and world.has_method(reader):
+		accuracy = int(actor.stun_accuracy)
+		resistance = int(world.call(reader))
+	else: resistance = int(world._effective_mr())
+	resistance += int(extra/10000.0)
+	if world.rng.randf() >= float(world._status_effect_chance(accuracy,int(actor.monster_level),resistance,int(world.level))):
+		if is_instance_valid(world.player) and world.player.has_method("show_status_text"): world.player.show_status_text("RESIST")
+		return false
+	var seconds: float = world.rng.randf_range(plan.duration.x,plan.duration.y)
+	if kind == "stun" and world is TwilightWorld: seconds = DEBUFF_TIME.reduce(world,spell_id,seconds)
+	if seconds <= 0.0: return false
+	for buff: Dictionary in plan.buffs: apply_player_buff(int(buff.id),seconds,buff.values,kind)
+	if bool(plan.fear) and world.player.has_method("apply_fear"): world.player.apply_fear(seconds,actor.global_position)
+	return true
+
+## Ends the monster debuffs of these kinds (stun, hold, fear, silence, poison,
+## dark, ice, ...). True when one was there.
+func cleanse(kinds: Array) -> bool:
+	var found: bool = false
+	for id: int in player_buffs.keys():
+		if not kinds.has(str(player_buffs[id].get("kind",""))): continue
+		player_buffs.erase(id); found = true
+	if found: sync_restrictions()
+	return found
+
+func has_kind(kinds: Array) -> bool:
+	for buff: Dictionary in player_buffs.values():
+		if kinds.has(str(buff.get("kind",""))): return true
+	return false
+
+## ChainBuffClassID: the effect that starts when this one runs out (석화 after
+## its first warning). A cleansed or cancelled effect starts none.
+func _start_chain(ended: Dictionary) -> void:
+	var next: int = int(ended.values.get("ChainBuffClassID",0))
+	var seconds: float = float(ended.values.get("ChainBuffDuration",0))
+	if next > 0 and seconds > 0.0: apply_player_buff(next,seconds,buff_values(next),str(ended.get("kind","")))
+
+func apply_player_buff(id: int, seconds: float, values: Dictionary, kind: String = "") -> bool:
 	var source: Dictionary = catalog.row("BuffClass",id)
 	if source.is_empty() or seconds <= 0 or seconds > 86400: return false
 	var group: int = int(source.get("BuffGroupID",0))
@@ -344,11 +555,12 @@ func apply_player_buff(id: int, seconds: float, values: Dictionary) -> bool:
 				# Priority numbers remain evidence until replacement ordering is
 				# established. Never guess a winning barrier/debuff variant.
 				return false
-	player_buffs[id] = {"id":id,"remaining":seconds,"values":values.duplicate(true)}
+	player_buffs[id] = {"id":id,"remaining":seconds,"values":values.duplicate(true),"kind":kind}
 	sync_restrictions()
 	return true
 
 func modifier(name: String) -> float:
+	if player_buffs.is_empty(): return 0.0
 	var result: float = 0.0
 	for buff: Dictionary in player_buffs.values(): result += float(buff.values.get(name,0))
 	return result
