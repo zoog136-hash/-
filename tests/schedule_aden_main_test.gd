@@ -30,8 +30,14 @@ func exercise(w,h,m,win):
 	await click(win._scene,"_start")
 	await review(h,false)
 	check(not w.auto_hunting_local_settings().enabled and holdings(w)==before,"decline opt-in")
+	# The one start confirmation turns the local movement on. The move itself
+	# is read again and refuses here: nothing is paid.
 	await click(win._scene,"_start")
+	w.gold=10999
 	await review(h,true)
+	w.gold=before[2]
+	win.refresh()
+	await frames()
 	check(w.auto_hunting_local_settings().enabled and holdings(w)==before,"explicit opt-in only")
 	await click(win._scene,"_select",[104])
 	await review(h,true)
