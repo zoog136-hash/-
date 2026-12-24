@@ -162,6 +162,11 @@ func oracle() -> void:
 	evidence["oracle"] = [plain, blessed]
 	check(absf(float(blessed[0]) / maxf(1.0, plain[0]) - 1.02) < 0.0005 and blessed[1] == plain[1], "PVP damage +2%% against users only: %s -> %s" % [plain, blessed])
 	check(is_equal_approx(blessed[2] - plain[2], 2.0) and is_equal_approx(blessed[3], plain[3]), "PVP reduction +2%, against users only")
+	# With 전투의 뿔피리 (BuffClass 93312, PVP 대미지 증가 +3%) each row counts once.
+	world.active_item_buffs["전투의 뿔피리"] = {"remaining":600.0, "source_buff_class":SOURCE.row("BuffClass", 93312)}
+	var both: Array = [hit(user, state), hit(monster, state)]
+	check(absf(float(both[0]) / maxf(1.0, plain[0]) - 1.05) < 0.0005 and both[1] == plain[1], "with 전투의 뿔피리 +5%% against users only: %s -> %s" % [plain, both])
+	world.active_item_buffs.erase("전투의 뿔피리")
 	var with_oracle: float = final_blow_rate()
 	evidence["final blow rate"] = [chance, with_oracle]
 	check(is_zero_approx(chance) and absf(with_oracle - 0.03) < 0.006, "final blow chance +3%%: %s -> %s" % [chance, with_oracle])

@@ -23,7 +23,7 @@ const GROWTH_PREFIX := "m523-growth-item:"
 const HELD_PREFIX := "[원본 보상] "
 
 ## 그랑카인의 신탁서: one fixed key, so a hit looks it up once
-## (world._deal_successful_player_hit, _original_final_blow).
+## (world._original_final_blow).
 const GRANKAIN_ORACLE := 352344
 const GRANKAIN_KEY := "그랑카인의 신탁서"
 ## 각성의 가루: monsters of its Land attack first while it runs.
@@ -67,6 +67,8 @@ const WRONG_AREA := "사용할 수 없는 지역입니다." # UIErrorTextData 29
 ## consumable_state field: {"insight":0..3, "paused_transform":card record}.
 const STATE_KEY := "source_original_item_uses"
 
+## "pvp_source_item_amp_pct" only admits the row: the hit reads it with every
+## other item buff's (world._pvp_stat, original_target_scope523.buff_pvp_damage).
 const PERCENT_EFFECTS := {
 	"FinalBlowProbability":"source_item_final_blow_pct", "FinalBlowAdditionalScale":"source_item_final_blow_scale",
 	"PVPDamageReductionPercent":"pvp_damage_reduction_pct", "PVPPierceDamageReductionPercent":"pvp_source_item_amp_pct",

@@ -2078,10 +2078,8 @@ func _deal_held_player_hit(target: TwilightMonster, normal_damage: int, critical
 	var oracle_amp:int=oracle.oracle_damage_percent(active_item_buffs,bool(target.get_meta("is_player_combatant",false))) if active_item_buffs.has(oracle.ORACLE_KEY) else 0
 	# PVEPierceDamageReductionPercent ("PVE 대미지 증가") counts against monsters only.
 	var vs_player: bool = bool(target.get_meta("is_player_combatant",false))
-	# 그랑카인의 신탁서 PVPPierceDamageReductionPercent ("PVP 대미지 증가 +2%").
-	var grankain_amp: int = ORIGINAL_ITEM_USES.grankain(active_item_buffs,"pvp_source_item_amp_pct") if vs_player and active_item_buffs.has(ORIGINAL_ITEM_USES.GRANKAIN_KEY) else 0
 	var pve_amp: float = 0.0 if vs_player else float(equipment_effects.get("pve_damage_amp_pct",0.0))
-	var amplification: float = clampf(float(equipment_effects.damage_amp_pct)+pve_amp+card_collections.damage_amplification(kind,vs_player)+(_pvp_stat("pvp_damage_pct") if vs_player else 0.0)+monsterbook523_runtime.pve_damage_amplification(vs_player)+oracle_amp+grankain_amp+domination_power.damage_percent(target)+ENCHANT_AURA523.buff_value(self,"damage_amp_pct"), 0.0, 300.0)
+	var amplification: float = clampf(float(equipment_effects.damage_amp_pct)+pve_amp+card_collections.damage_amplification(kind,vs_player)+(_pvp_stat("pvp_damage_pct") if vs_player else 0.0)+monsterbook523_runtime.pve_damage_amplification(vs_player)+oracle_amp+domination_power.damage_percent(target)+ENCHANT_AURA523.buff_value(self,"damage_amp_pct"), 0.0, 300.0)
 	var adjusted_damage: int = maxi(1, int(round(float(normal_damage) * (1.0 + amplification / 100.0))))
 	adjusted_damage=growth.combat.outgoing(adjusted_damage,attack_kind)
 	adjusted_damage=preload("res://scripts/crafting/patch523_final_blow.gd").damage(self,adjusted_damage,by_spell,target)
