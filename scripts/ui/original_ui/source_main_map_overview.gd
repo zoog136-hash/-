@@ -70,9 +70,10 @@ func is_open() -> bool:
 func scene() -> Node2D:
 	return _scene if is_instance_valid(_scene) else null
 
-## Mounts the tab (`which`: "World" or "Dungeon") right after `area_node` (the
+## Mounts the tab (`which`: "World", "Dungeon" or "Siege") right after `area_node` (the
 ## Map_All area project), which it hides; the tab bar stays above.
-func open(which: String, area_node: Node2D) -> Dictionary:
+## `here` is the UIMapArea the player stands in (0: unknown).
+func open(which: String, area_node: Node2D, here: int=0) -> Dictionary:
 	if which=="Siege" and siege_picture().is_empty():return _remember({"ok":false,"code":"source_map_overview_siege_unavailable"})
 	close()
 	mode=which
@@ -98,7 +99,7 @@ func open(which: String, area_node: Node2D) -> Dictionary:
 		var on: bool=bool(shown_kinds.dungeon)
 		spec["Btn_Entrance_On"]={"visible":on,"activate":Callable(self,"toggle").bind("dungeon")}
 		spec["Btn_Entrance_Off"]={"visible":not on,"activate":Callable(self,"toggle").bind("dungeon")}
-		spec["Btn_Normal_On"]={"visible":true,"activate":Callable(self,"_flat_map")}
+		spec["Btn_Normal_On"]={"visible":true,"activate":func() -> Dictionary: return {"ok":true,"same":true}}
 		spec["Btn_Normal_Off"]={"visible":false}
 		spec["Btn_WnB_On"]={"visible":false}
 		spec["Btn_WnB_Off"]={"visible":true,"activate":Callable(self,"_flat_map")}
@@ -127,7 +128,7 @@ func open(which: String, area_node: Node2D) -> Dictionary:
 		_sprite.texture=siege_picture().texture
 		_sprite.region_enabled=false
 	_clip()
-	_center()
+	_center(0 if which=="Siege" else here) # The siege picture has its own pixels.
 	if which=="Siege":
 		_layer=Node2D.new()
 		_layer.name="MapSiegeDots"
@@ -324,10 +325,43 @@ func _clip() -> void:
 	_scroll.add_child(mask)
 	_scroll.move_child(mask,index)
 
-func _center() -> void:
-	# The picture's middle in the middle of the view.
+## The player's area in the middle of the view; on 던전 the entrance nearest to
+## it. Without a marker of its own the picture's middle.
+func _center(here: int) -> void:
 	var bounds: Rect2=_bounds()
 	_scroll.content.position=bounds.get_center()
+	var at: Vector2=_marker_pixel(here)
+	if not at.is_finite():return
+	if mode=="Dungeon":
+		var entrances: Array=shortcuts()
+		entrances.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return at.distance_squared_to(a.pixel)<at.distance_squared_to(b.pixel))
+		if not entrances.is_empty():at=entrances[0].pixel
+	var control: Control=scroll_control()
+	var shown: Vector2=control.get_global_transform_with_canvas().affine_inverse()*(_sprite.get_global_transform_with_canvas()*(_sprite.get_rect().position+at))
+	var next: Vector2=_scroll.content.position+control.size*0.5-shown
+	_scroll.content.position=Vector2(clampf(next.x,bounds.position.x,bounds.end.x),clampf(next.y,bounds.position.y,bounds.end.y))
+
+## The world-picture pixel of an area: its own UIMapShortcut, else that of the
+## nearest area with one on the same Land.
+static var _pixels: Dictionary={}
+static func _marker_pixel(area_id: int) -> Vector2:
+	if _pixels.get("generation")!=DEF.cache_generation():_pixels={"generation":DEF.cache_generation()}
+	if not _pixels.has(area_id):_pixels[area_id]=_find_marker_pixel(area_id)
+	return _pixels[area_id]
+
+static func _find_marker_pixel(area_id: int) -> Vector2:
+	var here: Dictionary=area_of(area_id)
+	var best: Vector2=Vector2.INF
+	var least: float=INF
+	if here.is_empty():return best
+	for row: Dictionary in DEF.rows("UIMapShortcut"):
+		var area: Dictionary=area_of(int(row.get("AreaID",0)))
+		if area.is_empty() or int(area.land_id)!=int(here.land_id):continue
+		var distance: float=0.0 if int(area.area_id)==area_id else (area.box as Rect2).get_center().distance_to((here.box as Rect2).get_center())
+		if distance<least:
+			least=distance
+			best=Vector2(float(row.get("ImageX",0)),float(row.get("ImageY",0)))
+	return best
 
 ## The scroll's input (control-local events): drag pans, a short tap picks.
 func _scroll_input(event: InputEvent) -> void:

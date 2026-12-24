@@ -118,6 +118,7 @@ var _blessing_model: Dictionary={}
 var _blessing_mount_attempted: bool=false
 var _blessing_info_in_scope: bool=false
 var _legacy_blessing: Array[Dictionary]=[]
+var _potion_slot: RefCounted
 var _dungeon_controls: RefCounted
 var _workspace_controls: RefCounted
 var _gold: int=0
@@ -1150,6 +1151,10 @@ func source_blessing_control_availability() -> Array:
 	for record: Dictionary in _legacy_blessing:values.append(record.visible)
 	return values
 
+## The original 아인하사드의 축복 balloon (with its rates) is on the HUD.
+func source_blessing_balloon_ready() -> bool:
+	return is_instance_valid(_blessing_scene) and _blessing_info_in_scope
+
 func source_blessing_status() -> Dictionary:
 	return _blessing_result.duplicate(true)
 
@@ -1398,7 +1403,7 @@ func _inventory_model_signature(include_selection: bool=true, include_header: bo
 			count=text.get_slice(" · ",text.get_slice_count(" · ")-1)
 		elif state is Dictionary:
 			count=[state.get("carried_points",state.get("current_weight")),state.get("max_weight"),state.get("carrying_capacity")]
-	return hash([bag.get("inventory_grid_dirty"),bag.get("inventory_list_rebuilds"),bag.get("native_quantity_revision"),bag.get("category_filter"),bag.get("selected_item") if include_selection else null,bag.get("item_notice_revision") if include_selection else null,bag.get("detail_active"),search.text if search is LineEdit else "",grid.columns if grid is GridContainer else 0,state.get("gold") if include_header and state is Dictionary else null,count,state.get("equipped_items") if state is Dictionary else null,state.get("equipped_ammo") if state is Dictionary else null,state.get("item_locks") if state is Dictionary else null])
+	return hash([bag.get("inventory_grid_dirty"),bag.get("inventory_list_rebuilds"),bag.get("native_quantity_revision"),bag.get("category_filter"),bag.get("selected_item") if include_selection else null,bag.get("item_notice_revision") if include_selection else null,bag.get("detail_active"),search.text if search is LineEdit else "",grid.columns if grid is GridContainer else 0,state.get("gold") if include_header and state is Dictionary else null,count,state.get("equipped_items") if state is Dictionary else null,state.get("equipped_ammo") if state is Dictionary else null,state.get("item_locks") if state is Dictionary else null,bag.call("extra_worn") if bag.has_method("extra_worn") else null])
 
 ## --- Original 523 domination stone window (source_main_domination_stone_window)
 var _domination_window: RefCounted
@@ -2122,6 +2127,10 @@ func _teleport_closed(arrived: bool) -> void:
 	var hud: Node=_hud.get_ref() if _hud!=null else null
 	if hud!=null and hud.has_method("_close_workspace"):hud.call("_close_workspace")
 
+## A tab of the open map (하딘's window over it hands its other tabs back).
+func world_map_tab(name: String) -> Dictionary:
+	return _world_map._bindings.map_tab_pressed(name) if world_map_is_open() else _fail("source_world_map_not_open")
+
 func back_from_hadin_map() -> bool:
 	if not _teleport_over_world_map:return false
 	close_teleport_window()
@@ -2611,6 +2620,7 @@ func refresh_primary_stats() -> Dictionary:
 	var owned_before: bool=_chrome_owned("stats")
 	var result: Dictionary=_refresh_primary_stats()
 	if _chrome_owned("stats")!=owned_before:_sync_chrome("stats")
+	if _combat!=null:_combat.show_attack_picture(_combat_scene,bool(_primary_stats_model.get("ranged",false)))
 	return result.duplicate(true)
 
 func _refresh_primary_stats() -> Dictionary:
@@ -2692,6 +2702,19 @@ func _wallet_info() -> Dictionary:
 	var hud: Node=_hud.get_ref() if _hud!=null else null
 	if hud!=null and hud.has_method("open_currency_info"):hud.call("open_currency_info")
 	return {"ok":true}
+
+## Hud_AutoSlot (the HP potion slot) beside the wallet, over the HUD's own slot.
+func refresh_potion_slot() -> void:
+	var hud: Node=_hud.get_ref() if _hud!=null else null
+	if hud==null or not is_instance_valid(_coordinates) or not hud.get("v20_potion_count") is Label:return
+	if _potion_slot==null:
+		_potion_slot=preload("res://scripts/ui/original_ui/source_main_potion_slot.gd").new()
+		var header: Dictionary=_pack.layout_source(HEADER)
+		var place: Dictionary=Scene._node_at_offset(header.get("nodeTree",{}),1540) if header.get("_source_sha256")==HEADER_SHA else {}
+		if place.is_empty():return
+		var at: Array=place.options.nodeOptions.position
+		if _potion_slot.mount(_pack,_coordinates,hud,Vector2(at[0],at[1])):_sync_chrome("potion")
+	_potion_slot.refresh(hud.v20_potion_count.text,int(hud.get("_v20_potion_icon_shown")))
 
 func _refresh_blessing(hud: Node) -> void:
 	var state: Dictionary=Blessing.source_state(hud)
@@ -2776,6 +2799,7 @@ func _mount_core_controls() -> void:
 	_core_attempted=true
 	var hud: Node=_hud.get_ref() if _hud!=null else null
 	if hud==null:return
+	refresh_potion_slot()
 	var world: Node=hud.get_parent()
 	if _pack.manifest.get("scenes",{}).has(Combat.PAD):
 		_combat=Combat.new()
@@ -2786,6 +2810,8 @@ func _mount_core_controls() -> void:
 			if _combat_result.get("ok",false):
 				_combat_scene=_combat_result.scene
 				_combat_owns_pickup=_combat_scene.get("source_nodes").has(Combat.PICKUP_BUTTON)
+				_combat.refresh_presented(_combat_scene)
+				_combat.show_attack_picture(_combat_scene,bool(_primary_stats_model.get("ranged",false)))
 				_combat_result.erase("scene")
 		else:
 			_combat_result=configured
@@ -3115,6 +3141,9 @@ func _capture_legacy_chrome(hud: Node, previous: Variant) -> void:
 	var layer: Variant=hud.get("v20_layer")
 	var status: Node=layer.get_node_or_null("StatusPanel") if layer is Node else null
 	var specs: Array=[
+		# Hud_QuickSlot_All has no 사냥 / 기록 / 설정 button there: without a
+		# picture they took touches unseen. The menu and Btn_Chat open them.
+		["system_shortcuts",layer.get_node_or_null("SystemShortcuts") if layer is Node else null,"quickslots","visible"],
 		# Hud_CharInfo shows the level in its class badge and opens the character
 		# window from Btn_Status; the original HUD has no name or panel backdrop.
 		["status_panel",status,"char","self_alpha"],
@@ -3125,6 +3154,9 @@ func _capture_legacy_chrome(hud: Node, previous: Variant) -> void:
 		["stat_text",hud.get("v20_stat_text"),"stats","visible"],
 		# Hud_PayLayout diamond/adena.
 		["currency",hud.get("currency_readout"),"wallet","visible"],
+		# Hud_AutoSlot: the potion's picture and count.
+		["potion_button",hud.get("v20_potion_button"),"potion","visible"],
+		["potion_count",hud.get("v20_potion_count"),"potion","visible"],
 		# Hud_TopMenu store/bag/skill/quest/all. The world map stays reachable
 		# from the original Btn_All menu (its 월드맵 tile).
 		["main_shortcuts",layer.get_node_or_null("MainShortcuts") if layer is Node else null,"menu","visible"]
@@ -3138,10 +3170,12 @@ func _capture_legacy_chrome(hud: Node, previous: Variant) -> void:
 
 func _chrome_owned(owner: String) -> bool:
 	match owner:
+		"quickslots":return _quickslot_view!=null and _quickslot_view.is_open()
 		"char":return is_instance_valid(_char_scene)
 		"stats":return is_instance_valid(_primary_stats_scene) and _primary_stats_scene.visible
 		"wallet":return is_instance_valid(_wallet_scene)
 		"menu":return is_instance_valid(_menu_scene)
+		"potion":return _potion_slot!=null and _potion_slot.is_mounted()
 	return false
 
 static func _apply_legacy_chrome(record: Dictionary, owned: bool) -> void:

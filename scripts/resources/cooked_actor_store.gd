@@ -423,7 +423,7 @@ static func page_texture(actor: CookedActor, page: int) -> Texture2D:
 		actor.page_retry_after[page] = Time.get_ticks_msec() + PAGE_RETRY_MSEC
 		return null
 	actor.page_retry_after.erase(page)
-	var made: ImageTexture = ImageTexture.create_from_image(image)
+	var made: ImageTexture = _upload(image)
 	_install_page_texture(actor, page, made, image.get_data_size())
 	# Admission and playback converge on the same GPU object, even if the
 	# worker was still busy when the demand read started.
@@ -431,6 +431,14 @@ static func page_texture(actor: CookedActor, page: int) -> Texture2D:
 		job.texture = made
 		job.erase("failed")
 		if not job.has("task"): job.result[0] = null
+	return made
+
+## The copy to the GPU, named apart from the read and the decode.
+static func _upload(image: Image) -> ImageTexture:
+	var hitch: GDScript = load(FRAME_HITCH_PATH)
+	var started: int = hitch.now()
+	var made: ImageTexture = ImageTexture.create_from_image(image)
+	hitch.detail("cooked.page_upload", started)
 	return made
 
 static func _install_page_texture(actor: CookedActor, page: int, made: Texture2D, bytes: int) -> void:
@@ -583,7 +591,7 @@ static func effect_page_ahead(actor: CookedActor, page: int) -> Texture2D:
 		actor.page_retry_after[page] = now + PAGE_RETRY_MSEC
 		return null
 	_effect_upload_frame = Engine.get_process_frames()
-	texture = ImageTexture.create_from_image(image)
+	texture = _upload(image)
 	_install_page_texture(actor, page, texture, image.get_data_size())
 	_count("page_effect_ahead")
 	return texture
@@ -643,7 +651,7 @@ static func pump_warm_pages() -> void:
 		if image == null:
 			_count("page_warm_unreadable")
 			continue
-		_install_page_texture(actor, page, ImageTexture.create_from_image(image), image.get_data_size())
+		_install_page_texture(actor, page, _upload(image), image.get_data_size())
 		_warm_uploads += 1
 		_count("page_warm_upload")
 	while _warm_jobs.size() < WARM_MAX_JOBS and not _warm_queue.is_empty():
@@ -814,7 +822,7 @@ static func pump_ahead_pages() -> void:
 			var actor: CookedActor = job.actor.get_ref()
 			var image: Image = job.result[0]
 			if actor == null or image == null or cached_page_texture(actor, int(job.page)) != null: continue
-			_install_page_texture(actor, int(job.page), ImageTexture.create_from_image(image), image.get_data_size())
+			_install_page_texture(actor, int(job.page), _upload(image), image.get_data_size())
 			_ahead_frame = frame
 			_ahead_unseen[key] = true
 			actor.ahead_read += 1
@@ -959,7 +967,7 @@ static func pump_prepared_pages() -> void:
 			job.failed = true
 			continue
 		if _prepare_uploads >= PREPARE_UPLOADS_PER_FRAME: continue
-		job.texture = ImageTexture.create_from_image(image)
+		job.texture = _upload(image)
 		job.result[0] = null
 		_prepare_uploads += 1
 		_count("page_prepared_upload")
