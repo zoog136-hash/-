@@ -856,7 +856,7 @@ func _reroll() -> Dictionary:
 func _accept() -> Dictionary:
 	var runtime: Object=_runtime()
 	var result: Dictionary=runtime.accept(_floor,_quest_slot) if runtime!=null else {"ok":false}
-	if result.get("ok",false):_message("퀘스트 수락: %s (원본 퀘스트 진행·보상 연결 대기)" % str(result.get("title","")))
+	if result.get("ok",false):_message("퀘스트 수락: %s" % str(result.get("title","")))
 	else:_notify(result,"")
 	_stage()
 	return result
@@ -927,7 +927,7 @@ func _select_tab(tab: String) -> Dictionary:
 ## Fusion_Slot project with fusion. Never share the pending transaction.
 func _dismantle() -> Dictionary:
 	if not _dismantle_pack():
-		_message("지배석 분해 화면이 포함된 원본 UI 팩이 필요합니다")
+		_message("지금은 지배석을 분해할 수 없습니다")
 		return {"ok":false,"error":"domination_dismantle_pack_missing"}
 	return _select_tab("dismantle")
 

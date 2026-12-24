@@ -209,7 +209,7 @@ func _select_quest(id: int) -> Dictionary:
 func _start_trial() -> Dictionary:
 	var runtime: Object=_runtime()
 	var result: Dictionary=runtime.start_trial(_quest,int(runtime.state.revision))
-	_message(str(result.get("message","")))
+	if not str(result.get("message","")).is_empty():_message(str(result.message))
 	_stage()
 	return result
 
@@ -226,7 +226,8 @@ func _review(route: String) -> Dictionary:
 	FeatureReview.request(owner,"작위 승급 심사",str(reviewed.message),"심사",func(_count: int) -> void:
 		var result: Dictionary=runtime.attempt(route,revision)
 		if is_open():_stage()
-		if not result.get("ok",false) or not _show_result(runtime,stage):_message(str(result.get("message",""))))
+		if result.get("ok",false) and _show_result(runtime,stage):return
+		if not str(result.get("message","")).is_empty():_message(str(result.message)))
 	return {"ok":true,"review":route}
 
 func _show_result(runtime: Object, stage: Dictionary) -> bool:

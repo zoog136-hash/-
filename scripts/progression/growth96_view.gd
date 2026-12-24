@@ -2,6 +2,7 @@ extends VBoxContainer
 ## This screen reads service snapshots. Only the explicit review confirmation
 ## calls the authoritative service; closing or cancelling discards the quote.
 const UI = preload("res://scripts/ui/renewal_theme.gd")
+const FLAGS = preload("res://scripts/boot/build_flags.gd")
 const IMAGES = preload("res://scripts/ui/source523_image_assets.gd")
 const TouchButton = preload("res://scripts/ui/native_touch_button.gd")
 const ScrollButton = preload("res://scripts/growth/growth_touch_button.gd")
@@ -114,28 +115,35 @@ func _render() -> void:
 		_render_review()
 		return
 	if not bool(snapshot.get("ready", false)):
+		if not FLAGS.developer_ui():
+			_label("지금은 이용할 수 없습니다.", body, 17, UI.GOLD)
+			return
 		_label("523 정의가 준비되지 않았습니다", body, 17, UI.GOLD)
 		_label(str(snapshot.get("problem", "로컬 523 정의 ZIP을 설치하세요.")), body, 13, UI.MUTED)
 		_label("개인 보관 중인 523 정의 ZIP을 선택하면 로컬에서 검사합니다. 보상 수령과 증표 등록은 설치 후 직접 확인해야 합니다.", body)
 		_button("523 정의 ZIP 선택", "Growth96Install", _choose_source, body).disabled = runtime == null
 		return
-	_label("TWILIGHT 보상 정책: " + _policy_name(str(snapshot.get("policy", "latest_available"))), body, 13, UI.GOLD)
-	_label("버전 상한을 선택하면 각 지점에서 상한 이하의 최신 선언을 사용합니다. Version 2 이하도 96레벨의 Version 0 선언을 포함합니다.", body, 12, UI.MUTED)
-	_button("적용 정책 선택", "Growth96Policy", func() -> void: policy_choices = not policy_choices; _render(), body)
+	_label(_words("TWILIGHT 보상 정책: ","받는 보상: ") + _policy_name(str(snapshot.get("policy", "latest_available"))), body, 13, UI.GOLD)
+	if FLAGS.developer_ui(): _label("버전 상한을 선택하면 각 지점에서 상한 이하의 최신 선언을 사용합니다. Version 2 이하도 96레벨의 Version 0 선언을 포함합니다.", body, 12, UI.MUTED)
+	_button(_words("적용 정책 선택","받을 보상 바꾸기"), "Growth96Policy", func() -> void: policy_choices = not policy_choices; _render(), body)
 	if policy_choices:
-		_button("지점별 최신 가용 정의", "Growth96Policy_latest_available", func() -> void: _prepare("policy", "latest_available"), body)
+		_button(_policy_name("latest_available"), "Growth96Policy_latest_available", func() -> void: _prepare("policy", "latest_available"), body)
 		for version: int in range(3):
 			var policy_id: String = "cap%d" % version
-			_button("이전 소스 정의 · Version %d 이하" % version, "Growth96Policy_" + policy_id, func() -> void: _prepare("policy", policy_id), body)
-		_button("보상 수령 보류", "Growth96Policy_hold", func() -> void: _prepare("policy", "hold"), body)
-	_label("효과 해석: " + _effects_policy_name(str(snapshot.get("effects_policy", "source_only"))), body, 13, UI.GOLD)
-	_button("효과 해석 선택", "Growth96EffectsPolicy", func() -> void: effects_choices = not effects_choices; _render(), body)
+			_button(_policy_name(policy_id), "Growth96Policy_" + policy_id, func() -> void: _prepare("policy", policy_id), body)
+		_button(_policy_name("hold"), "Growth96Policy_hold", func() -> void: _prepare("policy", "hold"), body)
+	_label(_words("효과 해석: ","컬렉션 효과: ") + _effects_policy_name(str(snapshot.get("effects_policy", "source_only"))), body, 13, UI.GOLD)
+	_button(_words("효과 해석 선택","컬렉션 효과 바꾸기"), "Growth96EffectsPolicy", func() -> void: effects_choices = not effects_choices; _render(), body)
 	if effects_choices:
-		_label(_effects_warning(), body, 12, Color("edb49b"))
-		_button("원본 수치·지원 효과", "Growth96EffectsPolicy_source_only", func() -> void: _prepare("effects_policy", "source_only"), body)
-		_button("TWILIGHT 자체 추정 추가", "Growth96EffectsPolicy_twilight_estimates", func() -> void: _prepare("effects_policy", "twilight_estimates"), body)
+		if FLAGS.developer_ui(): _label(_effects_warning(), body, 12, Color("edb49b"))
+		_button(_effects_policy_name("source_only"), "Growth96EffectsPolicy_source_only", func() -> void: _prepare("effects_policy", "source_only"), body)
+		_button(_effects_policy_name("twilight_estimates"), "Growth96EffectsPolicy_twilight_estimates", func() -> void: _prepare("effects_policy", "twilight_estimates"), body)
 	if tab == "rewards": _render_rewards()
 	else: _render_collections()
+
+## Developer builds keep the source detail; a phone reads plain words.
+static func _words(developer: String, player: String) -> String:
+	return developer if FLAGS.developer_ui() else player
 
 func _select_tab(value: String) -> void:
 	if not pending.is_empty(): return
@@ -153,14 +161,14 @@ func _token_name() -> String:
 
 func _policy_name(value: String) -> String:
 	match value:
-		"latest_available": return "지점별 최신 가용 정의"
-		"cap0": return "이전 소스 정의 · Version 0 이하"
-		"cap1": return "이전 소스 정의 · Version 1 이하"
-		"cap2": return "이전 소스 정의 · Version 2 이하"
-	return "보상 수령 보류"
+		"latest_available": return _words("지점별 최신 가용 정의","최신 보상")
+		"cap0": return _words("이전 소스 정의 · Version 0 이하","예전 보상 1")
+		"cap1": return _words("이전 소스 정의 · Version 1 이하","예전 보상 2")
+		"cap2": return _words("이전 소스 정의 · Version 2 이하","예전 보상 3")
+	return _words("보상 수령 보류","보상 받지 않기")
 
 func _effects_policy_name(value: String) -> String:
-	return "TWILIGHT 자체 추정 추가" if value == "twilight_estimates" else "원본 수치·지원 효과"
+	return _words("TWILIGHT 자체 추정 추가","모든 효과 적용") if value == "twilight_estimates" else _words("원본 수치·지원 효과","기본 효과만 적용")
 
 func _effects_warning() -> String:
 	return "원본 수치·지원 효과는 직접 지원하는 고정 보너스와 기존 오프라인 PVP→PVE 처리를 적용합니다. 자체 추정은 미복원 비율 무시 효과를 기존 문양 전투식으로 계산하고, 대상 14를 TWILIGHT 상태 이상 4종의 명중 배율로 해석합니다. 원본 14번 대상군 판정이나 원본 전투 공식의 복원이 아닙니다."
@@ -178,7 +186,7 @@ func _render_rewards() -> void:
 	_label("레벨·경험치 도달 보상", body, 17, UI.GOLD)
 	_label("각 도달 지점을 선택한 뒤 지급 품목과 수량을 확인하세요. 이미 받은 보상은 다시 받을 수 없습니다.", body, 12, UI.MUTED)
 	var points: Array = snapshot.get("points", [])
-	if points.is_empty(): _label("설치된 정의에 표시할 보상 지점이 없습니다.", body, 13, UI.MUTED)
+	if points.is_empty(): _label("표시할 보상이 없습니다.", body, 13, UI.MUTED)
 	for point: Dictionary in points:
 		var point_id: String = str(point.get("id", ""))
 		var claimed: bool = bool(point.get("claimed", false))
@@ -240,10 +248,10 @@ func _reward_text(point: Dictionary, reward_ids: Array = []) -> String:
 
 func _render_collections() -> void:
 	_label("증표 컬렉션", body, 17, UI.GOLD)
-	_label("선택한 요구 카드 1개를 등록할 때마다 %s 1개를 소모합니다. 컬렉션을 완성하면 표시된 정책에 따라 효과를 적용합니다." % _token_name(), body, 12, UI.MUTED)
+	_label("선택한 요구 카드 1개를 등록할 때마다 %s 1개를 소모합니다. 컬렉션을 완성하면 효과가 적용됩니다." % _token_name(), body, 12, UI.MUTED)
 	var collections: Array = snapshot.get("collections", [])
 	if collections.is_empty():
-		_label("설치된 정의에 표시할 증표 컬렉션이 없습니다.", body, 13, UI.MUTED)
+		_label("표시할 증표 컬렉션이 없습니다.", body, 13, UI.MUTED)
 		return
 	var chosen: Dictionary = {}
 	for collection: Dictionary in collections:
@@ -289,7 +297,7 @@ func _render_effects(collection: Dictionary, parent: Node) -> void:
 	if effects.is_empty(): _label("표시된 효과 없음", parent, 12, UI.MUTED)
 	for effect: Dictionary in effects:
 		var estimated: bool = int((effect.get("type", {}) as Dictionary).get("UnitID",0)) == 3
-		var status: String = "원문 보존 · 실행 보류" if estimated and str(snapshot.get("effects_policy","source_only")) != "twilight_estimates" else "미완성" if not bool(collection.get("complete",false)) else "96레벨 미달" if int(snapshot.get("level",0)) < 96 else "자체 추정 적용" if estimated else "적용"
+		var status: String = _words("원문 보존 · 실행 보류","미적용") if estimated and str(snapshot.get("effects_policy","source_only")) != "twilight_estimates" else "미완성" if not bool(collection.get("complete",false)) else "96레벨 미달" if int(snapshot.get("level",0)) < 96 else "자체 추정 적용" if estimated else "적용"
 		_label(str(effect.get("display", effect.get("name", "효과"))) + " · " + status, parent)
 		var note: String = str(effect.get("policy_note", ""))
 		if not note.is_empty(): _label(note, parent, 12, UI.MUTED)
@@ -333,12 +341,12 @@ func _render_review() -> void:
 				_label("소모: %s × 1\n보유: %d개\n등록한 증표는 되돌릴 수 없습니다." % [_token_name(), int(snapshot.get("token_count", 0))], body)
 				_render_effects(collection, body)
 	elif action == "policy":
-		_label("TWILIGHT 보상 정책\n현재: %s\n선택: %s" % [_policy_name(str(snapshot.get("policy", "latest_available"))), _policy_name(str(pending.id))], body, 14, UI.GOLD)
-		_label("각 지점의 최신 가용 보상을 선택하거나, 지정한 Version 상한 이하에서 지점별 최신 선언을 선택하거나, 수령을 보류합니다. Version 2 이하도 96레벨의 Version 0을 포함합니다. 기존 지점의 수령 버전과 수령 기록은 유지됩니다.", body)
+		_label(_words("TWILIGHT 보상 정책","받을 보상 바꾸기")+"\n현재: %s\n선택: %s" % [_policy_name(str(snapshot.get("policy", "latest_available"))), _policy_name(str(pending.id))], body, 14, UI.GOLD)
+		if FLAGS.developer_ui(): _label("각 지점의 최신 가용 보상을 선택하거나, 지정한 Version 상한 이하에서 지점별 최신 선언을 선택하거나, 수령을 보류합니다. Version 2 이하도 96레벨의 Version 0을 포함합니다. 기존 지점의 수령 버전과 수령 기록은 유지됩니다.", body)
 	elif action == "effects_policy":
-		_label("효과 해석 선택\n현재: %s\n선택: %s" % [_effects_policy_name(str(snapshot.get("effects_policy", "source_only"))), _effects_policy_name(str(pending.id))], body, 14, UI.GOLD)
-		_label(_effects_warning(), body, 13, Color("edb49b"))
-		_label("두 선택 모두 컬렉션의 원본 효과 수치를 표시합니다. 자체 추정은 원본 전투 공식 복원으로 간주하지 않습니다.", body)
+		_label(_words("효과 해석 선택","컬렉션 효과 바꾸기")+"\n현재: %s\n선택: %s" % [_effects_policy_name(str(snapshot.get("effects_policy", "source_only"))), _effects_policy_name(str(pending.id))], body, 14, UI.GOLD)
+		if FLAGS.developer_ui(): _label(_effects_warning(), body, 13, Color("edb49b"))
+		if FLAGS.developer_ui(): _label("두 선택 모두 컬렉션의 원본 효과 수치를 표시합니다. 자체 추정은 원본 전투 공식 복원으로 간주하지 않습니다.", body)
 	elif action == "install":
 		_label("523 정의 ZIP 설치", body, 15, UI.GOLD)
 		_label("선택 파일: %s\n선택한 로컬 ZIP을 검증하고 개인 실행 환경에 설치합니다. 보상 수령이나 증표 등록을 자동으로 실행하지 않습니다." % str(pending.get("path", "")).get_file(), body)
