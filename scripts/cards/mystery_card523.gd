@@ -23,12 +23,16 @@ static func odds(deck_id: int, grade_id: int) -> Dictionary:
 		return {"chance":int(row.MysterySuccessProbability), "success":GRADE_NAMES[int(row.SuccessGradeID)], "failure":GRADE_NAMES[grade_id]}
 	return {}
 
-## The item text's own line; "" for every other item.
-static func text(record: Dictionary) -> String:
+## The item's bag text with its chance; `details` itself for every other item.
+## patch523_monster_drops item_details (a startup bake input on the phone) knows
+## no use for these cards and says so, which is no longer true.
+static func described(details: String, record: Dictionary) -> String:
 	var rule: Dictionary = STACK.mystery_card_rule(record) if record.get("source_m_native_item") == true else {}
 	var chances: Dictionary = odds(rule.deck_id, rule.grade_id) if not rule.is_empty() else {}
-	if chances.is_empty(): return ""
-	return "\n%s 카드 획득 확률 %s%% · 실패 시 %s 카드 1종 획득" % [chances.success, String.num(chances.chance * 100.0 / WHOLE), chances.failure]
+	if chances.is_empty(): return details
+	var lines: Array = Array(details.split("\n")).filter(func(line: String) -> bool: return not line.begins_with("원본 사용 조건·효과 미지원") and not line.begins_with("일부 발동·특수 효과 미적용"))
+	lines.append("%s 카드 획득 확률 %s%% · 실패 시 %s 카드 1종 획득" % [chances.success, ("%.2f" % (chances.chance * 100.0 / WHOLE)).rstrip("0").rstrip("."), chances.failure])
+	return "\n".join(lines)
 
 ## The fusion results of `grade` that this world can give.
 static func pool(world: Node, category: String, grade: String) -> Array:

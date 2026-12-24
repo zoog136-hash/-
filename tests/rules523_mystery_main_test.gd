@@ -29,10 +29,11 @@ func odds() -> void:
 		check(MYSTERY.odds(want[1], want[2]) == {"chance":want[3], "success":want[4], "failure":want[5]}, "#%d original chance: %s" % [id, MYSTERY.odds(want[1], want[2])])
 	check(MYSTERY.odds(1, 999).is_empty(), "no row, no draw")
 	# What the bag says is what a use rolls.
-	var shown: String = MYSTERY.text(D.definition_id("123461").native_record)
-	check(shown == "\n전설 카드 획득 확률 1% · 실패 시 영웅 카드 1종 획득", "the hero card's text: " + shown)
-	check("신화 카드 획득 확률 2%" in MYSTERY.text(D.definition_id("123471").native_record), "the legend card's text")
-	check(MYSTERY.text(D.definition_id("236").native_record).is_empty(), "no line on another item")
+	for id: int in ITEMS:
+		var record: Dictionary = D.definition_id(str(id)).native_record
+		var shown: String = MYSTERY.described(D.item_details(record), record)
+		check(shown.ends_with("%s 카드 획득 확률 %d%% · 실패 시 %s 카드 1종 획득" % [ITEMS[id][4], int(ITEMS[id][3]) / 10000, ITEMS[id][5]]) and not "미지원" in shown and not "미적용" in shown, "#%d item text: %s" % [id, shown])
+	check(MYSTERY.described("다른 설명", D.definition_id("236").native_record) == "다른 설명", "another item keeps its text")
 
 func draws() -> void:
 	var rng := RandomNumberGenerator.new()
@@ -85,7 +86,7 @@ func uses(id: int) -> void:
 	check(int(world.inventory.get(name, 0)) == 4 and given, "#%d held" % id)
 	world.hud.refresh_inventory(world.inventory)
 	world.hud.lineage_inventory_ui._refresh_detail(name)
-	check("%s 카드 획득 확률 1%% · 실패 시 %s 카드 1종 획득" % [want[4], want[5]] in world.hud.lineage_inventory_ui.detail_text.get_parsed_text(), "#%d the bag shows the chance: %s" % [id, world.hud.lineage_inventory_ui.detail_text.get_parsed_text().right(160)])
+	check("%s 카드 획득 확률 1%% · 실패 시 %s 카드 1종 획득" % [want[4], want[5]] in world.hud.lineage_inventory_ui.detail_text.get_parsed_text() and not "소비하지 않음" in world.hud.lineage_inventory_ui.detail_text.get_parsed_text(), "#%d the bag shows the chance: %s" % [id, world.hud.lineage_inventory_ui.detail_text.get_parsed_text().right(160)])
 	for won: bool in [false, true]:
 		world.item_use_cooldowns.clear()
 		world.hud.set("card_reveal_stage", null)
