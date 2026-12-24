@@ -7168,8 +7168,11 @@ func _sync_item_instances() -> void:
 	# A pickup changes one or two names of a large bag. Every other name was
 	# walked with these same inputs, so its walk would repeat the same answer
 	# (a full walk of a 500-name bag cost ~6 ms on PC per pickup HUD refresh).
-	var changed: Variant = _instance_sync_changed_names(physical, context)
+	var context_hash: int = _instance_sync_context_of(context)
+	var changed: Variant = _instance_sync_changed_names(physical, context_hash)
 	var edits: int = _instance_walk_edits
+	var next_id: int = next_item_instance_id
+	var owner_problem: String = patch523_owner_state_problem
 	if changed is Dictionary:
 		_sync_item_instance_walk(changed)
 		FRAME_HITCH.count("item.sync_by_name")
@@ -7178,18 +7181,20 @@ func _sync_item_instances() -> void:
 		FRAME_HITCH.count("item.sync_full")
 	# The walk edits only item_instances (counted), the next ID and the owner
 	# problem text; unedited rows are still current.
+	# With none of the three changed the signature above is still exact.
 	if edits != _instance_walk_edits: physical = _instance_sync_physical_rows()
-	context = _instance_sync_context()
-	_instance_sync_key = _instance_sync_signature_of(physical, context)
+	if edits != _instance_walk_edits or next_id != next_item_instance_id or owner_problem != patch523_owner_state_problem:
+		key = _instance_sync_signature_of(physical, context)
+	_instance_sync_key = key
 	_instance_sync_bag = inventory.duplicate()
 	_instance_sync_rows = physical
-	_instance_sync_context_hash = _instance_sync_context_of(context)
+	_instance_sync_context_hash = context_hash
 	_instance_sync_based = true
 
 ## Names whose bag count or physical rows differ from the last walk's inputs,
 ## or null when another input differs (or too many names changed): full walk.
-func _instance_sync_changed_names(physical: Array, context: Array) -> Variant:
-	if not _instance_sync_based or _instance_sync_context_of(context) != _instance_sync_context_hash: return null
+func _instance_sync_changed_names(physical: Array, context_hash: int) -> Variant:
+	if not _instance_sync_based or context_hash != _instance_sync_context_hash: return null
 	var names: Dictionary = {}
 	var before: Dictionary = _instance_sync_bag
 	for raw_name: Variant in inventory:
@@ -8111,8 +8116,8 @@ func _attempt_enhancement_timed(scroll_name: String, target_name: String) -> voi
 	if powder_amount>0:logs.append("축복의 가루 %d개를 획득했습니다" % powder_amount)
 	var note_powder: Callable=func() -> void:
 		if powder_amount<=0:return
+		# The 새 아이템 mark lives in this session only: the roll's save has all.
 		preload("res://scripts/loot/patch523_item_inventory.gd").note_committed_acquisitions(self,powder_acquisitions)
-		_request_general_save()
 	if batched or enhancement_series_quiet:
 		for line: String in logs:_after_enhancement(_tell_enhancement.bind(line))
 	# Before the bag is published below, which marks the new stack.
@@ -8165,7 +8170,7 @@ var enhancement_series_last: Dictionary={}
 const ENHANCEMENT_FAILURE_RESULTS: Array[String]=["maintain","decrease","destroy","fail"]
 ## The roll itself is already on disk with everything it changed, so no other
 ## save follows it (each roll used to write the whole file a second time in the
-## next frame). Only 축복의 가루 marks its bag row as new after that save.
+## next frame).
 func _note_enhancement_failure(result: String, _name: String, _record: Dictionary, _from_level: int, _to_level: int, _elemental: bool) -> void:
 	if result in ENHANCEMENT_FAILURE_RESULTS:enhancement_failures += 1
 
@@ -9066,7 +9071,7 @@ func _patch523_attempt_seal(item_id: String, scroll_id: String, scroll_uid: Stri
 		item_instances=staged.item_instances
 		if staged.has("consumable_state"):consumable_service.import_state(staged.consumable_state)
 	_update_hud()
-	var seal_log: String="원본 인장 강화 · %s +%d · %s" % [target_name,int(quote.level),result_type]
+	var seal_log: String={"success":"강화 성공 · +%d %s","destroy":"강화 실패(소실) · +%d %s"}.get(result_type,"강화 실패(유지) · +%d %s") % [result_level if result_type=="success" else int(quote.level),target_name]
 	var single: bool=_enhancement_batch.is_empty() and not enhancement_series_quiet
 	if not single:_after_enhancement(_tell_enhancement.bind(seal_log))
 	_note_enhancement_failure(result_type,target_name,{},int(quote.level),result_level,false)
@@ -12866,7 +12871,7 @@ func _quickslot_toggle_state(skill: Dictionary) -> int:
 	var resolved: Dictionary = original_skills.catalog.resolve(skill) if skill.get("origin","") in ORIGINAL_SKILL_ORIGINS else skill
 	match str(resolved.get("mode","")):
 		"source_toggle": return 1 if original_skills.progression.is_on(skill) else 0
-		"toggle_proc", "local_toggle": return 1 if bool(original_skills.toggles.get(str(resolved.get("id", skill.get("id",""))),false)) else 0
+		"toggle_proc": return 1 if bool(original_skills.toggles.get(str(resolved.get("id", skill.get("id",""))),false)) else 0
 	return -1
 
 ## The AUTO pull of an ON/OFF skill slot switches the skill itself with the
@@ -15447,7 +15452,11 @@ func _is_ammo_record(record: Dictionary) -> bool:
 func _roll_source_ammo_damage(target: TwilightMonster, paid: bool = false) -> int:
 	if target == null: return 0
 	var ammo: String = _current_ammo_name()
-	if ammo.is_empty(): return 0 if paid else _roll_ammo_profile(_elemental_weapon().get("arrow", {}), target)
+	if ammo.is_empty():
+		if paid: return 0
+		# 무형 화살 of 엘리멘탈 웨폰, else the arrow of the bow itself.
+		var arrow: Dictionary = _elemental_weapon().get("arrow", {})
+		return _roll_ammo_profile(arrow if not arrow.is_empty() else preload("res://scripts/loot/weapon_own_arrow523.gd").profile(_equipped_weapon_record()), target)
 	return _roll_ammo_profile(preload("res://scripts/loot/patch523_ammo.gd").profile(_find_catalog_item_record(ammo)), target)
 
 func _roll_ammo_profile(profile: Dictionary, target: TwilightMonster) -> int:
