@@ -162,7 +162,8 @@ func _progress_spec() -> Dictionary:
 	if tip.is_empty():
 		if was_awakened:tip="이미 옵션 각성한 카드입니다."
 		elif not _snapshot.get("owned",false):tip="먼저 대상 카드를 획득하세요."
-		else:tip="등록한 중복 카드만 소모됩니다. 최초 획득 카드는 보존됩니다."
+		# UITextData_Korean 47452 / 47462 / 52658: one sentence per category.
+		else:tip="※ 사용한 %s 카드는 복구 되지 않습니다. 반드시 확인 후 등록 바랍니다." % category
 	return {P+"Label_Tip":_text(tip),
 		LEVEL+"ProgressBar_Exp":{"role":"source_percent","percent":_experience_percent(current)},
 		LEVEL+"Panel_Exp_Before/Label_Exp_0":_text(_percent_text(_experience_percent(current))),
@@ -184,7 +185,7 @@ func _spec() -> Dictionary:
 	var spec: Dictionary={"Change_Awaken_Skill":{"exclude":true},"Change_Awaken_SkillExp":{"exclude":true},
 		"Nd_Awaken_Tab_2":{"exclude":true},"Nd_Awaken_Tab_1/Btn_Option_On":{"activate":Callable(self,"_ignore")},
 		"Nd_Awaken_Tab_1/Btn_Skill_Off":({"exclude":true} if category=="성물" else {"visible":true, "activate":Callable(self, "_open_skill")}),"Nd_Awaken_Tab_1/Btn_Skill_On":{"exclude":true},
-		"Nd_Awaken_Tab_1/Btn_Exp_Off":{"exclude":true},"Nd_Awaken_Tab_1/Btn_Exp_On":{"exclude":true},
+		"Nd_Awaken_Tab_1/Btn_Exp_Off":({"exclude":true} if category=="성물" else {"visible":true,"activate":Callable(self,"_open_skill").bind("exp")}),"Nd_Awaken_Tab_1/Btn_Exp_On":{"exclude":true},
 		"Btn_Close":{"activate":Callable(self,"_close_requested")},
 		"Nd_Awaken_Clear":{"exclude":true},"CardChange_Popup_CollectionView":{"exclude":true},
 		"Nd_Bg/Fx_Img_BG_Particle":{"exclude":true},"Fx_Start":{"exclude":true},"Fx_Soul":{"exclude":true},
@@ -203,8 +204,10 @@ func _spec() -> Dictionary:
 		LEVEL+"Fx_Btn_Production":{"exclude":true},
 		LEVEL+"Btn_Probability":{"activate":Callable(self,"_explain")},
 		BONUS:{"row_offsets":[],"input":Callable(self,"_list_input").bind(BONUS)},BONUS+"/Label_Option":{"exclude":true},
-		OUTSIDE+"Btn_Prev":{"activate":Callable(self,"_paginate").bind(-1),"displaystate":_page_index>0},
-		OUTSIDE+"Btn_Next":{"activate":Callable(self,"_paginate").bind(1),"displaystate":_page_index+1<pages},
+		# No displaystate: their Disabled picture is the editor's grey default
+		# (Default/Button_Disable.png). A press at an end stays on the page.
+		OUTSIDE+"Btn_Prev":{"activate":Callable(self,"_paginate").bind(-1)},
+		OUTSIDE+"Btn_Next":{"activate":Callable(self,"_paginate").bind(1)},
 		OUTSIDE+"Label_PageInfo":_text("%d / %d" % [_page_index+1,pages]),
 		OUTSIDE+"Label_Title":_text(category+" 카드"),
 		OUTSIDE+"Nd_Notice":{"visible":_shown.is_empty()},
@@ -345,6 +348,7 @@ func _decorate_material(scene: Node2D, out: Dictionary, row: Dictionary) -> Dict
 	var count_out: Dictionary={}
 	var count: Dictionary=_scene_of(AMOUNT,_quantity_spec(int(row.amount)),count_out)
 	if not count.get("ok",false):return count
+	count.scene.position=AwakenMark.AMOUNT_ALIGN
 	scene.add_child(count.scene)
 	return {"ok":true,"scene":scene,"check":_locate(scene,out,"Panel_Root/CB_Check"),
 		"count":_locate(count.scene,count_out,"Panel/Text_2"),"picture":picture}
@@ -458,7 +462,9 @@ func _select_filter(grade: String) -> Dictionary:
 
 func _paginate(delta: int) -> Dictionary:
 	if review_open():return _fail("source_option_awakening_review_open")
-	_page_index+=delta
+	var target: int=_page_index+delta
+	if target<0 or target*PAGE_SIZE>=_shown.size():return {"ok":true,"same_page":true}
+	_page_index=target
 	return _stage()
 
 func _select_material(_checked: bool, id: String, remove: bool) -> Dictionary:
@@ -495,11 +501,11 @@ func _auto_register() -> Dictionary:
 		available_gold-=count*cost
 	return _update_selection()
 
-func _open_skill() -> Dictionary:
+func _open_skill(tab: String="skill") -> Dictionary:
 	if review_open(): return _fail("source_option_awakening_review_open")
 	var owner: Object = hud()
 	if not is_instance_valid(owner): return _fail("source_skill_awakening_host_missing")
-	owner.open_card_skill_awakening(category, str(_snapshot.target_id))
+	owner.open_card_skill_awakening(category, str(_snapshot.target_id), tab)
 	return {"ok":true}
 
 func _back() -> Dictionary:
