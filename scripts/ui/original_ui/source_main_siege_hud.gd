@@ -35,6 +35,9 @@ var _hud: WeakRef
 var _button: Node2D
 var _bar: Node2D
 var _bar_out: Dictionary = {}
+## The bar's pack, then the bar itself: one part a second from the declaration
+## hour on (both at once took 156 ms on a PC, in the frame the siege began).
+var _bar_pack: RefCounted
 var _bar_tried: bool = false
 var _notice: Node2D
 var _shown: Dictionary = {}
@@ -101,11 +104,14 @@ func open_window() -> Dictionary:
 
 ## `room`: nothing else stands at the bar's place.
 func _refresh_bar(now: Dictionary, screen: Node2D, room: bool) -> bool:
-	if not now.war or not room:
+	var ready: bool = is_instance_valid(_bar)
+	if not ready: _prepare_bar(screen)
+	if not ready or not now.war or not room:
 		if is_instance_valid(_bar): _bar.hide()
 		return false
-	if not is_instance_valid(_bar) and not _mount_bar(screen): return false
-	_bar.show()
+	if not _bar.visible:
+		_bar.show()
+		_bar.play("Timebar_On",false)
 	_write("Nd_Timebar/Label",str(now.words))
 	_write("Nd_Timebar/Label_Time","%02d:%02d" % [int(now.hold)/60,int(now.hold)%60])
 	var at: Dictionary = TREE.locate(_bar,_bar_out,"Nd_Timebar/Bar")
@@ -118,21 +124,21 @@ func _write(suffix: String, words: String) -> void:
 	var at: Dictionary = TREE.locate(_bar,_bar_out,suffix)
 	if at.get("ok",false): at.player.set_bound_text(at.offset,words)
 
-func _mount_bar(screen: Node2D) -> bool:
-	if _bar_tried or not is_instance_valid(screen): return false
+func _prepare_bar(screen: Node2D) -> void:
+	if _bar_tried or not is_instance_valid(screen): return
+	if _bar_pack == null:
+		_bar_pack = _pack if _pack.manifest.get("scenes",{}).has(BAR) else COMPLETE.open_selected(INDEX)
+		_bar_tried = _bar_pack == null or not _bar_pack.manifest.get("scenes",{}).has(BAR)
+		return
 	_bar_tried = true
-	var pack: RefCounted = _pack if _pack.manifest.get("scenes",{}).has(BAR) else COMPLETE.open_selected(INDEX)
-	if pack == null or not pack.manifest.get("scenes",{}).has(BAR): return false
 	_bar_out = {}
-	var built: Dictionary = TREE.new(pack).scene_of(BAR,{"Nd_Timebar/Label":{"role":"source_text","text":""},
+	var built: Dictionary = TREE.new(_bar_pack).scene_of(BAR,{"Nd_Timebar/Label":{"role":"source_text","text":""},
 		"Nd_Timebar/Label_Time":{"role":"source_text","text":""},"Nd_Timebar/Bar":{"role":"source_percent","percent":100.0}},_bar_out)
-	if not built.get("ok",false): return false
+	if not built.get("ok",false): return
 	_bar = built.scene
 	_bar.position = BAR_AT
+	_bar.hide()
 	screen.add_child(_bar)
-	_bar.play("Timebar_On",false)
-	_shown = {}
-	return true
 
 func show_end(words: String, screen: Node2D) -> bool:
 	if not is_instance_valid(screen) or not _pack.manifest.get("scenes",{}).has(NOTICE): return false

@@ -171,6 +171,7 @@ func play() -> void:
 	break_object("main")
 	routes(field)
 	returning()
+	await siege_map()
 	check(field._cell_allowed(Vector2i(33111,32770)-o) and not field.path(outside,inside).is_empty(),"a broken gate opens the way")
 	check(war.crown_problem().contains("떨어지지"),"no crown yet")
 	break_object("tower")
@@ -400,6 +401,30 @@ func strip(line: String) -> String:
 	var label: Variant=world.hud.find_child(line,true,false)
 	return label.text if label is Label and label.is_visible_in_tree() else ""
 
+## The 공성전 tab of the original map: the castle's own picture and who stands where.
+func siege_map() -> void:
+	world.hud.toggle_map()
+	await frames(6)
+	var map: Node=world.hud.original_main_ui_controller._world_map
+	var pressed: Dictionary=map._bindings.map_tab_pressed("Siege")
+	var view: RefCounted=map.overview()
+	if not check(pressed.get("overview",{}).get("ok",false) and view.mode=="Siege","the 공성전 tab opens its original view: %s"%[pressed]):
+		world.hud.toggle_map()
+		return
+	check(view._sprite.texture.get_size()==Vector2(944,468) and all_words(view.scene())[0]==view.siege_texts()[0] and view.siege_texts()[0].begins_with("수성혈("),"켄트 성's picture and who holds it: %s"%[view.siege_texts()])
+	# The picture shows the gate; its place in the game must lie on it.
+	var gate: Vector2=view.siege_pixel(war.cell_point(RULES.data().objects.main.cell),view.siege_picture().info)
+	check(gate.distance_to(Vector2(380,275))<40.0,"the gate lies on the drawn gate: %s"%gate)
+	var sides: Array=view._dot_nodes.filter(func(dot: Sprite2D) -> bool:return dot.visible).map(func(dot: Sprite2D) -> String:return dot.get_meta("siege_side"))
+	check(sides.count("ally")==1+side_of("ally").filter(func(actor: Node) -> bool:return not actor.dead).size() and sides.count("foe")>0,"아군 and 적군 are marked: %s"%[sides])
+	view.toggle_dots("foe")
+	check(not view._dot_nodes.any(func(dot: Sprite2D) -> bool:return dot.visible and dot.get_meta("siege_side")=="foe"),"적군 is turned off")
+	view.toggle_dots("foe")
+	map._bindings.map_tab_pressed("Aden")
+	check(not view.is_open() and map._special_shortcut_scene.visible,"another tab closes it")
+	world.hud.toggle_map()
+	await frames(3)
+
 func hud523() -> RefCounted: return world.hud.original_main_ui_controller.siege_hud()
 
 func all_words(scene: Node) -> Array:
@@ -479,6 +504,13 @@ func window() -> void:
 	check(node_of("Siege_Tap_Alliance")==null and node_of("Btn_SiegeWeapon_Off")==null and node_of("Btn_Move_Siege")==null,"no button without a feature behind it")
 	check(row_words("Label_Title")=="켄트 성" and row_words("Nd_Clan/Label_Clan").contains("붉은 기사단"),"the castle and its owner: %s / %s"%[row_words("Label_Title"),row_words("Nd_Clan/Label_Clan")])
 	check(await touch("Nd_Outside/Btn_Move_Left") and siege().is_open() and world.gold==50000,"no move before the siege")
+	war._second=-1
+	war.tick(0.0)
+	check(button_words(1764)=="준비 중" and button_words(2156)=="30:00" and bar_words("Label").is_empty(),"the original 공성전 button counts the hour of declarations: %s"%button_words(2156))
+	siege().close()
+	hud523().button().get("_bindings")[296].activate.call()
+	await shown("move")
+	check(siege().is_open(),"and opens the window")
 	# 선포: tab, page, question, and back.
 	check(await touch("Btn_Mercenary_Off") and siege().page=="declare","the 선포 tab")
 	await shown("declare")
