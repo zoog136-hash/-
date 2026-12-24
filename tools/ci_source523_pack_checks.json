@@ -964,6 +964,9 @@
   "source_particle_one_item_test": {
    "reason": "Compares drawn frames of the original Fx_Item_Bless particles, drawn as one item and as one sprite each: needs the original pack and a display. Headless without the pack only the structure runs (partial).",
    "display": true
+  },
+  "rules523_procs_main_test": {
+   "reason": "지배석 권능 15종과 실행처가 없던 장비·신화 무기 발동 옵션이 원본 확률·위력·효과로 실제 Main에서 발동하는지 확인"
   }
  }
 }
