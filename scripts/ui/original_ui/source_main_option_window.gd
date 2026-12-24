@@ -15,6 +15,7 @@ extends "res://scripts/ui/original_ui/source_main_window_kit.gd"
 ##   UI 크기 is the original's blocked row (Btn_Block: 100% on this device).
 ## - 조작 (Option_Tab_Hunt, its left menu 자동 탐색 / 자동 사냥 제어 / 자동 획득 /
 ##   거래 of Trade_List_Button rows): 탐색 범위 = the auto-hunt search radius;
+##   자동 획득 = what AUTO and the 줍기 button collect (loot_pickup_rules);
 ##   물약 자동 사용 = the HP 회복제 auto-use switch and its slider the HP ratio
 ##   (World consumable_auto); 자동 절전모드 = the frame cap drop during auto
 ##   hunting; 버추얼 패드 사용 = the stick; 퀵 슬롯 초기화 / 개별 초기화 /
@@ -286,6 +287,7 @@ func row_value(key: String, fallback: Variant="") -> String:
 		_:
 			# One setting on two pages reads the same on both.
 			if canonical!=key:fallback=_control(canonical).get("default",fallback)
+			fallback=Prefs.UNTOUCHED.get(canonical,fallback)
 	return str(Prefs.value(canonical,fallback))
 
 func _control(key: String) -> Dictionary:
