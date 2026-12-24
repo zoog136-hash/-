@@ -279,6 +279,10 @@
   "small_obstacle_walk_main_test": {
    "reason": "Needs the original terrain: walks through freed obstacles in five Aden areas through the loading entry and checks every held navigation chunk against the main-thread grid. Without the pack it reports skipped."
   },
+  "tower_walls_main_test": {
+   "timeout": 1800,
+   "reason": "Needs the original terrain: on the 16 floors of 오만의 탑 and 신념의 탑 only cells inside the listed walls close, every floor stays one area, every monster, boss and arrival place keeps its ground, and a character saved on a cell that is a wall now reopens beside it on actual Main. Without the pack it checks the rule on synthetic chunks and reports skipped."
+  },
   "warehouse_wallet_currency_main_test": {
    "reason": "Needs the original pack for its touch part: 모두 맡기기 and 모두 찾기 in the original storage window on actual Main at 2000x897 leave 다이아, 마일리지 and 수호석 in the wallet, over save and reload."
   },
@@ -637,6 +641,9 @@
   },
   "enchant_rank_options_main_test": {
    "reason": "무기·방어구 강화 단계 옵션이 원본 행 값만큼 한 번씩 실제 Main의 능력치·타격에 더해지는지 확인"
+  },
+  "quest_gear_dispose523_main_test": {
+   "reason": "착용했던 퀘스트 보상 장비가 원본 가방 터치로 해제·재착용되고 삭제·판매되는지, 이미 착용한 세이브·강화·축복·장비 SET에서도 같은지, 회복·마법 감소가 두 번 들어가지 않는지 원본 정의로 확인한다."
   },
   "warehouse_batch_one_save_main_test": {
    "reason": "모두 맡기기/찾기를 원본 창고 창에서 터치해 한 번의 저장으로 끝나는지, 재접속 후 수량·개체가 같은지 원본 정의로 확인한다."

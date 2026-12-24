@@ -32,7 +32,7 @@ func original() -> void:
 		if not sources.has(pair[1]): sources[pair[1]] = []
 		sources[pair[1]].append(pair[0])
 	# Rows a player meets in every fight or journey.
-	for expected: Array in [[15873, "status:8"], [15868, "status:8"], [2177, "status:8"], [18953, "status:48"], [15877, "teleport"], [15884, "teleport"], [20152, "special:Block"], [16309, "special:Magic_Doll_Spell"], [23543, "special:Fire_Critical"], [18951, "bonus:AttackEffectSpriteID"], [27120, "table:TotemResonance"], [15791, "table:GameClassSpellGroup"]]:
+	for expected: Array in [[15873, "status:8"], [15868, "status:8"], [2177, "status:8"], [18953, "status:48"], [28291, "status:213"], [28306, "status:213"], [27310, "status:213"], [26930, "status:261"], [25312, "group"], [24759, "skill_awaken"], [24535, "element_weapon"], [28615, "table:ChallengeExtraRewardSection"], [15877, "teleport"], [15884, "teleport"], [20152, "special:Block"], [16309, "special:Magic_Doll_Spell"], [23543, "special:Fire_Critical"], [18951, "bonus:AttackEffectSpriteID"], [27120, "table:TotemResonance"], [15791, "table:GameClassSpellGroup"]]:
 		check(sources.get(expected[0], []).has(expected[1]), "%s sprite %d is listed" % [expected[1], expected[0]])
 	# The cook tool: one action as it is, a body aura for both body actions.
 	var tool: Object = load(COOK_TOOL).new()
