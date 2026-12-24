@@ -21,8 +21,8 @@ func _run() -> void:
 	await process_frame
 
 	var cases: Dictionary = {
-		"사이드":3, "창":3, "체인소드":5,
-		"라이플":8, "핸드 캐넌":8, "활":10,
+		"사이드":3, "창":2, "체인소드":2, "룬소드":2,
+		"라이플":10, "핸드 캐넌":9, "활":12, "건틀렛":8, "바주카":6,
 		"단검":1, "한손검":1, "양손검":1, "도끼":1, "지팡이":1
 	}
 	for weapon_type: Variant in cases.keys():
@@ -32,9 +32,9 @@ func _run() -> void:
 		if actual != expected:
 			_fail("%s range expected %d cells, got %d" % [str(weapon_type), expected, actual])
 
-	var bow: Dictionary = {"name":"테스트 활","type":"활","slot":"weapon","weaponAttackSpeed":27.5,"attackKind":"ranged","attackRangeCells":10,"ammo":"화살"}
-	var rifle: Dictionary = {"name":"테스트 라이플","type":"라이플","slot":"weapon","weaponAttackSpeed":21.0,"attackKind":"ranged","attackRangeCells":8,"ammo":"총알"}
-	var sword: Dictionary = {"name":"테스트 검","type":"한손검","slot":"weapon","weaponAttackSpeed":23.0,"attackKind":"melee","attackRangeCells":1,"ammo":""}
+	var bow: Dictionary = {"name":"테스트 활","type":"활","slot":"weapon","weaponAttackSpeed":27.5,"attackKind":"ranged","ammo":"화살"}
+	var rifle: Dictionary = {"name":"테스트 라이플","type":"라이플","slot":"weapon","weaponAttackSpeed":21.0,"attackKind":"ranged","ammo":"총알"}
+	var sword: Dictionary = {"name":"테스트 검","type":"한손검","slot":"weapon","weaponAttackSpeed":23.0,"attackKind":"melee","ammo":""}
 	if not bool(world.call("_weapon_allowed_for_job", bow, "요정")):
 		_fail("Elf should be able to equip bow")
 	if bool(world.call("_weapon_allowed_for_job", bow, "기사")):
@@ -50,8 +50,8 @@ func _run() -> void:
 	world.set("inventory", inventory)
 	if str(world.call("_current_attack_kind")) != "ranged":
 		_fail("Bow must use ranged attack")
-	if int(world.call("_current_attack_range_cells")) != 10:
-		_fail("Bow must have 10-cell range")
+	if int(world.call("_current_attack_range_cells")) != 12:
+		_fail("Bow must have the original 12-cell range")
 	if str(world.call("_current_ammo_name")) != "화살":
 		_fail("Bow must consume arrows")
 	if not bool(world.call("_consume_weapon_ammo")):
@@ -64,8 +64,8 @@ func _run() -> void:
 	inventory = world.get("inventory") as Dictionary
 	inventory["총알"] = 1
 	world.set("inventory", inventory)
-	if int(world.call("_current_attack_range_cells")) != 8:
-		_fail("Gun must have 8-cell range")
+	if int(world.call("_current_attack_range_cells")) != 10:
+		_fail("Rifle must have the original 10-cell range")
 	if not bool(world.call("_consume_weapon_ammo")):
 		_fail("Gun should fire with bullets")
 	inventory = world.get("inventory") as Dictionary

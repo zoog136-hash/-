@@ -1285,7 +1285,7 @@ func _refresh_character_panel() -> void:
 	for slot_data: Array in EQUIPMENT_SLOT_DISPLAY:
 		var slot_key: String = str(slot_data[0])
 		var slot_label: String = str(slot_data[1])
-		equipment_lines.append("%s: %s" % [slot_label, _equipped_detail(equipped_items.get(slot_key, {}))])
+		equipment_lines.append("%s: %s" % [slot_label, _equipped_detail(equipped_items.get(slot_key, {}), int(character_state.get("weapon_range_cells", 1)))])
 	var equipment_text: String = "\n".join(equipment_lines)
 	var core_stats: String = "STR %d   DEX %d   CON %d\nINT %d   WIS %d   CHA %d" % [
 		int(character_state.get("str", 0)), int(character_state.get("dex", 0)), int(character_state.get("con", 0)),
@@ -1345,7 +1345,8 @@ func _equipped_name(value: Variant) -> String:
 			return str(record.get("name", "없음"))
 	return "없음"
 
-func _equipped_detail(value: Variant) -> String:
+## `weapon_cells`: the worn weapon's live range (its record carries none).
+func _equipped_detail(value: Variant, weapon_cells: int = 1) -> String:
 	if not (value is Dictionary):
 		return "없음"
 	var record: Dictionary = value as Dictionary
@@ -1374,7 +1375,7 @@ func _equipped_detail(value: Variant) -> String:
 		parts.append("HP %+d" % hp_value)
 	if str(record.get("slot", "")) == "weapon":
 		parts.append("%s" % ("원거리" if str(record.get("attackKind", "melee")) == "ranged" else "근거리"))
-		parts.append("사거리 %d칸" % int(record.get("attackRangeCells", 1)))
+		parts.append("사거리 %d칸" % weapon_cells)
 		parts.append("무기공속 +%.2f%%" % float(record.get("weaponAttackSpeed", 0.0)))
 		var ammo_name: String = str(record.get("ammo", ""))
 		if ammo_name != "":
