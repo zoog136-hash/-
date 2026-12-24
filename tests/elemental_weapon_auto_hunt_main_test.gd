@@ -22,6 +22,7 @@ func ok(value: bool, text: String) -> bool:
 	return value
 
 func run() -> void:
+	if PRESENCE.absent(self, "ELEMENTAL_AUTO_RESULT", "an original bow in AUTO hunting on actual Main"): return
 	seed(5)
 	w = load("res://Main.tscn").instantiate()
 	root.add_child(w); current_scene = w
@@ -67,6 +68,13 @@ func hunt(setup: Array) -> void:
 	if label.contains("run out"): w.equipped_ammo = setup[1]
 	w._invalidate_equipment_static()
 	w.player.set_auto_enabled(true)
+	# The field may be empty at first: the time starts with the first target.
+	var waited: float = 0.0
+	while not is_instance_valid(w.selected_monster) and waited < 120.0:
+		await process_frame
+		waited += root.get_process_delta_time()
+		w.hp = w._effective_max_hp()
+	if not ok(is_instance_valid(w.selected_monster),label+": AUTO finds a target"): return
 	var start: Vector2 = w.player.global_position
 	var last: int = -1; var t: float = 0.0; var gone: float = 0.0 if int(setup[2]) == 0 or label.begins_with("carried") else -1.0
 	var seen: Dictionary = {"평타":0,TRIPLE:0,"hits":0,"off":0,"far":0.0}
