@@ -12,6 +12,7 @@ const DEBUFF_VIEW = preload("res://scripts/ui/player_debuffs523.gd")
 const BUILD_FLAGS = preload("res://scripts/boot/build_flags.gd")
 const DEFAULT_MANIFEST_SHA = "ca260fc0481076fd9de0327cbb4b24df45d75d47d16b4fc6578713a44aff4a64"
 const CATALOG = preload("res://scripts/monsters/patch523_npc_catalog.gd")
+const AURA = preload("res://scripts/crafting/enchant_aura523.gd")
 const DEFAULT_EFFECT_SHA = "507d5e16fe860ad38960adabc2673693fb9479adff3e4b5294561c78c73c54cf"
 const PREVIOUS_EFFECT_SHA = "f9e9ce484e45e83fa0cb98a60a3778dc0f482d59968bda4c7ac6a8a602b79f2d"
 var catalog: CATALOG = CATALOG.new():
@@ -128,7 +129,9 @@ func tick(delta: float) -> void:
 		var action: Dictionary = followups[key]
 		var actor: Node = action.actor.get_ref()
 		if not valid_action(actor,action) or int(actor.motion.sequence) != int(action.sequence) or actor.is_stunned() or actor.is_feared() or not actor._target_attackable() or bool(actor.get("returning_home")) or silenced_for_attack(actor,action.attack): followups.erase(key)
-	if not effects.is_empty(): effects = effects.filter(func(effect: Node2D) -> bool: return is_instance_valid(effect) and not effect.is_queued_for_deletion())
+	# Untyped: a list can hold an effect freed with the monster it was on, and the
+	# engine refuses to hand a freed object to a typed parameter.
+	if not effects.is_empty(): effects = effects.filter(func(effect: Variant) -> bool: return is_instance_valid(effect) and not effect.is_queued_for_deletion())
 	compatibility.tick(delta)
 	sync_restrictions()
 	extensions.tick_environment(delta)
@@ -139,7 +142,7 @@ func forget(actor: Node) -> void:
 	var action: Dictionary = pending.get(actor.get_instance_id(),{})
 	pending.erase(actor.get_instance_id()); followups.erase(actor.get_instance_id())
 	choices.erase(actor.get_instance_id()); reuse.erase(actor.get_instance_id())
-	for effect: Node2D in effects.duplicate():
+	for effect: Variant in effects.duplicate():
 		if is_instance_valid(effect) and (effect.get_parent() == actor or int(effect.get_meta("patch523_owner_id",0)) == actor.get_instance_id()):
 			effect.clear(); effect.queue_free(); effects.erase(effect)
 	if not action.is_empty() and int(actor.life_id) == int(action.life) and actor.motion.get_instance_id() == int(action.motion_id) and int(actor.motion.sequence) == int(action.sequence): actor.motion.cancel_attack()
@@ -511,6 +514,9 @@ func apply_status(actor: Node, spell_id: int) -> bool:
 	var kind: String = str(plan.kind)
 	var extra: float = modifier("SpecialResistance:%d" % int(plan.resist)) if int(plan.resist) > 0 else 0.0
 	if extra >= 1000000.0: return false # Resistance of 100% or more is an immunity.
+	# A control an equipment self buff refuses (램페이지) is refused here too.
+	var refused: Variant = world.player.get("status_immunities") if is_instance_valid(world.player) else null
+	if refused is Dictionary and refused.has(kind): return false
 	var skills: Variant = world.get("original_skills")
 	if kind == "poison" and skills != null and skills.stat("poisonImmune") > 0.0: return false
 	var accuracy: int = int(actor.magic_accuracy)
@@ -562,6 +568,7 @@ func apply_player_buff(id: int, seconds: float, values: Dictionary, kind: String
 	var source: Dictionary = catalog.row("BuffClass",id)
 	if source.is_empty() or seconds <= 0 or seconds > 86400: return false
 	var group: int = int(source.get("BuffGroupID",0))
+	if AURA.blocks_buff_group(world,group): return false # 램페이지: DecreaseCasterSpellBuffGroupProb 100 %
 	var definition: Dictionary = catalog.row("BuffGroup",group)
 	for old_id: int in player_buffs.keys():
 		var old_source: Dictionary = catalog.row("BuffClass",old_id)

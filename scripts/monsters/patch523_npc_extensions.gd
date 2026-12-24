@@ -191,14 +191,16 @@ func flat_cost_supported(spell: Dictionary) -> bool:
 	return cost >= 0 and (cost == 0 or (service != null and service.catalog.row("Unit",int(spell.get("MPCostUnit",0))).get("Name") == "Value"))
 
 func healing(amount: int, potion: bool) -> int:
-	if service.player_buffs.is_empty(): return maxi(0,amount)
-	if service.blocks("CannotHealed"): return 0
 	var raw: float = 0
-	for buff: Dictionary in service.player_buffs.values(): raw = maxf(raw,float(buff.values.get("HPPotionDecreasePercent" if potion else "HPHealDecreasePercent",0)))
+	if not service.player_buffs.is_empty():
+		if service.blocks("CannotHealed"): return 0
+		for buff: Dictionary in service.player_buffs.values(): raw = maxf(raw,float(buff.values.get("HPPotionDecreasePercent" if potion else "HPHealDecreasePercent",0)))
 	# The held alignment stage (BuffGroup 5264) comes on top of the strongest
-	# debuff. TWILIGHT 해석: that the two add up is not stated in the tables.
+	# debuff, and stands without any. TWILIGHT 해석: that the two add up is not
+	# stated in the tables.
 	var alignment: Variant = service.world.get("alignment_buff") if potion and service.world != null else null
 	if alignment is Object: raw = minf(1000000.0, raw + alignment.potion_decrease())
+	if raw <= 0.0: return maxi(0,amount)
 	var result: int = (maxi(0,amount)*(1000000-int(raw)))/1000000
 	return result if enabled and reverse_healing and not potion else maxi(0,result)
 

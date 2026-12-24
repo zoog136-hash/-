@@ -1567,16 +1567,16 @@ func requiem_genocide_strikes(skill: Dictionary, npcs: Array[TwilightMonster], a
 	attack.erase("reference_focus_damage")
 	var struck: Dictionary = {}
 	for _bundle: int in bundles:
-		var alive: Array = npcs.filter(func(target: TwilightMonster) -> bool: return is_instance_valid(target) and not target.dead)
+		var alive: Array = npcs.filter(func(target: Variant) -> bool: return is_instance_valid(target) and not target.dead)
 		if alive.is_empty(): break
 		requiem_last_bundles += 1
 		var order: Array = alive.slice(0, mini(REQUIEM_HITS, alive.size()))
 		var next: int = 0
 		for _hit: int in REQUIEM_HITS:
-			order = order.filter(func(target: TwilightMonster) -> bool: return is_instance_valid(target) and not target.dead)
+			order = order.filter(func(target: Variant) -> bool: return is_instance_valid(target) and not target.dead)
 			if order.is_empty():
 				# Remaining hits move to any other living target in range.
-				order = npcs.filter(func(target: TwilightMonster) -> bool: return is_instance_valid(target) and not target.dead).slice(0, REQUIEM_HITS)
+				order = npcs.filter(func(target: Variant) -> bool: return is_instance_valid(target) and not target.dead).slice(0, REQUIEM_HITS)
 				if order.is_empty(): break
 			var target: TwilightMonster = order[next % order.size()]
 			next += 1
@@ -1838,7 +1838,7 @@ func _roll_skill_damage(skill: Dictionary, target: TwilightMonster) -> Dictionar
 		# FixedWeaponMaxLargeDamage + IgnoreAttackTypeStatBonus: the weapon's
 		# large damage whatever the target's size, no stat bonus, plus the row.
 		amount = Catalog.SOURCE523.roll_power(skill, world.rng) + ITEM_OPTIONS.weapon_size_damage(world._equipped_weapon_record(), true)
-		critical = world.rng.randf() < world._critical_chance(world._player_critical_rate("melee"), target.critical_resistance)
+		critical = world.rng.randf() < world._critical_chance(world._player_critical_rate("melee") + world._pvp_weapon_critical(target, "melee"), target.critical_resistance)
 		if critical: amount = world._player_critical_damage(amount, "melee")
 	else:
 		# Original base + dice when the bound SpellClass declares them (player_skills523).
@@ -1853,7 +1853,7 @@ func _roll_skill_damage(skill: Dictionary, target: TwilightMonster) -> Dictionar
 		amount = int(amount * (1 + equipment_modifier(skill, "level_bonus") * float(runtime_defaults.get("equipment_level_damage_percent", {}).get("value", 2)) / 100.0))
 		amount = int(amount * (1 + status.modifier(target, "taken") + (status.modifier(target,"magic_taken") if str(skill.get("attack_type", "")) == "magic" else 0)))
 		amount = world._elemental_damage_to_monster(maxi(1, amount), str(skill.get("element", "physical")), target)
-		critical = world.rng.randf() < world._critical_chance(world._player_critical_rate(str(skill.get("attack_type", "melee"))), target.critical_resistance)
+		critical = world.rng.randf() < world._critical_chance(world._player_critical_rate(str(skill.get("attack_type", "melee"))) + world._pvp_weapon_critical(target, str(skill.get("attack_type", "melee"))), target.critical_resistance)
 		if critical: amount = world._player_critical_damage(amount, str(skill.get("attack_type", "melee")))
 	return {"amount":amount, "critical":critical}
 

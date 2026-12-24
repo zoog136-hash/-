@@ -24,20 +24,20 @@
   "ai_user_critical_effect_main_test": {
    "reason": "AI 유저 치명타가 몬스터와 같은 원본 치명타 그림을 그리는지 실제 Main에서 확인"
   },
+  "rules523_procs_main_test": {
+   "reason": "지배석 권능 15종과 실행처가 없던 장비·신화 무기 발동 옵션이 원본 확률·위력·효과로 실제 Main에서 발동하는지 확인"
+  },
   "gunner_spells523_main_test": {
    "reason": "총사 523 스킬 11개의 습득·비용·확률·효과·해제를 원본 행과 실제 Main에서 확인"
-  },
-  "rules523_statfx_main_test": {
-   "reason": "죽음의 방향, CON 물약 회복, INT MP 소모 감소(일반·탄약·재료·토글·텔레포트), MP 자연 회복, 면역 대상의 상태이상 실패를 착용 장비와 저장 불러오기까지 실제 Main에서 확인"
   },
   "original_proc_warrior_main_test": {
    "reason": "투사 발동 패시브의 확률·위력·효과를 원본 행과 실제 Main에서 확인"
   },
+  "pvp_ranking_main_test": {
+   "reason": "PVP 랭킹의 순위대·버프 값·규칙 글을 원본 행과 비교하고, 실제 Main의 PVP북에서 목록·상세·도움말을 터치하고 수요일 경계 뒤 랭커 버프(AI 유저 상대 무기 치명타 포함)와 순위 100개 목록을 확인"
+  },
   "skill_original_effects_main_test": {
    "reason": "13개 직업의 스킬 효과를 원본 523 행·설명문과 실제 Main에서 한 번에 대조 (tests/skill_effects523/)"
-  },
-  "rules523_worn_main_test": {
-   "reason": "착용 장비 수치(지배석 2·3번 슬롯, 무기 종류 보너스, 성배, 생명, 마법 관통, 성장 스톤, 최대 HP %, 무게 50% 회복 정지, 착용 헤이스트, 야히의 반지)를 원본 행과 실제 Main에서 확인"
   },
   "pvp_card_collection_main_test": {
    "reason": "카드 컬렉션의 PvP 리덕션 무시·PvP 피해 감소 보상이 완성·적용되는지 원본 팩의 실제 Main에서 확인"
@@ -388,6 +388,10 @@
   "drop_effect_shared_bank_test": {
    "reason": "Require the original drop effect of every grade to draw the same frames when its bank is shared."
   },
+  "rules523_drop0_main_test": {
+   "timeout": 600,
+   "reason": "축복 0일 때의 드롭을 원본 ItemClass.EinasadLevel과 드롭 아이템 2,379종 전체로 비교하고, 퀘스트에 필요한 아이템이 계속 나오는지와 보스 처치(축복 0·1·드래곤의 보호)를 실제 Main에서 확인"
+  },
   "table_effect_sprites523_test": {
    "reason": "원본 표가 가리키는 지속 표시·텔레포트·특수 이펙트 그림을 굽기 도구가 빠짐없이 요청하는지 표 전체로 확인"
   },
@@ -466,6 +470,10 @@
   },
   "boss_route_main_test": {
    "reason": "Lead a real boss of 오만의 탑 to places whose bounded route search fails (going home, chasing the player, answering an AI user) and measure on actual Main that it never stands still."
+  },
+  "boss_change_target_main_test": {
+   "timeout": 1200,
+   "reason": "Needs the original NpcAttack rows on actual Main: 오만한 우그누스 (53703) turns between the player and an AI user by the ChangeTarget of its attacks and never stops striking; 감시자 데몬 (18582), all rows 0, stays with the AI user. Without the pack it checks the decision alone and reports skipped."
   },
   "domination_stones523_main_test": {
    "args": ["--domination-stones"],
@@ -936,6 +944,10 @@
   "rules523_debuffview_main_test": {
    "reason": "몬스터 디버프가 원본 ListView_DBuff에 아이콘·남은 초로 보이고, 이름이 한 번 뜨고, 다음 타격과 표시 능력치가 함께 바뀌고 돌아오며, 잠금·스턴 뒤 AUTO가 스스로 다시 사냥하는지 실제 Main에서 확인"
   },
+  "source_particle_one_item_test": {
+   "reason": "Compares drawn frames of the original Fx_Item_Bless particles, drawn as one item and as one sprite each: needs the original pack and a display. Headless without the pack only the structure runs (partial).",
+   "display": true
+  },
   "far_monsters_return_main_test": {
    "args": ["--far-monsters"],
    "reason": "Require that monsters and bosses keep coming over many far moves on actual Aden, that a boss left behind returns with its HP, and that nobody is taken back and built again while the player stands or hunts."
@@ -954,18 +966,14 @@
   "shop_points523_main_test": {
    "reason": "아무도 살 수 없는 세 상품이 목록에 없고 실제로도 거절되는지, 구매 전에 상품·개수·총액을 한 번 더 묻고 한 번만 결제되는지, 드래곤의 다이아몬드 (각인)이 하루 3개·60레벨로 팔리고 재접속·다음 날에도 맞는지, 다이아 매입 아이템이 자동 판매에서 빠지는지, 2번 칸 지배석에 착용 표시가 나오는지 원본 창 터치로 확인한다."
   },
-  "rules523_npcattack_main_test": {
-   "reason": "몬스터가 원본 NpcAttack 행(주사위·확률 비중·사거리)과 원본 마법으로 공격하고, 디버프가 제때 끝나며, 회복이 플레이어에게 가지 않는지 실제 Main에서 확인"
-  },
-  "rules523_debuffview_main_test": {
-   "reason": "몬스터 디버프가 원본 ListView_DBuff에 아이콘·남은 초로 보이고, 이름이 한 번 뜨고, 다음 타격과 표시 능력치가 함께 바뀌고 돌아오며, 잠금·스턴 뒤 AUTO가 스스로 다시 사냥하는지 실제 Main에서 확인"
-  },
   "rules523_range_main_test": {
    "reason": "변신 카드의 원본 최대 공격 거리 제한(직업별 행 포함)과 변신 무관 패시브, 자동 사냥·공격 버튼이 줄어든 거리까지 걸어가 때리는지 실제 Main에서 확인"
   },
-  "source_particle_one_item_test": {
-   "reason": "Compares drawn frames of the original Fx_Item_Bless particles, drawn as one item and as one sprite each: needs the original pack and a display. Headless without the pack only the structure runs (partial).",
-   "display": true
+  "rules523_worn_main_test": {
+   "reason": "착용 장비 수치(지배석 2·3번 슬롯, 무기 종류 보너스, 성배, 생명, 마법 관통, 성장 스톤, 최대 HP %, 무게 50% 회복 정지, 착용 헤이스트, 야히의 반지)를 원본 행과 실제 Main에서 확인"
+  },
+  "rules523_statfx_main_test": {
+   "reason": "죽음의 방향, CON 물약 회복, INT MP 소모 감소(일반·탄약·재료·토글·텔레포트), MP 자연 회복, 면역 대상의 상태이상 실패를 착용 장비와 저장 불러오기까지 실제 Main에서 확인"
   }
  }
 }
