@@ -7,17 +7,18 @@ extends RefCounted
 ## Original evidence: UIStaticTextData DEATHPENALTY_POPUP_RECOVERY\* names the
 ## nodes (Btn_Restart_Center 재시작, Desc 경험치 손실, ItemInfo 아이템 손실,
 ## Text_Info 24시간 보관, Text_Info_Exception 세이프티 존, Notice 복구 슬롯);
-## UIText 43432 "손실 방어 {0:.1f}%", 11002/11012/11022 the slot notices;
+## UIText 43432 "손실 방어 {0:.1f}%", 43442 "추가 손실 {0:.1f}%", 11002/11012/11022 the slot notices;
 ## ConstantData 11091 DeathPenaltyPopupShowDelay (ms) the delay after death.
 ## Fx_Defense(_Loop) is the experience row's Text_Before -> Text_After change
-## for a reduced loss.
+## for a reduced loss, Fx_Loss(_Loop) for a raised one.
 ##
 ## TWILIGHT 해석 (no original rule supplied):
-## - Text_Before is the loss before the death-stat reduction, Text_After the
-##   recorded loss, each "-N (x.x%)" of the level's requirement as in the
-##   original sample; without a reduction only the recorded loss is shown.
+## - Text_Before is the loss before the killer's 죽음 (in an older record:
+##   before the former reduction), Text_After the recorded loss, each
+##   "-N (x.x%)" of the level's requirement as in the original sample; without
+##   a change only the recorded loss is shown.
 ## - Opponent (공격한 대상) is shown for a PvP death by an AI user only; the
-##   victory message panel, 추가 손실, 부활 요청, 부활(N), 관전, 확인 and the
+##   victory message panel, 부활 요청, 부활(N), 관전, 확인 and the
 ##   지구라트 notice have no TWILIGHT system and stay hidden.
 ## - A lost item takes DP_Slot01 without an Fx layer (Fx_Item_Loss is the
 ##   original 추가 손실 mark, Fx_Item_Defense 손실 방어; TWILIGHT records neither).
@@ -42,6 +43,7 @@ const SLOT_FX: Array[String]=["Fx_Item_Defense_Layout","Fx_Item_Loss_Layout","Fx
 const DELAY_CONSTANT_ID: int=11091
 const NOTICE_REMAINING: int=2
 const TEXT_DEFENSE="손실 방어 %.1f%%"
+const TEXT_LOSS="추가 손실 %.1f%%"
 const TEXT_EXP_NOTICE="경험치 복구 슬롯이 얼마 남지 않았습니다."
 const TEXT_ITEM_NOTICE="아이템 복구 슬롯이 얼마 남지 않았습니다."
 const TEXT_SLOT_NOTICE="복구 슬롯 부족시 오래 보관된 아이템부터 삭제됩니다."
@@ -115,6 +117,8 @@ func model() -> Dictionary:
 	var reduction: float=float(stats.get("exp_reduction",0.0))
 	var base: int=int(entry.get("exp_base",lost))
 	var need: int=maxi(1,int(world.exp_need))
+	var extra: float=float(stats.get("exp_extra",0.0))
+	var raised: bool=extra>0.0 and lost>base
 	var reduced: bool=reduction>0.0 and base>lost
 	var notices: Array[String]=[]
 	for kind: String in ["item","exp"]:
@@ -125,9 +129,9 @@ func model() -> Dictionary:
 	var item: Dictionary=entry.get("item",{}) if entry.get("item") is Dictionary else {}
 	return {
 		"id":_entry_id,
-		"exp_lost":lost,"exp_base":base,"reduction":reduction,"reduced":reduced,
-		"text_before":_loss_text(base if reduced else lost,need),"text_after":_loss_text(lost,need),
-		"defense_text":TEXT_DEFENSE % reduction,
+		"exp_lost":lost,"exp_base":base,"reduction":reduction,"reduced":reduced,"extra":extra,"raised":raised,
+		"text_before":_loss_text(base if reduced or raised else lost,need),"text_after":_loss_text(lost,need),
+		"defense_text":TEXT_DEFENSE % reduction,"extra_text":TEXT_LOSS % extra,
 		"pvp":bool(entry.get("pvp",false)),"killer":str(entry.get("pvp_killer","")),"killer_clan":_clan_name(world,str(entry.get("pvp_killer_clan",""))),
 		"exempt":bool(entry.get("exempt",false)),
 		"item":item,"item_name":str(item.get("physical",{}).get("name","")).get_slice(" · 원본#",0) if not item.is_empty() else "",
@@ -160,8 +164,8 @@ func _stage(parent: Node) -> Dictionary:
 		"Opponent/Icn_Mark_Dummy":{"visible":false},
 		"Desc/Text_Before/Text_Result":{"role":"source_text","text":m.text_before},
 		"Desc/Text_After/Text_Result":{"role":"source_text","text":m.text_after},
-		"Desc/Text_After":{"visible":m.reduced},
-		"Desc/Txt_Loss":{"visible":false},
+		"Desc/Text_After":{"visible":m.reduced or m.raised},
+		"Desc/Txt_Loss":{"role":"source_text","text":m.extra_text,"visible":m.raised},
 		"Desc/Txt_Defrnse":{"role":"source_text","text":m.defense_text,"visible":m.reduced},
 		"Btn_Restart_Center":{"visible":true,"activate":Callable(self,"_restart")},
 		"Btn_Restart":{"visible":false},
@@ -197,12 +201,13 @@ func _stage(parent: Node) -> Dictionary:
 		var source_id: String=str(m.item.get("source_id",""))
 		if source_id.is_valid_int():picture=_slot_picture(next,out,"DP_Slot01/Common_Slot_Layout/Sp_IconSample",int(source_id),str(m.item_name))
 	var played: String=""
-	if m.reduced:
-		var started: Dictionary=next.play("Fx_Defense",false)
+	if m.reduced or m.raised:
+		var clip: String="Fx_Loss" if m.raised else "Fx_Defense"
+		var started: Dictionary=next.play(clip,false)
 		if started.get("ok",false):
-			played="Fx_Defense"
+			played=clip
 			next.clip_finished.connect(func(_clip: String) -> void:
-				if is_instance_valid(next):next.play("Fx_Defense_Loop",true),CONNECT_ONE_SHOT)
+				if is_instance_valid(next):next.play(clip+"_Loop",true),CONNECT_ONE_SHOT)
 	# A transparent modal area under the popup keeps taps off the field and HUD.
 	var blocker:=Control.new()
 	blocker.name="DeathPenaltyModalArea"

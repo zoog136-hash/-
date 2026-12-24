@@ -18,6 +18,7 @@ const LIST=15176
 ## scale, i.e. around its anchor; the shared renderer flips a nine-slice in
 ## place, which drew this half over the left one and left the right side bare.
 const TEXTURE_RIGHT=21424
+const STAT_EFFECTS=preload("res://scripts/progression/stat_effects523.gd")
 const TEXTURE_WIDTH=161.0
 ## Named from the list down: the cloned rows bind the list alone, so a path
 ## through ItemInfo left every row after the first on its placeholder text.
@@ -85,7 +86,7 @@ func open(pack: RefCounted,parent: Node,record: Dictionary,hud: Node,dismiss: Ca
 			var resolved: Dictionary=service.catalog.resolve(record)
 			if not resolved.is_empty():skill=resolved
 			learning=merchant_rows(record,service.catalog)+learning_rows(record,service.catalog)
-	var rows: Array=readout(record,skill,learning)
+	var rows: Array=readout(record,skill,learning,STAT_EFFECTS.mp_percent(world))
 	if str(record.get("local_kind",""))=="elemental_weapon" and is_instance_valid(world):rows.append_array(world.original_skills.local_runtime.elemental_weapon_rows())
 	var body: String=description(record,skill)
 	if is_instance_valid(world) and not is_guardian(record):rows.append_array(proc_rows(record,skill,world.get("original_skills"),body))
@@ -374,14 +375,14 @@ static func _wrapped(text: String) -> PackedStringArray:
 			paragraph=paragraph.substr(width).strip_edges()
 	return parts
 
-static func readout(record: Dictionary,skill: Dictionary,learning: Array=[]) -> Array:
+static func readout(record: Dictionary,skill: Dictionary,learning: Array=[],mp_percent: int=0) -> Array:
 	var passive: bool=Rules.is_passive(skill)
 	var rows: Array=[["종류","패시브" if passive else "액티브"]]
 	var job: String=str(skill.get("display_class",record.get("class","")))
 	if not job.is_empty():rows.append(["클래스",job])
 	if not passive:
 		for field: Array in [["mp","MP"],["hp","HP"]]:
-			if skill.get(field[0]) is int or skill.get(field[0]) is float:rows.append([field[1],str(int(skill[field[0]]))])
+			if skill.get(field[0]) is int or skill.get(field[0]) is float:rows.append([field[1],str(STAT_EFFECTS.reduced_mp(int(skill.mp),mp_percent) if field[0]=="mp" else int(skill[field[0]]))])
 		if skill.get("cooldown") is int or skill.get("cooldown") is float:rows.append(["재사용","%.1f초" % float(skill.cooldown)])
 		if is_guardian(record):
 			# "재료" is the original's word (its craft windows); 명예 코인 is

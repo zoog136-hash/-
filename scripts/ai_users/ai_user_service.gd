@@ -330,6 +330,8 @@ func stats_for(entry: Dictionary) -> Dictionary:
 		"accuracy":int(world._melee_accuracy_stat() * level_factor),
 		"damage_reduction":int(player_reduction * gear * 0.5),
 		"pvp_damage":int(round(float(STATE.rule("combat","pvp_damage_per_gear",6)) * gear)),
+		# No AI user has a 죽음 value yet: they carry a gear factor, not items.
+		"death_stat":int(cls.get("death_stat",0)),
 		"pvp_reduction":int(round(float(STATE.rule("combat","pvp_reduction_per_gear",4)) * gear)),
 		"move_speed":200.0 if str(cls.get("id","")) != "darkelf" else 215.0}
 
@@ -514,9 +516,11 @@ func _strike_player(actor: TwilightAiUser, attack_kind: String) -> void:
 	var before_hp: int = int(world.hp)
 	world.death_recovery.pvp_killer = actor.monster_name
 	world.death_recovery.pvp_killer_clan = state.clan_of(actor.user_id)
+	world.death_recovery.pvp_killer_death = actor.death_stat
 	actor.player_hit.emit(actor, raw, attack_kind)
 	world.death_recovery.pvp_killer = ""
 	world.death_recovery.pvp_killer_clan = ""
+	world.death_recovery.pvp_killer_death = 0
 	if battle()==null and before_hp > 0 and int(world.hp) <= 0:
 		var result: Dictionary = state.on_kill(actor.user_id, PLAYER, player_level())
 		actor.refresh_name()
