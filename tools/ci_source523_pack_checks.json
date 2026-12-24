@@ -178,6 +178,9 @@
   "knight_berserker_thunder_original_main_test": {
    "reason": "기사·광전사·뇌신 스킬 원본 행 확인에 원본 정의 필요"
   },
+  "elf_original_skills_main_test": {
+   "reason": "원본 523 팩의 요정 스킬 행과 그림으로 실제 Main을 검사한다"
+  },
   "weapon_enchant_scroll523_main_test": {
    "args": ["--runtime"],
    "reason": "The original-table and actual Main part runs only with --runtime; without it the check reports SKIPPED."
