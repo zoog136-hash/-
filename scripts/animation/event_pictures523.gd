@@ -39,9 +39,11 @@ static func special_row(name: String) -> Dictionary:
 static func touch_ground(world: Node, point: Vector2) -> bool:
 	return _play(world, "SpecialSprite", special_row("MovementTouchSelector"), "SpriteID", point)
 
-static func revive(world: Node) -> void:
-	if not SOURCE.source_tables({}).get("ok", false): return
+static func revive_row() -> Dictionary:
+	if not SOURCE.source_tables({}).get("ok", false): return {}
 	for row: Dictionary in SOURCE.table_rows("ConstantData"):
-		if row.get("Name") == REVIVE:
-			_play(world, "ConstantData", row, "Value", world.player.global_position)
-			return
+		if row.get("Name") == REVIVE: return row
+	return {}
+
+static func revive(world: Node) -> void:
+	_play(world, "ConstantData", revive_row(), "Value", world.player.global_position)
