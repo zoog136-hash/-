@@ -92,7 +92,7 @@ func _count_row(rows: Array) -> void:
 	window._dialog=weakref(dialog)
 	window._rows=rows
 	var spec: Dictionary=window._spec()
-	check(spec[WINDOW.P+"Bg/Label_Title"].text=="원하는 보상을 선택해 주세요." and spec[WINDOW.P+"Nd_Amount/Label_SubTitle"].text=="아이템 수량 선택" and spec[WINDOW.P+"Nd_Amount/Label_Num"].text=="보유 수량 : 12" and spec[WINDOW.P+"Btn_OK/Normal/Label"].text=="모두 확인 (1)","the client's own texts before a choice")
+	check(spec[WINDOW.P+"Bg/Label_Title"].text=="선택 상자" and spec[WINDOW.P+"Nd_Amount/Label_SubTitle"].text=="아이템 수량 선택" and spec[WINDOW.P+"Nd_Amount/Label_Num"].text=="보유 수량 : 12" and spec[WINDOW.P+"Btn_OK/Normal/Label"].text=="모두 확인 (1)","the box names the window; the quantity row has the client's own texts before a choice")
 	var seen: Array=[]
 	for name: String in ["Btn_1","Btn_10","Btn_10","Btn_Reset","Btn_Max"]:
 		window._amount_tapped(name)
