@@ -129,7 +129,7 @@ static func runtime_text(row: Dictionary) -> String:
 		if row.has("source_damage_dice") and key == "power": continue
 		if row.has(key):
 			var value: Variant = row[key]
-			if key=="proc_chance": value = "%.0f%%" % (float(value)*100)
+			if key=="proc_chance": value = String.num(float(value)*100,2)+"%"
 			elif value is Dictionary:
 				var names := {"attackSpeed":"공격속도(%)","meleeHit":"근거리 명중","rangedHit":"원거리 명중","meleeDamage":"근거리 피해","def":"방어","speed":"이동 배율","attackRangeCells":"사거리(칸)"}
 				var parts := PackedStringArray()
@@ -140,5 +140,7 @@ static func runtime_text(row: Dictionary) -> String:
 		var materials := PackedStringArray()
 		for item: String in row.get(phase,{}): materials.append(item+" "+str(row[phase][item])+"개")
 		text += ("시전 재료: " if phase=="items" else "\n발동 재료: ") + (" · ".join(materials) if not materials.is_empty() else "없음 (TWILIGHT)")
-	text += "\n무기: "+str(row.get("weapons",[]))+"\n이전 명칭: "+str(row.historical_aliases)
+	# A switch or proc without a list names its weapon in the text above.
+	if not row.get("weapons",[]).is_empty(): text += "\n무기: "+", ".join(row.weapons)
+	text += "\n이전 명칭: "+str(row.historical_aliases)
 	return text

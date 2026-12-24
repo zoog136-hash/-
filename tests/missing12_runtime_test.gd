@@ -50,9 +50,7 @@ func proc_hit(kind: String, limit: int=2000) -> bool:
 		service.trigger("on_hit",enemies[0],{},service.attack_context(kind,false,true))
 		if enemies[0].hp<before: return true
 	return false
-var cage_hits: int=0
 func cage_hit() -> bool:
-	cage_hits=0
 	for _index: int in 5000:
 		world.skill_cooldowns.clear()
 		service.trigger("on_hit",enemies[0],{},service.attack_context("ranged",false,true))
@@ -158,7 +156,7 @@ func run() -> void:
 	reset(["아쿠아 프리즌","아쿠아 프리즌(스피릿)"],"요정","활")
 	world.hp=100;var victim_hp:=enemies[0].hp
 	check(cage_hit() and enemies[0].stun_remaining>=2.0 and enemies[0].stun_remaining<=3.0 and service.status.modifier(enemies[0],"dg")==-12,"Spirit upgrades base once")
-	check(world.hp==108 and victim_hp-enemies[0].hp==cage_hits+30,"Spirit shark damage/absorption once")
+	check(world.hp==108 and victim_hp-enemies[0].hp==30,"Spirit shark damage/absorption once")
 	reset(["엘리멘탈 웨폰"],"요정","활")
 	# Original rows since 2026-12-23: tests/elemental_weapon_original_main_test.gd.
 	check(service.stat("rangedHit")==0 and service.stat("meleeHit")==0,"Elemental Weapon has no made-up hit")

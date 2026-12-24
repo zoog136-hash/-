@@ -51,7 +51,7 @@
   },
   "lmref_564c36c9456904bf": {
    "name": "아쿠아 프리즌",
-   "rows": "341 -> BuffClass 73121 -> 77361 -> BuffClass 73141 (no move, attack, spell, skill, item, teleport) -> ChainBuffClass 73161 (MoveSpeedDecrease). 스피릿 77351 -> BuffClass 73131 -> 77371 -> BuffClass 73151 -> 73171; its shark (PoisonDamageByMaxHP 1430581, DrainHPByPoisonDamage 1430591 @Value 12, MaxPoisonDamage 1588078) has no tick time in its rows and keeps the earlier TWILIGHT numbers",
+   "rows": "341 -> BuffClass 73121 -> 77361 -> BuffClass 73141 (no move, attack, spell, skill, item, teleport) -> ChainBuffClass 73161 (MoveSpeedDecrease). 스피릿 77351 -> BuffClass 73131 -> 77371 -> BuffClass 73151 -> 73171; its shark (PoisonDamageByMaxHP 1430581, DrainHPByPoisonDamage 1430591 @Value 12, MaxPoisonDamage 1588078) has no tick time in its rows and keeps the earlier TWILIGHT numbers. No receiver here, so not applied: DecreaseCounterBarrierProbability, CannotLoot, CannotCastSpellMove of 73171 (no dash while slowed)",
    "summary": "일반 공격이 적중하면 활 1.25%, 근거리 무기 2% 확률로 대상을 2초 동안 물감옥에 가둡니다. 갇힌 대상은 움직이거나 공격할 수 없고, 풀려난 뒤 2초 동안 이동 속도가 30% 느려집니다.",
    "set": {"proc_chance": 0.0125, "reference_visual523": {"shape": "bind", "color": "#7bb5ff"}},
    "options": [

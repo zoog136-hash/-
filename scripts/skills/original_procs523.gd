@@ -456,6 +456,8 @@ func _weaken(option: Dictionary, target: TwilightMonster) -> void:
 ## 물감옥 (BuffClass 73141): no move, attack, spell or skill; then the slow of
 ## its ChainBuffClass 73161. The host's boss factors apply to both.
 func _imprison(option: Dictionary, target: TwilightMonster) -> void:
+	# CannotMove too: a target that no hold can keep is not caged either.
+	if target.status_immunities.has("hold"): return
 	var world: Node = service.world
 	var id: String = str(option.record.id)
 	var hold: Dictionary = option.imprison

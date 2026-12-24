@@ -22,7 +22,7 @@ func cases() -> void:
 	for id: String in [SHOOTING, DIGNITY, CLAW, PRISON]:
 		if not check(PROCS.data().has(id), "%s runs on its rows" % catalog.record_for(id).name): return
 	find_open_ground()
-	for part: Callable in [linked_rows, shooting, dignity_off, dignity_on, claw, prison, spirit, switch_stays, wrong_weapon, never_automatic, old_save, other_classes, damage_and_cost]:
+	for part: Callable in [linked_rows, shooting, dignity_off, dignity_on, claw, prison, spirit, window_text, switch_stays, wrong_weapon, never_automatic, old_save, other_classes, damage_and_cost]:
 		await part.call()
 		await settle()
 
@@ -268,6 +268,12 @@ func dignity_on() -> void:
 	for i: int in 9: spawn(Vector2(50 + i * 4, 10))
 	var hit: Array = procs._victims({"option":option_of(DIGNITY + ":1"), "wave":option_of(DIGNITY + ":1").waves[0], "at":target.global_position, "direction":Vector2.RIGHT}, target)
 	check(hit.size() == PROCS.DEFAULT_TARGETS and hit.has(target), "eight targets at most: %d" % hit.size())
+	# Switched off between the two area strikes: the second one is gone.
+	procs._queue.clear()
+	procs._run(option_of(DIGNITY + ":1"), target)
+	skills.toggles[DIGNITY] = false
+	check(lost([target], procs.tick.bind(0.1))[0] == 0 and procs._queue.is_empty(), "OFF stops the second strike")
+	skills.toggles[DIGNITY] = true
 	await settle()
 	var seen: Array = pictures(strike.bind(DIGNITY + ":1", target))
 	var row: Dictionary = procs._effect_row(option_of(DIGNITY + ":1").skill, 87368)
@@ -349,10 +355,47 @@ func prison() -> void:
 		procs._imprison(option_of(key), target)
 		check(not target.is_stunned(), "its own resistance type counts")
 		target.ice_resistance = 0
+		for kind: String in ["stun", "hold"]:
+			target.status_immunities = [kind]
+			target.stun_remaining = 0.0
+			procs._queue.clear()
+			procs._imprison(option_of(key), target)
+			check(not target.is_stunned() and procs._queue.is_empty(), "immune to %s: no cage, no slow" % kind)
+		target.status_immunities = []
 		catalog.schools["요정"] = "fire"
 		check(not until(key, target, 600, row[1]), "water school only")
 		catalog.schools["요정"] = "water"
 	check(str(catalog.record_for(PRISON).activation) == "passive", "a passive")
+	arrange("요정", "활", [PRISON])
+	catalog.stat("hp")
+	var option: Dictionary = option_of(PRISON + ":0")
+	var user: TwilightMonster = spawn(Vector2(60, 0))
+	user.set_meta("is_player_combatant", true)
+	check(is_equal_approx(cage(user, option)[0], cage_time), "any target, a player too")
+	var boss: TwilightMonster = spawn(Vector2(60, 0))
+	boss.is_boss = true
+	var part: float = float(skills.status.rules.boss_duration_factor)
+	var held_bosses: int = 0
+	for i: int in 400:
+		var seen: Array = cage(boss, option)
+		if seen[0] == 0.0: continue
+		held_bosses += 1
+		if not is_equal_approx(seen[0], cage_time * part) or not is_equal_approx(seen[2], 2.0 * part):
+			check(false, "a boss: the game's shorter time: %s" % [seen])
+			break
+	check(absf(held_bosses - 400.0 * float(skills.status.rules.boss_chance_factor)) < 48.0, "a boss resists more often: %d" % held_bosses)
+	# The slow waits for the same life of the same target, learned or not.
+	for left: String in ["unlearned", "next life", "dead"]:
+		var target: TwilightMonster = spawn(Vector2(60, 0))
+		procs._queue.clear()
+		procs._imprison(option, target)
+		match left:
+			"unlearned": catalog.learned.erase(PRISON)
+			"next life": target.life_id += 1
+			"dead": target.dead = true
+		procs.tick(cage_time + 0.1)
+		check((target.slow_remaining > 0.0) == (left == "unlearned") and procs._queue.is_empty(), "%s while caged" % left)
+		target.dead = false
 
 func spirit() -> void:
 	for row: Array in [["활", "ranged", 0, 385242], ["한손검", "melee", 1, 385252]]:
@@ -373,6 +416,12 @@ func spirit() -> void:
 		var losses: Array = lost([target], procs._imprison.bind(option_of(key), target))
 		check(losses == [30] and world.hp == 108 and skills.status.modifier(target, "dg") == -12.0, "its shark keeps the earlier numbers: %s, %d" % [losses, world.hp])
 		check(not catalog.resolve(catalog.record_for(PRISON)).has("cooldown") or float(catalog.resolve(catalog.record_for(PRISON)).cooldown) == 0.0, "no reuse of its own")
+
+## The older skill window's text: small chances and no empty weapon list.
+func window_text() -> void:
+	arrange("요정", "활", [PRISON])
+	var text: String = preload("res://scripts/skills/current_official_skills.gd").runtime_text(catalog.resolve(catalog.record_for(PRISON)))
+	check(text.contains("발동 확률: 1.25%") and not text.contains("무기: []"), "its text: " + text)
 
 ## Switching: free, by the player only, and kept by time, death and weapons.
 func switch_stays() -> void:

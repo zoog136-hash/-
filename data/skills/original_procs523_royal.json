@@ -4,7 +4,7 @@
  "skills": {
   "lmref_fb788df51db28781": {
    "name": "디그니티",
-   "rows": "87348 OFF -> BuffClass 76128 -> 87338 (SpellAttackMultiple 2, no damage rows); 87378 ON -> BuffClass 76168 -> 87368 -> 87758 (no delay in the rows; run on the next frame so one frame does not carry both); both WeaponGroup 382 (651952, 651962). Not linked by any row, so not applied: InvokeOption chances 3-11% (Bonus 1598118-1598248, 1605858, 1605868)",
+   "rows": "87348 OFF -> BuffClass 76128 -> 87338 (SpellAttackMultiple 2, no damage rows; its hidden BuffClass 95483 only counts the two attacks); 87378 ON -> BuffClass 76168 -> 87368 -> 87758 (no delay in the rows; run on the next frame so one frame does not carry both); both WeaponGroup 382 (651952, 651962). Not linked by any row, so not applied: InvokeOption chances 3-11% (Bonus 1598118-1598248, 1605858, 1605868)",
    "summary": "근거리 일반 공격이 적중하면 9% 확률로 더블 스탭이 발동해 대상을 두 번 더 공격합니다. 켜면 대상과 그 주변 2칸 안의 몬스터에게 두 번의 범위 피해로 바뀝니다.",
    "set": {"reference_approx523": true, "power": 130, "proc_chance": 0.09, "range": 96, "radius": 96, "targets": 8, "hits": 2, "attack_type": "melee", "element": "physical", "reference_visual523": {"shape": "bolt", "color": "#87b8f7"}},
    "options": [
