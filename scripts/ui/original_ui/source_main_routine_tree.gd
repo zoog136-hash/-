@@ -12,8 +12,10 @@ const SLOT="UI/CommonUi/Common_Slot.csb"
 const SLOT_BUTTON=15728
 const SLOT_BACKGROUND=15316
 const SLOT_ICON=15012
-## Common_Slot keeps its button, frame and item picture only.
-const MEMBER_SCOPES={SLOT:[SLOT_BUTTON,SLOT_BACKGROUND,SLOT_ICON]}
+const SLOT_AMOUNT=6880
+## Common_Slot keeps its button, frame, item picture and amount only (the
+## amount is authored hidden: it shows where a spec gives it).
+const MEMBER_SCOPES={SLOT:[SLOT_BUTTON,SLOT_BACKGROUND,SLOT_ICON,SLOT_AMOUNT]}
 var pack: RefCounted
 var hud: WeakRef
 
@@ -86,6 +88,14 @@ static func locate(root: Node2D, out: Dictionary, suffix: String) -> Dictionary:
 		if not player.get("ok",false):return player
 		return {"ok":true,"player":player.player,"offset":int(entry.offset),"key":key}
 	return {"ok":false,"error":"source_routine_node_missing","suffix":suffix}
+
+## Puts the live values of a binding (text, percent, state, visibility) into
+## its mounted node.
+static func apply(player: Node2D, offset: int, binding: Dictionary) -> bool:
+	if binding.has("text") and not player.set_bound_text(offset,str(binding.text)).get("ok",false):return false
+	if binding.has("percent") and not player.set_bound_percent(offset,float(binding.percent)).get("ok",false):return false
+	if binding.has("displaystate") and not player.set_bound_displaystate(offset,bool(binding.displaystate)).get("ok",false):return false
+	return not binding.has("visible") or bool(player.set_bound_visible(offset,bool(binding.visible)).get("ok",false))
 
 func scene_of(member: String, spec: Dictionary, out: Dictionary, reads: Dictionary={}) -> Dictionary:
 	var bound: Dictionary=bind(member,"",[],spec,out,reads)

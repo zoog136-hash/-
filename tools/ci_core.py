@@ -144,6 +144,8 @@ CHECKS = [
     ('girtas_raid523_main_test', []),
     ('domination_stones523_main_test', []),
     ('domination_stone_restart_main_test', []),
+    # 월드·마스터 던전: a picture on every card, one card for a name; needs the original UI pack.
+    ('dungeon_card_list_main_test', []),
     ('boss_route_main_test', []),
     ('original_second_form_main_test', []),
     ('current523_source_portal_walk_main_test', []),
@@ -996,6 +998,7 @@ CHECKS = [
     ('enchant_awakening_tap_reveal_test', []),
     ('hud_charinfo_route_test', []),
     ('alignment_hud_main_test', []),
+    ('alignment_buffs_main_test', []),
     ('stat_points_original_route_test', []),
     ('character_stat_page_complete_test', []),
     ('character_nickname_tab_test', []),
@@ -1674,6 +1677,7 @@ ISOLATED_CHECKS = frozenset({
     'character_equipped_tap_detail_main_test',
     # Saves and reloads on the actual Main.
     'alignment_hud_main_test',
+    'alignment_buffs_main_test',
     # Wears, blesses, crafts, saves and reloads on the actual Main.
     'bless_glint_screens_main_test',
     'current523_bank_object_static_attributes_test',
@@ -2807,6 +2811,7 @@ def main():
                       'girtas_raid523_main_test':'GIRTAS_RAID_RESULT',
                       'domination_stones523_main_test':'DOMINATION_STONES_RESULT',
                       'domination_stone_restart_main_test':'DOMINATION_STONE_RESTART_RESULT',
+                      'dungeon_card_list_main_test':'DUNGEON_CARD_LIST_RESULT',
                       'boss_route_main_test':'BOSS_ROUTE_RESULT',
                       'original_second_form_main_test':'ORIGINAL_SECOND_FORM_RESULT',
                       'current523_source_portal_walk_main_test':'CURRENT523_SOURCE_PORTAL_WALK_MAIN_RESULT',
@@ -3669,6 +3674,7 @@ def main():
                       'enchant_awakening_tap_reveal_test':'ENCHANT_AWAKENING_TAP_REVEAL_RESULT',
                       'hud_charinfo_route_test':'HUD_CHARINFO_ROUTE_RESULT',
                       'alignment_hud_main_test':'ALIGNMENT_HUD_RESULT',
+                      'alignment_buffs_main_test':'ALIGNMENT_BUFFS_RESULT',
                       'stat_points_original_route_test':'STAT_POINTS_ROUTE_RESULT',
                       'character_stat_page_complete_test':'CHARACTER_STAT_PAGE_RESULT',
                       'character_nickname_tab_test':'CHARACTER_NICKNAME_TAB_RESULT',
