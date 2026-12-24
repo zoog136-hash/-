@@ -80,6 +80,7 @@ func controls() -> void:
 	evidence["controls"] = kinds
 	evidence["controls_without_picture"] = none
 	var target: TwilightMonster = spawn(Vector2(world.tile_size, 0))
+	target.stun_resistance = 0 # A level 1 monster resists 5%; the picture is tested here, not the roll.
 	var skill: Dictionary = {"id":"approx523:none", "status":"stun", "status_chance":1.0, "duration":60.0}
 	check(skills.status.apply(skill, target, world), "a stun lands")
 	var seen: Dictionary = await shown(target)

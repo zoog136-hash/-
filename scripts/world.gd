@@ -141,6 +141,7 @@ var half_elixir = HALF_ELIXIR.new()
 const DOMINATION_QUEST = preload("res://scripts/domination/domination_stone_quest.gd")
 const DOMINATION_STONES = preload("res://scripts/domination/domination_stone_runtime.gd")
 var domination_stones = DOMINATION_STONES.new()
+var domination_power = preload("res://scripts/domination/domination_stone_power523.gd").new()
 const ROUTINE523 = preload("res://scripts/routine523/routine523_runtime.gd")
 var routines = ROUTINE523.new()
 const EMBLEM523 = preload("res://scripts/emblem523/emblem523.gd")
@@ -307,6 +308,7 @@ const PATCH523_EQUIPMENT_COMBAT = preload("res://scripts/crafting/patch523_equip
 const PATCH523_ACCESSORY_INVOKES = preload("res://scripts/crafting/patch523_accessory_rank_invokes.gd")
 const CONSUMABLE_SERVICE = preload("res://scripts/consumable_service.gd")
 const AIN_SERVICE = preload("res://scripts/ainhasad_service.gd")
+const ZERO_BLESSING_DROP = preload("res://scripts/loot/zero_blessing_drop523.gd")
 const SOURCE_ITEM_EFFECTS = preload("res://scripts/loot/source523_item_effects.gd")
 const AIN_OPTION_RULES = preload("res://scripts/ainhasad_option_rules.gd")
 const EXP_PROGRESSION = preload("res://scripts/experience_progression.gd")
@@ -1448,6 +1450,7 @@ func _load_data() -> void:
 	growth96.configure(self)
 	half_elixir.configure(self)
 	domination_stones.configure(self)
+	domination_power.configure(self)
 	routines.configure(self)
 	content523.configure(self)
 	escaros_artifact_move.configure(self)
@@ -2059,7 +2062,7 @@ func _deal_held_player_hit(target: TwilightMonster, normal_damage: int, critical
 	# PVEPierceDamageReductionPercent ("PVE 대미지 증가") counts against monsters only.
 	var vs_player: bool = bool(target.get_meta("is_player_combatant",false))
 	var pve_amp: float = 0.0 if vs_player else float(equipment_effects.get("pve_damage_amp_pct",0.0))
-	var amplification: float = clampf(float(equipment_effects.damage_amp_pct)+pve_amp+card_collections.damage_amplification(kind,vs_player)+monsterbook523_runtime.pve_damage_amplification(vs_player)+oracle_amp, 0.0, 300.0)
+	var amplification: float = clampf(float(equipment_effects.damage_amp_pct)+pve_amp+card_collections.damage_amplification(kind,vs_player)+monsterbook523_runtime.pve_damage_amplification(vs_player)+oracle_amp+domination_power.damage_percent(target)+ENCHANT_AURA523.buff_value(self,"damage_amp_pct"), 0.0, 300.0)
 	var adjusted_damage: int = maxi(1, int(round(float(normal_damage) * (1.0 + amplification / 100.0))))
 	adjusted_damage=growth.combat.outgoing(adjusted_damage,attack_kind)
 	adjusted_damage=preload("res://scripts/crafting/patch523_final_blow.gd").damage(self,adjusted_damage,by_spell,target)
@@ -5711,13 +5714,14 @@ func _roll_drop(monster: TwilightMonster, can_drop_tradeable_equipment: bool = t
 	if not batch_id.is_empty(): hud.show_message("아이템이 바닥에 떨어졌습니다")
 
 
-## Empty Einasad gauge (stage 0, EinasadBenefit GetItem "거래 불가 장비 획득
-## 가능"): a rolled entry still drops unless it is tradable equipment. The
-## original ItemClass IsTradable/IsPersonalTradable decides, never the name
-## (before 2026-12-10 only names containing "각인" were kept).
+## Empty Einasad gauge (stage 0): a rolled entry still drops when its original
+## ItemClass.EinasadLevel is 0 or a quest needs it (zero_blessing_drop523).
+## An entry with no original row to read (no ID, or no pack) keeps the earlier
+## rule: everything but equipment.
 func _drops_without_blessing(entry: Dictionary) -> bool:
-	if _equipment_slot_base(_find_catalog_item_record(str(entry.get("item_name", "")))) == "": return true
-	return AIN_SERVICE.untradable_equipment_id(_drop_entry_item_class_id(entry))
+	var item_class_id: int = _drop_entry_item_class_id(entry)
+	if ZERO_BLESSING_DROP.readable(item_class_id): return ZERO_BLESSING_DROP.drops(item_class_id)
+	return _equipment_slot_base(_find_catalog_item_record(str(entry.get("item_name", "")))) == ""
 
 ## The original ItemClass ID of a rolled drop entry: its drop proof, else the
 ## native record's own ID; -1 when the entry names none.
@@ -5824,6 +5828,10 @@ func _roll_monster_hit(attacker: TwilightMonster, attack_type: String = "melee",
 	return rng.randf() < (_monster_hit_chance(attacker, attack_type) if chance == null else float(chance))
 
 func _respawn_player(message_text: String) -> void:
+	# 지배석 리치의 권능 (Die_TriggerSpell): the only death boundary of the player.
+	if hp <= 0 and domination_power.prevent_death():
+		_refresh_combat_hud()
+		return
 	unconfirmed523.record_event("player_death",{"event_id":"death:%d"%Time.get_ticks_usec()})
 	preload("res://scripts/loot/patch523_item_use.gd").clear_on_death(self)
 
@@ -6039,6 +6047,7 @@ func _resolve_player_hit(attacker: TwilightMonster, damage_value: int, attack_ty
 	var option_result: Dictionary=option_awakening.combat.incoming(attacker,normalized_type,reduced)
 	reduced=int(option_result.damage) if TOTEMS_REMOVED523 else totem_combat.incoming(attacker,normalized_type,int(option_result.damage))
 	reduced=PATCH523_EQUIPMENT_COMBAT.incoming(self,attacker,normalized_type,reduced)
+	reduced=ENCHANT_ATTACK_SPELL523.incoming(self,guard_attack,source_spell,reduced)
 	if reduced > 0:
 		reduced = maxi(1,reduced - EQUIPMENT523_COMBAT.critical_reduction(_all_equipped_records(),critical))
 		if attack_element != "physical": reduced = maxi(1,reduced - EQUIPMENT523_COMBAT.elemental_reduction(_all_equipped_records()))
@@ -6051,6 +6060,7 @@ func _resolve_player_hit(attacker: TwilightMonster, damage_value: int, attack_ty
 	if hp>0 and int(option_result.heal)+int(guardian_result.heal)>0:hp=mini(_effective_max_hp(),hp+int(option_result.heal)+int(guardian_result.heal))
 	# 강화 단계 방어 발동 (Defence_Spell: 피격 시 HP/MP 회복), defence_spell523.gd.
 	if hp>0 and reduced>0:DEFENCE_SPELL523.on_hit(self,reduced,normalized_type)
+	if hp>0 and reduced>0:ENCHANT_ATTACK_SPELL523.on_damaged(self,reduced,normalized_type)
 	if reduced > 0 and is_instance_valid(presentation_audio):
 		presentation_audio.play_world("hurt",player.global_position)
 	_ph = FRAME_HITCH.detail_next("pchit.apply", _ph)
@@ -7023,7 +7033,7 @@ func _active_item_buff_percent(key: String) -> float:
 			if not (amount is int or amount is float) or float(amount) == 0.0: continue
 			if key in ["move_speed", "attack_speed", "cast_speed"] and speed_buff_outranked(value.get("source_buff_class")): continue
 			total += float(amount)
-	return total + float(_active_item_buff_total(key, {}))
+	return total + float(_active_item_buff_total(key, {})) + ENCHANT_AURA523.buff_fraction(self, key)
 
 ## User decision 2026-12-22 "원본대로": the 2단 가속 potions (용기의 물약, 엘븐
 ## 와퍼, 악마의 피) and the classes' speed passives share the original non-overlap
@@ -13378,6 +13388,7 @@ func _try_trigger_passives(trigger_name: String, target: TwilightMonster, attack
 		if main_target and not TOTEMS_REMOVED523: totem_combat.on_hit(target,attack_kind,by_spell)
 	if trigger_name=="on_hit" and hp>0:PATCH523_EQUIPMENT_COMBAT.on_hit(self,target,attack_kind,main_target,by_spell)
 	if trigger_name=="on_hit" and hp>0:ENCHANT_ATTACK_SPELL523.on_hit(self,target,attack_kind,main_target,by_spell)
+	if trigger_name=="on_hit" and hp>0:domination_power.on_hit(target,attack_kind,main_target,by_spell)
 	if trigger_name=="on_hit":skill_awakening.on_successful_hit(target)
 	if original_skills != null: original_skills.trigger(trigger_name, target, {}, original_skills.attack_context(attack_kind, by_spell, true, main_target, critical))
 	for skill: Dictionary in _non_original_skill_rows():
@@ -18007,6 +18018,7 @@ func _pve_reduction_percent(attack_type: String="",attacker_is_pc:bool=false) ->
 			var catalyst:Variant=active_item_buffs.get("아우라키아의 성장 물약")
 			if catalyst is Dictionary: growth=int(catalyst.get("source_371558_magic_reduction" if attack_type=="magic" else "source_371558_ranged_reduction",0))
 		percent=clampf(percent+int(_equipment_inven_sum(attack_type+"_damage_reduction_pct"))+growth,0,90)
+	if not attacker_is_pc:percent=clampf(percent+domination_power.reduction_percent(),0.0,90.0)
 	return percent
 
 func get_regional_return_enabled() -> bool:

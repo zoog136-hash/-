@@ -43,6 +43,16 @@ func _blocked_raw(field: Variant, cell: Vector2i) -> bool:
 	var pair: Array = field.source_cell_info(cell).get("raw_pair", [])
 	return pair.size() == 2 and ((int(pair[0]) | int(pair[1])) & 1) != 0
 
+## The walk measures the ground alone: no monster of this place stands in the way
+## or holds the player (a 바실리스크 of the northern desert petrifies for up to
+## 7 s), and what one did during the wait before ends here.
+func quiet_field() -> void:
+	world.field_population.set_process(false)
+	world.ai_users.clear_actors()
+	world._clear_monsters()
+	world.patch523_npc_spells.clear()
+	for timer: String in ["stun_remaining","hold_remaining","fear_remaining"]: world.player.set(timer,0.0)
+
 func cross(name: String, spot: Array, manual: bool) -> void:
 	var field: Variant = world.field_map
 	var start: Vector2 = field.coordinates.to_world(Vector2(spot[0]))
@@ -184,8 +194,10 @@ func run() -> void:
 		for i in 300:
 			world.hp = world.max_hp
 			await process_frame
+		quiet_field()
 		await cross(name, SPOTS[name], true)
 		await cross(name, SPOTS[name], false)
+		world.field_population.set_process(true)
 		if name.begins_with("prop_"): await agree(name, SPOTS[name])
 		var end_metrics: Dictionary = field_now.get("small_obstacle_metrics")
 		if not bool(entered.get("ok",false)):
