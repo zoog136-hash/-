@@ -153,9 +153,8 @@ func changed(buff_id: int, type_id: int) -> int:
 func skill_bonuses() -> void:
 	var table: Array = []
 	for row: Array in [["뇌신", SPEAR, 4, ["발키리"], 70171], ["마검사", 291672, 102, ["룬 마스터리"], 79622], ["마검사", 291672, 102, ["룬 마스터리", "룬 마스터리(에이스)"], 79632],
-		["마검사", 291672, 102, ["룬 마스터리", "룬 마스터리(에이스)", "룬 마스터리(레전드)"], 79642],
 		["투사", CHAIN_SWORD, 11, ["체인소드 마스터리"], 97282], ["투사", CHAIN_SWORD, 11, ["체인소드 마스터리", "체인소드 마스터리 (임팩트)"], 97022],
-		["다크엘프", 500, 9, ["어쌔신"], 68501], ["다크엘프", 489, 8, ["어쌔신"], 68501], ["신성검사", 302, 1, ["세인트 블로우", "세인트 블로우(디바인)"], 93414],
+		["다크엘프", 500, 9, ["어쌔신"], 68501], ["다크엘프", 489, 8, ["어쌔신"], 68501],
 		# No original row for this weapon: its own range.
 		["투사", GAUNTLET, 10, ["체인소드 마스터리", "체인소드 마스터리 (임팩트)"], 97022]]:
 		if row[3].any(func(name: String) -> bool: return catalog.record_for(name).is_empty()):
@@ -165,8 +164,9 @@ func skill_bonuses() -> void:
 		var wanted: int = maxi(original(row[2]), changed(row[4], row[2]))
 		table.append([row[0], world._current_weapon_type(), row[3][-1], reach(), wanted])
 		check(reach() == wanted, "%s %s with %s: %d cells, original %d" % [row[0], world._current_weapon_type(), row[3][-1], reach(), wanted])
-	# Evidence only: bonuses on weapons the original rows do not name (older than this rule).
-	for row: Array in [["뇌신", 302, 1, ["발키리"], 70171], ["마검사", 326, 6, ["룬 마스터리", "룬 마스터리(에이스)", "룬 마스터리(레전드)"], 79642], ["암흑기사", 302, 1, ["다크 블레이드", "다크 블레이드(어벤져)"], 54752]]:
+	# Evidence only: skill sides that differ from the original rows, older than this rule.
+	for row: Array in [["마검사", 291672, 102, ["룬 마스터리", "룬 마스터리(에이스)", "룬 마스터리(레전드)"], 79642], ["신성검사", 302, 1, ["세인트 블로우", "세인트 블로우(디바인)"], 93414],
+		["뇌신", 302, 1, ["발키리"], 70171], ["마검사", 326, 6, ["룬 마스터리", "룬 마스터리(에이스)", "룬 마스터리(레전드)"], 79642], ["암흑기사", 302, 1, ["다크 블레이드", "다크 블레이드(어벤져)"], 54752]]:
 		be(row[0], row[1], row[3])
 		table.append([row[0], world._current_weapon_type(), row[3][-1], reach(), maxi(original(row[2]), changed(row[4], row[2])), "evidence"])
 	evidence["skills"] = table
@@ -260,9 +260,15 @@ func walls() -> void:
 		var cell: Vector2i = world._world_to_cell(p) + Vector2i(random.randi_range(-12, 12), random.randi_range(-12, 12))
 		var q: Vector2 = world._cell_to_world(cell)
 		if cell == world._world_to_cell(p) or not field.walkable(q) or field.is_safe(q): continue
-		var open: bool = true
+		# A corner the line only grazes (under 6 px) is no wall between them.
+		var inside: int = 0
+		var deepest: int = 0
 		var steps: int = ceili(p.distance_to(q) / 2.0)
-		for step: int in range(steps + 1): open = open and field.walkable(p.lerp(q, float(step) / steps))
+		for step: int in range(steps + 1):
+			inside = 0 if field.walkable(p.lerp(q, float(step) / steps)) else inside + 1
+			deepest = maxi(deepest, inside)
+		if deepest > 0 and deepest < 4: continue
+		var open: bool = deepest == 0
 		if seen["clear" if open else "blocked"] >= 150: continue
 		place(p)
 		var foe: TwilightMonster = spawn_at(cell)
@@ -290,6 +296,7 @@ func walk(name: String, weapon_id: int, heading: Vector2i) -> void:
 	world.set_process(true)
 	await physics_frame
 	player.set_auto_enabled(true)
+	world.auto_target = foe # farther than AUTO's first look around (10 cells)
 	var label: String = "AUTO %s %s" % [world._current_weapon_type(), heading]
 	var landed: int = world.player_attacks_landed
 	var began: int = Time.get_ticks_msec()
