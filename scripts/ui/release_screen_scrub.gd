@@ -34,8 +34,43 @@ const SELF_NOTE_WORDS: Array[String] = ["자체 밸런스", "자체 설정", "�
 const INSTALL_NOTICE := "ZIP을 설치"
 const UNAVAILABLE := "자료를 사용할 수 없습니다."
 
+## Skill summaries come from a sealed bake input (player_skills523.gd), so their
+## remaining notes are read here: the date of a user decision goes, and a list
+## of stat keys or names (["meleeDamage", "def"], ["양손검"]) reads as Korean
+## words (2026-12-24).
+const DECISION_NOTE := "\\s*\\(사용자 결정[^()]*\\)"
+const KEY_LIST := "\\[(?:lb\\])?(?:&?\"[^\"\\[\\]]+\"(?:, )?)+\\]"
+const KEY_NAMES := {"damageReduction":"대미지 리덕션", "reduction":"대미지 리덕션", "pveDamageReduction":"대미지 리덕션", "pvpDamageReduction":"PvP 대미지 리덕션", "pvp_damage_reduction":"PvP 대미지 리덕션", "pvpDamageReductionPct":"PvP 대미지 감소",
+	"def":"방어력", "ac":"방어력", "mr":"마법 방어력", "hp":"최대 HP", "hpPct":"최대 HP", "mp":"최대 MP", "weight":"무게", "str":"STR", "dex":"DEX", "int":"INT", "con":"CON",
+	"meleeHit":"근거리 명중", "source_melee_hit":"근거리 명중", "rangedHit":"원거리 명중", "source_ranged_hit":"원거리 명중", "magicHit":"마법 명중",
+	"meleeDamage":"근거리 대미지", "source_melee_damage":"근거리 대미지", "rangedDamage":"원거리 대미지", "source_ranged_damage":"원거리 대미지", "pvpMeleeDamage":"PvP 근거리 대미지",
+	"meleeCrit":"근거리 치명타", "rangedCrit":"원거리 치명타", "magicCrit":"마법 치명타", "dg":"근거리 회피", "source_melee_evasion":"근거리 회피", "er":"원거리 회피", "source_ranged_evasion":"원거리 회피", "pvpDg":"PvP 근거리 회피", "pvpEr":"PvP 원거리 회피",
+	"attackSpeed":"공격 속도", "source_attack_speed_pct":"공격 속도", "castSpeed":"시전 속도", "speed":"이동 속도", "potionFlat":"물약 회복량", "potionPct":"물약 회복량", "source_potion_heal_decrease_raw":"물약 회복량", "source_hp_heal_decrease_raw":"HP 회복량",
+	"taken":"받는 대미지", "receivedReductionPct":"받는 대미지 감소", "receivedPveReductionPct":"받는 대미지 감소", "receivedMeleeReductionPct":"근거리 대미지 감소", "source_melee_reduction_pct":"근거리 대미지 감소", "receivedRangedReductionPct":"원거리 대미지 감소", "source_ranged_reduction_pct":"원거리 대미지 감소", "source_ranged_reduction":"원거리 대미지 감소", "receivedMagicReductionPct":"마법 대미지 감소", "source_magic_reduction_pct":"마법 대미지 감소",
+	"stunResistance":"스턴 내성", "holdResistance":"홀드 내성", "fearResistance":"공포 내성", "silenceResistance":"침묵 내성", "poisonResistance":"독 내성", "xpBonus":"경험치"}
+static var _decision: RegEx = null
+static var _key_list: RegEx = null
+
+static func _skill_words(text: String) -> String:
+	if text.begins_with("이전 명칭: []") or text.begins_with("이전 명칭: [lb]]") or text.begins_with("토글 ON/발동 비용 시점은"): return ""
+	if text.begins_with("무기: []") or text.begins_with("무기: [lb]]"): return "무기: 제한 없음"
+	if text.contains("사용자 결정"):
+		if _decision == null: _decision = RegEx.create_from_string(DECISION_NOTE)
+		text = _decision.sub(text, "", true).replace("PC 전용 대상 → 몬스터에 적용", "몬스터에게 적용")
+	if text.contains("[\"") or text.contains("[&\"") or text.contains("[lb]"):
+		if _key_list == null: _key_list = RegEx.create_from_string(KEY_LIST)
+		for found: RegExMatch in _key_list.search_all(text):
+			var names: Array[String] = []
+			var quoted: PackedStringArray = found.get_string().split("\"")
+			for index: int in range(1, quoted.size(), 2):
+				# A Korean entry is a name already (["양손검", "창"]); an unknown key says nothing.
+				var name: String = str(KEY_NAMES.get(quoted[index], quoted[index] if quoted[index].unicode_at(0) >= 0xAC00 else ""))
+				if not name.is_empty() and not names.has(name): names.append(name)
+			text = text.replace(found.get_string(), ", ".join(names) if not names.is_empty() else "효과")
+	return text
+
 static func line(text: String) -> String:
-	var value: String = RELEASE.line(text, false)
+	var value: String = _skill_words(RELEASE.line(text, false))
 	if value.contains(INSTALL_NOTICE): return UNAVAILABLE
 	# "자체값" (a TWILIGHT value the player typed) is the player's own input.
 	value = value.replace("자체값", "입력값")
