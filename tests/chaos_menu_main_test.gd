@@ -73,7 +73,7 @@ func exercise() -> void:
 	c=window.chaos
 	if not await press("_choose_chaos"):return
 	if not check(c.member==CHAOS.ROOT,"chaos page"):return
-	check(not c.scene.source_nodes.has(4708) and c.scene.source_nodes[4136].is_visible_in_tree(),"no quote or sample amount")
+	check(not c.scene.source_nodes[4708].is_visible_in_tree() and c.scene.source_nodes[4136].is_visible_in_tree(),"no quote or sample amount")
 	check(c.scene.source_nodes[2312].is_visible_in_tree() and CHAOS.NOTICE in "".join(c.scene.source_nodes[2312].get_meta("source_text").source_lines),"notice before inspecting material")
 	await touch_at(c.scene,c.scene.to_local(c.scene.source_nodes[4136].global_position))
 	check(is_instance_valid(c.scene) and c.member==CHAOS.ROOT and save_hash==FileAccess.get_sha256(world.save_path()) and world.gold==coins and physical==world.item_instances,"disabled button cannot spend")
