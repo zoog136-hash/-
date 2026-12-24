@@ -1845,7 +1845,7 @@ func feature_window(key: String) -> RefCounted:
 
 ## The windows that open their original 확률 popup over themselves; the 던전
 ## window's 오림 hero popup and the 작위 result letter are modal the same way.
-const PROBABILITY_OWNERS: Array[String]=["skill_cards","card_fusion","emblems","titles"]
+const PROBABILITY_OWNERS: Array[String]=["skill_cards","card_fusion","emblems","titles","card_change"]
 
 func _probability_owner() -> RefCounted:
 	if _change_window!=null and _change_window.probability_scene()!=null:return _change_window
