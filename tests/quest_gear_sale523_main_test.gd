@@ -368,6 +368,10 @@ func worn_hero_touch() -> void:
 			ck(bag_slot(closed,uid)==null and not sale(reference_of(uid)).ok and closed._diamonds.quote(w,row,1).is_empty() and not auto_quote(reference_of(uid)).get("ok",false),"#%d %s: not listed, not bought for adena or diamonds" % [id,what])
 			closed.close()
 		w.item_instances[uid]=plain;w.mark_ownership_changed()
+		w.item_instances[uid]["bless_state"]="blessed"
+		ck(not HELD_TRADE.listed(w,{"name":str(plain.name),"instance_id":uid}),"#%d blessed only on the piece itself: not listed" % id)
+		w.item_instances[uid]["bless_state"]="normal"
+		ck(HELD_TRADE.listed(w,{"name":str(plain.name),"instance_id":uid}),"#%d normal again: listed" % id)
 		var price: int=table_price(id)
 		var gold: int=int(w.gold);var diamonds: int=int(w.inventory.get(DIAMOND.WALLET,0))
 		var window: RefCounted=await open_buyer()

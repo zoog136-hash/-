@@ -66,7 +66,8 @@ static func listed(world: Node, row: Dictionary) -> bool:
 	if worn_before:
 		var worn: Dictionary = world.item_instances[uid]
 		var record: Dictionary = worn.record if worn.get("record") is Dictionary else {}
-		return int(worn.get("level", 0)) == 0 and world.source_shop.buy_list_price(int(record.get("source_item_class_id", 0)), int(record.get("source_bless_raw", 1))).ok
+		# The piece's own blessing counts, also where its record still says normal.
+		return int(worn.get("level", 0)) == 0 and world.patch523_equipment.bless_code(worn) == 1 and world.source_shop.buy_list_price(int(record.get("source_item_class_id", 0)), 1).ok
 	var receipt: Dictionary = _receipt(world.item_instances.get(uid), item)
 	return not receipt.is_empty() and world.source_shop.buy_list_price(int(receipt.item_class_id), int(receipt.bless_code_id)).ok and OWN.proof(world, uid).ok
 
