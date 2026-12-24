@@ -89,6 +89,26 @@ func play() -> void:
 	if not check(entered.ok and here()==RAID.CASTLE and world.gold==3000000,"다크엘프의 성지 for 2,000,000: %s, %d left"%[entered.reason,world.gold]):return
 	evidence.entry=entered.reason
 	await frames(20)
+	check(not world.ai_users.hunting_field(),"no AI user hunts the paid raid")
+	# A camp's own teleporter to the battle ground.
+	var guide: Dictionary={}
+	for npc: Dictionary in TOWN.INPUTS.project_regions(RAID.CASTLE).get(RAID.CASTLE,[]):
+		if int(npc.get("source523_earth_object_class_id",-1))==4842 and int(npc.source_position[0])==32620:guide=npc
+	if check(not guide.is_empty() and TOWN.has_own_destination(guide),"the 에바 camp's 접전지역 텔레포터"):
+		var beside: Dictionary=world.field_map.nearest_clear_point(world.field_map.coordinates.to_world(Vector2(32620,32791)),8)
+		if await world.prepare_map_point(beside.position):world.player.global_position=beside.position
+		world.refresh_map_after_jump()
+		await frames(3)
+		world.portal_cooldown=0.0
+		await world._open_town_npc_function(TOWN.record(world,str(guide.id)))
+		var asked: Control=world.hud.get_node_or_null("Root/TwilightConfirmation")
+		if check(asked!=null,"it asks: %s"%world.hud.message_label.text):asked._accept()
+		for _i: int in 1800:
+			if world.gold==2900000:break
+			await process_frame
+		await frames(5)
+		var cell: Array=world.orim_current_land().cell
+		check(world.gold==2900000 and cell[0]>=32693 and cell[0]<=32710 and cell[1]>=32803 and cell[1]<=32837,"to the 접전지역 for 100,000: %s, %d left"%[cell,world.gold])
 	var kings: Dictionary=bosses()
 	var ids: Array=kings.keys();ids.sort()
 	check(ids==RAID._kings() and ids.size()>=3,"the 군왕 who have a body: %s"%[ids])

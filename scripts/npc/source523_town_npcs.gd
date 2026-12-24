@@ -188,6 +188,8 @@ static func _open_destination(class_id: int) -> bool:
 	if targets.size() != 1: return false
 	var route: Dictionary = LAND_TRAVEL.teleport(DEF,int(targets[0].Value))
 	if int(route.get("targets",0)) != 1 or int(route.get("land_id",-1)) < 0: return false
+	# The one raid that is open: its camps' own teleporters.
+	if int(route.land_id) == GIRTAS.CASTLE: return true
 	var land: String = str(_first("Land",int(route.land_id)).get("Name",""))
 	return not land.is_empty() and not CLOSED_DESTINATION_TAGS.any(func(tag: String) -> bool: return land.contains(tag))
 
