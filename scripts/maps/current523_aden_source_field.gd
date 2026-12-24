@@ -178,6 +178,7 @@ func _source_chunk(origin: Vector2i) -> Dictionary:
 		return {}
 	row = _small_obstacle_navigation(row, origin)
 	if origin == BONFIRE_ORIGIN: row = _bonfire_navigation(row,member)
+	if not _closed_cells.is_empty(): row = _closed_navigation(row,origin)
 	if _raw_recent.size() >= RAW_CACHE_LIMIT:
 		var retired: String = _raw_recent.pop_front()
 		_raw_cache.erase(retired)
@@ -187,6 +188,29 @@ func _source_chunk(origin: Vector2i) -> Dictionary:
 	_last_raw_origin = origin
 	_last_raw_chunk = row
 	return row
+
+## Source cells a standing siege gate closes (scripts/siege523/kent_war.gd).
+## Only the walk byte's OPEN bit is cleared on this field's own copy: nobody
+## walks through, while rays (ranged hits on the gate) still pass over the floor.
+var _closed_cells: Dictionary = {}
+func set_closed_cells(cells: Array) -> void:
+	var next: Dictionary = {}
+	for cell: Vector2i in cells: next[cell] = true
+	if next == _closed_cells: return
+	_closed_cells = next
+	reset_navigation_cache()
+
+func _closed_navigation(row: Dictionary, origin: Vector2i) -> Dictionary:
+	if not row.get("walk_bits") is PackedByteArray: return row
+	var bits: PackedByteArray = PackedByteArray()
+	for cell: Vector2i in _closed_cells:
+		if _source_origin(cell) != origin: continue
+		if bits.is_empty(): bits = (row.walk_bits as PackedByteArray).duplicate()
+		bits[(cell.y-origin.y)*64+cell.x-origin.x] &= ~EDGE.OPEN
+	if bits.is_empty(): return row
+	var result: Dictionary = row.duplicate()
+	result["walk_bits"] = bits
+	return result
 
 ## TWILIGHT ground-prop exception. One installed Aden tail placement of
 ## sprite 764 (NpcClass 108, orcish bonfire). Its four blocked half tiles
