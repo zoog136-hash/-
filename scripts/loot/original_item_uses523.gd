@@ -77,8 +77,8 @@ const VALUE_EFFECTS := {
 	"PVPMeleeAdditionDamage":"pvp_melee_damage", "PVPRangeAdditionDamage":"pvp_ranged_damage", "PVPDamageReduction":"pvp_damage_reduction",
 	"MeleeDamage":"melee_damage", "MeleeHit":"melee_accuracy"}
 const REVEAL_EFFECTS := {"CanSenseInvisibility":"reveal_invisibility", "RevealDoppelPolymorphChange":"reveal_doppel", "RevealCamouflage":"reveal_camouflage"}
-## Stated by the row, but read by nothing here: the attack-range limit of a
-## form and the icon number of an abnormal state.
+## Stated by the row and no typed effect: the attack-range limit of a form
+## (form_range_cap) and the icon number of an abnormal state.
 const LISTED_EFFECTS: Array[String] = ["MaxAttackRange", "StatusEffectID"]
 ## Item rows this owner answers itself.
 const ITEM_ROWS: Array[String] = ["ValidLand", "ConsumeTerritoryClassID", "DependOnBuff"]
@@ -134,7 +134,7 @@ static func _build(id: int) -> Dictionary:
 		var card: Dictionary = SOURCE.row("BuffCard", int(FORMS[id]))
 		var form: int = _buff_value(int(spec.buff_class_id), "PolymorphSetID")
 		if form <= 0 or form != _buff_value(int(card.get("BuffClassID", 0)), "PolymorphSetID"): return {}
-		return base.merged({"kind":"form", "spec":spec, "card_id":int(FORMS[id])})
+		return base.merged({"kind":"form", "spec":spec, "card_id":int(FORMS[id]), "range_cap":_buff_value(int(spec.buff_class_id), "MaxAttackRange")})
 	return base.merged({"kind":"buff", "spec":spec})
 
 ## The one direct value of an item's own bonus row, or 0.
@@ -526,6 +526,12 @@ static func form_record(world: Node) -> Dictionary:
 	for card: Dictionary in world.catalog_db.get("변신", []):
 		if int(card.get("source_card_id", -1)) == card_id and card.get("source") in ["lineagem_base508", "lineagem_patch523"]: return card
 	return {}
+
+## MaxAttackRange of the running form's own rows in cells: 0 without one, -1
+## when no form runs.
+static func form_range_cap(world: Node) -> int:
+	if world.active_item_buffs.is_empty() or not form_active(world): return -1
+	return int(profile_id(int(world.active_item_buffs[FORM_KEY].get("source_item_class_id", 0))).get("range_cap", 0))
 
 ## The worn 변신 card waits while the form runs (one buff of BuffGroup 14) and
 ## is worn again when it ends; its own scroll keeps its end time.

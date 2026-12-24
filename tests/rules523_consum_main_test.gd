@@ -338,10 +338,13 @@ func own_card(category: String, skip: int = 0) -> Dictionary:
 		world.card_draw_fusion.owned[category].erase(world.CARD_DRAW_FUSION.card_id(card))
 	return {}
 
+const FORM_RANGES: Dictionary = {124622:0, 138801:1, 155931:1, 189584:3, 221971:3, 221981:3, 289212:3, 289222:3}
+
 func forms() -> void:
 	clear_buffs()
 	var card: Dictionary = own_card("변신", 11732)
 	if not check(not card.is_empty(), "a worn 변신 card"): return
+	var card_range: int = world.transform_range_limit.cap()
 	var worn: Dictionary = card.duplicate(true)
 	var expected: Dictionary = {
 		124622:{"attack_speed":106, "cast_speed":15, "move_speed":2, "pvp_damage_reduction":2, "stun_resistance":3},
@@ -356,6 +359,8 @@ func forms() -> void:
 		var buff: Dictionary = await use_buff(id, 600.0)
 		for key: String in expected[id]: check(is_equal_approx(float(buff.get(key, 0)), float(expected[id][key])), "#%d %s %s: %s" % [id, key, expected[id][key], buff.get(key)])
 		check(world.active_item_buffs.size() == 1 and (world.equipped_catalog["변신"] as Dictionary).is_empty(), "#%d: one form, the worn card waits" % id)
+		# BuffBonus MaxAttackRange of the scroll's own BuffClass.
+		check(world.transform_range_limit.cap() == int(FORM_RANGES[id]), "#%d: weapon range limit %d cells: %d" % [id, FORM_RANGES[id], world.transform_range_limit.cap()])
 	check(world.has_method("worn_transform_record") and int(world.worn_transform_record().get("source_card_id", 0)) == 22922, "the form shows the card of its PolymorphSetID")
 	var bonus: int = world._catalog_critical_bonus("melee")
 	clear_and_form(155931)
@@ -367,6 +372,7 @@ func forms() -> void:
 	world._tick_item_buffs(1.0)
 	world._tick_item_buffs(1.0)
 	check(world.active_item_buffs.is_empty() and world.equipped_catalog["변신"].get("source_card_id") == worn.source_card_id, "after the form the worn card returns")
+	check(world.transform_range_limit.cap() == card_range, "with its own range limit: %d, %d" % [card_range, world.transform_range_limit.cap()])
 	await use_buff(189584, 600.0)
 	check(world._select_catalog_card("변신", card) and buff_of(189584).is_empty() and not (world.equipped_catalog["변신"] as Dictionary).is_empty(), "choosing a card ends the form")
 	world._tick_item_buffs(1.0)
