@@ -115,8 +115,8 @@ func rules() -> void:
 		seen[id]=int(seen.get(id,0))+1
 	ck(seen.size()==6 and absf(seen[2]/4000.0-0.175)<0.03 and absf(seen[43]/4000.0-0.15)<0.03 and ENTRY.hero_of(model,12,rng)==12,"the drawn card follows Probability: "+str(seen))
 	ck(ENTRY.hero_of({},ENTRY.DRAW_ID,rng)==0,"no model, no hero")
-	for untrue: String in ["2026","이벤트","서버 통합","숨겨진"]:ck(not ENTRY.notice(1).contains(untrue),"the notice leaves out "+untrue)
-	ck(ENTRY.notice(1).split("\n").size()==3 and ENTRY.text(52042)=="오림의 흔적에 도전하시겠습니까?","three rules and the client's question")
+	for untrue: String in ["2026","이벤트","서버 통합"]:ck(not ENTRY.notice(1).contains(untrue),"the notice leaves out "+untrue)
+	ck(ENTRY.notice(1).split("\n").size()==4 and ENTRY.notice(1).contains("새로 고침 시, 정해진 확률에 따라 숨겨진 스킬") and ENTRY.text(52042)=="오림의 흔적에 도전하시겠습니까?","four rules and the client's question")
 	ck(ENTRY.notice(1).contains("하루 기본 1회, 추가 1회 도전 가능하며"),"the client's own line about the tries")
 	ck(DUNGEON.cost_text({174:10,1:500000,4:20})=="아인하사드 10 · 아데나 500,000 · 다이아 20" and DUNGEON.cost_text({174:10,1:5},{174:10})=="아데나 5","costs by name")
 

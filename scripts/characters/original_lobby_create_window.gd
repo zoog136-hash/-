@@ -6,8 +6,9 @@ extends "res://scripts/ui/original_ui/source_main_window_kit.gd"
 ## - CB_<class>: the 13 original class check boxes, one per catalog class.
 ## - CharacterCGraph: the chosen class's name, its original initial stats
 ##   (Class table InitStat*) and the gender boxes it allows. The five bars
-##   show STR/DEX/INT/CON/WIS against the highest value of any class; the
-##   difficulty bars have no data in this game and are hidden.
+##   show STR/DEX/INT/CON/WIS against the highest value of any class, the
+##   sentence is the class's own (Class.SummaryDescID) and one of the three
+##   difficulty bars shows its Class.DifficultyID.
 ## - Btn_Start (확 인) creates with the name typed in the lobby's own text
 ##   field (NativeTouchLineEdit: the phone keyboard path), Btn_Back returns.
 const ROOT := "UI/CharacterSelect/CharacterCreateLayout.csb"
@@ -19,12 +20,19 @@ const CLASS_BOXES := {"CB_prince": 8, "CB_knight": 1, "CB_elf": 2, "CB_berserker
 	"CB_godthunder": 111, "CB_reaper": 94, "CB_spellblade": 142}
 ## StatBar_<n> -> stat (their original labels: 근거리/원거리/마법 대미지, 체력, 마나).
 const BARS := ["str", "dex", "int", "con", "wis"]
-const HIDDEN := ["Btn_Action", "Nd_Guest", "StatBar_Difficulty_1", "StatBar_Difficulty_2", "StatBar_Difficulty_3", "Text_5"]
+const HIDDEN := ["Btn_Action", "Nd_Guest"]
+## Class.DifficultyID (ClassDifficulty Normal, Hard, VeryHard) -> its bar 보통,
+## 어려움, 매우 어려움 and the length authored on it.
+const DIFFICULTY := {1: ["StatBar_Difficulty_1", 50], 11: ["StatBar_Difficulty_2", 75], 21: ["StatBar_Difficulty_3", 100]}
+## The last key of the Title's own Position track (it slides in from x -250).
+const TITLE_POSITION := Vector2(90.0, 636.0)
 const EXCLUDED := ["Nd_Character_Back", "Nd_Character_Front"]
 
 var classes: Array = []
 var selected_class: int = 0
 var selected_gender: int = 0
+## Class.SummaryDescID -> original sentence; empty until they are read.
+var sentences: Dictionary = {}
 var ready_to_create: bool = false
 var on_class: Callable = Callable()
 var on_gender: Callable = Callable()
@@ -59,11 +67,9 @@ func _spec() -> Dictionary:
 	spec["CharacterCGraph"] = {"visible": not row.is_empty()}
 	spec["Text_Win_Title"] = {"role": "source_text", "text": str(row.get("name", ""))}
 	var stats: Dictionary = row.get("stats", {})
-	var explain: String = ""
-	if not row.is_empty():
-		explain = "STR %d · DEX %d · CON %d · INT %d · WIS %d · CHA %d" % [int(stats.get("str", 0)), int(stats.get("dex", 0)),
-			int(stats.get("con", 0)), int(stats.get("int", 0)), int(stats.get("wis", 0)), int(stats.get("cha", 0))]
-	spec["Text_Explain"] = {"role": "source_text", "text": explain}
+	spec["Text_Explain"] = {"role": "source_text", "text": _sentence()}
+	for level: int in DIFFICULTY:
+		spec[DIFFICULTY[level][0]] = {"visible": level == int(row.get("source", {}).get("DifficultyID", 0)), "percent": DIFFICULTY[level][1]}
 	for index: int in BARS.size():
 		spec["StatBar_%d" % index] = {"percent": _percent(str(BARS[index]), int(stats.get(BARS[index], 0)))}
 	var genders: Array = row.get("genders", [])
@@ -72,6 +78,16 @@ func _spec() -> Dictionary:
 	spec["Btn_Start"] = {"activate": Callable(self, "_create_requested"), "visible": ready_to_create}
 	spec["Btn_Back"] = {"activate": Callable(self, "_back_requested")}
 	return spec
+
+func _sentence() -> String:
+	return str(sentences.get(int(_class_row(selected_class).get("source", {}).get("SummaryDescID", 0)), ""))
+
+## Writes the chosen class's sentence into the open window.
+func write_sentence() -> void:
+	if not is_open(): return
+	var located: Dictionary = _locate(_scene, _out, "Text_Explain")
+	var node: Variant = located.player.source_nodes.get(located.offset) if located.get("ok", false) else null
+	if node is Node2D and node.has_meta("source_text"): node.get_meta("source_text").set_source_text(_sentence())
 
 ## A stat against the highest initial value of any class (0-100).
 func _percent(stat: String, value: int) -> float:
@@ -90,6 +106,7 @@ func _fill(root: Node2D, out: Dictionary) -> Dictionary:
 		var node: Variant = located.player.source_nodes.get(located.offset)
 		if not node is Node2D: continue
 		_reveal(located.player, node as Node2D)
+		if name == "Title": (node as Node2D).position = Vector2(TITLE_POSITION.x, -TITLE_POSITION.y)
 		if CLASS_BOXES.has(name):
 			(node as Node2D).scale = Vector2.ONE
 			node.set_meta("source_scale", [1.0, 1.0])

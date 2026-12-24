@@ -43,14 +43,14 @@ static func text(id: int, value: String = "") -> String:
 ## UIStaticTextData_Korean MISSION_DUNGEON_TRACESORIM\LABEL_NOTICE (constants:
 ## its key TextDesc has no index to read by), without what this game does not
 ## do: the ended season's dates (도전 기간 : 2026.09.09 ~ 2026.09.23), "스테이지
-## 진행 정보는 이벤트 종료 후 초기화", "(서버 통합 계정 기준)" and line 3
-## (숨겨진 스킬 on a refresh: orim523_run leaves IsHidden groups out).
+## 진행 정보는 이벤트 종료 후 초기화" and "(서버 통합 계정 기준)".
 const NOTICE_RESET := "오림의 흔적에서는 캐릭터의 모든 능력치가 초기화됩니다."
 const NOTICE_TRIES := "하루 기본 %d회, 추가 %d회 도전 가능하며, 미사용한 도전 횟수는 다음날 초기화 되어 소멸됩니다."
+const NOTICE_HIDDEN := "오림의 흔적 플레이 중 스킬 새로 고침 시, 정해진 확률에 따라 숨겨진 스킬을 습득할 수 있습니다."
 const NOTICE_SYNERGY := "4개의 특정한 스킬 조합 조건을 만족하면, 시너지 스킬이 활성화됩니다."
 
 static func notice(attempts: int) -> String:
-	return "1. %s\n2. %s\n3. %s" % [NOTICE_RESET, NOTICE_TRIES % [attempts,EXTRA_TRIES], NOTICE_SYNERGY]
+	return "1. %s\n2. %s\n3. %s\n4. %s" % [NOTICE_RESET, NOTICE_TRIES % [attempts,EXTRA_TRIES], NOTICE_HIDDEN, NOTICE_SYNERGY]
 
 static func _i(value: Variant) -> int:
 	return int(value) if typeof(value) in [TYPE_INT,TYPE_FLOAT] else 0

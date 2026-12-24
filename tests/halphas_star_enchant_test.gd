@@ -124,24 +124,21 @@ func run() -> void:
 		var ui: Variant = hud.get("original_main_ui_controller")
 		if is_instance_valid(ui) and ui.change_window_is_open():
 			# With the 523 UI pack the 변신 menu is the original 변신 window
-			# (source_main_change_window); its 성급 강화 button opens this view.
+			# (source_main_change_window).
 			var window: RefCounted = ui.get("_change_window")
 			# A press on the already-selected card applies it (equips): select only.
 			if window._selected != identity: window._card_pressed(true, identity)
 			await settle()
-			check(window._selected == identity and window.star_target(world, "변신", identity), "original 변신 window offers 성급 강화 for the selected card " + str(extent))
-			check(bool(window._star_requested().get("ok", false)), "original 성급 강화 button opens the view " + str(extent))
-			await settle()
+			check(window._selected == identity and is_instance_valid(window._detail) and not window._detail.source_nodes.has(14884), "original 변신 window shows no 성급 강화 button " + str(extent))
 		else:
 			hud._on_catalog_item_selected(0)
 			hud._set_catalog_detail_view(true)
 			await settle()
-			var entry: Button = hud.halphas_star_enchant_button
-			hud.catalog_body_actions.ensure_control_visible(entry)
-			await settle()
-			check(entry.is_visible_in_tree() and not entry.disabled, "Halphas entry visible " + str(extent))
-			await tap(entry)
-		check(hud.active_section == "halphas_star_enchant", "real mouse opens Halphas view " + str(extent))
+			check(hud.find_child("OpenHalphasStarEnchant", true, false) == null, "the card list shows no 성급 강화 button " + str(extent))
+		# The user hid the button (2026-12-24); the view stays with the records.
+		hud.open_halphas_star_enchant("변신", identity)
+		await settle()
+		check(hud.active_section == "halphas_star_enchant", "the kept Halphas view opens " + str(extent))
 		var action: Button = hud.workspace.find_child("HalphasStarEnchantAttempt", true, false)
 		check(action != null and action.disabled, "unresolved attempt disabled " + str(extent))
 		if action != null:
@@ -162,9 +159,6 @@ func run() -> void:
 			if DisplayServer.get_name() != "headless" and "--capture-halphas" in OS.get_cmdline_user_args():
 				await process_frame
 				check(root.get_texture().get_image().save_png("/tmp/halphas-" + str(extent.x) + ".png") == OK, "actual OpenGL capture")
-		hud.open_catalog("마법인형")
-		await settle()
-		check(not hud.halphas_star_enchant_button.is_visible_in_tree(), "no entry on another category")
 	check(FileAccess.get_sha256(save_path) == before_sha, "UI and requests preserve exact save bytes")
 	check(world.gold == 999999999, "no gold consumed")
 	check(world.card_draw_fusion.export_state() == before_cards, "ownership spares and card RNG unchanged")
