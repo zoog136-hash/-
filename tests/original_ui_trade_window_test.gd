@@ -351,7 +351,8 @@ func _popups(window: RefCounted) -> void:
 	var end: float=0.0
 	for name: String in WINDOW.CONDITION_LABELS:
 		var label: Node2D=_label(window,WINDOW.SEARCH+"Nd_Details/ListView/"+name)
-		if not check(is_instance_valid(label),"condition shown: "+name):continue
+		check(is_instance_valid(label),"condition shown: "+name)
+		if not is_instance_valid(label):continue
 		var block: Rect2=label.source_block()
 		var left: float=(label.get_parent().get_parent() as Node2D).position.x+(label.get_parent() as Node2D).position.x+label.position.x+block.position.x*label.scale.x
 		check(left>=end-0.01,"%s starts after the one before: %.1f %.1f" % [name,left,end])
