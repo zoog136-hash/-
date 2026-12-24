@@ -22,7 +22,7 @@ const INVEN_ONLY: Dictionary = {
 	226368:true, # 상급 룬 변환석
 	226378:true, # 최상급 룬 변환석
 }
-## C: no 523 owner at all, issued as "cash523:<id>" (24). 수호석 #147672 and
+## C: no 523 owner at all, issued as "cash523:<id>" (23). 수호석 #147672 and
 ## 숙련 옵션 변경 티켓 #184652 are not here (2026-12-23, boxes as the original):
 ## the first has been the 수호석 wallet of the guardian growth since 2026-12-10
 ## (patch523_item_inventory COIN_WALLETS), the second is the mastery runtime's
@@ -31,7 +31,8 @@ const INVEN_ONLY: Dictionary = {
 ## 증표 #215394 (the material of 17 permanent original crafts, paid from its
 ## original stack), nor the four 속성 무기 강화 주문서 (각인) #175582, #175592,
 ## #175602 and #175612, which the enhancement window spends from their original
-## stack. 빛나는 장비 강화
+## stack, nor 그랑카인의 신탁서 #352344, whose 30 minute buff works from the bag.
+## 빛나는 장비 강화
 ## 주문서 #320802 is not here (user decision 2026-12-20): since 08985dffc its
 ## original stack has a 523 supply route (source523_cash_packages
 ## _native_supply_matches, the enchant-scroll branch), so the diamond
@@ -64,7 +65,6 @@ const NO_OWNER: Dictionary = {
 	234824:true, # 쿠작의 발목 보호대
 	243711:true, # 속죄의 성서 (각인)
 	262498:true, # 라우풀 회복 주문서 (각인)
-	352344:true, # 그랑카인의 신탁서
 	374678:true, # 할로윈 영웅 카드 선택 상자
 }
 
@@ -82,6 +82,7 @@ const RETURNED: Dictionary = {
 	175592:true, # 수령의 무기 강화 주문서 (각인) (2026-12-24)
 	175602:true, # 화령의 무기 강화 주문서 (각인) (2026-12-24)
 	175612:true, # 풍령의 무기 강화 주문서 (각인) (2026-12-24)
+	352344:true, # 그랑카인의 신탁서 (2026-12-24)
 	197541:true, # 수호석 상자 (특수던전), a box again (2026-12-23); no offer sells it
 	168703:true, # 수련의 서 선택 상자(각인), likewise
 	267854:true, # 최상급 수련의 서 선택 상자(각인), likewise

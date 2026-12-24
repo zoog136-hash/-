@@ -60,7 +60,8 @@ func _run() -> void:
 	# 12 + 74 -> 7 + 28 (2026-12-23): the 45 수련의 서, 기사단의 증표 #215394,
 	# three 카탈리스트 and two 염령의 장갑 have an original use here again.
 	# 28 -> 24 (2026-12-24): so have the four 속성 무기 강화 주문서 (각인).
-	ck(REMOVED.INVEN_ONLY.size() == 7 and REMOVED.NO_OWNER.size() == 24, "the decision lists 7 + 24 items (+2 kept by substitute)")
+	# 24 -> 23 (2026-12-24): and 그랑카인의 신탁서 #352344.
+	ck(REMOVED.INVEN_ONLY.size() == 7 and REMOVED.NO_OWNER.size() == 23, "the decision lists 7 + 23 items (+2 kept by substitute)")
 	for id: int in KEPT_WALLETS: ck(not REMOVED.item(id), "kept wallet/owner %d is not removed" % id)
 	# The box substitutes are kept apart from the craft list (a bake producer
 	# input) on purpose; every box pair must equal the craft pair. Read as a
