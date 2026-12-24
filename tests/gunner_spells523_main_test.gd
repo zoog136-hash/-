@@ -1146,30 +1146,126 @@ func charge_by_touch() -> void:
 	check(edits == [["auto_on", slot]] and bool(world.quickslots[slot].auto) and idle.call(), "a pull down switches AUTO, no charge: %s" % [edits])
 	hud.quickslot_edit_requested.emit("auto_off", slot, -1)
 	for frame: int in 6: await process_frame
-	# Another finger on the stick while it charges, before and after it begins.
-	var stick: Control = hud.joystick
-	for wait: float in [0.1, 0.6]:
-		ready.call()
-		touch(at, true)
-		await rest(wait)
-		var pad: Vector2 = center(stick)
-		var right: Vector2 = pad + Vector2(stick.size.x * 0.3 * stick.get_global_transform_with_canvas().get_scale().x, 0)
-		touch(pad, true, 1)
-		drag(right, right - pad, 1)
-		await rest(1.2 - wait)
-		check(stick.value.x > 0.9 and not gunner._charge.is_empty() and pointer.pointer == 0, "the stick moves %s during the charge: %s, %s" % [stick.value, [pointer.pointer, pointer.mode, wait], world.hud.message_label.text])
-		touch(right, false, 1)
-		check(stick.value == Vector2.ZERO and not gunner._charge.is_empty(), "lifting that finger leaves the charge")
-		touch(at, false)
-		check(shot.call() == 1, "and the charge shoots: step %s" % shot.call())
-	# The stick held first, and the slot tapped by a second finger.
+	# Another finger on the stick, held before the slot or after it, with the
+	# player's own physics: it walks, and the shot let go of or of itself lands.
+	var player: Node2D = world.player
+	var home: Vector2 = player.global_position
+	var pad: Vector2 = center(hud.joystick)
+	var pull: Vector2 = Vector2(0, hud.joystick.size.y * 0.3 * hud.joystick.get_global_transform_with_canvas().get_scale().y)
+	var strikes: Array = []
+	var struck: Callable = func(_sequence: int) -> void: strikes.append(player.global_position)
+	player.attack_strike.connect(struck)
+	player.set_physics_process(true)
 	ready.call()
-	touch(center(stick), true, 0)
-	touch(at, true, 1)
-	await rest(1.2)
-	touch(at, false, 1)
-	check(shot.call() == 1 and stick.active_touch == 0, "charged by the second finger: %s, %s" % [[stick.active_touch, shot.call(), pointer.pointer, pointer.mode], world.hud.message_label.text])
-	touch(center(stick), false, 0)
+	touch(pad, true, 1)
+	drag(pad + pull, pull, 1)
+	await rest(0.6)
+	var free: float = player.global_position.distance_to(home)
+	check(free > 20.0, "the stick alone walks %s px" % free)
+	evidence["walked in 0.6 s"] = {"free":free}
+	# Another slot held still stops it, and a walk still cancels another skill.
+	touch(beside, true, 0)
+	await rest(0.1)
+	var stood: Vector2 = player.global_position
+	await rest(0.4)
+	check(player.global_position.distance_to(stood) < 0.5, "another slot held stops the walk, as before")
+	touch(beside, false, 0)
+	world.pending_attack.clear()
+	touch(beside, true, 0)
+	await process_frame
+	touch(beside, false, 0)
+	check(shot.call() == 0, "a tap there while walking: " + world.hud.message_label.text)
+	strikes.clear()
+	await rest(0.6)
+	check(shot.call() == -1 and strikes.is_empty(), "the walk cancels it, as before")
+	touch(pad + pull, false, 1)
+	for first: bool in [true, false]:
+		for by_itself: bool in [false, true]:
+			var label: String = "stick %s, %s" % ["first" if first else "second", "by itself" if by_itself else "let go"]
+			var finger: int = 1 if first else 0
+			ready.call()
+			player.global_position = home
+			target.global_position = home + Vector2(150, 0)
+			await rest(0.1)
+			if first:
+				touch(pad, true, 0)
+				drag(pad + pull, pull, 0)
+			touch(at, true, finger)
+			await rest(0.1)
+			if not first:
+				touch(pad, true, 1)
+				drag(pad + pull, pull, 1)
+			var from: Vector2 = player.global_position
+			await rest(0.6)
+			var walked: float = player.global_position.distance_to(from)
+			evidence["walked in 0.6 s"][label] = walked
+			check(walked > free * 0.7 and not gunner._charge.is_empty() and pointer.pointer == finger and player.has_manual_movement(), "%s: walks %s px while charging, %s without" % [label, walked, free])
+			strikes.clear()
+			for leg: int in (4 if by_itself else 1):
+				pull = -pull
+				drag(pad + pull, pull * 2.0, 1 - finger)
+				await rest(0.8 if not by_itself else 0.9)
+			if by_itself:
+				var waited: float = 0.0
+				while not gunner._charge.is_empty() and waited < 2.0:
+					await rest(0.02)
+					waited += 0.02
+			else: touch(at, false, finger)
+			var paid: int = 1000 - int(world.inventory[STONE])
+			var step: int = shot.call()
+			var before: Vector2 = target.global_position
+			var stands: Vector2 = player.global_position
+			check(paid == 100 and step == (2 if by_itself else 1), "%s: fired at step %s, %s paid" % [label, step, paid])
+			while shot.call() != -1: await rest(0.02)
+			check(strikes.size() == 1 and strikes[0].distance_to(stands) < 0.5, "%s: it leaves while the walk waits: %s, %s" % [label, strikes, stands])
+			await rest(0.9)
+			evidence["knocked back, " + label] = target.global_position.distance_to(before)
+			check(target.global_position.distance_to(before) > 60.0, "%s: it lands: %s px back" % [label, target.global_position.distance_to(before)])
+			check(player.global_position.distance_to(stands) > 20.0, "%s: then it walks on" % label)
+			if by_itself: touch(at, false, finger)
+			touch(pad + pull, false, 1 - finger)
+			check(int(world.inventory[STONE]) == 900 and pointer.pointer == -2, "%s: one shot" % label)
+	# Lifting the stick finger leaves the charge.
+	ready.call()
+	player.global_position = home
+	target.global_position = home + Vector2(150, 0)
+	touch(at, true)
+	await rest(0.5)
+	touch(pad, true, 1)
+	touch(pad, false, 1)
+	check(hud.joystick.value == Vector2.ZERO and not gunner._charge.is_empty(), "lifting that finger leaves the charge")
+	touch(at, false, 0, true)
+	player.attack_strike.disconnect(struck)
+	player.set_physics_process(false)
+	player.velocity = Vector2.ZERO
+	player.global_position = home
+	# Pressed during the skill's own reuse time: the charge begins after it.
+	var name: String = str(catalog.by_id[id(GUNNER.MAGIC)].name)
+	check(gunner.REUSE_WAIT == float(SOURCE.related("ChargeBonus", "ChargeID", read_value(GUNNER.BULLETS[GUNNER.STUN][0], "ChargeID")).back().FinalStepMaxStepTime) / 1000.0 and float(skill(GUNNER.MAGIC).cooldown) > gunner.REUSE_WAIT, "3 of its %s s" % skill(GUNNER.MAGIC).cooldown)
+	ready.call()
+	world.skill_cooldowns[name] = 5.0
+	touch(at, true)
+	await rest(0.6)
+	check(gunner._charge.is_empty() and not pointer.source.has("charge") and str(world.hud.message_label.text).contains("쿨 타임"), "a long rest refuses: " + world.hud.message_label.text)
+	await rest(1.6)
+	check(pointer.mode == "drag", "and the slot is picked up as any other")
+	touch(at, false)
+	check(idle.call() and presses.is_empty() and edits.is_empty(), "nothing used")
+	for early: bool in [false, true]:
+		ready.call()
+		world.skill_cooldowns[name] = 0.6
+		touch(at, true)
+		await rest(2.2 if not early else 0.6)
+		check(gunner._charge.is_empty() and pointer.mode == "pending" and not pointer.preview.visible, "it waits for the reuse time, not picked up")
+		if early:
+			touch(at, false)
+			check(idle.call() and presses == [slot], "let go before its end: an ordinary press: " + world.hud.message_label.text)
+			continue
+		world.skill_cooldowns[name] = 0.0
+		await rest(1.0)
+		check(not gunner._charge.is_empty(), "then it charges: " + world.hud.message_label.text)
+		touch(at, false)
+		check(shot.call() == 1, "and shoots: step %s" % shot.call())
 	# Let go off the slot: nothing, and no other slot is touched. Back on it: it shoots.
 	for held: float in [1.2, 2.3]:
 		ready.call()

@@ -391,13 +391,18 @@ func set_character_state(value: Dictionary) -> void:
 func blocks_keyboard_input() -> bool:
 	return blocks_keyboard_input_except_source_editor(null)
 
-func blocks_keyboard_input_except_source_editor(editor: Control) -> bool:
+## The same for the stick alone: it still walks while another finger holds the
+## slot that charges a shot (pointer_transfer.gd).
+func blocks_stick_input() -> bool:
+	return blocks_keyboard_input_except_source_editor(null, true)
+
+func blocks_keyboard_input_except_source_editor(editor: Control, stick: bool = false) -> bool:
 	if get_parent().has_method("_resume_death523") and get_parent().death_recovery.blocked(): return true
 	if is_enhancement_presenting() or is_option_awakening_busy(): return true
 	if active_section == "option_awakening" and is_instance_valid(option_awakening_view): return true
 	var focused: Control = get_viewport().gui_get_focus_owner()
 	if (focused is LineEdit or focused is TextEdit) and focused!=editor: return true
-	if pointer_transfer != null and pointer_transfer.pointer != -2: return true
+	if pointer_transfer != null and pointer_transfer.pointer != -2 and not (stick and pointer_transfer.holds_charge_slot()): return true
 	for dialog: Node in $Root.get_children():
 		if dialog.name in ["TwilightConfirmation","SpellGroupConversionView"] and dialog.visible: return true
 	return false

@@ -78,6 +78,9 @@ const DASH_TROOPER := 60583
 const DASH_BULLETS := 2
 const FROST_ROWS: Dictionary = {"base":1964218, "min":1964178, "max":1964208, "mr":1964158, "by_level":1964198}
 const CHARGING := 18004
+## Longest rest of the 8 s reuse time a held slot waits out before it charges:
+## this game's choice, as long as a shot let go of waits (FinalStepMaxStepTime).
+const REUSE_WAIT: float = 3.0
 const DEUS := 67221
 const DEUS_BUFF := 69131
 ## Bullet -> [success base rows of step 1, of step 2], one per enhancement stage.
@@ -394,12 +397,13 @@ func charges(entry: Dictionary) -> bool:
 	return str(service.world._skill_record(str(entry.get("skill_id", entry.get("id", "")))).get("id", "")) == SPELLS.skill_id(SPELLS.MAGIC) and _owned(SPELLS.MAGIC)
 
 ## A finger rests on that slot for `seconds`: 1 it charges, 0 not yet (an attack
-## is in progress), -1 refused, with the reason a cast gives.
+## is in progress, or its own reuse time is almost over), -1 refused, with the reason a cast gives.
 func hold(seconds: float) -> int:
 	var world: Node = service.world
 	if world.death_recovery.blocked() or MAP_LOADING.busy(world): return -1
-	if _swinging(): return 0
 	var record: Dictionary = service.catalog.by_id[SPELLS.skill_id(SPELLS.MAGIC)]
+	var reuse: float = float(world.skill_cooldowns.get(str(record.name), 0.0))
+	if _swinging() or (reuse > 0.0 and reuse <= REUSE_WAIT): return 0
 	var scope: String = service._begin_refusal(true)
 	var begun: bool = service.ready(record, true) and _begin_charge(service.catalog.resolve(record), seconds)
 	service._end_refusal(true, scope)

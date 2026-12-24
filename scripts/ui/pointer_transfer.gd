@@ -97,6 +97,10 @@ func _charger(entry: Dictionary) -> RefCounted:
 	var skills: Variant = hud.get_parent().get("original_skills")
 	return skills.gunner if skills != null and skills.gunner.charges(entry) else null
 
+## The pressed slot is one held to charge, also when the charge was refused:
+## the stick keeps walking.
+func holds_charge_slot() -> bool: return pointer != -2 and source.has("area")
+
 ## The held 매지컬 샷 slot past the time of a tap. False: refused, the slot is
 ## held like any other (it can be picked up and moved).
 func _hold_charge() -> bool:
