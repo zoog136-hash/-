@@ -96,7 +96,7 @@ func run() -> void:
 		for seed_value: int in range(30):
 			var a := RandomNumberGenerator.new(); var b := RandomNumberGenerator.new(); a.seed = seed_value; b.seed = seed_value
 			check(LOOT.roll_detailed(names,boss,world.loot_catalog,a,"QA unique pool") == LOOT.roll_detailed(names,boss,world.loot_catalog,b,"QA unique pool",{},"",{} ) and a.state == b.state,"disabled/empty weighting preserves exact existing rolls and RNG")
-	var xp_before: int = world.experience; var expected: int = int(round((actor.exp_reward+10000)*world._experience_multiplier()*world.ain_service.experience_rate()*world.EXP_PROGRESSION.map_exp_multiplier(world._kill_map_id())))
+	var xp_before: int = world.experience; var expected: int = int(round((actor.exp_reward+10000)*world._experience_multiplier()*world.ain_service.experience_rate()*world.HUNT_EXPERIENCE.map_multiplier(world._kill_map_id())))
 	actor.died.connect(world._on_monster_died); actor.take_damage(actor.hp+100)
 	check(world.experience == xp_before+expected,"actual death uses captured regional flat XP with existing rates")
 	check(p.reward_for(actor).is_empty(),"claimed death consumes the transient reward snapshot")
