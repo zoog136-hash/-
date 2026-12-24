@@ -155,6 +155,12 @@ func ring_limits() -> void:
 	check(put(snapper[0]) == "ring2" and put(snapper[1]) == "ring3", "two rings of one group")
 	check(put(snapper[2], "ring4") == "" and world.equipped_items.ring4.is_empty(), "a third of the group is refused")
 	check(put(snapper[2]) == "ring2" and at(snapper[0]) == "", "or replaces one of its group, not the other ring")
+	# The quest reward owner asks for its slot here: any of the four, but
+	# never past the limits (it has no check of its own).
+	world._quest_wear_slot = "ring4"
+	check(world._equipment_slot_for_record(world.item_instances[snapper[0]].record) == "", "a reward ring over the limit gets no slot")
+	check(world._equipment_slot_for_record(world.item_instances[grant(STR_RING)].record) == "ring4", "another reward ring gets the slot asked for")
+	world._quest_wear_slot = ""
 	check(wear(STR_RING) != "" and world.equipped_items.ring4.source_item_class_id == STR_RING, "another ring still fits")
 
 func bangles() -> void:

@@ -14942,7 +14942,9 @@ func _equipment_slot_for_record(record: Dictionary) -> String:
 	if base == "bracelet" and BANGLE_SLOT523.paid(record) and BANGLE_SLOT523.open(self): return "bracelet_bm"
 	var slot: String = _choose_multi_equipment_slot(base)
 	if base not in ["ring", "bracelet"]: return slot
-	if _quest_wear_slot in MULTI_EQUIPMENT_SLOTS[base]: return _quest_wear_slot
+	# The reward owner has no limit check of its own: "" makes it refuse the slot.
+	if _quest_wear_slot in MULTI_EQUIPMENT_SLOTS[base]:
+		return _quest_wear_slot if EQUIP_GROUP_LIMIT523.reason(record, _quest_wear_slot, equipped_items).is_empty() else ""
 	# An empty slot the source limits refuse (two rings of the same group, one
 	# bangle per group): the new item replaces the worn one it conflicts with.
 	for candidate: String in [slot] + MULTI_EQUIPMENT_SLOTS[base]:
