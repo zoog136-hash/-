@@ -1040,7 +1040,7 @@ func _toggle_lock() -> Dictionary:
 func _collection_label() -> String:
 	var world: Node=_world_node()
 	var runtime: Variant=world.get("card_collections") if world!=null else null
-	return "컬렉션 보기 (%d)" % runtime.snapshot(_category,_selected).size() if runtime is Object and not _selected.is_empty() else "컬렉션 보기"
+	return "컬렉션 보기 (%d)" % runtime.collection_count(_category,_selected) if runtime is Object and not _selected.is_empty() else "컬렉션 보기"
 
 ## 변신 등록 label: 인형 등록 for 마법인형, 등록 해제 once in the quick list.
 func quick_label() -> String:

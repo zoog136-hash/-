@@ -597,6 +597,11 @@ func _collections_of(category: String, identity: String) -> Array:
 	var runtime: Variant=owner.get("card_collections") if owner!=null else null
 	return runtime.snapshot(category,identity) if runtime is Object and not identity.is_empty() else []
 
+func _collection_count(category: String, identity: String) -> int:
+	var owner: Object=world()
+	var runtime: Variant=owner.get("card_collections") if owner!=null else null
+	return runtime.collection_count(category,identity) if runtime is Object and not identity.is_empty() else 0
+
 func _is_owned(category: String, identity: String) -> bool:
 	return (hud().get("card_collection_state") as Dictionary).get("owned",{}).get(category,{}).get(identity,false)==true
 
@@ -675,7 +680,7 @@ func _collection_slot(index: int, key: String, all: Array) -> Dictionary:
 	var card: Dictionary=shown(entry)
 	var identity: String=Cards.card_id(card.record) if not card.record.is_empty() else ""
 	var out: Dictionary={}
-	var built: Dictionary=_scene_of(COLLECTION_CARD,{"Panel_Slot/Label_Card":GradeFx.name_spec(card,"%s (%d)" % [str(card.name),_collections_of(str(entry.category),identity).size()]),
+	var built: Dictionary=_scene_of(COLLECTION_CARD,{"Panel_Slot/Label_Card":GradeFx.name_spec(card,"%s (%d)" % [str(card.name),_collection_count(str(entry.category),identity)]),
 		"Panel_Slot/Nd_Select":{"visible":index==collection_card},
 		"Panel_Slot/Nd_Own":{"visible":_is_owned(str(entry.category),identity)}},out,key)
 	if built.get("ok",false):built["picture"]=_card_prefab(built.scene,out,"Panel_Slot/Nd_Card",card,Callable(self,"_choose_collection_card").bind(index))
