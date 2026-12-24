@@ -2082,7 +2082,8 @@ func _deal_held_player_hit(target: TwilightMonster, normal_damage: int, critical
 	var before_reduction: int=adjusted_damage
 	if original_skills != null and not bool(context.get("ignore_damage_reduction", false)): adjusted_damage = original_skills.target_damage(adjusted_damage,target,attack_kind,float(context.get("reference_armor_pierce", 0)),PATCH523_EQUIPMENT_COMBAT.fear_reduction_ignore(self,target,by_spell)+(FULL_REDUCTION_IGNORE if bool(context.get("pass_reduction", false)) else 0),bool(context.get("ignore_reduction_percent", false)),bool(context.get("pass_reduction", false)))
 	if original_skills != null: adjusted_damage = original_skills.received_damage(adjusted_damage, target, attack_kind)
-	if after_reduction_scale > 1.0: adjusted_damage = maxi(1, int(adjusted_damage * after_reduction_scale))
+	after_reduction_scale *= float(context.get("after_reduction_scale", 1.0))
+	if after_reduction_scale != 1.0: adjusted_damage = maxi(1, int(adjusted_damage * after_reduction_scale))
 	var hit_context: Dictionary=context.duplicate(true)
 	hit_context.flat_reduction=maxi(0,before_reduction-adjusted_damage)
 	hit_context.pvp=bool(target.get_meta("is_player_combatant",false))
@@ -4024,6 +4025,9 @@ func _attack(automatic_acquisition: bool = false) -> void:
 		# The repeat's own original cadence (progression_runtime523.repeat_cadence).
 		auto_attack_timer=original_skills.progression.last_repeat_interval
 		selected_monster=target
+		return
+	if original_skills!=null and original_skills.progression.waits_for_shot(target):
+		auto_attack_timer=0.1
 		return
 	var source_ammo: Dictionary=SOURCE_AMMO.selected(self,_weapon_ammo_family())
 	stage = FRAME_HITCH.detail_next("attack.repeat", stage)
@@ -13116,10 +13120,17 @@ func _sync_quickslot_toggle(entry: Dictionary, wanted_on: bool) -> void:
 	var skill_name: String = str(entry.get("skill_id", entry.get("id", "")))
 	var state: int = _quickslot_toggle_state(_skill_record(skill_name))
 	if state < 0 or (state == 1) == wanted_on: return
-	_cast_job_skill(skill_name, true)
+	_switch_job_skill(skill_name)
 	# A refused switch (cost, condition) leaves the slot showing the real state.
 	var now: int = _quickslot_toggle_state(_skill_record(skill_name))
 	if now >= 0: entry["auto"] = now == 1
+
+## Switches an ON/OFF skill, also one whose press while OFF casts it once.
+func _switch_job_skill(skill_name: String) -> bool:
+	original_skills.progression.switching = true
+	var done: bool = _cast_job_skill(skill_name, true)
+	original_skills.progression.switching = false
+	return done
 
 func _is_buff_skill(skill: Dictionary) -> bool:
 	if _is_passive_skill(skill) or skill.get("runtime_blocked", false): return false
@@ -15565,17 +15576,18 @@ func _melee_blocked_by_weapon(kind: String) -> bool:
 	if type_id > 0: return RANGED_WEAPON_FAMILIES.has(type_id)
 	return _current_attack_kind() == "ranged"
 
-func _current_attack_range_cells() -> int:
+## `weapon_only`: the reach of the plain attack, whatever switch is ON.
+func _current_attack_range_cells(weapon_only: bool = false) -> int:
 	# An ON repeat toggle's OverridePlanAttackRange (트리플 애로우 94182: 10)
 	# is the attack/approach range while its effect fires with this weapon.
-	var plan_override: int = original_skills.progression.plan_range_override() if original_skills != null else 0
+	var plan_override: int = original_skills.progression.plan_range_override() if original_skills != null and not weapon_only else 0
 	if plan_override > 0: return plan_override
 	var weapon: Dictionary = _equipped_weapon_record()
 	var bonus: int = 0
 	var reach: int = 0
 	if original_skills != null:
 		bonus = int(original_skills.local_runtime.attack_range_bonus())
-		if job_class in ["암흑기사", "마검사", "뇌신", "다크엘프", "신성검사", "투사"]:
+		if job_class in ["마검사", "뇌신", "다크엘프", "신성검사", "투사"]:
 			reach = int(original_skills.stat("referenceReach") / 30.0)
 	# ChangeWeaponAttackRange (어쌔신 크로우·이도류 2칸, 소드 마스터리 양손검 2칸)
 	# and AttackRange (버서커스 5칸) state the new range; Add… is on top.
@@ -15588,7 +15600,7 @@ func _current_attack_range_cells() -> int:
 	if not native.is_empty(): cells = int(native.get("AttackRange",1))
 	elif weapon.has("attackRangeCells"): cells = int(weapon.get("attackRangeCells", 1))
 	else: cells = _weapon_range_cells_from_type(_current_weapon_type())
-	# The estimated reach (발키리, 다크 블레이드) stands in for that new range:
+	# The estimated reach (발키리) stands in for that new range:
 	# the longer of the two, never their sum.
 	cells = (maxi(changed, cells + reach) if reach > 0 or changed <= 0 else changed) + bonus
 	# The worn form's MaxAttackRange. AUTO, the attack button and every

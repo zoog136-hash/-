@@ -30,9 +30,15 @@ func spec(record: Dictionary) -> Dictionary:
 	return source().progression_rules.spec_for(id,profile,source().recovery_rules.percent_denominator)
 
 func is_toggle(record: Dictionary) -> bool:
-	return str(record.get("progression523",{}).get("kind","")) in ["aura","repeat","static"]
+	return str(record.get("progression523",{}).get("kind","")) in ["aura","repeat","static","attack_change"]
 
 func is_on(record: Dictionary) -> bool:return bool(on.get(str(record.get("id","")),false))
+
+## AttackChangeSpellToggleOff (다크 블레이드): while OFF a press casts the skill
+## once; the slot's pull switches it (world._switch_job_skill sets `switching`).
+var switching: bool=false
+func off_shot(skill: Dictionary) -> Dictionary:
+	return {} if switching or not skill.has("attack_change523") or is_on(skill) else skill.attack_change523.off
 
 func can_disable(record: Dictionary) -> bool:
 	if service==null:return false
@@ -143,7 +149,7 @@ func _drop_converted_passives(world: Node) -> void:
 		var record: Dictionary = catalog.record_for(id)
 		if record.is_empty(): continue
 		var resolved: Dictionary = catalog._resolved_reference(record)
-		if resolved.has("progression523") and resolved.get("activation") == "passive":
+		if resolved.has("progression523") and (resolved.get("activation") == "passive" or resolved.has("attack_change523")):
 			if converted == null: converted = {}
 			converted[name] = str(record.id)
 	if converted != null:
@@ -282,6 +288,12 @@ func _apply_reviewed_child_element_input(skill: Dictionary, record: Dictionary, 
 
 
 func repeat_skill(record: Dictionary) -> Dictionary:
+	var change: Dictionary=service.catalog._resolved_reference(record).get("attack_change523",{})
+	if not change.is_empty():
+		if service.world._melee_blocked_by_weapon("melee"):return {}
+		var shot: Dictionary=change.on.duplicate(true)
+		shot["cast_time"]=service.world._normal_attack_interval()
+		return shot
 	var detail:=spec(record)
 	if detail.is_empty() or str(detail.meta.kind)!="repeat":return {}
 	var id: String=str(record.id)
@@ -404,13 +416,30 @@ func plan_range_override() -> int:
 		if int(entry.get("cells",0))<=0:continue
 		var record: Dictionary=service.catalog.record_for(id)
 		if record.is_empty() or not service.catalog.enabled(record):continue
+		if entry.has("shot") and not _can_shoot(entry.shot):continue
 		# Of catalog weapons too, which have no native WeaponType row.
 		if int(entry.get("weapon_type",-1))>=0 and service.catalog.source_weapon_type_id()!=int(entry.weapon_type):continue
 		return int(entry.cells)
 	return 0
 
+## 다크 블레이드 replaces a melee attack: without MP, silenced or with a shooting
+## weapon the plain attack and its own reach are back.
+func _can_shoot(shot: Dictionary) -> bool:
+	var world: Node=service.world
+	if world._melee_blocked_by_weapon("melee") or world.player.is_silenced() or world._skill_zone_blocked():return false
+	return world.mp>=int(shot.mp) or world.mp>=int(world.STAT_EFFECTS523.skill_mp(world,shot))
+
+## A melee attack that could not be the shot right now (another skill's global
+## delay) does not strike from the shot's distance.
+func waits_for_shot(target: TwilightMonster) -> bool:
+	if on.is_empty() or service.world._current_attack_kind()!="melee" or plan_range_override()<=0:return false
+	return service.world._weapon_cell_distance(target)>service.world._current_attack_range_cells(true)
+
 func _plan_override_for(id: String) -> Dictionary:
 	var record: Dictionary=service.catalog.record_for(id)
+	var change: Dictionary=service.catalog._resolved_reference(record).get("attack_change523",{}) if not record.is_empty() else {}
+	# CastRange of the ON spell (every upgrade has the same 8).
+	if not change.is_empty():return {"cells":int(change.on.range_cells),"weapon_type":-1,"shot":change.on}
 	var rule: Dictionary=source().progression_rules.rules.get(id,{})
 	if record.is_empty() or str(rule.get("kind",""))!="repeat":return {}
 	var detail:=spec(record)
@@ -491,7 +520,9 @@ func try_repeat(target: TwilightMonster) -> bool:
 		var skill:=repeat_skill(record)
 		if skill.is_empty():continue
 		var world: Node=service.world
-		if world.hp<=0 or world.player.motion.dead or world.player.is_stunned() or world.player.is_feared() or world.player.is_silenced() or not world.pending_attack.is_empty() or world.skill_global_cooldown>0 or float(world.skill_cooldowns.get(str(record.name),0))>0:last_repeat_refusal="state";return false
+		# The reuse delay under this name is the OFF shot's (SpellCastGroup 1584, ON 694).
+		var own_group: bool=skill.has("ammo523")
+		if world.hp<=0 or world.player.motion.dead or world.player.is_stunned() or world.player.is_feared() or world.player.is_silenced() or not world.pending_attack.is_empty() or world.skill_global_cooldown>0 or (not own_group and float(world.skill_cooldowns.get(str(record.name),0))>0):last_repeat_refusal="state";return false
 		if world.has_method("_skill_zone_blocked") and world._skill_zone_blocked():last_repeat_refusal="zone";return false
 		if service.catalog.level_locked(record):last_repeat_refusal="level";return false
 		# The reason a repeat falls back to a normal attack (kept for diagnosis).
@@ -519,17 +550,21 @@ func try_repeat(target: TwilightMonster) -> bool:
 		# The skill and its cast group take the effect's CastDelay (120712:
 		# 80 ms, 122992: 2000 ms); the attack interval (world._attack reads
 		# last_repeat_interval) paces every repeat (repeat_cadence).
-		service.set_cooldown(skill, float(skill.source523_repeat_cadence.cast_delay_ms)/1000.0*service.world._skill_cooldown_factor())
+		if not own_group:service.set_cooldown(skill, float(skill.source523_repeat_cadence.cast_delay_ms)/1000.0*service.world._skill_cooldown_factor())
 		last_repeat_interval=float(skill.cast_time)
 		last_repeat_refusal=""
 		service.world.skill_global_cooldown=.3
 		var concealed: bool=world.is_player_concealed()
 		if concealed:world._break_invisibility()
 		service.vfx.begin_cast(str(id),world.player,target)
-		if not kept.is_empty() or concealed or not _publish_counted_arrows(world,skill,payment):
+		if not kept.is_empty() or concealed or not (_publish_vitals(world,skill,payment) or _publish_counted_arrows(world,skill,payment)):
 			service.world._update_hud()
 		return true
 	return false
+
+## A shot that costs MP alone changes nothing a stat reads.
+static func _publish_vitals(world: Node,skill: Dictionary,payment: Dictionary) -> bool:
+	return skill.items.is_empty() and int(payment.get("revision_paid",-1))==int(payment.get("revision_before",-2)) and world._try_publish_skill_material_hud()
 
 ## A partial debit of an already worn shop arrow affects MP, the stack and
 ## weight. Keep the ordinary full publish on depletion, an equipment change,

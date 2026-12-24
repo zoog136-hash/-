@@ -40,6 +40,7 @@ func run(test) -> void:
 	weapon_change()
 	pearls()
 	states()
+	dark_blade()
 	t.catalog.schools = schools
 	t.world.spell_group_conversion.state = chosen
 	t.current_job = JOB
@@ -478,3 +479,227 @@ func states() -> void:
 	near(world.hp - 100, 50 * value(58161, "SubstitueHealForPercent") / 1000000.0, "세인트 그레이스 heals from damage")
 	t.skills.heal_from_damage(5000)
 	near(world.hp - 100, minf(value(58161, "SubstitueHealForMaxDamage"), world._effective_max_hp() - 100), "up to its maximum")
+
+## A value of one spell's own rows.
+func spell(id: int, type: String) -> int: return t.read_value(id, type)
+
+const BLADE := "다크 블레이드"
+const AVENGER := "다크 블레이드(어벤져)"
+const DIMENSION := "디멘션 블레이드"
+
+func blade_on() -> bool: return t.skills.progression.is_on(t.record(BLADE))
+
+## Pulls the slot down (ON) or up (OFF).
+func pull(on: bool) -> void:
+	t.world.skill_global_cooldown = 0
+	t.world.quickslots[0] = {"kind":"skill", "id":BLADE, "skill_id":str(t.record(BLADE).id)}
+	t.world._sync_quickslot_toggle(t.world.quickslots[0], on)
+
+## One automatic attack at `target`; true when it was the blade.
+func swing(target: TwilightMonster) -> bool:
+	var world: Node = t.world
+	world.skill_global_cooldown = 0
+	world.auto_attack_timer = 0.0
+	world.pending_attack.clear()
+	world.player.cancel_attack()
+	world.selected_monster = target
+	world._attack(true)
+	var shot: bool = world.pending_attack.has("original_skill")
+	t.settle()
+	return shot
+
+## 다크 블레이드 34822 (ON) / 88762 (OFF) and what its two upgrades change.
+func dark_blade() -> void:
+	var world: Node = t.world
+	var skills = t.skills
+	t.current_job = "암흑기사"
+	var on_row: Dictionary = t.SOURCE.row("SpellClass", 34822)
+	var off: int = spell(34822, "AttackChangeSpellToggleOff")
+	var off_row: Dictionary = t.SOURCE.row("SpellClass", off)
+	t.check(off == 88762 and int(on_row.CastRange) == 8 and int(off_row.CastRange) == 8, "the rows: OFF %d, %s and %s cells" % [off, on_row.CastRange, off_row.CastRange])
+	var cost: int = world.STAT_EFFECTS523.skill_mp(world, {"mp":int(off_row.MPCost)})
+	# OFF: a press is one blade, whatever melee weapon; no buff and no longer reach.
+	for weapon: String in ["한손검", "도끼", "단검", "양손검", "창"]:
+		t.arrange([BLADE], weapon)
+		var reach: int = world._current_attack_range_cells()
+		t.arrange([], weapon)
+		t.check(reach == world._current_attack_range_cells() and reach < 8, "%s: %d cells with the skill OFF as without it" % [weapon, reach])
+		t.arrange([BLADE], weapon)
+		var far: TwilightMonster = t.spawn(Vector2(world.tile_size * 7, 0))
+		var mp: int = world.mp
+		var hits: int = skills.event_counts.get(str(t.record(BLADE).id), 0)
+		var landed: bool = false
+		for i: int in 40:
+			landed = t.cast(BLADE, far) and int(skills.event_counts.get(str(t.record(BLADE).id), 0)) > hits
+			if i == 0: t.check(mp - world.mp == cost and absf(t.reuse(BLADE) - float(off_row.CastDelay) / 1000.0 * world._skill_cooldown_factor()) < 0.9, "%s OFF: %d MP, %.2f s" % [weapon, mp - world.mp, t.reuse(BLADE)])
+			if landed: break
+		t.check(landed and not blade_on() and world.active_skill_buffs.is_empty() and world._current_attack_range_cells() == reach, "%s OFF: hits at 7 cells, no switch, no buff, reach still %d" % [weapon, reach])
+	t.arrange([BLADE], "한손검")
+	var foe: TwilightMonster = t.spawn(Vector2(world.tile_size * 3, 0))
+	t.check(t.cast(BLADE, foe) and not t.cast(BLADE, foe, true), "a second press waits for the reuse delay")
+	t.check(not skills.auto_wants(t.record(BLADE), foe), "AUTO does not press it")
+	foe.global_position = world.player.global_position + Vector2(world.tile_size * 10, 0)
+	t.check(not t.cast(BLADE, foe), "OFF: nothing at 10 cells")
+	# A shooting weapon has no blade.
+	t.arrange([BLADE], "한손검")
+	pull(true)
+	hold("활")
+	foe = t.spawn(Vector2(world.tile_size * 3, 0))
+	var bow: int = world._current_attack_range_cells()
+	t.check(skills.progression.plan_range_override() == 0 and not skills.progression.try_repeat(foe), "ON with a bow: its own %d cells, no blade" % bow)
+	pull(false)
+	t.check(not t.cast(BLADE, foe), "OFF with a bow: refused")
+	# ON: every attack is the blade from 8 cells, 3 MP each, no reuse delay.
+	t.arrange([BLADE], "한손검")
+	foe = t.spawn(Vector2(world.tile_size * 3, 0))
+	t.check(t.cast(BLADE, foe) and t.reuse(BLADE) > 1.0, "one OFF shot first")
+	var left: float = t.reuse(BLADE)
+	var before: int = world.mp
+	pull(true)
+	t.check(blade_on() and world.mp == before and world.pending_attack.is_empty(), "the pull switches it ON during the reuse delay, free and without a shot")
+	t.check(world._current_attack_range_cells() == int(on_row.CastRange), "ON: attacks start at %d cells" % world._current_attack_range_cells())
+	foe.global_position = world.player.global_position + Vector2(world.tile_size * 7, 0)
+	var shots: int = 0
+	for i: int in 10: shots += int(swing(foe))
+	t.check(shots == 10 and before - world.mp == 10 * world.STAT_EFFECTS523.skill_mp(world, {"mp":int(on_row.MPCost)}), "ON: 10 attacks are %d blades for %d MP" % [shots, before - world.mp])
+	t.check(is_equal_approx(t.reuse(BLADE), left), "the shots leave the OFF reuse delay alone")
+	t.check(absf(skills.progression.last_repeat_interval - world._normal_attack_interval()) < 0.001, "at the weapon's attack speed")
+	# Without MP or silenced the plain attack is back with its own reach.
+	world.mp = 0
+	t.check(world._current_attack_range_cells() == 1 and not swing(foe), "no MP: 1 cell again")
+	world.mp = 1000
+	world.player.silence_remaining = 1.0
+	t.check(world._current_attack_range_cells() == 1, "silenced: 1 cell again")
+	world.player.silence_remaining = 0.0
+	# A global delay of another skill does not turn into a far melee hit.
+	world.skill_global_cooldown = 0.3
+	world.auto_attack_timer = 0.0
+	world.pending_attack.clear()
+	world.selected_monster = foe
+	world._attack(true)
+	t.check(world.pending_attack.is_empty(), "a blade that has to wait is not a melee hit at 7 cells")
+	world.skill_global_cooldown = 0
+	t.check(t.cast(BLADE, foe, true) and not blade_on(), "a press while ON switches it OFF")
+	# The damage: the weapon attack times the row's scale.
+	for case: Array in [[[BLADE], 1112], [[BLADE, AVENGER], 11898], [[BLADE, AVENGER, DIMENSION], 11898]]:
+		t.arrange(case[0], "한손검")
+		foe = t.spawn(Vector2(world.tile_size, 0))
+		var scale: float = float(t.SOURCE.row("InvokeOption", case[1]).Param1) / 1000000.0
+		var plain: int = t.lost([foe], func() -> void: skills.deal_damage({"id":"", "name":"", "attack_type":"melee"}, foe, Vector2.INF, false, {"amount":1000, "critical":false}))[0]
+		for kind: String in ["on", "off"]:
+			var got: int = t.lost([foe], func() -> void: skills.deal_damage(t.resolved(BLADE).attack_change523[kind], foe, Vector2.INF, false, {"amount":1000, "critical":false}))[0]
+			t.check(absf(got - plain * scale) <= 1.0, "%s %s: %d of %d, scale %.1f" % [case[0][-1], kind, got, plain, scale])
+	# The upgrades' reach is on four weapons with the switch OFF, ON is 8.
+	for case: Array in [[[BLADE, AVENGER], 54752, 36192, 89122], [[BLADE, AVENGER, DIMENSION], 91244, 116494, 116504]]:
+		for weapon: String in ["한손검", "도끼", "단검", "양손검", "창"]:
+			t.arrange([], weapon)
+			var base: int = world._current_attack_range_cells()
+			t.arrange(case[0], weapon)
+			var row: int = int(value(case[1], "ChangeWeaponAttackRange", t.catalog.source_weapon_type_id()))
+			t.check((row > 0) == (weapon != "창"), "%s states %s: %d" % [case[0][-1], weapon, row])
+			var want: int = row if row > 0 else base
+			var first: int = world._current_attack_range_cells()
+			pull(true)
+			var during: int = world._current_attack_range_cells()
+			pull(false)
+			t.check([first, during, world._current_attack_range_cells()] == [want, 8, want], "%s %s: %s cells before, ON and after" % [case[0][-1], weapon, [first, during, world._current_attack_range_cells()]])
+		var change: Dictionary = t.resolved(BLADE).attack_change523
+		t.check(int(change.on.execution_spell_id) == case[2] and int(change.off.execution_spell_id) == case[3], "%s: spells %d, %d" % [case[0][-1], change.on.execution_spell_id, change.off.execution_spell_id])
+	blade_hold()
+	blade_kill()
+	blade_save()
+	# 트리플 애로우 keeps its 10 cells.
+	t.current_job = "요정"
+	t.arrange(["트리플 애로우"], "활")
+	t.cast("트리플 애로우")
+	t.check(world._current_attack_range_cells() == 10, "트리플 애로우 ON: %d cells" % world._current_attack_range_cells())
+
+## 어벤져's hold: the rows' chance on the ON blade, not on OFF, never on a
+## monster that is immune, and it ends.
+func blade_hold() -> void:
+	var world: Node = t.world
+	t.current_job = "암흑기사"
+	t.arrange([BLADE, AVENGER], "한손검")
+	var change: Dictionary = t.resolved(BLADE).attack_change523
+	var hold_row: Dictionary = change.on.get("approx_tail523", {})
+	t.check(not change.off.has("approx_tail523") and is_equal_approx(float(hold_row.get("hit_chance", 0)), spell(116764, "SpellHitProbabilityBase") / 1000000.0) and hold_row.get("duration") == [float(spell(116764, "SpellDebuffMinDuration")), float(spell(116784, "SpellDebuffMaxDuration"))], "the hold rows: %s" % [hold_row])
+	var foe: TwilightMonster = t.spawn(Vector2(world.tile_size, 0))
+	var sure: Dictionary = change.on.duplicate(true)
+	sure.approx_tail523.hit_chance = 1.0
+	for i: int in 60:
+		if foe.hold_remaining <= 0.0: t.skills.impact(sure, foe)
+	t.check(foe.hold_remaining > 1.9 and foe.hold_remaining <= 4.0, "held %.1f s" % foe.hold_remaining)
+	foe._tick_hold(4.1)
+	t.check(foe.hold_remaining <= 0.0, "and let go")
+	foe = t.spawn(Vector2(world.tile_size, 0))
+	foe.status_immunities = ["hold"]
+	for i: int in 60: t.skills.impact(sure, foe)
+	t.check(foe.hold_remaining <= 0.0, "an immune monster is never held")
+
+## AmmoAttackBuffOnDie 91004 (116314: 16 s) -> 116264: SpellCastGroupClear 1584,
+## SpellSuccessCooltime 1 s.
+func blade_kill() -> void:
+	var world: Node = t.world
+	t.arrange([BLADE], "한손검")
+	var shot: Dictionary = t.resolved(BLADE).attack_change523.off
+	var rule: Dictionary = shot.get("source_kill_debuff", {})
+	t.check(rule.get("duration") == [16.0, 16.0] and rule.source_debuff.on_kill == {"spell_id":116264, "groups":[spell(116264, "SpellCastGroupClear")], "throttle":1.0} and int(shot.source523.cast_group_effective) == spell(116264, "SpellCastGroupClear"), "the kill rows: %s" % [rule])
+	var strike := func(foe: TwilightMonster) -> void:
+		for i: int in 60:
+			t.skills.impact(shot, foe)
+			if foe.dead or not t.skills.status.debuffs.is_empty(): return
+	# Killed by anything within the time.
+	var foe: TwilightMonster = t.spawn(Vector2(world.tile_size, 0))
+	strike.call(foe)
+	world.skill_cooldowns[BLADE] = 3.0
+	t.pass_time(10.0)
+	t.check(t.reuse(BLADE) > 0.0, "a living target resets nothing")
+	foe.take_damage(foe.hp, false, "other")
+	t.pass_time(0.1)
+	t.check(foe.dead and t.reuse(BLADE) == 0.0, "its death within 16 s resets the reuse delay")
+	# Not twice within a second.
+	foe = t.spawn(Vector2(world.tile_size, 0))
+	world.skill_cooldowns[BLADE] = 3.0
+	foe.hp = 1
+	strike.call(foe)
+	t.check(foe.dead and t.reuse(BLADE) == 3.0, "a second kill within 1 s does not")
+	world._tick_skill_cooldowns(1.1)
+	foe = t.spawn(Vector2(world.tile_size, 0))
+	foe.hp = 1
+	strike.call(foe)
+	t.check(foe.dead and t.reuse(BLADE) == 0.0, "after 1 s it does, on the killing shot itself")
+	# Too late, and a target the blade never hit.
+	world.skill_cooldowns.clear()
+	foe = t.spawn(Vector2(world.tile_size, 0))
+	strike.call(foe)
+	t.pass_time(16.2)
+	world.skill_cooldowns[BLADE] = 3.0
+	foe.take_damage(foe.hp, false, "other")
+	t.pass_time(0.1)
+	t.check(foe.dead and t.reuse(BLADE) == 3.0, "17 s later nothing is left")
+	foe = t.spawn(Vector2(world.tile_size, 0))
+	foe.take_damage(foe.hp, false, "other")
+	t.pass_time(0.1)
+	t.check(foe.dead and t.reuse(BLADE) == 3.0, "nor by another monster's death")
+
+## The switch is kept like the other ones; the 24 s buff of an older save goes.
+func blade_save() -> void:
+	var skills = t.skills
+	var world: Node = t.world
+	var id: String = str(t.record(BLADE).id)
+	for on: bool in [true, false]:
+		t.arrange([BLADE], "한손검")
+		if on: pull(true)
+		var saved: Dictionary = JSON.parse_string(JSON.stringify(skills.export_state()))
+		skills.progression.on = {id:not on}
+		skills.import_state(saved)
+		t.check(blade_on() == on, "saved %s loads the same" % on)
+	t.arrange([BLADE, AVENGER], "한손검")
+	var old: Dictionary = JSON.parse_string(JSON.stringify(skills.export_state()))
+	world.active_skill_buffs[BLADE] = {"remaining":20.0, "skill_id":id, "skill_stats":{"referenceReach":408.0, "meleeDamage":-3.0, "meleeHit":5.0}, "stealth":false, "break_on_damage":false, "break_on_attack":false, "drain_mp_percent":0.0, "speed":1.0, "reference_hit_status":"hold"}
+	world.skill_cooldowns[BLADE] = 17.0
+	skills.import_state(old)
+	t.pass_time(0.1)
+	t.check(not world.active_skill_buffs.has(BLADE) and not blade_on() and world._current_attack_range_cells() == 2, "an old save's timed buff is dropped: %s, %d cells" % [world.active_skill_buffs.keys(), world._current_attack_range_cells()])
+	world._tick_skill_cooldowns(17.1)
+	t.check(t.cast(BLADE, t.spawn(Vector2(world.tile_size, 0)), true), "and its old reuse delay runs out")

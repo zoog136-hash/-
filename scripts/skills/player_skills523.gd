@@ -23,7 +23,7 @@ const CLASS_EXTRAS = preload("res://scripts/skills/class_extra_rows523.gd")
 # traversal or unreviewed recursive expansion is performed by the reader.
 const REVIEWED_EXECUTION_GRAPHS := {
 	2:[],2312:[],332:[],29142:[],17324:[],
-	98871:[99181,99231],350:[119642,120712],
+	98871:[99181,99231],350:[119642,120712],34822:[],
 	29092:[122982,122992],69581:[70961,107343,107963,71001]}
 const SOURCE_RECOVERY_ROOTS := [54703,35443,69601,95662]
 # Explicitly reviewed self conversions. Host learned=1 means ownership, never
@@ -1557,6 +1557,78 @@ static func _longest_swap(from: int, steps: Dictionary, path: Array) -> Array:
 		if found.size() > best.size(): best = found
 	return best
 
+## A switch whose row names the spell it casts while OFF (AttackChangeSpellToggleOff,
+## 다크 블레이드 34822 -> 88762): the attack of each position, with the spells
+## an upgrade puts in their place. Resolved with the record, not at each shot.
+## The attack is the worn weapon's: neither spell has a damage row.
+func attack_change(record: Dictionary, spell_id: int, swap: Dictionary) -> void:
+	var off: int = _spell_value(spell_id, "AttackChangeSpellToggleOff")
+	if off <= 0: return
+	var on: int = int(swap.get(spell_id, spell_id))
+	# The damage scale is on the ON row's buff, or on the buff of its replacement
+	# (one BuffGroup). 해석: "공격력 약화" is a common line, so OFF has it too.
+	var buff: int = _spell_value(spell_id, "BuffClassID")
+	for option: Dictionary in source_transforms(_transform_candidates).get(spell_id, []):
+		if int(option.to) == on: buff = int(option.buff)
+	var scale: float = 1.0
+	for entry: Dictionary in buff_data(buff).get("bonuses", []):
+		if str(entry.type.get("Name", "")) != "InvokeOption" or int(entry.link.get("MinSpellLevel", 0)) != 0: continue
+		var option: Dictionary = SOURCE_ROWS.row("InvokeOption", int(entry.bonus.get("BonusApplicationTargetID", 0)))
+		if option.get("IsAmmoAttack") == true and str(SOURCE_ROWS.row("InvokeOptionType", int(option.get("InvokeOptionTypeID", 0))).get("Name", "")) == "Attack_DamageScaleAfterReduction": scale = float(option.Param1) / 1000000.0
+	var row: Dictionary = SOURCE_ROWS.row("SpellClass", off)
+	record["runtime_desc"] = "사용하면 %d칸까지 가는 검기를 한 번 발사합니다(MP %d, 재사용 %.0f초). ON이면 일반 공격이 검기로 바뀝니다. 검기 피해는 무기 공격 피해의 %.0f%%입니다. 검기에 맞은 적을 처치하면 재사용 대기 시간이 초기화됩니다." % [int(row.CastRange), int(row.MPCost), float(row.CastDelay) / 1000.0, scale * 100.0]
+	record["attack_change523"] = {"on":_attack_change_shot(record, on, scale), "off":_attack_change_shot(record, int(swap.get(off, off)), scale)}
+
+## The 디멘션 블레이드 blades (sprite 28661) are not in the phone's pack yet: the
+## blade of the spell they replace flies in their place.
+const AMMO_STAND_IN: Dictionary = {339204:123392, 341494:126582}
+
+func _attack_change_shot(record: Dictionary, spell_id: int, scale: float) -> Dictionary:
+	var row: Dictionary = SOURCE_ROWS.row("SpellClass", spell_id)
+	var ammo: int = _spell_value(spell_id, "AmmoClassID")
+	var shot: Dictionary = record.duplicate(true)
+	for key: String in EFFECT_FIELDS + ["progression523", "reference_approx523", "source_approx523"]: shot.erase(key)
+	shot.merge({"activation":"active", "mode":"attack", "shape":"single", "targets":1, "hits":1, "attack_type":"melee", "element":"physical", "items":{},
+		"mp":int(row.MPCost), "hp":int(row.HPCost), "cooldown":float(row.CastDelay) / 1000.0, "cast_time":0.42, "range":float(row.CastRange) * 32.0, "range_cells":int(row.CastRange),
+		"source523_weapon_attack":true, "after_reduction_scale":scale, "execution_spell_id":spell_id, "source523_effect_row":row, "ammo523":int(AMMO_STAND_IN.get(ammo, ammo))}, true)
+	shot.source523["target_kind"] = str(SOURCE_ROWS.row("TargetKind", int(row.TargetKindID)).get("Name", ""))
+	shot.source523["cast_group_effective"] = int(row.CastGroupID)
+	var mark: Dictionary = _read_kill_debuff(spell_id, 1)
+	if not mark.is_empty(): shot["source_kill_debuff"] = mark
+	if AVENGER_HOLD_NODE in _spell_values(spell_id).get("SpellClassID", []):
+		var hold: Dictionary = follow_chain(AVENGER_HOLDS[0], 0, {})
+		if str(hold.get("status", "")) == "hold":
+			hold["duration"] = [float(hold.duration[0]), float(_spell_value(AVENGER_HOLDS[-1], "SpellDebuffMaxDuration"))]
+			hold["quiet_miss"] = true
+			shot["approx_tail523"] = hold
+	return shot
+
+## 다크 블레이드(어벤져) 36202 picks one of its hold spells (2, 3 or 4 s, each at
+## the same chance) by condition node 814, whose body is not in the tables.
+## 해석: any length between them.
+const AVENGER_HOLD_NODE: int = 36202
+const AVENGER_HOLDS: Array[int] = [116764, 116774, 116784]
+## The spell that puts each AmmoAttackBuffOnDie BuffClass on a target (it names
+## the BuffClass and holds its duration).
+const KILL_DEBUFF_SPELLS := {91004:116314}
+
+## AmmoAttackBuffOnDie of a spell: the mark each hit leaves, and the cast groups
+## whose reuse time ends when the target dies with it.
+func _read_kill_debuff(spell_id: int, _depth: int) -> Dictionary:
+	var buff_id: int = _spell_value(spell_id, "AmmoAttackBuffOnDie")
+	if not KILL_DEBUFF_SPELLS.has(buff_id): return {}
+	var values: Dictionary = {}
+	for entry: Dictionary in buff_data(buff_id).get("bonuses", []): values[str(entry.type.get("Name", ""))] = int(entry.bonus.get("Value", 0))
+	var clear: int = int(values.get("RemoveBuffAfterSpellClassID", 0))
+	var groups: Array = _spell_values(clear).get("SpellCastGroupClear", [])
+	if int(values.get("RemoveBuffAfterActionByOnDie", 0)) != 1 or groups.is_empty(): return {}
+	var throttle: float = 0.0
+	for entry: Dictionary in spell_rows(clear):
+		if str(entry.type.get("Name", "")) == "SpellSuccessCooltime": throttle = float(entry.bonus.Value) / 1000.0
+	var mark: int = int(KILL_DEBUFF_SPELLS[buff_id])
+	return {"buff_id":buff_id, "duration":[float(_spell_value(mark, "SpellDebuffMinDuration")), float(_spell_value(mark, "SpellDebuffMaxDuration"))],
+		"source_debuff":{"buff_id":buff_id, "on_kill":{"spell_id":clear, "groups":groups.duplicate(), "throttle":throttle}}}
+
 ## Whether a spell's chain runs any of the replaced spells.
 func swap_touches(spell_id: int, swap: Dictionary) -> bool:
 	if swap.is_empty(): return false
@@ -2453,11 +2525,16 @@ func _collect_transforms(found: Array, id: String, spell_id: int, profile: Dicti
 				buff = candidate
 				break
 		if buff.is_empty(): buff = buff_data(buff_id)
+		# SpellTransformProbabilityToNPC / ToPC (디멘션 블레이드 #강타, 12 % / 8 %):
+		# not the spell of every cast.
+		var by_chance: Dictionary = {}
+		for buff_entry: Dictionary in buff.get("bonuses", []):
+			if str(buff_entry.type.get("Name", "")).begins_with("SpellTransformProbability") and int(buff_entry.bonus.get("Value", 0)) < 1000000: by_chance[int(buff_entry.bonus.get("BonusApplicationTargetID", 0))] = true
 		for buff_entry: Dictionary in buff.get("bonuses", []):
 			if str(buff_entry.type.get("Name", "")) != "SpellTransformID" or int(buff_entry.link.get("MinSpellLevel", 0)) != 0: continue
-			if int(buff_entry.bonus.get("BonusApplicationTypeID", -1)) != 1 or not _source_integer(buff_entry.bonus.get("Value")): continue
+			if int(buff_entry.bonus.get("BonusApplicationTypeID", -1)) != 1 or not _source_integer(buff_entry.bonus.get("Value")) or by_chance.has(int(buff_entry.bonus.get("ID", 0))): continue
 			var from: int = int(buff_entry.bonus.get("BonusApplicationTargetID", 0))
-			var option: Dictionary = {"to":int(buff_entry.bonus.Value), "skill":id}
+			var option: Dictionary = {"to":int(buff_entry.bonus.Value), "skill":id, "buff":buff_id}
 			if buff_only: option["buff_only"] = true
 			if not needs.is_empty(): option["requires"] = needs
 			if not arms.is_empty(): option["weapons"] = arms
