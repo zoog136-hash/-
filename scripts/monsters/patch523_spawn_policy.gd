@@ -217,12 +217,13 @@ static func admit(record: Dictionary, host_map_id: String, explicit_catalog: Ref
 	if state != "DEFINED_IS_SPAWN_1_ACTIVATION_UNKNOWN": return hold("patch523_conditional_or_unknown_is_spawn")
 	# Same server and schedule rules as the field's spawn regions
 	# (current523_source_spawns): a server set that names the offline KR
-	# world 1 profile, and a pack held only by a weekly open window.
+	# world 1 profile, and a pack held only by a weekly open window or only by
+	# day/night (always open).
 	var conditions: Dictionary = _pack_conditions(catalog, int(view.NpcSpawnPackID)) if explicit_catalog == null else catalog.pack_conditions(int(view.NpcSpawnPackID))
 	if not LINKS._integer(view.get("ServerLimitSetID")) or not _local_server_set(conditions.get("server_limits", []), int(view.ServerLimitSetID)): return hold("patch523_server_context_required")
 	var weekly: bool = not load("res://scripts/maps/current523_source_spawns.gd").weekly_schedule_from_conditions(conditions).is_empty()
 	for key: String in ["NpcSpawnPackSchedulePeriod", "DaynightSpawnPack", "WorldBossRaidView"]:
-		if not conditions.get(key, []).is_empty() and not (weekly and key == "NpcSpawnPackSchedulePeriod"): return hold("patch523_schedule_context_required")
+		if not conditions.get(key, []).is_empty() and not weekly: return hold("patch523_schedule_context_required")
 	var sets: Array = [0, int(view.ServerLimitSetID)]
 	var baseline: Dictionary = ORIGINAL.context(npc_id, view_id, link_id, sets) if not later else load("res://scripts/monsters/base508_source_roster.gd").later_form_context(int(view.NpcClassID), npc_id, view_id, link_id, sets)
 	if not baseline.get("ok", false): return hold("authoritative_base508_context_required")

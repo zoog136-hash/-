@@ -280,8 +280,16 @@ func on_kill() -> void:
 		if not data()[id].has("kill") or int(catalog.learned.get(id, 0)) <= 0 or not catalog.enabled(catalog.by_id[id]): continue
 		var world: Node = service.world
 		if world.hp > 0: world.hp = mini(world._effective_max_hp(), world.hp + int(data()[id].kill.hp))
-		if not service.show_bonus_picture(catalog.by_id[id], "KillNPCDrainEffectSpriteID", world.player.global_position): service._emit_verified_source_effect(catalog.by_id[id], "impact", world.player.global_position)
+		if not show_drain(id, "KillNPCDrainEffectSpriteID"): service._emit_verified_source_effect(catalog.by_id[id], "impact", world.player.global_position)
 		service.event_counts["proc523:" + id + ":kill"] = int(service.event_counts.get("proc523:" + id + ":kill", 0)) + 1
+
+## The picture of a kill's own drain on the player: the Bonus of the skill's
+## buff, or `drain_sprite` where that buff is not the skill row's own (다크 소울
+## 34922 -> 92871 -> BuffClass 54302).
+func show_drain(id: String, kind: String) -> bool:
+	var player: Node2D = service.world.player
+	if data().get(id, {}).has("drain_sprite"): return player.original_source_preview.notify_current_source_bonus_effect(kind, int(data()[id].drain_sprite), player.global_position, 0)
+	return service.show_bonus_picture({"id":id}, kind, player.global_position)
 
 ## The player killed an AI user: the "PC" kill rows of learned passives.
 func on_player_kill(victim: TwilightMonster) -> void:
@@ -302,6 +310,7 @@ func on_player_kill(victim: TwilightMonster) -> void:
 			service.triggered_fx -= 1
 			world.skill_cooldowns[id] = float(skill.get("proc_cooldown", 0))
 		if world.hp > 0: world.hp = mini(world._effective_max_hp(), world.hp + int(world._effective_max_hp() * float(rule.get("hp_percent", 0)) / 100.0))
+		if rule.has("hp_percent"): show_drain(id, "KillPCDrainEffectSpriteID")
 		world.mp = mini(world._effective_max_mp(), world.mp + int(world._effective_max_mp() * float(rule.get("mp_percent", 0)) / 100.0))
 		service.event_counts["proc523:" + id + ":player"] = int(service.event_counts.get("proc523:" + id + ":player", 0)) + 1
 

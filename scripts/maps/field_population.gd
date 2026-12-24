@@ -316,7 +316,7 @@ func _preadmit_active_kinds(at: Vector2 = Vector2.INF, budget_usec: int = -1) ->
 	for region: Dictionary in field.data["monster_spawn"]:
 		if stats.more: break
 		if not _preadmit_region(region, at): continue
-		for name_value: Variant in region.get("monster_types", []):
+		for name_value: Variant in _entry_kinds(region):
 			if seen.has(str(name_value)): continue
 			seen[str(name_value)] = true
 			# Kinds this map entry already projected would return at once.
@@ -1296,6 +1296,10 @@ func _form_ready(region: Dictionary, next_key: String) -> bool:
 		if record.is_empty(): return false
 		records[next_key] = record
 	return bool(_patch523_resolved_admission(records[next_key]).get("ok", false))
+
+## The kinds a region is about to spawn on a map entry.
+func _entry_kinds(region: Dictionary) -> Array:
+	return region.get("monster_types", [])
 
 ## The kinds this slot spawns now: its region's, or the later form its life has
 ## reached (a boss's is kept with its saved life).

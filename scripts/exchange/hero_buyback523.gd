@@ -60,24 +60,15 @@ func buyback_reference(world: Node, raw: Dictionary, bless: int, equipment: bool
 	var lot:=MARKET.local_lot(cap,float(ref.unit))
 	return {"unit":unit_for(float(ref.unit),lot),"basis":ref.basis,"lot":lot,"reference":float(ref.unit)}
 
-## Gear that came from a quest. A worn reward keeps its input receipt and
-## lineage (quest_equipment523); a reward an older build turned into ordinary
-## gear (convert_held) keeps its supplier kind. Only the piece's own marks
-## count: the same class can come from elsewhere.
-static func from_quest(entry: Dictionary) -> bool:
-	if entry.has("quest_source_input_receipt") or entry.has("quest_equipment_lineage"):return true
-	var proof: Variant=entry.get("source_m_reward_proof")
-	var supplier: Variant=proof.get("supplier") if proof is Dictionary else null
-	return supplier is Dictionary and supplier.get("kind")=="held_quest_reward_gear"
-
 ## Empty means this class still takes the original adena path. A refused
 ## diamond quote is never a reason to try a second, less protective sale.
 func quote(world: Node, row: Dictionary, quantity: int) -> Dictionary:
 	var name:=str(row.name)
 	var uid:=str(row.instance_id)
 	if name in ["아데나",WALLET]:return {}
-	# User decision "퀘스트 아이템은 아데나로": the original BuyList price only.
-	if from_quest(world.item_instances.get(uid,{})):return {}
+	# User decision "퀘스트 아이템은 아데나로": quest gear, held or worn before, is
+	# bought at its original BuyList adena price only.
+	if HELD.is_gear(world,name,uid) or HELD.from_quest(world,uid):return {}
 	var shop: Object=world.source_shop
 	var owned: Dictionary=shop._owned_class(name,uid)
 	var record: Dictionary=owned.get("record",{})
