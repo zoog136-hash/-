@@ -275,17 +275,18 @@ func _raids(owner_service: Object) -> void:
 	var controller: Variant=hud.get("original_main_ui_controller")
 	var native: bool=is_instance_valid(controller) and controller.has_method("feature_window_available") and controller.feature_window_available("clan_raid")
 	if native:_button("레이드 목록","ClanRaidList",_line(),hud.open_clan_raid523)
-	_label("보스는 지금 있는 사냥터에 나타나고 혈맹원(최대 %d명)이 함께 싸웁니다. 제한 시간 안에 처치하면 1위 보상을 받습니다." % maxi(0, int(RAID.definition().get("party",1)) - 1), body, 12, UI.MUTED)
+	_label("보스는 지금 있는 사냥터에 나타나고 혈맹원(최대 %d명)이 함께 싸웁니다. 제한 시간 안에 처치하면 1위 보상과 S등급 보상을 받습니다. S등급 보상은 레이드마다 일주일에 한 번 받을 수 있으며, 매주 월요일 05:10에 초기화됩니다." % maxi(0, int(RAID.definition().get("party",1)) - 1), body, 12, UI.MUTED)
 	for row: Dictionary in snap.raids:
 		# Another server group's raid (ServerLimitset) is never open here.
 		if int(row.pending)<=0 and not str(row.held).is_empty():continue
 		var line: HBoxContainer = _line()
 		var reward: String = ""
-		var top: Dictionary=RAID._top(row)
-		if not top.is_empty():reward=" · 보상 %s ×%d" % [str(top.name),int(top.amount)]
+		var given: Array=RAID.clear_rewards(row).map(func(item: Dictionary) -> String:return "%s ×%d" % [str(item.name),int(item.amount)])
+		if not given.is_empty():reward=" · 보상 "+", ".join(given)
 		var record_text: String = " · 성공 %d회 (최고 %d분 %02d초)" % [int(row.clears), int(row.best) / 60, int(row.best) % 60] if int(row.best) >= 0 else ""
 		var info: String = "%s [%s] · 혈맹 Lv.%d · %s %d개 (보유 %d) · %d분%s%s" % [str(row.name), str(row.grade), int(row.min_level), str(row.cost_name),
 			int(row.cost), int(row.have), int(row.time_limit) / 60, reward, record_text]
+		if not str(row.box_notice).is_empty(): info += " · " + str(row.box_notice)
 		if str(row.held).is_empty() and not bool(row.ready): info += " · " + str(row.reason)
 		_label(info, line, 13, UI.TEXT if bool(row.ready) else UI.MUTED)
 		var raid_id: int = int(row.id)
