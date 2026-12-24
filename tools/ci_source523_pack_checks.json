@@ -415,6 +415,10 @@
   "boss_route_main_test": {
    "reason": "Lead a real boss of 오만의 탑 to places whose bounded route search fails (going home, chasing the player, answering an AI user) and measure on actual Main that it never stands still."
   },
+  "domination_stones523_main_test": {
+   "args": ["--domination-stones"],
+   "reason": "지배의 탑 정상 보스 소환석 10종(원본 시간, 같은 이름의 보스, 원본 몸·레벨·전리품, 24시간 리젠)을 원본 팩의 실제 Main에서 확인한다."
+  },
   "girtas_raid523_main_test": {
    "args": ["--girtas-raid"],
    "reason": "기르타스 레이드(200만 아데나 입장, 네 군왕, 이계의 제단 포탈, 기르타스와 진 기르타스, 보스가 없을 때 비용 보호)를 원본 팩의 실제 Main에서 확인한다."

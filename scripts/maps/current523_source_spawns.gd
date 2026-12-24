@@ -87,6 +87,8 @@ static func _enemy(categories: Array, npc: Dictionary) -> bool:
 	# second), or an original boss with a UIBossNpcClass row (사신 그림 리퍼).
 	if int(npc.get("Exp", 0)) <= 0 and not _unrewarded_fight(npc) and (int(npc.get("Tendency", 0)) < 2 or str(npc.get("Name", "")).contains("[")): return false
 	var category: Dictionary = POLICY.row_with_id(categories, int(npc.get("Category", -1)))
+	# The ten 보스 소환석 share the ambient slimes' category.
+	if FORMS.STONE_FORMS.has(int(npc.get("ID", -1))): return category.get("IsAttackable") == true
 	return category.get("IsAttackable") == true and not NON_HUNT_CATEGORIES.has(str(category.get("Name", "")))
 
 ## A hidden monster that turns into something special: alone in its pack (the
@@ -430,8 +432,10 @@ static func apply(field: Object, catalog: RefCounted = null, memo: Variant = nul
 				if _hidden_monster(npc_id, pack_kinds):
 					region.hidden_monster = true
 					region.max_count = 1
-					region.respawn_time = HIDDEN_RESPAWN_SECONDS
-					region.source_respawn_seconds = [HIDDEN_RESPAWN_SECONDS, HIDDEN_RESPAWN_SECONDS + 1.0]
+					# A stone brings a boss: it returns with the boss timer.
+					var back: float = boss_seconds if FORMS.STONE_FORMS.has(npc_id) else HIDDEN_RESPAWN_SECONDS
+					region.respawn_time = back
+					region.source_respawn_seconds = [back, back + 1.0]
 				if hotspot.get("instant") == true:
 					# The spot is smaller than the screen: an off-screen rule
 					# never lets a monster return while the player hunts there.
