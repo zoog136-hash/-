@@ -4,6 +4,7 @@ const RETIRED_ITEMS = preload("res://scripts/loot/retired_enhancement_items523.g
 ## 설정 (Option_All) choices that steer play: search radius, combat numbers.
 const OPTION_PREFS = preload("res://scripts/ui/original_ui/source_option_prefs.gd")
 const OPTION_WARNINGS = preload("res://scripts/ui/original_ui/source_option_warnings.gd")
+const STAT_EFFECTS523 = preload("res://scripts/progression/stat_effects523.gd")
 const PERIOD_ITEMS = preload("res://scripts/loot/item_period_aliases523.gd")
 const PERIOD_STOCK = preload("res://scripts/loot/item_period_stock523.gd")
 const CHARACTER_ACCOUNT = preload("res://scripts/characters/account_store.gd")
@@ -139,6 +140,7 @@ var half_elixir = HALF_ELIXIR.new()
 const DOMINATION_QUEST = preload("res://scripts/domination/domination_stone_quest.gd")
 const DOMINATION_STONES = preload("res://scripts/domination/domination_stone_runtime.gd")
 var domination_stones = DOMINATION_STONES.new()
+var domination_power = preload("res://scripts/domination/domination_stone_power523.gd").new()
 const ROUTINE523 = preload("res://scripts/routine523/routine523_runtime.gd")
 var routines = ROUTINE523.new()
 const EMBLEM523 = preload("res://scripts/emblem523/emblem523.gd")
@@ -305,6 +307,7 @@ const PATCH523_EQUIPMENT_COMBAT = preload("res://scripts/crafting/patch523_equip
 const PATCH523_ACCESSORY_INVOKES = preload("res://scripts/crafting/patch523_accessory_rank_invokes.gd")
 const CONSUMABLE_SERVICE = preload("res://scripts/consumable_service.gd")
 const AIN_SERVICE = preload("res://scripts/ainhasad_service.gd")
+const ZERO_BLESSING_DROP = preload("res://scripts/loot/zero_blessing_drop523.gd")
 const SOURCE_ITEM_EFFECTS = preload("res://scripts/loot/source523_item_effects.gd")
 const AIN_OPTION_RULES = preload("res://scripts/ainhasad_option_rules.gd")
 const EXP_PROGRESSION = preload("res://scripts/experience_progression.gd")
@@ -613,6 +616,9 @@ var deferred_save_enabled: bool = DisplayServer.get_name() != "headless"
 var hp_recovery_elapsed: float = 0.0
 var mp_recovery_elapsed: float = 0.0
 var source_item_regen_elapsed: float = 0.0
+var natural_mp_elapsed: float = 0.0
+## INT's MP cost reduction of the last publish, -1 to read it again (stat_effects523.mp_percent).
+var mp_cost_percent: int = -1
 var source_item_backup_checked_path: String = ""
 var source_deadline_check_elapsed: float = 0.0
 var source_item_save_blocked: bool = false
@@ -1443,6 +1449,7 @@ func _load_data() -> void:
 	growth96.configure(self)
 	half_elixir.configure(self)
 	domination_stones.configure(self)
+	domination_power.configure(self)
 	routines.configure(self)
 	content523.configure(self)
 	escaros_artifact_move.configure(self)
@@ -1963,6 +1970,7 @@ func _refresh_equipment_effects() -> void:
 	equipment_effects=flags
 
 func _invalidate_equipment_static() -> void:
+	mp_cost_percent = -1
 	combinations.invalidate()
 	card_collections.invalidate()
 	equipment_buff523.invalidate()
@@ -2053,7 +2061,7 @@ func _deal_held_player_hit(target: TwilightMonster, normal_damage: int, critical
 	# PVEPierceDamageReductionPercent ("PVE 대미지 증가") counts against monsters only.
 	var vs_player: bool = bool(target.get_meta("is_player_combatant",false))
 	var pve_amp: float = 0.0 if vs_player else float(equipment_effects.get("pve_damage_amp_pct",0.0))
-	var amplification: float = clampf(float(equipment_effects.damage_amp_pct)+pve_amp+card_collections.damage_amplification(kind,vs_player)+monsterbook523_runtime.pve_damage_amplification(vs_player)+oracle_amp, 0.0, 300.0)
+	var amplification: float = clampf(float(equipment_effects.damage_amp_pct)+pve_amp+card_collections.damage_amplification(kind,vs_player)+monsterbook523_runtime.pve_damage_amplification(vs_player)+oracle_amp+domination_power.damage_percent(target)+ENCHANT_AURA523.buff_value(self,"damage_amp_pct"), 0.0, 300.0)
 	var adjusted_damage: int = maxi(1, int(round(float(normal_damage) * (1.0 + amplification / 100.0))))
 	adjusted_damage=growth.combat.outgoing(adjusted_damage,attack_kind)
 	adjusted_damage=preload("res://scripts/crafting/patch523_final_blow.gd").damage(self,adjusted_damage,by_spell,target)
@@ -2133,6 +2141,7 @@ func _tick_catalog_recovery(delta: float) -> void:
 	var elapsed: float = maxf(0.0, delta)
 	_refresh_equipment_effects()
 	preload("res://scripts/loot/patch523_passive_items.gd").tick(self,elapsed)
+	STAT_EFFECTS523.tick_natural_mp(self,elapsed)
 	var hp_tick_amount: int = int(equipment_effects.hp_tick_amount)
 	var hp_enabled: bool = hp_tick_amount>0
 	var mp_tick_amount: int = int(equipment_effects.mp_tick_amount)
@@ -2500,6 +2509,9 @@ func investment_sheet(points: Dictionary) -> Dictionary:
 	sheet["ER"] = _effective_er()
 	sheet["DG"] = _effective_dg()
 	sheet["MR"] = _effective_mr()
+	sheet["물약 HP 회복"] = STAT_EFFECTS523.con_potion_percent(_effective_attribute("CON"))
+	sheet["MP 소모 감소"] = STAT_EFFECTS523.int_mp_percent(_effective_attribute("INT"))
+	sheet["MP 회복(틱)"] = STAT_EFFECTS523.natural_mp_tick(self)
 	sheet["스턴 내성"] = _stun_resistance_stat()
 	sheet["침묵 내성"] = _silence_resistance_stat()
 	_stat_memo_end()
@@ -3569,7 +3581,7 @@ func _cast_bleed_skill(target: TwilightMonster, mp_cost: int = 6, power: int = 2
 		_update_target_hud()
 		return false
 	var damage: int = maxi(1, power + _stat_step_bonus(str_stat, 10, 2.0) + rng.randi_range(-4, 6))
-	var critical_chance: float = _critical_chance(_player_critical_rate("melee"), target.critical_resistance)
+	var critical_chance: float = _critical_chance(_player_critical_rate("melee") + _pvp_weapon_critical(target, "melee"), target.critical_resistance)
 	var critical: bool = rng.randf() < critical_chance
 	if critical:
 		damage = _player_critical_damage(damage, "melee")
@@ -3626,7 +3638,8 @@ func _cast_poison_skill(target: TwilightMonster, mp_cost: int = 6, poison_durati
 		_update_hud()
 		_update_target_hud()
 		return false
-	var poison_chance: float = _player_poison_chance(target)
+	# As in _cast_stun_skill: the 5% floor never reports a status that cannot land.
+	var poison_chance: float = 0.0 if target.status_immunities.has("poison") else _player_poison_chance(target)
 	var poisoned: bool = rng.randf() < poison_chance
 	if poisoned:
 		target.apply_poison(poison_duration, tick_damage, tick_interval)
@@ -3674,7 +3687,7 @@ func _cast_fear_skill(target: TwilightMonster, mp_cost: int = 10, fear_duration:
 		_update_hud()
 		_update_target_hud()
 		return false
-	var fear_chance: float = _player_fear_chance(target)
+	var fear_chance: float = 0.0 if target.status_immunities.has("fear") else _player_fear_chance(target)
 	var feared: bool = rng.randf() < fear_chance
 	if feared:
 		target.apply_fear(fear_duration, player.global_position)
@@ -3722,7 +3735,7 @@ func _cast_hold_skill(target: TwilightMonster, mp_cost: int = 8, hold_duration: 
 		_update_hud()
 		_update_target_hud()
 		return false
-	var hold_chance: float = _player_hold_chance(target)
+	var hold_chance: float = 0.0 if target.status_immunities.has("hold") else _player_hold_chance(target)
 	var held: bool = rng.randf() < hold_chance
 	if held:
 		target.apply_hold(hold_duration)
@@ -3770,7 +3783,7 @@ func _cast_silence_skill(target: TwilightMonster, mp_cost: int = 8, silence_dura
 		_update_hud()
 		_update_target_hud()
 		return false
-	var silence_chance: float = _player_silence_chance(target)
+	var silence_chance: float = 0.0 if target.status_immunities.has("silence") else _player_silence_chance(target)
 	var silenced: bool = rng.randf() < silence_chance
 	if silenced:
 		target.apply_silence(silence_duration)
@@ -3819,7 +3832,7 @@ func _cast_stun_skill(target: TwilightMonster, power: int = 55, mp_cost: int = 1
 		_update_target_hud()
 		return false
 	var damage: int = maxi(1, power + _stat_step_bonus(str_stat, 10, 2.0) + rng.randi_range(-4, 6))
-	var critical_chance: float = _critical_chance(_player_critical_rate("melee"), target.critical_resistance)
+	var critical_chance: float = _critical_chance(_player_critical_rate("melee") + _pvp_weapon_critical(target, "melee"), target.critical_resistance)
 	var critical: bool = rng.randf() < critical_chance
 	if critical:
 		damage = _player_critical_damage(damage, "melee")
@@ -4092,7 +4105,7 @@ func _normal_hit_damage_roll(target: TwilightMonster, attack_kind: String, sourc
 	var weapon_roll: int=_roll_weapon_damage(target, true, weapon)
 	weapon_roll=PATCH523_EQUIPMENT_COMBAT.weapon_scale(self,weapon_roll,attack_kind,target)
 	var damage: int = maxi(1,damage_stat+weapon_roll+(native_ammo_bonus if native_ammo_bonus>=0 else _roll_source_ammo_damage(target, not source_ammo.is_empty()))+SOURCE_AMMO.roll(source_ammo,target,rng))
-	var critical_chance: float = _critical_chance(_player_critical_rate(attack_kind), target.critical_resistance)
+	var critical_chance: float = _critical_chance(_player_critical_rate(attack_kind) + _pvp_weapon_critical(target, attack_kind), target.critical_resistance)
 	var critical: bool = rng.randf() < critical_chance
 	if critical:
 		damage = _player_critical_damage(damage, attack_kind)
@@ -5700,13 +5713,14 @@ func _roll_drop(monster: TwilightMonster, can_drop_tradeable_equipment: bool = t
 	if not batch_id.is_empty(): hud.show_message("아이템이 바닥에 떨어졌습니다")
 
 
-## Empty Einasad gauge (stage 0, EinasadBenefit GetItem "거래 불가 장비 획득
-## 가능"): a rolled entry still drops unless it is tradable equipment. The
-## original ItemClass IsTradable/IsPersonalTradable decides, never the name
-## (before 2026-12-10 only names containing "각인" were kept).
+## Empty Einasad gauge (stage 0): a rolled entry still drops when its original
+## ItemClass.EinasadLevel is 0 or a quest needs it (zero_blessing_drop523).
+## An entry with no original row to read (no ID, or no pack) keeps the earlier
+## rule: everything but equipment.
 func _drops_without_blessing(entry: Dictionary) -> bool:
-	if _equipment_slot_base(_find_catalog_item_record(str(entry.get("item_name", "")))) == "": return true
-	return AIN_SERVICE.untradable_equipment_id(_drop_entry_item_class_id(entry))
+	var item_class_id: int = _drop_entry_item_class_id(entry)
+	if ZERO_BLESSING_DROP.readable(item_class_id): return ZERO_BLESSING_DROP.drops(item_class_id)
+	return _equipment_slot_base(_find_catalog_item_record(str(entry.get("item_name", "")))) == ""
 
 ## The original ItemClass ID of a rolled drop entry: its drop proof, else the
 ## native record's own ID; -1 when the entry names none.
@@ -5813,6 +5827,10 @@ func _roll_monster_hit(attacker: TwilightMonster, attack_type: String = "melee",
 	return rng.randf() < (_monster_hit_chance(attacker, attack_type) if chance == null else float(chance))
 
 func _respawn_player(message_text: String) -> void:
+	# 지배석 리치의 권능 (Die_TriggerSpell): the only death boundary of the player.
+	if hp <= 0 and domination_power.prevent_death():
+		_refresh_combat_hud()
+		return
 	unconfirmed523.record_event("player_death",{"event_id":"death:%d"%Time.get_ticks_usec()})
 	preload("res://scripts/loot/patch523_item_use.gd").clear_on_death(self)
 
@@ -6028,6 +6046,7 @@ func _resolve_player_hit(attacker: TwilightMonster, damage_value: int, attack_ty
 	var option_result: Dictionary=option_awakening.combat.incoming(attacker,normalized_type,reduced)
 	reduced=int(option_result.damage) if TOTEMS_REMOVED523 else totem_combat.incoming(attacker,normalized_type,int(option_result.damage))
 	reduced=PATCH523_EQUIPMENT_COMBAT.incoming(self,attacker,normalized_type,reduced)
+	reduced=ENCHANT_ATTACK_SPELL523.incoming(self,guard_attack,source_spell,reduced)
 	if reduced > 0:
 		reduced = maxi(1,reduced - EQUIPMENT523_COMBAT.critical_reduction(_all_equipped_records(),critical))
 		if attack_element != "physical": reduced = maxi(1,reduced - EQUIPMENT523_COMBAT.elemental_reduction(_all_equipped_records()))
@@ -6040,6 +6059,7 @@ func _resolve_player_hit(attacker: TwilightMonster, damage_value: int, attack_ty
 	if hp>0 and int(option_result.heal)+int(guardian_result.heal)>0:hp=mini(_effective_max_hp(),hp+int(option_result.heal)+int(guardian_result.heal))
 	# 강화 단계 방어 발동 (Defence_Spell: 피격 시 HP/MP 회복), defence_spell523.gd.
 	if hp>0 and reduced>0:DEFENCE_SPELL523.on_hit(self,reduced,normalized_type)
+	if hp>0 and reduced>0:ENCHANT_ATTACK_SPELL523.on_damaged(self,reduced,normalized_type)
 	if reduced > 0 and is_instance_valid(presentation_audio):
 		presentation_audio.play_world("hurt",player.global_position)
 	_ph = FRAME_HITCH.detail_next("pchit.apply", _ph)
@@ -6999,7 +7019,7 @@ func _active_item_buff_total(key: String, item_buff_override: Variant = null) ->
 	# clan exists, like an always-on buff, and is not part of the timed set.
 	# 성주의 위엄 is held while the player holds 켄트 성 (kent_war.gd).
 	# Escaros artifact buff (BuffClass bonuses, user decision 2026-11-13: 15 minutes).
-	return total + clan523.buff_value(key) + content523.buff_value(key) + item_possession523.buff_value(key) + item_appellation523.buff_value(key) + equipment_buff523.buff_value(key) + dungeon_extras523.buff_value(key) + ENCHANT_AURA523.buff_value(self, key) + ai_users.war.lord_value(key) + alignment_buff.buff_value(key)
+	return total + clan523.buff_value(key) + content523.buff_value(key) + item_possession523.buff_value(key) + item_appellation523.buff_value(key) + equipment_buff523.buff_value(key) + dungeon_extras523.buff_value(key) + ENCHANT_AURA523.buff_value(self, key) + ai_users.state.ranking.buff_value(AI_USER_STATE.PLAYER, key) + ai_users.war.lord_value(key) + alignment_buff.buff_value(key)
 
 ## _active_item_buff_total for a percent that may hold a fraction of a point
 ## (original 엘븐 와퍼 MoveSpeedBonus 125000 = 12.5 %); the other sources
@@ -7012,7 +7032,7 @@ func _active_item_buff_percent(key: String) -> float:
 			if not (amount is int or amount is float) or float(amount) == 0.0: continue
 			if key in ["move_speed", "attack_speed", "cast_speed"] and speed_buff_outranked(value.get("source_buff_class")): continue
 			total += float(amount)
-	return total + float(_active_item_buff_total(key, {}))
+	return total + float(_active_item_buff_total(key, {})) + ENCHANT_AURA523.buff_fraction(self, key)
 
 ## User decision 2026-12-22 "원본대로": the 2단 가속 potions (용기의 물약, 엘븐
 ## 와퍼, 악마의 피) and the classes' speed passives share the original non-overlap
@@ -7168,6 +7188,9 @@ func _combined_active_buffs() -> Dictionary:
 		result[key] = value
 	if ain_service.orb_active():
 		result["드래곤의 보호"] = {"remaining": maxi(0, ain_service.dragon_orb_expires_at - int(Time.get_unix_time_from_system()))}
+	# 랭커 버프 of last week's PVP 랭킹 (ai_users/pvp_ranking.gd).
+	var ranker: Dictionary = ai_users.state.ranking.player_effect(ai_users.state.now())
+	if not ranker.is_empty(): result[ranker.name] = ranker
 	return result
 
 func _is_instance_equipped(id: String) -> bool:
@@ -9780,7 +9803,7 @@ func _use_healing_item_core(item_name: String, heal_amount: int, reroll: Callabl
 func _potion_heal(heal_amount: int) -> int:
 	var healed: int = maxi(1, heal_amount + _catalog_stat_sum("potionHealFlat") + _equipment_potion_heal_stat("물약 회복량") + _enhancement_stat_for_slots(EQUIPMENT_SLOT_ORDER, "potion_heal_flat") + int(original_skills.stat("potionFlat") if original_skills != null else 0))
 	var skill_heal_percent: float = original_skills.stat("potionPct") if original_skills != null else 0.0
-	healed += int(round(float(heal_amount) * float(_catalog_stat_sum("potionHealPct") + _equipment_potion_heal_stat("물약 회복률") + _enhancement_float_for_slots(EQUIPMENT_SLOT_ORDER, "potion_heal_pct") + _equipped_bless_bonus("potion_heal_pct") + skill_heal_percent) / 100.0))
+	healed += int(round(float(heal_amount) * float(_catalog_stat_sum("potionHealPct") + _equipment_potion_heal_stat("물약 회복률") + _enhancement_float_for_slots(EQUIPMENT_SLOT_ORDER, "potion_heal_pct") + _equipped_bless_bonus("potion_heal_pct") + skill_heal_percent + STAT_EFFECTS523.con_potion_percent(STAT_EFFECTS523.final_stat(self, "CON"))) / 100.0))
 	return healed
 
 ## 더블 포션: how many of a listed potion one use drinks (2 at the original
@@ -9802,7 +9825,7 @@ func _source_hp_potion_parameters(heal_amount: int) -> Dictionary:
 	_stat_memo_begin()
 	var enhanced: int=maxi(1,heal_amount+_catalog_stat_sum("potionHealFlat")+_equipment_potion_heal_stat("물약 회복량")+_enhancement_stat_for_slots(ACCESSORY_EQUIPMENT_SLOTS,"potion_heal_flat")+int(original_skills.stat("potionFlat") if original_skills!=null else 0))
 	var skill_heal_percent: float = original_skills.stat("potionPct") if original_skills != null else 0.0
-	enhanced+=int(round(float(heal_amount)*float(_catalog_stat_sum("potionHealPct")+_equipment_potion_heal_stat("물약 회복률")+_enhancement_stat_for_slots(ACCESSORY_EQUIPMENT_SLOTS,"potion_heal_pct")+_active_item_buff_total("potion_heal_pct")+skill_heal_percent)/100.0))
+	enhanced+=int(round(float(heal_amount)*float(_catalog_stat_sum("potionHealPct")+_equipment_potion_heal_stat("물약 회복률")+_enhancement_stat_for_slots(ACCESSORY_EQUIPMENT_SLOTS,"potion_heal_pct")+_active_item_buff_total("potion_heal_pct")+skill_heal_percent+STAT_EFFECTS523.con_potion_percent(_effective_attribute("CON")))/100.0))
 	var parameters: Dictionary = {"heal_amount":maxi(1,enhanced),"cooldown_key":HP_POTION_COOLDOWN_KEY,"cooldown_seconds":HP_POTION_COOLDOWN_SECONDS*(1.0-clampf(growth.bonus("potion_cooldown:percent")+_enhancement_float_for_slots(EQUIPMENT_SLOT_ORDER,"potion_cooldown_pct")+(original_skills.stat("potionCooldownPct") if original_skills!=null else 0.0),0.0,90.0)/100.0)}
 	_stat_memo_end()
 	return parameters
@@ -11808,7 +11831,7 @@ func _load_game_steps(quiet: bool, boot_frames: bool) -> void:
 	routines.import_state(data.get(ROUTINE523.SAVE_KEY, {}))
 	emblem523.import_state(data.get(EMBLEM523.SAVE_KEY, {}))
 	clan523.import_state(data.get(CLAN523.SAVE_KEY, {}))
-	ai_users.import_state(data.get(AI_USER_STATE.SAVE_KEY, {}))
+	ai_users.import_state(data.get(AI_USER_STATE.SAVE_KEY, {}), level)
 	content523.import_state(data.get(CONTENT523.SAVE_KEY, {}))
 	card_swap523.import_state(data.get(CARD_SWAP523.SAVE_KEY, {}))
 	# An older save has no ledger: its Life items start at this load time.
@@ -13171,7 +13194,7 @@ func _skill_ready(skill: Dictionary, announce: bool = false) -> bool:
 		if announce:
 			hud.show_message("%s 재사용 대기 %s" % [skill_name, _format_seconds_short(maxf(skill_global_cooldown, float(skill_cooldowns.get(skill_name, 0.0))))])
 		return false
-	if mp < maxi(0, int(skill.get("mp", 0))):
+	if mp < STAT_EFFECTS523.skill_mp(self, skill):
 		if announce:
 			hud.show_message("MP가 부족합니다")
 		return false
@@ -13364,6 +13387,7 @@ func _try_trigger_passives(trigger_name: String, target: TwilightMonster, attack
 		if main_target and not TOTEMS_REMOVED523: totem_combat.on_hit(target,attack_kind,by_spell)
 	if trigger_name=="on_hit" and hp>0:PATCH523_EQUIPMENT_COMBAT.on_hit(self,target,attack_kind,main_target,by_spell)
 	if trigger_name=="on_hit" and hp>0:ENCHANT_ATTACK_SPELL523.on_hit(self,target,attack_kind,main_target,by_spell)
+	if trigger_name=="on_hit" and hp>0:domination_power.on_hit(target,attack_kind,main_target,by_spell)
 	if trigger_name=="on_hit":skill_awakening.on_successful_hit(target)
 	if original_skills != null: original_skills.trigger(trigger_name, target, {}, original_skills.attack_context(attack_kind, by_spell, true, main_target, critical))
 	for skill: Dictionary in _non_original_skill_rows():
@@ -13500,7 +13524,7 @@ func _cast_job_skill_impl(skill_name: String, manual: bool, loading: bool) -> bo
 
 func _spend_skill_mp(skill: Dictionary) -> bool:
 	if patch523_npc_spells.blocks("CannotCastSkill") or (patch523_npc_spells.blocks("CannotCastSpell") and _skill_attack_kind(skill) == "magic"): return false
-	var mp_cost: int = maxi(0, int(skill.get("mp", 0)))
+	var mp_cost: int = STAT_EFFECTS523.skill_mp(self, skill)
 	if mp < mp_cost:
 		hud.show_message("MP가 부족합니다")
 		return false
@@ -13880,7 +13904,7 @@ func _apply_job_skill_damage(skill: Dictionary, target: TwilightMonster) -> void
 			if style != "magic":
 				# A fresh size roll per successful physical skill hit; never on spells.
 				damage += _roll_weapon_damage(victim)
-			var critical: bool = rng.randf() < _critical_chance(crit_rate, victim.critical_resistance)
+			var critical: bool = rng.randf() < _critical_chance(crit_rate + _pvp_weapon_critical(victim, style), victim.critical_resistance)
 			if critical:
 				damage = _player_critical_damage(damage, style)
 			damage = _elemental_damage_to_monster(damage, element_name, victim)
@@ -16232,6 +16256,12 @@ func _critical_resistance_stat(kind: String="melee",elemental: bool=false) -> in
 	if kind in ["melee","ranged"]:total+=int(_equipment_inven_sum(kind+"_critical_resistance"))
 	return clampi(total+int(growth.guardian_combat.critical_resistance(kind))+int(card_collections.critical_resistance(kind,elemental)), 0, 50)
 
+## 랭커 버프 'PVP 무기 크리티컬 확률' (percent): added to the critical rate of a
+## melee or ranged attack on an AI user only. The formula below is unchanged.
+func _pvp_weapon_critical(target: TwilightMonster, kind: String) -> int:
+	if kind not in ["melee", "ranged"] or not bool(target.get_meta("is_player_combatant", false)): return 0
+	return ai_users.state.ranking.buff_value(AI_USER_STATE.PLAYER, "pvp_weapon_critical")
+
 func _critical_chance(attacker_critical_rate: int, defender_critical_resistance: int) -> float:
 	return clampf(float(attacker_critical_rate - defender_critical_resistance) / 100.0, 0.0, 0.50)
 
@@ -16429,6 +16459,9 @@ func _character_stats_snapshot() -> Dictionary:
 		"stat_points": stat_points,
 		"base_stat_allocation_cap": BONUS_STAT_CAP.BASE_LIMIT + bonus_stat_cap_extension,
 		"base_attributes":{"str":str_stat,"dex":dex_stat,"con":con_stat,"int":int_stat,"wis":wis_stat,"cha":cha_stat},
+		"potion_heal_percent": STAT_EFFECTS523.con_potion_percent(_effective_attribute("CON")),
+		"mp_cost_reduction": STAT_EFFECTS523.publish_mp_percent(self),
+		"mp_regen": STAT_EFFECTS523.natural_mp_tick(self),
 		"skill_cooldown_reduction": (1.0-_skill_cooldown_factor())*100.0,
 		"inventory_weight": _inventory_total_weight(),
 		"carrying_capacity": _carrying_capacity(),
@@ -17968,6 +18001,7 @@ func _pve_reduction_percent(attack_type: String="",attacker_is_pc:bool=false) ->
 			var catalyst:Variant=active_item_buffs.get("아우라키아의 성장 물약")
 			if catalyst is Dictionary: growth=int(catalyst.get("source_371558_magic_reduction" if attack_type=="magic" else "source_371558_ranged_reduction",0))
 		percent=clampf(percent+int(_equipment_inven_sum(attack_type+"_damage_reduction_pct"))+growth,0,90)
+	if not attacker_is_pc:percent=clampf(percent+domination_power.reduction_percent(),0.0,90.0)
 	return percent
 
 func get_regional_return_enabled() -> bool:
