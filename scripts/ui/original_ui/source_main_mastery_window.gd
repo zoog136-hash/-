@@ -41,19 +41,23 @@ const WEAPON_ROW="UI/Mastery/Mastery_List_Weapon.csb"
 const OPTION_ROW="UI/Mastery/Mastery_List_Option.csb"
 ## The four colour fields of a level: option 1 name / value, option 2 name / value.
 const Extended=preload("res://scripts/ui/original_ui/source_extended_scene_pack.gd")
-const Roulette=preload("res://scripts/ui/original_ui/source_mastery_roulette.gd")
-const Original=preload("res://scripts/ui/use_refusal_text.gd")
+## Loaded by the first roll.
+const ROULETTE_SCRIPT="res://scripts/ui/original_ui/source_mastery_roulette.gd"
+const SKIP="UI/Mastery/Bt_Compose_Touch.csb"
 const OPTION_TEXT="UI/Mastery/Mastery_Text_Option.csb"
 const MATCHING_TEXT="UI/Mastery/Mastery_Text_MatchingBonus.csb"
 ## member -> [byte offset, length, SHA-256] in the complete manifest.
 const SPANS: Dictionary={
 	OPTION_TEXT:[125597023,5495,"31003311fd81e4fc3b35c6813adf58253468a3167447408721b46a91b9237483"],
 	MATCHING_TEXT:[125591483,5502,"5bcd0507c5b75d4ec8f913bb73b1eef51a6b7f8ac008e161e601e28be634459a"],
-	Roulette.SKIP:[123550796,17940,"8cffe3d67690c6319ffd29c59525e9586a398adeb5b24dab572831d6cfdcce82"],
+	SKIP:[123550796,17940,"8cffe3d67690c6319ffd29c59525e9586a398adeb5b24dab572831d6cfdcce82"],
 }
+## [original table, ID, its sentence]: the sentence is used as written, so the
+## first opening does not read two whole text tables (87 ms).
 const OPTION_TITLE: Array=["UITextData_Korean",54223,"숙련 옵션{0}"]
 const MATCHING_TITLE: Array=["UIErrorTextData_Korean",21604,"색상 매칭 보너스"]
 const MATCHING_TIP: Array=["UIErrorTextData_Korean",21634,"동일한 슬롯 색 매칭 시 해당 옵션을 획득합니다."]
+## MasteryGradeView.DescID 1104722 .. 1104752 (DescData_Korean).
 const GRADE_NAMES: Dictionary={2:"그린 매칭",3:"블루 매칭",4:"레드 매칭",5:"퍼플 매칭"}
 const OPTIONS="ListView_Option"
 const VALUE_LISTS: Dictionary={1:"Nd_Option/Nd_List01/ListView",2:"Nd_Option/Nd_List02/ListView"}
@@ -180,13 +184,13 @@ func _window_spec() -> Dictionary:
 	if _extra==null:
 		for name: String in ["Nd_Option/Nd_List01","Nd_Option/Nd_List02","Nd_MatchingBonus"]:spec[name]={"exclude":true}
 	else:
-		for slot: int in [1,2]:spec["Nd_Option/Nd_List0%d/Label_Title" % slot]={"role":"source_text","text":Original.original(OPTION_TITLE).replace("{0}",str(slot))}
-		spec["Nd_MatchingBonus/Nd_List01/Label_Title"]={"role":"source_text","text":Original.original(MATCHING_TITLE)}
+		for slot: int in [1,2]:spec["Nd_Option/Nd_List0%d/Label_Title" % slot]={"role":"source_text","text":str(OPTION_TITLE[2]).replace("{0}",str(slot))}
+		spec["Nd_MatchingBonus/Nd_List01/Label_Title"]={"role":"source_text","text":str(MATCHING_TITLE[2])}
 		spec["Nd_SkillFull_Option/Nd_MatchingBonus"]={"visible":not help and matching}
 	# The in-window help over the detail panel (Btn_HelpBox / Btn_Back).
 	spec["Mastery_Help"]={"visible":help}
 	for name: String in ["Mastery_DetailInfo/Img_Bg","Nd_SkillFull_Option/Img_Gra_Top","Nd_SkillFull_Option/Sp_Deco","Mastery_DetailInfo/Nd_Title"]:spec[name]={"visible":not help}
-	spec["Nd_SkillFull_Option/Label_Tip"]={"role":"source_text","text":Original.original(MATCHING_TIP),"visible":not help}
+	spec["Nd_SkillFull_Option/Label_Tip"]={"role":"source_text","text":str(MATCHING_TIP[2]),"visible":not help}
 	spec["Nd_SkillFull_Option/Nd_Option"]={"visible":not help and not matching}
 	spec["Nd_SkillFull_Option/Btn_HelpBox"]={"visible":not help,"activate":Callable(self,"_help").bind(true)}
 	spec["Nd_SkillFull_Option/Btn_Back"]={"visible":help,"activate":Callable(self,"_help").bind(false)}
@@ -208,13 +212,12 @@ func _action(spec: Dictionary, button: String, quote: Dictionary, action: String
 	var charge: Dictionary=quote.get("charge",{})
 	spec[button]={"visible":shown,"activate":Callable(self,"_press").bind(action,payment)}
 	for cost_node: String in COST_NODES:
-		if cost_node.begins_with(button):_cost_icons[cost_node]=int(charge.get("CurrencyID",0))
+		if not cost_node.begins_with(button):continue
+		_cost_icons[cost_node]=int(charge.get("CurrencyID",0))
+		spec[cost_node+"Label_Amount"]={"role":"source_text","text":_number(int(charge.get("Cost",0))),"visible":not charge.is_empty()}
+		spec[cost_node+"Bg_Amount"]={"visible":not charge.is_empty()}
 	spec[button+"/Normal"]={"visible":ok}
 	spec[button+"/Disabled"]={"visible":not ok}
-	for state: String in ["Normal","Disabled","Disabled/Nd_Info"]:
-		for cost_node: String in ["","Nd_Cost/"]:
-			spec["%s/%s/%sLabel_Amount" % [button,state,cost_node]]={"role":"source_text","text":_number(int(charge.get("Cost",0))),"visible":not charge.is_empty()}
-			spec["%s/%s/%sBg_Amount" % [button,state,cost_node]]={"visible":not charge.is_empty()}
 
 func _fill(root: Node2D, out: Dictionary) -> Dictionary:
 	var runtime: Object=_runtime()
@@ -303,7 +306,7 @@ func _matching_rows(runtime: Object) -> Array:
 		var bonus: Dictionary=runtime.core.matching_bonus(selected,id)
 		if bonus.is_empty():continue
 		rows.append({"member":MATCHING_TEXT,"colors":{"Panel/Label_Matching":grade_color(runtime,id)},"spec":{
-			"Panel/Label_Matching":{"role":"source_text","text":Original.original(["DescData_Korean",int(grade.get("DescID",0)),str(GRADE_NAMES.get(id,""))])},
+			"Panel/Label_Matching":{"role":"source_text","text":str(GRADE_NAMES.get(id,""))},
 			"Panel/Label_Option":{"role":"source_text","text":runtime.bonus_text(bonus)}}})
 	return rows
 
@@ -612,7 +615,7 @@ func _start_roll(old: Array, level: int) -> bool:
 		rows.append({"spec":row.spec,"colors":was.get("colors",{}),"scene":list.rows[index].scene,"fields":fields,
 			"old":was.get("spec",{}),"values":values,"matched":row.matched})
 	if rows.is_empty():return false
-	_roll=Roulette.new()
+	_roll=load(ROULETTE_SCRIPT).new()
 	var trees: Variant=_stage_trees
 	if trees==null:_stage_trees=_window_trees()
 	var started: bool=_roll.start(self,parent,list,rows,_finish_roll)

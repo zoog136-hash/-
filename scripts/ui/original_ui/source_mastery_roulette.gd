@@ -10,7 +10,6 @@ extends RefCounted
 ## stop and the first end are played here.
 const OPTION_ROW="UI/Mastery/Mastery_List_Option.csb"
 const BONUS_LIGHT="UI/Mastery/Fx_Mastery_List.csb"
-const SKIP="UI/Mastery/Bt_Compose_Touch.csb"
 const START="Fx_Roulette_Start"
 const SPIN="Fx_Roulette_Stop2"
 const END="Fx_Roulette_End1"
@@ -38,7 +37,7 @@ func start(window: RefCounted, parent: Node, list: Dictionary, rows: Array[Dicti
 	_done=done
 	for row: Dictionary in rows:
 		if not _spin(row):return false
-	var built: Dictionary=window._scene_of(SKIP,{"Bt_Touch":{"activate":_skip}},{})
+	var built: Dictionary=window._scene_of(window.SKIP,{"Bt_Touch":{"activate":_skip}},{})
 	if not built.get("ok",false):return false
 	touch=built.scene
 	touch.position=window._root_position()
