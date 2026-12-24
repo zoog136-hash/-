@@ -1,8 +1,9 @@
 extends SceneTree
 ## Elixir_All 엘릭서 제조 tab (user 2026-12-07 "세부 UI까지 전부 적용해"):
 ## the original Btn_ElixirProduction_Off shows when an ElixirCraft recipe
-## exists in the world's crafting and a tap opens the existing production
-## window focused on that recipe.
+## exists in the world's crafting and a tap opens Elixir_Tab_Recipe in the same
+## window; a craft there takes the shown materials and stays on the page. A held
+## half elixir is taken from the original popup and invested with one 결정.
 ##   godot --headless --path <repo> --script res://tests/elixir_production_tab_test.gd
 ##   [-- --source523-pack=<installed pack with the UI add-on>]  real taps
 const PACK = preload("res://scripts/boot/source523_pack.gd")
@@ -38,7 +39,7 @@ func _run() -> void:
 	var fake := FakeWorld.new()
 	check(ELIXIR.elixir_recipe_ids(fake).is_empty() and ELIXIR.elixir_recipe_ids(null).is_empty(), "no elixir recipe, no tab")
 	var text: String = FileAccess.get_file_as_string("res://scripts/ui/original_ui/source_main_stat_window.gd")
-	check(text.contains("ELIXIR.elixir_recipe_ids(world())"), "the stat page shows the same 제조 tab")
+	check(text.begins_with("extends \"res://scripts/ui/original_ui/source_main_elixir_window.gd\"") and text.contains("_shared_spec()"), "the stat page shows the same 제조 tab")
 	var base: String = arg("--source523-pack=")
 	if not base.is_empty(): await _real(base)
 	print("ELIXIR_PRODUCTION_TAB_RESULT " + JSON.stringify(PRESENCE.partial({"checks":checks,"failures":failures,"real_input_checked":not base.is_empty()}, not base.is_empty(), "original 제조 tab on actual Main")))
@@ -101,10 +102,66 @@ func _real(base: String) -> void:
 	if tab != null:
 		await tap(center_of(tab))
 		await frames(10)
-		check(not controller.feature_window_is_open("half_elixir"), "the tab leaves the 엘릭서 window")
-		check(controller.production_window_is_open(), "the original production window opens")
-		const CRAFT = preload("res://scripts/ui/renewal_crafting.gd")
-		check(str(CRAFT.last_focus.get("recipe_id", "")) == ids[0] and bool(CRAFT.last_focus.get("focused", false)), "the production window focuses the first elixir recipe")
+		var window: RefCounted = controller.feature_window("half_elixir")
+		check(window.is_open() and window.crafts_in_place() and not controller.production_window_is_open(), "the 제조 page opens in the 엘릭서 window")
+		var page: RefCounted = window._recipe
+		check(page != null and page.selected() == ids[0], "the page shows the first elixir recipe")
+		if page != null: await _recipe_page(world, controller, window, page, ids)
 	hud.call("_close_workspace")
 	world.free()
 	await frames(3)
+
+const INVENTORY = preload("res://scripts/loot/patch523_item_inventory.gd")
+
+func give(world: Node, id: int, amount: int) -> bool:
+	return INVENTORY.commit(world, [{"item_class_id":id,"amount":amount,"bless_raw":1,"enchant":0}], {"kind":"twilight_debug_catalog","initial_level_origin":"twilight_debug_default_zero"})
+
+func held(world: Node, id: int) -> int:
+	return int(world.inventory.get(str(world.source_item_record(id).get("name", "")), 0))
+
+func _recipe_page(world: Node, controller: Node, window: RefCounted, page: RefCounted, ids: Array[String]) -> void:
+	world.level = 90
+	check(give(world, 4141, 30) and give(world, 185094, 40), "pure and half elixirs are held")
+	page.refresh()
+	check(page._materials(world._craft_quote(ids[0], 1))[0].held == 30, "the place shows the held 퓨어 엘릭서")
+	var scene: Node2D = page._scene
+	page._add(1)
+	check(page._count == 2 and is_same(page._scene, scene), "a count press keeps the built page")
+	page._set_count(1)
+	var half: int = held(world, 185094)
+	page._confirmed(1, ids[0], 1)
+	await frames(4)
+	check(held(world, 4141) == 20 and held(world, 185094) == half + 1, "the craft takes 10 퓨어 엘릭서 and gives one 하프 엘릭서")
+	check(window.is_open() and page.is_open() and not controller.production_window_is_open(), "the finished craft stays on the 제조 page")
+	controller.close_feature_windows("half_elixir")
+	window._leave_recipe()
+	check(not window.crafts_in_place(), "엘릭서 leads back to the 능력치 page")
+	# 복 용 -> 전체 복용, then the arrows and one 능력치 결정.
+	window._charge()
+	check(window._take_rows()[0].held == half + 1 and not window._take.is_empty(), "복 용 opens the popup with the held elixirs")
+	window._take_pressed(185094, true)
+	check(held(world, 185094) == 0 and int(world.half_elixir.state.points) == half + 1, "전체 복용 takes the whole stack in one use")
+	var id: String = window._rows.keys()[0]
+	var cost: int = int(world.half_elixir.source.rules[id].raw.Cost)
+	scene = window._scene
+	window._step(id, 1)
+	window._step(id, 1)
+	window._step(id, -1)
+	check(window.staged == {id:1} and world.half_elixir.state.allocations.is_empty() and is_same(window._scene, scene), "the arrows only stage points, in the built window")
+	window._decide()
+	check(world.half_elixir.state.allocations == {id:1} and world.half_elixir.points_used() == cost and window.staged.is_empty(), "능력치 결정 invests the staged points")
+	# The 스 탯 page spends a held 엘릭서 on the chosen stat.
+	check(give(world, 4151, 2), "엘릭서 are held")
+	var hud: Node = world.get("hud")
+	hud.call("open_stat_distribution")
+	var stats: RefCounted = controller.feature_window("stat_points")
+	check(stats.is_open() and stats._take_rows()[0].held == 2, "the 스 탯 page lists the held 엘릭서")
+	stats._toggle_take()
+	stats._take_pressed(4151, false)
+	check(stats._values().points == 1 and stats._take.is_empty(), "one 엘릭서 gives one point to place")
+	var before: int = int(world.wis_stat)
+	stats._step("WIS", 1)
+	stats._step("WIS", 1)
+	check(int(world.wis_stat) == before and stats.staged == {"WIS":1}, "nothing is spent before 스탯 결정")
+	stats._decide()
+	check(int(world.wis_stat) == before + 1 and held(world, 4151) == 1 and world.consumable_service.elixirs_used == 1, "스탯 결정 uses that 엘릭서 on the stat")
