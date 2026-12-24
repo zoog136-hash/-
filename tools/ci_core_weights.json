@@ -634,6 +634,7 @@
   "source_bitmap_font_lookup_test": 2.6,
   "source_bitmap_glyph_reuse_test": 0.8,
   "source_bitmap_text_updates_test": 0.9,
+  "monster_without_picture_test": 2.0,
   "source_body_view_recovery_test": 11.4,
   "source_clothes_prefix_bank_test": 1.4,
   "source_combat_targets_test": 11.3,
