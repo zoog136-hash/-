@@ -105,7 +105,7 @@ func mode_changed(enabled: bool) -> void:
 			if not no_way_back.is_empty(): schedule_message(no_way_back)
 			schedule_machine.start_buy(schedule_settings())
 	if settings().armed:
-		_pause("AUTO 모드를 직접 변경해 정비를 중지했습니다. 다시 확인해주세요")
+		_pause("자동 사냥을 직접 바꿔 정비를 멈췄습니다")
 	elif enabled:
 		reconnect_wait = false
 		paused = false
@@ -187,7 +187,7 @@ func tick() -> void:
 	_schedule_tick()
 	var local: Dictionary = owner.state.get("maintenance",{})
 	if not local.get("armed",false) or paused: return
-	if deadline_ms > 0 and Time.get_ticks_msec() > deadline_ms: _pause("자체 대기 시간이 지나 정비를 중지했습니다")
+	if deadline_ms > 0 and Time.get_ticks_msec() > deadline_ms: _pause("시간이 지나 정비를 멈췄습니다")
 	elif _now() < int(local.armed_unix): _pause("시계가 뒤로 변경되어 정비를 중지했습니다")
 
 func portals() -> Array[Dictionary]:

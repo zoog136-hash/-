@@ -11,6 +11,12 @@ const STORE = preload("res://scripts/ui/original_ui/source_main_store_window.gd"
 const STORAGE = preload("res://scripts/ui/original_ui/source_main_storage_window.gd")
 
 var pack_ran: bool = false
+## The CI marker is a list of what failed; the base test only counts.
+var failed: Array[String] = []
+
+func check(ok: bool,label: String) -> void:
+	super.check(ok,label)
+	if not ok: failed.append(label)
 
 func run() -> void:
 	root.size = Vector2i(1280,720)
@@ -29,7 +35,7 @@ func run() -> void:
 		check(false,"enter original Main with a fresh character")
 	world.queue_free()
 	await frames()
-	print("STORE_WINDOW_LAZY_ROWS_RESULT ",JSON.stringify(PRESENCE.partial({"checks":checks,"failures":failures},pack_ran,"rows of the original store window built as they are shown")))
+	print("STORE_WINDOW_LAZY_ROWS_RESULT ",JSON.stringify(PRESENCE.partial({"checks":checks,"failures":failed},pack_ran,"rows of the original store window built as they are shown")))
 	quit(0 if failures == 0 else 1)
 
 func _exercise(world: TwilightWorld) -> void:

@@ -14,12 +14,6 @@ var shard: String = ""
 var boots: String = ""
 var unit: int = 0
 
-class AutoHost extends Control:
-	var world: Node
-	var hud: Node
-	var selected: int = 0
-	var entries: Array = []
-
 func run() -> void:
 	root.size = Vector2i(1280, 720)
 	snapshot_user("user://")
@@ -91,7 +85,7 @@ func _exercise() -> void:
 	boots = str(world.source_item_definition(BOOTS).native_record.name)
 	unit = int(world.source_shop.buy_list_price(SHARD, 1).get("unit", 0))
 	if not await _loot(SHARD) or not await _give(SHARD, 99) or not check(_sides(shard) == [100, 100, 0, 0] and unit > 0, "100 receipted shards at %d adena: %s" % [unit, _sides(shard)]): return
-	_register_from_row()
+	await _by_touch()
 	evidence["boots in the older loot table"] = world.loot_catalog.by_name.has(boots)
 	await _whole_plan()
 	await _sale()
@@ -99,23 +93,58 @@ func _exercise() -> void:
 	await _together()
 	await _refused_write()
 
-## The sale list's row of a stack carries the receipted stack's ID; the rule
-## is made for the name, or the next pickup's stack would be left out.
-func _register_from_row() -> void:
-	var host := AutoHost.new()
-	host.world = world
-	host.hud = world.hud
-	host.entries = [{"name":shard, "instance_id":_ids(shard)[0]}]
-	var row: Control = preload("res://scripts/ui/renewal_auto_inventory.gd").new()
-	host.add_child(row)
-	root.add_child(host)
-	row.configure(host, "sell")
-	row.keep.value = 40
-	row.select_button.pressed.emit()
-	check(row.keep.editable and auto.state.sell.size() == 1 and auto.state.sell[0].id == "" and int(auto.state.sell[0].keep) == 40 and row.selected_label.text.contains("자동 대상"), "자동 대상 등록 on a dropped stack makes a rule for its name: %s %s" % [auto.state.sell, world.hud.message_label.text])
-	row.remove_button.pressed.emit()
-	check(auto.state.sell.is_empty(), "대상 해제 removes it")
-	host.queue_free()
+func _dialog() -> Control:
+	var open: Node = world.hud.get_node_or_null("Root/TwilightConfirmation")
+	return open if is_instance_valid(open) and not open.is_queued_for_deletion() else null
+
+## Real taps where a player registers a dropped stack: the settings window, and
+## the 자동 row of the sale screen shown without the original UI. That list
+## carries the receipted stack's ID; the rule is made for the name, or the next
+## pickup's stack would be left out.
+func _by_touch() -> void:
+	var hud: Node = world.hud
+	hud.open_inventory_automation_settings("sell")
+	await frames(8)
+	var window: Control = hud.transaction_view
+	var at: int = window.source_rows.map(func(row: Dictionary) -> int: return int(row.ItemClassID)).find(SHARD)
+	if check(at >= 0, "the settings window offers the shard for sale"):
+		window.list.select(at)
+		window._select(at)
+		await frames(3)
+		for scroll: Node in window.find_children("*", "ScrollContainer", true, false): scroll.ensure_control_visible(window.register)
+		await frames(3)
+		if await _hit(window.register, "등록"):
+			var saved: Array = JSON.parse_string(FileAccess.get_file_as_string(world.save_path())).inventory_automation.sell
+			check(auto.contains("sell", shard, "") and saved.size() == 1 and saved[0].name == shard, "등록 saves a rule for the dropped stack: " + str(hud.message_label.text))
+	_clear("sell")
+	hud._close_workspace()
+	await frames(5)
+	hud._open_window("sell", "확인", "확인")
+	var screen: Control = preload("res://scripts/ui/renewal_sell.gd").new()
+	hud.workspace.mount(screen)
+	screen.configure(hud)
+	hud.transaction_view = screen
+	await frames(8)
+	var index: int = -1
+	for line: int in screen.entries.size(): if screen.entries[line].name == shard: index = line
+	if not check(index >= 0 and not str(screen.entries[index].get("instance_id", "")).is_empty(), "the sale list shows the receipted stack"): return
+	screen.listing.select(index)
+	screen._select(index)
+	var row: Control = screen.auto_controls
+	row.keep.value = 90
+	await frames(3)
+	if not await _hit(row.select_button, "자동 처리 등록"): return
+	check(row.keep.editable and auto.state.sell.size() == 1 and auto.state.sell[0].id == "" and int(auto.state.sell[0].keep) == 90 and row.selected_label.text.contains("자동 처리 중"), "자동 처리 등록 makes a rule for its name: %s %s" % [auto.state.sell, hud.message_label.text])
+	var gold: int = world.gold
+	if await _hit(row.get_node("AutoActions/AutoFill"), "자동 담기") and check(_dialog() != null and "\n".join(_dialog()._pages).contains("×10 ·"), "the cart asks for the 10 units above the 90 kept"):
+		await _hit(_dialog().confirm_button, "모두 팔기")
+		await frames(8)
+		await _save_worker()
+		check(world.gold == gold + 10 * unit and _sides(shard) == [90, 90, 0, 0], "and sells them: %s" % [_sides(shard)])
+	check(await _give(SHARD, 10) and _sides(shard) == [100, 100, 0, 0], "100 again")
+	_clear("sell")
+	hud._close_workspace()
+	await frames(5)
 
 ## Gear by ID and a receipted stack in one plan.
 func _whole_plan() -> void:
