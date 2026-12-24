@@ -174,7 +174,8 @@ func reaches(target: TwilightMonster) -> bool:
 ## The chosen target behind an obstacle: the dash finds its own way there
 ## (PathBasedCastRange) and refuses one that is too long.
 func path_target(reach: float) -> TwilightMonster:
-	var target: TwilightMonster = world.selected_monster
+	var locked: TwilightMonster = world._equipment523_locked_target()
+	var target: TwilightMonster = locked if locked != null else world.selected_monster
 	if not is_instance_valid(target) or target.dead or target.concealed523 or world._source_combat_targets_hidden() or not world.equipment523_can_detect(target): return null
 	return target if world.player.global_position.distance_to(target.global_position) <= reach else null
 
@@ -205,6 +206,10 @@ func _tick_waltz(delta: float) -> void:
 		return
 	_waltz.wait -= delta
 	if _waltz.wait > 0.0: return
+	# No stroke from or into a village, like every other attack.
+	if world._skill_zone_blocked() or world.field_map != null and world.field_map.is_safe(target.global_position):
+		_end_waltz()
+		return
 	_waltz.wait += float(rule.delay)
 	_waltz.done += 1
 	var last: bool = _waltz.done >= int(rule.count)

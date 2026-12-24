@@ -369,6 +369,25 @@ func blade_ends() -> void:
 		pass_time(0.1)
 		check(not fire.dancing(), "the blade is put away")
 	arrange([PHOENIX, OVERHEAT])
+	# Into a village: no stroke from there and none into it.
+	var random := RandomNumberGenerator.new()
+	random.seed = 523
+	var village := Vector2.INF
+	for i: int in 20000:
+		var point: Vector2 = world.field_map.random_landing(random, place, 0.0, 20000.0)
+		if point.is_finite() and world.field_map.is_safe(point):
+			village = point
+			break
+	if check(village.is_finite(), "a village on this map"):
+		target = spawn(Vector2(40, 0))
+		if dance(target):
+			world.player.global_position = village
+			target.global_position = village + Vector2(20, 0)
+			var kept: int = target.hp
+			pass_time(0.5)
+			check(target.hp == kept and not fire.dancing() and not world.patch523_npc_spells.blocks("Invulnerable"), "no stroke in a village")
+		target.take_damage(target.hp)
+	arrange([PHOENIX, OVERHEAT])
 	target = spawn(Vector2(40, 0))
 	if dance(target):
 		world.hp = 0
