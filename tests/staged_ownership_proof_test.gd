@@ -77,6 +77,23 @@ func _run() -> void:
 	check(not proven(payload)[0].is_empty(), "a bad receipt on the floor is refused")
 	world.ground_loot.records.erase("owned")
 	world.ground_loot.records.erase("plain")
+	# Another character's stored entries are read live too.
+	world.character_dormant_physical["other"] = {"name":"시험 장비", "level":0}
+	check(proven(payload) == ["", 1], "another character's new entry is proven again")
+	world.character_dormant_physical["other"][STACK.RECEIPT] = {"schema":1}
+	check(not proven(payload)[0].is_empty(), "a bad receipt put on it in place is refused")
+	world.character_dormant_physical.erase("other")
+	check(proven(payload)[0].is_empty(), "and accepted once it is gone")
+	# Only the entry the selected quest ammunition names is read whole.
+	var quest: Dictionary = {STACK.AMMO_EQUIPPED:{"ownership_kind":"quest", "physical_id":"arrow"}}
+	var arrow: Dictionary = {"name":"시험 화살", "source_reward_quantity":5}
+	var table: Dictionary = {"arrow":arrow, "sword":{"name":"시험 장비"}, "stack":{STACK.RECEIPT:{}}, "broken":3}
+	var read: Dictionary = STACK._proof_inputs(table, quest)
+	check(is_same(read.arrow, arrow) and read.sword == null and is_same(read.stack, table.stack) and read.broken == 3 and read.size() == 4, "the selected quest ammunition is kept whole, other gear as an ID")
+	var kept: Dictionary = STACK._proven_copy(read)
+	arrow.source_reward_quantity = 0
+	check(kept != STACK._proof_inputs(table, quest) and kept.arrow.source_reward_quantity == 5, "its count edited in place no longer matches")
+	check(STACK._proof_inputs(table, {}).arrow == null, "without that selection it is an ID like other gear")
 	world.item_instances.erase("gear")
 	world.inventory.erase("시험 장비")
 	world.mark_ownership_changed()
