@@ -86,7 +86,7 @@ static func choose(world: Node, item: String, choices: Array, offer: Dictionary)
 	world.add_child(owner)
 	owner.present()
 
-static func prompt_selected(host: WeakRef, offer: Dictionary, chosen: Dictionary) -> void:
+static func prompt_selected(host: WeakRef, offer: Dictionary, chosen: Dictionary, picked: int=0) -> void:
 	var world: Node=host.get_ref()
 	if not is_instance_valid(world) or not world.is_inside_tree() or world.base_save_path()!=offer.save:return
 	var accept: Callable=func(count: int) -> void:
@@ -102,7 +102,7 @@ static func prompt_selected(host: WeakRef, offer: Dictionary, chosen: Dictionary
 			Cash.refuse(world,STALE_BOX)
 			return
 		Cash.notify(world,commit(world,offer.name,rewards,count))
-	var response:=Quantity.ask(world,offer,accept)
+	var response:=Quantity.ask(world,offer,accept,picked)
 	if not response.get("silent",false):Cash.refuse(world,response.reason)
 
 # The existing package owner stages one debit, validates every reward and
