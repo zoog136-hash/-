@@ -61,6 +61,7 @@ func _characters() -> void:
 		shard = str(world.source_item_definition(SHARD).native_record.name)
 		unit = int(world.source_shop.buy_list_price(SHARD, 1).unit)
 		if not check(await _give(SHARD, 50) and auto.set_target("sell", shard, "", true, 10).ok, "50 shards and a rule"): return
+		auto._next_ask_ms = Time.get_ticks_msec() + 600000 # Not asked while this older state is being made.
 		auto.state.erase("sell_confirmed")
 		await _leave()
 	check(_answers() == {ids[0]:null, ids[1]:null} and AUTO_SCRIPT._asked.is_empty(), "neither has an answer: %s" % [_answers()])
