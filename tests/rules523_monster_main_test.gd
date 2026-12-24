@@ -54,6 +54,7 @@ func run() -> void:
 		undead()
 		boss_status()
 		ordinary_status()
+		named_field_bosses()
 		declared_boss()
 	world.queue_free()
 	for i: int in 4: await process_frame
@@ -214,6 +215,27 @@ func ordinary_status() -> void:
 	wolf.apply_poison(5.0, 10)
 	check(wolf.is_held() and wolf.is_poisoned(), "hold and poison too")
 	wolf.free()
+
+## The field bosses that could be stunned (is_boss is false on most of them),
+## and their ordinary namesakes without an immunity row.
+func named_field_bosses() -> void:
+	var status = world.original_skills.status
+	var stun: Dictionary = {"id":"검증", "status":"stun", "status_chance":1.0, "duration":5.0}
+	for npc: int in [370, 369, 714, 50562, 358, 1882]:
+		var expected: bool = immune(npc).has("stun")
+		check(expected == (npc not in [358, 1882]), "original stun row of #%d" % npc)
+		var monster: TwilightMonster = spawn(npc, expected)
+		if not check(monster != null, "#%d stands in its field region" % npc): continue
+		var landed: int = 0
+		for i: int in 50: landed += int(status.apply(stun, monster, world))
+		evidence["#%d" % npc] = [monster.is_boss, landed]
+		check(landed == 0 and not monster.is_stunned() if expected else landed > 25, "stun on #%d: %d of 50" % [npc, landed])
+		monster.apply_stun(5.0)
+		check(monster.is_stunned() != expected, "a direct stun on #%d" % npc)
+		monster.free()
+	# 유령선: a boss of another land without these immunity rows.
+	var ship: Array = preload("res://scripts/monsters/npc_traits523.gd").declared(69221).immune
+	for kind: String in ["stun", "hold", "fear"]: check(not immune(69221).has(kind) and not ship.has(kind), "#69221 has no %s immunity" % kind)
 
 ## 혈맹 레이드 and 오림 던전 build their own record and name the NpcClass.
 func declared_boss() -> void:
