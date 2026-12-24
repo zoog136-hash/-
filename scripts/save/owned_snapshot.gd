@@ -24,13 +24,19 @@ static func freeze(data: Dictionary, owned: Dictionary) -> Dictionary:
 static func copy_sharing_locked(value: Variant) -> Variant:
 	if value is Dictionary:
 		if (value as Dictionary).is_read_only(): return value
+		# Plain values are copied by the engine; only containers (and packed
+		# arrays, the types after them) need a step of their own.
 		var out: Dictionary = {}
-		for key: Variant in value: out[key] = copy_sharing_locked(value[key])
+		out.merge(value)
+		for key: Variant in value:
+			var child: Variant = value[key]
+			if typeof(child) >= TYPE_DICTIONARY: out[key] = copy_sharing_locked(child)
 		return out
 	if value is Array:
 		if (value as Array).is_read_only(): return value
 		var list: Array = (value as Array).duplicate(false)
-		for index: int in list.size(): list[index] = copy_sharing_locked(list[index])
+		for index: int in list.size():
+			if typeof(list[index]) >= TYPE_DICTIONARY: list[index] = copy_sharing_locked(list[index])
 		return list
 	if typeof(value) >= TYPE_PACKED_BYTE_ARRAY and typeof(value) <= TYPE_PACKED_VECTOR4_ARRAY:
 		return value.duplicate()

@@ -1,6 +1,10 @@
 {
  "_comment": "Optional original-pack run only (core-source523-pack.yml --pack-check-config). Per-check time limit (seconds) or extra Godot user args, each with its reason; `env` names where a check finds its part of the pack (`{pack}` is the extracted pack), `display` runs a check that compares drawn frames on an X display instead of headless. The required core gate never reads this file. Never use it to hide a failure: a check that hangs or stalls must be fixed, not given more time.",
  "checks": {
+  "shop_shared_bag_main_test": {
+   "timeout": 600,
+   "reason": "원본 팩 필요: 실제 Main에서 상점 구매·판매가 가방의 나머지 항목을 그대로 두고 저장 내용도 같은지 확인한다."
+  },
   "skill_condition_notices_main_test": {
    "timeout": 600,
    "reason": "원본 팩·523 표 필요: ON/OFF 스킬이 무기나 재료 때문에 발동하지 않는 이유를 실제 Main에서 터치로 확인한다(전환·무기 교체 1회·불러오기 무음·상세·스킬창 두 번 누르기). Main을 두 번 열어 기본 제한보다 오래 걸린다."
@@ -427,6 +431,9 @@
    "args": ["--second-forms"],
    "reason": "Require the original changes of beaten monsters (야히, 발록, 타이탄 골렘, 에이션트 가디언, 감시자 리퍼, 오만 정상 히든 보스) on actual Main."
   },
+  "repeat_attack_procs_main_test": {
+   "reason": "트리플 애로우·포우 슬레이어 한 번에 평타 발동 스킬 확률을 한 번만 굴리는지 실제 Main에서 확인하므로 원본 팩이 필요합니다."
+  },
   "summit_scroll_drop_main_test": {
    "args": ["--summit-scroll"],
    "reason": "Require the 오만의 탑 정상 scroll from a real 10층 monster: floor, pickup, use and the way home."
@@ -445,6 +452,9 @@
   "tower_schedule_scroll_main_test": {
    "args": ["--tower-schedule"],
    "reason": "Require that an AUTO schedule returns to a tower floor with that floor's scroll and stops in town without one, on actual Main."
+  },
+  "area_proc_frames_main_test": {
+   "reason": "원본 523 표가 필요합니다: 사이클론·디그니티 같은 범위 발동의 타격을 여러 프레임에 나눠도 맞는 대상·횟수·순서·피해가 같고 중간에 죽거나 지역을 옮겨도 안전한지 실제 Main에서 봅니다."
   },
   "competition_dungeon523_test": {
    "args": ["--competition-terrain=installed"],
@@ -515,6 +525,13 @@
     "TWILIGHT_CHARACTER_REGRESSION_ISOLATED": "1"
    }
   },
+  "domination_dismantle_main_test": {
+   "timeout": 600,
+   "reason": "원본 팩과 추가 팩 a9의 분해 탭 기록이 필요하다: 실제 Main에서 터치로 지배석을 등록·분해하고, 파편 수·저장·잠긴 지배석이 남는지 본다. 자기만의 빈 프로필(ISOLATED_CHECKS)에서 돌므로 그 표시를 켠다.",
+   "env": {
+    "TWILIGHT_DISPOSABLE_DOMINATION_TEST": "1"
+   }
+  },
   "player_notice_wording_main_test": {
    "reason": "원본 묶음을 바닥에 내려놓을 때의 안내 문구를 실제 원본 아이템으로 확인한다."
   },
@@ -546,6 +563,9 @@
   },
   "original_bag_linked_actions_main_test": {
    "reason": "Needs the original UI pack and definitions: from the item card, enhance, collection, delete, recipe and skill detail open on the exact item and change nothing by themselves."
+  },
+  "alignment_hud_main_test": {
+   "reason": "The alignment icon and number are original Hud_CharInfo nodes of the complete pack; without it only the original ranges are checked."
   },
   "bless_glint_screens_main_test": {
    "reason": "The blessed glint needs the original UI, item tables and crafts: a worn accessory is blessed, one is crafted blessed, and the original 캐릭터 정보, bag and 제작 결과 of the actual Main must show and stop it."
@@ -791,6 +811,10 @@
   },
   "native_reusable_teleport_bag_test": {
    "reason": "Needs the original 523 tables and bag: reusable teleport scrolls on actual Main travel to the exact proposed landing, keep both units and their receipt, and a refused save or a locked scroll changes nothing."
+  },
+  "dark_training_monsters_main_test": {
+   "args": ["--dark-training"],
+   "reason": "Require the original day and night monsters and the boss of 어둠의 수련 던전 1~4층 on the original terrain."
   },
   "monster_spawn_physics_sync_test": {
    "reason": "Needs the original 523 pack: monsters of a hunting territory on actual Main are at their spawn points in the physics server on their first frame, show no name offscreen, and their collision pairs stay local."
