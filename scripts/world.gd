@@ -3920,11 +3920,16 @@ func _ranged_hit_chance(target: TwilightMonster) -> float:
 func _roll_melee_hit(target: TwilightMonster) -> bool:
 	return rng.randf() < _melee_hit_chance(target)
 
-func _skill_target(max_distance: float) -> TwilightMonster:
+## `cells`: a skill whose reach is counted in map cells like the weapon's.
+func _in_skill_reach(target: TwilightMonster, max_distance: float, cells: int) -> bool:
+	if cells > 0: return _weapon_cell_distance(target) <= cells
+	return player.global_position.distance_squared_to(target.global_position) <= max_distance * max_distance
+
+func _skill_target(max_distance: float, cells: int = 0) -> TwilightMonster:
 	if _source_combat_targets_hidden(): return null
 	var locked: TwilightMonster = _equipment523_locked_target()
 	if locked != null:
-		if player.global_position.distance_squared_to(locked.global_position) <= max_distance*max_distance and _has_line_of_sight_world(player.global_position,locked.global_position): return locked
+		if _in_skill_reach(locked, max_distance, cells) and _has_line_of_sight_world(player.global_position,locked.global_position): return locked
 		return null
 	# Explicit target selection is authoritative. A spell may fail against a
 	# distant/obstructed target, but may never silently strike a different mob.
@@ -3935,13 +3940,13 @@ func _skill_target(max_distance: float) -> TwilightMonster:
 	var target: TwilightMonster = selected_monster
 	if is_instance_valid(target) and not target.dead:
 		if not equipment523_can_detect(target): return null
-		if player.global_position.distance_squared_to(target.global_position) <= max_distance * max_distance:
+		if _in_skill_reach(target, max_distance, cells):
 			if _has_line_of_sight_world(player.global_position, target.global_position):
 				return target
 		return null
 	if is_instance_valid(world_interactions) and not world_interactions.selections.is_empty():
 		return null
-	return _nearest_visible_monster(max_distance)
+	return _nearest_visible_monster(max_distance, cells)
 
 ## Match the field's live village boundaries and the attack button's
 ## closed source target set. No inference from map name, raw bits or NPCs.
@@ -4841,10 +4846,10 @@ func _has_line_of_sight_world(from_position: Vector2, to_position: Vector2) -> b
 			return false
 	return true
 
-func _nearest_visible_monster(max_distance: float) -> TwilightMonster:
+func _nearest_visible_monster(max_distance: float, cells: int = 0) -> TwilightMonster:
 	if _source_combat_targets_hidden(): return null
 	var best: TwilightMonster = null
-	var best_distance: float = max_distance
+	var best_distance: float = max_distance if cells <= 0 else INF
 	for node: Node in monsters_root.get_children():
 		if not (node is TwilightMonster):
 			continue
@@ -4853,7 +4858,7 @@ func _nearest_visible_monster(max_distance: float) -> TwilightMonster:
 			continue
 		if not equipment523_can_detect(monster): continue
 		var distance: float = player.global_position.distance_to(monster.global_position)
-		if distance >= best_distance:
+		if distance >= best_distance or (cells > 0 and _weapon_cell_distance(monster) > cells):
 			continue
 		if not _has_line_of_sight_world(player.global_position, monster.global_position):
 			continue

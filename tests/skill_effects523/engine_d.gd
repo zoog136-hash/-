@@ -495,10 +495,18 @@ func pull(on: bool) -> void:
 	t.world.quickslots[0] = {"kind":"skill", "id":BLADE, "skill_id":str(t.record(BLADE).id)}
 	t.world._sync_quickslot_toggle(t.world.quickslots[0], on)
 
+## The offset of a spot `cells` map cells away: the map is tilted, so a cell is
+## 50 px along the screen's width and about 24 px along a map axis.
+func at(cells: int, along: Vector2i = WIDE) -> Vector2:
+	var cell: Vector2i = t.world._world_to_cell(t.world.player.global_position)
+	return t.world._cell_to_world(cell + along * cells) - t.world._cell_to_world(cell)
+const WIDE := Vector2i(1, 1)
+const AXIS := Vector2i(1, 0)
+
 ## One automatic attack at `target`; true when it was the blade.
-func swing(target: TwilightMonster) -> bool:
+func swing(target: TwilightMonster, keep_delay: bool = false) -> bool:
 	var world: Node = t.world
-	world.skill_global_cooldown = 0
+	if not keep_delay: world.skill_global_cooldown = 0
 	world.auto_attack_timer = 0.0
 	world.pending_attack.clear()
 	world.player.cancel_attack()
@@ -513,6 +521,10 @@ func dark_blade() -> void:
 	var world: Node = t.world
 	var skills = t.skills
 	t.current_job = "암흑기사"
+	var kept_ground: Vector2 = t.ground
+	var room: Vector2 = preload("res://tests/active_source_test_positions.gd").combat(world, [Vector2(world.tile_size, 0), Vector2(world.tile_size * 3, 0), at(9), at(9, AXIS)])
+	t.check(room.is_finite() and absf(at(8).x) > 256.0, "open ground 9 cells wide, 8 cells are %s px" % at(8))
+	t.ground = room
 	var on_row: Dictionary = t.SOURCE.row("SpellClass", 34822)
 	var off: int = spell(34822, "AttackChangeSpellToggleOff")
 	var off_row: Dictionary = t.SOURCE.row("SpellClass", off)
@@ -525,7 +537,7 @@ func dark_blade() -> void:
 		t.arrange([], weapon)
 		t.check(reach == world._current_attack_range_cells() and reach < 8, "%s: %d cells with the skill OFF as without it" % [weapon, reach])
 		t.arrange([BLADE], weapon)
-		var far: TwilightMonster = t.spawn(Vector2(world.tile_size * 7, 0))
+		var far: TwilightMonster = t.spawn(at(7))
 		var mp: int = world.mp
 		var hits: int = skills.event_counts.get(str(t.record(BLADE).id), 0)
 		var landed: bool = false
@@ -538,8 +550,6 @@ func dark_blade() -> void:
 	var foe: TwilightMonster = t.spawn(Vector2(world.tile_size * 3, 0))
 	t.check(t.cast(BLADE, foe) and not t.cast(BLADE, foe, true), "a second press waits for the reuse delay")
 	t.check(not skills.auto_wants(t.record(BLADE), foe), "AUTO does not press it")
-	foe.global_position = world.player.global_position + Vector2(world.tile_size * 10, 0)
-	t.check(not t.cast(BLADE, foe), "OFF: nothing at 10 cells")
 	# A shooting weapon has no blade.
 	t.arrange([BLADE], "한손검")
 	pull(true)
@@ -558,7 +568,9 @@ func dark_blade() -> void:
 	pull(true)
 	t.check(blade_on() and world.mp == before and world.pending_attack.is_empty(), "the pull switches it ON during the reuse delay, free and without a shot")
 	t.check(world._current_attack_range_cells() == int(on_row.CastRange), "ON: attacks start at %d cells" % world._current_attack_range_cells())
-	foe.global_position = world.player.global_position + Vector2(world.tile_size * 7, 0)
+	foe.global_position = world.player.global_position + at(7)
+	world.player.camera.reset_smoothing() # a far target has to be on the screen
+	world.player.camera.force_update_scroll()
 	world.mp = 200
 	before = world.mp
 	var shots: int = 0
@@ -580,13 +592,15 @@ func dark_blade() -> void:
 	world.player.silence_remaining = 1.0
 	t.check(world._current_attack_range_cells() == 1, "silenced: 1 cell again")
 	world.player.silence_remaining = 0.0
-	# A global delay of another skill does not turn into a far melee hit.
-	world.skill_global_cooldown = 0.3
-	world.auto_attack_timer = 0.0
-	world.pending_attack.clear()
-	world.selected_monster = foe
-	world._attack(true)
-	t.check(world.pending_attack.is_empty(), "a blade that has to wait is not a melee hit at 7 cells")
+	# Another skill's global delay holds the attack no more than a plain one,
+	# and an attack that could not be the blade does not strike from its reach.
+	for spot: Vector2 in [Vector2(world.tile_size, 0), at(7)]:
+		foe.global_position = world.player.global_position + spot
+		world.skill_global_cooldown = 0.3
+		t.check(swing(foe, true) and is_equal_approx(world.skill_global_cooldown, 0.3), "a blade during another skill's global delay")
+	t.check(skills.progression.waits_for_shot(foe), "no melee hit at 7 cells")
+	foe.global_position = world.player.global_position + Vector2(world.tile_size, 0)
+	t.check(not skills.progression.waits_for_shot(foe), "but one beside it")
 	world.skill_global_cooldown = 0
 	t.check(t.cast(BLADE, foe, true) and not blade_on(), "a press while ON switches it OFF")
 	# The damage: the weapon attack times the row's scale.
@@ -614,14 +628,75 @@ func dark_blade() -> void:
 			t.check([first, during, world._current_attack_range_cells()] == [want, 8, want], "%s %s: %s cells before, ON and after" % [case[0][-1], weapon, [first, during, world._current_attack_range_cells()]])
 		var change: Dictionary = t.resolved(BLADE).attack_change523
 		t.check(int(change.on.execution_spell_id) == case[2] and int(change.off.execution_spell_id) == case[3], "%s: spells %d, %d" % [case[0][-1], change.on.execution_spell_id, change.off.execution_spell_id])
+	blade_reach()
+	blade_pace()
+	blade_picture()
 	blade_hold()
 	blade_kill()
 	blade_save()
+	t.ground = kept_ground
 	# 트리플 애로우 keeps its 10 cells.
 	t.current_job = "요정"
 	t.arrange(["트리플 애로우"], "활")
 	t.cast("트리플 애로우")
 	t.check(world._current_attack_range_cells() == 10, "트리플 애로우 ON: %d cells" % world._current_attack_range_cells())
+
+## CastRange 8 is eight map cells in every direction, OFF as ON.
+func blade_reach() -> void:
+	var world: Node = t.world
+	for along: Vector2i in [WIDE, AXIS]:
+		for cells: int in [7, 8, 9]:
+			t.arrange([BLADE], "한손검")
+			var foe: TwilightMonster = t.spawn(at(cells, along))
+			world.player.camera.reset_smoothing()
+			world.player.camera.force_update_scroll()
+			t.check(world._weapon_cell_distance(foe) == cells, "%d cells along %s: %d px" % [cells, along, at(cells, along).length()])
+			var got: Array = [t.cast(BLADE, foe), t.cast(BLADE)]
+			pull(true)
+			got.append(world._target_in_current_weapon_range(foe) and swing(foe))
+			t.check(got == [cells <= 8, cells <= 8, cells <= 8], "OFF selected, OFF nearest, ON at %d cells along %s: %s" % [cells, along, got])
+			foe.free()
+
+## ON at 0.26 s a blow (under the 0.3 s global delay): every blow is a blade.
+func blade_pace() -> void:
+	var world: Node = t.world
+	for spot: Vector2 in [Vector2(world.tile_size, 0), at(6)]:
+		t.arrange([BLADE], "한손검")
+		pull(true)
+		var foe: TwilightMonster = t.spawn(spot)
+		world.player.camera.reset_smoothing()
+		world.player.camera.force_update_scroll()
+		world.active_skill_buffs["시험 속도"] = {"remaining":999.0, "skill_id":"", "skill_stats":{"attackSpeed":150.0}, "speed":1.0}
+		world._refresh_speed_modifiers()
+		world.skill_global_cooldown = 0.0
+		world.auto_attack_timer = 0.0
+		var interval: float = 0.0
+		var blades: int = 0
+		var plain: int = 0
+		for i: int in 300: # 5 s
+			world.skill_global_cooldown = maxf(0.0, world.skill_global_cooldown - 1.0 / 60.0)
+			world.auto_attack_timer = maxf(0.0, world.auto_attack_timer - 1.0 / 60.0)
+			world.player._physics_process(1.0 / 60.0)
+			world.combat_flights._physics_process(1.0 / 60.0)
+			if world.auto_attack_timer > 0.0 or not world.pending_attack.is_empty(): continue
+			world.selected_monster = foe
+			world._attack(true)
+			interval = maxf(interval, world.auto_attack_timer)
+			if world.pending_attack.has("original_skill"): blades += 1
+			elif not world.pending_attack.is_empty(): plain += 1
+		world.active_skill_buffs.erase("시험 속도")
+		world._refresh_speed_modifiers()
+		t.check(interval > 0.2 and interval < 0.3 and plain == 0 and blades >= int(5.0 / (interval + 1.0 / 60.0)), "%s px, %.2f s: %d blades, %d plain in 5 s" % [spot, interval, blades, plain])
+		foe.free()
+
+## The blade in flight is the picture of the rows' own AmmoClass.
+func blade_picture() -> void:
+	for case: Array in [[[BLADE], 123392, 17256], [[BLADE, AVENGER], 126582, 17335], [[BLADE, DIMENSION], 339204, 28661], [[BLADE, AVENGER, DIMENSION], 341494, 28661]]:
+		t.arrange(case[0], "한손검")
+		var change: Dictionary = t.resolved(BLADE).attack_change523
+		for shot: Dictionary in [change.on, change.off]:
+			var flight: Dictionary = preload("res://scripts/animation/current523_ammo_flight.gd").source_spell_ammo(shot.source523_effect_row, int(shot.ammo523), t.world.player.original_source_preview)
+			t.check([int(shot.ammo523), int(flight.get("flight", 0))] == [case[1], case[2]], "%s, spell %d: item %d flies as %d" % [case[0], shot.execution_spell_id, shot.ammo523, int(flight.get("flight", 0))])
 
 ## 어벤져's hold: the rows' chance on the ON blade, not on OFF, never on a
 ## monster that is immune, and it ends.

@@ -1579,10 +1579,6 @@ func attack_change(record: Dictionary, spell_id: int, swap: Dictionary) -> void:
 	record["runtime_desc"] = "사용하면 %d칸까지 가는 검기를 한 번 발사합니다(MP %d, 재사용 %.0f초). ON이면 일반 공격이 검기로 바뀝니다. 검기 피해는 무기 공격 피해의 %.0f%%입니다. 검기에 맞은 적을 처치하면 재사용 대기 시간이 초기화됩니다." % [int(row.CastRange), int(row.MPCost), float(row.CastDelay) / 1000.0, scale * 100.0]
 	record["attack_change523"] = {"on":_attack_change_shot(record, on, scale), "off":_attack_change_shot(record, int(swap.get(off, off)), scale)}
 
-## The 디멘션 블레이드 blades (sprite 28661) are not in the phone's pack yet: the
-## blade of the spell they replace flies in their place.
-const AMMO_STAND_IN: Dictionary = {339204:123392, 341494:126582}
-
 func _attack_change_shot(record: Dictionary, spell_id: int, scale: float) -> Dictionary:
 	var row: Dictionary = SOURCE_ROWS.row("SpellClass", spell_id)
 	var ammo: int = _spell_value(spell_id, "AmmoClassID")
@@ -1590,7 +1586,7 @@ func _attack_change_shot(record: Dictionary, spell_id: int, scale: float) -> Dic
 	for key: String in EFFECT_FIELDS + ["progression523", "reference_approx523", "source_approx523"]: shot.erase(key)
 	shot.merge({"activation":"active", "mode":"attack", "shape":"single", "targets":1, "hits":1, "attack_type":"melee", "element":"physical", "items":{},
 		"mp":int(row.MPCost), "hp":int(row.HPCost), "cooldown":float(row.CastDelay) / 1000.0, "cast_time":0.42, "range":float(row.CastRange) * 32.0, "range_cells":int(row.CastRange),
-		"source523_weapon_attack":true, "after_reduction_scale":scale, "execution_spell_id":spell_id, "source523_effect_row":row, "ammo523":int(AMMO_STAND_IN.get(ammo, ammo))}, true)
+		"source523_weapon_attack":true, "after_reduction_scale":scale, "execution_spell_id":spell_id, "source523_effect_row":row, "ammo523":ammo}, true)
 	shot.source523["target_kind"] = str(SOURCE_ROWS.row("TargetKind", int(row.TargetKindID)).get("Name", ""))
 	shot.source523["cast_group_effective"] = int(row.CastGroupID)
 	var mark: Dictionary = _read_kill_debuff(spell_id, 1)

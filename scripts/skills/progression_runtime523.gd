@@ -429,8 +429,7 @@ func _can_shoot(shot: Dictionary) -> bool:
 	if world._melee_blocked_by_weapon("melee") or world.player.is_silenced() or world._skill_zone_blocked():return false
 	return world.mp>=int(shot.mp) or world.mp>=int(world.STAT_EFFECTS523.skill_mp(world,shot))
 
-## A melee attack that could not be the shot right now (another skill's global
-## delay) does not strike from the shot's distance.
+## A melee attack that could not be the shot does not strike from its distance.
 func waits_for_shot(target: TwilightMonster) -> bool:
 	if on.is_empty() or service.world._current_attack_kind()!="melee" or plan_range_override()<=0:return false
 	return service.world._weapon_cell_distance(target)>service.world._current_attack_range_cells(true)
@@ -520,9 +519,11 @@ func try_repeat(target: TwilightMonster) -> bool:
 		var skill:=repeat_skill(record)
 		if skill.is_empty():continue
 		var world: Node=service.world
-		# The reuse delay under this name is the OFF shot's (SpellCastGroup 1584, ON 694).
+		# 다크 블레이드 ON is the attack itself: like a plain attack it neither
+		# waits for the global delay nor starts one. The reuse delay under this
+		# name is the OFF shot's (SpellCastGroup 1584, ON 694).
 		var own_group: bool=skill.has("ammo523")
-		if world.hp<=0 or world.player.motion.dead or world.player.is_stunned() or world.player.is_feared() or world.player.is_silenced() or not world.pending_attack.is_empty() or world.skill_global_cooldown>0 or (not own_group and float(world.skill_cooldowns.get(str(record.name),0))>0):last_repeat_refusal="state";return false
+		if world.hp<=0 or world.player.motion.dead or world.player.is_stunned() or world.player.is_feared() or world.player.is_silenced() or not world.pending_attack.is_empty() or (not own_group and (world.skill_global_cooldown>0 or float(world.skill_cooldowns.get(str(record.name),0))>0)):last_repeat_refusal="state";return false
 		if world.has_method("_skill_zone_blocked") and world._skill_zone_blocked():last_repeat_refusal="zone";return false
 		if service.catalog.level_locked(record):last_repeat_refusal="level";return false
 		# The reason a repeat falls back to a normal attack (kept for diagnosis).
@@ -553,7 +554,7 @@ func try_repeat(target: TwilightMonster) -> bool:
 		if not own_group:service.set_cooldown(skill, float(skill.source523_repeat_cadence.cast_delay_ms)/1000.0*service.world._skill_cooldown_factor())
 		last_repeat_interval=float(skill.cast_time)
 		last_repeat_refusal=""
-		service.world.skill_global_cooldown=.3
+		if not own_group:service.world.skill_global_cooldown=.3
 		var concealed: bool=world.is_player_concealed()
 		if concealed:world._break_invisibility()
 		service.vfx.begin_cast(str(id),world.player,target)

@@ -754,7 +754,7 @@ func _cast_impl(record: Dictionary, manual: bool, loading: bool, area_only: bool
 	if ground_area and not manual and not area_only and not _has_area_target(skill): return false
 	if mode in ["attack", "status", "turn_undead"] and not ground_area:
 		if not bool(skill.get("reference_dash_only", false)) or is_instance_valid(world.selected_monster):
-			target = world._skill_target(float(skill.get("range", 240)))
+			target = world._skill_target(float(skill.get("range", 240)), int(skill.get("range_cells", 0)))
 		if not is_instance_valid(target) or target.dead:
 			# An explicit unreachable selection never redirects into a dash.
 			var unselected: bool = not is_instance_valid(world.selected_monster) and world.world_interactions.selections.is_empty()
@@ -1025,6 +1025,7 @@ func _commit_held_cast(skill: Dictionary, mode: String, target: TwilightMonster,
 			elif not area:
 				world.pending_attack["original_skill"] = skill
 				world.pending_attack["original_target_life_id"] = target.life_id
+				if skill.has("range_cells"): world.pending_attack["range_cells"] = int(skill.range_cells)
 		"buff", "counter", "stealth":
 			apply_buff(skill,false,false)
 			var shield: int = int(skill.get("reference_shield", 0))
