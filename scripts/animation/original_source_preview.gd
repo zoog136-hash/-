@@ -1466,6 +1466,7 @@ func _advance_selected_source(delta: float, source_direction: int) -> void:
 		var shown: float = preload("res://scripts/animation/source_presentation_policy.gd").duration(selected)
 		if shown > 0.0: loop_position += clampf(time / shown, 0.0, 1.0)
 	_apply_walk_root_motion(track, frames, source_direction, loop_position, static_track)
+	if _cooked == null and selected_index < _aura_travel.size(): position = -_aura_travel[selected_index][0] * scale
 	if (_reference_bank == null or not _reference_card_context.is_empty()) and _role == "attack" and (static_track or _clock >= total):
 		_source_attack = false
 		_attack_completed = true
@@ -1477,6 +1478,8 @@ func _advance_selected_source(delta: float, source_direction: int) -> void:
 		var state: int = COOKED_STORE.state_for(_cooked_entry, _role, source_direction, int(selected.get("cooked_index", 0)), time, ended)
 		if state >= 0 and state != _cooked_state and COOKED_STORE.apply_state(self, _cooked_sprites, _cooked, state):
 			_cooked_state = state
+			if selected_index < _aura_travel.size():
+				for layer: int in _aura_travel[selected_index].size(): _cooked_sprites[layer].position -= _aura_travel[selected_index][layer]
 		if _is_overlay and not bool(track.loop) and not static_track and _clock >= total:
 			queue_free()
 		return
@@ -2330,7 +2333,70 @@ func make_looping_table_effect(table: String, row: Dictionary, field: String, ex
 	var track: Dictionary = view._playback_tracks.idle.duplicate()
 	track["loop"] = true
 	view._playback_tracks["idle"] = track
+	var key: String = "%d:%d:%d:%s" % [int(view._record.get("source_sprite_id",-1)),int(track.get("source_action_id",-1)),view._overlay_facing,view._cooked != null]
+	if not _aura_travels.has(key): _aura_travels[key] = view._aura_travel_of(track.directions,view._overlay_facing)
+	view._aura_travel = _aura_travels[key]
 	return view
+
+## An aura's walking action carries the step of the walking body: over its 8
+## frames the picture travels one cell in its facing. The body it lies on moves
+## by itself, so that travel is taken off again. Half the distance between two
+## opposite facings, less what it was on the first frame, is the travel, whatever
+## the picture does besides; it counts only when it is an original step (AURA_STEPS), so a picture that is drawn anew
+## for each facing is left alone. Some auras (세인트 카운터 18188) have a layer that
+## stays with the body and one that travels: decided for each layer.
+const AURA_STEPS: Array[Vector2] = [Vector2(48,0), Vector2(24,12), Vector2(24,-12), Vector2(0,24)]
+const AURA_STEP_ERROR: float = 3.0 # mean over the layers; a layer is cut to its pixels
+var _aura_travel: Array = [] # for each frame the travel of each layer
+static var _aura_travels: Dictionary = {} # sprite, action, facing -> its travel
+func _aura_travel_of(directions: Array, own_facing: int) -> Array:
+	var other: int = posmod(own_facing + 4, 8)
+	if directions.size() != 8 or directions[own_facing].size() != 8 or directions[other].size() != 8: return []
+	var moved: Array = []
+	for index: int in 8:
+		var here: PackedVector2Array = _aura_places(directions[own_facing][index], index, own_facing)
+		var there: PackedVector2Array = _aura_places(directions[other][index], index, other)
+		if here.size() != there.size(): return []
+		if index > 0 and here.size() != moved[0].size(): return []
+		for layer: int in here.size(): here[layer] = (here[layer] - there[layer]) / 2.0
+		moved.append(here)
+	var best: Array = []
+	var least: float = AURA_STEP_ERROR
+	for cell: Vector2 in AURA_STEPS:
+		for sense: float in [1.0, -1.0]:
+			var out: Array = []
+			var error: float = 0.0
+			var layers: int = 0
+			var travels: bool = false
+			for index: int in 8:
+				var travel: Vector2 = cell * sense * index / 8.0
+				var row: PackedVector2Array = []
+				for layer: int in moved[index].size():
+					var place: Vector2 = moved[index][layer] - moved[0][layer]
+					var with_body: bool = place.distance_to(travel) <= place.length()
+					row.append(travel if with_body else Vector2.ZERO)
+					error += place.distance_to(row[-1])
+					layers += 1
+					travels = travels or with_body and index == 7
+				out.append(row)
+			if travels and error / layers < least:
+				least = error / layers
+				best = out
+	return best
+
+## The middle of each layer one frame draws, in source pixels.
+func _aura_places(frame: Dictionary, index: int, facing: int) -> PackedVector2Array:
+	var out: PackedVector2Array = []
+	if _cooked != null:
+		var items: PackedInt32Array = _cooked.index.states[COOKED_STORE.state_for(_cooked_entry, "idle", facing, int(frame.get("cooked_index", index)), 0.0, false)]
+		for at: int in range(0, items.size(), COOKED_STORE.FORMAT.ITEM_STRIDE):
+			var image: int = items[at] * 5
+			out.append(Vector2(items[at + 1] + _cooked.index.images[image + 3] / 2.0, items[at + 2] + _cooked.index.images[image + 4] / 2.0))
+		return out
+	# Built from the raw bank the layers move together: the first one stands for all.
+	for layer: Variant in frame.get("layers", []):
+		if layer is Dictionary and layer.get("offset") is Array and layer.offset.size() >= 2: return [Vector2(float(layer.offset[0]), float(layer.offset[1]))]
+	return out
 
 ## True once every page of this cooked picture is a texture, read on worker
 ## threads a pose at a time. A picture without cooked pages is ready at once.

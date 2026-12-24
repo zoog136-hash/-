@@ -32,7 +32,7 @@ static func selections(world: Node) -> Array:
 		["revive", EFFECT.select_table_effect("ConstantData", EVENTS.revive_row(), "Value", context)],
 	]
 	if world.original_skills.stat("dualPotionPct") > 0.0:
-		result.append(["double_potion", EFFECT.select_table_effect("BuffChainingEffect", ROWS.row("BuffChainingEffect", 21), "EffectSpriteId", context, 3)])
+		result.append(["double_potion", EFFECT.select_table_effect("BuffChainingEffect", ROWS.row("BuffChainingEffect", 21), "EffectSpriteId", context, 0)])
 	# The first use of a kind also builds its sprite -> Bonus row map (PC 19 to
 	# 24 ms): a counter shield does that inside the hit it stops.
 	var kinds: Array = ["BuffShieldEffectSpriteID", "BuffPierceShieldEffectSpriteID", "OnBuffRemovedEffectSpriteID"]

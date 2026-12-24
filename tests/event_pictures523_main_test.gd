@@ -90,7 +90,7 @@ func skill_pictures() -> void:
 	check(shown.has(8987), "턴 언데드's instant death: %s" % [shown])
 	shown = await asked(func() -> void: skills.show_bonus_picture(catalog.record_for("데스 리퍼"), "KillNPCDrainEffectSpriteID", world.player.global_position))
 	check(shown.has(21743), "데스 리퍼's drain: %s" % [shown])
-	shown = await asked(func() -> void: skills.show_table_picture("BuffChainingEffect", 21, "EffectSpriteId", 3))
+	shown = await asked(func() -> void: skills.show_table_picture("BuffChainingEffect", 21, "EffectSpriteId", 0))
 	check(shown.has(19173), "a doubled potion: %s" % [shown])
 
 ## Pictures a buff's own Bonus names, through the game events that reach them.

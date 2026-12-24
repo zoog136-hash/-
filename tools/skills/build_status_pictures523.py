@@ -35,9 +35,10 @@ GROUP_KINDS = (213, 261)
 # The groups whose pictures were seen to follow each other: from the last frame of
 # one to the first of the next is no more than an ordinary step, while the same
 # frame of two pictures differs clearly more (263: one shared layer in all three;
-# 392: equal pictures). Not seen, so left out: 113 데스 레이븐, 123 패러독스,
-# 251 아이스 런처, 402 하울 with 버서커(라이징), 424 저지먼트(디바인).
-FOLLOWING_GROUPS = (103, 133, 162, 178, 191, 201, 211, 221, 241, 263, 273, 284, 302, 342, 352, 362, 372, 392, 414)
+# 392: equal pictures; 251 아이스 런처: its walking frames, less their travel).
+# Not seen, so left out: 113 데스 레이븐, 123 패러독스, 402 하울 with
+# 버서커(라이징), 424 저지먼트(디바인).
+FOLLOWING_GROUPS = (103, 133, 162, 178, 191, 201, 211, 221, 241, 251, 263, 273, 284, 302, 342, 352, 362, 372, 392, 414)
 # 총사's rebuilt 매지컬 샷 puts the same debuffs on under these skill IDs.
 SAME_AS = {'m523:spell:17504': 'lmref_964e41aa9b3083bc', 'm523:spell:17274': 'lmref_050018bd28f1dfd0',
            'm523:spell:17494': 'lmref_ad190c228820dd8a'}

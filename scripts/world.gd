@@ -9502,8 +9502,8 @@ func _dual_potion_count(item_class_id: int, held: int, roller: RandomNumberGener
 	var count: int = int(original_skills.stat("dualPotion%d" % item_class_id))
 	if count < 2 or held < count: return 1
 	if roller.randf() * 100.0 >= original_skills.stat("dualPotionPct"): return 1
-	# 더블 포션: BuffBonus BuffChainingEffect 21.
-	original_skills.show_table_picture("BuffChainingEffect", 21, "EffectSpriteId", 3)
+	# 더블 포션: BuffBonus BuffChainingEffect 21; action 3 is its walking one.
+	original_skills.show_table_picture("BuffChainingEffect", 21, "EffectSpriteId", 0)
 	return count
 
 func _source_hp_potion_parameters(heal_amount: int) -> Dictionary:

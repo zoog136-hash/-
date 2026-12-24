@@ -12,7 +12,12 @@ const COOKED = preload("res://scripts/resources/cooked_actor_store.gd")
 var pictures: RefCounted
 
 ## SpriteGroups whose pictures were not seen to follow each other: not shown.
-const UNSEEN_GROUPS := [113, 123, 251, 402, 424]
+## Walking pictures whose own travel cannot be told in every facing: boss auras
+## whose facings are turned (16737, 17152, 17154), and pictures drawn anew or cut
+## differently for each facing (페어리 18782, 23223, 26842, 27907).
+const TURNED_AURAS := [16737, 17152, 17154]
+const UNTOLD_AURAS := [16737, 17152, 17154, 18782, 23223, 26842, 27907]
+const UNSEEN_GROUPS := [113, 123, 402, 424]
 
 func job() -> String: return "기사"
 func marker() -> String: return "STATUS_PICTURES523"
@@ -185,6 +190,7 @@ func auras() -> void:
 	await shown(world.player, 0.3)
 	var walking: Array = live(world.player).filter(func(view: Node) -> bool: return view.visible)
 	check(walking.size() == 1 and walking[0]._playback_tracks.idle.source_action_id == PICTURES.WALK_ACTION, "the walking aura while the body walks")
+	walks_in_place()
 	world.player.velocity = Vector2.ZERO
 	world.active_skill_buffs.clear()
 	pictures.tick(0.1)
@@ -222,6 +228,77 @@ func groups_of_pictures() -> void:
 		world.patch523_npc_spells.player_buffs = {}
 		pictures.tick(0.1)
 		check(not is_instance_valid(group) or group.is_queued_for_deletion(), "and ends with BuffClass %d" % buff)
+
+## The walking action of an aura travels one original cell with the step it was
+## drawn for. On a body that moves by itself every layer has to stay where the
+## first frame has it: checked for every picture of the list in all 8 facings.
+func walks_in_place() -> void:
+	const STEPS: Dictionary = {0:Vector2(-24, -12), 1:Vector2(0, -24), 2:Vector2(24, -12), 3:Vector2(48, 0), 4:Vector2(24, 12), 5:Vector2(0, 24), 6:Vector2(-24, 12), 7:Vector2(-48, 0)}
+	var preview: Node2D = world.player.original_source_preview
+	var walking: int = 0
+	var left: Array = [] # facings whose travel the pictures do not tell
+	var most: float = 0.0
+	var done: Dictionary = {}
+	for id: String in PICTURES.data().statuses:
+		for row: Array in PICTURES.data().statuses[id]:
+			for part: Variant in row.slice(2):
+				var sprite: int = int(part)
+				if done.has(sprite): continue
+				done[sprite] = true
+				if not COOKED.available() and not sprite in [18953, 17216, 22586]: continue # raw: each is decoded
+				var view: Node2D = preview.make_looping_table_effect(PICTURES.ATTR, {"ID":1, "Value":sprite}, "Value", PICTURES.WALK_ACTION)
+				if view == null: continue
+				var directions: Array = view._playback_tracks.idle.directions
+				for facing: int in 8:
+					var travel: Array = view._aura_travel_of(directions, facing)
+					var other: int = posmod(facing + 4, 8)
+					if travel.is_empty():
+						if directions[facing].size() == 8 and directions[other].size() == 8:
+							var near: PackedVector2Array = view._aura_places(directions[facing][7], 7, facing)
+							var far: PackedVector2Array = view._aura_places(directions[other][7], 7, other)
+							var first: PackedVector2Array = view._aura_places(directions[facing][0], 0, facing)
+							var last: PackedVector2Array = view._aura_places(directions[other][0], 0, other)
+							if near.size() != far.size() or near.size() != first.size() or range(near.size()).any(func(at: int) -> bool: return ((near[at] - far[at]) - (first[at] - last[at])).length() > 4.0): left.append("%d:%d" % [sprite, facing])
+						continue
+					walking += 1
+					for index: int in 8:
+						for layer: int in travel[index].size():
+							var step: Vector2 = travel[index][layer]
+							if step != Vector2.ZERO and sprite not in TURNED_AURAS and step != STEPS[facing] * index / 8.0: failures.append("aura %d facing %d frame %d is put back by %s, not by its cell" % [sprite, facing, index, step])
+				if view._cooked != null and not view._aura_travel.is_empty(): most = maxf(most, sway(view))
+				view.free()
+	evidence["walking_facings"] = walking
+	evidence["walking_unknown"] = left
+	evidence["walking_sway"] = snappedf(most, 0.1)
+	check(walking >= (1100 if COOKED.available() else 8), "the walking auras are put back: %d facings" % walking)
+	var unknown: Dictionary = {}
+	for entry: String in left: unknown[int(entry.get_slice(":", 0))] = true
+	check(unknown.keys().all(func(sprite: int) -> bool: return sprite in UNTOLD_AURAS), "only the known odd pictures are left: %s" % [unknown.keys()])
+	var standing: Node2D = preview.make_looping_table_effect(PICTURES.ATTR, {"ID":1, "Value":18953}, "Value", PICTURES.STAND_ACTION)
+	check(standing != null and standing._aura_travel.is_empty(), "a standing aura is left as it is")
+	if standing != null: standing.free()
+
+## How far the drawn layers of the walking 슬로우 aura leave the standing place.
+func sway(view: Node2D) -> float:
+	if int(view._record.source_sprite_id) != 18953: return 0.0
+	var directions: Array = view._playback_tracks.idle.directions
+	world.player.add_child(view)
+	view.set_process(false)
+	var out: float = 0.0
+	var each: float = view.role_direction_seconds("idle", view._overlay_facing) / 8.0
+	view.advance_reference_source(each * 0.5, "idle", view._overlay_facing)
+	for index: int in 8:
+		var same: PackedVector2Array = []
+		var one: PackedVector2Array = view._aura_places(directions[view._overlay_facing][index], index, view._overlay_facing)
+		var two: PackedVector2Array = view._aura_places(directions[posmod(view._overlay_facing + 4, 8)][index], index, posmod(view._overlay_facing + 4, 8))
+		for layer: int in one.size(): same.append((one[layer] + two[layer]) / 2.0) # the place without any step
+		for layer: int in same.size():
+			var sprite: Sprite2D = view._cooked_sprites[layer]
+			var middle: Vector2 = sprite.position + sprite.region_rect.size / 2.0
+			out = maxf(out, middle.distance_to(same[layer]))
+		view.advance_reference_source(each, "idle", view._overlay_facing)
+	check(out <= 1.0, "슬로우's aura stays on the walking body: %.1f px" % out)
+	return out
 
 func player_states() -> void:
 	world.player.apply_stun(5.0)
