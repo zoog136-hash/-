@@ -231,7 +231,7 @@ static func admit(record: Dictionary, host_map_id: String, explicit_catalog: Ref
 		return hold("authoritative_source_context_mismatch")
 	if latest_npc.get("Sprite") != record.source_m_sprite_id: return hold("patch523_sprite_changed")
 	if SELECTION.bodiless_spawn_held(int(record.source_m_sprite_id)): return hold("patch523_original_body_absent_in_bank")
-	if view.get("NpcLevel") != baseline.spawn_view.NpcLevel or view.get("NpcLevel") != prior.spawn_view.get("NpcLevel") or record.get("source_m_spawn_npc_level") != view.NpcLevel: return hold("patch523_spawn_level_changed")
+	if view.get("NpcLevel") != baseline.spawn_view.NpcLevel or view.get("NpcLevel") != prior.spawn_view.get("NpcLevel") or record.get("source_m_spawn_npc_level") != load("res://scripts/monsters/npc_second_form523.gd").spawn_level(npc_id, int(view.NpcLevel)): return hold("patch523_spawn_level_changed")
 	for key: String in ["ID", "LandID", "StartX", "StartY", "EndX", "EndY"]:
 		if territory.get(key) != baseline.territory.get(key) or prior.territory.get(key) != baseline.territory.get(key): return hold("patch523_territory_changed")
 	# The current renderer/combat contract is base508. Changes need their own
