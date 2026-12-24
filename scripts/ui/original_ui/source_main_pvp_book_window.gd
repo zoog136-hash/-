@@ -5,11 +5,12 @@ extends "res://scripts/ui/original_ui/source_main_window_kit.gd"
 ## - PVP 기록 tab (PVPBook_Tab_Record): one PVPBook_List_Record per recorded
 ##   kill of / death to an AI user, newest first (time in Korea time, 처치 or
 ##   사망, the AI user's name and clan). 전체 / 처치 / 사망 filter the list.
-## - 복수 요청 tab (PVPBook_Tab_Revenge): one PVPBook_List_Revenge per AI user
-##   the player holds a grudge against (killed the player; the existing
-##   grudge time), with the death time. Btn_Revenge names the original
-##   PVPBook Revenge / RevengeTeleport cost (젬 10); the revenge teleport has
-##   no TWILIGHT feature yet, so it moves nothing.
+## - 복수 요청 tab (PVPBook_Tab_Revenge): one PVPBook_List_Revenge per death of
+##   the last 12 hours to an AI user, with the death time. Btn_Revenge asks in
+##   the game's confirmation and moves the player next to him for 다이아
+##   (ai_users/pvp_revenge.gd). Its title carries the used count like the
+##   original button of PVPBook_Popup_OpponentInfo ("0/1"); this row has no
+##   count label of its own.
 ## - PVP 랭킹 panel (both tabs): the published order of ai_users/pvp_ranking.gd,
 ##   one PVPBook_List_Ranking per rank, the player's own row, the refresh and
 ##   reset times. A row opens PVPBook_Popup_Ranking (score, 전적, active 랭커
@@ -28,6 +29,7 @@ const ROWS_OF={"record":RECORD_ROW,"revenge":REVENGE_ROW,"rank":RANK_ROW}
 const LISTS={"record":A+"PVPBook_Tab_Record/Nd_PVPRecord/Nd_ListView/ListView",
 	"revenge":A+"PVPBook_Tab_Revenge/Nd_RevengeList/Nd_ListView/ListView",
 	"rank":A+"Nd_PVPRanking/Nd_ListView/ListView"}
+const REVIEW=preload("res://scripts/ui/original_ui/source_main_awakening_review.gd")
 const FALLBACK_FONT=preload("res://assets/fonts/NotoSansKR.ttf")
 const HELP=preload("res://scripts/ui/original_ui/source_main_pvp_help_window.gd")
 const BLEND=preload("res://scripts/ui/original_ui/source_blend.gd")
@@ -224,6 +226,7 @@ func _build_row(entry: Variant, key: String, part: String) -> Dictionary:
 	cell["fallback"]=_fallback_font(built.scene,cell.out)
 	built.scene.set_meta("pvp_book_row",cell)
 	if part=="rank":_class_picture(built.scene,cell.out,"Panel/Icon_Class",_who(entry)["class"],true)
+	elif part=="revenge":_revenge_title(built.scene,cell.out,entry)
 	return built
 
 ## A text's font is chosen when its scene is built: a name with a glyph that
@@ -244,6 +247,7 @@ func _write_row(scene: Node2D, part: String, entry: Variant) -> bool:
 	var spec: Dictionary=_row_spec(part,entry,cell.target)
 	if not _apply_changed_bindings(scene,cell.out,cell.spec,spec):return false
 	if part=="rank" and entry!=cell.target.entry:_class_picture(scene,cell.out,"Panel/Icon_Class",_who(entry)["class"],true)
+	elif part=="revenge" and entry!=cell.target.entry:_revenge_title(scene,cell.out,entry)
 	cell.target.entry=entry
 	cell.spec=spec
 	return true
@@ -274,6 +278,10 @@ func _revenge_spec(entry: Dictionary, target: Dictionary) -> Dictionary:
 		"Panel/Nd_Opponent/Icon_Class":{"visible":false},"Panel/Nd_Opponent/Label_Name":{"role":"source_text","text":"Lv.%d %s" % [int(entry.level),str(entry.name)]},
 		"Panel/Nd_Guild/Icon_Clan":{"visible":false},"Panel/Nd_Guild/Label_Name":{"role":"source_text","text":_clan_name(str(entry.clan))},
 		"Panel/Btn_Revenge":{"activate":_behind("_row_tap",["revenge",target])}}
+
+func _revenge_title(scene: Node2D, out: Dictionary, entry: Dictionary) -> void:
+	var located: Dictionary=_locate(scene,out,"Panel/Btn_Revenge")
+	if located.get("ok",false):located.player.source_nodes[located.offset].get_meta("source_button")._title.set_source_text("복수" if int(entry.limit)==0 else "복수 %d/%d" % [entry.used,entry.limit])
 
 ## --- PVP 랭킹 --------------------------------------------------------------------
 
@@ -415,7 +423,8 @@ func _class_picture(root: Node2D, out: Dictionary, path: String, stem: String, g
 func _ranking_mark() -> Array:
 	var ranking: RefCounted=_ranking()
 	var book: Array=_state().state.pvp_book
-	return [ranking.week,ranking.sorts,ranking.score(STATE.PLAYER),book.size(),int(book[-1].get("at",0)) if not book.is_empty() else 0]
+	var open: Array=_state().revenge_targets().map(func(row: Dictionary) -> int:return row.used) if tab=="revenge" else []
+	return [ranking.week,ranking.sorts,ranking.score(STATE.PLAYER),book.size(),int(book[-1].get("at",0)) if not book.is_empty() else 0,open]
 
 func _tick() -> void:
 	if not is_open() or _state()==null or not _dragging.is_empty():return
@@ -475,7 +484,18 @@ func _filter(next: String) -> Dictionary:
 
 func _revenge_tap(entry: Dictionary) -> Dictionary:
 	if _dragged():return {"ok":true,"ignored_after_drag":true}
-	# The revenge teleport has no feature here: release builds give the
-	# original generic notice, developer builds name the open point.
-	_message("%s 복수 · 원본 비용 젬 10 · 복수 순간이동 미해석" % str(entry.name) if preload("res://scripts/boot/build_flags.gd").developer_ui() else "지금은 이용할 수 없습니다.")
-	return {"ok":true,"moved":false}
+	var revenge: Object=world().ai_users.revenge
+	var offer: Dictionary=revenge.quote(entry.id,entry.at)
+	if not offer.ok:
+		_message(offer.reason)
+		return {"ok":true,"moved":false,"refused":offer.reason}
+	var body: String="%s\n비용 : 다이아 %d\n%s" % [revenge.question(offer.name),offer.cost,revenge.count_text(offer.used,offer.limit)]
+	REVIEW.request(hud(),"복수",body,"확인",func(_count: int) -> void:_revenge_use(offer.id,offer.at,offer.cost))
+	return {"ok":true,"moved":false,"asked":true}
+
+## Arrived beside a hostile user: the window closes like the other teleport
+## windows, so he can be seen. A refusal leaves it open.
+func _revenge_use(id: String, at: int, cost: int) -> void:
+	var result: Dictionary=await world().ai_users.revenge.use(id,at,cost)
+	_message(result.reason)
+	if result.ok and is_open():_close_requested()
