@@ -421,6 +421,12 @@
    "args": ["--require-box-ui"],
    "reason": "Require the installed selection-to-quantity path on a native receipt, including write rejection and inventory reload."
   },
+  "character_account_main_test": {
+   "reason": "원본 523 표와 카드가 필요합니다: 실제 Main에서 캐릭터 둘을 번갈아 저장하고 불러와 돈·스킬·칸·장비는 따로, 카드는 함께 남는지와 저장 파일을 봅니다. 자기만의 빈 프로필(ISOLATED_CHECKS)에서 돌므로 그 표시를 켭니다.",
+   "env": {
+    "TWILIGHT_CHARACTER_REGRESSION_ISOLATED": "1"
+   }
+  },
   "player_notice_wording_main_test": {
    "reason": "원본 묶음을 바닥에 내려놓을 때의 안내 문구를 실제 원본 아이템으로 확인한다."
   },
