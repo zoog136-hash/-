@@ -34,6 +34,8 @@ const SPANS: Dictionary={
 ## the CSB holds an older sentence (a constant: TextDesc has no index).
 const SYNERGY_NOTE: String="스킬 조합 요건을 만족하면 시너지 스킬이 활성화됩니다."
 const COLUMNS: int=5
+## Own words: the original scene has one list and no caption.
+const CAPTIONS: Dictionary={false:"레벨이 오를 때 나오는 카드",true:"새로고침으로 나오는 카드"}
 ## Over the card choice (140), as the other popups over their windows.
 const Z_INDEX: int=160
 var member: String=SYNERGY
@@ -68,10 +70,18 @@ func open_synergy(parent: Node, model: Dictionary, orim: Dictionary) -> Dictiona
 	return _open(parent,SYNERGY,synergy_rows(model,orim))
 
 func open_chances(parent: Node, model: Dictionary, orim: Dictionary) -> Dictionary:
-	var found: Array=chance_cells(model,orim)
+	return _open(parent,CHANCE,chance_lines(model,orim))
+
+## Both draws, each under its own caption: a level-up's cards and those of a
+## 새로고침 (no synergy; hidden skills only there).
+static func chance_lines(model: Dictionary, orim: Dictionary) -> Array:
 	var lines: Array=[]
-	for at: int in range(0,found.size(),COLUMNS):lines.append(found.slice(at,at+COLUMNS))
-	return _open(parent,CHANCE,lines)
+	for refreshed: bool in [false,true]:
+		var found: Array=chance_cells(model,orim,refreshed)
+		if found.is_empty():continue
+		lines.append([{"caption":CAPTIONS[refreshed]}])
+		for at: int in range(0,found.size(),COLUMNS):lines.append(found.slice(at,at+COLUMNS))
+	return lines
 
 func _open(parent: Node, shown: String, found: Array) -> Dictionary:
 	if found.is_empty():return _fail("source_orim_skill_popup_rows_empty")
@@ -102,14 +112,11 @@ static func _skill(model: Dictionary, orim: Dictionary, gid: int) -> Dictionary:
 	var level: int=int(held) if held!=null else 0
 	return {"type":str(model.groups.get(gid,{}).get("type","")),"level":level,"owned":held!=null,"view":ORIM_CARDS.view(model,gid,level)}
 
-## [{type, level, percent, view}]: the draw's own candidates at the level a card would give.
-static func chance_cells(model: Dictionary, orim: Dictionary) -> Array:
-	var pool: Array=RUN.candidates(model,orim)
-	var found: Array=[]
-	for gid: int in pool:
-		var held: Variant=orim.spells.get(str(gid))
-		var level: int=int(held)+1 if held!=null else 0
-		found.append({"group":gid,"type":str(model.groups[gid].type),"level":level,"percent":100.0/float(pool.size()),"view":ORIM_CARDS.view(model,gid,level)})
+## [{group, type, level, hidden, percent, view}]: the draw's own candidates at
+## the level a card would give.
+static func chance_cells(model: Dictionary, orim: Dictionary, refreshed: bool=false) -> Array:
+	var found: Array=RUN.card_chances(model,orim,refreshed)
+	for cell: Dictionary in found:cell["view"]=ORIM_CARDS.view(model,int(cell.group),int(cell.level))
 	return found
 
 ## Label_Probability is authored as "0.00000%"; the scene's own notice says the
@@ -166,9 +173,16 @@ func _synergy_row(row: Dictionary, key: String) -> Dictionary:
 
 func _chance_row(cells: Array, key: String) -> Dictionary:
 	var spec: Dictionary={}
+	var caption: String=str(cells[0].get("caption",""))
 	for index: int in COLUMNS:
 		var panel: String="Panel_OrimSkill/Panel_%d" % (index+1)
-		if index>=cells.size():
+		# The authored label ends at its panel's right edge, so a caption stands in
+		# the middle panel.
+		if not caption.is_empty() and index==COLUMNS/2:
+			spec[panel+"/Inventory_Slot"]={"exclude":true}
+			spec[panel+"/Label_Probability"]={"role":"source_text","text":caption}
+			continue
+		if not caption.is_empty() or index>=cells.size():
 			spec[panel]={"exclude":true}
 			continue
 		spec.merge(_slot(cells[index],panel+"/Inventory_Slot",true))
@@ -176,7 +190,7 @@ func _chance_row(cells: Array, key: String) -> Dictionary:
 	var out: Dictionary={}
 	var built: Dictionary=_scene_of(CHANCE_ROW,spec,out,key)
 	if not built.get("ok",false):return built
-	for index: int in cells.size():
+	for index: int in cells.size() if caption.is_empty() else 0:
 		Slots.show_picture(built.scene,out,"Panel_%d/Inventory_Slot/Panel/%s" % [index+1,Slots.PICTURE],int(cells[index].view.get("spell",0)))
 	built["origin"]=_row_geometry(CHANCE_ROW).origin
 	return built
