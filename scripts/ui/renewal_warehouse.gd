@@ -100,9 +100,10 @@ func rows_for(is_deposit: bool) -> Array[Dictionary]:
 	var stacks: Dictionary = storage.get("stacks")
 	var physical: Dictionary = world.get("item_instances") if is_deposit else storage.get("instances")
 	var amounts: Dictionary = world.get("inventory") if is_deposit else stacks
-	# The bag's own mark (E) decides which copy is worn, never the name.
+	# The worn copy by its physical ID, a stone in the second or third domination
+	# slot included; the bag's own mark alone knows worn ammunition by name.
 	var bag: Object = hud.get("lineage_inventory_ui") if is_instance_valid(hud) else null
-	var worn: Callable = func(reference: String) -> bool: return is_deposit and is_instance_valid(bag) and bag.has_method("_is_item_equipped") and bag._is_item_equipped(reference)
+	var worn: Callable = func(reference: String) -> bool: return is_deposit and (reference.contains("@@@") and world._is_instance_equipped(reference.get_slice("@@@",1)) or is_instance_valid(bag) and bag.has_method("_is_item_equipped") and bag._is_item_equipped(reference))
 	var physical_ids: Dictionary = {}
 	var receipt_names: Dictionary = {}
 	for id: String in physical:

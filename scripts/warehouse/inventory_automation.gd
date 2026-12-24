@@ -6,6 +6,7 @@ const BUYBACK = preload("res://scripts/shop/local_buyback.gd")
 const STORAGE = preload("res://scripts/warehouse/local_warehouse.gd")
 const SOURCE_RULES = preload("res://scripts/warehouse/inventory_source523.gd")
 const EQUIPMENT_CATEGORIES = preload("res://scripts/warehouse/equipment_category_selection.gd")
+const STACK = preload("res://scripts/loot/current523_native_stack.gd")
 const HELD_TRADE = preload("res://scripts/quests/quest_held_trade523.gd")
 const MAINTENANCE = preload("res://scripts/warehouse/inventory_maintenance.gd")
 const BLESSED_STACKS = preload("res://scripts/loot/patch523_monster_drops.gd")
@@ -182,6 +183,13 @@ func set_source_only(enabled: bool) -> Dictionary:
 func set_native_price(_id: String, _price: int) -> Dictionary:
 	return {"ok":false,"reason":"원본 매입 목록(BuyList) 가격만 사용합니다 · 자체 매입값은 쓰지 않습니다"}
 
+## Units of a stack no physical receipt claims. A sale or deposit by name moves
+## only the count: with a receipt behind it the owner refuses the save, and with it the
+## whole plan.
+func _unreceipted(name: String, inventory: Dictionary, physical: Dictionary, deposit: bool) -> int:
+	var ids: Array = physical.keys().filter(func(id: Variant) -> bool: return physical[id] is Dictionary and physical[id].get("name") == name and physical[id].has(STACK.RECEIPT))
+	return int(inventory.get(name,0)) if ids.is_empty() else STACK.warehouse_legacy_quantity(world,name,inventory.get(name,0),physical,ids,deposit)
+
 ## The merchant list's decision (sellable523.gd): what an NPC would not take by
 ## hand, automatic and schedule sale do not take either. Which currency an
 ## automatic sale pays is not decided here.
@@ -291,6 +299,12 @@ func preview(mode: String, base: Dictionary = {}, configuration: Dictionary = {}
 		var count: int = 1 if id != "" else maxi(0,available-int(rule.get("keep",0)))
 		if id != "" and int(rule.get("keep",0)) > 0: count = 0
 		if count == 0: continue
+		if id == "":
+			var free: int = _unreceipted(name,inventory,physical,mode == "deposit")
+			if free < 1:
+				skipped.append(name + (" · 원본 묶음은 자동으로 팔 수 없습니다 · 상인에게 직접 판매하세요" if mode == "sell" else " · 원본 묶음은 자동으로 맡길 수 없습니다 · 창고에서 직접 맡기세요"))
+				continue
+			count = mini(count,free)
 		if count > STORAGE.MAX_STORED: return {"ok":false,"reason":"소지 수량 범위를 확인해주세요"}
 		var before: int = wallet
 		var price_basis: String = ""

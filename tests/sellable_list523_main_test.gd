@@ -11,6 +11,9 @@ const SALE_OWNER := preload("res://scripts/shop/local_buyback.gd")
 const DROP := preload("res://scripts/loot/patch523_monster_drops.gd")
 var pack_ran: bool = false
 var boots: String = ""
+var stone: String = ""
+const STONE := 323353
+const SHARD := 111573 # [재료] 영혼석 파편 (각인): BuyList, storable, weightless
 
 func run() -> void:
 	root.size = Vector2i(2000, 897)
@@ -40,7 +43,7 @@ func shot(label: String) -> void:
 		root.get_texture().get_image().save_png(arg.trim_prefix("--shots=").path_join(label + ".png"))
 
 func _exercise() -> void:
-	for item_id: int in [BOOTS, POTION, UNSALEABLE_SCROLL]:
+	for item_id: int in [BOOTS, POTION, UNSALEABLE_SCROLL, STONE, SHARD]:
 		var rec: Dictionary = world.source_item_definition(item_id).get("native_record", {})
 		if world._catalog_item_from_source_id(str(rec.get("sourceId", ""))).is_empty(): world.catalog_db["아이템"].append(rec)
 	world._index_catalog_item_sources()
@@ -51,6 +54,8 @@ func _exercise() -> void:
 		{"item_class_id":POTION, "amount":20, "bless_raw":1, "enchant":0},
 		{"item_class_id":POTION, "amount":3, "bless_raw":2, "enchant":0},
 		{"item_class_id":UNSALEABLE_SCROLL, "amount":2, "bless_raw":1, "enchant":0},
+		{"item_class_id":STONE, "amount":2, "bless_raw":1, "enchant":0},
+		{"item_class_id":SHARD, "amount":100, "bless_raw":1, "enchant":0},
 	], {"kind":"sellable_list_test", "initial_level_origin":"twilight_debug_default_zero"}), "stock: " + str(world.hud.message_label.text)): return
 	await _save_worker()
 	var copies: Array = _ids(boots).filter(func(id: String) -> bool: return int(world.item_instances[id].get("level", 0)) == 0)
@@ -59,6 +64,12 @@ func _exercise() -> void:
 	await frames(10)
 	await _save_worker()
 	if not check(copies.size() == 4 and world._is_instance_equipped(worn) and copies.slice(1).all(func(id: String) -> bool: return not world._is_instance_equipped(id)), "one of four equal copies is worn: " + str(world.hud.message_label.text)): return
+	# A stone in the second domination slot is worn outside equipped_items.
+	world.level = 85
+	var stones: Array = world.domination_stones.bag_stones()
+	if not check(stones.size() == 2 and world.domination_stones.equip(str(stones[0].instance_id), 1).ok, "one of two domination stones is worn in slot 2"): return
+	stone = str(stones[0].instance_id)
+	await _save_worker()
 	await _warehouse(worn, copies)
 	world.hud._close_workspace()
 	await frames()
@@ -79,8 +90,9 @@ func _warehouse(worn: String, copies: Array) -> void:
 	check(copies.all(func(id: String) -> bool: return boots + "@@@" + id in references), "all four copies are listed on the bag side")
 	var marks: Array = references.filter(func(reference: String) -> bool: return _marked(reference))
 	evidence["marks"] = marks
-	# What the bag itself marks, whatever else the new character wears.
-	check(marks == references.filter(func(reference: String) -> bool: return world.hud.lineage_inventory_ui._is_item_equipped(reference)) and boots + "@@@" + worn in marks and copies.slice(1).all(func(id: String) -> bool: return not boots + "@@@" + id in marks), "the mark is on exactly the worn copy: %s" % [marks])
+	evidence["bag marks a stone in slot 2"] = world.hud.lineage_inventory_ui._is_item_equipped(str(world.item_instances[stone].name) + "@@@" + stone)
+	check(marks == references.filter(func(reference: String) -> bool: return world._is_instance_equipped(reference.get_slice("@@@", 1))) and boots + "@@@" + worn in marks and copies.slice(1).all(func(id: String) -> bool: return not boots + "@@@" + id in marks), "the mark is on exactly the worn copy: %s" % [marks])
+	check(marks.any(func(reference: String) -> bool: return reference.ends_with(stone)) and marks.size() == 2, "and on the stone of slot 2, not on its twin")
 	await shot("warehouse-worn")
 	var before: Array = [world.inventory.duplicate(), world.warehouse.stacks.duplicate(), FileAccess.get_sha256(world.save_path())]
 	if await _hit(_slot(window, "bag", boots + "@@@" + worn), "worn copy"):
@@ -190,23 +202,33 @@ func _merchant(worn: String, copies: Array) -> void:
 	await _automatic()
 	await _cost(window)
 
-## Automatic sale of a receipted original stack registered by name.
+## Automatic sale and deposit by name take only units without a receipt; the
+## receipted rest is skipped with a reason and never fails the whole plan.
 func _automatic() -> void:
+	var shard: String = str(world.source_item_definition(SHARD).native_record.name)
 	var potion: String = str(world.source_item_definition(POTION).native_record.name)
 	var auto: RefCounted = world.inventory_automation
-	var set_up: Dictionary = auto.set_target("sell", potion, "", true)
-	var held: int = _count(potion)
-	var gold: int = world.gold
-	var plan: Dictionary = auto.preview("sell")
-	var done: Dictionary = auto.execute("sell", str(plan.get("stamp", "")))
-	evidence["decision"] = SELLABLE.decide(world, {"name":potion, "instance_id":""}, null, true)
-	evidence["rule"] = world.source_shop.sale_rule(potion, 1, "")
-	evidence["auto_quote"] = auto.sale_quote(potion, 1, "", world.inventory, world.item_instances, 0, false)
-	evidence["legacy_auto"] = _name_debit(auto, potion)
-	evidence["automatic"] = [set_up, plan.get("cart", plan.get("reason", "")), plan.get("skipped", []), done.get("reason", "ok"), held, _count(potion), world.gold - gold]
+	for name: String in [shard, potion]: world.loot_catalog.by_name[name] = world._find_catalog_item_record(name)
+	check(_count(shard) == 100 and _ids(shard).size() == 1, "100 receipted shards")
+	evidence["owner on a debit by name"] = _name_debit(auto, shard)
+	check(not str(evidence["owner on a debit by name"]).ends_with(": "), "a debit by name alone is what the stack owner refuses")
+	for mode: String in ["sell", "deposit"]:
+		var added: Dictionary = auto.set_target(mode, shard, "", true)
+		if not check(added.ok, mode + " rule for shards: " + str(added.get("reason", ""))): return
+		var plan: Dictionary = auto.preview(mode)
+		check(plan.ok and plan.cart.is_empty() and plan.skipped.size() == 1 and str(plan.skipped[0]).contains("직접"), mode + ": a fully receipted stack is skipped with a reason: %s" % [plan.get("skipped", plan.get("reason", ""))])
+		world.inventory[shard] = _count(shard) + 30
+		world.mark_ownership_changed()
+		var gold: int = world.gold
+		plan = auto.preview(mode)
+		var done: Dictionary = auto.execute(mode, str(plan.get("stamp", "")))
+		await _save_worker()
+		check(done.ok and _count(shard) == 100 and _rest_of(shard) == 100 and (world.gold > gold if mode == "sell" else int(world.warehouse.stacks.get(shard, 0)) == 30), mode + ": the 30 older units move, the 100 receipted ones stay: %s" % [done.get("reason", plan.get("cart", []))])
+		auto.set_target(mode, shard, "", false)
 
-## What an automatic sale of a receipted stack by name does without the shared
-## decision: count and receipt after the debit, judged by the stack owner.
+func _rest_of(item: String) -> int:
+	return _ids(item).reduce(func(sum: int, id: String) -> int: return sum + int(world.item_instances[id].get(STACK.QUANTITY, 0)), 0)
+
 func _name_debit(auto: RefCounted, item: String) -> String:
 	var bag: Dictionary = world.inventory.duplicate(true)
 	var things: Dictionary = world.item_instances.duplicate(true)

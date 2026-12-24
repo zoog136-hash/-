@@ -17,7 +17,7 @@ static func listed(world: Node, row: Dictionary, diamonds: RefCounted, memo: Dic
 	if world._item_locked(name) or not id.is_empty() and (world._item_locked(name, id) or world._is_instance_equipped(id)): return false
 	var entry: Dictionary = world.item_instances.get(id, {})
 	if name.begins_with(HELD_TRADE.PREFIX) or HELD_TRADE.from_quest(world, id): return decide(world, row, diamonds, true).ok
-	var key: Array = [name, id.is_empty(), entry.get("level", 0), entry.get("bless_state", ""), entry.get("blessed", false), entry.has(STACK.RECEIPT), entry.has(STACK.TOKEN_RANK), row.get("legacy_stack", false)]
+	var key: Array = [name, id.is_empty(), entry.get("level", 0), world.source_shop.owned_bless(entry.get("record", {}), entry), entry.has(STACK.RECEIPT), entry.has(STACK.TOKEN_RANK), row.get("legacy_stack", false)]
 	if not memo.has(key): memo[key] = decide(world, row, diamonds, true).ok
 	return memo[key]
 
