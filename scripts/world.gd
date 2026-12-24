@@ -32,6 +32,7 @@ var equipment523 = EQUIPMENT523_SERVICE.new()
 var alchemy_held_items = preload("res://scripts/equipment523/alchemy_held_use.gd").new()
 var source_ground_acquisitions = preload("res://scripts/loot/source523_ground_acquisition.gd").new()
 
+var player_debuffs = preload("res://scripts/ui/player_debuffs523.gd").new()
 var patch523_npc_spells = preload("res://scripts/monsters/patch523_npc_combat.gd").new()
 const MONSTERBOOK523_RUNTIME = preload("res://scripts/monsterbook/monsterbook523_runtime.gd")
 var monsterbook523_runtime = MONSTERBOOK523_RUNTIME.new()
@@ -1094,8 +1095,11 @@ func _process_frame(delta: float) -> void:
 	var step: int = FRAME_HITCH.now()
 	EQUIPMENT523_INVOKE_DEBUFF.tick(self,delta)
 	equipment523.tick(self,delta)
-	if death_recovery.blocked(): return
+	if death_recovery.blocked():
+		player_debuffs.frame(self,delta)
+		return
 	patch523_npc_spells.tick(delta)
+	player_debuffs.frame(self,delta)
 	_update_source_optimization()
 	# No auto-save, auto-hunt or keyboard commands until the new class is
 	# chosen. Otherwise a default-class save can silently bypass creation.
@@ -9986,6 +9990,30 @@ func _try_publish_speed_buff_hud(debited: bool) -> bool:
 		hud.publish_counted_item_debit(effective_quickslots(), inventory, self_mode_enabled, change.name)
 	hud.publish_speed_buff_state(_combined_active_buffs(), updates)
 	FRAME_HITCH.detail("item.buff_hud",started)
+	return true
+
+## The shown stats a monster's debuff moves (player_debuffs523.gd SHOWN), read
+## live, without the rest of the sheet, the bag or the quickslots. False when
+## nothing shown moved, or when a pending full publish brings them anyway.
+func publish_debuff_stats(keys: Array[String]) -> bool:
+	var state: Dictionary = hud.character_state
+	if stat_hud_refresh_pending or not state.has("ac") or not hud.has_method("publish_speed_buff_state"): return false
+	var started: int = FRAME_HITCH.now()
+	var readers: Dictionary = {"melee_damage":_melee_damage_stat, "melee_accuracy":_melee_accuracy_stat, "ranged_damage":_ranged_damage_stat, "ranged_accuracy":_ranged_accuracy_stat,
+		"magic_accuracy":_magic_accuracy_stat, "ac":_effective_ac, "er":_effective_er, "mr":_effective_mr, "damage_reduction":_damage_reduction_stat,
+		"attack_speed_bonus":_effective_attack_speed_bonus_percent, "attack_interval":_normal_attack_interval,
+		"move_speed_bonus":func() -> float: return (_effective_move_speed_multiplier()-1.0)*100.0}
+	var updates: Dictionary = {}
+	_stat_memo_begin()
+	for key: String in keys:
+		var value: Variant = readers[key].call()
+		if state.get(key) != value: updates[key] = value
+	_stat_memo_end()
+	if updates.is_empty(): return false
+	updates.merge({"hp":hp, "mp":mp})
+	state.merge(updates, true)
+	hud.publish_speed_buff_state(_combined_active_buffs(), updates)
+	FRAME_HITCH.detail("hud.debuff_stats", started)
 	return true
 
 ## A timed effect or its expiry changes combat stats and may debit a proven
