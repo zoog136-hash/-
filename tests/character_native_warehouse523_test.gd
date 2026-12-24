@@ -75,6 +75,9 @@ func check(ok: bool, label: String) -> bool:
 func read_payload(path: String) -> Dictionary:
 	var parser := JSON.new()
 	if parser.parse(FileAccess.get_file_as_string(path)) != OK or not parser.data is Dictionary: return {}
+	# The file keeps the selected character once (#707); the game expands it
+	# before validating (account_store.open, World's load).
+	ACCOUNT.expand(parser.data)
 	return parser.data
 
 func typed(value: Variant) -> Variant:

@@ -1,0 +1,27 @@
+extends RefCounted
+## The one decision whether an NPC buys an owned item, and how: the merchant's
+## list, a tap on it and automatic / schedule sale all ask here. It holds no
+## price rule of its own; each answer is the quote the sale itself uses.
+## `row` is a bag row {name, instance_id, …}. {ok, route, quote} or {ok:false,
+## reason}. route: "diamond" (hero_buyback523), "original" (BuyList,
+## source_shop.sale_rule), "existing" (inventory_automation.sale_quote).
+const HELD_TRADE = preload("res://scripts/quests/quest_held_trade523.gd")
+
+## `listing`: decide the item only, not the wallet or a running transaction.
+static func decide(world: Node, row: Dictionary, diamonds: RefCounted, listing: bool = false) -> Dictionary:
+	var name: String = str(row.get("name", ""))
+	var id: String = str(row.get("instance_id", ""))
+	if world._item_locked(name) or world._item_locked(name, id): return {"ok":false, "reason":"잠긴 아이템은 판매할 수 없습니다"}
+	if not id.is_empty() and world._is_instance_equipped(id): return {"ok":false, "reason":"장착 중인 장비는 판매할 수 없습니다"}
+	if diamonds != null:
+		var gems: Dictionary = diamonds.quote(world, row, 1, listing)
+		if not gems.is_empty(): return {"ok":gems.ok, "route":"diamond", "quote":gems, "reason":str(gems.get("reason", ""))}
+	# The original buy row first (source523 BuyList), else the existing sale.
+	var shop: Object = world.source_shop
+	var quote: Dictionary = shop.sale_rule(name, 1, id) if listing else shop.sale_quote(name, 1, id)
+	if quote.ok: return {"ok":true, "route":"original", "quote":quote, "reason":""}
+	# Both rows of a mixed original stack use the original buy row.
+	if not (row.get("native_stack", false) or row.get("legacy_stack", false) or name.begins_with(HELD_TRADE.PREFIX)):
+		var existing: Dictionary = world.inventory_automation.sale_quote(name, 1, id, world.inventory, world.item_instances, 0 if listing else int(world.gold), false)
+		if existing.get("ok", false): return {"ok":true, "route":"existing", "quote":existing, "reason":""}
+	return {"ok":false, "reason":str(quote.get("reason", "판매할 수 없는 아이템입니다"))}

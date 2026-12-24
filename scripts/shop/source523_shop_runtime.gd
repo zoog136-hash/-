@@ -1746,6 +1746,16 @@ func _owned_class(name: String, id: String) -> Dictionary:
 func sale_quote(name: String, quantity: int, id: String = "") -> Dictionary:
 	var ready: Dictionary = _ready_for_action()
 	if not ready.ok: return ready
+	var rule: Dictionary = sale_rule(name, quantity, id)
+	if not rule.ok: return rule
+	var total: Dictionary = Catalog._checked_product([rule.unit, quantity])
+	if not total.ok or int(world.gold) > LIMIT - int(total.value): return fail("판매 금액 범위 초과")
+	rule["payment"] = int(total.value)
+	return rule
+
+## Whether this item sells at the original buy row, whatever the wallet or a
+## running transaction: sale_quote and the sale list (sellable523.gd) share it.
+func sale_rule(name: String, quantity: int, id: String = "") -> Dictionary:
 	if quantity < 1: return fail("판매 수량 오류")
 	var held: Dictionary = {}
 	if name.begins_with(HELD_TRADE.PREFIX):
@@ -1783,9 +1793,7 @@ func sale_quote(name: String, quantity: int, id: String = "") -> Dictionary:
 		# A name row may sell only the older stock above all exact claims.
 		if not ids.is_empty() and quantity > STACK.warehouse_legacy_quantity(world, name, world.inventory[name], world.item_instances, ids, false):
 			return fail("선택한 수량이 이전 저장 보유량을 초과합니다")
-	var total: Dictionary = Catalog._checked_product([each, quantity])
-	if not total.ok or int(world.gold) > LIMIT - int(total.value): return fail("판매 금액 범위 초과")
-	return {"ok": true, "name": name, "id": id, "quantity": quantity, "unit": each, "payment": int(total.value), "equipment": equipment, "held": held, "item_class_id": int(owned.class_id), "buy_row": int(row.ID), "price_basis": str(priced.price_basis)}
+	return {"ok": true, "name": name, "id": id, "quantity": quantity, "unit": each, "equipment": equipment, "held": held, "item_class_id": int(owned.class_id), "buy_row": int(row.ID), "price_basis": str(priced.price_basis)}
 
 ## The original sale price of one ItemClass: its BuyList row (MerchantGoods
 ## DialogActionTypeID 2, normal bless, +0) at ItemClass.Cost × Percentage / 100

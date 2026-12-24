@@ -295,6 +295,8 @@ func _row_spec(side: String, line: int, prefix: String) -> Dictionary:
 		var row: Dictionary=listing[at] if at<listing.size() else {}
 		spec[key+"Sp_IconSample"]={"role":"source_asset_slot","visible":false}
 		spec[key+"Sp_Select"]={"visible":false}
+		# Icn_Slot_Equip.png, the bag's own worn mark (source_main_inventory_markers).
+		spec[key+"Sp_Left_Top"]={"visible":bool(row.get("worn",false))}
 		var text: String=amount_text(row) if not row.is_empty() else ""
 		spec[key+"Text_Amount"]={"role":"source_text","text":text,"visible":not text.is_empty()}
 		spec[key+"Btn"]={"activate":Callable(self,"_slot_pressed").bind(side,at)}
@@ -378,7 +380,8 @@ func _set_tab(side: String, tab_name: String) -> Dictionary:
 const WITHDRAW_ROWS: int=40
 func _batch_requested(side: String) -> Dictionary:
 	var rows_in_tab: Array=_rows.get(side,[])
-	var listing: Array=rows_in_tab.slice(0,WITHDRAW_ROWS,1,true) if side=="store" else rows_in_tab.duplicate(true)
+	# Worn gear is shown but stays on the character.
+	var listing: Array=rows_in_tab.slice(0,WITHDRAW_ROWS,1,true) if side=="store" else rows_in_tab.filter(func(row: Dictionary) -> bool:return not row.get("worn",false) or str(row.get("instance_id","")).is_empty()).duplicate(true)
 	var hud: Node=_hud.get_ref() if _hud!=null else null
 	if hud==null:return _fail("source_storage_window_host_unavailable")
 	if listing.is_empty():

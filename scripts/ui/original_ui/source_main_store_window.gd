@@ -20,6 +20,7 @@ const SkillImages=preload("res://scripts/ui/source523_skill_buff_images.gd")
 const Review=preload("res://scripts/ui/original_ui/source_main_awakening_review.gd")
 const Router=preload("res://scripts/ui/original_ui/source_button_router.gd")
 const STACK=preload("res://scripts/loot/current523_native_stack.gd")
+const Sellable=preload("res://scripts/shop/sellable523.gd")
 const HELD_TRADE=preload("res://scripts/quests/quest_held_trade523.gd")
 const HITCH=preload("res://scripts/boot/frame_hitch_log.gd")
 const ROOT="UI/Store/Store_All.csb"
@@ -376,9 +377,21 @@ func _load_bag_rows(world: Node) -> void:
 	var eligible: Array=all_rows.filter(func(row: Dictionary) -> bool:
 		var record: Dictionary=instances.get(str(row.instance_id),{}).get("record",{})
 		return not RETIRED_ITEMS.retired_reference(str(row.name)) and not RETIRED_ITEMS.record(record))
+	# A buyer lists exactly what it buys: every shown item sells.
+	if sells():
+		var asked: int=HITCH.now()
+		eligible=eligible.filter(func(row: Dictionary) -> bool:return Sellable.decide(world,row,_diamonds,true).ok)
+		HITCH.detail("store.sellable",asked)
+		if eligible.is_empty():_note_nothing_to_sell()
 	if _tab!="all":_prime_rows(world,eligible,0,eligible.size(),true)
 	_bag_rows=Storage.filter(eligible,_tab,classify)
 	_bag_revision=world.ownership_revision
+
+## UIErrorTextData_Korean 5201; the original grid has no empty-list text.
+func _note_nothing_to_sell() -> void:
+	var hud: Node=_hud.get_ref() if _hud!=null else null
+	var text: String=str(preload("res://scripts/resources/current523_definition_rows.gd").row("UIErrorTextData_Korean",5201).get("Description",""))
+	if hud!=null and hud.has_method("show_message") and not text.is_empty():hud.call("show_message",text)
 
 ## --- Stage ------------------------------------------------------------------
 
@@ -459,7 +472,7 @@ func _stage(filter_only: bool=false) -> Dictionary:
 	next.z_index=150
 	_scene=next
 	var switches: Dictionary={}
-	if not _goods.is_empty() and _tab.is_empty():
+	if not _goods.is_empty():
 		switches=weight_max.mount(_pack,next,Callable(self,"_max_requested"),order.records[ROOT] if _manual else {})
 	else:weight_max.reset()
 	_last_out=out
@@ -518,7 +531,7 @@ func _ensure_goods_rows() -> Dictionary:
 		var row_built: Dictionary=_tree.scene_of(ROW,{
 			"Panel":{"input":Callable(self,"_list_input")},
 			"Panel/Label_Item":{"role":"source_text","text":name},
-			"Panel/Text_Amount":{"visible":false} if _general_purchase() else {"role":"source_text","text":price_text(int(entry.get("owned_count",_goods_owned.get(name,0))))},
+			"Panel/Text_Amount":_owned_label(entry,int(entry.get("owned_count",_goods_owned.get(name,0)))),
 			"Panel/Label_Amount_On":{"role":"source_text","text":price_label(int(entry.price),str(entry.get("currency","")))},
 			"Panel/Label_Amount_Off":{"visible":false},
 			"Panel/Nd_Slider":{"exclude":true},
@@ -546,7 +559,7 @@ func _add_manual_row(content: Node2D, index: int, entry: Dictionary) -> Dictiona
 		"Panel/Label_Dsc":{"exclude":true},
 		"Panel/Label_Cost":{"role":"source_text","text":price_text(int(entry.price)) if int(entry.price)>=0 and entry.currency in ["","아데나"] else price_label(int(entry.price),str(entry.currency))},
 		"Panel/Sp_Payment":{"visible":entry.currency=="아데나" or entry.currency==""},
-		"Panel/Text_Amount":{"visible":false} if _general_purchase() else {"role":"source_text","text":price_text(int(entry.get("owned_count",0)))},
+		"Panel/Text_Amount":_owned_label(entry,int(entry.get("owned_count",0))),
 		"Panel/Btn_Store_List":{"activate":Callable(self,"_buy_requested").bind(index)},
 		"Panel/Btn_Tooltip":{"activate":Callable(self,"_product_info").bind(int(entry.class_id)),"visible":not entry.has("host_skill_id")},
 		"Panel/Slot/Btn":{"activate":Callable(self,"_buy_requested").bind(index)},
@@ -562,6 +575,11 @@ func _add_manual_row(content: Node2D, index: int, entry: Dictionary) -> Dictiona
 	_route_slots(row.scene)
 	order._tree.add_row(content,Order.ROW,row.scene,index,_goods_size,ROW_GAP,scratch)
 	return {"ok":true,"pictured":_goods_picture(row.scene,row_out,"Panel/Slot/Sp_IconSample",entry)}
+
+## The owned count shares its place with the slot's bundle count: one of them.
+func _owned_label(entry: Dictionary, owned: int) -> Dictionary:
+	if _general_purchase() or int(entry.bundle)>1 or owned<=0:return {"visible":false}
+	return {"role":"source_text","text":price_text(owned)}
 
 func _product_info(id: int) -> Dictionary:
 	if calculator.is_open() or _list.moved>12.0:return {"ok":true,"ignored":true}
@@ -915,25 +933,17 @@ func _bag_tapped(at: int = -1) -> Dictionary:
 	var row: Dictionary=_bag_rows[at]
 	var name: String=str(row.get("name",""))
 	var id: String=str(row.get("instance_id",""))
-	var diamond: Dictionary=_diamonds.quote(world,row,1)
-	if not diamond.is_empty():
-		if not diamond.ok:
-			hud.show_message(diamond.reason)
-			return {"ok":true,"refused":diamond.reason}
+	var decision: Dictionary=Sellable.decide(world,row,_diamonds)
+	if not decision.ok:
+		hud.show_message(decision.reason)
+		return {"ok":true,"refused":decision.reason}
+	if decision.route=="diamond":
+		var diamond: Dictionary=decision.quote
 		_sale_ticket+=1
 		var request: Dictionary=calculator.open(parent,diamond.maximum,Callable(self,"_diamond_review").bind(row,diamond,_sale_ticket))
 		if not request.get("handled",false):hud._report_original_window_unavailable("다이아 매입 수량",request)
 		return request
-	# The original buy row first (source523 BuyList), else the existing sale.
-	var quote: Dictionary=world.get("source_shop").call("sale_quote",name,1,id)
-	var original_sale: bool=quote.get("ok",false)
-	# Both rows of a mixed original stack use the original buy row.
-	if not original_sale and not (row.get("native_stack",false) or row.get("legacy_stack",false) or name.begins_with(HELD_TRADE.PREFIX)):
-		var existing: Dictionary=world.get("inventory_automation").call("sale_quote",name,1,id,world.get("inventory"),world.get("item_instances"),int(world.get("gold")),false)
-		if existing.get("ok",false):quote=existing
-	if not quote.get("ok",false):
-		hud.show_message(str(quote.get("reason","판매할 수 없는 아이템입니다")))
-		return {"ok":true,"refused":str(quote.get("reason",""))}
+	var original_sale: bool=decision.route=="original"
 	# The keypad edits the selected row's quantity, including the older remainder.
 	var limit: int=maxi(1,int(row.get("movable",row.get("count",1))))
 	_sale_ticket+=1
@@ -1177,8 +1187,6 @@ func _set_tab(tab_name: String) -> Dictionary:
 	if not is_open() or _bag_world==null or _bag_world.get_ref()==null:return _fail("source_store_window_host_unavailable")
 	_sale_ticket+=1
 	_tab=tab_name
-	if is_instance_valid(weight_max.scene):weight_max.scene.hide()
-	weight_max.reset()
 	_bag.content.position.y=_bag.top
 	return _refresh_grid(_bag_world.get_ref())
 
