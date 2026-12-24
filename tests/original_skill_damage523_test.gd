@@ -112,6 +112,9 @@ func run() -> void:
 			var job: String = str(record.get("classes", [record.get("class", "")])[0])
 			if job == "공용": job = "마법사"
 			world.job_class = job
+			# The skill's own row: with 미티어 스트라이크(에이션트) learned the cast is
+			# 64093 (SpellTransformID 62 -> 64093), 51+21d9.
+			catalog.learned.clear()
 			catalog.revision += 1
 			var resolved: Dictionary = catalog.resolve(record)
 			if str(row.mode) == "turn_undead":
