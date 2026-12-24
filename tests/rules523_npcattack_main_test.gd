@@ -423,6 +423,7 @@ func boss_ratio() -> void:
 	check(kept.boss == 1.0 and kept.by_npc_class.is_empty(), "every boss deals its original damage")
 	var actor: TwilightMonster = spawn(FIXED[3][0], SPAWNS.context_key(FIXED[3][0], FIXED[3][1], FIXED[3][2]))
 	var other: TwilightMonster = spawn(WEREWOLF)
+	actor.field_boss_presentation = true # field_population.gd sets it on every boss it places
 	check(actor.shows_boss_marker() and not other.shows_boss_marker(), "a boss and an ordinary monster")
 	check(rows.boss_damage(actor, 1001) == 1001 and rows.boss_damage(other, 1001) == 1001, "1.0 keeps the roll")
 	var native: Dictionary = service.attack_rows.plan(service, FIXED[3][0]).picks.filter(func(row: Dictionary) -> bool: return bool(row.native) and not row.dice.is_empty() and int(row.spell.SpellCategoryID) == 1)[0].spell
