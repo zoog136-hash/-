@@ -1656,6 +1656,7 @@ const FEATURE_WINDOW_PATHS={
 	"guardian_enchant":"res://scripts/ui/original_ui/source_main_guardian_enchant_window.gd",
 	"weapon_mastery":"res://scripts/ui/original_ui/source_main_mastery_window.gd",
 	"schedule":"res://scripts/ui/original_ui/source_main_schedule_window.gd",
+	"clan_raid":"res://scripts/ui/original_ui/source_main_clan_raid_window.gd",
 	"attendance":"res://scripts/ui/original_ui/source_main_attendance_window.gd",
 	"post":"res://scripts/ui/original_ui/source_main_post_window.gd",
 	"pass":"res://scripts/ui/original_ui/source_main_pass_window.gd",
@@ -1845,9 +1846,10 @@ func feature_window(key: String) -> RefCounted:
 
 ## The windows that open their original 확률 popup over themselves; the 던전
 ## window's 오림 hero popup and the 작위 result letter are modal the same way.
-const PROBABILITY_OWNERS: Array[String]=["skill_cards","card_fusion","emblems","titles"]
+const PROBABILITY_OWNERS: Array[String]=["skill_cards","card_fusion","emblems","titles","card_change"]
 
 func _probability_owner() -> RefCounted:
+	if _change_window!=null and _change_window.probability_scene()!=null:return _change_window
 	for key: String in PROBABILITY_OWNERS:
 		var window: Variant=_feature_windows.get(key)
 		if window!=null and window.has_method("probability_scene") and window.probability_scene()!=null:return window

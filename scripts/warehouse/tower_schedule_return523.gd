@@ -86,7 +86,7 @@ static func reenter(world: Node, record: Dictionary) -> Dictionary:
 	var moved: Dictionary = world.item523_teleport_land(land_id,bounds,changes)
 	if not moved.get("ok",false):
 		if moved.get("uncertain",false): world.patch523_owner_state_problem = "원본 물리 소비 저장 실패·결과 미확정 · 다시 불러오기 전 저장·재사용 중지"
-		return {"ok":false,"reason":"%s 재입장 보류 · %s · 주문서 보존" % [floor_name(land_id),str(moved.get("reason",""))]}
+		return {"ok":false,"reason":"%s에 다시 들어가지 못했습니다 · %s · 주문서는 그대로 있습니다." % [floor_name(land_id),str(moved.get("reason",""))]}
 	world.inventory = changes.inventory
 	if changes.has("item_instances"): world.item_instances = changes.item_instances
 	if changes.has("consumable_state"): world.consumable_service.import_state(changes.consumable_state)
