@@ -63,6 +63,8 @@ const COUNTER_EFFECT := 67681
 const RAPID_SHOT := 17324
 const PEACEMAKER := 67021
 ## 래피드 샷(피스메이커), 앱솔루트 제로 OFF / ON: the same numbers, other pictures.
+## Its nodes ask for the target's 현상 수배 (BuffClass 84001), and for the buff
+## 83961 of the same proc on the caster, which this game does not keep apart.
 const PEACEMAKER_ROWS: Array[int] = [104811, 104861]
 const GUARD := 105611
 const GUARD_BUFF := 84331
@@ -161,10 +163,10 @@ func cast(skill: Dictionary, manual: bool) -> Variant:
 				if manual: service.world.hud.show_message("매지컬 샷 계열 스킬을 먼저 습득하세요")
 				return false
 			if not _charge.is_empty():
-				# AUTO leaves the shot in the hand alone.
-				if not manual: return false
+				# Not a press: only the full charge shoots (_tick_charge). A
+				# refused shot stays in the hand; a paid one ends it (end_charge).
+				if not manual and _charge_step() < _charge.ends.size(): return false
 				skill["charged523"] = _charge_step()
-				_charge.clear()
 			elif manual and _knows(CHARGING): return _begin_charge(skill)
 	return null
 
@@ -391,17 +393,20 @@ func _begin_charge(skill: Dictionary) -> bool:
 	var ends: Array = []
 	var time: float = 0.0
 	var hold: float = 0.0
-	var faster: float = 1.0 + (SPELLS.number(DEUS_BUFF, "DecreaseChargeStepTime", true) / 100.0 if _knows(DEUS) else 0.0)
+	var faster: float = float(SPELLS.number(DEUS_BUFF, "DecreaseChargeStepTime", true)) if _knows(DEUS) else 0.0
 	var steps: Array = SPELLS.SOURCE.related("ChargeBonus", "ChargeID", SPELLS.number(SPELLS.BULLETS[_learned_bullets()[0]][0], "ChargeID"))
 	steps.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return int(a.Step) < int(b.Step))
 	for step: Dictionary in steps:
-		time += world.halphas_star.combat.step_seconds(float(step.Time) / faster)
+		time += world.halphas_star.combat.step_seconds(float(step.Time), faster)
 		ends.append(time)
 		hold = float(step.FinalStepMaxStepTime) / 1000.0
 	if ends.is_empty(): return false
 	_charge = {"elapsed":0.0, "ends":ends, "hold":hold, "shown":0}
 	world.hud.show_message("%s 차징 시작 · 다시 누르면 발사" % str(skill.name))
 	return true
+
+## The charged shot is registered and paid.
+func end_charge() -> void: _charge.clear()
 
 func _charge_step() -> int:
 	return _charge.ends.filter(func(end: float) -> bool: return float(_charge.elapsed) >= end).size()
@@ -420,9 +425,8 @@ func _tick_charge(delta: float) -> void:
 		world.hud.show_message("%s 차징 %d단계" % [str(record.name), step])
 	if step < _charge.ends.size(): return
 	# The full charge shoots by itself, or waits (FinalStepMaxStepTime) for the
-	# attack in progress to end.
-	if service.ready(record): service.cast(record, true)
-	elif float(_charge.elapsed) >= float(_charge.ends.back()) + float(_charge.hold):
+	# attack in progress to end or the target to come back, without a message.
+	if not service.cast(record, false) and float(_charge.elapsed) >= float(_charge.ends.back()) + float(_charge.hold):
 		_charge.clear()
 		world.hud.show_message("%s 차징 취소" % str(record.name))
 
@@ -683,8 +687,19 @@ func raise_guard(id: String) -> bool:
 	if id != service.catalog.source523.record_for_spell(SHIELD_SPELL): return false
 	_guard.clear()
 	if not absolute_zero_on(): return false
-	for kind: String in GUARD_KINDS: _guard[kind] = SPELLS.number(GUARD_BUFF, GUARD_KINDS[kind], true) / 10000.0
+	service.shields[id]["guard"] = true
+	_hold_guard()
 	return true
+
+func _hold_guard() -> void:
+	for kind: String in GUARD_KINDS: _guard[kind] = SPELLS.number(GUARD_BUFF, GUARD_KINDS[kind], true) / 10000.0
+
+## A loaded shield is what it was raised as, whatever the switch says now. A
+## save from before the mark has none.
+func restore_guard(id: String, saved: Dictionary) -> void:
+	if saved.get("guard") is bool and saved.guard and id == service.catalog.source523.record_for_spell(SHIELD_SPELL):
+		service.shields[id]["guard"] = true
+		_hold_guard()
 
 func show_guard() -> void: _show(GUARD, "success", service.world.player.global_position)
 
@@ -695,16 +710,35 @@ func guard_percent(kind: String) -> float:
 		return 0.0
 	return float(_guard.get(kind, 0.0))
 
+func _two_dashes() -> bool: return _owned(SPELLS.ZERO) and _knows(DASH_TROOPER)
+
 ## The wait after a dash: none while a bullet is left, else until the next.
 func dash_wait(skill: Dictionary, seconds: float) -> float:
-	if seconds <= 0.0 or not _owned(SPELLS.ZERO) or str(skill.id) != service.catalog.source523.record_for_spell(DASH) or not _knows(DASH_TROOPER): return seconds
+	if seconds <= 0.0 or str(skill.id) != service.catalog.source523.record_for_spell(DASH) or not _two_dashes(): return seconds
 	_dash_reload = seconds
 	_dash_missing = minf(DASH_BULLETS, _dash_missing + 1.0)
 	return maxf(0.0, _dash_missing - (DASH_BULLETS - 1)) * seconds
 
-## 래피드 샷 with 피스메이커 shows that form's own row.
-func dress(skill: Dictionary) -> void:
-	if _is_rapid(skill) and _knows(PEACEMAKER): skill["source523_effect_row"] = SPELLS.SOURCE.row("SpellClass", PEACEMAKER_ROWS[int(absolute_zero_on())])
+## A loaded character's bullets, from the wait it was saved with: both spent
+## while it runs, else both loaded.
+func restore_dash() -> void:
+	_dash_missing = 0.0
+	var record: Dictionary = service.catalog.by_id.get(service.catalog.source523.record_for_spell(DASH), {})
+	if record.is_empty(): return
+	var left: float = float(service.world.skill_cooldowns.get(str(record.name), 0.0))
+	if left <= 0.0 or not _two_dashes(): return
+	_dash_reload = service.cooldown_seconds(service.catalog.resolve(record))
+	if _dash_reload > 0.0: _dash_missing = minf(DASH_BULLETS, DASH_BULLETS - 1 + left / _dash_reload)
+
+## 래피드 샷 at a target under 피스메이커's debuff shows that form's own row.
+func dress(skill: Dictionary, target: TwilightMonster) -> void:
+	if _is_rapid(skill) and _knows(PEACEMAKER) and _wanted(target): skill["source523_effect_row"] = SPELLS.SOURCE.row("SpellClass", PEACEMAKER_ROWS[int(absolute_zero_on())])
+
+## 피스메이커's debuff (reference_debuff of its proc) is on the target.
+func _wanted(target: TwilightMonster) -> bool:
+	if not is_instance_valid(target): return false
+	var entry: Dictionary = service.status.debuffs.get(target.get_instance_id(), {})
+	return service.status.same_life(entry, target) and entry.sources.has("reference:" + service.catalog.source523.record_for_spell(PEACEMAKER))
 
 ## AmmoEffectSpriteIDForSpell of the row `dress` gave, 0 for others.
 func bullet_sprite(skill: Dictionary) -> int:

@@ -524,7 +524,6 @@ func _cast_impl(record: Dictionary, manual: bool, loading: bool, area_only: bool
 	if skill.has("gunner523"):
 		var ended: Variant = gunner.cast(skill, manual)
 		if ended is bool: return ended
-	gunner.dress(skill)
 	# Cast-speed options reduce cooldown through the world's shared policy;
 	# they must not also accelerate the contact/presentation timeline.
 	skill["cast_time"] = float(skill.get("cast_time", .42))
@@ -550,6 +549,7 @@ func _cast_impl(record: Dictionary, manual: bool, loading: bool, area_only: bool
 		if not dash_only and not Catalog.SOURCE523.target_allowed(skill, target):
 			if manual: world.hud.show_message("사용할 수 없는 대상입니다")
 			return false
+	gunner.dress(skill, target)
 	var area_quote: Dictionary = material_plan(skill) if defer_materials else {}
 	if not str(area_quote.get("reason", "")).is_empty(): return false
 	var dash_end := Vector2.INF
@@ -677,9 +677,9 @@ func _commit_held_cast(skill: Dictionary, mode: String, target: TwilightMonster,
 		if registered >= 0: world._withdraw_player_attack(registered, kept_buffs)
 		_undo_dash(origin, dash_end)
 		return false
-	var cooldown: float = float(skill.get("cooldown", 0)) * world._skill_cooldown_factor()
-	cooldown *= clampf(1 - equipment_modifier(skill, "cooldown_percent") / 100.0, .1, 1)
+	var cooldown: float = cooldown_seconds(skill)
 	if dash_only: cooldown = gunner.dash_wait(skill, cooldown)
+	elif skill.has("charged523"): gunner.end_charge()
 	set_cooldown(skill, cooldown)
 	world.skill_global_cooldown = float(skill.get("global_cooldown", .3))
 	# A plain single-target cast pays only vitals. The damage and status
@@ -1990,11 +1990,14 @@ func trigger(event: String, target: TwilightMonster, source_skill: Dictionary = 
 				if local_effect:
 					PUBLIC_COMBAT.temporary_buff(self, skill)
 					var shield: int = int(skill.get("reference_shield", 0))
+					var guarded: bool = false
 					if shield > 0:
 						shields[id] = {"amount":shield,"remaining":float(skill.duration)}
-						if gunner.raise_guard(id): gunner.show_guard()
+						guarded = gunner.raise_guard(id)
+						if guarded: gunner.show_guard()
 						else: _emit_verified_source_effect(skill, "success", world.player.global_position)
-					_reference_proc_impact(skill, target)
+					# 105611 stands for the whole proc: no picture of 67741 beside it.
+					_reference_proc_impact(skill, target, not guarded)
 				elif is_instance_valid(target) and not target.dead:
 					if skill.has("power") and event in ["on_hit", "on_miss"]: deal_damage(skill, target)
 		world.skill_cooldowns[id] = float(skill.get("proc_cooldown", 0))
@@ -2013,7 +2016,7 @@ func trigger(event: String, target: TwilightMonster, source_skill: Dictionary = 
 		trigger_equipment(target)
 	proc_depth -= 1
 
-func _reference_proc_impact(skill: Dictionary, target: TwilightMonster) -> void:
+func _reference_proc_impact(skill: Dictionary, target: TwilightMonster, shown: bool = true) -> void:
 	if not is_instance_valid(target) or target.dead: return
 	var direction: Vector2 = world.player.global_position.direction_to(target.global_position)
 	var center: TwilightMonster = null if skill.get("shape", "") in ["self_circle", "cone", "line"] else target
@@ -2023,7 +2026,7 @@ func _reference_proc_impact(skill: Dictionary, target: TwilightMonster) -> void:
 		else: public_combat.contact(self, skill, victim, 0)
 		if not victim.dead and skill.has("status") and status.apply(skill, victim, world):
 			public_combat.status_applied(self, skill, victim)
-		if not skill.has("power"): _emit_verified_source_effect(skill, "impact", victim.combat_hit_position())
+		if shown and not skill.has("power"): _emit_verified_source_effect(skill, "impact", victim.combat_hit_position())
 
 func trigger_equipment(target: TwilightMonster) -> void:
 	var fired: Dictionary = {}
@@ -2533,7 +2536,7 @@ func import_state(data: Dictionary) -> void:
 			var remaining := clampf(float(value.get("remaining", 0)), 0, 60)
 			if amount <= 0 or remaining <= 0: continue
 			shields[id] = {"amount":amount, "remaining":remaining}
-			gunner.raise_guard(id)
+			gunner.restore_guard(id, value)
 			if mode == "buff" and skill.has("reference_shield"):
 				skill.duration = remaining
 				apply_buff(skill)
@@ -2541,6 +2544,7 @@ func import_state(data: Dictionary) -> void:
 				skill.duration = remaining
 				apply_buff(skill)
 				world.active_skill_buffs[str(record.name)]["summon_stage"] = "shield"
+	gunner.restore_dash()
 	summons.restore_state(data.get("summon",{}))
 	for name: String in world.active_skill_buffs.keys():
 		var buff: Dictionary = world.active_skill_buffs[name]
@@ -2761,6 +2765,10 @@ func cast_group_peers(group: int) -> Array:
 			if not _cast_group_index.has(key): _cast_group_index[key] = []
 			_cast_group_index[key].append(record)
 	return _cast_group_index.get(group, [])
+
+## A cast's reuse delay with the cooldown options applied.
+func cooldown_seconds(skill: Dictionary) -> float:
+	return float(skill.get("cooldown", 0)) * world._skill_cooldown_factor() * clampf(1 - equipment_modifier(skill, "cooldown_percent") / 100.0, .1, 1)
 
 ## The one place a cast writes its reuse delay (seconds, already scaled).
 func set_cooldown(skill: Dictionary, seconds: float) -> void:
