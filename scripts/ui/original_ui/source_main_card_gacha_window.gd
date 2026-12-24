@@ -28,7 +28,12 @@ extends "res://scripts/ui/original_ui/source_main_window_kit.gd"
 ##   on the last page, beside the ten cards.
 ## The final settled pack can open the category's existing 합성 page.
 ## Btn_Retry can redeem one more pack from the same bag slot. Btn_Repeat
-## is a separate purchase and stays out, as do auto-use and exchange.
+## is a separate purchase and stays out, as does exchange.
+## 자동 사용 (Nd_Option, its own help HelpPopup_BMShop_Option): with the option
+## checked the button is Btn_Auto; it opens the cards and redeems the next pack
+## by the same _retry until the count is 0, Btn_Auto_Stop is pressed or, with
+## its option checked, a card of 영웅 이상 came. Closing the window clears both
+## options. The pauses between the steps are TWILIGHT 근사.
 ## Skill draws use the authored skill sets (Nd_SkillCardSet*, cells
 ## SkillCard_Fusion_Card) with the same paging and input: dealt face down
 ## (Img_SkillCard_Back), a tap spins the card's candidate reel in place of the
@@ -85,6 +90,22 @@ var reveal_effect: Callable
 var _reel_data: Dictionary={}
 const FUSION_BUTTON="Nd_ButtonSet/Btn_Fusion"
 const RETRY_BUTTON="Nd_ButtonSet/Btn_Retry"
+const OPEN_BUTTON="Nd_ButtonSet/Btn_Open"
+const AUTO_BUTTON="Nd_ButtonSet/Btn_Auto"
+const AUTO_STOP_BUTTON="Nd_ButtonSet/Btn_Auto_Stop"
+const OPTION="Nd_ButtonSet/Nd_Option"
+const Records=preload("res://scripts/ui/original_ui/source_selected_scene_records.gd")
+const AUTO_HELP="UI/CsbFile/Help/HelpPopup_BMShop_Option.csb"
+## member -> [byte offset, length, SHA-256] in the complete UI manifest.
+const HELP_SPANS: Dictionary={
+	AUTO_HELP:[56710574,79498,"05ef12d2f52f7a14b30a31a47068d0c2f611eeb6b1b11d73cb87714f8441d5ff"],
+	HelpBox.LAYOUT:[54113545,16593,"d76a1b79048e361fcfe558b68df6f2652165e9792c56fda61e37ebd20934e79e"],
+}
+## Seconds: the dealt cards before they are opened, the shown cards before the
+## next page or pack, and between two looks at turning reels.
+const AUTO_DEAL: float=1.0
+const AUTO_SHOW: float=1.2
+const AUTO_POLL: float=0.2
 const Packages=preload("res://scripts/shop/source523_cash_packages.gd")
 var _fusion_available:=false
 var _retry_key: String=""
@@ -92,6 +113,18 @@ var _retry_item_id: int=0
 var _opened_frame: int=-1
 var _pending_faces: Dictionary={}
 var _guard_id: int=0
+## 자동 사용 / 영웅 등급 이상 획득 시 중지 (Nd_Option) and whether it runs now.
+var auto_use: bool=false
+var stop_at_hero: bool=false
+var auto_running: bool=false
+## The opened page has been shown for AUTO_SHOW.
+var _auto_shown: bool=false
+## The mounted 자동 사용 controls (_mount_auto) of the shown page.
+var _auto_scene: Node2D
+var _auto_out: Dictionary={}
+const HERO_GRADES: Array[String]=["영웅","전설","신화","유일"]
+## A new step makes an older pending one void.
+var _auto_step: int=0
 
 func required_members() -> Array[String]:
 	var members: Array[String]=[ROOT,CARD]
@@ -147,7 +180,17 @@ func open(parent: Node, views: Array, category_name: String, box_title: String="
 	opened.resize(results.size())
 	opened.fill(false)
 	_opened_frame=Engine.get_process_frames()
-	return open_window(parent)
+	if _retry_key.is_empty():auto_running=false
+	var shown: Dictionary=open_window(parent)
+	if is_open():
+		if auto_running:_auto_later(AUTO_DEAL)
+	else:
+		# The caller shows its own reveal: no run or option may wait here for
+		# the next pack the player opens.
+		auto_use=false
+		stop_at_hero=false
+		auto_running=false
+	return shown
 
 ## Taps queued while a draw was being worked out arrive in the same frame as
 ## its result. Nobody has seen that result yet: three of them turned the cards,
@@ -188,10 +231,11 @@ func _locked() -> bool:
 
 func _stage() -> Dictionary:
 	_pending_faces.clear()
+	_auto_scene=null
 	var result: Dictionary=super._stage()
 	# Older scopes may lack optional controls. Try each fallback separately
 	# so a missing fusion icon does not suppress a supported retry.
-	if not result.get("ok",false) and not _retry_key.is_empty() and page==pages()-1:
+	if not result.get("ok",false) and not _retry_key.is_empty():
 		var key:=_retry_key
 		_retry_key=""
 		result=super._stage()
@@ -202,7 +246,10 @@ func _stage() -> Dictionary:
 		if not result.get("ok",false) and not _retry_key.is_empty():
 			_retry_key=""
 			result=super._stage()
-	if is_open():_scene.z_index=Z
+	if is_open():
+		_scene.z_index=Z
+		# A run going on (its stop button) or a restaged open page.
+		_show_pack_controls()
 	return result
 
 func is_opened(index: int) -> bool:
@@ -252,22 +299,20 @@ func _card_set() -> Array:
 func _spec() -> Dictionary:
 	var spec: Dictionary={}
 	spec["Btn_Close"]={"activate":Callable(self,"_next")}
-	if page_open():spec["Nd_ButtonSet/Btn_Open"]={"exclude":true}
-	else:spec["Nd_ButtonSet/Btn_Open"]={"visible":true,"activate":Callable(self,"open_all")}
+	if page_open() and _retry_key.is_empty():spec[OPEN_BUTTON]={"exclude":true}
+	else:spec[OPEN_BUTTON]={"visible":not page_open() and not auto_running,"activate":Callable(self,"open_all")}
 	spec["Nd_TopMenu/Btn_Close"]={"activate":Callable(self,"_close_requested")}
-	for name: String in ["Payment","Btn_Repeat","Btn_Auto","Btn_Auto_Stop","Nd_Option"]:spec["Nd_ButtonSet/"+name]={"exclude":true}
+	for name: String in ["Payment","Btn_Repeat"]:spec["Nd_ButtonSet/"+name]={"exclude":true}
 	if _fusion_available and page==pages()-1:
-		spec[FUSION_BUTTON]={"visible":page_open(),"activate":Callable(self,"_go_to_fusion").bind(_guard_id)}
+		spec[FUSION_BUTTON]={"visible":page_open() and not auto_running,"activate":Callable(self,"_go_to_fusion").bind(_guard_id)}
 	else:spec[FUSION_BUTTON]={"exclude":true}
-	if not _retry_key.is_empty() and page==pages()-1:
+	if not _retry_key.is_empty():
 		var stock:=_remaining()
 		var enabled: bool=stock>0 and not _locked()
-		spec[RETRY_BUTTON]={"visible":page_open(),"displaystate":enabled,"activate":Callable(self,"_retry").bind(_guard_id)}
-		for state: String in ["Normal","Disabled"]:
-			spec[RETRY_BUTTON+"/"+state]={"visible":enabled==(state=="Normal")}
-			spec[RETRY_BUTTON+"/"+state+"/Label"]={"role":"source_text","text":"다음 팩"}
-			spec[RETRY_BUTTON+"/"+state+"/Label_Num"]={"role":"source_text","text":"잔여 소지 수량 : %d개"%stock}
+		_button_spec(spec,RETRY_BUTTON,_pack_controls()[RETRY_BUTTON],enabled,Callable(self,"_retry").bind(_guard_id),"(소지수량 %d)" % stock)
 	else:spec[RETRY_BUTTON]={"exclude":true}
+	# 자동 사용 comes with its own scene once it can be shown (_mount_auto).
+	for name: String in [AUTO_BUTTON,AUTO_STOP_BUTTON,OPTION]:spec[name]={"exclude":true}
 	if title.is_empty():spec["Nd_ButtonSet/Label_Title"]={"exclude":true}
 	else:spec["Nd_ButtonSet/Label_Title"]={"role":"source_text","text":title}
 	for name: String in ["FullFrameType_A/Fx_Img_BG_Particle","Nd_ButtonSet_Collection","Nd_Btn_Change","Fx_Screen"]:spec[name]={"exclude":true}
@@ -502,7 +547,9 @@ func open_card(index: int) -> Dictionary:
 				lit = {"lit": GradeFx.available(self, str(card.get("grade", "")))}
 			else:
 				lit = settled.call()
-	if page_open():_set_visible(_scene,_out,"Nd_ButtonSet/Btn_Open",false)
+	if page_open():
+		_set_visible(_scene,_out,OPEN_BUTTON,false)
+		_show_pack_controls()
 	return {"ok":true,"opened":true,"lit":bool(lit.get("lit",false))}
 
 ## open_card marks the slot before the reveal reel has actually settled.
@@ -556,8 +603,131 @@ func ensure_face(cell: String, card: Dictionary) -> bool:
 func _face_ready(cell: String) -> void:
 	_pending_faces.erase(cell)
 	if _guard_id!=0 and page==pages()-1 and _pending_faces.is_empty() and page_open():
-		if _fusion_available:_set_bound_visible(_scene,_out,FUSION_BUTTON,true)
-		if not _retry_key.is_empty():_set_bound_visible(_scene,_out,RETRY_BUTTON,true)
+		if _fusion_available:_set_bound_visible(_scene,_out,FUSION_BUTTON,not auto_running)
+		_show_pack_controls()
+
+## Which of the pack's controls the window shows now (node -> visible).
+func _pack_controls() -> Dictionary:
+	var settled: bool=page==pages()-1 and page_open() and _pending_faces.is_empty()
+	var shown: Dictionary={RETRY_BUTTON:settled and not auto_running and not auto_use,AUTO_BUTTON:settled and not auto_running and auto_use,
+		AUTO_STOP_BUTTON:auto_running,OPTION:settled or auto_running}
+	for pair: Array in [["Nd_Auto",auto_use],["Nd_Auto_Option",stop_at_hero]]:
+		shown[OPTION+"/%s/Btn_On" % pair[0]]=pair[1]
+		shown[OPTION+"/%s/Btn_Off" % pair[0]]=not pair[1]
+	return shown
+
+## A pack button: UIStaticTextData_Korean BM_GACHA (the CSB's own text of
+## Btn_Retry differs; the table is what the client shows).
+func _button_spec(spec: Dictionary, button: String, shown: bool, on: bool, action: Callable, count: String) -> void:
+	spec[button]={"visible":shown,"displaystate":on,"activate":action}
+	for state: String in ["Normal","Disabled"]:
+		spec[button+"/"+state]={"visible":on==(state=="Normal")}
+		spec[button+"/"+state+"/Label_Num"]={"role":"source_text","text":count}
+
+## The 자동 사용 buttons and options of the same root, mounted over the page when
+## they are first shown (every card open, or a run going on): the result itself
+## opens without their nodes.
+func _mount_auto() -> bool:
+	if is_instance_valid(_auto_scene):return true
+	var spec: Dictionary={}
+	var previous: Variant=_stage_trees
+	_stage_trees=_window_trees()
+	for branch: Dictionary in _read_stage_tree(ROOT).get("children",[]):
+		var options: Dictionary=branch.get("options",{})
+		var branch_name: String=str(options.get("widgetOptions",options.get("nodeOptions",options)).get("name",""))
+		if branch_name!="Nd_ButtonSet":spec[branch_name]={"exclude":true}
+	for name: String in ["Label_Title","Payment","Btn_Repeat","Btn_Retry","Btn_Open","Btn_Fusion"]:spec["Nd_ButtonSet/"+name]={"exclude":true}
+	var shown: Dictionary=_pack_controls()
+	var stock:=_remaining()
+	_button_spec(spec,AUTO_BUTTON,shown[AUTO_BUTTON],stock>0 and not _locked(),Callable(self,"_auto_start"),"잔여 소지 수량 : %d개" % stock)
+	_button_spec(spec,AUTO_STOP_BUTTON,shown[AUTO_STOP_BUTTON],true,Callable(self,"_auto_stop"),"잔여 소지 수량 : %d개" % stock)
+	spec[OPTION]={"visible":shown[OPTION]}
+	spec[OPTION+"/Nd_Auto/Btn_Help"]={"activate":Callable(self,"_auto_help")}
+	for node: String in ["Nd_Auto","Nd_Auto_Option"]:
+		for state: String in ["On","Off"]:
+			spec[OPTION+"/%s/Btn_%s" % [node,state]]={"visible":shown[OPTION+"/%s/Btn_%s" % [node,state]],"activate":Callable(self,"_toggle_auto").bind(node)}
+		spec[OPTION+"/%s/Btn_On/Fx_CheckBox" % node]={"exclude":true}
+	var out: Dictionary={}
+	var built: Dictionary=_scene_of(ROOT,spec,out)
+	_stage_trees=previous
+	# An older pack without them keeps the result and its 재사용.
+	if not built.get("ok",false):return false
+	_auto_scene=built.scene
+	_auto_out=out
+	_scene.add_child(_auto_scene)
+	return true
+
+func _show_pack_controls() -> void:
+	if not is_open() or _retry_key.is_empty():return
+	var shown: Dictionary=_pack_controls()
+	_set_bound_visible(_scene,_out,RETRY_BUTTON,shown[RETRY_BUTTON])
+	if (shown[OPTION] or is_instance_valid(_auto_scene)) and _mount_auto():
+		for node: String in shown:
+			if node!=RETRY_BUTTON:_set_bound_visible(_auto_scene,_auto_out,node,shown[node])
+	_set_bound_visible(_scene,_out,OPEN_BUTTON,not page_open() and not auto_running)
+	if _fusion_available and page==pages()-1:_set_bound_visible(_scene,_out,FUSION_BUTTON,page_open() and _pending_faces.is_empty() and not auto_running)
+
+func _toggle_auto(node: String) -> Dictionary:
+	if node=="Nd_Auto":
+		auto_use=not auto_use
+		if auto_running and not auto_use:return _auto_stop()
+	else:stop_at_hero=not stop_at_hero
+	_show_pack_controls()
+	return {"ok":true,"auto_use":auto_use,"stop_at_hero":stop_at_hero}
+
+func _auto_help() -> Dictionary:
+	if _help_box==null:
+		var records: RefCounted=Records.selected(_pack,HELP_SPANS,{})
+		if records==null:return _fail("source_card_gacha_help_unavailable")
+		_help_box=HelpBox.new()
+		_help_box.configure(records)
+	var opened: Dictionary=_help_box.open(_parent.get_ref(),AUTO_HELP)
+	if _help_box.is_open():_help_box._scene.z_index=Z+1
+	return opened
+
+func _auto_start() -> Dictionary:
+	if not is_open() or _retry_key.is_empty() or _locked() or _remaining()<1:
+		return _retry(_guard_id)
+	auto_running=true
+	var used: Dictionary=_retry(_guard_id)
+	if not used.get("ok",false):_auto_stop()
+	return used
+
+func _auto_stop() -> Dictionary:
+	auto_running=false
+	_auto_step+=1
+	_show_pack_controls()
+	return {"ok":true,"auto":false}
+
+func _auto_later(seconds: float) -> void:
+	_auto_step+=1
+	var tree: SceneTree=Engine.get_main_loop() as SceneTree
+	tree.create_timer(seconds).timeout.connect(_auto_next.bind(_auto_step))
+
+## One step of 자동 사용: open the page, turn it, then stop or use the next pack.
+func _auto_next(step: int) -> void:
+	if step!=_auto_step or not auto_running or not is_open():return
+	if not page_open():
+		open_all()
+		_auto_later(AUTO_POLL)
+	elif not _pending_faces.is_empty():_auto_later(AUTO_POLL)
+	elif not _auto_shown:
+		_auto_shown=true
+		_auto_later(AUTO_SHOW)
+	elif page+1<pages():
+		page+=1
+		_auto_shown=false
+		_stage()
+		_auto_later(AUTO_DEAL)
+	elif (stop_at_hero and has_hero()) or _remaining()<1:_auto_stop()
+	else:
+		_auto_shown=false
+		# The next pack's own open() goes on from here.
+		if not _retry(_guard_id).get("ok",false):_auto_stop()
+
+## A card of 영웅 등급 이상 among the results.
+func has_hero() -> bool:
+	return results.any(func(card: Dictionary) -> bool:return str(card.get("grade","")) in HERO_GRADES or int(card.get("grade_id",0))>=4)
 
 func _retry(guard_id: int) -> Dictionary:
 	var owner: Object=hud()
@@ -617,6 +787,8 @@ func _finish_deal() -> void:
 ## page, then close.
 func _next() -> Dictionary:
 	if not page_open():return open_all()
+	# 자동 사용 turns the pages itself; only its stop button or X ends it.
+	if auto_running:return {"ok":true,"auto":true}
 	# The full-screen background is directly below Open All. Until the
 	# reels settle a second tap there must not dismiss the pending retry.
 	# The explicit top close button remains available throughout.
@@ -631,6 +803,14 @@ func close() -> void:
 	_retry_key=""
 	_guard_id=0
 	_pending_faces.clear()
+	_auto_step+=1
+	_auto_shown=false
+	# Replaced by the next pack's result: the options and the run go on.
+	var owner: Object=hud()
+	if owner==null or owner.get("_replacing_gacha")!=true:
+		auto_use=false
+		stop_at_hero=false
+		auto_running=false
 	super.close()
 	var done: Callable=on_closed
 	on_closed=Callable()

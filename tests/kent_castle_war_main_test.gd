@@ -8,6 +8,7 @@ const QA=preload("res://tests/qa_class_selection.gd")
 const PRESENCE=preload("res://tests/pack_presence.gd")
 const PROFILE=preload("res://tests/pack_profile.gd")
 const RULES=preload("res://scripts/siege523/kent_rules.gd")
+const STRIP=preload("res://scripts/siege523/kent_war_hud.gd")
 const WAR=preload("res://scripts/siege523/kent_war.gd")
 ## Sunday 2026-12-27 20:00 KST.
 const SUNDAY: int=1798369200
@@ -170,6 +171,7 @@ func play() -> void:
 	break_object("main")
 	routes(field)
 	returning()
+	await siege_map()
 	check(field._cell_allowed(Vector2i(33111,32770)-o) and not field.path(outside,inside).is_empty(),"a broken gate opens the way")
 	check(war.crown_problem().contains("떨어지지"),"no crown yet")
 	break_object("tower")
@@ -282,7 +284,7 @@ func side_of(side: String) -> Array:
 func enemies_of() -> Array: return side_of("guard")
 
 func fight(holder: String,since: int=SUNDAY) -> Dictionary:
-	return {"start":SUNDAY,"ends":SUNDAY+3000,"since":since,"there":since,"holder":holder,"taken":holder==WAR.PLAYER_SIDE,"crown":false,"fought":true,"hp":{"main":952,"west":428,"east":428,"tower":362}}
+	return {"start":SUNDAY,"ends":SUNDAY+3000,"since":since,"there":since,"holder":holder,"taken":holder==WAR.PLAYER_SIDE,"crown":false,"fought":true,"income":0,"hp":{"main":952,"west":428,"east":428,"tower":362}}
 
 ## From every camp an AI user finds its way, with its own short look ahead.
 func routes(field: Object) -> void:
@@ -319,7 +321,27 @@ func away() -> void:
 	war.state.war=fight(WAR.PLAYER_SIDE,SUNDAY+100)
 	war.state.war.there=SUNDAY+100
 	clock(SUNDAY+101)
-	check(strip("KentWarAway").ends_with("남은 시간 2분 59초") and strip("KentWarStatus").contains("시험혈맹 혈맹 수호 중 19분 59초") and strip("KentWarStatus").contains("수호탑 "),"outside the castle the strip counts the three minutes: "+strip("KentWarStatus"))
+	var bar: CanvasLayer=world.field_population.boss_hud
+	bar.set_process(false)
+	bar.title.text="시험 보스"
+	bar.panel.show()
+	await frames(2)
+	war._strip.second.emit()
+	await frames(2)
+	check(not war._strip.get_global_rect().intersects(bar.panel.get_global_rect()),"the strip and a boss's HP bar stand apart: %s %s"%[war._strip.get_global_rect(),bar.panel.get_global_rect()])
+	bar.panel.hide()
+	bar.set_process(true)
+	check(strip("KentWarAway").ends_with("남은 시간 2분 59초") and strip("KentWarStatus").contains("수호탑 "),"outside the castle the strip counts the three minutes: "+strip("KentWarStatus"))
+	check(bar_words("Label")=="시험혈맹 켄트 성 점령 중" and bar_words("Label_Time")=="19:59" and not strip("KentWarStatus").contains("수호 중"),"the original time bar tells who holds the castle and how long: %s %s"%[bar_words("Label"),bar_words("Label_Time")])
+	check(button_words(2156)=="48:19" and button_words(1764)=="진행 중","the original 공성전 button counts the siege: %s %s"%[button_words(2156),button_words(1764)])
+	var name: String=STRIP.NEIGHBOURS.filter(func(panel: String) -> bool:return world.hud.get_node_or_null(panel)==null).front()
+	var rival:=PanelContainer.new()
+	rival.name=name
+	world.hud.add_child(rival)
+	check(not STRIP.room(world.hud),"%s takes the place of the bar"%name)
+	war._strip.second.emit()
+	check(bar_words("Label").is_empty() and strip("KentWarStatus").contains("시험혈맹 혈맹 수호 중 19분 59초"),"with another panel at its place the strip tells it: "+strip("KentWarStatus"))
+	rival.free()
 	clock(SUNDAY+100+WAR.AWAY_SECONDS)
 	check(war.map_words().contains("진행 중") and war.map_words().contains("시험혈맹 혈맹이 지키고"),"the map's 공성전 tab tells it: "+war.map_words())
 	check(war.player_holds(),"three minutes to come back")
@@ -351,6 +373,9 @@ func away() -> void:
 	clock(SUNDAY+86400)
 	check(not war.running() and war.state.owner==WAR.PLAYER_SIDE,"but one held almost to the end is won")
 	check(war.hud_status().is_empty() and strip("KentWarStatus").is_empty(),"no strip without a siege")
+	check(bar_words("Label").is_empty() and button_words(2156).is_empty(),"nor the original bar and button")
+	var ended: Node2D=hud523().notice()
+	check(ended!=null and ended.is_visible_in_tree() and all_words(ended)==["시험혈맹 혈맹이 켄트 성 공성전에 승리하였습니다."],"the original notice tells who won: %s"%[all_words(ended) if ended!=null else []])
 	war.state=before
 	world.player.global_position=spot
 	clock(SUNDAY+701)
@@ -375,6 +400,46 @@ func panel() -> void:
 func strip(line: String) -> String:
 	var label: Variant=world.hud.find_child(line,true,false)
 	return label.text if label is Label and label.is_visible_in_tree() else ""
+
+## The 공성전 tab of the original map: the castle's own picture and who stands where.
+func siege_map() -> void:
+	world.hud.toggle_map()
+	await frames(6)
+	var map: Node=world.hud.original_main_ui_controller._world_map
+	var pressed: Dictionary=map._bindings.map_tab_pressed("Siege")
+	var view: RefCounted=map.overview()
+	if not check(pressed.get("overview",{}).get("ok",false) and view.mode=="Siege","the 공성전 tab opens its original view: %s"%[pressed]):
+		world.hud.toggle_map()
+		return
+	check(view._sprite.texture.get_size()==Vector2(944,468) and all_words(view.scene())[0]==view.siege_texts()[0] and view.siege_texts()[0].begins_with("수성혈("),"켄트 성's picture and who holds it: %s"%[view.siege_texts()])
+	# The picture shows the gate; its place in the game must lie on it.
+	var gate: Vector2=view.siege_pixel(war.cell_point(RULES.data().objects.main.cell),view.siege_picture().info)
+	check(gate.distance_to(Vector2(380,275))<40.0,"the gate lies on the drawn gate: %s"%gate)
+	var sides: Array=view._dot_nodes.filter(func(dot: Sprite2D) -> bool:return dot.visible).map(func(dot: Sprite2D) -> String:return dot.get_meta("siege_side"))
+	check(sides.count("ally")==1+side_of("ally").filter(func(actor: Node) -> bool:return not actor.dead).size() and sides.count("foe")>0,"아군 and 적군 are marked: %s"%[sides])
+	view.toggle_dots("foe")
+	check(not view._dot_nodes.any(func(dot: Sprite2D) -> bool:return dot.visible and dot.get_meta("siege_side")=="foe"),"적군 is turned off")
+	view.toggle_dots("foe")
+	map._bindings.map_tab_pressed("Aden")
+	check(not view.is_open() and map._special_shortcut_scene.visible,"another tab closes it")
+	world.hud.toggle_map()
+	await frames(3)
+
+func hud523() -> RefCounted: return world.hud.original_main_ui_controller.siege_hud()
+
+func all_words(scene: Node) -> Array:
+	return scene.find_children("*","",true,false).filter(func(part: Node) -> bool: return part.has_meta("source_text")).map(func(part: Node) -> String: return str(part.get_meta("source_text").original_options.text))
+
+## A text of the original siege time bar ("" = not on the screen).
+func bar_words(suffix: String) -> String:
+	var scene: Node2D=hud523().bar()
+	if scene==null or not scene.is_visible_in_tree():return ""
+	var at: Dictionary=hud523().TREE.locate(scene,hud523()._bar_out,"Nd_Timebar/"+suffix)
+	return str(at.player.source_nodes[at.offset].get_meta("source_text").original_options.text)
+
+func button_words(offset: int) -> String:
+	var scene: Node2D=hud523().button()
+	return str(scene.source_nodes[offset].get_meta("source_text").original_options.text) if scene!=null and scene.is_visible_in_tree() else ""
 
 # ------------------------------------------------------------------ the original window
 
@@ -439,6 +504,13 @@ func window() -> void:
 	check(node_of("Siege_Tap_Alliance")==null and node_of("Btn_SiegeWeapon_Off")==null and node_of("Btn_Move_Siege")==null,"no button without a feature behind it")
 	check(row_words("Label_Title")=="켄트 성" and row_words("Nd_Clan/Label_Clan").contains("붉은 기사단"),"the castle and its owner: %s / %s"%[row_words("Label_Title"),row_words("Nd_Clan/Label_Clan")])
 	check(await touch("Nd_Outside/Btn_Move_Left") and siege().is_open() and world.gold==50000,"no move before the siege")
+	war._second=-1
+	war.tick(0.0)
+	check(button_words(1764)=="준비 중" and button_words(2156)=="30:00" and bar_words("Label").is_empty(),"the original 공성전 button counts the hour of declarations: %s"%button_words(2156))
+	siege().close()
+	hud523().button().get("_bindings")[296].activate.call()
+	await shown("move")
+	check(siege().is_open(),"and opens the window")
 	# 선포: tab, page, question, and back.
 	check(await touch("Btn_Mercenary_Off") and siege().page=="declare","the 선포 tab")
 	await shown("declare")
@@ -478,10 +550,14 @@ func window() -> void:
 	await shown("holder")
 	check(words("Nd_Inside/Btn_Move_Left/Label")=="성문 안쪽" and words("Nd_Inside/Btn_Move_Right/Label")=="수호탑" and node_of("Nd_Inside/Btn_Move_Center")==null and node_of("Nd_Outside/Btn_Move_Left")==null,"the holder moves inside")
 	var gold: int=world.gold
+	var income: int=int(war.state.war.income)
 	check(await touch("Nd_Inside/Btn_Move_Left"),"성문 안쪽 is touched")
 	for _i: int in 1800:
 		if world.gold!=gold and not world.player.movement_locked:break
 		await process_frame
 	var cell: Vector2i=war.player_cell()
 	check(world.gold==gold-3000 and (cell-(RULES.data().places.gate as Vector2i)).length()<=6.0 and not siege().is_open(),"moved for 3,000: %s"%[cell])
+	check(int(war.state.war.income)==income+3000,"the fee is 전쟁 수입")
+	var file: Variant=JSON.parse_string(FileAccess.get_file_as_string(world.save_path()))
+	check(file is Dictionary and int(file.gold)==world.gold and int(file.ai_users.kent_castle.war.income)==income+3000,"saved with the arrival, both")
 	world.hud._close_workspace()

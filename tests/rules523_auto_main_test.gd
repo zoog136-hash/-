@@ -131,6 +131,15 @@ func main() -> bool:
 		texts.append(str(detail.get("text", "")))
 		print("RULES523_AUTO_STEP ", JSON.stringify({"step":name, "detail":detail, "at":here()}))
 	var options: Dictionary = world.auto_hunting_local_settings()
+	if window.has_method("_start_ground"):
+		# The first start of a character that never confirmed the local movement.
+		check(not options.enabled, "the local movement starts off")
+		var listed: Dictionary = schedule()
+		listed["presets"] = {"active":1, "lists":[[594, FIELD], [], []]}
+		check(m.schedule_save(listed), "a list with a closed ground first")
+		window.refresh()
+		check(window._start_ground() == FIELD, "the first ground it can start at: %d" % window._start_ground())
+		check(str(window._spec().get("Nd_Time/Label_Time_Num", {}).get("text", "")) == "0 / 5 시간", "the daily hours show before the start")
 	options.merge({"enabled":true, "gem_wallet_enabled":true}, true)
 	check(world.auto_hunting_set_local_settings(options).ok, "the 지역 이동 opt-in")
 	world.gold = 9000000

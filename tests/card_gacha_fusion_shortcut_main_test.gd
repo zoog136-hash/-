@@ -135,9 +135,10 @@ func exercise(world: Node, key: String, category: String) -> void:
 	if "--retry-pack" in OS.get_cmdline_user_args():
 		var again:=window_point(window,WINDOW.RETRY_BUTTON)
 		if not check(again.is_finite() and root.get_visible_rect().has_point(again),"original reuse button "+category+" "+str(window._retry_key)):return
+		await auto_option(window)
 		if physical:
 			var label:=node_of(window,WINDOW.RETRY_BUTTON+"/Normal/Label")
-			check(label!=null and label.is_visible_in_tree() and str(label.get_meta("source_text").original_options.text)=="다음 팩","distinct physical retry label")
+			check(label!=null and label.is_visible_in_tree() and str(label.get_meta("source_text").original_options.text)=="재사용","original physical retry label")
 			var first: String=window._retry_key
 			print("BAG_AGAIN ",category," ",again)
 			var old: Callable=node_of(window,WINDOW.RETRY_BUTTON).get_meta("source_button")._activation
@@ -160,7 +161,7 @@ func exercise(world: Node, key: String, category: String) -> void:
 			await frames(6)
 			again=window_point(window,WINDOW.RETRY_BUTTON)
 		var count:=node_of(window,WINDOW.RETRY_BUTTON+"/Normal/Label_Num")
-		check(count!=null and count.is_visible_in_tree() and str(count.get_meta("source_text").original_options.text).ends_with("1개"),"one remaining")
+		check(count!=null and count.is_visible_in_tree() and str(count.get_meta("source_text").original_options.text)=="(소지수량 1)","one remaining")
 		var retry: Callable=node_of(window,WINDOW.RETRY_BUTTON).get_meta("source_button")._activation
 		var first_save:=FileAccess.get_sha256(world.save_path())
 		var records:=grants(world,category)
@@ -206,6 +207,7 @@ func exercise(world: Node, key: String, category: String) -> void:
 		await tap(again)
 		await frames(12)
 		if not check(window.is_open() and window.category==category and world.inventory.get(key,0)==0 and releases==before+1 and not window.page_open(),"one additional pack and fresh guard"):return
+		check(window._auto_scene==null and node_of(window,WINDOW.OPTION)==null,"a dealt result opens without the 자동 사용 controls")
 		var saved:=FileAccess.get_sha256(world.save_path())
 		check(not saved.is_empty() and first_save!=saved and records!=grants(world,category),"second draw saved before reveal")
 		if physical:check(hud.lineage_inventory_ui.inventory==world.inventory,"last draw published the exhausted stack")
@@ -213,7 +215,7 @@ func exercise(world: Node, key: String, category: String) -> void:
 		await tap(window_point(window,"Nd_ButtonSet/Btn_Open"))
 		if not check(await settled(window),"retry face reveal"):return
 		var disabled:=node_of(window,WINDOW.RETRY_BUTTON+"/Disabled/Label_Num")
-		check(disabled!=null and disabled.is_visible_in_tree() and str(disabled.get_meta("source_text").original_options.text).ends_with("0개"),"zero remaining")
+		check(disabled!=null and disabled.is_visible_in_tree() and str(disabled.get_meta("source_text").original_options.text)=="(소지수량 0)","zero remaining")
 		var empty:=window_point(window,WINDOW.RETRY_BUTTON)
 		if empty.is_finite():await tap(empty)
 		check(saved==FileAccess.get_sha256(world.save_path()) and world.inventory.get(key,0)==0 and window.is_open(),"exhausted cannot debit or close")
@@ -247,6 +249,18 @@ func exercise(world: Node, key: String, category: String) -> void:
 	check(fusion._scene.get_instance_id()==mounted and fusion._registered.is_empty() and fusion_requests==0,"no second navigation or fusion")
 	check(inventory==world.inventory and balance==world.gold and cards==hud.card_collection_state and digest!="" and digest==FileAccess.get_sha256(world.save_path()),"no re-draw, debit, reward or save")
 	evidence[category]=window.results.size()
+
+## The 자동 사용 controls come with the last opened card; a touch on the check
+## swaps 재사용 for 자동 사용 and back without building the page again.
+func auto_option(window: RefCounted) -> void:
+	if not check(is_instance_valid(window._auto_scene),"the settled pack shows its options"):return
+	var page: Node2D=window._scene
+	for on: bool in [true,false]:
+		var box: Dictionary=window._locate(window._auto_scene,window._auto_out,WINDOW.OPTION+"/Nd_Auto/Btn_"+("Off" if on else "On"))
+		var area: Control=box.player.source_nodes[box.offset].get_meta("source_button")._input_area
+		await tap(area.get_global_transform_with_canvas()*(area.size*0.5))
+		var button: Dictionary=window._locate(window._auto_scene,window._auto_out,WINDOW.AUTO_BUTTON)
+		check(window.auto_use==on and button.player.source_nodes[button.offset].is_visible_in_tree()==on and window_point(window,WINDOW.RETRY_BUTTON).is_finite()!=on and window._scene==page,"a touch turns 자동 사용 "+str(on))
 
 func grants(world: Node, category: String) -> Dictionary:
 	if category==WINDOW.SKILL_CATEGORY:return world.skill_cards523.state.get("owned",{}).duplicate(true)

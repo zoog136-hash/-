@@ -85,8 +85,9 @@ func _shape_record() -> void:
 ## MainTitle.SymbolID (Icn_Symbol_*, a frame of Atlas_Texture7), by AssetView.
 static func pictures(stage: Dictionary) -> Dictionary:
 	if Tables.not_installed():return {"badge":{},"flag":""}
-	var symbol: Dictionary=Tables.related("AssetView","AssetId",int(Tables.row("MainTitle",int(stage.get("main",0))).get("SymbolID",0))).front() if int(stage.get("main",0))>0 else {}
-	return {"badge":Records.Images.resolve_asset(int(Tables.row("SubTitle",int(stage.get("id",0))).get("BadgeIconID",0))),"flag":str(symbol.get("FilePath",""))}
+	var symbol: Array=Tables.related("AssetView","AssetId",int(Tables.row("MainTitle",int(stage.get("main",0))).get("SymbolID",0)))
+	return {"badge":Records.Images.resolve_asset(int(Tables.row("SubTitle",int(stage.get("id",0))).get("BadgeIconID",0))),
+		"flag":"" if symbol.is_empty() else str(symbol[0].get("FilePath",""))}
 
 static func _light_picture() -> Dictionary:
 	var choice: Dictionary=Records.Images.original_ui_selection(OS.get_cmdline_user_args(),
