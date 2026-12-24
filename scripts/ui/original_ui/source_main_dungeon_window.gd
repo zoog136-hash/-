@@ -873,8 +873,9 @@ func _build_special_card(i: int, reads: Dictionary, content: Node2D, size: Vecto
 	var level: int=special_level(entry)
 	# The current row batch uses the originally declared refusal for each map.
 	var blocked: String=reads["special_preview_blocks"][i]
-	var locked: bool=int(world.level)<level or not blocked.is_empty()
 	var groups: Array[int]=special_groups(entry)
+	var spent: bool=not world.dungeon_play.time_block(groups,now).is_empty()
+	var locked: bool=int(world.level)<level or not blocked.is_empty() or spent
 	var seconds: int=0
 	var limit: int=0
 	for group_id: int in groups:
@@ -896,7 +897,7 @@ func _build_special_card(i: int, reads: Dictionary, content: Node2D, size: Vecto
 		"Panel/Nd_Timebar/Bar":{"role":"source_percent","percent":clampf(100.0*float(seconds)/float(maxi(1,limit)),0.0,100.0)},
 		"Panel/Nd_Timebar/Btn_Recharge":{"activate":Callable(self,"_open_time").bind(groups[0] if not groups.is_empty() else 0)},
 		"Panel/Nd_Lock":{"exclude":not locked,"visible":true},
-		"Panel/Nd_Lock/Label_Condition":{"role":"source_text","text":"Lv %d" % level if blocked.is_empty() else "입장 불가"},
+		"Panel/Nd_Lock/Label_Condition":{"role":"source_text","text":"입장 불가" if not blocked.is_empty() else ("Lv %d" % level if int(world.level)<level else "이용 시간 만료")},
 	}
 	for name: String in ["Panel/Btn_Fix","Panel/Btn_Item","Panel/Btn_Notice","Panel/Btn_Share","Panel/Btn_HelpBox","Panel/Nd_Penalty","Panel/Nd_Round","Panel/Nd_Closed","Panel/Nd_Timebar_Share","Panel/Nd_Time","Panel/Sp_New","Panel/Sp_Event","Panel/Label_Retry"]:spec[name]={"exclude":true}
 	var row_out: Dictionary={}
@@ -1369,10 +1370,17 @@ func _special_pressed(i: int) -> Dictionary:
 			var result: Dictionary=await play.stop_loading()
 			if is_instance_valid(hud) and not result.get("ok",false):hud.show_message(str(result.get("reason",""))))
 	# A dungeon that cannot be entered says why; nothing is charged.
-	var blocked: String=play.special_block(entry) if play!=null else ""
+	var blocked: String=play.special_refusal(entry) if play!=null else ""
 	if not blocked.is_empty():
 		if hud!=null:hud.show_message(blocked)
 		return {"ok":true,"blocked":blocked}
+	var groups: Array[int]=special_groups(entry)
+	var spent: String=play.time_block(groups) if play!=null else ""
+	if not spent.is_empty():
+		# The time window of this dungeon opens with the reason: charge there.
+		if hud!=null:hud.show_message(spent)
+		_open_time(groups[0])
+		return {"ok":true,"blocked":spent}
 	var body: String="%s\n이동 비용: %s %s\n필요 레벨: %d" % [special_name(entry),number_text(int(entry.teleport.TeleportCost)),str(entry.currency.name),special_level(entry)]
 	return _confirm_entry("특수 던전 · 입장",body,"입장",view._entry_operation(),"%s에 입장했습니다." % special_name(entry))
 

@@ -58,6 +58,15 @@ func run() -> void:
 	print(marker() + "_RESULT ", JSON.stringify(PRESENCE.skipped({"checks":checks, "failures":failures, "evidence":evidence}, pack_ran, "original procs on actual Main")))
 	quit(0 if failures.is_empty() else 1)
 
+## Without a cooked pack the bank itself lists no action domains, so every
+## effect is refused: build them from the pack's evidence as the cook tool does.
+func original_domains() -> void:
+	var bank: Dictionary = load("res://scripts/resources/current523_source_bank.gd").options()
+	var tool: Object = load("res://tools/cook/cook_actors.gd").new()
+	tool.call("_bank_manifest", bank.options)
+	load("res://scripts/resources/current523_source_effect_selection.gd").cooked_domain_index = tool.call("effect_domain_index", str(bank.options.manifest_path).get_base_dir(), bank.options)
+	tool.free()
+
 func bonus_of(link: int, table: String = "BuffBonus") -> Dictionary:
 	return SOURCE.row("Bonus", int(SOURCE.row(table, link).get("BonusID", -1)))
 

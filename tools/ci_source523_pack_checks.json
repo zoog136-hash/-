@@ -16,6 +16,9 @@
   "ai_user_critical_effect_main_test": {
    "reason": "AI 유저 치명타가 몬스터와 같은 원본 치명타 그림을 그리는지 실제 Main에서 확인"
   },
+  "gunner_spells523_main_test": {
+   "reason": "총사 523 스킬 11개의 습득·비용·확률·효과·해제를 원본 행과 실제 Main에서 확인"
+  },
   "original_proc_warrior_main_test": {
    "reason": "투사 발동 패시브의 확률·위력·효과를 원본 행과 실제 Main에서 확인"
   },
@@ -47,6 +50,9 @@
    "args": ["--runtime"],
    "reason": "The original-table and actual Main part runs only with --runtime; without it the check reports SKIPPED."
   },
+  "effect_rows523_main_test": {
+   "reason": "아이템 사용·장비 발동·보호막 그림이 자기 원본 행의 스프라이트로 나오는지 실제 Main에서 표 전체로 확인"
+  },
   "current523_bless_rate_test": {
    "args": ["--runtime-weapons=250,251,248,249,27"],
    "reason": "A small fixed sample of original items for the actual Main part; without these arguments the check reports SKIPPED."
@@ -54,6 +60,9 @@
   "current523_buff_effect_test": {
    "args": ["--buff-ids=317,335,1186,119392,136214,269002", "--runtime"],
    "reason": "A small fixed sample of original items for the actual Main part; without these arguments the check reports SKIPPED."
+  },
+  "status_pictures523_main_test": {
+   "reason": "스턴·홀드·침묵·슬로우와 버프 오라가 원본 StatusEffect 그림으로 지속되는지 실제 Main에서 스킬 목록 전체로 확인"
   },
   "original_proc_berserker_main_test": {
    "reason": "광전사 발동 패시브의 확률·위력·효과를 원본 행과 실제 Main에서 확인"
@@ -149,6 +158,9 @@
   "source_spell_ammo_main_test": {
    "args": ["--actual-source"],
    "reason": "The original ammo cast on actual Main runs only with --actual-source; without it the check reports SKIPPED."
+  },
+  "elemental_weapon_original_main_test": {
+   "reason": "요정 패시브 엘리멘탈 웨폰의 원본 속성·치명타·대미지 감소 무시·무형 화살을 실제 Main에서 확인하려면 원본 523 표와 그림이 필요"
   },
   "original_proc_dark_main_test": {
    "reason": "암흑기사 발동 패시브의 확률·위력·효과를 원본 행과 실제 Main에서 확인"
@@ -313,6 +325,9 @@
   "death_stat_native_items_main_test": {
    "reason": "Needs the original pack: worn 523 gear with the original KarmaDeath stat (ItemBonus BonusType 3103) reduces the experience lost on a real death (same death with and without the gear), counts once per worn item, stays capped, keeps the plain-number match, shows 손실 방어 in the original popup, and item loss stays off with the roll forced."
   },
+  "event_pictures523_main_test": {
+   "reason": "순간이동·막기·터치·묘비·부활 등 한 번 나오는 원본 그림이 게임의 해당 사건에서 나오는지 실제 Main에서 확인"
+  },
   "resume_saved_spot_lands_main_test": {
    "reason": "Needs the original 523 Lands: a character saved in 클라우디아 (Land 7783) and in a 특수 던전 (Land 22701) reopens there after Main is closed, 이계의 균열 (47111, BlockLoginEnter) still opens in Giran, and every map destination that can be entered can be resumed."
   },
@@ -371,6 +386,10 @@
   "content_reward_items_usable_main_test": {
    "reason": "패스·출석·우편으로 받은 아이템이 원본 정의의 일반 묶음으로 들어와 원본 가방에서 터치로 사용되는지, 옛 보상 물품이 재접속 때 한 번만 바뀌는지 원본 팩으로 확인한다."
   },
+  "dungeon_time_spent_main_test": {
+   "args": ["--dungeon-time"],
+   "reason": "상아탑으로 가는 모든 길과, 하루 이용 시간을 다 썼을 때 카드 표시·이유·충전 창을 실제 Main에서 확인한다."
+  },
   "kent_castle_war_main_test": {
    "args": ["--kent-castle"],
    "reason": "켄트 성 공성전 1단계(선포, 성문·서문·동문·수호탑, 면류관, 수성, 놓친 일요일, 저장)를 원본 아덴 필드의 실제 Main에서 확인한다."
@@ -405,6 +424,9 @@
   "npc_own_destination_main_test": {
    "args": ["--own-destination"],
    "reason": "Require real travel through RequestTeleport NPCs and walk-in stairs, with the original price and level."
+  },
+  "npc_effect_budget523_test": {
+   "reason": "몬스터 주문 이펙트의 텍스처 예산이 한 방향 페이지만 세는지 확인"
   },
   "hero_buyback523_test": {
    "args": ["--hero-sale"],
@@ -472,6 +494,9 @@
   },
   "combat_log_original_list_main_test": {
    "reason": "Needs the original UI pack: on actual Main, real touches open 전투 기록 from the HUD chat button and the menu tile, check Chat_All and 채팅 설정 against their FloatingUiScene places, scroll and filter the original ListView_ChatPanel and close it, and compare the save before and after. Without the pack it reports skipped."
+  },
+  "elemental_weapon_auto_hunt_main_test": {
+   "reason": "원본 523 표와 활이 필요합니다: 화살이 없거나 사냥 중 다 떨어져도 평타와 트리플 애로우가 무형 화살로 이어지고 AUTO가 멈추지 않는지 실제 Main 자동 사냥으로 봅니다."
   },
   "ui_pointer_transfer_test": {
    "reason": "With the original bag: real touches lift, cancel, register, move and clear items between the bag and the quick slots; the worn-slot and locked-gear checks need the original gear definitions. The pack-free bag runs the same gestures in core CI."

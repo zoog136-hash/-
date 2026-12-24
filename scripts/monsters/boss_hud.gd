@@ -24,6 +24,14 @@ func _boss_slots() -> Array[Dictionary]:
 	return _boss_cache
 var _boss_first: Variant = null
 
+## Half of the first design (panel 492, bar 460 x 18, name 19), user 2026-12-24:
+## at full size it covered the boss's own name and original mark. The place
+## (top centre, y 98) and the look are unchanged.
+const BAR_SIZE := Vector2(230, 11)
+const NAME_SIZE := 15
+const PERCENT_SIZE := 9
+const TOP := 98.0
+
 func _ready() -> void:
 	layer = 13
 	panel = PanelContainer.new()
@@ -32,24 +40,30 @@ func _ready() -> void:
 	style.bg_color = Color("20151ee8")
 	style.border_color = Color("bc8758")
 	style.set_border_width_all(1)
-	style.set_corner_radius_all(5)
-	style.content_margin_left = 16
-	style.content_margin_right = 16
-	style.content_margin_top = 6
-	style.content_margin_bottom = 8
+	style.set_corner_radius_all(3)
+	style.content_margin_left = 8
+	style.content_margin_right = 8
+	style.content_margin_top = 1
+	style.content_margin_bottom = 4
 	panel.add_theme_stylebox_override("panel",style)
+	# Anchored once: a longer name or another screen size re-centres it alone.
+	panel.set_anchors_preset(Control.PRESET_CENTER_TOP)
+	panel.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	panel.offset_top = TOP
 	add_child(panel)
 	var column := VBoxContainer.new()
 	column.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	column.add_theme_constant_override("separation",0)
 	panel.add_child(column)
 	title = Label.new()
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	title.add_theme_color_override("font_color",Color("f5d49c"))
-	title.add_theme_font_size_override("font_size",19)
+	title.add_theme_font_size_override("font_size",NAME_SIZE)
 	title.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	column.add_child(title)
 	bar = ProgressBar.new()
-	bar.custom_minimum_size = Vector2(460,18)
+	bar.custom_minimum_size = BAR_SIZE
+	bar.add_theme_font_size_override("font_size",PERCENT_SIZE)
 	bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var fill := StyleBoxFlat.new()
 	fill.bg_color = Color("c74657")
@@ -70,9 +84,14 @@ func _process(_delta: float) -> void:
 		if d < distance: distance = d; nearest = monster
 	# Read by the frame record of a slow frame; nothing is written otherwise.
 	if near > 0: FRAME_HITCH.count_untrailed("boss.near", near)
-	panel.visible = is_instance_valid(nearest)
-	if not panel.visible: return
-	panel.position = Vector2((get_viewport().get_visible_rect().size.x-492)*.5,98)
-	title.text = nearest.monster_name + (" · 격노" if nearest.hp*2<nearest.max_hp else "")
-	bar.max_value = nearest.max_hp
-	bar.value = nearest.hp
+	_present(nearest)
+
+## Writes only what changed; the container lays itself out on a new name.
+func _present(boss: TwilightMonster) -> void:
+	var shown: bool = is_instance_valid(boss)
+	if panel.visible != shown: panel.visible = shown
+	if not shown: return
+	var caption: String = boss.monster_name + (" · 격노" if boss.hp*2<boss.max_hp else "")
+	if title.text != caption: title.text = caption
+	if bar.max_value != boss.max_hp: bar.max_value = boss.max_hp
+	if bar.value != boss.hp: bar.value = boss.hp
