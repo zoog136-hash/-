@@ -418,6 +418,10 @@
    "args": ["--verify-portals"],
    "reason": "Require every original Portal cell and arrival box on the original terrain, with the exact list of cells inside walls."
   },
+  "scattered_landing523_main_test": {
+   "args": ["--scattered-landing"],
+   "reason": "Require arrivals in every room of 무너지는 섬 1라운드 and the four rooms of 듀펠게넌 잔당 토벌 on the original terrain."
+  },
   "npc_own_destination_main_test": {
    "args": ["--own-destination"],
    "reason": "Require real travel through RequestTeleport NPCs and walk-in stairs, with the original price and level."
