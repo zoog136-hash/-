@@ -177,7 +177,7 @@ func device_path() -> void:
 	saved_on["ammo_spent"] = ammo_before - int(world.inventory.get(DEVICE_AMMO, 0))
 	metrics["b_saved_on"] = saved_on
 	check(int(saved_on.casts) >= 14, "saved ON: 트리플 애로우 every 0.5 s with the worn shop arrows (%d casts, %d normal)" % [int(saved_on.casts), int(saved_on.normal)])
-	check(int(saved_on.mp_spent) > 0 and absi(int(saved_on.mp_spent) - 15 * int(saved_on.casts)) <= 15, "15 MP per cast (%d MP, %d casts)" % [int(saved_on.mp_spent), int(saved_on.casts)])
+	check(int(saved_on.mp_spent) > 0 and absi(int(saved_on.mp_spent) - world.STAT_EFFECTS523.skill_mp(world, {"mp":15}) * int(saved_on.casts)) <= 15, "15 MP per cast (%d MP, %d casts)" % [int(saved_on.mp_spent), int(saved_on.casts)])
 	check(int(saved_on.ammo_spent) >= 3 * int(saved_on.casts), "each cast spends 3 of the worn arrows (%d for %d casts)" % [int(saved_on.ammo_spent), int(saved_on.casts)])
 	# HUD tap OFF and ON again during auto combat, then the AUTO pull off/on.
 	world.player.set_auto_enabled(true)

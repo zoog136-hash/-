@@ -128,7 +128,9 @@ func tick(delta: float) -> void:
 		var action: Dictionary = followups[key]
 		var actor: Node = action.actor.get_ref()
 		if not valid_action(actor,action) or int(actor.motion.sequence) != int(action.sequence) or actor.is_stunned() or actor.is_feared() or not actor._target_attackable() or bool(actor.get("returning_home")) or silenced_for_attack(actor,action.attack): followups.erase(key)
-	if not effects.is_empty(): effects = effects.filter(func(effect: Node2D) -> bool: return is_instance_valid(effect) and not effect.is_queued_for_deletion())
+	# Untyped: a list can hold an effect freed with the monster it was on, and the
+	# engine refuses to hand a freed object to a typed parameter.
+	if not effects.is_empty(): effects = effects.filter(func(effect: Variant) -> bool: return is_instance_valid(effect) and not effect.is_queued_for_deletion())
 	compatibility.tick(delta)
 	sync_restrictions()
 	extensions.tick_environment(delta)
@@ -139,7 +141,7 @@ func forget(actor: Node) -> void:
 	var action: Dictionary = pending.get(actor.get_instance_id(),{})
 	pending.erase(actor.get_instance_id()); followups.erase(actor.get_instance_id())
 	choices.erase(actor.get_instance_id()); reuse.erase(actor.get_instance_id())
-	for effect: Node2D in effects.duplicate():
+	for effect: Variant in effects.duplicate():
 		if is_instance_valid(effect) and (effect.get_parent() == actor or int(effect.get_meta("patch523_owner_id",0)) == actor.get_instance_id()):
 			effect.clear(); effect.queue_free(); effects.erase(effect)
 	if not action.is_empty() and int(actor.life_id) == int(action.life) and actor.motion.get_instance_id() == int(action.motion_id) and int(actor.motion.sequence) == int(action.sequence): actor.motion.cancel_attack()

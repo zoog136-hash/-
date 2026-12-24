@@ -340,9 +340,6 @@ func incoming(amount: int, kind: String, elemental: bool, pvp: bool = false, poi
 func status_chance(base: float, name: String) -> float:
 	return clampf(base * (1.0 - clampf(value("SpecialResistance", name), 0, 100) / 100.0), 0, 1)
 
-func shield_damage(amount: int, shield_percent: float) -> int:
-	return maxi(1, int(round(amount * (1.0 - clampf(shield_percent - value("PierceMagicShieldPercent"), 0, 100) / 100.0))))
-
 func item_action(name: String) -> Dictionary:
 	var data = source_for(state)
 	if data == null: return {}

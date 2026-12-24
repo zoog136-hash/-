@@ -58,10 +58,10 @@ func refresh() -> void:
 	column.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	column.add_theme_constant_override("separation",10)
 	add_child(column)
-	label("무료 경험치 복구: %d / 2회 · 매일 %02d시 (UTC%+d) 갱신\n아데나 %d · 다이아 %d" % [service.free_remaining(),int(service.policy.get("reset_hour",5)),int(service.policy.get("timezone_offset_seconds",32400))/3600,service.world.gold,int(service.world.inventory.get("다이아",0))])
+	label("무료 경험치 복구: %d / %d회 · 매일 %02d시 (UTC%+d) 갱신\n아데나 %d · 다이아 %d" % [service.free_remaining(),service.free_limit(),int(service.policy.get("reset_hour",5)),int(service.policy.get("timezone_offset_seconds",32400))/3600,service.world.gold,int(service.world.inventory.get("다이아",0))])
 	label(str(service.source.problem))
-	var stats: Dictionary = service.death_stats()
-	label("장착 죽음 속성 %d · 경험치 손실 %.1f%% / 장비 손실 추첨 %.1f%% 완화\n완화 계수와 상한은 TWILIGHT 자체 정책입니다. 사망 당시 적용값을 기록합니다." % [int(stats.value),float(stats.exp_reduction),float(stats.item_reduction)])
+	# DEATHPENALTY_POPUP_RECOVERY help 4: the killer's 죽음 raises the loss.
+	label("장착 죽음 %d\n죽음이 높은 상대에게 사망 시 경험치 손실 수치 증가" % int(service.death_stats().value))
 	label("TWILIGHT 원격 복구 · 원본 경험치 손실 비율을 현재 성장 곡선에 적용합니다. 레벨은 하락하지 않습니다.\n기본 24시간 · 이후 72시간까지 다이아 복구만 가능. 아이템 추첨·아이템 복구비·다이아 환산·연장 가산·부활 회복량은 조정 가능한 자체 정책입니다.")
 	label("복구 슬롯 · 경험치 %d/%d · 아이템 %d/%d\n슬롯을 초과한 내역은 앞선 내역 복구 또는 확장 후 이용합니다. 보관 장비와 기록은 삭제하지 않습니다. 기본 슬롯과 확장 한도는 자체 정책입니다." % [service.active_losses("exp").size(),service.slot_capacity("exp"),service.active_losses("item").size(),service.slot_capacity("item")])
 	for kind: String in ["exp","item"]:
@@ -71,7 +71,7 @@ func refresh() -> void:
 		var action := button(caption,func() -> void: _confirm_slot(kind),"Death523Slot_"+kind)
 		action.disabled = not offer.ok
 	var certificate: Dictionary = service.certificate_wallet()
-	label("구호증서 · 무료 2회 소진 후 24시간 이내 경험치 복구\n"+("사용 가능한 영구 증서가 없습니다" if certificate.is_empty() else "%s %d개 · 복구당 %d개 (자체 소모량)" % [certificate.name,int(service.world.inventory.get(certificate.name,0)),int(service.policy.get("certificate_per_recovery",1))]))
+	label("구호증서 · 무료 %d회 소진 후 24시간 이내 경험치 복구\n" % service.free_limit()+("사용 가능한 영구 증서가 없습니다" if certificate.is_empty() else "%s %d개 · 복구당 %d개 (자체 소모량)" % [certificate.name,int(service.world.inventory.get(certificate.name,0)),int(service.policy.get("certificate_per_recovery",1))]))
 	if preload("res://scripts/boot/build_flags.gd").developer_ui(): button("원본523 규칙 ZIP 불러오기",_choose_pack,"Death523Install")
 	result = label("")
 	result.name = "Death523RecoveryResult"
