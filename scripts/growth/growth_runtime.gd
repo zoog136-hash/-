@@ -863,7 +863,7 @@ func execute(action: String, id: String, count: int, revision: int, quote_day: i
 	if payload.has("gold"):world.gold=int(payload.gold)
 	if vital.has("hp"):
 		world.hp=int(vital.hp);world.mp=int(vital.mp)
-		guardian_combat.visuals.emit_spell(guardian_rewards(id)[0].spell,world.player)
+		guardian_combat.visuals.emit_spell(guardian_rewards(id)[0].spell,world.player,false)
 		world.player.show_status_text(message)
 	if not str(offer.consume_instance).is_empty() or not stack_state.is_empty(): world.item_instances = instances
 	if not stack_state.is_empty():

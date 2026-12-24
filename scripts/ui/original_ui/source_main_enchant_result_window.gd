@@ -18,8 +18,8 @@ extends "res://scripts/ui/original_ui/source_main_window_kit.gd"
 ##     blinks Label_TouchScreen "화면을 터치하세요.".
 ##  3. Another touch closes it. Nothing closes it by itself.
 ## A touch while the outcome animates jumps to its settled state.
-## TWILIGHT 근사: the banner's Text_Item text and the stat line values (the
-## client fills them from server packets not in the 523 tables); 다중 강화
+## TWILIGHT 근사: the stat line values (the client fills them from server
+## packets not in the 523 tables); 다중 강화
 ## lists one line per target (+시작 → +결과).
 const SourceImages=preload("res://scripts/ui/source523_image_assets.gd")
 const NativeIcons=preload("res://scripts/ui/original_ui/source_native_icon_scenes.gd")
@@ -43,6 +43,8 @@ const P_SLOT="Inventory_Slot"
 ## enchant window's TEXT_PITCH).
 const TEXT_PITCH: float=30.0
 const TEXT_LINES: int=10
+## The red of Enchant_All's Label_Unsafe, for a value that was lost.
+const LOST_COLOR: Array=[255,0,0]
 ## Enchant_Popup_Message's fully opaque keys (its clips fade the text out).
 const BANNER_HOLD: Dictionary={"Success":40.0,"Fail":145.0}
 const SLOT_EXCLUDED: Array[String]=["Nd_Grace","Nd_Properties","Nd_Properties_Smelt","Nd_Lock","Nd_Wrong","Sp_Select","Sp_Center","Sp_Left_Top","Sp_Left_Middle","Sp_Right_Top","Sp_Left_Bottom","Label_Center","Sp_Random","Sp_Choice","Sp_Infinity","Sp_Check","Img_Enchant","Sp_Pause","Btn_Probability","Btn_Detail","Nd_Collected"]
@@ -264,7 +266,9 @@ func _fill_rows() -> void:
 	var first: Dictionary=rows[0] if not rows.is_empty() else {}
 	for pair: Array in [["Text_List_1","label"],["Text_List_1_0","now"],["Text_List_1_Value","next"]]:
 		var located: Dictionary=_locate(_scene,_out,P_TEXT+"/"+str(pair[0]))
-		if located.get("ok",false):located.player.set_bound_text(located.offset,_text_of(first,str(pair[1])))
+		if not located.get("ok",false):continue
+		located.player.set_bound_text(located.offset,_text_of(first,str(pair[1])))
+		if pair[1]=="next" and first.get("lost",false):located.player.set_bound_color(located.offset,LOST_COLOR)
 	result["shown_rows"]=rows
 	if rows.size()<=1:return
 	var anchor: Dictionary=_locate(_scene,_out,P_TEXT)
@@ -279,6 +283,7 @@ func _fill_rows() -> void:
 		var spec: Dictionary={"Text_List_1":{"role":"source_text","text":_text_of(line,"label")},
 			"Text_List_1_0":{"role":"source_text","text":_text_of(line,"now")},
 			"Text_List_1_Value":{"role":"source_text","text":_text_of(line,"next")}}
+		if line.get("lost",false):spec["Text_List_1_Value"]["color"]=LOST_COLOR
 		var built: Dictionary=_scene_of(TEXT_SET,spec,{})
 		if not built.get("ok",false):break
 		var scene: Node2D=built.scene

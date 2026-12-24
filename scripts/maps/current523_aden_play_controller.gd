@@ -1,5 +1,6 @@
 extends RefCounted
 ## Own source-field/session lifecycle; host progress and transactions stay owned by Main.
+const EVENT_PICTURES=preload("res://scripts/animation/event_pictures523.gd")
 const OPTIONS = preload("res://scripts/maps/current523_aden_play_options.gd")
 const RENDERER = preload("res://scripts/maps/current523_aden_play_renderer.gd")
 const UI = preload("res://scripts/ui/renewal_theme.gd")
@@ -1239,6 +1240,7 @@ func enter_source_land(land_id: int, bounds: Array, waive: Array = CONTENT_ENTRY
 	_last_source_transition={"ok":false,"saved":false,"uncertain":false}
 	_content_entry_land=land_id;_content_entry_waive=waive.duplicate()
 	var moved: bool=_enter_source_land(land_id,bounds,save_changes)
+	if moved: EVENT_PICTURES.arrive(_world())
 	_content_entry_land=-1;_content_entry_waive=[]
 	return moved
 
@@ -1247,6 +1249,7 @@ func enter_source_land_loading(land_id: int, bounds: Array, waive: Array = CONTE
 	_last_source_transition={"ok":false,"saved":false,"uncertain":false}
 	_content_entry_land=land_id;_content_entry_waive=waive.duplicate()
 	var moved: bool = await _enter_source_land_impl(land_id,bounds,save_changes,true,prioritize_atlases)
+	if moved: EVENT_PICTURES.arrive(_world())
 	_content_entry_land=-1;_content_entry_waive=[]
 	return moved
 
@@ -1588,6 +1591,7 @@ func _return_to_aden_impl(save_changes: Dictionary, departure_waive: Array, load
 		elif await prepare_same_land(landing.position): completed=_return_within_aden(world,save_changes)
 	else: completed=_return_within_aden(world,save_changes)
 	_source_travel_busy=false
+	if completed and not restart: EVENT_PICTURES.arrive(world)
 	var auto_off: bool = completed and world.player.auto_enabled
 	if auto_off: world.player.set_auto_enabled(false)
 	var result: Dictionary=_last_source_transition.duplicate(true)

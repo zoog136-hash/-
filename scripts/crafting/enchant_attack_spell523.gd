@@ -176,7 +176,7 @@ static func on_hit(world: Node, target: Node, attack_kind: String, main_target: 
 			if not is_instance_valid(victim) or bool(victim.get("dead")): continue
 			var amount: int = damage_to(world, effect, victim)
 			if amount > 0: hits += 1; total += amount
-			if world.option_awakening != null and int(effect.sprite) > 0: world.option_awakening.combat.emit_sprite(int(effect.sprite), victim)
+			if world.option_awakening != null and int(effect.sprite) > 0: world.option_awakening.combat.emit_spell(effect.raw, victim)
 		world.original_skills.equipment_source_depth -= 1
 		fired.append({"option": int(option.ID), "spell": int(effect.id), "item": entry.item_name, "targets": victims.size(), "hits": hits, "damage": total})
 		if world.get("hud") != null and world.hud.has_method("append_log"):

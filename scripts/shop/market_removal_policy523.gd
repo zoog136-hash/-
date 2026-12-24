@@ -9,7 +9,7 @@ extends RefCounted
 ##    pinned original definitions (MarketDisplay, MarketPurchase_Korean,
 ##    MarketPayment_Korean, MarketPurchaseProduct, MarketBonusForPurchase,
 ##    MarketProduct, MarketProductAdditional, CurrencyUnitClass), never on a
-##    clock, so a bake built on any day gives the same bytes. Package offers
+##    clock, so a bake built on any day gives the same bytes. Offers
 ##    also cover what their boxes deliver (LuckyBagEntityView, SelectReward,
 ##    nested boxes; see PACKAGE_SELL_ALL_USER_DECISION_20261210).
 ## 2. kept_now(id) — RUNTIME ONLY (listing, purchase, use). A removed dated item
@@ -46,7 +46,12 @@ const BOX_REMOVED = preload("res://scripts/shop/cash_box_removed523.gd")
 ## box content here (not exempt, not followed), and source523_cash_packages
 ## still takes it out of the box. Two of them are also dated removals
 ## (374678 할로윈 영웅 카드 선택 상자, 365071 기사단의 증표 행운 상자) and stay
-## removed. Non-Package tabs: offer-named items only, as before.
+## removed.
+## Offers of the other tabs, too (phone report 2026-12-23 "성장패키지 (다단상자)"):
+## ten boxes on sale there, 세계수의 주간 성장 재화 패키지 and 고급 상점 성장 보급
+## 패키지 among them, could be bought but refused to open for the same reason.
+## What they deliver now follows the offer's own rule: exempt, and kept at run
+## time inside its sale window or until the item's own deletion date.
 const PACKAGE_SELL_ALL_USER_DECISION_20261210 := true
 ## MarketDisplayCategoryType.Name of the Package tab (DescID label "패키지";
 ## tests/acquisition_emblem523_test.gd reads the same row).
@@ -137,14 +142,13 @@ static func _ensure() -> void:
 			_unit_items(_row("MarketProduct", product_id), named)
 			for extra: Dictionary in _related("MarketProductAdditional", "MarketProductID", product_id): _unit_items(extra, named)
 		direct.merge(named)
-		if package:
-			# What the Package offer's boxes deliver counts as the offer's own.
-			var delivered: Dictionary = {}
-			for item_id: int in named: delivered.merge(_box_contents(item_id))
-			for item_id: int in delivered:
-				if not named.has(item_id):
-					named[item_id] = true
-					_package_contents[item_id] = true
+		# What the offer's boxes deliver counts as the offer's own.
+		var delivered: Dictionary = {}
+		for item_id: int in named: delivered.merge(_box_contents(item_id))
+		for item_id: int in delivered:
+			if not named.has(item_id):
+				named[item_id] = true
+				if package: _package_contents[item_id] = true
 		for item_id: int in named:
 			if not _market_items.has(item_id): _market_items[item_id] = []
 			_market_items[item_id].append(purchase_id)
@@ -256,7 +260,7 @@ static func _ticket_result(id: int) -> bool:
 	return (id==361052 or id==361142 or _ticket_choices.has(id)) and PACKAGE_SELL_ALL_USER_DECISION_20261210 and _package_items.has(361032)
 
 ## Date-independent: an original displayed offer (Package: any; other tabs:
-## OnSale) names this ItemClass, or a Package offer's box delivers it (at any
+## OnSale) names this ItemClass, or such an offer's box delivers it (at any
 ## nesting depth). Bakes and catalog registration read this.
 static func exempt(value: Variant) -> bool:
 	var id: int = _id(value)
