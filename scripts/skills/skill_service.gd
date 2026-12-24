@@ -34,6 +34,8 @@ const VFX = preload("res://scripts/skills/skill_vfx.gd")
 const Summons = preload("res://scripts/skills/summon_service.gd")
 var catalog: TwilightOriginalSkillCatalog
 var status: TwilightSkillStatusService = Status.new()
+## The original pictures of running states (stun, sleep, auras).
+var status_pictures := preload("res://scripts/skills/status_pictures523.gd").new(self)
 var vfx: TwilightOriginalSkillVFX
 var world: Node
 var _auto_area_targets := AUTO_AREA_TARGETS.new()
@@ -93,6 +95,7 @@ func clear() -> void:
 	if local_runtime.world != null: local_runtime.suspend()
 	summons.clear()
 	status.clear()
+	status_pictures.clear()
 	for id: String in shields.keys(): remove_guardian_shield_buff(id)
 	shields.clear()
 	stacks.clear()
@@ -120,6 +123,7 @@ func tick(delta: float) -> void:
 	original_procs.tick(delta)
 	stage = FRAME_HITCH.detail_next("skills.stackable", stage)
 	status.tick(delta)
+	status_pictures.tick(delta)
 	stage = FRAME_HITCH.detail_next("skills.status", stage)
 	summons.tick(delta)
 	stage = FRAME_HITCH.detail_next("skills.summons", stage)
@@ -1474,6 +1478,20 @@ func turn_undead_chance(skill: Dictionary, target: TwilightMonster) -> float:
 static func roll_turn_undead(random: RandomNumberGenerator, chance: float) -> bool:
 	return random.randf() < clampf(chance, 0, 1)
 
+## The sprite a Bonus of the skill's own spell or buffs names (`kind`: its
+## BonusType), once at `point`.
+func show_bonus_picture(skill: Dictionary, kind: String, point: Vector2) -> bool:
+	var profile: Dictionary = catalog.source523.profiles.get(str(skill.get("id", "")), {})
+	var entries: Array = profile.get("bonuses", []).duplicate()
+	for buff: Dictionary in profile.get("buffs", []): entries.append_array(buff.get("bonuses", []))
+	for entry: Dictionary in entries:
+		if entry.type.get("Name") == kind: return world.player.original_source_preview.notify_current_source_table_effect("Bonus", entry.bonus, "Value", point, 0)
+	return false
+
+## The sprite of one row of a small original table, on the player.
+func show_table_picture(table: String, id: int, field: String, action: int = -1) -> bool:
+	return world.player.original_source_preview.notify_current_source_table_effect(table, preload("res://scripts/resources/current523_definition_rows.gd").row(table, id), field, world.player.global_position, 0, action)
+
 func resolve_turn_undead(skill: Dictionary, target: TwilightMonster) -> void:
 	var chance := turn_undead_chance(skill, target)
 	# Recheck at impact: changing race, gaining immunity or a stale target must
@@ -1491,6 +1509,7 @@ func resolve_turn_undead(skill: Dictionary, target: TwilightMonster) -> void:
 	_emit_fx(presentation_id(skill), "impact", target.combat_hit_position(), Vector2.INF, {"ground_point":target.global_position})
 	_emit_verified_source_effect(skill, "impact", target.combat_hit_position())
 	_emit_verified_source_effect(skill, "success", target.combat_hit_position())
+	show_bonus_picture(skill, "SideEffectSpriteID", target.global_position)
 	event_counts[str(skill.id)] = int(event_counts.get(str(skill.id), 0)) + 1
 	world.hud.append_log(str(skill.name) + " · " + target.monster_name + " 언데드 즉사")
 

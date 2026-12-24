@@ -47,6 +47,9 @@
    "args": ["--runtime"],
    "reason": "The original-table and actual Main part runs only with --runtime; without it the check reports SKIPPED."
   },
+  "effect_rows523_main_test": {
+   "reason": "아이템 사용·장비 발동·보호막 그림이 자기 원본 행의 스프라이트로 나오는지 실제 Main에서 표 전체로 확인"
+  },
   "current523_bless_rate_test": {
    "args": ["--runtime-weapons=250,251,248,249,27"],
    "reason": "A small fixed sample of original items for the actual Main part; without these arguments the check reports SKIPPED."
@@ -54,6 +57,9 @@
   "current523_buff_effect_test": {
    "args": ["--buff-ids=317,335,1186,119392,136214,269002", "--runtime"],
    "reason": "A small fixed sample of original items for the actual Main part; without these arguments the check reports SKIPPED."
+  },
+  "status_pictures523_main_test": {
+   "reason": "스턴·홀드·침묵·슬로우와 버프 오라가 원본 StatusEffect 그림으로 지속되는지 실제 Main에서 스킬 목록 전체로 확인"
   },
   "original_proc_berserker_main_test": {
    "reason": "광전사 발동 패시브의 확률·위력·효과를 원본 행과 실제 Main에서 확인"
@@ -315,6 +321,9 @@
   },
   "death_stat_native_items_main_test": {
    "reason": "Needs the original pack: worn 523 gear with the original KarmaDeath stat (ItemBonus BonusType 3103) reduces the experience lost on a real death (same death with and without the gear), counts once per worn item, stays capped, keeps the plain-number match, shows 손실 방어 in the original popup, and item loss stays off with the roll forced."
+  },
+  "event_pictures523_main_test": {
+   "reason": "순간이동·막기·터치·묘비·부활 등 한 번 나오는 원본 그림이 게임의 해당 사건에서 나오는지 실제 Main에서 확인"
   },
   "resume_saved_spot_lands_main_test": {
    "reason": "Needs the original 523 Lands: a character saved in 클라우디아 (Land 7783) and in a 특수 던전 (Land 22701) reopens there after Main is closed, 이계의 균열 (47111, BlockLoginEnter) still opens in Giran, and every map destination that can be entered can be resumed."

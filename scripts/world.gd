@@ -115,6 +115,7 @@ const ITEM_WEIGHT_INDEX = preload("res://scripts/loot/item_weight_index523.gd")
 const ITEM_CATALOG_LOOKUP = preload("res://scripts/catalog_item_lookup.gd")
 const PHYSICAL_RESOLUTION = preload("res://scripts/combat/physical_resolution.gd")
 const CLASS_CAPS = preload("res://scripts/combat/original_class_caps523.gd")
+const EVENT_PICTURES = preload("res://scripts/animation/event_pictures523.gd")
 const BLOCK_FINAL = preload("res://scripts/combat/original_block_final_blow.gd")
 const ENCHANT = preload("res://scripts/original_enhancement.gd")
 const CATALOG_EFFECTS = preload("res://scripts/catalog_effects.gd")
@@ -5602,6 +5603,7 @@ func _respawn_player(message_text: String) -> void:
 	inventory_automation.maintenance.schedule_after_death(schedule_hunting,schedule_record)
 	if player.original_source_preview.current523_source_only_presentation():
 		player.original_source_preview.notify_current_source_death_pose(death_position,player.motion.facing8)
+		original_skills.status_pictures.lie_dead()
 	elif combat_vfx != null and death_texture != null:
 		var death_animation: String = ""
 		# S-only refined sets author one death_2 that every facing reuses, the
@@ -5724,6 +5726,7 @@ func _resolve_player_hit(attacker: TwilightMonster, damage_value: int, attack_ty
 	if block.blocked:
 		damage_value=int(block.damage)
 		hud.append_log("무기 막기 · "+attacker.monster_name)
+		_play_original_combat_result("block",player.global_position+Vector2(0,-112),true)
 		if damage_value<=0:player.show_miss();return false
 	var collection_context: Dictionary=card_collections.incoming_context(attacker,normalized_type)
 	var final: Dictionary=card_collections.incoming_final_blow(damage_value,normalized_type,collection_context,rng,float(titles.final_blow_terms().resistance))
@@ -6363,7 +6366,9 @@ func source_random_teleport_scroll(record: Dictionary) -> bool:
 	return not contract.is_empty() and not bool(contract.get("reusable",false))
 
 func _activate_travel_item(reference: String) -> Dictionary:
+	var use: Dictionary = option_awakening.combat.begin_item_use(reference)
 	await _activate_inventory_impl(reference,true)
+	option_awakening.combat.finish_item_use(use)
 	return {}
 
 
@@ -6389,7 +6394,9 @@ func _enchant_list_scroll(item_name: String, observed: Variant) -> bool:
 	return not _scroll_kind(item_name).is_empty() or item_name.contains("축복 부여")
 
 func _on_inventory_item_activated_core(item_name: String, observed: Variant = null) -> void:
+	var use: Dictionary = option_awakening.combat.begin_item_use(item_name)
 	call("_activate_inventory_impl",item_name,false,observed)
+	option_awakening.combat.finish_item_use(use)
 
 ## Original items whose bag owner needs one physical stack (비법서,
 ## 인장·속성·세공·제련 주문서).
@@ -9385,7 +9392,9 @@ func _end_use_refusal(previous: String) -> void:
 
 func _use_quick_item_core(item_name: String) -> void:
 	var scope: String = _begin_use_refusal("item")
+	var use: Dictionary = option_awakening.combat.begin_item_use(item_name)
 	_use_quick_item_impl(item_name)
+	option_awakening.combat.finish_item_use(use)
 	_end_use_refusal(scope)
 	# 설정 > 알림 > 체력 회복제 알림 설정 (the stack just drunk from).
 	if item_name.contains("체력 회복"):
@@ -9497,7 +9506,10 @@ func _dual_potion_count(item_class_id: int, held: int, roller: RandomNumberGener
 	if original_skills == null or item_class_id <= 0: return 1
 	var count: int = int(original_skills.stat("dualPotion%d" % item_class_id))
 	if count < 2 or held < count: return 1
-	return count if roller.randf() * 100.0 < original_skills.stat("dualPotionPct") else 1
+	if roller.randf() * 100.0 >= original_skills.stat("dualPotionPct"): return 1
+	# 더블 포션: BuffBonus BuffChainingEffect 21.
+	original_skills.show_table_picture("BuffChainingEffect", 21, "EffectSpriteId", 3)
+	return count
 
 func _source_hp_potion_parameters(heal_amount: int) -> Dictionary:
 	# Existing host potion bonuses and shared cooldown, used by the verified
@@ -13658,7 +13670,9 @@ func _cast_job_teleport_impl(skill: Dictionary, loading: bool) -> bool:
 
 func _commit_job_teleport(skill: Dictionary,destination: Vector2) -> bool:
 	if not _spend_skill_mp(skill): return false
+	EVENT_PICTURES.leave(self,player.global_position)
 	player.global_position = destination
+	EVENT_PICTURES.arrive(self)
 	player.clear_click_path()
 	player.camera.reset_smoothing()
 	refresh_map_after_jump()
@@ -17482,14 +17496,14 @@ func _try_counter_magic523(spell: Dictionary, ordinary_magic: bool) -> bool:
 				or patch523_npc_spells.catalog.row("SpellClass", id) != spell:
 			return false
 		if piercing:
-			option_awakening.combat.emit_sprite(NATIVE_MANUAL_SCROLLS.COUNTER_MAGIC_PIERCE_SPRITE, player)
+			option_awakening.combat.emit_sprite(NATIVE_MANUAL_SCROLLS.COUNTER_MAGIC_PIERCE_SPRITE, player, {}, "BuffPierceShieldEffectSpriteID")
 			return false
 	elif not ordinary_magic:
 		# The ordinary host projectile has a magic damage channel. An untyped
 		# special or boss attack has no such release tag or piercing evidence.
 		return false
 	active_item_buffs.erase(key)
-	option_awakening.combat.emit_sprite(NATIVE_MANUAL_SCROLLS.COUNTER_MAGIC_SHIELD_SPRITE, player)
+	option_awakening.combat.emit_sprite(NATIVE_MANUAL_SCROLLS.COUNTER_MAGIC_SHIELD_SPRITE, player, {}, "BuffShieldEffectSpriteID")
 	hud.append_log("카운터 매직 · 피해 마법 무효화")
 	_request_play_save()
 	hud.set_quickslot_state(effective_quickslots(), inventory, _combined_active_buffs(), self_mode_enabled)
