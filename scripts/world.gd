@@ -117,6 +117,7 @@ const ITEM_WEIGHT_INDEX = preload("res://scripts/loot/item_weight_index523.gd")
 const ITEM_CATALOG_LOOKUP = preload("res://scripts/catalog_item_lookup.gd")
 const PHYSICAL_RESOLUTION = preload("res://scripts/combat/physical_resolution.gd")
 const CLASS_CAPS = preload("res://scripts/combat/original_class_caps523.gd")
+const HUNT_EXPERIENCE = preload("res://scripts/combat/hunt_experience523.gd")
 const EVENT_PICTURES = preload("res://scripts/animation/event_pictures523.gd")
 const BLOCK_FINAL = preload("res://scripts/combat/original_block_final_blow.gd")
 const ENCHANT = preload("res://scripts/original_enhancement.gd")
@@ -5224,9 +5225,9 @@ func _on_monster_died_timed(monster: TwilightMonster) -> void:
 			exp_rate=float(source_protection.exp_multiplier)
 			adena_rate=float(source_protection.adena_multiplier)
 	var item_adena_rate: float = 1.0 + clampf(_equipped_numeric_sum("adena_drop_pct"), 0.0, 500.0) / 100.0
-	var map_rate: float = EXP_PROGRESSION.map_exp_multiplier(_kill_map_id())
+	var map_rate: float = HUNT_EXPERIENCE.map_multiplier(_kill_map_id())
 	var source_experience: int = maxi(0,monster.hunt_base_experience()+int(source_reward.get("experience",0)))
-	var gained_experience: int = maxi(0 if not monster.source_m_original.is_empty() else 1, int(round(source_experience * _experience_multiplier() * exp_rate * map_rate)))
+	var gained_experience: int = maxi(0 if not monster.source_m_original.is_empty() else 1, int(round(HUNT_EXPERIENCE.gained(source_experience * map_rate, _experience_multiplier(), exp_rate, _absolute_experience_bonus()))))
 	# LandAttribute NoExperience (612: the [지옥] Lands) gives no hunt experience.
 	if not current523_land_rule("NoExperience").is_empty(): gained_experience = 0
 	# Exact source growth potions affect the NPC Adena channel only. Compose
@@ -16816,13 +16817,29 @@ func _blessing_consumption_reduction_percent() -> float:
 	reduction += float(_active_item_buff_total("ain_saving_pct"))
 	return clampf(reduction, 0.0, 100.0)
 
+## 1 + the ordinary experience bonuses (ExperienceAdditionPercent), which the
+## blessing multiplies. Their sum stops at the class row of
+## MaxBonusByCharacterClass (1500000 = +150 %); 뇌신 and 마검사 have no row and
+## no cap.
 func _experience_multiplier() -> float:
 	var bonus: float = 0.0
 	for record: Dictionary in _all_equipped_records():
 		bonus += float(record.get("xp", 0.0))
 	bonus += float(_enhancement_float_for_slots(EQUIPMENT_SLOT_ORDER, "xp_pct")) / 100.0
 	if original_skills != null and job_class == "신성검사": bonus += original_skills.stat("xpBonus") / 100.0
-	return maxf(1.0, 1.0 + bonus + totem_map_experience() + float(_active_item_buff_total("xp")) / 100.0)
+	bonus += totem_map_experience() + float(_active_item_buff_total("xp")) / 100.0 - _absolute_experience_bonus()
+	var cap: int = _class_bonus_cap("ExperienceAdditionPercent", -1)
+	if cap >= 0: bonus = minf(bonus, float(cap) / 1000000.0)
+	return maxf(1.0, 1.0 + bonus)
+
+## The running growth potions (AbsoluteExperienceAdditionPercent) as a fraction;
+## the blessing does not multiply them.
+func _absolute_experience_bonus() -> float:
+	if active_item_buffs.is_empty(): return 0.0
+	var absolute: Dictionary = {}
+	for key: Variant in active_item_buffs:
+		if HUNT_EXPERIENCE.is_absolute(active_item_buffs[key]): absolute[key] = active_item_buffs[key]
+	return float(_timed_item_buff_total("xp", absolute)) / 100.0
 
 func _update_companion(delta: float) -> void:
 	doll_motion.update(delta, $Companion, companion_sprite, player)

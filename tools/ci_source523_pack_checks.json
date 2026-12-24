@@ -389,6 +389,10 @@
   "source_death_popup_main_test": {
    "reason": "Needs the original pack and UI pack: a saved death on actual Main shows the original DeathPenalty_Popup_Recovery after ConstantData 11091 (2 s), its 재시작 tap revives in the restart village, a PvP death by a killer with 죽음 shows 추가 손실 and Fx_Loss, and an unsaved death keeps the retry overlay. The item-loss slot is reported as a partial: the death rules match no 523 item for item loss."
   },
+  "rules523_exp523_main_test": {
+   "timeout": 600,
+   "reason": "사냥 경험치 규칙(오만의 탑·지배의 탑·에스카로스 배수, 성장 물약, 직업별 보너스 상한)과 아데나 경험치 복구 70%를 원본 523 행과 실제 Main에서 확인합니다. 네 지역에 차례로 들어가므로 기본 제한보다 오래 걸립니다."
+  },
   "death_stat_native_items_main_test": {
    "reason": "Needs the original pack: worn 523 gear with the original KarmaDeath stat (ItemBonus BonusType 3103) is read and does not lower the wearer's own loss on a real death (same death with and without the gear), counts once per worn item, stays capped, keeps the plain-number match, shows no 손실 방어 in the original popup, and item loss stays off with the roll forced."
   },
@@ -662,6 +666,9 @@
   },
   "bless_glint_screens_main_test": {
    "reason": "The blessed glint needs the original UI, item tables and crafts: a worn accessory is blessed, one is crafted blessed, and the original 캐릭터 정보, bag and 제작 결과 of the actual Main must show and stop it."
+  },
+  "phone_drawing_switch_test": {
+   "reason": "Needs the original tables, UI and map: the town of actual Main drawn with the shared phone switch, no visible part reading the screen and the world in its own 0.8 viewport. Without the pack only the switch itself runs (partial)."
   },
   "source_item_bless_fx_test": {
    "reason": "The panels of Fx_Item_Bless and the Grade colours come from the original pack; without it only the bless state rules are checked."
