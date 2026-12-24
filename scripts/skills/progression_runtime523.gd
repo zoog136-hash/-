@@ -503,6 +503,7 @@ func try_repeat(target: TwilightMonster) -> bool:
 		if not service.catalog.SOURCE523.target_allowed(skill,target):last_repeat_refusal="target";return false
 		# Queue first; a refused motion never spends. Validation and payment are synchronous.
 		# A refused payment withdraws only this motion (not every combat action).
+		skill[service.REPEAT_ATTACK]={"fired":false,"kind":str(skill.attack_type),"scales":{}}
 		var kept: Dictionary=service.world._break_on_attack_buffs()
 		if not service.world._queue_player_attack(target,str(skill.attack_type),service.impact.bind(skill,target),float(skill.cast_time),false,float(skill.range)):return false
 		var registered: int=int(service.world.pending_attack.get("id",-1))

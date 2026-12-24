@@ -80,6 +80,12 @@ func choose_source(screen: Control, id: int) -> bool:
 			return true
 	return false
 func run() -> void:
+	# Without the private rule ZIP definition("767") is empty: a script error
+	# at `.binding` stopped this coroutine and the process never quit.
+	if not FileAccess.file_exists(OS.get_environment("TWILIGHT_AUTO_INVENTORY523_ZIP")):
+		printerr("INVENTORY523_UI needs TWILIGHT_AUTO_INVENTORY523_ZIP (docs/AUTO_INVENTORY523.md)")
+		quit(2)
+		return
 	DirAccess.make_dir_recursive_absolute(folder)
 	root.size = Vector2i(1280,720)
 	DisplayServer.window_set_size(root.size)

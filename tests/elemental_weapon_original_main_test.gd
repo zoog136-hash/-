@@ -42,6 +42,7 @@ func cases() -> void:
 	if check(place.is_finite(), "a place outside the towns"): world.player.global_position = place
 	original_values()
 	element_damage()
+	once_per_attack()
 	# The rest is measured without the added element damage.
 	element_flat(0)
 	elements()
@@ -50,6 +51,7 @@ func cases() -> void:
 	element_flat(15)
 	nothing_without()
 	arrows()
+	swings()
 	arrow_skills()
 	full_bag()
 	window_rows()
@@ -106,11 +108,18 @@ func element_flat(value: int) -> void:
 	catalog.by_id[ID]["element_flat"] = value
 	skills.local_runtime._elemental_weapon_key = []
 
-## "선택한 속성 대미지 증가": 15 (추정, a player's measurement), through the
+## "선택한 속성 대미지 증가": 15 (InvokeOption type 34), through the
 ## equipment's own element path: resisted by that element, at least 1, and the
 ## elemental critical doubles it. Arrows and the weapon do not change it.
 func element_damage() -> void:
 	check(int(catalog.record_for(ID).get("element_flat", 0)) == 15, "the record holds 15")
+	var schools: Array = ["", "fire", "water", "wind", "earth"]
+	for option: int in [12971, 12981, 12991, 13001, 24312, 24322, 24332, 24342]:
+		var row: Dictionary = SOURCE.row("InvokeOption", option)
+		var school: String = schools[int(row.Param1)]
+		check(int(row.InvokeOptionTypeID) == 34 and int(row.Param2) == 15 and row.BySpellAttack == false, "InvokeOption %d: 15, normal attacks only" % option)
+		if int(row.Param3) > 0: check(int(catalog.record_for(ID).weapon_effects[0].arrow.element_sprites[school]) == int(row.Param3), "InvokeOption %d: arrow of %s" % [option, school])
+		else: check(str(SOURCE.row("SpriteGroup", int(row.AttackerEffectSpriteGroupID)).Name) == "Elf_ElementalWeapon_" + school.capitalize(), "InvokeOption %d is this skill's %s" % [option, school])
 	for setup: Array in [["활", "ranged", false], ["활", "ranged", true], ["한손검", "melee", false]]:
 		for school: String in SCHOOLS:
 			var target: TwilightMonster = arrange(setup[0], true, school)
@@ -137,6 +146,34 @@ func element_damage() -> void:
 	skills.local_runtime._elemental_weapon_key = []
 	check(world._elemental_weapon().element == "water", "nothing stored counts as 물")
 	catalog.schools["요정"] = "water"
+
+## The 15 is an option of normal attacks: not on a skill's hit, the extra strike
+## or a proc, and once for a repeat that stands for a normal attack.
+func once_per_attack() -> void:
+	var target: TwilightMonster = arrange("활")
+	crit_off(true)
+	var strike := func(by_spell: bool, ordinary: bool) -> int:
+		return lost([target], func() -> void: world._deal_successful_player_hit(target, 1, false, "ranged", true, by_spell, {}, ordinary))[0]
+	check([strike.call(false, true), strike.call(true, false), strike.call(false, false)] == [16, 1, 1], "a normal attack 15 more, a skill hit and an extra strike none")
+	skills.proc_depth += 1
+	check(strike.call(true, false) == 1, "a proc none")
+	skills.proc_depth -= 1
+	for landed: int in 4:
+		# The first flights miss, the others land.
+		var state: Dictionary = {"fired":false, "kind":"ranged", "scales":{}}
+		var dealt: Array = []
+		for flight: int in 3:
+			if flight < landed: continue
+			skills._repeat_attack = state
+			dealt.append(strike.call(true, false))
+			skills._repeat_landed({"attack_type":"ranged"}, target)
+			skills._repeat_attack = {}
+		check(dealt == [16, 1, 1].slice(0, 3 - landed), "a repeat with %d hits adds it once: %s" % [3 - landed, dealt])
+	crit_off(false)
+
+func crit_off(off: bool) -> void:
+	for part: Dictionary in catalog.by_id[ID].weapon_effects: part["element_crit_pct"] = 0 if off else 20
+	skills.local_runtime._elemental_weapon_key = []
 
 func elements() -> void:
 	for setup: Array in [["활", "ranged"], ["한손검", "melee"]]:
@@ -286,7 +323,21 @@ func arrows() -> void:
 	var options: Dictionary = FLIGHT.options(world, world.player.combat_projectile_origin(), target)
 	var flight: Dictionary = FLIGHT.last_status.get("flight", {})
 	evidence["flight"] = flight
-	check(int(flight.get("sprite_id", 0)) == int(arrow.AmmoEffectSpriteID) and flight.get("ok", false) and not options.is_empty(), "flies as sprite %d" % arrow.AmmoEffectSpriteID)
+	var own: Dictionary = catalog.record_for(ID).weapon_effects[0].arrow.element_sprites
+	var bank: Dictionary = preload("res://scripts/resources/current523_source_bank.gd").options().options
+	original_domains()
+	for school: String in SCHOOLS:
+		catalog.schools["요정"] = school
+		options = FLIGHT.options(world, world.player.combat_projectile_origin(), target)
+		flight = FLIGHT.last_status.get("flight", {}).duplicate()
+		evidence["flight " + school] = [flight.get("sprite_id"), flight.get("reason", "")]
+		var installed: bool = FLIGHT.SELECT._action(bank, int(own[school]), 0).get("ok", false)
+		check(int(flight.get("sprite_id", 0)) == int(own[school] if installed else arrow.AmmoEffectSpriteID) and flight.get("ok", false) and not options.is_empty(), "%s flies as %s (installed %s)" % [school, flight.get("sprite_id"), installed])
+	catalog.schools["요정"] = "water"
+	skills.local_runtime._elemental_weapon_key = []
+	world._elemental_weapon()["element"] = ""
+	FLIGHT.options(world, world.player.combat_projectile_origin(), target)
+	check(int(FLIGHT.last_status.flight.get("sprite_id", 0)) == int(arrow.AmmoEffectSpriteID), "no picture for the school: sprite %d" % arrow.AmmoEffectSpriteID)
 	catalog.learned.erase(ID)
 	FLIGHT.options(world, world.player.combat_projectile_origin(), target)
 	check(int(FLIGHT.last_status.flight.get("sprite_id", 0)) != int(arrow.AmmoEffectSpriteID), "only while learned")
@@ -297,6 +348,57 @@ func native_bow(own_arrow: bool) -> Dictionary:
 		var category: int = preload("res://scripts/loot/patch523_ammo.gd").weapon_category(row)
 		if (category == 0) == own_arrow: return row.duplicate(true)
 	return {}
+
+## The cut of the chosen school at the player for each landed normal melee
+## attack: the two mirrored pictures of its original group in turn.
+func swings() -> void:
+	var pictures: Script = preload("res://scripts/animation/event_pictures523.gd")
+	var preview: Node2D = world.player.original_source_preview
+	for school: String in SCHOOLS:
+		var target: TwilightMonster = arrange("한손검", true, school)
+		var group: Dictionary = SOURCE.rows("SpriteGroup").filter(func(row: Dictionary) -> bool: return row.Name == "Elf_ElementalWeapon_" + school.capitalize())[0]
+		var own: Array = SOURCE.related("SpriteGroupData", "SpriteGroupID", int(group.ID)).map(func(row: Dictionary) -> int: return int(row.SpriteID))
+		check(own.size() == 2 and pictures.swing_rows(school).map(func(row: Dictionary) -> int: return int(row.SpriteID)) == own, "%s: the pictures of its group %s" % [school, own])
+		skills.local_runtime._swings = 0
+		var shown: Array = []
+		var facings: Dictionary = {}
+		for index: int in 4:
+			target.global_position = world.player.global_position + [Vector2(40, 0), Vector2(-40, 0)][int(index / 2.0)]
+			var before: Array = preview._overlay_nodes.duplicate()
+			world._resolve_normal_attack(target, "melee", -2, {}, 0)
+			for node: Variant in preview._overlay_nodes:
+				if is_instance_valid(node) and not before.has(node) and own.has(int(node._record.get("source_sprite_id", 0))):
+					shown.append(int(node._record.source_sprite_id))
+					facings[int(node._overlay_facing)] = true
+					check(node.global_position == world.player.global_position, "at the attacker")
+		var landed: int = skills.local_runtime._swings
+		evidence["swings " + school] = [shown, facings.keys()]
+		check(landed >= 2 and shown == range(landed).map(func(index: int) -> int: return own[index % 2]), "%s: one cut per landed attack, in turn: %s" % [school, shown])
+		# Looked up once for each picture; an empty answer is not kept.
+		check(is_same(pictures.swing_rows(school), pictures.swing_rows(school)) and is_same(pictures.swing_picture(world, school, 0), pictures.swing_picture(world, school, 2)) and not is_same(pictures.swing_picture(world, school, 0), pictures.swing_picture(world, school, 1)), school + ": rows and pictures are kept")
+	check(pictures.swing_rows("none").is_empty() and not pictures._swing_rows.has("none"), "no rows, nothing kept")
+	# Neither a bow, an unlearned skill, a skill's hit nor a miss.
+	var target: TwilightMonster = arrange("활")
+	skills.local_runtime._swings = 0
+	for index: int in 10: world._resolve_normal_attack(target, "ranged", -2, {}, 0)
+	target = arrange("한손검", false)
+	for index: int in 10: world._resolve_normal_attack(target, "melee", -2, {}, 0)
+	target = arrange("한손검")
+	for index: int in 10: world._deal_successful_player_hit(target, 1, false, "melee", true, true)
+	check(skills.local_runtime._swings == 0, "no cut for a bow, an unlearned skill or a skill's hit")
+	var misses: int = 0
+	var start: int = Time.get_ticks_usec()
+	for index: int in 300:
+		var health: int = target.hp
+		var cuts: int = skills.local_runtime._swings
+		world._resolve_normal_attack(target, "melee", -2, {}, 0)
+		if target.hp == health:
+			misses += 1
+			check(skills.local_runtime._swings == cuts, "a miss shows none")
+	evidence["melee attack us, misses"] = [(Time.get_ticks_usec() - start) / 300, misses]
+	start = Time.get_ticks_usec()
+	for index: int in 300: skills.local_runtime.elemental_swing(target, "melee")
+	evidence["cut us"] = (Time.get_ticks_usec() - start) / 300
 
 func arrow_skills() -> void:
 	arrange("활")
@@ -385,7 +487,17 @@ func last_arrows() -> void:
 		FLIGHT.options(world, world.player.combat_projectile_origin(), target, name)
 		var last: int = int(FLIGHT.last_status.flight.get("sprite_id", 0))
 		FLIGHT.options(world, world.player.combat_projectile_origin(), target, "")
-		check(last != int(arrow.AmmoEffectSpriteID) and int(FLIGHT.last_status.flight.sprite_id) == int(arrow.AmmoEffectSpriteID), "%s: its own picture, then 무형 화살" % name)
+		var invisible: Array = [int(arrow.AmmoEffectSpriteID), int(catalog.record_for(ID).weapon_effects[0].arrow.element_sprites.water)]
+		check(not invisible.has(last) and invisible.has(int(FLIGHT.last_status.flight.sprite_id)), "%s: its own picture, then 무형 화살" % name)
+		# An installed picture stands in for the school's, which this pack may lack.
+		var sprites: Dictionary = catalog.by_id[ID].weapon_effects[0].arrow.element_sprites
+		var original: Variant = sprites.water
+		sprites["water"] = last
+		skills.local_runtime._elemental_weapon_key = []
+		var flown: Dictionary = FLIGHT.options(world, world.player.combat_projectile_origin(), target, "")
+		check(not flown.is_empty() and int(FLIGHT.last_status.flight.get("sprite_id", 0)) == last, "an installed picture of the school is the one shot: %s, %s, %s" % [last, FLIGHT.last_status.flight.get("sprite_id"), world._elemental_weapon()])
+		sprites["water"] = original
+		skills.local_runtime._elemental_weapon_key = []
 	world.inventory.erase(str(AMMO._items()["337"].name))
 
 ## The skill window says whether it works now, and what it lacks.

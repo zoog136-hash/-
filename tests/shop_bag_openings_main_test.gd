@@ -35,14 +35,20 @@ func prompt(name_key: String, detail:=false) -> RefCounted:
 		for row: Dictionary in owner._rows:
 			if int(row.item_class_id)==2361:id=int(row.entity_id)
 		if not _pick(id):return null
-		await _press("Btn_OK")
-		for frame: int in 4:await process_frame
-		if not ck(not owner.is_open(),"shop choice closes before count"):return null
+		# The choice window's own quantity row sets the count; no second keypad.
+		await key(owner,"Nd_Amount/Btn_1")
+		var keypad_popup: RefCounted=_controller().drop_confirm_popup()
+		if not ck(owner.is_open() and owner.count==2 and _ok_text(owner)=="모두 확인 (2)" and (keypad_popup==null or not keypad_popup.is_open()),"two boxes in the shop choice itself"):return null
+		return owner
 	var popup: RefCounted=_controller().drop_confirm_popup()
 	if not ck(popup!=null and popup.is_open() and popup.count()==1,"shop quantity defaults to one "+name_key):return null
 	await key(popup,"Btn_No_2")
 	if not ck(popup.count()==2,"typed two"):return null
 	return popup
+
+func confirm_choice() -> void:
+	await _press("Btn_OK")
+	for frame: int in 4:await process_frame
 
 func installed() -> void:
 	world.field_population.set_process(false)
@@ -58,28 +64,30 @@ func installed() -> void:
 	var goods: Dictionary=world.inventory.duplicate(true)
 	var popup:=await prompt(choice,true)
 	if popup==null:return
-	await key(popup,"Btn_Cancel")
-	ck(world.inventory==goods and before==_save_hash(),"cancel keypad")
+	await _press("Btn_Cancel")
+	ck(world.inventory==goods and before==_save_hash(),"cancel the counted choice")
 	popup=await prompt(choice)
 	if popup==null:return
 	world._set_item_locked(choice,true)
 	var locked:=_save_hash()
-	await key(popup,"Btn_Select")
-	ck(world.inventory==goods and locked==_save_hash() and (_model()==null or not _model().is_open()),"quote invalidated by lock")
+	await confirm_choice()
+	ck(world.inventory==goods and locked==_save_hash() and popup.is_open(),"quote invalidated by lock: nothing opens, the choice stays")
+	await _press("Btn_Cancel")
+	ck(world.inventory==goods and (_model()==null or not _model().is_open()),"cancel after the refused choice")
 	world._set_item_locked(choice,false)
 	before=_save_hash()
 	popup=await prompt(choice)
 	if popup==null:return
 	var slots:=SLOTS._slot_capacity_memo
 	SLOTS._slot_capacity_memo=1
-	await key(popup,"Btn_Select")
+	await confirm_choice()
 	SLOTS._slot_capacity_memo=slots
 	if not ck(before==_save_hash() and world.inventory==goods,"no space preserves boxes"):return
 	popup=await prompt(choice)
 	if popup==null:return
 	denied.clear()
 	world.equipment_collections.test_save_writer=save_denied
-	await key(popup,"Btn_Select")
+	await confirm_choice()
 	world.equipment_collections.test_save_writer=Callable()
 	ck(not denied.is_empty() and world.inventory==goods and before==_save_hash(),"selected batch refuses failed save")
 	popup=await prompt(choice)
@@ -88,7 +96,7 @@ func installed() -> void:
 	var bag: Control=world.hud.lineage_inventory_ui
 	SLOTS._slot_capacity_memo=bag._project_entries(world.inventory,world.item_instances,world.ui_preferences.get("item_locks",{}),{},{}).size()+1
 	var publishes: int=world.hud_publish_counts.full
-	await key(popup,"Btn_Select")
+	await confirm_choice()
 	SLOTS._slot_capacity_memo=slots
 	var delta: int=world.hud_publish_counts.full-publishes
 	ck(delta<=1 and not _model().is_open(),"one HUD publish without repeated choice")

@@ -221,8 +221,10 @@ func select_one(choice: Node, rows: Array, id: int, name: String, before: Dictio
 	await tap(area.get_global_transform_with_canvas()*(area.size*0.5))
 	if not check(model.chosen==0 and model._rows[0].entity_id==row.entity_id,"#%d first reward selected" % id):return
 	if not await touch_button(model._locate(model.input_scene(),model._out,"Btn_OK"),"Btn_OK"):return
+	# The chooser's own quantity row stood at one box: no second keypad.
+	for frame: int in 4:await process_frame
 	var popup: RefCounted=ctl.drop_confirm_popup()
-	if not await quantity_one(popup,id,before):return
+	if not check(not model.is_open() and (popup==null or not popup.is_open()),"#%d one box, taken by the chooser itself" % id):return
 	log.append("quantity:1")
 	var exact: bool=w.inventory==expected and w.gold==before.gold
 	check(exact,"#%d one box for exactly one copy of each original row" % id)
