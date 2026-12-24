@@ -82,21 +82,30 @@ const MARKER_SCHEMA: int = 1
 ## the family (earring1 before earring2, ring1, seal1) is kept — the save keeps
 ## no equip time, so slot order stands for "equipped first". Applied once: the
 ## returned marker is saved; with it present nothing is re-run. Without the
-## original tables nothing is judged and no marker is written. A save marked
-## before MaxEquipCount was read ("item_limit" absent) is checked once more, for
-## the items that have that row only.
+## original tables nothing is judged and no marker is written.
 static func enforce_loaded(world: Node, marker: Variant) -> Dictionary:
-	if marker is Dictionary and int(marker.get("schema",0))==MARKER_SCHEMA and marker.get("applied")==true and marker.get("item_limit")==true: return (marker as Dictionary).duplicate(true)
-	var marked: bool = marker is Dictionary and int(marker.get("schema",0))==MARKER_SCHEMA and marker.get("applied")==true
-	if SOURCE.not_installed(): return (marker as Dictionary).duplicate(true) if marked else {}
-	var released: Array = marker.get("released",[]).duplicate(true) if marked else []
+	if marker is Dictionary and int(marker.get("schema",0))==MARKER_SCHEMA and marker.get("applied")==true: return (marker as Dictionary).duplicate(true)
+	if SOURCE.not_installed(): return {}
+	return {"schema":MARKER_SCHEMA,"applied":true,"item_limit":true,"released":_release(world,false)}
+
+## A save marked before MaxEquipCount was read ("item_limit" absent) is checked
+## once more, for the items that have that row only.
+static func enforce_item_limit(world: Node, marker: Dictionary) -> Dictionary:
+	if marker.is_empty() or marker.get("item_limit")==true or SOURCE.not_installed(): return marker
+	var next: Dictionary = marker.duplicate(true)
+	next["released"] = next.get("released",[])+_release(world,true)
+	next["item_limit"] = true
+	return next
+
+static func _release(world: Node, item_rows_only: bool) -> Array:
+	var released: Array = []
 	for key: String in FAMILIES:
 		var kept: Dictionary = {}
 		for slot: String in FAMILIES[key]:
 			var worn: Variant = world.equipped_items.get(slot,{})
 			if not worn is Dictionary or (worn as Dictionary).is_empty(): continue
-			var problem: String = "" if marked and item_limit(_whole(worn.get("source_item_class_id")))<=0 else reason(worn,slot,kept)
+			var problem: String = "" if item_rows_only and item_limit(_whole(worn.get("source_item_class_id")))<=0 else reason(worn,slot,kept)
 			if problem.is_empty(): kept[slot] = worn; continue
 			released.append({"slot":slot,"instance_id":str(worn.get("instance_id","")),"item_class_id":_whole(worn.get("source_item_class_id")),"reason":problem})
 			world.equipped_items.erase(slot)
-	return {"schema":MARKER_SCHEMA,"applied":true,"item_limit":true,"released":released}
+	return released

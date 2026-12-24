@@ -11801,10 +11801,12 @@ func _load_game_steps(quiet: bool, boot_frames: bool) -> void:
 	# Worn duplicates over the source EquipSlotConfig limit (user decision
 	# 2026-11-13): unequip the later slot once; the item stays in the bag.
 	var saved_group_marker: Variant=data.get("equip_group_limit523",{})
-	equip_group_marker=preload("res://scripts/loot/current523_equip_group_limit.gd").enforce_loaded(self,saved_group_marker)
+	var equip_limit: Script=preload("res://scripts/loot/current523_equip_group_limit.gd")
+	equip_group_marker=equip_limit.enforce_item_limit(self,equip_limit.enforce_loaded(self,saved_group_marker))
 	if equip_group_marker!=saved_group_marker:
+		var told: Array=saved_group_marker.get("released",[]) if saved_group_marker is Dictionary else []
 		for released: Variant in equip_group_marker.get("released",[]):
-			hud.append_log("불러오기 장착 정리 · %s · 가방으로 해제" % str(released.get("reason","")))
+			if not released in told:hud.append_log("불러오기 장착 정리 · %s · 가방으로 해제" % str(released.get("reason","")))
 	# Source possession/pass bonuses must use the restored ownership and
 	# character before the saved HP is clamped to its effective maximum.
 	unconfirmed523.rebuild()
