@@ -86,7 +86,9 @@ func hold(id: int, enchant: int = 0) -> void:
 	if not check(staged.get("ok", false), "weapon %d granted: %s" % [id, staged.get("reason", "")]): return
 	world.inventory = staged.overrides.inventory
 	world.item_instances = staged.overrides.item_instances
-	for role: String in ["화살", "총알", "스팅"]: world.inventory[role] = 100000
+	# Few enough to stay light: an overweight character does not attack.
+	for role: String in ["화살", "총알", "스팅"]: world.inventory[role] = 100
+	check(world._inventory_total_weight() * 2 < world._carrying_capacity(), "a light bag: %d of %d" % [world._inventory_total_weight(), world._carrying_capacity()])
 	for uid: String in world.item_instances: world._equip_or_acquire_item(world.item_instances[uid].record, false, uid)
 	check(not (world.equipped_items["weapon"] as Dictionary).is_empty(), "%s wears weapon %d: %s" % [world.job_class, id, world.hud.message_label.text])
 	world._invalidate_equipment_static()
