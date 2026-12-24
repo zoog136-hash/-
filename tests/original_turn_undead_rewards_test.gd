@@ -39,7 +39,7 @@ func cast_and_land(success: bool) -> void:
 	world.selected_monster = dummy
 	world.max_mp = maxi(world.max_mp, 999); world.mp = 999
 	check(world._cast_job_skill(str(base.id)), "real paid cast")
-	check(world.mp == 999 - int(base.mp), "exact cast cost")
+	check(world.mp == 999 - world.STAT_EFFECTS523.skill_mp(world, base), "exact cast cost")
 	world._release_player_attack(int(world.pending_attack.id))
 	check(dummy.hp == dummy.max_hp and world.combat_flights.flights.size() == 1, "no early kill before actual flight")
 	check(seed_for(success), "find a production-path deterministic reward seed")

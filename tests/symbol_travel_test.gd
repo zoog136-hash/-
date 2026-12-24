@@ -200,7 +200,7 @@ func run() -> void:
 	check(world.mp==mana_before and world.skill_cooldowns==cd and world.inventory==inv and rt.state==before and world.active_skill_buffs==buffs and FileAccess.get_sha256(world.save_path())==sha,"failed spell write preserves MP, cooldown, items, buffs, growth and file")
 	world.equipment_collections.test_save_writer=Callable()
 	check(travel.travel(1,spell,world.active_map_id,int(rt.state.revision)).ok,"actual spell travel commits")
-	check(world.player.global_position.is_equal_approx(destination) and world.mp==mana_before-int(resolved.get("mp",0)),"selected spell preserves existing mana cost and destination")
+	check(world.player.global_position.is_equal_approx(destination) and world.mp==mana_before-world.STAT_EFFECTS523.skill_mp(world, resolved),"selected spell preserves existing mana cost and destination")
 	check(float(world.skill_cooldowns.get(str(resolved.name),-1))>=0,"selected spell retains cooldown consumer")
 	check(world.inventory[scroll]==base-1,"spell does not consume a scroll")
 	var saved_spell: Dictionary=JSON.parse_string(FileAccess.get_file_as_string(world.save_path()))
