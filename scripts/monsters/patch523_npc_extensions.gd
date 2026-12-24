@@ -82,7 +82,7 @@ func release(actor: Node, spell: Dictionary, already_paid: bool = false) -> bool
 			var source: Dictionary = service.catalog.row("BuffClass",int(value)); var blocked: bool = false
 			for old: Dictionary in entries:
 				if int(old.id) != int(value) and int(old.source.BuffGroupID) == int(source.BuffGroupID) and not bool(service.catalog.row("BuffGroup",int(source.BuffGroupID)).get("IsAllowOverlap",false)): blocked = true
-			if blocked: continue
+			if blocked or (service.world.original_skills != null and service.world.original_skills.gunner.blocks_buff(actor,source)): continue
 			entries = entries.filter(func(old: Dictionary) -> bool: return int(old.id) != int(value))
 			entries.append({"actor":weakref(actor),"life":actor.life_id,"generation":service.world.combat_generation,"source":source,"id":int(value),"remaining":service.catalog.duration(id).x}); changed = true
 		actor_buffs[key] = entries
@@ -303,6 +303,7 @@ func before_damage(actor: Node, amount: int, kind: String) -> int:
 			if service.world.original_skills != null and service.world.original_skills.original_procs.ignores_counter(int(r.ID)): continue
 			var chance: float = clampf(float(invoke.edge.bonus.Value)/1000000.0,0,1)
 			if service.world.rng.randf() >= chance: continue
+			if service.world.original_skills != null and service.world.original_skills.gunner.ignores_counter(actor,int(r.ID),packet): continue
 			# Formula order/rounding is explicitly host policy, raw parameters retained.
 			reduced = maxi(0,int(float(reduced)*(1.0-clampf(float(r.Param2)/1000000.0,0,1))))
 			var reflection: int = maxi(0,int(float(amount)*float(r.Param1)/1000000.0*reaction_scale))

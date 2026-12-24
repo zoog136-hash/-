@@ -150,11 +150,11 @@ func _exchange(w: Node, window: RefCounted, uid: String, grade: int, amount: int
 	w.rng.seed=seed_for(int(entry.input.MinProbability),true)
 	var before: int=w.rng.state
 	w.equipment_collections.test_save_writer=func(_path: String,_payload: Dictionary)->Error:return ERR_CANT_CREATE
-	await attempt(window)
+	await attempt(w,window)
 	w.equipment_collections.test_save_writer=Callable()
 	check(window.last_result.get("refine",{}).get("code")=="save" and w.item_instances.has(uid) and w.gold==gold and SERVICE.powder_owned(w).total==3*amount and w.rng.state==before and FileAccess.get_sha256(w.save_path())==saved,"atomic save refusal")
 	w.rng.seed=seed_for(int(entry.input.MinProbability),true)
-	await attempt(window)
+	await attempt(w,window)
 	var result: Dictionary=window.last_result.get("refine",{})
 	check(result.get("success",false) and result.get("output_item_class_id")==expected.ItemClassID and result.get("output_enchant")==expected.Enchant and result.get("cost")==entry.cost and result.get("registered_amount")==amount,"same product, enchant, fee and amount")
 	if not result.get("success",false):return

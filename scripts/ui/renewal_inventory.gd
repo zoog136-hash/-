@@ -389,7 +389,7 @@ func begin_solvent_target(reference: String, method: int) -> void:
 	_solvent_method=method
 	close_item_info()
 	_hide_item_name()
-	controller.show_message("용해할 장비를 선택하고 한 번 더 누르세요.")
+	controller.show_message("용해할 아이템을 선택하시오.")
 
 func cancel_solvent_target() -> void:
 	if _solvent_reference.is_empty():return
@@ -544,7 +544,7 @@ func _open_dissolve_confirmation(uid: String) -> Dictionary:
 	var world: Node = controller.get_parent()
 	var finished := func(result: Dictionary) -> void:
 		if is_instance_valid(controller):
-			controller.show_message(str(result.get("detail",result.get("reason","용해"))))
+			controller.show_message(preload("res://scripts/ui/original_ui/source_main_dissolve_popup.gd").result_text(result))
 	var native: Dictionary = controller.original_main_ui_controller.try_open_dissolve_confirm(world,[uid],finished,_solvent_reference)
 	if native.get("handled",false):
 		close_item_info()
