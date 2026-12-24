@@ -368,6 +368,13 @@ func _is_owned(id: String) -> bool:
 	var hud: Object=_hud.get_ref() if _hud!=null else null
 	return hud!=null and hud.get("card_collection_state").get("owned",{}).get(_category,{}).get(id,false)==true
 
+## The game's own record, which may be ahead of the published HUD copy: only a
+## card missing there is refused before the equip rules answer.
+func _holds(id: String) -> bool:
+	var world: Node=_world_node()
+	var cards: Variant=world.get("card_draw_fusion") if world!=null else null
+	return cards.owned.get(_category,{}).get(id,false)==true if cards is Object else _is_owned(id)
+
 ## The card's original BuffCard.AttackTypeID (0 when the record has none).
 static func attack_type(record: Dictionary) -> int:
 	var original: Variant=record.get("source_original_card")
@@ -911,7 +918,7 @@ func _apply_selected() -> Dictionary:
 		var applied: bool=_apply_scroll.call(record)
 		if applied:_close_requested()
 		return {"ok":applied,"id":_selected,"scroll_applied":applied}
-	if not _is_owned(_selected):
+	if not _holds(_selected):
 		_notice("보유하지 않은 카드입니다.")
 		return {"ok":false,"code":"change_card_not_owned","id":_selected}
 	if _selected==_equipped_id():return {"ok":true,"already_applied":true,"id":_selected}
