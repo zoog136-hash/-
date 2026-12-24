@@ -196,6 +196,10 @@
   "static_field_original_main_test": {
    "reason": "스태틱 필드's debuff and 기가 드라이브's field come from the original 523 tables."
   },
+  "spawn_kind_share_test": {
+   "args": ["--kind-share"],
+   "reason": "Require every kind of the original packs in Lands that missed some, with an unchanged number of monsters."
+  },
   "basic_passives_original_main_test": {
    "reason": "basic class passives give the original BuffBonus numbers, once, and old saves with more HP load"
   },
@@ -537,6 +541,9 @@
   },
   "elemental_weapon_auto_hunt_main_test": {
    "reason": "원본 523 표와 활이 필요합니다: 화살이 없거나 사냥 중 다 떨어져도 평타와 트리플 애로우가 무형 화살로 이어지고 AUTO가 멈추지 않는지 실제 Main 자동 사냥으로 봅니다."
+  },
+  "rules523_monster_main_test": {
+   "reason": "몬스터의 속성 저항·크기·언데드 표시·보스 상태 이상 면역이 원본 행과 같은지 실제 Main에서 확인"
   },
   "ui_pointer_transfer_test": {
    "reason": "With the original bag: real touches lift, cancel, register, move and clear items between the bag and the quick slots; the worn-slot and locked-gear checks need the original gear definitions. The pack-free bag runs the same gestures in core CI."

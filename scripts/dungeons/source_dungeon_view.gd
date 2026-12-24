@@ -151,10 +151,16 @@ func bind_native_family(index: int) -> void:
 		# rewards here is unnecessary. The action owner still reads its stage.
 		var floors: Array = world.source_dungeons.data.get("tower", [])
 		rows = floors.filter(func(entry: Dictionary) -> bool: return bool(entry.stage.IsHard) == hard)
-	else: rows = world.source_dungeon_entries(kind, hard)
+	else: rows = _listed(kind, hard)
 	selected = -1 if rows.is_empty() else 0
 	notice.text = _missing_declarations_text() if rows.is_empty() else ""
 	if kind == "orim": _fill_orim_heroes()
+
+## The cards of a family: the 특수 던전 list differs from the original table
+## (special_dungeon_list523).
+func _listed(kind: String, hard: bool) -> Array:
+	var entries: Array = world.source_dungeon_entries(kind, hard)
+	return load("res://scripts/dungeons/special_dungeon_list523.gd").shown(entries) if kind == "special" else entries
 
 func _missing_declarations_text() -> String:
 	var text: String = "던전 자료를 불러오면 입장 조건과 보상을 확인할 수 있습니다."
@@ -317,7 +323,7 @@ func _refresh() -> void:
 	listing.clear()
 	_set_recharger_icons({})
 	details.text = ""
-	rows = world.source_dungeon_entries(_kind(),bool(FAMILIES[family.selected][1]))
+	rows = _listed(_kind(),bool(FAMILIES[family.selected][1]))
 	reward_mode.visible = _kind() == "tower"
 	condition_button.visible = _kind() != "rechargers"
 	condition_button.disabled = rows.is_empty()

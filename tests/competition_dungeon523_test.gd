@@ -66,16 +66,17 @@ func _tables() -> void:
 	# User decision 2026-12-08 (c386fd668): #393, the second 오만과 신념의 탑,
 	# and 2026-12-23: #304 신념의 탑 (straight to 1층) leave the list; their
 	# original rows stay in the projection and both now mean the village.
+	# 2026-12-24: #164, the 격돌의 탑 waiting room without monsters, leaves it too.
 	var original_world: Array=SOURCE.rows("CompetitionDungeon").filter(func(row: Dictionary)->bool:return int(row.DungeonCategoryID)==DUNGEON.WORLD).map(func(row: Dictionary)->int:return int(row.ID))
 	var listed_world: Array=world_rows.map(func(row: Dictionary)->int:return int(row.id))
 	var unlisted: Array=original_world.filter(func(id: int)->bool:return id not in listed_world)
-	check(original_world.size()==23 and world_rows.size()==21 and unlisted.size()==2 and 393 in unlisted and 304 in unlisted and not DUNGEON.entry(304).is_empty() and 182 in listed_world and not DUNGEON.entry(393).is_empty() and master_rows.size()==5 and master_rows.any(func(row: Dictionary)->bool:return int(row.id)==242) and DUNGEON.entry(232).is_empty() and DUNGEON.entries(DUNGEON.GLOBAL_MASTER).size()==1,"original world23 less the user-unlisted #393 and #304/master4 and the 기르타스 레이드 (user decision 2026-12-24)/global1, no other season/siege row")
+	check(original_world.size()==23 and world_rows.size()==20 and unlisted.size()==3 and 393 in unlisted and 304 in unlisted and 164 in unlisted and not DUNGEON.entry(164).is_empty() and not DUNGEON.entry(304).is_empty() and 182 in listed_world and not DUNGEON.entry(393).is_empty() and master_rows.size()==5 and master_rows.any(func(row: Dictionary)->bool:return int(row.id)==242) and DUNGEON.entry(232).is_empty() and DUNGEON.entries(DUNGEON.GLOBAL_MASTER).size()==1,"original world23 less the user-unlisted #393, #304 and #164/master4 and the 기르타스 레이드 (user decision 2026-12-24)/global1, no other season/siege row")
 	check(DUNGEON.title("world")=="월드 던전" and DUNGEON.title("master")=="마스터 던전","exact original menu captions")
 	for row: Dictionary in world_rows+master_rows+DUNGEON.entries(DUNGEON.GLOBAL_MASTER):
 		var direct: Dictionary=SOURCE.row("Land",int(row.arrival.get("land_id",-1)))
 		check(not direct.is_empty() and direct.get("AssetPath")==row.arrival.get("asset_path"),"explicit arrival Land and path #%d" % int(row.id))
 		check(row.asset_id>0 and int(row.asset_type)==11 and not str(row.asset_path).is_empty(),"exact EntranceAssetId and original UI_Mission file #%d" % int(row.id))
-	check(world_rows.filter(func(row: Dictionary)->bool:return str(row.local_block).is_empty()).size()==20,"20 listed world routes, including released former server/hour gates")
+	check(world_rows.filter(func(row: Dictionary)->bool:return str(row.local_block).is_empty()).size()==19,"19 listed world routes, including released former server/hour gates")
 	check(master_rows.filter(func(row: Dictionary)->bool:return str(row.local_block).is_empty()).size()==4,"three master routes and the raid use verified Adena payment")
 	var raid: Dictionary=DUNGEON.entry(242)
 	check(raid.arrival.land_id==47242 and raid.arrival.territory_id==190531 and raid.levels.min==85 and int(raid.tariff.TeleportCost)==2000000 and raid.name=="기르타스 레이드","the raid: 에바 camp, level 85, 2,000,000: "+str(raid.name))
@@ -118,7 +119,7 @@ func _confirm_menu(world: Node,id: int) -> bool:
 	view.family.select(7 if master else 6);view._refresh()
 	for i: int in range(view.rows.size()):
 		if view.rows[i].id==id:view._select(i);break
-	check(view.rows.size()==(5 if master else 21) and view.condition_button.text=="원본 입구 이동","selected World/Master row offers original local entry")
+	check(view.rows.size()==(5 if master else 20) and view.condition_button.text=="원본 입구 이동","selected World/Master row offers original local entry")
 	if image_count>0:
 		check(view.listing.get_item_icon(view.selected) is Texture2D and view.listing.get_item_metadata(view.selected).get("source_art_status","")!="","real selected Escaros row consumes the original image")
 	view.condition_button.pressed.emit()

@@ -257,6 +257,11 @@ static func portal_in_range(field: Object, npc: Dictionary, point: Vector2) -> b
 			return LAND_TRAVEL.cell_distance([floori(pos.x),floori(pos.y)],placed)<=int(row.Value)
 	return true
 
+## The 용오름 to 기억의 섬 asks for a world boss raid the server has to clear
+## first (RequiredWorldBossRaid 431, 441). TWILIGHT has no world boss raid, so
+## nobody could ever pass (user decision 2026-12-24). Its level and price stay.
+const WAIVED_PREREQUISITES: Array[String] = ["RequiredWorldBossRaid"]
+
 ## An EarthObject's RequestTeleport has its own tariff and destination.
 ## AllowMapTeleport=false keeps it out of the generic world map/Hadin list.
 static func portal_quote(world: Node, npc_id: String) -> Dictionary:
@@ -286,7 +291,7 @@ static func portal_quote(world: Node, npc_id: String) -> Dictionary:
 	# ("[이벤트][마스터던전] 지배의 탑 정상").
 	route = route.duplicate()
 	route.land_name = MAP_TELEPORT._strip_tags(str(route.land_name))
-	if not route.other_prerequisites.is_empty(): return {"ok":false,"reason":"포털의 원본 입장 조건을 확인할 수 없습니다." if portal else MAP_TELEPORT.arrival_refusal("native_")}
+	if not route.other_prerequisites.all(func(condition: Dictionary) -> bool: return condition.type in WAIVED_PREREQUISITES): return {"ok":false,"reason":"포털의 원본 입장 조건을 확인할 수 없습니다." if portal else MAP_TELEPORT.arrival_refusal("native_")}
 	if world.level<int(route.min_level): return {"ok":false,"reason":"이 포털은 %d레벨부터 이용할 수 있습니다." % int(route.min_level) if portal else MAP_TELEPORT.arrival_refusal("actor_level_requirement_not_met:MinLevel")}
 	if int(route.max_level)>0 and world.level>int(route.max_level): return {"ok":false,"reason":"이 포털은 %d레벨까지 이용할 수 있습니다." % int(route.max_level) if portal else MAP_TELEPORT.arrival_refusal("native_")}
 	var price: int = int(route.cost)
