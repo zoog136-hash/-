@@ -18,9 +18,9 @@
 | 표 | 행 | 연결 |
 | --- | ---: | --- |
 | OrimsTrailStage | 20 | 일반 10 + 하드 10. TeleportTerritoryID → Territories → Land로 **원본 지도 입장**, TimeLimit 420초 |
-| UIOrimsTrailStage | 11 | StageIndex별 이름·이야기(0번 "테스트" 행은 Stage가 없어 미사용) |
-| OrimsTrailCharacter | 6 | 영웅 HP(250~450)·시작 스킬 적용. 6명 모두 선택(히든 2명 제온·메이브도 처음부터 열림 · 사용자 결정) |
-| UIOrimsTrailCharacter | 5 | 영웅 칭호·부제·이야기 표시 |
+| UIOrimsTrailStage | 11 | StageIndex별 이름·이야기·장 배경(`StageBgAssetID`)(0번 "테스트" 행은 Stage가 없어 미사용) |
+| OrimsTrailCharacter | 6 | 영웅 HP(250~450)·시작 스킬 적용. 4명은 직접 선택, 히든 카드는 6명 중 추첨(사용자 결정 2026-12-24) |
+| UIOrimsTrailCharacter | 5 | 영웅 선택 카드 5행: 이름·색(`ColorID` → ColorTable)·그림(`CharacterImageAssetID`)·스킬 그림(`IconID`)·효과 글·시작 스킬(`SkillInfoDescID`)·이야기. 43번 "히든 캐릭터" 행은 추첨 카드이며 히든 카드로 쓴다 |
 | OrimsTrailExperience | 198 | 일반 99 + 하드 99 레벨 누적 경험치 |
 | OrimsTrailSpellGroup | 48 | 스킬 그룹 이름·설명 |
 | OrimsTrailSpellClass | 288 | 48그룹 × Lv0~5, 유형(Attack/Utility/Synergy), IsHidden |
@@ -84,8 +84,8 @@
 | --- | --- | --- | --- | --- |
 | 1 | 레벨업 카드 수 | 후보 조건 | 몇 장 보여 주는지 | **자체 3장**(`OFFER_COUNT`) |
 | 2 | 카드 선택 중 정지 | — | 시간 정지 여부 | 정지하지 않음 |
-| 3 | 히든 영웅 해금 | `PortraitNode = Nd_Hidden_*`, `Probability 150` | 해금 조건 | **사용자 결정: 처음부터 열림** |
-| 4 | 영웅 `Probability`(175/150) | 값 | 의미 | 미사용 |
+| 3 | 히든 영웅 | 원본은 "히든 캐릭터" 카드 1장(UIOrimsTrailCharacter 43, DescData 1761993 "[기존4+히든2 캐릭터] 중 정해진 확률로 1인 등장"). 공식 업데이트 안내(2024-03-20)도 같다 | 추첨된 영웅을 보여 주는 시점, 확률(공개된 곳 없음) | **사용자 결정(2026-12-24): 원본대로 영웅 4명 + 히든 카드.** 추첨은 입장할 때 6명 중 1명, 확률은 추정(4번). 진행 중이던 판은 고른 영웅으로 이어진다. 스위치 `orim523_entry.HIDDEN_AS_ONE_CARD` |
+| 4 | 영웅 `Probability`(175×4 + 150×2 = 1000) | 값. 3번의 글과 합 1000이 히든 카드의 추첨 확률임을 뒷받침(추론) | — | 히든 카드 추첨에 사용(17.5% ×4, 15% ×2, 추정)(`orim523_entry.hero_of`) |
 | 5 | 영웅 `Sp 20`, 스킬 `MPCost`/`SpellMaterialItemAmount` | 값 | SP 소모·회복 규칙 | 미사용(스킬 비용 없음) |
 | 6 | 영웅 외형 | `SpriteID`(6종 모두 팩에 있음) | 영웅 동작(액션) 묶음 | **TWILIGHT 근사(2026-11-16)**: 오림 진행 중 영웅 원본 스프라이트를 플레이어 위에 그리고 플레이어 자신의 그림은 숨긴다. 동작은 오림 NPC와 같은 핵심 동작 묶음(ListSprAction 대기 3·걷기 0·공격 1·피격 2·죽음 8)을 쓴다(아래) |
 | 7 | 시전 묶음 `TargettingTypeID` | 원시값 5종(2/12/22/32/44, 729행) | 이름 표(TargettingType에 없는 번호) | 각 SpellClass의 TargettingTypeID 사용 |
@@ -101,13 +101,14 @@
 | 18 | 증표/오팔 상자 내용 | `NpcItemDropView`: 오림 NPC 220종이 226862(오림의 증표) 드롭 | 확률·수량(View 표) | 기존 자체 증표 드롭 유지 |
 | 19 | 증표 드롭 강화 버프 72362 | `NpcItemDropProbabilityMultiple 10000`(적용 조건 112/462) | 조건 의미 | 원본 값 미적용(기존 자체 ×1.1) |
 | 20 | 시너지 보상 | 7행 → Reward 314131(299361 시너지 스킬 보상 상자) | 지급 시점(최초 1회/매회) | **사용자 결정: 시너지별 최초 1회** |
-| 21 | 입장 재화·횟수 | Constant 22=174, 92=10 등 | Constant 유형 이름(19종 번호만) | 기존 자체 설정(아인 174 × 10, 하루 1회) |
+| 21 | 입장 재화·횟수 | Constant 22=174, 92=10. 버튼의 원본 그림도 아인하사드 + "10". 안내문은 하루 기본 1회 + 추가 1회. UITextData 52052 "도전 횟수를 1회 충전 하시겠습니까?" | Constant 유형 이름(19종 번호만). 추가 1회의 가격: Constant 42·52·62 = 4(다이아)·50·1로 읽었고 한국·대만·일본 이용자 글이 50 다이아로 일치(공식 아님) | **사용자 결정(2026-12-24): 원본대로 일반·하드를 합쳐 하루 무료 1회, 50 다이아로 1회 충전**(`EXTRA_TRIES`, `EXTRA_TRY_*`). 입장은 아인 174 × 10. 확인창을 거쳐 충전하고, 쓰지 않으면 다음날 사라진다. 바뀌기 전 같은 날의 일반·하드 입장은 합쳐서 센다. 버튼은 "도전 (남은/하루)", 다 쓰면 "도전 불가"와 52002 |
 | 22 | 다시 고르기 재화 | 횟수별 비용 | 재화 종류 | 기존 자체 설정(다이아 4) |
 | 23 | 보스 처치 시간 구간 경계 | 60행(0~28/28~40/…) | 경계 포함 규칙, 420/480 | 기존 자체 규칙(높은 하한 우선) |
 | 24 | 케어 보상 발동 | 60행 | 발동 조건 | 기존 자체 설정(시간 초과 시) |
 | 25 | 행운 보상 추첨 | 가중치 | 복원 여부·분포 | 기존 자체 설정(복원 추첨) |
+| 21a | 준비 강화 결제 시점 | OrimsTrailBuff 4행의 재화·값, 화면 "추적 준비 · 버프 구매" | 누르는 즉시 결제인지 입장 때인지, 몇 번의 도전에 적용되는지 | **TWILIGHT 근사**: 입장 전에는 고르기만 하고 도전할 때 입장 비용과 한 번에 결제·저장, 그 도전에만 적용. 입장이 거절되면 아무것도 빠지지 않는다. 진행 중에는 전처럼 즉시 결제 |
 | 26 | 대사·안내 | Message 872, StageMessage 886, MessageType 54 | `RemainTime`(92~405)의 재생 시점, 대화 연출과 음성 실행 | `[입장]` 120행의 원문은 원본 지도 입장 저장이 끝난 뒤 화면과 기록에 표시 |
-| 27 | 원본 UI 창 | UI 추가 팩 `main_pack5`에 `Mission_Dungeon_TracesOrim{,_Chapter,_Achievement}.csb`, `Mission_Dungeon_PanelOrim.csb`, `Hud_Minimap_Orim{Boss,Box,HealingSphere}.csb`, `Atlas_Orim_Traces1` | 창 노드 바인딩 | 레벨업 스킬 카드 선택은 원본 `Hud_TracesOrim_Skill`로 연결(이름·설명·유형·NEW·새로고침 가격). 카드 스킬 그림(표에 아이콘 열 없음), 보유 스킬 칸(Hud_Orim_SkillSlotGroup), 확률 버튼은 비움. 필드 상태 `Set_T_Top_TracesOrim`은 523 클라이언트에 프레임 1개가 없어 불가 → 필드 패널(일반 컨트롤) 유지. 던전 메뉴 미연결. 그림은 만들지 않음 |
+| 27 | 원본 UI 창 | UI 추가 팩 `main_pack5`에 `Mission_Dungeon_TracesOrim{,_Chapter,_Achievement}.csb`, `Mission_Dungeon_PanelOrim.csb`, `Hud_Minimap_Orim{Boss,Box,HealingSphere}.csb`, `Atlas_Orim_Traces1` | 창 노드 바인딩 | 레벨업 스킬 카드 선택은 원본 `Hud_TracesOrim_Skill`로 연결(이름·설명·유형·NEW·새로고침 가격). 카드 스킬 그림(표에 아이콘 열 없음), 보유 스킬 칸(Hud_Orim_SkillSlotGroup), 확률 버튼은 비움. 필드 상태 `Set_T_Top_TracesOrim`은 523 클라이언트에 프레임 1개가 없어 불가 → 필드 패널(일반 컨트롤) 유지. 던전 메뉴의 입장 화면(`Mission_Dungeon_TracesOrim`, `_Chapter`, `PanelOrim`)과 영웅 선택 팝업(`_Character`, `_Btn`, `Mission_Popup_StoryOrim`)은 연결(아래 "입장 화면"). `_Achievement` 버튼은 자체 장별 업적을 연다: 원본 업적 6개(QuestView 99912~99962)와 시즌 상점(`Mission_Dungeon_Season_Shop`, MerchantGoods 1622)은 원본에 있으나 미연결. 그림은 만들지 않음 |
 | 28 | Land `NpcBuff 73001` 등 | 값 | NPC 버프 적용 규칙 | 미적용 |
 
 ### 오림 입장 대사와 보스 완료 저장
@@ -124,6 +125,23 @@
 마지막 타격으로 보스 시점을 재현했다.
 | 29 | 영웅 부활 | — | 규칙 없음 | HP 0 = 실패 |
 
+## 입장 화면 (2026-12-23)
+
+- 장 배경: `UIOrimsTrailStage.StageBgAssetID` → AssetView(Image/UIImage/Img_Orim_Chapter01~10.png). 장을 넘기면
+  원본 클립 `Fx_Next`/`Fx_Before`로 두 그림이 밀린다. 고른 영웅 그림은 `CharacterImageAssetID`.
+  원본 그림은 모두 있다. 공개된 휴대폰 게임 팩에는 1·2장과 카스파만 있어, 3~10장과 나머지 영웅 그림은
+  추가 팩을 설치하기 전까지 **그 그림만** 비어 있다(화면과 카드는 열린다).
+- 영웅 선택: 원본 팝업. 세 장면은 UI 팩에 없어 전체 UI 목록에서 정확한 구간+SHA로 읽는다. 목록이 없는
+  설치에서는 전처럼 누를 때마다 다음 영웅으로 바뀐다. 카드 터치가 선택만 하는 것, `Btn_Clear`(둥근 화살표)가
+  다시 고르기인 것은 노드 이름과 그림에서 읽은 추론이다.
+- 제온·메이브는 자기 카드 행이 없다: 그림·색·이야기는 43번 행, 이름은 OrimsTrailCharacter, 스킬 이름은
+  OrimsTrailSpellGroup, 스킬 그림은 시작 스킬 첫 시전의 SpellClass.IconID.
+- 문구: UITextData 51982(영웅 미선택)·51992(레벨)·52002(횟수 소진)·52042(도전)·52062(포기).
+- 안내문(UIStaticTextData `MISSION_DUNGEON_TRACESORIM\LABEL_NOTICE`)에서 뺀 것: 끝난 시즌 기간,
+  "이벤트 종료 후 초기화", "서버 통합 계정 기준", 숨겨진 스킬(새로고침이 IsHidden을 제외).
+  2번 줄의 횟수는 원본 문구 그대로다.
+- 확인: `tests/orim_entry_main_test.gd`(실제 Main, 터치).
+
 ## 영웅 외형 — TWILIGHT 근사 (2026-11-16, PR `feat/approx523-orim-hero`, 지시 "오림 영웅 외형 액션 선택")
 
 - 표에 있는 것: `OrimsTrailCharacter.SpriteID`(카스파 23755 · 발터자르 23765 · 메르키오르 23760 · 세마 23770 · 제온 25543 · 메이브 25555).
@@ -139,7 +157,7 @@
 
 - 영웅 원본 외형: 위 근사로 연결(동작 묶음은 근사).
 - 오림의 증표 226862의 523 소유자(소비처) 연결.
-- 원본 오림 UI csb 창 바인딩: csb는 있으나 노드별 데이터 연결 규칙이 없다.
+- 원본 오림 업적 6개(QuestView 99912~99962)와 시즌 상점(증표 사용처) 연결.
 - 위 표의 "없는 규칙" 중 1·3·20·21·오림의 증표는 아래 사용자 결정으로 정했다.
 
 ## 실제 Main 확인(실제 팩 `--source523-pack`, 레벨 85 저장)
@@ -161,6 +179,8 @@
 | --- | --- | --- |
 | 레벨업 카드 수 | **유지: 3장** | `orim523_run.gd` `OFFER_COUNT = 3` |
 | 입장 재화·횟수 | **유지: 아인하사드 174 × 10, 하루 1회** | 기존 자체 설정(`entry_currency 174`, `entry_cost 10`, `attempts 1`) |
+| ↳ 2026-12-24 변경 | **원본대로**: 일반·하드 합쳐 무료 1회 + 50 다이아 1회 | `orim523_entry.EXTRA_TRIES` |
 | 오림의 증표 | **유지: 대응 아이템 지급** | 523 공급자에 없을 때 `TWILIGHT · 오림의 증표` |
-| 히든 영웅(제온·메이브) | **처음부터 열기** — 영웅 6명 모두 선택. HP·시작 스킬은 원본 그대로 | `HIDDEN_SELECTABLE = true`, 던전 메뉴 영웅 목록 6명 |
+| 히든 영웅(제온·메이브) | **처음부터 열기** — 영웅 6명 모두 선택. HP·시작 스킬은 원본 그대로 | `HIDDEN_SELECTABLE = true`, 영웅 선택 팝업 카드 6장 |
+| ↳ 2026-12-24 변경 | **원본대로**: 영웅 4명 + 히든 카드(6명 중 추첨) | `orim523_entry.HIDDEN_AS_ONE_CARD = true`, 카드 5장 |
 | 시너지 보상 상자 | **시너지별 최초 1회** — 처음 그 시너지 스킬을 배울 때 지급, 저장에 지급 기록, 다시 도전해도 다시 주지 않음. 상자는 원본 표 그대로 | `OrimsTrailSynergySpellCombinationReward.RewardID → Reward`의 아이템(299361 시너지 스킬 보상 상자)·수량·축복을 523 아이템 공급자로 지급. 지급 기록은 `source_dungeon_play.receipts["orim_synergy:<CombinationID>"]`. 공급자가 거절해 아무것도 지급하지 못하면 기록을 남기지 않아 나중에 지급 가능 |
