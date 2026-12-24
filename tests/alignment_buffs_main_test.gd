@@ -286,6 +286,13 @@ func window_texts(window: RefCounted) -> Array:
 		if node.has_meta("source_text") and node.is_visible_in_tree():result.append(str(node.get_meta("source_text").original_options.text))
 	return result
 
+func detail_label(window: RefCounted) -> Node2D:
+	var body: Dictionary=window._locate(window._scene,window._out,window._tooltip_path()+"/"+window.DETAIL_LIST+"/Panel_set/Text_Desc")
+	return body.player.source_nodes[body.offset].get_meta("source_text")
+
+func drawn_lines(window: RefCounted) -> Array:
+	return detail_label(window).line_placements().map(func(line: Dictionary) -> String:return line.text)
+
 ## The real 버프 정보 window: the list row and 상세보기 both state every value.
 func buff_window() -> void:
 	set_value(-3000)
@@ -304,7 +311,12 @@ func buff_window() -> void:
 	var details: Array=window_texts(window).filter(func(text: String) -> bool:return text.contains("패널티"))
 	evidence["window_details"]=details
 	check(details.size()==1 and details[0].contains("AC +1") and details[0].contains("물약 회복량 -2%"),"상세보기 states both values and the original text: "+str(details))
+	var drawn: Array=drawn_lines(window)
+	check(drawn==["AC +1","물약 회복량 -2%","카오틱 캐릭터 패널티 적용"],"상세보기 draws all three lines: "+str(drawn))
 	await picture("chaotic_details")
+	var top: float=detail_label(window).line_placements()[0].y+detail_label(window).position.y
+	window._show_details()
+	check(is_equal_approx(top,detail_label(window).line_placements()[0].y+detail_label(window).position.y),"showing it again does not move the text")
 	window._hide_details()
 	set_value(-20000)
 	window._tick()
