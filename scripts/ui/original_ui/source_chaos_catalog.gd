@@ -33,6 +33,15 @@ const ODDS_RECORDS={
 ## The result sequence and the registered slot's light (optional: without them
 ## the result is told in words as before).
 const Roulette=preload("res://scripts/ui/original_ui/source_alchemy_roulette.gd")
+const HELP="UI/Alchemy/Alchemy_Tooltip_Help.csb"
+const HELP_RECORDS={HELP:[3160922,76742,"f40c54d2c08b7dec1d985b61c8d206c1705e1ee4601fb7ae32726fc4cec2f194"]}
+const HelpBox=preload("res://scripts/ui/original_ui/source_main_help_box.gd")
+## The client's own sentences (UITextData_Korean).
+const TEXT_CONFIRM=44304
+const TEXT_ODDS=57203
+const TABS={"all":"Btn_All","equip":"Btn_Equipment","consume":"Btn_Consume","etc":"Btn_Etc"}
+## Slot rows of the 연금 재료 panel, filled or not.
+const SLOT_ROWS=5
 const REEL="UI/Alchemy/Alchemy_Roulette.csb"
 const SLOT_FX="UI/Alchemy/Fx_Alchemy_Slot.csb"
 const FX_RECORDS={
@@ -49,6 +58,9 @@ var _reel: Node2D
 var _won: String=""
 var committing:=false
 var _fx_ready:=false
+var _help_ready:=false
+var _help_box: RefCounted
+var _tab:="all"
 var _out: Dictionary={}
 ## The material just put on its slot: Fx_Registration plays once.
 var _registered: String=""
@@ -114,6 +126,9 @@ func present(host: RefCounted, parent: Node) -> bool:
 	var external: Variant=host._pack.manifest.get("externally_bound_texture_nodes")
 	if _fx_ready and external is Dictionary:external[REEL]=REEL_ICONS
 	records.merge(effects)
+	var help:=read_records(selection.get_base_dir().path_join("complete_pack/original_ui.json"),HELP_RECORDS)
+	_help_ready=not help.is_empty() and host._pack.manifest.get("scenes",{}).has(HelpBox.LAYOUT)
+	records.merge(help)
 	var recipe:=D.row("AlchemyRecipeType",BASE)
 	if recipe.get("Name")!="Base" or recipe.get("IsEnabled")!=true:return false
 	_host=weakref(host)
@@ -151,21 +166,24 @@ func _choose_chaos() -> Dictionary:
 
 func _show_inventory(first: int) -> Dictionary:
 	var host: RefCounted=_host.get_ref()
-	first=clampi(first,0,maxi(0,ceili(float(_items.size())/4.0)-5))
-	var items:=_items.slice(first*4,first*4+20)
+	var listed:=_listed()
+	first=clampi(first,0,maxi(0,ceili(float(listed.size())/4.0)-SLOT_ROWS))
+	var items:=listed.slice(first*4,(first+SLOT_ROWS)*4)
 	var quote:=_trade.quote(host._world.get_ref(),_selected) if _odds_ready and _selected.size()>=3 else {}
 	var valid: bool=quote.get("ok",false)
 	var notice:=NOTICE
 	if not _odds_ready:notice="재료 조회 전용 · 확률 화면을 확인할 수 없습니다."
-	elif valid:notice="TWILIGHT 자체 평가 %d점 · 장비 %d개 소모" % [quote.alchemy.score,_selected.size()]
+	elif valid:notice=""
 	elif not quote.is_empty():notice=quote.reason
 	var spec: Dictionary={
-		"Label_Title":{"role":"source_text","text":"혼돈의 연금  ·  보유 %d" % _items.size()},
+		"Nd_Number/Label_Count":{"role":"source_text","text":str(_items.size())},
+		"Nd_NoItem":{"visible":_items.is_empty()},
+		"Btn_Help":{"activate":_help} if _help_ready else {"exclude":true},
 		"Nd_TopMenu/Btn_Close":{"activate":host._close_requested},
-		"Label_Notice":{"role":"source_text","text":notice,"visible":true},
+		"Label_Notice":{"role":"source_text","text":notice,"visible":not notice.is_empty()},
 		"Btn_Alchemy":{"activate":_review} if valid else {"displaystate":false},
 		"Btn_Alchemy/Normal":{"visible":true} if valid else {"exclude":true},
-		"Btn_Alchemy/Normal/Label_Amount":{"role":"source_text","text":str(quote.get("gold_cost",0))},
+		"Btn_Alchemy/Normal/Label_Amount":{"role":"source_text","text":host._number(int(quote.get("gold_cost",0)))},
 		"Btn_Alchemy/Normal/Fx_Active":{"exclude":true},
 		"Btn_Alchemy/Disabled":{"visible":not valid},
 		"Nd_Slot/Btn_Probability":{"activate":_odds} if valid else {"exclude":true},
@@ -186,9 +204,12 @@ func _show_inventory(first: int) -> Dictionary:
 	for key: String in ["FullFrameType_Bless","Img_Bg_AlchemyBless","Nd_Spine","Nd_Spine_Front","Particle",
 			"Fx_Alchemy_MagicBall","Fx_Alchemy_MagicBall_Bless","Alchemy_Roulette",
 			"Fx_Alchemy_Item_Full","Alchemy_Slot_Recipe","Nd_Btn_Set","Nd_Recipe",
-			"Nd_ButtonSet","Nd_NoItem","Btn_Help","Tab","Nd_Number","Fx_Popup_RightBottom",
+			"Nd_ButtonSet","Fx_Popup_RightBottom",
 			"Fx_Popup_LeftUp","ToolTip","Fx_Slot_UnLock","Nd_Slot_Extension","Nd_Slot_Extension_Lock"]:
 		spec[key]={"exclude":true}
+	for name: String in TABS:
+		spec["Tab/"+TABS[name]+"_On"]={"visible":name==_tab}
+		spec["Tab/"+TABS[name]+"_Off"]={"visible":name!=_tab,"activate":_set_tab.bind(name)}
 	# The beam and slot lights rest invisible until their clip plays.
 	if not _fx_ready:
 		for key: String in ["Nd_Fx","Fx_Alchemy_Slot","Fx_Inventory_Slot","Fx_Light","Sp_Frame_Light_01","Sp_Frame_Light_02","Alchemy_Item/Fx_Glow"]:spec[key]={"exclude":true}
@@ -278,7 +299,10 @@ func _inventory(page: Node2D, out: Dictionary, items: Array) -> bool:
 	if not found.get("ok",false):return false
 	var first: Node2D=found.player.source_nodes[found.offset]
 	inventory_pictures=0
-	for line: int in range(ceili(float(items.size())/4.0)):
+	var lines:=maxi(1,ceili(float(items.size())/4.0))
+	for line: int in range(lines,SLOT_ROWS):
+		if not host.blank_row(line,first,host.ROW_PITCH*line).ok:return false
+	for line: int in lines:
 		var row:=page
 		var nodes:=out
 		var path:=PREFIX
@@ -301,6 +325,27 @@ func _inventory(page: Node2D, out: Dictionary, items: Array) -> bool:
 				inventory_pictures+=1
 	return true
 
+## The list of the current tab: every 연금 재료 is equipment.
+func _listed() -> Array:
+	return _items if _tab in ["all","equip"] else []
+
+func _set_tab(tab: String) -> Dictionary:
+	if member!=ROOT or is_instance_valid(popup):return {"ok":false}
+	_tab=tab
+	return _show_inventory(0)
+
+func _help() -> Dictionary:
+	var host: RefCounted=_host.get_ref()
+	if _help_box==null:
+		_help_box=HelpBox.new()
+		_help_box.configure(host._pack,true)
+		for key: String in _reads:
+			if key.ends_with("|"+HELP):_help_box.extra_records[key]=_reads[key]
+	return _help_box.open(scene.get_parent(),HELP)
+
+static func _text(id: int) -> String:
+	return str(D.row("UITextData_Korean",id).get("Description","")).replace("\r","").strip_edges()
+
 func _inspect(uid: String) -> Dictionary:
 	if member!=ROOT or is_instance_valid(popup):return {"ok":false}
 	var prior:=_selected.duplicate()
@@ -321,20 +366,8 @@ func _review() -> Dictionary:
 	if not _quote.get("ok",false) or is_instance_valid(popup):return {"ok":false}
 	var hud: Node=_host.get_ref()._hud.get_ref()
 	if hud.get_node_or_null("Root/TwilightConfirmation")!=null:return {"ok":false}
-	var names:=PackedStringArray()
-	for mat: Dictionary in _quote.materials:
-		names.append("+%d %s" % [mat.level,Identity.original_name(mat.source_id)])
-	var odds:=PackedStringArray()
-	var grades: Array=_quote.totals.keys()
-	grades.sort()
-	for grade: int in grades:
-		var desc:=int(D.row("Grade",grade).get("DescID",0))
-		var label:=str(D.row("DescData_Korean",desc).get("Description",""))
-		odds.append("%s %s%%" % [label,String.num(_quote.totals[grade]/100000.0,5)])
-	var text: String="TWILIGHT 자체 평가 %d점 · 아데나 %d\n%s\n%s\n위 장비 %d개를 모두 소모하고 결과 1종을 추첨합니다. 되돌릴 수 없습니다." % [
-		_quote.alchemy.score,_quote.gold_cost," · ".join(odds),", ".join(names),_selected.size()]
 	_ticket+=1
-	var dialog: Control=hud.confirm_source_action("혼돈의 연금",text,"확인",_confirm.bind(_ticket,scene.get_instance_id()),true)
+	var dialog: Control=hud.confirm_source_action("",_text(TEXT_CONFIRM),"확인",_confirm.bind(_ticket,scene.get_instance_id()),true)
 	return {"ok":is_instance_valid(dialog)}
 
 func _confirm(_count: int, ticket: int, page: int) -> void:
@@ -414,6 +447,7 @@ func _free_reel() -> void:
 ## The scene whose buttons take touches now.
 func input_scene() -> Node2D:
 	if roulette!=null:return _reel
+	if _help_box!=null and _help_box.is_open():return _help_box._scene
 	return popup if is_instance_valid(popup) else scene
 
 func _odds(line: int=0) -> Dictionary:
@@ -422,7 +456,7 @@ func _odds(line: int=0) -> Dictionary:
 	var host: RefCounted=_host.get_ref()
 	var built: Dictionary=_tree.scene_of(PROB,{"Btn_Confirm":{"activate":dismiss},
 		"Fx_Popup_LeftUp":{"exclude":true},"Fx_Popup_RightBottom":{"exclude":true},
-		"Bg/Text_Title":{"role":"source_text","text":"TWILIGHT 평가"}},out,_reads)
+		"Bg/Text_Title":{"role":"source_text","text":_text(TEXT_ODDS)}},out,_reads)
 	if not built.get("ok",false):return _unavailable()
 	var panel: Node2D=built.scene
 	var list: Dictionary=host._preview_list(panel,out,"ListView",_tree,PROB,_reads)
@@ -457,7 +491,6 @@ func _odds(line: int=0) -> Dictionary:
 		for j: int in range(mini(5,rows.size()-5*n)):
 			var id:=int(rows[5*n+j].ItemClassID)
 			if host._slot_picture(row_scene.scene,nodes,"Panel/Panel_%d/Inventory_Slot/CommonSlot/Sp_IconSample" % (j+1),id,Identity.original_name(id)):count+=1
-	panel.set_bound_text(3948,"TWILIGHT 평가 %d점 · 결과 확률 %d~%d / %d" % [_quote.alchemy.score,line*5+1,line*5+rows.size(),pool.size()])
 	dismiss()
 	popup=panel
 	scene.add_child(panel)
@@ -550,7 +583,7 @@ func _identify(id: int) -> Dictionary:
 	return popup.set_bound_text(3948 if _odds_open else 4060,Identity.original_name(id))
 
 func gesture(event: InputEvent) -> bool:
-	if not event is InputEventScreenTouch or roulette!=null:return false
+	if not event is InputEventScreenTouch or roulette!=null or (_help_box!=null and _help_box.is_open()):return false
 	var local: Vector2=scene.get_global_transform_with_canvas().affine_inverse()*event.position
 	if event.pressed:
 		if member==CHOICE and (absf(local.x)>350 or absf(local.y)>250):
@@ -567,11 +600,12 @@ func gesture(event: InputEvent) -> bool:
 			var steps:=clampi(roundi((_start.y-local.y)/74.0),-4,4)
 			if _odds_open:_odds(_line+steps)
 			elif is_instance_valid(popup):_display(_grade,_line+steps)
-			elif _items.size()>20:_show_inventory(_first+steps)
+			elif _listed().size()>SLOT_ROWS*4:_show_inventory(_first+steps)
 			return true
 	return false
 
 func dismiss() -> Dictionary:
+	if _help_box!=null and _help_box.is_open():return _help_box.close()
 	if not is_instance_valid(popup):return {"ok":true,"closed":false}
 	popup.hide()
 	popup.queue_free()
@@ -581,6 +615,7 @@ func dismiss() -> Dictionary:
 	return {"ok":true,"closed":true}
 
 func close() -> void:
+	if _help_box!=null:_help_box.close()
 	dismiss()
 	roulette=null
 	_free_reel()
