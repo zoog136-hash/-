@@ -68,6 +68,11 @@ func _stray_tiles() -> void:
 		var packed: Dictionary = preload("res://scripts/resources/sp2_compact_parse.gd").from_parse(stray)
 		var compact: Dictionary = preload("res://scripts/resources/current523_sp2_frame_renderer.gd").render(packed, 0, 0)
 		check(compact.ok and compact.image.get_data() == expected.image.get_data(), "the packed renderer draws the same picture")
+		# The background loader decompresses first and then decodes the body.
+		var compressed := PackedByteArray([1])
+		var body: PackedByteArray = _tiles_fixture(stored, [[0, 0], [0, 5], [0, 1]])
+		var off_main: Dictionary = preload("res://scripts/resources/sp2_parse_cache.gd")._decode_body(compressed, body)
+		check(off_main.ok and var_to_bytes(off_main.groups) == var_to_bytes(stray.groups), "the background loader reads it the same way: " + str(off_main.get("error", "")))
 	check(not DECODER.parse(_tiles_fixture([0, 0, 30, 14], [[0, 0], [0, 5], [0, 1]])).ok, "bounds the other tiles do not fill stay rejected")
 	check(not DECODER.parse(_tiles_fixture([0, 0, 24, 12], [[0, 0], [0, 1]])).ok, "a tile that crosses the stored bounds is not a stray one")
 	check(not DECODER.parse(_tiles_fixture([200, 200, 210, 210], [[0, 0], [0, 1]])).ok, "a frame with every tile outside stays rejected")

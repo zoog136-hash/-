@@ -100,6 +100,11 @@ static func _parse(raw: PackedByteArray) -> Dictionary:
 	if body.size() < 2 or body.size() > MAX_BODY_BYTES or body[0] != 254:
 		return _fail("Invalid, incomplete or oversized Brotli/FE SP2 body.")
 	FRAME_HITCH.count("sp2.decoder_body_bytes", body.size())
+	return parse_body(raw, body)
+
+## The steps after the decompress, shared with the background loader
+## (sp2_parse_cache.gd). `body` starts with the FE byte.
+static func parse_body(raw: PackedByteArray, body: PackedByteArray) -> Dictionary:
 	var marker: int = body[1]
 	var layouts: Array = [1,3] if marker == 1 else [256 if marker == 0 else marker]
 	var passed: Array[Dictionary] = []
