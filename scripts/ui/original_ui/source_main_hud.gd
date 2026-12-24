@@ -566,8 +566,29 @@ func _chrome_cover_at(hud: Node, point: Vector2) -> bool:
 	for property: String in ["detail_window","companion_window","workspace"]:
 		var overlay: Variant=hud.get(property)
 		if overlay is Control and SourceButton._control_contains(overlay,point):return true
+	return window_covers_point(point)
+
+## True when an open original window lies over `point`: a pressed control or
+## panel of it, or the full-screen background of a window that hides the field.
+func window_covers_point(point: Vector2) -> bool:
+	if not is_instance_valid(_coordinates):return false
 	for scene: Node in _coordinates.get_children():
-		if scene is CanvasItem and scene.z_as_relative and scene.z_index>=CHROME_Z_LIMIT and _window_covers_point(scene,point):return true
+		if scene is CanvasItem and scene.z_as_relative and scene.z_index>=CHROME_Z_LIMIT and (_window_covers_point(scene,point) or _window_fills_screen_at(scene,point)):return true
+	return false
+
+## Full-screen original windows (상점, 변신, 문양, 거래소 ...) draw one picture
+## over the whole design screen (Img_bg1, 1600x675). Their scenes declare no
+## touch area there, so the empty parts let a press reach the hidden HUD.
+func _window_fills_screen_at(node: Node, point: Vector2) -> bool:
+	if node.is_queued_for_deletion() or node is Viewport or (node is CanvasItem and not node.is_visible_in_tree()):return false
+	if node.has_meta("source_image"):
+		var picture: Variant=node.get_meta("source_image")
+		if is_instance_valid(picture) and picture is Control and picture.is_visible_in_tree():
+			var shown: Rect2=picture.get_global_transform_with_canvas()*Rect2(Vector2.ZERO,picture.size)
+			var screen: Vector2=(_coordinates.get_global_transform_with_canvas()*Rect2(Vector2.ZERO,_design_size)).size
+			if shown.size.x>=screen.x-1.0 and shown.size.y>=screen.y-1.0 and shown.has_point(point):return true
+	for child: Node in node.get_children():
+		if _window_fills_screen_at(child,point):return true
 	return false
 
 static func _window_covers_point(node: Node, point: Vector2) -> bool:
@@ -1256,7 +1277,7 @@ func inventory_covered_at(viewport_point: Vector2) -> bool:
 			continue
 		if not scene is CanvasItem or scene==tip:continue
 		var z: int=(scene as CanvasItem).z_index
-		if z>=CHROME_Z_LIMIT and (z>bag_z or (z==bag_z and after)) and _window_covers_point(scene,viewport_point):return true
+		if z>=CHROME_Z_LIMIT and (z>bag_z or (z==bag_z and after)) and (_window_covers_point(scene,viewport_point) or _window_fills_screen_at(scene,viewport_point)):return true
 	return false
 
 ## True while no other original window lies above the open bag.
