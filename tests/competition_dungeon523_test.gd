@@ -71,7 +71,7 @@ func _tables() -> void:
 	var original_world: Array=SOURCE.rows("CompetitionDungeon").filter(func(row: Dictionary)->bool:return int(row.DungeonCategoryID)==DUNGEON.WORLD).map(func(row: Dictionary)->int:return int(row.ID))
 	var listed_world: Array=world_rows.map(func(row: Dictionary)->int:return int(row.id))
 	var unlisted: Array=original_world.filter(func(id: int)->bool:return id not in listed_world)
-	check(original_world.size()==23 and world_rows.size()==15 and unlisted.size()==8 and 393 in unlisted and 304 in unlisted and 164 in unlisted and not DUNGEON.entry(164).is_empty() and not DUNGEON.entry(304).is_empty() and 182 in listed_world and not DUNGEON.entry(393).is_empty() and master_rows.size()==5 and master_rows.any(func(row: Dictionary)->bool:return int(row.id)==242) and DUNGEON.entry(232).is_empty() and DUNGEON.entries(DUNGEON.GLOBAL_MASTER).size()==1,"original world23 less the user-unlisted #393, #304 and #164/master4 and the 기르타스 레이드 (user decision 2026-12-24)/global1, no other season/siege row")
+	check(original_world.size()==23 and world_rows.size()==15 and unlisted.size()==8 and 393 in unlisted and 304 in unlisted and 164 in unlisted and not DUNGEON.entry(164).is_empty() and not DUNGEON.entry(304).is_empty() and 182 in listed_world and not DUNGEON.entry(393).is_empty() and master_rows.size()==4 and not master_rows.any(func(row: Dictionary)->bool:return int(row.id)==221) and master_rows.any(func(row: Dictionary)->bool:return int(row.id)==242) and DUNGEON.entry(232).is_empty() and DUNGEON.entries(DUNGEON.GLOBAL_MASTER).size()==1,"original world23 less the user-unlisted #393, #304 and #164/master4 and the 기르타스 레이드 (user decision 2026-12-24)/global1, no other season/siege row")
 	for listed: Array in [world_rows,master_rows]:
 		var names: Array=listed.map(func(row: Dictionary)->String:return str(row.name))
 		check(names.all(func(name: String)->bool:return names.count(name)==1),"one card for each dungeon name: "+str(names))
@@ -117,7 +117,7 @@ func _images(root_path: String) -> void:
 		var visual: Dictionary=DUNGEON.picture(row)
 		if check(visual.get("ok",false) and visual.get("texture") is Texture2D and visual.get("provenance",{}).get("path")==row.asset_path,"original loader decodes exact path for "+str(row.asset_id)+": "+str(visual.get("status",""))):
 			image_count+=1
-	check(image_count==20,"all 20 distinct world/master original PNG roles decoded")
+	check(image_count==19,"all 19 distinct world/master original PNG roles decoded")
 
 func _confirm_menu(world: Node,id: int) -> bool:
 	world.hud.open_source_dungeons()
@@ -127,7 +127,7 @@ func _confirm_menu(world: Node,id: int) -> bool:
 	view.family.select(7 if master else 6);view._refresh()
 	for i: int in range(view.rows.size()):
 		if view.rows[i].id==id:view._select(i);break
-	check(view.rows.size()==(5 if master else 15) and view.condition_button.text=="원본 입구 이동","selected World/Master row offers original local entry")
+	check(view.rows.size()==(4 if master else 15) and view.condition_button.text=="원본 입구 이동","selected World/Master row offers original local entry")
 	if image_count>0:
 		check(view.listing.get_item_icon(view.selected) is Texture2D and view.listing.get_item_metadata(view.selected).get("source_art_status","")!="","real selected Escaros row consumes the original image")
 	view.condition_button.pressed.emit()
