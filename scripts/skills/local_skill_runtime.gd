@@ -115,7 +115,7 @@ func cast(row: Dictionary, manual: bool = false) -> bool:
 			service.apply_buff(row)
 			var notice: String = service.original_procs.on_notice(row)
 			if not notice.is_empty(): world.hud.show_message(str(row.name) + " ON" + notice)
-	world.player.pulse_attack()
+	service.pose_cast(row)
 	world._update_hud();world._request_deferred_save()
 	return true
 
