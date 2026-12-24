@@ -8,6 +8,7 @@ const LINKED_ROWS = preload("res://scripts/skills/linked_effect_rows523.gd")
 const USE_REFUSAL = preload("res://scripts/ui/use_refusal_text.gd")
 const AUTO_AREA_TARGETS = preload("res://scripts/skills/auto_area_targets.gd")
 
+const ORIGINAL_DEFENSE = preload("res://scripts/loot/equipment_original_defense523.gd")
 const EQUIPMENT523_COMBAT = preload("res://scripts/equipment523/combat.gd")
 const AMMO_FLIGHT = preload("res://scripts/animation/current523_ammo_flight.gd")
 const WEAPON_AMMO = preload("res://scripts/shop/source523_ammo.gd")
@@ -271,10 +272,22 @@ func stat(key: String) -> float:
 	var result: float = catalog.stat(key) + original_procs.stat(key) + local_runtime.stat(key)
 	if key=="lfe" and world.get("growth")!=null: result += world.growth.bonus("life:flat")
 	if key=="lfe": result += EQUIPMENT523_COMBAT.lfe(world._all_equipped_records())
+	if key=="mpRegenOverWeightPct" and world.has_method("worn_bonus"): result += float(world.worn_bonus("mp_regen_over_weight_pct"))
 	for buff: Dictionary in world.active_skill_buffs.values():
+		if key in ["attackSpeed", "castSpeed", "moveSpeedPct"] and haste_outranked(buff): continue
 		if buff.has("skill_id"): result += float(buff.get("skill_stats", {}).get(key, 0))
 	for entry: Dictionary in stacks.values(): result += float(entry.get("stats", {}).get(key, 0)) * float(entry.get("count", 0))
-	return result
+	# ConstantData 52701 MaxLifeAttribute.
+	return minf(result, float(ORIGINAL_DEFENSE.max_life())) if key == "lfe" else result
+
+## The original BuffClass of a running 1단 가속 spell (헤이스트) lost to a worn
+## haste item (world.speed_buff_outranked).
+var _buff_classes: Dictionary = {}
+func haste_outranked(buff: Dictionary) -> bool:
+	if not buff.has("skill_id") or world.get("equipment_buff523") == null or world.equipment_buff523.speed_priority(27) <= 0: return false
+	var id: String = str(buff.skill_id)
+	if not _buff_classes.has(id): _buff_classes[id] = ORIGINAL_DEFENSE.spell_buff_class(int(catalog.source523.bindings.get("skills", {}).get(id, {}).get("spell_id", 0)))
+	return world.speed_buff_outranked(_buff_classes[id])
 
 func equipment_modifier(skill: Dictionary, key: String) -> float:
 	var result := 0.0

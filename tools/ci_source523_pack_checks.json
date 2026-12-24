@@ -36,6 +36,9 @@
   "skill_original_effects_main_test": {
    "reason": "13개 직업의 스킬 효과를 원본 523 행·설명문과 실제 Main에서 한 번에 대조 (tests/skill_effects523/)"
   },
+  "rules523_worn_main_test": {
+   "reason": "착용 장비 수치(지배석 2·3번 슬롯, 무기 종류 보너스, 성배, 생명, 마법 관통, 성장 스톤, 최대 HP %, 무게 50% 회복 정지, 착용 헤이스트, 야히의 반지)를 원본 행과 실제 Main에서 확인"
+  },
   "pvp_card_collection_main_test": {
    "reason": "카드 컬렉션의 PvP 리덕션 무시·PvP 피해 감소 보상이 완성·적용되는지 원본 팩의 실제 Main에서 확인"
   },
@@ -930,6 +933,12 @@
   "critical_screen_probe_covered_gl_test": {
    "reason": "Compares drawn frames, which a headless run never has.",
    "display": true
+  },
+  "rules523_npcattack_main_test": {
+   "reason": "몬스터가 원본 NpcAttack 행(주사위·확률 비중·사거리)과 원본 마법으로 공격하고, 디버프가 제때 끝나며, 회복이 플레이어에게 가지 않는지 실제 Main에서 확인"
+  },
+  "rules523_debuffview_main_test": {
+   "reason": "몬스터 디버프가 원본 ListView_DBuff에 아이콘·남은 초로 보이고, 이름이 한 번 뜨고, 다음 타격과 표시 능력치가 함께 바뀌고 돌아오며, 잠금·스턴 뒤 AUTO가 스스로 다시 사냥하는지 실제 Main에서 확인"
   },
   "far_monsters_return_main_test": {
    "args": ["--far-monsters"],
