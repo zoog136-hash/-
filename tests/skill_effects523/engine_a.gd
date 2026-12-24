@@ -413,6 +413,8 @@ func kept_casts() -> void:
 			chain["spoiled"] = true
 			if chain.has("next"): chain.next["spoiled"] = true
 			t.check(source.follow_chain(from, source.ACTIVE_CHAIN_DEPTH, swap) == source.approx_child_spell(from, source.ACTIVE_CHAIN_DEPTH, swap) and source.follow_chain(from, source.ACTIVE_CHAIN_DEPTH, {}) == source.approx_child_spell(from, source.ACTIVE_CHAIN_DEPTH), "%d is kept apart with and without its replacements" % from)
+			var described: Array = source.SOURCE_SPELLS.describe(int(swap[from])).bonuses.map(func(entry: Dictionary) -> Dictionary: return {"link":entry.link, "bonus":entry.bonus, "type":entry.type, "unit":entry.unit})
+			t.check(not described.is_empty() and source.spell_rows(int(swap[from])) == described, "%d: the short reader gives the described rows" % int(swap[from]))
 
 ## Time for skills and for the target's own timers.
 func elapse(target, seconds: float) -> void:

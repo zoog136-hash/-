@@ -387,6 +387,28 @@ func _follow_area(row: Dictionary, bonuses: Array) -> Dictionary:
 	return {"radius":radius * 48.0, "limit":_sampled_target_count(row), "spell_id":int(row.get("ID",0)), "primary":row.get("IncludeTargettingTarget") != false,
 		"angle":angle, "from_caster":int(row.get("TargettingTypeID",0)) != 2}
 
+## The Bonus rows of a spell and of a buff, as SOURCE_SPELLS / SOURCE_BUFFS
+## describe them, without the references, costs, invokes and evidence of those
+## (a spell describes every buff it names): a cast's chain needs the rows only.
+static func spell_rows(spell_id: int) -> Array:
+	var spell: Dictionary = SOURCE_ROWS.row("SpellClass", spell_id) if spell_id >= 0 else {}
+	if spell.is_empty() or not SOURCE_ROWS.declared_exclusion("SpellClass", spell).is_empty(): return []
+	return SOURCE_ROWS.related("SpellBonus", "SpellClassID", spell_id).map(_bonus_row)
+
+static func buff_data(buff_id: int) -> Dictionary:
+	var buff: Dictionary = SOURCE_ROWS.row("BuffClass", buff_id) if buff_id >= 0 else {}
+	var result: Dictionary = {"buff_class":buff, "bonuses":[]}
+	if buff.is_empty(): return result
+	if buff.get("TestBuff") is bool and buff.TestBuff: result["excluded"] = true
+	if not SOURCE_ROWS.declared_exclusion("BuffClass", buff).is_empty(): result["excluded"] = true
+	else: result.bonuses = SOURCE_ROWS.related("BuffBonus", "BuffClassID", buff_id).map(_bonus_row)
+	return result
+
+static func _bonus_row(link: Dictionary) -> Dictionary:
+	var bonus: Dictionary = SOURCE_ROWS.row("Bonus", int(link.BonusID)) if _source_integer(link.get("BonusID")) else {}
+	var type: Dictionary = SOURCE_ROWS.row("BonusType", int(bonus.BonusTypeID)) if _source_integer(bonus.get("BonusTypeID")) else {}
+	return {"link":link, "bonus":bonus, "type":type, "unit":SOURCE_ROWS.row("Unit", int(type.UnitID)) if _source_integer(type.get("UnitID")) else {}}
+
 ## Statuses the original buff groups of a cleanse (SpellBuffGroup) stand for,
 ## read from their own buffs: 4 stun, 17/1342 hold, 1862 fear.
 var _group_statuses: Dictionary = {}
@@ -407,7 +429,7 @@ func buff_flags(buff_id: int) -> Dictionary:
 	_check_memos()
 	if _buff_flags_memo.has(buff_id): return _buff_flags_memo[buff_id]
 	var flags: Dictionary = {}
-	for entry: Dictionary in SOURCE_BUFFS.describe(buff_id).get("bonuses",[]):
+	for entry: Dictionary in buff_data(buff_id).bonuses:
 		if _source_integer(entry.get("bonus",{}).get("Value")) and int(entry.bonus.Value) != 0: flags[str(entry.get("type",{}).get("Name",""))] = int(entry.bonus.Value)
 	_buff_flags_memo[buff_id] = flags
 	return flags
@@ -431,7 +453,7 @@ func approx_child_spell(spell_id: int, allow_next: int = 0, swap: Dictionary = {
 	if row.is_empty() or row.get("TestSpell") != false: return {"reason":"%d 없음/테스트" % spell_id}
 	if int(row.get("SpellCompositionNode",0)) != 0 or int(row.get("SpellCategoryID",0)) == 371: return {"reason":"%d 조건 노드" % spell_id}
 	var rule: Dictionary = approx_rules().get("invokes",{}).get("child_spell",{})
-	var bonuses: Array = SOURCE_SPELLS.describe(spell_id).get("bonuses",[])
+	var bonuses: Array = spell_rows(spell_id)
 	var values: Dictionary = {}
 	var buff_ids: Array[int] = []
 	var ignored: Array[String] = []
@@ -647,14 +669,14 @@ func _with_expire_spell(child: Dictionary, buff_id: int) -> Dictionary:
 	if child.has("reason") or str(child.get("effect","")) != "debuff": return child
 	var spell_id: int = 0
 	var timeout: bool = false
-	for entry: Dictionary in SOURCE_BUFFS.describe(buff_id).get("bonuses", []):
+	for entry: Dictionary in buff_data(buff_id).bonuses:
 		if int(entry.get("link",{}).get("MinSpellLevel",0)) != 0: continue
 		var name: String = str(entry.get("type",{}).get("Name",""))
 		if name == "RemoveBuffAfterSpellClassID" and _source_integer(entry.bonus.get("Value")): spell_id = int(entry.bonus.Value)
 		elif name == "RemoveBuffAfterActionByTimeout" and int(entry.bonus.get("Value",0)) == 1: timeout = true
 	if spell_id <= 0 or not timeout: return child
 	var values: Dictionary = {}
-	for entry: Dictionary in SOURCE_SPELLS.describe(spell_id).get("bonuses", []):
+	for entry: Dictionary in spell_rows(spell_id):
 		if int(entry.link.get("MinSpellLevel",0)) != 0 or int(entry.bonus.get("BonusApplicationTypeID",-1)) != 0 or not _source_integer(entry.bonus.get("Value")): continue
 		values[str(entry.type.get("Name",""))] = int(entry.bonus.Value)
 	if int(values.get("SpellDamagePercentByHPType",0)) != 4 or int(values.get("SpellDamagePercentByHP",0)) <= 0: return child
@@ -669,7 +691,7 @@ func _with_expire_spell(child: Dictionary, buff_id: int) -> Dictionary:
 ## The BuffClassID part of an approximated child spell: a self buff
 ## (SpellBuffDuration) or a target debuff / control status.
 func _approx_buff_child(spell_id: int, buff_id: int, values: Dictionary, base: Dictionary, ignored: Array[String]) -> Dictionary:
-	var buff: Dictionary = SOURCE_BUFFS.describe(buff_id)
+	var buff: Dictionary = buff_data(buff_id)
 	if buff.get("buff_class",{}).is_empty() or buff.get("excluded") == true: return {"reason":"버프 %d 없음" % buff_id}
 	if int(values.get("SpellBuffDuration",0)) > 0:
 		var stats: Dictionary = {}
@@ -1161,7 +1183,7 @@ func _spell_values(spell_id: int) -> Dictionary:
 	if generation != _spell_values_generation: _spell_values_memo.clear(); _spell_values_generation = generation
 	if not _spell_values_memo.has(spell_id):
 		var result: Dictionary = {}
-		for entry: Dictionary in SOURCE_SPELLS.describe(spell_id).get("bonuses",[]):
+		for entry: Dictionary in spell_rows(spell_id):
 			if int(entry.link.get("MinSpellLevel",0)) != 0 or not _source_integer(entry.bonus.get("Value")): continue
 			var name: String = str(entry.type.get("Name",""))
 			var at: int = int(entry.bonus.get("BonusApplicationTypeID",0))
@@ -1318,7 +1340,7 @@ func _chain_spells(spell_id: int, depth: int = ACTIVE_CHAIN_DEPTH) -> Array:
 	if depth == ACTIVE_CHAIN_DEPTH and _chain_memo.has(spell_id): return _chain_memo[spell_id]
 	var result: Array = [spell_id]
 	if depth > 0:
-		for entry: Dictionary in SOURCE_SPELLS.describe(spell_id).get("bonuses",[]):
+		for entry: Dictionary in spell_rows(spell_id):
 			if str(entry.type.get("Name","")) not in ["NextSpellClassID","SpellClassID"] or int(entry.link.get("MinSpellLevel",0)) != 0 or not _source_integer(entry.bonus.get("Value")): continue
 			for id: int in _chain_spells(int(entry.bonus.Value), depth - 1):
 				if id not in result: result.append(id)
@@ -2176,7 +2198,7 @@ const TRANSFORM_DEPTH: int = 2
 ## the row sits on the buff a cast gives, so it holds only while that is on.
 ## The skill's own prerequisite is no condition: owning it answers that.
 func _collect_transforms(found: Array, id: String, spell_id: int, profile: Dictionary, buff_only: bool, requires: Array, weapons: Array, depth: int) -> void:
-	var spell: Dictionary = profile if not profile.is_empty() else SOURCE_SPELLS.describe(spell_id)
+	var spell: Dictionary = profile if not profile.is_empty() else {"bonuses":spell_rows(spell_id)}
 	var needs: Array = requires.duplicate()
 	var arms: Array = []
 	for entry: Dictionary in spell.get("bonuses", []):
@@ -2199,7 +2221,7 @@ func _collect_transforms(found: Array, id: String, spell_id: int, profile: Dicti
 			if int(candidate.row.ID) == buff_id:
 				buff = candidate
 				break
-		if buff.is_empty(): buff = SOURCE_BUFFS.describe(buff_id)
+		if buff.is_empty(): buff = buff_data(buff_id)
 		for buff_entry: Dictionary in buff.get("bonuses", []):
 			if str(buff_entry.type.get("Name", "")) != "SpellTransformID" or int(buff_entry.link.get("MinSpellLevel", 0)) != 0: continue
 			if int(buff_entry.bonus.get("BonusApplicationTypeID", -1)) != 1 or not _source_integer(buff_entry.bonus.get("Value")): continue
@@ -2223,7 +2245,7 @@ func source_attack_multiple(spell_id: int) -> int:
 		_hits_generation = generation
 	if _source_hits_memo.has(spell_id): return int(_source_hits_memo[spell_id])
 	var hits: int = 1
-	for entry: Dictionary in SOURCE_SPELLS.describe(spell_id).get("bonuses", []):
+	for entry: Dictionary in spell_rows(spell_id):
 		if str(entry.type.get("Name", "")) != "SpellAttackMultiple" or int(entry.link.get("MinSpellLevel", 0)) != 0: continue
 		if int(entry.bonus.get("BonusApplicationTypeID", -1)) != 0 or not _source_integer(entry.bonus.get("Value")): continue
 		hits = clampi(int(entry.bonus.Value), 1, MAX_SOURCE_HITS)
@@ -2237,7 +2259,7 @@ func source_attack_multiple(spell_id: int) -> int:
 func source_splash_multiple(spell_id: int) -> Dictionary:
 	var denominator: float = float(recovery_rules.percent_denominator)
 	if denominator <= 0: return {}
-	for entry: Dictionary in SOURCE_SPELLS.describe(spell_id).get("bonuses", []):
+	for entry: Dictionary in spell_rows(spell_id):
 		if str(entry.type.get("Name", "")) != "SpellSplashMultiple" or int(entry.link.get("MinSpellLevel", 0)) != 0: continue
 		if int(entry.bonus.get("BonusApplicationTypeID", -1)) != 4 or not _source_integer(entry.bonus.get("Value")): continue
 		var count: int = int(entry.bonus.get("BonusApplicationTargetID", 0))
@@ -2425,7 +2447,7 @@ func original_ignore_flags(spell_id: int) -> Dictionary:
 func original_damage_values(spell_id: int, depth: int = 2, top: bool = true) -> Dictionary:
 	var values: Dictionary = {}
 	var children: Array[int] = []
-	for entry: Dictionary in SOURCE_SPELLS.describe(spell_id).get("bonuses", []):
+	for entry: Dictionary in spell_rows(spell_id):
 		if int(entry.link.get("MinSpellLevel", 0)) != 0: continue
 		var name: String = str(entry.type.get("Name", ""))
 		if not _source_integer(entry.bonus.get("Value")): continue

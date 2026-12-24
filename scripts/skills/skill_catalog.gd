@@ -690,7 +690,11 @@ func spell_swaps() -> Dictionary:
 	var signature: String = _projection_signature()
 	if signature != _swaps_signature:
 		_swaps_signature = signature
-		_swaps = source523.spell_swaps(func(id: String) -> bool: return by_id.has(id) and enabled(by_id[id]), _spell_learned, source_weapon_type_id(), possible_owned_records())
+		var asked: Dictionary = {} # one skill can have many replacements
+		var owns: Callable = func(id: String) -> bool:
+			if not asked.has(id): asked[id] = by_id.has(id) and enabled(by_id[id])
+			return asked[id]
+		_swaps = source523.spell_swaps(owns, _spell_learned, source_weapon_type_id(), possible_owned_records())
 	return _swaps
 
 func _spell_learned(spell_id: int) -> bool:
