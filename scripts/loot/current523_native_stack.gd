@@ -346,7 +346,7 @@ static func _commit_bonus_stat_cap(world: Node, payload: Dictionary, added_point
 	world.bonus_stat_cap_extension = payload[BONUS_STAT_CAP.SAVE_KEY]
 	world.stat_points = payload.get("stat_points", world.stat_points)
 	world.deferred_save.cancel()
-	var message := "스탯 상한 +1 · 최대 %d" % (BONUS_STAT_CAP.BASE_LIMIT + extension + 1)
+	var message := "스탯 상한 +1 · 최대 %d" % int(world.consumable_service.stat_cap("STR"))
 	if added_points > 0:
 		message += " · 보너스 스탯 +1"
 	return {"ok":true,"handled":true,"saved":true,"consumed":1,"message":message}

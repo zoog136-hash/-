@@ -152,6 +152,12 @@ func elixirs() -> void:
 	world._load_game(true)
 	check(service.elixir_stats_used == {"CON":4, "DEX":20} and service.elixirs_used == 34 and world.dex_stat == 36, "counts after a reload: %s" % service.elixir_stats_used)
 	refused("DEX", "적용 가능한 스탯을 초과하였습니다", "still refused after a reload")
+	# A stat reset clears the per-stat counts in its own save; the total stays.
+	var part: Dictionary = service.export_state()
+	service.clear_elixir_stats(part)
+	check(STACK.sealed_save(world, {"consumable_state":part}) == OK, "a save with cleared per-stat counts")
+	world._load_game(true)
+	check(service.elixir_stats_used.is_empty() and service.elixirs_used == 34 and service.elixir_refusal("DEX").is_empty(), "after it DEX takes elixirs again, the total stays 34")
 	check(eat("WIS") and service.elixirs_used == total and world.wis_stat == 17, "the 35th elixir, on another stat")
 	refused("WIS", "엘릭서를 더 이상 사용할 수 없습니다 · 최대 35개", "the 36th elixir")
 	# A count above the limit is not cut; it only refuses the next use.
@@ -265,8 +271,26 @@ func extension() -> void:
 	world.stat_points = 2
 	for i: int in 2: world._on_stat_increase_requested("DEX")
 	check(world.dex_stat == 53 and world.stat_points == 1, "stat points stop at 53 too")
+	hearts()
 	quest_units(pure)
 	await extension_window()
+
+## 성장의 심장 146412 names the maximum with the extension included.
+func hearts() -> void:
+	const HEART: int = 146412
+	var name: String = str(world.source_item_record(HEART).name)
+	var staged: Dictionary = INV.stage(world, [{"item_class_id":HEART, "amount":1, "bless_raw":1, "enchant":0}], {"kind":"twilight_debug_catalog", "initial_level_origin":"twilight_debug_default_zero"})
+	if not check(staged.get("ok", false), "one 성장의 심장"): return
+	world.inventory = staged.overrides.inventory
+	world.item_instances = staged.overrides.item_instances
+	world.level = 90
+	world.bonus_stat_cap_extension = 0
+	for uid: String in world.item_instances:
+		if world.item_instances[uid].get("name") != name: continue
+		var result: Dictionary = STACK.use_bonus_stat_cap(world, uid, STACK.proof(world, uid))
+		check(result.get("ok", false) and service.stat_cap("STR") == 54 and str(result.message).contains("최대 54"), "성장의 심장 after ten extensions: %s" % [result])
+		break
+	world.bonus_stat_cap_extension = 0
 
 ## 퓨어 엘릭서 that a quest gave carry another receipt; they pay as well.
 func quest_units(pure: String) -> void:

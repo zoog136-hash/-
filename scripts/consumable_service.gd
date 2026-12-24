@@ -651,6 +651,11 @@ func _increase_stat(stat_name: String) -> void:
 func stat_cap(stat_name: String) -> int:
 	return STAT_CAP + int(world.bonus_stat_cap_extension) + ELIXIR_EXTENSION.stat_raise(elixir_extension, stat_name)
 
+## A reset that returns every invested stat calls this on the consumable_state
+## part of its own save: the per-stat counts go, the total and the extension stay.
+static func clear_elixir_stats(staged_state: Dictionary) -> void:
+	staged_state.erase("elixir_stats_used")
+
 func elixir_limit() -> int:
 	return ELIXIR_LIMIT + elixir_extension
 
