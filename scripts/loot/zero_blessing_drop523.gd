@@ -15,6 +15,9 @@ const SOURCE = preload("res://scripts/resources/current523_definition_rows.gd")
 ##  - 제작 재료: a slot of a recipe (ItemCraftID) on the way to an item a quest
 ##    wants produced or paid, whose candidates all stop at 0. A chain ends at a
 ##    material that is itself EinasadLevel 0.
+##    Not listed: the skill books (169) of 각성서 조각. One of them makes the
+##    fragment of 희귀 각성서 (ItemProduce 83652, 88091, 96634, 100232), and the
+##    skill book merchant (MerchantGoods, 25 of them) sells them for adena.
 ##  - 상자: a box that holds an item or card named by a quest goal.
 const QUEST_ITEMS: Dictionary = {
 	744: "마물의 기운 · 퀘스트 목표 ItemPay 72354, 97404, 101002",
