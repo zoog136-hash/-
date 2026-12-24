@@ -11,6 +11,7 @@ const STORE := preload("res://scripts/characters/account_store.gd")
 const PACK := preload("res://scripts/ui/original_ui/source_pack.gd")
 const SCOPE := preload("res://scripts/ui/original_ui/source_lobby_scope.gd")
 const ROWS := preload("res://scripts/resources/current523_definition_rows.gd")
+const SENTENCES := preload("res://scripts/characters/lobby_class_sentences.gd")
 const PRESENCE := preload("res://tests/pack_presence.gd")
 ## Read from the pinned 523 tables for this check: class -> bar number.
 const BARS := {1: 1, 2: 1, 3: 3, 4: 1, 5: 1, 7: 1, 8: 2, 34: 1, 52: 1, 81: 1, 94: 1, 111: 1, 142: 1}
@@ -128,7 +129,7 @@ func screens(ui: String, sha: String) -> void:
 	await shot("create_title")
 	check(skin._sentences.sentences.size() == 13 and not skin.is_processing(), "13 sentences are kept and nothing is polled any more")
 	check(not ROWS._tables.has("DescData_Korean"), "without opening the whole table")
-	await refusals()
+	await streaming()
 	for row: Dictionary in lobby.catalog.classes:
 		lobby._choose_class(int(row.id))
 		await frames(2)
@@ -144,20 +145,95 @@ func screens(ui: String, sha: String) -> void:
 	lobby.queue_free()
 	await frames(3)
 
-## Too little memory or a different table: no sentence, no wrong one, and the
-## next opening tries again.
-func refusals() -> void:
-	var sentences = preload("res://scripts/characters/lobby_class_sentences.gd").new()
-	sentences.FACTORY.available_for_test = 100 * 1024 * 1024
-	sentences.start()
-	while not sentences.finished(): await process_frame
-	check(sentences.sentences.is_empty() and sentences._problem.begins_with("low_memory"), "with 100 MB left the table is not read")
-	sentences.FACTORY.available_for_test = -1
-	sentences._read("user://no_such_archive.zip")
-	check(sentences._found.is_empty() and sentences._problem == "archive_unreadable", "an unreadable archive gives no sentence")
+func read_with(archive: String, piece: int = 0) -> RefCounted:
+	var reader = SENTENCES.new()
+	if piece > 0: reader._piece = piece
+	reader._read(archive)
+	return reader
+
+## The streamed read against ZIPReader's whole member, damaged archives, and
+## leaving in the middle of a read.
+func streaming() -> void:
+	var path: String = ROWS.archive_path()
+	var zip := ZIPReader.new()
+	zip.open(path)
+	var whole: PackedByteArray = zip.read_file(SENTENCES.MEMBER)
+	zip.close()
+	var expected: Dictionary = {}
+	for index: int in range(0, SENTENCES.SPANS.size(), 2):
+		var row: Dictionary = JSON.parse_string(whole.slice(SENTENCES.SPANS[index], SENTENCES.SPANS[index + 1]).get_string_from_utf8())
+		expected[int(row.ID)] = str(row.Description).strip_edges()
+	check(expected.size() == 13 and read_with(path)._found == expected, "the streamed 13 rows are ZIPReader's")
+	# 100 pieces of 20431 bytes end at 2043100, inside the first row.
+	check(SENTENCES.SPANS[0] < 2043100 and 2043100 < SENTENCES.SPANS[1] and read_with(path, 20431)._found == expected, "a row across a piece border is whole")
+	var rows: Array[PackedByteArray] = []
+	rows.resize(13)
+	for at: int in range(SENTENCES.SPANS[0], SENTENCES.SPANS[3], 7): SENTENCES._keep(whole.slice(at, mini(at + 7, SENTENCES.SPANS[3])), at, rows)
+	check(rows[0] == whole.slice(SENTENCES.SPANS[0], SENTENCES.SPANS[1]) and rows[1] == whole.slice(SENTENCES.SPANS[2], SENTENCES.SPANS[3]) and rows[2].is_empty(), "rows across many borders are whole")
+	# Archives of that member alone: intact, one row changed, damaged, cut.
+	var copy: String = "user://class_sentences_test.zip"
+	pack_member(copy, whole)
+	check(read_with(copy)._found == expected, "an intact copy is read")
+	var bytes: PackedByteArray = FileAccess.get_file_as_bytes(copy)
+	var other: PackedByteArray = whole.duplicate()
+	other[40000000] = other[40000000] ^ 1
+	pack_member(copy, other)
+	await refused(copy, "table_differs", "one changed byte far from the rows")
+	var damaged: PackedByteArray = bytes.duplicate()
+	for at: int in range(3000000, 3000064): damaged[at] = 0xFF
+	write(copy, damaged)
+	# The engine reports a broken deflate stream itself ("ERROR:", which the
+	# runner counts); only this one expected report is muted.
+	var printed: bool = Engine.print_error_messages
+	Engine.print_error_messages = false
+	await refused(copy, "member_damaged", "a damaged member")
+	Engine.print_error_messages = printed
+	write(copy, bytes.slice(0, 3000000))
+	await refused(copy, "member_missing", "a cut archive")
+	DirAccess.remove_absolute(copy)
+	await refused(copy, "archive_unreadable", "no archive")
+	# Leaving at different moments of the read.
+	var longest: float = 0.0
+	var midway: int = 0
+	for index: int in 24:
+		var reader = SENTENCES.new()
+		reader.start()
+		OS.delay_msec(index * 8)
+		var started: int = Time.get_ticks_usec()
+		reader.close()
+		longest = maxf(longest, (Time.get_ticks_usec() - started) / 1000.0)
+		if reader._at > 0 and reader._at < SENTENCES.BYTES:
+			midway += 1
+			check(reader._problem == "cancelled" and reader._found.is_empty() and not reader.reading(), "a stopped read gives nothing")
+	evidence["close_longest_ms"] = longest
+	evidence["closed_midway"] = midway
+	check(midway > 0, "reads were stopped in the middle: %d" % midway)
+	var again = SENTENCES.new()
+	again.start()
+	again.close()
 	var started: int = Time.get_ticks_usec()
-	sentences.start()
+	again.start()
 	evidence["start_call_ms"] = (Time.get_ticks_usec() - started) / 1000.0
-	while not sentences.finished(): await process_frame
+	while not again.finished(): await process_frame
 	evidence["worker_read_ms"] = (Time.get_ticks_usec() - started) / 1000.0
-	check(sentences.sentences.size() == 13 and sentences._problem.is_empty(), "the next opening reads them")
+	check(again.sentences == expected, "a read after a stopped one is complete")
+
+func pack_member(path: String, bytes: PackedByteArray) -> void:
+	var packer := ZIPPacker.new()
+	packer.open(path)
+	packer.start_file(SENTENCES.MEMBER)
+	packer.write_file(bytes)
+	packer.close_file()
+	packer.close()
+
+func write(path: String, bytes: PackedByteArray) -> void:
+	var file := FileAccess.open(path, FileAccess.WRITE)
+	file.store_buffer(bytes)
+	file.close()
+
+## No text at all, and finished(), which prints the one log line, says so once.
+func refused(path: String, problem: String, label: String) -> void:
+	var reader = SENTENCES.new()
+	reader._task = WorkerThreadPool.add_task(reader._read.bind(path), true)
+	while not reader.finished(): await process_frame
+	check(reader.sentences.is_empty() and reader._problem == problem and not reader.finished(), label + " gives no text: " + reader._problem)
