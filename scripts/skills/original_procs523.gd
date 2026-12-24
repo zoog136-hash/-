@@ -23,6 +23,8 @@ const PARTS := ["", "_elf", "_berserker", "_reaper", "_thunder", "_rune", "_dark
 const CELL := 48.0
 const STACK = preload("res://scripts/loot/current523_native_stack.gd")
 const DEFAULT_TARGETS := 8
+const BANKS = preload("res://scripts/animation/source_weapon_banks.gd")
+const REFUSAL = preload("res://scripts/ui/use_refusal_text.gd")
 
 static var _data: Dictionary = {}
 
@@ -36,6 +38,12 @@ var _tier_stats: Dictionary = {}
 var _signature: String = ""
 var _queue: Array = []
 var rebuilds: int = 0
+## The weapon the notices last saw; none yet after a load, which stays silent.
+var _watching: bool = false
+var _seen_weapon: Variant = null
+var _seen_type: int = 0
+## Toggles that went OFF for the new weapon in this tick.
+var _lost: PackedStringArray = []
 
 func configure(owner: RefCounted) -> void: owner_ref = weakref(owner)
 
@@ -329,6 +337,109 @@ func _tell_missing(option: Dictionary, items: Dictionary) -> void:
 	service.world.skill_cooldowns[key] = 30.0
 	service.world.hud.show_message("%s · %s" % [option.record.name, service.cost_reason({"id":str(option.record.id), "items":items})])
 
+## Why a learned skill can never fire with the held weapon: "근거리 무기 착용
+## 필요", the original skill texts' own words; "" when it can. `toggled`
+## narrows it to the options of one ON/OFF state. Never called per hit.
+func weapon_need(id: String, toggled: Variant = null) -> String:
+	var catalog = service.catalog
+	var record: Dictionary = catalog.by_id.get(id, {})
+	var names: Array = record.get("weapons", [])
+	if not names.is_empty(): return "" if names.has(service.world._current_weapon_type()) else _weapon_words(names)
+	var types: Array = []
+	var entry: Dictionary = data().get(id, {})
+	# Its other proc fires with any weapon (아우라키아).
+	if bool(entry.get("keeps_proc", false)): return ""
+	for option: Dictionary in entry.get("options", []) + _tier(entry, catalog.learned).get("options", []):
+		if toggled != null and option.has("toggle") and bool(option.toggle) != bool(toggled): continue
+		if option.get("weapons", []).is_empty(): return ""
+		for type: float in option.weapons:
+			if not types.has(type): types.append(type)
+	if types.is_empty() or types.has(float(catalog.source_weapon_type_id())): return ""
+	var local: Dictionary = BANKS.data().get("local_weapon_type_to_source", {})
+	return _weapon_words(types.map(func(type: float) -> String: return str(local.find_key(type))))
+
+static func _weapon_words(names: Array) -> String:
+	var words: PackedStringArray = []
+	var melee: bool = names.has("한손검") and names.has("단검")
+	if melee: words.append("근거리 무기")
+	for name: String in names:
+		if not melee or name in ["활", "건틀렛", "라이플", "핸드캐넌"]: words.append(name)
+	return ", ".join(words) + " 착용 필요"
+
+## The original switches these whatever the weapon (SpellClass.CastingWeaponType
+## 0): true when the weapon is all that keeps `skill` from being enabled.
+func switches_anyway(skill: Dictionary) -> bool:
+	if str(skill.get("mode", "")) != "toggle_proc" and not service.progression.is_toggle(skill): return false
+	var bare: Dictionary = skill.duplicate()
+	bare.erase("weapons")
+	bare.erase("approx_weapon_types")
+	return service.catalog.enabled(bare)
+
+## " · <reason>" after "<skill> ON": the wrong weapon, else too little material
+## for one proc, with what is held of what one needs.
+func on_notice(skill: Dictionary) -> String:
+	var need: String = weapon_need(str(skill.id), true)
+	if not need.is_empty(): return " · " + need
+	var items: Dictionary = skill.get("proc_items", {})
+	for item: String in items:
+		var amount: int = int(items[item])
+		if _holds(skill, item, amount): continue
+		var held: int = 0
+		while held + 1 < amount and _holds(skill, item, held + 1): held += 1
+		return " · %s (%d/%d)" % [REFUSAL.material(item), held, amount]
+	return ""
+
+## Already the player's wording: the refusal scope of the press would take
+## "흑마법 결정체" for an owner's word ("정체") and hide the sentence.
+func tell(text: String) -> void:
+	var hud: Object = service.world.hud
+	var scope: Variant = hud.get("use_refusal_scope")
+	hud.set("use_refusal_scope", "")
+	hud.show_message(text)
+	hud.set("use_refusal_scope", scope)
+
+func _holds(skill: Dictionary, item: String, amount: int) -> bool:
+	return str(service.material_plan({"id":str(skill.id), "items":{item:amount}}).reason).is_empty()
+
+## A timed ON/OFF skill (local_skill_runtime) the new weapon just ended.
+func weapon_ended(record: Dictionary) -> void:
+	var need: String = weapon_need(str(record.id))
+	if _watching and not need.is_empty(): _lost.append("%s OFF · %s" % [record.name, need])
+
+## Said once, at the change to a weapon some skill that is ON cannot use. Every
+## way to change a weapon replaces the worn record, so a frame only compares it.
+func _watch_weapon() -> void:
+	var worn: Variant = service.world.equipped_items.get("weapon")
+	if _watching and is_same(worn, _seen_weapon): return
+	var first: bool = not _watching
+	_watching = true
+	_seen_weapon = worn
+	var type: int = service.catalog.source_weapon_type_id()
+	var lines: PackedStringArray = _lost.duplicate()
+	_lost.clear()
+	# An empty hand between two weapons is no change of its own.
+	if type != 0 and type != _seen_type:
+		_seen_type = type
+		var names: Dictionary = {}
+		for states: Dictionary in [service.toggles, service.progression.on]:
+			for id: String in states:
+				var record: Dictionary = service.catalog.by_id.get(id, {})
+				if not bool(states[id]) or record.is_empty() or not service.catalog.owned(record): continue
+				var need: String = weapon_need(id, true)
+				if not need.is_empty(): names[need] = str(names[need]) + ", " + str(record.name) if names.has(need) else str(record.name)
+		for need: String in names: lines.append("%s · %s" % [names[need], need])
+	if not first and not lines.is_empty(): service.world.hud.show_message(" / ".join(lines))
+
+## Whether an ON/OFF skill of any of the three owners is ON.
+func is_on(id: String) -> bool:
+	return bool(service.toggles.get(id, false)) or bool(service.progression.on.get(id, false))
+
+## A loaded save starts over: what it was left in is not told.
+func forget_weapon() -> void:
+	_watching = false
+	_seen_type = 0
+	_lost.clear()
+
 func _count(option: Dictionary) -> void:
 	service.event_counts[option.key] = int(service.event_counts.get(option.key, 0)) + 1
 
@@ -343,6 +454,7 @@ func _weaken(option: Dictionary, target: TwilightMonster) -> void:
 	service._emit_verified_source_effect(option.skill, "impact", target.combat_hit_position())
 
 func tick(delta: float) -> void:
+	_watch_weapon()
 	if _queue.is_empty(): return
 	var world: Node = service.world
 	for entry: Dictionary in _queue.duplicate():
