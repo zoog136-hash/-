@@ -37,8 +37,8 @@ const PARTIAL := [896,44822,113032,113042,113052,113062,113072,113082,113092,113
 const DIAMOND := [111254,243874,344181,344691,355333,355343]
 ## Full original total, only other test rows left out: as before.
 const UNCHANGED := [137633,133613,138603,169433,188734]
-## Retired "(이벤트)" card boxes NpcItemDropView lists; every card in them is a test row.
-const RETIRED_BOXES := [122291,122301,131521,131531,141634,141644]
+## Retired "(이벤트)" boxes NpcItemDropView lists with a test row among the rewards.
+const RETIRED_BOXES := [122291,122301,131521,131531,141584,141644,143581,172113,172843,226648]
 ## 희귀 제작 비법서 and the twelve boxes NpcItemDropView lists.
 const ROW_DROPS := [754,162513,120682,162232,197451,259483,259493,208092,168843,259503,259513,344181,111254]
 var world: Node

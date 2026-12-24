@@ -10,7 +10,7 @@ extends RefCounted
 ## The item's static verdict is kept once per item in the drop owner's memo;
 ## this removes those findings from it before the first binding. An item that is
 ## itself excluded, a missing reference and every other condition still block.
-## A retired item keeps its whole verdict: without it, an "(이벤트)" card box that
+## A retired item keeps its whole verdict: without it, an "(이벤트)" box that
 ## never had a place in the draw would take one as an empty slot
 ## (patch523_monster_drops retired_drop_slots) and lower the other drops.
 const DROPS = preload("res://scripts/loot/patch523_monster_drops.gd")
