@@ -149,11 +149,13 @@ func declare_problem() -> String:
 	if int(state.declared) > 0: return "이미 선포했습니다"
 	if phase != "prepare": return "선포는 %s 할 수 있습니다" % RULES.declare_hours(castle)
 	if not has_clan(): return "혈맹을 만든 뒤 선포할 수 있습니다"
-	if int(own.needs_castle) > 0 and not service().owns_castle(int(own.needs_castle)): return "%s의 성주만 선포할 수 있습니다" % RULES.data(int(own.needs_castle)).get("name","성")
+	if not may_declare(): return "%s의 성주만 선포할 수 있습니다" % RULES.data(int(own.needs_castle)).get("name","성")
 	if int(world().level) < int(own.level): return "%d레벨 이상부터 선포할 수 있습니다" % own.level
 	if not service().enabled(): return "AI 유저를 켜야 공성전을 할 수 있습니다"
 	if purse() < cost(): return "선포 비용 %s %d 부족" % [wallet_name(),cost()]
 	return ""
+
+func may_declare() -> bool: return int(plan.needs_castle) == 0 or service().owns_castle(int(plan.needs_castle))
 
 ## What a declaration costs the player now, and from which purse.
 func cost() -> int: return 0 if rules().get("owner_free") == true and service().owns_castle() else int(rules().get("cost",0))
@@ -247,7 +249,7 @@ func _rules_step(at: int) -> void:
 	elif at < start and _announced != str(start):
 		_announced = str(start)
 		if state.owner == PLAYER_SIDE: _say("%s 공성 준비 시간입니다 · %s 뒤 성을 지키세요" % [own.name,RULES.clock(start-at)])
-		elif has_clan() and int(state.declared) == 0: _say("%s 공성 선포 시간입니다 · 20:00까지 (메뉴 → 성 관리)" % own.name)
+		elif has_clan() and int(state.declared) == 0 and may_declare(): _say("%s 공성 선포 시간입니다 · %s까지 (메뉴 → 성 관리)" % [own.name,RULES.hour(int(plan.start))])
 
 func _missed(start: int, at: int, own: Dictionary) -> void:
 	var ended: int = start if at >= start + int(own.seconds) else start - period()
@@ -393,7 +395,7 @@ func _raise(kind: String) -> void:
 	if left <= 0: return
 	var own: Dictionary = rules()
 	var row: Dictionary = own.objects[kind]
-	var stand: Vector2 = cell_point(row.cell + own.front if own.gates.has(kind) else row.cell)
+	var stand: Vector2 = cell_point(row.cell + plan.front[kind] if own.gates.has(kind) else row.cell)
 	var object: Node = _actor(OBJECT,{"name":"%s %s" % [own.name,title_of(kind)],"lv":1,"hp":int(row.hp)},stand,int(row.npc),cell_point(row.cell)-stand)
 	if object == null: return
 	object.siege_kind = kind
@@ -540,19 +542,23 @@ func _seals_left() -> Array: return plan.seals.filter(func(kind: String) -> bool
 
 ## Where to walk first for `goal`: the nearest broken gate of the next wall when
 ## one is between. A walker looks only a short way ahead (monster.gd
-## PATH_SEARCH_NODES), too short from the side camps to the tower.
+## PATH_SEARCH_NODES), too short from the side camps to the tower. With another
+## wall beyond, the way goes on just behind the gate.
 func way(actor: Node2D, goal: Vector2) -> Vector2:
 	if not mounted or not goal.is_finite(): return goal
 	var from: int = _ward(actor)
 	var to: int = RULES.ward(rules(),_field.coordinates.to_source(goal))
 	if from == to: return goal
 	var best: Vector2 = Vector2.INF
+	var beyond: Vector2 = goal
 	for kind: String in plan.layers[from if from < to else from-1]:
 		if int(state.war.hp[kind]) > 0: continue
-		var stand: Vector2 = cell_point(rules().objects[kind].cell + rules().front)
-		if not best.is_finite() or actor.global_position.distance_squared_to(stand) < actor.global_position.distance_squared_to(best): best = stand
+		var stand: Vector2 = cell_point(rules().objects[kind].cell + plan.front[kind])
+		if not best.is_finite() or actor.global_position.distance_squared_to(stand) < actor.global_position.distance_squared_to(best):
+			best = stand
+			if absi(from-to) > 1: beyond = cell_point(rules().objects[kind].cell - plan.front[kind]) if from < to else stand
 	if not best.is_finite(): return goal
-	return goal if (_field.coordinates.to_source(actor.global_position) - _field.coordinates.to_source(best)).length() <= 2.5 else best
+	return beyond if (_field.coordinates.to_source(actor.global_position) - _field.coordinates.to_source(best)).length() <= 2.5 else best
 
 func broken(object: Node) -> void:
 	var kind: String = object.siege_kind
@@ -832,11 +838,11 @@ func crown_here() -> bool:
 func _show_strip() -> void:
 	if world() == null: return
 	# One siege at a time on the screen.
-	var now_shown: Dictionary = hud_status() if service().siege_war() == self else {}
+	var now_shown: Dictionary = hud_status() if service().shown_war() == self else {}
 	var bosses: Variant = world().field_population.get("boss_hud") if is_instance_valid(world().get("field_population")) else null
 	var boss: Control = bosses.panel if is_instance_valid(bosses) else null
 	var screen_ui: Object = _screen()
-	var bar: bool = service().siege_war() == self and screen_ui != null and screen_ui.refresh_siege(bar_status(),STRIP.room(world().get("hud")))
+	var bar: bool = service().shown_war() == self and screen_ui != null and screen_ui.refresh_siege(bar_status(),STRIP.room(world().get("hud")))
 	if not is_instance_valid(_strip):
 		var hud: Variant = world().get("hud")
 		if now_shown.is_empty() or not hud is Node: return

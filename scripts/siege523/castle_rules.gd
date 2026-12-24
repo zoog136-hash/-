@@ -11,11 +11,12 @@ const KENT: int = 3
 const PLACES: Dictionary = {"left":"LeftLocationID","center":"CenterLocationID","right":"RightLocationID","gate":"GateLocationID","tower":"TowerLocationID"}
 const PLACE_NAMES: Dictionary = {"left":"좌측","center":"중앙","right":"우측","gate":"성문 안쪽","tower":"수호탑"}
 ## key: the save's own entry. land / inner: the siege ground and the inner castle.
-## kinds: SiegeObjectDataType -> the name of an object here. layers: the gates of
+## kinds: SiegeObjectDataType -> the name of an object here, or the names of
+## several of that type in the order of the table. layers: the gates of
 ## each wall from the outside in; a wall is open once one of its gates is broken.
 ## seals: what must also fall before the tower can be struck. wards: for each
-## wall the cells behind it ("main": from that gate eastwards). front: the cell a
-## gate is reached from, seen from the gate.
+## wall the cells behind it (켄트 성: everything east of its 성문). front: for each
+## gate the cell it is reached from, seen from the gate.
 ## every_weeks / week: which Sundays (week 0: 1970-01-04). start: second of the day.
 ## owner_free: whoever holds another castle declares without a fee.
 ## needs_castle: only the holder of that castle declares (0: anyone).
@@ -24,7 +25,8 @@ const PLACE_NAMES: Dictionary = {"left":"좌측","center":"중앙","right":"우�
 const CASTLES: Dictionary = {KENT:{"key":"kent_castle","land":4,"inner":22803,
 	"kinds":{13:"main",23:"west",33:"east",3:"tower",43:"flag"},
 	"titles":{"main":"성문","west":"서문","east":"동문","tower":"수호탑"},
-	"layers":[["main","west","east"]],"seals":[],"wards":["main"],"front":Vector2i(-1,0),"guard_npc":17213,
+	"layers":[["main","west","east"]],"seals":[],"wards":[[Rect2i(33111,0,1000000,1000000)]],
+	"front":{"main":Vector2i(-1,0),"west":Vector2i(-1,0),"east":Vector2i(-1,0)},"guard_npc":17213,
 	"every_weeks":1,"week":0,"start":START_SECOND,
 	"owner_free":false,"needs_castle":0,"entry_waive":[],"death_exempt":true,"mark":157974}}
 ## DeclareCostCurrencyID -> the key of the bag that holds it ("" = adena).
@@ -91,8 +93,12 @@ static func _read(id: int) -> Dictionary:
 		if LORD_BONUS.has(int(bonus.get("BonusTypeID",0))): out.lord[LORD_BONUS[int(bonus.BonusTypeID)]] = int(bonus.Value)
 	out.title = text("DescData_Korean",int(castle.get("OwnerTitleDescID",0)),"성주")
 	for row: Dictionary in SOURCE.related("SiegeObjectData","SiegeCastleID",id):
-		var kind: String = own.kinds.get(int(row.get("ObjectDataType",0)),"")
-		if kind.is_empty(): continue
+		var named: Variant = own.kinds.get(int(row.get("ObjectDataType",0)),"")
+		# Several of one type: the first name that is not taken yet.
+		var kind: String = str(named) if not named is Array else str((named.filter(func(name: String) -> bool: return not out.objects.has(name))+[""])[0])
+		if kind.is_empty():
+			if named is Array: return {}
+			continue
 		var spot: Rect2i = _box(int(row.get("SpawnTerritoryID",0)),own.land)
 		var npc: Dictionary = SOURCE.row("NpcClass",int(row.get("NpcClassID",0)))
 		if not spot.has_area() or npc.is_empty(): return {}
@@ -109,14 +115,16 @@ static func _read(id: int) -> Dictionary:
 	for zone: Dictionary in SOURCE.related("SiegeZoneData","CastleClassID",id):
 		if int(zone.get("SiegeZoneDataTypeID",0)) == 3: out.zone = _box(int(zone.TerritoryID),own.land)
 	if out.objects.size() != out.solid.size() or not out.objects.has_all(out.solid) or not out.has("zone"): return {}
-	# Behind a wall: from its gate eastwards.
-	out.wards = own.wards.map(func(gate: String) -> Rect2i: return Rect2i(out.objects[gate].box.position.x,0,1000000,1000000))
 	return out
 
 ## How many walls lie between the open ground and `cell`.
 static func ward(rules: Dictionary, cell: Vector2) -> int:
 	var behind: int = 0
-	for area: Rect2i in rules.wards: if area.has_point(Vector2i(cell.floor())): behind += 1
+	for areas: Array in rules.wards:
+		for area: Rect2i in areas:
+			if area.has_point(Vector2i(cell.floor())):
+				behind += 1
+				break
 	return behind
 
 ## UITextData_Korean / UIErrorTextData_Korean row, or the same words.
@@ -147,12 +155,12 @@ static func next_start(unix_time: int, seconds: int = 3000, castle: int = KENT) 
 ## "매주 일요일 20:00", and the hour of declarations "일요일 19:00부터 20:00까지".
 static func when(castle: int) -> String:
 	var weeks: int = int(CASTLES[castle].every_weeks)
-	return "%s 일요일 %s" % ["매주" if weeks == 1 else "%d주마다" % weeks,_hour(int(CASTLES[castle].start))]
+	return "%s 일요일 %s" % ["매주" if weeks == 1 else "%d주마다" % weeks,hour(int(CASTLES[castle].start))]
 
 static func declare_hours(castle: int) -> String:
-	return "일요일 %s부터 %s까지" % [_hour(int(CASTLES[castle].start)-PREPARE_SECONDS),_hour(int(CASTLES[castle].start))]
+	return "일요일 %s부터 %s까지" % [hour(int(CASTLES[castle].start)-PREPARE_SECONDS),hour(int(CASTLES[castle].start))]
 
-static func _hour(second: int) -> String: return "%02d:%02d" % [second / 3600,second % 3600 / 60]
+static func hour(second: int) -> String: return "%02d:%02d" % [second / 3600,second % 3600 / 60]
 
 static func clock(seconds: int) -> String:
 	seconds = maxi(0,seconds)

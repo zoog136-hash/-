@@ -65,8 +65,8 @@ func walls() -> void:
 	check(not castle._reachable("tower") and castle._seals_left()==["second"],"the tower waits for the last seal")
 	hp.second=0
 	check(castle._reachable("tower"),"and falls after it")
-	var wards: Dictionary={"wards":[Rect2i(10,0,100,100),Rect2i(20,0,50,100)]}
-	check([Vector2(9.9,5),Vector2(10,5),Vector2(20.5,5),Vector2(80,5)].map(func(cell: Vector2) -> int:return RULES.ward(wards,cell))==[0,1,2,1],"a cell lies behind as many walls as hold it")
+	var wards: Dictionary={"wards":[[Rect2i(10,0,100,100)],[Rect2i(20,0,20,100),Rect2i(30,0,40,100)]]}
+	check([Vector2(9.9,5),Vector2(10,5),Vector2(20.5,5),Vector2(80,5)].map(func(cell: Vector2) -> int:return RULES.ward(wards,cell))==[0,1,2,1],"a cell lies behind as many walls as hold it, once for each wall")
 
 func clock(at: int) -> void:
 	world.ai_users.state.now_override=at

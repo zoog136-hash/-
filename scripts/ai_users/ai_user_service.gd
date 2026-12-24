@@ -154,7 +154,13 @@ func owns_castle(id: int=0) -> bool:
 	for castle: RefCounted in wars:if (id==0 or castle.castle==id) and castle.owned():return true
 	return false
 
-## The siege the screen tells about: the one on this field, a running one, one
+## The siege on the screen: first one whose crown is about to be lost.
+func shown_war() -> RefCounted:
+	if wars.size()>1:
+		for castle: RefCounted in wars:if castle.away_left()>=0:return castle
+	return siege_war()
+
+## The siege that counts now: the one on this field, a running one, one
 ## that takes declarations, else 켄트 성's.
 func siege_war() -> RefCounted:
 	if wars.size()==1:return war
