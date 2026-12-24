@@ -149,3 +149,23 @@ Land는 `IdealNumberOfPlayer 30`, `LandChannelTypeID 1`: 30인 팀 콘텐츠다.
 - 숨김: 매칭·대표 캐릭터·승패율·등급 감소, 현재 몬스터 타입, 상점, 도움말(원본 `HelpBox_Mission_ElfDefense`가 팩에 없음), 등급 단추.
 - 원본 경로(미적용): `SeasonDungeon` 62행 "요정 숲 방어전"(`ALL_DUNGEON_ELF_FOREST_DEFENSE_ARENA_PAGE_ROOT`)과
   `UIDungeonCategory` "시즌 던전" → 던전 창의 시즌 던전 쪽에서 연다.
+
+## 7. 아티팩트 이동 (사용자 요청 2026-12-23 "에스카로스 아티펙트 순간이동 구현")
+
+원본 근거
+- 도움말 `HELPBOX_MISSION_ESCAROS` 4쪽: "쟁취한 아티팩트의 힘을 사용하면, 에스카로스 어디에서든 아티팩트로 이동할 수 있을 것이다!"
+- 도착: `EscarosArtifact.TeleportTerritoriesID`(아티팩트 둘레의 상자, 5곳). 재사용: `EscarosConstant.ArtifactUseCoolTime` 5000ms.
+- 문구: `UITextData` 49064 "아티팩트가 활성화되지 않았습니다.", `UIErrorTextData` 24578 "아티팩트를 사용할 수 없는 상태입니다."
+- 화면: 원본 `Set_T_Cen_ArtiFact.csb`는 설치된 UI 팩에 없다. `Atlas_Hud`의 원본 아이콘(`Hud_Slot_Artifact_*`, `Hud_Artifact_*`)을 화면 위 가운데에 직접 배치했다.
+
+표에 없어 정한 것 (TWILIGHT 근사)
+- **쟁취**: 이번 주(수요일 05시 시작)에 터치다운한 아티팩트. 도움말의 "1주에 한 번 성채의 문이 열릴 때"와 기존 주간 기록을 따랐다.
+- **어디에서든**: 아티팩트가 있는 Land 47964. 마을(Land 47954)에서 필드로 가는 유료 이동은 건너뛰지 않는다.
+- **비용**: 표에 비용이 없어 무료.
+- **재사용 시간**: 아티팩트 다섯이 함께 쓴다.
+- **도착 자리**: 상자 안에서 무작위로 고르되, 설 수 있고 아티팩트까지 걸어갈 수 있는 칸만.
+- **사용 불가**: 사망, 기절, 공포, 속박, 이동 잠금, 돌진 중, 이동 금지 효과. Land 47964의 `NoTeleport`는 아티팩트 이동을 막지 않는다.
+- 자동 사냥은 켜진 채 도착한 곳에서 새로 시작한다(줍던 아이템과 경로는 버림).
+
+미구현: 이동 연출. 원본 `TeleportEffect`(레벨별 출발·도착 스프라이트)는 이 게임의 다른 순간이동에도 연결돼 있지 않다.
+시험: `tests/escaros_artifact_move_main_test.gd`.

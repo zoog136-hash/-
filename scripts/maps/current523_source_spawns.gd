@@ -14,6 +14,7 @@ const POLICY = preload("res://scripts/monsters/patch523_spawn_policy.gd")
 const SELECTION = preload("res://scripts/monsters/current523_source_bank_selection.gd")
 const MAP_CONTEXT = preload("res://scripts/maps/current523_map_runtime_context.gd")
 const DEF = preload("res://scripts/resources/current523_definition_rows.gd")
+const FORMS = preload("res://scripts/monsters/npc_second_form523.gd")
 const HOTSPOTS = preload("res://scripts/maps/field_hotspots523.gd")
 const PLACEMENT_POLICY: String = "TWILIGHT_CURRENT523_TERRITORY_DENSITY_V1"
 ## One actor per this many source cells of a territory, per spawn relation.
@@ -81,9 +82,41 @@ static func _enemy(categories: Array, npc: Dictionary) -> bool:
 	# Exp 0 classes stay out only when they are passive (Tendency below 2,
 	# e.g. orc village peasants) or carry a bracketed content label
 	# ([공성전], [전조현상], [드랍정보] ... staged or scripted actors).
-	if int(npc.get("Exp", 0)) <= 0 and (int(npc.get("Tendency", 0)) < 2 or str(npc.get("Name", "")).contains("[")): return false
+	# A labelled Exp 0 class is still a fight when it is a first form that
+	# changes into its second (야히1, 발록1, 기란감옥 죄수: the reward is on the
+	# second), or an original boss with a UIBossNpcClass row (사신 그림 리퍼).
+	if int(npc.get("Exp", 0)) <= 0 and not _unrewarded_fight(npc) and (int(npc.get("Tendency", 0)) < 2 or str(npc.get("Name", "")).contains("[")): return false
 	var category: Dictionary = POLICY.row_with_id(categories, int(npc.get("Category", -1)))
 	return category.get("IsAttackable") == true and not NON_HUNT_CATEGORIES.has(str(category.get("Name", "")))
+
+## A hidden monster that turns into something special: alone in its pack (the
+## guardian of an 오만의 탑 floor → 감시자 리퍼, of a 신념의 탑 floor → 감시자),
+## or changing into an original boss (오만의 탑 정상 → 감시자 리퍼 → 히든 보스).
+## The tables give neither its number nor its return. TWILIGHT approximation:
+## one of each per place, back an hour after its last form died (kept with the
+## boss timers, so leaving the map does not bring it back); the ordinary density
+## would keep four on a floor and return them within a minute.
+const HIDDEN_RESPAWN_SECONDS: float = 3600.0
+static func _hidden_monster(npc_id: int, pack_kinds: int) -> bool:
+	var form: int = FORMS.next_form(npc_id)
+	if form == 0: return false
+	if pack_kinds == 1: return true
+	for _step: int in FORMS.MAX_CHAIN:
+		if ui_boss(form): return true
+		form = FORMS.next_form(form)
+		if form == 0: return false
+	return false
+
+## Bosses with an UIBossNpcClass row and Exp 0 that another system places: the
+## clan raids (clan523_raid) and the timed 나그바스 guardians (타임어택).
+const PLACED_ELSEWHERE: Array[String] = ["[혈맹레이드]", "(타임어택)", "[이벤트]"]
+static func _unrewarded_fight(npc: Dictionary) -> bool:
+	var id: int = int(npc.get("ID", -1))
+	if FORMS.next_form(id) > 0: return true
+	if not ui_boss(id): return false
+	for label: String in PLACED_ELSEWHERE:
+		if str(npc.get("Name", "")).contains(label): return false
+	return true
 
 ## Field bosses from the current original only: the NpcClass name carries the
 ## original "[필드보스" label. A territory's label does not make every kind in it
@@ -320,8 +353,10 @@ static func apply(field: Object, catalog: RefCounted = null, memo: Variant = nul
 		# so large mixed packs still show each kind somewhere in the field.
 		var normal: Array = []
 		var counts: Dictionary = {}
+		# Kinds of the original pack on this server, before any of them is left out.
+		var pack_kinds: int = catalog.views_by_pack.get(pack_id, []).filter(func(view: Dictionary) -> bool: return LINKS.definition_state(view) == "DEFINED_IS_SPAWN_1_ACTIVATION_UNKNOWN" and local_server_set(server_sets, int(view.ServerLimitSetID))).size() if views.any(func(view: Dictionary) -> bool: return FORMS.next_form(int(view.NpcClassID)) > 0) else views.size()
 		for view: Dictionary in views:
-			if spawn_boss(catalog.npcs.get(int(view.NpcClassID), {}), territory): counts[int(view.ID)] = 1
+			if spawn_boss(catalog.npcs.get(int(view.NpcClassID), {}), territory) or _hidden_monster(int(view.NpcClassID), pack_kinds): counts[int(view.ID)] = 1
 			else: normal.append(view)
 		normal.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return int(a.ID) < int(b.ID))
 		if normal.size()==views.size() and budget<=MAX_PER_RELATION-4:
@@ -335,9 +370,13 @@ static func apply(field: Object, catalog: RefCounted = null, memo: Variant = nul
 			per_view = maxi(MAX_PER_VIEW, ceili(float(budget) / float(normal.size())))
 			summary.hotspot_zones = summary.get("hotspot_zones", {})
 			summary.hotspot_zones[hotspot.key] = int(summary.hotspot_zones.get(hotspot.key, 0)) + budget
+		# Relation IDs step by 10: with the changing kinds (기란감옥 죄수) a list
+		# of five started on the same kind in every room. Those packs count on.
+		var start: int = int(relation.ID)
+		if normal.any(func(view: Dictionary) -> bool: return FORMS.next_form(int(view.NpcClassID)) > 0): start = int(summary.relations)
 		for index: int in range(mini(budget, normal.size() * per_view)):
 			if normal.is_empty(): break
-			var chosen: Dictionary = normal[(index + int(relation.ID)) % normal.size()]
+			var chosen: Dictionary = normal[(index + start) % normal.size()]
 			counts[int(chosen.ID)] = int(counts.get(int(chosen.ID), 0)) + 1
 		for view: Dictionary in views:
 			var count: int = int(counts.get(int(view.ID), 0))
@@ -364,6 +403,11 @@ static func apply(field: Object, catalog: RefCounted = null, memo: Variant = nul
 			else:
 				region.source_respawn_seconds = NORMAL_RESPAWN_WINDOW.duplicate()
 				region.respawn_on_screen = false
+				if _hidden_monster(npc_id, pack_kinds):
+					region.hidden_monster = true
+					region.max_count = 1
+					region.respawn_time = HIDDEN_RESPAWN_SECONDS
+					region.source_respawn_seconds = [HIDDEN_RESPAWN_SECONDS, HIDDEN_RESPAWN_SECONDS + 1.0]
 				if hotspot.get("instant") == true:
 					# The spot is smaller than the screen: an off-screen rule
 					# never lets a monster return while the player hunts there.

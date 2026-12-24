@@ -60,6 +60,30 @@ func _tables(service: RefCounted) -> void:
 	check(groups.size()==19 and results.size()==171 and service._pack.tables.AlchemyResult.size()==2496,"Base result coverage")
 	for key: int in groups:check(groups[key]==Trade.A.PROBABILITY_TOTAL,"denominator %d" % key)
 
+## The saved result by touches: beam, turning reel, stop, result, 확인.
+func _roulette(output_id: int) -> void:
+	var show: RefCounted=catalog.roulette
+	if not check(show!=null and is_instance_valid(catalog._reel),"the original roulette opens on the saved result"):return
+	var seen: Array=[show.phase()]
+	for i: int in 4000:
+		if show.phase()!=seen[-1]:seen.append(show.phase())
+		if show.phase()=="spin":break
+		await process_frame
+	check(seen==["lead","start","spin"],"beam, flash, turning reel: "+str(seen))
+	check(not hud.message_label.text.contains("획득") or not hud.message_label.is_visible_in_tree(),"the result is not told before the reel stops")
+	var state: int=world.rng.state
+	var file: String=FileAccess.get_sha256(world.save_path())
+	await create_timer(1.0).timeout
+	check(show.phase()=="spin","it turns until a touch")
+	await press("touch")
+	check(show.phase()=="stop","a touch slows it down")
+	await press("touch")
+	check(show.settled() and catalog._reel.playback_status().clip=="Roulette_Result_Loop","another touch goes to the result")
+	check(Trade.D.row("ItemClass",output_id).size()>0 and catalog._won.contains(CHAOS.Identity.original_name(output_id)),"it names the granted item: "+catalog._won)
+	await press("_finish_roulette")
+	check(catalog.roulette==null and catalog.member==CHAOS.ROOT and is_instance_valid(catalog.scene) and catalog.scene.is_visible_in_tree(),"확인 returns to the page")
+	check(world.rng.state==state and FileAccess.get_sha256(world.save_path())==file,"the sequence rolls and saves nothing")
+
 func exercise() -> void:
 	var grants: Array=[]
 	for id: int in [601,423,608]:
@@ -144,6 +168,7 @@ func exercise() -> void:
 	for uid: String in final_instances:
 		if not items.has(uid) and final_instances[uid].record.get("source_item_class_id")==output_id:credited=true
 	check(credited,"actual grant matches preview draw")
+	await _roulette(output_id)
 	await press("_close_requested")
 	world._load_game(true)
 	await frames(6)

@@ -10,9 +10,10 @@ extends RefCounted
 ## +100/+1000/직접입력 register an amount between the table's Min and Max:
 ## the tables give no formula for it, so its chance is the straight line
 ## between MinProbability and MaxProbability (TWILIGHT 근사, shown as such).
-## Confirmed saves drive the original Refine_Roulette success/failure clips.
-## The crystal preview, candidate reel and advance result list lack a verified
-## source binding (see docs/bless_refine523_missing_rules.md).
+## A saved result plays the client's own sequence (source_alchemy_roulette.gd):
+## the material beam, the turning Refine_Roulette, its stop and the success or
+## failure clip. The crystal ball (점술) lacks a verified source binding (see
+## docs/bless_refine523_missing_rules.md).
 ## The 전체 / 장비 / 소모 / 기타 bag tabs filter the 연금 재료 slots with the
 ## bag's own split (targets are equipment, 상급 축복의 가루 by its catalog row),
 ## and the 기본재료 slot / 재료 button show the powder owned (TWILIGHT 근사 of
@@ -57,7 +58,10 @@ const P_ALL="Refine_All_Layout/"
 const P_ITEM="Refine_All_Layout/Refine_Item/Nd_Slot/"
 const P_INV="Refine_All_Layout/Refine_Inventory/Nd_Inventory/"
 const ROULETTE_ITEMS="Nd_Slot/Panel_Clipping/Nd_Item/"
-const ROULETTE_RESULT_SLOT=ROULETTE_ITEMS+"Item_5/Common_Slot/"
+const Roulette=preload("res://scripts/ui/original_ui/source_alchemy_roulette.gd")
+const ITEM_PAGE=P_ALL+"Refine_Item"
+## The slots a chosen target fills: itself and the powder.
+const FX_SLOTS: Array[String]=["Nd_Slot_Target/Refine_Slot","Nd_Slot/Refine_Slot"]
 const RESULT_FIELDS: Array[String]=["Refine_Item","Refine_Inventory","Nd_ButtonSet","Btn_Alchemy","Btn_Help","Nd_TopMenu/Btn_Close"]
 const SET_SLOTS: Array[String]=["Slot_1","Slot_2","Slot_3","Slot_4"]
 const TABS: Array[String]=["all","equip","consume","etc"]
@@ -76,6 +80,10 @@ var _help_box: RefCounted
 var chaos: RefCounted
 var _scene: Node2D
 var _outcome: Node2D
+var _roulette: RefCounted
+var _committing: bool=false
+## The target was just put on its slot: Fx_Registration plays once.
+var _registered: bool=false
 var _preview: Node2D
 var _preview_tree: RefCounted
 var _covered_fields: Array[Node2D]=[]
@@ -132,8 +140,13 @@ func open(parent: Node, world: Node) -> Dictionary:
 	return _stage()
 
 func refresh() -> Dictionary:
-	if chaos!=null:return last_result
+	if chaos!=null or _committing:return last_result
 	return _stage() if is_open() else {"ok":true,"handled":false}
+
+## A result is being saved or its roulette has not stopped yet.
+func revealing() -> bool:
+	if chaos!=null:return chaos.committing or (chaos.roulette!=null and not chaos.roulette.settled())
+	return _committing or (_roulette!=null and not _roulette.settled())
 
 func outcome_input_scene() -> Node2D:
 	return _outcome if is_instance_valid(_outcome) and not _outcome.is_queued_for_deletion() else null
@@ -150,6 +163,7 @@ func close() -> void:
 	var previous: Node2D=_scene
 	_scene=null
 	_outcome=null
+	_roulette=null
 	_covered_fields.clear()
 	_scroll_content=null
 	if is_instance_valid(_amount_editor):
@@ -260,6 +274,7 @@ func _stage() -> Dictionary:
 		previous.queue_free()
 	last_result={"ok":true,"handled":true,"member":ROOT,"materials":materials.size(),"targets":materials.filter(func(e: Dictionary) -> bool: return e.kind=="target").size(),
 		"selected":_selected,"mode":_mode,"tab":_tab,"shown":shown.size(),"quote_ok":quote.get("ok",false),"quote_reason":str(quote.get("reason","")),"pictures":pictures,"notice":_notice,"powder":int(snapshot.get("powder",0)),"gold":int(snapshot.get("gold",0))}
+	if not target.is_empty():_play_slots()
 	if not _notice.is_empty() or (not target.is_empty() and not quote.get("ok",false)):
 		var notice: Dictionary=NamedTree.locate(next,out,P_ALL+"Label_Notice")
 		if notice.get("ok",false):last_result["notice_visible"]=notice.player.play("Notice_On",false).get("ok",false)
@@ -268,14 +283,13 @@ func _stage() -> Dictionary:
 func _spec(snapshot: Dictionary, materials: Array[Dictionary], target: Dictionary, quote: Dictionary, shown: Array[Dictionary]) -> Dictionary:
 	var spec: Dictionary={}
 	# Particle/animation layers with no data role here stay out of the scene.
+	# The roulette is mounted on its own when a result is saved.
 	spec[P_ALL+"Refine_Roulette"]={"exclude":true}
-	# Fx_Refine_MagicBall drives frame events (sound): not mounted.
+	# 점술, a separate paid forecast of the client: not in this game.
 	spec[P_ALL+"Fx_Refine_MagicBall"]={"exclude":true}
-	spec[P_ALL+"Refine_Item/Fx_Glow"]={"exclude":true}
-	spec[P_ITEM+"Nd_Fx"]={"exclude":true}
-	for slot: String in ["Nd_Slot/Refine_Slot","Nd_Slot_Target/Refine_Slot","Nd_Slot_Special/Refine_Slot"]:
-		for fx: String in ["Fx_Root","Nd_Slot/Fx_Light","Nd_Slot/Fx_Inventory_Slot","Nd_Slot/Sp_Frame_Light_01","Nd_Slot/Sp_Frame_Light_02"]:
-			spec[P_ITEM+slot+"/"+fx]={"exclude":true}
+	# The beam and slot layers rest invisible until their clip plays.
+	for fx: String in ["Fx_Root","Nd_Slot/Fx_Light","Nd_Slot/Fx_Inventory_Slot","Nd_Slot/Sp_Frame_Light_01","Nd_Slot/Sp_Frame_Light_02"]:
+		spec[P_ITEM+"Nd_Slot_Special/Refine_Slot/"+fx]={"exclude":true}
 	for fx: String in ["Fx_Popup_RightBottom","Fx_Popup_LeftUp","ToolTip"]:spec[P_INV+fx]={"exclude":true}
 	spec[P_INV+"ScrollView/Inventory_Slot_Set/Nd_Slot/Fx_Slot_UnLock"]={"exclude":true}
 	spec[P_INV+"ScrollView/Inventory_Slot_Set/Nd_Slot_Extension"]={"exclude":true}
@@ -454,11 +468,35 @@ func _slot_pressed(index: int) -> Dictionary:
 		_notice="대상 아이템을 먼저 선택하세요"
 		return _restage()
 	_selected="" if str(entry.uid)==_selected else str(entry.uid)
+	_registered=not _selected.is_empty()
 	_mode="min"
 	_notice=""
 	return _restage()
 
+## Fx_Registration once on a new target's slots, then their Fx_Loop.
+func _play_slots() -> void:
+	var fresh: bool=_registered
+	_registered=false
+	if _reduced_motion():return
+	for slot: String in FX_SLOTS:
+		var player: Node=_project(P_ITEM+slot)
+		if player==null:continue
+		if not fresh:player.play("Fx_Loop",true)
+		elif player.play("Fx_Registration",false).get("ok",false):
+			player.connect("clip_finished",func(_clip: String) -> void:player.play("Fx_Loop",true),CONNECT_ONE_SHOT)
+
+func _reduced_motion() -> bool:
+	var world: Node=_world.get_ref() if _world!=null else null
+	return world!=null and bool(world.presentation_settings.get("reduced_motion",false))
+
+func _project(suffix: String) -> Node:
+	var found: Dictionary=NamedTree.locate(_scene,_last_out,suffix)
+	if not found.get("ok",false):return null
+	var projected: Dictionary=found.player.project_player([found.offset])
+	return projected.player if projected.get("ok",false) else null
+
 func select_target(uid: String) -> Dictionary:
+	_registered=not uid.is_empty() and uid!=_selected
 	_selected=uid
 	_notice=""
 	return _restage()
@@ -653,7 +691,15 @@ func _refine_requested() -> Dictionary:
 	var world: Node=_world.get_ref() if _world!=null else null
 	var hud: Object=_hud.get_ref() if _hud!=null else null
 	if world==null or _selected.is_empty():return _fail("source_refine_window_target_unselected")
+	# What could come out, for the reel (read before the target is gone).
+	var others: Array=[]
+	var recipe: Dictionary=ORDER.recipe(world,_selected)
+	for row: Dictionary in recipe.get("entry",{}).get("outputs",[]):others.append(int(row.ItemClassID))
+	var target_id: int=int(recipe.get("target",{}).get("item_class_id",0))
+	if target_id>0:others.append(target_id)
+	_committing=true # the page keeps its materials for the beam
 	var result: Dictionary=ORDER.execute(world,_selected,_mode,_shown_order)
+	_committing=false
 	if result.get("ok",false):
 		_notice=str(result.get("detail",""))
 		if hud!=null and hud.has_method("append_log"):hud.call("append_log",_notice)
@@ -662,7 +708,7 @@ func _refine_requested() -> Dictionary:
 		if displayed_item==0:
 			var returned: Dictionary=world.item_instances.get(str(result.target_physical_id),{})
 			displayed_item=int(returned.get("record",{}).get("source_item_class_id",0))
-		var clip: String=_show_outcome(bool(result.get("success",false)), bool(world.presentation_settings.get("reduced_motion",false)),displayed_item)
+		var clip: String=_show_outcome(bool(result.get("success",false)),_reduced_motion(),displayed_item,others)
 		if not clip.is_empty():
 			last_result["outcome_clip"]=clip
 			last_result["refine"]=result
@@ -673,35 +719,31 @@ func _refine_requested() -> Dictionary:
 	staged["refine"]=result
 	return staged
 
-func _show_outcome(success: bool, reduced_motion: bool, displayed_item: int) -> String:
+func _show_outcome(success: bool, reduced_motion: bool, displayed_item: int, others: Array) -> String:
 	if not _pack.manifest.get("scenes",{}).has(ROULETTE):return ""
 	var layout: Dictionary=NamedTree.locate(_scene,_last_out,"Refine_All_Layout")
 	if not layout.get("ok",false):return ""
 	var host: Node2D=layout.player.source_nodes[layout.offset]
 	var text: String=ItemIdentity.clean_message(_notice)
-	var spec: Dictionary={"Panel_Touch":{"exclude":true},"Fx_Roulette_Start":{"exclude":true},
-		"Nd_Slot/Fx_Card_Sequence":{"exclude":true},
+	var roulette:=Roulette.new()
+	var spec: Dictionary={"Panel_Touch/Bt_Touch":{"activate":roulette.touch},
 		"Refine_Roulette_Message":{"exclude":true},
-		# The visible settled art starts inside each result clip. Leave out its
-		# infinite emitters so waiting at confirmation does not keep them ticking.
-		"Roulette_Success_Loop/Fx_Particle_Spark":{"exclude":true},
-		"Roulette_Fail_Loop/Particle_3":{"exclude":true},"Roulette_Fail_Loop/Particle_3_0":{"exclude":true},
 		"Nd_ItemName/Label_Item":{"role":"source_text","text":text},
 		"Btn_Confirm":{"activate":Callable(self,"_confirm_outcome")}}
-	# The last authored reel position (frame 385) centers Item_5 in this
-	# clipping panel. A committed outcome needs only that one source slot.
-	for index: int in range(5):spec[ROULETTE_ITEMS+"Item_%d" % index]={"exclude":true}
-	for layer: String in ["Btn","Sp_SlotBg","Sp_Select","Text_Amount"]:spec[ROULETTE_RESULT_SLOT+layer]={"exclude":true}
-	spec[ROULETTE_RESULT_SLOT+"Sp_IconSample"]={"role":"source_asset_slot","visible":false}
+	# Roulette_Stop ends (frame 385) with Item_5 in the frame: the result.
+	for index: int in Roulette.REEL:
+		for layer: String in ["Btn","Sp_SlotBg","Sp_Select","Text_Amount"]:spec[ROULETTE_ITEMS+"Item_%d/Common_Slot/" % index+layer]={"exclude":true}
+		spec[ROULETTE_ITEMS+"Item_%d/Common_Slot/Sp_IconSample" % index]={"role":"source_asset_slot","visible":false}
 	var inactive: String="Roulette_Fail_" if success else "Roulette_Success_"
 	for suffix: String in ["01","02","Loop"]:spec[inactive+suffix]={"exclude":true}
 	var names: Dictionary={}
 	var bound: Dictionary=_tree.bind(ROULETTE,"",[],spec,names)
 	var clip: String="Roulette_Success" if success else "Roulette_Fail"
 	var effect:=Scene.new()
-	effect._playback_clip=clip
+	effect._playback_clip=Roulette.START
+	effect._switch_playback_clip=true
 	var built: Dictionary=effect.configure_project(_pack,ALL,ROULETTE_PROJECT,bound.bindings,bound.scope)
-	if not built.get("ok",false) or built.get("source")!=ROULETTE or not effect.play(clip,false).get("ok",false):
+	if not built.get("ok",false) or built.get("source")!=ROULETTE:
 		effect.free()
 		return ""
 	var label_node: Dictionary=NamedTree.locate(effect,names,"Nd_ItemName/Label_Item")
@@ -712,7 +754,10 @@ func _show_outcome(success: bool, reduced_motion: bool, displayed_item: int) -> 
 	# The source auto-sized text keeps its centred anchor for the real name:
 	# source_text.gd adapts every isCustomSize=0 Text to its text.
 	effect.get_child(0).show()
-	last_result["outcome_item_icon"]=SourceImages.selected() and displayed_item>0 and _slot_picture(effect,names,ROULETTE_RESULT_SLOT+"Sp_IconSample",displayed_item,"")
+	var reel: Array[int]=Roulette.reel(displayed_item,others)
+	for index: int in reel.size():
+		var drawn: bool=SourceImages.selected() and reel[index]>0 and _slot_picture(effect,names,ROULETTE_ITEMS+"Item_%d/Common_Slot/Sp_IconSample" % index,reel[index],"")
+		if index==reel.size()-1:last_result["outcome_item_icon"]=drawn
 	# Input coverage only. Every displayed layer is from the source result.
 	var input:=Control.new()
 	input.position=Vector2(-600,-337.5)
@@ -720,10 +765,16 @@ func _show_outcome(success: bool, reduced_motion: bool, displayed_item: int) -> 
 	input.mouse_filter=Control.MOUSE_FILTER_STOP
 	effect.add_child(input)
 	effect.move_child(input,0)
-	if reduced_motion:
-		effect.seek_frame(effect._clip_end)
-		effect.stop()
 	if is_instance_valid(_amount_editor):_amount_editor.release_focus()
+	effect.z_index=1
+	host.get_node("SourceContentOrigin").add_child(effect)
+	_outcome=effect
+	_roulette=roulette
+	roulette.begin(effect,names,clip,clip+"_Loop",_project(ITEM_PAGE),_cover_page,reduced_motion)
+	return clip
+
+## The roulette takes the page over: its fields and old notice step back.
+func _cover_page() -> void:
 	var old_notice: Dictionary=NamedTree.locate(_scene,_last_out,P_ALL+"Label_Notice")
 	if old_notice.get("ok",false):
 		old_notice.player.stop()
@@ -735,15 +786,13 @@ func _show_outcome(success: bool, reduced_motion: bool, displayed_item: int) -> 
 		if node.visible:
 			node.hide()
 			_covered_fields.append(node)
-	effect.z_index=1
-	host.get_node("SourceContentOrigin").add_child(effect)
-	_outcome=effect
-	return clip
 
 func _confirm_outcome() -> Dictionary:
 	var effect: Node2D=outcome_input_scene()
-	if effect==null or effect.playback_status().playing:return _fail("source_refine_outcome_not_ready")
+	if effect==null or _roulette==null:return _fail("source_refine_outcome_not_ready")
+	if not _roulette.settled():return _roulette.touch()
 	_outcome=null
+	_roulette=null
 	effect.hide()
 	effect.queue_free()
 	for node: Node2D in _covered_fields:

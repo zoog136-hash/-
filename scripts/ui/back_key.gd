@@ -115,8 +115,8 @@ static func refuses(key: String, window: RefCounted) -> bool:
 		"skill_cards": return window._fusion_opening
 		"card_gacha_result": return not window._pending_faces.is_empty()
 		"refine":
-			var outcome: Node2D = window.outcome_input_scene()
-			return outcome != null and outcome.playback_status().playing
+			if window.chaos != null: return window.chaos.roulette != null and not window.chaos.roulette.settled()
+			return window.outcome_input_scene() != null and not window._roulette.settled()
 	return false
 
 ## Small popups the controller opens over any window.
@@ -166,7 +166,9 @@ static func _inner(ui: Node, key: String, window: RefCounted) -> bool:
 			elif window.help_is_open(): close = window._toggle_help
 		"skill_cards": if window._fusion_opened: close = window._dismiss_fusion
 		"enchant": if window.confirming(): close = window._confirm_cancel
-		"refine": if window.outcome_input_scene() != null: close = window._confirm_outcome
+		"refine":
+			if window.chaos != null and window.chaos.roulette != null: close = window.chaos._finish_roulette
+			elif window.outcome_input_scene() != null: close = window._confirm_outcome
 		"shop","store": if window.calculator.is_open(): close = window.calculator.cancel
 		"dungeon": if window.time_open: close = window._close_time
 		"clan": if window.donate_is_open(): close = window._close_donate
