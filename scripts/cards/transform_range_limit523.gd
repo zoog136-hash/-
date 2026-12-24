@@ -6,9 +6,11 @@ extends RefCounted
 ## has no cap.
 ## BonusType 8912 IgnoreMaxAttackRange (변신 무관): a learned passive whose own
 ## buff carries it lifts the cap (룬 마스터리, 어쌔신, 체인소드 마스터리(임팩트) ...).
-## Weapons that shoot ammunition keep their range (해석, not a row): the tables
-## give the all-weapon bodies 해방된 할파스 and 지배자 기르타스 3 cells for the
-## 총사 too, whose own weapons reach 6-10, while bow-only bodies carry no row.
+## 활, 건틀렛, 라이플, 핸드캐넌 and 바주카 are not capped. 추정(해석): the tables
+## state no such exemption. The rows sit mostly on forms whose buff is named 근거리,
+## 중거리 or 마법, never on a 원거리 form and on only 5 of the 48 만능 forms;
+## of those, 해방된 할파스 and 지배자 기르타스 give the 총사 3 cells although
+## that class shoots with weapons that reach 6-10.
 ## Nothing here is computed per hit: the cap is kept until the card, the class
 ## or the original tables change, the passives until the learned skills do.
 const SOURCE = preload("res://scripts/resources/current523_definition_rows.gd")

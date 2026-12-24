@@ -15289,6 +15289,7 @@ func _current_attack_range_cells() -> int:
 	cells = maxi(changed, cells) + bonus
 	# The worn form's MaxAttackRange. AUTO, the attack button and every
 	# weapon-range check read this function, so they all walk that close.
+	# Shooting weapons are not capped: 추정(해석), see the preloaded file.
 	var limit: int = transform_range_limit.cap()
 	if limit <= 0 or cells <= limit or _attack_kind_for_weapon(weapon, native) == "ranged" \
 		or transform_range_limit.lifted(_weapon_type_id_of(weapon)): return cells
