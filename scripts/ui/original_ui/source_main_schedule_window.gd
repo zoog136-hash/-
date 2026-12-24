@@ -166,7 +166,7 @@ func _spec() -> Dictionary:
 	spec["Schedule_Tap_Option"]={"exclude":true}
 	spec["Nd_Hunt/Btn_Sort"]={"activate":_sort_pressed}
 	spec["Btn_Sort/Text_Sort"]={"role":"source_text","text":original_text(SORTS[_sort][0],SORTS[_sort][1])}
-	# 이용 시간: the category's daily hunting time, while the game counts it.
+	# 이용 시간: the category's daily hunting time.
 	var time: Dictionary=_category_time(category)
 	if time.is_empty():spec["Nd_Time"]={"exclude":true}
 	else:spec["Nd_Time/Label_Time_Num"]={"role":"source_text","text":"%d / %d 시간" % [int(time.used_seconds)/3600,int(time.limit_seconds)/3600]}
@@ -292,10 +292,10 @@ func _wire_saved_row(scene: Node2D,out: Dictionary,id: int) -> void:
 		var over: Node2D=frame.player.source_nodes[frame.offset]
 		over.get_parent().move_child(over,-1)
 
-## The day's hunting time of each category while the schedule counts it.
+## The day's hunting time of each category (every 스케줄 시작 counts it).
 func _counts_time() -> Dictionary:
 	var host: Object=maintenance()
-	if host==null or not host.has_method("schedule_time_status") or not host.schedule_enabled():return {}
+	if host==null or not host.has_method("schedule_time_status"):return {}
 	return host.schedule_time_status()
 
 func _category_time(id: int) -> Dictionary:
@@ -554,7 +554,16 @@ func _start_ground() -> int:
 	if selected>=0 or not _editor:return selected
 	var ids: Array=_active_ids(_presets)
 	if ids.is_empty():return -1
-	return int(maintenance().schedule_next_ground().get("id",ids[0]))
+	var next: Dictionary=maintenance().schedule_next_ground()
+	if not next.is_empty():return int(next.id)
+	# Before the first confirmed start the movement owner refuses every ground:
+	# read them as that start will find them (_assess).
+	var host: Object=maintenance()
+	for id: int in ids:
+		var entry: Dictionary=_entry(id)
+		var assessed: Dictionary=_assess(entry)
+		if assessed.get("ok",false) and SCHEDULE.time_left(host.schedule_settings(),host.schedule_definitions(),host.schedule_day(),int(entry.category.ID))!=0:return id
+	return int(ids[0])
 
 ## The start review's lines about the route: no HP potion (UITextData 43941),
 ## the grounds that follow and the original cost notices.
