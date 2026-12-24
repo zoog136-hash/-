@@ -27,6 +27,7 @@ const HOLD := 87
 const DARK := 61952 # 다크 스턴 (어벤져), BuffListPriority 1
 const SILENT := 52942 # 홀드 without a list icon
 const HIDDEN := 94161 # IsHide
+const DEBUFF_LIST := 5420 # ListView_DBuff in Set_T_Cen_BuffLayout
 ## Classes whose spells bring those (난쟁이 장군, 셸로브, 아이스 데몬, 릴리, 변신 연출).
 const CASTERS := [390, 263, 5121, 64382, 44512]
 ## Every number a debuff can take from the player's own.
@@ -382,7 +383,7 @@ func original_list() -> void:
 	if not check(strip != null and is_same(hud._buff_strip, strip), "the original strip is mounted"): return
 	var pack: RefCounted = Records.selected(controller._pack, Strip.SPANS, {})
 	var place: Dictionary = Scene._node_at_offset(controller._pack.layout_source(Strip.MAIN).nodeTree, Strip.PROJECT).options.nodeOptions
-	var list: Dictionary = Scene._node_at_offset(pack.scene(Strip.LAYOUT).nodeTree, Strip.DEBUFF_LIST).options.widgetOptions
+	var list: Dictionary = Scene._node_at_offset(pack.scene(Strip.LAYOUT).nodeTree, DEBUFF_LIST).options.widgetOptions
 	check(list.name == "ListView_DBuff", "the record is ListView_DBuff")
 	var matrix: Transform2D = controller._coordinates.get_global_transform_with_canvas()
 	var origin: Vector2 = matrix * Vector2(place.position[0] + list.position[0], -place.position[1] - list.position[1] - list.size[1] * list.scale[1] * 0.5)
