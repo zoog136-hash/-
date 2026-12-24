@@ -168,7 +168,7 @@ func _ready_rows() -> void:
 	game.crafting.recipes["r1"]["result"]["source_id"]="77"
 	var ready: Dictionary=window._item_row(game,"r1")
 	check(not ready.spec.Btn_Disabled.visible and ready.spec.Btn_Disabled.exclude and ready.spec.Label_Production.visible and ready.ok,"a craftable row does not instantiate the dim layer")
-	check(ready.spec.Btn_Pressed.exclude and not ready.spec.Btn_Normal.get("exclude",false) and ready.spec["Panel/Btn_CheckBox/Btn_Enable"].exclude,
+	check(ready.spec["Panel/Btn_Pressed"].exclude and not ready.spec["Panel/Btn_Normal"].get("exclude",false) and ready.spec["Panel/Btn_CheckBox/Btn_Enable"].exclude,
 		"a default row mounts only the active button and bookmark variants")
 	game.ok=false
 	var blocked: Dictionary=window._item_row(game,"r1")

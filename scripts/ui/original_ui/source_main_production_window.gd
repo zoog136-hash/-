@@ -1134,8 +1134,10 @@ func _item_row(world: Node, id: String, scroll: String="items") -> Dictionary:
 	var spec: Dictionary={"Panel":{"input":Callable(_scrolls[scroll],"input")}}
 	# Selection, readiness and bookmark changes already remount this row.
 	# Omit the hidden button and arrow subtrees for its current authored state.
-	var visible_button: String="Btn_Pressed" if chosen else "Btn_Normal"
-	var hidden_button: String="Btn_Normal" if chosen else "Btn_Pressed"
+	# "Panel/": a bare "Btn_Normal" also named the star's own Btn_Normal and
+	# left the selected row without its star.
+	var visible_button: String="Panel/Btn_Pressed" if chosen else "Panel/Btn_Normal"
+	var hidden_button: String="Panel/Btn_Normal" if chosen else "Panel/Btn_Pressed"
 	spec[visible_button]={"visible":true,"activate":Callable(self,"_select").bind(id)}
 	spec[hidden_button]={"visible":false,"exclude":true}
 	spec[visible_button+"/Sp_Arrow_Close"]={"visible":not chosen,"exclude":chosen}
