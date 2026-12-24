@@ -38,7 +38,8 @@ func _hide_under_original_window() -> void:
 	if hud != null:
 		var controller = hud.get("original_main_ui_controller")
 		if is_instance_valid(controller) and controller.has_method("any_window_open"):
-			covered = bool(controller.any_window_open())
+			# 오림의 흔적's own screen and its card choice are no windows of that list.
+			covered = bool(controller.any_window_open()) or bool(controller.orim_run_is_shown()) or bool(controller.orim_skill_choice_is_open())
 		var workspace: Variant = hud.get("workspace")
 		if not covered and workspace is CanvasItem and is_instance_valid(workspace):
 			covered = (workspace as CanvasItem).is_visible_in_tree()
