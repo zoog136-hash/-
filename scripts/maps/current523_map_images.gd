@@ -163,6 +163,10 @@ static func _can_keep_native_minimap(size: Vector2i) -> bool:
 ## member size/SHA) run first; the full-size picture is not admitted to the
 ## shared icon texture cache (it would take most of its 32 MB budget).
 static func _decode_original(asset_id: int, asset_type: int, path: String) -> Dictionary:
+	var original: Dictionary = _original_member(asset_id, asset_type, path)
+	return _decode(IMAGES.active(), original.member) if original.get("ok", false) else original
+
+static func _original_member(asset_id: int, asset_type: int, path: String) -> Dictionary:
 	var pack: Variant = IMAGES.active()
 	if not pack is RefCounted: return {"ok": false, "reason": "source523_image_pack_not_selected"}
 	for method: String in ["_has_asset", "_asset", "_has_member", "_member", "_bytes"]:
@@ -174,15 +178,20 @@ static func _decode_original(asset_id: int, asset_type: int, path: String) -> Di
 	var dummies: Variant = pack.get("_dummy_assets")
 	if dummies is Dictionary and dummies.has(asset_id): return {"ok": false, "reason": "source_dummy_excluded"}
 	if not pack.call("_has_member", path): return {"ok": false, "reason": "missing_current_member"}
-	var member: Dictionary = pack.call("_member", path)
+	return {"ok": true, "member": pack.call("_member", path)}
+
+## Reads, verifies and decodes one member. A worker may run it: the pack's
+## _bytes only opens the file under its fixed root and hashes it.
+static func _decode(pack: RefCounted, member: Dictionary) -> Dictionary:
 	var checked: Dictionary = pack.call("_bytes", {"path": member.get("file", ""), "bytes": member.get("plain_bytes", -1), "sha256": member.get("sha256", "")})
 	if not checked.get("ok", false): return {"ok": false, "reason": str(checked.get("status", "original_bytes_unverified"))}
+	var bytes: PackedByteArray = checked.bytes
 	var image := Image.new()
 	var error: Error = ERR_FILE_UNRECOGNIZED
 	match str(member.get("format", "")):
-		"PNG": error = image.load_png_from_buffer(checked.bytes)
-		"JPEG": error = image.load_jpg_from_buffer(checked.bytes)
-		"BMP": error = image.load_bmp_from_buffer(checked.bytes)
+		"PNG": error = image.load_png_from_buffer(bytes)
+		"JPEG": error = image.load_jpg_from_buffer(bytes)
+		"BMP": error = image.load_bmp_from_buffer(bytes)
 	if error != OK or image.is_empty() or image.get_width() != int(member.get("width", -1)) or image.get_height() != int(member.get("height", -1)):
 		return {"ok": false, "reason": "original_image_decode_failed"}
 	return {"ok": true, "image": image, "member": member}
@@ -199,25 +208,98 @@ const WINDOW_MAX_EDGE: int = 2048
 const PMA_PIXELS = preload("res://scripts/ui/original_ui/cocos_premultiply_pixels.gd")
 
 static func window_texture(asset_id: int, asset_type: int, path: String) -> Dictionary:
-	var decoded: Dictionary = _decode_original(asset_id, asset_type, path)
+	var decoded: Dictionary = _window_ready if _window_ready.get("key") == _window_key(asset_id, asset_type, path) else {}
+	_window_ready = {}
+	if decoded.is_empty():
+		decoded = _decode_original(asset_id, asset_type, path)
+		if not decoded.get("ok", false): return decoded
+		_window_pixels(decoded)
 	if not decoded.get("ok", false): return decoded
-	var image: Image = decoded.image
-	var original_size := Vector2i(image.get_width(), image.get_height())
-	var longest: int = maxi(original_size.x, original_size.y)
-	if image.get_format() != Image.FORMAT_RGBA8: image.convert(Image.FORMAT_RGBA8)
-	if longest > WINDOW_MAX_EDGE:
-		var scale: float = float(WINDOW_MAX_EDGE) / float(longest)
-		image.resize(maxi(1, roundi(original_size.x * scale)), maxi(1, roundi(original_size.y * scale)), Image.INTERPOLATE_BILINEAR)
-	var texture := ImageTexture.create_from_image(PMA_PIXELS.convert(image))
+	var original_size: Vector2i = decoded.original_size
+	var texture := ImageTexture.create_from_image(decoded.image)
 	if Vector2i(texture.get_width(), texture.get_height()) != original_size: texture.set_size_override(original_size)
 	texture.set_meta("cocos_premultiplied", true)
-	texture.set_meta("source523_display_copy", {"original_size": original_size, "stored_size": image.get_size(), "policy": "TWILIGHT_MAP_WINDOW_SHRUNK_COPY_V1"})
+	texture.set_meta("source523_display_copy", {"original_size": original_size, "stored_size": decoded.image.get_size(), "policy": "TWILIGHT_MAP_WINDOW_SHRUNK_COPY_V1"})
 	var pack: Variant = IMAGES.active()
 	var provenance: Dictionary = (pack.call("_asset", asset_id) as Dictionary).duplicate(true)
 	provenance.merge({"asset_id": asset_id, "source_version": 523, "manifest_sha256": str(pack.get("_manifest_sha")), "member": decoded.member.duplicate(true)}, true)
 	return {"ok": true, "status": "verified_original_texture", "status_type": "verified_original_texture", "texture": texture,
 		"provenance": provenance, "original_bytes_unchanged": true, "actual_game_consumption_observed": false,
-		"display_copy": {"original_size": original_size, "stored_size": image.get_size()}}
+		"display_copy": {"original_size": original_size, "stored_size": decoded.image.get_size()}}
+
+## Replaces a decoded original by the window's shrunk, premultiplied pixels.
+static func _window_pixels(decoded: Dictionary) -> void:
+	var image: Image = decoded.image
+	var size: Vector2i = image.get_size()
+	var longest: int = maxi(size.x, size.y)
+	if image.get_format() != Image.FORMAT_RGBA8: image.convert(Image.FORMAT_RGBA8)
+	if longest > WINDOW_MAX_EDGE:
+		var scale: float = float(WINDOW_MAX_EDGE) / float(longest)
+		image.resize(maxi(1, roundi(size.x * scale)), maxi(1, roundi(size.y * scale)), Image.INTERPOLATE_BILINEAR)
+	decoded.original_size = size
+	decoded.image = PMA_PIXELS.convert(image)
+
+## The next window_texture() of a World's picture, prepared by a worker while
+## the window is already on screen (one picture: about 240 ms on the PC). Only
+## one picture is prepared or kept at a time and release_window() drops it.
+static var _window_ready: Dictionary = {}
+static var _window_job: Dictionary = {}
+
+static func _window_key(asset_id: int, asset_type: int, path: String) -> String:
+	return "%d:%d:%s" % [asset_id, asset_type, path]
+
+## True: `done` is called on the main thread when window_texture() can give the
+## picture at once. False: nothing to wait for (it is ready, or the picture
+## cannot be read, which window_texture() then reports).
+static func prepare_window(world_id: int, done: Callable) -> bool:
+	var world: Dictionary = DEF.row("UIMapWorld", world_id) if DEF.row_count("UIMapWorld") > 0 else {}
+	var info: Dictionary = DEF.row("UIMapImageInfo", int(world.get("MapImageInfoID", 0))) if not world.is_empty() else {}
+	var assets: Array = DEF.related("AssetView", "AssetId", int(info.get("ImageID", 0))) if not info.is_empty() else []
+	var type: Dictionary = DEF.row("AssetType", int(assets[0].get("AssetTypeId", -1))) if assets.size() == 1 else {}
+	if type.is_empty(): return false
+	var asset_id: int = int(info.ImageID)
+	var path: String = str(type.get("Path", "")) + str(assets[0].get("FilePath", ""))
+	var key: String = _window_key(asset_id, int(type.ID), path)
+	if _window_ready.get("key") == key: return false
+	if _window_job.get("key") == key:
+		_window_job.done = done
+		return true
+	var original: Dictionary = _original_member(asset_id, int(type.ID), path)
+	if not original.get("ok", false): return false
+	release_window()
+	var job: Dictionary = {"key": key, "done": done, "pack": IMAGES.active(), "member": original.member, "result": {}}
+	# The minimap may hold this very picture verified and decoded already.
+	var minimap: Dictionary = _cache.get("%d:%d:%s" % [world_id, int(info.ID), path], {})
+	if minimap.get("pack") == job.pack and minimap.get("native_image") is Image: job.held = minimap.native_image
+	_window_job = job
+	job.task = WorkerThreadPool.add_task(_window_work.bind(job), false, "Original map window picture")
+	return true
+
+static func _window_work(job: Dictionary) -> void:
+	var decoded: Dictionary
+	if job.has("held"):
+		var copy := Image.new()
+		copy.copy_from(job.held)
+		decoded = {"ok": true, "image": copy, "member": job.member}
+	else: decoded = _decode(job.pack, job.member)
+	if decoded.get("ok", false): _window_pixels(decoded)
+	job.result = decoded
+	_window_finished.bind(job).call_deferred()
+
+static func _window_finished(job: Dictionary) -> void:
+	WorkerThreadPool.wait_for_task_completion(job.task)
+	if not is_same(_window_job, job): return
+	_window_job = {}
+	_window_ready = (job.result as Dictionary).merged({"key": job.key}, true)
+	if (job.done as Callable).is_valid(): (job.done as Callable).call()
+
+## The window closed: nothing of its picture stays (a running decode ends alone).
+static func release_window() -> void:
+	_window_ready = {}
+	_window_job = {}
+
+static func window_pending() -> bool:
+	return not _window_job.is_empty()
 
 ## Original UIMapArea zones of the Land (village/dungeon/field/spot names from
 ## DescData_Korean over their Territories rectangle), smallest first.
@@ -248,5 +330,6 @@ static func area_at(land_id: int, cell: Vector2i) -> Dictionary:
 	return {}
 
 static func clear_cache() -> void:
+	release_window()
 	_cache.clear()
 	_areas.clear()

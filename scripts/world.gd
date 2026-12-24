@@ -16469,7 +16469,7 @@ func _update_field_triggers() -> void:
 	var region: Dictionary = field_map.region_at(player.global_position)
 	if str(region["id"]) != region_id:
 		region_id = str(region["id"])
-		hud.set_map_name(str(region["name"]) + (" · 안전 지역" if str(region["type"])=="safe" else " · " + str(field_map.data.get("short_name", "아덴"))))
+		hud.set_map_name(str(region["name"]) + (" · 안전 지역" if str(region["type"])=="safe" else ""))
 	# Original 523 walk-in portals (Portal table) on a 523 Land field.
 	if current523_aden_source_active():
 		var walked: Dictionary = await _aden_play_controller().call("step_source_portal_loading")
