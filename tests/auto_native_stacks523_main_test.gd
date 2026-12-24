@@ -101,6 +101,7 @@ func _exercise() -> void:
 	await _together()
 	await _mixed_kinds()
 	await _every_source()
+	await _two_receipts()
 	await _left_alone()
 	await _refused_write()
 	await _worn_stone()
@@ -344,11 +345,75 @@ func _left_alone() -> void:
 	world.ui_preferences.item_locks.clear()
 	_clear("sell")
 	_clear("deposit")
-	check(auto._protected("[원본 보상] 확인", "", "deposit") and auto._protected("[원본 보상] 확인", "", "sell") and not auto.set_target("deposit", "[원본 보상] 확인", "", true).ok, "a quest reward by name is protected in both")
+	await _quest_reward()
 	auto.set_target("sell", shard, "", true)
 	var sold: Dictionary = await _run_plan("sell")
 	check(sold.ok and _count(shard) == 0, "unlocked, the shards sell")
 	_clear("sell")
+
+## Every stack a quest pays as "[원본 보상] …" (no use or supplier bound to its
+## ItemClass): [quest id, item name, amount].
+func _held_rewards() -> Array:
+	var service: Variant = world.quest_service
+	var found: Array = []
+	for row: Dictionary in service.source.quests:
+		var quest: Dictionary = service.full(row, false)
+		if not quest.get("source_rewards", []).any(func(reward: Dictionary) -> bool: return reward.get("type_name") == "Item" and int(reward.get("Amount", 0)) > 1): continue
+		var plan: Dictionary = service.source.reward_plan(quest, world.quest_auto.context)
+		if not plan.get("ok", false): continue
+		for item: Dictionary in plan.items:
+			if item.record.get("source_pending_use", false) and int(item.quantity) > 1: found.append([str(quest.id), str(item.record.name), int(item.quantity)])
+	return found
+
+## A stack the quest owner itself pays, held as "[원본 보상] …".
+func _quest_reward() -> void:
+	var service: Variant = world.quest_service
+	var held: Callable = func() -> Array: return world.item_instances.keys().filter(func(id: String) -> bool: return world.item_instances[id].has("quest_reward_receipt") and int(world.item_instances[id].get("source_reward_quantity", 0)) > 1)
+	world.quest_auto.refresh_context(world)
+	var paid: Array = _held_rewards()
+	evidence["held quest stacks"] = [paid.size(), paid.slice(0, 5)]
+	for row: Array in paid.slice(0, 60):
+		var quest_id: String = row[0]
+		var quest: Dictionary = service.index.get(quest_id, {})
+		var claims: Dictionary = service.claimed.duplicate(true)
+		service.claimed.erase(quest_id)
+		var gate: String = ""
+		for step: int in 64:
+			gate = str(service.source.gate(quest, world.quest_auto.context, service.claimed, int(Time.get_unix_time_from_system())))
+			var need: RegExMatch = RegEx.create_from_string("선행 퀘스트 (\\d+) 필요").search(gate)
+			if need == null: break
+			service.claimed["m523:quest:" + need.get_string(1)] = true
+		world.quest_auto.complete(world, [quest_id] as Array[String])
+		if not held.call().is_empty(): break
+		service.claimed = claims
+		evidence["not paid"] = [row, gate, str(world.quest_auto.failures.get(quest_id, ""))]
+	await _save_worker()
+	if not check(not held.call().is_empty(), "the quest owner pays a held stack: %s %s" % [evidence["held quest stacks"], evidence.get("not paid", "")]): return
+	var id: String = held.call()[0]
+	var item: String = str(world.item_instances[id].name)
+	evidence["quest stack"] = [item, _count(item)]
+	check(item.begins_with("[원본 보상] "), "it is held as a reward: " + item)
+	for mode: String in ["sell", "deposit"]:
+		check(not auto.set_target(mode, item, "", true).ok and not auto.set_target(mode, item, id, true).ok, mode + ": a held quest stack can not be registered")
+		var next: Dictionary = auto.state.duplicate(true)
+		next[mode] = [{"name":item, "id":"", "keep":0, "identity":auto._identity(item, "")}]
+		check(auto.save_settings(next).ok, mode + ": an older rule")
+		var before: Array = [_count(item), world.item_instances[id].duplicate(true), world.gold, world.warehouse.snapshot()]
+		var done: Dictionary = await _run_plan(mode)
+		check(not done.ok and not done.skipped.is_empty() and [_count(item), world.item_instances.get(id, {}), world.gold, world.warehouse.snapshot()] == before and _filed(item)[0] == before[0], "%s leaves it: %s" % [mode, done.skipped])
+		_clear(mode)
+
+## Two receipts of one item (more than its MaxStackAmount of 10,000): the
+## smaller goes whole, the other is split.
+func _two_receipts() -> void:
+	var item: String = _name_of(767)
+	if not check(await _give(767, 7000) and await _give(767, 5000), "7,000 and 5,000 할파스의 집념: " + str(world.hud.message_label.text)): return
+	if not check(_ids(item).size() == 2 and _sides(item)[1] == 12000, "two receipts hold them: %s" % [_ids(item).map(func(id: String) -> int: return int(world.item_instances[id].get(STACK.QUANTITY, 0)))]): return
+	await _carry(item, "deposit", 5000, "two receipts")
+	check(_ids(item).size() == 1, "one receipt is left in the bag")
+	if not check(await _give(767, 7000) and _ids(item).size() == 2, "two receipts again: %s" % [_sides(item)]): return
+	await _carry(item, "sell", 4500, "two receipts")
+	await _carry(item, "sell", 0, "what is left")
 
 func _refused_write() -> void:
 	if not check(await _give(SHARD, 100), "100 shards for the refused write"): return
