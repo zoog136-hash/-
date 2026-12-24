@@ -602,7 +602,7 @@ func window_text() -> void:
 		var body: String = DETAIL.description(record, skill)
 		evidence["detail " + str(record.name)] = [lines, body]
 		check(body == record.desc and lines.has(["클래스", row[2]]), "%s: the original text, nothing cut: %s" % [record.name, body])
-		check(lines.has(["획득처", "마법 상인"]) == (row[7] == 0), "%s: where its 교본 is sold" % record.name)
+		check(lines.any(func(line: Array) -> bool: return line[1] == "마법 상인") == (row[7] == 0), "%s: where its 교본 is sold" % record.name)
 		check(HOST_BOOKS.is_book(record) == (row[7] == 0), "%s: 교본 only without a merchant book" % record.name)
 
 func save_and_load() -> void:

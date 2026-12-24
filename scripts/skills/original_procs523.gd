@@ -221,7 +221,7 @@ func on_dash(skill: Dictionary, target: TwilightMonster) -> void:
 ## (SpellTransformID): the caster jumps to a monster it can reach, and the option
 ## runs where it lands. Without a free way 리프 어택 strikes from afar as ever.
 func prepare_leap(skill: Dictionary, target: TwilightMonster) -> void:
-	if bool(target.get_meta("is_player_combatant", false)) or service.world.player.is_held(): return
+	if owner_ref == null or bool(target.get_meta("is_player_combatant", false)) or service.world.player.is_held(): return
 	var spell: float = float(skill.get("source523", {}).get("spell_id", 0))
 	for option: Dictionary in options():
 		if not option.has("leap") or not option.leap.has(spell) or not _usable(option, {}, true): continue
