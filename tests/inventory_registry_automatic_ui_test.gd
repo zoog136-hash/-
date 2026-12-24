@@ -229,12 +229,13 @@ func schedule_loop(normal: String, blessed: String, sale_name: String) -> void:
 	var screen: Control = hud.transaction_view
 	var enable: Button = screen.find_child("ScheduleReturnEnable",true,false)
 	check(enable != null,"settings screen has the schedule return control")
+	var level_before: int = world.level
+	world.level = mini(world.level,limit-1)
 	if world.level < limit:
 		screen._refresh_maintenance();await frames()
 		check(enable.disabled and str(limit) in enable.tooltip_text,"below ScheduleLevelLimit the schedule route is unavailable with a message")
 		check(not m.enable_schedule(true,true).get("ok",true) and not m.schedule_enabled(),"enabling below the limit level is refused")
-	var level_before: int = world.level
-	world.level = maxi(world.level,limit)
+	world.level = maxi(level_before,limit)
 	screen._refresh_maintenance();await frames()
 	check(not enable.disabled,"schedule return can be enabled at the limit level")
 	await click(enable)
