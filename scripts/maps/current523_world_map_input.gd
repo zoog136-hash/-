@@ -78,7 +78,7 @@ func context() -> Dictionary:
 	var field: RefCounted=world.field_map
 	var offered: Dictionary=_offer(field)
 	if not offered.get("ok",false):return offered
-	if WALK.ticket(world,field).is_empty():return _fail("world_map_live_source_session_required")
+	if not WALK.available(world,field):return _fail("world_map_live_source_session_required")
 	_open_field=weakref(field)
 	_open_offer=offered
 	return {"ok":true,"field_map":field,"offered_world_id":offered.world_id,"world_label":offered.label,"role_declaration":AREA_ROLE.duplicate(true)}

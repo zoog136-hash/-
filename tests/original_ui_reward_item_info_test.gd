@@ -86,7 +86,7 @@ func _run() -> void:
 	var routine: String = FileAccess.get_file_as_string("res://scripts/ui/original_ui/source_main_routine_page.gd")
 	check(routine.contains("spec[prefix+\"Btn\"]={\"activate\":Callable(self,\"_reward_pressed\").bind(shown)}") and routine.contains("return _reward_info(int(reward.item_class_id))") and not routine.contains("목표 미연결"), "미션 reward slots are bound, no developer words")
 	var stone: String = FileAccess.get_file_as_string("res://scripts/ui/original_ui/source_main_domination_stone_window.gd")
-	check(stone.contains("Quest_Slot_Set/Slot_%d/Btn\" % index]={\"activate\":Callable(self,\"_reward_info\")"), "지배석 퀘스트 reward slots are bound")
+	check(stone.contains("spec[slot+\"Btn\"]={\"activate\":Callable(self,\"_reward_pressed\").bind(index-1),\"route_feature_slot\":true}") and stone.contains("return _reward_info(int(rewards[index]"), "지배석 퀘스트 reward slots are bound")
 	var hud_text: String = FileAccess.get_file_as_string("res://scripts/ui/renewal_hud.gd")
 	check(hud_text.count("original_main_ui_controller.close_item_tooltip()") >= 2, "the popup closes when its window closes or another opens")
 	world.queue_free()

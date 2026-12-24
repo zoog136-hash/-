@@ -136,10 +136,10 @@ func set_target(mode: String, name: String, id: String, selected: bool, keep: in
 		if gear != (id != "") or (gear and (not world.item_instances.has(id) or str(world.item_instances[id].get("name", "")) != name)):
 			return {"ok":false,"reason":"장비를 하나 선택해주세요"}
 		if mode == "sell":
-			var quote: Dictionary = sale_quote(name,1,id,world.inventory,world.item_instances,world.gold)
-			if not quote.get("ok", false): return quote
 			var refusal: String = sale_refusal(name,id)
 			if not refusal.is_empty(): return {"ok":false,"reason":refusal}
+			var quote: Dictionary = sale_quote(name,1,id,world.inventory,world.item_instances,world.gold)
+			if not quote.get("ok", false): return quote
 		if state.get("source_only",false):
 			var resolved: Dictionary = source_rules.resolve(record,world.item_instances.get(id,{}) if id != "" else {})
 			if not source_rules.eligible(resolved,mode): return {"ok":false,"reason":"자동으로 처리할 수 없는 아이템입니다"}
@@ -191,11 +191,16 @@ func _unreceipted(name: String, inventory: Dictionary, physical: Dictionary, dep
 	return int(inventory.get(name,0)) if ids.is_empty() else STACK.warehouse_legacy_quantity(world,name,inventory.get(name,0),physical,ids,deposit)
 
 ## The merchant list's decision (sellable523.gd): what an NPC would not take by
-## hand, automatic and schedule sale do not take either. Which currency an
-## automatic sale pays is not decided here.
+## hand, automatic and schedule sale do not take either. An item he buys for
+## diamonds is sold by hand only (user decision 2026-12-24, a TWILIGHT choice):
+## automatic sale pays adena. A rule saved earlier stays and sells nothing.
+const DIAMOND_BY_HAND: String = "상인이 다이아로 매입하는 아이템은 자동으로 팔지 않습니다 · 상인에게 직접 판매하세요"
+var _diamonds: RefCounted = null
 func sale_refusal(name: String, id: String) -> String:
 	if not world.has_method("_is_instance_equipped"): return "" # A test host without the world's marks.
-	var decision: Dictionary = preload("res://scripts/shop/sellable523.gd").decide(world,{"name":name,"instance_id":id},null,true)
+	if _diamonds == null: _diamonds = preload("res://scripts/exchange/hero_buyback523.gd").new()
+	var decision: Dictionary = preload("res://scripts/shop/sellable523.gd").decide(world,{"name":name,"instance_id":id},_diamonds,true)
+	if decision.ok and decision.route == "diamond": return DIAMOND_BY_HAND
 	return "" if decision.ok else (str(decision.reason) if not str(decision.reason).is_empty() else "판매할 수 없는 아이템입니다")
 
 func sale_quote(name: String, quantity: int, id: String, inventory: Dictionary, physical: Dictionary, wallet: int, enforce_selection: bool = true) -> Dictionary:
@@ -299,6 +304,11 @@ func preview(mode: String, base: Dictionary = {}, configuration: Dictionary = {}
 		var count: int = 1 if id != "" else maxi(0,available-int(rule.get("keep",0)))
 		if id != "" and int(rule.get("keep",0)) > 0: count = 0
 		if count == 0: continue
+		if mode == "sell":
+			var refusal: String = sale_refusal(name,id)
+			if not refusal.is_empty():
+				skipped.append(name + " · " + refusal)
+				continue
 		if id == "":
 			var free: int = _unreceipted(name,inventory,physical,mode == "deposit")
 			if free < 1:
@@ -310,10 +320,6 @@ func preview(mode: String, base: Dictionary = {}, configuration: Dictionary = {}
 		var price_basis: String = ""
 		var result: Dictionary
 		if mode == "sell":
-			var refusal: String = sale_refusal(name,id)
-			if not refusal.is_empty():
-				skipped.append(name + " · " + refusal)
-				continue
 			var quote: Dictionary = sale_quote(name,count,id,inventory,physical,wallet,false)
 			if not quote.get("ok",false): return {"ok":false,"reason":name+" · "+str(quote.get("reason","매입 불가"))}
 			price_basis = str(quote.get("price_basis",""))
