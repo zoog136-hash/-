@@ -674,6 +674,9 @@ func _build(source: Dictionary) -> Node2D:
 					enabled_only=int(source._offset)==1284 and source_tree.get("_source_sha256")=="4adada9af930d876f87cf32a6b0f51a381d57221a00ca66f73fa67272c1298b8"
 				"UI/Elixir/Elixir_List_Stat.csb":
 					enabled_only=int(source._offset) in [2504,1728] and sha=="95138afc78987c6f0c83490013e78abe0ea3a50c3448176c661ae9f9c510b4bf"
+				"UI/FloatingUi/Siege_List_Castle.csb":
+					# The castle row's touch area names an editor-only disabled face.
+					enabled_only=int(source._offset)==3212 and sha=="0ad85acc3ea8b8682d244c9dc26c41079d1621fd84b60a8be7cf28466465f6db"
 		var omit_title: bool=_original_button_title_stays_invisible(widget)
 		var configured: Dictionary=button.configure_enabled_variants(source_pack,button_options,omit_title) if enabled_only else button.configure(source_pack,button_options,omit_title)
 		if not configured.ok:

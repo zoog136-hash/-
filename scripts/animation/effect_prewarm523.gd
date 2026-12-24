@@ -35,7 +35,7 @@ static func selections(world: Node) -> Array:
 		result.append(["double_potion", EFFECT.select_table_effect("BuffChainingEffect", ROWS.row("BuffChainingEffect", 21), "EffectSpriteId", context, 0)])
 	var given: Dictionary = world.original_skills.local_runtime.elemental_weapon()
 	if given.has("melee_reduction_ignore_pct"):
-		for row: Dictionary in EVENTS.swing_rows(str(given.element)): result.append(["elemental_swing_%d" % int(row.Order), EFFECT.select_table_effect("SpriteGroupData", row, "SpriteID", context, 0)])
+		for row: Dictionary in EVENTS.swing_rows(str(given.element)): result.append(["elemental_swing_%d" % int(row.Order), EVENTS.swing_picture(world, str(given.element), int(row.Order))])
 	# The first use of a kind also builds its sprite -> Bonus row map (PC 19 to
 	# 24 ms): a counter shield does that inside the hit it stops.
 	var kinds: Array = ["BuffShieldEffectSpriteID", "BuffPierceShieldEffectSpriteID", "OnBuffRemovedEffectSpriteID"]

@@ -5,6 +5,7 @@ extends RefCounted
 ## Display only; a picture the installed pack lacks is simply not drawn.
 const SOURCE = preload("res://scripts/resources/current523_source_bank.gd")
 const ROWS = preload("res://scripts/resources/current523_definition_rows.gd")
+const EFFECT = preload("res://scripts/resources/current523_source_effect_selection.gd")
 const REVIVE := "ResurrcetionSpriteID" # the original's own spelling
 
 static func _play(world: Node, table: String, row: Dictionary, field: String, point: Vector2) -> bool:
@@ -47,16 +48,31 @@ static func elemental_critical(world: Node, channel: String, point: Vector2) -> 
 ## last longer than an attack takes: they take turns, one per attack, in their
 ## Order (추정: the tables give the order only).
 const SWING_OPTIONS := {"fire":24312, "water":24322, "wind":24332, "earth":24342}
+static var _swing_rows: Dictionary = {} # element -> rows; never an empty answer
+static var _swing_pictures: Dictionary = {} # element -> {turn: selection}
 static func swing_rows(element: String) -> Array:
+	if _swing_rows.has(element): return _swing_rows[element]
 	if not SWING_OPTIONS.has(element) or not SOURCE.source_tables({}).get("ok", false): return []
 	var rows: Array = ROWS.related("SpriteGroupData", "SpriteGroupID", int(ROWS.row("InvokeOption", int(SWING_OPTIONS[element])).get("AttackerEffectSpriteGroupID", 0)))
 	rows.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return int(a.Order) < int(b.Order))
+	if not rows.is_empty(): _swing_rows[element] = rows
 	return rows
 
-static func elemental_swing(world: Node, element: String, turn: int, facing: int) -> bool:
+## The selected picture of that turn, looked up once; one the installed pack
+## lacks is asked again, since an add-on can bring it.
+static func swing_picture(world: Node, element: String, turn: int) -> Dictionary:
 	var rows: Array = swing_rows(element)
-	if rows.is_empty(): return false
-	return world.player.original_source_preview.notify_current_source_table_effect("SpriteGroupData", rows[turn % rows.size()], "SpriteID", world.player.global_position, facing, 0)
+	if rows.is_empty(): return {}
+	var at: int = turn % rows.size()
+	var known: Dictionary = _swing_pictures.get_or_add(element, {})
+	if known.has(at): return known[at]
+	var picture: Dictionary = EFFECT.select_table_effect("SpriteGroupData", rows[at], "SpriteID", world.player.original_source_preview._reference_request_context, 0)
+	if picture.get("ok", false): known[at] = picture
+	return picture
+
+static func elemental_swing(world: Node, element: String, turn: int, facing: int) -> bool:
+	var picture: Dictionary = swing_picture(world, element, turn)
+	return picture.get("ok", false) and world.player.original_source_preview._spawn_current523_source_effect(picture, world.player.global_position, facing)
 
 ## The value kind that holds a card's own picture by deck and grade (crossed
 ## swords of its colour). Kind 32 repeats the lowest grade's; when the original

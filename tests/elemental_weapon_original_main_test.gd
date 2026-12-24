@@ -374,6 +374,9 @@ func swings() -> void:
 		var landed: int = skills.local_runtime._swings
 		evidence["swings " + school] = [shown, facings.keys()]
 		check(landed >= 2 and shown == range(landed).map(func(index: int) -> int: return own[index % 2]), "%s: one cut per landed attack, in turn: %s" % [school, shown])
+		# Looked up once for each picture; an empty answer is not kept.
+		check(is_same(pictures.swing_rows(school), pictures.swing_rows(school)) and is_same(pictures.swing_picture(world, school, 0), pictures.swing_picture(world, school, 2)) and not is_same(pictures.swing_picture(world, school, 0), pictures.swing_picture(world, school, 1)), school + ": rows and pictures are kept")
+	check(pictures.swing_rows("none").is_empty() and not pictures._swing_rows.has("none"), "no rows, nothing kept")
 	# Neither a bow, an unlearned skill, a skill's hit nor a miss.
 	var target: TwilightMonster = arrange("활")
 	skills.local_runtime._swings = 0

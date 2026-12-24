@@ -189,7 +189,8 @@ existing executor. Other output identities continue through their own suppliers.
 `current523_native_stack.transfer_warehouse(world,name,quantity,direction,id)`
 is called by the existing World warehouse request after its existing source/
 expedition/lock restrictions. It supports an explicitly selected **whole current
-remainder**, with the existing UI limit of 1..99 and warehouse save limit. The
+remainder**, with no per-request limit below that remainder and the exact-integer
+save limit (2^53-1). The
 same unmodified physical ID/receipt/used count moves between carried and stored
 instances; both count dictionaries and warehouse snapshot are saved together.
 Source IsStorable, equipped state, locks and withdraw weight remain effective.
@@ -235,7 +236,7 @@ separate; all new code is unexecuted/unverified, with no new CI or pass count.
 
 ## Explicit partial partition ownership (subsequent implementation, unverified)
 
-Partial warehouse requests (within the existing 1..99 request limit) and the
+Partial warehouse requests (any quantity below the remainder) and the
 existing one-unit floor action can now partition an actually selected native
 bundle. The original parent's immutable schema1 receipt and first grant quantity
 are unchanged. Its transferred quantity is separate from used/discarded/remaining
