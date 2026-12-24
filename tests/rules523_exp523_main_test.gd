@@ -277,7 +277,7 @@ func recovery() -> void:
 	var texts: Dictionary = {"free":10952, "adena":10962, "certificate":10972, "gem":10982}
 	for mode: String in texts:
 		var text: String = service.exp_confirm_text({"mode":mode, "lost":1003, "restored":702 if mode == "adena" else 1003}) if service.has_method("exp_confirm_text") else ""
-		check(text.begins_with(str(SOURCE.row("UITextData_Korean", texts[mode]).get("Description", "?")).replace("\\n", "\n")), "%s asks with UIText %d: %s" % [mode, texts[mode], text])
+		check(text.begins_with(str(SOURCE.row("UITextData_Korean", texts[mode]).get("Description", "?")).replace("\r", "").replace("\\n", "\n")), "%s asks with UIText %d: %s" % [mode, texts[mode], text])
 	var hud := FakeHud.new()
 	var window = DEATH_WINDOW.new()
 	window._service = service
