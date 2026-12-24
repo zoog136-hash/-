@@ -239,7 +239,7 @@ func window_details() -> void:
 	var w: Object=window()
 	var grants: Array=[]
 	for row: Dictionary in w._material_rows(world,{}):
-		if str(row.source_id)!="26":grants.append({"item_class_id":int(row.source_id),"amount":int(row.required)*4,"bless_raw":1,"enchant":0})
+		if str(row.item)!="아데나":grants.append({"item_class_id":int(row.source_id),"amount":int(row.required)*4,"bless_raw":1,"enchant":0})
 	check(preload("res://scripts/loot/patch523_item_inventory.gd").commit(world,grants,{"kind":"twilight_debug_catalog","initial_level_origin":"twilight_debug_default_zero"}),"materials for four")
 	world.gold=20000000
 	world.level=maxi(80,world.level)
@@ -253,7 +253,7 @@ func window_details() -> void:
 		check(bool(w.last_result.quote_ok)==(count<=4),"제 작 is on while the bag holds %d" % count)
 	world.gold=0
 	var short: Array=w._material_rows(world,world._craft_quote(STAFF,1))
-	check(str(short[-1].item)=="아데나" and str(short[-1].source_id)=="26" and int(short[-1].required)==500000,"the adena row stays when it is short")
+	check(str(short[-1].item)=="아데나" and int(short[-1].record.source_item_class_id)==26 and int(short[-1].required)==500000,"the adena row stays when it is short")
 	world.gold=20000000
 	w._scrolls.items.moved=0.0
 	var opened: Dictionary=w._material_info(0)

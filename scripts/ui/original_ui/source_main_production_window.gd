@@ -458,7 +458,7 @@ func _toggle_ready_first() -> Dictionary:
 	(_scrolls.items as ListScroll).y=0.0
 	return _stage()
 
-const ADENA_ID="26"
+const ADENA_RECORD: Dictionary={"source_item_class_id":26,"name":"아데나","_item_class_only":true}
 
 func _max_count(_world_node: Node) -> int:
 	return 20
@@ -515,7 +515,7 @@ func _material_rows(world: Node, quote: Dictionary, prepared_recipe: Variant=nul
 	# The fee is the recipe's own (a refused quote has no cost, and the row must
 	# stay to show what is short); adena paid as a material has its own row.
 	var recipe_cost: int=int(recipe.get("adena",0))*_count
-	if recipe_cost>0:rows.append({"item":"아데나","available":int(world.gold),"required":recipe_cost,"record":{},"source_id":ADENA_ID,"material":{}})
+	if recipe_cost>0:rows.append({"item":"아데나","available":int(world.gold),"required":recipe_cost,"record":ADENA_RECORD,"source_id":"","material":{}})
 	return rows
 
 ## 보유 대체 재료 자동 등록 (사용자 보고 2026-12-06 "보유중인 대체재료가 바로
@@ -1835,7 +1835,8 @@ func _refusal_notice(world: Node) -> void:
 	var quote: Dictionary=_shown_quote(world,_selected,_count)
 	if quote.get("ok",false):return
 	for row: Dictionary in _material_rows(world,quote if _selected.begins_with("patch523:") else {}):
-		if int(row.available)<int(row.required):
+		# The fee has the quote's own sentence.
+		if int(row.available)<int(row.required) and not row.material.is_empty():
 			_notice("%s %s · 보유 %s / 필요 %s" % [TEXT_MATERIAL_SHORT,str(row.item).get_slice(" · 원본#",0),_number(int(row.available)),_number(int(row.required))])
 			return
 	var reason: String=str(quote.get("reason",""))

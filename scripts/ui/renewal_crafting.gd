@@ -634,7 +634,7 @@ static func confirm_craft(controller: Node, game: Node, id: String, count: int, 
 	var batch: int = 1 if recipe.has("outcomes") and execute.is_valid() else count
 	var report: Dictionary = game._craft_quote(id,batch)
 	if not bool(report.get("ok",false)): return false
-	var fee: int = int(report.cost)*(count/batch)
+	var fee: int = int(report.get("cost",0))*(count/batch)
 	var warning: String = "\n재료 장비의 속성 제련 효과는 계승되지 않습니다." if int(recipe.get("popup_text_id", 0)) != 0 else ""
 	if report.has("material_choices"):
 		var choices: Dictionary=report.material_choices
