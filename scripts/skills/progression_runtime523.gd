@@ -566,7 +566,8 @@ func on_normal_hit(target: TwilightMonster, source_skill: Dictionary) -> void:
 	var bridge: Dictionary=source().bindings.material_inventory_keys.get(str(int(option.MaterialTypeID)),{})
 	if bridge.is_empty() or source().material_holds.has(str(int(option.MaterialTypeID))):return
 	var skill: Dictionary=service.catalog.resolve(record)
-	skill.merge({"mode":"attack","shape":"self_circle","attack_type":"melee","element":"physical","items":{str(bridge.inventory_key):int(option.MaterialAmount)},"targets":source().NO_TARGET_LIMIT,"stats":{}},true)
+	# No row limits the targets; a normal attack starts it, so the former 6 stay (PROC_TARGET_LIMIT).
+	skill.merge({"mode":"attack","shape":"self_circle","attack_type":"melee","element":"physical","items":{str(bridge.inventory_key):int(option.MaterialAmount)},"targets":6,"stats":{}},true)
 	skill.source523.target_kind="Enemy";skill.source523.applied=["materials","reviewed_execution"]
 	var effect:=RULES.node_for(detail.graph,107963)
 	var base:=RECOVERY.values(effect,"SpellDamageBase","Value")

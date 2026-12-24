@@ -1451,24 +1451,26 @@ func fire_expire_spell(owner: String, spec: Dictionary, target: TwilightMonster)
 ## up to `limit` living monsters within `radius` of the struck target, nearest
 ## first (the target itself first, unless the row leaves it out). One pass each;
 ## no per-hit nodes. An area around the caster needs no `center`; a follow-up
-## with an area of its own starts over with that one.
-func approx_pc_area(owner: String, child: Dictionary, center: TwilightMonster) -> void:
+## with an area of its own starts over with that one. `cap` stands in where the
+## row names no limit.
+func approx_pc_area(owner: String, child: Dictionary, center: TwilightMonster, cap: int = Catalog.SOURCE523.NO_TARGET_LIMIT) -> void:
 	var start: Dictionary = child
 	var facing: Vector2 = world.player.global_position.direction_to(center.global_position) if is_instance_valid(center) else world.player.motion.direction
 	while not start.is_empty():
 		var area: Dictionary = start.pc_area
+		var limit: int = cap if int(area.limit) >= Catalog.SOURCE523.NO_TARGET_LIMIT else int(area.limit)
 		var around_caster: bool = bool(area.get("around_caster", false))
 		var after: Dictionary = {}
 		var victims: Array[TwilightMonster] = []
 		if around_caster or is_instance_valid(center):
 			if bool(start.get("dash", false)): _approx_dash(center)
 			var skip: bool = bool(area.get("skip_target", false)) and not around_caster
-			var shape: Dictionary = {"shape":"sector" if area.has("angle") else "self_circle" if around_caster else "target_circle", "radius":float(area.radius), "targets":int(area.limit) + int(skip)}
+			var shape: Dictionary = {"shape":"sector" if area.has("angle") else "self_circle" if around_caster else "target_circle", "radius":float(area.radius), "targets":limit + int(skip)}
 			if area.has("angle"): shape["sector_angle"] = float(area.angle)
 			victims = targets(shape, null if around_caster else center, facing)
 			if skip:
 				victims.erase(center)
-				if victims.size() > int(area.limit): victims.resize(int(area.limit))
+				if victims.size() > limit: victims.resize(limit)
 		for victim: TwilightMonster in victims:
 			var cursor: Dictionary = start
 			while not cursor.is_empty() and is_instance_valid(victim) and not victim.dead:
@@ -2212,7 +2214,7 @@ func approx_attack_spells(target: TwilightMonster, attack: Dictionary) -> void:
 		if fired.has(owner) or (bool(invoke.get("main_target_only",false)) and not bool(attack.get("main_target",true))): continue
 		if world.rng.randf() >= clampf(float(invoke.get("chance",0)), 0, 1): continue
 		fired[owner] = true
-		if invoke.spell.has("pc_area"): approx_pc_area(owner, invoke.spell, target)
+		if invoke.spell.has("pc_area"): approx_pc_area(owner, invoke.spell, target, Catalog.SOURCE523.PROC_TARGET_LIMIT)
 		else: approx_cast_child(owner, invoke.spell, target)
 
 ## TWILIGHT 근사 (4) "이동기": move next to the target (walkable cell only).
@@ -2282,8 +2284,12 @@ func approx_cast_child(owner: String, child: Dictionary, target: TwilightMonster
 					# report 2026-12-07). Without either nothing is drawn.
 					_approx_target_effect(record, "success", target)
 				return
-			if not is_instance_valid(target) or world.rng.randf() >= clampf(float(child.get("hit_chance",1)), 0, 1): return
-			status.set_modifiers(target, "approx523:" + owner, world.rng.randf_range(float(span[0]), float(span[1])), child.get("modifiers",{}))
+			if not is_instance_valid(target): return
+			# CannotSee stops a monster's attacks as a control does, so a boss
+			# keeps the status factors against it.
+			var blinds_boss: bool = target.is_boss and child.get("modifiers",{}).has("source_cannot_see")
+			if world.rng.randf() >= clampf(float(child.get("hit_chance",1)), 0, 1) * (float(status.rules.get("boss_chance_factor",.35)) if blinds_boss else 1.0): return
+			status.set_modifiers(target, "approx523:" + owner, world.rng.randf_range(float(span[0]), float(span[1])) * (float(status.rules.get("boss_duration_factor",.35)) if blinds_boss else 1.0), child.get("modifiers",{}))
 			event_counts["approx_spell:"+owner] = int(event_counts.get("approx_spell:"+owner,0)) + 1
 			_approx_target_effect(record, "success", target)
 		"heal_pct":

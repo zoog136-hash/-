@@ -81,6 +81,7 @@ func stages() -> void:
 	suit("다크엘프", ["쉐도우 블라인드"], "크로우")
 	card(0, 0)
 	t.check(t.resolved("쉐도우 블라인드").approx_child.modifiers.get("source_melee_hit", 0.0) == 0.0, "쉐도우 블라인드 lowers no accuracy before stage 1")
+	shadow_blind()
 	card(6641, 2)
 	t.check(near(t.resolved("쉐도우 블라인드").approx_child.modifiers.get("source_melee_hit", 0.0), row_value(41621, "MeleeHit", 2, "BuffBonus", "BuffClassID")), "쉐도우 블라인드 accuracy of stage 2")
 	# A bound skill's child spell (하울 48551 -> 114342).
@@ -96,7 +97,23 @@ func stages() -> void:
 	t.check(near(t.catalog.approx_invoke_list()[0].chance, 0.14), "다크 임팩트 chance of stage 3")
 	suit("마검사", ["샌드 스톰"], "양손검")
 	card(spell("샌드 스톰"), 1)
-	t.check(int(t.catalog.approx_invoke_list()[0].spell.base) == int(row_value(97122, "SpellDamageBase", 1)), "샌드 스톰 damage of stage 1")
+	t.catalog.stat("hp") # the catalog checks its signature before options() is read
+	t.check(int(t.procs.options()[0].waves[0].base) == int(row_value(97122, "SpellDamageBase", 1)), "샌드 스톰 damage of stage 1")
+	# A stage row at CharacterLevel 0 replaces the base row at level 1 (58533).
+	suit("총사", ["마크스맨"], "라이플")
+	for stage: int in [0, 1, 2, 3]:
+		card(spell("마크스맨"), stage)
+		var fires: Array = t.catalog.approx_invoke_list()
+		var chance: float = row_value(58533, "InvokeOption", stage, "BuffBonus", "BuffClassID") / 1000000.0
+		t.check(fires.size() == 1 and near(fires[0].chance, chance), "마크스맨 fires at %s in stage %d: %s" % [chance, stage, fires.map(func(row: Dictionary) -> float: return row.chance)])
+		if stage == 3: t.check(near(fires[0].chance, 0.16), "마크스맨 16% in stage 3")
+	suit("요정", ["이글 아이", "이글 아이(스피릿)"], "활")
+	card(0, 0)
+	var plain: int = t.resolved("이글 아이(스피릿)").source_approx523.invokes.size()
+	card(spell("이글 아이(스피릿)"), 3)
+	var rows: Array = t.resolved("이글 아이(스피릿)").get("source_approx523", {}).get("invokes", [])
+	t.check(plain > 0 and rows.size() == plain and rows.all(func(row: Dictionary) -> bool: return near(row.chance, 0.16)), "이글 아이(스피릿) keeps one row per option in stage 3: %s" % [rows.map(func(row: Dictionary) -> float: return row.chance)])
+	t.check(near(t.catalog.source523.stage_link_value(link_of(58533, 0), 3, 130000.0), 160000.0), "a single linked row follows the same rule")
 	suit("투사", ["체인 플레임"], "체인소드")
 	card(0, 0)
 	t.catalog.stat("hp") # the catalog checks its signature before options() is read
@@ -174,8 +191,7 @@ func child_areas() -> void:
 	suit("마검사", ["샌드 스톰"], "양손검")
 	var ring: Array = [weak(Vector2(40, 0)), weak(Vector2(-90, 0)), weak(Vector2(0, 130))]
 	var outside: TwilightMonster = weak(Vector2(200, 0))
-	t.skills.approx_pc_area(t.record("샌드 스톰").id, t.catalog.approx_invoke_list()[0].spell, ring[0])
-	t.check(hurt(ring) == 3 and outside.hp == outside.max_hp, "샌드 스톰 97122 strikes everyone within 3 cells of the caster: %d" % hurt(ring))
+	sand_storm(ring, outside)
 	t.world._clear_monsters()
 
 func reference_rows() -> void:
@@ -192,7 +208,7 @@ func reference_rows() -> void:
 	t.check(t.resolved("썬더 플릭").get("source523_weapon_attack", false) and int(t.resolved("썬더 플릭").get("source_addition_hit", 0)) == 200, "썬더 플릭 107273 is a weapon attack with +200 accuracy")
 	suit("마법사", ["디크리즈 웨이트", "메디테이션"], "지팡이")
 	t.check(near(t.resolved("디크리즈 웨이트").stats.weight, row_value(21, "CarryPlus", 0, "BuffBonus", "BuffClassID") / 100.0), "디크리즈 웨이트 carries 180")
-	t.check(t.cast("메디테이션") or true, "")
+	t.check(t.cast("메디테이션") and t.world.active_skill_buffs.has("메디테이션"), "메디테이션 runs as a buff")
 	t.world.mp = 10
 	t.pass_time(10.0)
 	t.check(t.world.mp == 10, "메디테이션 gives no MP between the recovery ticks: %d" % t.world.mp)
@@ -202,7 +218,7 @@ func reference_rows() -> void:
 	t.world.active_skill_buffs.erase("메디테이션")
 	tick.tick(t.world, 30.0)
 	var plain: int = t.world.mp - 10
-	t.cast("메디테이션")
+	t.check(t.cast("메디테이션") and t.world.active_skill_buffs.has("메디테이션"), "메디테이션 runs again")
 	t.world.inventory.clear()
 	t.world.mp = 10
 	t.world.source_item_regen_elapsed = 0.0
@@ -251,14 +267,116 @@ func chances() -> void:
 	t.check(t.skills.status.modifier(victim, "mr") == 0.0, "마나 드레인 lowers no magic resistance")
 	victim.undead = true
 	t.check(near(t.skills.turn_undead_chance(t.resolved("턴 언데드"), victim), 0.3), "턴 언데드 81 base chance 30%%: %s" % t.skills.turn_undead_chance(t.resolved("턴 언데드"), victim))
+	turn_undead()
+	t.world._clear_monsters()
+
+## The real impact: a kill or a failure, and 버서커스 on half of the failures.
+func turn_undead() -> void:
+	t.world._clear_monsters()
 	var skill: Dictionary = t.resolved("턴 언데드")
+	var killed: int = 0
+	var failed: int = 0
 	var marked: int = 0
+	var last: TwilightMonster = null
+	for i: int in 400:
+		var undead: TwilightMonster = weak(Vector2(60, 0))
+		undead.undead = true
+		t.skills.resolve_turn_undead(skill, undead)
+		var raging: bool = t.skills.status.modifier(undead, "source_melee_hit") == 8.0
+		if undead.dead:
+			killed += 1
+			if raging or t.skills.status.debuffs.has(undead.get_instance_id()): t.check(false, "a killed undead keeps no 버서커스")
+		else:
+			failed += 1
+			if undead.hp != undead.max_hp: t.check(false, "a failure deals no damage")
+			if raging:
+				marked += 1
+				if t.skills.status.modifier(undead, "ac") != 10.0 or t.skills.status.modifier(undead, "source_melee_damage") != 2.0: t.check(false, "버서커스: AC +10 and melee damage +2")
+				if last == null: last = undead; continue
+		undead.free()
+	t.evidence["턴 언데드 killed/failed/marked"] = [killed, failed, marked]
+	t.check(absi(killed - 120) < 37, "턴 언데드 kills 30%%: %d of 400" % killed)
+	t.check(absf(marked - failed * 0.5) < 4.0 * sqrt(failed * 0.25), "half of the failures leave 버서커스: %d of %d" % [marked, failed])
+	if not t.check(is_instance_valid(last), "a failed undead to watch"): return
+	t.skills.status.tick(319.0)
+	t.check(t.skills.status.modifier(last, "source_melee_hit") == 8.0, "버서커스 still runs at 319 s")
+	t.skills.status.tick(1.5)
+	t.check(t.skills.status.modifier(last, "source_melee_hit") == 0.0 and t.skills.status.modifier(last, "source_melee_damage") == 0.0 and t.skills.status.modifier(last, "ac") == 0.0, "and is gone after 320 s")
+
+func link_of(buff: int, stage: int) -> int:
+	for row: Dictionary in t.SOURCE.related("BuffBonus", "BuffClassID", buff):
+		if int(row.MinSpellLevel) == stage: return int(row.ID)
+	return 0
+
+## 6641 -> 41621: MoveSpeedDecrease 60% and CannotSee for 4-6 s at 50%.
+func shadow_blind() -> void:
+	var victim: TwilightMonster = weak(Vector2(60, 0))
+	var slow: float = 1.0 - row_value(41621, "MoveSpeedDecrease", 0, "BuffBonus", "BuffClassID") / 1000000.0
+	t.success_rate("쉐도우 블라인드", row_value(6641, "SpellHitProbabilityBase") / 1000000.0, 200, func() -> bool:
+		t.skills.status.clear()
+		if victim.source_option_cannot_see() or victim.source_523_speed_factor() != 1.0: t.check(false, "cleared debuffs leave the monster")
+		blind_press(victim)
+		var blind: bool = victim.source_option_cannot_see()
+		if blind != near(victim.source_523_speed_factor(), slow): t.check(false, "sight and movement land together")
+		return blind)
+	t.skills.status.clear()
+	for i: int in 60:
+		if not victim.source_option_cannot_see(): blind_press(victim)
+	t.check(near(victim.source_523_speed_factor(), slow), "쉐도우 블라인드 slows to %s: %s" % [slow, victim.source_523_speed_factor()])
+	t.pass_time(3.0)
+	t.check(victim.source_option_cannot_see(), "it lasts at least 4 s")
+	t.pass_time(3.2)
+	t.check(not victim.source_option_cannot_see() and victim.source_523_speed_factor() == 1.0, "and both end after 6 s")
+	# A boss keeps its status factors: it cannot be kept blind.
+	var boss: TwilightMonster = weak(Vector2(60, 0))
+	boss.is_boss = true
+	var blind_count: int = 0
+	var longest: float = 0.0
 	for i: int in 200:
 		t.skills.status.clear()
-		t.skills._turn_undead_side_effect(skill, victim)
-		if t.skills.status.modifier(victim, "source_melee_hit") == 8.0 and t.skills.status.modifier(victim, "ac") == 10.0: marked += 1
-	t.check(absi(marked - 100) < 32, "half of the failures leave 버서커스: %d of 200" % marked)
+		t.skills.approx_cast_child(t.record("쉐도우 블라인드").id, t.resolved("쉐도우 블라인드").approx_child, boss)
+		if boss.source_option_cannot_see():
+			blind_count += 1
+			longest = maxf(longest, float(t.skills.status.debuffs[boss.get_instance_id()].remaining))
+	t.check(absi(blind_count - 35) < 22 and longest <= 6.0 * 0.35 + 0.01, "a boss: 17.5%% and at most 2.1 s: %d of 200, %.2f s" % [blind_count, longest])
+	t.skills.status.clear()
 	t.world._clear_monsters()
+
+func blind_press(victim: TwilightMonster) -> void:
+	t.world.mp = 100
+	t.cast("쉐도우 블라인드", victim)
+
+## 95162 -> 17342 -> 97122: ON pays 3 crystals and strikes around the caster.
+func sand_storm(ring: Array, outside: TwilightMonster) -> void:
+	var id: String = t.record("샌드 스톰").id
+	t.original_rows(id)
+	t.check(str(t.resolved("샌드 스톰").mode) == "toggle_proc" and t.catalog.approx_invoke_list().is_empty(), "샌드 스톰 95162 is an ON/OFF proc and has no second path")
+	var item: String = "에테르 결정체"
+	var fire: Callable = func(count: int) -> int:
+		var before: int = int(t.skills.event_counts.get("proc523:%s:0" % id, 0))
+		for i: int in count: t.procs.on_attack(ring[0], {"attack_type":"melee", "by_spell":false, "main_target":true}, {}, true)
+		return int(t.skills.event_counts.get("proc523:%s:0" % id, 0)) - before
+	t.world.inventory[item] = 3000
+	t.skills.toggles[id] = false
+	t.check(fire.call(300) == 0 and int(t.world.inventory[item]) == 3000 and hurt(ring) == 0, "OFF fires nothing and pays nothing")
+	t.skills.toggles[id] = true
+	var fired: int = fire.call(400)
+	t.check(absi(fired - 36) < 24, "ON fires at 9%%: %d of 400" % fired)
+	t.check(int(t.world.inventory[item]) == 3000 - 3 * fired, "each one pays 3 crystals: %d left after %d" % [int(t.world.inventory[item]), fired])
+	t.check(hurt(ring) == 3 and outside.hp == outside.max_hp, "샌드 스톰 97122 strikes everyone within 3 cells of the caster: %d" % hurt(ring))
+	heal_up(ring)
+	t.world.inventory[item] = 2
+	t.check(fire.call(200) == 0 and int(t.world.inventory[item]) == 2 and hurt(ring) == 0, "without 3 crystals it does not fire")
+	t.skills.toggles.erase(id)
+	# A normal attack's proc strikes 8 of a crowd at most.
+	t.world.inventory[item] = 3000
+	t.skills.toggles[id] = true
+	for i: int in 9: ring.append(weak(Vector2(20 + i * 5, 30)))
+	heal_up(ring)
+	for i: int in 200:
+		if hurt(ring) == 0: fire.call(1)
+	t.check(hurt(ring) == 8, "8 of 12 in one frame: %d" % hurt(ring))
+	t.skills.toggles.erase(id)
 
 func multi_shot() -> void:
 	suit("총사", ["멀티 샷"], "라이플")

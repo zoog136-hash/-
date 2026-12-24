@@ -311,6 +311,12 @@ func cast_once(record: Dictionary) -> Dictionary:
 	world.selected_monster = target
 	world.hp = int(world._effective_max_hp() * 0.5)
 	world.mp = 0 if str(resolved.get("mode","")) == "convert" else maxi(world._effective_max_mp(), 100000)
+	# 마나 드레인: a target with MP and room for it in the caster's own.
+	var drains: bool = resolved.has("source_drain_mp")
+	if drains:
+		target.mp = 200
+		world.mp = int(world._effective_max_mp() * 0.5)
+	var target_mp: int = target.mp
 	world.player.clear_status_effects()
 	service.estimated_nodes.cloak_lock = 0.0
 	if str(resolved.get("mode","")) == "cleanse" or resolved.get("statuses",[]).has("poison") or resolved.get("reference_cleanse",[]).has("poison"): world.player.apply_poison(10,1)
@@ -343,6 +349,7 @@ func cast_once(record: Dictionary) -> Dictionary:
 		if not service.status.debuffs.get(target.get_instance_id(),{}).get("sources",{}).is_empty(): out.changed.append("debuff")
 		if target.stun_remaining > 0 or target.hold_remaining > 0 or target.fear_remaining > 0 or target.slow_remaining > 0 or target.bleed_remaining > 0 or target.silence_remaining > 0 or target.poison_remaining > 0: out.changed.append("status")
 		if target.aggro_remaining > 2.0: out.changed.append("taunt")
+		if drains and target.mp < target_mp and world.mp > mp_before - int(resolved.get("mp", 0)): out.changed.append("mana_drain")
 	elif cast: out.changed.append("damage")
 	for key: String in before:
 		if before[key] != after[key]: out.changed.append(key)
@@ -468,7 +475,8 @@ func live_all() -> void:
 			unequip_weapon()
 			if not c.enabled(r): equip_for(r)
 			var outcome: Dictionary = {}
-			for attempt: int in 30:
+			# 마나 드레인 lands at 20 %: 30 presses would still miss once in 800 runs.
+			for attempt: int in 90 if res.has("source_drain_mp") else 30:
 				outcome = await cast_once(r)
 				if outcome.effect: break
 			if outcome.effect: counts.measured += 1

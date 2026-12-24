@@ -2,6 +2,15 @@
  "schema": 1,
  "note": "Same form as original_procs523.json (its note explains the fields).",
  "skills": {
+  "lmref_b13718b324e4a37d": {
+   "name": "샌드 스톰",
+   "rows": "95162 (#OFF) -> 97132 (#ON) BuffClass 80492 -> 275692: InvokeOption 17342 (에테르 결정체 3) -> 97122 (Self, TargetAreaRadius 3)",
+   "summary": "켜면 일반 공격이 명중할 때 9% 확률로 에테르 결정체 3개를 쓰고 주변 3칸의 적을 공격합니다.",
+   "set": {"power": 129, "proc_chance": 0.09, "attack_type": "melee", "element": "physical", "radius": 144, "proc_items": {"에테르 결정체": 3}},
+   "options": [
+    {"toggle": true, "chance": 0.09, "items": {"에테르 결정체": 3}, "waves": [{"shape": "self_circle", "cells": 3, "base": 129, "dice": 7, "sides": 5, "weapon": true, "spell": 97122}], "link": 275692, "option": 17342}
+   ]
+  },
   "lm_9e207b108d2877cd": {
    "name": "팔랑크스",
    "rows": "95062 -> 268272 -> 96152 (5 s, CastDelay 100) BuffClass 79802; levels 277032, 277042, 277052",

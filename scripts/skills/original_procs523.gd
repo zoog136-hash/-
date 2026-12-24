@@ -10,7 +10,7 @@ extends RefCounted
 ##  - a wave marked SpellWeaponBasedDamage adds its base + dice to the weapon
 ##    attack, as every other such skill here does;
 ##  - CastDelay of the invoked check spell is the proc's reuse time;
-##  - TargetLimitCount 0 names no limit: everyone in the area (2026-12-23, was 8);
+##  - TargetLimitCount 0 is the usual 8 targets;
 ##  - a delayed wave starts where the caster (or its target) then is, and the
 ##    waves left stop on death, a map change or when the skill is turned off;
 ##  - procs land without a hit roll and start no other proc, as before.
@@ -19,7 +19,7 @@ const PATH := "res://data/skills/original_procs523%s.json"
 const PARTS := ["", "_elf", "_berserker", "_reaper", "_thunder", "_rune", "_darkelf", "_darkknight", "_holyknight", "_gunner"]
 const CELL := 48.0
 const STACK = preload("res://scripts/loot/current523_native_stack.gd")
-const DEFAULT_TARGETS := 999
+const DEFAULT_TARGETS := 8
 
 static var _data: Dictionary = {}
 

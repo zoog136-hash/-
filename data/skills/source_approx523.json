@@ -456,6 +456,10 @@
       "checked": "2026-11-16"
     },
     "attack_types": {"0": ["melee", "ranged", "magic"], "1": ["melee"], "2": ["ranged"], "3": ["magic"], "52": ["melee"], "62": ["ranged"], "72": ["melee", "magic"]},
-    "attack_types_note": "원본 AttackType(0 All, 1 Melee, 2 Range, 3 Magic, 52 SpellMelee, 62 SpellRange, 72 MeleeMagic). 42 Dark는 게임에 없는 공격 종류라 적용하지 않는다. BySpellAttack=false는 일반 공격, true는 스킬 공격에만."
+    "attack_types_note": "원본 AttackType(0 All, 1 Melee, 2 Range, 3 Magic, 52 SpellMelee, 62 SpellRange, 72 MeleeMagic). 42 Dark는 게임에 없는 공격 종류라 적용하지 않는다. BySpellAttack=false는 일반 공격, true는 스킬 공격에만.",
+    "own_path_note": "발동을 다른 곳에서 이미 실행하는 스킬. procs = original_procs523*.json.",
+    "own_path": {
+      "lmref_b13718b324e4a37d": {"name": "샌드 스톰", "spell_id": 95162, "why": "procs"}
+    }
   }
 }

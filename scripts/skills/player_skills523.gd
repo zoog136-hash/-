@@ -308,13 +308,19 @@ var _stage_from: Dictionary = {}
 var _stage_memo: Dictionary = {}
 var _stage_generation: int = -1
 
+## CharacterLevel 0 and 1 both mean every level: 마크스맨 58533 has its base row
+## at level 1 and its stage rows at level 0.
+static func _level_bracket(link: Dictionary) -> int:
+	var level: int = int(link.get("CharacterLevel", 0))
+	return 0 if level <= 1 else level
+
 static func rows_at_stage(rows: Array, stage: int) -> Array:
 	var best: Dictionary = {}
 	var keys: Array[String] = []
 	for entry: Dictionary in rows:
 		var level: int = int(entry.link.get("MinSpellLevel", 0))
 		var key: String = "%d|%d|%d|%d|%d" % [int(entry.bonus.get("BonusTypeID", -1)), int(entry.bonus.get("BonusApplicationTypeID", 0)), int(entry.bonus.get("BonusApplicationTargetID", 0)),
-			int(entry.link.get("CharacterLevel", 0)), int(entry.link.get("CharacterClass", 0))]
+			_level_bracket(entry.link), int(entry.link.get("CharacterClass", 0))]
 		keys.append(key)
 		if level <= stage and level > int(best.get(key, -1)): best[key] = level
 	var result: Array = []
@@ -490,7 +496,7 @@ func _read_stage_link(link_id: int, stage: int, base: float) -> float:
 	var own: Dictionary = SOURCE_ROWS.row("Bonus", int(link.BonusID))
 	var best: int = 0
 	for row: Dictionary in SOURCE_ROWS.related("BuffBonus", "BuffClassID", int(link.BuffClassID)):
-		if int(row.get("MinSpellLevel", 0)) <= best or int(row.MinSpellLevel) > stage or int(row.get("CharacterLevel", 0)) != int(link.get("CharacterLevel", 0)): continue
+		if int(row.get("MinSpellLevel", 0)) <= best or int(row.MinSpellLevel) > stage or _level_bracket(row) != _level_bracket(link): continue
 		var bonus: Dictionary = SOURCE_ROWS.row("Bonus", int(row.BonusID))
 		if bonus.get("BonusTypeID") != own.get("BonusTypeID") or bonus.get("BonusApplicationTypeID") != own.get("BonusApplicationTypeID") or bonus.get("BonusApplicationTargetID") != own.get("BonusApplicationTargetID"): continue
 		best = int(row.MinSpellLevel)
@@ -568,7 +574,8 @@ const APPROX_EXTRA_EFFECTS := true
 ## Upper bound for an original SpellAttackMultiple (the existing marker launch
 ## bound; the largest 523 player value is 4).
 const MAX_SOURCE_HITS := 12
-const APPROX_TARGET_FIELDS := {"ArmorClass":["ac",1,-1.0],"AttackedMeleeDamageScale":["taken",3,0.000001]}
+const APPROX_TARGET_FIELDS := {"ArmorClass":["ac",1,-1.0],"AttackedMeleeDamageScale":["taken",3,0.000001],
+	"MoveSpeedDecrease":["source_move_decrease_pct",3,0.0001],"CannotSee":["source_cannot_see",20,1.0]}
 ## Enemy-PC area target kinds: 244 PCEnemyNCompanyButEnemyClan, 352
 ## AlertPCEnemyNCompanyButEnemyClan.
 const PC_AREA_TARGET_KINDS := [244, 352]
@@ -598,6 +605,9 @@ const SECTOR_TARGETING := 111
 ## TargetLimitCount 0 and no SampleTargetMaxCount: the rows and the texts
 ## ("3칸 내 적", "3칸 내 PC 또는 NPC 모두") name no limit.
 const NO_TARGET_LIMIT := 999
+## A normal attack's procs keep the former 8 (TWILIGHT value, no row names it):
+## each target costs about 2 ms in the frame of the attack.
+const PROC_TARGET_LIMIT := 8
 
 static func _hostile_kind(kind_id: int) -> bool:
 	if kind_id in PC_AREA_TARGET_KINDS: return true
@@ -804,13 +814,10 @@ func _approx_buff_child(spell_id: int, buff_id: int, values: Dictionary, base: D
 	if low <= 0 or high < low: return {"reason":"%d 지속시간 없음" % spell_id}
 	var modifiers: Dictionary = {}
 	var control: Dictionary = {}
-	var later: bool = false # only its stage rows have a receiver (쉐도우 블라인드 41621)
 	for entry: Dictionary in buff.get("bonuses",[]):
 		var t: Dictionary = entry.get("type",{}); var b: Dictionary = entry.get("bonus",{}); var name: String = str(t.get("Name",""))
 		# A stage row replaces the base row (rows_at_stage); it is never added to it.
-		if int(entry.get("link",{}).get("MinSpellLevel",0)) != 0:
-			later = later or EQUIPMENT_SPELLS.BUFF_FIELDS.has(name) or APPROX_TARGET_FIELDS.has(name)
-			continue
+		if int(entry.get("link",{}).get("MinSpellLevel",0)) != 0: continue
 		var field: Array = EQUIPMENT_SPELLS.BUFF_FIELDS.get(name, APPROX_TARGET_FIELDS.get(name, []) if APPROX_EXTRA_EFFECTS else [])
 		if APPROX_EXTRA_EFFECTS and name in ["CannotMove","CannotAttack","CannotCastSpell","CannotCastSkill","PoisonDamageDiceNumber","PoisonDamageDiceSpotCount"] and _source_integer(b.get("Value")):
 			control[name] = int(b.Value); continue
@@ -829,7 +836,7 @@ func _approx_buff_child(spell_id: int, buff_id: int, values: Dictionary, base: D
 	elif control.has("CannotCastSpell") or control.has("CannotCastSkill"): status_kind = "silence"
 	elif control.has("PoisonDamageDiceNumber"):
 		status_kind = "poison"; tick = maxi(1, int(round(float(control.PoisonDamageDiceNumber) * (float(control.get("PoisonDamageDiceSpotCount",1)) + 1.0) / 2.0)))
-	if modifiers.is_empty() and status_kind.is_empty() and not later: return {"reason":"대상 버프 %d 받는 곳 없음" % buff_id}
+	if modifiers.is_empty() and status_kind.is_empty(): return {"reason":"대상 버프 %d 받는 곳 없음" % buff_id}
 	if not status_kind.is_empty(): base.merge({"status":status_kind,"tick_damage":tick})
 	var chance := 1.0
 	if values.has("SpellHitProbabilityBase"):
@@ -847,6 +854,7 @@ func source_approx_passive(id: String, job: String, given_profile: Dictionary = 
 	var direct: Dictionary = basic.get("direct",{}).get(owner_id,{})
 	var profile: Dictionary = given_profile if not given_profile.is_empty() else _profile(id)
 	if profile.is_empty() or int(policy.get("schema",0)) != 1: return {"reason":"근사 규칙 파일 없음"}
+	if policy.get("invokes",{}).get("own_path",{}).has(id): return {"reason":"발동을 따로 실행하는 스킬"}
 	var row: Dictionary = profile.row
 	# A party aura whose own text says "패시브" (프라임 오더) is on while learned.
 	if int(row.SpellTypeID) != 3 and not bool(direct.get("aura",false)): return {"reason":"액티브 주문"}

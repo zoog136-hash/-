@@ -8,7 +8,9 @@ func _init() -> void:
 	rules = preload("res://scripts/skills/skill_catalog.gd").read_json("status_rules.json")
 
 func clear() -> void:
+	var held: Array = debuffs.values()
 	debuffs.clear()
+	for entry: Dictionary in held: _sync_target(entry, {})
 
 static func same_life(entry: Dictionary, target: Node) -> bool:
 	return is_instance_valid(target) and int(entry.get("life_id", -1)) == int(target.get("life_id"))
@@ -38,11 +40,19 @@ func refresh_entry(key: int) -> void:
 		# CUSTOM_BALANCE: keep the latest live value for an overlapping field,
 		# without adding sources together or erasing unrelated modifier fields.
 		values.merge(effect.values, true)
+	_sync_target(entry, values)
 	if sources.is_empty():
 		debuffs.erase(key)
 	else:
 		entry.remaining = remaining
 		entry.values = values
+
+## The movement and sight rows act on the actor itself, only when they change.
+static func _sync_target(entry: Dictionary, values: Dictionary) -> void:
+	if not entry.get("target") is WeakRef: return
+	var target: Node = entry.target.get_ref()
+	if not same_life(entry, target) or not target.has_method("set_source_debuff_state"): return
+	target.set_source_debuff_state(float(values.get("source_move_decrease_pct", 0)), float(values.get("source_cannot_see", 0)) > 0)
 
 func set_modifiers(target: Node, source: String, duration: float, values: Dictionary) -> void:
 	if not is_instance_valid(target) or target.dead: return
