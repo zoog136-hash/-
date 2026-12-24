@@ -1916,9 +1916,9 @@ var progress_runs: int=0
 ## when kept): they name the result, which the bar and the 제작 결과 window
 ## have yet to show. _end_progress writes the log line; the notice is not
 ## needed beside the result window.
-func hold_craft_report(notice: String, line: String) -> bool:
+func hold_craft_report(text: String, notice: bool) -> bool:
 	if _progress.is_empty():return false
-	_progress["report"]=(_progress.get("report",[]) as Array)+[[notice,line]]
+	_progress["report"]=(_progress.get("report",[]) as Array)+[[text,notice]]
 	return true
 
 func progress_active() -> bool:
@@ -1987,8 +1987,11 @@ func _end_progress() -> void:
 func _report_craft(report: Array, result_shown: bool) -> void:
 	var hud: Node=_hud.get_ref() if _hud!=null else null
 	if report.is_empty() or hud==null:return
-	if not result_shown:hud.show_message(report[-1][0])
-	for made: Array in report:hud.append_log(made[1])
+	var notice: String=""
+	for told: Array in report:
+		if told[1]:notice=told[0]
+		else:hud.append_log(told[0])
+	if not result_shown and not notice.is_empty():hud.show_message(notice)
 
 func _present_saved_result(entry: Dictionary, entries: Array=[]) -> bool:
 	var world: Node=_world.get_ref() if _world!=null else null
