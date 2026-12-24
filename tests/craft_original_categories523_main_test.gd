@@ -151,6 +151,8 @@ func runtime() -> void:
 		forge._choose_recipe(STAR)
 		var star_rows: Array = forge._craft_materials(forge._craft_quote())
 		check(star_rows[0].held == 25 and star_rows[0].need == 10, "the chosen recipe shows held and needed materials: " + str(star_rows.map(func(row: Dictionary) -> Array: return [row.name, row.held, row.need])))
+		preload("res://scripts/loot/patch523_item_inventory.gd").commit(world, [{"item_class_id":int(star_rows[1].id),"amount":20,"bless_raw":1,"enchant":0}], {"kind":"twilight_debug_catalog","initial_level_origin":"twilight_debug_default_zero"})
+		forge._restage()
 		var built: Node2D = forge._scene
 		forge._set_amount(1)
 		check(forge.amount == 2 and is_same(forge._scene, built) and forge._craft_materials(forge._craft_quote())[0].need == 20, "a count press rewrites the built window")
