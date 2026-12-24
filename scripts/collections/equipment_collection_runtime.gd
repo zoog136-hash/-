@@ -7,6 +7,7 @@ const SourceRows = preload("res://scripts/resources/current523_definition_rows.g
 const NativeFields = preload("res://scripts/loot/current523_native_fields.gd")
 const NativeProjection = preload("res://scripts/loot/current523_native_item_projection.gd")
 const BUILT_IN_DATA = preload("res://scripts/resources/built_in_startup_data.gd")
+const CardRules = preload("res://scripts/cards/native_collection_rules.gd")
 const PATH: String = "res://data/collections/equipment_collections.json"
 const SAVE_KEY: String = "equipment_collections"
 var world
@@ -154,6 +155,10 @@ func bonus(key: String) -> float:
 	return float(totals.get(key,0.0))
 
 func catalog_bonus(key: String) -> int:
+	if CATALOG_CODES.has(key):
+		var total: float = 0.0
+		for code: String in CATALOG_CODES[key]: total += float(totals.get(code,0.0))
+		return int(total)
 	return Stats.catalog_bonus(totals,key)
 
 func stat_record() -> Dictionary:
@@ -167,6 +172,34 @@ func _rebuild() -> void:
 	totals = core.bonuses(progress)
 	_merge_item_book(original)
 	bonus_record = Stats.record(totals)
+	bonus_record.merge(CardRules.stat_record_additions(totals),true)
+	if totals.has(BLESSING_SAVING): bonus_record["blessing_consumption_reduction_pct"] = totals[BLESSING_SAVING]
+	_share_with_card_readers(original.get("totals", {}))
+
+## World catalog keys the item collections add to, beside the ones of
+## equipment_collection_stats. A general "대미지 감소" counts in the monster
+## total and in its own key (against AI users too).
+const CATALOG_CODES: Dictionary = {"pve_damage_reduction_pct":["pve_damage_reduction:percent","damage_reduction:percent"], "damage_reduction_pct":["damage_reduction:percent"],
+	"potionHealFlat":["potion_heal:flat"], "potionHealPct":["potion_heal:percent"], "damage_reduction_ignore":["damage_reduction_ignore:flat"],
+	"melee_reduction_ignore":["melee_reduction_ignore:flat"], "ranged_reduction_ignore":["ranged_reduction_ignore:flat"], "magic_reduction_ignore":["magic_reduction_ignore:flat"]}
+const BLESSING_SAVING: String = "blessing_consumption:percent"
+## Codes World reads from this runtime itself (_pvp_stat, the potion cooldown).
+const OWN_CODES: Array[String] = ["pvp_damage_amplification:percent", "potion_cooldown:percent", BLESSING_SAVING]
+
+## Hands every other item collection reward to the card collections' readers
+## (hit, reduction, block, recovery ...), which know the same codes. A code
+## counted here is left out, so nothing counts twice.
+func _share_with_card_readers(rewards: Dictionary) -> void:
+	var cards: Variant = world.get("card_collections") if world != null else null
+	if cards == null or cards.get("item_book_codes") == null: return
+	var shared: Dictionary = {}
+	for code: String in rewards:
+		if Stats.SUPPORTED.has(code) or OWN_CODES.has(code) or CardRules.NATIVE_RECORD_FIELDS.has(code): continue
+		if CATALOG_CODES.values().any(func(codes: Array) -> bool: return codes.has(code)): continue
+		shared[code] = rewards[code]
+	if shared == cards.item_book_codes: return
+	cards.item_book_codes = shared
+	world.set("equipment_effects_dirty", true)
 
 ## Legacy collections whose linked original collection is complete (world.item_book523).
 var suppressed_by_item_book: Dictionary = {}
