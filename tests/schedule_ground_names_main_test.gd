@@ -8,7 +8,7 @@ extends SceneTree
 ## wide) does not clip, so the tagged name ran under the Sp_Icn_Pay coin.
 ## Pack-free: the tag stripping.
 ## With --source523-pack on actual Main: 전체 메뉴 → 스케줄 by touch; all 80
-## ground names are distinct, none keeps a [tag], every mounted row draws its
+## ground names are distinct in their list, none keeps a [tag], every mounted row draws its
 ## name in one line, and every ground's name (measured with the row's font)
 ## ends left of the coin (or the 다이아 icon of a 하딘 row, or the price where a
 ## row has neither). Names that still reach it are listed in evidence.
@@ -17,6 +17,7 @@ extends SceneTree
 const QA=preload("res://tests/qa_class_selection.gd")
 const PRESENCE=preload("res://tests/pack_presence.gd")
 const WINDOW=preload("res://scripts/ui/original_ui/source_main_schedule_window.gd")
+const ROWS=preload("res://scripts/resources/current523_definition_rows.gd")
 const METRICS=preload("res://scripts/ui/original_ui/source_font_metrics.gd")
 const Menu=preload("res://scripts/ui/original_ui/source_main_menu_bindings.gd")
 const Shell=preload("res://tests/source_full_menu_shell_main_test.gd")
@@ -117,19 +118,27 @@ func main(world: Node) -> bool:
 	await frames(20)
 	if not check(controller.feature_window_is_open("schedule"),"스케줄 opens the original Schedule_All"):return true
 	var names: Dictionary={}
+	var in_category: Dictionary={}
 	var by_category: Dictionary={}
 	var currency_of: Dictionary={}
 	var icons: Dictionary={}
 	for entry: Dictionary in world.auto_hunting_destinations().get("entries",[]):
 		var name: String=WINDOW.entry_name(entry)
 		names[name]=int(names.get(name,0))+1
-		currency_of[name]=int(entry.currency.ID)
 		var category: int=int(entry.category.ID)
+		var place: String="%d %s" % [category,name]
+		currency_of[place]=int(entry.currency.ID)
+		in_category[place]=int(in_category.get(place,0))+1
+		if category==1:
+			var text: String=str(ROWS.row("DescData_Korean",int(entry.destinations[0].territory.DescID)).get("Description",""))
+			check(not text.is_empty() and name==text,"a 특수 던전 shows its place's client text: "+name)
+		check(not name.get_slice("_",name.get_slice_count("_")-1).is_valid_int(),"no internal number in a name: "+name)
 		if not by_category.has(category):by_category[category]=[]
 		by_category[category].append(name)
-	var repeated: Array=names.keys().filter(func(name: String) -> bool:return int(names[name])>1)
-	evidence["grounds"]=names.size()
-	check(names.size()>=80 and repeated.is_empty(),"every ground's name is distinct (%d names, repeated %s)" % [names.size(),str(repeated)])
+	# 고대 거인의 무덤 is a special dungeon and a 하딘 arrival: one per list.
+	var repeated: Array=in_category.keys().filter(func(place: String) -> bool:return int(in_category[place])>1)
+	evidence["grounds"]=in_category.size()
+	check(in_category.size()>=80 and repeated.is_empty(),"every ground's name is distinct in its list (%d names, repeated %s)" % [in_category.size(),str(repeated)])
 	check(names.keys().all(func(name: String) -> bool:return not name.is_empty() and not name.begins_with("[")),"no name is empty or keeps an internal [tag]")
 	var measured: Array=[]
 	var reaching: Array=[]
@@ -149,7 +158,7 @@ func main(world: Node) -> bool:
 			var block: Rect2=label.source_block()
 			var transform: Transform2D=label.get_global_transform_with_canvas()
 			var left: float=(transform*Vector2(float(placements[0].x) if not placements.is_empty() else 0.0,block.position.y)).x
-			var coin: Rect2=icon_checks(row,category,text,int(currency_of.get(text,0)),icons)
+			var coin: Rect2=icon_checks(row,category,text,int(currency_of.get("%d %s" % [category,text],0)),icons)
 			var pay: Node2D=label_of(row,PAYS[category])
 			var pay_left: float=INF
 			if pay!=null and pay.is_visible_in_tree() and not pay.line_placements().is_empty():

@@ -75,32 +75,32 @@ static func request(world: Node, field: RefCounted, source_components: Array, he
 	var problem: String = _movement_problem(world, context.actor, context.controller)
 	if not problem.is_empty(): return _reject("actor_state_blocked", problem)
 	if not _components(source_components):
-		return _failed_destination(world, field, held_ticket, "invalid_source_point", "선택한 원문 좌표가 올바르지 않습니다.")
+		return _failed_destination(world, field, held_ticket, "invalid_source_point", "이동할 수 없는 곳입니다.")
 	var source_cell := Vector2i(floori(float(source_components[0])), floori(float(source_components[1])))
 	if not context.source_bounds.has_point(source_cell):
-		return _failed_destination(world, field, held_ticket, "outside_source_bounds", "선택한 원문 좌표가 현재 필드 범위 밖입니다.")
+		return _failed_destination(world, field, held_ticket, "outside_source_bounds", "현재 지역 밖으로는 걸어갈 수 없습니다.")
 	# Keep the supplied scalar components. No cell centering, nearest-floor
 	# replacement or alternate projection is introduced by this consumer.
 	var target_value: Variant = context.coordinates.call("components_to_world", source_components)
 	if not target_value is Vector2 or not target_value.is_finite():
-		return _failed_destination(world, field, held_ticket, "invalid_world_point", "원문 목적지의 현재 필드 좌표를 확인할 수 없습니다.")
+		return _failed_destination(world, field, held_ticket, "invalid_world_point", "이동할 수 없는 곳입니다.")
 	var target: Vector2 = target_value
 	if field.call("point_clear", target, 4.0) != true:
-		return _failed_destination(world, field, held_ticket, "destination_blocked", "선택한 원문 목적지가 현재 자체 통행에서 차단됩니다.")
+		return _failed_destination(world, field, held_ticket, "destination_blocked", "이동할 수 없는 곳입니다.")
 	var route_value: Variant = world.call("find_world_path", context.actor.global_position, target)
 	if not route_value is PackedVector2Array or route_value.is_empty() or route_value[route_value.size() - 1] != target:
-		return _failed_destination(world, field, held_ticket, "exact_route_unavailable", "선택한 원문 목적지까지 확인된 보행 경로가 없습니다.")
+		return _failed_destination(world, field, held_ticket, "exact_route_unavailable", "걸어서 갈 수 있는 길이 없습니다.")
 	var route: PackedVector2Array = route_value
 	for point: Vector2 in route:
 		if not point.is_finite():
-			return _failed_destination(world, field, held_ticket, "invalid_route", "현재 보행 경로의 좌표를 확인할 수 없습니다.")
+			return _failed_destination(world, field, held_ticket, "invalid_route", "걸어서 갈 수 있는 길이 없습니다.")
 	# Both route success and failure recheck before any transient owner changes.
 	if not _current(world, field, held_ticket): return _stale()
 	problem = _movement_problem(world, context.actor, context.controller)
 	if not problem.is_empty(): return _reject("actor_state_blocked", problem)
 	_clear_intent_owners(world, context)
 	context.actor.call("set_manual_click_path", route, target)
-	return {"ok": true, "requested": true, "stale": false, "route_cancelled": false, "state_preserved": false, "target": target, "source_components": source_components.duplicate(), "path_points": route.size(), "reason": "선택한 원문 목적지로 걸어갑니다."}
+	return {"ok": true, "requested": true, "stale": false, "route_cancelled": false, "state_preserved": false, "target": target, "source_components": source_components.duplicate(), "path_points": route.size(), "reason": "선택한 곳으로 걸어갑니다."}
 
 static func _context(world: Node, field: RefCounted) -> Dictionary:
 	if world == null or not is_instance_valid(world) or world.is_queued_for_deletion() or not world.is_inside_tree() or not world.has_method("find_world_path"): return {}

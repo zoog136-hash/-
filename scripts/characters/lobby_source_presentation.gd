@@ -3,6 +3,7 @@ extends Control
 ## available bytes, mounted nodes and visual acceptance are distinct states.
 ## Optional verified mesh samples use the installed player; no substitute art.
 signal presentation_changed(state: Dictionary)
+const BODY := preload("res://scripts/characters/lobby_body_bounds.gd")
 const BOOT_LOG = preload("res://scripts/boot/boot_progress_log.gd")
 const CATALOG = preload("res://scripts/characters/lobby_source_catalog.gd")
 const SELECTION = preload("res://scripts/characters/lobby_source_selection.gd")
@@ -133,6 +134,14 @@ func _ensure_mounts() -> void:
 		_mounts[ROLES[index]] = mount
 	_layout_preview()
 
+## The place clips every layer. On the original screens, where the character
+## stands behind every text and button, the effect layers of an original body
+## may reach past it as they did there; the body's own pieces fade out before
+## it (lobby_body_bounds.gd) and are never drawn outside it.
+var _lent: bool = false
+func _clip_layers() -> void:
+	clip_contents = not (_lent and _state.get("preview_fit",{}).get("bounds_scope") == "character_of_the_original_body")
+
 ## Lifted (the lobby's own screen): the back / body / front mounts keep an
 ## explicit z order. Not lifted (lent to the original Nd_Char_Appear slot):
 ## z 0, their tree order alone keeps back < body < front, so every later
@@ -140,6 +149,8 @@ func _ensure_mounts() -> void:
 ## body as CharacterCreateLayout orders it (user 523.1719: the 요정 body hid
 ## the class hexagons).
 func set_layer_z_lift(lifted: bool) -> void:
+	_lent = not lifted
+	_clip_layers()
 	_ensure_mounts()
 	for index: int in ROLES.size():
 		(_mounts[ROLES[index]] as Node2D).z_index = index if lifted else 0
@@ -639,6 +650,10 @@ func fit_preview(allow_upscale: bool = false) -> Dictionary:
 	var quads: int = 0
 	var mesh_extents: int = 0
 	var excluded_boundaries: int = 0
+	# An original body is fitted by its character; its effects may reach
+	# past the place, which clips them.
+	var character: Rect2 = Rect2()
+	if is_instance_valid(_nodes.get("spine")): character = BODY.of(str(_state.get("layers",{}).get("spine",{}).get("source_sha256","")))
 	var pending: Array[Node] = [_stage]
 	while not pending.is_empty():
 		if ticket != _generation: return _superseded()
@@ -656,9 +671,9 @@ func fit_preview(allow_upscale: bool = false) -> Dictionary:
 			if not item.is_visible_in_tree(): continue
 			var supplied: Variant = current.call("get_preview_bounds")
 			if not supplied is Rect2: return {"ok":false,"status":"invalid_bounds","scope":SCOPE}
-			rect = supplied
+			rect = character if character.has_area() else supplied
 		else:
-			if not current is Sprite2D: continue
+			if not current is Sprite2D or character.has_area(): continue
 			var sprite: Sprite2D = current
 			item = sprite
 			if not sprite.is_visible_in_tree() or sprite.texture == null: continue
@@ -688,22 +703,32 @@ func fit_preview(allow_upscale: bool = false) -> Dictionary:
 	if not _finite_rect(source_bounds) or source_bounds.size.x <= 0.0 or source_bounds.size.y <= 0.0: return {"ok":false,"status":"invalid_bounds","scope":SCOPE}
 	var zoom: float = minf(size.x / source_bounds.size.x,size.y / source_bounds.size.y)
 	if not allow_upscale: zoom = minf(1.0,zoom)
+	if character.has_area(): zoom = minf(BODY.LARGEST_ZOOM,zoom)
 	if not is_finite(zoom) or zoom <= 0.0: return {"ok":false,"status":"invalid_transform","scope":SCOPE}
 	var host_position: Vector2 = (size - source_bounds.size * zoom) * 0.5 - source_bounds.position * zoom
+	# The character stands on the lower edge of its place.
+	if character.has_area(): host_position.y = size.y - source_bounds.end.y * zoom
 	var target := Transform2D(Vector2(zoom,0.0),Vector2(0.0,zoom),host_position)
 	if not _finite_transform(target) or target.determinant() == 0.0: return {"ok":false,"status":"invalid_transform","scope":SCOPE}
 	var host_bounds := Rect2(host_position + source_bounds.position * zoom,source_bounds.size * zoom)
 	if not _finite_rect(host_bounds): return {"ok":false,"status":"invalid_bounds","scope":SCOPE}
 	if ticket != _generation: return _superseded()
 	_stage.transform = target
+	if character.has_area():
+		var spine: Node2D = _nodes.spine
+		var place: Rect2 = (get_global_transform().affine_inverse() * spine.get_global_transform()).affine_inverse() * Rect2(Vector2.ZERO,size)
+		if spine.has_method("set_fade"): spine.set_fade(place,BODY.FADE / zoom,BODY.LOWER_FADE / zoom)
+		RenderingServer.canvas_item_set_custom_rect(spine.get_canvas_item(),true,place)
+		RenderingServer.canvas_item_set_clip(spine.get_canvas_item(),true)
 	var result: Dictionary = {"ok":true,"status":"fitted","source_bounds":source_bounds,"host_bounds":host_bounds,
 		"scale":zoom,"position":host_position,"quads":quads,"excluded_transform_boundaries":excluded_boundaries,
 		"bounds_scope":"visible_sprites_inheriting_host_transform","original_source_geometry_changed":false,
 		"original_lobby_layout_verified":false,"rendered":false,"scope":SCOPE}
 	if mesh_extents > 0:
 		result["mesh_extents"] = mesh_extents
-		result["bounds_scope"] = "visible_sprites_and_verified_spine_sampled_clip_extent"
+		result["bounds_scope"] = "character_of_the_original_body" if character.has_area() else "visible_sprites_and_verified_spine_sampled_clip_extent"
 	_state["preview_fit"] = result.duplicate(true)
+	_clip_layers()
 	# A host-only fit does not change layer availability. Do not emit the
 	# presentation signal here: rebuilding its UI can cause resize-fit cycles.
 	return result

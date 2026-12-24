@@ -90,7 +90,7 @@ func configure(owner_hud: Node) -> void:
 	add_child(settings)
 	var projection := Label.new()
 	projection.name = "ProtectionPveProjection"
-	projection.text = "가호 PvP 수치: 원본처럼 PvP 전용(AI 유저 대상)"
+	projection.text = "가호의 PvP 효과는 AI 유저와 싸울 때만 적용됩니다."
 	settings.add_child(projection)
 	var group := OptionButton.new()
 	group.name = "ProtectionGroupPolicy"
@@ -100,7 +100,7 @@ func configure(owner_hud: Node) -> void:
 	add_child(group)
 	group.item_selected.connect(func(index: int) -> void:
 		group.select(0 if str(runtime.state.policy.same_group) == "keep_stronger" else 1)
-		hud.confirm_action("가호 버프 교체","원본 Group604 비중첩을 유지합니다. 같은 그룹의 교체 순서는 TWILIGHT 설정이며, 새로 사용하면 명예 코인 10개와 해당 아이템의 1시간 재사용을 적용합니다.","저장",func(_count: int = 1) -> void:
+		hud.confirm_action("가호 버프 교체","가호 버프는 하나만 적용됩니다. 새로 사용하면 명예 코인 10개를 쓰고, 그 가호는 1시간 뒤에 다시 쓸 수 있습니다.","저장",func(_count: int = 1) -> void:
 			show_result(runtime.set_policy("keep_stronger" if index == 0 else "replace"))
 			group.select(0 if str(runtime.state.policy.same_group) == "keep_stronger" else 1)))
 	cards = VBoxContainer.new()
@@ -127,7 +127,7 @@ func rebuild() -> void:
 		cards.add_child(card)
 		item_heading(item_id,str(d.name),card,18)
 		var detail := label_text("",card)
-		var craft := button("원본 재료로 정상 가호 제작","ProtectionSupplyCraft_%d" % item_id,card,func() -> void: request_supply(item_id))
+		var craft := button("정상 가호 제작","ProtectionSupplyCraft_%d" % item_id,card,func() -> void: request_supply(item_id))
 		supply_rows[str(item_id)] = {"detail":detail,"craft":craft}
 	for item_id: int in Source.IDS:
 		var d: Dictionary = runtime.source.definitions[str(item_id)]
@@ -135,13 +135,14 @@ func rebuild() -> void:
 		card.name = "ProtectionCard_%d" % item_id
 		cards.add_child(card)
 		item_heading(item_id,str(d.name),card,20)
-		label_text("보유: PvP 리덕션 +%d · PvP 감소 +%.2f%%\n사용: PvP 리덕션 +%d · %d분 · 재사용 %d분\n명예 코인 %d개 소모 · 가호 본체 유지" % [
+		label_text("보유: PvP 리덕션 +%d · PvP 감소 +%.2f%%\n사용: PvP 리덕션 +%d · %d분 · 재사용 %d분\n명예 코인 %d개 소모 · 가호는 사라지지 않음" % [
 			int(d.possession_flat),float(d.possession_percent_raw)/10000.0,int(d.buff_flat),int(d.duration)/60,int(d.cooldown)/60,int(d.material_amount)],card)
 		var detail := label_text("",card)
 		var use := button("명예 코인으로 가호 사용","ProtectionUse_%d" % item_id,card,func() -> void: request_use(item_id))
-		var craft := button("원본 재료로 확정 제작","ProtectionCraft_%d" % item_id,card,func() -> void: request_craft(item_id))
+		var craft := button("가호 제작","ProtectionCraft_%d" % item_id,card,func() -> void: request_craft(item_id))
 		rows[str(item_id)] = {"detail":detail,"use":use,"craft":craft}
-	label_text("보유 여러 단계의 합산 여부는 원문에 별도 규칙이 없어 TWILIGHT 기본값 ‘최고 단계 1개’를 사용합니다. 호칭 Group841도 하나만 적용합니다. 제작 재료는 공급 경로에서 실제로 획득해야 하며, 이 화면에서 무료 지급하지 않습니다.",cards)
+	if preload("res://scripts/boot/build_flags.gd").developer_ui(): label_text("보유 여러 단계의 합산 여부는 원문에 별도 규칙이 없어 TWILIGHT 기본값 ‘최고 단계 1개’를 사용합니다. 호칭 Group841도 하나만 적용합니다. 제작 재료는 공급 경로에서 실제로 획득해야 하며, 이 화면에서 무료 지급하지 않습니다.",cards)
+	else: label_text("보유 효과는 가장 높은 단계의 가호 하나만 적용됩니다. 호칭도 하나만 적용됩니다.",cards)
 
 func open_file() -> void:
 	var picker := FileDialog.new()
@@ -170,7 +171,7 @@ func request_use(item_id: int) -> void:
 		show_result(quote)
 		return
 	var d: Dictionary = quote.definition
-	hud.confirm_action(str(d.name),"명예 코인 10개를 소모해 %d분 동안 PvP 리덕션 +%d를 얻습니다.\n가호 본체는 남고, 해당 가호는 1시간 후 다시 사용할 수 있습니다.\nGroup604의 다른 가호 버프는 교체됩니다." % [int(d.duration)/60,int(d.buff_flat)],"가호 사용",
+	hud.confirm_action(str(d.name),"명예 코인 10개를 소모해 %d분 동안 PvP 리덕션 +%d를 얻습니다.\n가호 본체는 남고, 해당 가호는 1시간 후 다시 사용할 수 있습니다.\n적용 중인 다른 가호 버프는 교체됩니다." % [int(d.duration)/60,int(d.buff_flat)],"가호 사용",
 		func(_count: int = 1) -> void: show_result(runtime.use(key)))
 
 func request_craft(item_id: int) -> void:
@@ -179,8 +180,8 @@ func request_craft(item_id: int) -> void:
 		show_result(quote)
 		return
 	var d: Dictionary = quote.definition
-	hud.confirm_action("가호 확정 제작","%s\n→ %s 1개\n캐릭터당 1회 · 이전 가호와 두루마리를 소비합니다.\n영구 호칭 일반 리덕션 +%d를 획득합니다.\n기존 일반 제작과 같은 원본 레시피 #%d입니다." % [
-		" + ".join(quote.input_keys),str(d.name),int(d.title_flat),int(d.recipe.ItemCraftID)],"확정 제작",
+	hud.confirm_action("가호 확정 제작","%s\n→ %s 1개\n캐릭터당 1회 · 이전 가호와 두루마리를 소비합니다.\n영구 호칭 일반 리덕션 +%d를 획득합니다." % [
+		" + ".join(quote.input_keys),str(d.name),int(d.title_flat)],"확정 제작",
 		func(_count: int = 1) -> void: show_result(runtime.craft(item_id)))
 
 func request_supply(item_id: int) -> void:
@@ -208,7 +209,7 @@ func refresh() -> void:
 		var ingredients: Array[String] = []
 		for input: Dictionary in d.inputs:
 			var item: Dictionary = runtime.source.items[str(int(input.ItemClassID))]
-			var label: String = str(runtime.source.descriptions.get(str(int(item.IdentifiedDescID)),{}).get("Description","원본 재료"))
+			var label: String = str(runtime.source.descriptions.get(str(int(item.IdentifiedDescID)),{}).get("Description","재료"))
 			var owned: String = runtime.owned_key(int(input.ItemClassID),hud.get_parent().inventory)
 			ingredients.append("%s 1개 · 소지 %d" % [label,int(hud.get_parent().inventory.get(owned,0))])
 		supply_rows[key].detail.text = " + ".join(ingredients)+"\n"+("제작 가능" if bool(quote.get("ok",false)) else str(quote.get("error","")))
@@ -228,9 +229,9 @@ func refresh() -> void:
 		for input: Dictionary in d.inputs:
 			var item: Dictionary = runtime.source.items.get(str(int(input.ItemClassID)),{})
 			var description: Dictionary = runtime.source.descriptions.get(str(int(item.get("IdentifiedDescID",0))),{})
-			ingredients.append("%s #%d ×%d" % [description.get("Description","원본 재료"),int(input.ItemClassID),int(input.Amount)])
+			ingredients.append("%s%s ×%d" % [description.get("Description","재료")," #%d" % int(input.ItemClassID) if preload("res://scripts/boot/build_flags.gd").developer_ui() else "",int(input.Amount)])
 		rows[key].detail.text = "소지: %s · 호칭: %s\n재료: %s\n사용: %s\n제작: %s" % [
-			"1개" if not owned.is_empty() else "없음·정체 확인 필요","획득" if runtime.state.titles.has(int(d.title.ID)) else "미획득",
+			"1개" if not owned.is_empty() else "없음","획득" if runtime.state.titles.has(int(d.title.ID)) else "미획득",
 			" + ".join(ingredients),"가능" if bool(use.get("ok",false)) else use.get("error",""),
 			"가능" if bool(craft.get("ok",false)) else craft.get("error","")]
 
