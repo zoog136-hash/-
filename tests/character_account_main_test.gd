@@ -93,6 +93,7 @@ func run() -> void:
 	check(world.job_class == "기사" and world.source_gender_id == 1, "Main loads selected class and gender")
 	check(world.character_display_name == "기사테스트" and world.hud.character_state.get("character_name") == "기사테스트", "selected first name reaches Main HUD")
 	check(world.str_stat == 16, "source InitStatStr applied")
+	check(int(world.get_consumable_auto_settings().hp_percent) == 60, "a new character drinks at the original 60%")
 	check(world._save_game(true) == OK, "first real Main atomic account save")
 	var records: Dictionary = {}
 	for category: String in CARDS.CATEGORIES:

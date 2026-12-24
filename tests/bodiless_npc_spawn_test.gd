@@ -33,7 +33,7 @@ func _manifest(dir: String, name: String, sprites: Array) -> Dictionary:
 func _initialize() -> void:
 	var dir: String = ProjectSettings.globalize_path("user://bodiless_npc_spawn_test")
 	DirAccess.make_dir_recursive_absolute(dir)
-	var full: Dictionary = _manifest(dir, "with_alternate.json", [9, 20936, 13424])
+	var full: Dictionary = _manifest(dir, "with_alternate.json", [9, 20936, 13424, 19651])
 	var bare: Dictionary = _manifest(dir, "without_alternate.json", [9])
 	check(not SELECTION.body_absent_in_bank(9, full), "a sprite the bank declares is spawned")
 	check(SELECTION.body_absent_in_bank(12870, full), "a sprite the bank does not declare (하피 퀸 12870) is held")
@@ -46,6 +46,8 @@ func _initialize() -> void:
 	check(not "QUEST_GOAL_BODILESS_KEEP" in FileAccess.get_file_as_string("res://scripts/monsters/current523_source_bank_selection.gd"), "no NPC is kept spawned without a body")
 	check(not SELECTION.body_absent_in_bank(19339, full), "이계의 발록 19339 keeps its reviewed alternate body 20936")
 	check(SELECTION.body_absent_in_bank(19339, bare), "without the alternate body 19339 is held too")
+	check(not SELECTION.body_absent_in_bank(13073, full), "오만 정상 머미 로드 13073 is drawn with the 지배의 탑 머미 로드 body 19651")
+	check(SELECTION.body_absent_in_bank(13073, bare), "without 19651 the 오만 정상 머미 로드 is held")
 	check(not SELECTION.body_absent_in_bank(12870, {"current523_source_bank":{}}), "an uninstalled bank never holds a spawn")
 	var wrong: Dictionary = full.duplicate(true)
 	wrong.current523_source_bank.manifest_sha256 = "b".repeat(64)

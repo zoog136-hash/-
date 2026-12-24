@@ -211,6 +211,7 @@ var quest_item_provider = preload("res://scripts/quests/quest_item_provider238.g
 const GROUND_LOOT_MANAGER = preload("res://scripts/loot/ground_loot_manager.gd")
 const LOOT_PICKUP_CONTROLLER = preload("res://scripts/loot/loot_pickup_controller.gd")
 var ground_loot: TwilightGroundLootManager = GROUND_LOOT_MANAGER.new()
+var auto_rules := preload("res://scripts/skills/auto_hunt_rules.gd").new()
 var loot_pickup: TwilightLootPickupController = LOOT_PICKUP_CONTROLLER.new()
 const PRESENTATION_AUDIO = preload("res://scripts/audio/presentation_audio.gd")
 var presentation_audio: Node
@@ -1133,7 +1134,9 @@ func _process_frame(delta: float) -> void:
 	var skill_effect_expired: bool = _tick_skill_buffs(delta,false)
 	_tick_skill_cooldowns(delta)
 	var buff_started: int = FRAME_HITCH.now()
+	auto_rules.begin(self, true)
 	var skill_refreshed: bool = _run_auto_buff_quickslots(delta)
+	auto_rules.end(self)
 	if skill_effect_expired and not skill_refreshed: _publish_timed_buff_hud()
 	FRAME_HITCH.add("skills", buff_started)
 	step = FRAME_HITCH.detail_next("world.skills", step)
@@ -4143,7 +4146,9 @@ func _run_auto_hunt(now_ms: int = -1) -> void:
 		and not player.auto_roaming_navigation and player.path_index<player.click_path.size()
 	if _auto_area_sweep_due and not closing and (not is_instance_valid(auto_target) or _auto_attack_position(auto_target)):
 		_auto_area_sweep_due = false
+		auto_rules.begin(self)
 		var area_cast: bool = _run_auto_area_quickslots()
+		auto_rules.end(self)
 		auto_stage = FRAME_HITCH.detail_next("auto.area_quickslots", auto_stage)
 		if area_cast:
 			_cancel_auto_roam()
@@ -4167,6 +4172,12 @@ func _run_auto_hunt(now_ms: int = -1) -> void:
 	if not is_instance_valid(auto_target):
 		_stable_auto_route.clear()
 		selected_monster = null
+		# 아이템 우선 획득 Off: floor items wait until nothing is left to attack.
+		if automatic and not loot_pickup.rules.loot_first and (loot_pickup.mode == "auto" or auto_search_candidates.is_empty()) \
+			and loot_pickup.run_auto(true):
+			_cancel_auto_roam()
+			FRAME_HITCH.detail("auto.pickup", auto_stage)
+			return
 		if automatic:
 			_run_auto_roam(now)
 			FRAME_HITCH.detail("auto.roam", auto_stage)
@@ -4174,6 +4185,7 @@ func _run_auto_hunt(now_ms: int = -1) -> void:
 			player.clear_click_path()
 		return
 	_cancel_auto_roam()
+	if not loot_pickup.rules.loot_first and loot_pickup.mode == "auto": loot_pickup.cancel()
 	selected_monster = auto_target
 	var can_see: bool = _has_line_of_sight_world(player.global_position, auto_target.global_position)
 	auto_stage = FRAME_HITCH.detail_next("auto.sight", auto_stage)
@@ -4199,7 +4211,9 @@ func _run_auto_hunt(now_ms: int = -1) -> void:
 			_stable_auto_route.clear()
 			return
 	var reachable:=can_see and _target_in_current_weapon_range(auto_target) and not _skill_zone_blocked()
+	auto_rules.begin(self)
 	var cast: bool = reachable and not closing and _run_auto_combat_quickslots()
+	auto_rules.end(self)
 	auto_stage = FRAME_HITCH.detail_next("auto.quickslots", auto_stage)
 	if cast:
 		player.clear_click_path()
@@ -4207,7 +4221,9 @@ func _run_auto_hunt(now_ms: int = -1) -> void:
 	if reachable:
 		player.clear_click_path()
 		if auto_attack_timer <= 0.0:
+			auto_rules.begin(self)
 			_attack(automatic)
+			auto_rules.end(self)
 			FRAME_HITCH.detail("auto.attack", auto_stage)
 		return
 	if player.is_held():
@@ -4674,6 +4690,7 @@ func _acquire_auto_target(current: TwilightMonster = null) -> PackedVector2Array
 	var now: int = Time.get_ticks_msec()
 	var scan_deadline: int = Time.get_ticks_usec() + AUTO_TARGET_CANDIDATE_SCAN_USEC
 	var first_index: int = auto_search_index
+	var incumbent_tier: int = _auto_target_tier(current, cell) if current != null else 1
 	var incumbent_distance_squared: float = origin.distance_squared_to(current.global_position) if current!=null else INF
 	while auto_search_index < auto_search_candidates.size():
 		if auto_search_index>first_index and Time.get_ticks_usec()>=scan_deadline:break
@@ -4689,6 +4706,8 @@ func _acquire_auto_target(current: TwilightMonster = null) -> PackedVector2Array
 			if field_map != null and field_map.is_safe(monster.global_position):continue
 			auto_target = current
 			continue
+		# 선공 몬스터 우선 탐색: a passive one never takes over from it.
+		if auto_rules.aggressive_first and int(candidate.tier) > incumbent_tier: continue
 		# Later entries can have moved ahead of the incumbent since the list
 		# was built. Only try routes to candidates that are closer now.
 		if origin.distance_squared_to(monster.global_position) >= incumbent_distance_squared:
@@ -4751,12 +4770,21 @@ func _acquire_auto_target(current: TwilightMonster = null) -> PackedVector2Array
 	if auto_search_index >= auto_search_candidates.size(): _clear_auto_target_search()
 	return PackedVector2Array()
 
+## 선공 몬스터 우선 탐색: 0 for an aggressive monster around the player, else 1.
+## Only the ordinary search range counts, so 탐색 범위 Off does not walk past
+## the whole field for one.
+func _auto_target_tier(monster: TwilightMonster, cell: Vector2i) -> int:
+	if not auto_rules.aggressive_first or not bool(monster.ai.get("aggressive", true)): return 1
+	var away: Vector2i = (_world_to_cell(monster.global_position) - cell).abs()
+	return 0 if maxi(away.x, away.y) <= AUTO_TARGET_SEARCH_RADIUS_CELLS else 1
+
 func _reachable_target_candidates(max_distance: float, automatic_acquisition: bool, local_only: bool = false) -> Array[Dictionary]:
 	# Distance-first preserves the previous nearest-reachable rule, while
 	# avoiding an expensive A*/source route for every closer actor seen so far.
 	var candidates: Array[Dictionary] = []
 	var origin: Vector2 = player.global_position
 	var origin_cell: Vector2i = _world_to_cell(origin) if local_only else Vector2i.ZERO
+	auto_rules.refresh()
 	var max_distance_squared: float = max_distance * max_distance
 	var order: int = 0
 	for node: Node in monsters_root.get_children():
@@ -4769,9 +4797,10 @@ func _reachable_target_candidates(max_distance: float, automatic_acquisition: bo
 		if not equipment523_can_detect(monster): continue
 		var distance_squared: float = origin.distance_squared_to(monster.global_position)
 		if distance_squared < max_distance_squared:
-			candidates.append({"actor_id":monster.get_instance_id(), "life_id":monster.life_id, "distance_squared":distance_squared, "order":order})
+			candidates.append({"actor_id":monster.get_instance_id(), "life_id":monster.life_id, "distance_squared":distance_squared, "order":order, "tier":_auto_target_tier(monster, origin_cell) if local_only else 1})
 		order += 1
 	candidates.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+		if int(a.tier) != int(b.tier): return int(a.tier) < int(b.tier)
 		if float(a.distance_squared) == float(b.distance_squared):
 			return int(a.order) < int(b.order)
 		return float(a.distance_squared) < float(b.distance_squared))
@@ -12541,10 +12570,12 @@ func _auto_potion_limit(settings: Dictionary) -> int:
 func _auto_item_entries(settings: Dictionary, maximum_hp: int = 0) -> Array:
 	# Only share the poll's read. The actual transaction rechecks live HP.
 	if maximum_hp == 0: maximum_hp = _auto_potion_limit(settings)
-	if maximum_hp < 0 or not CONSUMABLE_AUTO.below_threshold(hp, maximum_hp, int(settings.get("hp_percent", 70))): return quickslots
+	# Safety Zone 자동 버프 사용: the HUD potion is not a quick slot.
+	var slots: Array = [] if auto_rules.held_in_safe_zone(self) else quickslots
+	if maximum_hp < 0 or not CONSUMABLE_AUTO.below_threshold(hp, maximum_hp, int(settings.get("hp_percent", 70))): return slots
 	var potion: String = hud_potion_name()
-	if potion.is_empty(): return quickslots
-	var entries: Array = quickslots.duplicate()
+	if potion.is_empty(): return slots
+	var entries: Array = slots.duplicate()
 	entries.append({"kind":"item", "id":potion, "auto":true})
 	return entries
 
@@ -12695,6 +12726,7 @@ func _run_auto_buff_quickslots(delta: float) -> bool:
 		return false
 	if player.is_stunned() or player.is_feared() or player.is_silenced():
 		return false
+	if auto_rules.held_in_safe_zone(self): return false
 	for value: Variant in quickslots:
 		if not (value is Dictionary):
 			continue
@@ -12834,7 +12866,9 @@ func _auto_quickslot_queued_pass() -> void:
 	pass
 
 func _auto_quickslot_spell_pass() -> bool:
+	auto_rules.begin(self)
 	_run_auto_heal_quickslots()
+	auto_rules.end(self)
 	return false
 
 func _auto_quickslot_aux_pass() -> bool:

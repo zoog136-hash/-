@@ -39,6 +39,10 @@ class FakeWorld extends Node:
 	# 출력 · NPC 이름 출력 hands its value to World.set_npc_names_visible
 	# (scripts/world.gd, 4dc450ab); without it the row refuses and keeps on.
 	var npc_names: Array[bool]=[]
+	# 퀵슬롯 귀환 주문서 자동 변경 is World's own per-character setting.
+	var regional_return: bool=false
+	func get_regional_return_enabled() -> bool:return regional_return
+	func set_regional_return_enabled(enabled: bool) -> void:regional_return=enabled
 	func set_npc_names_visible(enabled: bool) -> void:
 		npc_names.append(enabled)
 
@@ -135,13 +139,13 @@ func _reset_review() -> void:
 func _run() -> void:
 	_reset_review()
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(Prefs.OPTION_PATH))
-	Prefs.reload()
+	Prefs.reload_saved()
 	check(Prefs.active_fps()==60 and Prefs.search_radius_cells(10)==10 and Prefs.power_save_msec()==0,"defaults keep the TWILIGHT frame cap, search radius and power use")
 	check(Prefs.store(Prefs.FPS_KEY,"Low") and Prefs.active_fps()==30,"게임 프레임 조절 낮음 caps the frames at 30")
 	check(Prefs.store(Prefs.SEARCH_KEY,"90") and Prefs.search_radius_cells(10)==15 and Prefs.store(Prefs.SEARCH_KEY,"off") and Prefs.search_radius_cells(10)==0,"탐색 범위 90 셀 / Off")
 	check(Prefs.store(Prefs.POWER_SAVE_KEY,"5m") and Prefs.power_save_msec()==300000,"자동 절전모드 5분")
 	check(Prefs.store(Prefs.DAMAGE_KEY,"off") and not Prefs.damage_numbers() and Prefs.miss_numbers(),"대미지 이펙트 출력 Off")
-	Prefs.reload()
+	Prefs.reload_saved()
 	check(Prefs.active_fps()==30 and not Prefs.damage_numbers(),"stored rows survive a reload")
 	# The game reads the rows: frame cap, combat numbers, effect gain, warnings.
 	check(PROBE.frame_cap(1000,false,0,Prefs.active_fps())==30,"the frame probe takes the stored frame cap")
@@ -156,7 +160,7 @@ func _run() -> void:
 	check(not WARNINGS.potions(3,1000).is_empty(),"체력 회복제 알림 fires at its count")
 	WARNINGS.reset()
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(Prefs.OPTION_PATH))
-	Prefs.reload()
+	Prefs.reload_saved()
 	var pack_dir: String=""
 	for value: String in OS.get_cmdline_user_args():
 		if value.begins_with("--pack="):pack_dir=value.trim_prefix("--pack=")
@@ -297,6 +301,9 @@ func _rows(window: Object, host: Dictionary, name: String) -> void:
 				await _reveal(window,button)
 				check(await _tap(window,button),"touch reaches "+button)
 				var after: String=window.row_value(key,found.get("default",""))
+				if key==Prefs.QUEST_FIRST_KEY:
+					check(after=="off" and host.hud.shown[-1].contains("퀘스트"),"퀘스트 몬스터 우선 탐색 answers why it stays Off")
+					continue
 				check(after!=before,"touching "+button+" changes "+key+": "+before+" -> "+after)
 				if key==WINDOW.NPC_NAMES_KEY:
 					var applied: Array=host.world.npc_names

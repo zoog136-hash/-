@@ -20,6 +20,23 @@ const AGGRESSIVE_FIRST_KEY="control/ListView_Search/Panel_3"
 const POWER_SAVE_KEY="control/ListView_AutoControl/Panel_12"
 ## 퀵 슬롯 우선 순위 사용: AUTO skills in slot order, or in a new random order per pass.
 const SLOT_ORDER_KEY="game/ListView/Panel_Priority"
+## 조작 > 자동 사냥 제어 (auto_hunt_rules).
+const HP_MIN_KEY="control/ListView_AutoControl/Panel_Hp_Minimum"
+const MP_MIN_KEY="control/ListView_AutoControl/Panel_Mp"
+const MP_BUFF_KEY="control/ListView_AutoControl/Panel_Mp_Skill"
+const SAFE_ZONE_KEY="control/ListView_AutoControl/Panel_4"
+const DRAG_LOCK_KEY="control/ListView_AutoControl/Panel_Drag"
+## 조작 > 자동 획득 (loot_pickup_rules).
+const LOOT_BUTTON_KEY="control/ListView_AutoGet/Panel_1"
+const LOOT_EQUIPMENT_KEY="control/ListView_AutoGet/Panel_2"
+const LOOT_FIRST_KEY="control/ListView_AutoGet/Panel_3"
+const LOOT_POTION_KEY="control/ListView_AutoGet/Panel_4"
+const LOOT_SCROLL_KEY="control/ListView_AutoGet/Panel_5"
+const LOOT_ETC_KEY="control/ListView_AutoGet/Panel_6"
+const LOOT_WEIGHT_KEY="control/ListView_AutoGet/Panel_7"
+## The four boxes of the two rows, as original ItemAcquisitionSubCategory IDs:
+## 일반 / 특수 / 장비 강화 / 던전 이동 and 재화 / 일반 재료 / 특수 재료 / 그 외.
+const LOOT_BOXES={LOOT_SCROLL_KEY:[41,51,61,71],LOOT_ETC_KEY:[1,11,21,31]}
 const PAD_KEY="game/ListView/Panel_Pad"
 const DAMAGE_KEY="output/ListView_2/Panel_Damage"
 const MISS_KEY="output/ListView_2/Panel_Miss"
@@ -43,6 +60,22 @@ const SEARCH_RADIUS={"30":5,"60":10,"90":15,"off":0}
 ## 자동 절전모드: minutes without a touch during auto hunting before the frame
 ## cap drops to the idle cap (frame_hitch_probe).
 const POWER_SAVE_MSEC={"5m":300000,"30m":1800000,"60m":3600000}
+## 아이템 줍기 / 장비 아이템 자동 획득: the lowest original Grade.GradeValue taken
+## (고급 2, 희귀 3; the 특수 grade is above every numbered one).
+const LOOT_GRADES={"All":0,"Premium":2,"Rare":3}
+## 아이템 자동 획득 무게 제한: the row's own labels read 49% 이하 / 82% 이하.
+const LOOT_WEIGHTS={"50%":49,"80%":82,"off":0}
+## Rows nobody has touched yet show what the game does, not the authored mark:
+## AUTO always collected every kind of item, at any weight, took the nearest
+## monster first, and a quick slot page always turned with a swipe.
+const UNTOUCHED={
+	AGGRESSIVE_FIRST_KEY:"off",DRAG_LOCK_KEY:"off",
+	LOOT_WEIGHT_KEY:"off",
+	LOOT_SCROLL_KEY+"/Nd_Checkbox_Group/1":"on",LOOT_SCROLL_KEY+"/Nd_Checkbox_Group/2":"on",
+	LOOT_SCROLL_KEY+"/Nd_Checkbox_Group/3":"on",LOOT_SCROLL_KEY+"/Nd_Checkbox_Group/4":"on",
+	LOOT_ETC_KEY+"/Nd_Checkbox_Group/1":"on",LOOT_ETC_KEY+"/Nd_Checkbox_Group/2":"on",
+	LOOT_ETC_KEY+"/Nd_Checkbox_Group/3":"on",LOOT_ETC_KEY+"/Nd_Checkbox_Group/4":"on",
+}
 ## Slider rows: default percent, unit text and the value range they map to.
 const SLIDERS={
 	"notice/Nd_Potion":{"default":50,"min":0,"max":100,"format":"%d개 이하"},
@@ -68,8 +101,9 @@ static func _load() -> void:
 	if file.load(OPTION_PATH)!=OK or not file.has_section(SECTION):return
 	for key: String in file.get_section_keys(SECTION):_cache[key]=file.get_value(SECTION,key)
 
-## Drops the cache (tests that replace the file; a new character session).
-static func reload() -> void:
+## Drops the cache (tests that replace the file). Not named reload(): on a
+## preloaded script that calls Script.reload(), which also puts revision back to 0.
+static func reload_saved() -> void:
 	_loaded=false
 	_load()
 	revision+=1
@@ -97,6 +131,10 @@ static func enabled(key: String, fallback: bool=true) -> bool:
 	if stored==null:return fallback
 	return str(stored) in ["Active","Normal","on","true"]
 
+## A switch of UNTOUCHED: its stored value, else what the game does.
+static func setting(key: String) -> bool:
+	return enabled(key,UNTOUCHED[key]=="on")
+
 static func slider(key: String) -> int:
 	var spec: Dictionary=SLIDERS.get(key,{})
 	return clampi(int(value(key+"#slider",spec.get("default",0))),0,100)
@@ -114,6 +152,12 @@ static func search_radius_cells(default_cells: int) -> int:
 	var choice: String=str(value(SEARCH_KEY,"60"))
 	if not SEARCH_RADIUS.has(choice):return default_cells
 	return int(SEARCH_RADIUS[choice])
+
+static func loot_grade(key: String) -> int:
+	return int(LOOT_GRADES.get(str(value(key,"All")),0))
+
+static func loot_weight_percent() -> int:
+	return int(LOOT_WEIGHTS.get(str(value(LOOT_WEIGHT_KEY,UNTOUCHED[LOOT_WEIGHT_KEY])),0))
 
 ## Milliseconds without a touch while auto hunting before the idle frame cap
 ## (0: never during auto hunting, the TWILIGHT default).
