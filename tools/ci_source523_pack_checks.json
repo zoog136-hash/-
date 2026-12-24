@@ -7,6 +7,9 @@
   "original_proc_warrior_main_test": {
    "reason": "투사 발동 패시브의 확률·위력·효과를 원본 행과 실제 Main에서 확인"
   },
+  "skill_original_effects_main_test": {
+   "reason": "13개 직업의 스킬 효과를 원본 523 행·설명문과 실제 Main에서 한 번에 대조 (tests/skill_effects523/)"
+  },
   "pvp_card_collection_main_test": {
    "reason": "카드 컬렉션의 PvP 리덕션 무시·PvP 피해 감소 보상이 완성·적용되는지 원본 팩의 실제 Main에서 확인"
   },
@@ -187,6 +190,9 @@
   "save_refusal_recovers_main_test": {
    "reason": "a save that failed once must not stop every later save: draws, uses, drops, warehouse, attendance on actual Main"
   },
+  "source523_card_collection_completion_main_test": {
+   "reason": "One original draw pack from the bag completes an original card collection: the notice waits for the reveal, stays unread and survives a reload; without the pack only the shared bag checks run."
+  },
   "source523_combat_feedback_main_test": {
    "reason": "Original combat sprites, normal and critical attacks, a potion and a monster hit (HP falls, the hit motion starts) on actual Main; without the pack nothing runs."
   },
@@ -349,6 +355,14 @@
   },
   "content_reward_items_usable_main_test": {
    "reason": "패스·출석·우편으로 받은 아이템이 원본 정의의 일반 묶음으로 들어와 원본 가방에서 터치로 사용되는지, 옛 보상 물품이 재접속 때 한 번만 바뀌는지 원본 팩으로 확인한다."
+  },
+  "kent_castle_war_main_test": {
+   "args": ["--kent-castle"],
+   "reason": "켄트 성 공성전 1단계(선포, 성문·서문·동문·수호탑, 면류관, 수성, 놓친 일요일, 저장)를 원본 아덴 필드의 실제 Main에서 확인한다."
+  },
+  "original_second_form_main_test": {
+   "args": ["--second-forms"],
+   "reason": "Require the original changes of beaten monsters (야히, 발록, 타이탄 골렘, 에이션트 가디언, 감시자 리퍼, 오만 정상 히든 보스) on actual Main."
   },
   "original_boss_presence_main_test": {
    "args": ["--original-bosses"],
@@ -666,6 +680,9 @@
   },
   "boss_life_reload_main_test": {
    "reason": "Needs the original 523 pack: a boss of the Aden field keeps the HP it had at the save (direct, background, in a fight) over a restart, and a killed one stays dead, is paid once and keeps its respawn time."
+  },
+  "market_box_contents_open_main_test": {
+   "reason": "Needs the original 523 pack: every offer whose box refused to open or lacked a returned row is bought and opened to the end, every choice claimed once, one box is opened by real touches, and every returned book, material and equipment works."
   },
   "enchant_single_after_multi_main_test": {
    "reason": "Needs the original 523 pack: after a 다중 강화 (finished, stopped, closed, out of scrolls) real touches on the original enchant window roll 단일 강화 for rings, armour and a weapon."
