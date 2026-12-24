@@ -11,6 +11,7 @@ const AUTO_AREA_TARGETS = preload("res://scripts/skills/auto_area_targets.gd")
 const EQUIPMENT523_COMBAT = preload("res://scripts/equipment523/combat.gd")
 const AMMO_FLIGHT = preload("res://scripts/animation/current523_ammo_flight.gd")
 const WEAPON_AMMO = preload("res://scripts/shop/source523_ammo.gd")
+const PATCH_AMMO = preload("res://scripts/loot/patch523_ammo.gd")
 const CURRENT523_EFFECT = preload("res://scripts/resources/current523_source_effect_selection.gd")
 const HEART_SEEKER := "lmref_8f924b6a5bd9ab0a"
 const PUBLIC_PROFILES = preload("res://scripts/skills/reference_profiles523.gd")
@@ -25,6 +26,7 @@ var stackable = preload("res://scripts/skills/stackable_spell523.gd").new()
 const ITEM_OPTIONS = preload("res://scripts/item_options.gd")
 const ORIGINAL_PROCS = preload("res://scripts/skills/original_procs523.gd")
 var original_procs := ORIGINAL_PROCS.new()
+var gunner := preload("res://scripts/skills/gunner_runtime523.gd").new()
 ## Points of the target's percent reduction the running original proc ignores.
 var hit_percent_ignore: float = 0.0
 const Catalog = preload("res://scripts/skills/skill_catalog.gd")
@@ -33,6 +35,8 @@ const VFX = preload("res://scripts/skills/skill_vfx.gd")
 const Summons = preload("res://scripts/skills/summon_service.gd")
 var catalog: TwilightOriginalSkillCatalog
 var status: TwilightSkillStatusService = Status.new()
+## The original pictures of running states (stun, sleep, auras).
+var status_pictures := preload("res://scripts/skills/status_pictures523.gd").new(self)
 var vfx: TwilightOriginalSkillVFX
 var world: Node
 var _auto_area_targets := AUTO_AREA_TARGETS.new()
@@ -78,6 +82,7 @@ func configure(owner: Node) -> void:
 	progression.configure(self)
 	stackable.configure(self)
 	original_procs.configure(self)
+	gunner.configure(self)
 
 func clear() -> void:
 	_urakan.clear()
@@ -88,10 +93,12 @@ func clear() -> void:
 	_spell_move_effect.clear()
 	stackable.clear()
 	original_procs.clear()
+	gunner.clear()
 	if progression.owner_ref!=null:progression.suspend()
 	if local_runtime.world != null: local_runtime.suspend()
 	summons.clear()
 	status.clear()
+	status_pictures.clear()
 	for id: String in shields.keys(): remove_guardian_shield_buff(id)
 	shields.clear()
 	stacks.clear()
@@ -117,8 +124,10 @@ func tick(delta: float) -> void:
 	stage = FRAME_HITCH.detail_next("skills.move", stage)
 	stackable.tick(delta)
 	original_procs.tick(delta)
+	gunner.tick(delta)
 	stage = FRAME_HITCH.detail_next("skills.stackable", stage)
 	status.tick(delta)
+	status_pictures.tick(delta)
 	stage = FRAME_HITCH.detail_next("skills.status", stage)
 	summons.tick(delta)
 	stage = FRAME_HITCH.detail_next("skills.summons", stage)
@@ -280,11 +289,15 @@ func worn_shop_ammo(item: String) -> Array:
 
 func material_plan(skill: Dictionary) -> Dictionary:
 	var spent: Dictionary = {}
+	var invisible: bool = false
 	var physical_ammo: Dictionary={};var physical_materials: Array=[]
 	var items: Dictionary = skill.get("items", {})
 	if items.is_empty(): return {"reason":"","spent":spent,"physical_ammo":physical_ammo,"physical_materials":physical_materials}
 	var original_owner: Script=load("res://scripts/loot/current523_native_stack.gd")
 	for item: String in items:
+		if item in ["화살", str(world.get("equipped_ammo"))] and world.has_method("_shoots_invisible_arrow") and world._shoots_invisible_arrow(int(items[item])):
+			invisible = true
+			continue
 		var remaining: int = int(items[item])
 		var ammo: Dictionary=original_owner.call("original_skill_ammo",world,item,remaining)
 		if ammo.get("handled",false):
@@ -304,7 +317,10 @@ func material_plan(skill: Dictionary) -> Dictionary:
 			if not original.get("handled",false):return {"reason":USE_REFUSAL.material(item),"spent":{},"owner_reason":"%s %d개 필요" % [item,int(skill.items[item])]}
 			if not original.get("ok",false):return {"reason":USE_REFUSAL.material(item),"spent":{},"owner_reason":str(original.get("reason",""))}
 			physical_materials.append_array(original.requests)
-	return {"reason":"","spent":spent,"physical_ammo":physical_ammo,"physical_materials":physical_materials}
+	var plan: Dictionary = {"reason":"","spent":spent,"physical_ammo":physical_ammo,"physical_materials":physical_materials}
+	# 무형 화살 (엘리멘탈 웨폰) instead of the arrows of this cast.
+	if invisible: plan["invisible_arrow"] = true
+	return plan
 
 ## What an automatic cast must leave (auto_hunt_rules); 0 for casts by hand.
 var auto_reserve_hp: int = 0
@@ -331,6 +347,10 @@ func spend(skill: Dictionary, changed: Variant = null, area_quote: Dictionary = 
 	var quoted_native: bool = not area_quote.get("physical_materials", []).is_empty() and area_quote.get("physical_ammo", {}).is_empty()
 	var plan: Dictionary = area_quote if quoted_native else material_plan(skill)
 	if not str(plan.get("reason","")).is_empty():return false
+	if plan.has("invisible_arrow"): skill["invisible_arrow"] = true
+	elif str(skill.get("attack_type", "")) == "ranged" and not skill.get("items", {}).is_empty() and world.has_method("_elemental_weapon") and world._elemental_weapon().has("arrow"):
+		# The last arrows still hit as themselves, not as 무형 화살.
+		skill["paid_arrow"] = {"shop":WEAPON_AMMO.selected(world, "화살"), "profile":PATCH_AMMO.profile(world._find_catalog_item_record(str(world.equipped_ammo)))}
 	var physical: Dictionary=plan.get("physical_ammo",{})
 	if not physical.is_empty():
 		var owner: Script=load("res://scripts/loot/current523_native_stack.gd")
@@ -384,11 +404,16 @@ func ready(skill: Dictionary, announce: bool = false, quote_materials: bool = tr
 		if announce:world.hud.show_message(str(source_status.message))
 		return false
 	if world.patch523_npc_spells.blocks("CannotCastSkill"): return false
+	var dungeon: Variant = world.get("dungeon_play")
+	if dungeon != null and dungeon.hero_run():
+		if announce: world.hud.show_message("오림의 흔적에서는 캐릭터의 기술을 사용할 수 없습니다.")
+		return false
 	if bool(skill.get("runtime_blocked", false)):
 		if announce: world.hud.show_message(Catalog.CURRENT.blocked_reason(skill))
 		return false
 	if local_runtime.can_disable(skill): return true
 	if progression.can_disable(skill):return true
+	if skill.has("gunner523") and gunner.admits(skill): return true
 	# Admission reads the projection. Only the subsequent cast needs a copy
 	# it can modify with temporary effects and its own attack context.
 	skill = catalog._resolved_reference(skill)
@@ -500,6 +525,9 @@ func _cast_impl(record: Dictionary, manual: bool, loading: bool, area_only: bool
 	if stackable.handles(skill): return stackable.cast(record)
 	if progression.is_toggle(skill):return progression.toggle(skill)
 	if _has_custom_cast_owner(skill): return local_runtime.cast(skill, manual)
+	if skill.has("gunner523"):
+		var ended: Variant = gunner.cast(skill, manual)
+		if ended is bool: return ended
 	# Cast-speed options reduce cooldown through the world's shared policy;
 	# they must not also accelerate the contact/presentation timeline.
 	skill["cast_time"] = float(skill.get("cast_time", .42))
@@ -1168,12 +1196,13 @@ func impact(skill: Dictionary, primary: TwilightMonster, expected_life: int = -1
 	var holds: bool = world.has_method("_worn_hold_begin")
 	if holds: world._worn_hold_begin()
 	_held_impact(skill, primary, expected_life, direction, area_cast, effect_on_target, aimed)
-	if skill.has("execution_spell_id") and is_instance_valid(primary) and (expected_life < 0 or primary.life_id == expected_life): original_procs.on_cast(skill, primary)
+	if is_instance_valid(primary) and (expected_life < 0 or primary.life_id == expected_life): original_procs.on_cast(skill, primary)
 	if holds: world._worn_hold_end()
 
 func _held_impact(skill: Dictionary, primary: TwilightMonster, expected_life: int, direction: Vector2, area_cast: bool, effect_on_target: bool, aimed: TwilightMonster) -> void:
 	if expected_life >= 0 and (not is_instance_valid(primary) or primary.life_id != expected_life): return
 	combat_elapsed = 0
+	if skill.has("gunner523"): gunner.impact(skill, primary); return
 	var victims: Array[TwilightMonster] = []
 	if not area_cast or not world._source_combat_targets_hidden():
 		victims = targets(skill, primary, direction)
@@ -1462,6 +1491,20 @@ func turn_undead_chance(skill: Dictionary, target: TwilightMonster) -> float:
 static func roll_turn_undead(random: RandomNumberGenerator, chance: float) -> bool:
 	return random.randf() < clampf(chance, 0, 1)
 
+## The sprite a Bonus of the skill's own spell or buffs names (`kind`: its
+## BonusType), once at `point`.
+func show_bonus_picture(skill: Dictionary, kind: String, point: Vector2) -> bool:
+	var profile: Dictionary = catalog.source523.profiles.get(str(skill.get("id", "")), {})
+	var entries: Array = profile.get("bonuses", []).duplicate()
+	for buff: Dictionary in profile.get("buffs", []): entries.append_array(buff.get("bonuses", []))
+	for entry: Dictionary in entries:
+		if entry.type.get("Name") == kind: return world.player.original_source_preview.notify_current_source_table_effect("Bonus", entry.bonus, "Value", point, 0)
+	return false
+
+## The sprite of one row of a small original table, on the player.
+func show_table_picture(table: String, id: int, field: String, action: int = -1) -> bool:
+	return world.player.original_source_preview.notify_current_source_table_effect(table, preload("res://scripts/resources/current523_definition_rows.gd").row(table, id), field, world.player.global_position, 0, action)
+
 func resolve_turn_undead(skill: Dictionary, target: TwilightMonster) -> void:
 	var chance := turn_undead_chance(skill, target)
 	# Recheck at impact: changing race, gaining immunity or a stale target must
@@ -1479,6 +1522,7 @@ func resolve_turn_undead(skill: Dictionary, target: TwilightMonster) -> void:
 	_emit_fx(presentation_id(skill), "impact", target.combat_hit_position(), Vector2.INF, {"ground_point":target.global_position})
 	_emit_verified_source_effect(skill, "impact", target.combat_hit_position())
 	_emit_verified_source_effect(skill, "success", target.combat_hit_position())
+	show_bonus_picture(skill, "SideEffectSpriteID", target.global_position)
 	event_counts[str(skill.id)] = int(event_counts.get(str(skill.id), 0)) + 1
 	world.hud.append_log(str(skill.name) + " · " + target.monster_name + " 언데드 즉사")
 
@@ -1517,7 +1561,13 @@ func _roll_skill_damage(skill: Dictionary, target: TwilightMonster) -> Dictionar
 		# attack, rolled as a normal attack (weapon + ammo + damage stats + crit
 		# + element). The arrows were paid by spend().
 		var weapon_kind: String = "ranged" if str(skill.get("attack_type", "melee")) == "ranged" else "melee"
-		var roll: Dictionary = world._normal_hit_damage_roll(target, weapon_kind, WEAPON_AMMO.selected(world, world._weapon_ammo_family()) if weapon_kind == "ranged" else {}, -1)
+		var invisible: bool = bool(skill.get("invisible_arrow", false)) # 무형 화살, whatever is worn
+		var shop: Dictionary = WEAPON_AMMO.selected(world, world._weapon_ammo_family()) if weapon_kind == "ranged" and not invisible else {}
+		var bonus: int = world._roll_ammo_profile(world._elemental_weapon().get("arrow", {}), target) if invisible else -1
+		if skill.has("paid_arrow") and world._weapon_ammo_family().is_empty():
+			shop = skill.paid_arrow.shop
+			bonus = world._roll_ammo_profile(skill.paid_arrow.profile, target)
+		var roll: Dictionary = world._normal_hit_damage_roll(target, weapon_kind, shop, bonus)
 		amount = int(roll.damage) + (0 if skill.has("proc523") else progression.consume_attack_buff(weapon_kind)); critical = bool(roll.critical)
 		# SpellWeaponBasedDamage / UseAmmoDamage with its own SpellDamageBase +
 		# dice (쇼크 스턴, 블레이드 스턴, 하울 ...): the weapon attack plus the
@@ -1565,6 +1615,7 @@ func _deal_held_damage(skill: Dictionary, target: TwilightMonster, link_from: Ve
 	var amount: int = rolled.amount
 	var critical: bool = rolled.critical
 	var logged_amount: int = maxi(1, amount)
+	gunner.begin_hit(skill)
 	if world.get("growth")!=null:
 		var main_target: bool = str(skill.get("shape","single")) != "area" or (not area_cast and target == world.selected_monster)
 		var context: Dictionary = {"skill_damage":0}
@@ -1577,6 +1628,7 @@ func _deal_held_damage(skill: Dictionary, target: TwilightMonster, link_from: Ve
 		world._deal_successful_player_hit(target, maxi(1, amount), critical, str(skill.get("attack_type","magic")), main_target, true, context)
 		logged_amount = int(context.skill_damage)
 	else:world._deal_successful_player_hit(target, maxi(1, amount), critical,str(skill.get("attack_type","melee")))
+	gunner.end_hit()
 	log_multi_hit(skill, target, logged_amount, critical)
 	if local_effect and is_instance_valid(target):
 		public_combat.contact(self, skill, target, maxi(0, health_before - int(target.hp)))
@@ -1949,6 +2001,7 @@ func trigger(event: String, target: TwilightMonster, source_skill: Dictionary = 
 	if event == "on_hit":
 		approx_attack_spells(target, attack)
 		original_procs.on_attack(target, attack, source_skill, true)
+		gunner.on_attack(target, attack, source_skill)
 	if event == "on_hit" and is_instance_valid(target) and not target.dead:
 		if source_skill.is_empty() and world.job_class in ["암흑기사","신성검사"]:
 			for buff: Dictionary in world.active_skill_buffs.values():
@@ -1998,13 +2051,13 @@ func trigger_equipment(target: TwilightMonster) -> void:
 				"heal": heal(skill, int(skill.get("heal", 0)))
 				"buff": apply_buff(skill)
 
-func next_chain_target(previous: TwilightMonster, visited: Array[TwilightMonster], radius: float) -> TwilightMonster:
+func next_chain_target(previous: TwilightMonster, visited: Array[TwilightMonster], radius: float, allowed: Callable = Callable()) -> TwilightMonster:
 	var result: TwilightMonster = null
 	var distance := radius * radius
 	for child: Node in world.monsters_root.get_children():
 		if not child is TwilightMonster or child.dead or visited.has(child): continue
 		var d := previous.global_position.distance_squared_to(child.global_position)
-		if d < distance and world._has_line_of_sight_world(previous.global_position, child.global_position):
+		if d < distance and (not allowed.is_valid() or allowed.call(child)) and world._has_line_of_sight_world(previous.global_position, child.global_position):
 			result = child
 			distance = d
 	return result
@@ -2049,8 +2102,8 @@ func target_damage(amount: int, target: TwilightMonster,kind: String="", local_p
 ## takes that much more from melee attacks and melee spells. It is no
 ## reduction, so a hit that ignores reductions gets it too.
 func received_damage(amount: int, target: TwilightMonster, kind: String) -> int:
-	if kind != "melee": return amount
-	var percent: float = status.modifier(target, "source_melee_taken_pct")
+	if kind not in ["melee", "ranged"]: return amount
+	var percent: float = status.modifier(target, "source_%s_taken_pct" % kind)
 	return maxi(1, int(round(amount * (1.0 + percent / 100.0)))) if percent != 0.0 else amount
 
 func reference_npc_healing(target: TwilightMonster, amount: int) -> int:
@@ -2117,6 +2170,7 @@ func _amplify_multiplier(attack: Dictionary, after_reduction: bool) -> float:
 		var chance: float = float(skill.get("proc_chance", 0)) + Catalog.RELIC_LEVELS.EFFECTS.INVOKE.delta_for(skill, attack)
 		if world.rng.randf() < clampf(chance, 0, 1): multiplier = maxf(multiplier, float(skill.get("multiplier", 1)))
 	multiplier = maxf(multiplier, original_procs.multiplier(attack, after_reduction))
+	if after_reduction: multiplier = maxf(multiplier, gunner.after_reduction(attack))
 	# TWILIGHT 근사 invoke options (Attack_DamageScale*) of learned passives.
 	for invoke: Dictionary in catalog.approx_invoke_list():
 		if str(invoke.get("kind","")) != "amplify" or invoke_after_reduction(invoke) != after_reduction or not approx_invoke_matches(invoke, attack): continue
@@ -2338,6 +2392,7 @@ static func _cleanse_only(skill: Dictionary) -> bool:
 func auto_wants(skill: Dictionary, target: TwilightMonster = null) -> bool:
 	if not ready(skill): return false
 	skill = catalog._resolved_reference(skill)
+	if skill.has("gunner523"): return gunner.auto_wants(skill, target)
 	if progression.is_toggle(skill) or str(skill.get("mode",""))=="source_toggle" or (bool(skill.get("reference_approx523",false)) and skill.mode=="toggle_proc"):return false
 	if is_area_cast(skill) and not (PUBLIC_COMBAT.uses_local_effect(skill) and skill.get("shape") == "target_circle"): return _has_area_target(skill)
 	if str(skill.get("mode", "")) in ["attack", "status", "turn_undead"] and is_instance_valid(target) and not Catalog.SOURCE523.target_allowed(skill, target): return false

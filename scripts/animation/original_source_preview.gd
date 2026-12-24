@@ -1458,6 +1458,7 @@ func _advance_selected_source(delta: float, source_direction: int) -> void:
 		var state: int = COOKED_STORE.state_for(_cooked_entry, _role, source_direction, int(selected.get("cooked_index", 0)), time, ended)
 		if state >= 0 and state != _cooked_state and COOKED_STORE.apply_state(self, _cooked_sprites, _cooked, state):
 			_cooked_state = state
+		if not _page_plan.is_empty() and not bool(track.loop) and _page_plan.states.size() > 1: _read_pages_ahead(state)
 		if _is_overlay and not bool(track.loop) and not static_track and _clock >= total:
 			queue_free()
 		return
@@ -2299,6 +2300,47 @@ func notify_current_source_invoke_effect(original_option: Dictionary, field: Str
 	var selected: Dictionary = CURRENT523_EFFECT.select_invoke_effect(original_option,field,supplied_context)
 	return _spawn_current523_source_effect(selected,world_point,facing)
 
+## The sprite another original row names (TeleportEffect, SpecialSprite ...).
+func notify_current_source_table_effect(table: String, row: Dictionary, field: String, world_point: Vector2, facing: int, explicit_action: int = -1) -> bool:
+	return _spawn_current523_source_effect(CURRENT523_EFFECT.select_table_effect(table,row,field,_reference_request_context,explicit_action),world_point,facing)
+
+## A detached picture of a lasting state: it repeats until its owner frees it.
+## The same frames as a one-shot of that row; only the end of a round differs.
+func make_looping_table_effect(table: String, row: Dictionary, field: String, explicit_action: int = -1) -> Node2D:
+	var view: Node2D = _make_selected_current_source_effect(CURRENT523_EFFECT.select_table_effect(table,row,field,_reference_request_context,explicit_action),0)
+	if view == null: return null
+	var track: Dictionary = view._playback_tracks.idle.duplicate()
+	track["loop"] = true
+	view._playback_tracks["idle"] = track
+	return view
+
+## True once every page of this cooked picture is a texture, read on worker
+## threads a pose at a time. A picture without cooked pages is ready at once.
+var _looping_states: PackedInt32Array = []
+var _looping_pages: Array = [] # keeps the prepared textures for the picture's life
+var _looping_queued: bool = false
+func prepare_looping_pages() -> bool:
+	if _cooked == null: return true
+	if not _looping_queued:
+		_looping_queued = true
+		var seen: Dictionary = {}
+		for state: int in _cooked_entry.tracks.idle.directions[_overlay_facing].seg_state:
+			var pages: Array = COOKED_STORE.state_pages(_cooked,state).keys()
+			if pages.all(func(page: int) -> bool: return seen.has(page)): continue
+			for page: int in pages: seen[page] = true
+			_looping_states.append(state)
+	while not _looping_states.is_empty():
+		var prepared: Dictionary = COOKED_STORE.prepare_state(_cooked,_looping_states[-1])
+		if prepared.status == "pending": return false
+		_looping_pages.append(prepared.get("textures",{}))
+		_looping_states.resize(_looping_states.size() - 1)
+	return true
+
+## The sprite of a Bonus whose owner kept only its value (`kind_name` is the
+## BonusType: ItemConsumeEffectSpriteID, BuffShieldEffectSpriteID ...).
+func notify_current_source_bonus_effect(kind_name: String, sprite: int, world_point: Vector2, facing: int) -> bool:
+	return notify_current_source_table_effect("Bonus",CURRENT523_EFFECT.bonus_row(kind_name,sprite,_reference_request_context),"Value",world_point,facing)
+
 ## Original SkipDamageMotionSprite hit effect of `body_sprite` (this actor's
 ## own original body) at `target_point`, or at `attacker_point` when the row
 ## says DamageEffectNearAttacker. False when the original declares none.
@@ -2389,6 +2431,39 @@ func make_current_source_spell_effect(spell: Dictionary, stage: String, facing: 
 	_reference_texture_budget = shared_texture_budget
 	return _make_selected_current_source_effect(selected,facing)
 
+## A one-shot spread over several pages asks a worker for its next pages while
+## the present ones play; read when first shown, one page of a boss spell held
+## the frame for up to 14 ms on a PC. A page that is not ready in time is still
+## read where it was before. An effect of more than LARGE_EFFECT_BYTES also lets
+## go of each page it has passed.
+const PAGES_AHEAD: int = 2
+const LARGE_EFFECT_BYTES: int = 24 * 1024 * 1024
+var _page_plan: Dictionary = {} # COOKED_STORE.facing_plan
+var _ahead_shown: int = 0
+var _ahead_held: Dictionary = {} # page -> its texture until its step is over
+
+func _plan_pages_ahead() -> void:
+	_page_plan = COOKED_STORE.facing_plan(_cooked,_cooked_entry,_overlay_facing,PAGES_AHEAD)
+
+## What this effect can hold at once: all its pages, or of a large one the
+## pages between the passed and the ones read ahead.
+func _planned_bytes() -> int:
+	return int(_page_plan.bytes if _page_plan.bytes <= LARGE_EFFECT_BYTES else _page_plan.held)
+
+func _read_pages_ahead(state: int) -> void:
+	var at: int = _page_plan.states.find(state,_ahead_shown)
+	if at > _ahead_shown:
+		for step: int in range(_ahead_shown,at):
+			for page: int in _page_plan.opened[step]: _ahead_held.erase(page)
+			if _page_plan.bytes > LARGE_EFFECT_BYTES:
+				for page: int in _page_plan.passed[step+1]: COOKED_STORE.release_page(_cooked,page)
+		_ahead_shown = at
+	for step: int in range(_ahead_shown+1,mini(_ahead_shown+1+PAGES_AHEAD,_page_plan.states.size())):
+		for page: int in _page_plan.opened[step]:
+			if _ahead_held.has(page): continue
+			var texture: Texture2D = COOKED_STORE.effect_page_ahead(_cooked,page)
+			if texture != null: _ahead_held[page] = texture
+
 func _spawn_current523_source_effect(selected: Dictionary, world_point: Vector2, facing: int, fixed_world_point: bool = false, align_above: bool = false) -> bool:
 	var overlay: Variant = _make_selected_current_source_effect(selected,facing)
 	if overlay == null: return false
@@ -2431,7 +2506,7 @@ func _make_selected_current_source_effect(selected: Dictionary, facing: int, tex
 func _make_selected_current_source_effect_internal(selected: Dictionary, facing: int, texture_budget_bytes: int, require_cooked: bool) -> Node2D:
 	source_effect_status = selected.duplicate(true)
 	if not bool(selected.get("ok",false)): return null
-	if selected.get("source_snapshot") != "patch523" or selected.get("consumer") not in ["spell_effect","global_effect","item_effect","invoke_effect","death_pose","damage_effect","weapon_critical","combat_result"] or not selected.get("source_reference") is Dictionary: return null
+	if selected.get("source_snapshot") != "patch523" or selected.get("consumer") not in ["spell_effect","global_effect","item_effect","invoke_effect","death_pose","damage_effect","weapon_critical","combat_result","table_effect"] or not selected.get("source_reference") is Dictionary: return null
 	if texture_budget_bytes < 0:
 		source_effect_status["ok"] = false
 		source_effect_status["status"] = "selection_pending"
@@ -2472,14 +2547,15 @@ func _make_selected_current_source_effect_internal(selected: Dictionary, facing:
 		var current_limit: int = int(shared_budget.get("limit",0))
 		if current_limit <= 0 or texture_budget_bytes < current_limit: shared_budget["limit"] = texture_budget_bytes
 	overlay._reference_texture_budget = shared_budget
-	# Cooked atlas pages bypass the raw frame cache. Reserve their full
-	# decoded size for the effect lifetime, including pages loaded later.
+	overlay._overlay_facing = posmod(facing+3,8)
+	if overlay._cooked != null: overlay._plan_pages_ahead()
+	# Cooked atlas pages bypass the raw frame cache. Reserve what this effect
+	# can hold at once, including later pages: one facing of the eight the file
+	# has. Charging all eight kept 51 boss spell effects (발라카스 8664: 154 MB
+	# in the file, 20 MB for one facing) from ever being drawn.
 	if overlay._cooked != null and int(shared_budget.get("limit",0)) > 0:
-		var atlas_bytes: int = 0
-		for page: Dictionary in overlay._cooked.index.pages:
-			atlas_bytes += int(page.w) * int(page.h) * 4
-		var available: int = int(shared_budget.limit)-int(shared_budget.used)-int(shared_budget.get("reserved",0))
-		if atlas_bytes > available:
+		var atlas_bytes: int = overlay._planned_bytes()
+		if atlas_bytes > int(shared_budget.limit)-int(shared_budget.used)-int(shared_budget.get("reserved",0)):
 			source_effect_status["ok"] = false
 			source_effect_status["status"] = "selection_pending"
 			source_effect_status["reason"] = "source_effect_texture_budget_exhausted"
@@ -2490,7 +2566,6 @@ func _make_selected_current_source_effect_internal(selected: Dictionary, facing:
 	overlay._reference_request_context = selected.get("source_bank_context",{}).duplicate(true)
 	overlay._reference_overlay_parent = {"request_key":selected.request_key,"consumer":selected.consumer,"manifest_sha256":selected.manifest_sha256,"source_snapshot":"patch523","request_source_snapshot":selected.get("request_source_snapshot"),"source_reference":selected.source_reference.duplicate(true),"host_policy":selected.host_policy,"ancestor_actor_ids":[]}
 	overlay._is_overlay = true
-	overlay._overlay_facing = posmod(facing+3,8)
 	overlay.source_facing = overlay._overlay_facing
 	overlay.z_index = 2
 	source_effect_status["texture_budget_limit_bytes"] = int(shared_budget.get("limit",0))

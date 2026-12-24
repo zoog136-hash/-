@@ -109,10 +109,11 @@ func audit_catalog() -> void:
 	metrics["verified_source"] = verified_source
 	check(affected >= 24, "upgrades of player-only effects follow the same hold")
 	if not has_source:
-		# User rule 2026-12-08: the 32 public-only approximations (no original
-		# 523 SpellClass binding) are blocked; only the 276 bound ones run.
-		check(classes.size() == 13 and fallbacks == 276 and bound_fallbacks == 276 and affected == 24,
-			"without the pack 276 bound local profiles remain and no public-only approximation runs")
+		# User rule 2026-12-08: the public-only approximations (no original 523
+		# SpellClass binding) are blocked; only the bound ones run (276, and
+		# 컨트롤 오라 and 임페리얼 디펜스 since 2026-12-23).
+		check(classes.size() == 13 and fallbacks == 278 and bound_fallbacks == 278 and affected == 24,
+			"without the pack 278 bound local profiles remain and no public-only approximation runs")
 
 func audit_offline_admission() -> void:
 	var catalog := service.catalog

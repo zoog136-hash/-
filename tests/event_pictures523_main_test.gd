@@ -1,0 +1,101 @@
+extends "res://tests/original_proc_main_base.gd"
+## Original one-shot pictures of world events on actual Main: teleport leave and
+## arrive (TeleportEffect by level), a weapon block, the touched ground, the
+## grave, standing up again, 턴 언데드's instant death, 데스 리퍼's drain and a
+## doubled potion. Each is asked through the game's own event.
+const PICTURES = preload("res://scripts/animation/event_pictures523.gd")
+const PREWARM = preload("res://scripts/animation/effect_prewarm523.gd")
+const PREVIEW = preload("res://scripts/animation/original_source_preview.gd")
+const EFFECT = preload("res://scripts/resources/current523_source_effect_selection.gd")
+const COOKED = preload("res://scripts/resources/cooked_actor_store.gd")
+var seen: Dictionary = {}
+
+func job() -> String: return "기사"
+func marker() -> String: return "EVENT_PICTURES523"
+
+func cases() -> void:
+	var kept: Array = [EFFECT.raw_effects_in_play, COOKED.COMPOSITOR.screen_copy_available]
+	if COOKED.available():
+		EFFECT.raw_effects_in_play = false
+		COOKED.COMPOSITOR.screen_copy_available = false
+		COOKED.reset_for_tests()
+	else: original_domains()
+	await prewarm()
+	await teleports()
+	await touches()
+	block()
+	await skill_pictures()
+	await death()
+	EFFECT.raw_effects_in_play = kept[0]
+	COOKED.COMPOSITOR.screen_copy_available = kept[1]
+
+func pictures() -> Array:
+	return world.player.get_children().filter(func(node: Node) -> bool: return node is PREVIEW and node._is_overlay and not node.is_queued_for_deletion())
+
+## {sprite: position} of the pictures `act` adds (deferred ones included).
+func asked(act: Callable) -> Dictionary:
+	var before: Array = pictures()
+	act.call()
+	var out: Dictionary = {}
+	for i: int in 2:
+		for node: Node2D in pictures():
+			if not before.has(node): out[int(node._record.source_sprite_id)] = node.global_position
+		await process_frame
+	return out
+
+## The loading screen of a map entry reads these pictures ahead.
+func prewarm() -> void:
+	check(COOKED.available() == PREWARM.last.has("usec"), "actual Main's map entry prepared the first effects: %s" % [PREWARM.last])
+	if not COOKED.available(): return
+	PREWARM.prepare(world)
+	var state: Dictionary = PREWARM.last
+	for name: String in state:
+		if name != "usec": check(state[name] == "prepared", "%s is prepared: %s" % [name, state[name]])
+	check(state.size() >= 16 and not PREWARM._waiting.is_empty(), "each picture waits for its pages")
+	for i: int in 600:
+		PREWARM.pump()
+		if PREWARM._waiting.is_empty(): break
+		await process_frame
+	check(PREWARM._waiting.is_empty(), "a worker reads them one by one")
+	var before: int = int(COOKED._counters.get("page_demand_read", 0))
+	await asked(func() -> void: PICTURES.touch_ground(world, world.player.global_position))
+	world._play_original_combat_result("block", world.player.global_position, true)
+	check(int(COOKED._counters.get("page_demand_read", 0)) == before, "the first touch and block read nothing in their frame")
+
+func teleports() -> void:
+	world.level = 90
+	var row: Dictionary = PICTURES.teleport_row(90)
+	check([int(row.LeaveEffectSpriteID), int(row.EnterEffectSpriteID)] == [15877, 15884] and int(PICTURES.teleport_row(155).EnterEffectSpriteID) == 15887, "the row of the character's level")
+	var from: Vector2 = world.player.global_position
+	var to: Vector2 = from + Vector2(world.tile_size * 2, 0)
+	var shown: Dictionary = await asked(func() -> void: world.consumable_service._teleport_player(to))
+	check(shown.keys().has(15877) and shown[15877].is_equal_approx(from), "leaving shows where the character stood: %s" % [shown])
+	check(shown.keys().has(15884) and shown[15884].is_equal_approx(to), "arriving shows where it lands")
+	world.player.global_position = from
+
+func touches() -> void:
+	var point: Vector2 = world.player.global_position + Vector2(100, 40)
+	var result: Array = [{}]
+	var shown: Dictionary = await asked(func() -> void: result[0] = world.world_interactions.play_click_effect(point))
+	check(result[0].kind == "original_touch_selector" and shown.get(13758, Vector2.INF).is_equal_approx(point), "the touched ground shows the original selector: %s" % [shown])
+
+func block() -> void:
+	check(world._play_original_combat_result("block", world.player.global_position + Vector2(0, -112), true), "the Block picture: " + str(world.player.original_source_preview.source_effect_status.get("reason", "")))
+
+func skill_pictures() -> void:
+	var undead: Dictionary = catalog.record_for("턴 언데드")
+	var shown: Dictionary = await asked(func() -> void: skills.show_bonus_picture(undead, "SideEffectSpriteID", world.player.global_position))
+	check(shown.has(8987), "턴 언데드's instant death: %s" % [shown])
+	shown = await asked(func() -> void: skills.show_bonus_picture(catalog.record_for("데스 리퍼"), "KillNPCDrainEffectSpriteID", world.player.global_position))
+	check(shown.has(21743), "데스 리퍼's drain: %s" % [shown])
+	shown = await asked(func() -> void: skills.show_table_picture("BuffChainingEffect", 21, "EffectSpriteId", 3))
+	check(shown.has(19173), "a doubled potion: %s" % [shown])
+
+func death() -> void:
+	skills.status_pictures.lie_dead()
+	var graves: Array = pictures().filter(func(node: Node) -> bool: return int(node._record.source_sprite_id) == 16065)
+	check(graves.size() == 1, "the grave stands while the character is dead")
+	skills.status_pictures.tick(0.1)
+	check(pictures().all(func(node: Node) -> bool: return int(node._record.source_sprite_id) != 16065), "and goes when it is up again")
+	var shown: Dictionary = await asked(func() -> void: PICTURES.revive(world))
+	check(shown.has(227), "standing up again: %s" % [shown])

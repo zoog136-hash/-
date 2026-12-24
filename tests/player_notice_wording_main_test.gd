@@ -9,6 +9,7 @@ const QA = preload("res://tests/qa_class_selection.gd")
 const PRESENCE = preload("res://tests/pack_presence.gd")
 const FLAGS = preload("res://scripts/boot/build_flags.gd")
 const SUPPLY = preload("res://scripts/loot/patch523_item_inventory.gd")
+const TOWER_VILLAGE: int = 46952
 const EFFECTS = preload("res://scripts/loot/source523_item_effects.gd")
 const INTERNAL: Array[String] = ["물리", "개체", "영수증", "증명", "소유자", "장부", "미연결", "연결 대기", "TWILIGHT", "원본 ", "receipt"]
 ## written by an owner -> what the player reads
@@ -102,6 +103,13 @@ func names(world: Node) -> void:
 	check(str(travel.destination({"map_id":world.active_map_id, "layout_key":"another", "position":[point.x, point.y]})).contains("다른 지역에서 기억한"), "a place remembered elsewhere says so")
 	var buff: Dictionary = world.dungeon_play.buy_buff(71672)
 	check(not buff.ok and str(buff.reason) == "준비 강화는 오림 던전에 들어간 뒤 구매할 수 있습니다", "오림 준비 강화 says when it is sold: " + str(buff.reason))
+	world.portal_cooldown = 0.0
+	# The tower's scrolls work in its village and inside it (user decision
+	# 2026-12-23): refused in player words elsewhere, named at the village.
+	world.level = maxi(world.level, 70)
+	var refused: Dictionary = EFFECTS.prepare(world, world.source_item_definition(19352).get("native_record", {}), "teleport_location")
+	check(not refused.get("ok", true) and str(refused.reason).contains("오만과 신념의 탑 입구나 탑 안에서") and not INTERNAL.any(func(word: String) -> bool: return str(refused.reason).contains(word)), "away from the tower the 이동 주문서 says where it works: " + str(refused.get("reason", "")))
+	if not check(world.content523_enter_land(TOWER_VILLAGE, [32787, 32715, 32787, 32715], world.MAP523_ARRIVAL_WAIVE + world.DUNGEON523_ENTRY_WAIVE).get("ok", false), "to the tower's village"): return
 	world.portal_cooldown = 0.0
 	var moving: Dictionary = EFFECTS.prepare(world, world.source_item_definition(19352).get("native_record", {}), "teleport_location")
 	check(str(moving.get("message", "")).contains("오만의 탑 2층") and not str(moving.get("message", "")).contains("[오만의 탑 리뉴얼]"), "the 이동 주문서 names the place without its tag: " + str(moving))

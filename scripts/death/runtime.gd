@@ -546,6 +546,7 @@ func resurrect() -> Dictionary:
 	world.player.set_physics_process(true); world.player.camera.reset_smoothing()
 	world.selected_monster = null; world.auto_target = null; world.hud.clear_target()
 	busy = false
+	preload("res://scripts/animation/event_pictures523.gd").revive(world)
 	if is_instance_valid(death_overlay): death_overlay.queue_free()
 	_popup_serial += 1
 	var controller: Variant = world.hud.get("original_main_ui_controller")
