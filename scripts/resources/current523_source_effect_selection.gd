@@ -8,7 +8,7 @@ const STAGES = {"cast":"CasterEffectSpriteID", "effect":"EffectSpriteID", "impac
 const GLOBALS = {"polymorph":"PolymorphEffectSpriteID"}
 ## level_up: SpecialSprite LevelUpEffect (8688) on the character when a level
 ## is reached (user report 2026-12-07: the original effect never played).
-const RESULT_SPRITES = {"critical":[22,"Critical"], "miss":[32,"Miss"], "final_blow":[351,"FinalBlow"], "level_up":[5,"LevelUpEffect"]}
+const RESULT_SPRITES = {"critical":[22,"Critical"], "miss":[32,"Miss"], "final_blow":[351,"FinalBlow"], "level_up":[5,"LevelUpEffect"], "block":[332,"Block"]}
 ## Banks whose feedback/potion action-0 outcomes are verified. 91a136fd (rebuild
 ## 2d927b7d) changes only layer-policy strings and additive native metadata in
 ## these 20 sprites' action JSON; their frames and SP2 members are byte-identical

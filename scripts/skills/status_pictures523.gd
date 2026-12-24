@@ -7,6 +7,7 @@ extends RefCounted
 ## extends or ends one.
 const EFFECT = preload("res://scripts/resources/current523_source_effect_selection.gd")
 const COOKED = preload("res://scripts/resources/cooked_actor_store.gd")
+const EVENTS = preload("res://scripts/animation/event_pictures523.gd")
 const ATTR := "StatusEffectAttr"
 ## StatusEffectAttrType of a state's own picture; 48 is an aura on the body.
 const OWN_PICTURE: int = 8
@@ -279,6 +280,22 @@ func _end(picture: Dictionary) -> void:
 			if picture[action].is_inside_tree(): picture[action].queue_free()
 			else: picture[action].free()
 	picture.clear()
+
+## The original grave (SpecialSprite Character_Dead_Effect) where the character
+## fell. Skill time stands still until the character is up again; the first
+## tick after that finds other states and takes it away.
+func lie_dead() -> void:
+	var world: Node = _world()
+	if world == null: return
+	clear()
+	var row: Dictionary = EVENTS.special_row("Character_Dead_Effect")
+	if row.is_empty(): return
+	var view: Node2D = world.player.original_source_preview.make_looping_table_effect("SpecialSprite", row, "SpriteID")
+	if view == null: return
+	world.player.add_child(view)
+	view.advance_reference_source(0.0, "idle", view._overlay_facing)
+	_player_shown[_int(row.SpriteID)] = {-1:view}
+	_player_key = "dead"
 
 ## A map change or another character.
 func clear() -> void:

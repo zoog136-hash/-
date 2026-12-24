@@ -256,7 +256,7 @@ func on_kill() -> void:
 		if not data()[id].has("kill") or int(catalog.learned.get(id, 0)) <= 0 or not catalog.enabled(catalog.by_id[id]): continue
 		var world: Node = service.world
 		if world.hp > 0: world.hp = mini(world._effective_max_hp(), world.hp + int(data()[id].kill.hp))
-		service._emit_verified_source_effect(catalog.by_id[id], "impact", world.player.global_position)
+		if not service.show_bonus_picture(catalog.by_id[id], "KillNPCDrainEffectSpriteID", world.player.global_position): service._emit_verified_source_effect(catalog.by_id[id], "impact", world.player.global_position)
 		service.event_counts["proc523:" + id + ":kill"] = int(service.event_counts.get("proc523:" + id + ":kill", 0)) + 1
 
 ## The player killed an AI user: the "PC" kill rows of learned passives.
