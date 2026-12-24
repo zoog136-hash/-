@@ -1670,6 +1670,7 @@ const FEATURE_WINDOW_PATHS={
 	"gacha_craft":"res://scripts/ui/original_ui/source_main_gacha_craft_window.gd",
 	"combat_log":"res://scripts/ui/original_ui/source_main_combat_log.gd",
 	"elf_defense":"res://scripts/ui/original_ui/source_main_elf_defense_window.gd",
+	"siege":"res://scripts/ui/original_ui/source_main_siege_window.gd",
 }
 var _feature_windows: Dictionary={}
 var _awakening_review_pack: RefCounted

@@ -366,7 +366,7 @@
   },
   "kent_castle_war_main_test": {
    "args": ["--kent-castle"],
-   "reason": "켄트 성 공성전 1단계(선포, 성문·서문·동문·수호탑, 면류관, 수성, 놓친 일요일, 저장)를 원본 아덴 필드의 실제 Main에서 확인한다."
+   "reason": "켄트 성 공성전(선포, 성문·서문·동문·수호탑, 면류관, 수성, 놓친 일요일, 저장, 원본 공성 창, 3분 안내)을 원본 아덴 필드의 실제 Main에서 확인한다."
   },
   "original_second_form_main_test": {
    "args": ["--second-forms"],
