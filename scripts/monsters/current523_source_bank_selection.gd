@@ -230,6 +230,10 @@ static func _admitted_server_set(value: Variant) -> bool:
 	var local: Dictionary = SERVER_PROFILE.MAP_CONTEXT.OFFLINE_PROFILE
 	return SERVER_PROFILE.rows_allow(SOURCE.DEF.related("ServerLimit","ServerLimitSetID",int(value)),str(local.ServiceRegionCode),int(local.WorldNo))
 
+## The spawned class itself, or a later form of it (npc_second_form523).
+static func _places(placed: Variant, npc_id: int) -> bool:
+	return placed == npc_id or (BANK.integer(placed,1) and preload("res://scripts/monsters/npc_second_form523.gd").follows(int(placed),npc_id))
+
 static func select(record: Dictionary, admission: Dictionary) -> Dictionary:
 	var source_only: bool = source_only_request(record)
 	if admission.get("ok") != true or admission.get("applied") != true or admission.get("record") != record:
@@ -256,7 +260,7 @@ static func select(record: Dictionary, admission: Dictionary) -> Dictionary:
 		return fail("current523_catalog_record_is_not_a_host_encounter",source_only)
 	for field: String in ["land", "territory", "territory_link", "spawn_view", "npc"]:
 		if not context.get(field) is Dictionary: return fail("current523_complete_admitted_npc_context_required",source_only)
-	if context.npc.get("ID") != npc_id or context.npc.get("Sprite") != sprite_id or context.spawn_view.get("ID") != view_id or context.spawn_view.get("NpcClassID") != npc_id or context.territory_link.get("ID") != territory_link_id:
+	if context.npc.get("ID") != npc_id or context.npc.get("Sprite") != sprite_id or context.spawn_view.get("ID") != view_id or not _places(context.spawn_view.get("NpcClassID"),npc_id) or context.territory_link.get("ID") != territory_link_id:
 		return fail("current523_npc_context_identity_differs",source_only)
 	var supplied: Dictionary = SOURCE.source_tables(record)
 	if not supplied.ok: return fail(str(supplied.get("reason","current523_original_visual_input_unavailable")),source_only)
