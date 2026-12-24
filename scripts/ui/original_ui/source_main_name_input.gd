@@ -19,6 +19,7 @@ var _router=Router.new()
 var _accept: Callable
 var _design: Vector2
 var _height: float
+var _keyboard: float=0.0
 
 ## Opens over `hud`'s Root; 확인 closes the box and calls accept(text).
 static func open(hud: Node, title: String, text: String, limit: int, accept: Callable) -> Control:
@@ -88,7 +89,18 @@ func _build(pack: RefCounted, design: Vector2, title: String, text: String, limi
 func _fit() -> void:
 	var factor: float=minf(size.x/_design.x,size.y/_design.y)
 	_scene.scale=Vector2.ONE*factor
-	_scene.position=Vector2(size.x*0.5,(size.y-_height*factor)*0.5)
+	_scene.position=Vector2(size.x*0.5,top_for(size.y,_height*factor,_keyboard))
+
+## The box's top: the middle of what the phone's keyboard leaves of the screen.
+static func top_for(screen: float, box: float, keyboard: float) -> float:
+	return maxf(0.0,(screen-keyboard-box)*0.5)
+
+func _process(_delta: float) -> void:
+	if not DisplayServer.has_feature(DisplayServer.FEATURE_VIRTUAL_KEYBOARD):return
+	var covered: float=DisplayServer.virtual_keyboard_get_height()*size.y/maxf(1.0,DisplayServer.window_get_size().y)
+	if is_equal_approx(covered,_keyboard):return
+	_keyboard=covered
+	_fit()
 
 func dismiss() -> void:
 	_accept=Callable()
