@@ -201,6 +201,7 @@ func run() -> void:
 
 const EFFECT = preload("res://scripts/resources/current523_source_effect_selection.gd")
 const OVERLAY_LOOPS := {"spell":false,"invoke":false,"item":false,"global":false,"death":false,"ammo_flight":true,"ammo_explosion":false}
+const TABLE_EFFECTS = preload("res://scripts/resources/table_effect_sprites523.gd")
 
 func _job_counts(jobs: Array) -> Dictionary:
 	var out: Dictionary = {}
@@ -589,6 +590,16 @@ func effect_sprites(context: Dictionary) -> Array:
 		var row: Dictionary = SOURCE.table_row("SpecialSprite", int(entry[0]))
 		if row.get("Name") == entry[1]:
 			push.call("combat_feedback", EFFECT._source_integer(row.get("SpriteID")), -1)
+	# Lasting status pictures, special sprites, teleport and the other effect
+	# fields. A one-action sprite plays that action; a body aura is cooked for
+	# both its walking and its standing action.
+	for pair: Array in TABLE_EFFECTS.pairs():
+		var sprite: int = int(pair[1])
+		var actions: Variant = _effect_index.get("domains", {}).get("sprite:%d" % sprite)
+		if actions is PackedInt32Array and actions.size() > 1:
+			for action: int in TABLE_EFFECTS.BODY_ACTIONS:
+				if actions.has(action): push.call("table", sprite, action)
+		else: push.call("table", sprite, -1)
 	# Player death pose: the unique canonical death action on each class body.
 	var death: Array = []
 	for row: Dictionary in SOURCE.table_rows("ListSprAction"):

@@ -75,6 +75,7 @@ func _run() -> void:
 	check(not text.contains("source_collection_search_not_connected") and not text.contains("source_collection_effect_filter_not_connected"),"no not-connected stub remains")
 	check(text.contains("spec[P+\"Nd_SearchBar/Btn_Search/Text\"]") and text.contains("spec[P+\"Btn_Sort2/Enable/Text_Sort\"]"),"the bar shows the query and the button its effect in the original texts")
 	_check_full_list()
+	_check_field_colours()
 	print("ORIGINAL_UI_CARD_COLLECTION_SEARCH_RESULT ",JSON.stringify({"checks":checks,"failures":failures}))
 	quit(0 if failures.is_empty() else 1)
 
@@ -112,3 +113,23 @@ func _check_full_list() -> void:
 	window._reset_collection_scroll()
 	check(list.value==0.0 and not window._scrolls.has("collections/members/399"),"changing the filter clears stale nested scroll positions")
 	window.content.free()
+
+## The search keypads have a white bar (white text on it read as an empty
+## field); every other field keeps the colour of its own scene.
+func _check_field_colours() -> void:
+	for keypad: String in ["UI/FloatingUi/Inventory_Popup_Keypad.csb","UI/Trade/Trade_Popup_Keypad.csb","UI/Production/Production_Popup_Keypad.csb","UI/ItemBook/ItemBook_Popup_Keypad.csb"]:
+		check(_field_colour(keypad,[255,255,255,255]).get_luminance()<0.3,"typed text is dark on the white bar: "+keypad)
+	check(_field_colour("UI/Option/Option_Tab_Info.csb",[239,180,53,255])==Color8(239,180,53),"the coupon field keeps its authored colour")
+
+func _field_colour(member: String, rgba: Array) -> Color:
+	var node:=Node2D.new()
+	node.set_meta("original_ui_source",{"scene":member})
+	node.set_meta("source_rgba",rgba)
+	var origin:=Node2D.new()
+	var field: Node2D=preload("res://scripts/ui/original_ui/source_text_field.gd").new()
+	root.add_child(node)
+	node.add_child(origin)
+	origin.add_child(field)
+	var colour: Color=field._text_color()
+	node.free()
+	return colour
