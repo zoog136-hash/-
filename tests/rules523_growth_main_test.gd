@@ -200,8 +200,8 @@ func extension() -> void:
 	check(not service.extend_elixir_limit(1).ok and world.gold == 100000000, "a confirmation of another step pays nothing")
 	# Units with a receipt and 11 that an older save counts by name only.
 	world.inventory.erase(pure)
-	var staged: Dictionary = INV.stage(world, [{"item_class_id":PURE, "amount":130, "bless_raw":1, "enchant":0}], {"kind":"twilight_debug_catalog", "initial_level_origin":"twilight_debug_default_zero"})
-	if not check(staged.get("ok", false), "130 퓨어 엘릭서"): return
+	var staged: Dictionary = INV.stage(world, [{"item_class_id":PURE, "amount":120, "bless_raw":1, "enchant":0}], {"kind":"twilight_debug_catalog", "initial_level_origin":"twilight_debug_default_zero"})
+	if not check(staged.get("ok", false), "120 퓨어 엘릭서"): return
 	world.inventory = staged.overrides.inventory
 	world.item_instances = staged.overrides.item_instances
 	world.inventory[pure] = bag_of(pure) + 11
@@ -265,7 +265,39 @@ func extension() -> void:
 	world.stat_points = 2
 	for i: int in 2: world._on_stat_increase_requested("DEX")
 	check(world.dex_stat == 53 and world.stat_points == 1, "stat points stop at 53 too")
+	quest_units(pure)
 	await extension_window()
+
+## 퓨어 엘릭서 that a quest gave carry another receipt; they pay as well.
+func quest_units(pure: String) -> void:
+	var quests: Variant = world.quest_service
+	world.level = 90
+	world.quest_auto.refresh_context(world)
+	var given: String = ""
+	for id: int in [71794, 71804, 71814, 71824, 71844, 60391, 60401]:
+		var key_name: String = "m523:quest:%d" % id
+		var quest: Dictionary = quests.index.get(key_name, {})
+		if quest.is_empty(): continue
+		for step: int in 200:
+			var gate: String = str(quests.source.gate(quest, world.quest_auto.context, quests.claimed, int(Time.get_unix_time_from_system())))
+			var found: RegExMatch = RegEx.create_from_string("선행 퀘스트 (\\d+) 필요").search(gate)
+			if found == null: break
+			quests.claimed["m523:quest:" + found.get_string(1)] = true
+		if world.quest_auto.complete(world, [key_name] as Array[String]):
+			given = key_name
+			break
+	if not check(not given.is_empty(), "a quest gives 퓨어 엘릭서: %s" % [world.quest_auto.failures]): return
+	var owned: Dictionary = service.ELIXIR_EXTENSION.held(world, 4141)
+	var kinds: Array = owned.stacks.map(func(stack: Dictionary) -> String: return stack.owned.ownership_kind)
+	evidence["quest_units"] = {"quest":given, "total":owned.total, "kinds":kinds, "plain":owned.plain}
+	if not check(owned.total >= 10 and not kinds.is_empty(), "they count: %s" % [evidence.quest_units]): return
+	service.elixir_extension = 3
+	service.elixirs_used = 35
+	aim(150000, true)
+	var result: Dictionary = service.extend_elixir_limit(3)
+	check(result.get("ok", false) and service.elixir_extension == 4 and service.ELIXIR_EXTENSION.held(world, 4141).total == owned.total - 10, "they pay step 3: %s" % [result])
+	world._load_game(true)
+	check(not world.source_save_blocked and service.elixir_extension == 4 and service.ELIXIR_EXTENSION.held(world, 4141).total == owned.total - 10, "and the save opens with the rest")
 
 ## The original 확장 button of the 엘릭서 window's 스탯 page.
 func extension_window() -> void:

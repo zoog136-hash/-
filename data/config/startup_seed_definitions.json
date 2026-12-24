@@ -138,6 +138,12 @@
    ]
   },
   {
+   "report": "elixir_extension523.gd: the 확장 button of the stat page reads the item of a currency",
+   "tables": [
+    "CurrencyUnitClass"
+   ]
+  },
+  {
    "report": "static_field523.gd: 스태틱 필드 reads its debuff stacks (BuffStack, BuffStackBonus) at the first cast, in combat",
    "tables": [
     "BuffStack",

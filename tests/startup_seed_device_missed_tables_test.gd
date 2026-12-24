@@ -33,6 +33,8 @@ const REPORTED_TABLES: Array[String] = [
 	"BuffStack", "BuffStackBonus",
 	# not from a report: level_stat_points523.gd reads it for a level-up
 	"Experience",
+	# not from a report: elixir_extension523.gd reads it at the 확장 button
+	"CurrencyUnitClass",
 	# 523.2008: 오림의 흔적, map shortcuts, 오만의 탑 travel
 	"OrimsTrailSpellClass", "OrimsTrailExperience", "OrimsTrailSpellType", "OrimsTrailSpellMaxCount", "OrimsTrailSpellGroup", "OrimsTrailSynergySpellCombination",
 	"OrimsTrailNpcType", "OrimsTrailNpc", "OrimsTrailMessage", "UIMapShortcut", "UIOmanTower", "UIMapQuickTeleportOman",
