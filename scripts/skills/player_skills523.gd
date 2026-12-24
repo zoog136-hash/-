@@ -18,7 +18,7 @@ const RELIC_SOURCE_INPUT = preload("res://scripts/resources/current523_relic_spe
 const SPELL_MOVE = preload("res://scripts/skills/spell_move523.gd")
 const ELVEN_GRAVITY = preload("res://scripts/skills/elven_gravity523.gd")
 const CLAN_BOOK = preload("res://scripts/skills/clan_book_spells523.gd")
-const CLASS_EXTRAS = preload("res://scripts/skills/class_extras523.gd")
+const CLASS_EXTRAS = preload("res://scripts/skills/class_extra_rows523.gd")
 # Exact ordered node lists from build_player_skills523.py. No composition-node
 # traversal or unreviewed recursive expansion is performed by the reader.
 const REVIEWED_EXECUTION_GRAPHS := {

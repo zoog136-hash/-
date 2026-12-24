@@ -1,30 +1,15 @@
-extends RefCounted
+extends "res://scripts/skills/class_extra_rows523.gd"
 ## What the original rows of a few 기사 / 광전사 / 뇌신 actives add to the
 ## child spells player_skills523 already runs. Data and rows:
-## data/skills/class_extras523.json. Read once, only looked up per cast.
-const PATH := "res://data/skills/class_extras523.json"
-static var _data: Dictionary = {}
+## data/skills/class_extras523.json (class_extra_rows523.gd). Read once, only
+## looked up per cast.
 var service_ref: WeakRef
 var _charged: Dictionary = {}
 var _charged_generation: int = -1
 ## How long the pressed quick slot was held, for the cast of that press only.
 var held_seconds: float = 0.0
 
-static func data() -> Dictionary:
-	if _data.is_empty():
-		var parsed: Variant = JSON.parse_string(FileAccess.get_file_as_string(PATH))
-		_data = parsed if parsed is Dictionary and parsed.get("schema") == 1 else {"skills":{}, "taunts":{}}
-	return _data
-
-static func entry(id: String) -> Dictionary: return data().skills.get(id, {})
-
 func configure(owner: RefCounted) -> void: service_ref = weakref(owner)
-
-## 플링: the weapon hit of the spell's own AmmoClassID, before its child spells.
-static func with_weapon_hit(id: String, child: Dictionary) -> Dictionary:
-	var hit: Dictionary = entry(id).get("weapon_hit", {})
-	if hit.is_empty(): return child
-	return {"spell_id":int(hit.spell), "name":str(child.get("name", "")), "effect":"weapon_hit", "kind":str(hit.attack_type), "next":child}
 
 ## One normal weapon attack: its own hit roll, then the usual damage stage. A
 ## miss stops the damage only. The debuff that follows shows the sprite (area
@@ -45,13 +30,6 @@ func weapon_hit(record: Dictionary, child: Dictionary, target: TwilightMonster) 
 	while not rest.is_empty():
 		if str(rest.get("effect", "")) == "self_buff": service.approx_cast_child(str(record.id), rest, null)
 		rest = rest.get("next", {})
-
-static func described(id: String, summary: String) -> String:
-	var own: Dictionary = entry(id)
-	if own.has("weapon_hit"): summary += " · 무기 피해 1회"
-	if own.has("self_regen"): summary += " · 자신의 HP %d 회복" % (int(own.self_regen.hp) * int(own.self_regen.seconds))
-	if own.has("charge"): summary += " · 퀵슬롯을 %.1f초 이상 눌렀다 떼면 뇌제강림 발동" % float(own.charge.step)
-	return summary
 
 ## Seconds a quick slot is held for this skill's charged cast; 0 = no charge.
 func charge_seconds(id: String) -> float:
