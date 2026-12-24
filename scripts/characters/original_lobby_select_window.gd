@@ -58,8 +58,8 @@ func _spec() -> Dictionary:
 	spec["ButtonStart"] = {"activate": Callable(self, "_enter_requested")}
 	var entry: Dictionary = _selected_entry()
 	spec["ButtonStart"]["visible"] = not entry.is_empty()
-	# TWILIGHT 해석: the pack gives 성향 no form of its own (the authored text is a
-	# filler in white), so it is the signed number the HUD shows.
+	# TWILIGHT 해석: the pack gives 성향 no form of its own (the authored text is only
+	# a filler), so it is the signed number the HUD shows, in the panel's own colour.
 	var details := {"TextBirth": str(entry.get("created", "")).left(10), "TextAc": str(entry.get("last_played", "")).left(10),
 		"TextKarma": str(int(entry.alignment)) if entry.has("alignment") else "", "TextPledge": str(entry.get("clan", ""))}
 	for key: String in details:

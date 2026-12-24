@@ -352,6 +352,11 @@ func player_kill() -> void:
 	var actor: Node=ai_user()
 	w.ai_users.state.set_alignment(actor.user_id,0)
 	w.ai_users.state.purple.clear();w.ai_users.state.state.grudges.clear()
+	# The roster is random: a member of the clan hostile to the player costs nothing.
+	w.ai_users.state.member(actor.user_id).clan="crimson"
+	check(not w.ai_users.state.innocent(PLAYER,actor.user_id),"a member of the hostile clan is no innocent victim")
+	w.ai_users.state.member(actor.user_id).clan=""
+	check(w.ai_users.state.innocent(PLAYER,actor.user_id),"the victim without a clan is innocent")
 	var full: int=w.hud_publish_counts.full
 	actor.receive_damage(100000000,PLAYER)
 	check(w.ai_users.state.alignment(PLAYER)==-(1000+50*int(actor.monster_level)),"the loss for a PK is as before")
