@@ -1012,7 +1012,7 @@ func _purchase(prepared: Dictionary, kind: String, counter_key: String, delivery
 	var appended: Dictionary = _append_order(next,prepared,kind,counter_key)
 	if not appended.ok:return appended
 	var order_id: String = appended.order_id
-	var instances: Dictionary = paid_instances if paid_instances is Dictionary else world.item_instances.duplicate(true)
+	var instances: Dictionary = paid_instances if paid_instances is Dictionary else _staged_table()
 	var next_instance: int = int(world.next_item_instance_id)
 	var delivered: bool = false
 	var granted_units: int=-1
@@ -1649,7 +1649,7 @@ func _settle_cart(lines: Dictionary) -> Dictionary:
 		next.orders[added.order_id].status="claimed"
 		next.orders[added.order_id].claimed_at=_now()
 		goods.append_array(quote.goods)
-	var granted: Dictionary=_grant(goods,world.inventory.duplicate(true),gold,world.item_instances.duplicate(true),world.next_item_instance_id)
+	var granted: Dictionary=_grant(goods,world.inventory.duplicate(true),gold,_staged_table(),world.next_item_instance_id)
 	if not granted.ok:return granted
 	var result: Dictionary=_commit(next,granted.inventory,granted.gold,granted.instances,granted.next_id,{},true)
 	if result.ok:
@@ -1819,9 +1819,9 @@ func sell_to_merchant(name: String, quantity: int, id: String = "") -> Dictionar
 	var inventory: Dictionary
 	var instances: Dictionary
 	var extra: Dictionary = {}
-	if quote.equipment:
+	if quote.equipment and quote.held.is_empty():
 		inventory = world.inventory.duplicate(true)
-		instances = world.item_instances.duplicate(true)
+		instances = _staged_table()
 		instances.erase(id)
 		inventory[name] = int(inventory.get(name, 0)) - 1
 	elif not quote.held.is_empty():
@@ -1934,9 +1934,17 @@ func native_debit(name: String, amount: int, only: String = "") -> Dictionary:
 		requests.append({"physical_id":uid,"quantity":take,"expected_quantity":owned.remaining,"expected_remaining":int(owned.remaining)-take,"source_native_stack_receipt":owned.receipt.duplicate(true)})
 		left -= take
 	if left > 0 or requests.is_empty(): return fail("구매 재화가 부족합니다")
-	var staged: Dictionary = STACK.stage_debit(world, requests)
+	var staged: Dictionary = STACK.stage_debit(world, requests, true)
 	if not staged.get("ok", false): return fail(str(staged.get("reason", staged.get("error", "원본 재화 차감 확인 필요"))))
 	return staged
+
+## The physical table a shop transaction stages from. A trade only adds new
+## entries or removes one, so the table is new and every untouched entry is the
+## live one: deep-copying each record of the bag, comparing the copies with the
+## live records and trimming them again was most of a purchase (PC 140-160 ms
+## with a 240-item bag).
+func _staged_table() -> Dictionary:
+	return world.item_instances.duplicate(false)
 
 func _grant(goods: Array, inventory: Dictionary, gold: int, instances: Dictionary, next_id: int, market_order: bool = false) -> Dictionary:
 	for token: Dictionary in goods:
@@ -1968,7 +1976,7 @@ func _grant(goods: Array, inventory: Dictionary, gold: int, instances: Dictionar
 				var original: Dictionary = Restoration.SOURCE.row("ItemClass",item_id)
 				if restoration_stock_count(item_id,inventory) > int(original.get("MaxStackAmount",0)) - int(token.amount):
 					return fail("원본 단일 스택 수량 한도 초과 · 보관함 주문 유지")
-			var issued: Dictionary=preload("res://scripts/loot/patch523_stage_view.gd").stage_one(world,inventory,instances,gold,item_id,int(token.amount),int(token.get("bless_raw",1)),{"kind":"source523_npc_merchant","item_class_id":item_id})
+			var issued: Dictionary=preload("res://scripts/loot/patch523_stage_view.gd").stage_one(world,inventory,instances,gold,item_id,int(token.amount),int(token.get("bless_raw",1)),{"kind":"source523_npc_merchant","item_class_id":item_id},true)
 			if not issued.get("ok",false):return fail(str(issued.get("error","원본 지급 실패")))
 			inventory=issued.overrides.inventory;instances=issued.overrides.item_instances;gold=int(issued.overrides.gold)
 			continue
@@ -2032,7 +2040,7 @@ func claim(order_id: String) -> Dictionary:
 	if order.has("source_npc_input_identity") and not Exact.same(order.source_npc_input_identity,npc_definitions.input_identity):
 		_busy=false
 		return fail("구매 당시 NPC 입력 정체가 다릅니다 · 주문과 지불 이력 보존")
-	var granted: Dictionary = _grant(order.goods, world.inventory.duplicate(true), int(world.gold), world.item_instances.duplicate(true), int(world.next_item_instance_id), order.kind == "market")
+	var granted: Dictionary = _grant(order.goods, world.inventory.duplicate(true), int(world.gold), _staged_table(), int(world.next_item_instance_id), order.kind == "market")
 	if not granted.ok: _busy = false; return granted
 	var next: Dictionary = export_state()
 	next.orders[order_id].status = "claimed"
@@ -2096,7 +2104,7 @@ func _cumulative_plan(id: int, step: int) -> Dictionary:
 	if reward.is_empty() or int(reward.get("RewardTypeID", 0)) != 2 or reward.get("ClanOnly", false) or reward.get("UseImmediately", false) or int(reward.get("CharacterClassID", 0)) != 0:
 		return fail("누적 보상의 지급 조건 미해석")
 	var goods: Array = [_token(4,int(reward.RewardClassID),int(reward.Amount))]
-	var granted: Dictionary = _grant(goods, world.inventory.duplicate(true), int(world.gold), world.item_instances.duplicate(true), int(world.next_item_instance_id))
+	var granted: Dictionary = _grant(goods, world.inventory.duplicate(true), int(world.gold), _staged_table(), int(world.next_item_instance_id))
 	if not granted.ok: return granted
 	return {"ok":true,"key":key,"claim_key":claim_key,"granted":granted}
 

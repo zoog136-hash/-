@@ -61,6 +61,7 @@ func _run() -> void:
 	check(not window._confirm().get("ok",true) and host.dialog.claims==[12],"a refused claim keeps the box and the window")
 	host.dialog.accept=true
 	check(window._confirm().get("claimed",false) and host.dialog.claims==[12,12],"보상 받기 claims through the dialog")
+	_count_row(rows)
 	window._cancel()
 	await process_frame
 	check(not is_instance_valid(host.dialog),"취소 frees the dialog (the box stays)")
@@ -73,6 +74,43 @@ func _run() -> void:
 	host.world.queue_free()
 	print("ORIGINAL_UI_REWARD_SELECT_WINDOW_RESULT ",JSON.stringify({"checks":checks,"failures":failures,"real_input_checked":not pack_dir.is_empty()}))
 	quit(0 if failures.is_empty() else 1)
+
+class OwnerWorld extends Node:
+	var inventory: Dictionary={}
+
+class StackDialog extends FakeDialog:
+	var counts: Array=[]
+	func maximum_openings() -> int: return 12
+	func claim_entity(entity_id: int, count: int=0) -> bool:
+		counts.append([entity_id,count])
+		return true
+
+## Nd_Amount: how many boxes 모두 확인 (N) opens with the chosen reward.
+func _count_row(rows: Array) -> void:
+	var window=WINDOW.new()
+	var dialog:=StackDialog.new()
+	window._dialog=weakref(dialog)
+	window._rows=rows
+	var spec: Dictionary=window._spec()
+	check(spec[WINDOW.P+"Bg/Label_Title"].text=="선택 상자" and spec[WINDOW.P+"Nd_Amount/Label_SubTitle"].text=="아이템 수량 선택" and spec[WINDOW.P+"Nd_Amount/Label_Num"].text=="보유 수량 : 12" and spec[WINDOW.P+"Btn_OK/Normal/Label"].text=="모두 확인 (1)","the box names the window; the quantity row has the client's own texts before a choice")
+	var seen: Array=[]
+	for name: String in ["Btn_1","Btn_10","Btn_10","Btn_Reset","Btn_Max"]:
+		window._amount_tapped(name)
+		seen.append(window.count)
+	check(seen==[2,12,12,1,12],"+1, +10 (capped), 초기화, Max: "+str(seen))
+	window.chosen=0
+	check(window._confirm().get("claimed",false) and dialog.counts==[[11,12]],"모두 확인 claims the reward for the chosen count: "+str(dialog.counts))
+	window._dialog=weakref(FakeDialog.new())
+	check(not window._spec()[WINDOW.P+"Nd_Amount/Btn_1"].displaystate and window._amount_tapped("Btn_1").count==window.count,"a single box: the quantity buttons are drawn disabled")
+	var one_at_a_time=load("res://scripts/ui/patch523_reward_choice.gd").new()
+	var owner:=OwnerWorld.new()
+	owner.inventory={"묶음 선택 상자":7}
+	one_at_a_time.configure_owned(owner,"묶음 선택 상자",{"choices":[{"entity_id":1}]})
+	window._dialog=weakref(one_at_a_time)
+	window.chosen=-1
+	check(one_at_a_time.maximum_openings()==1 and window._spec()[WINDOW.P+"Nd_Amount/Label_Num"].text=="보유 수량 : 7","a box opened one at a time still shows how many are owned")
+	one_at_a_time.free()
+	owner.free()
 
 func _real_pack(pack_dir: String) -> void:
 	var receipt: Variant=JSON.parse_string(FileAccess.get_file_as_string(pack_dir.path_join("receipt.json")))

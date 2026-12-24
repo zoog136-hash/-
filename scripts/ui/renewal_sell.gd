@@ -7,6 +7,7 @@ var auto_controls
 const TransferSheet=preload("res://scripts/ui/transfer_detail_sheet.gd")
 var transfer_sheet: RefCounted
 const STACK = preload("res://scripts/loot/current523_native_stack.gd")
+const HELD_TRADE = preload("res://scripts/quests/quest_held_trade523.gd")
 const BUYBACK = preload("res://scripts/shop/local_buyback.gd")
 var hud: Node
 var world: Node
@@ -99,7 +100,12 @@ func _refresh() -> void:
 		if query != "" and not name.to_lower().contains(query):
 			continue
 		var record: Dictionary = world._find_catalog_item_record(name)
-		if record.is_empty(): continue
+		if record.is_empty():
+			# Held reward gear has no catalog row; only what the original buys.
+			if name.begins_with(HELD_TRADE.PREFIX) and filter_kind != "소모품":
+				for id: String in instances:
+					if instances[id].get("name") == name and HELD_TRADE.is_gear(world,name,id) and HELD_TRADE.listed(world,{"name":name,"instance_id":id}): _add_item(name,1,id,"+0")
+			continue
 		var equipment: bool = str(world._enhancement_kind_for_record(record)) != ""
 		if filter_kind == "장비" and not equipment:
 			continue

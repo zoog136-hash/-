@@ -1,6 +1,10 @@
 {
  "_comment": "Optional original-pack run only (core-source523-pack.yml --pack-check-config). Per-check time limit (seconds) or extra Godot user args, each with its reason; `env` names where a check finds its part of the pack (`{pack}` is the extracted pack), `display` runs a check that compares drawn frames on an X display instead of headless. The required core gate never reads this file. Never use it to hide a failure: a check that hangs or stalls must be fixed, not given more time.",
  "checks": {
+  "shop_shared_bag_main_test": {
+   "timeout": 600,
+   "reason": "원본 팩 필요: 실제 Main에서 상점 구매·판매가 가방의 나머지 항목을 그대로 두고 저장 내용도 같은지 확인한다."
+  },
   "skill_condition_notices_main_test": {
    "timeout": 600,
    "reason": "원본 팩·523 표 필요: ON/OFF 스킬이 무기나 재료 때문에 발동하지 않는 이유를 실제 Main에서 터치로 확인한다(전환·무기 교체 1회·불러오기 무음·상세·스킬창 두 번 누르기). Main을 두 번 열어 기본 제한보다 오래 걸린다."
@@ -199,6 +203,10 @@
   "static_field_original_main_test": {
    "reason": "스태틱 필드's debuff and 기가 드라이브's field come from the original 523 tables."
   },
+  "spawn_kind_share_test": {
+   "args": ["--kind-share"],
+   "reason": "Require every kind of the original packs in Lands that missed some, with an unchanged number of monsters."
+  },
   "basic_passives_original_main_test": {
    "reason": "basic class passives give the original BuffBonus numbers, once, and old saves with more HP load"
   },
@@ -392,6 +400,10 @@
    "args": ["--live-hotspots"],
    "reason": "Require immediate refill of real original monsters in view on the original terrain."
   },
+  "past_talking_island_main_test": {
+   "args": ["--past-island"],
+   "reason": "Require the monsters of 과거의 말하는 섬 (Land 49362, server set 1304) on the original terrain: entry, bodies, a kill and the way home."
+  },
   "field_hotspots523_test": {
    "args": ["--verify-hunt-territories"],
    "reason": "Require verified Land and Territory joins for the field hunting hotspot census."
@@ -412,7 +424,7 @@
   },
   "kent_castle_war_main_test": {
    "args": ["--kent-castle"],
-   "reason": "켄트 성 공성전 1단계(선포, 성문·서문·동문·수호탑, 면류관, 수성, 놓친 일요일, 저장)를 원본 아덴 필드의 실제 Main에서 확인한다."
+   "reason": "켄트 성 공성전(선포, 성문·서문·동문·수호탑, 면류관, 수성, 놓친 일요일, 저장, 원본 공성 창, 3분 안내)을 원본 아덴 필드의 실제 Main에서 확인한다."
   },
   "monster_without_picture_test": {
    "args": ["--without-picture"],
@@ -522,6 +534,13 @@
     "TWILIGHT_CHARACTER_REGRESSION_ISOLATED": "1"
    }
   },
+  "domination_dismantle_main_test": {
+   "timeout": 600,
+   "reason": "원본 팩과 추가 팩 a9의 분해 탭 기록이 필요하다: 실제 Main에서 터치로 지배석을 등록·분해하고, 파편 수·저장·잠긴 지배석이 남는지 본다. 자기만의 빈 프로필(ISOLATED_CHECKS)에서 돌므로 그 표시를 켠다.",
+   "env": {
+    "TWILIGHT_DISPOSABLE_DOMINATION_TEST": "1"
+   }
+  },
   "player_notice_wording_main_test": {
    "reason": "원본 묶음을 바닥에 내려놓을 때의 안내 문구를 실제 원본 아이템으로 확인한다."
   },
@@ -542,6 +561,9 @@
   "elemental_weapon_auto_hunt_main_test": {
    "reason": "원본 523 표와 활이 필요합니다: 화살이 없거나 사냥 중 다 떨어져도 평타와 트리플 애로우가 무형 화살로 이어지고 AUTO가 멈추지 않는지 실제 Main 자동 사냥으로 봅니다."
   },
+  "rules523_monster_main_test": {
+   "reason": "몬스터의 속성 저항·크기·언데드 표시·보스 상태 이상 면역이 원본 행과 같은지 실제 Main에서 확인"
+  },
   "ui_pointer_transfer_test": {
    "reason": "With the original bag: real touches lift, cancel, register, move and clear items between the bag and the quick slots; the worn-slot and locked-gear checks need the original gear definitions. The pack-free bag runs the same gestures in core CI."
   },
@@ -550,6 +572,9 @@
   },
   "original_bag_linked_actions_main_test": {
    "reason": "Needs the original UI pack and definitions: from the item card, enhance, collection, delete, recipe and skill detail open on the exact item and change nothing by themselves."
+  },
+  "alignment_hud_main_test": {
+   "reason": "The alignment icon and number are original Hud_CharInfo nodes of the complete pack; without it only the original ranges are checked."
   },
   "bless_glint_screens_main_test": {
    "reason": "The blessed glint needs the original UI, item tables and crafts: a worn accessory is blessed, one is crafted blessed, and the original 캐릭터 정보, bag and 제작 결과 of the actual Main must show and stop it."
@@ -696,6 +721,9 @@
   "enchant_rank_options_main_test": {
    "reason": "무기·방어구 강화 단계 옵션이 원본 행 값만큼 한 번씩 실제 Main의 능력치·타격에 더해지는지 확인"
   },
+  "quest_gear_sale523_main_test": {
+   "reason": "착용한 적 없는 퀘스트 보상 장비가 원본 매입 목록 가격으로만 팔리고 지급 장부에 남는지, 매입 목록에 없으면 판매 목록에서 빠지고 삭제만 되는지, 다시 수령할 수 없는지, 자동·스케줄 판매가 등록한 개체만 파는지, 지급 증명이 없는 옛 기록은 삭제만 되는지 원본 정의로 확인한다."
+  },
   "quest_gear_dispose523_main_test": {
    "reason": "착용했던 퀘스트 보상 장비가 원본 가방 터치로 해제·재착용되고 삭제·판매되는지, 이미 착용한 세이브·강화·축복·장비 SET에서도 같은지, 회복·마법 감소가 두 번 들어가지 않는지 원본 정의로 확인한다."
   },
@@ -780,6 +808,10 @@
   },
   "native_reusable_teleport_bag_test": {
    "reason": "Needs the original 523 tables and bag: reusable teleport scrolls on actual Main travel to the exact proposed landing, keep both units and their receipt, and a refused save or a locked scroll changes nothing."
+  },
+  "dark_training_monsters_main_test": {
+   "args": ["--dark-training"],
+   "reason": "Require the original day and night monsters and the boss of 어둠의 수련 던전 1~4층 on the original terrain."
   },
   "monster_spawn_physics_sync_test": {
    "reason": "Needs the original 523 pack: monsters of a hunting territory on actual Main are at their spawn points in the physics server on their first frame, show no name offscreen, and their collision pairs stay local."

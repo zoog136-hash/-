@@ -30,6 +30,7 @@ static func data() -> Dictionary:
 static func _allowed_sets(view_id: int) -> Array:
 	var set_id: Variant=SOURCE.row("NpcSpawnPackNpcClassView",view_id).get("ServerLimitSetID",0)
 	if not SERVER_PROFILE._integer(set_id) or int(set_id)==0:return [0]
+	if int(set_id) in preload("res://scripts/monsters/spawn_server_sets523.gd").OPENED:return [0,int(set_id)]
 	var local: Dictionary=SERVER_PROFILE.MAP_CONTEXT.OFFLINE_PROFILE
 	var rows: Array=SOURCE.related("ServerLimit","ServerLimitSetID",int(set_id))
 	return [0,int(set_id)] if SERVER_PROFILE.rows_allow(rows,str(local.ServiceRegionCode),int(local.WorldNo)) else [0]
