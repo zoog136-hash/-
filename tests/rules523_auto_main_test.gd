@@ -130,9 +130,10 @@ func main() -> bool:
 		steps.append(name)
 		texts.append(str(detail.get("text", "")))
 		print("RULES523_AUTO_STEP ", JSON.stringify({"step":name, "detail":detail, "at":here()}))
+	world.gold = 9000000
 	var options: Dictionary = world.auto_hunting_local_settings()
 	if window.has_method("_start_ground"):
-		# The first start of a character that never confirmed the local movement.
+		# A character that never confirmed the local movement yet.
 		check(not options.enabled, "the local movement starts off")
 		var listed: Dictionary = schedule()
 		listed["presets"] = {"active":1, "lists":[[594, FIELD], [], []]}
@@ -142,7 +143,6 @@ func main() -> bool:
 		check(str(window._spec().get("Nd_Time/Label_Time_Num", {}).get("text", "")) == "0 / 5 시간", "the daily hours show before the start")
 	options.merge({"enabled":true, "gem_wallet_enabled":true}, true)
 	check(world.auto_hunting_set_local_settings(options).ok, "the 지역 이동 opt-in")
-	world.gold = 9000000
 	potion = world.hud_potion_name()
 	return_scroll = m.schedule_scroll_key(int(m.schedule_definitions().scroll_id))
 	if not check(not potion.is_empty(), "the starter kit holds an HP potion"): return false
