@@ -27,7 +27,7 @@ func fresh() -> void:
 
 ## The MP the cast really spends (the resolved row: the pack's native cost when present).
 func guardian_mp() -> int:
-	return int(world.original_skills.catalog.resolve(guardian).get("mp", guardian.mp))
+	return world.STAT_EFFECTS523.skill_mp(world, world.original_skills.catalog.resolve(guardian))
 
 func hit_seed(chance: float, hit: bool) -> void:
 	for seed_value: int in range(10000):
