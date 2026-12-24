@@ -83,7 +83,13 @@ func worn_and_loaded() -> void:
 	for uid: String in world.item_instances:
 		if str(world.item_instances[uid].name) == gear: world._equip_or_acquire_item(world.item_instances[uid].record, false, uid)
 	check(world._effective_attribute("CON") >= 20 and world._potion_heal(1000) - before >= 50, "worn %s takes CON over 20 and the potion with it: CON %d, +%d" % [gear, world._effective_attribute("CON"), world._potion_heal(1000) - before])
-	final_stat("INT", 45); final_stat("WIS", 23)
+	complete_collections()
+	final_stat("INT", 45); final_stat("WIS", 23); final_stat("CON", 20)
+	# A death the former rule recorded, as an older build saved it.
+	var service: Object = world.death_recovery
+	var record: Dictionary = {"id":"1", "at":1, "map":world.active_map_id, "cause":"시험", "level":80, "exp":97, "exp_base":100, "cost":1, "exp_claimed":false, "item":{}, "item_claimed":true, "revived":true, "full_revive":false, "source_rules":true, "exempt":false, "death_stat_policy":{"value":3, "exp_reduction":3.0, "item_reduction":3.0}}
+	service.state = service.fresh()
+	service.state.merge({"next_id":2, "last_time":maxi(1, int(service.state.last_time)), "records":[record]}, true)
 	var worn: Array = [world._effective_attribute("CON"), world._potion_heal(1000), paid({"id":"x", "mp":40})]
 	if not check(world._save_game(true) == OK, "the character is saved"): return
 	var saved: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(world.save_path()))
@@ -92,7 +98,38 @@ func worn_and_loaded() -> void:
 	world.set_process(false)
 	catalog = skills.catalog
 	check([world._effective_attribute("CON"), world._potion_heal(1000), paid({"id":"x", "mp":40})] == worn and int(worn[2]) == 28, "the loaded save has the same effects: %s" % [worn])
-	evidence["worn"] = {"item":gear, "con_potion_cost":worn}
+	check(service.state.records.size() == 1 and int(service.state.records[0].exp) == 97 and int(service.state.records[0].exp_base) == 100, "an older death record is loaded unchanged")
+	# The completed collections of the loaded save carry the last CON point.
+	check(world.item_book523.state.registered.size() == collections.size() and int(world.item_book523.effect_totals().totals.get("con:flat", collected)) == collected, "the save keeps its completed collections")
+	world.item_book523.import_state(null)
+	world.equipment_collections.refresh_item_book_totals()
+	world._invalidate_equipment_static()
+	check(world._effective_attribute("CON") == 20 - collected and world._potion_heal(1000) == int(worn[1]) - 50, "without the completed collection CON %d gives 5%% less: %d" % [world._effective_attribute("CON"), world._potion_heal(1000)])
+	evidence["worn"] = {"item":gear, "collections":collections, "collection_con":collected, "con_potion_cost":worn}
+
+## Completes original 아이템 컬렉션 that give CON, INT or WIS, one of each.
+var collections: Array = []
+var collected: int = 0
+func complete_collections() -> void:
+	var book: RefCounted = world.item_book523
+	if not check(book.ready(), "the original item collections"): return
+	var before: int = world._effective_attribute("CON")
+	var next: Dictionary = {"schema":1, "revision":0, "registered":{}, "legacy_links":{}}
+	var found: Dictionary = {}
+	for cid: String in book.source.active_order:
+		var types: Array = book.source.effects_of(cid).map(func(effect: Dictionary) -> String: return str(effect.get("type", "")) if not book.stat_key(effect).is_empty() else "")
+		for type: String in ["Constitution", "Intelligence", "Wisdom"]:
+			if found.has(type) or not types.has(type): continue
+			found[type] = cid
+			next.registered[cid] = {}
+			for card: Dictionary in book.source.collection(cid).cards: next.registered[cid][str(card.id)] = {}
+	next["schema"] = book.fresh().schema
+	book.import_state(next)
+	world.equipment_collections.refresh_item_book_totals()
+	world._invalidate_equipment_static()
+	collections = next.registered.keys()
+	collected = world._effective_attribute("CON") - before
+	check(found.size() == 3 and collected >= 1, "completed collections give CON, INT and WIS: %s, CON +%d" % [found, collected])
 
 ## MP the payment of `skill` takes.
 func paid(skill: Dictionary) -> int:
@@ -144,6 +181,13 @@ func int_cost() -> void:
 		world.mp = cost
 		check(skills.ready(ordinary) and skills.cast(ordinary, false) and int(world.mp) == 0, "%s: the cast pays %d of %d: %d left, %s" % [skill.name, cost, skill.mp, world.mp, world.hud.message_label.text])
 		evidence["ordinary"] = [skill.name, skill.mp, cost]
+		# AUTO's 최소 잔여 MP counts what the cast really takes.
+		skills.auto_reserve_mp = 100
+		world.mp = 100 + cost
+		check(skills.cost_reason(skill).is_empty(), "%s leaves the 100 MP AUTO must keep" % skill.name)
+		world.mp = 100 + cost - 1
+		check(skills.cost_reason(skill) == "최소 잔여 MP", "%s: one MP less is under AUTO's reserve: %s" % [skill.name, skills.cost_reason(skill)])
+		skills.auto_reserve_mp = 0
 	world._clear_combat_actions()
 	world._clear_monsters()
 	# An existing job skill (world._skill_ready / _spend_skill_mp).
