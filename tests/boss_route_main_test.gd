@@ -1,0 +1,374 @@
+extends SceneTree
+## User report 2026-12-23: "보스들 가끔 가만히 멈춰". Two causes.
+## 1. A route through a cell corner misses it by a hair and the map refuses the
+##    step. The next route search turned the boss back to the middle of its cell
+##    before its stuck time was reached: it paced 12 px on the spot for good
+##    (523.2064, 상아탑 7층: 18 of 24 chases; 523.1896, before the S32 edges: 0).
+## 2. The route search is bounded (PATH_SEARCH_NODES). Around walls it came back
+##    empty every 0.65 s and the boss stood there: on its way home, behind a wall
+##    from the player, and answering an AI user, however long it was hit.
+## Fixture part (always): the decisions around a refused step and around a route
+## that is missing, long or impossible. Main part (original pack): a real boss of
+## 오만의 탑 chases from its home to places all around it; every stretch on the
+## spot is measured step by step and it must strike in about its walking time.
+const QA=preload("res://tests/qa_class_selection.gd")
+const PRESENCE=preload("res://tests/pack_presence.gd")
+const PROFILE=preload("res://tests/pack_profile.gd")
+const DEF=preload("res://scripts/resources/current523_definition_rows.gd")
+const MONSTER=preload("res://scenes/Monster.tscn")
+const LAND: int=22812
+const NPC: int=17172
+## A hostile boss may think this long; before the fix it stood for good.
+const MAX_STILL: float=3.0
+const CHASES_PER_RING: int=4
+var world: Node
+var checks: int=0
+var failures: Array[String]=[]
+var evidence: Dictionary={}
+var places: Array=[]
+
+class Field extends RefCounted:
+	var data: Dictionary={}
+	var path_search_limit_override: int=-1
+	var clear: bool=false
+	var near_route:=PackedVector2Array()
+	var long_route:=PackedVector2Array()
+	var slices: int=3
+	var searches: int=0
+	var steps: int=0
+	func line_clear(_a: Vector2,_b: Vector2) -> bool:return clear
+	func hunt_path_step(_a: Vector2,_b: Vector2,work: Dictionary={}) -> Dictionary:
+		steps+=1
+		var done: int=int(work.get("done",0))+1
+		return {"pending":true,"work":{"done":done}} if done<slices else {"pending":false,"path":long_route}
+## 20 px cells; the cell right of the start is shut, so its corner is refused.
+class CornerField extends OriginalPlayableField:
+	func world_to_cell(p: Vector2) -> Vector2i:return Vector2i((p/20.0).floor())
+	func cell_to_world(c: Vector2i) -> Vector2:return Vector2(c)*20.0+Vector2(10,10)
+	func line_clear(a: Vector2,b: Vector2) -> bool:
+		var from: Vector2i=world_to_cell(a)
+		var to: Vector2i=world_to_cell(b)
+		return to!=Vector2i(1,0) and (from==to or absi(from.x-to.x)+absi(from.y-to.y)==1)
+class PlainField extends RefCounted:
+	var data: Dictionary={}
+	func line_clear(_a: Vector2,_b: Vector2) -> bool:return false
+class Host extends Node2D:
+	var field_map: Object
+	func constrain_original_motion(actor: CharacterBody2D) -> void:
+		actor.velocity=Vector2.ZERO
+	func find_world_path(_a: Vector2,_b: Vector2) -> PackedVector2Array:
+		if field_map is Field:
+			field_map.searches+=1
+			return field_map.near_route
+		return PackedVector2Array()
+class Foe extends Node2D:
+	var dead: bool=false
+
+func check(ok: bool,label: String) -> bool:
+	checks+=1
+	if not ok:
+		failures.append(label)
+		printerr("BOSS_ROUTE_FAIL: ",label)
+	return ok
+
+func _initialize() -> void: run.call_deferred()
+
+func run() -> void:
+	await fixture()
+	var installed: bool=PROFILE.pack_configured()
+	if installed: await play()
+	print("BOSS_ROUTE_RESULT ",JSON.stringify(PRESENCE.partial({"checks":checks,"failures":failures,"evidence":evidence},installed,"a boss behind walls on actual Main")))
+	quit(0 if failures.is_empty() else 1)
+
+func fixture() -> void:
+	var host:=Host.new()
+	root.add_child(host)
+	var field:=Field.new()
+	host.field_map=field
+	var boss: TwilightMonster=MONSTER.instantiate()
+	host.add_child(boss)
+	boss.set_physics_process(false)
+	boss.world_controller=host
+	var player: Node2D=load("res://scenes/Player.tscn").instantiate()
+	player.process_mode=Node.PROCESS_MODE_DISABLED
+	host.add_child(player)
+	boss.target_player=player
+	boss.field_boss_presentation=true
+	var goal:=Vector2(600,0)
+	player.global_position=goal
+	field.long_route=PackedVector2Array([Vector2(0,300),Vector2(600,300),goal])
+	boss.repath_cooldown=0.0
+	boss._chase_player(0.03)
+	check(field.searches==1 and not boss._long_search.is_empty() and not boss.returning_home,"a boss without a near route starts the long search")
+	for _i: int in 40:
+		await physics_frame
+		boss._chase_player(0.03)
+		if boss._long_route: break
+	check(field.searches==1 and field.steps==field.slices,"the failed search is carried on, not repeated: %d searches, %d slices"%[field.searches,field.steps])
+	check(boss._long_route and boss.path==field.long_route,"the long route is taken")
+	boss.repath_cooldown=0.0
+	boss._chase_player(0.03)
+	check(field.searches==2 and boss.path==field.long_route and boss._long_search.is_empty(),"a later failed near search leaves the boss on its long route")
+	field.near_route=PackedVector2Array([goal])
+	boss.repath_cooldown=0.0
+	boss._chase_player(0.03)
+	check(boss.path==field.near_route and not boss._long_route,"a near route replaces it")
+	# One slice per LONG_SEARCH_STEP_GAP physics steps.
+	field.near_route=PackedVector2Array()
+	field.slices=1000
+	field.steps=0
+	boss.path=PackedVector2Array(); boss.path_index=0
+	boss.repath_cooldown=0.0
+	var first: int=Engine.get_physics_frames()
+	for _i: int in 40:
+		await physics_frame
+		for _again: int in 3: boss._chase_player(0.03)
+	var frames: int=Engine.get_physics_frames()-first
+	check(field.steps>0 and field.steps<=frames/boss.LONG_SEARCH_STEP_GAP+1,"the long search is spread: %d slices in %d steps"%[field.steps,frames])
+	# No route at all.
+	field.slices=1
+	field.long_route=PackedVector2Array()
+	boss._forget_routes()
+	boss.home_position=Vector2(0,900)
+	boss.aggro_remaining=10.0
+	await missing(boss,boss._chase_player,func() -> bool:return boss.returning_home)
+	check(boss.returning_home and boss.aggro_remaining==0.0,"a boss that cannot reach the player goes home")
+	await missing(boss,boss._walk_home,func() -> bool:return not boss.returning_home)
+	check(not boss.returning_home and boss.home_blocked_remaining>0.0,"a boss that cannot get home fights on where it is")
+	var foe:=Foe.new()
+	host.add_child(foe)
+	foe.global_position=goal
+	boss._forget_routes()
+	boss.ai_user_foe=foe
+	await missing(boss,boss._tick_ai_user_foe,func() -> bool:return boss.foe_blocked_remaining>0.0)
+	check(boss.foe_blocked_remaining>0.0 and not boss._tick_ai_user_foe(0.03),"an AI user out of reach leaves the player to the boss")
+	# Ordinary monsters get no long search.
+	boss.field_boss_presentation=false
+	boss._forget_routes()
+	boss.returning_home=true
+	field.steps=0
+	boss.repath_cooldown=0.0
+	boss._walk_home(0.03)
+	check(field.steps==0 and not boss.returning_home,"an ordinary monster without a way home fights on")
+	host.field_map=PlainField.new()
+	boss.field_boss_presentation=true
+	boss._forget_routes()
+	boss.returning_home=true
+	boss.repath_cooldown=0.0
+	boss._walk_home(0.03)
+	check(not boss.returning_home,"a field without a sliced search still decides")
+	refused_corner(host,boss)
+	host.queue_free()
+	await process_frame
+
+## A diagonal step the map refuses: the boss goes round over the open side cell
+## well before the next route search, which would turn it back.
+func refused_corner(host: Host,boss: TwilightMonster) -> void:
+	var field:=CornerField.new()
+	host.field_map=field
+	boss._forget_routes()
+	boss.returning_home=false
+	boss.global_position=Vector2(18,18)
+	boss.path=PackedVector2Array([Vector2(30,30),Vector2(90,30)])
+	boss.path_index=0
+	boss.path_stuck_elapsed=0.0
+	boss.repath_cooldown=0.4
+	var waited: float=0.0
+	while boss.path.size()<3 and waited<0.4:
+		boss.repath_cooldown=0.4
+		boss._move_toward(Vector2(90,30),1.0/30.0)
+		boss.global_position=Vector2(18,18)
+		waited+=1.0/30.0
+	check(boss.path.size()==3 and boss.path[0]==Vector2(10,30),"a refused corner step goes round over the open cell after %.2f s: %s"%[waited,boss.path])
+	check(boss.repath_cooldown>=0.6,"no new search turns it back on the way")
+
+func missing(boss: TwilightMonster,act: Callable,done: Callable) -> void:
+	boss.path=PackedVector2Array(); boss.path_index=0; boss.repath_cooldown=0.0
+	for _i: int in 20:
+		await physics_frame
+		act.call(0.03)
+		if done.call(): return
+
+## The place around its home from which the bounded search fails both ways
+## although a route exists.
+func blocked_spot(boss: TwilightMonster,rings: Array) -> Vector2:
+	var field: Object=world.field_map
+	for ring: int in rings:
+		for i: int in 72:
+			var p: Vector2=boss.home_position+Vector2.RIGHT.rotated(TAU*float(i)/72.0)*float(ring)
+			if not field.walkable(p) or not field.point_clear(p) or field.is_safe(p) or field.line_clear(p,boss.home_position): continue
+			if field.path(p,boss.home_position).is_empty() or field.path(boss.home_position,p).is_empty(): continue
+			field.path_search_limit_override=TwilightMonster.PATH_SEARCH_NODES
+			var fails: bool=field.path(p,boss.home_position).is_empty() and field.path(boss.home_position,p).is_empty()
+			field.path_search_limit_override=-1
+			if fails: return p
+	return Vector2.INF
+
+## Moves the player as the game's own jumps do; without the camera reset the
+## view slides across the void between floors and the original map closes.
+func jump(p: Vector2) -> void:
+	world.player.global_position=p
+	world.player.camera.reset_smoothing()
+	world.refresh_map_after_jump()
+
+func beside(boss: TwilightMonster,distance: float) -> void:
+	for i: int in 48:
+		var p: Vector2=boss.global_position+Vector2.RIGHT.rotated(TAU*float(i)/48.0)*distance
+		if world.field_map.walkable(p) and world._has_line_of_sight_world(boss.global_position,p):
+			jump(p)
+			return
+
+func start(boss: TwilightMonster,at: Vector2) -> void:
+	boss.global_position=at
+	boss.returning_home=false
+	boss.ai_user_foe=null
+	boss._forget_routes()
+	boss.motion.cancel_attack()
+	boss.attack_cooldown=1.0
+	boss.path_stuck_elapsed=0.0
+	boss.path=PackedVector2Array(); boss.path_index=0; boss.repath_cooldown=0.0
+
+## Steps the fight and returns the longest stretch spent on one spot (within
+## 30 px, so pacing to and fro counts) without a strike.
+func fight(boss: TwilightMonster,seconds: float,until: Callable) -> Dictionary:
+	var still: float=0.0
+	var worst: float=0.0
+	var spot: Vector2=boss.global_position
+	var sequence: int=boss.motion.sequence
+	var strikes: int=0
+	var steps: int=0
+	for i: int in int(seconds*60.0):
+		await physics_frame
+		steps+=1
+		world.hp=100000
+		boss.hp=boss.max_hp
+		if i%40==0: boss.take_damage(1)
+		if boss.motion.sequence!=sequence: sequence=boss.motion.sequence; strikes+=1
+		if boss.motion.active or boss.global_position.distance_to(spot)>30.0: spot=boss.global_position; still=0.0
+		else: still+=1.0/60.0
+		worst=maxf(worst,still)
+		if until.call(): break
+	return {"still":snappedf(worst,0.1),"strikes":strikes,"seconds":steps/60}
+
+func play() -> void:
+	root.size=Vector2i(1280,720)
+	world=load("res://Main.tscn").instantiate()
+	root.add_child(world)
+	world.save_timer=-1000000.0
+	if not check(QA.enter_game(world,"기사"),"actual Main starts"): return
+	await QA.wait_for_aden_source(self,world)
+	world.level=99
+	var entered: Dictionary={}
+	for territory: Dictionary in DEF.related("Territories","LandID",LAND):
+		if DEF.related("NpcSpawnPackTerritory","TerritoriesID",int(territory.ID)).is_empty(): continue
+		entered=await world.content523_enter_land_loading(LAND,[int(territory.StartX),int(territory.StartY),int(territory.EndX),int(territory.EndY)],world.DUNGEON523_ENTRY_WAIVE+world.MAP523_ARRIVAL_WAIVE,{"gold":world.gold})
+		if entered.get("ok",false): break
+	if not check(entered.get("ok",false),"Land %d entered: %s"%[LAND,entered.get("reason","")]): return
+	for _i: int in 20: await process_frame
+	var boss: TwilightMonster=await bring()
+	if not check(is_instance_valid(boss) and boss.shows_boss_marker(),"boss %d stands on its floor"%NPC): return
+	world.set_process(false)
+	# AI users would hit the boss and draw it to themselves.
+	world.ai_users.clear_actors()
+	# Four times the speed with the same 1/60 s step.
+	Engine.physics_ticks_per_second=240
+	Engine.max_physics_steps_per_frame=64
+	Engine.time_scale=4.0
+	await chases(boss)
+	await missing_routes(boss)
+	Engine.time_scale=1.0
+	Engine.physics_ticks_per_second=60
+	world.queue_free()
+	await process_frame
+
+## From its home to places behind walls all around it.
+func chases(boss: TwilightMonster) -> void:
+	var field: Object=world.field_map
+	var home: Vector2=boss.home_position
+	var rows: Array=[]
+	for ring: int in [450,600,750]:
+		var started: int=0
+		for i: int in 12:
+			if started>=CHASES_PER_RING: break
+			var p: Vector2=home+Vector2.RIGHT.rotated(TAU*(float(i)+0.3)/12.0)*float(ring)
+			if not field.walkable(p) or field.is_safe(p) or field.line_clear(p,home): continue
+			var route: PackedVector2Array=field.path(home,p)
+			if route.is_empty(): continue
+			var length: float=0.0
+			var at: Vector2=home
+			var pursued: bool=true
+			for q: Vector2 in route:
+				length+=at.distance_to(q)
+				at=q
+				# A way round past the pursuit range (550 x 1.7) or the leash ends
+				# the chase by the existing rule: it goes home, on foot.
+				pursued=pursued and q.distance_to(p)<850.0 and q.distance_to(home)<950.0
+			if not pursued: continue
+			started+=1
+			places.append(p)
+			if not check(await world.prepare_map_point(p),"the player's place is ready"): continue
+			start(boss,home)
+			jump(p)
+			var need: float=length/boss.move_speed
+			var result: Dictionary=await fight(boss,need*1.6+10.0,func() -> bool:return boss.motion.active)
+			rows.append([ring,i,int(need),result.seconds,result.still])
+			check(result.strikes>0 and result.still<=MAX_STILL,"the boss reaches the player %d px away (%d): %s, %d s to walk"%[ring,i,result,int(need)])
+	evidence.chases=rows
+	check(rows.size()>=5,"chases around walls were measured: %d"%rows.size())
+
+func walk_length(from: Vector2,route: PackedVector2Array) -> float:
+	var length: float=0.0
+	for q: Vector2 in route: length+=from.distance_to(q); from=q
+	return length
+
+func missing_routes(boss: TwilightMonster) -> void:
+	# Its spawn point is random in its region; walk on from it until both exist.
+	var far:=Vector2.INF
+	var near:=Vector2.INF
+	for place: Vector2 in [boss.home_position]+places:
+		boss.home_position=place
+		far=blocked_spot(boss,[1000,950,900])
+		if far.is_finite(): near=blocked_spot(boss,[500,550,600,700])
+		if near.is_finite(): break
+	var home: Vector2=boss.home_position
+	if not check(far.is_finite() and near.is_finite(),"places whose bounded search fails exist: %s %s"%[far,near]): return
+	if not check(await world.prepare_map_point(far),"the place far from home is ready"): return
+	start(boss,far)
+	boss.returning_home=true
+	beside(boss,70.0)
+	var need: float=walk_length(far,world.field_map.path(far,home))/(boss.move_speed*0.8)
+	var result: Dictionary=await fight(boss,need*1.6+10.0,func() -> bool:return boss.global_position.distance_to(home)<=30.0)
+	result.need=int(need)
+	evidence.going_home=result
+	check(result.still<=MAX_STILL and boss.global_position.distance_to(home)<=30.0,"a boss far from home walks home: %s"%result)
+	if not check(await world.prepare_map_point(home),"its home is ready"): return
+	start(boss,home)
+	var foe:=Foe.new()
+	world.add_child(foe)
+	foe.global_position=near
+	beside(boss,45.0)
+	boss.ai_user_foe=foe
+	need=walk_length(home,world.field_map.path(home,near))/boss.move_speed
+	result=await fight(boss,need*1.6+10.0,func() -> bool:return boss.motion.active)
+	result.need=int(need)
+	evidence.ai_user=result
+	check(result.still<=MAX_STILL and result.strikes>0,"a boss reaches an AI user behind the walls: %s"%result)
+	foe.free()
+
+func bring() -> TwilightMonster:
+	var population: Node=world.field_population
+	for slot: Dictionary in population.slots:
+		if str(slot.region.get("mode","normal"))!="boss" or not str(slot.region.source_m_key).contains(":npc:%d:"%NPC): continue
+		var field: Object=world.field_map
+		var landing: Dictionary=field.nearest_clear_point(field.coordinates.to_world(Vector2((slot.region.source_rect as Rect2i).get_center())),32,func(p: Vector2) -> bool:return not field.is_safe(p))
+		if not landing.get("ok",false) or not await world.prepare_map_point(landing.position): return null
+		jump(landing.position)
+		for _i: int in 20: await physics_frame
+		population.boss_director.state_for(str(field.data.map_id),slot.region).ready_at=0.0
+		var until: int=Time.get_ticks_msec()+20000
+		while not is_instance_valid(slot.monster) and not slot.has("patch523_spawn_hold") and Time.get_ticks_msec()<until:
+			slot.remaining=0.0
+			population._spawn_slot(slot)
+			await process_frame
+		return slot.monster
+	return null
