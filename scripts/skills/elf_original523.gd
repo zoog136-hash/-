@@ -82,7 +82,7 @@ func prepare_cast(skill: Dictionary) -> void:
 	if str(skill.get("id", "")) != CURE: return
 	var rule: Dictionary = data()[CURE].queen
 	var master: bool = service.catalog.enabled(service.catalog.by_id.get(str(rule.master), {"runtime_blocked":true}))
-	if master: skill["cooldown"] = float(rule.master_cooldown)
+	if master: skill["cooldown"] = minf(float(skill.get("cooldown", 0)), float(rule.master_cooldown)) # only shortens
 	elif world.hp * 100 > world._effective_max_hp() * int(rule.hp_percent): return
 	skill["statuses"] = rule.statuses.duplicate()
 	var row: Dictionary = _row(int(rule.master_effect if master else rule.effect))
