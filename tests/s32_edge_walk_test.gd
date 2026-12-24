@@ -95,6 +95,18 @@ func synthetic() -> void:
 	check(step(field, Vector2i(10, 9), Vector2i(0, 1)) and step(field, Vector2i(10, 10), Vector2i(1, 0)), "a one-cell obstacle is walked through")
 	check(step(field, Vector2i(29, 11), Vector2i(1, 0)) and step(field, Vector2i(31, 11), Vector2i(0, 1)), "a 2x2 obstacle is walked through")
 	check(not step(field, Vector2i(44, 32), Vector2i(1, 0)) and field.path(field.coordinates.to_world(Vector2(40, 32)), field.coordinates.to_world(Vector2(47, 32))).is_empty(), "a 5x5 obstacle stays closed")
+	# A listed prop of that size is left out, a larger group never.
+	var floors := PackedByteArray(); floors.resize(32768)
+	var listed := PackedByteArray(); listed.resize(16384)
+	for edge: Array in shapes: listed.encode_u16((edge[1] * 64 + edge[0]) * 4 + edge[2] * 2, 1)
+	var inner: int = 32 * 64 + 45
+	var corner := PackedInt32Array([30 * 65 + 45])
+	check((EDGE.build(listed, floors, Callable(), true).bits[inner] & EDGE.DOWN_X) != 0, "without the list the 5x5 obstacle keeps its edge")
+	check((EDGE.build(listed, floors, Callable(), true, corner).bits[inner] & EDGE.DOWN_X) == 0, "a listed prop of 20 edges is left out")
+	check(EDGE.build(listed, floors, Callable(), true, PackedInt32Array([5, 99999, -3])).bits == EDGE.build(listed, floors, Callable(), true).bits, "a corner without an edge changes nothing")
+	check(EDGE.build(listed, floors, Callable(), false, corner).bits == EDGE.build(listed, floors, Callable(), false).bits, "with the pass off the list is not used")
+	for x: int in range(50, 63): listed.encode_u16((30 * 64 + x) * 4, 1)
+	check((EDGE.build(listed, floors, Callable(), true, corner).bits[inner] & EDGE.DOWN_X) != 0, "a group of 33 edges stays closed even when it is listed")
 	var free_everything: bool = FIELD.small_obstacle_pass
 	FIELD.small_obstacle_pass = false
 	field = field_of([box(10, 10)])
@@ -197,12 +209,16 @@ func lands(pack: String) -> void:
 		var before := PackedByteArray(); before.resize(w * h)
 		var all := PackedByteArray(); all.resize(w * h)
 		var bits := PackedByteArray(); bits.resize(w * h)
+		var listed_corners: int = 0
 		for origin: Vector2i in sections:
 			var reader := func(offset: Vector2i) -> Dictionary: return sections.get(origin + offset * 64, {})
 			var a: PackedByteArray = sections[origin].attributes
 			var f: PackedByteArray = sections[origin].floor
 			var edges: PackedByteArray = EDGE.build(a, f, reader, false).bits
-			var used: PackedByteArray = EDGE.build(a, f, reader, true).bits
+			var member: String = field._source_chunks[origin]
+			var props: PackedInt32Array = field.small_props(member)
+			listed_corners += props.size()
+			var used: PackedByteArray = EDGE.build(a, f, reader, true, props).bits
 			var at: Vector2i = origin - field.coordinates.origin
 			for i: int in 4096:
 				var j: int = (at.y + (i >> 6)) * w + at.x + (i & 63)
@@ -238,6 +254,7 @@ func lands(pack: String) -> void:
 		check(closed == 0, "land %s: no open cell is closed (%d)" % [land, closed])
 		check(split.is_empty(), "land %s: no area is split (%d)" % [land, split.size()])
 		check(joined.is_empty(), "land %s: a freed obstacle joins no two areas (%d)" % [land, joined.size()])
+		check((listed_corners > 1000) == (land == "4"), "land %s: listed props only on Aden (%d)" % [land, listed_corners])
 		evidence["land_" + land] = {"areas_per_cell_rule": old_count.size(), "areas_edges": edge_count.size(), "areas_used": new_count.size()}
 		field.close()
 
