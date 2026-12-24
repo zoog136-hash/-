@@ -276,6 +276,9 @@
   "guardian_skill_special_tab_main_test": {
    "reason": "Require the installed 523 tables and original UI pack: an opened 수호성 use skill is listed by touch in the original skill window's 특수 tab on actual Main at 2000x897 with its original picture, text, material and cooldown, dragged to a quick slot, cast by a tap, and still there on a second Main."
   },
+  "flash_sonic_leap_main_test": {
+   "reason": "원본 팩이 있는 실제 Main에서 플래시(미스틱) 2단 대시, 소닉 블레이드와 리프 어택의 ON/OFF, 표시와 초기화를 원본 행과 대조한다"
+  },
   "summon_command_window_main_test": {
    "reason": "Require the installed UI pack and its complete UI manifest: the original summon target scene (Set_T_Cen_TargetLayout_Summon) is built on actual Main and each order is given by touch to a really cast 서먼 가디언, also beside the detail that 상세 보기 of the original skill window opens, and closes with it."
   },

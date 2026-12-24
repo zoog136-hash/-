@@ -524,13 +524,15 @@ func leap() -> void:
 	for on: bool in [false, true]:
 		world.player.global_position = from
 		learn([LEAP, BLAST])
+		# The leap is the ON form of 리프 어택 (113642); 익스플로전 ON changes it.
+		skills.toggles[LEAP] = on
 		skills.toggles[BLAST] = on
 		world.inventory[STONE] = 70000
 		var target: TwilightMonster = spawn(Vector2(220, 0))
 		var beside: TwilightMonster = spawn(Vector2(220, 60))
 		var hits: Array = lost([beside], func() -> void: check(cast.call(target), "리프 어택: %s" % said()))
 		check(fired(key) == (1 if on else 0) and (hits[0] > 150) == on, "ON %s: beside the target %s" % [on, hits])
-		check((world.player.global_position.distance_to(target.global_position) < 30.0) == on and (world.player.global_position == from) == (not on), "it leaps only with 익스플로전 ON")
+		check((world.player.global_position.distance_to(target.global_position) < 30.0) == on and (world.player.global_position == from) == (not on), "it leaps only when ON")
 		check(70000 - int(world.inventory[STONE]) == 7, "its own seven 인장석 only")
 		if not on: continue
 		var casts: int = 0

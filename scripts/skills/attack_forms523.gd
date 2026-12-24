@@ -127,3 +127,4 @@ func landed(skill: Dictionary, target: TwilightMonster) -> bool:
 func lost_hp(owner: String, child: Dictionary, target: TwilightMonster) -> void:
 	service.fire_expire_spell(owner, {"hit_chance":1.0, "lost_hp_percent":float(child.percent), "min":int(child.min),
 		"max":int(service.world._melee_damage_stat() * float(child.max_melee))}, target)
+	if int(service.last_expire_spell.damage) > 0: service.log_multi_hit({"name":service.catalog.record_for(owner).name}, target, int(service.last_expire_spell.damage), false)
