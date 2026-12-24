@@ -3567,7 +3567,8 @@ func _cast_poison_skill(target: TwilightMonster, mp_cost: int = 6, poison_durati
 		_update_hud()
 		_update_target_hud()
 		return false
-	var poison_chance: float = _player_poison_chance(target)
+	# As in _cast_stun_skill: the 5% floor never reports a status that cannot land.
+	var poison_chance: float = 0.0 if target.status_immunities.has("poison") else _player_poison_chance(target)
 	var poisoned: bool = rng.randf() < poison_chance
 	if poisoned:
 		target.apply_poison(poison_duration, tick_damage, tick_interval)
@@ -3621,7 +3622,7 @@ func _cast_fear_skill(target: TwilightMonster, mp_cost: int = 10, fear_duration:
 		_update_hud()
 		_update_target_hud()
 		return false
-	var fear_chance: float = _player_fear_chance(target)
+	var fear_chance: float = 0.0 if target.status_immunities.has("fear") else _player_fear_chance(target)
 	var feared: bool = rng.randf() < fear_chance
 	if feared:
 		target.apply_fear(fear_duration, player.global_position)
@@ -3675,7 +3676,7 @@ func _cast_hold_skill(target: TwilightMonster, mp_cost: int = 8, hold_duration: 
 		_update_hud()
 		_update_target_hud()
 		return false
-	var hold_chance: float = _player_hold_chance(target)
+	var hold_chance: float = 0.0 if target.status_immunities.has("hold") else _player_hold_chance(target)
 	var held: bool = rng.randf() < hold_chance
 	if held:
 		target.apply_hold(hold_duration)
@@ -3729,7 +3730,7 @@ func _cast_silence_skill(target: TwilightMonster, mp_cost: int = 8, silence_dura
 		_update_hud()
 		_update_target_hud()
 		return false
-	var silence_chance: float = _player_silence_chance(target)
+	var silence_chance: float = 0.0 if target.status_immunities.has("silence") else _player_silence_chance(target)
 	var silenced: bool = rng.randf() < silence_chance
 	if silenced:
 		target.apply_silence(silence_duration)

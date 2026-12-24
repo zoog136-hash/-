@@ -30,6 +30,7 @@ func cases() -> void:
 	texts()
 	natural_mp()
 	death_loss()
+	immune_statuses()
 	# Last: a load puts the character on another map.
 	worn_and_loaded()
 
@@ -364,6 +365,37 @@ func natural_mp() -> void:
 		world.inventory[str(heavy.name)] = count
 		world.mark_ownership_changed()
 	check(world._inventory_total_weight() * 2 >= world._carrying_capacity() and recovered(15.0) == 0, "from half the carried weight there is no recovery: %d / %d" % [world._inventory_total_weight(), world._carrying_capacity()])
+
+## --- Status immunity ---------------------------------------------------------
+## A job status skill on an immune monster never lands and never logs 성공; on
+## any other monster it still does.
+func immune_statuses() -> void:
+	fresh("마법사")
+	var casts: Dictionary = {
+		"poison":func(target: TwilightMonster) -> bool: return world._cast_poison_skill(target, 0),
+		"fear":func(target: TwilightMonster) -> bool: return world._cast_fear_skill(target, 0),
+		"hold":func(target: TwilightMonster) -> bool: return world._cast_hold_skill(target, 0),
+		"silence":func(target: TwilightMonster) -> bool: return world._cast_silence_skill(target, 0)}
+	evidence["immune"] = {}
+	world.resolving_combat_action = true
+	for kind: String in casts:
+		var seen: Array = []
+		for immune: bool in [true, false]:
+			var target: TwilightMonster = spawn(Vector2(60, 0))
+			target.status_immunities = [kind] if immune else []
+			var landed: int = 0
+			var logged: int = 0
+			for i: int in 60:
+				world.hud.log_history.clear()
+				if casts[kind].call(target): landed += 1
+				if str(world.hud.log_history).contains("성공"): logged += 1
+			seen.append([landed, logged])
+			target.free()
+		evidence["immune"][kind] = seen
+		check(seen[0] == [0, 0] and seen[1][0] > 0 and seen[1][0] == seen[1][1], "%s: 60 casts on an immune and an ordinary monster [landed, logged 성공]: %s" % [kind, seen])
+	world.resolving_combat_action = false
+	world._clear_combat_actions()
+	world.selected_monster = null
 
 ## --- 죽음 ---------------------------------------------------------------------
 func die(killer: int = -1) -> Dictionary:
