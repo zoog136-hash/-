@@ -87,9 +87,9 @@ func worn_and_loaded() -> void:
 	final_stat("INT", 45); final_stat("WIS", 23); final_stat("CON", 20)
 	# A death the former rule recorded, as an older build saved it.
 	var service: Object = world.death_recovery
-	var record: Dictionary = {"id":"1", "at":1, "map":world.active_map_id, "cause":"시험", "level":80, "exp":97, "exp_base":100, "cost":1, "exp_claimed":false, "item":{}, "item_claimed":true, "revived":true, "full_revive":false, "source_rules":true, "exempt":false, "death_stat_policy":{"value":3, "exp_reduction":3.0, "item_reduction":3.0}}
+	var record: Dictionary = {"id":"1", "at":int(service.now()), "map":world.active_map_id, "cause":"시험", "level":80, "exp":97, "exp_base":100, "cost":1, "exp_claimed":false, "item":{}, "item_claimed":true, "revived":true, "full_revive":false, "source_rules":true, "exempt":false, "death_stat_policy":{"value":3, "exp_reduction":3.0, "item_reduction":3.0}}
 	service.state = service.fresh()
-	service.state.merge({"next_id":2, "last_time":maxi(1, int(service.state.last_time)), "records":[record]}, true)
+	service.state.merge({"next_id":2, "last_time":int(service.now()), "records":[record]}, true)
 	var worn: Array = [world._effective_attribute("CON"), world._potion_heal(1000), paid({"id":"x", "mp":40})]
 	if not check(world._save_game(true) == OK, "the character is saved"): return
 	var saved: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(world.save_path()))
