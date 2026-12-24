@@ -418,6 +418,7 @@ func states() -> void:
 	t.pass_time(1.05)
 	t.check(world.mp == 0 and not world.active_skill_buffs.has("카므플라주") and is_equal_approx(world.player.skill_speed_multiplier, 1.0) and is_equal_approx(world.player.modulate.a, 1.0), "without MP it ends, at %s times the speed" % world.player.skill_speed_multiplier)
 	# A refused payment gives the buff its attack took off back, speed included.
+	t.arrange(["카므플라주"], "마검")
 	t.cast("카므플라주")
 	var kept: Dictionary = world._break_on_attack_buffs()
 	foe = t.spawn(Vector2(world.tile_size, 0))
