@@ -126,8 +126,7 @@ func custom_combat_checks(runtime: RefCounted) -> void:
 	runtime.settings.custom_combat.charge_time_formula="linear_percent_with_source_minimum"
 	check(is_equal_approx(adapter.step_seconds(1000),.1),"alternate configured linear rule preserves source minimum at120percent")
 	runtime.settings.custom_combat.charge_time_formula="source_time_divided_by_one_plus_reduction_percent"
-	# Dark halves the chance before MONSTER_HIT_CHANCE_CAP and the fixed
-	# MONSTER_HIT_MULTIPLIER (x3) apply; a low-accuracy attacker keeps both the
+	# Dark halves the chance before MONSTER_HIT_CHANCE_CAP applies; a low-accuracy attacker keeps both the
 	# baseline and the halved chance below the cap, so the halving is visible.
 	dummy.melee_accuracy=-40
 	var baseline: float=world._monster_hit_chance(dummy,"melee")
