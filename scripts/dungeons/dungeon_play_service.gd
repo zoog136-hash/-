@@ -258,11 +258,8 @@ func _begin_impl(kind: String, identifier: int, now: int, character_id: int, loa
 	if not error.is_empty():return {"ok":false,"reason":error}
 	var entry: Dictionary=rules.stage("orim",identifier) if kind=="orim" else rules.special_by_id.get(identifier,{})
 	if entry.is_empty():return {"ok":false,"reason":"원본 정의 없음"}
-	var minimum:=0;var maximum:=0
-	for requirement: Dictionary in entry.get("prerequisites",entry.get("place",{}).get("attributes",[])):
-		if requirement.type=="MinLevel":minimum=maxi(minimum,int(requirement.row.Value))
-		if requirement.type=="MaxLevel":maximum=int(requirement.row.Value)
-	if world.level<minimum or (maximum>0 and world.level>maximum):return {"ok":false,"reason":"원본 입장 레벨 조건 불충족"}
+	var level_refusal:=_level_refusal(entry)
+	if not level_refusal.is_empty():return {"ok":false,"reason":level_refusal}
 	var next:=state.duplicate(true);var cost: Dictionary;var groups: Array=[]
 	var orim_run: Dictionary={}
 	var orim_stage: Dictionary={}
@@ -293,12 +290,9 @@ func _begin_impl(kind: String, identifier: int, now: int, character_id: int, loa
 		if not blocked.is_empty():return {"ok":false,"reason":blocked}
 		var currency:=int(entry.teleport.CurrencyID)
 		cost=payment(currency,int(entry.teleport.TeleportCost)) if currency in [1,4,174] else consume_source(int(entry.currency.sources[0].ClassID),int(entry.teleport.TeleportCost))
-		for g: Dictionary in entry.destinations[0].place.time_groups:groups.append(int(g.row.ID))
-		if groups.is_empty():groups=[-identifier] # Clearly own ungrouped-session pool.
-		for group_id: int in groups:
-			var p:=pool(group_id,now)
-			if int(p.base)+int(p.bonus)<=0:return {"ok":false,"reason":"던전 이용 시간이 남아 있지 않습니다."}
-			next.pools[str(group_id)]=p
+		groups=_special_groups(entry,identifier)
+		if not special_time_left(entry,identifier,now):return {"ok":false,"reason":refusal_text(TIME_REFUSAL_TEXT_ID,"던전 이용 시간을 모두 사용하여 이동할 수 없습니다.")}
+		for group_id: int in groups:next.pools[str(group_id)]=pool(group_id,now)
 	if not cost.get("ok",false):return cost
 	cost.erase("ok");cost.erase("reason")
 	var rng:=RandomNumberGenerator.new();rng.randomize()
@@ -338,6 +332,45 @@ var special_note := ""
 ## Land a closed session still has to leave (the return was refused, e.g.
 ## while stunned): retried every accounting step until out of that Land.
 var special_return_land := -1
+
+## The original sentence of a refused entry: ErrorMessage ProtocolID 1803,
+## ErrorCode 4 (level) and 6 (time) -> UIErrorTextData_Korean. The fallback is
+## the same sentence for a missing row.
+const DEFINITIONS=preload("res://scripts/resources/current523_definition_rows.gd")
+const LEVEL_REFUSAL_TEXT_ID: int=4671
+const TIME_REFUSAL_TEXT_ID: int=4691
+static func refusal_text(id: int, fallback: String) -> String:
+	var text: String=str(DEFINITIONS.row("UIErrorTextData_Korean",id).get("Description","")).strip_edges()
+	return text if not text.is_empty() else fallback
+
+func _level_refusal(entry: Dictionary) -> String:
+	var minimum:=0;var maximum:=0
+	for requirement: Dictionary in entry.get("prerequisites",entry.get("place",{}).get("attributes",[])):
+		if requirement.type=="MinLevel":minimum=maxi(minimum,int(requirement.row.Value))
+		if requirement.type=="MaxLevel":maximum=int(requirement.row.Value)
+	if world.level<minimum:return refusal_text(LEVEL_REFUSAL_TEXT_ID,"캐릭터 레벨이 낮아 입장할 수 없습니다.")
+	return "이 던전은 %d레벨까지 입장할 수 있습니다." % maximum if maximum>0 and world.level>maximum else ""
+
+func _special_groups(entry: Dictionary, identifier: int) -> Array:
+	var groups: Array=[]
+	for g: Dictionary in entry.destinations[0].place.time_groups:groups.append(int(g.row.ID))
+	return groups if not groups.is_empty() else [-identifier] # Clearly own ungrouped-session pool.
+
+func special_time_left(entry: Dictionary, identifier: int, now: int) -> bool:
+	return _special_groups(entry,identifier).all(func(group_id: int) -> bool:
+		var p:=pool(group_id,now)
+		return int(p.base)+int(p.bonus)>0)
+
+## Why the card's 입장 is refused now, in the original's words ("" when it is
+## not): asked before the confirmation, so a spent hour says so at once (user
+## report 2026-12-23 "상아탑은 갑자기 안들어가진다"). begin() judges again.
+func special_refusal(entry: Dictionary, now: int=-1) -> String:
+	if now<0:now=int(Time.get_unix_time_from_system())
+	var level_refusal:=_level_refusal(entry)
+	if not level_refusal.is_empty():return level_refusal
+	var blocked: String=special_block(entry)
+	if not blocked.is_empty():return blocked
+	return "" if special_time_left(entry,int(entry.row.ID),now) else refusal_text(TIME_REFUSAL_TEXT_ID,"던전 이용 시간을 모두 사용하여 이동할 수 없습니다.")
 
 ## "" when a special dungeon row can be entered now (apart from the level,
 ## the time pool and the cost, which begin() judges), else the reason.

@@ -369,6 +369,9 @@
    "args": ["--second-forms"],
    "reason": "Require the original changes of beaten monsters (야히, 발록, 타이탄 골렘, 에이션트 가디언, 감시자 리퍼, 오만 정상 히든 보스) on actual Main."
   },
+  "ivory_tower_entry_main_test": {
+   "reason": "상아탑으로 가는 모든 원본 길(지도 이동, 하딘, 던전 창, 층 계단)이 열리고, 하루 이용 시간이 끝나거나 레벨이 낮으면 원본 문구로 알리는지 실제 Main에서 확인"
+  },
   "original_boss_presence_main_test": {
    "args": ["--original-bosses"],
    "reason": "Require the original bosses of 오만의 탑 1~10층, 신념의 탑 2층, 에스카로스, 화염던전 2층, 상아탑 and 아덴 on actual Main, each spawned with its mark."

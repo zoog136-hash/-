@@ -191,7 +191,13 @@ func fixture() -> void:
 	for s: int in range(1, 6): play.tick(1.0, now + s)
 	check(play.state.active.is_empty() and int(play.state.pools["61"].base) == 0 and host.land == 4 and host.returns >= 3, "an empty pool returns to the village")
 	check(str(play.special_note).contains("소진"), "time-over message")
-	check(not play.begin("special", 41, now + 10).get("ok", false) and host.gold == gold2 - 10000, "an empty pool refuses entry before any charge")
+	var spent: Dictionary = play.begin("special", 41, now + 10)
+	check(not spent.get("ok", false) and host.gold == gold2 - 10000, "an empty pool refuses entry before any charge")
+	check(str(spent.reason) == "던전 이용 시간을 모두 사용하여 이동할 수 없습니다." and play.special_refusal(rules.special_by_id[41], now + 10) == spent.reason, "a spent pool is refused in the original words, before the confirmation too: %s" % str(spent.reason))
+	check(play.special_refusal(rules.special_by_id[41], now + 86400).is_empty(), "the next day opens it again")
+	host.level = 54
+	check(play.special_refusal(rules.special_by_id[41], now + 86400) == "캐릭터 레벨이 낮아 입장할 수 없습니다.", "a low level is refused in the original words")
+	host.level = 60
 	now += 1000
 	# Leaving the Land (귀환 주문서, death) ends the session without a return.
 	check(play.begin("special", 51, now).get("ok", false), "entry before leaving")

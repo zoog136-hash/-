@@ -1369,7 +1369,7 @@ func _special_pressed(i: int) -> Dictionary:
 			var result: Dictionary=await play.stop_loading()
 			if is_instance_valid(hud) and not result.get("ok",false):hud.show_message(str(result.get("reason",""))))
 	# A dungeon that cannot be entered says why; nothing is charged.
-	var blocked: String=play.special_block(entry) if play!=null else ""
+	var blocked: String=play.special_refusal(entry) if play!=null else ""
 	if not blocked.is_empty():
 		if hud!=null:hud.show_message(blocked)
 		return {"ok":true,"blocked":blocked}
