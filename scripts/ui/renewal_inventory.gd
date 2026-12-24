@@ -544,7 +544,7 @@ func _open_dissolve_confirmation(uid: String) -> Dictionary:
 	var world: Node = controller.get_parent()
 	var finished := func(result: Dictionary) -> void:
 		if is_instance_valid(controller):
-			controller.show_message(str(result.get("detail",result.get("reason","용해"))))
+			controller.show_message(preload("res://scripts/ui/original_ui/source_main_dissolve_popup.gd").result_text(result))
 	var native: Dictionary = controller.original_main_ui_controller.try_open_dissolve_confirm(world,[uid],finished,_solvent_reference)
 	if native.get("handled",false):
 		close_item_info()

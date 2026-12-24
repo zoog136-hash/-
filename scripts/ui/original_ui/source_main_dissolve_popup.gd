@@ -15,6 +15,7 @@ const SERVICE=preload("res://scripts/refine523/bless_refine523_service.gd")
 const ROOT="UI/CommonUi/Common_MessageBox_Dissolution.csb"
 const SLOT="UI/CommonUi/Common_Slot.csb"
 const DEF=preload("res://scripts/resources/current523_definition_rows.gd")
+const Identity=preload("res://scripts/ui/source523_item_identity.gd")
 const RARE_GRADE: int=3
 const RARE_NOTICE="※ 희귀 등급 이상 아이템이 포함되어 있습니다."
 const SOLVENT_NEED: Array=[59764,"용해제 필요 수량 : {0}"]
@@ -127,6 +128,13 @@ func _close_requested() -> Dictionary:
 	close()
 	closed.emit()
 	return {"ok":true,"closed":true}
+
+## What a finished dissolve says: the client's own acquisition sentence, or
+## the reason nothing was dissolved.
+static func result_text(result: Dictionary) -> String:
+	if not result.get("ok",false):return str(result.get("reason","용해"))
+	var id: int=int(result.get("output_item_class_id",0))
+	return Identity.acquire_text(str(SERVICE.D.definition_id(str(id)).get("native_record",{}).get("name","축복의 가루")).get_slice(" · 원본#",0),int(result.get("amount",0)))
 
 static func _fail(code: String) -> Dictionary:
 	return {"ok":false,"handled":false,"code":code}

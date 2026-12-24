@@ -437,7 +437,7 @@ func dissolve_checked() -> Dictionary:
 	var uids: Array=[]
 	for reference: String in _checked:uids.append(reference.get_slice("@@@",1))
 	var finished: Callable=func(result: Dictionary) -> void:
-		_notify(str(result.get("detail",result.get("reason","용해"))))
+		_notify(preload("res://scripts/ui/original_ui/source_main_dissolve_popup.gd").result_text(result))
 		if result.get("ok",false):cancel_multi()
 	var opened: Dictionary=owner.call("try_open_dissolve_confirm",world,uids,finished)
 	if not opened.get("handled",opened.get("ok",false)):_notify(str(opened.get("reason","원본 용해 확인창을 열 수 없습니다.")))

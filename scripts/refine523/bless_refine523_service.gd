@@ -8,7 +8,6 @@ const RULES = preload("res://scripts/refine523/bless_refine523_rules.gd")
 const STACK = preload("res://scripts/loot/current523_native_stack.gd")
 const SUPPLY = preload("res://scripts/loot/patch523_item_inventory.gd")
 const D = preload("res://scripts/loot/patch523_monster_drops.gd")
-const Identity = preload("res://scripts/ui/source523_item_identity.gd")
 ## Physical equipment fields every supplier writes. Any other non-empty field
 ## (equipment523 processing, quest receipts, smelt records, ...) belongs to
 ## another owner and has no original rule here: such an item is preserved.
@@ -120,7 +119,7 @@ static func dissolve(world: Node, uids: Array, expected_quote: Dictionary = {}) 
 	if not staged.get("ok",false): return _fail(str(staged.get("error","축복의 가루 지급 준비 실패")) + " · 장비 보존","grant")
 	if world._save_game(true,staged.overrides)!=OK: return _fail("용해 저장 실패 · 장비 보존","save")
 	_apply(world,staged.overrides,staged.acquired_classes)
-	return {"ok":true,"kind":"dissolve","dissolved":ledger,"output_item_class_id":RULES.BLESS_POWDER_ITEM,"amount":int(quote.total),"detail":Identity.acquire_text("축복의 가루",int(quote.total))}
+	return {"ok":true,"kind":"dissolve","dissolved":ledger,"output_item_class_id":RULES.BLESS_POWDER_ITEM,"amount":int(quote.total),"detail":"용해 %d개 → 축복의 가루 %d" % [ledger.size(),int(quote.total)]}
 
 ## Proven physical stacks of one original ItemClass (normal bless), in ID order.
 static func stacks_of(world: Node, item_class_id: int, expected_uid: String = "") -> Dictionary:
@@ -319,7 +318,8 @@ static func _commit_solvent_dissolve(world: Node, quote: Dictionary, inputs: Dic
 	_apply(world,staged.overrides,staged.acquired_classes)
 	var output_name: String = str(D.definition_id(str(int(quote.output_item_class_id))).get("native_record",{}).get("name",""))
 	var advanced: bool=origin.has("approximation")
-	var detail: String=Identity.acquire_text(output_name.get_slice(" · 원본#",0),int(quote.total))
+	var detail: String="용해 %d개 (용해제 %d) → %s %d" % [ledger.size(),int(quote.solvent_used),output_name,int(quote.total)]
+	if advanced:detail+=" · TWILIGHT 근사"
 	return {"ok":true,"kind":"dissolve_advanced" if advanced else "dissolve","dissolved":ledger,"output_item_class_id":int(quote.output_item_class_id),"amount":int(quote.total),"solvent_used":int(quote.solvent_used),"detail":detail}
 
 ## Proven physical 상급 축복의 가루 stacks, in physical ID order.
