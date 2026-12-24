@@ -13,7 +13,8 @@ extends "res://tests/character_equipped_tap_detail_main_test.gd"
 ##   none after they are scrolled out or the window is closed.
 ## Without the pack the check reports SKIPPED. With a display and
 ## --bless-shots=<absolute dir> it also saves pictures (never committed);
-## --android-blend measures with the blends the phone draws.
+## --android-blend measures with the UI blends the phone draws, and only those:
+## pictures meant to look like the phone need --phone-drawing (support/phone_drawing.gd).
 const FX=preload("res://scripts/ui/original_ui/source_item_bless_fx.gd")
 const INV=preload("res://scripts/loot/patch523_item_inventory.gd")
 const PRESENCE=preload("res://tests/pack_presence.gd")

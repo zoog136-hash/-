@@ -663,6 +663,9 @@
   "bless_glint_screens_main_test": {
    "reason": "The blessed glint needs the original UI, item tables and crafts: a worn accessory is blessed, one is crafted blessed, and the original 캐릭터 정보, bag and 제작 결과 of the actual Main must show and stop it."
   },
+  "phone_drawing_switch_test": {
+   "reason": "Needs the original tables, UI and map: the town of actual Main drawn with the shared phone switch, no visible part reading the screen and the world in its own 0.8 viewport. Without the pack only the switch itself runs (partial)."
+  },
   "source_item_bless_fx_test": {
    "reason": "The panels of Fx_Item_Bless and the Grade colours come from the original pack; without it only the bless state rules are checked."
   },
