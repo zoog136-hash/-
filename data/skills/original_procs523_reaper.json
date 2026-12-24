@@ -8,8 +8,8 @@
    "summary": "몬스터를 처치하면 HP 2를 회복합니다. 레벨 차이가 3 이하인 다른 유저를 처치하면 50% 확률로 HP를 모두 회복합니다.",
    "set": {"heal": 2},
    "drop": ["proc_cooldown", "duration"],
-   "kill": {"hp": 2},
-   "kill_player": {"hp_percent": 100, "chance": 0.5, "level_range": 3},
+   "kill": {"hp": 2, "link": 174514},
+   "kill_player": {"hp_percent": 100, "chance": 0.5, "level_range": 3, "link": 174534},
    "options": [
    ]
   },

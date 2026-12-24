@@ -104,6 +104,11 @@ func stages() -> void:
 	card(spell("체인 플레임"), 2)
 	t.catalog.stat("hp")
 	t.check(near(t.procs.options()[0].chance, 0.045), "체인 플레임 chance of stage 2: %s" % t.procs.options()[0].chance)
+	suit("사신", ["데스 리퍼"], "사이드")
+	card(spell("데스 리퍼"), 3)
+	t.world.hp = 100
+	t.skills.trigger("on_kill", null)
+	t.check(int(t.world.hp) - 100 == int(row_value(65794, "KillNPCFixedDrainHP", 3, "BuffBonus", "BuffClassID")), "데스 리퍼 kill heal of stage 3: %d" % (int(t.world.hp) - 100))
 	card(0, 0)
 
 func weak(offset: Vector2) -> TwilightMonster:

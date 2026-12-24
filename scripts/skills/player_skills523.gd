@@ -475,19 +475,32 @@ static func _stage_notes(before: Dictionary, after: Dictionary) -> Array:
 		if not is_zero_approx(delta): notes.append({"field":"발동률(%p)", "delta":delta})
 	return notes
 
+## The value of a base BuffBonus row at `stage`: its own row of the highest
+## stage at or below it, `base` when it has none.
+var _stage_links: Dictionary = {}
+func stage_link_value(link_id: int, stage: int, base: float) -> float:
+	if stage <= 0 or link_id <= 0: return base
+	var key: String = "%d|%d|%d" % [link_id, stage, SOURCE_ROWS.cache_generation()]
+	if not _stage_links.has(key): _stage_links[key] = _read_stage_link(link_id, stage, base)
+	return float(_stage_links[key])
+
+func _read_stage_link(link_id: int, stage: int, base: float) -> float:
+	var link: Dictionary = SOURCE_ROWS.row("BuffBonus", link_id)
+	if link.is_empty(): return base
+	var own: Dictionary = SOURCE_ROWS.row("Bonus", int(link.BonusID))
+	var best: int = 0
+	for row: Dictionary in SOURCE_ROWS.related("BuffBonus", "BuffClassID", int(link.BuffClassID)):
+		if int(row.get("MinSpellLevel", 0)) <= best or int(row.MinSpellLevel) > stage or int(row.get("CharacterLevel", 0)) != int(link.get("CharacterLevel", 0)): continue
+		var bonus: Dictionary = SOURCE_ROWS.row("Bonus", int(row.BonusID))
+		if bonus.get("BonusTypeID") != own.get("BonusTypeID") or bonus.get("BonusApplicationTypeID") != own.get("BonusApplicationTypeID") or bonus.get("BonusApplicationTargetID") != own.get("BonusApplicationTargetID"): continue
+		best = int(row.MinSpellLevel)
+		base = float(bonus.Value)
+	return base
+
 ## One option of original_procs523*.json at `stage`: the chance of its BuffBonus
 ## row and the damage of its wave spells.
 func stage_option(option: Dictionary, stage: int) -> void:
-	var link: Dictionary = SOURCE_ROWS.row("BuffBonus", int(option.get("link", 0)))
-	if option.has("chance") and not link.is_empty():
-		var own: Dictionary = SOURCE_ROWS.row("Bonus", int(link.BonusID))
-		var best: int = int(link.get("MinSpellLevel", 0))
-		for row: Dictionary in SOURCE_ROWS.related("BuffBonus", "BuffClassID", int(link.BuffClassID)):
-			if int(row.get("MinSpellLevel", 0)) <= best or int(row.MinSpellLevel) > stage or int(row.get("CharacterLevel", 0)) != int(link.get("CharacterLevel", 0)): continue
-			var bonus: Dictionary = SOURCE_ROWS.row("Bonus", int(row.BonusID))
-			if bonus.get("BonusTypeID") != own.get("BonusTypeID") or bonus.get("BonusApplicationTypeID") != own.get("BonusApplicationTypeID") or bonus.get("BonusApplicationTargetID") != own.get("BonusApplicationTargetID"): continue
-			best = int(row.MinSpellLevel)
-			option["chance"] = float(bonus.Value) / 1000000.0
+	if option.has("chance"): option["chance"] = stage_link_value(int(option.get("link", 0)), stage, float(option.chance) * 1000000.0) / 1000000.0
 	if not option.has("waves"): return
 	option["waves"] = option.waves.map(func(wave: Dictionary) -> Dictionary:
 		if not wave.has("spell"): return wave

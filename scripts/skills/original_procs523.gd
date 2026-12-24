@@ -250,7 +250,8 @@ func on_kill() -> void:
 	for id: String in data():
 		if not data()[id].has("kill") or int(catalog.learned.get(id, 0)) <= 0 or not catalog.enabled(catalog.by_id[id]): continue
 		var world: Node = service.world
-		if world.hp > 0: world.hp = mini(world._effective_max_hp(), world.hp + int(data()[id].kill.hp))
+		var kill: Dictionary = data()[id].kill
+		if world.hp > 0: world.hp = mini(world._effective_max_hp(), world.hp + int(catalog.source523.stage_link_value(int(kill.get("link", 0)), catalog.skill_stage(id), float(kill.hp))))
 		service._emit_verified_source_effect(catalog.by_id[id], "impact", world.player.global_position)
 		service.event_counts["proc523:" + id + ":kill"] = int(service.event_counts.get("proc523:" + id + ":kill", 0)) + 1
 
@@ -265,7 +266,7 @@ func on_player_kill(victim: TwilightMonster) -> void:
 		for upgrade: String in rule.get("with", {}):
 			if int(catalog.learned.get(upgrade, 0)) > 0: rule.merge(rule["with"][upgrade], true)
 		if rule.has("level_range") and absi(int(world.level) - victim.monster_level) > int(rule.level_range): continue
-		if rule.has("chance") and world.rng.randf() >= float(rule.chance): continue
+		if rule.has("chance") and world.rng.randf() >= catalog.source523.stage_link_value(int(rule.get("link", 0)), catalog.skill_stage(id), float(rule.chance) * 1000000.0) / 1000000.0: continue
 		var skill: Dictionary = catalog.resolve(catalog.by_id[id])
 		if bool(rule.get("buff", false)) and float(world.skill_cooldowns.get(id, 0)) <= 0:
 			service.PUBLIC_COMBAT.temporary_buff(service, skill)
