@@ -179,6 +179,10 @@ func _fight(boss: Array, region: Dictionary) -> Dictionary:
 	var key: String = SPAWNS.context_key(int(boss[0]), int(boss[1]), int(boss[2]))
 	var label: String = "%d %s" % [int(boss[0]), str(boss[5])]
 	var row: Dictionary = {"key":key, "mode":region.get("mode"), "respawn_time":region.get("respawn_time")}
+	# The original spells reach up to 15 cells with their original dice, so the
+	# player has to outlive them from the moment the boss stands.
+	world.max_hp = 100000000
+	world.hp = world.max_hp
 	var spawned: Dictionary = await _spawn(region, key)
 	var slot: Dictionary = spawned.slot
 	row["spawn_ms"] = spawned.ms
@@ -222,9 +226,8 @@ func _fight(boss: Array, region: Dictionary) -> Dictionary:
 	# In reach: it attacks the player.
 	var reach_cell: Vector2 = spot.lerp(world.player.global_position, 0.0) + (world.player.global_position - spot).normalized() * minf(24.0, actor.current_attack_range() * 0.5)
 	world.player.global_position = reach_cell
-	# Its original attacks land through the NPC attack owner (five of the six
-	# only cast), with their original dice: the player has to outlive them.
-	world.max_hp = 100000000
+	# Its original attacks land through the NPC attack owner (four of the six
+	# only cast).
 	var hits: int = 0
 	var seen: Variant = world.patch523_npc_spells.last_event
 	actor.aggro_remaining = 10.0
