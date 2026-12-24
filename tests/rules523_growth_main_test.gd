@@ -301,8 +301,13 @@ func quest_units(pure: String) -> void:
 
 ## The original 확장 button of the 엘릭서 window's 스탯 page.
 func extension_window() -> void:
+	# The HUD binds the original UI in a deferred call.
+	for i: int in 30:
+		if is_instance_valid(world.hud.original_main_ui_controller): break
+		await process_frame
+	if not is_instance_valid(world.hud.original_main_ui_controller): world.hud._bind_selected_original_main_ui()
 	var controller: Variant = world.hud.original_main_ui_controller
-	if not check(is_instance_valid(controller), "the original UI is bound"): return
+	if not check(is_instance_valid(controller), "the original UI is bound: %s" % [world.hud.original_main_ui_bind_problem]): return
 	service.elixir_extension = 0
 	service.elixirs_used = 35
 	world.gold = 5000000
