@@ -1071,7 +1071,7 @@ func _render_quickslots(inventory: Dictionary,_buffs: Dictionary) -> void:
 		var entry: Dictionary = quickslot_entries[absolute]
 		if entry.is_empty(): continue
 		var id: String = str(entry.get("id",""))
-		button.tooltip_text = id+" · 아래로 끌기: AUTO / 위로 끌기: 해제"
+		button.tooltip_text = (id if BUILD_FLAGS_UI.developer_ui() else id.get_slice(" · 원본#",0))+" · 아래로 끌기: AUTO / 위로 끌기: 해제"
 		if entry.get("kind","") == "item":
 			UI.apply_item_visual(quickslot_icons[index],slot_record,id,item_image_index.get("아이템",{}),"quickslot")
 			quickslot_captions[index].text = str(slot_count)
