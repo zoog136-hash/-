@@ -209,6 +209,15 @@ func _real_pack(pack_dir: String) -> void:
 		window._scroll_to(key,-1.0e9)
 		var mounted: Array=window._scrolls[key].built.keys()
 		check(mounted.has(42) and not mounted.has(0) and mounted.size()<=7,"the end of the list mounts its last cards alone: "+str(mounted))
+	if window._collection_ready():
+		for turn: int in 2:
+			var shown: Dictionary=window._open_collections()
+			check(shown.get("handled",false) and window.popup=="collection","CardChange_Popup_CollectionView mounts: "+str(shown).left(300))
+			for key: String in window._scrolls:
+				if not key.ends_with("ListView_Card"):continue
+				check(window._scrolls[key].value==0.0,"the popup starts at its first card (time %d)" % (turn+1))
+				window._scroll_to(key,-1.0e9)
+			window._close_popup()
 	window._toggle_owned()
 	var retry: Dictionary=window._retry(1)
 	check(retry.get("handled",false) and retry.filled.popup=="retry","CardChange_Popup_Retry mounts: "+str(retry).left(300))

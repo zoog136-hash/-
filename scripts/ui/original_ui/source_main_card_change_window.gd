@@ -584,6 +584,10 @@ func _open_collections() -> Dictionary:
 	if not _collection_ready():return _fail("source_card_change_collection_unavailable")
 	collection_card=0
 	collection_open=""
+	# The popup starts at its first card, not where it was left (the open
+	# window holds only its own list now).
+	for key: String in _swiped.keys():
+		if not _scrolls.has(key):_swiped.erase(key)
 	popup="collection"
 	return _stage()
 
