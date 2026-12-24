@@ -32,6 +32,9 @@ extends RefCounted
 ## the world row) has none of these nodes: available() is false and the map
 ## stays as it was.
 const NamedTree=preload("res://scripts/ui/original_ui/source_main_named_tree.gd")
+const Icons=preload("res://scripts/ui/original_ui/source_native_icon_scenes.gd")
+const Images=preload("res://scripts/ui/source523_image_assets.gd")
+const SLOT_EXCLUDED=preload("res://scripts/ui/original_ui/source_main_currency_window.gd").SLOT_EXCLUDED
 const AREAS=preload("res://scripts/maps/current523_map_areas.gd")
 const MAP_TELEPORT=preload("res://scripts/maps/current523_map_teleport.gd")
 const Router=preload("res://scripts/ui/original_ui/source_button_router.gd")
@@ -51,10 +54,13 @@ const AREA_INFO_BUTTON=2032
 ## Nd_Page (zoom) and Map_All Btn_SelfPosition with its icon and label.
 const ZOOM_ROOT=4588
 const SELF_POSITION: Array[int]=[5852,6292,5904]
+const SELF_ICON: Dictionary={"path":"Com_Icn_Memory_MapOn.png","plistFile":"UI_Resource/Atlas_Common.plist","resourceType":1}
 const ZOOM_SCALES: Array[float]=[1.0,1.5,2.0]
 ## The ScrollView holding the map picture.
 const MAP_SCROLL=44388
 const FILTER_NAMES: Dictionary={"field":"Field","dungeon":"Dungeon","village":"Village","base":"Base"}
+## Label_Message "즐겨찾기 등록된 지역이 없습니다."
+const FAVORITES_EMPTY: int=36848
 const FAVORITES_KEY="world_map_area_favorites"
 const FAVORITES_ROOTS: Array[int]=[584,36212]
 const FAVORITES_NODES: Array[int]=[584,640,692,1032,2076,2128,2472,36212,36264]
@@ -98,12 +104,18 @@ var _drag: bool=false
 var _moved: float=0.0
 var _popup: Node2D
 var _popup_monster: int=-1
+var _popup_out: Dictionary={}
+var _popup_monsters: Dictionary={}
 var _popup_content: Dictionary={}
 var _zoom: int=0
 var _zoom_connected: bool=false
 var _favorites_connected: bool=false
 var _favorites_only: bool=false
 var _star_texture: Texture2D
+## The World of the field the map opened on (_world_id is the shown one).
+var _home_world: int=0
+var _marker: Sprite2D
+var _marker_at: Vector2=Vector2.INF
 var last_result: Dictionary={}
 
 static func available(pack: RefCounted) -> bool:
@@ -127,6 +139,7 @@ func configure(pack: RefCounted, hud: Node) -> Dictionary:
 	if _zoom_connected:roots.append(ZOOM_ROOT)
 	_favorites_connected=scope is Array and FAVORITES_NODES.all(func(offset: int) -> bool:return offset in scope)
 	if _favorites_connected:roots.append_array(FAVORITES_ROOTS)
+	if _favorites_connected and FAVORITES_EMPTY in scope:roots.append(FAVORITES_EMPTY)
 	_npc_connected=_zoom_connected and scope is Array and (scope as Array).has(NPC_ROOT)
 	if _npc_connected:roots.append(NPC_ROOT)
 	_tree=NamedTree.new(pack,{AREA:roots})
@@ -135,6 +148,7 @@ func configure(pack: RefCounted, hud: Node) -> Dictionary:
 ## Offsets and bindings the area project (Map_Tab_Area) adds for this tab.
 func bind(field_map: Object, world_id: int, world_label: String) -> Dictionary:
 	_world_id=world_id
+	_home_world=world_id
 	_label=world_label
 	_field=weakref(field_map)
 	_land_id=_land_of(field_map)
@@ -271,6 +285,50 @@ func close() -> void:
 func selected_area() -> Dictionary:
 	return AREAS.area(_world_id,_selected)
 
+func world_label() -> String:
+	return _label
+
+## Another continent's areas in this list (Map_All 말하는 섬 / 아덴 대륙).
+func show_world(world_id: int, label: String) -> void:
+	_world_id=world_id
+	_label=label
+	_cell=null
+	_scroll=0.0
+	_favorites_only=false
+	var here: Dictionary=_player_area()
+	_selected=int(here.get("area_id",0))
+	_filter=str(here.get("filter","")) if not str(here.get("filter","")).is_empty() else "village"
+	_fill_rows()
+	_show_selection()
+	refresh_npc_markers()
+	refresh_self_marker()
+
+## The player's spot on the open World's picture, with 내 위치 보기's own icon
+## (the client's own mark is not in the pack). Moved only when the player does.
+func refresh_self_marker() -> void:
+	var player: Object=_area_player.get_ref() if _area_player!=null else null
+	var owner: Variant=player.get("source_nodes").get(44440) if player!=null else null
+	var sprite: Variant=owner.get_meta("source_sprite") if is_instance_valid(owner) and owner.has_meta("source_sprite") else null
+	var world: Node=_world()
+	var field: Object=_field.get_ref() if _field!=null else null
+	if not sprite is Sprite2D or sprite.texture==null or _world_id!=_home_world or world==null or field==null:
+		if is_instance_valid(_marker):_marker.hide()
+		return
+	var at: Vector2=world.player.global_position
+	if is_instance_valid(_marker) and _marker.visible and at==_marker_at:return
+	var pixel: Vector2=MAP_IMAGES.image_pixel(field.get("coordinates"),_world_id,at)
+	if not is_instance_valid(_marker):
+		_marker=Sprite2D.new()
+		_marker.name="MapSelfPosition"
+		_marker.texture=_pack.texture(SELF_ICON,true)
+		_marker.material=SourceMaterial.original_default(_marker.texture)
+		_marker.offset=Vector2(0,-14)
+		_marker.z_index=1
+		sprite.add_child(_marker)
+	_marker_at=at
+	_marker.visible=pixel.is_finite()
+	if pixel.is_finite():_marker.position=sprite.get_rect().position+pixel
+
 func filter() -> String:
 	return _filter
 
@@ -280,7 +338,7 @@ func rows() -> Array:
 ## A tap on the map picture at source `cell`: its area is selected (filter
 ## follows) and the title names the area and the coordinates.
 func select_cell(cell: Vector2) -> Dictionary:
-	if _land_id<0 or not cell.is_finite():return {"ok":false,"code":"source_map_area_tab_cell_invalid"}
+	if _world_id!=_home_world or _land_id<0 or not cell.is_finite():return {"ok":false,"code":"source_map_area_tab_cell_invalid"}
 	var found: Dictionary=AREAS.nearest(_world_id,_land_id,cell)
 	_cell=Vector2i(floori(cell.x),floori(cell.y))
 	if found.is_empty():
@@ -472,6 +530,9 @@ func _set_filter_buttons() -> void:
 		player.set_bound_text(_offset("Nd_Collection/Label"),"즐겨찾기 없음" if _areas.is_empty() else "즐겨찾기")
 
 func _show_selection() -> void:
+	var filters: Object=_area_player.get_ref() if _area_player!=null else null
+	var none: int=_offset("Label_Message")
+	if filters!=null and none>=0:filters.set_bound_visible(none,_favorites_only and _areas.is_empty())
 	for row: Dictionary in _rows:
 		var chosen: bool=int(row.area_id)==_selected
 		for state: String in ["Btn_Normal","Btn_Pressed"]:
@@ -573,6 +634,7 @@ func open_area_info() -> Dictionary:
 	return _stage_popup(mount,area,monsters)
 
 func close_area_info() -> Dictionary:
+	close_drop_info()
 	if area_info_open():
 		_popup.hide()
 		_popup.queue_free()
@@ -580,14 +642,70 @@ func close_area_info() -> Dictionary:
 	_popup_content={}
 	return {"ok":true,"closed":true}
 
+## Another monster of the list: its row, 정보 and 획득 가능 아이템 change, the
+## popup and the monster list stay.
 func _pick_monster(npc_id: int) -> Dictionary:
 	if _popup_moved()>12.0:return {"ok":true,"ignored_after_drag":true}
+	var chosen: Dictionary=_popup_monsters.get(npc_id,{})
+	if npc_id==_popup_monster or chosen.is_empty():return {"ok":true,"unchanged":true}
+	var drops: Array=AREAS.drops(npc_id)
+	var rows: Dictionary={"info":[],"drops":[]}
+	_monster_rows(chosen,drops,rows)
+	for key: String in rows:
+		var list: Dictionary=_popup_content[key]
+		for child: Node in list.content.get_children():
+			list.content.remove_child(child)
+			child.queue_free()
+		var listed: Dictionary=_popup_list(NamedTree.new(_pack),key,rows[key],list)
+		if not listed.get("ok",false):return _remember(listed)
+		list.scroll=0.0
+		list.content.position.y=0.0
+	for row: Array in _popup_content.monsters.rows:
+		for state: String in ["Btn_Normal","Btn_Pressed"]:_popup_visible(row[1],row[2],state,(state=="Btn_Pressed")==(row[0]==npc_id))
+	var type: Dictionary=NamedTree.locate(_popup,_popup_out,"Nd_Info/Label_Type")
+	if type.get("ok",false):type.player.set_bound_text(type.offset,_type_text(chosen))
+	_popup_visible(_popup,_popup_out,"Nd_Info/Label_Empty",drops.is_empty())
 	_popup_monster=npc_id
-	return open_area_info()
+	return {"ok":true,"monster":npc_id,"drops":drops.size()}
+
+static func _popup_visible(scene: Node2D, out: Dictionary, path: String, value: bool) -> void:
+	var located: Dictionary=NamedTree.locate(scene,out,path)
+	if located.get("ok",false):located.player.set_bound_visible(located.offset,value)
+
+## The rows of a monster's 정보 and 획득 가능 아이템.
+func _monster_rows(chosen: Dictionary, drops: Array, rows: Dictionary) -> void:
+	if not chosen.is_empty():
+		for line: Array in [["레벨","Lv.%d" % int(chosen.level)],["선공","선공" if bool(chosen.aggressive) else "비선공"]]:
+			rows.info.append({"member":INFO_ROW,"spec":{"Label_Title":{"role":"source_text","text":str(line[0])},"Label_Info":{"role":"source_text","text":str(line[1])},"Panel_MonsterInfo":{"input":Callable(self,"_popup_input").bind("info")}}})
+	for drop: Dictionary in drops:
+		var spec: Dictionary={"Label_Item":{"role":"source_text","text":str(drop.name)},"Panel":{"input":Callable(self,"_popup_input").bind("drops")},
+			"Common_Slot/Btn":{"activate":Callable(self,"_drop_info").bind(int(drop.item_id))},
+			"Common_Slot/Sp_IconSample":{"role":"source_asset_slot","visible":false}}
+		for name: String in SLOT_EXCLUDED:spec["Common_Slot/"+name]={"exclude":true}
+		rows.drops.append({"member":DROP_ROW,"item_id":int(drop.item_id),"spec":spec})
+
+## Mounts `rows` in one of the popup's lists.
+func _popup_list(tree: RefCounted, key: String, rows: Array, list: Dictionary) -> Dictionary:
+	var height: float=0.0
+	list.rows=[]
+	for row: Dictionary in rows:
+		var out: Dictionary={}
+		var built: Dictionary=NamedTree.new(_pack).scene_of(str(row.member),row.spec,out)
+		if not built.get("ok",false):return built
+		if row.has("item_id"):
+			var icon: Dictionary=NamedTree.locate(built.scene,out,"Common_Slot/Sp_IconSample")
+			if icon.get("ok",false):Icons.show_item(icon.player,icon.offset,Images.describe_item_class(int(row.item_id)),_hud.get_ref())
+		forward_drags(built.scene,Callable(self,"_popup_input").bind(key))
+		height+=tree.add_row(list.content,str(row.member),built.scene,list.rows.size(),list.size)
+		list.rows.append([row.get("npc_id",0),built.scene,out])
+	list.min=minf(0.0,float((list.size as Vector2).y)-height)
+	return {"ok":true,"rows":rows.size()}
 
 func _stage_popup(mount: Node2D, area: Dictionary, monsters: Array) -> Dictionary:
 	var chosen: Dictionary={}
+	_popup_monsters.clear()
 	for monster: Dictionary in monsters:
+		_popup_monsters[int(monster.npc_id)]=monster
 		if int(monster.npc_id)==_popup_monster:chosen=monster
 	var drops: Array=AREAS.drops(int(chosen.npc_id)) if not chosen.is_empty() else []
 	var spec: Dictionary={
@@ -624,34 +742,40 @@ func _stage_popup(mount: Node2D, area: Dictionary, monsters: Array) -> Dictionar
 			row_spec[state+"/Label_"+state.trim_prefix("Btn_")]={"role":"source_text","text":text}
 			# Day/night spawn is not resolved here: the day mark stays.
 			row_spec[state+"/Nd_Time/Img_Night"]={"visible":false}
-		rows.monsters.append({"member":MONSTER_ROW,"spec":row_spec})
-	if not chosen.is_empty():
-		for line: Array in [["레벨","Lv.%d" % int(chosen.level)],["선공","선공" if bool(chosen.aggressive) else "비선공"]]:
-			rows.info.append({"member":INFO_ROW,"spec":{"Label_Title":{"role":"source_text","text":str(line[0])},"Label_Info":{"role":"source_text","text":str(line[1])},"Panel_MonsterInfo":{"input":Callable(self,"_popup_input").bind("info")}}})
-	for drop: Dictionary in drops:
-		# The item picture slot (Common_Slot) stays hidden: no icon owner here.
-		rows.drops.append({"member":DROP_ROW,"spec":{"Label_Item":{"role":"source_text","text":str(drop.name)},"Common_Slot":{"exclude":true},"Panel":{"input":Callable(self,"_popup_input").bind("drops")}}})
+		rows.monsters.append({"member":MONSTER_ROW,"npc_id":int(monster.npc_id),"spec":row_spec})
+	_monster_rows(chosen,drops,rows)
 	for key: String in rows:
-		var height: float=0.0
-		var index: int=0
-		for row: Dictionary in rows[key]:
-			var row_built: Dictionary=NamedTree.new(_pack).scene_of(str(row.member),row.spec,{})
-			if not row_built.get("ok",false):
-				next.free()
-				return _remember(row_built)
-			forward_drags(row_built.scene,Callable(self,"_popup_input").bind(key))
-			height+=tree.add_row(lists[key].content,str(row.member),row_built.scene,index,lists[key].size)
-			index+=1
-		lists[key].min=minf(0.0,float((lists[key].size as Vector2).y)-height)
+		var listed: Dictionary=_popup_list(tree,key,rows[key],lists[key])
+		if not listed.get("ok",false):
+			next.free()
+			return _remember(listed)
 	var previous: Node2D=_popup
 	next.z_index=160
 	mount.add_child(next)
 	_popup=next
+	_popup_out=out
 	_popup_content=lists
 	if is_instance_valid(previous) and not previous.is_queued_for_deletion():
 		previous.hide()
 		previous.queue_free()
 	return _remember({"ok":true,"area_info":true,"area_id":int(area.area_id),"monsters":monsters.size(),"selected_monster":_popup_monster,"drops":drops.size(),"approximation":AREAS.APPROXIMATION})
+
+func _drop_info(item_class_id: int) -> Dictionary:
+	if _popup_moved()>12.0:return {"ok":true,"ignored_after_drag":true}
+	var shown: Dictionary=preload("res://scripts/ui/original_ui/source_reward_item_info.gd").toggle(_hud.get_ref(),item_class_id)
+	_drop_shown=shown.get("handled",false) and not shown.get("closed",false)
+	return shown
+
+## The item information a drop's slot opened: the next touch, and the popup
+## itself when it closes, put it away. True when there was one.
+var _drop_shown: bool=false
+func close_drop_info() -> bool:
+	var hud: Object=_hud.get_ref() if _drop_shown and _hud!=null else null
+	_drop_shown=false
+	var controller: Variant=hud.get("original_main_ui_controller") if hud!=null else null
+	if not is_instance_valid(controller) or not controller.item_tooltip_is_open():return false
+	controller.close_item_tooltip()
+	return true
 
 static func _type_text(monster: Dictionary) -> String:
 	if monster.is_empty():return ""
@@ -677,11 +801,33 @@ func _popup_input(event: InputEvent, key: String) -> void:
 	list.scroll=clampf(float(list.scroll)+delta,float(list.min),0.0)
 	(list.content as Node2D).position.y=float(list.scroll)
 
-## The 지역 정보 popup's live original buttons (empty while it is closed).
-func popup_buttons() -> Array:
+## The 지역 정보 popup's live original buttons (empty while it is closed)
+## for a touch at `point`, the front one first. MapInfoScene's rearmost button
+## is the whole dimmed screen: a touch beside the popup closes it, one on the
+## popup never does.
+func popup_buttons(point: Vector2=Vector2.INF) -> Array:
 	var found: Array=[]
-	if area_info_open():collect_buttons(_popup,found)
+	if not area_info_open():return found
+	collect_buttons(_popup,found)
+	found.reverse()
+	if point.is_finite() and _popup_has(point):found.pop_back()
 	return found
+
+func _popup_has(point: Vector2) -> bool:
+	var frame: Dictionary=NamedTree.locate(_popup,_popup_out,"Nd_Bg/Bg")
+	var node: Variant=frame.player.source_nodes.get(frame.offset) if frame.get("ok",false) else null
+	return is_instance_valid(node) and node.has_meta("source_image") and SourceButton._control_contains(node.get_meta("source_image"),point)
+
+## A finger between the buttons of a popup list scrolls that list.
+var _popup_touched: String=""
+func popup_touch(event: InputEvent) -> void:
+	if event is InputEventScreenTouch and event.pressed:
+		_popup_touched=""
+		for key: String in _popup_content:
+			var view: Node=_popup_content[key].content
+			while view!=null and not view is Control:view=view.get_parent()
+			if view!=null and SourceButton._control_contains(view,event.position):_popup_touched=key
+	if not _popup_touched.is_empty():_popup_input(event,_popup_touched)
 
 static func collect_buttons(node: Node, found: Array) -> void:
 	if node.has_meta("source_button"):
@@ -694,6 +840,10 @@ static func collect_buttons(node: Node, found: Array) -> void:
 ## --- Helpers ---------------------------------------------------------------------
 
 func _player_area() -> Dictionary:
+	return home_area() if _world_id==_home_world else {}
+
+## The area of the open World the player stands in, whatever World is shown.
+func home_area() -> Dictionary:
 	var world: Node=_world()
 	var field: Object=_field.get_ref() if _field!=null else null
 	if world==null or field==null or _land_id<0:return {}
@@ -701,7 +851,7 @@ func _player_area() -> Dictionary:
 	var player: Variant=world.get("player")
 	if coordinates==null or not is_instance_valid(player):return {}
 	var source: Vector2=coordinates.to_source(player.global_position)
-	return AREAS.nearest(_world_id,_land_id,source) if source.is_finite() else {}
+	return AREAS.nearest(_home_world,_land_id,source) if source.is_finite() else {}
 
 ## --- NPC filters -------------------------------------------------------------
 
@@ -739,7 +889,7 @@ func refresh_npc_markers(sprite: Sprite2D=null) -> Dictionary:
 		sprite.remove_child(old)
 		old.queue_free()
 	var field: Object=_field.get_ref() if _field!=null else null
-	if sprite.texture==null or field==null or not field.get("data") is Dictionary or _zoom<=0:return {"ok":true,"markers":0}
+	if sprite.texture==null or field==null or not field.get("data") is Dictionary or _zoom<=0 or _world_id!=_home_world:return {"ok":true,"markers":0}
 	var coordinates: Variant=field.get("coordinates")
 	var layer:=Node2D.new()
 	layer.name=NPC_MARKERS

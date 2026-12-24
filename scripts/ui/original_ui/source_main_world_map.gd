@@ -13,6 +13,7 @@ const AreaTab=preload("res://scripts/ui/original_ui/source_main_map_area_tab.gd"
 ## to the list through this router (DRAG_META), as the other original windows.
 var _tab_router=Router.new()
 signal world_image_clicked(payload: Dictionary)
+const MAP_ALL_CORNER:=Vector2(600.0,-337.5)
 var _pack: RefCounted
 var _bindings: RefCounted
 var _mount: WeakRef
@@ -43,6 +44,7 @@ func configure(pack: RefCounted, hud: Node, mount: Node2D, image_adapter: RefCou
 	_mount=weakref(mount)
 	_context_provider=context_provider
 	_input_handler=input_handler
+	_bindings.browsed.connect(centre_pixel)
 	_bindings.world_image_clicked.connect(func(payload: Dictionary) -> void: world_image_clicked.emit(payload))
 	_bindings.world_selection_changed.connect(func(result: Dictionary) -> void: last_result["selection"]=result.duplicate(true))
 	set_process(false)
@@ -135,10 +137,10 @@ func select_area_at_cell(cell: Vector2) -> Dictionary:
 	var tab: RefCounted=area_tab()
 	return tab.select_cell(cell) if tab!=null and is_open() else {"ok":false,"code":"source_world_map_area_tab_unavailable"}
 
-func _tab_buttons() -> Array:
+func _tab_buttons(point: Vector2) -> Array:
 	var tab: RefCounted=area_tab()
 	if tab==null:return []
-	var found: Array=tab.popup_buttons()
+	var found: Array=tab.popup_buttons(point)
 	# With 지역 정보 open only its buttons take a touch (its Black_BG covers the map).
 	if not found.is_empty():return found
 	AreaTab.collect_buttons(_scene,found)
@@ -153,6 +155,8 @@ func _mount_special_shortcut(player: Node2D) -> void:
 		"Btn_SpecialDungeon":{"activate":_special_shortcut},
 		"Btn_SpecialDungeon/Label":{"role":"static_source_text"}})
 	if not built.ok:return
+	# The branch is placed for the scene's own middle: the frame's corner here.
+	built.scene.position=MAP_ALL_CORNER
 	player.add_child(built.scene)
 	_register_native_button(built.scene,7648)
 
@@ -174,8 +178,12 @@ func _input(event: InputEvent) -> void:
 		_cancel_native_input()
 		return
 	var tab: RefCounted=area_tab()
+	if tab!=null and event is InputEventScreenTouch and event.pressed and tab.close_drop_info():
+		get_viewport().set_input_as_handled()
+		return
 	if tab!=null and _touch_button==null and _scroll_touch<0:
-		var routed: Dictionary=_tab_router.route(event,event.position,_tab_buttons() if not _tab_router.is_capturing() else [])
+		var routed: Dictionary=_tab_router.route(event,event.position,_tab_buttons(event.position) if not _tab_router.is_capturing() else [])
+		if not routed.get("handled",false) and tab.area_info_open():tab.popup_touch(event)
 		if routed.get("handled",false) or tab.area_info_open():
 			get_viewport().set_input_as_handled()
 			return
@@ -236,7 +244,8 @@ func _overview_tab(name: String, map_all: Node2D) -> Dictionary:
 	if name.is_empty():
 		_overview.close(area_node)
 		return {"ok":true,"closed":true}
-	return _overview.open(name,area_node)
+	var tab: RefCounted=area_tab()
+	return _overview.open(name,area_node,int(tab.home_area().get("area_id",0)) if tab!=null else 0)
 
 func _scroll_control() -> Control:
 	if _overview!=null and _overview.is_open():return _overview.scroll_control()
@@ -282,6 +291,9 @@ func _route_source_input(event: InputEvent) -> void:
 		_overview._scroll_input(event)
 		return
 	if not is_open() or not is_instance_valid(_area) or not _input_handler.is_valid():return
+	if _bindings.browsed_world>0:
+		_pan_browsed(event)
+		return
 	var context: Dictionary={"map_ui":self,"event_space":"original_scroll_input_control_local","source_member":Bindings.AREA,"source_scroll_offset":44388,"scroll_geometry":scroll_geometry(),"cell_projection_performed":false}
 	if event is InputEventMouse or event is InputEventScreenTouch or event is InputEventScreenDrag:
 		var node: Node2D=_area.get("source_nodes").get(44388)
@@ -296,6 +308,24 @@ func _route_source_input(event: InputEvent) -> void:
 	# Existing map owner decides click/drag/release and may call submit below
 	# or set_scroll_position. The UI does not manufacture another gesture.
 	last_input_result=_input_handler.call(event,context)
+
+## Another continent's picture only moves: the map owner walks the open World's.
+var _browse_press: bool=false
+func _pan_browsed(event: InputEvent) -> void:
+	if event is InputEventScreenTouch or (event is InputEventMouseButton and event.button_index==MOUSE_BUTTON_LEFT):_browse_press=event.pressed
+	elif _browse_press and (event is InputEventScreenDrag or event is InputEventMouseMotion):
+		var geometry: Dictionary=scroll_geometry()
+		if geometry.get("ok",false):set_scroll_position(Vector2(geometry.content_position)+Vector2(event.relative.x,-event.relative.y))
+
+## Scrolls so that `pixel` of the shown picture is in the middle of the view.
+func centre_pixel(pixel: Vector2) -> void:
+	var node: Variant=_area.get("source_nodes").get(Bindings.AREA_IMAGE) if is_instance_valid(_area) else null
+	var sprite: Variant=node.get_meta("source_sprite") if is_instance_valid(node) and node.has_meta("source_sprite") else null
+	var geometry: Dictionary=scroll_geometry()
+	if not sprite is Sprite2D or not geometry.get("ok",false):return
+	var at: Vector2=sprite.get_global_transform_with_canvas()*(sprite.get_rect().position+pixel)
+	var move: Vector2=(geometry.input_to_viewport as Transform2D).affine_inverse()*at-Vector2(geometry.viewport_extent)*0.5
+	set_scroll_position(Vector2(geometry.content_position)+Vector2(-move.x,move.y))
 
 func image_pixel_at(viewport_point: Vector2) -> Dictionary:
 	if _bindings==null:return _fail("source_world_map_not_configured")
@@ -351,6 +381,7 @@ func _clear_presented() -> void:
 
 func _process(_delta: float) -> void:
 	if _field==null or not is_instance_valid(_field.get_ref()):close()
+	elif area_tab()!=null:area_tab().refresh_self_marker()
 
 func _exit_tree() -> void:
 	close()

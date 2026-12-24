@@ -2125,6 +2125,10 @@ func _teleport_closed(arrived: bool) -> void:
 	var hud: Node=_hud.get_ref() if _hud!=null else null
 	if hud!=null and hud.has_method("_close_workspace"):hud.call("_close_workspace")
 
+## A tab of the open map (하딘's window over it hands its other tabs back).
+func world_map_tab(name: String) -> Dictionary:
+	return _world_map._bindings.map_tab_pressed(name) if world_map_is_open() else _fail("source_world_map_not_open")
+
 func back_from_hadin_map() -> bool:
 	if not _teleport_over_world_map:return false
 	close_teleport_window()
