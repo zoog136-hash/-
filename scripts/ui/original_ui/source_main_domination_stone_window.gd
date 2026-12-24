@@ -354,7 +354,7 @@ func _fill_power(root: Node2D, out: Dictionary, runtime: Object) -> Dictionary:
 	if set_state.get("active",false):
 		for row: Dictionary in set_state.entries:
 			if row.type=="FixedDesc" and not str(row.get("text","")).is_empty():options.append(str(row.text))
-		options.append("※ 발동·지배 몬스터 효과는 표시만 합니다")
+		options.append("※ 지배 몬스터 효과는 지배의 탑 몬스터에게 적용됩니다")
 	elif int(set_state.get("equipped",0))==3:
 		options.append("같은 종류의 지배석 3종을 장착하면 권능이 활성화됩니다")
 	else:

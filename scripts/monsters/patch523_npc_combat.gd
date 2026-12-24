@@ -3,6 +3,7 @@ const FRAME_HITCH = preload("res://scripts/boot/frame_hitch_log.gd")
 ## Optional host-clock adapter. Does not claim native AI/selection/geometry/formulas.
 const DEFAULT_MANIFEST_SHA = "ca260fc0481076fd9de0327cbb4b24df45d75d47d16b4fc6578713a44aff4a64"
 const CATALOG = preload("res://scripts/monsters/patch523_npc_catalog.gd")
+const AURA = preload("res://scripts/crafting/enchant_aura523.gd")
 const DEFAULT_EFFECT_SHA = "507d5e16fe860ad38960adabc2673693fb9479adff3e4b5294561c78c73c54cf"
 const PREVIOUS_EFFECT_SHA = "f9e9ce484e45e83fa0cb98a60a3778dc0f482d59968bda4c7ac6a8a602b79f2d"
 var catalog: CATALOG = CATALOG.new()
@@ -335,6 +336,7 @@ func apply_player_buff(id: int, seconds: float, values: Dictionary) -> bool:
 	var source: Dictionary = catalog.row("BuffClass",id)
 	if source.is_empty() or seconds <= 0 or seconds > 86400: return false
 	var group: int = int(source.get("BuffGroupID",0))
+	if AURA.blocks_buff_group(world,group): return false # 램페이지: DecreaseCasterSpellBuffGroupProb 100 %
 	var definition: Dictionary = catalog.row("BuffGroup",group)
 	for old_id: int in player_buffs.keys():
 		var old_source: Dictionary = catalog.row("BuffClass",old_id)

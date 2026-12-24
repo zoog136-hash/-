@@ -826,6 +826,7 @@ func is_feared() -> bool:
 	return fear_remaining > 0.0
 
 func apply_fear(duration: float, source_position: Vector2) -> void:
+	if status_immunities.has("fear"): return
 	fear_remaining = maxf(fear_remaining, maxf(0.0, duration))
 	fear_source_position = source_position
 	if is_feared(): cancel_attack()
@@ -846,6 +847,7 @@ func is_held() -> bool:
 	return hold_remaining > 0.0
 
 func apply_hold(duration: float) -> void:
+	if status_immunities.has("hold"): return
 	hold_remaining = maxf(hold_remaining, maxf(0.0, duration))
 	velocity = Vector2.ZERO
 	touch_vector = Vector2.ZERO
@@ -869,7 +871,12 @@ func _tick_stun(delta: float) -> void:
 func is_stunned() -> bool:
 	return stun_remaining > 0.0 or source_523_stunned
 
+## Controls refused while an equipment self buff lasts (할파스의 투구 램페이지);
+## published by enchant_aura523.
+var status_immunities: Dictionary = {}
+
 func apply_stun(duration: float) -> void:
+	if status_immunities.has("stun"): return
 	stun_remaining = maxf(stun_remaining, maxf(0.0, duration))
 	if is_stunned(): cancel_attack()
 	velocity = Vector2.ZERO

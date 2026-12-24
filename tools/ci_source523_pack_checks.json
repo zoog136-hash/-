@@ -4,6 +4,9 @@
   "ai_user_critical_effect_main_test": {
    "reason": "AI 유저 치명타가 몬스터와 같은 원본 치명타 그림을 그리는지 실제 Main에서 확인"
   },
+  "rules523_procs_main_test": {
+   "reason": "지배석 권능 15종과 실행처가 없던 장비·신화 무기 발동 옵션이 원본 확률·위력·효과로 실제 Main에서 발동하는지 확인"
+  },
   "original_proc_warrior_main_test": {
    "reason": "투사 발동 패시브의 확률·위력·효과를 원본 행과 실제 Main에서 확인"
   },
