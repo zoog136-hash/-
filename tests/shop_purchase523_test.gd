@@ -860,6 +860,8 @@ func draw_offer(world: Node, ctl: Object, window: Object) -> void:
 	evidence["draw_refusal"] = {"text": message.get("text", ""), "z": scene.z_index if scene is Node2D else -1}
 	check(not window.calculator.is_open() and str(message.get("text", "")) == "보유한 다이아가 부족하여 아이템을 구매할 수 없습니다.", "다이아 0: the client's own refusal line (%s)" % str(message.get("text", "")))
 	check(scene is Node2D and (scene as Node2D).visible and (scene as Node2D).z_index > int(window.get("_scene").z_index), "the refusal is drawn above Shop_All")
+	world.hud.show_message("안내 바탕 확인")
+	scene = ctl.get("_system_message_scene")
 	var band: Variant = ctl.get("_message_band")
 	check(band is Node2D and (band as Node2D).visible and (band as Node2D).get_index() < (scene as Node2D).get_index(), "over the open window it stands on the client's notice band")
 	ctl._back_system_message("")
