@@ -112,11 +112,19 @@ func buff_invokes(buff_id: int) -> Array:
 	var source: RefCounted = _owner.get_ref()
 	var buff: Dictionary = SOURCE_BUFFS.describe(buff_id)
 	if buff.get("buff_class", {}).is_empty() or buff.get("excluded") == true: return result
+	# WeaponType / WeaponGroup rows: the whole buff works with these only (81821: 7).
+	var weapons: Array[int] = []
+	for entry: Dictionary in buff.get("bonuses", []):
+		var kind: String = str(entry.type.get("Name", ""))
+		if kind not in ["WeaponType", "WeaponGroup"] or int(entry.link.get("MinSpellLevel", 0)) != 0 or int(entry.bonus.get("BonusApplicationTypeID", 0)) != 0 or not _integer(entry.bonus.get("Value")): continue
+		if kind == "WeaponType": weapons.append(int(entry.bonus.Value))
+		else: weapons.append_array(source.weapon_group_types(int(entry.bonus.Value)))
 	for entry: Dictionary in buff.get("bonuses", []):
 		if str(entry.type.get("Name", "")) != "InvokeOption" or int(entry.link.get("MinSpellLevel", 0)) != 0 or int(entry.link.get("CharacterClass", 0)) != 0: continue
 		if int(entry.bonus.get("BonusApplicationTypeID", 0)) != 10 or not _integer(entry.bonus.get("Value")): continue
 		var invoke: Dictionary = source._approx_invoke(int(entry.bonus.BonusApplicationTargetID), float(entry.bonus.Value), int(entry.link.get("CharacterLevel", 0)))
 		if invoke.has("reason"): continue
+		if invoke.weapons.is_empty(): invoke["weapons"] = weapons
 		invoke["group"] = group_of(buff.buff_class)
 		result.append(invoke)
 	return result

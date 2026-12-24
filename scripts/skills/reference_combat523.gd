@@ -142,11 +142,15 @@ static func pulse(service, name: String, buff: Dictionary, delta: float) -> void
 	TwilightSkillStatusService.cleanse(world.player, config.get("cleanse", []))
 	var radius: float = float(config.get("radius", 0))
 	if radius <= 0: return
+	# The original Aura_Spell (어쏘리티 103931) debuffs instead of the local pulse.
+	service.invokes.of("aura")
+	var original: bool = service.invokes.buff_has(str(buff.skill_id), "aura")
+	if original and not config.has("damage"): return
 	var skill: Dictionary = service.catalog.resolve(service.catalog.record_for(str(buff.skill_id)))
 	for target: TwilightMonster in service.targets({"shape":"self_circle","radius":radius,"targets":4},null):
 		var amount: int = int(config.get("damage", 0))
 		if amount > 0: target.take_damage(amount, false, "skill_pulse")
-		if not target.dead:
+		if not target.dead and not original:
 			service.status.set_modifiers(target, "reference:" + str(buff.skill_id), float(config.interval), config.get("modifiers", {}))
 			if config.has("slow"): target.apply_slow(float(config.interval), float(config.slow))
 		service._emit_verified_source_effect(skill, "impact", target.combat_hit_position())

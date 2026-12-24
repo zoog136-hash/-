@@ -24,7 +24,7 @@ func run(suite) -> void:
 		var index: Variant = bytes_to_var(COOKED.zstd_frame_bytes(FileAccess.get_file_as_bytes(arg.trim_prefix("--effect-index=")), 256 * 1024 * 1024))
 		rendering = index is Dictionary and index.has("domains")
 		if rendering: effect_index = index
-	var cases: Array[Callable] = [counter_barrier, titan, saint_counter, thunder_armor, imperial_armor, illusion, ghost_counter, counter_revenge, berserker, burning_heart, howl, urakan, saint_cast_effects, rune, lunatic_and_double, brave_mental, grim_reaper, aqua_arrow, magic_mirror, counter_magic, upkeep, recovery, enemy_counters, imperial_master, waves, proc_choices, triple_spirit]
+	var cases: Array[Callable] = [counter_barrier, other_weapon, authority, incarnation, titan, saint_counter, thunder_armor, imperial_armor, illusion, ghost_counter, counter_revenge, berserker, burning_heart, howl, urakan, saint_cast_effects, rune, lunatic_and_double, brave_mental, grim_reaper, aqua_arrow, magic_mirror, counter_magic, upkeep, recovery, enemy_counters, imperial_master, waves, proc_choices, triple_spirit]
 	var only: String = ""
 	for arg: String in OS.get_cmdline_user_args():
 		if arg.begins_with("--case="): only = arg.trim_prefix("--case=")
@@ -85,6 +85,90 @@ func counter_barrier() -> void:
 	enemy = t.spawn(Vector2(32, 0))
 	t.cast("카운터 배리어")
 	near(received(enemy, "melee"), odds(81831, 901), 2000, "카운터 배리어(베테랑) through its SpellTransformID")
+
+func wield(weapon: String) -> void:
+	t.held = weapon
+	t.world.equipped_items = {"weapon":t.weapon()}
+	t.world._invalidate_equipment_static()
+
+## 81821 WeaponType 7: cast with one weapon, then fighting with another.
+func other_weapon() -> void:
+	job("기사", ["카운터 배리어"], "양손검")
+	var enemy = t.spawn(Vector2(32, 0))
+	t.cast("카운터 배리어")
+	t.check(received(enemy, "melee") > 0, "카운터 배리어 with its 양손검")
+	wield("한손검")
+	var hp: int = enemy.hp
+	t.check(t.world.active_skill_buffs.has("카운터 배리어") and received(enemy, "melee") == 0 and enemy.hp == hp, "none with a 한손검")
+	wield("양손검")
+	near(received(enemy, "melee"), odds(81821, 861), 2000, "and again with the 양손검")
+
+## 83221 → 103931: 8 cells, AC, MR and attack speed for 5 s every 5 s, alone.
+func authority() -> void:
+	job("군주", ["어쏘리티"], "한손검")
+	var close = t.spawn(Vector2(60, 0))
+	var far = t.spawn(Vector2(300, 0))
+	var out = t.spawn(Vector2(500, 0))
+	t.check(t.cast("어쏘리티"), "어쏘리티 starts")
+	var node: Dictionary = t.skills.invokes.reader.nodes(103931)[0]
+	t.check(int(node.modifiers.ac) == 10 and int(node.modifiers.mr) == -20, "67888: %s" % [node.modifiers])
+	for i: int in 4: t.skills.tick(0.1)
+	var gaps: int = 0
+	for i: int in 400:
+		t.skills.tick([0.1, 0.033, 0.05][i % 3])
+		for enemy: TwilightMonster in [close, far]:
+			for key: String in node.modifiers:
+				if t.skills.status.modifier(enemy, key) != float(node.modifiers[key]): gaps += 1
+	t.check(gaps == 0, "near and far keep the values of 67888 for 24 s, %d gaps" % gaps)
+	t.check(t.skills.status.modifier(out, "ac") == 0.0, "within 8 cells")
+	t.check(close.slow_remaining == 0.0, "without the local pulse")
+
+## 74442: 5% (a PC 8%) for a 2 s stun, 79522, through the status service.
+func incarnation() -> void:
+	job("신성검사", ["인카네이션"], "한손검")
+	t.world.inventory["신성석"] = 100000
+	var enemy = t.spawn(Vector2(32, 0))
+	t.check(t.cast("인카네이션"), "인카네이션 starts")
+	for i: int in 2000: t.attack(enemy)
+	near(seen("invoke:14632"), odds(74442, 14632), 2000, "인카네이션 on a monster")
+	t.check(seen("invoke:20874") == 0 and enemy.silence_remaining == 0.0, "not its PC option, and no local silence")
+	var pc = t.spawn(Vector2(32, 0))
+	pc.set_meta("is_player_combatant", true)
+	var before: int = seen("invoke:14632")
+	for i: int in 2000: t.attack(pc)
+	near(seen("invoke:20874"), odds(74442, 20874), 2000, "인카네이션 on a PC")
+	t.check(seen("invoke:14632") == before, "not the monster option")
+	# Fighting at two attacks a second, all timers running.
+	var rules: Dictionary = t.skills.status.rules
+	var immune = t.spawn(Vector2(32, 0))
+	immune.status_immunities.append("stun")
+	var boss = t.spawn(Vector2(32, 0))
+	boss.is_boss = true
+	var shares: Dictionary = {}
+	for target: TwilightMonster in [t.spawn(Vector2(32, 0)), boss, immune]:
+		var stunned: int = 0
+		var starts: int = 0
+		var longest: float = 0.0
+		var casts: int = seen("invoke:14632")
+		for step: int in 40000: # 4000 s of 0.1 s
+			t.world.hp = t.world._effective_max_hp()
+			t.world.mp = 1000
+			t.world.skill_cooldowns["invoke_spell:119034"] = float(t.world.skill_cooldowns.get("invoke_spell:119034", 0)) - 0.1
+			var was: float = target.stun_remaining
+			if step % 5 == 0: t.attack(target, "melee", true)
+			if target.stun_remaining > was: starts += 1; longest = maxf(longest, target.stun_remaining)
+			if target.is_stunned(): stunned += 1
+			target._tick_stun(0.1)
+		var name: String = "boss" if target.is_boss else ("immune" if target == immune else "monster")
+		shares[name] = {"casts":seen("invoke:14632") - casts, "stuns":starts, "longest":longest, "stunned":stunned / 40000.0}
+		for i: int in 21: target._tick_stun(0.1)
+		t.check(not target.is_stunned(), "the stun of the %s ends by itself" % name)
+	t.evidence["incarnation"] = shares
+	t.check(is_equal_approx(shares.monster.longest, 2.0) and shares.monster.stuns > 100, "a monster for 2 s: %s" % [shares.monster])
+	t.check(is_equal_approx(shares.boss.longest, 2.0 * float(rules.boss_duration_factor)), "a boss for 0.7 s: %s" % [shares.boss])
+	near(shares.boss.stuns, float(rules.boss_chance_factor), shares.boss.casts, "a boss resists")
+	t.check(shares.boss.stunned < 0.05, "and is free %.1f%% of the time" % (100.0 - shares.boss.stunned * 100.0))
+	t.check(shares.immune.casts > 100 and shares.immune.stuns == 0, "nothing on a stun-immune one")
 
 func titan() -> void:
 	job("광전사", ["타이탄 : 락", "타이탄 : 블릿", "타이탄 : 매직"], "도끼")
@@ -155,6 +239,7 @@ func illusion() -> void:
 		if t.skills.counter(enemy, "ranged", HIT): hits += 1
 	near(hits, odds(79212, 17062), 4000, "일루전 카운터, any attack")
 	t.check(enemy.hp < enemy.max_hp, "95182 strikes")
+	t.skills.invokes.evade_left = 0
 	t.check(eventually(func() -> bool: return t.skills.counter(enemy, "melee", HIT)), "a counter within 2000 attacks")
 	t.check(t.skills.counter(enemy, "melee", HIT) and t.skills.counter(enemy, "magic", HIT) and t.skills.invokes.evade_left == 0, "95252: the next two are evaded")
 
@@ -282,9 +367,12 @@ func lunatic_and_double() -> void:
 	for i: int in 2000:
 		if t.skills.invokes.weapon_damage(100, 20) == 100 + int(120 * (option(701).Param1 / 1000000.0 - 1.0)): doubled += 1
 	near(doubled, odds(21593, 701, 90), 2000, "더블 브레이크 doubles the weapon damage")
-	job("다크엘프", ["더블 브레이크"], "활")
-	t.cast("더블 브레이크")
-	t.check(t.skills.invokes.of("weapon_scale").is_empty(), "with its weapon group only")
+	for weapon: String in ["이도류", "활", "단검"]:
+		job("다크엘프", ["더블 브레이크"], weapon)
+		t.cast("더블 브레이크")
+		var scaled: int = range(4000).filter(func(_i: int) -> bool: return t.skills.outgoing_damage(1000, t.skills.attack_context("ranged" if weapon == "활" else "melee", false, true)) != 1000).size()
+		t.check(t.world.active_skill_buffs.has("더블 브레이크") and scaled == 0, "더블 브레이크 with %s: no scale of the whole hit, %d" % [weapon, scaled])
+		if weapon != "이도류": t.check(t.skills.invokes.of("weapon_scale").is_empty(), "and none of the weapon damage (group 23)")
 	job("다크엘프", ["루나틱"], "이도류")
 	var added: Dictionary = t.skills.invokes.reinforced()
 	t.check(int(added.get(681, {}).get("raw", 0)) == 50000 and int(added.get(741, {}).get("raw", 0)) == 50000, "루나틱 adds 5%% to the weapon options 681 and 741: %s" % [added])

@@ -145,7 +145,7 @@ func effect_problem(record: Dictionary) -> String:
 				or int(res.get("reference_dot",0)) > 0 or not res.get("approx_child",{}).is_empty() or res.has("damage_dice") or res.has("source523")
 			if not any: return "attack without damage or debuff"
 		"status":
-			if str(res.get("status","")).is_empty() and res.get("debuff",{}).is_empty(): return "status without status"
+			if str(res.get("status","")).is_empty() and res.get("debuff",{}).is_empty() and not res.has("source_contract"): return "status without status"
 		"buff", "counter":
 			var any: bool = not res.get("stats",{}).is_empty() or int(res.get("reference_shield",0)) > 0 or float(res.get("counter_chance",0)) > 0 \
 				or res.has("approx_self_child") or res.has("source523") or res.has("reference_pulse") or res.has("skill_stats") \
@@ -342,6 +342,7 @@ func cast_once(record: Dictionary) -> Dictionary:
 		if thp - target.hp > 0 or target.dead: out.changed.append("damage")
 		if not service.status.debuffs.get(target.get_instance_id(),{}).get("sources",{}).is_empty(): out.changed.append("debuff")
 		if target.stun_remaining > 0 or target.hold_remaining > 0 or target.fear_remaining > 0 or target.slow_remaining > 0 or target.bleed_remaining > 0 or target.silence_remaining > 0 or target.poison_remaining > 0: out.changed.append("status")
+		if service.invokes.contract.get("life_id", -1) == target.life_id: out.changed.append("contract")
 		if target.aggro_remaining > 2.0: out.changed.append("taunt")
 	elif cast: out.changed.append("damage")
 	for key: String in before:

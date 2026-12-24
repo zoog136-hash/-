@@ -2100,7 +2100,8 @@ func trigger_relic_miss(target: TwilightMonster, kind: String) -> void:
 		proc_depth -= 1
 		if target.dead: return
 		begin_pass()
-	if invokes.of("spell").any(func(invoke: Dictionary) -> bool: return bool(invoke.on_miss)):
+	invokes.begin("", "hit")
+	if invokes.peek("spell").any(func(invoke: Dictionary) -> bool: return bool(invoke.on_miss)):
 		proc_depth += 1
 		approx_attack_spells(target, attack, false)
 		proc_depth -= 1
@@ -2137,7 +2138,7 @@ static func invoke_after_reduction(invoke: Dictionary) -> bool:
 func _amplify_multiplier(attack: Dictionary, after_reduction: bool) -> float:
 	var multiplier := 1.0
 	var option := 0
-	var amplifiers: Array = invokes.of("amplify")
+	var amplifiers: Array = invokes.peek("amplify")
 	var after_ids: Dictionary = after_reduction_skill_ids()
 	# Nothing in this loop changes learning, cards, relics or the weapon, so the
 	# projection is checked once, not again for every learned skill, and only
@@ -2164,7 +2165,7 @@ func _amplify_multiplier(attack: Dictionary, after_reduction: bool) -> float:
 		if invoke_after_reduction(invoke) != after_reduction or not approx_invoke_matches(invoke, attack): continue
 		if world.rng.randf() < clampf(float(invoke.get("chance",0)), 0, 1) and float(invoke.get("multiplier",1)) > multiplier:
 			multiplier = float(invoke.get("multiplier",1))
-			option = int(invoke.option_id)
+			option = int(invoke.get("option_id", 0))
 	if after_reduction:
 		var by_stat: Array = invokes.stat_multiplier(attack)
 		if float(by_stat[0]) > multiplier:
@@ -2190,6 +2191,7 @@ func outgoing_damage(amount: int, attack: Dictionary = {}) -> int:
 ## caller multiplies the damage left after target_damage.
 func after_reduction_multiplier(attack: Dictionary = {}) -> float:
 	if proc_depth > 0 or counter_depth > 0: return 1.0
+	invokes.begin("after", "hit")
 	# The cast buff's own scale (트리플 애로우(스피릿)); the highest one counts.
 	return maxf(_amplify_multiplier(attack, true), progression.take_attack_scale())
 
@@ -2197,7 +2199,8 @@ func after_reduction_multiplier(attack: Dictionary = {}) -> float:
 ## their child spell once per hit (each passive at most once per hit).
 func approx_attack_spells(target: TwilightMonster, attack: Dictionary, landed: bool = true) -> void:
 	var fired: Dictionary = {}
-	for invoke: Dictionary in invokes.of("spell"):
+	invokes.begin("hit", "")
+	for invoke: Dictionary in invokes.peek("spell"):
 		if not approx_invoke_matches(invoke, attack): continue
 		if not is_instance_valid(target) or target.dead: return
 		if not landed and not bool(invoke.on_miss): continue
@@ -2357,7 +2360,7 @@ func on_evaded(attacker: TwilightMonster, missed_kind: String = "") -> void:
 	invokes.on_evaded(attacker, missed_kind)
 	# TWILIGHT 근사: Evade_IncreaseHPByStrOrInt of learned passives (one heal per
 	# evade, own reuse delay from the original Param3 seconds).
-	for invoke: Dictionary in invokes.of("evade_heal"):
+	for invoke: Dictionary in invokes.peek("evade_heal"):
 		var key: String = "approx_evade:" + str(invoke.get("skill_id",""))
 		if float(world.skill_cooldowns.get(key, 0)) > 0 or world.rng.randf() >= clampf(float(invoke.get("chance",0)), 0, 1): continue
 		var amount: int = int(float(invoke.get("base",0)) + maxf(float(world._effective_attribute("STR")), float(world._effective_attribute("INT"))) * float(invoke.get("percent",0)) / 100.0)

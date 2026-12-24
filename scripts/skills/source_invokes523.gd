@@ -35,6 +35,7 @@ var evade_seconds: float = 0.0
 var last_received: int = 0
 var last_kind: String = "melee"
 var _group_order: Dictionary = {}
+var _step: String = ""
 
 func configure(owner: RefCounted) -> void: owner_ref = weakref(owner)
 
@@ -56,13 +57,20 @@ func of(kind: String) -> Array:
 	_refresh()
 	return _by_kind.get(kind, [])
 
-## Within one hit, after of() has checked the inputs.
+## One step of a hit (weapon roll, outgoing, after reduction, trigger; or
+## received, answered): the inputs are checked at the first one only, or when a
+## step runs by itself.
+func begin(step: String, following: String) -> void:
+	if step.is_empty() or _step != step: _refresh()
+	_step = following
+
+## The list as last checked, for the steps after begin() or of().
 func peek(kind: String) -> Array: return _by_kind.get(kind, [])
 
-## Whether the original rows of this active buff hold an option of `kind`.
-func buff_has(id: String, kind: String) -> bool:
-	_refresh()
-	return _kinds_of.get(id, {}).has(kind)
+## Whether the original rows of this active buff hold an option of `kind`, at
+## any level and with any weapon: then its local stand-in never runs, also
+## while the option itself waits for its weapon. After an of(), like peek().
+func buff_has(id: String, kind: String) -> bool: return _kinds_of.get(id, {}).has(kind)
 
 func _refresh() -> void:
 	var catalog = service.catalog
@@ -80,11 +88,13 @@ func _refresh() -> void:
 		var id: String = str(buff.get("skill_id", ""))
 		if id.is_empty(): continue
 		var ids: Array = [int(buff.invoke_buff)] if buff.has("invoke_buff") else _skill_buffs(id, name)
+		# A cast buff waits while its skill cannot be used (weapon, level, prerequisite).
+		var usable: bool = buff.has("invoke_buff") or ids.is_empty() or catalog.enabled(catalog.record_for(id))
 		for buff_id: int in ids:
-			for invoke: Dictionary in catalog.source523.approx_level_rows(reader.buff_invokes(buff_id), int(world.level), catalog.source_weapon_type_id(), []):
-				if not _kinds_of.has(id): _kinds_of[id] = {}
-				_kinds_of[id][str(invoke.kind)] = true
-				entries.append(invoke.merged({"skill_id":id}))
+			var rows: Array = reader.buff_invokes(buff_id)
+			for invoke: Dictionary in rows: _kinds_of.get_or_add(id, {})[str(invoke.kind)] = true
+			if not usable: continue
+			for invoke: Dictionary in catalog.source523.approx_level_rows(rows, int(world.level), catalog.source_weapon_type_id(), []): entries.append(invoke.merged({"skill_id":id}))
 	# A non-overlap BuffGroup keeps its highest priority, buffs and passives together.
 	var best: Dictionary = {}
 	for invoke: Dictionary in entries:
@@ -254,7 +264,8 @@ func _stat(name: String) -> float: return service.stat("lfe") if name == "lfe" e
 
 func flat_damage(attack: Dictionary) -> int:
 	var total: float = 0.0
-	for invoke: Dictionary in of("flat_damage"):
+	begin("outgoing", "after")
+	for invoke: Dictionary in peek("flat_damage"):
 		if service.approx_invoke_matches(invoke, attack) and _rolls(invoke): total += float(invoke.flat) + (_stat(str(invoke.stat)) * float(invoke.per_stat) if invoke.has("stat") else 0.0)
 	return int(total)
 
@@ -271,7 +282,8 @@ func stat_multiplier(attack: Dictionary) -> Array:
 ## Chance (of a million) learned passives add to a weapon's own option.
 func reinforced() -> Dictionary:
 	var result: Dictionary = {}
-	for invoke: Dictionary in of("reinforce"): result[int(invoke.target_option)] = {"raw":int(round(float(invoke.chance) * ROWS.MILLION)), "option_id":int(invoke.option_id)}
+	begin("", "outgoing")
+	for invoke: Dictionary in peek("reinforce"): result[int(invoke.target_option)] = {"raw":int(round(float(invoke.chance) * ROWS.MILLION)), "option_id":int(invoke.option_id)}
 	return result
 
 ## The skill's weapon damage scale (더블 브레이크 701), one roll per attack.
@@ -314,8 +326,9 @@ func _received(invoke: Dictionary, attacker: TwilightMonster, kind: String) -> b
 ## The rows give normal and spell attacks the same chance; one roll is made.
 func best_counter(attacker: TwilightMonster, kind: String, missed: bool = false) -> Dictionary:
 	var best: Dictionary = {}
+	if not missed: begin("", "answer")
 	for name: String in COUNTER_KINDS:
-		for invoke: Dictionary in of(name):
+		for invoke: Dictionary in peek(name):
 			if not _received(invoke, attacker, kind) or (missed and (not bool(invoke.get("on_evade", false)) or float(invoke.multiplier) <= 0.0)): continue
 			if best.is_empty() or float(invoke.chance) > float(best.chance): best = invoke
 	return best
@@ -358,6 +371,7 @@ func _count(invoke: Dictionary) -> void:
 
 ## Evade_Spell, and the counters and Defence_Spell rows that also answer a miss.
 func on_evaded(attacker: TwilightMonster, missed_kind: String) -> void:
+	begin("answer" if missed_kind.is_empty() else "", "")
 	if not missed_kind.is_empty() and is_instance_valid(attacker) and not attacker.dead:
 		var counter: Dictionary = best_counter(attacker, missed_kind, true)
 		if not counter.is_empty() and _rolls(counter): answer(counter, attacker)
@@ -365,11 +379,12 @@ func on_evaded(attacker: TwilightMonster, missed_kind: String) -> void:
 	_cast_all("defence_spell", attacker, func(invoke: Dictionary) -> bool: return bool(invoke.on_evade))
 
 func on_damaged(attacker: TwilightMonster) -> void:
+	begin("answer", "")
 	_cast_all("defence_spell", attacker, func(invoke: Dictionary) -> bool: return last_received >= int(invoke.minimum) and _received(invoke, attacker, last_kind) and (not bool(invoke.player_only) or bool(attacker.get_meta("is_player_combatant", false))))
 
 func _cast_all(kind: String, target: TwilightMonster, allows: Callable) -> void:
 	var tried: Dictionary = {}
-	for invoke: Dictionary in of(kind):
+	for invoke: Dictionary in peek(kind):
 		var spell: int = int(invoke.cast_spell)
 		if tried.has(spell) or not is_instance_valid(target) or not allows.call(invoke): continue
 		tried[spell] = true
@@ -393,7 +408,7 @@ func cast(invoke: Dictionary, target: TwilightMonster) -> bool:
 
 ## A lethal hit: the HP left, or -1 when nothing prevents it.
 func survives() -> int:
-	for invoke: Dictionary in of("die_spell"):
+	for invoke: Dictionary in peek("die_spell"):
 		if not ready(invoke) or not _rolls(invoke) or not cast(invoke, null): continue
 		return int(invoke.left_hp)
 	return -1
@@ -515,6 +530,7 @@ func _pulse(plate: Dictionary) -> void:
 	if world.hp > 0: world.hp = mini(world._effective_max_hp(), world.hp + amount)
 
 func tick(delta: float) -> void:
+	_step = ""
 	if not contract.is_empty():
 		contract.remaining = float(contract.remaining) - delta
 		if contract.remaining <= 0.0: contract = {}
@@ -560,18 +576,18 @@ func tick(delta: float) -> void:
 		if regen.left <= 0.0001: _regens.erase(id)
 	_tick_auras(delta)
 
-## Aura_Spell: the spell every CastDelay while the passive or buff is on.
+## Aura_Spell: the spell every CastDelay while the passive or buff is on. It is
+## cast a frame early (0.1 s), so a debuff that lasts exactly one CastDelay
+## (어쏘리티 67888: 5 s of 5 s) has no gap.
 var _aura_clock: float = 0.0
-func _tick_auras(elapsed: float) -> void:
-	_aura_clock += elapsed
-	if _aura_clock < 0.25: return
-	var delta: float = _aura_clock
-	_aura_clock = 0.0
-	var auras: Array = of("aura")
-	if auras.is_empty(): return
-	for invoke: Dictionary in auras:
+func _tick_auras(delta: float) -> void:
+	_aura_clock += delta
+	if _aura_clock >= 0.25:
+		_aura_clock = 0.0
+		_refresh()
+	for invoke: Dictionary in peek("aura"):
 		var spell: int = int(invoke.cast_spell)
 		_auras[spell] = float(_auras.get(spell, 0.0)) - delta
-		if float(_auras[spell]) > 0.0 or world._skill_zone_blocked(false): continue
+		if float(_auras[spell]) > maxf(delta, 0.1) or world._skill_zone_blocked(false): continue
 		_auras[spell] = maxf(1.0, float(invoke.reuse))
 		cast(invoke, null)
