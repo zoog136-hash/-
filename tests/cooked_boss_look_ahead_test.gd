@@ -114,6 +114,38 @@ func run() -> void:
 	await settle()
 	check(STORE._page_bytes <= STORE.budget_bytes,"never more than the reserve's budget")
 	STORE.budget_bytes = STORE.DEFAULT_BUDGET_BYTES
+	# A body whose pages just fit loses them to the reads ahead: they stop, and go
+	# on for good when drawing needs its own reads anyway.
+	var tight: Dictionary = fixture(4)
+	var body: STORE.CookedActor = tight.actor
+	STORE.budget_bytes = 9 * 32 * 32 * 4
+	var stopped: int = -1
+	for turn: int in 40:
+		STORE.look_ahead(body,tight.entry,["idle","attack"][turn % 2],turn % 8,[0,8][turn % 2])
+		await settle()
+		if body.ahead_state < 0:
+			stopped = turn
+			break
+	check(stopped >= 0 and body.ahead_again > 0 and count("ahead_stopped") == 1,"reading the same dropped pages again stops the reads ahead: %s" % [[stopped,body.ahead_read,body.ahead_again]])
+	STORE.look_ahead(body,tight.entry,"walk",6,20)
+	check(STORE._ahead_queue.is_empty() and STORE._ahead_jobs.is_empty(),"nothing more is asked for it")
+	for turn: int in 200:
+		if body.ahead_state > 0: break
+		STORE.page_texture(body,turn % PAGES)
+	check(body.ahead_state == 1 and body.ahead_own == STORE.AHEAD_RESUME_READS,"its own reads bring them back")
+	for turn: int in 10:
+		STORE.look_ahead(body,tight.entry,["idle","attack"][turn % 2],turn % 8,[0,8][turn % 2])
+		await settle()
+	check(body.ahead_state == 1,"and they are not stopped twice")
+	STORE.budget_bytes = STORE.DEFAULT_BUDGET_BYTES
+	var fields: Dictionary = load("res://scripts/boot/frame_hitch_probe.gd").alive_fields("fixture")
+	check(int(fields.cook_ahead) == count("page_ahead_upload") and int(fields.cook_read) == count("page_demand_read") and int(fields.cook_ahead_late) > 0 and int(fields.cook_ahead_again) > 0 and int(fields.cook_ahead_stopped) == 1,"the phone's record counts them")
+	var metrics: Array = load("res://scripts/boot/performance_report_session.gd").METRICS
+	check(["cook_read","cook_ahead","cook_ahead_late","cook_ahead_unseen","cook_ahead_again","cook_ahead_stopped"].all(func(key: String) -> bool: return key in metrics and fields.has(key)),"and the report exports them")
+	STORE._ahead_active.erase(body.path)
+	STORE._ahead_motion.clear()
+	STORE.look_ahead(actor,entry,"walk",6,20)
+	await settle()
 	# Two bosses share the look-ahead bytes; one that is gone asks for nothing.
 	var second: Dictionary = fixture(2)
 	STORE.look_ahead(second.actor,second.entry,"idle",0,0)
