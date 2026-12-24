@@ -192,6 +192,38 @@ func _run() -> void:
 	print("ORIGINAL_UI_GUARDIAN_WINDOW_RESULT ",JSON.stringify({"checks":checks,"failures":failures,"real_input_checked":not pack_dir.is_empty()}))
 	quit(0 if failures.is_empty() else 1)
 
+## Help pictures 1 and 5: opened slots lit and still, closed ones dark and
+## still, one pointed at; the symbol; an effect list that keeps its rows.
+func _look(window: RefCounted, growth: FakeGrowth, first: Dictionary) -> void:
+	var clips: Dictionary={}
+	for slot: Node in window._graph.get_children():
+		var clip: String=str(slot.get_meta(WINDOW.GRAPH_CLIP_META,""))
+		if not clip.is_empty():clips[clip]=int(clips.get(clip,0))+1
+	check(clips=={"Fx_Represent_Off":1,"Fx_None":(growth.config.guardians[0].nodes as Array).size()-1},"one lit slot, the others dark, none glowing: "+str(clips))
+	var symbol: Dictionary=window._locate(window._scene,window._out,"Nd_SkillTreeInfo/Sp_Symbol")
+	var face: Sprite2D=symbol.player.source_nodes[symbol.offset].get_node_or_null("GuardianSymbol")
+	check(face!=null and face.visible and face.texture.get_size()==Vector2(196,149),"SkillTree_Symbol_Zoewoo stands beside the graph")
+	var view: Dictionary=window._scrolls[window._effect_key]
+	var mounted: Dictionary=(view.mounted as Dictionary).duplicate()
+	var top: Node2D=mounted[0]
+	var kept: Node2D=mounted[8]
+	var offset: int=top.get_meta(WINDOW.EFFECT_NODES_META)[0]
+	check(mounted.size()<=19 and mounted.size()<(view.rows as Array).size() and str(top.source_nodes[offset].get_meta("source_text").original_options.text)=="발동:어스 붐","only the visible effect lines are mounted")
+	window._scroll_to(window._effect_key,-90.0)
+	window._select(str(growth.config.guardians[1].id))
+	view=window._scrolls[window._effect_key]
+	top=view.mounted[0]
+	check(view.value==0.0 and view.mounted[8]==kept and str(top.source_nodes[offset].get_meta("source_text").original_options.text)=="발동:디크리즈 어택" and face.texture.get_size()!=Vector2(196,149),"another star renews words and symbol on the same nodes, from the top")
+	window._select(str(growth.config.guardians[0].id))
+	growth.state.nodes=[]
+	growth.state["searches"]={str(first.id):{"failed":[1]}}
+	window._restage()
+	var pointed: Array=window._graph.get_children().filter(func(slot: Node) -> bool:return slot.get_meta(WINDOW.GRAPH_CLIP_META,"")=="Fx_Slot_Off")
+	check(pointed.size()==1 and window._graph_inputs[3]=={str(first.id):"1/3"},"the closed first slot is pointed at and counts its failed card")
+	growth.state.erase("searches")
+	growth.state.nodes=[str(first.id)]
+	window._restage()
+
 func _real_pack(pack_dir: String) -> void:
 	var receipt: Variant=JSON.parse_string(FileAccess.get_file_as_string(pack_dir.path_join("receipt.json")))
 	check(receipt is Dictionary,"pack receipt readable")
@@ -216,6 +248,7 @@ func _real_pack(pack_dir: String) -> void:
 		check(opened.get("handled",false) and int(filled.get("slots",0))==(group.nodes as Array).size() and int(filled.get("lines",-1))==lines,"star graph mounts: %s %s" % [str(group.id),str(opened).left(400)])
 	window._select(str(growth.config.guardians[0].id))
 	check(int(window.last_result.filled.get("effects",-1))==1,"the opened slot is listed in the effect list: "+str(window.last_result.filled))
+	_look(window,growth,first)
 	var graph: Node2D=window._graph
 	window._graph_x=maxf(window._graph_min,-80.0)
 	graph.position.x=window._graph_x
@@ -223,6 +256,7 @@ func _real_pack(pack_dir: String) -> void:
 	var shown: Dictionary=window._slot_pressed(str(first.id))
 	check(shown.get("handled",false) and str(shown.filled.get("info",""))==str(first.id),"a slot opens the original info popup: "+str(shown).left(300))
 	check(window._graph==graph and graph.position.x==scroll_x,"the popup reuses all mounted slots and keeps horizontal scroll")
+	check(window._shown_spec["Nd_SkillInfo/Btn_Ok"].displaystate==false and window._shown_spec["Btn_Ok/Disabled/Label"].text=="활성화","an opened slot with nothing left keeps a dead 활성화")
 	check(window._close_info().get("handled",false) and window.info.is_empty(),"닫기 closes the popup")
 	check(window._graph==graph,"closing the popup leaves the original graph in place")
 	window.close()

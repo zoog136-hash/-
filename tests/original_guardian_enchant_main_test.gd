@@ -106,6 +106,13 @@ func _test_upgrade(world: TwilightWorld, fixture: Dictionary) -> void:
 	hud._close_workspace()
 	var window: RefCounted = await _open_from_slot(hud,controller,fixture)
 	if window == null: return
+	check(window._row_member()=="UI/SkillTree/SkillTree_Text_EnchantInfo.csb" and window._row_geometry(window._row_member()).size.x==window._node_size(window._out,"Nd_Preview/Nd_Before/ListView").x,"강화 전 / 후 use the original row that is as wide as the list")
+	var pictured: Dictionary = window._locate(window._scene,window._out,"Nd_Preview/Nd_After/Nd_Skill/Common_Slot/Sp_IconSample")
+	check(pictured.get("ok",false) and pictured.player.source_nodes[pictured.offset].visible,"the slot's own icon is in the preview")
+	check(await _hit(window._scene,"_probability") and hud.get_node_or_null("Root/TwilightConfirmation") != null,"강화 확률 opens the original box")
+	hud.get_node("Root/TwilightConfirmation").dismiss()
+	await frames()
+	check(FileAccess.get_sha256(world.save_path()) == before and window.is_open(),"the odds change nothing")
 	check(not window._preview_rows(0).is_empty() and window._preview_rows(0) != window._preview_rows(1),"preview uses both actual guardian effect records")
 	if not await _hit(window._scene,"_begin"): return
 	check(window.phase == WINDOW.Phase.CARD and FileAccess.get_sha256(world.save_path()) == before,"opening the original card does not roll or write")
