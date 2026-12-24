@@ -256,7 +256,8 @@ func run() -> void:
 		# formerly held references are all runnable now - the approximation opens
 		# its share and the rest run on their admitted native route - so no bound
 		# reference stays runtime-blocked (it was 294 -> 142 before that change).
-		check(approx.size() > 0 and blocked == 0 and refs == 322, "held references 294 -> %d (approx %d, bound %d)" % [blocked, approx.size(), refs])
+		# 324 since 컨트롤 오라 and 임페리얼 디펜스 are bound (2026-12-23).
+		check(approx.size() > 0 and blocked == 0 and refs == 324, "held references 294 -> %d (approx %d, bound %d)" % [blocked, approx.size(), refs])
 		real["books"] = book_owners(catalog, bound)
 		# 1) Level threshold: 이글 아이 (요정) RangeHit 5 @ level 0 ... 10 @ 85.
 		world.job_class = "요정"

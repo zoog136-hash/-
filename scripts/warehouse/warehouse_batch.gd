@@ -1,7 +1,7 @@
 extends RefCounted
 ## 모두 맡기기 / 모두 찾기: every listed row in one candidate and one save.
 ##
-## Moving rows one by one wrote the whole save once per 99 units: ~10,000 units
+## Moving rows one by one wrote the whole save once per move: ~10,000 units
 ## froze the game for seconds, and closing it midway left half of the rows moved.
 ## Here the bag and the warehouse change together or not at all. Whole physical
 ## entries travel untouched (same ID, receipt, enhancement). When a withdrawal
@@ -106,8 +106,7 @@ func _refuse(text: String) -> bool:
 	reason = text
 	return false
 
-## How many of `wanted` the destination takes, in the single transfer's steps of
-## 99 when the whole row does not fit.
+## How many of `wanted` the destination takes.
 func _fitting(item: String, wanted: int) -> int:
 	var fit: int = wanted
 	if deposit:
@@ -120,13 +119,16 @@ func _fitting(item: String, wanted: int) -> int:
 		if room < 0: fit = 0
 		elif each > 0: fit = mini(fit, room/each)
 		if fit < wanted: reason = "소지 무게 한도를 초과합니다"
+		var countable: int = store.MAX_STORED-int(inventory.get(item,0))
+		if countable < fit:
+			fit = countable
+			reason = "소지 수량 한도 초과"
 		if item == world.titles.source.powder_record.get("name",""):
 			var most: int = int(world.titles.source.powder_record.source_item_row.MaxStackAmount)-int(inventory.get(item,0))
 			if most < fit:
 				fit = maxi(0,most)
 				reason = "상급 축복의 가루 최대 소지 수량을 초과합니다."
-	@warning_ignore("integer_division")
-	return wanted if fit >= wanted else maxi(0,fit)/99*99
+	return maxi(0,fit)
 
 func _count(item: String, amount: int) -> void:
 	var from: Dictionary = _counts()

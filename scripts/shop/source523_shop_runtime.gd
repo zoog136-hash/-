@@ -49,7 +49,9 @@ var catalog:
 			_catalog = source if source.available() else null
 		return _catalog
 	set(value):
-		if not is_same(_catalog,value): _buy_rows.clear()
+		if not is_same(_catalog,value):
+			_buy_rows.clear()
+			_server_allowed.clear()
 		_catalog = value
 		_catalog_released = false
 var state: Dictionary = fresh_state()
@@ -69,6 +71,7 @@ var server_context: Dictionary = {}
 ## TWILIGHT, so daily/weekly(Mon, Wed)/monthly purchase limits work without a
 ## policy file. A policy file can still override (null keeps limits locked).
 const DEFAULT_CALENDAR_OFFSET_MINUTES: int = 540
+const CastleShop = preload("res://scripts/siege523/castle_shop.gd")
 const DEFAULT_PERIOD_RESET_HOUR: Dictionary = {"61":5,"71":5,"81":5,"11311":5}
 var calendar_offset_minutes: Variant = DEFAULT_CALENDAR_OFFSET_MINUTES
 var period_reset_hour: Dictionary = DEFAULT_PERIOD_RESET_HOUR.duplicate()
@@ -437,7 +440,7 @@ func _stage_legacy_balances(counts: Dictionary, instances: Dictionary, keys: Dic
 		if warehouse and original.get("IsStorable") != true: continue
 		if int(amount) > int(original.get("MaxStackAmount", 0)): continue
 		var before: Variant = counts.get(name, 0)
-		var owner_limit: int = 1000000 if warehouse else LIMIT
+		var owner_limit: int = preload("res://scripts/warehouse/local_warehouse.gd").MAX_STORED if warehouse else LIMIT
 		if not integer(before) or int(before) > owner_limit - int(amount) or instances.has(old): continue
 		if instances.values().any(func(entry: Variant) -> bool: return entry is Dictionary and entry.get("name") == old): continue
 		var locks: Dictionary = world.ui_preferences.get("item_locks", {})
@@ -630,6 +633,20 @@ func effective_server_context() -> Dictionary:
 	var current: Dictionary = SERVER_PROFILE.profile(world)
 	return {"region":str(current.ServiceRegionCode),"world_no":int(current.WorldNo),"origin":"twilight_offline_server_profile"}
 
+## Whether ServerLimit set `id` names this server. The catalog's packed rows
+## never change while its table is loaded, so each set is read once per server:
+## opening the market asked for 576 offers and unpacked 102,660 rows of a few
+## sets. Another catalog clears them; a caller's own rows (not packed) are read
+## every time.
+var _server_allowed: Dictionary = {}
+func _server_set_allows(id: int, region: String, world_no: int) -> bool:
+	var links: Variant = catalog.get("_links")
+	var packed: bool = links is Dictionary and links.get("ServerLimit") is Dictionary and links.ServerLimit.get(str(id), []) is PackedInt32Array
+	if not packed: return SERVER_PROFILE.rows_allow(catalog._related("ServerLimit", id), region, world_no)
+	var key: String = "%d|%s|%d" % [id, region, world_no]
+	if not _server_allowed.has(key): _server_allowed[key] = SERVER_PROFILE.rows_allow(catalog._related("ServerLimit", id), region, world_no)
+	return _server_allowed[key]
+
 func _server(sets: Array) -> Dictionary:
 	if sets.is_empty(): return {"ok":true}
 	var context: Dictionary = effective_server_context()
@@ -637,7 +654,7 @@ func _server(sets: Array) -> Dictionary:
 		# ServerLimitSetID 0 names no server set (no ServerLimit rows): unlimited,
 		# as CumulativePurchase's 0 already reads (11 BM offers were refused).
 		if int(set) == 0: continue
-		if not SERVER_PROFILE.rows_allow(catalog._related("ServerLimit", int(set)), str(context.region), int(context.world_no)): return fail("서버 조건 미충족 또는 미해석 서버세트")
+		if not _server_set_allows(int(set), str(context.region), int(context.world_no)): return fail("서버 조건 미충족 또는 미해석 서버세트")
 	return {"ok":true}
 
 func _period(unit: int, at: int, reset: int, offset: Variant = null) -> String:
@@ -656,7 +673,9 @@ func _period(unit: int, at: int, reset: int, offset: Variant = null) -> String:
 	return ""
 
 func _restrictions(id: int, rows: Array, quantity: int, counter_key: String = "") -> Dictionary:
+	var castle: bool = counter_key.is_empty() and CastleShop.OFFERS.has(id)
 	for row: Dictionary in rows:
+		if castle and CastleShop.met(id,row): continue
 		if int(row.ValueUnitId) != 1: return fail("구매 제한의 값 단위 미해석")
 		if int(row.MarketRestrictionTypeId) == 5:
 			if int(world.level) < int(row.Value): return fail("구매 레벨이 부족합니다")
@@ -668,7 +687,10 @@ func _restrictions(id: int, rows: Array, quantity: int, counter_key: String = ""
 			var cash: bool = counter_key.is_empty() and CashMarket.listed(id)
 			var reset: int = int(period_reset_hour.get(str(unit), CashMarket.RESET_HOUR if cash else 0))
 			var offset: Variant = calendar_offset_minutes if calendar_offset_minutes != null or not cash else CashMarket.CALENDAR_OFFSET_MINUTES
-			if unit != 111 and not period_reset_hour.has(str(unit)) and not cash: return fail("구매 한도 초기화 시각 미확정")
+			if castle:
+				reset = CastleShop.RESET_HOUR
+				offset = CashMarket.CALENDAR_OFFSET_MINUTES
+			if unit != 111 and not period_reset_hour.has(str(unit)) and not cash and not castle: return fail("구매 한도 초기화 시각 미확정")
 			var bucket: String = _period(unit, _now(), reset, offset)
 			if bucket.is_empty(): return fail("구매 한도 시간 기준 미확정")
 			var count: int = 0
@@ -837,6 +859,8 @@ func _quote(id: int, quantity: int, internal: bool) -> Dictionary:
 	var package: bool = MARKET.package_offer(id)
 	if offer.is_empty() or (offer.purchase.get("OnSale") != true and not package) or offer.displays.is_empty(): return fail("현재 판매·진열 중인 상품이 아닙니다")
 	if catalog.market_offer_retired(id):return fail(RETIRED_ITEMS.REASON)
+	var castle: String = CastleShop.refusal(world,id)
+	if not castle.is_empty(): return fail(castle)
 	# Converted cash offers (user decision: all of them) are sold in TWILIGHT's
 	# single offline world regardless of the original store server group/period.
 	var cash: bool = CashMarket.listed(id)
@@ -996,7 +1020,7 @@ func _purchase(prepared: Dictionary, kind: String, counter_key: String, delivery
 	var appended: Dictionary = _append_order(next,prepared,kind,counter_key)
 	if not appended.ok:return appended
 	var order_id: String = appended.order_id
-	var instances: Dictionary = paid_instances if paid_instances is Dictionary else world.item_instances.duplicate(true)
+	var instances: Dictionary = paid_instances if paid_instances is Dictionary else _staged_table()
 	var next_instance: int = int(world.next_item_instance_id)
 	var delivered: bool = false
 	var granted_units: int=-1
@@ -1109,9 +1133,9 @@ static func exchange_rate(currency_id: int) -> int:
 	var value: Variant=row.get("ExchangeRate",1)
 	return int(value) if integer(value) and int(value)>0 else 1
 
-## No local siege exists: never running (TWILIGHT 근사).
+## The player stands in the 켄트 성 공성전 (castle_shop.gd); false without one.
 func siege_running() -> bool:
-	return false
+	return CastleShop.siege_running(world)
 
 ## User decision 2026-11-30 (user list D): a 혈맹 상인 sells to every
 ## character, with or without a clan. Its rows' original clan columns
@@ -1341,9 +1365,8 @@ func _quote_merchant_ready(id: int, quantity: int, preview_only: bool=false, lis
 			var qualification: Dictionary=SkillBooks.qualification(world,row)
 			if not qualification.ok:return fail(str(qualification.reason))
 	# AvailableSiegeTime false = not sold while a siege runs; LimitNotInSiegeTime
-	# true = sold only outside a siege. TWILIGHT has no siege (offline, no
-	# castle war), so no siege is ever running and both rows are on sale
-	# (user report 2026-11-21: 664 such rows, e.g. 무기 방어구 상인 배틀 사이드).
+	# true = sold only outside a siege: 664 such rows (e.g. 무기 방어구 상인 배틀
+	# 사이드) are closed only while the player stands in the 켄트 성 공성전.
 	if not row.get("AvailableSiegeTime") is bool or not row.get("LimitNotInSiegeTime") is bool:return fail("NPC 공성 시간 조건 형식 오류")
 	if siege_running() and (row.AvailableSiegeTime!=true or row.LimitNotInSiegeTime==true):return fail("공성 중에는 구매할 수 없습니다")
 	if int(row.get("DialogActionTypeID",0))!=1:return fail("NPC 원본 판매 동작 조건 미충족")
@@ -1633,7 +1656,7 @@ func _settle_cart(lines: Dictionary) -> Dictionary:
 		next.orders[added.order_id].status="claimed"
 		next.orders[added.order_id].claimed_at=_now()
 		goods.append_array(quote.goods)
-	var granted: Dictionary=_grant(goods,world.inventory.duplicate(true),gold,world.item_instances.duplicate(true),world.next_item_instance_id)
+	var granted: Dictionary=_grant(goods,world.inventory.duplicate(true),gold,_staged_table(),world.next_item_instance_id)
 	if not granted.ok:return granted
 	var result: Dictionary=_commit(next,granted.inventory,granted.gold,granted.instances,granted.next_id,{},true)
 	if result.ok:
@@ -1730,7 +1753,7 @@ func _owned_class(name: String, id: String) -> Dictionary:
 func sale_quote(name: String, quantity: int, id: String = "") -> Dictionary:
 	var ready: Dictionary = _ready_for_action()
 	if not ready.ok: return ready
-	if quantity < 1 or quantity > 1000: return fail("판매 수량 오류")
+	if quantity < 1: return fail("판매 수량 오류")
 	var held: Dictionary = {}
 	if name.begins_with(HELD_TRADE.PREFIX):
 		held = HELD_TRADE.quote(world, name, id, quantity, false)
@@ -1803,9 +1826,9 @@ func sell_to_merchant(name: String, quantity: int, id: String = "") -> Dictionar
 	var inventory: Dictionary
 	var instances: Dictionary
 	var extra: Dictionary = {}
-	if quote.equipment:
+	if quote.equipment and quote.held.is_empty():
 		inventory = world.inventory.duplicate(true)
-		instances = world.item_instances.duplicate(true)
+		instances = _staged_table()
 		instances.erase(id)
 		inventory[name] = int(inventory.get(name, 0)) - 1
 	elif not quote.held.is_empty():
@@ -1918,9 +1941,17 @@ func native_debit(name: String, amount: int, only: String = "") -> Dictionary:
 		requests.append({"physical_id":uid,"quantity":take,"expected_quantity":owned.remaining,"expected_remaining":int(owned.remaining)-take,"source_native_stack_receipt":owned.receipt.duplicate(true)})
 		left -= take
 	if left > 0 or requests.is_empty(): return fail("구매 재화가 부족합니다")
-	var staged: Dictionary = STACK.stage_debit(world, requests)
+	var staged: Dictionary = STACK.stage_debit(world, requests, true)
 	if not staged.get("ok", false): return fail(str(staged.get("reason", staged.get("error", "원본 재화 차감 확인 필요"))))
 	return staged
+
+## The physical table a shop transaction stages from. A trade only adds new
+## entries or removes one, so the table is new and every untouched entry is the
+## live one: deep-copying each record of the bag, comparing the copies with the
+## live records and trimming them again was most of a purchase (PC 140-160 ms
+## with a 240-item bag).
+func _staged_table() -> Dictionary:
+	return world.item_instances.duplicate(false)
 
 func _grant(goods: Array, inventory: Dictionary, gold: int, instances: Dictionary, next_id: int, market_order: bool = false) -> Dictionary:
 	for token: Dictionary in goods:
@@ -1952,7 +1983,7 @@ func _grant(goods: Array, inventory: Dictionary, gold: int, instances: Dictionar
 				var original: Dictionary = Restoration.SOURCE.row("ItemClass",item_id)
 				if restoration_stock_count(item_id,inventory) > int(original.get("MaxStackAmount",0)) - int(token.amount):
 					return fail("원본 단일 스택 수량 한도 초과 · 보관함 주문 유지")
-			var issued: Dictionary=preload("res://scripts/loot/patch523_stage_view.gd").stage_one(world,inventory,instances,gold,item_id,int(token.amount),int(token.get("bless_raw",1)),{"kind":"source523_npc_merchant","item_class_id":item_id})
+			var issued: Dictionary=preload("res://scripts/loot/patch523_stage_view.gd").stage_one(world,inventory,instances,gold,item_id,int(token.amount),int(token.get("bless_raw",1)),{"kind":"source523_npc_merchant","item_class_id":item_id},true)
 			if not issued.get("ok",false):return fail(str(issued.get("error","원본 지급 실패")))
 			inventory=issued.overrides.inventory;instances=issued.overrides.item_instances;gold=int(issued.overrides.gold)
 			continue
@@ -2016,7 +2047,7 @@ func claim(order_id: String) -> Dictionary:
 	if order.has("source_npc_input_identity") and not Exact.same(order.source_npc_input_identity,npc_definitions.input_identity):
 		_busy=false
 		return fail("구매 당시 NPC 입력 정체가 다릅니다 · 주문과 지불 이력 보존")
-	var granted: Dictionary = _grant(order.goods, world.inventory.duplicate(true), int(world.gold), world.item_instances.duplicate(true), int(world.next_item_instance_id), order.kind == "market")
+	var granted: Dictionary = _grant(order.goods, world.inventory.duplicate(true), int(world.gold), _staged_table(), int(world.next_item_instance_id), order.kind == "market")
 	if not granted.ok: _busy = false; return granted
 	var next: Dictionary = export_state()
 	next.orders[order_id].status = "claimed"
@@ -2080,7 +2111,7 @@ func _cumulative_plan(id: int, step: int) -> Dictionary:
 	if reward.is_empty() or int(reward.get("RewardTypeID", 0)) != 2 or reward.get("ClanOnly", false) or reward.get("UseImmediately", false) or int(reward.get("CharacterClassID", 0)) != 0:
 		return fail("누적 보상의 지급 조건 미해석")
 	var goods: Array = [_token(4,int(reward.RewardClassID),int(reward.Amount))]
-	var granted: Dictionary = _grant(goods, world.inventory.duplicate(true), int(world.gold), world.item_instances.duplicate(true), int(world.next_item_instance_id))
+	var granted: Dictionary = _grant(goods, world.inventory.duplicate(true), int(world.gold), _staged_table(), int(world.next_item_instance_id))
 	if not granted.ok: return granted
 	return {"ok":true,"key":key,"claim_key":claim_key,"granted":granted}
 

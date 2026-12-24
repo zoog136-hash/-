@@ -316,7 +316,7 @@ func _preadmit_active_kinds(at: Vector2 = Vector2.INF, budget_usec: int = -1) ->
 	for region: Dictionary in field.data["monster_spawn"]:
 		if stats.more: break
 		if not _preadmit_region(region, at): continue
-		for name_value: Variant in region.get("monster_types", []):
+		for name_value: Variant in _entry_kinds(region):
 			if seen.has(str(name_value)): continue
 			seen[str(name_value)] = true
 			# Kinds this map entry already projected would return at once.
@@ -354,6 +354,7 @@ func _preadmit_active_kinds(at: Vector2 = Vector2.INF, budget_usec: int = -1) ->
 		_prewarm_trial_tower_areas()
 		# The original level-up scene, so the first level-up only resets it.
 		if world.has_method("prewarm_level_up_presentation"): world.prewarm_level_up_presentation()
+		preload("res://scripts/animation/effect_prewarm523.gd").prepare(world)
 	return stats
 
 ## A 시련의 탑 floor: its 100 original "use only here" rectangles
@@ -725,6 +726,21 @@ static func _walkless_raw_body(sprite: int, bound: Dictionary) -> bool:
 	_walkless_memo[sprite] = walkless
 	return walkless
 
+## The classes a boss or hidden monster of this region turns into
+## (npc_second_form523): their bodies are prepared in play too, so a change
+## does not build one in its own frame.
+func _later_forms(region: Dictionary) -> Array:
+	var out: Array = []
+	if not region.has("source_m_key") or not _director_kept(region): return out
+	var current: String = str(region.source_m_key)
+	for _step: int in FORMS.MAX_CHAIN:
+		var form: int = FORMS.next_form(FORMS.npc_of(current))
+		if form == 0: break
+		current = FORMS.form_key(current, form)
+		if not _form_ready(region, current): break
+		out.append(current)
+	return out
+
 ## {sprite, context, distance, boss} per boss body of this field, nearest
 ## first, then the field's walkless bodies (_walkless_raw_body), nearest first.
 func _boss_body_requests() -> Array[Dictionary]:
@@ -740,22 +756,24 @@ func _boss_body_requests() -> Array[Dictionary]:
 	var live: Array = _live_boss_regions()
 	for region: Dictionary in field.data["monster_spawn"]:
 		var boss: bool = str(region.get("mode","normal")) == "boss"
-		if boss and live.any(func(other: Variant) -> bool: return is_same(other, region)): continue
+		var standing: bool = boss and live.any(func(other: Variant) -> bool: return is_same(other, region))
 		var distance: float = INF
 		var r: Variant = region.get("rect")
 		if origin.is_finite() and r is Array and (r as Array).size() == 4:
 			distance = Rect2(float(r[0]),float(r[1]),float(r[2]),float(r[3])).get_center().distance_to(origin)
-		for name_value: Variant in region.get("monster_types", []):
+		var later: Array = _later_forms(region)
+		for name_value: Variant in later if standing else region.get("monster_types", []) + later:
 			if seen.has(str(name_value)): continue
 			# Other kinds only from this entry's pre-admitted records (no new
 			# record resolution for them).
-			if not boss and not _kind_bound.has(str(name_value)): continue
+			var after: bool = later.has(name_value)
+			if not boss and not after and not _kind_bound.has(str(name_value)): continue
 			seen[str(name_value)] = true
 			var bound: Dictionary = _kind_bound[str(name_value)] if _kind_bound.has(str(name_value)) else _boss_kind_record(str(name_value), map_id, host_map, stats)
 			var sprite: int = int(bound.get("source_m_sprite_id", -1)) if not bound.is_empty() else -1
 			if sprite < 0 or _boss_prewarm_done.has(sprite): continue
-			if not boss and not _walkless_raw_body(sprite, bound): continue
-			var request: Dictionary = {"sprite":sprite, "context":bound, "distance":distance, "boss":boss}
+			if not boss and not after and not _walkless_raw_body(sprite, bound): continue
+			var request: Dictionary = {"sprite":sprite, "context":bound, "distance":distance, "boss":boss and not after, "later":after}
 			if not _boss_memo_state(request).is_empty():
 				_boss_prewarm_done[sprite] = true
 				continue
@@ -779,7 +797,9 @@ func _prewarm_boss_bodies(in_play: bool) -> Dictionary:
 	if not in_play: _boss_loading_prewarmed = true
 	for request: Dictionary in _boss_body_requests():
 		summary.requested += 1
-		if queue_only or FRAME_HITCH.now() - started >= BOSS_PREWARM_LOADING_USEC:
+		# A later form is needed only after its first is beaten: never under the
+		# loading screen, so it adds nothing to a map entry.
+		if queue_only or bool(request.get("later", false)) or FRAME_HITCH.now() - started >= BOSS_PREWARM_LOADING_USEC:
 			_boss_prewarm_done[int(request.sprite)] = true
 			_boss_prewarm_queue.append(request)
 			summary.queued += 1
@@ -919,6 +939,10 @@ func _spawn_slot_measured(slot: Dictionary) -> void:
 		if wait != 0:
 			slot.remaining = 60.0 if wait < 0 else clampf(float(wait), 1.0, 60.0)
 			return
+	# A hidden monster's return is kept with the boss timers.
+	if region.has("hidden_monster") and boss_director.states.has(boss_director.key(str(field.data.map_id), region)) and not boss_director.can_spawn(str(field.data.map_id), region):
+		slot.remaining = clampf(float(boss_director.state_for(str(field.data.map_id), region).ready_at) - Time.get_unix_time_from_system(), 1.0, 60.0)
+		return
 	var boss: bool = str(region.get("mode","normal")) == "boss"
 	if boss:
 		var early_hold: String = _patch523_boss_hold(region, slot)
@@ -936,14 +960,15 @@ func _spawn_slot_measured(slot: Dictionary) -> void:
 			if is_instance_valid(live) and not live.dead and boss_director.key(str(field.data.map_id),other.region) == identity:
 				return
 	if boss and not boss_director.can_spawn(str(field.data.map_id),region): return
-	var p: Vector2 = _spawn_point(region)
+	var fell: Vector2 = slot.get("form_at", Vector2.INF)
+	var p: Vector2 = fell if fell.is_finite() and field.walkable(fell) and not field.is_safe(fell) else _spawn_point(region)
 	if not p.is_finite():
 		slot.search_failed = true
 		return
-	if bool(slot.get("has_spawned",false)) and region.has("respawn_on_screen") and not bool(region.respawn_on_screen) and _source_visible(p):
+	if not fell.is_finite() and bool(slot.get("has_spawned",false)) and region.has("respawn_on_screen") and not bool(region.respawn_on_screen) and _source_visible(p):
 		slot.remaining=3.0
 		return
-	var names: Array = region.monster_types
+	var names: Array = _slot_kinds(slot)
 	var name_value: String = str(names[int(slot.index)%names.size()])
 	var weights: Array = region.get("weights",[])
 	if weights.size() == names.size():
@@ -1044,10 +1069,12 @@ func _spawn_slot_measured(slot: Dictionary) -> void:
 		slot.patch523_spawn_hold = monster.get_meta("patch523_spawn_hold", "source_setup_rejected")
 		slot.remaining = INF
 		return
-	monster.field_boss_presentation = boss
-	if boss: FRAME_HITCH.count_untrailed("boss.appeared.%d" % monster.source_m_npc_id)
+	# A hidden monster's last form can be an original boss of its own.
+	var form_boss: bool = not boss and slot.has("form") and SOURCE_SPAWNS.ui_boss(monster.source_m_npc_id)
+	monster.field_boss_presentation = boss or form_boss
+	if boss or form_boss: FRAME_HITCH.count_untrailed("boss.appeared.%d" % monster.source_m_npc_id)
 	monster.apply_hunt_balance()
-	if boss and not monster.is_boss: monster._attach_boss_overhead()
+	if (boss or form_boss) and not monster.is_boss: monster._attach_boss_overhead()
 	# A fixed boss without its own drop rows rolls its declared substitute's
 	# (current523_source_spawns.STATIONARY_BOSSES, TWILIGHT approximation).
 	if boss and region.has("boss_drop_npc_id"):
@@ -1074,6 +1101,7 @@ func _spawn_slot_measured(slot: Dictionary) -> void:
 	monster.set_meta("source_game_id",str(region.get("source_game_id","")))
 	monster.set_meta("source_spawn_key",str(region.get("source_key","")))
 	slot.monster = monster
+	slot.erase("form_at")
 	slot.has_spawned=true
 	slot.remaining = 0.
 	if boss:
@@ -1148,7 +1176,7 @@ func _patch523_boss_hold(region: Dictionary, slot: Dictionary = {}) -> String:
 	_hold_admitted = {}
 	if not policy.settings().enabled: return ""
 	var reason: String = ""
-	for name_value: Variant in region.get("monster_types", []):
+	for name_value: Variant in _slot_kinds(slot) if not slot.is_empty() else region.get("monster_types", []):
 		# An earlier life of this slot passed with the same definitions, and one
 		# permitted kind is all this check asks for.
 		if not _kept_admission(slot, str(name_value)).is_empty(): return ""
@@ -1191,16 +1219,22 @@ func release(monster: TwilightMonster) -> void:
 	if id<0 or id>=slots.size() or slots[id].monster!=monster: return
 	var slot: Dictionary = slots[id]
 	slot.monster = null
+	if monster.dead and _change_form(slot, monster): return
+	slot.erase("form")
+	if monster.dead and slot.region.has("hidden_monster"): boss_director.died(str(field.data.map_id), slot.region)
 	slot.remaining = 0.0 if str(slot.region.get("mode","normal"))=="boss" else float(slot.region.respawn_time)
 	if slot.region.has("source_respawn_seconds"):
 		var delay:Array=slot.region.source_respawn_seconds
 		slot.remaining=float(world.rng.randi_range(int(delay[0]),maxi(int(delay[0]),int(delay[1])-1)))
+	# A day/night kind (source_night_key) is always open, so it returns like any
+	# other field's; a pack with real hours keeps the delay drawn above.
 	if str(slot.region.get("mode","normal"))=="boss":
 		boss_director.died(str(field.data.map_id),slot.region)
+		if monster.dead: GIRTAS.boss_died(world, slot.region)
 		_clear_summons(monster.get_instance_id())
-	elif monster.dead and not monster.shows_boss_marker() and not monster.get_meta("summoned",false) \
+	elif monster.dead and not slot.region.has("hidden_monster") and not monster.shows_boss_marker() and not monster.get_meta("summoned",false) \
 			and str(slot.region.get("mode","normal")) in ["normal","dense"] \
-			and (not slot.region.has("source_open_windows") or slot.region.has("hotspot")) and float(slot.remaining) > 0.0 and is_finite(float(slot.remaining)) \
+			and (not slot.region.has("source_open_windows") or slot.region.has("source_night_key") or slot.region.has("hotspot")) and float(slot.remaining) > 0.0 and is_finite(float(slot.remaining)) \
 			and not _active_elf_clear():
 		# Keep the source delay draw above in the same RNG position as before.
 		if slot.region.has("hotspot"):
@@ -1210,6 +1244,79 @@ func release(monster: TwilightMonster) -> void:
 		pending_spawn_ids[id] = true
 		_hunt_due[_hunt_tail] = {"at":_hunt_clock + HUNT_RESPAWN_SECONDS,"slot":slot}
 		_hunt_tail += 1
+
+## Takes away a live monster whose original body cannot be drawn and lets its
+## slot place it again later. This is no death: no reward, no kill count and no
+## boss timer; a boss keeps its saved life (HP, form) and a later form its form.
+const PUT_AWAY_SECONDS: float = 60.0
+func put_away(monster: TwilightMonster) -> bool:
+	var id: int = int(monster.get_meta("field_slot",-1))
+	if field == null or monster.dead or int(monster.get_meta("population_generation",-1)) != generation: return false
+	if id < 0 or id >= slots.size() or not is_same(slots[id].monster, monster): return false
+	var slot: Dictionary = slots[id]
+	if str(slot.region.get("mode","normal")) == "boss":
+		boss_director.capture(str(field.data.map_id), slot.region, monster)
+		_clear_summons(monster.get_instance_id())
+	slot.monster = null
+	slot.remaining = PUT_AWAY_SECONDS
+	if world.selected_monster == monster: world.selected_monster = null
+	if world.auto_target == monster: world.auto_target = null
+	monster.set_physics_process(false)
+	monster.hide()
+	# Freed, not pooled: whoever still holds it (an AI user) sees it is gone.
+	monster.queue_free()
+	FRAME_HITCH.count("population.put_away")
+	return true
+
+## A beaten first form stands up again as the class the original names for it
+## (npc_second_form523), where it fell and in the same slot: its own rewards
+## were paid, and the slot's respawn or the boss timer starts when the last form
+## dies. A form that cannot appear (no original body) ends the life as before.
+const FORMS = preload("res://scripts/monsters/npc_second_form523.gd")
+const GIRTAS = preload("res://scripts/dungeons/girtas_raid523.gd")
+const FORM_DELAY: float = 1.0
+func _change_form(slot: Dictionary, monster: TwilightMonster) -> bool:
+	var first: String = str(slot.region.get("source_m_key", ""))
+	var form: int = FORMS.next_form(monster.source_m_npc_id) if not first.is_empty() else 0
+	if form == 0 or not FORMS.follows(FORMS.npc_of(first), form): return false
+	var next_key: String = FORMS.form_key(first, form)
+	if not _form_ready(slot.region, next_key): return false
+	slot.form = next_key
+	slot.form_at = monster.global_position
+	slot.remaining = FORM_DELAY
+	slot.erase("admission_kept")
+	if _director_kept(slot.region):
+		boss_director.changed(str(field.data.map_id), slot.region, form, monster)
+		_clear_summons(monster.get_instance_id())
+	return true
+
+## Regions whose life and return the boss director keeps.
+static func _director_kept(region: Dictionary) -> bool:
+	return str(region.get("mode","normal")) == "boss" or region.has("hidden_monster")
+
+func _form_ready(region: Dictionary, next_key: String) -> bool:
+	if not records.has(next_key):
+		var record: Dictionary = _roster_for(next_key, str(field.data.map_id), bool(region.get("source_m_allow_contextual", false)))
+		if record.is_empty(): return false
+		records[next_key] = record
+	return bool(_patch523_resolved_admission(records[next_key]).get("ok", false))
+
+## The kinds a region is about to spawn on a map entry.
+func _entry_kinds(region: Dictionary) -> Array:
+	return region.get("monster_types", [])
+
+## The kinds this slot spawns now: its region's, or the later form its life has
+## reached (a boss's is kept with its saved life).
+func _slot_kinds(slot: Dictionary) -> Array:
+	var region: Dictionary = slot.get("region", {})
+	if _director_kept(region) and region.has("source_m_key"):
+		# Always the kept life's own form: rooms that share one boss (나그바스)
+		# must not carry it into the next life.
+		var form: int = boss_director.form_of(str(field.data.map_id), region)
+		var next_key: String = FORMS.form_key(str(region.source_m_key), form) if form > 0 and FORMS.follows(FORMS.npc_of(str(region.source_m_key)), form) else ""
+		if not next_key.is_empty() and (slot.get("form") == next_key or _form_ready(region, next_key)): slot.form = next_key
+		else: slot.erase("form")
+	return [slot.form] if slot.has("form") else region.get("monster_types", [])
 
 func _queue_instant(slot: Dictionary, delay: float) -> void:
 	slot.remaining = 0.0
@@ -1495,6 +1602,8 @@ func _wake_slots(delta: float, refresh: bool) -> void:
 			# NaturallyDisappear: the pack's actors leave when its window closes
 			# (no death: no reward, no boss timer); the slot waits for the next.
 			slot.monster = null
+			slot.erase("form")
+			if str(slot.region.get("mode","normal")) == "boss": boss_director.state_for(str(field.data.map_id), slot.region).erase("form")
 			slot.remaining = 1.0
 			_clear_summons(monster.get_instance_id())
 			monster.set_physics_process(false)

@@ -438,6 +438,9 @@ func open() -> Dictionary:
 	for entry: Dictionary in account.get("characters",[]):
 		var brief: Dictionary=entry.duplicate(false); brief.erase("state")
 		brief["level"]=entry.state.get("level",1)
+		# The clan this character's own save holds (clan523.gd), for the lobby.
+		var clan: Variant=entry.state.get("clan523")
+		if clan is Dictionary and clan.get("name") is String: brief["clan"]=clan.name
 		characters.append(brief.duplicate(true))
 	return {"ok":true,"legacy":not _loaded.is_empty() and not _loaded.has(KEY),"upgrade":account.get("schema")==LEGACY_SCHEMA,"characters":characters,"selected":account.get("selected",""),"revision":account.get("revision",0)}
 
@@ -566,7 +569,10 @@ func create_character(character_name: String, class_id: int, gender_id: int, cat
 	var profile: Dictionary=catalog.call("profile",class_id,gender_id)
 	if profile.is_empty() or not JOBS.has(class_id) or profile.get("name")!=JOBS[class_id]: return fail("생성 가능한 직업·성별 원본 조합이 아닙니다.")
 	var id: String=Crypto.new().generate_random_bytes(16).hex_encode()
-	var state: Dictionary={"job_class":JOBS[class_id],"class_index":0,"source_visual_context":{"snapshot":"base508","gender_id":gender_id,"active_card_options":{}},"character_source_cursor":{"native_land_id":4,"source_position":[]}}
+	var state: Dictionary={"job_class":JOBS[class_id],"class_index":0,"source_visual_context":{"snapshot":"base508","gender_id":gender_id,"active_card_options":{}},"character_source_cursor":{"native_land_id":4,"source_position":[]},
+		# ConstantData AutoPlayUsePotionHpPercent 60, for new characters only:
+		# one made before this keeps its saved value or the former 70.
+		"ui_preferences":{"consumable_auto":{"hp_percent":60}}}
 	var stats: Dictionary=profile.get("stats",{})
 	for key: String in ["str","dex","con","int","wis","cha"]:
 		if not _whole(stats.get(key)): return fail("원본 클래스 초기 능력치가 없습니다.")

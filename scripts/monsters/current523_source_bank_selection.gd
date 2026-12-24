@@ -152,7 +152,12 @@ static func _weapon_family_roles(declared: Dictionary) -> Array:
 ## 47 74 95 148 150 over the same shared layers 13425 / 13612 / 13613; the
 ## guardian is drawn with that original body (2026-12-08 user decision "없는
 ## 보스 3종은 원본 리소스를 찾아봐": same creature, original pixels).
-const BODY_ALTERNATES = {19339: 20936, 17561: 13424}
+## 13073 (오만 정상 머미 로드, 63032 / 63132 / 63332): the build rejected its
+## actions over one absent clothes layer (docs/BANK_REJECTED_BODIES_20261223.md);
+## 19651 (지배의 탑 정상 머미 로드, 65093 / 66044), the same-named boss, declares
+## every action 13073 has (0 1 2 3 8 18 30). TWILIGHT approximation: its look
+## and size are 19651's own.
+const BODY_ALTERNATES = {19339: 20936, 17561: 13424, 13073: 19651}
 static func body_sprite(sprite_id: int, manifest_path: String, manifest_sha: String) -> int:
 	if not BODY_ALTERNATES.has(sprite_id) or _declared_actions(sprite_id, manifest_path, manifest_sha) != null: return sprite_id
 	var alternate: int = int(BODY_ALTERNATES[sprite_id])
@@ -168,7 +173,11 @@ static func body_sprite(sprite_id: int, manifest_path: String, manifest_sha: Str
 ## (사용자 결정 2026-12-08: "퀘스트는 얻자마자 완료 조건이야, 이건 건드리지 마";
 ## bodiless_quest_goals_complete_test).
 static func bodiless_spawn_held(sprite_id: int, context: Dictionary = {}) -> bool:
-	return body_absent_in_bank(sprite_id, context)
+	return sprite_id in UNREAD_BODIES or body_absent_in_bank(sprite_id, context)
+
+## Bodies the SP2 decoder still refuses: the werewolf 33 (two death frames of
+## 33-24 store a right edge that wrapped past 127). It would stand unseen.
+const UNREAD_BODIES: Array[int] = [33]
 
 static func body_absent_in_bank(sprite_id: int, context: Dictionary = {}) -> bool:
 	var supplied: Dictionary = SOURCE.options(context)
@@ -226,9 +235,13 @@ static func fail(reason: String, source_only: bool = false) -> Dictionary:
 const SERVER_PROFILE = preload("res://scripts/loot/current523_server_profile.gd")
 static func _admitted_server_set(value: Variant) -> bool:
 	if not BANK.integer(value,0): return false
-	if int(value) == 0: return true
+	if int(value) == 0 or int(value) in preload("res://scripts/monsters/spawn_server_sets523.gd").OPENED: return true
 	var local: Dictionary = SERVER_PROFILE.MAP_CONTEXT.OFFLINE_PROFILE
 	return SERVER_PROFILE.rows_allow(SOURCE.DEF.related("ServerLimit","ServerLimitSetID",int(value)),str(local.ServiceRegionCode),int(local.WorldNo))
+
+## The spawned class itself, or a later form of it (npc_second_form523).
+static func _places(placed: Variant, npc_id: int) -> bool:
+	return placed == npc_id or (BANK.integer(placed,1) and preload("res://scripts/monsters/npc_second_form523.gd").follows(int(placed),npc_id))
 
 static func select(record: Dictionary, admission: Dictionary) -> Dictionary:
 	var source_only: bool = source_only_request(record)
@@ -256,7 +269,7 @@ static func select(record: Dictionary, admission: Dictionary) -> Dictionary:
 		return fail("current523_catalog_record_is_not_a_host_encounter",source_only)
 	for field: String in ["land", "territory", "territory_link", "spawn_view", "npc"]:
 		if not context.get(field) is Dictionary: return fail("current523_complete_admitted_npc_context_required",source_only)
-	if context.npc.get("ID") != npc_id or context.npc.get("Sprite") != sprite_id or context.spawn_view.get("ID") != view_id or context.spawn_view.get("NpcClassID") != npc_id or context.territory_link.get("ID") != territory_link_id:
+	if context.npc.get("ID") != npc_id or context.npc.get("Sprite") != sprite_id or context.spawn_view.get("ID") != view_id or not _places(context.spawn_view.get("NpcClassID"),npc_id) or context.territory_link.get("ID") != territory_link_id:
 		return fail("current523_npc_context_identity_differs",source_only)
 	var supplied: Dictionary = SOURCE.source_tables(record)
 	if not supplied.ok: return fail(str(supplied.get("reason","current523_original_visual_input_unavailable")),source_only)

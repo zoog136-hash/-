@@ -59,10 +59,10 @@ func _rules() -> void:
 	var fixed: Dictionary = {"id":"b","name":"나","book_name":"마법서 (나)","book_cost":90000}
 	for other: Dictionary in [{"id":"c","book_name":"마법서 (다)","book_cost":null},{"id":"d","book_name":"","book_cost":100}]:
 		check(DETAIL.learning_rows(other,catalog).is_empty(), "a skill without a book on sale names no merchant: "+str(other))
-	check(DETAIL.learning_rows(book,catalog) == [["획득처","마법 상인"]], "a 교본 names the merchant")
+	check(DETAIL.learning_rows(book,catalog) == [["구입","마법 상인"]], "a 교본 names the merchant")
 	catalog.unmet = "Lv.70 필요"
-	check(DETAIL.learning_rows(book,catalog) == [["획득처","마법 상인"],["조건","Lv.70 필요"]], "and the unmet condition")
-	check(DETAIL.learning_rows(fixed,catalog) == [["획득처","마법 상인"],["조건","Lv.70 필요"]], "a fixed-price class book is sold by the merchant too")
+	check(DETAIL.learning_rows(book,catalog) == [["구입","마법 상인"],["조건","Lv.70 필요"]], "and the unmet condition")
+	check(DETAIL.learning_rows(fixed,catalog) == [["구입","마법 상인"],["조건","Lv.70 필요"]], "a fixed-price class book is sold by the merchant too")
 	catalog.unmet = "선행 스킬 필요: 아주 긴 이름을 가진 선행 스킬(베테랑)"
 	var rows: Array = DETAIL.learning_rows(book,catalog)
 	check(rows.size() > 2 and rows.slice(2).all(func(row: Array) -> bool: return row[0] == "" and str(row[1]).length() <= DETAIL.ROW_LETTERS), "a long condition continues on untitled rows: "+str(rows))
@@ -159,7 +159,7 @@ func _original_detail(record: Dictionary, label: String) -> PackedStringArray:
 	var texts: PackedStringArray = _texts(window._detail._scene)
 	metrics[label] = last_open.merged({"detail_nodes":window._detail._scene.find_children("*","",true,false).size()})
 	check(not texts.has("요정/환술사"), label+": no row keeps the layout's placeholder")
-	check(texts.has(str(record.name)), label+": it is this skill")
+	check(texts.has(str(record.name).trim_suffix(" (장비)")) and not texts.has("(장비)"), label+": it is this skill")
 	await _shot(label)
 	await tap(center(_button(window._detail._scene,&"_close_pressed")))
 	check(not window.detail_is_open() and window.is_open() and window._scene.visible and window._scroll == scroll and window.selected() == str(record.id) and not hud.workspace.visible, label+": X returns to the same scroll and selection")
@@ -186,20 +186,20 @@ func _touch_route(ctl: Object) -> void:
 	var book: Dictionary = _pick(func(row: Dictionary) -> bool: return unlearned.call(row) and BOOKS.is_book(row) and str(row.book_name).begins_with(BOOKS.PREFIX) and str(catalog.reason(row,true)).begins_with("Lv."))
 	if check(not book.is_empty(), "an unlearned under-level 교본 skill"):
 		var texts: PackedStringArray = await _original_detail(book,"book")
-		check(texts.has("획득처") and texts.has("마법 상인") and texts.has("조건") and texts.has(str(catalog.reason(book,true))), "교본: where it is sold and the unmet level "+str(texts))
+		check(texts.has("구입") and texts.has("마법 상인") and texts.has("조건") and texts.has(str(catalog.reason(book,true))), "교본: where it is sold and the unmet level "+str(texts))
 	# 2. An original merchant book.
 	var native: Dictionary = _pick(func(row: Dictionary) -> bool: return unlearned.call(row) and original.has(str(row.id)))
 	if check(not native.is_empty(), "an unlearned skill of an original merchant book"):
 		var texts: PackedStringArray = await _original_detail(native,"original_book")
-		check(texts.has("획득처") and texts.has("마법 상인"), "original book: sold by the 마법 상인 "+str(texts))
+		check(texts.has("구입") and texts.has("마법 상인"), "original book: sold by the 마법 상인 "+str(texts))
 	# 3. Equipment skills have no known shop: no invented route.
 	var worn: Dictionary = _pick(func(row: Dictionary) -> bool: return unlearned.call(row) and row.has("equipment_spell523"))
-	if not worn.is_empty(): check(not (await _original_detail(worn,"equipment")).has("획득처"), "an equipment skill names no merchant")
+	if not worn.is_empty(): check(not (await _original_detail(worn,"equipment")).has("구입"), "an equipment skill names no merchant")
 	# 4. Learned: no learning rows; the back key closes only the detail; drag.
 	var learned: Dictionary = _pick(func(row: Dictionary) -> bool: return catalog.owned(row) and world._quickslot_registration_error("skill",str(row.id)).is_empty())
 	if check(not learned.is_empty(), "a learned skill that registers"):
 		var texts: PackedStringArray = await _original_detail(learned,"learned")
-		check(not texts.is_empty() and not texts.has("획득처") and not texts.has("조건"), "a learned skill has no learning rows "+str(texts))
+		check(not texts.is_empty() and not texts.has("구입") and not texts.has("조건"), "a learned skill has no learning rows "+str(texts))
 		if await _open_by_touch(learned):
 			for pressed: bool in [true,false]:
 				var key := InputEventKey.new()
@@ -239,6 +239,15 @@ func _use_by_second_tap(catalog: Object, unlearned: Callable) -> void:
 	window._hide_name()
 	await _quick_tap(at)
 	check(used.is_empty() and window.selected() == id and window.name_shown == id, "the first tap only selects and names "+str(spell.name))
+	check(not hud.message_label.is_visible_in_tree() or not hud.message_label.text.contains(str(spell.name)),"the name is not said a second time at the bottom: "+hud.message_label.text)
+	_band(window,"the tapped skill")
+	# The topmost skill inside the list; rows scrolled away are not tappable.
+	var top: float = window._scroll_area().get_global_transform_with_canvas().origin.y
+	var rows: Array = window._slots.values().filter(func(slot: Dictionary) -> bool: return slot.get("area") is Control and not str(slot.get("id","")).is_empty() and (slot.area as Control).get_global_transform_with_canvas().origin.y >= top-3.0)
+	rows.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return (a.area as Control).get_global_transform_with_canvas().origin.y < (b.area as Control).get_global_transform_with_canvas().origin.y)
+	if check(not rows.is_empty() and window.show_name(str(rows[0].id)), "the first shown row names its skill"): _band(window,"the first row's skill")
+	window.show_name(id)
+	check(window.title_of({"name":"힐 올 (장비)"}) == "힐 올", "(장비) stays out of the shown name")
 	world.mp = world.max_mp
 	var cost: int = int(catalog.resolve(spell).get("mp",0))
 	await _quick_tap(at)
@@ -256,6 +265,13 @@ func _use_by_second_tap(catalog: Object, unlearned: Callable) -> void:
 		await _quick_tap(other)
 		await _quick_tap(other)
 		check(used == [id] and window.name_shown == str(row.id), "an unlearned or passive skill is only named: "+str(row.name))
+
+## The name band never lies over the tabs above the list, nor over its own slot.
+func _band(shown: RefCounted, label: String) -> void:
+	var list: Rect2 = shown._scroll_area().get_global_transform_with_canvas()*Rect2(Vector2.ZERO,shown._scroll_area().size)
+	var hint: Label = shown.name_hint
+	var band: Rect2 = hint.get_global_transform_with_canvas()*Rect2(Vector2.ZERO,hint.size)
+	check(band.position.y >= list.position.y-1.0, "%s: the band stays under the tabs (%s, list %s)" % [label,band,list])
 
 ## Press and release in one frame: a held touch is another gesture.
 func _quick_tap(at: Vector2) -> void:
@@ -332,7 +348,7 @@ func _census(catalog: Object) -> void:
 		if skill.is_empty(): skill = record
 		var learning: Array = DETAIL.learning_rows(record,catalog)
 		counts.skills += 1
-		if not learning.is_empty() and learning[0][0] == "획득처": counts.merchant += 1
+		if not learning.is_empty() and learning[0][0] == "구입": counts.merchant += 1
 		if DETAIL.original_text(skill).is_empty():
 			# The original tables give map and item-only spells no description.
 			if not str(record.name).contains("맵") and not str(record.name).ends_with("(장비)"): own.append(record.name)

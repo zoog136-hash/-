@@ -178,6 +178,12 @@ func set_npc_names_visible(enabled: bool) -> void:
 		var label := holder.get_node_or_null("NpcName") as Label
 		if label != null: label.visible = enabled
 
+## 설정 > 픽업 셀렉터 사용: one name shows while its NPC is held.
+func set_name_held(id: String, held: bool) -> void:
+	var holder: Node2D = bodies.get(id)
+	var label := holder.get_node_or_null("NpcName") as Label if is_instance_valid(holder) else null
+	if label != null: label.visible = held or _names_visible or holder.get_meta("source523_placed_portal",false)
+
 func _register_body(id: String, holder: Node2D) -> void:
 	var label := holder.get_node_or_null("NpcName") as Label
 	if label != null: label.visible = _names_visible or holder.get_meta("source523_placed_portal",false)

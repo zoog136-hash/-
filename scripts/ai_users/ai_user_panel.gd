@@ -68,8 +68,9 @@ func refresh() -> void:
 		refresh())
 	toggle.toggle_mode = false
 	var siege: RefCounted=owner_service.siege
-	toggle.disabled=siege.active()
-	_label("켄트성 모의 공성전 · 현재 필드에서 AI와 5분 전투",body,15,UI.GOLD)
+	toggle.disabled=siege.active() or owner_service.war.running()
+	_castle_section()
+	_label("연습 · 켄트성 모의 공성전 · 현재 필드에서 AI와 5분 전투",body,15,UI.GOLD)
 	if siege.active():
 		var step: String=siege.TITLES[siege.run.stage]
 		var remaining: int=maxi(0,int(siege.run.deadline)-owner_service.state.now())
@@ -121,3 +122,44 @@ func refresh() -> void:
 		var recent: Array = owner_service.events.slice(maxi(0, owner_service.events.size() - 8))
 		recent.reverse()
 		for event: Dictionary in recent: _label(str(event.get("text","")), body, 12, UI.MUTED)
+
+## 켄트 성 공성전 (scripts/siege523/kent_war.gd): declaration, course and travel.
+func _castle_section() -> void:
+	var war: RefCounted=service().war
+	var now: Dictionary=war.status()
+	_label("켄트 성 공성전 · 매주 일요일 20:00",body,15,UI.GOLD)
+	if not now.ok:
+		_label(str(now.reason),body,13,UI.MUTED)
+		return
+	var act:=func(result: Dictionary)->void:
+		hud.show_message(str(result.reason))
+		refresh()
+	_label("성주: %s 혈맹%s"%[now.owner," · 연속 수성 %d회"%now.defended if now.mine and now.defended>0 else ""],body)
+	if now.running:
+		_label("진행 중 · 남은 시간 %s · 면류관 %s · 점령까지 %s"%[war.RULES.clock(now.left),"수호탑 자리에 떨어짐" if now.crown else now.holder+" 혈맹",war.RULES.clock(now.hold)],body)
+		if war.active():
+			var hp: Array=[]
+			for kind: String in war.RULES.GATES+["tower"]:
+				var object: Variant=war.objects.get(kind)
+				hp.append("%s %s"%[war.RULES.TITLES[kind],"파괴" if not is_instance_valid(object) else "%d/%d"%[object.hp,object.max_hp]])
+			_label(" · ".join(hp),body,13)
+		if now.crown and not war.player_holds():
+			_button("수호탑 자리에서 면류관 획득","CastleCrown",body,func()->void:
+				hud.show_message(str(war.claim().reason))
+				hud._close_workspace())
+		for place: String in (["gate","tower"] if war.player_holds() else ["left","center","right"]):
+			_button("%s(으)로 이동 · %d 아데나"%[war.RULES.PLACE_NAMES[place],war.RULES.data().travel],"CastleTravel_"+place,body,func()->void:
+				hud._close_workspace()
+				var moved: Dictionary=await war.travel(place)
+				if is_instance_valid(hud):hud.show_message(str(moved.reason)))
+	else:
+		_label("다음 공성까지 %s%s"%[war.RULES.clock(now.next)," · 선포함" if now.declared else ""],body)
+		var problem: String=war.declare_problem()
+		if now.declared:
+			_button("공성 선포 취소 (비용 반환)","CastleWithdraw",body,func()->void:act.call(war.withdraw()))
+		elif problem.is_empty():
+			_button("공성 선포 · %d 아데나"%war.RULES.data().cost,"CastleDeclare",body,func()->void:act.call(war.declare()))
+		else:_label(problem,body,13,UI.MUTED)
+	if not (now.last as Dictionary).is_empty():_label("지난 공성: %s 혈맹 승리 (%s)"%[war.side_name(str(now.last.winner)),str(now.last.reason)],body,12,UI.MUTED)
+	_button("켄트 성 관리 · 성주 혜택","CastleManage",body,func()->void:hud.open_kent_castle523())
+	_label("선포(일 19:00~20:00) → 성문 또는 서문·동문 파괴 → 수호탑 파괴 → 변신을 풀고 면류관 획득 → 20분 수호. 성을 가진 쪽이 그대로 30분을 지키면 수성입니다. 성문과 탑은 한 번 맞을 때마다 HP가 1씩 줄어듭니다.",body,12,UI.MUTED)

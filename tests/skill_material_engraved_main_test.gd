@@ -458,7 +458,7 @@ func buy(name: String, count: int) -> int:
 ## --- Material bookkeeping ---------------------------------------------------
 
 func cost_of(skill: Dictionary) -> Dictionary:
-	var toggle: bool = str(skill.get("mode","")) in ["toggle_proc","local_toggle"] or (skill.get("items",{}).is_empty() and not skill.get("proc_items",{}).is_empty())
+	var toggle: bool = str(skill.get("mode",""))=="toggle_proc" or (skill.get("items",{}).is_empty() and not skill.get("proc_items",{}).is_empty())
 	return skill.get("proc_items",{}) if toggle else skill.get("items",{})
 
 func original_materials(skill: Dictionary) -> Dictionary:
