@@ -23,12 +23,14 @@ var pack_provider: Callable
 ## source_sha256, supported_major_minor and autoplay_disabled=true. Its success
 ## proves mounting only. An adapter may expose play_source_animation(name,loop).
 var spine_factory: Callable
-## The roster shows the selected character without a tap asking for it: its
-## body is then read on a worker thread, and not at all when less memory than
-## BACKGROUND_BODY_MIN_BYTES is available (one log line says so). The creation
-## screen reads the body of the class the player tapped at once.
+## The lobby reads the bodies on a worker thread, and not when the phone lacks
+## the memory for this one (lobby_spine_mesh_factory.gd prepare_if_room). The
+## spine layer is "loading" until body_finished.
 var load_body_in_background: bool = false
-const BACKGROUND_BODY_MIN_BYTES: int = 300 * 1024 * 1024
+## Whether a body read in the background starts its idle clip by itself.
+var autoplay_body: bool = true
+## The background body is mounted, or its layer says why it is not.
+signal body_finished(state: Dictionary)
 var _job: BodyJob
 class BodyJob extends RefCounted:
 	var cancel := preload("res://scripts/characters/lobby_spine_mesh_stream.gd").Cancel.new()
@@ -38,12 +40,13 @@ class BodyJob extends RefCounted:
 	var entry: Dictionary
 	var result: Dictionary
 	var ticket: int
-	var task: int
+	var task: int = -1
+	var asked_frame: int = 0
 	var prepared: Dictionary
 	var textures: Dictionary
 	var filled: Dictionary
 	var node: Node2D
-	func read() -> void: prepared = factory.prepare(bundle,root,entry,cancel)
+	func read() -> void: prepared = factory.prepare_if_room(bundle,root,entry,cancel)
 	func fill() -> void: filled = factory.fill_player(node,prepared,textures)
 
 func _notification(what: int) -> void:
@@ -137,6 +140,14 @@ func showing_body(class_id: int, gender_id: int) -> bool:
 	for layer: Dictionary in _state.layers.values():
 		if layer.has("error"): return false
 	return true
+
+## True while the body of exactly this class and gender is being read: another
+## tap on it must not start the read again.
+func loading_body(class_id: int, gender_id: int) -> bool:
+	return _job != null and _state.get("class_id") == class_id and _state.get("gender_id") == gender_id
+
+func body_mounted() -> bool:
+	return bool(_state.get("layers",{}).get("spine",{}).get("mounted",false))
 
 func clear_selection() -> void:
 	_generation += 1
@@ -409,12 +420,10 @@ func _mount_body(created: Variant, result: Dictionary, source_sha256: String, ma
 	result.merge({"status":"mounted", "mounted":true, "playing":false, "runtime_bound":true},true)
 	return result
 
-## Background body: read and decode (worker) -> textures and player (main) ->
-## fill the player (worker) -> mount (main).
+## Background body: check the memory, read and decode (worker) -> textures and
+## player (main) -> fill the player (worker) -> mount (main). The worker starts
+## one frame later, when the previous body has been freed.
 func _start_body(factory: Script, bundle: Dictionary, pack_root: String, entry: Dictionary, result: Dictionary, ticket: int) -> Dictionary:
-	var available: int = int(OS.get_memory_info().get("available",-1))
-	if available >= 0 and available < BACKGROUND_BODY_MIN_BYTES:
-		return _layer_error(result,"low_memory","body_not_loaded_available_mb_%d" % (available / 1048576))
 	var job := BodyJob.new()
 	job.factory = factory
 	job.bundle = bundle
@@ -422,7 +431,7 @@ func _start_body(factory: Script, bundle: Dictionary, pack_root: String, entry: 
 	job.entry = entry
 	job.result = result
 	job.ticket = ticket
-	job.task = WorkerThreadPool.add_task(job.read,false,"lobby body read")
+	job.asked_frame = Engine.get_process_frames()
 	_job = job
 	set_process(true)
 	var loading: Dictionary = result.duplicate(true)
@@ -432,6 +441,9 @@ func _start_body(factory: Script, bundle: Dictionary, pack_root: String, entry: 
 func _process(_delta: float) -> void:
 	if _job == null:
 		set_process(false)
+		return
+	if _job.task < 0:
+		if Engine.get_process_frames() > _job.asked_frame: _job.task = WorkerThreadPool.add_task(_job.read,false,"lobby body read")
 		return
 	if not WorkerThreadPool.is_task_completed(_job.task): return
 	WorkerThreadPool.wait_for_task_completion(_job.task)
@@ -456,11 +468,12 @@ func _finish_body(job: BodyJob, created: Dictionary) -> void:
 	_job = null
 	set_process(false)
 	var ticket: int = job.ticket
-	var layer: Dictionary = _mount_body(created,job.result,job.bundle.source_sha256,job.bundle.major_minor,true,ticket)
+	var layer: Dictionary = _layer_error(job.result,"low_memory",created.error) if created.get("low_memory",false) else _mount_body(created,job.result,job.bundle.source_sha256,job.bundle.major_minor,true,ticket)
 	if ticket != _generation: return
 	_state.layers["spine"] = layer
 	_publish(ticket)
-	if ticket == _generation: play_idle(["spine"])
+	if ticket == _generation and autoplay_body: play_idle(["spine"])
+	if ticket == _generation: body_finished.emit(presentation_status())
 
 ## Stops a running background body and waits for its worker, which checks the
 ## request before each frame of the file.
@@ -469,7 +482,7 @@ func _cancel_body() -> void:
 	var job: BodyJob = _job
 	_job = null
 	job.cancel.requested = true
-	WorkerThreadPool.wait_for_task_completion(job.task)
+	if job.task >= 0: WorkerThreadPool.wait_for_task_completion(job.task)
 	if job.node != null: job.node.free()
 
 func _discard_unparented(value: Variant) -> void:

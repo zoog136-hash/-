@@ -10,10 +10,17 @@ extends SceneTree
 ##   selected character stands in Nd_Char_Appear;
 ## - original creation: each class box creates the class it is named after;
 ## - two resizes in one frame no longer leave the preview unfitted;
-## - a missing or changed picture stays empty and leaves a log line;
+## - while a body is read, or when it is missing, damaged or refused for lack
+##   of memory, both original screens show that class's own portrait, for every
+##   class and gender; a line of text when even the portrait is missing;
+## - a refused body comes with another tap on the selected slot; taps while a
+##   body is read do not start it again; the old body is freed first;
+## - on a display, the body changes the pixels of its place;
 ## - the streamed body reader gives exactly the poses of a whole read.
-## The Spine bodies are in the game pack's "lobby" section; give it with
-## TWILIGHT_SOURCE_LOBBY / _SHA256 where the pack at hand lacks it.
+## The original bodies are in the game pack's "lobby" section, which the 523
+## resource pack lacks: this check then draws its own test bodies (one plain
+## square under the 25 original names) and says so in evidence.bodies. The
+## original ones are lobby_character_body_original_test.gd's.
 ##   -- --source523-pack=<pack> [--shots=<dir>] [--phone-blend]
 const LOBBY := preload("res://scripts/characters/character_lobby.gd")
 const CREATE := preload("res://scripts/characters/original_lobby_create_window.gd")
@@ -26,6 +33,10 @@ const PACK := preload("res://scripts/ui/original_ui/source_pack.gd")
 const SCOPE := preload("res://scripts/ui/original_ui/source_lobby_scope.gd")
 const LOG := preload("res://scripts/boot/boot_progress_log.gd")
 const PRESENCE := preload("res://tests/pack_presence.gd")
+const FACTORY := preload("res://scripts/characters/lobby_spine_mesh_factory.gd")
+const CATALOG := preload("res://scripts/characters/class_catalog.gd")
+const SOURCES := preload("res://scripts/characters/lobby_source_catalog.gd")
+const SELECTION := preload("res://scripts/characters/lobby_source_selection.gd")
 const PAGE := "UI/Spine/page.png"
 const PICKS := [[1, 1, "CB_knight", "기사하나"], [2, 2, "CB_elf", "요정둘"]]
 var checks: int = 0
@@ -97,12 +108,22 @@ func run() -> void:
 	stream_checks()
 	portrait_refusals()
 	var pack: bool = PRESENCE.definitions() and not PORTRAIT.root().is_empty() and not OS.get_environment("TWILIGHT_SOURCE_UI").is_empty()
-	var body: bool = not OS.get_environment("TWILIGHT_SOURCE_LOBBY").is_empty()
 	evidence["pack"] = pack
-	evidence["lobby_bodies"] = body
 	if pack:
-		await own_screens(body)
-		await original_screens(body)
+		var given: bool = not OS.get_environment("TWILIGHT_SOURCE_LOBBY").is_empty()
+		evidence["bodies"] = "original" if given else "synthetic test squares"
+		var good: Dictionary = test_bodies("good", false)
+		var damaged: Dictionary = test_bodies("damaged", true)
+		if not given: use_bodies(good)
+		await own_screens()
+		await original_screens()
+		use_bodies(good)
+		await loading_checks()
+		for case: Array in [["missing", {}], ["damaged", damaged], ["low_memory", good]]:
+			use_bodies(case[1])
+			FACTORY.available_for_test = 40 * 1024 * 1024 if case[0] == "low_memory" else -1
+			await stand_in_checks(case[0])
+		FACTORY.available_for_test = -1
 	print("LOBBY_CHARACTER_PICTURES_RESULT ", JSON.stringify(PRESENCE.partial({"checks": checks, "failures": failures, "evidence": evidence}, pack, "the real lobby's class pictures")))
 	quit(0 if failures.is_empty() else 1)
 
@@ -203,7 +224,7 @@ func close_lobby() -> void:
 func own_portrait(class_id: int, gender: int) -> Texture2D:
 	return PORTRAIT.resolve(lobby.catalog.profile(class_id, gender).class_assets).get("texture")
 
-func own_screens(body: bool) -> void:
+func own_screens() -> void:
 	await open_lobby()
 	check(not lobby._original_ready() and lobby._panel_margin.visible, "without the startup add-on's lobby scope the lobby's own screen shows")
 	# All 25 original pictures are there, one per class and gender.
@@ -224,7 +245,8 @@ func own_screens(body: bool) -> void:
 			await tap(lobby.gender_row.get_node("Gender_%d" % gender), "gender %d" % gender)
 			check(lobby.portrait.is_visible_in_tree() and lobby.portrait.texture == own_portrait(pick[0], gender) and lobby.portrait.texture != null, "creation shows the portrait of %d/%d" % [pick[0], gender])
 			check(lobby.scroll.get_global_rect().intersects(lobby.portrait.get_global_rect()), "the portrait is in view")
-		await body_checks(body, pick)
+		await body_checks(lobby.source_presentation, "own creation %d/%d" % [pick[0], pick[1]])
+		check(lobby.portrait.is_visible_in_tree(), "the portrait stays beside the body on the own screen")
 		await shot("own_create_%d" % pick[0])
 		lobby.name_input.text = pick[3]
 		lobby.name_input.text_changed.emit(pick[3])
@@ -240,19 +262,52 @@ func own_screens(body: bool) -> void:
 	await shot("own_roster")
 	await close_lobby()
 
-func body_checks(body: bool, pick: Array) -> void:
-	var state: Dictionary = lobby.source_presentation.presentation_status()
-	if not body:
-		check(logged("lobby_character_missing", "class=%d" % pick[0]), "a class without its body leaves a log line")
-		return
-	if not check(state.layers.spine.get("mounted", false), "the body of %d is mounted" % pick[0]): return
+func body_checks(presentation: Control, label: String) -> void:
+	await body_settled(presentation)
+	var state: Dictionary = presentation.presentation_status()
+	if not check(state.layers.spine.get("mounted", false) and state.layers.spine.get("playing", false), label + ": the body is mounted and moves: " + str(state.layers.spine.get("error", ""))): return
+	check(presentation.is_visible_in_tree(), label + ": the body is visible")
 	await frames(8)
-	state = lobby.source_presentation.presentation_status()
+	state = presentation.presentation_status()
 	var fit: Dictionary = state.get("preview_fit", {})
-	if check(fit.get("ok", false), "the body is fitted to the preview after the form's resizes"):
-		check(Rect2(Vector2.ZERO, lobby.source_presentation.size).grow(1.0).encloses(fit.host_bounds), "the fitted body lies inside the preview")
+	if check(fit.get("ok", false), label + ": the body is fitted to its place"):
+		check(Rect2(Vector2.ZERO, presentation.size).grow(1.0).encloses(fit.host_bounds), label + ": the fitted body lies inside its place")
+	await pixel_checks(presentation, label)
 
-func original_screens(body: bool) -> void:
+func body_settled(presentation: Control) -> void:
+	var started: int = Time.get_ticks_msec()
+	while str(presentation.presentation_status().get("layers", {}).get("spine", {}).get("status")) == "loading" and Time.get_ticks_msec() - started < 60000: await process_frame
+	await frames(2)
+
+func body_image(presentation: Control) -> Image:
+	await frames(2)
+	await RenderingServer.frame_post_draw
+	var picture: Image = root.get_texture().get_image()
+	var area: Rect2 = presentation.get_global_transform_with_canvas() * Rect2(Vector2.ZERO, presentation.size)
+	var to_pixels: Vector2 = Vector2(picture.get_size()) / root.get_visible_rect().size
+	return picture.get_region(Rect2i(Rect2(area.position * to_pixels, area.size * to_pixels)).intersection(Rect2i(Vector2i.ZERO, picture.get_size())))
+
+## The same place with the body and with only the body hidden, everything
+## moving stopped: the difference is the body.
+func pixel_checks(presentation: Control, label: String) -> void:
+	if DisplayServer.get_name() == "headless": return
+	var body: Node2D = presentation._nodes.spine
+	paused = true
+	var shown: Image = await body_image(presentation)
+	body.hide()
+	var hidden: Image = await body_image(presentation)
+	body.show()
+	paused = false
+	var changed: int = 0
+	for y: int in range(0, shown.get_height(), 2):
+		for x: int in range(0, shown.get_width(), 2):
+			var before: Color = hidden.get_pixel(x, y)
+			var after: Color = shown.get_pixel(x, y)
+			if absf(before.r - after.r) + absf(before.g - after.g) + absf(before.b - after.b) > 0.1: changed += 1
+	evidence["body_pixels " + label] = changed * 4
+	check(changed > 100, label + ": the body changes the pixels of its place (%d)" % (changed * 4))
+
+func original_screens() -> void:
 	var dir: String = OS.get_environment("TWILIGHT_SOURCE_UI")
 	var sha: String = OS.get_environment("TWILIGHT_SOURCE_UI_SHA256")
 	var full = PACK.new()
@@ -268,7 +323,7 @@ func original_screens(body: bool) -> void:
 		check(skin._class_name(CREATE.CLASS_BOXES[box]) == {"CB_prince": "prince"}.get(box, box.trim_prefix("CB_")), "box %s creates the class of that name (%s)" % [box, skin._class_name(CREATE.CLASS_BOXES[box])])
 	var characters: Array = lobby.snapshot.characters
 	icon_checks(skin)
-	await roster_body_checks(skin, body)
+	await roster_body_checks(skin)
 	await shot("original_roster")
 	for entry: Dictionary in characters:
 		if str(entry.id) == lobby.selected_id: continue
@@ -276,7 +331,7 @@ func original_screens(body: bool) -> void:
 		check(lobby.selected_id == str(entry.id), "a slot tap selects")
 		break
 	icon_checks(skin)
-	await roster_body_checks(skin, body)
+	await roster_body_checks(skin)
 	await shot("original_roster_switched")
 	await tap(action(&"_create_requested"), "캐릭터 생성 slot")
 	check(skin.mode == "creation" and not is_instance_valid(skin.roster_character), "creation frees the roster's character")
@@ -288,13 +343,13 @@ func original_screens(body: bool) -> void:
 		await tap(action(&"_gender_requested", [pick[1]]), "original gender %d" % pick[1])
 		check(lobby.selected_class == pick[0] and lobby.selected_gender == pick[1], "original boxes choose %d/%d" % [pick[0], pick[1]])
 		check(lobby.source_presentation.get_parent().name == "Nd_Char_Appear", "the presentation is in Nd_Char_Appear")
-		await body_checks(body, pick)
+		await body_checks(lobby.source_presentation, "original creation %d/%d" % [pick[0], pick[1]])
+		check(not skin.stand_in.visible, "the body replaces the portrait")
 		await shot("original_create_%d" % pick[0])
 	await tap(action(&"_back_requested"), "이전")
 	check(skin.mode == "roster", "이전 returns to the roster")
 	# Leaving while the body is still being read stops the worker.
 	await close_lobby()
-	if body: bodies_same()
 
 func icon_checks(skin: Control) -> void:
 	var filled: Dictionary = skin.last_result.get("filled", {})
@@ -309,29 +364,182 @@ func icon_checks(skin: Control) -> void:
 			if node.has_meta("source_sprite") and node.get_meta("source_sprite").texture == texture and node.get_meta("source_sprite").is_visible_in_tree(): shown += 1
 		check(shown == 1, "%s is drawn once (%d)" % [name, shown])
 
-func roster_body_checks(skin: Control, body: bool) -> void:
+func roster_body_checks(skin: Control) -> void:
 	var entry: Dictionary = lobby._roster_character(lobby.selected_id)
 	var character: Variant = skin.roster_character
 	if not check(is_instance_valid(character) and character.get_parent().name == "Nd_Char_Appear", "the selected character has the layout's Nd_Char_Appear slot"): return
 	var state: Dictionary = character.presentation_status()
 	check(state.class_id == int(entry.class_id) and state.gender_id == int(entry.gender_id), "it is the selected class and gender")
-	if not body: return
-	var started: int = Time.get_ticks_msec()
-	while character.presentation_status().layers.spine.get("status") == "loading" and Time.get_ticks_msec() - started < 60000: await process_frame
-	evidence["roster_body_ms"] = Time.get_ticks_msec() - started
-	await frames(8)
-	state = character.presentation_status()
-	check(state.layers.spine.get("mounted", false) and state.layers.spine.get("playing", false), "its body is mounted and moves: " + str(state.layers.spine.get("error", "")))
-	check(state.get("preview_fit", {}).get("ok", false), "its body is fitted")
+	await body_checks(character, "roster %d/%d" % [int(entry.class_id), int(entry.gender_id)])
+	check(not skin.stand_in.visible, "the body replaces the portrait")
 
-## The real bodies at hand: streamed poses equal the whole read.
-func bodies_same() -> void:
-	var folder: String = OS.get_environment("TWILIGHT_SOURCE_LOBBY")
-	var manifest: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(folder.path_join("original_ui.json")))
-	var compared: int = 0
-	for path: String in manifest.lobby_spines:
-		var entry: Dictionary = manifest.lobby_spines[path].mesh_bake
-		if compared >= 2 or not FileAccess.file_exists(folder.path_join(entry.path)): continue
-		same_poses(folder.path_join(entry.path), entry.sha256, path.get_file())
-		compared += 1
-	evidence["bodies_compared"] = compared
+func digest(bytes: PackedByteArray) -> String:
+	var context := HashingContext.new()
+	context.start(HashingContext.HASH_SHA256)
+	context.update(bytes)
+	return context.finish().hex_encode()
+
+func write(path: String, bytes: PackedByteArray) -> void:
+	DirAccess.make_dir_recursive_absolute(path.get_base_dir())
+	var file := FileAccess.open(path, FileAccess.WRITE)
+	file.store_buffer(bytes)
+	file.close()
+
+## A lobby pack with one test body under the original names of all 25 classes
+## and genders; `damaged`: the body file differs from its pin.
+func test_bodies(name: String, damaged: bool) -> Dictionary:
+	var folder: String = ProjectSettings.globalize_path("user://lobby_pictures_test").path_join(name)
+	var picture := Image.create_empty(16, 16, false, Image.FORMAT_RGBA8)
+	picture.fill(Color(0.9, 0.2, 0.7))
+	var atlas := "UI/Spine/test.atlas"
+	var members: Dictionary = {PAGE: picture.save_png_to_buffer(), atlas: "page.png\nsize: 16,16\n".to_utf8_buffer()}
+	var source: PackedByteArray = JSON.stringify({"skeleton": {"spine": "3.6.52"}, "animations": {"idle": {}}}).to_utf8_buffer()
+	var pose: Dictionary = {"batches": [{"page": PAGE, "blend": "normal", "color": [1.0, 1.0, 1.0, 1.0], "positions": [0, 0, 300, 0, 300, 500, 0, 500], "uvs": [0, 0, 1, 0, 1, 1, 0, 1], "indices": [0, 1, 2, 2, 3, 0]}]}
+	var mesh: PackedByteArray = JSON.stringify({"schema": FACTORY.SCHEMA, "coordinate_space": "godot_y_down", "premultiplied_alpha": false,
+		"source": {"runtime_git": FACTORY.RUNTIME_GIT, "json_sha256": digest(source), "atlas_sha256": digest(members[atlas]), "spine_version": "3.6.52", "pages": {PAGE: {"sha256": digest(members[PAGE]), "bytes": members[PAGE].size()}}},
+		"setup": pose, "clips": {"idle": {"duration": 1.0, "fps": 1.0, "frames": [{"time": 0.0}.merged(pose), {"time": 1.0}.merged(pose)]}}}).to_utf8_buffer()
+	var entry: Dictionary = {"path": "derived/spine/test.mesh.json", "bytes": mesh.size(), "sha256": digest(mesh), "compression": "none"}
+	if damaged: mesh[mesh.size() - 2] = 32
+	write(folder.path_join(entry.path), mesh)
+	var spines: Dictionary = {}
+	for profile: Array in profiles():
+		var path: String = SOURCES.new().resolve(profile[0], profile[1]).spine.path
+		members[path] = source
+		spines[path] = {"atlas": atlas, "mesh_bake": entry}
+	var files: Dictionary = {}
+	for member: String in members:
+		write(folder.path_join("originals").path_join(member), members[member])
+		files[member] = {"bytes": members[member].size(), "sha256": digest(members[member])}
+	var manifest: PackedByteArray = JSON.stringify({"schema": "twilight-original-ui-v1", "files": files, "scenes": {}, "atlases": {}, "blockers": [], "lobby_spines": spines,
+		"lobby_source": {"kind": "twilight.source523.lobby-input.v1", "source_snapshot": "patch523", "definition_sha256": SELECTION.DEFINITIONS.SOURCE_SHA, "files_info_sha256": SELECTION.FILES_INFO_SHA}}).to_utf8_buffer()
+	write(folder.path_join("original_ui.json"), manifest)
+	return {"root": folder, "sha": digest(manifest)}
+
+func use_bodies(bodies: Dictionary) -> void:
+	OS.set_environment("TWILIGHT_SOURCE_LOBBY", str(bodies.get("root", "")))
+	OS.set_environment("TWILIGHT_SOURCE_LOBBY_SHA256", str(bodies.get("sha", "")))
+
+var _profiles: Array = []
+func profiles() -> Array:
+	if not _profiles.is_empty(): return _profiles
+	var catalog = CATALOG.new()
+	catalog.configure()
+	for row: Dictionary in catalog.classes:
+		for gender: int in row.genders: _profiles.append([int(row.id), gender])
+	return _profiles
+
+class MemoryStore extends RefCounted:
+	var characters: Array[Dictionary] = []
+	func open() -> Dictionary: return {"ok": true, "characters": characters.duplicate(true), "selected": characters[0].id, "legacy": false, "upgrade": false}
+
+func open_with(wanted: Array) -> void:
+	var store := MemoryStore.new()
+	for profile: Array in wanted: store.characters.append({"id": "c%d_%d" % profile, "name": "시험%d_%d" % profile, "class_id": profile[0], "gender_id": profile[1], "level": 1})
+	lobby = LOBBY.new()
+	lobby.store = store
+	root.add_child(lobby)
+	await frames(3)
+
+## The original screens show `profile`'s own portrait, near its own size and
+## in view, and no body.
+func stand_in_shown(presentation: Control, profile: Array, label: String) -> void:
+	var stand_in: Control = lobby.original_skin.stand_in
+	var picture: TextureRect = stand_in.get_node("Portrait")
+	check(not presentation.body_mounted() and picture.is_visible_in_tree() and picture.texture != null and picture.texture == own_portrait(profile[0], profile[1]), "%s: the portrait of %d/%d stands in" % [label, profile[0], profile[1]])
+	check(root.get_visible_rect().encloses(picture.get_global_transform_with_canvas() * Rect2(Vector2.ZERO, picture.size)) and picture.size == picture.texture.get_size() and not (stand_in.get_node("Missing") as Control).visible, "%s: %d/%d in view at its own size" % [label, profile[0], profile[1]])
+
+func stand_in_checks(label: String) -> void:
+	var expected: Dictionary = {"missing": "pack_unselected", "damaged": "renderer_error", "low_memory": "low_memory"}
+	var all: Array = profiles()
+	for part: Array in [all.slice(0, 13), all.slice(13, 23), all.slice(23)]:
+		await open_with(part)
+		var skin: Control = lobby.original_skin
+		if not check(is_instance_valid(skin) and skin.active() and skin.mode == "roster", label + ": the original roster shows"): return
+		for profile: Array in part:
+			lobby._select("c%d_%d" % profile)
+			await body_settled(skin.roster_character)
+			check(skin.roster_character.presentation_status().layers.spine.status == expected[label], "%s: %s" % [label, skin.roster_character.presentation_status().layers.spine.get("status")])
+			stand_in_shown(skin.roster_character, profile, label + " roster")
+		await shot("stand_in_roster_%s_%d" % [label, part.size()])
+		if part.size() > 2:
+			await close_lobby()
+			continue
+		if label == "low_memory":
+			# Memory is free again: a tap on the selected slot brings the body.
+			FACTORY.available_for_test = 4096 * 1024 * 1024
+			lobby._select("c%d_%d" % part[0])
+			await body_settled(skin.roster_character)
+			FACTORY.available_for_test = 40 * 1024 * 1024
+			lobby._select("c%d_%d" % part[1])
+			await body_settled(skin.roster_character)
+			check(not skin.roster_character.body_mounted() and skin.stand_in.visible, "refused before the second tap")
+			FACTORY.available_for_test = 4096 * 1024 * 1024
+			await tap(action(&"_select_requested", ["c%d_%d" % part[1]]), "the selected slot")
+			await body_settled(skin.roster_character)
+			check(skin.roster_character.body_mounted() and not skin.stand_in.visible, "a tap on the selected slot reads the refused body")
+			FACTORY.available_for_test = 40 * 1024 * 1024
+		await tap(action(&"_create_requested"), "캐릭터 생성 slot")
+		check(not skin.stand_in.visible, label + ": no picture before a class is chosen")
+		for profile: Array in all:
+			lobby._choose_class(profile[0])
+			lobby._choose_gender(profile[1])
+			await body_settled(lobby.source_presentation)
+			stand_in_shown(lobby.source_presentation, profile, label + " creation")
+		await shot("stand_in_create_" + label)
+		if label == "missing": await missing_portrait_checks(skin)
+		await close_lobby()
+	check(logged("lobby_character_missing", {"missing": "original_lobby_pack_not_selected", "damaged": "mesh_bake_hash_mismatch", "low_memory": "available_mb_40"}[label]), label + " leaves a log line with its reason")
+
+## Not even the portrait file: a line of text on the screen, no other picture.
+func missing_portrait_checks(skin: Control) -> void:
+	var saved: String = OS.get_environment("TWILIGHT_SOURCE523_IMAGES")
+	OS.set_environment("TWILIGHT_SOURCE523_IMAGES", ProjectSettings.globalize_path("user://lobby_pictures_test/empty"))
+	lobby._choose_class(1)
+	lobby._choose_gender(1)
+	await frames(2)
+	if PORTRAIT.root() != saved:
+		check(skin.stand_in.get_node("Missing").is_visible_in_tree() and not skin.stand_in.get_node("Portrait").visible, "a missing portrait is said on the screen")
+		check(logged("lobby_portrait_missing", "file_missing"), "and leaves a log line")
+		await shot("stand_in_text")
+	OS.set_environment("TWILIGHT_SOURCE523_IMAGES", saved)
+
+## Reading takes frames; meanwhile the portrait shows, taps do not restart the
+## read and the previous body is gone.
+func loading_checks() -> void:
+	await open_with([[1, 1]])
+	var skin: Control = lobby.original_skin
+	if not check(is_instance_valid(skin) and skin.active(), "the original roster shows"): return
+	await body_settled(skin.roster_character)
+	await tap(action(&"_create_requested"), "캐릭터 생성 slot")
+	lobby._choose_class(1)
+	skin._gender_tapped(1)
+	var presentation: Control = lobby.source_presentation
+	check(presentation.loading_body(1, 1), "the creation reads the body in the background")
+	stand_in_shown(presentation, [1, 1], "while reading")
+	var job: RefCounted = presentation._job
+	skin._gender_tapped(1)
+	lobby._choose_gender(1)
+	check(job != null and presentation._job == job, "more taps on the same gender keep the running read")
+	await body_settled(presentation)
+	check(presentation.body_mounted() and not skin.stand_in.visible, "then the body takes the portrait's place")
+	var old: WeakRef = weakref(presentation._nodes.spine)
+	skin._gender_tapped(2)
+	stand_in_shown(presentation, [1, 2], "gender swap")
+	while presentation._job != null and presentation._job.task < 0: await process_frame
+	check(old.get_ref() == null, "the old body is freed before the new one is read")
+	await body_settled(presentation)
+	check(presentation.body_mounted() and presentation.presentation_status().gender_id == 2, "the other gender's body is shown")
+	check(FACTORY.available_bytes() > 0, "MemAvailable is read")
+	await close_lobby()
+	# An old character without a gender: each choice carries its own portrait.
+	lobby = LOBBY.new()
+	var store := MemoryStore.new()
+	store.characters.append({"id": "old", "name": "옛캐릭터", "class_id": 2, "gender_id": 0, "level": 1})
+	lobby.store = store
+	root.add_child(lobby)
+	await frames(3)
+	for gender: int in [1, 2]:
+		var choice := lobby.content.get_node("LegacyGender_old_%d" % gender) as Button
+		check(choice.icon != null and choice.icon == own_portrait(2, gender), "the gender choice %d shows its portrait" % gender)
+	check((lobby.content.get_node("Character_old") as Button).icon == null, "the row itself guesses no gender")
+	await close_lobby()

@@ -14,6 +14,8 @@ const PANEL_WIDTH := 860.0
 const PORTRAIT_HEIGHT := 120.0
 const PREVIEW_HEIGHT := 240.0
 const ROW_PORTRAIT_WIDTH := 64
+## Shown where a character's picture belongs when the pack has none to show.
+const PICTURE_MISSING := "캐릭터 그림을 불러오지 못했습니다."
 const ENTER_STYLE := &"RosterEnterButton"
 # Native buttons suppress taps after a drag. Forward that drag to the roster
 # scroll before the button marks it handled, so long lists work on touch too.
@@ -39,6 +41,8 @@ var selected_gender: int = 0
 var busy: bool = false
 var content: VBoxContainer
 var _roster_actions: HBoxContainer
+## Classes whose missing portrait this lobby already wrote to the log.
+var _portrait_logged: Dictionary = {}
 var status: Label
 var scroll: ScrollContainer
 var name_input: LineEdit
@@ -149,11 +153,20 @@ func original_screen_changed(shown: bool) -> void:
 func _show_row_portraits() -> void:
 	if not is_instance_valid(content): return
 	for entry: Dictionary in snapshot.get("characters", []):
-		var row := content.get_node_or_null("Character_" + str(entry.get("id", ""))) as Button
-		if row == null or row.icon != null or int(entry.get("gender_id", 0)) == 0: continue
-		row.icon = _class_portrait({"class_id":int(entry.get("class_id", 0)),"gender_id":int(entry.gender_id)}).get("texture") as Texture2D
-		row.expand_icon = true
-		row.add_theme_constant_override("icon_max_width", ROW_PORTRAIT_WIDTH)
+		var id: String = str(entry.get("id", ""))
+		var class_id: int = int(entry.get("class_id", 0))
+		var gender: int = int(entry.get("gender_id", 0))
+		if gender > 0: _show_button_portrait("Character_" + id, class_id, gender)
+		else:
+			# An old character without a gender: each choice shows its own.
+			for choice: int in [1, 2]: _show_button_portrait("LegacyGender_%s_%d" % [id, choice], class_id, choice)
+
+func _show_button_portrait(button_name: String, class_id: int, gender: int) -> void:
+	var button := content.get_node_or_null(button_name) as Button
+	if button == null or button.icon != null: return
+	button.icon = _class_portrait({"class_id":class_id,"gender_id":gender}).get("texture") as Texture2D
+	button.expand_icon = true
+	button.add_theme_constant_override("icon_max_width", ROW_PORTRAIT_WIDTH)
 
 func _restore_portrait(revision: int) -> void:
 	if revision != source_selection_revision or not is_instance_valid(portrait) or not _panel_margin.visible: return
@@ -407,6 +420,9 @@ func _show_creation() -> void:
 	source_presentation = PRESENTATION.new()
 	source_presentation.name = "SourceLobbyPresentation"
 	source_presentation.custom_minimum_size.y = PREVIEW_HEIGHT
+	source_presentation.load_body_in_background = true
+	source_presentation.autoplay_body = not FLAGS.developer_ui()
+	source_presentation.body_finished.connect(_body_finished)
 	source_presentation.hide()
 	content.add_child(source_presentation)
 	source_animation_controls = VBoxContainer.new()
@@ -469,7 +485,8 @@ func _choose_gender(gender: int) -> void:
 	selected_gender = gender
 	for node: Node in gender_row.get_children(): node.button_pressed = node.name == "Gender_%d" % gender
 	var stats: Dictionary = profile.stats
-	var presented: Dictionary = source_presentation.select_profile(selected_class,gender)
+	# A second tap on the gender whose body is being read keeps that read.
+	var presented: Dictionary = source_presentation.presentation_status() if source_presentation.loading_body(selected_class,gender) else source_presentation.select_profile(selected_class,gender)
 	source_presentation.visible = presented.get("has_layers",false)
 	_source_controls(presented)
 	details.text = "%s · STR %d / DEX %d / CON %d / INT %d / WIS %d / CHA %d" % [profile.name,stats.str,stats.dex,stats.con,stats.int,stats.wis,stats.cha]
@@ -485,6 +502,16 @@ func _choose_gender(gender: int) -> void:
 		_reveal_creation_preview(preview,source_selection_revision)
 	_refresh_create()
 
+## The background body is there, or its layer says why not.
+func _body_finished(state: Dictionary) -> void:
+	if not is_instance_valid(source_presentation) or selected_gender == 0: return
+	source_presentation.visible = state.get("has_layers",false)
+	if FLAGS.developer_ui():
+		_source_controls(state)
+		details.tooltip_text = _source_note(state)
+	if source_presentation.visible: _reveal_creation_preview(source_presentation,source_selection_revision)
+	elif _panel_margin.visible and not portrait.visible: details.text += "\n" + PICTURE_MISSING
+
 func _source_portrait(context: Dictionary) -> Dictionary:
 	return _class_portrait(context)
 
@@ -497,7 +524,9 @@ func _class_portrait(context: Dictionary) -> Dictionary:
 		found = (load(PORTRAIT_PATH) as Script).resolve(context)
 	else:
 		found = CLASS_PORTRAIT.resolve(catalog.profile(int(context.class_id),int(context.gender_id)).get("class_assets",{}))
-	if found.get("texture") == null:
+	var key: String = "%s/%s" % [context.class_id,context.gender_id]
+	if found.get("texture") == null and not _portrait_logged.has(key):
+		_portrait_logged[key] = true
 		BOOT_LOG.mark("lobby_portrait_missing",{"class":context.class_id,"gender":context.gender_id,"reason":str(found.get("reason",""))})
 	return found
 
@@ -510,6 +539,7 @@ func _clear_source_controls() -> void:
 func _source_note(state: Dictionary) -> String:
 	var body: Dictionary = state.get("layers",{}).get("spine",{})
 	if body.get("status") == "missing_runtime": return "원본 Spine 재생기 미설치 · 사용 가능한 전후 효과만 미리보기합니다."
+	if body.get("status") == "loading": return "원본 캐릭터를 불러오는 중입니다."
 	if state.get("has_layers",false): return "원본 연출 미리보기 · 아래 클립을 선택해 재생할 수 있습니다."
 	if not state.get("ok",false): return "원본 로비 연결을 확인하지 못했습니다. 캐릭터 생성은 가능합니다."
 	return "원본 로비 연출 파일이 준비되지 않았습니다. 캐릭터 생성은 가능합니다."

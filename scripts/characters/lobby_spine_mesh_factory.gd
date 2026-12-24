@@ -10,6 +10,12 @@ const MAX_PAGE_PIXELS := 16 * 1024 * 1024
 const STREAM := preload("res://scripts/characters/lobby_spine_mesh_stream.gd")
 ## Larger files are read frame by frame (lobby_spine_mesh_stream.gd).
 const STREAM_BYTES := 4 * 1024 * 1024
+## Measured peaks above the start (Linux, static memory): 33 MB body and 3
+## pages 99 MB, 59 MB and 2 pages 107 MB, 123 MB and 5 pages 175 MB. These
+## give 109, 117 and 202 MB.
+const POSES_PER_FILE_BYTE := 0.8
+const BYTES_PER_PAGE_PIXEL := 12
+const READER_BYTES := 48 * 1024 * 1024
 
 static func _fail(code: String) -> Dictionary:
 	return {"ok":false,"error":code}
@@ -102,6 +108,48 @@ static func _png_size(bytes: PackedByteArray) -> Vector2i:
 		height = (height << 8) | bytes[20 + i]
 	if width <= 0 or height <= 0 or width > 16384 or height > 16384 or width * height > MAX_PAGE_PIXELS: return Vector2i.ZERO
 	return Vector2i(width,height)
+
+## Memory left to the rest of the phone after a body is read. The 523.1380
+## phone ended at 69 MB available, so a read never plans to go near that.
+const RESERVE_BYTES := 128 * 1024 * 1024
+## Tests: the available bytes to report instead of the measured ones.
+static var available_for_test: int = -1
+
+## What reading this body needs at its peak: its packed poses, each page as an
+## image, as its upload and as a texture, and the reader's own buffers.
+static func needed_bytes(bundle: Dictionary, entry: Dictionary) -> int:
+	var pixels: int = 0
+	for path: String in bundle.pages:
+		var size: Vector2i = _png_size(bundle.pages[path].bytes)
+		pixels += size.x * size.y
+	return int(int(entry.get("bytes",0)) * POSES_PER_FILE_BYTE) + pixels * BYTES_PER_PAGE_PIXEL + READER_BYTES
+
+## The kernel's MemAvailable in bytes, -1 when it cannot be read. Not
+## OS.get_memory_info(): its "available" is only the unused memory (measured
+## 6.7 GB beside a MemAvailable of 13.7 GB), without the reclaimable cache.
+## On Android the engine cannot open /proc, so it is asked through cat, as
+## boot_progress_log.gd does: call this on a worker thread.
+static func available_bytes() -> int:
+	if available_for_test >= 0: return available_for_test
+	var text: String = ""
+	if OS.has_feature("android"):
+		var output: Array = []
+		if OS.execute("/system/bin/cat",["/proc/meminfo"],output) == 0 and not output.is_empty(): text = str(output[0])
+	else:
+		var file := FileAccess.open("/proc/meminfo",FileAccess.READ)
+		if file != null: text = file.get_buffer(4096).get_string_from_ascii()
+	for line: String in text.split("\n"):
+		if line.begins_with("MemAvailable:"): return line.trim_prefix("MemAvailable:").strip_edges().get_slice(" ",0).to_int() * 1024
+	return -1
+
+## prepare() when the phone has room for this body; {"low_memory": true} when
+## not. Without a reading the body is loaded.
+static func prepare_if_room(bundle: Dictionary, root_path: String, entry: Dictionary, cancel: STREAM.Cancel = null) -> Dictionary:
+	var available: int = available_bytes()
+	var needed: int = needed_bytes(bundle,entry) + RESERVE_BYTES
+	if available >= 0 and available < needed:
+		return {"ok":false,"low_memory":true,"error":"available_mb_%d_needed_mb_%d" % [available/1048576,needed/1048576]}
+	return prepare(bundle,root_path,entry,cancel)
 
 ## Reads, checks and decodes everything that needs no drawing or node work,
 ## so a worker thread can run it until `cancel` is requested.

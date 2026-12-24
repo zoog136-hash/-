@@ -500,7 +500,8 @@
    "reason": "축복 부여 메시지, 축복 장비 용해, 제련 효과 표시, 일괄 용해 버튼을 원본 강화 창과 가방에서 터치해 확인하므로 원본 정의와 화면 팩이 필요하다."
   },
   "lobby_character_pictures_main_test": {
-   "reason": "Needs the original pack: the real lobby with touches, the fallback and the original screens, checks every class portrait, slot icon and the selected character's place. Without the pack only the fit, body reader and refusal parts run (reported as skipped). The Spine body parts also need the game pack's lobby section (TWILIGHT_SOURCE_LOBBY); evidence.lobby_bodies says whether they ran."
+   "reason": "Needs the original pack: the real lobby with touches on the fallback and the original screens: every class portrait, slot icon, the character's place, and the portrait standing in for a missing, damaged or refused body for every class and gender. Compares drawn frames with the body shown and hidden. The resource pack has no lobby bodies, so it draws its own test squares (evidence.bodies); the original bodies are lobby_character_body_original_test's.",
+   "display": true
   },
   "loading_tables_memo_test": {
    "reason": "Needs the installed 523 definitions ZIP: stores used tables, then changes one bake file, the bake or the ZIP between two loading passes and requires a full check; without the pack only the write counter and file stamps run (reported as skipped)."
