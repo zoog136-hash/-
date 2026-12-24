@@ -14,8 +14,10 @@ extends RefCounted
 ## lines at that SlotSet's original position) with the 전체 / 오만 / 신념 /
 ## 지배 tabs (DominationStoneGroup.TowerID -> DominationStoneTower name);
 ## tapping a stone registers it in (or removes it from) the FusionBox.
-## Not connected (reported): its sort popup, back button, count and tooltip,
-## and the probability popup. UI52 lacks the two original projects of
+## The 지배석 tab opens the same inventory for a tapped stone slot. 합성 확률
+## opens the original probability popup of the alchemy screens with each
+## possible stone. Not connected (reported): the inventory's sort popup, back
+## button and tooltip. UI52 lacks the two original projects of
 ## Tab_Dismantle: their records come from the complete manifest and the a9
 ## add-on (_dismantle_pack). Their absence does not disable other tabs.
 const Scene=preload("res://scripts/ui/original_ui/sprite_scene.gd")
@@ -26,6 +28,24 @@ const SRC=preload("res://scripts/domination/domination_stone_source.gd")
 const ExtendedPack=preload("res://scripts/ui/original_ui/source_extended_scene_pack.gd")
 const Quest=preload("res://scripts/domination/domination_stone_quest.gd")
 const Dismantle=preload("res://scripts/domination/domination_stone_dismantle.gd")
+const Kit=preload("res://scripts/ui/original_ui/source_main_window_kit.gd")
+const SourceImages=preload("res://scripts/ui/source523_image_assets.gd")
+const INVENTORY="UI/DominationStone/DominationStone_Inventory.csb"
+const POPUP="UI/Alchemy/Alchemy_Popup_Probability.csb"
+const POPUP_ROW="UI/Alchemy/Alchemy_List_Probability.csb"
+const ROW_SET_TITLE="UI/DominationStone/DominationStone_List_OptionEffect_Text_Title.csb"
+const ROW_SET_INFO="UI/DominationStone/DominationStone_List_OptionEffect_Text_Info.csb"
+## Records UI52 lacks, all in the complete manifest: [offset, length, SHA-256].
+const SPANS={POPUP:[3058519,26031,"121d52d4ff79f57ce6ec45cb649617e170cf3a0f6aded9e894b53b456e099e25"],
+	POPUP_ROW:[2948050,24094,"b068337140a1b767d83b8b64ad9f710a2b14f3dedde43e120833ab754b394086"],
+	ROW_SET_TITLE:[73344066,5532,"d658e44a8e1bc7d69d5f0618552599f82d3b64ffbe9c605be9d37eaa6c726972"],
+	ROW_SET_INFO:[73338657,5338,"324a2bfa427b13e4433413adcb90ec40d765cba62ea0a9f878337ec4beededcc"]}
+## The grade colours of Tab_Fusion's own 희귀 / 영웅 / 전설 labels.
+const GRADE_COLORS={3:[0,162,255],4:[225,33,33],5:[155,50,255]}
+## A stone's grade -> its lit nodes in DominationStone_List_Stone01-03.
+const STONE_LIGHTS={3:"Blue",4:"Red",5:"Purple"}
+## The lines DominationStone_Inventory's 358 high view shows.
+const INVENTORY_LINES: int=5
 const TAB_DISMANTLE="UI/DominationStone/DominationStone_Tab_Dismantle.csb"
 const DISMANTLE_BOX="UI/DominationStone/DominationStone_DismantleBox.csb"
 ## The records UI52 lacks: [offset, length, SHA-256] in the complete manifest
@@ -113,11 +133,22 @@ var last_result: Dictionary={}
 var _disabled: Dictionary={}
 ## Node keys of the mounted window (for tests and image updates).
 var _last_out: Dictionary={}
+## The spec, tab and inventory lines the mounted window was built from.
+var _shown: Dictionary={}
+var _shown_tab: String=""
+var _lines: Array=[]
+var _slot_pictures: Array=[]
+## The 지배석 tab's stone slot whose inventory is open (-1: none).
+var _choosing: int=-1
+var _popup: Node2D
+## Item classes the roulette of a just finished merge runs past its result.
+var _reel: Array=[]
 
 func configure(pack: RefCounted, hud: Node) -> Dictionary:
 	for member: String in REQUIRED:
 		if not pack.manifest.get("scenes",{}).has(member):return {"ok":false,"handled":false,"code":"source_domination_window_member_missing","member":member}
-	_pack=pack
+	var wider: RefCounted=ExtendedPack.over(pack,SPANS)
+	_pack=wider if wider!=null else pack
 	_hud=weakref(hud)
 	return {"ok":true,"configured":true}
 
@@ -130,6 +161,7 @@ func open(parent: Node, world: Node) -> Dictionary:
 	_world=weakref(world)
 	_fusion.clear()
 	_result={}
+	_choosing=-1
 	if _tab=="dismantle" and not _dismantle_pack():_tab="power"
 	return _stage()
 
@@ -145,6 +177,9 @@ func close() -> void:
 		_narrow_pack=null
 	var previous: Node2D=_scene
 	_scene=null
+	_popup=null
+	_lines=[]
+	_shown={}
 	if is_instance_valid(previous) and not previous.is_queued_for_deletion():
 		previous.hide()
 		previous.queue_free()
@@ -167,10 +202,18 @@ func _bind(member: String, key: String, chain: Array, spec: Dictionary, out: Dic
 	if MEMBER_SCOPES.has(member):
 		for offset: int in MEMBER_SCOPES[member]:roots.append(Scene._node_at_offset(tree,offset))
 	else:roots=tree.get("children",[])
-	for node: Dictionary in roots:_walk(node,key,chain,spec,scope,bindings,external,out,reads)
+	# A rule can match only a node of its own last name (as in the window kit).
+	var rules: Dictionary=spec
+	if not spec.has(""):
+		rules={"":true}
+		for pattern: String in spec:
+			var leaf: String=pattern.get_file()
+			if not rules.has(leaf):rules[leaf]=[]
+			rules[leaf].append(["/"+pattern,spec[pattern]])
+	for node: Dictionary in roots:_walk(node,key,chain,rules,scope,bindings,external,out,reads)
 	return {"scope":scope,"bindings":bindings}
 
-func _walk(node: Dictionary, parent_key: String, chain: Array, spec: Dictionary, scope: Array[int], bindings: Dictionary, external: Array, out: Dictionary, reads: Dictionary) -> void:
+func _walk(node: Dictionary, parent_key: String, chain: Array, rules: Dictionary, scope: Array[int], bindings: Dictionary, external: Array, out: Dictionary, reads: Dictionary) -> void:
 	if node.is_empty():return
 	var options: Dictionary=node.get("options",{})
 	var widget: Dictionary=options.get("widgetOptions",options.get("nodeOptions",options))
@@ -178,8 +221,9 @@ func _walk(node: Dictionary, parent_key: String, chain: Array, spec: Dictionary,
 	var key: String=parent_key+"/"+str(widget.get("name",""))
 	var kind: String=str(node.get("classname",""))
 	# An excluded node (and its subtree) is left out of the node scope.
-	for pattern: String in spec:
-		if key.ends_with("/"+pattern) and bool(spec[pattern].get("exclude",false)):return
+	var candidates: Array=rules.get(key.get_file(),[])
+	for rule: Array in candidates:
+		if key.ends_with(rule[0]) and bool(rule[1].get("exclude",false)):return
 	scope.append(offset)
 	var binding: Dictionary={}
 	match kind:
@@ -188,7 +232,7 @@ func _walk(node: Dictionary, parent_key: String, chain: Array, spec: Dictionary,
 			if not member.begins_with("UI/"):member="UI/"+member
 			var next_chain: Array=chain.duplicate()
 			next_chain.append(offset)
-			var child: Dictionary=_bind(member,key,next_chain,spec,out,reads)
+			var child: Dictionary=_bind(member,key,next_chain,rules,out,reads)
 			binding={"role":"project","source_node_offsets":child.scope,"bindings":child.bindings}
 		"Button":
 			binding={"role":"button","activate":Callable(self,"_ignore")}
@@ -204,12 +248,12 @@ func _walk(node: Dictionary, parent_key: String, chain: Array, spec: Dictionary,
 		"LoadingBar":binding={"role":"source_percent","percent":0.0}
 	if offset in external and kind=="Sprite":binding={"role":"source_asset_slot","visible":false}
 	elif bool(widget.get("touchEnabled",false)) and not binding.has("role") and kind!="ProjectNode":binding["role"]="consume"
-	for pattern: String in spec:
-		if key.ends_with("/"+pattern):binding.merge(spec[pattern],true)
+	for rule: Array in candidates:
+		if key.ends_with(rule[0]):binding.merge(rule[1],true)
 	if not binding.is_empty():bindings[offset]=binding
-	out[key]={"chain":chain,"offset":offset,"kind":kind}
+	out[key]={"chain":chain,"offset":offset,"kind":kind,"member":""}
 	if kind=="ProjectNode":return
-	for child: Dictionary in node.get("children",[]):_walk(child,key,chain,spec,scope,bindings,external,out,reads)
+	for child: Dictionary in node.get("children",[]):_walk(child,key,chain,rules,scope,bindings,external,out,reads)
 
 ## The player owning `key` and the node offset in it.
 static func _locate(root: Node2D, out: Dictionary, suffix: String) -> Dictionary:
@@ -260,17 +304,10 @@ func _stage() -> Dictionary:
 	var parent: Object=_parent.get_ref() if _parent!=null else null
 	var runtime: Object=_runtime()
 	if parent==null or runtime==null:return _fail("source_domination_window_host_unavailable")
-	_disabled.clear()
-	var spec: Dictionary=_all_spec()
-	match _tab:
-		"power":spec.merge(_power_spec(runtime))
-		"dismantle":spec.merge(_dismantle_spec(runtime))
-		"fusion":spec.merge(_fusion_spec(runtime))
-		"quest":spec.merge(_quest_spec(runtime))
-	for suffix: String in _disabled:
-		var entry: Dictionary=spec.get(suffix,{})
-		entry["displaystate"]=not bool(_disabled[suffix])
-		spec[suffix]=entry
+	var spec: Dictionary=_window_spec(runtime)
+	_popup=null
+	_lines=[]
+	_slot_pictures=[]
 	var out: Dictionary={}
 	var built: Dictionary=_scene_of(ROOT,spec,out)
 	if not built.get("ok",false):
@@ -292,10 +329,46 @@ func _stage() -> Dictionary:
 	next.z_index=150
 	_scene=next
 	_last_out=out
+	_shown=spec
+	_shown_tab=_tab
 	if is_instance_valid(previous) and not previous.is_queued_for_deletion():
 		previous.hide()
 		previous.queue_free()
 	last_result={"ok":true,"handled":true,"member":ROOT,"tab":_tab,"filled":filled}
+	return last_result
+
+func _window_spec(runtime: Object) -> Dictionary:
+	_disabled.clear()
+	var spec: Dictionary=_all_spec()
+	match _tab:
+		"power":spec.merge(_power_spec(runtime))
+		"dismantle":spec.merge(_dismantle_spec(runtime))
+		"fusion":spec.merge(_fusion_spec(runtime))
+		"quest":spec.merge(_quest_spec(runtime))
+	for suffix: String in _disabled:
+		var entry: Dictionary=spec.get(suffix,{})
+		entry["displaystate"]=not bool(_disabled[suffix])
+		spec[suffix]=entry
+	return spec
+
+## A press on the 합성 tab writes the slots, marks and buttons it changed. The
+## window is built again for another tab, a result or another stone list.
+func _refresh_fusion() -> Dictionary:
+	var runtime: Object=_runtime()
+	if not is_open() or runtime==null or _shown_tab!="fusion" or _tab!="fusion" or _lines.is_empty():return _stage()
+	# Its odds are of the stones before this press.
+	_close_chances()
+	var stones: Array=_inventory_stones.map(func(stone: Dictionary) -> String:return stone.instance_id)
+	var before: Dictionary=_shown
+	var spec: Dictionary=_window_spec(runtime)
+	if stones!=_inventory_stones.map(func(stone: Dictionary) -> String:return stone.instance_id) or not Kit._same_unbound(before,spec) or not Kit._apply_changed_bindings(_scene,_last_out,before,spec):return _stage()
+	_shown=spec
+	var pictures: int=_fill_fusion_slots(_scene,_last_out,runtime)
+	for at: int in _inventory_stones.size():
+		var line: Dictionary=_lines[at/SET_SLOTS.size()]
+		var mark: Dictionary=_locate(line.scene,line.out,"Nd_Slot/"+SET_SLOTS[at%SET_SLOTS.size()]+"/Sp_Select")
+		if mark.get("ok",false):mark.player.set_bound_visible(mark.offset,str(_inventory_stones[at].instance_id) in _fusion)
+	last_result.filled.merge({"registered":_fusion.size(),"pictures":pictures},true)
 	return last_result
 
 func _all_spec() -> Dictionary:
@@ -310,13 +383,11 @@ func _all_spec() -> Dictionary:
 	spec[P_ALL+"Nd_TabMenu/Sprite_New2"]={"visible":false}
 	spec[P_ALL+"Nd_TopMenu/Btn_Close"]={"activate":Callable(self,"_close_requested")}
 	spec[P_ALL+"Btn_HelpBox"]={"activate":Callable(self,"_open_help")}
-	spec[P_ALL+"DominationStone_Tab_Power"]={"visible":_tab=="power"}
-	spec[P_ALL+"DominationStone_Tab_Fusion"]={"visible":_tab=="fusion","exclude":_tab=="dismantle"}
+	# Only the shown tab is built: each tab is a full screen of its own.
+	spec[P_ALL+"DominationStone_Tab_Power"]={"visible":true,"exclude":_tab!="power"}
+	spec[P_ALL+"DominationStone_Tab_Fusion"]={"visible":true,"exclude":_tab!="fusion"}
 	spec[P_ALL+"DominationStone_Tab_Dismantle"]={"visible":true} if _tab=="dismantle" else {"exclude":true}
-	spec[P_ALL+"DominationStone_Tab_Quest"]={"visible":_tab=="quest"}
-	# Roulette_Fx (an EventSound frame-event node; sound is out of scope) is
-	# not mounted; the Roulette shows the merge result in its first slot.
-	spec[P_FUSION+"DominationStone_Fusion_Roulette_Fx"]={"exclude":true}
+	spec[P_ALL+"DominationStone_Tab_Quest"]={"visible":true,"exclude":_tab!="quest"}
 	return spec
 
 ## --- 지배석 tab ------------------------------------------------------------
@@ -333,11 +404,24 @@ func _power_spec(runtime: Object) -> Dictionary:
 		spec[stone+"DominationStone_Slot/Panel/Common_Slot/Btn"]={"activate":Callable(self,"_stone_tapped").bind(index)}
 		spec[stone+"DominationStone_Slot/Panel/Common_Slot/Sp_IconSample"]={"role":"source_asset_slot","visible":false}
 		spec[stone+"DominationStone_Slot/Panel/Common_Slot/Sp_SlotBg"]={"visible":not entry.is_empty()}
+		# The scene carries one lit set per grade; the clip runs all of them.
+		var light: String=str(STONE_LIGHTS.get(int(entry.get("info",{}).get("grade",0)),""))
+		for color: String in STONE_LIGHTS.values():
+			for part: String in ["Nd_%s_On" % color,"Fx_Aura_%s" % color]:spec[stone+part]={"exclude":color!=light,"visible":true}
 	var info: String="DominationStone_Power_Effect/Nd_Power_Info/"
-	spec[P_POWER+info+"Nd_BasicEffect/Label_Title"]={"role":"source_text","text":str(set_state.get("title","")) if set_state.get("active",false) else "장착 효과"}
-	spec[P_POWER+info+"Nd_OptionEffect/Label_Title"]={"role":"source_text","text":"%s · %s" % [str(set_state.name),str(SRC.GRADE_NAMES.get(int(set_state.grade),""))] if set_state.get("active",false) else "권능 비활성"}
+	var active: bool=set_state.get("active",false)
+	spec[P_POWER+info+"Nd_BasicEffect/Label_Title"]={"role":"source_text","text":"지배석 효과"}
+	spec[P_POWER+info+"Nd_OptionEffect"]={"visible":active or int(set_state.get("equipped",0))==3}
+	spec[P_POWER+info+"Nd_OptionEffect/Label_Title"]={"role":"source_text","text":str(set_state.get("title","")) if active else "그림 리퍼의 권능"}
+	spec[P_POWER+info+"Label_Tip"]={"visible":not _any_stone(runtime)}
+	spec[P_POWER+"DominationStone_Power_Effect/Nd_Power_Info"]={"visible":_choosing<0}
 	spec[P_POWER+"Nd_Probability/Btn_Probability"]={"activate":Callable(self,"_power_probability")}
 	return spec
+
+static func _any_stone(runtime: Object) -> bool:
+	for index: int in 3:
+		if not runtime.slot(index).is_empty():return true
+	return false
 
 func _fill_power(root: Node2D, out: Dictionary, runtime: Object) -> Dictionary:
 	var pictures: int=0
@@ -361,14 +445,11 @@ func _fill_power(root: Node2D, out: Dictionary, runtime: Object) -> Dictionary:
 	var basic: Array[String]=[]
 	var mr: int=0
 	var xp: float=0.0
-	var equipped: int=0
 	for index: int in range(3):
 		var entry: Dictionary=runtime.slot(index)
 		if entry.is_empty():continue
-		equipped+=1
 		mr+=int(entry.record.get("mr",0))
 		xp+=float(entry.record.get("xp",0.0))
-	basic.append("장착 %d / %d (해금 %s)" % [equipped,runtime.slot_count(),"·".join(PackedStringArray(SRC.SLOT_LEVELS.map(func(v: int) -> String: return str(v))))])
 	if mr!=0:basic.append("마법 방어 +%d" % mr)
 	if xp!=0.0:basic.append("경험치 획득 +%s%%" % String.num(xp*100.0,2))
 	var set_state: Dictionary=runtime.active_set()
@@ -378,12 +459,14 @@ func _fill_power(root: Node2D, out: Dictionary, runtime: Object) -> Dictionary:
 			if row.type=="FixedDesc" and not str(row.get("text","")).is_empty():options.append(str(row.text))
 		options.append("※ 발동·지배 몬스터 효과는 표시만 합니다")
 	elif int(set_state.get("equipped",0))==3:
-		options.append("같은 종류의 지배석 3종을 장착하면 권능이 활성화됩니다")
-	else:
-		options.append("지배석 슬롯을 터치하여 가방의 지배석을 장착합니다")
+		var least: int=0
+		for bonuses: Variant in runtime.contract().get("sets",{}).values().map(func(row: Dictionary) -> Array:return row.bonuses.keys()):
+			for grade: Variant in bonuses:least=int(grade) if least==0 else mini(least,int(grade))
+		options.append("%s 등급 이상의 같은 종류 지배석 3개를 장착하면 권능이 활성화됩니다" % str(SRC.GRADE_NAMES.get(least,"")))
+	var rows: Array=_set_rows(runtime,set_state,options)
 	var info: String="DominationStone_Power_Effect/Nd_Power_Info/"
 	var placed: int=0
-	for pair: Array in [[info+"Nd_BasicEffect/ListView",ROW_BASIC,basic,"Panel_BasicEffect/Text_List"],[info+"Nd_OptionEffect/ListView",ROW_OPTION,options,"Panel_OptionEffect/Text_List"]]:
+	for pair: Array in [[info+"Nd_BasicEffect/ListView",ROW_BASIC,basic,"Panel_BasicEffect/Text_List"],[info+"Nd_OptionEffect/ListView","",rows,""]]:
 		var list: Dictionary=_locate(root,out,str(pair[0]))
 		if not list.get("ok",false):return list
 		var node: Node2D=list.player.source_nodes.get(list.offset)
@@ -391,13 +474,71 @@ func _fill_power(root: Node2D, out: Dictionary, runtime: Object) -> Dictionary:
 		if not content is Node2D:return _fail("source_domination_list_content_missing")
 		var size: Vector2=_list_size(out,_pack,POWER_EFFECT,str(pair[0]))
 		var lines: Array=pair[2]
+		if str(pair[1]).is_empty():
+			var top: float=0.0
+			for entry: Dictionary in lines:
+				var built: Dictionary=_scene_of(entry.member,entry.spec,{})
+				if not built.get("ok",false):return built
+				_add_row(content,entry.member,built.scene,0,Vector2(size.x,size.y-top))
+				top+=float(entry.height)
+				placed+=1
+			continue
 		for index: int in range(lines.size()):
 			var row_out: Dictionary={}
 			var row: Dictionary=_scene_of(str(pair[1]),{str(pair[3]):{"role":"source_text","text":str(lines[index]),"cocos_wrap":str(pair[1])==ROW_OPTION}},row_out)
 			if not row.get("ok",false):return row
 			_add_row(content,str(pair[1]),row.scene,index,size)
 			placed+=1
-	return {"ok":true,"pictures":pictures,"rows":placed,"set":set_state.get("active",false),"clips":clips}
+	if _choosing>=0:
+		var opened: Dictionary=_mount_choice(root,out,runtime)
+		if not opened.get("ok",false):return opened
+	return {"ok":true,"pictures":pictures,"rows":placed,"set":set_state.get("active",false),"clips":clips,"choosing":_choosing}
+
+## The set's grades, highest first, as HelpBox_DominationStone 2 lists them: a
+## grade and its power name, then its effects; the working grade in its colour,
+## the others grey. `notes`: the last line of TWILIGHT's own.
+func _set_rows(runtime: Object, set_state: Dictionary, notes: Array[String]) -> Array:
+	var rows: Array=[]
+	# A sentence instead of a set takes the row that wraps.
+	if not _pack.manifest.scenes.has(ROW_SET_INFO) or not set_state.get("active",false):
+		for text: String in notes:rows.append({"member":ROW_OPTION,"height":80.0,"spec":{"Panel_OptionEffect/Text_List":{"role":"source_text","text":text,"cocos_wrap":true}}})
+		return rows
+	if set_state.get("active",false):
+		var set_row: Dictionary=runtime.contract().get("sets",{}).get(int(set_state.set_id),{})
+		var grades: Array=set_row.get("bonuses",{}).keys()
+		grades.sort()
+		grades.reverse()
+		for grade: Variant in grades:
+			var color: Array=GRADE_COLORS.get(int(grade),[255,255,255]) if int(grade)==int(set_state.grade) else [130,130,130]
+			rows.append({"member":ROW_SET_TITLE,"height":42.0,"spec":{"Text_List":{"role":"source_text","text":str(SRC.GRADE_NAMES.get(int(grade),"")),"color":color},
+				"Text_List_PowerName":{"role":"source_text","text":str(set_row.get("desc",{}).get(grade,"")),"color":color}}})
+			for bonus: Dictionary in set_row.bonuses[grade]:
+				if bonus.type=="FixedDesc" and not str(bonus.get("text","")).is_empty():rows.append(_set_line(str(bonus.text),color))
+	if not notes.is_empty():rows.append(_set_line(notes[-1],[130,130,130]))
+	return rows
+
+static func _set_line(text: String, color: Array) -> Dictionary:
+	return {"member":ROW_SET_INFO,"height":22.0,"spec":{"Text_List":{"role":"source_text","text":text,"color":color}}}
+
+## The original stone inventory in the place of the effect panel.
+func _mount_choice(root: Node2D, out: Dictionary, runtime: Object) -> Dictionary:
+	var at: Dictionary=_locate(root,out,"DominationStone_Tab_Power/DominationStone_Power_Effect")
+	if not at.get("ok",false):return at
+	var panel: Node2D=at.player.source_nodes.get(at.offset)
+	var spec: Dictionary={}
+	_inventory_spec(runtime,spec,"Nd_Inventory/")
+	spec["Nd_Inventory/Label_Title"]={"role":"source_text","text":"지배석"}
+	var choice_out: Dictionary={}
+	var built: Dictionary=_scene_of(INVENTORY,spec,choice_out)
+	if not built.get("ok",false):return built
+	built.scene.position=panel.position
+	panel.get_parent().add_child(built.scene)
+	return _fill_inventory(built.scene,choice_out,"Nd_Inventory/")
+
+func _worn(runtime: Object) -> Dictionary:
+	if _choosing<0:return {}
+	var entry: Dictionary=runtime.slot(_choosing)
+	return {"instance_id":str(entry.instance_id),"record":entry.record,"info":entry.info,"locked":false} if not entry.is_empty() else {}
 
 func _picture(player: Node2D, offset: int, record: Dictionary) -> bool:
 	var hud: Node=_hud.get_ref() if _hud!=null else null
@@ -411,27 +552,28 @@ func _picture(player: Node2D, offset: int, record: Dictionary) -> bool:
 	if not uploaded.get("ok",false):return false
 	return player.set_bound_visible(offset,true).get("ok",false)
 
+## A stone slot opens the stone inventory for it (HelpBox_DominationStone 1:
+## 지배석 슬롯을 터치하여 지배석 인벤토리를 활성화); a second tap closes it.
 func _stone_tapped(index: int) -> Dictionary:
 	var runtime: Object=_runtime()
 	if runtime==null:return _fail("source_domination_window_host_unavailable")
-	var result: Dictionary
-	if not runtime.slot(index).is_empty():result=runtime.unequip(index)
-	elif not runtime.slot_unlocked(index):result={"ok":false,"error":"지배석 슬롯 %d은 %d레벨에 해금됩니다" % [index+1,SRC.SLOT_LEVELS[index]]}
-	else:
-		# The original inventory panel is not connected: the first bag stone of
-		# the kind already equipped (else the first stone) is equipped.
-		var kind: int=-1
-		for other: int in range(3):
-			var entry: Dictionary=runtime.slot(other)
-			if not entry.is_empty() and not entry.info.is_empty():kind=int(entry.info.group)
-		var stones: Array[Dictionary]=runtime.bag_stones()
-		var chosen: Dictionary={}
-		for stone: Dictionary in stones:
-			if kind<0 or int(stone.info.group)==kind:
-				if chosen.is_empty() or int(stone.info.grade)>int(chosen.info.grade):chosen=stone
-		if chosen.is_empty() and not stones.is_empty():chosen=stones[0]
-		result=runtime.equip(str(chosen.instance_id),index) if not chosen.is_empty() else {"ok":false,"error":"가방에 장착할 지배석이 없습니다"}
+	if not runtime.slot_unlocked(index) and runtime.slot(index).is_empty():
+		var refused: Dictionary={"ok":false,"error":"지배석 슬롯 %d은 %d레벨에 해금됩니다" % [index+1,SRC.SLOT_LEVELS[index]]}
+		_notify(refused,"")
+		return refused
+	_choosing=-1 if _choosing==index else index
+	_inventory_scroller.y=null
+	_stage()
+	return {"ok":true,"choosing":_choosing}
+
+## The tapped stone goes into the open slot; the slot's own stone is taken out.
+func _choose_stone(stone: Dictionary) -> Dictionary:
+	var runtime: Object=_runtime()
+	var worn: Dictionary=_worn(runtime)
+	var result: Dictionary=runtime.unequip(_choosing) if not worn.is_empty() and str(worn.instance_id)==str(stone.instance_id) else runtime.equip(str(stone.instance_id),_choosing)
 	_notify(result,"지배석 장착 변경")
+	if result.get("ok",false):_choosing=-1
+	else:_inventory_scroller.keep()
 	_stage()
 	return result
 
@@ -480,11 +622,11 @@ func _fusion_spec(runtime: Object) -> Dictionary:
 	spec[P_FUSION+"Nd_Btn_Ok"]={"visible":showing_result}
 	var roulette: String=P_FUSION+"DominationStone_Fusion_Roulette/Nd_Slot/"
 	spec[P_FUSION+"DominationStone_Fusion_Roulette"]={"visible":showing_result}
-	for index: int in range(1,6):spec[roulette+"Panel_Mask/Nd_Roulette/Common_Slot_%d" % index]={"visible":false}
+	for index: int in range(1,6):
+		spec[roulette+"Panel_Mask/Nd_Roulette/Common_Slot_%d" % index]={"visible":index<=_reel.size()}
+		spec[roulette+"Panel_Mask/Nd_Roulette/Common_Slot_%d/Sp_IconSample" % index]={"role":"source_asset_slot","visible":false}
 	spec[roulette+"Panel_Mask/Nd_Roulette/Common_Slot_0/Sp_IconSample"]={"role":"source_asset_slot","visible":false}
 	spec[roulette+"Panel_Mask/Nd_Roulette/Common_Slot_0/Btn"]={"activate":Callable(self,"_result_info")}
-	spec[roulette+"Panel_Shining"]={"visible":false}
-	spec[roulette+"Nd_Fx"]={"visible":false}
 	spec[roulette+"Nd_Name/Label_Name"]={"role":"source_text","text":"%s [%s]" % [str(_result.get("name","")).get_slice(" · ",0),str(SRC.GRADE_NAMES.get(int(_result.get("grade",0)),""))] if showing_result else ""}
 	spec[P_FUSION+"Nd_Btn_Ok/Btn_Ok"]={"activate":Callable(self,"_clear_result")}
 	spec[P_FUSION+"Nd_Btn_Ok/Btn_Ok/Disabled"]={"visible":false}
@@ -513,8 +655,9 @@ func _inventory_spec(runtime: Object, spec: Dictionary, path: String) -> void:
 	spec[path+"ScrollView"]={"role":"source_scroll","input":Callable(_inventory_scroller,"input")}
 	# UITextData_Korean 57003 / 56993 (the CSB's own text is a sample).
 	spec[path+"Label_Title"]={"role":"source_text","text":"분해 재료" if _tab=="dismantle" else "합성 재료"}
-	# Label_Count's authored "120/120" names no TWILIGHT limit.
-	spec[path+"Nd_Number"]={"visible":false}
+	spec[path+"Nd_Number"]={"visible":true}
+	# "3/100" in HelpBox_DominationStone 3: the listed stones of a hundred.
+	spec[path+"Nd_Number/Label_Count"]={"role":"source_text","text":"%d/100" % _inventory_stones.size()}
 
 ## Bag stones of the inventory tab (전체, or the stones whose group's tower
 ## name starts with the tab's prefix).
@@ -524,7 +667,8 @@ func _inventory_rows(runtime: Object) -> Array[Dictionary]:
 	var tower_names: Dictionary={}
 	for tower: Dictionary in c.get("towers",{}).values():tower_names[int(tower.contents_id)]=str(tower.name)
 	var result: Array[Dictionary]=[]
-	for stone: Dictionary in runtime.bag_stones():
+	var worn: Dictionary=_worn(runtime) if _tab=="power" else {}
+	for stone: Dictionary in ([worn] if not worn.is_empty() else [])+runtime.bag_stones():
 		if not prefix.is_empty():
 			var group: Dictionary=c.get("groups",{}).get(int(stone.info.group),{})
 			if not str(tower_names.get(int(group.get("tower_contents_id",0)),"")).begins_with(prefix):continue
@@ -532,14 +676,17 @@ func _inventory_rows(runtime: Object) -> Array[Dictionary]:
 	return result
 
 ## Inventory_Slot_Set lines of the stone inventory (A안), four stones each.
-func _fill_inventory(root: Node2D, out: Dictionary) -> Dictionary:
-	var path: String=P_DISMANTLE+"DominationStone_Inventory/Nd_Inventory/" if _tab=="dismantle" else P_INVENTORY
+func _fill_inventory(root: Node2D, out: Dictionary, path: String="") -> Dictionary:
+	if path.is_empty():path=P_DISMANTLE+"DominationStone_Inventory/Nd_Inventory/" if _tab=="dismantle" else P_INVENTORY
+	var marked: Array=_fusion
+	if _tab=="dismantle":marked=_materials
+	elif _tab=="power":marked=[str(_worn(_runtime()).get("instance_id",""))]
 	var located: Dictionary=_locate(root,out,path+"ScrollView")
 	if not located.get("ok",false) or not _pack.manifest.get("scenes",{}).has(SET):return {"ok":true,"lines":0,"stones":0,"mounted":false}
 	var scroll: Variant=located.player.source_nodes.get(located.offset)
 	var content: Variant=(scroll as Node).find_child("SourceOriginalScrollContent",true,false) if is_instance_valid(scroll) else null
 	if not content is Node2D:return _fail("source_domination_inventory_content_missing")
-	var lines: int=maxi(1,ceili(float(_inventory_stones.size())/float(SET_SLOTS.size())))
+	var lines: int=maxi(INVENTORY_LINES,ceili(float(_inventory_stones.size())/float(SET_SLOTS.size())))
 	var pictures: int=0
 	for line: int in range(lines):
 		var spec: Dictionary={"Nd_Slot/Fx_Slot_UnLock":{"exclude":true},"Nd_Slot_Extension":{"exclude":true},"Nd_Slot_Extension_Lock":{"exclude":true}}
@@ -547,8 +694,11 @@ func _fill_inventory(root: Node2D, out: Dictionary) -> Dictionary:
 			var at: int=line*SET_SLOTS.size()+index
 			var stone: Dictionary=_inventory_stones[at] if at<_inventory_stones.size() else {}
 			var key: String="Nd_Slot/"+SET_SLOTS[index]+"/"
+			if stone.is_empty():
+				for part: String in ["Btn","Sp_IconSample","Sp_Select","Sp_Left_Bottom"]:spec[key+part]={"exclude":true}
+				continue
 			spec[key+"Sp_IconSample"]={"role":"source_asset_slot","visible":false}
-			spec[key+"Sp_Select"]={"visible":not stone.is_empty() and str(stone.instance_id) in (_materials if _tab=="dismantle" else _fusion)}
+			spec[key+"Sp_Select"]={"visible":not stone.is_empty() and str(stone.instance_id) in marked}
 			spec[key+"Sp_Left_Bottom"]={"visible":not stone.is_empty() and bool(stone.locked)}
 			spec[key+"Btn"]={"activate":Callable(self,"_inventory_pressed").bind(at)}
 		var row_out: Dictionary={}
@@ -556,6 +706,7 @@ func _fill_inventory(root: Node2D, out: Dictionary) -> Dictionary:
 		if not built.get("ok",false):return built
 		built.scene.position=INVENTORY_FIRST_LINE+Vector2(0.0,Storage.ROW_PITCH*float(line))
 		(content as Node2D).add_child(built.scene)
+		_lines.append({"scene":built.scene,"out":row_out})
 		for index: int in range(SET_SLOTS.size()):
 			var at: int=line*SET_SLOTS.size()+index
 			_forward_drag(built.scene,row_out,"Nd_Slot/"+SET_SLOTS[index]+"/Btn")
@@ -581,9 +732,10 @@ func _forward_drag(root: Node2D, out: Dictionary, suffix: String) -> void:
 ## a merge price, room left).
 func _inventory_pressed(index: int) -> Dictionary:
 	if _inventory_scroller.moved>12.0:return {"ok":true,"ignored_after_drag":true}
-	if index<0 or index>=_inventory_stones.size() or not _result.is_empty():return {"ok":true,"empty_slot":true}
+	if index<0 or index>=_inventory_stones.size() or (_tab=="fusion" and not _result.is_empty()):return {"ok":true,"empty_slot":true}
 	var stone: Dictionary=_inventory_stones[index]
 	if _tab=="dismantle":return _material_pressed(stone)
+	if _tab=="power":return _choose_stone(stone)
 	var id: String=str(stone.instance_id)
 	var result: Dictionary
 	if id in _fusion:
@@ -597,7 +749,7 @@ func _inventory_pressed(index: int) -> Dictionary:
 		result={"ok":true,"registered":id}
 	if not result.ok:_notify(result,"")
 	_inventory_scroller.keep()
-	_stage()
+	_refresh_fusion()
 	result["fusion"]=_fusion.size()
 	return result
 
@@ -611,26 +763,61 @@ func _select_inventory_tab(tab: String) -> Dictionary:
 func _fill_fusion(root: Node2D, out: Dictionary, runtime: Object) -> Dictionary:
 	var pictures: int=0
 	var world: Object=_world.get_ref()
-	var records: Array[Dictionary]=[]
 	if not _result.is_empty():
 		var located: Dictionary=_locate(root,out,"Nd_Roulette/Common_Slot_0/Sp_IconSample")
 		if located.get("ok",false) and _picture(located.player,located.offset,_result.get("record",{})):pictures+=1
-	else:
-		for id: String in _fusion:records.append(runtime._record_of(id))
-	for index: int in range(mini(records.size(),SRC.MERGE_MAX)):
-		if records[index].is_empty():continue
-		var located: Dictionary=_locate(root,out,(FUSION_SLOT % (index+1))+"/Nd_Slot/Common_Slot/Sp_IconSample")
-		if located.get("ok",false) and _picture(located.player,located.offset,records[index]):pictures+=1
+	else:pictures=_fill_fusion_slots(root,out,runtime)
+	# Without an amount before it 합성 시작 stands in the middle, as when disabled.
+	var start: Dictionary=_locate(root,out,"Btn_Fusion/Normal/Label")
+	if start.get("ok",false):(start.player.source_nodes[start.offset] as Node2D).position.x=0.0
 	# The original Tab_Fusion "Ok_On" clip brings in the 확인 button.
 	var clip: String=""
 	if not _result.is_empty():
 		var tab: Dictionary=_locate(root,out,"DominationStone_All_Layout/DominationStone_Tab_Fusion")
 		var holder: Node2D=tab.player.source_nodes.get(tab.offset) if tab.get("ok",false) else null
 		var player: Variant=(holder.get_meta("source_project_player") if holder.has_meta("source_project_player") else null) if is_instance_valid(holder) else null
-		if player!=null and player.play("Ok_On",false).get("ok",false):clip="Ok_On"
+		if player!=null and not _reel.is_empty() and _play_roulette(root,out,player):clip="Touch_On"
+		elif player!=null and player.play("Ok_On",false).get("ok",false):clip="Ok_On"
+	_reel=[]
 	var inventory: Dictionary=_fill_inventory(root,out)
 	if not inventory.get("ok",false):return inventory
 	return {"ok":true,"pictures":pictures,"registered":_fusion.size(),"result":not _result.is_empty(),"world":world!=null,"clip":clip,"inventory":inventory}
+
+## The authored order of a merge: Tab_Fusion "Touch_On" brings the roulette in
+## with Roulette_Fx's flash of the result's grade, the roulette runs its "Stop"
+## clip and ends on the result, then "Ok_On" brings 확인. The merge is already
+## saved. 미확인: which stones the client puts on the reel; here it is stones
+## this merge could give. The cube (Nd_Spine_Box) is not in the game's pack.
+const GRADE_CLIPS={3:"Unique",4:"Legend",5:"Epic"}
+func _play_roulette(root: Node2D, out: Dictionary, tab: Node2D) -> bool:
+	var reel: Dictionary=_locate(root,out,"DominationStone_Fusion_Roulette/Nd_Slot")
+	if not reel.get("ok",false) or not reel.player.play("Stop",false).get("ok",false):return false
+	tab.play("Touch_On",false)
+	var flash: Dictionary=_locate(root,out,"DominationStone_Fusion_Roulette_Fx/Nd_Fx")
+	if flash.get("ok",false):flash.player.play(str(GRADE_CLIPS.get(int(_result.get("grade",3)),"Unique")),false)
+	for index: int in _reel.size():
+		var icon: Dictionary=_locate(root,out,"Nd_Roulette/Common_Slot_%d/Sp_IconSample" % (index+1))
+		if icon.get("ok",false):preload("res://scripts/ui/original_ui/source_native_icon_scenes.gd").show_item(icon.player,icon.offset,SourceImages.describe_item_class(int(_reel[index]),""),_hud.get_ref())
+	reel.player.clip_finished.connect(func(_name: String) -> void:
+		if is_instance_valid(tab):tab.play("Ok_On",false)
+		if is_instance_valid(reel.player):reel.player.play("Stop_Loop",true),CONNECT_ONE_SHOT)
+	return true
+
+## Uploads the pictures of the slots whose stone changed.
+func _fill_fusion_slots(root: Node2D, out: Dictionary, runtime: Object) -> int:
+	var pictures: int=0
+	for index: int in SRC.MERGE_MAX:
+		var id: String=_fusion[index] if index<_fusion.size() else ""
+		if index<_slot_pictures.size() and _slot_pictures[index]==id:
+			pictures+=1 if not id.is_empty() else 0
+			continue
+		var located: Dictionary=_locate(root,out,(FUSION_SLOT % (index+1))+"/Nd_Slot/Common_Slot/Sp_IconSample")
+		if not located.get("ok",false):continue
+		var record: Dictionary=runtime._record_of(id) if not id.is_empty() else {}
+		if record.is_empty():located.player.set_bound_visible(located.offset,false)
+		elif _picture(located.player,located.offset,record):pictures+=1
+	_slot_pictures=range(SRC.MERGE_MAX).map(func(index: int) -> String:return _fusion[index] if index<_fusion.size() else "")
+	return pictures
 
 func _bulk_register() -> Dictionary:
 	var runtime: Object=_runtime()
@@ -642,22 +829,22 @@ func _bulk_register() -> Dictionary:
 		_fusion.append(str(stone.instance_id))
 		added+=1
 	if added==0:_message("등록할 지배석이 없습니다 (장착·잠금 제외, 선택한 등급만)")
-	_stage()
+	_refresh_fusion()
 	return {"ok":true,"added":added,"registered":_fusion.size()}
 
 func _fusion_remove(index: int) -> Dictionary:
 	if _result.is_empty() and index<_fusion.size():_fusion.remove_at(index)
-	_stage()
+	_refresh_fusion()
 	return {"ok":true,"registered":_fusion.size()}
 
 func _clear_fusion() -> Dictionary:
 	_fusion.clear()
-	_stage()
+	_refresh_fusion()
 	return {"ok":true}
 
 func _toggle_grade(grade: int) -> Dictionary:
 	_grades[grade]=not bool(_grades.get(grade,false))
-	_stage()
+	_refresh_fusion()
 	return {"ok":true,"grades":_grades.duplicate()}
 
 func _fusion_probability() -> Dictionary:
@@ -667,6 +854,7 @@ func _fusion_probability() -> Dictionary:
 	if not quote.get("ok",false):
 		_message(str(quote.get("error","")))
 		return quote
+	if is_open() and _pack.manifest.scenes.has(POPUP) and _open_chances(chances(runtime.contract(),quote)).get("ok",false):return quote
 	var parts: PackedStringArray=[]
 	for pair: Array in quote.grades:parts.append("%s %s%%" % [str(SRC.GRADE_NAMES.get(int(pair[0]),pair[0])),String.num(float(pair[1])/10000.0,2)])
 	var text: String="합성 가격 %d · %s" % [int(quote.price)," · ".join(parts)]
@@ -676,16 +864,94 @@ func _fusion_probability() -> Dictionary:
 	_message(text)
 	return quote
 
+## [[item_class_id, percent], ...] of every stone this merge can give, highest
+## grade first: the grade draw times the kind draw (the same kind first when
+## the five stones are alike), exactly as domination_stone_runtime.merge.
+static func chances(contract: Dictionary, quote: Dictionary) -> Array:
+	var scale: float=float(SRC.PROBABILITY_SCALE)
+	var kinds: Dictionary={}
+	var kept: float=clampf(float(quote.get("same_group_probability_raw",0))/scale,0.0,1.0) if int(quote.get("same_group",-1))>0 else 0.0
+	for pair: Array in quote.base_groups:kinds[int(pair[0])]=float(kinds.get(int(pair[0]),0.0))+(1.0-kept)*float(pair[1])/scale
+	if kept>0.0:kinds[int(quote.same_group)]=float(kinds.get(int(quote.same_group),0.0))+kept
+	var grades: Array=(quote.grades as Array).duplicate()
+	grades.sort_custom(func(a: Array,b: Array) -> bool:return int(a[0])>int(b[0]))
+	var groups: Array=kinds.keys()
+	groups.sort()
+	var rows: Array=[]
+	for grade: Array in grades:
+		for group: int in groups:
+			var percent: float=100.0*float(grade[1])/scale*float(kinds[group])
+			var item: int=int(contract.get("output_item",{}).get("%d:%d" % [group,int(grade[0])],0))
+			if percent>0.0 and item>0:rows.append([item,percent])
+	return rows
+
+func _open_chances(rows: Array) -> Dictionary:
+	_close_chances()
+	var out: Dictionary={}
+	var built: Dictionary=_scene_of(POPUP,{"Bg/Text_Title":{"role":"source_text","text":"합성 성공 확률"},"Btn_Confirm":{"activate":Callable(self,"_close_chances")},
+		"ListView":{"input":Callable(self,"_chances_input")},"Fx_Popup_LeftUp":{"exclude":true},"Fx_Popup_RightBottom":{"exclude":true}},out)
+	if not built.get("ok",false):return built
+	var list: Dictionary=_locate(built.scene,out,"ListView")
+	var node: Node2D=list.player.source_nodes.get(list.offset) if list.get("ok",false) else null
+	var content: Variant=node.get_meta("source_list_content") if node!=null and node.has_meta("source_list_content") else null
+	if not content is Node2D:
+		(built.scene as Node).free()
+		return _fail("source_domination_list_content_missing")
+	var size: Vector2=_list_size(out,_pack,POPUP,"ListView")
+	for line: int in ceili(float(rows.size())/5.0):
+		var spec: Dictionary={"Panel":{"input":Callable(self,"_chances_input")}}
+		for column: int in 5:
+			var at: int=line*5+column
+			var cell: String="Panel/Panel_%d" % (column+1)
+			spec[cell]={"visible":at<rows.size(),"input":Callable(self,"_chances_input")}
+			if at>=rows.size():continue
+			spec[cell+"/Inventory_Slot/CommonSlot/Sp_IconSample"]={"role":"source_asset_slot","visible":false}
+			spec[cell+"/Inventory_Slot/CommonSlot/Btn"]={"activate":Callable(self,"_reward_info").bind(int(rows[at][0])),"route_feature_slot":true}
+			spec[cell+"/Label_Probability"]={"role":"source_text","text":("%.5f" % float(rows[at][1])).rstrip("0").rstrip(".")+"%"}
+		var row_out: Dictionary={}
+		var row: Dictionary=_scene_of(POPUP_ROW,spec,row_out)
+		if not row.get("ok",false):
+			(built.scene as Node).free()
+			return row
+		_add_row(content,POPUP_ROW,row.scene,line,size)
+		for column: int in mini(5,rows.size()-line*5):
+			var icon: Dictionary=_locate(row.scene,row_out,"Panel_%d/Inventory_Slot/CommonSlot/Sp_IconSample" % (column+1))
+			var id: int=int(rows[line*5+column][0])
+			if icon.get("ok",false):preload("res://scripts/ui/original_ui/source_native_icon_scenes.gd").show_item(icon.player,icon.offset,SourceImages.describe_item_class(id,""),_hud.get_ref())
+	_popup=built.scene
+	# Right of the FusionBox, over the stone inventory (HelpBox_DominationStone 4).
+	_popup.position=Vector2(770.0,-337.5)
+	_popup.set_meta("scroll",[content,minf(0.0,size.y-78.0*ceilf(float(rows.size())/5.0))])
+	_scene.add_child(_popup)
+	return {"ok":true,"stones":rows.size()}
+
+func _chances_input(event: InputEvent) -> void:
+	if not is_instance_valid(_popup) or not (event is InputEventScreenDrag or (event is InputEventMouseMotion and event.button_mask!=0)):return
+	var scroll: Array=_popup.get_meta("scroll")
+	var content: Node2D=scroll[0]
+	content.position.y=clampf(content.position.y+event.relative.y/maxf(0.001,absf(content.get_global_transform_with_canvas().get_scale().y)),scroll[1],0.0)
+
+func _close_chances() -> Dictionary:
+	if is_instance_valid(_popup):
+		_popup.hide()
+		_popup.queue_free()
+	_popup=null
+	return {"ok":true}
+
 func _merge() -> Dictionary:
 	var runtime: Object=_runtime()
 	if runtime==null:return {"ok":false}
+	var possible: Array=chances(runtime.contract(),runtime.merge_quote(_fusion)) if runtime.merge_quote(_fusion).get("ok",false) else []
 	var result: Dictionary=runtime.merge(_fusion)
 	if result.get("ok",false):
 		var world: Object=_world.get_ref()
 		result["record"]=runtime._record_of(str(result.instance_id)) if not str(result.instance_id).is_empty() else world._catalog_item_from_source_id("m523:item:%d" % int(result.item_class_id))
 		_result=result
+		possible.shuffle()
+		_reel=possible.slice(0,5).map(func(row: Array) -> int:return int(row[0]))
 		_fusion.clear()
-		_message("합성 결과: %s [%s]" % [str(result.name),str(SRC.GRADE_NAMES.get(int(result.grade),""))])
+		# The roulette tells the result; without the window it is a line of text.
+		if _reel.is_empty() or not is_open():_message("합성 결과: %s [%s]" % [str(result.name),str(SRC.GRADE_NAMES.get(int(result.grade),""))])
 	else:_notify(result,"")
 	_stage()
 	return result
@@ -1027,15 +1293,18 @@ func _select_tab(tab: String) -> Dictionary:
 	var old: String=_tab
 	_tab=tab
 	_close_help()
+	_choosing=-1
 	var staged: Dictionary=_stage()
 	if not staged.ok:
 		_tab=old
 		_stage()
 		return staged
 	if old=="dismantle" and tab!=old:_reset_materials()
-	if tab=="dismantle":
+	# The result is saved: leaving the tab is its 확인.
+	if tab!="fusion":
 		_result={}
-		_fusion.clear()
+		_reel=[]
+	if tab=="dismantle":_fusion.clear()
 	return {"ok":true,"tab":tab}
 
 ## The original Tab_Dismantle shares its inventory, grade controls and
