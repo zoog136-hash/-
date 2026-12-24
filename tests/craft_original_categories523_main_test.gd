@@ -14,7 +14,8 @@ extends SceneTree
 ##  - 기타's 22 category rows are mounted a screen at a time,
 ##  - a focused recipe of no tab (ElixirCraft, MainCategoryID 0) opens on it,
 ##  - the 대장간 window's 제작 tab lists the Forge (MainCategoryID 68) crafts in
-##    that window and shows the materials of the chosen one.
+##    that window and shows the materials of the chosen one; its count, 대체 and
+##    reopening (forge_rows).
 const PRESENCE = preload("res://tests/pack_presence.gd")
 const QA = preload("res://tests/qa_class_selection.gd")
 const WINDOW = preload("res://scripts/ui/original_ui/source_main_production_window.gd")
@@ -156,9 +157,81 @@ func runtime() -> void:
 		var built: Node2D = forge._scene
 		forge._set_amount(1)
 		check(forge.amount == 2 and is_same(forge._scene, built) and forge._craft_materials(forge._craft_quote())[0].need == 20, "a count press rewrites the built window")
+		await forge_rows(world, forge, controller)
 		forge.close()
 	world.queue_free()
 	await frames(4)
+
+func label(scene: Node2D, out: Dictionary, suffix: String) -> String:
+	var at: Dictionary = WINDOW.NamedTree.locate(scene, out, suffix)
+	var node: Node = at.player.source_nodes[at.offset]
+	return str(node.get_meta("source_text").original_options.text)
+
+## Audit 2026-12-24: a count press rewrites the texts of the rows it finds and
+## keeps the list where it was; a substitute replaces its own row; a picked
+## substitute ends with the detail; the needed enchant stands in the name.
+func forge_rows(world: Node, forge: RefCounted, controller: Object) -> void:
+	const LIST = "Forge_Panel_Item_Craft/Nd_Craft/Nd_Material/ListView"
+	const COUNT = "Nd_Normal/Label_Count"
+	forge._choose_recipe("patch523:252298")
+	await frames(2)
+	var rows: Dictionary = forge._rows[LIST]
+	var scenes: Array = rows.scenes.duplicate()
+	var key: String = forge._list(forge._scene, forge._out, LIST).key
+	var content: Node2D = forge._scrolls[key].content
+	forge._scroll_to(key, -100000.0)
+	var end: float = forge._scrolls[key].value
+	var texts: Array = []
+	for step: int in [1, 1, -1]:
+		forge._set_amount(step)
+		await frames(2)
+		texts.append(label(rows.scenes[0], rows.outs[0], COUNT))
+	var needs: Array = [2, 3, 2].map(func(count: int) -> String:
+		forge.amount = count
+		return forge._number(int(forge._craft_materials(forge._craft_quote())[0].need)))
+	evidence["forge_count"] = [scenes.size(), end, texts]
+	check(scenes.size() == 6 and forge._rows[LIST].scenes == scenes and scenes.all(func(scene: Node2D) -> bool: return is_instance_valid(scene) and scene.visible), "a count press keeps every material row")
+	check(texts.size() == 3 and range(3).all(func(i: int) -> bool: return texts[i].ends_with("/" + needs[i])), "and writes the new need in it: %s / %s" % [texts, needs])
+	check(end < 0.0 and forge._scrolls[key].value == end and content.position.y == end and content.get_child_count() == 6, "and the list stays where it was scrolled: %s %s" % [end, content.position.y])
+	# 대체: only that row is another item, the others stay.
+	const SCROLL = "patch523:252898"
+	forge._choose_recipe(SCROLL)
+	await frames(2)
+	scenes = forge._rows[LIST].scenes.duplicate()
+	var before: Array = forge._rows[LIST].rows.map(func(row: Dictionary) -> int: return int(row.item.id))
+	var slots: Array = forge._craft_materials(forge._craft_quote()).map(func(row: Dictionary) -> String: return row.slot)
+	var at: int = slots.find_custom(func(slot: String) -> bool: return not slot.is_empty())
+	if not check(at >= 0, "the scroll recipe has a substitute"): return
+	forge._replace(slots[at])
+	var after: Array = forge._rows[LIST].rows.map(func(row: Dictionary) -> int: return int(row.item.id))
+	var changed: Array = range(after.size()).filter(func(i: int) -> bool: return after[i] != before[i])
+	var rebuilt: Array = range(after.size()).filter(func(i: int) -> bool: return not is_same(forge._rows[LIST].scenes[i], scenes[i]))
+	evidence["forge_replace"] = [before, after, rebuilt]
+	check(changed == [at] and rebuilt == [at], "대체 replaces its own row only: %s" % [evidence.forge_replace])
+	var slot: String = forge._craft_materials(forge._craft_quote())[at].slot
+	forge._choose_recipe("")
+	forge._choose_recipe(SCROLL)
+	check(not world.patch523_material_choices.has(SCROLL), "a recipe opened again from the list starts from the automatic substitute")
+	forge._replace(slot)
+	check(world.patch523_material_choices.has(SCROLL), "a substitute is picked by hand again")
+	forge._close_requested()
+	await frames(4)
+	world.hud.open_forge()
+	await frames(4)
+	forge._craft_missing()
+	forge._choose_recipe(SCROLL)
+	check(controller.feature_window_is_open("forge") and forge.recipe == SCROLL and not world.patch523_material_choices.has(SCROLL), "and it does not outlive the window")
+	# 유일 제작 비법서 three times: a +7, a +8 or a +9 sword.
+	var shown: Array = []
+	for id: String in ["patch523:252278", "patch523:252318", "patch523:252338"]:
+		forge._choose_recipe(id)
+		var built: Dictionary = forge._rows[LIST]
+		for index: int in built.rows.size():
+			var text: String = label(built.scenes[index], built.outs[index], "Nd_Normal/Label")
+			if text.contains("집행검"): shown.append(text)
+	evidence["forge_levels"] = shown
+	check(shown.size() == 3 and range(3).all(func(i: int) -> bool: return shown[i].begins_with("+%d " % (7 + i))), "the material names the enchant level its recipe takes: " + str(shown))
+	await frames(2)
 
 func run() -> void:
 	rules()

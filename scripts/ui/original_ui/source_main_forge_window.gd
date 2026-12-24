@@ -29,8 +29,10 @@ const HONING=preload("res://scripts/honing/honing523_service.gd")
 const REFINE=preload("res://scripts/refine523/bless_refine523_service.gd")
 const SourceImages=preload("res://scripts/ui/source523_image_assets.gd")
 const Storage=preload("res://scripts/ui/original_ui/source_main_storage_window.gd")
-const ExtendedPack=preload("res://scripts/ui/original_ui/source_extended_scene_pack.gd")
-const Production=preload("res://scripts/ui/original_ui/source_main_production_window.gd")
+## The 제작 window's rules (recipe rows, substitutes, titles). Its script is the
+## largest one here, so it is not loaded with this one: a worker reads it after
+## the window's first frame, or the first 제작 press does (_rules).
+const PRODUCTION="res://scripts/ui/original_ui/source_main_production_window.gd"
 const Craft=preload("res://scripts/ui/renewal_crafting.gd")
 const WindowTexts=preload("res://scripts/ui/original_ui/source_main_compose_probability_window.gd")
 const ROOT="UI/Forge/Forge_All.csb"
@@ -83,17 +85,38 @@ var _result: Node2D
 var _shown: Dictionary={}
 var _lines: Array=[]
 var _model: RefCounted
+var _production_script: Script
+var _production_asked: bool=false
+## Empty grid lines still to build: {root, content, next, wait, trees}.
+var _pending: Dictionary={}
+var _line_count: int=0
+## List suffix -> {rows, scenes, outs} of the mounted material rows.
+var _rows: Dictionary={}
 
-func configure(pack: RefCounted, hud_node: Node) -> Dictionary:
-	var configured: Dictionary=super.configure(pack,hud_node)
-	if configured.get("ok",false):
-		var wider: RefCounted=ExtendedPack.over(pack,SPANS)
+## The 제작 page's own rows are read when 제작 is pressed first.
+func _craft_pack() -> bool:
+	if _pack==null:return false
+	if not _pack.manifest.get("scenes",{}).has(CRAFT_ROW):
+		var wider: RefCounted=load("res://scripts/ui/original_ui/source_extended_scene_pack.gd").over(_pack,SPANS)
 		if wider!=null:_pack=wider
-	return configured
+	return _pack.manifest.get("scenes",{}).has(CRAFT_ROW)
+
+func _ask_rules() -> void:
+	if _production_script!=null or _production_asked:return
+	_production_asked=ResourceLoader.load_threaded_request(PRODUCTION)==OK
+
+func _rules() -> Variant:
+	if _production_script==null and _production_asked:_production_script=ResourceLoader.load_threaded_get(PRODUCTION) as Script
+	_production_asked=false
+	if _production_script==null:_production_script=load(PRODUCTION) as Script
+	return _production_script
 
 func close() -> void:
 	_result=null
 	_lines=[]
+	_line_count=0
+	_pending={}
+	_rows={}
 	super.close()
 
 func required_members() -> Array[String]:
@@ -102,6 +125,10 @@ func required_members() -> Array[String]:
 func _root_member() -> String:
 	return ROOT
 
+## The binder only reads the records, so the renderer takes them from it.
+func _share_stage_records() -> bool:
+	return true
+
 func open(parent: Node) -> Dictionary:
 	selected=""
 	bag_tab="all"
@@ -109,6 +136,7 @@ func open(parent: Node) -> Dictionary:
 	craft_tab="all"
 	recipe=""
 	amount=1
+	_model=null
 	_scroller=Storage.Scroller.new()
 	return open_window(parent)
 
@@ -163,16 +191,17 @@ func _spec() -> Dictionary:
 	spec["Fx_Img_BG_Particle"]={"exclude":true}
 	spec["Nd_Help/Btn_Help"]={"activate":Callable(self,"_help")}
 	for name: String in ["Nd_Btn_Detail","Nd_StorageFee","Forge_Result"]:spec[name]={"exclude":true}
-	spec["Nd_Skip"]={"visible":not craft}
+	# A page change builds the window again, so the other page's parts are left out.
+	spec["Nd_Skip"]={"exclude":craft}
 	spec["Nd_Skip/Btn_Off"]={"visible":not skip_result,"activate":Callable(self,"_toggle_skip")}
 	spec["Nd_Skip/Btn_On"]={"visible":skip_result,"activate":Callable(self,"_toggle_skip")}
 	var makes: Dictionary=_craft_quote() if craft and not recipe.is_empty() else {}
-	spec["Nd_Btn_Craft"]={"visible":craft}
+	spec["Nd_Btn_Craft"]={"exclude":not craft,"visible":true}
 	spec["Nd_Btn_Craft/Btn_Craft"]={"activate":Callable(self,"_make")}
 	spec["Nd_Btn_Craft/Btn_Craft/Normal"]={"visible":bool(makes.get("ok",false))}
 	spec["Nd_Btn_Craft/Btn_Craft/Disabled"]={"visible":not bool(makes.get("ok",false))}
-	spec["Nd_Notice"]={"visible":not craft}
-	spec["Nd_Btn_Sharpen"]={"visible":not craft}
+	spec["Nd_Notice"]={"exclude":craft,"visible":true}
+	spec["Nd_Btn_Sharpen"]={"exclude":craft,"visible":true}
 	var can: bool=bool(offer.get("ok",false))
 	spec["Nd_Btn_Sharpen/Btn_Sharpen"]={"activate":Callable(self,"_hone"),"displaystate":can}
 	spec["Nd_Btn_Sharpen/Btn_Sharpen/Normal"]={"visible":can}
@@ -246,7 +275,7 @@ static func _short(count: int) -> String:
 func recipes() -> Array[String]:
 	var owner: Object=world()
 	if owner==null or owner.get("crafting")==null:return []
-	return Production.source_tab_ids(owner,Production.FORGE_TAB)
+	return _rules().source_tab_ids(owner,_rules().FORGE_TAB)
 
 func _recipe() -> Dictionary:
 	return Craft.recipe_of(world(),recipe) if not recipe.is_empty() else {}
@@ -254,8 +283,8 @@ func _recipe() -> Dictionary:
 func _craft_quote() -> Dictionary:
 	return world()._craft_quote(recipe,amount) if world()!=null and world().has_method("_craft_quote") else {}
 
-## [{id, record, name, held, need}] of the chosen recipe (아데나 last), as the
-## 제작 window lists them. A quote names only the amount it takes, so a
+## [{id, record, name, level, held, need}] of the chosen recipe (아데나 last), as
+## the 제작 window lists them; `level` is the enchant a piece of equipment needs. A quote names only the amount it takes, so a
 ## stack shows the bag's count; equipment shows what the recipe accepts.
 func _craft_materials(offer: Dictionary) -> Array:
 	var rows: Array=[]
@@ -264,14 +293,18 @@ func _craft_materials(offer: Dictionary) -> Array:
 		var id: int=int(str(status.get("source_id","0"))) if str(status.get("source_id","")).is_valid_int() else 0
 		if str(status.item)=="아데나":id=26
 		var held: int=int(status.available)
-		if not bool(status.get("material",{}).get("physical",false)):held=maxi(held,int(world().inventory.get(str(status.item),0)))
-		rows.append({"id":id,"record":status.get("record",{}),"name":str(status.item).get_slice(" · 원본#",0),"held":held,"need":int(status.required),"slot":str(status.get("slot",""))})
+		var physical: bool=bool(status.get("material",{}).get("physical",false))
+		if not physical:held=maxi(held,int(world().inventory.get(str(status.item),0)))
+		rows.append({"id":id,"record":status.get("record",{}),"name":str(status.item).get_slice(" · 원본#",0),"level":int(status.material.get("level",0)) if physical else 0,"held":held,"need":int(status.required),"slot":str(status.get("slot",""))})
 	return rows
+
+static func _material_label(row: Dictionary) -> String:
+	return ("+%d " % int(row.level) if int(row.get("level",0))>0 else "")+str(row.name)
 
 ## The 제작 window's own rules for one recipe (material rows, substitutes),
 ## without its scene.
 func _production() -> RefCounted:
-	if _model==null:_model=Production.new()
+	if _model==null:_model=_rules().new()
 	_model._world=weakref(world())
 	_model._hud=_hud
 	_model._selected=recipe
@@ -308,7 +341,7 @@ func _craft_spec(spec: Dictionary) -> void:
 
 func _recipe_title(id: String) -> String:
 	var entry: Dictionary=world().crafting.recipes.get(id,{})
-	return Production._title(entry,entry.get("result",{}),id)
+	return _rules()._title(entry,entry.get("result",{}),id)
 
 func _recipe_picture(id: String) -> Dictionary:
 	var result: Dictionary=world().crafting.recipes.get(id,{}).get("result",{})
@@ -359,21 +392,74 @@ func _recipe_input(event: InputEvent, id: String, list_key: String) -> void:
 
 func _fill_craft_materials(root: Node2D, out: Dictionary) -> Dictionary:
 	var rows: Array=[]
-	var needed: Array=_craft_materials(_craft_quote())
-	for row: Dictionary in needed:
-		var spec: Dictionary={"Nd_Normal/Label":{"role":"source_text","text":row.name},"Nd_Normal/Label_Count":{"role":"source_text","text":"%s/%s" % [_number(int(row.held)),_number(int(row.need))]},
+	for row: Dictionary in _craft_materials(_craft_quote()):
+		var spec: Dictionary={"Nd_Normal/Label":{"role":"source_text","text":_material_label(row)},"Nd_Normal/Label_Count":{"role":"source_text","text":"%s/%s" % [_number(int(row.held)),_number(int(row.need))]},
 			"Nd_Normal/Btn_Replace":{"visible":not str(row.slot).is_empty(),"activate":Callable(self,"_replace").bind(str(row.slot))},
 			"Nd_Normal/Button":{"activate":Callable(self,"_open_item_info").bind(int(row.id))},"Nd_BtnSet":{"exclude":true}}
 		_slot_spec(spec,"Nd_Normal/Slot/")
 		for name: String in ["Sp_Select","Text_Amount"]:spec["Nd_Normal/Slot/"+name]={"visible":false}
 		spec["Nd_Normal/Slot/Btn"]={"activate":Callable(self,"_open_item_info").bind(int(row.id))}
-		rows.append({"member":CRAFT_MATERIAL,"spec":spec})
-	var placed: Dictionary=_fill_list(root,out,P_CRAFT+"Nd_Craft/Nd_Material/ListView",rows)
+		rows.append({"member":CRAFT_MATERIAL,"spec":spec,"icon":"Nd_Normal/Slot/Sp_IconSample","item":{"id":int(row.id),"name":str(row.name),"record":row.record}})
+	var placed: Dictionary=_put_rows(root,out,P_CRAFT+"Nd_Craft/Nd_Material/ListView",rows)
+	return {"ok":true,"materials":rows.size(),"pictures":int(placed.pictures)} if placed.get("ok",false) else placed
+
+## --- Material rows ----------------------------------------------------------------
+
+## Fills the list of `root`. The rows of the open window stay: a row whose item
+## is the same gets its new texts, another one is built again in its place, and
+## the list keeps its scroll position.
+func _put_rows(root: Node2D, out: Dictionary, suffix: String, rows: Array, horizontal: bool=false) -> Dictionary:
+	var kept: Dictionary=_rows.get(suffix,{}) if is_same(root,_scene) else {}
+	if not kept.is_empty() and (kept.rows as Array).size()==rows.size():return _update_rows(out,suffix,kept,rows)
+	var list: Dictionary=_list(root,out,suffix)
+	if not list.get("ok",false):return list
+	var at: float=0.0
+	if is_same(root,_scene):
+		at=float(_scrolls.get(list.key,{}).get("value",0.0))
+		_scrolls.erase(list.key)
+		(list.content as Node2D).position=Vector2.ZERO
+		for child: Node in (list.content as Node).get_children():
+			child.hide()
+			child.queue_free()
+	_rows.erase(suffix)
+	var placed: Dictionary=_fill_list(root,out,suffix,rows,NAN,horizontal)
 	if not placed.get("ok",false):return placed
+	if at!=0.0:_scroll_to(list.key,at)
+	var pictures: int=0
+	for index: int in rows.size():pictures+=_show_row_picture(placed.scenes[index],placed.outs[index],rows[index])
+	_rows[suffix]={"rows":rows,"scenes":placed.scenes,"outs":placed.outs}
+	return {"ok":true,"rows":rows.size(),"pictures":pictures}
+
+func _update_rows(out: Dictionary, suffix: String, kept: Dictionary, rows: Array) -> Dictionary:
 	for index: int in rows.size():
-		var icon: Dictionary=_locate(placed.scenes[index],placed.outs[index],"Nd_Normal/Slot/Sp_IconSample")
-		if icon.get("ok",false):_show_item_icon(icon.player,icon.offset,_entry_picture(needed[index]))
-	return {"ok":true,"materials":rows.size()}
+		var row: Dictionary=rows[index]
+		var before: Dictionary=kept.rows[index]
+		var old: Node2D=kept.scenes[index]
+		if row.item==before.item and _same_unbound(before.spec,row.spec) and _apply_changed_bindings(old,kept.outs[index],before.spec,row.spec):
+			kept.rows[index]=row
+			continue
+		var list: Dictionary=_list(_scene,out,suffix)
+		if not list.get("ok",false):return list
+		var row_out: Dictionary={}
+		var built: Dictionary=_scene_of(row.member,row.spec,row_out,list.key)
+		if not built.get("ok",false):return built
+		var scene: Node2D=built.scene
+		scene.position=old.position
+		(list.content as Node2D).add_child(scene)
+		(list.content as Node2D).move_child(scene,old.get_index())
+		scene.set_meta(ROW_LIST_META,list.key)
+		_forward_row_drags(scene,list.key,_outer_list_key(_scene))
+		old.hide()
+		old.queue_free()
+		kept.rows[index]=row
+		kept.scenes[index]=scene
+		kept.outs[index]=row_out
+		_show_row_picture(scene,row_out,row)
+	return {"ok":true,"rows":rows.size(),"pictures":rows.size()}
+
+func _show_row_picture(scene: Node2D, out: Dictionary, row: Dictionary) -> int:
+	var icon: Dictionary=_locate(scene,out,row.icon)
+	return 1 if icon.get("ok",false) and _show_item_icon(icon.player,icon.offset,_entry_picture(row.item)) else 0
 
 func _entry_picture(entry: Dictionary) -> Dictionary:
 	if int(entry.get("id",0))>0:return _item_picture(int(entry.id),str(entry.name))
@@ -395,7 +481,11 @@ func _choose_recipe(id: String) -> Dictionary:
 	if _dragged():return {"ok":true,"ignored_after_drag":true}
 	recipe=id
 	amount=1
-	if not id.is_empty():_production()._fresh_detail_choices(world(),id)
+	# A recipe opened from the list starts from the automatic substitutes, as in
+	# the 제작 window; a hand-picked one lasts while its detail stays shown.
+	if not id.is_empty():
+		_production()._detail_choices_for=""
+		_production()._fresh_detail_choices(world(),id)
 	_scroller=Storage.Scroller.new()
 	return _stage()
 
@@ -415,7 +505,7 @@ func _make() -> Dictionary:
 	if Craft.confirm_craft(hud(),world(),recipe,amount,Callable(self,"_made").bind(recipe,amount)):return {"ok":true,"confirmation_owner":"renewal_crafting.confirm_craft"}
 	for row: Dictionary in _craft_materials(_craft_quote()):
 		if int(row.held)<int(row.need):
-			_message("%s %s · 보유 %s / 필요 %s" % [Production.TEXT_MATERIAL_SHORT,row.name,_number(int(row.held)),_number(int(row.need))])
+			_message("%s %s · 보유 %s / 필요 %s" % [_rules().TEXT_MATERIAL_SHORT,_material_label(row),_number(int(row.held)),_number(int(row.need))])
 			return {"ok":false,"code":"material_short"}
 	_message(str(_craft_quote().get("reason","지금은 제작할 수 없습니다")))
 	return {"ok":false,"code":"craft_refused"}
@@ -427,14 +517,14 @@ func _made(_count: int, id: String, count: int) -> void:
 	var owner: Object=world()
 	var screen: Object=hud()
 	if owner==null or screen==null or not is_open():return
-	var before: Dictionary=Production._last_craft(owner)
+	var before: Dictionary=_rules()._last_craft(owner)
 	screen.emit_signal("craft_requested",id,count)
-	var entry: Dictionary=Production._last_craft(owner)
+	var entry: Dictionary=_rules()._last_craft(owner)
 	_production()._drop_spent_choices(owner,id)
 	_restage()
 	if is_same(before,entry) or str(entry.get("recipe_id",""))!=id:return
 	var controller: Variant=screen.get("original_main_ui_controller")
-	if is_instance_valid(controller):controller.try_open_overlay_window("craft_result",[Production.craft_result(owner,entry)])
+	if is_instance_valid(controller):controller.try_open_overlay_window("craft_result",[_rules().craft_result(owner,entry)])
 
 func _slot_spec(spec: Dictionary, p: String) -> void:
 	spec[p+"Sp_IconSample"]={"role":"source_asset_slot","visible":false}
@@ -448,6 +538,7 @@ func _current() -> Dictionary:
 ## --- Fill -----------------------------------------------------------------------
 
 func _fill(root: Node2D, out: Dictionary) -> Dictionary:
+	_rows={}
 	var filled: Dictionary={"ok":true,"weapons":_weapons.size(),"selected":selected}
 	_place_probability(root,out)
 	var craft: Dictionary=_fill_craft(root,out)
@@ -468,6 +559,7 @@ func _fill_target(root: Node2D, out: Dictionary) -> Dictionary:
 	if page=="craft":return {"ok":true}
 	if selected.is_empty():
 		if icon.get("ok",false):icon.player.set_bound_visible(icon.offset,false)
+		if is_same(root,_scene):_put_rows(root,out,P_SHARPEN+"Nd_Material/ListView",[],true)
 		return {"ok":true}
 	var pictures: int=1 if icon.get("ok",false) and _show_item_icon(icon.player,icon.offset,_item_picture(item_class(selected),str(_current().get("label","")))) else 0
 	var materials: Dictionary=_fill_materials(root,out)
@@ -486,15 +578,8 @@ func _fill_materials(root: Node2D, out: Dictionary) -> Dictionary:
 		spec["Panel/Common_Slot/Sp_Select"]={"visible":false}
 		spec["Panel/Common_Slot/Text_Amount"]={"visible":false}
 		spec["Panel/Common_Slot/Btn"]={"activate":Callable(self,"_material_info").bind(int(cost.item_class_id))}
-		rows.append({"member":MATERIAL,"spec":spec,"cost":cost})
-	var placed: Dictionary=_fill_list(root,out,P_SHARPEN+"Nd_Material/ListView",rows,NAN,true)
-	if not placed.get("ok",false):return placed
-	var pictures: int=0
-	for index: int in range(rows.size()):
-		var icon: Dictionary=_locate(placed.scenes[index],placed.outs[index],"Common_Slot/Sp_IconSample")
-		var id: int=int(rows[index].cost.item_class_id)
-		if icon.get("ok",false) and _show_item_icon(icon.player,icon.offset,_item_picture(id,item_name(id))):pictures+=1
-	return {"ok":true,"rows":rows.size(),"pictures":pictures}
+		rows.append({"member":MATERIAL,"spec":spec,"icon":"Common_Slot/Sp_IconSample","item":{"id":int(cost.item_class_id),"name":item_name(int(cost.item_class_id))}})
+	return _put_rows(root,out,P_SHARPEN+"Nd_Material/ListView",rows,true)
 
 ## The original leaves room for the % after its sentence; the sentence of the
 ## text table is longer than the scene's sample, so the button follows it.
@@ -525,41 +610,79 @@ func _line_spec(line: int) -> Dictionary:
 		spec[key+"Btn"]={"activate":Callable(self,"_entry_pressed").bind(at)}
 	return spec
 
-## Inventory_Slot_Set lines (A안), four entries each, in the ScrollView.
+## Inventory_Slot_Set lines (A안), four entries each, in the ScrollView. The
+## lines that hold entries are built with the window, the empty ones one per
+## frame after it is shown (_next_frame); the scroll range counts all of them.
 func _fill_inventory(root: Node2D, out: Dictionary) -> Dictionary:
 	_lines=[]
+	_pending={}
 	var located: Dictionary=_locate(root,out,P_INV+"ScrollView")
 	if not located.get("ok",false):return located
 	var scroll: Variant=located.player.source_nodes.get(located.offset)
 	var content: Variant=(scroll as Node).find_child("SourceOriginalScrollContent",true,false) if is_instance_valid(scroll) else null
 	if not content is Node2D:return _fail("source_forge_inventory_content_missing")
-	var lines: int=maxi(LINES,ceili(float(_entries.size())/float(SET_SLOTS.size())))
+	var held: int=ceili(float(_entries.size())/float(SET_SLOTS.size()))
+	_line_count=maxi(LINES,held)
 	var pictures: int=0
-	for line: int in range(lines):
-		var spec: Dictionary=_line_spec(line)
-		var row_out: Dictionary={}
-		var built: Dictionary=_scene_of(SET,spec,row_out)
+	for line: int in held:
+		var built: Dictionary=_build_line(content,line)
 		if not built.get("ok",false):return built
-		built.scene.position=FIRST_LINE+Vector2(0.0,Storage.ROW_PITCH*float(line))
-		(content as Node2D).add_child(built.scene)
-		_lines.append({"scene":built.scene,"out":row_out,"spec":spec})
-		for index: int in range(SET_SLOTS.size()):
-			var at: int=line*SET_SLOTS.size()+index
-			_forward_drag(built.scene,row_out,"Nd_Slot/"+SET_SLOTS[index]+"/Btn")
-			if at>=_entries.size():continue
-			var icon: Dictionary=_locate(built.scene,row_out,"Nd_Slot/"+SET_SLOTS[index]+"/Sp_IconSample")
-			if icon.get("ok",false) and _show_item_icon(icon.player,icon.offset,_entry_picture(_entries[at])):pictures+=1
+		pictures+=int(built.pictures)
 	# The ScrollView's drag area sits under its content (slot taps first).
 	var area: Variant=scroll.get_meta("source_scroll").input_control() if scroll.has_meta("source_scroll") else null
 	if area is Control and area.get_parent()!=null:area.get_parent().move_child(area,0)
-	_scroller.bind(content,FIRST_LINE.y,lines)
-	return {"ok":true,"lines":lines,"pictures":pictures}
+	_scroller.bind(content,FIRST_LINE.y,_line_count)
+	_pending={"root":root.get_instance_id(),"content":content,"wait":2,"trees":_stage_trees}
+	_await_frame()
+	return {"ok":true,"lines":_line_count,"pictures":pictures}
+
+func _build_line(content: Node2D, line: int) -> Dictionary:
+	var spec: Dictionary=_line_spec(line)
+	var row_out: Dictionary={}
+	var built: Dictionary=_scene_of(SET,spec,row_out)
+	if not built.get("ok",false):return built
+	built.scene.position=FIRST_LINE+Vector2(0.0,Storage.ROW_PITCH*float(line))
+	content.add_child(built.scene)
+	_lines.append({"scene":built.scene,"out":row_out,"spec":spec})
+	var pictures: int=0
+	for index: int in range(SET_SLOTS.size()):
+		var at: int=line*SET_SLOTS.size()+index
+		if at>=_entries.size():break
+		_forward_drag(built.scene,row_out,"Nd_Slot/"+SET_SLOTS[index]+"/Btn")
+		var icon: Dictionary=_locate(built.scene,row_out,"Nd_Slot/"+SET_SLOTS[index]+"/Sp_IconSample")
+		if icon.get("ok",false) and _show_item_icon(icon.player,icon.offset,_entry_picture(_entries[at])):pictures+=1
+	return {"ok":true,"pictures":pictures}
+
+func _await_frame() -> void:
+	var tree: SceneTree=Engine.get_main_loop() as SceneTree
+	if tree!=null and not tree.process_frame.is_connected(_next_frame):tree.process_frame.connect(_next_frame,CONNECT_ONE_SHOT)
+
+## What the first frame of the window did not need: the 제작 rules (a worker
+## reads them) and the empty grid lines, one per frame.
+func _next_frame() -> void:
+	if _pending.is_empty():return
+	if not is_open() or _scene.get_instance_id()!=int(_pending.root) or not is_instance_valid(_pending.content):
+		_pending={}
+		return
+	_pending.wait=int(_pending.wait)-1
+	if int(_pending.wait)<=0:
+		_ask_rules()
+		if _lines.size()<_line_count:
+			var trees: Variant=_stage_trees
+			_stage_trees=_pending.trees
+			var built: Dictionary=_build_line(_pending.content,_lines.size())
+			_stage_trees=trees
+			if not built.get("ok",false):_line_count=_lines.size()
+		if _lines.size()>=_line_count:
+			_pending={}
+			return
+	_await_frame()
 
 ## Writes what a choice, a count or a finished action changed: the target, the
-## material rows, the marks and the counts. Another list of items (a tab, a
+## material rows' texts, the marks and the counts. Another list of items (a tab, a
 ## used-up stack) builds the window again.
 func _restage() -> Dictionary:
-	if not is_open() or _lines.is_empty():return _stage()
+	if not is_open() or _line_count==0:return _stage()
 	var keys: Array=_entries.map(func(entry: Dictionary) -> String:return entry.key)
 	var before: Dictionary=_shown
 	var next: Dictionary=_spec()
@@ -568,19 +691,14 @@ func _restage() -> Dictionary:
 		var spec: Dictionary=_line_spec(line)
 		if not _apply_changed_bindings(_lines[line].scene,_lines[line].out,_lines[line].spec,spec):return _stage()
 		_lines[line].spec=spec
-	_clear_list(P_CRAFT+"Nd_Craft/Nd_Material/ListView" if page=="craft" else P_SHARPEN+"Nd_Material/ListView")
+	var trees: Variant=_stage_trees
+	_stage_trees=_window_trees()
 	var filled: Dictionary=_fill_craft_materials(_scene,_out) if page=="craft" else _fill_target(_scene,_out)
+	_stage_trees=trees
 	if not filled.get("ok",false):return filled
 	last_result={"ok":true,"handled":true,"member":ROOT,"filled":{"ok":true,"weapons":_weapons.size(),"selected":selected,
-		"materials":int(filled.get("rows",filled.get("materials",0))),"pictures":int(filled.get("pictures",0)),"lines":_lines.size()}}
+		"materials":int(filled.get("rows",filled.get("materials",0))),"pictures":int(filled.get("pictures",0)),"lines":_line_count}}
 	return last_result
-
-func _clear_list(suffix: String) -> void:
-	var list: Dictionary=_list(_scene,_out,suffix)
-	if not list.get("ok",false):return
-	for child: Node in (list.content as Node).get_children():
-		child.hide()
-		child.queue_free()
 
 func _forward_drag(root: Node2D, out: Dictionary, suffix: String) -> void:
 	var located: Dictionary=_locate(root,out,suffix)
@@ -650,7 +768,7 @@ func _probability() -> Dictionary:
 	return {"ok":true}
 
 func _craft_missing() -> Dictionary:
-	if is_open() and _pack.manifest.get("scenes",{}).has(CRAFT_ROW) and not recipes().is_empty():return _show_page("craft")
+	if is_open() and _craft_pack() and not recipes().is_empty():return _show_page("craft")
 	var host: Object=hud()
 	var controller: Variant=host.get("original_main_ui_controller") if host!=null else null
 	if host==null or not host.has_method("open_crafting"):
@@ -735,3 +853,13 @@ func _close_result() -> Dictionary:
 		_result.queue_free()
 	_result=null
 	return {"ok":true}
+
+## The clip is modal: the HUD routes presses to it alone, and the back key
+## closes it before the window (PROBABILITY_OWNERS in source_main_hud).
+func probability_scene() -> Node2D:
+	return _result if is_open() and is_instance_valid(_result) and not _result.is_queued_for_deletion() else null
+
+func close_probability() -> bool:
+	if probability_scene()==null:return false
+	_close_result()
+	return true
