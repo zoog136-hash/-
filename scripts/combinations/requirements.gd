@@ -62,7 +62,7 @@ func candidate(req: Dictionary,owned: Dictionary,inventory: Dictionary,instances
 	return {"ok":true,"name":req.name,"reason":"보유","instance_id":eligible[0].id,"enchant":eligible[0].level,"identity_mode":eligible[0].identity_mode}
 func evaluate(combo: Dictionary,owned: Dictionary,inventory: Dictionary,instances: Dictionary,context: Dictionary) -> Dictionary:
 	var result: Dictionary={"ok":server_allowed(int(combo.source.ServerLimitSetID),context),"slots":[],"reason":""}
-	if not result.ok:result.reason="원본 조합 서버 조건 확인 필요"
+	if not result.ok:result.reason="지금은 적용할 수 없는 조합입니다."
 	var used: Dictionary={}
 	var counts: Dictionary=name_counts(instances)
 	for slot: Dictionary in combo.slots:
@@ -73,5 +73,5 @@ func evaluate(combo: Dictionary,owned: Dictionary,inventory: Dictionary,instance
 		if matched.is_empty():result.ok=false
 		elif matched.has("instance_id"):used[str(matched.instance_id)]=true
 		result.slots.append({"index":slot.index,"ok":not matched.is_empty(),"candidates":candidates,"matched":matched})
-	if not result.ok and str(result.reason).is_empty():result.reason="보유 또는 최소 강화 조건 미충족"
+	if not result.ok and str(result.reason).is_empty():result.reason="필요한 카드나 장비가 부족합니다."
 	return result

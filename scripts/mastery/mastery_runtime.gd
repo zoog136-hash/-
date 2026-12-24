@@ -338,11 +338,11 @@ func normal_hit(actual_weapon: int) -> bool:
 	return true
 
 func reason_text(reason: String) -> String:
-	var ticket_errors: Dictionary = {"ticket_source_missing":"티켓 정의가 포함된 새 숙련 팩이 필요합니다","ticket_catalog_conflict":"티켓의 원본 카탈로그 정체가 일치하지 않습니다","ticket_not_applicable":"잠금이 없는 재설정은 원본 아데나 비용을 사용합니다","insufficient_verified_tickets":"정체가 확인된 잠금 해제 티켓 부족 · 이름만 같은 저장은 보존합니다","ticket_ownership_count_mismatch":"티켓 보유 수량과 개체가 일치하지 않습니다","invalid_ticket_count":"티켓 수량 오류","unknown_payment_method":"지불 수단을 다시 선택하세요"}
+	var ticket_errors: Dictionary = {"ticket_source_missing":"티켓 정의가 포함된 새 숙련 팩이 필요합니다","ticket_catalog_conflict":"지금은 티켓을 사용할 수 없습니다","ticket_not_applicable":"잠금이 없는 재설정은 아데나로만 할 수 있습니다","insufficient_verified_tickets":"티켓이 부족합니다","ticket_ownership_count_mismatch":"티켓 보유 수량과 개체가 일치하지 않습니다","invalid_ticket_count":"티켓 수량 오류","unknown_payment_method":"지불 수단을 다시 선택하세요"}
 	if ticket_errors.has(reason): return ticket_errors[reason]
-	if reason == "repair_preview_only": return "자체 설정에 따라 부분 복구는 미리보기만 제공합니다"
-	if reason == "no_fixed_partial_repair": return "원본 결과가 하나로 확정되는 누락 값이 없습니다. 기존 상태를 보존합니다"
-	var resolved: Dictionary = {"daily_purchase_limit":"오늘 숙련치 구매 5회 완료","level_not_reached":"숙련 레벨을 먼저 달성하세요","level_already_or_partly_owned":"이미 보유했거나 일부만 있는 레벨입니다","partial_owned_level":"일부만 남은 보유 옵션은 원래 저장을 보존하며 재설정을 보류합니다","all_fields_locked":"변경할 슬롯을 하나 이상 잠금 해제하세요"}
+	if reason == "repair_preview_only": return "지금은 부분 복구를 할 수 없습니다"
+	if reason == "no_fixed_partial_repair": return "복구할 옵션이 없습니다"
+	var resolved: Dictionary = {"daily_purchase_limit":"오늘 숙련치 구매 5회 완료","level_not_reached":"숙련 레벨을 먼저 달성하세요","level_already_or_partly_owned":"이미 보유했거나 일부만 있는 레벨입니다","partial_owned_level":"일부만 남은 옵션이 있어 재설정할 수 없습니다","all_fields_locked":"변경할 슬롯을 하나 이상 잠금 해제하세요"}
 	if resolved.has(reason): return resolved[reason]
 	return str({"saved_but_activation_failed":"거래 결과는 저장되었습니다. 저장 데이터를 다시 불러온 뒤 계속하세요","save_protected":"저장 보호 중 · 저장 데이터를 확인하세요","insufficient_gold":"아데나 부족","insufficient_material":"재료 또는 다이아 부족","material_locked":"재료가 잠겨 있습니다","purchase_reset_boundary_unverified":"첫 구매 주기 5회 완료 · 초기화 시각 확인 대기","repeat_service_restriction_unverified":"첫 교체 완료 · 반복 구매 조건 확인 대기","variable_value_mapping_unverified":"변동 옵션은 네 슬롯 값 대응 확인 필요","locked_value_mapping_unverified":"잠금 옵션은 네 슬롯 값 대응 확인 필요","owned_options_required":"보유한 옵션과 색상이 필요합니다","operation_source_missing":"실행 정보가 포함된 새 숙련 팩 필요","color_draw_source_missing":"색상 재결정 정보가 포함된 새 팩 필요","target_option_policy_unconfirmed":"옵션 미선택 교체 시 목표 기존 옵션 처리 확인 필요","invalid_transfer":"서로 다른 숙련도를 선택하세요","option_prefix_not_acquired":"획득한 숙련도 범위를 선택하세요","stale_or_invalid_plan":"상태가 바뀌었습니다. 다시 선택하세요","backup_failed":"이전 저장 백업 실패","pending_card_confirmation":"카드 결과 확인을 먼저 완료하세요"}.get(reason,reason))
 
@@ -431,7 +431,8 @@ func weapon_name(base: int) -> String:
 
 func currency_name(id: int) -> String:
 	var name: String = str(core.find_row("Currency",id).get("Name","확인되지 않은 재화"))
-	return str({"Adena":"아데나","Gem":"다이아"}.get(name,name))
+	# The table tags its own currency rows ("[숙련도] 상급 축복의 가루").
+	return str({"Adena":"아데나","Gem":"다이아"}.get(name,name)).trim_prefix("[숙련도] ")
 
 func grade_name(id: int) -> String:
 	# Grade2..5 colors verified against source Color->ColorTable and NC chart.

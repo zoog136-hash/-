@@ -28,6 +28,11 @@ func run() -> void:
 	# Lines.
 	check(SCRUB.line("기란 마을") == "기란 마을", "plain text stays")
 	check(SCRUB.line("res://data/foo.json 읽음") == "" and SCRUB.line("팩 sha256 1a2b3c") == "" and SCRUB.line("UI/CharacterSelectScene.csb") == "", "paths, files and hashes are developer text")
+	# 2026-12-24: notes of the skill summaries (a sealed bake input) read here.
+	var skill: String = "액티브 · 원본 523 수치 + TWILIGHT 근사 · 피해 30+20d9 → 자기 강화 [\"meleeDamage\", \"def\"] (8초) · 원본 PC 전용 대상 → 몬스터에 적용(사용자 결정 2026-11-16)"
+	check(SCRUB.line(skill) == "액티브 · 피해 30+20d9 → 자기 강화 근거리 대미지, 방어력 (8초) · 몬스터에게 적용", "a skill summary names its stats and no decision date: " + SCRUB.line(skill))
+	check(SCRUB.line("대상 약화 [lb]\"taken\"] (3~5초)") == "대상 약화 받는 대미지 (3~5초)", "the escaped list of a rich text too: " + SCRUB.line("대상 약화 [lb]\"taken\"] (3~5초)"))
+	check(SCRUB.body("무기: [\"양손검\", \"창\"]\n이전 명칭: []\n대상: 자신") == "무기: 양손검, 창\n대상: 자신", "a skill text lists its weapons without array marks: " + SCRUB.body("무기: [\"양손검\", \"창\"]\n이전 명칭: []\n대상: 자신"))
 	check(SCRUB.line("원본523 ZIP 설치") == "" and SCRUB.line("생성 연출 팩 설치") == "", "installers are developer text")
 	check(SCRUB.line("TWILIGHT 추가 비용 500 아데나") == "추가 비용 500 아데나", "a cost keeps its sentence")
 	check(SCRUB.body("체력 회복제\nres://x.png\n무게 1") == "체력 회복제\n무게 1", "a body keeps the player's lines")
