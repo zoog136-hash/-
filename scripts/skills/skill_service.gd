@@ -1456,16 +1456,16 @@ func requiem_genocide_strikes(skill: Dictionary, npcs: Array[TwilightMonster], a
 	attack.erase("reference_focus_damage")
 	var struck: Dictionary = {}
 	for _bundle: int in bundles:
-		var alive: Array = npcs.filter(func(target: TwilightMonster) -> bool: return is_instance_valid(target) and not target.dead)
+		var alive: Array = npcs.filter(func(target: Variant) -> bool: return is_instance_valid(target) and not target.dead)
 		if alive.is_empty(): break
 		requiem_last_bundles += 1
 		var order: Array = alive.slice(0, mini(REQUIEM_HITS, alive.size()))
 		var next: int = 0
 		for _hit: int in REQUIEM_HITS:
-			order = order.filter(func(target: TwilightMonster) -> bool: return is_instance_valid(target) and not target.dead)
+			order = order.filter(func(target: Variant) -> bool: return is_instance_valid(target) and not target.dead)
 			if order.is_empty():
 				# Remaining hits move to any other living target in range.
-				order = npcs.filter(func(target: TwilightMonster) -> bool: return is_instance_valid(target) and not target.dead).slice(0, REQUIEM_HITS)
+				order = npcs.filter(func(target: Variant) -> bool: return is_instance_valid(target) and not target.dead).slice(0, REQUIEM_HITS)
 				if order.is_empty(): break
 			var target: TwilightMonster = order[next % order.size()]
 			next += 1
