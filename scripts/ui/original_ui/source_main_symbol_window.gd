@@ -15,6 +15,8 @@ extends "res://scripts/ui/original_ui/source_main_window_kit.gd"
 ## the player reveal the saved result immediately.
 ## Btn_HelpBox
 ## opens the original Symbol_Popup_Help (source_main_help_box).
+## Btn_Probability opens source_main_symbol_probability_popup.gd.
+const ProbabilityPopup=preload("res://scripts/ui/original_ui/source_main_symbol_probability_popup.gd")
 const ROOT="UI/Symbol/Symbol_All.csb"
 const ROW="UI/Symbol/Symbol_List_Buff.csb"
 const PERCENT="UI/Symbol/Symbol_Percent.csb"
@@ -47,6 +49,7 @@ var _reveal_press: int=-2
 var _parked_scene: Node2D
 var _parked_pack_root: String=""
 var _open_generation: int=0
+var _probability_popup: RefCounted
 
 func required_members() -> Array[String]:
 	return [ROOT,ROW,PERCENT,BUFF_LIST,GRADE]
@@ -67,6 +70,7 @@ func open(parent: Node, id: String="") -> Dictionary:
 	return open_window(parent)
 
 func close() -> void:
+	close_probability()
 	_open_generation+=1
 	if is_open() and _scene.is_inside_tree() and _reveal_message.is_empty() and last_result.get("ok",false) \
 			and _pack!=null and _pack.manifest_sha256==PACK_VERSION.EXPECTED_SHA256:
@@ -652,8 +656,28 @@ func _probability() -> Dictionary:
 	var odds: Array=runtime.probabilities(selected) if runtime!=null else []
 	var parts: PackedStringArray=[]
 	for index: int in range(odds.size()):parts.append("+%d단계 %s%%" % [index+1,String.num(float(odds[index]),2)])
+	if runtime!=null and _open_probability(runtime.source523.probability_rows(int(runtime.progress(selected).stage))):
+		return {"ok":true,"odds":odds,"window":true}
 	_message("문양 강화 확률 · "+(" · ".join(parts) if not parts.is_empty() else "완료"))
 	return {"ok":true,"odds":odds}
+
+func _open_probability(stage_rows: Array) -> bool:
+	var parent: Object=_parent.get_ref() if _parent!=null else null
+	if not is_open() or not parent is Node or stage_rows.is_empty():return false
+	if _probability_popup==null:
+		var made: RefCounted=ProbabilityPopup.new()
+		if not made.configure(_pack,hud()).get("ok",false):return false
+		_probability_popup=made
+	return _probability_popup.open(parent,stage_rows).get("ok",false)
+
+## The popup's scene while it is open (it owns every press), else null.
+func probability_scene() -> Node2D:
+	return _probability_popup._scene if _probability_popup!=null and _probability_popup.is_open() else null
+
+func close_probability() -> bool:
+	if probability_scene()==null:return false
+	_probability_popup.close()
+	return true
 
 ## Btn_HelpBox: the original Symbol_Popup_Help over the window.
 func _help() -> Dictionary:

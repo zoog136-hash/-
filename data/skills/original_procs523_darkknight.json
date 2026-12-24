@@ -19,6 +19,7 @@
    "name": "다크 소울",
    "rows": "34922 -> 92871 -> BuffClass 54302: 66232 HP 5, 66242 MP 1 (monster), 66212 50%, 66222 10% (player); 어벤져 BuffClass 62704: 123204, 123214, 123184, 123194",
    "summary": "몬스터를 처치하면 HP 5와 MP 1을, 다른 유저를 처치하면 최대 HP의 50%와 최대 MP의 10%를 회복합니다.",
+   "drain_sprite": 8909,
    "set": {"heal": 5, "mana": 1},
    "upgrades_add": {"lmref_5ca5e8fc8ccf6f11": {"heal": 10, "mana": 2}},
    "keeps_proc": true,

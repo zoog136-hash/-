@@ -71,6 +71,7 @@ func locks(w,h,ui):
 		check(not c.material_locked(CARD),"release outside cancels")
 		if not await click(detail._locks,"_change_lock"):return
 		if not check(c.material_locked(CARD) and detail._locks.source_nodes[13020].is_visible_in_tree(),"skill lock touch"):return
+		check(h.message_label.text.contains("잠금 상태에서는 합성"),"the lock says what it does: "+h.message_label.text)
 		check(not c.material_locked(OTHER),"other card unchanged")
 		check(not c.merge_execute(quote.token).ok and not c.merge_preview(1).ok,"stale and auto merge blocked")
 		check(not c.levelup_execute(feed.token).ok and not c.levelup_quote(OTHER,{ID:1},false).ok,"locked feed blocked")
@@ -89,6 +90,7 @@ func locks(w,h,ui):
 		check(c.material_locked(CARD) and pick(cards._scene,"_change_lock",[false])!=null,"save failure retains face and protection")
 		if not await click(cards._scene,"_change_lock",[false]):return
 		check(not c.material_locked(CARD) and c.merge_preview(1).ok,"unlocked eligible again")
+		check(h.message_label.text.contains("잠금이 해제되어"),"and so does unlocking: "+h.message_label.text)
 		check(before==[w.gold,w.hp,w.mp,w.quickslots,c.export_state()],"no payment, card consumption, cast or slot change")
 		if not await click(cards._scene,"_change_lock",[true]):return
 		if not await select_card(cards,OTHER):return

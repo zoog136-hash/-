@@ -74,7 +74,7 @@ func exercise() -> void:
 	check(int(off.get(FIRST, 0)) > 50 and int(off.get(LATER, 0)) > 50, "Off: the later slot is cast as well: %s" % off)
 	check(buff_casts() == buffs and buffs == 1, "a buff slot is renewed the same way")
 	check(JSON.stringify(world._auto_item_entries(world.get_consumable_auto_settings())) == potions, "potion and item slots keep their own order")
-	PREFS.reload()
+	PREFS.reload_saved()
 	check(not PREFS.quickslot_in_order() and world._auto_quickslot_order().size() == plain.size(), "a new start keeps the stored Off")
 	if not await press(window, "on"): return
 	check(str(stored()) == "on" and world._auto_quickslot_order() == plain, "On again: slot order")

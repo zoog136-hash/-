@@ -2,6 +2,7 @@ extends SceneTree
 ## Only run in a new XDG_DATA_HOME with the installed UI52 and 523 index.
 ## No profile, inventory, or resource bytes are distributed with the test.
 const QA=preload("res://tests/qa_class_selection.gd")
+const PRESENCE=preload("res://tests/pack_presence.gd")
 const Menu=preload("res://scripts/ui/original_ui/source_main_menu_bindings.gd")
 const Shell=preload("res://tests/source_full_menu_shell_main_test.gd")
 const Roster=preload("res://scripts/ui/original_ui/source_clan_roster.gd")
@@ -56,7 +57,7 @@ func run() -> void:
 		world.queue_free()
 		await frames()
 	if mounted:check(roster_done and reviews_done,"completed touch sequence")
-	print("CLAN_ORIGINAL_TOUCH_RESULT ",JSON.stringify({"checks":checks,"failures":failures,"installed":mounted}))
+	print("CLAN_ORIGINAL_TOUCH_RESULT ",JSON.stringify(PRESENCE.partial({"checks":checks,"failures":failures,"installed":mounted},mounted,"original clan windows on actual Main")))
 	quit(0 if failures.is_empty() else 1)
 
 func tap(control: Control,label: String) -> bool:
@@ -85,6 +86,10 @@ func find_button(node: Node,method: String,argument: String) -> Control:
 
 func press(method: String,argument: String="") -> bool:
 	return await tap(find_button(hud,method,argument),method+" "+argument)
+
+## The node of an original scene is on screen with visible pixels.
+func _drawn(node_name: String,member: String) -> bool:
+	return hud.find_children(node_name,"Node2D",true,false).any(func(node: Node) -> bool: return node.get_meta("original_ui_source",{}).get("scene")==member and node.is_visible_in_tree() and (node.get_meta("source_display_color",Color.TRANSPARENT) as Color).a>0.9)
 
 func menu(id: String) -> bool:
 	hud._close_workspace()
@@ -130,6 +135,7 @@ func roster() -> void:
 	if not check(window.is_open() and window.roster.section=="members","native members"):return
 	if not await press("_press","test1"):return
 	if not await press("_press","appoint"):return
+	check(_drawn("Text_Title","UI/Clan/Clan_Popup_Join_Appoint.csb"),"the appointment popup is drawn, not only touchable")
 	if not await press("_press","cancel"):return
 	check(window.roster.appoint==0 and service.state.member("test1").get("rank",-1)==3,"appointment cancel")
 	if not await press("_press","appoint"):return

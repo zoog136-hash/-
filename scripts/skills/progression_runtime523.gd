@@ -49,7 +49,7 @@ func toggle(record: Dictionary) -> bool:
 	if result!=OK:service.world.hud.show_message("스킬 ON/OFF 저장 실패 · 기존 상태 보존");return false
 	on=next
 	clocks.erase(id)
-	service.world.hud.show_message(str(record.name)+(" ON" if bool(on[id]) else " OFF"))
+	service.world.hud.show_message(str(record.name)+(" ON"+service.original_procs.on_notice(record) if bool(on[id]) else " OFF"))
 	service.world._update_hud()
 	return true
 
@@ -427,6 +427,7 @@ func _plan_override_for(id: String) -> Dictionary:
 ## The inventory key the repeat's arrows are paid from: the worn shop arrow
 ## (source523_ammo.gd, family 화살), else the "화살" role.
 func _worn_arrow_key() -> String:
+	if service.world._shoots_invisible_arrow():return "화살"
 	var worn: Dictionary=preload("res://scripts/shop/source523_ammo.gd").selected(service.world,"화살")
 	return str(worn.get("name","화살")) if not worn.is_empty() else "화살"
 
@@ -502,6 +503,7 @@ func try_repeat(target: TwilightMonster) -> bool:
 		if not service.catalog.SOURCE523.target_allowed(skill,target):last_repeat_refusal="target";return false
 		# Queue first; a refused motion never spends. Validation and payment are synchronous.
 		# A refused payment withdraws only this motion (not every combat action).
+		skill[service.REPEAT_ATTACK]={"fired":false,"kind":str(skill.attack_type),"scales":{}}
 		var kept: Dictionary=service.world._break_on_attack_buffs()
 		if not service.world._queue_player_attack(target,str(skill.attack_type),service.impact.bind(skill,target),float(skill.cast_time),false,float(skill.range)):return false
 		var registered: int=int(service.world.pending_attack.get("id",-1))

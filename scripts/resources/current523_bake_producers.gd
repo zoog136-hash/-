@@ -191,6 +191,7 @@ const PRODUCERS := {
 			"res://scripts/ui/release_text.gd",
 			"res://scripts/ui/source523_item_identity.gd",
 			"res://scripts/ui/use_refusal_text.gd",
+			"res://scripts/warehouse/local_warehouse.gd",
 		],
 	},
 	"shop_skill_book_contracts523": {
@@ -368,6 +369,7 @@ const PRODUCERS := {
 			"res://scripts/ui/release_text.gd",
 			"res://scripts/ui/source523_item_identity.gd",
 			"res://scripts/ui/use_refusal_text.gd",
+			"res://scripts/warehouse/local_warehouse.gd",
 		],
 	},
 	"monsterbook523": {
@@ -551,6 +553,7 @@ const PRODUCERS := {
 			"res://scripts/ui/release_text.gd",
 			"res://scripts/ui/source523_item_identity.gd",
 			"res://scripts/ui/use_refusal_text.gd",
+			"res://scripts/warehouse/local_warehouse.gd",
 		],
 	},
 	## quest_startup_rewards523 (2026-12-08; Main's script is world.gd since
@@ -744,6 +747,7 @@ const PRODUCERS := {
 			"res://scripts/ui/release_text.gd",
 			"res://scripts/ui/source523_item_identity.gd",
 			"res://scripts/ui/use_refusal_text.gd",
+			"res://scripts/warehouse/local_warehouse.gd",
 		],
 	},
 	"world_initial_item_weights": {
@@ -945,6 +949,7 @@ const PRODUCERS := {
 			"res://scripts/ui/release_text.gd",
 			"res://scripts/ui/source523_item_identity.gd",
 			"res://scripts/ui/use_refusal_text.gd",
+			"res://scripts/warehouse/local_warehouse.gd",
 		],
 	},
 	"card_collection523_projection": {
@@ -1393,8 +1398,10 @@ const PRODUCERS := {
 			"res://scripts/shop/source523_skill_books.gd",
 			"res://scripts/skills/archived_rows523.gd",
 			"res://scripts/skills/clan_book_spells523.gd",
+			"res://scripts/skills/combat_book_spells523.gd",
 			"res://scripts/skills/current_official_skills.gd",
 			"res://scripts/skills/elven_gravity523.gd",
+			"res://scripts/skills/gunner_spells523.gd",
 			"res://scripts/skills/player_skills523.gd",
 			"res://scripts/skills/progression_rules523.gd",
 			"res://scripts/skills/recovery_rules523.gd",
@@ -1405,6 +1412,7 @@ const PRODUCERS := {
 			"res://scripts/ui/release_text.gd",
 			"res://scripts/ui/source523_item_identity.gd",
 			"res://scripts/ui/use_refusal_text.gd",
+			"res://scripts/warehouse/local_warehouse.gd",
 		],
 	},
 	"option_combat523": {

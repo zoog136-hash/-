@@ -4,7 +4,9 @@ extends RefCounted
 const LINKS = preload("res://scripts/maps/patch523_world_links.gd")
 const BINDINGS = preload("res://scripts/monsters/base508_monster_bindings.gd")
 const ORIGINAL = preload("res://scripts/monsters/base508_monster_context.gd")
+const DEFINITIONS = preload("res://scripts/resources/current523_definition_rows.gd")
 const DEFINITION_PREFERENCES = preload("res://scripts/maps/current523_source_definition_preferences.gd")
+const FORMS = preload("res://scripts/monsters/npc_second_form523.gd")
 const SELECTION = preload("res://scripts/monsters/current523_source_bank_selection.gd")
 static var catalogs: Dictionary = {}
 static var catalog_errors: Dictionary = {}
@@ -94,11 +96,16 @@ static func marked(record: Dictionary) -> bool:
 
 ## `rows`: the ServerLimit rows of the pack's sets (pack_conditions).
 static func _local_server_set(rows: Array, set_id: int) -> bool:
-	if set_id == 0: return true
+	if set_id == 0 or set_id in preload("res://scripts/monsters/spawn_server_sets523.gd").OPENED: return true
 	var local: Dictionary = preload("res://scripts/maps/current523_map_runtime_context.gd").OFFLINE_PROFILE
 	for row: Variant in rows:
 		if row is Dictionary and int(row.get("ServerLimitSetID", -1)) == set_id and str(row.get("ServiceRegionCode", "")) == str(local.ServiceRegionCode) and LINKS._integer(row.get("WorldNo")) and int(row.WorldNo) == int(local.WorldNo): return true
 	return false
+
+## The class this spawn view places, or a later form of it.
+static func _spawns(view: Dictionary, npc_id: int) -> bool:
+	var placed: Variant = view.get("NpcClassID")
+	return placed == npc_id or (LINKS._integer(placed) and FORMS.follows(int(placed), npc_id))
 
 static func hold(reason: String) -> Dictionary:
 	return {"ok": false, "applied": true, "reason": reason, "record": {}}
@@ -179,7 +186,7 @@ static func admit(record: Dictionary, host_map_id: String, explicit_catalog: Ref
 	for key: String in ["land", "territory", "territory_link", "spawn_view", "npc"]:
 		if not prior.get(key) is Dictionary: return hold("incomplete_source_context")
 	if not LINKS._integer(prior.land.get("ID")) or not prior.land.get("AssetPath") is String: return hold("invalid_source_land")
-	if prior.npc.get("ID") != npc_id or prior.spawn_view.get("ID") != view_id or prior.spawn_view.get("NpcClassID") != npc_id or prior.territory_link.get("ID") != link_id:
+	if prior.npc.get("ID") != npc_id or prior.spawn_view.get("ID") != view_id or not _spawns(prior.spawn_view, npc_id) or prior.territory_link.get("ID") != link_id:
 		return hold("record_context_identity_mismatch")
 	if prior.npc.get("Sprite") != record.source_m_sprite_id or prior.spawn_view.get("NpcSpawnPackID") != prior.territory_link.get("NpcSpawnPackID") or prior.territory_link.get("TerritoriesID") != prior.territory.get("ID") or prior.territory.get("LandID") != prior.land.ID:
 		return hold("record_context_identity_mismatch")
@@ -198,9 +205,11 @@ static func admit(record: Dictionary, host_map_id: String, explicit_catalog: Ref
 	var view: Dictionary = row_with_id(catalog.shard.spawn_views, view_id)
 	var relation: Dictionary = row_with_id(catalog.shard.spawn_relations, link_id)
 	if view.is_empty() or relation.is_empty(): return hold("patch523_explicit_link_unresolved")
-	if view.get("NpcClassID") != npc_id or view.get("NpcSpawnPackID") != relation.get("NpcSpawnPackID") or relation.get("NpcSpawnPackID") != prior.territory_link.get("NpcSpawnPackID") or relation.get("TerritoriesID") != prior.territory_link.get("TerritoriesID"):
+	if not _spawns(view, npc_id) or view.get("NpcSpawnPackID") != relation.get("NpcSpawnPackID") or relation.get("NpcSpawnPackID") != prior.territory_link.get("NpcSpawnPackID") or relation.get("TerritoriesID") != prior.territory_link.get("TerritoriesID"):
 		return hold("patch523_pack_identity_changed")
-	var latest_npc: Dictionary = catalog.npcs.get(npc_id, {})
+	# A later form is not among the Land's spawned classes: its own row counts.
+	var later: bool = int(view.NpcClassID) != npc_id
+	var latest_npc: Dictionary = catalog.npcs.get(npc_id, {}) if not later else DEFINITIONS.row("NpcClass", npc_id)
 	var territory: Dictionary = catalog.territories.get(int(relation.TerritoriesID), {})
 	if latest_npc.is_empty() or territory.is_empty(): return hold("patch523_class_or_territory_unresolved")
 	var state: String = LINKS.definition_state(view)
@@ -208,19 +217,21 @@ static func admit(record: Dictionary, host_map_id: String, explicit_catalog: Ref
 	if state != "DEFINED_IS_SPAWN_1_ACTIVATION_UNKNOWN": return hold("patch523_conditional_or_unknown_is_spawn")
 	# Same server and schedule rules as the field's spawn regions
 	# (current523_source_spawns): a server set that names the offline KR
-	# world 1 profile, and a pack held only by a weekly open window.
+	# world 1 profile, and a pack held only by a weekly open window or only by
+	# day/night (always open).
 	var conditions: Dictionary = _pack_conditions(catalog, int(view.NpcSpawnPackID)) if explicit_catalog == null else catalog.pack_conditions(int(view.NpcSpawnPackID))
 	if not LINKS._integer(view.get("ServerLimitSetID")) or not _local_server_set(conditions.get("server_limits", []), int(view.ServerLimitSetID)): return hold("patch523_server_context_required")
 	var weekly: bool = not load("res://scripts/maps/current523_source_spawns.gd").weekly_schedule_from_conditions(conditions).is_empty()
 	for key: String in ["NpcSpawnPackSchedulePeriod", "DaynightSpawnPack", "WorldBossRaidView"]:
-		if not conditions.get(key, []).is_empty() and not (weekly and key == "NpcSpawnPackSchedulePeriod"): return hold("patch523_schedule_context_required")
-	var baseline: Dictionary = ORIGINAL.context(npc_id, view_id, link_id, [0, int(view.ServerLimitSetID)])
+		if not conditions.get(key, []).is_empty() and not weekly: return hold("patch523_schedule_context_required")
+	var sets: Array = [0, int(view.ServerLimitSetID)]
+	var baseline: Dictionary = ORIGINAL.context(npc_id, view_id, link_id, sets) if not later else load("res://scripts/monsters/base508_source_roster.gd").later_form_context(int(view.NpcClassID), npc_id, view_id, link_id, sets)
 	if not baseline.get("ok", false): return hold("authoritative_base508_context_required")
 	if baseline.land.ID != prior.land.ID or baseline.land.AssetPath != prior.land.AssetPath or baseline.territory_link.NpcSpawnPackID != relation.NpcSpawnPackID or baseline.territory_link.TerritoriesID != relation.TerritoriesID:
 		return hold("authoritative_source_context_mismatch")
 	if latest_npc.get("Sprite") != record.source_m_sprite_id: return hold("patch523_sprite_changed")
 	if SELECTION.bodiless_spawn_held(int(record.source_m_sprite_id)): return hold("patch523_original_body_absent_in_bank")
-	if view.get("NpcLevel") != baseline.spawn_view.NpcLevel or view.get("NpcLevel") != prior.spawn_view.get("NpcLevel") or record.get("source_m_spawn_npc_level") != view.NpcLevel: return hold("patch523_spawn_level_changed")
+	if view.get("NpcLevel") != baseline.spawn_view.NpcLevel or view.get("NpcLevel") != prior.spawn_view.get("NpcLevel") or record.get("source_m_spawn_npc_level") != load("res://scripts/monsters/npc_second_form523.gd").spawn_level(npc_id, int(view.NpcLevel)): return hold("patch523_spawn_level_changed")
 	for key: String in ["ID", "LandID", "StartX", "StartY", "EndX", "EndY"]:
 		if territory.get(key) != baseline.territory.get(key) or prior.territory.get(key) != baseline.territory.get(key): return hold("patch523_territory_changed")
 	# The current renderer/combat contract is base508. Changes need their own

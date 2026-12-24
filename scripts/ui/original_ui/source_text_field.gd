@@ -66,8 +66,9 @@ func attach_editor(restore_on_exit: bool = true) -> Dictionary:
 	_editor.add_theme_font_size_override("font_size",int(_options.fontSize))
 	var empty := StyleBoxEmpty.new()
 	for key: String in ["normal","focus","read_only"]: _editor.add_theme_stylebox_override(key,empty)
-	var color: Color = Color.WHITE
+	var color: Color = _text_color()
 	_editor.add_theme_color_override("font_color",color)
+	_editor.add_theme_color_override("caret_color",color)
 	# Cocos 3.6 TextFieldTTF's original default placeholder is opaque 127 gray.
 	_editor.add_theme_color_override("font_placeholder_color",Color(127.0/255.0,127.0/255.0,127.0/255.0,1.0))
 	_editor.add_theme_color_override("font_outline_color",Color.TRANSPARENT)
@@ -85,6 +86,20 @@ func attach_editor(restore_on_exit: bool = true) -> Dictionary:
 	if not _editor.text_changed.is_connected(_text_changed): _editor.text_changed.connect(_text_changed)
 	if restore_on_exit and not tree_exiting.is_connected(release_editor): tree_exiting.connect(release_editor)
 	return {"ok":true,"attached":true,"editor":_editor,"extent":_extent,"owner_signals_preserved":true}
+
+## The colour the scene gives its TextField (쿠폰 칸 #EFB435 ...). The four
+## search keypads (*_Popup_Keypad: 가방, 거래소, 제작, 컬렉션) author white over
+## their white bar, a default the client replaces: dark text there. The exact
+## client colour is not in the scene or the tables.
+const KEYPAD_TEXT := Color8(32,32,32)
+
+func _text_color() -> Color:
+	var node: Node = get_parent()
+	while node != null and not node.has_meta("original_ui_source"): node = node.get_parent()
+	if node == null: return Color.WHITE
+	if str(node.get_meta("original_ui_source").get("scene","")).ends_with("_Popup_Keypad.csb"): return KEYPAD_TEXT
+	var rgba: Array = node.get_meta("source_rgba",[255,255,255,255])
+	return Color8(int(rgba[0]),int(rgba[1]),int(rgba[2]))
 
 func release_editor() -> void:
 	if not _attached: return
