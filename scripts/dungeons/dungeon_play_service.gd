@@ -7,6 +7,8 @@ const CLOCK = preload("res://scripts/quests/quest_service.gd")
 const ORIM = preload("res://scripts/orim523/orim523.gd")
 const ORIM_NPC = preload("res://scripts/orim523/orim523_npc_rules.gd")
 const ORIM_RUN = preload("res://scripts/orim523/orim523_run.gd")
+const ORIM_ENTRY = preload("res://scripts/orim523/orim523_entry.gd")
+const ORIM_CARDS = preload("res://scripts/orim523/orim523_cards.gd")
 const ORIM_VIEW = preload("res://scripts/orim523/orim523_actor_view.gd")
 const FRAME_HITCH = preload("res://scripts/boot/frame_hitch_log.gd")
 const SOURCE_WALK = preload("res://scripts/maps/source_walk_speed.gd")
@@ -79,6 +81,8 @@ var orim_on_land := false
 var orim_ruled := false
 var orim_step_left := 0.0
 var orim_notice := false
+## The level reached since the last `changed`, 0 for none.
+var orim_level_said := 0
 var orim_reissue := false
 var orim_frozen := false
 var orim_plan: Dictionary = {}
@@ -129,7 +133,7 @@ func valid(value: Variant) -> String:
 		for field: String in ["period","base","bonus"]:
 			if not world.DUNGEON_RUNS.whole(p.get(field),0,9000000000000000):return "던전 잔여시간 오류"
 	for key: Variant in value.attempts:
-		if not key is String or not world.DUNGEON_RUNS.whole(value.attempts[key],0,10):return "던전 도전 횟수 오류"
+		if not key is String or not world.DUNGEON_RUNS.whole(value.attempts[key],0,20):return "던전 도전 횟수 오류"
 	for key: Variant in value.receipts:
 		var receipt: Variant=value.receipts[key]
 		if not key is String or not receipt is Dictionary or not receipt.get("rows") is Array or receipt.rows.size()>100:return "던전 보상 영수증 오류"
@@ -300,15 +304,105 @@ func time_block(groups: Array, now: int = -1) -> String:
 		var timed: bool=group.is_empty() or int(group.row.TimeLimit)>0
 		var parts: Array[String]=[refusal_text(TIME_REFUSAL_TEXT_ID,"던전 이용 시간을 모두 사용하여 이동할 수 없습니다.").trim_suffix(".") if timed else "던전 이용 시간이 없습니다"]
 		if timed and (reset!="Specific" or state.settings.specific_daily):parts.append("%s에 다시 채워집니다" % RESET_TEXT.get(reset,"매일 05:00"))
-		if rules.get("recharge_by_item") is Dictionary and rules.recharge_by_item.values().any(func(item: Dictionary) -> bool:return int(item.group_id)==group_id):parts.append("시간 충전석으로 채울 수 있습니다")
+		if rules.get("recharge_groups") is Dictionary and rules.recharge_groups.has(group_id):parts.append("시간 충전석으로 채울 수 있습니다")
 		return " · ".join(parts)
 	return ""
+
+## --- Time of a Land, whichever way it is entered ----------------------------
+## User decision 2026-12-24 ("추천대로"): like the original LandTimeLimit, which
+## belongs to the Land and not to a way in, the hours of the 특수 던전 pools run
+## while the player is in one of their Lands, also after 하딘, 아도니스, a stair
+## or an AUTO schedule's return, and no way leads in when they are spent.
+## Only pools a SpecialDungeon row uses: the towers and world dungeons stay
+## always open (user decision "상시오픈으로 바꾸고 종결").
+var _timed_generation: int=-1
+var _timed_pools: Dictionary={}
+var _timed_lands: Dictionary={}
+
+## {"stage_id","groups"} of a Land with such a pool, or {}.
+func timed_land(land_id: int) -> Dictionary:
+	if DEFINITIONS.not_installed():return {}
+	if _timed_generation!=DEFINITIONS.cache_generation():
+		_timed_generation=DEFINITIONS.cache_generation();_timed_pools={};_timed_lands={}
+	if _timed_lands.has(land_id):return _timed_lands[land_id]
+	var groups: Array=_land_pools(land_id)
+	var found: Dictionary={}
+	if not groups.is_empty():
+		if _timed_pools.is_empty():
+			var dungeons: Array=DEFINITIONS.rows("SpecialDungeon").duplicate()
+			dungeons.sort_custom(func(a: Dictionary,b: Dictionary) -> bool:return int(a.ID)<int(b.ID))
+			for dungeon: Dictionary in dungeons:
+				for link: Dictionary in DEFINITIONS.related("LandTeleportTerritories","LandTeleportID",int(dungeon.LandTeleportID)):
+					var land: int=int(DEFINITIONS.row("Territories",int(link.TerritoryID)).get("LandID",-1))
+					var used: Array=_land_pools(land)
+					if used.is_empty():continue
+					if not _timed_pools.has(str(used)):_timed_pools[str(used)]={"stage_id":int(dungeon.ID),"groups":used}
+					if not _timed_pools.has(land):_timed_pools[land]={"stage_id":int(dungeon.ID),"groups":used}
+		found=_timed_pools.get(land_id,_timed_pools.get(str(groups),{}))
+	_timed_lands[land_id]=found
+	return found
+
+## A loaded save holds the ids as floats.
+static func _same_pools(a: Array, b: Array) -> bool:
+	return not a.is_empty() and a.map(func(id: Variant) -> int:return int(id))==b.map(func(id: Variant) -> int:return int(id))
+
+static func _land_pools(land_id: int) -> Array:
+	return DEFINITIONS.related("LandTimeLimit","LandID",land_id).map(func(row: Dictionary) -> int:return int(row.LandTimeLimitGroupID))
+
+## The refusal arrival_refusal() shows as it stands.
+static var last_land_refusal: String=""
+
+## Why `land_id` cannot be entered now for its hours ("" when it can).
+func land_refusal(land_id: int, now: int=-1) -> String:
+	var timed: Dictionary=timed_land(land_id)
+	if timed.is_empty() or save_blocked or not state.settings.enabled:return ""
+	# From floor to floor of the same dungeon the running hour decides.
+	if state.active.get("kind","")=="special" and _same_pools(state.active.groups,timed.groups):return ""
+	var refusal: String=ORIM_BUSY_TEXT if state.active.get("kind","")=="orim" else time_block(timed.groups,now)
+	if not refusal.is_empty():
+		last_land_refusal=refusal
+		_refused_pool=0 if refusal==ORIM_BUSY_TEXT else int(timed.groups[0])
+	return refusal
+
+## The pool whose spent hours gave this refusal, or 0.
+var _refused_pool: int=0
+func refused_pool(reason: String) -> int:
+	return _refused_pool if not reason.is_empty() and reason==last_land_refusal else 0
+
+## A Land with a pool the player stands in without a session: its hour runs
+## from now. Spent (a saved spot, for one): back to the village.
+func _start_land_session(now: int) -> void:
+	if special_return_land>=0 or not world.has_method("orim_current_land"):return
+	var here: Dictionary=world.orim_current_land()
+	if here.is_empty():return
+	var timed: Dictionary=timed_land(int(here.land_id))
+	if timed.is_empty() or not rules.special_by_id.has(int(timed.stage_id)):return
+	if not time_block(timed.groups,now).is_empty():
+		_special_return("던전 이용 시간이 모두 소진되어 마을로 귀환합니다.")
+		return
+	var next:=state.duplicate(true)
+	for group_id: int in timed.groups:next.pools[str(group_id)]=pool(group_id,now)
+	next.active=_fresh_run("special",int(timed.stage_id),now,timed.groups.duplicate())
+	next.active.land=int(here.land_id)
+	next.active.home={}
+	next.next=int(next.next)+1;next.day=day(now)
+	if commit(next).get("ok",false):special_last_tick=now;special_skip=0;special_note=""
+
+const ORIM_BUSY_TEXT: String="오림의 흔적 도전 또는 보상 수령을 먼저 마쳐 주세요."
+func _fresh_run(kind: String, identifier: int, now: int, groups: Array) -> Dictionary:
+	var rng:=RandomNumberGenerator.new();rng.randomize()
+	return {"kind":kind,"id":kind+":"+str(int(state.next)),"stage_id":identifier,"map_id":world.active_map_id,"status":"active","started":now,"last":now,"duration":int(state.settings.duration) if kind=="orim" else 0,"seed":rng.randi_range(1,2000000000),"cursor":0,"remaining_count":0,"groups":groups,"buffs":{},"events":{},"rewards":[],"issued":{},"rerolls":0,"reroll_stat":""}
+
+## Hours can be charged while they run, too: the seconds not yet booked are taken
+## at the next accounting step.
+func charge_refusal() -> String:
+	return "" if state.active.get("kind","")=="special" and state.settings.enabled and not save_blocked and pending.is_empty() else check_idle()
 
 func check_idle() -> String:
 	if not state.settings.enabled:return "자체 던전 실행을 켜 주세요."
 	if save_blocked:return problem
 	if not pending.is_empty():return "실패한 저장 재시도를 먼저 처리하세요."
-	if state.active.get("kind","")=="orim":return "오림의 흔적 도전 또는 보상 수령을 먼저 마쳐 주세요."
+	if state.active.get("kind","")=="orim":return ORIM_BUSY_TEXT
 	if not state.active.is_empty():return "현재 실행 또는 보상 수령을 먼저 처리하세요."
 	if not world.source_dungeon_runs.state.active.is_empty() and world.source_dungeon_runs.state.active.status in ["active","cleared"]:return "시련탑 도전을 먼저 처리하세요."
 	return ""
@@ -322,48 +416,140 @@ func payment(currency: int, amount: int) -> Dictionary:
 
 var _begin_loading_busy: bool = false
 
-func begin(kind: String, identifier: int, now: int = -1, character_id: int = 0) -> Dictionary:
-	if _begin_loading_busy: return {"ok":false,"reason":"던전 이동을 준비하고 있습니다."}
-	return call("_begin_impl",kind,identifier,now,character_id,false)
+## Several payments as one change set; refused whole when one part is short.
+func _payments(costs: Dictionary) -> Dictionary:
+	var out: Dictionary={"ok":true}
+	for currency: int in costs:
+		var part: Dictionary=payment(currency,int(costs[currency]))
+		if not part.get("ok",false):return part
+		for key: String in part:
+			if key in ["ok","reason"]:continue
+			if out.has(key):return {"ok":false,"reason":"함께 결제할 수 없는 재화입니다."}
+			out[key]=part[key]
+	return out
 
-func begin_loading(kind: String, identifier: int, now: int = -1, character_id: int = 0) -> Dictionary:
+## What entering an 오림 stage of this mode costs with the chosen 준비 강화:
+## currency id -> amount. {} when a buff is no original OrimsTrailBuff row.
+func orim_entry_costs(buffs: Array = []) -> Dictionary:
+	var costs: Dictionary={int(state.settings.entry_currency):int(state.settings.entry_cost)}
+	for id: Variant in buffs:
+		var known: bool=false
+		for buff: Dictionary in rules.data.get("declarations",{}).get("OrimsTrailBuff",[]):
+			if int(buff.BuffClassID)!=int(id):continue
+			known=true
+			costs[int(buff.CurrencyID)]=int(costs.get(int(buff.CurrencyID),0))+int(buff.CurrencyCost)
+			break
+		if not known:return {}
+	return costs
+
+## Today's tries, normal and hard together ("orim:<day>"), and the charged ones
+## ("orim_extra:<day>"). Until 2026-12-24 each mode had its own count
+## ("normal:<day>", "hard:<day>"): an entry made that way today still counts.
+static func _orim_day_count(attempts: Dictionary, names: Array, today: int) -> int:
+	var total: int=0
+	for name: String in names:total+=int(attempts.get("%s:%d" % [name,today],0))
+	return total
+
+func _orim_tries(now: int) -> Dictionary:
+	var today: int=day(now)
+	var used: int=_orim_day_count(state.attempts,["orim","normal","hard"],today)
+	var bought: int=_orim_day_count(state.attempts,["orim_extra"],today)
+	var limit: int=int(state.settings.attempts)+bought
+	return {"limit":limit,"used":mini(limit,used),"left":maxi(0,limit-used),"extra":maxi(0,int(state.settings.attempts)+ORIM_ENTRY.EXTRA_TRIES-maxi(used,limit)) if used>=limit else 0}
+
+## Charges one more try for today (다이아), when no other is left. Unused, it is
+## gone the next day like the free one.
+func buy_orim_try(now: int = -1) -> Dictionary:
+	if now<0:now=int(Time.get_unix_time_from_system())
+	var error:=check_idle()
+	if not error.is_empty():return {"ok":false,"reason":error}
+	var tries: Dictionary=_orim_tries(now)
+	if int(tries.left)>0:return {"ok":false,"reason":"남은 도전 횟수가 있습니다."}
+	if int(tries.extra)<=0:return {"ok":false,"reason":ORIM_ENTRY.text(52002)}
+	var cost: Dictionary=payment(ORIM_ENTRY.EXTRA_TRY_CURRENCY,ORIM_ENTRY.EXTRA_TRY_COST)
+	if not cost.get("ok",false):return cost
+	cost.erase("ok");cost.erase("reason")
+	var next:=state.duplicate(true);var key: String="orim_extra:%d" % day(now)
+	_drop_other_days(next.attempts,key)
+	next.attempts[key]=int(next.attempts.get(key,0))+1
+	return commit(next,cost)
+
+static func _entry_levels(entry: Dictionary) -> Vector2i:
+	var minimum:=0;var maximum:=0
+	for requirement: Dictionary in entry.get("prerequisites",entry.get("place",{}).get("attributes",[])):
+		if requirement.type=="MinLevel":minimum=maxi(minimum,int(requirement.row.Value))
+		if requirement.type=="MaxLevel":maximum=int(requirement.row.Value)
+	return Vector2i(minimum,maximum)
+
+## The entry screen's quote of one stage, by the same rules as begin(): today's
+## tries (`extra`: how many can still be charged once none is left), the fee,
+## and why it cannot be entered ("" = it can, or a try can be charged; a
+## missing payment is refused by begin() itself).
+func orim_entry_status(identifier: int, now: int = -1) -> Dictionary:
+	if now<0:now=int(Time.get_unix_time_from_system())
+	var entry: Dictionary=rules.stage("orim",identifier)
+	if entry.is_empty():return {}
+	var tries: Dictionary=_orim_tries(now)
+	var reason: String=""
+	if int(tries.left)<=0 and int(tries.extra)<=0:reason=ORIM_ENTRY.text(52002)
+	elif world.level<_entry_levels(entry).x:reason=ORIM_ENTRY.text(51992,str(_entry_levels(entry).x))
+	return {"limit":int(tries.limit),"used":int(tries.used),"left":int(tries.left),"extra":int(tries.extra),"currency":int(state.settings.entry_currency),"cost":int(state.settings.entry_cost),"reason":reason}
+
+## `buffs`: BuffClass IDs of the 준비 강화 (OrimsTrailBuff) chosen on the entry
+## screen. TWILIGHT 근사: they are paid with the entry fee, in the same save, and
+## belong to that run only (the original names neither the payment moment nor
+## how long a bought buff stays; a refused entry then costs nothing).
+func begin(kind: String, identifier: int, now: int = -1, character_id: int = 0, buffs: Array = []) -> Dictionary:
+	if _begin_loading_busy: return {"ok":false,"reason":"던전 이동을 준비하고 있습니다."}
+	return call("_begin_impl",kind,identifier,now,character_id,false,buffs)
+
+func begin_loading(kind: String, identifier: int, now: int = -1, character_id: int = 0, buffs: Array = []) -> Dictionary:
 	if _begin_loading_busy: return {"ok":false,"reason":"던전 이동을 준비하고 있습니다."}
 	_begin_loading_busy=true
-	var result: Dictionary=await _begin_impl(kind,identifier,now,character_id,true)
+	var result: Dictionary=await _begin_impl(kind,identifier,now,character_id,true,buffs)
 	_begin_loading_busy=false
 	return result
 
-func _begin_impl(kind: String, identifier: int, now: int, character_id: int, loading: bool) -> Dictionary:
+func _begin_impl(kind: String, identifier: int, now: int, character_id: int, loading: bool, buffs: Array = []) -> Dictionary:
 	if now<0:now=int(Time.get_unix_time_from_system())
 	var error:=check_idle()
 	if not error.is_empty():return {"ok":false,"reason":error}
 	var entry: Dictionary=rules.stage("orim",identifier) if kind=="orim" else rules.special_by_id.get(identifier,{})
 	if entry.is_empty():return {"ok":false,"reason":"원본 정의 없음"}
+	var minimum: int=_entry_levels(entry).x
+	if kind=="orim" and world.level<minimum:return {"ok":false,"reason":ORIM_ENTRY.text(51992,str(minimum))}
 	var level_refusal:=_level_refusal(entry)
 	if not level_refusal.is_empty():return {"ok":false,"reason":level_refusal}
 	var next:=state.duplicate(true);var cost: Dictionary;var groups: Array=[]
 	var orim_run: Dictionary={}
 	var orim_stage: Dictionary={}
 	var orim_home: Dictionary={}
+	var bought: Dictionary={}
 	if kind=="orim":
 		if not rules.ensure_orim() or rules.orim_actor_types.is_empty():return {"ok":false,"reason":"원본 523 오림 NPC 정의(OrimsTrailNpc/NpcClass)를 읽지 못했습니다."}
 		var model: Dictionary=orim_model()
 		if not bool(model.get("ok",false)):return {"ok":false,"reason":"오림의 흔적 원본 표: "+str(model.get("problem",""))}
 		var heroes: Array=ORIM_RUN.selectable(model)
 		if character_id<=0 and not heroes.is_empty():character_id=int(heroes[0].id)
-		orim_run=ORIM_RUN.start(model,character_id)
+		var draw:=RandomNumberGenerator.new();draw.randomize()
+		orim_run=ORIM_RUN.start(model,ORIM_ENTRY.hero_of(model,character_id,draw))
 		if orim_run.is_empty():return {"ok":false,"reason":"선택할 수 없는 오림 영웅입니다."}
 		orim_stage=model.stages.get(identifier,{})
 		if world.has_method("orim_current_land"):orim_home=world.orim_current_land()
 		if orim_home.is_empty():
 			choose_template() # Visual fallback only; Orim NPCs use their original sprites.
 			if not placement_point().is_finite():return {"ok":false,"reason":"현재 지역의 검증된 배치 공간이 필요합니다. 입장 비용을 보존했습니다."}
-		var budget: String=("hard:" if bool(entry.stage.IsHard) else "normal:")+str(day(now))
-		if int(next.attempts.get(budget,0))>=int(state.settings.attempts):return {"ok":false,"reason":"오늘 이 모드 도전 횟수 소진"}
-		cost=payment(int(state.settings.entry_currency),int(state.settings.entry_cost))
-		var used: int=int(next.attempts.get(budget,0))+1
-		# Only today's count per mode is read; older days are dropped.
-		_drop_other_days(next.attempts,budget);next.attempts[budget]=used
+		if int(_orim_tries(now).left)<=0:return {"ok":false,"reason":ORIM_ENTRY.text(52002)}
+		for id: Variant in buffs:bought[str(int(id))]=true
+		var costs: Dictionary=orim_entry_costs(bought.keys())
+		if costs.is_empty():return {"ok":false,"reason":"준비 강화 원본 없음"}
+		cost=_payments(costs)
+		var budget: String="orim:%d" % day(now)
+		var used: int=_orim_day_count(next.attempts,["orim","normal","hard"],day(now))+1
+		# Only today's count is read; older days and the former counts per mode
+		# (taken over just now) are dropped.
+		for former: String in ["normal:-1","hard:-1",budget,"orim_extra:%d" % day(now)]:_drop_other_days(next.attempts,former)
+		next.attempts[budget]=used
 	else:
 		# Every refusal comes before anything is charged (user report
 		# 2026-11-22 "던전 입장 안 됨, 시간만 지나감").
@@ -378,8 +564,7 @@ func _begin_impl(kind: String, identifier: int, now: int, character_id: int, loa
 		for group_id: int in groups:next.pools[str(group_id)]=pool(group_id,now)
 	if not cost.get("ok",false):return cost
 	cost.erase("ok");cost.erase("reason")
-	var rng:=RandomNumberGenerator.new();rng.randomize()
-	next.active={"kind":kind,"id":kind+":"+str(int(next.next)),"stage_id":identifier,"map_id":world.active_map_id,"status":"active","started":now,"last":now,"duration":int(state.settings.duration) if kind=="orim" else 0,"seed":rng.randi_range(1,2000000000),"cursor":0,"remaining_count":0,"groups":groups,"buffs":{},"events":{},"rewards":[],"issued":{},"rerolls":0,"reroll_stat":""}
+	next.active=_fresh_run(kind,identifier,now,groups);next.active.buffs=bought
 	if kind=="orim":next.active.orim=orim_run
 	next.next=int(next.next)+1;next.day=day(now)
 	if kind=="special":
@@ -427,12 +612,9 @@ static func refusal_text(id: int, fallback: String) -> String:
 	return text if not text.is_empty() else fallback
 
 func _level_refusal(entry: Dictionary) -> String:
-	var minimum:=0;var maximum:=0
-	for requirement: Dictionary in entry.get("prerequisites",entry.get("place",{}).get("attributes",[])):
-		if requirement.type=="MinLevel":minimum=maxi(minimum,int(requirement.row.Value))
-		if requirement.type=="MaxLevel":maximum=int(requirement.row.Value)
-	if world.level<minimum:return refusal_text(LEVEL_REFUSAL_TEXT_ID,"캐릭터 레벨이 낮아 입장할 수 없습니다.")
-	return "이 던전은 %d레벨까지 입장할 수 있습니다." % maximum if maximum>0 and world.level>maximum else ""
+	var levels: Vector2i=_entry_levels(entry)
+	if world.level<levels.x:return refusal_text(LEVEL_REFUSAL_TEXT_ID,"캐릭터 레벨이 낮아 입장할 수 없습니다.")
+	return "이 던전은 %d레벨까지 입장할 수 있습니다." % levels.y if levels.y>0 and world.level>levels.y else ""
 
 ## Why a special dungeon card is refused now, apart from its time (time_block)
 ## and its cost ("" when it is not): asked before the confirmation. begin()
@@ -643,6 +825,13 @@ func _orim_return_impl(loading: bool) -> void:
 	if home.is_empty() or not world.has_method("orim_enter_land"):return
 	var here: Dictionary=world.orim_current_land()
 	if here.is_empty() or int(here.land_id)==int(home.land_id):return
+	if not timed_land(int(home.land_id)).is_empty():
+		# Started inside a 특수 던전: a finished run would stand there uncounted.
+		var back: Dictionary
+		if loading: back = await world.dungeon523_return_to_village_loading()
+		else: back = world.dungeon523_return_to_village()
+		orim_return_note="귀환 완료" if back.get("ok",false) else "귀환 실패: "+str(back.get("reason",""))
+		return
 	var c: Array=home.cell
 	var bounds := [maxi(0,int(c[0])-3),maxi(0,int(c[1])-3),int(c[0])+3,int(c[1])+3]
 	var moved: Dictionary
@@ -673,7 +862,7 @@ func consume_source(item_id: int, amount: int) -> Dictionary:
 ## stack, current523_native_stack.use_time_recharge); only the pool is charged.
 func recharge(item_id: int, now: int = -1, consume: bool = true) -> Dictionary:
 	if now<0:now=int(Time.get_unix_time_from_system())
-	var error:=check_idle()
+	var error:=charge_refusal()
 	if not error.is_empty():return {"ok":false,"reason":error}
 	var item: Dictionary=rules.recharge_by_item.get(item_id,{})
 	if item.is_empty() or bool(item.item.row.TestItem) or world.level<int(item.item.row.LevelLimitMin) or (int(item.item.row.LevelLimitMax)>0 and world.level>int(item.item.row.LevelLimitMax)):return {"ok":false,"reason":"충전석 종류·레벨 조건 불충족"}
@@ -746,6 +935,7 @@ func tick(delta: float, now: int = -1) -> void:
 		var return_started := FRAME_HITCH.now()
 		_retry_special_return()
 		FRAME_HITCH.detail("dungeon.return_retry", return_started)
+	if state.active.is_empty() and not save_blocked and state.settings.enabled:_start_land_session(now)
 	if not timed and state.active.get("kind","")=="orim" and state.active.get("status","")=="failed":_close_failed_orim();return
 	if state.active.is_empty() or state.active.status!="active":return
 	var run: Dictionary=state.active
@@ -802,7 +992,7 @@ func frame(delta: float) -> void:
 		_orim_spheres()
 		if orim_played>=float(state.active.duration):finish_orim(true,orim_clock_second);return
 		spawn_due(orim_clock_second,ORIM_SPAWNS_PER_STEP,orim_played)
-	if orim_notice:orim_notice=false;changed.emit()
+	if orim_notice:orim_notice=false;changed.emit();_orim_say_level()
 
 func _orim_here() -> bool:
 	if not state.active.has("land"):return str(state.active.map_id)==world.active_map_id
@@ -884,6 +1074,10 @@ func _tick_special(run: Dictionary, now: int) -> void:
 	if gap>SPECIAL_MAX_STEP or gap<0:special_skip+=maxi(0,gap)
 	special_last_tick=now
 	var here: Dictionary=world.orim_current_land() if world.has_method("orim_current_land") else {}
+	if not here.is_empty() and int(here.land_id)!=int(run.get("land",-1)) and _same_pools(timed_land(int(here.land_id)).get("groups",[]),run.groups):
+		# Another floor of the same dungeon: the hour runs on.
+		run=run.duplicate();run.land=int(here.land_id)
+		state=state.duplicate();state.active=run
 	if here.is_empty() or int(here.land_id)!=int(run.get("land",-1)):
 		account_special(now,true);special_note="던전에서 나왔습니다.";return
 	var result: Dictionary=account_special(now)
@@ -1198,8 +1392,9 @@ func monster_died(monster: TwilightMonster, now: int = -1) -> void:
 		var gained:=ORIM_RUN.gain(orim_model(),orim,ORIM_RUN.npc_exp(orim_model(),npc_id),hard)
 		gained+=ORIM_RUN.raise(orim_model(),orim,int(orim_model().npc.get(npc_id,{}).get("level_bonus",0)),hard)
 		if int(orim.pending)>0 and (orim.offer as Array).is_empty():_orim_offer()
-		if gained>0:world.hud.show_message("오림 레벨 %d · 스킬 선택" % int(orim.level))
+		if gained>0:orim_level_said=int(orim.level)
 		orim_dirty=true;_orim_notify()
+		if not orim_notice:_orim_say_level()
 	else:
 		var next:=state.duplicate(true);next.active.events[token]=true
 		var saved:=commit(next)
@@ -1488,7 +1683,7 @@ func own_physical(name: String, declared_id: int) -> String:
 	return ""
 
 func buy_recharger(item_id: int) -> Dictionary:
-	var error:=check_idle()
+	var error:=charge_refusal()
 	if not error.is_empty():return {"ok":false,"reason":error}
 	var charger: Dictionary=rules.recharge_by_item.get(item_id,{})
 	if charger.is_empty() or charger.item.row.TestItem:return {"ok":false,"reason":"구입할 충전석 정의 없음"}
@@ -1825,6 +2020,17 @@ func _orim_cast(delta: float) -> void:
 			if actor.get_meta("dungeon_play_role","") in ["Boss","MiddleBoss"]:amount*=1.0+boss_bonus/100.0
 			actor.take_hero_damage(maxi(1,int(round(amount))))
 
+## The original card window says it itself, and the notice lay on its cards:
+## so it is judged only after `changed` has opened that window.
+func _orim_say_level() -> void:
+	var level: int=orim_level_said
+	orim_level_said=0
+	if level>0 and not orim_state().is_empty() and not _orim_choice_shown():world.hud.show_message("오림 레벨 %d · 스킬 선택" % level)
+
+func _orim_choice_shown() -> bool:
+	var ui: Variant=world.hud.get("original_main_ui_controller")
+	return is_instance_valid(ui) and ui.has_method("orim_skill_choice_is_open") and ui.orim_skill_choice_is_open()
+
 func orim_status() -> Dictionary:
 	var orim: Dictionary=orim_state()
 	if orim.is_empty():return {}
@@ -1832,15 +2038,15 @@ func orim_status() -> Dictionary:
 	var owned: Array=[]
 	for key: Variant in orim.spells:
 		var group: Dictionary=model.groups.get(int(str(key)),{})
-		owned.append({"group":int(str(key)),"level":int(orim.spells[key]),"name":str(group.get("name","")),"type":str(group.get("type",""))})
+		owned.append({"group":int(str(key)),"level":int(orim.spells[key]),"name":str(group.get("name","")),"type":str(group.get("type","")),"view":ORIM_CARDS.view(model,int(str(key)),int(orim.spells[key]))})
 	var cards: Array=[]
 	for gid: Variant in orim.offer:
 		var group: Dictionary=model.groups.get(int(gid),{})
 		var next_level: int=int(orim.spells[str(int(gid))])+1 if orim.spells.has(str(int(gid))) else 0
-		cards.append({"group":int(gid),"name":str(group.get("levels",{}).get(next_level,{}).get("name",group.get("name",""))),"type":str(group.get("type","")),"desc":str(group.get("desc",""))})
+		cards.append({"group":int(gid),"name":str(group.get("levels",{}).get(next_level,{}).get("name",group.get("name",""))),"type":str(group.get("type","")),"desc":str(group.get("desc","")),"level":next_level,"view":ORIM_CARDS.view(model,int(gid),next_level)})
 	var curve:=ORIM_RUN.curve(model,bool(model.stages.get(int(state.active.stage_id),{}).get("hard",false)))
 	var need: int=int(curve[mini(int(orim.level),curve.size()-1)]) if not curve.is_empty() else 0
-	return {"hero":str(hero.get("name","")),"hp":int(orim.hero_hp),"max":int(orim.hero_max),"level":int(orim.level),"exp":int(orim.exp),"next":need,"skills":owned,"cards":cards,"pending":int(orim.pending),"rerolls":int(state.active.get("rerolls",0)),"reroll_cost":ORIM_RUN.reroll_cost(model,int(state.active.get("rerolls",0))+1),"land":orim_travel_note}
+	return {"hero":str(hero.get("name","")),"hp":int(orim.hero_hp),"max":int(orim.hero_max),"level":int(orim.level),"exp":int(orim.exp),"next":need,"skills":owned,"cards":cards,"pending":int(orim.pending),"rerolls":int(state.active.get("rerolls",0)),"reroll_cost":ORIM_RUN.reroll_cost(model,int(state.active.get("rerolls",0))+1),"reroll_left":maxi(0,model.get("reroll",{}).size()-int(state.active.get("rerolls",0))),"land":orim_travel_note}
 
 ## User decision 2026-11-13: a synergy's OrimsTrailSynergySpellCombinationReward
 ## rows are granted the first time that synergy skill is learned, once per
