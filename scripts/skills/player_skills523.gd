@@ -773,7 +773,6 @@ func _apply_original_status_rows(record: Dictionary, spell_id: int) -> void:
 			if child.has("on_expire"): record.erase("reference_status_execute")
 		else:
 			record["reference_debuff"] = values
-			record["source_debuff_values"] = values
 			record["reference_hit_chance"] = float(child.hit_chance)
 	if record.get("source523") is Dictionary and record.source523.get("applied") is Array: record.source523.applied.append("status_rows")
 

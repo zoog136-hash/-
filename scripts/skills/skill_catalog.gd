@@ -652,8 +652,9 @@ func _resolve_uncached(record: Dictionary) -> Dictionary:
 	if result.has("bow_range") and world._current_weapon_type() == "활": result["range"] = float(result.bow_range)
 	result = source523.apply_to(result, job, native_upgrade)
 	_replace_cost_and_mana(result)
+	var original: Dictionary = _original_debuff(result) if not public_upgrades.is_empty() else {}
 	for patch: Dictionary in public_upgrades:
-		result.merge(patch, true)
+		result.merge(patch_over_original(patch, original) if not original.is_empty() else patch, true)
 		result["reference_upgrade523"] = true
 		if patch.has("stats"): result["reference_upgrade_stats"] = patch.stats
 		if patch.has("power") and result.get("approx_child", {}).get("effect") == "damage":
@@ -665,6 +666,44 @@ func _resolve_uncached(record: Dictionary) -> Dictionary:
 	# Self-made name-matched boosts (reference_boost_skills, fairy master +25
 	# heal / +12 MP) have no original basis and are not applied (user rule
 	# 2026-12-08).
+	return result
+
+## The original debuff rows a projected record already runs on, as a public tier
+## patch meets them: `field` is the record field that holds them, "" when each
+## hit leaves them as a debuff of its own (source_kill_debuff).
+static func _original_debuff(record: Dictionary) -> Dictionary:
+	if record.has("source_debuff"):
+		var field: String = "debuff" if record.has("status") else "reference_debuff"
+		var kept: Dictionary = {"field":field, "values":record.get(field, {})}
+		for key: String in ["status_chance", "duration", "duration_bounds"]:
+			if record.has(key): kept[key] = record[key]
+		return kept
+	if record.has("source_kill_debuff"): return {"field":"", "values":record.source_kill_debuff.modifiers}
+	return {}
+
+## Self-made names of a public patch and the original modifier they stand for.
+const ORIGINAL_DEBUFF_NAMES := {"dg":"source_melee_evasion", "er":"source_ranged_evasion", "status_resistance_6":"source_stun_resistance", "status_resistance_8":"source_fear_resistance"}
+## One public tier patch over original debuff rows (`original`, see above):
+## every original value stays, a patch value of the same field counts only when
+## it is stronger, and a self-made "taken" never joins the original increase of
+## the same kind.
+static func patch_over_original(patch: Dictionary, original: Dictionary) -> Dictionary:
+	var result: Dictionary = patch.duplicate(true)
+	var values: Dictionary = original.values
+	for field: String in ["debuff", "reference_debuff"]:
+		if not patch.get(field) is Dictionary: continue
+		var held: bool = field == str(original.field)
+		var joined: Dictionary = values.duplicate(true) if held else {}
+		for key: String in patch[field]:
+			if (key == "taken" and values.has("source_melee_taken_pct")) or (key == "magic_taken" and values.has("source_magic_taken_pct")): continue
+			var name: String = str(ORIGINAL_DEBUFF_NAMES.get(key, key))
+			if not values.has(name): joined[key] = patch[field][key]
+			elif held and float(patch[field][key]) * signf(float(values[name])) > absf(float(values[name])): joined[name] = float(patch[field][key])
+		result[field] = joined
+	for key: String in ["status_chance", "duration"]:
+		if patch.has(key) and original.has(key): result[key] = maxf(float(patch[key]), float(original[key]))
+	if patch.has("duration_bounds") and original.has("duration_bounds"):
+		for index: int in 2: result.duration_bounds[index] = maxf(float(patch.duration_bounds[index]), float(original.duration_bounds[index]))
 	return result
 
 static func _can_add_static_stats(fields: Dictionary) -> bool:

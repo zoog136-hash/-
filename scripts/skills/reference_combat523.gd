@@ -77,14 +77,11 @@ func contact(service, skill: Dictionary, target: TwilightMonster, damage: int) -
 		target.mp -= mana
 		world.mp += mana
 	var modifiers: Dictionary = skill.get("reference_debuff", {})
-	if skill.has("source_debuff_values"):
-		# The original debuff row of the skill's own spell (아머 브레이크 21643).
-		# A public tier patch adds its values; its "taken" is the same increase.
+	if skill.has("source_debuff") and not skill.has("status"):
+		# The original debuff row of the skill's own spell (아머 브레이크 21643),
+		# with a public tier patch already joined (skill_catalog.patch_over_original).
 		var bounds: Array = skill.duration_bounds
-		var values: Dictionary = skill.source_debuff_values.duplicate()
-		values.merge(modifiers, true)
-		if values.has("source_melee_taken_pct"): values.erase("taken")
-		service.status.set_source_debuff(target, id, world.rng.randf_range(float(bounds[0]), float(bounds[1])), values, skill.source_debuff)
+		service.status.set_source_debuff(target, id, world.rng.randf_range(float(bounds[0]), float(bounds[1])), modifiers, skill.source_debuff)
 	elif not modifiers.is_empty():
 		service.status.set_reference_modifiers(target, id, duration, modifiers, int(skill.get("reference_debuff_stacks", 1)),
 			bool(skill.get("reference_one_magic", false)))

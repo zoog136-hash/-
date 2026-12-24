@@ -1365,7 +1365,7 @@ func _fear_velocity() -> Vector2:
 	if away.length_squared() < 0.01:
 		away = Vector2.RIGHT
 	# A fear with its own MoveSpeedDecrease moves at that speed, not at both.
-	return away.normalized() * move_speed * source_523_speed_factor() / _debuff_move_factor * minf(fear_move_multiplier, _debuff_move_factor)
+	return away.normalized() * move_speed * source_523_speed_factor() / minf(1.0, _debuff_move_factor / slow_multiplier) * minf(fear_move_multiplier, _debuff_move_factor)
 
 func _tick_hold(delta: float) -> void:
 	hold_remaining = maxf(0.0, hold_remaining - delta)
@@ -1495,6 +1495,8 @@ func apply_slow(duration: float, multiplier: float = 0.65) -> void:
 	slow_multiplier = minf(slow_multiplier, clampf(multiplier, 0.2, 1.0))
 	move_speed = base_move_speed * slow_multiplier
 	show_status_text("SLOW")
+
+func end_slow() -> void: _tick_slow(slow_remaining)
 
 func _tick_slow(delta: float) -> void:
 	if slow_remaining <= 0.0:
@@ -2040,7 +2042,9 @@ func _patch523_service() -> RefCounted:
 func source_523_speed_factor() -> float:
 	var source523 = _patch523_service()
 	var native_speed: float=source523.extensions.remaining.speed(self) if source523 != null else 1.0
-	return native_speed*_source_option_move_multiplier*_debuff_move_factor
+	# move_speed already holds slow_multiplier: the stronger of it and a debuff's
+	# MoveSpeedDecrease counts, not both.
+	return native_speed*_source_option_move_multiplier*minf(1.0,_debuff_move_factor/slow_multiplier)
 
 func effective_source_attribute(attribute: String) -> float:
 	if is_instance_valid(world_controller) and world_controller.get("growth")!=null:return float(world_controller.growth.guardian_combat.attribute(self,attribute).after)

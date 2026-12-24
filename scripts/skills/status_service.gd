@@ -1,6 +1,8 @@
 extends RefCounted
 class_name TwilightSkillStatusService
 
+const SOURCE_ROWS = preload("res://scripts/resources/current523_definition_rows.gd")
+
 var rules: Dictionary = {}
 var debuffs: Dictionary = {}
 ## Seconds the last applied status or debuff was given.
@@ -36,7 +38,7 @@ func tick(delta: float) -> void:
 func refresh_entry(key: int) -> void:
 	var entry: Dictionary = debuffs[key]
 	var sources: Dictionary = entry.sources
-	var values: Dictionary = {}
+	var values: Dictionary
 	var remaining := 0.0
 	for source: String in sources.keys():
 		var effect: Dictionary = sources[source]
@@ -44,10 +46,7 @@ func refresh_entry(key: int) -> void:
 			sources.erase(source)
 			continue
 		remaining = maxf(remaining, float(effect.remaining))
-		# CUSTOM_BALANCE: keep the latest live value for an overlapping field,
-		# without adding sources together or erasing unrelated modifier fields.
-		values.merge(effect.values, true)
-	_add_source_values(sources, values)
+	values = _live_values(sources)
 	_sync_target(entry, values)
 	if sources.is_empty():
 		debuffs.erase(key)
@@ -55,19 +54,25 @@ func refresh_entry(key: int) -> void:
 		entry.remaining = remaining
 		entry.values = values
 
-## Rows of different original debuffs that are on the target together add up
-## (their BuffGroup already decided which may coexist). A slow and a healing
-## decrease keep the strongest one, as the monster's other sources do.
+## CUSTOM_BALANCE: a self-made debuff keeps the latest live value of a field,
+## without adding sources together or erasing unrelated fields. The rows of
+## different original debuffs (buff_id: skills, 스태틱 필드, equipment) that are on
+## the target together add up instead (their BuffGroup already decided which
+## may coexist); a slow and a healing decrease keep the strongest one.
 const STRONGEST_VALUES: Array[String] = ["source_move_decrease_pct", "source_hp_heal_decrease_raw", "source_potion_heal_decrease_raw", "source_cannot_see"]
-static func _add_source_values(sources: Dictionary, values: Dictionary) -> void:
+static func _live_values(sources: Dictionary) -> Dictionary:
+	var values: Dictionary = {}
 	var added: Dictionary = {}
 	for effect: Dictionary in sources.values():
-		if not effect.has("buff_id"): continue
+		if not effect.has("buff_id"):
+			values.merge(effect.values, true)
+			continue
 		for key: String in effect.values:
-			var value: float = float(effect.values[key])
-			if added.has(key): value = maxf(value, float(added[key])) if key in STRONGEST_VALUES else value + float(added[key])
+			var value: Variant = effect.values[key]
+			if added.has(key): value = maxf(float(value), float(added[key])) if key in STRONGEST_VALUES else float(value) + float(added[key])
 			added[key] = value
-	values.merge(added, true)
+			values[key] = value
+	return values
 
 ## The movement and sight rows act on the actor itself, only when they change.
 static func _sync_target(entry: Dictionary, values: Dictionary) -> void:
@@ -82,8 +87,21 @@ func source_debuff_allowed(target: Node, debuff: Dictionary) -> bool:
 	var entry: Dictionary = debuffs.get(target.get_instance_id(), {})
 	if bool(debuff.get("overlap", false)) or not same_life(entry, target): return true
 	for held: Dictionary in entry.sources.values():
-		if int(held.get("group", held.get("native_group", -1))) == int(debuff.group) and int(held.get("priority", held.get("native_priority", 0))) > int(debuff.priority): return false
+		if int(held.get("group", -1)) == int(debuff.group) and int(held.get("priority", 0)) > int(debuff.priority): return false
 	return true
+
+## Whether `debuff` takes the place of `held`: another BuffClass of its
+## non-overlapping BuffGroup.
+static func _replaces(debuff: Dictionary, held: Dictionary) -> bool:
+	return not bool(debuff.get("overlap", false)) and int(held.get("group", -1)) == int(debuff.group) and int(held.get("buff_id", -1)) != int(debuff.buff_id)
+
+## The host slow that a replaced debuff carries ends with it (슬로우 60842 and
+## 쉐도우 블라인드 41621 are both BuffGroup 511).
+func end_replaced_slow(target: Node, debuff: Dictionary) -> void:
+	var entry: Dictionary = debuffs.get(target.get_instance_id(), {})
+	if debuff.is_empty() or not same_life(entry, target): return
+	var slows: Array = entry.sources.values().filter(func(held: Dictionary) -> bool: return str(held.get("control", "")) == "slow")
+	if not slows.is_empty() and slows.all(func(held: Dictionary) -> bool: return _replaces(debuff, held)): target.end_slow()
 
 ## One original BuffClass on the target (`debuff`: buff_id, group, priority,
 ## overlap and the removal rows). The same BuffClass is refreshed and another
@@ -93,12 +111,13 @@ func set_source_debuff(target: Node, source: String, duration: float, values: Di
 	var id: int = target.get_instance_id()
 	var entry: Dictionary = debuffs.get(id, {})
 	if not same_life(entry, target): entry = {"target":weakref(target),"life_id":target.life_id,"sources":{}}
+	if str(debuff.get("control", "")) != "slow": end_replaced_slow(target, debuff)
 	var remaining: float = duration
 	for key: String in entry.sources.keys():
 		var held: Dictionary = entry.sources[key]
 		var same: bool = key == source or int(held.get("buff_id", -1)) == int(debuff.buff_id)
 		if same: remaining = maxf(remaining, float(held.remaining))
-		elif bool(debuff.get("overlap", false)) or int(held.get("group", held.get("native_group", -1))) != int(debuff.group): continue
+		elif not _replaces(debuff, held): continue
 		entry.sources.erase(key)
 	var added: Dictionary = debuff.duplicate()
 	added.merge({"remaining":remaining, "values":values.duplicate(true)}, true)
@@ -113,7 +132,8 @@ func has_source_debuff(target: Node, buff_id: int) -> bool:
 	return same_life(entry, target) and entry.sources.values().any(func(held: Dictionary) -> bool: return int(held.get("buff_id", -1)) == buff_id)
 
 ## Original IncreaseDebuffDuration: each listed BuffClass still on the target
-## lasts `seconds` longer, with the control it carries.
+## lasts `seconds` longer, with the control it carries. On a boss a control and
+## its rows last boss_duration_factor of that, as when they were put on.
 const CONTROL_TIMERS: Dictionary = {"stun":"stun_remaining", "sleep":"sleep_remaining", "hold":"hold_remaining", "fear":"fear_remaining", "silence":"silence_remaining", "poison":"poison_remaining", "bleed":"bleed_remaining", "slow":"slow_remaining"}
 func extend_source_debuffs(target: Node, seconds: float, buff_ids: Array) -> int:
 	var id: int = target.get_instance_id()
@@ -123,12 +143,13 @@ func extend_source_debuffs(target: Node, seconds: float, buff_ids: Array) -> int
 	var count: int = 0
 	for held: Dictionary in entry.sources.values():
 		if not buff_ids.has(int(held.get("buff_id", -1))) or float(held.remaining) <= 0: continue
-		held.remaining = float(held.remaining) + seconds
-		count += 1
 		var timer: String = str(CONTROL_TIMERS.get(str(held.get("control", "")), ""))
+		var longer: float = seconds * (float(rules.get("boss_duration_factor", .35)) if not timer.is_empty() and target.get("is_boss") == true else 1.0)
+		held.remaining = float(held.remaining) + longer
+		count += 1
 		if timer.is_empty() or extended.has(timer) or float(target.get(timer)) <= 0: continue
 		extended[timer] = true
-		target.set(timer, float(target.get(timer)) + seconds)
+		target.set(timer, float(target.get(timer)) + longer)
 	if count > 0: refresh_entry(id)
 	return count
 
@@ -200,20 +221,10 @@ func consume_magic_exposure(target: Node) -> void:
 func set_native_equipment_modifiers(target: Node,profile: Dictionary,duration: float,values: Dictionary,context: Dictionary) -> bool:
 	if not is_instance_valid(target) or target.dead:return false
 	var raw: Dictionary=profile.buff.source_buff
-	var key: String="equipment523-buff-group|"+str(int(raw.BuffGroupID))
-	var entry: Dictionary=debuffs.get(target.get_instance_id(),{})
-	if same_life(entry,target):
-		var previous: Dictionary=entry.sources.get(key,{})
-		if float(previous.get("remaining",0))>0 and int(previous.get("native_priority",-1))>int(raw.BuffGroupPriority):return false
-	set_modifiers(target,key,duration,values)
-	entry=debuffs.get(target.get_instance_id(),{})
-	if not same_life(entry,target) or not entry.sources.has(key):return false
-	entry.sources[key]["native_priority"]=int(raw.BuffGroupPriority)
-	entry.sources[key]["native_group"]=int(raw.BuffGroupID)
-	entry.sources[key]["native_buff_id"]=int(raw.ID)
-	entry.sources[key]["native_spell_id"]=int(profile.source_spell.ID)
-	entry.sources[key]["equipment_source"]=context.duplicate(true)
-	return true
+	# One BuffClass like any other original debuff: its BuffGroup and priority
+	# hold against the skills' debuffs, and its rows add to theirs.
+	return set_source_debuff(target,"equipment523-buff-group|"+str(int(raw.BuffGroupID)),duration,values,{"buff_id":int(raw.ID),"group":int(raw.BuffGroupID),"priority":int(raw.BuffGroupPriority),
+		"overlap":SOURCE_ROWS.row("BuffGroup",int(raw.BuffGroupID)).get("IsAllowOverlap")==true,"native_spell_id":int(profile.source_spell.ID),"equipment_source":context.duplicate(true)})
 
 func remove_modifiers(target: Node, source: String) -> void:
 	if not is_instance_valid(target): return
@@ -328,7 +339,9 @@ func apply(skill: Dictionary, target: TwilightMonster, world: Node) -> bool:
 		"hold": target.apply_hold(duration)
 		"fear": target.apply_fear(duration, world.player.global_position)
 		"silence": target.apply_silence(duration)
-		"slow": target.apply_slow(duration, float(skill.get("slow", .6)))
+		"slow":
+			end_replaced_slow(target, source_debuff)
+			target.apply_slow(duration, float(skill.get("slow", .6)))
 		"poison": target.apply_poison(duration, int(skill.get("tick_damage", 8)), float(skill.get("tick_interval", 1)))
 		"bleed": target.apply_bleed(duration, int(skill.get("tick_damage", 8)), float(skill.get("tick_interval", 1)))
 		_: return false
