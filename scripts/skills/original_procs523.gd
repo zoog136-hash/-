@@ -11,15 +11,20 @@ extends RefCounted
 ##    attack, as every other such skill here does;
 ##  - CastDelay of the invoked check spell is the proc's reuse time;
 ##  - TargetLimitCount 0 is the usual 8 targets;
+##  - ChainReactionCount jumps go to the nearest target not struck yet within
+##    ChainReactionRange of the last one, each at full damage; the branch of
+##    Sequence 1 is one more target of the first jump;
 ##  - a delayed wave starts where the caster (or its target) then is, and the
 ##    waves left stop on death, a map change or when the skill is turned off;
 ##  - procs land without a hit roll and start no other proc, as before.
 ## The first file holds the 투사 skills; each other class has its own.
 const PATH := "res://data/skills/original_procs523%s.json"
-const PARTS := ["", "_elf", "_berserker", "_reaper", "_thunder", "_rune", "_darkelf", "_darkknight", "_holyknight"]
+const PARTS := ["", "_elf", "_berserker", "_reaper", "_thunder", "_rune", "_darkelf", "_darkknight", "_holyknight", "_gunner"]
 const CELL := 48.0
 const STACK = preload("res://scripts/loot/current523_native_stack.gd")
 const DEFAULT_TARGETS := 8
+const BANKS = preload("res://scripts/animation/source_weapon_banks.gd")
+const REFUSAL = preload("res://scripts/ui/use_refusal_text.gd")
 
 static var _data: Dictionary = {}
 
@@ -33,6 +38,12 @@ var _tier_stats: Dictionary = {}
 var _signature: String = ""
 var _queue: Array = []
 var rebuilds: int = 0
+## The weapon the notices last saw; none yet after a load, which stays silent.
+var _watching: bool = false
+var _seen_weapon: Variant = null
+var _seen_type: int = 0
+## Toggles that went OFF for the new weapon in this tick.
+var _lost: PackedStringArray = []
 
 func configure(owner: RefCounted) -> void: owner_ref = weakref(owner)
 
@@ -219,11 +230,14 @@ func on_mark() -> void:
 		service.event_counts["proc523:" + id + ":mark"] = int(service.event_counts.get("proc523:" + id + ":mark", 0)) + 1
 
 ## Every tenth cast of a spell (SpellStackCount) runs the option at the target
-## of that cast.
+## of that cast. "casts" names the spell run, or the skill's own bound spell. A
+## cast of several arrows or bullets lands once per flight and counts once.
 func on_cast(skill: Dictionary, target: TwilightMonster) -> void:
-	if not skill.has("execution_spell_id") or not is_instance_valid(target): return
+	if int(skill.get(service.COMBAT_LOG_HIT, [1])[0]) != 1: return
+	var spell: float = float(skill.get("execution_spell_id", skill.get("source523", {}).get("spell_id", 0)))
+	if spell <= 0.0 or not is_instance_valid(target): return
 	for option: Dictionary in options():
-		if not option.has("casts") or not option.casts.has(float(skill.execution_spell_id)) or not service.catalog.enabled(option.record): continue
+		if not option.has("casts") or not option.casts.has(spell) or not service.catalog.enabled(option.record): continue
 		var count: int = int(service.reference_hit_counts.get(option.key, 0)) + 1
 		if count >= int(option.every) and not target.dead and service.world._weapon_cell_distance(target) <= int(option.cells):
 			count = 0
@@ -247,6 +261,7 @@ func _run(option: Dictionary, target: TwilightMonster) -> void:
 		service.heal({"id":str(option.record.id), "mode":"proc"}, int(option.heal))
 		service.triggered_fx -= 1
 	if option.has("mana"): world.mp = mini(world._effective_max_mp(), world.mp + int(option.mana))
+	if bool(option.get("buff", false)): service.PUBLIC_COMBAT.temporary_buff(service, option.skill)
 
 ## The player killed a monster: KillNPCFixedDrainHP, a fixed amount that no
 ## healing bonus changes.
@@ -256,7 +271,7 @@ func on_kill() -> void:
 		if not data()[id].has("kill") or int(catalog.learned.get(id, 0)) <= 0 or not catalog.enabled(catalog.by_id[id]): continue
 		var world: Node = service.world
 		if world.hp > 0: world.hp = mini(world._effective_max_hp(), world.hp + int(data()[id].kill.hp))
-		service._emit_verified_source_effect(catalog.by_id[id], "impact", world.player.global_position)
+		if not service.show_bonus_picture(catalog.by_id[id], "KillNPCDrainEffectSpriteID", world.player.global_position): service._emit_verified_source_effect(catalog.by_id[id], "impact", world.player.global_position)
 		service.event_counts["proc523:" + id + ":kill"] = int(service.event_counts.get("proc523:" + id + ":kill", 0)) + 1
 
 ## The player killed an AI user: the "PC" kill rows of learned passives.
@@ -322,6 +337,109 @@ func _tell_missing(option: Dictionary, items: Dictionary) -> void:
 	service.world.skill_cooldowns[key] = 30.0
 	service.world.hud.show_message("%s · %s" % [option.record.name, service.cost_reason({"id":str(option.record.id), "items":items})])
 
+## Why a learned skill can never fire with the held weapon: "근거리 무기 착용
+## 필요", the original skill texts' own words; "" when it can. `toggled`
+## narrows it to the options of one ON/OFF state. Never called per hit.
+func weapon_need(id: String, toggled: Variant = null) -> String:
+	var catalog = service.catalog
+	var record: Dictionary = catalog.by_id.get(id, {})
+	var names: Array = record.get("weapons", [])
+	if not names.is_empty(): return "" if names.has(service.world._current_weapon_type()) else _weapon_words(names)
+	var types: Array = []
+	var entry: Dictionary = data().get(id, {})
+	# Its other proc fires with any weapon (아우라키아).
+	if bool(entry.get("keeps_proc", false)): return ""
+	for option: Dictionary in entry.get("options", []) + _tier(entry, catalog.learned).get("options", []):
+		if toggled != null and option.has("toggle") and bool(option.toggle) != bool(toggled): continue
+		if option.get("weapons", []).is_empty(): return ""
+		for type: float in option.weapons:
+			if not types.has(type): types.append(type)
+	if types.is_empty() or types.has(float(catalog.source_weapon_type_id())): return ""
+	var local: Dictionary = BANKS.data().get("local_weapon_type_to_source", {})
+	return _weapon_words(types.map(func(type: float) -> String: return str(local.find_key(type))))
+
+static func _weapon_words(names: Array) -> String:
+	var words: PackedStringArray = []
+	var melee: bool = names.has("한손검") and names.has("단검")
+	if melee: words.append("근거리 무기")
+	for name: String in names:
+		if not melee or name in ["활", "건틀렛", "라이플", "핸드캐넌"]: words.append(name)
+	return ", ".join(words) + " 착용 필요"
+
+## The original switches these whatever the weapon (SpellClass.CastingWeaponType
+## 0): true when the weapon is all that keeps `skill` from being enabled.
+func switches_anyway(skill: Dictionary) -> bool:
+	if str(skill.get("mode", "")) != "toggle_proc" and not service.progression.is_toggle(skill): return false
+	var bare: Dictionary = skill.duplicate()
+	bare.erase("weapons")
+	bare.erase("approx_weapon_types")
+	return service.catalog.enabled(bare)
+
+## " · <reason>" after "<skill> ON": the wrong weapon, else too little material
+## for one proc, with what is held of what one needs.
+func on_notice(skill: Dictionary) -> String:
+	var need: String = weapon_need(str(skill.id), true)
+	if not need.is_empty(): return " · " + need
+	var items: Dictionary = skill.get("proc_items", {})
+	for item: String in items:
+		var amount: int = int(items[item])
+		if _holds(skill, item, amount): continue
+		var held: int = 0
+		while held + 1 < amount and _holds(skill, item, held + 1): held += 1
+		return " · %s (%d/%d)" % [REFUSAL.material(item), held, amount]
+	return ""
+
+## Already the player's wording: the refusal scope of the press would take
+## "흑마법 결정체" for an owner's word ("정체") and hide the sentence.
+func tell(text: String) -> void:
+	var hud: Object = service.world.hud
+	var scope: Variant = hud.get("use_refusal_scope")
+	hud.set("use_refusal_scope", "")
+	hud.show_message(text)
+	hud.set("use_refusal_scope", scope)
+
+func _holds(skill: Dictionary, item: String, amount: int) -> bool:
+	return str(service.material_plan({"id":str(skill.id), "items":{item:amount}}).reason).is_empty()
+
+## A timed ON/OFF skill (local_skill_runtime) the new weapon just ended.
+func weapon_ended(record: Dictionary) -> void:
+	var need: String = weapon_need(str(record.id))
+	if _watching and not need.is_empty(): _lost.append("%s OFF · %s" % [record.name, need])
+
+## Said once, at the change to a weapon some skill that is ON cannot use. Every
+## way to change a weapon replaces the worn record, so a frame only compares it.
+func _watch_weapon() -> void:
+	var worn: Variant = service.world.equipped_items.get("weapon")
+	if _watching and is_same(worn, _seen_weapon): return
+	var first: bool = not _watching
+	_watching = true
+	_seen_weapon = worn
+	var type: int = service.catalog.source_weapon_type_id()
+	var lines: PackedStringArray = _lost.duplicate()
+	_lost.clear()
+	# An empty hand between two weapons is no change of its own.
+	if type != 0 and type != _seen_type:
+		_seen_type = type
+		var names: Dictionary = {}
+		for states: Dictionary in [service.toggles, service.progression.on]:
+			for id: String in states:
+				var record: Dictionary = service.catalog.by_id.get(id, {})
+				if not bool(states[id]) or record.is_empty() or not service.catalog.owned(record): continue
+				var need: String = weapon_need(id, true)
+				if not need.is_empty(): names[need] = str(names[need]) + ", " + str(record.name) if names.has(need) else str(record.name)
+		for need: String in names: lines.append("%s · %s" % [names[need], need])
+	if not first and not lines.is_empty(): service.world.hud.show_message(" / ".join(lines))
+
+## Whether an ON/OFF skill of any of the three owners is ON.
+func is_on(id: String) -> bool:
+	return bool(service.toggles.get(id, false)) or bool(service.progression.on.get(id, false))
+
+## A loaded save starts over: what it was left in is not told.
+func forget_weapon() -> void:
+	_watching = false
+	_seen_type = 0
+	_lost.clear()
+
 func _count(option: Dictionary) -> void:
 	service.event_counts[option.key] = int(service.event_counts.get(option.key, 0)) + 1
 
@@ -336,6 +454,7 @@ func _weaken(option: Dictionary, target: TwilightMonster) -> void:
 	service._emit_verified_source_effect(option.skill, "impact", target.combat_hit_position())
 
 func tick(delta: float) -> void:
+	_watch_weapon()
 	if _queue.is_empty(): return
 	var world: Node = service.world
 	for entry: Dictionary in _queue.duplicate():
@@ -364,12 +483,34 @@ func _strike(entry: Dictionary) -> void:
 	if bool(wave.get("own_hits", false)): skill["hits"] = int(entry.option.skill.get("hits", 1))
 	service.proc_depth += 1
 	service.hit_percent_ignore = float(wave.get("ignore_percent", 0))
+	var link: Vector2 = service.world.player.combat_projectile_origin() if wave.has("jumps") else Vector2.INF
 	for victim: TwilightMonster in _victims(entry, target):
 		if not is_instance_valid(victim) or victim.dead: continue
 		if skill.has("hits"): service._reference_hit_series(skill, victim)
-		else: service.deal_damage(skill, victim)
+		else: service.deal_damage(skill, victim, link)
+		if wave.has("jumps"): link = victim.combat_hit_position()
 	service.hit_percent_ignore = 0.0
 	service.proc_depth -= 1
+
+func _chain(entry: Dictionary, target: TwilightMonster) -> Array[TwilightMonster]:
+	var wave: Dictionary = entry.wave
+	var option: Dictionary = entry.option
+	var result: Array[TwilightMonster] = []
+	if target == null: return result
+	result.append(target)
+	var reach: float = float(wave.jump_cells) * CELL
+	var allowed := func(actor: TwilightMonster) -> bool:
+		return service.Catalog.SOURCE523.target_allowed(option.skill, actor) and (not option.has("against") or bool(actor.get_meta("is_player_combatant", false)) == (option.against == "player"))
+	var last: TwilightMonster = target
+	for jump: int in int(wave.jumps):
+		var next: TwilightMonster = service.next_chain_target(last, result, reach, allowed)
+		if next == null: break
+		result.append(next)
+		if jump == 0 and service.world.rng.randf() < float(wave.get("branch", 0)):
+			var extra: TwilightMonster = service.next_chain_target(last, result, reach, allowed)
+			if extra != null: result.append(extra)
+		last = next
+	return result
 
 func _victims(entry: Dictionary, target: TwilightMonster) -> Array[TwilightMonster]:
 	var wave: Dictionary = entry.wave
@@ -378,6 +519,7 @@ func _victims(entry: Dictionary, target: TwilightMonster) -> Array[TwilightMonst
 	if shape == "single":
 		if target != null: result.append(target)
 		return result
+	if shape == "chain": return _chain(entry, target)
 	var world: Node = service.world
 	var from: Vector2 = world.player.global_position
 	var center: Vector2 = entry.at if shape == "target_circle" else from

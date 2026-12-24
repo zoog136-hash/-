@@ -63,7 +63,9 @@ func tick(delta: float) -> void:
 	for id: String in windows.keys():
 		windows[id] = float(windows[id])-delta
 		var row: Dictionary = service.catalog.record_for(id)
-		if row.is_empty() or not active(row) or world.hp <= 0 or float(windows[id]) <= 0: turn_off(row)
+		if row.is_empty() or not active(row) or world.hp <= 0 or float(windows[id]) <= 0:
+			if not row.is_empty() and world.hp > 0 and float(windows[id]) > 0: service.original_procs.weapon_ended(row)
+			turn_off(row)
 
 func suspend() -> void:
 	depth = 0
@@ -111,6 +113,8 @@ func cast(row: Dictionary, manual: bool = false) -> bool:
 			service.toggles[str(row.id)] = true
 			windows[str(row.id)] = float(row.duration)
 			service.apply_buff(row)
+			var notice: String = service.original_procs.on_notice(row)
+			if not notice.is_empty(): world.hud.show_message(str(row.name) + " ON" + notice)
 	world.player.pulse_attack()
 	world._update_hud();world._request_deferred_save()
 	return true
@@ -128,6 +132,47 @@ func stat(key: String) -> float:
 		if not weapons.is_empty() and not weapons.has(world._current_weapon_type()): continue
 		result += float(row.get("passive_stats",{}).get(key,0))
 	return result
+
+## 엘리멘탈 웨폰 (original spells 120632 bow / 120642 melee): what it gives with
+## the worn weapon, {} when it gives nothing. Hits read it several times, so it
+## is worked out again only when one of its inputs or the frame changes.
+const ELEMENTAL_WEAPON := "lmref_46c10825f5f82a80"
+var _elemental_weapon: Dictionary = {}
+var _elemental_weapon_key: Array = []
+
+func elemental_weapon() -> Dictionary:
+	if world == null or world.job_class != "요정": return {}
+	var catalog: RefCounted = service.catalog
+	if int(catalog.learned.get(ELEMENTAL_WEAPON,0)) <= 0: return {}
+	var worn: Variant = world.equipped_items.get("weapon",{})
+	if not worn is Dictionary: return {}
+	var key: Array = [Engine.get_process_frames(),int(world.level),str(catalog.schools.get("요정","water")),worn.get("source_item_class_id"),worn.get("type"),worn.get("source_weapon_type_id"),worn.get("name"),catalog.revision]
+	if key == _elemental_weapon_key: return _elemental_weapon
+	_elemental_weapon_key = key
+	_elemental_weapon = {}
+	var row: Dictionary = catalog.record_for(ELEMENTAL_WEAPON)
+	if not active(row): return _elemental_weapon
+	var type_id: int = catalog.source_weapon_type_id()
+	for part: Dictionary in row.weapon_effects:
+		if not part.weapon_types.any(func(id: float) -> bool: return int(id) == type_id): continue
+		_elemental_weapon = part.duplicate()
+		_elemental_weapon.element = key[2]
+		# 추정 (이용자 실측): no original table holds the number, the record is its one owner.
+		_elemental_weapon["equipment523_element_flat_" + str(key[2])] = int(row.get("element_flat",0))
+		break
+	return _elemental_weapon
+
+## What 엘리멘탈 웨폰 does right now, for its skill window: [title, text] rows.
+func elemental_weapon_rows() -> Array:
+	var row: Dictionary = service.catalog.record_for(ELEMENTAL_WEAPON)
+	if row.is_empty() or not service.catalog.owned(row): return []
+	if service.catalog.level_locked(row): return [["상태","적용 안 됨"],["조건","Lv.%d 필요" % service.catalog.minimum_level_for(row)]]
+	var now: Dictionary = elemental_weapon()
+	if now.is_empty(): return [["상태","적용 안 됨"],["조건","활, 한손검, 단검, 도끼, 창"],["","착용 필요"]]
+	var rows: Array = [["상태","적용 중"]]
+	if now.has("arrow"): rows.append(["화살","무형 화살" if world._shoots_invisible_arrow() else "착용한 화살 먼저 사용"])
+	if now.has("arrow") and not world._shoots_invisible_arrow(): rows.append_array([["","가방에서 화살 착용을"],["","해제하면 무형 화살"]])
+	return rows
 
 func auto_wants(row: Dictionary) -> bool:
 	match str(row.local_kind):
@@ -217,7 +262,7 @@ func on_hit(target: TwilightMonster, source_skill: Dictionary) -> void:
 	depth += 1
 	for base: Dictionary in job_rows():
 		var kind := str(base.local_kind)
-		if kind not in ["shooting","dignity","bloody","prison","elemental_weapon","wings"] or not active(base): continue
+		if kind not in ["shooting","dignity","bloody","prison","wings"] or not active(base): continue
 		if kind in ["shooting","bloody"] and not is_on(base): continue
 		if not attempt(base): continue
 		var row: Dictionary = service.catalog.resolve(base)
@@ -242,10 +287,6 @@ func on_hit(target: TwilightMonster, source_skill: Dictionary) -> void:
 					if row.has("shark_power"):
 						var dealt := damage(row,target,int(row.shark_power),world.player.global_position)
 						service.heal(row,mini(dealt,int(row.heal_on_hit)))
-			"elemental_weapon":
-				service.status.set_modifiers(target,"local_weapon:"+str(row.id),float(row.debuff_duration),row.debuff)
-				row.element = str(service.catalog.schools.get("요정","water"))
-				damage(row,target,int(row.power),world.player.global_position)
 			"wings":
 				var start: Vector2 = world.player.global_position
 				var end: Vector2 = start.move_toward(target.global_position,float(row.dash_distance))
