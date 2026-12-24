@@ -300,7 +300,7 @@ func synthetic_world(src: Rows) -> void:
 	window._world=weakref(world)
 	var spec: Dictionary=window._info_spec(world,CLAN.definition(),world.clan523.snapshot(world))
 	var panel_name: String="Clan_Tab_Join_Info/"
-	check(spec[panel_name+"Nd_Info/Nd_Info/Text_Member_1"].text=="1","founder counts once")
+	check(spec[panel_name+"Nd_Info/Nd_Info/Text_Member_1"].text=="1/%d" % int(service.society().rules().policies.MaxMemberCount),"founder counts once")
 	var panel: Dictionary={"options":{"widgetOptions":{"name":"Panel_Request_Join"}},"children":[]}
 	for variant_name: String in ["On","Off"]:
 		panel.children.append({"classname":"Button","options":{"widgetOptions":{"name":"Btn_Request_"+variant_name}}})
@@ -317,7 +317,7 @@ func synthetic_world(src: Rows) -> void:
 			await _clan_tap(body,"ClanAccept_a")
 		await process_frame
 		spec=window._info_spec(world,CLAN.definition(),world.clan523.snapshot(world))
-		check(spec[panel_name+"Nd_Info/Nd_Info/Text_Member_1"].text=="2","accepted member appears on the original information page")
+		check(spec[panel_name+"Nd_Info/Nd_Info/Text_Member_1"].text=="2/%d" % int(service.society().rules().policies.MaxMemberCount),"accepted member appears on the original information page")
 		await _clan_tap(body,"ClanSection_members")
 		await process_frame
 		var rank: Button=body.find_child("ClanRank_a",true,false)
