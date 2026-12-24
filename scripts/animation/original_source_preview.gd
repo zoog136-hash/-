@@ -1458,6 +1458,7 @@ func _advance_selected_source(delta: float, source_direction: int) -> void:
 		var state: int = COOKED_STORE.state_for(_cooked_entry, _role, source_direction, int(selected.get("cooked_index", 0)), time, ended)
 		if state >= 0 and state != _cooked_state and COOKED_STORE.apply_state(self, _cooked_sprites, _cooked, state):
 			_cooked_state = state
+		if not _ahead_states.is_empty(): _read_pages_ahead(state)
 		if _is_overlay and not bool(track.loop) and not static_track and _clock >= total:
 			queue_free()
 		return
@@ -2389,6 +2390,35 @@ func make_current_source_spell_effect(spell: Dictionary, stage: String, facing: 
 	_reference_texture_budget = shared_texture_budget
 	return _make_selected_current_source_effect(selected,facing)
 
+## A one-shot spread over several pages asks a worker for its next pages while
+## the present ones play; read when first shown, one page of a boss spell held
+## the frame for up to 14 ms on a PC. A page that is not ready in time is still
+## read where it was before.
+const PAGES_AHEAD: int = 2
+var _ahead_states: PackedInt32Array = [] # the first state on each new set of pages
+var _ahead_shown: int = 0
+var _ahead_held: Array = [] # prepared textures, dropped once their pages were shown
+
+func _plan_pages_ahead() -> void:
+	var seen: Dictionary = {}
+	for state: int in _cooked_entry.tracks.idle.directions[_overlay_facing].seg_state:
+		if state < 0: continue
+		var pages: Array = COOKED_STORE.state_pages(_cooked,state).keys()
+		if pages.all(func(page: int) -> bool: return seen.has(page)): continue
+		for page: int in pages: seen[page] = true
+		_ahead_states.append(state)
+	if _ahead_states.size() == 1: _ahead_states.clear()
+
+func _read_pages_ahead(state: int) -> void:
+	var at: int = _ahead_states.find(state,_ahead_shown)
+	if at >= 0:
+		for passed: int in at - _ahead_shown: _ahead_held.pop_front()
+		_ahead_shown = at
+	var next: int = _ahead_shown + _ahead_held.size() + 1
+	if _ahead_held.size() >= PAGES_AHEAD or next >= _ahead_states.size(): return
+	var prepared: Dictionary = COOKED_STORE.prepare_state(_cooked,_ahead_states[next])
+	if prepared.status != "pending": _ahead_held.append(prepared.get("textures",{}))
+
 func _spawn_current523_source_effect(selected: Dictionary, world_point: Vector2, facing: int, fixed_world_point: bool = false, align_above: bool = false) -> bool:
 	var overlay: Variant = _make_selected_current_source_effect(selected,facing)
 	if overlay == null: return false
@@ -2472,14 +2502,13 @@ func _make_selected_current_source_effect_internal(selected: Dictionary, facing:
 		var current_limit: int = int(shared_budget.get("limit",0))
 		if current_limit <= 0 or texture_budget_bytes < current_limit: shared_budget["limit"] = texture_budget_bytes
 	overlay._reference_texture_budget = shared_budget
-	# Cooked atlas pages bypass the raw frame cache. Reserve their full
-	# decoded size for the effect lifetime, including pages loaded later.
+	# Cooked atlas pages bypass the raw frame cache. Reserve what this effect
+	# can load in its life, including later pages: one facing of the eight the
+	# file holds. Charging all eight kept 51 boss spell effects (발라카스 8664:
+	# 154 MB in the file, 20 MB for one facing) from ever being drawn.
 	if overlay._cooked != null and int(shared_budget.get("limit",0)) > 0:
-		var atlas_bytes: int = 0
-		for page: Dictionary in overlay._cooked.index.pages:
-			atlas_bytes += int(page.w) * int(page.h) * 4
-		var available: int = int(shared_budget.limit)-int(shared_budget.used)-int(shared_budget.get("reserved",0))
-		if atlas_bytes > available:
+		var atlas_bytes: int = COOKED_STORE.effect_charge(overlay._cooked,overlay._cooked_entry,posmod(facing+3,8),int(shared_budget.limit),int(shared_budget.used)+int(shared_budget.get("reserved",0)))
+		if atlas_bytes < 0:
 			source_effect_status["ok"] = false
 			source_effect_status["status"] = "selection_pending"
 			source_effect_status["reason"] = "source_effect_texture_budget_exhausted"
@@ -2493,6 +2522,7 @@ func _make_selected_current_source_effect_internal(selected: Dictionary, facing:
 	overlay._overlay_facing = posmod(facing+3,8)
 	overlay.source_facing = overlay._overlay_facing
 	overlay.z_index = 2
+	if overlay._cooked != null: overlay._plan_pages_ahead()
 	source_effect_status["texture_budget_limit_bytes"] = int(shared_budget.get("limit",0))
 	source_effect_status["status"] = "configured_unparented_source_effect"
 	return overlay

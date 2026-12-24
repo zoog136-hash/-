@@ -483,6 +483,25 @@ static func entry_pages(actor: CookedActor, entry: Dictionary) -> Array:
 					out.append([page, int(actor.index.pages[page].raw)])
 	return out
 
+## The pages the one-shot `idle` track of `entry` draws in one stored facing,
+## as [page, raw bytes] pairs without repeats.
+static func facing_pages(actor: CookedActor, entry: Dictionary, direction: int) -> Array:
+	var own: Dictionary = entry.tracks.idle.directions[direction]
+	var pages: Dictionary = {}
+	for state: int in Array(own.seg_state) + [int(own.get("end_state", -1))]:
+		if state >= 0 and state < actor.index.states.size(): pages.merge(state_pages(actor, state))
+	return pages.keys().map(func(page: int) -> Array: return [page, int(actor.index.pages[page].raw)])
+
+## What a one-shot of `entry` charges a shared texture budget of `limit` bytes
+## that already holds `charged`: the pages of its one facing. -1: no room. An
+## effect larger than the whole budget (발라카스 범위 스턴, 86 MB of frames, a
+## page or two shown at a time) plays when it is alone.
+static func effect_charge(actor: CookedActor, entry: Dictionary, direction: int, limit: int, charged: int) -> int:
+	var bytes: int = 0
+	for page: Array in facing_pages(actor, entry, direction): bytes += int(page[1])
+	if charged == 0: bytes = mini(bytes, limit)
+	return bytes if bytes <= limit - charged else -1
+
 ## Starts (or keeps) warming `entry` of `actor`. Repeated calls with the same
 ## actor and entry only pump. Returns the number of pinned pages.
 static func warm_entry(actor: CookedActor, entry: Dictionary) -> int:
