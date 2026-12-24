@@ -125,9 +125,9 @@ func main(world: Node) -> bool:
 	for entry: Dictionary in world.auto_hunting_destinations().get("entries",[]):
 		var name: String=WINDOW.entry_name(entry)
 		names[name]=int(names.get(name,0))+1
-		currency_of[place]=int(entry.currency.ID)
 		var category: int=int(entry.category.ID)
 		var place: String="%d %s" % [category,name]
+		currency_of[place]=int(entry.currency.ID)
 		in_category[place]=int(in_category.get(place,0))+1
 		if category==1:
 			var text: String=str(ROWS.row("DescData_Korean",int(entry.destinations[0].territory.DescID)).get("Description",""))
