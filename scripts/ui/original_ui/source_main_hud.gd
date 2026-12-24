@@ -1150,6 +1150,10 @@ func source_blessing_control_availability() -> Array:
 	for record: Dictionary in _legacy_blessing:values.append(record.visible)
 	return values
 
+## The original 아인하사드의 축복 balloon (with its rates) is on the HUD.
+func source_blessing_balloon_ready() -> bool:
+	return is_instance_valid(_blessing_scene) and _blessing_info_in_scope
+
 func source_blessing_status() -> Dictionary:
 	return _blessing_result.duplicate(true)
 

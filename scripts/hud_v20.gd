@@ -29,6 +29,9 @@ var _v20_potion_icon_revision: int = -1
 var v20_leaf_count: Label
 var v20_leaf_button: Button
 var v20_ain_panel: PanelContainer
+## The leaf's information is open: the original balloon reads it; the panel
+## above shows only while no original balloon is mounted.
+var v20_ain_open: bool = false
 var v20_ain_status: Label
 var v20_ain_info: Label
 var v20_ain_item_buttons: Dictionary = {}
@@ -476,17 +479,21 @@ func _build_ain_window() -> void:
 		v20_ain_item_buttons[item_name] = item_button
 	var close: Button = Button.new()
 	close.text = "닫기"
-	close.pressed.connect(func() -> void: v20_ain_panel.hide())
+	close.pressed.connect(_toggle_ain_window)
 	column.add_child(close)
 	$Root.add_child(v20_ain_panel)
 
 func _toggle_ain_window() -> void:
 	if v20_ain_panel == null:
 		return
-	v20_ain_panel.visible = not v20_ain_panel.visible
+	v20_ain_open = not v20_ain_open
+	var original: Variant = get("original_main_ui_controller")
+	v20_ain_panel.visible = v20_ain_open and not (is_instance_valid(original) and original.has_method("source_blessing_balloon_ready") and original.source_blessing_balloon_ready())
 
 func set_ain_state(value: Dictionary, inventory: Dictionary) -> void:
 	v20_ain_state = value.duplicate(true)
+	var owner_level: Variant = get_parent().get("level") if get_parent() != null else null
+	if owner_level is int: v20_ain_state["item_charge_bonus_pct"] = TwilightAinhasadService.charge_multiplier_percent(owner_level) - 100
 	var remaining: int = maxi(0, int(value.get("blessing", 200)))
 	# Benefit stage from the owner (original EinasadLevel when installed).
 	var stage: int = int(value.get("stage", 2 if remaining > 200 else (1 if remaining > 0 else 0)))
