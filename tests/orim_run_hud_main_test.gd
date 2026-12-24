@@ -146,9 +146,15 @@ func hud_state() -> Dictionary:
 		var shown: Dictionary={}
 		for offset: int in scene.source_nodes:shown[offset]=scene.source_nodes[offset].visible
 		parts[part]=[scene.visible,shown]
-	return {"drawn":drawn,"parts":parts,"hp":words(controller._char_scene.source_nodes[37172]),"mp":words(controller._char_scene.source_nodes[35528]),
+	return {"drawn":drawn,"parts":parts,"hp":words(controller._char_scene.source_nodes[37172]),"mp":own_mp_shown(),
 		"slots":seen(controller._quickslot_view._scene),"chat":seen(controller._quickslot_view._chat_button),"entries":JSON.stringify(w.quickslots),"pages":str(w._quickslot_pages()),"log":h.log_label.visible,
 		"settings":JSON.stringify(w.presentation_settings)}
+
+## His MP comes back by itself with the seconds (stat_effects523): the gauge has
+## to show what he has now, not what he had before the run.
+func own_mp_shown() -> String:
+	var shown: String=words(controller._char_scene.source_nodes[35528])
+	return "his own" if shown=="%d / %d" % [w.mp,w._effective_max_mp()] else shown
 
 ## What differs between two states ("" for nothing).
 func differences(before: Dictionary, after: Dictionary) -> String:
