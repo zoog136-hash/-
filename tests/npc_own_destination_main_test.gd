@@ -15,10 +15,12 @@ const PROFILE=preload("res://tests/pack_profile.gd")
 const TOWN=preload("res://scripts/npc/source523_town_npcs.gd")
 const DEF=preload("res://scripts/resources/current523_definition_rows.gd")
 const ARRIVAL=preload("res://scripts/maps/current523_map_teleport.gd")
-## [Land of the NPC, EarthObjectClass, destination Land, price].
+## [Land of the NPC, EarthObjectClass, destination Land, price]. The last is
+## 기억의 섬: its world boss raid condition is waived, not its level or price.
 const ROUTES: Array=[
 	[47323,4423,47313,50000],[47323,4731,47651,50000],[47804,4954,47734,500000],[47804,4904,47814,500000],
-	[44624,3601,44544,50000],[4,4892,47742,100000]]
+	[44624,3601,44544,50000],[4,4892,47742,100000],[51001,9861,50911,50000]]
+const MEMORY_ISLAND: int=50911
 const MORE_ROUTES: Array=[[47954,0,47964,100000],[49373,0,49383,100000],[50842,0,43974,0],[50852,0,44004,0],[48161,0,48171,50000]]
 ## [Land of the NPC, EarthObjectClass, boss Land, its original bosses].
 const ALTARS: Array=[[44004,4342,44014,[47734,47744]],[48171,5661,48181,[]],[48171,5671,48181,[]],[48171,5681,48181,[]],[48171,5691,48181,[]]]
@@ -156,7 +158,7 @@ func by_npc(route: Array) -> void:
 		await world._open_town_npc_function(npc)
 		check(world.hud.message_label.text==TOWN.adena_shortage_text(),"%s: the original shortage text: %s"%[listed.name,world.hud.message_label.text])
 		check(here()==int(route[0]) and world.gold==price-1,"%s: one adena short stays and pays nothing"%listed.name)
-	world.level=10
+	world.level=84 if int(route[2])==MEMORY_ISLAND else 10
 	world.gold=price+7
 	world.portal_cooldown=0.0
 	await world._open_town_npc_function(npc)
@@ -180,6 +182,31 @@ func by_npc(route: Array) -> void:
 	await process_frame
 	evidence.append([listed.name,route[0],here(),price+7-world.gold,str(world._aden_play_controller().get("problem")).left(160)])
 	check(here()==int(route[2]) and world.gold==7,"%s: Land %d for %d adena, at Land %d with %d left"%[listed.name,route[2],price,here(),world.gold])
+	if int(route[2])==MEMORY_ISLAND and here()==MEMORY_ISLAND: await memory_island()
+
+## Its monsters stand there, one can be beaten, and the player goes home; its
+## own level is still asked.
+func memory_island() -> void:
+	var found: Node=null
+	var until: int=Time.get_ticks_msec()+45000
+	var regions: Array=world.field_map.data.monster_spawn
+	check(not regions.is_empty(),"기억의 섬 places monsters")
+	if regions.is_empty(): return
+	var near: Dictionary=world.field_map.nearest_clear_point(world.field_map.coordinates.to_world(Vector2((regions[0].source_rect as Rect2i).get_center())))
+	if near.ok: world.player.global_position=near.position
+	while found==null and Time.get_ticks_msec()<until:
+		await process_frame
+		for slot: Dictionary in world.field_population.slots:
+			if is_instance_valid(slot.monster) and not slot.monster.dead and is_instance_valid(slot.monster.source_m_view): found=slot.monster;break
+	if not check(found!=null,"a monster of 기억의 섬 stands with its original body"): return
+	var name: String=found.monster_name
+	found.hp=1
+	found.take_damage(1000000)
+	check(found.dead,"%s can be beaten"%name)
+	world.portal_cooldown=0.0
+	var left: Dictionary=world.return_current523_source_to_aden()
+	check(left.get("ok",false) and here()==4,"and the player goes home: %s"%str(left.get("reason","")))
+	evidence.append([name,"beaten",here()])
 
 func by_altar(altar: Array) -> void:
 	var listed: Dictionary=spot(altar[1],altar[0],altar[2],0)

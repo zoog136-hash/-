@@ -4,7 +4,7 @@ extends SceneTree
 ##   godot --headless --path <repo> --script res://tests/skill_common523_main_test.gd [-- --source523-pack=<root>]
 ## Pack-free: every skill hit (single hit, approximated child hit) and every
 ## status result writes one combat-log line, a multi-hit flight hit keeps its
-## "n/m타" line. Pack: a toggle_proc / local_toggle toggle switches ON while an
+## "n/m타" line. Pack: a toggle_proc toggle switches ON while an
 ## attack is pending; a public-profile record bound to an original row takes
 ## the row's base + dice, SpellAttackMultiple and CastRange × 32 (파이어 볼);
 ## a native record whose damage spell has SpellWeaponBasedDamage (하울) and an
@@ -16,7 +16,7 @@ const PACK := preload("res://scripts/boot/source523_pack.gd")
 const HOST := preload("res://scripts/maps/current523_host.gd")
 const SOURCE_ROWS := preload("res://scripts/resources/current523_definition_rows.gd")
 const CYCLONE := "lmref_8d35ed15be816721" # 요정 사이클론 (toggle_proc)
-const BLOODY_CLAW := "lmref_c094ab3cf2916b1c" # 다크엘프 블러디 크로우 (local_toggle)
+const BLOODY_CLAW := "lmref_c094ab3cf2916b1c" # 다크엘프 블러디 크로우 (toggle_proc)
 const FIREBALL := "lmref_8ab6990d2c20cb23" # 마법사 파이어 볼 (local design, SpellClass 51)
 const HOWL := "lm_3e85ef069e985c91" # 광전사 하울 (native, 48551 → 114342 SpellWeaponBasedDamage)
 const BLADE_STUN := "lmref_e4a1c71950a0e431" # 기사 블레이드 스턴 (approximated)
@@ -156,7 +156,7 @@ func audit_toggles() -> void:
 		var record: Dictionary = service.catalog.record_for(str(pair[1]))
 		if not check(not record.is_empty(), "%s record exists" % pair[1]): continue
 		var resolved: Dictionary = service.catalog.resolve(record)
-		check(str(resolved.get("mode", "")) in ["toggle_proc", "local_toggle"], "%s is a toggle (%s)" % [record.get("name"), resolved.get("mode")])
+		check(str(resolved.get("mode", "")) == "toggle_proc", "%s is a toggle (%s)" % [record.get("name"), resolved.get("mode")])
 		var idle_ready: bool = service.ready(record, false)
 		world.pending_attack = {"id":987654, "kind":"melee", "generation":world.combat_generation}
 		var busy_ready: bool = service.ready(record, false)
