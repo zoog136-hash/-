@@ -14,6 +14,33 @@ func check(value: bool, label: String) -> void:
 		failures.append(label)
 		printerr("HOT_CHECKS_FAIL: " + label)
 
+## The boss bar is half its first size and writes only what changed.
+func _boss_bar() -> void:
+	var hud = BOSS_HUD.new()
+	root.add_child(hud)
+	await process_frame
+	var boss := TwilightMonster.new()
+	boss.monster_name = "시험 보스"; boss.max_hp = 1000; boss.hp = 800
+	hud._present(boss)
+	await process_frame
+	await process_frame
+	check(hud.panel.visible and hud.title.text == "시험 보스" and hud.bar.value == 800, "the bar shows the boss")
+	check(hud.panel.size.x <= 260 and hud.panel.size.y <= 50, "half the first size: %s" % hud.panel.size)
+	check(absf(hud.panel.get_global_rect().get_center().x - root.get_visible_rect().size.x * 0.5) <= 1.0 and hud.panel.position.y == 98.0, "at its first place: %s" % hud.panel.get_global_rect())
+	var writes: Array = [0, 0]
+	hud.bar.value_changed.connect(func(_value: float) -> void: writes[0] += 1)
+	hud.panel.sort_children.connect(func() -> void: writes[1] += 1)
+	for _i: int in 5:
+		hud._present(boss)
+		await process_frame
+	check(writes == [0, 0], "an unchanged boss writes and lays out nothing: %s" % str(writes))
+	boss.hp = 400
+	hud._present(boss)
+	check(writes[0] == 1 and hud.title.text == "시험 보스 · 격노", "a hit writes once")
+	hud._present(null)
+	check(not hud.panel.visible, "no boss, no bar")
+	boss.free(); hud.queue_free()
+
 class FakeController extends Node:
 	var slots: Array[Dictionary] = []
 
@@ -40,5 +67,6 @@ func _initialize() -> void:
 	controller.slots.append({"region": {"mode": "boss"}})
 	check(hud._boss_slots().size() == 1 and is_same(hud._boss_slots()[0], controller.slots[3]), "a refilled list of the same size is rescanned")
 	hud.free(); controller.free()
+	await _boss_bar()
 	print("HOT_CHECKS_RESULT ", JSON.stringify({"checks": checks, "failures": failures}))
 	quit(0 if failures.is_empty() else 1)

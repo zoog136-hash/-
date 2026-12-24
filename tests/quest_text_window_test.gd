@@ -142,6 +142,10 @@ func _run() -> void:
 	check(model.rows.size()==30 and model.matches==3621 and model.rows[0].completed and model.rows[1].can_accept,"resident text page preserves completed state and individual acceptance")
 	check(source.reads==0 and source.plans==0 and source.gates==29,"listing checks only visible uncompleted gates, no record decode or reward plan")
 	check(service.text_page(80,"main",999999,30).rows.size()==21,"last page clamps to 21 rows")
+	var paged: Array=[]
+	for page: int in range(int(service.text_page(80,"main",0,60,"","all",-1,1).pages)):paged.append_array(service.text_page(80,"main",page,60,"","all",-1,1).rows)
+	var whole: Array[Dictionary]=service.text_rows(80,"main",1)
+	check(whole.size()==paged.size() and JSON.stringify(whole)==JSON.stringify(paged),"the whole list equals its pages (%d rows)" % whole.size())
 	check(service.text_page(80,"main",0,30,"3621").rows[0].id=="m523:quest:3621","last original ID remains searchable")
 	check(service.text_page(80,"main",0,30,"","done").matches==1,"completed filter uses saved claims")
 	check(service.text_page(80,"main",0,30,"","waiting").matches==3620,"uncompleted filter does not mark every quest done")
