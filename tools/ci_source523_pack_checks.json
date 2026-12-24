@@ -36,6 +36,9 @@
   "pvp_ranking_main_test": {
    "reason": "PVP 랭킹의 순위대·버프 값·규칙 글을 원본 행과 비교하고, 실제 Main의 PVP북에서 목록·상세·도움말을 터치하고 수요일 경계 뒤 랭커 버프(AI 유저 상대 무기 치명타 포함)와 순위 100개 목록을 확인"
   },
+  "pvp_revenge_main_test": {
+   "reason": "PVP북의 복수 이동을 실제 Main에서 터치로 확인: 확인 창, 취소, 10/20/30 다이아, 네 번째 거절, 12시간, 거절마다 비용 없음, 저장 실패, 필드에 없는 상대, 재시작"
+  },
   "skill_original_effects_main_test": {
    "reason": "13개 직업의 스킬 효과를 원본 523 행·설명문과 실제 Main에서 한 번에 대조 (tests/skill_effects523/)"
   },
