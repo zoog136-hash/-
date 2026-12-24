@@ -3,6 +3,7 @@ const NATIVE_FIELDS = preload("res://scripts/loot/current523_native_fields.gd")
 ## Selected quest ownership -> staged physical gear/equip -> one durable save.
 ## Exact base AC/HP/MP/MR/STR and compiled rank0 XP; other positive effects stay held.
 const PROJECTION=preload("res://scripts/loot/current523_native_item_projection.gd")
+const PREPARE=preload("res://scripts/crafting/patch523_enhancement.gd")
 const PASSIVES=preload("res://scripts/loot/patch523_passive_items.gd")
 const OWN=preload("res://scripts/quests/quest_reward_ownership.gd")
 const D=preload("res://scripts/loot/patch523_monster_drops.gd")
@@ -224,6 +225,16 @@ func _reward_proof_matches(world: Node,id: String,physical: Dictionary)->bool:
  for p: Dictionary in world.item_instances.values():
   if p.get("quest_source_input_receipt")==receipt and p.get("quest_equipment_lineage",{}).get("use_sequence")==sequence:copies+=1
  return copies==1
+## Fields the enchant step (patch523_enhancement.prepare) writes into a held
+## gear record. The step itself is asked, so the comparison below cannot drift
+## from what world._sync_item_instance_walk stores.
+var _prepared_keys: Dictionary={}
+func _prepared_fields(world: Node,canonical: Dictionary)->Array:
+ var key: String=str(world.patch523_equipment.digest)+":"+str(int(canonical.source_item_class_id))
+ if not _prepared_keys.has(key):
+  var prepared: Dictionary=PREPARE.prepare(world.patch523_equipment,canonical,1)
+  _prepared_keys[key]=prepared.keys().filter(func(field: Variant)->bool:return not canonical.has(field))
+ return _prepared_keys[key]
 func _state_matches(world: Node,id: String)->Dictionary:
  var p: Dictionary=world.item_instances.get(id,{})
  if not _reward_proof_matches(world,id,p):return fail("장비 입력/출력 계보·원본 영수증 불일치")
@@ -237,7 +248,13 @@ func _state_matches(world: Node,id: String)->Dictionary:
  if r.has("bless_state"):expected["bless_state"]="normal"
  var root_record: Dictionary=D.variant_item(D.cached_definition(str(int(canonical.source_item_class_id))).get("native_record",{}),1)
  if r.has("bless_state"):root_record["bless_state"]="normal"
- var normalized: Variant=JSON.parse_string(JSON.stringify(r))
+ var kept: Dictionary=r
+ # Only data carrying the step's own stamp is derived; any other enchant data
+ # is a changed record and stays in the comparison.
+ if str((r.get("patch523_effect_basis") if r.get("patch523_effect_basis") is Dictionary else {}).get("selection",""))=="source_exact_level":
+  kept=r.duplicate()
+  for field: String in _prepared_fields(world,canonical):kept.erase(field)
+ var normalized: Variant=JSON.parse_string(JSON.stringify(kept))
  var exact_record: bool=normalized==JSON.parse_string(JSON.stringify(expected)) or normalized==JSON.parse_string(JSON.stringify(root_record))
  if not exact_record or p.get("name")!=canonical.name or p.get("level")!=0 or str(p.get("element",""))!="" or p.get("element_level",0)!=0 or p.get("bless_state")!="normal":return fail("장비 현재 축복·강화·원본 상태 미지원")
  for key: String in p:
@@ -383,6 +400,10 @@ static func mp_contribution(world: Node,record: Dictionary)->int:
 func authorizes_save(payload: Dictionary)->bool:return not saving_payload.is_empty() and saving_payload==payload
 func activate(world: Node,id: String,target: String="",remove: bool=false)->bool:
  if not recognizes(world,id):return false
+ # A piece that is no longer held reward stock and was really changed since
+ # (강화, 축복, 속성 ...) is ordinary gear: the ordinary wear / take-off code
+ # handles it, and _state_matches keeps every quest effect away from it.
+ if problem.is_empty() and input_ready() and not world.item_instances[id].get("record",{}).get("source_pending_use",false) and not _state_matches(world,id).get("ok",false):return false
  # The phone has no --quest-equipment-view input, so every held quest gear
  # answered "검증된 장비 수치 입력 미설치" and could never be worn (2026-11-20).
  # Without that view a held "[원본 보상]" gear becomes the ordinary original
@@ -410,6 +431,10 @@ func recovery_for_worn(world: Node,record: Dictionary)->Dictionary:
  if not world.ui_preferences.get("quest523_source_gear_regen_enabled",true):return {}
  var iid: int=int(record.get("source_item_class_id",0));var uid: String=str(record.get("instance_id",""))
  if iid not in REGEN_GEAR or uid.is_empty() or not world._is_instance_equipped(uid):return {}
+ # patch523_passive_items pays the original RegenHP/RegenMP rows of every worn
+ # native record, this gear included. A second payment here would double them.
+ var paid: Dictionary=PASSIVES.effects(record)
+ if paid.has("RegenHP") or paid.has("RegenMP"):return {}
  var owned: Dictionary=_state_matches(world,uid)
  if not owned.get("ok",false) or owned.record.get("sourceId")!=record.get("sourceId"):return {}
  return source_regeneration(owned.record)
@@ -421,6 +446,9 @@ func reduce_hit(world: Node,damage: int,kind: String)->int:
  if kind!="magic" or not world.ui_preferences.get("quest523_source_magic_reduction_enabled",true) or data.is_empty() or not input_ready():return damage
  var worn: Dictionary=world.equipped_items.get("gaiters",{})
  if int(worn.get("source_item_class_id",0))!=30213:return damage
+ # world._pve_reduction_percent already reads the same original row from the
+ # worn record; the 3% must count once.
+ if float(worn.get("magic_damage_reduction_pct",0.0))>0.0:return damage
  var id: String=str(worn.get("instance_id",""))
  if id.is_empty() or not world._is_instance_equipped(id):return damage
  var verified: Dictionary=_state_matches(world,id)
