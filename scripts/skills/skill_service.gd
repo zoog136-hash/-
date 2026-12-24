@@ -2019,11 +2019,12 @@ func trigger(event: String, target: TwilightMonster, source_skill: Dictionary = 
 	# enabled() check; both are free of side effects.
 	begin_pass()
 	var pass_current: bool = true
-	for base: Dictionary in catalog.combat_proc_records():
+	_index_proc_records()
+	var candidates: Array[Dictionary] = _trigger_records
+	for base: Dictionary in candidates:
 		if not pass_current:
 			begin_pass()
 			pass_current = true
-		if ORIGINAL_PROCS.replaces(str(base.id)): continue
 		if _hit_role(base, event) or not may_run_in_pass(base): continue
 		var skill: Dictionary = reference_in_pass(base)
 		_note_hit_role(base, skill)
@@ -2440,6 +2441,25 @@ func on_evaded(attacker: TwilightMonster) -> void:
 			deal_damage(proc, attacker)
 			proc_depth -= 1
 
+## The proc records trigger() rolls and the passive counters among them, in
+## catalog order. Which they are depends on the catalog's records only: the
+## catalog hands out another array whenever its list is made again. Always new
+## arrays here too, so a loop already running keeps its own.
+var _proc_source: Array = []
+var _trigger_records: Array[Dictionary] = []
+var _counter_records: Array[Dictionary] = []
+func _index_proc_records() -> void:
+	var records: Array[Dictionary] = catalog.combat_proc_records()
+	if is_same(records, _proc_source): return
+	var rolled: Array[Dictionary] = []
+	var counters: Array[Dictionary] = []
+	for base: Dictionary in records:
+		if not ORIGINAL_PROCS.replaces(str(base.id)): rolled.append(base)
+		if bool(base.get("reference_passive_counter", false)): counters.append(base)
+	_proc_source = records
+	_trigger_records = rolled
+	_counter_records = counters
+
 func counter(attacker: TwilightMonster, kind: String, amount: int) -> bool:
 	if counter_depth > 0 or proc_depth > 0 or not is_instance_valid(attacker) or attacker.dead: return false
 	var best: Dictionary = {}
@@ -2452,8 +2472,10 @@ func counter(attacker: TwilightMonster, kind: String, amount: int) -> bool:
 		if counter_chance(skill, kind) > best_chance:
 			best = skill
 			best_chance = counter_chance(skill, kind)
-	for base: Dictionary in catalog.combat_proc_records():
-		if not bool(base.get("reference_passive_counter", false)) or not base.get("counter_kinds", []).has(kind) or not catalog.enabled(base): continue
+	_index_proc_records()
+	var candidates: Array[Dictionary] = _counter_records
+	for base: Dictionary in candidates:
+		if not base.get("counter_kinds", []).has(kind) or not catalog.enabled(base): continue
 		if float(world.hp) > world._effective_max_hp() * float(base.get("reference_health_below", 1)): continue
 		var skill := catalog._resolved_reference(base)
 		if counter_chance(skill, kind) > best_chance:

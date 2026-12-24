@@ -29,6 +29,7 @@ func _initialize() -> void:
 	_run.call_deferred()
 
 func _pack_free() -> void:
+	check(WINDOW._price_text({"id":1,"amount":3000000})=="아데나 3,000,000" and WINDOW._price_text({"id":4,"amount":3000})=="다이아 3,000","a price names its currency")
 	check(WINDOW._batch_notice(0,"")=="획득 가능한 보상이 없습니다.","empty batch")
 	check(WINDOW._batch_notice(0,"거절")=="거절","first refusal")
 	check(WINDOW._batch_notice(2,"")=="패스 보상 2개를 받았습니다","full batch")
@@ -105,6 +106,7 @@ func _run() -> void:
 				# ones are marked, a refused one keeps its tier and shows the
 				# feature's own reason (some pass items are refused by the
 				# existing bag rules). No mail is ever created.
+				_receipt_in_place(window)
 				if batch:
 					await _batch_touch(window,hud,runtime,ready)
 				else:
@@ -131,6 +133,22 @@ func _run() -> void:
 	if batch:check(ran,"batch touch requires original Main")
 	print("PASS_WINDOW_RESULT ",JSON.stringify(PRESENCE.partial({"checks":checks,"failures":failures,"mounted":ran},ran,"original 패스 window on actual Main")))
 	quit(0 if failures.is_empty() else 1)
+
+## A mission tab press and a receipt keep the window's scene: only the tab, and
+## the level rows that differ, are built again.
+func _receipt_in_place(window: Object) -> void:
+	var scene: Node=window._scene
+	var prices: Array=window._passes.map(func(entry: Dictionary) -> bool:return [false,true].all(func(premium: bool) -> bool:return not entry.purchases[premium].price.get("ok",false) or WINDOW.CURRENCY_NAMES.has(int(entry.purchases[premium].price.id))))
+	check(not prices.has(false),"every pass price is a named currency")
+	window._mission_tab("season")
+	check(window._scene==scene and window.mission_tab=="season","시즌 미션 changes the tab only")
+	window._mission_tab("daily")
+	var view: Dictionary=window._scrolls[window._list(scene,window._out,"Nd_Pass/ListView").key]
+	var rows: Dictionary=view.mounted.duplicate()
+	var tiers: Array=window.current().tiers.duplicate(true)
+	tiers[1].rewards[false].claimed=not bool(tiers[1].rewards[false].claimed)
+	window._mounted.tiers=tiers
+	check(window._update_in_place() and window._scene==scene and view.mounted[0]==rows[0] and view.mounted[2]==rows[2] and view.mounted[1]!=rows[1],"a changed level is the only row built again")
 
 ## [Nd_Progress opacity, drawn 받기 buttons] of every mounted reached level.
 func _reached_rows(from: Node) -> Array:

@@ -29,6 +29,11 @@ static func equipped_id(equipped: Dictionary, instance_id: String) -> bool:
 func snapshot() -> Dictionary:
 	return {"stacks":stacks.duplicate(true), "instances":instances.duplicate(true)}
 
+## The world save's copy: a locked item record cannot change, so it is shared
+## and the save knows it again; everything else is copied as in snapshot().
+func save_snapshot() -> Dictionary:
+	return {"stacks":stacks.duplicate(true), "instances":preload("res://scripts/save/owned_snapshot.gd").copy_sharing_locked(instances)}
+
 ## Borrowed roots for synchronous validation; save/transactions use snapshot().
 func native_stack_validation_state() -> Dictionary:
 	return {"stacks":stacks, "instances":instances}
