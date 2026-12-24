@@ -735,14 +735,25 @@ func _refine_requested() -> Dictionary:
 	var hud: Object=_hud.get_ref() if _hud!=null else null
 	if _world==null or _world.get_ref()==null or _selected.is_empty():return _fail("source_refine_window_target_unselected")
 	if hud==null or not hud.has_method("confirm_source_action"):return _fail("source_refine_confirmation_unavailable")
+	# A number still being typed is the amount asked about.
+	if is_instance_valid(_amount_editor) and _amount_editor.has_focus():
+		var typed: String=_amount_editor.text.strip_edges()
+		_amount_editor.release_focus()
+		if typed.is_valid_int():set_amount(int(typed))
+	# What cannot run is refused with its reason, not asked about.
+	var quote: Dictionary=ORDER.quote(_world.get_ref(),_selected,_mode)
+	if not quote.get("ok",false):return _refused(quote)
 	_ticket+=1
 	var dialog: Variant=hud.call("confirm_source_action","",_text(TEXT_CONFIRM),"확인",_confirmed.bind(_ticket,_selected,_mode),true)
 	return {"ok":is_instance_valid(dialog),"confirming":true}
 
 ## 확인: only the question last asked, and only for what it was asked about.
 func _confirmed(_count: int, ticket: int, target: String, mode_asked: String) -> void:
-	if ticket!=_ticket or not is_open() or target!=_selected or mode_asked!=_mode:return
+	if ticket!=_ticket or not is_open():return
 	_ticket+=1
+	if target!=_selected or mode_asked!=_mode:
+		_refused({"ok":false,"reason":"등록한 아이템이나 수량이 바뀌었습니다. 다시 시작해 주세요."})
+		return
 	_refine()
 
 func _refine() -> Dictionary:
@@ -774,7 +785,15 @@ func _refine() -> Dictionary:
 			last_result["outcome_clip"]=clip
 			last_result["refine"]=result
 			return last_result
-	else:_notice=str(result.get("reason","질서의 연금 실패"))
+		return _told(result)
+	return _refused(result)
+
+func _refused(result: Dictionary) -> Dictionary:
+	_notice=str(result.get("reason","질서의 연금 실패"))
+	return _told(result)
+
+func _told(result: Dictionary) -> Dictionary:
+	var hud: Object=_hud.get_ref() if _hud!=null else null
 	var staged: Dictionary=_restage()
 	if not staged.get("notice_visible",false) and hud!=null and hud.has_method("show_message"):hud.call("show_message",_notice)
 	staged["refine"]=result

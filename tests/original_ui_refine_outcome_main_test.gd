@@ -303,6 +303,10 @@ func exercise(world: Node, archive: String) -> void:
 		world.gold = 0
 		window.refresh()
 		check(not window.last_result.quote_ok, "the transaction is unavailable without its fee")
+		var refused: Control = control_at(window._scene, window.node_keys(), ALCHEMY)
+		if refused != null: tap(refused)
+		await process_frame
+		check(world.hud.get_node_or_null("Root/TwilightConfirmation") == null and window.last_result.notice_visible, "what cannot run is refused with its reason, not asked about: " + str(window.last_result.notice))
 		await exercise_preview(world,window,entry.outputs[0])
 		world.gold = gold_start
 		window.refresh()
@@ -315,6 +319,14 @@ func exercise(world: Node, archive: String) -> void:
 
 	var checkpoint: String = FileAccess.get_sha256(world.save_path())
 	await attempt(world, window, false)
+	# A number still being typed counts when 연금 시작 is tapped.
+	window._amount_input()
+	window._amount_editor.text = str(int(entry.input.MinAmount) + 1000)
+	await process_frame
+	await attempt(world, window, false)
+	check(window.mode() == "amount:%d" % (int(entry.input.MinAmount) + 1000) and not window._amount_editor.has_focus(), "the typed amount is the one asked about: " + window.mode())
+	window._set_mode("min")
+	await process_frame
 	world.rng.seed = seed_for(int(entry.input.MinProbability), true)
 	var rng: int = world.rng.state
 	world.equipment_collections.test_save_writer = func(_path: String, _payload: Dictionary) -> Error: return ERR_CANT_CREATE

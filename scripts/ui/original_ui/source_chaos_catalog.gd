@@ -127,7 +127,7 @@ func present(host: RefCounted, parent: Node) -> bool:
 	if _fx_ready and external is Dictionary:external[REEL]=REEL_ICONS
 	records.merge(effects)
 	var help:=read_records(selection.get_base_dir().path_join("complete_pack/original_ui.json"),HELP_RECORDS)
-	_help_ready=not help.is_empty()
+	_help_ready=not help.is_empty() and host._pack.manifest.get("scenes",{}).has(HelpBox.LAYOUT)
 	records.merge(help)
 	var recipe:=D.row("AlchemyRecipeType",BASE)
 	if recipe.get("Name")!="Base" or recipe.get("IsEnabled")!=true:return false
