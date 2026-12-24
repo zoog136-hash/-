@@ -13,6 +13,7 @@ const ROW = "UI/SkillTree/SkillTree_Text_02.csb"
 const BACKGROUND = {"path":"FullFrameUI_BG01.png","plistFile":"UI_Resource/Atlas_Texture.plist","resourceType":1}
 const R = "SkillTree_RandomOpen_Enchant_Layout/"
 const Parts = preload("res://scripts/ui/original_ui/source_main_guardian_parts.gd")
+const Wrap = preload("res://scripts/ui/original_ui/source_text_wrap.gd")
 const FRAME_HITCH = preload("res://scripts/boot/frame_hitch_log.gd")
 
 enum Phase {PREVIEW, CARD, RESULT}
@@ -176,7 +177,22 @@ func _picture(root: Node2D, out: Dictionary, suffix: String, picture: Dictionary
 	if located.get("ok",false): _show_picture(located.player,located.offset,picture)
 
 func _preview_rows(level: int) -> Array:
-	return Parts.list_rows(Parts.info_rows(_runtime(),slot,level),_row_member())
+	return Parts.list_rows(_fitted(Parts.info_rows(_runtime(),slot,level)),_row_member())
+
+## The longest original sentences are wider than this list's narrower column:
+## they go on in the next row instead of losing their last word.
+func _fitted(lines: Array) -> Array:
+	var nodes: Dictionary = {}
+	_bind(_row_member(),"",[],{},nodes)
+	var text: Dictionary = _node_options(nodes,"Nd_Skill/Text_Desc")
+	var font: FontFile = _pack.font(text.fontResource) if text.get("fontResource") is Dictionary else null
+	if font == null: return lines
+	var fitted: Array = []
+	for line: Array in lines:
+		var wrapped: Dictionary = Wrap.flow_lines(font,str(line[1]),int(text.fontSize),_node_size(nodes,"Nd_Skill/Text_Desc").x)
+		var parts: Array = Array(wrapped.lines) if wrapped.get("ok",false) and wrapped.lines.size() > 1 else [line[1]]
+		for index: int in parts.size(): fitted.append([line[0] if index == 0 else "",parts[index],line[2]])
+	return fitted
 
 func _project(root: Node2D, out: Dictionary, suffix: String) -> Node2D:
 	var located: Dictionary = _locate(root,out,suffix)
@@ -215,8 +231,8 @@ func _commit() -> Dictionary:
 	offer = {}
 	var runtime: RefCounted = _runtime()
 	var response: Dictionary = runtime.execute("guardian_enchant",slot,1,int(quoted.revision),int(quoted.day))
-	_message(str(response.get("message","수호성 강화 불가")))
 	if not response.get("ok",false):
+		_message(str(response.get("message","수호성 강화 불가")))
 		_back()
 		return response
 	shown_level = runtime.guardian_level(slot)
@@ -225,7 +241,10 @@ func _commit() -> Dictionary:
 	var started: int = FRAME_HITCH.now()
 	var built: Dictionary = _stage()
 	FRAME_HITCH.detail("growth.guardian_result",started)
-	if not built.get("ok",false): _back()
+	if not built.get("ok",false):
+		# The result scene says it; the message only stands in for it.
+		_message(str(response.get("message","")))
+		_back()
 	return response
 
 func _close_result(event: InputEvent) -> void:

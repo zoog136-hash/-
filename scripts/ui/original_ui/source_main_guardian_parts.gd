@@ -19,6 +19,9 @@ const SourceMaterial=preload("res://scripts/ui/original_ui/source_material.gd")
 const TEXT: String="UITextData_Korean"
 ## [original table, ID, the same sentence when the tables are absent]
 const ALIGNMENT: Array=[TEXT,154,"성향"]
+## AlignmentType ID -> DescID (Lawful, Neutral, Chaotic, MaxLawful); that small
+## table is not among the installed definitions.
+const ALIGNMENTS: Dictionary={1:158,2:159,3:160,11:161}
 const CONSUME: Array=[TEXT,155,"소모"]
 const DURATION: Array=[TEXT,156,"지속시간"]
 const INSTANT: Array=[TEXT,161,"순간"]
@@ -130,7 +133,7 @@ static func info_rows(runtime: Object, id: String, level: int) -> Array:
 	var source: Object=runtime.guardian_source
 	var row: Dictionary=spell(source,id,level)
 	var rows: Array=[]
-	var alignment: String=_described("AlignmentType",int(row.get("AlignmentTypeID",0)))
+	var alignment: String=str(Tables.row("DescData_Korean",int(ALIGNMENTS.get(int(row.get("AlignmentTypeID",0)),0))).get("Description",""))
 	if not alignment.is_empty():rows.append([words(ALIGNMENT),alignment,[]])
 	var amount: int=int(row.get("SpellMaterialItemAmount",0))
 	var material: String=_described("SpellMaterialType",int(row.get("SpellMaterialTypeID",0))) if int(row.get("SpellMaterialTypeID",0))>0 else ""

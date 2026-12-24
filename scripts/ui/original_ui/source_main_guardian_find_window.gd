@@ -381,11 +381,12 @@ func _choose(index: int, offer: Dictionary) -> Dictionary:
 	picked=index
 	won=(runtime.state.get("nodes",[]) as Array).has(slot)
 	stage="result"
-	_message(str(response.get("message","")))
 	if not is_open():return {"ok":true,"handled":true,"won":won}
 	var phase: int=FRAME_HITCH_LOG.now()
 	var staged: Dictionary=_show_result_in_place()
 	if staged.is_empty():staged=_stage()
+	# The result scene says it; the message only stands in for it.
+	if not staged.get("ok",false):_message(str(response.get("message","")))
 	FRAME_HITCH_LOG.detail("growth.guardian_find_result",phase)
 	staged["won"]=won
 	return staged

@@ -5,11 +5,11 @@ extends "res://scripts/ui/original_ui/source_main_window_kit.gd"
 ## star's connection graph in ScrollView_SkillTree: every slot is the original
 ## SkillTree_Icon_Skill (발동·사용 스킬, with its spell's icon) or
 ## SkillTree_Icon_Bonus (능력치) at its SkillTreeSlot UIPosX / UIPosY cell,
-## playing its original Fx_Loop_Yellow (opened) or Fx_Represent (분류 발동
-## 스킬) clip. A closed slot stands still (Fx_None); only the star's first slot
-## (SkillTreeSlot.IsNudgeEffectSlot) plays Fx_Slot_Off, its arrow and glow. The
-## client's help pictures (Img_Tooltip_SkillTree01 / 05) show slots that could
-## be opened without either. A closed slot with failed cards shows
+## with the look of the client's help pictures (Img_Tooltip_SkillTree01 / 05):
+## the 분류 발동 스킬 plays Fx_Represent (star and glow), an opened slot is lit
+## and still (Fx_Represent_Off), a closed one dark and still (Fx_None), also
+## when it could be opened. Only the star's first slot (SkillTreeSlot
+## .IsNudgeEffectSlot) plays Fx_Slot_Off, its arrow and glow, while closed. A closed slot with failed cards shows
 ## "카드 개방 수 / 총 카드 수" (help page 5). Each prerequisite link is the
 ## original SkillTree_Icon_Line piece stretched and turned between the two
 ## slot centres (Nd_Normal when both are open). The cell pitch is not in the
@@ -40,8 +40,10 @@ const LAYOUT_PATH="res://data/growth/guardian_window_layout.json"
 const GRAPH_REUSE_SECONDS: float=8.0
 const GRAPH_CLIP_META: StringName=&"guardian_graph_clip"
 const GRAPH_ITEM_META: StringName=&"guardian_graph_item"
-## A closed slot at rest: one authored pose, no running clip.
-const STILL_CLIP: String="Fx_None"
+## A closed and an opened slot at rest: one authored pose, no running clip.
+const CLOSED_CLIP: String="Fx_None"
+const OPEN_CLIP: String="Fx_Represent_Off"
+const RUNNING_CLIPS: Array[String]=["Fx_Represent","Fx_Slot_Off"]
 ## growth guardian id -> original tab button (SkillTreeCategory.Name).
 const STARS={"joe":"Zoewoo","atun":"Atune","gillian":"Zillian","christ":"Crister","isilote":"Ecilote","kerenis":"Kerenis"}
 var selected: String="joe"
@@ -291,7 +293,7 @@ func _fill(root: Node2D, out: Dictionary) -> Dictionary:
 			for slot: Node2D in graph.get_children():
 				if not slot.has_meta(GRAPH_CLIP_META):continue
 				var clip: String=slot.get_meta(GRAPH_CLIP_META)
-				slot.play(clip,clip!=STILL_CLIP)
+				slot.play(clip,clip in RUNNING_CLIPS)
 			graph.show()
 		FRAME_HITCH.detail("growth.guardian_graph_restore",phase)
 	else:_discard_parked()
@@ -391,7 +393,7 @@ func _graph_item(graph: Node2D, plan: Dictionary, index: int) -> Dictionary:
 	var id: String=str(node.id)
 	var skill: bool=str(node.get("kind",""))!="stat"
 	var open_now: bool=opened.has(id)
-	var clip: String="Fx_Represent" if id==representative else ("Fx_Loop_Yellow" if open_now else ("Fx_Slot_Off" if _nudged(node) else STILL_CLIP))
+	var clip: String="Fx_Represent" if id==representative else (OPEN_CLIP if open_now else ("Fx_Slot_Off" if _nudged(node) else CLOSED_CLIP))
 	var tries: String=str(plan.tried.get(id,""))
 	var spec: Dictionary={"Particle_1":{"exclude":true},"Particle_2":{"exclude":true},
 		"Nd_Disable/Label_Num":{"exclude":true} if tries.is_empty() else {"role":"source_text","text":tries,"visible":true}}
@@ -416,9 +418,7 @@ func _graph_item(graph: Node2D, plan: Dictionary, index: int) -> Dictionary:
 	built.scene.position=Vector2(at.x,-at.y)
 	built.scene.set_meta(GRAPH_ITEM_META,index)
 	graph.add_child(built.scene)
-	# The slot's own clips: Fx_Represent (분류 발동 스킬), Fx_Loop_Yellow
-	# (opened), Fx_Slot_Off (the first slot, closed) or Fx_None (closed).
-	if built.scene.play(clip,clip!=STILL_CLIP).get("ok",false):
+	if built.scene.play(clip,clip in RUNNING_CLIPS).get("ok",false):
 		built.scene.set_meta(GRAPH_CLIP_META,clip)
 	return built
 
