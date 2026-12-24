@@ -33,6 +33,8 @@ const VFX = preload("res://scripts/skills/skill_vfx.gd")
 const Summons = preload("res://scripts/skills/summon_service.gd")
 var catalog: TwilightOriginalSkillCatalog
 var status: TwilightSkillStatusService = Status.new()
+## The original pictures of running states (stun, sleep, auras).
+var status_pictures := preload("res://scripts/skills/status_pictures523.gd").new(self)
 var vfx: TwilightOriginalSkillVFX
 var world: Node
 var _auto_area_targets := AUTO_AREA_TARGETS.new()
@@ -92,6 +94,7 @@ func clear() -> void:
 	if local_runtime.world != null: local_runtime.suspend()
 	summons.clear()
 	status.clear()
+	status_pictures.clear()
 	for id: String in shields.keys(): remove_guardian_shield_buff(id)
 	shields.clear()
 	stacks.clear()
@@ -119,6 +122,7 @@ func tick(delta: float) -> void:
 	original_procs.tick(delta)
 	stage = FRAME_HITCH.detail_next("skills.stackable", stage)
 	status.tick(delta)
+	status_pictures.tick(delta)
 	stage = FRAME_HITCH.detail_next("skills.status", stage)
 	summons.tick(delta)
 	stage = FRAME_HITCH.detail_next("skills.summons", stage)

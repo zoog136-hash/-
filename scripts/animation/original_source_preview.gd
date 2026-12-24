@@ -2303,6 +2303,38 @@ func notify_current_source_invoke_effect(original_option: Dictionary, field: Str
 func notify_current_source_table_effect(table: String, row: Dictionary, field: String, world_point: Vector2, facing: int, explicit_action: int = -1) -> bool:
 	return _spawn_current523_source_effect(CURRENT523_EFFECT.select_table_effect(table,row,field,_reference_request_context,explicit_action),world_point,facing)
 
+## A detached picture of a lasting state: it repeats until its owner frees it.
+## The same frames as a one-shot of that row; only the end of a round differs.
+func make_looping_table_effect(table: String, row: Dictionary, field: String, explicit_action: int = -1) -> Node2D:
+	var view: Node2D = _make_selected_current_source_effect(CURRENT523_EFFECT.select_table_effect(table,row,field,_reference_request_context,explicit_action),0)
+	if view == null: return null
+	var track: Dictionary = view._playback_tracks.idle.duplicate()
+	track["loop"] = true
+	view._playback_tracks["idle"] = track
+	return view
+
+## True once every page of this cooked picture is a texture, read on worker
+## threads a pose at a time. A picture without cooked pages is ready at once.
+var _looping_states: PackedInt32Array = []
+var _looping_pages: Array = [] # keeps the prepared textures for the picture's life
+var _looping_queued: bool = false
+func prepare_looping_pages() -> bool:
+	if _cooked == null: return true
+	if not _looping_queued:
+		_looping_queued = true
+		var seen: Dictionary = {}
+		for state: int in _cooked_entry.tracks.idle.directions[_overlay_facing].seg_state:
+			var pages: Array = COOKED_STORE.state_pages(_cooked,state).keys()
+			if pages.all(func(page: int) -> bool: return seen.has(page)): continue
+			for page: int in pages: seen[page] = true
+			_looping_states.append(state)
+	while not _looping_states.is_empty():
+		var prepared: Dictionary = COOKED_STORE.prepare_state(_cooked,_looping_states[-1])
+		if prepared.status == "pending": return false
+		_looping_pages.append(prepared.get("textures",{}))
+		_looping_states.resize(_looping_states.size() - 1)
+	return true
+
 ## The sprite of a Bonus whose owner kept only its value (`kind_name` is the
 ## BonusType: ItemConsumeEffectSpriteID, BuffShieldEffectSpriteID ...).
 func notify_current_source_bonus_effect(kind_name: String, sprite: int, world_point: Vector2, facing: int) -> bool:
