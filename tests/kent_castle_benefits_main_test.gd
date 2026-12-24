@@ -90,6 +90,7 @@ func play() -> void:
 	world.inventory["다이아"] = 100000
 	check(world.clan523.create(world,"시험혈맹").ok,"a clan")
 	income()
+	lord()
 	castle_shop()
 	merchants()
 	await page()
@@ -131,6 +132,16 @@ func income() -> void:
 	war.state.war = {"start":SUNDAY,"ends":SUNDAY+3000,"since":SUNDAY,"there":SUNDAY,"holder":WAR.PLAYER_SIDE,"taken":true,"crown":false,"fought":true,"income":0,"hp":{"main":1,"west":1,"east":1,"tower":1}}
 	war._finish("시간 종료")
 	check(war.owned() and int(war.state.defended) == 0,"a crown lost and won back ends the row of defences")
+
+func pvp() -> Array: return [world._pvp_stat("pvp_damage_reduction"),world._pvp_stat("pvp_melee_damage"),world._pvp_stat("pvp_ranged_damage")]
+
+func lord() -> void:
+	war.state = WAR.fresh()
+	var without: Array = pvp()
+	hold_castle()
+	check(pvp() == [without[0]+3.0,without[1]+3.0,without[2]],"성주의 위엄: %s -> %s" % [without,pvp()])
+	war.state.owner = WAR.KEEPER.id
+	check(pvp() == without,"gone with the castle")
 
 func castle_shop() -> void:
 	var shop: RefCounted = world.source_shop
@@ -229,6 +240,7 @@ func inner() -> void:
 	await frames(6)
 	if not await enter(): return
 	check(land() == RULES.INNER and war.owned(),"the holder is back in 내성, not in Land %d" % land())
+	check(war.lord_value("pvp_damage_reduction") == 3 and war.lord_value("pvp_melee_damage") == 3,"성주의 위엄 after a restart")
 	# 콜슨: 켄트 성 던전.
 	var colson: Dictionary = {}
 	for npc: Dictionary in TOWN.INPUTS.project_regions(RULES.INNER).get(RULES.INNER,[]):

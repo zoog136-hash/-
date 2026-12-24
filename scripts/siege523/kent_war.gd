@@ -580,6 +580,12 @@ func _travel(place: String) -> Dictionary:
 # ------------------------------------------------------------------ the holder's castle
 
 func owned() -> bool: return state.owner == PLAYER_SIDE
+## 성주의 위엄: the original names the buff and its values, not who has it or how
+## long. Here it is the holder's for as long as the castle is (user decision
+## 2026-12-24). Read by every hit: the tables open for a holder only.
+func lord_value(key: String) -> int:
+	return int(RULES.data().get("lord",{}).get(key,0)) if state.owner == PLAYER_SIDE and key in RULES.LORD_BONUS.values() else 0
+
 func title() -> String: return str(RULES.data().get("title","켄트 성주"))
 
 func _in_inner() -> bool:

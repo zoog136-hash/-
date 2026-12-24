@@ -26,6 +26,10 @@ func refresh() -> void:
 	_label("%s · 소유 %s 혈맹" % [war.title() if mine else now.name,now.owner],head,17,UI.GOLD)
 	if mine: _label("연속 수성 %d회 · 다음 공성 %s" % [now.defended,"진행 중" if now.running else war.RULES.clock(now.next)+" 뒤"],body)
 	else: _label("켄트 성을 차지하면 아래 혜택을 쓸 수 있습니다.",body,14,UI.MUTED)
+	var lord: Dictionary = war.RULES.data().get("lord",{})
+	if lord.size() == 2:
+		_label("성주의 위엄",body,15,UI.GOLD)
+		_label("PvP 대미지 리덕션 +%d · PvP 근거리 대미지 +%d · 켄트 성을 가진 동안 (AI 유저와 싸울 때 적용)" % [lord.pvp_damage_reduction,lord.pvp_melee_damage],body,13,UI.MUTED)
 	_label("내성",body,15,UI.GOLD)
 	_label("창고지기, 상인, 복구의 신녀가 있습니다. 성 던전 텔레포터 콜슨에게서 켄트 성 던전으로 갈 수 있습니다(70레벨, 100,000 아데나).",body,13,UI.MUTED)
 	if mine:

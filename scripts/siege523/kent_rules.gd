@@ -12,6 +12,9 @@ const TITLES: Dictionary = {"main":"성문","west":"서문","east":"동문","tow
 const KINDS: Dictionary = {13:"main",23:"west",33:"east",3:"tower",43:"flag"}
 const PLACES: Dictionary = {"left":"LeftLocationID","center":"CenterLocationID","right":"RightLocationID","gate":"GateLocationID","tower":"TowerLocationID"}
 const PLACE_NAMES: Dictionary = {"left":"좌측","center":"중앙","right":"우측","gate":"성문 안쪽","tower":"수호탑"}
+## BonusType PVPDamageReduction and PVPMeleeAdditionDamage -> the keys the
+## world reads against AI users.
+const LORD_BONUS: Dictionary = {301:"pvp_damage_reduction",311:"pvp_melee_damage"}
 ## 켄트 내성.
 const INNER: int = 22803
 const GUARD_NPC: int = 17213
@@ -58,6 +61,11 @@ static func _read() -> Dictionary:
 	# The inner castle (켄트 내성 귀환 지점) and the holder's title.
 	var inner: Dictionary = SOURCE.row("Locations",int(castle.get("InnerCastleLocationID",0)))
 	if int(inner.get("LandID",-1)) == INNER: out.inner = {"land":int(inner.LandID),"cell":Vector2i(int(inner.X),int(inner.Y))}
+	# 성주의 위엄 (BuffClass 52544): +3 PvP reduction and +3 PvP melee damage.
+	out.lord = {}
+	for link: Dictionary in SOURCE.related("BuffBonus","BuffClassID",_constant(254,1)):
+		var bonus: Dictionary = SOURCE.row("Bonus",int(link.BonusID))
+		if LORD_BONUS.has(int(bonus.get("BonusTypeID",0))): out.lord[LORD_BONUS[int(bonus.BonusTypeID)]] = int(bonus.Value)
 	out.title = text("DescData_Korean",int(castle.get("OwnerTitleDescID",0)),"켄트 성주")
 	for row: Dictionary in SOURCE.related("SiegeObjectData","SiegeCastleID",CASTLE):
 		var kind: String = KINDS.get(int(row.get("ObjectDataType",0)),"")
