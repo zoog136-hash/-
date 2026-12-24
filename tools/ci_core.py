@@ -57,6 +57,7 @@ CHECKS = [
     ('rules523_newrules_main_test', []),
     ('rules523_statfx_main_test', []),
     ('skill_original_effects_main_test', []),
+    ('rules523_consum_main_test', []),
     ('rules523_worn_main_test', []),
     ('pvp_card_collection_main_test', []),
     ('item_book_pvp_main_test', []),
@@ -1745,6 +1746,7 @@ ISOLATED_CHECKS = frozenset({
     'rules523_newrules_main_test',
     'rules523_statfx_main_test',
     'skill_original_effects_main_test',
+    'rules523_consum_main_test',
     'rules523_worn_main_test',
     'pvp_card_collection_main_test',
     # Set the clock, the player's level and the AI users of their own save.
@@ -2800,6 +2802,7 @@ def main():
                       'rules523_newrules_main_test':'RULES523_NEWRULES_RESULT',
                       'rules523_statfx_main_test':'RULES523_STATFX_RESULT',
                       'skill_original_effects_main_test':'SKILL_ORIGINAL_EFFECTS_RESULT',
+                      'rules523_consum_main_test':'RULES523_CONSUM_RESULT',
                       'rules523_worn_main_test':'RULES523_WORN_RESULT',
                       'pvp_card_collection_main_test':'PVP_CARD_COLLECTION_RESULT',
                       'item_book_pvp_main_test':'ITEM_BOOK_PVP_RESULT',

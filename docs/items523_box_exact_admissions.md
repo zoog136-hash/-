@@ -39,6 +39,6 @@ exact edge or excluded reward.
 | SelectReward | 1 | #259374 has no SelectRewardClassID edge. |
 | SelectReward | 1 | #307971 documents one nested box but has an archived date reference; its separate root timing-2/leaf timing-1 path and event recurrence are not admitted by the confirmed no-date cases. |
 | SelectReward | 2 | #189834 and #353592 are acquisition-life selectors (24h and 72h); existing approximate sweep is not an exact quote/claim acquisition ledger. #353592's two outputs also need clan-buff use ownership, not a direct substitute or a coin wallet. |
-| SelectReward | 1 | #215222 has five intact choices and source territory class 10672; the Nagvas altar-state choice exclusion still needs an in-game owner. A location-only gate is insufficient. |
+| SelectReward | 1 | #215222 has five intact choices and source territory class 10672; the Nagvas altar-state choice exclusion still needs an in-game owner. A location-only gate is insufficient. **2026-12-24:** opened by `scripts/loot/original_item_uses523.gd` inside territory class 10672; no altar is woken in this game, so none is ever excluded from the five choices. |
 | ComplexReward | 1 | #164643 lists all 29 choices; 21 are original test rows. Cannot silently reduce the original chooser to the eight remaining rows. |
 | ComplexReward | 1 | #165633 expired in 2020 and contains two choice branches, one all-test. The one-branch rule does not apply. |

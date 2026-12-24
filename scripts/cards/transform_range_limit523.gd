@@ -15,6 +15,7 @@ extends RefCounted
 ## or the original tables change, the passives until the learned skills do.
 const SOURCE = preload("res://scripts/resources/current523_definition_rows.gd")
 const BASE = preload("res://scripts/lineagem_base508.gd")
+const ITEM_USES = preload("res://scripts/loot/original_item_uses523.gd")
 const MAX_ATTACK_RANGE := 642
 const IGNORE_MAX_ATTACK_RANGE := 8912
 const WEAPON_TYPE := 31
@@ -41,8 +42,11 @@ func invalidate() -> void:
 	_card_context.clear()
 	_lifting_context.clear()
 
-## The equipped form's cap in cells, 0 without one.
+## The equipped form's cap in cells, 0 without one. While a 영웅 변신 주문서 runs
+## the worn card waits, and the scroll's own row counts.
 func cap() -> int:
+	var scroll: int = ITEM_USES.form_range_cap(world)
+	if scroll >= 0: return scroll
 	var value: Variant = world.equipped_catalog.get("변신", {})
 	var card: Dictionary = value if value is Dictionary else {}
 	if card.is_empty(): return 0

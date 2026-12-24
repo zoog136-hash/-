@@ -89,7 +89,11 @@ func run() -> void:
   policy.source_pvp_flat_ignore_consumer="pvp_only"
   check(world._equipment_additional_damage(kind)==baseline,"PvP reduction ignore adds nothing against monsters "+kind)
   var hp_damage: Array=[]
+  # A few strikes in a hundred deal 10% more by a roll of their own; both
+  # strikes draw the same numbers, so only the row can make them differ.
+  var drawn: int=world.rng.state
   for enabled: bool in [false,true]:
+   world.rng.state=drawn
    policy.source_pvp_flat_ignore_consumer="pvp_only" if enabled else "disabled"
    var damage: int=100;actor.hp=actor.max_hp
    world._deal_successful_player_hit(actor,damage,false,kind,true,kind=="magic");hp_damage.append(actor.max_hp-actor.hp)

@@ -992,7 +992,7 @@ func _tick_ai(delta: float) -> void:
 	if concealed:
 		_stop_chasing_concealed_player()
 		return
-	var provoked: bool = aggro_remaining>0. or (bool(ai.get("aggressive",true)) and distance<=float(ai.get("aggro_radius",550.)) and not _hidden_by_card())
+	var provoked: bool = aggro_remaining>0. or ((bool(ai.get("aggressive",true)) or awakened_land523 and source_m_npc_id>=0) and distance<=float(ai.get("aggro_radius",550.)) and not _hidden_by_card())
 	if field_active and not provoked:
 		motion.cancel_attack()
 		_roam_field(delta)
@@ -1274,6 +1274,9 @@ const PATH_SEARCH_BUDGET_USEC: int = 4000
 ## target this far around obstacles is past the leash anyway.
 const PATH_SEARCH_NODES: int = 1024
 static var _path_budget_frame: int = -1
+## 각성의 가루 runs in this Land (original_item_uses523.tick): every monster of
+## it attacks first (NpcTendencyToAggressiveByLand).
+static var awakened_land523: bool = false
 static var _path_budget_spent: int = 0
 
 static func _path_budget_open() -> bool:

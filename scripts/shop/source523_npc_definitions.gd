@@ -212,6 +212,8 @@ func context(merchant_id: int, goods_id: int, world: Variant = null) -> Dictiona
 
 func _attributes_supported(attributes: Array, rule: Dictionary) -> bool:
 	for attribute: Dictionary in attributes:
+		# Marks the 기억의 섬 merchant (벨크); no condition of a sale.
+		if int(attribute.get("id",0))==261 and attribute.get("name")=="MemoryIslandMerchant" and Catalog._integer(attribute.get("value")) and int(attribute.value)==1:continue
 		if not rule.get("allow_range_attribute",false) or int(attribute.get("id",0))!=15 or attribute.get("name")!="Range" or not Catalog._integer(attribute.get("value")) or int(attribute.value)<1 or int(attribute.value)>20:return false
 	return true
 

@@ -32,6 +32,11 @@ static func validate(value: Variant) -> String:
 func enabled() -> bool:
 	return not runtime.development and runtime.bonus("teleport_control:flag")>0
 
+## An original random-teleport scroll in its blessed state (ItemBlessCode 2):
+## "순간이동 주문서(축복): 지정된 기억 장소로 순간 이동" needs no 에바 III.
+func blessed_scroll(record: Dictionary) -> bool:
+	return not runtime.development and int(record.get("source_bless_raw",1))==2 and world.has_method("source_random_teleport_scroll") and bool(world.source_random_teleport_scroll(record))
+
 func layout_key(field: Variant = null) -> String:
 	if field==null:field=world.field_map
 	if field==null: return ""
@@ -123,7 +128,7 @@ func _commit_marks(values: Array, revision: int, message: String) -> Dictionary:
 
 func quote(index: int, source: Dictionary, origin: String, revision: int) -> Dictionary:
 	if runtime.busy or revision!=int(runtime.state.revision): return runtime.fail("오래된 요청 · 다시 확인하세요")
-	if not enabled(): return runtime.fail("에바 절대 옵션 III이 필요합니다")
+	if not enabled() and not (str(source.get("kind",""))=="scroll" and blessed_scroll(world._find_catalog_item_record(str(source.get("name",""))))): return runtime.fail("에바 절대 옵션 III이 필요합니다")
 	if origin!=world.active_map_id or not allowed(): return runtime.fail("현재 상태나 출발 위치가 바뀌어 순간이동할 수 없습니다")
 	var values: Array=marks()
 	if index<0 or index>=values.size(): return runtime.fail("기억 장소를 선택하세요")

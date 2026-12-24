@@ -103,7 +103,8 @@ static func weapon_type_id(record: Dictionary) -> int:
 ## The equipped transform's resolved weapon rule. "active" false: no rule.
 static func status(world: Node) -> Dictionary:
 	var result: Dictionary = {"active":false, "reason":"", "allowed":[], "entities":[]}
-	var value: Variant = world.get("equipped_catalog").get("변신", {}) if world.get("equipped_catalog") is Dictionary else {}
+	# The form of a running 영웅 변신 주문서 stands in for the worn card.
+	var value: Variant = world.worn_transform_record() if world.has_method("worn_transform_record") else world.get("equipped_catalog").get("변신", {}) if world.get("equipped_catalog") is Dictionary else {}
 	var record: Dictionary = value if value is Dictionary else {}
 	if record.is_empty(): result.reason = "no_transform"; return result
 	if not BASE.native(record): result.reason = "not_original_card"; return result
