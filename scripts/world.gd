@@ -14294,14 +14294,23 @@ func _equip_reference_in_slot(reference: String, target: String) -> void:
 	if str(physical.get("name","")) != parts[0] or int(inventory.get(parts[0],0)) < 1: return
 	var record: Dictionary = physical.get("record",_find_catalog_item_record(parts[0]))
 	if RETIRED_ITEMS.record(record):hud.show_message(RETIRED_ITEMS.REASON);return
-	if quest_item_provider.equipment_owner.activate(self,parts[1],target):return
+	if _wear_quest_equipment(parts[1],target):return
 	_equip_or_acquire_item(record,false,parts[1],target)
 	_request_deferred_save("equip_reference_in_slot")
+
+## The reward owner takes the slot from _equipment_slot_for_record and lets only
+## the first two rings be named; the slot asked for is answered there meanwhile.
+var _quest_wear_slot: String = ""
+func _wear_quest_equipment(id: String, target: String) -> bool:
+	_quest_wear_slot = target
+	var handled: bool = quest_item_provider.equipment_owner.activate(self, id, target)
+	_quest_wear_slot = ""
+	return handled
 
 func _equip_or_acquire_item(record: Dictionary, add_to_inventory: bool = true, requested_id: String = "", requested_slot: String = "") -> void:
 	if RETIRED_ITEMS.record(record) or (not requested_id.is_empty() and RETIRED_ITEMS.record(item_instances.get(requested_id,{}).get("record",{}))):hud.show_message(RETIRED_ITEMS.REASON);return
 	if not add_to_inventory and requested_id.is_empty() and quest_item_provider.equipment_owner.requires_selected(self,str(record.get("name",""))):hud.show_message("실제 장비 개체를 선택하세요");return
-	if not add_to_inventory and quest_item_provider.equipment_owner.activate(self,requested_id,requested_slot):return
+	if not add_to_inventory and _wear_quest_equipment(requested_id,requested_slot):return
 	if bool(record.get("source_pending_use",false)):
 		hud.show_message("원본 보상 보관 중 · 장착 기능 연결 대기")
 		return
@@ -14868,6 +14877,7 @@ func _equipment_slot_for_record(record: Dictionary) -> String:
 	if base == "bracelet" and BANGLE_SLOT523.paid(record) and BANGLE_SLOT523.open(self): return "bracelet_bm"
 	var slot: String = _choose_multi_equipment_slot(base)
 	if base not in ["ring", "bracelet"]: return slot
+	if _quest_wear_slot in MULTI_EQUIPMENT_SLOTS[base]: return _quest_wear_slot
 	# An empty slot the source limits refuse (two rings of the same group, one
 	# bangle per group): the new item replaces the worn one it conflicts with.
 	for candidate: String in [slot] + MULTI_EQUIPMENT_SLOTS[base]:
