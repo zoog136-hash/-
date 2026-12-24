@@ -452,6 +452,10 @@
    "args": ["--dungeon-time"],
    "reason": "상아탑으로 가는 모든 길과, 하루 이용 시간을 다 썼을 때 카드 표시·이유·충전 창을 실제 Main에서 확인한다."
   },
+  "castle_sieges523_main_test": {
+   "args": ["--castle-sieges"],
+   "reason": "Needs the original definitions, maps 13225 and 13496 and the bodies of their gates, statues and towers on actual Main: 기란 성 is declared for 10,000 명예 코인 (free with another castle) and 아덴 성 only by 기란 성's holder, both sieges run on their own ground from the camps through both walls, the four seals and the tower to the crown, their buff, the way home, the inner castle and the castle's own 전리품. Without the pack only the calendar of the three castles runs."
+  },
   "kent_castle_war_main_test": {
    "args": ["--kent-castle"],
    "reason": "켄트 성 공성전(선포, 성문·서문·동문·수호탑, 면류관, 수성, 놓친 일요일, 저장, 원본 공성 창, 3분 안내)을 원본 아덴 필드의 실제 Main에서 확인한다."
@@ -473,6 +477,10 @@
   },
   "boss_route_main_test": {
    "reason": "Lead a real boss of 오만의 탑 to places whose bounded route search fails (going home, chasing the player, answering an AI user) and measure on actual Main that it never stands still."
+  },
+  "boss_change_target_main_test": {
+   "timeout": 1200,
+   "reason": "Needs the original NpcAttack rows on actual Main: 오만한 우그누스 (53703) turns between the player and an AI user by the ChangeTarget of its attacks and never stops striking; 감시자 데몬 (18582), all rows 0, stays with the AI user. Without the pack it checks the decision alone and reports skipped."
   },
   "domination_stones523_main_test": {
    "args": ["--domination-stones"],
@@ -762,6 +770,10 @@
   "orim_skill_cards_main_test": {
    "reason": "오림 스킬 288레벨의 그림·글·색과 원본 카드 창, 시너지·확률 팝업을 실제 Main에서 터치로 확인하므로 원본 정의·그림·UI가 필요하다."
   },
+  "orim_run_hud_main_test": {
+   "timeout": 900,
+   "reason": "오림의 흔적 진행 화면을 실제 Main에서 2000x897 터치로 확인한다: 경험치 막대·남은 시간·초상화와 HP·스킬 9칸·증표 연출·미니맵 표시, 진행 중 숨긴 HUD가 여섯 가지 끝과 불러오기 뒤에 그대로 돌아오는지, 새로고침 뒤 카드를 기다리는 동안 아무것도 움직이지 않는지. 원본 정의·UI·전체 UI 목록·그림·지도가 필요하다."
+  },
   "orim_return_home_main_test": {
    "reason": "오림을 숨겨진 결계의 숲과 월드 던전 대기실에서 시작해 끝낸 뒤 원래 자리로 돌아오는지 실제 Main에서 확인하므로 원본 지도와 던전 정의가 필요하다."
   },
@@ -793,6 +805,15 @@
   },
   "sellable_list523_main_test": {
    "reason": "창고 소지품 쪽에 착용한 개체에만 원본 착용 표시가 나오는지, 상인 목록이 실제로 팔리는 것만 보이고 판매·자동 판매와 같은 판단을 쓰는지, 팔 것이 없을 때 원본 글이 나오는지 원본 창 터치로 확인한다."
+  },
+  "auto_sale_question_characters_main_test": {
+   "reason": "원본 523 표와 아이템이 필요합니다: 한 계정의 실제 캐릭터 둘이 예전 자동 판매 목록을 가졌을 때 마을에서 따로 묻고, 답은 각자의 저장에만 남으며, 답하기 전에는 팔지 않는지 봅니다. 자기만의 빈 프로필(ISOLATED_CHECKS)에서 돕니다.",
+   "env": {
+    "TWILIGHT_CHARACTER_REGRESSION_ISOLATED": "1"
+   }
+  },
+  "auto_native_stacks523_main_test": {
+   "reason": "몬스터가 떨어뜨린 원본 묶음과 장비가 자동 판매·자동 보관·정비·스케줄로 실제로 팔리고 보관되는지, 남길 수량·잠금·이전 수량이 섞인 묶음·저장 실패·재접속에서 수량과 영수증이 맞는지 원본 정의로 확인한다."
   },
   "quest_gear_sale523_main_test": {
    "reason": "착용한 적 없는 퀘스트 보상 장비가 원본 매입 목록 가격으로만 팔리고 지급 장부에 남는지, 매입 목록에 없으면 판매 목록에서 빠지고 삭제만 되는지, 다시 수령할 수 없는지, 자동·스케줄 판매가 등록한 개체만 파는지, 지급 증명이 없는 옛 기록은 삭제만 되는지 원본 정의로 확인한다."

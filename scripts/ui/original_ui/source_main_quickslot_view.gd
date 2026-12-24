@@ -59,6 +59,15 @@ func open(parent: Node) -> Dictionary:
 	_parent=weakref(parent)
 	return _stage(parent)
 
+## Not drawn and no touch, with every page and entry as it is (오림의 흔적).
+## The chat button goes with them: its original place lies on the run's second
+## attack skill slot.
+var _shown: bool=true
+
+func set_shown(shown: bool) -> void:
+	_shown=shown
+	if is_instance_valid(_scene):_scene.visible=shown
+
 func is_open() -> bool:
 	return is_instance_valid(_scene) and not _scene.is_queued_for_deletion() and _scene.is_inside_tree()
 
@@ -237,6 +246,7 @@ func _stage(parent: Node) -> Dictionary:
 		if old_entry!=new_entry:continue
 		hits[visible].native_slot_scene.reuse_bound_source_scene_from(ICON,old.native_slot_scene,ICON)
 	_mount_chat(next)
+	next.visible=_shown
 	parent.add_child(next)
 	_scene=next
 	_hits=hits

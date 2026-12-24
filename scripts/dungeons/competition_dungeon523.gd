@@ -189,8 +189,10 @@ static func title(family: String) -> String:
 const UNLISTED: Array[int] = [393,304]
 const VILLAGE_ENTRY: int = 182
 ## User decision 2026-12-24: #164 is the 격돌의 탑 waiting room (Land 46663), a
-## place without monsters. It leaves the list only.
-const HIDDEN: Array[int] = [164]
+## place without monsters. It leaves the list only. #221 이계의 성지 leaves it for
+## the same reason: an event map (Land 47121) whose one spawn pack has probability
+## 0, with a ticket nothing gives and no server that opens it.
+const HIDDEN: Array[int] = [164,221]
 
 static func entries(category_id: int) -> Array:
 	var out: Array = []

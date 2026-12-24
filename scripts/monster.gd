@@ -258,6 +258,7 @@ var roam_clock: float = 0.0
 func retire_for_pool() -> void:
 	name_held = false
 	ai_user_foe = null
+	_boss_foes = null
 	_ai_user_strike_sequence = -1
 	var source523 = _patch523_service()
 	if source523 != null: source523.forget(self)
@@ -934,6 +935,7 @@ func _tick_ai(delta: float) -> void:
 		if is_instance_valid(species_visual): species_visual.warning_active = false
 		velocity = Vector2.ZERO
 		return
+	if _boss_foes != null: _boss_foes.tick(self,delta)
 	if taunt_remaining > 0.0: taunt_remaining = maxf(0.0, taunt_remaining - delta)
 	elif ai_user_foe != null and _tick_ai_user_foe(delta): return
 	var distance: float = global_position.distance_to(target_player.global_position)
@@ -1017,7 +1019,9 @@ func _tick_ai(delta: float) -> void:
 		sight_cached = world_controller._has_line_of_sight_world(global_position,target_player.global_position) if distance<=maxf(attack_range,620. if is_boss else attack_range) else false
 	var sight: bool = sight_cached and distance<=maxf(attack_range,620. if is_boss else attack_range)
 	if original_attacks:
-		if source523.try_begin(self,sight): return
+		if source523.try_begin(self,sight):
+			if _boss_foes != null: _boss_foes.attacked(null,int(last_attack_row.get("change_target",0)))
+			return
 		# Never turn an unhandled heal/summon/plate into the generic damage or
 		# authored special attack. Existing movement/safe/leash logic remains.
 		# In reach behind a corner is not a place to stand: no strike starts
@@ -1073,7 +1077,30 @@ func _tick_ai(delta: float) -> void:
 ## 기존 판단으로 돌아갑니다.
 var ai_user_foe: Node = null
 var _ai_user_strike_sequence: int = -1
+const BOSS_FOES = preload("res://scripts/monsters/boss_foes.gd")
+## Who struck this boss lately and whom it turned to; null for other monsters.
+var _boss_foes: BOSS_FOES = null
 const AI_USER_FOE_DROP_DISTANCE: float = 900.0
+
+## An AI user's hit: an ordinary monster answers them at once, a boss by
+## boss_foes.gd.
+func struck_by_ai_user(user: Node) -> void:
+	if shows_boss_marker(): _note_boss_hit(user)
+	else: ai_user_foe = user
+
+func _note_boss_hit(by: Node) -> void:
+	if _boss_foes == null: _boss_foes = BOSS_FOES.new()
+	_boss_foes.note(self,by)
+
+## ChangeTarget of the original row this strike at an AI user would have been.
+## Their damage stays the game's own; only the number is read.
+func _ai_strike_change_target(distance: float) -> int:
+	if _boss_foes == null or _boss_foes.hits.size() < 2: return 0
+	var source523 = _patch523_service()
+	if source523 == null or not source523.owns_actor(self): return 0
+	var row: Dictionary = source523.next_row(self,distance)
+	source523.choices.erase(get_instance_id())
+	return int(row.get("change_target",0))
 
 func _tick_ai_user_foe(delta: float) -> bool:
 	if not is_instance_valid(ai_user_foe) or ai_user_foe.dead or source_action_contract_required \
@@ -1094,6 +1121,7 @@ func _tick_ai_user_foe(delta: float) -> bool:
 			var kind: String = current_attack_type()
 			var style: String = motion.profile.motion_style if kind=="melee" else ("magic" if kind=="magic" else "bow")
 			_ai_user_strike_sequence = motion.begin_attack(minf(.68,attack_interval*.75),goal-global_position,style,motion.profile.marker_for(style))
+			if _boss_foes != null: _boss_foes.attacked(ai_user_foe,_ai_strike_change_target(global_position.distance_to(goal)))
 		return true
 	# A fixed (고정형) body cannot walk to a foe out of its reach: it goes on
 	# with the player instead of standing idle beside them.
@@ -1838,6 +1866,7 @@ func take_damage(amount: int, critical: bool = false, damage_kind: String = "", 
 	if source523 != null and amount >= hp: source523.extensions.remaining.capture_rewards(self)
 	damage_hit_count += 1
 	aggro_remaining = 10.
+	if damage_kind != "ai_user" and shows_boss_marker(): _note_boss_hit(null)
 	if social_alert_cooldown <= 0.0 and is_instance_valid(world_controller) and world_controller.get("field_population")!=null:
 		social_alert_cooldown = AI_POLICY.SOCIAL_ALERT_DELAY
 		world_controller.field_population.alert_social(self)
