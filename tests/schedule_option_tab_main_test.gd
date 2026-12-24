@@ -284,8 +284,8 @@ func _rows_of(window: Object, list: String) -> Array:
 		if key.ends_with("/"+list):return window._scrolls[key].rows
 	return []
 
-## 사냥터 설정: help, 난이도 order, the original 스케줄 리스트 row, and a first
-## start with one confirmation.
+## 사냥터 설정: help, 난이도 order, the original 스케줄 리스트 row, and an opening
+## 스케줄 시작 with one confirmation.
 func _touch_hunt_tab(world: Node, hud: Node, window: Object, m: Object) -> void:
 	await _tap(_node_at(window,"Schedule_Tap_Hunt/Nd_Hunt/Btn_Help"),"스케줄 도움말")
 	check(window._help_box!=null and window._help_box.is_open() and window._help_box.page()==0,"스케줄 도움말 opens the original tooltip at its first page")
@@ -313,7 +313,7 @@ func _touch_hunt_tab(world: Node, hud: Node, window: Object, m: Object) -> void:
 		if key.ends_with("/ListView_Schedule"):row=window._scrolls[key].mounted[0]
 	await _tap(row.source_nodes[6372] if row!=null else null,"등록된 사냥터")
 	check(window.selected==ground,"a touch on the original row selects its ground")
-	check(not world.auto_hunting_local_settings().enabled and window._assess(window._entry(ground)).get("enable_policy",false),"the local movement is still off and is read as the first start will find it")
+	check(not world.auto_hunting_local_settings().enabled and window._assess(window._entry(ground)).get("enable_policy",false),"the local movement is still off and is read as the confirmed 스케줄 시작 will find it")
 	world.level=maxi(world.level,80)
 	world.gold=maxi(world.gold,1000000)
 	var assessed: Dictionary=window._assess(window._entry(ground))
