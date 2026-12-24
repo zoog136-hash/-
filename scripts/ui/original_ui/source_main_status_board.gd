@@ -21,6 +21,9 @@ const REQUIRED: Array[String]=[ROOT,ROW_CONTENTS,ROW_TYPE,ROW_SETTING,ROW_SELECT
 const B="Nd_StatusBoard/"
 ## Daily / weekly board nodes (Nd_Weak is the original node name).
 const BOARDS={"daily":"Nd_Contents_Info/Nd_Day","weekly":"Nd_Contents_Info/Nd_Weak"}
+## STATUSBOARD_ALL .. ND_TYPE\LISTVIEW (UIStaticTextData): the shown names of
+## the ToDoList UI categories, whose table names are English.
+const CATEGORY_LABELS={"Quest":"퀘스트","Craft":"제작","Etc":"기타","Dungeon":"던전","Clan":"혈맹"}
 const RESET_LABELS={"daily":"일일","weekly":"주간"}
 signal closed
 var _pack: RefCounted
@@ -240,7 +243,8 @@ func _fill_setting(root: Node2D, out: Dictionary, runtime: Object) -> Dictionary
 	for index: int in range(categories.size()):
 		var category: Dictionary=categories[index]
 		var on: bool=int(category.id)==_category
-		var spec: Dictionary={"Panel_Type/Btn_Normal":{"visible":not on,"activate":Callable(self,"_select_category").bind(int(category.id))},"Panel_Type/Btn_Pressed":{"visible":on,"activate":Callable(self,"_select_category").bind(int(category.id))},"Btn_Normal/Label":{"role":"source_text","text":str(category.name)},"Btn_Pressed/Label":{"role":"source_text","text":str(category.name)},"Btn_Normal/Sp_Icon":{"visible":false},"Btn_Pressed/Sp_Icon":{"visible":false}}
+		var label: String=str(CATEGORY_LABELS.get(str(category.name),category.name))
+		var spec: Dictionary={"Panel_Type/Btn_Normal":{"visible":not on,"activate":Callable(self,"_select_category").bind(int(category.id))},"Panel_Type/Btn_Pressed":{"visible":on,"activate":Callable(self,"_select_category").bind(int(category.id))},"Btn_Normal/Label":{"role":"source_text","text":label},"Btn_Pressed/Label":{"role":"source_text","text":label},"Btn_Normal/Sp_Icon":{"visible":false},"Btn_Pressed/Sp_Icon":{"visible":false}}
 		var built: Dictionary=_tree.scene_of(ROW_TYPE,spec,{},reads)
 		if not built.get("ok",false):return built
 		_tree.add_row(types.content,ROW_TYPE,built.scene,index,types.size,2.0,reads)

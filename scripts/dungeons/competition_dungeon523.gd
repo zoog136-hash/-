@@ -196,10 +196,29 @@ static func entries(category_id: int) -> Array:
 	var out: Array = []
 	for row: Dictionary in _projection().get("rows", {}).values():
 		if row.category_id == category_id and int(row.id) not in UNLISTED and int(row.id) not in HIDDEN: out.append(row.duplicate(true))
+	out = _one_per_name(out)
 	out.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
 		if a.original.ViewOrder != b.original.ViewOrder: return a.original.ViewOrder < b.original.ViewOrder
 		return a.id < b.id)
 	return out
+
+## The table repeats a dungeon for other server sets under the same name
+## (고대의 사막 284/294, 에스카로스 442/314, 잊혀진 섬, 라스타바드, 기억의 섬):
+## the list shows one card, the row without a server set, else the one that
+## names the offline world, else the first. The others stay readable by ID.
+static func _one_per_name(rows: Array) -> Array:
+	var kept: Dictionary = {}
+	for row: Dictionary in rows:
+		var name: String = str(row.name)
+		if not kept.has(name) or _server_rank(row) < _server_rank(kept[name]): kept[name] = row
+	return kept.values()
+
+static func _server_rank(row: Dictionary) -> int:
+	var set_id: int = int(row.original.get("ServerLimitSetID", 0))
+	if set_id == 0: return 0
+	for limit: Dictionary in SRC.related("ServerLimit", "ServerLimitSetID", set_id):
+		if limit.get("ServiceRegionCode") == "KR" and int(limit.get("WorldNo", 0)) == 1: return 1
+	return 2
 
 static func entry(id: int) -> Dictionary:
 	return _projection().get("rows", {}).get(id, {}).duplicate(true)

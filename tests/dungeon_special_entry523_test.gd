@@ -270,7 +270,7 @@ func actual() -> void:
 	var home: int = int(world.orim_current_land().get("land_id", -1)) if source_field else -1
 	var table: Array = []
 	var listed: Array = rows.map(func(e: Dictionary) -> int: return int(e.row.ID))
-	check(rows.is_empty() or (listed.size() == 16 and listed.has(LIST.PUDDLE) and not LIST.HIDDEN.any(func(id: int) -> bool: return listed.has(id))), "the list shows 화염의 웅덩이 and not the empty dungeons: %s" % [listed])
+	check(rows.is_empty() or (listed.size() == 10 and listed.has(LIST.PUDDLE) and not LIST.HIDDEN.any(func(id: int) -> bool: return listed.has(id))), "the list shows 화염의 웅덩이, no empty dungeon and none of the six 듀펠게넌 rows: %s" % [listed])
 	# A hidden one still holds whoever is inside: entered, run and left as before.
 	if not rows.is_empty(): rows = rows + LIST.HIDDEN.map(func(id: int) -> Dictionary: return play.special_entry(id))
 	for e: Dictionary in rows:
