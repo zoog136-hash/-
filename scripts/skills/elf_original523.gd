@@ -84,7 +84,8 @@ func prepare_cast(skill: Dictionary) -> void:
 	var master: bool = service.catalog.enabled(service.catalog.by_id.get(str(rule.master), {"runtime_blocked":true}))
 	if master: skill["cooldown"] = minf(float(skill.get("cooldown", 0)), float(rule.master_cooldown)) # only shortens
 	elif world.hp * 100 > world._effective_max_hp() * int(rule.hp_percent): return
-	skill["statuses"] = rule.statuses.duplicate()
+	# With 엘리멘탈 마스터 the cast is 121572, whose rows name what it releases.
+	if not skill.has("approx_transform"): skill["statuses"] = rule.statuses.duplicate()
 	var row: Dictionary = _row(int(rule.master_effect if master else rule.effect))
 	if not row.is_empty(): skill["source523_effect_row"] = row
 
