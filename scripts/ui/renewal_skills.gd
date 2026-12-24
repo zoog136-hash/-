@@ -1,6 +1,7 @@
 extends VBoxContainer
 
 const Grade = preload("res://scripts/loot/current523_item_grade.gd")
+const STAT_EFFECTS = preload("res://scripts/progression/stat_effects523.gd")
 const UI = preload("res://scripts/ui/renewal_theme.gd")
 const Browser = preload("res://scripts/ui/renewal_browser.gd")
 var browser: Browser
@@ -296,6 +297,7 @@ func refresh() -> void:
 		return str(a.get("name",""))<str(b.get("name","")) if ga==gb else ga<gb)
 	var original_images: Dictionary = {}
 	cards.add_theme_font_size_override("font_size",11 if Source523Images.selected() else 1)
+	var mp_percent: int = STAT_EFFECTS.mp_percent(hud.get_parent())
 	for index: int in range(filtered.size()):
 		var record: Dictionary=filtered[index]
 		var passive := RULES.is_passive(hud.get_parent().original_skills.catalog.resolve(record))
@@ -304,7 +306,7 @@ func refresh() -> void:
 		var source_image: Dictionary = Source523Images.describe_skill(record)
 		var icon: Texture2D = source_image.get("texture") if source_image.handled else _icon_for_skill(record,learned)
 		var effective: Dictionary = hud.get_parent().original_skills.catalog.resolve(record)
-		var subtitle: String = CURRENT.mode_label(record) if bool(record.get("runtime_blocked", false)) else "패시브" if passive else "MP %d" % int(effective.get("mp",0))
+		var subtitle: String = CURRENT.mode_label(record) if bool(record.get("runtime_blocked", false)) else "패시브" if passive else "MP %d" % STAT_EFFECTS.reduced_mp(int(effective.get("mp",0)),mp_percent)
 		cards.add_item(Source523Images.missing_label(source_image) if source_image.handled and icon == null else " ",icon)
 		cards.set_item_metadata(index,str(record.get("id",record.get("name",""))))
 		if source_image.handled:
@@ -405,7 +407,7 @@ func select(index: int) -> void:
 	var passive := RULES.is_passive(selected)
 	var owned: bool = str(selected.get("class","공용")) in ["공용",str(hud.character_state.get("job_class","기사"))] or bool(hud.get_parent().original_skills.catalog.permitted(selected))
 	var supported := RULES.is_supported(RULES.effect_kind(selected))
-	detail.text="[font_size=24][color=#%s]%s[/color][/font_size]\n%s · %s\n\nMP 소모  %d\n재사용 대기  %.1f초\n\n%s\n\n%s" % [Grade.color(selected,UI.grade(str(selected.get("grade","일반")))).to_html(false),UI.safe(selected.get("name","")),UI.safe(selected.get("class","공용")),"패시브" if passive else "액티브",selected.get("mp",0),0.0 if passive else RULES.cooldown_seconds(selected),UI.safe(selected.get("desc","")),("현재 직업에서 사용 가능" if owned else "다른 직업 · 조회 전용")]
+	detail.text="[font_size=24][color=#%s]%s[/color][/font_size]\n%s · %s\n\nMP 소모  %d\n재사용 대기  %.1f초\n\n%s\n\n%s" % [Grade.color(selected,UI.grade(str(selected.get("grade","일반")))).to_html(false),UI.safe(selected.get("name","")),UI.safe(selected.get("class","공용")),"패시브" if passive else "액티브",STAT_EFFECTS.skill_mp(hud.get_parent(),selected),0.0 if passive else RULES.cooldown_seconds(selected),UI.safe(selected.get("desc","")),("현재 직업에서 사용 가능" if owned else "다른 직업 · 조회 전용")]
 	if passive:
 		detail.text+="\n"+("상시 적용" if RULES.passive_trigger(selected)=="always" else "조건부 발동: "+RULES.passive_trigger(selected))
 	if not supported: detail.text+="\n이 효과는 현재 게임 버전에서 미지원"
@@ -469,7 +471,7 @@ func select_original() -> void:
 	var base_cooldown: float = _n(skill.get("cooldown"))
 	var final_cooldown: float = base_cooldown*world._skill_cooldown_factor()
 	var weapons: String = "제한 없음" if skill.get("weapons",[]).is_empty() else " · ".join(skill.weapons)
-	detail.text = "[font_size=20][color=#%s]%s[/color][/font_size]\n%s · %s\n\n%s\n\nMP %d  /  HP %d\n기본 재사용 %.1f초\n보정 후 재사용 %.1f초\n지속시간 %s\n사용 무기 %s\n\n%s" % [Grade.color(selected,UI.grade(str(selected.grade))).to_html(false),UI.safe(selected.name),str(skill.get("display_class",selected.get("class",""))),"패시브" if passive else "액티브",UI.safe(skill.get("runtime_desc",selected.desc)),int(_n(skill.get("mp"))),int(_n(skill.get("hp"))),base_cooldown,final_cooldown,SOURCE523.duration_text(skill),weapons,"습득 완료" if learned else UI.safe(catalog.reason(selected))]
+	detail.text = "[font_size=20][color=#%s]%s[/color][/font_size]\n%s · %s\n\n%s\n\nMP %d  /  HP %d\n기본 재사용 %.1f초\n보정 후 재사용 %.1f초\n지속시간 %s\n사용 무기 %s\n\n%s" % [Grade.color(selected,UI.grade(str(selected.grade))).to_html(false),UI.safe(selected.name),str(skill.get("display_class",selected.get("class",""))),"패시브" if passive else "액티브",UI.safe(skill.get("runtime_desc",selected.desc)),STAT_EFFECTS.reduced_mp(int(_n(skill.get("mp"))),STAT_EFFECTS.mp_percent(world)),int(_n(skill.get("hp"))),base_cooldown,final_cooldown,SOURCE523.duration_text(skill),weapons,"습득 완료" if learned else UI.safe(catalog.reason(selected))]
 	var fields: Dictionary = selected.get("fields",{})
 	var basic: Dictionary = fields.get("basic",{})
 	var learning: Dictionary = fields.get("learning",{})
@@ -552,7 +554,7 @@ func _process(delta: float) -> void:
 	var remain := float(world.skill_cooldowns.get(str(selected.get("name","")),0))
 	cooldown.text="재사용 %.1f초 남음" % remain if remain>0 else "재사용 준비됨"
 	var owned := str(selected.get("class","공용")) in ["공용",str(hud.character_state.get("job_class","기사"))]
-	use_button.disabled=RULES.is_passive(selected) or not owned or not RULES.is_supported(RULES.effect_kind(selected)) or remain>0 or int(hud.character_state.get("mp",0))<int(selected.get("mp",0))
+	use_button.disabled=RULES.is_passive(selected) or not owned or not RULES.is_supported(RULES.effect_kind(selected)) or remain>0 or int(hud.character_state.get("mp",0))<STAT_EFFECTS.skill_mp(world,selected)
 
 func _sync_visibility() -> void:
 	set_process(is_visible_in_tree())

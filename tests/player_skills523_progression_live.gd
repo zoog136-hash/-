@@ -105,10 +105,10 @@ func run() -> void:
 	view.use_button.pressed.emit()
 	check(service.progression.is_on(view.selected) and world.mp==mp_before and world.inventory==inventory_before,"ON itself does not pay the firing cost")
 	world.auto_attack_timer=0;world._attack()
-	check(world.pending_attack.get("original_skill",{}).get("execution_spell_id",0)==120712 and world.pending_attack.original_skill.hits==3 and world.mp==mp_before-15 and int(world.inventory["화살"])==27,"normal attack becomes native triple shot with MP15 and three arrows once")
+	check(world.pending_attack.get("original_skill",{}).get("execution_spell_id",0)==120712 and world.pending_attack.original_skill.hits==3 and world.mp==mp_before-world.STAT_EFFECTS523.skill_mp(world, {"mp":15}) and int(world.inventory["화살"])==27,"normal attack becomes native triple shot with MP15 and three arrows once")
 	var target_hp: int=dummy.hp
 	CLOCK.settle(world)
-	check(dummy.hp<target_hp and world.mp==mp_before-15 and int(world.inventory["화살"])==27,"actual triple projectiles impact without extra normal damage or payment")
+	check(dummy.hp<target_hp and world.mp==mp_before-world.STAT_EFFECTS523.skill_mp(world, {"mp":15}) and int(world.inventory["화살"])==27,"actual triple projectiles impact without extra normal damage or payment")
 	await capture("triple-source-toggle",Vector2i(960,540))
 	reset_cast();world.ammo_unequipped=true;world.equipped_ammo=""
 	var rng_before: int=world.rng.state;inventory_before=world.inventory.duplicate(true)
@@ -125,7 +125,7 @@ func run() -> void:
 	world.inventory["정제석"]=20;world.inventory["총알"]=20
 	view=await learn_ui(IDS.rapid)
 	view.use_button.pressed.emit()
-	check(world.mp==991 and int(world.inventory["정제석"])==18 and int(world.inventory["총알"])==18 and world.pending_attack.original_skill.hits==2,"rapid source MP8/material2 and configured double shot consume once")
+	check(world.mp==999-world.STAT_EFFECTS523.skill_mp(world, {"mp":8}) and int(world.inventory["정제석"])==18 and int(world.inventory["총알"])==18 and world.pending_attack.original_skill.hits==2,"rapid source MP8/material2 and configured double shot consume once")
 	target_hp=dummy.hp;CLOCK.settle(world)
 	check(dummy.hp<target_hp,"rapid estimates execute actual projectile impacts")
 	enter("뇌신")
