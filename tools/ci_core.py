@@ -685,6 +685,7 @@ CHECKS = [
     ('runtime_single_read_integrity_test', []),
     ('source523_verified_source_bytes_test', ['--source523-npc-pack=user://single_read_npc_missing.json']),
     ('patch523_spawn_policy_test', []),
+    ('rules523_monster_main_test', []),
     ('dragon_valley_spawn_budget_test', []),
     ('auto_selection_order_test', []),
     ('deselect_out_of_view_main_test', []),
@@ -1621,6 +1622,7 @@ ISOLATED_CHECKS = frozenset({
     'map_transition_entry_budget_test',
     'boss_body_visual_test',
     'stationary_boss_combat_test',
+    'rules523_monster_main_test',
     'auto_hunt_busy_field_profile_test',
     'android_critical_effect_field_main_test',
     # Real Main walk through freed obstacles; enters a character and travels.
@@ -3305,6 +3307,7 @@ def main():
                       'patch523_world_links_test':'PATCH523_WORLD_LINKS_RESULT',
                       'runtime_single_read_integrity_test':'RUNTIME_SINGLE_READ_INTEGRITY_RESULT',
                       'source523_verified_source_bytes_test':'VERIFIED_SOURCE_BYTES',
+                      'rules523_monster_main_test':'RULES523_MONSTER_RESULT',
                       'patch523_spawn_policy_test':'PATCH523_SPAWN_POLICY_RESULT', 'dragon_valley_spawn_budget_test':'DRAGON_VALLEY_SPAWN_BUDGET_RESULT',
                       'auto_selection_order_test':'AUTO_SELECTION_RESULT',
                       'deselect_out_of_view_main_test':'DESELECT_OUT_OF_VIEW_RESULT',
