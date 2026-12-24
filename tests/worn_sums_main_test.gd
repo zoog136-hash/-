@@ -100,4 +100,54 @@ func behavior() -> void:
 	sums()
 	ck(is_same(world._worn_sums, made), "the next hit reads the same sums")
 	ck(world._kept_worn_sums().is_empty() and world._worn_hold_depth == 0, "nothing is kept or read outside a scope")
+	alignment_stage()
 	target.queue_free()
+
+## The alignment stage's armour (alignment_buff523) is no part of the kept sums:
+## a stage crossed by a kill counts at once over unchanged gear, and gear changed
+## afterwards is added up right under the same stage.
+func alignment_stage() -> void:
+	var state: RefCounted = world.ai_users.state
+	restore(1)
+	world.level = 95
+	world.exp_need = 1 << 40
+	state.set_alignment("player", 480)
+	world._update_hud()
+	sums()
+	var made: Dictionary = world._worn_sums
+	var neutral: int = world._effective_ac()
+	var armour: int = world._effective_defense()
+	ck(not made.is_empty() and int(world.hud.character_state.get("ac", 999)) == neutral, "sums are kept and the neutral AC is shown")
+	var prey: Node = load("res://scenes/Monster.tscn").instantiate()
+	world.monsters_root.add_child(prey)
+	prey.setup({"name":"시험 먹이", "hp":1000, "lv":50, "atk":0, "def":0, "exp":1000}, world.player, world, null)
+	prey.set_physics_process(false)
+	prey.dead = true
+	world._on_monster_died(prey)
+	if is_instance_valid(prey): prey.queue_free()
+	ck(state.alignment("player") == 530 and world._effective_ac() == neutral - 1 and world._effective_defense() == armour + 1, "a kill into lawful 1 is one AC better at once: %d from %d" % [world._effective_ac(), neutral])
+	ck(int(world.hud.character_state.get("ac", 999)) == neutral - 1, "and it is shown at once: %s" % str(world.hud.character_state.get("ac")))
+	ck(sums() == anew(), "with the same sums as added up anew")
+	# Down again between two hits taken, without a publish (which reads the gear
+	# again): the kept sums stay the very same, the AC does not.
+	made = world._worn_sums
+	world._on_player_hit(target, 1, "melee")
+	state.set_alignment("player", -30000)
+	world._on_player_hit(target, 1, "melee")
+	ck(world._effective_ac() == neutral + 5 and sums() == anew() and is_same(world._worn_sums, made), "chaotic 3 is five AC worse over the same kept sums: %d" % world._effective_ac())
+	restore(1)
+	state.set_alignment("player", -30000)
+	sums()
+	made = world._worn_sums
+	var before: int = world._effective_ac()
+	var worn: Dictionary = world.equipped_items.duplicate()
+	gear_changes()["taken off"].call()
+	var bare: int = world._effective_ac()
+	ck(bare > before and sums() == anew() and not is_same(world._worn_sums, made), "gear taken off under chaotic 3: new sums, AC %d from %d" % [bare, before])
+	world.equipped_items = worn.duplicate()
+	ck(world._effective_ac() == before and sums() == anew(), "worn again: AC %d as before" % world._effective_ac())
+	gear_changes()["taken off"].call()
+	world._update_hud()
+	ck(world._effective_ac() == bare and int(world.hud.character_state.get("ac", 999)) == bare, "taken off once more: AC %d is shown" % bare)
+	state.set_alignment("player", 0)
+	ck(world._effective_ac() == bare - 5 and sums() == anew(), "the stage is still exactly five")
