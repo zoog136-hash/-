@@ -185,7 +185,7 @@ var title_badge: Label
 ## The player character's original overhead name card (source_name_card).
 var player_name_card: Label
 var _player_name_card_font: bool = false
-const CARD_DRAW_FUSION = preload("res://scripts/card_draw_fusion.gd")
+const CARD_DRAW_FUSION = preload("res://scripts/cards/card_fusion523.gd")
 const OPTION_AWAKENING = preload("res://scripts/cards/option_awakening_runtime.gd")
 const PRIMARY_CARD_SCROLL = preload("res://scripts/cards/native_primary_card_scroll.gd")
 const SECONDARY_SUMMON_SCROLL = preload("res://scripts/cards/native_secondary_summon_scroll.gd")
