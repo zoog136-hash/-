@@ -292,7 +292,7 @@ func level_limit() -> void:
 	var controller: Object = world.hud.original_main_ui_controller
 	if controller != null and controller.get("_pack") != null:
 		var bar: Dictionary = VITALS.build_exp(controller._pack, 500, 100)
-		check(not bar.get("ok", false) or float(bar.percent) == 100.0, "the experience bar is full, not above 100%%: %s" % bar.get("percent"))
+		check(bar.get("ok", false) and float(bar.get("percent", 0.0)) == 100.0, "the experience bar is full, not above 100%%: %s" % bar.get("percent"))
 	world.level = before[0]; world.experience = before[1]; world.exp_need = before[2]; world.max_hp = before[3]; world.max_mp = before[4]
 	world.attack_power = before[5]; world.defense = before[6]; world.stat_points = before[7]
 
