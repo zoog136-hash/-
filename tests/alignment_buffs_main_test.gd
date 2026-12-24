@@ -113,7 +113,7 @@ func potions() -> void:
 	for key: String in w.inventory:
 		if int(w._find_catalog_item_record(key).get("source_item_class_id",0))==233:name=key
 	var drunk: Dictionary={}
-	for value: int in [0,-30000]:
+	for value: int in [0,600,-1,-20000,-30000]:
 		set_value(value)
 		w.item_use_cooldowns.clear()
 		w.rng.seed=523
@@ -122,6 +122,19 @@ func potions() -> void:
 		drunk[value]=int(w.hp)-1
 	evidence["potion_233"]=drunk
 	check(drunk[0]>0 and drunk[-30000]==int(drunk[0]*0.92),"a drunk potion heals 8 %% less at chaotic 3: %s" % str(drunk))
+	# AUTO drinks the same potion from the HUD slot (no quick slot needed).
+	var auto: Dictionary={}
+	for value: int in [0,-1,-20000,-30000]:
+		set_value(value)
+		w.item_use_cooldowns.clear()
+		w.rng.seed=523
+		w.hp=1
+		w.auto_item_clock=0.0
+		w._run_auto_item_quickslots(1.0)
+		auto[value]=int(w.hp)-1
+	evidence["auto_potion"]=auto
+	var full: int=auto[0]
+	check(full>0 and auto[-1]==int(full*98/100) and auto[-20000]==int(full*95/100) and auto[-30000]==int(full*92/100),"AUTO potions follow the stages: "+str(auto))
 	set_value(-30000)
 	w.hp=1
 	w.apply_patch523_healing(100,false)
@@ -232,6 +245,24 @@ func kills() -> void:
 	set_value(32760)
 	kill(50,1000)
 	check(w.ai_users.state.alignment(PLAYER)==32767,"the original upper end holds")
+	# What one kill inside a stage adds (value, stage check, HUD number).
+	set_value(1000)
+	var controller: Node=w.hud.original_main_ui_controller
+	var started: int=Time.get_ticks_usec()
+	for i: int in range(500):
+		w.alignment_buff.on_player_kill(5)
+		controller.refresh_alignment()
+	evidence["per_kill_us"]=(Time.get_ticks_usec()-started)/500.0
+	started=Time.get_ticks_usec()
+	for i: int in range(500):w.alignment_buff.on_player_kill(5)
+	evidence["per_kill_without_text_us"]=(Time.get_ticks_usec()-started)/500.0
+	# AI users copy the player's gear, never the player's stage.
+	var member: Dictionary=w.ai_users.state.state.roster.values()[0] if not w.ai_users.state.state.roster.is_empty() else {"class_id":"knight","gear":1.0,"level":95}
+	var strength: Array=[]
+	for value: int in [0,30000,-30000]:
+		set_value(value)
+		strength.append(w.ai_users.stats_for(member))
+	check(strength[0]==strength[1] and strength[0]==strength[2],"AI users' strength does not follow the player's stage: "+str(strength[0].armor_class))
 	set_value(100)
 	var ai: Node=ai_user()
 	var claimed: Node=monster(50,1000)

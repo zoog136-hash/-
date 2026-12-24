@@ -320,8 +320,11 @@ func stats_for(entry: Dictionary) -> Dictionary:
 	var max_hp: int = maxi(30, int(player_hp * float(STATE.rule("combat","hp_per_player_hp",0.9)) * float(cls.get("hp_scale",1.0)) * gear * level_factor))
 	var player_reduction: int = maxi(0, int(world._damage_reduction_stat()))
 	var attack: int = maxi(1, int(float(player_hp) / float(STATE.rule("combat","attack_hits_to_kill_player",14.0)) * float(cls.get("damage_scale",1.0)) * gear * level_factor) + player_reduction)
+	# Their power follows the player's gear, not the player's own alignment stage.
+	var stages: Variant = world.get("alignment_buff")
+	var player_ac: int = world._effective_ac() + (stages.buff_value("def") if stages is Object else 0)
 	return {"max_hp":max_hp,"attack_power":attack,
-		"armor_class":int(world._effective_ac() * gear),"magic_resistance":int(world._effective_mr() * gear),
+		"armor_class":int(player_ac * gear),"magic_resistance":int(world._effective_mr() * gear),
 		"accuracy":int(world._melee_accuracy_stat() * level_factor),
 		"damage_reduction":int(player_reduction * gear * 0.5),
 		"pvp_damage":int(round(float(STATE.rule("combat","pvp_damage_per_gear",6)) * gear)),
