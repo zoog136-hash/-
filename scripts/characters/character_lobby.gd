@@ -490,7 +490,9 @@ func _choose_gender(gender: int) -> void:
 	var stats: Dictionary = profile.stats
 	# A second tap on the gender whose body is being read keeps that read.
 	var presented: Dictionary = source_presentation.presentation_status() if source_presentation.loading_body(selected_class,gender) else source_presentation.select_profile(selected_class,gender)
-	source_presentation.visible = presented.get("has_layers",false)
+	# Its place is taken from the tap on: the form must not move or scroll
+	# under the finger when the body arrives seconds later.
+	source_presentation.visible = presented.get("has_layers",false) or source_presentation.loading()
 	_source_controls(presented)
 	details.text = "%s · STR %d / DEX %d / CON %d / INT %d / WIS %d / CHA %d" % [profile.name,stats.str,stats.dex,stats.con,stats.int,stats.wis,stats.cha]
 	# Pack / presentation notes are verification text: developer builds only.
@@ -509,12 +511,10 @@ func _choose_gender(gender: int) -> void:
 ## A layer of the background presentation is there, or says why not.
 func _layers_changed(state: Dictionary) -> void:
 	if not is_instance_valid(source_presentation) or selected_gender == 0: return
-	var appeared: bool = state.get("has_layers",false) and not source_presentation.visible
-	source_presentation.visible = state.get("has_layers",false)
+	source_presentation.visible = state.get("has_layers",false) or source_presentation.loading()
 	if FLAGS.developer_ui():
 		_source_controls(state)
 		details.tooltip_text = _source_note(state)
-	if appeared: _reveal_creation_preview(source_presentation,source_selection_revision)
 	_update_picture_notice()
 
 ## The own form says so when neither the portrait nor the body can be shown.
@@ -644,6 +644,9 @@ func _input(event: InputEvent) -> void:
 ## Back and Escape: the open box answers by itself, the creation page returns
 ## to the list, the list asks whether to quit.
 func _notification(what: int) -> void:
+	if what == NOTIFICATION_PREDELETE:
+		lobby_pack.close()
+		return
 	BACK_KEY.notified(self,what)
 
 func _unhandled_key_input(event: InputEvent) -> void:

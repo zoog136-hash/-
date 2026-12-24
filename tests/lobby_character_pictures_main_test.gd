@@ -245,7 +245,9 @@ func own_screens() -> void:
 			await tap(lobby.gender_row.get_node("Gender_%d" % gender), "gender %d" % gender)
 			check(lobby.portrait.is_visible_in_tree() and lobby.portrait.texture == own_portrait(pick[0], gender) and lobby.portrait.texture != null, "creation shows the portrait of %d/%d" % [pick[0], gender])
 			check(lobby.scroll.get_global_rect().intersects(lobby.portrait.get_global_rect()), "the portrait is in view")
+		var scrolled: int = lobby.scroll.scroll_vertical
 		await body_checks(lobby.source_presentation, "own creation %d/%d" % [pick[0], pick[1]])
+		check(lobby.scroll.scroll_vertical == scrolled, "the form does not move when the body arrives")
 		check(lobby.portrait.is_visible_in_tree(), "the portrait stays beside the body on the own screen")
 		await shot("own_create_%d" % pick[0])
 		lobby.name_input.text = pick[3]

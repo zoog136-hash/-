@@ -34,6 +34,7 @@ var load_body_in_background: bool = false
 var autoplay_layers: bool = true
 ## The opened pack shared by the lobby's presentations (lobby_pack_holder.gd).
 var pack_holder: RefCounted
+var _own_holder: bool = false
 ## A layer was mounted in the background, or says why it is not.
 signal layers_changed(state: Dictionary)
 enum Step {RESOLVE, PACK, READ, FILL, BACK_EFFECT, FRONT_EFFECT}
@@ -69,7 +70,9 @@ class Run extends RefCounted:
 
 func _notification(what: int) -> void:
 	# A borrowed presentation keeps its selection when it leaves the tree.
-	if what == NOTIFICATION_PREDELETE: _cancel_run()
+	if what == NOTIFICATION_PREDELETE:
+		_cancel_run()
+		if _own_holder: pack_holder.close()
 
 var _generation: int = 0
 var _closing: bool = false
@@ -163,6 +166,10 @@ func showing_body(class_id: int, gender_id: int) -> bool:
 ## tap on it must not start the read again.
 func loading_body(class_id: int, gender_id: int) -> bool:
 	return _run != null and _run.class_id == class_id and _run.gender_id == gender_id and _state.layers.spine.get("status") == "loading"
+
+## True while any layer of the chosen class is still to come.
+func loading() -> bool:
+	return _run != null
 
 func body_mounted() -> bool:
 	return bool(_state.get("layers",{}).get("spine",{}).get("mounted",false))
@@ -474,7 +481,9 @@ func _mount_body(created: Variant, body: Dictionary, use_baked_mesh: bool, ticke
 	return result
 
 func _start_run(class_id: Variant, gender_id: Variant, ticket: int) -> Dictionary:
-	if pack_holder == null: pack_holder = HOLDER.new()
+	if pack_holder == null:
+		pack_holder = HOLDER.new()
+		_own_holder = true
 	_state.merge({"status":"loading","class_id":class_id,"gender_id":gender_id},true)
 	for role: String in ROLES: _state.layers[role] = {"status":"loading","mounted":false,"clips":[]}
 	_run = Run.new()

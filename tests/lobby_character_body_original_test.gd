@@ -47,6 +47,9 @@ func bodies(folder: String) -> void:
 			var path: String = SOURCES.new().resolve(int(row.id), gender).spine.path
 			if not manifest.lobby_spines.has(path): continue
 			var label: String = path.get_file()
+			if not FileAccess.file_exists(folder.path_join(manifest.lobby_spines[path].mesh_bake.path)):
+				evidence["not at hand"] = int(evidence.get("not at hand", 0)) + 1
+				continue
 			view.select_profile(int(row.id), gender)
 			var started: int = Time.get_ticks_msec()
 			while view.loading_body(int(row.id), gender) and Time.get_ticks_msec() - started < 120000: await process_frame

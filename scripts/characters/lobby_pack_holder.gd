@@ -7,10 +7,11 @@ var _key: String = ""
 var _task: int = -1
 var _result: Dictionary = {}
 var _freeing: Array[int] = []
+var _closed: bool = false
 
 ## Starts opening the selected pack unless that very pack is open already.
 func start() -> void:
-	if _task >= 0: return
+	if _task >= 0 or _closed: return
 	var options: Dictionary = SELECTION.selected_options()
 	var key: String = JSON.stringify([options.get("path", ""), options.get("sha256", "")])
 	if key == _key and _result.get("ok", false): return
@@ -19,7 +20,12 @@ func start() -> void:
 	# High priority: opening waits for a group of hashing tasks, which only get
 	# the few low-priority threads (one on a 4-core phone). A low-priority task
 	# would hold that thread and wait forever.
-	_task = WorkerThreadPool.add_task(func() -> void: _result = SELECTION.open_options(options), true, "lobby pack open")
+	# A plain method: a lambda would keep this object alive and could free it
+	# on the worker thread.
+	_task = WorkerThreadPool.add_task(_open.bind(options), true, "lobby pack open")
+
+func _open(options: Dictionary) -> void:
+	_result = SELECTION.open_options(options)
 
 func ready() -> bool:
 	if _task < 0: return true
@@ -35,6 +41,7 @@ func selected() -> Dictionary:
 ## Frees a body's poses (some 100,000 arrays, tens of milliseconds) on a
 ## worker. `poses` must hold the only references.
 func free_poses(poses: Array) -> void:
+	if _closed: return
 	_freeing.append(WorkerThreadPool.add_task(func() -> void: poses.clear(), true, "lobby body free"))
 
 ## True when nothing given to free_poses() is left.
@@ -45,8 +52,11 @@ func freed() -> bool:
 		_freeing.erase(task)
 	return _freeing.is_empty()
 
-func _notification(what: int) -> void:
-	if what != NOTIFICATION_PREDELETE: return
-	# The engine aborts when it ends with a script task still on a worker.
+## Waits for this holder's workers; its owner calls it before letting go.
+## The engine aborts when it ends with a script task still on a worker.
+func close() -> void:
+	_closed = true
 	if _task >= 0: WorkerThreadPool.wait_for_task_completion(_task)
+	_task = -1
 	for task: int in _freeing: WorkerThreadPool.wait_for_task_completion(task)
+	_freeing.clear()
