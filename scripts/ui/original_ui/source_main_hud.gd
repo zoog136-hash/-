@@ -1832,7 +1832,7 @@ func feature_window(key: String) -> RefCounted:
 	return _feature_windows.get(key)
 
 ## The windows that open the 합성 확률 popup over themselves.
-const PROBABILITY_OWNERS: Array[String]=["skill_cards","card_fusion"]
+const PROBABILITY_OWNERS: Array[String]=["skill_cards","card_fusion","card_change"]
 
 func _probability_owner() -> RefCounted:
 	for key: String in PROBABILITY_OWNERS:

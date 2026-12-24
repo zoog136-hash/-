@@ -16,17 +16,25 @@ extends "res://scripts/ui/original_ui/source_main_window_kit.gd"
 ##   카드 확정 runs card523_swap_confirm. There is no cancel of a waiting result.
 ## - 뽑기 확률 / 목록 보기 / 주의 사항 of the retry popup: the quote's
 ##   candidates (each 1 / count, the feature draws evenly) and the feature's
-##   own rules.
+##   own rules. 목록 보기 lists them in Common_Compose, as the fusion windows
+##   do (TWILIGHT approximation: which window the client opens is 미확인).
+## - 다시뽑기 카드 컬렉션 보기 opens CardChange_Popup_CollectionView: this
+##   list's cards with the number of collections each is in, the chosen card's
+##   collections with their member cards, and the options that card would add
+##   by completing a collection. Its rows come by exact span and hash from the
+##   installed complete UI manifest (source_selected_scene_records). That it
+##   lists this window's cards is a TWILIGHT approximation.
+## - The list mounts only the slots in view (it can hold every owned card).
 ## - The reveal as in the client: after 다시 뽑기 CardChange_Gacha flips the
 ##   card (the card before in Nd_Card_Before, the card back of its kind, the
 ##   result in the Change_Fusion_Card cell; the clip of the card's kind);
 ##   after 카드 확정 CardChange_Result shows the confirmed card, and a card of
 ##   영웅 이상 lights up in its grade (source_main_card_grade_fx). A tap or
 ##   the close button returns to the list.
-## 전체 선택 (Nd_CheckBox_All) selects every waiting card for 전체 확정 (off
-## disables it). Left empty (no TWILIGHT data): 상품 안내 (cash goods),
-## the collection view, the confirm time limit
-## and the cash notice.
+## 전체 선택 (Nd_CheckBox_All) selects every waiting card for 선택 확정 (off
+## disables it). Left empty (no TWILIGHT data): the confirm time limit and the
+## cash notice. The place of 상품 안내 (cash goods) holds TWILIGHT's own switch
+## to the owned cards.
 const ROOT="UI/CardChange/CardChange_All.csb"
 const SLOT="UI/CardChange/CardChange_Slot_Card.csb"
 const RETRY="UI/CardChange/CardChange_Popup_Retry.csb"
@@ -46,12 +54,37 @@ const Presentation=preload("res://scripts/ui/source_card_presentation.gd")
 const Cards=preload("res://scripts/card_draw_fusion.gd")
 const CATEGORIES: Array[String]=["변신","마법인형","성물"]
 const GRADES: Array[String]=["영웅","전설","신화","유일"]
-const CARD_PAGE_SIZE: int=12
+const Probability=preload("res://scripts/ui/original_ui/source_main_compose_probability_window.gd")
+const Records=preload("res://scripts/ui/original_ui/source_selected_scene_records.gd")
+const CollectionText=preload("res://scripts/ui/source_collection_presentation.gd")
+const COLLECTION="UI/CardChange/CardChange_Popup_CollectionView.csb"
+const COLLECTION_CARD="UI/CardChange/CardChange_Slot_CardCollectionView.csb"
+const COLLECTION_TITLE="UI/CardChange/CardChange_List_Popup_CollectionView_OptionTitle.csb"
+const COLLECTION_MEMBERS="UI/CardChange/CardChange_List_Popup_CollectionView_OptionCard.csb"
+## member -> [byte offset, length, SHA-256] in the complete manifest.
+const COLLECTION_SPANS: Dictionary={
+	COLLECTION_CARD:[8494287,13385,"84807f69a614649399504adc2011a468536287100910249bfc6f17df3323bb72"],
+	COLLECTION_TITLE:[8174723,9893,"c0afb2cca67ae47af83671323f5af066e23c112b20a64dcdc6883b4272f09bc1"],
+	COLLECTION_MEMBERS:[8170545,4108,"cc84cf13caad93d38a71e3f08d064f92da063b5ed191df090fb9cb9230c0c8d9"],
+}
+## Label_Option lines (16) with the list's itemMargin (3).
+const OPTION_STEP: float=19.0
+const OPTION_LINES: int=10
+## Slots mounted beyond each edge of a card list's view.
+const OVERSCAN: int=1
 var _owned_mode: bool=false
-var _owned_page: int=0
-## 전체 선택 (Nd_CheckBox_All): on selects every waiting card for 전체 확정.
+## Card list key -> its scroll, kept over a rebuild of the window.
+var _swiped: Dictionary={}
+## 전체 선택 (Nd_CheckBox_All): on selects every waiting card for 선택 확정.
 var select_all: bool=true
-## "" / retry / confirm / confirm_all / pick / gacha / result
+## The chosen card and collection of CardChange_Popup_CollectionView.
+var collection_card: int=0
+var collection_open: String=""
+var _collection_pack: RefCounted
+var _collection_from: RefCounted
+## The candidate list (Common_Compose), made on its first use.
+var _candidates: RefCounted
+## "" / retry / confirm / confirm_all / pick / gacha / result / collection
 var popup: String=""
 ## The reveal: {before{name,grade,record}, after{name,grade,record}}.
 var reveal: Dictionary={}
@@ -74,8 +107,20 @@ func open(parent: Node) -> Dictionary:
 	if world()==null or not world().has_method("card523_swap_quote"):return _fail("source_card_change_window_runtime_unavailable")
 	popup=""
 	_owned_mode=false
-	_owned_page=0
+	_swiped.clear()
 	return open_window(parent)
+
+## The rows of the collection view are not in the main UI pack.
+func _pack_for(member: String) -> RefCounted:
+	return _collection_pack if COLLECTION_SPANS.has(member) else _pack
+
+func _collection_ready() -> bool:
+	if _collection_from!=_pack:
+		_collection_from=_pack
+		_collection_pack=null
+		if _pack!=null and _pack.manifest.get("scenes",{}).has(COLLECTION):
+			_collection_pack=_pack if COLLECTION_SPANS.keys().all(func(member: String) -> bool:return _pack.manifest.scenes.has(member)) else Records.selected(_pack,COLLECTION_SPANS,{})
+	return _collection_pack!=null
 
 func _call(method: String, args: Array=[]) -> Variant:
 	var owner: Object=world()
@@ -127,22 +172,19 @@ func _rows(include_existing: bool) -> Array:
 	return found
 
 func _visible_cards() -> Array:
-	var rows: Array=_rows(_owned_mode)
-	var start: int=clampi(_owned_page,0,_last_owned_page(rows.size()))*CARD_PAGE_SIZE
-	return rows.slice(start,start+CARD_PAGE_SIZE)
-
-static func _last_owned_page(count: int) -> int:
-	return maxi(0,ceili(float(count)/CARD_PAGE_SIZE)-1)
+	return _rows(_owned_mode)
 
 func _toggle_owned() -> Dictionary:
 	_owned_mode=not _owned_mode
-	_owned_page=0
+	_swiped.clear()
+	# The kit carries every list's scroll over a rebuild.
+	for state: Dictionary in _scrolls.values():state.value=0.0
 	return _stage()
 
-func _next_owned_page() -> Dictionary:
-	var last: int=_last_owned_page(_rows(_owned_mode).size())
-	_owned_page=(mini(_owned_page,last)+1)%(last+1)
-	return _stage()
+## The list's own buttons lie under an open popup, whose bare parts let a
+## touch through to them.
+func _behind(action: Callable) -> Dictionary:
+	return action.call() if popup.is_empty() else {"ok":true,"popup_open":true}
 
 func _set_button_text(spec: Dictionary, path: String, text: String) -> void:
 	for suffix: String in ["/Label","/Nd_Normal/Label","/Nd_Disable/Label"]:
@@ -160,25 +202,24 @@ func _spec() -> Dictionary:
 	spec["Nd_TopMenu/Btn_Close"]={"activate":Callable(self,"_close_requested")}
 	spec["Nd_Touch"]={"exclude":true}
 	# 전체 선택: the bulk confirmation covers every waiting card, so the check
-	# box selects all of them (on by default); off leaves 전체 확정 disabled.
+	# box selects all of them (on by default); off leaves 선택 확정 disabled.
 	spec["Nd_CheckBox_All"]={"visible":not _owned_mode}
-	spec["Nd_CheckBox_All/Btn_On"]={"visible":select_all,"activate":Callable(self,"_toggle_select_all")}
-	spec["Nd_CheckBox_All/Btn_Off"]={"visible":not select_all,"activate":Callable(self,"_toggle_select_all")}
+	spec["Nd_CheckBox_All/Btn_On"]={"visible":select_all,"activate":_behind.bind(_toggle_select_all)}
+	spec["Nd_CheckBox_All/Btn_Off"]={"visible":not select_all,"activate":_behind.bind(_toggle_select_all)}
 	spec["Nd_CheckBox_All/Btn_On/Fx_CheckBox"]={"exclude":true}
-	spec["Btn_CollectionView"]={"activate":Callable(self,"_toggle_owned"),"displaystate":true}
-	_set_button_text(spec,"Btn_CollectionView","확정 대기" if _owned_mode else "보유 카드")
+	spec["Btn_CollectionView"]={"activate":_behind.bind(_open_collections)}
+	spec["Btn_Probability"]={"activate":_behind.bind(_toggle_owned)}
+	_set_button_text(spec,"Btn_Probability","확정 대기" if _owned_mode else "보유 카드")
 	var all: Array=_rows(_owned_mode)
-	var max_page: int=_last_owned_page(all.size())
-	spec["Btn_Probability"]={"activate":Callable(self,"_next_owned_page"),"displaystate":true} if max_page>0 else {"exclude":true}
-	_set_button_text(spec,"Btn_Probability","다음 페이지")
 	var waiting: int=pending().size()
-	spec["Nd_PageView/Label_Num"]={"role":"source_text","text":("총 %d개 · %d/%d쪽" % [all.size(),mini(_owned_page,max_page)+1,max_page+1]) if max_page>0 else ("총 %d개" % all.size())}
-	spec["Btn_Confirm"]={"activate":Callable(self,"_confirm_all"),"displaystate":not _owned_mode and not all.is_empty() and select_all}
-	for state: String in ["Nd_Normal","Nd_Disable"]:
-		spec["Btn_Confirm/"+state+"/Label"]={"role":"source_text","text":"전체 확정"}
+	spec["Nd_PageView/Label_Num"]={"role":"source_text","text":"총 %d개" % all.size()}
+	var can_confirm: bool=not _owned_mode and not all.is_empty() and select_all
+	spec["Btn_Confirm"]={"activate":_behind.bind(_confirm_all),"displaystate":can_confirm}
+	spec["Btn_Confirm/Nd_Normal"]={"visible":can_confirm}
+	spec["Btn_Confirm/Nd_Disable"]={"visible":not can_confirm}
 	var hint: String = "확정 대기 %d장 · 다시 뽑은 카드를 확정하면 획득합니다." % waiting
-	if waiting==0: hint = "새로 획득한 카드를 그대로 확정하거나 다시 뽑을 수 있습니다."
-	if _owned_mode:hint="보유 카드 다시 뽑기 · 전체 확정은 확정 대기 화면에서 할 수 있습니다."
+	if waiting==0: hint = "획득한 카드를 같은 등급의 카드로 다시 뽑을 수 있습니다."
+	if _owned_mode:hint="보유 카드 다시 뽑기 · 선택 확정은 확정 대기 화면에서 할 수 있습니다."
 	spec["Nd_PageView/Label_01"]={"role":"source_text","text":hint}
 	spec["Nd_PageView/Nd_Notice"]={"visible":all.is_empty()}
 	return spec
@@ -188,33 +229,88 @@ func _fill(root: Node2D, out: Dictionary) -> Dictionary:
 	var confirmable: Dictionary={}
 	if _owned_mode:
 		for row: Dictionary in cards():confirmable[str(row.category)+"|"+str(row.identity)]=true
-	var rows: Array=[]
-	for index: int in range(all.size()):
-		var entry: Dictionary=all[index]
-		var card: Dictionary=shown(entry)
-		rows.append({"member":SLOT,"entry":entry,"card":card,"spec":{
-			"Panel/Label_Card":GradeFx.name_spec(card,str(card.name)),
-			"Panel/Btn_Normal":{"activate":Callable(self,"_ignore")},
-			"Panel/Btn_Pressed":{"visible":false},
-			"Panel/Btn_Retry":{"activate":Callable(self,"_retry").bind(index)},
-			"Panel/Btn_Select":{"activate":Callable(self,"_confirm_entry").bind(entry),"displaystate":not _owned_mode or confirmable.has(str(entry.category)+"|"+str(entry.identity))},
-			"Btn_Select/Sp_Icon":{"visible":false},
-			"Btn_Select/Label_Time":{"visible":false},
-			"Panel/Btn_Special":{"exclude":true}}})
-	var placed: Dictionary=_fill_list(root,out,"Nd_PageView/ListView_Swipe",rows,NAN,true)
+	var placed: Dictionary=_swipe_list(root,out,"Nd_PageView/ListView_Swipe",all.size(),SLOT,_slot.bind(all,confirmable))
 	if not placed.get("ok",false):return placed
-	var pictures: int=0
-	for index: int in range(rows.size()):
-		if _card_prefab(placed.scenes[index],placed.outs[index],"Panel/Nd_Card",rows[index].card):pictures+=1
-	var filled: Dictionary={"ok":true,"cards":rows.size(),"pictures":pictures,"popup":popup,"waiting":pending().size()}
+	var filled: Dictionary={"ok":true,"cards":all.size(),"mounted":placed.mounted,"pictures":placed.pictures,"popup":popup,"waiting":pending().size()}
 	if not popup.is_empty():
 		var shown_popup: Dictionary=_popup(root)
 		if not shown_popup.get("ok",false):return shown_popup
 		filled["popup_fill"]=shown_popup
 	return filled
 
-## The client card prefab Change_Card_A_<grade> in a Nd_Card slot.
-func _card_prefab(scene: Node2D, out: Dictionary, suffix: String, card: Dictionary) -> bool:
+## Slot `index` of the list.
+func _slot(index: int, key: String, all: Array, confirmable: Dictionary) -> Dictionary:
+	var entry: Dictionary=all[index]
+	var card: Dictionary=shown(entry)
+	var out: Dictionary={}
+	var built: Dictionary=_scene_of(SLOT,{
+		"Panel/Label_Card":GradeFx.name_spec(card,str(card.name)),
+		"Panel/Btn_Normal":{"activate":Callable(self,"_ignore")},
+		"Panel/Btn_Pressed":{"visible":false},
+		"Panel/Btn_Retry":{"activate":_behind.bind(_retry.bind(index))},
+		"Panel/Btn_Select":{"activate":_behind.bind(_confirm_entry.bind(entry)),"displaystate":not _owned_mode or confirmable.has(str(entry.category)+"|"+str(entry.identity))},
+		"Btn_Select/Sp_Icon":{"visible":false},
+		"Btn_Select/Label_Time":{"visible":false},
+		"Panel/Btn_Special":{"exclude":true}},out,key)
+	if built.get("ok",false):built["picture"]=_card_prefab(built.scene,out,"Panel/Nd_Card",card)
+	return built
+
+## A horizontal ListView that mounts only the `member` slots in and next to its
+## view. `build.call(index, list key)` returns {ok, scene[, picture]}.
+func _swipe_list(root: Node2D, out: Dictionary, suffix: String, count: int, member: String, build: Callable) -> Dictionary:
+	var list: Dictionary=_list(root,out,suffix)
+	if not list.get("ok",false):return list
+	var geometry: Dictionary=_row_geometry(member)
+	var gap: float=float(_node_options(out,suffix).get("itemMargin",0))
+	var width: float=float(count)*(geometry.size.x+gap)-gap
+	var state: Dictionary={"content":list.content,"axis":"x","min":minf(0.0,list.size.x-width),"slots":count,"view":list.size,"geometry":geometry,"pitch":geometry.size.x+gap,"slot":build,"built":{}}
+	state["value"]=clampf(float(_swiped.get(list.key,0.0)),state.min,0.0)
+	(list.content as Node2D).position.x=state.value
+	_scrolls[list.key]=state
+	return _mount_slots(list.key)
+
+func _mount_slots(key: String) -> Dictionary:
+	var state: Dictionary=_scrolls[key]
+	var first: int=maxi(0,floori(-state.value/state.pitch)-OVERSCAN)
+	var last: int=mini(state.slots,ceili((state.view.x-state.value)/state.pitch)+OVERSCAN)
+	# The touched slot stays until the finger lifts.
+	if _dragging.is_empty():
+		for index: int in state.built.keys():
+			if index>=first and index<last:continue
+			state.built[index].hide()
+			state.built[index].queue_free()
+			state.built.erase(index)
+	var pictures: int=0
+	for index: int in range(first,last):
+		if state.built.has(index):continue
+		var made: Dictionary=state.slot.call(index,key)
+		if not made.get("ok",false):return made
+		_place(state.content,made.scene,state.geometry,Vector2(float(index)*state.pitch,state.view.y-state.geometry.size.y))
+		made.scene.set_meta(ROW_LIST_META,key)
+		_forward_row_drags(made.scene,key)
+		state.built[index]=made.scene
+		if made.get("picture",false):pictures+=1
+	return {"ok":true,"mounted":state.built.size(),"pictures":pictures}
+
+func _scrolled(key: String) -> void:
+	if not _scrolls[key].has("slots"):return
+	_swiped[key]=_scrolls[key].value
+	var trees: Variant=_stage_trees
+	if trees==null:_stage_trees=_window_trees()
+	_mount_slots(key)
+	_stage_trees=trees
+
+func _list_input(event: InputEvent, key: String) -> void:
+	super._list_input(event,key)
+	if _dragging.is_empty() and event is InputEventScreenTouch and _scrolls.has(key):_scrolled(key)
+
+## The prefab with its own CheckBox as the touch area of a list's card.
+static func _touch_spec(activate: Callable) -> Dictionary:
+	return _prefab_spec(Callable()).merged({"Panel_Root/CB_Check":{"role":"checkbox","selected":false,"activate":activate}},true)
+
+## The client card prefab Change_Card_A_<grade> in a Nd_Card slot; `chosen`
+## makes it a touch target.
+func _card_prefab(scene: Node2D, out: Dictionary, suffix: String, card: Dictionary, chosen: Callable=Callable()) -> bool:
 	var grade: String=str(card.get("grade",""))
 	if not Page.GRADE_MEMBERS.has(grade):return false
 	var located: Dictionary=_locate(scene,out,suffix)
@@ -222,7 +318,7 @@ func _card_prefab(scene: Node2D, out: Dictionary, suffix: String, card: Dictiona
 	var slot: Node=located.player.source_nodes.get(located.offset)
 	if not slot is Node2D:return false
 	var card_out: Dictionary={}
-	var built: Dictionary=_scene_of(str(Page.GRADE_MEMBERS[grade]),_prefab_spec(Callable()),card_out)
+	var built: Dictionary=_scene_of(str(Page.GRADE_MEMBERS[grade]),_touch_spec(chosen) if chosen.is_valid() else _prefab_spec(Callable()),card_out)
 	if not built.get("ok",false):return false
 	(slot as Node2D).add_child(built.scene)
 	return _prefab_picture(built.scene,card_out,card.get("record",{}))
@@ -247,6 +343,7 @@ func _prefab_picture(scene: Node2D, out: Dictionary, raw: Dictionary) -> bool:
 func _popup(root: Node2D) -> Dictionary:
 	var spec: Dictionary={}
 	if popup in ["gacha","result"]:return _reveal_popup(root)
+	if popup=="collection":return _collection_popup(root)
 	var member: String={"retry":RETRY,"confirm":CONFIRM,"confirm_all":CONFIRM,"pick":PICK}[popup]
 	var card: Dictionary=shown(target) if popup!="confirm_all" else {}
 	match popup:
@@ -272,13 +369,13 @@ func _popup(root: Node2D) -> Dictionary:
 			spec["Btn_Close"]={"activate":Callable(self,"_close_popup")}
 			spec["Nd_Confirm/ListView"]={"exclude":true}
 			spec["Nd_Confirm/Nd_Card"]={"exclude":true}
-			spec["Nd_Confirm/Label_Card"]={"role":"source_text","text":"카드 %d장 전체 확정" % int(quote.count)}
+			spec["Nd_Confirm/Label_Card"]={"role":"source_text","text":"카드 %d장 선택 확정" % int(quote.count)}
 			var blocked: int=int(quote.get("blocked",0))
 			var detail: String="카드 %d장을 확정하고 목록에서 닫습니다." % int(quote.count)
 			if blocked>0:detail+="\n조건을 충족하지 않은 %d장은 대기 상태로 유지됩니다." % blocked
 			spec["Nd_Confirm/Label_01"]={"role":"source_text","text":detail}
 			spec["Nd_Confirm/Btn_Ok"]={"activate":Callable(self,"_confirm_all_results")}
-			spec["Nd_Confirm/Btn_Ok/Label"]={"role":"source_text","text":"전체 확정"}
+			spec["Nd_Confirm/Btn_Ok/Label"]={"role":"source_text","text":"선택 확정"}
 			spec["Nd_Confirm/Btn_No"]={"activate":Callable(self,"_close_popup")}
 		"pick":
 			spec["Nd_Popup_Daily/Btn_Close"]={"activate":Callable(self,"_close_popup")}
@@ -369,7 +466,7 @@ func _confirm_all_results() -> Dictionary:
 	popup=""
 	var value: Variant=_call("card523_swap_confirm_all",[token])
 	var done: Dictionary=value if value is Dictionary else {}
-	_message(("카드 전체 확정: %d장" % int(done.count)) if done.get("ok",false) else str(done.get("reason","전체 확정 실패")))
+	_message(("카드 선택 확정: %d장" % int(done.count)) if done.get("ok",false) else str(done.get("reason","선택 확정 실패")))
 	return _stage()
 
 func _choose(identity: String) -> Dictionary:
@@ -398,8 +495,34 @@ func _probability() -> Dictionary:
 	return {"ok":true}
 
 func _candidate_list() -> Dictionary:
+	if _open_candidates():return {"ok":true,"window":true}
 	_message(list_text(quote))
 	return {"ok":true}
+
+## The candidates with their equal shares in Common_Compose.
+func _open_candidates() -> bool:
+	if not is_open() or (quote.get("candidates",[]) as Array).is_empty():return false
+	_candidates=Probability.ready_for(_candidates,_pack,hud())
+	if _candidates==null:return false
+	var rows: Array=[]
+	for candidate: Dictionary in quote.candidates:
+		rows.append({"record":candidate.merged(record(str(target.category),str(candidate.get("identity",""))))})
+	var sentence: String="같은 등급 카드 %d종 중 1장이 나옵니다." % rows.size()
+	return _candidates.open(_parent.get_ref(),sentence,0,str(shown(target).grade),Probability.card_shares(rows),
+		{"Label_Title":"다시 뽑기 목록","Panel_Probability/Label_Title":"뽑기 확률","Panel_Detail/Label":"뽑기 확률 상세","row":"등급 카드"}).get("ok",false)
+
+## The candidate list's scene while it is open (it owns every press), else null.
+func probability_scene() -> Node2D:
+	return _candidates.input_scene() if _candidates!=null else null
+
+func close_probability() -> bool:
+	if probability_scene()==null:return false
+	_candidates.close()
+	return true
+
+func close() -> void:
+	close_probability()
+	super.close()
 
 ## 주의 사항: the feature's own rules (the original text is the cash / mileage
 ## notice TWILIGHT has no part of).
@@ -429,8 +552,10 @@ func _swap() -> Dictionary:
 	popup=""
 	if done.get("ok",false):
 		var after: Dictionary=done.get("pending",{}).get("result",{})
-		_message("다시 뽑기 결과: %s · 카드 확정으로 획득합니다" % str(after.get("name","")))
-		if _reveal_available():
+		# The flip shows the result itself; a message would tell it before.
+		if not _reveal_available():
+			_message("다시 뽑기 결과: %s · 카드 확정으로 획득합니다" % str(after.get("name","")))
+		else:
 			reveal={"category":str(target.category),"before":before,"after":{"name":str(after.get("name","")),"grade":str(after.get("grade","")),"record":record(str(target.category),str(after.get("identity","")))}}
 			popup="gacha"
 	else:_message(str(done.get("reason","다시 뽑기 실패")))
@@ -449,6 +574,134 @@ func _confirm_result() -> Dictionary:
 		reveal={"category":str(done.get("category","")),"after":{"name":str(got.get("name",raw.get("name",""))),"grade":str(got.get("grade",raw.get("grade",""))),"record":raw}}
 		popup="result"
 	return _stage()
+
+## --- 다시뽑기 카드 컬렉션 보기 (CardChange_Popup_CollectionView) ----------------
+
+func _open_collections() -> Dictionary:
+	if _visible_cards().is_empty():
+		_message("카드가 없습니다.")
+		return {"ok":false,"code":"card_change_collection_empty"}
+	if not _collection_ready():return _fail("source_card_change_collection_unavailable")
+	collection_card=0
+	collection_open=""
+	popup="collection"
+	return _stage()
+
+## Collections that need the card (the runtime's own rows).
+func _collections_of(category: String, identity: String) -> Array:
+	var owner: Object=world()
+	var runtime: Variant=owner.get("card_collections") if owner!=null else null
+	return runtime.snapshot(category,identity) if runtime is Object and not identity.is_empty() else []
+
+func _is_owned(category: String, identity: String) -> bool:
+	return (hud().get("card_collection_state") as Dictionary).get("owned",{}).get(category,{}).get(identity,false)==true
+
+## Whether `row` lacks nothing but this card.
+static func completes(row: Dictionary, category: String, identity: String) -> bool:
+	if row.get("completed",false) or not row.get("available",true):return false
+	for need: Dictionary in row.get("requirements",[]):
+		if need.get("met",false):continue
+		if need.get("awakened",false) or str(need.category)!=category or str(need.id)!=identity:return false
+	return true
+
+## Option lines (label, total) of `rows`' effects.
+static func option_lines(rows: Array) -> Array[String]:
+	var lines: Array[String]=[]
+	for row: Dictionary in rows:
+		for effect: Dictionary in row.get("effects",[]):lines.append(CollectionText.interval_description(effect))
+	return lines
+
+func _collection_popup(root: Node2D) -> Dictionary:
+	var all: Array=_visible_cards()
+	collection_card=clampi(collection_card,0,maxi(0,all.size()-1))
+	var chosen: Dictionary=shown(all[collection_card]) if not all.is_empty() else {"name":"","grade":"","record":{}}
+	var category: String=str(all[collection_card].category) if not all.is_empty() else ""
+	var identity: String=Cards.card_id(chosen.record) if not chosen.record.is_empty() else ""
+	var rows: Array=_collections_of(category,identity)
+	var gained: Array[String]=option_lines(rows.filter(func(row: Dictionary) -> bool:return completes(row,category,identity)))
+	var spec: Dictionary={"Nd_Popup_Daily/Btn_Close":{"activate":Callable(self,"_close_popup")},
+		"Nd_Popup_Daily/Nd_Option/Label_Name":GradeFx.name_spec(chosen,str(chosen.name)),
+		"Nd_Option/ListView/Label_Option":{"visible":false}}
+	for name: String in ["Fx_Popup_RightBottom","Fx_Popup_LeftUp"]:spec["Nd_Popup_Daily/"+name]={"exclude":true}
+	var out: Dictionary={}
+	var built: Dictionary=_scene_of(COLLECTION,spec,out)
+	if not built.get("ok",false):return built
+	root.add_child(built.scene)
+	var card_list: Dictionary=_swipe_list(built.scene,out,"Nd_Popup_Daily/ListView_Card",all.size(),COLLECTION_CARD,_collection_slot.bind(all))
+	if not card_list.get("ok",false):return card_list
+	var lines: Array=[]
+	var members: int=-1
+	for row: Dictionary in rows:
+		var id: String=str(row.id)
+		var on: bool=id==collection_open
+		lines.append({"member":COLLECTION_TITLE,"spec":{"Panel_Title/Sp_Normal":{"visible":not on},"Panel_Title/Sp_Selected":{"visible":on},
+			"Panel_Title/CheckBox":{"role":"checkbox","selected":on,"activate":Callable(self,"_toggle_collection").bind(id)},
+			"Panel_Title/Label_Title":{"role":"source_text","text":"%s (%d/%d)" % [str(row.name),int(row.met_count),(row.requirements as Array).size()]},
+			"Panel_Title/Label_Option":{"role":"source_text","text":short_options(option_lines([row]))}}})
+		if on:
+			members=lines.size()
+			lines.append({"member":COLLECTION_MEMBERS,"row":row})
+	var listed: Dictionary=_fill_list(built.scene,out,"Nd_Popup_Daily/ListView_Collection",lines)
+	if not listed.get("ok",false):return listed
+	for index: int in lines.size():
+		# Authored fully transparent: it only takes the touch of its line.
+		var box: Dictionary=_locate(listed.scenes[index],listed.outs[index],"Panel_Title/CheckBox")
+		if box.get("ok",false):box.player.source_nodes[box.offset].modulate.a=0.0
+	if members>=0:
+		var filled: Dictionary=_collection_members(listed.scenes[members],listed.outs[members],lines[members].row)
+		if not filled.get("ok",false):return filled
+	if gained.is_empty():gained=["없음"]
+	var texts: Array=gained.map(func(line: String) -> Dictionary:return {"Nd_Option/ListView/Label_Option":{"role":"source_text","text":line,"visible":true}})
+	var options: Dictionary=_repeat_template(built.scene,COLLECTION,"Nd_Option/ListView/Label_Option",texts,OPTION_STEP,Vector2.ZERO,OPTION_LINES)
+	if not options.get("ok",false):return options
+	return {"ok":true,"popup":popup,"cards":all.size(),"collections":rows.size(),"options":texts.size(),"identity":identity}
+
+## The effects of one collection on its title line.
+static func short_options(lines: Array[String]) -> String:
+	var text: String=""
+	for index: int in lines.size():
+		var next: String=lines[index] if text.is_empty() else text+", "+lines[index]
+		if not text.is_empty() and next.length()>36:return "%s 외 %d" % [text,lines.size()-index]
+		text=next
+	return text
+
+## A card of the top list: its name with the number of its collections.
+func _collection_slot(index: int, key: String, all: Array) -> Dictionary:
+	var entry: Dictionary=all[index]
+	var card: Dictionary=shown(entry)
+	var identity: String=Cards.card_id(card.record) if not card.record.is_empty() else ""
+	var out: Dictionary={}
+	var built: Dictionary=_scene_of(COLLECTION_CARD,{"Panel_Slot/Label_Card":GradeFx.name_spec(card,"%s (%d)" % [str(card.name),_collections_of(str(entry.category),identity).size()]),
+		"Panel_Slot/Nd_Select":{"visible":index==collection_card},
+		"Panel_Slot/Nd_Own":{"visible":_is_owned(str(entry.category),identity)}},out,key)
+	if built.get("ok",false):built["picture"]=_card_prefab(built.scene,out,"Panel_Slot/Nd_Card",card,Callable(self,"_choose_collection_card").bind(index))
+	return built
+
+func _choose_collection_card(_checked: bool, index: int) -> Dictionary:
+	if _dragged() or popup!="collection":return {"ok":true}
+	collection_card=index
+	collection_open=""
+	return _stage()
+
+func _toggle_collection(_checked: bool, id: String) -> Dictionary:
+	if _dragged() or popup!="collection":return {"ok":true}
+	collection_open="" if collection_open==id else id
+	return _stage()
+
+## The member cards of the opened collection; those still missing are dimmed.
+func _collection_members(scene: Node2D, out: Dictionary, row: Dictionary) -> Dictionary:
+	var specs: Array=[]
+	for need: Dictionary in row.requirements:
+		var raw: Dictionary=record(str(need.category),str(need.id))
+		if not Page.GRADE_MEMBERS.has(str(raw.get("grade",""))):continue
+		var spec: Dictionary=_touch_spec(func(_checked: bool) -> void:pass)
+		specs.append({"member":str(Page.GRADE_MEMBERS[str(raw.grade)]),"spec":spec,"raw":raw,"met":bool(need.get("met",false))})
+	var placed: Dictionary=_fill_list(scene,out,"Panel_Card/ListView",specs,NAN,true)
+	if not placed.get("ok",false):return placed
+	for index: int in specs.size():
+		_prefab_picture(placed.scenes[index],placed.outs[index],specs[index].raw)
+		if not specs[index].met:placed.scenes[index].modulate=preload("res://scripts/ui/catalog_card_ownership.gd").UNOWNED_ICON_TINT
+	return {"ok":true,"cards":specs.size()}
 
 ## --- Reveal (CardChange_Gacha / CardChange_Result) ----------------------------
 
