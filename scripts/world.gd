@@ -1103,6 +1103,8 @@ func _process_frame(delta: float) -> void:
 	# _patch523_craft_items_for_ids): no background warm build.
 	if _boot_static_indexes_loaded and not static_index_repair.done(): static_index_repair.tick(self, delta)
 	step = FRAME_HITCH.detail_next("world.begin", step)
+	dungeon_play.frame(delta)
+	step = FRAME_HITCH.detail_next("dungeon.orim_frame", step)
 	_slow_tick_delta += delta
 	_slow_tick_clock -= delta
 	if _slow_tick_clock <= 0.0:
@@ -1172,7 +1174,7 @@ func _process_frame(delta: float) -> void:
 	# the heal spell pass). Auto hunt itself keeps its per-frame cadence.
 	var heal_tick: Dictionary = ORIGINAL_AUTOSLOT.timer_step(auto_heal_sweep_elapsed, delta)
 	auto_heal_sweep_elapsed = float(heal_tick.elapsed)
-	var auto_active: bool = player.auto_enabled and not player.is_stunned() and charge_skill.is_empty()
+	var auto_active: bool = player.auto_enabled and not dungeon_play.hero_run() and not player.is_stunned() and charge_skill.is_empty()
 	if bool(heal_tick.fired):
 		ORIGINAL_AUTOSLOT.manager_callback(auto_active, true, _auto_quickslot_queued_pass, _auto_quickslot_spell_pass, _auto_quickslot_aux_pass)
 		FRAME_HITCH.detail("world.auto_slots", step)
@@ -3833,7 +3835,7 @@ func _cast_combat_skill_from_hud(skill_id: String) -> void:
 			hud.show_message("알 수 없는 스킬입니다")
 
 func _attack(automatic_acquisition: bool = false) -> void:
-	if death_recovery.blocked(): return
+	if death_recovery.blocked() or dungeon_play.hero_run(): return
 	if patch523_npc_spells.blocks("CannotAttack"): return
 	if _source_combat_targets_hidden(): return
 	if is_instance_valid(world_interactions) and world_interactions.primary_is_npc(): return
@@ -4947,7 +4949,7 @@ func _nearest_reachable_monster(max_distance: float, force_refresh: bool = false
 	return null
 
 func _select_monster(monster: TwilightMonster) -> void:
-	if not equipment523_can_detect(monster): return
+	if not equipment523_can_detect(monster) or monster.hero_magic_only: return
 	var locked: TwilightMonster = _equipment523_locked_target()
 	if locked != null and monster != locked:
 		hud.show_message("세트 효과가 유지되는 동안 공격 대상을 바꿀 수 없습니다")
@@ -6172,6 +6174,7 @@ func _play_original_level_up(reached: Array) -> void:
 	controller.play_level_up(int(reached[-1]), guidance)
 
 func _select_nearest_target() -> void:
+	if dungeon_play.hero_run(): return
 	# An explicit tap must retry even if AUTO recently cached a failed route.
 	var target: TwilightMonster = _nearest_reachable_monster(600.0, true)
 	if target == null:
@@ -13802,6 +13805,7 @@ func _active_skill_buff_total(key: String) -> int:
 
 func _active_skill_speed_multiplier() -> float:
 	var multiplier: float = 1.0
+	if dungeon_play.hero_run(): return multiplier
 	for value: Variant in active_skill_buffs.values():
 		if value is Dictionary:
 			multiplier = maxf(multiplier, float((value as Dictionary).get("speed", 1.0)))
@@ -15577,6 +15581,8 @@ func _effective_move_speed_multiplier() -> float:
 	return _stat_memo[memo_key]
 
 func _effective_move_speed_multiplier_uncached() -> float:
+	# 오림의 흔적: every ability is reset; only the run's own bonuses count.
+	if dungeon_play.hero_run(): return clampf(1.0+dungeon_play.modifier("move_speed")/100.0, 0.5, 2.5)
 	var multiplier: float = 1.0
 	var awakening_percent: float = 0.0
 	for record: Dictionary in _all_equipped_records():
