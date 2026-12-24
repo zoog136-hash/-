@@ -425,13 +425,14 @@ func auto_reach() -> void:
 			for item: String in t.resolved(entry[1][0]).get("items", {}): t.world.inventory[item] = 1000
 			t.world.inventory["화살"] = 1000
 			var group: int = int(row(int(t.resolved(entry[1][0]).source523.spell_id)).SpellGroupID)
-			if entry[0] == "요정": t.world.spell_group_conversion.restore({"schema":1, "source_snapshot":"patch523", "classes":{"요정":{"group":group, "count":0}}})
+			if entry[0] == "요정" and t.world.spell_group_conversion.settings.any(func(line: Dictionary) -> bool: return int(line.SpellGroupID) == group): t.world.spell_group_conversion.restore({"schema":1, "source_snapshot":"patch523", "classes":{"요정":{"group":group, "count":0}}})
 			t.world.selected_monster = t.spawn(Vector2(cells * 32.0, 0))
 			var id: String = str(t.record(entry[1][0]).id)
 			var kept: Variant = t.world.quickslots[0]
 			t.world.quickslots[0] = {"kind":"skill", "id":id, "skill_id":id, "auto":true}
 			got.append(t.world._run_auto_combat_quickslots())
 			t.world.quickslots[0] = kept
+		t.check(not t.world.spell_group_conversion.save_blocked, "the test's 속성 계열 can be saved")
 		t.check(got == [true, false], "AUTO %s, %s: within %s cells %s (%s)" % [entry[1][-1], entry[2], entry[3], got, t.world.hud.message_label.text])
 
 ## 이뮨 투 함 and what stands in for it, on oneself: MP, HP and material of the
