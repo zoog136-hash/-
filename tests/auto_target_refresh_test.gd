@@ -364,10 +364,19 @@ func run() -> void:
 	edge.dead = true
 	blocked.dead = true
 	moving_farther.dead = true
-	set_offset(world, near, Vector2i(11, 0))
+	moving.dead = true
+	# 탐색 범위 60 셀 around the AUTO start point; a target may cross the edge a
+	# little before it is dropped.
+	set_offset(world, near, Vector2i(62, 0))
+	set_offset(world, out_of_range, Vector2i(80, 0))
 	world._run_auto_hunt(9012)
-	check(world.auto_target == null and world.player.click_path.is_empty() and world.selection_path_calls == calls + 1,
-		"refresh drops an automatic target that left the radius without chasing distant candidates")
+	check(world.auto_target == near, "refresh keeps an automatic target just over the edge")
+	set_offset(world, near, Vector2i(70, 0))
+	calls = world.selection_path_calls
+	world._auto_target_refresh_ms = 0
+	world._run_auto_hunt(9013)
+	check(world.auto_target == null and world.player.click_path.is_empty() and world.selection_path_calls == calls,
+		"refresh drops an automatic target that left the range")
 
 	var manual_walk := PackedVector2Array([world.player.global_position + Vector2(64, 16)])
 	world.player.set_manual_click_path(manual_walk, manual_walk[0])
