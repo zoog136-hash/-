@@ -64,6 +64,7 @@ func _coupon_menu(world: Node, original: bool) -> void:
 		if not ck(is_instance_valid(options) and options.is_open() and options.tab == "info",
 				"original Option_All opens on 정보"): return
 		editor = options._coupon_editor
+		ck(editor.get_theme_color("font_color").is_equal_approx(Color8(239,180,53)), "the coupon field writes in the colour Option_Tab_Info gives it")
 		submit = _option_button(options, "Coupon/Btn_Confirm")
 		close = _option_button(options, "Nd_TopMenu/Btn_Close")
 	else:

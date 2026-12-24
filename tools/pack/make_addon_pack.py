@@ -3,7 +3,8 @@
 
 An add-on carries only what a later release needs on top of one game pack:
 original members picked from the published original/game ZIPs (nothing is
-regenerated or edited), add-on sections, or a regenerated startup/prebaked
+regenerated or edited), actors cooked after the base pack (--cooked-zip, a
+Twm cook-actors release made from the base pack's own bank), add-on sections, or a regenerated startup/prebaked
 seed folder whose producer key changed with the game code. It installs through
 the app's existing add-on path in one pick and extracts into the same root as
 the game pack (user://source523), so the runtime reads both as one tree.
@@ -101,6 +102,60 @@ def section_from_zip(spec: str):
     return section, moved, members
 
 
+def base_descriptor(paths):
+    """The base game pack's descriptor (its first part carries it)."""
+    for path in paths:
+        with zipfile.ZipFile(path) as archive:
+            if game.PREFIX + game.DESCRIPTOR in archive.namelist():
+                return json.loads(archive.read(game.PREFIX + game.DESCRIPTOR))
+    raise game.PackError("no base part carries the pack descriptor")
+
+
+def new_cooked_members(paths, record_path, base_paths, base):
+    """Actors of one later cook that the base pack does not have.
+
+    The phone reads cooked/<format>/actors/<file> by name, so a file the base
+    pack already has is never replaced: the same bytes are left out (a sprite
+    cooked as npc and effect may have one of the two already), other bytes are
+    refused. Returns the new members and the names left out. The cook must
+    be complete, without failures, and made from the base pack's bank: a
+    cooked entry is looked up by that bank's manifest SHA-256 and would never
+    be found otherwise. The effect index and cook record of a cook release
+    describe that release only and are left out.
+    """
+    record = json.loads(record_path.read_text(encoding="utf-8"))
+    wanted = {row["file"]: row["sha256"] for row in record.get("parts") or []}
+    game.require(wanted and {p.name for p in paths} == set(wanted), "--cooked-zip: every part of the cook record, and no other")
+    bank = base_descriptor(base_paths)["bank"]["manifest_sha256"]
+    game.require(record.get("bank_manifest_sha256") == bank, "the cook was made from another bank than the base pack's")
+    totals = record.get("totals") or {}
+    checked = record.get("verification") or {}
+    game.require(totals.get("bundles", 0) > 0 and totals.get("failed_bundles") == 0 and totals.get("failed_entries") == 0
+                 and checked.get("entries", 0) > 0 and checked.get("failed") == 0, "the cook record has failures or no verified entry")
+    members, same = [], []
+    for path in sorted(paths):
+        game.require(game.sha256_file(path) == wanted[path.name], f"{path.name}: differs from the cook record")
+        with zipfile.ZipFile(path) as archive:
+            index = game._part_index(archive, path.name)
+            game.require(index.get("cooked") is True and index["pack_id"] == record.get("cooked_id")
+                         and index.get("format") == record.get("format"), f"{path.name}: cooked identity")
+            for m in game._zip_members(archive, path, index, "addon", path.name):
+                folder, _, name = m.name.rpartition("/")
+                if name in ("cooked_manifest.json", "effect_index.bin"):
+                    continue
+                game.require(folder.count("/") == 2 and folder.startswith("cooked/") and folder.endswith("/actors")
+                             and name.endswith(".twca"), f"{path.name}: {m.name} is not a cooked actor")
+                if m.name in base:
+                    data = archive.read(game.PREFIX + m.name)
+                    game.require(base[m.name] == (len(data), hashlib.sha256(data).hexdigest()),
+                                 f"{m.name} is already in the base pack with other bytes")
+                    same.append(m.name)
+                    continue
+                members.append(m)
+    game.require(members, "the cook has no actor the base pack lacks")
+    return members, sorted(same)
+
+
 def build(args) -> dict:
     requires = args.requires
     base = {}
@@ -110,6 +165,7 @@ def build(args) -> dict:
         requires = base_id
     game.require(game.is_sha(requires), "--requires (or --base-zip) must name the base game pack id")
     members = []
+    cooked_same = []
     if args.members:
         wanted = json.loads(args.members.read_text(encoding="utf-8"))
         names = wanted.get("members") if isinstance(wanted, dict) else None
@@ -120,6 +176,10 @@ def build(args) -> dict:
         for name in sorted(set(names)):
             size, source = sources[name]
             members.append(game.Member(name, "addon", size, source))
+    if args.cooked_zip:
+        game.require(args.cooked_record and args.base_zip, "--cooked-zip needs --cooked-record and --base-zip")
+        cooked_new, cooked_same = new_cooked_members(args.cooked_zip, args.cooked_record, args.base_zip, base)
+        members += cooked_new
     startup = []
     for folder in args.startup_dir:
         raw = (folder / game.STARTUP_INDEX).read_bytes()
@@ -199,7 +259,9 @@ def build(args) -> dict:
             archive.close()
     report = {"addon_id": descriptor["addon_id"], "requires_pack_id": requires, "members": len(members),
               "bytes": sum(m.size for m in members), "parts": written, "startup": startup,
-              "sections": sorted(sections), "same_as_base": len(replaced)}
+              "sections": sorted(sections), "same_as_base": len(replaced),
+              "cooked": sorted(m.name for m in members if m.name.startswith("cooked/")),
+              "cooked_same_as_base": cooked_same}
     (out / "addon_pack_report.json").write_text(json.dumps(report, ensure_ascii=False, indent=1) + "\n")
     return report
 
@@ -210,6 +272,9 @@ def main(argv=None):
     parser.add_argument("--base-zip", type=Path, action="append", default=[], help="base game pack part (index is read)")
     parser.add_argument("--from-zip", type=Path, action="append", default=[], help="published ZIP to pick members from")
     parser.add_argument("--members", type=Path, help="{\"members\": [...]} to pick from --from-zip")
+    parser.add_argument("--cooked-zip", type=Path, action="append", default=[],
+                        help="part of a later cook-actors release whose new actors are added")
+    parser.add_argument("--cooked-record", type=Path, help="that release's cooked_manifest.json")
     parser.add_argument("--startup-dir", type=Path, action="append", default=[],
                         help="regenerated startup/prebaked folder (startup_bakes.json + <name>.bin)")
     parser.add_argument("--startup-zip", type=Path, action="append", default=[],

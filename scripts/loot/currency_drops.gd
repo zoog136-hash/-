@@ -1,6 +1,7 @@
 extends RefCounted
 ## Wallet currencies (user decision 2026-11-13: inventory key = wallet name).
-## Each wallet record names its original identity: the four coins are the
+## Each wallet record names its original identity: the four coins and 수호석
+## (registered only by the boxes that give it, source523_cash_packages) are the
 ## original ItemClass rows (patch523_item_inventory.COIN_WALLETS), 다이아 and
 ## 마일리지 the original MerchantGoods intangible bindings
 ## (source523_shop_runtime.INTANGIBLE_BINDINGS 2/1) and 다이아 also Currency 4.
@@ -11,7 +12,7 @@ const CURRENCY_NAMES = ["명예 코인", "변신 제작 코인", "마법인형 �
 const COIN_NAMES = ["명예 코인", "변신 제작 코인", "마법인형 제작 코인", "성물 제작 코인"]
 const DIAMOND: String = "다이아"
 const MILEAGE: String = "마일리지"
-const WALLET_ITEM_CLASS_IDS: Dictionary = {"명예 코인":3631, "변신 제작 코인":3242, "마법인형 제작 코인":3252, "성물 제작 코인":246058}
+const WALLET_ITEM_CLASS_IDS: Dictionary = {"명예 코인":3631, "변신 제작 코인":3242, "마법인형 제작 코인":3252, "성물 제작 코인":246058, "수호석":147672}
 const WALLET_INTANGIBLE_IDS: Dictionary = {"다이아":2, "마일리지":1}
 const WALLET_CURRENCY_IDS: Dictionary = {"다이아":4}
 const WALLET_DESC: String = "보유 재화 · 기존 인벤토리와 저장 데이터에 누적"

@@ -604,6 +604,10 @@ static func _previous(value: Variant) -> Dictionary:
 		for line: Variant in (value.errors as Array).slice(-PREVIOUS_EXIT.ERROR_LINES):
 			errors.append(PREVIOUS_EXIT.ascii(line, PREVIOUS_EXIT.ERROR_CHARS))
 	out["errors"] = errors
+	# Which run those lines are from (error_logger.gd).
+	var run: Variant = value.get("errors_run")
+	if run is Dictionary and not run.is_empty():
+		out["errors_run"] = _build(run).merged(_numbers(run, ["started_unix_utc", "lines"]))
 	out["previous_unfinished"] = _label(value.get("previous_unfinished"))
 	return out
 

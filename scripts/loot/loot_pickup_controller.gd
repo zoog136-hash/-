@@ -19,6 +19,8 @@ const DEFINITIONS = preload("res://scripts/resources/current523_definition_rows.
 const PICKUP_TEXT_SOURCE := "d5192c3c735ff95c6b181bf2d4d77448d8b562fdb28dbd43f897fa4eae1f4832:25031173"
 const PICKUP_ONE := "%param%(을)(를) 획득하였습니다."
 const PICKUP_MANY := "%param% {0}개를 획득하였습니다."
+const RULES = preload("res://scripts/loot/loot_pickup_rules.gd")
+var rules := RULES.new()
 var world: Node
 var player: TwilightPlayer
 var manager: TwilightGroundLootManager
@@ -349,11 +351,18 @@ func _ranked_candidates(automatic: bool, limit: int) -> Array[String]:
 	var other_batch: int = roundi(SCAN_RADIUS * 10.0) + 1
 	var weighing: bool = automatic and not too_heavy.is_empty()
 	var room: int = int(world._pickup_weight_room()) if weighing else 0
+	rules.refresh()
+	var filtering: bool = rules.filters(automatic)
+	var limited: bool = automatic and rules.weight_percent > 0
+	var limit_room: int = rules.weight_room(world) if limited else 0
 	for id: String in manager.nearby_view_ids(origin, SCAN_RADIUS):
 		if float(blocked.get(id, 0)) > clock: continue
 		if weighing and too_heavy.has(id) and too_heavy[id] > room: continue
 		var row: Dictionary = manager.records.get(id, {})
 		if row.is_empty() or (automatic and bool(row.get("player_dropped", false))): continue
+		if filtering:
+			var item: Dictionary = manager.floor_item_record(row)
+			if not rules.allows(item, automatic) or (limited and not rules.fits(world, item, int(row.quantity), limit_room)): continue
 		var coords: Array = row.position
 		var distance: float = origin.distance_to(Vector2(float(coords[0]), float(coords[1])))
 		if not (distance <= SCAN_RADIUS): continue
@@ -369,7 +378,9 @@ func _ranked_candidates(automatic: bool, limit: int) -> Array[String]:
 		if ranks.size() > limit: ranks.pop_back(); ids.pop_back()
 	return ids
 
-func run_auto() -> bool:
+## `idle`: AUTO has nothing to attack. With 아이템 우선 획득 Off only that call
+## walks to a floor item.
+func run_auto(idle: bool = false) -> bool:
 	if not player.auto_enabled:
 		_auto_route_work.clear()
 		return false
@@ -377,6 +388,8 @@ func run_auto() -> bool:
 	if player.has_manual_movement():
 		_auto_route_work.clear()
 		return true
+	rules.refresh()
+	if not idle and not rules.loot_first: return false
 	if mode == "auto":
 		if _advance_target(): return true
 	if scan_time > 0 and seen_revision == manager.revision: return false

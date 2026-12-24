@@ -28,6 +28,7 @@ extends RefCounted
 ## The rows come from the worn items' enchant rows, their direct ItemBonus rows
 ## and the drawn mythic slots (item_invoke_replacement523). Read at runtime from
 ## the definition rows: the baked equipment_rules model is unchanged.
+const OPTION_PREFS = preload("res://scripts/ui/original_ui/source_option_prefs.gd")
 const SOURCE = preload("res://scripts/resources/current523_definition_rows.gd")
 const DEFENCE = preload("res://scripts/crafting/defence_spell523.gd")
 const COMBAT = preload("res://scripts/crafting/patch523_equipment_combat.gd")
@@ -288,7 +289,7 @@ static func on_hit(world: Node, target: Node, attack_kind: String, main_target: 
 			if not is_instance_valid(victim) or bool(victim.get("dead")): continue
 			var amount: int = damage_to(world, effect, victim)
 			if amount > 0: hits += 1; total += amount
-			if world.option_awakening != null and int(effect.sprite) > 0: world.option_awakening.combat.emit_sprite(int(effect.sprite), victim)
+			if world.option_awakening != null and int(effect.sprite) > 0 and OPTION_PREFS.invoke_effects(): world.option_awakening.combat.emit_sprite(int(effect.sprite), victim)
 		world.original_skills.equipment_source_depth -= 1
 		fired.append({"option": int(option.ID), "spell": int(effect.id), "item": entry.item_name, "targets": victims.size(), "hits": hits, "damage": total})
 		if world.get("hud") != null and world.hud.has_method("append_log"):
