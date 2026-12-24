@@ -395,7 +395,8 @@ func _large_lists(window: RefCounted, fake: FakeMarket) -> void:
 	window._scroll_to(key,state.min)
 	check(state.mounted.has(239) and state.mounted.size()<12,"last listing stays reachable with bounded live rows")
 	button=_row_action(state.mounted.get(239),&"_listing_pressed")
-	check(button.is_valid() and button.call().get("ok",false) and window.popup_key=="approx:40001:239","last listing opens the exact purchase popup")
+	var bought: Dictionary=button.call() if button.is_valid() else {}
+	check(bought.get("ok",false) and window.popup_key=="approx:40001:239","last listing opens the exact purchase popup: %s %s" % [window.popup_key,str(bought).left(200)])
 
 static func _row_action(scene: Node2D, method: StringName) -> Callable:
 	if not is_instance_valid(scene):return Callable()

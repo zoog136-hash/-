@@ -197,7 +197,7 @@ func _stage() -> Dictionary:
 var _shown_spec: Dictionary={}
 var _popup_scene: Node2D
 
-func _update(lists: Array[String]) -> Dictionary:
+func _update(lists: Array) -> Dictionary:
 	if not is_open():return _stage()
 	var before: Dictionary=_shown_spec
 	if not _write_changes(before,_spec()):return _stage()
@@ -228,7 +228,14 @@ func _update_filter() -> Dictionary:
 	if not is_open() or popup!="filter":return _stage()
 	var spec: Dictionary=_filter_spec()
 	var before: Dictionary={}
-	for path: String in spec:before[path]=_shown_spec.get(path,{})
+	for path: String in spec:
+		before[path]=_shown_spec.get(path,{})
+		# The step sliders wake up with an element (no bound state of the scene).
+		if spec[path].get("role")!="source_slider" or before[path].get("displaystate",true)==spec[path].get("displaystate",true):continue
+		var slider: Dictionary=_locate(_scene,_out,path)
+		if not slider.get("ok",false):return _stage()
+		slider.player.source_nodes[slider.offset].get_meta("source_slider").set_enabled(spec[path].displaystate)
+		before[path]=before[path].merged({"displaystate":spec[path].displaystate},true)
 	var whole: Dictionary=_shown_spec
 	if not _write_changes(before,spec):return _stage()
 	_shown_spec=whole.merged(spec,true)
@@ -1182,7 +1189,7 @@ func _listing_pressed(key: String) -> Dictionary:
 	_close_item_details()
 	popup="buy"
 	popup_key=key
-	if not is_open():return _stage()
+	if not is_open() or not last_result.get("filled") is Dictionary:return _stage()
 	var shown: Dictionary=_mount_popup(_scene)
 	if not shown.get("ok",false):return _stage()
 	last_result.filled["popup_member"]=shown.member
