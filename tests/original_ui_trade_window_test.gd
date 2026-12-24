@@ -364,8 +364,10 @@ func _popups(window: RefCounted) -> void:
 	var links: Array[Dictionary]=[{"recipe_id":"r"}]
 	window._craft_memo[40001]=links
 	window._item_pressed(40001)
-	var shown: Dictionary=window._shown_spec
-	check(not shown[WINDOW.SEARCH+"Btn_Collection"].visible and shown[WINDOW.SEARCH+"Btn_Production"].visible,"제작 이동 alone when the item has no collection")
+	var links_at: Array=["Btn_Collection","Btn_Production"].map(func(name: String) -> float:
+		var found: Dictionary=window._locate(window._scene,window._out,WINDOW.SEARCH+name)
+		return (found.player.source_nodes[found.offset] as Node2D).position.x)
+	check(links_at[1]-links_at[0]>=187.0,"컬렉션 이동 and 제작 이동 stand side by side: %s" % [links_at])
 
 func _large_lists(window: RefCounted, fake: FakeMarket) -> void:
 	fake.large_count=240

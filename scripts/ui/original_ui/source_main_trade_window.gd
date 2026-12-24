@@ -429,10 +429,10 @@ func _search_spec() -> Dictionary:
 			spec[r+"Nd_TitleBar/Btn_Sort_Up_%d" % index]={"visible":on and sort_up,"activate":Callable(self,"_sort_pressed").bind(index)}
 			spec[r+"Nd_TitleBar/Btn_Sort_Down_%d" % index]={"visible":on and not sort_up,"activate":Callable(self,"_sort_pressed").bind(index)}
 		var collection: bool=_has_collection(result_item)
-		var crafts: bool=not _craft_links(result_item).is_empty()
-		spec[SEARCH+"Btn_Collection"]={"visible":collection or not crafts,"activate":Callable(self,"_collection_pressed"),"displaystate":collection}
+		spec[SEARCH+"Btn_Collection"]={"visible":true,"activate":Callable(self,"_collection_pressed"),"displaystate":collection}
 		spec[SEARCH+"Btn_Collection/Normal"]={"visible":collection}
 		spec[SEARCH+"Btn_Collection/Disabled"]={"visible":not collection}
+		var crafts: bool=not _craft_links(result_item).is_empty()
 		spec[SEARCH+"Btn_Production"]={"visible":crafts,"activate":Callable(self,"_production_pressed")}
 		spec[SEARCH+"Btn_Production/Normal"]={"visible":true}
 		spec[SEARCH+"Btn_Production/Disabled"]={"visible":false}
