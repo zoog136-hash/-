@@ -42,7 +42,8 @@ static func install(catalog) -> void:
 		if entry.has("summary"):
 			record["desc"] = str(entry.summary)
 			record["runtime_desc"] = record.desc
-		if entry.has("note"): # after the amount read from the rows
+		if entry.has("note"): # after the amount; _apply_reference_heal writes that anew from the rows
+			record["heal_note"] = str(entry.note)
 			for field: String in ["desc", "runtime_desc"]: record[field] = (str(record.get(field, "")) + " " + str(entry.note)).strip_edges()
 		if record.has("design_provenance"):
 			for field: String in entry.get("set", {}).keys() + ["local_kind"]:
@@ -62,9 +63,10 @@ func _take_water_life() -> float:
 	world.active_skill_buffs.erase(_water_life_name())
 	return float(buff.heal_scale)
 
-## A cast healing spell under 워터 라이프, which it ends (IsEraseOnHealed).
-func healing(skill: Dictionary, amount: int) -> int:
-	return int(amount * _take_water_life()) if amount > 0 and str(skill.get("mode", "")) in ["heal", "local_heal"] else amount
+## The amount of a healing spell the character casts: 워터 라이프 doubles it and
+## ends (IsEraseOnHealed). A proc, a potion or a spell that only cures never asks.
+func healing(amount: int) -> int:
+	return int(amount * _take_water_life()) if amount > 0 else amount
 
 func after_heal(skill: Dictionary) -> void:
 	if str(skill.get("id", "")) != NATURE: return

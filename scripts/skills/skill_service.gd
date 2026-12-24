@@ -744,7 +744,7 @@ func _commit_held_cast(skill: Dictionary, mode: String, target: TwilightMonster,
 				amount=int(dice.base)+int(world._spell_power_stat()*sp_scale)
 				for _die: int in range(clampi(int(dice.number),0,100)):
 					amount+=int((int(dice.sides)+1)/2.0) if bool(dice.average) else world.rng.randi_range(1,maxi(1,int(dice.sides)))
-			heal(skill, amount)
+			heal(skill, elf523.healing(amount))
 			elf523.after_heal(skill)
 			if bool(skill.get("show_recovery_buff",false)) and skill.get("stats",{}).is_empty():apply_buff(skill)
 			if bool(skill.get("stealth_after", false)): apply_buff(skill, true)
@@ -1802,7 +1802,6 @@ func dispel_active_buff(name: String) -> bool:
 func heal(skill: Dictionary, amount: int) -> void:
 	var maximum: int = world._effective_max_hp()
 	var before: int = world.hp
-	amount = elf523.healing(skill, amount)
 	var effective := maxi(0, amount + int(stat("lfe") * float(skill.get("lfe_scale", 0))))
 	if str(skill.get("mode",""))=="heal" and world.get("growth")!=null: effective = world.growth.magic_healing(effective)
 	effective=world.card_collections.magic_heal(effective)

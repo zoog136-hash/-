@@ -124,6 +124,18 @@ func water_life() -> void:
 	# Not a healing spell: a proc's own HP, a regeneration.
 	skills.heal({"id":"x", "mode":"proc"}, 10)
 	check(world.active_skill_buffs.has(NATURE), "a proc's HP is no healing spell")
+	# Nor one that worn equipment sets off, though its record is a healing spell.
+	world.hp = 1
+	skills.heal({"id":"x", "mode":"heal"}, 10)
+	world._use_potion()
+	check(world.active_skill_buffs.has(NATURE), "nor equipment's or a potion's")
+	# Another job has no 네이쳐스 블레싱.
+	var kept: Dictionary = world.active_skill_buffs.duplicate(true)
+	world.job_class = "마법사"
+	world._prune_active_skill_buffs_for_current_job()
+	world.job_class = "요정"
+	check(not world.active_skill_buffs.has(NATURE), "a change of job ends it")
+	world.active_skill_buffs = kept
 	# Kept over a save, a reload and a change of map; gone after its time.
 	world._save_game(true)
 	world.active_skill_buffs.clear()
@@ -489,7 +501,11 @@ func guardian_life() -> void:
 	skills.summons.tick(0.01)
 	var aura: Array = [skills.stat("stunAccuracy") - before[0], skills.stat("referenceReductionIgnore") - before[1]]
 	check(aura == [buff_value(59582, "HitSpecialResistance") / 10000.0, float(buff_value(59582, "PierceDamageReduction"))], "the aura 59582: %s" % [aura])
+	var stunner: Dictionary = catalog.resolve(catalog.record_for(STUN))
+	var victim: TwilightMonster = spawn(Vector2(200, 0))
+	var with_aura: float = skills.status.chance(stunner, victim, world)
 	skills.summons.command("dismiss")
+	check(is_equal_approx(with_aura - skills.status.chance(stunner, victim, world), aura[0] / 100.0), "the aura's 10 %% reaches 엘리멘탈 스턴: %s" % with_aura)
 	check(skills.stat("stunAccuracy") == before[0] and not world.active_skill_buffs.has(GUARDIAN), "dismissed: no aura left")
 	summon()
 	skills.summons.tick(0.01)
@@ -519,3 +535,9 @@ func guardian_life() -> void:
 	world.mp = 3000
 	world.inventory["정령옥"] = 99
 	check(not cast(GUARDIAN) and not said.is_empty() and world.mp == 3000, "정령옥 100: " + said)
+	# The real death ends the guardian and 워터 라이프.
+	summon([NATURE])
+	give_water_life()
+	world.hp = 0
+	world._respawn_player("검증")
+	check(world.death_recovery.blocked() and not skills.summons.active() and not world.active_skill_buffs.has(NATURE) and not world.active_skill_buffs.has(GUARDIAN), "dead: neither is left")
