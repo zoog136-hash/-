@@ -37,6 +37,8 @@ const PARTIAL := [896,44822,113032,113042,113052,113062,113072,113082,113092,113
 const DIAMOND := [111254,243874,344181,344691,355333,355343]
 ## Full original total, only other test rows left out: as before.
 const UNCHANGED := [137633,133613,138603,169433,188734]
+## Retired "(이벤트)" card boxes NpcItemDropView lists; every card in them is a test row.
+const RETIRED_BOXES := [122291,122301,131521,131531,141634,141644]
 ## 희귀 제작 비법서 and the twelve boxes NpcItemDropView lists.
 const ROW_DROPS := [754,162513,120682,162232,197451,259483,259493,208092,168843,259503,259513,344181,111254]
 var world: Node
@@ -235,6 +237,9 @@ func openings() -> void:
 func candidates(identity: Dictionary) -> Dictionary:
 	return gate.candidates_for_roll(identity, world.loot_catalog) if gate != null else DROPS.candidates_for_roll(identity, world.loot_catalog)
 
+func identity_of(npc: Dictionary) -> Dictionary:
+	return {"kind":DROPS.KIND, "source_input_identity":SOURCE.identity(), "current_source_admitted":true, "source_npc_id":int(npc.ID), "source_sprite_id":npc.Sprite, "source_desc_id":npc.DescId, "source_name":npc.Name, "source_clock_offset_minutes":540}
+
 func row_drops() -> void:
 	for id: int in ROW_DROPS:
 		var identity: Dictionary = {}
@@ -243,7 +248,7 @@ func row_drops() -> void:
 		for row: Dictionary in SOURCE.related("NpcItemDropView", "ItemClassID", id):
 			if int(row.RequiredQuestID) != 0: continue
 			var npc: Dictionary = SOURCE.row("NpcClass", int(row.NpcClassID))
-			identity = {"kind":DROPS.KIND, "source_input_identity":SOURCE.identity(), "current_source_admitted":true, "source_npc_id":int(npc.ID), "source_sprite_id":npc.Sprite, "source_desc_id":npc.DescId, "source_name":npc.Name, "source_clock_offset_minutes":540}
+			identity = identity_of(npc)
 			groups = candidates(identity)
 			tried += 1
 			if groups.has(str(id)) or tried == 8: break
@@ -258,6 +263,11 @@ func row_drops() -> void:
 		check(STACK.bag_refusal(world, spec).is_empty(), "%d opens" % id)
 		# A test card row is given as a usable item of the same card or the card itself.
 		for reward: Dictionary in spec.rewards: check(reward.has("approx_card") or not test_item(int(reward.item_class_id)), "%d holds excluded reward %d" % [id, int(reward.item_class_id)])
+	# A retired "(이벤트)" box with a test reward takes no place in the draw.
+	for id: int in RETIRED_BOXES:
+		for row: Dictionary in SOURCE.related("NpcItemDropView", "ItemClassID", id):
+			var npc: Dictionary = SOURCE.row("NpcClass", int(row.NpcClassID))
+			check(not candidates(identity_of(npc)).has(str(id)), "retired box %d takes no slot of NPC %d" % [id, int(npc.ID)])
 	var book: Dictionary = GACHA.table(int(GACHA.spec(754).gacha_id), STACK.current_class(world))
 	check(book.ok and book.entries.all(func(entry: Dictionary) -> bool: return not test_item(int(entry.row.ItemClassID)) and DUMMY.item_evidence(SOURCE.row("ItemClass", int(entry.row.ItemClassID))).is_empty()), "희귀 제작 비법서 never makes an excluded item")
 	if not check(gate != null, "reward row reader"): return

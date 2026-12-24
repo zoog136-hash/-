@@ -10,8 +10,12 @@ extends RefCounted
 ## The item's static verdict is kept once per item in the drop owner's memo;
 ## this removes those findings from it before the first binding. An item that is
 ## itself excluded, a missing reference and every other condition still block.
+## A retired item keeps its whole verdict: without it, an "(이벤트)" card box that
+## never had a place in the draw would take one as an empty slot
+## (patch523_monster_drops retired_drop_slots) and lower the other drops.
 const DROPS = preload("res://scripts/loot/patch523_monster_drops.gd")
 const FRAME_HITCH = preload("res://scripts/boot/frame_hitch_log.gd")
+const RETIRED = preload("res://scripts/loot/retired_runtime_items523.gd")
 const CHECKED: String = "reward_rows_checked"
 const REWARD_PATHS: Array[String] = [".bag.entities[", ".gacha_craft.groups["]
 
@@ -39,7 +43,7 @@ static func prepare(identity: Dictionary) -> void:
 	if document.is_empty() or document.has(CHECKED): return
 	for id: String in document.source_item_references:
 		var detail: Dictionary = document.source_item_references[id]
-		if detail.is_empty() or detail.get("excluded", false): continue
+		if detail.is_empty() or detail.get("excluded", false) or RETIRED.DISPLAY_IDS.item(int(id)): continue
 		DROPS._document_item_condition(document, id, detail)
 		var memo: Dictionary = document._static_item_conditions[id]
 		if memo.has(CHECKED): continue
