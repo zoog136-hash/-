@@ -4,6 +4,7 @@ const COPY = preload("res://scripts/ui/original_ui/source_destination_copy.gd")
 const SPRITE_COPY = preload("res://scripts/ui/original_ui/source_sprite_back_buffer.gd")
 const BLEND = preload("res://scripts/ui/original_ui/source_blend.gd")
 const MATERIAL = preload("res://scripts/ui/original_ui/source_material.gd")
+const RADIAL = preload("res://scripts/ui/original_ui/source_radial_fill.gd")
 const PANEL = preload("res://scripts/ui/original_ui/source_panel.gd")
 const PARTICLE = preload("res://scripts/ui/original_ui/source_particle.gd")
 var checks: int = 0
@@ -67,6 +68,22 @@ func run() -> void:
 	sprite.use_parent_material = true
 	check(sync([copy]) == 1,"inherited material is conservative even with fixed local shader")
 	sprite.use_parent_material = false
+	# Shaders that read only their own picture never copy, on either policy; an
+	# edit of one brings its copy back.
+	for exact_policy: bool in [false,true]:
+		BLEND.screen_copy_available = exact_policy
+		for own: ShaderMaterial in [MATERIAL.original_default(texture),MATERIAL.original_default(texture,true),MATERIAL.for_blend(texture,"770:1"),MATERIAL.gray_blur(texture)]:
+			sprite.material = own
+			check(not own.shader.code.contains("hint_screen_texture") and sync([copy]) == 0,"a picture-only shader needs no copy, exact policy "+str(exact_policy))
+		sprite.material = null
+		check(RADIAL.apply(sprite,0.4) and not (sprite.material as ShaderMaterial).shader.code.contains("hint_screen_texture") and sync([copy]) == 0,"a radial gauge needs no copy, exact policy "+str(exact_policy))
+		RADIAL.set_fill_ratio(sprite,0.7)
+		check(sync([copy]) == 0,"nor with another ratio")
+	RADIAL.shader().code += "\n// changed\n"
+	check(sync([copy]) == 1,"an edited gauge shader is copied for again")
+	RADIAL._shader = null
+	sprite.remove_meta("source_radial_fill")
+	BLEND.screen_copy_available = false
 	var unknown := ShaderMaterial.new()
 	unknown.shader = Shader.new()
 	unknown.shader.code = "shader_type canvas_item; void fragment() { COLOR=texture(TEXTURE,UV); }"
@@ -88,7 +105,10 @@ func run() -> void:
 	sprite.hide()
 	check(sync([copy]) == 0,"hidden exact sprite remains copy-disabled")
 	sprite.show()
-	# Real emitter quad creation and per-particle private display materials.
+	# Real emitter quad creation and per-particle private display materials. A
+	# copy-free emitter now draws itself (source_particle_one_item_test); the
+	# sprites and their copy rules stay for the exact blends.
+	PARTICLE.one_item = false
 	var pack := FakePack.new()
 	pack.image = texture
 	var before_emitter: int = RenderingServer.frame_pre_draw.get_connections().size()
@@ -137,5 +157,6 @@ func run() -> void:
 	PANEL._layer_material = null
 	BLEND._cache.clear()
 	BLEND.screen_copy_available = was
+	PARTICLE.one_item = true
 	print("SOURCE_UI_COPY_POLICY_RESULT ",JSON.stringify({"checks":checks,"failures":failures,"synthetic_only":true}))
 	quit(0 if failures.is_empty() else 1)

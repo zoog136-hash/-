@@ -175,7 +175,7 @@ func chances(actor: TwilightMonster) -> Dictionary:
 	var out: Dictionary = {}
 	for kind: String in ["melee", "ranged"]:
 		var ordinary: int = world._effective_er() if kind == "ranged" else world._effective_dg()
-		out["in_" + kind] = snappedf(world._monster_hit_chance(actor, kind) * 100.0 + 3.0 * ordinary, 0.001)
+		out["in_" + kind] = snappedf(world._monster_hit_chance(actor, kind) * 100.0 + world.monster_hit_multiplier(actor) * ordinary, 0.001)
 		out["out_" + kind] = snappedf(world.original_skills.physical_hit_chance(0, actor, kind) * 100.0, 0.001)
 	world.original_skills.status.remove_modifiers(actor, "fixture")
 	return out

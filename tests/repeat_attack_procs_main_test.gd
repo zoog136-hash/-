@@ -97,8 +97,13 @@ func real_casts() -> void:
 	world.player.camera.reset_smoothing()
 	var record: Dictionary = catalog.record_for(TRIPLE)
 	skills.progression.on[str(record.id)] = true
+	# AI users hunt by shares of a monster's HP: one passing by killed the target
+	# (2,000,000,000 HP) in a few hits, and nothing is shot at a dead one.
+	world.ai_users.set_enabled(false)
+	check(world.ai_users.actors.is_empty() and not world.ai_users.enabled(), "no AI user hunts here")
 	world.set_process(true)
 	world.player.set_physics_process(true)
+	var refused: Array = []
 	var casts: int = 0
 	for turn: int in 12:
 		world.skill_cooldowns.clear()
@@ -108,7 +113,12 @@ func real_casts() -> void:
 		certain(SHOOTING)
 		var hits: int = int(skills.event_counts.get(str(record.id), 0))
 		var before: int = count_of(SHOOTING)
-		if not skills.progression.try_repeat(target): continue
+		skills.progression.last_repeat_refusal = "no reason given"
+		if not skills.progression.try_repeat(target):
+			refused.append({"turn":turn, "why":skills.progression.last_repeat_refusal, "target":"alive" if is_instance_valid(target) and not target.dead else "dead",
+				"player HP":world.hp, "stunned":world.player.is_stunned(), "attack pending":not world.pending_attack.is_empty()})
+			await physics_frame
+			continue
 		casts += 1
 		for frame: int in 240:
 			await physics_frame
@@ -116,7 +126,7 @@ func real_casts() -> void:
 		hits = int(skills.event_counts.get(str(record.id), 0)) - hits
 		check(count_of(SHOOTING) - before == mini(hits, 1), "cast %d: %d arrows landed, %d procs" % [turn, hits, count_of(SHOOTING) - before])
 	evidence["real_casts"] = casts
-	check(casts >= 10, "the toggle really shot: %d of 12, %s" % [casts, skills.progression.last_repeat_refusal])
+	check(casts == 12, "the toggle really shot: %d of 12, %s" % [casts, refused])
 	world.set_process(false)
 	world.player.set_physics_process(false)
 

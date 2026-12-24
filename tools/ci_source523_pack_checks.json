@@ -24,11 +24,17 @@
   "ai_user_critical_effect_main_test": {
    "reason": "AI 유저 치명타가 몬스터와 같은 원본 치명타 그림을 그리는지 실제 Main에서 확인"
   },
+  "rules523_procs_main_test": {
+   "reason": "지배석 권능 15종과 실행처가 없던 장비·신화 무기 발동 옵션이 원본 확률·위력·효과로 실제 Main에서 발동하는지 확인"
+  },
   "gunner_spells523_main_test": {
    "reason": "총사 523 스킬 11개의 습득·비용·확률·효과·해제를 원본 행과 실제 Main에서 확인"
   },
   "original_proc_warrior_main_test": {
    "reason": "투사 발동 패시브의 확률·위력·효과를 원본 행과 실제 Main에서 확인"
+  },
+  "pvp_ranking_main_test": {
+   "reason": "PVP 랭킹의 순위대·버프 값·규칙 글을 원본 행과 비교하고, 실제 Main의 PVP북에서 목록·상세·도움말을 터치하고 수요일 경계 뒤 랭커 버프(AI 유저 상대 무기 치명타 포함)와 순위 100개 목록을 확인"
   },
   "skill_original_effects_main_test": {
    "reason": "13개 직업의 스킬 효과를 원본 523 행·설명문과 실제 Main에서 한 번에 대조 (tests/skill_effects523/)"
@@ -357,10 +363,10 @@
    "reason": "Needs the original 523 Lands: a character logging in under the real Loading condition (paused tree, twilight_loading) comes back on its saved spot (글루딘 마을 on Land 4, and 클라우디아 Land 7783), twice in a row, not in the Giran start village."
   },
   "source_death_popup_main_test": {
-   "reason": "Needs the original pack and UI pack: a saved death on actual Main shows the original DeathPenalty_Popup_Recovery after ConstantData 11091 (2 s), its 재시작 tap revives in the restart village, a PvP death with a worn death-stat item shows 손실 방어 and Fx_Defense, and an unsaved death keeps the retry overlay. The item-loss slot is reported as a partial: the death rules match no 523 item for item loss."
+   "reason": "Needs the original pack and UI pack: a saved death on actual Main shows the original DeathPenalty_Popup_Recovery after ConstantData 11091 (2 s), its 재시작 tap revives in the restart village, a PvP death by a killer with 죽음 shows 추가 손실 and Fx_Loss, and an unsaved death keeps the retry overlay. The item-loss slot is reported as a partial: the death rules match no 523 item for item loss."
   },
   "death_stat_native_items_main_test": {
-   "reason": "Needs the original pack: worn 523 gear with the original KarmaDeath stat (ItemBonus BonusType 3103) reduces the experience lost on a real death (same death with and without the gear), counts once per worn item, stays capped, keeps the plain-number match, shows 손실 방어 in the original popup, and item loss stays off with the roll forced."
+   "reason": "Needs the original pack: worn 523 gear with the original KarmaDeath stat (ItemBonus BonusType 3103) is read and does not lower the wearer's own loss on a real death (same death with and without the gear), counts once per worn item, stays capped, keeps the plain-number match, shows no 손실 방어 in the original popup, and item loss stays off with the roll forced."
   },
   "event_pictures523_main_test": {
    "reason": "순간이동·막기·터치·묘비·부활 등 한 번 나오는 원본 그림이 게임의 해당 사건에서 나오는지 실제 Main에서 확인"
@@ -384,6 +390,10 @@
   },
   "drop_effect_shared_bank_test": {
    "reason": "Require the original drop effect of every grade to draw the same frames when its bank is shared."
+  },
+  "rules523_drop0_main_test": {
+   "timeout": 600,
+   "reason": "축복 0일 때의 드롭을 원본 ItemClass.EinasadLevel과 드롭 아이템 2,379종 전체로 비교하고, 퀘스트에 필요한 아이템이 계속 나오는지와 보스 처치(축복 0·1·드래곤의 보호)를 실제 Main에서 확인"
   },
   "table_effect_sprites523_test": {
    "reason": "원본 표가 가리키는 지속 표시·텔레포트·특수 이펙트 그림을 굽기 도구가 빠짐없이 요청하는지 표 전체로 확인"
@@ -442,6 +452,10 @@
    "args": ["--dungeon-time"],
    "reason": "상아탑으로 가는 모든 길과, 하루 이용 시간을 다 썼을 때 카드 표시·이유·충전 창을 실제 Main에서 확인한다."
   },
+  "castle_sieges523_main_test": {
+   "args": ["--castle-sieges"],
+   "reason": "Needs the original definitions, maps 13225 and 13496 and the bodies of their gates, statues and towers on actual Main: 기란 성 is declared for 10,000 명예 코인 (free with another castle) and 아덴 성 only by 기란 성's holder, both sieges run on their own ground from the camps through both walls, the four seals and the tower to the crown, their buff, the way home, the inner castle and the castle's own 전리품. Without the pack only the calendar of the three castles runs."
+  },
   "kent_castle_war_main_test": {
    "args": ["--kent-castle"],
    "reason": "켄트 성 공성전(선포, 성문·서문·동문·수호탑, 면류관, 수성, 놓친 일요일, 저장, 원본 공성 창, 3분 안내)을 원본 아덴 필드의 실제 Main에서 확인한다."
@@ -463,6 +477,10 @@
   },
   "boss_route_main_test": {
    "reason": "Lead a real boss of 오만의 탑 to places whose bounded route search fails (going home, chasing the player, answering an AI user) and measure on actual Main that it never stands still."
+  },
+  "boss_change_target_main_test": {
+   "timeout": 1200,
+   "reason": "Needs the original NpcAttack rows on actual Main: 오만한 우그누스 (53703) turns between the player and an AI user by the ChangeTarget of its attacks and never stops striking; 감시자 데몬 (18582), all rows 0, stays with the AI user. Without the pack it checks the decision alone and reports skipped."
   },
   "domination_stones523_main_test": {
    "args": ["--domination-stones"],
@@ -752,6 +770,10 @@
   "orim_skill_cards_main_test": {
    "reason": "오림 스킬 288레벨의 그림·글·색과 원본 카드 창, 시너지·확률 팝업을 실제 Main에서 터치로 확인하므로 원본 정의·그림·UI가 필요하다."
   },
+  "orim_run_hud_main_test": {
+   "timeout": 900,
+   "reason": "오림의 흔적 진행 화면을 실제 Main에서 2000x897 터치로 확인한다: 경험치 막대·남은 시간·초상화와 HP·스킬 9칸·증표 연출·미니맵 표시, 진행 중 숨긴 HUD가 여섯 가지 끝과 불러오기 뒤에 그대로 돌아오는지, 새로고침 뒤 카드를 기다리는 동안 아무것도 움직이지 않는지. 원본 정의·UI·전체 UI 목록·그림·지도가 필요하다."
+  },
   "orim_return_home_main_test": {
    "reason": "오림을 숨겨진 결계의 숲과 월드 던전 대기실에서 시작해 끝낸 뒤 원래 자리로 돌아오는지 실제 Main에서 확인하므로 원본 지도와 던전 정의가 필요하다."
   },
@@ -783,6 +805,15 @@
   },
   "sellable_list523_main_test": {
    "reason": "창고 소지품 쪽에 착용한 개체에만 원본 착용 표시가 나오는지, 상인 목록이 실제로 팔리는 것만 보이고 판매·자동 판매와 같은 판단을 쓰는지, 팔 것이 없을 때 원본 글이 나오는지 원본 창 터치로 확인한다."
+  },
+  "auto_sale_question_characters_main_test": {
+   "reason": "원본 523 표와 아이템이 필요합니다: 한 계정의 실제 캐릭터 둘이 예전 자동 판매 목록을 가졌을 때 마을에서 따로 묻고, 답은 각자의 저장에만 남으며, 답하기 전에는 팔지 않는지 봅니다. 자기만의 빈 프로필(ISOLATED_CHECKS)에서 돕니다.",
+   "env": {
+    "TWILIGHT_CHARACTER_REGRESSION_ISOLATED": "1"
+   }
+  },
+  "auto_native_stacks523_main_test": {
+   "reason": "몬스터가 떨어뜨린 원본 묶음과 장비가 자동 판매·자동 보관·정비·스케줄로 실제로 팔리고 보관되는지, 남길 수량·잠금·이전 수량이 섞인 묶음·저장 실패·재접속에서 수량과 영수증이 맞는지 원본 정의로 확인한다."
   },
   "quest_gear_sale523_main_test": {
    "reason": "착용한 적 없는 퀘스트 보상 장비가 원본 매입 목록 가격으로만 팔리고 지급 장부에 남는지, 매입 목록에 없으면 판매 목록에서 빠지고 삭제만 되는지, 다시 수령할 수 없는지, 자동·스케줄 판매가 등록한 개체만 파는지, 지급 증명이 없는 옛 기록은 삭제만 되는지 원본 정의로 확인한다."
@@ -926,6 +957,43 @@
   "critical_screen_probe_covered_gl_test": {
    "reason": "Compares drawn frames, which a headless run never has.",
    "display": true
+  },
+  "rules523_npcattack_main_test": {
+   "reason": "몬스터가 원본 NpcAttack 행(주사위·확률 비중·사거리)과 원본 마법으로 공격하고, 디버프가 제때 끝나며, 회복이 플레이어에게 가지 않는지 실제 Main에서 확인"
+  },
+  "rules523_debuffview_main_test": {
+   "reason": "몬스터 디버프가 원본 ListView_DBuff에 아이콘·남은 초로 보이고, 이름이 한 번 뜨고, 다음 타격과 표시 능력치가 함께 바뀌고 돌아오며, 잠금·스턴 뒤 AUTO가 스스로 다시 사냥하는지 실제 Main에서 확인"
+  },
+  "source_particle_one_item_test": {
+   "reason": "Compares drawn frames of the original Fx_Item_Bless particles, drawn as one item and as one sprite each: needs the original pack and a display. Headless without the pack only the structure runs (partial).",
+   "display": true
+  },
+  "far_monsters_return_main_test": {
+   "args": ["--far-monsters"],
+   "reason": "Require that monsters and bosses keep coming over many far moves on actual Aden, that a boss left behind returns with its HP, and that nobody is taken back and built again while the player stands or hunts."
+  },
+  "enchant_scroll_spends_chosen_main_test": {
+   "timeout": 600,
+   "reason": "Needs the original 523 tables and UI pack: 무기 / 갑옷 마법 주문서 #137, #138 and 각인 #6401, #6411, each 일반, 축복 and 저주, all twelve held as name balances and then as native stacks. 56 rolls by touches on the original Enchant window of actual Main, most waiting for the original streak: each spends one of the chosen scroll and no other, with the gains of the original leap table."
+  },
+  "inventory_registry_automatic_ui_test": {
+   "timeout": 960,
+   "reason": "Needs the original 523 tables and maps: the registered automatic deposit / sale rows on actual Main, the #137 scroll's 일반, 축복 and 저주 stacks as three items, and whole original 스케줄 return loops (hunting ground, town, warehouse, sale, re-entry). The test ends itself after 900 s."
+  },
+  "store_window_lazy_rows_main_test": {
+   "reason": "원본 상인 창에서 소지품 줄은 분류를 고른 뒤 보이는 줄만, 상품 줄은 보이는 만큼만 만들어지는지, 끝까지 넘기면 모든 줄이 한 번씩 만들어지는지, 상품 목록이 원본 판매표와 같은지 확인한다."
+  },
+  "shop_points523_main_test": {
+   "reason": "아무도 살 수 없는 세 상품이 목록에 없고 실제로도 거절되는지, 구매 전에 상품·개수·총액을 한 번 더 묻고 한 번만 결제되는지, 드래곤의 다이아몬드 (각인)이 하루 3개·60레벨로 팔리고 재접속·다음 날에도 맞는지, 다이아 매입 아이템이 자동 판매에서 빠지는지, 2번 칸 지배석에 착용 표시가 나오는지 원본 창 터치로 확인한다."
+  },
+  "rules523_range_main_test": {
+   "reason": "변신 카드의 원본 최대 공격 거리 제한(직업별 행 포함)과 변신 무관 패시브, 자동 사냥·공격 버튼이 줄어든 거리까지 걸어가 때리는지 실제 Main에서 확인"
+  },
+  "rules523_worn_main_test": {
+   "reason": "착용 장비 수치(지배석 2·3번 슬롯, 무기 종류 보너스, 성배, 생명, 마법 관통, 성장 스톤, 최대 HP %, 무게 50% 회복 정지, 착용 헤이스트, 야히의 반지)를 원본 행과 실제 Main에서 확인"
+  },
+  "rules523_statfx_main_test": {
+   "reason": "죽음의 방향, CON 물약 회복, INT MP 소모 감소(일반·탄약·재료·토글·텔레포트), MP 자연 회복, 면역 대상의 상태이상 실패를 착용 장비와 저장 불러오기까지 실제 Main에서 확인"
   }
  }
 }

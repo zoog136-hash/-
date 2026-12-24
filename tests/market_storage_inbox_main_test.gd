@@ -176,7 +176,7 @@ func exact(_source: String) -> void:
 	# Exercise the normal purchase path as well. An overweight BAG_OR_BOX
 	# order stays paid and pending until the character has room.
 	if not await press("_shop_requested"):return
-	if not ck(view.products.size()>7 and view.products[7].id==110142,"original purchase card"):return
+	if not ck(view.products.size()>BOX_CARD and view.products[BOX_CARD].id==110142,"original purchase card"):return
 	var box_name: String=boxes[0]
 	var previous: Variant=w.item_weight_index.get(box_name)
 	w.item_weight_index[box_name]=1000000

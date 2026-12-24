@@ -187,7 +187,7 @@ func pvp_only_numbers(world: Node, service) -> void:
 	check(world._pve_damage_after_item_buffs(1000, 0.0, "melee", false) == pve_before, "protection and every PvP source stay off monster hits")
 	# 사용자 지시 2026-12-08 "몬스터들 대미지 2배": monsters only, not AI users.
 	var plain: TwilightMonster = (load("res://scenes/Monster.tscn") as PackedScene).instantiate()
-	check(is_equal_approx(world.monster_damage_multiplier(plain), 2.0) and is_equal_approx(world.monster_damage_multiplier(target), 1.0), "monster hits are doubled, AI user (PvP) hits are not")
+	check(is_equal_approx(world.monster_damage_multiplier(plain), 1.0) and is_equal_approx(world.monster_damage_multiplier(target), 1.0), "no local multiplier on the damage of a monster or an AI user (2026-12-24)")
 	plain.free()
 	var catalog: String = FileAccess.get_file_as_string("res://data/titles/local_policy523.json")
 	# The PvE switch is removed (original meaning, 2026-12-10): no policy can
@@ -475,6 +475,9 @@ func main_world() -> void:
 		bodies_toggle.button_pressed = true
 		check(service.original_bodies_enabled() and world.ui_preferences.get(service.SETTING_ENABLED) == true, "the toggles are stored in the saved preferences")
 	# Save integration: the Main save carries the AI state.
+	# The PVP 랭킹 has 100 AI users; the field, clans and sieges still see 24.
+	check(service.state.state.roster.size() == 24 and service.state.rank_users.users.size() == 76, "24 AI users play, 76 more are only in the ranking")
+	check(service.actors.size() == wanted and not service.actors.keys().any(func(id: String) -> bool: return service.state.rank_users.users.has(id)), "the field keeps its number and never shows a ranking-only user")
 	var saved: Dictionary = service.export_state()
 	check(saved.has("roster") and saved.roster.size() >= wanted and saved.has("grudges"), "the Main save exports the AI state")
 	pvp_only_numbers(world, service)

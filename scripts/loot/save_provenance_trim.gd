@@ -406,9 +406,9 @@ static func _map_records(entry_value: Dictionary, map: Callable) -> Dictionary:
 	var result: Dictionary = entry_value.duplicate(false); result.record = mapped
 	return result
 
-static func _records_in(data: Dictionary, map: Callable, memo: bool = false, reuse_item_decisions: bool = true) -> Dictionary:
+static func _records_in(data: Dictionary, map: Callable, memo: bool = false, reuse_item_decisions: bool = true, kept_seen: Dictionary = {}) -> Dictionary:
 	var result: Dictionary = data
-	var seen: Dictionary = {}
+	var seen: Dictionary = kept_seen.duplicate(false)
 	var each: Callable = func(values: Variant, reuse_decisions: bool) -> Variant:
 		if not values is Dictionary: return values
 		var out: Dictionary = values
@@ -468,12 +468,96 @@ static func _records_in(data: Dictionary, map: Callable, memo: bool = false, reu
 			if not seen.has(uid): _locked_slim.erase(uid)
 	return result
 
+## Per bag: physical ID -> [its locked record, a private copy of the whole
+## entry, the entry's on-disk form, template store]. Most entries of a bag are
+## the same from one save to the next, and each was still trimmed, shortened
+## and copied for the worker again. An entry that equals its private copy (the
+## engine compares every value, so an unannounced edit is seen too) and holds
+## the very same locked record is written as last time. Both kept copies are
+## read-only and belong to nobody else.
+static var _kept_rows: Dictionary = {}
+static var kept_row_hits: int = 0
+## Test switch: false trims and copies every entry as before.
+static var keep_rows_enabled: bool = true
+
+## The rows of `values` in their order; a row that cannot be kept is null here
+## and in `rest`, for the ordinary path.
+static func _kept_bag(bag: String, values: Dictionary, reuse_decisions: bool, seen: Dictionary, rest: Dictionary) -> Dictionary:
+	var rows: Dictionary = _kept_rows.get_or_add(bag, {})
+	var store: Variant = NATIVE_FIELDS._store
+	var out: Dictionary = {}
+	for uid: Variant in values:
+		var value: Variant = values[uid]
+		if value is Dictionary:
+			var held: Variant = (value as Dictionary).get("record")
+			if held is Dictionary and (held as Dictionary).is_read_only():
+				var kept: Variant = rows.get(uid)
+				if not (kept is Array and is_same(kept[0], held) and is_same(kept[3], store) and kept[1] == value):
+					kept = _keep_row(str(uid), value, held, store, reuse_decisions, seen)
+					if kept.is_empty(): rows.erase(uid)
+					else: rows[uid] = kept
+				else: kept_row_hits += 1
+				if not kept.is_empty():
+					out[uid] = kept[2]
+					seen[str(uid)] = true
+					continue
+		out[uid] = null
+		rest[uid] = value
+	if rows.size() > out.size() - rest.size():
+		for uid: Variant in rows.keys():
+			if not out.has(uid): rows.erase(uid)
+	return out
+
+static func _keep_row(uid: String, value: Dictionary, held: Dictionary, store: Variant, reuse_decisions: bool, seen: Dictionary) -> Array:
+	var source: Dictionary = value.duplicate(false)
+	source["record"] = null
+	source = source.duplicate(true)
+	source["record"] = held
+	_lock(source)
+	var saved: Dictionary = entry(source)
+	var full: Dictionary = saved.record
+	if not full.is_read_only(): _lock(full)
+	var form: Variant = _slim_for(uid, full, seen) if reuse_decisions else _locked_form(uid, full, seen)
+	if not form is Dictionary: return []
+	# A record whose template could not be read is decided again next time.
+	if full.get("source_m_native_item") == true and _locked_form(uid, full, seen) == null: return []
+	if not is_same(form, full):
+		if is_same(saved, source): saved = source.duplicate(false)
+		saved["record"] = form
+	_lock(saved)
+	return [held, source, saved, store]
+
 ## What a world save writes: trimmed history and template-shortened records.
-static func for_file(data: Dictionary, detached: Dictionary = {}, reuse_item_decisions: bool = true) -> Dictionary:
+## keep_rows: the world save only. Its unchanged bag entries are then the
+## read-only rows of the last save; every other caller gets its own entries.
+static func for_file(data: Dictionary, detached: Dictionary = {}, reuse_item_decisions: bool = true, keep_rows: bool = false) -> Dictionary:
 	var started: int = FRAME_HITCH.now()
-	var flat: Dictionary = payload(data)
+	var input: Dictionary = data
+	var seen: Dictionary = {}
+	var bag: Variant = null
+	var stored: Variant = null
+	if keep_rows and keep_rows_enabled:
+		input = data.duplicate(false)
+		if data.get("item_instances") is Dictionary:
+			var rest: Dictionary = {}
+			bag = _kept_bag("item_instances", data.item_instances, reuse_item_decisions, seen, rest)
+			input.item_instances = rest
+		if data.get("warehouse") is Dictionary and data.warehouse.get("instances") is Dictionary:
+			var rest: Dictionary = {}
+			stored = _kept_bag("warehouse", data.warehouse.instances, true, seen, rest)
+			input.warehouse = data.warehouse.duplicate(false)
+			input.warehouse.instances = rest
+		started = FRAME_HITCH.detail_next("save.trim_kept", started)
+	var flat: Dictionary = payload(input)
 	started = FRAME_HITCH.detail_next("save.trim_payload", started)
-	var result: Dictionary = _records_in(flat, slim_record, true, reuse_item_decisions)
+	var result: Dictionary = _records_in(flat, slim_record, true, reuse_item_decisions, seen)
+	if bag != null:
+		for uid: Variant in result.item_instances: bag[uid] = result.item_instances[uid]
+		result.item_instances = bag
+	if stored != null:
+		for uid: Variant in result.warehouse.instances: stored[uid] = result.warehouse.instances[uid]
+		result.warehouse = result.warehouse.duplicate(false)
+		result.warehouse.instances = stored
 	FRAME_HITCH.detail("save.trim_records", started)
 	# These trims only remove fields or build new containers from the same
 	# root's children. A root already detached from live state stays detached.
