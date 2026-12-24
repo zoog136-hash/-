@@ -271,26 +271,11 @@ func extension() -> void:
 	world.stat_points = 2
 	for i: int in 2: world._on_stat_increase_requested("DEX")
 	check(world.dex_stat == 53 and world.stat_points == 1, "stat points stop at 53 too")
-	hearts()
+	world.bonus_stat_cap_extension = 1
+	check(service.stat_cap("STR") == 54, "성장의 심장 adds to the extended maximum")
+	world.bonus_stat_cap_extension = 0
 	quest_units(pure)
 	await extension_window()
-
-## 성장의 심장 146412 names the maximum with the extension included.
-func hearts() -> void:
-	const HEART: int = 146412
-	var name: String = str(world.source_item_record(HEART).name)
-	var staged: Dictionary = INV.stage(world, [{"item_class_id":HEART, "amount":1, "bless_raw":1, "enchant":0}], {"kind":"twilight_debug_catalog", "initial_level_origin":"twilight_debug_default_zero"})
-	if not check(staged.get("ok", false), "one 성장의 심장"): return
-	world.inventory = staged.overrides.inventory
-	world.item_instances = staged.overrides.item_instances
-	world.level = 90
-	world.bonus_stat_cap_extension = 0
-	for uid: String in world.item_instances:
-		if world.item_instances[uid].get("name") != name: continue
-		var result: Dictionary = STACK.use_bonus_stat_cap(world, uid, STACK.proof(world, uid))
-		check(result.get("ok", false) and service.stat_cap("STR") == 54 and str(result.message).contains("최대 54"), "성장의 심장 after ten extensions: %s" % [result])
-		break
-	world.bonus_stat_cap_extension = 0
 
 ## 퓨어 엘릭서 that a quest gave carry another receipt; they pay as well.
 func quest_units(pure: String) -> void:

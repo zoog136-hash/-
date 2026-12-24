@@ -15,8 +15,9 @@ const ITEM_EFFECTS = preload("res://scripts/loot/source523_item_effects.gd")
 const BONUS_STAT_CAP = preload("res://scripts/loot/source_bonus_stat_cap523.gd")
 const ELIXIR_EXTENSION = preload("res://scripts/growth/elixir_extension523.gd")
 ## Original 523 ConstantData: 651 MaxElixirCount (elixir_limit() adds the
-## bought extension) and 52661 LimitElixirStatCount, the elixirs
-## one stat can take ("스탯 별로 투자 가능한 최대치가 존재하며", HELPBOX_ELIXIR 1/4).
+## bought extension) and 52661 LimitElixirStatCount. Only the name of 52661
+## says that it counts the elixirs of one stat: the help text and the notice
+## of 2021-07-07 describe the maximum of a stat by its value (282) alone.
 const ELIXIR_LIMIT: int = 35
 const ELIXIR_STAT_LIMIT: int = 20
 ## 282 MaxStatValue; stat_cap() adds the 성장의 심장 and elixir extensions.
