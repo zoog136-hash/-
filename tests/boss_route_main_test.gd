@@ -77,9 +77,9 @@ class FloorField extends OriginalPlayableField:
 	func can_step(cell: Vector2i,heading: int) -> bool:
 		var step: Vector2i=DIRECTIONS[heading]
 		return value_at(cell)!=0 and value_at(cell+step)!=0 and value_at(cell+Vector2i(step.x,0))!=0 and value_at(cell+Vector2i(0,step.y))!=0
-	func path(from: Vector2,to: Vector2) -> PackedVector2Array:
+	func _new_path_navigator() -> OriginalSourceNavigation:
 		searches+=1
-		return super.path(from,to)
+		return super._new_path_navigator()
 class WalkHost extends Host:
 	func constrain_original_motion(actor: CharacterBody2D) -> void:
 		if not field_map.line_clear(actor.global_position,actor.global_position+actor.velocity/60.0): actor.velocity=Vector2.ZERO
@@ -285,7 +285,10 @@ func far_goal() -> void:
 	check(field.path(home,goal).is_empty(),"the bounded search does not find the far way")
 	field.path_search_limit_override=-1
 	check(not field.path(home,goal).is_empty(),"a way exists")
-	check(field.nearest_cells.is_empty(),"other callers get no nearest cells")
+	var same: Dictionary=monster.NEAREST_ROUTE.search(field,home,goal,8192)
+	check(same.path==field.path(home,goal) and same.nearest.is_empty(),"its search gives the field's own way")
+	same=monster.NEAREST_ROUTE.search(field,home,goal,TwilightMonster.PATH_SEARCH_NODES)
+	check(same.path.is_empty() and same.nearest[0]==field.world_to_cell(home) and same.nearest.size()>3,"without a result it says how far it came")
 	monster.global_position=home
 	monster.home_position=home
 	player.global_position=goal
@@ -343,9 +346,9 @@ func far_goal() -> void:
 	monster._forget_routes()
 	monster.path=PackedVector2Array(); monster.repath_cooldown=0.0
 	monster.global_position=home
-	field.nearest_cells.clear()
+	monster._nearest_cells.clear()
 	monster._chase_player(1.0/60.0)
-	check(not monster._nearest_walk and field.nearest_cells.is_empty(),"a boss does not use the nearest cell")
+	check(not monster._nearest_walk and monster._nearest_cells.is_empty(),"a boss does not use the nearest cell")
 	host.queue_free()
 	await process_frame
 

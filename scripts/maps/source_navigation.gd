@@ -93,30 +93,6 @@ func advance_search(search: PathSearch, deadline_usec: int = -1, max_pops: int =
 	search.done = true
 	return true
 
-## The way to the reached cell nearest the goal of a search without a result
-## (its own start when nothing is nearer). Reads the finished search only.
-func nearest_route(search: PathSearch) -> Array[Vector2i]:
-	var route: Array[Vector2i] = []
-	if not search.visited.has(search.start): return route
-	var best: Vector2i = search.start
-	var best_left: int = _distance(best,search.goal)
-	var best_cost: int = 0
-	for cell: Vector2i in search.visited:
-		var left: int = _distance(cell,search.goal)
-		if left > best_left: continue
-		var cost: int = search.visited[cell].z
-		if left < best_left or cost < best_cost:
-			best = cell
-			best_left = left
-			best_cost = cost
-	route.append(best)
-	while best != search.start:
-		var parent: Vector3i = search.visited[best]
-		best = Vector2i(parent.x,parent.y)
-		route.append(best)
-	route.reverse()
-	return route
-
 func _distance(cell: Vector2i, goal: Vector2i) -> int:
 	return maxi(absi(cell.x-goal.x),absi(cell.y-goal.y))
 

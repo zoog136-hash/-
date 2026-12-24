@@ -1149,6 +1149,7 @@ const MISSING_GOAL_SLACK: float = 72.0
 ## Only a cell this many cells nearer counts, so every such walk ends nearer the
 ## same goal and in a dead end it stands still instead of pacing to and fro.
 const NEAREST_GAIN_CELLS: int = 3
+const NEAREST_ROUTE = preload("res://scripts/monsters/nearest_route.gd")
 static var _long_search_frame: int = -LONG_SEARCH_STEP_GAP
 var route_failed: bool = false
 var home_blocked_remaining: float = 0.0
@@ -1159,6 +1160,7 @@ var _long_search: Dictionary = {}
 var _long_route: bool = false
 var _nearest_allowed: bool = false
 var _nearest_walk: bool = false
+var _nearest_cells: Array[Vector2i] = []
 
 func _forget_routes() -> void:
 	route_failed = false
@@ -1216,13 +1218,10 @@ func _on_route_missing(goal: Vector2) -> void:
 
 func _walk_to_nearest(goal: Vector2) -> bool:
 	var field: Object = world_controller.field_map
-	if not _nearest_allowed or not field is OriginalPlayableField or not "nearest_cells" in field: return false
-	var cells: Array[Vector2i] = field.nearest_cells
-	if cells.size() < 2: return false
+	var cells: Array[Vector2i] = _nearest_cells
+	if not _nearest_allowed or not field is OriginalPlayableField or cells.size() < 2: return false
 	var target: Vector2i = field.world_to_cell(goal)
-	var here: Vector2i = (cells[0] - target).abs()
-	var there: Vector2i = (cells[-1] - target).abs()
-	if maxi(here.x,here.y) - maxi(there.x,there.y) < NEAREST_GAIN_CELLS: return false
+	if NEAREST_ROUTE.left(cells[0],target) - NEAREST_ROUTE.left(cells[-1],target) < NEAREST_GAIN_CELLS: return false
 	for cell: Vector2i in cells: path.append(field.cell_to_world(cell))
 	if field.line_clear(global_position,path[1]): path.remove_at(0)
 	_nearest_walk = true
@@ -1277,15 +1276,17 @@ func _move_toward(goal: Vector2, delta: float, speed_ratio: float = 1.) -> void:
 			repath_cooldown = .65+float(get_instance_id()%7)*.015
 			var search_started: int = FRAME_HITCH.now()
 			var field: Object = world_controller.field_map
-			var bounded: bool = field != null and "path_search_limit_override" in field
-			if bounded: field.path_search_limit_override = PATH_SEARCH_NODES
-			var nearest: bool = _nearest_allowed and field is OriginalPlayableField and "nearest_wanted" in field
-			if nearest:
-				field.nearest_wanted = true
-				field.nearest_cells.clear()
-			var found: PackedVector2Array = world_controller.find_world_path(global_position,goal)
-			if bounded: field.path_search_limit_override = -1
-			if nearest: field.nearest_wanted = false
+			var found: PackedVector2Array
+			_nearest_cells.clear()
+			if _nearest_allowed and field is OriginalPlayableField:
+				var search: Dictionary = NEAREST_ROUTE.search(field,global_position,goal,PATH_SEARCH_NODES)
+				found = search.path
+				_nearest_cells = search.nearest
+			else:
+				var bounded: bool = field != null and "path_search_limit_override" in field
+				if bounded: field.path_search_limit_override = PATH_SEARCH_NODES
+				found = world_controller.find_world_path(global_position,goal)
+				if bounded: field.path_search_limit_override = -1
 			_path_budget_spent += FRAME_HITCH.now() - search_started
 			FRAME_HITCH.detail("monster.path", search_started)
 			if found.is_empty():
