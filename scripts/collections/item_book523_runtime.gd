@@ -53,7 +53,8 @@ const STAT_KEYS: Dictionary = {"HPPlus":"max_hp:flat","MPPlus":"max_mp:flat","Me
 	"PVEMeleeAdditionDamage":"pve_melee_damage:flat","PVERangeAdditionDamage":"pve_ranged_damage:flat","PVEMagicAdditionDamage":"pve_magic_damage:flat",
 	"PVEDamageReduction":"pve_damage_reduction:flat",
 	"PVPMeleeAdditionDamage":"pvp_melee_damage:flat","PVPRangeAdditionDamage":"pvp_ranged_damage:flat","PVPMagicAdditionDamage":"pvp_magic_damage:flat",
-	"PVPDamageReduction":"pvp_damage_reduction:flat","PVPDamageReductionPercent":"pvp_damage_reduction_rate:percent","PiercePVPDamageReduction":"pvp_ignore_damage_reduction:flat"}
+	"PVPDamageReduction":"pvp_damage_reduction:flat","PVPDamageReductionPercent":"pvp_damage_reduction_rate:percent","PiercePVPDamageReduction":"pvp_ignore_damage_reduction:flat",
+	"AttackAbleOverWeight":"attack_over_weight:flag"}
 ## Bonuses aimed at one SpecialResistanceType (2) / ElementalType (3) target.
 const TARGETED_KEYS: Dictionary = {"HitSpecialResistance:2:6":"stun_hit:percent","SpecialResistance:2:6":"stun_resistance:percent","SpecialResistance:2:7":"hold_resistance:percent",
 	"ElementalResistance:3:1":"fire_resistance:percent","ElementalResistance:3:2":"water_resistance:percent","ElementalResistance:3:3":"wind_resistance:percent","ElementalResistance:3:4":"earth_resistance:percent"}
@@ -400,6 +401,8 @@ static func completion_lines(effects: Array, before: Dictionary, after: Dictiona
 		seen[key]=true
 		var delta: float=float(after.get(key,0.0))-float(before.get(key,0.0))
 		if is_zero_approx(delta):continue
+		# A TrueFalse bonus is its whole sentence, without an amount.
+		if key.ends_with(":flag"):lines.append(str(effect.get("display","")));continue
 		var label: String=str(effect.get("display","")).rsplit(" ",true,1)[0]
 		var number: String=str(int(delta)) if delta == floorf(delta) else str(delta)
 		lines.append(label+" "+("+" if delta>0 else "")+number+("%" if key.ends_with(":percent") else ""))
