@@ -13,12 +13,13 @@ const BLESSING = preload("res://scripts/equipment_blessing.gd")
 const NATIVE_STACK = preload("res://scripts/loot/current523_native_stack.gd")
 const ITEM_EFFECTS = preload("res://scripts/loot/source523_item_effects.gd")
 const BONUS_STAT_CAP = preload("res://scripts/loot/source_bonus_stat_cap523.gd")
-## Original 523 ConstantData: 651 MaxElixirCount (the 35 to 45 extension of
-## ElixirExtendCost is not built) and 52661 LimitElixirStatCount, the elixirs
+const ELIXIR_EXTENSION = preload("res://scripts/growth/elixir_extension523.gd")
+## Original 523 ConstantData: 651 MaxElixirCount (elixir_limit() adds the
+## bought extension) and 52661 LimitElixirStatCount, the elixirs
 ## one stat can take ("스탯 별로 투자 가능한 최대치가 존재하며", HELPBOX_ELIXIR 1/4).
 const ELIXIR_LIMIT: int = 35
 const ELIXIR_STAT_LIMIT: int = 20
-## 282 MaxStatValue; the 성장의 심장 extension is added by stat_cap().
+## 282 MaxStatValue; stat_cap() adds the 성장의 심장 and elixir extensions.
 const STAT_CAP: int = BONUS_STAT_CAP.BASE_LIMIT
 ## The retired half elixir and damage counters keep their own TWILIGHT limit.
 const LEGACY_HALF_ELIXIR_LIMIT: int = 10
@@ -30,6 +31,8 @@ var elixirs_used: int = 0
 ## Elixirs per stat, counted since the per-stat limit exists: an older save has
 ## only the total, so its earlier uses are not charged to any stat.
 var elixir_stats_used: Dictionary = {}
+## Successful extensions of the elixir limit (0 to 10, ElixirExtendCost).
+var elixir_extension: int = 0
 var half_elixirs_used: int = 0
 var permanent_damage_bonuses: Dictionary = {
 	"melee_damage": 0, "ranged_damage": 0, "magic_damage": 0
@@ -196,6 +199,7 @@ func _export_state(owned: bool) -> Dictionary:
 	}
 
 	if not elixir_stats_used.is_empty():state["elixir_stats_used"]=_export_value(elixir_stats_used,owned)
+	if elixir_extension > 0:state["elixir_extension"]=elixir_extension
 	if source_native_bag_uses_present:state["source_native_bag_uses"]=_export_value(source_native_bag_uses,owned)
 	if source_native_stack_merges_present:state["source_native_stack_merges"]=_export_value(source_native_stack_merges,owned)
 	if source_native_stack_partitions_present:state["source_native_stack_partitions"]=_export_value(source_native_stack_partitions,owned)
@@ -248,6 +252,7 @@ func import_state(input: Variant) -> void:
 	elemental_enchants.clear()
 	elixirs_used = 0
 	elixir_stats_used = {}
+	elixir_extension = 0
 	half_elixirs_used = 0
 	source_skill_book_receipts = []
 	permanent_damage_bonuses = {"melee_damage":0, "ranged_damage":0, "magic_damage":0}
@@ -257,6 +262,7 @@ func import_state(input: Variant) -> void:
 	if data.get("source_skill_book_receipts") is Array:source_skill_book_receipts=data.source_skill_book_receipts.duplicate(true)
 	# A saved count above the limit stays; it only refuses the next use.
 	elixirs_used = maxi(0, int(data.get("elixirs_used", 0)))
+	elixir_extension = clampi(int(data.get("elixir_extension", 0)), 0, ELIXIR_EXTENSION.MAX_STEPS)
 	var stat_uses: Variant = data.get("elixir_stats_used", {})
 	if stat_uses is Dictionary:
 		for stat_name: String in RULES.STAT_KEYS:
@@ -641,13 +647,17 @@ func _increase_stat(stat_name: String) -> void:
 		"WIS": world.set("wis_stat", int(world.get("wis_stat")) + 1)
 		"CHA": world.set("cha_stat", int(world.get("cha_stat")) + 1)
 
-func stat_cap() -> int:
-	return STAT_CAP + int(world.bonus_stat_cap_extension)
+## The base-stat maximum of `stat_name`, for elixirs and stat points alike.
+func stat_cap(stat_name: String) -> int:
+	return STAT_CAP + int(world.bonus_stat_cap_extension) + ELIXIR_EXTENSION.stat_raise(elixir_extension, stat_name)
+
+func elixir_limit() -> int:
+	return ELIXIR_LIMIT + elixir_extension
 
 ## Why an elixir cannot raise `stat_name` now (UIErrorTextData 541 / 5641).
 func elixir_refusal(stat_name: String) -> String:
-	if elixirs_used >= ELIXIR_LIMIT: return "엘릭서를 더 이상 사용할 수 없습니다 · 최대 %d개" % ELIXIR_LIMIT
-	if not RULES.STAT_KEYS.has(stat_name) or _stat_value(stat_name) >= stat_cap() or int(elixir_stats_used.get(stat_name, 0)) >= ELIXIR_STAT_LIMIT: return "적용 가능한 스탯을 초과하였습니다"
+	if elixirs_used >= elixir_limit(): return "엘릭서를 더 이상 사용할 수 없습니다 · 최대 %d개" % elixir_limit()
+	if not RULES.STAT_KEYS.has(stat_name) or _stat_value(stat_name) >= stat_cap(stat_name) or int(elixir_stats_used.get(stat_name, 0)) >= ELIXIR_STAT_LIMIT: return "적용 가능한 스탯을 초과하였습니다"
 	return ""
 
 func open_owned_elixir(uid: String, owned: Dictionary) -> void:
@@ -704,8 +714,70 @@ func apply_owned_elixir(stat_name: String, uid: String, receipt: Dictionary, exp
 	world.deferred_save.cancel()
 	world.hud.refresh_inventory(world.inventory)
 	world._update_hud()
-	_message("엘릭서 사용 · %s 영구 +1 (%d/%d)" % [stat_name, elixirs_used, ELIXIR_LIMIT])
+	_message("엘릭서 사용 · %s 영구 +1 (%d/%d)" % [stat_name, elixirs_used, elixir_limit()])
 	return true
+
+## Why the elixir limit cannot be extended now, or "" (UITextData 49424, 49584).
+func elixir_extension_refusal() -> String:
+	if ELIXIR_EXTENSION.step(elixir_extension).is_empty(): return "확장 완료" if elixir_extension >= ELIXIR_EXTENSION.MAX_STEPS else "확장할 수 없습니다"
+	if elixirs_used < ELIXIR_LIMIT: return "엘릭서 %d개 복용 이후부터 확장 가능합니다" % ELIXIR_LIMIT
+	return ""
+
+## The next step with what the bag holds for it: {step, price, held}.
+func elixir_extension_quote() -> Dictionary:
+	var step: Dictionary = ELIXIR_EXTENSION.step(elixir_extension)
+	if step.is_empty(): return {}
+	var material: int = ELIXIR_EXTENSION.material_id(step.currency)
+	if material == 0: return {"step":step, "price":"아데나", "held":int(world.gold), "material":0}
+	var owned: Dictionary = ELIXIR_EXTENSION.held(world, material)
+	return {"step":step, "price":"퓨어 엘릭서", "held":int(owned.total), "material":material}
+
+## One attempt at the step the player confirmed. The cost, and on a success
+## the step, are written in one save; a refused save changes nothing.
+func extend_elixir_limit(confirmed_extension: int) -> Dictionary:
+	var refusal: String = elixir_extension_refusal()
+	if refusal.is_empty() and confirmed_extension != elixir_extension: refusal = "확장 단계가 바뀌었습니다. 다시 확인해 주세요"
+	if refusal.is_empty() and (NATIVE_STACK.busy or NATIVE_STACK.save_paused() or world.hp <= 0 or world.death_recovery.blocked() or world._option_awakening_busy() or world.quest_service.save_blocked or not str(world.patch523_owner_state_problem).is_empty()): refusal = "지금은 확장할 수 없습니다"
+	if not refusal.is_empty(): return _extension_refused(refusal)
+	var quote: Dictionary = elixir_extension_quote()
+	var cost: int = int(quote.step.cost)
+	if int(quote.held) < cost: return _extension_refused("재화가 부족합니다 · %s %s/%s" % [quote.price, _amount(quote.held), _amount(cost)])
+	var payload: Dictionary = {}
+	if int(quote.material) == 0:
+		payload = {"gold":int(world.gold) - cost, "consumable_state":export_state()}
+	else:
+		var paid: Dictionary = ELIXIR_EXTENSION.pay(world, int(quote.material), cost)
+		if not paid.get("ok", false): return _extension_refused(str(paid.get("reason", "재화 수량을 확인할 수 없습니다")))
+		payload = paid.overrides
+	var roll_state: int = world.rng.state
+	var won: bool = world.rng.randi_range(0, ELIXIR_EXTENSION.CHANCE_SCALE - 1) < int(quote.step.chance)
+	var before: int = elixir_extension
+	if won: payload.consumable_state["elixir_extension"] = int(quote.step.after)
+	if NATIVE_STACK.sealed_save(world, payload) != OK:
+		world.rng.state = roll_state
+		return _extension_refused(NATIVE_STACK.refused_save(world, "저장 결과를 확인할 수 없습니다. 저장을 다시 불러와 주세요"))
+	if payload.has("quest_state") and not world.quest_service.import_state(payload.quest_state):
+		world.patch523_owner_state_problem = "저장 결과를 확인할 수 없습니다. 저장을 다시 불러와 주세요"
+		return _extension_refused(world.patch523_owner_state_problem)
+	if payload.has("gold"): world.gold = int(payload.gold)
+	if payload.has("inventory"):
+		world.inventory = payload.inventory
+		world.item_instances = payload.item_instances
+		NATIVE_STACK.clear_proof_cache()
+	import_state(payload.consumable_state)
+	world.deferred_save.cancel()
+	if payload.has("inventory"): world.hud.refresh_inventory(world.inventory)
+	world._update_hud()
+	var text: String = "엘릭서 추가 복용 가능 수량 %d → %d (+%d)" % [before, elixir_extension, elixir_extension - before] if won else "확장에 실패했습니다 · %s %s 소모" % [quote.price, _amount(cost)]
+	_message(text)
+	return {"ok":true, "won":won, "cost":cost, "message":text}
+
+func _extension_refused(reason: String) -> Dictionary:
+	_message(reason)
+	return {"ok":false, "message":reason}
+
+static func _amount(value: int) -> String:
+	return preload("res://scripts/ui/korean_amount.gd").full(value)
 
 func _use_bless_scroll(scroll_name: String, selected_uid: String = "") -> void:
 	var listed: Dictionary = bless_scroll_targets(scroll_name, selected_uid)

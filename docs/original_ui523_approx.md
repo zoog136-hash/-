@@ -10,6 +10,7 @@
 
 | 창 | 항목 | 구분 | 적용 값 | 근거 |
 |---|---|---|---|---|
+| 스탯 (Elixir_Tab_StatInfo_Group_Stat) | 확장 질문 창 | 원본 문구, 창은 대체 | UITextData 49464 문구를 Common_MessageBox에 표시하고 지불·보유 수량을 덧붙임. 전용 씬(Elixir_Popup_Extand)과 성공 연출은 UI 팩에 없음 | https://lineagem.plaync.com/board/update/view?articleId=60e4fefc29dc5c0001a58f16 |
 | TJ의 쿠폰 합성 재도전 (Recovery_All_Compose) | 등급 카드의 확률 보기 | 원본 | 덱·등급별 원본 합성 규칙의 SuccessProbability ÷ 10,000 %. 같은 행으로 `scripts/tj/runtime.gd`가 굴리며, 서버 조건이 맞는 행 하나일 때만 표시함 | 원본 BuffCardMergeRule |
 | 검색 키패드 (ItemBook/Inventory/Production/Trade_Popup_Keypad) | 입력 글자색 | 원본 | 흰색 (255,255,255,255) | 각 키패드 CSB TextField의 widget color가 흰색. 빈칸 글자는 Cocos TextFieldTTF 기본값인 127 회색(이미 적용됨). 근사 필요 없음 |
 | 스킬 카드 강화 (SkillCard_Popup_Enchant) | 강화 전후 Lv·Exp·게이지 | 원본 형식 | `Lv.%d`, `Exp` 소수 4자리 % (원본 자리 표시 `00.0000%`), 게이지는 먹인 뒤 경험치 ÷ 필요 경험치 | 원본 CSB 자리 표시 + 기존 levelup quote 값 (#573) |

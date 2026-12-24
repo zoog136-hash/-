@@ -102,7 +102,7 @@ func _staging() -> void:
 	hud.stat_increase_requested.connect(world.spend)
 	var window = WINDOW.new()
 	window._hud = weakref(hud)
-	check(window._values().get("points") == 3 and window._values().get("cap") == 50, "the page reads the world's points and the 50 base cap")
+	check(window._values().get("points") == 3 and window._values().get("cap", {}).get("STR") == 50, "the page reads the world's points and the 50 base cap")
 	window._step("STR", 1)
 	window._step("STR", 1)
 	check(window.staged == {"STR":1}, "STR 49 stages one point up to the base cap")

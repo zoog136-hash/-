@@ -6170,7 +6170,7 @@ func _on_stat_increase_requested(stat_name: String) -> void:
 		return
 	var property := stat_name.to_lower() + "_stat"
 	var base: int = get(property)
-	var limit := BONUS_STAT_CAP.BASE_LIMIT + bonus_stat_cap_extension
+	var limit: int = consumable_service.stat_cap(stat_name)
 	if base >= limit:
 		hud.show_message("%s 기본 스탯 상한 %d에 도달했습니다" % [stat_name, limit])
 		return
@@ -16345,7 +16345,7 @@ func _character_stats_snapshot() -> Dictionary:
 		"wis": _effective_attribute("WIS"),
 		"cha": _effective_attribute("CHA"),
 		"stat_points": stat_points,
-		"base_stat_allocation_cap": BONUS_STAT_CAP.BASE_LIMIT + bonus_stat_cap_extension,
+		"base_stat_allocation_cap": consumable_service.stat_cap("STR"),
 		"base_attributes":{"str":str_stat,"dex":dex_stat,"con":con_stat,"int":int_stat,"wis":wis_stat,"cha":cha_stat},
 		"skill_cooldown_reduction": (1.0-_skill_cooldown_factor())*100.0,
 		"inventory_weight": _inventory_total_weight(),
