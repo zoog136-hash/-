@@ -86,6 +86,10 @@ func _real_pack(pack_dir: String) -> void:
 	state=alarm.refresh()
 	check(state.tooltip and (scene.source_nodes.get(ALARM.PLAIN[2]) as Node2D).is_visible_in_tree() and _text(scene,ALARM.PLAIN[3])=="2건 남음","a new loss shows the tooltip with the new count")
 	await process_frame
+	# FieldMinimap is Z 35 + 36, the top menu's coordinates Z 35, a window 35 + 150.
+	for tooltip: int in [ALARM.PLAIN[2],ALARM.IMMINENT[2]]:
+		var z: int=35+(scene.source_nodes.get(tooltip) as Node2D).z_index
+		check(z>71 and z<185,"the tooltip is drawn over the field map and under the windows: %d" % z)
 	check(await _tap(scene,ALARM.PLAIN[1]) and death.opened==1,"touching 복구 알림 opens 사망 복구")
 	death.clock+=259200-1000-120
 	state=alarm.refresh()

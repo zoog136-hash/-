@@ -5,6 +5,7 @@ extends SceneTree
 ## losses newest first and drops expired ones, and the death runtime opens the
 ## original window first and keeps its panel otherwise.
 const DEATH=preload("res://scripts/ui/original_ui/source_main_death_window.gd")
+const PACK=preload("res://scripts/ui/original_ui/source_pack.gd")
 var checks: int=0
 var failures: Array[String]=[]
 
@@ -20,6 +21,31 @@ class FakeService extends RefCounted:
 	var clock: int=1000000
 	func now() -> int:
 		return clock
+
+class World extends RefCounted:
+	var inventory: Dictionary={}
+
+## The rules the window asks for, with fixed answers.
+class LiveService extends FakeService:
+	var world:=World.new()
+	var refused: Array=[]
+	var recovered: Array=[]
+	var free: int=0
+	func active_losses(kind: String) -> Array:
+		return state.records.filter(func(e: Dictionary) -> bool: return not bool(e[kind+"_claimed"])).map(func(e: Dictionary) -> String: return str(e.id))
+	func slot_capacity(_kind: String) -> int:return 5
+	func free_remaining() -> int:return free
+	func certificate_wallet() -> Dictionary:return {}
+	func quote_slot(kind: String) -> Dictionary:return {"ok":true,"kind":kind,"cost":50,"amount":1}
+	func quote(id: String, kind: String, mode: String) -> Dictionary:
+		if mode=="certificate":return {"ok":false,"message":"사용할 수 있는 구호 증서가 없습니다"}
+		if id in refused:return {"ok":false,"message":"24시간 이후에는 다이아 복구만 가능합니다" if mode=="adena" else "다이아가 부족합니다"}
+		return {"ok":true,"id":id,"kind":kind,"mode":mode,"cost":1000+int(id) if mode=="adena" else int(id),"message":""}
+	func recover(request: Dictionary) -> Dictionary:
+		recovered.append(request)
+		for entry: Dictionary in state.records:
+			if str(entry.id)==str(request.id):entry[str(request.kind)+"_claimed"]=true
+		return {"ok":true,"message":"복구했습니다"}
 
 func check(ok: bool, label: String) -> void:
 	checks+=1
@@ -68,5 +94,101 @@ func _run() -> void:
 	var text: String=FileAccess.get_file_as_string("res://scripts/ui/original_ui/source_main_death_window.gd")
 	check(text.contains("_service.recover(") and text.contains("_service.expand_slot(") and text.contains("confirm_action"),"recovery and slot expansion run the existing transactions behind the existing confirmation")
 	check(not text.contains("Image.create") and not text.contains("draw_rect"),"no picture is drawn")
-	print("ORIGINAL_UI_DEATH_WINDOW_RESULT ",JSON.stringify({"checks":checks,"failures":failures}))
+	# Icon_Exp_<grade>: one step up per DeathPenaltyExpGrade the loss reaches.
+	var steps: Array=[10,20,30,40]
+	check(DEATH.exp_grade(9,steps)=="Common" and DEATH.exp_grade(10,steps)=="Rare" and DEATH.exp_grade(29,steps)=="Unique" and DEATH.exp_grade(39,steps)=="Legend" and DEATH.exp_grade(40,steps)=="Epic","experience pictures follow the four grade steps")
+	check(DEATH.exp_grade(500,[0,0,0,0])=="Common","without the constants a loss keeps the first picture")
+	window.set("_currency","adena")
+	check(window._refusal({"message":"24시간 이후에는 다이아 복구만 가능합니다"},true)=="아데나로 복구 불가" and window._refusal({"message":"복구 슬롯 대기 중 · 앞선 내역 복구 또는 슬롯 확장"},false)=="복구 슬롯 대기 중","a row's reason is the authored one or the short part of ours")
+	var ui: String=OS.get_environment("TWILIGHT_SOURCE_UI")
+	if not ui.is_empty():await _installed(ui,OS.get_environment("TWILIGHT_SOURCE_UI_SHA256"))
+	print("ORIGINAL_UI_DEATH_WINDOW_RESULT ",JSON.stringify({"checks":checks,"failures":failures,"touched":touched}))
 	quit(0 if failures.is_empty() else 1)
+
+var touched: int=0
+
+## The original scenes with real touches: which state of which row shows, and
+## that a press keeps every node it does not change.
+func _installed(ui: String, sha: String) -> void:
+	var pack:=PACK.new()
+	if not pack.open(ui,sha).get("ok",false):
+		check(false,"the installed UI pack opens")
+		return
+	root.size=Vector2i(2000,897)
+	var hud:=Node.new()
+	var stage:=Node2D.new()
+	stage.position=Vector2(0,897)
+	stage.scale=Vector2.ONE*(897.0/675.0)
+	root.add_child(hud)
+	root.add_child(stage)
+	var window=DEATH.new()
+	check(window.configure(pack,hud).get("ok",false),"the installed pack has every member")
+	var service:=LiveService.new()
+	service.source.ready=true
+	var at: int=service.clock
+	for index: int in 3:service.state.records.append({"id":str(index+1),"at":at-90000 if index==0 else at-100,"exp":100*(index+1),"exp_claimed":false,"item":{"id":"p","source_id":"","physical":{"name":"검"}} if index==1 else {},"item_claimed":index!=1})
+	service.refused=["1"]
+	var opened: Dictionary=window.open(stage,service)
+	check(opened.get("ok",false) and int(opened.rows)==3 and int(opened.empty_rows)==2 and opened.selected=="3","three losses, two free slots: "+str(opened))
+	await process_frame
+	var frame: Node2D=window._scene
+	check(_states(window)=={"3":"Btn_Pressed","2":"Btn_Normal","1":"Btn_Disabled"},"the picked, a free and a refused row show their own state: "+str(_states(window)))
+	check(_shown(window._row_scenes["2"],"Btn_Normal/Img_ExpSlot/Icon_Exp_Common") and not _has(window._row_scenes["2"],"Icon_Exp_Epic"),"an experience row shows its one picture")
+	check(_text(window._row_scenes["1"],"Btn_Disabled/Nd_Lock/Label")=="아데나로 복구 불가","an old loss says it cannot be paid with adena")
+	var body: Dictionary={"scene":window._scene,"out":window._out}
+	var amount: String="Nd_ExpRecoveryList/Nd_MoneyGemChange/Nd_Money/Label_Cost"
+	check(_shown(body,amount) and _text(body,amount)=="1,003","the amount beside the currency is the picked loss's cost")
+	var row: Node=window._row_scenes["2"].scene
+	await _tap(window._row_scenes["2"],"Panel/Btn_Normal")
+	check(_states(window)=={"3":"Btn_Normal","2":"Btn_Pressed","1":"Btn_Disabled"} and _text(body,amount)=="1,002","a press picks the row and its cost: "+str(_states(window)))
+	check(window._scene==frame and is_instance_valid(row) and window._row_scenes["2"].scene==row,"a press builds nothing again")
+	check(_shown(window._row_scenes["2"],DEATH.SELECT_FX),"the picked row carries the original select light")
+	await _tap(window._row_scenes["1"],"Panel/Btn_Disabled")
+	check(window.last_result.selected=="1" and _states(window)=={"3":"Btn_Normal","2":"Btn_Normal","1":"Btn_Disabled"} and not _shown(body,amount),"a refused row can be picked but shows no cost")
+	await _tap(body,"Nd_ExpRecoveryList/Nd_MoneyGemChange/Btn_MoneyGem")
+	check(window.currency()=="gem" and window._scene==frame and _shown(body,"Nd_ExpRecoveryList/Nd_MoneyGemChange/Nd_Gem") and _text(window._row_scenes["1"],"Btn_Disabled/Nd_Lock/Label")=="다이아가 부족합니다","화폐 변경 refills the list with the other currency")
+	await _tap(body,"Tab/Btn_ItemRecovery_Off")
+	check(window.tab()=="item" and window._scene==frame and window._row_scenes.keys()==["2"] and _shown(body,"DeathPenalty_Tab_ItemRecovery") and not _shown(body,"DeathPenalty_Tab_ExpRecovery"),"the item tab shows in the same window")
+	await _tap(body,"Tab/Btn_ExpRecovery_Off")
+	await _tap(window._row_scenes["2"],"Panel/Btn_Normal")
+	# Without the HUD's confirmation the request runs at once.
+	await _tap(body,"Nd_ExpRecoveryList/Menu_Button/Btn_Recovery")
+	check(service.recovered.size()==1 and service.recovered[0].mode=="gem" and service.recovered[0].id=="2" and window._row_scenes.keys()==["3","1"] and window._scene==frame,"복구 pays with the shown currency and the row leaves: "+str(service.recovered))
+	await _tap(body,"Btn_Close")
+	check(not window.is_open(),"the X closes the window")
+	stage.queue_free()
+	hud.queue_free()
+
+func _node(entry: Dictionary, suffix: String) -> Node:
+	var found: Dictionary=DEATH.NamedTree.locate(entry.scene,entry.out,suffix)
+	return found.player.source_nodes.get(found.offset) if found.get("ok",false) else null
+
+func _has(entry: Dictionary, suffix: String) -> bool:
+	return is_instance_valid(_node(entry,suffix))
+
+func _shown(entry: Dictionary, suffix: String) -> bool:
+	var node: Node=_node(entry,suffix)
+	return is_instance_valid(node) and (node as CanvasItem).is_visible_in_tree()
+
+func _text(entry: Dictionary, suffix: String) -> String:
+	var node: Node=_node(entry,suffix)
+	return str(node.get_meta("source_text").original_options.text) if is_instance_valid(node) and node.has_meta("source_text") else ""
+
+func _states(window: RefCounted) -> Dictionary:
+	var result: Dictionary={}
+	for id: String in window._row_scenes:
+		var names: Array=["Btn_Normal","Btn_Pressed","Btn_Disabled"].filter(func(name: String) -> bool: return _shown(window._row_scenes[id],"Panel/"+name))
+		result[id]="+".join(names)
+	return result
+
+func _tap(entry: Dictionary, suffix: String) -> void:
+	var area: Control=_node(entry,suffix).get_meta("source_button")._input_area
+	var point: Vector2=area.get_global_transform_with_canvas()*(area.size*0.5)
+	for pressed: bool in [true,false]:
+		var touch:=InputEventScreenTouch.new()
+		touch.pressed=pressed
+		touch.position=point
+		root.push_input(touch,true)
+		await process_frame
+	await process_frame
+	touched+=1

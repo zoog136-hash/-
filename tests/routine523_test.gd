@@ -17,7 +17,12 @@ class Quests:
 	var index: Dictionary = {"m523:quest:900":{}}
 	var claimed: Dictionary = {}
 
+class Attendance:
+	var attended: bool = false
+	func attended_today() -> bool: return attended
+
 class FakeWorld extends Node:
+	var unconfirmed523 = Attendance.new()
 	var level: int = 50
 	var gold: int = 0
 	var inventory: Dictionary = {}
@@ -197,6 +202,29 @@ func _initialize() -> void:
 	check(board[1].status.known and board[1].status.total == 3, "daily mission entry linked to MissionComplete")
 	world.quest_service.claimed["m523:quest:900"] = true
 	check(runtime.todo_board("daily")[0].status.done, "quest entry status from quest claims")
+	# 출석 체크: the line follows the day's attendance, and reading it changes nothing.
+	var attendance: Dictionary = {"id":7,"link":{"kind":"attendance","quest_id":SRC.ATTENDANCE_QUEST}}
+	var attended_tables: Dictionary = tables()
+	attended_tables.ToDoList[1].Value = SRC.ATTENDANCE_QUEST
+	check(SRC.build(attended_tables).todo.entries[2].link == attendance.link, "the attendance row is linked to the attendance")
+	var before_attendance: String = JSON.stringify([runtime.state,world.quest_service.claimed])
+	check(runtime.todo_status(attendance) == {"known":true,"done":false,"current":0,"total":1}, "no attendance today: 0 / 1")
+	world.unconfirmed523.attended = true
+	check(runtime.todo_status(attendance) == {"known":true,"done":true,"current":1,"total":1}, "attended today: 1 / 1")
+	check(before_attendance == JSON.stringify([runtime.state,world.quest_service.claimed]), "the attendance line completes no mission or quest")
+	var events: Script = load("res://scripts/unconfirmed523/events_domain.gd")
+	var domain: RefCounted = events.new()
+	var noon: Dictionary = {"now":kst(2026,11,11,12),"time_policy":{"attendance_reset_hour":5}}
+	var today: int = domain._local_day(noon)
+	check(not domain.attended_today(noon,{}) and not domain.attended_today(noon,{"attendance":{"a":{"count":2,"last_day":today-1,"claims":{}}}}) and domain.attended_today(noon,{"attendance":{"a":{"count":3,"last_day":today,"claims":{}}}}), "only a claim of the current attendance day counts")
+	# 현황판 arrows.
+	var board_script: Script = load("res://scripts/ui/original_ui/source_main_status_board.gd")
+	var open: Dictionary = {"known":false}
+	var recipes: Dictionary = {"patch523:900":{}}
+	check(board_script.route_of({"id":1},open,{"ID":1,"IsShortcut":true,"Value":900},recipes,"Craft") == ["craft",900], "a craft row leads to its recipe")
+	check(board_script.route_of({"id":1},open,{"ID":1,"IsShortcut":true,"Value":901},recipes,"Craft").is_empty(), "no arrow to a recipe the game does not have")
+	check(board_script.route_of({"id":1},open,{"ID":1,"IsShortcut":false,"Value":900},recipes,"Craft").is_empty() and board_script.route_of({"id":1},{"known":true,"done":true},{"ID":1,"IsShortcut":true,"Value":900},recipes,"Craft").is_empty() and board_script.route_of({"id":2},open,{"ID":1,"IsShortcut":true,"Value":900},recipes,"Craft").is_empty(), "no arrow without IsShortcut, on a finished row or for another row")
+	check(board_script.route_of({"id":1},open,{"ID":1,"IsShortcut":true},recipes,"BundlePayment") == ["shop",0] and board_script.route_of({"id":1},open,{"ID":1,"IsShortcut":true,"Value":314},recipes,"WorldDungeon") == ["escaros",0] and board_script.route_of({"id":1},open,{"ID":1,"IsShortcut":true,"Value":691},recipes,"Challenge").is_empty(), "일괄 구매 to the shop, 에스카로스 to its card, the closed 시련 nowhere")
 	world.level = 60
 	check(runtime.todo_board("daily").map(func(row: Dictionary) -> int: return int(row.entry.id)) == [1,3], "level 60 adds and removes recommendations")
 	runtime.todo_set_mode("custom")
