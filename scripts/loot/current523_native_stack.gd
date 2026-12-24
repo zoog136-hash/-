@@ -3495,7 +3495,7 @@ static func learn_skill_book(world: Node,uid: String,owned: Dictionary,record: D
 		if adapter.get("source_mode")!="compiled_pack" or adapter.get("active_sha256")!="256f0ba0944e05b86134b40ed3aea97c71e1073b3947ea6e46cb018b6179926a":return _failure("정확한 새 원문 스킬 프로필 입력 필요")
 		evidence={"kind":"compiled_pack","source_sha256":SOURCE.identity().source_sha256,"skill_pack_sha256":str(adapter.get("active_sha256"))}
 	var bindings_sha: String=FileAccess.get_file_as_string("res://data/skills/player_skills523_bindings.json").sha256_text()
-	if bindings_sha!="497a594e7312ce98dd966b737b1bfb4555072af3c0d5b63d61b8ee2c33075346":return _failure("기존 공개 스킬 바인딩 정체 변경 · 스킬서 보존")
+	if bindings_sha!="3e6455ca4e040d80d03b32fd8f7ea6139acf0552e8197b35d78e14da5c08cc65":return _failure("기존 공개 스킬 바인딩 정체 변경 · 스킬서 보존")
 	evidence["binding_sha256"]=bindings_sha;evidence["item_definition_archive"]=SOURCE.identity()
 	var identity: Dictionary=book.call("resolve",adapter,spec)
 	if identity.is_empty() or identity.get("profile",{}).get("row")!=SOURCE.row("SpellClass",int(spec.spell_class_id)):return _failure("정확한 SpellClass ID·원문 행 SHA·기존 학습 ID 연결 필요")
@@ -3570,7 +3570,7 @@ static func original_skill_ammo(world: Node,cost_key: String,quantity: int) -> D
 
 
 const SPELL_BINDINGS_PATH := "res://data/skills/player_skills523_bindings.json"
-const SPELL_BINDINGS_SHA := "497a594e7312ce98dd966b737b1bfb4555072af3c0d5b63d61b8ee2c33075346"
+const SPELL_BINDINGS_SHA := "3e6455ca4e040d80d03b32fd8f7ea6139acf0552e8197b35d78e14da5c08cc65"
 static var _verified_spell_binding_text: String = ""
 static var _verified_spell_binding_rows: Dictionary = {}
 
