@@ -826,7 +826,7 @@ func _spec(hud: Node, entry: Dictionary, listing: Array, rows: Array[Dictionary]
 			spec[P_ENCHANT+suffix]={"exclude":true}
 		spec[P_COMMON+"Enchant_Base_Unsafety"]={"visible":false}
 		spec[P_COMMON+"Enchant_Base_Bless"]={"visible":true}
-		spec[P_COMMON+"Label_Title"]={"role":"source_text","text":str(entry.get("name","장비 선택")).get_slice(" · 원본#",0)+" · 축복 부여"}
+		spec[P_COMMON+"Label_Title"]={"role":"source_text","text":str(entry.get("name","장비 선택")).get_slice(" · 원본#",0)+" 축복 부여"}
 		spec[P_ENCHANT+"Btn_Probability_Bless"]={"visible":has,"activate":Callable(self,"_probability"),"touch_enabled":has}
 	if _blessing or not _smelt.is_empty() or not _property.is_empty():
 		spec[P_ALL+"Nd_Btn_Auto"]={"exclude":true}
@@ -1467,9 +1467,36 @@ func _notice(text: String) -> Dictionary:
 func _probability() -> Dictionary:
 	var entry: Dictionary=_entry()
 	if entry.is_empty():return _fail("source_enchant_window_target_unselected")
-	if _blessing:
-		return _notice("축복 부여 %.1f%% · %s\n%s" % [float(entry.get("success_chance",0)),str(entry.get("success_basis","")),str(entry.get("bonus_text",""))])
-	return _notice("성공 %.1f%% · 유지 %.1f%% · 하락 %.1f%% · 소실 %.1f%% · 성공 강화폭 %s" % [float(entry.get("success_chance",0.0)),float(entry.get("no_change_chance",0.0)),float(entry.get("decrease_chance",0.0)),float(entry.get("destroy_chance",0.0)),str(entry.get("gain_text","+1"))])
+	var text: String=probability_text(entry,_blessing)
+	if not _pack.manifest.get("scenes",{}).has(MESSAGE):return _notice(text)
+	_confirm={"notice":text}
+	return _restage()
+
+## The client's own sentences (UITextData_Korean) with this roll's numbers.
+static func probability_text(entry: Dictionary, blessing: bool) -> String:
+	var success: float=float(entry.get("success_chance",0.0))
+	if blessing:return _sentence(49944,"축복 부여 성공 확률은 {0}입니다.",[_percent(success)])+"\n"+_sentence(54044,"축복 부여에 실패해도 아이템은 소실되지 않습니다.")
+	if entry.get("elemental",false):return _sentence(49954,"속성 강화 성공 확률은 {0}입니다.",[_percent(success)])
+	var level: int=int(entry.get("level",0))
+	var gains: PackedStringArray=str(entry.get("gain_text","+1")).split(" / ")
+	var to: String=str(level+int(gains[0]))
+	if gains.size()>1:to+="~%d" % (level+int(gains[-1]))
+	# A cursed scroll only lowers: its roll is the decrease.
+	var chance: float=success if int(gains[0])>=0 else float(entry.get("decrease_chance",0.0))
+	var text: String=_sentence(31263,"{0}\n+{1} → +{2} 강화 성공 확률은 {3} 입니다.",[str(entry.get("name","")).get_slice(" · 원본#",0),str(level),to,_percent(chance)])
+	var lost: float=float(entry.get("destroy_chance",0.0))
+	if lost<=0.0:return text
+	if is_equal_approx(lost+success,100.0):return text+"\n"+_sentence(52072,"강화에 실패할 경우 아이템이 소실됩니다.")
+	return text+"\n"+_sentence(49934,"강화에 실패할 경우 소실될 수 있습니다.")
+
+static func _percent(value: float) -> String:
+	return String.num(value,4).trim_suffix(".0")+"%"
+
+static func _sentence(id: int, fallback: String, values: Array=[]) -> String:
+	var text: String="" if DEF.not_installed() else str(DEF.row("UITextData_Korean",id).get("Description","")).replace("\r","").strip_edges()
+	if text.is_empty():text=fallback
+	for index: int in values.size():text=text.replace("{%d}" % index,str(values[index]))
+	return text
 
 ## --- 다중 강화 ----------------------------------------------------------------
 
@@ -1516,6 +1543,10 @@ func series_quote() -> Dictionary:
 		_quote_key=key
 		_quote=world.call("enhancement_series_quote",_scroll,_picked.duplicate(),_goal)
 	return _quote
+
+## Every picked item already stands at the goal: nothing is left to roll.
+func _goal_reached() -> bool:
+	return _series==null and _goal>0 and not _picked.is_empty() and scrolls_needed()==0
 
 ## A client 다중 강화 text (UITextData_Korean), from the installed tables.
 static func multi_text(id: int) -> String:
@@ -1673,6 +1704,10 @@ func _button_spec(spec: Dictionary) -> void:
 	if _series==null:
 		# Its own text, so that 강화 중지 can take its place on the drawn page.
 		if multi and not _start_text.is_empty():spec[running+"/Normal/Label"]={"role":"source_text","text":_start_text}
+		if multi and _goal_reached():
+			spec[running]["displaystate"]=false
+			spec[running+"/Normal"]={"visible":false}
+			spec[running+"/Disabled"]={"visible":true}
 		return
 	spec[running]={"activate":Callable(self,"_stop_series"),"displaystate":true}
 	spec[running+"/Normal"]={"visible":true}
@@ -1688,6 +1723,12 @@ func _mount_confirm(root: Node2D) -> void:
 		"Bg/Nd_Text_Set/Text_Info_B":{"role":"source_text","text":str(_confirm.get("bottom",""))},
 		"Btn_Cancel":{"activate":Callable(self,"_confirm_cancel")},
 		"Btn_Yes":{"activate":Callable(self,"_confirm_yes")}}
+	# A notice (강화 확률) has the text alone and the one 확인.
+	if _confirm.has("notice"):
+		for name: String in ["Bg/Nd_Text_Set","Btn_Cancel","Btn_Yes"]:spec[name]={"exclude":true}
+		for name: String in ["Bg/Nd_Text_Set/Text_Info_T","Bg/Nd_Text_Set/Text_Info_B"]:spec.erase(name)
+		spec["Bg/Text_Info"]={"role":"source_text","text":str(_confirm.notice),"visible":true}
+		spec["Btn_Center_Yes"]={"visible":true,"activate":Callable(self,"_confirm_cancel")}
 	var out: Dictionary={}
 	var built: Dictionary=_tree.scene_of(MESSAGE,spec,out,_reads)
 	if not built.get("ok",false):
@@ -1757,6 +1798,7 @@ func _multi_requested() -> Dictionary:
 	if _picked.is_empty() or _goal<=0:return _notice(multi_text(MULTI_PICK))
 	if is_presenting():return {"ok":true,"ignored_while_presenting":true}
 	if _series!=null:return {"ok":true,"ignored_while_running":true}
+	if _goal_reached():return {"ok":true,"goal_reached":true}
 	var targets: Array[String]=_picked.duplicate()
 	var world: Node=hud.get_parent()
 	if world==null or not world.has_method("attempt_enhancement_series"):return _fail("source_enchant_window_series_unavailable")
@@ -1941,6 +1983,8 @@ func _finish_blessing(reference: String, target: String) -> void:
 	elif is_presenting():_pending_result_refresh={"close":true}
 	else:_close_requested()
 
+const RESULT_TEXTS: Dictionary={"success":[409,"강화에 성공하였습니다."],"decrease":[410,"강화에 실패하여 강화 수치가 감소했습니다."],
+	"maintain":[411,"아무일도 일어나지 않았습니다."],"destroy":[412,"강화에 실패하여 장비가 증발했습니다."]}
 const BLESS_PAUSE_MS: int=500
 ## The client's own words (UITextData_Korean 12871 / 12921).
 const BLESS_TEXTS: Dictionary={true:[12871,"축복 부여 성공"],false:[12921,"축복 부여 실패"]}
@@ -1976,6 +2020,12 @@ func result_screen() -> RefCounted:
 func is_presenting() -> bool:
 	return not _presentation.is_empty() and is_open()
 
+## A committed outcome the player has not seen yet: the streak runs, a banner
+## waits for it, or the 강화 결과 screen still asks for a touch.
+func revealing() -> bool:
+	if not is_open():return false
+	return _presentation.get("beam",false) or not _banner_next.is_empty() or (_screen!=null and _screen.is_waiting())
+
 ## The committed result `result` (success / maintain / decrease / destroy)
 ## of a roll from +from_level to +to_level, shown by the window's own
 ## presentation. False (nothing shown) when the window is closed or the pack
@@ -1992,12 +2042,12 @@ func present_result(result: String, from_level: int, to_level: int) -> bool:
 	var detail: Dictionary={"outcome":result,"from":from_level,"to":to_level,"title":str(entry.get("name","")).get_slice(" · 원본#",0),
 		"record":_record_of(hud,entry),
 		"rows":Callable(self,"_single_rows").bind(str(entry.get("target_id","")),entry,result,from_level,to_level,reward)}
-	return present("success" if result=="success" else "fail",result_text(result,from_level,to_level),detail)
+	return present("success" if result=="success" else "fail",result_text(result),detail)
 
 ## Result stat lines of one roll: 강화 단계, then every stat before -> after
 ## (the refreshed owner row of the same physical item; none once destroyed).
 func _single_rows(target_id: String, before: Dictionary, result: String, from_level: int, to_level: int, reward: Dictionary={}) -> Array:
-	var rows: Array=[{"label":"강화 단계","now":"+%d" % from_level,"next":"소실" if result=="destroy" else "+%d" % to_level}]
+	var rows: Array=[{"label":"강화 단계","now":"+%d" % from_level,"next":"소실" if result=="destroy" else "+%d" % to_level,"lost":result=="destroy"}]
 	if int(reward.get("amount",0))>0:
 		rows.append({"label":str(reward.get("label","축복의 가루")),"now":"","next":"+%s개" % preload("res://scripts/ui/korean_amount.gd").full(int(reward.amount))})
 	if result=="destroy":return rows
@@ -2037,7 +2087,7 @@ func _multi_detail(hud: Node, before: Array, outcome: Dictionary) -> Dictionary:
 		var result: String=str(results.get(id,""))
 		var note: String=str({"goal":" 달성","maintain":" 유지","decrease":" 하락","blocked":" 강화 불가","refused":" 강화 불가","locked":" 잠김"}.get(result,""))
 		if result.is_empty() and outcome.has("results"):note=" 미진행" if level==from else " 중지"
-		rows.append({"label":str(entry.get("name","")).get_slice(" · 원본#",0),"now":"+%d" % from,"next":("소실" if result=="destroy" or not outcome.has("results") else "없음") if level<0 else "+%d%s" % [level,note]})
+		rows.append({"label":str(entry.get("name","")).get_slice(" · 원본#",0),"now":"+%d" % from,"next":("소실" if result=="destroy" or not outcome.has("results") else "없음") if level<0 else "+%d%s" % [level,note],"lost":level<0 and (result=="destroy" or not outcome.has("results"))})
 		if shown.is_empty() or (level>from and int(shown.to)<=int(shown.from)):shown={"entry":entry,"from":from,"to":level}
 	var first: Dictionary=shown.get("entry",{})
 	var to_level: int=int(shown.get("to",0))
@@ -2050,14 +2100,11 @@ static func _record_of(hud: Node, entry: Dictionary) -> Dictionary:
 	if entry.is_empty() or not is_instance_valid(hud) or hud.get("lineage_inventory_ui")==null:return {}
 	return Forge.image_record_of(hud,entry)
 
-## TWILIGHT 근사: the banner's Text_Item text (the client's string is not in
-## the 523 tables). Item names are not repeated here (Label_Title has it).
-static func result_text(result: String, from_level: int, to_level: int) -> String:
-	match result:
-		"success":return "+%d 강화 성공" % to_level
-		"decrease":return "강화 실패 +%d → +%d" % [from_level,to_level]
-		"destroy":return "강화 실패 · 장비 소실"
-	return "강화 실패 · +%d 유지" % from_level
+## The banner's Text_Item: the client's sentence for the outcome
+## (UITextData_Korean 409-412); the levels are in the stat lines.
+static func result_text(result: String) -> String:
+	var words: Array=RESULT_TEXTS.get(result,RESULT_TEXTS.maintain)
+	return _sentence(int(words[0]),str(words[1]))
 
 ## A guaranteed 안전 구간 success has no 강화 결과 screen (world rule
 ## PATCH523_ENHANCE.safe_success) but the client still plays its
@@ -2077,7 +2124,7 @@ func play_beam() -> bool:
 func present_banner(result: String, from_level: int, to_level: int, message: String, banner: String="") -> bool:
 	if not _presents or not is_open() or is_presenting():return false
 	_end_banner()
-	_banner_next={"kind":"success" if result=="success" else "fail","text":banner if not banner.is_empty() else result_text(result,from_level,to_level),"message":message}
+	_banner_next={"kind":"success" if result=="success" else "fail","text":banner if not banner.is_empty() else result_text(result),"message":message}
 	_deselect=result=="destroy"
 	# Without the streak (축소 연출) the refreshed list that follows starts it,
 	# or the next idle frame when no list follows.

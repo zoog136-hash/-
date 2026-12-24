@@ -394,7 +394,7 @@ func start_multi() -> Dictionary:
 	_multi=true
 	_checked.clear()
 	_apply_mode(scene)
-	_notify("용해할 장비를 선택하세요.")
+	_notify("용해할 아이템을 선택하시오.")
 	multi_changed.emit()
 	return {"ok":true,"multi":true}
 
@@ -429,7 +429,7 @@ func toggle_check(reference: String) -> Dictionary:
 ## item; its 확인 runs the existing atomic dissolve transaction.
 func dissolve_checked() -> Dictionary:
 	if not _multi or _checked.is_empty():
-		_notify("용해할 장비를 선택하세요.")
+		_notify("용해할 아이템을 선택하시오.")
 		return _fail("source_inventory_multi_nothing_checked")
 	var owner: Object=_dissolve_owner()
 	var world: Node=_world()

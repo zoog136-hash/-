@@ -7341,6 +7341,7 @@ func _enhancement_candidate_rows(kind: String, mode: String, scroll_name: String
 			"seal":seal,
 			"level": level_value,
 			"safe_level": int(chance.get("safe_level",_safe_enhancement_level(kind))),
+			"elemental":elemental,
 			"success_chance": float(chance.get("success", 0.0)),
 			"no_change_chance": float(chance.get("no_change", 0.0)),
 			"destroy_chance": float(chance.get("destroy", 0.0)),
@@ -7968,12 +7969,15 @@ func _attempt_enhancement_timed(scroll_name: String, target_name: String) -> voi
 		banner="속성 강화 성공 · "+step if result_type=="success" else "속성 강화 실패"+(" · %s 유지" % step if not step.is_empty() else "")
 		result_message="%s · %s" % [banner,target_name]
 		result_log=result_message
-	_after_enhancement(hud.append_log.bind(result_log))
-	if powder_amount>0:
-		_after_enhancement(func() -> void:
-			preload("res://scripts/loot/patch523_item_inventory.gd").note_committed_acquisitions(self,powder_acquisitions)
-			hud.append_log("축복의 가루 %d개를 획득했습니다" % powder_amount)
-			_request_general_save())
+	var logs: PackedStringArray=[result_log]
+	if powder_amount>0:logs.append("축복의 가루 %d개를 획득했습니다" % powder_amount)
+	var note_powder: Callable=func() -> void:
+		if powder_amount<=0:return
+		preload("res://scripts/loot/patch523_item_inventory.gd").note_committed_acquisitions(self,powder_acquisitions)
+		_request_general_save()
+	if batched or enhancement_series_quiet:
+		for line: String in logs:_after_enhancement(hud.append_log.bind(line))
+		_after_enhancement(note_powder)
 	var phase_usec: int = Time.get_ticks_usec()
 	# _update_hud already redraws an open bag; a second full redraw is wasted.
 	if not batched:
@@ -7989,6 +7993,12 @@ func _attempt_enhancement_timed(scroll_name: String, target_name: String) -> voi
 			"screen":ENHANCEMENT_SCREEN.shows_screen(result_type,current_level,result_level,chance)}
 		return
 	_present_enhancement(result_type,target_name,current_level,result_level,powder_amount,chance,result_message,banner)
+	# The log and the 가루 line must not tell the outcome before the player sees it.
+	var tell: Callable=func() -> void:
+		for line: String in logs:hud.append_log(line)
+	if hud.has_method("after_enhancement_reveal"):hud.after_enhancement_reveal(tell)
+	else:tell.call()
+	note_powder.call()
 
 	phase_usec = Time.get_ticks_usec()
 	if int(inventory.get(scroll_name, 0)) > 0:

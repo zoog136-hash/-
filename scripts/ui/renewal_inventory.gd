@@ -389,7 +389,7 @@ func begin_solvent_target(reference: String, method: int) -> void:
 	_solvent_method=method
 	close_item_info()
 	_hide_item_name()
-	controller.show_message("용해할 장비를 선택하고 한 번 더 누르세요.")
+	controller.show_message("용해할 아이템을 선택하시오.")
 
 func cancel_solvent_target() -> void:
 	if _solvent_reference.is_empty():return
