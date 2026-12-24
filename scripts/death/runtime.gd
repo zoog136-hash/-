@@ -207,6 +207,9 @@ func death_policy() -> Dictionary:
 	var p: Dictionary = source.land_policy(int(context.land),context.position)
 	var safe: bool = world.field_map != null and world.field_map.is_safe(world.player.global_position)
 	p["exempt"] = bool(p.no_penalty) or (safe and not bool(p.npc_penalty))
+	# UITextData_Korean 20132: no experience is lost on the siege ground.
+	var users: Variant = world.get("ai_users")
+	if users != null and users.get("war") != null and users.war.active(): p["exempt"] = true
 	return p
 
 func death_stats() -> Dictionary:
@@ -543,6 +546,7 @@ func resurrect() -> Dictionary:
 	world.player.set_physics_process(true); world.player.camera.reset_smoothing()
 	world.selected_monster = null; world.auto_target = null; world.hud.clear_target()
 	busy = false
+	preload("res://scripts/animation/event_pictures523.gd").revive(world)
 	if is_instance_valid(death_overlay): death_overlay.queue_free()
 	_popup_serial += 1
 	var controller: Variant = world.hud.get("original_main_ui_controller")

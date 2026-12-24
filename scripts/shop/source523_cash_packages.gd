@@ -20,6 +20,8 @@ const ITEM_EFFECTS = preload("res://scripts/loot/source523_item_effects.gd")
 const ENCHANT_BOOK = preload("res://scripts/crafting/patch523_enhance_source_book.gd")
 const ADVANCED_POWDER_ID: int = 117544
 const MASTERY_TICKET_ID: int = 184652
+## 기사단의 증표: crafts pay it from its original stack only (patch523_rules).
+const KNIGHT_TOKEN_ID: int = 215394
 const CashMarket = preload("res://scripts/shop/source523_cash_market.gd")
 const FRAME_HITCH = preload("res://scripts/boot/frame_hitch_log.gd")
 const TAG: String = "twilight-cash-package"
@@ -495,7 +497,7 @@ static func _native_supply_matches(world, item_id: int, record: Dictionary) -> b
 	# 빛나는 장비 강화 주문서 #320802 left that list (user decision 2026-12-20)
 	# and is given here as its original stack.
 	if supply == "storage" and not BOX_REMOVED.item(item_id) and ENCHANT_BOOK.declares_scroll(record): return _native_variant_matches(world, record)
-	if supply.is_empty() or (supply == "storage" and item_id != ADVANCED_POWDER_ID and not item_id in ITEM_INVENTORY.SHARED_SHOP_MATERIAL_IDS): return false
+	if supply.is_empty() or (supply == "storage" and not item_id in [ADVANCED_POWDER_ID, KNIGHT_TOKEN_ID] and not item_id in ITEM_INVENTORY.SHARED_SHOP_MATERIAL_IDS): return false
 	return _native_variant_matches(world, record)
 
 static func _native_variant_matches(world, record: Dictionary) -> bool:
@@ -886,7 +888,9 @@ static func install(world, catalog, counts: Dictionary = {}) -> Dictionary:
 	# An item that left the removal (cash_box_removed523 RETURNED) keeps the
 	# "cash523:<id>" record it was issued under (an old save's stack loads;
 	# reconcile_package_stock moves it to the original stack).
-	for returned: int in BOX_REMOVED.RETURNED: _resolve(world,returned,false,lookup)
+	for returned: int in BOX_REMOVED.RETURNED:
+		if is_package(returned): _walk(world,returned,seen,0,lookup)
+		else: _resolve(world,returned,false,lookup)
 	if lookup is OfferLookup:
 		counts["projected"] = lookup.projected
 		counts["repeated"] = lookup.repeated

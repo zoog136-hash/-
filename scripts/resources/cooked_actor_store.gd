@@ -46,6 +46,14 @@ class CookedActor:
 	var bytes: int = 0
 	## legacy_multiply_scope(): -1 unknown, 0 off, 1 clothes/effect items, 2 also body items.
 	var legacy_multiply: int = -1
+	## Unpacked bytes of all its pages (-1 unknown).
+	var raw_bytes: int = -1
+	## Pages read ahead for it, and those of them read again soon after they left.
+	var ahead_read: int = 0
+	var ahead_again: int = 0
+	## -1 while reading ahead is stopped for it (own reads so far: ahead_own).
+	var ahead_state: int = 0
+	var ahead_own: int = 0
 
 static var budget_bytes: int = DEFAULT_BUDGET_BYTES
 ## Tests and desktop: a cooked directory (the folder holding FORMAT_TAG).
@@ -72,6 +80,7 @@ static func _count(name: String, amount: int = 1) -> void:
 static func reset_for_tests() -> void:
 	finish_prepared_pages()
 	finish_warm_pages()
+	finish_ahead_pages()
 	_cache.clear()
 	_live_actors.clear()
 	_new_actor_loads = 0
@@ -355,7 +364,14 @@ static func cached_page_texture(actor: CookedActor, page: int) -> Texture2D:
 
 static func page_texture(actor: CookedActor, page: int) -> Texture2D:
 	var cached: Texture2D = cached_page_texture(actor, page)
-	if cached != null: return cached
+	if cached != null:
+		if not _ahead_unseen.is_empty(): _ahead_unseen.erase(actor.path + "#" + str(page))
+		return cached
+	if actor.ahead_read > 0:
+		_count("page_ahead_late")
+		if actor.ahead_state < 0:
+			actor.ahead_own += 1
+			if actor.ahead_own >= AHEAD_RESUME_READS: actor.ahead_state = 1
 	var job: Variant = null
 	if not _page_jobs.is_empty() and _prepare_root == root():
 		job = _page_jobs.get(var_to_str(_page_input(actor, page)))
@@ -374,6 +390,7 @@ static func page_texture(actor: CookedActor, page: int) -> Texture2D:
 	# A visible pose must draw immediately. Only a completed CPU result
 	# may replace the normal synchronous read; never wait on active I/O.
 	if image == null: image = _take_warm_image(actor, page)
+	if image == null: image = _take_ahead_image(actor, page)
 	if image == null:
 		_count("page_demand_read")
 		# Named for the phone record: a synchronous read + Zstd decode on the
@@ -438,6 +455,9 @@ static func _demote_page(key: String) -> void:
 	_pages.erase(key)
 	_page_bytes -= int(entry[2])
 	entry[0].textures[int(entry[1])] = null
+	if entry[0].ahead_read > 0: _ahead_left[key] = Time.get_ticks_msec()
+	if _ahead_unseen.erase(key):
+		_count("page_ahead_dropped")
 
 ## --- Warm (pinned) actor pages ---------------------------------------------
 ## The player's own body is drawn every frame and turns, walks and attacks in
@@ -482,6 +502,93 @@ static func entry_pages(actor: CookedActor, entry: Dictionary) -> Array:
 					seen[page] = true
 					out.append([page, int(actor.index.pages[page].raw)])
 	return out
+
+## How a one-shot `idle` track of `entry` goes through its pages in one stored
+## facing. A step begins with each state that needs a page not shown before.
+## {states: first state of each step, opened: pages each step needs first, passed: pages never needed again from
+## that step on, bytes: all its pages, held: the most held at once when `ahead`
+## further steps are read early and passed pages are let go}
+static func facing_plan(actor: CookedActor, entry: Dictionary, direction: int, ahead: int) -> Dictionary:
+	var own: Dictionary = entry.tracks.idle.directions[direction]
+	var states: PackedInt32Array = []
+	var first: Dictionary = {}
+	var last: Dictionary = {}
+	var seen: Dictionary = {}
+	for state: int in Array(own.seg_state) + [int(own.get("end_state", -1))]:
+		if state < 0 or state >= actor.index.states.size(): continue
+		var pages: Array = seen.get_or_add(state, state_pages(actor, state).keys())
+		if states.is_empty() or not first.has_all(pages): states.append(state)
+		for page: int in pages:
+			first.get_or_add(page, states.size() - 1)
+			last[page] = states.size() - 1
+	var opened: Array = []
+	var passed: Array = []
+	for step: int in states.size():
+		opened.append([])
+		passed.append([])
+	var bytes: int = 0
+	var held: PackedInt64Array = []
+	held.resize(states.size())
+	for page: int in first:
+		var raw: int = int(actor.index.pages[page].raw)
+		bytes += raw
+		opened[first[page]].append(page)
+		if last[page] + 1 < states.size(): passed[last[page] + 1].append(page)
+		for step: int in range(maxi(0, first[page] - ahead), last[page] + 1): held[step] += raw
+	var most: int = 0
+	for step: int in held: most = maxi(most, step)
+	return {"states":states, "opened":opened, "passed":passed, "bytes":bytes, "held":most}
+
+## The next pages of an effect that is playing. Its own two reads, apart from
+## prepare_state(): that queue holds the first poses of monsters coming up, and
+## a boss spell must not make them wait.
+const EFFECT_READS_MAX: int = 2
+const EFFECT_READ_KEPT_MSEC: int = 1000
+static var _effect_reads: Dictionary = {} # "path#page" -> {task, result, asked}
+static var _effect_upload_frame: int = -1
+
+## Page `page` as a texture once a worker has read it, else null: ask again next
+## frame. At most one is uploaded a frame. A page shown before it is ready is
+## read by page_texture() as before.
+static func effect_page_ahead(actor: CookedActor, page: int) -> Texture2D:
+	var texture: Texture2D = cached_page_texture(actor, page)
+	var now: int = Time.get_ticks_msec()
+	if texture != null or int(actor.page_retry_after.get(page, 0)) > now: return texture
+	var key: String = actor.path + "#" + str(page)
+	if not _effect_reads.has(key):
+		for old: String in _effect_reads.keys(): # an effect that ended while its page was read
+			if now - int(_effect_reads[old].asked) > EFFECT_READ_KEPT_MSEC and WorkerThreadPool.is_task_completed(_effect_reads[old].task): _end_effect_read(old)
+		if _effect_reads.size() >= EFFECT_READS_MAX: return null
+		var result: Array = [null]
+		_effect_reads[key] = {"result":result, "asked":now, "task":WorkerThreadPool.add_task(_read_prepared_page.bind(_page_input(actor, page), result), false, "cooked effect page")}
+		return null
+	_effect_reads[key].asked = now
+	if _effect_upload_frame == Engine.get_process_frames() or not WorkerThreadPool.is_task_completed(_effect_reads[key].task): return null
+	var image: Image = _end_effect_read(key)
+	if image == null:
+		_count("page_unreadable")
+		actor.page_retry_after[page] = now + PAGE_RETRY_MSEC
+		return null
+	_effect_upload_frame = Engine.get_process_frames()
+	texture = ImageTexture.create_from_image(image)
+	_install_page_texture(actor, page, texture, image.get_data_size())
+	_count("page_effect_ahead")
+	return texture
+
+static func _end_effect_read(key: String) -> Image:
+	WorkerThreadPool.wait_for_task_completion(_effect_reads[key].task)
+	var image: Image = _effect_reads[key].result[0]
+	_effect_reads.erase(key)
+	return image
+
+## Lets go of a loaded page that a large effect has passed, so that one boss
+## spell does not push the actors' pages out of the shared reserve. Another
+## sprite showing it keeps its texture.
+static func release_page(actor: CookedActor, page: int) -> void:
+	var key: String = actor.path + "#" + str(page)
+	if not _pages.has(key) or _pinned.has(key): return
+	_demote_page(key)
+	_count("page_passed")
 
 ## Starts (or keeps) warming `entry` of `actor`. Repeated calls with the same
 ## actor and entry only pump. Returns the number of pinned pages.
@@ -568,6 +675,177 @@ static func finish_warm_pages() -> void:
 	_pinned.clear()
 	_warm_request = ""
 
+## --- Look-ahead for a boss body ------------------------------------------------
+## A boss has few but large pages (npc_16313: 361 pages of 3 MB, 1.1 GB in all;
+## one attack facing one way draws from four of them). The first frame that
+## needed a page read, unpacked and uploaded it on the main thread: 40-250 ms on
+## a PC for the first page of an attack, again for every new facing, and again
+## once the 96 MB reserve had dropped it. While a boss is shown, the pages it
+## will need next are read on a worker instead: the rest of the running motion,
+## then attack, hit and walk of its facing, then of the facings beside it.
+## Nothing waits for these reads: a page that is needed first is read at once,
+## as before. The pages live in the same reserve with the same byte budget.
+const AHEAD_RAW_BYTES: int = 48 * 1024 * 1024
+const AHEAD_MAX_JOBS: int = 2
+## Bosses that asked within this time share AHEAD_RAW_BYTES: each may hold half
+## of the reserve alone, not one after another push the others' pages out.
+const AHEAD_ACTIVE_MSEC: int = 1000
+## A body from this size on is read ahead whoever wears it: many monsters of a
+## boss slot are not marked as a boss, and their pages are as large.
+const AHEAD_BODY_BYTES: int = 64 * 1024 * 1024
+## Drawn pictures read ahead in the running motion, and at the start of the others
+## the same facing can change to. One picture draws from one to five pages, in no
+## fixed order, so the reads follow the pictures and not the page numbers.
+const AHEAD_RUNNING_STATES: int = 5
+const AHEAD_OTHER_STATES: int = 3
+## A body whose pages just fit the reserve (npc_13424: 38 pages drawn again and
+## again, two motions sharing them) loses them to what is read ahead: 50 reads in a
+## fight became 391. When most pages read ahead are ones the reserve dropped within
+## AHEAD_AGAIN_MSEC, reading ahead stops for that body. If drawing then needs
+## AHEAD_RESUME_READS reads of its own after all, the pages do not fit either way:
+## it goes on and is not stopped again.
+const AHEAD_AGAIN_MSEC: int = 30000
+const AHEAD_TRY_PAGES: int = 16
+const AHEAD_RESUME_READS: int = 32
+static var _ahead_queue: Array = [] # [WeakRef(actor), page], nearest need first
+static var _ahead_jobs: Dictionary = {} # "path#page" -> {actor, page, result, task}
+static var _ahead_frame: int = -1
+static var _ahead_left: Dictionary = {} # "path#page" of a body read ahead -> msec it left the reserve
+static var _ahead_unseen: Dictionary = {} # "path#page" read ahead and not drawn yet
+static var _ahead_active: Dictionary = {} # bundle path -> msec of its last request
+static var _ahead_motion: Dictionary = {} # bundle path -> "role:direction" last asked for
+
+static func large_body(actor: CookedActor) -> bool:
+	if actor.raw_bytes < 0:
+		actor.raw_bytes = 0
+		for page: Dictionary in actor.index.pages: actor.raw_bytes += int(page.raw)
+	return actor.raw_bytes >= AHEAD_BODY_BYTES
+
+## Pages of the `count` pictures drawn after `state` in one motion and facing
+## (from its start when `state` is -1 or not part of it), nearest first.
+static func next_pages(actor: CookedActor, entry: Dictionary, role: String, direction: int, state: int, count: int) -> PackedInt32Array:
+	var out := PackedInt32Array()
+	if not entry.tracks.has(role): return out
+	var track: Dictionary = entry.tracks[role]
+	var row: Dictionary = track.directions[direction]
+	var states: PackedInt32Array = row.seg_state
+	if states.is_empty(): return out
+	var at: int = states.find(state) if state >= 0 else -1
+	for step: int in range(1, mini(count, states.size()) + 1):
+		var next: int = at + step
+		if next >= states.size():
+			if not bool(track.get("loop", false)): break
+			next %= states.size()
+		if states[next] < 0 or states[next] >= actor.index.states.size(): continue
+		for page: int in state_pages(actor, states[next]):
+			if not out.has(page): out.append(page)
+	return out
+
+## Called when a boss or a large body changed its drawn state (`state` of `role` facing
+## `direction`). Replaces what this actor still had queued.
+static func look_ahead(actor: CookedActor, entry: Dictionary, role: String, direction: int, state: int) -> void:
+	if actor == null or entry.is_empty() or not entry.has("tracks") or actor.ahead_state < 0 or load("res://scripts/boot/memory_pressure.gd").low: return
+	var wanted: PackedInt32Array = next_pages(actor, entry, role, direction, state, AHEAD_RUNNING_STATES)
+	var motion: String = "%s:%d" % [role, direction]
+	if _ahead_motion.get(actor.path) == motion:
+		# Further into the same motion: what else it asked for stays queued.
+		for item: Array in _ahead_queue:
+			if item[0].get_ref() == actor: wanted.append(item[1])
+	else:
+		_ahead_motion[actor.path] = motion
+		if role != "death":
+			for other: String in ["attack", "hit", "walk", "run", "idle"]:
+				if other != role: wanted.append_array(next_pages(actor, entry, other, direction, -1, AHEAD_OTHER_STATES))
+			for turn: int in [1, -1]:
+				for other: String in ["walk", "run", "attack"]: wanted.append_array(next_pages(actor, entry, other, posmod(direction + turn, 8), -1, 1))
+			wanted.append_array(next_pages(actor, entry, "death", direction, -1, 1))
+	request_ahead(actor, wanted)
+
+## Queues pages of `actor` (nearest need first, AHEAD_RAW_BYTES of them) and
+## replaces what it still had queued. For bodies and effects that know what
+## they draw next.
+static func request_ahead(actor: CookedActor, wanted: PackedInt32Array) -> void:
+	_ahead_queue = _ahead_queue.filter(func(item: Array) -> bool: return item[0].get_ref() != null and item[0].get_ref() != actor)
+	var now: int = Time.get_ticks_msec()
+	_ahead_active[actor.path] = now
+	for path: String in _ahead_active.keys():
+		if now - int(_ahead_active[path]) > AHEAD_ACTIVE_MSEC:
+			_ahead_active.erase(path)
+			_ahead_motion.erase(path)
+	var share: int = AHEAD_RAW_BYTES / _ahead_active.size()
+	var raw: int = 0
+	var seen: Dictionary = {}
+	var queued: Array = []
+	for page: int in wanted:
+		if seen.has(page): continue
+		seen[page] = true
+		raw += int(actor.index.pages[page].raw)
+		if raw > share: break
+		# A page already here moves to the end of the eviction order.
+		if cached_page_texture(actor, page) == null: queued.append([weakref(actor), page])
+	queued.append_array(_ahead_queue)
+	_ahead_queue = queued
+	pump_ahead_pages()
+
+## Uploads one finished page per frame and keeps up to AHEAD_MAX_JOBS reads
+## running. Never waits.
+static func pump_ahead_pages() -> void:
+	if _ahead_jobs.is_empty() and _ahead_queue.is_empty(): return
+	var frame: int = Engine.get_process_frames()
+	if frame != _ahead_frame:
+		for key: String in _ahead_jobs.keys():
+			var job: Dictionary = _ahead_jobs[key]
+			if not WorkerThreadPool.is_task_completed(int(job.task)): continue
+			WorkerThreadPool.wait_for_task_completion(int(job.task))
+			_ahead_jobs.erase(key)
+			var actor: CookedActor = job.actor.get_ref()
+			var image: Image = job.result[0]
+			if actor == null or image == null or cached_page_texture(actor, int(job.page)) != null: continue
+			_install_page_texture(actor, int(job.page), ImageTexture.create_from_image(image), image.get_data_size())
+			_ahead_frame = frame
+			_ahead_unseen[key] = true
+			actor.ahead_read += 1
+			if Time.get_ticks_msec() - int(_ahead_left.get(key, -AHEAD_AGAIN_MSEC)) < AHEAD_AGAIN_MSEC:
+				actor.ahead_again += 1
+				_count("page_ahead_again")
+				if actor.ahead_state == 0 and actor.ahead_read >= AHEAD_TRY_PAGES and actor.ahead_again * 2 > actor.ahead_read:
+					actor.ahead_state = -1
+					_count("ahead_stopped")
+					_ahead_queue = _ahead_queue.filter(func(item: Array) -> bool: return item[0].get_ref() != actor)
+			_count("page_ahead_upload")
+			break
+	while _ahead_jobs.size() < AHEAD_MAX_JOBS and not _ahead_queue.is_empty():
+		var next: Array = _ahead_queue.pop_front()
+		var actor: CookedActor = next[0].get_ref()
+		if actor == null: continue
+		var page: int = int(next[1])
+		var key: String = actor.path + "#" + str(page)
+		if _ahead_jobs.has(key) or cached_page_texture(actor, page) != null: continue
+		var result: Array = [null]
+		var task: int = WorkerThreadPool.add_task(_read_prepared_page.bind(_page_input(actor, page), result), false, "cooked boss page")
+		_ahead_jobs[key] = {"actor":next[0], "page":page, "result":result, "task":task}
+		_count("page_ahead_submitted")
+
+## A needed page whose look-ahead read already finished uses that image.
+static func _take_ahead_image(actor: CookedActor, page: int) -> Image:
+	var key: String = actor.path + "#" + str(page)
+	var job: Variant = _ahead_jobs.get(key)
+	if job == null or not WorkerThreadPool.is_task_completed(int(job.task)): return null
+	WorkerThreadPool.wait_for_task_completion(int(job.task))
+	_ahead_jobs.erase(key)
+	if job.result[0] != null: _count("page_ahead_demand_reuse")
+	return job.result[0]
+
+## Teardown/tests: joins in-flight look-ahead reads.
+static func finish_ahead_pages() -> void:
+	for job: Dictionary in _ahead_jobs.values(): WorkerThreadPool.wait_for_task_completion(int(job.task))
+	_ahead_jobs.clear()
+	_ahead_queue.clear()
+	_ahead_motion.clear()
+	_ahead_active.clear()
+	_ahead_unseen.clear()
+	_ahead_left.clear()
+
 ## Gameplay NPC first-pose preparation: only the gameplay NPC view calls this
 ## before admission. The player, cards, effects and later animation pages keep
 ## synchronous semantics. On by default since the 523 original-pack field run
@@ -623,6 +901,7 @@ static func cancel_prepared_pages() -> void:
 
 ## Explicit teardown/tests may join; normal request/pump/cancel never does.
 static func finish_prepared_pages() -> void:
+	for key: String in _effect_reads.keys(): _end_effect_read(key)
 	for job: Dictionary in _page_jobs.values():
 		if job.has("task"): WorkerThreadPool.wait_for_task_completion(int(job.task))
 	_page_jobs.clear()

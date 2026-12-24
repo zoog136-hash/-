@@ -17,6 +17,8 @@ const CLIENT_PROFILE: String = "CURRENT523_S32_CLIENT_ATTR_BIT0_V1"
 const CLIENT_RULE: String = "client523_attr_bit0"
 const OWN_RULE: String = "own_allowlist"
 const EDGE = preload("res://scripts/maps/s32_edge_walk.gd")
+const SMALL_PROPS = preload("res://scripts/maps/aden_small_props523.gd")
+const TOWER_WALLS = preload("res://scripts/maps/tower_walls523.gd")
 ## Off restores the per-cell grid and its V2 obstacle pass for fields read
 ## afterwards (revert switch; reset_navigation_cache() for an open field).
 static var edge_rule: bool = true
@@ -178,6 +180,7 @@ func _source_chunk(origin: Vector2i) -> Dictionary:
 		return {}
 	row = _small_obstacle_navigation(row, origin)
 	if origin == BONFIRE_ORIGIN: row = _bonfire_navigation(row,member)
+	if not _closed_cells.is_empty(): row = _closed_navigation(row,origin)
 	if _raw_recent.size() >= RAW_CACHE_LIMIT:
 		var retired: String = _raw_recent.pop_front()
 		_raw_cache.erase(retired)
@@ -187,6 +190,29 @@ func _source_chunk(origin: Vector2i) -> Dictionary:
 	_last_raw_origin = origin
 	_last_raw_chunk = row
 	return row
+
+## Source cells a standing siege gate closes (scripts/siege523/kent_war.gd).
+## Only the walk byte's OPEN bit is cleared on this field's own copy: nobody
+## walks through, while rays (ranged hits on the gate) still pass over the floor.
+var _closed_cells: Dictionary = {}
+func set_closed_cells(cells: Array) -> void:
+	var next: Dictionary = {}
+	for cell: Vector2i in cells: next[cell] = true
+	if next == _closed_cells: return
+	_closed_cells = next
+	reset_navigation_cache()
+
+func _closed_navigation(row: Dictionary, origin: Vector2i) -> Dictionary:
+	if not row.get("walk_bits") is PackedByteArray: return row
+	var bits: PackedByteArray = PackedByteArray()
+	for cell: Vector2i in _closed_cells:
+		if _source_origin(cell) != origin: continue
+		if bits.is_empty(): bits = (row.walk_bits as PackedByteArray).duplicate()
+		bits[(cell.y-origin.y)*64+cell.x-origin.x] &= ~EDGE.OPEN
+	if bits.is_empty(): return row
+	var result: Dictionary = row.duplicate()
+	result["walk_bits"] = bits
+	return result
 
 ## TWILIGHT ground-prop exception. One installed Aden tail placement of
 ## sprite 764 (NpcClass 108, orcish bonfire). Its four blocked half tiles
@@ -463,7 +489,15 @@ func small_obstacle_inputs(member: String) -> Dictionary:
 			var sha: String = str(_raw.source_metadata(other).get("sha256", "")) if not other.is_empty() else ""
 			if not other.is_empty(): neighbours[Vector2i(dx, dy)] = {"member": other, "sha256": sha}
 			parts.append("%d,%d:%s:%s" % [dx, dy, other, sha])
-	return {"key": "|".join(parts), "neighbours": neighbours, "rule": rule}
+	return {"key": "|".join(parts), "neighbours": neighbours, "rule": rule, "props": small_props(member), "walls": tower_walls(member)}
+
+## The listed props of a chunk (EDGE.build's `props`).
+func small_props(member: String) -> PackedInt32Array:
+	return SMALL_PROPS.corners(member, str(_raw.source_metadata(member).get("sha256", "")))
+
+## The listed short walls of a chunk (EDGE.build's `walls`).
+func tower_walls(member: String) -> PackedInt32Array:
+	return TOWER_WALLS.corners(member, str(_raw.source_metadata(member).get("sha256", "")))
 
 ## Worker-thread form of small_obstacle_local_cells. Reads only immutable
 ## inputs: the verified sections of the chunk, the neighbour members and
@@ -483,7 +517,7 @@ static func small_obstacle_job(sources: Object, sections: Dictionary, inputs: Di
 		return other.get("sections", {})
 	var rule: String = str(inputs.get("rule", SMALL_OBSTACLE_RULE))
 	if rule != SMALL_OBSTACLE_RULE:
-		var built: Dictionary = EDGE.build(sections.get("attributes", PackedByteArray()), sections.get("floor", PackedByteArray()), reader, rule == EDGE.RULE)
+		var built: Dictionary = EDGE.build(sections.get("attributes", PackedByteArray()), sections.get("floor", PackedByteArray()), reader, rule == EDGE.RULE, inputs.get("props", PackedInt32Array()), inputs.get("walls", PackedInt32Array()))
 		return {"rule": rule, "key": str(inputs.get("key", "")), "cells": PackedInt32Array(), "bits": built.get("bits", PackedByteArray()),
 			"worker_usec": Time.get_ticks_usec() - started, "neighbour_reads": reads[0]}
 	var cells: PackedInt32Array = small_obstacle_cells(sections.get("attributes", PackedByteArray()), sections.get("floor", PackedByteArray()), reader)
@@ -595,7 +629,8 @@ func _edge_navigation(row: Dictionary, origin: Vector2i) -> Dictionary:
 	var bits: Variant = null
 	var done: Variant = row.get("small_obstacle_job")
 	var member: String = _source_chunks.get(origin, "")
-	var key: String = str(small_obstacle_inputs(member).get("key", "")) if not member.is_empty() else ""
+	var inputs: Dictionary = small_obstacle_inputs(member) if not member.is_empty() else {}
+	var key: String = str(inputs.get("key", ""))
 	if done is Dictionary and done.get("bits") is PackedByteArray and done.bits.size() == 4096 and not key.is_empty() and done.get("key") == key:
 		bits = done.bits
 		small_obstacle_metrics.worker_results += 1
@@ -604,7 +639,7 @@ func _edge_navigation(row: Dictionary, origin: Vector2i) -> Dictionary:
 		bits = _small_obstacle_cache[key]
 		small_obstacle_metrics.cache_hits += 1
 	else:
-		bits = EDGE.build(sections.attributes, sections.floor, _neighbour_reader(origin), small_obstacle_pass).get("bits")
+		bits = EDGE.build(sections.attributes, sections.floor, _neighbour_reader(origin), small_obstacle_pass, inputs.get("props", PackedInt32Array()), inputs.get("walls", PackedInt32Array())).get("bits")
 		var spent: int = Time.get_ticks_usec() - started
 		small_obstacle_metrics.main_computes += 1
 		small_obstacle_metrics.main_usec += spent
@@ -955,6 +990,9 @@ func path(from: Vector2, to: Vector2) -> PackedVector2Array:
 
 const HUNT_SEARCH_BUDGET_USEC: int = 4000
 const HUNT_SEARCH_MAX_POPS: int = 512
+## A caller that need not hurry may lower the time of its own slices; it puts
+## this back right after the call.
+var hunt_search_budget_usec: int = HUNT_SEARCH_BUDGET_USEC
 const HUNT_COMPONENT_MAX_CELLS: int = 4096
 var _hunt_field_epoch: int = 0
 var _hunt_complete_component: Dictionary[Vector2i, Vector3i] = {}
@@ -964,7 +1002,7 @@ func static_pursuit_epoch() -> int: return 0
 ## Automatic target acquisition only. A pending slice is not a failed path.
 ## Exact endpoints, direct DDA, cap and waypoints match the synchronous path.
 func hunt_path_step(from: Vector2,to: Vector2,work: Dictionary = {}) -> Dictionary:
-	var deadline: int = Time.get_ticks_usec() + HUNT_SEARCH_BUDGET_USEC
+	var deadline: int = Time.get_ticks_usec() + hunt_search_budget_usec
 	if not loaded or not from.is_finite() or not to.is_finite(): return {"pending":false,"path":PackedVector2Array()}
 	var from_grid: Array = coordinates.grid_components(from)
 	var to_grid: Array = coordinates.grid_components(to)

@@ -101,6 +101,10 @@ static func _current_lookup(source_key: String,host: Dictionary) -> Dictionary:
 	result["source_m_asset_manifest_path"]=""
 	result["source_m_host_placement"]="Existing explicit host region; current original source tuple"
 	result["source_m_current523_final"]=true
+	# A boss is one by its original rows (boss list, [필드보스 label), never by
+	# its shown name: loot_drop.gd NAMED_BOSSES made the ordinary 흑장로 (358)
+	# of 용의 계곡 a boss.
+	if not load("res://scripts/maps/current523_source_spawns.gd").spawn_boss(raw,{}):result["is_boss"]=false
 	return {"record":result,"reason":"","confirmed":false}
 
 static func _empty(reason: String,confirmed: bool) -> Dictionary:

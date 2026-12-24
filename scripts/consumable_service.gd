@@ -2,6 +2,7 @@ extends Node
 class_name TwilightConsumableService
 
 # An isolated runtime extension; world map/rendering/combat animation are not changed.
+const EVENT_PICTURES = preload("res://scripts/animation/event_pictures523.gd")
 const REGIONAL_RETURN = preload("res://scripts/quickslots/regional_return.gd")
 const RULES = preload("res://scripts/consumable_rules.gd")
 const AIN_SERVICE = preload("res://scripts/ainhasad_service.gd")
@@ -489,7 +490,9 @@ func _teleport_player(destination: Vector2) -> void:
 	world.player.clear_click_path()
 	world.player.set_touch_vector(Vector2.ZERO)
 	world.player.velocity = Vector2.ZERO
+	EVENT_PICTURES.leave(world, world.player.global_position)
 	world.player.global_position = destination
+	EVENT_PICTURES.arrive(world)
 	world.player.camera.reset_smoothing()
 	if world.has_method("refresh_map_after_jump"): world.refresh_map_after_jump()
 	world.set("selected_monster", null)
@@ -854,7 +857,9 @@ func apply_bless_scroll(scroll_reference: String, target_reference: String, forc
 			"성공!" if success else "실패(장비 유지)",
 			item_name, gained if success else "주문서만 소모"
 		])
-	world.hud.append_log("축복 부여 %s · %s" % ["성공" if success else "실패", item_name])
+	var line: String = "축복 부여 %s · %s" % ["성공" if success else "실패", item_name]
+	if world.hud.has_method("after_enhancement_reveal"): world.hud.after_enhancement_reveal(world.hud.append_log.bind(line))
+	else: world.hud.append_log(line)
 	world.hud.refresh_inventory(world.inventory)
 	world.call("_update_hud")
 	return success

@@ -94,6 +94,13 @@ func _run() -> void:
 				entry=window.current()
 				var ready: Array=WINDOW.receivable(entry)
 				check(not ready.is_empty(),"recorded progress makes reached base tiers receivable: %d" % ready.size())
+				# A reached row is authored transparent; its own animation shows it.
+				# The buyer without the premium pass gets one 받기 (Fx_OnLock).
+				var shown: Array=_reached_rows(window._scene)
+				check(shown.size()>=2 and shown.all(func(row: Array) -> bool: return row[0]==255 and row[1]<=1),"reached levels are drawn, without a premium 받기: "+str(shown))
+				check(shown.any(func(row: Array) -> bool: return row[1]==1),"a receivable level shows its 받기 button: "+str(shown))
+				var badges: Array=window._scene.find_children("Nd_Progress","Node2D",true,false).filter(func(node: Node) -> bool: return node.get_meta("original_ui_source",{}).get("scene")=="UI/Pass/Pass_Slot_Level.csb" and node.is_visible_in_tree())
+				check(not badges.is_empty() and badges.all(func(node: Node) -> bool: return int(node.get_meta("source_rgba")[3])==255),"the reached levels show their number: %d" % badges.size())
 				# Each receivable reward goes through the existing claim: received
 				# ones are marked, a refused one keeps its tier and shows the
 				# feature's own reason (some pass items are refused by the
@@ -124,6 +131,15 @@ func _run() -> void:
 	if batch:check(ran,"batch touch requires original Main")
 	print("PASS_WINDOW_RESULT ",JSON.stringify(PRESENCE.partial({"checks":checks,"failures":failures,"mounted":ran},ran,"original 패스 window on actual Main")))
 	quit(0 if failures.is_empty() else 1)
+
+## [Nd_Progress opacity, drawn 받기 buttons] of every mounted reached level.
+func _reached_rows(from: Node) -> Array:
+	var rows: Array=[]
+	for node: Node in from.find_children("Nd_Progress","Node2D",true,false):
+		if node.get_meta("original_ui_source",{}).get("scene")!=WINDOW.LEVEL_ROW or not (node as Node2D).is_visible_in_tree():continue
+		var buttons: Array=node.find_children("Btn_Accept","Node2D",true,false).filter(func(button: Node) -> bool: return button.is_visible_in_tree() and int(button.get_meta("source_rgba")[3])==255)
+		rows.append([int(node.get_meta("source_rgba")[3]),buttons.size()])
+	return rows
 
 # Opt-in with --source523-pack and --batch-touch on a fresh single-character
 # profile. The 523 fixture grants the level 1 buff; the level 2 item 366952 was
