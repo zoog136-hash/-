@@ -179,7 +179,14 @@ func open(parent: Node, views: Array, category_name: String, box_title: String="
 	_opened_frame=Engine.get_process_frames()
 	if _retry_key.is_empty():auto_running=false
 	var shown: Dictionary=open_window(parent)
-	if auto_running:_auto_later(AUTO_DEAL)
+	if is_open():
+		if auto_running:_auto_later(AUTO_DEAL)
+	else:
+		# The caller shows its own reveal: no run or option may wait here for
+		# the next pack the player opens.
+		auto_use=false
+		stop_at_hero=false
+		auto_running=false
 	return shown
 
 ## Taps queued while a draw was being worked out arrive in the same frame as

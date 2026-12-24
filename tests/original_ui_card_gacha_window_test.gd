@@ -64,6 +64,17 @@ class AutoWindow extends WINDOW:
 
 class AutoHud extends Node:
 	var _replacing_gacha: bool = false
+	var card_reveal_stage: Node = null
+	var original_main_ui_controller: Node = null
+	func original_gacha_reveal_open() -> bool:
+		return card_reveal_stage != null
+
+## The next pack's window that cannot mount.
+class RefusedWindow extends WINDOW:
+	func _pack_id(_reference: String) -> int:
+		return 1
+	func open_window(_parent_node: Node) -> Dictionary:
+		return {"ok":false,"handled":false}
 
 func _check_auto_use() -> void:
 	var window := AutoWindow.new()
@@ -109,6 +120,16 @@ func _check_auto_use() -> void:
 	hud._replacing_gacha = false
 	window.close()
 	check(not window.auto_running and not window.auto_use and not window.stop_at_hero, "closing the window clears both options")
+	var refused := RefusedWindow.new()
+	refused._hud = weakref(hud)
+	hud.card_reveal_stage = Node.new()
+	hud.add_child(hud.card_reveal_stage)
+	hud.card_reveal_stage.set_meta("original_bag_slot","팩")
+	refused.auto_use = true
+	refused.stop_at_hero = true
+	refused.auto_running = true
+	refused.open(null, cards(1), "변신")
+	check(refused._retry_key == "팩" and not refused.auto_running and not refused.auto_use and not refused.stop_at_hero, "a result that cannot open leaves no run for a later pack")
 	hud.free()
 
 func _check_effect_dispatch() -> void:
