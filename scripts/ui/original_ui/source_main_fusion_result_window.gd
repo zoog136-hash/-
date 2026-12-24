@@ -112,6 +112,9 @@ func _spec() -> Dictionary:
 	for child: String in ["Payment","Btn_Repeat","Btn_Retry","Btn_Auto","Btn_Auto_Stop","Btn_Fusion","Nd_Option","Label_Title"]:
 		spec["Nd_ButtonSet/"+child]={"exclude":true}
 	spec["Nd_ButtonSet/Btn_Open"]={"visible":not _page_revealed(),"activate":Callable(self,"_open_all")}
+	# The CSB keeps the dark Disabled label shown; the button can be pressed.
+	spec["Nd_ButtonSet/Btn_Open/Normal"]={"visible":true}
+	spec["Nd_ButtonSet/Btn_Open/Disabled"]={"visible":false}
 	return spec
 
 func _fill(root: Node2D, out: Dictionary) -> Dictionary:

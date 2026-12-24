@@ -14,7 +14,10 @@ extends SceneTree
 ##    quest of that chapter (more than the old 60) and nothing else,
 ##  - a touch on another chapter's button lists that chapter's quests; a
 ##    touch on a locked chapter changes nothing,
-##  - bHideUntilGetReward and other-server quests are not listed.
+##  - bHideUntilGetReward and other-server quests are not listed,
+##  - the reward information popup takes the touches on it after the window
+##    rebuilt its scene (a covered 보상 받기 claimed its quest), and a touch
+##    on another tab closes it.
 const PRESENCE = preload("res://tests/pack_presence.gd")
 const QA = preload("res://tests/qa_class_selection.gd")
 const QUEST_WINDOW = preload("res://tests/qa_quest_window.gd")
@@ -183,9 +186,44 @@ func runtime() -> void:
 	evidence["other_server_listed"] = other_server
 	check(hidden.is_empty(), "bHideUntilGetReward achievements are not listed before they are done")
 	check(other_server.is_empty(), "quests of sets 782/921/1254/1304/1622 (no KR 1 row) are not listed")
+	await reward_popup_covers(world, window)
 	window.close()
 	world.queue_free()
 	await frames(4)
+
+func reward_popup_covers(world: Node, window: RefCounted) -> void:
+	var ui: Node = world.hud.original_main_ui_controller
+	window._select_category("common")
+	await frames(3)
+	check(window._reward_info(26).get("ok", false) and ui.item_tooltip_is_open(), "the reward popup opens (아데나 #26)")
+	window._select_category("common")
+	await frames(3)
+	var panel: Rect2 = ui.item_tooltip()._closer.panel_rect()
+	var covered: Control = null
+	for area: Control in receive_areas(window):
+		if panel.has_point(area.get_global_transform_with_canvas() * (area.size * 0.5)) and covered == null: covered = area
+	if not check(covered != null, "the popup covers a 보상 받기 button"): return
+	var listed: Array = [window._selected_id, shown_ids(window)]
+	await touch(covered)
+	check(ui.item_tooltip_is_open() and [window._selected_id, shown_ids(window)] == listed, "a touch on the popup stays the popup's; the covered 보상 받기 does nothing")
+	var tab: Control = null
+	for node: Node in window._scene.source_nodes.values():
+		if is_instance_valid(node) and node is CanvasItem and node.is_visible_in_tree() and node.has_meta("source_button"):
+			var area: Variant = node.get_meta("source_button").get("_input_area")
+			var action: Callable = node.get_meta("source_button").get("_activation")
+			if area is Control and action.get_method() == &"_select_category" and action.get_bound_arguments() == ["main"]: tab = area
+	if not check(tab != null, "the 메인 tab is touchable"): return
+	await touch(tab)
+	check(window._category == "main" and not ui.item_tooltip_is_open(), "a touch on another tab changes the page and closes the popup")
+
+func receive_areas(window: RefCounted) -> Array[Control]:
+	var areas: Array[Control] = []
+	for scene: Node in window._rows_content.get_children():
+		for node: Variant in scene.source_nodes.values():
+			if not is_instance_valid(node) or not node.has_meta("source_button"): continue
+			var button: Node = node.get_meta("source_button")
+			if (button.get("_activation") as Callable).get_method() == &"_receive": areas.append(button.get("_input_area"))
+	return areas
 
 func run() -> void:
 	rules()

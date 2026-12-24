@@ -10,6 +10,7 @@ extends RefCounted
 ## 4단계 사망: PvP로 죽으면 경험치만 잃습니다(death/runtime.gd pvp_killer).
 ## 5단계 저장·보복: 명단·성향·원한·적대 선포를 저장 키 ai_users 로 보존.
 const STATE = preload("res://scripts/ai_users/ai_user_state.gd")
+const GIRTAS = preload("res://scripts/dungeons/girtas_raid523.gd")
 ## Not a global class_name: a new global class changes the OTA compat key
 ## (.godot/global_script_class_cache.cfg) and would force a new APK.
 const TwilightAiUser = preload("res://scripts/ai_users/ai_user_actor.gd")
@@ -277,7 +278,7 @@ func clan_action(kind: String, id: String, value: int = 0) -> Dictionary:
 ## A hunting field: a playable field map that is not a dungeon instance. A 특수
 ## 던전 is an open Land whose hours run (dungeon_play_service.timed_land).
 func hunting_field() -> bool:
-	if world == null or world.field_map == null: return false
+	if world == null or world.field_map == null or GIRTAS.raid_ground(world.field_map): return false
 	var dungeon: Variant = world.get("dungeon_play")
 	if dungeon != null and dungeon.state.get("active",{}) is Dictionary and not (dungeon.state.active as Dictionary).is_empty() and str(dungeon.state.active.get("kind","")) != "special": return false
 	return true
@@ -420,6 +421,8 @@ func tick(delta: float) -> void:
 			if is_instance_valid(actor) and not actor.dead: actor.refresh_name()
 		# The player's own name card follows its name state too.
 		if world != null and world.has_method("refresh_player_name_card"): world.refresh_player_name_card()
+		var shown: Variant = world.hud.get("original_main_ui_controller") if world != null and is_instance_valid(world.get("hud")) else null
+		if is_instance_valid(shown) and shown.has_method("refresh_alignment"): shown.refresh_alignment()
 		_relocate_far_users()
 		FRAME_HITCH.detail("ai.names", names_started)
 

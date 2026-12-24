@@ -47,7 +47,8 @@ class OwnerView extends Node:
 		consumable_service.import_state(payload.get("consumable_state", {}))
 	func _item_locked(_name: String, _id: String = "") -> bool: return false
 	func _is_instance_equipped(_id: String) -> bool: return false
-	func _inventory_total_weight() -> int: return 0
+	var carried_weight = preload("res://scripts/loot/carried_weight523.gd").new()
+	func _inventory_weight_units() -> int: return 0
 	func _carrying_capacity() -> int: return 1000000
 	func _save_game(_quiet: bool, overrides: Dictionary) -> Error:
 		var parser := JSON.new()

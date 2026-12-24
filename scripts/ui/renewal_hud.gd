@@ -82,7 +82,6 @@ var option_awakening_state: Dictionary = {}
 var option_awakening_snapshot: Dictionary = {}
 var option_awakening_view: Control
 var option_awakening_button: Button
-var halphas_star_enchant_button: Button
 const HalphasStarEnchant = preload("res://scripts/cards/native_halphas_star_enchant.gd")
 var option_awakening_catalog_status: Label
 var option_awakening_catalog_border: Control
@@ -1546,6 +1545,7 @@ func _navigate(section: String) -> void:
 		"pvp_book": open_pvp_book()
 		"log": open_combat_log()
 		"ai_users": open_ai_users()
+		"siege523": open_siege523()
 		"enhance": _open_enhance_chooser()
 		"warehouse": open_warehouse()
 		"crafting": open_crafting()
@@ -2441,7 +2441,7 @@ const ORIGINAL_MENU_CELLS: Array[String] = [
 	"clan523","","memory_places","","",
 	"pvp_book","refine523","post","guardians","emblems",
 	"half_elixir","auto","weapon_mastery","","domination_stone",
-	"titles","","","settings","restart",
+	"titles","","siege523","settings","restart",
 	"monsterbook523","","","","",
 ]
 
@@ -2478,7 +2478,7 @@ static func menu_category_of(section_id: String) -> String:
 	for group: Array in MENU_EXTRA_GROUPS:
 		if section_id in group[1]:return str(group[0])
 	if section_id in ["character","class_select","변신","마법인형","성물","equipment_collections","emblems","clan523","clan_emblem523","guardians","growth96","combinations","half_elixir","domination_stone","titles","totems","skill_card523","card_swap523","quick_change523","quick_summon523"]:return "캐릭터·성장"
-	if section_id in ["inventory","skills","map","memory_places","monsterbook523","quests","status_board","source_dungeons","content523","field_activities523","auto","enhance","아이템"]:return "사냥·모험"
+	if section_id in ["inventory","skills","map","memory_places","monsterbook523","quests","status_board","source_dungeons","content523","field_activities523","auto","enhance","아이템","siege523"]:return "사냥·모험"
 	return "상점·생활"
 
 ## Index of a TWILIGHT-only tile's group (MENU_EXTRA_GROUPS; unknown last).
@@ -2603,7 +2603,7 @@ func _build_menu_page() -> void:
 		["source_dungeons","던전"],["attendance","출석체크"],["post","우편함"],["pass","패스"],["pvp_book","PvP 도감"],["skill_card523","스킬 카드"],["equipment_collections","장비 컬렉션"],
 		["clan523","혈맹"],["memory_places","기억 장소"],["refine523","질서의 연금"],["guardians","수호성"],["emblems","문양"],
 		["half_elixir","하프 엘릭서"],["auto","스케줄" if native else "자동사냥"],["weapon_mastery","무기 숙련"],
-		["domination_stone","지배석"],["titles","작위"],["settings","설정"],["restart","재시작"],["monsterbook523","몬스터 도감"],
+		["domination_stone","지배석"],["titles","작위"],["settings","설정"],["restart","재시작"],["monsterbook523","몬스터 도감"],["siege523","성 관리"],
 		["map","월드맵"],["character","캐릭터·장비"],["inventory","인벤토리"],["skills","스킬"],["quests","퀘스트"],
 		["아이템","아이템 도감"],["enhance","장비 강화"],["forge523","대장간"],["warehouse","창고"],["shop","잡화 상점"],
 		["card_swap523","카드 다시 뽑기"],["quick_change523","빠른 변신"],["quick_summon523","빠른 소환"],["expedition","인형 탐험"],
@@ -2802,6 +2802,23 @@ func open_status_board() -> void:
 ## reward, level buffs. The original Clan_All window CSBs are not in the 523
 ## UI add-on (only the emblem popup is), so this panel uses plain controls.
 ## TWILIGHT AI 유저 · PvP · 적대 (scripts/ai_users, docs/ai_users.md).
+## 성 관리 (켄트 성 공성전): the original 523 siege window (source_main_siege_window).
+## Without its scenes the same siege is in the AI user window.
+func open_siege523() -> void:
+	_open_window("siege523","성 관리","")
+	if not _open_original_feature("siege"): open_ai_users()
+
+## 켄트 성 관리 (castle_panel.gd): what the castle gives its holder.
+func open_kent_castle523() -> void:
+	_open_window("kent_castle523","켄트 성","성주 혜택")
+	var scroll := ScrollContainer.new()
+	scroll.name = "KentCastleScroll"
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	workspace.mount(scroll)
+	var view := preload("res://scripts/siege523/castle_panel.gd").new()
+	scroll.add_child(view)
+	view.configure(self, scroll)
+
 func open_ai_users() -> void:
 	_open_window("ai_users","AI 유저","성향 · PvP · 적대 혈맹")
 	var scroll := ScrollContainer.new()
@@ -3290,10 +3307,6 @@ func _build_catalog_panel() -> void:
 	option_awakening_button.custom_minimum_size.y = 48
 	option_awakening_button.pressed.connect(_request_option_awakening_open)
 	right.add_child(option_awakening_button)
-	halphas_star_enchant_button = UI.button("성급 강화", _request_halphas_star_enchant, Vector2(0, 48))
-	halphas_star_enchant_button.name = "OpenHalphasStarEnchant"
-	halphas_star_enchant_button.hide()
-	right.add_child(halphas_star_enchant_button)
 	# Card ownership is a new sidecar state; existing catalog/equip behavior is
 	# preserved to avoid invalidating old playtest saves. No paid/free packs
 	# exist yet: only debug builds can generate 11-card top-tier samples.
@@ -3509,8 +3522,6 @@ func _refresh_option_awakening_markers() -> void:
 	if is_instance_valid(catalog_card_chrome):catalog_card_chrome.refresh()
 
 func _refresh_option_awakening_entry() -> void:
-	if is_instance_valid(halphas_star_enchant_button):
-		halphas_star_enchant_button.visible = HalphasStarEnchant.is_target(catalog_category, selected_catalog_record)
 	if not is_instance_valid(option_awakening_button):
 		return
 	var category_valid: bool = CARD_RULES.CATEGORIES.has(catalog_category)
@@ -3936,8 +3947,8 @@ func _confirm_card_fusion_request(category: String, grade_name: String, selectio
 	if not selection.is_empty(): available = mini(available,selection.size())
 	var batch_limit: int = mini(available / required,CARD_RULES.MAX_FUSION_BATCH)
 	if batch_limit<1:return
-	var rules := "최초 획득 1장은 보존됩니다. 실패하면 같은 등급 카드 1장을 획득합니다."
-	var body := "%s %s 중복 카드 %d장을 소모하시겠습니까? %s" % [category,grade_name,required,rules]
+	var rules := "최초 획득 1장은 보존됩니다.\n실패하면 같은 등급 카드 1장을 획득합니다."
+	var body := "%s %s 중복 카드 %d장을 소모하시겠습니까?\n%s" % [category,grade_name,required,rules]
 	if $Root.get_node_or_null("TwilightConfirmation") != null: return
 	var commit := func(count: int) -> void:
 		var attempts: int = clampi(count,1,batch_limit)
@@ -5143,9 +5154,7 @@ func _refresh_source_dungeon_progress_deferred() -> void:
 	var view: Node = workspace.find_child("SourceDungeonView",true,false)
 	if is_instance_valid(view) and not view.is_queued_for_deletion(): view._select(int(view.selected))
 
-func _request_halphas_star_enchant() -> void:
-	open_halphas_star_enchant(catalog_category, CARD_RULES.card_id(selected_catalog_record))
-
+## No button leads here (user decision 2026-12-24); kept with the saved records.
 func open_halphas_star_enchant(category: String, identity: String) -> void:
 	var snapshot: Dictionary = HalphasStarEnchant.from_world(get_parent(), category, identity)
 	if not snapshot.ok:

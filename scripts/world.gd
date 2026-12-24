@@ -1540,6 +1540,7 @@ func _worn_hold_end() -> void:
 ## Gone as soon as a check does not end on a kept row.
 var _worn_checked_rows: Dictionary = {}
 
+
 func _checked_worn_stat_row(slot: String, worn: Dictionary) -> Dictionary:
 	_worn_checked_rows.erase(slot)
 	var uid: String = str(worn.get("instance_id", ""))
@@ -1575,8 +1576,11 @@ func _checked_worn_stat_row(slot: String, worn: Dictionary) -> Dictionary:
 	if value.is_empty() or is_same(value, worn): return value
 	# A locked record cannot change in place: the same object is the same content.
 	var locked: bool = record.is_read_only()
+	# The kept copy of the worn entry shares its nested lists (options, class
+	# names ...): they are only ever replaced, never edited, so comparing the
+	# entry passes them by identity and reads just its own values.
 	_worn_stat_rows[slot] = {"uid":uid, "rank":rank, "bless":bless, "digest":patch523_equipment.digest, "locked":locked,
-		"generation":CURRENT523_DEFINITION_ROWS.cache_generation(), "worn":worn.duplicate(true),
+		"generation":CURRENT523_DEFINITION_ROWS.cache_generation(), "worn":worn.duplicate(false),
 		"record":record if locked else record.duplicate(true), "current":current.duplicate(true) if current is Dictionary else current, "value":value, "native":{}}
 	_worn_checked_rows[slot] = [worn, _worn_stat_rows[slot]]
 	return value
@@ -1604,10 +1608,58 @@ func _equipment_inven_sum(key: String) -> float:
 	if not _stat_memo.has(memo_key): _stat_memo[memo_key] = _equipment_inven_sum_uncached(key)
 	return _stat_memo[memo_key]
 
+## Sums over the worn items alone, kept while every worn slot still ends on the
+## same checked row (its entry, record, rank, blessing, rules and archive are
+## compared there) under the same policy. Each hit added up the same twenty
+## items again for every attribute, enchant and option it asked for. Buffs,
+## collections, cards and other owners are never in here: callers add them.
+## Only inside a stat scope or a hit, where the slots are checked once anyway;
+## anywhere else, or with an item that has no kept row, a sum is made anew.
+var _worn_sums: Dictionary = {}
+var _worn_sums_rows: Array = []
+var _worn_sums_policy: Variant = null
+## Test switch: false adds everything up on each read.
+var worn_sums_enabled: bool = true
+func _kept_worn_sums() -> Dictionary:
+	if not worn_sums_enabled or equipment_records_dirty: return {}
+	if _stat_memo_depth > 0:
+		if not _stat_memo.has("worn_sums"): _stat_memo["worn_sums"] = _current_worn_sums()
+		return _stat_memo["worn_sums"]
+	if _worn_hold_depth == 0: return {}
+	if not _worn_held.has("worn_sums"): _worn_held["worn_sums"] = _current_worn_sums()
+	return _worn_held["worn_sums"]
+
+func _current_worn_sums() -> Dictionary:
+	var rows: Array = []
+	for slot: String in EQUIPMENT_SLOT_ORDER:
+		var worn: Variant = equipped_items.get(slot)
+		if not worn is Dictionary or (worn as Dictionary).is_empty():
+			rows.append(null)
+			continue
+		_equipment_record_for_stats(slot, worn)
+		var checked: Variant = _worn_checked_rows.get(slot)
+		if not (checked is Array and is_same(checked[0], worn) and is_same(checked[1], _worn_stat_rows.get(slot))): return {}
+		rows.append(checked[1])
+	var policy: Dictionary = PATCH523_ENHANCE.policy()
+	var same: bool = _worn_sums_rows.size() == rows.size() and is_same(policy, _worn_sums_policy)
+	if same:
+		for index: int in rows.size():
+			if not is_same(rows[index], _worn_sums_rows[index]): same = false; break
+	if not same:
+		_worn_sums = {}
+		_worn_sums_rows = rows
+		_worn_sums_policy = policy
+	return _worn_sums
+
 func _equipment_inven_sum_uncached(key: String) -> float:
-	var total: float = 0.0
-	for record: Dictionary in _worn_records_for_stats():
-		total += float(record.get(key, 0.0))
+	var kept: Dictionary = _kept_worn_sums()
+	var sum_key: String = "inven:" + key
+	if not kept.has(sum_key):
+		var worn_total: float = 0.0
+		for record: Dictionary in _worn_records_for_stats():
+			worn_total += float(record.get(key, 0.0))
+		kept[sum_key] = worn_total
+	var total: float = kept[sum_key]
 	for record: Dictionary in _equipment523_bonus_records():
 		total += float(record.get(key, 0.0))
 	return total
@@ -1615,10 +1667,14 @@ func _equipment_inven_sum_uncached(key: String) -> float:
 ## Equipment percent fields resolved at runtime from the original rows
 ## (current523_native_item_projection.RUNTIME_TYPED), not baked.
 func _equipment_runtime_typed_sum(key: String) -> float:
-	var total: float = 0.0
-	for record: Dictionary in _worn_records_for_stats():
-		total += NATIVE_PROJECTION523.runtime_typed_value(record, key)
-	return total
+	var kept: Dictionary = _kept_worn_sums()
+	var sum_key: String = "typed:" + key
+	if not kept.has(sum_key):
+		var total: float = 0.0
+		for record: Dictionary in _worn_records_for_stats():
+			total += NATIVE_PROJECTION523.runtime_typed_value(record, key)
+		kept[sum_key] = total
+	return kept[sum_key]
 
 ## Equipment defense rows resolved at runtime from the original rows
 ## (equipment_original_defense523: RangeDamageReduction, PVPDamageReductionPercent).
@@ -1964,10 +2020,12 @@ func _deal_held_player_hit(target: TwilightMonster, normal_damage: int, critical
 	var prior_hp: int=hp;var prior_mp: int=mp
 	# Source flat elemental amounts use separate channels; legacy element_bonus is percent.
 	var source_records: Array[Dictionary] = _all_equipped_records()
+	var element_weapon: Dictionary = original_skills.elemental_weapon_for_hit(ordinary_attack) if original_skills != null else {}
 	var source_resistance: Dictionary = {}
 	for element_channel: String in EQUIPMENT523_COMBAT.CHANNELS:
 		source_resistance[element_channel] = target.elemental_resistance_percent(element_channel)
-	var equipment523_extra: int = EQUIPMENT523_COMBAT.elemental_extra(source_records+[_elemental_weapon()] if not _elemental_weapon().is_empty() else source_records,source_resistance,rng,float(equipment523.policy.get("elemental_critical_multiplier",2.0)),float(target.get_meta("equipment523_element_critical_resistance",0.0)),_equipment_runtime_typed_sum("equipment523_element_crit_pct")+float(_elemental_weapon().get("element_crit_pct",0.0)))
+	var elemental_criticals: Array = []
+	var equipment523_extra: int = EQUIPMENT523_COMBAT.elemental_extra(source_records+[element_weapon] if not element_weapon.is_empty() else source_records,source_resistance,rng,float(equipment523.policy.get("elemental_critical_multiplier",2.0)),float(target.get_meta("equipment523_element_critical_resistance",0.0)),_equipment_runtime_typed_sum("equipment523_element_crit_pct")+float(_elemental_weapon().get("element_crit_pct",0.0)),elemental_criticals)
 	equipment523_extra += EQUIPMENT523_COMBAT.death_extra(source_records,float(equipment523.policy.get("death_damage_per_point",0.0)))
 	patch523_npc_spells.extensions.begin_incoming(target,int(final.damage)+equipment523_extra+stolen,kind,by_spell)
 	target.set_meta("title523_direct_life",target.life_id)
@@ -1975,6 +2033,7 @@ func _deal_held_player_hit(target: TwilightMonster, normal_damage: int, critical
 	var critical_weapon_type: int = int(context.get("critical_weapon_type",0)) if ordinary_attack and critical else 0
 	var hits_before: int = target.damage_hit_count
 	target.take_damage(int(final.damage) + equipment523_extra + stolen, critical or bool(final.triggered), "", critical_weapon_type, bool(final.triggered))
+	if not elemental_criticals.is_empty(): EVENT_PICTURES.elemental_critical(self,str(elemental_criticals[0]),target.global_position)
 	# Return the direct hit to the skill log before equipment can add another
 	# damage number. An absorbed hit cannot reuse a previous hit's value.
 	if by_spell and context.has("skill_damage") and target.damage_hit_count > hits_before:
@@ -2267,9 +2326,13 @@ func _equipped_bless_bonus(stat: String) -> int:
 	return _stat_memo[memo_key]
 
 func _equipped_bless_bonus_uncached(stat: String) -> int:
-	var total: int = 0
-	for bonus: Dictionary in _worn_bless_bonuses(): total += int(bonus.get(stat, 0))
-	return total
+	var kept: Dictionary = _kept_worn_sums()
+	var sum_key: String = "bless:" + stat
+	if not kept.has(sum_key):
+		var total: int = 0
+		for bonus: Dictionary in _worn_bless_bonuses(): total += int(bonus.get(stat, 0))
+		kept[sum_key] = total
+	return kept[sum_key]
 
 ## Blessing bonus of each blessed worn item (prepared once per stat scope).
 func _worn_bless_bonuses() -> Array[Dictionary]:
@@ -2306,12 +2369,17 @@ func _equipment_attribute_bonus(stat: String) -> int:
 	return _stat_memo[memo_key]
 
 func _equipment_attribute_bonus_uncached(stat: String) -> int:
-	var result: int = 0
-	for record: Dictionary in _worn_records_for_stats():
-		result += ITEM_OPTIONS.attribute(record, stat)
+	var kept: Dictionary = _kept_worn_sums()
+	var sum_key: String = "attribute:" + stat
+	if not kept.has(sum_key):
+		var worn_total: int = _native_attribute_enchant(stat.to_lower())
+		for record: Dictionary in _worn_records_for_stats():
+			worn_total += ITEM_OPTIONS.attribute(record, stat)
+		kept[sum_key] = worn_total
+	var result: int = kept[sum_key]
 	for record: Dictionary in _equipment523_bonus_records():
 		result += ITEM_OPTIONS.attribute(record, stat)
-	return result + _native_attribute_enchant(stat.to_lower()) + int(equipment_collections.bonus(stat.to_lower()+":flat") + card_collections.bonus(stat.to_lower()+":flat") + growth.bonus(stat.to_lower()+":flat"))
+	return result + int(equipment_collections.bonus(stat.to_lower()+":flat") + card_collections.bonus(stat.to_lower()+":flat") + growth.bonus(stat.to_lower()+":flat"))
 
 ## A worn original item's ItemEnchantBonus attribute row (Strength, Dexterity,
 ## Constitution, Intelligence, Wisdom, Charisma) at its rank, counted once: a
@@ -2395,8 +2463,14 @@ func _equipment_accuracy_bonus(kind: String) -> int:
 
 func _equipment_accuracy_bonus_uncached(kind: String) -> int:
 	var result: int = (_equipped_bless_bonus("accuracy") if kind in ["melee", "ranged"] else 0) + _source_enchantment_extra(ACCESSORY_EQUIPMENT_SLOTS,kind+"_accuracy") + (_source_enchantment_extra(["weapon"],"accuracy") if kind in ["melee","ranged"] else 0)
-	for record: Dictionary in _worn_records_for_stats():
-		result += ITEM_OPTIONS.accuracy(record, kind)
+	var kept: Dictionary = _kept_worn_sums()
+	var sum_key: String = "accuracy:" + kind
+	if not kept.has(sum_key):
+		var worn_total: int = 0
+		for record: Dictionary in _worn_records_for_stats():
+			worn_total += ITEM_OPTIONS.accuracy(record, kind)
+		kept[sum_key] = worn_total
+	result += kept[sum_key]
 	for record: Dictionary in _equipment523_bonus_records():
 		result += ITEM_OPTIONS.accuracy(record, kind)
 	return result + int(titles.bonus({"melee":"MeleeHit","ranged":"RangeHit","magic":"MagicHit"}.get(kind,""))) + int(growth.bonus(kind+"_hit:flat") + equipment_collections.bonus(kind+"_hit:flat") + equipment_collections.bonus("pve_"+kind+"_hit:flat") + card_collections.bonus(kind+"_hit:flat") + card_collections.bonus("pve_"+kind+"_hit:flat")) + int(unconfirmed523.bonus(kind+"_hit:flat"))
@@ -2427,8 +2501,14 @@ func _equipment_additional_damage_uncached(kind: String) -> int:
 	var result: int = projected + _enhancement_stat_for_slots(EQUIPMENT_SLOT_ORDER, kind + "_damage") + int(_equipment_inven_sum("pve_" + kind + "_damage"))
 	if kind in ["melee", "ranged"]:
 		result += _equipped_bless_bonus("damage")
-	for record: Dictionary in _worn_records_for_stats():
-		result += ITEM_OPTIONS.additional_damage(record, kind)
+	var kept: Dictionary = _kept_worn_sums()
+	var sum_key: String = "damage:" + kind
+	if not kept.has(sum_key):
+		var worn_total: int = 0
+		for record: Dictionary in _worn_records_for_stats():
+			worn_total += ITEM_OPTIONS.additional_damage(record, kind)
+		kept[sum_key] = worn_total
+	result += kept[sum_key]
 	for record: Dictionary in _equipment523_bonus_records():
 		result += ITEM_OPTIONS.additional_damage(record, kind)
 	return result + int(titles.bonus({"melee":"MeleeDamage","ranged":"RangeDamage","magic":"MagicDamage"}.get(kind,""))) + int(growth.bonus(kind+"_damage:flat") + growth.bonus("pve_"+kind+"_damage:flat") + equipment_collections.bonus(kind+"_damage:flat") + equipment_collections.bonus("pve_"+kind+"_damage:flat") + card_collections.bonus(kind+"_damage:flat") + card_collections.bonus("pve_"+kind+"_damage:flat")) + int(unconfirmed523.bonus(kind+"_damage:flat"))
@@ -3152,16 +3232,18 @@ func _enter_npc_special_dungeon(npc_id: String, special: Dictionary) -> void:
 		if result.get("ok",false) and player.auto_enabled: player.set_auto_enabled(false)
 	if not result.get("ok",false) and not result.get("busy",false): hud.show_message(str(result.get("reason","")))
 
-## A placed portal takes the player at once. A teleport NPC names its
-## destination and price first and asks; the refusals come before the question,
+## A placed portal takes the player at once (user request 2026-11-19), one that
+## costs PORTAL_ASKS_FROM or more (지배의 탑 입구, 에오딘 성채, 공허의 성역) asks
+## as a teleport NPC does. That one names its destination and price first; the refusals come before the question,
 ## and the accepted trip is judged and priced again.
+const PORTAL_ASKS_FROM: int = 500000
 func _open_npc_destination(npc_id: String) -> void:
-	if TOWN_NPCS.is_placed_portal(TOWN_NPCS.record(self,npc_id)):
-		await _open_placed_portal(npc_id)
-		return
 	var offer: Dictionary = _npc_travel_quote(npc_id)
 	if not offer.get("ok",false):
 		hud.show_message(str(offer.reason))
+		return
+	if int(offer.route.cost)<PORTAL_ASKS_FROM and TOWN_NPCS.is_placed_portal(TOWN_NPCS.record(self,npc_id)):
+		await _open_placed_portal(npc_id)
 		return
 	var review: Dictionary = TOWN_NPCS.travel_review(offer.route,int(field_map.data.get("source_land_id",-1)))
 	hud.confirm_source_action(review.title,review.body,review.action,func(_count: int) -> void: await _open_placed_portal(npc_id))
@@ -3985,6 +4067,7 @@ func _resolve_held_normal_attack(target: TwilightMonster, attack_kind: String, a
 	var critical_chance: float = roll.chance
 	hit_stage = FRAME_HITCH.detail_next("hit.roll", hit_stage)
 	_deal_successful_player_hit(target,damage,critical,attack_kind,true,false,{"critical_weapon_type":source_weapon_type} if critical and source_weapon_type > 0 else {},true)
+	if original_skills != null: original_skills.local_runtime.elemental_swing(target, attack_kind)
 	hit_stage = FRAME_HITCH.detail_next("hit.deal", hit_stage)
 	preload("res://scripts/loot/patch523_weapon_bleed.gd").on_normal_hit(self,target)
 	_try_trigger_passives("on_hit", target,attack_kind,true,false,critical)
@@ -5808,8 +5891,11 @@ func _on_player_hit(attacker: TwilightMonster, damage_value: int, attack_type: S
 	# each once (crowd benchmark 2026-12-07: ~3.5 ms of CPU per monster hit on
 	# a PC, about ten times that on a phone). Death/respawn runs after it.
 	# Steps are frame hitch details ("pchit.<step>").
+	# The worn items are checked once too, as in the player's own hit.
 	_stat_memo_begin()
+	_worn_hold_begin()
 	var resolved: bool = _resolve_player_hit(attacker, damage_value, attack_type, by_spell, guard_kind, original_spell)
+	_worn_hold_end()
 	_stat_memo_end()
 	if not resolved: return
 	var _ph: int = FRAME_HITCH.now()
@@ -6948,8 +7034,9 @@ func _active_item_buff_total(key: String, item_buff_override: Variant = null) ->
 	var total: int = _timed_item_buff_total(key, selected)
 	# The local clan's level buff (ClanReward -> BuffClass) is held while the
 	# clan exists, like an always-on buff, and is not part of the timed set.
+	# 성주의 위엄 is held while the player holds 켄트 성 (kent_war.gd).
 	# Escaros artifact buff (BuffClass bonuses, user decision 2026-11-13: 15 minutes).
-	return total + clan523.buff_value(key) + content523.buff_value(key) + item_possession523.buff_value(key) + item_appellation523.buff_value(key) + equipment_buff523.buff_value(key) + dungeon_extras523.buff_value(key) + ENCHANT_AURA523.buff_value(self, key)
+	return total + clan523.buff_value(key) + content523.buff_value(key) + item_possession523.buff_value(key) + item_appellation523.buff_value(key) + equipment_buff523.buff_value(key) + dungeon_extras523.buff_value(key) + ENCHANT_AURA523.buff_value(self, key) + ai_users.war.lord_value(key)
 
 ## _active_item_buff_total for a percent that may hold a fraction of a point
 ## (original 엘븐 와퍼 MoveSpeedBonus 125000 = 12.5 %); the other sources
@@ -8151,8 +8238,8 @@ func _attempt_enhancement_timed(scroll_name: String, target_name: String) -> voi
 	if powder_amount>0:logs.append("축복의 가루 %d개를 획득했습니다" % powder_amount)
 	var note_powder: Callable=func() -> void:
 		if powder_amount<=0:return
+		# The 새 아이템 mark lives in this session only: the roll's save has all.
 		preload("res://scripts/loot/patch523_item_inventory.gd").note_committed_acquisitions(self,powder_acquisitions)
-		_request_general_save()
 	if batched or enhancement_series_quiet:
 		for line: String in logs:_after_enhancement(_tell_enhancement.bind(line))
 	# Before the bag is published below, which marks the new stack.
@@ -8205,7 +8292,7 @@ var enhancement_series_last: Dictionary={}
 const ENHANCEMENT_FAILURE_RESULTS: Array[String]=["maintain","decrease","destroy","fail"]
 ## The roll itself is already on disk with everything it changed, so no other
 ## save follows it (each roll used to write the whole file a second time in the
-## next frame). Only 축복의 가루 marks its bag row as new after that save.
+## next frame).
 func _note_enhancement_failure(result: String, _name: String, _record: Dictionary, _from_level: int, _to_level: int, _elemental: bool) -> void:
 	if result in ENHANCEMENT_FAILURE_RESULTS:enhancement_failures += 1
 
@@ -8448,7 +8535,13 @@ func _sell_shop_item(item_name: String, quantity: int, instance_id: String) -> v
 	var source_restriction:String=expedition_local.transfer_restriction(item_name,"sell")
 	if not source_restriction.is_empty():hud.show_message(source_restriction);return
 	if item_name.begins_with("[원본 보상] "):
-		hud.show_message("이 퀘스트 보상은 이 판매 화면에서 팔 수 없습니다.")
+		# Reward gear the original buys is sold as at the NPC, reward ledger included.
+		var sold: Dictionary = source_shop.sell_to_merchant(item_name,quantity,instance_id) if preload("res://scripts/quests/quest_held_trade523.gd").is_gear(self,item_name,instance_id) else {}
+		hud.show_message(str(sold.get("reason","이 퀘스트 보상은 이 판매 화면에서 팔 수 없습니다.")))
+		if sold.get("ok",false):
+			_update_hud()
+			hud.refresh_inventory(inventory)
+			if hud.has_method("refresh_service"): hud.call("refresh_service")
 		return
 	if _item_locked(item_name,instance_id):
 		hud.show_message("잠긴 아이템은 판매할 수 없습니다")
@@ -9106,7 +9199,7 @@ func _patch523_attempt_seal(item_id: String, scroll_id: String, scroll_uid: Stri
 		item_instances=staged.item_instances
 		if staged.has("consumable_state"):consumable_service.import_state(staged.consumable_state)
 	_update_hud()
-	var seal_log: String="원본 인장 강화 · %s +%d · %s" % [target_name,int(quote.level),result_type]
+	var seal_log: String={"success":"강화 성공 · +%d %s","destroy":"강화 실패(소실) · +%d %s"}.get(result_type,"강화 실패(유지) · +%d %s") % [result_level if result_type=="success" else int(quote.level),target_name]
 	var single: bool=_enhancement_batch.is_empty() and not enhancement_series_quiet
 	if not single:_after_enhancement(_tell_enhancement.bind(seal_log))
 	_note_enhancement_failure(result_type,target_name,{},int(quote.level),result_level,false)
@@ -9402,7 +9495,7 @@ func _warehouse_transfer(item_name: String, quantity: int, direction: String, in
 			hud.show_message(str(held_transfer.get("reason",provider.NO_TRADE)))
 		return
 	var record: Dictionary = _warehouse_row_record(item_name,direction,instance_id)
-	if int(quantity) < 1 or int(quantity) > 99:
+	if int(quantity) < 1:
 		hud.show_message("창고 아이템 또는 수량이 유효하지 않습니다")
 		return
 	var native_owner: Script=preload("res://scripts/loot/current523_native_stack.gd")
@@ -9688,8 +9781,8 @@ func _dual_potion_count(item_class_id: int, held: int, roller: RandomNumberGener
 	var count: int = int(original_skills.stat("dualPotion%d" % item_class_id))
 	if count < 2 or held < count: return 1
 	if roller.randf() * 100.0 >= original_skills.stat("dualPotionPct"): return 1
-	# 더블 포션: BuffBonus BuffChainingEffect 21.
-	original_skills.show_table_picture("BuffChainingEffect", 21, "EffectSpriteId", 3)
+	# 더블 포션: BuffBonus BuffChainingEffect 21; action 3 is its walking one.
+	original_skills.show_table_picture("BuffChainingEffect", 21, "EffectSpriteId", 0)
 	return count
 
 func _source_hp_potion_parameters(heal_amount: int) -> Dictionary:
@@ -14990,13 +15083,17 @@ func _equipment_enhancement_total(slots: Array[String]) -> int:
 	return total
 
 func _source_enchantment_extra(excluded_slots: Array, stat: String) -> int:
-	var total: int = 0
-	for slot: String in EQUIPMENT_SLOT_ORDER:
-		if excluded_slots.has(slot): continue
-		var record: Dictionary = equipped_items.get(slot,{})
-		if not record.get("source_m_native_item",false): continue
-		total += int(_native_enchantment_for_stats(slot, record).get(stat, 0))
-	return total
+	var kept: Dictionary = _kept_worn_sums()
+	var sum_key: String = "extra:%s:%s" % [stat, ",".join(excluded_slots)]
+	if not kept.has(sum_key):
+		var total: int = 0
+		for slot: String in EQUIPMENT_SLOT_ORDER:
+			if excluded_slots.has(slot): continue
+			var record: Dictionary = equipped_items.get(slot,{})
+			if not record.get("source_m_native_item",false): continue
+			total += int(_native_enchantment_for_stats(slot, record).get(stat, 0))
+		kept[sum_key] = total
+	return kept[sum_key]
 
 ## The native extras read the worn source record. The ordinary enhancement
 ## lookup below resolves the physical receipt, and keeps its own entry.
@@ -15136,9 +15233,13 @@ func _enhancement_float_for_slots(slots: Array[String], stat: String) -> float:
 	return _stat_memo[memo_key]
 
 func _enhancement_float_for_slots_uncached(slots: Array[String], stat: String) -> float:
-	var result: float = 0.0
-	for table: Dictionary in _worn_enchant_tables(slots): result += float(table.get(stat, 0))
-	return result
+	var kept: Dictionary = _kept_worn_sums()
+	var sum_key: String = "enhance:%s:%s" % [stat, ",".join(slots)]
+	if not kept.has(sum_key):
+		var result: float = 0.0
+		for table: Dictionary in _worn_enchant_tables(slots): result += float(table.get(stat, 0))
+		kept[sum_key] = result
+	return kept[sum_key]
 
 ## Enchant values of the worn items in `slots`, in that order (one walk of the
 ## slots per stat scope instead of one per stat).
@@ -15248,13 +15349,19 @@ func _equipped_weapon_record() -> Dictionary:
 	var value: Variant = equipped_items.get("weapon", {})
 	if not value is Dictionary: return {}
 	var frame: int = Engine.get_process_frames()
+	# Asked about fifteen times in one hit: inside it the entry is hashed once.
+	if _worn_hold_depth > 0:
+		var held: Variant = _worn_held.get("weapon_record")
+		if held is Array and is_same(held[0], value): return held[1]
 	var fingerprint: int = hash(value)
 	if frame == _weapon_memo_frame and is_same(value, _weapon_memo_source) and _weapon_memo_size == fingerprint:
+		if _worn_hold_depth > 0: _worn_held["weapon_record"] = [value, _weapon_memo]
 		return _weapon_memo
 	_weapon_memo = _source_catalog_record("아이템", value as Dictionary)
 	_weapon_memo_frame = frame
 	_weapon_memo_source = value
 	_weapon_memo_size = fingerprint
+	if _worn_hold_depth > 0: _worn_held["weapon_record"] = [value, _weapon_memo]
 	return _weapon_memo
 ## Content hash of the worn weapon entry the memo was built from.
 var _weapon_memo_size: int = 0
@@ -16098,6 +16205,7 @@ func _player_critical_damage(raw_damage: int, attack_type: String) -> int:
 			final_damage += int(monsterbook523_runtime.extra_stats().get("magic_critical_damage",0))
 		_:
 			option_key = "melee_critical_damage"
+	if original_skills != null: final_damage += int(original_skills.stat("meleeCritDamage")) if option_key == "melee_critical_damage" else 0
 	return maxi(1, final_damage + int(round(_equipped_numeric_sum(option_key))))
 
 func _effective_ac() -> int:
@@ -17528,7 +17636,7 @@ func _competition523_enter_impl(id: int, ticket: Dictionary, loading: bool) -> D
 		_update_hud()
 	if player.auto_enabled:player.set_auto_enabled(false)
 	return {"ok":true,"saved":true,"land_id":row.arrival.land_id,"cost":row.tariff.TeleportCost,
-		"reason":str(row.name)+" 원본 입구로 이동했습니다 · 오프라인 탐방"}
+		"reason":str(row.arrival_text) if not str(row.get("arrival_text","")).is_empty() else str(row.name)+" 원본 입구로 이동했습니다 · 오프라인 탐방"}
 
 func competition523_return() -> Dictionary:
 	var model: Script=preload("res://scripts/dungeons/competition_dungeon523.gd")
