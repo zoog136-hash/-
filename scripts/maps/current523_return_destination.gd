@@ -7,8 +7,10 @@ const COMPETITION = preload("res://scripts/dungeons/competition_dungeon523.gd")
 ## The return scrolls' ItemBonus rows give only TeleportTypeID 2 ("마을 귀환").
 ## Where a place returns to comes from the original restart rows, in this order:
 ##  1. a named restart Location of the Land (REGIONAL_VILLAGES);
-##  2. on the mainland, the nearest restart point (NC's guide: the return
-##     scroll leads to the nearby village; docs/START_VILLAGE523.md);
+##  2. on the mainland, for a death the restart zone the cell lies in
+##     (RESTART_ZONES), for a return scroll and outside every zone the nearest
+##     restart point (NC's guide: the return scroll leads to the nearby
+##     village; docs/START_VILLAGE523.md);
 ##  3. CompetitionDungeonLand -> CompetitionDungeon.HomeTerritoriesID, the home
 ##     territory of a world or master dungeon (dungeon_home);
 ##  4. the Land-wide "[리스타트 좌표] [지역] 이름" box of a town's own dungeon
@@ -27,6 +29,15 @@ const MAINLAND_VILLAGES := {
 	473:1367, 474:1368, 475:1371, 476:1372, 477:1373,
 	43561:128261, -256972:256972,
 }
+## The "[리스타트 좌표] [지역] 이름" boxes that divide the mainland (Territories
+## 1851-1862, and 128101 of 고룡의 성지) → the restart Location of the village
+## each names. 용의 계곡 has no village: its region is 기란, as the row says
+## (추정). In the rows two boxes share their edge cells: the first one counts.
+const RESTART_ZONES := {
+	128101:43561, 1851:467, 1852:468, 1853:469, 1854:470, 1855:471, 1856:472,
+	1857:473, 1858:473, 1859:474, 1860:475, 1861:476, 1862:477,
+}
+const ZONE_POLICY := "ORIGINAL_523_RESTART_ZONE_V1"
 ## Named restart rows of one Land: [Locations.ID (negative = a Territories.ID,
 ## its centre), TerritoriesVillage.ID], or an explicit match to NC's 7/8 patch
 ## note for the two distinct Flame Sanctum Lands.
@@ -73,6 +84,7 @@ static func start_village() -> Dictionary:
 	return {"location":START.LOCATION.duplicate(), "village":_bounds(START.VILLAGE_TERRITORY),
 		"name":START.NAME, "policy":START.POLICY}
 
+## `item_id` 0 is a death, else the return scroll that is read.
 static func for_scroll(item_id: int, land_id: int, source_cell: Vector2i) -> Dictionary:
 	if item_id == FORGOTTEN_SCROLL:
 		# The waiting village is a different Land from the old field's
@@ -94,6 +106,9 @@ static func for_scroll(item_id: int, land_id: int, source_cell: Vector2i) -> Dic
 			var village: Dictionary = _verified(pair[0],pair[1],REGIONAL_POLICY)
 			if not village.is_empty(): return village
 		return start_village()
+	if item_id == 0:
+		var zone: Dictionary = _restart_zone(source_cell)
+		if not zone.is_empty(): return zone
 	var best: Dictionary = {}
 	var best_distance: float = INF
 	for id: int in MAINLAND_VILLAGES:
@@ -104,6 +119,14 @@ static func for_scroll(item_id: int, land_id: int, source_cell: Vector2i) -> Dic
 			best = village
 			best_distance = distance
 	return best
+
+## The village of the mainland restart zone around `cell`, {} outside of all.
+static func _restart_zone(cell: Vector2i) -> Dictionary:
+	for id: int in RESTART_ZONES:
+		var box: Dictionary = SOURCE.row("Territories",id)
+		if box.is_empty() or int(box.LandID) != START.LAND_ID or not _bounds(box).has_point(cell): continue
+		return _verified(RESTART_ZONES[id],MAINLAND_VILLAGES[RESTART_ZONES[id]],ZONE_POLICY)
+	return {}
 
 ## The home territory of the world/master dungeon a Land belongs to; {} when no
 ## row links the Land or the original gives no home. Several rows can hold one

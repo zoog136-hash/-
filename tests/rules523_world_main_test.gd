@@ -57,6 +57,7 @@ func run() -> void:
 			level_limit()
 			boss_cards()
 			fusion()
+			restart_zones()
 			await deaths()
 			await special_npcs()
 		world.queue_free()
@@ -90,6 +91,24 @@ func destinations() -> void:
 	for id: int in RETURNS.REGIONAL_VILLAGES:
 		check(not RETURNS.for_scroll(239, id, Vector2i.ZERO).is_empty(), "the restart row of Land %d is verified" % id)
 
+## A death on the mainland restarts in the village of its original zone; a
+## return scroll read there still leads to the nearest one.
+func restart_zones() -> void:
+	# cell -> [Territories row around it, village after a death, by scroll]
+	for row: Array in [[Vector2i(33330, 32400), 1858, "기란 마을", "요정 숲 마을"], [Vector2i(33850, 33000), 1862, "아덴 마을", ""], [Vector2i(33060, 33080), 1856, "은기사 마을", ""],
+			[Vector2i(32900, 32900), 1851, "글루딘 마을", "켄트 마을"], [Vector2i(33500, 33080), 1857, "기란 마을", "하이네 마을"], [Vector2i(33640, 32400), 1860, "웰던 마을", "웰던 마을"], [Vector2i(33850, 32100), 128101, "설벽 야영지", "설벽 야영지"]]:
+		var box: Dictionary = DEF.row("Territories", row[1])
+		var cell: Vector2i = row[0]
+		check(cell.x >= int(box.StartX) and cell.x <= int(box.EndX) and cell.y >= int(box.StartY) and cell.y <= int(box.EndY) and str(box.Name).contains("리스타트"), "%s lies in the restart zone %s" % [cell, box.Name])
+		var revived: Dictionary = RETURNS.for_scroll(0, 4, cell)
+		check(str(revived.get("name", "")) == row[2] and str(revived.get("policy", "")) == RETURNS.ZONE_POLICY, "a death at %s restarts in %s: %s" % [cell, row[2], revived.get("name")])
+		if not str(row[3]).is_empty(): check(lands_at(4, cell)[0] == row[3], "a scroll at %s leads to %s: %s" % [cell, row[3], lands_at(4, cell)[0]])
+	for id: int in RETURNS.RESTART_ZONES:
+		var box: Dictionary = DEF.row("Territories", id)
+		var middle := Vector2i((int(box.StartX) + int(box.EndX)) / 2, (int(box.StartY) + int(box.EndY)) / 2)
+		check(str(RETURNS.for_scroll(0, 4, middle).get("policy", "")) == RETURNS.ZONE_POLICY, "zone %d opens its village" % id)
+	check(str(RETURNS.for_scroll(0, 4, Vector2i(32357, 33757)).get("name", "")) == "페트라 마을", "outside the zones the nearest village stays")
+
 func here() -> int: return int(world._aden_play_controller().current_source_land().get("land_id", -1))
 
 func go(land: int, box: Array) -> bool:
@@ -102,7 +121,7 @@ func go(land: int, box: Array) -> bool:
 
 func deaths() -> void:
 	# [Land, box to stand in, Land of the revival, name in the message].
-	for row: Array in [[44544, [32695, 32895, 32705, 32905], 44544, "잊혀진 섬 시작 마을"], [47313, [], 47323, "해적섬 마을"], [47493, [], 43242, "침묵의 동굴"], [49383, [], 49373, "혼돈의 개미굴 야영지"], [22792, [], 46952, "오만의 탑 입구"], [19, [], 4, "요정 숲 마을"]]:
+	for row: Array in [[4, [33327, 32397, 33333, 32403], 4, "기란 마을"], [44544, [32695, 32895, 32705, 32905], 44544, "잊혀진 섬 시작 마을"], [47313, [], 47323, "해적섬 마을"], [47493, [], 43242, "침묵의 동굴"], [49383, [], 49373, "혼돈의 개미굴 야영지"], [22792, [], 46952, "오만의 탑 입구"], [19, [], 4, "요정 숲 마을"]]:
 		var box: Array = row[1]
 		if box.is_empty():
 			var arrivals: Array = DEF.rows("Portal").map(func(portal: Dictionary) -> int: return int(portal.TargetTerritoryID)) + DEF.rows("LandTeleportTerritories").map(func(link: Dictionary) -> int: return int(link.TerritoryID))
