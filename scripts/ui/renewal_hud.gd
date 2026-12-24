@@ -60,6 +60,10 @@ var detail_window: PanelContainer
 var status_view: Control
 var pointer_transfer: Node
 var quick_page_buttons: Array[Button] = []
+## Old lines leave the field this long after the last one (the client's own
+## time is not proven); the history keeps them.
+const LOG_REST_SECONDS := 8.0
+var _log_rest: Timer
 var screen_backdrop: ColorRect
 
 const CardSourcePresentation=preload("res://scripts/cards/source_card_operation_presentation.gd")
@@ -616,6 +620,7 @@ func _build_v20_bottom_bar() -> void:
 	_place(exp_bar,0,717,1280,720)
 	v20_layer.add_child(exp_bar)
 	var sys := HBoxContainer.new()
+	sys.name = "SystemShortcuts"
 	_place(sys,238,662,432,698)
 	v20_layer.add_child(sys)
 	for pair: Array in [["auto","사냥"],["log","기록"],["settings","설정"]]:
@@ -675,8 +680,16 @@ func _build_v20_message_and_log() -> void:
 	log_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	log_label.add_theme_font_size_override("normal_font_size",11)
 	log_label.add_theme_color_override("default_color",UI.MUTED)
-	_place(log_label,197,536,595,625)
+	# Four lines above the original system message; a longer line is cut at the
+	# edge (the chat window has it whole).
+	log_label.autowrap_mode = TextServer.AUTOWRAP_OFF
+	_place(log_label,197,504,595,556)
 	v20_layer.add_child(log_label)
+	_log_rest = Timer.new()
+	_log_rest.one_shot = true
+	_log_rest.wait_time = LOG_REST_SECONDS
+	_log_rest.timeout.connect(func() -> void: log_label.clear())
+	v20_layer.add_child(_log_rest)
 
 	# Combat history must not cover the playable world with an opaque panel.
 	# Full logs remain accessible in the workspace's 전투 기록 tab.
@@ -1148,6 +1161,7 @@ func append_log(value: String) -> void:
 	if log_history.size()>120:
 		log_history.pop_front()
 	super.append_log(value)
+	if _log_rest != null and _log_rest.is_inside_tree(): _log_rest.start()
 	if active_section != "log": return
 	if is_instance_valid(original_main_ui_controller) and original_main_ui_controller.feature_window_is_open("combat_log"):
 		if not original_main_ui_controller.feature_window("combat_log").system_only: original_main_ui_controller.feature_window("combat_log").update_lines()
@@ -4464,7 +4478,22 @@ func _equip_selected_catalog() -> void:
 
 ## The current Land's original World (the single authored offer) is shown
 ## right away instead of waiting for its row button; same select call.
+## The window is shown first; its World's picture (decoded by a worker) and the
+## player's spot in the middle follow a few frames later.
 func _select_current_world_map() -> void:
+	var offered: Variant=original_main_ui_status.get("world_map",{}).get("offered_world_id")
+	var view: Variant=original_main_ui_controller.get("_world_map")
+	var opened: Variant=view.get("_scene") if is_instance_valid(view) else null
+	if typeof(offered)==TYPE_INT and int(offered)>0 and is_instance_valid(opened):
+		var shown: WeakRef=weakref(opened)
+		var ready:=func() -> void:
+			if shown.get_ref()!=null and original_main_ui_controller.world_map_is_open() and original_main_ui_controller.get("_world_map").get("_scene")==shown.get_ref():_apply_current_world_map()
+		if preload("res://scripts/maps/current523_map_images.gd").prepare_window(int(offered),ready):
+			original_main_ui_status["world_map_selection"]={"ok":false,"pending":true,"selected_world_id":int(offered)}
+			return
+	_apply_current_world_map()
+
+func _apply_current_world_map() -> void:
 	var opened: Dictionary=original_main_ui_status.get("world_map",{})
 	var offered: Variant=opened.get("offered_world_id")
 	var view: Variant=original_main_ui_controller.get("_world_map")

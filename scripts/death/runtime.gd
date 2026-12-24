@@ -526,7 +526,10 @@ func resurrect() -> Dictionary:
 	if not restarted.is_empty() and not restarted.get("ok",false):
 		return fail("부활 마을로 이동하지 못했습니다 · %s" % str(restarted.get("reason","")))
 	var destination: Vector2 = world.player.global_position if restarted.get("ok",false) else world._spawn_position()
-	if not destination.is_finite() or not world._is_walkable_world(destination): return fail("현재 지역 시작 지점을 확인할 수 없습니다")
+	# Without the original pack there is no map, so no cell to stand on: the
+	# start point holds until one is entered, which settles the player itself.
+	var no_map: bool = world.field_map == null and world.astar == null
+	if not destination.is_finite() or not (no_map or world._is_walkable_world(destination)): return fail("현재 지역 시작 지점을 확인할 수 없습니다")
 	busy = true
 	var next: Dictionary = export_state()
 	var entry: Dictionary = _staged_entry(next,str(next.dead_id))

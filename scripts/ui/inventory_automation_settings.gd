@@ -326,7 +326,13 @@ func _select(index: int) -> void:
 	category_action.visible = mode == "sell" and bool(item.virtual)
 	var state_note: String = _words("범주 선택자 · 실제 아이템 등록 안 함","아래 단추로 장비를 직접 선택하세요") if item.virtual else _words("원본 TestItem · 자동 처리 보류","자동으로 처리할 수 없는 아이템입니다") if item.test_item else ("소지: "+_held_label(held) if not held.is_empty() else _words("일치하는 소지품 없음 · 이름 추정 연결 안 함","가지고 있지 않은 아이템입니다"))
 	details.text = "%s%s\n%s" % ["#%s " % id if FLAGS.developer_ui() else "",str(item.label),state_note]
-	if mode == "sell" and not item.virtual: details.text += ("\n판매 가격 %s 아데나" % UI.number_text(unit))+_words(" · "+str(original.get("price_basis","")),"") if original.get("ok",false) else "\n"+_words(str(original.get("reason","원본 매입 대상이 아닙니다")),"상점에 팔 수 없는 아이템입니다")
+	# What automatic sale leaves alone although it is held (locked, bought for
+	# diamonds) says why; an item only diamonds buy is no "cannot be sold".
+	var refusal: String = service.sale_refusal(str(held.name),"") if mode == "sell" and not held.is_empty() and str(world._enhancement_kind_for_record(held)).is_empty() else ""
+	var by_hand: bool = refusal == service.DIAMOND_BY_HAND
+	if by_hand and not original.get("ok",false): details.text += "\n자동 판매 안 함: "+refusal
+	elif mode == "sell" and not item.virtual: details.text += ("\n판매 가격 %s 아데나" % UI.number_text(unit))+_words(" · "+str(original.get("price_basis","")),"") if original.get("ok",false) else "\n"+_words(str(original.get("reason","원본 매입 대상이 아닙니다")),"상점에 팔 수 없는 아이템입니다")
+	if not refusal.is_empty() and original.get("ok",false): details.text += "\n자동 판매 안 함: "+refusal
 
 func _source_item_image(item_class_id: int) -> Dictionary:
 	return SOURCE_IMAGES.describe_item_class(item_class_id) if SOURCE_IMAGES.selected() else {}
