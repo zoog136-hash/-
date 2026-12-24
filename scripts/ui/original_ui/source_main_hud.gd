@@ -1831,14 +1831,17 @@ func feature_window_available(key: String) -> bool:
 func feature_window(key: String) -> RefCounted:
 	return _feature_windows.get(key)
 
-## The windows that open the 합성 확률 popup over themselves.
-const PROBABILITY_OWNERS: Array[String]=["skill_cards","card_fusion"]
+## The windows that open their original 확률 popup over themselves; the 던전
+## window's 오림 hero popup is modal the same way.
+const PROBABILITY_OWNERS: Array[String]=["skill_cards","card_fusion","emblems"]
 
 func _probability_owner() -> RefCounted:
 	for key: String in PROBABILITY_OWNERS:
 		var window: Variant=_feature_windows.get(key)
 		if window!=null and window.has_method("probability_scene") and window.probability_scene()!=null:return window
-	return null
+	if _dungeon_window!=null and _dungeon_window.probability_scene()!=null:return _dungeon_window
+	# 오림의 흔적's card choice opens its 확률 and 시너지 popups the same way.
+	return _orim_skill_window if _orim_skill_window!=null and _orim_skill_window.probability_scene()!=null else null
 
 ## That popup's scene, null while it is closed.
 func _probability_scene() -> Node2D:
