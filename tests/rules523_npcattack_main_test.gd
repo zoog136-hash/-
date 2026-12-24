@@ -422,7 +422,7 @@ func boss_ratio() -> void:
 	var kept: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://data/monsters/boss_damage_ratio523.json"))
 	check(kept.boss == 1.0 and kept.by_npc_class.is_empty(), "every boss deals its original damage")
 	var actor: TwilightMonster = spawn(FIXED[3][0], SPAWNS.context_key(FIXED[3][0], FIXED[3][1], FIXED[3][2]))
-	var other: TwilightMonster = spawn(WOLF)
+	var other: TwilightMonster = spawn(WEREWOLF)
 	check(actor.shows_boss_marker() and not other.shows_boss_marker(), "a boss and an ordinary monster")
 	check(rows.boss_damage(actor, 1001) == 1001 and rows.boss_damage(other, 1001) == 1001, "1.0 keeps the roll")
 	var native: Dictionary = service.attack_rows.plan(service, FIXED[3][0]).picks.filter(func(row: Dictionary) -> bool: return bool(row.native) and not row.dice.is_empty() and int(row.spell.SpellCategoryID) == 1)[0].spell
@@ -438,7 +438,7 @@ func boss_ratio() -> void:
 				world.resolve_patch523_npc_hit(monster, 100000, case[1], case[0])
 				lost.append(world.max_hp - world.hp)
 		check(lost[0] > 0 and lost[2] < lost[0] * 0.6 and lost[2] > lost[0] * 0.4 and lost[3] == lost[1], "%s: 0.5 halves the boss once and leaves the other alone: %s" % [case[0], lost])
-	rows._ratios.by_npc_class = {str(WOLF):0.25, str(FIXED[3][0]):1.0}
+	rows._ratios.by_npc_class = {str(WEREWOLF):0.25, str(FIXED[3][0]):1.0}
 	check(rows.boss_damage(other, 1000) == 250 and rows.boss_damage(actor, 1000) == 1000, "a named class goes before the boss value")
 	rows._ratios = {}
 	actor.free()
