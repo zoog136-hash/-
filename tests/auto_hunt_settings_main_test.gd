@@ -238,7 +238,7 @@ func casts() -> void:
 	world._clear_drops()
 	var target: TwilightMonster = monster(world.player.global_position + Vector2(40, 0), false)
 	var max_mp: int = int(world.hud.character_state.max_mp)
-	var cost: int = int(world._skill_record(ATTACK).mp)
+	var cost: int = world.STAT_EFFECTS523.skill_mp(world, world._skill_record(ATTACK))
 	evidence["attack"] = {"cost":cost, "max_mp":max_mp}
 	for row: Array in [[0, cost, true], [50, ceili(max_mp * 0.5) + cost, true], [50, ceili(max_mp * 0.5) + cost - 1, false]]:
 		Prefs.store(Prefs.MP_MIN_KEY + "#slider", row[0])

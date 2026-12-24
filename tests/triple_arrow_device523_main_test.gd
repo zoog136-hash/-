@@ -176,7 +176,8 @@ func check_triple(phase: String, shot: Dictionary) -> void:
 	# attack while ON is 트리플 애로우, every 0.5 s (사용자 확인(원본 플레이 관찰)).
 	check(int(shot.normal_log_lines) == 0, "%s: while ON every attack is 트리플 애로우 (%d normal attacks)" % [phase, int(shot.normal_log_lines)])
 	check(int(shot.casts) >= 14 and int(shot.casts) <= 17, "%s: 트리플 애로우 every 0.5 s while ON (%d casts in 8 s)" % [phase, int(shot.casts)])
-	check(absi(int(shot.mp_spent) - 15 * int(shot.casts)) <= 15, "%s: original MPCost 15 per cast (%d MP for %d casts)" % [phase, int(shot.mp_spent), int(shot.casts)])
+	var cost: int = world.STAT_EFFECTS523.skill_mp(world, {"mp":15}) # MPCost 15 less the INT reduction
+	check(absi(int(shot.mp_spent) - cost * int(shot.casts)) <= cost, "%s: original MPCost 15 per cast (%d MP for %d casts)" % [phase, int(shot.mp_spent), int(shot.casts)])
 	# No SpellDamageBase on 120712 (SpellAttackType 2): each arrow is a ranged weapon attack.
 	var normal: float = float(normal_reference.get(phase, 0.0))
 	check(normal > 0.0 and absf(float(shot.mean_triple_hit) - normal) <= normal * 0.15, "%s: an arrow deals a normal ranged hit (arrow %.1f, normal %.1f)" % [phase, float(shot.mean_triple_hit), normal])

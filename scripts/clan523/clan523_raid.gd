@@ -161,7 +161,7 @@ func quote(raid_id: int) -> Dictionary:
 	return _quote(raid_id,{})
 
 func _quote(raid_id: int, counts: Dictionary) -> Dictionary:
-	if service!=null and service.get("siege")!=null and service.has_method("battle") and (service.battle()!=null or service.war.running()):return {"ok":false,"reason":"공성전 진행 중입니다"}
+	if service!=null and service.get("siege")!=null and service.has_method("battle") and (service.battle()!=null or service.siege_running()):return {"ok":false,"reason":"공성전 진행 중입니다"}
 	var data: Dictionary = definition()
 	if not data.get("ok", false): return {"ok":false,"reason":str(data.get("problem",""))}
 	var c: Object = clan()
@@ -248,6 +248,7 @@ func spawn_boss() -> bool:
 	monster.hp_bar.max_value = monster.max_hp; monster.hp_bar.value = monster.hp
 	monster.is_boss = true
 	monster.adopt_declared_npc(int(spec.npc_id))
+	monster.local_power = true
 	monster.apply_hunt_balance()
 	preload("res://scripts/maps/source_body_profile.gd").apply(monster, w.field_map is RemakePlayableField)
 	monster.name_label.text = "[혈맹 레이드] " + str(spec.name)

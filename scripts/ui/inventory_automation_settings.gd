@@ -16,6 +16,10 @@ var held_options: Array[Dictionary] = []
 var source_status: Label
 var source_only: CheckBox
 var list: ItemList
+var registered: ItemList
+var registered_status: Label
+var registered_remove: Button
+var sale_question: Button
 var details: Label
 var register: Button
 var fallback: SpinBox
@@ -90,6 +94,21 @@ func configure(controller: Node, operation: String) -> void:
 		mode = "deposit" if index == 0 else "sell"
 		_refresh())
 	add_child(selection)
+	registered_status = _label("")
+	registered_status.name = "RegisteredTargetsInfo"
+	registered = ItemList.new()
+	registered.name = "RegisteredTargets"
+	registered.set_script(preload("res://scripts/ui/native_touch_list.gd"))
+	registered.custom_minimum_size.y = 110
+	add_child(registered)
+	var registered_actions := HBoxContainer.new()
+	add_child(registered_actions)
+	registered_remove = _button("고른 대상 빼기",_remove_registered)
+	registered_remove.name = "RegisteredRemove"
+	registered_actions.add_child(registered_remove)
+	sale_question = _button("자동 판매 확인",func() -> void: hud.AUTO_SALE_QUESTION.ask(hud))
+	sale_question.name = "AutoSaleQuestion"
+	registered_actions.add_child(sale_question)
 	list = ItemList.new()
 	list.name = "Inventory523Candidates"
 	list.set_script(preload("res://scripts/ui/native_touch_list.gd"))
@@ -276,7 +295,29 @@ func _refresh() -> void:
 		details.text = _words("원본 규칙을 설치하면 전체 정의와 정확한 ID 연결을 확인할 수 있습니다.","")
 		register.disabled = true
 		price_action.disabled = true
+	_refresh_registered()
 	_refresh_maintenance()
+
+## Every target of this list, held or not; the candidates below are only the
+## items the original offers.
+func _refresh_registered() -> void:
+	registered.clear()
+	for rule: Dictionary in service.state.get(mode,[]):
+		var id: String = str(rule.get("id",""))
+		var held: int = int(world.inventory.get(rule.name,0)) if id == "" else int(world.item_instances.has(id))
+		registered.add_item("%s · 가방 %s개" % [preload("res://scripts/ui/source523_item_identity.gd").plain_text(str(rule.name)),UI.number_text(held)]+(" · 남길 수량 %s" % UI.number_text(int(rule.keep)) if int(rule.get("keep",0)) > 0 else ""))
+	var waiting: bool = mode == "sell" and not service.sale_confirmed()
+	registered_status.text = ("보관" if mode == "deposit" else "판매")+" 등록 %d개" % registered.item_count + ("\n확인하기 전에는 새로 얻은 아이템 일부를 자동으로 판매하지 않습니다." if waiting else "")
+	registered.visible = registered.item_count > 0
+	registered_remove.visible = registered.visible
+	sale_question.visible = waiting
+
+func _remove_registered() -> void:
+	var chosen: PackedInt32Array = registered.get_selected_items()
+	if chosen.is_empty() or chosen[0] >= service.state.get(mode,[]).size(): return
+	var rule: Dictionary = service.state[mode][chosen[0]]
+	_report(service.set_target(mode,str(rule.name),str(rule.get("id","")),false))
+	_refresh()
 
 func _held_matches(row: Dictionary) -> Array[Dictionary]:
 	var matches: Array[Dictionary] = []
@@ -326,7 +367,13 @@ func _select(index: int) -> void:
 	category_action.visible = mode == "sell" and bool(item.virtual)
 	var state_note: String = _words("범주 선택자 · 실제 아이템 등록 안 함","아래 단추로 장비를 직접 선택하세요") if item.virtual else _words("원본 TestItem · 자동 처리 보류","자동으로 처리할 수 없는 아이템입니다") if item.test_item else ("소지: "+_held_label(held) if not held.is_empty() else _words("일치하는 소지품 없음 · 이름 추정 연결 안 함","가지고 있지 않은 아이템입니다"))
 	details.text = "%s%s\n%s" % ["#%s " % id if FLAGS.developer_ui() else "",str(item.label),state_note]
-	if mode == "sell" and not item.virtual: details.text += ("\n판매 가격 %s 아데나" % UI.number_text(unit))+_words(" · "+str(original.get("price_basis","")),"") if original.get("ok",false) else "\n"+_words(str(original.get("reason","원본 매입 대상이 아닙니다")),"상점에 팔 수 없는 아이템입니다")
+	# What automatic sale leaves alone although it is held (locked, bought for
+	# diamonds) says why; an item only diamonds buy is no "cannot be sold".
+	var refusal: String = service.sale_refusal(str(held.name),"") if mode == "sell" and not held.is_empty() and str(world._enhancement_kind_for_record(held)).is_empty() else ""
+	var by_hand: bool = refusal == service.DIAMOND_BY_HAND
+	if by_hand and not original.get("ok",false): details.text += "\n자동 판매 안 함: "+refusal
+	elif mode == "sell" and not item.virtual: details.text += ("\n판매 가격 %s 아데나" % UI.number_text(unit))+_words(" · "+str(original.get("price_basis","")),"") if original.get("ok",false) else "\n"+_words(str(original.get("reason","원본 매입 대상이 아닙니다")),"상점에 팔 수 없는 아이템입니다")
+	if not refusal.is_empty() and original.get("ok",false): details.text += "\n자동 판매 안 함: "+refusal
 
 func _source_item_image(item_class_id: int) -> Dictionary:
 	return SOURCE_IMAGES.describe_item_class(item_class_id) if SOURCE_IMAGES.selected() else {}

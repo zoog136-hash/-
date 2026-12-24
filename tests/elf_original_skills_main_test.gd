@@ -179,6 +179,9 @@ func give_water_life(shown: Array = []) -> void:
 
 # --- 엘리멘탈 큐어 ----------------------------------------------------------------
 
+## What a cast of this original cost takes from this character (INT).
+func cast_mp(raw: int) -> int: return world.STAT_EFFECTS523.skill_mp(world, {"mp":raw})
+
 func suffer() -> void:
 	world.player.stun_remaining = 9.0
 	world.player.fear_remaining = 9.0
@@ -201,7 +204,7 @@ func elemental_cure() -> void:
 	suffer()
 	var coins: int = world.inventory["명예 코인"]
 	var shown: Array = pictures(cast.bind(CURE))
-	check(world.mp == 200 - 50 + read_value(58022, "MPRestoration"), "MP +500: %d" % world.mp)
+	check(world.mp == 200 - cast_mp(50) + read_value(58022, "MPRestoration"), "MP +500: %d" % world.mp)
 	check(skills.stat("stunResistance") - before == buff_value(64182, "SpecialResistance") / 10000.0 and float(world.active_skill_buffs[CURE].remaining) == float(read_value(58032, "SpellBuffDuration")), "stun resistance 10 %% for 5 s: %s" % [world.active_skill_buffs.get(CURE)])
 	check(coins - int(world.inventory["명예 코인"]) == int(SOURCE.row("SpellClass", 58012).SpellMaterialItemAmount), "ten 명예 코인")
 	check(suffering() == [true, true, true], "at half HP nothing is cleansed")
@@ -420,15 +423,19 @@ func guardian_spirit() -> void:
 			var landed: int = 0
 			var held_for: Array = []
 			var count: int = 100
+			# The original weights are 500000 to 30 (and 100 up close): one other
+			# attack now and then is the rule itself, two in 100 are not.
+			var others: int = 0
 			for i: int in count:
 				skills.status.clear()
 				target.hold_remaining = 0.0
 				skills.local_runtime.cooldowns.clear()
 				skills.summons.attack_clock = 0.0
 				skills.summons.actor.global_position = world.player.global_position
-				if guardian_turn(target).kind != "spirit": check(false, "%s first while it is ready" % magic[0])
+				others += int(guardian_turn(target).kind != "spirit")
 				landed += int(debuffed(target))
 				if target.hold_remaining > 0.0: held_for.append(target.hold_remaining)
+			check(others <= 1, "%s first while it is ready: %d other attacks of %d" % [magic[0], others, count])
 			near(landed, count, read_value(78041, "SpellHitProbabilityBase") / 1000000.0, "guardian %s%s" % [magic[0], " on a player" if player else ""])
 			if school == "earth": check(held_for.min() >= 1.9 and held_for.max() <= 4.0, "어스 그랩 2 to 4 s: %s to %s" % [held_for.min(), held_for.max()])
 	# Every 8 s, the other attacks between.
@@ -526,7 +533,7 @@ func guardian_life() -> void:
 	skills.clear()
 	check(not skills.summons.active() and skills.stat("stunAccuracy") == before[0], "gone with the map")
 	arrange([GUARDIAN])
-	world.mp = 599
+	world.mp = cast_mp(600) - 1
 	check(not cast(GUARDIAN) and not said.is_empty() and not skills.summons.active(), "MP 600: " + said)
 	world.mp = 3000
 	world.inventory["정령옥"] = 99

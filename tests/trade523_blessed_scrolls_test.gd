@@ -174,6 +174,7 @@ func _main() -> void:
 	check(int(record.get("source_bless_raw",0))==2 and int(record.get("source_item_class_id",0))==137,"the bag holds the blessed stack, not the ordinary scroll")
 	# A 10-scroll lot of the armour scroll through the same popup.
 	window._reset_search();window._item_pressed(138,2)
+	window._bought_at-=window.AFTER_PURCHASE_MSEC # a moment after the last purchase
 	window._listing_pressed("bless:138:2:10")
 	var bought: Dictionary=window._buy_confirmed()
 	check(bought.get("ok",false) and int(w.inventory.get(names[138],0))==int(before[138])+10 and market.diamonds()==100000-100-1000,"ten blessed armour scrolls for 1000 다이아: "+str(bought))

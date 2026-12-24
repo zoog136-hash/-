@@ -95,6 +95,25 @@
 - StorableOnEnchant, FixedDesc, RewardGroupTypeID, KarmaDeath, EinasadBlessAbsolutePercent, IncreaseNpcItemDropAmount, HPRestoration: 이름을 참조하는 소유자. 장비 행까지 읽는지는 이번에 다시 확인하지 않았습니다
 - WeaponErodeProof: 내구도 정책이 없어서 플래그만 보존합니다
 
+## 2026-12-24에 연결한 착용 수치
+
+아래 표와 부록의 해당 행은 더 이상 미지원이 아니다. 기록(투영)은 그대로 두고 실행 시점에 읽는다. 시험: `tests/rules523_worn_main_test.gd`.
+
+| BonusType | 적용 |
+|---|---|
+| KarmaLife (생명) | LFE에 더한다. 합계는 ConstantData 52701(50)까지 |
+| HPPlusPercent (최대 HP) | 최대 HP %. 값 5 = 5% |
+| PierceMagicShieldPercent (마법 관통) | 장비·강화 단계(ItemEnchantBonus)·무기 종류 행·카드·반엘릭서를 더해, 카드 컬렉션이 쓰던 규칙(대상 MR을 그만큼 % 무시)으로 적용. 케레니스의 팔찌의 스턴 대상 행(178523·178533)은 뜻이 없어 제외 |
+| IncreaseNpcItemDropAmount (아데나 드롭량), EinasadBlessAbsolutePercent (축복 충전 보너스) | 처치 아데나 %, 축복 충전량 % |
+| MPRegenOverWeightProbability (MP회복 페널티 무시) | 무게 50% 이상에서 막히는 MP 회복 중 그 비율을 남긴다(멘탈 포커스와 합산) |
+| InfiniteBuff 522 (착용 시 1단 가속 유지) | 이동·공격 속도 25%. BuffGroup 27이라 초록 물약·헤이스트와 겹치지 않고, 순위(10)가 높은 장비 쪽만 적용 |
+| MaxEquipCount | 야히의 반지는 1개만 착용 |
+| IgnorePVPDamageReductionPercent | PvP 전용 `pvp_reduction_ignore_pct`에 더한다. AI 유저에게는 PvP 피해 감소 %가 없어 지금은 피해가 달라지지 않는다 |
+
+RegenHP·RegenMP는 주는 곳(강화·세트·컬렉션·카드·도감·성장·조합)과 관계없이 무게 50%부터 멈춘다. AbsoluteRegenHP·AbsoluteRegenMP와 사용자 지정 30초 +5(`docs/TWILIGHT_UNIQUE_HP_MP_RULES.md`)는 계속된다(`scripts/loot/regen_weight523.gd`).
+
+여전히 미연결: HitSpecialResistanceScale(그룹 14의 구성원과 기준값이 표에 없음), DecreaseCasterSpellProb(셰이프 체인지 등 플레이어를 변신시키는 유저 주문 대상이며 그런 주문을 쓰는 상대가 없음).
+
 ## 2802 / 9091 (퀘스트 장비)
 
 | ItemClass | 원본 행 | 적용 |
