@@ -220,6 +220,20 @@ static func source_only_request(record: Dictionary) -> bool:
 static func fail(reason: String, source_only: bool = false) -> Dictionary:
 	return {"ok":false,"status":"source_only_pending" if source_only else "selection_pending","reason":reason,"consumer":"npc","source_snapshot":"patch523",SOURCE_ONLY_REQUEST:source_only,"source_only":source_only,"legacy_media_fallback_allowed":not source_only}
 
+## The server sets the spawn policy admits: 0 (every server) or one that names
+## the offline Korean world 1 profile. Only 0 passed here, so a boss of such a
+## set (오만의 탑 floors, 에스카로스, 아덴 데스나이트) had no body to appear with.
+const SERVER_PROFILE = preload("res://scripts/loot/current523_server_profile.gd")
+static func _admitted_server_set(value: Variant) -> bool:
+	if not BANK.integer(value,0): return false
+	if int(value) == 0: return true
+	var local: Dictionary = SERVER_PROFILE.MAP_CONTEXT.OFFLINE_PROFILE
+	return SERVER_PROFILE.rows_allow(SOURCE.DEF.related("ServerLimit","ServerLimitSetID",int(value)),str(local.ServiceRegionCode),int(local.WorldNo))
+
+## The spawned class itself, or a later form of it (npc_second_form523).
+static func _places(placed: Variant, npc_id: int) -> bool:
+	return placed == npc_id or (BANK.integer(placed,1) and preload("res://scripts/monsters/npc_second_form523.gd").follows(int(placed),npc_id))
+
 static func select(record: Dictionary, admission: Dictionary) -> Dictionary:
 	var source_only: bool = source_only_request(record)
 	if admission.get("ok") != true or admission.get("applied") != true or admission.get("record") != record:
@@ -240,13 +254,13 @@ static func select(record: Dictionary, admission: Dictionary) -> Dictionary:
 	var request_key: String = "lineagem_base508:npc:%d:spawn:%d:territory:%d" % [npc_id,view_id,territory_link_id]
 	if record.get("sourceId") != request_key or admitted.get("npc_id") != npc_id or admitted.get("spawn_view_id") != view_id or admitted.get("territory_link_id") != territory_link_id:
 		return fail("current523_admitted_npc_identity_differs",source_only)
-	if admitted.get("is_spawn") != 1 or admitted.get("server_limit_set_id") != 0 or str(admitted.get("host_map_id","")).is_empty() or admitted.get("placement_policy") != "EXISTING_HOST_POSITION_COUNT_RESPAWN_RETAINED":
+	if admitted.get("is_spawn") != 1 or not _admitted_server_set(admitted.get("server_limit_set_id")) or str(admitted.get("host_map_id","")).is_empty() or admitted.get("placement_policy") != "EXISTING_HOST_POSITION_COUNT_RESPAWN_RETAINED":
 		return fail("current523_existing_host_placement_admission_required",source_only)
 	if bool(record.get("catalog_only",false)) or str(record.get("source_m_host_placement","")).is_empty():
 		return fail("current523_catalog_record_is_not_a_host_encounter",source_only)
 	for field: String in ["land", "territory", "territory_link", "spawn_view", "npc"]:
 		if not context.get(field) is Dictionary: return fail("current523_complete_admitted_npc_context_required",source_only)
-	if context.npc.get("ID") != npc_id or context.npc.get("Sprite") != sprite_id or context.spawn_view.get("ID") != view_id or context.spawn_view.get("NpcClassID") != npc_id or context.territory_link.get("ID") != territory_link_id:
+	if context.npc.get("ID") != npc_id or context.npc.get("Sprite") != sprite_id or context.spawn_view.get("ID") != view_id or not _places(context.spawn_view.get("NpcClassID"),npc_id) or context.territory_link.get("ID") != territory_link_id:
 		return fail("current523_npc_context_identity_differs",source_only)
 	var supplied: Dictionary = SOURCE.source_tables(record)
 	if not supplied.ok: return fail(str(supplied.get("reason","current523_original_visual_input_unavailable")),source_only)

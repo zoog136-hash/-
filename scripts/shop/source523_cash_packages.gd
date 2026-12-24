@@ -616,6 +616,11 @@ static func reconcile_package_stock(world: Node) -> void:
 		var returned: bool = saved.get("source") == ITEM_TAG and BOX_REMOVED.RETURNED.has(id)
 		if saved.get("source") != TAG and not returned: continue
 		var native: Dictionary = native_record(world,id) if returned else shared_inventory_package(world,id)
+		# The mastery option change ticket is spent from its own original stack
+		# (mastery_native_payment), which native_record leaves to that owner.
+		if returned and id == MASTERY_TICKET_ID:
+			native = _native_variant(id)
+			if not native.is_empty() and not _native_variant_matches(world,native): native = {}
 		if native.is_empty() or world._item_locked(native.name): continue
 		var amount: int = int(bag[key])
 		var before: Variant = bag.get(native.name,0)
@@ -795,6 +800,11 @@ static func _resolve(world, item_id: int, allow_native: bool, lookup: LOOKUP.Cas
 				if _native_variant_matches(world, native): return {"kind":"native_equipment", "name":str(native.name), "record":native}
 			elif mastery_spec(item_id).is_empty() and _native_supply_matches(world, item_id, native):
 				return {"kind":"native", "name":str(native.name), "record":native}
+	# 수호석 #147672: the wallet the guardian growth pays from.
+	var wallet: String = ITEM_INVENTORY.coin_wallet(item_id)
+	if not wallet.is_empty():
+		var coin: Dictionary = _register(world, preload("res://scripts/loot/currency_drops.gd").wallet_record(wallet),lookup)
+		return {"kind":"item", "name":wallet, "record":coin} if not coin.is_empty() else {}
 	# Original item without a TWILIGHT owner yet: kept as a plain inventory item.
 	var name: String = _box_name(world,item_id,lookup)
 	var registered: Dictionary = _find_record(world,name,"",lookup)

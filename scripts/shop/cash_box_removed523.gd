@@ -24,7 +24,11 @@ const INVEN_ONLY: Dictionary = {
 	289072:true, # 민첩의 카탈리스트
 	289322:true, # 지식의 카탈리스트
 }
-## C: no 523 owner at all, issued as "cash523:<id>" (76). 빛나는 장비 강화
+## C: no 523 owner at all, issued as "cash523:<id>" (74). 수호석 #147672 and
+## 숙련 옵션 변경 티켓 #184652 are not here (2026-12-23, boxes as the original):
+## the first has been the 수호석 wallet of the guardian growth since 2026-12-10
+## (patch523_item_inventory COIN_WALLETS), the second is the mastery runtime's
+## own ticket (mastery_reset_ticket). 빛나는 장비 강화
 ## 주문서 #320802 is not here (user decision 2026-12-20): since 08985dffc its
 ## original stack has a 523 supply route (source523_cash_packages
 ## _native_supply_matches, the enchant-scroll branch), so the diamond
@@ -51,7 +55,6 @@ const NO_OWNER: Dictionary = {
 	126363:true, # [미스터리 변신 카드] 희귀
 	126414:true, # [미스터리 마법인형 카드] 희귀
 	134862:true, # 장인의 무기 마법 주문서
-	147672:true, # 수호석
 	168713:true, # 무기 수련의 서 한손검(각인)
 	168723:true, # 무기 수련의 서 양손검(각인)
 	168733:true, # 무기 수련의 서 도끼(각인)
@@ -95,7 +98,6 @@ const NO_OWNER: Dictionary = {
 	175592:true, # 수령의 무기 강화 주문서 (각인)
 	175602:true, # 화령의 무기 강화 주문서 (각인)
 	175612:true, # 풍령의 무기 강화 주문서 (각인)
-	184652:true, # 숙련 옵션 변경 티켓
 	189054:true, # 무기 수련의 서 사이드(각인)
 	189084:true, # 최상급 수련의 서 사이드(각인)
 	189264:true, # 상급 무기 수련의 서 사이드(각인)
@@ -120,6 +122,8 @@ const NO_OWNER: Dictionary = {
 ## (source523_cash_packages.reconcile_package_stock).
 const RETURNED: Dictionary = {
 	320802:true, # 빛나는 장비 강화 주문서 (user decision 2026-12-20)
+	184652:true, # 숙련 옵션 변경 티켓 (2026-12-23)
+	197541:true, # 수호석 상자 (특수던전), a box again (2026-12-23); no offer sells it
 }
 
 ## Substitute grant (user decision 2026-12-08 "다이아는 유지"): a box row of a
@@ -150,7 +154,6 @@ const EMPTIED_BOXES: Dictionary = {
 	168703:true, # 수련의 서 선택 상자(각인)
 	175632:true, # 속성 무기 강화 주문서 선택 상자(2개입)
 	196031:true, # 국왕의 코인 상자
-	197541:true, # 수호석 상자 (특수던전)
 	198958:true, # [미스터리 변신 카드 상자] 희귀(각인)
 	198968:true, # [미스터리 마법인형 카드 상자] 희귀(각인)
 	231222:true, # 수련의 서 선택 상자 (이벤트)

@@ -10,6 +10,9 @@
   "original_proc_warrior_main_test": {
    "reason": "투사 발동 패시브의 확률·위력·효과를 원본 행과 실제 Main에서 확인"
   },
+  "skill_original_effects_main_test": {
+   "reason": "13개 직업의 스킬 효과를 원본 523 행·설명문과 실제 Main에서 한 번에 대조 (tests/skill_effects523/)"
+  },
   "pvp_card_collection_main_test": {
    "reason": "카드 컬렉션의 PvP 리덕션 무시·PvP 피해 감소 보상이 완성·적용되는지 원본 팩의 실제 Main에서 확인"
   },
@@ -187,6 +190,9 @@
   "save_refusal_recovers_main_test": {
    "reason": "a save that failed once must not stop every later save: draws, uses, drops, warehouse, attendance on actual Main"
   },
+  "source523_card_collection_completion_main_test": {
+   "reason": "One original draw pack from the bag completes an original card collection: the notice waits for the reveal, stays unread and survives a reload; without the pack only the shared bag checks run."
+  },
   "source523_combat_feedback_main_test": {
    "reason": "Original combat sprites, normal and critical attacks, a potion and a monster hit (HP falls, the hit motion starts) on actual Main; without the pack nothing runs."
   },
@@ -349,6 +355,14 @@
   },
   "content_reward_items_usable_main_test": {
    "reason": "패스·출석·우편으로 받은 아이템이 원본 정의의 일반 묶음으로 들어와 원본 가방에서 터치로 사용되는지, 옛 보상 물품이 재접속 때 한 번만 바뀌는지 원본 팩으로 확인한다."
+  },
+  "original_second_form_main_test": {
+   "args": ["--second-forms"],
+   "reason": "Require the original changes of beaten monsters (야히, 발록, 타이탄 골렘, 에이션트 가디언, 감시자 리퍼, 오만 정상 히든 보스) on actual Main."
+  },
+  "original_boss_presence_main_test": {
+   "args": ["--original-bosses"],
+   "reason": "Require the original bosses of 오만의 탑 1~10층, 신념의 탑 2층, 에스카로스, 화염던전 2층, 상아탑 and 아덴 on actual Main, each spawned with its mark."
   },
   "tower_village_first_main_test": {
    "args": ["--tower-village"],
@@ -563,6 +577,10 @@
     "TWILIGHT_TAP_REVEAL_UI": "{pack}/ui"
    }
   },
+  "escaros_artifact_move_main_test": {
+   "timeout": 900,
+   "reason": "Needs the original definitions and terrain on actual Main: from the artifacts' Land each won artifact moves the player into its original TeleportTerritoriesID box on ground that walks to it, with the original 5 s wait, the refusals, a touch on the button and AUTO going on. Without the pack only the refusal outside the Land runs and it reports partial."
+  },
   "escaros_teleporter_merge_main_test": {
     "reason": "Needs the original UI pack and definitions on actual Main: enters the Escaros village, where teleporters with the same destination, cost and conditions share one button on the 요정 숲·영지 활동 page; next to each teleporter NPC the button uses that NPC and charges its cost once, far from all of them it refuses with the nearest NPC's existing reason and charges nothing. Without the pack only the synthetic merge rules run and it reports partial."
   },
@@ -656,8 +674,14 @@
   "boss_life_reload_main_test": {
    "reason": "Needs the original 523 pack: a boss of the Aden field keeps the HP it had at the save (direct, background, in a fight) over a restart, and a killed one stays dead, is paid once and keeps its respawn time."
   },
+  "market_box_contents_open_main_test": {
+   "reason": "Needs the original 523 pack: every offer whose box refused to open or lacked its 수호석 or ticket row is bought and opened to the end, every choice claimed once, and one box is opened by real touches."
+  },
   "enchant_single_after_multi_main_test": {
    "reason": "Needs the original 523 pack: after a 다중 강화 (finished, stopped, closed, out of scrolls) real touches on the original enchant window roll 단일 강화 for rings, armour and a weapon."
+  },
+  "original_ui_refine_outcome_main_test": {
+   "reason": "Needs the original 523 pack: 질서의 연금 by touches plays its whole original roulette for a saved failure and success, and a refused save shows none and keeps everything."
   },
   "patch523_effect_runtime_test": {
    "reason": "Needs the original 523 tables: every original card-collection effect has a consumer, and each reaches its own stat, hit, final blow, weapon block, recovery or resistance once on actual Main."
