@@ -819,10 +819,12 @@ func apply_bless_scroll(scroll_reference: String, target_reference: String, forc
 		world.call("_update_hud")
 		_message("축복 저장 실패 · 주문서·장비·난수 상태를 보존했습니다")
 		return false
-	_message("축복 부여 %s · %s · %s" % [
-		"성공!" if success else "실패(장비 유지)",
-		item_name, BLESSING.effect_text(grade, kind, record) if success else "주문서만 소모"
-	])
+	var gained: String = BLESSING.effect_text(grade, kind, record)
+	if not world.hud.has_method("show_blessing_result") or not world.hud.show_blessing_result(success, gained):
+		_message("축복 부여 %s · %s · %s" % [
+			"성공!" if success else "실패(장비 유지)",
+			item_name, gained if success else "주문서만 소모"
+		])
 	world.hud.append_log("축복 부여 %s · %s" % ["성공" if success else "실패", item_name])
 	world.hud.refresh_inventory(world.inventory)
 	world.call("_update_hud")

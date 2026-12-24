@@ -19,6 +19,7 @@ const ERROR_RECORD := preload("res://scripts/boot/error_record.gd")
 const UI_SELECTION := preload("res://scripts/ui/original_ui/source_main_selection.gd")
 const UI_PACK := preload("res://scripts/ui/original_ui/source_pack.gd")
 const STARTUP_CARRY := preload("res://scripts/boot/startup_bake_carry.gd")
+const SEED_CLEANUP := preload("res://scripts/boot/startup_seed_cleanup.gd")
 const SOURCE_LOADING_SCOPE := preload("res://scripts/ui/original_ui/source_loading_scope.gd")
 ## The original Fx_Loading indicator on this loading screen (see
 ## _attach_original_loading_fx). Off until the 523.1447 crash is explained.
@@ -454,6 +455,7 @@ func _boot() -> void:
 	_render("준비 완료")
 	BOOT_LOG.mark("loading_ready", {"scene": destination, "completed": snapshot().completed, "total": snapshot().total})
 	BOOT_GUARD.on_finished()
+	if destination == MAIN: SEED_CLEANUP.on_game_ready(get_tree())
 	FRAME_HITCH.arm_trail()
 	_running = false
 	finished.emit(true)

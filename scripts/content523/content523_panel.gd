@@ -55,9 +55,16 @@ func _act(result: Dictionary) -> void:
 	var text: String = "완료" if result.get("ok",false) else str(result.get("reason","실패"))
 	if result.has("reward"): text += " · " + str(result.reward)
 	if result.has("granted"): text += " · " + ", ".join(result.granted)
-	if hud != null and hud.has_method("show_message"): hud.show_message(text)
+	_tell(text)
 	refresh()
 	status.text = text
+
+## The original page over this one writes its answers in its own text.
+func _tell(text: String) -> void:
+	if hud == null or not hud.has_method("show_message"): return
+	var controller: Variant = hud.get("original_main_ui_controller")
+	if is_instance_valid(controller) and controller.has_method("feature_window_is_open") and controller.feature_window_is_open("elf_defense"): return
+	hud.show_message(text)
 
 func refresh() -> void:
 	_entry_revision+=1
@@ -203,26 +210,78 @@ func _enter_grade(revision: int, id: int) -> void:
 	if revision!=_entry_revision:return
 	if not is_visible_in_tree() or is_queued_for_deletion():return
 	if scroll_host!=null and hud.workspace.was_scroll_dragged(scroll_host):return
+	enter_elf_grade(id)
+
+func enter_elf_grade(id: int) -> Dictionary:
 	var result: Dictionary=world().content523.enter_elf(id)
 	if not result.get("ok",false):
 		last_result=result
 		status.text=str(result.get("reason","입장 불가"))
-		hud.show_message(status.text)
-		return
+		_tell(status.text)
+		return result
 	_act(result)
+	return result
+
+func claim_elf_win(win_no: int) -> Dictionary:
+	_act(world().content523.claim_elf_reward(win_no))
+	return last_result
+
+## What the original page (source_main_elf_defense_window.gd) shows: the same
+## model rows, progress and rules as this page's own section.
+func elf_view() -> Dictionary:
+	var w: Node=world()
+	var model: Dictionary=Content.models().elf
+	if w==null or w.get("content523")==null or not model.get("ok",false):return {}
+	var service: RefCounted=w.content523
+	return {"grades":model.grades,"wins":int(service.state.elf.get("wins",0)),"level":int(w.level),
+		"week_wins":_week_wins(service),"rewards":service.elf_rewards(),"payable":_payable.bind(service),
+		"place":_elf_place(model),"goal":ELF_GOAL,"progress":_elf_progress(service)}
+
+const ELF_GOAL := "해당 지역의 몬스터를 모두 처치"
+
+func _week_wins(service: RefCounted) -> int:
+	return int(service._weekly(service.state.duplicate(true)).elf.week_wins)
+
+func _elf_place(model: Dictionary) -> String:
+	var route: Dictionary=model.grades[0].route
+	return "%s · Lv %d" % [str(route.land_name).rsplit("]",true,1)[-1].strip_edges(),int(route.min_level)]
+
+func _elf_progress(service: RefCounted) -> String:
+	var run: Dictionary=service.elf_run()
+	return "누적 승리 %d회 · 이번 주 %d회(보상은 매주 수요일 05시 초기화)%s" % [int(service.state.elf.get("wins",0)),_week_wins(service),(" · 진행 %d/%d" % [int(run.kills),int(run.target)]) if not run.is_empty() else ""]
+
+## The claim's own staging, not committed: whether it would give anything.
+func _payable(row: Dictionary, service: RefCounted) -> bool:
+	return not (service._stage_items(row.rewards,true).granted as Array).is_empty()
+
+## The original page could not open: this page's own section stays.
+var _elf_native_failed: bool=false
+
+func _elf_native_ready() -> bool:
+	var controller: Variant=hud.get("original_main_ui_controller") if hud!=null else null
+	return not _elf_native_failed and is_instance_valid(controller) and controller.has_method("feature_window_available") and controller.feature_window_available("elf_defense")
+
+func _open_elf_page() -> void:
+	if hud.open_elf_defense523(self):return
+	_elf_native_failed=true
+	refresh()
 
 func _elf(service: RefCounted, model: Dictionary) -> void:
 	var heading:=_label("요정 숲 방어전",17,UI.GOLD)
 	if not model.get("ok",false): _label(str(model.get("problem",""))); return
 	var wins: int = int(service.state.elf.get("wins",0))
-	var run: Dictionary = service.elf_run()
-	_label("누적 승리 %d회 · 이번 주 %d회(보상은 매주 수요일 05시 초기화)%s · 승리: 해당 지역의 몬스터를 모두 처치" % [wins,int(service._weekly(service.state.duplicate(true)).elf.week_wins),(" · 진행 %d/%d" % [int(run.kills),int(run.target)]) if not run.is_empty() else ""])
+	_label("%s · 승리: %s" % [_elf_progress(service),ELF_GOAL])
+	if _elf_native_ready():
+		heading.text+=" · "+_elf_place(model)
+		# The cards and the win rewards are on the original page.
+		var waiting: bool=(service.elf_rewards() as Array).any(func(row: Dictionary) -> bool:return bool(row.reached) and not bool(row.claimed) and _payable(row,service))
+		_button("요정 숲 방어전 입장·보상"+(" · 받을 보상 있음" if waiting else ""),"ElfForest523Open",_open_elf_page)
+		return
 	var revision:=_entry_revision
 	var enter:=func(id: int) -> void: _enter_grade(revision,id)
 	var cards:=preload("res://scripts/content523/elf_entry_cards.gd").build(hud.original_main_ui_controller,model.grades,wins,int(world().level),enter)
 	if cards!=null:
-		var route: Dictionary=model.grades[0].route
-		heading.text+=" · %s · Lv %d"%[str(route.land_name).rsplit("]",true,1)[-1].strip_edges(),int(route.min_level)]
+		heading.text+=" · "+_elf_place(model)
 		body.add_child(cards)
 		if scroll_host!=null:
 			for cell: Control in cards.get_children():
@@ -236,11 +295,10 @@ func _elf(service: RefCounted, model: Dictionary) -> void:
 	# Win rewards on the original Mission_List_ElfDefense_Quest rows; the
 	# own buttons stay for a game without the UI pack.
 	var reward_rows: Array = service.elf_rewards()
-	var week_wins: int = int(service._weekly(service.state.duplicate(true)).elf.week_wins)
+	var week_wins: int = _week_wins(service)
 	var claim:=func(win_no: int) -> Dictionary:
 		if revision!=_entry_revision or (scroll_host!=null and hud.workspace.was_scroll_dragged(scroll_host)):return {"ok":true,"ignored":true}
-		_act(service.claim_elf_reward(win_no))
-		return last_result
+		return claim_elf_win(win_no)
 	var rewards:=preload("res://scripts/content523/elf_reward_rows.gd").build(hud.original_main_ui_controller,hud,reward_rows,week_wins,claim)
 	if rewards!=null:
 		body.add_child(rewards)

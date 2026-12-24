@@ -142,10 +142,11 @@ func runtime() -> void:
 	if oman2.is_empty() or oman3.is_empty(): world.queue_free(); await process_frame; return
 	var outside: Dictionary = await use(world,oman2)
 	evidence["outside"] = outside.get("reason","")
-	check(outside.get("ok",false) and int(world.inventory.get(oman2,0))==3 and land(world)==22802, "Aden outside the old use region: arrives at Oman 2F and consumes one")
+	# User decision 2026-12-23: the towers are first entered through their village.
+	check(not outside.get("ok",false) and str(outside.get("reason","")).contains("오만과 신념의 탑 입구나 탑 안에서") and int(world.inventory.get(oman2,0))==4 and land(world)==4, "Aden: the 2층 scroll is refused and kept: "+str(outside.get("reason","")))
 	if not summit.is_empty():
 		var outside_summit: Dictionary = await use(world,summit)
-		check(outside_summit.get("ok",false) and int(world.inventory.get(summit,0))==2 and land(world)==22901,"summit scroll reaches the authored summit outside its old use region")
+		check(not outside_summit.get("ok",false) and int(world.inventory.get(summit,0))==3 and land(world)==4,"Aden: the summit scroll is refused and kept")
 	# TurnOffAutoForTeleport: auto hunting is turned off on arrival.
 	var dock: String = grant(world,AUTO_OFF_SCROLL,1)
 	if not dock.is_empty():
@@ -162,23 +163,23 @@ func runtime() -> void:
 	if not summit.is_empty():
 		world.level = 67
 		var early: Dictionary = await use(world,summit)
-		check(not early.get("ok",false) and int(world.inventory.get(summit,0))==2 and land(world)==ENTRANCE_LAND,"summit scroll refuses a level 67 character")
+		check(not early.get("ok",false) and int(world.inventory.get(summit,0))==3 and land(world)==ENTRANCE_LAND,"summit scroll refuses a level 67 character")
 		world.level = 68
 		var arrived: Dictionary = await use(world,summit)
 		var cell: Array = world.orim_current_land().get("cell",[])
 		var in_entrance: bool = cell.size()==2 and cell[0]>=SUMMIT_BOUNDS[0] and cell[1]>=SUMMIT_BOUNDS[1] and cell[0]<=SUMMIT_BOUNDS[2] and cell[1]<=SUMMIT_BOUNDS[3]
-		check(arrived.get("ok",false) and int(world.inventory.get(summit,0))==1 and land(world)==22901 and in_entrance,"summit scroll admits level 68 inside the original teleport area and pays only after arrival")
+		check(arrived.get("ok",false) and int(world.inventory.get(summit,0))==2 and land(world)==22901 and in_entrance,"summit scroll admits level 68 inside the original teleport area and pays only after arrival")
 		world.content523_enter_land(ENTRANCE_LAND,[32787,32715,32787,32715],SETUP_WAIVE)
 	world.level = 60
 	var low: Dictionary = await use(world,oman2)
 	evidence["low_level"] = low.get("reason","")
-	check(not low.get("ok",false) and int(world.inventory.get(oman2,0))==3 and land(world)==ENTRANCE_LAND, "level 60 (< 68): refused, kept")
+	check(not low.get("ok",false) and int(world.inventory.get(oman2,0))==4 and land(world)==ENTRANCE_LAND, "level 60 (< 68): refused, kept")
 	world.level = 70
 	var up: Dictionary = await use(world,oman2)
 	evidence["to_2f"] = {"ok":up.get("ok"),"reason":up.get("reason",up.get("message","")),"land":land(world)}
-	check(up.get("ok",false) and land(world)==22802 and int(world.inventory.get(oman2,0))==2, "entrance -> 오만의 탑 2층, 3 -> 2")
+	check(up.get("ok",false) and land(world)==22802 and int(world.inventory.get(oman2,0))==3, "entrance -> 오만의 탑 2층, 4 -> 3")
 	var saved: Variant = JSON.parse_string(FileAccess.get_file_as_string(world.save_path()))
-	check(saved is Dictionary and int((saved as Dictionary).get("inventory",{}).get(oman2,0))==2, "the arrival save holds the debit")
+	check(saved is Dictionary and int((saved as Dictionary).get("inventory",{}).get(oman2,0))==3, "the arrival save holds the debit")
 	var floor3: Dictionary = await use(world,oman3)
 	evidence["to_3f"] = {"ok":floor3.get("ok"),"reason":floor3.get("reason",floor3.get("message","")),"land":land(world)}
 	check(floor3.get("ok",false) and land(world)==22812 and not world.inventory.has(oman3), "inside the tower: 2층 -> 3층, last scroll used")
@@ -186,7 +187,7 @@ func runtime() -> void:
 	var amulet: String = grant(world,OMAN2_AMULET,1)
 	if not amulet.is_empty():
 		var inside: Dictionary = await use(world,amulet)
-		check(inside.get("ok",false) and land(world)==22802 and int(world.inventory.get(amulet,0))==1, "the amulet travels outside its old use region and stays owned")
+		check(not inside.get("ok",false) and land(world)==22812 and int(world.inventory.get(amulet,0))==1, "3층: the 2층 amulet works in the village only (사용 지역 42)")
 		world.content523_enter_land(ENTRANCE_LAND,[32787,32715,32787,32715],SETUP_WAIVE)
 		var back: Dictionary = await use(world,amulet)
 		evidence["amulet_use"] = {"ok":back.get("ok"),"reason":back.get("reason",back.get("message","")),"land":land(world),"left":int(world.inventory.get(amulet,0)),"consumed":back.get("consumed")}
@@ -210,7 +211,7 @@ func runtime() -> void:
 	check(world.patch523_owner_state_problem.is_empty(), "no owner problem")
 	world.inventory.erase(oman2)
 	world._load_game(true)
-	check(int(world.inventory.get(oman2,0))==2 and not world.inventory.has(oman3), "reload keeps 2 / 0")
+	check(int(world.inventory.get(oman2,0))==3 and not world.inventory.has(oman3), "reload keeps 3 / 0")
 	# 해적의 무덤 retains the same destination from both sides of the old use region.
 	await QA.wait_for_aden_source(self,world)
 	var village: Vector2i = preload("res://scripts/maps/current523_start_village.gd").cell()
