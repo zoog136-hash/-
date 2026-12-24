@@ -78,6 +78,7 @@ func configure(owner_world: Node) -> void:
 	column.add_child(listing)
 	overlay = preload("res://scripts/input/selection_overlay.gd").new()
 	overlay.name = "TargetSelectionMarquee"
+	overlay.emphasis = OPTION_PREFS.enabled(OPTION_PREFS.TARGET_MARK_KEY,true)
 	overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	overlay.z_index = 11
