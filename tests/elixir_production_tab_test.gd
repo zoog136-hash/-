@@ -150,6 +150,16 @@ func _recipe_page(world: Node, controller: Node, window: RefCounted, page: RefCo
 	check(window.staged == {id:1} and world.half_elixir.state.allocations.is_empty() and is_same(window._scene, scene), "the arrows only stage points, in the built window")
 	window._decide()
 	check(world.half_elixir.state.allocations == {id:1} and world.half_elixir.points_used() == cost and window.staged.is_empty(), "능력치 결정 invests the staged points")
+	# Several abilities are one decision: one save, or nothing at all.
+	var more: Array = window._rows.keys().filter(func(other: String) -> bool: return other != id).slice(0, 3)
+	for other: String in more: window._step(other, 1)
+	var wanted: Dictionary = window.staged.duplicate()
+	var revision: int = int(world.half_elixir.state.revision)
+	world.half_elixir.busy = true
+	check(not window._decide().ok and window.staged == wanted and world.half_elixir.state.allocations == {id:1}, "a refused decision keeps every staged point")
+	world.half_elixir.busy = false
+	var decided: Dictionary = window._decide()
+	check(decided.ok and not wanted.is_empty() and int(world.half_elixir.state.revision) == revision + 1 and wanted.keys().all(func(other: String) -> bool: return int(world.half_elixir.state.allocations.get(other, 0)) == wanted[other]), "%d abilities in one save" % wanted.size())
 	# The 스 탯 page spends a held 엘릭서 on the chosen stat.
 	check(give(world, 4151, 2), "엘릭서 are held")
 	var hud: Node = world.get("hud")

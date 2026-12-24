@@ -35,5 +35,36 @@ static func use(world: Node,uid: String,count: int) -> Dictionary:
 	world.deferred_save.cancel()
 	return {"handled":true,"ok":true,"saved":true,"consumed":count,"physical_id":uid,"remaining_quantity":left,"message":"하프 엘릭서 능력치 포인트 +%d" % count}
 
+## 능력치 결정 of the original window: every staged ability (bonus ID ->
+## purchases) in one save, or none, under the checks of one "invest" request.
+static func invest(world: Node,staged: Dictionary) -> Dictionary:
+	var runtime: Variant=world.get("half_elixir")
+	if runtime==null:return {"ok":false,"message":"지금은 능력치를 결정할 수 없습니다"}
+	if runtime.busy or runtime.save_blocked:return runtime.failure("다른 처리가 진행 중이거나 저장 보호 중입니다.")
+	var problem: String=runtime.validate(runtime.state)
+	if not problem.is_empty():return runtime.failure(problem)
+	var source: Variant=runtime.source_for(runtime.state)
+	if source==null or not source.pairs.has(runtime.state.context):return runtime.failure("지역과 월드를 먼저 선택해 주세요.")
+	var selected: Dictionary=source.profile(runtime.state.context)
+	var next: Dictionary=runtime.state.duplicate(true)
+	for id: String in staged:
+		var count: int=int(staged[id])
+		if not selected.has(id) or count<1:return runtime.failure("현재 서버에 없는 투자 규칙입니다.")
+		var purchases: int=int(next.allocations.get(id,0))+count
+		if purchases*int(selected[id].raw.Cost)>source.cap(id,next.extension):return runtime.failure("능력치 한도를 초과합니다.")
+		next.allocations[id]=purchases
+	if staged.is_empty() or runtime.points_used(next)>int(next.points):return runtime.failure("능력치 포인트가 부족합니다")
+	next.revision+=1
+	problem=runtime.validate(next)
+	if not problem.is_empty():return runtime.failure(problem)
+	runtime.busy=true
+	var saved: Error=world._save_game(true,{runtime.KEY:next})
+	runtime.busy=false
+	if saved!=OK:return runtime.failure("저장 실패 · 포인트를 변경하지 않았습니다.")
+	runtime.accept(next)
+	world.hp=mini(world.hp,world._effective_max_hp())
+	world._update_hud()
+	return {"ok":true,"message":"능력치 투자를 저장했습니다."}
+
 static func _failure(reason: String) -> Dictionary:
 	return {"handled":true,"ok":false,"saved":false,"consumed":0,"reason":reason}

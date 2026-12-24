@@ -283,26 +283,18 @@ func _step(id: String, delta: int) -> Dictionary:
 	else:staged[id]=added+delta
 	return {"ok":true,"changed":true} if _update_values([id]) else _stage()
 
-## 능력치 결정: each staged ability through the existing invest request.
+## 능력치 결정: all staged abilities in one save; a refusal keeps them staged.
 func _decide() -> Dictionary:
 	if not _context_ready():return _refused()
+	if staged.is_empty():return {"ok":true,"applied":0}
 	var applied: int=0
-	var message: String=""
-	for id: String in staged.keys():
-		while staged.has(id):
-			var count: int=mini(100,int(staged[id]))
-			var outcome: Dictionary=_runtime().execute(_runtime().request("invest",id,count))
-			message=str(outcome.get("message",""))
-			if not outcome.get("ok",false):
-				_message(message)
-				refresh()
-				return {"ok":false,"applied":applied}
-			applied+=count
-			staged[id]=int(staged[id])-count
-			if int(staged[id])<=0:staged.erase(id)
-	_message(message)
+	for count: int in staged.values():applied+=count
+	var outcome: Dictionary=DOSES.invest(world(),staged)
+	if outcome.get("ok",false):staged.clear()
+	else:applied=0
+	_message(str(outcome.get("message","")))
 	refresh()
-	return {"ok":true,"applied":applied}
+	return {"ok":outcome.get("ok",false),"applied":applied}
 
 func _quote(command: Dictionary, description: String) -> Dictionary:
 	if command.is_empty() or not command.get("ok",true):
@@ -322,7 +314,12 @@ func _extend() -> Dictionary:
 	if next.is_empty():
 		_message("더 이상 확장할 수 없습니다")
 		return {"ok":false}
-	return _quote(runtime.request("extend"),"확장 %d → %d · 비용 %d · 성공 확률 %.2f%%" % [int(runtime.state.extension),int(next.AfterExtendPoint),int(next.Cost),100.0*float(next.Probability)/float(runtime.policy.probability_divisor)])
+	var least: int=int(runtime.source.constant("HalfElixirMinimumPointForExtend",runtime.state.context))
+	if int(runtime.state.points)<least:
+		_message(WindowTexts.original_text(TEXT_EXTEND_LATER).replace("{}",str(least)))
+		return {"ok":false,"code":"extend_later"}
+	var chance: String=WindowTexts.chance_value(100.0*float(next.Probability)/float(runtime.policy.probability_divisor))
+	return _quote(runtime.request("extend"),"%s\n확장 %d → %d · 비용 %s" % [WindowTexts.original_text(TEXT_EXTEND).replace("\\n","\n").replace("{1}",chance),int(runtime.state.extension),int(next.AfterExtendPoint),_number(int(next.Cost))])
 
 func _reset() -> Dictionary:
 	if not _context_ready():return _refused()
