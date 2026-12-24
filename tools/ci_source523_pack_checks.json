@@ -5,6 +5,10 @@
    "timeout": 600,
    "reason": "원본 팩 필요: 실제 Main에서 상점 구매·판매가 가방의 나머지 항목을 그대로 두고 저장 내용도 같은지 확인한다."
   },
+  "potion_use_signature_main_test": {
+   "timeout": 600,
+   "reason": "원본 팩 필요: 실제 Main에서 원본 물약을 한 개씩 쓰고, 가방 서명과 무게 표시가 전체를 다시 훑은 결과와 같은지 확인한다."
+  },
   "skill_condition_notices_main_test": {
    "timeout": 600,
    "reason": "원본 팩·523 표 필요: ON/OFF 스킬이 무기나 재료 때문에 발동하지 않는 이유를 실제 Main에서 터치로 확인한다(전환·무기 교체 1회·불러오기 무음·상세·스킬창 두 번 누르기). Main을 두 번 열어 기본 제한보다 오래 걸린다."
