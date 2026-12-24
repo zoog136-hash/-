@@ -96,7 +96,7 @@ static func marked(record: Dictionary) -> bool:
 
 ## `rows`: the ServerLimit rows of the pack's sets (pack_conditions).
 static func _local_server_set(rows: Array, set_id: int) -> bool:
-	if set_id == 0: return true
+	if set_id == 0 or set_id in preload("res://scripts/monsters/spawn_server_sets523.gd").OPENED: return true
 	var local: Dictionary = preload("res://scripts/maps/current523_map_runtime_context.gd").OFFLINE_PROFILE
 	for row: Variant in rows:
 		if row is Dictionary and int(row.get("ServerLimitSetID", -1)) == set_id and str(row.get("ServiceRegionCode", "")) == str(local.ServiceRegionCode) and LINKS._integer(row.get("WorldNo")) and int(row.WorldNo) == int(local.WorldNo): return true

@@ -530,7 +530,14 @@ func _input(event: InputEvent) -> void:
 			if scene!=bag:_collect_native_buttons(scene,candidates)
 	elif _native_button_candidates_needed(event):
 		_collect_native_buttons(_coordinates,candidates)
+	var tip: Variant=_item_tooltip.get("_scene") if item_tooltip_is_open() and _item_tooltip.member==_item_tooltip.MEMBER else null
+	var tip_inside: bool=tip!=null and _item_tooltip.blocks_point(point)
 	var routed: Dictionary=_native_buttons.route(event,point,candidates)
+	# A routed button's touch ends here, so the popup's own outside-tap closer
+	# never sees it: a quest tab left the reward popup over the new page. The
+	# button acts first; a popup it closed or replaced itself is left alone.
+	# (The bag's own detail, ToolTip_HudType_Right, follows the bag's rules.)
+	if routed.get("activated",false) and tip!=null and not tip_inside and _item_tooltip.get("_scene")==tip:close_item_tooltip()
 	var page_input: bool=not routed.get("handled",false) and character_is_open() and not npc_dialogue_is_open() and _character_view.route_nickname_page(event)
 	if routed.get("handled",false) or page_input or character_inside or npc_dialogue_is_open():get_viewport().set_input_as_handled()
 
@@ -1670,6 +1677,7 @@ const FEATURE_WINDOW_PATHS={
 	"gacha_craft":"res://scripts/ui/original_ui/source_main_gacha_craft_window.gd",
 	"combat_log":"res://scripts/ui/original_ui/source_main_combat_log.gd",
 	"elf_defense":"res://scripts/ui/original_ui/source_main_elf_defense_window.gd",
+	"siege":"res://scripts/ui/original_ui/source_main_siege_window.gd",
 }
 var _feature_windows: Dictionary={}
 var _awakening_review_pack: RefCounted
@@ -1831,14 +1839,17 @@ func feature_window_available(key: String) -> bool:
 func feature_window(key: String) -> RefCounted:
 	return _feature_windows.get(key)
 
-## The windows that open the 합성 확률 popup over themselves.
+## The windows that open the 합성 확률 popup over themselves; the 던전 window's
+## 오림 hero popup is modal the same way.
 const PROBABILITY_OWNERS: Array[String]=["skill_cards","card_fusion"]
 
 func _probability_owner() -> RefCounted:
 	for key: String in PROBABILITY_OWNERS:
 		var window: Variant=_feature_windows.get(key)
 		if window!=null and window.has_method("probability_scene") and window.probability_scene()!=null:return window
-	return null
+	if _dungeon_window!=null and _dungeon_window.probability_scene()!=null:return _dungeon_window
+	# 오림의 흔적's card choice opens its 확률 and 시너지 popups the same way.
+	return _orim_skill_window if _orim_skill_window!=null and _orim_skill_window.probability_scene()!=null else null
 
 ## That popup's scene, null while it is closed.
 func _probability_scene() -> Node2D:

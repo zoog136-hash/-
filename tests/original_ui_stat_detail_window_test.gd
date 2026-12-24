@@ -37,6 +37,7 @@ func _run() -> void:
 	check(left[1].rows==[["물리 방어력 (AC)","-5"]],"AC is listed under DEX like the sheet")
 	var right: Array=model.right
 	check(right.size()==1 and right[0].code=="ETC" and right[0].rows==[["공격 간격","0.8초"],["스턴 내성","4"]],"the other statistics form the ETC card in the sheet's order")
+	check(WINDOW.groups({"attack_speed_bonus":22.0,"move_speed_bonus":2.5,"weapon_small_damage":8,"weapon_large_damage":12}).right[0].rows==[["공격 속도","22%"],["이동 속도","2.5%"],["작은 대상 대미지","8"],["큰 대상 대미지","12"]],"UIBonusTypeView names (35, 34, 20, 19); a whole percentage has no decimals")
 	check(WINDOW.groups({}).left.is_empty() and WINDOW.groups({}).right.is_empty(),"no values -> no cards")
 	_sources()
 	print("ORIGINAL_UI_STAT_DETAIL_WINDOW_RESULT ",JSON.stringify({"checks":checks,"failures":failures}))

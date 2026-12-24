@@ -520,10 +520,10 @@ func _restage() -> Dictionary:
 	return last_result if _redraw() else _stage()
 
 ## The page state that decides which nodes a page has. {} for a page that is
-## always rebuilt (축복 부여, 은총, 제련, 속성, a confirmation).
+## always rebuilt (은총, 제련, 속성, a confirmation).
 func _page_state() -> Dictionary:
-	if _blessing or not _grace.is_empty() or not _smelt.is_empty() or not _property.is_empty() or not _confirm.is_empty():return {}
-	return {"multi":multi,"select":select_mode,"bag_target":_bag_target}
+	if not _grace.is_empty() or not _smelt.is_empty() or not _property.is_empty() or not _confirm.is_empty():return {}
+	return {"multi":multi,"select":select_mode,"bag_target":_bag_target,"blessing":_blessing}
 
 ## Brings the drawn page to the current state by changing only the texts,
 ## marks, buttons and pictures that differ: a tap on one item or one roll does
@@ -827,7 +827,7 @@ func _spec(hud: Node, entry: Dictionary, listing: Array, rows: Array[Dictionary]
 		spec[P_COMMON+"Enchant_Base_Unsafety"]={"visible":false}
 		spec[P_COMMON+"Enchant_Base_Bless"]={"visible":true}
 		spec[P_COMMON+"Label_Title"]={"role":"source_text","text":str(entry.get("name","장비 선택")).get_slice(" · 원본#",0)+" 축복 부여"}
-		spec[P_ENCHANT+"Btn_Probability_Bless"]={"visible":has,"activate":Callable(self,"_probability"),"touch_enabled":has}
+		spec[P_ENCHANT+"Btn_Probability_Bless"]={"visible":has,"activate":Callable(self,"_probability"),"touch_enabled":true}
 	if _blessing or not _smelt.is_empty() or not _property.is_empty():
 		spec[P_ALL+"Nd_Btn_Auto"]={"exclude":true}
 		spec[P_ALL+"Nd_Enchant_Btn/Nd_Auto_Enchant"]={"exclude":true}

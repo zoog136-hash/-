@@ -760,9 +760,9 @@ source Test/dummy payment rows are not admitted; historical storage is retained.
 The same public checkpoint's named NpcSpecialResistance Stun/Hold/Fear values
 feed the existing actor stun_resistance/hold_resistance/fear_resistance readers.
 The exact admitted NPC, original complete owned rows/type rows and source pin
-are required. The1.0 scale is a configurable TWILIGHT estimate. Duplicate,
-unknown/excluded, invalid or derived>=100 values retain prior input: source100
-is not turned into an immunity declaration. Existing status rolls/AI/effects,
+are required. The scale is 0.0001 (1,000,000 = 100%) since 2026-12-24. Duplicate,
+unknown/excluded and invalid values retain prior input; from 100% on the status
+is an immunity (user decision 2026-12-24). Existing status rolls/AI/effects,
 actor identity, ownership and saves are unchanged.
 
 Image270's published9fc7c6aa ground handoff confirms ItemClass.SpriteID is a
