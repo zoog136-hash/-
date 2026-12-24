@@ -57,7 +57,9 @@ func _run() -> void:
 	# #2361), and its 523 stack has a supply route since 08985dffc.
 	# 76 -> 74 (2026-12-23, boxes as the original): 수호석 #147672 is the wallet
 	# of the guardian growth and 숙련 옵션 변경 티켓 #184652 the mastery ticket.
-	ck(REMOVED.INVEN_ONLY.size() == 12 and REMOVED.NO_OWNER.size() == 74, "the decision lists 12 + 74 items (+2 kept by substitute)")
+	# 12 + 74 -> 7 + 28 (2026-12-23): the 45 수련의 서, 기사단의 증표 #215394,
+	# three 카탈리스트 and two 염령의 장갑 have an original use here again.
+	ck(REMOVED.INVEN_ONLY.size() == 7 and REMOVED.NO_OWNER.size() == 28, "the decision lists 7 + 28 items (+2 kept by substitute)")
 	for id: int in KEPT_WALLETS: ck(not REMOVED.item(id), "kept wallet/owner %d is not removed" % id)
 	# The box substitutes are kept apart from the craft list (a bake producer
 	# input) on purpose; every box pair must equal the craft pair. Read as a
@@ -146,8 +148,8 @@ func _run() -> void:
 	ck(sold.is_empty(), "no emptied box is sold: %s" % str(sold))
 	ck(nested.is_empty(), "no emptied box is left inside another box (cascade): %s" % str(nested))
 	# 2b. User decision 2026-12-20 (option (a)): with #320802 kept, the three
-	# 카탈리스트 상자 keep their original row #320802 ×8 (the catalyst itself
-	# stays removed, INVEN_ONLY) and the 카탈리스트 선택 상자 keep their three
+	# 카탈리스트 상자 give their original rows, #320802 ×8 and the catalyst
+	# (back 2026-12-23), and the 카탈리스트 선택 상자 keep their three
 	# sub-boxes, so none of the 6 is emptied. Each is sold only where an
 	# original MarketDisplay row lists a purchase delivering it.
 	var displayed: Array[int] = CASH.displayed_purchases(shop.catalog)
@@ -158,7 +160,7 @@ func _run() -> void:
 		var rows: Array = spec.get("entries", []).map(func(e: Dictionary) -> Array: return [int(e.item_class_id), int(e.amount)])
 		var removed_rows: Array = spec.get("removed_entries", []).map(func(e: Dictionary) -> int: return int(e.item_class_id))
 		ck(CASH.is_package(box) and not REMOVED.EMPTIED_BOXES.has(box) and not CASH.emptied_boxes().has(box), "catalyst box %d is a box again (not emptied)" % box)
-		if catalyst_rows.has(box): ck(rows == [[320802, 8]] and removed_rows == catalyst_rows[box], "catalyst box %d gives only its remaining original row #320802 ×8: %s removed %s" % [box, str(rows), str(removed_rows)])
+		if catalyst_rows.has(box): ck(rows.size() == 2 and [320802, 8] in rows and [catalyst_rows[box][0], 1] in rows and removed_rows.is_empty(), "catalyst box %d gives its original rows, the catalyst and #320802 ×8: %s removed %s" % [box, str(rows), str(removed_rows)])
 		else: ck(rows == [[292902, 1], [292892, 1], [292882, 1]] and removed_rows.is_empty(), "catalyst selection box %d keeps its three sub-boxes: %s" % [box, str(rows)])
 		var display_purchases: Array = []
 		for purchase: int in displayed:
@@ -174,8 +176,8 @@ func _run() -> void:
 		ck(bound == (not display_purchases.is_empty() and not retired) and cash_market.all(func(id: int) -> bool: return id in display_purchases), "catalyst box %d is sold exactly when an original MarketDisplay row lists it (and no earlier rule retires it): %s" % [box, str(catalyst_sale.back())])
 	evidence["catalyst_sale"] = catalyst_sale
 	# A held emptied box: kept, refused with the original sentence, deletable.
-	var held_box: int = 168703 # 수련의 서 선택 상자(각인): only removed books
-	if ck(emptied.has(held_box), "수련의 서 선택 상자(각인) is emptied"):
+	var held_box: int = 175632 # 속성 무기 강화 주문서 선택 상자(2개입): only removed scrolls
+	if ck(emptied.has(held_box), "속성 무기 강화 주문서 선택 상자(2개입) is emptied"):
 		var box_record: Dictionary = {}
 		for record: Variant in w.catalog_db.get("아이템", []):
 			if record is Dictionary and int(record.get("source_item_class_id", 0)) == held_box and str(record.get("source", "")) == CASH.TAG: box_record = record; break
@@ -190,7 +192,9 @@ func _run() -> void:
 			w.inventory.erase(box_name)
 	# 3. Openings.
 	var class_id: int = CASH.current_class(w)
-	if ck(shrunk_bag > 0, "a bag box lost removed entries"):
+	# Since 2026-12-23 no offered bag lost an entry; a dropped one still did.
+	if shrunk_bag == 0: shrunk_bag = 8521 # 행운상자
+	if ck(not CASH.definition(shrunk_bag).get("removed_entries", []).is_empty(), "a bag box lost removed entries"):
 		var spec: Dictionary = CASH.definition(shrunk_bag)
 		var rng := RandomNumberGenerator.new(); rng.seed = 5238
 		var bad_roll: Array = []; var rolled: int = 0
@@ -318,6 +322,20 @@ func _run() -> void:
 		w._load_game(true)
 		w.field_population.set_process(false); w.player.set_physics_process(false)
 		ck(not w.inventory.has(str(plain.name)) and int(w.weapon_mastery.balance(1814)) == tickets + 3, "the mastery screen counts the 3 held tickets: %d -> %d" % [tickets, int(w.weapon_mastery.balance(1814))])
+	# 4c. And 기사단의 증표 #215394: the load makes a held plain stack the
+	# original stack the crafts take.
+	var token: Dictionary = {}
+	for record: Variant in w.catalog_db.get("아이템", []):
+		if record is Dictionary and str(record.get("sourceId", "")) == "cash523:215394": token = record; break
+	var token_native: Dictionary = CASH.native_record(w, 215394)
+	if ck(not token.is_empty() and not token_native.is_empty(), "the old record cash523:215394 stays registered"):
+		var tokens: int = int(w.inventory.get(str(token_native.name), 0))
+		w.inventory[str(token.name)] = 700
+		ck(w._save_game(true) == OK, "an old save holding cash523:215394 ×700 commits")
+		w.inventory.erase(str(token.name))
+		w._load_game(true)
+		w.field_population.set_process(false); w.player.set_physics_process(false)
+		ck(not w.inventory.has(str(token.name)) and int(w.inventory.get(str(token_native.name), 0)) == tokens + 700, "the 700 held become %s: %d" % [token_native.name, int(w.inventory.get(str(token_native.name), 0))])
 	w.queue_free()
 	await process_frame
 	finish()

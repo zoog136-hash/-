@@ -14,6 +14,9 @@ extends "res://tests/native_complex_card_boxes_main_test.gd"
 ##    spends one box and gives something;
 ## 4. a 수호석 row adds its original amount to the 수호석 wallet the guardian
 ##    growth pays from, a ticket row to the tickets the mastery screen counts;
+## 5. what else went back to the boxes on 2026-12-23 works as the original:
+##    every 수련의 서 adds its mastery points from the bag, 기사단의 증표 pays
+##    its 17 permanent crafts, the 카탈리스트 and 염령의 장갑 are worn.
 ## Without the pack: SKIPPED.
 const MARKER := "MARKET_BOX_CONTENTS_OPEN_RESULT"
 const PK = preload("res://scripts/shop/source523_cash_packages.gd")
@@ -23,6 +26,14 @@ const STONE := 147672
 const TICKET := 184652
 const REFUSED_BEFORE: Array[int] = [111424, 111434, 111693, 111444, 111561, 111464, 111474, 111571, 111494, 112032]
 const STONE_OFFERS: Array[int] = [59343, 68081, 105618, 98388, 91974, 110853, 111424]
+## Offers whose boxes give 상급 수련의 서, 카탈리스트 and 염령의 장갑.
+const RETURNED_OFFERS: Array[int] = [80633, 92642, 68664]
+const BOOK_BOXES: Array[int] = [168703, 267844, 267854]
+const TOKEN := 215394
+const TOKEN_BOX := 365071
+const TOKEN_RECIPE := "patch523:139084"
+## Box -> the equipment row it gives.
+const WORN: Dictionary = {292902:289062, 292892:289072, 292882:289322, 188734:619, 6841:6131}
 ## 고급 상점 주화, the payment of the 고급 상점 offers.
 const STORE_COIN := 274954
 var opened: Dictionary = {}
@@ -48,10 +59,13 @@ func run() -> void:
 		await _frames(10)
 		_listed_offers()
 		await _touch_case()
-		for offer: int in REFUSED_BEFORE + STONE_OFFERS:
+		for offer: int in REFUSED_BEFORE + STONE_OFFERS + RETURNED_OFFERS:
 			if not picked.has(offer): await _buy_and_open(offer)
 		ck(unopened.is_empty(), "no box or choice is refused: %s" % [unopened.slice(0, 8)])
 		_original_rows()
+		await _books()
+		await _token()
+		_worn()
 	world.queue_free()
 	await _frames(2)
 	print(MARKER, " ", JSON.stringify({"checks": checks, "failures": failures, "offers": picked, "boxes": opened.size(), "given": given}))
@@ -82,10 +96,10 @@ func _listed_offers() -> void:
 			if spec.get("kind") == "gotcha": continue
 			for entry: Dictionary in spec.get("entries", []): stack.append(int(entry.item_class_id))
 			for entry: Dictionary in spec.get("removed_entries", []):
-				if int(entry.item_class_id) in [STONE, TICKET]: lacking.append([offer, id])
+				if int(entry.item_class_id) in [STONE, TICKET, TOKEN] + WORN.values() or not PK.mastery_spec(int(entry.item_class_id)).is_empty(): lacking.append([offer, id])
 	ck(offers > 50, "the shop lists its original offers: %d" % offers)
 	ck(blocked.is_empty(), "no listed offer holds a refused item: %s" % [blocked.slice(0, 8)])
-	ck(lacking.is_empty(), "no listed offer lacks its 수호석 or ticket row: %s" % [lacking.slice(0, 8)])
+	ck(lacking.is_empty(), "no listed offer lacks a returned row: %s" % [lacking.slice(0, 8)])
 
 ## 3. One purchase, opened to the end.
 func _buy_and_open(offer: int) -> void:
@@ -185,6 +199,101 @@ func _original_rows() -> void:
 			world.inventory.erase(box)
 	ck(given.keys().any(func(key: String) -> bool: return key.ends_with("수호석")), "수호석 rows were given: %s" % [given])
 	ck(given.keys().any(func(key: String) -> bool: return key.ends_with("티켓")), "ticket rows were given: %s" % [given])
+
+func _row(box: int, item: int) -> Dictionary:
+	for entry: Dictionary in PK.definition(box).get("entries", []):
+		if int(entry.item_class_id) == item: return entry
+	return {}
+
+func _give(box: int, entry: Dictionary) -> Dictionary:
+	var name: String = str(PK.box_record(world, box).get("name", ""))
+	world.inventory[name] = 1
+	return PK.open(world, name, [entry])
+
+## 5. Every book of the three 수련의 서 boxes, taken and used from the bag.
+func _books() -> void:
+	var used: Dictionary = {}
+	for box: int in BOOK_BOXES:
+		for entry: Dictionary in PK.definition(box).get("entries", []):
+			var id: int = int(entry.item_class_id)
+			var spec: Dictionary = PK.mastery_spec(id)
+			var weapon: int = int(world.weapon_mastery.core.normalize_weapon(int(spec.get("weapon_type", 0))))
+			var before: Dictionary = world.inventory.duplicate()
+			var result: Dictionary = _give(box, entry)
+			var book: Array = _gained(before).filter(func(name: String) -> bool: return PK.definition_id_of(world, name) == id)
+			if not ck(result.get("ok", false) and book.size() == 1 and weapon > 0, "%s gives %s: %s" % [PK.label(box), PK.label(id), result.get("reason", "")]): continue
+			var points: int = int(world.weapon_mastery.core.record(world.weapon_mastery.state, weapon).points)
+			await world._activate_inventory_input(book[0])
+			await _frames(1)
+			ck(int(world.weapon_mastery.core.record(world.weapon_mastery.state, weapon).points) == points + int(spec.points) and not world.inventory.has(book[0]), "%s adds %d points: %s" % [PK.label(id), int(spec.points), world.hud.message_label.text])
+			used[id] = int(spec.points)
+	ck(used.size() == 45, "all 45 books are used: %d" % used.size())
+
+## 기사단의 증표 from its box pays the first of its original crafts in the
+## original 제작 window by real touches.
+func _token() -> void:
+	var before: int = _amount(TOKEN)
+	var rows: Array = PK.definition(TOKEN_BOX).get("entries", []).filter(func(entry: Dictionary) -> bool: return int(entry.amount) == 100000)
+	if not ck(rows.size() == 1, "기사단의 증표 행운 상자 holds its original rows"): return
+	var result: Dictionary = _give(TOKEN_BOX, rows[0])
+	if not ck(result.get("ok", false) and _amount(TOKEN) == before + 100000, "it gives the original stack: %d -> %d %s" % [before, _amount(TOKEN), result.get("reason", "")]): return
+	var recipes: Dictionary = world.patch523_equipment.recipes
+	var payers: Array = recipes.keys().filter(func(id: String) -> bool:
+		var used: Array = recipes[id].get("materials", []).duplicate()
+		for slot: Dictionary in recipes[id].get("material_slots", []): used.append_array(slot.candidates)
+		return used.any(func(row: Dictionary) -> bool: return int(row.get("source_id", 0)) == TOKEN))
+	given["증표 제작"] = payers.size()
+	if not ck(payers.size() >= 17 and payers.has(TOKEN_RECIPE), "its permanent original crafts are listed: %d" % payers.size()): return
+	# The craft's other original materials.
+	if not ck(INV.commit(world, [{"item_class_id":3672, "amount":30, "bless_raw":1, "enchant":0}, {"item_class_id":549, "amount":25, "bless_raw":1, "enchant":0}], {"kind":"twilight_debug_catalog"}), "the other materials are held: %s" % world.hud.message_label.text): return
+	world.gold = 2000000000
+	var held: int = _amount(TOKEN)
+	var crafts: int = world.crafting_log.size()
+	world.hud._close_workspace()
+	await _frames(4)
+	world.hud._navigate("crafting")
+	await _frames(12)
+	world.hud.original_main_ui_controller._production_window.select_recipe(TOKEN_RECIPE)
+	await _frames(6)
+	await _touch_button("_craft_requested")
+	for page: int in 3:
+		if _source_button(world.hud, "_accept") != null: await _touch_button("_accept")
+	await _frames(20)
+	ck(_amount(TOKEN) == held - 100000 and world.crafting_log.size() == crafts + 1, "a craft spends 100000 증표: %d -> %d %s" % [held, _amount(TOKEN), world.hud.message_label.text])
+	world.hud._close_workspace()
+
+func _touch_button(method: String) -> void:
+	var target: Control = _source_button(world.hud, method)
+	if ck(target != null, "%s is on the screen: %s" % [method, world.hud.message_label.text]): tap(point(target))
+	await _frames(8)
+
+func _source_button(node: Node, method: String) -> Control:
+	if node is CanvasItem and not node.is_visible_in_tree(): return null
+	if node.has_meta("source_button"):
+		var source: Variant = node.get_meta("source_button")
+		if is_instance_valid(source) and source._activation.is_valid() and str(source._activation.get_method()) == method and source._input_available(): return source._input_area
+	for child: Node in node.get_children():
+		var found: Control = _source_button(child, method)
+		if found != null: return found
+	return null
+
+func _worn() -> void:
+	for box: int in WORN:
+		var id: int = int(WORN[box])
+		var entry: Dictionary = _row(box, id)
+		if not ck(not entry.is_empty(), "box %d holds %s" % [box, PK.label(id)]): continue
+		var before: Array = world.item_instances.keys()
+		var result: Dictionary = _give(box, entry)
+		var made: Array = world.item_instances.keys().filter(func(uid: Variant) -> bool: return not uid in before)
+		if not ck(result.get("ok", false) and made.size() == 1, "%s gives one %s: %s" % [PK.label(box), PK.label(id), result.get("reason", "")]): continue
+		var name: String = str(world.item_instances[made[0]].name)
+		var slot: String = "gloves" if id in [619, 6131] else "catalyst"
+		world.equipped_items.erase(slot)
+		var ability: String = "INT" if id == 289322 else "DEX" if id == 289072 else "STR"
+		var bare: int = int(world._equipment_attribute_bonus(ability))
+		world._equip_reference_in_slot(name + "@@@" + str(made[0]), slot)
+		ck(str(world.equipped_items.get(slot, {}).get("instance_id", "")) == str(made[0]), "%s is worn in %s" % [name, slot])
+		ck(int(world._equipment_attribute_bonus(ability)) == bare + 1, "%s adds 1 %s" % [name, ability])
 
 ## 2. 빛나는 성장 패키지's 성장 지원품 선택 상자 by touch.
 func _touch_case() -> void:
