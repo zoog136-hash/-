@@ -1735,7 +1735,7 @@ static func state_error(inventory: Variant,instances: Variant,state: Variant,war
 	for name_value: String in totals:
 		if not integer(inventory.get(name_value,0)) or int(inventory.get(name_value,0))<int(totals[name_value]):return "원본 물리 잔량보다 소지 수량이 적습니다 · 기존 저장 보존"
 	for name_value: String in stored_totals:
-		if not integer(stored_counts.get(name_value,0)) or int(stored_counts.get(name_value,0))<int(stored_totals[name_value]) or int(stored_counts.get(name_value,0))>1000000:return "원본 창고 물리 수량·저장 범위 불일치"
+		if not integer(stored_counts.get(name_value,0)) or int(stored_counts.get(name_value,0))<int(stored_totals[name_value]) or int(stored_counts.get(name_value,0))>VAULT.MAX_STORED:return "원본 창고 물리 수량·저장 범위 불일치"
 	stage=FRAME_HITCH.detail_next("save.own_proofs",stage)
 	if not ledger.is_empty() and not proof_archive_selected: _select_proof_archive()
 	_refresh_receipt_memo()
@@ -1873,6 +1873,53 @@ static func override_error(world: Node,overrides: Dictionary) -> String:
 		return _retained_debit_error(world,overrides,_retained_charge[1],_retained_charge[2])
 	return _full_override_error(world,overrides)
 
+## What the full proof (state_error) reads of a physical table: an entry with a
+## native receipt and the selected quest ammunition whole, any other entry
+## (equipment) only as an ID that is taken by something without a receipt.
+static func _proof_inputs(entries: Variant,state: Variant) -> Variant:
+	if not entries is Dictionary:return entries
+	var selected: Variant=state.get(AMMO_EQUIPPED) if state is Dictionary else null
+	var quest_uid: Variant=selected.get("physical_id") if selected is Dictionary and selected.has("ownership_kind") else null
+	var read: Dictionary={}
+	for uid: Variant in entries:
+		var entry: Variant=entries[uid]
+		read[uid]=entry if not entry is Dictionary or entry.has(RECEIPT) or (quest_uid is String and uid==quest_uid) else null
+	return read
+
+static func _warehouse_proof_inputs(warehouse: Variant,state: Variant) -> Variant:
+	if not warehouse is Dictionary:return warehouse
+	var read: Dictionary=warehouse.duplicate(false)
+	if read.has("instances"):read["instances"]=_proof_inputs(read["instances"],state)
+	return read
+
+## A detached copy of those inputs right after the full proof accepted them, to
+## recognise the same content later with ==. Hashing (or deep-copying) every
+## record of the bag for that cost 5-8 ms (PC, 250-300 entries) on each staged
+## transaction: a pickup, a potion, a purchase. The proof has just compared or
+## stored its own copy of each receipted entry: that copy is used here.
+static func _proven_copy(read: Variant) -> Variant:
+	if not read is Dictionary:return read.duplicate(true) if read is Array else read
+	var kept: Dictionary={}
+	for uid: Variant in read:
+		var entry: Variant=read[uid]
+		var cached: Variant=_proof_cache.get(uid) if entry is Dictionary and entry.has(RECEIPT) else null
+		kept[uid]=cached[0] if cached is Array else entry.duplicate(true) if entry is Dictionary or entry is Array else entry
+	return kept
+
+static func _proven_warehouse(read: Variant) -> Variant:
+	if not read is Dictionary:return read.duplicate(true) if read is Array else read
+	var kept: Dictionary={}
+	for key: Variant in read:
+		var value: Variant=read[key]
+		kept[key]=_proven_copy(value) if key is String and key=="instances" else value.duplicate(true) if value is Dictionary or value is Array else value
+	return kept
+
+## The rows of a floor list state_error can read anything from: those with a
+## physical item (a dropped monster item has none), and any malformed row.
+static func _floor_owned_rows(floor: Variant) -> Variant:
+	if not floor is Array:return floor
+	return floor.filter(func(row: Variant) -> bool:return not row is Dictionary or row.has("physical_item"))
+
 static func _full_override_error(world: Node,overrides: Dictionary) -> String:
 	var stages_consumables: bool=overrides.has("consumable_state")
 	var stages_ownership: bool=(stages_consumables or overrides.has("inventory") or overrides.has("item_instances")
@@ -1898,9 +1945,14 @@ static func _full_override_error(world: Node,overrides: Dictionary) -> String:
 	# inputs are still compared exactly, and every REVISION_FULL_EVERY-th such
 	# check proves everything again, bounding any edit a mark missed.
 	var tracked: bool=not stages_ownership and "ownership_revision" in world
+	# state_error reads only the floor rows that hold a physical item.
+	var floor_owned: Variant=_floor_owned_rows(floor)
+	var instances_read: Variant=_proof_inputs(instances,state) if not tracked else null
+	var warehouse_read: Variant=_warehouse_proof_inputs(warehouse,state)
+	var dormant_read: Variant=_proof_inputs(dormant,state)
 	var unchanged: bool=false
 	if tracked:
-		var rest: Array=inputs.slice(2)
+		var rest: Array=[state,warehouse_read,floor_owned,dormant_read,inputs[6]]
 		unchanged=_last_valid_owner.size()==5 and _last_valid_owner[0]==world.get_instance_id() and int(_last_valid_owner[1])==int(world.ownership_revision) \
 			and is_same(_last_valid_owner[2],inventory) and is_same(_last_valid_owner[3],instances) and _revision_checks<REVISION_FULL_EVERY and _last_valid_owner[4]==rest
 		if unchanged: _revision_checks+=1
@@ -1908,7 +1960,7 @@ static func _full_override_error(world: Node,overrides: Dictionary) -> String:
 			ownership_proofs+=1
 			var tracked_issue: String=state_error(inventory,instances,state,warehouse,floor,dormant)
 			if not tracked_issue.is_empty():_last_valid_owner=[];_last_valid_inputs=[];return tracked_issue
-			_last_valid_owner=[world.get_instance_id(),int(world.ownership_revision),inventory,instances,rest.duplicate(true)]
+			_last_valid_owner=[world.get_instance_id(),int(world.ownership_revision),inventory,instances,[state.duplicate(true),_proven_warehouse(warehouse_read),SNAPSHOT.copy_sharing_locked(floor_owned),_proven_copy(dormant_read),inputs[6].duplicate(true)]]
 			_revision_checks=0
 			_last_valid_inputs=[]
 	else:
@@ -1916,24 +1968,25 @@ static func _full_override_error(world: Node,overrides: Dictionary) -> String:
 		if stages_ownership and _last_staged_proof.size()==8 and _last_staged_proof[0]==world.get_instance_id() \
 				and ("ownership_revision" not in world or int(_last_staged_proof[1])==int(world.ownership_revision)) \
 				and is_same(_last_staged_proof[2][0],inventory) and is_same(_last_staged_proof[3][0],instances) and is_same(_last_staged_proof[4][0],state) \
-				and int(_last_staged_proof[2][1])==inventory.hash() and int(_last_staged_proof[3][1])==instances.hash() and int(_last_staged_proof[4][1])==state.hash() \
-				and _last_staged_proof[5]==warehouse and _last_staged_proof[6]==floor and _last_staged_proof[7]==dormant:
+				and int(_last_staged_proof[2][1])==inventory.hash() and int(_last_staged_proof[4][1])==state.hash() \
+				and _last_staged_proof[3][1]==instances_read and _last_staged_proof[5]==warehouse_read and _last_staged_proof[6]==floor_owned and _last_staged_proof[7]==dormant_read:
 			unchanged=true
 	if not tracked and not unchanged:
 		ownership_proofs+=1
 		var issue: String=state_error(inventory,instances,state,warehouse,floor,dormant)
 		if not issue.is_empty():_last_valid_inputs=[];_last_staged_proof=[];return issue
 		_last_valid_inputs=[] if stages_ownership else inputs.duplicate(true)
-		# Identity plus a content hash: a caller that edits its staged payload in
-		# place after the proof is proven again.
+		# Identity plus content: a caller that edits its staged payload in place
+		# after the proof is proven again. The physical table is kept entry by
+		# entry (_proven_copy), not as a hash of every record of the bag.
 		_last_staged_proof=[world.get_instance_id(),int(world.get("ownership_revision")) if "ownership_revision" in world else 0,
-			[inventory,inventory.hash()],[instances,instances.hash()],[state,state.hash()],
-			warehouse.duplicate(true) if warehouse is Dictionary or warehouse is Array else warehouse,floor.duplicate(true) if floor is Dictionary or floor is Array else floor,dormant.duplicate(true)] if stages_ownership else []
+			[inventory,inventory.hash()],[instances,_proven_copy(instances_read)],[state,state.hash()],
+			_proven_warehouse(warehouse_read),SNAPSHOT.copy_sharing_locked(floor_owned),_proven_copy(dormant_read)] if stages_ownership else []
 	var ledger: Dictionary=state.get(USES,{})
 	# Without a staged owner the live bag was already checked by the proof above.
 	# The second pass exists to check before/after transitions of staged saves.
 	if stages_ownership:
-		var token_owner: bool=_authorized_once(auth,overrides) and _candidate_kind in ["enhancement_token","enhancement_token_partition"]
+		var token_owner: bool=_candidate_kind in ["enhancement_token","enhancement_token_partition"] and _authorized_once(auth,overrides)
 		for uid: String in instances:
 			var entry: Variant=instances[uid]
 			if entry is Dictionary and entry.has(TOKEN_RANK) and entry.get(TOKEN_RANK)!=world.item_instances.get(uid,{}).get(TOKEN_RANK) and not token_owner:return "비착용 강화 랭크 승인 필요"
@@ -2130,13 +2183,13 @@ static func warehouse_legacy_quantity(world: Node, item_name: String, amount: Va
 		if remaining <= 0: return 0
 	return remaining
 
+const VAULT = preload("res://scripts/warehouse/local_warehouse.gd")
 static func warehouse_name_limit(world: Node, item_name: String, deposit: bool) -> int:
 	var counts: Dictionary = world.inventory if deposit else world.warehouse.stacks
 	var source: Dictionary = world.item_instances if deposit else world.warehouse.instances
 	var amount: Variant = counts.get(item_name, 0)
 	var group: Dictionary = _warehouse_same_name(source, item_name)
-	var count: int = warehouse_legacy_quantity(world, item_name, amount, source, group.ids, deposit) if group.receipts else int(amount)
-	return mini(99, count)
+	return warehouse_legacy_quantity(world, item_name, amount, source, group.ids, deposit) if group.receipts else int(amount)
 
 static func _warehouse_same_name(source: Dictionary, item_name: String) -> Dictionary:
 	var ids: Array[String] = []
@@ -2207,7 +2260,7 @@ static func transfer_warehouse(world: Node,item_name: String,quantity: int,direc
 	if busy or not str(world.patch523_owner_state_problem).is_empty() or world.quest_service.save_blocked:return _failure("원본 창고 거래 저장 보호 중")
 	if uid.is_empty():
 		var counts: Dictionary = world.inventory if deposit else world.warehouse.stacks
-		if quantity >= 1 and quantity <= 99 and quantity <= warehouse_legacy_quantity(world, item_name, counts.get(item_name, 0), source, group.ids, deposit):
+		if quantity >= 1 and quantity <= warehouse_legacy_quantity(world, item_name, counts.get(item_name, 0), source, group.ids, deposit):
 			# The regular durable transfer changes counts only. Its native save
 			# validation still checks every receipt in both inventories.
 			return {"handled":false}
@@ -2215,10 +2268,13 @@ static func transfer_warehouse(world: Node,item_name: String,quantity: int,direc
 	if source.get(uid,{}) is Dictionary and source.get(uid,{}).has(TOKEN_RANK):return _failure("강화된 비착용 토큰은 창고 이동 미연결 · 보유 보존")
 	var owned: Dictionary=proof_entry(source.get(uid),uid)
 	if owned.is_empty() or owned.record.get("name")!=item_name:return _failure("이동할 실제 원본 묶음 개체를 선택하세요")
-	if quantity<1 or quantity>99 or quantity>int(owned.remaining):return _failure("선택한 원본 묶음의 실제 잔량 안에서 수량을 지정하세요")
+	if quantity<1 or quantity>int(owned.remaining):return _failure("선택한 원본 묶음의 실제 잔량 안에서 수량을 지정하세요")
 	if world._item_locked(item_name,uid) or world._item_locked(item_name):return _failure("잠긴 원본 개체는 이동할 수 없습니다")
 	if direction=="deposit" and (not warehouse_storable(owned) or world._is_instance_equipped(uid)):return _failure("원본 보관 제한·장착 조건 미충족")
-	if direction=="withdraw" and world._inventory_total_weight()+quantity*maxi(0,int(world.item_weight_index.get(item_name,3)))>world._carrying_capacity():return _failure("기존 소지 무게 한도 초과")
+	if direction=="withdraw":
+		# The bag's own weight units: whole-point weights overcharge a big stack.
+		var fits: int=VAULT.room(world._inventory_weight_units(),world._carrying_capacity()*world.carried_weight.scale,world.carried_weight.unit(item_name,world.item_weight_index))
+		if quantity>fits:return _failure(VAULT.overweight(fits))
 	var inventory: Dictionary=world.inventory.duplicate(true);var instances: Dictionary=world.item_instances.duplicate(true)
 	var warehouse: Dictionary=world.warehouse.snapshot()
 	var from_counts: Dictionary=inventory if direction=="deposit" else warehouse.stacks
@@ -2226,7 +2282,7 @@ static func transfer_warehouse(world: Node,item_name: String,quantity: int,direc
 	var from_instances: Dictionary=instances if direction=="deposit" else warehouse.instances
 	var to_instances: Dictionary=warehouse.instances if direction=="deposit" else instances
 	if not integer(from_counts.get(item_name,0)) or int(from_counts.get(item_name,0))<quantity or not integer(to_counts.get(item_name,0)) or int(to_counts.get(item_name,0))>9007199254740991-quantity or to_instances.has(uid):return _failure("원본 창고 수량·개체 ID 충돌 · 기존 보유 보존")
-	if direction=="deposit" and int(to_counts.get(item_name,0))>1000000-quantity:return _failure("기존 창고 저장 수량 한도 초과")
+	if direction=="deposit" and int(to_counts.get(item_name,0))>VAULT.MAX_STORED-quantity:return _failure("기존 창고 저장 수량 한도 초과")
 	var moved_uid: String=uid;var partition: Dictionary={}
 	if quantity<int(owned.remaining):
 		partition=prepare_partition(world,from_instances[uid],uid,quantity,world.consumable_service.export_state())

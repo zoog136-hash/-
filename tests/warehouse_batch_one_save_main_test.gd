@@ -1,5 +1,5 @@
 extends SceneTree
-## 모두 맡기기 / 모두 찾기 wrote the whole save once per 99 units of every row:
+## 모두 맡기기 / 모두 찾기 wrote the whole save once per move of every row:
 ## a large bag froze the game for seconds, and closing the game midway left
 ## half of it moved. One operation is now one save, so the file holds either
 ## all of it or none. Actual Main at 2000x897 with the original pack, by touch

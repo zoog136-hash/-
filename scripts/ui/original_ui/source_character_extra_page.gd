@@ -10,6 +10,9 @@ const LENGTH=108980
 ## The card page (source_character_card_page): the same index's record of D.
 const CARDS={"member":"UI/FloatingUi/CharacterInfo_EquipSlotSet_D.csb","sha256":"7ff36884b3aa2bafb0fd98eb00c2554215a72b87ccd19eaac96ca87252148aaa",
 	"record_sha256":"6dc63e25dbefbc930665fe593bf428c945cb7012d217d9d7dad0fd24f3588168","start":88148441,"length":116832,"bytes":30320}
+## The equipment window's page dot (Sp_On / Sp_Off of Atlas_Common).
+const PAGE_ICON={"member":"UI/FloatingUi/CharacterInfo_EquipInfo_PageIcon.csb","sha256":"409272b6b049f5a96b2470ef16deea4c6c0514cb9cc53c950cd20b9608ab7139",
+	"record_sha256":"bae9e9c7e91bb954ed77b6b369827033cabe0db663b3208f21fa1d3a9aadcce1","start":87667978,"length":5002,"bytes":1716}
 const EQUIPMENT={"member":MEMBER,"sha256":SOURCE_SHA,"record_sha256":RECORD_SHA,"start":START,"length":LENGTH,"bytes":35660}
 var _ui: RefCounted
 var _page_member: String

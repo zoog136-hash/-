@@ -25,6 +25,9 @@ func cases() -> void:
 	await touches()
 	block()
 	await skill_pictures()
+	await buff_pictures()
+	flights()
+	await criticals_and_cards()
 	await death()
 	EFFECT.raw_effects_in_play = kept[0]
 	COOKED.COMPOSITOR.screen_copy_available = kept[1]
@@ -88,8 +91,73 @@ func skill_pictures() -> void:
 	check(shown.has(8987), "턴 언데드's instant death: %s" % [shown])
 	shown = await asked(func() -> void: skills.show_bonus_picture(catalog.record_for("데스 리퍼"), "KillNPCDrainEffectSpriteID", world.player.global_position))
 	check(shown.has(21743), "데스 리퍼's drain: %s" % [shown])
-	shown = await asked(func() -> void: skills.show_table_picture("BuffChainingEffect", 21, "EffectSpriteId", 3))
+	shown = await asked(func() -> void: skills.show_table_picture("BuffChainingEffect", 21, "EffectSpriteId", 0))
 	check(shown.has(19173), "a doubled potion: %s" % [shown])
+
+## Pictures a buff's own Bonus names, through the game events that reach them.
+func buff_pictures() -> void:
+	var procs: RefCounted = skills.original_procs
+	for row: Array in [["다크 소울", "KillNPCDrainEffectSpriteID", 8909], ["다크 소울", "KillPCDrainEffectSpriteID", 8909], ["데스 리퍼", "KillPCDrainEffectSpriteID", 21815]]:
+		var drained: Dictionary = await asked(func() -> void: procs.show_drain(str(catalog.record_for(row[0]).id), row[1]))
+		check(drained.has(row[2]), "%s %s: %s" % [row[0], row[1], drained])
+	var kept: Dictionary = world.active_skill_buffs.duplicate()
+	var status: RefCounted = skills.status_pictures
+	var smoke: Dictionary = {"skill_id":str(catalog.record_for("카므플라주").id), "remaining":20.0, "skill_stats":{}}
+	status.clear()
+	world.active_skill_buffs["카므플라주"] = smoke
+	var shown: Dictionary = await asked(func() -> void: status.tick(0.1))
+	check(not shown.has(6082), "a buff already running at a map entry shows no start")
+	shown = await asked(func() -> void:
+		world.active_skill_buffs.erase("카므플라주")
+		status.tick(0.1))
+	check(shown.has(6082), "카므플라주's end: %s" % [shown])
+	shown = await asked(func() -> void:
+		world.active_skill_buffs["카므플라주"] = smoke
+		status.tick(0.1))
+	check(shown.has(6082), "카므플라주's start: %s" % [shown])
+	world.active_skill_buffs.erase("카므플라주")
+	status.clear()
+	shown = await asked(func() -> void: world.patch523_npc_spells.emit_effect(world.player, {"ID":0, "OnBuffRemovedEffectSpriteID":29090}, "OnBuffRemovedEffectSpriteID", world.player.global_position))
+	check(shown.has(29090), "피지컬가드 breaking: %s" % [shown])
+	var target: TwilightMonster = spawn(Vector2(world.tile_size, 0))
+	var job_before: String = world.job_class
+	world.job_class = "마법사"
+	world.active_skill_buffs["매직 마스터"] = {"skill_id":str(catalog.record_for("매직 마스터").id), "remaining":20.0, "skill_stats":{}, "reference_magic_normal":true}
+	var magic: bool = world._current_attack_kind() == "magic"
+	shown = await asked(func() -> void: skills._show_attack_effect(target, {"by_spell":false}, {}))
+	check(shown.has(18951) == magic, "매직 마스터 shows its picture for a staff attack only: %s" % [shown])
+	shown = await asked(func() -> void: skills.show_bonus_picture({"id":world.active_skill_buffs["매직 마스터"].skill_id}, "AttackEffectSpriteID", target.global_position))
+	check(shown.has(18951), "매직 마스터's normal attack: %s" % [shown])
+	world.job_class = job_before
+	world.active_skill_buffs = kept
+
+## Pictures the pack holds only as a repeating flight still play once.
+func flights() -> void:
+	if not COOKED.available(): return
+	var preview: Node2D = world.player.original_source_preview
+	for sprite: int in [66, 2349, 2989, 20878, 23131, 23322, 24537, 25334, 26079, 27073, 27308, 28661, 28663]:
+		var view: Node2D = preview._make_selected_current_source_effect(EFFECT.select_table_effect("SpriteGroupData", {"ID":sprite, "SpriteID":sprite}, "SpriteID", preview._reference_request_context), 0)
+		if not check(view != null, "flight %d is drawn: %s" % [sprite, preview.source_effect_status.get("reason", "")]): continue
+		check(view._playback_tracks.idle.loop == false, "flight %d plays once" % sprite)
+		view.free()
+
+## Elemental criticals by channel, and a card's skill awakening by deck and grade.
+func criticals_and_cards() -> void:
+	var combat: GDScript = preload("res://scripts/equipment523/combat.gd")
+	var random := RandomNumberGenerator.new()
+	var struck: Array = []
+	check(combat.elemental_extra([{"equipment523_element_flat_water":10}], {}, random, 2.0, 0.0, 100.0, struck) == 20 and struck == ["water"], "a critical names its channel")
+	struck.clear()
+	check(combat.elemental_extra([{"equipment523_element_flat_water":10}], {}, random, 2.0, 0.0, 0.0, struck) == 10 and struck.is_empty(), "an ordinary hit names none")
+	var sprites: Dictionary = {"fire":23543, "water":23545, "earth":23539, "wind":23541}
+	for channel: String in combat.CHANNELS:
+		var shown: Dictionary = await asked(func() -> void: PICTURES.elemental_critical(world, channel, world.player.global_position))
+		check(shown.has(sprites[channel]), "%s critical: %s" % [channel, shown])
+	for card: Array in [[1, 3, 16309], [2, 4, 16601], [1, 5, 16605], [2, 32, 16794], [1, 52, 24759], [98, 3, 24718], [98, 4, 24720], [98, 52, 26709]]:
+		var shown: Dictionary = await asked(func() -> void: PICTURES.skill_awakening(world, {"BuffCardDeckID":card[0], "GradeID":card[1]}))
+		check(shown.has(card[2]) or not COOKED.available() or world.player.original_source_preview.source_effect_status.get("reason") == "current523_item_effect_cooked_overlay_missing", "deck %d grade %d awakening: %s" % [card[0], card[1], shown])
+		evidence["awaken_%d_%d" % [card[0], card[1]]] = shown.keys()
+	check(PICTURES.awaken_row({"BuffCardDeckID":1, "GradeID":1}).is_empty(), "a grade without skill awakening has no picture")
 
 func death() -> void:
 	skills.status_pictures.lie_dead()
