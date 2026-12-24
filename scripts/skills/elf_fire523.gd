@@ -87,7 +87,7 @@ func _drop_heat(key: int) -> void:
 func _label(target: TwilightMonster) -> Label:
 	var label := Label.new()
 	# Drawn like the target's own name, over the world.
-	CARD.style(label, target.name_label.get_theme_font("font"), COLORS[0])
+	CARD.style(label, target.name_label.get_theme_font("font") as FontFile, COLORS[0])
 	OVERHEAD.lift(label)
 	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	label.size = Vector2(80, 18)
