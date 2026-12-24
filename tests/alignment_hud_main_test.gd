@@ -92,12 +92,16 @@ func exercise(controller: Node) -> void:
 	check(shown(controller)==[["neutral"],"0"],"a new character shows neutral 0: "+str(shown(controller)))
 	await picture("value_0")
 	var stats: Array=[w._effective_defense(),w._effective_attack(),w._effective_max_hp()]
-	for row: Array in [[-1,"chaotic_low"],[-499,"chaotic_low"],[-20000,"chaotic_medium"],[-30000,"chaotic_high"],[-32768,"chaotic_high"],[12345,"lawful_low"],[25000,"lawful_medium"],[32767,"lawful_high"]]:
+	# [value, shown group, armour the stage adds (Bonus 80762/80772/80782, 1097-1099)].
+	for row: Array in [[-1,"chaotic_low",-1],[-499,"chaotic_low",-1],[-20000,"chaotic_medium",-3],[-30000,"chaotic_high",-5],[-32768,"chaotic_high",-5],[12345,"lawful_low",1],[25000,"lawful_medium",2],[32767,"lawful_high",3]]:
 		state.set_alignment(PLAYER,row[0])
 		w._publish_player_hud(false)
 		check(shown(controller)==[[row[1]],str(row[0])],"%d is drawn as %s: %s" % [row[0],row[1],str(shown(controller))])
 		await picture("value_%d" % row[0])
-	check([w._effective_defense(),w._effective_attack(),w._effective_max_hp()]==stats,"the display changes no stat")
+		var held: Array=[w._effective_defense(),w._effective_attack(),w._effective_max_hp()]
+		check(held==[stats[0]+int(row[2]),stats[1],stats[2]],"%d changes only the armour, by %d: %s from %s" % [row[0],row[2],str(held),str(stats)])
+	state.set_alignment(PLAYER,0)
+	check([w._effective_defense(),w._effective_attack(),w._effective_max_hp()]==stats,"back at neutral every stat is as before: the display itself changes none")
 	state.set_alignment(PLAYER,-499)
 	check(not state.is_chaotic(PLAYER) and state.name_state(PLAYER)=="neutral","-499 is still neutral for the name colour and AI users")
 	w._publish_player_hud(false)

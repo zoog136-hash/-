@@ -232,8 +232,11 @@ func _village() -> bool:
 	# 274, no ServerLimit rows) is hidden; the other server-limited cards stay.
 	var named: Array = menu.rows.filter(func(entry: Dictionary) -> bool: return str(entry.get("name", "")) == TOWER_NAME)
 	check(named.size() == 1 and int(named[0].id) == TOWER, "exactly one 오만과 신념의 탑 card (#182) is listed: " + str(named.map(func(entry: Dictionary) -> int: return int(entry.id))))
-	for kept: int in [144, 284, 408, 423, 442, 541]:
-		check(evidence.world_tab.ids.has(kept), "the other server-limited 월드 던전 card #%d stays listed" % kept)
+	# 2026-12-24: a dungeon the table repeats for other server sets shows one card.
+	check(evidence.world_tab.ids.has(144), "the server-limited 월드 던전 card #144 stays listed")
+	for repeated: int in [284, 408, 423, 442, 541]:
+		var title: String = str(COMPETITION.entry(repeated).get("name", ""))
+		check(not title.is_empty() and menu.rows.filter(func(entry: Dictionary) -> bool: return str(entry.get("name", "")) == title).size() == 1, "월드 던전 #%d %s keeps exactly one listed card" % [repeated, title])
 	var button: Control = null
 	var clip: Control = _list_clip(scroller.content)
 	for step: int in 12:
