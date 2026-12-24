@@ -81,6 +81,8 @@ static func spell(id: int) -> Dictionary:
 
 ## The worn items' Defence_Spell options, strongest probability per option.
 static func active(world: Node) -> Array:
+	var lists: Dictionary = world.worn_lists() if world.has_method("worn_lists") else {}
+	if lists.has("defence_spells"): return lists.defence_spells
 	var strongest: Dictionary = {}
 	var visited: Dictionary = {}
 	for slot: String in world.EQUIPMENT_SLOT_ORDER:
@@ -101,7 +103,12 @@ static func active(world: Node) -> Array:
 				var chosen: Dictionary = entry.duplicate()
 				chosen["item_name"] = str(worn.get("name", ""))
 				strongest[key] = chosen
-	return strongest.values()
+	var result: Array = strongest.values()
+	if not lists.is_empty():
+		for entry: Dictionary in result: entry.make_read_only()
+		result.make_read_only()
+		lists["defence_spells"] = result
+	return result
 
 ## After a hit of `damage` (> 0) from a monster landed on the player.
 static func on_hit(world: Node, damage: int, attack_kind: String = "melee") -> void:

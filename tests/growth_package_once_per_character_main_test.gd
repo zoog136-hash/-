@@ -177,6 +177,7 @@ func original() -> void:
 	view.calculator.press_digit(9)
 	check(view.calculator.value == 1, "MAX, + and digits stay at 1")
 	view.calculator.select()
+	check(await SHOPQA.confirm_sale(self, world.hud), "the purchase is asked once more")
 	await frames(4)
 	check(view.last_purchase.get("ok", false) and int(view.last_purchase.get("quantity", 1)) == 1, "bought: " + str(view.last_purchase.get("reason", "")))
 	check(diamonds(world) == FUNDS - PRICE, "1,200 다이아 were paid once")

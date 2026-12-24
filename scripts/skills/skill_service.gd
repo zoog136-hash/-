@@ -2,12 +2,14 @@ extends RefCounted
 class_name TwilightOriginalSkillService
 const OPTION_PREFS = preload("res://scripts/ui/original_ui/source_option_prefs.gd")
 const FINAL_BLOW = preload("res://scripts/crafting/patch523_final_blow.gd")
+const STAT_EFFECTS = preload("res://scripts/progression/stat_effects523.gd")
 const FRAME_HITCH = preload("res://scripts/boot/frame_hitch_log.gd")
 const ARCHIVED_ROWS = preload("res://scripts/skills/archived_rows523.gd")
 const LINKED_ROWS = preload("res://scripts/skills/linked_effect_rows523.gd")
 const USE_REFUSAL = preload("res://scripts/ui/use_refusal_text.gd")
 const AUTO_AREA_TARGETS = preload("res://scripts/skills/auto_area_targets.gd")
 
+const ORIGINAL_DEFENSE = preload("res://scripts/loot/equipment_original_defense523.gd")
 const EQUIPMENT523_COMBAT = preload("res://scripts/equipment523/combat.gd")
 const AMMO_FLIGHT = preload("res://scripts/animation/current523_ammo_flight.gd")
 const WEAPON_AMMO = preload("res://scripts/shop/source523_ammo.gd")
@@ -271,10 +273,22 @@ func stat(key: String) -> float:
 	var result: float = catalog.stat(key) + original_procs.stat(key) + local_runtime.stat(key)
 	if key=="lfe" and world.get("growth")!=null: result += world.growth.bonus("life:flat")
 	if key=="lfe": result += EQUIPMENT523_COMBAT.lfe(world._all_equipped_records())
+	if key=="mpRegenOverWeightPct" and world.has_method("worn_bonus"): result += float(world.worn_bonus("mp_regen_over_weight_pct"))
 	for buff: Dictionary in world.active_skill_buffs.values():
+		if key in ["attackSpeed", "castSpeed", "moveSpeedPct"] and haste_outranked(buff): continue
 		if buff.has("skill_id"): result += float(buff.get("skill_stats", {}).get(key, 0))
 	for entry: Dictionary in stacks.values(): result += float(entry.get("stats", {}).get(key, 0)) * float(entry.get("count", 0))
-	return result
+	# ConstantData 52701 MaxLifeAttribute.
+	return minf(result, float(ORIGINAL_DEFENSE.max_life())) if key == "lfe" else result
+
+## The original BuffClass of a running 1단 가속 spell (헤이스트) lost to a worn
+## haste item (world.speed_buff_outranked).
+var _buff_classes: Dictionary = {}
+func haste_outranked(buff: Dictionary) -> bool:
+	if not buff.has("skill_id") or world.get("equipment_buff523") == null or world.equipment_buff523.speed_priority(27) <= 0: return false
+	var id: String = str(buff.skill_id)
+	if not _buff_classes.has(id): _buff_classes[id] = ORIGINAL_DEFENSE.spell_buff_class(int(catalog.source523.bindings.get("skills", {}).get(id, {}).get("spell_id", 0)))
+	return world.speed_buff_outranked(_buff_classes[id])
 
 func equipment_modifier(skill: Dictionary, key: String) -> float:
 	var result := 0.0
@@ -340,9 +354,9 @@ func cost_reason(skill: Dictionary, quote_materials: bool = true) -> String:
 	if not estimate_reason.is_empty(): return estimate_reason
 	var ammo_reason: String=progression.ammo_problem(skill)
 	if not ammo_reason.is_empty():return ammo_reason
-	if world.mp < int(skill.get("mp", 0)): return "MP 부족"
+	if world.mp < STAT_EFFECTS.skill_mp(world, skill): return "MP 부족"
 	if world.hp <= int(skill.get("hp", 0)): return "HP 부족"
-	if auto_reserve_mp > 0 and int(skill.get("mp", 0)) > 0 and world.mp - int(skill.mp) < auto_reserve_mp: return "최소 잔여 MP"
+	if auto_reserve_mp > 0 and int(skill.get("mp", 0)) > 0 and world.mp - STAT_EFFECTS.skill_mp(world, skill) < auto_reserve_mp: return "최소 잔여 MP"
 	if auto_reserve_hp > 0 and int(skill.get("hp", 0)) > 0 and world.hp - int(skill.hp) < auto_reserve_hp: return "최소 잔여 HP"
 	if skill.get("source523", {}).get("applied", []).has("mana") and world.mp >= world._effective_max_mp(): return "MP가 이미 가득 참"
 	return str(material_plan(skill).reason) if quote_materials else ""
@@ -358,23 +372,25 @@ func spend(skill: Dictionary, changed: Variant = null, area_quote: Dictionary = 
 	elif str(skill.get("attack_type", "")) == "ranged" and not skill.get("items", {}).is_empty() and world.has_method("_elemental_weapon") and world._elemental_weapon().has("arrow"):
 		# The last arrows still hit as themselves, not as 무형 화살.
 		skill["paid_arrow"] = {"shop":WEAPON_AMMO.selected(world, "화살"), "profile":PATCH_AMMO.profile(world._find_catalog_item_record(str(world.equipped_ammo)))}
+	# The ammunition and material owners pay the MP written in the skill they get.
+	var final_mp: int = STAT_EFFECTS.skill_mp(world, skill)
 	var physical: Dictionary=plan.get("physical_ammo",{})
 	if not physical.is_empty():
 		var owner: Script=load("res://scripts/loot/current523_native_stack.gd")
 		var current: Dictionary=owner.call("original_skill_ammo",world,str(physical.cost_role),int(physical.quantity))
 		if current!=physical:return false
-		var paid: Dictionary=owner.call("consume_ammo",world,str(physical.inventory_key),int(physical.quantity),int(skill.get("mp",0)),null,false,{"hp_cost":int(skill.get("hp",0)),"legacy_spent":plan.spent.duplicate(true),"skill_id":str(skill.get("id","")),"material_requests":plan.get("physical_materials",[]).duplicate(true),"resolved_skill":skill.duplicate(true)})
+		var paid: Dictionary=owner.call("consume_ammo",world,str(physical.inventory_key),int(physical.quantity),final_mp,null,false,{"hp_cost":int(skill.get("hp",0)),"legacy_spent":plan.spent.duplicate(true),"skill_id":str(skill.get("id","")),"material_requests":plan.get("physical_materials",[]).duplicate(true),"resolved_skill":skill.duplicate(true).merged({"mp":final_mp},true)})
 		if not paid.get("ok",false) or not paid.get("saved",false) or paid.get("consumed")!=physical.quantity:
 			world.hud.show_message(str(paid.get("reason","원문 스킬 탄약·비용 저장 연결 대기")));return false
 		world._refresh_ammo_counters();return true
 	var materials: Array = plan.get("physical_materials", [])
 	if not materials.is_empty():
-		var paid: Dictionary=load("res://scripts/loot/current523_native_stack.gd").call("spend_original_skill_materials",world,skill,plan)
+		var paid: Dictionary=load("res://scripts/loot/current523_native_stack.gd").call("spend_original_skill_materials",world,skill.merged({"mp":final_mp},true),plan)
 		if not paid.get("ok",false) or not paid.get("saved",false):world.hud.show_message(str(paid.get("reason","원문 스킬 재료 저장 연결 대기")));return false
 		if changed is Dictionary and plan.spent.is_empty():
 			changed["native_material_only"] = not materials.any(func(request: Dictionary) -> bool: return request.has("quest_reward_receipt"))
 		return true
-	world.mp -= int(skill.get("mp", 0))
+	world.mp -= final_mp
 	world.hp -= int(skill.get("hp", 0))
 	preload("res://scripts/loot/ownership_mark.gd").touch(world)
 	for item: String in plan.spent: world.inventory[item] = int(world.inventory.get(item,0)) - int(plan.spent[item])
@@ -1440,16 +1456,16 @@ func requiem_genocide_strikes(skill: Dictionary, npcs: Array[TwilightMonster], a
 	attack.erase("reference_focus_damage")
 	var struck: Dictionary = {}
 	for _bundle: int in bundles:
-		var alive: Array = npcs.filter(func(target: TwilightMonster) -> bool: return is_instance_valid(target) and not target.dead)
+		var alive: Array = npcs.filter(func(target: Variant) -> bool: return is_instance_valid(target) and not target.dead)
 		if alive.is_empty(): break
 		requiem_last_bundles += 1
 		var order: Array = alive.slice(0, mini(REQUIEM_HITS, alive.size()))
 		var next: int = 0
 		for _hit: int in REQUIEM_HITS:
-			order = order.filter(func(target: TwilightMonster) -> bool: return is_instance_valid(target) and not target.dead)
+			order = order.filter(func(target: Variant) -> bool: return is_instance_valid(target) and not target.dead)
 			if order.is_empty():
 				# Remaining hits move to any other living target in range.
-				order = npcs.filter(func(target: TwilightMonster) -> bool: return is_instance_valid(target) and not target.dead).slice(0, REQUIEM_HITS)
+				order = npcs.filter(func(target: Variant) -> bool: return is_instance_valid(target) and not target.dead).slice(0, REQUIEM_HITS)
 				if order.is_empty(): break
 			var target: TwilightMonster = order[next % order.size()]
 			next += 1
@@ -2006,11 +2022,12 @@ func trigger(event: String, target: TwilightMonster, source_skill: Dictionary = 
 	# enabled() check; both are free of side effects.
 	begin_pass()
 	var pass_current: bool = true
-	for base: Dictionary in catalog.combat_proc_records():
+	_index_proc_records()
+	var candidates: Array[Dictionary] = _trigger_records
+	for base: Dictionary in candidates:
 		if not pass_current:
 			begin_pass()
 			pass_current = true
-		if ORIGINAL_PROCS.replaces(str(base.id)): continue
 		if _hit_role(base, event) or not may_run_in_pass(base): continue
 		var skill: Dictionary = reference_in_pass(base)
 		_note_hit_role(base, skill)
@@ -2427,6 +2444,25 @@ func on_evaded(attacker: TwilightMonster) -> void:
 			deal_damage(proc, attacker)
 			proc_depth -= 1
 
+## The proc records trigger() rolls and the passive counters among them, in
+## catalog order. Which they are depends on the catalog's records only: the
+## catalog hands out another array whenever its list is made again. Always new
+## arrays here too, so a loop already running keeps its own.
+var _proc_source: Array = []
+var _trigger_records: Array[Dictionary] = []
+var _counter_records: Array[Dictionary] = []
+func _index_proc_records() -> void:
+	var records: Array[Dictionary] = catalog.combat_proc_records()
+	if is_same(records, _proc_source): return
+	var rolled: Array[Dictionary] = []
+	var counters: Array[Dictionary] = []
+	for base: Dictionary in records:
+		if not ORIGINAL_PROCS.replaces(str(base.id)): rolled.append(base)
+		if bool(base.get("reference_passive_counter", false)): counters.append(base)
+	_proc_source = records
+	_trigger_records = rolled
+	_counter_records = counters
+
 func counter(attacker: TwilightMonster, kind: String, amount: int) -> bool:
 	if counter_depth > 0 or proc_depth > 0 or not is_instance_valid(attacker) or attacker.dead: return false
 	var best: Dictionary = {}
@@ -2439,8 +2475,10 @@ func counter(attacker: TwilightMonster, kind: String, amount: int) -> bool:
 		if counter_chance(skill, kind) > best_chance:
 			best = skill
 			best_chance = counter_chance(skill, kind)
-	for base: Dictionary in catalog.combat_proc_records():
-		if not bool(base.get("reference_passive_counter", false)) or not base.get("counter_kinds", []).has(kind) or not catalog.enabled(base): continue
+	_index_proc_records()
+	var candidates: Array[Dictionary] = _counter_records
+	for base: Dictionary in candidates:
+		if not base.get("counter_kinds", []).has(kind) or not catalog.enabled(base): continue
 		if float(world.hp) > world._effective_max_hp() * float(base.get("reference_health_below", 1)): continue
 		var skill := catalog._resolved_reference(base)
 		if counter_chance(skill, kind) > best_chance:
