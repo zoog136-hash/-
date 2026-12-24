@@ -9,6 +9,7 @@ extends SceneTree
 ## mounts with every slot and prerequisite line, the opened-slot effect list
 ## and the slot info popup.
 const WINDOW=preload("res://scripts/ui/original_ui/source_main_guardian_window.gd")
+const PARTS=preload("res://scripts/ui/original_ui/source_main_guardian_parts.gd")
 const SOURCE_PACK=preload("res://scripts/ui/original_ui/source_pack.gd")
 var checks: int=0
 var failures: Array[String]=[]
@@ -18,10 +19,10 @@ class FakeSource extends RefCounted:
 		return 1200.0
 	func has_node(_id: String) -> bool:
 		return true
-	func effects(_id: String, level: int) -> Dictionary:
-		return {"max_hp:flat":10+level}
-	func detail(_id: String, level: int) -> String:
-		return "detail %d" % level
+	var data: Dictionary={}
+	var nodes: Dictionary={}
+	func rewards(id: String, level: int) -> Array:
+		return nodes[id].rewards.filter(func(reward: Dictionary) -> bool: return int(reward.row.Level)==level)
 
 class FakeGrowth extends RefCounted:
 	var config: Dictionary={}
@@ -32,8 +33,12 @@ class FakeGrowth extends RefCounted:
 	func _init() -> void:
 		var parsed: Variant=JSON.parse_string(FileAccess.get_file_as_string("res://data/growth/guardian_source523.json"))
 		config={"guardians":parsed.get("guardians",[])}
-	func guardian_level(_id: String) -> int:
-		return 1
+		guardian_source.data=parsed
+		for group: Dictionary in config.guardians:
+			for row: Dictionary in group.nodes:guardian_source.nodes[str(row.id)]=row
+	var levels: Dictionary={}
+	func guardian_level(id: String) -> int:
+		return int(levels.get(id,0))
 	func guardian_representative(category: int) -> String:
 		return str(state.guardian_representatives.get(str(category),""))
 	func node(id: String) -> Dictionary:
@@ -81,6 +86,32 @@ func check(ok: bool, label: String) -> void:
 func _initialize() -> void:
 	_run.call_deferred()
 
+## The original's own words of a slot (help pictures 1, 2 and 5).
+func _texts(window: RefCounted, growth: FakeGrowth) -> void:
+	var skill: String="source523_2052"
+	check(PARTS.title(growth,skill)=="발동:파이어 붐" and PARTS.title(growth,"source523_2112",2)=="발동:아이스 스트라이크 [Lv.2]" and PARTS.title(growth,"source523_2931")=="사용:리젠 바디" and PARTS.title(growth,"source523_2042")=="능력치","slot titles as in the help pictures")
+	var rows: Array=PARTS.info_rows(growth,skill,0)
+	check(rows.any(func(row: Array) -> bool:return row[0]=="효과" and row[1]=="발동 확률 4%" and row[2]==PARTS.ODDS_COLOR) and rows.any(func(row: Array) -> bool:return row[0]=="지속시간" and row[1]=="순간"),"파이어 붐: 발동 확률 4%, 순간: "+str(rows))
+	check(PARTS.info_rows(growth,"source523_2232",0).any(func(row: Array) -> bool:return row[0]=="지속시간" and row[1]=="30초"),"a debuff skill names its seconds")
+	check(PARTS.effect_lines(growth,"source523_2042",0)==["근거리 대미지 +1","원거리 대미지 +1","마법 대미지 +1"] and PARTS.effect_lines(growth,"source523_2792",0)==["발동:리커버리 웨이트"],"one line per effect, a doubled reward once")
+	growth.state.nodes=["source523_2022","source523_2032"]
+	var list: Array=window._effect_rows(growth,growth.config.guardians[0])
+	check(list.slice(0,4)==[["발동:어스 붐","",true],["근거리 명중 +1","",true],["원거리 명중 +1","",true],["근거리 대미지 +1","",false]] and list.size()>29,"the list holds every slot, the closed ones dimmed: "+str(list.slice(0,4)))
+	growth.state["searches"]={"source523_2042":{"failed":[1,3]},"source523_2022":{"failed":[0]}}
+	check(WINDOW._tried(growth,growth.config.guardians[0].nodes,{"source523_2022":true})=={"source523_2042":"2/%d" % int(growth.node("source523_2042").cards)},"failed cards of a closed slot are counted, an opened slot shows none")
+	growth.state.erase("searches")
+	growth.state.nodes=[]
+	for group: Dictionary in growth.config.guardians:
+		check((group.nodes as Array).filter(WINDOW._nudged).size()==1,"one slot per star is pointed at: "+str(group.id))
+	# The constants are the client's current text table.
+	if not PARTS.Tables.not_installed():
+		var table: Dictionary={}
+		for row: Dictionary in PARTS.Tables.rows("UIStaticTextData_Korean"):
+			if str(row.get("TextDesc","")).begins_with("SKILLTREE_"):table[str(row.TextDesc)]=str(row.get("Text","")).replace("\r","")
+		var same: bool=table.get("SKILLTREE_ALL\\LABEL_GUIDE")==PARTS.GUIDE and table.get("SKILLTREE_ALL\\ND_BUTTON\\LABEL_TIP")==PARTS.RESET_TIP
+		for path: String in PARTS.HELP_TEXTS:same=same and table.get("SKILLTREE_TOOLTIP\\"+path.to_upper().replace("/","\\"))==PARTS.HELP_TEXTS[path]
+		check(same,"the fixed captions equal UIStaticTextData_Korean")
+
 func _host() -> Dictionary:
 	var world:=FakeWorld.new()
 	var growth:=FakeGrowth.new()
@@ -111,20 +142,20 @@ func _run() -> void:
 	var slot: Dictionary=growth.config.guardians[0].nodes[1]
 	window.info=str(slot.id)
 	var activated: Dictionary=window._info_ok()
-	host.hud.accept_review()
-	check(activated.get("ok",false) and growth.executed[-1]==["activate",str(slot.id),1,3,-1],"활성화 confirms and executes the existing activate: "+str(growth.executed))
+	check(activated.get("ok",false) and growth.executed[-1]==["activate",str(slot.id),1,3,-1] and not host.hud.accept.is_valid(),"활성화 pays nothing, so it goes to the cards without a question: "+str(growth.executed))
 	window.info=str(slot.id)
 	var represented: Dictionary=window._represent()
 	host.hud.accept_review()
 	check(represented.get("ok",false) and growth.executed[-1]==["representative",str(slot.id),1,3,-1],"ON executes the existing representative action")
 	var info_rows: Array=window._info_rows(growth,str(slot.id))
-	var titles: Array=info_rows.map(func(row: Dictionary) -> String: return str(row.spec["Nd_Skill/Text_Title"].text))
-	check(titles.has("비용") and titles.has("능력치") and info_rows.all(func(row: Dictionary) -> bool: return row.member==WINDOW.INFO_ROW),"popup lines come from the guardian source: "+str(titles))
+	var lines: Array=info_rows.map(func(row: Dictionary) -> String: return str(row.spec["Nd_Bonus/Text_Bonus"].text))
+	check(lines==["근거리 명중 +1","원거리 명중 +1"] and info_rows.all(func(row: Dictionary) -> bool: return row.member==WINDOW.INFO_ROW),"an ability slot lists each bonus of the guardian source on its own line: "+str(lines))
+	_texts(window,growth)
 	var opened: Dictionary={}
 	var active: Dictionary={}
 	for group: Dictionary in growth.config.guardians:
 		for row: Dictionary in group.nodes:
-			if row.kind=="active":active=row
+			if row.kind=="active" and int(row.get("max_level",0))==0:active=row
 			elif int(row.get("max_level",0))>1:opened=row
 	check(not opened.is_empty() and not active.is_empty(),"the source models have an upgradable slot and an active skill")
 	if not opened.is_empty():
@@ -141,6 +172,12 @@ func _run() -> void:
 		check(window._info_ok().get("quoted")=="guardian_cast" and growth.executed.size()==before,"the authored skill action opens its confirmation")
 		host.hud.accept_review()
 		check(growth.executed.size()==before+1 and growth.executed[-1]==["guardian_cast",str(active.id),1,3,-1],"confirming executes the existing guardian cast once")
+	# 토탈 리젠 is a 사용 skill with stages: 강화 first, the cast at the last one.
+	var staged: Dictionary=growth.node("source523_3001")
+	check(staged.get("kind")=="active" and WINDOW._next_step(growth,staged,true)=="enchant","a 사용 skill with a next stage can be 강화 from its popup")
+	growth.levels["source523_3001"]=3
+	check(WINDOW._next_step(growth,staged,true)=="cast" and WINDOW._next_step(growth,slot,true).is_empty() and WINDOW._next_step(growth,slot,false)=="activate","the last stage casts; an opened ability slot has nothing left")
+	growth.levels.clear()
 	growth.state.nodes=[]
 	growth.state.pending={"node":str(slot.id),"cards":3}
 	check(window._slot_pressed("another").get("code")=="source_guardian_window_card_pending","another slot does not discard a pending selection")

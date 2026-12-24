@@ -325,6 +325,11 @@ func guardian_group(id: String) -> Dictionary:
 		if group.id==id:return group
 	return {}
 
+func _star_name(id: String) -> String:
+	for group: Dictionary in config.guardians:
+		if int(group.get("category_id",0))==int(node(id).category_id):return str(group.name)
+	return ""
+
 func guardian_spent(category: int) -> int:
 	var key: String=str(category)
 	if state.get("guardian_spent",{}).has(key):return int(state.guardian_spent[key])
@@ -505,7 +510,7 @@ func quote(action: String, id: String = "", count: int = 1) -> Dictionary:
 			if state.nodes.has(id): return fail("이미 열린 슬롯")
 			if not row.get("prerequisites") is Array or not integer(row.get("cost"),1) or not integer(row.get("cards"),2,100) or row.get("card_rule") != "single_winner_without_replacement" or not row.get("effects") is Dictionary: return fail(_unavailable("선행 슬롯·비용·카드 수·선택 규칙·효과 미확인 · 활성화 보류"))
 			for prerequisite: String in row.prerequisites:
-				if not state.nodes.has(prerequisite): return fail("선행 슬롯 미개방: "+prerequisite)
+				if not state.nodes.has(prerequisite): return fail(_original("UITextData_Korean",45814,"선행 슬롯이 열리지 않아 활성화할 수 없습니다."))
 			if guardian_source.has_node(id):
 				var blocked: String = guardian_source.availability(row)
 				if not blocked.is_empty(): return fail(blocked)
@@ -513,7 +518,7 @@ func quote(action: String, id: String = "", count: int = 1) -> Dictionary:
 			var failed: Array = state.searches.get(id,{}).get("failed",[])
 			text = ("수호석 %d개 · 남은 카드 %d장\n카드 선택 시 매 시도 재료를 소모합니다." if guardian_source.has_node(id) else "수호석 %d개 · 남은 카드 %d장\n실패 카드는 제거되며 매 시도 재료를 소모합니다.") % [int(row.cost),int(row.cards)-failed.size()]
 			# Quote affordability now; actual source payment occurs on choose.
-			if world != null and guardian_source.has_node(id) and int(world.inventory.get("수호석",0)) < int(row.cost): return fail("수호석 부족 · 필요 %d" % int(row.cost))
+			if world != null and guardian_source.has_node(id) and int(world.inventory.get("수호석",0)) < int(row.cost): return fail(REFUSAL.material("수호석"))
 		"choose":
 			if state.pending.is_empty() or count < 0 or count >= int(state.pending.cards): return fail("유효하지 않은 카드 선택")
 			if state.searches[state.pending.node].failed.has(count): return fail("이미 실패한 카드입니다")
@@ -522,7 +527,12 @@ func quote(action: String, id: String = "", count: int = 1) -> Dictionary:
 				var blocked: String = guardian_source.availability(node(pending_id))
 				if not blocked.is_empty(): return fail(blocked)
 				costs["수호석"] = int(node(pending_id).cost)
-			text = "수호석 %d개 소모 · 선택한 카드 결과 확인" % int(costs["수호석"]) if costs.has("수호석") else "선택한 카드 결과 확인"
+			text = _original("UITextData_Korean",45714,"해당 카드를 선택하시겠습니까?")
+			if costs.has("수호석"): text += "\n수호석 %d개를 소모합니다." % int(costs["수호석"])
+		"guardian_leave":
+			# 수호성 찾기 left before a card was paid: only the open choice goes.
+			# The slot's cards (the winner, the failed ones) stay as they are.
+			if state.pending.is_empty() or not guardian_source.has_node(str(state.pending.node)): return fail("진행 중인 카드 선택이 없습니다")
 		"guardian_enchant":
 			if not guardian_source.has_node(id) or not state.nodes.has(id): return fail("먼저 슬롯을 개방하세요")
 			if not state.pending.is_empty(): return fail("진행 중인 카드 선택을 먼저 완료하세요")
@@ -804,8 +814,9 @@ func execute(action: String, id: String, count: int, revision: int, quote_day: i
 			var won: bool = count == int(search.winner)
 			if won: next.nodes.append(str(next.pending.node))
 			else: search.failed.append(count)
-			message = "수호성 찾기 성공 · 슬롯 개방" if won else "수호성 찾기 실패 · 다시 도전할 수 있습니다"
+			message = "수호성 찾기 성공!" if won else "수호성 찾기 실패!"
 			next.pending = {}
+		"guardian_leave": next.pending = {}
 		"guardian_enchant":
 			var upgrade: Dictionary = guardian_source.upgrade(id,guardian_level(id)+1)
 			account_guardian(next,id,int(upgrade.CurrencyCost))
@@ -838,9 +849,10 @@ func execute(action: String, id: String, count: int, revision: int, quote_day: i
 					if next.has(field):next[field].erase(row.id)
 			for field: String in ["guardian_spent","guardian_representatives","guardian_switch_until","guardian_legacy_refund_uncertain"]:
 				if next.has(field):next[field].erase(key)
-			message="수호성 분류 초기화 · 기록된 수호석 환급 완료"
+			message="수호성을 초기화했습니다. 수호석 %s개를 돌려받았습니다." % _number(guardian_refund(category))
 		"representative":
 			if guardian_source.has_node(id):
+				message = (_original("UITextData_Korean",46492,"{0}({1}) 마법 발동 스킬 설정이 완료되었습니다.") if guardian_representative(int(node(id).category_id)).is_empty() else _original("UITextData_Korean",46482,"{0}({1}) 마법 발동 스킬 설정이 완료되었습니다. 기존 설정했던 스킬은 해제됩니다.")).replace("{0}",_star_name(id)).replace("{1}",str(node(id).get("name","")))
 				if not next.has("guardian_representatives"): next.guardian_representatives = {}
 				next.guardian_representatives[str(int(node(id).category_id))] = id
 				if not next.has("guardian_switch_until"):next.guardian_switch_until={}

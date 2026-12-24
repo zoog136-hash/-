@@ -1,7 +1,10 @@
 extends "res://scripts/ui/original_ui/source_main_window_kit.gd"
 ## The original 강화 preview and result. GrowthRuntime owns the quote, roll,
 ## currency and save. As in the existing offline guardian search, tap the
-## card to confirm a choice on touch screens.
+## card to confirm a choice on touch screens. 강화 전 / 강화 후 list the slot's
+## own tooltip lines at both stages on SkillTree_Text_EnchantInfo, the row as
+## wide as that list (328); it is not in the main UI pack and is read from the
+## installed complete one. Without it: SkillTree_Text_02, moved into the list.
 const ROOT = "UI/SkillTree/SkillTree_Popup_SkillEnchant.csb"
 const REVEAL = "UI/SkillTree/SkillTree_RandomOpen_Enchant.csb"
 const CARD = "UI/SkillTree/SkillTree_Card_Enchant_Default.csb"
@@ -9,7 +12,7 @@ const RESULT = "UI/SkillTree/SkillTree_Card_Enchant_Result.csb"
 const ROW = "UI/SkillTree/SkillTree_Text_02.csb"
 const BACKGROUND = {"path":"FullFrameUI_BG01.png","plistFile":"UI_Resource/Atlas_Texture.plist","resourceType":1}
 const R = "SkillTree_RandomOpen_Enchant_Layout/"
-const GrowthView = preload("res://scripts/growth/growth_view.gd")
+const Parts = preload("res://scripts/ui/original_ui/source_main_guardian_parts.gd")
 const FRAME_HITCH = preload("res://scripts/boot/frame_hitch_log.gd")
 
 enum Phase {PREVIEW, CARD, RESULT}
@@ -23,6 +26,13 @@ var offer: Dictionary = {}
 
 func required_members() -> Array[String]:
 	return [ROOT, REVEAL, CARD, RESULT, ROW]
+
+func configure(pack: RefCounted, hud_node: Node) -> Dictionary:
+	var wider: RefCounted = Parts.ExtendedPack.over(pack,Parts.ENCHANT_SPANS)
+	return super.configure(wider if wider != null else pack,hud_node)
+
+func _row_member() -> String:
+	return Parts.ENCHANT_ROW if _pack.manifest.scenes.has(Parts.ENCHANT_ROW) else ROW
 
 func _root_member() -> String:
 	return ROOT
@@ -56,7 +66,7 @@ func _spec() -> Dictionary:
 	var card: bool = phase == Phase.CARD
 	var result: bool = phase == Phase.RESULT
 	var runtime: RefCounted = _runtime()
-	var name: String = str(runtime.node(slot).get("name",""))
+	var node: Dictionary = runtime.node(slot)
 	var spec: Dictionary = {
 		"Nd_Title":{"visible":preview or card},
 		"Nd_Enchant":{"exclude":result},
@@ -86,8 +96,8 @@ func _spec() -> Dictionary:
 		for preview_panel: String in ["Nd_Before","Nd_After"]:
 			var level: int = before_level + int(preview_panel == "Nd_After")
 			var skill: String = "Nd_Preview/"+preview_panel+"/Nd_Skill/"
-			spec[skill+"Common_Slot"] = {"exclude":true}
-			spec[skill+"Label_SkillName"] = {"role":"source_text","text":"%s  Lv.%d" % [name,level]}
+			Parts.slot_spec(spec,skill+"Common_Slot")
+			spec[skill+"Label_SkillName"] = {"role":"source_text","text":Parts.title(runtime,slot,level)}
 	if result:
 		spec[R+"Nd_DragLine"] = {"exclude":true}
 		spec[R+"Btn_Close"] = {"exclude":true}
@@ -101,7 +111,7 @@ func _spec() -> Dictionary:
 		spec[R+"SkillTree_Card_Enchant_Result/Nd_Fail"] = {"visible":not won}
 		spec[R+"SkillTree_Card_Enchant_Result/Nd_Success/Sp_Illust_Load"] = {"visible":false}
 		spec[R+"SkillTree_Card_Enchant_Result/Nd_Success/Sp_SkillIcon"] = {"visible":false}
-		spec[R+"SkillTree_Card_Enchant_Result/Nd_Success/Text"] = {"role":"source_text","text":name}
+		spec[R+"SkillTree_Card_Enchant_Result/Nd_Success/Text"] = {"role":"source_text","text":str(node.get("name","")) if Parts.is_skill(node) else Parts.words(Parts.ABILITY)}
 	return spec
 
 func _fill(root: Node2D, out: Dictionary) -> Dictionary:
@@ -132,6 +142,10 @@ func _fill(root: Node2D, out: Dictionary) -> Dictionary:
 			for value: Array in [["Nd_Before",before_level],["Nd_After",before_level+1]]:
 				var list: Dictionary = _fill_list(root,out,"Nd_Preview/"+value[0]+"/ListView",_preview_rows(int(value[1])))
 				if not list.get("ok",false): return list
+				# A row wider than the list keeps its first letters in view.
+				var overhang: float = maxf(0,(_row_geometry(_row_member()).size.x-_node_size(out,"Nd_Preview/"+value[0]+"/ListView").x)*0.5)
+				for row: Node2D in list.scenes: row.position.x += overhang
+				_picture(root,out,"Nd_Preview/"+value[0]+"/Nd_Skill/Common_Slot/Sp_IconSample",Parts.icon(_runtime(),slot,int(value[1])))
 		Phase.CARD:
 			# Keep the authored exit button while the card is awaiting confirmation.
 			var card: Dictionary = _scene_of(CARD,{"Btn":{"activate":Callable(self,"_commit"),"touch_enabled":true}}, {})
@@ -150,27 +164,19 @@ func _fill(root: Node2D, out: Dictionary) -> Dictionary:
 			var panel: Node2D = _project(root,out,"SkillTree_RandomOpen_Enchant_Layout")
 			var card: Node2D = _project(root,out,R+"SkillTree_Card_Enchant_Result")
 			if panel == null or card == null: return _fail("source_guardian_enchant_result_missing")
+			if won:
+				_picture(root,out,R+"SkillTree_Card_Enchant_Result/Nd_Success/Sp_Illust_Load",Parts.card_picture(int(_runtime().node(slot).get("category_id",0))))
+				_picture(root,out,R+"SkillTree_Card_Enchant_Result/Nd_Success/Sp_SkillIcon",Parts.icon(_runtime(),slot,shown_level))
 			panel.play("Fx_Open_End_Success" if won else "Fx_Open_End_Fail")
 			card.play("Fx_Success_Start" if won else "Fx_Fail_Start")
 	return {"ok":true,"phase":phase,"level":shown_level,"won":won}
 
+func _picture(root: Node2D, out: Dictionary, suffix: String, picture: Dictionary) -> void:
+	var located: Dictionary = _locate(root,out,suffix)
+	if located.get("ok",false): _show_picture(located.player,located.offset,picture)
+
 func _preview_rows(level: int) -> Array:
-	var runtime: RefCounted = _runtime()
-	var lines: Array = []
-	var effects: Dictionary = runtime.guardian_source.effects(slot,level)
-	if not effects.is_empty(): lines.append(["능력치",GrowthView.effect_text(runtime,effects)])
-	var detail: String = runtime.guardian_source.detail(slot,level)
-	for value: String in detail.split("\n",false):
-		var parts: PackedStringArray = value.split(" · ",false)
-		for i: int in parts.size():
-			lines.append(["효과" if i == 0 else "",parts[i]])
-	var rows: Array = []
-	for line: Array in lines:
-		rows.append({"member":ROW,"spec":{
-			"Nd_Skill/Text_Title":{"role":"source_text","text":line[0]},
-			"Nd_Skill/Text_Desc":{"role":"source_text","text":line[1]},
-		}})
-	return rows
+	return Parts.list_rows(Parts.info_rows(_runtime(),slot,level),_row_member())
 
 func _project(root: Node2D, out: Dictionary, suffix: String) -> Node2D:
 	var located: Dictionary = _locate(root,out,suffix)
@@ -182,8 +188,9 @@ func _project(root: Node2D, out: Dictionary, suffix: String) -> Node2D:
 func _probability() -> Dictionary:
 	var upgrade: Dictionary = _runtime().guardian_source.upgrade(slot,before_level+1)
 	if upgrade.is_empty(): return _fail("source_guardian_enchant_level_unavailable")
-	var chance: float = float(upgrade.Probability)/10000.0
-	_message("수호성 Lv.%d → %d · 성공률 %.2f%% · 수호석 %d개\n실패하면 재료만 소모됩니다." % [before_level,before_level+1,chance,int(upgrade.CurrencyCost)])
+	var owner: Object = hud()
+	if owner == null or not owner.has_method("confirm_source_action"): return _fail("source_guardian_enchant_probability_unavailable")
+	owner.call("confirm_source_action","강화 확률",Parts.words(Parts.ENCHANT_ODDS,Parts._number(float(upgrade.Probability)/10000.0)),"확인",func(_count: int) -> void: pass)
 	return {"ok":true}
 
 func _begin() -> Dictionary:

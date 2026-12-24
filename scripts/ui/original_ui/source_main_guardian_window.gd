@@ -3,21 +3,28 @@ extends "res://scripts/ui/original_ui/source_main_window_kit.gd"
 ## star tabs 조우·아툰·질리언·크리스터·이실로테·케레니스, 분류 발동 스킬,
 ## the star's name, 수호성 초기화 with its price and tip) with the selected
 ## star's connection graph in ScrollView_SkillTree: every slot is the original
-## SkillTree_Icon_Skill (발동·사용 스킬) or SkillTree_Icon_Bonus (능력치) at
-## its SkillTreeSlot UIPosX / UIPosY cell,
-## playing its original Fx_Loop_Yellow (opened), Fx_Slot_Off (closed) or
-## Fx_Represent (분류 발동 스킬) clip; each prerequisite link is the
+## SkillTree_Icon_Skill (발동·사용 스킬, with its spell's icon) or
+## SkillTree_Icon_Bonus (능력치) at its SkillTreeSlot UIPosX / UIPosY cell,
+## playing its original Fx_Loop_Yellow (opened) or Fx_Represent (분류 발동
+## 스킬) clip. A closed slot stands still (Fx_None); only the star's first slot
+## (SkillTreeSlot.IsNudgeEffectSlot) plays Fx_Slot_Off, its arrow and glow. The
+## client's help pictures (Img_Tooltip_SkillTree01 / 05) show slots that could
+## be opened without either. A closed slot with failed cards shows
+## "카드 개방 수 / 총 카드 수" (help page 5). Each prerequisite link is the
 ## original SkillTree_Icon_Line piece stretched and turned between the two
 ## slot centres (Nd_Normal when both are open). The cell pitch is not in the
 ## original data: data/growth/guardian_window_layout.json (TWILIGHT 추정,
 ## docs/GUARDIAN_WINDOW523_LAYOUT.md).
-## The info panel lists the star's opened slots (SkillTree_Text_Buff01: name
-## and effect, Lv) in ListView_1. A slot tap opens the original slot info
-## popup (SkillTree_Popup_SkillInfo_Layout): name, Lv, cost, prerequisites,
-## effect and detail lines (SkillTree_Text_02 in ListView_Info), the
-## 수호성 마법발동 스킬 설정 ON / OFF of an opened skill slot, 닫기 and 활성화.
-## Every rule stays with world.growth: 수호성 초기화, 활성화 and 대표 지정 are
-## its quote -> HUD confirmation -> execute; the card choice after 활성화 opens
+## The info panel shows the star's symbol and lists every slot's effects, one
+## line each (SkillTree_Text_Buff01, closed slots dimmed), in ListView_1. A slot
+## tap opens the original slot info popup (SkillTree_Popup_SkillInfo_Layout):
+## icon, name and the lines of source_main_guardian_parts.info_rows
+## (SkillTree_Text_02 in ListView_Info), the 수호성 마법 발동 스킬 설정 ON / OFF
+## of an opened 발동 skill, 닫기 and 활성화 / 강화. 활성화 goes straight to
+## 수호성 찾기 (the client's own Label_Guide says so): it pays nothing, each
+## card is asked and paid there. ? opens the original five-page help.
+## Every rule stays with world.growth: 수호성 초기화 and 대표 지정 are its
+## quote -> HUD confirmation -> execute; the card choice after 활성화 opens
 ## the original 수호성 찾기 window (source_main_guardian_find_window). An
 ## opened passive skill can enter the original 강화 window. The existing
 ## view also provides the cast action for equipped active guardian skills.
@@ -28,11 +35,13 @@ const LINE="UI/SkillTree/SkillTree_Icon_Line.csb"
 const INFO_ROW="UI/SkillTree/SkillTree_Text_02.csb"
 const EFFECT_ROW="UI/SkillTree/SkillTree_Text_Buff01.csb"
 const POPUP="SkillTree_Popup_SkillInfo_Layout"
-const GrowthView=preload("res://scripts/growth/growth_view.gd")
+const Parts=preload("res://scripts/ui/original_ui/source_main_guardian_parts.gd")
 const LAYOUT_PATH="res://data/growth/guardian_window_layout.json"
 const GRAPH_REUSE_SECONDS: float=8.0
 const GRAPH_CLIP_META: StringName=&"guardian_graph_clip"
 const GRAPH_ITEM_META: StringName=&"guardian_graph_item"
+## A closed slot at rest: one authored pose, no running clip.
+const STILL_CLIP: String="Fx_None"
 ## growth guardian id -> original tab button (SkillTreeCategory.Name).
 const STARS={"joe":"Zoewoo","atun":"Atune","gillian":"Zillian","christ":"Crister","isilote":"Ecilote","kerenis":"Kerenis"}
 var selected: String="joe"
@@ -64,6 +73,9 @@ var _shown_spec: Dictionary={}
 var _popup_keys: Dictionary={}
 var _list_rows: Dictionary={}
 const EFFECT_LIST="Nd_SkillTreeInfo/ListView_1"
+const EFFECT_NODES_META: StringName=&"guardian_effect_nodes"
+var _effect_key: String=""
+var _effect_star: String=""
 const INFO_LIST=POPUP+"/Nd_SkillInfo/Nd_Skill/ListView_Info"
 
 func required_members() -> Array[String]:
@@ -192,18 +204,19 @@ func _spec() -> Dictionary:
 		spec["ListView_Tab/Btn_"+STARS[id]+"/Off"]={"visible":not on}
 	spec["Nd_TopMenu/Btn_Close"]={"activate":Callable(self,"_close_requested")}
 	var representative: String=runtime.guardian_representative(int(group.get("category_id",0)))
-	var rep_name: String=str(runtime.node(representative).get("name","")) if not representative.is_empty() else "미설정"
-	spec["Nd_TopMenu/Label"]={"role":"source_text","text":"수호성 마법 발동 스킬 : %s (%s)" % [str(group.get("name","")),rep_name]}
+	var rep_name: String=str(runtime.node(representative).get("name","")) if not representative.is_empty() else ""
+	spec["Nd_TopMenu/Label"]={"role":"source_text","text":Parts.words(Parts.STAR_NO_SKILL if rep_name.is_empty() else Parts.STAR_SKILL,str(group.get("name","")),rep_name)}
 	spec["Nd_TopMenu/Nd_Point/Label"]={"role":"source_text","text":_number(int(runtime.world.inventory.get("수호석",0)) if runtime.world!=null else 0)}
 	spec["Nd_SkillTreeInfo/Label_Name"]={"role":"source_text","text":_spaced(str(group.get("name","")))}
-	spec["Nd_SkillTreeInfo/Btn_HelpBox"]={"visible":false}
+	spec["Nd_SkillTreeInfo/Btn_HelpBox"]={"activate":Callable(self,"_help")}
 	spec["ScrollView_SkillTree"]={"role":"source_scroll","input":Callable(self,"_graph_input")}
 	var offer: Dictionary=runtime.quote("guardian_reset",selected)
 	var can_reset: bool=bool(offer.get("ok",false))
 	# Nd_Button (authored hidden) shows once the star has a reset to offer;
 	# the slot guide shares its place.
 	spec["Nd_Button"]={"visible":can_reset}
-	spec["Label_Guide"]={"visible":not can_reset}
+	spec["Label_Guide"]={"role":"source_text","text":Parts.GUIDE,"visible":not can_reset}
+	spec["Nd_Button/Label_Tip"]={"role":"source_text","text":Parts.RESET_TIP}
 	spec["Nd_Button/Btn_Reset"]={"activate":Callable(self,"_reset"),"displaystate":can_reset}
 	spec["Nd_Button/Btn_Reset/Normal"]={"visible":can_reset}
 	spec["Nd_Button/Btn_Reset/Disabled"]={"visible":not can_reset}
@@ -254,15 +267,16 @@ func _fill(root: Node2D, out: Dictionary) -> Dictionary:
 		graph=Node2D.new()
 		graph.name="GuardianGraph"
 		(content as Node2D).add_child(graph)
-		summary=_fill_graph(graph,rows,opened,representative)
+		summary=_fill_graph(graph,rows,opened,representative,graph_inputs.tried)
 		if not summary.get("ok",false):return summary
 		phase=FRAME_HITCH.detail_next("growth.guardian_graph_build",phase)
 	var effects: int=-1
 	if _rows_available():
-		var listed: Dictionary=_refill_list(root,out,EFFECT_LIST,_effect_rows(runtime,group))
+		var listed: Dictionary=_fill_effects(root,out,_effect_rows(runtime,group))
 		if not listed.get("ok",false):return listed
-		effects=int(listed.rows)
+		effects=(opened as Dictionary).size()
 		if not info.is_empty():
+			_show_slot_icon(root,out,runtime)
 			var lines_info: Dictionary=_refill_list(root,out,INFO_LIST,_info_rows(runtime,info))
 			if not lines_info.get("ok",false):return lines_info
 	phase=FRAME_HITCH.detail_next("growth.guardian_lists",phase)
@@ -277,10 +291,12 @@ func _fill(root: Node2D, out: Dictionary) -> Dictionary:
 			for slot: Node2D in graph.get_children():
 				if not slot.has_meta(GRAPH_CLIP_META):continue
 				var clip: String=slot.get_meta(GRAPH_CLIP_META)
-				slot.play(clip,clip!="Fx_Slot_Off")
+				slot.play(clip,clip!=STILL_CLIP)
 			graph.show()
 		FRAME_HITCH.detail("growth.guardian_graph_restore",phase)
 	else:_discard_parked()
+	var symbol: Dictionary=_locate(root,out,"Nd_SkillTreeInfo/Sp_Symbol")
+	if symbol.get("ok",false):Parts.show_symbol(symbol.player.source_nodes[symbol.offset],_pack,STARS[selected])
 	_graph=graph
 	_graph_rows=rows
 	_graph_inputs=inputs
@@ -305,17 +321,27 @@ func _graph_inputs_of(runtime: Object, group: Dictionary) -> Dictionary:
 	for row: Dictionary in rows:
 		if owned.has(row.id):opened[row.id]=true
 	var representative: String=runtime.guardian_representative(int(group.get("category_id",0)))
-	return {"rows":rows,"opened":opened,"representative":representative,
-		"inputs":[str(group.get("id","")),opened,representative,_layout,_pack.get_instance_id(),_pack.manifest_sha256,_pack.root]}
+	var tried: Dictionary=_tried(runtime,rows,opened)
+	return {"rows":rows,"opened":opened,"representative":representative,"tried":tried,
+		"inputs":[str(group.get("id","")),opened,representative,tried,_layout,_pack.get_instance_id(),_pack.manifest_sha256,_pack.root]}
 
-func _fill_graph(graph: Node2D, rows: Array, opened: Dictionary, representative: String) -> Dictionary:
-	var plan: Dictionary=_graph_plan(rows,opened,representative)
+## Closed slots with failed cards: id -> "카드 개방 수/총 카드 수".
+static func _tried(runtime: Object, rows: Array, opened: Dictionary) -> Dictionary:
+	var searches: Dictionary=runtime.state.get("searches",{})
+	var found: Dictionary={}
+	for row: Dictionary in rows:
+		var failed: Array=searches.get(row.id,{}).get("failed",[]) if not opened.has(row.id) else []
+		if not failed.is_empty():found[str(row.id)]="%d/%d" % [failed.size(),int(row.get("cards",0))]
+	return found
+
+func _fill_graph(graph: Node2D, rows: Array, opened: Dictionary, representative: String, tried: Dictionary) -> Dictionary:
+	var plan: Dictionary=_graph_plan(rows,opened,representative,tried)
 	var stepped: Dictionary=_graph_step(graph,plan,0)
 	if not stepped.get("ok",false):return stepped
 	return {"ok":true,"slots":plan.slots,"clips":plan.clips,"lines":plan.lines,"width":plan.width}
 
 ## The graph's lines, then its slots, as steps _graph_step builds in order.
-func _graph_plan(rows: Array, opened: Dictionary, representative: String) -> Dictionary:
+func _graph_plan(rows: Array, opened: Dictionary, representative: String, tried: Dictionary) -> Dictionary:
 	var centres: Dictionary={}
 	var width: float=0.0
 	for node: Dictionary in rows:
@@ -327,7 +353,7 @@ func _graph_plan(rows: Array, opened: Dictionary, representative: String) -> Dic
 			if not centres.has(str(prerequisite)):continue
 			items.append({"line":true,"ids":[str(prerequisite),str(node.id)],"from":centres[str(prerequisite)],"to":centres[str(node.id)],"both":opened.has(str(node.id)) and opened.has(str(prerequisite))})
 	for node: Dictionary in rows:items.append({"line":false,"node":node})
-	return {"centres":centres,"width":width,"items":items,"next":0,"opened":opened,"representative":representative,"lines":0,"slots":0,"clips":0}
+	return {"centres":centres,"width":width,"items":items,"next":0,"opened":opened,"representative":representative,"tried":tried,"lines":0,"slots":0,"clips":0}
 
 ## Builds the plan's next steps into `graph`, until `deadline` (ticks usec;
 ## 0 = all of them). {"ok":true,"done":bool} or a build failure.
@@ -365,8 +391,10 @@ func _graph_item(graph: Node2D, plan: Dictionary, index: int) -> Dictionary:
 	var id: String=str(node.id)
 	var skill: bool=str(node.get("kind",""))!="stat"
 	var open_now: bool=opened.has(id)
-	var clip: String="Fx_Represent" if id==representative else ("Fx_Loop_Yellow" if open_now else "Fx_Slot_Off")
-	var spec: Dictionary={"Particle_1":{"exclude":true},"Particle_2":{"exclude":true}}
+	var clip: String="Fx_Represent" if id==representative else ("Fx_Loop_Yellow" if open_now else ("Fx_Slot_Off" if _nudged(node) else STILL_CLIP))
+	var tries: String=str(plan.tried.get(id,""))
+	var spec: Dictionary={"Particle_1":{"exclude":true},"Particle_2":{"exclude":true},
+		"Nd_Disable/Label_Num":{"exclude":true} if tries.is_empty() else {"role":"source_text","text":tries,"visible":true}}
 	var button_name: String="Btn_Icon_Skill" if skill else "Btn_Icon_Bonus"
 	spec[button_name]={"activate":Callable(self,"_slot_pressed").bind(id)}
 	var slot_nodes: Dictionary={}
@@ -381,15 +409,24 @@ func _graph_item(graph: Node2D, plan: Dictionary, index: int) -> Dictionary:
 		if is_instance_valid(button_node) and button_node.has_meta("source_button"):
 			var button: Object=button_node.get_meta("source_button")
 			if is_instance_valid(button):button.set_meta(Router.DRAG_META,Callable(self,"_graph_input"))
+	if skill:
+		var picture: Dictionary=_locate(built.scene,slot_nodes,("Nd_Normal" if open_now else "Nd_Disable")+"/Sp_Img")
+		if picture.get("ok",false):_show_picture(picture.player,picture.offset,Parts.icon(_runtime(),id))
 	var at: Vector2=centres[id]
 	built.scene.position=Vector2(at.x,-at.y)
 	built.scene.set_meta(GRAPH_ITEM_META,index)
 	graph.add_child(built.scene)
 	# The slot's own clips: Fx_Represent (분류 발동 스킬), Fx_Loop_Yellow
-	# (opened) or Fx_Slot_Off (closed).
-	if built.scene.play(clip,clip!="Fx_Slot_Off").get("ok",false):
+	# (opened), Fx_Slot_Off (the first slot, closed) or Fx_None (closed).
+	if built.scene.play(clip,clip!=STILL_CLIP).get("ok",false):
 		built.scene.set_meta(GRAPH_CLIP_META,clip)
 	return built
+
+## The one slot of a star that the original points at while it is closed.
+static func _nudged(node: Dictionary) -> bool:
+	var row: Dictionary=Parts.Tables.row("SkillTreeSlot",int(node.get("source_slot_id",0)))
+	# Without the original tables: it is the slot that needs no other one.
+	return bool(row.IsNudgeEffectSlot) if row.has("IsNudgeEffectSlot") else (node.get("prerequisites",[]) as Array).is_empty()
 
 ## The graph of the same star and rows with other opened slots / another
 ## representative: the changed slots and the lines between changed state
@@ -397,18 +434,18 @@ func _graph_item(graph: Node2D, plan: Dictionary, index: int) -> Dictionary:
 ## this plan (then the caller builds a fresh one).
 func _patch_graph(graph: Node2D, rows: Array, before: Array, after: Array) -> Dictionary:
 	if before.size()!=after.size() or before.is_empty() or str(before[0])!=str(after[0]):return {"ok":false}
-	for index: int in range(3,after.size()):
+	for index: int in range(4,after.size()):
 		if before[index]!=after[index]:return {"ok":false}
 	var old_opened: Dictionary=before[1]
 	var opened: Dictionary=after[1]
-	var plan: Dictionary=_graph_plan(rows,opened,str(after[2]))
+	var plan: Dictionary=_graph_plan(rows,opened,str(after[2]),after[3])
 	var children: Dictionary={}
 	for child: Node in graph.get_children():
 		if child.has_meta(GRAPH_ITEM_META):children[int(child.get_meta(GRAPH_ITEM_META))]=child
 	if children.size()!=(plan.items as Array).size():return {"ok":false}
 	var changed: Dictionary={}
 	for node: Dictionary in rows:
-		if old_opened.has(node.id)!=opened.has(node.id):changed[str(node.id)]=true
+		if old_opened.has(node.id)!=opened.has(node.id) or before[3].get(node.id)!=after[3].get(node.id):changed[str(node.id)]=true
 	if str(before[2])!=str(after[2]):
 		changed[str(before[2])]=true
 		changed[str(after[2])]=true
@@ -479,7 +516,7 @@ func _prebuild(generation: int) -> void:
 		graph.hide()
 		graph.process_mode=Node.PROCESS_MODE_DISABLED
 		content.add_child(graph)
-		var plan: Dictionary=_graph_plan(inputs.rows,inputs.opened,inputs.representative)
+		var plan: Dictionary=_graph_plan(inputs.rows,inputs.opened,inputs.representative,inputs.tried)
 		while true:
 			var phase: int=FRAME_HITCH.now()
 			var stepped: Dictionary=_graph_step(graph,plan,Time.get_ticks_usec()+PREBUILD_BUDGET_USEC)
@@ -540,19 +577,68 @@ func _rows_available() -> bool:
 	var scenes: Dictionary=_pack.manifest.get("scenes",{}) if _pack!=null else {}
 	return scenes.has(INFO_ROW) and scenes.has(EFFECT_ROW)
 
-## ListView_1: the star's opened slots, one SkillTree_Text_Buff01 each.
+## ListView_1: every slot of the star in slot order, one line per effect
+## (help pictures 1 and 5): the opened ones in the list's own colour, the rest
+## dimmed. [text, level text, opened]
 func _effect_rows(runtime: Object, group: Dictionary) -> Array:
 	var opened: Array=runtime.state.get("nodes",[])
 	var rows: Array=[]
 	for node: Dictionary in group.get("nodes",[]):
 		var id: String=str(node.id)
-		if not opened.has(id):continue
-		# A skill slot by its name, an ability slot by its current effect.
-		var effect: Dictionary=runtime.guardian_source.effects(id,runtime.guardian_level(id)) if runtime.guardian_source.has_node(id) else {}
-		var text: String=GrowthView.effect_text(runtime,effect) if str(node.get("kind",""))=="stat" and not effect.is_empty() else str(node.get("name",id))
-		rows.append({"member":EFFECT_ROW,"spec":{"Nd_Effect/On":{"visible":true},"Nd_Effect/Off":{"visible":false},
-			"On/Label_Dsc":{"role":"source_text","text":text},"On/Label_Level":{"role":"source_text","text":"Lv.%d" % runtime.guardian_level(id),"visible":int(node.get("max_level",0))>0}}})
+		var on: bool=opened.has(id)
+		var level: int=runtime.guardian_level(id) if on else 0
+		var first: bool=true
+		for line: String in Parts.effect_lines(runtime,id,level):
+			rows.append([line,"Lv.%d" % level if first and level>0 else "",on])
+			first=false
 	return rows
+
+## The rows on screen keep their nodes: another star or an action changes
+## their words and colour, and only rows that scroll in are built.
+func _fill_effects(root: Node2D, out: Dictionary, rows: Array) -> Dictionary:
+	var view: Dictionary=_scrolls.get(_effect_key,{}) if _restaging else {}
+	if view.is_empty():
+		var listed: Dictionary=_list(root,out,EFFECT_LIST)
+		if not listed.get("ok",false):return listed
+		_effect_key=str(listed.key)
+		_effect_star=selected
+		return _virtual_list(root,out,EFFECT_LIST,rows,_row_geometry(EFFECT_ROW).size,_effect_line)
+	if view.rows==rows:return {"ok":true}
+	if _effect_star!=selected:_scroll_to(_effect_key,0.0)
+	_effect_star=selected
+	view.rows=rows
+	view.count=rows.size()
+	view.min=minf(0.0,float(view.size.y)-rows.size()*float(view.pitch))
+	for index: int in view.mounted.keys():
+		if index<rows.size():
+			if not _set_effect_line(view.mounted[index],rows[index]):return _fail("source_guardian_window_effect_line_missing")
+		else:
+			view.mounted[index].hide()
+			view.mounted[index].queue_free()
+			view.mounted.erase(index)
+	view.span=Vector2i(-1,-1)
+	_scroll_to(_effect_key,float(view.value))
+	return {"ok":true}
+
+func _effect_line(row: Array, key: String) -> Dictionary:
+	var nodes: Dictionary={}
+	var built: Dictionary=_scene_of(EFFECT_ROW,{"Nd_Effect/Off":{"exclude":true},
+		"On/Label_Dsc":{"role":"source_text","text":str(row[0])},"On/Label_Level":{"role":"source_text","text":str(row[1])}},nodes,key)
+	if not built.get("ok",false):return built
+	built.scene.set_meta(EFFECT_NODES_META,[_locate(built.scene,nodes,"On/Label_Dsc").get("offset",-1),_locate(built.scene,nodes,"On/Label_Level").get("offset",-1)])
+	built.scene.set_bound_color(built.scene.get_meta(EFFECT_NODES_META)[0],[] if row[2] else Parts.CLOSED_COLOR)
+	built["origin"]=_row_geometry(EFFECT_ROW).origin
+	return built
+
+static func _set_effect_line(scene: Node2D, row: Array) -> bool:
+	var offsets: Array=scene.get_meta(EFFECT_NODES_META)
+	return scene.set_bound_text(offsets[0],str(row[0])).get("ok",false) and scene.set_bound_text(offsets[1],str(row[1])).get("ok",false) \
+		and scene.set_bound_color(offsets[0],[] if row[2] else Parts.CLOSED_COLOR).get("ok",false)
+
+## The popup's Common_Slot: the slot's skill icon, or the ability icon.
+func _show_slot_icon(root: Node2D, out: Dictionary, runtime: Object) -> void:
+	var slot: Dictionary=_locate(root,out,"Nd_Skill/Common_Slot/Sp_IconSample")
+	if slot.get("ok",false) and not _show_picture(slot.player,slot.offset,Parts.icon(runtime,info,runtime.guardian_level(info))):slot.player.set_bound_visible(slot.offset,false)
 
 ## The slot info popup: title, buttons and the representative ON / OFF.
 func _popup_spec(runtime: Object, spec: Dictionary) -> void:
@@ -566,28 +652,27 @@ func _popup_spec(runtime: Object, spec: Dictionary) -> void:
 		if key not in before and key!=POPUP:_popup_keys[key]=true
 
 func _popup_spec_rows(runtime: Object, spec: Dictionary, row: Dictionary, opened: bool, skill: bool) -> void:
-	for name: String in ["Fx_Popup_RightBottom","Fx_Popup_LeftUp","Nd_Skill/Common_Slot","Nd_Skill/Label_Probability"]:spec[POPUP+"/"+name if not name.begins_with("Nd_Skill") else name]={"exclude":true}
+	Parts.slot_spec(spec,"Nd_Skill/Common_Slot")
+	for name: String in ["Fx_Popup_RightBottom","Fx_Popup_LeftUp","Nd_Skill/Label_Probability"]:spec[POPUP+"/"+name if not name.begins_with("Nd_Skill") else name]={"exclude":true}
 	spec[POPUP+"/Btn_Close"]={"activate":Callable(self,"_close_info")}
 	# The authored touch on the popup title only keeps taps inside the popup.
 	spec["Nd_SkillInfo/Label_Title"]={"input":Callable(self,"_ignore_input")}
 	spec["Nd_SkillInfo/Btn_No"]={"activate":Callable(self,"_close_info")}
-	var name: String=str(row.get("name",info))
-	if int(row.get("max_level",0))>0:name+="  Lv.%d / %d" % [runtime.guardian_level(info),int(row.max_level)]
-	spec["Nd_Skill/Label_SkillName"]={"role":"source_text","text":name}
-	# Opened slots use the same authored info popup for 강화 or 시전.
-	var activate: Dictionary=runtime.quote("activate",info) if not opened else {}
-	var ok: bool=opened or bool(activate.get("ok",false))
-	var label: String="활성화"
-	if opened:
-		if str(row.get("kind",""))=="active":label="사용 스킬 시전"
-		else:label="수호성 강화" if int(row.get("max_level",0))>runtime.guardian_level(info) else "수호성 정보"
+	spec["Nd_Skill/Label_SkillName"]={"role":"source_text","text":Parts.title(runtime,info,runtime.guardian_level(info))}
+	spec["Nd_Represent/Label_Represent"]={"role":"source_text","text":Parts.REPRESENT}
+	# An opened slot has 강화 while it has a next stage; the client keeps the
+	# button as a dead 활성화 when nothing is left (help picture 2).
+	var next: String=_next_step(runtime,row,opened)
+	var ok: bool=not next.is_empty() and (next!="activate" or bool(runtime.quote("activate",info).get("ok",false)))
+	var label: String=Parts.words(Parts.ENCHANT) if next=="enchant" or (next.is_empty() and int(row.get("max_level",0))>0) else ("사용 스킬 시전" if next=="cast" else Parts.words(Parts.ACTIVATE))
 	spec["Nd_SkillInfo/Btn_Ok"]={"activate":Callable(self,"_info_ok"),"displaystate":ok}
 	spec["Btn_Ok/Normal"]={"visible":ok}
 	spec["Btn_Ok/Disabled"]={"visible":not ok}
 	spec["Btn_Ok/Normal/Label"]={"role":"source_text","text":label}
 	spec["Btn_Ok/Disabled/Label"]={"role":"source_text","text":label}
-	# 수호성 마법발동 스킬 설정 (분류 발동 스킬) for an opened skill slot.
-	var represent: bool=opened and skill
+	# 수호성 마법 발동 스킬 설정 for an opened 발동 skill (a 사용 skill is used
+	# from the skill window, help page 2).
+	var represent: bool=opened and skill and str(row.get("kind",""))=="invoke"
 	var current: bool=runtime.guardian_representative(int(row.get("category_id",0)))==info
 	spec["Nd_Skill/Nd_Represent"]={"visible":represent}
 	spec["Nd_On/Btn_Active_On"]={"visible":current,"activate":Callable(self,"_ignore")}
@@ -595,26 +680,16 @@ func _popup_spec_rows(runtime: Object, spec: Dictionary, row: Dictionary, opened
 	spec["Nd_Off/Btn_Inactive_On"]={"visible":not current,"activate":Callable(self,"_ignore")}
 	spec["Nd_Off/Btn_Inactive_Off"]={"visible":current,"activate":Callable(self,"_ignore")}
 
-## ListView_Info: the slot's lines from the existing guardian source, one
-## SkillTree_Text_02 (title + description) each.
+## What the popup's button does: "activate", "enchant", "cast" or "" (nothing
+## left). 시전 stays only for a 사용 skill without a next stage.
+static func _next_step(runtime: Object, row: Dictionary, opened: bool) -> String:
+	if not opened:return "activate"
+	if int(row.get("max_level",0))>runtime.guardian_level(str(row.get("id",""))):return "enchant"
+	return "cast" if str(row.get("kind",""))=="active" else ""
+
+## ListView_Info: the original tooltip lines of the slot at its stage.
 func _info_rows(runtime: Object, id: String) -> Array:
-	var row: Dictionary=runtime.node(id)
-	var lines: Array=[]
-	var level: int=runtime.guardian_level(id)
-	if runtime.guardian_source.has_node(id):
-		lines.append(["비용","1회 수호석 %d개 · 카드 %d장" % [int(row.get("cost",0)),int(row.get("cards",0))]])
-		var previous: Array[String]=[]
-		for prerequisite: Variant in row.get("prerequisites",[]):previous.append(str(runtime.node(str(prerequisite)).get("name","")))
-		lines.append(["선행","없음" if previous.is_empty() else " → ".join(previous)])
-		lines.append(["능력치",GrowthView.effect_text(runtime,runtime.guardian_source.effects(id,level))])
-		var detail: String=runtime.guardian_source.detail(id,level)
-		if not detail.is_empty():lines.append(["효과",detail])
-		if int(row.get("max_level",0))>level:lines.append(["다음 강화",runtime.guardian_source.detail(id,level+1)])
-	var rows: Array=[]
-	for line: Array in lines:
-		rows.append({"member":INFO_ROW,"spec":{"Nd_Skill":{"visible":true},"Nd_Bonus":{"visible":false},
-			"Nd_Skill/Text_Title":{"role":"source_text","text":str(line[0])},"Nd_Skill/Text_Desc":{"role":"source_text","text":str(line[1])}}})
-	return rows
+	return Parts.list_rows(Parts.info_rows(runtime,id,runtime.guardian_level(id)),INFO_ROW)
 
 ## Slot centre in the graph's Cocos space (x right, y up from the bottom of
 ## the 430-high inner area) for SkillTreeSlot UIPosX / UIPosY.
@@ -719,6 +794,7 @@ func _restage_mounted() -> Dictionary:
 	var kept: Dictionary={}
 	for key: String in _scrolls:kept[key]=float(_scrolls[key].get("value",0.0))
 	var previous: Node2D=_graph
+	var star: String=_effect_star
 	var filled: Dictionary=_fill(_scene,_out)
 	if not filled.get("ok",false):return {}
 	# The replaced graph of this star (other stars stay cached).
@@ -726,7 +802,8 @@ func _restage_mounted() -> Dictionary:
 		previous.hide()
 		previous.queue_free()
 	for key: String in _scrolls:
-		if kept.has(key):_scroll_to(key,kept[key])
+		# Another star's effects start at the top.
+		if kept.has(key) and (key!=_effect_key or star==_effect_star):_scroll_to(key,kept[key])
 	last_result={"ok":true,"handled":true,"member":ROOT,"filled":filled}
 	return last_result
 
@@ -746,17 +823,17 @@ func _compatible_specs(before: Dictionary, after: Dictionary) -> bool:
 		if not after.has(key) and not _popup_keys.has(key):return false
 	return _same_unbound(common_before,common_after)
 
-## 활성화: quote -> confirmation -> execute. An opened passive skill can
-## enter the authored 강화 screen when the selected pack provides it.
+## 활성화 enters 수호성 찾기, 강화 the authored 강화 screen when the selected
+## pack provides it.
 func _info_ok() -> Dictionary:
 	var runtime: Object=_runtime()
 	var id: String=info
 	if id.is_empty():return _fail("source_guardian_window_slot_unselected")
 	if (runtime.state.get("nodes",[]) as Array).has(id):
-		var row: Dictionary=runtime.node(id)
-		if row.get("kind","")=="active":return _cast(id)
-		if int(row.get("max_level",0))<=runtime.guardian_level(id):return _close_info()
-		return _open_guardian_step("guardian_enchant",[selected,id],"수호성 강화")
+		match _next_step(runtime,runtime.node(id),true):
+			"enchant":return _open_guardian_step("guardian_enchant",[selected,id],"수호성 강화")
+			"cast":return _cast(id)
+		return {"ok":true,"nothing_left":true}
 	if str((runtime.state.get("pending",{}) as Dictionary).get("node",""))==id:
 		info=""
 		return _find(selected)
@@ -764,17 +841,14 @@ func _info_ok() -> Dictionary:
 	if not offer.get("ok",false):
 		_message(str(offer.get("message","활성화할 수 없습니다")))
 		return {"ok":false}
-	var owner: Object=hud()
-	if owner==null or not owner.has_method("confirm_action"):return _fail("source_guardian_window_confirmation_unavailable")
-	var group: String=selected
-	var confirm: String="confirm_source_action" if owner.has_method("confirm_source_action") else "confirm_action"
-	owner.call(confirm,"수호성 활성화",str(offer.message),"확인",func(_count: int) -> void:
-		var response: Dictionary=runtime.execute("activate",id,1,int(offer.get("revision",0)),int(offer.get("day",-1)))
+	# No question here: this pays nothing. 수호성 찾기 asks before each card.
+	var response: Dictionary=runtime.execute("activate",id,1,int(offer.get("revision",0)),int(offer.get("day",-1)))
+	if not response.get("ok",false):
 		_message(str(response.get("message","")))
-		info=""
-		if response.get("ok",false) and not (runtime.state.get("pending",{}) as Dictionary).is_empty():_find(group)
-		elif is_open():_restage())
-	return {"ok":true,"quoted":"activate"}
+		return {"ok":false}
+	info=""
+	if not (runtime.state.get("pending",{}) as Dictionary).is_empty():return _find(selected)
+	return _restage() if is_open() else {"ok":true}
 
 func _find(group: String) -> Dictionary:
 	return _open_guardian_step("guardian_find",[group],"수호성 찾기")
@@ -814,7 +888,7 @@ func _represent() -> Dictionary:
 	var owner: Object=hud()
 	if owner==null or not owner.has_method("confirm_action"):return _fail("source_guardian_window_confirmation_unavailable")
 	var confirm: String="confirm_source_action" if owner.has_method("confirm_source_action") else "confirm_action"
-	owner.call(confirm,"분류 발동 스킬 지정",str(offer.message),"확인",func(_count: int) -> void:
+	owner.call(confirm,Parts.REPRESENT,str(offer.message),"확인",func(_count: int) -> void:
 		var response: Dictionary=runtime.execute("representative",id,1,int(offer.get("revision",0)),int(offer.get("day",-1)))
 		_message(str(response.get("message","")))
 		if is_open():_restage())
@@ -835,3 +909,15 @@ func _reset() -> Dictionary:
 		_message(str(response.get("message","")))
 		if is_open():_restage())
 	return {"ok":true,"quoted":"guardian_reset"}
+
+## Btn_HelpBox: the original SkillTree_Tooltip over the window. It is not in
+## the main UI pack: its record is read once from the installed complete one.
+func _help() -> Dictionary:
+	if _help_box==null:
+		var wider: RefCounted=Parts.ExtendedPack.over(_pack,Parts.HELP_SPANS)
+		if wider!=null:
+			_help_box=HelpBox.new()
+			_help_box.configure(wider)
+	var shown: Dictionary=_open_help(Parts.HELP,Parts.HELP_TEXTS)
+	if not shown.get("handled",false):_message("지금은 도움말을 볼 수 없습니다")
+	return {"ok":true,"original_help":shown.get("handled",false)}

@@ -6,12 +6,16 @@ extends "res://scripts/ui/original_ui/source_main_window_kit.gd"
 ## - Node_Bg: the original full-frame background from the guardian menu.
 ## - Card_GuidBox: one original SkillTree_Card_Default per card still in play
 ##   (failed cards are gone, as the rules remove them), in rows across the
-##   box. A card can be dragged onto Nd_DragLine, or tapped. Both routes
-##   use the original common message box to confirm the cost.
-## - The result: SkillTree_Card_Result Nd_Success (the slot's name) or
+##   box. A card can be dragged onto Nd_DragLine, or tapped. Both routes ask
+##   the original "해당 카드를 선택하시겠습니까?" with the 수호석 this card
+##   costs: the original pays per card, after the choice (SKILLTREE_TOOLTIP
+##   page 3 "카드를 선택 후 필요한 재화를 지불하면 개방을 시도").
+## - The result: SkillTree_Card_Result Nd_Success (the star's painting, the
+##   slot's icon and name, 능력치 for an ability slot: help picture 4) or
 ##   Nd_Fail, 수호성 찾기 성공! / 실패!, and 화면을 터치하여 해당 창을 닫습니다
 ##   (a full-screen tap returns to the 수호성 window).
-## - 나가기: back to the 수호성 window (the pending choice stays saved).
+## - 나가기: back to the 수호성 window. An unpaid choice is let go, so that
+##   another slot can be opened; the failed cards of this slot stay out.
 ## Left empty: the 수호성 강화 popup
 ## (SkillTree_Popup_SkillEnchant: the existing view keeps 강화).
 const ROOT="UI/SkillTreeRandomOpenScene.csb"
@@ -22,10 +26,9 @@ const BACKGROUND={"path":"FullFrameUI_BG01.png","plistFile":"UI_Resource/Atlas_T
 const P="SkillTree_RandomOpen_Layout/"
 const CARD_SIZE=Vector2(214.0,314.0)
 const CARD_GAP: float=12.0
+const Parts=preload("res://scripts/ui/original_ui/source_main_guardian_parts.gd")
 const SkillImages=preload("res://scripts/ui/source523_skill_buff_images.gd")
 const SourceClasses=preload("res://scripts/lineagem_base508.gd")
-const AssetPixels=preload("res://scripts/ui/original_ui/source_asset_pixels.gd")
-const SourceMaterial=preload("res://scripts/ui/original_ui/source_material.gd")
 ## pick / result
 var stage: String="pick"
 var slot: String=""
@@ -92,21 +95,21 @@ static func card_layout(count: int, box: Vector2) -> Dictionary:
 func _spec() -> Dictionary:
 	var spec: Dictionary={}
 	var runtime: Object=_runtime()
-	var name: String=str(runtime.node(slot).get("name",slot)) if runtime!=null else slot
+	var node: Dictionary=runtime.node(slot) if runtime!=null else {}
+	var name: String=str(node.get("name",slot)) if Parts.is_skill(node) else Parts.words(Parts.ABILITY)
 	var result: bool=stage=="result"
 	spec["SkillTree_Popup_SkillEnchant_Layout"]={"exclude":true}
 	# The panel is mounted for the clip it plays first (_fill), so only that
 	# clip's textures are checked now; a later clip checks its own on play.
 	var clip: String=_panel_entry_clip()
 	if not clip.is_empty():spec["SkillTree_RandomOpen_Layout"]={"playback_clip":clip,"switch_playback_clip":true}
-	spec[P+"Text_Title"]={"role":"source_text","text":"수호성 찾기 · %s" % name}
+	spec[P+"Text_Title"]={"visible":not result}
 	spec[P+"Btn_Cancle"]={"activate":Callable(self,"_back"),"visible":not result}
 	spec[P+"Nd_DragLine/SkillTree_Card_Default"]={"exclude":true}
 	spec[P+"Nd_DragLine/Fx_SkillTree_Card"]={"exclude":true}
 	spec[P+"Nd_DragLine/Text_Dsc"]={"visible":not result}
 	spec[P+"Nd_DragLine"]={"visible":not result}
 	spec[P+"Fx_Start_Loop"]={"visible":not result}
-	spec[P+"Fx_Start_Loop/Text_Select"]={"role":"source_text","text":"카드를 선택해주세요. (남은 카드 %d장)" % cards_in_play(runtime.state if runtime!=null else {}).size()}
 	# Btn_Close carries an authored "Button" title in a font the pack does not
 	# ship; a transparent full-screen catcher takes its place (_fill).
 	spec[P+"Btn_Close"]={"exclude":true}
@@ -215,7 +218,10 @@ func _fill_result(root: Node2D, out: Dictionary, runtime: Object, has_background
 	catcher.gui_input.connect(_touch_close)
 	root.add_child(catcher)
 	var icon: bool=won and _fill_result_icon(root,out,runtime)
-	return {"ok":true,"stage":stage,"won":won,"cards":0,"original_background":has_background,"original_skill_icon":icon}
+	var painted: bool=false
+	var face: Dictionary=_locate(root,out,"SkillTree_Card_Result/Nd_Success/Sp_Illust_Load") if won else {}
+	if face.get("ok",false):painted=_show_picture(face.player,face.offset,Parts.card_picture(int(runtime.node(slot).get("category_id",0))))
+	return {"ok":true,"stage":stage,"won":won,"cards":0,"original_background":has_background,"original_skill_icon":icon,"original_painting":painted}
 
 ## The card choice's result on the mounted window: the pick stage's nodes
 ## differ from the result's only in bound visibility / text, and the panel
@@ -268,33 +274,12 @@ static func reward_icon_contract(rewards: Array, character_class_id: int) -> Dic
 func _fill_result_icon(root: Node2D, out: Dictionary, runtime: Object) -> bool:
 	if runtime==null or not runtime.guardian_source.has_method("rewards"):return false
 	var contract: Dictionary=reward_icon_contract(runtime.guardian_source.rewards(slot,0),_character_class_id())
-	if contract.is_empty():return false
-	var info: Dictionary=SkillImages.describe_spell_class_row(contract.spell,"IconID")
+	# An ability slot, and a 피해 감소 skill whose invoke names no spell, have
+	# the slot's own picture (as in the graph).
+	var info: Dictionary=Parts.icon(runtime,slot) if contract.is_empty() else SkillImages.describe_spell_class_row(contract.spell,"IconID")
 	info["ok"]=info.get("texture") is Texture2D
 	var located: Dictionary=_locate(root,out,"SkillTree_Card_Result/Nd_Success/Sp_SkillIcon")
-	if not located.get("ok",false) or not info.ok:return false
-	var host: Node2D=located.player.source_nodes.get(located.offset)
-	if host==null:return false
-	if host.has_meta("source_asset_slot"):return _show_picture(located.player,located.offset,info)
-	# Older UI manifests keep the original skill placeholder as a static
-	# sprite. Place the verified skill pixels on its existing anchor.
-	var read: Dictionary=AssetPixels.consume_owner_result(info)
-	if not read.get("ok",false):return false
-	if not host.has_meta("source_sprite") or not host.has_meta("source_blend") or not host.has_meta("source_origin"):return false
-	var sprite: Sprite2D=host.get_meta("source_sprite")
-	if sprite==null:return false
-	var texture: Texture2D=read.texture
-	var material: ShaderMaterial=preload("res://scripts/ui/original_ui/source_blend.gd").material(texture,host.get_meta("source_blend"))
-	var origin: Node2D=host.get_meta("source_origin")
-	var anchor: Array=host.get_meta("source_anchor",[])
-	if material==null or origin==null or anchor.size()!=2:return false
-	sprite.texture=texture
-	sprite.material=material
-	sprite.position.y=-texture.get_height()
-	origin.position=Vector2(-float(anchor[0])*texture.get_width(),float(anchor[1])*texture.get_height())
-	SourceMaterial.bind_display(sprite,host.get_meta("source_display_color",Color.WHITE))
-	host.set_meta("source523_original_asset",read.evidence)
-	return located.player.set_bound_visible(located.offset,true).get("ok",false)
+	return located.get("ok",false) and _show_picture(located.player,located.offset,info)
 
 func _character_class_id() -> int:
 	var owner: Object=world()
@@ -411,6 +396,10 @@ func _touch_close(event: InputEvent) -> void:
 
 ## 나가기 / the result's full-screen close: back to the 수호성 window.
 func _back() -> Dictionary:
+	var runtime: Object=_runtime()
+	if stage=="pick" and is_open() and runtime!=null:
+		var offer: Dictionary=runtime.quote("guardian_leave")
+		if offer.get("ok",false):runtime.execute("guardian_leave","",1,int(offer.get("revision",0)),int(offer.get("day",-1)))
 	var owner: Object=hud()
 	var controller: Variant=owner.get("original_main_ui_controller") if owner!=null else null
 	if is_instance_valid(controller) and controller.has_method("try_open_feature_window"):
