@@ -10,6 +10,7 @@ var test_protection_dispatch: Dictionary = {197781: 67731, 255643: 67731}
 var stack_set_thresholds: bool = true
 
 const RECHARGER_CATEGORY: int = 10291
+const LIVE_JADE: int = preload("res://scripts/shop/dragon_jade523.gd").ITEM
 const SCROLL_CURRENCY: int = 2964
 const ADENA_CURRENCY: int = 1
 const REUSE_WINDOW: int = 86400
@@ -408,6 +409,8 @@ func _add_effect(result: Dictionary, bonus_id: int, context: Dictionary, metadat
 func _jade_eligibility(item_id: int, context: Dictionary) -> String:
 	if not _jade.has(item_id):
 		return "item_is_not_subscription_recharger"
+	# The 용옥 on sale is itself marked TestItem (shop/dragon_jade523.gd).
+	if item_id == LIVE_JADE: context = context.merged({"allow_test_items": true}, true)
 	var error: String = _item_eligibility(_row("ItemClass", item_id), context)
 	if not error.is_empty():
 		return error

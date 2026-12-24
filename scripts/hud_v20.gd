@@ -5,6 +5,7 @@ signal ain_item_requested(item_name: String)
 const LineageSideUI = preload("res://scripts/ui/lineage_side_ui.gd")
 const LineageInventoryUI = preload("res://scripts/ui/lineage_inventory_ui.gd")
 const SourceClassImages = preload("res://scripts/ui/source523_class_images.gd")
+const DRAGON_JADE = preload("res://scripts/shop/dragon_jade523.gd")
 
 # V20 gameplay HUD overlay inspired by classic mobile MMORPG layouts.
 # Keeps the V19 catalog/inventory/map panels and replaces only the always-visible combat HUD.
@@ -515,7 +516,7 @@ func set_ain_state(value: Dictionary, inventory: Dictionary) -> void:
 		var button: Button = v20_ain_item_buttons[item_name] as Button
 		var held: int = int(inventory.get(str(value.get("orb_item_key", "")), 0)) if not str(value.get("orb_item_key", "")).is_empty() else 0
 		button.text = "%s · 보유 %d" % [item_name, held]
-		button.disabled = held <= 0 or (item_name == "드래곤의 용옥" and remaining_orb > 0)
+		button.disabled = held <= 0 or (item_name == "드래곤의 용옥" and remaining_orb > DRAGON_JADE.REUSE_SECONDS)
 
 func _build_v20_buffs() -> void:
 	var panel: PanelContainer = PanelContainer.new()

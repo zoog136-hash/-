@@ -44,8 +44,6 @@ const CONDITION_REFUSALS: Array[String] = ["직업 조건", "혈맹", "카드 �
 ## Recorded remaining items: reason fragment -> why it is not sold here.
 const REMAINING: Dictionary = {
 	"미해석 구매 제한 · 유형 12": "서버 이전·숙련도 교체·클래스 변경 같은 계정/서버 부가 서비스(Unit 281 AdditionalServiceID)",
-	"미해석 구매 제한 · 유형 19": "드래곤의 용옥: 기존 전용 상점(월 1회·가격 규칙)에서 판매",
-	"드래곤의 용옥은 기존 전용 상점": "드래곤의 용옥: 기존 전용 상점(월 1회·가격 규칙)에서 판매",
 	"판매·행사 기간이 아닙니다": "원본 판매 기간이 끝난 이벤트 상품(2026-11-04 종료)",
 	"원본 아이템 선언으로 제외된 상품입니다": "원본 선언 제외 품목(드래곤의 다이아몬드: 아인하사드 충전 전용)",
 	"미확인·시험·원본 더미 품목": "원본 더미 선언 품목(source_dummy523)",

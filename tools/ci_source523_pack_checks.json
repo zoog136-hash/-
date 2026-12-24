@@ -23,6 +23,9 @@
   "gunner_spells523_main_test": {
    "reason": "총사 523 스킬 11개의 습득·비용·확률·효과·해제를 원본 행과 실제 Main에서 확인"
   },
+  "rules523_shoplimit_main_test": {
+   "reason": "드래곤의 용옥(원본 69682 · 195112, 1,000,000 아데나)의 구매·사용·저장과 옛 용옥 보존을 실제 Main에서 확인"
+  },
   "original_proc_warrior_main_test": {
    "reason": "투사 발동 패시브의 확률·위력·효과를 원본 행과 실제 Main에서 확인"
   },

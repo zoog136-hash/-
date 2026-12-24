@@ -949,6 +949,7 @@ func _ready() -> void:
 		if int(pending_attack.get("id", -1)) == cycle and bool(pending_attack.get("normal", false)):
 			presentation_audio.play_world("attack", player.global_position))
 	_flush_item_weight_index()
+	DRAGON_JADE.register(self)
 	_connect_signals()
 	if hud.has_signal("consumable_auto_settings_changed"):
 		hud.connect("consumable_auto_settings_changed", set_consumable_auto_settings)
@@ -8451,18 +8452,15 @@ func _equipped_items_snapshot() -> Dictionary:
 		_published_worn[slot] = [copy, record, row]
 	return result
 
-## 2026-12-10: 드래곤의 용옥 is the original [월정액-아인하사드] ItemClass
-## 124662 (② lookup, source d5192c3c): no shop sells it; it comes from its
-## original LuckyBags. The Einasad panel uses that original stack.
-const DRAGON_ORB_ITEM_CLASS_ID: int = 124662
-
-func _dragon_orb_item_key() -> String:
-	return str(_catalog_item_from_source_id("m523:item:%d" % DRAGON_ORB_ITEM_CLASS_ID).get("name", ""))
+## The Einasad panel uses the 용옥 on sale, ItemClass 195112 (MarketPurchase
+## 69682, user decision 2026-12-24). The older 124662 had no use here; a held
+## one stays in the bag.
+const DRAGON_JADE = preload("res://scripts/shop/dragon_jade523.gd")
 
 func _on_ain_item_requested(_item_name: String) -> void:
-	var key: String = _dragon_orb_item_key()
+	var key: String = DRAGON_JADE.key()
 	if key.is_empty():
-		hud.show_message("원본 드래곤의 용옥(#124662) 정의가 설치되지 않았습니다")
+		hud.show_message("원본 드래곤의 용옥 정의가 설치되지 않았습니다")
 		return
 	_on_inventory_item_activated(key)
 
@@ -8473,7 +8471,7 @@ func _update_ain_hud() -> void:
 	if hud.has_method("set_ain_state"):
 		var state: Dictionary = ain_service.snapshot()
 		state["blessing_reduction_pct"] = _blessing_consumption_reduction_percent()
-		state["orb_item_key"] = _dragon_orb_item_key()
+		state["orb_item_key"] = DRAGON_JADE.key()
 		hud.call("set_ain_state", state, inventory)
 
 func _amount_with_ainhasad_charge_bonuses(amount:int)->int:
