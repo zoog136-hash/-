@@ -135,19 +135,29 @@ func alignment_stage() -> void:
 	state.set_alignment("player", -30000)
 	world._on_player_hit(target, 1, "melee")
 	ck(world._effective_ac() == neutral + 5 and sums() == anew() and is_same(world._worn_sums, made), "chaotic 3 is five AC worse over the same kept sums: %d" % world._effective_ac())
+	# The game's own take off and put on, on blessed gear. As in play every worn
+	# item is counted in the bag: a publish drops an item that is neither.
 	restore(1)
-	state.set_alignment("player", -30000)
-	sums()
-	made = world._worn_sums
-	var before: int = world._effective_ac()
-	var worn: Dictionary = world.equipped_items.duplicate()
-	gear_changes()["taken off"].call()
-	var bare: int = world._effective_ac()
-	ck(bare > before and sums() == anew() and not is_same(world._worn_sums, made), "gear taken off under chaotic 3: new sums, AC %d from %d" % [bare, before])
-	world.equipped_items = worn.duplicate()
-	ck(world._effective_ac() == before and sums() == anew(), "worn again: AC %d as before" % world._effective_ac())
-	gear_changes()["taken off"].call()
-	world._update_hud()
-	ck(world._effective_ac() == bare and int(world.hud.character_state.get("ac", 999)) == bare, "taken off once more: AC %d is shown" % bare)
-	state.set_alignment("player", 0)
-	ck(world._effective_ac() == bare - 5 and sums() == anew(), "the stage is still exactly five")
+	world.inventory = {}
+	var refs: Dictionary = {}
+	for slot: String in world.EQUIPMENT_SLOT_ORDER:
+		var worn: Dictionary = world.equipped_items[slot]
+		world.inventory[worn.name] = 1
+		var record: Dictionary = world.item_instances[worn.instance_id].record
+		if world.EQUIPMENT_BLESSING.is_blessed(world.item_instances[worn.instance_id], record) and world._equipment_slot_for_record(record) == slot and slot != "weapon": refs[slot] = "%s@@@%s" % [worn.name, worn.instance_id]
+	ck(refs.size() >= 2, "blessed gear to change: %s" % str(refs.keys()))
+	for value: int in [0, -30000]:
+		state.set_alignment("player", value)
+		world._update_hud()
+		sums()
+		var before: int = world._effective_ac()
+		for slot: String in refs: world._unequip_item_reference(refs[slot])
+		var bare: int = world._effective_ac()
+		ck(world.equipped_items.keys().all(func(slot: String) -> bool: return not refs.has(slot)) and bare == before + refs.size(), "at %d: %d blessed items off, AC %d from %d" % [value, refs.size(), bare, before])
+		ck(sums() == anew() and int(world.hud.character_state.get("ac", 999)) == bare, "at %d: and it is shown" % value)
+		state.set_alignment("player", value + 100 if value == 0 else 0)
+		ck(world._effective_ac() == bare - (0 if value == 0 else 5), "at %d: the stage is still exactly its own amount" % value)
+		state.set_alignment("player", value)
+		for slot: String in refs: world._equip_reference_in_slot(refs[slot], slot)
+		world._update_hud()
+		ck(world._effective_ac() == before and int(world.hud.character_state.get("ac", 999)) == before and sums() == anew(), "at %d: put on again, AC %d as before, shown %s" % [value, world._effective_ac(), str(world.hud.character_state.get("ac"))])
