@@ -1,5 +1,6 @@
 extends "res://scripts/hud_v20.gd"
 const BACK_KEY = preload("res://scripts/ui/back_key.gd")
+const AUTO_SALE_QUESTION = preload("res://scripts/ui/auto_sale_question.gd")
 const FixedReview = preload("res://scripts/ui/original_ui/source_main_awakening_review.gd")
 const QuantityReview = preload("res://scripts/ui/original_ui/source_main_quantity_review.gd")
 const GRADE_COLORS = preload("res://scripts/loot/current523_item_grade.gd")
@@ -60,6 +61,10 @@ var detail_window: PanelContainer
 var status_view: Control
 var pointer_transfer: Node
 var quick_page_buttons: Array[Button] = []
+## Old lines leave the field this long after the last one (the client's own
+## time is not proven); the history keeps them.
+const LOG_REST_SECONDS := 8.0
+var _log_rest: Timer
 var screen_backdrop: ColorRect
 
 const CardSourcePresentation=preload("res://scripts/cards/source_card_operation_presentation.gd")
@@ -102,6 +107,10 @@ var _empty_buff_label: Label
 ## then), else null and buff_row is the TWILIGHT row.
 var _buff_strip: RefCounted
 var _own_buff_row: HBoxContainer
+## The debuffs on the player (player_debuffs523.gd rows) and their slots in the
+## strip's ListView_DBuff. Without the original strip there is no debuff row.
+var _debuffs: Array = []
+var _debuff_views: Dictionary = {}
 const ClassSelectUI = preload("res://scripts/ui/renewal_class_select.gd")
 var dungeon_progress_refresh_pending: bool = false
 const CraftUI = preload("res://scripts/ui/renewal_crafting.gd")
@@ -612,6 +621,7 @@ func _build_v20_bottom_bar() -> void:
 	_place(exp_bar,0,717,1280,720)
 	v20_layer.add_child(exp_bar)
 	var sys := HBoxContainer.new()
+	sys.name = "SystemShortcuts"
 	_place(sys,238,662,432,698)
 	v20_layer.add_child(sys)
 	for pair: Array in [["auto","사냥"],["log","기록"],["settings","설정"]]:
@@ -671,8 +681,16 @@ func _build_v20_message_and_log() -> void:
 	log_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	log_label.add_theme_font_size_override("normal_font_size",11)
 	log_label.add_theme_color_override("default_color",UI.MUTED)
-	_place(log_label,197,536,595,625)
+	# Four lines above the original system message; a longer line is cut at the
+	# edge (the chat window has it whole).
+	log_label.autowrap_mode = TextServer.AUTOWRAP_OFF
+	_place(log_label,197,504,595,556)
 	v20_layer.add_child(log_label)
+	_log_rest = Timer.new()
+	_log_rest.one_shot = true
+	_log_rest.wait_time = LOG_REST_SECONDS
+	_log_rest.timeout.connect(func() -> void: log_label.clear())
+	v20_layer.add_child(_log_rest)
 
 	# Combat history must not cover the playable world with an opaque panel.
 	# Full logs remain accessible in the workspace's 전투 기록 tab.
@@ -896,21 +914,19 @@ func _publish_active_buffs(buffs: Dictionary) -> void:
 	var context: Array = [image_pack.get_instance_id() if image_pack != null else -1, images.original_ui_revision(), source_images_selected, strip.get_instance_id() if strip != null else 0]
 	if context != _buff_view_context:
 		if is_instance_valid(buff_row): _clear_children(buff_row)
+		if _buff_strip != null and is_instance_valid(_buff_strip.debuff_row): _clear_children(_buff_strip.debuff_row)
 		if _buff_strip == null: _own_buff_row = buff_row
 		_buff_strip = strip
 		buff_row = strip.row if strip != null else _own_buff_row
 		_buff_views.clear()
+		_debuff_views.clear()
 		_empty_buff_label = null
 		_buff_view_context = context
+		if not _debuffs.is_empty(): publish_debuffs(_debuffs)
 	var passives: Dictionary = passive_buff_rows()
 	var keys: Array = buffs.keys().slice(0, 8)
 	if keys.size() < 8: keys.append_array(passives.keys().slice(0, 8 - keys.size()))
-	for key: Variant in _buff_views.keys():
-		if keys.has(key): continue
-		var button: Button = _buff_views[key].button
-		buff_row.remove_child(button)
-		button.queue_free()
-		_buff_views.erase(key)
+	_drop_effect_views(buff_row, _buff_views, keys)
 	if keys.is_empty() and _buff_strip == null:
 		if not is_instance_valid(_empty_buff_label):
 			_empty_buff_label = UI.label("활성 효과 없음", 11, UI.MUTED)
@@ -922,26 +938,53 @@ func _publish_active_buffs(buffs: Dictionary) -> void:
 	for index: int in keys.size():
 		var key: Variant = keys[index]
 		var entry: Variant = buffs.get(key, passives.get(key))
-		var effect: Dictionary = entry if entry is Dictionary else {}
-		var passive: bool = effect.get("passive", false)
-		var time: int = -1 if passive else int(ceil(float(effect.get("remaining", 0))))
-		var identity: Dictionary = effect.duplicate()
-		identity.erase("remaining")
-		var row: Dictionary = _buff_views.get(key, {})
-		if row.is_empty() or row.identity != identity:
-			if not row.is_empty():
-				buff_row.remove_child(row.button)
-				row.button.queue_free()
-			row = _add_active_buff_view(str(key), identity)
-			_buff_views[key] = row
-		if row.button.get_index() != index: buff_row.move_child(row.button, index)
-		if not row.has("time") or row.time != time:
-			row.time = time
-			if _buff_strip != null: row.remaining.set_source_text(_buff_strip.time_text(time))
-			else: row.remaining.text = "" if passive else "%ds" % time
-			var label: String = str(effect.get("display_name", key))
-			row.button.tooltip_text = label + (" · 패시브" if passive else " · %d초" % time) + row.missing_hint
+		_show_effect_view(buff_row, _buff_views, index, key, entry if entry is Dictionary else {}, "buff")
 	_buff_view_context[1] = images.original_ui_revision()
+
+func _drop_effect_views(list: HBoxContainer, views: Dictionary, kept: Array) -> void:
+	for key: Variant in views.keys():
+		if kept.has(key): continue
+		var button: Button = views[key].button
+		list.remove_child(button)
+		button.queue_free()
+		views.erase(key)
+
+func _show_effect_view(list: HBoxContainer, views: Dictionary, index: int, key: Variant, effect: Dictionary, tab: String) -> void:
+	var identity: Dictionary = effect.duplicate()
+	identity.erase("remaining")
+	var row: Dictionary = views.get(key, {})
+	if row.is_empty() or row.identity != identity:
+		if not row.is_empty():
+			list.remove_child(row.button)
+			row.button.queue_free()
+		row = _add_active_buff_view(list, str(key), identity, tab)
+		views[key] = row
+	if row.button.get_index() != index: list.move_child(row.button, index)
+	_show_effect_time(row, key, effect)
+
+func _show_effect_time(row: Dictionary, key: Variant, effect: Dictionary) -> void:
+	var passive: bool = effect.get("passive", false)
+	var time: int = -1 if passive else int(ceil(float(effect.get("remaining", 0))))
+	if row.has("time") and row.time == time: return
+	row.time = time
+	if _buff_strip != null: row.remaining.set_source_text(_buff_strip.time_text(time))
+	else: row.remaining.text = "" if passive else "%ds" % time
+	var label: String = str(effect.get("display_name", key))
+	row.button.tooltip_text = label + (" · 패시브" if passive else " · %d초" % time) + row.missing_hint
+
+## The debuffs on the player: one slot each in the original ListView_DBuff,
+## beside the eight slots of the good effects. World calls it when one lands or
+## ends, publish_debuff_seconds() once a second while one runs.
+func publish_debuffs(rows: Array) -> void:
+	_debuffs = rows
+	if _buff_strip == null or not is_instance_valid(_buff_strip.debuff_row): return
+	var shown: Array = rows.slice(0, _buff_strip.debuff_slots)
+	_drop_effect_views(_buff_strip.debuff_row, _debuff_views, shown.map(func(row: Dictionary) -> String: return row.key))
+	for index: int in shown.size(): _show_effect_view(_buff_strip.debuff_row, _debuff_views, index, shown[index].key, shown[index].effect, "debuff")
+
+func publish_debuff_seconds(rows: Array) -> void:
+	for row: Dictionary in rows:
+		if is_instance_valid(_debuff_views.get(row.key, {}).get("button")): _show_effect_time(_debuff_views[row.key], row.key, row.effect)
 
 func passive_buff_detail_values(id: String) -> Dictionary:
 	var service: Variant = get_parent().get("original_skills")
@@ -959,8 +1002,8 @@ func passive_buff_rows() -> Dictionary:
 	shown.merge(rows)
 	return shown
 
-func _add_active_buff_view(key: String, identity: Dictionary) -> Dictionary:
-	var button := UI.button("", open_buff_info.bind(key), Vector2(36, 42))
+func _add_active_buff_view(list: HBoxContainer, key: String, identity: Dictionary, tab: String) -> Dictionary:
+	var button := UI.button("", open_buff_info.bind(key, tab), Vector2(36, 42))
 	var icon := TextureRect.new()
 	var source_image: Dictionary = _source523_buff_image(identity)
 	if source_image.handled:
@@ -985,13 +1028,13 @@ func _add_active_buff_view(key: String, identity: Dictionary) -> Dictionary:
 	var missing_hint: String = ""
 	if source_image.handled and icon.texture == null and not source_image.get("scene_result", {}).get("ok", false):
 		missing_hint = " · 원본 아이콘 " + Source523SkillImages.missing_label(source_image)
-	buff_row.add_child(button)
+	list.add_child(button)
 	return {"button":button, "remaining":remaining, "identity":identity.duplicate(true), "missing_hint":missing_hint}
 
 ## A tap on the active effect row: the original 523 버프 정보 window
 ## (source_main_buff_info_window); the character window without it.
-func open_buff_info(key: String = "") -> void:
-	if _open_original_feature("buff_info", [key]):return
+func open_buff_info(key: String = "", tab: String = "buff") -> void:
+	if _open_original_feature("buff_info", [key, tab]):return
 	open_character()
 
 func _source523_buff_image(effect: Dictionary) -> Dictionary:
@@ -1119,6 +1162,7 @@ func append_log(value: String) -> void:
 	if log_history.size()>120:
 		log_history.pop_front()
 	super.append_log(value)
+	if _log_rest != null and _log_rest.is_inside_tree(): _log_rest.start()
 	if active_section != "log": return
 	if is_instance_valid(original_main_ui_controller) and original_main_ui_controller.feature_window_is_open("combat_log"):
 		if not original_main_ui_controller.feature_window("combat_log").system_only: original_main_ui_controller.feature_window("combat_log").update_lines()
@@ -1804,6 +1848,7 @@ func open_npc_shop(npc_id: String = "") -> void:
 			if pointer_transfer != null: pointer_transfer.cancel()
 			workspace.hide()
 			_sync_screen_focus()
+			if original_main_ui_controller.store_window_is_open() and original_main_ui_controller.store_window().sells(): AUTO_SALE_QUESTION.window_opened(self)
 			return
 	# The TWILIGHT shop panel is built only when the original store window
 	# did not open (it was built and hidden on every original store visit).
@@ -1883,6 +1928,8 @@ func open_crafting(recipe_id: String = "") -> void:
 func finish_crafting_transaction() -> void:
 	# The mounted production window was refreshed with the new inventory.
 	if is_instance_valid(original_main_ui_controller) and original_main_ui_controller.production_window_is_open(): return
+	# So does a window that crafts on a page of its own (엘릭서 제조).
+	if is_instance_valid(original_main_ui_controller) and original_main_ui_controller.has_method("crafts_in_place") and original_main_ui_controller.crafts_in_place(): return
 	open_crafting()
 
 ## The offline crafting board keeps its existing spellbook flow. The
@@ -2054,13 +2101,15 @@ func open_item_sell(npc_id: String="") -> void:
 	screen.configure(self)
 	transaction_view = screen
 	show_companion_bag()
+	AUTO_SALE_QUESTION.window_opened(self)
 
-func open_inventory_automation_settings(mode: String) -> void:
+func open_inventory_automation_settings(mode: String, ask: bool = true) -> void:
 	_open_window("inventory_automation","자동 정비","자동으로 보관하거나 판매할 아이템")
 	var screen := preload("res://scripts/ui/inventory_automation_settings.gd").new()
 	workspace.mount(screen)
 	screen.configure(self,mode)
 	transaction_view = screen
+	if ask: AUTO_SALE_QUESTION.window_opened(self)
 
 func open_equipment_category_settings(selector_id: int = 45011) -> void:
 	_open_window("equipment_category","장비 범주 선택","가지고 있는 장비만 · 미리 보기 후 확인")
@@ -2184,8 +2233,8 @@ func open_pvp_book() -> void:
 
 func open_schedule() -> void:
 	_open_window("auto","자동사냥","")
-	if _open_original_feature("schedule"):return
-	open_macro_info()
+	if not _open_original_feature("schedule"): open_macro_info()
+	AUTO_SALE_QUESTION.window_opened(self)
 
 func open_macro_info() -> void:
 	_open_window("auto","자동사냥","사냥 상태 · 전투와 습득")
@@ -2327,9 +2376,10 @@ func open_character() -> void:
 ## CharacterInfo_StatInfo's 능력치 엘릭서 button. An older UI add-on without
 ## Elixir_List_Stat keeps the TWILIGHT stats tab (its + buttons) so unspent
 ## points stay spendable, and the player is told to update the add-on.
-func open_stat_distribution() -> void:
+## `elixir`: the held 엘릭서 to spend there (consumable_service.open_owned_elixir).
+func open_stat_distribution(elixir: Dictionary={}) -> void:
 	_open_window("stat_points","스탯","")
-	if _open_original_feature("stat_points"):return
+	if _open_original_feature("stat_points",[] if elixir.is_empty() else [elixir]):return
 	if _hold_original_inventory_window("스탯",original_main_ui_status.get("stat_points_window",{})):return
 	_report_original_fallback("스탯",original_main_ui_status.get("stat_points_window",{}))
 	lineage_side_ui._show_stats_page()
@@ -2823,14 +2873,15 @@ func open_siege523() -> void:
 	_open_window("siege523","성 관리","")
 	if not _open_original_feature("siege"): open_ai_users()
 
-## 켄트 성 관리 (castle_panel.gd): what the castle gives its holder.
-func open_kent_castle523() -> void:
-	_open_window("kent_castle523","켄트 성","성주 혜택")
+## 성 관리 (castle_panel.gd): what a castle gives its holder.
+func open_kent_castle523(castle: int = 3) -> void:
+	_open_window("kent_castle523",{3:"켄트 성",54:"기란 성",68:"아덴 성"}[castle],"성주 혜택")
 	var scroll := ScrollContainer.new()
 	scroll.name = "KentCastleScroll"
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	workspace.mount(scroll)
 	var view := preload("res://scripts/siege523/castle_panel.gd").new()
+	view.castle = castle
 	scroll.add_child(view)
 	view.configure(self, scroll)
 
@@ -4445,7 +4496,22 @@ func _equip_selected_catalog() -> void:
 
 ## The current Land's original World (the single authored offer) is shown
 ## right away instead of waiting for its row button; same select call.
+## The window is shown first; its World's picture (decoded by a worker) and the
+## player's spot in the middle follow a few frames later.
 func _select_current_world_map() -> void:
+	var offered: Variant=original_main_ui_status.get("world_map",{}).get("offered_world_id")
+	var view: Variant=original_main_ui_controller.get("_world_map")
+	var opened: Variant=view.get("_scene") if is_instance_valid(view) else null
+	if typeof(offered)==TYPE_INT and int(offered)>0 and is_instance_valid(opened):
+		var shown: WeakRef=weakref(opened)
+		var ready:=func() -> void:
+			if shown.get_ref()!=null and original_main_ui_controller.world_map_is_open() and original_main_ui_controller.get("_world_map").get("_scene")==shown.get_ref():_apply_current_world_map()
+		if preload("res://scripts/maps/current523_map_images.gd").prepare_window(int(offered),ready):
+			original_main_ui_status["world_map_selection"]={"ok":false,"pending":true,"selected_world_id":int(offered)}
+			return
+	_apply_current_world_map()
+
+func _apply_current_world_map() -> void:
 	var opened: Dictionary=original_main_ui_status.get("world_map",{})
 	var offered: Variant=opened.get("offered_world_id")
 	var view: Variant=original_main_ui_controller.get("_world_map")

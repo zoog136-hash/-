@@ -105,7 +105,9 @@ static func private_fields(payload: Dictionary) -> Dictionary:
 	return _private_view(payload).duplicate(true)
 
 static func _same(left: Variant, right: Variant) -> bool:
-	return JSON.stringify(left,"",true,true)==JSON.stringify(right,"",true,true)
+	# The save worker compares states that hold live, locked item records.
+	var text: Script=preload("res://scripts/save/save_json.gd")
+	return text.text_of(left)==text.text_of(right)
 
 static func _cursor_problem(value: Variant) -> String:
 	if not value is Dictionary: return "캐릭터 원본 위치 저장 오류"

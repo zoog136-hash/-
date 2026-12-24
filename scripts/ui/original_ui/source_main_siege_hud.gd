@@ -1,5 +1,5 @@
 extends RefCounted
-## The 켄트 성 공성전 on the original HUD (kent_war.gd owns every rule):
+## The 켄트 성 공성전 on the original HUD (castle_war.gd owns every rule):
 ## - Hud_TopMenu's 공성전 button (Hud_Siege_Btn): 준비 중 in the declaration hour
 ##   and 진행 중 in the siege, with the time left; a tap opens the 공성전 window.
 ## - MainScene's siege time bar (Hud_Siege_Timbar, from the complete pack): who
@@ -11,7 +11,7 @@ const TREE = preload("res://scripts/ui/original_ui/source_main_named_tree.gd")
 const SCENE = preload("res://scripts/ui/original_ui/sprite_scene.gd")
 const COMPLETE = preload("res://scripts/ui/original_ui/source_complete_ui_scope.gd")
 const ALARM = preload("res://scripts/ui/original_ui/source_main_death_alarm.gd")
-const RULES = preload("res://scripts/siege523/kent_rules.gd")
+const RULES = preload("res://scripts/siege523/castle_rules.gd")
 const INDEX: String = "res://data/ui/current523_siege_rows_index.json"
 const MENU: String = "UI/Main/Hud_TopMenu.csb"
 const BUTTON: String = "UI/CsbFile/HudAlarm/Hud_Siege_Btn.csb"
@@ -50,7 +50,7 @@ func button() -> Node2D: return _button if is_instance_valid(_button) else null
 func bar() -> Node2D: return _bar if is_instance_valid(_bar) else null
 func notice() -> Node2D: return _notice if is_instance_valid(_notice) else null
 
-## `now`: kent_war.gd bar_status(), {} = nothing to show. Called once a second.
+## `now`: castle_war.gd bar_status(), {} = nothing to show. Called once a second.
 ## True while the time bar is on the screen.
 func refresh(now: Dictionary, menu_scene: Node2D, screen: Node2D, room: bool, alarm_shown: bool) -> bool:
 	if now.is_empty():

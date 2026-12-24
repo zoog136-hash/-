@@ -1,4 +1,5 @@
 extends RefCounted
+const DESTINATION_COPY=preload("res://scripts/ui/original_ui/source_destination_copy.gd")
 ## Cocos Image PNG premultiplication and Sprite opacityModifyRGB travel together.
 static var _materials: Dictionary={}
 static func for_blend(texture: Texture2D, blend: String, grayscale: bool=false) -> ShaderMaterial:
@@ -33,6 +34,8 @@ void fragment() {
     }
 }
 """%mode
+	# Reads only its own picture, like gray_blur below: no screen copy before it.
+	DESTINATION_COPY.mark_copy_free(shader)
 	var valid: bool=false
 	for uniform: Dictionary in shader.get_shader_uniform_list():
 		if uniform.get("name")=="source_pma":valid=true
@@ -71,6 +74,7 @@ void fragment() {
     COLOR = vec4(vec3(luminance), sampled.a);
 }
 """%("blend_premul_alpha" if pma else "blend_mix")
+	DESTINATION_COPY.mark_copy_free(shader)
 	var material:=ShaderMaterial.new()
 	material.shader=shader
 	_gray_blur[pma]=material

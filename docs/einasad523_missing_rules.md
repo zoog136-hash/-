@@ -14,7 +14,7 @@ BuffClass, DescData_Korean)로 **확정되는 것만** 구현했다
 | 축복 단위 | EinasadVariable #42 = 6000 | 원본 값 ÷ 6000 = 화면 포인트 |
 | 단계 구간 | EinasadLevel Level0/1/2 CumulativeValue 0 / 1,200,000 / 599,994,000 | 0 → 0단계, 1~200 → 1단계, 201~99999 → 2단계 (설명문 "1~200구간", "201~9999구간"과 일치) |
 | 단계별 경험치·아데나 | EinasadBenefit (Unit Percentage, 100 기준) | 0단계 ×1/×1, 1단계 ×4/×1.5, 2단계 ×7/×2. 100 기준인 근거: 특별한 축복 버프(BuffClass 59142) 설명 "경험치 획득률 1000% / 아데나 획득률 200%" = 3단계 +900/+100 |
-| 단계별 획득 제한 | EinasadBenefit GetItem DescID 155361 / 155371 | 0단계 "거래 불가 장비 획득 가능"(기존 각인 장비만 드롭), 1단계 이상 "모든 장비 및 아이템 획득 가능" |
+| 단계별 획득 제한 | EinasadBenefit GetItem DescID 155361 / 155371 | 0단계는 ItemClass.EinasadLevel이 0인 아이템만, 1단계 이상 "모든 장비 및 아이템 획득 가능". 퀘스트에 필요한 아이템은 0단계에서도 드롭 (`scripts/loot/zero_blessing_drop523.gd` QUEST_ITEMS, 아이템마다 이유) |
 | 드래곤의 보호 | BuffClass 54252 EinasadFixedLevel 1 | 축복 0이어도 1단계 혜택 (기존 타이머 유지) |
 | 충전 상한 | EinasadLevel2 / 6000 = 99999, 아이템 EinasadBlessMaxNeturalRechargeValue 599,994,000 | 충전은 99999에서 멈춤 (저장된 더 큰 값은 지우지 않고 추가 충전만 막음) |
 | 아이템 고정 충전 | EinasadBlessAbsolute ÷ 6000 (설명 "(충전량 : N)" 대조) | #549 드래곤의 다이아몬드 +100 등 (PR #392) |
@@ -67,9 +67,9 @@ BuffClass, DescData_Korean)로 **확정되는 것만** 구현했다
    "축복 소모 없음"도 꺼진 콘텐츠라 연결하지 않음.
 8. **드래곤의 수정(Level_DragonCristal, 4단계)**: 버프 59352는 "[테스트]"
    항목이고 효과 설명이 비어 있다. → 미적용.
-9. **0단계 GetItem의 비장비 아이템**: "거래 불가 장비 획득 가능"이 장비가 아닌
-   아이템(물약·주문서 등)을 막는지 표가 말하지 않는다. → 기존 동작(비장비는
-   허용, 장비는 각인만) 유지.
+9. **0단계 GetItem의 비장비 아이템**: 해결(2026-12-24). ItemClass.EinasadLevel이
+   아이템마다 정한다 (0 = 항상, 1 = 1단계부터). 예전의 "거래 불가 장비만" 규칙은
+   쓰지 않는다. 퀘스트에 필요한 아이템만 예외로 둔다.
 10. **EinasadBlessIncreasePercent / EinasadBlessPercent / EinasadExperienceBenefit /
     NoEinasadAddtionalDamage** BonusType: 일부 버프에 값이 있으나 단위·계산식
     설명이 없어 연결하지 않음 (충전 보너스 %는 기존 `blessing_charge:percent`

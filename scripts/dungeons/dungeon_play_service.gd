@@ -2055,7 +2055,8 @@ func orim_status() -> Dictionary:
 		cards.append({"group":int(gid),"name":str(group.get("levels",{}).get(next_level,{}).get("name",group.get("name",""))),"type":str(group.get("type","")),"desc":str(group.get("desc","")),"level":next_level,"view":ORIM_CARDS.view(model,int(gid),next_level)})
 	var curve:=ORIM_RUN.curve(model,bool(model.stages.get(int(state.active.stage_id),{}).get("hard",false)))
 	var need: int=int(curve[mini(int(orim.level),curve.size()-1)]) if not curve.is_empty() else 0
-	return {"hero":str(hero.get("name","")),"hp":int(orim.hero_hp),"max":int(orim.hero_max),"level":int(orim.level),"exp":int(orim.exp),"next":need,"skills":owned,"cards":cards,"pending":int(orim.pending),"rerolls":int(state.active.get("rerolls",0)),"reroll_cost":ORIM_RUN.reroll_cost(model,int(state.active.get("rerolls",0))+1),"reroll_left":maxi(0,model.get("reroll",{}).size()-int(state.active.get("rerolls",0))),"land":orim_travel_note}
+	var floor_exp: int=int(curve[clampi(int(orim.level)-1,0,curve.size()-1)]) if not curve.is_empty() else 0
+	return {"hero":str(hero.get("name","")),"hp":int(orim.hero_hp),"max":int(orim.hero_max),"level":int(orim.level),"exp":int(orim.exp),"next":need,"floor":floor_exp,"sp":int(hero.get("sp",0)),"skills":owned,"cards":cards,"pending":int(orim.pending),"rerolls":int(state.active.get("rerolls",0)),"reroll_cost":ORIM_RUN.reroll_cost(model,int(state.active.get("rerolls",0))+1),"reroll_left":maxi(0,model.get("reroll",{}).size()-int(state.active.get("rerolls",0))),"land":orim_travel_note}
 
 ## User decision 2026-11-13: a synergy's OrimsTrailSynergySpellCombinationReward
 ## rows are granted the first time that synergy skill is learned, once per

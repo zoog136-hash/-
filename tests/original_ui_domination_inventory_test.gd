@@ -28,6 +28,10 @@ class FakeRuntime extends RefCounted:
 		return true
 	func slot_count() -> int:
 		return 3
+	var equipped: Array=[]
+	func equip(id: String, index: int) -> Dictionary:
+		equipped=[id,index]
+		return {"ok":true}
 
 class FakeWorld extends Node:
 	var domination_stones: RefCounted
@@ -60,8 +64,12 @@ func _run() -> void:
 	window._inventory_tab="Btn_Control"
 	check(window._inventory_rows(runtime).map(func(s: Dictionary) -> String: return s.instance_id)==["3"],"지배 lists the 지배의 탑 groups")
 	# Registration rules (the window restages after each tap; no host here).
+	window._tab="fusion"
 	window._inventory_tab="Btn_All"
 	window._inventory_stones=window._inventory_rows(runtime)
+	# The odds popup: the grade draw times the kind draw, the same kind first.
+	var odds: Array=WINDOW.chances({"output_item":{"1:3":31,"1:4":41,"2:3":32,"2:4":42}},{"grades":[[3,900000],[4,100000]],"base_groups":[[1,250000],[2,750000]],"same_group":1,"same_group_probability_raw":200000})
+	check(odds.map(func(row: Array) -> int:return row[0])==[41,42,31,32] and is_equal_approx(odds[0][1],4.0) and is_equal_approx(odds[2][1],36.0) and is_equal_approx(odds.reduce(func(sum: float,row: Array) -> float:return sum+row[1],0.0),100.0),"the odds list every stone, highest grade first, and add up to 100: "+str(odds))
 	var hud:=FakeHud.new()
 	window._hud=weakref(hud)
 	check(window._inventory_pressed(0).get("registered","")=="1" and window._fusion==["1"],"a tap registers the stone")
@@ -109,14 +117,28 @@ func _real_pack(pack_dir: String) -> void:
 	window._tab="fusion"
 	var opened: Dictionary=window.open(parent,world)
 	var inventory: Dictionary=opened.get("filled",{}).get("inventory",{})
-	check(opened.get("handled",false) and inventory.get("mounted",false) and int(inventory.get("lines",0))==2 and int(inventory.get("stones",0))==6,"the fusion tab mounts the stone inventory: "+str(inventory))
+	check(opened.get("handled",false) and inventory.get("mounted",false) and int(inventory.get("lines",0))==WINDOW.INVENTORY_LINES and int(inventory.get("stones",0))==6,"the fusion tab mounts the stone inventory: "+str(inventory))
+	var built: Node2D=window._scene
 	var registered: Dictionary=window._inventory_pressed(1)
 	check(registered.get("registered","")=="2" and window.last_result.get("filled",{}).get("registered",0)==1,"a tapped stone joins the FusionBox: "+str(registered))
+	var mark: Dictionary=window._locate(window._lines[0].scene,window._lines[0].out,"Nd_Slot/Slot_2/Sp_Select")
+	check(is_same(window._scene,built) and mark.player.source_nodes[mark.offset].visible,"the press marks the stone in the built window")
 	window._select_inventory_tab("Btn_Faith")
 	check(int(window.last_result.get("filled",{}).get("inventory",{}).get("stones",-1))==2,"the 신념 tab lists its stones")
 	if not pack.manifest.scenes.has(WINDOW.TAB_DISMANTLE):
 		var refused: Dictionary=window._dismantle()
 		check(refused.get("error")=="domination_dismantle_pack_missing" and window._tab=="fusion" and window._fusion==["2"],"an older UI pack retains the open fusion screen and registration")
+	# 지배석: a stone slot opens the inventory; the tapped stone goes there.
+	window._inventory_tab="Btn_All"
+	window._select_tab("power")
+	check(window._lines.is_empty() and window._choosing==-1,"the 지배석 tab opens on the effects")
+	window._stone_tapped(1)
+	check(window._choosing==1 and window._lines.size()==WINDOW.INVENTORY_LINES and window._inventory_stones.size()==6,"a stone slot opens the stone inventory")
+	window._inventory_pressed(2)
+	check(runtime.equipped==["3",1] and window._choosing==-1 and window._lines.is_empty(),"the tapped stone goes into that slot: "+str(runtime.equipped))
+	window._stone_tapped(0)
+	window._stone_tapped(0)
+	check(window._choosing==-1,"a second tap on the slot closes the inventory")
 	window.close()
 	await process_frame
 	parent.queue_free()

@@ -5,7 +5,7 @@ extends RefCounted
 ## No texture when neither holds it: only that picture stays out.
 const SourceImages=preload("res://scripts/ui/source523_image_assets.gd")
 const Rows=preload("res://scripts/resources/current523_definition_rows.gd")
-const ATLASES: Array[String]=["UI_Resource/Atlas_Orim_Traces1.plist","UI_Resource/Atlas_Texture9.plist"]
+const ATLASES: Array[String]=["UI_Resource/Atlas_Orim_Traces1.plist","UI_Resource/Atlas_Texture9.plist","UI_Resource/Atlas_Hud.plist"]
 
 static func ui_image(pack: RefCounted, asset_id: int) -> Dictionary:
 	if asset_id<=0:return {}
@@ -21,6 +21,10 @@ static func ui_image(pack: RefCounted, asset_id: int) -> Dictionary:
 		var frame: Texture2D=pack.texture({"plistFile":atlas,"path":file,"resourceType":1},true)
 		if frame!=null:return {"ok":true,"texture":frame,"status":"main_ui_atlas_frame","provenance":{"member":{"format":"PNG","path":atlas+"#"+file}}}
 	return {}
+
+## A picture of Image/UIImage that no AssetView row names.
+static func ui_file(file: String) -> Dictionary:
+	return SourceImages.resolve_path("Image/UIImage/"+file,5)
 
 ## Uploads `info` into a source_asset_slot and shows it.
 static func show(player: Node2D, offset: int, info: Dictionary) -> bool:
