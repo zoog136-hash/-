@@ -22,13 +22,16 @@ extends RefCounted
 ##  - the spell a wave runs with BonusApplicationType 5 lands on the main target;
 ##  - a delayed wave starts where the caster (or its target) then is, and the
 ##    waves left stop on death, a map change or when the skill is turned off;
-##  - procs land without a hit roll and start no other proc, as before.
+##  - procs land without a hit roll and start no other proc, as before;
+##  - a spell of the caster's own area with a picture of its own ("burst")
+##    shows it once, at the caster.
 ## The first file holds the 투사 skills; each other class has its own.
 const PATH := "res://data/skills/original_procs523%s.json"
 const PARTS := ["", "_royal", "_elf", "_berserker", "_reaper", "_thunder", "_rune", "_darkelf", "_darkknight", "_holyknight", "_gunner"]
 const CELL := 48.0
 const STACK = preload("res://scripts/loot/current523_native_stack.gd")
 const DEFAULT_TARGETS := 8
+const COMBAT_BOOK = preload("res://scripts/skills/combat_book_spells523.gd")
 const BANKS = preload("res://scripts/animation/source_weapon_banks.gd")
 const REFUSAL = preload("res://scripts/ui/use_refusal_text.gd")
 const LINKED_ROWS = preload("res://scripts/skills/linked_effect_rows523.gd")
@@ -134,6 +137,8 @@ func options() -> Array:
 			if not option.get("weapons", []).is_empty() and not option.weapons.has(float(weapon)): continue
 			option["record"] = record
 			option["skill"] = catalog.resolve(record)
+			# A source-built skill has no effect row of its own: the spell it runs.
+			if option.has("spell"): option.skill["source523_effect_row"] = COMBAT_BOOK.SOURCE.row("SpellClass", int(option.spell))
 			option["key"] = "proc523:" + id + ":" + str(option.get("reuse_key", index))
 			_options.append(option)
 	return _options
@@ -173,8 +178,9 @@ func on_attack(target: TwilightMonster, attack: Dictionary, source_skill: Dictio
 	if not _normal(attack, source_skill): return
 	var world: Node = service.world
 	for option: Dictionary in options():
-		if option.has("multiplier") or option.has("casts") or option.has("attacked") or not _usable(option, attack, hit): continue
+		if option.has("multiplier") or option.has("casts") or option.has("attacked") or option.has("leap") or not _usable(option, attack, hit): continue
 		var alive: bool = is_instance_valid(target) and not target.dead
+		if not alive and option.has("strip"): continue
 		# A heal still comes when the hit killed the target.
 		if not alive and (option.has("waves") or option.has("weaken") or option.has("imprison")): continue
 		if option.has("against") and bool(target.get_meta("is_player_combatant", false)) != (option.against == "player"): continue
@@ -189,6 +195,7 @@ func on_attack(target: TwilightMonster, attack: Dictionary, source_skill: Dictio
 			continue
 		if float(option.get("reuse", 0)) > 0: world.skill_cooldowns[option.key] = float(option.reuse)
 		_count(option)
+		if option.has("strip"): _strip(option, target)
 		if option.has("weaken"): _weaken(option, target)
 		if option.has("imprison"): _imprison(option, target)
 		if option.has("stack"): _stack(option)
@@ -224,6 +231,32 @@ func on_dash(skill: Dictionary, target: TwilightMonster) -> void:
 			service.triggered_fx += 1
 			service.apply_thunder_mark(catalog.resolve(record), target)
 			service.triggered_fx -= 1
+
+## 익스플로전 ON puts the leap 113792 in the place of 리프 어택's 113642
+## (SpellTransformID): the caster jumps to a monster it can reach, and the option
+## runs where it lands. Without a free way 리프 어택 strikes from afar as ever.
+func prepare_leap(skill: Dictionary, target: TwilightMonster) -> void:
+	if owner_ref == null or bool(target.get_meta("is_player_combatant", false)) or service.world.player.is_held(): return
+	var spell: float = float(skill.get("source523", {}).get("spell_id", 0))
+	for option: Dictionary in options():
+		if not option.has("leap") or not option.leap.has(spell) or not _usable(option, {}, true): continue
+		if service.PUBLIC_COMBAT.forward_landing(service.world, skill, target).is_finite():
+			skill.merge({"reference_dash":true, "landing523":option.key}, true)
+
+func on_landing(skill: Dictionary, target: TwilightMonster) -> void:
+	for option: Dictionary in options():
+		if option.key != skill.landing523: continue
+		_count(option)
+		_run(option, target)
+
+## Whether 크리티컬 크래쉬 passes this counter (IgnoreCounterBarrierProbability).
+func ignores_counter(option_id: int) -> bool:
+	var catalog = service.catalog
+	var id: String = COMBAT_BOOK.skill_id(COMBAT_BOOK.CRASH)
+	if int(catalog.learned.get(id, 0)) <= 0 or not catalog.by_id.has(id) or not catalog.enabled(catalog.by_id[id]): return false
+	if service.world.rng.randf() >= float(COMBAT_BOOK.counter_ignore().get(option_id, 0.0)): return false
+	service.event_counts["proc523:" + id + ":counter"] = int(service.event_counts.get("proc523:" + id + ":counter", 0)) + 1
+	return true
 
 ## A lightning mark was left: 오버 차지 starts at the fifth one, and none counts
 ## during its reuse time.
@@ -380,14 +413,14 @@ func weapon_need(id: String, toggled: Variant = null) -> String:
 			if not types.has(type): types.append(type)
 	if types.is_empty() or types.has(float(catalog.source_weapon_type_id())): return ""
 	var local: Dictionary = BANKS.data().get("local_weapon_type_to_source", {})
-	return _weapon_words(types.map(func(type: float) -> String: return str(local.find_key(type))))
+	return _weapon_words(types.map(func(type: float) -> String: return str(local.find_key(type)) if local.find_key(type) != null else str(service.world.RANGED_WEAPON_FAMILIES.get(int(type), ""))))
 
 static func _weapon_words(names: Array) -> String:
 	var words: PackedStringArray = []
 	var melee: bool = names.has("한손검") and names.has("단검")
 	if melee: words.append("근거리 무기")
 	for name: String in names:
-		if not melee or name in ["활", "건틀렛", "라이플", "핸드캐넌"]: words.append(name)
+		if not melee or name in ["활", "건틀렛", "라이플", "핸드캐넌", "바주카"]: words.append(name)
 	return ", ".join(words) + " 착용 필요"
 
 ## The original switches these whatever the weapon (SpellClass.CastingWeaponType
@@ -464,10 +497,18 @@ func _weakened(option: Dictionary, target: TwilightMonster) -> bool:
 	var entry: Dictionary = service.status.debuffs.get(target.get_instance_id(), {})
 	return service.status.same_life(entry, target) and entry.sources.has(option.key)
 
+## 실드 크래쉬 (SpellBuffGroup): the shields (buff group) of the target are gone.
+func _strip(option: Dictionary, target: TwilightMonster) -> void:
+	service.world.patch523_npc_spells.extensions.remove_buff_group(target, int(option.strip))
+	service._emit_verified_source_effect(option.skill, "success", target.combat_hit_position())
+
 ## ArmorClassDecreasePercent: that share of the target's own AC, as a plus on
-## its AC (easier to hit), like 썬더 마크.
+## its AC (easier to hit), like 썬더 마크. DamageReductionDecreasePercent: its
+## reduction counts for that much less (status_service.cut_reduction).
 func _weaken(option: Dictionary, target: TwilightMonster) -> void:
-	service.status.set_modifiers(target, option.key, float(option.weaken.seconds), {"ac":int(absf(target.armor_class) * float(option.weaken.ac_percent) / 100.0)})
+	var change: Dictionary = {"reduction_cut":float(option.weaken.reduction_percent)} if option.weaken.has("reduction_percent") else {"ac":int(absf(target.armor_class) * float(option.weaken.ac_percent) / 100.0)}
+	service.status.set_modifiers(target, option.key, float(option.weaken.seconds), change)
+	if option.has("spell"): service._emit_verified_source_effect(option.skill, "success", target.combat_hit_position())
 	service._emit_verified_source_effect(option.skill, "impact", target.combat_hit_position())
 
 ## 물감옥 (BuffClass 73141): no move, attack, spell or skill; then the slow of
@@ -547,6 +588,9 @@ func _strike(entry: Dictionary) -> void:
 	var own_effect: Dictionary = _effect_row(skill, int(wave.spell)) if wave.has("effect") else {}
 	if not own_effect.is_empty(): skill["source523_effect_row"] = own_effect
 	if bool(wave.get("own_hits", false)): skill["hits"] = int(entry.option.skill.get("hits", 1))
+	if bool(wave.get("burst", false)):
+		service._emit_verified_source_effect(skill, "impact", service.world.player.global_position)
+		skill["source523_effect_row"] = {}
 	var link: Vector2 = service.world.player.combat_projectile_origin() if wave.has("jumps") else Vector2.INF
 	var waiting: bool = not _line.is_empty()
 	for victim: TwilightMonster in _victims(entry, target):
@@ -614,6 +658,7 @@ func _victims(entry: Dictionary, target: TwilightMonster) -> Array[TwilightMonst
 		if not child is TwilightMonster or child.dead or child.is_queued_for_deletion(): continue
 		if child.global_position.distance_squared_to(center) > reach * reach: continue
 		if shape == "cone" and absf(entry.direction.angle_to(from.direction_to(child.global_position))) > deg_to_rad(float(wave.angle) / 2.0) + 0.0001: continue
+		if bool(wave.get("monsters_only", false)) and bool(child.get_meta("is_player_combatant", false)): continue
 		if not service.Catalog.SOURCE523.target_allowed(entry.option.skill, child): continue
 		if entry.option.has("against") and bool(child.get_meta("is_player_combatant", false)) != (entry.option.against == "player"): continue
 		# "NPC 한정" around a main target of any kind.

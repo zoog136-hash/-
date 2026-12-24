@@ -4,6 +4,7 @@ extends VBoxContainer
 ## AI 유저(이름 색·관계), AI 유저 표시 켜기/끄기를 보여 줍니다.
 const UI = preload("res://scripts/ui/renewal_theme.gd")
 const STATE = preload("res://scripts/ai_users/ai_user_state.gd")
+const MANAGE = preload("res://scripts/clan523/clan523_manage_panel.gd")
 var hud: Node
 var scroll_host: ScrollContainer
 var body: VBoxContainer
@@ -102,9 +103,16 @@ func refresh() -> void:
 		_label("%s · %s%s" % [str(row.name), disposition, " · 전쟁 중" if bool(row.at_war) else ""], line, 14, Color(1.0, 0.5, 0.45) if bool(row.at_war) else UI.TEXT)
 		var clan_id: String = str(row.id)
 		var declared: bool = bool(row.declared)
-		var button: Button = _button("적대 해제" if declared else "적대 선포", "AiClanWar_" + clan_id, line, func() -> void:
+		var society: RefCounted = owner_service.society()
+		var wait: int = society.withdraw_wait(clan_id) if declared else 0
+		if wait > 0: _label("해제까지 %s" % society.duration_text(wait), line, 12, UI.MUTED)
+		var change: Callable = func(_count: int = 1) -> void:
 			owner_service.declare_war(clan_id, not declared)
-			refresh())
+			if is_inside_tree(): refresh()
+		var button: Button = _button("적대 해제" if declared else "적대 선포", "AiClanWar_" + clan_id, line, func() -> void:
+			if declared: change.call()
+			else: MANAGE.confirm_enemy(hud, society, row, change))
+		button.disabled = wait > 0
 		button.custom_minimum_size.x = 110
 		button.size_flags_horizontal = Control.SIZE_SHRINK_END
 	_label("현재 필드의 AI 유저", body, 15, UI.GOLD)
@@ -161,4 +169,5 @@ func _castle_section() -> void:
 			_button("공성 선포 · %d 아데나"%war.RULES.data().cost,"CastleDeclare",body,func()->void:act.call(war.declare()))
 		else:_label(problem,body,13,UI.MUTED)
 	if not (now.last as Dictionary).is_empty():_label("지난 공성: %s 혈맹 승리 (%s)"%[war.side_name(str(now.last.winner)),str(now.last.reason)],body,12,UI.MUTED)
+	_button("켄트 성 관리 · 성주 혜택","CastleManage",body,func()->void:hud.open_kent_castle523())
 	_label("선포(일 19:00~20:00) → 성문 또는 서문·동문 파괴 → 수호탑 파괴 → 변신을 풀고 면류관 획득 → 20분 수호. 성을 가진 쪽이 그대로 30분을 지키면 수성입니다. 성문과 탑은 한 번 맞을 때마다 HP가 1씩 줄어듭니다.",body,12,UI.MUTED)

@@ -555,6 +555,7 @@ func _cast_impl(record: Dictionary, manual: bool, loading: bool, area_only: bool
 	var area_quote: Dictionary = material_plan(skill) if defer_materials else {}
 	if not str(area_quote.get("reason", "")).is_empty(): return false
 	var dash_end := Vector2.INF
+	if mode == "attack" and target != null and not ground_area: original_procs.prepare_leap(skill, target)
 	if not ground_area and (estimated_nodes.kind(skill) == "grab" or bool(skill.get("reference_dash", false))):
 		# A pressed dash/grab that has no free path says why (no silent slot).
 		if world.field_map == null and not skill.get("reference_dash", false):
@@ -790,6 +791,7 @@ func _commit_held_cast(skill: Dictionary, mode: String, target: TwilightMonster,
 	var npc_buffs_before: int = world.player_npc_buff_signature() if direct or (light_area_hud and native_material_only) else 0
 	trigger("on_skill", target, skill)
 	if dash_only and is_instance_valid(target): original_procs.on_dash(skill, target)
+	if skill.has("landing523"): original_procs.on_landing(skill, target)
 	if timing != 0:
 		timing = FRAME_HITCH.detail_next("skill.area_feedback" if area else "skill.buff_feedback",timing)
 	# A direct self effect can publish the live stats and paid materials
@@ -1214,6 +1216,13 @@ func _repeat_landed(skill: Dictionary, target: TwilightMonster) -> void:
 	var attack: Dictionary = attack_context(str(skill.get("attack_type", "melee")), false, true, true, _landed_critical)
 	attack["repeat_cast"] = true
 	trigger("on_hit", target, {}, attack)
+
+## 엘리멘탈 웨폰 for this hit. Its added element damage is an option of normal
+## attacks (BySpellAttack false) in an exclusive group, so one attack carries
+## it once: a normal attack's own hit, or the first hit of a repeat that lands.
+func elemental_weapon_for_hit(ordinary: bool) -> Dictionary:
+	if ordinary or (proc_depth == 0 and not _repeat_attack.is_empty() and not bool(_repeat_attack.fired)): return local_runtime.elemental_weapon()
+	return local_runtime.elemental_weapon_no_flat()
 
 func impact(skill: Dictionary, primary: TwilightMonster, expected_life: int = -1, direction: Vector2 = Vector2.ZERO, area_cast: bool = false, effect_on_target: bool = false, aimed: TwilightMonster = null) -> void:
 	# One cast reaches its targets and hits in one call: the worn items are
@@ -1864,10 +1873,24 @@ func apply_thunder_mark(skill: Dictionary, target: TwilightMonster, from_plate: 
 var _pass_equipment_spells: Dictionary = {}
 var _pass_map_spells: Array = []
 
+## Records this pass already found unusable. One hit walks the learned skills
+## three times (before and after the reduction, and for its procs) and asked
+## every skill of another weapon, level or school again each time. Inside one
+## hit (world.gd _worn_hold_begin) the answer stays for the next walk while
+## the projection signature and the worn and map spells are the same; an
+## equipment change drops it with everything else that is held.
+var _pass_denied: Dictionary = {}
+
 func begin_pass() -> void:
 	catalog._refresh_resolved_cache()
 	_pass_equipment_spells = catalog.equipment_spells()
 	_pass_map_spells = catalog.map_spells()
+	_pass_denied = {}
+	var depth: Variant = world.get("_worn_hold_depth")
+	if not depth is int or int(depth) <= 0: return
+	var held: Variant = world._worn_held.get("skill_pass")
+	if held is Array and held[0] == catalog.resolved_signature and held[1] == _pass_equipment_spells and held[2] == _pass_map_spells: _pass_denied = held[3]
+	else: world._worn_held["skill_pass"] = [catalog.resolved_signature, _pass_equipment_spells.duplicate(), _pass_map_spells.duplicate(), _pass_denied]
 
 func owned_in_pass(record: Dictionary) -> bool:
 	if record.has("equipment_spell523"): return _pass_equipment_spells.has(int(record.equipment_spell523)) and catalog.permitted(record)
@@ -1877,7 +1900,11 @@ func owned_in_pass(record: Dictionary) -> bool:
 ## owned and, for a record whose projection is not built yet, enabled: only
 ## records that can run are ever projected, as before.
 func may_run_in_pass(record: Dictionary) -> bool:
-	return owned_in_pass(record) and (catalog.resolved_cache.has(str(record.get("id",""))) or catalog.enabled(record))
+	var id: Variant = record.get("id")
+	if _pass_denied.has(id): return false
+	if owned_in_pass(record) and (catalog.resolved_cache.has(str(record.get("id",""))) or catalog.enabled(record)): return true
+	_pass_denied[id] = true
+	return false
 
 ## After entering, a level-up or a weapon change, the next hit had to project
 ## every learned skill and read every worn item's final blow at once (80-128 ms
@@ -1898,7 +1925,7 @@ func _prepare_hit_step() -> bool:
 func _prepare_one() -> bool:
 	if catalog.resolved_signature != _prepare_signature:
 		_prepare_signature = catalog.resolved_signature
-		_prepare_records = catalog.possible_owned_records() if not _prepare_signature.is_empty() else [] as Array[Dictionary]
+		_prepare_records = catalog.possible_owned_records() if not _prepare_signature.is_empty() else ([] as Array[Dictionary])
 		_prepare_at = 0
 	if _prepare_at < _prepare_records.size():
 		begin_pass()
@@ -2184,11 +2211,15 @@ const RELIC_SPELL_INVOKE = preload("res://scripts/cards/relic_spell_invoke.gd")
 
 ## Skill ids whose own "amplify" action is an original AfterReduction invoke
 ## (룬 블로우: InvokeOption 17002 Attack_DamageScaleAfterReduction).
+## Read from fixed SPECS, twice a hit: made once (read only).
+static var _after_reduction_ids: Dictionary = {}
 static func after_reduction_skill_ids() -> Dictionary:
+	if not _after_reduction_ids.is_empty(): return _after_reduction_ids
 	var result: Dictionary = {}
 	for spell: Variant in RELIC_SPELL_INVOKE.SPECS:
 		var spec: Dictionary = RELIC_SPELL_INVOKE.SPECS[spell]
 		if str(spec.get("type","")) in AFTER_REDUCTION_INVOKE_TYPES and str(spec.get("mode","")) == "amplify": result[str(spec.consumer)] = true
+	_after_reduction_ids = result
 	return result
 
 static func invoke_after_reduction(invoke: Dictionary) -> bool:

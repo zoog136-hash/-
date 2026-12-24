@@ -16,6 +16,7 @@ var _active_raid: int=0
 var _requests: int=0
 const SECTIONS={"all":"전체","members":"혈맹원","requests":"가입 신청","diplomacy":"외교","raids":"레이드","benefits":"혜택"}
 const CLAN=preload("res://scripts/clan523/clan523.gd")
+const Review=preload("res://scripts/ui/original_ui/source_main_awakening_review.gd")
 
 func configure(owner: Node, host: ScrollContainer = null, section: String = "all") -> void:
 	_section=section if SECTIONS.has(section) else "all"
@@ -72,6 +73,17 @@ func _act(kind: String, id: String, value: int = 0) -> void:
 	last_result = service().clan_action(kind, id, value)
 	refresh()
 
+## 추방 asks with the original box, as on the original 혈맹원 tab.
+func _expel(id: String) -> void:
+	Review.request(hud,"혈맹원 추방","%s 님을 추방하시겠습니까?" % str(service().state.member(id).get("name","")),"추방",func(_count: int) -> void:
+		if is_inside_tree():_act("expel",id))
+
+## A declaration stays for EnemyDiplomacyDeleteTimeLimit (one day): name it
+## before the war starts. No original confirmation text is known.
+static func confirm_enemy(owner: Object, society: RefCounted, clan: Dictionary, accept: Callable) -> void:
+	var wait: int=int(SOCIETY.rules().get("policies",{}).get("EnemyDiplomacyDeleteTimeLimit",0)) if society.has_clan() else 0
+	Review.request(owner,"적대 등록","%s 혈맹에 적대를 선포하시겠습니까?%s" % [str(clan.get("name","")),"\n선포 후 %s 동안 해제할 수 없습니다." % ("%d시간" % (wait/3600)) if wait>0 else ""],"선포",accept)
+
 func _raid_start(raid_id: int) -> void:
 	last_result = service().raid.start(raid_id)
 	if not last_result.get("ok", false) and hud != null and hud.has_method("show_message"): hud.show_message(str(last_result.get("reason","")))
@@ -122,6 +134,7 @@ func _benefits() -> void:
 	var level: int=int(hud.get_parent().clan523.level())
 	for at: int in range(1,int(data.max_level)+1):
 		var line: String=str(data.benefits.get(at,{}).get("text","")).strip_edges()
+		if line=="-":line=""
 		var effects: Dictionary=data.buffs.get(at,{}).get("effects",{})
 		var values: PackedStringArray=[]
 		for key: String in effects:
@@ -203,7 +216,7 @@ func _members(snap: Dictionary) -> void:
 		if not next_rank.is_empty():
 			var rank_id: int = int(next_rank.id)
 			_button("→ " + str(next_rank.name), "ClanRank_" + id, line, func() -> void: _act("rank", id, rank_id))
-		_button("추방", "ClanExpel_" + id, line, func() -> void: _act("expel", id))
+		_button("추방", "ClanExpel_" + id, line, _expel.bind(id))
 	if snap.members.is_empty(): _label("아직 혈맹원이 없습니다. AI 유저들이 가입을 신청합니다.", body, 13, UI.MUTED)
 
 func _applications(snap: Dictionary) -> void:
@@ -222,20 +235,26 @@ func _applications(snap: Dictionary) -> void:
 func _diplomacy(owner_service: Object, society: RefCounted) -> void:
 	var policies: Dictionary = SOCIETY.rules().get("policies", {})
 	_label("적대 · 동맹 (적대 %d개 · 동맹 %d개까지 · 적대 해제는 선포 1일 후)" % [int(policies.get("MaxEnemyClanCount",0)), int(policies.get("MaxAllyClanCount",0))], body, 15, UI.GOLD)
+	# 전쟁 중 is read where the AI 유저 screen reads it (a hostile clan fights
+	# without our declaration).
+	var at_war: Dictionary={}
+	for row: Dictionary in owner_service.clan_rows():at_war[str(row.id)]=bool(row.at_war)
 	for raw: Variant in STATE.rules().get("clans", []):
 		var clan_id: String = str(raw.get("id",""))
 		var line: HBoxContainer = _line()
-		var state_text: String = "적대" if owner_service.state.declared(clan_id) else ("동맹" if owner_service.state.allied(clan_id) else "중립")
+		var state_text: String = "적대" if owner_service.state.declared(clan_id) else ("동맹" if owner_service.state.allied(clan_id) else ("전쟁 중" if at_war.get(clan_id,false) else "중립"))
 		var disposition: String = {"hostile_to_player":"적대 혈맹","justice":"정의","pker":"PK 혈맹","peaceful":"평화"}.get(str(raw.get("disposition","")), "")
 		var wait: int = society.withdraw_wait(clan_id)
 		_label("%s · %s · %s%s" % [str(raw.get("name","")), disposition, state_text, " (해제까지 %s)" % SOCIETY.duration_text(wait) if wait > 0 else ""], line, 14,
-			Color(1.0, 0.5, 0.45) if state_text == "적대" else (Color(0.55, 0.85, 1.0) if state_text == "동맹" else UI.TEXT))
+			Color(1.0, 0.5, 0.45) if state_text in ["적대","전쟁 중"] else (Color(0.55, 0.85, 1.0) if state_text == "동맹" else UI.TEXT))
 		if owner_service.state.declared(clan_id):
 			_button("적대 해제", "ClanWithdraw_" + clan_id, line, func() -> void: _act("withdraw", clan_id), wait <= 0)
 		elif owner_service.state.allied(clan_id):
 			_button("동맹 해제", "ClanBreak_" + clan_id, line, func() -> void: _act("break", clan_id))
 		else:
-			_button("적대 선포", "ClanEnemy_" + clan_id, line, func() -> void: _act("enemy", clan_id))
+			_button("적대 선포", "ClanEnemy_" + clan_id, line, func() -> void:
+				confirm_enemy(hud,society,raw,func(_count: int) -> void:
+					if is_inside_tree():_act("enemy",clan_id)))
 			if society.has_clan(): _button("동맹 요청", "ClanAlly_" + clan_id, line, func() -> void: _act("ally", clan_id))
 
 func _raids(owner_service: Object) -> void:
@@ -251,19 +270,25 @@ func _raids(owner_service: Object) -> void:
 		var line: HBoxContainer = _line()
 		_label("레이드를 포기하면 열쇠는 돌아오지 않습니다", line, 12, UI.MUTED)
 		_button("포기", "ClanRaidAbandon", line, _raid_abandon)
+	# A raid starts from the original popup; its reward, record, 포기 and
+	# waiting rewards stay here.
+	var controller: Variant=hud.get("original_main_ui_controller")
+	var native: bool=is_instance_valid(controller) and controller.has_method("feature_window_available") and controller.feature_window_available("clan_raid")
+	if native:_button("레이드 목록","ClanRaidList",_line(),hud.open_clan_raid523)
 	_label("보스는 지금 있는 사냥터에 나타나고 혈맹원(최대 %d명)이 함께 싸웁니다. 제한 시간 안에 처치하면 1위 보상을 받습니다." % maxi(0, int(RAID.definition().get("party",1)) - 1), body, 12, UI.MUTED)
 	for row: Dictionary in snap.raids:
+		# Another server group's raid (ServerLimitset) is never open here.
+		if int(row.pending)<=0 and not str(row.held).is_empty():continue
 		var line: HBoxContainer = _line()
 		var reward: String = ""
 		var top: Dictionary=RAID._top(row)
 		if not top.is_empty():reward=" · 보상 %s ×%d" % [str(top.name),int(top.amount)]
 		var record_text: String = " · 성공 %d회 (최고 %d분 %02d초)" % [int(row.clears), int(row.best) / 60, int(row.best) % 60] if int(row.best) >= 0 else ""
-		var info: String = "%s [%s] · 혈맹 Lv.%d · %s %d개 (보유 %d) · %d분 · HP %d%s%s" % [str(row.name), str(row.grade), int(row.min_level), str(row.cost_name),
-			int(row.cost), int(row.have), int(row.time_limit) / 60, int(row.boss_hp), reward, record_text]
-		if not str(row.held).is_empty(): info += " · " + str(row.held)
-		elif not bool(row.ready): info += " · " + str(row.reason)
+		var info: String = "%s [%s] · 혈맹 Lv.%d · %s %d개 (보유 %d) · %d분%s%s" % [str(row.name), str(row.grade), int(row.min_level), str(row.cost_name),
+			int(row.cost), int(row.have), int(row.time_limit) / 60, reward, record_text]
+		if str(row.held).is_empty() and not bool(row.ready): info += " · " + str(row.reason)
 		_label(info, line, 13, UI.TEXT if bool(row.ready) else UI.MUTED)
 		var raid_id: int = int(row.id)
 		if int(row.pending)>0:
 			_button("받기 (%d)" % int(row.pending),"ClanRaidClaim_%d" % raid_id,line,_claim.bind(raid_id))
-		_button("시작", "ClanRaidStart_%d" % raid_id, line, func() -> void: _raid_start(raid_id), bool(row.ready))
+		if not native:_button("시작", "ClanRaidStart_%d" % raid_id, line, func() -> void: _raid_start(raid_id), bool(row.ready))
