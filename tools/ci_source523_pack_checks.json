@@ -608,6 +608,10 @@
   "enhancement_roll_reuse_main_test": {
    "reason": "Needs the original 523 tables: 14 original rings enhanced with original scrolls on actual Main. After every roll the enchant list equals one built without kept rules, no other item gets a new record, and a refused save restores items, scrolls, Adena and the random state. Without the pack only the reuse conditions run (partial)."
   },
+  "flame_sanctuary_portals_main_test": {
+   "args": ["--flame-sanctuary"],
+   "reason": "Require the 화염의 성소 and 화염의 핵 portals in 숨겨진 결계의 숲: the walk there, level, price, a monster inside and the way home."
+  },
   "belief_tower_portal_main_test": {
    "reason": "Needs the original 523 tables, terrain and portal sprite: places the supplied 신념의 탑 1층 포털 (EarthObjectClass 5091 @ Territories 200341) in the 오만과 신념의 탑 village on actual Main, touches it with 299,999 and 1,000,000 아데나 (original refusal, then LandTeleport 14051 300,000 -> Territories 199524) and re-checks the 오만 1층 포털. Without the pack it reports skipped."
   },
