@@ -113,13 +113,13 @@ func _run() -> void:
 	var saved_bag: Dictionary = world.inventory.duplicate(true)
 	world.inventory.clear()
 	world.publish_hud(world.HUD_ITEMS)
-	var light: bool = world.over_attack_weight()
+	var over_before: bool = world.over_attack_weight()
 	if not heavy.is_empty():
 		world.inventory[heavy] = int(world.inventory.get(heavy, 0)) + maxi(1, (world._carrying_capacity() * 2) / maxi(1, heaviest))
 	counts = world.hud_publish_counts.duplicate()
 	world.publish_hud(world.HUD_ITEMS)
-	samples["over_attack_weight"] = [light, world.over_attack_weight()]
-	if check(not light and world.over_attack_weight(), "the bag publish updates the weight penalty (%s)" % str(samples.over_attack_weight)):
+	samples["over_attack_weight"] = [over_before, world.over_attack_weight()]
+	if check(not over_before and world.over_attack_weight(), "the bag publish updates the weight penalty (%s)" % str(samples.over_attack_weight)):
 		check(int(world.hud_publish_counts.speed_refreshes) == int(counts.speed_refreshes), "and keeps the speeds")
 		var light_speeds: Array = [world.player.equipment_move_speed_multiplier, world.player.attack_speed_multiplier]
 		world._update_hud()
