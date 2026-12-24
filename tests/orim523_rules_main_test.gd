@@ -157,11 +157,11 @@ func pickups() -> void:
 	if ck(spheres.size()==1,"the first healing sphere is there at 70 s: %d" % spheres.size()):
 		var sphere: TwilightMonster=spheres[0]
 		ck(play.cells_between(sphere.global_position,w.player.global_position)>3.0 and int(hero().hero_hp)==120,"it waits outside")
-		hero().spells={"2":0};play.orim_casters_key="";play.orim_ready.clear()
+		hero().spells={"2":0};play.orim_magic.clear(play)
 		sphere.global_position=w.player.global_position+Vector2(200,0)
 		for i: int in 12:await process_frame
 		ck(not sphere.dead,"the automatic magic leaves it alone")
-		hero().spells={};play.orim_casters_key=""
+		hero().spells={}
 		sphere.global_position=w.player.global_position+Vector2(60,0)
 		for i: int in 20:await process_frame
 		ck(int(hero().hero_hp)==220 and role_actors("HealingSphere").is_empty(),"walking up to it heals the original 100: %d" % int(hero().hero_hp))

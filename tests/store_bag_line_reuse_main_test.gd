@@ -154,6 +154,11 @@ class Probe extends "res://scripts/ui/original_ui/source_main_store_window.gd":
 # Isolate the display path from the private scene decoder. Same Main, stock,
 # catalogs, and originals-only buyback opening; only name batching changes.
 class Buyback extends Probe:
+	# The made-up names are on no original BuyList: the real answer is asked
+	# (its name lookups count below), then every row is kept for the grid.
+	func _buys(owner: Node,row: Dictionary) -> bool:
+		super._buys(owner,row)
+		return true
 	func _merchant_goods(_world: Object) -> Array:
 		_npc_buyback=true
 		return []
@@ -195,7 +200,7 @@ func compare_lookup() -> void:
 			var us: int=Time.get_ticks_usec()-started
 			scans=Lookup.miss_scans-scans
 			check(result.ok and store.line_stats.lookups==32 and store.bag_rows().size()==200,"real buyback default page")
-			check(scans==(0 if repeat else (2 if batched else 64)),"miss scans "+str(scans))
+			check(scans==(0 if repeat else (2 if batched else 400)),"miss scans "+str(scans))
 			var keys: Array=[]
 			for line: int in store._line_pool:keys.append(store._line_pool[line].key)
 			if grids.is_empty():grids=keys
@@ -352,6 +357,8 @@ class IconScenes extends Scenes:
 class IconStore extends "res://scripts/ui/original_ui/source_main_store_window.gd":
 	var slice_us: Dictionary={}
 	var decode_us:=0
+	# As in Buyback: made-up pictures, not goods a merchant buys.
+	func _buys(_owner: Node,_row: Dictionary) -> bool:return true
 	func _paint_bag_icons() -> int:
 		var start:=Time.get_ticks_usec()
 		var result:=super._paint_bag_icons()
