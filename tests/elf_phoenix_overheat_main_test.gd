@@ -348,7 +348,7 @@ func blade_form() -> void:
 
 func dance(target: TwilightMonster) -> bool:
 	world.mp = 3000
-	return play(PHOENIX, target, 0.5) and check(fire.dancing(), "it dances: " + said)
+	return check(play(PHOENIX, target, 0.5) and fire.dancing(), "it dances: " + said)
 
 func blade_ends() -> void:
 	arrange([PHOENIX, OVERHEAT])
