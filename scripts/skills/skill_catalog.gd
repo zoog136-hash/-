@@ -924,7 +924,7 @@ func approx_transform_for(id: String) -> Dictionary:
 	var resolved: Dictionary = _resolved_reference(by_id[id])
 	var transform: Dictionary = resolved.get("approx_transform", {})
 	if transform.is_empty(): return {}
-	return transform.merged({"record":id, "child":source523.approx_child_spell(int(transform.to_spell), source523.ACTIVE_CHAIN_DEPTH, spell_swaps())})
+	return transform.merged({"record":id, "child":source523.follow_chain(int(transform.to_spell), source523.ACTIVE_CHAIN_DEPTH, spell_swaps())})
 
 ## Active TWILIGHT 근사 invoke options of learned passives at this level/weapon.
 func approx_invoke_list() -> Array:
