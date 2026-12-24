@@ -19,6 +19,7 @@ const InventoryView=preload("res://scripts/ui/original_ui/source_main_inventory_
 const InventoryImages=preload("res://scripts/ui/original_ui/source_main_inventory_images.gd")
 const QuickslotView=preload("res://scripts/ui/original_ui/source_main_quickslot_view.gd")
 const QuickslotImages=preload("res://scripts/ui/original_ui/source_main_quickslot_images.gd")
+const Alignment=preload("res://scripts/ui/original_ui/source_main_alignment.gd")
 const PrimaryStats=preload("res://scripts/ui/original_ui/source_main_primary_stats.gd")
 const SourceButton=preload("res://scripts/ui/original_ui/source_button.gd")
 const ButtonRouter=preload("res://scripts/ui/original_ui/source_button_router.gd")
@@ -148,6 +149,8 @@ var _primary_stats_scene: Node2D
 var _primary_stats_result: Dictionary={}
 var _primary_stats_model: Dictionary={}
 var _primary_stats_attempted: bool=false
+## The player's alignment beside the attack value (null: not mounted yet).
+var _alignment: RefCounted
 var _native_buttons: RefCounted
 var _auto_message: RefCounted
 var _auto_message_scene: Node2D
@@ -1677,6 +1680,7 @@ const FEATURE_WINDOW_PATHS={
 	"gacha_craft":"res://scripts/ui/original_ui/source_main_gacha_craft_window.gd",
 	"combat_log":"res://scripts/ui/original_ui/source_main_combat_log.gd",
 	"elf_defense":"res://scripts/ui/original_ui/source_main_elf_defense_window.gd",
+	"siege":"res://scripts/ui/original_ui/source_main_siege_window.gd",
 }
 var _feature_windows: Dictionary={}
 var _awakening_review_pack: RefCounted
@@ -2580,7 +2584,27 @@ func apply_player_values(level: int, hp: int, max_hp: int, mp: int, max_mp: int,
 	if first:refresh_primary_stats()
 	if gold_changed:_refresh_wallet(true)
 
+## Hud_CharInfo's alignment icon and number, read with every full publish and
+## with the AI users' once-a-second name refresh (a purple name runs out);
+## nothing is written while both are unchanged.
+func refresh_alignment() -> void:
+	var hud: Node=_hud.get_ref() if _hud!=null else null
+	var world: Node=hud.get_parent() if hud!=null else null
+	var users: Variant=world.get("ai_users") if world!=null else null
+	if not is_instance_valid(_char_scene) or not users is Object or not users.get("state") is Object:return
+	var value: int=users.state.alignment("player")
+	var purple: bool=users.state.is_purple("player")
+	if _alignment==null:
+		_alignment=Alignment.new()
+		_alignment.mount(_coordinates,_pack,HEADER,HEADER_PROJECT)
+		_alignment.show_value(value,purple)
+		# Without the records the HUD stays as it was; said once.
+		if not _alignment.problem.is_empty():print("ALIGNMENT_HUD not shown: ",_alignment.problem)
+		return
+	_alignment.show_value(value,purple)
+
 func refresh_primary_stats() -> Dictionary:
+	refresh_alignment()
 	var owned_before: bool=_chrome_owned("stats")
 	var result: Dictionary=_refresh_primary_stats()
 	if _chrome_owned("stats")!=owned_before:_sync_chrome("stats")
