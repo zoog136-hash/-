@@ -2,6 +2,7 @@ extends Node
 ## One Android report per game run, independent of loading/world scene changes.
 const HITCH = preload("res://scripts/boot/frame_hitch_log.gd")
 const BANDS = preload("res://scripts/boot/frame_hitch_bands.gd")
+const DRAWS = preload("res://scripts/boot/frame_hitch_draws.gd")
 const BOOT_LOG = preload("res://scripts/boot/boot_progress_log.gd")
 const SEED_ADOPTION = preload("res://scripts/resources/current523_seed_adoption.gd")
 const DOWNLOADS = preload("res://scripts/boot/performance_report_downloads.gd")
@@ -129,6 +130,7 @@ func _snapshot(state: String) -> Dictionary:
 	var hitch: Dictionary = HITCH.summary()
 	hitch["bands"] = BANDS.band_summary()
 	hitch["causes"] = BANDS.cause_summary()
+	hitch["draws"] = DRAWS.summary()
 	hitch["over_50ms"] = _over_50ms
 	return {"schema":1, "session":_session, "started_unix_utc":_started_unix,
 		"captured_unix_utc":int(int(captured.realtime_usec) / 1000000), "capture":state,
@@ -200,6 +202,9 @@ static func write_private(directory: String, report: Dictionary) -> bool:
 	var session: String = str(report.get("session", ""))
 	if not valid_session(session): return false
 	var bytes: PackedByteArray = JSON.stringify(report).to_utf8_buffer()
+	if bytes.size() > MAX_REPORT_BYTES and report.get("hitch_log") is Dictionary and report.hitch_log.erase("draws"):
+		# The rest of the report is worth more than its newest part.
+		bytes = JSON.stringify(report).to_utf8_buffer()
 	if bytes.size() > MAX_REPORT_BYTES: return false
 	if DirAccess.make_dir_recursive_absolute(directory) != OK: return false
 	var path: String = directory.path_join(_file_name(session))
@@ -318,6 +323,8 @@ static func clean_snapshot(snapshot: Dictionary) -> Dictionary:
 	if not totals.is_empty(): log["bands"] = totals
 	var causes: Dictionary = _causes(raw_log.get("causes"))
 	if not causes.is_empty(): log["causes"] = causes
+	var draws: Dictionary = DRAWS.clean(raw_log.get("draws"), _label, _number)
+	if not draws.is_empty(): log["draws"] = draws
 	result.hitch_log = log
 	return result
 
