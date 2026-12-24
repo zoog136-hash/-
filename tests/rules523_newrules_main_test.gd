@@ -14,10 +14,15 @@ const CLAN = preload("res://scripts/clan523/clan523.gd")
 const STACK = preload("res://scripts/loot/current523_native_stack.gd")
 const INV = preload("res://scripts/loot/patch523_item_inventory.gd")
 const CLASSES = preload("res://scripts/characters/class_catalog.gd")
+const WALLETS = preload("res://scripts/loot/currency_drops.gd")
 const CANDLE := 1122
 const STATS := ["str","dex","con","int","wis","cha"]
 ## ClanRaidClass -> the grade S box (ItemClass).
 const BOXES := {1:372478,32:372538,42:372598,74:372658,93:372718,121:372778,133:372838}
+## A grade S box gives the same amount of each production coin (명예, 변신 제작,
+## 마법인형 제작, 성물 제작): LuckyBagEntityView.
+const CONTENTS := [3631, 3242, 3252, 246058]
+const AMOUNTS := {1:3000,32:4000,42:6000,74:12000,93:20000,121:25000,133:30000}
 var world: Node
 var checks: int = 0
 var failures: Array[String] = []
@@ -61,6 +66,9 @@ func held(item_id: int) -> int:
 		if int(world.item_instances[uid].get("record", {}).get("source_item_class_id", 0)) == item_id: total += int(STACK.proof(world, uid).get("remaining", 0))
 	return total
 
+func balance(item_id: int) -> int:
+	return int(world.inventory.get(WALLETS.WALLET_ITEM_CLASS_IDS.find_key(item_id), 0))
+
 func reference(item_id: int) -> String:
 	for uid: String in world.item_instances:
 		if int(world.item_instances[uid].get("record", {}).get("source_item_class_id", 0)) == item_id: return str(world.item_instances[uid].name) + "@@@" + uid
@@ -96,10 +104,10 @@ func raid_boxes() -> void:
 		world._load_game(true)
 		clan = world.clan523
 		check(held(BOXES[id]) == 1 and int(clan.state.raid.clears[str(id)]) == 1 and not clan.state.raid.has("pending_rewards") and not raid.claim_reward(id).ok, "raid %d: a reload keeps one box and owes nothing" % id)
-		var bag: Dictionary = world.inventory.duplicate()
-		var gold: int = world.gold
+		var before: Array = CONTENTS.map(balance)
 		var result: Dictionary = STACK.try_use(world, reference(BOXES[id]).get_slice("@@@", 0), reference(BOXES[id]).get_slice("@@@", 1))
-		check(result.get("ok", false) and held(BOXES[id]) == 0 and (world.inventory.size() >= bag.size() or world.gold > gold or world.inventory != bag), "raid %d: the box opens: %s" % [id, result.get("message", result.get("reason", ""))])
+		var gained: Array = range(CONTENTS.size()).map(func(i: int) -> int: return balance(CONTENTS[i]) - before[i])
+		check(result.get("ok", false) and held(BOXES[id]) == 0 and gained.all(func(amount: int) -> bool: return amount == AMOUNTS[id]), "raid %d: the box opens and gives its four rows %s: %s" % [id, gained, result.get("message", result.get("reason", ""))])
 		opened[id] = str(result.get("message", ""))
 	evidence["opened"] = opened
 	# A failed result save pays nothing; the retry pays once.
@@ -240,6 +248,13 @@ func stat_reset() -> void:
 		var sum: int = total()
 		var plan: Dictionary = load("res://scripts/growth/stat_reset523.gd").quote(world)
 		check(plan.get("points") == 6 and plan.get("base") == initial(job) and total() == sum, "%s: 6 points and the class base" % job)
+	# A character from before class creation started from 18/12/16/8/10/9: its
+	# total stays too.
+	invested("기사", {}, 2)
+	for i: int in 6: world.set(STATS[i] + "_stat", [18,12,16,8,10,9][i])
+	points = total()
+	var plan_old: Dictionary = load("res://scripts/growth/stat_reset523.gd").quote(world)
+	check(int(plan_old.points) + int(plan_old.base.values().reduce(func(sum: int, value: int) -> int: return sum + value, 0)) + 2 == points, "an old character keeps its total")
 	invested("기사", {"str":20}, 0)
 	points = total()
 	world._activate_inventory_impl(reference(CANDLE), false)
