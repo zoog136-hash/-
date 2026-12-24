@@ -1530,6 +1530,14 @@ func show_bonus_picture(skill: Dictionary, kind: String, point: Vector2) -> bool
 		if entry.type.get("Name") == kind: return world.player.original_source_preview.notify_current_source_table_effect("Bonus", entry.bonus, "Value", point, 0)
 	return false
 
+## 매직 마스터: its buff names a picture for the staff's normal attack
+## (AttackEffectSpriteID 18951, AttackEffectWeaponTypeID 5). Shown on the struck
+## target; the original's place for it is not recorded in the tables.
+func _show_attack_effect(target: TwilightMonster, attack: Dictionary, source_skill: Dictionary) -> void:
+	if not ORIGINAL_PROCS._normal(attack, source_skill) or not is_instance_valid(target): return
+	var buff: Dictionary = world.active_skill_buffs.get("매직 마스터", {})
+	if buff.get("reference_magic_normal", false) and world._current_attack_kind() == "magic": show_bonus_picture({"id":buff.skill_id}, "AttackEffectSpriteID", target.global_position)
+
 ## The sprite of one row of a small original table, on the player.
 func show_table_picture(table: String, id: int, field: String, action: int = -1) -> bool:
 	return world.player.original_source_preview.notify_current_source_table_effect(table, preload("res://scripts/resources/current523_definition_rows.gd").row(table, id), field, world.player.global_position, 0, action)
@@ -2017,6 +2025,7 @@ func trigger(event: String, target: TwilightMonster, source_skill: Dictionary = 
 			"proc":
 				if not local_effect and event == "on_skill" and str(source_skill.get("school", "")) != str(skill.get("trigger_school", "rune")): continue
 				if skill.has("heal"): heal(skill, int(skill.heal))
+				if event == "on_kill": original_procs.show_drain(id, "KillNPCDrainEffectSpriteID")
 				if skill.has("mana"):
 					world.mp = mini(world._effective_max_mp(), world.mp + int(skill.mana))
 					_emit_fx(id, "impact", world.player.global_position)
@@ -2034,6 +2043,7 @@ func trigger(event: String, target: TwilightMonster, source_skill: Dictionary = 
 	if event == "on_hit":
 		approx_attack_spells(target, attack)
 		original_procs.on_attack(target, attack, source_skill, true)
+		_show_attack_effect(target, attack, source_skill)
 		gunner.on_attack(target, attack, source_skill)
 	if event == "on_hit" and is_instance_valid(target) and not target.dead:
 		if source_skill.is_empty() and world.job_class in ["암흑기사","신성검사"]:
