@@ -16,6 +16,9 @@
   "ai_user_critical_effect_main_test": {
    "reason": "AI 유저 치명타가 몬스터와 같은 원본 치명타 그림을 그리는지 실제 Main에서 확인"
   },
+  "gunner_spells523_main_test": {
+   "reason": "총사 523 스킬 11개의 습득·비용·확률·효과·해제를 원본 행과 실제 Main에서 확인"
+  },
   "original_proc_warrior_main_test": {
    "reason": "투사 발동 패시브의 확률·위력·효과를 원본 행과 실제 Main에서 확인"
   },
