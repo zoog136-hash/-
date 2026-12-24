@@ -5,6 +5,10 @@
    "timeout": 600,
    "reason": "원본 팩·523 표 필요: ON/OFF 스킬이 무기나 재료 때문에 발동하지 않는 이유를 실제 Main에서 터치로 확인한다(전환·무기 교체 1회·불러오기 무음·상세·스킬창 두 번 누르기). Main을 두 번 열어 기본 제한보다 오래 걸린다."
   },
+  "auto_hunt_settings_main_test": {
+   "timeout": 600,
+   "reason": "설정 > 자동 사냥 제어: 최소 잔여 MP 경계에서 원본 공격 스킬이 실제 AUTO 단계로 나가는지 확인. 팩이 없으면 규칙과 대상 순서만 돈다."
+  },
   "loot_settings_main_test": {
    "timeout": 600,
    "reason": "설정 > 자동 획득: 물약·주문서 4칸·기타 4칸·장비 등급을 원본 ItemAcquisition 표와 실제 드롭 12종으로 실제 Main에서 확인. 팩이 없으면 등급·순서·무게만 돈다."
@@ -376,6 +380,10 @@
   "tower_village_first_main_test": {
    "args": ["--tower-village"],
    "reason": "Require that every way into 오만의 탑 / 신념의 탑 starts in their village, on the original tables and actual Main."
+  },
+  "tower_schedule_scroll_main_test": {
+   "args": ["--tower-schedule"],
+   "reason": "Require that an AUTO schedule returns to a tower floor with that floor's scroll and stops in town without one, on actual Main."
   },
   "competition_dungeon523_test": {
    "args": ["--competition-terrain=installed"],
