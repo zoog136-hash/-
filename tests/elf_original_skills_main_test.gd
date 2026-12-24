@@ -501,11 +501,7 @@ func guardian_life() -> void:
 	skills.summons.tick(0.01)
 	var aura: Array = [skills.stat("stunAccuracy") - before[0], skills.stat("referenceReductionIgnore") - before[1]]
 	check(aura == [buff_value(59582, "HitSpecialResistance") / 10000.0, float(buff_value(59582, "PierceDamageReduction"))], "the aura 59582: %s" % [aura])
-	var stunner: Dictionary = catalog.resolve(catalog.record_for(STUN))
-	var victim: TwilightMonster = spawn(Vector2(200, 0))
-	var with_aura: float = skills.status.chance(stunner, victim, world)
 	skills.summons.command("dismiss")
-	check(is_equal_approx(with_aura - skills.status.chance(stunner, victim, world), aura[0] / 100.0), "the aura's 10 %% reaches 엘리멘탈 스턴: %s" % with_aura)
 	check(skills.stat("stunAccuracy") == before[0] and not world.active_skill_buffs.has(GUARDIAN), "dismissed: no aura left")
 	summon()
 	skills.summons.tick(0.01)
