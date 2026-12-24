@@ -63,6 +63,7 @@ func _exercise() -> void:
 	world.hud._close_workspace()
 	await frames()
 	await _merchant(worn, copies)
+	await _purchase_screen()
 	pack_ran = true
 
 func _marked(reference: String) -> bool:
@@ -110,6 +111,34 @@ func _open_trade() -> bool:
 		await frames()
 		return check(ui.store_window_is_open() and ui._store_window.sells(), "the original merchant window opens and buys")
 	return check(false, "the start town places a buyer")
+
+## A merchant with goods (audit trade-11, trade-13): the bundle count and the
+## owned count never share their place, and a 소지품 tab keeps Max 49.9/82.9%.
+func _purchase_screen() -> void:
+	for npc: Dictionary in world.field_map.data.get("npc_spawn", []):
+		if not "shop" in npc.get("source523_actions", []) or str(npc.get("name", "")).contains("잡화상인"): continue
+		world.player.global_position = Vector2(float(npc.position[0]) + 40.0, float(npc.position[1]))
+		world._open_town_npc_function(npc)
+		await frames()
+		var window: RefCounted = ui._store_window
+		if window == null or not window.is_open() or not window._goods.any(func(entry: Dictionary) -> bool: return int(entry.bundle) > 1): continue
+		evidence["bundle merchant"] = npc.name
+		var both: int = 0
+		for entry: Dictionary in window._goods:
+			for owned: int in [0, 7]:
+				var label: Dictionary = window._owned_label(entry, owned)
+				if label.get("visible", true) and (int(entry.bundle) > 1 or owned == 0): both += 1
+		check(both == 0, "no row shows two numbers in one place or a bare 0")
+		await shot("bundle-merchant")
+		var max_shown: Callable = func() -> bool: return is_instance_valid(window.weight_max.scene) and window.weight_max.scene.is_visible_in_tree()
+		check(max_shown.call(), "Max 49.9 / 82.9% are there")
+		if await _hit(_button_for(window._scene, "_set_tab", ["all"]), "소지품 tab at a merchant with goods"):
+			check(max_shown.call() and window._tab == "all" and not window.bag_rows().is_empty(), "they stay after a 소지품 tab is chosen")
+			window.refresh()
+			check(max_shown.call(), "and after the window redraws")
+		window.close()
+		return
+	check(false, "a merchant in the start town sells bundles")
 
 ## The list and the sale agree in both directions.
 func _agrees(window: RefCounted, label: String) -> void:
