@@ -24,6 +24,7 @@ class FakeHud extends Node:
 	var v20_ain_state: Dictionary = {}
 	var v20_leaf_button: Button
 	var v20_ain_panel: Control
+	var v20_ain_open: Variant = null
 	func _toggle_ain_window() -> void: v20_ain_panel.visible = not v20_ain_panel.visible
 
 func check(ok: bool, label: String) -> void:
@@ -52,6 +53,18 @@ func _initialize() -> void:
 		var off: Dictionary = inner.bindings.get(BLESSING.BUFF_OFF, {})
 		check(on.get("role") == "source_text" and on.get("text") == "드래곤의 보호 버프 적용 중 (3일)" and on.get("visible") == true and off.get("visible") == false, "an active 용옥 shows the on row with its days")
 		check(str(inner.bindings[4560].text) == "400%" and str(inner.bindings[4232].text) == "150%", "the rates stay the existing HUD conversion")
+		var rows: Array = [5292, 4932, BLESSING.CHARGE_BONUS]
+		check(rows.all(func(offset: int) -> bool: return scope.has(offset)), "the 60레벨 and 추가 충전 rows are in the tooltip")
+		check(str(inner.bindings[BLESSING.CHARGE_BONUS].text) == "85lv 도달 필요", "without a bonus the row keeps the original words")
+		check(not scope.has(5652) and not scope.has(288), "아데나 획득 보너스 and the auto-recharge bar have no rule here")
+	hud.v20_ain_state["item_charge_bonus_pct"] = 200
+	check(BLESSING.source_state(hud).info.bonus_text == "200%", "from level 85 the row shows the bonus the charge items get")
+	# The balloon follows the leaf's own open flag, not the fallback panel.
+	hud.v20_ain_panel.visible = false
+	hud.v20_ain_open = true
+	check(BLESSING.source_state(hud).info_visible == true, "the balloon opens while the fallback panel stays hidden")
+	hud.v20_ain_open = false
+	check(BLESSING.source_state(hud).info_visible == false, "and closes with it")
 	hud.v20_ain_state = {"blessing":1200,"exp_rate":4.0,"adena_rate":1.5,"dragon_orb_remaining":0}
 	var idle: Dictionary = BLESSING.build(FakePack.new(), hud)
 	if idle.get("ok", false):

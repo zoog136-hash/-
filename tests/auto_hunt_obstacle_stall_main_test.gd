@@ -107,6 +107,10 @@ func watch_attacks() -> void:
 
 func equip(job: String) -> void:
 	world.level = 80
+	# Original monster dice kill the bare fixture character between two parts of
+	# the test, and a dead one never hunts. This test is about obstacles.
+	world.max_hp = 100000000
+	world.hp = world.max_hp
 	var catalog: Object = world.original_skills.catalog
 	var type: String = {"기사":"한손검", "요정":"활", "마법사":"지팡이"}.get(job, "한손검")
 	for item: Variant in world.catalog_db.get("아이템", []):
@@ -437,7 +441,9 @@ func chosen_unreachable(rect: Rect2i, turn: int, tapped: bool) -> Dictionary:
 			continue
 		row["landed"] = landed - before
 		row["others_hunted"] = hunted_ids.keys().filter(func(id: int) -> bool: return id != monster.get_instance_id()).size()
-		row["left"] = world.auto_target != monster
+		# AUTO may look at the same monster again once its exclusion ends, which can
+		# be the very moment the time is up: hunting another one is leaving it.
+		row["left"] = world.auto_target != monster or (not tapped and int(row.others_hunted) > 0)
 		row["told"] = int(world._auto_stall_watch._noticed_ms) >= began
 		row["still_chosen"] = world.world_interactions.primary_monster() == monster
 		p.set_auto_enabled(false)
@@ -462,11 +468,28 @@ func on_screen(monster: TwilightMonster) -> bool:
 func watch_choice() -> bool:
 	if chosen_one == null or world.world_interactions.primary_monster() == chosen_one: return false
 	var there: bool = live(chosen_one)
+	var p: TwilightPlayer = world.player
+	print("AUTO_HUNT_OBSTACLE_RELEASED ", JSON.stringify({"player":str(p.global_position), "monster":str(chosen_one.global_position) if there else "", "loot":str(world.loot_pickup.get("mode")), "path_end":str(p.click_path[-1]) if not p.click_path.is_empty() else "", "path_left":p.click_path.size() - p.path_index, "roam":p.auto_roaming_navigation, "bound":restraint()}))
 	released = {"on_screen":there and on_screen(chosen_one), "gone":not there, "others":hunted_ids.keys().filter(func(id: int) -> bool: return id != chosen_id).size()}
 	return true
 
 ## Instance ids AUTO aimed at while observe() ran.
 var hunted_ids: Dictionary[int, bool] = {}
+
+## What a monster's original spell forbids the player now ("" = nothing). Such a
+## player cannot act (BuffClass 11131 of the field boss NpcClass 407: 3 to 8 s), so that time is not
+## AUTO standing beside an obstacle: it restarts the stall clock, and the report
+## says how many frames and which BuffClass it was.
+var restrained: Dictionary = {}
+
+func restraint() -> String:
+	var p: TwilightPlayer = world.player
+	if p.is_stunned(): return "stunned"
+	if p.is_feared(): return "feared"
+	if p.is_held(): return "held"
+	for field: String in ["CannotAttack", "CannotMove"]:
+		if world.patch523_npc_spells.blocks(field): return field
+	return ""
 
 ## Runs play; returns the longest time without movement or a landed attack.
 func observe(seconds: float, until_hit: bool, landed_before: int) -> Dictionary:
@@ -494,7 +517,11 @@ func observe(seconds: float, until_hit: bool, landed_before: int) -> Dictionary:
 		if live(world.auto_target): hunted_ids[world.auto_target.get_instance_id()] = true
 		if tracing and frames % 6 == 0: trace()
 		var now: int = Time.get_ticks_msec()
-		var idle_on_purpose: bool = str(world.loot_pickup.get("mode")) == "auto"
+		var bound: String = restraint()
+		if not bound.is_empty():
+			var cause: String = "%s %s" % [bound, world.patch523_npc_spells.player_buffs.keys()]
+			restrained[cause] = int(restrained.get(cause, 0)) + 1
+		var idle_on_purpose: bool = str(world.loot_pickup.get("mode")) == "auto" or not bound.is_empty()
 		if p.global_position.distance_to(anchor) > STALL_DISTANCE or landed != seen or idle_on_purpose:
 			if landed != seen and first < 0.0: first = (now - began) / 1000.0
 			if stalled: stalled_seconds += (now - since) / 1000.0
@@ -537,7 +564,7 @@ func note_stall() -> void:
 	var t: Variant = world.auto_target
 	var near: int = world._reachable_target_candidates(INF, true, true).size()
 	trace()
-	print("AUTO_HUNT_OBSTACLE_STALL ", JSON.stringify({"dead":world.death_recovery.blocked(), "hp":world.hp, "auto":p.auto_enabled, "stunned":p.is_stunned(), "npc":world.world_interactions.primary_is_npc(), "selected":world.world_interactions.selections.size(), "pointer":world.world_interactions.pointer, "refused":world._player_attack_refused(t, world._current_attack_kind(), true) if live(t) else false, "player":str(world.field_map.world_to_cell(p.global_position) + world.field_map.coordinates.origin), "target":live(t), "candidates_near":near,
+	print("AUTO_HUNT_OBSTACLE_STALL ", JSON.stringify({"dead":world.death_recovery.blocked(), "hp":world.hp, "auto":p.auto_enabled, "stunned":p.is_stunned(), "bound":restraint(), "npc":world.world_interactions.primary_is_npc(), "selected":world.world_interactions.selections.size(), "pointer":world.world_interactions.pointer, "refused":world._player_attack_refused(t, world._current_attack_kind(), true) if live(t) else false, "player":str(world.field_map.world_to_cell(p.global_position) + world.field_map.coordinates.origin), "target":live(t), "candidates_near":near,
 		"cells":world._weapon_cell_distance(t) if live(t) else -1, "sight":world._has_line_of_sight_world(p.global_position, t.global_position) if live(t) else false,
 		"path":p.click_path.size() - p.path_index, "roam":p.auto_roaming_navigation, "searching":world.auto_search_candidates.size(), "failed":world.auto_target_failed_paths.size(), "excluded":world.auto_target_stuck_until.size(), "message":world.hud.message_label.text, "pending":world.pending_attack.size(), "timer":world.auto_attack_timer, "loot":str(world.loot_pickup.get("mode"))}))
 
@@ -569,6 +596,8 @@ func _run() -> void:
 	for value: String in OS.get_cmdline_user_args(): given = given or value.begins_with("--source523-pack=")
 	var report: Dictionary = {}
 	if given: report = await play()
+	report["restrained_frames"] = restrained
+	if given: check(not world.death_recovery.blocked(), "the hunting character lived to the end")
 	print("AUTO_HUNT_OBSTACLE_RESULT ", JSON.stringify(PRESENCE.skipped({"checks":checks, "failures":failures, "report":report}, given, "AUTO beside original obstacles on actual Main")))
 	target_probe.free()
 	if is_instance_valid(world): world.queue_free()
