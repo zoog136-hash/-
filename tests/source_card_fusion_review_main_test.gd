@@ -102,6 +102,7 @@ func fusion_category(w: Node, category: String) -> void:
 		var box: Node = w.hud.get_node_or_null("Root/TwilightConfirmation")
 		if not check(is_instance_valid(box) and box.get_script()==REVIEW,"original Common_MessageBox for the selected quantity"): break
 		check(calls.is_empty() and _ledger(w)==before and w.card_draw_fusion.rng.state==rng,"opening the review never rolls or pays")
+		check(count>1 or str(box._pages[0]).contains("소모하시겠습니까?\n최초 획득 1장은 보존됩니다.\n실패하면"),"each sentence of the review has its own line: "+str(box._pages[0]))
 		if count==1 and category=="변신":
 			await _confirm(w.hud,true)
 			check(calls.is_empty() and _ledger(w)==before and w.card_draw_fusion.rng.state==rng,"cancelling single fusion preserves duplicates")

@@ -161,4 +161,5 @@ func _castle_section() -> void:
 			_button("공성 선포 · %d 아데나"%war.RULES.data().cost,"CastleDeclare",body,func()->void:act.call(war.declare()))
 		else:_label(problem,body,13,UI.MUTED)
 	if not (now.last as Dictionary).is_empty():_label("지난 공성: %s 혈맹 승리 (%s)"%[war.side_name(str(now.last.winner)),str(now.last.reason)],body,12,UI.MUTED)
+	_button("켄트 성 관리 · 성주 혜택","CastleManage",body,func()->void:hud.open_kent_castle523())
 	_label("선포(일 19:00~20:00) → 성문 또는 서문·동문 파괴 → 수호탑 파괴 → 변신을 풀고 면류관 획득 → 20분 수호. 성을 가진 쪽이 그대로 30분을 지키면 수성입니다. 성문과 탑은 한 번 맞을 때마다 HP가 1씩 줄어듭니다.",body,12,UI.MUTED)
