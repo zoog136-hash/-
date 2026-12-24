@@ -20,6 +20,13 @@ const AGGRESSIVE_FIRST_KEY="control/ListView_Search/Panel_3"
 const POWER_SAVE_KEY="control/ListView_AutoControl/Panel_12"
 ## 퀵 슬롯 우선 순위 사용: AUTO skills in slot order, or in a new random order per pass.
 const SLOT_ORDER_KEY="game/ListView/Panel_Priority"
+## 게임 > 대상 선택 상태 유지 / 픽업 셀렉터 사용 / 버추얼 패드 대상 선택.
+const KEEP_TARGET_KEY="game/ListView/Panel_Maintain"
+const PRESS_NAME_KEY="game/ListView/Panel_Selecter"
+const PAD_SELECT_KEY="game/Nd_Select"
+const PAD_RANK_KEY="game/Nd_Select/Nd_Rank/"
+## 5 순위 퀘스트 몬스터: nothing to choose (pad_target_ranks).
+const PAD_QUEST_RANK=5
 ## 조작 > 자동 사냥 제어 (auto_hunt_rules).
 const HP_MIN_KEY="control/ListView_AutoControl/Panel_Hp_Minimum"
 const MP_MIN_KEY="control/ListView_AutoControl/Panel_Mp"
@@ -152,6 +159,13 @@ static func search_radius_cells(default_cells: int) -> int:
 	var choice: String=str(value(SEARCH_KEY,"60"))
 	if not SEARCH_RADIUS.has(choice):return default_cells
 	return int(SEARCH_RADIUS[choice])
+
+## The ticked ranks of 버추얼 패드 대상 선택, in order.
+static func pad_ranks() -> Array[int]:
+	var ranks: Array[int]=[]
+	for rank: int in range(1,7):
+		if rank!=PAD_QUEST_RANK and enabled(PAD_RANK_KEY+str(rank),false):ranks.append(rank)
+	return ranks
 
 static func loot_grade(key: String) -> int:
 	return int(LOOT_GRADES.get(str(value(key,"All")),0))

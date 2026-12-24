@@ -44,6 +44,10 @@ var last_ground_click: Dictionary = {}
 var ground_click_count: int = 0
 var attack_once: Dictionary = {}
 var _pad_front: Dictionary = {}
+var _pad_pressed: bool = false
+var pad_ranks := preload("res://scripts/input/pad_target_ranks.gd").new()
+## 픽업 셀렉터 사용: the target whose name shows while it is held.
+var _named_target: Dictionary = {}
 
 func configure(owner_world: Node) -> void:
 	world = owner_world
@@ -262,18 +266,22 @@ func in_view(entry: Dictionary) -> bool:
 ## button can choose one that is not on screen yet: it stays until it has been
 ## seen, so the player still walks to it. A target
 ## the equipment effect locks cannot be changed by walking away either.
+## 대상 선택 상태 유지 On keeps the monsters; an NPC is still let go, since AUTO and
+## the attack button wait while one is selected.
 func _release_out_of_view() -> void:
+	var keep: bool = OPTION_PREFS.enabled(OPTION_PREFS.KEEP_TARGET_KEY,false)
 	var locked: Node = world._equipment523_locked_target()
 	var counts: Dictionary[String, int] = {}
 	var gone: Dictionary[String, bool] = {}
 	for entry: Dictionary in selections:
 		var shown: bool = in_view(entry)
 		if shown: entry["seen"] = true
+		if keep and entry.kind == "monster": continue
 		if shown or not bool(entry.get("seen", false)) or (locked != null and entry.kind == "monster" and entry.actor.get_ref() == locked): continue
 		counts[entry.key] = int(_out_of_view.get(entry.key, 0)) + 1
 		if counts[entry.key] >= OUT_OF_VIEW_CHECKS: gone[entry.key] = true
 	var loose: TwilightMonster = null
-	if selections.is_empty() and not world.player.auto_enabled and is_instance_valid(world.selected_monster) and world.selected_monster != locked: loose = world.selected_monster
+	if not keep and selections.is_empty() and not world.player.auto_enabled and is_instance_valid(world.selected_monster) and world.selected_monster != locked: loose = world.selected_monster
 	if loose != null and not monster_in_view(loose):
 		var key: String = str(monster_entry(loose).key)
 		counts[key] = int(_out_of_view.get(key, 0)) + 1
@@ -309,6 +317,7 @@ func promote(key: String) -> void:
 		if selections[index].key == key:
 			var entry: Dictionary = selections[index]
 			selections.remove_at(index)
+			entry.erase("ranked") # chosen by hand now
 			selections.push_front(entry)
 			_sync_primary()
 			_refresh()
@@ -321,15 +330,43 @@ func _pad_available() -> bool:
 
 func _remember_pad_front() -> void:
 	_pad_front = selections[0] if selections.size() > 1 and _pad_available() else {}
+	_pad_pressed = _pad_available()
 
 func _rotate_pad_selection() -> void:
 	var front: Dictionary = _pad_front
+	var pressed: bool = _pad_pressed
 	_pad_front = {}
-	if front.is_empty() or not _pad_available() or not OPTION_PREFS.enabled("game/Nd_Select",true): return
+	_pad_pressed = false
+	if not _pad_available() or not OPTION_PREFS.enabled(OPTION_PREFS.PAD_SELECT_KEY,true): return
 	prune()
+	if front.is_empty():
+		if pressed and selections.size() < 2: _select_by_rank()
+		return
 	if selections.size() < 2 or not is_same(front, selections[0]): return
 	cancel_attack_once()
 	selections.append(selections.pop_front())
+	_sync_primary()
+	_refresh()
+
+## One target at a time: the pick replaces the selection, so taps go on through
+## the ranks. Nothing found keeps what is selected.
+func _select_by_rank() -> void:
+	var target: TwilightMonster = pad_ranks.next(self, world)
+	if target == null: return
+	cancel_attack_once()
+	selections.clear()
+	var entry: Dictionary = monster_entry(target)
+	entry["ranked"] = true
+	append_target(entry)
+
+## A target the pad's ranks picked, not the player's own finger: AUTO drops one
+## it cannot reach, as it does with its own.
+func primary_is_ranked() -> bool:
+	return not selections.is_empty() and bool(selections[0].get("ranked", false))
+
+func release_ranked() -> void:
+	if not primary_is_ranked(): return
+	selections.pop_front()
 	_sync_primary()
 	_refresh()
 
@@ -479,6 +516,7 @@ func begin(event: InputEvent) -> void:
 	previous = origin
 	dragging = false
 	first_target = _target_at(origin)
+	if OPTION_PREFS.enabled(OPTION_PREFS.PRESS_NAME_KEY,false): _show_held_name(first_target)
 	hold_clock = 0.0
 	hold_repeats = 0
 	gesture_before = {}
@@ -488,10 +526,25 @@ func begin(event: InputEvent) -> void:
 	gesture_section = str(world.hud.active_section)
 	get_viewport().set_input_as_handled()
 
+func _show_held_name(entry: Dictionary) -> void:
+	if not _named_target.is_empty(): _set_held_name(_named_target, false)
+	_named_target = entry
+	if not entry.is_empty(): _set_held_name(entry, true)
+
+func _set_held_name(entry: Dictionary, shown: bool) -> void:
+	if entry.kind == "monster":
+		var actor: TwilightMonster = entry.actor.get_ref()
+		if is_instance_valid(actor): actor.set_name_held(shown)
+		return
+	var controller: Variant = world.get("_current523_aden_play_controller")
+	var bodies: Variant = controller.get("_town_npc_bodies") if controller != null else null
+	if is_instance_valid(bodies): bodies.set_name_held(str(entry.record.get("id","")), shown)
+
 func cancel_gesture() -> void:
 	pointer = -2
 	dragging = false
 	first_target = {}
+	_show_held_name({})
 	hold_clock = 0.0
 	hold_repeats = 0
 	if is_instance_valid(overlay):
@@ -519,6 +572,7 @@ func _input(event: InputEvent) -> void:
 	if move:
 		if not dragging and point.distance_to(origin) >= 10.0:
 			dragging = true
+			_show_held_name({})
 			append_target(first_target)
 		if dragging:
 			# Every drag draws the sweep trail and selects what it crosses
