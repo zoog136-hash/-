@@ -335,7 +335,7 @@ func map_tab_pressed(name: String) -> Dictionary:
 			if overview_handler.is_valid():overview_handler.call("")
 			_show_tab(name)
 			return {"ok":true,"handled":true,"tab":name,"current":false,"browsed":browsed}
-	if name in ["World","Dungeon"] and overview_handler.is_valid():
+	if name in ["World","Dungeon","Siege"] and overview_handler.is_valid():
 		var shown: Variant=overview_handler.call(name)
 		if shown is Dictionary and shown.get("ok",false):
 			_show_tab(name)
@@ -391,8 +391,7 @@ func self_position() -> Dictionary:
 	if shown_tab!=map_tab:map_tab_pressed(map_tab)
 	return area_tab.self_position() if area_tab!=null else _fail("source_main_map_area_tab_unavailable")
 
-## 공성전: the state of the 켄트 성 공성전 (kent_war.gd); its own map view is not
-## connected.
+## 공성전 without its own map view (an older UI pack): the state in words.
 static func _siege_words(hud: Object) -> String:
 	var owner: Variant=hud.get_parent() if hud is Node else null
 	var users: Variant=owner.get("ai_users") if owner is Object else null
