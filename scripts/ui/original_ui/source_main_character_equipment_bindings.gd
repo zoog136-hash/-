@@ -141,7 +141,7 @@ func empty_slot(physical_slot: String, source_name: String) -> Dictionary:
 	var hud: Object=_hud.get_ref() if _hud!=null else null
 	var title: String=str(SLOT_TITLES.get(source_name,source_name))
 	if physical_slot.is_empty():
-		_message(hud,"%s 칸에 장착할 장비는 TWILIGHT에 없습니다" % title)
+		_message(hud,"%s 칸에 장착할 수 있는 장비가 없습니다" % title)
 		return {"ok":true,"notice":"no_twilight_slot","source_name":source_name}
 	_message(hud,"가방에서 장착할 %s%s 고르세요" % [title,_object_particle(title)])
 	if hud!=null and hud.has_signal("inventory_pressed"):

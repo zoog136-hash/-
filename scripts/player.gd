@@ -224,7 +224,8 @@ func _physics_step(delta: float) -> void:
 	var keyboard: Vector2 = Vector2.ZERO if ui_blocks else Input.get_vector("move_left", "move_right", "move_up", "move_down")
 	var manual: Vector2 = keyboard
 	if manual.length_squared() < 0.01:
-		manual = Vector2.ZERO if ui_blocks else touch_vector
+		manual = Vector2.ZERO if ui_blocks and _stick_blocked() else touch_vector
+	if manual.length_squared() > 0.01 and _firing_charged_shot(): manual = Vector2.ZERO
 
 	var steering := Vector2.ZERO
 	if manual.length_squared() > 0.01:
@@ -1029,6 +1030,19 @@ func set_auto_roam_path(target: Vector2) -> void:
 func has_manual_movement() -> bool:
 	if manual_navigation and path_index < click_path.size(): return true
 	var ui_blocks: bool = get_parent().get("hud") != null and get_parent().hud.has_method("blocks_keyboard_input") and get_parent().hud.blocks_keyboard_input()
-	return not ui_blocks and (touch_vector.length_squared() > 0.01 or Input.get_vector("move_left", "move_right", "move_up", "move_down").length_squared() > 0.01)
+	if touch_vector.length_squared() > 0.01 and not (ui_blocks and _stick_blocked()): return true
+	return not ui_blocks and Input.get_vector("move_left", "move_right", "move_up", "move_down").length_squared() > 0.01
+
+## Asked only when the HUD blocks the keys: whether that stops the stick too.
+func _stick_blocked() -> bool:
+	var hud: Node = get_parent().hud
+	return touch_vector.length_squared() > 0.01 and (not hud.has_method("blocks_stick_input") or hud.blocks_stick_input())
+
+## A charged 매지컬 샷 (18004) is paid and about to leave: the walk waits for it
+## instead of canceling it, as it cancels every other attack.
+func _firing_charged_shot() -> bool:
+	if not motion.active: return false
+	var action: Variant = get_parent().get("pending_attack")
+	return action is Dictionary and action.has("original_skill") and action.original_skill.has("charged523")
 
 

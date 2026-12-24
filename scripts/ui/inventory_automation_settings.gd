@@ -75,7 +75,7 @@ func configure(controller: Node, operation: String) -> void:
 		add_child(install)
 	source_only = CheckBox.new()
 	source_only.set_script(Touch)
-	source_only.text = "원본 ID·축복이 맞는 자동 대상만 처리"
+	source_only.text = _words("원본 ID·축복이 맞는 자동 대상만 처리","기본 목록에 있는 아이템만 처리")
 	source_only.button_pressed = bool(service.state.get("source_only",false))
 	source_only.toggled.connect(func(enabled: bool) -> void:
 		var result: Dictionary = service.set_source_only(enabled)
@@ -83,8 +83,8 @@ func configure(controller: Node, operation: String) -> void:
 		source_only.set_pressed_no_signal(bool(service.state.get("source_only",false))))
 	add_child(source_only)
 	var selection := OptionButton.new()
-	selection.add_item("원본 보관 대상")
-	selection.add_item("원본 판매 대상")
+	selection.add_item("보관할 아이템")
+	selection.add_item("판매할 아이템")
 	selection.selected = 0 if mode == "deposit" else 1
 	selection.item_selected.connect(func(index: int) -> void:
 		mode = "deposit" if index == 0 else "sell"
@@ -121,9 +121,9 @@ func configure(controller: Node, operation: String) -> void:
 	fallback.min_value = 0
 	fallback.max_value = 1000000000
 	fallback.step = 1
-	fallback.prefix = "미확인 매입가 자체값 "
+	fallback.prefix = "판매 가격 "
 	add_child(fallback)
-	price_action = _button("원본 매입 목록 가격만 사용",_save_price)
+	price_action = _button(_words("원본 매입 목록 가격만 사용","판매 가격은 바꿀 수 없음"),_save_price)
 	add_child(price_action)
 	_label("가방 정비 → 기존 이동진 이용 (TWILIGHT 자체 동작)" if FLAGS.developer_ui() else "가방 정비 → 이동진 이용")
 	if FLAGS.developer_ui(): _label("현재 가방/창고 메뉴 거래를 사용합니다. 원본 M의 창고 NPC 좌표·스케줄 활성화를 추정하지 않습니다.")
@@ -146,7 +146,7 @@ func configure(controller: Node, operation: String) -> void:
 	timeout.max_value = 600
 	timeout.step = 1
 	timeout.value = settings.timeout_seconds
-	timeout.prefix = "자체 대기 제한(초) "
+	timeout.prefix = "기다릴 시간(초) "
 	add_child(timeout)
 	var start: Button = _button("한 번 정비 예약 · 이동진으로 걷기",_arm)
 	start.name = "MaintenanceStart"
@@ -245,6 +245,10 @@ func _choose_file() -> void:
 	add_child(file_dialog)
 	file_dialog.popup_centered_ratio(.85)
 
+## Developer builds keep the source detail; a phone reads plain words.
+static func _words(developer: String, player: String) -> String:
+	return developer if FLAGS.developer_ui() else player
+
 func _refresh() -> void:
 	list.clear()
 	if list.has_meta("source523_images"): list.remove_meta("source523_images")
@@ -252,23 +256,24 @@ func _refresh() -> void:
 	selected = -1
 	var data: Dictionary = service.source_rules.document
 	var registration: Dictionary = service.refresh_catalog()
-	source_status.text = service.source_rules.problem if data.is_empty() else "523 실제 등록 ID 연결 보관%d/84행·매입%d/25행 · 확인 가격11종" % [int(registration.get("deposit",0)),int(registration.get("sell",0))]
-	if not data.is_empty(): source_status.text += "\n원본 규칙상 허용 보관%d/매입%d · 소지·잠금은 별도 검사" % [int(registration.get("deposit_allowed",0)),int(registration.get("sell_allowed",0))]
+	var developer: bool = FLAGS.developer_ui()
+	source_status.text = (service.source_rules.problem if developer else preload("res://scripts/ui/source523_item_identity.gd").unavailable()) if data.is_empty() else "523 실제 등록 ID 연결 보관%d/84행·매입%d/25행 · 확인 가격11종" % [int(registration.get("deposit",0)),int(registration.get("sell",0))] if developer else "자동으로 처리할 수 있는 아이템 · 보관 %d종 · 판매 %d종" % [int(registration.get("deposit_allowed",0)),int(registration.get("sell_allowed",0))]
+	if developer and not data.is_empty(): source_status.text += "\n원본 규칙상 허용 보관%d/매입%d · 소지·잠금은 별도 검사" % [int(registration.get("deposit_allowed",0)),int(registration.get("sell_allowed",0))]
 	var pending: Array[String] = []
 	for missing: Dictionary in registration.get("missing",[]):
 		if int(missing.id) in [235,237,313,385] and not pending.has(str(int(missing.id))): pending.append(str(int(missing.id)))
 	pending.sort()
-	if not pending.is_empty(): source_status.text += "\n원본 정의 확인 · 공급자 카탈로그 등록 대기: "+", ".join(pending)
+	if developer and not pending.is_empty(): source_status.text += "\n원본 정의 확인 · 공급자 카탈로그 등록 대기: "+", ".join(pending)
 	source_only.set_pressed_no_signal(bool(service.state.get("source_only",false)))
 	for row: Dictionary in data.get("storage_rows" if mode == "deposit" else "sell_rows",[]):
 		source_rows.append(row)
 		var definition: Dictionary = service.source_rules.definition(str(int(row.ItemClassID)))
-		list.add_item("#%d %s%s" % [int(row.ItemClassID),str(definition.label)," · 축복ID%d" % int(row.ItemBlessCodeID) if mode == "deposit" else ""])
+		list.add_item("#%d %s%s" % [int(row.ItemClassID),str(definition.label)," · 축복ID%d" % int(row.ItemBlessCodeID) if mode == "deposit" else ""] if developer else str(definition.label)+str({2:" (축복)",3:" (저주)"}.get(int(row.get("ItemBlessCodeID",1)),"")))
 		_bind_option_image(list,list.item_count-1,int(row.ItemClassID))
 	if not source_rows.is_empty(): list.select(0); _select(0)
 	else:
 		_clear_register_image()
-		details.text = "원본 규칙을 설치하면 전체 정의와 정확한 ID 연결을 확인할 수 있습니다."
+		details.text = _words("원본 규칙을 설치하면 전체 정의와 정확한 ID 연결을 확인할 수 있습니다.","")
 		register.disabled = true
 		price_action.disabled = true
 	_refresh_maintenance()
@@ -293,10 +298,10 @@ func _select(index: int) -> void:
 	var item: Dictionary = service.source_rules.definition(id)
 	held_options = _held_matches(row)
 	held_choice.clear()
-	held_choice.add_item("소지한 정확한 아이템 키를 선택하세요")
+	held_choice.add_item("가지고 있는 아이템을 선택하세요")
 	if held_choice.has_meta("source523_images"): held_choice.remove_meta("source523_images")
 	for record: Dictionary in held_options:
-		held_choice.add_item(str(record.name)+" · "+_registered_key(record))
+		held_choice.add_item(_held_label(record))
 		_bind_option_image(held_choice,held_choice.item_count-1,int(row.ItemClassID))
 	if held_options.size() == 1: held_choice.select(1)
 	held_choice.visible = not item.virtual
@@ -310,17 +315,18 @@ func _select(index: int) -> void:
 	# never edited; an item off the BuyList is not bought.
 	var original: Dictionary = service.original_buy_price({"source_item_class_id":int(id)},"",{})
 	var unit: int = int(original.get("unit",0)) if original.get("ok",false) else 0
-	fallback.prefix = "원본 매입 목록 매입가 " if original.get("ok",false) else "원본 매입 목록에 없음 · 판매 안 함 "
+	fallback.prefix = _words("원본 매입 목록 매입가 ","판매 가격 ") if original.get("ok",false) else _words("원본 매입 목록에 없음 · 판매 안 함 ","판매할 수 없음 ")
 	fallback.value = unit
 	fallback.visible = mode == "sell" and not item.virtual
-	price_action.visible = fallback.visible
+	price_action.visible = fallback.visible and FLAGS.developer_ui()
 	fallback.editable = false
 	price_action.disabled = true
 	register.disabled = held.is_empty()
 	_bind_register_image(held)
 	category_action.visible = mode == "sell" and bool(item.virtual)
-	details.text = "#%s %s\n%s" % [id,str(item.label),"범주 선택자 · 실제 아이템 등록 안 함" if item.virtual else "원본 TestItem · 자동 처리 보류" if item.test_item else ("소지: "+str(held.name) if not held.is_empty() else "일치하는 소지품 없음 · 이름 추정 연결 안 함")]
-	if mode == "sell" and not item.virtual: details.text += "\n매입 %d 아데나 · %s" % [unit,str(original.price_basis)] if original.get("ok",false) else "\n%s" % str(original.get("reason","원본 매입 대상이 아닙니다"))
+	var state_note: String = _words("범주 선택자 · 실제 아이템 등록 안 함","아래 단추로 장비를 직접 선택하세요") if item.virtual else _words("원본 TestItem · 자동 처리 보류","자동으로 처리할 수 없는 아이템입니다") if item.test_item else ("소지: "+_held_label(held) if not held.is_empty() else _words("일치하는 소지품 없음 · 이름 추정 연결 안 함","가지고 있지 않은 아이템입니다"))
+	details.text = "%s%s\n%s" % ["#%s " % id if FLAGS.developer_ui() else "",str(item.label),state_note]
+	if mode == "sell" and not item.virtual: details.text += ("\n판매 가격 %s 아데나" % UI.number_text(unit))+_words(" · "+str(original.get("price_basis","")),"") if original.get("ok",false) else "\n"+_words(str(original.get("reason","원본 매입 대상이 아닙니다")),"상점에 팔 수 없는 아이템입니다")
 
 func _source_item_image(item_class_id: int) -> Dictionary:
 	return SOURCE_IMAGES.describe_item_class(item_class_id) if SOURCE_IMAGES.selected() else {}
@@ -354,6 +360,10 @@ func _bind_register_image(record: Dictionary) -> void:
 func _chosen_held() -> Dictionary:
 	return held_options[held_choice.selected-1] if held_choice.selected > 0 and held_choice.selected <= held_options.size() else {}
 
+## A held item in the chooser: its name (the stored key in developer builds).
+func _held_label(record: Dictionary) -> String:
+	return _words(str(record.name)+" · "+_registered_key(record),preload("res://scripts/ui/source523_item_identity.gd").plain_text(str(record.name)))
+
 func _registered_key(record: Dictionary) -> String:
 	return "shop523:item:"+str(int(record.source523_shop_item_id))+" · 일반 축복ID1" if record.get("source") == "twilight-shop523-consumable" else str(record.get("sourceId",""))
 
@@ -365,7 +375,7 @@ func _update_held_selection() -> void:
 	if held.is_empty(): return
 	for target: Dictionary in service.state.get(mode,[]):
 		if target.name == held.name and str(target.get("id","")) == "": keep.value = int(target.get("keep",0))
-	details.text = "선택한 소지 키: "+str(held.name)+" · "+_registered_key(held)+"\n각인 표기와 축복 키·동일 이름의 다른 ID는 합치지 않습니다."
+	details.text = _words("선택한 소지 키: "+str(held.name)+" · "+_registered_key(held)+"\n각인 표기와 축복 키·동일 이름의 다른 ID는 합치지 않습니다.","선택한 아이템: "+_held_label(held)+"\n각인과 축복이 다른 아이템은 따로 등록하세요.")
 
 func _register() -> void:
 	if selected < 0: return
@@ -387,12 +397,12 @@ func _refresh_maintenance() -> void:
 		portal_choice.add_item(str(local_portals[index].get("name",local_portals[index].id)))
 		if str(local_portals[index].id) == str(settings.portal_id): portal_choice.selected = index
 	maintenance_status.text = service.maintenance.status if service.maintenance.status != "" else ("예약됨 · 재확인 필요" if settings.armed else "정비 예약 없음")
-	if local_portals.is_empty(): maintenance_status.text += "\n현재 맵에 확인된 이동진이 없습니다. 원본 M 이동은 기존 이동 작업의 검증이 필요합니다."
+	if local_portals.is_empty(): maintenance_status.text += "\n현재 지역에는 이동진이 없습니다."
 	var schedule: Dictionary = service.maintenance.schedule_settings()
 	var available: Dictionary = service.maintenance.schedule_availability()
 	schedule_start.disabled = not available.get("ok",false)
 	schedule_start.tooltip_text = "" if available.get("ok",false) else str(available.get("reason",""))
-	schedule_status.text = "스케줄 자동 귀환 %s%s" % ["켜짐" if schedule.enabled else "꺼짐"," · 진행 "+str(schedule.phase) if schedule.phase != "idle" else ""]
+	schedule_status.text = "스케줄 자동 귀환 %s%s" % ["켜짐" if schedule.enabled else "꺼짐",_words(" · 진행 "+str(schedule.phase)," · 진행 중") if schedule.phase != "idle" else ""]
 	if not available.get("ok",false): schedule_status.text += "\n사용 불가 · "+str(available.get("reason",""))
 	if service.maintenance.schedule_machine.status != "": schedule_status.text += "\n"+service.maintenance.schedule_machine.status
 	var definitions: Dictionary = available.get("definitions",{})
@@ -465,12 +475,12 @@ func _register_buy() -> void:
 
 func _arm() -> void:
 	if portal_choice.selected < 0 or portal_choice.selected >= local_portals.size():
-		hud.show_message("확인된 이동진을 선택해주세요")
+		hud.show_message("이동진을 선택해주세요")
 		return
 	var plan: Dictionary = service.maintenance.preview(store.button_pressed,sell.button_pressed)
 	if not plan.get("ok",false): _report(plan); return
 	var id: String = str(local_portals[portal_choice.selected].id)
-	_confirm("로컬 이동진 한 번 정비","선택 대상에 남길 수량을 유지하며 보관 → 판매 순서로 처리합니다.\n이동 중 새로 얻은 선택 스택도 포함됩니다. 장비는 선택한 고유 ID만 처리합니다.\n설정 변경·취소·실패·시계 역행 시 중지하고, 재시작 후에는 다시 확인해야 합니다.","예약하고 걷기",func(_amount: int) -> void:
+	_confirm("이동진으로 한 번 정비","선택 대상에 남길 수량을 유지하며 보관 → 판매 순서로 처리합니다.\n이동 중 새로 얻은 아이템도 포함됩니다. 장비는 직접 선택한 것만 처리합니다.\n설정을 바꾸거나 취소하면 멈추고, 게임을 다시 시작하면 다시 예약해야 합니다.","예약하고 걷기",func(_amount: int) -> void:
 		var result: Dictionary = service.maintenance.arm(id,store.button_pressed,sell.button_pressed,int(timeout.value))
 		_report(result)
 		if result.get("ok",false): hud._close_workspace()

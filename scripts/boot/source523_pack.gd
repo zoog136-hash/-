@@ -453,6 +453,20 @@ func status_lines() -> PackedStringArray:
 	if cooked_feedback_eligible_host() and configured: lines.append(cooked_feedback_status_line(cooked_feedback_result))
 	return lines
 
+## The status lines a player has to know, as a phone shows them: which game data
+## is missing or damaged. The status line itself (pack, ZIP and file names) is
+## developer text that the release filter drops.
+const PROBLEM_WORDS: Array[String] = ["설치 필요", "실패", "손상", "설치 안 됨", ": 없음 → 게임 팩"]
+const PROBLEM_NAMES := {"원본 리소스 팩":"게임", "523 맵 이동 정의":"맵 이동", "원작 메인 화면(UI)":"메인 화면", "원작 월드맵":"월드맵", "원본 장비 제련":"장비 제련", "전투 효과 보충 파일":"전투 효과"}
+static func problem_lines(lines: PackedStringArray) -> PackedStringArray:
+	var result := PackedStringArray()
+	for line: String in lines:
+		for word: String in PROBLEM_WORDS:
+			if not line.contains(word): continue
+			result.append("%s 자료가 없거나 손상되었습니다." % PROBLEM_NAMES.get(line.get_slice(":", 0), "일부 게임"))
+			break
+	return result
+
 static func _smelt_file_intact(path:String)->bool:
 	return FileAccess.file_exists(path) and FileAccess.get_sha256(path)==SMELT.SHA
 

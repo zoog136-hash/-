@@ -19,7 +19,7 @@ func run()->void:
 		ck(not src.reward_plan({"source_rewards":[bad],"enhancements":[]},{}).ok,"unsupported timing, class or raw type refused")
 	var window=preload("res://scripts/ui/original_ui/source_main_quest_window.gd").new()
 	var page: Dictionary=window._page_bindings({"title":"원본 보상","source_rewards":[sample]},false)
-	ck(page.bindings[window.STORY_TEXT].text.contains("아인하사드의 축복 +100") and page.reward_owners.is_empty(),"actual quest detail binding shows points, not fake item")
+	ck(page.bindings[window.STORY_TEXT].text.contains("아인하사드의 축복 +100") and page.rewards==([{"kind":"Einasad","item":0,"amount":100}] as Array[Dictionary]),"actual quest detail binding shows points, not fake item")
 	var pack: String=""
 	for arg: String in OS.get_cmdline_user_args():
 		if arg.begins_with("--quest-pack="):pack=arg.trim_prefix("--quest-pack=")

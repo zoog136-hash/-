@@ -5,8 +5,12 @@ func exercise(w,h,m,win):
 	w.gold=9876543
 	await QA.wait_for_aden_source(self,w)
 	if not await select_crossroads(win):return
-	await click(win._scene,"_start")
-	await review(h,true)
+	# The first start turns the local movement on; here it is on before.
+	var options=w.auto_hunting_local_settings()
+	options.enabled=true
+	check(w.auto_hunting_set_local_settings(options).ok,"enable existing policy")
+	win.refresh()
+	await frames()
 	var q=win._assess(win._entry(104))
 	print("NOTICE travel ",q.get("ok",false)," ",q.get("reason",""))
 	if not check(q.ok and q.price==11000,"travel ready"):return

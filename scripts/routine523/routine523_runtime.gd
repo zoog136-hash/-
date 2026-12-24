@@ -222,6 +222,8 @@ static func _matches(goal: Dictionary, kind: String, payload: Dictionary, c: Dic
 			# the offline world beyond ServerLimitSetID 0 here).
 			return members.has(npc) and int(members[npc]) == 0
 		"ChallengeCompleteCount": return kind == "challenge_complete" and (class_id == 0 or class_id == int(payload.get("challenge_id",0)))
+		# Only the daily mission reaches here (SRC.DUNGEON_ENTRY_TYPE).
+		"PartyDungeonComplete": return kind == "dungeon_enter"
 		"BuffCardBuy": return kind == "card_buy" and class_id == int(payload.get("deck",0))
 		"BuffCardCompose": return kind == "card_compose" and class_id == int(payload.get("deck",0))
 		"TryItemCraft": return kind == "craft_try" and class_id == 0
