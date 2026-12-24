@@ -1,6 +1,7 @@
 extends RefCounted
 ## Specialized TWILIGHT proc/toggle behavior; generic spells use SkillService.
 ## All damage observes real gameplay events; texture/animation callbacks are absent.
+const OPTION_PREFS = preload("res://scripts/ui/original_ui/source_option_prefs.gd")
 const LINKED_EFFECTS = preload("res://scripts/skills/linked_effect_rows523.gd")
 
 var owner_ref: WeakRef
@@ -242,11 +243,11 @@ func damage(row: Dictionary, target: TwilightMonster, power: int, from: Vector2 
 	amount = service.target_damage(amount,target)
 	# Direct, tagged proc damage avoids normal-hit/weapon/lifesteal recursion.
 	target.take_damage(amount,false,"local_skill:"+str(row.id))
-	service.vfx.emit_skill(service.presentation_id(row),"impact",target.combat_hit_position(),from)
+	_emit_fx(service.presentation_id(row),"impact",target.combat_hit_position(),from)
 	var dealt: int = maxi(0,before-target.hp)
 	if original_impact.is_empty():
-		service._emit_verified_source_effect(row,"impact",target.combat_hit_position())
-	elif dealt > 0:
+		_emit_source(row,"impact",target.combat_hit_position())
+	elif dealt > 0 and not _fx_hidden():
 		world.player.original_source_preview.notify_current_source_spell_event(
 			original_impact.row, original_impact.stage, target.combat_hit_position(), world.player.motion.facing8)
 	service.event_counts[str(row.id)] = int(service.event_counts.get(str(row.id),0))+1
@@ -277,8 +278,8 @@ func on_hit(target: TwilightMonster, source_skill: Dictionary) -> void:
 				if kind=="bloody" and primary_dealt>0: service.heal(row,mini(primary_dealt,int(row.heal_on_hit)))
 			"prison":
 				if service.status.apply(row,target,world):
-					service.vfx.emit_skill(service.presentation_id(row),"impact",target.combat_hit_position())
-					service._emit_verified_source_effect(row,"success",target.combat_hit_position())
+					_emit_fx(service.presentation_id(row),"impact",target.combat_hit_position())
+					_emit_source(row,"success",target.combat_hit_position())
 					if row.has("shark_power"):
 						var dealt := damage(row,target,int(row.shark_power),world.player.global_position)
 						service.heal(row,mini(dealt,int(row.heal_on_hit)))
@@ -287,8 +288,8 @@ func on_hit(target: TwilightMonster, source_skill: Dictionary) -> void:
 				var end: Vector2 = start.move_toward(target.global_position,float(row.dash_distance))
 				if world._is_walkable_world(end) and world.field_map.point_clear(end,4.0) and world._has_line_of_sight_world(start,end):
 					world.player.clear_click_path();world.player.global_position=end
-				service.vfx.emit_skill(str(row.id),"impact",world.player.global_position)
-				service._emit_verified_source_effect(row,"success",world.player.global_position)
+				_emit_fx(str(row.id),"impact",world.player.global_position)
+				_emit_source(row,"success",world.player.global_position)
 	depth -= 1
 
 func incoming(attacker: TwilightMonster, kind: String, amount: int) -> int:
@@ -302,8 +303,8 @@ func incoming(attacker: TwilightMonster, kind: String, amount: int) -> int:
 	var wings := row_named("엘븐 윙 슈즈")
 	if attempt(wings,":wing"):
 		amount = maxi(0,amount-int(wings.wing_reduction))
-		service.vfx.emit_skill(str(wings.id),"impact",world.player.global_position)
-		service._emit_verified_source_effect(wings,"success",world.player.global_position)
+		_emit_fx(str(wings.id),"impact",world.player.global_position)
+		_emit_source(wings,"success",world.player.global_position)
 	depth -= 1
 	return amount
 
@@ -346,3 +347,13 @@ func attack_range_bonus() -> int:
 	var row := row_named("버서커스")
 	if not active(row) or not world.active_skill_buffs.has(str(row.name)): return 0
 	return int(row.stats.get("attackRangeCells",0))
+
+## A trigger's picture under 발동형 스킬 이펙트 출력 범위 (depth > 0: on_hit, incoming).
+func _fx_hidden() -> bool:
+	return depth > 0 and not OPTION_PREFS.invoke_effects()
+
+func _emit_fx(id: String, stage: String, point: Vector2, from: Vector2 = Vector2.INF) -> void:
+	if not _fx_hidden(): service.vfx.emit_skill(id, stage, point, from)
+
+func _emit_source(row: Dictionary, stage: String, point: Vector2) -> void:
+	if not _fx_hidden(): service._emit_verified_source_effect(row, stage, point)

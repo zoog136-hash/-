@@ -32,6 +32,7 @@ func run() -> void:
 		pack_mode = is_instance_valid(ctl) and ctl.get("_pack") != null and not PRESENCE.SOURCE.not_installed()
 		if pack_mode: await _skill(ctl)
 		await _bag()
+		if pack_mode: await _covered(ctl)
 		if pack_mode: await _reload()
 	print("QUICKSLOT_EMPTY_TAP_RESULT ",JSON.stringify(PRESENCE.partial({"checks":checks,"failures":failures,"evidence":evidence}, pack_mode, "the original skill window")))
 	world.queue_free()
@@ -137,6 +138,29 @@ func _bag() -> void:
 	await quick_tap(center(slot_control(hud,3)))
 	check(asked.size() == before+1 and _entry(3).is_empty(), "with the bag closed nothing registers")
 	hud._close_workspace()
+
+## A full-screen original window hides the quick slots: its empty bottom takes
+## the press. Before, 상점 / 작위 / 문양 used the potion or skill below it.
+func _covered(ctl: Object) -> void:
+	var vacant: Vector2 = center(slot_control(hud,3))
+	var filled: Vector2 = center(slot_control(hud,2))
+	var item: String = str(_entry(2).get("id",""))
+	for key: String in ["trade","titles","emblems"]:
+		if not check(bool(ctl.try_open_feature_window(key,[]).get("ok",false)), "the original window opens: "+key): continue
+		await frames(6)
+		var count: int = int(world.inventory.get(item,0))
+		hud.message_label.text = ""
+		await quick_tap(vacant)
+		await quick_tap(filled)
+		check(str(hud.message_label.text).is_empty() and not hud.workspace.visible and int(world.inventory.get(item,0)) == count and ctl.feature_window_is_open(key), "nothing below %s reacts: %s" % [key,hud.message_label.text])
+		check(hud.blocks_world_input(root.get_visible_rect().get_center()), "the field below %s takes no press" % key)
+		ctl.close_feature_windows("")
+		await frames(4)
+	hud.message_label.text = ""
+	await quick_tap(vacant)
+	check(hud.workspace.visible or not str(hud.message_label.text).is_empty(), "with the windows closed the slot answers again")
+	hud._close_workspace()
+	await frames(3)
 
 func _reload() -> void:
 	var kept: String = JSON.stringify([_entry(1).get("skill_id"),_entry(2).get("id")])

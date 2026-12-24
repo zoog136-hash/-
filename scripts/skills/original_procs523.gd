@@ -11,12 +11,15 @@ extends RefCounted
 ##    attack, as every other such skill here does;
 ##  - CastDelay of the invoked check spell is the proc's reuse time;
 ##  - TargetLimitCount 0 is the usual 8 targets;
+##  - ChainReactionCount jumps go to the nearest target not struck yet within
+##    ChainReactionRange of the last one, each at full damage; the branch of
+##    Sequence 1 is one more target of the first jump;
 ##  - a delayed wave starts where the caster (or its target) then is, and the
 ##    waves left stop on death, a map change or when the skill is turned off;
 ##  - procs land without a hit roll and start no other proc, as before.
 ## The first file holds the 투사 skills; each other class has its own.
 const PATH := "res://data/skills/original_procs523%s.json"
-const PARTS := ["", "_elf", "_berserker", "_reaper", "_thunder", "_rune", "_darkelf", "_darkknight", "_holyknight"]
+const PARTS := ["", "_elf", "_berserker", "_reaper", "_thunder", "_rune", "_darkelf", "_darkknight", "_holyknight", "_gunner"]
 const CELL := 48.0
 const STACK = preload("res://scripts/loot/current523_native_stack.gd")
 const DEFAULT_TARGETS := 8
@@ -184,7 +187,7 @@ func _stack(option: Dictionary) -> void:
 	for level: String in option.stack.limits:
 		if int(level) <= int(service.world.level): limit = maxi(limit, int(option.stack.limits[level]))
 	var id: String = str(option.record.id)
-	service.stack(id, option.stack.stats, limit, float(option.stack.seconds))
+	service.stack(id, option.stack.stats, limit, float(option.stack.seconds), true)
 	service.stacks[id]["decay"] = float(option.stack.seconds)
 
 ## 플래시 (69391, 69791) leaves 썬더 마크's certain mark (70431) on its target
@@ -194,7 +197,10 @@ func on_dash(skill: Dictionary, target: TwilightMonster) -> void:
 	for id: String in data():
 		if not data()[id].get("mark_casts", []).has(str(skill.id)) or int(catalog.learned.get(id, 0)) <= 0: continue
 		var record: Dictionary = catalog.by_id.get(id, {})
-		if not record.is_empty() and catalog.enabled(record): service.apply_thunder_mark(catalog.resolve(record), target)
+		if not record.is_empty() and catalog.enabled(record):
+			service.triggered_fx += 1
+			service.apply_thunder_mark(catalog.resolve(record), target)
+			service.triggered_fx -= 1
 
 ## A lightning mark was left: 오버 차지 starts at the fifth one, and none counts
 ## during its reuse time.
@@ -207,18 +213,23 @@ func on_mark() -> void:
 		service.reference_hit_counts[id] = count % int(data()[id].mark_count)
 		if count < int(data()[id].mark_count): continue
 		var skill: Dictionary = catalog.resolve(catalog.by_id[id])
+		service.triggered_fx += 1
 		service.PUBLIC_COMBAT.temporary_buff(service, skill)
+		service.triggered_fx -= 1
 		world.skill_cooldowns[id] = float(skill.proc_cooldown)
 		if skill.has("reset_cast_group"):
 			for peer: Dictionary in service.cast_group_peers(int(skill.reset_cast_group)): world.skill_cooldowns.erase(str(peer.name))
 		service.event_counts["proc523:" + id + ":mark"] = int(service.event_counts.get("proc523:" + id + ":mark", 0)) + 1
 
 ## Every tenth cast of a spell (SpellStackCount) runs the option at the target
-## of that cast.
+## of that cast. "casts" names the spell run, or the skill's own bound spell. A
+## cast of several arrows or bullets lands once per flight and counts once.
 func on_cast(skill: Dictionary, target: TwilightMonster) -> void:
-	if not skill.has("execution_spell_id") or not is_instance_valid(target): return
+	if int(skill.get(service.COMBAT_LOG_HIT, [1])[0]) != 1: return
+	var spell: float = float(skill.get("execution_spell_id", skill.get("source523", {}).get("spell_id", 0)))
+	if spell <= 0.0 or not is_instance_valid(target): return
 	for option: Dictionary in options():
-		if not option.has("casts") or not option.casts.has(float(skill.execution_spell_id)) or not service.catalog.enabled(option.record): continue
+		if not option.has("casts") or not option.casts.has(spell) or not service.catalog.enabled(option.record): continue
 		var count: int = int(service.reference_hit_counts.get(option.key, 0)) + 1
 		if count >= int(option.every) and not target.dead and service.world._weapon_cell_distance(target) <= int(option.cells):
 			count = 0
@@ -237,8 +248,12 @@ func _run(option: Dictionary, target: TwilightMonster) -> void:
 	for spell: Variant in option.get("block", {}).get("spells", []):
 		var blocked: String = str(service.catalog.by_id.get(service.catalog.source523.record_for_spell(int(spell)), {}).get("name", ""))
 		if not blocked.is_empty(): world.skill_cooldowns[blocked] = maxf(float(world.skill_cooldowns.get(blocked, 0)), float(option.block.seconds))
-	if option.has("heal"): service.heal({"id":str(option.record.id), "mode":"proc"}, int(option.heal))
+	if option.has("heal"):
+		service.triggered_fx += 1
+		service.heal({"id":str(option.record.id), "mode":"proc"}, int(option.heal))
+		service.triggered_fx -= 1
 	if option.has("mana"): world.mp = mini(world._effective_max_mp(), world.mp + int(option.mana))
+	if bool(option.get("buff", false)): service.PUBLIC_COMBAT.temporary_buff(service, option.skill)
 
 ## The player killed a monster: KillNPCFixedDrainHP, a fixed amount that no
 ## healing bonus changes.
@@ -265,7 +280,9 @@ func on_player_kill(victim: TwilightMonster) -> void:
 		if rule.has("chance") and world.rng.randf() >= float(rule.chance): continue
 		var skill: Dictionary = catalog.resolve(catalog.by_id[id])
 		if bool(rule.get("buff", false)) and float(world.skill_cooldowns.get(id, 0)) <= 0:
+			service.triggered_fx += 1
 			service.PUBLIC_COMBAT.temporary_buff(service, skill)
+			service.triggered_fx -= 1
 			world.skill_cooldowns[id] = float(skill.get("proc_cooldown", 0))
 		if world.hp > 0: world.hp = mini(world._effective_max_hp(), world.hp + int(world._effective_max_hp() * float(rule.get("hp_percent", 0)) / 100.0))
 		world.mp = mini(world._effective_max_mp(), world.mp + int(world._effective_max_mp() * float(rule.get("mp_percent", 0)) / 100.0))
@@ -354,12 +371,34 @@ func _strike(entry: Dictionary) -> void:
 	if bool(wave.get("own_hits", false)): skill["hits"] = int(entry.option.skill.get("hits", 1))
 	service.proc_depth += 1
 	service.hit_percent_ignore = float(wave.get("ignore_percent", 0))
+	var link: Vector2 = service.world.player.combat_projectile_origin() if wave.has("jumps") else Vector2.INF
 	for victim: TwilightMonster in _victims(entry, target):
 		if not is_instance_valid(victim) or victim.dead: continue
 		if skill.has("hits"): service._reference_hit_series(skill, victim)
-		else: service.deal_damage(skill, victim)
+		else: service.deal_damage(skill, victim, link)
+		if wave.has("jumps"): link = victim.combat_hit_position()
 	service.hit_percent_ignore = 0.0
 	service.proc_depth -= 1
+
+func _chain(entry: Dictionary, target: TwilightMonster) -> Array[TwilightMonster]:
+	var wave: Dictionary = entry.wave
+	var option: Dictionary = entry.option
+	var result: Array[TwilightMonster] = []
+	if target == null: return result
+	result.append(target)
+	var reach: float = float(wave.jump_cells) * CELL
+	var allowed := func(actor: TwilightMonster) -> bool:
+		return service.Catalog.SOURCE523.target_allowed(option.skill, actor) and (not option.has("against") or bool(actor.get_meta("is_player_combatant", false)) == (option.against == "player"))
+	var last: TwilightMonster = target
+	for jump: int in int(wave.jumps):
+		var next: TwilightMonster = service.next_chain_target(last, result, reach, allowed)
+		if next == null: break
+		result.append(next)
+		if jump == 0 and service.world.rng.randf() < float(wave.get("branch", 0)):
+			var extra: TwilightMonster = service.next_chain_target(last, result, reach, allowed)
+			if extra != null: result.append(extra)
+		last = next
+	return result
 
 func _victims(entry: Dictionary, target: TwilightMonster) -> Array[TwilightMonster]:
 	var wave: Dictionary = entry.wave
@@ -368,6 +407,7 @@ func _victims(entry: Dictionary, target: TwilightMonster) -> Array[TwilightMonst
 	if shape == "single":
 		if target != null: result.append(target)
 		return result
+	if shape == "chain": return _chain(entry, target)
 	var world: Node = service.world
 	var from: Vector2 = world.player.global_position
 	var center: Vector2 = entry.at if shape == "target_circle" else from
