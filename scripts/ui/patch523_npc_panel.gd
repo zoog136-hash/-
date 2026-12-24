@@ -168,7 +168,7 @@ func _ready() -> void:
 		toggle.button_pressed = service.compatibility.get(spec[1]); compat_box.add_child(toggle)
 		var property: String = spec[1]
 		toggle.toggled.connect(func(value: bool) -> void:
-			service.clear(); service.compatibility.set(property,value); persist_compat_settings())
+			service.clear(); service.attack_rows.reset(); service.compatibility.set(property,value); persist_compat_settings())
 	for spec: Array in [["자체 지면 반경(px)","ground_radius",16,320,1],["자체 지면 수명(초)","ground_seconds",.1,30,.1],["자체 소환 수(상한4)","summon_count",1,4,1],["자체 소환 수명(초)","summon_seconds",1,120,1]]:
 		var row := HBoxContainer.new(); compat_box.add_child(row)
 		var label := Label.new(); label.text = spec[0]; label.size_flags_horizontal = Control.SIZE_EXPAND_FILL; label.clip_text = true; row.add_child(label)
@@ -176,7 +176,7 @@ func _ready() -> void:
 		spin.value = service.compatibility.get(spec[1]); row.add_child(spin)
 		var property: String = spec[1]
 		spin.value_changed.connect(func(value: float) -> void:
-			service.clear(); service.compatibility.set(property,int(value) if property == "summon_count" else value); persist_compat_settings())
+			service.clear(); service.attack_rows.reset(); service.compatibility.set(property,int(value) if property == "summon_count" else value); persist_compat_settings())
 	compat_status = Label.new(); compat_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART; compat_box.add_child(compat_status)
 	var extra_open := Button.new(); extra_open.name = "BossExtensionsOpen"; extra_open.text = "회복·상태·지역 NPC 규칙"; column.add_child(extra_open)
 	var extra := VBoxContainer.new(); extra.hide(); column.add_child(extra)
@@ -342,6 +342,7 @@ func update_extension(property: String, value: Variant) -> bool:
 	var result: Error = service.extensions.save_settings()
 	if result != OK: service.extensions.set(property,old)
 	else:
+		service.attack_rows.reset()
 		service.extensions.active.clear(); service.extensions.incoming.clear(); service.extensions.suppressed.clear()
 		if property == "enabled" and not bool(value): service.extensions.actor_buffs.clear()
 	extension_status.text = "자체 설정 저장됨 · 기존 세이브와 별도" if result == OK else "저장 실패 · 기존 설정으로 원복"

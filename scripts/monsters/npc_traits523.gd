@@ -4,9 +4,10 @@ extends RefCounted
 ##
 ## Undead (추정, the same method as npc_tendency523.gd): NpcAttributeType is not in
 ## the 523 tables, so the meaning of type 17 is read from the rows that carry it.
-## All 528 marked classes are 해골, 좀비, 구울, 스파토이, 유령, 언데드 rooms of
-## 라스타바드 and similar, among them the "_턴언데드2/3" training monsters and
-## "전투 테스트용(언데드)"; every row has Value 1.
+## Most of the 528 marked classes are 해골, 좀비, 구울, 스파토이, 유령, 데스 and
+## similar, among them the "_턴언데드2/3" training monsters and "전투
+## 테스트용(언데드)"; the rest follow the same mark (엘모어 병사, 먼지 정령, 저주받은
+## 다크엘프, 추격자). Every row has Value 1. No name is read here.
 ##
 ## Size: NpcClass.Size is 100 for people and 200 for ogres, cyclopes and drakes
 ## (the smaller values are props and animals). 200 and more take the

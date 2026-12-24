@@ -81,6 +81,7 @@ func run() -> void:
 			counter_magic()
 			healing_and_haste()
 			fixed_bosses()
+			areas_and_ratio()
 			world.field_map = land
 			death_and_reload()
 	world.queue_free()
@@ -138,6 +139,9 @@ func every_class() -> void:
 			var kept: Dictionary = plan.picks[i]
 			var source: Dictionary = DEF.row("NpcAttack", int(kept.id))
 			if plan.weights[i] != int(source.Prob) or not is_equal_approx(kept.reach, maxi(1, int(source.Range)) * CELL): wrong.append(kept.id)
+			var native: Dictionary = DEF.row("SpellClass", int(source.SpellID)) if bool(source.IsSpell) else {}
+			var area: float = int(native.get("TargetAreaRadius", 0)) * CELL if int(native.get("TargettingTypeID", 0)) == 1 else 0.0
+			if kept.change_target != int(source.ChangeTarget) or not is_equal_approx(kept.area, area) or kept.wait_msec != int(source.FixedDelayTime) or kept.ratio != 1.0: wrong.append(kept.id)
 			if not bool(source.IsSpell) and kept.dice != {"base":int(source.DiceBonus), "count":int(source.DiceCount), "spots":int(source.DiceSpots)}: wrong.append(kept.id)
 		monster.free()
 		if checked % 20 == 0: await process_frame
@@ -386,3 +390,45 @@ func fixed_bosses() -> void:
 		actor.free()
 		service.clear()
 	evidence["fixed_boss_rows_used"] = used
+
+## A spell around the caster misses a player outside its own radius, and the one
+## ratio table of the fixed bosses scales a spell's damage exactly once.
+func areas_and_ratio() -> void:
+	var boss: Array = FIXED[0]
+	var actor: TwilightMonster = spawn(boss[0], SPAWNS.context_key(boss[0], boss[1], boss[2]))
+	var plan: Dictionary = service.attack_rows.plan(service, boss[0])
+	var blood: Array = plan.picks.filter(func(row: Dictionary) -> bool: return bool(row.native) and row.area > 0.0 and row.area < row.reach)
+	if check(not blood.is_empty(), "제브 레퀴 has a spell whose area ends before its range"):
+		var row: Dictionary = blood[0]
+		actor.magic_accuracy = 100000
+		for inside: bool in [false, true]:
+			actor.global_position = world.player.global_position + Vector2(row.area + (-4.0 if inside else 4.0), 0)
+			var touched: bool = false
+			for i: int in 40:
+				world.hp = world.max_hp
+				service.clear()
+				strike(actor, int(row.id))
+				touched = touched or world.hp < world.max_hp or not service.player_buffs.is_empty()
+			check(touched == inside, "spell %d (range %d px, area %d px) %s" % [row.spell.ID, row.reach, row.area, "hits inside its area" if inside else "misses outside it"])
+	actor.free()
+	service.clear()
+	var ratios: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://data/monsters/fixed_boss_spell_damage523.json")).spell_damage_ratio
+	check(ratios.size() == 5 and ratios.values().all(func(value: float) -> bool: return value == 1.0), "the five fixed bosses deal their original spell damage: %s" % ratios)
+	boss = FIXED[3]
+	actor = spawn(boss[0], SPAWNS.context_key(boss[0], boss[1], boss[2]))
+	var hurt: Array = service.attack_rows.plan(service, boss[0]).picks.filter(func(row: Dictionary) -> bool: return bool(row.native) and not row.dice.is_empty() and int(row.spell.SpellCategoryID) == 1)
+	var raws: Array = []
+	for ratio: float in [1.0, 0.5]:
+		service.attack_rows._ratios[str(boss[0])] = ratio
+		service.attack_rows.reset()
+		service.clear()
+		world.hp = world.max_hp
+		world.rng.seed = 523
+		strike(actor, int(hurt[0].id))
+		raws.append(int(service.last_event.get("raw", -1)))
+	service.attack_rows._ratios[str(boss[0])] = 1.0
+	service.attack_rows.reset()
+	var dice: Dictionary = hurt[0].dice
+	check(raws[0] >= int(dice.base) + int(dice.count) and raws[1] == roundi(raws[0] * 0.5), "ratio 1.0 keeps the original roll, 0.5 halves it once: %s" % [raws])
+	actor.free()
+	service.clear()

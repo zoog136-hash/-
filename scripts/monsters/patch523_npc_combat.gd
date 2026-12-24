@@ -162,8 +162,9 @@ func _usable(actor: Node, row: Dictionary) -> bool:
 	if actor.is_silenced() and not bool(row.through_silence): return false
 	return int(row.cost) == 0 or extensions.can_pay(actor,row.spell)
 
-## One row by its Prob weight. `within` limits it to rows that reach that far.
-func _pick(actor: Node, plan: Dictionary, within: float = 0.0) -> Dictionary:
+## One row by its Prob weight. `within` limits it to rows that reach that far; a
+## player nearer than a spell's MinCastRange rules that spell out.
+func _pick(actor: Node, plan: Dictionary, within: float = 0.0, distance: float = INF) -> Dictionary:
 	var waits: Dictionary = reuse.get(actor.get_instance_id(),{})
 	if not waits.is_empty() and int(waits.life) != int(actor.life_id): waits = {}
 	var now: int = int(_clock_msec)
@@ -172,17 +173,17 @@ func _pick(actor: Node, plan: Dictionary, within: float = 0.0) -> Dictionary:
 	for honour_waits: bool in ([true,false] if not waits.is_empty() else [false]):
 		var total: int = 0
 		for i: int in picks.size():
-			if _choosable(actor,picks[i],within,waits,now,honour_waits): total += weights[i]
+			if _choosable(actor,picks[i],within,waits,now,honour_waits,distance): total += weights[i]
 		if total <= 0: continue
 		var roll: int = row_rng.randi_range(1,total)
 		for i: int in picks.size():
-			if not _choosable(actor,picks[i],within,waits,now,honour_waits): continue
+			if not _choosable(actor,picks[i],within,waits,now,honour_waits,distance): continue
 			roll -= weights[i]
 			if roll <= 0: return picks[i]
 	return {}
 
-func _choosable(actor: Node, row: Dictionary, within: float, waits: Dictionary, now: int, honour_waits: bool) -> bool:
-	return _usable(actor,row) and (within <= 0.0 or _reach(actor,row) >= within) and not (honour_waits and int(waits.get(row.id,0)) > now)
+func _choosable(actor: Node, row: Dictionary, within: float, waits: Dictionary, now: int, honour_waits: bool, distance: float) -> bool:
+	return _usable(actor,row) and float(row.near) <= distance and (within <= 0.0 or _reach(actor,row) >= within) and not (honour_waits and int(waits.get(row.id,0)) > now)
 
 ## The row of the monster's next attack: the queued NextAttack, else the row
 ## chosen by Prob, kept until it starts. A body that cannot walk takes only rows
@@ -199,14 +200,14 @@ func next_row(actor: Node, distance: float) -> Dictionary:
 	var choice: Dictionary = choices.get(key,{})
 	var row: Dictionary = choice.get("row",{})
 	var now: int = int(_clock_msec)
-	if row.is_empty() or int(choice.life) != int(actor.life_id) or not _usable(actor,row):
-		row = _pick(actor,plan)
+	if row.is_empty() or int(choice.life) != int(actor.life_id) or not _usable(actor,row) or float(row.near) > distance:
+		row = _pick(actor,plan,0.0,distance)
 		if row.is_empty(): return {}
 		choices[key] = {"life":int(actor.life_id),"row":row,"at":now}
 		choice = choices[key]
 	if distance > _reach(actor,row):
 		if fixed or now-int(choice.at) >= REACH_PATIENCE_MSEC:
-			var near: Dictionary = _pick(actor,plan,distance)
+			var near: Dictionary = _pick(actor,plan,distance,distance)
 			if not near.is_empty(): row = near
 			choices[key] = {"life":int(actor.life_id),"row":row,"at":now}
 	return row
@@ -344,8 +345,8 @@ func try_begin(actor: Node, line_of_sight: bool, explicit_attack_id: int = -1) -
 		var row: Dictionary = next_row(actor,distance)
 		if row.is_empty() or distance > _reach(actor,row): return false
 		attack = row.attack
-	if not supported(attack) or silenced_for_attack(actor,attack) or not extensions.can_start(actor,attack): return false
-	if distance > _reach(actor,_row_for(actor,attack)): return false
+	var kept: Dictionary = _row_for(actor,attack)
+	if not bool(kept.runs) or not _usable(actor,kept) or distance > _reach(actor,kept): return false
 	return begin_action(actor,attack,seen,selection)
 
 ## The kept row of an attack; an attack outside the class plan reads its own.
@@ -415,8 +416,14 @@ func _release_timed(actor: Node, sequence: int) -> bool:
 	if native_spell and int(spell.get("MPCost",0)) > 0:
 		if not extensions.enabled or not extensions.flat_cost_supported(spell) or not extensions.can_pay(actor,spell): return true
 		actor.mp -= int(spell.MPCost)
+	if native_spell and extensions.handles(spell): harmful = int(spell.SpellCategoryID) == 3
+	if harmful and float(row.area) > 0.0 and not action.has("spell_override") and actor.global_position.distance_to(world.player.global_position) > float(row.area):
+		# Cast in the row's range, but the area around the caster ends before the player.
+		last_event = {"phase":"impact","npc":int(actor.source_m_npc_id),"attack_id":attack.ID,"spell_id":id,"raw":0,"host_resolved":false,"outside_area":true}
+		emit_effect(actor,spell,"EffectSpriteID",actor.global_position)
+		queue_next_attack(actor,action)
+		return true
 	if native_spell and extensions.handles(spell):
-		harmful = int(spell.SpellCategoryID) == 3
 		hit = extensions.release(actor,spell,true)
 	elif native_spell and compatibility.handles(spell):
 		hit = bool(compatibility.release(actor,spell,action).get("hit",false))
@@ -424,6 +431,7 @@ func _release_timed(actor: Node, sequence: int) -> bool:
 		var dice: Dictionary = row.dice if not action.has("spell_override") else damage_spec(attack,spell)
 		if not dice.is_empty():
 			raw = CATALOG.roll_damage(dice,world.rng)
+			if native_spell and float(row.ratio) != 1.0: raw = maxi(1,roundi(float(raw)*float(row.ratio)))
 			if not native_spell and str(action.kind) == "ranged" and int(row.ammo) > 0 and actor is TwilightMonster and world.get("combat_flights") != null:
 				# The arrow owns this hit from here on.
 				actor.fire_npc_arrow(raw,int(row.ammo))
@@ -456,19 +464,19 @@ func _release_timed(actor: Node, sequence: int) -> bool:
 func queue_next_attack(actor: Node, action: Dictionary) -> void:
 	var next: int = int(action.attack.get("NextAttack",0))
 	if next <= 0: return
-	var target: Dictionary = catalog.attack(int(actor.source_m_npc_id),next)
+	var row: Dictionary = attack_rows.plan(self,int(actor.source_m_npc_id)).get("by_id",{}).get(next,{})
 	var seen: Array = action.chain.duplicate(); seen.append(int(action.attack.ID))
 	var reason: String = ""
-	if target.is_empty(): reason = "missing_or_different_npc_attack"
+	if row.is_empty(): reason = "missing_or_different_npc_attack"
 	elif seen.has(next) or seen.size() >= 32: reason = "cycle_or_depth_limit"
-	elif not supported(target): reason = support_reason(target)
+	elif not bool(row.runs): reason = str(row.reason)
 	if not reason.is_empty():
 		last_event["next_attack_pending"] = {"id":next,"reason":reason}
 		return
 	var queued: Dictionary = action.duplicate()
-	queued["attack"] = target; queued["chain"] = seen
-	queued["row"] = _row_for(actor,target)
-	queued["reach"] = _reach(actor,queued.row)
+	queued["attack"] = row.attack; queued["chain"] = seen
+	queued["row"] = row
+	queued["reach"] = _reach(actor,row)
 	queued["at"] = int(_clock_msec)
 	followups[actor.get_instance_id()] = queued
 	last_event["queued_next_attack_id"] = next

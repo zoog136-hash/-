@@ -79,6 +79,7 @@ static func install(world,catalog) -> Dictionary:
 	return result
 
 static func selected(world,family: String) -> Dictionary:
+	if family.is_empty():return {}
 	var record: Dictionary=world._find_catalog_item_record(str(world.equipped_ammo))
 	var spec: Dictionary=definition(record)
 	return record.duplicate(true) if not spec.is_empty() and spec.family==family else {}

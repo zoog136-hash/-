@@ -915,6 +915,7 @@ func _move_on_map(assist: bool = false, steering: Vector2 = Vector2.ZERO) -> voi
 		or (_detour_steering != steering and _detour_steering.dot(steering) < 0.95):
 		_reset_obstacle_detour()
 	_detour_steering = steering if assist else Vector2.ZERO
+	if steering == Vector2.ZERO and _detour_outrun(): _reset_obstacle_detour()
 	var detouring: bool = has_active_obstacle_detour()
 	if detouring: velocity = _obstacle_detour_velocity(steering != Vector2.ZERO)
 	var desired: Vector2 = velocity
@@ -935,6 +936,7 @@ func _move_on_map(assist: bool = false, steering: Vector2 = Vector2.ZERO) -> voi
 				_detour_retry = DETOUR_RETRY_SECONDS
 		elif blocked and _detour_retry <= 0.0:
 			_detour_points = _find_obstacle_detour(desired.normalized(), steering == Vector2.ZERO)
+			_detour_path_index = path_index
 			_detour_retry = DETOUR_RETRY_SECONDS
 	FRAME_HITCH.detail("player.move", started)
 
@@ -958,6 +960,15 @@ func _reset_obstacle_detour() -> void:
 	_detour_steering = Vector2.ZERO
 	_detour_last_position = Vector2.INF
 	_detour_retry = 0.0
+
+## A detour leads round a blocker to one route point. Once the route has gone on
+## to the next point and the way there is open, the rest of the detour leads
+## away from it: the player walked on to the detour's end and straight back
+## (user report "이동할때 앞으로 갔다 뒤로 갔다"; a refused cell corner is enough).
+var _detour_path_index: int = -1
+func _detour_outrun() -> bool:
+	return not _detour_points.is_empty() and path_index != _detour_path_index and path_index < click_path.size() \
+		and _detour_leg_clear(global_position, click_path[path_index])
 
 func _obstacle_detour_velocity(manual: bool) -> Vector2:
 	var leg: Vector2 = _detour_points[0] - global_position

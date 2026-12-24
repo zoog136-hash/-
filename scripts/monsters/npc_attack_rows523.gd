@@ -17,7 +17,10 @@ extends RefCounted
 ## attack interval: when every row still waits, the wait is ignored.
 const DEFINITIONS = preload("res://scripts/resources/current523_definition_rows.gd")
 const RANGE_POLICY := "res://data/monsters/current523_npc_range_input_policy.json"
-const MAX_NEXT := 32
+## The one place that can weaken the spells of a fixed boss: NpcClass ID -> share
+## of its rolled spell damage. 1.0 is the original (2026-12-24 user decision
+## "원본대로"); a poison left on the player is not scaled.
+const BOSS_RATIO := "res://data/monsters/fixed_boss_spell_damage523.json"
 ## TargetKind names that include the player a monster fights. A heal or a buff is
 ## never read from this list.
 const HOSTILE_KINDS := {2:"All", 3:"Enemy", 10:"TargetNEnemy", 11:"AllButMe", 52:"PCButMe"}
@@ -31,6 +34,7 @@ var _plans: Dictionary = {}
 var _terms: Dictionary = {}
 var _spells: Dictionary = {}
 var _cell: float = 0.0
+var _ratios: Dictionary = {}
 ## Compiled classes and their total time (diagnostics).
 var compiled: int = 0
 var compile_usec: int = 0
@@ -95,6 +99,14 @@ func cell() -> float:
 		_cell = float((policy as Dictionary).get("raw_attack_range_to_host_length",58.0)) if policy is Dictionary else 58.0
 	return _cell
 
+## Share of the rolled spell damage of a class (BOSS_RATIO).
+func spell_ratio(npc_id: int) -> float:
+	if _ratios.is_empty():
+		var kept: Variant = JSON.parse_string(FileAccess.get_file_as_string(BOSS_RATIO))
+		_ratios = (kept as Dictionary).get("spell_damage_ratio",{}) if kept is Dictionary else {}
+		if _ratios.is_empty(): _ratios = {"0":1.0}
+	return maxf(0.0,float(_ratios.get(str(npc_id),1.0)))
+
 ## The kept rows of one class: {"rows", "by_id", "picks", "weights", "total"}.
 ## {} while no row of the class can run: the host keeps its substitute strike.
 func plan(service: RefCounted, npc_id: int) -> Dictionary:
@@ -132,11 +144,20 @@ func _compile(service: RefCounted, attack: Dictionary) -> Dictionary:
 	var weapon: Dictionary = {} if native else _row_of_weapon(int(attack.get("WeaponType",0)))
 	var kind: String = "magic"
 	if not native: kind = "ranged" if int(attack.get("AttackType",0)) == 2 or int(weapon.get("DefaultAmmoEffectSpriteID",0)) > 0 else "melee"
+	# TargettingType 1 spreads from the caster: a player outside TargetAreaRadius is
+	# not hit. Around the target (type 2) the player stands in the middle.
+	var around_self: bool = native and int(spell.get("TargettingTypeID",0)) == 1
 	return {"id":int(attack.ID),"attack":attack,"native":native,"spell":spell,"runs":reason.begins_with("사용 가능"),"reason":reason,
 		"kind":kind,"ammo":int(weapon.get("DefaultAmmoEffectSpriteID",0)),
 		"reach":float(maxi(1,int(attack.get("Range",1))))*cell() if attack.has("Range") else 0.0,
 		"wait_msec":maxi(0,int(attack.get("FixedDelayTime",0))),"next":int(attack.get("NextAttack",0)),
 		"cost":int(spell.get("MPCost",0)),
+		"area":float(maxi(0,int(spell.get("TargetAreaRadius",0))))*cell() if around_self else 0.0,
+		"near":float(maxi(0,int(spell.get("MinCastRange",0))))*cell(),
+		"ratio":spell_ratio(int(attack.get("NpcClassID",0))) if native else 1.0,
+		# Raw NpcAttack.ChangeTarget, probably the % chance to change the target
+		# after this attack (추정). Kept for later: nothing reads it yet.
+		"change_target":int(attack.get("ChangeTarget",0)),
 		"through_silence":native and scalar("SpellBonus",int(attack.get("SpellID",0)),"IgnoreCannotCastSpell","TrueFalse") == 1,
 		"dice":service.damage_spec(attack,spell) if not native or not spell.is_empty() else {}}
 
