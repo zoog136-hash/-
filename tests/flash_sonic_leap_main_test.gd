@@ -148,11 +148,15 @@ func second_dash() -> void:
 	check(hits[0] >= read_value(70841, "SpellDamageBase") + mini(maxi(read_value(69851, "SpellDamageMinByHP"), 1), 4 * melee), "70841 and 69851: %s" % [hits])
 	check(gap(target) <= CELL * read_value(107793, "CasterMoveLimitMaxRange") + 1.0 and gap(target) > CELL, "two cells away: %.1f" % gap(target))
 	check(skills.stages.is_empty() and not use(FLASH, target), "once only, then the reuse time: %s" % said())
-	# AUTO uses it too, and it closes by itself.
+	# Its IsAuto is false: AUTO leaves it to the hand, and it closes by itself.
+	check(not bool(SOURCE.row("SpellClass", 107783).IsAuto), "107783 is for the hand")
 	world.skill_cooldowns.clear()
 	check(use(FLASH, target, false), "AUTO dashes")
 	free_hands()
-	check(skills.auto_wants(catalog.by_id[FLASH], target), "AUTO wants the second dash")
+	check(skills.stages.has(FLASH) and not skills.auto_wants(catalog.by_id[FLASH], target) and not use(FLASH, target, false), "AUTO leaves the second dash alone")
+	check(use(FLASH, target), "a press casts it: %s" % said())
+	world.skill_cooldowns.clear()
+	check(use(FLASH, target, false), "AUTO dashes again")
 	skills.tick(SOURCE.row("SpellClass", 107783).CastDelay / 1000.0 - 0.1)
 	check(skills.stages.has(FLASH), "still open")
 	skills.tick(0.2)
