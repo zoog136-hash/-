@@ -55,6 +55,7 @@ func run() -> void:
 
 func held(key: String = KEY) -> int: return int(world.inventory.get(key, 0))
 func remaining() -> int: return int(world.ain_service.dragon_orb_expires_at) - int(Time.get_unix_time_from_system())
+func shown() -> String: return str(world.hud.message_label.text)
 func button() -> Button: return world.hud.v20_ain_item_buttons["드래곤의 용옥"]
 
 func original_rows() -> void:
@@ -133,6 +134,7 @@ func buy() -> void:
 	var claimed: Dictionary = shop.claim(str(boxed.get("order_id", "")))
 	check(claimed.get("ok") == true and held() == 4, "and is received: " + str(claimed.get("reason", "")))
 	check(world._inventory_weight_units() >= 0 and int(world.item_weight_index.get(KEY, -1)) == 0, "the original weight 0 is indexed")
+	check(world._warehouse_refusal(KEY, "deposit", "").is_empty(), "it may be stored, as the original says: " + world._warehouse_refusal(KEY, "deposit", ""))
 
 func use_and_reload(old_key: String) -> void:
 	world.ain_service.dragon_orb_expires_at = 0
@@ -142,11 +144,20 @@ func use_and_reload(old_key: String) -> void:
 	await frames(2)
 	check(held() == 3 and absi(remaining() - 30 * DAY) <= 5, "one use gives 30 days: %d" % remaining())
 	check(world.ain_service.snapshot().dragon_orb_active, "드래곤의 보호 is active")
+	check(shown().contains("드래곤의 보호 버프 적용 중 (30일 남음)"), "the use is told in the original words: " + shown())
+	world.ain_service.blessing = 200
+	var green: Dictionary = world.ain_service.snapshot()
 	world.ain_service.blessing = 0
-	check(world.ain_service.snapshot().stage >= 1, "with blessing 0 the stage of 1-200 stays")
+	var kept: Dictionary = world.ain_service.snapshot()
+	check(kept.stage == 1 and kept.exp_rate == green.exp_rate and kept.adena_rate == green.adena_rate, "with blessing 0 the benefits of 1-200 stay")
+	var expiry: int = world.ain_service.dragon_orb_expires_at
+	world.ain_service.dragon_orb_expires_at = 0
+	check(world.ain_service.snapshot().stage == 0, "and only the 용옥 keeps them")
+	world.ain_service.dragon_orb_expires_at = expiry
 	check(button().disabled, "no second use while more than a day is left")
 	world._on_inventory_item_activated(KEY)
 	check(held() == 3 and absi(remaining() - 30 * DAY) <= 5, "the bag refuses it too and keeps it")
+	check(shown().contains("신규 용옥은 기존 용옥 기간 만료 24시간 전부터 재사용이 가능합니다."), "with the original sentence: " + shown())
 	check(world._save_game(true) == OK, "saved")
 	var expires: int = world.ain_service.dragon_orb_expires_at
 	world.inventory.erase(KEY)

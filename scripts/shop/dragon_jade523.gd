@@ -44,8 +44,10 @@ static func record() -> Dictionary:
 		"droppable":false, "sellable":false, "storable":item.get("IsStorable", false), "tradable":item.get("IsTradable", false)}
 	return _record
 
+## The registered bag key ("" without the original): read every second by the
+## blessing panel, so it never asks the definition archive.
 static func key() -> String:
-	return str(record().get("name", ""))
+	return str(_record.get("name", ""))
 
 static func bindings() -> Dictionary:
 	var row: Dictionary = record()
