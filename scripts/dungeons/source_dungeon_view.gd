@@ -151,10 +151,16 @@ func bind_native_family(index: int) -> void:
 		# rewards here is unnecessary. The action owner still reads its stage.
 		var floors: Array = world.source_dungeons.data.get("tower", [])
 		rows = floors.filter(func(entry: Dictionary) -> bool: return bool(entry.stage.IsHard) == hard)
-	else: rows = world.source_dungeon_entries(kind, hard)
+	else: rows = _listed(kind, hard)
 	selected = -1 if rows.is_empty() else 0
 	notice.text = _missing_declarations_text() if rows.is_empty() else ""
 	if kind == "orim": _fill_orim_heroes()
+
+## The cards of a family: the 특수 던전 list differs from the original table
+## (special_dungeon_list523).
+func _listed(kind: String, hard: bool) -> Array:
+	var entries: Array = world.source_dungeon_entries(kind, hard)
+	return load("res://scripts/dungeons/special_dungeon_list523.gd").shown(entries) if kind == "special" else entries
 
 func _missing_declarations_text() -> String:
 	var text: String = "던전 자료를 불러오면 입장 조건과 보상을 확인할 수 있습니다."
@@ -317,7 +323,7 @@ func _refresh() -> void:
 	listing.clear()
 	_set_recharger_icons({})
 	details.text = ""
-	rows = world.source_dungeon_entries(_kind(),bool(FAMILIES[family.selected][1]))
+	rows = _listed(_kind(),bool(FAMILIES[family.selected][1]))
 	reward_mode.visible = _kind() == "tower"
 	condition_button.visible = _kind() != "rechargers"
 	condition_button.disabled = rows.is_empty()
@@ -398,7 +404,7 @@ func _select(index: int) -> void:
 		var levels: String="필요 Lv.%d" % int(entry.levels.min)
 		if int(entry.levels.max)>0:levels+="–%d" % int(entry.levels.max)
 		lines.append("비용: %d %s · %s" % [int(entry.tariff.get("TeleportCost",0)),str(entry.currency_name),levels])
-		lines.append("오프라인 입구 이동만 지원하며 서버 입장·전투와는 다릅니다.")
+		lines.append(str(entry.get("offer_text","")) if not str(entry.get("offer_text","")).is_empty() else "오프라인 입구 이동만 지원하며 서버 입장·전투와는 다릅니다.")
 		if not returning and not quote.get("ok",false):lines.append(str(quote.get("reason","이동 보류")))
 		if not art.get("ok",false):lines.append("원본 입구 이미지 미설치 또는 확인 불가")
 		notice.text="%d개 원본 던전 · 일반 이동과 서버 입장을 구분합니다." % rows.size()
@@ -521,7 +527,8 @@ func _competition_check(entry: Dictionary) -> void:
 		notice.text=str(quote.get("reason","이동 보류"))
 		hud.show_message(notice.text)
 		return
-	FixedReview.request(hud,"원본 입구 이동 · 오프라인","%s\n비용: %d %s\n원본 서버·전투 입장은 아닙니다." % [str(entry.name),int(entry.tariff.TeleportCost),str(entry.currency_name)],"입구 이동",func(_count: int) -> void:
+	var offer: String=str(entry.get("offer_text",""))
+	FixedReview.request(hud,"원본 입구 이동 · 오프라인" if offer.is_empty() else "%s · 입장"%str(entry.name),"%s\n비용: %d %s\n%s" % [str(entry.name),int(entry.tariff.TeleportCost),str(entry.currency_name),"원본 서버·전투 입장은 아닙니다." if offer.is_empty() else offer],"입구 이동" if offer.is_empty() else "입장",func(_count: int) -> void:
 		var result: Dictionary=await world.run_dungeon_loading(Callable(world,"competition523_enter_loading").bind(id,quote.ticket))
 		hud.show_message(str(result.get("reason","이동 보류")))
 		if result.get("ok",false):hud.call_deferred("_close_workspace"))

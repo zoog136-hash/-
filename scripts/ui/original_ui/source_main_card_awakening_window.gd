@@ -169,7 +169,7 @@ func _spec() -> Dictionary:
 	if not _target_card_member(snapshot.get("target_record",snapshot.get("card",{}))).is_empty():spec[P+"Nd_Card/Card/Panel_Root/Btn_Plus"]={"exclude":true}
 	spec["Change_Awaken_Skill/Nd_Skill/Label_Tip"]={"role":"source_text","text":"※ 각성서는 제작 가능하며, 등급에 따라 각성 스킬의 종류가 다릅니다.\n재각성 시 스킬 Lv.1 · 경험치 0"}
 	# 각성서 list: rows added in _fill (A안 Inventory_Slot_Set lines).
-	_books=runtime.held_books() if runtime.has_method("held_books") else []
+	_books=runtime.held_books() if runtime.has_method("held_books") else ([] as Array[Dictionary])
 	var chosen: Dictionary=Books.choose(_books,int(required.get("item_class_id",0)),book_key)
 	book_key=str(chosen.get("key",""))
 	spec[BOOK_SCROLL]={"role":"source_scroll","input":Callable(_scroller,"input")}

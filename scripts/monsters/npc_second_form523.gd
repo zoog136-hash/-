@@ -10,6 +10,20 @@ const SOURCE = preload("res://scripts/resources/current523_definition_rows.gd")
 const NEXT_FORM_TYPE: int = 25
 ## 제니스 퀸 → 감시자 리퍼 → hidden boss is the longest original chain (3).
 const MAX_CHAIN: int = 4
+## 기르타스 -> 진 기르타스: the raid's texts tell the change, the tables name no
+## attribute for it and put both on one cell (scripts/dungeons/girtas_raid523.gd).
+const RAID_FORMS: Dictionary = {64852: 64862}
+## [지배의 탑] 보스 소환석 -> [지배의 탑 정상][특수][보스] of the same name (user
+## decision 2026-12-24). The original stone casts a summon (NpcAttribute 31)
+## whose set names no class in the client. The stones' spawn level is 1, so the
+## bosses take the one of the four that have a pack of their own (101214-101244).
+const STONE_FORMS: Dictionary = {65153:65994, 65163:66004, 65173:66014, 65183:66024, 65193:66034,
+	65203:66044, 65213:66054, 65223:66064, 65233:66074, 65243:66084}
+const STONE_BOSS_LEVEL: int = 95
+## The level a class fights at where its spawn row says `placed`.
+static func spawn_level(npc_id: int, placed: int) -> int:
+	return STONE_BOSS_LEVEL if STONE_FORMS.values().has(npc_id) else placed
+
 ## Kinds whose change belongs to content with its own run or staging.
 const STAGED_LABELS: Array[String] = ["[이벤트]", "[도전", "[시련", "[초보존]", "[파티던전", "[테스트]", "[월드보스]", "[혈맹레이드]", "[할파스레이드]", "[디펜스]"]
 
@@ -30,6 +44,8 @@ static func next_form(npc_id: int) -> int:
 	return form
 
 static func _read_next_form(npc_id: int) -> int:
+	var told: int = int(RAID_FORMS.get(npc_id, STONE_FORMS.get(npc_id, 0)))
+	if told > 0 and not SOURCE.row("NpcClass", told).is_empty(): return told
 	for row: Dictionary in SOURCE.related("NpcAttribute", "NpcClassID", npc_id):
 		if int(row.get("NpcAttributeTypeID", 0)) != NEXT_FORM_TYPE: continue
 		var target: int = int(row.get("Value", 0))
@@ -43,8 +59,35 @@ static func _read_next_form(npc_id: int) -> int:
 		return target
 	return 0
 
-## True when `npc_id` is a later form of the spawned class `first`.
+## The [밤] class of a [낮] class, or 0: NpcAttribute 661 is 1 on the day and 11
+## on the night kinds of 어둠의 수련 던전, 671 names the other one. Not a change of
+## a beaten monster: the class that spawns there at night (is_night).
+const DAY_NIGHT_TYPE: int = 661
+const DAY: int = 1
+const NIGHT: int = 11
+const TWIN_TYPE: int = 671
+static func night_form(npc_id: int) -> int:
+	if npc_id < 1 or _attribute(npc_id, DAY_NIGHT_TYPE) != DAY: return 0
+	var twin: int = _attribute(npc_id, TWIN_TYPE)
+	return twin if twin > 0 and _attribute(twin, DAY_NIGHT_TYPE) == NIGHT and _attribute(twin, TWIN_TYPE) == npc_id else 0
+
+static func _attribute(npc_id: int, type: int) -> int:
+	for row: Dictionary in SOURCE.related("NpcAttribute", "NpcClassID", npc_id):
+		if int(row.get("NpcAttributeTypeID", 0)) == type: return int(row.get("Value", 0))
+	return 0
+
+## DaynightConstant DayBegin 6 and DayEnd 18, on the Korean clock (user decision
+## 2026-12-24; the tables do not name the clock).
+const DAY_BEGIN_HOUR: int = 6
+const DAY_END_HOUR: int = 18
+static func is_night(unix_time: int) -> bool:
+	var hour: int = int(Time.get_datetime_dict_from_unix_time(unix_time + 9 * 3600).hour)
+	return hour < DAY_BEGIN_HOUR or hour >= DAY_END_HOUR
+
+## True when `npc_id` is a later form, or the night class, of the spawned class
+## `first`.
 static func follows(first: int, npc_id: int) -> bool:
+	if npc_id > 0 and npc_id == night_form(first): return true
 	var form: int = first
 	for _step: int in MAX_CHAIN:
 		form = next_form(form)

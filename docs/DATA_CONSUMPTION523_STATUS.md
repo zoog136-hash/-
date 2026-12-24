@@ -45,7 +45,7 @@ whole tables or establish an observed game-consumption count.
 | Existing caller and input | Original data and adjustable scale | Retained boundary |
 | --- | --- | --- |
 | `World._index_item_weights()` → `TwilightItemOptions.current_source_weight_input(record, estimate)` → `item_weight_index` → `_inventory_total_weight()` | Exact current native DTO `source_weight` and its complete `ItemClass` row; checked integer `ceil(raw × points_numerator / source_units_denominator)`. `data/item_weight_rules.json.current523_source_weight` initially uses `3/351`, calibrated to item233's raw351 and the existing host3 points. | No DTO field, physical quantity, receipt, saved ID or carrying formula is rewritten. Source0 remains host0. Legacy type/record/override policy remains on its existing path. Missing or invalid applicable estimate prevents publishing a replacement weight index. |
-| `Monster.setup()` → NPC catalog `project_actor_record(record)` → `record.element_resistance` → `Monster.elemental_resistance_percent()` → `World._elemental_damage()` | Admitted current `NpcClass.FireResistance/WaterResistance/EarthResistance/AirResistance` supply fire/water/earth/wind. `data/monsters/current523_numeric_input_policy.json` has explicit enabled state and adjustable `raw_resistance_to_host_percent`, initially1.0. | Existing actor ID/Sprite/DescId and source/Test/dummy admission stay. Four raw fields are accepted together; other resistance channels and full original row remain. Missing, disabled or invalid policy retains the earlier input. Existing damage/clamp formula, source admission, spawn, visual, attack, ownership and save code stay. |
+| `Monster.setup()` → NPC catalog `project_actor_record(record)` → `record.element_resistance` → `Monster.elemental_resistance_percent()` → `World._elemental_damage()` | Admitted current `NpcClass.FireResistance/WaterResistance/EarthResistance/AirResistance` supply fire/water/earth/wind. `data/monsters/current523_numeric_input_policy.json` has explicit enabled state and adjustable `raw_resistance_to_host_percent`, 0.0001 since 2026-12-24 (1,000,000 = 100%; before 1.0, which clamped every value to +85/-80). | Existing actor ID/Sprite/DescId and source/Test/dummy admission stay. Four raw fields are accepted together; other resistance channels and full original row remain. Missing, disabled or invalid policy retains the earlier input. Existing damage/clamp formula, source admission, spawn, visual, attack, ownership and save code stay. |
 
 The existing permitted player-skill path also now accepts original distance
 inputs. `player_skills523.apply_to(record,job,upgraded)` calls private
@@ -200,22 +200,24 @@ The same admitted actor projection now also supplies named original special
 resistance inputs: `Monster.setup()` →
 `project_actor_record()` → private
 `_project_named_special_resistance_input(record,source)` → existing
-`record.stun_resistance/hold_resistance/fear_resistance` → Monster's existing
+`record.stun_resistance/hold_resistance/fear_resistance` (since 2026-12-24 also
+silence, poison, dark, ice and lapidification) → Monster's existing
 integer operands and status-service consumers. It reads only this admitted
 NPC registry's `NpcSpecialResistance` rows, their exact current ID/owner/full
 row and `SpecialResistanceType` FK/full-row declarations. Literal
-Stun/Hold/Fear names supply those existing matching fields; no unknown
+names supply those existing matching fields; no unknown
 numeric race/status enum or larger original relation is inferred.
 
 The existing `current523_numeric_input_policy.json` keeps its four-element
 settings and adds explicit `special_resistance.enabled` and independently
-adjustable `raw_to_host_percent`, initially1.0. Both root and nested policy
+adjustable `raw_to_host_percent`, 0.0001 since 2026-12-24. Both root and nested policy
 must be enabled with the current pin/schema and estimate markers. Original
 units and native server status formula remain unconfirmed. A single named
-source row with finite nonnegative raw/derived value below100 can supply the
-input. Duplicate rows, source exclusions, negative/nonfinite numbers or a
-derived value100 or above retain the prior host input. No cap, sum, selected
-duplicate or immunity interpretation is introduced. The existing Monster
+source row with finite nonnegative raw/derived value can supply the
+input, stored up to100. Duplicate rows, source exclusions and negative/nonfinite
+numbers retain the prior host input. A derived value100 or above (the bosses
+hold 10,000,000 = 1,000%) is also an immunity in `record.status_immunities`
+(사용자 결정 2026-12-24: boss status immunity as in the original). The existing Monster
 integer conversion is preserved explicitly.
 
 `source_m_special_resistance_input_policy` records the actual policy-byte SHA,
@@ -292,7 +294,11 @@ projection. Air→wind already names the host channel in
 identity, raw values, derived inputs and explicit estimate status on that
 runtime actor record. `source_m_original` stays raw. The existing
 `ELEMENT_RULES.damage_after_resistance` clamp/formula remains host policy.
-Npc Size, race/undead, AI and attack-element meanings are not inferred here.
+Race, AI and attack-element meanings are not inferred here. Npc Size and the
+undead mark are read by `scripts/monsters/npc_traits523.gd` (사용자 결정
+2026-12-24): Size 200 and more is large, and NpcAttribute type 17 = 1 marks the
+undead. The type has no name in the 523 tables; its meaning is an inference from
+the marked rows (해골, 좀비, 구울, 스파토이, 유령, "_턴언데드" test monsters).
 
 The [official mobile item guide](https://rc-wstatic.plaync.co.kr/lineagem/guidebook/game_item_item_general.html)
 provides relative potion weight context, not an internal-raw to host-point
