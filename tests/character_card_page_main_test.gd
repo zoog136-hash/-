@@ -95,11 +95,24 @@ func _look(sha: String) -> void:
 	await _swap(false)
 	await _swipe(-144)
 	check(view._page_index == 3, "the card page is the last page")
+	check(_lit_dots() == [3] and view._dots.size() == 4, "the fourth of four page dots is lit: %s" % str(_lit_dots()))
 	await _swipe(144)
-	check(view._page_index == 2, "back to the equipment pages")
+	check(view._page_index == 2 and _lit_dots() == [2], "back to the equipment pages, the third dot lit")
+	var bangle: Dictionary = view._live_slots.get("bracelet", {})
+	check(not bangle.is_empty() and bangle.row.source_name == "Slot_Bangle_2" and bangle.page.source_nodes[bangle.row.source_project_offset].visible, "the accessory page has the bracelet slot")
+	for index: int in view.EQUIP_SETS.size():
+		var info: Node = view._scene.project_player([view.PROJECT, view.EQUIP_PROJECT]).player
+		check(info.source_nodes[view.EQUIP_SETS[index][0]].get_meta("source_button").current_state == "normal", "%dSET is drawn as a usable button" % (index + 1))
 	await _swipe(-144)
 	check(view._page_index == 3 and view._page_view._pages.size() == 4 and view._cards.page == page, "the page is built once per opening")
 	check(world._save_game(true) == OK and FileAccess.get_sha256(world.save_path()) == sha, "looking changes nothing a save holds")
+
+
+func _lit_dots() -> Array:
+	var lit: Array = []
+	for index: int in view._dots.size():
+		if view._dots[index].source_nodes[view.DOT_ON].is_visible_in_tree(): lit.append(index)
+	return lit
 
 
 func _dolls() -> void:

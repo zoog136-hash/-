@@ -196,6 +196,8 @@ func real_main() -> void:
 	window.calculator.press_digit(2)
 	window.calculator.select()
 	for frame: int in 3: await process_frame
+	check(await PURCHASE.confirm_sale(self,world.hud), "the original box asks with the total before a stack sells")
+	for frame: int in 3: await process_frame
 	evidence["sale"] = window.get("last_sale")
 	check(int(world.inventory.get(name, 0)) == count_before - 2, "two items leave the bag (%d -> %d)" % [count_before, int(world.inventory.get(name, 0))])
 	check(int(world.gold) - gold_before == int(quote.payment), "the quoted adena arrives (%d)" % (int(world.gold) - gold_before))

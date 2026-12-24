@@ -120,7 +120,7 @@ static func runtime_text(row: Dictionary) -> String:
 	var source: Dictionary = row.official
 	var official_mp: Variant = source.get("mp_cost",source.get("mp"))
 	var official_duration: Variant = source.get("duration_seconds",source.get("duration"))
-	var text := "[font_size=20]%s[/font_size]\n%s · %s · %s\n%s\n\n공식 공개: Lv.%s / MP %s / 지속 %s\n공식 대상: %s\n\n%s\n" % [str(row.name),str(row.get("display_class"," · ".join(row.get("classes",[row["class"]])))),str(row.grade) + (" (TWILIGHT)" if row.get("design_provenance",{}).get("grade",{}).get("status","") in ["local_design","existing_shared_policy"] else ""),mode_label(row),str(row.desc),value_text(row.minimum_level),value_text(official_mp),value_text(official_duration),str(source.get("target","미확인")),"원본 523 수치 · 일부 추정" if row.has("weapon_effects") else "TWILIGHT 설계 · 원작 수치 아님"]
+	var text := "[font_size=20]%s[/font_size]\n%s · %s · %s\n%s\n\n공식 공개: Lv.%s / MP %s / 지속 %s\n공식 대상: %s\n\n%s\n" % [str(row.name),str(row.get("display_class"," · ".join(row.get("classes",[row["class"]])))),str(row.grade) + (" (TWILIGHT)" if row.get("design_provenance",{}).get("grade",{}).get("status","") in ["local_design","existing_shared_policy"] else ""),mode_label(row),str(row.desc),value_text(row.minimum_level),value_text(official_mp),value_text(official_duration),str(source.get("target","미확인")),"원본 523 수치 · 일부 추정" if row.has("weapon_effects") or row.get("design_provenance",{}).get("local_kind",{}).get("status","")=="original523" else "TWILIGHT 설계 · 원작 수치 아님"]
 	var labels := {"cooldown":"재사용(초)","book_cost":"스킬북(아데나)","proc_chance":"발동 확률","proc_cooldown":"발동 간격(초)","power":"추가 피해","heal":"치유량","stats":"버프","passive_stats":"패시브","proc_mp":"발동 MP","wing_reduction":"윙 실드 경감","dash_distance":"대시 거리"}
 	for key: String in labels:
 		# The resolved description already shows the complete roll. Its former
@@ -129,7 +129,7 @@ static func runtime_text(row: Dictionary) -> String:
 		if row.has("source_damage_dice") and key == "power": continue
 		if row.has(key):
 			var value: Variant = row[key]
-			if key=="proc_chance": value = "%.0f%%" % (float(value)*100)
+			if key=="proc_chance": value = String.num(float(value)*100,2)+"%"
 			elif value is Dictionary:
 				var names := {"attackSpeed":"공격속도(%)","meleeHit":"근거리 명중","rangedHit":"원거리 명중","meleeDamage":"근거리 피해","def":"방어","speed":"이동 배율","attackRangeCells":"사거리(칸)"}
 				var parts := PackedStringArray()
@@ -140,6 +140,7 @@ static func runtime_text(row: Dictionary) -> String:
 		var materials := PackedStringArray()
 		for item: String in row.get(phase,{}): materials.append(item+" "+str(row[phase][item])+"개")
 		text += ("시전 재료: " if phase=="items" else "\n발동 재료: ") + (" · ".join(materials) if not materials.is_empty() else "없음 (TWILIGHT)")
-	if str(row.mode)=="local_toggle":text += "\n토글 ON/발동 비용 시점은 TWILIGHT 설정"
-	text += "\n무기: "+str(row.get("weapons",[]))+"\n이전 명칭: "+str(row.historical_aliases)
+	# A switch or proc without a list names its weapon in the text above.
+	if not row.get("weapons",[]).is_empty(): text += "\n무기: "+", ".join(row.weapons)
+	text += "\n이전 명칭: "+str(row.historical_aliases)
 	return text

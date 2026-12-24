@@ -399,5 +399,5 @@ func _help() -> Dictionary:
 	return {"ok":true}
 
 func _fixed() -> Dictionary:
-	_message("확정 합성: 원본 규칙 데이터가 없어 연결하지 않았습니다")
+	_message("확정 합성은 지금 이용할 수 없습니다.")
 	return {"ok":false,"code":"card_fixed_fusion_not_connected"}

@@ -170,6 +170,10 @@ func duration(role: String) -> float:
 	for frame: Dictionary in directions[0]: total += PRESENTATION.duration(frame)
 	return total
 
+## Set by a boss (monster.gd): its pages are read before they are shown, whatever
+## their size.
+var boss: bool = false
+
 func advance(delta: float, state: String, facing: int, sequence: int, attacking: bool, dead: bool) -> void:
 	if not is_instance_valid(_preview) or not _preview.installed(): return
 	if sequence != _sequence and attacking and not dead and not _absent_roles.has("attack"):
@@ -202,6 +206,7 @@ func advance(delta: float, state: String, facing: int, sequence: int, attacking:
 		selection_status["reason"] = _preview.reference_bank_status.get("error","current523_npc_source_frame_unavailable")
 		hide()
 		return
+	_preview.look_ahead_cooked(stored_direction(facing), boss)
 	last_source_frame = _preview.last_source_frame
 	if _role == "attack":
 		var total: float = duration(_role)

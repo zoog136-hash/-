@@ -22,6 +22,7 @@ const DEF = preload("res://scripts/resources/current523_definition_rows.gd")
 const SLOTS = preload("res://scripts/ui/original_ui/source_main_inventory_slots.gd")
 const ORIGIN = {"kind":"twilight_debug_catalog","initial_level_origin":"twilight_debug_default_zero"}
 const POTION := 233 ## [물약-회복] 체력 회복제 (각인)
+const DRAGON_EYE: int = 75304
 const LEATHER := 366 ## [재료] 가죽
 var checks: int = 0
 var failures: Array[String] = []
@@ -130,7 +131,7 @@ func run() -> void:
 		evidence["mode"] = "no_original_pack"
 		await finish(world); return
 	# Grant: potions, a material, equipment candidates.
-	var grants: Array = [{"item_class_id":POTION,"amount":5,"bless_raw":1,"enchant":0},{"item_class_id":LEATHER,"amount":3,"bless_raw":1,"enchant":0}]
+	var grants: Array = [{"item_class_id":POTION,"amount":5,"bless_raw":1,"enchant":0},{"item_class_id":LEATHER,"amount":3,"bless_raw":1,"enchant":0},{"item_class_id":DRAGON_EYE,"amount":1,"bless_raw":1,"enchant":0}]
 	var equipment: Array[int] = []
 	for record: Dictionary in world.catalog_db.get("아이템",[]):
 		if equipment.size() >= 6: break
@@ -195,6 +196,15 @@ func run() -> void:
 		check(bag.selected_item == leather and bag.item_name_hint.visible and not marker(hud,leather)[0], "a material shows its name and no marker")
 		await tap(leather_point)
 		check(activations.is_empty(), "a second tap on a material does nothing")
+	# --- 지룡의 마안 (InfinityGear, IsActivatable) has no use here yet: a second tap says so.
+	var eye: String = reference_of(world,str(D.definition_id(str(DRAGON_EYE)).get("native_record",{}).get("name","")))
+	var eye_point: Vector2 = await slot_point(hud,eye)
+	if check(eye_point.is_finite(), "지룡의 마안 has an original slot"):
+		var shown_before: String = hud.message_label.text
+		await tap(eye_point)
+		check(hud.message_label.text == shown_before and not marker(hud,eye)[0], "the first tap only selects it")
+		await tap(eye_point)
+		check(hud.message_label.text == "사용할 수 없는 아이템 입니다" and activations.is_empty(), "the second tap answers (%s)" % hud.message_label.text)
 	# --- #23 equipment
 	var equipped_ok: bool = false
 	for id: int in equipment:

@@ -110,7 +110,7 @@ func configure(controller: Node, operation: String) -> void:
 	add_child(row)
 	keep = SpinBox.new()
 	keep.min_value = 0
-	keep.max_value = 1000000
+	keep.max_value = preload("res://scripts/warehouse/local_warehouse.gd").MAX_STORED
 	keep.step = 1
 	keep.prefix = "남길 수량 "
 	row.add_child(keep)

@@ -81,6 +81,8 @@ var submitting: bool=false
 ## skill (스킬 각성) / exp (스킬 각성 경험치).
 var tab: String="skill"
 var material: String=""
+## The grade row of the 경험치 list that is lit.
+var grade_row: String="전체"
 ## The chosen 각성서 row (skill_awakening_books row key) and the listed rows.
 var book_key: String=""
 var _books: Array[Dictionary]=[]
@@ -107,13 +109,14 @@ func _runtime() -> Object:
 	var owner: Object=world()
 	return owner.get("skill_awakening") if owner!=null else null
 
-func open(parent: Node, category_name: String, card_identity: String) -> Dictionary:
+func open(parent: Node, category_name: String, card_identity: String, first_tab: String="skill") -> Dictionary:
 	var runtime: Object=_runtime()
 	if runtime==null:return _fail("source_card_awakening_runtime_unavailable")
 	category=category_name
 	identity=card_identity
-	tab="skill"
+	tab=first_tab
 	material=""
+	grade_row="전체"
 	book_key=""
 	_scroller=Storage.Scroller.new()
 	if not runtime.view(identity).get("ok",false):return _fail("source_card_awakening_view_unavailable")
@@ -125,22 +128,26 @@ func _spec() -> Dictionary:
 	var spec: Dictionary={}
 	spec["Change_Awaken_Option"]={"exclude":true}
 	var exp: bool=tab=="exp"
-	spec["Change_Awaken_SkillExp"]={"visible":exp}
-	spec["Change_Awaken_Skill"]={"visible":not exp}
+	# Only the shown page is built (a tab press builds the window again).
+	spec["Change_Awaken_SkillExp"]={"visible":true} if exp else {"exclude":true}
+	spec["Change_Awaken_Skill"]={"exclude":true} if exp else {"visible":true}
 	_exp_spec(spec,snapshot)
 	spec["Btn_Close"]={"activate":Callable(self,"_close_requested")}
-	spec["Nd_Awaken_Tab_1"]={"visible":false}
-	# Change_Awaken_All authors the skill/exp tab bar hidden (the client shows it).
-	spec["Nd_Awaken_Tab_2"]={"visible":true}
+	# Tab_1 (옵션 각성 / 스킬 각성 / 경험치 합성) is the bar Change_Awaken_All
+	# shows; the hidden Tab_2 has no 옵션 각성 and serves a card without one.
+	for bar: String in ["Nd_Awaken_Tab_1","Nd_Awaken_Tab_2"]:spec[bar]={"visible":bar==_tab_bar()}
+	spec["Nd_Awaken_Tab_1/Btn_Option_On"]={"visible":false}
+	spec["Nd_Awaken_Tab_1/Btn_Option_Off"]={"visible":true,"activate":Callable(self,"_open_option")}
 	# Awaken result effects (white flash, exp take) belong to the reveal, not the page.
 	spec["Change_Awaken_Skill/Fx_Whitescreen"]={"exclude":true}
 	spec["Change_Awaken_Skill/Fx_Exp_Take"]={"exclude":true}
 	# The dimmed clipping panel and its server_bg are shown by the reveal timeline.
 	spec[P+"Panel_Bg_Clipping"]={"exclude":true}
-	spec["Nd_Awaken_Tab_2/Btn_Skill_On"]={"visible":not exp,"activate":Callable(self,"_set_tab").bind("skill")}
-	spec["Nd_Awaken_Tab_2/Btn_Skill_Off"]={"visible":exp,"activate":Callable(self,"_set_tab").bind("skill")}
-	spec["Nd_Awaken_Tab_2/Btn_Exp_On"]={"visible":exp,"activate":Callable(self,"_set_tab").bind("exp")}
-	spec["Nd_Awaken_Tab_2/Btn_Exp_Off"]={"visible":not exp,"activate":Callable(self,"_set_tab").bind("exp")}
+	for bar: String in ["Nd_Awaken_Tab_1","Nd_Awaken_Tab_2"]:
+		spec[bar+"/Btn_Skill_On"]={"visible":not exp,"activate":Callable(self,"_set_tab").bind("skill")}
+		spec[bar+"/Btn_Skill_Off"]={"visible":exp,"activate":Callable(self,"_set_tab").bind("skill")}
+		spec[bar+"/Btn_Exp_On"]={"visible":exp,"activate":Callable(self,"_set_tab").bind("exp")}
+		spec[bar+"/Btn_Exp_Off"]={"visible":not exp,"activate":Callable(self,"_set_tab").bind("exp")}
 	for pair: Array in [["Btn_Production_Book","book"],["Btn_Production_Piece","piece"]]:
 		var recipe: String=production_recipe(world(),str(pair[1]))
 		spec["Nd_Inventory/"+str(pair[0])]={"visible":true,"activate":Callable(self,"_production").bind(str(pair[1])),"displaystate":not recipe.is_empty()}
@@ -161,9 +168,9 @@ func _spec() -> Dictionary:
 	# User 2026-12-08: the target card belongs in the "+" placeholder (it
 	# showed the empty slot). Its "+" button goes when the card is mounted.
 	if not _target_card_member(snapshot.get("target_record",snapshot.get("card",{}))).is_empty():spec[P+"Nd_Card/Card/Panel_Root/Btn_Plus"]={"exclude":true}
-	spec["Change_Awaken_Skill/Nd_Skill/Label_Tip"]={"role":"source_text","text":"각성서 1장 소모\n재각성 시 스킬 Lv.1 · 경험치 0"}
+	spec["Change_Awaken_Skill/Nd_Skill/Label_Tip"]={"role":"source_text","text":"※ 각성서는 제작 가능하며, 등급에 따라 각성 스킬의 종류가 다릅니다.\n재각성 시 스킬 Lv.1 · 경험치 0"}
 	# 각성서 list: rows added in _fill (A안 Inventory_Slot_Set lines).
-	_books=runtime.held_books() if runtime.has_method("held_books") else []
+	_books=runtime.held_books() if runtime.has_method("held_books") else ([] as Array[Dictionary])
 	var chosen: Dictionary=Books.choose(_books,int(required.get("item_class_id",0)),book_key)
 	book_key=str(chosen.get("key",""))
 	spec[BOOK_SCROLL]={"role":"source_scroll","input":Callable(_scroller,"input")}
@@ -188,7 +195,42 @@ func _unlocked(snapshot: Dictionary) -> Dictionary:
 	return snapshot
 
 func materials() -> Array:
-	return growth().get("materials",[])
+	return _in_grade(growth().get("materials",[]))
+
+## The materials of the chosen grade row. The growth rule takes only the
+## card's own grade, so every other row lists none.
+func _in_grade(list: Array) -> Array:
+	return list if grade_row in ["전체",_target_grade()] else []
+
+func _target_grade() -> String:
+	var snapshot: Dictionary=_runtime().view(identity)
+	return str(snapshot.get("target_record",snapshot.get("card",{})).get("grade",""))
+
+func _pick_grade(grade: String) -> Dictionary:
+	if hud().get_node_or_null("Root/TwilightConfirmation")!=null:return {"ok":false,"code":"skill_growth_stale"}
+	grade_row=grade
+	material=""
+	return _stage()
+
+func _fill_grades(root: Node2D,out: Dictionary,list: Array) -> void:
+	if not _pack.manifest.scenes.has(GRADE_ROW):return
+	var amount: int=0
+	for row: Dictionary in list:amount+=int(row.quantity)
+	var rows: Array=SIDEBAR.map(func(grade: String) -> Dictionary:
+		return _grade_row(grade,"(%s)" % OptionWindow._number(amount if grade in ["전체",_target_grade()] else 0),grade==grade_row,Callable(self,"_pick_grade").bind(grade)))
+	_fill_list(root,out,X+"Nd_Awaken_SkillExp/ListView_Class",rows)
+
+## Tab_1 when the 옵션 각성 page exists for this card, else Tab_2.
+func _tab_bar() -> String:
+	var owner: Object=world()
+	var options: Variant=owner.get("option_awakening") if owner!=null else null
+	return "Nd_Awaken_Tab_2" if options==null or options.card_options(category,identity).is_empty() else "Nd_Awaken_Tab_1"
+
+func _open_option() -> Dictionary:
+	var owner: Object=hud()
+	if owner==null or owner.get_node_or_null("Root/TwilightConfirmation")!=null:return {"ok":false,"code":"skill_growth_stale"}
+	owner.option_awakening_open_requested.emit(category,identity)
+	return {"ok":true}
 
 ## Change_Awaken_SkillExp has one 발동 확률 label (UIText 45744, 50124).
 ## Use the saved skill's invoke row only. The two EXP panels preview growth.
@@ -222,7 +264,7 @@ func _level_progress(level: int, experience: int) -> Dictionary:
 func _exp_spec(spec: Dictionary, snapshot: Dictionary) -> void:
 	var view: Dictionary=snapshot.get("growth_progress",{})
 	var entry: Dictionary=view.get("entry",snapshot.get("entry",{}))
-	var list: Array=view.get("materials",[])
+	var list: Array=_in_grade(view.get("materials",[]))
 	if not material.is_empty() and not list.any(func(row: Dictionary) -> bool:return str(row.id)==material):material=""
 	var level: int=int(entry.get("level",0))
 	var experience: int=int(str(entry.get("experience","0")))
@@ -237,8 +279,7 @@ func _exp_spec(spec: Dictionary, snapshot: Dictionary) -> void:
 		if str(list[i].id)==material:
 			picked=list[i]
 			index=i
-	spec[X+"Nd_Awaken_SkillExp/ListView_Class"]={"visible":false}
-	spec[X+"Nd_Awaken_SkillExp/Label_Tip"]={"role":"source_text","text":"※재료로 사용한 %s 카드는 복구되지 않습니다. 반드시 확인 후 등록바랍니다." % kind}
+	spec[X+"Nd_Awaken_SkillExp/Label_Tip"]={"role":"source_text","text":"※재료로 사용한 %s 카드는 복구되지 않습니다. 반드시 확인 후 등록바랍니다.\n※레벨상승에 따라 각성 스킬의 발동확률이 증가합니다." % kind}
 	spec["Change_Awaken_SkillExp/Fx_Start"]={"exclude":true}
 	spec[XL+"Label_Title"]={"role":"source_text","text":("재료로 사용할 %s 카드를 선택하세요." % kind) if picked.is_empty() else "%s × 1" % str(picked.name)}
 	spec[XL+"Nd_Card/Card/Panel_Root/Btn_Plus"]={"exclude":true}
@@ -260,8 +301,8 @@ func _exp_spec(spec: Dictionary, snapshot: Dictionary) -> void:
 	spec[XL+"Btn_Back"]={"activate":Callable(self,"_back")}
 	spec[XC+"Label_Title"]={"role":"source_text","text":"%s 카드" % kind}
 	spec[XC+"Label_PageInfo"]={"role":"source_text","text":"(%d/%d)" % [index+1 if index>=0 else 0,list.size()]}
-	spec[XC+"Btn_Prev"]={"activate":Callable(self,"_step_material").bind(-1),"displaystate":not list.is_empty()}
-	spec[XC+"Btn_Next"]={"activate":Callable(self,"_step_material").bind(1),"displaystate":not list.is_empty()}
+	spec[XC+"Btn_Prev"]={"activate":Callable(self,"_step_material").bind(-1)}
+	spec[XC+"Btn_Next"]={"activate":Callable(self,"_step_material").bind(1)}
 	spec[XC+"Btn_Use_All"]={"activate":Callable(self,"_auto_material"),"displaystate":not list.is_empty()}
 	spec[XC+"Btn_Cancel_All"]={"activate":Callable(self,"_clear_material"),"displaystate":not picked.is_empty()}
 	spec[XC+"ListView_Swipe"]={"visible":tab=="exp"}
@@ -277,6 +318,7 @@ func _set_tab(key: String) -> Dictionary:
 	if key==tab:return {"ok":true,"same_tab":true}
 	tab=key
 	material=""
+	grade_row="전체"
 	return _stage()
 
 func _step_material(step: int) -> Dictionary:
@@ -391,7 +433,9 @@ func _material_line(root: Node2D,out: Dictionary,path: String,cards: Array,shown
 			scene.hide()
 			continue
 		var count: Dictionary=_scene_of(OptionWindow.AMOUNT,OptionWindow._quantity_spec(row.amount),{})
-		if count.get("ok",false):scene.add_child(count.scene)
+		if count.get("ok",false):
+			count.scene.position=AwakenMark.AMOUNT_ALIGN
+			scene.add_child(count.scene)
 		var key: String=("picked:" if registered else "")+str(row.id)
 		scene.set_meta("skill_growth_card",key)
 		shown[key]=row.amount
@@ -421,7 +465,9 @@ func _fill(root: Node2D, out: Dictionary) -> Dictionary:
 	var previews: Dictionary={}
 	if tab=="exp":
 		_mount_target_card(root,out,record,XL)
-		previews=_material_previews(root,out,snapshot.get("growth_progress",{}).get("materials",[]))
+		var usable: Array=snapshot.get("growth_progress",{}).get("materials",[])
+		_fill_grades(root,out,usable)
+		previews=_material_previews(root,out,_in_grade(usable))
 	var books: Dictionary=_fill_books(root,out,int(snapshot.get("book_requirement",{}).get("item_class_id",0)))
 	if not books.get("ok",false):return books
 	# An unavailable list leaves the rest of the page usable; the result names why.

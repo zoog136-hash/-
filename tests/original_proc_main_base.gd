@@ -49,6 +49,9 @@ func run() -> void:
 			skills = world.original_skills
 			catalog = skills.catalog
 			procs = skills.original_procs
+			# These suites measure a whole proc at once; area_proc_frames_main_test
+			# covers how the hits are spread over frames.
+			procs.hits_per_frame = 1000
 			pack_ran = true
 			world._clear_monsters()
 			for id: String in skill_ids(): original_rows(id)

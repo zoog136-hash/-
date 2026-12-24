@@ -19,8 +19,10 @@ extends RefCounted
 ## was never loaded has no tasks and is not loaded here.
 const OWNERS: Array = [
 	["res://scripts/resources/sp2_background_loader.gd", "clear"],
+	["res://scripts/animation/effect_prewarm523.gd", "clear"],
 	["res://scripts/resources/cooked_actor_store.gd", "finish_warm_pages"],
 	["res://scripts/resources/cooked_actor_store.gd", "finish_prepared_pages"],
+	["res://scripts/resources/cooked_actor_store.gd", "finish_ahead_pages"],
 	["res://scripts/ui/original_ui/source_page_cook.gd", "finish"],
 	["res://scripts/resources/current523_seed_adoption.gd", "wait"],
 ]
