@@ -1561,7 +1561,8 @@ func _tick_poison(delta: float) -> void:
 	poison_remaining = maxf(0.0, poison_remaining - delta)
 	poison_tick_clock -= active_delta
 	while poison_tick_clock <= 0.0 and poison_tick_damage > 0 and not dead:
-		take_damage(poison_tick_damage, false, "poison")
+		if hero_magic_only: take_hero_damage(poison_tick_damage)
+		else: take_damage(poison_tick_damage, false, "poison")
 		poison_tick_clock += poison_tick_interval
 	if poison_remaining <= 0.0 or dead:
 		poison_tick_clock = 0.0
