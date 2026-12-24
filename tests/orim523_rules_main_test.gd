@@ -53,7 +53,7 @@ func enter_by_touch() -> bool:
 	for i: int in 6:await process_frame
 	var window: RefCounted=controller.dungeon_window()
 	if not ck(window!=null and window.is_open(),"original dungeon window"):return false
-	if window.hero<0 and not await tap(dungeon_button(window,"Nd_CardOff/Panel_Card/Btn_Plus"),"hero"):return false
+	if window.hero<0 and not await choose_hero(window):return false
 	return await challenge(window)
 
 func press_screen(at: Vector2, down: bool, index: int = 7) -> void:
