@@ -59,7 +59,8 @@ func _run() -> void:
 	# of the guardian growth and 숙련 옵션 변경 티켓 #184652 the mastery ticket.
 	# 12 + 74 -> 7 + 28 (2026-12-23): the 45 수련의 서, 기사단의 증표 #215394,
 	# three 카탈리스트 and two 염령의 장갑 have an original use here again.
-	ck(REMOVED.INVEN_ONLY.size() == 7 and REMOVED.NO_OWNER.size() == 28, "the decision lists 7 + 28 items (+2 kept by substitute)")
+	# 28 -> 24 (2026-12-24): so have the four 속성 무기 강화 주문서 (각인).
+	ck(REMOVED.INVEN_ONLY.size() == 7 and REMOVED.NO_OWNER.size() == 24, "the decision lists 7 + 24 items (+2 kept by substitute)")
 	for id: int in KEPT_WALLETS: ck(not REMOVED.item(id), "kept wallet/owner %d is not removed" % id)
 	# The box substitutes are kept apart from the craft list (a bake producer
 	# input) on purpose; every box pair must equal the craft pair. Read as a
@@ -176,8 +177,8 @@ func _run() -> void:
 		ck(bound == (not display_purchases.is_empty() and not retired) and cash_market.all(func(id: int) -> bool: return id in display_purchases), "catalyst box %d is sold exactly when an original MarketDisplay row lists it (and no earlier rule retires it): %s" % [box, str(catalyst_sale.back())])
 	evidence["catalyst_sale"] = catalyst_sale
 	# A held emptied box: kept, refused with the original sentence, deletable.
-	var held_box: int = 175632 # 속성 무기 강화 주문서 선택 상자(2개입): only removed scrolls
-	if ck(emptied.has(held_box), "속성 무기 강화 주문서 선택 상자(2개입) is emptied"):
+	var held_box: int = 196031 # 국왕의 코인 상자: only the removed coin
+	if ck(emptied.has(held_box), "국왕의 코인 상자 is emptied"):
 		var box_record: Dictionary = {}
 		for record: Variant in w.catalog_db.get("아이템", []):
 			if record is Dictionary and int(record.get("source_item_class_id", 0)) == held_box and str(record.get("source", "")) == CASH.TAG: box_record = record; break
