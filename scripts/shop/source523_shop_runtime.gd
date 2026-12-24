@@ -1819,7 +1819,7 @@ func sell_to_merchant(name: String, quantity: int, id: String = "") -> Dictionar
 	var inventory: Dictionary
 	var instances: Dictionary
 	var extra: Dictionary = {}
-	if quote.equipment:
+	if quote.equipment and quote.held.is_empty():
 		inventory = world.inventory.duplicate(true)
 		instances = _staged_table()
 		instances.erase(id)
