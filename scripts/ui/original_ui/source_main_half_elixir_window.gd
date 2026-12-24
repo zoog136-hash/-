@@ -181,17 +181,43 @@ func _fill(root: Node2D, out: Dictionary) -> Dictionary:
 	_rows={}
 	var half: int=ceili(float(ids.size())/2.0)
 	for pair: Array in [["ListView_StatInfo_Left",ids.slice(0,half)],["ListView_StatInfo_Right",ids.slice(half)]]:
-		var rows: Array=[]
-		for id: String in pair[1]:rows.append({"member":ROW,"spec":_row_spec(id)})
-		var listed: Dictionary=_fill_list(root,out,G+"Nd_ElixirInfo/"+str(pair[0]),rows)
+		var listed: Dictionary=_virtual_list(root,out,G+"Nd_ElixirInfo/"+str(pair[0]),pair[1],_row_geometry(ROW).size,_build_row)
 		if not listed.get("ok",false):return listed
-		for index: int in rows.size():_rows[pair[1][index]]={"scene":listed.scenes[index],"out":listed.outs[index],"spec":rows[index].spec}
 	var info: Dictionary=_fill_info(root,out)
 	if not info.get("ok",false):return info
 	if _panel!="stats":
 		var achieved: Dictionary=_fill_achieved(root,out)
 		if not achieved.get("ok",false):return achieved
 	return {"ok":true,"rows":ids.size(),"points":int(_runtime().state.points),"used":_runtime().points_used(),"extension":int(_runtime().state.extension),"context":str(_runtime().state.context)}
+
+## Only the rows in and next to the view are mounted (source_main_window_kit.gd).
+func _build_row(id: String, list_key: String) -> Dictionary:
+	var trees: Variant=_stage_trees
+	if trees==null:_stage_trees=_window_trees()
+	var out: Dictionary={}
+	var spec: Dictionary=_row_spec(id)
+	var built: Dictionary=_scene_of(ROW,spec,out,list_key)
+	if built.get("ok",false):
+		_rows[id]={"scene":built.scene,"out":out,"spec":spec}
+		built["origin"]=_row_geometry(ROW).origin
+		_fit_title(built.scene,out,spec["Panel_ElixirInfo/Text_Title"].text)
+	_stage_trees=trees
+	return built
+
+## A long name is drawn smaller, clear of the value beside it, as on the
+## original page (PVP 근거리 회피력 in HelpBox_Elixir 2).
+const TITLE_ROOM: float=118.0
+func _fit_title(scene: Node2D, out: Dictionary, title: String) -> void:
+	var located: Dictionary=_locate(scene,out,"Panel_ElixirInfo/Text_Title")
+	var node: Variant=located.player.source_nodes.get(located.offset) if located.get("ok",false) else null
+	if not node is Node2D or not node.has_meta("source_text"):return
+	var label: Object=node.get_meta("source_text")
+	var width: float=(label.original_font as Font).get_string_size(title,HORIZONTAL_ALIGNMENT_LEFT,-1,int(label.original_options.fontSize)).x
+	if width>TITLE_ROOM:(node as Node2D).scale*=TITLE_ROOM/width
+
+func _virtual_row_freed(scene: Node2D) -> void:
+	for id: String in _rows.keys():
+		if is_same(_rows[id].scene,scene):_rows.erase(id)
 
 func _row_spec(id: String) -> Dictionary:
 	var runtime: Object=_runtime()
