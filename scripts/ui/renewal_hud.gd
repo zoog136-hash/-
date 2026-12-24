@@ -82,7 +82,6 @@ var option_awakening_state: Dictionary = {}
 var option_awakening_snapshot: Dictionary = {}
 var option_awakening_view: Control
 var option_awakening_button: Button
-var halphas_star_enchant_button: Button
 const HalphasStarEnchant = preload("res://scripts/cards/native_halphas_star_enchant.gd")
 var option_awakening_catalog_status: Label
 var option_awakening_catalog_border: Control
@@ -2809,6 +2808,17 @@ func open_siege523() -> void:
 	_open_window("siege523","성 관리","")
 	if not _open_original_feature("siege"): open_ai_users()
 
+## 켄트 성 관리 (castle_panel.gd): what the castle gives its holder.
+func open_kent_castle523() -> void:
+	_open_window("kent_castle523","켄트 성","성주 혜택")
+	var scroll := ScrollContainer.new()
+	scroll.name = "KentCastleScroll"
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	workspace.mount(scroll)
+	var view := preload("res://scripts/siege523/castle_panel.gd").new()
+	scroll.add_child(view)
+	view.configure(self, scroll)
+
 func open_ai_users() -> void:
 	_open_window("ai_users","AI 유저","성향 · PvP · 적대 혈맹")
 	var scroll := ScrollContainer.new()
@@ -2831,6 +2841,14 @@ func open_clan_manage523(section: String = "all") -> void:
 	var view := preload("res://scripts/clan523/clan523_manage_panel.gd").new()
 	scroll.add_child(view)
 	view.configure(self, scroll, section)
+
+## The original 혈맹 레이드 popup (source_main_clan_raid_window); without its
+## records the 레이드 list of 혈맹 관리.
+func open_clan_raid523() -> void:
+	if get_parent().clan523.has_clan():
+		_open_window("clan_raid523","혈맹 레이드","")
+		if _open_original_feature("clan_raid"):return
+	open_clan_manage523("raids")
 
 func open_clan523() -> void:
 	_open_window("clan523","혈맹","혈맹 정보 · 기부 · 혈맹 관리")
@@ -3287,10 +3305,6 @@ func _build_catalog_panel() -> void:
 	option_awakening_button.custom_minimum_size.y = 48
 	option_awakening_button.pressed.connect(_request_option_awakening_open)
 	right.add_child(option_awakening_button)
-	halphas_star_enchant_button = UI.button("성급 강화", _request_halphas_star_enchant, Vector2(0, 48))
-	halphas_star_enchant_button.name = "OpenHalphasStarEnchant"
-	halphas_star_enchant_button.hide()
-	right.add_child(halphas_star_enchant_button)
 	# Card ownership is a new sidecar state; existing catalog/equip behavior is
 	# preserved to avoid invalidating old playtest saves. No paid/free packs
 	# exist yet: only debug builds can generate 11-card top-tier samples.
@@ -3506,8 +3520,6 @@ func _refresh_option_awakening_markers() -> void:
 	if is_instance_valid(catalog_card_chrome):catalog_card_chrome.refresh()
 
 func _refresh_option_awakening_entry() -> void:
-	if is_instance_valid(halphas_star_enchant_button):
-		halphas_star_enchant_button.visible = HalphasStarEnchant.is_target(catalog_category, selected_catalog_record)
 	if not is_instance_valid(option_awakening_button):
 		return
 	var category_valid: bool = CARD_RULES.CATEGORIES.has(catalog_category)
@@ -3933,8 +3945,8 @@ func _confirm_card_fusion_request(category: String, grade_name: String, selectio
 	if not selection.is_empty(): available = mini(available,selection.size())
 	var batch_limit: int = mini(available / required,CARD_RULES.MAX_FUSION_BATCH)
 	if batch_limit<1:return
-	var rules := "최초 획득 1장은 보존됩니다. 실패하면 같은 등급 카드 1장을 획득합니다."
-	var body := "%s %s 중복 카드 %d장을 소모하시겠습니까? %s" % [category,grade_name,required,rules]
+	var rules := "최초 획득 1장은 보존됩니다.\n실패하면 같은 등급 카드 1장을 획득합니다."
+	var body := "%s %s 중복 카드 %d장을 소모하시겠습니까?\n%s" % [category,grade_name,required,rules]
 	if $Root.get_node_or_null("TwilightConfirmation") != null: return
 	var commit := func(count: int) -> void:
 		var attempts: int = clampi(count,1,batch_limit)
@@ -5140,9 +5152,7 @@ func _refresh_source_dungeon_progress_deferred() -> void:
 	var view: Node = workspace.find_child("SourceDungeonView",true,false)
 	if is_instance_valid(view) and not view.is_queued_for_deletion(): view._select(int(view.selected))
 
-func _request_halphas_star_enchant() -> void:
-	open_halphas_star_enchant(catalog_category, CARD_RULES.card_id(selected_catalog_record))
-
+## No button leads here (user decision 2026-12-24); kept with the saved records.
 func open_halphas_star_enchant(category: String, identity: String) -> void:
 	var snapshot: Dictionary = HalphasStarEnchant.from_world(get_parent(), category, identity)
 	if not snapshot.ok:
