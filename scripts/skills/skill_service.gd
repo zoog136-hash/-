@@ -384,6 +384,10 @@ func ready(skill: Dictionary, announce: bool = false, quote_materials: bool = tr
 		if announce:world.hud.show_message(str(source_status.message))
 		return false
 	if world.patch523_npc_spells.blocks("CannotCastSkill"): return false
+	var dungeon: Variant = world.get("dungeon_play")
+	if dungeon != null and dungeon.hero_run():
+		if announce: world.hud.show_message("오림의 흔적에서는 캐릭터의 기술을 사용할 수 없습니다.")
+		return false
 	if bool(skill.get("runtime_blocked", false)):
 		if announce: world.hud.show_message(Catalog.CURRENT.blocked_reason(skill))
 		return false
