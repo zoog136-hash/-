@@ -191,7 +191,7 @@ func _verify_merchant(potion: String, uid: String, boots: String, locked: String
 			check(_count(potion) == exact_before and world.gold == gold + 20 and STACK.proof(world, uid).remaining == exact_before, "maximum sells all remaining legacy units only")
 	if await _sell_from_slot(window, potion, uid, 2, exact_before, true):
 		await _save_worker()
-		check(int(STACK.proof(world, uid).remaining) == exact_before - 2 and world.hud.message_label.text.contains("판매 완료"), "exact partial sale updates the receipt and reports success")
+		check(int(STACK.proof(world, uid).remaining) == exact_before - 2 and world.hud.message_label.text.contains("판매에 성공"), "exact partial sale updates the receipt and reports success")
 	if await _trade_tab(window, "equip"):
 		var count: int = _count(boots)
 		gold = world.gold

@@ -98,6 +98,8 @@ static func effects(runtime: RefCounted,identity: String) -> Dictionary:
 			amount/=denominator
 		elif effect.unit.Name!="Value":out.pending.append(effect.duplicate(true));continue
 		out.stats[key]=float(out.stats.get(key,0))+amount
+		# The general "대미지 감소" also counts against AI users (world._general_reduction_percent).
+		if name_value=="DamageReductionPercent":out.stats["damage_reduction_pct"]=float(out.stats.get("damage_reduction_pct",0))+amount
 	return out
 
 static func secondary_groups(identity: String) -> Array:
