@@ -6360,7 +6360,9 @@ func source_random_teleport_scroll(record: Dictionary) -> bool:
 	return not contract.is_empty() and not bool(contract.get("reusable",false))
 
 func _activate_travel_item(reference: String) -> Dictionary:
+	var use: Dictionary = option_awakening.combat.begin_item_use(reference)
 	await _activate_inventory_impl(reference,true)
+	option_awakening.combat.finish_item_use(use)
 	return {}
 
 
@@ -6386,7 +6388,9 @@ func _enchant_list_scroll(item_name: String, observed: Variant) -> bool:
 	return not _scroll_kind(item_name).is_empty() or item_name.contains("축복 부여")
 
 func _on_inventory_item_activated_core(item_name: String, observed: Variant = null) -> void:
+	var use: Dictionary = option_awakening.combat.begin_item_use(item_name)
 	call("_activate_inventory_impl",item_name,false,observed)
+	option_awakening.combat.finish_item_use(use)
 
 ## Original items whose bag owner needs one physical stack (비법서,
 ## 인장·속성·세공·제련 주문서).
@@ -9380,7 +9384,9 @@ func _end_use_refusal(previous: String) -> void:
 
 func _use_quick_item_core(item_name: String) -> void:
 	var scope: String = _begin_use_refusal("item")
+	var use: Dictionary = option_awakening.combat.begin_item_use(item_name)
 	_use_quick_item_impl(item_name)
+	option_awakening.combat.finish_item_use(use)
 	_end_use_refusal(scope)
 	# 설정 > 알림 > 체력 회복제 알림 설정 (the stack just drunk from).
 	if item_name.contains("체력 회복"):
@@ -17435,14 +17441,14 @@ func _try_counter_magic523(spell: Dictionary, ordinary_magic: bool) -> bool:
 				or patch523_npc_spells.catalog.row("SpellClass", id) != spell:
 			return false
 		if piercing:
-			option_awakening.combat.emit_sprite(NATIVE_MANUAL_SCROLLS.COUNTER_MAGIC_PIERCE_SPRITE, player)
+			option_awakening.combat.emit_sprite(NATIVE_MANUAL_SCROLLS.COUNTER_MAGIC_PIERCE_SPRITE, player, {}, "BuffPierceShieldEffectSpriteID")
 			return false
 	elif not ordinary_magic:
 		# The ordinary host projectile has a magic damage channel. An untyped
 		# special or boss attack has no such release tag or piercing evidence.
 		return false
 	active_item_buffs.erase(key)
-	option_awakening.combat.emit_sprite(NATIVE_MANUAL_SCROLLS.COUNTER_MAGIC_SHIELD_SPRITE, player)
+	option_awakening.combat.emit_sprite(NATIVE_MANUAL_SCROLLS.COUNTER_MAGIC_SHIELD_SPRITE, player, {}, "BuffShieldEffectSpriteID")
 	hud.append_log("카운터 매직 · 피해 마법 무효화")
 	_request_play_save()
 	hud.set_quickslot_state(effective_quickslots(), inventory, _combined_active_buffs(), self_mode_enabled)

@@ -2299,6 +2299,15 @@ func notify_current_source_invoke_effect(original_option: Dictionary, field: Str
 	var selected: Dictionary = CURRENT523_EFFECT.select_invoke_effect(original_option,field,supplied_context)
 	return _spawn_current523_source_effect(selected,world_point,facing)
 
+## The sprite another original row names (TeleportEffect, SpecialSprite ...).
+func notify_current_source_table_effect(table: String, row: Dictionary, field: String, world_point: Vector2, facing: int, explicit_action: int = -1) -> bool:
+	return _spawn_current523_source_effect(CURRENT523_EFFECT.select_table_effect(table,row,field,_reference_request_context,explicit_action),world_point,facing)
+
+## The sprite of a Bonus whose owner kept only its value (`kind_name` is the
+## BonusType: ItemConsumeEffectSpriteID, BuffShieldEffectSpriteID ...).
+func notify_current_source_bonus_effect(kind_name: String, sprite: int, world_point: Vector2, facing: int) -> bool:
+	return notify_current_source_table_effect("Bonus",CURRENT523_EFFECT.bonus_row(kind_name,sprite,_reference_request_context),"Value",world_point,facing)
+
 ## Original SkipDamageMotionSprite hit effect of `body_sprite` (this actor's
 ## own original body) at `target_point`, or at `attacker_point` when the row
 ## says DamageEffectNearAttacker. False when the original declares none.
@@ -2431,7 +2440,7 @@ func _make_selected_current_source_effect(selected: Dictionary, facing: int, tex
 func _make_selected_current_source_effect_internal(selected: Dictionary, facing: int, texture_budget_bytes: int, require_cooked: bool) -> Node2D:
 	source_effect_status = selected.duplicate(true)
 	if not bool(selected.get("ok",false)): return null
-	if selected.get("source_snapshot") != "patch523" or selected.get("consumer") not in ["spell_effect","global_effect","item_effect","invoke_effect","death_pose","damage_effect","weapon_critical","combat_result"] or not selected.get("source_reference") is Dictionary: return null
+	if selected.get("source_snapshot") != "patch523" or selected.get("consumer") not in ["spell_effect","global_effect","item_effect","invoke_effect","death_pose","damage_effect","weapon_critical","combat_result","table_effect"] or not selected.get("source_reference") is Dictionary: return null
 	if texture_budget_bytes < 0:
 		source_effect_status["ok"] = false
 		source_effect_status["status"] = "selection_pending"

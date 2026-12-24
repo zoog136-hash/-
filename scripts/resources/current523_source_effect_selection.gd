@@ -357,6 +357,42 @@ static func select_damage_effect(body_sprite: int, context: Dictionary = {}) -> 
 	selected["near_attacker"] = row.get("DamageEffectNearAttacker") == true
 	return selected
 
+## An effect sprite that a table row names outside SpellClass, InvokeOption and
+## the item rows (TeleportEffect, SpecialSprite, SpriteGroupData ...). `row` is
+## that row as its owner read it; `field` holds the sprite. A sprite with
+## several actions needs the owner's explicit one.
+static func select_table_effect(table: String, row: Dictionary, field: String, context: Dictionary = {}, explicit_action: int = -1) -> Dictionary:
+	var supplied: Dictionary = SOURCE.source_tables(context)
+	if not supplied.ok: return supplied
+	if row.is_empty(): return fail("current523_table_effect_row_required", {"table":table})
+	var sprite: int = _source_integer(row.get(field))
+	if sprite <= 0: return fail("current523_effect_sprite_field_absent", {"table":table,"field":field})
+	var action: Dictionary = _action(supplied.options,sprite,explicit_action)
+	if not action.ok: return action
+	return _selected(supplied,sprite,action,"table_effect","current523:table:%s:%d:%s" % [table,_source_integer(row.get("ID")),field],
+		{"table":table,"row":row.duplicate(true),"field":field,"action_field":"sole_original_SPR_action_host_policy" if explicit_action<0 else "existing_owner_action",
+		"gameplay_admission":"existing_owner_event_only"},"patch523")
+
+## BonusType name -> {sprite: Bonus row}: an owner that kept only the sprite of
+## its own Bonus (an opened box, a counter shield) finds that row again.
+static var _bonus_sprites: Dictionary = {}
+static var _bonus_sprites_key: String = ""
+static func bonus_row(kind_name: String, sprite: int, context: Dictionary = {}) -> Dictionary:
+	var supplied: Dictionary = SOURCE.source_tables(context)
+	if not supplied.ok: return {}
+	if _bonus_sprites_key != str(supplied.source_tables_sha256):
+		_bonus_sprites_key = str(supplied.source_tables_sha256)
+		_bonus_sprites = {}
+	if not _bonus_sprites.has(kind_name):
+		var found: Dictionary = {}
+		for kind: Dictionary in SOURCE.table_rows("BonusType"):
+			if str(kind.get("Name","")) != kind_name: continue
+			for row: Dictionary in SOURCE.table_where("Bonus","BonusTypeID",int(kind.ID)):
+				var value: int = _source_integer(row.get("Value"))
+				if value > 0 and not found.has(value): found[value] = row
+		_bonus_sprites[kind_name] = found
+	return _bonus_sprites[kind_name].get(sprite,{})
+
 static func select_player_death(request_key: String, context: Dictionary = {}) -> Dictionary:
 	# The existing death owner has already requested the visual. A separate
 	# source one-shot must not set ActorMotion.dead or change revival/save state.
