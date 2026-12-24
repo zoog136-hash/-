@@ -135,7 +135,7 @@ func fill(root: Node2D, out: Dictionary, staged: Dictionary) -> Dictionary:
 		_slot_spec(spec,"Common_Slim_ItemSlot/",row.rewards.filter(func(r: Dictionary) -> bool: return r.kind=="item"))
 		match member:
 			ROW_PROGRESS:
-				spec["Panel/Label_Progress"]={"role":"source_text","text":"진행 중" if row.status=="progress" else "보류"}
+				spec["Panel/Label_Progress"]={"role":"source_text","text":"진행 중" if row.status=="progress" else "진행 불가"}
 				spec["Panel/Button_Into"]={"visible":false}
 			ROW_REWARD:
 				spec["Panel/Button"]={"activate":Callable(self,"_claim").bind(int(row.id))}

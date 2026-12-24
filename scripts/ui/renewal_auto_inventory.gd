@@ -31,7 +31,7 @@ func configure(screen: Control, operation: String) -> void:
 	add_child(row)
 	select_button = _button()
 	select_button.name = "AutoSelect"
-	select_button.text = "자동 대상 등록"
+	select_button.text = "자동 처리 등록"
 	select_button.pressed.connect(_select_target)
 	row.add_child(select_button)
 	remove_button = _button()
@@ -88,7 +88,7 @@ func refresh() -> void:
 	if not keep.editable: keep.value = 0
 	if not target.is_empty():
 		var chosen: bool = world.inventory_automation.contains(mode,str(target.name),str(target.get("instance_id","")))
-		selected_label.text = "%s%s · %s" % [str(target.name)," ["+str(target.instance_id)+"]" if str(target.get("instance_id","")) != "" else "", "자동 대상" if chosen else "미등록"]
+		selected_label.text = "%s%s · %s" % [str(target.name)," ["+str(target.instance_id)+"]" if str(target.get("instance_id","")) != "" else "", "자동 처리 중" if chosen else "미등록"]
 	else: selected_label.text = "소지품에서 자동 처리할 대상을 선택하세요."
 	var rules: Array = world.inventory_automation.state.get(mode,[])
 	var captions: Array[String] = []

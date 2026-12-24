@@ -7,6 +7,10 @@
   ]
  },
  "files": {
+  "UI/Effect/Common_Effect_texture/Fx_Glow_01.png": {
+   "bytes": 13943,
+   "sha256": "a80aed750e390f8e7dae4380d0e20dd4200a1127fd70cd012e5da436ce13c973"
+  },
   "UI/Effect/Common_Effect_texture/Img_Siege_Kent.png": {
    "bytes": 77679,
    "sha256": "d7dc2e76e877974c2c86ee12a08360f4c2f00547072a16c35161ee0bc1c47802"
@@ -22,6 +26,10 @@
   "UI/Font/font_B.ttf": {
    "bytes": 1504328,
    "sha256": "7b8ca4b749c69634f789a483f94eaa3bf0512b83a1f733dd17a8031a8491f08c"
+  },
+  "UI/Main/Hud_Siege_Timbar.csb": {
+   "bytes": 13208,
+   "sha256": "3c6dc0400eebc7a55f5154e3ca51cf301629e5b641a5d7d597499d062728bb11"
   },
   "UI/UI_Resource/Atlas_Common.plist": {
    "bytes": 564913,
@@ -43,6 +51,11 @@
    97973941,
    26089,
    "ed074fce8beb8697e861e07043cff3e1ccf92ddfde2df9978c76dddd4a909809"
+  ],
+  "UI/Main/Hud_Siege_Timbar.csb": [
+   112054977,
+   66710,
+   "86f9fa480a2fe1583210c52756eb6e9733af2a210033da9dd0056808ed2455d8"
   ]
  },
  "source_manifest_sha256": "121efdebdb481b6630972507aabba4ed434972795f38266ac86525495d4d2eb5"

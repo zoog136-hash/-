@@ -224,9 +224,19 @@ func close_lobby() -> void:
 func own_portrait(class_id: int, gender: int) -> Texture2D:
 	return PORTRAIT.resolve(lobby.catalog.profile(class_id, gender).class_assets).get("texture")
 
+## A start without the add-on's lobby scope, on any profile: the pack run's
+## prepared profile already holds the scope that a boot of the game wrote.
+## With the bakes off the lobby finds none; no file of the profile is removed.
 func own_screens() -> void:
+	PACK.bake_enabled = false
+	await own_roster_and_creation()
+	PACK.bake_enabled = true
+
+func own_roster_and_creation() -> void:
 	await open_lobby()
-	check(not lobby._original_ready() and lobby._panel_margin.visible, "without the startup add-on's lobby scope the lobby's own screen shows")
+	if not check(not lobby._original_ready() and lobby._panel_margin.visible, "without the startup add-on's lobby scope the lobby's own screen shows"):
+		await close_lobby()
+		return
 	# All 25 original pictures are there, one per class and gender.
 	var seen: Dictionary = {}
 	for row: Dictionary in lobby.catalog.classes:
@@ -343,6 +353,7 @@ func original_screens() -> void:
 	if not check(full.open(dir, sha).get("ok", false) and SCOPE.rebuild_from(full).get("ok", false), "the lobby scope (startup add-on) is present"): return
 	full = null
 	await open_lobby()
+	check(lobby.snapshot.get("characters", []).size() == PICKS.size(), "the original lobby lists the characters made on the own screen")
 	var skin: Control = lobby.original_skin
 	if not check(is_instance_valid(skin) and skin.active() and skin.mode == "roster", "the original 캐릭터 선택 shows"): return
 	for row: Dictionary in lobby.catalog.classes:
