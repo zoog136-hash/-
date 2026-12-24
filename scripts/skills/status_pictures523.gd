@@ -199,6 +199,7 @@ func _tick_player(world: Node) -> void:
 	var key: String = _player_states(world)
 	if key != _player_key:
 		_player_key = key
+		_announce(world)
 		_player_wanted = _wanted(world)
 		for sprite: int in _player_shown.keys():
 			if _player_wanted.has(sprite): continue
@@ -207,6 +208,20 @@ func _tick_player(world: Node) -> void:
 	for sprite: int in _player_wanted:
 		if not _player_shown.has(sprite): _player_shown[sprite] = {}
 		_show(world, world.player, _player_wanted[sprite], _player_shown[sprite])
+
+## A skill buff that names a picture for its start or its end (카므플라주's
+## smoke 6082). Not for the buffs a map entry or a loaded save already finds.
+var _announced: Variant = null # the skill IDs running at the last look, null after clear()
+func _announce(world: Node) -> void:
+	var running: Dictionary = {}
+	if world.hp > 0:
+		for buff: Variant in world.active_skill_buffs.values(): running[str(buff.get("skill_id", ""))] = true
+	if _announced != null and world.hp > 0:
+		for id: String in running:
+			if not _announced.has(id): world.original_skills.show_bonus_picture({"id":id}, "OnBuffCreatedEffectSpriteID", world.player.global_position)
+		for id: String in _announced:
+			if not running.has(id): world.original_skills.show_bonus_picture({"id":id}, "OnBuffRemovedEffectSpriteID", world.player.global_position)
+	_announced = running
 
 ## What the player's running states are, as one comparable text.
 func _player_states(world: Node) -> String:
@@ -307,6 +322,7 @@ func clear() -> void:
 	_player_shown.clear()
 	_player_wanted.clear()
 	_player_key = ""
+	_announced = null
 	_absent.clear()
 	_actions.clear()
 	_source_rows.clear()

@@ -25,6 +25,7 @@ func cases() -> void:
 	await touches()
 	block()
 	await skill_pictures()
+	await buff_pictures()
 	await death()
 	EFFECT.raw_effects_in_play = kept[0]
 	COOKED.COMPOSITOR.screen_copy_available = kept[1]
@@ -90,6 +91,43 @@ func skill_pictures() -> void:
 	check(shown.has(21743), "데스 리퍼's drain: %s" % [shown])
 	shown = await asked(func() -> void: skills.show_table_picture("BuffChainingEffect", 21, "EffectSpriteId", 3))
 	check(shown.has(19173), "a doubled potion: %s" % [shown])
+
+## Pictures a buff's own Bonus names, through the game events that reach them.
+func buff_pictures() -> void:
+	var procs: RefCounted = skills.original_procs
+	for row: Array in [["다크 소울", "KillNPCDrainEffectSpriteID", 8909], ["다크 소울", "KillPCDrainEffectSpriteID", 8909], ["데스 리퍼", "KillPCDrainEffectSpriteID", 21815]]:
+		var drained: Dictionary = await asked(func() -> void: procs.show_drain(str(catalog.record_for(row[0]).id), row[1]))
+		check(drained.has(row[2]), "%s %s: %s" % [row[0], row[1], drained])
+	var kept: Dictionary = world.active_skill_buffs.duplicate()
+	var status: RefCounted = skills.status_pictures
+	var smoke: Dictionary = {"skill_id":str(catalog.record_for("카므플라주").id), "remaining":20.0, "skill_stats":{}}
+	status.clear()
+	world.active_skill_buffs["카므플라주"] = smoke
+	var shown: Dictionary = await asked(func() -> void: status.tick(0.1))
+	check(not shown.has(6082), "a buff already running at a map entry shows no start")
+	shown = await asked(func() -> void:
+		world.active_skill_buffs.erase("카므플라주")
+		status.tick(0.1))
+	check(shown.has(6082), "카므플라주's end: %s" % [shown])
+	shown = await asked(func() -> void:
+		world.active_skill_buffs["카므플라주"] = smoke
+		status.tick(0.1))
+	check(shown.has(6082), "카므플라주's start: %s" % [shown])
+	world.active_skill_buffs.erase("카므플라주")
+	status.clear()
+	shown = await asked(func() -> void: world.patch523_npc_spells.emit_effect(world.player, {"ID":0, "OnBuffRemovedEffectSpriteID":29090}, "OnBuffRemovedEffectSpriteID", world.player.global_position))
+	check(shown.has(29090), "피지컬가드 breaking: %s" % [shown])
+	var target: TwilightMonster = spawn(Vector2(world.tile_size, 0))
+	var job_before: String = world.job_class
+	world.job_class = "마법사"
+	world.active_skill_buffs["매직 마스터"] = {"skill_id":str(catalog.record_for("매직 마스터").id), "remaining":20.0, "skill_stats":{}, "reference_magic_normal":true}
+	var magic: bool = world._current_attack_kind() == "magic"
+	shown = await asked(func() -> void: skills._show_attack_effect(target, {"by_spell":false}, {}))
+	check(shown.has(18951) == magic, "매직 마스터 shows its picture for a staff attack only: %s" % [shown])
+	shown = await asked(func() -> void: skills.show_bonus_picture({"id":world.active_skill_buffs["매직 마스터"].skill_id}, "AttackEffectSpriteID", target.global_position))
+	check(shown.has(18951), "매직 마스터's normal attack: %s" % [shown])
+	world.job_class = job_before
+	world.active_skill_buffs = kept
 
 func death() -> void:
 	skills.status_pictures.lie_dead()
