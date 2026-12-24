@@ -472,8 +472,12 @@ func watch_choice() -> bool:
 ## Instance ids AUTO aimed at while observe() ran.
 var hunted_ids: Dictionary[int, bool] = {}
 
-## What a monster's original spell forbids the player now ("" = nothing), for
-## the line a stall prints.
+## What a monster's original spell forbids the player now ("" = nothing). Such a
+## player cannot act (a basilisk's stone lasts up to 7 s), so that time is not
+## AUTO standing beside an obstacle: it restarts the stall clock, and the report
+## says how many frames and which BuffClass it was.
+var restrained: Dictionary = {}
+
 func restraint() -> String:
 	var p: TwilightPlayer = world.player
 	if p.is_stunned(): return "stunned"
@@ -509,7 +513,11 @@ func observe(seconds: float, until_hit: bool, landed_before: int) -> Dictionary:
 		if live(world.auto_target): hunted_ids[world.auto_target.get_instance_id()] = true
 		if tracing and frames % 6 == 0: trace()
 		var now: int = Time.get_ticks_msec()
-		var idle_on_purpose: bool = str(world.loot_pickup.get("mode")) == "auto"
+		var bound: String = restraint()
+		if not bound.is_empty():
+			var cause: String = "%s %s" % [bound, world.patch523_npc_spells.player_buffs.keys()]
+			restrained[cause] = int(restrained.get(cause, 0)) + 1
+		var idle_on_purpose: bool = str(world.loot_pickup.get("mode")) == "auto" or not bound.is_empty()
 		if p.global_position.distance_to(anchor) > STALL_DISTANCE or landed != seen or idle_on_purpose:
 			if landed != seen and first < 0.0: first = (now - began) / 1000.0
 			if stalled: stalled_seconds += (now - since) / 1000.0
@@ -584,6 +592,7 @@ func _run() -> void:
 	for value: String in OS.get_cmdline_user_args(): given = given or value.begins_with("--source523-pack=")
 	var report: Dictionary = {}
 	if given: report = await play()
+	report["restrained_frames"] = restrained
 	if given: check(not world.death_recovery.blocked(), "the hunting character lived to the end")
 	print("AUTO_HUNT_OBSTACLE_RESULT ", JSON.stringify(PRESENCE.skipped({"checks":checks, "failures":failures, "report":report}, given, "AUTO beside original obstacles on actual Main")))
 	target_probe.free()
