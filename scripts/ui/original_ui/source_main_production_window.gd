@@ -1054,7 +1054,10 @@ func _fill_main(world: Node, root: Node2D, out: Dictionary) -> Dictionary:
 				(row as Node).get_parent().remove_child(row)
 				(row as Node).queue_free()
 		var rows: Array=[]
-		for id: String in column[2]:rows.append(_item_row(world,id,column[0]))
+		for id: String in column[2]:
+			var row: Dictionary=_item_row(world,id)
+			row.spec["Panel"]={"input":Callable(_scrolls[column[0]],"input")}
+			rows.append(row)
 		var filled: Dictionary=_fill_windowed(root,out,column[1],column[0],rows)
 		if not filled.get("ok",false):return filled
 	return last_result if root==_scene else {"ok":true}
@@ -1126,12 +1129,12 @@ func _sort_rows(world: Node) -> Array:
 				rows.append({"member":ROW_SORT,"spec":sub})
 	return rows
 
-func _item_row(world: Node, id: String, scroll: String="items") -> Dictionary:
+func _item_row(world: Node, id: String) -> Dictionary:
 	var recipe: Dictionary=world.crafting.recipes.get(id,{})
 	var result: Dictionary=recipe.get("result",{})
 	var chosen: bool=id==_selected
 	var ok: bool=_craftable(world,id)
-	var spec: Dictionary={"Panel":{"input":Callable(_scrolls[scroll],"input")}}
+	var spec: Dictionary={"Panel":{"input":Callable(_scrolls.items,"input")}}
 	# Selection, readiness and bookmark changes already remount this row.
 	# Omit the hidden button and arrow subtrees for its current authored state.
 	# "Panel/": a bare "Btn_Normal" also named the star's own Btn_Normal and
