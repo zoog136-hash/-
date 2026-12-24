@@ -155,8 +155,15 @@ func exercise() -> void:
 	await frames(2)
 	var picked: int=window.picked
 	check(window._roll!=null,"the second change spins")
+	# A change of the state meanwhile is shown when it ends.
+	runtime.state.weapons[str(WEAPON)].locks["2"][1]=true
+	window.refresh()
+	check(window._roll!=null and not rows[1].spec["Nd_Lock_Btn02/Btn_Lock"].visible,"a refresh leaves the roulette alone")
 	await touch(at(rows[1].scene,rows[1].out,"Panel_1/Btn_Normal"))
 	check(window._roll==null and window.picked==picked and window.is_open(),"a touch shows the result at once and opens nothing")
+	check(rows[1].spec["Nd_Lock_Btn02/Btn_Lock"].visible,"the change made meanwhile is shown then")
+	runtime.state.weapons[str(WEAPON)].locks["2"][1]=false
+	window.refresh()
 	# Closing during a roll leaves nothing behind.
 	await press(scene,window._out,"Btn_Change01")
 	world.hud.find_child("TwilightConfirmation",true,false)._accept()

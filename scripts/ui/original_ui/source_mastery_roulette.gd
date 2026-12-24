@@ -23,11 +23,13 @@ const LIGHTS="Fx_Roulette_Start_0%d"
 ## (338, 36) from Panel_1's lower left (-437, -39).
 const BONUS_AT=Vector2(-99.0,-3.0)
 const Z_INDEX: int=160
+const LIGHT_GAP: int=6
 var touch: Node2D
 var _window: RefCounted
 var _list: Dictionary
 var _rows: Array[Dictionary]
 var _done: Callable
+var _gap: int=0
 var _playing: Array[Node2D]=[]
 
 func start(window: RefCounted, parent: Node, list: Dictionary, rows: Array[Dictionary], done: Callable) -> bool:
@@ -44,7 +46,8 @@ func start(window: RefCounted, parent: Node, list: Dictionary, rows: Array[Dicti
 	parent.add_child(touch)
 	touch.z_index=Z_INDEX
 	touch.clip_finished.connect(func(clip: String) -> void:
-		if clip=="Start":touch.play("Loop",true))
+		# A scene freed this frame may still finish its clip.
+		if clip=="Start" and is_instance_valid(touch):touch.play("Loop",true))
 	touch.play("Start")
 	var first: Node2D=rows[0].spin
 	first.clip_finished.connect(_clip_finished)
@@ -85,9 +88,11 @@ func _spin(row: Dictionary) -> bool:
 	return row.spin.play(START).get("ok",false)
 
 func _clip_finished(clip: String) -> void:
+	if touch==null:return
 	match clip:
 		START:
 			for row: Dictionary in _rows:_stop_reels(row)
+			_prepare_lights()
 		SPIN:_land()
 		_:_done.call()
 
@@ -100,13 +105,30 @@ func _stop_reels(row: Dictionary) -> void:
 	row.spin.play(SPIN)
 	row.spin.skip_still()
 
+## The lights of the stop are built while the reels turn, one row a few frames
+## after the other: building all of them at the stop held one frame 280 ms.
+func _prepare_lights() -> void:
+	if touch==null:return
+	for row: Dictionary in _rows:
+		if row.has("end"):continue
+		row.end=_end_light(row)
+		_gap=LIGHT_GAP
+		Engine.get_main_loop().process_frame.connect(_wait_light,CONNECT_ONE_SHOT)
+		return
+
+func _wait_light() -> void:
+	_gap-=1
+	if _gap>0:Engine.get_main_loop().process_frame.connect(_wait_light,CONNECT_ONE_SHOT)
+	else:_prepare_lights()
+
 ## The new row stands, with the light of the stop over its changed fields.
 func _land() -> void:
 	_clear()
 	for row: Dictionary in _rows:
 		row.scene.show()
-		var end: Node2D=_end_light(row)
-		if end!=null:_light(end,row,END)
+		var end: Variant=row.end if row.has("end") else _end_light(row)
+		row.end=null
+		if is_instance_valid(end):_light(end,row,END)
 		if row.matched!=0 and str(row.old.get(_window.BONUS_TEXT,{}).get("text",""))!=str(row.spec[_window.BONUS_TEXT].text):
 			var bonus: Dictionary=_window._scene_of(BONUS_LIGHT,{},{})
 			if bonus.get("ok",false):
@@ -152,6 +174,8 @@ func stop() -> void:
 	_clear()
 	for row: Dictionary in _rows:
 		if is_instance_valid(row.scene):row.scene.show()
+		if is_instance_valid(row.get("end")):row.end.free()
+		row.end=null
 	if is_instance_valid(touch):
 		touch.hide()
 		touch.queue_free()

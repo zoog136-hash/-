@@ -39,7 +39,6 @@ const RadialFill=preload("res://scripts/ui/original_ui/source_radial_fill.gd")
 const ROOT="UI/Mastery/Mastery_All.csb"
 const WEAPON_ROW="UI/Mastery/Mastery_List_Weapon.csb"
 const OPTION_ROW="UI/Mastery/Mastery_List_Option.csb"
-## The four colour fields of a level: option 1 name / value, option 2 name / value.
 const Extended=preload("res://scripts/ui/original_ui/source_extended_scene_pack.gd")
 ## Loaded by the first roll.
 const ROULETTE_SCRIPT="res://scripts/ui/original_ui/source_mastery_roulette.gd"
@@ -64,6 +63,7 @@ const VALUE_LISTS: Dictionary={1:"Nd_Option/Nd_List01/ListView",2:"Nd_Option/Nd_
 const BONUS_TEXT="Mastery_List_Bonus/Panel_1/Label_Matching_Bonus"
 const MATCHING_LIST="Nd_MatchingBonus/Nd_List01/ListView"
 const COST_NODES: Array[String]=["Btn_Change01/Normal/","Btn_Change01/Disabled/Nd_Info/","Btn_Change02/Normal/","Btn_Mastery_Get/Normal/Nd_Cost/","Btn_Mastery_Get/Disabled/Nd_Cost/"]
+## The four colour fields of a level: option 1 name / value, option 2 name / value.
 const FIELDS: Array[Array]=[["Label_Stat",1,"name"],["Label_Stat_Num",1,"value"],["Label_Symbol_Name",2,"name"],["Label_Symbol_Num",2,"value"]]
 const ROULETTE: Array[String]=["Panel_Text_Stat","Panel_Text_Stat_Num","Panel_Text_Stat_Symbol","Panel_Text_Stat_Symbol_Num","Fx_Roulette_Start_01","Fx_Roulette_Start_02","Fx_Roulette_Start_03","Fx_Roulette_Start_04","Fx_Roulette__End01_Stat","Fx_Roulette__End01_Stat_Num","Fx_Roulette__End01_Symbol","Fx_Roulette__End01_Symbol_Num","Fx_Roulette__End02_Stat","Fx_Roulette__End02_Stat_Num","Fx_Roulette__End02_Symbol","Fx_Roulette__End02_Symbol_Num"]
 var selected: int=0
@@ -81,6 +81,8 @@ var _weapons: Array[Dictionary]=[]
 var _cost_icons: Dictionary={}
 var _roll: RefCounted
 var _marked: Variant=null
+## The state changed while the roulette ran: shown when it ends.
+var _stale: bool=false
 
 func required_members() -> Array[String]:
 	return [ROOT,WEAPON_ROW,OPTION_ROW]
@@ -420,11 +422,14 @@ func _update_in_place() -> bool:
 	return _fill_rows(_scene,_out,runtime).is_empty()
 
 func _stage() -> Dictionary:
+	_stale=false
 	_finish_roll()
 	return super._stage()
 
 func refresh() -> Dictionary:
-	if _roll!=null:return {"ok":true,"handled":true,"rolling":true}
+	if _roll!=null:
+		_stale=true
+		return {"ok":true,"handled":true,"rolling":true}
 	return _update()
 
 ## 0..1: the weapon's mastery points between its current and next level
@@ -628,6 +633,9 @@ func _finish_roll() -> void:
 	var roll: RefCounted=_roll
 	_roll=null
 	roll.stop()
+	if _stale:
+		_stale=false
+		_update()
 
 ## The roulette while it runs: it owns every press ("즉시 결과 확인"), and the
 ## HUD and the back key treat it as the 확률 popups of the other windows.
@@ -640,6 +648,7 @@ func close_probability() -> bool:
 	return true
 
 func close() -> void:
+	_stale=false
 	_finish_roll()
 	_lists.clear()
 	_weapons.clear()
