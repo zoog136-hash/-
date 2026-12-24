@@ -84,6 +84,7 @@ func pixels(view: Control, label: String) -> void:
 		await RenderingServer.frame_post_draw
 		pictures.append(root.get_texture().get_image())
 	paused = false
+	view._nodes.spine.visible = true
 	var changed: int = 0
 	for y: int in range(0, pictures[0].get_height(), 2):
 		for x: int in range(0, pictures[0].get_width(), 2):
@@ -96,6 +97,7 @@ func both_ways(view: Control, label: String) -> void:
 	var saved: bool = BLEND.screen_copy_available
 	var spine: Node = view._nodes.spine
 	var most: int = 0
+	check(spine.is_visible_in_tree(), label + ": the body is shown while both ways are compared")
 	# The flames and lights of the effect layers would move between two pictures.
 	paused = true
 	for part: float in [0.0, 0.35, 0.7]:
