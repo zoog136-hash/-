@@ -411,7 +411,7 @@ static func source_effect_direction(host_facing8:int) -> int:
 
 func _literal_vfx(sprite_id:int,action_id:int,point:Vector2) -> bool:
 	if private_vfx_root.is_empty() or not FileAccess.file_exists(private_vfx_root.path_join("boss_vfx.json")): return false
-	literal_effects=literal_effects.filter(func(effect:Node2D)->bool:return is_instance_valid(effect) and not effect.is_queued_for_deletion())
+	literal_effects=literal_effects.filter(func(effect:Variant)->bool:return is_instance_valid(effect) and not effect.is_queued_for_deletion())
 	if literal_effects.size()>=16:
 		diagnostics["vfx_pending"]="bounded source SP2 effect budget reached; no invented pending lifetime"
 		return false
