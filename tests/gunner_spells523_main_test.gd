@@ -862,7 +862,7 @@ func dashes(on: bool) -> Array:
 		world.mp = 60
 		if skills.ready(record):
 			world.player.global_position = start
-			if check(skills.cast(record), "대시: " + world.hud.message_label.text) and check(world.mp == 30 and int(world.inventory["명예 코인"]) == 88, "30 MP and 12 coins each: %d, %s" % [world.mp, world.inventory["명예 코인"]]): at.append(tick / 10.0)
+			if check(skills.cast(record), "대시: " + world.hud.message_label.text) and check(world.mp == 60 - world.STAT_EFFECTS523.skill_mp(world, {"mp":30}) and int(world.inventory["명예 코인"]) == 88, "30 MP less INT and 12 coins each: %d, %s" % [world.mp, world.inventory["명예 코인"]]): at.append(tick / 10.0)
 		for key: String in world.skill_cooldowns.keys(): world.skill_cooldowns[key] = maxf(0.0, float(world.skill_cooldowns[key]) - 0.1)
 		world.skill_global_cooldown = maxf(0.0, world.skill_global_cooldown - 0.1)
 		set_zero(false)
