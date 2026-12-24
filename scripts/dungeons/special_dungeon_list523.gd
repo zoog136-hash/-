@@ -8,7 +8,9 @@ const DEF = preload("res://scripts/resources/current523_definition_rows.gd")
 ## Cards that lead to a Land without any monster of this server.
 ## 301, 314, 422: 과거의 말하는 섬 (Lands 49721, 51084, 51242); #262 stays.
 ## 324: Land 51094, 432: Land 51232, 423: Land 49693.
-const HIDDEN: Array[int] = [301, 314, 422, 324, 432, 423]
+## 404: 서커스 광장 (Land 49334). Twelve ended event quests name it, but a quest
+## here is done once obtained and none leads there.
+const HIDDEN: Array[int] = [301, 314, 422, 324, 432, 423, 404]
 
 ## 화염의 웅덩이 (Land 47962) has monsters, a LandTeleport with its own price and
 ## level and a daily hour, but no SpecialDungeon row. The card's ID is its
