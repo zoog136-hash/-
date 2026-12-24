@@ -414,6 +414,10 @@
   "content_reward_items_usable_main_test": {
    "reason": "패스·출석·우편으로 받은 아이템이 원본 정의의 일반 묶음으로 들어와 원본 가방에서 터치로 사용되는지, 옛 보상 물품이 재접속 때 한 번만 바뀌는지 원본 팩으로 확인한다."
   },
+  "kent_castle_benefits_main_test": {
+   "args": ["--kent-benefits"],
+   "reason": "켄트 성주 혜택(전쟁 수입, 전리품 상점 3종, 공성 중 상점 제한, 내성 입장·저장·퇴장, 콜슨의 성 던전)을 원본 팩의 실제 Main에서 확인한다."
+  },
   "land_time_every_way_main_test": {
    "args": ["--land-time"],
    "reason": "특수 던전의 이용 시간이 하딘·아도니스·계단·스케줄로 들어가도 한 번만 줄고, 다 쓰면 어느 길로도 못 들어가는지 실제 Main에서 확인한다."
