@@ -142,6 +142,7 @@ const DOMINATION_STONES = preload("res://scripts/domination/domination_stone_run
 var domination_stones = DOMINATION_STONES.new()
 var domination_power = preload("res://scripts/domination/domination_stone_power523.gd").new()
 const ROUTINE523 = preload("res://scripts/routine523/routine523_runtime.gd")
+const LEVEL_CAP = preload("res://scripts/progression/level_cap523.gd")
 var routines = ROUTINE523.new()
 const EMBLEM523 = preload("res://scripts/emblem523/emblem523.gd")
 var emblem523 = EMBLEM523.new()
@@ -3269,6 +3270,7 @@ func _npc_dialogue_action(npc_id: String,node_id: String,action: String) -> void
 	if not TOWN_NPCS.allowed_action(self,npc_id,node_id,action):
 		hud.show_message("대화 조건 또는 NPC 접근 거리가 맞지 않습니다")
 		return
+	if action=="teleport" and await _open_npc_special_dungeon(TOWN_NPCS.record(self,npc_id)): return
 	if action=="teleport" and TOWN_NPCS.has_own_destination(TOWN_NPCS.record(self,npc_id)):
 		await _open_npc_destination(npc_id)
 		return
@@ -3296,6 +3298,7 @@ func _open_town_npc_function(npc: Dictionary) -> void:
 	if TOWN_NPCS.is_placed_portal(npc) or (function == "teleport" and TOWN_NPCS.has_own_destination(npc)):
 		await _open_npc_destination(npc_id)
 		return
+	if function == "teleport" and await _open_npc_special_dungeon(npc): return
 	match function:
 		"shop": hud.open_npc_shop(npc_id)
 		"warehouse": hud.call("open_warehouse")
@@ -3305,6 +3308,38 @@ func _open_town_npc_function(npc: Dictionary) -> void:
 		"quest": hud.call("open_quests")
 		"restore": death_recovery.open_ui()
 		_: hud.show_message(str(npc.get("name","")))
+
+## An NPC whose own LandTeleport is a 특수 던전 (몽환의 섬, 고대 정령의 무덤:
+## several arrival boxes on one Land): the same entry as the dungeon window's,
+## with its price, level and time limit. False when it is not such an NPC.
+func _open_npc_special_dungeon(npc: Dictionary) -> bool:
+	var special: Dictionary = TOWN_NPCS.special_dungeon(npc)
+	if special.is_empty() or not dungeon_play.rules.special_by_id.has(int(special.id)): return false
+	var refusal: String = _npc_special_refusal(special)
+	if not refusal.is_empty():
+		hud.show_message(refusal)
+		return true
+	var review: Dictionary = TOWN_NPCS.special_review(special)
+	hud.confirm_source_action(review.title,review.body,review.action,func(_count: int) -> void: await _enter_npc_special_dungeon(str(npc.get("id","")),special))
+	return true
+
+func _npc_special_refusal(special: Dictionary) -> String:
+	if not current523_aden_source_active() or death_recovery.blocked() or patch523_npc_spells.blocks("CannotTeleport") or player.movement_locked or player.is_stunned() or player.is_feared() or player.is_held() or int(hp)<=0 or not charge_skill.is_empty() or portal_cooldown>0.0:
+		return "현재 이동 상태에서는 포털을 사용할 수 없습니다."
+	if level < int(special.min_level): return CURRENT523_MAP_TELEPORT.arrival_refusal("actor_level_requirement_not_met:MinLevel")
+	return dungeon_play.npc_special_refusal(int(special.id))
+
+func _enter_npc_special_dungeon(npc_id: String, special: Dictionary) -> void:
+	var npc: Dictionary = TOWN_NPCS.record(self,npc_id)
+	if npc.is_empty() or not TOWN_NPCS.nearby(self,npc):
+		hud.show_message("NPC와의 거리가 멉니다")
+		return
+	var refusal: String = _npc_special_refusal(special)
+	var result: Dictionary = {"ok":false,"reason":refusal}
+	if refusal.is_empty():
+		result = await run_dungeon_loading(Callable(dungeon_play,"begin_loading").bind("special",int(special.id)))
+		if result.get("ok",false) and player.auto_enabled: player.set_auto_enabled(false)
+	if not result.get("ok",false) and not result.get("busy",false): hud.show_message(str(result.get("reason","")))
 
 ## A placed portal takes the player at once (user request 2026-11-19), one that
 ## costs PORTAL_ASKS_FROM or more (지배의 탑 입구, 에오딘 성채, 공허의 성역) asks
@@ -6236,7 +6271,7 @@ func prewarm_boss_overhead(npc_class_id: int) -> bool:
 func _check_level_up(quiet: bool=false, publish_hud: bool=true) -> void:
 	var gained_stat_points: bool = false
 	var reached: Array = []
-	while experience >= exp_need:
+	while experience >= exp_need and LEVEL_CAP.open(level):
 		experience -= exp_need
 		level += 1
 		reached.append(level)
@@ -10519,6 +10554,16 @@ func failed_save_left_file_unchanged() -> bool:
 	if not FileAccess.file_exists(path): return confirmed.is_empty()
 	return not confirmed.is_empty() and FileAccess.get_sha256(path) == confirmed
 
+## A staged reward never lifts the blessing above the original limit
+## (AIN_SERVICE.charge_cap: 99,999). Mission, attendance, pass and landmark
+## rewards stage their own sum; the staged state is the one they publish after
+## the save, so this is the one place all of them pass. An older balance above
+## the limit is kept.
+func _cap_staged_blessing(staged: Dictionary) -> void:
+	var ain: Variant = staged.get("ainhasad_state")
+	if not ain is Dictionary or ain_service == null or int(ain.get("blessing", 0)) <= int(ain_service.blessing): return
+	ain.blessing = mini(int(ain.blessing), maxi(int(ain_service.blessing), AIN_SERVICE.charge_cap()))
+
 func background_save_pending() -> bool:
 	return _background_save_task >= 0
 
@@ -10828,6 +10873,7 @@ func _original_monsters_state() -> Dictionary:
 func _save_game(quiet: bool, collection_override: Dictionary = {}, movement_override: Dictionary = {}, validate_only: bool = false, background: bool = false) -> Error:
 	# 다중 강화: every roll of the batch is written by its one save at the end.
 	if not validate_only and _enhancement_batch_open():return OK
+	_cap_staged_blessing(collection_override)
 	var want_background: bool = background or _background_from_outer
 	_background_from_outer = false
 	if background_save_pending():
@@ -14182,6 +14228,34 @@ func claim_source_fusion_reward(category:String,grade:String)->Dictionary:
 	hud.present_card_reveal(category,awarded,false)
 	return {"ok":true,"message":message,"reward":awarded.results[0],"purchase_id":verified.lane.offer,"pool_id":verified.lane.pool}
 
+## Original UITextData 53974.
+const FUSION_REWARD_WAITING := "아직 수령하지 않은 합성 시도 보상이 있습니다."
+
+## A batch of fusions that stops when the original goal count is reached. Each
+## step is as long as the failures still missing, so the count never passes it.
+func _fuse_to_goal(category: String, grade: String, count: int, original_points: bool, selection: Array[String]) -> Dictionary:
+	if not original_points: return card_draw_fusion.fuse_many(category, grade, count, original_points, selection)
+	var required: int = int(CARD_DRAW_FUSION.FUSION_MATERIALS.get(grade,0))
+	var wanted: int = clampi(count,1,CARD_DRAW_FUSION.MAX_FUSION_BATCH)
+	var total: Dictionary = {}
+	var done: int = 0
+	while done < wanted:
+		var points: int = int(card_draw_fusion.pity.get(category,{}).get(grade,0))
+		var step: int = mini(wanted-done,SOURCE_FUSION_POINTS.LIMIT-points)
+		if step < 1: break
+		var part: Dictionary = card_draw_fusion.fuse_many(category, grade, step, original_points, selection.slice(done*required,(done+step)*required))
+		if not bool(part.get("ok",false)): return total if not total.is_empty() else part
+		if total.is_empty(): total = part
+		else:
+			for key: String in ["attempts","success_count","consumed"]: total[key] = int(total[key])+int(part[key])
+			(total.results as Array).append_array(part.results)
+			total.success = int(total.success_count) > 0
+			total.result = part.result
+			total.pity_progress = part.pity_progress
+		if int(part.attempts) < step: break
+		done += step
+	return total
+
 func _on_card_fusion_requested(category: String, grade: String, count: int = 1, selection: Array[String] = []) -> void:
 	if _option_awakening_busy(): return
 	if hud.has_method("is_card_reveal_busy") and bool(hud.call("is_card_reveal_busy")):
@@ -14191,7 +14265,13 @@ func _on_card_fusion_requested(category: String, grade: String, count: int = 1, 
 	var roll_before: int = card_draw_fusion.rng.state
 	var batch: bool = count > 1
 	var original_points:bool=SOURCE_FUSION_POINTS.supported_threshold(category,grade) and SOURCE_FUSION_POINTS.reward(self,category,grade).get("ok",false)
-	var result: Dictionary = card_draw_fusion.fuse_many(category, grade, count, original_points, selection) if batch else card_draw_fusion.fuse(category, grade, original_points, selection)
+	# Original 합성 시도 보상 도움말 3: at the goal count the reward has to be
+	# received before any further fusion, and the count does not grow. Only
+	# where that reward can be paid; otherwise fusion would stay blocked.
+	if original_points and card_draw_fusion.can_claim_original_points(category,grade):
+		hud.show_message(FUSION_REWARD_WAITING)
+		return
+	var result: Dictionary = _fuse_to_goal(category, grade, count, original_points, selection) if batch else card_draw_fusion.fuse(category, grade, original_points, selection)
 	if not bool(result.get("ok", false)):
 		hud.show_message(str(result.get("error", "합성 실패")))
 		return

@@ -824,7 +824,7 @@ func update_player(level: int,hp: int,max_hp: int,mp: int,max_mp: int,experience
 	if (_player_fields & (PlayerField.HP | PlayerField.MP)) and is_instance_valid(lineage_side_ui):
 		lineage_side_ui.update_vitals(hp,max_hp,mp,max_mp)
 	if (_player_fields & (PlayerField.LEVEL | PlayerField.EXP)) and exp_readout != null:
-		exp_readout.text = "Lv.%d  ·  EXP %.2f%%" % [level,float(experience_value)*100/maxi(1,exp_need)]
+		exp_readout.text = "Lv.%d  ·  EXP %.2f%%" % [level,minf(100.0,float(experience_value)*100/maxi(1,exp_need))]
 	if _player_fields & PlayerField.GOLD:
 		if is_instance_valid(lineage_inventory_ui):
 			lineage_inventory_ui.gold_label.text = "아데나  "+lineage_inventory_ui._format_number(gold)
@@ -2923,7 +2923,17 @@ func open_clan_raid523() -> void:
 		if _open_original_feature("clan_raid"):return
 	open_clan_manage523("raids")
 
+## 혈맹 출석: the original attends when a member opens the clan (the window has
+## no button for it, only the notice "혈맹 출석을 완료했습니다."); once a game day.
+func _attend_clan523() -> void:
+	var runtime: Variant = get_parent().get("clan523") if get_parent() != null else null
+	if not runtime is Object or not runtime.has_method("attend") or not runtime.attendance_quote().get("ok",false): return
+	var result: Dictionary = runtime.attend(get_parent())
+	show_message(str(result.get("reason","")))
+	if result.get("ok",false): append_log(str(result.reason))
+
 func open_clan523() -> void:
+	_attend_clan523()
 	_open_window("clan523","혈맹","혈맹 정보 · 기부 · 혈맹 관리")
 	if is_instance_valid(original_main_ui_controller) and original_main_ui_controller.has_method("try_open_clan_window"):
 		var native: Dictionary = original_main_ui_controller.try_open_clan_window(get_parent())

@@ -88,11 +88,15 @@ func main_part() -> void:
 	check(picked.has("shop"), "Giran has an original merchant")
 	check(picked.has("own_destination"), "Giran has an NPC with its own destination")
 	# No Giran NPC opens the area list any more: the original gives each its own
-	# destination. The list stays for one whose destination is absent or closed.
+	# destination, and the two NPCs of a 특수 던전 (몽환의 섬, 고대 정령의 무덤),
+	# the last ones that did on this land, enter it. The list itself still opens
+	# for an NPC whose destination is absent or closed (checked below).
 	for npc: Dictionary in world.field_map.data.get("npc_spawn", []):
-		if picked.has("teleport"): break
-		if TOWN.is_town_npc_id(str(npc.get("id",""))) and "teleport" in npc.get("source523_actions", []) and not npc.source523_actions.has("shop") and not npc.source523_actions.has("warehouse") and not TOWN.has_own_destination(npc): picked["teleport"] = npc
-	check(picked.has("teleport"), "a teleport NPC without an open destination of its own remains on this land")
+		if TOWN.is_town_npc_id(str(npc.get("id",""))) and not TOWN.special_dungeon(npc).is_empty(): picked["special_dungeon"] = npc
+		if picked.has("teleport"): continue
+		if TOWN.is_town_npc_id(str(npc.get("id",""))) and "teleport" in npc.get("source523_actions", []) and not npc.source523_actions.has("shop") and not npc.source523_actions.has("warehouse") and not TOWN.has_own_destination(npc) and TOWN.special_dungeon(npc).is_empty(): picked["teleport"] = npc
+	check(picked.has("special_dungeon"), "an NPC that enters a 특수 던전 is on this land")
+	check(not picked.has("teleport"), "every teleport NPC of this land has a destination of its own: %s" % str(picked.get("teleport",{}).get("name","")))
 	var expected: Dictionary = {"shop":["npc_shop","store_window"],"warehouse":["warehouse","storage_window"],"teleport":["teleport","teleport_window"]}
 	var results: Dictionary = {}
 	for kind: String in picked:
@@ -103,7 +107,7 @@ func main_part() -> void:
 		var status: Dictionary = world.hud.original_main_ui_status
 		results[kind] = {"npc":npc.name,"section":world.hud.active_section,"message":world.hud.message_label.text,"native":status.get(expected.get(kind,["",""])[1],{}).get("handled",false)}
 		check(not status.has("npc_dialogue") and str(world.hud.active_section) != "dialogue", "no talk window for " + kind)
-		if kind == "own_destination":
+		if kind in ["own_destination","special_dungeon"]:
 			# RequestTeleport (type 19) NPC: its own original destination, never the
 			# general area list (the trip itself: npc_own_destination_main_test).
 			check(str(world.hud.active_section) != "teleport", "tap on an NPC with its own destination opens no area list (%s)" % str(results[kind]))
@@ -112,6 +116,11 @@ func main_part() -> void:
 		else: check(str(world.hud.message_label.text) == str(npc.name), "a talk-only NPC shows only its name")
 		var store: Object = world.hud.original_main_ui_controller.get("_store_window") if is_instance_valid(world.hud.original_main_ui_controller) else null
 		if store != null and store.has_method("is_open") and store.is_open(): store.close()
+	world.hud.call("_close_workspace")
+	for frame: int in 2: await process_frame
+	world.hud.call("open_npc_teleport")
+	for frame: int in 2: await process_frame
+	check(str(world.hud.active_section) == "teleport", "the area list opens directly (%s)" % str(world.hud.active_section))
 	evidence["taps"] = results
 	check(not DEF._tables.has("DialogData_Korean"), "tapping NPCs loads no DialogData_Korean")
 	world.hud.call("_close_workspace")
