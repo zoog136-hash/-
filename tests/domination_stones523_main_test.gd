@@ -142,18 +142,51 @@ func weekly_quest() -> void:
 	QUEST.record_kill(stones,member,true)
 	check(QUEST.progress(stones)==1 and not QUEST.claim(stones).get("ok",true),"an own last hit counts; no reward yet")
 	stones.state.accepted["progress"]=int(QUEST.goal(stones).amount)-1
+	# The last kill reads no stone table (a freeze in the hunt) and names the quest.
+	var held_contract: Dictionary=stones._contract
+	stones._contract={}
 	QUEST.record_kill(stones,member,true)
+	check(stones._contract.is_empty() and not QUEST.title(stones).is_empty(),"the finishing kill loads no stone table")
+	stones._contract=held_contract
+	check(QUEST.title(stones)==str(QUEST.accepted(stones).title),"the quest's own name")
 	QUEST.record_kill(stones,member,true)
 	check(QUEST.done(stones) and QUEST.progress(stones)==int(QUEST.goal(stones).amount),"the goal is met and stops there")
+	quest_tab_follows(stones,member)
 	var reward: Dictionary=QUEST.accepted(stones).rewards[0]
 	var item: String=str(world.source_item_record(int(reward.item_class_id)).name)
 	var held: int=int(world.inventory.get(item,0))
 	var claimed: Dictionary=QUEST.claim(stones)
 	check(claimed.get("ok",false) and int(world.inventory.get(item,0))==held+int(reward.amount),"the original reward: %s"%claimed)
 	check(not QUEST.claim(stones).get("ok",true) and int(world.inventory.get(item,0))==held+int(reward.amount),"only once")
-	stones.now_override=stones._now()+7*86400
+	# A clock set back keeps the week: its quest, count and taken reward.
+	var kept: String=JSON.stringify(stones.state)
+	stones.now_override=stones._now()-7*86400
+	stones.board()
+	check(JSON.stringify(stones.state)==kept and not QUEST.claim(stones).get("ok",true),"a clock set back gives no second reward")
+	stones.now_override=stones._now()+14*86400
 	stones.board()
 	check(stones.state.accepted.is_empty() and QUEST.progress(stones)==0,"the next week starts anew")
 	stones.now_override=-1
+
+## The open 퀘스트 tab shows the count and 보상 받기 of a goal met meanwhile.
+func quest_tab_follows(stones: RefCounted, member: int) -> void:
+	var ui: Variant=world.hud.original_main_ui_controller
+	if not check(is_instance_valid(ui) and ui.try_open_domination_window(world).get("ok",false),"the stone window opens"):return
+	var view: RefCounted=ui._domination_window
+	var goal: int=int(QUEST.goal(stones).amount)
+	stones.state.accepted["progress"]=goal-1
+	view._tab="quest"
+	view._floor=int(stones.state.accepted.floor_id)
+	view._tower=int(stones.contract().floors[view._floor].tower)
+	view._stage()
+	var button: Dictionary=view._locate(view._scene,view._last_out,"Btn_Reward/Normal")
+	check(button.get("ok",false) and not button.player.source_nodes[button.offset].visible,"보상 받기 is still off")
+	QUEST.record_kill(stones,member,true)
+	button=view._locate(view._scene,view._last_out,"Btn_Reward/Normal")
+	var shown: Array=view._quest_rows.map(func(row: Dictionary) -> String:
+		var label: Dictionary=view._locate(row.scene,row.out,"Panel/Nd_Normal/Label_Amount")
+		return "\n".join(label.player.source_nodes[label.offset].get_meta("source_text").source_lines))
+	check(button.player.source_nodes[button.offset].visible and shown.any(func(text: String) -> bool:return text.contains("%d/%d"%[goal,goal])),"it lights up with the last count: %s"%[shown])
+	ui.close_domination_window()
 
 func boss_name(npc: int) -> String: return str(DEF.row("NpcClass",int(FORMS.STONE_FORMS[npc])).Name)

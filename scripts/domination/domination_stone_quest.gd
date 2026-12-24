@@ -18,6 +18,7 @@ const GOAL_STAY: int = 863
 static var _goals: Dictionary = {}
 static var _members: Dictionary = {}
 static var _clock: float = 0.0
+static var _ready_for: Dictionary = {}
 
 static func progress(runtime: Object) -> int:
 	return maxi(0,int(runtime.state.accepted.get("progress",0)))
@@ -37,10 +38,17 @@ static func goal(runtime: Object) -> Dictionary:
 	var id: int = int(runtime.state.accepted.get("quest_id",0))
 	if id <= 0: return {}
 	if not _goals.has(id):
+		if DEF.not_installed(): return {}
 		var links: Array[Dictionary] = DEF.rows_matching("QuestGoal","QuestID",{id:true})
 		var row: Dictionary = DEF.row("Goal",int(links[0].GoalID)) if links.size() == 1 else {}
 		_goals[id] = {"type":int(row.GoalTypeID),"class_id":int(row.GoalClassID),"amount":int(row.Amount)} if not row.is_empty() else {}
 	return _goals[id]
+
+## The quest's name from its own row: runtime.contract() reads every stone table
+## (about half a second on the PC) and must not load at the last kill.
+static func title(runtime: Object) -> String:
+	var view: Dictionary = DEF.row("QuestView",int(runtime.state.accepted.get("quest_id",0)))
+	return str(DEF.row("DescData_Korean",int(view.get("TitleDescID",0))).get("Description","")).strip_edges()
 
 static func done(runtime: Object) -> bool:
 	var target: Dictionary = goal(runtime)
@@ -66,6 +74,11 @@ static func tick(runtime: Object, delta: float) -> void:
 	if (runtime.state.accepted as Dictionary).is_empty(): return
 	_clock += delta
 	if _clock < 1.0: return
+	if not _ready_for.has(int(runtime.state.accepted.get("quest_id",0))):
+		# The goal's tables are read here, right after entering the game or
+		# taking the quest, and not at the first counted kill.
+		_ready_for = {int(runtime.state.accepted.get("quest_id",0)):true}
+		members(int(goal(runtime).get("class_id",0)))
 	# A long stall (a loading screen) is not time spent on the land.
 	var seconds: int = mini(floori(_clock),5)
 	_clock = fmod(_clock,1.0)
@@ -90,9 +103,12 @@ static func _add(runtime: Object, target: Dictionary) -> void:
 	runtime._roll_week()
 	if (runtime.state.accepted as Dictionary).is_empty() or progress(runtime) >= int(target.amount): return
 	runtime.state.accepted["progress"] = progress(runtime)+1
-	if not done(runtime): return
 	var world: Object = runtime._w()
-	world.hud.show_message("%s 완료 · 지배석 퀘스트에서 보상을 받으세요" % str(accepted(runtime).get("title","")))
+	var ui: Variant = world.hud.get("original_main_ui_controller")
+	if is_instance_valid(ui) and ui.has_method("domination_window_is_open") and ui.domination_window_is_open(): ui._domination_window.quest_progressed()
+	if not done(runtime): return
+	# The week, and an untaken reward with it, ends on Wednesday 05:00.
+	world.hud.show_message("%s 완료 · 수요일 오전 5시 전에 지배석 퀘스트에서 보상을 받으세요" % title(runtime))
 	world._request_deferred_save()
 
 ## The original reward items, granted with the claim in one save.

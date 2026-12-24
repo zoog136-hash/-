@@ -848,16 +848,17 @@ func _quest_row_specs(runtime: Object, floor: Dictionary) -> Array[Dictionary]:
 		var quest: Dictionary=slot.quest
 		var is_accepted: bool=not accepted.is_empty() and int(accepted.quest_id)==int(quest.get("quest_id",-1)) and int(accepted.floor_id)==int(floor.floor_id)
 		var claimed: bool=is_accepted and Quest.claimed(runtime)
-		var goals: PackedStringArray=[]
-		for goal: Dictionary in quest.get("goals",[]):goals.append("%s ( %d/%d )" % [str(goal.text),mini(Quest.progress(runtime),int(goal.amount)) if is_accepted else 0,int(goal.amount)])
 		var row_spec: Dictionary={"Panel/Nd_Normal":{"visible":accepted.is_empty() or (is_accepted and not claimed)},"Panel/Nd_Disabled":{"visible":not accepted.is_empty() and not is_accepted},"Panel/Nd_Complete":{"visible":claimed},
 			"Nd_Disabled/Label_Fail":{"visible":false},"Nd_Complete/Label_Complete":{"visible":claimed},"Panel/Nd_CheckBox":{"visible":true},
 			"Nd_CheckBox/Fx_DominationStone_Quest_CheckBox":{"visible":is_accepted},"Panel/Btn_Select":{"activate":Callable(self,"_select_quest").bind(int(slot.slot))}}
 		for state: String in ["Nd_Normal","Nd_Disabled","Nd_Complete"]:
 			row_spec["Panel/"+state+"/Label"]={"role":"source_text","text":str(quest.get("title",""))}
-			row_spec["Panel/"+state+"/Label_Amount"]={"role":"source_text","text":" · ".join(goals)}
+			row_spec["Panel/"+state+"/Label_Amount"]={"role":"source_text","text":_goal_text(quest,Quest.progress(runtime) if is_accepted else 0)}
 		rows.append({"member":ROW_QUEST,"spec":row_spec,"slot":int(slot.slot)})
 	return rows
+
+static func _goal_text(quest: Dictionary, count: int) -> String:
+	return " · ".join(quest.get("goals",[]).map(func(goal: Dictionary) -> String:return "%s ( %d/%d )" % [str(goal.text),mini(count,int(goal.amount)),int(goal.amount)]))
 
 ## The original selection of the rows: a floor runs its Select_Loop clip, a
 ## quest stands at the end of its Click clip, the others at Normal.
@@ -931,6 +932,26 @@ func _select_quest(slot: int) -> Dictionary:
 	_mark_rows()
 	_show_rewards(_scene,_last_out)
 	return {"ok":true,"slot":slot}
+
+## The accepted quest counted while its tab is open: its count, and 보상 받기
+## once the goal is met.
+func quest_progressed() -> void:
+	if not is_open() or _tab!="quest":return
+	var runtime: Object=_runtime()
+	var accepted: Dictionary=runtime.state.get("accepted",{})
+	for row: Dictionary in _quest_rows if int(accepted.get("floor_id",-1))==_floor else []:
+		if int(row.slot)!=int(accepted.slot):continue
+		var label: Dictionary=_locate(row.scene,row.out,"Panel/Nd_Normal/Label_Amount")
+		if label.get("ok",false):label.player.set_bound_text(label.offset,_goal_text(Quest.accepted(runtime),Quest.progress(runtime)))
+	var path: String=P_QUEST+"Nd_List_Quest/Btn_Reward"
+	if not Quest.done(runtime) or not bool(_disabled.get(path,false)):return
+	_disabled[path]=false
+	var button: Dictionary=_locate(_scene,_last_out,"Nd_List_Quest/Btn_Reward")
+	var node: Variant=button.player.source_nodes.get(button.offset) if button.get("ok",false) else null
+	if is_instance_valid(node) and node.has_meta("source_button"):node.get_meta("source_button").set_source_state("normal")
+	for state: String in ["Normal","Disabled"]:
+		var shown: Dictionary=_locate(_scene,_last_out,"Nd_List_Quest/Btn_Reward/"+state)
+		if shown.get("ok",false):shown.player.set_bound_visible(shown.offset,state=="Normal")
 
 ## 보상 받기: the runtime grants the original reward items and saves the claim.
 func _claim() -> Dictionary:
