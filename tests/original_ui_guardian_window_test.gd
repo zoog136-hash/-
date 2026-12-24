@@ -111,6 +111,17 @@ func _texts(window: RefCounted, growth: FakeGrowth) -> void:
 		var same: bool=table.get("SKILLTREE_ALL\\LABEL_GUIDE")==PARTS.GUIDE and table.get("SKILLTREE_ALL\\ND_BUTTON\\LABEL_TIP")==PARTS.RESET_TIP
 		for path: String in PARTS.HELP_TEXTS:same=same and table.get("SKILLTREE_TOOLTIP\\"+path.to_upper().replace("/","\\"))==PARTS.HELP_TEXTS[path]
 		check(same,"the fixed captions equal UIStaticTextData_Korean")
+		var differing: Array=[]
+		for id: String in growth.guardian_source.nodes:
+			for reward: Dictionary in growth.guardian_source.nodes[id].rewards if growth.guardian_source.nodes[id].kind=="stat" else []:
+				var original: Dictionary=preload("res://scripts/ui/original_ui/source_item_option_rows.gd").line_of(PARTS.Tables.row("Bonus",int(reward.bonus.ID)))
+				# 연사 무기 (application type 221) has no line in that reader.
+				if original.is_empty() and str(reward.bonus_type.Name)=="DamageReductionForSpellAttackWeapon":continue
+				if PARTS._bonus_line(reward)!="%s %s" % [original.get("name",""),original.get("value","")]:differing.append([id,PARTS._bonus_line(reward),original])
+		check(differing.is_empty(),"every bonus line equals the original tooltip's: "+str(differing.slice(0,6)))
+		var icons: Array=PARTS.ICON_ASSETS.keys()
+		check(icons.all(func(id: int) -> bool:return int(PARTS.Tables.row("Icon",id).get("AssetID",0))==PARTS.ICON_ASSETS[id]),"the slot icons equal the Icon table")
+		check(PARTS.ALIGNMENTS.keys().all(func(id: int) -> bool:return not str(PARTS.Tables.row("DescData_Korean",PARTS.ALIGNMENTS[id]).get("Description","")).is_empty()),"each alignment has its word")
 
 func _host() -> Dictionary:
 	var world:=FakeWorld.new()
@@ -192,6 +203,10 @@ func _run() -> void:
 	print("ORIGINAL_UI_GUARDIAN_WINDOW_RESULT ",JSON.stringify({"checks":checks,"failures":failures,"real_input_checked":not pack_dir.is_empty()}))
 	quit(0 if failures.is_empty() else 1)
 
+func _shows(node: Node, text: String) -> bool:
+	if node.has_meta("source_text") and str(node.get_meta("source_text").original_options.text)==text:return true
+	return node.get_children().any(_shows.bind(text))
+
 ## Help pictures 1 and 5: opened slots lit and still, closed ones dark and
 ## still, one pointed at; the symbol; an effect list that keeps its rows.
 func _look(window: RefCounted, growth: FakeGrowth, first: Dictionary) -> void:
@@ -268,7 +283,14 @@ func _real_pack(pack_dir: String) -> void:
 	window._expire_graph(lease)
 	check(window._graph==graph and not graph.is_queued_for_deletion(),"the old expiry cannot remove a reattached graph")
 	window.close()
-	growth.state.nodes.append(str(growth.config.guardians[0].nodes[1].id))
+	var tried: String=str(growth.config.guardians[0].nodes[1].id)
+	growth.state["searches"]={tried:{"failed":[0,2]}}
+	check(window.open(parent,str(growth.config.guardians[0].id)).get("handled",false) and window._graph==graph and graph.visible
+		and window._graph_inputs[3].has(tried) and graph.get_children().any(func(slot: Node) -> bool:return slot.has_meta(WINDOW.GRAPH_ITEM_META) and _shows(slot,"2/%d" % int(growth.config.guardians[0].nodes[1].cards))),
+		"after a failed card only that slot of the kept graph is renewed")
+	growth.state.erase("searches")
+	window.close()
+	growth.state.nodes.append(tried)
 	check(window.open(parent,str(growth.config.guardians[0].id)).filled.effects==2 and window._graph!=graph,
 		"ownership changed during the close builds the graph with both open slots")
 	window.close()

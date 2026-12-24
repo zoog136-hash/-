@@ -12,7 +12,6 @@ extends RefCounted
 ## Only words and pictures: nothing is quoted, rolled, spent or saved here.
 const Tables=preload("res://scripts/resources/current523_definition_rows.gd")
 const Images=preload("res://scripts/ui/source523_image_assets.gd")
-const OptionRows=preload("res://scripts/ui/original_ui/source_item_option_rows.gd")
 const REFUSAL=preload("res://scripts/ui/use_refusal_text.gd")
 const ExtendedPack=preload("res://scripts/ui/original_ui/source_extended_scene_pack.gd")
 const SourceMaterial=preload("res://scripts/ui/original_ui/source_material.gd")
@@ -28,6 +27,8 @@ const INSTANT: Array=[TEXT,161,"순간"]
 const SECONDS: Array=[TEXT,369,"초"]
 const SPELL_GROUP: Array=[TEXT,43594,"스킬그룹"]
 const SPELL_TYPE: Array=[TEXT,44011,"스킬타입"]
+## SpecialResistanceType Name -> its DescID's word, before 내성 / 적중.
+const RESISTED: Dictionary={"Stun":"스턴","Fear":"공포"}
 const MAGIC: Array=[TEXT,44031,"마법형"]
 const EFFECT: Array=[TEXT,10572,"효과"]
 const ABILITY: Array=[TEXT,45704,"능력치"]
@@ -66,6 +67,10 @@ const HELP_TEXTS: Dictionary={
 const SYMBOL_ATLAS: String="UI_Resource/Atlas_SkillTree.plist"
 ## Common_Slot around a skill icon: its frame (Sp_SlotBg) and picture.
 const SLOT_EXCLUDED: Array[String]=["Btn","Nd_Grace","Nd_Properties","Nd_Properties_Smelt","Nd_Lock","Nd_Wrong","Sp_Select","Sp_Center","Sp_Left_Top","Sp_Left_Middle","Sp_Right_Top","Sp_Left_Bottom","Text_Amount","Label_Center","Sp_Random","Sp_Choice","Sp_Infinity","Sp_Check","Img_Enchant","Sp_Pause","Btn_Probability","Btn_Detail","Nd_Collected"]
+## Icon.ID -> AssetID of every slot picture (the slots' spells and
+## BonusSlotIconID). Constants: the first lookup in the Icon table reads all of
+## it, 0.1 s on a PC while the window opens. The window's test compares them.
+const ICON_ASSETS: Dictionary={135: 503, 48942: 201782, 48952: 201792, 48962: 201802, 48972: 201812, 48982: 201822, 48992: 201832, 49002: 201842, 49012: 201852, 49092: 201932, 49541: 204141, 54272: 217092, 54282: 217102, 54292: 217112, 54302: 217122, 54312: 217132, 54322: 217142, 54332: 217152, 57501: 240671, 57511: 240681, 57521: 240691, 65372: 256792, 65382: 256802, 65392: 256812, 76643: 284973, 76653: 284983, 76663: 284993, 76673: 285003, 76683: 285013, 76693: 285023, 105658: 399068, 105668: 399078, 105678: 399088, 105688: 399098, 105698: 399108, 105708: 399118}
 static var _lines: Dictionary={}
 static var _lines_generation: int=-1
 
@@ -109,13 +114,15 @@ static func effect_lines(runtime: Object, id: String, level: int) -> Array:
 	_lines[key]=lines
 	return lines
 
+## The line source_item_option_rows.line_of reads from the original tables,
+## out of the slot's own original rows: UIBonusTypeView and its companions are
+## not read only to open this window. The window's test compares every slot.
 static func _bonus_line(reward: Dictionary) -> String:
-	var shown: Dictionary=OptionRows.line_of(reward.get("bonus",{})) if not Tables.not_installed() else {}
-	if not shown.is_empty():return (str(shown.name)+" "+str(shown.value)).strip_edges()
-	# Without the original tables: the slot's own packaged name and amount.
 	var type: Dictionary=reward.get("bonus_type",{})
 	var amount: float=float(reward.get("value",reward.get("bonus",{}).get("Value",0)))
-	return "%s %s%s%s" % [str(reward.get("label","")),"-" if str(type.get("Name",""))=="ArmorClass" else "+",_number(absf(amount)),"%" if int(type.get("UnitID",0)) in [3,211] else ""]
+	var scope: Variant=reward.get("scope")
+	var target: String=str(RESISTED.get(str(scope.get("Name","")),"")) if scope is Dictionary else ""
+	return "%s%s %s%s%s" % ["" if target.is_empty() else target+" ",str(reward.get("label","")),"" if int(type.get("ValuePrefixDescID",0))<=0 else ("-" if str(type.get("Name",""))=="ArmorClass" else "+"),_number(absf(amount)),"%" if int(type.get("UnitID",0)) in [3,211] else ""]
 
 ## "발동:어스 붐", "발동:아이스 스트라이크 [Lv.2]", "능력치".
 static func title(runtime: Object, id: String, level: int=0) -> String:
@@ -183,7 +190,8 @@ static func icon(runtime: Object, id: String, level: int=0) -> Dictionary:
 			if icon_id>0:break
 		if icon_id<=0:icon_id=int(spell(source,id,level).get("IconID",0))
 	else:icon_id=int(source.constant("BonusSlotIconID"))
-	var asset: int=int(Tables.row("Icon",icon_id).get("AssetID",0)) if icon_id>0 else 0
+	var asset: int=int(ICON_ASSETS.get(icon_id,0))
+	if asset<=0 and icon_id>0:asset=int(Tables.row("Icon",icon_id).get("AssetID",0))
 	return Images.resolve_asset_value(asset) if asset>0 else {}
 
 ## The star's painting on the found card.

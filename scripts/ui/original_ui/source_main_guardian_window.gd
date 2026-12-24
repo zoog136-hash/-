@@ -246,8 +246,12 @@ func _fill(root: Node2D, out: Dictionary) -> Dictionary:
 	if reuse and _graph_parked:reuse=_graph.get_parent()==_parent.get_ref()
 	# The same star after an action in the open window (활성화, 대표 설정,
 	# reset): only the slots and lines whose state changed are built again.
-	# A graph parked by a close is rebuilt when its state changed meanwhile.
-	if not reuse and is_open() and not _graph_parked and is_instance_valid(_graph) and is_same(_graph_rows,rows):
+	# A graph parked by a close is rebuilt when its state changed meanwhile;
+	# after a failed card only that slot's count changed.
+	var patchable: bool=is_open() and not _graph_parked
+	if _graph_parked and is_instance_valid(_graph) and _graph.get_parent()==_parent.get_ref() and _graph_inputs.size()==inputs.size():
+		patchable=range(inputs.size()).all(func(index: int) -> bool:return index==3 or _graph_inputs[index]==inputs[index])
+	if not reuse and patchable and is_instance_valid(_graph) and is_same(_graph_rows,rows):
 		var patch_phase: int=FRAME_HITCH.now()
 		var patched: Dictionary=_patch_graph(_graph,rows,_graph_inputs,inputs)
 		if patched.get("ok",false):
@@ -610,9 +614,7 @@ func _fill_effects(root: Node2D, out: Dictionary, rows: Array) -> Dictionary:
 	view.count=rows.size()
 	view.min=minf(0.0,float(view.size.y)-rows.size()*float(view.pitch))
 	for index: int in view.mounted.keys():
-		if index<rows.size():
-			if not _set_effect_line(view.mounted[index],rows[index]):return _fail("source_guardian_window_effect_line_missing")
-		else:
+		if index>=rows.size() or not _set_effect_line(view.mounted[index],rows[index]):
 			view.mounted[index].hide()
 			view.mounted[index].queue_free()
 			view.mounted.erase(index)
@@ -622,17 +624,19 @@ func _fill_effects(root: Node2D, out: Dictionary, rows: Array) -> Dictionary:
 
 func _effect_line(row: Array, key: String) -> Dictionary:
 	var nodes: Dictionary={}
-	var built: Dictionary=_scene_of(EFFECT_ROW,{"Nd_Effect/Off":{"exclude":true},
-		"On/Label_Dsc":{"role":"source_text","text":str(row[0])},"On/Label_Level":{"role":"source_text","text":str(row[1])}},nodes,key)
+	var built: Dictionary=_scene_of(EFFECT_ROW,{"Nd_Effect/Off":{"exclude":true},"On/Label_Dsc":{"role":"source_text","text":str(row[0])},
+		"On/Label_Level":{"exclude":true} if str(row[1]).is_empty() else {"role":"source_text","text":str(row[1])}},nodes,key)
 	if not built.get("ok",false):return built
 	built.scene.set_meta(EFFECT_NODES_META,[_locate(built.scene,nodes,"On/Label_Dsc").get("offset",-1),_locate(built.scene,nodes,"On/Label_Level").get("offset",-1)])
 	built.scene.set_bound_color(built.scene.get_meta(EFFECT_NODES_META)[0],[] if row[2] else Parts.CLOSED_COLOR)
 	built["origin"]=_row_geometry(EFFECT_ROW).origin
 	return built
 
+## False for a line without the Lv label that now needs one: it is built again.
 static func _set_effect_line(scene: Node2D, row: Array) -> bool:
 	var offsets: Array=scene.get_meta(EFFECT_NODES_META)
-	return scene.set_bound_text(offsets[0],str(row[0])).get("ok",false) and scene.set_bound_text(offsets[1],str(row[1])).get("ok",false) \
+	if offsets[1]<0 and not str(row[1]).is_empty():return false
+	return scene.set_bound_text(offsets[0],str(row[0])).get("ok",false) and (offsets[1]<0 or scene.set_bound_text(offsets[1],str(row[1])).get("ok",false)) \
 		and scene.set_bound_color(offsets[0],[] if row[2] else Parts.CLOSED_COLOR).get("ok",false)
 
 ## The popup's Common_Slot: the slot's skill icon, or the ability icon.
