@@ -61,6 +61,32 @@ func _initialize() -> void:
 	check(not is_same(copy.item_instances.u1, third.item_instances.u1) and not is_same(copy.plain, payload.plain) and not is_same(copy.plain.a, payload.plain.a), "everything not locked is copied")
 	payload.plain.a.append(3)
 	check(copy.plain.a == [1, 2], "the copy does not follow later edits")
+	var mixed: Dictionary = {"b": 1, "a": 2.5, "n": null, "list": [1, {"x": [2]}, "s"], "packed": PackedInt32Array([1, 2]), "c": {"z": true, "y": {}}}
+	var twin: Dictionary = SNAPSHOT.copy_sharing_locked(mixed)
+	check(var_to_str(twin) == var_to_str(mixed) and twin.keys() == mixed.keys(), "a copy has the same values, types and key order")
+	mixed.packed.append(3)
+	mixed.list[1].x.append(3)
+	mixed.c.y["new"] = 1
+	check(twin.packed.size() == 2 and twin.list[1].x == [2] and twin.c.y.is_empty(), "nested arrays, packed arrays and dictionaries are its own")
+	# A whole save payload: worn items and entries around a locked record are
+	# copied by the engine, in the same key order, with nothing shared but the
+	# locked records.
+	var sealed: Dictionary = {"name": "검", "options": {"1": [1, 2.0]}}
+	sealed.options["1"].make_read_only(); sealed.options.make_read_only(); sealed.make_read_only()
+	var save: Dictionary = {
+		"equipped_items": {"weapon": {"name": "검", "options": {"1": [1, 2.0]}, "level": 3}, "ring1": {}},
+		"item_instances": {"a": {"name": "검", "record": sealed, "level": 3, "receipt": {"id": 1, "origin": {"kind": "x"}}}, "b": {"level": 0, "record": {"name": "반지"}, "name": "반지"}},
+		"warehouse": {"stacks": {"c": 2}, "instances": {"d": {"record": sealed, "name": "검"}}}, "gold": 5, "position": [1.5, 2]}
+	var frozen: Dictionary = SNAPSHOT.freeze(save, {})
+	var before: String = var_to_str(save)
+	check(var_to_str(frozen) == before and JSON.stringify(frozen, "", false, true) == JSON.stringify(save, "", false, true), "the frozen save has the same text")
+	check(is_same(frozen.item_instances.a.record, sealed) and is_same(frozen.warehouse.instances.d.record, sealed), "the locked records are shared")
+	save.equipped_items.weapon.options["1"].append(9)
+	save.item_instances.a.receipt.origin.kind = "y"
+	save.item_instances.a.level = 4
+	save.item_instances.b.record.name = "목걸이"
+	save.warehouse.instances.d["level"] = 1
+	check(var_to_str(frozen) == before, "later edits do not reach the frozen save")
 	var loaded: Dictionary = {"item_instances": {"u2": {"name": "b", "record": {"source_m_native_item": true, "source_item_class_id": 7, "name": "b", TRIM.SAVED_TEMPLATE: true}}}}
 	TRIM.loaded_save(loaded)
 	check((loaded.item_instances.u2.record as Dictionary).is_read_only(), "a loaded record is locked")

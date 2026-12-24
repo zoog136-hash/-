@@ -38,7 +38,7 @@ func configure(controller: Node) -> void:
 	quantity = SpinBox.new()
 	quantity.name = "WarehouseQuantity"
 	quantity.min_value = 1
-	quantity.max_value = 99
+	quantity.max_value = 1
 	quantity.step = 1
 	quantity.value = 1
 	quantity.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -100,6 +100,10 @@ func rows_for(is_deposit: bool) -> Array[Dictionary]:
 	var stacks: Dictionary = storage.get("stacks")
 	var physical: Dictionary = world.get("item_instances") if is_deposit else storage.get("instances")
 	var amounts: Dictionary = world.get("inventory") if is_deposit else stacks
+	# The worn copy by its physical ID, a stone in the second or third domination
+	# slot included; the bag's own mark alone knows worn ammunition by name.
+	var bag: Object = hud.get("lineage_inventory_ui") if is_instance_valid(hud) else null
+	var worn: Callable = func(reference: String) -> bool: return is_deposit and (reference.contains("@@@") and world._is_instance_equipped(reference.get_slice("@@@",1)) or is_instance_valid(bag) and bag.has_method("_is_item_equipped") and bag._is_item_equipped(reference))
 	var physical_ids: Dictionary = {}
 	var receipt_names: Dictionary = {}
 	for id: String in physical:
@@ -138,8 +142,8 @@ func rows_for(is_deposit: bool) -> Array[Dictionary]:
 				if owned.is_empty(): continue
 				backed_count += int(owned.remaining)
 				if physical[id].has(STACK.TOKEN_RANK): continue
-				if is_deposit and (not STACK.warehouse_storable(owned) or world._is_instance_equipped(id)): continue
-				rows.append({"name":item_name,"count":int(owned.remaining),"instance_id":id,"description":"","native_stack":true})
+				if is_deposit and not STACK.warehouse_storable(owned): continue
+				rows.append({"name":item_name,"count":int(owned.remaining),"instance_id":id,"description":"","native_stack":true,"worn":worn.call(item_name+"@@@"+id)})
 			if backed_count < count:
 				var legacy_count: int = STACK.warehouse_legacy_quantity(world, item_name, count, physical, owned_ids, is_deposit)
 				if legacy_count > 0:
@@ -148,13 +152,13 @@ func rows_for(is_deposit: bool) -> Array[Dictionary]:
 		if is_deposit and not preload("res://scripts/cards/source_awakening_items.gd").storage_allowed(item_name,source_record,physical):continue
 		if not _is_physical(item_name) and not preload("res://scripts/cards/source_awakening_items.gd").has_physical_item(item_name,physical):
 			if is_deposit and world.has_method("_warehouse_record_deposit_blocked") and world._warehouse_record_deposit_blocked(source_record):continue
-			rows.append({"name":item_name,"count":count,"instance_id":"","description":""})
+			rows.append({"name":item_name,"count":count,"instance_id":"","description":"","worn":worn.call(item_name)})
 			continue
 		for id: String in owned_ids:
 			var entry: Dictionary = physical[id]
-			if is_deposit and (world._is_instance_equipped(id) or world._warehouse_physical_deposit_blocked(entry)):
+			if is_deposit and world._warehouse_physical_deposit_blocked(entry):
 				continue
-			rows.append({"name":item_name,"count":1,"instance_id":id,"description":"+%d" % int(entry.get("level",0)),"level":int(entry.get("level",0))})
+			rows.append({"name":item_name,"count":1,"instance_id":id,"description":"+%d" % int(entry.get("level",0)),"level":int(entry.get("level",0)),"worn":worn.call(item_name+"@@@"+id)})
 		# An older save kept gear in the warehouse by name only (no physical
 		# record): those units stay listed and are found as +0 (local_warehouse).
 		var unbacked: int = count - owned_ids.size()
@@ -167,7 +171,7 @@ func _refresh() -> void:
 	entries.clear()
 	selected_index = -1
 	for row: Dictionary in rows_for(mode.selected == 0):
-		_add_entry(str(row.name),int(row.count),str(row.instance_id),str(row.description))
+		_add_entry(str(row.name),int(row.count),str(row.instance_id),("E " if row.get("worn",false) else "")+str(row.description))
 		entries[-1]["native_stack"] = row.get("native_stack", false)
 	action.disabled = entries.is_empty()
 	summary.text = "보관하기: 장착 장비 제외 · 찾기: 무게 제한 적용 · 모든 변경은 자동 저장"
@@ -182,7 +186,7 @@ func _selected(index: int) -> void:
 		return
 	selected_index = index
 	var entry: Dictionary = entries[index]
-	quantity.max_value = mini(99,int(entry.get("count",1)))
+	quantity.max_value = int(entry.get("count",1))
 	quantity.value = 1
 	transfer_sheet.refresh()
 	if auto_controls != null: auto_controls.refresh()
@@ -197,8 +201,17 @@ func _transfer() -> void:
 		return
 	var item: String = str(entry["name"])
 	var id: String = str(entry.get("instance_id",""))
+	if direction == "deposit" and _refuse_worn(id): return
 	FixedReview.request(hud,"보관 확인" if direction == "deposit" else "찾기 확인","%s ×%d" % [item,count],"이동",func(_amount: int) -> void:
 		hud.emit_signal("warehouse_transfer_requested",item,count,direction,id))
+
+## No original text or rule for depositing worn gear was found; the original
+## refuses it for trade, deletion and transfer (UIErrorText 5251, UIText 31582,
+## 45211). This refusal is the warehouse's earlier TWILIGHT one.
+func _refuse_worn(id: String) -> bool:
+	if id.is_empty() or not world._is_instance_equipped(id): return false
+	hud.show_message("장착을 해제한 뒤 보관하세요")
+	return true
 
 func request_drop(reference: String) -> void:
 	_request_slot_transfer(reference,true)
@@ -211,9 +224,7 @@ func _request_slot_transfer(reference: String, deposit: bool) -> void:
 	# get_slice returns the whole text when "@@@" is absent: a name-only row
 	# (테스트 지급 이름 수량·각인 묶음·옛 세이브) has no physical ID.
 	var id: String=reference.get_slice("@@@",1) if reference.contains("@@@") else ""
-	if deposit and not id.is_empty() and world._is_instance_equipped(id):
-		hud.show_message("장착을 해제한 뒤 보관하세요")
-		return
+	if deposit and _refuse_worn(id): return
 	var count: int
 	if item.begins_with(HELD_TRADE.PREFIX):
 		var held: Dictionary = HELD_TRADE.quote(world,item,id,1,true)
@@ -252,4 +263,4 @@ func _transfer_limit(item: String, id: String, deposit: bool) -> int:
 	var entry: Dictionary = instances.get(id,{})
 	if entry.get("name") != item: return 0
 	if not entry.has(STACK.RECEIPT): return 1
-	return mini(99, int(STACK.proof_entry(entry,id).get("remaining",0)))
+	return int(STACK.proof_entry(entry,id).get("remaining",0))

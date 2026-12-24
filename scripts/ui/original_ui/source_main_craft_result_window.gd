@@ -23,7 +23,10 @@ const SLOT="UI/CommonUi/Common_Slot.csb"
 const P="Production_Result_Layout/"
 const LABELS: Array[String]=["대성공","성공","실패"]
 const SLOT_EXCLUDED: Array[String]=["Nd_Grace","Nd_Properties","Nd_Properties_Smelt","Nd_Lock","Nd_Wrong","Sp_Select","Sp_Center","Sp_Left_Top","Sp_Left_Middle","Sp_Right_Top","Sp_Left_Bottom","Text_Amount","Label_Center","Sp_Random","Sp_Choice","Sp_Infinity","Sp_Check","Img_Enchant","Sp_Pause","Btn_Probability","Btn_Detail","Nd_Collected"]
+const BLESS_FX=preload("res://scripts/ui/original_ui/source_item_bless_fx.gd")
 var result: Dictionary={}
+## The bless panel over the crafted item ("" for none).
+var glint: String=""
 
 func required_members() -> Array[String]:
 	return [ROOT,RESULT,ROW,SLOT]
@@ -46,7 +49,7 @@ func _root_position() -> Vector2:
 const Z: int=160
 
 ## `craft`: {name, quantity, batch, label (대성공 / 성공 / 실패 or ""),
-## item_class_id}.
+## item_class_id, bless_raw (original ItemBlessCodeID)}.
 func open(parent: Node, craft: Dictionary) -> Dictionary:
 	result=craft.duplicate(true)
 	return open_window(parent)
@@ -99,6 +102,7 @@ func _fill(root: Node2D, out: Dictionary) -> Dictionary:
 	var placed: Dictionary=_fill_list(root,out,P+"Nd_Floating_Result/ListView_Item",rows)
 	if not placed.get("ok",false):return placed
 	var pictures: int=0
+	glint=""
 	# The row fades in with the client's own Fx_Result_Active clip (its start
 	# keyframe is transparent).
 	for scene: Node2D in placed.scenes:scene.play("Fx_Result_Active",false)
@@ -107,7 +111,11 @@ func _fill(root: Node2D, out: Dictionary) -> Dictionary:
 		var id: int=int(result.get("item_class_id",0))
 		if icon.get("ok",false) and id>0:
 			var info: Dictionary=SourceImages.describe_item_class(id,str(result.get("name","")))
-			if _show_item_icon(icon.player, icon.offset, info):pictures+=1
+			if _show_item_icon(icon.player, icon.offset, info):
+				pictures+=1
+				# The crafted item's bless state, as its slot shows it anywhere
+				# else (source_item_bless_fx.gd).
+				glint=BLESS_FX.apply(icon.player.source_nodes.get(icon.offset),BLESS_FX.item_class_record(id,int(result.get("bless_raw",1))))
 	stamp_node=null
 	stamp_row=null
 	opening_clip=_play_opening(root,out)

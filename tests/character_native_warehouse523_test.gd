@@ -47,7 +47,8 @@ class OwnerView extends Node:
 		consumable_service.import_state(payload.get("consumable_state", {}))
 	func _item_locked(_name: String, _id: String = "") -> bool: return false
 	func _is_instance_equipped(_id: String) -> bool: return false
-	func _inventory_total_weight() -> int: return 0
+	var carried_weight = preload("res://scripts/loot/carried_weight523.gd").new()
+	func _inventory_weight_units() -> int: return 0
 	func _carrying_capacity() -> int: return 1000000
 	func _save_game(_quiet: bool, overrides: Dictionary) -> Error:
 		var parser := JSON.new()
@@ -74,6 +75,9 @@ func check(ok: bool, label: String) -> bool:
 func read_payload(path: String) -> Dictionary:
 	var parser := JSON.new()
 	if parser.parse(FileAccess.get_file_as_string(path)) != OK or not parser.data is Dictionary: return {}
+	# The file keeps the selected character once (#707); the game expands it
+	# before validating (account_store.open, World's load).
+	ACCOUNT.expand(parser.data)
 	return parser.data
 
 func typed(value: Variant) -> Variant:
@@ -134,19 +138,21 @@ func tamper_negatives(view: Dictionary, uid: String, item_name: String) -> void:
 	var data: Dictionary = view.payload
 	var state: Dictionary = data.consumable_state
 	var dormant: Dictionary = view.dormant
-	check(not STACK.state_error({}, {}, state, data.warehouse).is_empty(), "missing dormant remaining owner rejected")
+	# User decision 2026-12-05 (flat receipts): a partition keeps no ledger row for
+	# its parent; the dormant character's own entry is the only record of it.
+	check(not state.get(STACK.USES, {}).has(uid) and dormant.has(uid) and int(dormant[uid][STACK.QUANTITY]) == 6, "the partitioned parent is held by the dormant character only")
 	check(not STACK.state_error({item_name:6}, dormant, state, data.warehouse, [], dormant).is_empty(), "active/dormant duplicate physical owner rejected")
 	var bad: Dictionary = dormant.duplicate(true)
 	bad[uid][STACK.QUANTITY] = 7
 	check(not STACK.state_error({}, {}, state, data.warehouse, [], bad).is_empty(), "dormant quantity tamper rejected")
 	bad = dormant.duplicate(true)
-	bad[uid][STACK.RECEIPT].source_definition_archive.source_sha256 = "untrusted"
-	check(not STACK.state_error({}, {}, state, data.warehouse, [], bad).is_empty(), "dormant receipt archive tamper rejected")
+	bad[uid][STACK.RECEIPT].granted_quantity = 7
+	check(not STACK.state_error({}, {}, state, data.warehouse, [], bad).is_empty(), "dormant receipt quantity tamper rejected")
 	bad = dormant.duplicate(true)
-	bad[uid][STACK.RECEIPT].source_original_item.ID = 999999
-	check(not STACK.state_error({}, {}, state, data.warehouse, [], bad).is_empty(), "copied original ItemClass tamper rejected")
+	bad[uid][STACK.RECEIPT].item_class_id = 999999
+	check(not STACK.state_error({}, {}, state, data.warehouse, [], bad).is_empty(), "receipt ItemClass tamper rejected")
 	var bad_ledger: Dictionary = state.duplicate(true)
-	bad_ledger[STACK.USES][uid].remaining_quantity = 7
+	bad_ledger.get_or_add(STACK.USES, {})[uid] = {"receipt":dormant[uid][STACK.RECEIPT].duplicate(true), "used_quantity":1, "remaining_quantity":7}
 	check(not STACK.state_error({}, {}, bad_ledger, data.warehouse, [], dormant).is_empty(), "shared ledger conservation tamper rejected")
 
 func finish() -> void:

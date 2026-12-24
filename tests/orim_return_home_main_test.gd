@@ -7,6 +7,7 @@ extends SceneTree
 ## itself is still entered with its own rules. Without the pack: skipped.
 const QA = preload("res://tests/qa_class_selection.gd")
 const PRESENCE = preload("res://tests/pack_presence.gd")
+const LOADING = preload("res://scripts/boot/dungeon_loading.gd")
 const PLACES := {"m523area:10042": "숨겨진 결계의 숲"}
 var world: Node
 var checks: int = 0
@@ -80,6 +81,9 @@ func round_trip(label: String) -> void:
 	if not check(begun.get("ok", false) and int(here().get("land_id", -1)) != int(home.land_id), "%s: 오림 starts: %s" % [label, str(begun.get("reason", ""))]): return
 	world.portal_cooldown = 0.0
 	service.finish_orim(false, int(Time.get_unix_time_from_system()))
+	# The way back runs under the map loading cover.
+	var until: int = Time.get_ticks_msec() + 60000
+	while Time.get_ticks_msec() < until and (LOADING.busy(world) or int(here().get("land_id", -1)) != int(home.land_id)): await process_frame
 	await frames(30)
 	evidence[label] = [int(home.land_id), int(here().get("land_id", -1)), service.orim_return_note, snappedf(world.player.global_position.distance_to(at), 1.0)]
 	if not check(int(here().get("land_id", -1)) == int(home.land_id) and world.player.global_position.distance_to(at) < 400.0, "%s: the end of the run brings him back: %s" % [label, str(evidence[label])]): return
