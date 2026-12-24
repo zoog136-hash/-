@@ -321,6 +321,10 @@ func setup_grid() -> void:
 func source_delay(record: Dictionary, job: String) -> int:
 	var profile: Dictionary = service.catalog.source523.profiles.get(str(record.id),{})
 	if not profile.get("row") is Dictionary: return -1
+	# With its upgrades learned another spell is cast in its place
+	# (이뮨 투 함 333 -> 77551, 3000 ms).
+	var to: int = int(service.catalog._resolved_reference(record).get("approx_transform",{}).get("to_spell",0))
+	if to > 0: profile = {"row":service.catalog.source523.SOURCE_ROWS.row("SpellClass",to), "cast_groups":service.catalog.source523.SOURCE_ROWS.related("SpellChangeCastGroup","SpellClassID",to)}
 	return int(service.catalog.source523.source_cast_timing(profile, job).delay_ms)
 
 func original_effect_row(record: Dictionary) -> bool:

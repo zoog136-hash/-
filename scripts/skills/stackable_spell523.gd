@@ -115,7 +115,14 @@ func spec_for(record: Dictionary) -> Dictionary:
 	if spell_id<=0: return {}
 	var key: String = "%d|%d" % [spell_id,SOURCE.cache_generation()]
 	if not _specs.has(key): _specs[key] = source_spec(spell_id)
-	return _specs[key]
+	if _specs[key].is_empty(): return _specs[key]
+	# A learned SpellTransformID runs its own stack in the same store
+	# (다크 소울(어벤져) 89112: 4 charges, 8 cells, 10 targets).
+	var swapped: int = int(service.catalog.spell_swaps().get(spell_id,spell_id))
+	if swapped==spell_id: return _specs[key]
+	var next_key: String = "%d|%d" % [swapped,SOURCE.cache_generation()]
+	if not _specs.has(next_key): _specs[next_key] = source_spec(swapped)
+	return _specs[next_key] if not _specs[next_key].is_empty() else _specs[key]
 
 func handles(record: Dictionary) -> bool:
 	return not spec_for(record).is_empty()
