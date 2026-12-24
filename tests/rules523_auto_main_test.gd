@@ -190,6 +190,11 @@ func options_run() -> bool:
 	check(confirm().is_empty() and not world.player.auto_enabled and hud.message_label.text == original("UITextData_Korean", 45074), "too little HP for 자동 귀환: refused with the original text")
 	world.hp = world._effective_max_hp()
 	check(m.schedule_set_options({"save_life_percent":0}).ok, "자동 귀환 off")
+	# CancelByOverWeight (191): refused before the paid teleport.
+	give(potion, 10000000)
+	var before: int = world.gold
+	check(m.schedule_overweight() and (await start()).is_empty() and world.gold == before and not world.player.auto_enabled and shown(191), "over the carrying capacity: refused at no cost (%s)" % hud.message_label.text)
+	give(potion, 5)
 	return true
 
 ## Home, healed, no daily time used, `potions` HP potions held, `options` set.
@@ -332,6 +337,15 @@ func saves() -> void:
 	await start()
 	stop()
 	check(m.schedule_enabled(), "스케줄 중지 keeps the settings screen's route")
+	# AUTO switched on by hand without a potion hunts on until one was used up.
+	no_potions()
+	world.player.set_auto_enabled(true)
+	check(not hunt() and world.player.auto_enabled, "the settings screen's route: AUTO without a potion is the player's choice")
+	give(potion, 1)
+	hunt()
+	no_potions()
+	check(hunt() and not world.player.auto_enabled and shown(LACK_POTION) and m.schedule_enabled(), "and stops with the original text once one is used up (%s)" % hud.message_label.text)
+	give(potion, 5)
 	# An old save has no started_here and may hold that route.
 	var old: Dictionary = JSON.parse_string(JSON.stringify(world.inventory_automation.state))
 	old.maintenance.schedule.erase("started_here")

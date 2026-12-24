@@ -226,7 +226,7 @@ func schedule() -> void:
 		scroll = m.schedule_scroll_key(int(definitions.scroll_id))
 	check(m.schedule_start_problem(11) == "", "a schedule may start at 50%: " + m.schedule_start_problem(11))
 	carry(90.0)
-	check(m.schedule_start_problem(11) == "소지품 무게가 82%를 넘어 행동 불능 상태입니다.", "not at 90%, before any fare: " + m.schedule_start_problem(11))
+	check(m.schedule_start_problem(11) == "행동 불가로 스케줄이 중단됩니다. · 소지품 무게가 82%를 넘어 행동 불능 상태입니다.", "not at 90%, before any fare: " + m.schedule_start_problem(11))
 	# Nothing to store or sell: the original cancel, at 90% as at 100%.
 	check(m.enable_schedule(true, true).get("ok", false), "route on")
 	world.player.set_auto_enabled(true)

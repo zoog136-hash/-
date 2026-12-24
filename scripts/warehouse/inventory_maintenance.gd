@@ -106,6 +106,9 @@ func mode_changed(enabled: bool) -> void:
 			var no_way_back: String = TOWER_RETURN.warning(world) if is_instance_valid(world) else ""
 			if not no_way_back.is_empty(): schedule_message(no_way_back)
 			schedule_machine.start_buy(schedule_settings())
+			# AUTO switched on by hand without an HP potion is the player's own
+			# answer to 43941: the settings screen's route hunts on without one.
+			if not schedule_has_potion(): potion_waived = true
 	if settings().armed:
 		_pause("AUTO 모드를 직접 변경해 정비를 중지했습니다. 다시 확인해주세요")
 	elif enabled:
@@ -148,6 +151,7 @@ func on_restore() -> void:
 	_before_start = null
 	_potion_key = ""
 	_potion_level = 0
+	_potion_revision = -1
 	reset_session()
 	if owner.state.has("maintenance") and strip_legacy(owner.state.maintenance): print("MAINTENANCE_LEGACY_AUTOMATIC_DROPPED")
 	# CancelByDisconnected: a schedule started in the 스케줄 window does not
@@ -425,8 +429,9 @@ func schedule_start_problem(category: int) -> String:
 	if SCHEDULE.time_left(schedule,definitions,schedule_day(),category) == 0: return SCHEDULE.schedule_text("SCHEDULE_LIST_HUNT\\PANEL\\ND_TIMEBAR\\LABEL_MESSAGE","이용 시간 만료")
 	if int(schedule.save_life_percent) > 0 and SCHEDULE.feature(definitions,"save_life") and schedule_hp_at_or_below(int(schedule.save_life_percent)):
 		return ui_text(45074,"자동 귀환 설정된 HP 보다 현재 HP가 부족합니다.")
-	# The fare is not taken for a hunt that would be cancelled on arrival.
-	if schedule_overweight(true) and not schedule_stock_pending(schedule): return WEIGHT_PENALTY.unable_text()
+	# CancelByOverWeight would stop it right after the paid teleport, unless the
+	# town step can store or sell something first.
+	if schedule_overweight() and not schedule_stock_pending(schedule): return SCHEDULE.report_text(definitions,SCHEDULE.CANCEL_OVER_WEIGHT)+" · "+WEIGHT_PENALTY.unable_text()
 	return ""
 
 ## 스케줄 시작: the schedule route runs with the saved options from here on.
@@ -510,16 +515,20 @@ func schedule_enter_ground(ground: Dictionary) -> Dictionary:
 	return moved
 
 ## Whether an HP potion is left. Asked twice a second while AUTO hunts: the
-## last one found answers from its count; the bag is searched only after the
-## owned names changed. Off with 자동 HP 회복 (no potion is drunk then).
+## last one found answers from its count. With none left the owned names are
+## compared only after the bag changed, and searched only when they differ. Off with 자동 HP 회복 (no potion is drunk then).
 var _potion_key: String = ""
 var _potion_names: int = 0
 var _potion_level: int = 0
+var _potion_revision: int = -1
 func schedule_has_potion() -> bool:
 	if not world.has_method("hud_potion_candidates") or not bool(world.ui_preferences.get("consumable_auto",{}).get("hp_enabled",true)): return true
 	if not _potion_key.is_empty() and int(world.inventory.get(_potion_key,0)) > 0:
 		potion_waived = false
+		_potion_revision = -1
 		return true
+	var revision: Variant = world.get("ownership_revision")
+	if revision is int and revision == _potion_revision and int(world.level) == _potion_level: return potion_waived
 	var owned: Array = []
 	for key: Variant in world.inventory:
 		if int(world.inventory[key]) > 0: owned.append(key)
@@ -537,6 +546,7 @@ func schedule_has_potion() -> bool:
 		if not name_value.is_empty():
 			potion_waived = false
 			return true
+	_potion_revision = int(revision) if revision is int else -1
 	return potion_waived
 
 func _schedule_tick() -> void:
@@ -576,10 +586,10 @@ func _observe_bag() -> void:
 const WEIGHT_PENALTY = preload("res://scripts/combat/weight_penalty523.gd")
 
 ## CancelByOverWeight ("행동 불가"): above the original 82% the character can
-## neither attack nor cast. `at_once` skips the wait AUTO gives an ended
-## 디크리즈 웨이트 to be cast again.
-func schedule_overweight(at_once: bool = false) -> bool:
-	if world.has_method("over_attack_weight"): return world.over_attack_weight() if at_once else world.auto_over_weight()
+## neither attack nor cast. `hunting` first gives AUTO the moment it takes to
+## cast an ended 디크리즈 웨이트 again.
+func schedule_overweight(hunting: bool = false) -> bool:
+	if world.has_method("over_attack_weight"): return world.auto_over_weight() if hunting else world.over_attack_weight()
 	return WEIGHT_PENALTY.above(world._inventory_total_weight(),world._carrying_capacity())
 
 ## A running schedule answers the weight itself on its next check.
