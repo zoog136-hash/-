@@ -1198,12 +1198,32 @@ static func _has_status_damage(skill: Dictionary) -> bool:
 	var dice: Variant = skill.get("source_damage_dice")
 	return dice is Dictionary and (int(skill.get("power", 0)) > 0 or int(dice.get("number", 0)) > 0)
 
+## A repeat (트리플 애로우, 포우 슬레이어) replaces the normal attack, so one cast
+## counts as one normal attack for what fires on those (user decision
+## 2026-12-24, 추정: the tables leave it open). try_repeat puts this state on the
+## cast and all its flights share it: the first one that lands rolls for the
+## cast, whatever the number of hits, and a cast that misses with all rolls
+## nothing. "scales" keeps the damage scale rolled for the cast's hits.
+const REPEAT_ATTACK: String = "repeat_attack"
+var _repeat_attack: Dictionary = {}
+var _landed_critical: bool = false
+
+func _repeat_landed(skill: Dictionary, target: TwilightMonster) -> void:
+	if _repeat_attack.is_empty() or proc_depth > 0 or bool(_repeat_attack.fired) or not is_instance_valid(target): return
+	_repeat_attack.fired = true
+	var attack: Dictionary = attack_context(str(skill.get("attack_type", "melee")), false, true, true, _landed_critical)
+	attack["repeat_cast"] = true
+	trigger("on_hit", target, {}, attack)
+
 func impact(skill: Dictionary, primary: TwilightMonster, expected_life: int = -1, direction: Vector2 = Vector2.ZERO, area_cast: bool = false, effect_on_target: bool = false, aimed: TwilightMonster = null) -> void:
 	# One cast reaches its targets and hits in one call: the worn items are
 	# checked once for all of them.
 	var holds: bool = world.has_method("_worn_hold_begin")
 	if holds: world._worn_hold_begin()
+	var outer: Dictionary = _repeat_attack
+	_repeat_attack = skill.get(REPEAT_ATTACK, {})
 	_held_impact(skill, primary, expected_life, direction, area_cast, effect_on_target, aimed)
+	_repeat_attack = outer
 	if is_instance_valid(primary) and (expected_life < 0 or primary.life_id == expected_life): original_procs.on_cast(skill, primary)
 	if holds: world._worn_hold_end()
 
@@ -1296,6 +1316,7 @@ func _held_impact(skill: Dictionary, primary: TwilightMonster, expected_life: in
 			_reference_hit_series(skill, target, area_cast, victims.size())
 		else:
 			deal_damage(skill, target, Vector2.INF, area_cast, rolled)
+		_repeat_landed(skill, target)
 		if not is_instance_valid(target) or target.dead: continue
 		if skill.has("status"):
 			# Resistance only rejects the rider. A miss never reaches this stage.
@@ -1630,6 +1651,7 @@ func _deal_held_damage(skill: Dictionary, target: TwilightMonster, link_from: Ve
 	if rolled.is_empty(): rolled = _roll_skill_damage(skill, target)
 	var amount: int = rolled.amount
 	var critical: bool = rolled.critical
+	_landed_critical = critical
 	var logged_amount: int = maxi(1, amount)
 	gunner.begin_hit(skill)
 	if world.get("growth")!=null:
@@ -1920,12 +1942,15 @@ func _note_hit_role(record: Dictionary, skill: Dictionary) -> void:
 	_hit_roles[record.get("id")] = [id, skill, skill.mode == "amplify", str(skill.get("trigger", "on_damaged" if skill.mode == "stack_defense" else "on_hit"))]
 
 func trigger(event: String, target: TwilightMonster, source_skill: Dictionary = {}, attack: Dictionary = {}) -> void:
-	if event == "on_hit" and str(source_skill.get("mode", "")) != "summon": summons.notify_attack(target)
+	# A repeat's cast rolls only what a normal attack alone fires; everything
+	# else already runs for each of its hits, with the skill as the source.
+	var repeat: bool = attack.has("repeat_cast")
+	if event == "on_hit" and not repeat and str(source_skill.get("mode", "")) != "summon": summons.notify_attack(target)
 	# Extra hits, reflected damage, and procs do not recursively proc themselves.
 	if proc_depth > 0: return
 	proc_depth += 1
 	combat_elapsed = 0 if event != "on_skill" else combat_elapsed
-	stackable.on_event(event, attack)
+	if not repeat: stackable.on_event(event, attack)
 	if event == "on_damaged": original_procs.on_attacked()
 	if event == "on_kill":
 		original_procs.on_kill()
@@ -1947,6 +1972,7 @@ func trigger(event: String, target: TwilightMonster, source_skill: Dictionary = 
 		if _hit_role(base, event) or not may_run_in_pass(base): continue
 		var skill: Dictionary = reference_in_pass(base)
 		_note_hit_role(base, skill)
+		if repeat and not bool(skill.get("reference_normal_only", false)): continue
 		var expected := str(skill.get("trigger", "on_damaged" if skill.mode == "stack_defense" else "on_hit"))
 		var native_delta: float = Catalog.RELIC_LEVELS.EFFECTS.INVOKE.delta_for(skill, attack)
 		if event == "on_miss":
@@ -2027,7 +2053,7 @@ func trigger(event: String, target: TwilightMonster, source_skill: Dictionary = 
 				if status.apply(followup, target, world): _emit_verified_source_effect(followup, "success", target.combat_hit_position())
 		progression.on_normal_hit(target,source_skill)
 		local_runtime.on_hit(target,source_skill)
-		trigger_equipment(target)
+		if not repeat: trigger_equipment(target)
 	proc_depth -= 1
 
 func _reference_proc_impact(skill: Dictionary, target: TwilightMonster) -> void:
@@ -2173,6 +2199,10 @@ static func invoke_after_reduction(invoke: Dictionary) -> bool:
 ## or after (…AfterReduction) the target's reduction.
 func _amplify_multiplier(attack: Dictionary, after_reduction: bool) -> float:
 	var multiplier := 1.0
+	if attack.is_empty() and not _repeat_attack.is_empty():
+		if not _repeat_attack.scales.has(after_reduction):
+			_repeat_attack.scales[after_reduction] = _normal_attack_scale(attack_context(str(_repeat_attack.kind), false, true), after_reduction)
+		multiplier = float(_repeat_attack.scales[after_reduction])
 	var after_ids: Dictionary = after_reduction_skill_ids()
 	# Nothing in this loop changes learning, cards, relics or the weapon, so the
 	# projection is checked once, not again for every learned skill, and only
@@ -2186,8 +2216,11 @@ func _amplify_multiplier(attack: Dictionary, after_reduction: bool) -> float:
 		if not catalog.enabled(record): continue
 		var chance: float = float(skill.get("proc_chance", 0)) + Catalog.RELIC_LEVELS.EFFECTS.INVOKE.delta_for(skill, attack)
 		if world.rng.randf() < clampf(chance, 0, 1): multiplier = maxf(multiplier, float(skill.get("multiplier", 1)))
-	multiplier = maxf(multiplier, original_procs.multiplier(attack, after_reduction))
 	if after_reduction: multiplier = maxf(multiplier, gunner.after_reduction(attack))
+	return maxf(multiplier, _normal_attack_scale(attack, after_reduction))
+
+func _normal_attack_scale(attack: Dictionary, after_reduction: bool) -> float:
+	var multiplier: float = original_procs.multiplier(attack, after_reduction)
 	# TWILIGHT 근사 invoke options (Attack_DamageScale*) of learned passives.
 	for invoke: Dictionary in catalog.approx_invoke_list():
 		if str(invoke.get("kind","")) != "amplify" or invoke_after_reduction(invoke) != after_reduction or not approx_invoke_matches(invoke, attack): continue

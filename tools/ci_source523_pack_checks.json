@@ -431,6 +431,9 @@
    "args": ["--second-forms"],
    "reason": "Require the original changes of beaten monsters (야히, 발록, 타이탄 골렘, 에이션트 가디언, 감시자 리퍼, 오만 정상 히든 보스) on actual Main."
   },
+  "repeat_attack_procs_main_test": {
+   "reason": "트리플 애로우·포우 슬레이어 한 번에 평타 발동 스킬 확률을 한 번만 굴리는지 실제 Main에서 확인하므로 원본 팩이 필요합니다."
+  },
   "summit_scroll_drop_main_test": {
    "args": ["--summit-scroll"],
    "reason": "Require the 오만의 탑 정상 scroll from a real 10층 monster: floor, pickup, use and the way home."
@@ -449,6 +452,9 @@
   "tower_schedule_scroll_main_test": {
    "args": ["--tower-schedule"],
    "reason": "Require that an AUTO schedule returns to a tower floor with that floor's scroll and stops in town without one, on actual Main."
+  },
+  "area_proc_frames_main_test": {
+   "reason": "원본 523 표가 필요합니다: 사이클론·디그니티 같은 범위 발동의 타격을 여러 프레임에 나눠도 맞는 대상·횟수·순서·피해가 같고 중간에 죽거나 지역을 옮겨도 안전한지 실제 Main에서 봅니다."
   },
   "competition_dungeon523_test": {
    "args": ["--competition-terrain=installed"],
