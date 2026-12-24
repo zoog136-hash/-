@@ -388,6 +388,10 @@
   "drop_effect_shared_bank_test": {
    "reason": "Require the original drop effect of every grade to draw the same frames when its bank is shared."
   },
+  "rules523_drop0_main_test": {
+   "timeout": 600,
+   "reason": "축복 0일 때의 드롭을 원본 ItemClass.EinasadLevel과 드롭 아이템 2,379종 전체로 비교하고, 퀘스트에 필요한 아이템이 계속 나오는지와 보스 처치(축복 0·1·드래곤의 보호)를 실제 Main에서 확인"
+  },
   "table_effect_sprites523_test": {
    "reason": "원본 표가 가리키는 지속 표시·텔레포트·특수 이펙트 그림을 굽기 도구가 빠짐없이 요청하는지 표 전체로 확인"
   },
