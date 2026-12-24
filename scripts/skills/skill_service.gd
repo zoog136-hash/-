@@ -2784,6 +2784,13 @@ static func _cleanse_only(skill: Dictionary) -> bool:
 		and not skill.has("reference_heal_sp") and not skill.has("lfe_scale") \
 		and not skill.get("overflow_shield", false) and not skill.get("stealth_after", false)
 
+## How far AUTO casts this now: the open stage, else the skill as it is learned
+## and armed (플레임 소드 with a bow 10 cells, its record 6). Cached rows only.
+func auto_range(record: Dictionary) -> float:
+	if not catalog.by_id.has(str(record.get("id", ""))): return 0.0
+	var stage: Dictionary = stage_skill(record)
+	return float((stage if not stage.is_empty() else catalog._resolved_reference(record)).get("range", 0.0))
+
 func auto_wants(skill: Dictionary, target: TwilightMonster = null) -> bool:
 	if not ready(skill): return false
 	var stage: Dictionary = stage_skill(skill)

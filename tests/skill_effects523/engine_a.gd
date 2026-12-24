@@ -16,6 +16,7 @@ func run(test) -> void:
 	dark_knight()
 	others()
 	self_costs()
+	auto_reach()
 	always_on()
 	kept_casts()
 	bosses()
@@ -362,6 +363,27 @@ func others() -> void:
 	t.check(int(final.mp) == int(row(62804).MPCost) and near(final.cooldown, 25.0) and near(final.reference_execute_below, 0.25), "파이널 데스 casts 62804: %s MP %s s %s" % [final.mp, final.cooldown, final.get("reference_execute_below")])
 	use("사신", ["사이드 그랩", "사이드 그랩(레퀴엠)"], "사이드")
 	t.check(near(replaced("사이드 그랩", 62694).status_chance, 0.7), "one 70 % hold")
+
+## AUTO reaches as far as the learned or armed form does, not the base record,
+## and no farther. Distances in cells of 32 px.
+func auto_reach() -> void:
+	for entry: Array in [["요정", ["플레임 소드"], "활", 10.0], ["요정", ["플레임 소드"], "단검", 6.0], ["요정", ["엘리멘탈 스턴"], "활", 10.0], ["다크엘프", ["아머 브레이크", "아머 브레이크 (데스티니)"], "이도류", 5.0], ["다크엘프", ["아머 브레이크"], "이도류", 3.0]]:
+		var got: Array = []
+		for cells: float in [entry[3] - 0.3, entry[3] + 0.3]:
+			use(entry[0], entry[1], entry[2])
+			t.world.skill_cooldowns.clear()
+			t.world.skill_global_cooldown = 0
+			for item: String in t.resolved(entry[1][0]).get("items", {}): t.world.inventory[item] = 1000
+			t.world.inventory["화살"] = 1000
+			var group: int = int(row(int(t.resolved(entry[1][0]).source523.spell_id)).SpellGroupID)
+			if entry[0] == "요정": t.world.spell_group_conversion.restore({"schema":1, "source_snapshot":"patch523", "classes":{"요정":{"group":group, "count":0}}})
+			t.world.selected_monster = t.spawn(Vector2(cells * 32.0, 0))
+			var id: String = str(t.record(entry[1][0]).id)
+			var kept: Variant = t.world.quickslots[0]
+			t.world.quickslots[0] = {"kind":"skill", "id":id, "skill_id":id, "auto":true}
+			got.append(t.world._run_auto_combat_quickslots())
+			t.world.quickslots[0] = kept
+		t.check(got == [true, false], "AUTO %s, %s: within %s cells %s (%s)" % [entry[1][-1], entry[2], entry[3], got, t.world.hud.message_label.text])
 
 ## 이뮨 투 함 and what stands in for it, on oneself: MP, HP and material of the
 ## SpellCost row of TargetKind 1, and the same leaves the bag.
