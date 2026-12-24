@@ -108,8 +108,10 @@ func _spec() -> Dictionary:
 	spec[P+"Nd_Amount/Label_Num"]=GradeFx.name_spec(_grade_of(_rows[chosen]) if picked else {},reward_name(_rows[chosen]) if picked else "보유 수량 : %d" % _owned())
 	for fx: String in ["Fx_Popup_LeftUp","Fx_Popup_RightBottom"]:spec[P+fx]={"exclude":true}
 	var box: Dictionary=owner.box_info() if owner!=null and owner.has_method("box_info") else {}
-	# UIStaticTextData_Korean's final text of this title (UITextData 51911).
-	spec[P+"Bg/Label_Title"]={"role":"source_text","text":"원하는 보상을 선택해 주세요."}
+	# The opened box's name stays the title (user 523.1335, box_open_name_main_test);
+	# without one, the client's own text of this title.
+	var title: String=str(box.get("name",""))
+	spec[P+"Bg/Label_Title"]={"role":"source_text","text":title if not title.is_empty() else "원하는 보상을 선택해 주세요."}
 	spec[P+"Bg/Label_Num"]={"role":"source_text","text":_count_text(),"visible":true} if _group_count>1 else {"visible":false}
 	_slot_spec(spec,P+"Nd_Slot/Common_Slot/")
 	spec[P+"Nd_Slot/Common_Slot/Sp_Select"]={"visible":false}
