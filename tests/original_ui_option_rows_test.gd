@@ -39,6 +39,10 @@ class FakeWorld extends Node:
 	# 출력 · NPC 이름 출력 hands its value to World.set_npc_names_visible
 	# (scripts/world.gd, 4dc450ab); without it the row refuses and keeps on.
 	var npc_names: Array[bool]=[]
+	# 퀵슬롯 귀환 주문서 자동 변경 is World's own per-character setting.
+	var regional_return: bool=false
+	func get_regional_return_enabled() -> bool:return regional_return
+	func set_regional_return_enabled(enabled: bool) -> void:regional_return=enabled
 	func set_npc_names_visible(enabled: bool) -> void:
 		npc_names.append(enabled)
 
@@ -297,6 +301,9 @@ func _rows(window: Object, host: Dictionary, name: String) -> void:
 				await _reveal(window,button)
 				check(await _tap(window,button),"touch reaches "+button)
 				var after: String=window.row_value(key,found.get("default",""))
+				if key==Prefs.QUEST_FIRST_KEY:
+					check(after=="off" and host.hud.shown[-1].contains("퀘스트"),"퀘스트 몬스터 우선 탐색 answers why it stays Off")
+					continue
 				check(after!=before,"touching "+button+" changes "+key+": "+before+" -> "+after)
 				if key==WINDOW.NPC_NAMES_KEY:
 					var applied: Array=host.world.npc_names
