@@ -128,7 +128,7 @@ class Shop extends RefCounted:
 		host.inventory = inventory
 		host.gold -= price*quantity
 		bought.append([id,quantity])
-		return {"ok":true,"reason":"구매를 완료했습니다. 소지품을 열어 구매한 아이템을 확인하세요."}
+		return {"ok":true,"reason":"구매 완료 · 가방에 넣었습니다"}
 
 class Host extends EXEC.Host:
 	var consumable_service = Scrolls.new()

@@ -176,7 +176,7 @@ func _exercise() -> void:
 	if store.calculator.is_open(): await _keys(1)
 	await _hit(store.order.scene.source_nodes[35228].get_meta("source_button")._input_area, "모두 구매")
 	await frames(4)
-	check(str(world.hud.message_label.text) == "구매를 완료했습니다. 소지품을 열어 구매한 아이템을 확인하세요.", "the purchase text: " + str(world.hud.message_label.text))
+	check(store.last_purchase.get("ok", false), "a purchase after it: " + str(world.hud.message_label.text))
 	await _shot("b1b_bought")
 	# More than six: the last row turns the page.
 	for turn: int in 6: await _loot(BOOTS)

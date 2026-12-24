@@ -32,8 +32,6 @@ const BOUND_EQUIPMENT_GRANT_LIMIT: int = 1000
 ## longer bound to TWILIGHT name records (removed 2026-12-10); their goods go
 ## through the 523 supplier and use the original item's own owner.
 const ITEM_BINDINGS: Dictionary = {3631:"명예 코인"}
-## UIErrorTextData_Korean 5471.
-const PURCHASED: String = "구매를 완료했습니다. 소지품을 열어 구매한 아이템을 확인하세요."
 const INTANGIBLE_BINDINGS: Dictionary = {2:"다이아",1:"마일리지"}
 var world
 ## The original shop model (about 4 MB) stays loaded after boot binds it:
@@ -1087,7 +1085,7 @@ func _purchase(prepared: Dictionary, kind: String, counter_key: String, delivery
 	if result.ok:
 		_publish_granted_weight(granted_units)
 		result.merge({"order_id":order_id,"name":prepared.name,"quantity":quantity,"delivered":delivered,
-			"reason":PURCHASED if delivered else "구매 완료 · 보관함에서 수령하세요"})
+			"reason":"구매 완료 · 가방에 넣었습니다" if delivered else "구매 완료 · 보관함에서 수령하세요"})
 		if not drawn.is_empty():
 			result["draw_results"] = drawn.results
 			result["reason"] = "구매 완료 · " + inventory_tickets.market_draw_presented(plan, drawn, str(prepared.name))
@@ -1668,7 +1666,7 @@ func _settle_cart(lines: Dictionary) -> Dictionary:
 	var result: Dictionary=_commit(next,granted.inventory,granted.gold,granted.instances,granted.next_id,{},true)
 	if result.ok:
 		_publish_granted_weight(granted.weight_units)
-		result.merge({"order_ids":ids,"delivered":true,"reason":PURCHASED})
+		result.merge({"order_ids":ids,"delivered":true,"reason":"구매 완료 · 가방에 넣었습니다"})
 	return result
 
 ## MAX targets the final carried weight. Use fixed point throughout and
