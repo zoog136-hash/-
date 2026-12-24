@@ -41,9 +41,14 @@ const TAB_ROOT={12:"Nd_Tab_SeasonPass/",2:"Nd_Tab_GrowthPass/"}
 const Choices=preload("res://scripts/ui/patch523_reward_choice.gd")
 const IMAGES=preload("res://scripts/ui/source523_image_assets.gd")
 const SLOT_EXCLUDED: Array[String]=["Nd_Grace","Nd_Properties","Nd_Properties_Smelt","Nd_Lock","Nd_Wrong","Sp_Center","Sp_Left_Top","Sp_Left_Middle","Sp_Right_Top","Sp_Left_Bottom","Label_Center","Sp_Random","Sp_Choice","Sp_Infinity","Sp_Check","Img_Enchant","Sp_Pause","Btn_Probability","Btn_Detail","Nd_Collected","Sp_Select"]
+## The passes' prices (MarketPayment.ClassID): Currency 1 Adena, 4 Diamond.
+const CURRENCY_NAMES={1:"아데나",4:"다이아"}
 var selected: int=0
 var mission_tab: String="daily"
 var _passes: Array=[]
+## What the mounted window shows, for _update_in_place: {pass, spec, tabs
+## ([scene, keys] per pass), tiers, bought, experience, tab}.
+var _mounted: Dictionary={}
 ## Pictures drawn by the last build (tests).
 var pictures: int=0
 
@@ -110,6 +115,7 @@ func _mount_levels_later(generation: int) -> void:
 	if not listed.get("ok",false):
 		last_result["levels_problem"]=listed
 		return
+	_mounted["tiers"]=current().tiers
 	_next_frame(Callable(self,"_mount_tab_later").bind(generation))
 
 func _mount_tab_later(generation: int) -> void:
@@ -118,6 +124,7 @@ func _mount_tab_later(generation: int) -> void:
 	var mounted: Dictionary=_mount_tab(_scene,_out,current())
 	if last_result.get("filled") is Dictionary:last_result.filled["missions"]=int(mounted.get("missions",0))
 	if not mounted.get("ok",false):last_result["tab_problem"]=mounted
+	else:_mounted["tab"]=true
 
 func current() -> Dictionary:
 	return _passes[selected] if selected<_passes.size() else {}
@@ -173,12 +180,12 @@ func _fill(root: Node2D, out: Dictionary) -> Dictionary:
 		var entry: Dictionary=_passes[index]
 		var name: String=str(entry.name) if not str(entry.name).is_empty() else ("시즌 패스" if int(entry.type_id)==12 else "성장 패스")
 		var on: bool=index==selected
-		var notice: bool=not receivable(entry).is_empty() or quests_receivable(entry,"daily")+quests_receivable(entry,"season")>0
 		tabs.append({"member":TAB_ROW,"spec":{"Panel_Pass/Btn_On":{"visible":on,"activate":Callable(self,"_select").bind(index)},"Panel_Pass/Btn_Off":{"visible":not on,"activate":Callable(self,"_select").bind(index)},
-			"Panel_Pass/Btn_On/Label":{"role":"source_text","text":name},"Panel_Pass/Btn_Off/Label":{"role":"source_text","text":name},"Panel_Pass/Sp_New":{"visible":notice}}})
+			"Panel_Pass/Btn_On/Label":{"role":"source_text","text":name},"Panel_Pass/Btn_Off/Label":{"role":"source_text","text":name},"Panel_Pass/Sp_New":{"visible":_has_notice(entry)}}})
 	var placed: Dictionary=_fill_list(root,out,"Nd_Tab/ListView_Tab",tabs,NAN,true)
 	if not placed.get("ok",false):return placed
 	var entry: Dictionary=current()
+	_mounted={"pass":selected,"spec":_spec(),"tabs":range(tabs.size()).map(func(i: int) -> Array:return [placed.scenes[i],placed.outs[i]]),"bought":[entry.base,entry.premium],"experience":int(entry.experience)}
 	_tab_generation+=1
 	if _defer_tab:
 		_next_frame(Callable(self,"_mount_levels_later").bind(_tab_generation))
@@ -187,8 +194,61 @@ func _fill(root: Node2D, out: Dictionary) -> Dictionary:
 	if not listed.get("ok",false):return listed
 	var tab: Dictionary=_mount_tab(root,out,entry)
 	if not tab.get("ok",false):return tab
+	_mounted.merge({"tiers":entry.tiers,"tab":true})
 	return {"ok":true,"passes":_passes.size(),"pass_id":int(entry.id),"tiers":(entry.tiers as Array).size(),"mounted":int(listed.get("mounted",0)),
 		"pictures":pictures,"missions":int(tab.get("missions",0)),"mission_tab":mission_tab,"receivable":receivable(entry).size()}
+
+static func _has_notice(entry: Dictionary) -> bool:
+	return not receivable(entry).is_empty() or quests_receivable(entry,"daily")+quests_receivable(entry,"season")>0
+
+## After a receipt on the shown pass: the level rows that changed, the
+## buttons, the passes' new marks and the mission tab. The window is not built
+## again. False when it has to be (another pass, a purchase, still opening).
+func _update_in_place() -> bool:
+	var entry: Dictionary=current()
+	if not is_open() or not _mounted.has("tab") or _mounted.pass!=selected or _mounted.bought!=[entry.get("base"),entry.get("premium")] or (_mounted.tabs as Array).size()!=_passes.size():return false
+	var spec: Dictionary=_spec()
+	if not _same_unbound(_mounted.spec,spec) or not _apply_changed_bindings(_scene,_out,_mounted.spec,spec):return false
+	_mounted.spec=spec
+	for index: int in range(_passes.size()):
+		var mark: Dictionary=_locate(_mounted.tabs[index][0],_mounted.tabs[index][1],"Panel_Pass/Sp_New")
+		if not mark.get("ok",false) or not mark.player.set_bound_visible(mark.offset,_has_notice(_passes[index])).get("ok",false):return false
+	var list: Dictionary=_list(_scene,_out,"Nd_Pass/ListView")
+	var view: Dictionary=_scrolls.get(list.get("key",""),{})
+	if not view.has("mounted"):return false
+	# A new experience moves the gauges: every mounted row changes with it.
+	var gauges: bool=int(entry.experience)!=int(_mounted.experience)
+	view.rows=entry.tiers
+	for index: int in view.mounted.keys():
+		if not gauges and entry.tiers[index]==_mounted.tiers[index]:continue
+		var row: Node2D=view.mounted[index]
+		view.mounted.erase(index)
+		row.hide()
+		row.queue_free()
+	view.prune=true
+	if not _mount_list_rows(list.key,view,float(view.value)).get("ok",false):return false
+	_mounted.tiers=entry.tiers
+	_mounted.experience=int(entry.experience)
+	return _remount_tab(true)
+
+## Builds only the pass type's tab (gauge, 패스 / 시즌 미션 list) again.
+func _remount_tab(keep_scroll: bool) -> bool:
+	if not is_open() or not _mounted.has("tab"):return false
+	var holder: Dictionary=_locate(_scene,_out,"Nd_Pass_Tab")
+	if not holder.get("ok",false):return false
+	var old: Array=[]
+	for child: Node in (holder.player.source_nodes[holder.offset] as Node).get_children():
+		if child.has_method("project_player"):old.append(child)
+	var at: Dictionary={}
+	for key: String in _scrolls:at[key]=float(_scrolls[key].get("value",0.0))
+	if not _mount_tab(_scene,_out,current()).get("ok",false):return false
+	for child: Node2D in old:
+		child.hide()
+		child.queue_free()
+	if keep_scroll:
+		for key: String in at:
+			if _scrolls.has(key) and float(_scrolls[key].get("value",0.0))!=at[key]:_scroll_to(key,at[key])
+	return true
 
 ## Index of the next tier the pass experience has not reached.
 static func _next_tier(entry: Dictionary) -> int:
@@ -365,7 +425,7 @@ func _select(index: int) -> Dictionary:
 func _mission_tab(tab: String) -> Dictionary:
 	if _dragged():return {"ok":true,"ignored_after_drag":true}
 	mission_tab=tab
-	return _stage()
+	return {"ok":true,"mission_tab":tab} if _remount_tab(false) else _stage()
 
 func _reward_info(reward: Dictionary) -> Dictionary:
 	if _dragged():return {"ok":true,"ignored_after_drag":true}
@@ -383,8 +443,11 @@ func _purchase_info(premium: bool) -> Dictionary:
 	var purchase: Dictionary=current().get("purchases",{}).get(premium,{})
 	var reason: String=str(purchase.get("reason",""))
 	var price: Dictionary=purchase.get("price",{})
-	_message(reason if not reason.is_empty() else "%s · 가격 %s" % ["프리미엄 구매" if premium else "일반 구매",_number(int(price.get("amount",0)))])
+	_message(reason if not reason.is_empty() else "%s · 가격 %s" % ["프리미엄 구매" if premium else "일반 구매",_price_text(price)])
 	return {"ok":true}
+
+static func _price_text(price: Dictionary) -> String:
+	return ("%s %s" % [CURRENCY_NAMES.get(int(price.get("id",0)),""),_number(int(price.get("amount",0)))]).strip_edges()
 
 ## 일반 / 프리미엄 구매: the feature's own purchase after the HUD confirmation.
 func _buy(premium: bool) -> Dictionary:
@@ -396,7 +459,7 @@ func _buy(premium: bool) -> Dictionary:
 	var owner: Object=hud()
 	if owner==null or not owner.has_method("confirm_action"):return _fail("source_pass_window_confirmation_unavailable")
 	var request: Dictionary=purchase.request.duplicate(true)
-	FeatureReview.request(owner,"패스","%s\n가격 %s" % ["프리미엄 구매" if premium else "일반 구매",_number(int(purchase.price.get("amount",0)))],"구매",func(_count: int) -> void: _execute(request,"구매했습니다"))
+	FeatureReview.request(owner,"패스","%s\n가격 %s" % ["프리미엄 구매" if premium else "일반 구매",_price_text(purchase.price)],"구매",func(_count: int) -> void: _execute(request,"구매했습니다"))
 	return {"ok":true,"quoted":"pass_purchase"}
 
 func _claim(request: Dictionary) -> Dictionary:
@@ -421,7 +484,7 @@ func _receive_all() -> Dictionary:
 	# The HUD has one message label. Keep the refusal alongside any
 	# already committed rewards instead of overwriting it in the same frame.
 	_message(_batch_notice(count,refused))
-	if is_open():_stage()
+	if is_open() and not _update_in_place():_stage()
 	return {"ok":count>0,"received":count}
 
 static func _batch_notice(count: int, refused: String) -> String:
@@ -439,5 +502,5 @@ func _run(request: Dictionary) -> Dictionary:
 func _execute(request: Dictionary, success: String) -> Dictionary:
 	var result: Dictionary=_run(request)
 	_notify(result,success)
-	if is_open():_stage()
+	if is_open() and not _update_in_place():_stage()
 	return result
