@@ -646,10 +646,16 @@ func group_statuses(groups: Array) -> Array:
 	var result: Array = []
 	for group: int in groups:
 		if not _group_statuses.has(group):
-			var found: String = ""
+			# Of its first five buffs with a control, the most common one: 2512
+			# (데스나이트) names one raid poison and fears, so it is no poison cure.
+			var kinds: Array[String] = []
 			for buff: Dictionary in SOURCE_ROWS.related("BuffClass","BuffGroupID",group):
-				found = _control_kind(buff_flags(int(buff.ID)))
-				if not found.is_empty(): break
+				var kind: String = _control_kind(buff_flags(int(buff.ID)))
+				if not kind.is_empty(): kinds.append(kind)
+				if kinds.size() >= 5: break
+			var found: String = ""
+			for kind: String in kinds:
+				if kinds.count(kind) > kinds.count(found): found = kind
 			_group_statuses[group] = found
 		if not str(_group_statuses[group]).is_empty() and _group_statuses[group] not in result: result.append(_group_statuses[group])
 	return result
