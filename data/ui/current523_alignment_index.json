@@ -1,0 +1,18 @@
+{
+ "manifest_bytes": 193507654,
+ "source_manifest_sha256": "121efdebdb481b6630972507aabba4ed434972795f38266ac86525495d4d2eb5",
+ "scenes": {
+  "UI/Main/Hud_CharInfo.csb": [
+   100338879,
+   313195,
+   "7b45c7066f2a2cfd096314e36949999348ce071d783a637467914c6632adecd7"
+  ]
+ },
+ "atlases": {},
+ "files": {
+  "UI/Main/Hud_CharInfo.csb": {
+   "sha256": "9532ebdf565004332c1a566ee9f7fbf839aaa580b2db3600a187633820c7d805",
+   "bytes": 80224
+  }
+ }
+}

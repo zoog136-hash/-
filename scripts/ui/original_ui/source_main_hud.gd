@@ -19,6 +19,7 @@ const InventoryView=preload("res://scripts/ui/original_ui/source_main_inventory_
 const InventoryImages=preload("res://scripts/ui/original_ui/source_main_inventory_images.gd")
 const QuickslotView=preload("res://scripts/ui/original_ui/source_main_quickslot_view.gd")
 const QuickslotImages=preload("res://scripts/ui/original_ui/source_main_quickslot_images.gd")
+const Alignment=preload("res://scripts/ui/original_ui/source_main_alignment.gd")
 const PrimaryStats=preload("res://scripts/ui/original_ui/source_main_primary_stats.gd")
 const SourceButton=preload("res://scripts/ui/original_ui/source_button.gd")
 const ButtonRouter=preload("res://scripts/ui/original_ui/source_button_router.gd")
@@ -148,6 +149,9 @@ var _primary_stats_scene: Node2D
 var _primary_stats_result: Dictionary={}
 var _primary_stats_model: Dictionary={}
 var _primary_stats_attempted: bool=false
+## The player's alignment beside the attack value (null: not mounted yet).
+var _alignment: RefCounted
+var alignment_result: Dictionary={}
 var _native_buttons: RefCounted
 var _auto_message: RefCounted
 var _auto_message_scene: Node2D
@@ -2569,6 +2573,15 @@ func apply_player_values(level: int, hp: int, max_hp: int, mp: int, max_mp: int,
 	# Subsequent attack/defence changes are published by set_character_state.
 	if first:refresh_primary_stats()
 	if gold_changed:_refresh_wallet(true)
+
+## Hud_CharInfo's alignment icon and number. The world calls this with every
+## full publish; nothing is written while both are unchanged.
+func set_player_alignment(value: int, purple: bool) -> void:
+	if not is_instance_valid(_char_scene):return
+	if _alignment==null:
+		_alignment=Alignment.new()
+		alignment_result=_alignment.mount(_coordinates,_pack,HEADER,HEADER_PROJECT)
+	_alignment.show_value(value,purple)
 
 func refresh_primary_stats() -> Dictionary:
 	var owned_before: bool=_chrome_owned("stats")
