@@ -557,6 +557,9 @@
   "original_bag_linked_actions_main_test": {
    "reason": "Needs the original UI pack and definitions: from the item card, enhance, collection, delete, recipe and skill detail open on the exact item and change nothing by themselves."
   },
+  "alignment_hud_main_test": {
+   "reason": "The alignment icon and number are original Hud_CharInfo nodes of the complete pack; without it only the original ranges are checked."
+  },
   "bless_glint_screens_main_test": {
    "reason": "The blessed glint needs the original UI, item tables and crafts: a worn accessory is blessed, one is crafted blessed, and the original 캐릭터 정보, bag and 제작 결과 of the actual Main must show and stop it."
   },

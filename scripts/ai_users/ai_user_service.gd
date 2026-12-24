@@ -373,6 +373,8 @@ func tick(delta: float) -> void:
 			if is_instance_valid(actor) and not actor.dead: actor.refresh_name()
 		# The player's own name card follows its name state too.
 		if world != null and world.has_method("refresh_player_name_card"): world.refresh_player_name_card()
+		var shown: Variant = world.hud.get("original_main_ui_controller") if world != null and is_instance_valid(world.get("hud")) else null
+		if is_instance_valid(shown) and shown.has_method("refresh_alignment"): shown.refresh_alignment()
 		_relocate_far_users()
 		FRAME_HITCH.detail("ai.names", names_started)
 
