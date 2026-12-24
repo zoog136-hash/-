@@ -57,6 +57,9 @@ var selected: String="eva"
 var _next_spec: Dictionary={}
 var _shown_spec: Dictionary={}
 var _shown_options: Array=[]
+## The option texts of each god: they change only with the definitions.
+var _wording: Dictionary={}
+var _wording_of: Array=[]
 var _option_views: Dictionary={}
 var _option_scroll: String=""
 var _reveal_stages: Array[int]=[]
@@ -373,21 +376,16 @@ func _update_progress_bindings() -> bool:
 ## and "근사" part rules); developer builds keep it.
 func _option_rows(runtime: Object, stage: int, grades: Array) -> Array:
 	var rows: Array=[]
-	var native: Dictionary=runtime.source523.data.get("emblems",{}).get(selected,{})
-	for detail: Dictionary in stage_option_order(native.get("normal",[])):
-		var at: int=int(detail.row.Enchant)
-		var on: bool=stage>=at
-		var text: String=runtime.source523.option_text(detail)
-		var numeral: String=runtime.source523.stage_text(at)
-		rows.append({"member":ROW,"spec":_row_spec(on,false,numeral,text,{})})
+	var words: Dictionary=_words(runtime.source523)
+	for line: Array in words.stages:
+		rows.append({"member":ROW,"spec":_row_spec(stage>=line[0],false,line[1],line[2],{})})
 	var limit: int=runtime.symbol_stage_limit()
 	var max_stage: bool=limit>0 and stage>=limit
 	var next_grade: int=1
 	while grades.has(next_grade): next_grade+=1
 	var development: bool=bool(runtime.get("development"))
 	for grade: int in range(1,6):
-		var block: Dictionary=runtime.source523.absolute(selected,grade)
-		if block.is_empty():continue
+		if not words.grades.has(grade):continue
 		var opened: bool=grades.has(grade)
 		var actions: Dictionary={}
 		# The next unopened grade is the only native row that can be quoted.
@@ -395,10 +393,27 @@ func _option_rows(runtime: Object, stage: int, grades: Array) -> Array:
 		if max_stage and not opened and (development or grade==next_grade):
 			for action: String in ["absolute_chance","absolute"]:actions[action]=runtime.quote(action,selected,grade)
 		# One row per original option; the first one carries the two buttons.
-		var lines: Array[String]=runtime.source523.absolute_lines(selected,grade)
+		var lines: Array[String]=words.grades[grade]
 		for index: int in lines.size():
 			rows.append({"member":ROW,"grade":grade,"spec":_row_spec(opened,true,"",lines[index],actions,grade,index==0)})
 	return rows
+
+## {stages: [[stage, numeral, text]], grades: {grade: texts}} of the shown god.
+func _words(source: RefCounted) -> Dictionary:
+	var state: Array=[source.get_instance_id(),source.Combat.estimates()]
+	if state!=_wording_of:
+		_wording.clear()
+		_wording_of=state
+	if _wording.has(selected):return _wording[selected]
+	var stages: Array=[]
+	for detail: Dictionary in stage_option_order(source.data.get("emblems",{}).get(selected,{}).get("normal",[])):
+		var at: int=int(detail.row.Enchant)
+		stages.append([at,source.stage_text(at),source.option_text(detail)])
+	var grades: Dictionary={}
+	for grade: int in range(1,6):
+		if not source.absolute(selected,grade).is_empty():grades[grade]=source.absolute_lines(selected,grade)
+	_wording[selected]={"stages":stages,"grades":grades}
+	return _wording[selected]
 
 ## SymbolBonus rows sorted by (Enchant, UIPriority, ID); every row kept once.
 static func stage_option_order(normal: Array) -> Array:
