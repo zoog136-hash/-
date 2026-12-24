@@ -96,7 +96,8 @@ func _initialize() -> void:
 	rejected_unchanged(core,f,first,wrong_grade,"material_grade")
 	if not restricted.is_empty():
 		f.cards.owned[category][restricted]=true;f.cards.spare[category][restricted]=2
-		rejected_unchanged(core,f,first,restricted,"material_restricted")
+		var fed: Dictionary=Growth.prepare_feed(core,f.state,f.cards,f.gold,first,restricted,int(f.state.revision),"feed-no-merge-out")
+		check(fed.ok and fed.card_state.spare[category][restricted]==1 and fed.card_state.spare[category][first]==f.cards.spare[category][first],"a card that never comes out of a fusion is growth material")
 	f.cards.owned[category][first]=false;rejected_unchanged(core,f,first,first,"not_owned");f.cards.owned[category][first]=true
 	var bad_card_state: Dictionary=f.cards.duplicate(true);bad_card_state.version=2
 	check(Growth.prepare_feed(core,f.state,bad_card_state,f.gold,first,first,0).code=="card_state","unsupported card schema cannot be consumed")

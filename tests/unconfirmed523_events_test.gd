@@ -118,7 +118,14 @@ func _synthetic_edges() -> void:
 	context.twilight_policy.luckybag_random_mode = "source_weights"
 	var opened := domain.propose(request, context, state)
 	check(opened.ok and opened.costs == [{"kind": "item", "id": 10, "amount": 1}], "TWILIGHT source-weight draw consumes exactly one owned bag")
-	check(opened.ok and opened.rewards.size() == 2 and opened.rewards[0].enchant == 3 and opened.rewards[0].bless_code == 2, "explicit selected item preserves enchant and blessing")
+	check(opened.ok and opened.rewards[0].enchant == 3 and opened.rewards[0].bless_code == 2, "explicit selected item preserves enchant and blessing")
+	# The random row is 500,000 of 10,000,000: 5% of openings, else only the choice.
+	var drawn := 0
+	var rolling := opened
+	for opening: int in 2000:
+		rolling = domain.propose(request, context, rolling.state)
+		drawn += int(rolling.ok and rolling.rewards.size() == 2)
+	check(drawn > 50 and drawn < 150, "a partial random pool gives its row at its own chance: %d of 2000" % drawn)
 	check(state == original and int(context.owned["10"]) == 1, "proposal leaves caller state and inventory unchanged")
 	check(opened.ok and opened.state.rng_state != state.rng_state, "successful lottery stages durable RNG")
 	request.luckybag_selection = [22, 22]
