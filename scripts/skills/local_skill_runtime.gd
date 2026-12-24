@@ -2,6 +2,8 @@ extends RefCounted
 ## Specialized TWILIGHT proc/toggle behavior; generic spells use SkillService.
 ## All damage observes real gameplay events; texture/animation callbacks are absent.
 const OPTION_PREFS = preload("res://scripts/ui/original_ui/source_option_prefs.gd")
+const EVENT_PICTURES = preload("res://scripts/animation/event_pictures523.gd")
+const AMMO_FLIGHT = preload("res://scripts/animation/current523_ammo_flight.gd")
 
 var owner_ref: WeakRef
 var service: RefCounted:
@@ -133,6 +135,13 @@ func elemental_weapon() -> Dictionary:
 func elemental_weapon_no_flat() -> Dictionary:
 	elemental_weapon()
 	return _elemental_weapon_no_flat
+
+## The picture of a landed normal melee attack with 엘리멘탈 웨폰.
+var _swings: int = 0
+func elemental_swing(target: TwilightMonster, kind: String) -> void:
+	if kind != "melee" or not elemental_weapon().has("melee_reduction_ignore_pct") or not is_instance_valid(target): return
+	var way: Vector2 = target.global_position - world.player.global_position
+	if EVENT_PICTURES.elemental_swing(world, str(_elemental_weapon.element), _swings, AMMO_FLIGHT._facing(way) if way != Vector2.ZERO else world.player.motion.facing8): _swings += 1
 
 ## What 엘리멘탈 웨폰 does right now, for its skill window: [title, text] rows.
 func elemental_weapon_rows() -> Array:

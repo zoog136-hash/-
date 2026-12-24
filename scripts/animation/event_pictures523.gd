@@ -41,6 +41,23 @@ static func special_row(name: String) -> Dictionary:
 static func elemental_critical(world: Node, channel: String, point: Vector2) -> bool:
 	return _play(world, "SpecialSprite", special_row(channel.capitalize() + "_Critical"), "SpriteID", point)
 
+## 엘리멘탈 웨폰's cut with a melee weapon (InvokeOption 34, AttackerEffect-
+## SpriteGroup "Elf_ElementalWeapon_Fire" ...). Each picture of a group is one
+## whole cut (0.46 s, eight facings) and the two are mirrored, and both together
+## last longer than an attack takes: they take turns, one per attack, in their
+## Order (추정: the tables give the order only).
+const SWING_OPTIONS := {"fire":24312, "water":24322, "wind":24332, "earth":24342}
+static func swing_rows(element: String) -> Array:
+	if not SWING_OPTIONS.has(element) or not SOURCE.source_tables({}).get("ok", false): return []
+	var rows: Array = ROWS.related("SpriteGroupData", "SpriteGroupID", int(ROWS.row("InvokeOption", int(SWING_OPTIONS[element])).get("AttackerEffectSpriteGroupID", 0)))
+	rows.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return int(a.Order) < int(b.Order))
+	return rows
+
+static func elemental_swing(world: Node, element: String, turn: int, facing: int) -> bool:
+	var rows: Array = swing_rows(element)
+	if rows.is_empty(): return false
+	return world.player.original_source_preview.notify_current_source_table_effect("SpriteGroupData", rows[turn % rows.size()], "SpriteID", world.player.global_position, facing, 0)
+
 ## The value kind that holds a card's own picture by deck and grade (crossed
 ## swords of its colour). Kind 32 repeats the lowest grade's; when the original
 ## shows that one is not known.
