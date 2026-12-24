@@ -9,6 +9,7 @@ const PROC = preload("res://scripts/crafting/equipment_proc_spell523.gd")
 const AURA = preload("res://scripts/crafting/enchant_aura523.gd")
 const PROFILES = preload("res://scripts/crafting/current523_equipment_spell_profiles.gd")
 const INVENTORY = preload("res://scripts/loot/patch523_item_inventory.gd")
+const POSITIONS = preload("res://tests/active_source_test_positions.gd")
 const ORIGIN = {"kind":"twilight_debug_catalog", "initial_level_origin":"twilight_debug_default_zero"}
 ## Options no owner may take: no receiver for their rows (see the PR).
 const REFUSED := {1122:"이레이즈 이뮨 투 함", 15351:"셰이프 체인지", 16608:"실렌의 가호", 18892:"복종의 맹세", 24151:"이지스 브레이크"}
@@ -43,6 +44,7 @@ func enter() -> bool:
 	catalog = skills.catalog
 	procs = skills.original_procs
 	world._clear_monsters()
+	POSITIONS.leave_village(world) # nothing hits the player inside one
 	return true
 
 ## Gear and stones already worn in a save (nothing of this suite is saved)
@@ -209,7 +211,7 @@ func domination_sets() -> void:
 				check(world._active_item_buff_percent("move_speed") > 0.0, name + ": lasts its duration")
 				AURA.tick(world, 0.2)
 				check(world._active_item_buff_percent("move_speed") == 0.0, name + ": then ends")
-			if buff.has("DamageReduction"): check(modifier(target, "reduction") == 0.0, name + ": its class rows do not touch a monster")
+			if buff.has("DamageReduction"): check(modifier(target, "reduction") == 0.0 and int(fired_row.debuffs) == 0, name + ": its class rows do not touch a monster")
 			for actor: TwilightMonster in near + [target]: actor.free()
 			# The reuse time is the spell's CastDelay.
 			target = spawn(Vector2(30, 0))
@@ -273,6 +275,14 @@ func domination_death() -> void:
 	world.hp = 0
 	world._respawn_player("검증")
 	check(world.hp == 1 and not world.death_recovery.blocked(), "a second lethal hit in those 4 s does not kill, at the real death boundary")
+	var monster: TwilightMonster = spawn(Vector2(30, 0))
+	monster.melee_accuracy = 100000
+	world.hp = 5
+	for i: int in 50:
+		world._on_player_hit(monster, 1000000, "melee")
+		if world.hp == 1: break
+	check(world.hp == 1 and not world.death_recovery.blocked(), "nor does a monster's lethal hit")
+	monster.free()
 	world._tick_skill_cooldowns(4.1)
 	world.hp = 0
 	check(not world.domination_power.prevent_death(), "after them the reuse time holds: death")
@@ -364,6 +374,13 @@ func weapon_damage() -> void:
 	if wear(113552, 9).is_empty(): return
 	check(int(option_row(561).get("probability", 0)) > 0, "카오스 크래시 of 단테스의 통찰")
 	check(int(fire(561, target, "ranged").get("damage", 0)) >= 0 and not ATTACK.fired.is_empty(), "카오스 크래시 fires with its rifle")
+	var rifle: Dictionary = world.equipped_items.weapon
+	check(world._item_buff_weapon_matches(ATTACK.spell(31662).weapons), "WeaponGroup 44 holds the rifle")
+	world.equipped_items.weapon = {}
+	world._invalidate_equipment_static()
+	check(not world._item_buff_weapon_matches(ATTACK.spell(31662).weapons), "and no bare hand")
+	world.equipped_items.weapon = rifle
+	world._invalidate_equipment_static()
 	# 어비스 웨이브: 100 + 1 + weapon roll, two cells around the target, 60 degrees.
 	target.global_position = world.player.global_position + Vector2(48, 0)
 	var beside: TwilightMonster = spawn(Vector2(96, 0))
@@ -466,6 +483,18 @@ func guarder() -> void:
 	var other: int = 0
 	for i: int in 200: other += 1500 - ATTACK.incoming(world, "ranged", false, 500) - ATTACK.incoming(world, "magic", true, 500) - ATTACK.incoming(world, "melee", true, 500)
 	check(other == 0, "no other hit")
+	# The same through a monster's real spell hit.
+	var caster: TwilightMonster = spawn(Vector2(30, 0))
+	caster.magic_accuracy = 100000
+	var taken: Dictionary = {}
+	for i: int in 400:
+		world.hp = 1000000
+		world._on_player_hit(caster, 5000, "magic", true, "ranged")
+		var lost: int = 1000000 - world.hp
+		taken[lost] = int(taken.get(lost, 0)) + 1
+	var amounts: Array = taken.keys()
+	check(amounts.any(func(lost: int) -> bool: return lost > 100 and taken.has(lost - 100) and taken[lost] > taken[lost - 100]), "a monster's ranged spell hit loses 100 now and then: %s" % taken)
+	caster.free()
 
 func isabel() -> void:
 	if wear(226972, 0).is_empty(): return

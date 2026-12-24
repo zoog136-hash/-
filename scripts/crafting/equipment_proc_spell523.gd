@@ -242,7 +242,13 @@ static func debuff_chance(world: Node, effect: Dictionary, target: TwilightMonst
 		chance = float(status.chance(skill, target, world))
 	return clampf(maxf(chance, float(effect.chance.low) / MILLION), 0.0, 1.0)
 
+## False when every row of the debuff is bound to a character class and the
+## target is a monster (이자벨의 권능): there is nothing to land or to report.
+static func _touches(buff: Dictionary, target: TwilightMonster) -> bool:
+	return _is_player(target) or not (buff.modifiers.is_empty() and buff.stacks.is_empty() and buff.poison.is_empty() and buff.blind.is_empty()) or buff.slow > 0.0 or buff.control != ""
+
 static func _apply_buff(world: Node, effect: Dictionary, target: TwilightMonster, context: Dictionary) -> bool:
+	if not _touches(effect.buff, target): return false
 	if not _roll(world, debuff_chance(world, effect, target)): return false
 	var buff: Dictionary = effect.buff
 	var status: RefCounted = world.original_skills.status
