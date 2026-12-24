@@ -115,7 +115,9 @@ def new_cooked_members(paths, record_path, base_paths, base):
     """Actors of one later cook that the base pack does not have.
 
     The phone reads cooked/<format>/actors/<file> by name, so a file the base
-    pack already has is refused: an add-on never replaces one. The cook must
+    pack already has is never replaced: the same bytes are left out (a sprite
+    cooked as npc and effect may have one of the two already), other bytes are
+    refused. Returns the new members and the names left out. The cook must
     be complete, without failures, and made from the base pack's bank: a
     cooked entry is looked up by that bank's manifest SHA-256 and would never
     be found otherwise. The effect index and cook record of a cook release
@@ -130,7 +132,7 @@ def new_cooked_members(paths, record_path, base_paths, base):
     checked = record.get("verification") or {}
     game.require(totals.get("bundles", 0) > 0 and totals.get("failed_bundles") == 0 and totals.get("failed_entries") == 0
                  and checked.get("entries", 0) > 0 and checked.get("failed") == 0, "the cook record has failures or no verified entry")
-    members = []
+    members, same = [], []
     for path in sorted(paths):
         game.require(game.sha256_file(path) == wanted[path.name], f"{path.name}: differs from the cook record")
         with zipfile.ZipFile(path) as archive:
@@ -143,10 +145,15 @@ def new_cooked_members(paths, record_path, base_paths, base):
                     continue
                 game.require(folder.count("/") == 2 and folder.startswith("cooked/") and folder.endswith("/actors")
                              and name.endswith(".twca"), f"{path.name}: {m.name} is not a cooked actor")
-                game.require(m.name not in base, f"{m.name} is already in the base pack")
+                if m.name in base:
+                    data = archive.read(game.PREFIX + m.name)
+                    game.require(base[m.name] == (len(data), hashlib.sha256(data).hexdigest()),
+                                 f"{m.name} is already in the base pack with other bytes")
+                    same.append(m.name)
+                    continue
                 members.append(m)
     game.require(members, "the cook has no actor the base pack lacks")
-    return members
+    return members, sorted(same)
 
 
 def build(args) -> dict:
@@ -158,6 +165,7 @@ def build(args) -> dict:
         requires = base_id
     game.require(game.is_sha(requires), "--requires (or --base-zip) must name the base game pack id")
     members = []
+    cooked_same = []
     if args.members:
         wanted = json.loads(args.members.read_text(encoding="utf-8"))
         names = wanted.get("members") if isinstance(wanted, dict) else None
@@ -170,7 +178,8 @@ def build(args) -> dict:
             members.append(game.Member(name, "addon", size, source))
     if args.cooked_zip:
         game.require(args.cooked_record and args.base_zip, "--cooked-zip needs --cooked-record and --base-zip")
-        members += new_cooked_members(args.cooked_zip, args.cooked_record, args.base_zip, base)
+        cooked_new, cooked_same = new_cooked_members(args.cooked_zip, args.cooked_record, args.base_zip, base)
+        members += cooked_new
     startup = []
     for folder in args.startup_dir:
         raw = (folder / game.STARTUP_INDEX).read_bytes()
@@ -251,7 +260,8 @@ def build(args) -> dict:
     report = {"addon_id": descriptor["addon_id"], "requires_pack_id": requires, "members": len(members),
               "bytes": sum(m.size for m in members), "parts": written, "startup": startup,
               "sections": sorted(sections), "same_as_base": len(replaced),
-              "cooked": sorted(m.name for m in members if m.name.startswith("cooked/"))}
+              "cooked": sorted(m.name for m in members if m.name.startswith("cooked/")),
+              "cooked_same_as_base": cooked_same}
     (out / "addon_pack_report.json").write_text(json.dumps(report, ensure_ascii=False, indent=1) + "\n")
     return report
 

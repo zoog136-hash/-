@@ -488,6 +488,93 @@ static func entry_pages(actor: CookedActor, entry: Dictionary) -> Array:
 					out.append([page, int(actor.index.pages[page].raw)])
 	return out
 
+## How a one-shot `idle` track of `entry` goes through its pages in one stored
+## facing. A step begins with each state that needs a page not shown before.
+## {states: first state of each step, opened: pages each step needs first, passed: pages never needed again from
+## that step on, bytes: all its pages, held: the most held at once when `ahead`
+## further steps are read early and passed pages are let go}
+static func facing_plan(actor: CookedActor, entry: Dictionary, direction: int, ahead: int) -> Dictionary:
+	var own: Dictionary = entry.tracks.idle.directions[direction]
+	var states: PackedInt32Array = []
+	var first: Dictionary = {}
+	var last: Dictionary = {}
+	var seen: Dictionary = {}
+	for state: int in Array(own.seg_state) + [int(own.get("end_state", -1))]:
+		if state < 0 or state >= actor.index.states.size(): continue
+		var pages: Array = seen.get_or_add(state, state_pages(actor, state).keys())
+		if states.is_empty() or not first.has_all(pages): states.append(state)
+		for page: int in pages:
+			first.get_or_add(page, states.size() - 1)
+			last[page] = states.size() - 1
+	var opened: Array = []
+	var passed: Array = []
+	for step: int in states.size():
+		opened.append([])
+		passed.append([])
+	var bytes: int = 0
+	var held: PackedInt64Array = []
+	held.resize(states.size())
+	for page: int in first:
+		var raw: int = int(actor.index.pages[page].raw)
+		bytes += raw
+		opened[first[page]].append(page)
+		if last[page] + 1 < states.size(): passed[last[page] + 1].append(page)
+		for step: int in range(maxi(0, first[page] - ahead), last[page] + 1): held[step] += raw
+	var most: int = 0
+	for step: int in held: most = maxi(most, step)
+	return {"states":states, "opened":opened, "passed":passed, "bytes":bytes, "held":most}
+
+## The next pages of an effect that is playing. Its own two reads, apart from
+## prepare_state(): that queue holds the first poses of monsters coming up, and
+## a boss spell must not make them wait.
+const EFFECT_READS_MAX: int = 2
+const EFFECT_READ_KEPT_MSEC: int = 1000
+static var _effect_reads: Dictionary = {} # "path#page" -> {task, result, asked}
+static var _effect_upload_frame: int = -1
+
+## Page `page` as a texture once a worker has read it, else null: ask again next
+## frame. At most one is uploaded a frame. A page shown before it is ready is
+## read by page_texture() as before.
+static func effect_page_ahead(actor: CookedActor, page: int) -> Texture2D:
+	var texture: Texture2D = cached_page_texture(actor, page)
+	var now: int = Time.get_ticks_msec()
+	if texture != null or int(actor.page_retry_after.get(page, 0)) > now: return texture
+	var key: String = actor.path + "#" + str(page)
+	if not _effect_reads.has(key):
+		for old: String in _effect_reads.keys(): # an effect that ended while its page was read
+			if now - int(_effect_reads[old].asked) > EFFECT_READ_KEPT_MSEC and WorkerThreadPool.is_task_completed(_effect_reads[old].task): _end_effect_read(old)
+		if _effect_reads.size() >= EFFECT_READS_MAX: return null
+		var result: Array = [null]
+		_effect_reads[key] = {"result":result, "asked":now, "task":WorkerThreadPool.add_task(_read_prepared_page.bind(_page_input(actor, page), result), false, "cooked effect page")}
+		return null
+	_effect_reads[key].asked = now
+	if _effect_upload_frame == Engine.get_process_frames() or not WorkerThreadPool.is_task_completed(_effect_reads[key].task): return null
+	var image: Image = _end_effect_read(key)
+	if image == null:
+		_count("page_unreadable")
+		actor.page_retry_after[page] = now + PAGE_RETRY_MSEC
+		return null
+	_effect_upload_frame = Engine.get_process_frames()
+	texture = ImageTexture.create_from_image(image)
+	_install_page_texture(actor, page, texture, image.get_data_size())
+	_count("page_effect_ahead")
+	return texture
+
+static func _end_effect_read(key: String) -> Image:
+	WorkerThreadPool.wait_for_task_completion(_effect_reads[key].task)
+	var image: Image = _effect_reads[key].result[0]
+	_effect_reads.erase(key)
+	return image
+
+## Lets go of a loaded page that a large effect has passed, so that one boss
+## spell does not push the actors' pages out of the shared reserve. Another
+## sprite showing it keeps its texture.
+static func release_page(actor: CookedActor, page: int) -> void:
+	var key: String = actor.path + "#" + str(page)
+	if not _pages.has(key) or _pinned.has(key): return
+	_demote_page(key)
+	_count("page_passed")
+
 ## Starts (or keeps) warming `entry` of `actor`. Repeated calls with the same
 ## actor and entry only pump. Returns the number of pinned pages.
 static func warm_entry(actor: CookedActor, entry: Dictionary) -> int:
@@ -628,6 +715,7 @@ static func cancel_prepared_pages() -> void:
 
 ## Explicit teardown/tests may join; normal request/pump/cancel never does.
 static func finish_prepared_pages() -> void:
+	for key: String in _effect_reads.keys(): _end_effect_read(key)
 	for job: Dictionary in _page_jobs.values():
 		if job.has("task"): WorkerThreadPool.wait_for_task_completion(int(job.task))
 	_page_jobs.clear()

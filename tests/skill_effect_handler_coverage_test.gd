@@ -100,6 +100,9 @@ func passive_has_effect(record: Dictionary, res: Dictionary) -> bool:
 		if (value is float or value is int) and value != 0: return true
 	var approx: Dictionary = res.get("source_approx523",{})
 	if not approx.get("rows",[]).is_empty() or not approx.get("invokes",[]).is_empty() or not approx.get("transforms",[]).is_empty(): return true
+	# 컨트롤 오라: a row of the step its learned auras reach.
+	var steps: Dictionary = approx.get("steps",{})
+	if not steps.is_empty(): return steps.rows.all(func(rows: Array) -> bool: return not rows.is_empty())
 	if not res.get("source_direct523",{}).get("rows",[]).is_empty(): return true
 	if replaces_a_cast_effect(str(record.id)): return true
 	if mode == "upgrade":
@@ -214,6 +217,10 @@ func learn(record: Dictionary) -> bool:
 	if parent != null and not str(parent).is_empty():
 		var base: Dictionary = c.record_for(str(parent))
 		if base.is_empty() or not learn(base): return false
+	# An aura-counting passive (컨트롤 오라) is measured with one aura to count.
+	for aura: String in record.get("source_approx523",{}).get("steps",{}).get("chain",[]).slice(0,1):
+		c.learned[aura] = 1
+		c.revision += 1
 	return learn_one(record)
 
 ## The skill window's 스킬북 구입 -> 습득, or (native 523 rows without a host

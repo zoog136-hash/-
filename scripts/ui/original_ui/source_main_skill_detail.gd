@@ -4,6 +4,7 @@ extends RefCounted
 const GradeFx=preload("res://scripts/ui/original_ui/source_main_card_grade_fx.gd")
 const NamedTree=preload("res://scripts/ui/original_ui/source_main_named_tree.gd")
 const Rules=preload("res://scripts/skill_rules.gd")
+const Texts=preload("res://scripts/ui/original_ui/source_main_compose_probability_window.gd")
 const Scrub=preload("res://scripts/ui/release_screen_scrub.gd")
 const HostBooks=preload("res://scripts/shop/host_skill_books523.gd")
 const OriginalBooks=preload("res://scripts/shop/source523_skill_books.gd")
@@ -31,6 +32,9 @@ const ROW_LETTERS=15
 const Rows=preload("res://scripts/resources/current523_definition_rows.gd")
 const Wrap=preload("res://scripts/ui/original_ui/source_text_wrap.gd")
 const Metrics=preload("res://scripts/ui/original_ui/source_font_metrics.gd")
+## The client's sentences of a skill card's lock, as in the skill card window.
+const TEXT_LOCKED: Array=["UITextData_Korean",48382,"잠금 상태에서는 합성 및 스킬 강화 재료로 사용할 수 없습니다."]
+const TEXT_UNLOCKED: Array=["UITextData_Korean",48392,"잠금이 해제되어 합성 및 스킬 강화 재료로 사용할 수 있습니다."]
 const SourceText=preload("res://scripts/ui/original_ui/source_text.gd")
 var _scene: Node2D
 var _dismiss: Callable
@@ -82,10 +86,12 @@ func open(pack: RefCounted,parent: Node,record: Dictionary,hud: Node,dismiss: Ca
 			if not resolved.is_empty():skill=resolved
 			learning=learning_rows(record,service.catalog)
 	var rows: Array=readout(record,skill,learning)
+	if str(record.get("local_kind",""))=="elemental_weapon" and is_instance_valid(world):rows.append_array(world.original_skills.local_runtime.elemental_weapon_rows())
 	var body: String=description(record,skill)
+	if is_instance_valid(world) and not is_guardian(record):rows.append_array(proc_rows(record,skill,world.get("original_skills"),body))
 	var spec: Dictionary={
 		"Inven_Base/Bg":{"role":"consume"},
-		"Title/Label":GradeFx.name_spec(record,str(record.name)),
+		"Title/Label":GradeFx.name_spec(record,str(record.name).trim_suffix(" (장비)")),
 		"ItemInfo/Text_1":{"exclude":true},
 		"ItemInfo/ListView_SetBuff":{"exclude":true},
 		"ItemInfo/Btn_Unlock":{"exclude":true},
@@ -229,6 +235,7 @@ func _change_lock(world: Node, id: int, locked: bool) -> Dictionary:
 	if result.ok:
 		_locks.set_bound_visible(12264,not locked)
 		_locks.set_bound_visible(12972,locked)
+		world.hud.show_message(Texts.original_text(TEXT_LOCKED if locked else TEXT_UNLOCKED))
 	else:world.hud.show_message(result.reason)
 	return result
 
@@ -275,17 +282,33 @@ static func is_learned(record: Dictionary,catalog: Object) -> bool:
 	return int(catalog.learned.get(str(record.get("id","")),0))>0 or bool(catalog.owned(record)) or not (catalog.source_learning_status(record) as Dictionary).is_empty()
 
 ## Rows of a skill that is not learned yet: where its book is sold and the
-## first unmet condition. 획득처 and 마법 상인 are the original words (523
-## DescData_Korean skill texts: "[획득처 : 혈맹 상인, 마법 상인]"). The row
-## says where TWILIGHT sells the book; the original text below it names the
-## original routes. Other routes (drop, card, equipment) get no row.
+## first unmet condition. The row says where TWILIGHT sells the book (구입, as
+## the merchant windows say); 획득처 stays the word of the original text below it,
+## which names the original routes ("[획득처 : 혈맹 상인, 마법 상인]"). Other routes (drop, card, equipment) get no row.
 static func learning_rows(record: Dictionary,catalog: Object) -> Array:
 	if is_learned(record,catalog):return []
 	var rows: Array=[]
-	if HostBooks.is_book(record) or OriginalBooks.original_book_skill_ids().has(str(record.get("id",""))):rows.append(["획득처","마법 상인"])
+	if HostBooks.is_book(record) or OriginalBooks.original_book_skill_ids().has(str(record.get("id",""))):rows.append(["구입","마법 상인"])
 	var unmet: String=player_text(str(catalog.reason(record,true)))
 	for part: String in _wrapped(unmet):
-		rows.append(["조건" if rows.is_empty() or rows[-1][0]=="획득처" else "",part])
+		rows.append(["조건" if rows.is_empty() or rows[-1][0]=="구입" else "",part])
+	return rows
+
+## Rows of a learned ON/OFF skill or attack proc: its state now, the material
+## of one proc unless the text below names it, and the weapon it lacks.
+static func proc_rows(record: Dictionary,skill: Dictionary,service: Variant,body: String) -> Array:
+	var id: String=str(record.get("id",""))
+	if not service is Object or not service.catalog.owned(record):return []
+	var toggle: bool=str(skill.get("mode","")) in ["toggle_proc","local_toggle"] or service.progression.is_toggle(skill)
+	if not toggle and not service.original_procs.data().has(id):return []
+	var rows: Array=[]
+	if toggle:rows.append(["상태","ON" if service.original_procs.is_on(id) else "OFF"])
+	for item: String in skill.get("proc_items",{}):
+		if not body.contains(item):rows.append(["재료","%s %d개" % [item,int(skill["proc_items"][item])]])
+	var title: String="조건"
+	for part: String in _wrapped(service.original_procs.weapon_need(id,true if toggle else null)):
+		rows.append([title,part])
+		title=""
 	return rows
 
 ## The original's own description of this skill (SpellClass.EffectDescID ->
