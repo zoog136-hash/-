@@ -13,7 +13,16 @@ const SPOTS := {"giran_village": [Vector2i(33337,32794), Vector2i(33342,32794)],
 	"aden_village": [Vector2i(33871,33097), Vector2i(33876,33097)],
 	"dragon_valley_4tile": [Vector2i(33272,32263), Vector2i(33280,32263)],
 	"north_desert_3tile": [Vector2i(32859,33102), Vector2i(32866,33102)],
-	"elven_forest_4tile": [Vector2i(33078,32296), Vector2i(33088,32296)]}
+	"elven_forest_4tile": [Vector2i(33078,32296), Vector2i(33088,32296)],
+	# Listed props of 17 to 32 edges (aden_small_props523.gd, 2026-12-24).
+	"prop_crystal": [Vector2i(32732,33264), Vector2i(32739,33264)],
+	"prop_flowerbed": [Vector2i(33642,32674), Vector2i(33649,32674)],
+	"prop_log": [Vector2i(32815,32652), Vector2i(32824,32652)],
+	"prop_boat": [Vector2i(33884,33461), Vector2i(33891,33461)],
+	"prop_snow_rock": [Vector2i(34029,32339), Vector2i(34038,32339)]}
+## Of the same size but no prop: a hut, a watchtower and a tent stay closed.
+const CLOSED := {"hut": Vector2i(33587,33199), "watchtower": Vector2i(34078,32260), "tent": Vector2i(32480,33675)}
+const MONSTER = preload("res://scenes/Monster.tscn")
 ## A wall of the original three cells deep. Its front row (x 33858) is open
 ## ground: only its upper right edge is blocked.
 const WALL := Vector2i(33859,33112)
@@ -71,6 +80,33 @@ func cross(name: String, spot: Array, manual: bool) -> void:
 	check(direct, key + ": straight route through the obstacle")
 	check(crossed and arrived and deviation < 3.0, key + ": player walks through the obstacle")
 
+## The player's walk (cross), a monster's walk, the search of auto hunting and
+## the line of sight must all give the same answer at this obstacle.
+func agree(name: String, spot: Array) -> void:
+	var field: Variant = world.field_map
+	var start: Vector2 = field.coordinates.to_world(Vector2(spot[0]))
+	var finish: Vector2 = field.coordinates.to_world(Vector2(spot[1]))
+	check(world._has_line_of_sight_world(start,finish) and world._has_line_of_sight_world(finish,start), name + ": seen across the obstacle, both ways")
+	var hunt: Dictionary = field.hunt_path_step(start,finish)
+	check(not bool(hunt.get("pending",false)) and (hunt.path as PackedVector2Array).size() == 1, name + ": auto hunting takes the straight way")
+	# The player stands where the walk ended; bodies do not pass each other.
+	world.player.global_position = start + finish.direction_to(start) * 100.0
+	var monster: Variant = MONSTER.instantiate()
+	world.add_child(monster)
+	monster.set_physics_process(false)
+	monster.world_controller = world
+	monster.move_speed = 120.0
+	monster.global_position = start
+	var deviation := 0.0
+	for i in 400:
+		await physics_frame
+		monster.repath_cooldown -= 1.0 / 60.0
+		monster._move_toward(finish,1.0 / 60.0)
+		deviation = maxf(deviation, absf(start.direction_to(finish).cross(monster.global_position-start)))
+		if monster.global_position.distance_to(finish) <= 9: break
+	check(monster.global_position.distance_to(finish) <= 9 and deviation < 3.0, name + ": a monster walks through the obstacle (%.1f px left)" % monster.global_position.distance_to(finish))
+	monster.queue_free()
+
 ## Every navigation row the field holds (worker result, arrival preparation or
 ## main-thread fallback) against the main-thread computation of the same bytes.
 func _identical(field: Variant, counts: Array[int]) -> void:
@@ -79,7 +115,7 @@ func _identical(field: Variant, counts: Array[int]) -> void:
 		var origin: Vector2i = field.source_origins.get(member, Vector2i(-1,-1))
 		if field.EDGE != null and field.edge_rule:
 			counts[1] += 1
-			if row.get("walk_bits") == field.EDGE.build(row.sections.attributes, row.sections.floor, field._neighbour_reader(origin), true).bits: counts[0] += 1
+			if row.get("walk_bits") == field.EDGE.build(row.sections.attributes, row.sections.floor, field._neighbour_reader(origin), true, field.small_props(member)).bits: counts[0] += 1
 			else: print("SMALL_OBSTACLE_WALK_FAIL differs from the edge rule: ", member)
 			continue
 		var cells: PackedInt32Array = field.small_obstacle_local_cells(origin, row.sections.attributes, row.sections.floor)
@@ -142,6 +178,7 @@ func run() -> void:
 			await process_frame
 		await cross(name, SPOTS[name], true)
 		await cross(name, SPOTS[name], false)
+		if name.begins_with("prop_"): await agree(name, SPOTS[name])
 		var end_metrics: Dictionary = field_now.get("small_obstacle_metrics")
 		if not bool(entered.get("ok",false)):
 			_identical(field_now, identical)
@@ -171,6 +208,9 @@ func run() -> void:
 		check(not field.walkable(wall) and info.get("status") == "policy_blocked", "large-structure cell stays blocked")
 		check(field.walkable(before + (wall - before) * 0.5) and not field.line_clear(before + (wall - before) * 0.5, wall), "the ground in front of the wall is open, the wall edge is not")
 		check(world.find_world_path(before,wall).is_empty() and not field.line_clear(before,wall), "no route into the large structure")
+		for name: String in CLOSED:
+			var inside: Vector2 = field.coordinates.to_world(Vector2(CLOSED[name]))
+			check(_blocked_raw(field,CLOSED[name]) and not field.walkable(inside), "a %s stays closed" % name)
 	var metrics: Variant = field.get("small_obstacle_metrics") if field != null else null
 	if metrics is Dictionary: print("SMALL_OBSTACLE_WALK_METRICS_OK ", JSON.stringify(metrics))
 	print("SMALL_OBSTACLE_WALK_RESULT ",JSON.stringify({"results":results,"failures":failures.slice(0,12)}))
