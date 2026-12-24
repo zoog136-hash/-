@@ -359,6 +359,7 @@ func _popups(window: RefCounted) -> void:
 		end=left+block.size.x*label.scale.x
 	check(end<=WINDOW.CONDITION_WIDTH+0.01,"the conditions fit their list: %.1f" % end)
 	window.conditions=WINDOW.default_conditions()
+	window.sort_key=0
 	window.query="검"
 	var links: Array[Dictionary]=[{"recipe_id":"r"}]
 	window._craft_memo[40001]=links
