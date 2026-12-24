@@ -98,7 +98,7 @@ func _identity(name: String, id: String) -> String:
 
 func _protected(name: String, id: String, mode: String = "deposit") -> bool:
 	if world._item_locked(name, "") or world._item_locked(name, id): return true
-	if id != "" and STORAGE.equipped_id(world.equipped_items, id): return true
+	if id != "" and (STORAGE.equipped_id(world.equipped_items, id) or world.has_method("_is_instance_equipped") and world._is_instance_equipped(id)): return true
 	# Held reward gear: sale_quote decides, and only for a piece the player
 	# registered by its own ID (set_target); no category or name rule picks it.
 	if mode == "sell" and HELD_TRADE.is_gear(world, name, id): return false
@@ -464,7 +464,7 @@ func commit_plan(plan: Dictionary) -> Dictionary:
 	if error != OK: return {"ok":false,"reason":STACK.refused_save(world,"저장 결과를 확인할 수 없습니다 · 다시 접속한 뒤 이용하세요") if native else "저장 실패 · 아이템·아데나·창고 보존"}
 	var cart: Array = plan.cart.duplicate(true)
 	var problem: String = _move_parts(plan.get("splits",[]),cart)
-	if arriving: STACK.fold_warehouse(world)
+	if arriving or not plan.get("splits",[]).is_empty(): STACK.fold_warehouse(world)
 	world._update_hud()
 	world.hud.refresh_inventory(world.inventory)
 	world.hud.append_log("자동 정비 · %d항목 · +%d 아데나" % [cart.size(),int(plan.payment)])

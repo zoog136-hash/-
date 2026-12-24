@@ -7,6 +7,7 @@ extends "res://tests/original_trade_actions_main_audit.gd"
 const NEARBY := preload("res://tests/hud_pickup_nearby_test.gd")
 const DROPS := preload("res://scripts/loot/patch523_monster_drops.gd")
 const SHARD := 111573 # [재료] 영혼석 파편 (각인): BuyList, storable
+const STONE := 323353
 const ORIGIN := {"kind":"auto_native_stacks_test", "initial_level_origin":"twilight_debug_default_zero"}
 var pack_ran: bool = false
 var auto: RefCounted
@@ -92,6 +93,7 @@ func _exercise() -> void:
 	await _deposit()
 	await _together()
 	await _refused_write()
+	await _worn_stone()
 
 func _dialog() -> Control:
 	var open: Node = world.hud.get_node_or_null("Root/TwilightConfirmation")
@@ -243,3 +245,19 @@ func _refused_write() -> void:
 	check(again.ok and world.gold == gold + 90 * unit and _sides(shard)[1] == 10, "the next try sells 90: %s" % [again])
 	again = await _run_plan("deposit")
 	check(again.ok and _sides(shard)[0] == 0 and _sides(shard)[2] == stored + 10, "and stores the 10 left: %s" % [again])
+	# A part its owner refuses stays in the bag and leaves the report.
+	var cart: Array = [{"mode":"deposit", "name":shard, "quantity":30}, {"mode":"deposit", "name":boots, "quantity":1}]
+	var held: Array = _sides(shard)
+	var problem: String = auto._move_parts([{"name":shard, "id":"gone", "quantity":30}], cart)
+	check(not problem.is_empty() and cart.size() == 1 and cart[0].name == boots and _sides(shard) == held, "a refused part is not reported as stored: " + problem)
+
+## A 지배석 worn in slot 2 is outside equipped_items.
+func _worn_stone() -> void:
+	world.level = 85
+	if not check(await _give(STONE, 1), "a domination stone"): return
+	var stones: Array = world.domination_stones.bag_stones()
+	if not check(stones.size() == 1 and world.domination_stones.equip(str(stones[0].instance_id), 1).ok, "worn in slot 2"): return
+	var id: String = str(stones[0].instance_id)
+	var item: String = str(world.item_instances[id].name)
+	check(not auto.set_target("deposit", item, id, true).ok and auto._protected(item, id, "deposit"), "automatic deposit leaves the worn stone")
+	check(world.domination_stones.unequip(1).ok and not auto._protected(item, id, "deposit"), "and takes it once it is off")
