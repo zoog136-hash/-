@@ -91,8 +91,21 @@ func measure(entry: Array) -> void:
 	var node: Node2D = find(ui._coordinates,entry[1],entry[2])
 	if not check(node != null,"the list is on the screen: "+str(entry)): return
 	var content: Node2D = content_of(node)
-	var tries: Dictionary = {}
 	var found: Dictionary = {}
+	await scan(entry,node,content,found)
+	if entry[0] == "quests" and not found.has("gui"):
+		# The rows fill this list from its top edge: the place beside them is
+		# reached with the rows out of the way, as in a list with few quests.
+		var rows: Array = content.get_children().filter(func(row: Node) -> bool: return row is CanvasItem and row.visible)
+		for row: CanvasItem in rows: row.hide()
+		await scan(entry,node,content,found)
+		for row: Variant in rows:
+			if is_instance_valid(row): row.show()
+	measured[entry[0]] = found
+	for route: String in entry[3]: check(found.has(route),"%s has a list drag by the %s route" % [entry[0],route])
+
+func scan(entry: Array, node: Node2D, content: Node2D, found: Dictionary) -> void:
+	var tries: Dictionary = {}
 	for at: Vector2 in points(node):
 		if found.size() == entry[3].size(): break
 		var route: String = route_at(at)
@@ -112,8 +125,6 @@ func measure(entry: Array) -> void:
 			check(moved.distance_to(by) < 1.0,"%s %s: the rows move %s for a finger drag of %s" % [entry[0],route,moved,by])
 			check(back.length() < 1.0,"%s %s: and come back with the finger (%s)" % [entry[0],route,back])
 			break
-	measured[entry[0]] = found
-	for route: String in entry[3]: check(found.has(route),"%s has a list drag by the %s route" % [entry[0],route])
 
 ## Ends, wheel and the tap/drag threshold of the shared kit on the gui route.
 func kit_limits() -> void:
