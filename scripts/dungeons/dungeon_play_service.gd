@@ -415,6 +415,18 @@ func check_idle() -> String:
 	if not world.source_dungeon_runs.state.active.is_empty() and world.source_dungeon_runs.state.active.status in ["active","cleared"]:return "시련탑 도전을 먼저 처리하세요."
 	return ""
 
+## Why an NPC's special dungeon `identifier` cannot be entered now, "" when it
+## can: the refusals of begin() before its question, the price and the time
+## included, without charging anything.
+func npc_special_refusal(identifier: int, now: int = -1) -> String:
+	var entry: Dictionary = special_entry(identifier)
+	if entry.is_empty(): return "원본 정의 없음"
+	var error: String = special_refusal(entry)
+	if not error.is_empty(): return error
+	var cost: Dictionary = payment(int(entry.teleport.CurrencyID),int(entry.teleport.TeleportCost)) if int(entry.teleport.CurrencyID) in [1,4,174] else {"ok":true}
+	if not cost.get("ok",false): return "아데나가 부족합니다" if int(entry.teleport.CurrencyID) == 1 else str(cost.get("reason",""))
+	return time_block(entry.destinations[0].place.time_groups.map(func(group: Dictionary) -> int: return int(group.row.ID)),now)
+
 func payment(currency: int, amount: int) -> Dictionary:
 	if amount==0:return {"ok":true}
 	if currency==1:return {"ok":world.gold>=amount,"gold":world.gold-amount,"reason":"아데나 부족"}
