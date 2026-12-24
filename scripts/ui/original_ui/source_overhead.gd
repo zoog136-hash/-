@@ -90,6 +90,8 @@ static func _read_hp_styles(pack: RefCounted) -> Array:
 const HPMP_LIFT := 4.0
 const HPMP_HEIGHT := 15.0
 const BOSS_HP_HEIGHT := 9.0
+## NameCardLayout_BossMonster.csb: Img_Bg 78 x 78 at scale 0.68, centre y 21.5.
+const BOSS_MARK_HEIGHT := 48.0
 const NAME_HEIGHT := 20.0
 const NICKNAME_HEIGHT := 18.0
 

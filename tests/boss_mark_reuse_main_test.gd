@@ -65,6 +65,35 @@ func hp_bar_pictures() -> bool:
 		body.queue_free()
 	return true
 
+## A boss whose head is above the screen keeps its name and HP bar below the
+## HUD's top row; back in view, or without a mark, the stack is at its head.
+func overhead_stays_in_view(boss: TwilightMonster) -> void:
+	var top: float = 80.0
+	var body_scale: float = boss.get_global_transform_with_canvas().get_scale().y
+	boss.name_label.show()
+	boss.place_overhead(-180.0)
+	boss.global_position.y += (260.0 - boss.get_global_transform_with_canvas().origin.y) / body_scale
+	var natural: Vector2 = boss.hp_bar.position
+	boss.hold_overhead_below(top)
+	var bar: float = boss.hp_bar.get_global_transform_with_canvas().origin.y
+	check(bar > top and bar < 260.0 and boss.overhead_head == -180.0, "a tall boss's HP bar stays below the top row: %.0f" % bar)
+	boss.global_position.y += 400.0 / body_scale
+	boss.hold_overhead_below(top)
+	check(boss.hp_bar.position.is_equal_approx(natural), "in view again, the bar returns to the head")
+	boss.global_position.y -= 900.0 / body_scale
+	boss.hold_overhead_below(top)
+	check(boss.overhead_shown <= 0.0 and boss.hp_bar.get_global_transform_with_canvas().origin.y < 0.0, "a boss off the screen leaves no bar on it")
+	var ordinary: TwilightMonster = load("res://scenes/Monster.tscn").instantiate()
+	world.monsters_root.add_child(ordinary)
+	live(ordinary, false)
+	ordinary.name_label.show()
+	ordinary.global_position = boss.global_position
+	var before: float = ordinary.overhead_shown
+	ordinary.hold_overhead_below(top)
+	check(ordinary.overhead_shown == before, "an ordinary monster's name never moves")
+	ordinary.queue_free()
+	boss.place_overhead(-150.0)
+
 func run() -> void:
 	world = load("res://Main.tscn").instantiate()
 	root.add_child(world)
@@ -101,6 +130,7 @@ func run() -> void:
 	made[1].scale = Vector2(3, 3); made[1].modulate = Color.RED; made[1].z_index = 40; made[1].rotation = 1.0; made[1].visible = false
 	bodies[0].place_overhead(-150.0)
 	check(made[1].position == Vector2(bodies[0].name_label.size.x * 0.5, 0.0), "the name layout moves the mark with it")
+	overhead_stays_in_view(bodies[0])
 	for body: TwilightMonster in bodies: body.retire_for_pool()
 	check(marks(bodies[0]) == 0 and marks(bodies[1]) == 0, "a retired body keeps no mark")
 	check(not made[1].playing and not made[3].playing, "shelved marks are stopped")

@@ -1733,6 +1733,14 @@ func overhead_body() -> Object:
 ## Lays out the HP bar and name above `head` (local y of the body's top).
 func place_overhead(head: float) -> void:
 	overhead_head = head
+	_lay_overhead(head)
+
+## Where the stack is drawn now: overhead_head, or lower while the head of a
+## marked boss is above the screen (hold_overhead_below).
+var overhead_shown: float = -72.0
+
+func _lay_overhead(head: float) -> void:
+	overhead_shown = head
 	if not is_instance_valid(name_label) or not is_instance_valid(hp_bar): return
 	var bar_bottom: float = head - OVERHEAD.px(OVERHEAD.HPMP_LIFT)
 	hp_bar.position = Vector2(-hp_bar.size.x * 0.5, bar_bottom - hp_bar.size.y)
@@ -1741,6 +1749,23 @@ func place_overhead(head: float) -> void:
 	FIELD_CAMERA.keep_screen_size(name_label, name_label.pivot_offset)
 	var mark: Node2D = name_label.get_node_or_null("SourceBossOverhead") as Node2D
 	if mark != null: mark.position = Vector2(name_label.size.x * 0.5, 0.0)
+
+## A marked boss near the top of the screen keeps its mark, name and HP bar
+## below `top` (viewport y): a drake's head is higher than the screen, and its
+## HP is shown nowhere else. The stack never goes below the feet, so a boss
+## off the screen leaves nothing behind. TWILIGHT 해석: no original table or
+## scene states such a limit.
+func hold_overhead_below(top: float) -> void:
+	if not is_instance_valid(name_label) or not name_label.is_visible_in_tree() or name_label.get_node_or_null("SourceBossOverhead") == null: return
+	var body: Transform2D = get_global_transform_with_canvas()
+	var scale_y: float = body.get_scale().y
+	if is_zero_approx(scale_y): return
+	var stack_top: float = name_label.get_global_transform_with_canvas().origin.y - OVERHEAD.px(OVERHEAD.BOSS_MARK_HEIGHT)
+	var height: float = (body * Vector2(0.0, overhead_shown)).y - stack_top
+	var head: float = (body * Vector2(0.0, overhead_head)).y
+	var held: float = overhead_head + maxf(0.0, top + height - head) / scale_y
+	held = minf(held, maxf(overhead_head, 0.0))
+	if not is_equal_approx(held, overhead_shown): _lay_overhead(held)
 
 ## Once per life, when the body is first drawn: the stack follows its head.
 func _measure_overhead_head() -> void:

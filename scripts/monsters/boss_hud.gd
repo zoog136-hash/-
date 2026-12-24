@@ -2,8 +2,12 @@ extends CanvasLayer
 ## Counts the live bosses near the player for the slow-frame record. The large
 ## HP panel it used to draw at the top of the screen is gone (user 2026-12-24):
 ## the original has none, and a boss shows its HP over its head
-## (source_overhead.style_hp_bar).
+## (source_overhead.style_hp_bar). That bar is kept on the screen from here.
 const FRAME_HITCH = preload("res://scripts/boot/frame_hitch_log.gd")
+
+## Bottom of the HUD's top row (HP / MP, potion, wallet, menu buttons) at the
+## 720 high viewport.
+const TOP_ROW := 80.0
 
 var controller: Node
 ## Boss slots of the controller's list. Scanning every slot (1,579 on
@@ -31,6 +35,8 @@ func _process(_delta: float) -> void:
 	for slot: Dictionary in _boss_slots():
 		var monster: TwilightMonster = slot.monster as TwilightMonster if is_instance_valid(slot.monster) else null
 		if not is_instance_valid(monster) or monster.dead: continue
-		if monster.global_position.distance_to(controller.world.player.global_position) < 1000.0: near += 1
+		if monster.global_position.distance_to(controller.world.player.global_position) >= 1000.0: continue
+		near += 1
+		monster.hold_overhead_below(TOP_ROW)
 	# Read by the frame record of a slow frame; nothing is written otherwise.
 	if near > 0: FRAME_HITCH.count_untrailed("boss.near", near)
