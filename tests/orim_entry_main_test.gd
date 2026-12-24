@@ -343,6 +343,19 @@ func travel(running: bool) -> void:
 		if w.dungeon_play.state.active.is_empty()!=running and get_first_node_in_group(LOADING.GROUP)==null:break
 	await settle(5)
 
+## A run given up shows the original result screen first.
+func leave_result() -> void:
+	var controller: Node=hud.original_main_ui_controller
+	for frame: int in 1800:
+		await process_frame
+		# The world stands still in this test.
+		w.dungeon_play.frame(0.0)
+		if controller.orim_result_is_open() and controller._orim_result_window.can_go_on():break
+	ck(controller.orim_result_is_open() and not controller._orim_result_window.result.success,"the run given up is shown as failed")
+	await touch(Vector2(200,600))
+	await settle(3)
+	ck(not controller.orim_result_is_open(),"a touch closes it")
+
 func prepare_and_enter() -> void:
 	var start: Array=purse()
 	await buff_press(0)
@@ -396,6 +409,7 @@ func prepare_and_enter() -> void:
 	await touch(centre(box.confirm_button))
 	await travel(false)
 	ck(play.state.active.is_empty(),"the run is over")
+	await leave_result()
 
 ## The free try is used: one more is charged after a question, for either mode,
 ## and entered with the drawn card. Then the day is used up.
@@ -440,6 +454,7 @@ func used_up() -> void:
 	await pressed(HARD if window.hard else CHALLENGE)
 	await touch(centre(dialog().confirm_button))
 	await travel(false)
+	await leave_result()
 	if not window.is_open() and not await open_page():return
 	if window.hard:await pressed(I+"Nd_CheckBox/Btn_On")
 	window.refresh()

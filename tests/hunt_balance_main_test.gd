@@ -159,6 +159,10 @@ func reentry_and_boss() -> void:
 	kill_slot(a)
 	pop._process_step(1.0)
 	check(a.monster == null and a.remaining > 0.0,"on-screen hold after 1 s")
+	for _again: int in 5: pop._process_step(4.0)
+	check(a.monster == null and a.remaining <= 3.0 and int(a.get("spawn_failures",0)) == 0,"a place in view is asked again every 3 s, without a growing wait: %s" % a.remaining)
+	# Bodies are paced by the real clock; these steps ran ahead of it.
+	pop._build_tokens = pop.BUILD_BURST
 	land.origin.x += pop.get_viewport().get_visible_rect().size.x / w.player.camera.zoom.x + 400
 	pop._process_step(4.0)
 	check(a.monster != null,"off-screen retry")

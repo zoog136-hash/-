@@ -6,7 +6,7 @@ extends Control
 signal fuse_requested(category: String, grade: String, selection: Array[String])
 signal point_reward_requested(category: String, grade: String)
 const UI=preload("res://scripts/ui/renewal_theme.gd")
-const Cards=preload("res://scripts/card_draw_fusion.gd")
+const Cards=preload("res://scripts/cards/card_fusion523.gd")
 const SourceCard=preload("res://scripts/ui/source_card_presentation.gd")
 const Chrome=preload("res://scripts/ui/catalog_card_chrome.gd")
 const RosterChrome=preload("res://scripts/ui/fusion_card_chrome.gd")
@@ -256,19 +256,20 @@ func _remove_material(identity: String) -> void:
  _selection.erase(identity)
  _refresh_selection()
 
-static func _eligible(record: Dictionary) -> bool:
- return not record.get("source_merge_out_disabled",false) and not record.get("source_draw_pool_pending",false)
+## The copies a fusion may spend: a copy held for a quest is not one.
+func _free_spares() -> Dictionary:
+ return Cards.free_spares(collection.get("spare",{}).get(category,{}),collection.get("source_card_receipts",[]),category)
 
 func _available(current: String) -> int:
  var total: int=0
  var seen: Dictionary={}
  var owned: Dictionary=collection.get("owned",{}).get(category,{})
- var extras: Dictionary=collection.get("spare",{}).get(category,{})
+ var extras: Dictionary=_free_spares()
  for raw: Variant in catalog.get(category,[]):
   if not raw is Dictionary:continue
   var record: Dictionary=raw
   var identity: String=Cards.card_id(record)
-  if str(record.get("grade",""))==current and not seen.has(identity) and owned.has(identity) and _eligible(record):
+  if str(record.get("grade",""))==current and not seen.has(identity) and owned.has(identity):
    seen[identity]=true;total+=maxi(0,int(extras.get(identity,0)))
  return total
 
@@ -279,6 +280,7 @@ func _refresh() -> void:
  var spare: Dictionary=collection.get("spare",{}).get(category,{})
  var total: int=0
  for identity: String in spare:total+=maxi(0,int(spare[identity]))
+ spare=_free_spares()
  _overall.text="보유 %d종 · 총 %d장 · 중복 %d장" % [owned.size(),owned.size()+total,total]
  _records.clear()
  var seen: Dictionary={}
@@ -294,8 +296,8 @@ func _refresh() -> void:
   if identity.is_empty() or seen.has(identity):continue
   seen[identity]=true
   var current: String=str(row.get("grade",""))
-  if current==target and not row.get("source_draw_pool_pending",false):target_exists=true
-  if not Cards.FUSION_MATERIALS.has(current) or not owned.has(identity) or not _eligible(row) or int(spare.get(identity,0))<=0:continue
+  if current==target and Cards.fusion_result(row):target_exists=true
+  if not Cards.FUSION_MATERIALS.has(current) or not owned.has(identity) or int(spare.get(identity,0))<=0:continue
   if current==grade:eligible[identity]=row;source_exists=true
   if filter_grade=="전체" or current==filter_grade:_records.append(row)
  var selected: Dictionary={}
@@ -364,6 +366,7 @@ func _refresh() -> void:
 func _refresh_previews() -> void:
  for child: Node in _preview.get_children():_preview.remove_child(child);child.queue_free()
  _previews.clear()
+ var free: Dictionary=_free_spares()
  for entry: Dictionary in registered_materials:
   var cell:=VBoxContainer.new();cell.add_theme_constant_override("separation",3);_preview.add_child(cell);_previews.append(cell)
   var record: Dictionary=entry.record
@@ -387,7 +390,7 @@ func _refresh_previews() -> void:
   art.add_child(frame);frame.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
   frame.material=Chrome.material_for(maxi(0,Cards.GRADES.find(str(record.grade))),false,true)
   # The corner is actual spendable ownership, never this transaction's allocation.
-  var duplicates: int=maxi(0,int(collection.get("spare",{}).get(category,{}).get(entry.id,0)))
+  var duplicates: int=int(free.get(entry.id,0))
   var amount:=UI.label(str(duplicates),14);amount.name="FusionOwnedDuplicates"
   amount.add_theme_color_override("font_outline_color",Color("090d12"));amount.add_theme_constant_override("outline_size",2)
   amount.horizontal_alignment=HORIZONTAL_ALIGNMENT_RIGHT;amount.vertical_alignment=VERTICAL_ALIGNMENT_BOTTOM
@@ -422,11 +425,11 @@ func _auto_register() -> void:
    grade=current
    _selection.clear()
    filter_grade="전체"
-  var spare: Dictionary=collection.get("spare",{}).get(category,{})
+  var spare: Dictionary=_free_spares()
   var owned: Dictionary=collection.get("owned",{}).get(category,{})
   for row: Dictionary in catalog.get(category,[]):
    var identity: String=Cards.card_id(row)
-   if row.get("grade")!=grade or not owned.has(identity) or not _eligible(row):continue
+   if row.get("grade")!=grade or not owned.has(identity):continue
    for copy: int in range(mini(limit-_selection.size(),int(spare.get(identity,0))-_selection.count(identity))):_selection.append(identity)
    if _selection.size()>=limit:break
   _refresh_selection()

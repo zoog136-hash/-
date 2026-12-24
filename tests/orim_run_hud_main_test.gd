@@ -615,6 +615,8 @@ func back_home(before: Dictionary, how: String) -> void:
 	ck(not screen().is_open() and not controller.orim_run_is_shown() and not h.get_node("Orim523Hud").visible and screen()._marks==null,how+": the run's screen is gone")
 	var apart: String=differences(before,hud_state())
 	ck(apart.is_empty(),how+": the HUD is as it was: "+apart)
+	# A lost run's screen; a cleared one's is closed where its reward is taken.
+	if not play.orim_result.is_empty() and not play.orim_result.success:await leave_result()
 
 func ways_out(before: Dictionary) -> void:
 	# Death.
@@ -631,7 +633,8 @@ func ways_out(before: Dictionary) -> void:
 	ck(play.state.active.status=="cleared","the time runs out")
 	await back_home(before,"time out")
 	await settled("cleared")
-	ck(play.claim().get("ok",false),"its reward is taken")
+	await leave_result()
+	ck(play.state.active.is_empty(),"its reward is taken")
 	# The boss killed.
 	if not await again():return
 	jump(320.2)
@@ -642,7 +645,8 @@ func ways_out(before: Dictionary) -> void:
 	ck(play.state.active.status=="cleared","the boss falls")
 	await back_home(before,"clear")
 	await settled("cleared")
-	ck(play.claim().get("ok",false),"its reward is taken too")
+	await leave_result()
+	ck(play.state.active.is_empty(),"its reward is taken too")
 	# Home by the ordinary return while the run lasts.
 	if not await again():return
 	ck(w.dungeon523_return_to_village().get("ok",false),"the ordinary return works in the run")

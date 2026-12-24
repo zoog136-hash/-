@@ -134,6 +134,10 @@ func play() -> void:
 	world.level=99
 	physics_frame.connect(func() -> void:
 		if is_instance_valid(world):world.hp=1000000)
+	# An ordinary monster struck by an AI user strikes that user back, not the
+	# player: 69882 then released 9 strikes and landed none (2026-12-24).
+	world.ui_preferences[world.ai_users.SETTING_ENABLED]=false
+	world.ai_users.clear_actors()
 	for life: Array in [[22792,17152,true],[47742,69882,false]]:
 		var entered: Dictionary=await enter(life[0],life[1])
 		if not check(entered.get("ok",false),"Land %d entered: %s"%[life[0],entered.get("reason","")]):continue

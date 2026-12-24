@@ -53,6 +53,7 @@ func setup(source: Object) -> void:
 	_validated_event_state_hash = 0
 	_timestamps.clear()
 	_server_memo.clear()
+	_attendance_totals.clear()
 	_attendance.clear()
 	_levels.clear()
 	_quests.clear()
@@ -230,6 +231,8 @@ func validate_state(value: Variant) -> String:
 			return "출석 기록이 손상되었습니다."
 		if not _whole(progress.get("count"), 0) or not _whole(progress.get("last_day"), -1):
 			return "출석 날짜/횟수가 손상되었습니다."
+		if not _whole(progress.get("round", 0), 0):
+			return "출석 회차가 손상되었습니다."
 		if not _claim_map(progress.get("claims")):
 			return "출석 수령 기록이 손상되었습니다."
 		var version := _row("AttendanceVersion", str(key).get_slice(":", 0).to_int())
@@ -283,7 +286,7 @@ func view(context: Dictionary, state: Dictionary) -> Dictionary:
 				detail += " · 누적 출석 %d회" % int(reward.Goal)
 			result.rows.append({"id": "attendance:%s:%s" % [key, index], "label": "%s %d회 (v%d)" % [label, index, int(version.Version)], "detail": "%s · %s" % [detail, "수령 가능" if reason.is_empty() else reason], "actions": [_reward_action("수령", request, int(reward.RewardID), context)] if reason.is_empty() else []})
 	for pass_row in _rows("PassSystem"):
-		if not _pass_available(pass_row, context).is_empty():
+		if not _pass_available(pass_row, context).is_empty() or _pass_over(pass_row, context, state):
 			continue
 		var pass_id := int(pass_row.ID)
 		var progress := _pass_progress(state, pass_id, context)
@@ -412,7 +415,7 @@ func attendance_rows(context: Dictionary, state: Dictionary) -> Dictionary:
 		if int(version.get("AttendanceTypeID", 0)) not in [1, 2] or str(version.get("ServiceRegionCode", "")) != str(context.get("region", "KR")):
 			continue
 		var key := _attendance_key(version)
-		var progress := _attendance_progress(state, key)
+		var progress := _attendance_progress(state, key, version, context)
 		counts[key] = int(progress.get("count", 0))
 		for reward in _attendance.get(str(int(version.ID)), []):
 			if not _server_ok(int(reward.get("ServerLimitSetID", 0)), context):
@@ -447,7 +450,7 @@ func pass_rows(context: Dictionary, state: Dictionary, include_quests: bool = tr
 		return {"ok": false, "error": error}
 	var passes: Array = []
 	for pass_row in _rows("PassSystem"):
-		if not _pass_available(pass_row, context).is_empty():
+		if not _pass_available(pass_row, context).is_empty() or _pass_over(pass_row, context, state):
 			continue
 		var pass_id := int(pass_row.ID)
 		var mapped := _pass_ctx(pass_row, context)
@@ -562,7 +565,7 @@ func propose(request: Dictionary, context: Dictionary, state: Dictionary) -> Dic
 			if not bool(resolved.get("ok", false)):
 				return resolved
 			var key := _attendance_key(version)
-			var progress := _attendance_progress(next, key)
+			var progress := _attendance_progress(next, key, version, context)
 			progress.claims[str(int(reward.RewardIndex))] = true
 			if int(version.AttendanceTypeID) == 1:
 				progress.count = int(progress.count) + 1
@@ -687,7 +690,7 @@ func _attendance_reason(version: Dictionary, reward: Dictionary, context: Dictio
 		return "개인 일일/누적 출석만 지원합니다."
 	if str(version.get("ServiceRegionCode", "")) != str(context.get("region", "KR")) or not _server_ok(int(reward.get("ServerLimitSetID", 0)), context):
 		return "현재 지역/서버의 보상이 아닙니다."
-	var progress := _attendance_progress(state, _attendance_key(version))
+	var progress := _attendance_progress(state, _attendance_key(version), version, context)
 	var index := int(reward.get("RewardIndex", 0))
 	if progress.claims.has(str(index)):
 		return "이미 수령했습니다."
@@ -697,10 +700,8 @@ func _attendance_reason(version: Dictionary, reward: Dictionary, context: Dictio
 		if index != int(progress.count) + 1:
 			return "앞선 출석 보상부터 수령하세요."
 	else:
-		var daily_count := 0
-		for daily in _rows("AttendanceVersion"):
-			if int(daily.get("AttendanceTypeID", 0)) == 1 and int(daily.get("Version", -1)) == int(version.get("Version", -2)) and str(daily.get("ServiceRegionCode", "")) == str(version.get("ServiceRegionCode", "")):
-				daily_count = int(_attendance_progress(state, _attendance_key(daily)).count)
+		var daily := _paired_daily(version)
+		var daily_count := int(_attendance_progress(state, _attendance_key(daily)).count) if not daily.is_empty() else 0
 		if daily_count < int(reward.get("Goal", 0)):
 			return "누적 출석 %d회 필요" % int(reward.get("Goal", 0))
 	return ""
@@ -746,6 +747,18 @@ func _pass_available(pass_row: Dictionary, context: Dictionary) -> String:
 	if not _server_ok(int(pass_row.get("ServerLimitSetID", 0)), context):
 		return "현재 서버의 패스가 아닙니다."
 	return _window(int(pass_row.get("SeasonStartDateTimeID", 0)), int(pass_row.get("SeasonEndDateTimeID", 0)), _pass_ctx(pass_row, context))
+
+## A repeated season of a pass the original took off sale (MarketPurchase
+## OnSale false) can never be bought: it is over, not running, unless the
+## player owns it in this season.
+func _pass_over(pass_row: Dictionary, context: Dictionary, state: Dictionary) -> bool:
+	if _pass_rotation(pass_row, context) <= 0:
+		return false
+	var purchase := _row("MarketPurchase_Korean", int(pass_row.get("MarketPurchaseID", 0)))
+	if purchase.is_empty() or bool(purchase.get("OnSale", false)):
+		return false
+	var progress := _pass_progress(state, int(pass_row.ID), context)
+	return not bool(progress.get("base", false)) and not bool(progress.get("premium", false))
 
 func _purchase_reason(pass_row: Dictionary, premium: bool, context: Dictionary, state: Dictionary) -> String:
 	context = _pass_ctx(pass_row, context)
@@ -937,8 +950,50 @@ func _server_ok_uncached(set_id: int, context: Dictionary) -> bool:
 func _attendance_key(version: Dictionary) -> String:
 	return "%d:%d:%s" % [int(version.get("ID", 0)), int(version.get("Version", 0)), str(version.get("ServiceRegionCode", ""))]
 
-func _attendance_progress(state: Dictionary, key: String) -> Dictionary:
-	return state.get("attendance", {}).get(key, {"count": 0, "last_day": -1, "claims": {}}).duplicate(true)
+## TWILIGHT is offline: the original replaces a finished attendance version
+## with the next one, and no table holds a version after this one. The same
+## round repeats instead (as an ended pass season does): once every daily
+## reward is claimed, the next attendance day shows a fresh round, and its
+## first claim starts the 누적 rewards anew. false = one round only.
+var repeat_finished_attendance: bool = true
+var _attendance_totals: Dictionary = {}
+
+func _attendance_total(version: Dictionary, context: Dictionary) -> int:
+	var memo_key := "%s|%s|%d" % [_attendance_key(version), str(context.get("region", "KR")), int(context.get("world_no", 1))]
+	if not _attendance_totals.has(memo_key):
+		var indexes: Dictionary = {}
+		for reward in _attendance.get(str(int(version.ID)), []):
+			if _server_ok(int(reward.get("ServerLimitSetID", 0)), context):
+				indexes[int(reward.get("RewardIndex", 0))] = true
+		_attendance_totals[memo_key] = indexes.size()
+	return _attendance_totals[memo_key]
+
+## The daily version a 누적 version counts (same version number and region).
+func _paired_daily(version: Dictionary) -> Dictionary:
+	var found: Dictionary = {}
+	for daily in _rows("AttendanceVersion"):
+		if int(daily.get("AttendanceTypeID", 0)) == 1 and int(daily.get("Version", -1)) == int(version.get("Version", -2)) and str(daily.get("ServiceRegionCode", "")) == str(version.get("ServiceRegionCode", "")):
+			found = daily
+	return found
+
+## The stored progress; with its version and the clock, the progress of the
+## round open now ("round" is stored from the second round on).
+func _attendance_progress(state: Dictionary, key: String, version: Dictionary = {}, context: Dictionary = {}) -> Dictionary:
+	var stored: Dictionary = state.get("attendance", {}).get(key, {"count": 0, "last_day": -1, "claims": {}}).duplicate(true)
+	if not repeat_finished_attendance or not context.has("now"):
+		return stored
+	var turn := int(stored.get("round", 0))
+	match int(version.get("AttendanceTypeID", 0)):
+		1:
+			var total := _attendance_total(version, context)
+			if total > 0 and stored.claims.size() >= total and _local_day(context) > int(stored.last_day):
+				return {"count": 0, "last_day": int(stored.last_day), "claims": {}, "round": turn + 1}
+		2:
+			var daily := _paired_daily(version)
+			var open := int(_attendance_progress(state, _attendance_key(daily)).get("round", 0)) if not daily.is_empty() else turn
+			if open != turn:
+				return {"count": 0, "last_day": -1, "claims": {}, "round": open}
+	return stored
 
 func _pass_progress(state: Dictionary, pass_id: int, context: Dictionary = {}) -> Dictionary:
 	var fresh := {"experience": 0, "base": false, "premium": false, "claims": {}}
@@ -1349,15 +1404,16 @@ func _open_luckybag(bag_id: int, request: Dictionary, context: Dictionary, next:
 		var rng := RandomNumberGenerator.new()
 		rng.seed = 52338039
 		rng.state = int(next.rng_state)
-		# TWILIGHT policy: one weighted draw; retain the exact source weights.
-		var roll := rng.randi_range(1, total)
+		# TWILIGHT policy: one weighted draw; retain the exact source weights,
+		# out of 10,000,000: the unfilled part gives no random reward.
+		var roll := rng.randi_range(1, maxi(total, 10000000))
 		for entity in random_entries:
 			roll -= int(entity.Probability)
 			if roll <= 0:
 				guaranteed.append(entity)
 				break
 		next.rng_state = str(rng.state)
-	if guaranteed.is_empty():
+	if guaranteed.is_empty() and random_entries.is_empty():
 		return _failure("수령 가능한 원문 상자 보상이 없습니다.")
 	var rewards: Array = []
 	for entity in guaranteed:
