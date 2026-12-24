@@ -58,6 +58,10 @@ var _npc_buyback: bool=false
 var last_sale: Dictionary={}
 var _diamonds:=preload("res://scripts/exchange/hero_buyback523.gd").new()
 var _sale_ticket: int=0
+## Sellable.listed answers of equal items; a tap always asks again. Dropped at
+## an opening ten minutes later, for items with an end date.
+var _sellable: Dictionary={}
+var _sellable_since: int=0
 var _merchants: Array[int]=[]
 var _scene: Node2D
 var _tab: String="all"
@@ -139,6 +143,9 @@ func open(parent: Node, npc_id: String) -> Dictionary:
 	# Store_Inventory shares the purchase screen. No category is selected
 	# until its authored Off button is tapped. Buyback-only opens directly.
 	_tab=""
+	if Time.get_ticks_msec()-_sellable_since>600000:
+		_sellable.clear()
+		_sellable_since=Time.get_ticks_msec()
 	order.reset()
 	weight_max.reset()
 	_bag.y=null
@@ -380,7 +387,7 @@ func _load_bag_rows(world: Node) -> void:
 	# A buyer lists exactly what it buys: every shown item sells.
 	if sells():
 		var asked: int=HITCH.now()
-		eligible=eligible.filter(func(row: Dictionary) -> bool:return Sellable.decide(world,row,_diamonds,true).ok)
+		eligible=eligible.filter(func(row: Dictionary) -> bool:return Sellable.listed(world,row,_diamonds,_sellable))
 		HITCH.detail("store.sellable",asked)
 		if eligible.is_empty():_note_nothing_to_sell()
 	if _tab!="all":_prime_rows(world,eligible,0,eligible.size(),true)

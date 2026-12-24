@@ -1774,7 +1774,9 @@ func sale_rule(name: String, quantity: int, id: String = "") -> Dictionary:
 	}
 	if owned.is_empty() or int(owned.class_id) <= 0: return fail(NOT_ON_BUY_LIST)
 	var priced: Dictionary = buy_list_price(int(owned.class_id), int(owned.bless))
-	if not priced.ok: return priced
+	if not priced.ok:
+		priced["item_class_id"] = int(owned.class_id)
+		return priced
 	var row: Dictionary = priced.row
 	var each: int = int(priced.unit)
 	if int(world.inventory.get(name, 0)) < quantity: return fail("판매할 수량이 부족합니다")

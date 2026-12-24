@@ -76,6 +76,9 @@ func quote(world: Node, row: Dictionary, quantity: int, listing: bool=false) -> 
 		record=DROP.bless_stack_record(name,func(base: String)->Dictionary:return world._find_catalog_item_record(base))
 	var id:=int(row.get("item_class_id",record.get("source_item_class_id",owned.get("class_id",0))))
 	if id<=0:return {}
+	# The whole bag is asked at once: the record's own copy of ItemClass.GradeID
+	# spares a definition read for every ordinary item.
+	if listing and record.has("source_grade_id") and not eligible(int(record.source_grade_id)):return {}
 	var raw: Dictionary=SOURCE.row("ItemClass",id)
 	if not eligible(int(raw.get("GradeID",0))):return {}
 	if raw.get("TestItem")!=false or RETIRED.item(id):return fail("판매 대상이 아닙니다")

@@ -159,7 +159,7 @@ func _merchant(worn: String, copies: Array) -> void:
 	window.close()
 	world.ui_preferences.item_locks.clear()
 	await _automatic()
-	_cost(window)
+	await _cost(window)
 
 ## Automatic sale of a receipted original stack registered by name.
 func _automatic() -> void:
@@ -186,25 +186,32 @@ func _name_debit(auto: RefCounted, item: String) -> String:
 	SALE_OWNER.apply(quote, bag, things, 0)
 	return "owner: " + STACK.state_error(bag, things, world.consumable_service.export_state(), world.warehouse.snapshot(), world._ground_drops_snapshot(), world.dormant_character_items())
 
-## 312 rows (ConstantData 851, the largest original bag): the filter's cost.
+## 312 different rows (ConstantData 851, the largest original bag) in the real
+## window: every tab with the filter and, as a merchant that does not buy,
+## without it. A second pass and later tabs reuse the answers of equal items.
 func _cost(window: RefCounted) -> void:
-	var record: Dictionary = world.item_instances[_ids(boots)[0]].duplicate(true)
-	for index: int in 312 - world.item_instances.size(): world.item_instances["cost%d" % index] = record
-	world.inventory[boots] = _ids(boots).size()
-	var rows: Array = STORE.rows_of(world.inventory, world.item_instances, world)
-	var times: Array = []
-	for pass_index: int in 5:
-		var started: int = Time.get_ticks_usec()
-		for row: Dictionary in rows: SELLABLE.decide(world, row, window._diamonds, true)
-		times.append(Time.get_ticks_usec() - started)
-	var parts: Dictionary = {}
-	for part: String in ["gems", "rule", "listed", "locks"]:
-		var from: int = Time.get_ticks_usec()
-		for row: Dictionary in rows:
-			match part:
-				"gems": window._diamonds.quote(world, row, 1, true)
-				"rule": world.source_shop.sale_rule(str(row.name), 1, str(row.instance_id))
-				"listed": SELLABLE.HELD_TRADE.listed(world, row)
-				"locks": world._item_locked(str(row.name), str(row.instance_id)) or world._is_instance_equipped(str(row.instance_id))
-		parts[part] = Time.get_ticks_usec() - from
-	evidence["filter_us"] = {"rows":rows.size(), "passes":times, "parts":parts}
+	for id: int in range(233, 40000):
+		if world.inventory.size() >= 312: break
+		var record: Dictionary = world.source_item_definition(id).get("native_record", {})
+		if record.is_empty() or world._needs_physical_item(record) or not STORE.RETIRED_ITEMS.record(record) == false or world.inventory.has(str(record.name)): continue
+		if world._catalog_item_from_source_id(str(record.sourceId)).is_empty(): world.catalog_db["아이템"].append(record)
+		world.inventory[str(record.name)] = 5
+	world._index_catalog_item_sources()
+	world.mark_ownership_changed()
+	if not await _open_trade(): return
+	var npc: Array = [window._npc_buyback, window.npc_name]
+	var times: Dictionary = {}
+	for round_index: int in 3:
+		for filtered: bool in [false, true]:
+			window._npc_buyback = filtered and npc[0]
+			window.npc_name = npc[1] if filtered else ""
+			for tab: String in ["all", "equip", "consume", "etc"]:
+				if filtered and tab == "all" and round_index == 0: window._sellable.clear()
+				var started: int = Time.get_ticks_usec()
+				window._load_bag_rows(world) if window._tab == tab else window._set_tab(tab)
+				(times.get_or_add("%s %s" % [tab, "sellable" if filtered else "all rows"], []) as Array).append(Time.get_ticks_usec() - started)
+	evidence["tab_us"] = {"rows":STORE.rows_of(world.inventory, world.item_instances, world).size(), "answers":window._sellable.size(), "times":times}
+	window._npc_buyback = npc[0]
+	window.npc_name = npc[1]
+	window._set_tab("all")
+	_agrees(window, "312 rows")
