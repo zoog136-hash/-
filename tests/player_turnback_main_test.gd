@@ -43,9 +43,12 @@ func fixture() -> void:
 	var field:=Field.new()
 	host.field_map=field
 	var player: Node2D=load("res://scenes/Player.tscn").instantiate()
+	# Kept in the physics space: the way to the next point is a real body test.
+	player.disable_mode=CollisionObject2D.DISABLE_MODE_KEEP_ACTIVE
 	player.process_mode=Node.PROCESS_MODE_DISABLED
 	host.add_child(player)
 	root.add_child(host)
+	await physics_frame
 	player.click_path=PackedVector2Array([Vector2(24,0),Vector2(-24,0),Vector2(-72,0)])
 	player.path_index=0
 	player._detour_points=PackedVector2Array([Vector2(24,0)])
