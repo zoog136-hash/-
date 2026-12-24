@@ -7465,6 +7465,7 @@ func _enhancement_candidate_rows(kind: String, mode: String, scroll_name: String
 			"seal":seal,
 			"level": level_value,
 			"safe_level": int(chance.get("safe_level",_safe_enhancement_level(kind))),
+			"elemental":elemental,
 			"success_chance": float(chance.get("success", 0.0)),
 			"no_change_chance": float(chance.get("no_change", 0.0)),
 			"destroy_chance": float(chance.get("destroy", 0.0)),
@@ -8094,12 +8095,16 @@ func _attempt_enhancement_timed(scroll_name: String, target_name: String) -> voi
 		banner="속성 강화 성공 · "+step if result_type=="success" else "속성 강화 실패"+(" · %s 유지" % step if not step.is_empty() else "")
 		result_message="%s · %s" % [banner,target_name]
 		result_log=result_message
-	_after_enhancement(hud.append_log.bind(result_log))
-	if powder_amount>0:
-		_after_enhancement(func() -> void:
-			preload("res://scripts/loot/patch523_item_inventory.gd").note_committed_acquisitions(self,powder_acquisitions)
-			hud.append_log("축복의 가루 %d개를 획득했습니다" % powder_amount)
-			_request_general_save())
+	var logs: PackedStringArray=[result_log]
+	if powder_amount>0:logs.append("축복의 가루 %d개를 획득했습니다" % powder_amount)
+	var note_powder: Callable=func() -> void:
+		if powder_amount<=0:return
+		preload("res://scripts/loot/patch523_item_inventory.gd").note_committed_acquisitions(self,powder_acquisitions)
+		_request_general_save()
+	if batched or enhancement_series_quiet:
+		for line: String in logs:_after_enhancement(_tell_enhancement.bind(line))
+	# Before the bag is published below, which marks the new stack.
+	_after_enhancement(note_powder)
 	var phase_usec: int = Time.get_ticks_usec()
 	# _update_hud already redraws an open bag; a second full redraw is wasted.
 	if not batched:
@@ -8115,6 +8120,8 @@ func _attempt_enhancement_timed(scroll_name: String, target_name: String) -> voi
 			"screen":ENHANCEMENT_SCREEN.shows_screen(result_type,current_level,result_level,chance)}
 		return
 	_present_enhancement(result_type,target_name,current_level,result_level,powder_amount,chance,result_message,banner)
+	# The log and the 가루 line must not tell the outcome before the player sees it.
+	for line: String in logs:_tell_enhancement(line)
 
 	phase_usec = Time.get_ticks_usec()
 	if int(inventory.get(scroll_name, 0)) > 0:
@@ -8170,6 +8177,11 @@ func _equipped_instance(item_id: String) -> bool:
 func _after_enhancement(note: Callable) -> void:
 	if _enhancement_batch.is_empty():note.call()
 	else:_enhancement_batch.after.append(note)
+
+## A roll's log line, once the player has seen its result.
+func _tell_enhancement(line: String) -> void:
+	if hud.has_method("after_enhancement_reveal"):hud.after_enhancement_reveal(hud.append_log.bind(line))
+	else:hud.append_log(line)
 
 ## False when a save is not possible now (nothing is rolled then).
 func enhancement_batch_begin() -> bool:
@@ -9042,7 +9054,9 @@ func _patch523_attempt_seal(item_id: String, scroll_id: String, scroll_uid: Stri
 		item_instances=staged.item_instances
 		if staged.has("consumable_state"):consumable_service.import_state(staged.consumable_state)
 	_update_hud()
-	_after_enhancement(hud.append_log.bind("원본 인장 강화 · %s +%d · %s" % [target_name,int(quote.level),result_type]))
+	var seal_log: String="원본 인장 강화 · %s +%d · %s" % [target_name,int(quote.level),result_type]
+	var single: bool=_enhancement_batch.is_empty() and not enhancement_series_quiet
+	if not single:_after_enhancement(_tell_enhancement.bind(seal_log))
 	_note_enhancement_failure(result_type,target_name,{},int(quote.level),result_level,false)
 	# The quote has no group row of its own: 빛나는 장비 보호 주문서 (protected) is
 	# the original group 781, 빛나는 장비 강화 주문서 group 81.
@@ -9054,6 +9068,7 @@ func _patch523_attempt_seal(item_id: String, scroll_id: String, scroll_uid: Stri
 	if forge_scroll_name.is_empty(): hud.open_patch523_equipment_info(scroll_id,scroll_uid)
 	_present_enhancement(result_type,target_name,int(quote.level),result_level,0,group,
 		"강화 실패 · %s 소실" % target_name if result_type=="destroy" else ("강화 성공! +%d %s" if result_type=="success" else "강화 실패 · +%d %s 유지") % [result_level,target_name])
+	if single:_tell_enhancement(seal_log)
 	if not forge_scroll_name.is_empty():
 		hud.open_enhancement(forge_scroll_name,_enhancement_candidates("source",_scroll_mode(forge_scroll_name),forge_scroll_name) if int(inventory.get(forge_scroll_name,0))>0 else [])
 
