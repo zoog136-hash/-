@@ -2614,6 +2614,7 @@ func refresh_primary_stats() -> Dictionary:
 	var owned_before: bool=_chrome_owned("stats")
 	var result: Dictionary=_refresh_primary_stats()
 	if _chrome_owned("stats")!=owned_before:_sync_chrome("stats")
+	if _combat!=null:_combat.show_attack_picture(_combat_scene,bool(_primary_stats_model.get("ranged",false)))
 	return result.duplicate(true)
 
 func _refresh_primary_stats() -> Dictionary:
@@ -2803,6 +2804,8 @@ func _mount_core_controls() -> void:
 			if _combat_result.get("ok",false):
 				_combat_scene=_combat_result.scene
 				_combat_owns_pickup=_combat_scene.get("source_nodes").has(Combat.PICKUP_BUTTON)
+				_combat.refresh_presented(_combat_scene)
+				_combat.show_attack_picture(_combat_scene,bool(_primary_stats_model.get("ranged",false)))
 				_combat_result.erase("scene")
 		else:
 			_combat_result=configured
