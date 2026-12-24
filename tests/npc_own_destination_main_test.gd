@@ -202,6 +202,9 @@ func summit() -> void:
 		check(here()==47233 and world.gold==int(refusal[1]) and world.hud.message_label.text==refusal[2],"정상: refused and unpaid: "+world.hud.message_label.text)
 	world.level=95;world.portal_cooldown=0.0
 	await world._open_town_npc_function(TOWN.record(world,str(listed.id)))
+	var said: String=str(review()._body_label.original_options.text) if review()!=null and review().get("_body_label")!=null else ""
+	check(here()==47233 and world.gold==500007 and said.contains("500,000") and said.contains("지배의 탑 정상") and not said.contains("이벤트"),"정상: the price is asked first: "+said)
+	if review()!=null: review()._accept()
 	for frame: int in 900:
 		if here()==47223: break
 		await process_frame
