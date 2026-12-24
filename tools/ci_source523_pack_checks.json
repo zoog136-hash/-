@@ -33,11 +33,20 @@
   "rules523_weaponrange_main_test": {
    "reason": "무기 기본 사거리가 원본 WeaponType.AttackRange와 같은지, 탄약·공격 종류·대미지·스킬 거리는 그대로인지, 자동 사냥이 그 거리에서 멈춰 때리고 벽 너머나 화면 밖은 때리지 않는지 실제 Main에서 확인"
   },
+  "rules523_newrules_main_test": {
+   "reason": "혈맹 레이드 S등급 토벌 상자의 지급·대기·개봉과 회상의 촛불 스탯 초기화(스탯 창·가방·저장 실패·재시작)를 원본 팩의 실제 Main에서 확인"
+  },
   "original_proc_warrior_main_test": {
    "reason": "투사 발동 패시브의 확률·위력·효과를 원본 행과 실제 Main에서 확인"
   },
+  "rules523_world_main_test": {
+   "reason": "부활·귀환 마을, 특수 던전 텔레포트 NPC, 기억 장소 100개, 출석 반복·혈맹 출석, 끝난 패스, 축복 99,999 상한, 합성 시도 보상, 보스 카드, 160레벨 상한을 원본 행과 실제 Main에서 확인"
+  },
   "pvp_ranking_main_test": {
    "reason": "PVP 랭킹의 순위대·버프 값·규칙 글을 원본 행과 비교하고, 실제 Main의 PVP북에서 목록·상세·도움말을 터치하고 수요일 경계 뒤 랭커 버프(AI 유저 상대 무기 치명타 포함)와 순위 100개 목록을 확인"
+  },
+  "pvp_revenge_main_test": {
+   "reason": "PVP북의 복수 이동을 실제 Main에서 터치로 확인: 확인 창, 취소, 10/20/30 다이아, 네 번째 거절, 12시간, 거절마다 비용 없음, 저장 실패, 필드에 없는 상대, 재시작"
   },
   "skill_original_effects_main_test": {
    "reason": "13개 직업의 스킬 효과를 원본 523 행·설명문과 실제 Main에서 한 번에 대조 (tests/skill_effects523/)"
@@ -47,6 +56,9 @@
   },
   "item_book_pvp_main_test": {
    "reason": "원본 523 팩이 있어야 실제 Main의 아이템 컬렉션 PvP 보상(26/12/23/22/8/8행)을 실물 등록·AI 유저 타격·재시작으로 검사합니다. 가이드 컬렉션과 연결돼도 한 번만 더해지고 몬스터 전투는 그대로인지 봅니다."
+  },
+  "rules523_collect_main_test": {
+   "reason": "아이템·카드 컬렉션 보상, PVP 대미지 증가·회피, 선공 인식 불가, PVE 전용 옵션, 유일의 증표 효과가 원본 수치대로 읽히고 예전 저장에도 적용되는지 원본 팩의 실제 Main에서 확인"
   },
   "acceleration523_potion_test": {
    "args": ["--runtime"],
@@ -117,6 +129,9 @@
   "item_use523_boxes_test": {
    "args": ["--runtime"],
    "reason": "The original-table and actual Main part runs only with --runtime; without it the check reports SKIPPED."
+  },
+  "rules523_boxes_main_test": {
+   "reason": "상자의 원본 확률(빈 몫은 꽝, 월드 보스 상자의 다이아·명예 코인)과 희귀 제작 비법서·상자 12종의 드랍을 원본 행과 실제 Main의 수량·단일·AUTO 개봉으로 확인"
   },
   "missing_original_skills_main_test": {
    "reason": "없던 원본 스킬 3개(아머 피어싱·크리티컬 크래쉬·익스플로전)의 습득·발동·이펙트를 원본 행과 실제 Main에서 확인"
@@ -270,6 +285,12 @@
   "card_fusion_probability_main_test": {
    "reason": "Require the installed 523 tables, UI pack and complete UI: 합성 확률 of the card fusion window opens the original Common_Compose popup by touch at 2000x897 on actual Main for 변신, 마법인형 and 성물 and every material grade; its cards and shares are fuse()'s own draw, the reward half lists the point rewards' real weights, only rows in view are mounted and a fusion still gives a listed card."
   },
+  "rules523_fusion_main_test": {
+   "reason": "카드 합성 결과가 원본 IsMergeOut 카드로만 나오고 모든 중복 카드가 재료로 쓰이는지, 합성 확률 창이 같은 목록을 보이는지 원본 팩의 실제 Main에서 확인"
+  },
+  "rules523_mystery_main_test": {
+   "reason": "미스터리 카드가 원본 확률(희귀·영웅 1%, 전설 2%)로 한 등급 위에 도전하고, 성공과 실패 모두 합성으로 나오는 카드만 주는지 실제 Main에서 확인"
+  },
   "skill_detail_original_main_test": {
    "reason": "Require the installed 523 tables and original UI pack: 상세 보기 opens the original skill detail by touch at 2000x897 on actual Main, names the 마법 상인 for unlearned merchant books, keeps scroll, selection and quick-slot dragging, and a fixed-price class book still reaches its purchase."
   },
@@ -298,6 +319,9 @@
   },
   "s32_edge_walk_test": {
    "reason": "Compares whole original Lands (Talking Island, Gludio dungeon 2, Aden) under the edge rule with the per-cell rule: no open cell closes, no area splits, no freed obstacle joins two areas. Without the pack that part reports skipped."
+  },
+  "rules523_auto_main_test": {
+   "reason": "스케줄 시작이 저장된 옵션·일일 시간을 실제로 돌리는지, 15레벨 제한, 스케줄 리스트 순위 진행, 체력 회복제 부족 중지(자동 구매·자동 귀환 먼저)를 원본 팩의 실제 Main에서 확인"
   },
   "schedule_ground_names_main_test": {
    "reason": "Needs the original UI pack and definitions on actual Main: opens 스케줄 from the full menu by touch and checks all 80 hunting ground names (Territories.Name without [tags]) are distinct, every mounted row draws its name in one line, and every 아덴 필드 and 하딘 name ends left of its price icon (the authored coin for 아데나, Com_Icn_Gem at the same place and size for 다이아). Without the pack it checks the tag stripping and reports skipped."
@@ -391,6 +415,10 @@
   "drop_effect_shared_bank_test": {
    "reason": "Require the original drop effect of every grade to draw the same frames when its bank is shared."
   },
+  "rules523_drop0_main_test": {
+   "timeout": 600,
+   "reason": "축복 0일 때의 드롭을 원본 ItemClass.EinasadLevel과 드롭 아이템 2,379종 전체로 비교하고, 퀘스트에 필요한 아이템이 계속 나오는지와 보스 처치(축복 0·1·드래곤의 보호)를 실제 Main에서 확인"
+  },
   "table_effect_sprites523_test": {
    "reason": "원본 표가 가리키는 지속 표시·텔레포트·특수 이펙트 그림을 굽기 도구가 빠짐없이 요청하는지 표 전체로 확인"
   },
@@ -448,6 +476,10 @@
    "args": ["--dungeon-time"],
    "reason": "상아탑으로 가는 모든 길과, 하루 이용 시간을 다 썼을 때 카드 표시·이유·충전 창을 실제 Main에서 확인한다."
   },
+  "castle_sieges523_main_test": {
+   "args": ["--castle-sieges"],
+   "reason": "Needs the original definitions, maps 13225 and 13496 and the bodies of their gates, statues and towers on actual Main: 기란 성 is declared for 10,000 명예 코인 (free with another castle) and 아덴 성 only by 기란 성's holder, both sieges run on their own ground from the camps through both walls, the four seals and the tower to the crown, their buff, the way home, the inner castle and the castle's own 전리품. Without the pack only the calendar of the three castles runs."
+  },
   "kent_castle_war_main_test": {
    "args": ["--kent-castle"],
    "reason": "켄트 성 공성전(선포, 성문·서문·동문·수호탑, 면류관, 수성, 놓친 일요일, 저장, 원본 공성 창, 3분 안내)을 원본 아덴 필드의 실제 Main에서 확인한다."
@@ -469,6 +501,10 @@
   },
   "boss_route_main_test": {
    "reason": "Lead a real boss of 오만의 탑 to places whose bounded route search fails (going home, chasing the player, answering an AI user) and measure on actual Main that it never stands still."
+  },
+  "boss_change_target_main_test": {
+   "timeout": 1200,
+   "reason": "Needs the original NpcAttack rows on actual Main: 오만한 우그누스 (53703) turns between the player and an AI user by the ChangeTarget of its attacks and never stops striking; 감시자 데몬 (18582), all rows 0, stays with the AI user. Without the pack it checks the decision alone and reports skipped."
   },
   "domination_stones523_main_test": {
    "args": ["--domination-stones"],
@@ -758,6 +794,14 @@
   "orim_skill_cards_main_test": {
    "reason": "오림 스킬 288레벨의 그림·글·색과 원본 카드 창, 시너지·확률 팝업을 실제 Main에서 터치로 확인하므로 원본 정의·그림·UI가 필요하다."
   },
+  "orim_run_hud_main_test": {
+   "timeout": 900,
+   "reason": "오림의 흔적 진행 화면을 실제 Main에서 2000x897 터치로 확인한다: 경험치 막대·남은 시간·초상화와 HP·스킬 9칸·증표 연출·미니맵 표시, 진행 중 숨긴 HUD가 여섯 가지 끝과 불러오기 뒤에 그대로 돌아오는지, 새로고침 뒤 카드를 기다리는 동안 아무것도 움직이지 않는지. 원본 정의·UI·전체 UI 목록·그림·지도가 필요하다."
+  },
+  "orim_result_main_test": {
+   "timeout": 900,
+   "reason": "오림의 흔적이 끝난 뒤의 원본 결과 화면(행운 보상 상자, Mission_Result)과 장 잠금을 실제 Main에서 2000x897 터치로 확인한다: 보스·생존·사망·포기·30분, 닫을 때 한 번 지급, 불러오기와 저장 실패, 두 번 누르기, 일반·하드 어느 쪽으로도 열리는 다음 장, 옛 저장. 원본 정의·UI·전체 UI 목록·그림·지도가 필요하다."
+  },
   "orim_return_home_main_test": {
    "reason": "오림을 숨겨진 결계의 숲과 월드 던전 대기실에서 시작해 끝낸 뒤 원래 자리로 돌아오는지 실제 Main에서 확인하므로 원본 지도와 던전 정의가 필요하다."
   },
@@ -789,6 +833,15 @@
   },
   "sellable_list523_main_test": {
    "reason": "창고 소지품 쪽에 착용한 개체에만 원본 착용 표시가 나오는지, 상인 목록이 실제로 팔리는 것만 보이고 판매·자동 판매와 같은 판단을 쓰는지, 팔 것이 없을 때 원본 글이 나오는지 원본 창 터치로 확인한다."
+  },
+  "auto_sale_question_characters_main_test": {
+   "reason": "원본 523 표와 아이템이 필요합니다: 한 계정의 실제 캐릭터 둘이 예전 자동 판매 목록을 가졌을 때 마을에서 따로 묻고, 답은 각자의 저장에만 남으며, 답하기 전에는 팔지 않는지 봅니다. 자기만의 빈 프로필(ISOLATED_CHECKS)에서 돕니다.",
+   "env": {
+    "TWILIGHT_CHARACTER_REGRESSION_ISOLATED": "1"
+   }
+  },
+  "auto_native_stacks523_main_test": {
+   "reason": "몬스터가 떨어뜨린 원본 묶음과 장비가 자동 판매·자동 보관·정비·스케줄로 실제로 팔리고 보관되는지, 남길 수량·잠금·이전 수량이 섞인 묶음·저장 실패·재접속에서 수량과 영수증이 맞는지 원본 정의로 확인한다."
   },
   "quest_gear_sale523_main_test": {
    "reason": "착용한 적 없는 퀘스트 보상 장비가 원본 매입 목록 가격으로만 팔리고 지급 장부에 남는지, 매입 목록에 없으면 판매 목록에서 빠지고 삭제만 되는지, 다시 수령할 수 없는지, 자동·스케줄 판매가 등록한 개체만 파는지, 지급 증명이 없는 옛 기록은 삭제만 되는지 원본 정의로 확인한다."

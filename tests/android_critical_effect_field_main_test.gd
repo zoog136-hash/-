@@ -34,8 +34,10 @@ var tracked: Array[Dictionary] = []
 var seen: Dictionary = {}
 var slow_frames: bool = true
 var frame_index: int = 0
-## Boss phase: monsters stand still and deal no damage (a boss region can
-## kill the hunter in one hit, which blocks every attack while dead).
+## Boss phase: monsters are stopped every frame, but the population wakes the
+## boss again and its original attack rows (#2323) do not read attack_power
+## (up to 2,626 HP in one slow frame, 2026-12-24). A dead hunter cannot attack,
+## so in this phase the HP is refilled before every physics step as well.
 var freeze_monsters: bool = false
 
 func check(ok: bool, label: String) -> bool:
@@ -161,6 +163,9 @@ func _run() -> void:
 	for i: int in 60: await process_frame
 	world.save_timer = -100000.0
 	world.level = 85
+	# The HP this level really has: every level-up gives 45 (_check_level_up).
+	# Left with the HP of level 1, the field killed the hunter in one frame.
+	world.max_hp += 45 * 84
 	var render_scale: Node = world.get_node_or_null("WorldRenderScale")
 	check(render_scale != null and bool(render_scale.get("active")),"the Android world render scale draws the world")
 	# Busiest normal territory (as auto_hunt_busy_field_profile_test).
@@ -200,6 +205,8 @@ func _run() -> void:
 	# 2. A boss of a boss region, next to the player.
 	world.player.set_auto_enabled(false)
 	freeze_monsters = true
+	physics_frame.connect(func() -> void:
+		if is_instance_valid(world): world.hp = world.max_hp)
 	var boss: TwilightMonster = await spawn_boss()
 	if check(is_instance_valid(boss),"a boss spawned through the population"):
 		boss.max_hp = 1000000000

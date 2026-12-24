@@ -219,6 +219,8 @@ var card_skills: Dictionary = {}
 
 var weapon_by_type: Dictionary = {}
 func equip_for(record: Dictionary) -> void:
+	# RequiredEquipSlotID 19: 다크 스턴 and 다크 미러 are used with a shield.
+	if bool(record.get("requires_shield523", false)): world.equipped_items["offhand"] = {"name":"검사 방패","type":"방패","slot":"offhand"}
 	if weapon_by_type.is_empty():
 		# Weapons come from the original 523 item registration (catalog_db 아이템)
 		# since #1513 removed the Inven catalog from item_db; item_db is kept

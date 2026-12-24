@@ -18,7 +18,7 @@ const ENABLED := true
 ## #218264 also has 2:7 Hold, which has no receiver here).
 const RECEIVERS := {
 	"ExperienceAdditionPercent":["xp",10000], "PVEDamageReduction":["pve_damage_reduction",1], "PVPDamageReduction":["pvp_damage_reduction",1],
-	"PVEDamageReductionPercent":["pve_damage_reduction_pct",10000], "DamageReductionPercent":["pve_damage_reduction_pct",10000],
+	"PVEDamageReductionPercent":["pve_damage_reduction_pct",10000], "DamageReductionPercent":["pve_damage_reduction_pct",10000], "PVPPierceDamageReductionPercent":["pvp_damage_pct",10000],
 	"DamageReduction":["damage_reduction",1], "MeleeHit":["melee_accuracy",1], "RangeHit":["ranged_accuracy",1], "MagicHit":["magic_accuracy",1],
 	"ArmorClass":["def",1], "MagicResist":["mr",1], "AttackSpeedBonus":["attack_speed",10000], "MoveSpeedBonus":["move_speed",10000],
 	"HPPlus":["hp_flat",1], "RangeEvasion":["ranged_evasion",1], "EinasadSavingPercent":["ain_saving_pct",10000],
@@ -52,14 +52,16 @@ func title(id: int) -> Dictionary:
 		var name_value: String = str(row.get("Name",""))
 		var title_row: Dictionary = SOURCE.row("AppellationTitle", int(row.get("TitleID",0)))
 		if not title_row.is_empty(): name_value = str(SOURCE.row("DescData_Korean", int(title_row.get("DescID",0))).get("Description", name_value))
-		out = {"id":id, "name":name_value, "priority":int(row.get("Priority",0)), "buff_id":int(row.get("RewardID",0)), "values":{}, "unmapped":[]}
+		out = {"id":id, "name":name_value, "priority":int(row.get("Priority",0)), "buff_id":int(row.get("RewardID",0)), "values":{}, "general_reduction_pct":0, "unmapped":[]}
 		for link: Dictionary in SOURCE.related("BuffBonus","BuffClassID",int(row.get("RewardID",0))):
 			var bonus: Dictionary = SOURCE.row("Bonus", int(link.get("BonusID",0)))
 			var kind: String = str(SOURCE.row("BonusType", int(bonus.get("BonusTypeID",0))).get("Name",""))
 			if int(bonus.get("BonusApplicationTypeID",0)) != 0: kind += ":%d:%d" % [int(bonus.BonusApplicationTypeID), int(bonus.get("BonusApplicationTargetID",0))]
 			if not RECEIVERS.has(kind): out.unmapped.append(kind); continue
 			var key: String = str(RECEIVERS[kind][0])
-			out.values[key] = int(out.values.get(key,0)) + int(float(bonus.get("Value",0)) / float(RECEIVERS[kind][1]))
+			var amount: int = int(float(bonus.get("Value",0)) / float(RECEIVERS[kind][1]))
+			out.values[key] = int(out.values.get(key,0)) + amount
+			if kind == "DamageReductionPercent": out.general_reduction_pct = int(out.general_reduction_pct) + amount
 	_cache[id] = out
 	return out
 
@@ -117,6 +119,8 @@ func active() -> Dictionary:
 	return _active
 
 func buff_value(key: String) -> int:
+	# The part of pve_damage_reduction_pct that also counts against AI users.
+	if key == "damage_reduction_pct": return int(active().get("general_reduction_pct",0))
 	return int(active().get("values",{}).get(key,0))
 
 func display_name() -> String:

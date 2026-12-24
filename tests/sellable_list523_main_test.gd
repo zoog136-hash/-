@@ -202,32 +202,13 @@ func _merchant(worn: String, copies: Array) -> void:
 	await _automatic()
 	await _cost(window)
 
-## Automatic sale and deposit by name take only units without a receipt; the
-## receipted rest is skipped with a reason and never fails the whole plan.
+## A debit by name alone is what the stack owner refuses: automatic sale and
+## deposit go through that owner (auto_native_stacks523_main_test).
 func _automatic() -> void:
 	var shard: String = str(world.source_item_definition(SHARD).native_record.name)
-	var potion: String = str(world.source_item_definition(POTION).native_record.name)
-	var auto: RefCounted = world.inventory_automation
-	for name: String in [shard, potion]: world.loot_catalog.by_name[name] = world._find_catalog_item_record(name)
 	check(_count(shard) == 100 and _ids(shard).size() == 1, "100 receipted shards")
-	evidence["owner on a debit by name"] = _name_debit(auto, shard)
-	check(not str(evidence["owner on a debit by name"]).ends_with(": "), "a debit by name alone is what the stack owner refuses")
-	for mode: String in ["sell", "deposit"]:
-		var added: Dictionary = auto.set_target(mode, shard, "", true)
-		if not check(added.ok, mode + " rule for shards: " + str(added.get("reason", ""))): return
-		var plan: Dictionary = auto.preview(mode)
-		check(plan.ok and plan.cart.is_empty() and plan.skipped.size() == 1 and str(plan.skipped[0]).contains("직접"), mode + ": a fully receipted stack is skipped with a reason: %s" % [plan.get("skipped", plan.get("reason", ""))])
-		world.inventory[shard] = _count(shard) + 30
-		world.mark_ownership_changed()
-		var gold: int = world.gold
-		plan = auto.preview(mode)
-		var done: Dictionary = auto.execute(mode, str(plan.get("stamp", "")))
-		await _save_worker()
-		check(done.ok and _count(shard) == 100 and _rest_of(shard) == 100 and (world.gold > gold if mode == "sell" else int(world.warehouse.stacks.get(shard, 0)) == 30), mode + ": the 30 older units move, the 100 receipted ones stay: %s" % [done.get("reason", plan.get("cart", []))])
-		auto.set_target(mode, shard, "", false)
-
-func _rest_of(item: String) -> int:
-	return _ids(item).reduce(func(sum: int, id: String) -> int: return sum + int(world.item_instances[id].get(STACK.QUANTITY, 0)), 0)
+	evidence["owner on a debit by name"] = _name_debit(world.inventory_automation, shard)
+	check(str(evidence["owner on a debit by name"]).begins_with("owner: ") and not str(evidence["owner on a debit by name"]).ends_with(": "), "a debit by name alone is what the stack owner refuses")
 
 func _name_debit(auto: RefCounted, item: String) -> String:
 	var bag: Dictionary = world.inventory.duplicate(true)
