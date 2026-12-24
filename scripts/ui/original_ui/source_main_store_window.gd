@@ -46,7 +46,7 @@ const SET_SLOTS: Array[String]=["Slot_1","Slot_2","Slot_3","Slot_4"]
 const BAG_ROW_POSITION=Vector2(155.0,-460.0)
 const ROW_HEIGHT: float=81.0
 const ROW_GAP: float=1.0
-const OTHER: Array[String]=["Store_Cart","Store_SaleInventory","Store_Sale","Store_SaleAuto","Store_BtnSet","Store_Sell","Nd_SaleButton","Nd_Max","Nd_SaleButton_2","Nd_Button","Nd_AutoSale","Nd_AutoPurchase","Btn_Repurcharse","Nd_SystemMessage","Nd_Tax","Btn_Help","Fx_Activate","Hud_AutoMessage_Dungeon","FullFrameType_A/Fx_Img_BG_Particle","Panel_Spine"]
+const OTHER: Array[String]=["Store_Cart","Store_SaleInventory","Store_Sale","Store_SaleAuto","Store_BtnSet","Store_Sell","Nd_SaleButton","Nd_Max","Nd_SaleButton_2","Nd_Button","Nd_AutoSale","Nd_AutoPurchase","Btn_Repurcharse","Nd_ClanCoin","Nd_SystemMessage","Nd_Tax","Btn_Help","Fx_Activate","Hud_AutoMessage_Dungeon","FullFrameType_A/Fx_Img_BG_Particle","Panel_Spine"]
 const TAB_NODES={"all":"Btn_All","equip":"Btn_Equipment","consume":"Btn_Consume","etc":"Btn_Etc"}
 signal closed
 var _pack: RefCounted
@@ -253,9 +253,27 @@ static func listed_price(quote: Dictionary, merchant: Variant) -> Dictionary:
 
 ## The 혈맹 상인's coin (ItemClass 3631), which Nd_ClanCoin's authored picture is.
 const COIN_CLASS: int=3631
+const COIN_GROUP=5364
+const COIN_PICTURE=5804
+const COIN_TEXT=5420
+
+static func _coin(entry: Dictionary) -> bool:
+	return str(entry.get("currency",""))==str(Runtime.ITEM_BINDINGS[COIN_CLASS])
 
 func _coin_shop() -> bool:
-	return not _catalog_rows.is_empty() and _catalog_rows.all(func(row: Dictionary) -> bool:return int(row.get("pay_class",0))==COIN_CLASS)
+	return not _catalog_rows.is_empty() and _catalog_rows.all(func(row: Dictionary) -> bool:return _coin(row))
+
+var _coin_sprite: Sprite2D
+
+## Nd_ClanCoin (the coins held) is in the full layout only, as the cart is.
+func _mount_coins(parent: Node2D, world: Node) -> Dictionary:
+	var paths: Dictionary={}
+	var spec: Dictionary={"Nd_ClanCoin":{"visible":true},"Nd_ClanCoin/Text_Money":{"role":"source_text","text":price_text(int(world.inventory.get(Runtime.ITEM_BINDINGS[COIN_CLASS],0)))}}
+	var built: Dictionary=NamedTree.new(_pack,{ROOT:[COIN_GROUP]},true).scene_of(ROOT,spec,paths,order.reads())
+	if not built.ok:return built
+	parent.add_child(built.scene)
+	_coin_sprite=built.scene.source_nodes[COIN_PICTURE].get_meta("source_sprite")
+	return built
 
 ## UITextData_Korean 103.
 const SALE_QUESTION: String="판매 하겠습니까?"
@@ -337,7 +355,6 @@ func _merchant_goods(world: Object) -> Array:
 		var quote: Dictionary=quotes[entry.id]
 		var price: Dictionary=listed_price(quote,runtime.call("merchant_price",entry.id) if not quote.ok else null)
 		entry["price"]=int(price.amount)
-		entry["pay_class"]=int(price.class_id) if int(price.unit_id)==ADENA_UNIT else 0
 		entry["currency"]=currency_name(catalog,int(price.unit_id),int(price.class_id))
 		# The quote resolves the actual inventory key, including bless variants.
 		if quote.has("owned_count"):entry["owned_count"]=quote.owned_count
@@ -450,9 +467,6 @@ func _stage(filter_only: bool=false) -> Dictionary:
 	phase=HITCH.detail_next("store.bag_rows",phase)
 	var spec: Dictionary={}
 	for name: String in OTHER:spec[name]={"exclude":true}
-	var coins: bool=_coin_shop()
-	spec["Nd_ClanCoin"]={"visible":true} if coins else {"exclude":true}
-	if coins:spec["Nd_ClanCoin/Text_Money"]={"role":"source_text","text":price_text(int(world.inventory.get(Runtime.ITEM_BINDINGS[COIN_CLASS],0)))}
 	spec["Nd_TopMenu/Btn_Close"]={"activate":Callable(self,"_close_requested")}
 	for tab_name: String in TAB_NODES:
 		var on: bool=_tab==tab_name
@@ -475,6 +489,8 @@ func _stage(filter_only: bool=false) -> Dictionary:
 	var pictures: int=0
 	var listed: Dictionary={"ok":true}
 	if _manual:listed=order.mount(next,self)
+	_coin_sprite=null
+	if _manual and listed.ok and _coin_shop():listed=_mount_coins(next,world)
 	if listed.ok:listed=_fill_goods(hud,world,next,out)
 	phase=HITCH.detail_next("store.goods_rows",phase)
 	var bag_content: Variant=Storage.new()._scroll_content(next,out,P_BAG+"ScrollView") if listed.get("ok",false) else null
@@ -588,13 +604,13 @@ func _ensure_goods_rows() -> Dictionary:
 func _add_manual_row(content: Node2D, index: int, entry: Dictionary) -> Dictionary:
 	var row_out: Dictionary={}
 	var scratch: Dictionary=order.reads()
-	var coin: bool=entry.get("pay_class",0)==COIN_CLASS
+	var coin: bool=_coin(entry)
 	var spec: Dictionary={
 		"Panel":{"input":Callable(self,"_list_input")},
 		"Panel/Label_Item":{"role":"source_text","text":entry.name},
 		"Panel/Label_Dsc":{"exclude":true},
 		"Panel/Label_Cost":{"role":"source_text","text":price_text(int(entry.price)) if int(entry.price)>=0 and (entry.currency in ["","아데나"] or coin) else price_label(int(entry.price),str(entry.currency))},
-		"Panel/Sp_Payment":{"role":"source_asset_slot","visible":false} if coin else {"visible":entry.currency=="아데나" or entry.currency==""},
+		"Panel/Sp_Payment":{"visible":coin or entry.currency=="아데나" or entry.currency==""},
 		"Panel/Text_Amount":_owned_label(entry,int(entry.get("owned_count",0))),
 		"Panel/Btn_Store_List":{"activate":Callable(self,"_buy_requested").bind(index)},
 		"Panel/Btn_Tooltip":{"activate":Callable(self,"_product_info").bind(int(entry.class_id)),"visible":not entry.has("host_skill_id")},
@@ -610,7 +626,11 @@ func _add_manual_row(content: Node2D, index: int, entry: Dictionary) -> Dictiona
 		forward_drag(row.scene,row_out,"Panel/"+key,Callable(self,"_list_input"))
 	_route_slots(row.scene)
 	order._tree.add_row(content,Order.ROW,row.scene,index,_goods_size,ROW_GAP,scratch)
-	if coin:_class_picture(row.scene,row_out,"Panel/Sp_Payment",COIN_CLASS)
+	if coin and is_instance_valid(_coin_sprite):
+		# The row's authored picture is adena; the coin's is Nd_ClanCoin's.
+		var payment: Dictionary=NamedTree.locate(row.scene,row_out,"Panel/Sp_Payment")
+		var shown: Sprite2D=payment.player.source_nodes[payment.offset].get_meta("source_sprite")
+		for property: String in ["texture","region_enabled","region_rect","offset","centered","rotation","scale","position"]:shown.set(property,_coin_sprite.get(property))
 	SellList.fit_label(row.scene,row_out,"Panel/Label_Item",str(entry.name))
 	return {"ok":true,"pictured":_goods_picture(row.scene,row_out,"Panel/Slot/Sp_IconSample",entry)}
 

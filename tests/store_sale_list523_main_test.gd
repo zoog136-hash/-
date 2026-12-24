@@ -58,7 +58,7 @@ func _open(npc: String, label: String) -> bool:
 	metrics["open_us " + label] = Time.get_ticks_usec() - started
 	await frames(12)
 	store = ui._store_window
-	return check(not npc.is_empty() and store != null and store.is_open(), label + " opens")
+	return check(not npc.is_empty() and store != null and store.is_open(), label + " opens: " + ("" if store == null or store.is_open() else str(store.last_result).left(400)))
 
 func _tap_item(item: String, id: String = "") -> void:
 	var at: int = _exact_bag_index(store, item, id)
@@ -121,6 +121,7 @@ func _exercise() -> void:
 	await _shot("b1b_goods")
 	# A list of three kinds.
 	await _tap_item(boots, pieces[0])
+	metrics["mount"] = store.last_result.get("sell_list", {})
 	check(not store.calculator.is_open() and store.sell_list.lines.size() == 1 and store.sell_list.shown() and not store.order.scene.source_nodes[66288].visible and _row_text(0) == ["강철 부츠", store.price_text(price)], "a piece is listed with its price: %s" % [_row_text(0)])
 	await _tap_item(shard, stack)
 	if check(store.calculator.is_open() and store.calculator.maximum == 1500, "a stack asks for the count"): await _keys(5)
@@ -207,6 +208,13 @@ func _exercise() -> void:
 	# 명예 코인.
 	world.inventory["명예 코인"] = 12345
 	if await _open(_npc("혈맹"), "clan"):
-		var coin: Dictionary = store.NamedTree.locate(store._scene, store._last_out, "Nd_ClanCoin/Text_Money")
-		check(coin.get("ok", false) and coin.player.source_nodes[coin.offset].is_visible_in_tree() and str(coin.player.source_nodes[coin.offset].get_meta("source_text").original_options.text) == "12,345", "the coins held are shown")
+		var coins: Node = store._coin_sprite
+		while coins != null and not (coins.get("source_nodes") is Dictionary and coins.source_nodes.has(store.COIN_TEXT)): coins = coins.get_parent()
+		check(coins != null and coins.is_visible_in_tree() and str(coins.source_nodes[store.COIN_TEXT].get_meta("source_text").original_options.text) == "12,345", "the coins held are shown")
+		var row: Node = store._list.content.get_child(0)
+		check(store._goods.all(func(entry: Dictionary) -> bool: return entry.currency == "명예 코인") and _has_texture(row, store._coin_sprite), "and priced with the coin's picture")
 		await _shot("b1b_clan")
+
+func _has_texture(node: Node, picture: Sprite2D) -> bool:
+	if node is Sprite2D and node.texture == picture.texture and node.region_rect == picture.region_rect: return true
+	return node.get_children().any(func(child: Node) -> bool: return _has_texture(child, picture))

@@ -7,9 +7,11 @@ extends RefCounted
 ## the list and tapping its row takes it off again, the count after the name,
 ## and the last row turning the page once there are more than six items.
 const NamedTree=preload("res://scripts/ui/original_ui/source_main_named_tree.gd")
+const Router=preload("res://scripts/ui/original_ui/source_button_router.gd")
 const Metrics=preload("res://scripts/ui/original_ui/source_font_metrics.gd")
 const ROOT="UI/Store/Store_All.csb"
 const PANEL=55996
+const SPRITE=65024
 const STEPS=37272
 const SELL=33372
 const SELL_ON=33992
@@ -47,7 +49,6 @@ func mount(pack: RefCounted, parent: Node2D, owner: Object, records: Dictionary)
 	if not records.has(ROOT):return {"ok":false,"code":"store_sell_layout_unavailable"}
 	var spec: Dictionary={
 		"Store_Sell":{"visible":true},
-		"Store_Sell/Sprite":{"input":Callable(self,"_input")},
 		"Nd_SaleButton_2":{"visible":true},"Nd_Button":{"visible":true},
 		"Nd_SaleButton_2/Btn_Max_Sell":{"activate":Callable(self,"_add").bind(-1),"displaystate":false},
 		"Btn_Sell":{"visible":true,"activate":Callable(owner,"_batch_review"),"displaystate":false},
@@ -70,6 +71,15 @@ func mount(pack: RefCounted, parent: Node2D, owner: Object, records: Dictionary)
 	scene=built.scene
 	out=paths
 	parent.add_child(scene)
+	# The authored rows take no touch; a clear area over the panel does.
+	var panel: Node2D=scene.source_nodes[SPRITE]
+	var size: Array=panel.get_meta("source_size",[337,416])
+	var area:=Control.new()
+	area.size=Vector2(size[0],size[1])
+	area.position=panel.position-area.size*0.5
+	area.mouse_filter=Control.MOUSE_FILTER_STOP
+	Router.connect_list_input(area,Callable(self,"_input"))
+	scene.add_child(area)
 	redraw()
 	return {"ok":true}
 
