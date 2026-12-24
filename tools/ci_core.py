@@ -154,6 +154,7 @@ CHECKS = [
     # 월드·마스터 던전: a picture on every card, one card for a name; needs the original UI pack.
     ('dungeon_card_list_main_test', []),
     ('boss_route_main_test', []),
+    ('boss_change_target_main_test', []),
     ('original_second_form_main_test', []),
     ('current523_source_portal_walk_main_test', []),
     ('world_load_game_frames_test', []),
@@ -2861,6 +2862,7 @@ def main():
                       'domination_stone_restart_main_test':'DOMINATION_STONE_RESTART_RESULT',
                       'dungeon_card_list_main_test':'DUNGEON_CARD_LIST_RESULT',
                       'boss_route_main_test':'BOSS_ROUTE_RESULT',
+                      'boss_change_target_main_test':'BOSS_CHANGE_TARGET_RESULT',
                       'original_second_form_main_test':'ORIGINAL_SECOND_FORM_RESULT',
                       'current523_source_portal_walk_main_test':'CURRENT523_SOURCE_PORTAL_WALK_MAIN_RESULT',
                       'town_npc_special_dungeon_main_test':'TOWN_NPC_SPECIAL_DUNGEON_RESULT',
