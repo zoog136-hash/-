@@ -942,7 +942,14 @@ func passive_buff_detail_values(id: String) -> Dictionary:
 
 func passive_buff_rows() -> Dictionary:
 	var service: Variant = get_parent().get("original_skills") if get_parent() != null else null
-	return service.catalog.passive_buff_rows() if service is Object and service.get("catalog") is Object else {}
+	var rows: Dictionary = service.catalog.passive_buff_rows() if service is Object and service.get("catalog") is Object else {}
+	# The held alignment stage comes first, so eight learned passives never hide it.
+	var alignment: Variant = get_parent().get("alignment_buff") if get_parent() != null else null
+	var stage: Dictionary = alignment.display_row() if alignment is Object else {}
+	if stage.is_empty(): return rows
+	var shown: Dictionary = {"alignment":stage}
+	shown.merge(rows)
+	return shown
 
 func _add_active_buff_view(key: String, identity: Dictionary) -> Dictionary:
 	var button := UI.button("", open_buff_info.bind(key), Vector2(36, 42))

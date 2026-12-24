@@ -521,6 +521,9 @@
   "original_bag_linked_actions_main_test": {
    "reason": "Needs the original UI pack and definitions: from the item card, enhance, collection, delete, recipe and skill detail open on the exact item and change nothing by themselves."
   },
+  "alignment_buffs_main_test": {
+   "reason": "Compares the written-out alignment stage rows with the original tables and measures AC with real monster hits on the actual Main; without the pack only the ranges are checked."
+  },
   "alignment_hud_main_test": {
    "reason": "The alignment icon and number are original Hud_CharInfo nodes of the complete pack; without it only the original ranges are checked."
   },
