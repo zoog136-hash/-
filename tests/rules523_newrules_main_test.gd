@@ -202,6 +202,17 @@ func weekly_boxes(raid: Object) -> void:
 	var broken: Dictionary = world.clan523.export_state()
 	broken.raid.box_weeks = {"1":"x"}
 	check(not CLAN.validate(broken).is_empty(), "a damaged week record is refused")
+	# Cleared in the last second of a week, saved after the boundary: the box
+	# belongs to the week of the clear, and the new week still has its own.
+	clock.now_override = MONDAY + 14 * 86400 - 1
+	world.equipment_collections.test_save_writer = refuse
+	check(not clear(raid, 74).get("ok", false) and held(BOXES[74]) == 0, "the save of a clear before the boundary is refused")
+	world.equipment_collections.test_save_writer = Callable()
+	clock.now_override = MONDAY + 14 * 86400
+	raid._clock = 0.0
+	raid.tick(1.0)
+	check(raid.active().is_empty() and held(BOXES[74]) == 1 and int(world.clan523.state.raid.box_weeks["74"]) == RAID.week_key(MONDAY + 7 * 86400), "the retry after Monday 05:10 marks the week of the clear")
+	check(clear(raid, 74).ok and held(BOXES[74]) == 2 and clear(raid, 74).ok and held(BOXES[74]) == 2, "and the new week gives one box of its own")
 	# The checks after this one count raid 1 from no box.
 	for i: int in 2:
 		STACK.try_use(world, reference(BOXES[1]).get_slice("@@@", 0), reference(BOXES[1]).get_slice("@@@", 1))
