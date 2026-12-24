@@ -282,7 +282,7 @@ func side_of(side: String) -> Array:
 func enemies_of() -> Array: return side_of("guard")
 
 func fight(holder: String,since: int=SUNDAY) -> Dictionary:
-	return {"start":SUNDAY,"ends":SUNDAY+3000,"since":since,"there":since,"holder":holder,"taken":holder==WAR.PLAYER_SIDE,"crown":false,"fought":true,"hp":{"main":952,"west":428,"east":428,"tower":362}}
+	return {"start":SUNDAY,"ends":SUNDAY+3000,"since":since,"there":since,"holder":holder,"taken":holder==WAR.PLAYER_SIDE,"crown":false,"fought":true,"income":0,"hp":{"main":952,"west":428,"east":428,"tower":362}}
 
 ## From every camp an AI user finds its way, with its own short look ahead.
 func routes(field: Object) -> void:
@@ -319,6 +319,16 @@ func away() -> void:
 	war.state.war=fight(WAR.PLAYER_SIDE,SUNDAY+100)
 	war.state.war.there=SUNDAY+100
 	clock(SUNDAY+101)
+	var bar: CanvasLayer=world.field_population.boss_hud
+	bar.set_process(false)
+	bar.title.text="시험 보스"
+	bar.panel.show()
+	await frames(2)
+	war._strip.second.emit()
+	await frames(2)
+	check(not war._strip.get_global_rect().intersects(bar.panel.get_global_rect()),"the strip and a boss's HP bar stand apart: %s %s"%[war._strip.get_global_rect(),bar.panel.get_global_rect()])
+	bar.panel.hide()
+	bar.set_process(true)
 	check(strip("KentWarAway").ends_with("남은 시간 2분 59초") and strip("KentWarStatus").contains("시험혈맹 혈맹 수호 중 19분 59초") and strip("KentWarStatus").contains("수호탑 "),"outside the castle the strip counts the three minutes: "+strip("KentWarStatus"))
 	clock(SUNDAY+100+WAR.AWAY_SECONDS)
 	check(war.map_words().contains("진행 중") and war.map_words().contains("시험혈맹 혈맹이 지키고"),"the map's 공성전 tab tells it: "+war.map_words())
@@ -478,10 +488,14 @@ func window() -> void:
 	await shown("holder")
 	check(words("Nd_Inside/Btn_Move_Left/Label")=="성문 안쪽" and words("Nd_Inside/Btn_Move_Right/Label")=="수호탑" and node_of("Nd_Inside/Btn_Move_Center")==null and node_of("Nd_Outside/Btn_Move_Left")==null,"the holder moves inside")
 	var gold: int=world.gold
+	var income: int=int(war.state.war.income)
 	check(await touch("Nd_Inside/Btn_Move_Left"),"성문 안쪽 is touched")
 	for _i: int in 1800:
 		if world.gold!=gold and not world.player.movement_locked:break
 		await process_frame
 	var cell: Vector2i=war.player_cell()
 	check(world.gold==gold-3000 and (cell-(RULES.data().places.gate as Vector2i)).length()<=6.0 and not siege().is_open(),"moved for 3,000: %s"%[cell])
+	check(int(war.state.war.income)==income+3000,"the fee is 전쟁 수입")
+	var file: Variant=JSON.parse_string(FileAccess.get_file_as_string(world.save_path()))
+	check(file is Dictionary and int(file.gold)==world.gold and int(file.ai_users.kent_castle.war.income)==income+3000,"saved with the arrival, both")
 	world.hud._close_workspace()
