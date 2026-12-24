@@ -114,7 +114,8 @@ func _late(path: String) -> Variant:
 	var known: Variant=_scripts.get(path)
 	if known is Script:return known
 	var script: Script=ResourceLoader.load_threaded_get(path) as Script if known!=null else null
-	_scripts[path]=script if script!=null else load(path)
+	if script==null:script=load(PRODUCTION) if path==PRODUCTION else load(STORAGE)
+	_scripts[path]=script
 	return _scripts[path]
 
 func _rules() -> Variant:
