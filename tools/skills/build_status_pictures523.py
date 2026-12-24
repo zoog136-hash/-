@@ -27,8 +27,22 @@ ARCHIVED = ROOT / 'data/skills/archived_exact_rows523.json'
 OUTPUT = ROOT / 'data/skills/status_pictures523.json'
 CHILDREN = ('SpellClassID', 'NextSpellClassID')
 CAST_NODE = 201
-SPRITE_KINDS = (8, 48)
+# StatusEffectAttrType: 8 the state's own picture, 48 an aura, 193 and 232 one
+# sprite each; 213 and 261 name a SpriteGroup whose pictures all lie on the body.
+SPRITE_KINDS = (8, 48, 193, 232)
+GROUP_KINDS = (213, 261)
+# 총사's rebuilt 매지컬 샷 puts the same debuffs on under these skill IDs.
+SAME_AS = {'m523:spell:17504': 'lmref_964e41aa9b3083bc', 'm523:spell:17274': 'lmref_050018bd28f1dfd0',
+           'm523:spell:17494': 'lmref_ad190c228820dd8a'}
 DEPTH = 3
+
+
+# Self buffs of skills whose own rows reach no picture, taken by class and name.
+# Only those the game runs as the buff itself: 버서커 and 버닝 하트 (their 발동),
+# 인카네이션 (ON), 매직 마스터(에이션트). A shield or a chance state inside another
+# skill (썬더 프로텍션(미스틱), 어쌔신, 엘븐 윙 슈즈, 페어리) is not that skill's buff.
+OWN_BY_NAME = {'lmref_9973a84da80d79d9': 89692, 'lmref_02dd37d3e2147f06': 71912, 'lmref_991edc118ba88506': 89232,
+               'lmref_539c3d4a2aa43d19': 74442, 'lmref_f42492e2a984beec': 83041}
 
 
 def build(archive: Path) -> dict:
@@ -39,7 +53,12 @@ def build(archive: Path) -> dict:
     spells = {r['ID']: r for r in rows('SpellClass')}
     buffs = {r['ID']: r for r in rows('BuffClass')}
     pictured = collections.defaultdict(list)
+    grouped = collections.defaultdict(list)
+    for r in sorted(rows('SpriteGroupData'), key=lambda r: (r['SpriteGroupID'], r['Order'])):
+        grouped[r['SpriteGroupID']].append(r['SpriteID'])
     for r in rows('StatusEffectAttr'):
+        if r['StatusEffectAttrType'] in GROUP_KINDS and not r['GenderID']:
+            pictured[r['StatusEffectID']] += [[r['ID'], r['StatusEffectAttrType'], sprite] for sprite in grouped[int(r['Value'])]]
         if r['StatusEffectAttrType'] in SPRITE_KINDS and not r['GenderID'] and int(r['Value']) > 0:
             pictured[r['StatusEffectID']].append([r['ID'], r['StatusEffectAttrType'], int(r['Value'])])
     states = collections.defaultdict(set)
@@ -73,13 +92,13 @@ def build(archive: Path) -> dict:
             queue += [node['TrueNodeID'], node['FalseNodeID']] + below[at]
         return found
 
-    def walk(spell: int) -> list:
+    def walk(spell: int, good: bool = False) -> list:
         result, seen, level = [], {spell}, [spell]
         for _ in range(DEPTH):
             following = []
             for at in level:
                 for name, value in of_spell[at]:
-                    if name == 'BuffClassID' and value in buffs and not buffs[value]['IsGood'] and states[value] and value not in result:
+                    if name == 'BuffClassID' and value in buffs and bool(buffs[value]['IsGood']) == good and states[value] and value not in result:
                         result.append(value)
                 children = [v for n, v in of_spell[at] if n in CHILDREN] + node_casts(spells[at].get('SpellCompositionNode') or 0)
                 for child in children:
@@ -111,6 +130,7 @@ def build(archive: Path) -> dict:
             named[str(plain(str(buff['Name'])))].append(key)
 
     skills = {}
+    auras = {}
     bound = json.loads(ARCHIVED.read_text())['skills'] | json.loads(BINDINGS.read_text())['skills']
     for key, value in sorted(bound.items()):
         spell = int(value.get('spell_id') or 0)
@@ -124,8 +144,15 @@ def build(archive: Path) -> dict:
             entry['requires'] = base[0]  # a learned upgrade shows its own picture
         if entry['buffs']:
             skills[key] = entry
+        own = [OWN_BY_NAME[key]] if key in OWN_BY_NAME else walk(spell, True) if spell in spells else []
+        if own:
+            auras[key] = {'spell_id': spell, 'buffs': own} | ({'requires': base[0]} if base else {})
+    for key, same in SAME_AS.items():
+        if same in skills:
+            skills[key] = skills[same] | {'spell_id': int(key.split(':')[-1])}
     # Every BuffClass with a picture, so that showing one in a fight reads no table.
     return {'schema': 1, 'source_sha256': hashlib.sha256(archive.read_bytes()).hexdigest(), 'skills': skills,
+            'auras': auras,
             'buffs': {str(key): sorted(states[key]) for key in sorted(states) if states[key]},
             # States of one group never stand together: the highest priority shows.
             'groups': [[r['StatusEffectID'], r['GroupID'], r['Priority']] for r in rows('StatusEffectGroupLink')],

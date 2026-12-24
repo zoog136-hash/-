@@ -26,6 +26,7 @@ func cases() -> void:
 	await controls()
 	await auras()
 	await player_states()
+	await groups_of_pictures()
 	EFFECT.raw_effects_in_play = kept[0]
 	COOKED.COMPOSITOR.screen_copy_available = kept[1]
 
@@ -132,8 +133,13 @@ func marks(target: TwilightMonster) -> void:
 ## The committed lists against every original row they come from.
 func listed() -> void:
 	var statuses: Dictionary = {}
+	var groups: Dictionary = {}
+	for row: Dictionary in SOURCE.rows("SpriteGroupData"): groups.get_or_add(int(row.SpriteGroupID), []).append([int(row.Order), int(row.SpriteID)])
+	for id: int in groups: groups[id].sort()
 	for row: Dictionary in SOURCE.rows("StatusEffectAttr"):
-		if int(row.StatusEffectAttrType) in [8, 48] and int(row.GenderID) == 0 and int(row.Value) > 0: statuses.get_or_add(int(row.StatusEffectID), []).append(int(row.Value))
+		if int(row.GenderID) != 0 or int(row.Value) <= 0: continue
+		if int(row.StatusEffectAttrType) in [8, 48, 193, 232]: statuses.get_or_add(int(row.StatusEffectID), []).append(int(row.Value))
+		if int(row.StatusEffectAttrType) in [213, 261]: statuses.get_or_add(int(row.StatusEffectID), []).append_array(groups.get(int(row.Value), []).map(func(entry: Array) -> int: return entry[1]))
 	check(statuses.size() == PICTURES.data().statuses.size() and statuses.keys().all(func(id: int) -> bool: return sprites(PICTURES.status_rows(id)) == statuses[id]), "every status sprite row")
 	var kinds: Dictionary = {}
 	for bonus: Dictionary in SOURCE.related("Bonus", "BonusTypeID", 191): kinds[int(bonus.ID)] = int(bonus.Value)
@@ -142,21 +148,25 @@ func listed() -> void:
 		if statuses.has(kinds.get(int(link.BonusID), -1)) and not buffs.get_or_add(int(link.BuffClassID), []).has(kinds[int(link.BonusID)]): buffs[int(link.BuffClassID)].append(kinds[int(link.BonusID)])
 	for id: int in buffs: buffs[id].sort()
 	check(buffs.size() == PICTURES.data().buffs.size() and buffs.keys().all(func(id: int) -> bool: return PICTURES.buff_statuses(id) == buffs[id]), "every buff with a picture")
+	for id: String in PICTURES.data().auras:
+		for buff: Variant in PICTURES.data().auras[id].buffs: check(SOURCE.row("BuffClass", int(buff)).get("IsGood") == true and not PICTURES.buff_statuses(int(buff)).is_empty(), "%s: own BuffClass %d has an original picture" % [id, buff])
 	for id: String in PICTURES.skills():
 		var entry: Dictionary = PICTURES.skills()[id]
 		var bound: Dictionary = catalog.source523.bindings.skills.get(id, preload("res://scripts/skills/archived_rows523.gd").row_for(id))
-		check(int(bound.get("spell_id", bound.get("ID", -1))) == int(entry.spell_id), id + " is the bound spell")
+		check(int(bound.get("spell_id", bound.get("ID", -1))) == int(entry.spell_id) or id == "m523:spell:%d" % int(entry.spell_id), id + " is the bound spell")
 		for buff: Dictionary in entry.buffs:
 			check(SOURCE.row("BuffClass", int(buff.id)).get("IsGood") == false and PICTURES.buff_statuses(int(buff.id)).any(func(status_id: int) -> bool: return not PICTURES.status_rows(status_id).is_empty()), "%s: BuffClass %d has an original picture" % [id, buff.id])
 
 func auras() -> void:
 	var found: Dictionary = {}
 	for record: Dictionary in catalog.records:
-		var wanted: Array = sprites(PICTURES.aura_rows(catalog.source523.profiles.get(str(record.id), {})))
+		var wanted: Array = sprites(pictures.aura_rows(str(record.id)))
 		if not wanted.is_empty(): found[str(record.name)] = wanted
 	evidence["auras"] = found
 	var one: Dictionary = catalog.record_for("앱솔루트 배리어")
 	if not check(found.has("앱솔루트 배리어"), "the barrier aura is found in its own rows"): return
+	# A buff the game runs shows its picture, by the skill's own name.
+	for name: String in ["버서커", "버닝 하트", "매직 마스터(에이션트)", "인카네이션", "우라칸", "뱅가드", "카이저", "임페리얼 배리어", "프라이드"]: check(found.has(name), "%s has its own aura" % name)
 	world.active_skill_buffs = {"앱솔루트 배리어":{"skill_id":str(one.id), "remaining":30.0, "skill_stats":{}}}
 	var seen: Dictionary = await shown(world.player)
 	check(seen.get(22586) == true, "앱솔루트 배리어 stands on the player: %s %s" % [seen, pictures._absent])
@@ -169,6 +179,21 @@ func auras() -> void:
 	world.active_skill_buffs.clear()
 	pictures.tick(0.1)
 	check(live(world.player).is_empty(), "the aura ends with the buff")
+
+## A state may name a SpriteGroup: all its pictures stand on the body together.
+func groups_of_pictures() -> void:
+	var wanted: Dictionary = {76862:[28291, 28310], 76882:[28306, 28308], 83041:[27310, 27314], 84823:[27976, 27977, 27978], 83891:[27640, 27642], 88904:[28128, 28124, 28126]}
+	for buff: int in wanted:
+		world.patch523_npc_spells.player_buffs = {buff:{"id":buff, "remaining":50.0, "values":{}}}
+		var seen: Dictionary = {}
+		for i: int in 200:
+			seen = await shown(world.player, 0.05)
+			if seen.size() >= wanted[buff].size() or not pictures._absent.is_empty(): break
+		check(seen.keys() == wanted[buff] or pictures._absent.keys().any(func(sprite: int) -> bool: return wanted[buff].has(sprite)), "BuffClass %d shows its group: %s absent %s" % [buff, seen, pictures._absent])
+		if COOKED.available(): evidence["group_%d" % buff] = [seen.keys(), pictures._absent.duplicate()]
+		world.patch523_npc_spells.player_buffs = {}
+		pictures.tick(0.1)
+		check(live(world.player).is_empty(), "and ends with BuffClass %d" % buff)
 
 func player_states() -> void:
 	world.player.apply_stun(5.0)

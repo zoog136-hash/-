@@ -70,24 +70,34 @@ static func status_rows(status_id: int) -> Array:
 static func buff_statuses(buff_id: int) -> Array:
 	return data().buffs.get(str(buff_id), []).map(func(id: float) -> int: return int(id))
 
-## The aura rows of a skill's own self buffs.
-static func aura_rows(profile: Dictionary) -> Array:
+## The rows of what `skill_id`'s own buff lays on the caster. A learned upgrade
+## (버서커(라이징)) shows its own.
+func aura_rows(skill_id: String) -> Array:
+	var entry: Dictionary = _upgraded(data().auras, skill_id)
 	var result: Array = []
-	for buff: Dictionary in profile.get("buffs", []):
-		if buff.row.get("IsGood") != true: continue
-		for entry: Dictionary in buff.get("bonuses", []):
-			if entry.type.get("Name") == "StatusEffectID": result.append_array(status_rows(_int(entry.bonus.get("Value"))))
+	for buff: Variant in entry.get("buffs", []):
+		for status_id: int in buff_statuses(int(buff)):
+			for row: Dictionary in status_rows(status_id):
+				if not result.has(row): result.append(row)
 	return result
+
+## The entry of `skill_id`, or of the learned upgrade that replaces it.
+func _upgraded(entries: Dictionary, skill_id: String) -> Dictionary:
+	var entry: Dictionary = entries.get(skill_id, {})
+	var service: Variant = owner_ref.get_ref() if owner_ref != null else null
+	if entry.is_empty() or service == null or service.catalog == null: return entry
+	var last: float = -1.0
+	while last != float(entry.spell_id): # 세인트 카운터 -> (디바인) -> (슈프림)
+		last = float(entry.spell_id)
+		for id: String in entries:
+			if entries[id].get("requires") == entry.spell_id and int(service.catalog.learned.get(id, 0)) > 0: entry = entries[id]
+	return entry
 
 ## What `skill_id` shows on a target it put `kind` on ("" for a debuff without
 ## a control). A learned upgrade (쇼크 스턴(베테랑)) shows its own.
 func debuff_rows(skill_id: String, kind: String) -> Array:
-	var entry: Dictionary = skills().get(skill_id, {})
+	var entry: Dictionary = _upgraded(skills(), skill_id)
 	if entry.is_empty(): return []
-	var service: Variant = owner_ref.get_ref() if owner_ref != null else null
-	if service != null and service.catalog != null:
-		for id: String in skills():
-			if skills()[id].get("requires") == entry.spell_id and int(service.catalog.learned.get(id, 0)) > 0: entry = skills()[id]
 	var chosen: Dictionary = {}
 	for buff: Dictionary in entry.buffs:
 		if buff.kind == kind:
@@ -99,11 +109,6 @@ func debuff_rows(skill_id: String, kind: String) -> Array:
 	if not chosen.is_empty():
 		for status_id: int in buff_statuses(int(chosen.id)): result.append_array(status_rows(status_id))
 	return result
-
-func _profile(skill_id: String) -> Dictionary:
-	var service: Variant = owner_ref.get_ref() if owner_ref != null else null
-	if service == null or service.catalog == null or service.catalog.source523 == null: return {}
-	return service.catalog.source523.profiles.get(skill_id, {})
 
 ## A control was just put on `target` by `skill` (status_service.apply).
 func on_target(skill: Dictionary, target: Node2D, kind: String) -> void:
@@ -240,7 +245,7 @@ func _player_states(world: Node) -> String:
 func _wanted(world: Node) -> Dictionary:
 	var rows: Array = []
 	if world.hp <= 0: return {}
-	for buff: Variant in world.active_skill_buffs.values(): rows.append_array(aura_rows(_profile(str(buff.get("skill_id", "")))))
+	for buff: Variant in world.active_skill_buffs.values(): rows.append_array(aura_rows(str(buff.get("skill_id", "")).trim_prefix("approx523:")))
 	var ids: Array = world.patch523_npc_spells.player_buffs.keys()
 	for buff: Variant in world.active_item_buffs.values():
 		if buff is Dictionary and buff.get("source_buff_class") is Dictionary: ids.append(_int(buff.source_buff_class.get("ID")))
