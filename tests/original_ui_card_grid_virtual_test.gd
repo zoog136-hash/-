@@ -10,7 +10,7 @@ extends SceneTree
 ##   godot --headless --path <repo> --script res://tests/original_ui_card_grid_virtual_test.gd
 const PAGE=preload("res://scripts/ui/original_ui/source_main_change_page.gd")
 const FUSION=preload("res://scripts/ui/original_ui/source_main_card_fusion_window.gd")
-const CARDS=preload("res://scripts/card_draw_fusion.gd")
+const CARDS=preload("res://scripts/cards/card_fusion523.gd")
 var checks: int=0
 var failures: Array[String]=[]
 
@@ -116,8 +116,6 @@ func _fusion_list() -> void:
 	var eligible: Dictionary=spare.duplicate()
 	var excluded: Array[Dictionary]=[
 		{"sourceId":"single","grade":"희귀"},
-		{"sourceId":"pending","grade":"희귀","source_draw_pool_pending":true},
-		{"sourceId":"restricted","grade":"희귀","source_merge_out_disabled":true},
 		{"sourceId":"unique","grade":"유일"},
 		{"sourceId":"unowned","grade":"희귀"}]
 	for record: Dictionary in excluded:
@@ -125,6 +123,12 @@ func _fusion_list() -> void:
 		records.append(record)
 		if record.sourceId!="unowned":owned[id]=true
 		if record.sourceId!="single":spare[id]=1
+	# Not in a pack pool, or never a fusion result: material all the same.
+	for record: Dictionary in [{"sourceId":"pending","grade":"희귀","source_draw_pool_pending":true},{"sourceId":"restricted","grade":"희귀","source_merge_out_disabled":true}]:
+		records.append(record)
+		owned[CARDS.card_id(record)]=true
+		spare[CARDS.card_id(record)]=1
+		eligible[CARDS.card_id(record)]=1
 	hud.catalog_data={"변신":records}
 	hud.card_collection_state={"owned":{"변신":owned},"spare":{"변신":spare}}
 	var window=FUSION.new()
@@ -133,7 +137,7 @@ func _fusion_list() -> void:
 	window._collect()
 	var listed: Dictionary={}
 	for record: Dictionary in window._owned_records:listed[CARDS.card_id(record)]=1
-	check(window._owned_records.size()==400 and listed==eligible,"all 400 eligible identities appear, excluding singles and unavailable duplicates (no 150 cap)")
+	check(window._owned_records.size()==402 and listed==eligible,"all 402 eligible identities appear, excluding singles and unavailable duplicates (no 150 cap)")
 	var ordered: bool=true
 	for index: int in range(1,window._owned_records.size()):
 		var a: Dictionary=window._owned_records[index-1]
@@ -144,7 +148,7 @@ func _fusion_list() -> void:
 	check(ordered,"highest grade first, ties keep the catalog order")
 	window.filter_grade="희귀"
 	window._collect()
-	check(window._owned_records.size()==100 and window._owned_records.all(func(r: Dictionary) -> bool:return r.grade=="희귀" and eligible.has(CARDS.card_id(r))),"the grade filter runs over the whole eligible list")
+	check(window._owned_records.size()==102 and window._owned_records.all(func(r: Dictionary) -> bool:return r.grade=="희귀" and eligible.has(CARDS.card_id(r))),"the grade filter runs over the whole eligible list")
 	hud.free()
 
 func _original_setup(directory: String) -> void:
@@ -168,7 +172,7 @@ func _original_setup(directory: String) -> void:
 		records.append(row)
 		var id: String=CARDS.card_id(row)
 		owned[id]=true
-		if i<4:spares[id]=1 if i==1 else 4
+		if i<4:spares[id]=4 if i==3 else 1
 		if i in [4,5]:spares[id]=1
 	records.append({"sourceId":"upper","name":"결과","grade":"희귀"})
 	hud.catalog_data={"변신":records}
@@ -190,7 +194,7 @@ func _original_setup(directory: String) -> void:
 	check(is_equal_approx(pitch,150.0+original_gap),"roster pitch follows its own authored margin")
 	var tip: Dictionary=window._locate(window._scene,window._out,"Nd_Card/Label_Message")
 	check(tip.player.source_nodes[tip.offset].is_visible_in_tree() and window.last_result.filled.registered==0 and not window.last_result.filled.can_fuse,"entry waits for registration even when enough duplicates are owned")
-	check(window.last_result.filled.cards==4,"only eligible duplicate identities occupy the roster's grid slots")
+	check(window.last_result.filled.cards==6,"only eligible duplicate identities occupy the roster's grid slots")
 	var first: Node2D=_roster_check(window,grid,0)
 	check(first.current_state=="normal" and not first.selected,"an available original checkbox opens bright and unmarked")
 	var router:=PAGE.Router.new()
@@ -201,7 +205,7 @@ func _original_setup(directory: String) -> void:
 		var tap: Dictionary=router.route(event,point,[first])
 		check(tap.get("handled",false),"original material checkbox handles the finger")
 	await process_frame
-	check(window._registered==[CARDS.card_id(records[1])] and not window.last_result.filled.can_fuse,"one touch registers only the selected copy")
+	check(window._registered==[CARDS.card_id(records[0])] and not window.last_result.filled.can_fuse,"one touch registers only the selected copy")
 	window._auto_register()
 	grid=window._scrolls[roster.key].grid
 	var marked: Array[int]=[]
@@ -214,7 +218,7 @@ func _original_setup(directory: String) -> void:
 		quantities[id]=int(quantities.get(id,0))+1
 	var plans: Array=[]
 	for id: String in quantities:plans.append([id,quantities[id]])
-	check(marked==[0,1] and plans==[[CARDS.card_id(records[1]),1],[CARDS.card_id(records[2]),3]] and window.last_result.filled.can_fuse,"only the exact spendable identities in the grade plan are marked")
+	check(marked==[0,1,2,3] and plans==range(4).map(func(i: int) -> Array:return [CARDS.card_id(records[i]),1]) and window.last_result.filled.can_fuse,"only the exact spendable identities in the grade plan are marked")
 	var model:=CARDS.new()
 	model.configure(hud.catalog_data)
 	model.owned["변신"]=owned.duplicate()

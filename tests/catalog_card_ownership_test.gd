@@ -1,7 +1,7 @@
 extends SceneTree
 
 const QA=preload("res://tests/qa_class_selection.gd")
-const Cards=preload("res://scripts/card_draw_fusion.gd")
+const Cards=preload("res://scripts/cards/card_fusion523.gd")
 const Ownership=preload("res://scripts/ui/catalog_card_ownership.gd")
 var failures: Array[String]=[]
 var checks: int=0

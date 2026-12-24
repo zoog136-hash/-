@@ -206,7 +206,7 @@ func _fusion_rules() -> void:
 	var window=FUSION.new()
 	window._hud=weakref(hud)
 	window.category="변신"
-	check(window._available("고급")==6,"merge-restricted duplicates are not fusion materials")
+	check(window._available("고급")==8,"every duplicate is material, the one that never comes out of a fusion too")
 	window.grade="고급"
 	window._collect()
 	check(window._materials.is_empty() and not window._can_fuse(),"a fresh material page waits for a selection")

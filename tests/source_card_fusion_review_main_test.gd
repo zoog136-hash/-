@@ -61,7 +61,7 @@ func fusion_category(w: Node, category: String) -> void:
 	w.hud._close_workspace()
 	var material: String=""
 	for row: Dictionary in w.catalog_db[category]:
-		if row.get("grade")=="고급" and MIX._eligible(row):
+		if row.get("grade")=="고급":
 			material=CARDS.card_id(row)
 			if not material.is_empty(): break
 	if not check(not material.is_empty(),"installed original fusion material for "+category): return
@@ -161,7 +161,7 @@ func fusion_overflow(w: Node) -> bool:
 	var cards: RefCounted=w.card_draw_fusion
 	var material: String=""
 	for row: Dictionary in w.catalog_db["변신"]:
-		if row.get("grade")=="희귀" and MIX._eligible(row):
+		if row.get("grade")=="희귀":
 			material=CARDS.card_id(row)
 			if not material.is_empty():break
 	if not check(not material.is_empty() and POINTS.reward(w,"변신","희귀").get("ok",false),"exact source material and point-reward pool are available"):return false

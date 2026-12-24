@@ -3846,6 +3846,7 @@ func _refresh_card_controls() -> void:
 	var grade_name: String = source_grades[clampi(grade_index, 0, source_grades.size() - 1)]
 	var available: int = 0
 	var seen: Dictionary = {}
+	category_spare = _fusion_spares(category)
 	for raw: Variant in catalog_data.get(category, []) as Array:
 		if not (raw is Dictionary):
 			continue
@@ -3864,6 +3865,10 @@ func _refresh_card_controls() -> void:
 func _request_card_pack_draw() -> void:
 	if developer_tools_visible() and CARD_RULES.CATEGORIES.has(catalog_category):
 		card_pack_draw_requested.emit(catalog_category)
+
+## The copies a fusion may spend (card_fusion523.gd).
+func _fusion_spares(category: String) -> Dictionary:
+	return preload("res://scripts/cards/card_fusion523.gd").free_spares(card_collection_state.get("spare",{}).get(category,{}),card_collection_state.get("source_card_receipts",[]),category)
 
 func _request_card_fusion() -> void:
 	if card_fusion_grade_select == null or not CARD_RULES.CATEGORIES.has(catalog_category): return
@@ -3889,10 +3894,9 @@ func _confirm_card_fusion_request(category: String, grade_name: String, selectio
 	# Like the 11-card draw, several fusions can run at once (up to 10).
 	var available: int = 0
 	var seen: Dictionary = {}
-	var category_spare: Dictionary = (card_collection_state.get("spare",{}) as Dictionary).get(category,{}) as Dictionary
+	var category_spare: Dictionary = _fusion_spares(category)
 	for raw: Variant in catalog_data.get(category,[]) as Array:
 		if not raw is Dictionary or str((raw as Dictionary).get("grade","")) != grade_name: continue
-		if not preload("res://scripts/ui/original_ui/source_main_card_fusion_window.gd")._eligible(raw): continue
 		var identity: String = CARD_RULES.card_id(raw as Dictionary)
 		if identity.is_empty() or seen.has(identity): continue
 		seen[identity] = true
