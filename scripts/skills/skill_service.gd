@@ -303,6 +303,10 @@ func material_plan(skill: Dictionary) -> Dictionary:
 			physical_materials.append_array(original.requests)
 	return {"reason":"","spent":spent,"physical_ammo":physical_ammo,"physical_materials":physical_materials}
 
+## What an automatic cast must leave (auto_hunt_rules); 0 for casts by hand.
+var auto_reserve_hp: int = 0
+var auto_reserve_mp: int = 0
+
 func cost_reason(skill: Dictionary, quote_materials: bool = true) -> String:
 	if not str(skill.get("source523_block_reason", "")).is_empty(): return str(skill.source523_block_reason)
 	if bool(skill.get("runtime_blocked", false)): return Catalog.CURRENT.blocked_reason(skill)
@@ -312,6 +316,8 @@ func cost_reason(skill: Dictionary, quote_materials: bool = true) -> String:
 	if not ammo_reason.is_empty():return ammo_reason
 	if world.mp < int(skill.get("mp", 0)): return "MP 부족"
 	if world.hp <= int(skill.get("hp", 0)): return "HP 부족"
+	if auto_reserve_mp > 0 and int(skill.get("mp", 0)) > 0 and world.mp - int(skill.mp) < auto_reserve_mp: return "최소 잔여 MP"
+	if auto_reserve_hp > 0 and int(skill.get("hp", 0)) > 0 and world.hp - int(skill.hp) < auto_reserve_hp: return "최소 잔여 HP"
 	if skill.get("source523", {}).get("applied", []).has("mana") and world.mp >= world._effective_max_mp(): return "MP가 이미 가득 참"
 	return str(material_plan(skill).reason) if quote_materials else ""
 

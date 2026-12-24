@@ -16,7 +16,8 @@ extends "res://tests/native_complex_card_boxes_main_test.gd"
 ##    growth pays from, a ticket row to the tickets the mastery screen counts;
 ## 5. what else went back to the boxes on 2026-12-23 works as the original:
 ##    every 수련의 서 adds its mastery points from the bag, 기사단의 증표 pays
-##    its 17 permanent crafts, the 카탈리스트 and 염령의 장갑 are worn.
+##    its 17 permanent crafts, the 카탈리스트 and 염령의 장갑 are worn, each
+##    속성 무기 강화 주문서 (각인) raises its element on a weapon.
 ## Without the pack: SKIPPED.
 const MARKER := "MARKET_BOX_CONTENTS_OPEN_RESULT"
 const PK = preload("res://scripts/shop/source523_cash_packages.gd")
@@ -26,8 +27,11 @@ const STONE := 147672
 const TICKET := 184652
 const REFUSED_BEFORE: Array[int] = [111424, 111434, 111693, 111444, 111561, 111464, 111474, 111571, 111494, 112032]
 const STONE_OFFERS: Array[int] = [59343, 68081, 105618, 98388, 91974, 110853, 111424]
-## Offers whose boxes give 상급 수련의 서, 카탈리스트 and 염령의 장갑.
-const RETURNED_OFFERS: Array[int] = [80633, 92642, 68664]
+## Offers whose boxes give 상급 수련의 서, 카탈리스트, 염령의 장갑 and the
+## 속성 무기 강화 주문서 (각인).
+const RETURNED_OFFERS: Array[int] = [80633, 92642, 68664, 65142]
+const ELEMENT_BOX := 175632
+const ELEMENT_SCROLLS: Dictionary = {175582:"earth", 175592:"water", 175602:"fire", 175612:"wind"}
 const BOOK_BOXES: Array[int] = [168703, 267844, 267854]
 const TOKEN := 215394
 const TOKEN_BOX := 365071
@@ -66,6 +70,7 @@ func run() -> void:
 		await _books()
 		await _token()
 		_worn()
+		await _elements()
 	world.queue_free()
 	await _frames(2)
 	print(MARKER, " ", JSON.stringify({"checks": checks, "failures": failures, "offers": picked, "boxes": opened.size(), "given": given}))
@@ -96,7 +101,7 @@ func _listed_offers() -> void:
 			if spec.get("kind") == "gotcha": continue
 			for entry: Dictionary in spec.get("entries", []): stack.append(int(entry.item_class_id))
 			for entry: Dictionary in spec.get("removed_entries", []):
-				if int(entry.item_class_id) in [STONE, TICKET, TOKEN] + WORN.values() or not PK.mastery_spec(int(entry.item_class_id)).is_empty(): lacking.append([offer, id])
+				if int(entry.item_class_id) in [STONE, TICKET, TOKEN] + WORN.values() + ELEMENT_SCROLLS.keys() or not PK.mastery_spec(int(entry.item_class_id)).is_empty(): lacking.append([offer, id])
 	ck(offers > 50, "the shop lists its original offers: %d" % offers)
 	ck(blocked.is_empty(), "no listed offer holds a refused item: %s" % [blocked.slice(0, 8)])
 	ck(lacking.is_empty(), "no listed offer lacks a returned row: %s" % [lacking.slice(0, 8)])
@@ -294,6 +299,39 @@ func _worn() -> void:
 		world._equip_reference_in_slot(name + "@@@" + str(made[0]), slot)
 		ck(str(world.equipped_items.get(slot, {}).get("instance_id", "")) == str(made[0]), "%s is worn in %s" % [name, slot])
 		ck(int(world._equipment_attribute_bonus(ability)) == bare + 1, "%s adds 1 %s" % [name, ability])
+
+## Each scroll of the selection box, used from the bag in the original window.
+func _elements() -> void:
+	for id: int in ELEMENT_SCROLLS:
+		var entry: Dictionary = _row(ELEMENT_BOX, id)
+		if not ck(not entry.is_empty() and int(entry.amount) == 2, "the box holds %s ×2" % PK.label(id)): continue
+		var held: int = _amount(id)
+		var result: Dictionary = _give(ELEMENT_BOX, entry)
+		if not ck(result.get("ok", false) and _amount(id) == held + 2, "it gives the original stack of %s: %s" % [PK.label(id), result.get("reason", "")]): continue
+		var weapons: Array = world.item_instances.keys()
+		if not _issue(27, 1): continue
+		weapons = world.item_instances.keys().filter(func(uid: Variant) -> bool: return not uid in weapons)
+		var weapon: String = str(world.item_instances[weapons[0]].name) + "@@@" + str(weapons[0])
+		var proof: Dictionary = _proof(id)
+		world.gold = 2000000000
+		world.hud._close_workspace()
+		await _frames(2)
+		await world._activate_inventory_input(str(proof.name) + "@@@" + str(proof.uid))
+		await _frames(4)
+		var window: RefCounted = world.hud._original_enchant_window()
+		if not ck(window != null and window.select_target(weapon).get("ok", false), "%s opens the enhancement window for the weapon: %s" % [PK.label(id), world.hud.message_label.text]): continue
+		# The first seed under the original 30% chance.
+		var rng := RandomNumberGenerator.new()
+		for seed: int in range(1, 100):
+			rng.seed = seed
+			if rng.randf_range(0.0, 100.0) < 30.0:
+				world.rng.seed = seed
+				break
+		window._enchant_requested()
+		await _frames(2)
+		var made: Dictionary = world.item_instances.get(weapons[0], {})
+		ck(str(made.get("element", "")) == str(ELEMENT_SCROLLS[id]) and int(made.get("element_level", 0)) == 1 and _amount(id) == held + 1, "%s gives the weapon its element for one scroll: %s %s" % [PK.label(id), made.get("element", ""), world.hud.message_label.text])
+	world.hud._close_workspace()
 
 ## 2. 빛나는 성장 패키지's 성장 지원품 선택 상자 by touch.
 func _touch_case() -> void:

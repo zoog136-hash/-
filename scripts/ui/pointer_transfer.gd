@@ -6,6 +6,7 @@ signal capture_finished
 
 const L = preload("res://scripts/ui/reference_layout.gd")
 const UI = preload("res://scripts/ui/renewal_theme.gd")
+const PREFS = preload("res://scripts/ui/original_ui/source_option_prefs.gd")
 var hud: Node
 var pointer: int = -2
 var source: Dictionary = {}
@@ -247,7 +248,8 @@ func _input(event: InputEvent) -> void:
 				elif source.from == "inventory":
 					mode = "scroll" if absf(distance.y) > absf(distance.x)*1.25 and inside(_inventory_gesture_frame(),origin) else "cancel"
 				elif absf(distance.x) > absf(distance.y)*1.5:
-					mode = "page" if source.entry.is_empty() else "slide"
+					# 설정 > 퀵 슬롯 좌/우 드래그 잠금: the swipe does nothing.
+					mode = "cancel" if PREFS.setting(PREFS.DRAG_LOCK_KEY) else "page" if source.entry.is_empty() else "slide"
 				elif held < L.DETAIL_HOLD_SECONDS:
 					mode = "pull"
 				else:
