@@ -301,8 +301,8 @@ func _rows(window: Object, host: Dictionary, name: String) -> void:
 				await _reveal(window,button)
 				check(await _tap(window,button),"touch reaches "+button)
 				var after: String=window.row_value(key,found.get("default",""))
-				if key==Prefs.QUEST_FIRST_KEY:
-					check(after=="off" and host.hud.shown[-1].contains("퀘스트"),"퀘스트 몬스터 우선 탐색 answers why it stays Off")
+				if key in [Prefs.QUEST_FIRST_KEY,WINDOW.QUEST_RANK_KEY]:
+					check(after=="off" and host.hud.shown[-1].contains("퀘스트"),"퀘스트 몬스터 row answers why it stays Off: "+key)
 					continue
 				check(after!=before,"touching "+button+" changes "+key+": "+before+" -> "+after)
 				if key==WINDOW.NPC_NAMES_KEY:

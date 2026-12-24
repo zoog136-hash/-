@@ -90,6 +90,7 @@ const FRAME_SKIP_KEY="output/ListView_2/Panel_FrameSkip"
 const FLASH_KEY="output/ListView_2/Panel_Flash"
 ## 퀵슬롯 귀환 주문서 자동 변경: owned by World (saved per character).
 const RETURN_KEY="control/ListView_AutoControl/Panel_ItemAutoChange"
+const QUEST_RANK_KEY="game/Nd_Select/Nd_Rank/5"
 const UI_SCALE_KEY="sound/Content_1/UIScale"
 const RESET_ACTIONS: Dictionary={
 	"game/ListView/Panel_Reset/Btn_Move":"clear","control/ListView_AutoControl/Panel_8/Btn_Reset":"clear",
@@ -285,7 +286,7 @@ func row_value(key: String, fallback: Variant="") -> String:
 		UI_SCALE_KEY:return "100%"
 		RETURN_KEY:return "on" if _regional_return() else "off"
 		# No quest of this game stays in progress with monsters to kill.
-		Prefs.QUEST_FIRST_KEY:return "off"
+		Prefs.QUEST_FIRST_KEY,QUEST_RANK_KEY:return "off"
 		# Nothing chosen yet: show what the game does, not the authored mark.
 		Prefs.FPS_KEY:fallback="Normal"
 		Prefs.PAD_KEY,Prefs.SLOT_ORDER_KEY:fallback="on"
@@ -659,7 +660,7 @@ func choose(key: String, value: String) -> Dictionary:
 		SIMPLE_KEY:return _simple_objects_pressed(value=="on")
 		NPC_NAMES_KEY:return _npc_names_pressed(value=="on")
 		RETURN_KEY:return _regional_return_pressed(value=="on")
-		Prefs.QUEST_FIRST_KEY:return _say("퀘스트는 수락하면 바로 완료되어 우선할 퀘스트 몬스터가 없습니다")
+		Prefs.QUEST_FIRST_KEY,QUEST_RANK_KEY:return _say("퀘스트는 수락하면 바로 완료되어 우선할 퀘스트 몬스터가 없습니다")
 		QUALITY_KEY:
 			_store_visual({"effect_detail":"low" if value=="Low" else "full"})
 			Prefs.store(canonical,value)
