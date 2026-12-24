@@ -584,7 +584,7 @@ func monster_hits_ai(monster: TwilightMonster, actor: TwilightAiUser) -> void:
 	if world.rng.randf() >= 0.75:
 		actor.show_miss()
 		return
-	var damage: int = maxi(1, _variance(float(monster.attack_power)) - actor.damage_reduction)
+	var damage: int = maxi(1, _variance(float(monster.ai_user_power())) - actor.damage_reduction)
 	if actor.foe == null:
 		actor.foe = monster; actor.foe_kind = "monster"
 	actor.receive_damage(damage, "monster")

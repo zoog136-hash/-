@@ -64,7 +64,7 @@ func maximum_hp(actor: Node, base: int) -> int:
 	return base if bonus == 0 else maxi(1,base+bonus)
 
 func speed(actor: Node) -> float:
-	return maxf(.1,1.0+float(extension.actor_values(actor).get("MoveSpeedBonus",0))/1000000.0) if stats_enabled else 1.0
+	return extension.speed_factor(actor,"MoveSpeedBonus")
 
 func attribute_damage(actor: Node, channel: String) -> int:
 	if not stats_enabled: return 0
@@ -72,8 +72,8 @@ func attribute_damage(actor: Node, channel: String) -> int:
 	return int(float(values.get("Strength",0))*strength_damage) if channel == "melee" else int(float(values.get("Dexterity",0))*dexterity_damage) if channel == "ranged" else 0
 
 func accuracy(actor: Node, channel: String) -> int:
-	if not stats_enabled: return 0
 	var values: Dictionary = extension.actor_values(actor)
+	if not stats_enabled: return int(values.get("MeleeHit",0)) if channel == "melee" else 0
 	return int(float(values.get("Strength",0))*strength_accuracy) if channel == "melee" else int(float(values.get("Dexterity",0))*dexterity_accuracy) if channel == "ranged" else 0
 
 func sync_actor(actor: Node) -> void:

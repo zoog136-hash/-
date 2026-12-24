@@ -26,6 +26,8 @@ static func over(base: RefCounted, spans: Dictionary, files: Dictionary={}, wide
 		if listed==null:return null
 		extra.merge(listed.manifest.scenes)
 	extra.merge(wider)
+	# A window that already reads wider records keeps them.
+	if "_extra" in base:extra.merge(base._extra)
 	var value: Dictionary=base.manifest.duplicate()
 	value.scenes=base.manifest.scenes.duplicate()
 	value.scenes.merge(extra,true)

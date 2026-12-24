@@ -36,6 +36,37 @@ func _finish(extra: Dictionary = {}) -> void:
 	quit(0 if failures.is_empty() else 1)
 
 ## A real touch at the centre of an original button's own touch area.
+## 지역 정보: the visible rows are there at once with their places and list
+## length; the rows below and the item pictures follow in the next frames.
+func _check_area_info(tab: Object) -> void:
+	var picked: int = int(tab._selected)
+	var chosen: Dictionary = {}
+	for area: Dictionary in tab.AREAS.areas(tab._world_id):
+		var found: Array = tab.AREAS.monsters(tab._world_id, int(area.area_id), tab._field.get_ref())
+		if found.size() > 12 and tab.AREAS.drops(int(found[0].npc_id)).size() > 8: chosen = {"id": int(area.area_id), "monsters": found}; break
+	check(not chosen.is_empty(), "an area with a long monster list")
+	if chosen.is_empty(): return
+	tab._selected = chosen.id
+	tab._popup_monster = -1
+	check(tab.open_area_info().get("ok", false), "지역 정보 opens")
+	var lists: Dictionary = tab._popup_content
+	var first: Vector2 = lists.drops.rows[0][1].position
+	var length: float = lists.monsters.min
+	check(lists.monsters.rows.size() >= 5 and lists.monsters.rows.size() < chosen.monsters.size() and length < 0.0, "only the visible monsters are built in the opening frame: %d of %d" % [lists.monsters.rows.size(), chosen.monsters.size()])
+	for _frame: int in 120:
+		await process_frame
+		if tab._popup_waiting.is_empty(): break
+	var drops: int = tab.AREAS.drops(tab._popup_monster).size()
+	var pictures: int = 0
+	for row: Array in lists.drops.rows:
+		var slot: Dictionary = tab.NamedTree.locate(row[1], row[2], "Common_Slot/Sp_IconSample")
+		if slot.get("ok", false) and slot.player.source_nodes[slot.offset].visible: pictures += 1
+	check(lists.monsters.rows.size() == chosen.monsters.size() and lists.drops.rows.size() == drops and pictures > 0, "every row and the item pictures follow: %d rows, %d pictures" % [lists.drops.rows.size(), pictures])
+	check(lists.drops.rows[0][1].position == first and is_equal_approx(lists.monsters.min, length), "nothing moves when they arrive")
+	tab.close_area_info()
+	check(tab._popup_waiting.is_empty() and not tab.area_info_open(), "closing leaves nothing to build")
+	tab._selected = picked
+
 func _touch(node: CanvasItem) -> bool:
 	if not node.has_meta("source_button"): return false
 	var area: Variant = node.get_meta("source_button").get("_input_area")
@@ -303,6 +334,7 @@ func _run() -> void:
 				check(etc_off is CanvasItem and await _touch(etc_off) and bool(tab.npc_shown.etc) and tab.npc_markers.size() > before, "touching 기타 adds the other NPCs' markers: %d -> %d" % [before, tab.npc_markers.size()])
 				var shop_on: Variant = area_player.source_nodes.get(tab._offset("CheckBox_Area/Btn_Shop_On"))
 				check(shop_on is CanvasItem and await _touch(shop_on) and not tab.npc_markers.any(func(marker: Dictionary) -> bool: return marker.kind == "shop"), "touching 상인 hides the shop markers")
+				await _check_area_info(tab)
 			# 월드맵 / 던전: the original Map_Tab_World / Map_Tab_Dungeon with the
 			# UIMapShortcut markers; a marker tap offers the area's move.
 			var overview: Variant = presenter.call("overview")

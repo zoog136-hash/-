@@ -205,7 +205,7 @@ func market_purchase_restrictions(offer: Dictionary) -> Array:
 	# User rule (not an original row): see CashMarket.ONCE_PER_CHARACTER.
 	var purchase_id: int = int(offer.purchase.ID)
 	if CashMarket.once_per_character(purchase_id): return rows + [CashMarket.once_restriction(purchase_id)]
-	if not rows.any(_daily_market_count): return rows
+	if CashMarket.KEEPS_DAILY_LIMIT.has(purchase_id) or not rows.any(_daily_market_count): return rows
 	var payment: Dictionary = offer.payment
 	var unit: int = int(payment.get("UnitID", 0))
 	if unit == CashMarket.STORE_UNIT:

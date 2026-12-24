@@ -50,7 +50,7 @@ const ITEM_VALUES := {
 }
 const SKILL_VALUES := {
 	"hp":["최대 HP",""], "mp":["최대 MP",""], "hpPct":["최대 HP","%",100.0], "mpPct":["최대 MP","%",100.0],
-	"referenceArmor":["AC",""], "mr":["MR",""], "dg":["근거리 회피력",""], "er":["원거리 회피력",""], "sp":["SP",""],
+	"referenceArmor":["AC",""], "def":["AC","",-1.0], "mr":["MR",""], "dg":["근거리 회피력",""], "er":["원거리 회피력",""], "sp":["SP",""],
 	"meleeDamage":["근거리 대미지",""], "rangedDamage":["원거리 대미지",""],
 	"meleeHit":["근거리 명중",""], "rangedHit":["원거리 명중",""], "magicHit":["마법 명중",""],
 	"meleeCrit":["근거리 치명타","%"], "rangedCrit":["원거리 치명타","%"], "magicCrit":["마법 치명타","%"], "meleeCritDamage":["근거리 치명타 대미지",""],
@@ -198,6 +198,8 @@ static func _effect_description(effect: Dictionary, weapon_matches: bool = true)
 	var source: Dictionary=effect.get("source_buff_class",{})
 	var body: String=desc(int(source.get("EffectDescID",0))) if effect.get("passive",false) else ""
 	if body.is_empty(): body = str(effect.get("desc",""))
+	if body.is_empty(): body = desc(int(source.get("EffectDescID",0)))
+	body = body.strip_edges()
 	var lines := PackedStringArray()
 	if not weapon_matches:
 		lines.append("무기 장착 조건을 충족해야 적용됩니다.")
@@ -212,6 +214,17 @@ static func _effect_description(effect: Dictionary, weapon_matches: bool = true)
 		_append_values(lines, effect, ITEM_VALUES)
 	if not body.is_empty(): lines.append(body)
 	return "\n".join(lines)
+
+## A skill's running effect carries no words of its own: the original
+## BuffClass row its icon comes from (EffectDescID) gives them.
+func _worded(effect: Dictionary) -> Dictionary:
+	if not effect.has("skill_id") or effect.has("source_buff_class") or not str(effect.get("desc","")).is_empty():return effect
+	var from: Array=_skill_source(effect)
+	var identity: Dictionary=SkillImages._skill_buff_identity(effect,from[0],from[1])
+	if not identity.has("id"):return effect
+	var worded: Dictionary=effect.duplicate()
+	worded["desc"]=desc(int(Rows.row("BuffClass",int(identity.id)).get("EffectDescID",0)))
+	return worded
 
 ## The one line of a list row: the first value, or the first `row_values`
 ## values of an effect that must show more than one.
@@ -268,7 +281,7 @@ func _fill(root: Node2D, out: Dictionary) -> Dictionary:
 		var remaining: float=float(effect.get("remaining",-1.0))
 		var spec: Dictionary={"Panel/Btn_Normal":{"activate":select},"Panel/Btn_Pressed":{"exclude":true},"Panel/Btn_Disabled":{"exclude":true},
 			"Btn_Normal/Label_Exp":{"role":"source_text","text":str(effect.get("display_name",key))},
-			"Btn_Normal/Label_Content":{"role":"source_text","text":_row_text(effect)},
+			"Btn_Normal/Label_Content":{"role":"source_text","text":_row_text(_worded(effect))},
 			"Btn_Normal/Lable_Info":{"role":"source_text","text":remaining_text(remaining)} if remaining>=0.0 else {"visible":false},
 			"Btn_Normal/Lable_Id":{"visible":false},
 			"Slot/Btn":{"activate":select},
@@ -291,16 +304,17 @@ func _fill(root: Node2D, out: Dictionary) -> Dictionary:
 	_watch(root)
 	return {"ok":true,"tab":tab,"rows":rows.size(),"icons":icons}
 
-## The effect's original BuffClass ON icon, as the HUD buff row resolves it.
-func _icon(scene: Node2D, out: Dictionary, effect: Dictionary) -> bool:
+## [the 523 skill source, the skill's record] the effect's BuffClass is read by.
+func _skill_source(effect: Dictionary) -> Array:
 	var owner: Object=world()
 	var service: Variant=owner.get("original_skills") if owner!=null else null
-	var source: RefCounted=null
-	var record: Dictionary={}
-	if service is Object and (service as Object).get("catalog")!=null:
-		source=(service as Object).get("catalog").get("source523")
-		if owner.has_method("_skill_record"):record=owner.call("_skill_record",str(effect.get("skill_id","")))
-	var info: Dictionary=SkillImages.describe_spell_class_row(effect.source_spell_class) if effect.get("source_spell_class") is Dictionary else SkillImages.describe_buff(effect,"OnIconID",source,record)
+	if not service is Object or (service as Object).get("catalog")==null:return [null,{}]
+	return [(service as Object).get("catalog").get("source523"),owner.call("_skill_record",str(effect.get("skill_id",""))) if owner.has_method("_skill_record") else {}]
+
+## The effect's original BuffClass ON icon, as the HUD buff row resolves it.
+func _icon(scene: Node2D, out: Dictionary, effect: Dictionary) -> bool:
+	var from: Array=_skill_source(effect)
+	var info: Dictionary=SkillImages.describe_spell_class_row(effect.source_spell_class) if effect.get("source_spell_class") is Dictionary else SkillImages.describe_buff(effect,"OnIconID",from[0],from[1])
 	if not info.get("texture") is Texture2D:return false
 	var located: Dictionary=_locate(scene,out,"Slot/Sp_IconSample")
 	if not located.get("ok",false):return false
@@ -362,7 +376,7 @@ func _show_details() -> Dictionary:
 	if effect.get("passive",false) and receiver!=null and receiver.has_method("passive_buff_detail_values"):
 		effect=effect.duplicate()
 		effect.merge(receiver.passive_buff_detail_values(str(effect.get("skill_id",""))),true)
-	var description: String=_effect_description(effect, weapon_matches)
+	var description: String=_effect_description(_worded(effect), weapon_matches)
 	var wrapped: Dictionary=TEXT_WRAP.lines(text.original_font,description,int(text.original_options.fontSize),text.original_size.x)
 	var lines: PackedStringArray=wrapped.lines if wrapped.get("ok",false) else description.split("\n")
 	if not _grow_text(text,lines):return _hide_details()

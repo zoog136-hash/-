@@ -139,7 +139,8 @@ func fixture() -> void:
 ## Actors taken back so far: gone from their slot without having been beaten.
 var _held: Dictionary={}
 var _taken: int=0
-var _beaten: Dictionary={}
+var _beaten: int=0
+var _walked: float=0.0
 func watch() -> void:
 	for id: int in _held:
 		if not is_instance_valid(_held[id][0]) and not _held[id][1]:_taken+=1
@@ -148,8 +149,7 @@ func watch() -> void:
 		if is_instance_valid(slot.monster):now[slot.monster.get_instance_id()]=[slot.monster,slot.monster.dead]
 	_held=now
 
-func _on_beaten(monster: TwilightMonster) -> void:
-	_beaten[monster.life_id if monster.get("life_id")!=null else monster.get_instance_id()]=true
+func _on_beaten(_monster: TwilightMonster) -> void:_beaten+=1
 
 func near_count() -> int:
 	return world.field_population.slots.filter(func(slot: Dictionary) -> bool:return is_instance_valid(slot.monster) and not slot.monster.dead and slot.monster.global_position.distance_to(world.player.global_position)<=1800.0).size()
@@ -157,9 +157,15 @@ func near_count() -> int:
 func wait(seconds: float) -> void:
 	var until: int=Time.get_ticks_msec()+int(seconds*1000)
 	while Time.get_ticks_msec()<until:
-		world.hp=world._effective_max_hp()
+		var at: Vector2=world.player.global_position
 		await process_frame
+		_walked+=world.player.global_position.distance_to(at)
 		watch()
+
+## Before every physics step of the whole run, jumps and other waits included:
+## thirty monsters beat a standing player between two rendered frames.
+func keep_alive() -> void:
+	if is_instance_valid(world):world.hp=1000000
 
 func ground(slot: Dictionary) -> Vector2:
 	var field: Object=world.field_map
@@ -181,6 +187,12 @@ func play() -> void:
 	if not check(QA.enter_game(world,"기사"),"actual Main starts"):return
 	await QA.wait_for_aden_source(self,world)
 	world.level=99
+	# An AI user may beat the hurt boss while it is measured; then it is rightly
+	# gone for its hours.
+	world.ui_preferences["ai_users_enabled"]=false
+	world.ai_users.clear_actors()
+	physics_frame.connect(keep_alive)
+	process_frame.connect(keep_alive)
 	var population: Node=world.field_population
 	var rows: Dictionary=boss_rows()
 	var order: Array=rows.keys()
@@ -220,7 +232,7 @@ func play() -> void:
 		await jump(far[0][1])
 		await wait(3.0)
 		check(not is_instance_valid(slot.monster),"%d is taken back"%place[0])
-		# AI users and its own recovery may change it once it stands there again.
+		# Its own recovery may change it once it stands there again.
 		var saved: int=int(population.boss_director.state_for(str(world.field_map.data.map_id),slot.region).hp)
 		await jump(place[1])
 		var until: int=Time.get_ticks_msec()+15000
@@ -244,14 +256,22 @@ func play() -> void:
 			if world._current_weapon_type()=="한손검":break
 	world.player.set_auto_enabled(true)
 	_taken=0
-	_beaten.clear()
-	for slot: Dictionary in population.slots:
-		if is_instance_valid(slot.monster) and not slot.monster.died.is_connected(_on_beaten):slot.monster.died.connect(_on_beaten)
-	var start: Vector2=world.player.global_position
-	await wait(AUTO_SECONDS)
+	_beaten=0
+	_walked=0.0
+	# Its targets have 1 HP left: a boss would take the whole minute, and this is
+	# about places that empty and fill again.
+	var ends: int=Time.get_ticks_msec()+int(AUTO_SECONDS*1000)
+	while Time.get_ticks_msec()<ends:
+		var target: Variant=world.auto_target
+		if is_instance_valid(target) and target is TwilightMonster and not target.dead:
+			target.hp=1
+			if not target.died.is_connected(_on_beaten):target.died.connect(_on_beaten)
+		await wait(0.1)
 	world.player.set_auto_enabled(false)
-	evidence.auto_hunt={"beaten":_beaten.size(),"taken":_taken,"moved":int(world.player.global_position.distance_to(start)),"near":near_count()}
-	check(_beaten.size()>0 and _taken<=20 and near_count()>0,"auto hunting does not build them again and again: %s"%[evidence.auto_hunt])
+	evidence.auto_hunt={"beaten":_beaten,"taken":_taken,"walked":int(_walked),"near":near_count()}
+	# Those it walks away from leave (about 20 in 1500 px), and no more than that.
+	check(not world.death_recovery.blocked(),"the player is alive")
+	check(_beaten>=5 and _taken<=10+_walked/50.0 and near_count()>0,"auto hunting does not build them again and again: %s"%[evidence.auto_hunt])
 	# The time of one sweep that takes actors back.
 	var costs: Array=[]
 	for place: Array in visited.slice(0,8):
@@ -264,5 +284,7 @@ func play() -> void:
 		costs.append([mini(held,population.RELEASES_PER_SWEEP),Time.get_ticks_usec()-started])
 		world.player.global_position=place[1]
 	evidence.release_usec=costs
+	physics_frame.disconnect(keep_alive)
+	process_frame.disconnect(keep_alive)
 	world.queue_free()
 	await process_frame
