@@ -1615,9 +1615,10 @@ func _equipment_inven_sum(key: String) -> float:
 	if not _stat_memo.has(memo_key): _stat_memo[memo_key] = _equipment_inven_sum_uncached(key)
 	return _stat_memo[memo_key]
 
-## Sums over the worn items alone, kept while every worn slot still ends on the
-## same checked row (its entry, record, rank, blessing, rules and archive are
-## compared there) under the same policy. Each hit added up the same twenty
+## Sums over the worn items alone (_worn_records_for_stats), kept while every
+## worn slot still ends on the same checked row (its entry, record, rank,
+## blessing, rules and archive are compared there) under the same policy and the
+## equipped records were not rebuilt (stones of slots 2 and 3, weapon type). Each hit added up the same twenty
 ## items again for every attribute, enchant and option it asked for. Buffs,
 ## collections, cards and other owners are never in here: callers add them.
 ## Only inside a stat scope or a hit, where the slots are checked once anyway;
@@ -1647,6 +1648,8 @@ func _current_worn_sums() -> Dictionary:
 		var checked: Variant = _worn_checked_rows.get(slot)
 		if not (checked is Array and is_same(checked[0], worn) and is_same(checked[1], _worn_stat_rows.get(slot))): return {}
 		rows.append(checked[1])
+	# Stones of slots 2 and 3 and the weapon-type row: a new list on each rebuild.
+	rows.append(equipment_extra_records_cache)
 	var policy: Dictionary = PATCH523_ENHANCE.policy()
 	var same: bool = _worn_sums_rows.size() == rows.size() and is_same(policy, _worn_sums_policy)
 	if same:
@@ -14797,7 +14800,6 @@ func _all_equipped_records() -> Array[Dictionary]:
 	equipment_records_dirty=false
 	equipment_record_rebuilds+=1
 	var extra: Array[Dictionary] = []
-	equipment_extra_records_cache=extra
 	var records: Array[Dictionary] = []
 	for category: String in ["변신", "마법인형", "성물"]:
 		var value: Variant = equipped_catalog.get(category, {})
@@ -14837,6 +14839,7 @@ func _all_equipped_records() -> Array[Dictionary]:
 	equipment523_records_cache = equipment523.records(self)
 	records.append_array(equipment523_records_cache)
 	equipment_records_cache=records
+	equipment_extra_records_cache=extra
 	equipment_worn_totals=_worn_totals(records)
 	# KarmaLife, 최대 HP % and 아데나 드롭량 in the fields their owners already sum.
 	var worn_fields: Dictionary={}

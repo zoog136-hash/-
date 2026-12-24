@@ -51,6 +51,7 @@ func run() -> void:
 			weight()
 			haste()
 			yahi()
+			kept_sums()
 			hot_path()
 			await old_save()
 		world.queue_free()
@@ -447,6 +448,25 @@ func yahi() -> void:
 	world._equip_or_acquire_item(world.item_instances[second].record, false, second, "ring2")
 	check(not world._is_instance_equipped(second), "a second 야히의 반지 is refused")
 	check(int(row(178784, "MaxEquipCount")) == 1 and world.hud.message_label.text.contains("1개까지만"), "and says why: %s" % world.hud.message_label.text)
+
+## A stat scope keeps the worn sums between hits: a stone of slot 2 or 3 and a
+## weapon-type row must still count in the next one, and stop when gone.
+func kept_sums() -> void:
+	bare()
+	var stone: String = grant(323783)
+	var plain: int = scoped_damage()
+	check(world.domination_stones.equip(stone, 2).get("ok", false), "오만의 지배석 in slot 3")
+	same(scoped_damage() - plain, row(323783, "MeleeDamage"), "slot 3 counts in the next stat scope")
+	world.domination_stones.unequip(2)
+	world._invalidate_equipment_static()
+	same(scoped_damage(), plain, "and stops when it is taken out")
+
+func scoped_damage() -> int:
+	world._all_equipped_records()
+	world._stat_memo_begin()
+	var damage: int = world._melee_damage_stat()
+	world._stat_memo_end()
+	return damage
 
 ## The sums are kept: reading them again rebuilds nothing.
 func hot_path() -> void:
