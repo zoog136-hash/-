@@ -177,6 +177,11 @@ static func raw_allowed(selected: Dictionary) -> bool:
 	if raw_effects_in_play: return true
 	return str(selected.get("consumer","")) in RAW_WARM_CONSUMERS and raw_warmed_sprites.has(int(selected.get("sprite_id",-1)))
 
+## Sprites that declare two actions (0 and 3) which draw the same frames, layers,
+## places and times in all 8 facings: which one is asked makes no difference.
+## 발라카스의 갑옷's 발라카스의 진노 23866, 오림의 흔적's flames 27307 and 27326.
+const SAME_PICTURE_ACTIONS: Dictionary = {23866:0, 27307:0, 27326:0}
+
 ## Action selection from the cooked pack's cook-time action domains (same
 ## rules as below: dummy exclusion, sole or declared action in the domain,
 ## compiled inputs present), without reading the bank manifest.
@@ -185,7 +190,7 @@ static func _cooked_action(index: Dictionary, sprite: int, explicit_action: int)
 	if index.excluded.has(key): return fail("current523_effect_source_declared_dummy",index.excluded[key])
 	var domain: Variant = index.domains.get(key)
 	if not domain is PackedInt32Array: return fail("current523_effect_complete_original_action_domain_missing")
-	var action: int = explicit_action
+	var action: int = explicit_action if explicit_action >= 0 else int(SAME_PICTURE_ACTIONS.get(sprite,-1))
 	if action < 0:
 		if domain.size() != 1: return fail("current523_effect_original_action_selection_not_unique")
 		action = int(domain[0])
@@ -210,7 +215,7 @@ static func _action(options: Dictionary, sprite: int, explicit_action: int = -1)
 	for id: Variant in domain.action_ids:
 		if not BANK.integer(id): return fail("current523_effect_original_action_domain_invalid")
 		ids.append(int(id))
-	var action: int = explicit_action
+	var action: int = explicit_action if explicit_action >= 0 else int(SAME_PICTURE_ACTIONS.get(sprite,-1))
 	if action < 0:
 		# Existing source-overlay consumer contract requires a sole original
 		# action; a partial compiled bank must never turn many actions into one.
