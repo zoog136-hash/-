@@ -42,6 +42,8 @@ static func install(catalog) -> void:
 		if entry.has("summary"):
 			record["desc"] = str(entry.summary)
 			record["runtime_desc"] = record.desc
+		if entry.has("note"): # after the amount read from the rows
+			for field: String in ["desc", "runtime_desc"]: record[field] = (str(record.get(field, "")) + " " + str(entry.note)).strip_edges()
 		if record.has("design_provenance"):
 			for field: String in entry.get("set", {}).keys() + ["local_kind"]:
 				record.design_provenance[field] = {"value":record.get(field), "status":"original523", "basis":str(entry.rows)}

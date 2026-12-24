@@ -143,6 +143,11 @@ func water_life() -> void:
 	var bare: int = heal_of(CURE)
 	give_water_life()
 	check(heal_of(CURE) == bare * 2 and not world.active_skill_buffs.has(NATURE), "엘리멘탈 큐어 under it heals twice and ends it: %d" % bare)
+	bare = int((world._ranged_normal_damage_stat() + 1) * read_value(77881, "HPRestorationByWeaponPercent") / 1000000.0)
+	give_water_life()
+	check(heal_of(AQUA) >= bare * 2 and not world.active_skill_buffs.has(NATURE), "아쿠아 애로우 too: %d" % bare)
+	var text: String = str(catalog.resolve(catalog.record_for(NATURE)).runtime_desc)
+	check(text.contains("%d~%d" % [least, most]) and text.count("%d%%" % (read_value(44942, "SpellHitProbabilityBase") / 10000)) == 1 and text.contains("%d초" % read_value(44942, "SpellBuffDuration")), "its text names both: " + text)
 	# Refusals keep it and cost nothing.
 	give_water_life()
 	world.hp = world._effective_max_hp()
@@ -484,6 +489,10 @@ func guardian_life() -> void:
 	skills.summons.tick(0.01)
 	var aura: Array = [skills.stat("stunAccuracy") - before[0], skills.stat("referenceReductionIgnore") - before[1]]
 	check(aura == [buff_value(59582, "HitSpecialResistance") / 10000.0, float(buff_value(59582, "PierceDamageReduction"))], "the aura 59582: %s" % [aura])
+	skills.summons.command("dismiss")
+	check(skills.stat("stunAccuracy") == before[0] and not world.active_skill_buffs.has(GUARDIAN), "dismissed: no aura left")
+	summon()
+	skills.summons.tick(0.01)
 	world._save_game(true)
 	world._load_game(false)
 	skills.summons.tick(0.01)
