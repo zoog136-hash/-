@@ -1275,6 +1275,7 @@ func enter_source_land_loading(land_id: int, bounds: Array, waive: Array = CONTE
 ## and the non-entry declarations do not hold; MinLevel is still judged). Only a cell change
 ## into the portal cell fires it: arriving on one (or standing on it while
 ## the travel cooldown runs) does not, and auto hunting never walks through.
+const HALL_DOORS=preload("res://scripts/maps/judgement_hall_doors523.gd")
 const PORTAL_DEF=preload("res://scripts/resources/current523_definition_rows.gd")
 var _portal_cells_land: int=-2147483647
 var _portal_cells: Dictionary={}
@@ -1310,6 +1311,7 @@ func source_portal_cells() -> Dictionary:
 	if PORTAL_DEF.not_installed() or PORTAL_DEF.row_count("Portal")<=0: return _portal_cells
 	for row: Dictionary in PORTAL_DEF.related("Portal","SourceLandID",land):
 		if int(row.get("TargetTerritoryID",0))>0: _portal_cells[Vector2i(int(row.SourceX),int(row.SourceY))]=int(row.ID)
+	_portal_cells.merge(HALL_DOORS.cells(land))
 	return _portal_cells
 
 ## Called by the world's field trigger tick. Returns the walk-in result when
@@ -1348,8 +1350,8 @@ func use_walk_in_portal(id: int) -> Dictionary:
 
 func _use_walk_in_portal_impl(id: int, loading: bool) -> Dictionary:
 	var world: Node=_world()
-	var portal: Dictionary=PORTAL_DEF.row("Portal",id)
-	var territory: Dictionary=PORTAL_DEF.row("Territories",int(portal.get("TargetTerritoryID",0))) if not portal.is_empty() else {}
+	var portal: Dictionary=PORTAL_DEF.row("Portal",id) if id>0 else {}
+	var territory: Dictionary=PORTAL_DEF.row("Territories",int(portal.get("TargetTerritoryID",0))) if not portal.is_empty() else HALL_DOORS.arrival(id)
 	if territory.is_empty():
 		last_walk_in_portal={"ok":false,"id":id,"reason":"포탈 도착 지역(Territories) 원본 행이 없습니다"}
 		return last_walk_in_portal

@@ -26,6 +26,7 @@ const ALTAR_LEVEL: int=80
 ## Portal rows: 켄트 성 던전 1 -> 2, 기란감옥 1 -> 2, 야수 훈련장 -> 마수군왕의
 ## 집무실 and back.
 const STAIRS: Array=[[43892,15083,43902],[47742,19552,47752],[61,0,63],[47583,18373,47513],[47513,18493,47583]]
+const DOORS=preload("res://scripts/maps/judgement_hall_doors523.gd")
 const SPAWNS=preload("res://scripts/maps/current523_source_spawns.gd")
 ## Sunday 2026-12-27 12:00 KST.
 const SUNDAY_NOON: int=1798340400
@@ -113,6 +114,7 @@ func play() -> void:
 		for altar: Array in ALTARS: await by_altar(altar)
 		for stair: Array in STAIRS: await by_stair(stair)
 		await summit()
+		for index: int in DOORS.PAIRS.size(): await hall(index)
 	world.queue_free();await process_frame
 
 func review() -> Control:
@@ -185,6 +187,35 @@ func by_npc(route: Array) -> void:
 	await process_frame
 	evidence.append([listed.name,route[0],here(),price+7-world.gold,str(world._aden_play_controller().get("problem")).left(160)])
 	check(here()==int(route[2]) and world.gold==7,"%s: Land %d for %d adena, at Land %d with %d left"%[listed.name,route[2],price,here(),world.gold])
+
+## 대법관의 심판장: walked into from each 군왕 office and back, step by step.
+func hall(index: int) -> void:
+	var pair: Array=DOORS.PAIRS[index]
+	world.level=95
+	if not await go(pair[0],box(pair[2])): return
+	var controller: RefCounted=world._aden_play_controller()
+	world.portal_cooldown=0.0
+	world.level=69
+	check(not controller.use_walk_in_portal(-(index*2+1)).ok and here()==int(pair[0]),"office %d: level 69 stays out"%pair[0])
+	world.level=95
+	for way: Array in [[pair[1],DOORS.HALL,"in"],[pair[3],int(pair[0]),"out"]]:
+		var field: Object=world.field_map
+		var door: Vector2=field.coordinates.to_world(Vector2(int(way[0][0]),int(way[0][1])+1))
+		check(field.walkable(door) and not field.path(world.player.global_position,door).is_empty(),"office %d: the door %s can be walked to from the arrival"%[pair[0],way[2]])
+		world.portal_cooldown=0.0
+		controller.step_source_portal()
+		check(here()!=int(way[1]),"office %d: the arrival itself is no door"%pair[0])
+		var side: float=1.0 if way[2]=="in" else -1.0
+		for x: int in [3,2,1,0]:
+			world.player.global_position=field.coordinates.to_world(Vector2(int(way[0][0])-side*x,int(way[0][1])+1))
+			world.portal_cooldown=0.0
+			controller.step_source_portal()
+			if here()==int(way[1]): break
+		await process_frame
+		check(here()==int(way[1]),"office %d: a walk through the door leads %s: Land %d %s"%[pair[0],way[2],here(),str(controller.last_walk_in_portal.get("reason","")).left(160)])
+	evidence.append(["심판장",pair[0],here()])
+
+func box(cells: Array) -> Array: return [cells[0],cells[1],int(cells[0])+int(cells[2])-1,int(cells[1])+int(cells[3])-1]
 
 ## 지배의 탑 입구 -> 정상 (user decision 2026-12-24 "지배는 열어"): the lobby's
 ## portal takes a second 500,000 of its own, and nothing when it refuses.
