@@ -83,8 +83,8 @@ func _clock(now: Dictionary) -> String:
 func _write_clock(now: Dictionary) -> void:
 	var at: Dictionary=_locate(_scene,_out,"Time/Label")
 	if not at.get("ok",false):return
-	var label: Variant=at.player.source_nodes[at.offset].get_meta("source_text",null)
-	if label is Node:label.set_source_text(_clock(now))
+	var node: Node=at.player.source_nodes[at.offset]
+	if node.has_meta("source_text"):node.get_meta("source_text").set_source_text(_clock(now))
 
 func _spec() -> Dictionary:
 	var war: Object=_war()
