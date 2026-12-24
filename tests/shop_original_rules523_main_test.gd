@@ -884,7 +884,8 @@ func _sales(runtime) -> void:
 		next["sell"] = [{"name":off_list,"id":"","keep":0,"identity":auto._identity(off_list,"")}]
 		auto.state = next
 		var plan: Dictionary = auto.preview("sell")
-		check(not plan.get("ok",true) and str(plan.get("reason","")).contains("원본 매입 목록"), "automatic selling refuses a saved target %s (not on the BuyList): %s" % [off_list, str(plan.get("reason",""))])
+		# 2026-12-24: skipped with its reason; it no longer fails the other targets.
+		check(plan.get("ok",false) and plan.cart.is_empty() and int(plan.payment) == 0 and plan.skipped.size() == 1 and str(plan.skipped[0]).contains("원본 매입 목록"), "automatic selling refuses a saved target %s (not on the BuyList): %s" % [off_list, str(plan.get("skipped",plan.get("reason","")))])
 		var manual: Dictionary = auto.sale_quote(off_list, 1, "", world.inventory, world.item_instances, int(world.gold), false)
 		check(not manual.get("ok",true) and str(manual.reason).contains("원본 매입 목록"), "the sale screen refuses it with the BuyList reason")
 		auto.state = saved_state

@@ -74,6 +74,7 @@ func candidates(config: Dictionary) -> Array[Dictionary]:
 			if existing.name == name and str(existing.get("id","")) == id and existing.get("category_owner","") != MARKER: reason = "별도 자동 대상에 등록됨 · 기존 남김 규칙 유지"
 		var quote: Dictionary = owner.sale_quote(name,1,id,world.inventory,world.item_instances,world.gold,false)
 		if not quote.get("ok",false): reason = str(quote.get("reason","매입 불가"))
+		elif reason == "": reason = owner.sale_refusal(name,id)
 		result.append({"name":name,"id":id,"identity":owner._identity(name,id),"grade":str(record.grade),"slot":slot,"level":int(level),"marked":marked,"ok":reason == "","reason":reason,"payment":int(quote.get("payment",0)),"price_basis":str(quote.get("price_basis","TWILIGHT 기존 매입가"))})
 	return result
 

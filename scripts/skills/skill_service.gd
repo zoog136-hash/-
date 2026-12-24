@@ -1888,10 +1888,24 @@ func apply_thunder_mark(skill: Dictionary, target: TwilightMonster, from_plate: 
 var _pass_equipment_spells: Dictionary = {}
 var _pass_map_spells: Array = []
 
+## Records this pass already found unusable. One hit walks the learned skills
+## three times (before and after the reduction, and for its procs) and asked
+## every skill of another weapon, level or school again each time. Inside one
+## hit (world.gd _worn_hold_begin) the answer stays for the next walk while
+## the projection signature and the worn and map spells are the same; an
+## equipment change drops it with everything else that is held.
+var _pass_denied: Dictionary = {}
+
 func begin_pass() -> void:
 	catalog._refresh_resolved_cache()
 	_pass_equipment_spells = catalog.equipment_spells()
 	_pass_map_spells = catalog.map_spells()
+	_pass_denied = {}
+	var depth: Variant = world.get("_worn_hold_depth")
+	if not depth is int or int(depth) <= 0: return
+	var held: Variant = world._worn_held.get("skill_pass")
+	if held is Array and held[0] == catalog.resolved_signature and held[1] == _pass_equipment_spells and held[2] == _pass_map_spells: _pass_denied = held[3]
+	else: world._worn_held["skill_pass"] = [catalog.resolved_signature, _pass_equipment_spells.duplicate(), _pass_map_spells.duplicate(), _pass_denied]
 
 func owned_in_pass(record: Dictionary) -> bool:
 	if record.has("equipment_spell523"): return _pass_equipment_spells.has(int(record.equipment_spell523)) and catalog.permitted(record)
@@ -1901,7 +1915,11 @@ func owned_in_pass(record: Dictionary) -> bool:
 ## owned and, for a record whose projection is not built yet, enabled: only
 ## records that can run are ever projected, as before.
 func may_run_in_pass(record: Dictionary) -> bool:
-	return owned_in_pass(record) and (catalog.resolved_cache.has(str(record.get("id",""))) or catalog.enabled(record))
+	var id: Variant = record.get("id")
+	if _pass_denied.has(id): return false
+	if owned_in_pass(record) and (catalog.resolved_cache.has(str(record.get("id",""))) or catalog.enabled(record)): return true
+	_pass_denied[id] = true
+	return false
 
 ## After entering, a level-up or a weapon change, the next hit had to project
 ## every learned skill and read every worn item's final blow at once (80-128 ms
@@ -2212,11 +2230,15 @@ const RELIC_SPELL_INVOKE = preload("res://scripts/cards/relic_spell_invoke.gd")
 
 ## Skill ids whose own "amplify" action is an original AfterReduction invoke
 ## (룬 블로우: InvokeOption 17002 Attack_DamageScaleAfterReduction).
+## Read from fixed SPECS, twice a hit: made once (read only).
+static var _after_reduction_ids: Dictionary = {}
 static func after_reduction_skill_ids() -> Dictionary:
+	if not _after_reduction_ids.is_empty(): return _after_reduction_ids
 	var result: Dictionary = {}
 	for spell: Variant in RELIC_SPELL_INVOKE.SPECS:
 		var spec: Dictionary = RELIC_SPELL_INVOKE.SPECS[spell]
 		if str(spec.get("type","")) in AFTER_REDUCTION_INVOKE_TYPES and str(spec.get("mode","")) == "amplify": result[str(spec.consumer)] = true
+	_after_reduction_ids = result
 	return result
 
 static func invoke_after_reduction(invoke: Dictionary) -> bool:
