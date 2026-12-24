@@ -53,7 +53,8 @@ func tables() -> Dictionary:
 		[20,4,2,77,2,[5,0,30]],      # daily: npc group 77 kill x2, blessing
 		[30,4,3,0,1,[5,0,40]],       # daily: challenge x1
 		[40,4,4,1,1,[5,0,10]],       # daily: polymorph card buy
-		[50,4,9,0,1,[5,0,10]],       # daily: party dungeon (unsupported)
+		[50,4,9,0,1,[5,0,10]],       # daily: party dungeon (counts any dungeon entry)
+		[55,21,9,0,1,[5,0,10]],      # monthly: party dungeon (unsupported)
 		[60,6,8,4,3,[5,0,300]],      # daily complete: 3 daily missions
 		[70,5,5,2,4,[5,0,20]],       # weekly: doll compose x4
 		[80,5,6,0,2,[5,0,20]],       # weekly: craft try x2
@@ -112,7 +113,7 @@ func _initialize() -> void:
 		return
 	check(not c.missions.has(999), "clan quests are not missions")
 	check(c.complete_by_type == {4:60,5:90,21:110}, "MissionComplete anchors")
-	check(str(c.missions[50].reasons[0]).begins_with("goal_unsupported:PartyDungeonComplete"), "party dungeon refused")
+	check((c.missions[50].reasons as Array).is_empty() and str(c.missions[55].reasons[0]).begins_with("goal_unsupported:PartyDungeonComplete"), "party dungeon: offered daily, refused in the other periods")
 	check(c.missions[130].reasons == ["goal_missing"], "missing goal row kept")
 	check(c.type_labels[31] == "주간 (월드 던전)", "type labels from RoutineType DescID")
 	# A broken anchor refuses every link.
@@ -142,7 +143,13 @@ func _initialize() -> void:
 	runtime.record("craft_try",{"amount":2})
 	runtime.record("enchant_success",{})
 	check(runtime.achieved(30) and runtime.achieved(40) and runtime.progress(70) == 3 and runtime.achieved(80) and runtime.achieved(100), "event goals")
-	check(runtime.progress(60) == 3 and runtime.achieved(60), "daily complete counts achieved daily missions (party dungeon never)")
+	check(runtime.progress(60) == 3 and runtime.achieved(60), "daily complete counts achieved daily missions")
+	# 사용자 결정 2026-12-24: entering another dungeon achieves the daily party
+	# dungeon mission once; the monthly one stays refused.
+	check(runtime.progress(50) == 0 and not runtime.receivable(50), "no dungeon entered yet")
+	runtime.record("dungeon_enter",{})
+	runtime.record("dungeon_enter",{})
+	check(runtime.progress(50) == 1 and runtime.receivable(50) and runtime.progress(55) == 0 and not runtime.achieved(55), "a dungeon entry achieves the daily party dungeon mission only")
 	check(runtime.progress(90) == 1, "weekly complete counts")
 	# Claims: an item reward needs the original item supplier (absent here):
 	# refused, nothing saved, state unchanged.

@@ -192,10 +192,10 @@ func absolute_effects(id: String, grades: Array) -> Dictionary:
 
 func absolute_block(id: String, grade: int) -> String:
 	var row: Dictionary = absolute(id,grade)
-	if row.is_empty(): return "원본 절대 옵션 정의 없음"
+	if row.is_empty(): return "지금은 개방할 수 없는 절대 옵션입니다"
 	for detail: Dictionary in row.options:
-		if detail.status != "applied": return "현재 전투에 연결되지 않은 절대 효과 · 보류"
-		if str(detail.get("local_policy","")).begins_with("estimate:") and not Combat.estimates():return "자체 전투 근사 설정이 꺼져 있습니다"
+		if detail.status != "applied": return "지금은 개방할 수 없는 절대 옵션입니다"
+		if str(detail.get("local_policy","")).begins_with("estimate:") and not Combat.estimates():return "지금은 개방할 수 없는 절대 옵션입니다"
 	return ""
 
 func options_text(id: String, stage: int, grades: Array = []) -> Array[String]:
@@ -203,11 +203,11 @@ func options_text(id: String, stage: int, grades: Array = []) -> Array[String]:
 	var native: Dictionary = data.get("emblems",{}).get(id,{})
 	for detail: Dictionary in native.get("normal",[]):
 		if int(detail.row.Enchant)>stage or detail.status == "applied": continue
-		result.append("%d단계: %s · 적용 보류" % [int(detail.row.Enchant),option_text(detail)])
+		result.append("%d단계: %s · 미적용" % [int(detail.row.Enchant),option_text(detail)])
 	for grade: int in range(1,6):
 		for detail: Dictionary in absolute(id,grade).get("options",[]):
 			var off: bool=str(detail.get("local_policy","")).begins_with("estimate:") and not Combat.estimates()
-			result.append("절대 %d: %s · %s" % [grade,option_text(detail),"자체 근사 꺼짐" if off else "적용" if grades.has(grade) and detail.status=="applied" else "미개방" if detail.status=="applied" else "효과 연결 보류"])
+			result.append("절대 %d: %s · %s" % [grade,option_text(detail),"미적용" if off else "적용" if grades.has(grade) and detail.status=="applied" else "미개방" if detail.status=="applied" else "미적용"])
 	return result
 
 func option_text(detail: Dictionary) -> String:
@@ -229,7 +229,7 @@ func option_text(detail: Dictionary) -> String:
 		return "HP %s%% 이하 피해량 감소 +%s%%" % [str(interval.row.High),str(float(interval.bonus.Value)/10000.0)]
 	var value: float = float(detail.bonus.Value)
 	var suffix: String = ""
-	if detail.bonus_type.Name=="AttackedMeleeMagicDamageScaleForArmorBreak": return label+" · 원문 단위 해석 보류"
+	if detail.bonus_type.Name=="AttackedMeleeMagicDamageScaleForArmorBreak": return label
 	match str(detail.unit.Name):
 		"Percentage": value /= 10000.0; suffix = "%"
 		"ValuePercent": suffix = "%"
