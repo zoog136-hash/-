@@ -46,6 +46,22 @@ func grant(id: int,amount: int) -> String:
 	world.item_instances=staged.overrides.item_instances
 	return str(D.definition_id(str(id)).native_record.name)
 
+## The player's own automatic deposit holds no scroll back: three units without
+## a receipt and the two granted ones (a stack with an original receipt) are
+## stored by one plan, live and in the save file. The two are taken back after.
+func own_deposit(auto: RefCounted,scroll: String) -> void:
+	world.inventory[scroll]=5
+	world.mark_ownership_changed()
+	var plan: Dictionary=auto.preview("deposit")
+	check(plan.ok and plan.cart.size()==1 and plan.cart[0].name==scroll and int(plan.cart[0].quantity)==5,"the player's own deposit still takes it: %s"%[plan.get("cart",plan)])
+	var stored: Dictionary=auto.execute("deposit",str(plan.get("stamp","")))
+	var receipted: Array=world.warehouse.instances.keys().filter(func(id: String) -> bool:return world.warehouse.instances[id].get("name")==scroll)
+	check(stored.ok and int(world.inventory.get(scroll,0))==0 and int(world.warehouse.stacks.get(scroll,0))==5 and receipted.size()==1,"it stores all five, the receipted stack with its receipt: %s, bag %d, warehouse %d"%[stored,int(world.inventory.get(scroll,0)),int(world.warehouse.stacks.get(scroll,0))])
+	var saved: Variant=JSON.parse_string(FileAccess.get_file_as_string(world.save_path()))
+	check(saved is Dictionary and int(saved.get("inventory",{}).get(scroll,0))==0 and int(saved.get("warehouse",{}).get("stacks",{}).get(scroll,0))==5 and not receipted.is_empty() and saved.get("warehouse",{}).get("instances",{}).has(receipted[0]),"the save holds the same")
+	if not receipted.is_empty():world._warehouse_transfer(scroll,2,"withdraw",receipted[0])
+	check(int(world.inventory.get(scroll,0))==2 and int(world.warehouse.stacks.get(scroll,0))==3,"the two are taken back for the way: bag %d"%int(world.inventory.get(scroll,0)))
+
 func to_town() -> bool:
 	var moved: Dictionary=world.content523_enter_land(4,[33424,32808,33434,32818],world.MAP523_ARRIVAL_WAIVE)
 	for _i: int in 5:await process_frame
@@ -84,17 +100,7 @@ func play() -> void:
 		next.record=record
 		var stocked: Dictionary=host.schedule_stock(mode=="deposit",mode=="sell",next)
 		check(stocked.ok and int(world.inventory.get(scroll,0))==2 and auto.state[mode].size()==1,"the schedule's %s leaves the floor's scroll in the bag: %s"%[mode,stocked])
-		var plan: Dictionary=auto.preview(mode)
-		if mode=="deposit":
-			check(plan.ok and plan.cart.size()==1 and int(plan.cart[0].quantity)==2,"the player's own deposit still takes it: %s"%[plan.get("cart",plan)])
-			# Up to 2026-12-24 only the plan was read here: its save was refused.
-			var stored: Dictionary=auto.execute(mode,str(plan.get("stamp","")))
-			var file: Variant=JSON.parse_string(FileAccess.get_file_as_string(world.save_path()))
-			check(stored.ok and not world.inventory.has(scroll) and int(world.warehouse.stacks.get(scroll,0))==2,"and stores both: %s, bag %d, warehouse %d"%[stored,int(world.inventory.get(scroll,0)),int(world.warehouse.stacks.get(scroll,0))])
-			check(file is Dictionary and not file.get("inventory",{}).has(scroll) and int(file.get("warehouse",{}).get("stacks",{}).get(scroll,0))==2,"the save file holds them in the warehouse only")
-			for id: String in world.warehouse.instances.keys():
-				if world.warehouse.instances[id].get("name")==scroll:world._warehouse_transfer(scroll,2,"withdraw",id)
-			if not check(int(world.inventory.get(scroll,0))==2 and not world.warehouse.stacks.has(scroll),"both are taken back"):return
+		if mode=="deposit":own_deposit(auto,scroll)
 		check(auto.held_names.is_empty() and RETURN.held(world,{"kind":"source","land_id":4,"cell":record.cell}).is_empty(),"nothing is held for another ground, nor after the town stop")
 		auto.state=before
 	world.level=60
