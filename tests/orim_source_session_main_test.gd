@@ -68,7 +68,7 @@ func exact(_archive: String) -> void:
 	ck(window._help_box!=null and window._help_box.is_open() and str(window._help_box.last_result.get("member"))==ORIM_HELP.ORIM,"authored help is actually displayed")
 	if window._help_box!=null: window._help_box.close()
 	await frames()
-	if not await tap(dungeon_button(window,"Nd_CardOff/Panel_Card/Btn_Plus"),"authored Kaspa button"): return
+	if not await choose_hero(window): return
 	if not await challenge(window): return
 	if not ck(w.orim_current_land().get("land_id")==48752 and w.ain_service.blessing==40,"original paid arrival"): return
 	var message_result: Dictionary=h.original_main_ui_status.get("system_message",{})

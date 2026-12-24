@@ -5,6 +5,9 @@ extends SceneTree
 ## level reads as the original sentence. Levels and prices still decide.
 ## Travel to the NPC's own Land is scripted; the NPC function itself, the
 ## portal and the charge are the game's.
+## 시간의 균열: 쿠쿨칸의 제단 and 포세이돈 신전 are entered from the NPC of the Land
+## before them at the original level 80, their bosses stand there, the saved
+## spot reopens and the player can leave.
 const FRESH = preload("res://tests/support/fresh_start.gd")
 const QA=preload("res://tests/qa_class_selection.gd")
 const PRESENCE=preload("res://tests/pack_presence.gd")
@@ -12,13 +15,23 @@ const PROFILE=preload("res://tests/pack_profile.gd")
 const TOWN=preload("res://scripts/npc/source523_town_npcs.gd")
 const DEF=preload("res://scripts/resources/current523_definition_rows.gd")
 const ARRIVAL=preload("res://scripts/maps/current523_map_teleport.gd")
-## [Land of the NPC, EarthObjectClass, destination Land, price].
+## [Land of the NPC, EarthObjectClass, destination Land, price]. The last is
+## 기억의 섬: its world boss raid condition is waived, not its level or price.
 const ROUTES: Array=[
 	[47323,4423,47313,50000],[47323,4731,47651,50000],[47804,4954,47734,500000],[47804,4904,47814,500000],
-	[44624,3601,44544,50000],[4,4892,47742,100000]]
+	[44624,3601,44544,50000],[4,4892,47742,100000],[51001,9861,50911,50000]]
+const MEMORY_ISLAND: int=50911
 const MORE_ROUTES: Array=[[47954,0,47964,100000],[49373,0,49383,100000],[50842,0,43974,0],[50852,0,44004,0],[48161,0,48171,50000]]
-## Portal rows: 켄트 성 던전 1 -> 2, 기란감옥 1 -> 2.
-const STAIRS: Array=[[43892,15083,43902],[47742,19552,47752],[61,0,63]]
+## [Land of the NPC, EarthObjectClass, boss Land, its original bosses].
+const ALTARS: Array=[[44004,4342,44014,[47734,47744]],[48171,5661,48181,[]],[48171,5671,48181,[]],[48171,5681,48181,[]],[48171,5691,48181,[]]]
+const ALTAR_LEVEL: int=80
+## Portal rows: 켄트 성 던전 1 -> 2, 기란감옥 1 -> 2, 야수 훈련장 -> 마수군왕의
+## 집무실 and back.
+const STAIRS: Array=[[43892,15083,43902],[47742,19552,47752],[61,0,63],[47583,18373,47513],[47513,18493,47583]]
+const DOORS=preload("res://scripts/maps/judgement_hall_doors523.gd")
+const SPAWNS=preload("res://scripts/maps/current523_source_spawns.gd")
+## Sunday 2026-12-27 12:00 KST.
+const SUNDAY_NOON: int=1798340400
 var world: Node
 var checks: int=0
 var failures: Array[String]=[]
@@ -100,7 +113,10 @@ func play() -> void:
 		await places()
 		var full: bool="--full" in OS.get_cmdline_user_args()
 		for route: Array in (ROUTES+MORE_ROUTES if full else ROUTES): await by_npc(route)
+		for altar: Array in ALTARS: await by_altar(altar)
 		for stair: Array in STAIRS: await by_stair(stair)
+		await summit()
+		for index: int in DOORS.PAIRS.size(): await hall(index)
 	world.queue_free();await process_frame
 
 func review() -> Control:
@@ -149,7 +165,7 @@ func by_npc(route: Array) -> void:
 		await world._open_town_npc_function(npc)
 		check(world.hud.message_label.text==TOWN.adena_shortage_text(),"%s: the original shortage text: %s"%[listed.name,world.hud.message_label.text])
 		check(here()==int(route[0]) and world.gold==price-1,"%s: one adena short stays and pays nothing"%listed.name)
-	world.level=10
+	world.level=84 if int(route[2])==MEMORY_ISLAND else 10
 	world.gold=price+7
 	world.portal_cooldown=0.0
 	await world._open_town_npc_function(npc)
@@ -173,6 +189,141 @@ func by_npc(route: Array) -> void:
 	await process_frame
 	evidence.append([listed.name,route[0],here(),price+7-world.gold,str(world._aden_play_controller().get("problem")).left(160)])
 	check(here()==int(route[2]) and world.gold==7,"%s: Land %d for %d adena, at Land %d with %d left"%[listed.name,route[2],price,here(),world.gold])
+	if int(route[2])==MEMORY_ISLAND and here()==MEMORY_ISLAND: await memory_island()
+
+## Its monsters stand there, one can be beaten, and the player goes home; its
+## own level is still asked.
+func memory_island() -> void:
+	var found: Node=null
+	var until: int=Time.get_ticks_msec()+45000
+	var regions: Array=world.field_map.data.monster_spawn
+	check(not regions.is_empty(),"기억의 섬 places monsters")
+	if regions.is_empty(): return
+	var near: Dictionary=world.field_map.nearest_clear_point(world.field_map.coordinates.to_world(Vector2((regions[0].source_rect as Rect2i).get_center())))
+	if near.ok: world.player.global_position=near.position
+	while found==null and Time.get_ticks_msec()<until:
+		await process_frame
+		for slot: Dictionary in world.field_population.slots:
+			if is_instance_valid(slot.monster) and not slot.monster.dead and is_instance_valid(slot.monster.source_m_view): found=slot.monster;break
+	if not check(found!=null,"a monster of 기억의 섬 stands with its original body"): return
+	var name: String=found.monster_name
+	found.hp=1
+	found.take_damage(1000000)
+	check(found.dead,"%s can be beaten"%name)
+	world.portal_cooldown=0.0
+	var left: Dictionary=world.return_current523_source_to_aden()
+	check(left.get("ok",false) and here()==4,"and the player goes home: %s"%str(left.get("reason","")))
+	evidence.append([name,"beaten",here()])
+
+## 대법관의 심판장: walked into from each 군왕 office and back, step by step.
+func hall(index: int) -> void:
+	var pair: Array=DOORS.PAIRS[index]
+	world.level=95
+	if not await go(pair[0],box(pair[2])): return
+	var controller: RefCounted=world._aden_play_controller()
+	world.portal_cooldown=0.0
+	world.level=69
+	check(not controller.use_walk_in_portal(-(index*2+1)).ok and here()==int(pair[0]),"office %d: level 69 stays out"%pair[0])
+	world.level=95
+	for way: Array in [[pair[1],DOORS.HALL,"in"],[pair[3],int(pair[0]),"out"]]:
+		var field: Object=world.field_map
+		var door: Vector2=field.coordinates.to_world(Vector2(int(way[0][0]),int(way[0][1])+1))
+		check(field.walkable(door) and not field.path(world.player.global_position,door).is_empty(),"office %d: the door %s can be walked to from the arrival"%[pair[0],way[2]])
+		world.portal_cooldown=0.0
+		controller.step_source_portal()
+		check(here()!=int(way[1]),"office %d: the arrival itself is no door"%pair[0])
+		var side: float=1.0 if way[2]=="in" else -1.0
+		for x: int in [3,2,1,0]:
+			world.player.global_position=field.coordinates.to_world(Vector2(int(way[0][0])-side*x,int(way[0][1])+1))
+			world.portal_cooldown=0.0
+			controller.step_source_portal()
+			if here()==int(way[1]): break
+		await process_frame
+		check(here()==int(way[1]),"office %d: a walk through the door leads %s: Land %d %s"%[pair[0],way[2],here(),str(controller.last_walk_in_portal.get("reason","")).left(160)])
+	evidence.append(["심판장",pair[0],here()])
+
+func box(cells: Array) -> Array: return [cells[0],cells[1],int(cells[0])+int(cells[2])-1,int(cells[1])+int(cells[3])-1]
+
+## 지배의 탑 입구 -> 정상 (user decision 2026-12-24 "지배는 열어"): the lobby's
+## portal takes a second 500,000 of its own, and nothing when it refuses.
+func summit() -> void:
+	var listed: Dictionary={}
+	for npc: Dictionary in TOWN.INPUTS.project_regions(47233).get(47233,[]):
+		if int(npc.get("source523_earth_object_class_id",-1))==4243: listed=npc
+	if not check(not listed.is_empty() and TOWN.is_placed_portal(listed),"the lobby's portal"): return
+	var at: Array=listed.source_position
+	world.level=95
+	if not await go(47233,[int(at[0])-3,int(at[1])-3,int(at[0])+3,int(at[1])+3]): return
+	for refusal: Array in [[95,499999,TOWN.adena_shortage_text()],[84,500007,"이 포털은 85레벨부터 이용할 수 있습니다."]]:
+		world.level=refusal[0];world.gold=refusal[1];world.portal_cooldown=0.0
+		await world._open_town_npc_function(TOWN.record(world,str(listed.id)))
+		check(here()==47233 and world.gold==int(refusal[1]) and world.hud.message_label.text==refusal[2],"정상: refused and unpaid: "+world.hud.message_label.text)
+	world.level=95;world.portal_cooldown=0.0
+	await world._open_town_npc_function(TOWN.record(world,str(listed.id)))
+	var said: String=str(review()._body_label.original_options.text) if review()!=null and review().get("_body_label")!=null else ""
+	check(here()==47233 and world.gold==500007 and said.contains("500,000") and said.contains("지배의 탑 정상") and not said.contains("이벤트"),"정상: the price is asked first: "+said)
+	if review()!=null: review()._accept()
+	for frame: int in 900:
+		if here()==47223: break
+		await process_frame
+	await process_frame
+	check(here()==47223 and world.gold==7,"지배의 탑 정상 for 500,000: Land %d, %d left: %s"%[here(),world.gold,world.hud.message_label.text])
+	var shown: Array=[]
+	for label: Node in world.hud.find_children("*","Label",true,false):
+		if str(label.text).contains("이벤트"): shown.append(label.text)
+	for node: Node in world.hud.find_children("*","",true,false):
+		if node.has_meta("source_text") and str(node.get_meta("source_text").original_options.get("text","")).contains("이벤트"): shown.append(str(node.get_meta("source_text").original_options.text))
+	check(shown.is_empty(),"no [이벤트] on the screen: %s"%[shown])
+	evidence.append(["정상",world.hud.message_label.text])
+	world.portal_cooldown=0.0
+	var back: Dictionary=await world.return_current523_source_to_aden_loading({},world.DUNGEON523_ENTRY_WAIVE.duplicate())
+	check(back.get("ok",false) and here()==4,"and back to the village: %s"%back.get("reason",""))
+
+func by_altar(altar: Array) -> void:
+	var listed: Dictionary=spot(altar[1],altar[0],altar[2],0)
+	if not check(not listed.is_empty(),"NPC %d of Land %d goes to Land %d"%[altar[1],altar[0],altar[2]]): return
+	var at: Array=listed.source_position
+	world.level=95
+	if not await go(altar[0],[int(at[0])-3,int(at[1])-3,int(at[0])+3,int(at[1])+3]): return
+	var npc: Dictionary=TOWN.record(world,str(listed.id))
+	if not check(not npc.is_empty(),"%s stands there"%listed.name): return
+	world.portal_cooldown=0.0
+	world.level=ALTAR_LEVEL-1
+	await world._open_town_npc_function(npc)
+	check(here()==int(altar[0]) and review()==null and world.hud.message_label.text=="캐릭터 레벨이 낮아 입장할 수 없습니다.","%s: level %d is refused: %s"%[listed.name,ALTAR_LEVEL-1,world.hud.message_label.text])
+	world.level=ALTAR_LEVEL
+	world.portal_cooldown=0.0
+	await world._open_town_npc_function(npc)
+	if review()!=null: review()._accept()
+	for frame: int in 900:
+		if here()==int(altar[2]): break
+		await process_frame
+	await process_frame
+	var controller: RefCounted=world._aden_play_controller()
+	if not check(here()==int(altar[2]),"%s: level %d enters Land %d: %s"%[listed.name,ALTAR_LEVEL,altar[2],world.hud.message_label.text]): return
+	var bosses: Array=world.field_map.data.monster_spawn.filter(func(region: Dictionary) -> bool:return region.mode=="boss")
+	var ids: Array=bosses.map(func(region: Dictionary) -> int:return int(str(region.source_m_key).split(":")[2]))
+	ids.sort()
+	check(not ids.is_empty() and (altar[3].is_empty() or ids==altar[3]),"Land %d places its bosses: %s"%[altar[2],ids])
+	for region: Dictionary in bosses:
+		var box: Rect2i=region.source_rect
+		var near: Dictionary=world.field_map.nearest_clear_point(world.field_map.coordinates.to_world(Vector2(box.get_center())))
+		if not check(near.ok and not world.field_map.path(world.player.global_position,near.position).is_empty(),"boss %s can be walked to from the arrival"%region.boss_id): continue
+		var alive: bool=false
+		world.player.global_position=near.position
+		for frame: int in 900:
+			await process_frame
+			alive=world.field_population.slots.any(func(slot: Dictionary) -> bool:return slot.region.id==region.id and is_instance_valid(slot.monster) and not slot.monster.dead)
+			if alive: break
+		check(alive,"boss %s stands in Land %d"%[region.boss_id,altar[2]])
+	var cell: Array=world.orim_current_land().cell
+	var held: String=controller.entry_refusal(altar[2],[cell[0],cell[1],cell[0],cell[1]],controller.RESUME_WAIVE)
+	check(held.is_empty(),"a saved spot in Land %d reopens: %s"%[altar[2],held])
+	world.portal_cooldown=0.0
+	var left: Dictionary=world.return_current523_source_to_aden()
+	await process_frame
+	evidence.append([listed.name,altar[0],altar[2],ids,here()])
+	check(left.get("ok",false) and here()==4,"the player leaves Land %d for the village: %s"%[altar[2],left.get("reason","")])
 
 func by_stair(stair: Array) -> void:
 	world.level=95
@@ -184,7 +335,7 @@ func by_stair(stair: Array) -> void:
 	var x: int=int(portal.SourceX);var y: int=int(portal.SourceY)
 	if not await go(stair[0],[x-12,y-12,x+12,y+12]): return
 	var controller: RefCounted=world._aden_play_controller()
-	if int(stair[2]) in [43902,47752]:
+	if int(stair[2]) in [43902,47752,47513]:
 		world.level=10
 		var low: Dictionary=controller.use_walk_in_portal(int(portal.ID))
 		check(not low.ok and here()==int(stair[0]) and ARRIVAL.arrival_refusal(str(low.reason)).contains("레벨"),"Land %d still asks its level: %s"%[stair[2],str(low.reason).left(200)])
@@ -192,4 +343,8 @@ func by_stair(stair: Array) -> void:
 	var walked: Dictionary=controller.use_walk_in_portal(int(portal.ID))
 	await process_frame
 	evidence.append(["portal %d"%int(portal.ID),stair[0],here(),str(walked.get("reason","")).left(200)])
+	if int(stair[2])==47513:
+		var hours: String=SPAWNS.boss_hours(world.field_map.data.monster_spawn,SUNDAY_NOON)
+		check(hours=="이곳의 보스는 일요일 16:00~17:00에 나타납니다." and SPAWNS.boss_hours(world.field_map.data.monster_spawn,SUNDAY_NOON+4*3600).is_empty(),"its bosses' hours: "+hours)
+		if not SPAWNS.boss_hours(world.field_map.data.monster_spawn,int(Time.get_unix_time_from_system())).is_empty(): check(world.hud.message_label.text==hours,"told on arrival: "+world.hud.message_label.text)
 	check(walked.ok and here()==int(stair[2]),"the way from Land %d to %d is open: %s"%[stair[0],stair[2],str(walked.get("reason","")).left(200)])
