@@ -404,6 +404,10 @@
    "args": ["--kent-castle"],
    "reason": "켄트 성 공성전 1단계(선포, 성문·서문·동문·수호탑, 면류관, 수성, 놓친 일요일, 저장)를 원본 아덴 필드의 실제 Main에서 확인한다."
   },
+  "monster_without_picture_test": {
+   "args": ["--without-picture"],
+   "reason": "Require that a monster whose original body cannot be drawn neither strikes nor pays, and returns with its body, on actual Main."
+  },
   "original_second_form_main_test": {
    "args": ["--second-forms"],
    "reason": "Require the original changes of beaten monsters (야히, 발록, 타이탄 골렘, 에이션트 가디언, 감시자 리퍼, 오만 정상 히든 보스) on actual Main."
@@ -516,6 +520,12 @@
   },
   "original_bag_linked_actions_main_test": {
    "reason": "Needs the original UI pack and definitions: from the item card, enhance, collection, delete, recipe and skill detail open on the exact item and change nothing by themselves."
+  },
+  "bless_glint_screens_main_test": {
+   "reason": "The blessed glint needs the original UI, item tables and crafts: a worn accessory is blessed, one is crafted blessed, and the original 캐릭터 정보, bag and 제작 결과 of the actual Main must show and stop it."
+  },
+  "source_item_bless_fx_test": {
+   "reason": "The panels of Fx_Item_Bless and the Grade colours come from the original pack; without it only the bless state rules are checked."
   },
   "character_card_page_main_test": {
    "reason": "원본523 UI 전체 매니페스트의 CharacterInfo_EquipSlotSet_D와 카드·아이템 원본 팩으로 실제 Main의 변신/마법인형/성물 장비 화면을 검사합니다"
