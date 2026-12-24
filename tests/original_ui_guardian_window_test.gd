@@ -1,8 +1,8 @@
 extends SceneTree
 ## The original 523 수호성 window (source_main_guardian_window.gd) over the
 ## existing world.growth guardians. Without arguments (no original files): the
-## six stars match the growth guardians, the estimated layout is declared as
-## TWILIGHT 추정 in one data file, slot cells follow SkillTreeSlot UIPosX/Y,
+## six stars match the growth guardians, the layout measured on the original
+## help picture is in one data file, slot cells follow SkillTreeSlot UIPosX/Y,
 ## The original popup runs each quoted action after confirmation and keeps
 ## unavailable source steps inside the current window.
 ## Real input: -- --pack=<private original main UI pack directory>: the graph
@@ -139,8 +139,8 @@ func _run() -> void:
 	var ids: Array=growth.config.guardians.map(func(g: Dictionary) -> String: return str(g.id))
 	check(ids.size()==6 and ids.all(func(id: String) -> bool: return WINDOW.STARS.has(id)),"the six original stars match the growth guardians: "+str(ids))
 	var values: Dictionary=WINDOW.layout()
-	check(str(values.get("status",""))=="TWILIGHT 추정" and float(values.get("column_pitch",0))>0 and float(values.get("row_pitch",0))>0,"the cell pitch is one declared TWILIGHT estimate")
-	check(WINDOW.cell_centre(values,1,1)==Vector2(59.0,430.0-43.0) and WINDOW.cell_centre(values,2,2)-WINDOW.cell_centre(values,1,1)==Vector2(float(values.column_pitch),-float(values.row_pitch)),"cells follow UIPosX right and UIPosY down")
+	check(str(values.get("status",""))=="원본 도움말 그림에서 잼" and float(values.get("column_pitch",0))==86.0 and float(values.get("row_pitch",0))==86.0,"the cell pitch is the one measured on the original help picture")
+	check(WINDOW.cell_centre(values,1,1)==Vector2(64.0,430.0-43.0) and WINDOW.cell_centre(values,2,2)-WINDOW.cell_centre(values,1,1)==Vector2(float(values.column_pitch),-float(values.row_pitch)),"cells follow UIPosX right and UIPosY down")
 	var window=WINDOW.new()
 	window._hud=weakref(host.hud)
 	window.selected="joe"

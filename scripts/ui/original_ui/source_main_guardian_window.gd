@@ -12,9 +12,9 @@ extends "res://scripts/ui/original_ui/source_main_window_kit.gd"
 ## .IsNudgeEffectSlot) plays Fx_Slot_Off, its arrow and glow, while closed. A closed slot with failed cards shows
 ## "카드 개방 수 / 총 카드 수" (help page 5). Each prerequisite link is the
 ## original SkillTree_Icon_Line piece stretched and turned between the two
-## slot centres (Nd_Normal when both are open). The cell pitch is not in the
-## original data: data/growth/guardian_window_layout.json (TWILIGHT 추정,
-## docs/GUARDIAN_WINDOW523_LAYOUT.md).
+## slot centres (Nd_Normal once the slot before it is open). The cell pitch is
+## not in the tables or the scene: data/growth/guardian_window_layout.json,
+## measured on help picture 1 (docs/GUARDIAN_WINDOW523_LAYOUT.md).
 ## The info panel shows the star's symbol and lists every slot's effects, one
 ## line each (SkillTree_Text_Buff01, closed slots dimmed), in ListView_1. A slot
 ## tap opens the original slot info popup (SkillTree_Popup_SkillInfo_Layout):
@@ -357,7 +357,7 @@ func _graph_plan(rows: Array, opened: Dictionary, representative: String, tried:
 	for node: Dictionary in rows:
 		for prerequisite: Variant in node.get("prerequisites",[]):
 			if not centres.has(str(prerequisite)):continue
-			items.append({"line":true,"ids":[str(prerequisite),str(node.id)],"from":centres[str(prerequisite)],"to":centres[str(node.id)],"both":opened.has(str(node.id)) and opened.has(str(prerequisite))})
+			items.append({"line":true,"ids":[str(prerequisite),str(node.id)],"from":centres[str(prerequisite)],"to":centres[str(node.id)],"lit":opened.has(str(prerequisite))})
 	for node: Dictionary in rows:items.append({"line":false,"node":node})
 	return {"centres":centres,"width":width,"items":items,"next":0,"opened":opened,"representative":representative,"tried":tried,"lines":0,"slots":0,"clips":0}
 
@@ -388,7 +388,7 @@ func _graph_item(graph: Node2D, plan: Dictionary, index: int) -> Dictionary:
 	var opened: Dictionary=plan.opened
 	var representative: String=plan.representative
 	if item.line:
-		var line: Dictionary=_line(item.from,item.to,item.both)
+		var line: Dictionary=_line(item.from,item.to,item.lit)
 		if line.get("ok",false):
 			line.scene.set_meta(GRAPH_ITEM_META,index)
 			graph.add_child(line.scene)
@@ -458,7 +458,7 @@ func _patch_graph(graph: Node2D, rows: Array, before: Array, after: Array) -> Di
 		var item: Dictionary=plan.items[index]
 		if item.line:
 			var ids: Array=item.ids
-			if (changed.has(ids[0]) or changed.has(ids[1])) and (old_opened.has(ids[0]) and old_opened.has(ids[1]))!=bool(item.both):replace.append(index)
+			if changed.has(ids[0]) and old_opened.has(ids[0])!=bool(item.lit):replace.append(index)
 		elif changed.has(str(item.node.id)):replace.append(index)
 	var clips: int=0
 	for index: int in replace:
