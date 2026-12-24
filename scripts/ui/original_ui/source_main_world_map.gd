@@ -44,6 +44,7 @@ func configure(pack: RefCounted, hud: Node, mount: Node2D, image_adapter: RefCou
 	_mount=weakref(mount)
 	_context_provider=context_provider
 	_input_handler=input_handler
+	_bindings.browsed.connect(centre_pixel)
 	_bindings.world_image_clicked.connect(func(payload: Dictionary) -> void: world_image_clicked.emit(payload))
 	_bindings.world_selection_changed.connect(func(result: Dictionary) -> void: last_result["selection"]=result.duplicate(true))
 	set_process(false)
@@ -106,7 +107,6 @@ func open() -> Dictionary:
 		_register_native_button(map_all.player,Bindings.HADIN_TAB_BUTTON)
 		for name: String in Bindings.MAP_TABS:
 			for at: int in [0,2]:_register_native_button(map_all.player,int(Bindings.MAP_TABS[name][at]))
-	_bindings.browsed.connect(centre_pixel)
 	if map_row.get("ok",false):
 		_register_native_button(map_row.player,7440)
 		_register_native_button(map_row.player,4508)

@@ -787,7 +787,7 @@ func _popup_input(event: InputEvent, key: String) -> void:
 	list.scroll=clampf(float(list.scroll)+delta,float(list.min),0.0)
 	(list.content as Node2D).position.y=float(list.scroll)
 
-## The 지역 정보 popup's live original buttons (empty while it is closed).
+## The 지역 정보 popup's live original buttons (empty while it is closed)
 ## for a touch at `point`, the front one first. MapInfoScene's rearmost button
 ## is the whole dimmed screen: a touch beside the popup closes it, one on the
 ## popup never does.
