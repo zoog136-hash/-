@@ -29,6 +29,12 @@ const FeatureReview=preload("res://scripts/ui/original_ui/source_main_awakening_
 const ROOT="UI/Pass/Pass_All.csb"
 const TAB_ROW="UI/Pass/Pass_List_Button.csb"
 const LEVEL_ROW="UI/Pass/Pass_List_SlotSet_Daily.csb"
+## Last frames of the row's Fx_On (5-60) and Fx_OnLock (65-120).
+const REACHED_PREMIUM_FRAME: float=60.0
+const REACHED_LOCKED_FRAME: float=120.0
+## Pass_Slot_Level: last frame of its Fx_On (5-60); Nd_Complete shows at 0.
+const BADGE_LIT_FRAME: float=60.0
+const BADGE_RECEIVED_FRAME: float=0.0
 const MISSION_ROW="UI/Pass/Pass_List_Mission_All.csb"
 const TABS={12:"UI/Pass/Pass_Tab_SeasonPass.csb",2:"UI/Pass/Pass_Tab_GrowthPass.csb"}
 const TAB_ROOT={12:"Nd_Tab_SeasonPass/",2:"Nd_Tab_GrowthPass/"}
@@ -228,6 +234,14 @@ func _build_level(tier: Dictionary, key: String) -> Dictionary:
 	var row_out: Dictionary={}
 	var built: Dictionary=_scene_of(LEVEL_ROW,spec,row_out,key)
 	if not built.get("ok",false):return built
+	# A reached row is authored transparent (Nd_Progress and its 받기 buttons,
+	# alpha 0): it shows at the end of the row's own animation, Fx_On with the
+	# premium pass and Fx_OnLock (no premium button) without it.
+	# Its level badge does the same: Fx_On ends lit, frame 0 is the received one.
+	if reached:
+		built.scene.seek_frame(REACHED_PREMIUM_FRAME if bool(entry.premium) else REACHED_LOCKED_FRAME)
+		var badge: Dictionary=_locate(built.scene,row_out,"Nd_Progress/Pass_Slot_Level/"+("Nd_Complete" if claimed_all else "Nd_Progress"))
+		if badge.get("ok",false):badge.player.seek_frame(BADGE_RECEIVED_FRAME if claimed_all else BADGE_LIT_FRAME)
 	var drawn: int=0
 	for premium: bool in [false,true]:
 		var picture: Dictionary=_reward_picture(tier.rewards[premium])
