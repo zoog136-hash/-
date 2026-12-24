@@ -427,6 +427,7 @@ func _plan_override_for(id: String) -> Dictionary:
 ## The inventory key the repeat's arrows are paid from: the worn shop arrow
 ## (source523_ammo.gd, family 화살), else the "화살" role.
 func _worn_arrow_key() -> String:
+	if service.world._shoots_invisible_arrow():return "화살"
 	var worn: Dictionary=preload("res://scripts/shop/source523_ammo.gd").selected(service.world,"화살")
 	return str(worn.get("name","화살")) if not worn.is_empty() else "화살"
 
