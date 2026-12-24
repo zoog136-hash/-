@@ -1021,6 +1021,7 @@ func set_system_message_priority(priority: int, routing_basis: Dictionary) -> Di
 func refresh_system_message() -> Dictionary:
 	if _refine_outcome_scene()!=null:
 		if is_instance_valid(_system_message_scene):_system_message_scene.hide()
+		_back_system_message("")
 		var previous_label: Object=_legacy_message.get_ref() if _legacy_message!=null else null
 		if previous_label!=null:previous_label.hide()
 		return {"ok":true,"handled":true,"covered_by_refine_outcome":true}
@@ -1034,6 +1035,7 @@ func refresh_system_message() -> Dictionary:
 		if is_instance_valid(_system_message_scene) and _system_message_result.get("ok",false):
 			_place_system_message()
 			_system_message_scene.show()
+			_back_system_message(current.text)
 		_system_message_result["priority_routing"]=_system_message_routing.duplicate(true)
 		return _system_message_result.duplicate(true)
 	_system_message_model=model
@@ -1063,6 +1065,7 @@ func refresh_system_message() -> Dictionary:
 	_system_message_scene.z_index=SYSTEM_MESSAGE_Z
 	_place_system_message()
 	_system_message_scene.show()
+	_back_system_message(current.text)
 	var label: Object=_legacy_message.get_ref() if _legacy_message!=null else null
 	if label!=null:label.visible=false
 	_system_message_result={"ok":true,"handled":true,"priority":_system_message_priority,"priority_routing":_system_message_routing.duplicate(true),"text":current.text,"existing_timer_retained":true,"off_animation_played":false,"partial_source_scene":true,"complete_screen_contract":false,"game_state_written":false}
@@ -1074,6 +1077,52 @@ func refresh_system_message() -> Dictionary:
 func _place_system_message() -> void:
 	var drop: float=ENCHANT_MESSAGE_DROP if _system_message_rendered_priority==2 and enchant_window_is_open() else 0.0
 	_system_message_scene.position=_system_message_home+Vector2(0.0,drop)
+
+## The message text has no ground of its own and lay unreadable over a window's
+## texts. Over an open window it stands on the band of the client's general
+## notice (Common_SystemMessage Img_BG, 600 x 30).
+var _message_band: Node2D
+var _message_band_text: String=""
+
+func _back_system_message(text: String) -> void:
+	if text.is_empty() or not any_window_open():
+		if is_instance_valid(_message_band):
+			_message_band.hide()
+			_message_band.queue_free()
+		_message_band=null
+		return
+	if not is_instance_valid(_message_band):
+		if not _pack.manifest.get("scenes",{}).has(LOOT_NOTICE):return
+		var scene:=Scene.new()
+		if not scene.configure_nodes(_pack,LOOT_NOTICE,[124,668],{668:{"role":"consume","touch_enabled":false}}).get("ok",false):
+			scene.free()
+			return
+		_coordinates.add_child(scene)
+		scene.z_index=SYSTEM_MESSAGE_Z
+		# Authored at alpha 76 for the open field. TWILIGHT 근사: nearly solid
+		# here, or the window's text under it is still read into the message.
+		scene.modulate.a=3.0
+		_message_band=scene
+		_message_band_text=""
+	_message_band.show()
+	if text==_message_band_text and _message_band.get_meta("at",Vector2.INF)==_system_message_scene.position:return
+	var node: Node2D=_system_message_scene.source_nodes.get(SystemMessage.TEXT_OFFSET)
+	var label: Variant=node.get_meta("source_text") if is_instance_valid(node) and node.has_meta("source_text") else null
+	if not is_instance_valid(label):
+		_message_band.hide()
+		return
+	_message_band_text=text
+	_message_band.set_meta("at",_system_message_scene.position)
+	var block: Rect2=label.source_block()
+	var to_window: Transform2D=(_coordinates as Node2D).global_transform.affine_inverse()*(label as Node2D).global_transform
+	var centre: Vector2=to_window*block.get_center()
+	# Wider and taller only for a long or several-line message.
+	_message_band.scale=Vector2(maxf(1.0,(block.size.x+80.0)/600.0),maxf(1.0,(block.size.y+8.0)/30.0))
+	_message_band.position=centre-(_message_band.source_nodes[124] as Node2D).position*_message_band.scale
+	# Under the text: both stand at SYSTEM_MESSAGE_Z. A band already before the
+	# text stays; moving it to the text's place would put it over the text.
+	var at: int=_system_message_scene.get_index()
+	if _message_band.get_index()>at:_coordinates.move_child(_message_band,at)
 
 func show_collection_notice(title: String, effects: String = "", finished: Callable = Callable()) -> bool:
 	var result: Dictionary = preload("res://scripts/ui/original_ui/source_main_collection_notice.gd").mount(_pack,_coordinates,title,effects)
@@ -1091,6 +1140,7 @@ func clear_collection_notice() -> void:
 
 func _system_message_failed(reason: Dictionary) -> Dictionary:
 	if is_instance_valid(_system_message_scene):_system_message_scene.hide()
+	_back_system_message("")
 	var label: Object=_legacy_message.get_ref() if _legacy_message!=null else null
 	if label!=null:label.visible=_legacy_message_visible
 	_system_message_result=reason.duplicate(true)
@@ -1308,7 +1358,7 @@ func inventory_is_topmost() -> bool:
 			after=true
 			continue
 		# Passing notices are drawn over every window and are not windows.
-		if is_same(scene,_system_message_scene) or is_same(scene,_loot_notice) or is_same(scene,_collection_notice) or (_siege_hud!=null and is_same(scene,_siege_hud.notice())):continue
+		if is_same(scene,_system_message_scene) or is_same(scene,_message_band) or is_same(scene,_loot_notice) or is_same(scene,_collection_notice) or (_siege_hud!=null and is_same(scene,_siege_hud.notice())):continue
 		if not scene is CanvasItem or scene.is_queued_for_deletion() or not (scene as CanvasItem).is_visible_in_tree():continue
 		var z: int=(scene as CanvasItem).z_index
 		if z>=CHROME_Z_LIMIT and (z>bag_z or (z==bag_z and after)):return false

@@ -23,6 +23,9 @@ const STACK=preload("res://scripts/loot/current523_native_stack.gd")
 const Sellable=preload("res://scripts/shop/sellable523.gd")
 const HELD_TRADE=preload("res://scripts/quests/quest_held_trade523.gd")
 const HITCH=preload("res://scripts/boot/frame_hitch_log.gd")
+const Texts=preload("res://scripts/ui/use_refusal_text.gd")
+const SOLD=["UITextData_Korean",15511,"아이템 판매에 성공 했습니다."]
+const PURCHASED=["UITextData_Korean",52842,"구매에 성공했습니다."]
 const ROOT="UI/Store/Store_All.csb"
 const PackVersion=preload("res://scripts/ui/original_ui/source_ui_pack_version.gd")
 const ROOT_PAGES: Array[String]=["UI/UI_Resource/Atlas_Texture2.png","UI/UI_Resource/Atlas_Texture4.png"]
@@ -1036,8 +1039,10 @@ func sell(amount: int, name: String, id: String, original_sale: bool) -> Diction
 	var count_before: int=int(world.get("inventory").get(name,0))
 	if original_sale:
 		var sold: Dictionary=world.get("source_shop").call("sell_to_merchant",name,amount,id)
-		hud.show_message(str(sold.get("reason","판매할 수 없습니다")))
+		hud.show_message(Texts.original(SOLD) if sold.get("ok",false) else str(sold.get("reason","판매할 수 없습니다")))
 		if sold.get("ok",false):
+			# The client's sentence names no amount: the log keeps it.
+			hud.append_log(str(sold.get("reason","")))
 			world.call("_update_hud")
 			hud.refresh_inventory(world.get("inventory"))
 	else:world.call("_sell_shop_item",name,amount,id)
@@ -1147,7 +1152,8 @@ func purchase(amount: int, id: int, target: int=0, preview: Dictionary={}) -> Di
 
 func _finish_purchase(hud: Node, world: Object, result: Dictionary, cart: Dictionary={}) -> Dictionary:
 	last_purchase=result
-	hud.show_message(str(result.get("reason","거래를 완료했습니다")))
+	# A purchase left in the 보관함 keeps the owner's line that says so.
+	hud.show_message(Texts.original(PURCHASED) if result.get("ok",false) and result.get("delivered",true) else str(result.get("reason","거래를 완료했습니다")))
 	if result.get("ok",false):
 		world.call("_update_hud")
 		hud.refresh_inventory(world.get("inventory"))
