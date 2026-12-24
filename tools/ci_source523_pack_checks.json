@@ -22,6 +22,10 @@
   "original_proc_warrior_main_test": {
    "reason": "투사 발동 패시브의 확률·위력·효과를 원본 행과 실제 Main에서 확인"
   },
+  "rules523_drop0_main_test": {
+   "timeout": 600,
+   "reason": "축복 0일 때의 드롭을 원본 ItemClass.EinasadLevel과 드롭 아이템 2,379종 전체로 비교하고, 퀘스트에 필요한 아이템이 계속 나오는지와 보스 처치(축복 0·1·드래곤의 보호)를 실제 Main에서 확인"
+  },
   "skill_original_effects_main_test": {
    "reason": "13개 직업의 스킬 효과를 원본 523 행·설명문과 실제 Main에서 한 번에 대조 (tests/skill_effects523/)"
   },
