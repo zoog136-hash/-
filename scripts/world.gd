@@ -4113,6 +4113,7 @@ func _run_auto_hunt(now_ms: int = -1) -> void:
 			selected_monster = priority
 	var automatic: bool = locked == null and manual_priority == null
 	if not automatic: _auto_target_was_explicit = true
+	var ranked: bool = manual_priority != null and world_interactions.primary_is_ranked()
 	if not pending_attack.is_empty():
 		_cancel_auto_roam()
 		return
@@ -4193,16 +4194,18 @@ func _run_auto_hunt(now_ms: int = -1) -> void:
 	# A target in a protected cell cannot be made legal by walking closer.
 	if field_map != null and field_map.is_safe(auto_target.global_position):
 		player.clear_click_path()
-		if automatic:
+		if automatic or ranked:
 			_remember_auto_target_path_failure(auto_target)
+			if ranked: world_interactions.release_ranked()
 			auto_target=null
 			selected_monster=null
 			auto_target_next_search_ms=0
 		return
 	if not player.is_held():
-		var stall: String = _auto_stall_watch.tick(self, auto_target, now, manual_priority != null or locked != null)
+		var stall: String = _auto_stall_watch.tick(self, auto_target, now, (manual_priority != null and not ranked) or locked != null)
 		if stall == "step": return
 		if stall == "drop":
+			if ranked: world_interactions.release_ranked()
 			player.clear_click_path()
 			auto_target = null
 			selected_monster = null
@@ -4236,8 +4239,9 @@ func _run_auto_hunt(now_ms: int = -1) -> void:
 		auto_repath_timer = 0.65
 		if auto_stuck_time > 2.0:
 			_remember_auto_target_path_failure(auto_target)
-			if automatic:
+			if automatic or ranked:
 				_remember_auto_target_stuck(auto_target)
+			if ranked: world_interactions.release_ranked()
 			auto_target = null
 			selected_monster = null
 			auto_target_next_search_ms = 0
@@ -4296,6 +4300,9 @@ func _run_auto_hunt(now_ms: int = -1) -> void:
 				auto_stuck_time=0.0
 				return
 			_remember_auto_target_path_failure(auto_target)
+			if ranked:
+				world_interactions.release_ranked()
+				return
 			if locked != null or manual_priority != null:
 				player.clear_click_path()
 				_auto_stall_watch.notice(self, now)
@@ -5646,6 +5653,12 @@ func _on_player_hit(attacker: TwilightMonster, damage_value: int, attack_type: S
 		_update_hud()
 	else:
 		_refresh_combat_hud()
+		# After the refresh, so its own HP warning does not replace this line.
+		if player.auto_enabled and bool(attacker.get_meta("is_player_combatant",false)):
+			var warning: String = OPTION_WARNINGS.attacked(attacker.monster_name)
+			if not warning.is_empty():
+				hud.append_log(warning)
+				hud.show_message(warning)
 	FRAME_HITCH.detail("pchit.hud", _ph)
 
 ## The monster hit up to the new hp; false when it ended early (miss, guard,
@@ -9769,7 +9782,7 @@ func _publish_bag_titles() -> void:
 		title_badge.add_theme_color_override("font_color",titles.personal.display_color())
 		# TWILIGHT 근사: with no 작위/개인 호칭 shown, the held possession title (보유 칭호).
 		if title_badge.text.is_empty() and item_appellation523 != null: title_badge.text=item_appellation523.display_name()
-		title_badge.visible=not title_badge.text.is_empty()
+		title_badge.visible=not title_badge.text.is_empty() and OPTION_PREFS.enabled(OPTION_PREFS.CHARACTER_NICKNAMES_KEY,true)
 		refresh_player_name_card()
 		FRAME_HITCH.detail("hud.titles_badge",badge_started)
 	if protection523!=null and not protection523.get("source").is_empty():
@@ -16737,6 +16750,12 @@ func set_character_names_visible(enabled: bool) -> void:
 	if is_instance_valid(player_name_card): player_name_card.visible = enabled
 	if is_instance_valid(player_clan_card): player_clan_card.visible = enabled and not player_clan_card.text.is_empty()
 	if ai_users != null and ai_users.has_method("set_name_cards_shown"): ai_users.set_name_cards_shown(enabled)
+
+## 설정 > 출력 > 플레이어 캐릭터 호칭 출력: the held title over the player.
+func set_character_nicknames_visible(enabled: bool) -> void:
+	if not is_instance_valid(title_badge): return
+	title_badge.visible = enabled and not title_badge.text.is_empty()
+	_layout_player_overhead()
 
 ## 설정 > 출력 > 드롭 아이템 이름 출력: the floor items' name cards.
 func set_drop_item_names_visible(enabled: bool) -> void:
