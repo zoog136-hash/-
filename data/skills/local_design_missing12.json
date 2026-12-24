@@ -13,39 +13,26 @@
         "school": "general_magic",
         "hp": 0,
         "items": {},
-        "proc_items": {},
-        "weapons": [
-          "활",
-          "건틀렛"
-        ],
+        "weapons": [],
         "stats": {},
         "passive_stats": {},
-        "power": 24,
-        "range": 320,
-        "targets": 2,
-        "radius": 128,
         "cast_time": 0.42,
         "global_cooldown": 0.3,
         "attack_type": "magic",
         "element": "physical",
         "shape": "single",
-        "auto_hp_threshold": 0.65,
         "book_name": "마법서 (슈팅 스타)",
         "book_cost": 3000,
         "grade": "일반",
         "minimum_level": 10,
         "acquisition": "TWILIGHT 스킬 창 스킬북 구입 → 습득; 아데나",
         "toggle_classified": true,
-        "local_kind": "shooting",
+        "local_kind": "generic",
         "activation": "active",
-        "mode": "local_toggle",
-        "mp": 26,
-        "duration": 1800,
-        "cooldown": 2,
-        "proc_chance": 0.25,
-        "proc_cooldown": 2,
-        "proc_mp": 2,
-        "cost_application_phase": "toggle_activation; proc_mp and proc_items charged only on successful proc"
+        "mode": "toggle_proc",
+        "mp": 0,
+        "duration": 0,
+        "cooldown": 0
       },
       "fields": {
         "runtime_blocked": {
@@ -111,26 +98,10 @@
             "grade": "일반"
           }
         },
-        "proc_items": {
-          "value": {},
-          "status": "local_design",
-          "basis": {
-            "skill": "트리플 애로우",
-            "id": "lm_b9f1605d690c64f7",
-            "grade": "일반"
-          }
-        },
         "weapons": {
-          "value": [
-            "활",
-            "건틀렛"
-          ],
-          "status": "local_design",
-          "basis": {
-            "skill": "트리플 애로우",
-            "id": "lm_b9f1605d690c64f7",
-            "grade": "일반"
-          }
+          "value": [],
+          "status": "original523",
+          "basis": "SpellClass 77271 OFF / 119692 ON -> BuffClass 94212 -> 119702 -> 78021"
         },
         "stats": {
           "value": {},
@@ -143,42 +114,6 @@
         },
         "passive_stats": {
           "value": {},
-          "status": "local_design",
-          "basis": {
-            "skill": "트리플 애로우",
-            "id": "lm_b9f1605d690c64f7",
-            "grade": "일반"
-          }
-        },
-        "power": {
-          "value": 24,
-          "status": "local_design",
-          "basis": {
-            "skill": "트리플 애로우",
-            "id": "lm_b9f1605d690c64f7",
-            "grade": "일반"
-          }
-        },
-        "range": {
-          "value": 320,
-          "status": "local_design",
-          "basis": {
-            "skill": "트리플 애로우",
-            "id": "lm_b9f1605d690c64f7",
-            "grade": "일반"
-          }
-        },
-        "targets": {
-          "value": 2,
-          "status": "local_design",
-          "basis": {
-            "skill": "트리플 애로우",
-            "id": "lm_b9f1605d690c64f7",
-            "grade": "일반"
-          }
-        },
-        "radius": {
-          "value": 128,
           "status": "local_design",
           "basis": {
             "skill": "트리플 애로우",
@@ -224,15 +159,6 @@
         },
         "shape": {
           "value": "single",
-          "status": "local_design",
-          "basis": {
-            "skill": "트리플 애로우",
-            "id": "lm_b9f1605d690c64f7",
-            "grade": "일반"
-          }
-        },
-        "auto_hp_threshold": {
-          "value": 0.65,
           "status": "local_design",
           "basis": {
             "skill": "트리플 애로우",
@@ -287,13 +213,9 @@
           }
         },
         "local_kind": {
-          "value": "shooting",
-          "status": "local_design",
-          "basis": {
-            "skill": "트리플 애로우",
-            "id": "lm_b9f1605d690c64f7",
-            "grade": "일반"
-          }
+          "value": "generic",
+          "status": "original523",
+          "basis": "SpellClass 77271 OFF / 119692 ON -> BuffClass 94212 -> 119702 -> 78021"
         },
         "activation": {
           "value": "active",
@@ -305,72 +227,24 @@
           }
         },
         "mode": {
-          "value": "local_toggle",
-          "status": "local_design",
-          "basis": {
-            "skill": "트리플 애로우",
-            "id": "lm_b9f1605d690c64f7",
-            "grade": "일반"
-          }
+          "value": "toggle_proc",
+          "status": "original523",
+          "basis": "SpellClass 77271 OFF / 119692 ON -> BuffClass 94212 -> 119702 -> 78021"
         },
         "mp": {
-          "value": 26,
-          "status": "official",
-          "basis": "https://lineagem.plaync.com/guidebook/view?title=%EC%9A%94%EC%A0%95%20%EB%A7%88%EB%B2%95"
+          "value": 0,
+          "status": "original523",
+          "basis": "SpellClass 77271 OFF / 119692 ON -> BuffClass 94212 -> 119702 -> 78021"
         },
         "duration": {
-          "value": 1800,
-          "status": "local_design",
-          "basis": {
-            "skill": "트리플 애로우",
-            "id": "lm_b9f1605d690c64f7",
-            "grade": "일반"
-          }
+          "value": 0,
+          "status": "original523",
+          "basis": "SpellClass 77271 OFF / 119692 ON -> BuffClass 94212 -> 119702 -> 78021"
         },
         "cooldown": {
-          "value": 2,
-          "status": "local_design",
-          "basis": {
-            "skill": "트리플 애로우",
-            "id": "lm_b9f1605d690c64f7",
-            "grade": "일반"
-          }
-        },
-        "proc_chance": {
-          "value": 0.25,
-          "status": "local_design",
-          "basis": {
-            "skill": "트리플 애로우",
-            "id": "lm_b9f1605d690c64f7",
-            "grade": "일반"
-          }
-        },
-        "proc_cooldown": {
-          "value": 2,
-          "status": "local_design",
-          "basis": {
-            "skill": "트리플 애로우",
-            "id": "lm_b9f1605d690c64f7",
-            "grade": "일반"
-          }
-        },
-        "proc_mp": {
-          "value": 2,
-          "status": "local_design",
-          "basis": {
-            "skill": "트리플 애로우",
-            "id": "lm_b9f1605d690c64f7",
-            "grade": "일반"
-          }
-        },
-        "cost_application_phase": {
-          "value": "toggle_activation; proc_mp and proc_items charged only on successful proc",
-          "status": "local_design",
-          "basis": {
-            "skill": "트리플 애로우",
-            "id": "lm_b9f1605d690c64f7",
-            "grade": "일반"
-          }
+          "value": 0,
+          "status": "original523",
+          "basis": "SpellClass 77271 OFF / 119692 ON -> BuffClass 94212 -> 119702 -> 78021"
         }
       },
       "comparison": {
@@ -378,7 +252,7 @@
         "id": "lm_b9f1605d690c64f7",
         "grade": "일반"
       },
-      "rationale": "공개 레벨/비용/지속 유지. 미공개 운용·계수·입수는 사용자 승인 TWILIGHT 동급/유사 역할 비교 설계. 기본 125 값은 변경하지 않음."
+      "rationale": "원본 523 표의 행으로 실행한다(data/skills/original_procs523_*.json). 이 파일에는 습득과 표시 항목만 둔다."
     },
     "lmref_681e5733fb0baaf8": {
       "name": "아쿠아 애로우",
@@ -2054,41 +1928,26 @@
         "school": "water",
         "hp": 0,
         "items": {},
-        "proc_items": {},
         "weapons": [],
         "stats": {},
         "passive_stats": {},
-        "power": 0,
-        "range": 240,
-        "targets": 1,
-        "radius": 128,
         "cast_time": 0.42,
         "global_cooldown": 0.3,
         "attack_type": "magic",
         "element": "physical",
         "shape": "single",
-        "auto_hp_threshold": 0.65,
         "book_name": "마법서 (아쿠아 프리즌)",
         "book_cost": 3000,
         "grade": "일반",
         "minimum_level": 10,
         "acquisition": "TWILIGHT 스킬 창 스킬북 구입 → 습득; 아데나",
         "toggle_classified": false,
-        "local_kind": "prison",
+        "local_kind": "generic",
         "activation": "passive",
         "mode": "local_passive",
         "mp": 0,
-        "duration": 1.2,
-        "cooldown": 0,
-        "proc_chance": 0.2,
-        "proc_cooldown": 3,
-        "proc_mp": 1,
-        "status": "hold",
-        "status_chance": 1.0,
-        "debuff": {
-          "dg": -8
-        },
-        "cost_application_phase": "passive_proc_only"
+        "duration": 0,
+        "cooldown": 0
       },
       "fields": {
         "runtime_blocked": {
@@ -2154,23 +2013,10 @@
             "grade": "일반"
           }
         },
-        "proc_items": {
-          "value": {},
-          "status": "local_design",
-          "basis": {
-            "skill": "다크 스턴",
-            "id": "lm_08706dec751c5272",
-            "grade": "일반"
-          }
-        },
         "weapons": {
           "value": [],
-          "status": "local_design",
-          "basis": {
-            "skill": "다크 스턴",
-            "id": "lm_08706dec751c5272",
-            "grade": "일반"
-          }
+          "status": "original523",
+          "basis": "SpellClass 341 -> BuffClass 73121 -> 77361 -> BuffClass 73141 -> 73161"
         },
         "stats": {
           "value": {},
@@ -2183,42 +2029,6 @@
         },
         "passive_stats": {
           "value": {},
-          "status": "local_design",
-          "basis": {
-            "skill": "다크 스턴",
-            "id": "lm_08706dec751c5272",
-            "grade": "일반"
-          }
-        },
-        "power": {
-          "value": 0,
-          "status": "local_design",
-          "basis": {
-            "skill": "다크 스턴",
-            "id": "lm_08706dec751c5272",
-            "grade": "일반"
-          }
-        },
-        "range": {
-          "value": 240,
-          "status": "local_design",
-          "basis": {
-            "skill": "다크 스턴",
-            "id": "lm_08706dec751c5272",
-            "grade": "일반"
-          }
-        },
-        "targets": {
-          "value": 1,
-          "status": "local_design",
-          "basis": {
-            "skill": "다크 스턴",
-            "id": "lm_08706dec751c5272",
-            "grade": "일반"
-          }
-        },
-        "radius": {
-          "value": 128,
           "status": "local_design",
           "basis": {
             "skill": "다크 스턴",
@@ -2264,15 +2074,6 @@
         },
         "shape": {
           "value": "single",
-          "status": "local_design",
-          "basis": {
-            "skill": "다크 스턴",
-            "id": "lm_08706dec751c5272",
-            "grade": "일반"
-          }
-        },
-        "auto_hp_threshold": {
-          "value": 0.65,
           "status": "local_design",
           "basis": {
             "skill": "다크 스턴",
@@ -2331,13 +2132,9 @@
           }
         },
         "local_kind": {
-          "value": "prison",
-          "status": "local_design",
-          "basis": {
-            "skill": "다크 스턴",
-            "id": "lm_08706dec751c5272",
-            "grade": "일반"
-          }
+          "value": "generic",
+          "status": "original523",
+          "basis": "SpellClass 341 -> BuffClass 73121 -> 77361 -> BuffClass 73141 -> 73161"
         },
         "activation": {
           "value": "passive",
@@ -2359,95 +2156,18 @@
         },
         "mp": {
           "value": 0,
-          "status": "local_design",
-          "basis": {
-            "skill": "다크 스턴",
-            "id": "lm_08706dec751c5272",
-            "grade": "일반"
-          }
+          "status": "original523",
+          "basis": "SpellClass 341 -> BuffClass 73121 -> 77361 -> BuffClass 73141 -> 73161"
         },
         "duration": {
-          "value": 1.2,
-          "status": "local_design",
-          "basis": {
-            "skill": "다크 스턴",
-            "id": "lm_08706dec751c5272",
-            "grade": "일반"
-          }
+          "value": 0,
+          "status": "original523",
+          "basis": "SpellClass 341 -> BuffClass 73121 -> 77361 -> BuffClass 73141 -> 73161"
         },
         "cooldown": {
           "value": 0,
-          "status": "local_design",
-          "basis": {
-            "skill": "다크 스턴",
-            "id": "lm_08706dec751c5272",
-            "grade": "일반"
-          }
-        },
-        "proc_chance": {
-          "value": 0.2,
-          "status": "local_design",
-          "basis": {
-            "skill": "다크 스턴",
-            "id": "lm_08706dec751c5272",
-            "grade": "일반"
-          }
-        },
-        "proc_cooldown": {
-          "value": 3,
-          "status": "local_design",
-          "basis": {
-            "skill": "다크 스턴",
-            "id": "lm_08706dec751c5272",
-            "grade": "일반"
-          }
-        },
-        "proc_mp": {
-          "value": 1,
-          "status": "local_design",
-          "basis": {
-            "skill": "다크 스턴",
-            "id": "lm_08706dec751c5272",
-            "grade": "일반"
-          }
-        },
-        "status": {
-          "value": "hold",
-          "status": "local_design",
-          "basis": {
-            "skill": "다크 스턴",
-            "id": "lm_08706dec751c5272",
-            "grade": "일반"
-          }
-        },
-        "status_chance": {
-          "value": 1.0,
-          "status": "local_design",
-          "basis": {
-            "skill": "다크 스턴",
-            "id": "lm_08706dec751c5272",
-            "grade": "일반"
-          }
-        },
-        "debuff": {
-          "value": {
-            "dg": -8
-          },
-          "status": "local_design",
-          "basis": {
-            "skill": "다크 스턴",
-            "id": "lm_08706dec751c5272",
-            "grade": "일반"
-          }
-        },
-        "cost_application_phase": {
-          "value": "passive_proc_only",
-          "status": "local_design",
-          "basis": {
-            "skill": "다크 스턴",
-            "id": "lm_08706dec751c5272",
-            "grade": "일반"
-          }
+          "status": "original523",
+          "basis": "SpellClass 341 -> BuffClass 73121 -> 77361 -> BuffClass 73141 -> 73161"
         }
       },
       "comparison": {
@@ -2455,7 +2175,7 @@
         "id": "lm_08706dec751c5272",
         "grade": "일반"
       },
-      "rationale": "공개 레벨/비용/지속 유지. 미공개 운용·계수·입수는 사용자 승인 TWILIGHT 동급/유사 역할 비교 설계. 기본 125 값은 변경하지 않음."
+      "rationale": "원본 523 표의 행으로 실행한다(data/skills/original_procs523_*.json). 이 파일에는 습득과 표시 항목만 둔다."
     },
     "lmref_dcfd85bd0772499d": {
       "name": "아쿠아 프리즌(스피릿)",
@@ -3588,45 +3308,26 @@
         "school": "general_magic",
         "hp": 0,
         "items": {},
-        "proc_items": {},
-        "weapons": [
-          "한손검",
-          "양손검",
-          "창",
-          "도끼",
-          "단검",
-          "둔기",
-          "지팡이"
-        ],
+        "weapons": [],
         "stats": {},
         "passive_stats": {},
-        "power": 30,
-        "range": 240,
-        "targets": 3,
-        "radius": 64,
         "cast_time": 0.42,
         "global_cooldown": 0.3,
         "attack_type": "magic",
         "element": "physical",
         "shape": "single",
-        "auto_hp_threshold": 0.65,
         "book_name": "마법서 (디그니티)",
         "book_cost": 3000,
         "grade": "일반",
         "minimum_level": 40,
         "acquisition": "TWILIGHT 스킬 창 스킬북 구입 → 습득; 아데나",
         "toggle_classified": true,
-        "local_kind": "dignity",
+        "local_kind": "generic",
         "activation": "active",
-        "mode": "local_toggle",
-        "mp": 10,
-        "duration": 1200,
-        "cooldown": 2,
-        "proc_chance": 0.15,
-        "proc_cooldown": 2,
-        "proc_mp": 1,
-        "off_mode": "single_target_proc",
-        "cost_application_phase": "toggle_activation; proc_mp and proc_items charged only on successful proc"
+        "mode": "toggle_proc",
+        "mp": 0,
+        "duration": 0,
+        "cooldown": 0
       },
       "fields": {
         "runtime_blocked": {
@@ -3692,31 +3393,10 @@
             "grade": "영웅"
           }
         },
-        "proc_items": {
-          "value": {},
-          "status": "local_design",
-          "basis": {
-            "skill": "브레이브 멘탈",
-            "id": "lm_9f340db69e8b2702",
-            "grade": "영웅"
-          }
-        },
         "weapons": {
-          "value": [
-            "한손검",
-            "양손검",
-            "창",
-            "도끼",
-            "단검",
-            "둔기",
-            "지팡이"
-          ],
-          "status": "local_design",
-          "basis": {
-            "skill": "브레이브 멘탈",
-            "id": "lm_9f340db69e8b2702",
-            "grade": "영웅"
-          }
+          "value": [],
+          "status": "original523",
+          "basis": "SpellClass 87348 OFF -> BuffClass 76128 -> 87338; 87378 ON -> BuffClass 76168 -> 87368 -> 87758"
         },
         "stats": {
           "value": {},
@@ -3729,42 +3409,6 @@
         },
         "passive_stats": {
           "value": {},
-          "status": "local_design",
-          "basis": {
-            "skill": "브레이브 멘탈",
-            "id": "lm_9f340db69e8b2702",
-            "grade": "영웅"
-          }
-        },
-        "power": {
-          "value": 30,
-          "status": "local_design",
-          "basis": {
-            "skill": "브레이브 멘탈",
-            "id": "lm_9f340db69e8b2702",
-            "grade": "영웅"
-          }
-        },
-        "range": {
-          "value": 240,
-          "status": "local_design",
-          "basis": {
-            "skill": "브레이브 멘탈",
-            "id": "lm_9f340db69e8b2702",
-            "grade": "영웅"
-          }
-        },
-        "targets": {
-          "value": 3,
-          "status": "local_design",
-          "basis": {
-            "skill": "브레이브 멘탈",
-            "id": "lm_9f340db69e8b2702",
-            "grade": "영웅"
-          }
-        },
-        "radius": {
-          "value": 64,
           "status": "local_design",
           "basis": {
             "skill": "브레이브 멘탈",
@@ -3810,15 +3454,6 @@
         },
         "shape": {
           "value": "single",
-          "status": "local_design",
-          "basis": {
-            "skill": "브레이브 멘탈",
-            "id": "lm_9f340db69e8b2702",
-            "grade": "영웅"
-          }
-        },
-        "auto_hp_threshold": {
-          "value": 0.65,
           "status": "local_design",
           "basis": {
             "skill": "브레이브 멘탈",
@@ -3873,13 +3508,9 @@
           }
         },
         "local_kind": {
-          "value": "dignity",
-          "status": "local_design",
-          "basis": {
-            "skill": "브레이브 멘탈",
-            "id": "lm_9f340db69e8b2702",
-            "grade": "영웅"
-          }
+          "value": "generic",
+          "status": "original523",
+          "basis": "SpellClass 87348 OFF -> BuffClass 76128 -> 87338; 87378 ON -> BuffClass 76168 -> 87368 -> 87758"
         },
         "activation": {
           "value": "active",
@@ -3891,81 +3522,24 @@
           }
         },
         "mode": {
-          "value": "local_toggle",
-          "status": "local_design",
-          "basis": {
-            "skill": "브레이브 멘탈",
-            "id": "lm_9f340db69e8b2702",
-            "grade": "영웅"
-          }
+          "value": "toggle_proc",
+          "status": "original523",
+          "basis": "SpellClass 87348 OFF -> BuffClass 76128 -> 87338; 87378 ON -> BuffClass 76168 -> 87368 -> 87758"
         },
         "mp": {
-          "value": 10,
-          "status": "local_design",
-          "basis": {
-            "skill": "브레이브 멘탈",
-            "id": "lm_9f340db69e8b2702",
-            "grade": "영웅"
-          }
+          "value": 0,
+          "status": "original523",
+          "basis": "SpellClass 87348 OFF -> BuffClass 76128 -> 87338; 87378 ON -> BuffClass 76168 -> 87368 -> 87758"
         },
         "duration": {
-          "value": 1200,
-          "status": "official",
-          "basis": "https://lineagem.plaync.com/guidebook/view?title=%EA%B5%B0%EC%A3%BC%20%EB%A7%88%EB%B2%95"
+          "value": 0,
+          "status": "original523",
+          "basis": "SpellClass 87348 OFF -> BuffClass 76128 -> 87338; 87378 ON -> BuffClass 76168 -> 87368 -> 87758"
         },
         "cooldown": {
-          "value": 2,
-          "status": "local_design",
-          "basis": {
-            "skill": "브레이브 멘탈",
-            "id": "lm_9f340db69e8b2702",
-            "grade": "영웅"
-          }
-        },
-        "proc_chance": {
-          "value": 0.15,
-          "status": "local_design",
-          "basis": {
-            "skill": "브레이브 멘탈",
-            "id": "lm_9f340db69e8b2702",
-            "grade": "영웅"
-          }
-        },
-        "proc_cooldown": {
-          "value": 2,
-          "status": "local_design",
-          "basis": {
-            "skill": "브레이브 멘탈",
-            "id": "lm_9f340db69e8b2702",
-            "grade": "영웅"
-          }
-        },
-        "proc_mp": {
-          "value": 1,
-          "status": "local_design",
-          "basis": {
-            "skill": "브레이브 멘탈",
-            "id": "lm_9f340db69e8b2702",
-            "grade": "영웅"
-          }
-        },
-        "off_mode": {
-          "value": "single_target_proc",
-          "status": "local_design",
-          "basis": {
-            "skill": "브레이브 멘탈",
-            "id": "lm_9f340db69e8b2702",
-            "grade": "영웅"
-          }
-        },
-        "cost_application_phase": {
-          "value": "toggle_activation; proc_mp and proc_items charged only on successful proc",
-          "status": "local_design",
-          "basis": {
-            "skill": "브레이브 멘탈",
-            "id": "lm_9f340db69e8b2702",
-            "grade": "영웅"
-          }
+          "value": 0,
+          "status": "original523",
+          "basis": "SpellClass 87348 OFF -> BuffClass 76128 -> 87338; 87378 ON -> BuffClass 76168 -> 87368 -> 87758"
         }
       },
       "comparison": {
@@ -3973,7 +3547,7 @@
         "id": "lm_9f340db69e8b2702",
         "grade": "영웅"
       },
-      "rationale": "공개 레벨/비용/지속 유지. 미공개 운용·계수·입수는 사용자 승인 TWILIGHT 동급/유사 역할 비교 설계. 기본 125 값은 변경하지 않음."
+      "rationale": "원본 523 표의 행으로 실행한다(data/skills/original_procs523_*.json). 이 파일에는 습득과 표시 항목만 둔다."
     },
     "lmref_c094ab3cf2916b1c": {
       "name": "블러디 크로우",
@@ -3985,42 +3559,26 @@
         "school": "general_magic",
         "hp": 0,
         "items": {},
-        "proc_items": {
-          "흑요석": 1
-        },
-        "weapons": [
-          "크로우",
-          "이도류"
-        ],
+        "weapons": [],
         "stats": {},
         "passive_stats": {},
-        "power": 32,
-        "range": 240,
-        "targets": 3,
-        "radius": 128,
         "cast_time": 0.42,
         "global_cooldown": 0.3,
         "attack_type": "magic",
         "element": "physical",
         "shape": "single",
-        "auto_hp_threshold": 0.65,
         "book_name": "마법서 (블러디 크로우)",
         "book_cost": 3000,
         "grade": "일반",
         "minimum_level": 40,
         "acquisition": "TWILIGHT 스킬 창 스킬북 구입 → 습득; 아데나",
         "toggle_classified": true,
-        "local_kind": "bloody",
+        "local_kind": "generic",
         "activation": "active",
-        "mode": "local_toggle",
-        "mp": 10,
-        "duration": 1800,
-        "cooldown": 2,
-        "proc_chance": 0.15,
-        "proc_cooldown": 2,
-        "proc_mp": 1,
-        "heal_on_hit": 8,
-        "cost_application_phase": "toggle_activation; proc_mp and proc_items charged only on successful proc"
+        "mode": "toggle_proc",
+        "mp": 0,
+        "duration": 0,
+        "cooldown": 0
       },
       "fields": {
         "runtime_blocked": {
@@ -4086,20 +3644,10 @@
             "grade": "영웅"
           }
         },
-        "proc_items": {
-          "value": {
-            "흑요석": 1
-          },
-          "status": "official",
-          "basis": "https://lineagem.plaync.com/guidebook/view?title=%EB%8B%A4%ED%81%AC%EC%97%98%ED%94%84%20%EB%A7%88%EB%B2%95"
-        },
         "weapons": {
-          "value": [
-            "크로우",
-            "이도류"
-          ],
-          "status": "official",
-          "basis": "https://lineagem.plaync.com/guidebook/view?title=%EB%8B%A4%ED%81%AC%EC%97%98%ED%94%84%20%EB%A7%88%EB%B2%95"
+          "value": [],
+          "status": "original523",
+          "basis": "SpellClass 6183 OFF / 101841 ON -> BuffClass 82791 -> 101681 -> 101691 -> 104311"
         },
         "stats": {
           "value": {},
@@ -4112,42 +3660,6 @@
         },
         "passive_stats": {
           "value": {},
-          "status": "local_design",
-          "basis": {
-            "skill": "브레이브 멘탈",
-            "id": "lm_9f340db69e8b2702",
-            "grade": "영웅"
-          }
-        },
-        "power": {
-          "value": 32,
-          "status": "local_design",
-          "basis": {
-            "skill": "브레이브 멘탈",
-            "id": "lm_9f340db69e8b2702",
-            "grade": "영웅"
-          }
-        },
-        "range": {
-          "value": 240,
-          "status": "local_design",
-          "basis": {
-            "skill": "브레이브 멘탈",
-            "id": "lm_9f340db69e8b2702",
-            "grade": "영웅"
-          }
-        },
-        "targets": {
-          "value": 3,
-          "status": "local_design",
-          "basis": {
-            "skill": "브레이브 멘탈",
-            "id": "lm_9f340db69e8b2702",
-            "grade": "영웅"
-          }
-        },
-        "radius": {
-          "value": 128,
           "status": "local_design",
           "basis": {
             "skill": "브레이브 멘탈",
@@ -4193,15 +3705,6 @@
         },
         "shape": {
           "value": "single",
-          "status": "local_design",
-          "basis": {
-            "skill": "브레이브 멘탈",
-            "id": "lm_9f340db69e8b2702",
-            "grade": "영웅"
-          }
-        },
-        "auto_hp_threshold": {
-          "value": 0.65,
           "status": "local_design",
           "basis": {
             "skill": "브레이브 멘탈",
@@ -4256,13 +3759,9 @@
           }
         },
         "local_kind": {
-          "value": "bloody",
-          "status": "local_design",
-          "basis": {
-            "skill": "브레이브 멘탈",
-            "id": "lm_9f340db69e8b2702",
-            "grade": "영웅"
-          }
+          "value": "generic",
+          "status": "original523",
+          "basis": "SpellClass 6183 OFF / 101841 ON -> BuffClass 82791 -> 101681 -> 101691 -> 104311"
         },
         "activation": {
           "value": "active",
@@ -4274,85 +3773,24 @@
           }
         },
         "mode": {
-          "value": "local_toggle",
-          "status": "local_design",
-          "basis": {
-            "skill": "브레이브 멘탈",
-            "id": "lm_9f340db69e8b2702",
-            "grade": "영웅"
-          }
+          "value": "toggle_proc",
+          "status": "original523",
+          "basis": "SpellClass 6183 OFF / 101841 ON -> BuffClass 82791 -> 101681 -> 101691 -> 104311"
         },
         "mp": {
-          "value": 10,
-          "status": "local_design",
-          "basis": {
-            "skill": "브레이브 멘탈",
-            "id": "lm_9f340db69e8b2702",
-            "grade": "영웅"
-          }
+          "value": 0,
+          "status": "original523",
+          "basis": "SpellClass 6183 OFF / 101841 ON -> BuffClass 82791 -> 101681 -> 101691 -> 104311"
         },
         "duration": {
-          "value": 1800,
-          "status": "local_design",
-          "basis": {
-            "skill": "브레이브 멘탈",
-            "id": "lm_9f340db69e8b2702",
-            "grade": "영웅"
-          }
+          "value": 0,
+          "status": "original523",
+          "basis": "SpellClass 6183 OFF / 101841 ON -> BuffClass 82791 -> 101681 -> 101691 -> 104311"
         },
         "cooldown": {
-          "value": 2,
-          "status": "local_design",
-          "basis": {
-            "skill": "브레이브 멘탈",
-            "id": "lm_9f340db69e8b2702",
-            "grade": "영웅"
-          }
-        },
-        "proc_chance": {
-          "value": 0.15,
-          "status": "local_design",
-          "basis": {
-            "skill": "브레이브 멘탈",
-            "id": "lm_9f340db69e8b2702",
-            "grade": "영웅"
-          }
-        },
-        "proc_cooldown": {
-          "value": 2,
-          "status": "local_design",
-          "basis": {
-            "skill": "브레이브 멘탈",
-            "id": "lm_9f340db69e8b2702",
-            "grade": "영웅"
-          }
-        },
-        "proc_mp": {
-          "value": 1,
-          "status": "local_design",
-          "basis": {
-            "skill": "브레이브 멘탈",
-            "id": "lm_9f340db69e8b2702",
-            "grade": "영웅"
-          }
-        },
-        "heal_on_hit": {
-          "value": 8,
-          "status": "local_design",
-          "basis": {
-            "skill": "브레이브 멘탈",
-            "id": "lm_9f340db69e8b2702",
-            "grade": "영웅"
-          }
-        },
-        "cost_application_phase": {
-          "value": "toggle_activation; proc_mp and proc_items charged only on successful proc",
-          "status": "local_design",
-          "basis": {
-            "skill": "브레이브 멘탈",
-            "id": "lm_9f340db69e8b2702",
-            "grade": "영웅"
-          }
+          "value": 0,
+          "status": "original523",
+          "basis": "SpellClass 6183 OFF / 101841 ON -> BuffClass 82791 -> 101681 -> 101691 -> 104311"
         }
       },
       "comparison": {
@@ -4360,7 +3798,7 @@
         "id": "lm_9f340db69e8b2702",
         "grade": "영웅"
       },
-      "rationale": "공개 레벨/비용/지속 유지. 미공개 운용·계수·입수는 사용자 승인 TWILIGHT 동급/유사 역할 비교 설계. 기본 125 값은 변경하지 않음."
+      "rationale": "원본 523 표의 행으로 실행한다(data/skills/original_procs523_*.json). 이 파일에는 습득과 표시 항목만 둔다."
     },
     "lmref_888f5081be0803ab": {
       "name": "버서커스",
@@ -8353,7 +7791,6 @@
       },
       "upgrades_from": "lmref_564c36c9456904bf",
       "patch": {
-        "duration": 1.8,
         "debuff": {
           "dg": -12
         },
@@ -8361,16 +7798,16 @@
         "heal_on_hit": 8,
         "visual_skill_id": "lmref_dcfd85bd0772499d"
       },
-      "relationship_status": "official_base_upgrade_with_local_design_coefficients"
+      "relationship_status": "official_base_upgrade; chance, time and slow from the rows (original_procs523_elf.json), the rest local design"
     }
   },
   "reagent_price_status": "local_design; conservative positive material shop costs, comparable basic consumables; not original currency exchange rates",
   "policies": {
     "single_player_heal": "Aqua Arrow heals the player in this single-player game; no invented multiplayer support.",
     "proc_boundary": "successful normal hit/incoming damage only; no VFX-driven damage, no nested or duplicate proc per ICD",
-    "toggle_off": "free control operation; no cast, cost, cooldown refresh or proc. Dignity OFF retains paid single-target proc by design.",
-    "toggle_lifetime": "Dignity official 1200 seconds; unknown Shooting/Bloody durations local 1800; expiry/death turns area/proc toggle off",
+    "toggle_off": "free control operation; no cast, cost, cooldown refresh or proc. Dignity OFF keeps its original single-target proc.",
+    "toggle_lifetime": "Shooting Star, Dignity and Bloody Claw stay as the player left them (original523): no time limit, kept through death, other weapons and saves.",
     "summon": "Elemental Guardian uses existing bounded guardian movement/strike/save with school elemental area hits; no original creature art claim",
-    "zero_fields": "Passive manual MP/cooldown and non-applicable HP/power are explicit local defaults, never claimed official hyphen=0. Active casts have positive MP and proc attacks have positive MP/material costs."
+    "zero_fields": "Passive manual MP/cooldown and non-applicable HP/power are explicit local defaults, never claimed official hyphen=0. Active casts have positive MP; switching the original523 toggles is free and their procs cost only the original material."
   }
 }

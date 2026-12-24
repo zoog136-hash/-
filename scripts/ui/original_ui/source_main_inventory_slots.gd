@@ -169,7 +169,9 @@ func item_record(reference: String) -> Dictionary:
 	var record: Variant=bag.call("_find_item_record",reference)
 	if not record is Dictionary:return {}
 	if bag.has_method("_item_visual_record"):record=bag.call("_item_visual_record",reference,record)
-	return record if record is Dictionary else {}
+	if not record is Dictionary:return {}
+	var state: Variant=bag.get("character_state")
+	return BLESS_FX.owned_record(record,state.get("item_instances") if state is Dictionary else null,reference.get_slice("@@@",1) if "@@@" in reference else "")
 
 ## Original Fx_Item_Bless glint on a blessed item's icon (see
 ## source_item_bless_fx.gd); removed when the slot's item is not blessed.
