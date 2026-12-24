@@ -1172,7 +1172,7 @@ func impact(skill: Dictionary, primary: TwilightMonster, expected_life: int = -1
 	var holds: bool = world.has_method("_worn_hold_begin")
 	if holds: world._worn_hold_begin()
 	_held_impact(skill, primary, expected_life, direction, area_cast, effect_on_target, aimed)
-	if skill.has("execution_spell_id") and is_instance_valid(primary) and (expected_life < 0 or primary.life_id == expected_life): original_procs.on_cast(skill, primary)
+	if is_instance_valid(primary) and (expected_life < 0 or primary.life_id == expected_life): original_procs.on_cast(skill, primary)
 	if holds: world._worn_hold_end()
 
 func _held_impact(skill: Dictionary, primary: TwilightMonster, expected_life: int, direction: Vector2, area_cast: bool, effect_on_target: bool, aimed: TwilightMonster) -> void:
@@ -2002,13 +2002,13 @@ func trigger_equipment(target: TwilightMonster) -> void:
 				"heal": heal(skill, int(skill.get("heal", 0)))
 				"buff": apply_buff(skill)
 
-func next_chain_target(previous: TwilightMonster, visited: Array[TwilightMonster], radius: float) -> TwilightMonster:
+func next_chain_target(previous: TwilightMonster, visited: Array[TwilightMonster], radius: float, allowed: Callable = Callable()) -> TwilightMonster:
 	var result: TwilightMonster = null
 	var distance := radius * radius
 	for child: Node in world.monsters_root.get_children():
 		if not child is TwilightMonster or child.dead or visited.has(child): continue
 		var d := previous.global_position.distance_squared_to(child.global_position)
-		if d < distance and world._has_line_of_sight_world(previous.global_position, child.global_position):
+		if d < distance and (not allowed.is_valid() or allowed.call(child)) and world._has_line_of_sight_world(previous.global_position, child.global_position):
 			result = child
 			distance = d
 	return result

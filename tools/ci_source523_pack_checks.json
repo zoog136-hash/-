@@ -175,6 +175,9 @@
   "held_passives_original_main_test": {
    "reason": "Original class passive effects on actual Main need the original 523 tables."
   },
+  "blocked_original_skills_main_test": {
+   "reason": "네 직업 스킬(체인 라이트닝·미스틱, 컨트롤 오라, 임페리얼 디펜스, 데스 스나이핑)이 원본 523 행대로 발동·적용되는지 원본 표와 직접 대조"
+  },
   "static_field_original_main_test": {
    "reason": "스태틱 필드's debuff and 기가 드라이브's field come from the original 523 tables."
   },
@@ -406,6 +409,10 @@
   "hero_buyback523_test": {
    "args": ["--hero-sale"],
    "reason": "Require real Store_All touch sales and price coverage on the private original inventory."
+  },
+  "clan_original_touch_main_test": {
+   "timeout": 600,
+   "reason": "혈맹원·신청자·임명 창은 원본 장면에만 있다. 실제 Main에서 창설, 승인, 거절, 임명, 추방을 터치하고 임명 창이 실제로 그려지는지 본다."
   },
   "quickslot_empty_tap_register_main_test": {
    "reason": "Require the original skill window and bag: a vacant quick slot takes the tapped skill or item only while its name shows, by touch on actual Main at 2000x897, and keeps it over a reload."

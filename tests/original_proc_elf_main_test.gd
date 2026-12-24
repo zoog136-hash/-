@@ -120,6 +120,8 @@ func tenth_arrow() -> void:
 		for cast: int in 10:
 			var before: int = fired(BLOW + ":1")
 			skills.original_procs.on_cast({"execution_spell_id":120712 if cast % 2 == 0 else 77761}, target)
+			# Its other two arrows land as flights of the same cast.
+			for arrow: int in [2, 3]: skills.original_procs.on_cast({"execution_spell_id":120712, skills.COMBAT_LOG_HIT:[arrow, 3]}, target)
 			check(fired(BLOW + ":1") - before == (1 if cast == 9 else 0), "the tenth 트리플 애로우 cast: %d" % cast)
 
 func elemental_shield() -> void:
