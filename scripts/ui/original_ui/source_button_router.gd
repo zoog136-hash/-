@@ -30,6 +30,25 @@ static func connect_list_input(control: Control, input: Callable) -> void:
 static func viewport_event(event: InputEvent, control: Control) -> InputEvent:
 	return event.xformed_by(control.get_global_transform_with_canvas())
 
+## A full-screen Btn_Close authored behind the window's ListViews (출석체크,
+## 던전) closes on a tap only. A finger that drags scrolls the list it went
+## down on, as the ListView above the button takes the touch in the original.
+static func close_behind_lists(close: Node, scene: Node) -> void:
+	var list: Array[Callable]=[Callable()]
+	close.set_meta(DRAG_META,func(event: InputEvent) -> void:
+		if event is InputEventScreenTouch and event.pressed:list[0]=_list_input_at(scene,event.position) if is_instance_valid(scene) else Callable()
+		if list[0].is_valid():list[0].call(event))
+
+## The input of the topmost visible ListView under a viewport point.
+static func _list_input_at(node: Node, point: Vector2) -> Callable:
+	if node is CanvasItem and not node.visible:return Callable()
+	var found: Callable=Callable()
+	if node is Control and node.has_meta(GUI_LIST_META) and node.name=="OriginalSourceInput" and Rect2(Vector2.ZERO,node.size).has_point(node.get_global_transform_with_canvas().affine_inverse()*point):found=node.get_meta(GUI_LIST_META)
+	for child: Node in node.get_children():
+		var above: Callable=_list_input_at(child,point)
+		if above.is_valid():found=above
+	return found
+
 func is_capturing() -> bool:
 	return _touch_index>=0
 

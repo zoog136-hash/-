@@ -16,6 +16,21 @@ const CALENDAR_OFFSET_MINUTES: int = 540
 ## notice 2026-07-14) says 전체 서버 통합 계정 당 매월 4회. The price and the
 ## contents stay the original offer's.
 const ONCE_PER_CHARACTER: Dictionary = {110853:true}
+## Displayed offers no wallet can ever buy here: not listed in any tab, the
+## search or the recommendations (user decision 2026-12-24; a TWILIGHT choice,
+## the original lists them). quote() refuses each on its own, so nothing that
+## could be bought is hidden; shop_points523_main_test asks quote() again, so
+## an offer that becomes buyable is noticed. Goods and orders already owned are
+## not touched. MarketPurchase ID → why it cannot be bought.
+const HIDDEN_UNBUYABLE: Dictionary = {
+	1471:"paid with TestItem 6171, a tutorial currency nothing gives",
+	95441:"MarketRestrictionType 12 and AdditionalService 101 (Unit 281) have no owner",
+	85582:"MarketRestrictionType 12 and AdditionalService 82 (Unit 281) have no owner",
+}
+## The local shop lifts the original daily counts (source523_shop_catalog
+## market_purchase_restrictions). User decision 2026-12-24 "하루 3개": 54204
+## 드래곤의 다이아몬드 (각인) keeps its original row (3 a day).
+const KEEPS_DAILY_LIMIT: Dictionary = {54204:true}
 ## UITextData_Korean 51218, the original line for a product already bought.
 const PURCHASED_REASON: String = "구매가 완료된 상품입니다."
 static var _doc: Dictionary = {}

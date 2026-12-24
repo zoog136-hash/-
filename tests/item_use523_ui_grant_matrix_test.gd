@@ -243,6 +243,17 @@ func accept(log: Array, id: int=0, name: String="", before: Dictionary={}) -> vo
 				log.append("choice"); dialog_window.confirmed.emit(); dialog_window.hide(); found = true; break
 		if not found: break
 		await frames(2)
+	if id==4151 and hud.original_main_ui_controller.feature_window_is_open("stat_points"):
+		# The bag opens the original 스 탯 page: one stat, then 스탯 결정.
+		var page: RefCounted = hud.original_main_ui_controller.feature_window("stat_points")
+		var used_before: int = w.consumable_service.elixirs_used
+		page._step("CON",1)
+		check(w.consumable_service.elixirs_used == used_before and page.staged == {"CON":1},"#%d nothing is spent before 스탯 결정" % id)
+		page._decide()
+		log.append("stat")
+		page._close_requested()
+		await frames(2)
+		return
 	var choice: Variant = hud.get_meta("patch523_reward_choice") if hud.has_meta("patch523_reward_choice") else null
 	if id==323843:
 		await quantity_one(hud.original_main_ui_controller.drop_confirm_popup(),id,before)

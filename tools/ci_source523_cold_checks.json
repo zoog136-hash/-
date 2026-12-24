@@ -25,6 +25,7 @@
     "definitions_zip_sha_test",
     "expedition523_cold_selection_test",
     "inventory_maintenance_no_route_test",
+    "inventory_registry_automatic_ui_test",
     "loading_screen_test",
     "loading_tables_memo_test",
     "map_spawn_original_rules_test",

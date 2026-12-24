@@ -126,23 +126,23 @@ func run() -> void:
 	check(view.detail.is_visible_in_tree() and view.use_button.is_visible_in_tree(),"source cost and use control visible in actual detail tab")
 	await capture("silence-ready",Vector2i(1280,720))
 	view.use_button.pressed.emit()
-	check(world.mp==mana-20 and int(world.inventory["마력의 돌"])==2,"UI cast pays523 MP/material exactly once")
+	check(world.mp==mana-world.STAT_EFFECTS523.skill_mp(world, {"mp":20}) and int(world.inventory["마력의 돌"])==2,"UI cast pays523 MP/material exactly once")
 	var pending_target: Variant = world.pending_attack.get("target")
 	check(pending_target is WeakRef and pending_target.get_ref()==dummy,"actual UI cast retains controlled selected target")
 	check(world.pending_attack.has("original_skill") and world.pending_attack.original_skill.duration_bounds==[16.0,16.0],"real queued cast carries confirmed source status seconds")
 	CLOCK.settle(world)
-	check(world.mp==mana-20 and int(world.inventory["마력의 돌"])==2,"marker/projectile does not charge twice")
+	check(world.mp==mana-world.STAT_EFFECTS523.skill_mp(world, {"mp":20}) and int(world.inventory["마력의 돌"])==2,"marker/projectile does not charge twice")
 	reset_cast()
 	world.selected_monster=dummy
 	world._on_quickslot_assignment_requested(0,"skill",silence_id)
 	world._on_quickslot_pressed(0)
-	check(world.mp==979 and int(world.inventory["마력의 돌"])==1,"existing quickslot uses same source cost path")
+	check(world.mp==999-world.STAT_EFFECTS523.skill_mp(world, {"mp":20}) and int(world.inventory["마력의 돌"])==1,"existing quickslot uses same source cost path")
 	CLOCK.settle(world)
 	reset_cast()
 	world.inventory["마력의 돌"]=0
 	world.inventory["마력의 돌 (각인)"]=2
 	world._on_quickslot_pressed(0)
-	check(world.mp==979 and int(world.inventory["마력의 돌 (각인)"])==1 and int(world.inventory["마력의 돌"])==0,"real catalog marked material works through same quickslot")
+	check(world.mp==999-world.STAT_EFFECTS523.skill_mp(world, {"mp":20}) and int(world.inventory["마력의 돌 (각인)"])==1 and int(world.inventory["마력의 돌"])==0,"real catalog marked material works through same quickslot")
 	CLOCK.settle(world)
 	reset_cast()
 	var invisibility_id := "lm_19edb16ff7370abe"
@@ -151,7 +151,7 @@ func run() -> void:
 	world.inventory["마력의 돌 (각인)"]=2
 	check(not world._cast_job_skill(invisibility_id) and world.mp==999 and int(world.inventory["마력의 돌"])==2 and int(world.inventory["마력의 돌 (각인)"])==2,"split material shortfall is atomic")
 	world.inventory["마력의 돌 (각인)"]=3
-	check(world._cast_job_skill(invisibility_id) and world.mp==984 and int(world.inventory["마력의 돌"])==0 and int(world.inventory["마력의 돌 (각인)"])==0,"source five-material cost can consume verified legacy and catalog stacks exactly once")
+	check(world._cast_job_skill(invisibility_id) and world.mp==999-world.STAT_EFFECTS523.skill_mp(world, {"mp":15}) and int(world.inventory["마력의 돌"])==0 and int(world.inventory["마력의 돌 (각인)"])==0,"source five-material cost can consume verified legacy and catalog stacks exactly once")
 	reset_cast()
 	var slow_id := "lm_f5125fc718ebf071"
 	catalog.learned[slow_id]=1
@@ -169,7 +169,7 @@ func run() -> void:
 	catalog.learned[weight_id]=1
 	var hp_before: int=world.hp
 	check(world._cast_job_skill(weight_id),"real self buff uses source HP/MP cost")
-	check(world.hp==hp_before-50 and world.mp==989,"source HP and MP charged once")
+	check(world.hp==hp_before-50 and world.mp==999-world.STAT_EFFECTS523.skill_mp(world, {"mp":10}),"source HP and MP charged once")
 	check(is_equal_approx(float(world.active_skill_buffs.get("디크리즈 웨이트",{}).get("remaining",0)),1800.0),"source seconds reach live buff timer")
 	# Change class via the existing confirmation UI. Host ownership level1 is
 	# deliberately not interpreted as native enhancement level1 (97/81 MP).
