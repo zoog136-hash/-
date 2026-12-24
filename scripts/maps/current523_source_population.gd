@@ -101,6 +101,23 @@ func _spawn_slot(slot: Dictionary) -> void:
 	_budget_usec += spent
 	if spent >= HEAVY_SPAWN_USEC: _rest_until_frame = frame + HEAVY_REST_FRAMES
 
+## At night a day/night place spawns the night class of its kind. One already
+## standing at dusk or dawn stays until it is beaten. Without its original body
+## the day class stands on.
+var now_override: int = -1
+func _night_key(region: Dictionary) -> String:
+	var key: String = str(region.get("source_night_key", ""))
+	if key.is_empty() or not FORMS.is_night(now_override if now_override >= 0 else int(Time.get_unix_time_from_system())): return ""
+	return key if _form_ready(region, key) else ""
+
+func _slot_kinds(slot: Dictionary) -> Array:
+	var night_key: String = _night_key(slot.get("region", {})) if not slot.has("form") else ""
+	return super._slot_kinds(slot) if night_key.is_empty() else [night_key]
+
+func _entry_kinds(region: Dictionary) -> Array:
+	var night_key: String = _night_key(region)
+	return super._entry_kinds(region) if night_key.is_empty() else [night_key]
+
 static func _begin_bank_pace() -> void:
 	# One cold bank role per attempt (see reference_sp2_bank.role_build_budget).
 	SP2_BANK.role_build_budget = ROLE_BUILDS_PER_SPAWN
@@ -280,6 +297,7 @@ func _process(delta: float) -> void:
 	# Main-thread publication only; independent of the disabled Android SP2
 	# worker policy. Also reaps abandoned first-page requests after a slot left.
 	preload("res://scripts/resources/cooked_actor_store.gd").pump_prepared_pages()
+	preload("res://scripts/resources/cooked_actor_store.gd").pump_ahead_pages()
 	super._process(delta)
 	if _retry.is_empty(): return
 	var hitch_started: int = FRAME_HITCH.now()

@@ -43,6 +43,7 @@ func run() -> void:
 			world.field_population.set_process(false)
 			pack_ran = true
 			await pages()
+			await drag_lock()
 			await settings()
 		world.queue_free()
 		await frames()
@@ -72,6 +73,60 @@ func pages() -> void:
 			check(int(world._quickslot_pages()[group]) == page, "number %d of group %d turns to its page: %s" % [page + 1, group + 1, world._quickslot_pages()])
 	await touch(number(0, 1), number(0, 3))
 	check(int(world._quickslot_pages()[0]) == 0, "a touch that ends on another number turns nothing: %s" % [world._quickslot_pages()])
+
+## 퀵 슬롯 좌/우 드래그 잠금 by real gestures. Untouched a swipe turns the page;
+## locked it does nothing, from an empty and from a filled slot, while the page
+## numbers, the pull for AUTO and the long hold that moves a slot still work.
+func gesture(slot: int, by: Vector2, hold: float = 0.0) -> void:
+	var control: Control = hud.original_quickslot_control(slot)
+	var from: Vector2 = control.get_global_transform_with_canvas() * (control.size * 0.5)
+	for index: int in 7:
+		var event: InputEvent = InputEventScreenDrag.new() if index > 0 and index < 6 else InputEventScreenTouch.new()
+		event.index = 1
+		event.position = from + by * minf(index / 5.0, 1.0)
+		if index == 0: event.pressed = true
+		elif index < 6: event.relative = by / 5.0
+		root.push_input(event, true)
+		await process_frame
+		if index == 0 and hold > 0.0:
+			var until: int = Time.get_ticks_msec() + int(hold * 1000.0)
+			while Time.get_ticks_msec() < until: await process_frame
+	await frames(8)
+
+func drag_lock() -> void:
+	const LAYOUT := preload("res://scripts/ui/reference_layout.gd")
+	var left := Vector2(-LAYOUT.QUICK_PAGE_SWIPE_DISTANCE - 40.0, 0)
+	var item: String = ""
+	for key: String in world.inventory:
+		if int(world.inventory[key]) > 0 and world._quickslot_registration_error("item", key).is_empty() and world._quickslot_auto_allowed({"kind":"item", "id":key}): item = key
+	if not check(not item.is_empty(), "an item for a slot"): return
+	for filled: bool in [false, true]:
+		for index: int in world.quickslots.size(): world._on_quickslot_edit_requested("clear", index, -1)
+		await frames(12)
+		if filled: world._on_quickslot_assignment_requested(0, "item", item)
+		await frames(4)
+		check((world.quickslots[0] as Dictionary).is_empty() != filled, "slot ready")
+		var named: String = "filled" if filled else "empty"
+		await gesture(0, left)
+		check(int(world._quickslot_pages()[0]) == 1, "untouched, %s slot: a swipe turns the page: %s" % [named, world._quickslot_pages()])
+		await touch(number(0, 0), number(0, 0))
+		PREFS._cache[PREFS.DRAG_LOCK_KEY] = "on"
+		var slots: String = JSON.stringify(world.quickslots)
+		await gesture(0, left)
+		check(int(world._quickslot_pages()[0]) == 0 and JSON.stringify(world.quickslots) == slots, "locked, %s slot: a swipe does nothing: %s" % [named, world._quickslot_pages()])
+		await touch(number(0, 2), number(0, 2))
+		check(int(world._quickslot_pages()[0]) == 2, "locked: the page number still turns it")
+		await touch(number(0, 0), number(0, 0))
+		if filled:
+			var was: bool = bool(world.quickslots[0].get("auto", false))
+			await gesture(0, Vector2(0, (LAYOUT.AUTO_DISTANCE + 20.0) * (-1.0 if not was else 1.0)))
+			if bool(world.quickslots[0].get("auto", false)) == was: await gesture(0, Vector2(0, (LAYOUT.AUTO_DISTANCE + 20.0) * (1.0 if not was else -1.0)))
+			check(bool(world.quickslots[0].get("auto", false)) != was, "locked: the pull still switches AUTO")
+			var second: Control = hud.original_quickslot_control(2)
+			var first: Control = hud.original_quickslot_control(0)
+			await gesture(0, second.get_global_transform_with_canvas() * (second.size * 0.5) - first.get_global_transform_with_canvas() * (first.size * 0.5), LAYOUT.TOUCH_HOLD_SECONDS + 0.15)
+			check((world.quickslots[0] as Dictionary).is_empty() and not (world.quickslots[2] as Dictionary).is_empty(), "locked: a long hold still moves the slot")
+		PREFS._cache.erase(PREFS.DRAG_LOCK_KEY)
 
 func shown_texts(node: Node, out: Array = []) -> Array:
 	if node is CanvasItem and not node.is_visible_in_tree(): return out

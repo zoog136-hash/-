@@ -102,7 +102,10 @@ func mode_changed(enabled: bool) -> void:
 		schedule_machine.paused = false
 		schedule_machine.status = ""
 		# 스케줄 시작 전 부족한 소모품 구매 먼저 시작 (schedule start = AUTO on).
-		if schedule_enabled() and not reconnect_wait: schedule_machine.start_buy(schedule_settings())
+		if schedule_enabled() and not reconnect_wait:
+			var no_way_back: String = TOWER_RETURN.warning(world) if is_instance_valid(world) else ""
+			if not no_way_back.is_empty(): schedule_message(no_way_back)
+			schedule_machine.start_buy(schedule_settings())
 	if settings().armed:
 		_pause("AUTO 모드를 직접 변경해 정비를 중지했습니다. 다시 확인해주세요")
 	elif enabled:
@@ -629,7 +632,9 @@ func schedule_use_return_scroll(key: String) -> Dictionary:
 func schedule_stock(do_store: bool, do_sell: bool, next_schedule: Dictionary) -> Dictionary:
 	var local: Dictionary = settings()
 	local["schedule"] = next_schedule
+	owner.held_names = TOWER_RETURN.held(world,next_schedule.get("record",{}))
 	var plan: Dictionary = preview(do_store,do_sell) if do_store or do_sell else {"ok":true,"cart":[]}
+	owner.held_names.clear()
 	if not plan.get("ok",false): return plan
 	if plan.cart.is_empty():
 		var next: Dictionary = owner.state.duplicate(true)
@@ -644,10 +649,15 @@ func schedule_stock(do_store: bool, do_sell: bool, next_schedule: Dictionary) ->
 	for entry: Dictionary in plan.cart: (deposited if entry.mode == "deposit" else sold).append({"name":entry.name,"id":entry.id,"quantity":int(entry.quantity),"payment":int(entry.payment)})
 	return {"ok":true,"deposit":deposited,"sell":sold,"payment":int(plan.payment)}
 
+## A tower floor takes its scroll (tower_schedule_return523).
+const TOWER_RETURN = preload("res://scripts/warehouse/tower_schedule_return523.gd")
 func schedule_reenter(record: Dictionary) -> Dictionary:
 	internal_mode_change = true
-	var result: Dictionary = world.auto_schedule_reenter(record) if world.has_method("auto_schedule_reenter") else _fail("재입장 이동을 사용할 수 없습니다")
+	var result: Dictionary
+	if TOWER_RETURN.applies(world,record): result = TOWER_RETURN.reenter(world,record)
+	else: result = world.auto_schedule_reenter(record) if world.has_method("auto_schedule_reenter") else _fail("재입장 이동을 사용할 수 없습니다")
 	internal_mode_change = false
+	if result.has("item"): schedule_message("%s 1장을 쓰고 사냥터로 돌아갔습니다" % str(result.item))
 	return result
 
 func schedule_edit_locked() -> bool:

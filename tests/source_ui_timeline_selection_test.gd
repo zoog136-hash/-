@@ -211,6 +211,29 @@ func unshown_part() -> void:
 	check(skipping._tags[3].position==whole._tags[3].position,"without a hidden part everything plays")
 	skipping.free();whole.free()
 
+## A track that keeps one value through the playing clip is left out of it.
+func still_part() -> void:
+	var p: Node2D=SCENE.new()
+	var tags: Dictionary={}
+	var lines: Array=[]
+	for tag: int in [1,2]:
+		var node:=Node2D.new();p.add_child(node);tags[tag]=node
+		var track: Dictionary=action([0,4,8],true).action.timeLines[0].duplicate(true)
+		track.actionTag=tag
+		lines.append(track)
+	# The second one only moves before the clip starts.
+	var keys: Array=lines[1].frames
+	for frame: Dictionary in keys.slice(1):SCENE._frame_value(frame).postion=[7.0,7.0]
+	p.set("_tags",tags);p.set_process(false)
+	p.source_tree={"animationList":[{"name":"Loop","startIndex":4,"endIndex":8},{"name":"All","startIndex":0,"endIndex":8}],"action":{"duration":8,"speed":1.0,"timeLines":lines}}
+	p.play("All",true)
+	check(p.skip_still()==0,"tracks that move in the clip all play")
+	p.play("Loop",true)
+	check(p.skip_still()==1 and p._unshown_tracks.has(1),"the still track is left out")
+	p.seek_frame(6.0)
+	check(tags[2].position==Vector2(7.0,-7.0) and tags[1].position!=Vector2.ZERO,"it keeps its value; the other moves")
+	p.free()
+
 func held_texture() -> void:
 	var p: Node2D=player(SCENE)
 	var target: Node2D=p.get_node("Target")
@@ -303,6 +326,7 @@ func run() -> void:
 	ordered_configuration(counted)
 	held_texture()
 	unshown_part()
+	still_part()
 	tint_playback()
 	failures_unchanged()
 	print("SOURCE_UI_TIMELINE_SELECTION_RESULT "+JSON.stringify({"checks":checks,"failures":failures,"decode_comparisons":decode_proofs,"synthetic_only":true}))

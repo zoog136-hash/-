@@ -29,8 +29,8 @@ const STAT_POINTS_NEW=6264
 ## combination DTH), the guide line and the stat tap: Btn_Normal shows its
 ## Btn_Pressed glow and the Nd_Stat_Detail card (title, value and the
 ## status sheet's lines for that stat, CharacterInfo_StatInfo_Detail_Text
-## rows); the card's own full-size Btn_Close closes it. Left out: the
-## 엘릭서 count (Nd_Etc: no stat-elixir counter in TWILIGHT) and Fx_Enchant.
+## rows); the card's own full-size Btn_Close closes it. Nd_Etc counts the
+## elixirs drunk (consumable_service.elixirs_used). Left out: Fx_Enchant.
 const STAT_MEMBER="UI/FloatingUi/CharacterInfo_StatInfo.csb"
 const STAT_BASE=45584
 ## [code, Btn_Normal, Btn_Pressed, Img_Bg, Icn_Light, Text_Title, Text_Title_Value]
@@ -40,6 +40,9 @@ const STAT_NODES: Array=[
 	["INT",29508,27972,27592,27260,26948,26628],["WIS",25760,24224,23844,23512,23200,22880],
 	["CHA",22020,20484,20104,19772,19460,19140],["DTH",18272,16736,16356,16024,15712,15392]]
 const STAT_GUIDE=2308
+const STAT_ETC=13956
+const STAT_ELIXIR_TITLE=14784
+const STAT_ELIXIR_VALUE=14412
 const STAT_DETAIL=9404
 const STAT_DETAIL_CLOSE=13124
 const STAT_DETAIL_BG=12696
@@ -88,7 +91,9 @@ const NICK_BUFF=10940
 const NICK_BUFF_LABEL=11376
 const NICK_BUFF_VALUE=10992
 const NICK_LIST_BUTTON: Array[int]=[8324,8764,8376]
-const NICK_PERSONAL: Array[int]=[372,2600,2984,2656]
+## Btn_Personal: button, Normal (Icn_Btn_Set_Off), its label, its icon and
+## Checked (Icn_Btn_Set_On) with the same two, shown while one is applied.
+const NICK_PERSONAL: Array[int]=[372,2600,2984,2656,1708,2092,1764]
 const NICK_ROW_STEP: float=55.0
 const NICK_ROWS_MAX: int=7
 const PersonalPage=preload("res://scripts/ui/original_ui/source_personal_title_page.gd")
@@ -112,6 +117,13 @@ const EQUIP_BTN_BG=21628
 const EQUIP_SETS: Array=[[16200,18020,17136,16256,18416,17520,16640],[12728,14552,13668,12784,14936,14052,13168],[9356,11180,10296,9412,11564,10680,9796]]
 ## The Icon sprite under each Normal / Disabled / Checked state, per SET.
 const EQUIP_SET_ICONS: Array=[[18076,17192,16312],[14608,13724,12840],[11236,10352,9468]]
+## ListView_PageIcon and its CharacterInfo_EquipInfo_PageIcon (22 wide).
+const EQUIP_DOTS=20376
+const DOT_ON=584
+const DOT_OFF=184
+const DOT_WIDTH: float=22.0
+var _dots: Array[Node2D]=[]
+var _page_total: int=0
 const PAGE_MEMBERS: Array[String]=["UI/FloatingUi/CharacterInfo_EquipSlotSet_A.csb","UI/FloatingUi/CharacterInfo_EquipSlotSet_B.csb"]
 var _live_slots: Dictionary={}
 var _live_set: int=-1
@@ -177,6 +189,11 @@ func open_equipment(parent: Node) -> Dictionary:
 	scope.append(CLOSE)
 	scope.append(EQUIP_PROJECT)
 	var bindings: Dictionary={22036:{"role":"consume"},CLOSE:{"role":"button","activate":Callable(self,"_close_requested")},EQUIP_PROJECT:{"role":"project","visible":true,"source_node_offsets":[EQUIP_BG,EQUIP_PAGES],"bindings":{EQUIP_PAGES:{"role":"source_pages","input":Callable(self,"_page_input")}}}}
+	var dot_source:=Equipment.EXTRA.new()
+	if not dot_source.select(_pack,OS.get_environment("TWILIGHT_SOURCE523_UI_ICONS"),Equipment.EXTRA.PAGE_ICON):dot_source=null
+	else:
+		bindings[EQUIP_PROJECT].source_node_offsets.append(EQUIP_DOTS)
+		bindings[EQUIP_PROJECT].bindings[EQUIP_DOTS]={"role":"source_list","row_offsets":[],"input":Callable(self,"_page_input")}
 	_add_equipment_sets(bindings[EQUIP_PROJECT],hud)
 	for pair: Array in [[EQUIP_TABS,[16612,14460]],[STATS_TABS,[11568,9464]]]:
 		var is_equipment: bool=pair[0]==EQUIP_TABS
@@ -221,9 +238,7 @@ func open_equipment(parent: Node) -> Dictionary:
 			members.append(contract.member)
 			# B's authored hidden rune nodes overlap the bangle positions.
 			# Keep the existing B fallback only when C cannot mount.
-			for name: String in ["rune","rune2"]:
-				var prior: Dictionary=_live_slots[name]
-				prior.page.source_nodes[prior.row.source_project_offset].visible=false
+			for name: String in ["rune","rune2"]:_hide_slot(name)
 		# No character slot is a PointerTransfer item (it owns bag, quick and
 		# skill slots only), so every slot's own button goes to the original
 		# button router. An empty slot runs empty_slot (open the bag / notice);
@@ -249,10 +264,13 @@ func open_equipment(parent: Node) -> Dictionary:
 				if int(row.source_project_offset)!=int(offset):continue
 				var icon: Variant=slot.player.get("source_nodes").get(Equipment.ICON)
 				# Original Fx_Item_Bless glint on a blessed equipped item.
-				if icon is Node2D:BLESS_FX.apply(icon,row.record)
+				if icon is Node2D:BLESS_FX.apply(icon,_glint_record(hud.get("character_state"),row.record))
+	if not members.has(Equipment.EXTRA.MEMBER):_hide_slot("bracelet")
+	_page_total=members.size()+(1 if members.has(Equipment.EXTRA.MEMBER) else 0)
 	if _page_index==members.size() and _mount_card_page(pages):members.append(_cards.MEMBER)
 	_page_index=clampi(_page_index,0,members.size()-1)
 	pages.set_page_index(_page_index)
+	_sync_glints(pages)
 	var all: Dictionary=next.project_player([PROJECT])
 	if not all.get("ok",false):next.free();return all
 	var bounds: Control=_background_input(all.player)
@@ -264,6 +282,8 @@ func open_equipment(parent: Node) -> Dictionary:
 	_scene=next
 	_bounds=bounds
 	_page_view=pages
+	_dots=[]
+	if dot_source!=null:_fill_page_dots(info.player,dot_source)
 	_mode="equipment"
 	_live_set=equipment_set_shown()
 	_parent=weakref(parent)
@@ -280,11 +300,37 @@ func _add_equipment_sets(project: Dictionary, hud: Object) -> void:
 		var row: Array=EQUIP_SETS[index]
 		project.source_node_offsets.append_array(row)
 		project.source_node_offsets.append_array(EQUIP_SET_ICONS[index])
-		project.bindings[int(row[0])]={"role":"button","title":"","activate":Callable(self,"_equipment_set_requested").bind(index)}
+		project.bindings[int(row[0])]={"role":"button","title":"","displaystate":true,"activate":Callable(self,"_equipment_set_requested").bind(index)}
 		project.bindings[int(row[1])]={"visible":index!=active}
 		project.bindings[int(row[2])]={"visible":false}
 		project.bindings[int(row[3])]={"visible":index==active}
 		for label: int in row.slice(4):project.bindings[label]={"role":"static_source_text"}
+
+func _hide_slot(physical_slot: String) -> void:
+	var live: Dictionary=_live_slots[physical_slot]
+	live.page.source_nodes[live.row.source_project_offset].visible=false
+
+## ListView_PageIcon: one CharacterInfo_EquipInfo_PageIcon per page, centred
+## (the list is as wide as seven of them), Sp_On on the shown page.
+func _fill_page_dots(info: Node2D, source: RefCounted) -> void:
+	var list: Variant=info.source_nodes.get(EQUIP_DOTS)
+	var content: Variant=list.get_meta("source_list_content") if is_instance_valid(list) and list.has_meta("source_list_content") else null
+	if not content is Node2D:return
+	var width: float=float(list.get_meta("source_size",[DOT_WIDTH*7.0])[0])
+	for index: int in _page_total:
+		var dot:=Scene.new()
+		if not dot.configure_nodes(source,source.PAGE_ICON.member,[DOT_ON,DOT_OFF],{DOT_ON:{"visible":index==_page_index},DOT_OFF:{"visible":index!=_page_index}}).get("ok",false):
+			dot.free()
+			return
+		# Panel_PageIcon is anchored at its middle.
+		dot.position=Vector2((width-DOT_WIDTH*float(_page_total))*0.5+DOT_WIDTH*(float(index)+0.5),-DOT_WIDTH*0.5)
+		content.add_child(dot)
+		_dots.append(dot)
+
+func _sync_page_dots() -> void:
+	for index: int in _dots.size():
+		_dots[index].set_bound_visible(DOT_ON,index==_page_index)
+		_dots[index].set_bound_visible(DOT_OFF,index!=_page_index)
 
 func equipment_set_shown() -> int:
 	var all: Dictionary=_scene.project_player([PROJECT,EQUIP_PROJECT]) if is_instance_valid(_scene) and _mode=="equipment" else {}
@@ -299,6 +345,10 @@ func _equipment_set_requested(index: int) -> Dictionary:
 	var world: Object=hud.get_parent() if hud is Node else null
 	if world==null or not world.has_method("switch_equipment_set"):return _fail("source_character_equipment_sets_unavailable")
 	var result: Dictionary=world.call("switch_equipment_set",index)
+	# UITextData_Korean 54871 / 54881. The world's own line stays when a piece
+	# of the set could not be worn: it says how many.
+	if result.get("ok",false) and int(result.get("missing",0))==0 and hud.has_method("show_message"):
+		hud.call("show_message","장비 세트 변경에 성공했습니다." if result.get("changed",false) else "현재 장비 세트와 동일한 상태입니다.")
 	if result.get("changed",false) and is_open():refresh()
 	return result
 
@@ -356,7 +406,10 @@ func _turn_page(distance: float) -> void:
 	var next_index: int=_page_index+(1 if distance<0.0 else -1)
 	_page_drag=0.0
 	if next_index==_page_view._pages.size():_mount_card_page(_page_view)
-	if next_index>=0 and _page_view._pages.has(next_index) and _page_view.set_page_index(next_index).get("ok",false):_page_index=next_index
+	if next_index>=0 and _page_view._pages.has(next_index) and _page_view.set_page_index(next_index).get("ok",false):
+		_page_index=next_index
+		_sync_page_dots()
+		_sync_glints(_page_view)
 
 ## The card page follows the equipment pages; without its original record in
 ## the installed pack the window ends at the equipment pages.
@@ -468,6 +521,11 @@ func _extend_stats_scope(contract: Dictionary, hud: Object) -> void:
 		if extra.has(row[0]):
 			contract.bindings[row[5]]={"role":"static_source_text"}
 			contract.bindings[row[6]]={"role":"source_text","text":str(extra[row[0]])}
+	var elixirs: String=elixir_count(hud)
+	if not elixirs.is_empty():
+		for offset: int in _subtree(tree,STAT_ETC):add.call(offset)
+		contract.bindings[STAT_ELIXIR_TITLE]={"role":"static_source_text"}
+		contract.bindings[STAT_ELIXIR_VALUE]={"role":"source_text","text":elixirs}
 	add.call(STAT_GUIDE)
 	contract.bindings[STAT_GUIDE]={"role":"static_source_text"}
 	for offset: int in _subtree(tree,STAT_DETAIL):
@@ -490,6 +548,12 @@ static func extra_stat_values(hud: Object) -> Dictionary:
 	var skills: Variant=world.get("original_skills") if is_instance_valid(world) else null
 	if skills!=null and skills.has_method("stat"):result["LFE"]=int(skills.stat("lfe"))
 	return result
+
+## Elixirs this character drank ("" without the consumable service).
+static func elixir_count(hud: Object) -> String:
+	var world: Variant=hud.get_parent() if hud is Node else null
+	var service: Variant=world.get("consumable_service") if is_instance_valid(world) else null
+	return str(int(service.elixirs_used)) if service!=null and service.get("elixirs_used")!=null else ""
 
 ## The value shown for stat row `code` (six from character_state, LFE/DTH).
 static func stat_value(hud: Object, code: String) -> String:
@@ -572,6 +636,18 @@ static func _slot_locked(state: Dictionary, record: Dictionary) -> bool:
 	var ref: String=str(record.get("name",""))+("@@@"+id if not id.is_empty() else "")
 	return bool(state.get("item_locks",{}).get(ref,false))
 
+## The worn item's record with its owned item's present bless state.
+static func _glint_record(state: Variant, record: Dictionary) -> Dictionary:
+	var instances: Variant=state.get("item_instances") if state is Dictionary else null
+	return BLESS_FX.owned_record(record,instances,str(record.get("instance_id","")))
+
+## Only the slots of the page in view keep their glint running.
+func _sync_glints(pages: Node2D) -> void:
+	var page: Dictionary=pages._pages.get(_page_index,{})
+	for key: String in _live_slots:
+		var live: Dictionary=_live_slots[key]
+		BLESS_FX.set_in_view(live.slot.source_nodes.get(Equipment.ICON),live.page==page.get("renderer"))
+
 func refresh_equipment_icons() -> void:
 	if is_open() and _mode=="equipment":_refresh_equipment(true)
 
@@ -584,6 +660,7 @@ func _refresh_equipment(refresh_icons: bool=false) -> Dictionary:
 	var state: Dictionary=hud.get("character_state")
 	if not is_instance_valid(side) or not state.get("equipped_items") is Dictionary:return _fail("source_equipment_current_owner_model_required")
 	var changed: int=0
+	var synced: bool=false
 	for key: String in _live_slots:
 		var live: Dictionary=_live_slots[key]
 		var row: Dictionary=live.row
@@ -595,8 +672,18 @@ func _refresh_equipment(refresh_icons: bool=false) -> Dictionary:
 				live.page.set_bound_visible(row.source_project_offset,visible)
 		var locked:=_slot_locked(state,record)
 		var replaced: bool=row.record!=record
-		if not replaced and live.locked==locked and (not refresh_icons or record.is_empty()):continue
-		if changed==0:side.sync_original_equipment_actions(state)
+		var glint: Dictionary=_glint_record(state,record)
+		# 축복 부여 changes the owned item, not the worn slot's record.
+		if not replaced and live.locked==locked and (not refresh_icons or record.is_empty()):
+			var worn_icon: Variant=live.slot.source_nodes.get(Equipment.ICON)
+			if worn_icon is Node2D and worn_icon.visible and BLESS_FX.wanted(glint)!=BLESS_FX.shown_panel(worn_icon):
+				var before: String=BLESS_FX.shown_panel(worn_icon)
+				if BLESS_FX.apply(worn_icon,glint)!=before:changed+=1
+			continue
+		# Once per pass, before the first rebound button.
+		if not synced:
+			synced=true
+			side.sync_original_equipment_actions(state)
 		# A lock changes the item action, not the original slot picture.
 		var refresh_art: bool=replaced or refresh_icons
 		live.locked=locked
@@ -612,8 +699,9 @@ func _refresh_equipment(refresh_icons: bool=false) -> Dictionary:
 			var image: Dictionary=_equipment.picture(live.member,row.source_project_offset,key,record)
 			if image.get("ok",false) and slot.set_bound_source_visual_result(Equipment.ICON,image).get("ok",false):
 				shown=slot.set_bound_visible(Equipment.ICON,true).get("ok",false)
-		BLESS_FX.apply(icon,record if shown else {})
+		BLESS_FX.apply(icon,glint if shown else {})
 		row.record=record.duplicate(true)
+	_sync_glints(_page_view)
 	var world: Node=hud.get_parent()
 	if _live_set>=0 and world.has_method("equipment_set_active"):
 		var active: int=world.equipment_set_active()
@@ -657,6 +745,7 @@ func _refresh_extra_stats(hud: Object) -> void:
 	var extra: Dictionary=extra_stat_values(hud)
 	for row: Array in STAT_NODES:
 		if extra.has(row[0]) and _stats.source_nodes.has(int(row[6])):_stats.set_bound_text(int(row[6]),str(extra[row[0]]))
+	if _stats.source_nodes.has(STAT_ELIXIR_VALUE):_stats.set_bound_text(STAT_ELIXIR_VALUE,elixir_count(hud))
 	if _stat_selected>=0 and _stats.source_nodes.has(STAT_DETAIL):
 		var code: String=str(STAT_NODES[_stat_selected][0])
 		_stats.set_bound_text(STAT_DETAIL_VALUE,stat_value(hud,code))
@@ -790,7 +879,10 @@ func open_nickname(parent: Node) -> Dictionary:
 	nick_scope.append_array(NICK_PERSONAL)
 	var nick_bindings: Dictionary={NICK_MESSAGE:{"role":"static_source_text","visible":rows.is_empty()},
 		NICK_LIST_BUTTON[0]:{"role":"button","activate":Callable(self,"_nickname_list_requested")},NICK_LIST_BUTTON[1]:{"role":"static_source_text"},
-		NICK_PERSONAL[0]:{"role":"button","activate":Callable(self,"_personal_requested")},NICK_PERSONAL[2]:{"role":"static_source_text"}}
+		NICK_PERSONAL[0]:{"role":"button","activate":Callable(self,"_personal_requested")},NICK_PERSONAL[2]:{"role":"static_source_text"},NICK_PERSONAL[5]:{"role":"static_source_text"}}
+	var applied: bool=nickname_rows(hud.get_parent()).any(func(row: Dictionary) -> bool: return row.kind=="personal" and bool(row.active))
+	nick_bindings[NICK_PERSONAL[1]]={"visible":not applied}
+	nick_bindings[NICK_PERSONAL[4]]={"visible":applied}
 	nick_bindings[NICK_PAGES]={"role":"source_pages","input":Callable(self,"_nick_input")}
 	for i: int in NICK_DOTS.size():
 		nick_bindings[NICK_DOTS[i]]={"visible":_nick_personal_page==(i==1 or i==2)}
@@ -928,6 +1020,7 @@ func close() -> void:
 	_stats=null
 	_bounds=null
 	_page_view=null
+	_dots=[]
 	_page_finger=-1
 	_stat_selected=-1
 	_nick_area=null
