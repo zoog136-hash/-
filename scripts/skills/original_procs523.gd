@@ -58,6 +58,7 @@ static func install(catalog) -> void:
 		var record: Dictionary = catalog.by_id.get(id, {})
 		if record.is_empty() or (id.begins_with("lmref_") and not bool(record.get("reference_approx523", false))): continue
 		var entry: Dictionary = data()[id]
+		if bool(entry.get("needs_rows", false)) and SPELL_ROWS.not_installed(): continue # the local estimate stays
 		for field: String in entry.get("drop", []): record.erase(field)
 		record.merge(entry.get("set", {}).duplicate(true), true)
 		if entry.has("summary"):
@@ -129,6 +130,7 @@ func _chance(option: Dictionary, attack: Dictionary) -> float:
 
 ## The damage scale of this normal attack (1.0 when none fires); the highest
 ## one counts, as for the other amplifiers.
+var multiplier_option: int = 0
 func multiplier(attack: Dictionary, after_reduction: bool) -> float:
 	var result: float = 1.0
 	if not _normal(attack, {}): return result
@@ -140,6 +142,7 @@ func multiplier(attack: Dictionary, after_reduction: bool) -> float:
 			service.reference_hit_counts[option.key] = count
 			if count != 0: continue
 		if service.world.rng.randf() < _chance(option, attack):
+			if float(option.multiplier) > result: multiplier_option = int(option.get("option", 0))
 			result = maxf(result, float(option.multiplier))
 			_count(option)
 	return result
@@ -237,7 +240,12 @@ func _run(option: Dictionary, target: TwilightMonster) -> void:
 	for spell: Variant in option.get("block", {}).get("spells", []):
 		var blocked: String = str(service.catalog.by_id.get(service.catalog.source523.record_for_spell(int(spell)), {}).get("name", ""))
 		if not blocked.is_empty(): world.skill_cooldowns[blocked] = maxf(float(world.skill_cooldowns.get(blocked, 0)), float(option.block.seconds))
-	if option.has("heal"): service.heal({"id":str(option.record.id), "mode":"proc"}, int(option.heal))
+	if option.has("heal"):
+		var cure: Dictionary = {"id":str(option.record.id), "mode":"proc"}
+		var row: Dictionary = _heal_row(option)
+		if not row.is_empty(): cure["_late_effect"] = true
+		service.heal(cure, int(option.heal))
+		if not row.is_empty(): service.show_row_effect(str(option.record.id), row, world.player.global_position)
 	if option.has("mana"): world.mp = mini(world._effective_max_mp(), world.mp + int(option.mana))
 
 ## The player killed a monster: KillNPCFixedDrainHP, a fixed amount that no
@@ -352,6 +360,12 @@ func _strike(entry: Dictionary) -> void:
 	if bool(wave.get("weapon_large_max", false)): skill["weapon_large_max"] = true
 	if bool(wave.get("no_percent_reduction", false)): skill["source_spell_ignores"] = {"reduction_percent":true}
 	if bool(wave.get("own_hits", false)): skill["hits"] = int(entry.option.skill.get("hits", 1))
+	# The wave's own SpellClass row shows its sprites: a travelling or
+	# area body once per wave, the explosion on each monster hit.
+	var row: Dictionary = _wave_row(entry.option, wave)
+	if not row.is_empty():
+		skill["source523_effect_row"] = row
+		_show_body(entry, row)
 	service.proc_depth += 1
 	service.hit_percent_ignore = float(wave.get("ignore_percent", 0))
 	for victim: TwilightMonster in _victims(entry, target):
@@ -360,6 +374,51 @@ func _strike(entry: Dictionary) -> void:
 		else: service.deal_damage(skill, victim)
 	service.hit_percent_ignore = 0.0
 	service.proc_depth -= 1
+
+const SPELL_ROWS = preload("res://scripts/resources/current523_definition_rows.gd")
+## The effect row of a wave after the owned tiers' SpellTransformID; a wave
+## without a spell ID runs its InvokeOption's own spell (썬더 플릭 107273).
+func _wave_row(option: Dictionary, wave: Dictionary) -> Dictionary:
+	if SPELL_ROWS.not_installed(): return {}
+	var spell: int = int(wave.get("spell", 0))
+	if spell <= 0: spell = int(SPELL_ROWS.row("InvokeOption", int(option.get("option", 0))).get("Param1", 0))
+	if spell <= 0: return {}
+	spell = service.catalog.source523.transformed_effect(spell, service.progression._owns, service.catalog.possible_owned_records())
+	return service._child_effect_row({"row_id":spell})
+
+func _show_body(entry: Dictionary, row: Dictionary) -> void:
+	var world: Node = service.world
+	var preview: Variant = world.player.original_source_preview
+	if int(row.get("CasterEffectSpriteID", 0)) > 0: preview.notify_current_source_spell_event(row, "cast", world.player.global_position, world.player.motion.facing8)
+	# Without an explosion the hits show EffectSpriteID themselves (hit_effect_stage).
+	if int(row.get("EffectSpriteID", 0)) <= 0 or int(row.get("EffectExplosionSpriteID", 0)) <= 0: return
+	var at: Vector2 = world.player.global_position if str(entry.wave.get("shape", "single")) in ["cone", "self_circle"] else entry.at
+	if preview.notify_current_source_spell_event(row, "effect", at, world.player.motion.facing8):
+		var key: String = "row_effect:%d:effect" % int(row.ID)
+		service.event_counts[key] = int(service.event_counts.get(key, 0)) + 1
+
+## The recovery spell an option casts, for its sprites: the first shown row
+## under its InvokeOption that restores HP (다크 웨이브 116384, 파푸리온 64951).
+func _heal_row(option: Dictionary) -> Dictionary:
+	if SPELL_ROWS.not_installed(): return {}
+	if not option.has("heal_row"):
+		option["heal_row"] = {}
+		var pending: Array[int] = [int(SPELL_ROWS.row("InvokeOption", int(option.get("option", 0))).get("Param1", 0))]
+		var seen: Dictionary = {}
+		while not pending.is_empty() and seen.size() < 12:
+			var spell: int = pending.pop_front()
+			if spell <= 0 or seen.has(spell): continue
+			seen[spell] = true
+			var heals: bool = false
+			for link: Dictionary in service.invokes.reader.SOURCE_SPELLS.describe(spell).get("bonuses", []):
+				var name: String = str(link.type.get("Name", ""))
+				if name in ["HPRestoration", "HPRestorationPercent", "RestorationID"]: heals = true
+				elif name in ["SpellClassID", "NextSpellClassID", "AdditionalSpellClassID"]: pending.append(int(link.bonus.get("Value", 0)))
+			var row: Dictionary = service._child_effect_row({"row_id":spell}) if heals else {}
+			if not row.is_empty():
+				option["heal_row"] = row
+				break
+	return option.heal_row
 
 func _victims(entry: Dictionary, target: TwilightMonster) -> Array[TwilightMonster]:
 	var wave: Dictionary = entry.wave

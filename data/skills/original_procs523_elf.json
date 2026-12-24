@@ -36,7 +36,7 @@
    "name": "엘리멘탈 실드(스피릿)",
    "rows": "37761; needs 37233 (346002); BuffClass 73781 (BuffBonus 233261-233391) and, with a bow, 55501 (73451-189243)",
    "summary": "공격을 받을 때 확률에 따라 그 공격을 막고 3배로 되돌려 줍니다. 근거리 무기 30%(마법 공격 15%), 활 18%(마법 공격 6%). 엘리멘탈 실드가 필요합니다.",
-   "set": {"proc_chance": 0.3, "reference_passive_counter": true, "counter_kinds": ["melee", "ranged", "magic"], "counter_chance": 0.3, "counter_chances": [{"weapons": [1, 2, 4, 6], "melee": 0.3, "ranged": 0.3, "magic": 0.15}, {"weapons": [3], "melee": 0.18, "ranged": 0.18, "magic": 0.06}], "counter_multiplier": 3.0, "counter_evades": 1, "counter_heal": 0, "counter_heal_chance": 0},
+   "set": {"proc_chance": 0.3, "reference_passive_counter": true, "counter_kinds": ["melee", "ranged", "magic"], "counter_chance": 0.3, "counter_chances": [{"weapons": [1, 2, 4, 6], "melee": 0.3, "ranged": 0.3, "magic": 0.15}, {"weapons": [3], "melee": 0.18, "ranged": 0.18, "magic": 0.06}], "counter_option": 13961, "counter_multiplier": 3.0, "counter_evades": 1, "counter_heal": 0, "counter_heal_chance": 0},
    "drop": ["power", "proc_cooldown", "stats", "duration", "attack_type"],
    "requires": ["lmref_7f6f015b59980628"]
   }

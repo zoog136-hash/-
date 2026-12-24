@@ -103,7 +103,9 @@ func cast(row: Dictionary, manual: bool = false) -> bool:
 			if kind == "berserk": buff.stats.meleeDamage += int(world._effective_attribute("INT") * float(row.int_damage_scale))
 			service.apply_buff(buff)
 			world.player.set_skill_speed_multiplier(world._active_skill_speed_multiplier())
-		"aqua_heal": service.heal(row,int(row.heal))
+		"aqua_heal":
+			service.invokes.of("heal_scale")
+			service.heal(row,int(int(row.heal) * service.invokes.heal_scale()))
 		"guardian":
 			if not service.summons.spawn(row,prepared_landing): return false
 		"shooting","dignity","bloody":

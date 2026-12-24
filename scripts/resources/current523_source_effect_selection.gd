@@ -314,8 +314,11 @@ static func select_spell_row(spell: Dictionary, stage: String, source_snapshot: 
 static func select_invoke_effect(original_option: Dictionary, field: String, context: Dictionary = {}) -> Dictionary:
 	# The invoke owner has already admitted the event. This selects only its
 	# declared visual and never evaluates chance, damage or invoke conditions.
-	if field not in ["TargetEffectSpriteID","AttackerEffectSpriteID"] or not BANK.integer(original_option.get("ID"),1): return fail("current523_invoke_effect_complete_source_option_and_field_required")
-	var supplied: Dictionary = SOURCE.source_tables(context,["InvokeOption"])
+	var grouped: bool = field == "AttackerEffectSpriteGroupID"
+	if field not in ["TargetEffectSpriteID","AttackerEffectSpriteID","AttackerEffectSpriteGroupID"] or not BANK.integer(original_option.get("ID"),1): return fail("current523_invoke_effect_complete_source_option_and_field_required")
+	var tables: Array[String] = ["InvokeOption"]
+	if grouped: tables.append("SpriteGroupData")
+	var supplied: Dictionary = SOURCE.source_tables(context,tables)
 	if not supplied.ok: return supplied
 	var native: Dictionary = SOURCE.table_row("InvokeOption",int(original_option.ID))
 	if native.is_empty() or native != original_option: return fail("current523_invoke_effect_complete_option_definition_differs")
@@ -328,6 +331,11 @@ static func select_invoke_effect(original_option: Dictionary, field: String, con
 	# an InvokeOption path hold, not a ban on a Sprite shared by other callers.
 	if invoke_type == 34: return fail("current523_invoke_effect_elemental_arrow_consumer_unconfirmed",reference)
 	var sprite: int = _source_integer(native.get(field))
+	if grouped and sprite > 0:
+		# The group's sprites in their Order, one per event.
+		var members: Array[Dictionary] = SOURCE.table_where("SpriteGroupData","SpriteGroupID",sprite)
+		members.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return int(a.Order) < int(b.Order))
+		sprite = _source_integer(members[int(context.get("sprite_group_turn",0)) % members.size()].get("SpriteID")) if not members.is_empty() else 0
 	if sprite <= 0: return fail("current523_invoke_effect_source_sprite_missing",reference)
 	var action: Dictionary = _action(supplied.options,sprite)
 	if not action.ok: return action

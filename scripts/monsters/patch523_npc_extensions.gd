@@ -292,9 +292,12 @@ func before_damage(actor: Node, amount: int, kind: String) -> int:
 			if int(r.get("MaterialAmount",0)) != 0 or int(r.get("SuccessedInvokeOptionID",0)) != 0: continue
 			var chance: float = clampf(float(invoke.edge.bonus.Value)/1000000.0,0,1)
 			if service.world.rng.randf() >= chance: continue
+			var skills: Variant = service.world.get("original_skills")
+			if skills != null and skills.invokes.ignores_counter(int(r.ID)): continue
 			# Formula order/rounding is explicitly host policy, raw parameters retained.
 			reduced = maxi(0,int(float(reduced)*(1.0-clampf(float(r.Param2)/1000000.0,0,1))))
 			var reflection: int = maxi(0,int(float(amount)*float(r.Param1)/1000000.0*reaction_scale))
+			if skills != null and reflection > 0: reflection = skills.invokes.counter_taken(reflection)
 			var generation: int = int(service.world.combat_generation)
 			reaction_depth += 1
 			if reflection > 0: service.world.apply_patch523_secondary_damage(reflection,"카운터 반사")

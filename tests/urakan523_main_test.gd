@@ -122,6 +122,12 @@ func _exercise() -> void:
 	if not check(metrics.hits == [1,1,1,1,0,0], "nearest four once, fifth and outside untouched"): return
 	var plate = service._urakan
 	if not check(plate.active,"active status plate"): return
+	# 107203 is a SpellPlate too: 80 + 10d3 + weapon every 500 ms for 5800 ms
+	# (tests/skill_effects523/engine_c.gd counts its hits). Set aside here, so
+	# that the riders' own hits and rolls can be told apart.
+	var damage_plates: Array = service.invokes._plates.filter(func(entry: Dictionary) -> bool: return int(entry.node.row_id) == 107203)
+	check(damage_plates.size() == 1 and damage_plates[0].node.plate.interval == 0.5 and damage_plates[0].node.plate.duration == 5.8,"107203 repeats every 0.5 s for 5.8 s")
+	service.invokes._plates.clear()
 	for i: int in 6:
 		check(_count(mobs[i]) == (1.0 if i<4 else 0.0),"mark selection %d" % i)
 		if i >= 4: check(not mobs[i].source_option_debuffs.has("skill:107823"),"unselected speed unchanged")

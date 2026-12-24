@@ -281,6 +281,12 @@ const PVP_TARGET_TO_NPC := true
 const APPROX_TRANSFORMS := true
 ## TWILIGHT 근사 switch: passives made of child passive SpellClassID rows.
 const APPROX_CHILD_PASSIVES := true
+## InvokeOption rows and the spells they cast.
+var invoke_rows: RefCounted = _new_invoke_rows()
+func _new_invoke_rows() -> RefCounted:
+	var reader: RefCounted = preload("res://scripts/skills/source_invoke_rows523.gd").new()
+	reader.configure(self)
+	return reader
 var approx_policy: Dictionary = {}
 var _spell_records: Dictionary = {}
 
@@ -310,7 +316,8 @@ func _approx_invoke(option_id: int, chance: float, level: int) -> Dictionary:
 	var rule: Dictionary = policy.get("types",{}).get(type_name,{})
 	if rule.is_empty(): return {"reason":"발동 옵션 " + type_name}
 	var kinds: Array = policy.get("attack_types",{}).get(str(int(option.get("AttackTypeID",0))),[])
-	if kinds.is_empty(): return {"reason":"발동 옵션 공격 종류 %d" % int(option.get("AttackTypeID",0))}
+	# The player has no dark attack: only a received one can be of that kind.
+	if kinds.is_empty() or (kinds == ["dark"] and str(rule.kind) not in ["counter","evade_heal"]): return {"reason":"발동 옵션 공격 종류 %d" % int(option.get("AttackTypeID",0))}
 	var result: Dictionary = {"kind":str(rule.kind),"option_id":option_id,"option_type":type_name,"chance":chance * float(policy.get("chance_scale",0.000001)),
 		"level":level,"attack_kinds":kinds.duplicate(),"by_spell":bool(option.get("BySpellAttack",false)),"weapons":[]}
 	if int(option.get("WeaponGroupID",0)) > 0: result.weapons = weapon_group_types(int(option.WeaponGroupID))
@@ -326,9 +333,14 @@ func _approx_invoke(option_id: int, chance: float, level: int) -> Dictionary:
 			result["cooldown"] = float(option.get(str(rule.cooldown_param),0))
 		"spell":
 			var child := approx_child_spell(int(option.get(str(rule.spell_param),0)))
-			if child.has("reason"): return {"reason":"발동 하위 주문 " + str(child.reason)}
-			result["spell"] = child
-			result["main_target_only"] = bool(option.get("Param4",false))
+			# The spells it runs, follow-ups, areas and delays included; `spell`
+			# keeps the first one for the readers of a single effect.
+			var cast_nodes: Array = invoke_rows.nodes(int(option.get(str(rule.spell_param),0)))
+			if cast_nodes.is_empty(): return {"reason":"발동 하위 주문 " + str(child.get("reason",option.get(str(rule.spell_param),0)))}
+			result["spell"] = child if not child.has("reason") else cast_nodes[0]
+	var extra: Dictionary = invoke_rows.fields(option, rule)
+	if extra.has("reason"): return extra
+	result.merge(extra, true)
 	return result
 
 ## TWILIGHT 근사: the child SpellClass an Attack_Spell invoke casts, reduced to
@@ -427,7 +439,8 @@ func approx_child_spell(spell_id: int, allow_next: int = 0) -> Dictionary:
 		elif APPROX_EXTRA_EFFECTS and name == "SpellMoveMultiple": values["_dash"] = int(entry.bonus.Value)
 		elif name not in ignored: ignored.append(name)
 	values.erase("_skipped_children")
-	var base: Dictionary = {"spell_id":spell_id,"name":str(row.get("Name","")),"ignored":ignored}
+	# row_id: the row whose sprites the effect shows; a wrapper replaces spell_id only.
+	var base: Dictionary = {"spell_id":spell_id,"row_id":spell_id,"name":str(row.get("Name","")),"ignored":ignored}
 	if values.has("_dash"):
 		# TWILIGHT 근사 "이동기": SpellMoveMultiple = a dash to the target, then the follow-up spell.
 		base["dash"] = true
@@ -472,7 +485,7 @@ func approx_child_spell(spell_id: int, allow_next: int = 0) -> Dictionary:
 			# TWILIGHT 근사 2026-12-06 ("스킬은 100%구현해"): a damage spell that also
 			# carries a target buff (데스 스턴 #스턴: 피해 + CannotMove/CannotAttack)
 			# lost the buff; it now follows the hit on the same target.
-			var rider: Dictionary = _with_expire_spell(_approx_buff_child(spell_id, buff_id, values, {"spell_id":spell_id,"name":str(row.get("Name","")),"ignored":[]}, ignored), buff_id)
+			var rider: Dictionary = _with_expire_spell(_approx_buff_child(spell_id, buff_id, values, {"spell_id":spell_id,"row_id":spell_id,"name":str(row.get("Name","")),"ignored":[]}, ignored), buff_id)
 			if not rider.has("reason") and str(rider.get("effect","")) == "debuff":
 				if base.has("next"): rider["next"] = base.next
 				base["next"] = rider
@@ -546,7 +559,9 @@ func _approx_buff_child(spell_id: int, buff_id: int, values: Dictionary, base: D
 				continue
 			var key := "speedPct" if str(receiver.stat) == "moveSpeedPct" else str(receiver.stat)
 			stats[key] = float(stats.get(key,0.0)) + float(entry.bonus.Value) * float(receiver.get("scale",1))
-		if stats.is_empty(): return {"reason":"자기 버프 %d 받는 곳 없음" % buff_id}
+		# Its own InvokeOption rows fire while it lasts (버서커 광폭화 12472, 룬 스턴 17432).
+		if not invoke_rows.buff_invokes(buff_id).is_empty(): base["invoke_buff"] = buff_id
+		if stats.is_empty() and not base.has("invoke_buff"): return {"reason":"자기 버프 %d 받는 곳 없음" % buff_id}
 		if stats.has("speedPct"): stats["speed"] = 1.0 + float(stats.speedPct) / 100.0; stats.erase("speedPct")
 		base.merge({"effect":"self_buff","buff_id":buff_id,"duration":float(values.SpellBuffDuration),"stats":stats})
 		return base
@@ -592,6 +607,7 @@ func source_approx_passive(id: String, job: String, given_profile: Dictionary = 
 	var direct: Dictionary = basic.get("direct",{}).get(owner_id,{})
 	var profile: Dictionary = given_profile if not given_profile.is_empty() else profiles.get(id, {})
 	if profile.is_empty() or int(policy.get("schema",0)) != 1: return {"reason":"근사 규칙 파일 없음"}
+	if policy.get("invokes",{}).get("own_path",{}).has(id): return {"reason":"발동을 따로 실행하는 스킬"}
 	var row: Dictionary = profile.row
 	# A party aura whose own text says "패시브" (프라임 오더) is on while learned.
 	if int(row.SpellTypeID) != 3 and not bool(direct.get("aura",false)): return {"reason":"액티브 주문"}
@@ -606,6 +622,7 @@ func source_approx_passive(id: String, job: String, given_profile: Dictionary = 
 	for entry: Dictionary in profile.bonuses:
 		if int(entry.link.MinSpellLevel) != 0: continue
 		var name: String = str(entry.type.Name)
+		var is_on := false
 		# TWILIGHT 근사 (4, 근거 약함): a #OFF/#ON toggle passive has no toggle UI here, so
 		# learning it is treated as ON — the ON spell (ChangeSpecialSpellClassID /
 		# ToggleOnSpellClassID, same value) is merged like a child passive.
@@ -613,6 +630,7 @@ func source_approx_passive(id: String, job: String, given_profile: Dictionary = 
 			if toggled.has(int(entry.bonus.Value)): continue
 			toggled[int(entry.bonus.Value)] = true
 			name = "SpellClassID"
+			is_on = true
 		if name == "SpellClassID" and APPROX_CHILD_PASSIVES and child_depth < 2 and int(entry.bonus.BonusApplicationTypeID) == 0 and _source_integer(entry.bonus.Value):
 			# TWILIGHT 근사 "묶음 하위 주문": a passive made of child passives takes
 			# each child's own rows (with the child's own weapon/prerequisite rows).
@@ -625,6 +643,7 @@ func source_approx_passive(id: String, job: String, given_profile: Dictionary = 
 				for part: Dictionary in sub.rows + sub.invokes:
 					if not sub.requires.is_empty(): part["requires"] = sub.requires.duplicate()
 				sub.requires = []
+			sub["on"] = is_on
 			children.append(sub)
 			continue
 		if name in direct.get("skip_spell_bonus",[]): continue
@@ -646,6 +665,8 @@ func source_approx_passive(id: String, job: String, given_profile: Dictionary = 
 	var transforms: Array = []
 	var ignored: Dictionary = {}
 	var group: Dictionary = {}
+	var removes: Array[int] = [] # RemoveBuffGroup: the ON buff ends the OFF one
+	var row_groups: Array[int] = []
 	for buff: Dictionary in profile.buffs:
 		if int(buff.row.ID) not in buff_ids: continue
 		for key: String in buff.row:
@@ -668,6 +689,7 @@ func source_approx_passive(id: String, job: String, given_profile: Dictionary = 
 			if not _source_integer(entry.bonus.Value): ignored[name] = int(ignored.get(name,0)) + 1; continue
 			var value := float(entry.bonus.Value)
 			if name.begins_with("PVP") and not receivers.has(name): ignored[name] = int(ignored.get(name,0)) + 1; continue
+			if name == "RemoveBuffGroup" and at == 0: removes.append(int(value))
 			if name in ["WeaponType","WeaponGroup"] and at == 0 and target == 0:
 				if name == "WeaponType": weapons.append(int(value))
 				else: weapons.append_array(weapon_group_types(int(value)))
@@ -681,10 +703,16 @@ func source_approx_passive(id: String, job: String, given_profile: Dictionary = 
 				if child.has("reason"): ignored["스킬 대체 " + str(child.reason).split(" ")[0]] = int(ignored.get("스킬 대체 " + str(child.reason).split(" ")[0],0)) + 1
 				else: transforms.append({"from_spell":target,"record":replaced,"to_spell":int(value),"level":level,"child":child})
 				continue
+			if name == "IgnoreCounterBarrierProbability" and at == 10:
+				# The chance that this counter option of an enemy does not answer.
+				invokes.append({"kind":"counter_ignore","option_id":target,"option_type":name,"chance":value * 0.000001,"level":level,"weapons":[],"group":invoke_rows.group_of(buff.row)})
+				continue
 			if name == "InvokeOption" and at == 10:
 				var invoke := _approx_invoke(target, value, level)
 				if invoke.has("reason"): ignored[str(invoke.reason)] = int(ignored.get(str(invoke.reason),0)) + 1
-				else: invokes.append(invoke)
+				else:
+					invoke["group"] = invoke_rows.group_of(buff.row)
+					invokes.append(invoke)
 				continue
 			var receiver: Dictionary = receivers.get(name, {})
 			var stat := str(receiver.get("stat",""))
@@ -697,6 +725,19 @@ func source_approx_passive(id: String, job: String, given_profile: Dictionary = 
 			# JSON numbers are floats; 7 in [7.0] is false in Godot 4.
 			for weapon: Variant in receiver.get("weapon_types",[]): row_weapons.append(int(weapon))
 			rows.append({"type":name,"stat":stat,"value":value * float(receiver.get("scale",1)),"level":level,"weapons":row_weapons})
+			row_groups.append(int(buff.row.get("BuffGroupID",-1)) if bool(buff.row.get("IsBuffGroup",false)) else -1)
+	for sub: Dictionary in children:
+		if not sub.on: continue
+		# ON and OFF never act together (슈퍼 소닉 79072 / 79062). Learned = ON;
+		# 근사: its OFF invoke still answers while the ON one's material is missing.
+		for index: int in range(rows.size() - 1, -1, -1):
+			if row_groups[index] in sub.removes: rows.remove_at(index); row_groups.remove_at(index)
+		var paid: Array = sub.invokes.filter(func(invoke: Dictionary) -> bool: return invoke.has("items"))
+		var kept: Array = []
+		for invoke: Dictionary in invokes:
+			if int(invoke.group.get("id",-1)) not in sub.removes: kept.append(invoke)
+			elif not paid.is_empty() and paid.size() == sub.invokes.size(): kept.append(invoke.merged({"without_items":paid[0].items}, true))
+		invokes = kept
 	for sub: Dictionary in children:
 		for entry: Dictionary in sub.rows:
 			var merged: Dictionary = entry.duplicate(true)
@@ -712,7 +753,7 @@ func source_approx_passive(id: String, job: String, given_profile: Dictionary = 
 		for key: String in sub.ignored: ignored[key] = int(ignored.get(key,0)) + int(sub.ignored[key])
 	if rows.is_empty() and invokes.is_empty() and transforms.is_empty(): return {"reason":"받는 곳이 있는 수치 없음(" + ", ".join(PackedStringArray(ignored.keys())) + ")"}
 	if child_depth > 0:
-		return {"spell_id":int(row.ID),"rows":rows,"invokes":invokes,"transforms":transforms,"weapons":weapons,"requires":requires,"group":group,"minimum_level":0,"ignored":ignored}
+		return {"spell_id":int(row.ID),"rows":rows,"invokes":invokes,"transforms":transforms,"weapons":weapons,"requires":requires,"group":group,"minimum_level":0,"ignored":ignored,"removes":removes}
 	var minimum := -1
 	var required_card := 0
 	for limit: Dictionary in profile.learn_limits:
@@ -802,7 +843,9 @@ func _open_approx_passive(record: Dictionary, spec: Dictionary) -> void:
 	for entry: Dictionary in approx_level_rows(spec.rows, 999, -2, []):
 		parts.append("%s %s" % [str(entry.type), str(snappedf(float(entry.value),0.01))])
 	for invoke: Dictionary in spec.invokes:
-		parts.append("%s 발동 %.1f%%%s" % [str(invoke.option_type), float(invoke.chance)*100.0, (" ×%.2f" % float(invoke.multiplier)) if invoke.has("multiplier") else ""])
+		if str(invoke.kind) == "counter_ignore": continue # one row per enemy option
+		var part: String = "%s 발동 %.1f%%%s" % [str(invoke.option_type), float(invoke.chance)*100.0, (" ×%.2f" % float(invoke.multiplier)) if invoke.has("multiplier") else ""]
+		if part not in parts: parts.append(part)
 	var summary := "패시브 · 원본 523 수치 + TWILIGHT 근사 해석 · " + " · ".join(parts)
 	if not spec.weapons.is_empty(): summary += " · 무기 조건(원본 WeaponType %s)" % str(spec.weapons)
 	for transform: Dictionary in spec.get("transforms",[]):

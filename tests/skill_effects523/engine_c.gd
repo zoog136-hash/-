@@ -1,4 +1,433 @@
 extends RefCounted
+## Original InvokeOption rows at run time (source_invoke_rows523,
+## source_invokes523): counters and evasion, evade / defence / death spells,
+## attack terms, sprites, plates and upkeep. Expectations come from the rows.
 const JOB := "기사"
+const HIT := 1000
+const EFFECT = preload("res://scripts/resources/current523_source_effect_selection.gd")
+const COOKED = preload("res://scripts/resources/cooked_actor_store.gd")
+var t
+## `--effect-index=<decoded effect index>`: the sprites are selected as on the
+## phone, so what a cast shows is checked too; without it which rows it asks for.
+var rendering: bool = false
 
-func run(_t) -> void: pass
+func run(suite) -> void:
+	t = suite
+	for arg: String in OS.get_cmdline_user_args():
+		if not arg.begins_with("--effect-index="): continue
+		var index: Variant = bytes_to_var(COOKED.zstd_frame_bytes(FileAccess.get_file_as_bytes(arg.trim_prefix("--effect-index=")), 256 * 1024 * 1024))
+		rendering = index is Dictionary and index.has("domains")
+		if rendering: EFFECT.cooked_domain_index = index
+	var cases: Array[Callable] = [counter_barrier, titan, saint_counter, thunder_armor, imperial_armor, illusion, ghost_counter, counter_revenge, berserker, burning_heart, howl, urakan, saint_cast_effects, rune, lunatic_and_double, brave_mental, grim_reaper, aqua_arrow, magic_mirror, counter_magic, upkeep, recovery, enemy_counters, imperial_master, waves, proc_choices, triple_spirit]
+	var only: String = ""
+	for arg: String in OS.get_cmdline_user_args():
+		if arg.begins_with("--case="): only = arg.trim_prefix("--case=")
+	for case: Callable in cases:
+		if only.is_empty() or case.get_method() in only.split(","): case.call()
+
+func job(name: String, skills: Array, weapon: String, level: int = 90) -> void:
+	t.current_job = name
+	t.arrange(skills, weapon, level)
+	t.skills.event_counts.clear()
+
+func seen(key: String) -> int: return int(t.skills.event_counts.get(key, 0))
+func chance(link: int) -> float: return t.original("BuffBonus", link) / 1000000.0
+func option(id: int) -> Dictionary: return t.SOURCE.row("InvokeOption", id)
+## The original chance of an option in one buff.
+func odds(buff: int, id: int, level: int = 0) -> float:
+	var best: Array = [-1, 0.0]
+	for entry: Dictionary in t.skills.invokes.reader.SOURCE_BUFFS.describe(buff).bonuses:
+		if str(entry.type.Name) == "InvokeOption" and int(entry.bonus.BonusApplicationTargetID) == id and int(entry.link.CharacterLevel) <= level and int(entry.link.CharacterLevel) > best[0]: best = [int(entry.link.CharacterLevel), float(entry.bonus.Value) / 1000000.0]
+	return best[1]
+
+func eventually(act: Callable, limit: int = 2000) -> bool:
+	for i: int in limit:
+		if act.call(): return true
+	return false
+
+## How many of `count` received attacks were evaded.
+func received(enemy: TwilightMonster, kind: String, count: int = 2000) -> int:
+	var evaded: int = 0
+	for i: int in count:
+		t.world.hp = t.world._effective_max_hp()
+		t.skills.incoming_damage(enemy, kind, HIT)
+		if t.skills.last_evaded: evaded += 1
+	return evaded
+
+func near(got: float, wanted: float, count: int, label: String) -> void:
+	t.check(absf(got - wanted * count) <= maxf(3.0, 5.0 * sqrt(count * wanted * (1.0 - wanted))), "%s: %d of %d, original %.1f%%" % [label, int(got), count, wanted * 100.0])
+
+func counter_barrier() -> void:
+	job("기사", ["카운터 배리어"], "양손검")
+	var enemy = t.spawn(Vector2(32, 0))
+	t.check(t.cast("카운터 배리어"), "카운터 배리어 starts")
+	for row: Array in [["melee", 861], ["ranged", 871], ["magic", 1193]]:
+		var hp: int = enemy.hp
+		near(received(enemy, row[0]), odds(81821, row[1]), 2000, "카운터 배리어 " + row[0])
+		t.check(enemy.hp < hp, "and it strikes back")
+	near(seen("invoke_effect:27077"), option(10391).Param1 / 1000000.0, seen("invoke_effect:27075"), "critical counter 10391")
+	# The answer is a weapon attack × Param1.
+	var plain: float = 0.0
+	for i: int in 400: plain += float(t.skills._roll_skill_damage({"source523_weapon_attack":true, "proc523":true, "attack_type":"melee"}, enemy).amount)
+	var before: int = enemy.hp
+	var answers: int = seen("invoke:861")
+	received(enemy, "melee", 3000)
+	var average: float = float(before - enemy.hp) / maxf(1.0, seen("invoke:861") - answers)
+	var wanted: float = plain / 400.0 * option(861).Param1 / 1000000.0 * 1.25
+	t.check(absf(average - wanted) < wanted * 0.12, "answer %.0f, weapon attack × 3 with 25%% twice that: %.0f" % [average, wanted])
+	job("기사", ["카운터 배리어", "카운터 배리어(베테랑)"], "양손검")
+	enemy = t.spawn(Vector2(32, 0))
+	t.cast("카운터 배리어")
+	near(received(enemy, "melee"), odds(81831, 901), 2000, "카운터 배리어(베테랑) through its SpellTransformID")
+
+func titan() -> void:
+	job("광전사", ["타이탄 : 락", "타이탄 : 블릿", "타이탄 : 매직"], "도끼")
+	var enemy = t.spawn(Vector2(32, 0))
+	t.world.inventory["인장석"] = 100000
+	for row: Array in [["melee", 61431, 5821], ["ranged", 61441, 5841], ["magic", 61451, 5861]]:
+		var stones: int = int(t.world.inventory["인장석"])
+		var evaded: int = received(enemy, row[0])
+		near(evaded, odds(row[1], row[2]), 2000, "타이탄 " + row[0])
+		t.check(stones - int(t.world.inventory["인장석"]) == evaded * int(option(row[2]).MaterialAmount), "one 인장석 each")
+	t.world.inventory.erase("인장석")
+	t.check(received(enemy, "melee", 400) == 0, "no 인장석, no counter")
+	t.world.inventory["인장석"] = 100000
+	job("광전사", ["타이탄 : 락", "타이탄 : 블릿", "타이탄 : 매직", "타이탄(라이징)"], "도끼")
+	t.world.inventory["인장석"] = 100000
+	enemy = t.spawn(Vector2(32, 0))
+	near(received(enemy, "melee"), odds(61681, 12142), 2000, "타이탄(라이징) replaces 락")
+	t.check(seen("invoke:12142") > 0 and seen("invoke:5821") == 0, "at its own scale")
+
+func saint_counter() -> void:
+	job("신성검사", ["세인트 카운터"], "한손검")
+	var enemy = t.spawn(Vector2(32, 0))
+	for row: Array in [["melee", 1791], ["ranged", 1811], ["magic", 1841]]: near(received(enemy, row[0]), odds(57921, row[1]), 2000, "세인트 카운터 " + row[0])
+	t.check(enemy.hp == enemy.max_hp, "Param1 0: it evades and does not strike back")
+	t.world.hp = 100
+	t.world.skill_cooldowns.clear()
+	t.check(eventually(func() -> bool: return t.skills.counter(enemy, "melee", HIT)), "a counter within 2000 attacks")
+	t.skills.on_evaded(enemy)
+	t.check(t.world.hp > 100 and seen("invoke_effect:8908") > 0, "an evasion heals, with 8908")
+	job("신성검사", ["세인트 카운터", "세인트 카운터(디바인)"], "한손검")
+	enemy = t.spawn(Vector2(32, 0))
+	near(received(enemy, "melee"), odds(58421, 1871), 2000, "디바인 replaces it")
+	t.check(enemy.hp < enemy.max_hp, "and its Evade_Spell 79872 strikes")
+
+func thunder_armor() -> void:
+	job("뇌신", ["썬더 아머"], "창")
+	var enemy = t.spawn(Vector2(32, 0))
+	t.cast("썬더 아머")
+	near(received(enemy, "melee"), odds(70241, 10901), 2000, "썬더 아머 melee")
+	near(received(enemy, "magic"), odds(70241, 10991), 2000, "썬더 아머 magic")
+	var before: int = enemy.hp
+	t.skills.on_evaded(enemy, "melee")
+	var dealt: int = before - enemy.hp
+	t.check(dealt >= 55 + 6 and dealt <= 55 + 24, "70671: 55 + 6d4 on every evasion, got %d" % dealt)
+
+func imperial_armor() -> void:
+	job("군주", ["임페리얼 아머"], "한손검")
+	var enemy = t.spawn(Vector2(32, 0))
+	t.check(t.cast("임페리얼 아머"), "임페리얼 아머 starts")
+	near(received(enemy, "melee"), odds(68223, 15788), 2000, "임페리얼 아머 melee")
+	enemy.attack_element = "dark"
+	near(received(enemy, "magic"), odds(68223, 24094), 2000, "and dark spells")
+	t.world.skill_cooldowns.clear()
+	t.skills.invokes.clear()
+	t.world.hp = 1000
+	t.skills.on_evaded(enemy, "melee")
+	t.skills.on_evaded(enemy, "melee")
+	for i: int in 60: t.skills.invokes.tick(0.1)
+	t.check(t.world.hp == 1000 + 5 * 20 + 5 * 10, "71348 once in 15 s: 20 and 10 a second for 5 s, got %d" % (t.world.hp - 1000))
+
+func illusion() -> void:
+	job("마검사", ["일루전 카운터"], "마검")
+	var enemy = t.spawn(Vector2(32, 0))
+	t.cast("일루전 카운터")
+	var hits: int = 0
+	for i: int in 4000:
+		t.skills.invokes.evade_left = 0
+		if t.skills.counter(enemy, "ranged", HIT): hits += 1
+	near(hits, odds(79212, 17062), 4000, "일루전 카운터, any attack")
+	t.check(enemy.hp < enemy.max_hp, "95182 strikes")
+	t.check(eventually(func() -> bool: return t.skills.counter(enemy, "melee", HIT)), "a counter within 2000 attacks")
+	t.check(t.skills.counter(enemy, "melee", HIT) and t.skills.counter(enemy, "magic", HIT) and t.skills.invokes.evade_left == 0, "95252: the next two are evaded")
+
+func ghost_counter() -> void:
+	job("사신", ["고스트 아머", "고스트 카운터"], "낫")
+	var enemy = t.spawn(Vector2(32, 0))
+	t.check(t.cast("고스트 카운터"), "고스트 카운터 starts")
+	near(received(enemy, "melee"), odds(65884, 8704), 2000, "고스트 카운터 melee")
+	near(received(enemy, "magic"), odds(65884, 8794), 2000, "고스트 카운터 magic")
+	near(seen("invoke:8844"), odds(65884, 8844), seen("invoke:8704") + seen("invoke:8784") + seen("invoke:8794") + seen("invoke:8714"), "망령 on an evasion")
+	t.check(enemy.is_poisoned(), "62774 poisons")
+
+func counter_revenge() -> void:
+	job("암흑기사", ["카운터 리벤지"], "한손검")
+	var enemy = t.spawn(Vector2(32, 0))
+	t.cast("카운터 리벤지")
+	var before: int = enemy.hp
+	t.skills.on_evaded(enemy, "melee")
+	t.check(before - enemy.hp >= 300 and seen("invoke:16512") == 1, "89392: 299 + 1 and the weapon on each evasion, got %d" % (before - enemy.hp))
+	job("암흑기사", ["카운터 리벤지", "카운터 리벤지(어벤져)"], "한손검")
+	enemy = t.spawn(Vector2(32, 0))
+	t.cast("카운터 리벤지")
+	t.skills.on_evaded(enemy, "melee")
+	t.check(seen("invoke:16512") == 0 and seen("invoke:16532") == 1, "the 어벤져 tier replaces it (BuffGroup 1794)")
+
+func berserker() -> void:
+	job("광전사", ["버서커"], "도끼")
+	var enemy = t.spawn(Vector2(32, 0))
+	var fired: int = 0
+	for i: int in 1500:
+		t.world.skill_cooldowns.clear()
+		t.world.active_skill_buffs.clear()
+		t.skills.invokes.last_received = 10
+		var before: int = seen("invoke:19702")
+		t.skills.trigger("on_damaged", enemy)
+		fired += seen("invoke:19702") - before
+	near(fired, odds(61791, 19702), 1500, "버서커 when hit")
+	t.check(t.world.active_skill_buffs.has("버서커 (발동)") or fired > 0, "광폭화 starts")
+	t.world.skill_cooldowns.clear()
+	t.check(t.skills.invokes.cast(t.skills.invokes.of("defence_spell")[0], enemy), "starts")
+	t.check(not t.skills.invokes.ready(t.skills.invokes.of("spell").filter(func(row): return int(row.option_id) == 19712)[0]), "attack and defence share 114662's 15 s")
+	t.world.hp = 500
+	for i: int in 400: t.attack(enemy)
+	near(seen("invoke:12472"), odds(89692, 12472), 400, "HP 흡수 while enraged")
+	t.check(t.world.hp > 500, "76802 heals what it dealt")
+
+func burning_heart() -> void:
+	job("광전사", ["기간틱(라이징)", "버닝 하트"], "도끼")
+	var enemy = t.spawn(Vector2(32, 0))
+	t.world.hp = 100
+	t.world.hp -= t.skills.incoming_damage(enemy, "melee", 5000)
+	t.check(t.world.hp == int(option(19512).Param2), "a lethal hit leaves HP 1, got %d" % t.world.hp)
+	t.check(t.skills.incoming_damage(enemy, "melee", 5000) == 0 and t.world.active_skill_buffs.has("버닝 하트 (불사)"), "113522: nothing for 6 s")
+	t.world.active_skill_buffs.erase("버닝 하트 (불사)")
+	t.check(t.skills.incoming_damage(enemy, "melee", 5000) > 0, "and not again for 180 s")
+
+func howl() -> void:
+	job("광전사", ["하울"], "도끼")
+	var enemy = t.spawn(Vector2(40, 0))
+	t.check(t.cast("하울", enemy), "하울 starts")
+	var hits: Array = [enemy.damage_hit_count]
+	for i: int in 30:
+		t.skills.invokes.tick(0.1)
+		if enemy.damage_hit_count > hits[-1]: hits.append(enemy.damage_hit_count)
+	var row: Dictionary = t.skills.invokes.reader.plate(114342)
+	t.evidence["howl"] = hits
+	t.check(hits[-1] >= int(ceilf(float(row.duration) / float(row.interval))) - 1 and hits.size() >= 3, "하울 hits every 0.8 s for 2.6 s: %s" % [hits])
+
+func urakan() -> void:
+	job("뇌신", ["우라칸"], "창")
+	var enemy = t.spawn(Vector2(40, 0))
+	t.check(t.cast("우라칸", enemy), "우라칸 starts")
+	var first: int = enemy.damage_hit_count
+	t.pass_time(5.9)
+	var plate: int = enemy.damage_hit_count - first
+	t.check(plate >= 11 and plate <= 11, "107203 every 0.5 s for 5.8 s: %d more hits" % plate)
+	var buff: Dictionary = t.world.active_skill_buffs.get("우라칸", {})
+	buff["remaining"] = 0.05
+	t.world._tick_skill_buffs(0.1)
+	t.check(enemy.damage_hit_count == first + plate + 1, "107233 when it runs out")
+
+func saint_cast_effects() -> void:
+	job("신성검사", ["세인트 소드 마스터리"], "한손검")
+	var enemy = t.spawn(Vector2(32, 0))
+	for i: int in 400: t.attack(enemy)
+	near(seen("invoke_effect:24745"), odds(58441, 1961, 90), 400, "세인트 소드 마스터리 shows 24745 when it fires")
+
+func rune() -> void:
+	job("마검사", ["룬 마스터리"], "마검")
+	t.skills.stacks["engine_c"] = {"count":1, "stats":{"lfe":20.0}, "remaining":1000.0}
+	var lfe: float = t.skills.stat("lfe")
+	t.check(lfe >= 20.0, "LFE %s" % lfe)
+	t.check(t.skills.invokes.of("flat_damage").size() == 1, "룬 마스터리 17122")
+	var added: int = t.skills.outgoing_damage(1000, t.skills.attack_context("melee", false, true)) - 1000
+	t.check(added == int(lfe * 0.25), "LFE %s × 0.25 = %d" % [lfe, added])
+	job("마검사", ["룬 마스터리", "룬 마스터리(에이스)"], "마검")
+	added = t.skills.outgoing_damage(1000, t.skills.attack_context("melee", false, true)) - 1000
+	t.check(added == int(t.skills.stat("lfe") * 1.0), "에이스 × 1 replaces it: %d" % added)
+	t.skills.stacks.erase("engine_c")
+	# 샌드 스톰: every enemy within 3 cells, 에테르 결정체 3.
+	job("마검사", ["샌드 스톰"], "마검")
+	var enemies: Array = [t.spawn(Vector2(32, 0)), t.spawn(Vector2(-60, 0)), t.spawn(Vector2(300, 0))]
+	t.world.inventory["에테르 결정체"] = 300
+	eventually(func() -> bool:
+		t.attack(enemies[0])
+		return seen("invoke:17342") > 0)
+	t.check(int(t.world.inventory["에테르 결정체"]) == 300 - int(option(17342).MaterialAmount), "샌드 스톰 pays 3")
+	t.check(enemies[1].hp < enemies[1].max_hp and enemies[2].hp == enemies[2].max_hp, "and hits its area")
+	# 슈퍼 소닉: ON or OFF, never both.
+	job("마검사", ["소닉 블레이드", "슈퍼 소닉"], "마검")
+	enemies = [t.spawn(Vector2(32, 0)), t.spawn(Vector2(64, 0)), t.spawn(Vector2(96, 0))]
+	t.world.inventory["에테르 결정체"] = 100000
+	for i: int in 400: t.attack(enemies[0])
+	near(seen("invoke:16982") + seen("invoke:16992"), odds(79062, 16982), 400, "슈퍼 소닉 once at 18%")
+	t.check(seen("invoke:16992") == 0 and enemies[1].hp < enemies[1].max_hp, "ON chains to the next enemy")
+	t.world.inventory.erase("에테르 결정체")
+	for i: int in 200: t.attack(enemies[0])
+	t.check(seen("invoke:16992") > 0, "without the material the OFF hit answers")
+
+func lunatic_and_double() -> void:
+	job("다크엘프", ["더블 브레이크"], "이도류")
+	t.cast("더블 브레이크")
+	t.skills.invokes.of("weapon_scale")
+	var doubled: int = 0
+	for i: int in 2000:
+		if t.skills.invokes.weapon_damage(100, 20) == 100 + int(120 * (option(701).Param1 / 1000000.0 - 1.0)): doubled += 1
+	near(doubled, odds(21593, 701, 90), 2000, "더블 브레이크 doubles the weapon damage")
+	job("다크엘프", ["더블 브레이크"], "활")
+	t.cast("더블 브레이크")
+	t.check(t.skills.invokes.of("weapon_scale").is_empty(), "with its weapon group only")
+	job("다크엘프", ["루나틱"], "이도류")
+	var added: Dictionary = t.skills.invokes.reinforced()
+	t.check(int(added.get(681, {}).get("raw", 0)) == 50000 and int(added.get(741, {}).get("raw", 0)) == 50000, "루나틱 adds 5%% to the weapon options 681 and 741: %s" % [added])
+
+func brave_mental() -> void:
+	job("군주", ["브레이브 멘탈", "브레이브 멘탈(마스터)"], "한손검")
+	var total: float = 0.0
+	for i: int in 4000: total += t.skills.outgoing_damage(1000, t.skills.attack_context("melee", false, true)) / 1000.0
+	t.check(absf(total / 4000.0 - (1.0 + 0.35 * 3.0)) < 0.09, "마스터 alone: %.3f, original 2.05" % (total / 4000.0))
+	job("군주", ["브레이브 멘탈"], "한손검")
+	var enemy = t.spawn(Vector2(32, 0))
+	for i: int in 300: t.attack(enemy)
+	near(seen("invoke_effect:27184"), odds(10632, 841), 300, "브레이브 멘탈 shows 27184")
+
+func grim_reaper() -> void:
+	job("사신", ["그림리퍼"], "낫")
+	var enemy = t.spawn(Vector2(32, 0))
+	t.skills.invokes.struck = enemy
+	t.skills.invokes.of("amplify_stat")
+	var fired: int = 0
+	var wanted: float = 3.0 + float(t.world._effective_attribute("DTH")) * 0.05
+	for i: int in 3000:
+		var got: Array = t.skills.invokes.stat_multiplier(t.skills.attack_context("melee", false, true))
+		if int(got[1]) == 16653 and is_equal_approx(float(got[0]), wanted): fired += 1
+	near(fired, odds(77663, 16653), 3000, "그림 리퍼 at 3 + DTH × 0.05")
+	enemy.global_position = t.world.player.global_position + Vector2(400, 0)
+	var far: bool = range(300).any(func(_i: int) -> bool: return int(t.skills.invokes.stat_multiplier(t.skills.attack_context("melee", false, true))[1]) != 0)
+	t.check(not far, "within 3 cells")
+
+func aqua_arrow() -> void:
+	job("요정", ["이글 아이", "이글 아이(스피릿)"], "활")
+	t.skills.invokes.of("heal_scale")
+	var fired: int = 0
+	for i: int in 2000:
+		if t.skills.invokes.heal_scale() == option(13121).Param1 / 1000000.0: fired += 1
+	near(fired, odds(58523, 13121, 1), 2000, "이글 아이(스피릿) doubles the 아쿠아 애로우 heal")
+
+func magic_mirror() -> void:
+	job("신성검사", ["매직 미러"], "한손검")
+	var enemy = t.spawn(Vector2(64, 0))
+	var other = t.spawn(Vector2(-64, 0))
+	t.success_rate("매직 미러", 0.65, 200, func() -> bool:
+		t.skills.invokes.contract = {}
+		t.world.mp = 1000
+		t.cast("매직 미러", enemy)
+		return not t.skills.invokes.contract.is_empty())
+	eventually(func() -> bool:
+		t.world.mp = 1000
+		t.cast("매직 미러", enemy)
+		return not t.skills.invokes.contract.is_empty())
+	var before: int = enemy.hp
+	var taken: int = t.skills.incoming_damage(enemy, "magic", 1000)
+	t.check(taken == 700 and before - enemy.hp == 300, "30%% less, 30%% back: took %d, returned %d" % [taken, before - enemy.hp])
+	t.check(t.skills.incoming_damage(other, "magic", 1000) == 1000, "that enemy only")
+	t.pass_time(7.1)
+	t.check(t.skills.incoming_damage(enemy, "magic", 1000) == 1000, "for 7 s")
+
+func counter_magic() -> void:
+	job("요정", ["카운터 매직"], "활")
+	var enemy = t.spawn(Vector2(64, 0))
+	t.check(t.cast("카운터 매직"), "카운터 매직 starts")
+	t.skills.invokes.received_spell = {"ID":1, "IsPierceCounterMagic":true}
+	t.check(t.skills.incoming_damage(enemy, "magic", 100) == 100 and t.world.active_skill_buffs.has("카운터 매직"), "a piercing spell passes and leaves it")
+	t.skills.invokes.received_spell = {}
+	t.check(t.skills.incoming_damage(enemy, "magic", 100) == 0 and not t.world.active_skill_buffs.has("카운터 매직"), "any other is cancelled once")
+
+func enemy_counters() -> void:
+	job("기사", ["블로우 어택"], "한손검")
+	var row: Dictionary = t.catalog.approx_invoke_list().filter(func(entry: Dictionary) -> bool: return entry.kind == "counter_ignore")[0]
+	var passed: int = 0
+	for i: int in 3000:
+		if t.skills.invokes.ignores_counter(int(row.option_id)): passed += 1
+	near(passed, float(row.chance), 3000, "블로우 어택 passes counter %d" % int(row.option_id))
+	job("다크엘프", ["루시퍼"], "이도류")
+	t.check(t.skills.invokes.counter_taken(1000) == 850, "루시퍼 takes 15% less of a counter")
+	job("신성검사", ["세인트 카운터"], "한손검")
+	t.check(t.skills.invokes.counter_taken(1000) == 0, "세인트 카운터 takes none")
+
+func imperial_master() -> void:
+	job("군주", ["임페리얼 아머", "임페리얼 아머(마스터)"], "한손검")
+	var near_one = t.spawn(Vector2(60, 0))
+	var far = t.spawn(Vector2(200, 0))
+	t.cast("임페리얼 아머")
+	near(received(near_one, "melee"), odds(55661, 15628), 2000, "임페리얼 아머(마스터) melee")
+	t.check(near_one.is_poisoned() and not far.is_poisoned(), "103661 poisons within 2 cells")
+
+func upkeep() -> void:
+	job("암흑기사", ["도펠겡어 킹"], "한손검")
+	t.world.inventory["흑마법 결정체"] = 500
+	t.check(t.cast("도펠겡어 킹"), "도펠겡어 킹 starts")
+	var stones: int = int(t.world.inventory["흑마법 결정체"])
+	t.pass_time(3.05)
+	t.check(stones - int(t.world.inventory["흑마법 결정체"]) == 3 * 4, "4 흑마법 결정체 a second: %d" % (stones - int(t.world.inventory["흑마법 결정체"])))
+	t.world.inventory["흑마법 결정체"] = 3
+	t.pass_time(1.0)
+	t.check(not t.world.active_skill_buffs.has("도펠겡어 킹"), "it ends when they run out")
+	job("다크엘프", ["쉐도우 하이딩"], "이도류")
+	t.cast("쉐도우 하이딩")
+	t.world.mp = 1000
+	t.pass_time(2.05)
+	t.check(1000 - t.world.mp == 2 * maxi(15, int(t.world._effective_max_mp() * 0.01)), "쉐도우 하이딩: 1%% of the maximum MP a second, at least 15: %d" % (1000 - t.world.mp))
+
+func recovery() -> void:
+	job("기사", ["클리어"], "한손검")
+	t.world.hp = 500
+	t.check(t.cast("클리어"), "클리어")
+	shows("클리어", [66431, 66692])
+	job("총사", ["마나 체인지"], "총")
+	t.world.mp = 10
+	t.cast("마나 체인지")
+	shows("마나 체인지", [18304])
+
+func shows(name: String, rows: Array) -> void:
+	var asked: Array = t.skills.invokes.reader.self_rows(t.skills.invokes.current_spell(str(t.record(name).id))).map(func(row: Dictionary) -> int: return int(row.ID))
+	t.check(rows.all(func(id: int) -> bool: return asked.has(id)), "%s asks for %s: %s" % [name, rows, asked])
+	if rendering: t.check(rows.all(func(id: int) -> bool: return seen("row_effect:%d:effect" % id) == 1), "%s shows each of %s once" % [name, rows])
+
+func waves() -> void:
+	job("요정", ["사이클론"], "활")
+	var enemy = t.spawn(Vector2(64, 0))
+	t.skills.toggles[str(t.record("사이클론").id)] = true
+	t.world.inventory["정령옥"] = 100000
+	t.until("lmref_8d35ed15be816721:0", enemy, 1) # the option index depends on the weapon
+	for i: int in 2000:
+		t.attack(enemy, "ranged")
+		if seen("row_effect:120512:effect") + seen("row_effect:120462:effect") > 0: break
+	if rendering: t.check(seen("row_effect:120512:effect") + seen("row_effect:120462:effect") == 1, "사이클론's first hit shows its own row once")
+	# 발라카스 65051 (needs its own awakening): the burn, then 87908.
+	var burn: Array = t.skills.invokes.reader.nodes(65051)
+	t.check(burn.size() == 2 and burn[0].status == "poison" and int(burn[0].tick_damage) == 300 and int(burn[1].row_id) == 87908, "the burn and its extra hit both run: %s" % [burn])
+
+func triple_spirit() -> void:
+	job("요정", ["트리플 애로우", "트리플 애로우(스피릿)"], "활")
+	var progression = t.skills.progression
+	var reader = t.skills.invokes.reader
+	var buff: Dictionary = progression.cast_buff(t.SOURCE.row("SpellClass", 77761), reader.SOURCE_SPELLS.describe(77761).bonuses, {})
+	t.check(bool(buff.active) and is_equal_approx(float(buff.scale), option(13021).Param1 / 1000000.0) and int(buff.attacks) == 4, "77761's buff: × 1.5 for four attacks: %s" % [buff])
+	progression.attack_buff = buff.merged({"left":4})
+	var scales: Array = []
+	for i: int in 5:
+		progression.consume_attack_buff("ranged")
+		scales.append(t.skills.after_reduction_multiplier(t.skills.attack_context("ranged", false, true)))
+	t.check(scales == [1.5, 1.5, 1.5, 1.5, 1.0], "and it ends: %s" % [scales])
+
+func proc_choices() -> void:
+	# The PC and monster options of one skill stay apart.
+	job("신성검사", ["세라핌"], "한손검")
+	var enemy = t.spawn(Vector2(32, 0))
+	t.world.inventory["신성석"] = 100000
+	for i: int in 400: t.attack(enemy)
+	near(seen("invoke:20774"), odds(91594, 20774), 400, "세라핌 on a monster")
+	t.check(seen("invoke:20784") == 0, "its PC option waits for a PC")
