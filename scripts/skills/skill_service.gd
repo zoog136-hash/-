@@ -378,7 +378,7 @@ func spend(skill: Dictionary, changed: Variant = null, area_quote: Dictionary = 
 	return true
 
 ## Toggle modes that start no motion of their own (switching ON never waits for an attack).
-const TOGGLE_MODES: Array[String] = ["toggle_proc", "local_toggle"]
+const TOGGLE_MODES: Array[String] = ["toggle_proc"]
 
 ## A safe village admits support for the caster only. Area damage can be
 ## attached even to a buff, and local owners may have different targeting.
@@ -404,10 +404,13 @@ func ready(skill: Dictionary, announce: bool = false, quote_materials: bool = tr
 		if announce:world.hud.show_message(str(source_status.message))
 		return false
 	if world.patch523_npc_spells.blocks("CannotCastSkill"): return false
+	var dungeon: Variant = world.get("dungeon_play")
+	if dungeon != null and dungeon.hero_run():
+		if announce: world.hud.show_message("오림의 흔적에서는 캐릭터의 기술을 사용할 수 없습니다.")
+		return false
 	if bool(skill.get("runtime_blocked", false)):
 		if announce: world.hud.show_message(Catalog.CURRENT.blocked_reason(skill))
 		return false
-	if local_runtime.can_disable(skill): return true
 	if progression.can_disable(skill):return true
 	if skill.has("gunner523") and gunner.admits(skill): return true
 	# Admission reads the projection. Only the subsequent cast needs a copy
@@ -415,7 +418,7 @@ func ready(skill: Dictionary, announce: bool = false, quote_materials: bool = tr
 	skill = catalog._resolved_reference(skill)
 	if bool(skill.get("reference_approx523", false)) and skill.mode == "toggle_proc" and bool(toggles.get(str(skill.id), false)):
 		return (catalog.enabled(skill) or original_procs.switches_anyway(skill)) and world.hp > 0
-	# The three disable paths above only turn an existing toggle off.
+	# The disable paths above only turn an existing toggle off.
 	if world.has_method("_skill_zone_blocked") and world._skill_zone_blocked():
 		if not village_support(skill) or not world.has_method("_village_support_allowed") or not world._village_support_allowed():
 			if announce: world._skill_zone_blocked(true)
@@ -432,7 +435,7 @@ func ready(skill: Dictionary, announce: bool = false, quote_materials: bool = tr
 	elif str(skill.mode) == "summon" and (summons.active() or world.active_skill_buffs.has(str(skill.name))): reason = "가디언 또는 보호막 유지 중"
 	# Switching a toggle ON (트리플 애로우 #ON) starts no motion of its own, like
 	# switching it OFF (can_disable above): an attack in flight does not refuse it.
-	# Every toggle (reference toggle_proc, local_toggle) likewise (audit 2026-12-11).
+	# Every toggle_proc likewise (audit 2026-12-11).
 	elif not world.pending_attack.is_empty() and not progression.is_toggle(skill) and str(skill.get("mode", "")) not in TOGGLE_MODES: reason = "시전 중"
 	elif world.hp <= 0 or world.player.motion.dead: reason = "사망 상태"
 	elif not bool(skill.get("cast_while_disabled", false)) and (world.player.is_stunned() or world.player.is_feared() or world.player.silence_remaining > 0 or (world.player.source_523_spell_blocked and str(skill.get("attack_type","magic")) == "magic")): reason = "상태이상으로 사용 불가"
@@ -1742,7 +1745,6 @@ func dispel_active_buff(name: String) -> bool:
 	var buff: Dictionary = world.active_skill_buffs[name]
 	var id: String = str(buff.get("skill_id",""))
 	var row: Dictionary = catalog.record_for(id)
-	if bool(row.get("local_design",false)): local_runtime.turn_off(row)
 	if str(buff.get("summon_stage","")) == "shield": remove_guardian_shield_buff(id)
 	world.active_skill_buffs.erase(name)
 	if not id.is_empty():
@@ -2398,6 +2400,7 @@ func auto_wants(skill: Dictionary, target: TwilightMonster = null) -> bool:
 	if not ready(skill): return false
 	skill = catalog._resolved_reference(skill)
 	if skill.has("gunner523"): return gunner.auto_wants(skill, target)
+	# AUTO never flips a switch: it stays as the player left it.
 	if progression.is_toggle(skill) or str(skill.get("mode",""))=="source_toggle" or (bool(skill.get("reference_approx523",false)) and skill.mode=="toggle_proc"):return false
 	if is_area_cast(skill) and not (PUBLIC_COMBAT.uses_local_effect(skill) and skill.get("shape") == "target_circle"): return _has_area_target(skill)
 	if str(skill.get("mode", "")) in ["attack", "status", "turn_undead"] and is_instance_valid(target) and not Catalog.SOURCE523.target_allowed(skill, target): return false
@@ -2548,6 +2551,10 @@ func import_state(data: Dictionary) -> void:
 	for name: String in world.active_skill_buffs.keys():
 		var buff: Dictionary = world.active_skill_buffs[name]
 		var base := catalog.record_for(str(buff.get("skill_id", name)))
+		# The timed buff an older version kept for a switch (슈팅 스타 ...).
+		if TOGGLE_MODES.has(str(base.get("mode", ""))) and bool(base.get("local_design", false)):
+			world.active_skill_buffs.erase(name)
+			continue
 		if base.is_empty() or not catalog.enabled(base): continue
 		if str(base.mode) == "summon":
 			var stage := str(buff.get("summon_stage",""))

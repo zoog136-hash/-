@@ -62,7 +62,18 @@ func screen() -> void:
 	await frames(10)
 
 func refusals() -> void:pass
-func rolling() -> void:pass
+
+## 축복 부여: its page changes in place too.
+func rolling() -> void:
+	check(SUPPLY.commit(world,[{"item_class_id":65291,"amount":2,"bless_raw":1,"enchant":0}],{"kind":"qa_enchant_redraw"}),"축복 부여 주문서")
+	world.hud._close_workspace()
+	await frames()
+	for key: String in world.inventory.keys():
+		if key.contains("축복 부여"):world._on_inventory_item_activated(key)
+	await frames(20)
+	if not check(window.is_open() and window._blessing and window._candidates.size()>5,"the 축복 부여 page"):return
+	var ids: Array=window._candidates.map(func(row: Dictionary) -> String: return str(row.target_id))
+	for id: String in [ids[3],ids[5],"",ids[2]]:await same("축복 "+id,func() -> void:window.select_target(id))
 
 ## A real tap on a list slot whose item changed place uses the item it shows.
 func press(id: String) -> void:

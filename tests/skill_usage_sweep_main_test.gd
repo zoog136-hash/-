@@ -278,7 +278,7 @@ func sweep(job: String) -> void:
 	for r: Dictionary in records:
 		if c.owned(r) and RULES.is_passive(c.resolve(r)) and str(c.resolve(r).get("mode","")) == "stats": passives += 1
 	if passives > 0: check(c.static_stat_totals != stat_before, job + " learned stat passives change the character")
-	var stats := {"listed":records.size(),"learned":learned,"active":0,"registered":0,"cast":0,"refused":0,"silent":[],"unregistered":[],"posed":0,"swung":[],"wrong_pose":[]}
+	var stats := {"listed":records.size(),"learned":learned,"active":0,"registered":0,"cast":0,"refused":0,"silent":[],"unregistered":[],"posed":0,"switched":0,"swung":[],"wrong_pose":[]}
 	# Enough of every casting material: a refused cast shows no movement at all.
 	for r: Dictionary in records:
 		for material: String in c.resolve(r).get("items",{}): world.inventory[material] = 100000
@@ -305,6 +305,12 @@ func sweep(job: String) -> void:
 			stats.posed += 1
 			var original: Dictionary = SOURCE.row("SpellClass",int(resolved.get("source523",{}).get("spell_id",0)))
 			if result.swung: stats.swung.append(str(r.name))
+			if result.toggle: stats.switched += 1
+			if result.toggle and result.swung: stats.wrong_pose.append(str(r.name) + " switched on")
+			var held: int = world.player.motion.sequence
+			if result.toggle:
+				world.skill_cooldowns.clear(); world.skill_global_cooldown = 0
+				if world._cast_job_skill(str(r.name),false) and world.player.motion.sequence != held: stats.wrong_pose.append(str(r.name) + " switched off")
 			if result.swung != (int(original.get("CastingMotionType",0)) == 2): stats.wrong_pose.append(str(r.name))
 		if job == "기사" and str(r.name) == "에너지 볼트":
 			# A magic hit may miss: a few presses must land one.
