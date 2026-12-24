@@ -136,6 +136,10 @@ func _gained() -> int:
 func _remaining() -> int:
 	return maxi(0,int(_snapshot.required_experience)-int(_snapshot.experience))
 
+## The label's place fits "00.0000%" and "Exp" hangs on its left edge.
+static func _percent_text(value: float) -> String:
+	return "100%" if value>=100.0 else "%.4f%%" % value
+
 func _experience_percent(units: int) -> float:
 	return 100.0*float(units)/float(maxi(1,int(_snapshot.required_experience)))
 
@@ -161,8 +165,8 @@ func _progress_spec() -> Dictionary:
 		else:tip="등록한 중복 카드만 소모됩니다. 최초 획득 카드는 보존됩니다."
 	return {P+"Label_Tip":_text(tip),
 		LEVEL+"ProgressBar_Exp":{"role":"source_percent","percent":_experience_percent(current)},
-		LEVEL+"Panel_Exp_Before/Label_Exp_0":_text("%.4f%%" % _experience_percent(current)),
-		LEVEL+"Panel_Exp_After/Label_Exp_0":_text("%.4f%%" % _experience_percent(after)),
+		LEVEL+"Panel_Exp_Before/Label_Exp_0":_text(_percent_text(_experience_percent(current))),
+		LEVEL+"Panel_Exp_After/Label_Exp_0":_text(_percent_text(_experience_percent(after))),
 		LEVEL+"Label_Skill_Percent":_text("성공 확률 %.2f%%" % float(_snapshot.success_chance_pct)),
 		LEVEL+"Nd_Exp_Retrieval":{"visible":attempted and not was_awakened},
 		LEVEL+"Nd_Exp_Retrieval/Label_Exp_Retrieval_Percent":_text("실패 시 %.4f%% 유지" % _experience_percent(int(_snapshot.failure_refund_experience))),
@@ -398,7 +402,7 @@ func _update_selection() -> Dictionary:
 	var saved_offset: float=float(_scrolls.get(key,{}).get("value",0.0))
 	_scrolls[key]={"content":list.content,"min":minf(0.0,size.x-covered),"value":0.0,"axis":"x"}
 	_scroll_to(key,saved_offset)
-	_set_bound(_locate(_scene,_out,LEVEL+"Panel_Exp_After/Label_Exp_0"),"set_bound_text","%.4f%%" % _experience_percent(int(_snapshot.experience)+mini(_remaining(),gained)))
+	_set_bound(_locate(_scene,_out,LEVEL+"Panel_Exp_After/Label_Exp_0"),"set_bound_text",_percent_text(_experience_percent(int(_snapshot.experience)+mini(_remaining(),gained))))
 	_set_bound(_locate(_scene,_out,PRIMARY+"/Text_Price"),"set_bound_text",_number(_fee()))
 	_set_bound(_locate(_scene,_out,PRIMARY),"set_bound_displaystate",_can_submit())
 	_set_bound(_locate(_scene,_out,OUTSIDE+"Btn_Cancel_All"),"set_bound_displaystate",not _selected.is_empty())

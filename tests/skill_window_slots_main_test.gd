@@ -135,7 +135,16 @@ func run() -> void:
 		var hint_rect: Rect2=hint.get_global_transform_with_canvas()*Rect2(Vector2.ZERO,hint.size)
 		evidence["slot_rect"]=str(slot_rect)
 		evidence["name_rect"]=str(hint_rect)
-		check(hint_rect.end.y<=slot_rect.position.y+0.5 and absf(hint_rect.get_center().x-slot_rect.get_center().x)<1.0 or hint_rect.position.x<=8.5,"the name sits centred just above the slot")
+		# The first row's name would lie over the tabs: it sits just under the slot.
+		var list_top: float=w._scroll_area().get_global_transform_with_canvas().origin.y
+		check(hint_rect.position.y>=slot_rect.end.y-0.5 and hint_rect.position.y-slot_rect.end.y<40.0 and hint_rect.position.y>=list_top,"the first row's name sits just under its slot, clear of the tabs: %s, slot %s, list %.0f" % [hint_rect,slot_rect,list_top])
+		check(absf(hint_rect.get_center().x-slot_rect.get_center().x)<1.0 or hint_rect.position.x<=8.5,"and centred on it")
+		var lower: Array=w._slots.values().filter(func(row: Dictionary) -> bool:return row.area is Control and (row.area as Control).get_global_transform_with_canvas().origin.y>slot_rect.end.y+1.0 and not str(row.get("id","")).is_empty())
+		if check(not lower.is_empty() and w.show_name(str(lower[0].id)),"a second row is built"):
+			var under: Rect2=(lower[0].area as Control).get_global_transform_with_canvas()*Rect2(Vector2.ZERO,(lower[0].area as Control).size)
+			var named: Rect2=hint.get_global_transform_with_canvas()*Rect2(Vector2.ZERO,hint.size)
+			check(named.end.y<=under.position.y+0.5 and named.position.y>=list_top,"a lower row's name stays just above its slot: %s, slot %s" % [named,under])
+			w.show_name(str(first.id))
 		if OS.get_environment("SKILL_SLOTS_OUTPUT")!="" and DisplayServer.get_name()!="headless":
 			await frames(30)
 			await RenderingServer.frame_post_draw
