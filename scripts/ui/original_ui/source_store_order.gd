@@ -40,12 +40,12 @@ var _slot: Node2D
 var _pack_id: String=""
 var _tree: RefCounted
 
-static func read_records(path: String) -> Dictionary:
+static func read_records(path: String, wanted: Dictionary=RECORDS) -> Dictionary:
 	var file:=FileAccess.open(path,FileAccess.READ)
 	if file==null:return {}
 	var result: Dictionary={}
-	for member: String in RECORDS:
-		var span: Array=RECORDS[member]
+	for member: String in wanted:
+		var span: Array=wanted[member]
 		if file.get_length()<int(span[0])+int(span[1]):return {}
 		file.seek(span[0])
 		var bytes: PackedByteArray=file.get_buffer(span[1])
