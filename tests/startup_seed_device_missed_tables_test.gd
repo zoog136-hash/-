@@ -40,7 +40,11 @@ const REPORTED_TABLES: Array[String] = [
 	"OrimsTrailNpcType", "OrimsTrailNpc", "OrimsTrailMessage", "UIMapShortcut", "UIOmanTower", "UIMapQuickTeleportOman",
 	# read by the same screens, not named in that report
 	"OrimsTrailCharacter", "OrimsTrailMultipleSpellCastGroupEntity", "OrimsTrailSynergySpellCombinationRequirement", "OrimsTrailSynergySpellCombinationReward",
-	"UIOrimsTrailCharacter", "UIOrimsTrailStage", "UIMapLevelType"]
+	"UIOrimsTrailCharacter", "UIOrimsTrailStage", "UIMapLevelType",
+	# not from a report: clan523.gd (clan window), clan523_raid.gd (raid list), original_item_uses523.gd (예배당 amulet)
+	"AttendanceType", "AttendanceVersion", "AttendanceReward",
+	"ClanRaidClass", "ClanBossRaidView", "ClanRaidRankReward", "ClanRaidRankGrade", "ClanRaidRankGradeReward",
+	"NagvasArtifact", "NagvasConstant"]
 const REPORTED_RELATIONS: Array = [["Icon", "ID"], ["ViewNpcSpellAttack", "ID"]]
 var checks: int = 0
 var failures: Array[String] = []

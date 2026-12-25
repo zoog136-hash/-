@@ -178,6 +178,31 @@
     "UIOrimsTrailStage",
     "UIMapLevelType"
    ]
+  },
+  {
+   "report": "clan523.gd: the clan window reads the attendance rewards",
+   "tables": [
+    "AttendanceType",
+    "AttendanceVersion",
+    "AttendanceReward"
+   ]
+  },
+  {
+   "report": "clan523_raid.gd: the clan raid list reads its raids and their rank and grade rewards",
+   "tables": [
+    "ClanRaidClass",
+    "ClanBossRaidView",
+    "ClanRaidRankReward",
+    "ClanRaidRankGrade",
+    "ClanRaidRankGradeReward"
+   ]
+  },
+  {
+   "report": "original_item_uses523.gd: a 예배당 amulet reads its room and cooldown",
+   "tables": [
+    "NagvasArtifact",
+    "NagvasConstant"
+   ]
   }
  ],
  "relations": [
