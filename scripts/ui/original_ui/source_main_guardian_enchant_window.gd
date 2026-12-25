@@ -30,7 +30,9 @@ func required_members() -> Array[String]:
 	return [ROOT, REVEAL, CARD, RESULT, ROW]
 
 func configure(pack: RefCounted, hud_node: Node) -> Dictionary:
-	var wider: RefCounted = Parts.ExtendedPack.over(pack,Parts.ENCHANT_SPANS)
+	# A pack without the window's own scenes is refused before anything is added.
+	var complete: bool = pack != null and required_members().all(func(member: String) -> bool: return pack.manifest.get("scenes",{}).has(member))
+	var wider: RefCounted = Parts.ExtendedPack.over(pack,Parts.ENCHANT_SPANS) if complete else null
 	return super.configure(wider if wider != null else pack,hud_node)
 
 func _row_member() -> String:
