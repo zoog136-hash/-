@@ -5,9 +5,10 @@ extends "res://tests/elf_original_skills_main_test.gd"
 ## (77891 SuccessEffectSpriteID; 15926 belongs to 워터 라이프 alone) and the
 ## guardian's stun (119862, once per stun). Expected numbers from the tables.
 ## Before: no picture of the first three, and 18794 two or three times.
-const PICTURES = preload("res://scripts/animation/event_pictures523.gd")
+var PICTURES: GDScript = load("res://scripts/animation/event_pictures523.gd") # by name: an older version lacks the groups
 const PREWARM = preload("res://scripts/animation/effect_prewarm523.gd")
 const EFFECT = preload("res://scripts/resources/current523_source_effect_selection.gd")
+const COOKED = preload("res://scripts/resources/cooked_actor_store.gd")
 const OPTION_PREFS = preload("res://scripts/ui/original_ui/source_option_prefs.gd")
 const PARRY := "패링"
 const WAVE := "헤라클레스"
@@ -25,10 +26,18 @@ func cases() -> void:
 	if not check(place.is_finite(), "a place outside the towns"): return
 	world.max_hp = 6000
 	world.max_mp = 3000
-	original_domains()
+	var kept: Array = [EFFECT.raw_effects_in_play, COOKED.COMPOSITOR.screen_copy_available]
+	evidence["prepared files"] = COOKED.available()
+	if COOKED.available(): # as on a phone
+		EFFECT.raw_effects_in_play = false
+		COOKED.COMPOSITOR.screen_copy_available = false
+		COOKED.reset_for_tests()
+	else: original_domains()
 	for part: Callable in [rows, healing, guardian_once, parries, parry_refusals, waves, wave_refusals, ten_targets, not_in_the_pack, broken_off, reload, cost]:
 		print("PART ", part.get_method())
 		await part.call()
+	EFFECT.raw_effects_in_play = kept[0]
+	COOKED.COMPOSITOR.screen_copy_available = kept[1]
 
 # --- helpers ---------------------------------------------------------------
 
@@ -255,7 +264,7 @@ func guardian_once() -> void:
 
 ## A phone draws from its prepared files only; without them the event goes on.
 func not_in_the_pack() -> void:
-	if load("res://scripts/resources/cooked_actor_store.gd").available(): return
+	if COOKED.available(): return
 	var foe: TwilightMonster = parrying()
 	var whole: Dictionary = EFFECT.cooked_domain_index
 	var lacking: Dictionary = whole.duplicate()
@@ -325,7 +334,7 @@ func reload() -> void:
 	check(world.active_skill_buffs.has(PARRY) and shown > 10, "a running 패링 too: %d" % shown)
 
 func cost() -> void:
-	if not check(PICTURES.new().has_method("group_event"), "the groups are played"): return
+	if not check("_groups" in PICTURES, "the groups are played"): return
 	var foe: TwilightMonster = parrying()
 	var group: int = PICTURES.parry_group("melee")
 	for at: int in 3: PICTURES.group_picture(world, group, at)
