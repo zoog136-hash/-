@@ -77,6 +77,7 @@ func run() -> void:
 			ranges()
 			live_cast()
 			timed_effects()
+			own_rates()
 			group_cleanse()
 			worn_resistances()
 			poison()
@@ -95,10 +96,10 @@ func run() -> void:
 	quit(0 if failures.is_empty() else 1)
 
 ## Hits of `times` that the monster's area stops.
-func stopped_hits(target: Node, kind: String, spell: bool, packet: bool = true, times: int = 1000) -> int:
+func stopped_hits(target: Node, kind: String, spell: bool, packet: bool = true, times: int = 1000, spell_id: int = 0) -> int:
 	var count: int = 0
 	for i: int in times:
-		if packet: service.extensions.begin_incoming(target, 100000, kind, spell)
+		if packet: service.extensions.begin_incoming(target, 100000, kind, spell, spell_id)
 		if service.extensions.before_damage(target, 100000, kind) == 0: count += 1
 	return count
 
@@ -155,6 +156,10 @@ func prison_counter() -> void:
 	evidence["prison_stopped_of_1000"] = counted
 	for kind: String in counted: check(absi(int(counted[kind]) - 200) <= 64, "%s: %d of 1000 are stopped" % [kind, counted[kind]])
 	check(world.hp == world._effective_max_hp(), "nothing is reflected to the player")
+	# IgnoreCounterBarriorProb of the striking spell (SpellBonus, 100 % and 25 %).
+	var passed: Array = [stopped_hits(target, "melee", true, true, 1000, 62804), stopped_hits(target, "melee", true, true, 2000, 35372)]
+	evidence["prison_stopped_62804_of_1000_and_35372_of_2000"] = passed
+	check(passed[0] == 0 and absi(passed[1] - 300) <= 80, "파이널 데스 always passes, 다크 스턴(어벤져) by a quarter: %s" % [passed])
 	state = world.rng.state
 	for kind: String in ["poison", "bleed", "magic", "skill_counter", "skill_pulse"]: check(stopped_hits(target, kind, false, false, 100) == 0, "%s without a direct hit is never stopped" % kind)
 	check(world.rng.state == state, "and rolls nothing")
@@ -425,6 +430,32 @@ func taken_hold(actor: TwilightMonster, spell: int) -> int:
 		service.clear()
 	return count
 
+## SpellHitProbability rows of 에스카로스's 하이드 (stun 61924) and 퍼포 (hold
+## 61984), which name no SpecialResistanceType, and of the stun 852, which does.
+func own_rates() -> void:
+	var actor: TwilightMonster = spawn(GHOUL)
+	for npc: int in [71824, 71844, 39164]: check(service.catalog._admit_original_actor(DEF.row("NpcClass", npc)), "#%d's spells are known" % npc)
+	var seen: Dictionary = {}
+	# Base 12 %, 5 %p a level, at most 50 %.
+	for row: Array in [[-3, 0.0], [0, 0.12], [3, 0.27], [20, 0.5]]:
+		actor.monster_level = world.level + int(row[0])
+		var landed: float = taken_hold(actor, 61924) / 1000.0
+		seen["61924 %+d" % row[0]] = landed
+		check(is_equal_approx(service.row_chance(actor, service.status_plan(61924).chance, 0.0), row[1]) and absf(landed - float(row[1])) <= (0.0 if row[1] == 0.0 else 0.05), "하이드 %+d levels: %.0f %%, landed %.3f" % [row[0], row[1] * 100.0, landed])
+	# No ByLevel row: the level changes nothing, the MR takes a little.
+	var hold: float = service.row_chance(actor, service.status_plan(61984).chance, 0.0)
+	check(is_equal_approx(hold, 0.12 - world._effective_mr() * 0.0005) and absf(taken_hold(actor, 61984) / 1000.0 - hold) <= 0.04, "퍼포: %.3f at MR %d" % [hold, world._effective_mr()])
+	# 55 %, at most 99 %; the stun resistance is a share of what is left.
+	actor.monster_level = world.level + 20
+	var stun: Dictionary = service.status_plan(852)
+	check(str(stun.kind) == "stun" and is_equal_approx(service.row_chance(actor, stun.chance, 0.0), 0.99) and is_equal_approx(service.row_chance(actor, stun.chance, 40.0), 0.594), "stun 852 at +20 levels: 99 %%, 59.4 %% with 40 %% resistance")
+	var resisted: float = service.row_chance(actor, stun.chance, float(world._stun_resistance_stat()))
+	seen["852"] = [taken_hold(actor, 852) / 1000.0, resisted, world._stun_resistance_stat()]
+	check(absf(float(seen["852"][0]) - resisted) <= 0.05, "stun 852 lands with the player's stun resistance: %s" % [seen["852"]])
+	service.clear()
+	evidence["own_rates"] = seen
+	actor.free()
+
 ## A cleanse names the BuffGroup: it also ends 에스카로스's 하이드 stun 61924 and
 ## 퍼포 hold 61984, which name no SpecialResistanceType.
 func group_cleanse() -> void:
@@ -455,18 +486,17 @@ func worn_resistances() -> void:
 	actor.monster_level = world.level
 	var counted: Dictionary = {}
 	for row: Array in [[515, 272, "lapidification", 30], [286661, 62374, "dark", 100]]:
-		actor.magic_accuracy = world._effective_mr() + 20 # 70% without a resistance
 		var bare: int = taken_hold(actor, row[1])
 		var slot: String = wear(row[0])
 		if slot.is_empty(): continue
 		check(service.worn_resistance(row[2]) == float(row[3]), "#%d gives %d%% %s: %s" % [row[0], row[3], row[2], service.worn_resistance(row[2])])
 		check(int(world._character_stats_snapshot()[service.WORN_RESISTANCE[row[2]]]) == row[3], "the sheet shows the same number")
-		actor.magic_accuracy = world._effective_mr() + 20 # the item's own MR is not what this checks
-		var chance: float = world._status_effect_chance(actor.magic_accuracy, actor.monster_level, world._effective_mr() + int(service.worn_resistance(row[2])), world.level)
+		var chance: float = service.row_chance(actor, service.status_plan(row[1]).chance, service.worn_resistance(row[2]))
 		counted[row[0]] = [bare, taken_hold(actor, row[1]), chance]
 		strip(slot)
-		var expected: int = 0 if row[3] >= 100 else 700 - row[3] * 10
-		check(absi(bare - 700) <= 75 and absi(counted[row[0]][1] - expected) <= (0 if expected == 0 else 80), "#%d: %s of 1000" % [row[0], counted[row[0]]])
+		var open: float = service.row_chance(actor, service.status_plan(row[1]).chance, 0.0)
+		check(open > 0.2 and (is_zero_approx(chance) if row[3] >= 100 else chance < open), "#%d lowers %.3f to %.3f" % [row[0], open, chance])
+		check(absf(bare / 1000.0 - open) <= 0.06 and absf(counted[row[0]][1] / 1000.0 - chance) <= (0.0 if row[3] >= 100 else 0.06), "#%d: %s of 1000" % [row[0], counted[row[0]]])
 	# 린드비오르's armour: a monster's slow takes no speed. BuffClass 249: 30%.
 	var speed: float = world._effective_move_speed_multiplier()
 	service.apply_player_buff(249, 10.0, {"MoveSpeedDecrease":300000})

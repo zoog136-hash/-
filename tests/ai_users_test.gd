@@ -144,6 +144,10 @@ func pure_rules() -> void:
 	check(s.add_exp("a", STATE.exp_need(40)) == 1 and int(s.member("a").level) == 41, "AI users level up")
 	s.state.roster.a.exp = 10000
 	check(s.apply_death_exp_loss("a") == int(STATE.exp_need(41) * 0.05) and int(s.member("a").level) == 41, "an AI death costs experience only")
+	s.state.roster.a.exp = 10000
+	check(s.apply_death_exp_loss("a", 0.9) == int(STATE.exp_need(41) * 0.05) + int(STATE.exp_need(41) * 0.009 + 0.000001), "a killer's 죽음 9 adds 0.9 points of the level's experience")
+	s.state.roster.a.exp = 3
+	check(s.apply_death_exp_loss("a", 5.0) == 3 and int(s.member("a").exp) == 0, "never more than it has")
 	# Save round trip, legacy save and damaged data.
 	s.declare_war("crimson", true)
 	var saved: Dictionary = JSON.parse_string(JSON.stringify(s.export_state()))

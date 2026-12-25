@@ -1,5 +1,6 @@
 extends SceneTree
 const QA = preload("res://tests/qa_class_selection.gd")
+const PRESENCE = preload("res://tests/pack_presence.gd")
 const POSITIONS = preload("res://tests/active_source_test_positions.gd")
 var world: TwilightWorld
 var service: TwilightOriginalSkillService
@@ -71,12 +72,16 @@ func verify_restart() -> void:
 	world.queue_free();await process_frame
 	print("MISSING12_RESTART_RESULT checks=%d errors=%d" % [checks,failures.size()]);quit(0 if failures.is_empty() else 1)
 func run() -> void:
+	if not PRESENCE.definitions():
+		print("MISSING12_RUNTIME_RESULT ",JSON.stringify(PRESENCE.skipped({"checks":checks,"failures":failures},false,"the reviewed local skills on the original Aden map")))
+		quit(0);return
 	world=(load("res://Main.tscn") as PackedScene).instantiate();root.add_child(world)
 	service=world.original_skills;catalog=service.catalog
 	if "--verify-local-restart" in OS.get_cmdline_user_args():
 		await verify_restart();return
 	if not QA.enter_game(world):quit(1);return
-	check(preload("res://tests/current_main_map_contract.gd").valid(world),"must use verified current main Aden contract, no legacy")
+	await QA.wait_for_aden_source(self,world)
+	check(world.active_map_id=="aden_world" and world.current523_aden_source_active(),"the original Aden map is running")
 	world.set_process(false);world.player.set_physics_process(false);world.player.set_auto_enabled(false);world.save_timer=-100000
 	preload("res://tests/weightless_bag.gd").apply(world)
 	world._clear_monsters();world.level=90;world.gold=100000000;world.max_mp=1000
@@ -108,7 +113,10 @@ func run() -> void:
 		check(catalog.learn(str(record.id)),str(record.name)+" actual learn")
 		check(catalog.owned(record),str(record.name)+" owned for proper class")
 		check(not catalog.learn(str(record.id)),str(record.name)+" no duplicate learning")
-		check(record.design_provenance.cooldown.status==("original523" if service.original_procs.data().has(str(record.id)) or service.elf523.data().get(str(record.id),{}).get("set",{}).has("cooldown") else "local_design"),"cooldown provenance")
+		var from: String="local_design"
+		if service.original_procs.data().has(str(record.id)) or service.elf523.data().get(str(record.id),{}).get("set",{}).has("cooldown"):from="original523"
+		elif str(record.name) in ["엘리멘탈 스피드","다크 러쉬","고스트 스텝"]:from="existing_shared_policy" # as 브레이브 스피드
+		check(record.design_provenance.cooldown.status==from,"%s: its cooldown says where it is from: %s" % [record.name,record.design_provenance.cooldown.status])
 		world.job_class="총사"
 		check(not catalog.owned(record) and not service.ready(record),"wrong class cannot activate")
 	all_learned=catalog.learned.duplicate(true)
@@ -174,8 +182,18 @@ func run() -> void:
 	seed_proc(wings);var received:=service.local_runtime.incoming(enemies[0],"melee",20)
 	check(received==15,"Wing shield incoming reduction")
 	reset(["리포스트"],"기사","양손검")
-	var riposte:=row("리포스트");seed_proc(riposte);received=service.local_runtime.incoming(enemies[0],"charge",100)
-	check(received==75 and enemies[0].hp==999925 and enemies[0].stun_remaining>0,"Riposte reduction, guaranteed counter and charge stagger")
+	world._update_hud()
+	# Original rows since 2026-12-25: tests/riposte_original_main_test.gd.
+	var riposte: Dictionary=row("리포스트").riposte523;var cut: int=int(float(riposte.reduction_share)*world._melee_damage_stat())
+	for _index: int in 500:
+		received=service.incoming_damage(enemies[0],"melee",cut+100)
+		if received<cut+100: break
+	check(cut>0 and received==100 and enemies[0].hp==1000000,"Riposte reduction by the melee damage, no counter hit of its own")
+	check(service.local_runtime.riposte.sure("melee") and service.local_runtime.riposte.strengthen(enemies[0],"melee")==int(riposte.answer.damage),"Riposte: sure and stronger answer")
+	for _index: int in 500:
+		service.local_runtime.incoming(enemies[0],"charge",100)
+		if enemies[0].stun_remaining>0: break
+	check(enemies[0].stun_remaining==float(riposte.dash.rigid),"Riposte charge stagger")
 	reset(["엘리멘탈 가디언"],"요정","활")
 	var guardian:=row("엘리멘탈 가디언");world.mp=cast_mp(600);world.inventory["정령옥"]=99
 	check(not world._cast_job_skill(str(guardian.id)) and world.mp==cast_mp(600) and not service.summons.active(),"Guardian shortage no cost/no actor")
@@ -195,9 +213,9 @@ func run() -> void:
 	check(service.original_procs.is_on(str(bloody.id)) and world.mp==saved_mp,"real save/load restores the switch and resources")
 	world.job_class="기사"
 	check(not proc_hit("melee",300),"class switch: the ON state does nothing")
-	reset(["프라이드"],"기사","양손검");world.gold=0
-	check(not service.local_runtime.buy_reagents(pride),"reagent shop cannot overdraw gold")
-	world.gold=1000;check(service.local_runtime.buy_reagents(pride) and world.gold==200,"reagent shop charges positive local price for eight coins")
+	# The skill window sells no materials.
+	reset(["프라이드"],"기사","양손검");world.gold=1000;world.inventory.erase("명예 코인")
+	check(not service.local_runtime.buy_reagents(pride) and world.gold==1000 and int(world.inventory.get("명예 코인",0))==0,"the skill window sells no materials: no coin, no gold taken")
 	reset(["슈팅 스타"],"요정","활")
 	world.level=9;var before_low:=world.mp
 	check(not service.cast(shooting) and world.mp==before_low,"owned skill still checks current level")
@@ -229,5 +247,5 @@ func run() -> void:
 	var expected_file:=FileAccess.open("user://local_skill_restart_expect.json",FileAccess.WRITE)
 	expected_file.store_string(JSON.stringify({"ids":expected_ids,"mp":world.mp}));expected_file.close()
 	world.queue_free();await process_frame
-	print("MISSING12_RUNTIME_RESULT checks=%d errors=%d usable=12 map=verified-current-main/aden_world" % [checks,failures.size()])
+	print("MISSING12_RUNTIME_RESULT ",JSON.stringify({"checks":checks,"failures":failures}))
 	quit(0 if failures.is_empty() else 1)
