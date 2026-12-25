@@ -42,7 +42,9 @@ func run() -> void:
 		service = world.original_skills
 		var ctl: Variant = hud.get("original_main_ui_controller")
 		pack_mode = is_instance_valid(ctl) and ctl.get("_pack") != null and not PRESENCE.SOURCE.not_installed()
-		if pack_mode: await _touch_route(ctl)
+		if pack_mode:
+			await _touch_route(ctl)
+			_need_lines(ctl.get("_pack"))
 		else:
 			hud.open_skills()
 			await frames(3)
@@ -52,6 +54,31 @@ func run() -> void:
 	await frames(2)
 	restore_user("user://")
 	quit(0 if failures.is_empty() else 1)
+
+## A passive whose parts wait for other skills names them, book used or not.
+func _need_lines(pack: RefCounted) -> void:
+	var catalog: Object = service.catalog
+	var kept: Dictionary = catalog.learned.duplicate()
+	for case: Array in [["타이탄(라이징)", ["타이탄 : 락을", "타이탄 : 블릿을", "타이탄 : 매직을"]], ["버닝 하트", ["기간틱(라이징)을"]],
+			["각성(안타라스)", ["아우라키아를", "드래곤 마스터리 (임팩트)를"]], ["각성(파푸리온)", ["아우라키아를", "드래곤 마스터리 (임팩트)를"]],
+			["각성(린드비오르)", ["아우라키아를", "드래곤 마스터리 (임팩트)를"]], ["각성(발라카스)", ["아우라키아를", "드래곤 마스터리 (임팩트)를"]]]:
+		var record: Dictionary = catalog.record_for(case[0])
+		var lines: Array = case[1].map(func(name: String) -> String: return name + " 배우면 켜지는 효과가 있습니다")
+		for owned: bool in [false, true]:
+			catalog.learned.clear()
+			if owned: catalog.learned[str(record.id)] = 1
+			check(Array(DETAIL.need_lines(record, service).split("\n")) == lines, "%s, learned %s: %s" % [case[0], owned, DETAIL.need_lines(record, service)])
+			var detail := DETAIL.new()
+			var opened: Dictionary = detail.open(pack, hud, record, hud, func() -> void: pass)
+			var texts: Array = hud.find_children("Description", "Node2D", true, false).map(func(node: Node) -> String: return str(node.get_meta("source_text").original_options.text)) if opened.get("ok", false) else []
+			check(texts.any(func(text: String) -> bool: return text.replace("\n", "").replace(" ", "").contains("".join(lines).replace(" ", "")) and text.length() > "".join(lines).length() + 10), "and its detail shows it under the original text: %s %s" % [opened.get("code", ""), texts])
+			detail.close()
+		var first: String = catalog.source523.child_needs(str(record.id))[0]
+		catalog.learned[first] = 1
+		check(DETAIL.need_lines(record, service) == "\n".join(lines.slice(1)), "%s: a learned one is not named" % case[0])
+	check(DETAIL.need_lines(catalog.record_for("쇼크 스턴"), service).is_empty(), "others say nothing")
+	catalog.learned.clear()
+	catalog.learned.merge(kept)
 
 func _rules() -> void:
 	var catalog := FakeCatalog.new()

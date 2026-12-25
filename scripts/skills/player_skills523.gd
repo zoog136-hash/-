@@ -309,6 +309,24 @@ func record_for_spell(spell_id: int) -> String:
 		for key: String in bindings.get("skills",{}): _spell_records[int(bindings.skills[key].get("spell_id",-1))] = key
 	return str(_spell_records.get(spell_id, ""))
 
+## The skills only a part of this passive needs (타이탄(라이징) 49161 needs
+## 타이탄 : 락): RequiredSpellClassID of its child spells, in their order.
+func child_needs(id: String) -> Array[String]:
+	var result: Array[String] = []
+	if not approx_rules().get("child_needs",{}).get("skills",{}).has(id): return result
+	for child: int in _spell_links(int(bindings.get("skills",{}).get(id,{}).get("spell_id",0)), "SpellClassID"):
+		for needed: int in _spell_links(child, "RequiredSpellClassID"):
+			var skill: String = record_for_spell(needed)
+			if not skill.is_empty() and skill != id and skill not in result: result.append(skill)
+	return result
+
+static func _spell_links(spell_id: int, name: String) -> Array[int]:
+	var result: Array[int] = []
+	for link: Dictionary in SOURCE_ROWS.related("SpellBonus","SpellClassID",spell_id):
+		var bonus: Dictionary = SOURCE_ROWS.row("Bonus", int(link.get("BonusID",0)))
+		if not bonus.is_empty() and str(SOURCE_ROWS.row("BonusType", int(bonus.BonusTypeID)).get("Name","")) == name: result.append(int(bonus.Value))
+	return result
+
 static func weapon_group_types(group_id: int) -> Array[int]:
 	var result: Array[int] = []
 	for entry: Dictionary in SOURCE_ROWS.related("WeaponTypeForWeaponGroup","WeaponGroupID",group_id):
