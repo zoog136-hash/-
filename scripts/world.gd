@@ -395,6 +395,10 @@ var original_maps: Array = []
 var legacy_population: FieldPopulation
 var original_population: OriginalSourcePopulation
 var source_save_blocked: bool = false
+## The save file is there but cannot be read: it is kept, and Loading stops
+## with this reason instead of opening the default character.
+const UNREADABLE_SAVE: String = "저장 파일이 손상되어 읽을 수 없습니다. 파일은 그대로 두었습니다."
+var save_file_unreadable: bool = false
 var portal_cooldown: float = 2.0
 var auto_repath_timer: float = 0.0
 var _stable_auto_route: Dictionary = {}
@@ -784,6 +788,7 @@ func loading_readiness() -> Dictionary:
 	var reason: String = ""
 	if not _boot_loading_problem.is_empty(): reason = _boot_loading_problem
 	elif map_bootstrap_blocked: reason = "원본 지도 팩을 확인해 주세요."
+	elif save_file_unreadable: reason = UNREADABLE_SAVE
 	elif source_save_blocked: reason = "저장 파일을 보존했습니다. 오류 내용을 확인해 주세요."
 	elif _boot_loading_finished and field_map == null and not current523_aden_review_active: reason = "원본 지도 팩이 설치되지 않았습니다."
 	elif _boot_loading_finished and _current523_source_restore_requested() and not current523_aden_play_active:
@@ -10780,6 +10785,19 @@ func _start_background_save(data: Dictionary, prior_hash: String, started_usec: 
 func _restart_autosave_clock() -> void:
 	save_timer = minf(save_timer, 0.0)
 
+const SAVE_WRITER = preload("res://scripts/skills/save_writer.gd")
+const NO_SPACE_NOTICE: String = "저장하지 못했습니다 · 저장 공간을 비워 주세요"
+const NO_SPACE_NOTICE_MSEC: int = 300000
+var _no_space_notice_at: int = -NO_SPACE_NOTICE_MSEC
+
+## Told on screen once, then not again for a while: every autosave fails until
+## the player makes room. A finished save re-arms it.
+func _notice_no_space(error: int, asked: bool = false) -> void:
+	if not SAVE_WRITER.out_of_space(error): return
+	if not asked and Time.get_ticks_msec() - _no_space_notice_at < NO_SPACE_NOTICE_MSEC: return
+	_no_space_notice_at = Time.get_ticks_msec()
+	hud.show_message(NO_SPACE_NOTICE)
+
 ## Worker thread: no scene/HUD access, only the job's own data and files.
 static func _run_background_save(job: Dictionary) -> void:
 	var account: Script = preload("res://scripts/characters/account_store.gd")
@@ -10832,6 +10850,7 @@ func _finish_background_save(wait: bool) -> void:
 	if int(job.get("error",ERR_BUG)) == OK:
 		var completed: Error=equipment_collections.commit_written(path, job.get("payload",{}), str(job.payload_hash))
 		if completed == OK:
+			_no_space_notice_at = -NO_SPACE_NOTICE_MSEC
 			var verified_sha: String = equipment_collections.verified_payload_sha(path)
 			# Only these verified bytes can prove the previous file already has shop state.
 			_shop_key_saved_sha = verified_sha if job.get("has_source_shop", false) else ""
@@ -10854,10 +10873,13 @@ func _finish_background_save(wait: bool) -> void:
 	CHARACTER_ACCOUNT.forget_durable()
 	if not str(job.get("problem","")).is_empty(): hud.append_log(str(job.problem))
 	hud.append_log("저장 실패 · 이전 저장 파일 보존 · 오류 %d" % int(job.get("error",ERR_BUG)))
+	_notice_no_space(int(job.get("error",ERR_BUG)))
 	if FileAccess.file_exists(path) and FileAccess.get_sha256(path) != str(job.prior_hash):
 		patch523_owner_state_problem="원본 거래 저장 결과 확인 필요 · 다시 불러오기 전 소모/지급 중지"
-	else:
+	elif not SAVE_WRITER.out_of_space(int(job.get("error",ERR_BUG))):
 		deferred_save.request()
+	# With no room left the 60 s autosave, pause and quit try again: a retry
+	# every quiet window would only repeat the whole snapshot.
 
 ## Ask for a save after DEFERRED_SAVE_SECONDS of quiet. Use only for state that
 ## is consistent if the last few seconds are lost; RNG outcomes and item/skill
@@ -11478,7 +11500,9 @@ func _save_game(quiet: bool, collection_override: Dictionary = {}, movement_over
 	if result != OK:
 		hud.append_log("저장 실패 · 이전 저장 파일 보존 · 오류 %d" % result)
 		if not quiet: hud.show_message("저장 실패")
+		_notice_no_space(result, not quiet)
 		return result
+	_no_space_notice_at = -NO_SPACE_NOTICE_MSEC
 	if not CHARACTER_ACCOUNT.session.is_empty() and CHARACTER_ACCOUNT.session.get("path")==save_path(): CHARACTER_ACCOUNT.session["initialized"]=true
 	for key: String in ["protection523","expedition523_local","patch523_transaction_rng"]:
 		if data.has(key):equipment_collections.extra_save_fields[key]=data[key].duplicate(true)
@@ -11555,19 +11579,16 @@ func _load_game_steps(quiet: bool, boot_frames: bool) -> void:
 	save_hash_context.start(HashingContext.HASH_SHA256);save_hash_context.update(original_save_bytes)
 	var loaded_save_sha: String=save_hash_context.finish().hex_encode()
 	var parse_error: Error = save_parser.parse(original_save_bytes.get_string_from_utf8())
-	if parse_error != OK:
+	if parse_error != OK or not save_parser.data is Dictionary:
 		equipment_collections.save_blocked = true
-		if not quiet:
-			hud.show_message("저장 데이터가 손상되었습니다")
-			hud.append_log("저장 데이터 JSON 해석 실패")
-		return
-	var value: Variant = save_parser.data
-	if not (value is Dictionary):
-		equipment_collections.save_blocked = true
-		if not quiet:
-			hud.show_message("저장 데이터가 손상되었습니다")
+		source_save_blocked = true
+		save_file_unreadable = true
+		hud.show_message(UNREADABLE_SAVE)
 		hud.append_log("저장 데이터 JSON 해석 실패")
 		return
+	save_file_unreadable = false
+	var value: Variant = save_parser.data
+	SAVE_WRITER.drop_short_backups(loaded_save_file, loaded_save_sha, original_save_bytes.size())
 	CHARACTER_ACCOUNT.expand(value)
 	var account_error: String = CHARACTER_ACCOUNT.validate(value)
 	if not account_error.is_empty():
