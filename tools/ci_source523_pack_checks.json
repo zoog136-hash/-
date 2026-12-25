@@ -664,6 +664,9 @@
   "alignment_hud_main_test": {
    "reason": "The alignment icon and number are original Hud_CharInfo nodes of the complete pack; without it only the original ranges are checked."
   },
+  "player_body_redraw_main_test": {
+   "reason": "Weapon changes, a held player, a dead save and the class window need the original player bodies, weapons and map on actual Main: the body must be drawn in every frame and an attack must go on. Without the pack only the pose hand-over runs (partial)."
+  },
   "bless_glint_screens_main_test": {
    "reason": "The blessed glint needs the original UI, item tables and crafts: a worn accessory is blessed, one is crafted blessed, and the original 캐릭터 정보, bag and 제작 결과 of the actual Main must show and stop it."
   },

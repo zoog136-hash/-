@@ -788,6 +788,34 @@ func role_cycle_seconds(role: String) -> float:
 		if item is Dictionary:total+=PRESENTATION.duration(item)
 	return total
 
+## The shown action and its progress, for resume_source_pose() after this
+## actor's body was set up again with another weapon or class. {} when empty.
+func source_pose() -> Dictionary:
+	if not installed(): return {}
+	return {"role":_role,"clock":_clock,"cycle":role_cycle_seconds(_role),"sequence":_sequence,"source_attack":_source_attack,"attack_completed":_attack_completed}
+
+## Goes on with `pose` in the body just configured: the same walk or idle phase,
+## and an attack already begun plays on instead of starting over. Only this
+## picture's clock is set; hit marker, speed and duration belong to actor_motion.gd.
+func resume_source_pose(pose: Dictionary) -> void:
+	if pose.is_empty() or not installed() or not _playback_tracks.has(pose.role): return
+	_sequence = pose.sequence
+	_source_attack = pose.source_attack
+	_attack_completed = pose.attack_completed
+	_role = pose.role
+	_clock = pose.clock
+	if bool(_playback_tracks[_role].loop):
+		# One loop of the new body's own length, at the same part of it.
+		var cycle: float = role_cycle_seconds(_role)
+		_clock = fposmod(_clock, pose.cycle) / pose.cycle * cycle if pose.cycle > 0.0 and cycle > 0.0 else 0.0
+	else:
+		# What this action has already started (sounds, overlays) is not started twice.
+		var key: String = _role + (":" + str(_sequence) if _role == "attack" else "")
+		_annotation_track_key = key
+		_annotation_clock = _clock
+		_reference_overlay_key = key
+		_reference_overlay_clock = _clock
+
 ## Length of one stored direction of `role` (cooked or raw-bank track), as
 ## _advance_selected_source plays it; 0 when missing or untimed.
 func role_direction_seconds(role: String, direction: int) -> float:
