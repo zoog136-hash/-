@@ -201,21 +201,29 @@ func auto_and_follow_ups() -> void:
 	var chain: Array = parts(t.resolved("어스 그랩").approx_child)
 	for i: int in 60: cast_full("어스 그랩", immune)
 	t.check(not immune.is_held() and chain.all(func(part: Dictionary) -> bool: return not t.skills.status.has_source_debuff(immune, int(part.buff_id))), "어스 그랩 on a target immune to holds brings nothing after it")
-	var ready := func(name: String, target: TwilightMonster) -> bool:
-		t.world.skill_cooldowns.clear()
-		t.world.skill_global_cooldown = 0
-		return t.skills.auto_wants(t.record(name), target)
-	t.world.mp = t.world._effective_max_mp()
-	t.check(not ready.call("어스 그랩", immune), "so auto does not cast it there")
-	t.check(ready.call("어스 그랩", monster(Vector2(60, 0))), "auto casts it on another target")
+	t.check(not auto_ready("어스 그랩", immune), "so auto does not cast it there")
+	t.check(auto_ready("어스 그랩", monster(Vector2(60, 0))), "auto casts it on another target")
 	as_class("요정", ["폴루트 워터"] + SPIRIT_MAGIC, "활")
 	immune = monster()
 	immune.status_immunities = ["hold"]
 	chain = parts(t.resolved("폴루트 워터").approx_child)
-	t.world.mp = t.world._effective_max_mp()
-	t.check(ready.call("폴루트 워터", immune), "auto casts 폴루트 워터 on the immune target")
+	t.check(auto_ready("폴루트 워터", immune), "auto casts 폴루트 워터 on the immune target")
 	t.check(cast_until("폴루트 워터", immune, func() -> bool: return t.skills.status.has_source_debuff(immune, int(chain[0].buff_id))), "it lands")
 	t.check(not immune.is_held() and chain.filter(func(part: Dictionary) -> bool: return str(part.get("status", "")) != "hold").all(func(part: Dictionary) -> bool: return t.skills.status.has_source_debuff(immune, int(part.buff_id))), "with all but the hold")
+	# The levels leave no chance: auto spends nothing there, with or without the
+	# other spirit magic learned. One level nearer it casts again.
+	for names: Array in [SPIRIT_MAGIC, []]:
+		for name: String in SPIRIT_MAGIC:
+			as_class("요정", [name] + names, "활")
+			var part: Dictionary = t.resolved(name).approx_child
+			t.check(float(part.status_chance_bounds[0]) == 0.0 and float(part.status_level_step) > 0.0, "%s: a level step and no Min" % name)
+			var far := monster()
+			far.monster_level = int(t.world.level) + ceili(float(part.hit_chance) / float(part.status_level_step) - 0.001)
+			t.check(not auto_ready(name, far), "auto does not cast %s where it cannot land" % name)
+			for i: int in 20: cast_full(name, far)
+			t.check(not t.skills.status.debuffs.has(far.get_instance_id()), "%s does not land there" % name)
+			far.monster_level -= 1
+			t.check(auto_ready(name, far), "auto casts %s one level nearer" % name)
 
 ## Every record and stage of the 13 classes: whose follow-ups wait, by the mark.
 func only_these_follow_ups_wait() -> void:
@@ -286,10 +294,20 @@ func elemental_stun_on_its_copy() -> void:
 		hurt += int(immune.hp < immune.max_hp)
 		if immune.is_stunned(): t.check(false, "an immune boss is not stunned")
 	t.check(hurt == 40, "a target immune to stuns takes the damage: %d of 40" % hurt)
+	# AUTO spends its coins for the stun, never for the damage alone.
+	t.check(not auto_ready("엘리멘탈 스턴", immune), "auto does not cast it on a target immune to stuns")
+	t.skills.status.clear()
+	target.stun_remaining = 0.0
+	t.check(auto_ready("엘리멘탈 스턴", target), "auto casts it on a target it can stun")
+	target.apply_stun(3.0)
+	t.check(not auto_ready("엘리멘탈 스턴", target), "nor on a target already stunned")
+
+## Whether AUTO would cast it now: nothing but the target keeps it.
+func auto_ready(name: String, target: TwilightMonster) -> bool:
 	t.world.skill_cooldowns.clear()
 	t.world.skill_global_cooldown = 0
 	t.world.mp = t.world._effective_max_mp()
-	t.check(t.skills.auto_wants(t.record("엘리멘탈 스턴"), immune), "so auto casts it, as the other stuns with damage")
+	return t.skills.auto_wants(t.record(name), target)
 
 static func near_all(actual: Array, expected: Array) -> bool:
 	return actual.size() == expected.size() and range(actual.size()).all(func(i: int) -> bool: return is_equal_approx(float(actual[i]), float(expected[i])))

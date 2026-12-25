@@ -3130,8 +3130,8 @@ static func _cleanse_only(skill: Dictionary) -> bool:
 		and not skill.get("overflow_shield", false) and not skill.get("stealth_after", false)
 
 ## AUTO: a skill that only leaves original debuffs waits while the target has
-## them all or is immune to them. What waits for the landing of a debuff that
-## cannot land on it is no reason to cast.
+## them all, is immune to them or the levels leave them no chance (Min 0). What
+## waits for the landing of a debuff that cannot land is no reason to cast.
 func _debuff_held(skill: Dictionary, target: TwilightMonster) -> bool:
 	if bool(skill.get("reference_debuff_only", false)) and skill.has("source_debuff"): return status.has_source_debuff(target, int(skill.source_debuff.buff_id))
 	var child: Dictionary = skill.get("approx_child", {})
@@ -3141,13 +3141,20 @@ func _debuff_held(skill: Dictionary, target: TwilightMonster) -> bool:
 		if child.has("landing") and not _can_land(child, target): missed.append(child.landing)
 		elif not missed.is_empty() and _follows_miss(child, missed): pass
 		elif str(child.get("effect","")) != "debuff" or _child_allowed(child) and not status.has_source_debuff(target, int(child.get("buff_id",0))) \
-			and not (child.has("resistance") and not status.can_affect(child, target)): return false
+			and not (child.has("resistance") and not status.can_affect(child, target)) and _has_chance(child, target): return false
 		child = child.get("next", {})
 	return true
 
 func _can_land(child: Dictionary, target: TwilightMonster) -> bool:
 	if (child.has("status") or child.has("resistance")) and not status.can_affect(child, target): return false
-	return status.source_debuff_allowed(target, child.source_debuff)
+	return status.source_debuff_allowed(target, child.source_debuff) and _has_chance(child, target)
+
+## Whether the roll of approx_cast_child can succeed: only a level step brings a
+## chance down to 0; a control's own hit bonuses may lift it again.
+func _has_chance(child: Dictionary, target: TwilightMonster) -> bool:
+	var base: float = float(child.get("hit_chance", 1))
+	if not child.has("status_level_step") or Status.row_chance(child, base, target, world) > 0.0: return true
+	return (child.has("status") or child.has("resistance")) and status.chance(child.merged({"status_chance":clampf(base, 0.0, 1.0)}, true), target, world) > 0.0
 
 ## A control the target already has; a sleep has its own timer.
 static func _control_held(kind: String, target: TwilightMonster) -> bool:
@@ -3197,7 +3204,8 @@ func auto_wants(skill: Dictionary, target: TwilightMonster = null) -> bool:
 			return not world.active_skill_buffs.has(str(skill.name))
 		"summon": return not summons.active() and not world.active_skill_buffs.has(str(skill.name))
 		"status":
-			if _has_status_damage(skill): return is_instance_valid(target) and not target.dead
+			# "auto_status_only" (엘리멘탈 스턴): the damage alone is no reason to spend its coins.
+			if _has_status_damage(skill) and not bool(skill.get("auto_status_only", false)): return is_instance_valid(target) and not target.dead
 			if not status.can_affect(skill, target): return false
 			if _control_held(str(skill.get("status", "")), target): return false
 	return true

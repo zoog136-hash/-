@@ -191,6 +191,7 @@ func _estimate_rows(rule: Dictionary, runtime: Dictionary) -> String:
 	runtime["power"] = int(damage.base)
 	runtime["source_damage_dice"] = {"number":int(damage.number), "sides":int(damage.sides), "spell_id":spell_id, "damage_spell_id":int(damage.spell_id)}
 	runtime["source_hit_chance"] = 1.0
+	runtime["auto_status_only"] = true # skill_service.auto_wants
 	var percent := func(value: float) -> int: return roundi(value * 100.0)
 	return str(rule.effect_summary).format({"low":int(child.duration[0]), "high":int(child.duration[1]), "chance":percent.call(child.hit_chance), "step":percent.call(child.status_level_step),
 		"min":percent.call(child.status_chance_bounds[0]), "max":percent.call(child.status_chance_bounds[1])})
