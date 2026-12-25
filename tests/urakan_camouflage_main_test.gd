@@ -72,11 +72,13 @@ func urakan_rows() -> void:
 	var drop: int = 300000
 	var debuffs: Dictionary = world.patch523_npc_spells.player_buffs
 	debuffs[-1] = {"id":-1, "remaining":100.0, "values":{"MoveSpeedDecrease":drop}}
+	world._refresh_speed_modifiers()
 	var slowed: float = world._effective_move_speed_multiplier()
 	check(cast("우라칸"), "우라칸 starts")
 	var stats: Dictionary = world.active_skill_buffs.get("우라칸", {}).get("skill_stats", {})
 	for pair: Array in [["moveAttack", "MoveAttack"], ["ignoreDamageMotion", "IgnoreDamageMotionDelay"], ["cannotLoot", "CannotLoot"]]:
 		check(value(URAKAN, pair[1]) == 1 and int(stats.get(pair[0], 0)) == 1, "우라칸 %s" % pair[1])
+	check(world.player.equipment_move_speed_multiplier > slowed, "the feet are free with the cast itself")
 	var free: float = world._effective_move_speed_multiplier()
 	check(is_equal_approx(slowed / free, 1.0 - drop / 1000000.0) and value(URAKAN, "IgnorePercentOfMoveSpeedDecrease") == 1000000, "a 30%% slow of a monster counts nothing: %s, without it %s" % [free, slowed])
 	world._refresh_speed_modifiers()
@@ -165,6 +167,7 @@ func urakan_walk() -> void:
 	check(chosen.strikes == 0 and world.selected_monster == far, "a chosen target out of reach stays the target: %s" % [chosen])
 	world.world_interactions.clear_selection()
 	far.free()
+	await neutral_user(foe)
 	# The target dies during a strike; the walk and the next strike go on.
 	world.auto_attack_timer = 0.0
 	world.player.set_touch_vector(Vector2.RIGHT * 0.5)
@@ -200,6 +203,34 @@ func urakan_walk() -> void:
 	world.player.set_touch_vector(Vector2.ZERO)
 	world.set_process(false)
 	world.player.set_physics_process(false)
+
+## A chosen user who is no enemy: walking past never starts a fight, a press does.
+func neutral_user(foe: TwilightMonster) -> void:
+	world.ai_users.set_enabled(true)
+	var user: TwilightMonster = null
+	for i: int in 12:
+		user = world.ai_users.spawn_one()
+		if user != null and world.ai_users.excluded_from_nearest(user): break
+	if check(user != null and world.ai_users.excluded_from_nearest(user), "a user who is no enemy"):
+		for other: Node in world.monsters_root.get_children():
+			if other != foe: other.set_physics_process(false)
+		foe.global_position = ground + Vector2(0, -world.tile_size * 12)
+		user.collision_layer = 0
+		user.collision_mask = 0
+		user.global_position = ground + Vector2(0, -world.tile_size)
+		world.world_interactions.select_monster(user)
+		var seen: Dictionary = await walk(1.5)
+		check(world._target_in_current_weapon_range(user) and seen.strikes == 0, "a chosen user who is no enemy is not struck by walking: %s" % [seen])
+		world.auto_attack_timer = 0.0
+		world.selected_monster = user
+		world._attack()
+		check(not world.pending_attack.is_empty(), "the attack button does strike")
+		world.player.cancel_attack()
+		world.pending_attack.clear()
+	world.world_interactions.clear_selection()
+	world.ai_users.set_enabled(false)
+	world.selected_monster = null
+	foe.global_position = ground + Vector2(0, -world.tile_size)
 
 func camouflage_plain() -> void:
 	arrange("마검사", [CLOAK, "룬 블로우", "일루전 카운터", "룬 스턴"], "마검")
@@ -280,6 +311,16 @@ func camouflage_ends() -> void:
 	world._queue_player_attack(foe, "melee", func() -> void: pass, 0.5, true)
 	await frames(2)
 	after_end("an attack")
+	foe = disguised()
+	var kept: Dictionary = world._break_on_attack_buffs()
+	world._queue_player_attack(foe, "melee", func() -> void: pass, 0.5, true)
+	world._withdraw_player_attack(int(world.pending_attack.id), kept)
+	await frames(2)
+	check(world.active_skill_buffs.has(CLOAK) and is_instance_valid(world.player.disguise) and not world.active_skill_buffs.has(AFTER), "an attack that was not paid leaves the disguise")
+	world.mp = 1
+	skills.tick(1.05)
+	await frames(2)
+	after_end("no MP left")
 	disguised()
 	world._tick_skill_buffs(value(96682, "SpellBuffDuration", "SpellBonus") + 0.1)
 	await frames(2)
@@ -376,7 +417,8 @@ func camouflage_save() -> void:
 	skills.import_state(state)
 	await frames(2)
 	var old: Dictionary = world.active_skill_buffs.get(CLOAK, {})
-	check(is_equal_approx(float(old.get("remaining", 0)), 120.0) and world.player.disguise == null and skills.ready(catalog.record_for(CLOAK)) == skills.ready(catalog.record_for(CLOAK)), "an older save's running buff stays: %s" % [old])
+	check(is_equal_approx(float(old.get("remaining", 0)), 120.0) and world.player.disguise == null, "an older save's running buff stays: %s" % [old])
+	check(cast(CLOAK, true) and not world.active_skill_buffs.has(CLOAK), "and a press takes it off")
 	world.active_skill_buffs.clear()
 	skills._buffs_changed()
 	# AUTO leaves the floor alone while nothing can be picked up.
