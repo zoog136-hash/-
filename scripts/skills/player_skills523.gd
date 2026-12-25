@@ -742,6 +742,7 @@ func approx_child_spell(spell_id: int, allow_next: int = 0, swap: Dictionary = {
 	var requires: Array[int] = []
 	var groups: Array[int] = []
 	var follow: Array = []
+	var follow_plain: Array = [] # of `follow`, those of application 0/0
 	for entry: Dictionary in bonuses:
 		if int(entry.link.get("MinSpellLevel",0)) != 0: continue
 		var name: String = str(entry.type.get("Name",""))
@@ -756,7 +757,9 @@ func approx_child_spell(spell_id: int, allow_next: int = 0, swap: Dictionary = {
 			# itself stays (임페리얼 배리어 88211 -> 87928).
 			var next := approx_child_spell(int(entry.bonus.Value), allow_next - 1, swap)
 			if next.has("reason"): ignored.append("후속 주문 %d 미적용(%s)" % [int(entry.bonus.Value), str(next.reason)])
-			else: follow.append(next)
+			else:
+				follow.append(next)
+				if at == [0, 0]: follow_plain.append(next)
 			continue
 		if at != [0, 0]:
 			if name not in ignored: ignored.append(name)
@@ -806,13 +809,16 @@ func approx_child_spell(spell_id: int, allow_next: int = 0, swap: Dictionary = {
 		# follow-up spell; it stops CasterMoveLimitMaxRange cells before it.
 		base["dash"] = true
 		if int(values.get("CasterMoveLimitMaxRange",1)) > 1: base["stop_cells"] = int(values.CasterMoveLimitMaxRange)
+	var own_damage: bool = values.has("SpellDamageBase") or values.has("SpellDamageDiceNumber")
+	var on_landing: bool = not follow_plain.is_empty() and _follows_landing(values, buff_ids, own_damage)
+	if on_landing:
+		for next: Dictionary in follow_plain: _after_landing(next, spell_id)
 	# The follow-up: the bundle's children in order, then its own next spell. A
 	# part that waits (NextSpellDelay) goes last, so it holds up no other child.
 	if not follow.is_empty() and int(values.get("NextSpellDelay",0)) > 0:
 		follow[0] = (follow[0] as Dictionary).duplicate(true)
 		follow[0]["wait"] = float(values.NextSpellDelay) / 1000.0
 	var next_chain: Dictionary = _join_chains(values.get("_children",[]) + follow)
-	var own_damage: bool = values.has("SpellDamageBase") or values.has("SpellDamageDiceNumber")
 	var dispels: bool = hostile and (not groups.is_empty() or int(row.get("SpellCategoryID",0)) == 3)
 	if not own_damage and buff_ids.is_empty() and not next_chain.is_empty() and not dispels and groups.is_empty() and not pulls and not values.has("HPRestorationPercent"):
 		if base.get("dash",false) and str(next_chain.effect) in SELF_EFFECTS:
@@ -849,7 +855,9 @@ func approx_child_spell(spell_id: int, allow_next: int = 0, swap: Dictionary = {
 			# A debuff on oneself (63864 #루팅 불가) is not one of the monster struck.
 			elif str(built.get("effect","")) == "debuff" and int(row.get("TargetKindID",0)) in FRIENDLY_TARGET_KINDS: rider_reason = "자기 대상 버프 %d 받는 곳 없음" % buff_id
 			elif str(built.get("effect","")) == "self_buff" and dispels: rider_reason = "대상 버프 %d 받는 곳 없음" % buff_id
-			else: riders.append(built)
+			else:
+				if on_landing and str(built.get("effect","")) == "debuff": built["landing"] = spell_id
+				riders.append(built)
 	if own_damage:
 		var number := int(values.get("SpellDamageDiceNumber",0)); var sides := int(values.get("SpellDamageDiceSpotCount",0))
 		if number < 0 or number > 100 or (number > 0 and sides < 1): return {"reason":"%d 주사위" % spell_id}
@@ -903,6 +911,22 @@ func approx_child_spell(spell_id: int, allow_next: int = 0, swap: Dictionary = {
 	riders[0]["ignored"] = ignored
 	if base.get("dash",false): riders[0]["dash"] = true
 	return _join_chains(riders + ([base.next] if base.has("next") else []))
+
+## TWILIGHT 해석: a 0/0 NextSpellClassID of a spell whose status is rolled runs
+## only on a target that status landed on. The tables name no condition; 쉐도우
+## 그랩 66261 -> 104101 "#홀드 이후" is told as "성공 시", and 78041 "#디버프 적중"
+## (33 %) -> 78071 has the same shape. What follows a damage row stays with the hit.
+static func _follows_landing(values: Dictionary, buff_ids: Array[int], own_damage: bool) -> bool:
+	return not own_damage and not buff_ids.is_empty() and _child_hit_chance(values) < 1.0
+
+## Marks the parts of a follow-up that act on the target (skill_service.run_chain
+## skips them when the node with that "landing" did not land); what the caster
+## puts on oneself follows as before.
+static func _after_landing(chain: Dictionary, spell_id: int) -> void:
+	var cursor: Dictionary = chain
+	while not cursor.is_empty():
+		if str(cursor.get("effect","")) not in SELF_EFFECTS: cursor["after_landing"] = cursor.get("after_landing",[]) + [spell_id]
+		cursor = cursor.get("next",{})
 
 ## Applications of NextSpellClassID read as a plain follow-up.
 const FOLLOW_UP_APPLICATIONS: Array = [[0, 0], [1, 1], [5, 1]]
