@@ -81,12 +81,19 @@ func run() -> void:
 		for j: int in range(entry.destinations.size()):
 			var landing: Dictionary=entry.destinations[j]
 			var quote: Dictionary=world.auto_hunting_movement_assessment(int(entry.schedule.ID),int(landing.link.ID))
-			scan.append({"schedule":int(entry.schedule.ID),"link":int(landing.link.ID),"code":str(quote.get("code","READY")),"ok":bool(quote.ok)})
+			scan.append({"schedule":int(entry.schedule.ID),"link":int(landing.link.ID),"code":str(quote.get("code","READY")),"ok":bool(quote.ok),"here":bool(quote.ok) and int(landing.land.ID)==4})
 			if not quote.ok:continue
+			check(int(quote.price)==int(entry.teleport.TeleportCost),"source fee unchanged")
+			# Only a ground of the open Land has its landing now: the others
+			# choose it on arrival (schedule_every_ground_main_test).
+			if int(landing.land.ID)!=4:
+				check(not quote.has("source_cell") and not quote.has("destination"),"a ground of another Land has no landing yet")
+				continue
+			check(quote.has("source_cell") and quote.has("destination"),"a ground of the open Land has its landing")
+			if not quote.has("source_cell"):continue
 			var bounds: Rect2i=POLICY.territory_bounds(landing.territory,true)
 			check(bounds.has_point(quote.source_cell),"actual candidate inside original arrival rectangle")
 			check(quote.has("area_id") and world.field_map.point_clear(quote.destination,4) and world._teleport_landing_clear(quote.destination) and POLICY._clear_actors(world.field_map,quote.destination),"actual candidate passes active map and occupancy")
-			check(int(quote.price)==int(entry.teleport.TeleportCost),"source fee unchanged")
 			if candidate.is_empty() or int(quote.price)<int(candidate.price):
 				candidate=quote;candidate_region=i;candidate_landing=j
 	check(aden_menus==49,"49 Adena menus bind current Aden independently of Gem and other Land")
@@ -186,7 +193,7 @@ func run() -> void:
 	# Exercise each initially safe source destination through the production
 	# action/save path, each from where the last one arrived.
 	for row: Dictionary in scan:
-		if not bool(row.ok) or int(row.schedule)==schedule_id and int(row.link)==link_id: continue
+		if not bool(row.here) or int(row.schedule)==schedule_id and int(row.link)==link_id: continue
 		var next: Dictionary=world.auto_hunting_movement_assessment(int(row.schedule),int(row.link))
 		check(bool(next.ok),"a destination that was safe still is: %s %s" % [row.schedule,next.get("reason","")])
 		if not next.ok: continue
@@ -199,6 +206,6 @@ func run() -> void:
 		actual_moves.append({"schedule":int(row.schedule),"link":int(row.link),"price":int(next.price),"destination":[next.destination.x,next.destination.y]})
 	var ready_count: int=0
 	for row: Dictionary in scan:
-		if bool(row.ok): ready_count+=1
+		if bool(row.here): ready_count+=1
 	check(actual_moves.size()==ready_count and ready_count>0,"every initially safe and saveable source destination executed")
 	await finish(world)
