@@ -2151,6 +2151,8 @@ func _sampled_target_count(row: Dictionary) -> int:
 		if sampled > 0 and (limit <= 0 or sampled < limit): return sampled
 	return limit if limit > 0 else 8
 
+const STATUS_NAMES: Dictionary = {"stun":"기절","hold":"속박","fear":"공포","silence":"침묵","poison":"중독"}
+
 ## Effects of a chain that act on the caster: once per cast, whatever it struck.
 const SELF_EFFECTS: Array[String] = ["self_buff","heal_pct","cleanse"]
 
@@ -2163,7 +2165,7 @@ func _open_approx_active(record: Dictionary, spec: Dictionary) -> void:
 		match str(cursor.get("effect","")):
 			"damage": parts.append(("HP %d+%dd%d 회복" if bool(spec.get("friendly",false)) and cursor == child else "피해 %d+%dd%d") % [int(cursor.base),int(cursor.number),int(cursor.sides)])
 			"debuff":
-				var status_name: String = "도발" if cursor.has("taunt_reach") else str({"stun":"기절","hold":"속박","fear":"공포","silence":"침묵","poison":"중독"}.get(str(cursor.get("status","")), ""))
+				var status_name: String = "도발" if cursor.has("taunt_reach") else str(STATUS_NAMES.get(str(cursor.get("status","")), ""))
 				if not status_name.is_empty(): parts.append("대상 %s (%.0f~%.0f초)" % [status_name,float(cursor.duration[0]),float(cursor.duration[1])])
 				else: parts.append("대상 약화 %s (%.0f~%.0f초)" % [str(cursor.modifiers.keys()),float(cursor.duration[0]),float(cursor.duration[1])])
 			"self_buff": parts.append("자기 강화 %s (%.0f초)" % [str(cursor.stats.keys()),float(cursor.duration)])
@@ -3610,7 +3612,7 @@ static func detail_text(skill: Dictionary, developer: bool = preload("res://scri
 		return text + "\n참고 자료 · 현재 실행 상태와 게임 설정 유지"
 	text += "\n시전 재료: " + material_text(skill)
 	if source.applied.has("duration_bounds"):
-		text += "\n상태 지속: %.1f~%.1f초 (보스 보정은 게임 설정)" % [float(skill.duration_bounds[0]), float(skill.duration_bounds[1])]
+		text += "\n%s (보스 보정은 게임 설정)" % _status_line(skill)
 	if source.applied.has("mana"):
 		text += "\nMP 회복: %d (원본 기본 단계 · 최대 MP까지)" % int(skill.mana)
 	if skill.has("source_next523"): text += "\n추가 연계 효과: 시전 직후 후속 주문 적용 (TWILIGHT 근사)"
@@ -3633,7 +3635,7 @@ static func _player_detail_text(skill: Dictionary) -> String:
 	if not str(skill.get("source523_block_reason", "")).is_empty(): lines.append(str(skill.source523_block_reason))
 	elif not source.get("applied", []).is_empty():
 		if not skill.get("items", {}).is_empty(): lines.append("시전 재료: " + material_text(skill))
-		if (source.applied.has("duration_bounds") or source.applied.has("status_rows")) and skill.get("duration_bounds", []).size() == 2: lines.append("상태 지속: %.1f~%.1f초" % [float(skill.duration_bounds[0]), float(skill.duration_bounds[1])])
+		if (source.applied.has("duration_bounds") or source.applied.has("status_rows")) and skill.get("duration_bounds", []).size() == 2: lines.append(_status_line(skill))
 		if source.applied.has("mana"): lines.append("MP 회복: %d (최대 MP까지)" % int(skill.mana))
 	return preload("res://scripts/ui/release_text.gd").body("\n".join(lines), false).insert(0, "\n\n")
 
@@ -3641,11 +3643,20 @@ static func _player_detail_text(skill: Dictionary) -> String:
 static func _number(value: Variant) -> float:
 	return float(value) if value is int or value is float else 0.0
 
+## "2.0~3.0초", or "30.0초" when the shortest is the longest.
+static func _bounds_text(bounds: Array) -> String:
+	var low: String = "%.1f" % float(bounds[0])
+	var high: String = "%.1f" % float(bounds[1])
+	return (low if low == high else low + "~" + high) + "초"
+
+static func _status_line(skill: Dictionary) -> String:
+	return "%s 지속: %s" % [STATUS_NAMES.get(str(skill.get("status", "")), "상태"), _bounds_text(skill.duration_bounds)]
+
 static func duration_text(skill: Dictionary) -> String:
 	if skill.has("recovery523") and _number(skill.get("duration"))<=0:return "즉시"
 	var applied: Array = skill.get("source523", {}).get("applied", [])
 	if applied.has("duration_bounds") or applied.has("status_rows") or (skill.has("estimated523") and str(skill.get("mode", "")) == "status"):
 		var bounds: Array = skill.get("duration_bounds", [])
-		if bounds.size() == 2: return "%.1f~%.1f초" % [float(bounds[0]), float(bounds[1])]
+		if bounds.size() == 2: return _bounds_text(bounds)
 	if skill.get("estimated523", {}).get("kind", "") == "damage": return "즉시"
 	return "%.1f초" % _number(skill.get("duration"))

@@ -23,6 +23,7 @@ func disintegrate_rows() -> void:
 	rows.near(float(skill.status_chance), rows.spell(FEAR, "SpellHitProbabilityBase") / 1000000.0, "fear base chance")
 	t.check(skill.get("duration_bounds", []) == [rows.spell(FEAR, "SpellDebuffMinDuration"), rows.spell(FEAR, "SpellDebuffMaxDuration")], "fear time %s" % [skill.get("duration_bounds", [])])
 	t.check(int(skill.get("source_debuff", {}).get("buff_id", 0)) == int(rows.spell(FEAR, "BuffClassID")), "its own BuffClass")
+	t.check(t.catalog.source523.detail_text(skill, false).contains("공포 지속: %.1f~%.1f초" % skill.duration_bounds), "the detail names the fear: " + t.catalog.source523.detail_text(skill, false).strip_edges())
 	# The values kept for a game without the pack are the same rows.
 	for file: String in ["relations.json", "balance.json"]:
 		var data: Dictionary = t.catalog.read_json(file)

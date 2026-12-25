@@ -26,6 +26,7 @@ func death_shot_rows() -> void:
 	rows.near(float(skill.status_chance), rows.spell(SECOND, "SpellHitProbabilityBase") / 1000000.0, "stun base chance")
 	t.check(skill.get("duration_bounds", []) == [rows.spell(SECOND, "SpellDebuffMinDuration"), rows.spell(SECOND, "SpellDebuffMaxDuration")], "stun time %s" % [skill.get("duration_bounds", [])])
 	t.check(int(skill.get("source_debuff", {}).get("buff_id", 0)) == int(rows.spell(SECOND, "BuffClassID")), "its own BuffClass")
+	t.check(t.catalog.source523.detail_text(skill, false).contains("기절 지속: %.1f~%.1f초" % skill.duration_bounds), "the detail names the stun: " + t.catalog.source523.detail_text(skill, false).strip_edges())
 	var target: TwilightMonster = rows.monster()
 	for difference: int in [-30, -5, 0, 3, 30]: rows.near(rows.chance_at(skill, target, 80, 80 - difference), rows.by_level(SECOND, difference), "데스 샷 at %+d levels" % difference)
 	target.stun_resistance = 50
