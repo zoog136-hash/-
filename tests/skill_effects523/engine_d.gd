@@ -329,7 +329,9 @@ func groups() -> void:
 		t.world.inventory[item] = held
 		var target: TwilightMonster = t.spawn(Vector2(t.world.tile_size, 0))
 		var before: int = int(t.skills.event_counts.get("approx_spell:" + str(t.record("슈퍼 소닉").id), 0))
-		for i: int in 2000: t.skills.approx_attack_spells(target, attack)
+		for i: int in 2000:
+			t.world.skill_cooldowns.clear() # 96602, 96612 CastDelay 10 ms
+			t.skills.approx_attack_spells(target, attack)
 		var seen: int = int(t.skills.event_counts.get("approx_spell:" + str(t.record("슈퍼 소닉").id), 0)) - before
 		t.check(absf(seen - 360.0) < 90.0, "슈퍼 소닉 fires at 18%% with %d crystals: %d" % [held, seen])
 		if held > 0: t.check((held - int(t.world.inventory[item])) == seen * int(t.SOURCE.row("InvokeOption", 16982).MaterialAmount), "each ON hit pays its crystals")
@@ -444,26 +446,24 @@ func states() -> void:
 	t.check(kept.has("카므플라주") and world._queue_player_attack(foe, "melee", func() -> void: pass, 0.5) and is_equal_approx(world.player.skill_speed_multiplier, 1.0), "an attack ends 카므플라주 with its speed")
 	world._withdraw_player_attack(int(world.pending_attack.get("id", -1)), kept)
 	near(world.player.skill_speed_multiplier, 1.0 + value(79032, "FixedMoveSpeedBonus") / 1000000.0, "and a withdrawn attack gives both back")
-	# 썬더 아머(미스틱): its defence is in unread InvokeOption rows, so the kept
-	# numbers stay beside the row that is read.
+	# 썬더 아머 and its tiers: the defence is the counter of their own InvokeOption
+	# rows (source_invokes523), no made-up defence number beside it.
 	t.current_job = "뇌신"
-	var armor: Dictionary = t.catalog.relations[str(t.record("썬더 아머(미스틱)").id)].patch.stats
-	var taken: Array = []
-	for names: Array in [["썬더 아머"], ["썬더 아머", "썬더 아머(미스틱)"]]:
+	for names: Array in [["썬더 아머"], ["썬더 아머", "썬더 아머(미스틱)"], ["썬더 아머", "썬더 아머(미스틱)", "썬더 아머(아케인)"]]:
 		t.arrange(names, "창")
 		foe = t.spawn(Vector2(world.tile_size, 0))
 		t.cast("썬더 아머")
-		var most: int = 0
-		for i: int in 100: most = maxi(most, t.skills.incoming_damage(foe, "melee", 1000))
-		taken.append(most)
-	var worn: Dictionary = world.active_skill_buffs["썬더 아머"].skill_stats
-	t.check(armor.keys().all(func(key: String) -> bool: return is_equal_approx(float(worn.get(key, 0)), float(armor[key]))) and float(worn.get("slowResistPct", 0)) > 0.0, "썬더 아머(미스틱) keeps %s: %s" % [armor, worn])
-	t.check(taken[1] < taken[0] and taken[1] == int(round(1000.0 * (1.0 - float(armor.physicalResistance) / 100.0))), "and takes less than 썬더 아머: %s of 1000" % str(taken))
-	t.arrange(["썬더 아머", "썬더 아머(미스틱)", "썬더 아머(아케인)"], "창")
-	t.cast("썬더 아머")
-	worn = world.active_skill_buffs["썬더 아머"].skill_stats
-	armor = t.catalog.relations[str(t.record("썬더 아머(아케인)").id)].patch.stats
-	t.check(float(worn.get("dg", 0)) == float(armor.dg) and float(worn.get("er", 0)) == float(armor.er) and float(worn.get("slowResistPct", 0)) > 0.0, "썬더 아머(아케인) keeps %s: %s" % [armor, worn])
+		var worn: Dictionary = world.active_skill_buffs["썬더 아머"].skill_stats
+		t.check(["physicalResistance", "dg", "er", "pveDamageReduction"].all(func(key: String) -> bool: return not worn.has(key)), "%s has its rows only: %s" % [names[-1], worn])
+		t.check(names.size() == 1 or float(worn.get("slowResistPct", 0)) > 0.0, "%s resists slowing" % names[-1])
+		t.skills.invokes.of("counter")
+		var counter: Dictionary = t.skills.invokes.best_counter(foe, "melee")
+		var buff: int = t.skills.invokes.reader.caster_buffs(t.skills.invokes.current_spell(str(t.record("썬더 아머").id)))[0]
+		near(float(counter.chance), value(buff, "InvokeOption", int(counter.option_id)) / 1000000.0, "%s melee chance" % names[-1])
+		t.success_rate("%s evades" % names[-1], float(counter.chance), 1000, func() -> bool:
+			world.hp = world._effective_max_hp()
+			t.skills.incoming_damage(foe, "melee", 10)
+			return t.skills.last_evaded)
 	# 임페리얼 배리어: the invulnerable child is not lost with its follow-up.
 	t.current_job = "군주"
 	t.arrange(["임페리얼 배리어"], "한손검")

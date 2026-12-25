@@ -379,9 +379,13 @@ func domination_spares_users() -> void:
 	target.attack_power = 500
 	t.check(cast_until("카이저", target, func() -> bool: return target.is_feared()), "카이저 lands")
 	var user: AI_USER = ai_user(Vector2(70, 0))
-	if user == null: return
 	var state = t.world.ai_users.state
 	state.purple.clear()
+	for i: int in 30: # any user may come, a chaotic one too
+		if user == null or state.innocent("player", user.user_id): break
+		leave(user)
+		user = ai_user(Vector2(70, 0))
+	if user == null: return
 	var before: Array = [state.alignment("player"), int(state.state.player.pk)]
 	t.check(state.innocent("player", user.user_id), "the user beside it is innocent")
 	user.hp = 1
