@@ -11,6 +11,7 @@ const ReferenceSurfaces=preload("res://scripts/ui/reference_surfaces.gd")
 const CURRENT = preload("res://scripts/skills/current_official_skills.gd")
 const RULES = preload("res://scripts/skill_rules.gd")
 const SOURCE523 = preload("res://scripts/skills/player_skills523.gd")
+const DETAIL = preload("res://scripts/ui/original_ui/source_main_skill_detail.gd")
 const Source523Images = preload("res://scripts/ui/source523_skill_buff_images.gd")
 var hud: Node
 var records: Array = []
@@ -471,7 +472,7 @@ func select_original() -> void:
 	var base_cooldown: float = _n(skill.get("cooldown"))
 	var final_cooldown: float = base_cooldown*world._skill_cooldown_factor()
 	var weapons: String = "제한 없음" if skill.get("weapons",[]).is_empty() else " · ".join(skill.weapons)
-	detail.text = "[font_size=20][color=#%s]%s[/color][/font_size]\n%s · %s\n\n%s\n\nMP %d  /  HP %d\n기본 재사용 %.1f초\n보정 후 재사용 %.1f초\n지속시간 %s\n사용 무기 %s\n\n%s" % [Grade.color(selected,UI.grade(str(selected.grade))).to_html(false),UI.safe(selected.name),str(skill.get("display_class",selected.get("class",""))),"패시브" if passive else "액티브",UI.safe(skill.get("runtime_desc",selected.desc)),STAT_EFFECTS.reduced_mp(int(_n(skill.get("mp"))),STAT_EFFECTS.mp_percent(world)),int(_n(skill.get("hp"))),base_cooldown,final_cooldown,SOURCE523.duration_text(skill),weapons,"습득 완료" if learned else UI.safe(catalog.reason(selected))]
+	detail.text = "[font_size=20][color=#%s]%s[/color][/font_size]\n%s · %s\n\n%s\n\nMP %d  /  HP %d\n기본 재사용 %.1f초\n보정 후 재사용 %.1f초\n지속시간 %s\n사용 무기 %s\n\n%s" % [Grade.color(selected,UI.grade(str(selected.grade))).to_html(false),UI.safe(selected.name),str(skill.get("display_class",selected.get("class",""))),"패시브" if passive else "액티브",UI.safe(DETAIL.plain_summary(skill,str(skill.get("runtime_desc",selected.desc)))),STAT_EFFECTS.reduced_mp(int(_n(skill.get("mp"))),STAT_EFFECTS.mp_percent(world)),int(_n(skill.get("hp"))),base_cooldown,final_cooldown,SOURCE523.duration_text(skill),weapons,"습득 완료" if learned else UI.safe(catalog.reason(selected))]
 	var fields: Dictionary = selected.get("fields",{})
 	var basic: Dictionary = fields.get("basic",{})
 	var learning: Dictionary = fields.get("learning",{})

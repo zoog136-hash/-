@@ -338,6 +338,13 @@ static func original_text(skill: Dictionary) -> String:
 	if not (text_id is int or text_id is float) or int(text_id)<=1:return ""
 	return str(Rows.row("DescData_Korean",int(text_id)).get("Description","")).replace("\r\n","\n").replace("\r","\n").strip_edges()
 
+## The same text for the self-made skill window on a release screen. Its own
+## summary names BonusType and InvokeOptionType rows (MeleeEvasion 8.0), which
+## debug builds keep. The summary stays for a skill without an original text.
+static func plain_summary(skill: Dictionary,summary: String,developer: bool=preload("res://scripts/boot/build_flags.gd").developer_ui()) -> String:
+	var text: String="" if developer else original_text(skill)
+	return summary if text.is_empty() else text
+
 ## What the detail says below its rows: the original text, or the game's own
 ## one for a skill without it (user 2026-12-22: 스킬 창은 원본 형식). An
 ## attack skill keeps its 기본 피해 line in front: the original text never

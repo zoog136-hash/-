@@ -50,7 +50,7 @@ func fields(option: Dictionary, rule: Dictionary) -> Dictionary:
 				"Invoke_Successed": result["success"] = {"option_id":int(critical.ID), "chance":float(critical.Param1) / MILLION, "nodes":nodes(int(critical.Param2))}
 		"illusion", "evade_spell", "defence_spell", "die_spell", "aura":
 			result.merge(_cast_fields(int(option.get("Param1", 0))))
-			if result.nodes.is_empty(): return {"reason":"발동 하위 주문 %d 효과 없음" % int(option.get("Param1", 0))}
+			if result.nodes.is_empty(): return {"reason":"발동 하위 주문 %d 원본 수치 행 없음" % int(option.get("Param1", 0))}
 			if str(rule.kind) == "defence_spell":
 				# Param2 발동할 최소 대미지, Param3 PC 공격만, Param4 공격 실패시에도.
 				result["minimum"] = int(option.get("Param2", 0))
