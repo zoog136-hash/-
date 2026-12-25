@@ -35,6 +35,8 @@ func _point(c: Control) -> Vector2:
 	return c.get_global_transform_with_canvas()*(c.size*0.5)
 
 func _tap(c: Control) -> bool:
+	# Separate touches of a player: not a double tap, and no guard of a closed result.
+	await preload("res://tests/support/touch_calm.gd").wait(self)
 	if not check(is_instance_valid(c) and c.is_visible_in_tree(),"authored touch target is visible"):return false
 	var p: Vector2=_point(c)
 	_pointer(p,true)

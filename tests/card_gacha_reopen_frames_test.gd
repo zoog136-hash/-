@@ -152,12 +152,15 @@ func _run() -> void:
 			window.open_all()
 			await frames(10)
 			open_print = print_of(window)
-			window._next()
-			await frames(10)
-			window._next()
-			await frames(10)
-			window._next()
-			await frames(10)
+			# A tap on the background leaves no card unseen: each page is turned first.
+			check(window._next().get("waiting_for_faces", false) and window.is_open(), "draw %d: a tap before the cards are turned closes nothing" % draw)
+			for page: int in window.pages():
+				if page > 0: window.open_all()
+				var turning: int = Time.get_ticks_msec()
+				while not window._pending_faces.is_empty() and Time.get_ticks_msec() - turning < 20000: await process_frame
+				check(window._pending_faces.is_empty(), "draw %d: every card of page %d turns by itself" % [draw, page])
+				window._next()
+				await frames(10)
 		check(window == null or not window.is_open(), "draw %d: the window closes" % draw)
 		if draw == 0:
 			first_prints = [built_print, open_print]
