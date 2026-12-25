@@ -1054,6 +1054,15 @@
   "rules523_statfx_main_test": {
    "reason": "죽음의 방향, CON 물약 회복, INT MP 소모 감소(일반·탄약·재료·토글·텔레포트), MP 자연 회복, 면역 대상의 상태이상 실패를 착용 장비와 저장 불러오기까지 실제 Main에서 확인"
   },
+  "monsterbook523_local_game_test": {
+   "reason": "몬스터 도감의 실제 처치 집계, 등록·즉시 완료·보상과 저장 실패·다시 불러오기를 실제 Main에서 확인"
+  },
+  "auto_hunting523_gem_main_test": {
+   "reason": "다이아 사냥터 이동이 원본 금액만 한 번 내고 잠금·부족·저장 실패에서 그대로이며 다시 불러와도 같은지 실제 Main에서 확인"
+  },
+  "death523_main_test": {
+   "reason": "사망·부활·경험치와 옛 저장 장비의 복구, 복구 슬롯, 523 장비를 잃지 않는 규칙을 실제 Main에서 확인"
+  },
   "rules523_weight_main_test": {
    "reason": "무게 82% 초과 시 공격·마법 거절, 예외 스킬·컬렉션, AUTO·스케줄 중지, 이동 속도 유지를 원본 행과 실제 Main에서 확인"
   },
