@@ -5,7 +5,8 @@ extends SceneTree
 ## the AUTO combat passes on a real field monster under the original
 ## readiness (MP, cooldown, area target). An ON/OFF skill (트리플 애로우) is
 ## switched by the pull with the same cast as a tap; its slot shows its real
-## state (no bow: stays OFF). Teleport/detect/stealth stay manual.
+## state (no bow: stays OFF). Teleport/detect/stealth stay manual, and so do
+## 매직 미러 and 도펠겡어 킹 (user 2026-12-25), whose materials AUTO would spend.
 ##   godot --headless --path . --script res://tests/quickslot_auto_active_skills_main_test.gd -- --source523-pack=<root>
 const QA = preload("res://tests/qa_class_selection.gd")
 const SOURCE = preload("res://scripts/resources/current523_definition_rows.gd")
@@ -80,6 +81,8 @@ func _runtime() -> void:
 		evidence["triple_arrow_message"] = w.hud.message_label.text
 		for name: String in ["텔레포트", "디텍션"]:
 			check(not w._quickslot_registration_error("skill", name).is_empty() or not w._quickslot_auto_allowed({"kind":"skill","id":name}), name + " stays manual")
+		for name: String in ["매직 미러", "도펠겡어 킹"]:
+			check(not w._quickslot_auto_allowed({"kind":"skill","id":name}), name + " is cast by hand only")
 	# AUTO local attack skills cast on a real field monster.
 	if not check(QA.enter_game(w, "마법사"), "마법사 entry"): return
 	for i: int in 10: await process_frame
