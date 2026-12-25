@@ -219,6 +219,7 @@ func configure(pack: RefCounted, hud: Node, canvas: Control) -> Dictionary:
 	_design_size=Vector2(float(size_value[0]),float(size_value[1]))
 	if not _design_size.is_finite() or _design_size.x<=0 or _design_size.y<=0:return _fail("source_main_design_size_invalid")
 	_pack=pack
+	_icon_slot_contracts.clear()
 	_hud=weakref(hud)
 	_canvas=weakref(canvas)
 	_capture_existing_controls(hud)
@@ -828,8 +829,24 @@ func _quickslot_original_image(row: Dictionary, native_context: Dictionary) -> D
 
 func _native_icon_context(context: Dictionary) -> Dictionary:
 	var result: Dictionary=context.duplicate(true)
-	result["source_slot_contract"]=Scene.external_scene_slot_contract(_pack,str(context.get("member","")),int(context.get("node_offset",-1)))
+	result["source_slot_contract"]=_icon_slot_contract(str(context.get("member","")),int(context.get("node_offset",-1)))
 	return result
+
+## [pack instance, manifest SHA, member, node] -> the authored icon node's own
+## contract. Reading it decodes that member's whole scene record from the pack:
+## once for every slot of every bag line built, before.
+var _icon_slot_contracts: Dictionary={}
+
+func _icon_slot_contract(member: String, node_offset: int) -> Dictionary:
+	var sha: Variant=_pack.get("manifest_sha256") if _pack!=null else null
+	# Only a pinned pack (its manifest SHA in the key) is kept.
+	if not sha is String or (sha as String).length()!=64:return Scene.external_scene_slot_contract(_pack,member,node_offset)
+	var key: Array=[_pack.get_instance_id(),sha,member,node_offset]
+	var kept: Variant=_icon_slot_contracts.get(key)
+	if kept is Dictionary:return (kept as Dictionary).duplicate(true)
+	var contract: Dictionary=Scene.external_scene_slot_contract(_pack,member,node_offset)
+	if contract.get("ok",false):_icon_slot_contracts[key]=contract.duplicate(true)
+	return contract
 
 func refresh_source_icons() -> Dictionary:
 	_icons_refresh_pending=true
@@ -1471,7 +1488,7 @@ func _inventory_model_signature(include_selection: bool=true, include_header: bo
 			count=text.get_slice(" · ",text.get_slice_count(" · ")-1)
 		elif state is Dictionary:
 			count=[state.get("carried_points",state.get("current_weight")),state.get("max_weight"),state.get("carrying_capacity")]
-	return hash([bag.get("inventory_grid_dirty"),bag.get("inventory_list_rebuilds"),bag.get("native_quantity_revision"),bag.get("category_filter"),bag.get("selected_item") if include_selection else null,bag.get("item_notice_revision") if include_selection else null,bag.get("detail_active"),search.text if search is LineEdit else "",grid.columns if grid is GridContainer else 0,state.get("gold") if include_header and state is Dictionary else null,count,state.get("equipped_items") if state is Dictionary else null,state.get("equipped_ammo") if state is Dictionary else null,state.get("item_locks") if state is Dictionary else null,bag.call("extra_worn") if bag.has_method("extra_worn") else null])
+	return hash([bag.get("inventory_grid_dirty"),bag.get("inventory_list_rebuilds"),bag.get("native_quantity_revision"),bag.get("category_filter"),bag.get("selected_item") if include_selection else null,bag.get("item_notice_revision") if include_selection else null,bag.get("detail_active"),search.text if search is LineEdit else "",grid.columns if grid is GridContainer else 0,state.get("gold") if include_header and state is Dictionary else null,count,InventoryView.worn_marks(state.get("equipped_items")) if state is Dictionary else null,state.get("equipped_ammo") if state is Dictionary else null,state.get("item_locks") if state is Dictionary else null,bag.call("extra_worn") if bag.has_method("extra_worn") else null])
 
 ## --- Original 523 domination stone window (source_main_domination_stone_window)
 var _domination_window: RefCounted
