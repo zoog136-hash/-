@@ -19,6 +19,9 @@ const FLAGS := preload("res://scripts/boot/build_flags.gd")
 const BANNED: Array[String] = ["TWILIGHT", "추정", "근사", "원본#", "@@@", "자체", "원본523", "원본 523", "523 원본", "res://", "user://", ".csb", "sha256", "SHA", "검수", "디버그", "진단", "개발 검증", "개발용", "개발 전용", "ZIP",
 	# 2026-12-24 audit: what the filter let through (their owners now say it plainly).
 	"사용자 결정", "서버 세트", "m523:", "patch523", "미해석", "미연결", "자료 설치", "Group604", "Gem ID", "축복ID", "자동 대상", "[\""]
+## A skill screen names no BonusType, InvokeOptionType or table column either
+## (MeleeEvasion 8.0, Defence_CounterBarrier, 하위 주문 114292).
+var table_names: RegEx = RegEx.create_from_string("하위 주문|효과\\d{3,}|[A-Za-z]{3,}_[A-Za-z]|[A-Z][a-z]+[A-Z][a-z]+")
 var checks: int = 0
 var failures: Array[String] = []
 var leaks: Dictionary = {}
@@ -92,6 +95,12 @@ func audit(screen: String) -> int:
 	visible_texts(root, texts)
 	var found: int = 0
 	for entry: Array in texts:
+		var named: RegExMatch = table_names.search(str(entry[1])) if screen.begins_with("skill") else null
+		if named != null:
+			var key: String = "table name | " + str(entry[1]).substr(maxi(0, named.get_start() - 30), 70).replace("\n", " / ")
+			if not leaks.has(key): leaks[key] = {"screen":screen, "node":entry[0], "count":0}
+			leaks[key].count += 1
+			found += 1
 		for word: String in BANNED:
 			if str(entry[1]).contains(word):
 				var at: int = str(entry[1]).find(word)

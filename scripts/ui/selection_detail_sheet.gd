@@ -11,6 +11,7 @@ const STAT_EFFECTS=preload("res://scripts/progression/stat_effects523.gd")
 const UI=preload("res://scripts/ui/renewal_theme.gd")
 const Surfaces=preload("res://scripts/ui/reference_surfaces.gd")
 const SOURCE523=preload("res://scripts/skills/player_skills523.gd")
+const DETAIL=preload("res://scripts/ui/original_ui/source_main_skill_detail.gd")
 const SOURCE_IMAGES=preload("res://scripts/ui/source523_image_assets.gd")
 const SKILL_IMAGES=preload("res://scripts/ui/source523_skill_buff_images.gd")
 var owner_view: Node
@@ -226,7 +227,7 @@ func show_skill() -> void:
 			rows.append(["523 대상",SOURCE523.target_text(skill.source523)])
 			if not skill.source523.applied.is_empty(): rows.append(["시전 재료",SOURCE523.material_text(skill)])
 			if skill.source523.applied.has("mana"): rows.append(["MP 회복","%d · 기본 단계" % int(skill.mana)])
-		info_text=_table(rows)+"\n\n[b]효과[/b]\n"+UI.safe(skill.get("runtime_desc",selected.get("desc","")))+"\n\n"+("습득 완료" if learned else UI.safe(world.original_skills.catalog.reason(selected)))
+		info_text=_table(rows)+"\n\n[b]효과[/b]\n"+UI.safe(DETAIL.plain_summary(skill,str(skill.get("runtime_desc",selected.get("desc","")))))+"\n\n"+("습득 완료" if learned else UI.safe(world.original_skills.catalog.reason(selected)))
 		if skill.has("recovery523"):category.text="원본 + TWILIGHT 설정 · "+category.text
 		if skill.has("progression523"):category.text="원본 실행 + TWILIGHT 설정 · "+category.text
 		owner_view.quick_button.text="퀵슬롯 · 수동 전환" if toggle else "퀵슬롯 · 자동"
