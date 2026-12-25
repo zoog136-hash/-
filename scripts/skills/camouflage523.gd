@@ -54,15 +54,16 @@ func refuses(skill: Dictionary) -> bool:
 
 ## The monster to look like is settled before anything is paid.
 func cast(skill: Dictionary, manual: bool, commit: Callable) -> bool:
+	if not manual: return false # never by AUTO
 	var service: Object = _service.get_ref()
 	var world: Node = service.world
 	var plan: Dictionary = rule(skill)
 	var target: TwilightMonster = world._skill_target(0.0, int(plan.cells))
 	if not is_instance_valid(target) or target.dead:
-		if manual: world.hud.show_message(service._target_refusal(skill))
+		world.hud.show_message(service._target_refusal(skill))
 		return false
 	if bool(target.get_meta("is_player_combatant", false)):
-		if manual: world.hud.show_message("몬스터만 지정할 수 있습니다")
+		world.hud.show_message("몬스터만 지정할 수 있습니다")
 		return false
 	if not commit.call(): return false
 	var buff: Variant = world.active_skill_buffs.get(str(skill.name))

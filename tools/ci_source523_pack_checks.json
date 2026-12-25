@@ -274,6 +274,9 @@
   "source523_combat_feedback_main_test": {
    "reason": "Original combat sprites, normal and critical attacks, a potion and a monster hit (HP falls, the hit motion starts) on actual Main; without the pack nothing runs."
   },
+  "urakan_camouflage_main_test": {
+   "reason": "우라칸의 이동 중 일반 공격과 카므플라주의 위장·해제·줍기 불가를 원본 행과 실제 Main에서 확인"
+  },
   "combat_first_hit_after_change_main_test": {
    "timeout": 900,
    "reason": "Original gear, cards, a weapon scroll and save/load: the first hit after each change must equal one with nothing kept. The save itself is written many times (local pack run: about 2 min); without the pack only the class and skill parts run."

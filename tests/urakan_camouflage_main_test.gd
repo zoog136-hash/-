@@ -211,15 +211,28 @@ func camouflage_plain() -> void:
 	while world._weapon_cell_distance(far) <= int(row.CastRange): far.global_position.x += 8.0
 	world.selected_monster = far
 	check(world._weapon_cell_distance(far) > int(row.CastRange) and not cast(CLOAK) and world.mp == mp, "beyond %d cells: refused" % int(row.CastRange))
-	far.set_meta("is_player_combatant", true)
-	far.global_position = world.player.global_position + Vector2(world.tile_size, 0)
-	check(not cast(CLOAK) and world.mp == mp, "a player character is no NPC: refused")
 	far.free()
+	world.ai_users.set_enabled(true)
+	var user: TwilightMonster = world.ai_users.spawn_one()
+	if check(user != null, "an AI user"):
+		user.set_physics_process(false)
+		user.global_position = world.player.global_position + Vector2(world.tile_size, 0)
+		world.selected_monster = user
+		check(not cast(CLOAK) and world.mp == mp, "a player character is no NPC: refused")
+		user.foe = world.player
+		user.foe_kind = "player"
+		world.selected_monster = spawn(Vector2(0, world.tile_size))
+		check(cast(CLOAK) and user.foe == null and user.foe_kind == "", "an AI user lets go of the player too")
+		skills.dispel_active_buff(CLOAK)
+		await frames(2)
+	world.ai_users.set_enabled(false)
+	arrange("마검사", [CLOAK, "룬 블로우", "일루전 카운터", "룬 스턴"], "마검")
+	mp = world.mp
 	var foe: TwilightMonster = spawn(Vector2(world.tile_size * 2, 0))
 	foe.monster_name = "위장 대상"
 	foe.aggro_remaining = 10.0
 	world.world_interactions.select_monster(foe)
-	check(not skills.auto_wants(record, foe), "AUTO never presses it")
+	check(not skills.auto_wants(record, foe) and not skills.cast(record, false) and world.mp == mp, "AUTO never presses it")
 	check(cast(CLOAK) and world.active_skill_buffs.has(CLOAK) and record_mp(record) == int(row.MPCost) and mp - world.mp == skills.STAT_EFFECTS.skill_mp(world, catalog.resolve(record)), "a chosen monster: %d MP, paid %d" % [int(row.MPCost), mp - world.mp])
 	check(value(CAMOUFLAGE, "ResetTarget") == 1 and world.selected_monster == null and world.world_interactions.selections.is_empty(), "the player's own choice is cleared")
 	check(value(CAMOUFLAGE, "StopActionByTargetting") == 1 and foe.aggro_remaining == 0.0 and foe.path.is_empty(), "its pursuer lets go")
@@ -227,7 +240,8 @@ func camouflage_plain() -> void:
 	await frames(2)
 	world.selected_monster = foe
 	world.skill_global_cooldown = 0.0
-	check(not skills.ready(catalog.record_for("룬 스턴"), true), "a strike skill is refused")
+	for item: String in catalog.resolve(catalog.record_for("룬 스턴")).items: world.inventory[item] = 100
+	check(not skills.ready(catalog.record_for("룬 스턴"), true) and world.hud.message_label.text.contains("위장"), "a strike skill is refused and says why: %s" % world.hud.message_label.text)
 	check(skills.ready(catalog.record_for("일루전 카운터")), "a buff is not")
 	check(world.active_skill_buffs.has(CLOAK), "and a refusal does not end it")
 	mp = world.mp
@@ -365,3 +379,22 @@ func camouflage_save() -> void:
 	check(is_equal_approx(float(old.get("remaining", 0)), 120.0) and world.player.disguise == null and skills.ready(catalog.record_for(CLOAK)) == skills.ready(catalog.record_for(CLOAK)), "an older save's running buff stays: %s" % [old])
 	world.active_skill_buffs.clear()
 	skills._buffs_changed()
+	# AUTO leaves the floor alone while nothing can be picked up.
+	arrange("뇌신", ["우라칸"], "창")
+	world.ground_loot.spawn("하급 체력 회복제", ground + Vector2(world.tile_size * 2, 0), 1)
+	world.player.auto_enabled = true
+	world.loot_pickup.rules.loot_first = true
+	cast("우라칸")
+	for i: int in 3:
+		world.loot_pickup.scan_time = 0.0
+		check(not world.loot_pickup.run_auto() and world.loot_pickup.mode == "idle", "AUTO walks to no drop during 우라칸")
+	world.player.auto_enabled = false
+	# Through the real file: the disguise is not in the loaded game.
+	arrange("마검사", [CLOAK], "마검")
+	world.selected_monster = spawn(Vector2(world.tile_size, 0))
+	cast(CLOAK)
+	await frames(1)
+	check(world.active_skill_buffs.has(CLOAK) and world._save_game(true) == OK, "saved while disguised")
+	await world._load_game(true)
+	await frames(3)
+	check(world.player.disguise == null and not world.active_skill_buffs.has(CLOAK) and looks().has(true) and world.player_name_card.text == world.character_display_name, "loaded with the own look: %s %s" % [looks(), world.active_skill_buffs.keys()])
