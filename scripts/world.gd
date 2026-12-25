@@ -2090,7 +2090,9 @@ func _deal_held_player_hit(target: TwilightMonster, normal_damage: int, critical
 	normal_damage+=card_collections.death_damage_bonus()
 	normal_damage+=preload("res://scripts/crafting/patch523_final_blow.gd").conditional_magic_damage(self,target,by_spell)
 	var skill_attack: Dictionary = (original_skills.attack_context(attack_kind, by_spell, true, main_target) if ordinary_attack else relic_attack_context) if original_skills != null else {}
-	if original_skills != null: normal_damage = original_skills.outgoing_damage(original_skills.gunner.strengthen(target, normal_damage, skill_attack), skill_attack)
+	if original_skills != null:
+		original_skills.invokes.struck = target
+		normal_damage = original_skills.outgoing_damage(original_skills.gunner.strengthen(target, normal_damage, skill_attack), skill_attack)
 	# Original …AfterReduction invoke scale: rolled with the hit, applied to the
 	# damage left after the target's reduction (below).
 	var after_reduction_scale: float = original_skills.after_reduction_multiplier(skill_attack) if original_skills != null else 1.0
@@ -2203,6 +2205,8 @@ func _deal_held_player_hit(target: TwilightMonster, normal_damage: int, critical
 	# damage number. An absorbed hit cannot reuse a previous hit's value.
 	if by_spell and context.has("skill_damage") and target.damage_hit_count > hits_before:
 		context["skill_damage"] = target.last_damage_amount
+	if original_skills != null and not original_skills.invokes.fired.is_empty(): original_skills.invokes.show_fired(target)
+	if original_skills != null and ordinary_attack: original_skills.invokes.show_attack_sprites(skill_attack)
 	if original_skills != null and attack_kind == "magic": original_skills.status.consume_magic_exposure(target)
 	if critical and ordinary_attack and attack_kind == "melee" and job_class == "사신" and original_skills != null:
 		var critical_skill: Dictionary = original_skills.catalog.record_for("lm_86d332ddfb0de110")
@@ -2770,7 +2774,9 @@ func _weapon_size_adjustment(target: TwilightMonster) -> int:
 	var label: String = str(target.get_meta("size_class", "small")).to_lower()
 	return ITEM_OPTIONS.weapon_size_adjustment(_equipped_weapon_record(), label == "large")
 
-func _roll_weapon_damage(target: TwilightMonster, source_invokes: bool = false, resolved_weapon: Variant = null) -> int:
+## `ordinary`: a normal attack; learned options of BySpellAttack false (더블
+## 브레이크 701, 루나틱) do not change a skill's weapon roll.
+func _roll_weapon_damage(target: TwilightMonster, source_invokes: bool = false, resolved_weapon: Variant = null, ordinary: bool = false) -> int:
 	if target == null:
 		return 0
 	var is_large: bool = str(target.get_meta("size_class", "small")).to_lower() == "large"
@@ -2781,8 +2787,14 @@ func _roll_weapon_damage(target: TwilightMonster, source_invokes: bool = false, 
 	var extra: int = ITEM_OPTIONS.additional_damage(weapon, "melee") + _enhancement_weapon_stat("damage")
 	var scope: String = str(ui_preferences.get("patch523_weapon_double_scope", "base_flat_enchant"))
 	if scope not in ["base_flat_enchant","base_only","disabled"]: scope = "base_flat_enchant"
-	var outcome: Dictionary = LOOT_DROP.PATCH523_DROPS.weapon_invoke_roll(weapon,rolled,maximum,extra,scope,rng)
+	var skill_invokes: Variant = original_skills.invokes if ordinary and original_skills != null and original_skills.proc_depth == 0 and original_skills.counter_depth == 0 else null
+	# 루나틱 Attack_Reinforce adds to the weapon's own options (681, 741).
+	var reinforced: Dictionary = skill_invokes.reinforced() if skill_invokes != null else {}
+	var outcome: Dictionary = LOOT_DROP.PATCH523_DROPS.weapon_invoke_roll(weapon,rolled,maximum,extra,scope,rng,reinforced)
 	for message: String in outcome.fired: hud.append_log(message)
+	if skill_invokes != null:
+		skill_invokes.fired.append_array(outcome.reinforced)
+		outcome.damage = skill_invokes.weapon_damage(int(outcome.damage), extra)
 	return int(outcome.damage)
 
 func _load_monster_sizes() -> void:
@@ -4256,7 +4268,7 @@ func _normal_hit_damage_roll(target: TwilightMonster, attack_kind: String, sourc
 	if attack_kind == "magic": damage_stat += _magic_item_buff_damage()
 	else: damage_stat -= _pve_only_damage(target,attack_kind)
 	# Size-specific weapon base is rolled separately; no legacy -6..+9 spread.
-	var weapon_roll: int=_roll_weapon_damage(target, true, weapon)
+	var weapon_roll: int=_roll_weapon_damage(target, true, weapon, ordinary)
 	weapon_roll=PATCH523_EQUIPMENT_COMBAT.weapon_scale(self,weapon_roll,attack_kind,target)
 	var damage: int = maxi(1,damage_stat+weapon_roll+(native_ammo_bonus if native_ammo_bonus>=0 else _roll_source_ammo_damage(target, not source_ammo.is_empty()))+SOURCE_AMMO.roll(source_ammo,target,rng))
 	var critical_chance: float = _critical_chance(_player_critical_rate(attack_kind) + _pvp_weapon_critical(target, attack_kind), target.critical_resistance)
@@ -6275,7 +6287,7 @@ func _resolve_player_hit(attacker: TwilightMonster, damage_value: int, attack_ty
 		# A source defense option may observe a failed attack (Param4). The
 		# service owns that trigger; this remains a MISS with no guard hit spent.
 		equipment523.incoming(self,guard_attack,source_spell,attacker_is_pc,false)
-		if original_skills != null: original_skills.on_evaded(attacker)
+		if original_skills != null: original_skills.on_evaded(attacker, normalized_type)
 		PATCH523_EQUIPMENT_COMBAT.fixed_counter(self,attacker,normalized_type,0,true)
 		player.show_miss()
 		if normalized_type == "magic":
@@ -6349,6 +6361,7 @@ func _resolve_player_hit(attacker: TwilightMonster, damage_value: int, attack_ty
 	reduced = growth.incoming_damage(reduced,critical,player.is_stunned(),hp,growth_max_hp,symbol_context)
 	if growth.combat.veil_fired:hud.append_log("실렌의 장막 · 피격 리덕션 300")
 	if original_skills != null:
+		original_skills.invokes.received_spell = original_spell
 		reduced = original_skills.incoming_damage(attacker, normalized_type, reduced)
 		if original_skills.last_evaded:
 			PATCH523_EQUIPMENT_COMBAT.fixed_counter(self,attacker,normalized_type,0,true)
@@ -7976,6 +7989,9 @@ func _enhancement_candidate_rows(kind: String, mode: String, scroll_name: String
 	var element: String=PATCH523_ENHANCE_SOURCE.scroll_element(physical_scroll) if elemental else ""
 	var target_kind: String="weapon" if elemental else kind
 	var seal_id: String = _seal_scroll_id(scroll) if kind=="source" else ""
+	# One list asks with one scroll and nothing changes between its rows: what
+	# depends on the scroll alone is looked up for the first row only.
+	var scroll_facts: Dictionary={}
 	var names: Array = item_instances.keys()
 	names.sort()
 	for value: Variant in names:
@@ -7983,10 +7999,8 @@ func _enhancement_candidate_rows(kind: String, mode: String, scroll_name: String
 		var item_name: String = str((item_instances[instance_id] as Dictionary).get("name", ""))
 		if int(inventory.get(item_name, 0)) <= 0:
 			continue
-		var record: Dictionary = _find_catalog_item_record(item_name)
 		var pinned: Variant = (item_instances[instance_id] as Dictionary).get("record", {})
-		if pinned is Dictionary and not (pinned as Dictionary).is_empty():
-			record = pinned as Dictionary
+		var record: Dictionary = pinned as Dictionary if pinned is Dictionary and not (pinned as Dictionary).is_empty() else _find_catalog_item_record(item_name)
 		if record.is_empty() or RETIRED_ITEMS.record(record) or (kind!="source" and _enhancement_kind_for_record(record) != target_kind):
 			continue
 		var receipt: Dictionary=item_instances[instance_id]
@@ -7995,7 +8009,7 @@ func _enhancement_candidate_rows(kind: String, mode: String, scroll_name: String
 		if elemental:
 			if not _elemental_enhancement_target(receipt,element,instance_id):continue
 			level_value=int(receipt.get("element_level",0))
-		var source_rule: Dictionary=_source_enhancement_rule(record,level_value,mode,scroll_name,receipt,physical_scroll,token)
+		var source_rule: Dictionary=_source_enhancement_rule(record,level_value,mode,scroll_name,receipt,physical_scroll,token,scroll_facts)
 		if elemental and not _elemental_enhancement_rule_valid(source_rule):continue
 		var seal: bool = not seal_id.is_empty() and _compiled_seal_target(receipt)
 		if seal:
@@ -8022,7 +8036,7 @@ func _enhancement_candidate_rows(kind: String, mode: String, scroll_name: String
 			"target_id":item_name + "@@@" + instance_id,
 			"seal":seal,
 			"level": level_value,
-			"safe_level": int(chance.get("safe_level",_safe_enhancement_level(kind))),
+			"safe_level": int(chance.safe_level) if chance.has("safe_level") else _safe_enhancement_level(kind),
 			"elemental":elemental,
 			"success_chance": float(chance.get("success", 0.0)),
 			"no_change_chance": float(chance.get("no_change", 0.0)),
@@ -8107,7 +8121,7 @@ func enhancement_multi_allowed(scroll_name: String) -> bool:
 	if id.is_empty():id=str(ENHANCEMENT_SCROLL_ALIASES.get(scroll_name,""))
 	return ENHANCEMENT_SCREEN.multi_usable(int(id))
 
-func _source_enhancement_rule(record: Dictionary, current_level: int, mode: String, scroll_name: String = "", physical: Dictionary = {}, scroll_override: Dictionary = {}, token: bool=false) -> Dictionary:
+func _source_enhancement_rule(record: Dictionary, current_level: int, mode: String, scroll_name: String = "", physical: Dictionary = {}, scroll_override: Dictionary = {}, token: bool=false, scroll_facts: Variant=null) -> Dictionary:
 	if RETIRED_ITEMS.record(record):return {"source_rule":true,"success":0.0,"reason":RETIRED_ITEMS.REASON}
 	if not physical.is_empty() and physical.has("sourceId") and str(physical.sourceId)!=str(record.get("sourceId","")):
 		var id: String = PATCH523_ENHANCE.item_id(record)
@@ -8125,7 +8139,8 @@ func _source_enhancement_rule(record: Dictionary, current_level: int, mode: Stri
 			scroll = native
 	if RETIRED_ITEMS.record(scroll):return {"source_rule":true,"success":0.0,"reason":RETIRED_ITEMS.REASON}
 	var exact_required: bool=bool(record.get("source_m_native_item",false)) or bool(scroll.get("source_m_native_item",false))
-	var issued: Dictionary=_patch523_expedition_scroll(scroll_name)
+	var issued: Dictionary=scroll_facts.issued if scroll_facts is Dictionary and scroll_facts.has("issued") else _patch523_expedition_scroll(scroll_name)
+	if scroll_facts is Dictionary:scroll_facts["issued"]=issued
 	if issued.get("issued",false) and not issued.get("ok",false):return {"source_rule":true,"success":0.0,"reason":issued.error}
 	var source_id: String=str(issued.source_id) if issued.get("ok",false) else PATCH523_ENHANCE.item_id(scroll)
 	# Exact host scroll aliases preserve existing inventory keys; these map only
@@ -8150,7 +8165,7 @@ func _source_enhancement_rule(record: Dictionary, current_level: int, mode: Stri
 	var dated: Array=[]
 	if exact_required and not issued.get("issued",false) and record.get("source_m_native_item",false):
 		kept_key="%s|%s|%d|%d|%d|%s" % [target_id,source_id,current_level,bless,scroll_bless,token]
-		var kept: Dictionary=_kept_enhancement_rule(kept_key,record,scroll)
+		var kept: Dictionary=_kept_enhancement_rule(kept_key,record,scroll,scroll_facts)
 		if not kept.is_empty():return kept
 	if exact_required and not issued.get("issued",false):
 		# Some original event targets have a numeric enchant family but no
@@ -8183,16 +8198,20 @@ const ENHANCEMENT_RULES_MAX: int=2048
 var _enhancement_rules: Dictionary={}
 var _enhancement_rule_inputs: Array=[]
 
-func _kept_enhancement_rule(key: String, record: Dictionary, scroll: Dictionary) -> Dictionary:
+func _kept_enhancement_rule(key: String, record: Dictionary, scroll: Dictionary, scroll_facts: Variant=null) -> Dictionary:
+	# The same scroll object, already compared by an earlier row of this list
+	# with these very inputs (a call for another scroll replaces them).
+	var compared: bool=scroll_facts is Dictionary and is_same(scroll_facts.get("compared"),scroll) and is_same(scroll_facts.get("inputs"),_enhancement_rule_inputs)
 	var same: bool=_enhancement_rule_inputs.size()==6 and is_same(_enhancement_rule_inputs[0],patch523_equipment) \
 		and _enhancement_rule_inputs[1]==patch523_equipment.digest and _enhancement_rule_inputs[2]==CURRENT523_DEFINITION_ROWS.cache_generation() \
 		and _enhancement_rule_inputs[3]==CURRENT523_DEFINITION_ROWS.verified_key() and is_same(_enhancement_rule_inputs[4],PATCH523_ENHANCE.policy()) \
-		and _enhancement_rule_inputs[5]==scroll
+		and (compared or _enhancement_rule_inputs[5]==scroll)
 	if not same:
 		_enhancement_rules.clear()
 		_enhancement_rule_inputs=[patch523_equipment,patch523_equipment.digest,CURRENT523_DEFINITION_ROWS.cache_generation(),
 			CURRENT523_DEFINITION_ROWS.verified_key(),PATCH523_ENHANCE.policy(),scroll.duplicate(true)]
-		return {}
+	if scroll_facts is Dictionary:scroll_facts.merge({"compared":scroll,"inputs":_enhancement_rule_inputs},true)
+	if not same:return {}
 	var kept: Variant=_enhancement_rules.get(key)
 	if not kept is Array or not (is_same(kept[0],record) or kept[0]==record):return {}
 	for original: Dictionary in kept[2]:
@@ -11156,8 +11175,10 @@ func _prepare_patch523_item_save_backup() -> Error:
 	if source_item_backup_checked_path == target: return OK
 	if FileAccess.file_exists(target):
 		var bytes: PackedByteArray = FileAccess.get_file_as_bytes(target)
-		var existing: Variant = JSON.parse_string(bytes.get_string_from_utf8())
-		if not existing is Dictionary: return ERR_FILE_CORRUPT
+		# JSON.parse_string() emits an engine ERROR on a save cut short even if handled.
+		var parser := JSON.new()
+		if parser.parse(bytes.get_string_from_utf8()) != OK or not parser.data is Dictionary: return ERR_FILE_CORRUPT
+		var existing: Dictionary = parser.data
 		# JSON reads every number back as a float (source_bytes 25031173.0,
 		# registered_count 18638.0), so the saved marker never == the live
 		# identity and every start copied the whole save to a new
@@ -12645,7 +12666,12 @@ func _sanitize_quickslots_for_current_job() -> bool:
 		if skill_class != "공용" and skill_class != job_class and not (original_skills != null and original_skills.catalog.permitted(skill)):
 			quickslots[index] = {}
 			changed = true
-		elif skill.get("origin", "") in ["LINEAGEM_20250617","LINEAGEM_CURRENT_LOCAL_20261029","OFFICIAL_REFERENCE_20261029"] and str(entry.get("id", "")) != str(skill.name):
+			continue
+		# A save may still hold AUTO on a skill that is cast by hand only.
+		if bool(entry.get("auto", false)) and SKILL_RULES.hand_only(skill):
+			entry["auto"] = false
+			changed = true
+		if skill.get("origin", "") in ["LINEAGEM_20250617","LINEAGEM_CURRENT_LOCAL_20261029","OFFICIAL_REFERENCE_20261029"] and str(entry.get("id", "")) != str(skill.name):
 			entry["id"] = str(skill.name)
 			changed = true
 	return changed
@@ -13030,7 +13056,7 @@ func _quickslot_auto_allowed(entry: Dictionary) -> bool:
 		if original_skills!=null and skill.get("origin","") in ["LINEAGEM_20250617","LINEAGEM_CURRENT_LOCAL_20261029","OFFICIAL_REFERENCE_20261029"]:skill=original_skills.catalog.resolve(skill)
 		# The 수호성 use skills are manual: IsAuto is false in all six original
 		# SpellClass rows (CastGroupID 311), and each use pays 명예 코인.
-		if skill.get("origin","")=="TWILIGHT_GUARDIAN523": return false
+		if skill.get("origin","")=="TWILIGHT_GUARDIAN523" or SKILL_RULES.hand_only(skill): return false
 		# An ON/OFF skill (트리플 애로우, 타운트, 슈팅 스타 ...): pulling the slot
 		# down switches it ON and keeps it ON; pulling again switches it OFF.
 		if _quickslot_toggle_state(skill) >= 0: return true
@@ -13527,7 +13553,7 @@ func _quickslot_toggle_state(skill: Dictionary) -> int:
 	var resolved: Dictionary = original_skills.catalog.resolve(skill) if skill.get("origin","") in ORIGINAL_SKILL_ORIGINS else skill
 	match str(resolved.get("mode","")):
 		"source_toggle": return 1 if original_skills.progression.is_on(skill) else 0
-		"toggle_proc": return 1 if bool(original_skills.toggles.get(str(resolved.get("id", skill.get("id",""))),false)) else 0
+		"toggle_proc": return 1 if original_skills.original_procs.is_on(str(resolved.get("id", skill.get("id","")))) else 0
 	return -1
 
 ## The AUTO pull of an ON/OFF skill slot switches the skill itself with the
@@ -14549,7 +14575,9 @@ func _tick_skill_buffs(delta: float, publish: bool = true) -> bool:
 	if expired.is_empty():
 		return false
 	for key: String in expired:
+		var ended: Variant = active_skill_buffs.get(key)
 		active_skill_buffs.erase(key)
+		if ended is Dictionary and ended.has("expire_spell") and original_skills != null: original_skills.invokes.buff_ran_out(ended)
 	auto_buff_check_timer = 0.0
 	_refresh_skill_stealth_visual()
 	player.set_skill_speed_multiplier(_active_skill_speed_multiplier())

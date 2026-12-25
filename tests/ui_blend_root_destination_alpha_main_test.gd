@@ -14,7 +14,7 @@ extends SceneTree
 ## with the copied alpha (opaque_root_destination_alpha_one false: the build
 ## before this change), World name cards shown and hidden:
 ## - 제작 결과: the World name cards no longer show through the window
-##   (Sp_Light_13 772:771 over the 펌킨 name card under the title);
+##   (Sp_Light_13 772:771 over a name card under the title);
 ## - every window: pixels that differ between the two builds are pixels the
 ##   World name cards change under the previous build (the only places the
 ##   copied alpha is below 1) and nowhere else.
@@ -117,6 +117,29 @@ static func destination_alpha_items(node: Node) -> int:
 		var material: Material=(child as CanvasItem).material
 		if material is ShaderMaterial and BLEND.reads_destination_alpha(str(material.get_meta(BLEND.PAIR_META,""))) and (child as CanvasItem).is_visible_in_tree():count+=1
 	return count
+
+## World-canvas text leaves alpha 0 under its glyphs on some GL drivers and not
+## on others, and which name card stands under the title changes with the event
+## NPCs. One World item that always leaves alpha 0 stands there instead.
+func put_alpha_hole(host: Node) -> bool:
+	if host==null:return false
+	for item: Node in host.find_children("*","CanvasItem",true,false):
+		var material: Material=(item as CanvasItem).material
+		if not material is ShaderMaterial or not BLEND.reads_destination_alpha(str(material.get_meta(BLEND.PAIR_META,""))) or not (item as CanvasItem).is_visible_in_tree() or not item.has_method("get_rect"):continue
+		var hole:=ColorRect.new()
+		hole.name="AlphaZeroName"
+		hole.size=Vector2(80,16)
+		hole.z_index=RenderingServer.CANVAS_ITEM_Z_MAX
+		hole.add_to_group(NAME_GROUP)
+		var shader:=Shader.new()
+		shader.code="shader_type canvas_item;\nrender_mode blend_disabled, unshaded;\nvoid fragment(){COLOR=vec4(1.0,1.0,1.0,0.0);}"
+		hole.material=ShaderMaterial.new()
+		hole.material.shader=shader
+		world.add_child(hole)
+		var at: Vector2=(item as CanvasItem).get_global_transform_with_canvas()*(item.get_rect() as Rect2).get_center()
+		hole.global_position=hole.get_canvas_transform().affine_inverse()*at-hole.size*0.5
+		return true
+	return false
 
 var _hidden_names: Array[CanvasItem]=[]
 func set_names(shown: bool) -> void:
@@ -221,6 +244,7 @@ func run() -> void:
 	controller.try_open_feature_window("craft_result",[{"name":"체력 회복제","quantity":3,"batch":3,"label":"","item_class_id":233}])
 	var craft: Object=controller.feature_window("craft_result")
 	await frames(240)
+	check(put_alpha_hole(craft._scene if craft!=null else null),"제작 결과: a World item with alpha 0 stands under the title's light")
 	var row: Dictionary=await measure("craft_result",craft._scene if craft!=null else null,true)
 	check(int(row.get("name_cards_show_through_before",0))>0,"제작 결과: name cards showed through before (%d px)" % int(row.get("name_cards_show_through_before",0)))
 	check(int(row.get("name_cards_show_through_after",-1))==0,"제작 결과: no name card shows through (%d px)" % int(row.get("name_cards_show_through_after",-1)))

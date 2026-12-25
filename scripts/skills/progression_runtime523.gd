@@ -1,4 +1,5 @@
 extends RefCounted
+const FRAME_HITCH=preload("res://scripts/boot/frame_hitch_log.gd")
 ## Existing skills only: persisted ON/OFF, explicit native execution and host timing.
 const RULES = preload("res://scripts/skills/progression_rules523.gd")
 const RECOVERY = preload("res://scripts/skills/recovery_rules523.gd")
@@ -364,6 +365,7 @@ func cast_buff(cast_row: Dictionary, cast_bonuses: Array, skill: Dictionary) -> 
 	var chance: float=0.0
 	var weapon_types: Array=[]
 	var attacks: int=0
+	var scale: float=1.0
 	var denominator: float=float(source().recovery_rules.percent_denominator)
 	for link: Dictionary in SOURCE_ROWS.related("BuffBonus","BuffClassID",buff_id):
 		if int(link.get("CharacterLevel",0))!=0 or int(link.get("CharacterClass",0))!=0:continue
@@ -378,19 +380,31 @@ func cast_buff(cast_row: Dictionary, cast_bonuses: Array, skill: Dictionary) -> 
 			"InvokeOption":
 				if minimum!=0 or int(bonus.BonusApplicationTypeID)!=10 or denominator<=0:continue
 				var option: Dictionary=SOURCE_ROWS.row("InvokeOption",int(bonus.BonusApplicationTargetID))
-				if str(SOURCE_ROWS.row("InvokeOptionType",int(option.get("InvokeOptionTypeID",-1))).get("Name",""))!="Attack_AdditionalDamage" or int(option.get("Param2",0))!=0:continue
+				var option_type: String=str(SOURCE_ROWS.row("InvokeOptionType",int(option.get("InvokeOptionTypeID",-1))).get("Name",""))
+				if option_type=="Attack_DamageScaleAfterReduction" and int(bonus.Value)==int(denominator*100.0):
+					# 트리플 애로우(스피릿) 77761: 13021, ×1.5 on each of its attacks.
+					scale=float(option.Param1)/(denominator*100.0)
+				if option_type!="Attack_AdditionalDamage" or int(option.get("Param2",0))!=0:continue
 				additional=int(option.Param1);chance=clampf(float(bonus.Value)/(denominator*100.0),0.0,1.0)
 				for group: Dictionary in SOURCE_ROWS.related("WeaponTypeForWeaponGroup","WeaponGroupID",int(option.get("WeaponGroupID",0))):weapon_types.append(int(group.WeaponTypeID))
-	if attacks<=0 or (range_damage<=0 and additional<=0):return {"buff_class_id":buff_id,"spell_level":level,"active":false}
-	return {"buff_class_id":buff_id,"spell_level":level,"active":true,"range_damage":range_damage,"additional":additional,"chance":chance,"weapon_types":weapon_types,"attacks":attacks}
+	if attacks<=0 or (range_damage<=0 and additional<=0 and scale<=1.0):return {"buff_class_id":buff_id,"spell_level":level,"active":false}
+	return {"buff_class_id":buff_id,"spell_level":level,"active":true,"range_damage":range_damage,"additional":additional,"chance":chance,"weapon_types":weapon_types,"attacks":attacks,"scale":scale}
 
 ## The cast buff in force (one at a time, BuffGroup 5), with attacks left.
 var attack_buff: Dictionary={}
+
+## The after-reduction scale of the attack just counted; read once by its hit.
+var attack_scale: float=1.0
+func take_attack_scale() -> float:
+	var scale: float=attack_scale
+	attack_scale=1.0
+	return scale
 
 ## Damage the cast buff adds to one landed attack of `kind`, and one attack
 ## counted (BuffRemoveAttackCount). TWILIGHT: a miss is not counted (the rows
 ## do not say); the flat value is added before the target's reductions.
 func consume_attack_buff(kind: String) -> int:
+	attack_scale=1.0
 	if attack_buff.is_empty() or int(attack_buff.get("left",0))<=0:return 0
 	var world: Node=service.world
 	var amount: int=0
@@ -398,6 +412,7 @@ func consume_attack_buff(kind: String) -> int:
 	if int(attack_buff.get("additional",0))>0 and kind=="melee":
 		var allowed: Array=attack_buff.get("weapon_types",[])
 		if (allowed.is_empty() or allowed.has(service.catalog.source_weapon_type_id())) and world.rng.randf()<float(attack_buff.get("chance",0.0)):amount+=int(attack_buff.additional)
+	attack_scale=maxf(1.0,float(attack_buff.get("scale",1.0)))
 	attack_buff.left=int(attack_buff.left)-1
 	attack_buff.used=int(attack_buff.get("used",0))+1
 	if int(attack_buff.left)<=0:attack_buff={}
@@ -558,15 +573,19 @@ func try_repeat(target: TwilightMonster) -> bool:
 		var concealed: bool=world.is_player_concealed()
 		if concealed:world._break_invisibility()
 		service.vfx.begin_cast(str(id),world.player,target)
-		if not kept.is_empty() or concealed or not (_publish_vitals(world,skill) or _publish_counted_arrows(world,skill,payment)):
+		if not kept.is_empty() or concealed or not (_publish_vitals(world,skill,payment) or _publish_counted_arrows(world,skill,payment)):
+			FRAME_HITCH.count_untrailed("repeat.full." + ("buff_ended" if not kept.is_empty() else "concealed" if concealed else "cost"))
 			service.world._update_hud()
+		FRAME_HITCH.count_untrailed("repeat." + service.cast_mark(skill))
 		return true
 	return false
 
 ## A shot that costs MP alone changes nothing a stat or the bag reads: the bars
 ## are enough (the full publish took 10 ms a shot).
-static func _publish_vitals(world: Node,skill: Dictionary) -> bool:
-	if not skill.items.is_empty() or not world.has_method("_refresh_combat_hud"):return false
+## So it is with 무형 화살: the shot names arrows and spends none.
+static func _publish_vitals(world: Node,skill: Dictionary,payment: Dictionary) -> bool:
+	var unpaid: bool=skill.get("invisible_arrow",false)==true and payment.get("counted_debits") is Dictionary and payment.counted_debits.is_empty() and int(payment.get("revision_paid",-1))==int(world.get("ownership_revision")) and int(payment.revision_paid)==int(payment.get("revision_before",-1))+1
+	if (not skill.items.is_empty() and not unpaid) or not world.has_method("_refresh_combat_hud"):return false
 	world._refresh_combat_hud()
 	return true
 

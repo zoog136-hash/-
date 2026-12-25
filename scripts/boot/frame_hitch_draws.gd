@@ -39,6 +39,23 @@ const LATER_ROWS: int = 3
 const DETAILS: int = 4
 static var _fights: Array = []
 static var _near_usec: int = 0
+## Where the time of a whole fight went, slow frames or not: its wall phases,
+## what it drew (draw calls, drawn objects, nodes: sums over its frames) and its
+## script sections. The finer details are read in one frame of SAMPLE_EVERY.
+const SAMPLE_EVERY: int = 4
+const SHARE_SECTIONS: int = 8
+const SHARE_DETAILS: int = 12
+const SHARE_NUMBERS: Array[String] = ["draw_calls", "drawn", "nodes", "sampled"]
+
+## The slowest runs of an automatic step, each with everything that ran in its
+## frame and the casts, publishes and saves it made ("cast.<SpellClass ID>").
+const WORK: Array[String] = ["world.auto_slots", "auto.attack"]
+const WORK_USEC: int = 40000
+const WORK_ROWS: int = 3
+const WORK_DETAILS: int = 10
+const WORK_COUNTS: int = 8
+const WORK_COUNTED: Array[String] = ["cast.", "repeat.", "save.", "hud."]
+static var _work: Dictionary = {}
 
 ## Called by the probe before BANDS.close_frame(), which clears the input mark
 ## the phases need. `world` names the boss, once per fight.
@@ -52,11 +69,14 @@ static func _close(at: int, texture_bytes: int, world: Node = null, draw_calls: 
 	var total: int = at - HITCH._last_frame
 	for key: String in WATCHED:
 		if HITCH._details.has(key): _add_watched(key, int(HITCH._details[key][0]), int(HITCH._counters.get(WATCHED[key], 0)))
+	for key: String in WORK:
+		if HITCH._details.has(key) and int(HITCH._details[key][0]) >= WORK_USEC: _work_row(key, at, total)
 	var near: bool = HITCH._counters.has("boss.near")
-	if near: _fight_frame(at, total, added, world)
-	if total <= SLOW_USEC: return
+	if not near and total <= SLOW_USEC: return
 	if draw_calls < 0: draw_calls = RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME)
 	var phases: PackedInt64Array = BANDS._phases(total, at)
+	if near: _fight_frame(at, total, added, world, draw_calls, phases)
+	if total <= SLOW_USEC: return
 	_add_upload(total, added, draw_calls, phases)
 	if total >= HITCH.THRESHOLD_USEC: _keep(_longest, [HITCH._frames + 1, total, added / 1024, draw_calls], 1, LONGEST)
 	if near: _fight_row(at, total, added, draw_calls, phases)
@@ -67,6 +87,18 @@ static func _add_watched(key: String, usec: int, counted: int) -> void:
 	row[1] += counted
 	row[2] += usec
 	row[3] = maxi(row[3], usec)
+
+static func _work_row(key: String, at: int, total: int) -> void:
+	var rows: Array = _work.get_or_add(key, [])
+	var usec: int = int(HITCH._details[key][0])
+	if rows.size() >= WORK_ROWS and int(rows[-1].usec) >= usec: return
+	var details: Array = []
+	for name: String in HITCH._top_keys(HITCH._details, WORK_DETAILS + 1, true):
+		if name != key and details.size() < WORK_DETAILS: details.append([name, int(HITCH._details[name][0]), int(HITCH._details[name][1])])
+	var counts: Array = []
+	for name: String in HITCH._counters:
+		if counts.size() < WORK_COUNTS and WORK_COUNTED.any(func(prefix: String) -> bool: return name.begins_with(prefix)): counts.append([name, int(HITCH._counters[name])])
+	_keep(rows, {"usec":usec, "frame_usec":total, "at_s":at / 1000000, "details":details, "counts":counts}, "usec", WORK_ROWS)
 
 static func _add_upload(total: int, added: int, draw_calls: int, phases: PackedInt64Array) -> void:
 	if _uploads.is_empty():
@@ -89,9 +121,10 @@ static func _keep(rows: Array, row: Variant, field: Variant, limit: int) -> void
 	rows.insert(index, row)
 	if rows.size() > limit: rows.resize(limit)
 
-static func _fight_frame(at: int, total: int, added: int, world: Node) -> void:
+static func _fight_frame(at: int, total: int, added: int, world: Node, draw_calls: int, phases: PackedInt64Array) -> void:
 	if _fights.is_empty() or at - _near_usec > FIGHT_GAP_USEC:
-		_fights.append({"npc":nearest_boss(world), "at_s":at / 1000000, "start":at - total, "frames":0, "usec":0, "over_33ms":0, "over_100ms":0, "tex_kb":0, "first":[], "later":[]})
+		_fights.append({"npc":nearest_boss(world), "at_s":at / 1000000, "start":at - total, "frames":0, "usec":0, "over_33ms":0, "over_100ms":0, "tex_kb":0, "first":[], "later":[],
+			"phases":[0, 0, 0, 0, 0, 0, 0], "draw_calls":0, "drawn":0, "nodes":0, "sampled":0, "sections":{}, "details":{}})
 		if _fights.size() > FIGHTS: _fights.remove_at(_calmest())
 	_near_usec = at
 	var fight: Dictionary = _fights[-1]
@@ -100,6 +133,16 @@ static func _fight_frame(at: int, total: int, added: int, world: Node) -> void:
 	if added > 0: fight.tex_kb += added / 1024
 	if total > SLOW_USEC: fight.over_33ms += 1
 	if total > HITCH.THRESHOLD_USEC: fight.over_100ms += 1
+	for index: int in phases.size(): fight.phases[index] += phases[index]
+	fight.draw_calls += draw_calls
+	fight.drawn += RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_OBJECTS_IN_FRAME)
+	fight.nodes += int(Performance.get_monitor(Performance.OBJECT_NODE_COUNT))
+	var sections: Dictionary = fight.sections
+	for key: String in HITCH._sections: sections[key] = int(sections.get(key, 0)) + int(HITCH._sections[key])
+	if int(fight.frames) % SAMPLE_EVERY != 0: return
+	fight.sampled += 1
+	var details: Dictionary = fight.details
+	for key: String in HITCH._details: details[key] = int(details.get(key, 0)) + int(HITCH._details[key][0])
 
 ## The earlier fight whose longest frame is the shortest.
 static func _calmest() -> int:
@@ -124,25 +167,45 @@ static func _fight_row(at: int, total: int, added: int, draw_calls: int, phases:
 	_keep(rows, {"usec":total, "after_ms":after / 1000, "tex_kb":added / 1024, "draw_calls":draw_calls, "phases":Array(phases), "details":details}, "usec", limit)
 
 ## {"longest":[[frame, usec, texture KB, draw calls]...], "uploads":[...by band],
-## "fights":[...], "totals":[[name, frames, counted, usec, longest usec]...]};
+## "fights":[...], "totals":[[name, frames, counted, usec, longest usec]...],
+## "work":[...the slowest runs of WORK]};
 ## {} before the first slow frame, boss or watched work.
 static func summary() -> Dictionary:
-	if _uploads.is_empty() and _fights.is_empty() and _watched.is_empty(): return {}
-	return {"totals":_watched.keys().map(func(key: String) -> Array: return [key] + _watched[key]), "longest":_longest.duplicate(true), "uploads":_uploads.duplicate(true), "fights":_fights.duplicate(true)}
+	if _uploads.is_empty() and _fights.is_empty() and _watched.is_empty() and _work.is_empty(): return {}
+	var fights: Array = _fights.duplicate(true)
+	for fight: Dictionary in fights:
+		fight.sections = HITCH._top_keys(fight.sections, SHARE_SECTIONS, false).map(func(key: String) -> Array: return [key, fight.sections[key]])
+		fight.details = HITCH._top_keys(fight.details, SHARE_DETAILS, false).map(func(key: String) -> Array: return [key, fight.details[key]])
+	var work: Array = []
+	for key: String in _work:
+		for row: Dictionary in _work[key]: work.append({"name":key}.merged(row.duplicate(true)))
+	return {"work":work, "totals":_watched.keys().map(func(key: String) -> Array: return [key] + _watched[key]), "longest":_longest.duplicate(true), "uploads":_uploads.duplicate(true), "fights":fights}
 
 ## For the report: numbers, and operation names that pass `label`.
 static func clean(value: Variant, label: Callable, number: Callable) -> Dictionary:
 	if not value is Dictionary: return {}
 	var result: Dictionary = {"longest":_number_rows(value.get("longest"), LONGEST, 4, number),
-		"uploads":_number_rows(value.get("uploads"), BANDS.BANDS_USEC.size() - 1, 5, number), "fights":[], "totals":[]}
+		"uploads":_number_rows(value.get("uploads"), BANDS.BANDS_USEC.size() - 1, 5, number), "fights":[], "totals":[], "work":[]}
 	if value.get("totals") is Array:
 		for row: Variant in (value.totals as Array).slice(0, WATCHED.size()):
 			if row is Array and row.size() == 5 and not str(label.call(row[0])).is_empty(): result.totals.append([row[0]] + (row as Array).slice(1).map(number))
+	if value.get("work") is Array:
+		for raw: Variant in (value.work as Array).slice(0, WORK.size() * WORK_ROWS):
+			if not raw is Dictionary or not WORK.has(raw.get("name")): continue
+			var row: Dictionary = {"name":raw.name}
+			for key: String in ["usec", "frame_usec", "at_s"]: row[key] = number.call(raw.get(key))
+			row["details"] = _named_rows(raw.get("details"), WORK_DETAILS, 3, label, number)
+			row["counts"] = _named_rows(raw.get("counts"), WORK_COUNTS, 2, label, number)
+			result.work.append(row)
 	if value.get("fights") is Array:
 		for raw: Variant in (value.fights as Array).slice(0, FIGHTS):
 			if not raw is Dictionary: continue
 			var fight: Dictionary = {}
 			for key: String in ["npc", "at_s", "frames", "usec", "over_33ms", "over_100ms", "tex_kb"]: fight[key] = number.call(raw.get(key))
+			for key: String in SHARE_NUMBERS: fight[key] = number.call(raw.get(key))
+			fight["phases"] = _named_phases(raw.get("phases"), number)
+			fight["sections"] = _named_rows(raw.get("sections"), SHARE_SECTIONS, 2, label, number)
+			fight["details"] = _named_rows(raw.get("details"), SHARE_DETAILS, 2, label, number)
 			for part: Array in [["first", FIRST_ROWS], ["later", LATER_ROWS]]:
 				fight[part[0]] = []
 				if not raw.get(part[0]) is Array: continue
@@ -150,20 +213,36 @@ static func clean(value: Variant, label: Callable, number: Callable) -> Dictiona
 					if not source is Dictionary: continue
 					var row: Dictionary = {}
 					for key: String in ["usec", "after_ms", "tex_kb", "draw_calls"]: row[key] = number.call(source.get(key))
-					row["phases"] = {}
-					var phases: Variant = source.get("phases")
-					for index: int in BANDS.PHASES.size():
-						var name: String = BANDS.PHASES[index]
-						# A recovered file holds the names already.
-						if phases is Array and phases.size() == BANDS.PHASES.size(): row.phases[name] = number.call(phases[index])
-						elif phases is Dictionary: row.phases[name] = number.call(phases.get(name))
-					row["details"] = []
-					if source.get("details") is Array:
-						for detail: Variant in (source.details as Array).slice(0, DETAILS):
-							if detail is Array and detail.size() == 2 and not str(label.call(detail[0])).is_empty(): row.details.append([detail[0], number.call(detail[1])])
+					row["phases"] = _named_phases(source.get("phases"), number)
+					row["details"] = _named_rows(source.get("details"), DETAILS, 2, label, number)
 					fight[part[0]].append(row)
 			result.fights.append(fight)
-	return result if not result.longest.is_empty() or not result.uploads.is_empty() or not result.fights.is_empty() or not result.totals.is_empty() else {}
+	return result if not result.longest.is_empty() or not result.uploads.is_empty() or not result.fights.is_empty() or not result.totals.is_empty() or not result.work.is_empty() else {}
+
+## A recovered file holds the phase names already.
+static func _named_phases(value: Variant, number: Callable) -> Dictionary:
+	var result: Dictionary = {}
+	for index: int in BANDS.PHASES.size():
+		var name: String = BANDS.PHASES[index]
+		if value is Array and value.size() == BANDS.PHASES.size(): result[name] = number.call(value[index])
+		elif value is Dictionary: result[name] = number.call(value.get(name))
+	return result
+
+static func _named_rows(value: Variant, limit: int, width: int, label: Callable, number: Callable) -> Array:
+	var result: Array = []
+	if value is Array:
+		for row: Variant in (value as Array).slice(0, limit):
+			if row is Array and row.size() == width and not str(label.call(row[0])).is_empty(): result.append([row[0]] + (row as Array).slice(1).map(number))
+	return result
+
+## For a report that would be too large: the parts beyond the slow frames go
+## first. False when there was nothing left of them to drop.
+static func shorten(draws: Dictionary) -> bool:
+	var dropped: bool = draws.erase("work")
+	for fight: Variant in draws.get("fights", []):
+		if fight is Dictionary:
+			for key: String in ["sections", "details"]: dropped = fight.erase(key) or dropped
+	return dropped
 
 static func _number_rows(value: Variant, limit: int, width: int, number: Callable) -> Array:
 	var result: Array = []
@@ -190,5 +269,6 @@ static func reset_for_test() -> void:
 	_uploads.clear()
 	_fights.clear()
 	_watched.clear()
+	_work.clear()
 	_texture_bytes = -1
 	_near_usec = 0
