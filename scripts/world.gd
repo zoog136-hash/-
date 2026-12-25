@@ -7976,6 +7976,9 @@ func _enhancement_candidate_rows(kind: String, mode: String, scroll_name: String
 	var element: String=PATCH523_ENHANCE_SOURCE.scroll_element(physical_scroll) if elemental else ""
 	var target_kind: String="weapon" if elemental else kind
 	var seal_id: String = _seal_scroll_id(scroll) if kind=="source" else ""
+	# One list asks with one scroll and nothing changes between its rows: what
+	# depends on the scroll alone is looked up for the first row only.
+	var scroll_facts: Dictionary={}
 	var names: Array = item_instances.keys()
 	names.sort()
 	for value: Variant in names:
@@ -7983,10 +7986,8 @@ func _enhancement_candidate_rows(kind: String, mode: String, scroll_name: String
 		var item_name: String = str((item_instances[instance_id] as Dictionary).get("name", ""))
 		if int(inventory.get(item_name, 0)) <= 0:
 			continue
-		var record: Dictionary = _find_catalog_item_record(item_name)
 		var pinned: Variant = (item_instances[instance_id] as Dictionary).get("record", {})
-		if pinned is Dictionary and not (pinned as Dictionary).is_empty():
-			record = pinned as Dictionary
+		var record: Dictionary = pinned as Dictionary if pinned is Dictionary and not (pinned as Dictionary).is_empty() else _find_catalog_item_record(item_name)
 		if record.is_empty() or RETIRED_ITEMS.record(record) or (kind!="source" and _enhancement_kind_for_record(record) != target_kind):
 			continue
 		var receipt: Dictionary=item_instances[instance_id]
@@ -7995,7 +7996,7 @@ func _enhancement_candidate_rows(kind: String, mode: String, scroll_name: String
 		if elemental:
 			if not _elemental_enhancement_target(receipt,element,instance_id):continue
 			level_value=int(receipt.get("element_level",0))
-		var source_rule: Dictionary=_source_enhancement_rule(record,level_value,mode,scroll_name,receipt,physical_scroll,token)
+		var source_rule: Dictionary=_source_enhancement_rule(record,level_value,mode,scroll_name,receipt,physical_scroll,token,scroll_facts)
 		if elemental and not _elemental_enhancement_rule_valid(source_rule):continue
 		var seal: bool = not seal_id.is_empty() and _compiled_seal_target(receipt)
 		if seal:
@@ -8022,7 +8023,7 @@ func _enhancement_candidate_rows(kind: String, mode: String, scroll_name: String
 			"target_id":item_name + "@@@" + instance_id,
 			"seal":seal,
 			"level": level_value,
-			"safe_level": int(chance.get("safe_level",_safe_enhancement_level(kind))),
+			"safe_level": int(chance.safe_level) if chance.has("safe_level") else _safe_enhancement_level(kind),
 			"elemental":elemental,
 			"success_chance": float(chance.get("success", 0.0)),
 			"no_change_chance": float(chance.get("no_change", 0.0)),
@@ -8107,7 +8108,7 @@ func enhancement_multi_allowed(scroll_name: String) -> bool:
 	if id.is_empty():id=str(ENHANCEMENT_SCROLL_ALIASES.get(scroll_name,""))
 	return ENHANCEMENT_SCREEN.multi_usable(int(id))
 
-func _source_enhancement_rule(record: Dictionary, current_level: int, mode: String, scroll_name: String = "", physical: Dictionary = {}, scroll_override: Dictionary = {}, token: bool=false) -> Dictionary:
+func _source_enhancement_rule(record: Dictionary, current_level: int, mode: String, scroll_name: String = "", physical: Dictionary = {}, scroll_override: Dictionary = {}, token: bool=false, scroll_facts: Variant=null) -> Dictionary:
 	if RETIRED_ITEMS.record(record):return {"source_rule":true,"success":0.0,"reason":RETIRED_ITEMS.REASON}
 	if not physical.is_empty() and physical.has("sourceId") and str(physical.sourceId)!=str(record.get("sourceId","")):
 		var id: String = PATCH523_ENHANCE.item_id(record)
@@ -8125,7 +8126,8 @@ func _source_enhancement_rule(record: Dictionary, current_level: int, mode: Stri
 			scroll = native
 	if RETIRED_ITEMS.record(scroll):return {"source_rule":true,"success":0.0,"reason":RETIRED_ITEMS.REASON}
 	var exact_required: bool=bool(record.get("source_m_native_item",false)) or bool(scroll.get("source_m_native_item",false))
-	var issued: Dictionary=_patch523_expedition_scroll(scroll_name)
+	var issued: Dictionary=scroll_facts.issued if scroll_facts is Dictionary and scroll_facts.has("issued") else _patch523_expedition_scroll(scroll_name)
+	if scroll_facts is Dictionary:scroll_facts["issued"]=issued
 	if issued.get("issued",false) and not issued.get("ok",false):return {"source_rule":true,"success":0.0,"reason":issued.error}
 	var source_id: String=str(issued.source_id) if issued.get("ok",false) else PATCH523_ENHANCE.item_id(scroll)
 	# Exact host scroll aliases preserve existing inventory keys; these map only
@@ -8150,7 +8152,7 @@ func _source_enhancement_rule(record: Dictionary, current_level: int, mode: Stri
 	var dated: Array=[]
 	if exact_required and not issued.get("issued",false) and record.get("source_m_native_item",false):
 		kept_key="%s|%s|%d|%d|%d|%s" % [target_id,source_id,current_level,bless,scroll_bless,token]
-		var kept: Dictionary=_kept_enhancement_rule(kept_key,record,scroll)
+		var kept: Dictionary=_kept_enhancement_rule(kept_key,record,scroll,scroll_facts)
 		if not kept.is_empty():return kept
 	if exact_required and not issued.get("issued",false):
 		# Some original event targets have a numeric enchant family but no
@@ -8183,16 +8185,20 @@ const ENHANCEMENT_RULES_MAX: int=2048
 var _enhancement_rules: Dictionary={}
 var _enhancement_rule_inputs: Array=[]
 
-func _kept_enhancement_rule(key: String, record: Dictionary, scroll: Dictionary) -> Dictionary:
+func _kept_enhancement_rule(key: String, record: Dictionary, scroll: Dictionary, scroll_facts: Variant=null) -> Dictionary:
+	# The same scroll object, already compared by an earlier row of this list
+	# with these very inputs (a call for another scroll replaces them).
+	var compared: bool=scroll_facts is Dictionary and is_same(scroll_facts.get("compared"),scroll) and is_same(scroll_facts.get("inputs"),_enhancement_rule_inputs)
 	var same: bool=_enhancement_rule_inputs.size()==6 and is_same(_enhancement_rule_inputs[0],patch523_equipment) \
 		and _enhancement_rule_inputs[1]==patch523_equipment.digest and _enhancement_rule_inputs[2]==CURRENT523_DEFINITION_ROWS.cache_generation() \
 		and _enhancement_rule_inputs[3]==CURRENT523_DEFINITION_ROWS.verified_key() and is_same(_enhancement_rule_inputs[4],PATCH523_ENHANCE.policy()) \
-		and _enhancement_rule_inputs[5]==scroll
+		and (compared or _enhancement_rule_inputs[5]==scroll)
 	if not same:
 		_enhancement_rules.clear()
 		_enhancement_rule_inputs=[patch523_equipment,patch523_equipment.digest,CURRENT523_DEFINITION_ROWS.cache_generation(),
 			CURRENT523_DEFINITION_ROWS.verified_key(),PATCH523_ENHANCE.policy(),scroll.duplicate(true)]
-		return {}
+	if scroll_facts is Dictionary:scroll_facts.merge({"compared":scroll,"inputs":_enhancement_rule_inputs},true)
+	if not same:return {}
 	var kept: Variant=_enhancement_rules.get(key)
 	if not kept is Array or not (is_same(kept[0],record) or kept[0]==record):return {}
 	for original: Dictionary in kept[2]:
