@@ -871,7 +871,8 @@ func _enter_orim_source(candidate: Dictionary, cost: Dictionary, stage: Dictiona
 	changed.emit()
 	if not entry_line.is_empty():
 		world.hud.append_log(entry_line)
-		world.hud.show_message(entry_line)
+		var screen: Variant=world.hud.get("original_main_ui_controller")
+		if not is_instance_valid(screen) or not screen.has_method("orim_cut_in_takes") or not screen.orim_cut_in_takes(entry_line):world.hud.show_message(entry_line)
 	return {"ok":true,"travel":true,"land_id":land_id}
 
 func _orim_return() -> void:
@@ -1144,6 +1145,12 @@ func _orim_saved_seconds(run: Dictionary) -> float:
 	var second: float=0.0
 	for issued: Dictionary in run.get("issued",{}).values():second=maxf(second,float(issued.get("row",{}).get("Second",0)))
 	return second*float(run.duration)/420.0
+
+## Played seconds of the running run. Its clock is set by the first frame of
+## play: until then (a load under the boot screen, the arrival of the next run)
+## orim_played is still that of the run before.
+func orim_seconds() -> float:
+	return orim_played if orim_clock_id==str(state.active.id) else _orim_saved_seconds(state.active)
 
 func _orim_notify() -> void:
 	if orim_clock_id==str(state.active.get("id","")):orim_notice=true

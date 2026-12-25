@@ -168,6 +168,9 @@
    "args": ["--runtime"],
    "reason": "The original-table and actual Main part runs only with --runtime; without it the check reports SKIPPED."
   },
+  "vanguard_weak_flying_main_test": {
+   "reason": "뱅가드·위크 엘리멘탈·플라잉 소드의 원본 행 대조와 실제 Main 동작은 원본 팩이 필요"
+  },
   "original_proc_rune_main_test": {
    "reason": "마검사 발동 패시브의 확률·위력·효과를 원본 행과 실제 Main에서 확인"
   },
@@ -657,6 +660,10 @@
    "timeout": 600,
    "reason": "원본 팩과 추가 팩 a9의 빛 그림이 필요하다: 실제 Main에서 기부 심사의 실패와 성공이 원본 편지 창으로 나오고, 터치로 펼치고 닫히며, 저장된 결과와 같은지 본다."
   },
+  "original_item_book_effect_market_main_test": {
+   "timeout": 600,
+   "reason": "원본 팩이 필요하다: 실제 Main에서 터치로 컬렉션 창의 칸, 시세, 효과, 현황, 탭, 정렬을 누르고, 바뀐 부분만 고친 창이 새로 만든 창과 같은지 비교한다."
+  },
   "field_status_board_main_test": {
    "timeout": 600,
    "reason": "원본 팩이 필요하다: 실제 Main에서 터치로 현황판의 분류 그림, 등록 표시, 화살표가 여는 창과 원본 글을 확인한다."
@@ -859,6 +866,10 @@
   "orim_run_hud_main_test": {
    "timeout": 900,
    "reason": "오림의 흔적 진행 화면을 실제 Main에서 2000x897 터치로 확인한다: 경험치 막대·남은 시간·초상화와 HP·스킬 9칸·증표 연출·미니맵 표시, 진행 중 숨긴 HUD가 여섯 가지 끝과 불러오기 뒤에 그대로 돌아오는지, 새로고침 뒤 카드를 기다리는 동안 아무것도 움직이지 않는지. 원본 정의·UI·전체 UI 목록·그림·지도가 필요하다."
+  },
+  "orim_cut_in_main_test": {
+   "timeout": 900,
+   "reason": "오림의 흔적 입장 15초 뒤의 영웅 대사 컷인을 실제 Main에서 2000x897로 확인한다: 120개 행과 장면·배너 자리·픽셀을 원본 표와 그림묶음에 대조, 남은 405초에 한 번, 터치 통과, 카드 창 아래, 불러오기, 움직임 줄이기, 그림이 없거나 다를 때의 입장 알림, 해독 중과 재생 중에 떠나기·사망·완료·종료. 원본 정의·UI·전체 UI 목록·추가 팩 그림묶음·지도가 필요하다."
   },
   "orim_result_main_test": {
    "timeout": 900,

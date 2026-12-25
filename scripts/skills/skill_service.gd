@@ -6,6 +6,8 @@ const STAT_EFFECTS = preload("res://scripts/progression/stat_effects523.gd")
 const FRAME_HITCH = preload("res://scripts/boot/frame_hitch_log.gd")
 const ARCHIVED_ROWS = preload("res://scripts/skills/archived_rows523.gd")
 const LINKED_ROWS = preload("res://scripts/skills/linked_effect_rows523.gd")
+const AREA_BUNDLE = preload("res://scripts/skills/area_bundle523.gd")
+const WEAK_ELEMENTAL = preload("res://scripts/skills/weak_elemental523.gd")
 const USE_REFUSAL = preload("res://scripts/ui/use_refusal_text.gd")
 const AUTO_AREA_TARGETS = preload("res://scripts/skills/auto_area_targets.gd")
 
@@ -788,6 +790,7 @@ func _cast_impl(record: Dictionary, manual: bool, loading: bool, area_only: bool
 		if manual: world.hud.show_message("대상이 너무 가깝습니다")
 		return false
 	gunner.dress(skill, target)
+	WEAK_ELEMENTAL.dress(skill, target)
 	if attack_forms.refuses(skill):
 		if manual: world.hud.show_message("이동 불가 상태에서는 돌진할 수 없습니다")
 		return false
@@ -1649,6 +1652,9 @@ func _held_impact(skill: Dictionary, primary: TwilightMonster, expected_life: in
 			_emit_verified_source_effect(skill, "fail", target.combat_hit_position())
 			_open_change(skill, false)
 			continue
+		if skill.has(WEAK_ELEMENTAL.KEY):
+			WEAK_ELEMENTAL.reveal(self, skill, target)
+			continue
 		if debuff_only:
 			public_combat.contact(self, skill, target, 0)
 			_emit_verified_source_effect(skill, "success", target.combat_hit_position())
@@ -1985,6 +1991,7 @@ func _tick_waiting_chains(delta: float) -> void:
 ## 우라칸: the bundle's enemy-PC damage/debuff children on monsters around the caster.
 func approx_pc_area_after_buff(skill: Dictionary) -> void:
 	var area: Dictionary = skill.approx_pc_area_after_buff
+	if area.has("parts"): AREA_BUNDLE.run(self, skill); return
 	var id: String = str(skill.get("id", ""))
 	var victims := targets({"shape":"self_circle","radius":float(area.radius),"targets":int(area.limit)}, null)
 	_approx_effects_deferred = true
@@ -3140,6 +3147,7 @@ func auto_wants(skill: Dictionary, target: TwilightMonster = null) -> bool:
 	skill = stage if not stage.is_empty() else catalog._resolved_reference(skill)
 	# A buff that stops the automatic system is only pressed by hand.
 	if bool(skill.get("buff_flags", {}).get("no_auto", false)) or not camouflage.rule(skill).is_empty(): return false
+	if skill.has(WEAK_ELEMENTAL.KEY): return false # it only tells the player something
 	if skill.has("gunner523"): return gunner.auto_wants(skill, target)
 	# AUTO never flips a switch: it stays as the player left it.
 	if progression.is_toggle(skill) or str(skill.get("mode",""))=="source_toggle" or (bool(skill.get("reference_approx523",false)) and skill.mode=="toggle_proc"):return false
@@ -3164,6 +3172,7 @@ func auto_wants(skill: Dictionary, target: TwilightMonster = null) -> bool:
 			if _chain_heals(skill.get("approx_self_child",{})) and float(world.hp) / float(world._effective_max_hp()) > float(skill.get("auto_hp_threshold", .65)): return false
 			# 포텐셜 is only for the weapons whose magic it changes.
 			if skill.has("weapon_spells523") and not WEAPON_SPELLS.useful(world): return false
+			if skill.get("approx_pc_area_after_buff", {}).has("parts") and not AREA_BUNDLE.auto_ready(self, skill): return false
 			return not world.active_skill_buffs.has(str(skill.name))
 		"summon": return not summons.active() and not world.active_skill_buffs.has(str(skill.name))
 		"status":

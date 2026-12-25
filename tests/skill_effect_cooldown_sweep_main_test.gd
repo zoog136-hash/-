@@ -236,6 +236,8 @@ func press(record: Dictionary) -> Dictionary:
 	r["damage"] = int(before.thp) - (int(target.hp) if is_instance_valid(target) else 0)
 	r["heal"] = world.hp - int(before.hp)
 	r["status"] = statuses(target)
+	# 위크 엘리멘탈 changes nothing: it tells the target's weakness.
+	r["told"] = record.has("reveals_weakness523") and str(world.hud.message_label.text).contains("취약 속성: ")
 	r["buff"] = world.active_skill_buffs.keys().any(func(k): return k not in before.buffs)
 	r["toggle"] = service.toggles != before.toggles or r.msg.ends_with(" ON") or r.msg.ends_with(" OFF")
 	r["summon"] = service.summons.active() and not before.summon
@@ -272,7 +274,7 @@ func press(record: Dictionary) -> Dictionary:
 
 func reflected(mode: String, r: Dictionary) -> bool:
 	var any: bool = r.damage > 0 or r.heal > 0 or not r.status.is_empty() or r.buff or r.toggle or r.summon or r.moved or r.window
-	if mode in DAMAGE_MODES: return r.damage > 0 or not r.status.is_empty() or r.moved or r.buff
+	if mode in DAMAGE_MODES: return r.told or r.damage > 0 or not r.status.is_empty() or r.moved or r.buff
 	if mode in SELF_MODES: return r.buff or r.toggle
 	if mode == "heal": return r.heal > 0 or r.buff
 	if mode == "summon": return r.summon or r.buff

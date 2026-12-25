@@ -470,7 +470,9 @@ func always_on() -> void:
 		var value: float = t.original("BuffBonus", entry[4]) * float(entry[5])
 		use(entry[0], [entry[1]], entry[2])
 		t.check(value > 0.0 and near(t.skills.stat(entry[3]) - before, value), "%s while learned: %s of %s" % [entry[1], t.skills.stat(entry[3]) - before, value])
-		t.check(t.cast(entry[1]) and (t.world.active_skill_buffs.has(entry[1]) or t.procs.is_on(str(t.record(entry[1]).id))) and near(t.skills.stat(entry[3]) - before, value), "and the same during its buff: %s" % [t.skills.stat(entry[3]) - before])
+		# 헤라클레스 is a switch: ON, without a buff of its own.
+		var switched: bool = str(t.resolved(entry[1]).get("mode", "")) == "toggle_proc"
+		t.check(t.cast(entry[1]) and t.world.active_skill_buffs.has(entry[1]) != switched and bool(t.skills.toggles.get(str(t.record(entry[1]).id), false)) == switched and near(t.skills.stat(entry[3]) - before, value), "and the same during its buff or while ON: %s" % [t.skills.stat(entry[3]) - before])
 	# No cast of any class repeats a stat of its always-on part.
 	for item: Dictionary in t.catalog.records:
 		for part: Dictionary in (item.get("source_active_passive523", {}) if str(item.get("activation", "")) == "active" else {}).get("rows", []):
