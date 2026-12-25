@@ -67,6 +67,9 @@ func run(test) -> void:
 	sight_meets_the_dark_resistance()
 	blind_users_do_not_strike()
 	success_chances()
+	levels_in_the_chance()
+	levels_without_a_resistance()
+	levels_against_users()
 	resistances()
 	sleep_and_one_magic_hit()
 	kill_resets()
@@ -277,6 +280,89 @@ func success_chances() -> void:
 	target = monster()
 	t.check(cast_until("셰이프 체인지", target, func() -> bool: return target.poison_remaining > 0), "셰이프 체인지 lands")
 	t.check(target.poison_tick_damage == int(buff(60872, "PoisonDamageDiceNumber")) and target.bleed_remaining == 0 and modifier(target, "source_melee_damage") == 0, "its 150 poison, no made-up debuff")
+
+## Base + Multiplier %p for each level above the target, within Min and Max, of
+## a row marked SpellHitProbabilityByLevel.
+func by_level(id: int, difference: int, base_bonus: float = 0.0) -> float:
+	var low: float = spell(id, "SpellHitProbabilityMin")
+	return clampf(spell(id, "SpellHitProbabilityBase") / 1000000.0 + base_bonus + spell(id, "SpellHitProbabilityMultiplier") / 100.0 * difference, 0.0 if is_nan(low) else low / 1000000.0, spell(id, "SpellHitProbabilityMax") / 1000000.0)
+
+func chance_at(skill: Dictionary, target: TwilightMonster, level: int, target_level: int) -> float:
+	t.world.level = level
+	target.monster_level = target_level
+	return t.skills.status.chance(skill, target, t.world)
+
+func levels_in_the_chance() -> void:
+	as_class("기사", ["쇼크 스턴"], "양손검")
+	var target := monster()
+	var shock: Dictionary = t.resolved("쇼크 스턴")
+	near(chance_at(shock, target, 80, 75), 0.80, "쇼크 스턴 80 against 75")
+	near(chance_at(shock, target, 75, 80), 0.30, "쇼크 스턴 75 against 80")
+	near(chance_at(shock, target, 90, 70), spell(82, "SpellHitProbabilityMax") / 1000000.0, "쇼크 스턴 stops at its 99 %")
+	t.check(chance_at(shock, target, 70, 90) == 0.0, "and at 0 without a Min row")
+	for difference: int in [-10, -3, 0, 3, 10]: near(chance_at(shock, target, 80, 80 - difference), by_level(82, difference), "쇼크 스턴 82 at %+d levels" % difference)
+	# Level 1 rows are flags and stones without a level of their own.
+	near(chance_at(shock, target, 90, 1), by_level(82, 0), "no step against level 1")
+	target.stun_resistance = 20
+	near(chance_at(shock, target, 80, 78), (0.55 + 0.10) * 0.8, "the resistance takes its share of base and step")
+	target.stun_resistance = 0
+	target.is_boss = true
+	near(chance_at(shock, target, 80, 75), by_level(82, 5) * float(t.skills.status.rules.boss_chance_factor), "the boss factor stays")
+	target.status_immunities.append("stun")
+	t.check(not t.skills.status.can_affect(shock, target) and not t.skills.status.apply(shock, target, t.world), "an immune boss stays immune at +5 levels")
+	target = monster()
+	t.world.level = 80
+	target.monster_level = 75
+	t.success_rate("쇼크 스턴 +5", 0.80, 600, func() -> bool: return t.skills.status.apply(shock, target, t.world))
+	# SpellHitProbabilityMin holds against a much higher target.
+	as_class("다크엘프", ["쉐도우 스턴"], "이도류")
+	near(chance_at(t.resolved("쉐도우 스턴"), monster(), 70, 90), spell(43312, "SpellHitProbabilityMin") / 1000000.0, "쉐도우 스턴 minimum at -20 levels")
+	for entry: Array in [["슬로우", 47432], ["사일런스", 71], ["셰이프 체인지", 47422]]:
+		as_class("마법사", [entry[0]], "지팡이")
+		target = monster()
+		var skill: Dictionary = control_row(entry[0])
+		t.check(is_nan(spell(entry[1], "SpellHitProbabilityByLevel")) and not skill.has("status_level_step") and chance_at(skill, target, 80, 95) == chance_at(skill, target, 80, 60), "%s %d has no level row" % entry)
+
+## The success rolls that meet no status resistance.
+func levels_without_a_resistance() -> void:
+	as_class("다크엘프", ["아머 브레이크"], "이도류")
+	var target := monster()
+	var armor: Dictionary = t.resolved("아머 브레이크")
+	var roll := func(difference: int) -> float:
+		t.world.level = 90
+		target.monster_level = 90 - difference
+		return t.skills.status.row_chance(armor, float(armor.reference_hit_chance), target, t.world)
+	for difference: int in [-10, 0, 5, 10, 20]: near(roll.call(difference), by_level(6223, difference), "아머 브레이크 6223 at %+d levels" % difference)
+	near(roll.call(10), 0.75, "아머 브레이크 stops at 75 %")
+	target.monster_level = 80
+	t.success_rate("아머 브레이크 +10", 0.75, 300, func() -> bool:
+		t.skills.status.clear()
+		cast_full("아머 브레이크", target)
+		return modifier(target, "source_melee_taken_pct") > 0)
+	# A tier that takes its place brings its own rows.
+	as_class("다크엘프", ["아머 브레이크", "아머 브레이크 (데스티니)"], "이도류")
+	near(float(t.resolved("아머 브레이크").status_level_step), spell(64133, "SpellHitProbabilityMultiplier") / 100.0, "아머 브레이크 (데스티니) 64133 step")
+	var source = t.catalog.source523
+	t.check(source.level_rows(7).is_empty() and source.level_rows(63164).is_empty(), "캔슬레이션 and 63164 have no level step")
+	for id: int in [107823, 77361, 119732, 121412]: near(float(source.level_rows(id).status_level_step), spell(id, "SpellHitProbabilityMultiplier") / 100.0, "%d step" % id)
+
+## 선각자의 지침서 (PVPSpellByLevelAdditionLevel): against AI users only.
+func levels_against_users() -> void:
+	as_class("기사", ["쇼크 스턴"], "양손검")
+	var user: AI_USER = ai_user(Vector2(30, 0))
+	if user == null: return
+	user.stun_resistance = 0
+	t.check(user.monster_level == int(t.world.ai_users.state.member(user.user_id).level), "an AI user has its own level: %d" % user.monster_level)
+	var target := monster()
+	var shock: Dictionary = t.resolved("쇼크 스턴")
+	var items: Dictionary = t.world.consumable_service.original_item_uses
+	t.world.consumable_service.original_item_uses = {}
+	near(chance_at(shock, user, 80, 80), by_level(82, 0), "쇼크 스턴 on a user")
+	t.world.consumable_service.original_item_uses = {"insight":3}
+	near(chance_at(shock, user, 80, 80), by_level(82, 3), "+3 levels from 선각자의 지침서 3부")
+	near(chance_at(shock, target, 80, 80), by_level(82, 0), "and none against a monster")
+	t.world.consumable_service.original_item_uses = items
+	leave(user)
 
 func resistances() -> void:
 	as_class("기사", ["쇼크 스턴", "그랜드 마스터: 스턴"], "양손검")

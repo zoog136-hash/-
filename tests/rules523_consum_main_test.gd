@@ -303,18 +303,18 @@ func detections() -> void:
 func insights() -> void:
 	var user: TwilightMonster = rival()
 	var monster: TwilightMonster = spawn()
-	# No skill success reads the level: each part is refused and kept.
-	for id: int in [146562, 146572, 146582]:
-		grant(id)
-		var text: String = await use(item_name(id))
-		check(held(id) == 2 and COMBAT.status_caster_level(world, 90, user) == 90 and text.contains("아직 사용할 수 없는 아이템입니다"), "#%d is refused and kept: %d, %s" % [id, held(id), text])
-	# A stage of an earlier save stays.
-	var earlier: Dictionary = world.consumable_service.export_state()
-	earlier["source_original_item_uses"] = {"insight":3}
-	world.consumable_service.import_state(earlier)
-	await use(item_name(146582))
+	for id: int in [146562, 146572, 146582]: grant(id)
+	await use(item_name(146572))
+	check(held(146572) == 2, "part 2 needs part 1 (RequiredBuffClassID)")
+	for index: int in 3:
+		var id: int = [146562, 146572, 146582][index]
+		await use(item_name(id))
+		var levels: int = COMBAT.status_caster_level(world, 90, user) - 90
+		check(held(id) == 1 and levels == index + 1 and COMBAT.status_caster_level(world, 90, monster) == 90, "part %d: PVP spell level +%d against users only: %d" % [index + 1, index + 1, levels])
+		await use(item_name(id))
+		check(held(id) == 1, "part %d is kept once held" % (index + 1))
 	reload_item_state()
-	check(COMBAT.status_caster_level(world, 90, user) == 93 and COMBAT.status_caster_level(world, 90, monster) == 90, "a saved stage is kept, against users only")
+	check(COMBAT.status_caster_level(world, 90, user) == 93, "the stage is saved with the character")
 	# The level reward itself (GrowthMotivation 143).
 	var state: Dictionary = world.consumable_service.export_state()
 	state.erase("source_original_item_uses")
@@ -326,7 +326,7 @@ func insights() -> void:
 	world.inventory[token] = 1
 	if world.growth96.proven_reward_amount(146562) > 0:
 		var text: String = await use(token)
-		check(int(world.inventory.get(token, 0)) == 1 and COMBAT.status_caster_level(world, 90, user) == 90, "the claimed level reward is kept too: " + text)
+		check(not world.inventory.has(token) and COMBAT.status_caster_level(world, 90, user) == 91, "the claimed level reward works too: " + text)
 	else: evidence["growth reward"] = "claim fixture refused"
 	world.inventory.erase(token)
 	world.growth96.state.claims = claims
