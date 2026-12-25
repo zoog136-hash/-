@@ -3,7 +3,7 @@ extends VBoxContainer
 # Presentation options and character-specific consumable safety controls.
 const COOKED_STORE = preload("res://scripts/resources/cooked_actor_store.gd")
 const UI = preload("res://scripts/ui/renewal_theme.gd")
-const SAVE_WRITER = preload("res://scripts/skills/save_writer.gd")
+const SAVE_WRITER = preload("res://scripts/skills/save_file_writer.gd")
 const Dialog = preload("res://scripts/ui/renewal_dialog.gd")
 const MONSTER_DIAGNOSTICS = preload("res://scripts/monsters/monster_diagnostics523.gd")
 const SETTINGS_PATH = preload("res://scripts/ui/saved_ui_settings.gd").SETTINGS_PATH
