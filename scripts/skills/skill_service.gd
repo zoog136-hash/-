@@ -700,6 +700,11 @@ func _disabled_for(skill: Dictionary) -> bool:
 	if not player.source_523_spell_blocked or str(skill.get("attack_type","magic")) != "magic": return false
 	return (skill.get("cast_while_buffs", []) as Array).is_empty() or _npc_blocks(skill, "CannotCastSpell")
 
+## Whether the caster's state refuses every spell now (stun, fear, silence, a
+## blocking buff, freezing, too much weight): an aura that checks it waits.
+func cannot_cast_spells() -> bool:
+	return _disabled_for({"attack_type":"magic"}) or _npc_blocks({}, "CannotCastSkill") or world.halphas_star.combat.frozen(world.player) or world.over_attack_weight()
+
 ## The same for the original monster spells' own buffs: a skill usable in any
 ## state passes them all, one with a BuffClass list only those buffs.
 func _npc_blocks(skill: Dictionary, name: String) -> bool:

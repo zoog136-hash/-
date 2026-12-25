@@ -738,44 +738,161 @@ func seraphim_without_stones() -> void:
 		for i: int in 600: t.attack(pc)
 		near(seen("invoke:20784"), odds(91594, 20784), 600, "its PC option needs no 신성석")
 
-## 세인트 크로스 118154, the spell that summons the cross, takes 4 신성석: once
-## for each proc, not for the switch and not for each target.
+## Time for the skills and their cooldowns, without a frame of the world.
+func wait(seconds: float, step: float = 0.05) -> void:
+	for i: int in roundi(seconds / step):
+		t.world._tick_skill_cooldowns(step)
+		t.skills.tick(step)
+
+## The nearest village ground around the test's own.
+func safe_spot() -> Vector2:
+	for ring: int in range(1, 120):
+		for side: int in 16:
+			var point: Vector2 = t.ground + Vector2.from_angle(TAU * side / 16.0) * ring * 64.0
+			if t.world.field_map.is_safe(point): return point
+	return Vector2.INF
+
+## 세인트 크로스 ON (BuffClass 74332, Aura_Spell 14142): 118154 every CastDelay by
+## itself, 4 신성석 each, at a monster within 4 cells and those 2 cells around it.
 func saint_cross() -> void:
-	var row: Dictionary = t.SOURCE.row("SpellClass", int(option(14142).Param1))
-	t.check(int(row.ID) == 118154 and int(row.SpellMaterialItemAmount) == 4 and t.catalog.source523.bindings.material_inventory_keys[str(int(row.SpellMaterialTypeID))].inventory_key == "신성석", "118154 takes 4 신성석")
-	job("신성검사", ["세인트 크로스"], "한손검")
-	var id: String = str(t.record("세인트 크로스").id)
-	t.check(int(t.record("세인트 크로스").proc_items.get("신성석", 0)) == 4, "and the skill names them")
+	const CROSS := "세인트 크로스"
+	const DIVINE := "세인트 크로스(디바인)"
+	var world = t.world
+	var aura: Dictionary = option(14142)
+	var row: Dictionary = t.SOURCE.row("SpellClass", int(aura.Param1))
+	t.check(int(row.ID) == 118154 and int(aura.Param3) == 1 and int(row.CastDelay) == 6000 and int(row.TargetAreaRadius) == 4 and int(row.SpellMaterialItemAmount) == 4 and t.catalog.source523.bindings.material_inventory_keys[str(int(row.SpellMaterialTypeID))].inventory_key == "신성석", "118154: every 6 s, 4 cells, 4 신성석")
+	t.check(str(t.SOURCE.row("TargetKind", int(row.TargetKindID)).Name) == "AttackableNPC", "monsters only")
+	var change: Dictionary = t.SOURCE.related("SpellChangeCastGroup", "SpellClassID", 118154)[0]
+	t.check(int(change.CastDelay) == 4000 and int(change.CharacterClassID) == 81 and t.read_value(118154, "RequiredChangeCastGroupSpellClassID") == 41611 and str(t.record(DIVINE).id) == t.catalog.source523.record_for_spell(41611), "4 s with 디바인")
+	for divine: bool in [false, true]:
+		job("신성검사", [CROSS, DIVINE] if divine else [CROSS], "한손검")
+		var id: String = str(t.record(CROSS).id)
+		var label: String = DIVINE if divine else CROSS
+		var skill: Dictionary = t.resolved(CROSS)
+		t.check(int(skill.proc_items.get("신성석", 0)) == 4 and int(skill.radius) == 96 and int(skill.power) == (72 if divine else 51) and int(skill.targets) == (5 if divine else 4) and not skill.has("proc_chance") and not skill.has("proc_cooldown"), label + ": the skill's own numbers")
+		var enemy = t.spawn(Vector2(180, 0))
+		var beside = t.spawn(Vector2(270, 0))
+		var outside = t.spawn(Vector2(180, 110))
+		world.inventory["신성석"] = 1000
+		for i: int in 200: t.attack(enemy, "melee", true)
+		wait(8)
+		t.check(seen("invoke:14142") == 0 and int(world.inventory["신성석"]) == 1000, label + ": OFF, nothing comes")
+		t.check(t.cast(CROSS) and int(world.inventory["신성석"]) == 1000, label + ": switching it is free")
+		var hp: Array = [enemy.hp, beside.hp, outside.hp]
+		wait(60.0)
+		# A minute: at 0, 6 ... 54 s, or 0, 4 ... 56 s, with no attack at all.
+		var crosses: int = 15 if divine else 10
+		t.check(seen("invoke:14142") == crosses and int(world.inventory["신성석"]) == 1000 - crosses * 4, "%s: %d in a minute without an attack, %d 신성석 left" % [label, seen("invoke:14142"), world.inventory["신성석"]])
+		t.check(enemy.hp < hp[0] and beside.hp < hp[1] and outside.hp == hp[2], label + ": the target and 2 cells around it, not farther")
+		var before: int = seen("invoke:14142")
+		for i: int in 400: t.attack(enemy, "melee", true)
+		t.check(seen("invoke:14142") == before and int(world.inventory["신성석"]) == 1000 - crosses * 4, label + ": a normal attack starts none")
+	job("신성검사", [CROSS], "한손검")
+	var id: String = str(t.record(CROSS).id)
+	world.inventory["신성석"] = 1000
+	t.cast(CROSS)
+	# No monster in 4 cells: nothing is paid, and the cross comes when one is.
+	var far = t.spawn(Vector2(200, 0))
+	wait(30.0)
+	t.check(seen("invoke:14142") == 0 and int(world.inventory["신성석"]) == 1000, "nobody within 4 cells: no cross and no 신성석")
+	var user = t.spawn(Vector2(48, 0))
+	user.set_meta("is_player_combatant", true)
+	wait(8.0)
+	t.check(seen("invoke:14142") == 0 and int(world.inventory["신성석"]) == 1000, "an AI user calls none (NPC only)")
+	far.global_position = t.ground + Vector2(100, 0)
+	var user_hp: int = user.hp
+	wait(0.3)
+	t.check(seen("invoke:14142") == 1 and int(world.inventory["신성석"]) == 996 and user.hp == user_hp, "a monster that comes near is struck within 0.25 s, the user beside it is not")
+	# Moving does not stop it; a stun, a silence and a fear do, until they end.
+	wait(6.0)
+	for state: String in ["stun_remaining", "silence_remaining", "fear_remaining"]:
+		var before: int = seen("invoke:14142")
+		world.player.set(state, 100.0)
+		wait(12.0)
+		t.check(seen("invoke:14142") == before, state + ": no cross")
+		world.player.set(state, 0.0)
+		wait(0.3)
+		t.check(seen("invoke:14142") == before + 1, state + " over: one, not those missed")
+	# No row names a weapon.
+	for type: String in ["활", "양손검"]:
+		t.held = type
+		world.equipped_items = {"weapon":t.weapon()}
+		world._invalidate_equipment_static()
+		var before: int = seen("invoke:14142")
+		wait(12.0)
+		t.check(seen("invoke:14142") == before + 2, "with " + type)
+	var village: Vector2 = safe_spot()
+	if t.check(village.is_finite(), "a safe place on this map"):
+		var guest = t.spawn(Vector2.ZERO)
+		var spot: Vector2 = world.player.global_position
+		world.player.global_position = village
+		guest.global_position = village + Vector2(32, 0)
+		var before: int = seen("invoke:14142")
+		wait(12.0)
+		t.check(seen("invoke:14142") == before and t.skills.targets({"shape":"self_circle", "radius":192, "targets":4}, null).has(guest), "no cross in a village, with a monster in sight")
+		guest.free()
+		world.player.global_position = spot
+	# Switched OFF and ON, a map change or a death is no shortcut and leaves no
+	# cross behind.
+	wait(12.0)
+	var count: int = seen("invoke:14142")
+	for i: int in 200:
+		if seen("invoke:14142") > count: break
+		wait(0.05)
+	count += 1
+	for i: int in 5:
+		t.cast(CROSS, null, true)
+		world.skill_cooldowns.erase(CROSS)
+		world.skill_global_cooldown = 0
+		wait(0.3)
+	t.skills.toggles[id] = true
+	world._clear_combat_actions()
+	wait(1.0)
+	t.check(seen("invoke:14142") == count, "OFF and ON or a map change brings none early")
+	wait(4.0)
+	t.check(seen("invoke:14142") == count + 1, "the next one comes at its time")
+	t.skills.toggles[id] = false
+	wait(20.0)
+	t.check(seen("invoke:14142") == count + 1 and t.skills.invokes._auras.is_empty() and not world.skill_cooldowns.has("invoke_spell:118154"), "OFF: no cross and no timer left")
+	t.skills.toggles[id] = true
+	world.hp = 0
+	wait(10.0)
+	t.check(seen("invoke:14142") == count + 1, "none while dead")
+	world.hp = world._effective_max_hp()
+	t.check(t.skills.export_state().toggles.get(id) == true, "the save holds the switch only")
+	t.skills.import_state(t.skills.export_state())
+	wait(0.3)
+	t.check(seen("invoke:14142") == count + 2, "and a loaded one goes on")
+	world.job_class = "기사"
+	t.catalog.revision += 1
+	wait(20.0)
+	t.check(seen("invoke:14142") == count + 2, "none in another class")
+	# Without 4 신성석.
+	job("신성검사", [CROSS], "한손검")
 	var enemy = t.spawn(Vector2(32, 0))
-	t.spawn(Vector2(48, 0))
-	t.world.inventory["신성석"] = 100000
-	t.check(t.cast("세인트 크로스") and int(t.world.inventory["신성석"]) == 100000, "switching it is free")
-	var procs: int = 0
-	for i: int in 400:
-		var before: int = enemy.hp
-		var stones: int = int(t.world.inventory["신성석"])
-		t.attack(enemy)
-		var paid: int = stones - int(t.world.inventory["신성석"])
-		if paid != 0: procs += 1
-		if paid not in [0, 4] or (paid == 0 and before - enemy.hp > 1): t.check(false, "a proc pays 4 once: paid %d, damage %d" % [paid, before - enemy.hp])
-	near(procs, float(t.resolved("세인트 크로스").proc_chance), 400, "세인트 크로스")
-	t.world.inventory["신성석"] = 3
-	t.world.skill_cooldowns.clear()
-	t.world.hud.message_label.text = ""
+	t.cast(CROSS)
+	world.inventory["신성석"] = 3
+	world.hud.message_label.text = ""
 	var hp: int = enemy.hp
-	for i: int in 200: t.attack(enemy, "melee", true)
-	t.check(int(t.world.inventory["신성석"]) == 3 and hp - enemy.hp == 200 and t.skills.toggles[id] == true, "without 4 no cross comes, nothing is taken and it stays ON")
-	t.check(t.world.hud.message_label.text == "세인트 크로스 · 신성석이 부족합니다.", "it says so: " + t.world.hud.message_label.text)
-	t.world.hud.message_label.text = ""
-	for i: int in 200: t.attack(enemy, "melee", true)
-	t.check(t.world.hud.message_label.text.is_empty(), "once, not at each hit")
-	t.world.inventory["신성석"] = 0
-	t.world.skill_cooldowns.clear()
-	t.world.skill_global_cooldown = 0
-	t.skills.cast(t.record("세인트 크로스"), true)
-	t.world.skill_cooldowns.clear()
-	t.world.skill_global_cooldown = 0
-	t.check(t.skills.cast(t.record("세인트 크로스"), true) and t.world.hud.message_label.text.begins_with("세인트 크로스 ON · 신성석"), "switched on without any it says what it lacks: " + t.world.hud.message_label.text)
+	wait(0.3)
+	t.check(world.hud.message_label.text == "세인트 크로스 · 신성석이 부족합니다.", "it says so: " + world.hud.message_label.text)
+	var told: int = 0
+	for i: int in 90:
+		world.hud.message_label.text = ""
+		wait(1.0)
+		if world.hud.message_label.text.contains("신성석"): told += 1
+	t.check(int(world.inventory["신성석"]) == 3 and enemy.hp == hp and t.skills.toggles[id] == true, "without 4 no cross comes, nothing is taken and it stays ON")
+	t.check(told in [2, 3], "told once in 30 s: %d in 90 s" % told)
+	world.inventory["신성석"] = 4
+	wait(7.0)
+	t.check(int(world.inventory.get("신성석", 0)) == 0 and enemy.hp < hp, "with 4 again the next one comes")
+	world.inventory["신성석"] = 0
+	world.skill_cooldowns.clear()
+	world.skill_global_cooldown = 0
+	t.skills.cast(t.record(CROSS), true)
+	world.skill_cooldowns.clear()
+	world.skill_global_cooldown = 0
+	t.check(t.skills.cast(t.record(CROSS), true) and world.hud.message_label.text.begins_with("세인트 크로스 ON · 신성석"), "switched on without any it says what it lacks: " + world.hud.message_label.text)
 
 func switch(name: String, on: bool) -> void: t.skills.toggles[str(t.record(name).id)] = on
 
