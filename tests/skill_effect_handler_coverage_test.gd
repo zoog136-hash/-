@@ -132,6 +132,14 @@ func replaces_a_cast_effect(id: String) -> bool:
 					or source523.passes_reduction(int(entry.to)) != source523.passes_reduction(from): return true
 	return false
 
+## 포텐셜 has no number of its own either: its buff changes what a worn weapon
+## invokes. It counts only for the buff its owner reads, and with the pack only
+## when the rows really replace a spell.
+func replaces_weapon_spells(res: Dictionary) -> bool:
+	const OWNER = preload("res://scripts/crafting/weapon_spell_buff523.gd")
+	if int(res.get("weapon_spells523",0)) != OWNER.BUFF_CLASS: return false
+	return OWNER.SOURCE.not_installed() or not OWNER.spells().is_empty()
+
 ## Whether the resolved row reaches an owner that does something.
 func effect_problem(record: Dictionary) -> String:
 	var c = service.catalog
@@ -157,7 +165,8 @@ func effect_problem(record: Dictionary) -> String:
 		"buff", "counter":
 			var any: bool = not res.get("stats",{}).is_empty() or int(res.get("reference_shield",0)) > 0 or float(res.get("counter_chance",0)) > 0 \
 				or res.has("approx_self_child") or res.has("source523") or res.has("reference_pulse") or res.has("skill_stats") \
-				or not res.get("reference_reset_skills",[]).is_empty() or not res.get("reference_cleanse",[]).is_empty() or res.has("reference_deck")
+				or not res.get("reference_reset_skills",[]).is_empty() or not res.get("reference_cleanse",[]).is_empty() or res.has("reference_deck") \
+				or replaces_weapon_spells(res)
 			if not any: return mode + " without stats"
 	return ""
 

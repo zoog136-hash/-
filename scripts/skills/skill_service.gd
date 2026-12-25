@@ -14,6 +14,7 @@ const EQUIPMENT523_COMBAT = preload("res://scripts/equipment523/combat.gd")
 const AMMO_FLIGHT = preload("res://scripts/animation/current523_ammo_flight.gd")
 const WEAPON_AMMO = preload("res://scripts/shop/source523_ammo.gd")
 const PATCH_AMMO = preload("res://scripts/loot/patch523_ammo.gd")
+const WEAPON_SPELLS = preload("res://scripts/crafting/weapon_spell_buff523.gd")
 const CURRENT523_EFFECT = preload("res://scripts/resources/current523_source_effect_selection.gd")
 const HEART_SEEKER := "lmref_8f924b6a5bd9ab0a"
 const PUBLIC_PROFILES = preload("res://scripts/skills/reference_profiles523.gd")
@@ -3155,6 +3156,8 @@ func auto_wants(skill: Dictionary, target: TwilightMonster = null) -> bool:
 		"buff", "counter":
 			# A bundle that heals (할루시네이션, 이머전시 케어) waits for a wound.
 			if _chain_heals(skill.get("approx_self_child",{})) and float(world.hp) / float(world._effective_max_hp()) > float(skill.get("auto_hp_threshold", .65)): return false
+			# 포텐셜 is only for the weapons whose magic it changes.
+			if skill.has("weapon_spells523") and not WEAPON_SPELLS.useful(world): return false
 			return not world.active_skill_buffs.has(str(skill.name))
 		"summon": return not summons.active() and not world.active_skill_buffs.has(str(skill.name))
 		"status":
@@ -3306,8 +3309,8 @@ func import_state(data: Dictionary) -> void:
 		var buff: Dictionary = world.active_skill_buffs[name]
 		if name.contains(" (발동"): continue # a chain's own buff keeps its own stats
 		var base := catalog.record_for(str(buff.get("skill_id", name)))
-		# The timed buff an older version kept for a switch (슈팅 스타 ...).
-		if TOGGLE_MODES.has(str(base.get("mode", ""))) and bool(base.get("local_design", false)):
+		# The timed buff an older version kept for a switch (슈팅 스타, 헤라클레스 ...).
+		if TOGGLE_MODES.has(str(base.get("mode", ""))) and (bool(base.get("local_design", false)) or (base.get("stats", {}).is_empty() and not base.has("reference_self_buff"))):
 			world.active_skill_buffs.erase(name)
 			continue
 		if base.is_empty(): continue
@@ -3332,6 +3335,8 @@ func import_state(data: Dictionary) -> void:
 		if skill.has("reference_pulse"):
 			buff["reference_pulse"] = skill.reference_pulse
 			buff["pulse_clock"] = float(skill.reference_pulse.interval)
+		# A pulse the skill no longer has (포텐셜 of an older save).
+		elif not second: buff.erase("reference_pulse")
 		if skill.has("reference_hit_status"): buff["reference_hit_status"] = skill.reference_hit_status
 		if skill.has("reference_kill_stacks"): buff["reference_kill_stacks"] = skill.reference_kill_stacks
 		if skill.get("reference_stationary", false):

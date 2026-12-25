@@ -411,6 +411,9 @@
   "death_stat_native_items_main_test": {
    "reason": "Needs the original pack: worn 523 gear with the original KarmaDeath stat (ItemBonus BonusType 3103) is read and does not lower the wearer's own loss on a real death (same death with and without the gear), counts once per worn item, stays capped, keeps the plain-number match, shows no 손실 방어 in the original popup, and item loss stays off with the roll forced."
   },
+  "hercules_potential_main_test": {
+   "reason": "헤라클레스 충격파와 포텐셜 무기 발동 마법을 원본 523 표와 실제 무기로 확인합니다."
+  },
   "rules523_growth_main_test": {
    "reason": "엘릭서 35개·스탯 50·스탯별 20개 한도, 45개까지의 확장(비용·확률·스탯 최댓값·한 번의 저장)과 레벨별 스탯 포인트를 원본 행과 실제 Main에서 확인하고, 예전 저장의 사용 횟수가 줄지 않는지 봅니다."
   },
