@@ -13018,9 +13018,21 @@ func _remember_automatic_item_use(item: String, charge: bool) -> void:
 ## AUTO reads the next one 5 seconds before the running one ends.
 const AUTO_BUFF_OVERLAP_SECONDS := {NATIVE_MANUAL_SCROLLS.WEIGHT:5.0}
 
+## ConstantData 41143 DelayByAutoLuckyBag (ms): AUTO opens the next box this
+## long after the last one. Potions keep the 0.2-second clock; opening by hand
+## has no such wait.
+const AUTO_BOX_DELAY := [41143, 1000]
+var _auto_box_wait: float = 0.0
+
+static func auto_box_delay() -> float:
+	var row: Dictionary = {} if PRIMARY_CARD_SCROLL.SOURCE.not_installed() else PRIMARY_CARD_SCROLL.SOURCE.row("ConstantData", AUTO_BOX_DELAY[0])
+	var value: int = int(row.get("Value", 0))
+	return float(value if value > 0 else AUTO_BOX_DELAY[1]) / 1000.0
+
 ## Returns whether use already published a new timed buff and its live stats.
 func _run_auto_item_quickslots(delta: float) -> bool:
 	auto_item_clock -= delta
+	_auto_box_wait = maxf(0.0, _auto_box_wait - delta)
 	if auto_item_clock > 0 or hp <= 0 or player.is_stunned() or player.is_feared():
 		return false
 	auto_item_clock = 0.2
@@ -13094,6 +13106,7 @@ func _run_auto_item_quickslots(delta: float) -> bool:
 		var direct_use: bool = spec.get("kind") in ["direct_box","cure"]
 		var reusable_mp: bool = bool(spec.get("reusable_mp", false))
 		if direct_use:
+			if spec.get("kind") == "direct_box" and _auto_box_wait > 0.0: continue
 			if background_save_pending() or death_recovery.blocked() or hud.is_card_reveal_busy(): continue
 			if source_save_blocked or quest_service.save_blocked or not patch523_owner_state_problem.is_empty(): continue
 			if spec.get("kind") == "cure" and not player.is_poisoned(): continue
@@ -13120,7 +13133,7 @@ func _run_auto_item_quickslots(delta: float) -> bool:
 		seen[seen_key] = true
 		candidates.append({"item":item,"reference":reference,"priority":CONSUMABLE_AUTO.priority(record, spec),
 			"timed_buff":CONSUMABLE_AUTO.is_timed_buff(spec),"reusable_buff":spec.get("reusable_buff",false),"ain_charge":charge,
-			"direct_use":direct_use,"reusable_mp":reusable_mp})
+			"direct_use":direct_use,"box":spec.get("kind") == "direct_box","reusable_mp":reusable_mp})
 	# One successful use per interval. HP first; slot order within
 	# each class is preserved. A refused item cannot starve later slots.
 	for priority: int in range(3):
@@ -13143,6 +13156,7 @@ func _run_auto_item_quickslots(delta: float) -> bool:
 			if reused or (direct and outcome.get("used", false)) or int(inventory.get(item, 0)) < before or (candidate.get("reusable_mp", false) and mp > before_mp) \
 					or (candidate.get("secondary_summon_scroll",false) and int(option_awakening.progress.revision)!=before_revision):
 				_quickslot_direct_refusals.erase(reference)
+				if candidate.get("box", false): _auto_box_wait = auto_box_delay()
 				_remember_automatic_item_use(item, candidate.get("ain_charge",false))
 				return bool(candidate.get("timed_buff", false))
 			if direct:
