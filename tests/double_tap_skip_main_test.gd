@@ -204,8 +204,11 @@ func rounds() -> void:
 		await process_frame
 	var series: RefCounted=window._series
 	var middle: Vector2=root.get_visible_rect().size*Vector2(0.3,0.5)
+	world.rng.seed=wins
 	await double_tap(middle)
+	world.rng.seed=wins
 	await process_frame
+	world.rng.seed=wins
 	await process_frame
 	check(window._run.get("fast",false),"two taps make the rounds follow at once")
 	check(root.find_children("TouchGuard*","Node",true,false).is_empty(),"강화 중지 can be touched at once")
