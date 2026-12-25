@@ -336,6 +336,7 @@ func run() -> void:
 	root.add_child(world)
 	world.save_timer = -100000.0
 	check(QA.enter_game(world, "기사"), "actual Main entry")
+	preload("res://tests/weightless_bag.gd").apply(world)
 	await frames(10)
 	service = world.original_skills
 	for job: String in world.JOB_CLASS_ORDER:

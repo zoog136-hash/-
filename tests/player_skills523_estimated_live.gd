@@ -49,6 +49,7 @@ func run() -> void:
 	root.add_child(world)
 	world.set_process(false);world.save_timer=-100000
 	check(QA.enter_game(world,"마법사"),"actual startup class confirmation")
+	preload("res://tests/weightless_bag.gd").apply(world)
 	world.player.set_physics_process(false);world.player.set_auto_enabled(false)
 	world._clear_monsters()
 	if is_instance_valid(world.field_population):world.field_population.set_process(false)
