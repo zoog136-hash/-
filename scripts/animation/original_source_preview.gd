@@ -2667,7 +2667,8 @@ func _make_selected_current_source_effect(selected: Dictionary, facing: int, tex
 	return _make_selected_current_source_effect_internal(selected,facing,texture_budget_bytes,false)
 
 func _make_selected_current_source_effect_internal(selected: Dictionary, facing: int, texture_budget_bytes: int, require_cooked: bool) -> Node2D:
-	source_effect_status = selected.duplicate(true)
+	var kept: bool = selected.is_read_only() # a kept selection's rows are shared
+	source_effect_status = selected.duplicate(not kept)
 	if not bool(selected.get("ok",false)): return null
 	if selected.get("source_snapshot") != "patch523" or selected.get("consumer") not in ["spell_effect","global_effect","item_effect","invoke_effect","death_pose","damage_effect","weapon_critical","combat_result","table_effect"] or not selected.get("source_reference") is Dictionary: return null
 	if texture_budget_bytes < 0:
@@ -2727,7 +2728,7 @@ func _make_selected_current_source_effect_internal(selected: Dictionary, facing:
 		shared_budget["used"] = int(shared_budget.used) + atlas_bytes
 		overlay._reference_texture_charges["cooked_atlas"] = atlas_bytes
 	overlay._reference_request_context = selected.get("source_bank_context",{}).duplicate(true)
-	overlay._reference_overlay_parent = {"request_key":selected.request_key,"consumer":selected.consumer,"manifest_sha256":selected.manifest_sha256,"source_snapshot":"patch523","request_source_snapshot":selected.get("request_source_snapshot"),"source_reference":selected.source_reference.duplicate(true),"host_policy":selected.host_policy,"ancestor_actor_ids":[]}
+	overlay._reference_overlay_parent = {"request_key":selected.request_key,"consumer":selected.consumer,"manifest_sha256":selected.manifest_sha256,"source_snapshot":"patch523","request_source_snapshot":selected.get("request_source_snapshot"),"source_reference":selected.source_reference if kept else selected.source_reference.duplicate(true),"host_policy":selected.host_policy,"ancestor_actor_ids":[]}
 	overlay._is_overlay = true
 	overlay.source_facing = overlay._overlay_facing
 	overlay.z_index = 2

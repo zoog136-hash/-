@@ -320,7 +320,8 @@ static func select_spell_row(spell: Dictionary, stage: String, source_snapshot: 
 ## settings, the archive's stamp and the row's table (0.2 ms on a PC); it is
 ## made again when the archive was opened anew (cache_generation), the cooked
 ## pack or its index changed, or another row or context is given, as
-## event_pictures523.invoke_target does. Read only for the caller.
+## event_pictures523.invoke_target does. Read only, so whoever draws it shares
+## its original rows instead of copying them for each picture.
 const KEPT_MOST: int = 128
 static var _kept: Dictionary = {} # key -> [row, context, selection]
 static var _kept_inputs: Array = []
@@ -340,8 +341,14 @@ static func _kept_selection(key: String, row: Dictionary, context: Dictionary, m
 	# A row without a sprite for this stage stays without; any other refusal is asked again.
 	if not bool(selected.get("ok",false)) and selected.get("reason") != "current523_effect_sprite_field_absent": return selected
 	if _kept.size() >= KEPT_MOST: _kept.clear()
+	_lock(selected)
 	_kept[key] = [row.duplicate(true),context.duplicate(true),selected]
 	return selected
+
+static func _lock(value: Variant) -> void:
+	if not (value is Dictionary or value is Array) or value.is_read_only(): return
+	for child: Variant in (value.values() if value is Dictionary else value): _lock(child)
+	value.make_read_only()
 
 static func kept_invoke_effect(original_option: Dictionary, field: String, context: Dictionary = {}) -> Dictionary:
 	return _kept_selection("invoke:%s:%s:%s" % [original_option.get("ID"),field,context.get("sprite_group_turn",0)],original_option,context,select_invoke_effect.bind(original_option,field,context))
