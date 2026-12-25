@@ -125,7 +125,7 @@ func _switched_auras() -> Array:
 		var entry: Dictionary = service.ORIGINAL_PROCS.data()[id]
 		if not entry.has("aura") or not catalog.owned(catalog.record_for(id)) or str(catalog.by_id[id].get("trigger", "")) != "aura": continue
 		if not service.original_procs.switches_anyway(catalog.by_id[id]): continue # below its level again
-		if not _node_auras.has(id): _node_auras[id] = _node_aura(id, int(entry.aura))
+		if not _node_auras.has(id): _node_auras[id] = _node_aura(int(entry.aura))
 		var aura: Dictionary = _node_auras[id]
 		if aura.is_empty(): continue
 		aura = aura.merged({"skill_id":id, "switched":true})
@@ -139,15 +139,14 @@ func _switched_auras() -> Array:
 ## The Aura_Spell of an ON buff whose spell only runs a composition node
 ## (세인트 크로스 14142 → 118154 → node 874, not in the tables): how often it
 ## comes, how far it looks and which class change row shortens it are its own
-## rows; what lands stays the host record's. The switch spell's own row says
-## whether a siege refuses it (118064, 117714 CannotUseSiegeZone).
-func _node_aura(id: String, option_id: int) -> Dictionary:
+## rows; what lands stays the host record's. In a siege it has no target at all
+## (SiegeTargetKind 434 NoOne; the switch 118064 is CannotUseSiegeZone too).
+func _node_aura(option_id: int) -> Dictionary:
 	var rows = service.Catalog.SOURCE523.SOURCE_ROWS
 	var row: Dictionary = rows.row("SpellClass", int(ROWS.option_row(option_id).get("Param1", 0)))
 	if row.is_empty(): return {}
 	var result: Dictionary = {"kind":"aura", "option_id":option_id, "cast_spell":int(row.ID), "nodes":[], "reuse":float(row.CastDelay) / 1000.0, "cells":int(row.TargetAreaRadius)}
-	var switch_spell: int = int(service.catalog.source523.bindings.get("skills", {}).get(id, {}).get("spell_id", 0))
-	result["no_siege"] = service.catalog.source523.spell_rows(switch_spell).any(func(entry: Dictionary) -> bool: return str(entry.type.get("Name", "")) == "CannotUseSiegeZone")
+	result["no_siege"] = str(rows.row("TargetKind", int(row.SiegeTargetKindID)).get("Name", "")) == "NoOne"
 	for entry: Dictionary in service.catalog.source523.spell_rows(int(row.ID)):
 		if str(entry.type.get("Name", "")) != "RequiredChangeCastGroupSpellClassID": continue
 		result["changed"] = {"learned":service.catalog.source523.record_for_spell(int(entry.bonus.Value)), "groups":rows.related("SpellChangeCastGroup", "SpellClassID", int(row.ID))}

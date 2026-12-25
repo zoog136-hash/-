@@ -813,7 +813,7 @@ func saint_cross() -> void:
 		world.player.set(state, 0.0)
 		wait(0.3)
 		t.check(seen("invoke:14142") == before + 1, state + " over: one, not those missed")
-	# 오림의 흔적 plays its own hero; 118064 is CannotUseSiegeZone. The level it
+	# 오림의 흔적 plays its own hero; 118154 has no target in a siege. The level it
 	# needs can be lost again.
 	var war = world.ai_users.siege_war()
 	var held_run: Dictionary = world.dungeon_play.state.active
@@ -827,7 +827,7 @@ func saint_cross() -> void:
 				t.check(world.dungeon_play.hero_run(), "an Orim hero")
 			"siege":
 				war.mounted = true
-				t.check(t.read_value(118064, "CannotUseSiegeZone") == 1 and world.ai_users.battle() != null, "a siege on this ground")
+				t.check(str(t.SOURCE.row("TargetKind", int(row.SiegeTargetKindID)).Name) == "NoOne" and world.ai_users.battle() != null, "a siege on this ground")
 			"level": world.level = 44
 		wait(12.0)
 		t.check(seen("invoke:14142") <= before + (1 if state == "level" else 0) and int(world.inventory["신성석"]) >= stones - (4 if state == "level" else 0), state + ": no cross and no 신성석")
