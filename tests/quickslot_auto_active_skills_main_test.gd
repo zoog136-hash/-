@@ -115,5 +115,35 @@ func _runtime() -> void:
 	evidence["mp_used"] = mp_before - w.mp
 	check(casts > 0 and mp_before > w.mp, "AUTO casts the local area skills with their MP cost (%d casts)" % casts)
 	check(not w.death_recovery.blocked(), "the 마법사 lived through it")
+	await _older_save(w)
 	w.queue_free()
 	await process_frame
+
+## A save file that still holds AUTO on the two hand-only skills, one of them on
+## another class's slots: read back, only their mark is gone, also in the next file.
+func _older_save(w: Node) -> void:
+	if not check(QA.enter_game(w, "신성검사"), "신성검사 entry"): return
+	for i: int in 10: await process_frame
+	w.set_process(false)
+	var catalog = w.original_skills.catalog
+	_learn(w)
+	catalog.learned[str(catalog.record_for("도펠겡어 킹").id)] = 1
+	var slot: Callable = func(name: String, auto: bool) -> Dictionary: return {"kind":"skill", "id":name, "skill_id":str(catalog.record_for(name).id), "auto":auto}
+	for job: String in ["신성검사", "암흑기사"]: w.ui_preferences.edited_quickslots[job] = true
+	for i: int in w.quickslots.size(): w.quickslots[i] = {}
+	w.quickslots[2] = slot.call("매직 미러", true)
+	w.quickslots[3] = slot.call("세인트 스턴", true)
+	catalog.class_slots["암흑기사"] = [slot.call("도펠겡어 킹", true)]
+	check(w._save_game(true) == OK, "the older save is written")
+	var file: Dictionary = _saved(w)
+	check(file.quickslots[2].auto == true and file.original_skill_state.class_slots["암흑기사"][0].auto == true, "with both on AUTO")
+	w.quickslots[2] = {}
+	await w._load_game(true)
+	check(w.job_class == "신성검사" and w.quickslots[2] == slot.call("매직 미러", false) and w.quickslots[3] == slot.call("세인트 스턴", true), "read back, 매직 미러 keeps its slot without AUTO, 세인트 스턴 its AUTO: %s" % [w.quickslots.slice(2, 4)])
+	w._on_job_class_selected("암흑기사")
+	check(w.quickslots[0] == slot.call("도펠겡어 킹", false), "and 도펠겡어 킹 on the 암흑기사's: %s" % w.quickslots[0])
+	check(w._save_game(true) == OK and _saved(w).quickslots[0] == slot.call("도펠겡어 킹", false), "the next save too")
+
+func _saved(w: Node) -> Dictionary:
+	if w.background_save_pending(): w._finish_background_save(true)
+	return JSON.parse_string(FileAccess.get_file_as_string(w.save_path()))
