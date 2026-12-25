@@ -295,7 +295,7 @@ func refresh_relic_buffs() -> void:
 	for name: String in world.active_skill_buffs:
 		var buff: Dictionary = world.active_skill_buffs[name]
 		var base: Dictionary = catalog.record_for(str(buff.get("skill_id", "")))
-		if base.is_empty() or name.contains(" (발동") or not (catalog.RELIC_LEVELS.EFFECTS.needs_buff_refresh(base) or buff.has("source_buff_class_id")): continue
+		if base.is_empty() or _invoked_buff(name) or not (catalog.RELIC_LEVELS.EFFECTS.needs_buff_refresh(base) or buff.has("source_buff_class_id")): continue
 		var skill: Dictionary = catalog._resolved_reference(base)
 		# A weapon or level row of the original buff may count differently now:
 		# 버서커스 (54513, staff) gives nothing while another weapon is held. A
@@ -2300,18 +2300,7 @@ func apply_buff(skill: Dictionary, force_stealth: bool = false, present: bool = 
 				var held: Array = world.active_skill_buffs[other].get("source_buff_group", [])
 				if other != str(skill.name) and not held.is_empty() and int(held[0]) == int(group[0]): dispel_active_buff(other)
 	if skill.has("invoke_buff"): buff["invoke_buff"] = int(skill.invoke_buff)
-	else:
-		# The original cost of each second replaces the local ones; the MP part is
-		# the buff's own drain (tick), whether its stat rows were read or not.
-		var upkeep: Dictionary = invokes.upkeep(str(skill.id), str(skill.name))
-		if upkeep.has("expire_spell"): buff["expire_spell"] = int(upkeep.expire_spell)
-		if upkeep.has("mp") or upkeep.has("items"):
-			buff["drain_mp_percent"] = float(upkeep.get("mp_percent", 0.0))
-			buff["drain_mp_min"] = int(upkeep.get("mp", 0))
-			if upkeep.has("items"): buff["upkeep_items"] = upkeep.items
-			if buff.has("reference_pulse"):
-				buff["reference_pulse"] = buff.reference_pulse.duplicate()
-				for field: String in ["mp", "mp_percent", "items"]: buff.reference_pulse.erase(field)
+	else: _apply_upkeep(buff, str(skill.id), str(skill.name))
 	world.active_skill_buffs[str(skill.name)] = buff
 	hit_stats_dirty = true
 	vfx.maintain(str(skill.id), world.player, float(skill.duration))
@@ -2319,6 +2308,23 @@ func apply_buff(skill: Dictionary, force_stealth: bool = false, present: bool = 
 	world._refresh_speed_modifiers()
 	if world.player != null: world.player.set_skill_speed_multiplier(world._active_skill_speed_multiplier())
 	if present: _present_skill_buff(skill)
+
+## The original cost of each second replaces the local ones, on a cast and on a
+## load; the MP part is the buff's own drain (tick), whether its stat rows were
+## read or not.
+func _apply_upkeep(buff: Dictionary, id: String, name: String) -> void:
+	var upkeep: Dictionary = invokes.upkeep(id, name)
+	if upkeep.has("expire_spell"): buff["expire_spell"] = int(upkeep.expire_spell)
+	if not upkeep.has("mp") and not upkeep.has("items"): return
+	buff["drain_mp_percent"] = float(upkeep.get("mp_percent", 0.0))
+	buff["drain_mp_min"] = int(upkeep.get("mp", 0))
+	if upkeep.has("items"): buff["upkeep_items"] = upkeep.items
+	if buff.has("reference_pulse"):
+		buff["reference_pulse"] = buff.reference_pulse.duplicate()
+		for field: String in ["mp", "mp_percent", "items"]: buff.reference_pulse.erase(field)
+
+## Buffs an invoked spell put on: kept under their own name, with their own stats.
+static func _invoked_buff(name: String) -> bool: return name.contains(" (발동") or name.ends_with(" (불사)")
 
 func _present_skill_buff(skill: Dictionary) -> void:
 	# Existing self-buff application is the presentation event. No periodic
@@ -3303,9 +3309,14 @@ func auto_wants(skill: Dictionary, target: TwilightMonster = null) -> bool:
 			if _chain_heals(skill.get("approx_self_child",{})) and float(world.hp) / float(world._effective_max_hp()) > float(skill.get("auto_hp_threshold", .65)): return false
 			# 포텐셜 is only for the weapons whose magic it changes.
 			if skill.has("weapon_spells523") and not WEAPON_SPELLS.useful(world): return false
-			return not world.active_skill_buffs.has(str(skill.name))
+			if world.active_skill_buffs.has(str(skill.name)): return false
+			# A buff that ends without its materials of each second (도펠겡어 킹).
+			var upkeep: Dictionary = invokes.upkeep(str(skill.id), str(skill.name)).get("items", {})
+			return upkeep.is_empty() or str(material_plan({"id":skill.id, "mp":0, "hp":0, "items":upkeep}).reason).is_empty()
 		"summon": return not summons.active() and not world.active_skill_buffs.has(str(skill.name))
 		"status":
+			# 매직 미러: one contract at a time, and each cast costs its materials.
+			if skill.has("source_contract"): return is_instance_valid(target) and not target.dead and not invokes.bound_to(target)
 			if _has_status_damage(skill): return is_instance_valid(target) and not target.dead
 			if not status.can_affect(skill, target): return false
 			if _control_held(str(skill.get("status", "")), target): return false
@@ -3462,7 +3473,7 @@ func import_state(data: Dictionary) -> void:
 	for name: String in world.active_skill_buffs.keys():
 		var buff: Dictionary = world.active_skill_buffs[name]
 		if buff.has(camouflage.MARK): world.active_skill_buffs.erase(name); continue # the look is not saved
-		if name.contains(" (발동"): continue # a chain's own buff keeps its own stats
+		if _invoked_buff(name): continue
 		var base := catalog.record_for(str(buff.get("skill_id", name)))
 		# The timed buff an older version kept for a switch (슈팅 스타, 헤라클레스 ...).
 		if TOGGLE_MODES.has(str(base.get("mode", ""))) and (bool(base.get("local_design", false)) or (base.get("stats", {}).is_empty() and not base.has("reference_self_buff"))):
@@ -3492,6 +3503,10 @@ func import_state(data: Dictionary) -> void:
 			buff["pulse_clock"] = float(skill.reference_pulse.interval)
 		# A pulse the skill no longer has (포텐셜 of an older save).
 		elif not second: buff.erase("reference_pulse")
+		if not second and not buff.has("invoke_buff"):
+			buff["drain_mp_percent"] = float(skill.get("drain_mp_percent", 0))
+			for key: String in ["drain_mp_min", "upkeep_items"]: buff.erase(key)
+			_apply_upkeep(buff, str(skill.id), name)
 		if skill.has("reference_hit_status"): buff["reference_hit_status"] = skill.reference_hit_status
 		if skill.has("reference_kill_stacks"): buff["reference_kill_stacks"] = skill.reference_kill_stacks
 		if skill.get("reference_stationary", false):

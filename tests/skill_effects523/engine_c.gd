@@ -24,7 +24,7 @@ func run(suite) -> void:
 		var index: Variant = bytes_to_var(COOKED.zstd_frame_bytes(FileAccess.get_file_as_bytes(arg.trim_prefix("--effect-index=")), 256 * 1024 * 1024))
 		rendering = index is Dictionary and index.has("domains")
 		if rendering: effect_index = index
-	var cases: Array[Callable] = [counter_barrier, other_weapon, authority, incarnation, titan, saint_counter, thunder_armor, imperial_armor, illusion, ghost_counter, counter_revenge, berserker, burning_heart, howl, urakan, saint_cast_effects, rune, lunatic_and_double, brave_mental, grim_reaper, aqua_arrow, magic_mirror, counter_magic, upkeep, recovery, enemy_counters, imperial_master, waves, proc_choices, triple_spirit, one_owner, leftovers, elf_once]
+	var cases: Array[Callable] = [counter_barrier, other_weapon, authority, incarnation, titan, saint_counter, thunder_armor, imperial_armor, illusion, ghost_counter, counter_revenge, berserker, burning_heart, howl, urakan, saint_cast_effects, rune, lunatic_and_double, brave_mental, grim_reaper, aqua_arrow, magic_mirror, mirror_auto, counter_magic, upkeep, upkeep_after_load, recovery, enemy_counters, imperial_master, waves, proc_choices, triple_spirit, one_owner, leftovers, elf_once]
 	var only: String = ""
 	for arg: String in OS.get_cmdline_user_args():
 		if arg.begins_with("--case="): only = arg.trim_prefix("--case=")
@@ -297,6 +297,8 @@ func burning_heart() -> void:
 	t.world.hp -= t.skills.incoming_damage(enemy, "melee", 5000)
 	t.check(t.world.hp == int(option(19512).Param2), "a lethal hit leaves HP 1, got %d" % t.world.hp)
 	t.check(t.skills.incoming_damage(enemy, "melee", 5000) == 0 and t.world.active_skill_buffs.has("버닝 하트 (불사)"), "113522: nothing for 6 s")
+	reload()
+	t.check(t.skills.incoming_damage(enemy, "melee", 5000) == 0, "also after a save and a load")
 	t.world.active_skill_buffs.erase("버닝 하트 (불사)")
 	t.check(t.skills.incoming_damage(enemy, "melee", 5000) > 0, "and not again for 180 s")
 	# 79552: BuffClass 74342 keeps a minimum HP for its 8 s.
@@ -393,6 +395,22 @@ func lunatic_and_double() -> void:
 		var scaled: int = range(4000).filter(func(_i: int) -> bool: return t.skills.outgoing_damage(1000, t.skills.attack_context("ranged" if weapon == "활" else "melee", false, true)) != 1000).size()
 		t.check(t.world.active_skill_buffs.has("더블 브레이크") and scaled == 0, "더블 브레이크 with %s: no scale of the whole hit, %d" % [weapon, scaled])
 		if weapon != "이도류": t.check(t.skills.invokes.of("weapon_scale").is_empty(), "and none of the weapon damage (group 23)")
+	# 701 BySpellAttack false: a normal attack, never the weapon roll of a skill.
+	job("다크엘프", ["더블 브레이크", "루나틱"], "이도류")
+	t.world.equipped_items.weapon.merge({"small_damage":50, "large_damage":50}, true)
+	t.world._invalidate_equipment_static()
+	t.cast("더블 브레이크")
+	var enemy = t.spawn(Vector2(32, 0))
+	for kind: String in ["normal", "skill"]:
+		var scales: int = 0
+		for i: int in 2000:
+			t.skills.invokes.fired.clear()
+			if kind == "normal": t.world._normal_hit_damage_roll(enemy, "melee", {}, 0, true)
+			else: t.skills._roll_skill_damage({"source523_weapon_based":true, "attack_type":"melee", "power":0}, enemy)
+			if t.skills.invokes.fired.has(701): scales += 1
+		if kind == "normal": near(scales, odds(21593, 701, 90), 2000, "더블 브레이크 on a normal attack")
+		else: t.check(scales == 0, "and never on a skill: %d" % scales)
+	t.skills.invokes.fired.clear()
 	job("다크엘프", ["루나틱"], "이도류")
 	var added: Dictionary = t.skills.invokes.reinforced()
 	t.check(int(added.get(681, {}).get("raw", 0)) == 50000 and int(added.get(741, {}).get("raw", 0)) == 50000, "루나틱 adds 5%% to the weapon options 681 and 741: %s" % [added])
@@ -450,6 +468,34 @@ func magic_mirror() -> void:
 	t.pass_time(7.1)
 	t.check(t.skills.incoming_damage(enemy, "magic", 1000) == 1000, "for 7 s")
 
+## AUTO: once per contract, from its slot, and only on a living enemy.
+func mirror_auto() -> void:
+	job("신성검사", ["매직 미러"], "한손검")
+	var enemy = t.spawn(Vector2(64, 0))
+	var other = t.spawn(Vector2(-64, 0))
+	var mirror: Dictionary = t.record("매직 미러")
+	t.world.inventory["명예 코인"] = 1000
+	t.world.selected_monster = enemy
+	var slots: Array = t.world.quickslots
+	t.world.quickslots = [{"kind":"skill", "id":str(mirror.name), "skill_id":str(mirror.name), "auto":true}]
+	t.check(t.skills.auto_wants(mirror, enemy) and not t.skills.auto_wants(mirror), "AUTO wants 매직 미러 on an enemy only")
+	t.check(t.world._run_auto_combat_quickslots() and str(t.world.pending_attack.get("original_skill", {}).get("id", "")) == str(mirror.id), "its AUTO slot casts it")
+	t.settle()
+	t.check(int(t.world.inventory["명예 코인"]) == 1000 - 12, "for 12 명예 코인")
+	eventually(func() -> bool:
+		if t.skills.invokes.contract.is_empty(): t.cast("매직 미러", enemy)
+		return not t.skills.invokes.contract.is_empty())
+	t.world.skill_cooldowns.clear()
+	t.world.skill_global_cooldown = 0
+	t.world.mp = 5000
+	t.check(not t.skills.auto_wants(mirror, enemy), "not again while it is bound")
+	t.check(t.skills.auto_wants(mirror, other), "but on another enemy")
+	t.pass_time(7.1)
+	t.check(t.skills.auto_wants(mirror, enemy), "and again after its 7 s")
+	enemy.dead = true
+	t.check(not t.skills.auto_wants(mirror, enemy), "never on a dead one")
+	t.world.quickslots = slots
+
 func counter_magic() -> void:
 	job("요정", ["카운터 매직"], "활")
 	var enemy = t.spawn(Vector2(64, 0))
@@ -491,11 +537,43 @@ func upkeep() -> void:
 	t.world.inventory["흑마법 결정체"] = 3
 	t.pass_time(1.0)
 	t.check(not t.world.active_skill_buffs.has("도펠겡어 킹"), "it ends when they run out")
+	t.world.skill_cooldowns.clear()
+	t.world.skill_global_cooldown = 0
+	t.check(not t.skills.auto_wants(t.record("도펠겡어 킹")), "AUTO does not cast it for less than a second")
+	t.world.inventory["흑마법 결정체"] = 4
+	t.check(t.skills.auto_wants(t.record("도펠겡어 킹")), "with one second's worth it does")
 	job("다크엘프", ["쉐도우 하이딩"], "이도류")
 	t.cast("쉐도우 하이딩")
 	t.world.mp = 1000
 	t.pass_time(2.05)
 	t.check(1000 - t.world.mp == 2 * maxi(15, int(t.world._effective_max_mp() * 0.01)), "쉐도우 하이딩: 1%% of the maximum MP a second, at least 15: %d" % (1000 - t.world.mp))
+
+## A save and a load as the game does them (JSON).
+func reload() -> void:
+	var saved: Dictionary = JSON.parse_string(JSON.stringify({"buffs":t.world.active_skill_buffs, "skills":t.skills.export_state()}))
+	t.world.active_skill_buffs = saved.buffs
+	t.skills.import_state(saved.skills)
+
+## A second of a buff costs the same after a load, also from a save made
+## before the buff kept its own upkeep.
+func upkeep_after_load() -> void:
+	for row: Array in [["신성검사", "인카네이션", "한손검", "신성석"], ["암흑기사", "도펠겡어 킹", "한손검", "흑마법 결정체"], ["다크엘프", "쉐도우 하이딩", "이도류", "신성석"]]:
+		job(row[0], [row[1]], row[2])
+		var spent: Array = []
+		for state: String in ["cast", "loaded", "loaded from an old save"]:
+			t.world.inventory[row[3]] = 1000
+			t.skills.apply_buff(t.resolved(row[1]))
+			var buff: Dictionary = t.world.active_skill_buffs[row[1]]
+			if state.ends_with("old save"):
+				for key: String in ["upkeep_items", "upkeep_clock", "drain_mp_min", "expire_spell"]: buff.erase(key)
+				if t.resolved(row[1]).has("reference_pulse"): buff["reference_pulse"] = t.resolved(row[1]).reference_pulse
+			if state != "cast": reload()
+			t.world.mp = t.world._effective_max_mp()
+			t.pass_time(5.05)
+			spent.append([1000 - int(t.world.inventory[row[3]]), t.world._effective_max_mp() - t.world.mp])
+			t.check(t.world.active_skill_buffs.has(row[1]), "%s stays on: %s" % [row[1], state])
+			t.world.active_skill_buffs.clear()
+		t.check(int(spent[0][0]) + int(spent[0][1]) > 0 and spent[1] == spent[0] and spent[2] == spent[0], "%s costs the same after a load: %s" % [row[1], spent])
 
 func recovery() -> void:
 	draw(true)

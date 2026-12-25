@@ -2732,7 +2732,9 @@ func _weapon_size_adjustment(target: TwilightMonster) -> int:
 	var label: String = str(target.get_meta("size_class", "small")).to_lower()
 	return ITEM_OPTIONS.weapon_size_adjustment(_equipped_weapon_record(), label == "large")
 
-func _roll_weapon_damage(target: TwilightMonster, source_invokes: bool = false, resolved_weapon: Variant = null) -> int:
+## `ordinary`: a normal attack; learned options of BySpellAttack false (더블
+## 브레이크 701, 루나틱) do not change a skill's weapon roll.
+func _roll_weapon_damage(target: TwilightMonster, source_invokes: bool = false, resolved_weapon: Variant = null, ordinary: bool = false) -> int:
 	if target == null:
 		return 0
 	var is_large: bool = str(target.get_meta("size_class", "small")).to_lower() == "large"
@@ -2743,7 +2745,7 @@ func _roll_weapon_damage(target: TwilightMonster, source_invokes: bool = false, 
 	var extra: int = ITEM_OPTIONS.additional_damage(weapon, "melee") + _enhancement_weapon_stat("damage")
 	var scope: String = str(ui_preferences.get("patch523_weapon_double_scope", "base_flat_enchant"))
 	if scope not in ["base_flat_enchant","base_only","disabled"]: scope = "base_flat_enchant"
-	var skill_invokes: Variant = original_skills.invokes if original_skills != null and original_skills.proc_depth == 0 and original_skills.counter_depth == 0 else null
+	var skill_invokes: Variant = original_skills.invokes if ordinary and original_skills != null and original_skills.proc_depth == 0 and original_skills.counter_depth == 0 else null
 	# 루나틱 Attack_Reinforce adds to the weapon's own options (681, 741).
 	var reinforced: Dictionary = skill_invokes.reinforced() if skill_invokes != null else {}
 	var outcome: Dictionary = LOOT_DROP.PATCH523_DROPS.weapon_invoke_roll(weapon,rolled,maximum,extra,scope,rng,reinforced)
@@ -4223,7 +4225,7 @@ func _normal_hit_damage_roll(target: TwilightMonster, attack_kind: String, sourc
 	if attack_kind == "magic": damage_stat += _magic_item_buff_damage()
 	else: damage_stat -= _pve_only_damage(target,attack_kind)
 	# Size-specific weapon base is rolled separately; no legacy -6..+9 spread.
-	var weapon_roll: int=_roll_weapon_damage(target, true, weapon)
+	var weapon_roll: int=_roll_weapon_damage(target, true, weapon, ordinary)
 	weapon_roll=PATCH523_EQUIPMENT_COMBAT.weapon_scale(self,weapon_roll,attack_kind,target)
 	var damage: int = maxi(1,damage_stat+weapon_roll+(native_ammo_bonus if native_ammo_bonus>=0 else _roll_source_ammo_damage(target, not source_ammo.is_empty()))+SOURCE_AMMO.roll(source_ammo,target,rng))
 	var critical_chance: float = _critical_chance(_player_critical_rate(attack_kind) + _pvp_weapon_critical(target, attack_kind), target.critical_resistance)

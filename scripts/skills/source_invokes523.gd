@@ -184,8 +184,10 @@ func start_contract(skill: Dictionary, target: TwilightMonster) -> bool:
 	contract.merge({"target":weakref(target), "life_id":target.life_id, "remaining":float(rule.seconds)})
 	return true
 
+func bound_to(target: TwilightMonster) -> bool: return not contract.is_empty() and contract.target.get_ref() == target and target.life_id == int(contract.life_id)
+
 func contract_damage(attacker: TwilightMonster, amount: int) -> int:
-	if contract.is_empty() or amount <= 0 or attacker == null or contract.target.get_ref() != attacker or attacker.life_id != int(contract.life_id): return amount
+	if amount <= 0 or attacker == null or not bound_to(attacker): return amount
 	if not attacker.dead: attacker.take_damage(clampi(int(amount * float(contract.send)), int(contract.least), int(contract.most)), false, "skill_reflected")
 	return amount - int(amount * float(contract.reduction))
 
@@ -264,6 +266,7 @@ func stat_multiplier(attack: Dictionary) -> Array:
 		if _rolls(invoke) and value > float(best[0]): best = [value, int(invoke.option_id)]
 	return best
 
+## Normal attacks only, as weapon_damage (681, 741, 701: BySpellAttack false).
 ## Chance (of a million) learned passives add to a weapon's own option.
 func reinforced() -> Dictionary:
 	var result: Dictionary = {}
