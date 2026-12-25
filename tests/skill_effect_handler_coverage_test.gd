@@ -284,6 +284,14 @@ func equip_for(record: Dictionary) -> void:
 		world.equipped_items["weapon"] = {"name":"검사 " + str(t),"type":str(t),"slot":"weapon"}
 		world._invalidate_equipment_static()
 		if service.catalog.enabled(record): return
+	# Without the pack no weapon record is listed: a fixture weapon of a type
+	# its original rows name (피닉스 119732 / 119742).
+	if weapon_by_type.is_empty() and (record.get("weapons",[]) as Array).is_empty() and not record.get("approx_weapon_types",[]).is_empty():
+		var types: Dictionary = preload("res://scripts/animation/source_weapon_banks.gd").data().get("local_weapon_type_to_source",{})
+		for t: String in types:
+			world.equipped_items["weapon"] = {"name":"검사 " + t,"type":t,"slot":"weapon"}
+			world._invalidate_equipment_static()
+			if service.catalog.enabled(record): return
 	# Elf element / class spell-group mastery: select the skill's own group.
 	var groups = world.get("spell_group_conversion")
 	if groups != null and groups.members.has(groups.source_id(record)):
@@ -529,6 +537,7 @@ func run() -> void:
 	root.add_child(world)
 	world.save_timer = -100000.0
 	check(QA.enter_game(world, "기사"), "actual Main entry")
+	preload("res://tests/weightless_bag.gd").apply(world)
 	await frames(8)
 	service = world.original_skills
 	check(PROFILES.OFFLINE_PLAYER_TARGET_TO_NPC, "PvP-only public profiles follow the PvE admission decision")

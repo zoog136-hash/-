@@ -255,7 +255,7 @@ func golden_plate() -> void:
 		var target = t.spawn(Vector2(40, 0))
 		for press: int in 2:
 			t.check(t.cast("골든 플레이트", target), "골든 플레이트 is cast")
-			var held: Array = golden_buffs().map(func(key: String) -> int: return int(t.world.active_skill_buffs[key].approx_buff_id))
+			var held: Array = golden_buffs().map(func(key: String) -> int: return int(t.world.active_skill_buffs[key].source_buff_class_id))
 			held.sort()
 			t.check(held == ([71752, 71762, 71772, 71802] if rising else [71702, 71712, 71722]), "one buff of each BuffGroup, the highest priority: %s" % [held])
 			t.check(totals(expected) == expected, "each once: %s, passives alone %s" % [totals(expected), before])
@@ -321,7 +321,9 @@ func thunder() -> void:
 	hp = target.hp
 	replaced("플래시", 69781)
 	t.skills._open_change(t.resolved("플래시"), true)
-	t.check(t.skills.stages.is_empty(), "the condition node 107783 never repeats the first stage")
+	# 107783 opens the second dash (flash_sonic_leap_main_test), never the first again.
+	t.check(int(t.skills.stages.values()[0].skill.stage_spell523) == 107793, "the condition node 107783 never repeats the first stage")
+	t.skills.stages.clear()
 	t.check(t.cast("플래시", target) and hp - target.hp >= spell(69801, "SpellDamageBase"), "69801 with the mystic move: %d" % [hp - target.hp])
 
 func holy_knight() -> void:
@@ -400,9 +402,11 @@ func others() -> void:
 		silenced = maxi(silenced, around.filter(func(monster) -> bool: return monster.silence_remaining > 0.0).size())
 	t.check(silenced > 0 and silenced <= int(row(77631).TargetLimitCount), "77631 on at most 3: %d" % silenced)
 	# The tiers of 각성(발라카스) share one BuffGroup: only the learned best runs.
+	var conversion = t.world.spell_group_conversion
+	conversion.restore({"schema":1, "source_snapshot":"patch523", "classes":{"투사":{"group":int(conversion.members[conversion._resolve_source_id(t.record("각성(발라카스)"), true)].SpellGroupID), "count":0}}})
 	for tier: Array in [[["각성(발라카스)"], 5911], [["각성(발라카스)", "아우라키아"], 10151]]:
 		use("투사", tier[0], "체인소드")
-		var own: Array = t.catalog._owned_part(t.record("각성(발라카스)").source_approx523).invokes
+		var own: Array = t.catalog.approx_invoke_list().filter(func(invoke: Dictionary) -> bool: return str(invoke.skill_id) == str(t.record("각성(발라카스)").id))
 		t.check(own.size() == 1 and int(own[0].option_id) == tier[1], "%s: InvokeOption %s" % [tier[0], own.map(func(invoke: Dictionary) -> int: return int(invoke.option_id))])
 		if tier[1] == 10151: t.check(own[0].spell.status == "poison" and int(own[0].spell.next.spell_id) == 87908, "its burn 65051 and 87908 after it")
 	use("사신", ["파이널 데스"], "사이드")
@@ -423,13 +427,14 @@ func auto_reach() -> void:
 			for item: String in t.resolved(entry[1][0]).get("items", {}): t.world.inventory[item] = 1000
 			t.world.inventory["화살"] = 1000
 			var group: int = int(row(int(t.resolved(entry[1][0]).source523.spell_id)).SpellGroupID)
-			if entry[0] == "요정": t.world.spell_group_conversion.restore({"schema":1, "source_snapshot":"patch523", "classes":{"요정":{"group":group, "count":0}}})
+			if entry[0] == "요정" and t.world.spell_group_conversion.settings.any(func(line: Dictionary) -> bool: return int(line.SpellGroupID) == group): t.world.spell_group_conversion.restore({"schema":1, "source_snapshot":"patch523", "classes":{"요정":{"group":group, "count":0}}})
 			t.world.selected_monster = t.spawn(Vector2(cells * 32.0, 0))
 			var id: String = str(t.record(entry[1][0]).id)
 			var kept: Variant = t.world.quickslots[0]
 			t.world.quickslots[0] = {"kind":"skill", "id":id, "skill_id":id, "auto":true}
 			got.append(t.world._run_auto_combat_quickslots())
 			t.world.quickslots[0] = kept
+		t.check(not t.world.spell_group_conversion.save_blocked, "the test's 속성 계열 can be saved")
 		t.check(got == [true, false], "AUTO %s, %s: within %s cells %s (%s)" % [entry[1][-1], entry[2], entry[3], got, t.world.hud.message_label.text])
 
 ## 이뮨 투 함 and what stands in for it, on oneself: MP, HP and material of the
@@ -465,7 +470,7 @@ func always_on() -> void:
 		t.check(t.cast(entry[1]) and t.world.active_skill_buffs.has(entry[1]) and near(t.skills.stat(entry[3]) - before, value), "and the same during its buff: %s" % [t.skills.stat(entry[3]) - before])
 	# No cast of any class repeats a stat of its always-on part.
 	for item: Dictionary in t.catalog.records:
-		for part: Dictionary in item.get("active_passive523", {}).get("rows", []):
+		for part: Dictionary in (item.get("source_active_passive523", {}) if str(item.get("activation", "")) == "active" else {}).get("rows", []):
 			if int(part.level) == 0 and part.weapons.is_empty() and not part.has("requires"): t.check(not item.get("stats", {}).has(part.stat), "%s keeps %s in its passive part only" % [item.name, part.stat])
 
 ## A level or a weapon change resolves the skills again without reading their

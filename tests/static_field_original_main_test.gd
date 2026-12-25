@@ -32,6 +32,7 @@ func run() -> void:
 		if check(QA.enter_game(world, "뇌신"), "character ready"):
 			await QA.wait_for_aden_source(self, world)
 			world.save_timer = -100000
+			preload("res://tests/weightless_bag.gd").apply(world)
 			world.set_process(false)
 			world.player.set_physics_process(false)
 			world.field_population.set_process(false)

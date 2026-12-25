@@ -177,7 +177,7 @@ func redraw() -> void:
 	scene.set_bound_visible(SELL_OFF,not ready)
 	var owner: Object=_owner.get_ref()
 	var held: Array[int]=Order.held_weight(owner)
-	Order.fill_cart(scene.project_player([Order.CART_NODE]).player,held[0],held[1],owner.price_text(payment())+(" 아데나" if ready else ""))
+	Order.fill_cart(scene.project_player([Order.CART_NODE]).player,held[0],held[1],owner.price_text(payment())+(" 아데나" if ready else ""),Order.free_of_weight(owner))
 
 func _shown(line: Dictionary) -> String:
 	return str(line.shown)+(" ×"+_owner.get_ref().price_text(int(line.quantity)) if int(line.limit)>1 else "")

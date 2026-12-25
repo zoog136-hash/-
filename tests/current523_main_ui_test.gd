@@ -265,7 +265,7 @@ func _run() -> void:
 			penalty_state = bag.character_state.duplicate()
 			bag.character_state.merge({"current_weight": 160, "carried_points": 160.0, "max_weight": 100}, true)
 			controller.call("refresh_menu_state")
-			check((penalty as CanvasItem).is_visible_in_tree() and str(penalty.get_meta("source_text").original_options.get("text")) == "이동 속도 -35%", "160% carried shows 이동 속도 -35% in 무게패널티")
+			check((penalty as CanvasItem).is_visible_in_tree() and str(penalty.get_meta("source_text").original_options.get("text")) == "행동불가", "160% carried shows 행동불가 in 무게패널티")
 			bag.character_state.merge({"current_weight": 10, "carried_points": 10.0, "max_weight": 100}, true)
 			controller.call("refresh_menu_state")
 			check(not (penalty as CanvasItem).is_visible_in_tree(), "10% carried hides 무게패널티")

@@ -311,9 +311,11 @@ static func proc_rows(record: Dictionary,skill: Dictionary,service: Variant,body
 	var id: String=str(record.get("id",""))
 	if not service is Object or not service.catalog.owned(record):return []
 	var toggle: bool=str(skill.get("mode",""))=="toggle_proc" or service.progression.is_toggle(skill)
+	var form: bool=not service.attack_forms.forms(id).is_empty()
 	if not toggle and not service.original_procs.data().has(id):return []
 	var rows: Array=[]
-	if toggle:rows.append(["상태","ON" if service.original_procs.is_on(id) else "OFF"])
+	if toggle or form:rows.append(["상태","ON" if (service.attack_forms.is_on(id) if form else service.original_procs.is_on(id)) else "OFF"])
+	if form:rows.append(["전환","퀵슬롯을 위로 끌기"])
 	for item: String in skill.get("proc_items",{}):
 		if not body.contains(item):rows.append(["재료","%s %d개" % [item,int(skill["proc_items"][item])]])
 	var title: String="조건"
@@ -381,6 +383,7 @@ static func readout(record: Dictionary,skill: Dictionary,learning: Array=[],mp_p
 	var job: String=str(skill.get("display_class",record.get("class","")))
 	if not job.is_empty():rows.append(["클래스",job])
 	if not passive:
+		if skill.has("attack_change523"):skill=skill.attack_change523.off
 		for field: Array in [["mp","MP"],["hp","HP"]]:
 			if skill.get(field[0]) is int or skill.get(field[0]) is float:rows.append([field[1],str(STAT_EFFECTS.reduced_mp(int(skill.mp),mp_percent) if field[0]=="mp" else int(skill[field[0]]))])
 		if skill.get("cooldown") is int or skill.get("cooldown") is float:rows.append(["재사용","%.1f초" % float(skill.cooldown)])

@@ -48,8 +48,10 @@ func update_settings(value: Dictionary) -> Dictionary:
 	problem = ""
 	return {"ok": true, "settings": get_settings()}
 
-func gem_wallet(world: Node) -> Dictionary:
-	if not bool(get_settings().gem_wallet_enabled): return fail("GEM_WALLET_DISABLED", "이동 비용으로 다이아 사용을 켜 주세요")
+## `consent`: the 다이아 the player accepted for this one move in the 스케줄
+## start review (-1 = none asked). Never written to the saved setting.
+func gem_wallet(world: Node, consent: int = -1) -> Dictionary:
+	if consent < 0 and not bool(get_settings().gem_wallet_enabled): return fail("GEM_WALLET_DISABLED", "이동 비용으로 다이아 사용을 켜 주세요")
 	var value: Variant = world.get("inventory").get(GEM_KEY, 0)
 	if not (value is int or value is float) or not is_finite(float(value)) or float(value) < 0 or float(value) > 9007199254740991.0 or float(value) != floorf(float(value)):
 		return fail("INVALID_GEM_WALLET", "다이아 보유량을 확인할 수 없어 소모를 차단했습니다")

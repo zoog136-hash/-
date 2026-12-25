@@ -138,11 +138,12 @@ func _cart_input(event: InputEvent) -> void:
 				if not _redraw(owner).ok:page=previous
 		_drag_x=0.0
 
-## Store_Cart's weight line and total.
-static func fill_cart(cart: Node2D, weight: int, capacity: int, cost: String) -> void:
+## Store_Cart's weight line and total. `free`: the character attacks and casts at
+## any weight (free_of_weight).
+static func fill_cart(cart: Node2D, weight: int, capacity: int, cost: String, free: bool) -> void:
 	var percent: float=100.0*weight/capacity if capacity>0 else 0.0
-	var penalty: Dictionary=Menu.penalty_for(weight,capacity)
-	var label: String="무게 패널티 없음" if float(penalty.get("speed",1.0))>=1.0 else str(penalty.text)
+	var penalty: Dictionary=Menu.penalty_for(weight,capacity,free)
+	var label: String=str(penalty.text) if penalty.get("unable",false) else "무게 패널티 없음"
 	cart.set_bound_text(968,"%.3f%%" % BagUnits.displayed_percent(weight,capacity,1000))
 	cart.set_bound_text(616,label)
 	cart.set_bound_text(220,cost)
@@ -152,7 +153,7 @@ static func fill_cart(cart: Node2D, weight: int, capacity: int, cost: String) ->
 	cart.source_nodes[1420].position.x=width*clampf(percent/100.0,0.0,1.0)
 
 func display(weight: int, capacity: int, cost: String, ready: bool) -> void:
-	fill_cart(scene.project_player([CART_NODE]).player,weight,capacity,cost)
+	fill_cart(scene.project_player([CART_NODE]).player,weight,capacity,cost,free_of_weight(_owner.get_ref() if _owner!=null else null))
 	for offset: int in [54356,52960,51556,35228]:scene.set_bound_displaystate(offset,ready)
 	scene.set_bound_visible(35852,ready)
 	scene.set_bound_visible(35280,not ready)
@@ -187,6 +188,10 @@ func stage_order(owner: Object, id: int, count: int, target: int, limits: Dictio
 	# A previous MAX becomes a fixed, displayed count on the next edit.
 	if not prior.is_empty():prior.target=0
 	return {"ok":true,"staged":count}
+
+static func free_of_weight(owner: Object) -> bool:
+	var hud: Object=owner._hud.get_ref() if owner!=null else null
+	return hud!=null and hud.lineage_inventory_ui.character_state.get(Menu.WEIGHT_RULE.FREE_KEY,false)
 
 ## The bag's weight and limit, in fill_cart's units.
 static func held_weight(owner: Object) -> Array[int]:

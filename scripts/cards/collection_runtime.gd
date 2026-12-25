@@ -501,6 +501,8 @@ func death_damage_bonus() -> int:return int(round(bonus("death:flat")*float(poli
 func magic_resistance_after_pierce(mr: int) -> int:
 	# The worn total (item, enchant, weapon type, card, half elixir) by the same rule.
 	var worn: float=float(world.worn_bonus("magic_penetration_pct")) if world!=null and world.has_method("worn_bonus") else 0.0
+	# PierceMagicShieldPercent of a skill's buff (에이션트 레벨레이션 52991), the same way.
+	if world!=null and world.get("original_skills")!=null:worn+=world.original_skills.hit_stat("magicShieldPierce")
 	var percent: float=clampf((bonus("magic_penetration:percent")+worn)*float(policy_values.magic_penetration_factor),0.0,100.0) if estimated() else 0.0
 	return maxi(0,int(round(mr*(1.0-percent/100.0))))
 

@@ -996,9 +996,13 @@ func passive_buff_rows() -> Dictionary:
 	# The held alignment stage comes first, so eight learned passives never hide it.
 	var alignment: Variant = get_parent().get("alignment_buff") if get_parent() != null else null
 	var stage: Dictionary = alignment.display_row() if alignment is Object else {}
-	if stage.is_empty(): return rows
+	# Then the player's rank buffs of the 랭킹 (ai_users/exp_ranking.gd).
+	var users: Variant = get_parent().get("ai_users") if get_parent() != null else null
+	var ranked: Dictionary = users.state.exp_ranking.player_rows() if users is Object and users.get("state") is Object else {}
+	if stage.is_empty() and ranked.is_empty(): return rows
 	# The stage is in the key, so an open 버프 정보 window rebuilds on a change.
-	var shown: Dictionary = {"alignment_%d" % alignment.stage():stage}
+	var shown: Dictionary = {"alignment_%d" % alignment.stage():stage} if not stage.is_empty() else {}
+	shown.merge(ranked)
 	shown.merge(rows)
 	return shown
 
@@ -1144,6 +1148,7 @@ func _render_quickslots(inventory: Dictionary,_buffs: Dictionary) -> void:
 				# Only the original 523 skill picture; old icon files are never read.
 				quickslot_icons[index].texture = null
 			quickslot_icons[index].modulate = Color.WHITE
+			if bool(entry.get("form_on",false)): quickslot_captions[index].text = "ON"
 		if bool(entry.get("auto",false)):
 			quickslot_auto_badges[index].text = "AUTO"
 			button.add_theme_stylebox_override("normal",UI.slot_frame(Color("4db3d5"),true))
@@ -1605,6 +1610,7 @@ func _navigate(section: String) -> void:
 		"post": open_post()
 		"pass": open_pass()
 		"pvp_book": open_pvp_book()
+		"ranking": open_ranking()
 		"log": open_combat_log()
 		"ai_users": open_ai_users()
 		"siege523": open_siege523()
@@ -2238,6 +2244,15 @@ func open_pvp_book() -> void:
 	note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	workspace.mount(note)
 
+## The original 523 랭킹 window (source_main_ranking_window over
+## ai_users.state.exp_ranking). Without its original scenes it only says so.
+func open_ranking() -> void:
+	_open_window("ranking","랭킹","")
+	if _open_original_feature("ranking"):return
+	var note := UI.label("랭킹은 원본 523 UI 팩이 필요합니다.",14,UI.TEXT)
+	note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	workspace.mount(note)
+
 func open_schedule() -> void:
 	_open_window("auto","자동사냥","")
 	if not _open_original_feature("schedule"): open_macro_info()
@@ -2510,7 +2525,7 @@ const MENU_VISIBLE_ROWS: int = 7
 const ORIGINAL_MENU_CELLS: Array[String] = [
 	"crafting","exchange","변신","마법인형","성물",
 	"source_dungeons","attendance","pass","skill_card523","equipment_collections",
-	"clan523","","memory_places","","",
+	"clan523","","memory_places","ranking","",
 	"pvp_book","refine523","post","guardians","emblems",
 	"half_elixir","auto","weapon_mastery","","domination_stone",
 	"titles","","siege523","settings","restart",
@@ -2672,7 +2687,7 @@ func _build_menu_page() -> void:
 	menu_tiles = tiles
 	var menu_pairs: Array = [
 		["crafting","제작"],["exchange","거래소"],["변신","변신"],["마법인형","마법인형"],["성물","성물"],
-		["source_dungeons","던전"],["attendance","출석체크"],["post","우편함"],["pass","패스"],["pvp_book","PvP 도감"],["skill_card523","스킬 카드"],["equipment_collections","장비 컬렉션"],
+		["source_dungeons","던전"],["attendance","출석체크"],["post","우편함"],["pass","패스"],["pvp_book","PvP 도감"],["ranking","랭킹"],["skill_card523","스킬 카드"],["equipment_collections","장비 컬렉션"],
 		["clan523","혈맹"],["memory_places","기억 장소"],["refine523","질서의 연금"],["guardians","수호성"],["emblems","문양"],
 		["half_elixir","하프 엘릭서"],["auto","스케줄" if native else "자동사냥"],["weapon_mastery","무기 숙련"],
 		["domination_stone","지배석"],["titles","작위"],["settings","설정"],["restart","재시작"],["monsterbook523","몬스터 도감"],["siege523","성 관리"],

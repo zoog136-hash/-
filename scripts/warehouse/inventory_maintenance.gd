@@ -89,6 +89,7 @@ func mode_changed(enabled: bool) -> void:
 		if not is_instance_valid(world) or int(world.hp) > 0:
 			var schedule: Dictionary = schedule_settings()
 			var started: bool = schedule[SCHEDULE.STARTED]
+			gem_consent.clear()
 			# Explicitly stopping a paid hunt must not bill its remaining
 			# seconds to a later ordinary AUTO session. Keep time_used.
 			if schedule.phase == "idle" and (started or (was_running and int(schedule.hunt_category) > 0)):
@@ -101,6 +102,8 @@ func mode_changed(enabled: bool) -> void:
 	else:
 		schedule_machine.paused = false
 		schedule_machine.status = ""
+		# AUTO by hand is not the reviewed run (a start sets its own after this).
+		gem_consent.clear()
 		# 스케줄 시작 전 부족한 소모품 구매 먼저 시작 (schedule start = AUTO on).
 		if schedule_enabled() and not reconnect_wait:
 			var no_way_back: String = TOWER_RETURN.warning(world) if is_instance_valid(world) else ""
@@ -181,6 +184,7 @@ func reset_session() -> void:
 	schedule_machine.waiting_block = ""
 	_time_last_unix = 0
 	potion_waived = false
+	gem_consent.clear()
 
 func _stop_walk() -> void:
 	# Only stop a route that this controller actually started and still owns.
@@ -417,6 +421,10 @@ var _before_start: Variant = null
 ## The player confirmed starting with no HP potion (UITextData 43941): there is
 ## none to run out of until one is owned again.
 var potion_waived: bool = false
+## The 다이아 the start review showed for the grounds after the first one
+## ({schedule ID: price}). Each pays for one move of the started run; it is
+## never saved, and a stopped or restarted run has none.
+var gem_consent: Dictionary = {}
 
 ## An original UITextData_Korean text, on one line.
 static func ui_text(id: int, fallback: String) -> String:
@@ -432,8 +440,9 @@ func schedule_start_problem(category: int) -> String:
 	if SCHEDULE.time_left(schedule,definitions,schedule_day(),category) == 0: return SCHEDULE.schedule_text("SCHEDULE_LIST_HUNT\\PANEL\\ND_TIMEBAR\\LABEL_MESSAGE","이용 시간 만료")
 	if int(schedule.save_life_percent) > 0 and SCHEDULE.feature(definitions,"save_life") and schedule_hp_at_or_below(int(schedule.save_life_percent)):
 		return ui_text(45074,"자동 귀환 설정된 HP 보다 현재 HP가 부족합니다.")
-	# CancelByOverWeight would stop it right after the paid teleport.
-	if schedule_overweight(): return SCHEDULE.report_text(definitions,SCHEDULE.CANCEL_OVER_WEIGHT)+" · 소지 무게를 줄여 주세요"
+	# CancelByOverWeight would stop it right after the paid teleport, unless the
+	# town step can store or sell something first.
+	if schedule_overweight() and not schedule_stock_pending(schedule): return SCHEDULE.report_text(definitions,SCHEDULE.CANCEL_OVER_WEIGHT)+" · "+WEIGHT_PENALTY.unable_text()
 	return ""
 
 ## 스케줄 시작: the schedule route runs with the saved options from here on.
@@ -464,7 +473,8 @@ func schedule_begin(category: int, no_potion: bool = false) -> Dictionary:
 
 ## The teleport of a begun schedule succeeded and AUTO is on (true), or it did
 ## not start: the settings are as before.
-func schedule_begun(running: bool) -> void:
+func schedule_begun(running: bool, gems: Dictionary = {}) -> void:
+	gem_consent = gems.duplicate() if running else {}
 	if running: schedule_started = true
 	elif _before_start is Dictionary:
 		owner.state["maintenance"] = _before_start
@@ -488,7 +498,8 @@ func schedule_list() -> Array:
 ## The highest-priority ground of the active list that may be hunted now:
 ## {id, link, category, name}, with `report`/`reason` when its cost stops the
 ## schedule and `wait` in a passing state; {} when none is left.
-func schedule_next_ground() -> Dictionary:
+## `asking`: for the start review, which shows each 다이아 price first.
+func schedule_next_ground(asking: bool = false) -> Dictionary:
 	if not world.has_method("auto_hunting_movement_assessment"): return {}
 	var definitions: Dictionary = schedule_definitions()
 	var schedule: Dictionary = schedule_settings()
@@ -498,7 +509,7 @@ func schedule_next_ground() -> Dictionary:
 		var entry: Dictionary = world.auto_hunting_schedule.destination(id)
 		if entry.is_empty() or SCHEDULE.time_left(schedule,definitions,schedule_day(),int(entry.category.ID)) == 0: continue
 		var link: int = int(entry.destinations[0].link.ID)
-		var assessed: Dictionary = world.auto_hunting_movement_assessment(id,link)
+		var assessed: Dictionary = world.auto_hunting_movement_assessment(id,link,int(entry.teleport.get("TeleportCost",0)) if asking else int(gem_consent.get(id,-1)))
 		var ground: Dictionary = {"id":id,"link":link,"category":int(entry.category.ID),"name":load("res://scripts/ui/original_ui/source_main_schedule_window.gd").entry_name(entry)}
 		var code: String = str(assessed.get("code",""))
 		if assessed.get("ok",false): return ground
@@ -511,8 +522,9 @@ func schedule_next_ground() -> Dictionary:
 func schedule_enter_ground(ground: Dictionary) -> Dictionary:
 	var before: int = int(world.gold)
 	internal_mode_change = true
-	var moved: Dictionary = world.auto_hunting_move(int(ground.id),int(ground.link))
+	var moved: Dictionary = world.auto_hunting_move(int(ground.id),int(ground.link),int(gem_consent.get(int(ground.id),-1)))
 	internal_mode_change = false
+	if moved.get("ok",false) or moved.get("uncertain",false): gem_consent.erase(int(ground.id))
 	if moved.get("ok",false): schedule_report.entered(_now(),str(ground.name),moved,before-int(world.gold))
 	return moved
 
@@ -571,12 +583,8 @@ func schedule_definitions() -> Dictionary:
 func schedule_level() -> int:
 	return int(world.level)
 
-## TWILIGHT approximation of the original over-weight stop: the carried weight
-## reaches the carrying capacity (where the existing encumbrance starts). The
-## original threshold is not in the tables read here.
 var _bag_revision: int=-1
 var _bag_counts: Vector2i=Vector2i.ZERO
-var _bag_weight: int=0
 var _bag_slots: int=0
 
 # AUTO polls can reuse the previous observation until the bag changes.
@@ -587,15 +595,28 @@ func _observe_bag() -> void:
 	if revision is int and revision==_bag_revision and counts==_bag_counts:return
 	_bag_revision=int(revision) if revision is int else -1
 	_bag_counts=counts
-	_bag_weight=world._inventory_weight_units()
 	_bag_slots=_occupied_slots()
 
-func schedule_overweight() -> bool:
-	var capacity: int = int(world._carrying_capacity())
-	if capacity<=0:return false
-	if not world.has_method("_inventory_weight_units"):return int(world._inventory_total_weight())>=capacity
-	_observe_bag()
-	return _bag_weight>=capacity*int(world.carried_weight.scale)
+const WEIGHT_PENALTY = preload("res://scripts/combat/weight_penalty523.gd")
+
+## CancelByOverWeight ("행동 불가"): above the original 82% the character can
+## neither attack nor cast. `hunting` first gives AUTO the moment it takes to
+## cast an ended 디크리즈 웨이트 again.
+func schedule_overweight(hunting: bool = false) -> bool:
+	if world.has_method("over_attack_weight"): return world.auto_over_weight() if hunting else world.over_attack_weight()
+	return WEIGHT_PENALTY.above(world._inventory_total_weight(),world._carrying_capacity())
+
+## A running schedule answers the weight itself on its next check.
+func schedule_handles_weight() -> bool:
+	return schedule_enabled() and not schedule_machine.paused and not reconnect_wait
+
+## Whether the town step would store or sell anything now.
+func schedule_stock_pending(schedule: Dictionary) -> bool:
+	if not (schedule.get("deposit",false) or schedule.get("sell",false)): return false
+	owner.held_names = TOWER_RETURN.held(world,schedule_record_position())
+	var plan: Dictionary = preview(bool(schedule.deposit),bool(schedule.sell))
+	owner.held_names.clear()
+	return plan.get("ok",false) and not plan.cart.is_empty()
 
 ## Occupied bag slots as the existing inventory readout counts them: one per
 ## stack name, one per physical item of a name with physical items. TWILIGHT

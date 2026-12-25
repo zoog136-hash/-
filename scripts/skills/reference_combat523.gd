@@ -17,7 +17,7 @@ static func forward_landing(world: Node, skill: Dictionary, target: TwilightMons
 	var distance: float = clampf(float(skill.get("dash_distance", 140)), 16, 320)
 	if is_instance_valid(target):
 		direction = origin.direction_to(target.global_position)
-		distance = maxf(0, origin.distance_to(target.global_position) - 26.0)
+		distance = maxf(0, origin.distance_to(target.global_position) - float(skill.get("dash_stop", 26.0)))
 	var steps := maxi(1, ceili(distance / 8.0))
 	var landing := origin
 	for step: int in range(1, steps + 1):
@@ -143,12 +143,13 @@ static func pulse(service, name: String, buff: Dictionary, delta: float) -> void
 	var radius: float = float(config.get("radius", 0))
 	if radius <= 0: return
 	var skill: Dictionary = service.catalog.resolve(service.catalog.record_for(str(buff.skill_id)))
-	for target: TwilightMonster in service.targets({"shape":"self_circle","radius":radius,"targets":4},null):
+	for target: TwilightMonster in service.targets({"shape":"self_circle","radius":radius,"targets":int(config.get("targets",4))},null):
 		var amount: int = int(config.get("damage", 0))
 		if amount > 0: target.take_damage(amount, false, "skill_pulse")
 		if not target.dead:
-			service.status.set_modifiers(target, "reference:" + str(buff.skill_id), float(config.interval), config.get("modifiers", {}))
-			if config.has("slow"): target.apply_slow(float(config.interval), float(config.slow))
+			var lasting: float = float(config.get("duration", config.interval))
+			service.status.set_modifiers(target, "reference:" + str(buff.skill_id), lasting, config.get("modifiers", {}))
+			if config.has("slow"): target.apply_slow(lasting, float(config.slow))
 		service._emit_verified_source_effect(skill, "impact", target.combat_hit_position())
 
 static func proc_allowed(skill: Dictionary, target: TwilightMonster, source: Dictionary, attack: Dictionary, world: Node) -> bool:

@@ -300,6 +300,7 @@ func _exercise() -> void:
 	world._load_game(true)
 	await frames(6)
 	check([world.gold, _count(shard)] == after and _ids(boots).is_empty(), "the same after a reload")
+	await _weight_line(boots)
 	await _long_list(boots)
 	# A merchant who only buys shows the panel from the start.
 	await _loot(BOOTS)
@@ -387,3 +388,32 @@ func _rings() -> Array:
 			listed.append(at < store._bag_rows.size() and store.sell_list.index_of(store._bag_rows[at].name, store._bag_rows[at].instance_id) >= 0)
 		out.append([shown, listed])
 	return out
+
+## Above 82% of the carrying weight both carts say 행동불가, and neither does for a
+## character who attacks at any weight.
+func _weight_line(boots: String) -> void:
+	await _loot(BOOTS)
+	if not await _open(_npc("잡화상인"), "heavy"): return
+	var sheet: Dictionary = world.hud.lineage_inventory_ui.character_state
+	var kept: Dictionary = sheet.duplicate()
+	var capacity: float = float(sheet.get("max_weight", sheet.get("carrying_capacity", 0)))
+	sheet["carried_points"] = capacity * 0.9
+	for free: bool in [false, true]:
+		sheet[store.Order.Menu.WEIGHT_RULE.FREE_KEY] = free
+		if not store.sell_list.lines.is_empty():
+			store.sell_list.remove(0)
+			store._show_sell_list()
+		store.order._redraw(store)
+		var buying: Array = _weight_texts(store.order.scene)
+		await _tap_item(boots, _ids(boots)[0])
+		var selling: Array = _weight_texts(store.sell_list.scene)
+		metrics["weight line free=%s" % free] = [buying, selling]
+		check(selling == buying and buying[0] == "90.000%" and buying[1] == ("무게 패널티 없음" if free else str(store.Order.Menu.WEIGHT_RULE.TEXT.original(store.Order.Menu.WEIGHT_RULE.UNABLE_LABEL))), "both carts say the same at 90%%, free=%s: %s %s" % [free, buying, selling])
+	sheet.clear()
+	sheet.merge(kept)
+	store.sell_list.clear()
+	store._show_sell_list()
+
+func _weight_texts(scene: Node2D) -> Array:
+	var cart: Node2D = scene.project_player([66852]).player
+	return [968, 616].map(func(offset: int) -> String: return str(cart.source_nodes[offset].get_meta("source_text").original_options.text))
