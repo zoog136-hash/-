@@ -657,6 +657,7 @@ CHECKS = [
     ('source_full_menu_shell_main_test', []),
     ('promo_code_menu_main_test', []),
     ('source_option_awakening_main_test', []),
+    ('source_card_fusion_review_main_test', []),
     ('option_awakening_all_cards_test', []),
     ('native_advanced_powder_stock_main_test', []),
     ('native_advanced_powder_cold_bag_test', []),
@@ -1982,6 +1983,7 @@ ISOLATED_CHECKS = frozenset({
     'source_item_action_routes_main_test',
     'source_item_visible_action_main_test',
     'source_option_awakening_main_test',
+    'source_card_fusion_review_main_test',
     'source_skill_scroll_drag_main_test',
     'skill_navigation_focus_main_test',
     # Each expects a fresh profile or writes its own saves (registered 2026-12-22).
@@ -3474,6 +3476,7 @@ def main():
                       'source_full_menu_shell_main_test':'SOURCE_FULL_MENU_SHELL_RESULT',
                       'promo_code_menu_main_test':'PROMO_CODE_MENU_MAIN_RESULT',
                       'source_option_awakening_main_test':'SOURCE_OPTION_AWAKENING_RESULT',
+                      'source_card_fusion_review_main_test':'SOURCE_CARD_FUSION_REVIEW_RESULT',
                       'option_awakening_all_cards_test':'OPTION_AWAKENING_ALL_CARDS_RESULT',
                       'native_advanced_powder_stock_main_test':'NATIVE_ADVANCED_POWDER_STOCK_RESULT',
                       'native_advanced_powder_cold_bag_test':'NATIVE_ADVANCED_POWDER_COLD_RESULT',
