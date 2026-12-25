@@ -179,6 +179,27 @@ func amplify_option(id: String) -> int:
 					if str(invoke.kind) == "amplify": _amplify_options[id] = int(invoke.option_id)
 	return _amplify_options[id]
 
+## The InvokeOptions the learned skills can show in a fight now, and the
+## SpellClasses those cast: the passives' and those of every learned buff at
+## this level and with this weapon, worn or not.
+func learned_pictures() -> Dictionary:
+	var catalog = service.catalog
+	var rows: Array = catalog.approx_invoke_list().duplicate()
+	var weapon: int = catalog.source_weapon_type_id()
+	for record: Dictionary in catalog.possible_owned_records():
+		if not catalog.owned(record): continue
+		for buff: int in _skill_buffs(str(record.id), str(record.get("name", ""))):
+			rows.append_array(catalog.source523.approx_level_rows(reader.buff_invokes(buff), int(world.level), weapon, []))
+	var options: Array[int] = []
+	var spells: Array[int] = []
+	for invoke: Dictionary in rows:
+		for id: int in [int(invoke.get("option_id", 0)), int(invoke.get("critical", {}).get("option_id", 0)), int(invoke.get("success", {}).get("option_id", 0))]:
+			if id > 0 and id not in options: options.append(id)
+		for node: Dictionary in invoke.get("nodes", []) + invoke.get("success", {}).get("nodes", []):
+			var spell: int = int(node.get("effect_spell", 0))
+			if spell > 0 and spell not in spells: spells.append(spell)
+	return {"options":options, "spells":spells}
+
 ## What this skill's own buff costs per second, and the spell it ends with.
 func upkeep(id: String, name: String) -> Dictionary:
 	if service == null: return {} # Before the service has set this up.
