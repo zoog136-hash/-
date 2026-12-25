@@ -972,6 +972,7 @@ func _confirm_outcome() -> Dictionary:
 	var effect: Node2D=outcome_input_scene()
 	if effect==null or _roulette==null:return _fail("source_refine_outcome_not_ready")
 	if not _roulette.settled():return _roulette.touch()
+	preload("res://scripts/ui/touch_guard.gd").hold(_hud.get_ref())
 	_outcome=null
 	_roulette=null
 	effect.hide()
@@ -1009,3 +1010,13 @@ func _help() -> Dictionary:
 		_help_box.configure(_pack)
 	if not parent is Node or not _help_box.available(HelpBox.REFINE):return _fail("source_help_box_member_missing")
 	return _help_box.open(parent,HelpBox.REFINE)
+
+## --- Double tap (presentation_skip.gd): the 연금 roulettes ---------------------
+
+func skippable() -> bool:
+	return chaos.skippable() if chaos!=null else _roulette!=null and not _roulette.settled()
+
+func skip_presentation() -> bool:
+	if chaos!=null:return chaos.skip_presentation()
+	_roulette.skip()
+	return true

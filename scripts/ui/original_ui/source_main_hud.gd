@@ -82,6 +82,7 @@ const GROWTH_WINDOW_WARM_MEMBERS: Array[String] = [
 	"UI/SkillTree/SkillTree_Card_Result.csb",
 ]
 const WINDOW_PREWARM=preload("res://scripts/ui/original_ui/source_window_prewarm.gd")
+const WINDOW_SCRIPT_WARM=preload("res://scripts/ui/original_ui/source_window_script_warm.gd")
 var _pack: RefCounted
 var _hud: WeakRef
 var _canvas: WeakRef
@@ -219,6 +220,7 @@ func configure(pack: RefCounted, hud: Node, canvas: Control) -> Dictionary:
 	_design_size=Vector2(float(size_value[0]),float(size_value[1]))
 	if not _design_size.is_finite() or _design_size.x<=0 or _design_size.y<=0:return _fail("source_main_design_size_invalid")
 	_pack=pack
+	_icon_slot_contracts.clear()
 	_hud=weakref(hud)
 	_canvas=weakref(canvas)
 	_capture_existing_controls(hud)
@@ -320,10 +322,23 @@ func configure(pack: RefCounted, hud: Node, canvas: Control) -> Dictionary:
 static func _warn_outdated_pack(hud: Node, pack_info: Dictionary) -> void:
 	PackVersion.warn_once(hud,pack_info)
 
+## Two quick taps skip a running result presentation (presentation_skip.gd).
+const DoubleTap=preload("res://scripts/ui/presentation_skip.gd")
+var _double_tap: RefCounted
+
+## The result screens lie over the windows that opened them.
+func _presenting_windows() -> Array:
+	return _feature_windows.values()+[_orim_result_window,_orim_skill_window,_enchant_window,_refine_window,_production_window,_domination_window]
+
 func _input(event: InputEvent) -> void:
 	if _native_buttons==null or (not event is InputEventScreenTouch and not event is InputEventScreenDrag):return
 	var hud: Node=_hud.get_ref() if _hud!=null else null
 	if hud==null or not is_instance_valid(_coordinates):return
+	if _double_tap==null:_double_tap=DoubleTap.new(_presenting_windows)
+	if _double_tap.tap(event,hud):
+		_cancel_native_buttons()
+		get_viewport().set_input_as_handled()
+		return
 	if character_is_open() and _character_view.personal_page!=null and is_instance_valid(_character_view.personal_page.popup):
 		var page:RefCounted=_character_view.personal_page
 		var modal_buttons:Array=[]
@@ -709,6 +724,7 @@ func _process_step(_delta: float) -> void:
 	if not is_instance_valid(_coordinates):return
 	var hud: Node=_hud.get_ref() if _hud!=null else null
 	if hud==null:return
+	_warm_window_scripts(hud,_delta)
 	# Stage times for the phone record (523.699: hud_main 101 ms/s, no split).
 	var stage: int=FRAME_HITCH.now()
 	if _joystick_view!=null:_joystick_view.refresh()
@@ -774,6 +790,16 @@ func _process_step(_delta: float) -> void:
 		_target_scene=_target_result.scene
 		_target_result.erase("scene")
 
+## Window scripts are read on a worker while the player is in play, so a first
+## open does not compile them inside the tap. A held world (loading, class
+## choice) does not count as play.
+var _window_script_warm:=WINDOW_SCRIPT_WARM.new()
+
+func _warm_window_scripts(hud: Node, delta: float) -> void:
+	if _window_script_warm.done() or hud.get("class_picker_initial")==true:return
+	var world: Node=hud.get_parent()
+	if world!=null and world.is_processing():_window_script_warm.tick(delta)
+
 ## The original HUD buff strip (source_main_buff_strip), mounted on the first
 ## request; null when the pack lacks its records.
 var _buff_strip: RefCounted
@@ -815,8 +841,24 @@ func _quickslot_original_image(row: Dictionary, native_context: Dictionary) -> D
 
 func _native_icon_context(context: Dictionary) -> Dictionary:
 	var result: Dictionary=context.duplicate(true)
-	result["source_slot_contract"]=Scene.external_scene_slot_contract(_pack,str(context.get("member","")),int(context.get("node_offset",-1)))
+	result["source_slot_contract"]=_icon_slot_contract(str(context.get("member","")),int(context.get("node_offset",-1)))
 	return result
+
+## [pack instance, manifest SHA, member, node] -> the authored icon node's own
+## contract. Reading it decodes that member's whole scene record from the pack:
+## once for every slot of every bag line built, before.
+var _icon_slot_contracts: Dictionary={}
+
+func _icon_slot_contract(member: String, node_offset: int) -> Dictionary:
+	var sha: Variant=_pack.get("manifest_sha256") if _pack!=null else null
+	# Only a pinned pack (its manifest SHA in the key) is kept.
+	if not sha is String or (sha as String).length()!=64:return Scene.external_scene_slot_contract(_pack,member,node_offset)
+	var key: Array=[_pack.get_instance_id(),sha,member,node_offset]
+	var kept: Variant=_icon_slot_contracts.get(key)
+	if kept is Dictionary:return (kept as Dictionary).duplicate(true)
+	var contract: Dictionary=Scene.external_scene_slot_contract(_pack,member,node_offset)
+	if contract.get("ok",false):_icon_slot_contracts[key]=contract.duplicate(true)
+	return contract
 
 func refresh_source_icons() -> Dictionary:
 	_icons_refresh_pending=true
@@ -1458,7 +1500,7 @@ func _inventory_model_signature(include_selection: bool=true, include_header: bo
 			count=text.get_slice(" · ",text.get_slice_count(" · ")-1)
 		elif state is Dictionary:
 			count=[state.get("carried_points",state.get("current_weight")),state.get("max_weight"),state.get("carrying_capacity")]
-	return hash([bag.get("inventory_grid_dirty"),bag.get("inventory_list_rebuilds"),bag.get("native_quantity_revision"),bag.get("category_filter"),bag.get("selected_item") if include_selection else null,bag.get("item_notice_revision") if include_selection else null,bag.get("detail_active"),search.text if search is LineEdit else "",grid.columns if grid is GridContainer else 0,state.get("gold") if include_header and state is Dictionary else null,count,state.get("equipped_items") if state is Dictionary else null,state.get("equipped_ammo") if state is Dictionary else null,state.get("item_locks") if state is Dictionary else null,bag.call("extra_worn") if bag.has_method("extra_worn") else null])
+	return hash([bag.get("inventory_grid_dirty"),bag.get("inventory_list_rebuilds"),bag.get("native_quantity_revision"),bag.get("category_filter"),bag.get("selected_item") if include_selection else null,bag.get("item_notice_revision") if include_selection else null,bag.get("detail_active"),search.text if search is LineEdit else "",grid.columns if grid is GridContainer else 0,state.get("gold") if include_header and state is Dictionary else null,count,InventoryView.worn_marks(state.get("equipped_items")) if state is Dictionary else null,state.get("equipped_ammo") if state is Dictionary else null,state.get("item_locks") if state is Dictionary else null,bag.call("extra_worn") if bag.has_method("extra_worn") else null])
 
 ## --- Original 523 domination stone window (source_main_domination_stone_window)
 var _domination_window: RefCounted

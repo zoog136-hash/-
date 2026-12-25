@@ -7,6 +7,7 @@ const OPTION_WARNINGS = preload("res://scripts/ui/original_ui/source_option_warn
 const STAT_EFFECTS523 = preload("res://scripts/progression/stat_effects523.gd")
 const PERIOD_ITEMS = preload("res://scripts/loot/item_period_aliases523.gd")
 const PERIOD_STOCK = preload("res://scripts/loot/item_period_stock523.gd")
+const COUNTED_WATERS = preload("res://scripts/loot/counted_waters523.gd")
 const CHARACTER_ACCOUNT = preload("res://scripts/characters/account_store.gd")
 const CHARACTER_PROFILE = preload("res://scripts/characters/save_profile.gd")
 const ORIGINAL_SKILL_ORIGINS: Array = ["LINEAGEM_20250617","LINEAGEM_CURRENT_LOCAL_20261029","OFFICIAL_REFERENCE_20261029"]
@@ -1641,9 +1642,33 @@ func _checked_worn_stat_row(slot: String, worn: Dictionary) -> Dictionary:
 	# entry passes them by identity and reads just its own values.
 	_worn_stat_rows[slot] = {"uid":uid, "rank":rank, "bless":bless, "digest":patch523_equipment.digest, "locked":locked,
 		"generation":CURRENT523_DEFINITION_ROWS.cache_generation(), "worn":worn.duplicate(false),
-		"record":record if locked else record.duplicate(true), "current":current.duplicate(true) if current is Dictionary else current, "value":value, "native":{}}
+		"record":record if locked else record.duplicate(true), "current":current.duplicate(true) if current is Dictionary else current, "value":value, "native":{},
+		"deep":worn.duplicate(true), "owned":_owned_without_record(owned).duplicate(true), "policy":PATCH523_ENHANCE.policy()}
 	_worn_checked_rows[slot] = [worn, _worn_stat_rows[slot]]
 	return value
+
+func _owned_without_record(owned: Dictionary) -> Dictionary:
+	var rest: Dictionary = owned.duplicate(false)
+	rest.erase("record")
+	return rest
+
+## Test switch: false resolves every worn item again on each full publish.
+var worn_rows_across_publish: bool = true
+
+## A full publish reads everything derived from the equipment again, but an
+## item whose worn entry and physical entry are the ones its row was made from,
+## compared in full (nested lists too), gives the same row. Its other inputs
+## are compared by _checked_worn_stat_row when this publish reads it.
+func _invalidate_equipment_for_publish() -> void:
+	var rows: Dictionary = {}
+	if worn_rows_across_publish:
+		var policy: Variant = PATCH523_ENHANCE.policy()
+		for slot: String in _worn_stat_rows:
+			var row: Dictionary = _worn_stat_rows[slot]
+			var owned: Variant = item_instances.get(row.uid)
+			if owned is Dictionary and row.deep == equipped_items.get(slot) and is_same(row.policy, policy) and row.owned == _owned_without_record(owned): rows[slot] = row
+	_invalidate_equipment_static()
+	_worn_stat_rows.merge(rows)
 
 func _equipment_record_for_stats(slot: String, worn: Dictionary) -> Dictionary:
 	if _stat_memo_depth == 0: return _worn_stat_row(slot, worn)
@@ -5650,6 +5675,7 @@ func _collect_ground_drop_timed(drop: Button) -> bool:
 			var inventory_key: String=wallet_item if not wallet_item.is_empty() else str(record.item_name)
 			mark_ownership_changed()
 			inventory[inventory_key]=int(inventory.get(inventory_key,0))+int(record.quantity)
+			if record.has("physical_item"):COUNTED_WATERS.settle(self,inventory_key,inventory,item_instances,[str(record.physical_item.id)],int(record.quantity))
 	phase=FRAME_HITCH.detail_next("loot.pickup_grant",phase)
 	var item_name: String=str(record.item_name)
 	var quantity: int=int(record.quantity)
@@ -7963,6 +7989,9 @@ func _enhancement_candidate_rows(kind: String, mode: String, scroll_name: String
 	var element: String=PATCH523_ENHANCE_SOURCE.scroll_element(physical_scroll) if elemental else ""
 	var target_kind: String="weapon" if elemental else kind
 	var seal_id: String = _seal_scroll_id(scroll) if kind=="source" else ""
+	# One list asks with one scroll and nothing changes between its rows: what
+	# depends on the scroll alone is looked up for the first row only.
+	var scroll_facts: Dictionary={}
 	var names: Array = item_instances.keys()
 	names.sort()
 	for value: Variant in names:
@@ -7970,10 +7999,8 @@ func _enhancement_candidate_rows(kind: String, mode: String, scroll_name: String
 		var item_name: String = str((item_instances[instance_id] as Dictionary).get("name", ""))
 		if int(inventory.get(item_name, 0)) <= 0:
 			continue
-		var record: Dictionary = _find_catalog_item_record(item_name)
 		var pinned: Variant = (item_instances[instance_id] as Dictionary).get("record", {})
-		if pinned is Dictionary and not (pinned as Dictionary).is_empty():
-			record = pinned as Dictionary
+		var record: Dictionary = pinned as Dictionary if pinned is Dictionary and not (pinned as Dictionary).is_empty() else _find_catalog_item_record(item_name)
 		if record.is_empty() or RETIRED_ITEMS.record(record) or (kind!="source" and _enhancement_kind_for_record(record) != target_kind):
 			continue
 		var receipt: Dictionary=item_instances[instance_id]
@@ -7982,7 +8009,7 @@ func _enhancement_candidate_rows(kind: String, mode: String, scroll_name: String
 		if elemental:
 			if not _elemental_enhancement_target(receipt,element,instance_id):continue
 			level_value=int(receipt.get("element_level",0))
-		var source_rule: Dictionary=_source_enhancement_rule(record,level_value,mode,scroll_name,receipt,physical_scroll,token)
+		var source_rule: Dictionary=_source_enhancement_rule(record,level_value,mode,scroll_name,receipt,physical_scroll,token,scroll_facts)
 		if elemental and not _elemental_enhancement_rule_valid(source_rule):continue
 		var seal: bool = not seal_id.is_empty() and _compiled_seal_target(receipt)
 		if seal:
@@ -8009,7 +8036,7 @@ func _enhancement_candidate_rows(kind: String, mode: String, scroll_name: String
 			"target_id":item_name + "@@@" + instance_id,
 			"seal":seal,
 			"level": level_value,
-			"safe_level": int(chance.get("safe_level",_safe_enhancement_level(kind))),
+			"safe_level": int(chance.safe_level) if chance.has("safe_level") else _safe_enhancement_level(kind),
 			"elemental":elemental,
 			"success_chance": float(chance.get("success", 0.0)),
 			"no_change_chance": float(chance.get("no_change", 0.0)),
@@ -8094,7 +8121,7 @@ func enhancement_multi_allowed(scroll_name: String) -> bool:
 	if id.is_empty():id=str(ENHANCEMENT_SCROLL_ALIASES.get(scroll_name,""))
 	return ENHANCEMENT_SCREEN.multi_usable(int(id))
 
-func _source_enhancement_rule(record: Dictionary, current_level: int, mode: String, scroll_name: String = "", physical: Dictionary = {}, scroll_override: Dictionary = {}, token: bool=false) -> Dictionary:
+func _source_enhancement_rule(record: Dictionary, current_level: int, mode: String, scroll_name: String = "", physical: Dictionary = {}, scroll_override: Dictionary = {}, token: bool=false, scroll_facts: Variant=null) -> Dictionary:
 	if RETIRED_ITEMS.record(record):return {"source_rule":true,"success":0.0,"reason":RETIRED_ITEMS.REASON}
 	if not physical.is_empty() and physical.has("sourceId") and str(physical.sourceId)!=str(record.get("sourceId","")):
 		var id: String = PATCH523_ENHANCE.item_id(record)
@@ -8112,7 +8139,8 @@ func _source_enhancement_rule(record: Dictionary, current_level: int, mode: Stri
 			scroll = native
 	if RETIRED_ITEMS.record(scroll):return {"source_rule":true,"success":0.0,"reason":RETIRED_ITEMS.REASON}
 	var exact_required: bool=bool(record.get("source_m_native_item",false)) or bool(scroll.get("source_m_native_item",false))
-	var issued: Dictionary=_patch523_expedition_scroll(scroll_name)
+	var issued: Dictionary=scroll_facts.issued if scroll_facts is Dictionary and scroll_facts.has("issued") else _patch523_expedition_scroll(scroll_name)
+	if scroll_facts is Dictionary:scroll_facts["issued"]=issued
 	if issued.get("issued",false) and not issued.get("ok",false):return {"source_rule":true,"success":0.0,"reason":issued.error}
 	var source_id: String=str(issued.source_id) if issued.get("ok",false) else PATCH523_ENHANCE.item_id(scroll)
 	# Exact host scroll aliases preserve existing inventory keys; these map only
@@ -8137,7 +8165,7 @@ func _source_enhancement_rule(record: Dictionary, current_level: int, mode: Stri
 	var dated: Array=[]
 	if exact_required and not issued.get("issued",false) and record.get("source_m_native_item",false):
 		kept_key="%s|%s|%d|%d|%d|%s" % [target_id,source_id,current_level,bless,scroll_bless,token]
-		var kept: Dictionary=_kept_enhancement_rule(kept_key,record,scroll)
+		var kept: Dictionary=_kept_enhancement_rule(kept_key,record,scroll,scroll_facts)
 		if not kept.is_empty():return kept
 	if exact_required and not issued.get("issued",false):
 		# Some original event targets have a numeric enchant family but no
@@ -8170,16 +8198,20 @@ const ENHANCEMENT_RULES_MAX: int=2048
 var _enhancement_rules: Dictionary={}
 var _enhancement_rule_inputs: Array=[]
 
-func _kept_enhancement_rule(key: String, record: Dictionary, scroll: Dictionary) -> Dictionary:
+func _kept_enhancement_rule(key: String, record: Dictionary, scroll: Dictionary, scroll_facts: Variant=null) -> Dictionary:
+	# The same scroll object, already compared by an earlier row of this list
+	# with these very inputs (a call for another scroll replaces them).
+	var compared: bool=scroll_facts is Dictionary and is_same(scroll_facts.get("compared"),scroll) and is_same(scroll_facts.get("inputs"),_enhancement_rule_inputs)
 	var same: bool=_enhancement_rule_inputs.size()==6 and is_same(_enhancement_rule_inputs[0],patch523_equipment) \
 		and _enhancement_rule_inputs[1]==patch523_equipment.digest and _enhancement_rule_inputs[2]==CURRENT523_DEFINITION_ROWS.cache_generation() \
 		and _enhancement_rule_inputs[3]==CURRENT523_DEFINITION_ROWS.verified_key() and is_same(_enhancement_rule_inputs[4],PATCH523_ENHANCE.policy()) \
-		and _enhancement_rule_inputs[5]==scroll
+		and (compared or _enhancement_rule_inputs[5]==scroll)
 	if not same:
 		_enhancement_rules.clear()
 		_enhancement_rule_inputs=[patch523_equipment,patch523_equipment.digest,CURRENT523_DEFINITION_ROWS.cache_generation(),
 			CURRENT523_DEFINITION_ROWS.verified_key(),PATCH523_ENHANCE.policy(),scroll.duplicate(true)]
-		return {}
+	if scroll_facts is Dictionary:scroll_facts.merge({"compared":scroll,"inputs":_enhancement_rule_inputs},true)
+	if not same:return {}
 	var kept: Variant=_enhancement_rules.get(key)
 	if not kept is Array or not (is_same(kept[0],record) or kept[0]==record):return {}
 	for original: Dictionary in kept[2]:
@@ -9970,6 +10002,16 @@ func _warehouse_transfer(item_name: String, quantity: int, direction: String, in
 	if not bool(result.get("ok",false)):
 		hud.show_message(str(result.get("reason","창고 이용에 실패했습니다")))
 		return
+	if not is_equipment and item_name.begins_with(COUNTED_WATERS.LABEL):
+		var bag: Array=[staged_inventory,staged_instances]
+		var vault: Array=[staged_warehouse.stacks,staged_warehouse.instances]
+		var from: Array=bag if direction=="deposit" else vault
+		var to: Array=vault if direction=="deposit" else bag
+		var moved: Variant=COUNTED_WATERS.carry(self,item_name,quantity,instance_id,from[0],from[1],to[1])
+		if moved==null:
+			hud.show_message("잠긴 아이템은 이동할 수 없습니다")
+			return
+		COUNTED_WATERS.settle(self,item_name,to[0],to[1],moved,quantity)
 	if _save_game(true,{"inventory":staged_inventory,"item_instances":staged_instances,"warehouse":staged_warehouse.snapshot()})!=OK:
 		hud.show_message("창고 저장 실패 · 소지품·창고 보존");return
 	inventory=staged_inventory;item_instances=staged_instances;warehouse.stacks=staged_warehouse.stacks;warehouse.instances=staged_warehouse.instances
@@ -10626,7 +10668,7 @@ func _publish_player_hud(fold_native_stacks:bool, timed_buff:bool=false, refresh
 		_publish_bag_titles()
 		# Equipment and ownership transactions publish through this entry point.
 		var invalidate_started: int=FRAME_HITCH.now()
-		_invalidate_equipment_static()
+		_invalidate_equipment_for_publish()
 		FRAME_HITCH.detail("hud.titles_invalidate",invalidate_started)
 		phase=FRAME_HITCH.detail_next("hud.publish_titles",phase)
 		if fold_native_stacks:_merge_native_stacks()
@@ -11133,8 +11175,10 @@ func _prepare_patch523_item_save_backup() -> Error:
 	if source_item_backup_checked_path == target: return OK
 	if FileAccess.file_exists(target):
 		var bytes: PackedByteArray = FileAccess.get_file_as_bytes(target)
-		var existing: Variant = JSON.parse_string(bytes.get_string_from_utf8())
-		if not existing is Dictionary: return ERR_FILE_CORRUPT
+		# JSON.parse_string() emits an engine ERROR on a save cut short even if handled.
+		var parser := JSON.new()
+		if parser.parse(bytes.get_string_from_utf8()) != OK or not parser.data is Dictionary: return ERR_FILE_CORRUPT
+		var existing: Dictionary = parser.data
 		# JSON reads every number back as a float (source_bytes 25031173.0,
 		# registered_count 18638.0), so the saved marker never == the live
 		# identity and every start copied the whole save to a new
@@ -12276,6 +12320,9 @@ func _load_game_steps(quiet: bool, boot_frames: bool) -> void:
 	legacy_item_marker=(legacy_items.get("marker",{}) as Dictionary).duplicate(true)
 	if not legacy_items.get("ok",false):hud.append_log("이전 아이템 523 교체 보류 · %s · 기존 아이템 보존" % str(legacy_items.get("error","")))
 	elif legacy_items.get("changed",false):hud.append_log("이전 아이템 %d종을 같은 이름의 523 원본으로 교체 · 같은 이름의 원본이 없는 %d종 삭제(백업 보존) · %d종 보류" % [int(legacy_item_marker.migrated_count),int(legacy_item_marker.get("deleted_count",0)),int(legacy_item_marker.unmatched_count)])
+	var waters: Dictionary=COUNTED_WATERS.fold(self,loaded_save_file,original_save_bytes,PERIOD_STOCK)
+	if not str(waters.problem).is_empty():hud.append_log("축복의 성수 묶음 정리 보류 · %s · 아이템은 그대로입니다" % str(waters.problem))
+	for surplus: String in waters.surplus:hud.append_log("축복의 성수 묶음 정리 · %s · 창고에 맡긴 만큼 남은 기록 제거" % surplus)
 	_migrate_patch523_physical_records()
 	_sync_item_instances()
 	_normalize_equipment_slots()
@@ -13506,7 +13553,7 @@ func _quickslot_toggle_state(skill: Dictionary) -> int:
 	var resolved: Dictionary = original_skills.catalog.resolve(skill) if skill.get("origin","") in ORIGINAL_SKILL_ORIGINS else skill
 	match str(resolved.get("mode","")):
 		"source_toggle": return 1 if original_skills.progression.is_on(skill) else 0
-		"toggle_proc": return 1 if bool(original_skills.toggles.get(str(resolved.get("id", skill.get("id",""))),false)) else 0
+		"toggle_proc": return 1 if original_skills.original_procs.is_on(str(resolved.get("id", skill.get("id","")))) else 0
 	return -1
 
 ## The AUTO pull of an ON/OFF skill slot switches the skill itself with the
@@ -15027,7 +15074,7 @@ func _equip_or_acquire_item(record: Dictionary, add_to_inventory: bool = true, r
 	if add_to_inventory:
 		mark_ownership_changed()
 		inventory[item_name] = int(inventory.get(item_name, 0)) + 1
-		if growth.source523.material({"name":item_name,"record":record}):
+		if growth.source523.material({"name":item_name,"record":record}) and COUNTED_WATERS.needs_entry(record,item_instances):
 			var symbol_physical_id: String = str(next_item_instance_id)
 			while item_instances.has(symbol_physical_id):
 				next_item_instance_id += 1

@@ -118,8 +118,8 @@ func run() -> void:
 	var scoped_save: Dictionary = restored.export_state()
 	scoped_save.selected_id=int(scoped.id)
 	check(restored.accept_load({Runtime.SAVE_KEY:scoped_save}) and not restored.stat_record().is_empty(),"admitted server scope activates a saved selection")
-	host.card_collections.set_source_server_context({})
-	check(restored.stat_record().is_empty() and restored.progress.selected_id==int(scoped.id),"removing the server scope suspends an active selection")
+	host.card_collections.set_source_server_context({"source_snapshot":"base508","ServiceRegionCode":"KR","WorldNo":999999})
+	check(restored.stat_record().is_empty() and restored.progress.selected_id==int(scoped.id),"a declared world outside the server set suspends an active selection")
 	host.card_collections.set_source_server_context(scoped_profile)
 	check(not restored.stat_record().is_empty(),"restoring the same scope resumes the saved selection")
 	var damaged: Dictionary=runtime.export_state();damaged.selected_id="64"

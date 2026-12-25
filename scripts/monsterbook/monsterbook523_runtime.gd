@@ -306,6 +306,7 @@ func stat_record() -> Dictionary:
 	return record
 
 func catalog_bonus(key: String) -> int:
+	if key not in ["weightBonus","pve_damage_reduction","damage_reduction_pct","pve_damage_reduction_pct"]: return 0
 	var stats := extra_stats()
 	if key == "pve_damage_reduction_pct": return int(stats.get(key,0)) + int(stats.get("damage_reduction_pct",0))
 	return int(stats.get(key,0)) if key in ["weightBonus","pve_damage_reduction","damage_reduction_pct"] else 0

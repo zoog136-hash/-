@@ -92,8 +92,6 @@ func _main() -> void:
 			var input: Control = screen._scene.get_node("EnchantResultScreenTouch")
 			var center: Vector2 = input.get_global_transform_with_canvas() * (input.size * 0.5)
 			await _touch(center)
-			await _watch(120)
-			await _touch(center)
 			await _watch(40)
 		elif window.is_presenting():
 			await _touch(_point(window, "Nd_Enchant_Btn/Nd_Enchant/Btn_Enchant"))

@@ -318,6 +318,7 @@ static func proc_rows(record: Dictionary,skill: Dictionary,service: Variant,body
 	var rows: Array=[]
 	if toggle or form:rows.append(["상태","ON" if (service.attack_forms.is_on(id) if form else service.original_procs.is_on(id)) else "OFF"])
 	if form:rows.append(["전환","퀵슬롯을 위로 끌기"])
+	elif skill.has("switch523"):rows.append(["전환","퀵슬롯에 등록해 켜고 끄기"])
 	for item: String in skill.get("proc_items",{}):
 		if not body.contains(item):rows.append(["재료","%s %d개" % [item,int(skill["proc_items"][item])]])
 	var title: String="조건"

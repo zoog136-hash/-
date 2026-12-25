@@ -201,7 +201,9 @@ func pays_from_a_stack(key: String, target: TwilightMonster, item: String, cost:
 	world.deferred_save.cancel()
 	var written: String = FileAccess.get_md5(world.save_path())
 	world.quest_service.save_blocked = true
+	world.hud.message_label.text = ""
 	check(not until(key, target, 400, kind) and in_stacks(name) == amount and int(world.inventory[name]) == amount, "a refused payment: no proc, nothing taken")
+	check(world.hud.message_label.text.is_empty(), "and no shortage told with the material held: " + world.hud.message_label.text)
 	world.quest_service.save_blocked = false
 	check(not world.deferred_save.pending(), "and nothing to write")
 	for left: int in [cost * 3 - 1, cost * 2 - 1, cost - 1]:
