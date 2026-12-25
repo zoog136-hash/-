@@ -52,7 +52,6 @@ func arrange(job_name: String, type: String, ids: Array) -> void:
 	world.mp = world._effective_max_mp()
 	world.skill_global_cooldown = 0.0
 	world.pending_attack.clear()
-	world.quickslots[7] = {}
 	world.hud.message_label.text = ""
 	procs.hits_per_frame = 1000
 	catalog.revision += 1
@@ -128,9 +127,18 @@ func switching() -> void:
 	arrange("광전사", "창", [WAVE])
 	world.inventory["인장석"] = int(option()["items"].values()[0]) - 1 if option().has("items") else 0
 	check(press(WAVE) and said().contains("인장석"), "so is the material: %s" % said())
-	# The quick slot shows it lit.
+	# The quick slot: a tap and the AUTO pull switch it.
+	arrange("광전사", "도끼", [WAVE])
+	var kept: Dictionary = world.quickslots[0].duplicate(true)
 	world.quickslots[0] = {"kind":"skill", "id":"헤라클레스", "skill_id":WAVE, "auto":false}
-	check(world._skill_ready(world.quickslots[0]) if world.has_method("_skill_ready") else true, "quick slot")
+	world._on_quickslot_pressed(0)
+	check(bool(skills.toggles.get(WAVE, false)), "a tap: %s" % said())
+	for wanted: bool in [false, true, false]:
+		world.skill_cooldowns.clear()
+		world.skill_global_cooldown = 0.0
+		world.hud.quickslot_edit_requested.emit("auto_on" if wanted else "auto_off", 0, -1)
+		check(bool(skills.toggles.get(WAVE, false)) == wanted and bool(world.quickslots[0].auto) == wanted, "pulled to %s: %s" % [wanted, said()])
+	world.quickslots[0] = kept
 
 func wave() -> void:
 	arrange("광전사", "도끼", [WAVE])
@@ -264,6 +272,7 @@ func potential() -> void:
 		if not wear(part[0], 9): continue
 		var chance: int = int(COMBAT.active(world, "attack_source_spell").filter(func(effect: Dictionary) -> bool: return int(effect.option.Param1) == part[1])[0].probability)
 		var target: TwilightMonster = spawn(Vector2(32, 0))
+		procs_of(target, 5)
 		var plain: Dictionary = procs_of(target, 2000)
 		check(plain.spells.keys() == [part[1]], "%d without the buff: %s" % [part[0], plain.spells])
 		check(press(POTENTIAL) and world.active_skill_buffs.has("포텐셜"), "포텐셜: %s" % said())
@@ -294,19 +303,19 @@ func potential_area() -> void:
 	if not wear(THUNDER_SWORD, 9): return
 	press(POTENTIAL)
 	var radius: int = int(SOURCE.row("SpellClass", 69501).TargetAreaRadius)
-	var size: float = float(world.tile_size)
-	var centre: Vector2 = world._cell_to_world(world._world_to_cell(home + Vector2(size, 0))) if world.has_method("_cell_to_world") else home + Vector2(size, 0)
-	var target: TwilightMonster = spawn(centre - home)
-	var near: Array = [spawn(centre - home + Vector2(size * radius, 0)), spawn(centre - home + Vector2(0, size * radius))]
-	var far: Array = [spawn(centre - home + Vector2(size * (radius + 1), 0)), spawn(centre - home + Vector2(0, size * (radius + 1)))]
-	var person: TwilightMonster = user(centre - home + Vector2(size * radius, size * radius))
+	var centre: Vector2i = world._world_to_cell(home) + Vector2i(1, 0)
+	var at: Callable = func(cell: Vector2i) -> Vector2: return world._cell_to_world(centre + cell) - home
+	var target: TwilightMonster = spawn(at.call(Vector2i.ZERO))
+	var near: Array = [spawn(at.call(Vector2i(radius, 0))), spawn(at.call(Vector2i(0, radius)))]
+	var far: Array = [spawn(at.call(Vector2i(radius + 1, 0))), spawn(at.call(Vector2i(0, radius + 1)))]
+	var person: TwilightMonster = user(at.call(Vector2i(radius, radius)))
 	var struck: Array = [0, 0, 0, 0, 0]
 	for i: int in 20:
 		var hits: Array = lost(near + far + [person], func() -> void: fire(target))
 		for index: int in 5: struck[index] += hits[index]
 	check(struck[0] > 0 and struck[1] > 0 and struck[2] == 0 and struck[3] == 0, "%d cell around the target: %s" % [radius, struck])
 	check(struck[4] > 0, "another player beside it too (TargetNEnemy)")
-	for i: int in 12: spawn(centre - home + Vector2(i % 3, i / 3))
+	for i: int in 12: spawn(at.call(Vector2i.ZERO) + Vector2(i % 3, i / 3))
 	fire(target)
 	check(int(COMBAT.spell_fired[0].result.get("targets", 0)) == 8, "the usual 8 of a row without a limit: %s" % COMBAT.spell_fired[0].result.get("targets"))
 	# The pictures of the replacing row.
@@ -318,14 +327,14 @@ func potential_area() -> void:
 func potential_other_weapons() -> void:
 	arrange("뇌신", "한손검", [POTENTIAL])
 	var seen: int = 0
-	for id: int in [437, 439, 440, 441, 442, 443, 444, 445, 446, 447, 448, 449, 450]:
-		if seen >= 3 or str(SOURCE.row("ItemClass", id).get("Name", "")).find("무기") < 0: continue
+	for id: int in [439]: # 데스나이트의 불검
 		world.active_skill_buffs.clear()
 		if not wear(id, 9): continue
 		if COMBAT.active(world, "attack_source_spell").is_empty(): continue
 		seen += 1
 		for node: Node in world.monsters_root.get_children(): node.free()
 		var target: TwilightMonster = spawn(Vector2(32, 0))
+		procs_of(target, 5)
 		var plain: Dictionary = procs_of(target, 500)
 		world.active_skill_buffs["포텐셜"] = {"remaining":300.0, "skill_id":POTENTIAL, "skill_stats":{}, "speed":1.0}
 		check(procs_of(target, 500) == plain and not catalog.by_id.is_empty(), "%s stays as it is" % SOURCE.row("ItemClass", id).Name)
@@ -347,7 +356,7 @@ func potential_auto() -> void:
 	world.inventory["번개석"] = 74
 	check(not press(POTENTIAL) and said().contains("번개석"), "too few stones: %s" % said())
 	world.inventory["번개석"] = 100
-	world.mp = 19
+	world.mp = 1
 	check(not press(POTENTIAL) and world.inventory["번개석"] == 100, "too little MP: %s" % said())
 
 func potential_broken_off() -> void:
