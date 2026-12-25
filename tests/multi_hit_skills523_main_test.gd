@@ -514,7 +514,7 @@ const PC_AREA := {"lmref_e4a1c71950a0e431":[3, "99741 TargetLimitCount 2 → 553
 	"lmref_13a1f761c20f0db1":[3, "99011 TargetLimitCount 3, TK 352"],
 	"lmref_118e8fcbce796ace":[4, "87478 TargetLimitCount 3, TK 352, IncludeTargettingTarget=false: the target and 3 others"],
 	"lmref_3165fd34e9bcac3a":[4, "73102 SampleTargetMaxCount 4 (TargetLimitCount 5), TK 352"],
-	"lmref_b864ab63b5fc91ed":[-1, "87228 TK 244 radius 6, no TargetLimitCount/damage row (SpellNode 미해석)"]}
+	"lmref_b864ab63b5fc91ed":[0, "123542 TK 244: enemy users only, monsters are left alone (decided 2026-12-25)"]}
 var pc_area_strict: bool = true
 
 func _affected(target: TwilightMonster, hits_before: int) -> Dictionary:
@@ -576,7 +576,7 @@ func audit_pc_area() -> void:
 			"selected":selected, "affected":affected, "hits_per_monster":hits, "expected":int(PC_AREA[id][0]), "rows":str(PC_AREA[id][1]),
 			"chain":_chain_summary(resolved.get("source_approx523_active",{}).get("child",{})), "area_after_buff":resolved.has("approx_pc_area_after_buff"),
 			"nodes_delta":nodes() - nodes_before, "static_memory_delta_bytes":OS.get_static_memory_usage() - memory_before}
-		if pc_area_strict and int(PC_AREA[id][0]) > 0:
+		if pc_area_strict:
 			check(affected == int(PC_AREA[id][0]), "%s affects %d of 8 monsters, got %d (%s)" % [id, int(PC_AREA[id][0]), affected, str(table[id])])
 			# No SpellAttackMultiple in these rows: one hit per damage row. The
 			# struck target also takes the root row's hit (룬 스트라이크 95742

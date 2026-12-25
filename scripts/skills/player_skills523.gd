@@ -174,6 +174,38 @@ func prepare_estimate(record: Dictionary) -> void:
 	# Feed known native costs into the existing book/material UI as well as cast.
 	record.merge(apply_to(record.duplicate(true), str(record["class"]), false), true)
 
+## The spell that a condition node (SpellCompositionNode 1072, 1132, 1142) runs
+## as the skill's effect: 썬더 그랩 122872, with 임팩트 learned 64961; 브레스 스턴
+## 123682; 아수라 123542. "effect_spell523" names it, in estimated_nodes523.json
+## or in the upgrade's patch; its own rows give the range, the damage, the
+## control and the debuff. Cost, reuse and learning stay with the skill's row.
+## Its follow-up casts (Success / FailChangeSpellClassID) are not opened.
+func apply_effect_spell(record: Dictionary) -> void:
+	var spell_id: int = int(record.get("effect_spell523", 0))
+	if spell_id <= 0 or not record.has("estimated523") or not str(record.get("source523_block_reason", "")).is_empty(): return
+	var row: Dictionary = SOURCE_ROWS.row("SpellClass", spell_id)
+	if row.is_empty() or row.get("TestSpell") != false: return
+	var text: String = ""
+	if str(record.get("mode", "")) == "buff":
+		var area: Dictionary = AREA_BUNDLE.users_area(self, row)
+		if area.is_empty(): return
+		record["approx_pc_area_after_buff"] = area
+		text = str(area.text)
+	else:
+		var child: Dictionary = follow_chain(spell_id, 0, {})
+		if child.has("reason"): return
+		for key: String in STATUS_FIELDS: record.erase(key)
+		record["power"] = 0
+		_replace_hit(record, child, "status", row, {})
+		(record.debuff as Dictionary).merge(AREA_BUNDLE.user_rows(self, int(record.source_debuff.buff_id)), true)
+		if _spell_value(spell_id, "IgnoreAttackResult") == 1: record["ignore_attack_result"] = true
+		if int(row.get("CastRange", 0)) > 0: record["range"] = float(row.CastRange) * 32.0
+		text = AREA_BUNDLE.debuff_text(record, float(record.status_chance), record.duration_bounds, record.debuff)
+	if has_effect_sprite(row): record["source523_effect_row"] = row
+	record["desc"] = "%s %s" % [str(record.estimated523.summary), text]
+	record.estimated523["summary"] = record.desc
+	if record.get("source523", {}).has("estimated"): record.source523.estimated["summary"] = record.desc
+
 ## 추정: the spell a composition node picks is not in the tables, so its damage
 ## and status are read from another original spell of the same effect
 ## ("effect_spell": 엘리멘탈 스턴 45192 -> 45302, its copy for 매직 미러, the same
@@ -943,6 +975,19 @@ static func _after_landing(chain: Dictionary, spell_id: int) -> void:
 		if str(cursor.get("effect","")) not in SELF_EFFECTS: cursor["after_landing"] = cursor.get("after_landing",[]) + [spell_id]
 		cursor = cursor.get("next",{})
 
+## The same for the strike an evasion opens (88902 -> 39831 -> 65121): its links
+## carry the condition 5/1, which _follows_landing leaves as it is for every
+## other spell. TWILIGHT 해석 (coordinator decision 2026-12-25).
+static func stage_follows_landing(child: Dictionary) -> Dictionary:
+	var result: Dictionary = child.duplicate(true)
+	var cursor: Dictionary = result
+	while cursor.has("next"):
+		if str(cursor.effect) == "debuff" and float(cursor.get("hit_chance", 1.0)) < 1.0:
+			cursor["landing"] = int(cursor.spell_id)
+			_after_landing(cursor.next, int(cursor.spell_id))
+		cursor = cursor.next
+	return result
+
 ## Applications of NextSpellClassID read as a plain follow-up.
 const FOLLOW_UP_APPLICATIONS: Array = [[0, 0], [1, 1], [5, 1]]
 ## Kinds that never include the caster.
@@ -1249,16 +1294,36 @@ func _apply_original_status_rows(record: Dictionary, spell_id: int) -> void:
 				else: record.erase(key)
 	if record.get("source523") is Dictionary and record.source523.get("applied") is Array: record.source523.applied.append("status_rows")
 
-## The status a counter leaves (패링 87298) has rows of its own: chance, levels,
-## length and slow. The record's duration is the counter buff's. The numbers of
-## the data file hold without the pack.
-func _apply_counter_status(record: Dictionary) -> void:
-	if not record.has("counter_status"): return
-	var status: Dictionary = record.counter_status
-	var spell_id: int = int(status.spell_id)
-	_apply_original_status_rows(status, spell_id)
-	# status_chance is cut to the Max already; the levels are added to the whole base.
-	if status.has("source_debuff"): status["status_chance_base"] = float(_spell_value(spell_id, "SpellHitProbabilityBase", 1000000)) / 1000000.0
+## 패러독스 62954: a contract that leaves the target free inside its circle and
+## holds it when it goes out (ContractDistanceCheck 8 cells -> 93233). The
+## record's own hold goes; the share of the damage it hands over stays its own
+## (reference_damage_link, decided 2026-12-25; the rows say 50 % less, 35 % sent).
+func _apply_distance_contract(record: Dictionary, spell_id: int) -> void:
+	if not record.has("reference_damage_link") or bool(record.get("runtime_blocked", false)): return
+	var contract: Dictionary = invoke_rows.contract(spell_id)
+	if not contract.has("leave"): return
+	var hold: Dictionary = approx_child_spell(int(contract.leave))
+	if str(hold.get("status", "")) != "hold": return
+	var flags: Dictionary = buff_flags(int(hold.buff_id))
+	if flags.has("CannotCastSkill"): hold["with_silence"] = true
+	hold.modifiers.merge(AREA_BUNDLE.user_rows(self, int(hold.buff_id)))
+	var seconds: float = float(contract.seconds)
+	for key: String in STATUS_FIELDS + (["reference_status_duration"] as Array[String]): record.erase(key)
+	record.merge({"mode":"attack", "duration":seconds, "contract523":{"chance":float(contract.chance), "seconds":seconds, "reach":float(contract.cells) * 32.0, "hold":hold, "bind":_contract_bind(spell_id)}}, true)
+	record.merge(level_rows(spell_id), true)
+	record["runtime_desc"] = "대상에게 피해를 주고, 성공하면 %.0f초 동안 내가 받는 피해의 %.0f%%를 대상에게 넘깁니다. 그동안 대상이 %d칸보다 멀어지면 %d초 동안 묶이고 기술을 쓰지 못하며 근거리 피해를 %.0f%% 더 받습니다." % [seconds, float(record.reference_damage_link) * 100.0, int(contract.cells), int(hold.duration[1]), float(hold.modifiers.get("source_melee_taken_pct", 0.0))]
+	record["desc"] = record.runtime_desc
+
+## The debuff a contract keeps on its target (62954 -> 94353 -> 93153: no
+## teleport for 7 s): the rows that only an AI user meets.
+func _contract_bind(spell_id: int) -> Dictionary:
+	for id: int in _chain_spells(spell_id):
+		var seconds: int = _spell_value(id, "SpellDebuffMaxDuration")
+		if seconds <= 0: continue
+		for buff: int in _spell_values(id).get("BuffClassID", []):
+			var rows: Dictionary = AREA_BUNDLE.user_rows(self, buff)
+			if not rows.is_empty(): return {"seconds":float(seconds), "values":rows, "debuff":_source_debuff(buff)}
+	return {}
 
 ## One original status child in the record's own fields: the base spell
 ## (_apply_original_status_rows) and the spell that replaces it (_replace_hit)
@@ -1681,6 +1746,7 @@ func _active_cast(row: Dictionary, swap: Dictionary = {}, placed: bool = false) 
 	if targeting not in [1,2,DIRECTION_TARGETING]: return spec.merged({"reason":"대상 지정 방식 %d" % targeting})
 	var child := approx_child_spell(spell_id, ACTIVE_CHAIN_DEPTH, swap)
 	if child.has("reason"): return spec.merged({"reason":str(child.reason)})
+	child = AREA_BUNDLE.ground(self, child)
 	# A joining row without a count of its own (토마호크 114392): the count is on
 	# the area spell it runs (115262, SampleTargetMaxCount 4).
 	if spec.radius > 0.0 and int(row.get("TargetLimitCount",0)) <= 0 and _spell_value(spell_id, "SampleTargetMaxCount") <= 0 and child.has("pc_area"):
@@ -2013,6 +2079,7 @@ func replace_cast(record: Dictionary, spell_id: int, swap: Dictionary, job: Stri
 		record.source523["cast_range_raw"] = row.CastRange
 		record.source523["replaced_by"] = spell_id
 	var mode: String = str(record.get("mode",""))
+	if mode == "counter": _tell_evade_stage(record, spell_id)
 	# A base kept on its public profile (아머 브레이크: its main row has no
 	# receiver yet) keeps that effect and its upgrade patch.
 	if not spec.has("child") or approx_rules().get("keep_public_profile",{}).has(str(record.get("id",""))):
@@ -2064,6 +2131,16 @@ func replace_cast(record: Dictionary, spell_id: int, swap: Dictionary, job: Stri
 	if below > 0 and below < 100: record["reference_execute_below"] = float(below) / 100.0
 	_replace_range(record, row, true)
 	return true
+
+## The strike an evasion opens on this buff's slot (invoke_rows.evade_stage), in its text.
+func _tell_evade_stage(record: Dictionary, spell_id: int) -> void:
+	var stage: Dictionary = invoke_rows.evade_stage(spell_id)
+	if stage.is_empty(): return
+	var stun: Dictionary = follow_chain(int(stage.spell), ACTIVE_CHAIN_DEPTH, {})
+	while not stun.is_empty() and str(stun.get("status","")) != "stun": stun = stun.get("next",{})
+	if stun.is_empty(): return
+	var text: String = " 회피하면 %.0f초 동안 이 칸으로 적을 공격해 %.0f%% 확률로 %d~%d초 기절시킬 수 있고, %.0f초마다 다시 열립니다." % [float(stage.seconds), float(stun.hit_chance) * 100.0, int(stun.duration[0]), int(stun.duration[1]), float(stage.reuse)]
+	for field: String in ["desc","runtime_desc"]: record[field] = str(record.get(field, record.get("desc",""))) + text
 
 func _replace_range(record: Dictionary, row: Dictionary, approx: bool) -> void:
 	if int(row.get("TargettingTypeID",0)) != 1 and int(row.get("CastRange",0)) > 0: record["range"] = maxf(64.0 if approx else 0.0, float(row.CastRange) * 32.0)
@@ -2199,6 +2276,7 @@ func _open_approx_active(record: Dictionary, spec: Dictionary) -> void:
 			"cleanse": parts.append("상태 이상 해제")
 			"dispel": parts.append("대상 강화 효과 해제")
 			"dash": parts.append("대상에게 이동")
+			"ground": parts.append(str(cursor.text))
 		cursor = cursor.get("next",{})
 	var summary := "액티브 · 원본 523 수치 + TWILIGHT 근사 · " + " → ".join(parts)
 	summary = CLASS_EXTRAS.described(str(record.get("id","")), summary)
@@ -3196,7 +3274,7 @@ func apply_to(record: Dictionary, job: String, upgraded: bool) -> Dictionary:
 			_apply_reference_cast_delay(record, timing)
 			_apply_reference_row_values(record, row)
 			_apply_original_status_rows(record, int(row.ID))
-			_apply_counter_status(record)
+			_apply_distance_contract(record, int(row.ID))
 			if str(record.get("activation","")) == "active" and not bool(record.get("runtime_blocked", false)): _apply_kill_debuff_row(record, int(row.ID))
 			# Coordinator decision 2026-12-10: the bound original spell's
 			# SpellBonus calculation flags are properties of that spell, so a
@@ -3557,7 +3635,7 @@ static func monster_target_kind(kind: String) -> bool:
 static func target_text(source: Dictionary) -> String:
 	if source.get("applied", []).has("heal_dice"): return "자신"
 	if bool(source.get("recovery",{}).get("self_branch",false)):return "자신 (원본 허용 대상 중 자기 분기)"
-	if bool(source.get("estimated_self_only", false)): return "자신 강화 (추정 분기)"
+	if bool(source.get("estimated_self_only", false)): return "자신 · 주변 적 유저"
 	if str(source.target_kind) == "InvisibleAndMeButCompany": return "자신과 주변 은신 대상 (아군 제외)"
 	var kind: String = str(source.get("target_kind", ""))
 	var target: String = {"Me":"자신", "All":"모두", "AllButMe":"자신 제외", "Enemy":"적", "TargetNEnemy":"선택 대상과 적", "AttackableNPC":"공격 가능한 NPC", "Undead":"언데드", "PCButMe":"적 (원본 PvP 대상 · 몬스터에게 적용)", "PCButCompany":"적 (원본 PvP 대상 · 몬스터에게 적용)"}.get(kind, "")

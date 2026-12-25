@@ -117,9 +117,10 @@ static func group_event(world: Node, id: int, point: Vector2, facing: int) -> bo
 
 ## 패링 (투사): the parry of a melee or a ranged attack, on the player
 ## (InvokeOption 39 Defence_PhysicalDamage_Evasion, TargetEffectSpriteGroupID).
-## Its critical one (option 15378, group 18) has no event of its own here.
+## A critical one (15378 / 15428, group 18) is drawn in its place (추정: the
+## tables do not say whether both are).
 const PARRY := "lmref_2cb13ca603ee3b56"
-const PARRY_OPTIONS := {"melee":15368, "ranged":15398}
+const PARRY_OPTIONS := {"melee":15368, "ranged":15398, "critical_melee":15378, "critical_ranged":15428}
 static var _parry_groups: Dictionary = {} # kind -> group
 static var _parry_ask_at: int = 0
 static func parry_group(kind: String) -> int:
@@ -129,7 +130,8 @@ static func parry_group(kind: String) -> int:
 		_parry_groups[kind] = int(row.get("TargetEffectSpriteGroupID", 0))
 	return _parry_groups[kind]
 
-static func parried(world: Node, foe: Node2D, kind: String) -> bool:
+static func parried(world: Node, foe: Node2D, kind: String, critical: bool = false) -> bool:
+	if critical: kind = "critical_" + kind
 	if not PARRY_OPTIONS.has(kind) or Time.get_ticks_msec() < _parry_ask_at: return false
 	var id: int = parry_group(kind)
 	if id <= 0: # no pack: looking for it takes 0.4 ms, not at every parry
