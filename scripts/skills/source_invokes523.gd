@@ -90,8 +90,7 @@ func _refresh() -> void:
 		var ids: Array = [int(buff.invoke_buff)] if buff.has("invoke_buff") else _skill_buffs(id, name)
 		# A cast buff waits while its skill cannot be used (weapon, level, prerequisite).
 		var usable: bool = buff.has("invoke_buff") or ids.is_empty() or catalog.enabled(catalog.record_for(id))
-		for buff_id: int in ids:
-			var rows: Array = reader.buff_invokes(buff_id)
+		for rows: Array in ids.map(func(buff_id: int) -> Array: return reader.buff_invokes(buff_id)) + [reader.unlinked_invokes(id)]:
 			for invoke: Dictionary in rows: _kinds_of.get_or_add(id, {})[str(invoke.kind)] = true
 			if not usable: continue
 			for invoke: Dictionary in catalog.source523.approx_level_rows(rows, int(world.level), catalog.source_weapon_type_id(), []): entries.append(invoke.merged({"skill_id":id}))
@@ -340,6 +339,13 @@ func answer(invoke: Dictionary, attacker: TwilightMonster) -> bool:
 		run(str(invoke.skill_id), invoke.success.nodes, attacker)
 	service.counter_depth -= 1
 	return true
+
+## The critical option of the skill that has just evaded this attack, when its
+## chance holds, {} otherwise: 패링 15378 / 15488 (melee), 15428 / 15478 (ranged).
+func critical_evasion(id: String, attacker: TwilightMonster, kind: String) -> Dictionary:
+	for invoke: Dictionary in peek("evade_critical"):
+		if str(invoke.skill_id) == id and _received(invoke, attacker, kind): return invoke if _rolls(invoke) else {}
+	return {}
 
 func _count(invoke: Dictionary) -> void:
 	var key: String = "invoke:%d" % int(invoke.option_id)

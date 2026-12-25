@@ -1,12 +1,15 @@
 extends RefCounted
 ## 썬더 그랩, 브레스 스턴 and 아수라 on the effect spells their condition nodes
-## run: 122872, 64961 (임팩트), 123682 and 123542, every number read from them.
+## run: 122872, 64961 (임팩트), 123682 and 123542, every number read from them;
+## the critical parry of 패링 (InvokeOption 15378 -> 87898 -> 87308 -> 87298).
 const JOB := "투사"
 const GRAB := "썬더 그랩"
 const IMPACT := "썬더 그랩(임팩트)"
 const BREATH := "브레스 스턴"
 const ASURA := "아수라"
 const ASURA_HOLD := 76188
+const PARRY := "패링"
+const CRITICAL := {"melee":[15378, 15488], "ranged":[15428, 15478]}
 var t
 var b: RefCounted
 
@@ -18,6 +21,8 @@ func run(test) -> void:
 	breath()
 	asura_and_monsters()
 	asura_and_users()
+	critical_parry()
+	critical_parry_on_a_boss()
 
 func learn(names: Array) -> void: t.arrange(names, "체인소드")
 
@@ -241,3 +246,103 @@ func asura_and_users() -> void:
 		t.check(not ai.is_held() and t.skills._drains.is_empty() and before - after <= drained * int(seconds), "it ends with the hold after %.1f s: %d" % [seconds, before - after])
 	b.leave(ai)
 	t.world.ai_users.state.purple.clear()
+
+## Parries of `kind` until `count` of them, criticals told from the others by
+## the option's own count: [parries, criticals].
+func parries(target: TwilightMonster, kind: String, count: int, each: Callable) -> Array:
+	var seen: Array = [0, 0]
+	var key: String = "invoke:%d" % CRITICAL[kind][0]
+	for i: int in count * 20:
+		if seen[0] >= count: break
+		target.hp = target.max_hp
+		var before: int = int(t.skills.event_counts.get(key, 0))
+		if not t.skills.counter(target, kind, 100): continue
+		var critical: bool = int(t.skills.event_counts.get(key, 0)) > before
+		seen[0] += 1
+		seen[1] += int(critical)
+		each.call(critical)
+	return seen
+
+func slowed(target: TwilightMonster) -> bool: return target.source_523_speed_factor() < 1.0
+
+func parrying() -> void:
+	learn([PARRY])
+	b.cast_full(PARRY, null)
+
+## The evasion itself (20 %) and the 0.8 of its answer have no original row and
+## stay. 10 % of the evasions run 87898: a weapon hit and 200, then 87308 stuns
+## for 1 to 2 s, then 87298 slows for 3 s. Another evasion leaves nothing.
+func critical_parry() -> void:
+	parrying()
+	t.check(str(t.resolved(PARRY).desc).contains("%d%% 확률" % roundi(float(b.SOURCE.row("InvokeOption", 15378).Param1) / 10000.0)), "패링 says so: %s" % t.resolved(PARRY).desc)
+	for kind: String in CRITICAL:
+		for option: int in CRITICAL[kind]: t.check(int(b.SOURCE.row("InvokeOption", option).Param1) == 100000 and int(b.SOURCE.row("InvokeOption", option).Param2) == 87898, "%d runs 87898 at 10 %%" % option)
+	var nodes: Array = t.catalog.source523.invoke_rows.nodes(87898)
+	t.check(nodes.map(func(node: Dictionary) -> int: return int(node.spell_id)) == [87898, 87308, 87298], "damage, stun, slow in their order")
+	var target: TwilightMonster = foe()
+	target.defense_value = 0
+	t.world.rng.seed = 523
+	t.success_rate("패링 evasion", 0.2, 1000, func() -> bool: return t.skills.counter(target, "melee", 100))
+	var answer: int = maxi(1, int(t.world._effective_attack() * float(t.resolved(PARRY).counter_multiplier)))
+	for kind: String in CRITICAL:
+		var stuns: Array = []
+		var wrong: Array = [0, 0]
+		var least: Array = [1 << 30]
+		var slows: Array = [0]
+		var seen: Array = parries(target, kind, 1200, func(critical: bool) -> void:
+			var hurt: int = target.max_hp - target.hp
+			if critical:
+				least[0] = mini(least[0], hurt - answer)
+				stuns.append(target.stun_remaining)
+				slows[0] += int(slowed(target))
+				b.live(target, 3.3)
+				wrong[1] += int(not b.free_of_status(target))
+			else: wrong[0] += int(hurt != answer or not b.free_of_status(target)))
+		t.evidence["패링 critical " + kind] = [seen, least, slows]
+		t.check(seen[0] == 1200 and absf(seen[1] - 120.0) < 42.0, "%s: 10 %% of the evasions are critical: %s" % [kind, seen])
+		t.check(wrong[0] == 0, "%s: an ordinary evasion answers with its own damage alone" % kind)
+		t.check(least[0] > int(b.spell(87898, "SpellDamageBase")), "%s: a weapon hit on top of 200: %d" % [kind, least[0]])
+		t.check(stuns.min() >= b.spell(87308, "SpellDebuffMinDuration") and stuns.max() <= b.spell(87308, "SpellDebuffMaxDuration") and stuns.max() - stuns.min() > 0.5, "%s: 87308 stuns every time, %.2f to %.2f s" % [kind, stuns.min(), stuns.max()])
+		t.check(absf(slows[0] - seen[1] * b.by_level(87298, 0)) < 5.0 * sqrt(seen[1] * 0.16) + 1.0, "%s: 87298 slows at its 80 %%: %d of %d" % [kind, slows[0], seen[1]])
+		t.check(wrong[1] == 0, "%s: all of it is over after 3.3 s" % kind)
+	var slow: Dictionary = nodes[-1]
+	for difference: int in [-30, -15, -10, -5, 0, 10]: b.near(t.skills.status.row_chance(slow, float(slow.hit_chance), foe("", 0, difference), t.world), b.by_level(87298, difference), "87298 at %+d levels" % difference)
+	b.near(float(slow.modifiers.source_move_decrease_pct), b.buff(76598, "MoveSpeedDecrease") / 10000.0, "87298 halves the speed")
+	t.check(slow.duration == [3.0, 3.0], "87298 for 3 s: %s" % [slow.duration])
+	var none: Callable = func(_critical: bool) -> void: pass
+	target.dead = true
+	t.check(parries(target, "melee", 20, none) == [0, 0], "nothing of a dead attacker")
+	target.dead = false
+	t.world.active_skill_buffs.clear()
+	t.check(parries(target, "melee", 20, none) == [0, 0], "nor without the buff")
+	# An enemy user meets the same rows.
+	parrying()
+	var ai = b.ai_user(Vector2(40, 0))
+	if ai == null: return
+	ai.monster_level = int(t.world.level)
+	var stunned: Array = [0]
+	var met: Array = parries(ai, "melee", 200, func(critical: bool) -> void:
+		stunned[0] += int(critical and ai.is_stunned())
+		ai.stun_remaining = 0.0)
+	t.check(met[1] > 5 and stunned[0] == met[1], "an AI user is stunned too: %s" % [met])
+	b.leave(ai)
+
+func critical_parry_on_a_boss() -> void:
+	parrying()
+	var rules: Dictionary = t.skills.status.rules
+	var boss: TwilightMonster = foe()
+	boss.is_boss = true
+	var stuns: Array = []
+	var seen: Array = parries(boss, "melee", 2000, func(critical: bool) -> void:
+		if critical and boss.stun_remaining > 0.0: stuns.append(boss.stun_remaining)
+		boss.stun_remaining = 0.0)
+	t.evidence["패링 critical on a boss"] = [seen, stuns.size()]
+	t.check(absf(stuns.size() - seen[1] * float(rules.boss_chance_factor)) < 5.0 * sqrt(seen[1] * 0.23) + 1.0, "a boss is stunned at %d %%: %d of %d" % [roundi(float(rules.boss_chance_factor) * 100.0), stuns.size(), seen[1]])
+	t.check(not stuns.is_empty() and stuns.max() <= 2.0 * float(rules.boss_duration_factor) + 0.001, "and for %.2f s at most" % (2.0 * float(rules.boss_duration_factor)))
+	var immune: TwilightMonster = foe()
+	immune.status_immunities = ["stun"]
+	var held: Array = [0, 0]
+	seen = parries(immune, "melee", 600, func(critical: bool) -> void:
+		held[0] += int(immune.is_stunned())
+		held[1] += int(critical and slowed(immune)))
+	t.check(held[0] == 0 and seen[1] > 20 and held[1] > 0, "an immune one never, it is only slowed: %s of %s" % [held, seen])

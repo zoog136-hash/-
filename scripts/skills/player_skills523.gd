@@ -1281,17 +1281,6 @@ func _apply_original_status_rows(record: Dictionary, spell_id: int) -> void:
 				else: record.erase(key)
 	if record.get("source523") is Dictionary and record.source523.get("applied") is Array: record.source523.applied.append("status_rows")
 
-## The status a counter leaves (패링 87298) has rows of its own: chance, levels,
-## length and slow. The record's duration is the counter buff's. The numbers of
-## the data file hold without the pack.
-func _apply_counter_status(record: Dictionary) -> void:
-	if not record.has("counter_status"): return
-	var status: Dictionary = record.counter_status
-	var spell_id: int = int(status.spell_id)
-	_apply_original_status_rows(status, spell_id)
-	# status_chance is cut to the Max already; the levels are added to the whole base.
-	if status.has("source_debuff"): status["status_chance_base"] = float(_spell_value(spell_id, "SpellHitProbabilityBase", 1000000)) / 1000000.0
-
 ## One original status child in the record's own fields: the base spell
 ## (_apply_original_status_rows) and the spell that replaces it (_replace_hit)
 ## are written alike.
@@ -3228,7 +3217,6 @@ func apply_to(record: Dictionary, job: String, upgraded: bool) -> Dictionary:
 			_apply_reference_cast_delay(record, timing)
 			_apply_reference_row_values(record, row)
 			_apply_original_status_rows(record, int(row.ID))
-			_apply_counter_status(record)
 			if str(record.get("activation","")) == "active" and not bool(record.get("runtime_blocked", false)): _apply_kill_debuff_row(record, int(row.ID))
 			# Coordinator decision 2026-12-10: the bound original spell's
 			# SpellBonus calculation flags are properties of that spell, so a

@@ -3320,7 +3320,8 @@ func counter(attacker: TwilightMonster, kind: String, amount: int) -> bool:
 	_emit_fx(presentation_id(best), "release", world.player.combat_projectile_origin(), Vector2.INF,
 		{"direction":world.player.global_position.direction_to(attacker.global_position)})
 	var id := str(best.id)
-	if id == local_runtime.EVENT_PICTURES.PARRY and not _triggered_fx_hidden(): local_runtime.EVENT_PICTURES.parried(world, attacker, kind)
+	var critical: Dictionary = invokes.critical_evasion(id, attacker, kind)
+	if id == local_runtime.EVENT_PICTURES.PARRY and not _triggered_fx_hidden(): local_runtime.EVENT_PICTURES.parried(world, attacker, kind, not critical.is_empty())
 	var count := int(counter_counts.get(id, 0)) + 1
 	if count >= int(best.get("counter_evades", 1)):
 		counter_counts[id] = 0
@@ -3331,8 +3332,8 @@ func counter(attacker: TwilightMonster, kind: String, amount: int) -> bool:
 			attacker.take_damage(damage, false, "skill_counter")
 		if PUBLIC_COMBAT.uses_local_effect(best):
 			public_combat.contact(self, best, attacker, damage)
-			if best.has("counter_status") and not attacker.dead: status.apply(best.counter_status.merged({"id":id}), attacker, world)
 			if bool(best.get("reference_counter_once", false)): dispel_active_buff(str(best.name))
+		if not critical.is_empty() and not attacker.dead: invokes.cast(critical, attacker)
 		if best.has("counter_option"): invokes.show(int(best.counter_option), attacker, world.player)
 		if id == invokes.COUNTER_MAGIC: world.option_awakening.combat.emit_sprite(world.NATIVE_MANUAL_SCROLLS.COUNTER_MAGIC_SHIELD_SPRITE, world.player)
 		if world.rng.randf() < float(best.get("counter_heal_chance", .2)): heal(best, int(best.get("counter_heal", 0)))
