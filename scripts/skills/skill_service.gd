@@ -3435,8 +3435,6 @@ func auto_wants(skill: Dictionary, target: TwilightMonster = null) -> bool:
 			return _upkeep_problem(skill).is_empty()
 		"summon": return not summons.active() and not world.active_skill_buffs.has(str(skill.name))
 		"status":
-			# 매직 미러: one contract at a time, and each cast costs its materials.
-			if skill.has("source_contract"): return is_instance_valid(target) and not target.dead and not invokes.bound_to(target)
 			# "auto_status_only" (엘리멘탈 스턴): the damage alone is no reason to spend its coins.
 			if _has_status_damage(skill) and not bool(skill.get("auto_status_only", false)): return is_instance_valid(target) and not target.dead
 			if not status.can_affect(skill, target): return false

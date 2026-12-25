@@ -183,8 +183,8 @@ static func victims(service: Object, part: Dictionary) -> Array:
 
 ## One strike of a ground() plate at `at`. No TargetLimitCount row: everyone
 ## inside, a few a frame (original_procs523.line_up). An AI user who is no enemy
-## is left alone (TargetKind 681: enemy PCs) unless the player aimed at that one,
-## which opens the fight as any other cast on a user does.
+## is left alone (TargetKind 681 EnemyPCOrCalypsoTarget) unless the player aimed
+## at that one, which opens the fight as any other cast on a user does.
 static func strike(service: Object, plate: Dictionary) -> void:
 	var node: Dictionary = plate.node
 	var found: Array = service.original_procs._victims({"wave":node.area.merged({"targets":EVERYONE}), "at":plate.at, "direction":Vector2.RIGHT, "option":{"skill":service.catalog.record_for(str(plate.owner))}}, null)
