@@ -4,6 +4,7 @@ extends RefCounted
 ## how they end. The numbers are read from the rows named by ID.
 const JOB := "기사"
 const SOURCE = preload("res://scripts/resources/current523_definition_rows.gd")
+const AI_USER = preload("res://scripts/ai_users/ai_user_actor.gd")
 var t
 
 ## A level-0 row value of a BuffClass ("BuffBonus") or SpellClass ("SpellBonus").
@@ -63,14 +64,18 @@ func run(test) -> void:
 	chains_keep_every_debuff()
 	base_level_rows()
 	movement_and_sight()
+	sight_meets_the_dark_resistance()
+	blind_users_do_not_strike()
 	success_chances()
 	resistances()
 	sleep_and_one_magic_hit()
 	kill_resets()
 	fear_and_domination()
+	domination_spares_users()
 	drain_and_extension()
 	punisher_on_the_target()
 	run_out_and_healing()
+	runs_out_once()
 	reductions_and_elements()
 	kept_and_auto()
 	original_debuffs_add_up()
@@ -157,6 +162,98 @@ func movement_and_sight() -> void:
 	near(target.move_speed / speed, 1.0 - buff(60842, "MoveSpeedDecrease") / 1000000.0, "슬로우 60842 movement")
 	near(modifier(target, "source_attack_speed_pct"), buff(60842, "AttackSpeedBonus") / 10000.0, "슬로우 60842 attack speed")
 	t.check(target.slow_remaining >= 5.0 and target.slow_remaining <= 7.0, "슬로우 5-7 s")
+
+## Of `count` casts, how many leave `done`, with every debuff taken off between.
+func landings(name: String, target: TwilightMonster, count: int, done: Callable) -> int:
+	var landed: int = 0
+	for i: int in count:
+		t.skills.status.clear()
+		cast_full(name, target)
+		landed += int(done.call())
+	return landed
+
+## 쉐도우 블라인드 is no control of the host, but its spell 6641 meets the dark
+## resistance (SpecialResistanceTypeID 5): immunity, resistance and the boss
+## factors hold for it. 아이스 런처 104561 meets ice the same way.
+func sight_meets_the_dark_resistance() -> void:
+	as_class("다크엘프", ["쉐도우 블라인드"], "이도류")
+	var rules: Dictionary = t.skills.status.rules
+	var target := monster()
+	var blind := func() -> bool: return target.source_option_cannot_see()
+	var base: float = spell(6641, "SpellHitProbabilityBase") / 1000000.0
+	t.check(spell(6641, "SpecialResistanceTypeID") == 5.0, "6641 meets the dark resistance")
+	t.world.rng.seed = 523
+	near(landings("쉐도우 블라인드", target, 400, blind) / 400.0, base, "쉐도우 블라인드 lands", 0.15)
+	target.dark_resistance = 50
+	near(landings("쉐도우 블라인드", target, 400, blind) / 400.0, base * 0.5, "half as often at dark resistance 50", 0.2)
+	target.dark_resistance = 0
+	target.is_boss = true
+	near(landings("쉐도우 블라인드", target, 600, blind) / 600.0, base * float(rules.boss_chance_factor), "a boss: the boss chance factor", 0.2)
+	t.check(cast_until("쉐도우 블라인드", target, blind, 400), "it lands on a boss")
+	var held: float = float(t.skills.status.debuffs[target.get_instance_id()].remaining)
+	var factor: float = float(rules.boss_duration_factor)
+	t.check(held >= spell(6641, "SpellDebuffMinDuration") * factor - 0.001 and held <= spell(6641, "SpellDebuffMaxDuration") * factor + 0.001, "a boss is blind %.2f s, the boss duration factor" % held)
+	live(target, held + 0.2)
+	t.check(not target.source_option_cannot_see() and target.source_523_speed_factor() == 1.0, "and sees again")
+	target.dark_resistance = 100
+	t.check(landings("쉐도우 블라인드", target, 100, blind) == 0, "never at dark resistance 100")
+	target.dark_resistance = 0
+	target.status_immunities = ["dark"]
+	t.check(landings("쉐도우 블라인드", target, 200, blind) == 0 and target.source_523_speed_factor() == 1.0, "a boss immune to dark never")
+	free_reuse()
+	t.check(not t.skills.auto_wants(t.record("쉐도우 블라인드"), target), "AUTO does not cast it on an immune target")
+	target.status_immunities = []
+	t.check(t.skills.auto_wants(t.record("쉐도우 블라인드"), target), "but on the others")
+	var ice: Array = debuff_nodes(t.catalog.resolve(t.catalog.by_id["mapspell523_17824"])).filter(func(node: Dictionary) -> bool: return int(node.get("buff_id", 0)) == 83891)
+	if not t.check(not ice.is_empty() and ice.all(func(node: Dictionary) -> bool: return str(node.get("resistance", "")) == "ice"), "아이스 런처 83891 meets ice"): return
+	target = monster()
+	t.skills.approx_cast_child("mapspell523_17824", ice[0], target)
+	t.check(t.skills.status.has_source_debuff(target, 83891), "아이스 런처 83891 lands")
+	target = monster()
+	target.status_immunities = ["ice"]
+	for i: int in 20: t.skills.approx_cast_child("mapspell523_17824", ice[0], target)
+	t.check(not t.skills.status.has_source_debuff(target, 83891), "not on a target immune to ice")
+
+func ai_user(offset: Vector2) -> AI_USER:
+	var user: AI_USER = t.world.ai_users.spawn_one()
+	if not t.check(user != null, "an AI user"): return null
+	user.max_hp = 1000000
+	user.hp = user.max_hp
+	user.foe = null
+	user.foe_kind = ""
+	user.global_position = t.world.player.global_position + offset
+	return user
+
+func leave(user: AI_USER) -> void:
+	t.world.ai_users.actors.erase(user.user_id)
+	user.queue_free()
+
+## CannotSee on an AI user: it drops its foe and starts no attack until it ends.
+func blind_users_do_not_strike() -> void:
+	as_class("다크엘프", ["쉐도우 블라인드"], "이도류")
+	var user: AI_USER = ai_user(Vector2(30, 0))
+	if user == null: return
+	var state = t.world.ai_users.state
+	var strikes := func(seconds: float) -> int:
+		var begun: int = 0
+		var last: int = user.motion.sequence
+		for i: int in int(roundf(seconds * 10.0)):
+			t.world.hp = t.world._effective_max_hp()
+			user.global_position = t.world.player.global_position + Vector2(30, 0)
+			user._physics_process(0.1)
+			if user.motion.sequence != last: begun += 1
+			last = user.motion.sequence
+		return begun
+	t.world.ai_users.on_player_hits_ai(user)
+	t.check(strikes.call(4.0) > 0, "an AI user fights the player back")
+	t.check(cast_until("쉐도우 블라인드", user, func() -> bool: return user.source_option_cannot_see()), "쉐도우 블라인드 on it")
+	t.world.ai_users.on_player_hits_ai(user)
+	t.check(strikes.call(3.5) == 0 and user.source_option_cannot_see() and user.foe == null, "blind, it has no foe and starts no attack")
+	t.pass_time(6.0)
+	t.world.ai_users.on_player_hits_ai(user)
+	t.check(strikes.call(4.0) > 0, "and it fights again afterwards")
+	leave(user)
+	state.purple.clear()
 
 func success_chances() -> void:
 	for entry: Array in [["광전사", "파워 그립", 48611], ["기사", "쇼크 스턴", 82], ["뇌신", "썬더 스턴", 69571], ["신성검사", "세인트 스턴", 41521],
@@ -274,6 +371,30 @@ func fear_and_domination() -> void:
 	near(modifier(target, "source_melee_taken_pct"), buff(66284, "AttackedMeleeDamageScale") / 10000.0, "데스 핸드 melee increase")
 	t.check(target.fear_remaining >= 2.0 and target.fear_remaining <= 4.0, "데스 핸드 2-4 s")
 
+## The strike of a dominated monster is no attack of the player: an AI user next
+## to it is not its side, keeps its HP and the player stays clean.
+func domination_spares_users() -> void:
+	as_class("군주", ["카이저"], "한손검")
+	var target := monster()
+	target.attack_power = 500
+	t.check(cast_until("카이저", target, func() -> bool: return target.is_feared()), "카이저 lands")
+	var user: AI_USER = ai_user(Vector2(70, 0))
+	if user == null: return
+	var state = t.world.ai_users.state
+	state.purple.clear()
+	var before: Array = [state.alignment("player"), int(state.state.player.pk)]
+	t.check(state.innocent("player", user.user_id), "the user beside it is innocent")
+	user.hp = 1
+	for i: int in 3: t.skills._tick_dominated(1.0)
+	t.check(not user.dead and user.hp == 1 and user.foe == null, "the dominated monster leaves the AI user alone")
+	t.check(not state.is_purple("player") and [state.alignment("player"), int(state.state.player.pk)] == before, "no purple name, alignment or PK")
+	user.hp = user.max_hp
+	t.skills.dominated.clear()
+	t.check(cast_until("카이저", user, func() -> bool: return user.is_feared()), "카이저 fears an AI user")
+	t.check(t.skills.dominated.is_empty(), "which strikes nobody in the player's name")
+	leave(user)
+	state.purple.clear()
+
 func drain_and_extension() -> void:
 	as_class("마법사", ["뱀파이어릭 터치"], "지팡이")
 	var target := monster()
@@ -321,6 +442,19 @@ func run_out_and_healing() -> void:
 	t.check(cast_until("데스 브레이커", target, func() -> bool: return target.taunt_remaining > 0), "데스 브레이커 again")
 	var before: int = target.hp
 	t.check(t.skills.reference_npc_healing(target, 1000) == 0 and before - target.hp == 300, "a heal turns into its 30%% beyond 100%% as damage: %d" % (before - target.hp))
+
+## Put on again before it ran out, it still ends once (63644 runs one time).
+func runs_out_once() -> void:
+	as_class("사신", ["데스 브레이커"], "사이드")
+	t.skills.expire_spells.clear()
+	var target := monster()
+	for i: int in 2:
+		t.check(cast_until("데스 브레이커", target, func() -> bool: return target.taunt_remaining > 1.9), "데스 브레이커 lands %d" % i)
+		target.taunt_remaining = 0.0 # the second one is seen by its own forced target
+	t.check(t.skills.expire_spells.size() == 1, "one spell waits: %d" % t.skills.expire_spells.size())
+	target.hp = target.max_hp - 4000
+	var lost_now: int = t.lost([target], func() -> void: t.pass_time(6.2))[0]
+	t.check(lost_now == int(4000 * spell(63644, "SpellDamagePercentByHP") / 1000000.0), "and strikes once: %d" % lost_now)
 
 ## Rows whose skills reach them through another skill's tier: put on by the
 ## original spell itself.
@@ -637,6 +771,8 @@ func every_class_frees_its_targets() -> void:
 					var label: String = "%s %s%s on a %s" % [job, name, " (all learned)" if full else "", kind]
 					var limit: float = longest(debuff_nodes(t.resolved(name)))
 					# 매지컬 샷 picks its bullet by itself: the longest of the three rows.
+					# With every tier learned a hit may also leave a proc's mark (썬더 마크 16 s).
+					if full: limit = maxf(limit, 16.0)
 					if name in GUNNER_CONTROLS: limit = [104681, 104691, 104701].map(func(id: int) -> float: return spell(id, "SpellDebuffMaxDuration")).max()
 					var landed: bool = false
 					for i: int in 60:
@@ -676,14 +812,15 @@ func every_class_frees_its_targets() -> void:
 	t.evidence["never landed in 60"] = never
 	t.evidence["AUTO waited"] = waited
 
-## Two minutes of every control of the class on a boss as soon as its reuse
-## ends: the boss is free most of the time.
+## Two minutes of every control of the class (stun, sleep, hold, fear and the
+## sight 쉐도우 블라인드 takes) on a boss as soon as its reuse ends: the boss is
+## free most of the time.
 func bosses_are_not_chained() -> void:
 	for job: String in CLASS_WEAPONS:
 		as_class(job, [], CLASS_WEAPONS[job])
 		var learned: Array = t.catalog.records.filter(func(record: Dictionary) -> bool: return job in record.get("classes", [])).map(func(record: Dictionary) -> String: return str(record.name))
 		as_class(job, learned, CLASS_WEAPONS[job])
-		var used: Array = debuff_skills(job).filter(func(name: String) -> bool: return weapon_for(job, name) == CLASS_WEAPONS[job] and (name in GUNNER_CONTROLS or debuff_nodes(t.resolved(name)).any(func(node: Dictionary) -> bool: return str(node.get("status", "")) in ["stun", "hold", "fear"])))
+		var used: Array = debuff_skills(job).filter(func(name: String) -> bool: return weapon_for(job, name) == CLASS_WEAPONS[job] and (name in GUNNER_CONTROLS or debuff_nodes(t.resolved(name)).any(func(node: Dictionary) -> bool: return str(node.get("status", "")) in ["stun", "hold", "fear"] or node.get("modifiers", {}).has("source_cannot_see"))))
 		if job == "총사": used = [MAGIC_SHOT]
 		var entry: Array = [job, used, CLASS_WEAPONS[job]]
 		as_class(job, learned, CLASS_WEAPONS[job])
@@ -695,6 +832,7 @@ func bosses_are_not_chained() -> void:
 		var bound: int = 0
 		var longest: int = 0
 		var run_length: int = 0
+		var blind: int = 0
 		for step: int in 1200:
 			for name: String in entry[1]:
 				if t.reuse(name) > 0.0 or t.world.skill_global_cooldown > 0.0: continue
@@ -705,18 +843,19 @@ func bosses_are_not_chained() -> void:
 			live(target, 0.1)
 			for name: Variant in t.world.skill_cooldowns.keys(): t.world.skill_cooldowns[name] = maxf(0.0, float(t.world.skill_cooldowns[name]) - 0.1)
 			t.world.skill_global_cooldown = maxf(0.0, t.world.skill_global_cooldown - 0.1)
-			if target.is_stunned() or target.is_held() or target.is_feared():
+			if target.source_option_cannot_see(): blind += 1
+			if target.is_stunned() or target.is_held() or target.is_feared() or target.source_option_cannot_see():
 				bound += 1
 				run_length += 1
 				longest = maxi(longest, run_length)
 			else: run_length = 0
-		t.evidence["boss bound " + entry[0]] = [bound / 10.0, longest / 10.0]
+		t.evidence["boss bound " + entry[0]] = [bound / 10.0, longest / 10.0, blind / 10.0]
 		var immune := monster()
 		immune.is_boss = true
-		immune.status_immunities = ["stun", "hold", "fear", "silence", "poison", "slow"]
+		immune.status_immunities = ["stun", "hold", "fear", "silence", "poison", "slow", "dark"]
 		for i: int in 30:
 			for name: String in entry[1]: cast_full(name, immune)
-		t.check(not immune.is_stunned() and not immune.is_held() and not immune.is_feared() and not immune.is_silenced() and immune.taunt_remaining == 0.0 and immune.poison_remaining == 0.0, "%s: an immune boss is never bound" % entry[0])
+		t.check(not immune.is_stunned() and not immune.is_held() and not immune.is_feared() and not immune.is_silenced() and not immune.source_option_cannot_see() and immune.source_523_speed_factor() == 1.0 and immune.taunt_remaining == 0.0 and immune.poison_remaining == 0.0, "%s: an immune boss is never bound" % entry[0])
 		t.check(bound < 400, "%s: a boss is bound %.1f of 120 s, at most %.1f s at once" % [entry[0], bound / 10.0, longest / 10.0])
 		live(target, 12.0)
-		t.check(not target.is_stunned() and not target.is_held() and not target.is_feared(), "%s: free afterwards" % entry[0])
+		t.check(not target.is_stunned() and not target.is_held() and not target.is_feared() and not target.source_option_cannot_see(), "%s: free afterwards" % entry[0])

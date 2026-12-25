@@ -1828,17 +1828,25 @@ var last_expire_spell: Dictionary = {}
 func source_status_landed(owner: String, spec: Dictionary, target: TwilightMonster) -> void:
 	if not is_instance_valid(target) or target.dead: return
 	if spec.has("taunt_reach"): target.apply_taunt(maxf(target.taunt_remaining, status.last_duration), int(spec.taunt_reach))
-	if spec.has("on_expire") and expire_spells.size() < MAX_EXPIRE_SPELLS:
+	if spec.has("on_expire"):
 		var entry: Dictionary = {"target":weakref(target), "life_id":target.life_id, "owner":owner, "spec":spec.on_expire}
 		if str(spec.get("status","")) != "stun": entry["remaining"] = status.last_duration
-		expire_spells.append(entry)
-	if float(spec.get("attack_company", 0)) > 0.0 and dominated.size() < MAX_EXPIRE_SPELLS:
+		# Put on again, the debuff still runs out once: when its longer time ends.
+		var held: Array = expire_spells.filter(func(other: Dictionary) -> bool: return other.target.get_ref() == target and other.life_id == entry.life_id and other.spec.spell_id == entry.spec.spell_id)
+		if held.is_empty():
+			if expire_spells.size() < MAX_EXPIRE_SPELLS: expire_spells.append(entry)
+		else:
+			if entry.has("remaining"): entry.remaining = maxf(entry.remaining, float(held[0].get("remaining", 0.0)))
+			held[0].merge(entry, true)
+	# An AI user's own side is no monster: it only fears.
+	if float(spec.get("attack_company", 0)) > 0.0 and not bool(target.get_meta("is_player_combatant", false)) and dominated.size() < MAX_EXPIRE_SPELLS:
 		dominated = dominated.filter(func(entry: Dictionary) -> bool: return entry.target.get_ref() != target)
 		dominated.append({"target":weakref(target), "life_id":target.life_id, "interval":float(spec.attack_company), "clock":float(spec.attack_company), "remaining":status.last_duration})
 
 ## 카이저 76238 AttackRandomCompany: every SpellDebuffInterval the afflicted
 ## monster strikes a random monster in its own attack reach. TWILIGHT: no row
-## holds the damage of that strike, so it is the monster's own attack.
+## holds the damage of that strike, so it is the monster's own attack. An AI
+## user is not of its side, and hitting one here would be the player's PvP.
 var dominated: Array = []
 func _tick_dominated(delta: float) -> void:
 	for index: int in range(dominated.size() - 1, -1, -1):
@@ -1854,7 +1862,7 @@ func _tick_dominated(delta: float) -> void:
 		var near: Array[TwilightMonster] = []
 		var reach: float = maxf(96.0, actor.current_attack_range())
 		for child: Node in world.monsters_root.get_children():
-			if child is TwilightMonster and child != actor and not child.dead and child.global_position.distance_to(actor.global_position) <= reach: near.append(child)
+			if child is TwilightMonster and child != actor and not child.dead and not bool(child.get_meta("is_player_combatant", false)) and child.global_position.distance_to(actor.global_position) <= reach: near.append(child)
 		if near.is_empty(): continue
 		near[world.rng.randi_range(0, near.size() - 1)].take_damage(maxi(1, int(actor.attack_power)), false, "skill_dominated")
 		event_counts["dominated"] = int(event_counts.get("dominated", 0)) + 1
@@ -2995,7 +3003,7 @@ func approx_cast_child(owner: String, child: Dictionary, target: TwilightMonster
 			# (스트라이커 게일 35 / 249 / 59622) stay on the target together.
 			var key: String = _child_key(owner, child)
 			var debuff: Dictionary = child.get("source_debuff", {})
-			if not str(child.get("status","")).is_empty():
+			if not str(child.get("status","")).is_empty() or child.has("resistance"):
 				# TWILIGHT 근사 (4): control rows through the existing status service (resistance, boss factor).
 				var modifiers: Dictionary = child.get("modifiers",{}).duplicate()
 				modifiers.merge(record.get("reference_status_debuff523",{}), false)
@@ -3234,14 +3242,14 @@ static func _cleanse_only(skill: Dictionary) -> bool:
 		and not skill.get("overflow_shield", false) and not skill.get("stealth_after", false)
 
 ## AUTO: a skill that only leaves original debuffs waits while the target has
-## them all.
+## them all or is immune to them.
 func _debuff_held(skill: Dictionary, target: TwilightMonster) -> bool:
-	if status.debuffs.is_empty(): return false
 	if bool(skill.get("reference_debuff_only", false)) and skill.has("source_debuff"): return status.has_source_debuff(target, int(skill.source_debuff.buff_id))
 	var child: Dictionary = skill.get("approx_child", {})
 	if child.is_empty() or skill.has("source_kill_debuff"): return false
 	while not child.is_empty():
-		if str(child.get("effect","")) != "debuff" or _child_allowed(child) and not status.has_source_debuff(target, int(child.get("buff_id",0))): return false
+		if str(child.get("effect","")) != "debuff" or _child_allowed(child) and not status.has_source_debuff(target, int(child.get("buff_id",0))) \
+			and not (child.has("resistance") and not status.can_affect(child, target)): return false
 		child = child.get("next", {})
 	return true
 

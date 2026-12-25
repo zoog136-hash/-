@@ -134,8 +134,8 @@ func has_source_debuff(target: Node, buff_id: int) -> bool:
 	return same_life(entry, target) and entry.sources.values().any(func(held: Dictionary) -> bool: return int(held.get("buff_id", -1)) == buff_id)
 
 ## Original IncreaseDebuffDuration: each listed BuffClass still on the target
-## lasts `seconds` longer, with the control it carries. On a boss a control and
-## its rows last boss_duration_factor of that, as when they were put on.
+## lasts `seconds` longer, with the control it carries. On a boss a control or a
+## resisted debuff lasts boss_duration_factor of that, as when it was put on.
 const CONTROL_TIMERS: Dictionary = {"stun":"stun_remaining", "sleep":"sleep_remaining", "hold":"hold_remaining", "fear":"fear_remaining", "silence":"silence_remaining", "poison":"poison_remaining", "bleed":"bleed_remaining", "slow":"slow_remaining"}
 func extend_source_debuffs(target: Node, seconds: float, buff_ids: Array) -> int:
 	var id: int = target.get_instance_id()
@@ -146,7 +146,7 @@ func extend_source_debuffs(target: Node, seconds: float, buff_ids: Array) -> int
 	for held: Dictionary in entry.sources.values():
 		if not buff_ids.has(int(held.get("buff_id", -1))) or float(held.remaining) <= 0: continue
 		var timer: String = str(CONTROL_TIMERS.get(str(held.get("control", "")), ""))
-		var longer: float = seconds * (float(rules.get("boss_duration_factor", .35)) if not timer.is_empty() and target.get("is_boss") == true else 1.0)
+		var longer: float = seconds * (float(rules.get("boss_duration_factor", .35)) if (not timer.is_empty() or held.has("resisted")) and target.get("is_boss") == true else 1.0)
 		held.remaining = float(held.remaining) + longer
 		count += 1
 		if timer.is_empty() or extended.has(timer) or float(target.get(timer)) <= 0: continue
@@ -300,7 +300,7 @@ func roll_resistance(skill: Dictionary, target: TwilightMonster) -> float:
 
 func can_affect(skill: Dictionary, target: TwilightMonster) -> bool:
 	if not is_instance_valid(target) or target.dead: return false
-	var kind := str(skill.get("status", ""))
+	var kind := str(skill.get("status", resisted_kind(skill)))
 	if kind not in ["stun", "hold", "fear", "silence", "slow", "poison", "bleed", "dark", "ice"] or target.status_immunities.has(kind) or target.status_immunities.has(resisted_kind(skill)): return false
 	if kind != "slow" and roll_resistance(skill,target) >= 100: return false
 	return float(skill.get("status_chance", .6)) > 0
@@ -362,6 +362,12 @@ func apply(skill: Dictionary, target: TwilightMonster, world: Node) -> bool:
 			target.apply_slow(duration, float(skill.get("slow", .6)))
 		"poison": target.apply_poison(duration, int(skill.get("tick_damage", 8)), float(skill.get("tick_interval", 1)))
 		"bleed": target.apply_bleed(duration, int(skill.get("tick_damage", 8)), float(skill.get("tick_interval", 1)))
+		"":
+			# An original debuff without a control (쉐도우 블라인드): its rows alone.
+			if source_debuff.is_empty(): return false
+			source_debuff = source_debuff.duplicate()
+			source_debuff["resisted"] = true
+			return set_source_debuff(target, str(skill.id), duration, skill.get("debuff", {}), source_debuff)
 		_: return false
 	last_duration = duration
 	var source: String = "status:" + str(skill.get("id", kind))
