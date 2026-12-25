@@ -4368,7 +4368,7 @@ func _run_auto_hunt(now_ms: int = -1) -> void:
 	if not automatic: _auto_target_was_explicit = true
 	var ranked: bool = manual_priority != null and world_interactions.primary_is_ranked()
 	if not pending_attack.is_empty():
-		_cancel_auto_roam()
+		if not player.attack_walks: _cancel_auto_roam()
 		return
 	if player.is_stunned() or player.is_feared():
 		_auto_roam_headings.clear()
@@ -14275,6 +14275,8 @@ func _tick_skill_buffs(delta: float, publish: bool = true) -> bool:
 	auto_buff_check_timer = 0.0
 	_refresh_skill_stealth_visual()
 	player.set_skill_speed_multiplier(_active_skill_speed_multiplier())
+	# A buff that ignored a slow has ended under it.
+	if patch523_npc_spells.modifier("MoveSpeedDecrease") > 0.0: _refresh_speed_modifiers()
 	hp = mini(hp, _effective_max_hp())
 	if publish: _publish_timed_buff_hud()
 	return true
@@ -16219,7 +16221,10 @@ func _effective_move_speed_multiplier_uncached() -> float:
 	multiplier *= 1.0 + _active_item_buff_percent("move_speed") / 100.0
 	multiplier *= 1.0+dungeon_play.modifier("move_speed")/100.0
 	multiplier *= _inventory_encumbrance_multiplier()
-	multiplier *= maxf(0.0,1.0-patch523_npc_spells.modifier("MoveSpeedDecrease")/1000000.0)
+	var slowed: float = patch523_npc_spells.modifier("MoveSpeedDecrease")/1000000.0
+	# IgnorePercentOfMoveSpeedDecrease (우라칸 100 %).
+	if slowed > 0.0 and original_skills != null: slowed *= 1.0-clampf(original_skills.stat("slowResistPct")/100.0,0.0,1.0)
+	multiplier *= maxf(0.0,1.0-slowed)
 	return clampf(multiplier, 0.5, 2.5)
 
 func _effective_attack_speed_bonus_percent() -> float:
@@ -17184,11 +17189,13 @@ func _withdraw_player_attack(id: int, kept_buffs: Dictionary = {}) -> void:
 func _queue_player_attack(target: TwilightMonster, kind: String, callback: Callable, duration: float, normal: bool = false, max_range: float = 0.0) -> bool:
 	if _player_attack_gate_refused(target, kind, normal): return false
 	player.cancel_attack()
-	player.clear_click_path()
+	var walks: bool = normal and original_skills != null and original_skills.hit_stat("moveAttack") > 0.0
+	if not walks: player.clear_click_path()
 	var style: String = "magic" if kind == "status" else TwilightAnimationProfile.weapon_style(_current_weapon_type(), kind)
 	var marker: float = player.motion.profile.marker_for(style)
 	var id: int = player.start_combat_attack(target.global_position, duration, style, marker)
 	if id < 0: return false
+	player.attack_walks = walks
 	if original_skills!=null:original_skills.break_attack_buffs()
 	_refresh_skill_stealth_visual()
 	player.motion.weapon_variant = _current_weapon_type()
@@ -17242,7 +17249,7 @@ func _release_player_attack_timed(id: int) -> void:
 	if int(action.generation) != combat_generation or hp <= 0: return
 	if player.is_stunned() or player.is_feared(): return
 	if action.kind == "magic" and player.is_silenced(): return
-	if player.global_position.distance_to(action.start) > 12.0: return
+	if not player.attack_walks and player.global_position.distance_to(action.start) > 12.0: return
 	if _melee_blocked_by_weapon(action.kind): return # equipment changed during wind-up
 	if action.has("area_skill"):
 		original_skills.area_marker(action.area_skill, int(action.generation), action.area_direction)
@@ -17562,7 +17569,8 @@ func refresh_player_name_card() -> void:
 		_player_overhead_key = ""
 	elif player_name_card.get_theme_color("font_color") != color: player_name_card.add_theme_color_override("font_color", color)
 	var clan_name: String = str(clan523.state.get("name", "")) if clan523 != null and clan523.has_clan() else ""
-	if player_name_card.text != character_display_name: player_name_card.text = character_display_name
+	var shown_name: String = player.disguise.shown_name if player.is_disguised() else character_display_name
+	if player_name_card.text != shown_name: player_name_card.text = shown_name
 	if player_clan_card.text != clan_name: player_clan_card.text = clan_name
 	var shown: bool = OPTION_PREFS.character_names()
 	if player_name_card.visible != shown: player_name_card.visible = shown
@@ -17575,7 +17583,7 @@ func refresh_player_name_card() -> void:
 ## top (walking) is ignored so the names do not bounce.
 func _layout_player_overhead() -> void:
 	if not is_instance_valid(player_name_card) or not is_instance_valid(player_clan_card): return
-	var head: float = OVERHEAD.head_y(player, player.get("original_source_preview"))
+	var head: float = OVERHEAD.head_y(player, player.disguise.body if player.is_disguised() else player.get("original_source_preview"))
 	if is_nan(head): head = PLAYER_NAME_CARD_ANCHOR.y
 	var titled: bool = is_instance_valid(title_badge) and title_badge.visible
 	var previous: PackedStringArray = _player_overhead_key.split("|")
