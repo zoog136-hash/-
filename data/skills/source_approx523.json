@@ -554,6 +554,7 @@
       "Evade_Spell": {"kind": "evade_spell", "note": "회피했을 때 Param1 SpellClass 실행. CastDelay가 재발동 대기."},
       "Defence_Spell": {"kind": "defence_spell", "note": "맞았을 때 Param1 SpellClass 실행. Param2 최소 대미지, Param4 빗나가도 발동."},
       "Die_TriggerSpell": {"kind": "die_spell", "note": "죽을 피해를 받으면 Param1 SpellClass 실행, HP는 Param2(절대값)로 남는다."},
+      "Defence_PhysicalDamage_Evasion_Critical": {"kind": "evade_critical", "note": "물리 회피(패링)에 성공했을 때 Param1(백만분율) 확률로 공격자에게 Param2 SpellClass 실행."},
       "Aura_Spell": {"kind": "aura", "note": "버프가 있는 동안 Param1 SpellClass를 그 CastDelay마다 실행한다."},
       "Attack_AdditionalDamage": {"kind": "flat_damage", "note": "Param1 고정 추가 대미지 + Param2 공식(FormulaType 282: LFE 1당 num2/1,000,000). 공식의 뜻은 설명문 'LFE 비례 추가 대미지'에 따른 근사."},
       "Attack_WeaponDamageScale": {"kind": "weapon_scale", "note": "무기 대미지에 Param1(백만분율) 배. 이도류 자체 옵션과 같은 단계."},
@@ -562,6 +563,8 @@
       "Attack_AdditionAttackSprite": {"kind": "attack_sprite"},
       "HealByWeaponScale": {"kind": "heal_scale", "note": "아쿠아 애로우 회복량에 Param1(백만분율) 배."}
     },
+    "unlinked_note": "옵션을 주는 행(EquipSlotBonusGroup 498·528)의 본문이 표에 없어 옵션 이름과 하위 주문 이름으로 스킬에 잇는다. 그 스킬의 버프가 켜져 있는 동안만.",
+    "unlinked": {"lmref_2cb13ca603ee3b56": {"name": "패링", "options": [15378, 15428, 15478, 15488]}},
     "own_path_note": "발동을 다른 곳에서 이미 실행하는 스킬. procs = original_procs523*.json, user_confirmed_hits = 사용자 확인 규칙(skill_service REQUIEM_HITS), local_upgrade = 자체 강화 수치(다른 담당)가 아직 쓰임, needs_toggle = 켜고 끄는 발동 패시브로 바꾸는 작업이 남음.",
     "own_path": {
       "lmref_8d35ed15be816721": {"name": "사이클론", "spell_id": 120432, "why": "procs"},

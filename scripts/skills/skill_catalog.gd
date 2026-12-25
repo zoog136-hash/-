@@ -692,6 +692,7 @@ func _resolve_uncached(record: Dictionary) -> Dictionary:
 		if patch.has("power") and result.get("approx_child", {}).get("effect") == "damage":
 			# Keep the admitted child's dice, timing and follow-up graph.
 			result.approx_child["base"] = maxi(int(result.approx_child.get("base", 0)), int(patch.power))
+	source523.apply_effect_spell(result)
 	if result.get("reference_flexible_weapon", false) and world._current_weapon_type() == "활":
 		result["attack_type"] = "ranged"
 		result["range"] = maxf(314, float(result.get("range", 0)))
