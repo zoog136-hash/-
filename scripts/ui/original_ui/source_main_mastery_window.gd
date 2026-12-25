@@ -587,15 +587,24 @@ func _ask(action: String, prefix: int, payment: String) -> Dictionary:
 ## Plays the roll of the rows in view: `old` are the rows before it, `level`
 ## the acquired one (0: every owned level was changed).
 func _start_roll(old: Array, level: int) -> bool:
+	# The records the open window already read serve every row.
+	var trees: Variant=_stage_trees
+	if trees==null:_stage_trees=_window_trees()
+	var started: bool=_roll_rows(old,level)
+	_stage_trees=trees
+	return started
+
+func _roll_rows(old: Array, level: int) -> bool:
 	var parent: Object=_parent.get_ref() if _parent!=null else null
 	if _extra==null or not parent is Node:return false
 	var runtime: Object=_runtime()
 	var list: Dictionary=_lists[OPTIONS]
+	var height: float=_row_geometry(OPTION_ROW).size.y
 	if level>0:
 		var before: float=0.0
 		for row: Dictionary in list.rows:
 			if row.spec["Nd_Level/Label_Level"].text==str(level):break
-			before+=_row_geometry(OPTION_ROW).size.y+list.gap
+			before+=height+list.gap
 		_scroll_to(list.key,-before)
 	var rows: Array[Dictionary]=[]
 	var wanted: Array=_option_rows(runtime)
@@ -603,7 +612,7 @@ func _start_roll(old: Array, level: int) -> bool:
 		var row: Dictionary=wanted[index]
 		if level>0 and row.level!=level:continue
 		var top: float=(list.rows[index].scene as Node2D).position.y+float(_scrolls[list.key].value)+list.size.y
-		if top<-_row_geometry(OPTION_ROW).size.y*0.5 or top>list.size.y+_row_geometry(OPTION_ROW).size.y*0.5:continue
+		if top<-height*0.5 or top>list.size.y+height*0.5:continue
 		var fields: Array[int]=[]
 		for field: int in 4:
 			if not bool(row.locks[field]):fields.append(field)
@@ -618,13 +627,10 @@ func _start_roll(old: Array, level: int) -> bool:
 				var text: Dictionary=split_bonus(runtime.bonus_text(runtime.core.bonuses[int(option.BonusID)]))
 				for name: String in text:values["%d%s" % [slot,name]].append(text[name])
 		rows.append({"spec":row.spec,"colors":was.get("colors",{}),"scene":list.rows[index].scene,"fields":fields,
-			"old":was.get("spec",{}),"values":values,"matched":row.matched})
+			"old":was.get("spec",{}),"values":values,"matched":row.matched,"held":list.rows[index],"before":was,"after":row})
 	if rows.is_empty():return false
 	_roll=load(ROULETTE_SCRIPT).new()
-	var trees: Variant=_stage_trees
-	if trees==null:_stage_trees=_window_trees()
 	var started: bool=_roll.start(self,parent,list,rows,_finish_roll)
-	_stage_trees=trees
 	if not started:_finish_roll()
 	return started
 

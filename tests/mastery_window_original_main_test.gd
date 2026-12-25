@@ -133,8 +133,10 @@ func exercise() -> void:
 	await press(scene,window._out,"Btn_Change01")
 	var dialog: Node=world.hud.find_child("TwilightConfirmation",true,false)
 	if not check(dialog!=null and window._roll==null and runtime.balance(1814)==tickets,"a paid change asks first"):return
+	var shown: Array=texts(rows[1].scene)
 	dialog._accept()
-	await frames(2)
+	check(window._roll!=null and window._roll._rows[1].waiting and texts(rows[1].scene)==shown and window._roll._rows[0].get("spin")!=null,"the first row spins at once; the next keeps what it showed until its turn")
+	await frames(3)
 	var after: Dictionary=runtime.core.record(runtime.state,WEAPON)
 	check(runtime.balance(1814)==tickets-1 and after.colors["1"][0]==before.colors["1"][0],"one ticket is spent, the locked colour stays")
 	if not check(window._roll!=null and window._roll._rows.size()==3 and window._roll._rows[0].fields==[1,2,3],"three rows spin, without the locked field"):return
