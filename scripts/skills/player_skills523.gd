@@ -1159,16 +1159,23 @@ func _read_status_child(spell_id: int) -> Dictionary:
 		result = main
 	return result
 
-## Spells whose effect the tables name only by a group they do not hold. 추정: the members are the rows of the same name and kind.
+## Spells whose effect the tables name only by a group or a node they do not
+## hold. 추정: the members are the rows of the same name and kind.
 ## 44262 데스 샷 #메인 (MultipleSpellGroup 11) fires 44292 #1타 and 44302 #2타.
 const MULTIPLE_SPELLS: Dictionary = {11:[44292, 44302]}
+
+## The node 41 of 디스인티그레이트(에이션트) 37921 names no spell; its status is
+## 67054 "(공포 효과)", which its copy 42941 runs by NextSpellClassID.
+const NODE_STATUS_SPELLS: Dictionary = {37921:67054}
 
 ## The spells a MultipleSpellGroup row fires one after another, [] without one.
 func strike_spells(spell_id: int) -> Array:
 	return MULTIPLE_SPELLS.get(_spell_value(spell_id, "MultipleSpellGroup"), [])
 
-## The spell that holds the status rows of a cast: the last shot, else its own.
+## The spell that holds the status rows of a cast: the last shot, the one of
+## its node, else its own.
 func status_spell(spell_id: int) -> int:
+	if NODE_STATUS_SPELLS.has(spell_id): return int(NODE_STATUS_SPELLS[spell_id])
 	var strikes: Array = strike_spells(spell_id)
 	return int(strikes[-1]) if not strikes.is_empty() else spell_id
 
@@ -1179,7 +1186,7 @@ func status_spell(spell_id: int) -> int:
 ## patches still come after this. A row without a debuff changes nothing.
 func _apply_original_status_rows(record: Dictionary, spell_id: int) -> void:
 	var mode: String = str(record.get("mode", ""))
-	if mode not in ["attack", "status"] or record.has("approx_child") or record.has("estimated523"): return
+	if mode not in ["attack", "status"] or record.has("approx_child") or (record.has("estimated523") and not NODE_STATUS_SPELLS.has(spell_id)): return
 	var debuff_only: bool = bool(record.get("reference_debuff_only", false))
 	if not debuff_only and not record.has("status"): return
 	var child: Dictionary = original_status_child(status_spell(spell_id))
@@ -1973,7 +1980,7 @@ func replace_cast(record: Dictionary, spell_id: int, swap: Dictionary, job: Stri
 		if mode == "convert" and _spell_value(spell_id, "MPRestoration") > 0: record["mana"] = _spell_value(spell_id, "MPRestoration")
 		# What it runs on original rows follows the replacing spell all the same
 		# (아머 브레이크(데스티니) 64133, 트루 타겟 (마스터) 33182, 저지먼트(디바인) 118024).
-		if record.has("source_debuff"): _apply_original_status_rows(record, spell_id)
+		if record.has("source_debuff") or NODE_STATUS_SPELLS.has(spell_id): _apply_original_status_rows(record, spell_id)
 		_apply_kill_debuff_row(record, spell_id)
 		_replace_range(record, row, false)
 		return false

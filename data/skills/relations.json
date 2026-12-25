@@ -477,8 +477,12 @@
     "patch": {
       "power": 300,
       "status": "fear",
-      "status_chance": 0.2,
-      "duration": 2
+      "status_chance": 0.1,
+      "duration": 3,
+      "duration_bounds": [
+        2,
+        3
+      ]
     }
   },
   "lm_a2061de276f9426d": {
