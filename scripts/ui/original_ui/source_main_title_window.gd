@@ -464,3 +464,6 @@ func skippable() -> bool:
 
 func skip_presentation() -> bool:
 	return _result_screen.skip_presentation()
+
+func presentation_scene() -> Variant:
+	return _result_screen._scene if _result_screen!=null else null
