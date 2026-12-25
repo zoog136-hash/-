@@ -8,8 +8,9 @@ extends RefCounted
 ##
 ## The count lives in the saved `accepted` entry of domination_stone_runtime
 ## beside its floor, slot and quest: progress, seconds (of the running minute)
-## and claimed. An entry saved before them reads as 0, and the runtime drops the
-## whole entry when the week turns.
+## and claimed; done marks a met goal. An entry saved before them reads as 0.
+## When the week turns the runtime drops the entry, but keeps a done one whose
+## reward was not taken as `carried` until the next turn.
 const DEF = preload("res://scripts/resources/current523_definition_rows.gd")
 const SUPPLY = preload("res://scripts/loot/patch523_item_inventory.gd")
 const GOAL_KILL: int = 72
@@ -27,11 +28,24 @@ static func claimed(runtime: Object) -> bool:
 	return int(runtime.state.accepted.get("claimed",0)) != 0
 
 static func accepted(runtime: Object) -> Dictionary:
-	if (runtime.state.accepted as Dictionary).is_empty(): return {}
+	return _quest(runtime,runtime.state.accepted)
+
+static func _quest(runtime: Object, entry: Dictionary) -> Dictionary:
+	if entry.is_empty(): return {}
 	for group: Dictionary in runtime.contract().get("quest_groups",{}).values():
 		for quest: Dictionary in group.quests:
-			if int(quest.quest_id) == int(runtime.state.accepted.quest_id): return quest
+			if int(quest.quest_id) == int(entry.quest_id): return quest
 	return {}
+
+## Turns the week. An entry saved before `done` was kept is marked first.
+static func turn_week(runtime: Object) -> void:
+	if not runtime.save_blocked and done(runtime): runtime.state.accepted["done"] = 1
+	runtime._roll_week()
+
+## Last week's quest whose reward still waits ({} without one).
+static func carried(runtime: Object) -> Dictionary:
+	turn_week(runtime)
+	return _quest(runtime,runtime.state.carried)
 
 ## {type, class_id, amount} of the accepted quest's goal ({} without one).
 static func goal(runtime: Object) -> Dictionary:
@@ -100,34 +114,37 @@ static func land(world: Object) -> int:
 
 static func _add(runtime: Object, target: Dictionary) -> void:
 	# A kill after the weekly change belongs to no quest any more.
-	runtime._roll_week()
+	turn_week(runtime)
 	if (runtime.state.accepted as Dictionary).is_empty() or progress(runtime) >= int(target.amount): return
 	runtime.state.accepted["progress"] = progress(runtime)+1
 	var world: Object = runtime._w()
 	var ui: Variant = world.hud.get("original_main_ui_controller")
 	if is_instance_valid(ui) and ui.has_method("domination_window_is_open") and ui.domination_window_is_open(): ui._domination_window.quest_progressed()
 	if not done(runtime): return
-	# The week, and an untaken reward with it, ends on Wednesday 05:00.
-	world.hud.show_message("%s 완료 · 수요일 오전 5시 전에 지배석 퀘스트에서 보상을 받으세요" % title(runtime))
+	runtime.state.accepted["done"] = 1
+	world.hud.show_message("%s 완료 · 지배석 퀘스트에서 보상을 받으세요 (다음 주까지)" % title(runtime))
 	world._request_deferred_save()
 
-## The original reward items, granted with the claim in one save.
+## The original reward items, granted with the claim in one save: last week's
+## first while it waits.
 static func claim(runtime: Object) -> Dictionary:
 	if runtime.save_blocked: return _fail("지배석 저장을 확인해 주세요")
-	runtime._roll_week()
-	var quest: Dictionary = accepted(runtime)
+	var late: Dictionary = carried(runtime)
+	var quest: Dictionary = accepted(runtime) if late.is_empty() else late
 	if quest.is_empty(): return _fail("이번 주에 수락한 퀘스트가 없습니다")
-	if claimed(runtime): return _fail("이미 받은 보상입니다")
-	if not done(runtime): return _fail("퀘스트 목표를 아직 달성하지 않았습니다")
+	if late.is_empty() and claimed(runtime): return _fail("이미 받은 보상입니다")
+	if late.is_empty() and not done(runtime): return _fail("퀘스트 목표를 아직 달성하지 않았습니다")
 	var world: Object = runtime._w()
 	var grants: Array = []
 	for reward: Dictionary in quest.get("rewards",[]): grants.append({"item_class_id":int(reward.item_class_id),"amount":int(reward.amount),"bless_raw":1,"enchant":0})
 	if grants.is_empty(): return _fail("보상이 없는 퀘스트입니다")
 	var issued: Dictionary = SUPPLY.stage(world,grants,{"kind":"domination_stone_quest523","quest_id":int(quest.quest_id)})
 	if not issued.get("ok",false): return _fail(str(issued.get("error","보상 지급 준비 실패"))+" · 퀘스트 보상 보존")
-	runtime.state.accepted["claimed"] = 1
+	var before: Dictionary = {"accepted":runtime.state.accepted.duplicate(),"carried":runtime.state.carried}
+	if late.is_empty(): runtime.state.accepted["claimed"] = 1
+	else: runtime.state.carried = {}
 	if world._save_game(true,issued.overrides) != OK:
-		runtime.state.accepted.erase("claimed")
+		runtime.state.merge(before,true)
 		return _fail("퀘스트 보상 저장 실패 · 보상 보존")
 	world.inventory = issued.overrides.inventory
 	world.item_instances = issued.overrides.item_instances

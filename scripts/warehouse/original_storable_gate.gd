@@ -5,6 +5,26 @@ extends RefCounted
 ## is invented without the original. Only an explicit IsStorable == false
 ## blocks a deposit.
 const CURRENCY=preload("res://scripts/loot/currency_drops.gd")
+const SOURCE=preload("res://scripts/resources/current523_definition_rows.gd")
+## BonusType 8712 StorableOnEnchant ("창고 보관 가능"): an item the warehouse
+## refuses is taken from this enhancement level on. Its second number (250,000
+## or 500,000) looks like a fee, but no original text says so: nothing is paid.
+const FROM_LEVEL_TYPE:=8712
+static var _from_level: Dictionary={}
+static var _generation: int=-1
+
+## The level from which the item may be stored, or -1 without such a row.
+static func from_level(id: int) -> int:
+	if id<=0 or SOURCE.not_installed():return -1
+	if _generation!=SOURCE.cache_generation():
+		_generation=SOURCE.cache_generation()
+		_from_level.clear()
+	if not _from_level.has(id):
+		_from_level[id]=-1
+		for link: Dictionary in SOURCE.related("ItemBonus","ItemClassID",id):
+			var bonus: Dictionary=SOURCE.row("Bonus",int(link.get("BonusID",0)))
+			if int(bonus.get("BonusTypeID",0))==FROM_LEVEL_TYPE:_from_level[id]=int(bonus.get("Value",-1))
+	return _from_level[id]
 
 ## The original ItemClass ID an original wallet record names, or 0.
 ## (Native records are gated by world._warehouse_record_deposit_blocked.)
