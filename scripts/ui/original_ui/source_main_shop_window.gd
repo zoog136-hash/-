@@ -225,6 +225,8 @@ func open(parent: Node, panel: Control) -> Dictionary:
 	tabs=tabs_of(served_entries(panel.get("entries")))
 	tab=0
 	storage=false
+	# Opened again while open: over whatever was opened since.
+	if is_open() and _scene.get_parent()==parent:parent.move_child(_scene,-1)
 	return _stage()
 
 func refresh() -> Dictionary:
@@ -305,6 +307,12 @@ static func _label(desc_id: int, fallback: String) -> String:
 	var text: String=str(DEF.row("DescData_Korean",desc_id).get("Description","")) if desc_id>0 else ""
 	return text.strip_edges() if not text.strip_edges().is_empty() else fallback
 
+## Touches go by tree order, the last window first (source_main_hud
+## _collect_native_buttons): a shop staged again stays below what was opened
+## over it (draw screen, keypad, detail) instead of taking its touches.
+static func _keep_place(parent: Node, next: Node2D, previous: Node2D) -> void:
+	if is_instance_valid(previous) and previous.get_parent()==parent:parent.move_child(next,previous.get_index())
+
 func _stage() -> Dictionary:
 	var parent: Object=_parent.get_ref() if _parent!=null else null
 	var panel: Object=_panel.get_ref() if _panel!=null else null
@@ -354,6 +362,7 @@ func _stage() -> Dictionary:
 	var previous: Node2D=_scene
 	next.position=Vector2(600.0,-337.5)
 	parent.add_child(next)
+	_keep_place(parent,next,previous)
 	next.z_index=150
 	_scene=next
 	_content=content
@@ -893,6 +902,7 @@ func _stage_storage(parent: Object, panel: Object, world: Object) -> Dictionary:
 	var previous: Node2D=_scene
 	next.position=Vector2(600.0,-337.5)
 	parent.add_child(next)
+	_keep_place(parent,next,previous)
 	next.z_index=150
 	_scene=next
 	_content=content
