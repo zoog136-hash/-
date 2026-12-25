@@ -12,6 +12,7 @@ extends RefCounted
 ## The reading the tables leave open (추정): the melee damage of formula 421 is
 ## the one of the stat window, without the weapon's dice.
 const EVENT_PICTURES = preload("res://scripts/animation/event_pictures523.gd")
+const AMMO_FLIGHT = preload("res://scripts/animation/current523_ammo_flight.gd")
 const OPTION_PREFS = preload("res://scripts/ui/original_ui/source_option_prefs.gd")
 const REINFORCED = preload("res://scripts/skills/area_bundle523.gd")
 const ROWS = preload("res://scripts/resources/current523_definition_rows.gd")
@@ -71,10 +72,16 @@ func incoming(attacker: Node2D, kind: String, amount: int) -> int:
 	var option: Array = _options.get("dark" if attacker.get("attack_element") == "dark" else kind, [])
 	if option.is_empty() or not _roll(option[0], option[1]): return amount
 	_start_answer()
-	_show(int(option[0]), world.player.global_position)
-	var result: int = maxi(0, amount - _flat - int(_share * world._melee_damage_stat()))
+	_show(int(option[0]), world.player.global_position, attacker)
+	var result: int = maxi(0, amount - _flat - int(_share * _melee_damage()))
 	world.hud.append_log("리포스트 · 공격을 튕겨냄 · 받는 피해 -%d" % (amount - result))
 	return result
+
+## The stat window's number as last published: every change of gear, buff or
+## debuff publishes it, and working it out costs ten times the parry.
+func _melee_damage() -> int:
+	var sheet: Variant = world.hud.get("character_state") if world.hud != null else null
+	return int(sheet.melee_damage) if sheet is Dictionary and sheet.has("melee_damage") else world._melee_damage_stat()
 
 ## InvokeOption 17521 (type 50, Defence_SpellMove): an enemy's dash. The row
 ## lowers no damage; 99641 casts 99091 (rigid, 99211 knocks one cell back) on
@@ -87,8 +94,8 @@ func dashed(attacker: Node2D) -> void:
 	if attacker.has_method("apply_stun"): attacker.apply_stun(float(_dash.rigid))
 	# As gunner_runtime523: never a boss nor a body that cannot leave its place.
 	if attacker.get("is_boss") == true or attacker.has_method("walkless_body") and attacker.walkless_body(): return
-	var move: Dictionary = service.spell_move.plan(int(_dash.knockback))
-	if str(move.get("kind", "")) == "target_knockback": service.spell_move.begin(move, attacker)
+	# 99211 has no SpellMoveEffectSet: placed at once, as the gunner's 105531.
+	service.spell_move.begin({"ok":true, "kind":"target_knockback", "spell_id":int(_dash.knockback.spell), "cast_range_cells":int(_dash.knockback.range), "move_cells":int(_dash.knockback.cells)}, attacker)
 
 func _roll(option: String, own: float) -> bool:
 	var chance: float = own + REINFORCED.reinforced(world, option)
@@ -111,7 +118,7 @@ func strengthen(target: Node2D, kind: String) -> int:
 	if left <= 0.0 or kind != "melee": return 0
 	var events: Dictionary = owner_ref.get_ref().service.event_counts
 	events["answer:" + ID] = int(events.get("answer:" + ID, 0)) + 1
-	_show(int(_answer.option), target.global_position)
+	_show(int(_answer.option), target.global_position, target)
 	return int(_answer.damage)
 
 ## 17591 Param3: no counter of a normal melee attack answers it.
@@ -122,12 +129,14 @@ func passes(counter_option: int) -> bool:
 		_counters[counter_option] = int(row.get("AttackTypeID", 0)) == 1 and row.get("BySpellAttack") == false
 	return _counters[counter_option]
 
-func _show(option: int, point: Vector2) -> void:
-	if OPTION_PREFS.invoke_effects(): EVENT_PICTURES.invoke_target(world, option, point)
+func _show(option: int, point: Vector2, foe: Node2D) -> void:
+	if not OPTION_PREFS.invoke_effects(): return
+	var way: Vector2 = foe.global_position - world.player.global_position
+	EVENT_PICTURES.invoke_target(world, option, point, AMMO_FLIGHT._facing(way) if way != Vector2.ZERO else world.player.motion.facing8)
 
 ## The running 응수 for the buff row (world._combined_active_buffs).
 func shown() -> Dictionary:
-	return {"display_name":ANSWER, "desc":"근거리 일반 공격이 반드시 적중\n근거리 일반 공격 대미지 +%d" % int(_answer.damage), "row_values":2, "remaining":left,
+	return {"display_name":ANSWER, "desc":"근거리 공격 반드시 적중\n근거리 일반 공격 대미지 +%d" % int(_answer.damage), "remaining":left,
 		"skill_id":ID, "source_snapshot":"patch523", "source_buff_class":ROWS.row("BuffClass", int(_answer.buff))}
 
 func _publish() -> void:

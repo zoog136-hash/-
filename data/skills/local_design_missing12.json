@@ -2613,7 +2613,11 @@
             "chance": 0.2,
             "spell": 99091,
             "rigid": 2.0,
-            "knockback": 99211
+            "knockback": {
+              "spell": 99211,
+              "cells": 1,
+              "range": 5
+            }
           }
         }
       },
@@ -2963,7 +2967,11 @@
               "chance": 0.2,
               "spell": 99091,
               "rigid": 2.0,
-              "knockback": 99211
+              "knockback": {
+                "spell": 99211,
+                "cells": 1,
+                "range": 5
+              }
             }
           },
           "status": "original523",

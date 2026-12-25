@@ -174,6 +174,7 @@ func run() -> void:
 	seed_proc(wings);var received:=service.local_runtime.incoming(enemies[0],"melee",20)
 	check(received==15,"Wing shield incoming reduction")
 	reset(["리포스트"],"기사","양손검")
+	world._update_hud()
 	# Original rows since 2026-12-25: tests/riposte_original_main_test.gd.
 	var riposte: Dictionary=row("리포스트").riposte523;var cut: int=int(float(riposte.reduction_share)*world._melee_damage_stat())
 	for _index: int in 500:

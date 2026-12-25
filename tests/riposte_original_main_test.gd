@@ -19,7 +19,6 @@ func cases() -> void:
 	world.ai_users.set_enabled(false)
 	ground = POSITIONS.combat(world, [Vector2(150, 0), Vector2(-150, 0)])
 	if not check(ground.is_finite(), "open ground outside the villages"): return
-	original_domains()
 	guard = skills.local_runtime.riposte
 	rows()
 	chances()
@@ -71,7 +70,7 @@ func rows() -> void:
 		check(links.size() == 1 and int(bonus.BonusApplicationTargetID) == int(answer.option) and float(bonus.Value) == MILLION, "each stack holds the same option, always")
 	var strong: Dictionary = SOURCE.row("InvokeOption", int(answer.option))
 	check(int(strong.AttackTypeID) == 1 and strong.BySpellAttack == false and int(strong.Param1) == int(answer.damage) and int(strong.Param2) == 0 and int(strong.Param3) == int(MILLION) and bool(strong.Param4) and bool(strong.Param5), "a normal melee attack: +%d, past counters, AC and DG" % int(strong.Param1))
-	check(float(rule.dash.rigid) == float(spell(int(rule.dash.spell), "SpellDebuffMinDuration")) and spell(int(rule.dash.spell), "NextSpellClassID") == int(rule.dash.knockback), "a dash: rigid %s s and the knockback" % rule.dash.rigid)
+	check(float(rule.dash.rigid) == float(spell(int(rule.dash.spell), "SpellDebuffMinDuration")) and spell(int(rule.dash.spell), "NextSpellClassID") == int(rule.dash.knockback.spell) and int(rule.dash.knockback.cells) == spell(int(rule.dash.knockback.spell), "SpellMoveMultiple") and spell(int(rule.dash.knockback.spell), "TargetKnockback") == 1 and int(rule.dash.knockback.range) == int(SOURCE.row("SpellClass", int(rule.dash.knockback.spell)).CastRange), "a dash: rigid %s s and the knockback" % rule.dash.rigid)
 
 func parries() -> int: return int(skills.local_runtime.proc_events.get(guard.ID, 0))
 
@@ -79,6 +78,7 @@ func ready(names: Array = [RIPOSTE], held_weapon: String = "양손검", who: Str
 	arrange(who, names, held_weapon)
 	guard.clear()
 	guard.spell_hit = false
+	world._update_hud()
 	return spawn(Vector2(60, 0))
 
 func rate_of(foe: TwilightMonster, kind: String, count: int = 2000) -> int:
@@ -108,6 +108,7 @@ func chances() -> void:
 func reduction() -> void:
 	var foe: TwilightMonster = ready()
 	var cut: int = flat + int(share * world._melee_damage_stat())
+	var evidence_stat: int = world._melee_damage_stat()
 	check(cut > 0, "the player's melee damage counts")
 	for amount: int in [cut + 700, cut - 1]:
 		var seen: Dictionary = {}
@@ -116,6 +117,14 @@ func reduction() -> void:
 			var left: int = skills.incoming_damage(foe, "melee", amount)
 			seen["parried" if parries() > before else "plain"] = left
 		check(seen.get("plain") == amount and seen.get("parried") == maxi(0, amount - cut), "%d: %s, less %d" % [amount, seen, cut])
+	# Gear and buffs that raise the melee damage raise the reduction.
+	world.active_item_buffs["시험"] = {"remaining":60.0, "melee_damage":100}
+	world._publish_timed_buff_hud()
+	var more: int = flat + int(share * world._melee_damage_stat())
+	var least: int = 10000
+	for i: int in 60: least = mini(least, skills.incoming_damage(foe, "melee", 10000))
+	check(more == flat + int(share * (evidence_stat + 100)) and least == 10000 - more, "100 more melee damage: %d instead of %d less" % [more, cut])
+	world.active_item_buffs.erase("시험")
 	evidence["reduction"] = [world._melee_damage_stat(), cut]
 	# The attacker loses nothing by the parry itself.
 	check(foe.hp == foe.max_hp, "no counter hit of its own")
@@ -251,6 +260,7 @@ func dash() -> void:
 	var rule: Dictionary = catalog.record_for(RIPOSTE).riposte523.dash
 	var before: int = parries()
 	var rigid: float = 0.0
+	var moved: float = 0.0
 	world.rng.seed = 523
 	for i: int in 1000:
 		foe.stun_remaining = 0.0
@@ -259,9 +269,10 @@ func dash() -> void:
 		skills.local_runtime.incoming(foe, "charge", 100)
 		if parries() > was:
 			rigid = foe.stun_remaining
-			check(foe.global_position.x > ground.x + 60.0, "knocked back")
+			moved = foe.global_position.x - ground.x - 60.0
 	near(parries() - before, 1000, float(rule.chance), "dash")
 	check(is_equal_approx(rigid, float(rule.rigid)) and guard.left > 0.0, "rigid for %s s, 응수 on" % rigid)
+	check(is_equal_approx(moved, float(rule.knockback.cells) * skills.spell_move.cell_length()), "knocked back a cell: %s" % moved)
 
 func users() -> void:
 	var stranger: TwilightMonster = ready()
@@ -285,7 +296,11 @@ func users() -> void:
 	world.ai_users.state.purple.clear()
 	world.ai_users.set_enabled(false)
 
+## Pictures are drawn here alone: thousands of parries in one frame would keep
+## every one of them.
 func shown() -> void:
+	original_domains()
+	load("res://scripts/animation/event_pictures523.gd")._option_pictures.clear()
 	var foe: TwilightMonster = ready()
 	start_answer(foe)
 	var row: Dictionary = world._combined_active_buffs().get("응수", {})
@@ -304,6 +319,7 @@ func ends() -> void:
 	start_answer(foe)
 	world._clear_combat_actions()
 	check(guard.left > 0.0, "a map change keeps it for its seconds")
+	world.hp = 0
 	world.death_recovery.begin_death("시험")
 	check(world.hp <= 0 and guard.left == 0.0, "death ends it")
 	skills.local_runtime.tick(1.0)
