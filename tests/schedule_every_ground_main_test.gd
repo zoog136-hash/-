@@ -93,6 +93,10 @@ func exercise(w,h,m,win):
 	if w.player.auto_enabled:h.auto_pressed.emit()
 	refuse_save(w)
 	await goes_on(w,h,m,win)
+	h.open_macro_info()
+	await frames()
+	var pane: Node=h.find_child("AutoHuntingDestinations",true,false)
+	check(pane!=null and pane.move_button.is_visible_in_tree() and not pane.entry_area_enabled.visible and not pane.search_order.visible,"the settings that change nothing on an original Land are not shown")
 	exercise_finished=true
 
 ## The town trip of a full bag or a missing item: home, and back to the recorded

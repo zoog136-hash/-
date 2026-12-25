@@ -10,6 +10,7 @@ const ORIM_CAST = preload("res://scripts/orim523/orim523_cast.gd")
 const ORIM_RUN = preload("res://scripts/orim523/orim523_run.gd")
 const ORIM_ENTRY = preload("res://scripts/orim523/orim523_entry.gd")
 const ORIM_CARDS = preload("res://scripts/orim523/orim523_cards.gd")
+const ORIM_GOALS = preload("res://scripts/orim523/orim523_goals.gd")
 const ORIM_VIEW = preload("res://scripts/orim523/orim523_actor_view.gd")
 const FRAME_HITCH = preload("res://scripts/boot/frame_hitch_log.gd")
 const SOURCE_WALK = preload("res://scripts/maps/source_walk_speed.gd")
@@ -200,6 +201,7 @@ func restore(value: Dictionary) -> bool:
 	cleanup();state=value.duplicate(true);pending.clear()
 	_orim_drop_result()
 	if not state.has("orim_opened"):state.orim_opened=orim_opened_before(state)
+	ORIM_GOALS.restore(state)
 	compact_history(state)
 	# Dungeons are on by default now; saves from before that are switched on once.
 	if not state.get("default_on_v2",false):state.settings.enabled=true;state["default_on_v2"]=true
@@ -869,7 +871,8 @@ func _enter_orim_source(candidate: Dictionary, cost: Dictionary, stage: Dictiona
 	changed.emit()
 	if not entry_line.is_empty():
 		world.hud.append_log(entry_line)
-		world.hud.show_message(entry_line)
+		var screen: Variant=world.hud.get("original_main_ui_controller")
+		if not is_instance_valid(screen) or not screen.has_method("orim_cut_in_takes") or not screen.orim_cut_in_takes(entry_line):world.hud.show_message(entry_line)
 	return {"ok":true,"travel":true,"land_id":land_id}
 
 func _orim_return() -> void:
@@ -1142,6 +1145,12 @@ func _orim_saved_seconds(run: Dictionary) -> float:
 	var second: float=0.0
 	for issued: Dictionary in run.get("issued",{}).values():second=maxf(second,float(issued.get("row",{}).get("Second",0)))
 	return second*float(run.duration)/420.0
+
+## Played seconds of the running run. Its clock is set by the first frame of
+## play: until then (a load under the boot screen, the arrival of the next run)
+## orim_played is still that of the run before.
+func orim_seconds() -> float:
+	return orim_played if orim_clock_id==str(state.active.id) else _orim_saved_seconds(state.active)
 
 func _orim_notify() -> void:
 	if orim_clock_id==str(state.active.get("id","")):orim_notice=true
@@ -1557,6 +1566,7 @@ func finish_orim(success: bool, now: int, event_token: String = "") -> Dictionar
 						break
 	run.status="cleared" if (success if hero else not rows.is_empty()) else "failed";run.rewards=rows;run.success=success;run.completed_at=now
 	if success:next.orim_opened=maxi(orim_open_chapter(),mini(ORIM_CHAPTERS,int(stage.stage.StageIndex)+1))
+	ORIM_GOALS.record(next)
 	var result:=commit(next)
 	if result.get("ok",false):_after_orim_finish_saved()
 	else:defer_candidate(next,{})
@@ -2209,10 +2219,6 @@ func tower_ranking(floor_index: int, hard: bool = false) -> Dictionary:
 	return _extras().tower_ranking(floor_index, hard) if _extras() != null else {"rows":[],"mine":{}}
 func dungeon_shop(kind: String) -> Dictionary:
 	return _extras().dungeon_shop(kind) if _extras() != null else {}
-func orim_achievements(chapter: int) -> Array:
-	return _extras().orim_achievements(chapter) if _extras() != null else []
-func orim_claim_achievement(id: String) -> Dictionary:
-	return _extras().orim_claim_achievement(id) if _extras() != null else {"ok":false,"reason":"던전 데이터 소유자 없음","message":""}
 func orim_chapter_story(chapter: int) -> Dictionary:
 	return _extras().orim_chapter_story(chapter) if _extras() != null else {}
 

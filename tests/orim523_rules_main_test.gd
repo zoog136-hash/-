@@ -188,6 +188,8 @@ func pickups() -> void:
 		opal[0].take_hero_damage(opal[0].hp)
 		ck(int(hero().level)==level+2 and int(hero().pending)==2,"the opal box gives two levels")
 		await card_pause()
+	# The two cards are drawn at random; one that lowers damage would change the hit.
+	hero().spells={};play.orim_magic.clear(play)
 	var middle: Array=role_actors("MiddleBoss")
 	if not middle.is_empty():
 		var hp: int=int(hero().hero_hp)

@@ -19,6 +19,7 @@ const SPELL_MOVE = preload("res://scripts/skills/spell_move523.gd")
 const ELVEN_GRAVITY = preload("res://scripts/skills/elven_gravity523.gd")
 const CLAN_BOOK = preload("res://scripts/skills/clan_book_spells523.gd")
 const CLASS_EXTRAS = preload("res://scripts/skills/class_extra_rows523.gd")
+const AREA_BUNDLE = preload("res://scripts/skills/area_bundle523.gd")
 # Exact ordered node lists from build_player_skills523.py. No composition-node
 # traversal or unreviewed recursive expansion is performed by the reader.
 const REVIEWED_EXECUTION_GRAPHS := {
@@ -1608,7 +1609,11 @@ func _active_cast(row: Dictionary, swap: Dictionary = {}, placed: bool = false) 
 	var effect := str(child.get("effect",""))
 	# TWILIGHT 근사 (4): self heal / cleanse on oneself; an ally-targeted buff
 	# (TargettingType 2) has no party here, so it is cast on oneself (근거 약함).
-	if targeting == 1 and effect not in ["self_buff","heal_pct","cleanse"] and float(row.TargetAreaRadius) <= 0.0: return spec.merged({"reason":"자기 대상 %s" % effect})
+	if targeting == 1 and effect not in ["self_buff","heal_pct","cleanse"] and float(row.TargetAreaRadius) <= 0.0:
+		# 뱅가드 55454: enemy areas of their own beside the caster's buff.
+		child = AREA_BUNDLE.read(self, spell_id)
+		if child.is_empty(): return spec.merged({"reason":"자기 대상 %s" % effect})
+		effect = "self_buff"
 	if targeting == 2 and effect in ["self_buff","heal_pct","cleanse"] and not APPROX_EXTRA_EFFECTS: return spec.merged({"reason":"대상 지정 %s" % effect})
 	if targeting == 1 and float(row.TargetAreaRadius) > 0.0 and effect == "self_buff" and not placed: return spec.merged({"reason":"범위 자기 버프(파티 대상)"})
 	# 2026-11-30 (힐 올 SpellClass 72, TargetKind 5 Party): the dice of a spell
@@ -2125,8 +2130,9 @@ func _open_approx_active(record: Dictionary, spec: Dictionary) -> void:
 			rest = rest.get("next",{})
 		var self_chain: Dictionary = _join_chains(others.map(func(node: Dictionary) -> Dictionary: var one := node.duplicate(true); one.erase("next"); return one))
 		if not self_chain.is_empty(): runtime["approx_self_child"] = self_chain
-		var area_after: Dictionary = _pc_area_after_buff(child)
+		var area_after: Dictionary = child.own_areas523 if child.has("own_areas523") else _pc_area_after_buff(child)
 		if not area_after.is_empty(): runtime["approx_pc_area_after_buff"] = area_after
+		if area_after.has("text"): runtime["desc"] = summary + " · " + str(area_after.text)
 	elif effect == "damage" and bool(spec.get("friendly",false)) and not child.has("next"):
 		# TWILIGHT 근사: the original dice heal the caster (no party here).
 		runtime.merge({"mode":"heal","shape":"self","heal":0,"heal_percent":0.0,

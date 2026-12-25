@@ -5,9 +5,8 @@ extends RefCounted
 ## per row of OrimsTrailStageMessage (stage and hero) when the time left comes
 ## down to its RemainTime. OrimsTrailMessageType: GroupID 2 = left, 12 = right
 ## with the boss's picture (Value = AssetView.AssetId).
-## Not shown, their scene is not to be told from the tables or not in every
-## pack: the "○○ 등장" lines (GroupID 32) and the entry cut-in (GroupID 22; its
-## words are the entry notice).
+## The entry cut-in (GroupID 22) is source_orim_cut_in.gd. Not shown, its scene
+## is not to be told from the tables: the "○○ 등장" lines (GroupID 32).
 ## TWILIGHT 추정: RemainTime counts the seconds left of the run's 420; a row
 ## already passed when the screen is built (a loaded run) is not said again.
 const NamedTree=preload("res://scripts/ui/original_ui/source_main_named_tree.gd")

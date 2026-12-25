@@ -170,8 +170,9 @@ files reproduce identically. It neither adopts other PR code nor adds an encount
 actual Monster replacements with the523 options, native HP/level, absent
 unverified loot, body texture decoding, five roles/eight directions and pooled
 return to legacy state. `tests/patch523_native_population_main_test.gd` starts
-actual Main with the same private flags and exercises an existing native orc
-slot, its live admission UI, real damage/death and existing respawn service.
+actual Main on the original 아덴 and meets three ordinary kinds in their own
+grounds: original body, checked definition, real damage/death and the return of
+the same kind to the same place.
 The role/direction checks decode560 first-frame body samples. Host-compatible
 playback remains labelled; complete
 native FPS/blend/AI or native geographic placement are separate claims.

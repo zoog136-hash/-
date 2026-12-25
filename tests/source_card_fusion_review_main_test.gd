@@ -193,29 +193,44 @@ func fusion_overflow(w: Node) -> bool:
 			break
 	if not check(failure_seed>=0,"test seed yields ten ordinary failures with the real card pool"):return false
 	var controller: Node=w.hud.original_main_ui_controller
-	var total: int=19
-	for count: int in [10,10,1]:
-		cards.rng.seed=failure_seed
-		await _tap(_hit(_node(page,MIX.P+"Nd_CardMix/Btn_Auto")))
-		if not check(page._registered.size()==40 and page._can_fuse(),"the original auto control registers 40 copies at %d points" % total):return false
-		await _tap(_hit(_node(page,MIX.P+"Nd_CardMix/Btn_Merge")))
-		var keypad: RefCounted=controller.drop_confirm_popup()
-		if not check(keypad!=null and keypad.is_open(),"the original quantity panel opens at %d points" % total):return false
-		if count==10:await keypad_tap(keypad,"Btn_Max")
-		check(keypad.count()==count,"the selected quantity is available at %d points" % total)
-		await keypad_tap(keypad,"Btn_Select")
-		if not await _confirm(w.hud,false):return false
-		var reveal: RefCounted=controller.feature_window("fusion_result")
-		var rolls: int=reveal.results.size() if reveal!=null and reveal.is_open() else 0
-		print("SOURCE_FUSION_MILEAGE_CASE ",JSON.stringify({"before":total,"requested":count,"rolls":rolls,"after":cards.pity["변신"]["희귀"]}))
-		if not check(rolls==count,"the native result shows all %d rolls (got %d)" % [count,rolls]):return false
-		total+=count
-		check(cards.pity["변신"]["희귀"]==total and w.get("tj_coupons")==null
-			and cards.source_card_receipts.is_empty(),"each failed roll advances points once (no TJ history), reaching %d" % total)
-		await _tap(_hit(_node(reveal,"Nd_TopMenu/Btn_Close")))
-		if not check(not reveal.is_open(),"the touch closes the native fusion result"):return false
-		_check_points(page,total)
-	return check(total==40 and cards.pity["변신"]["희귀"]==40,"the character reached 40 without claiming")
+	cards.rng.seed=failure_seed
+	# The goal stops a batch: ten are asked for, one is missing, one is made.
+	if not await _ask_batch(page,controller,19):return false
+	if not await _confirm(w.hud,false):return false
+	var reveal: RefCounted=controller.feature_window("fusion_result")
+	var rolls: int=reveal.results.size() if reveal!=null and reveal.is_open() else 0
+	print("SOURCE_FUSION_MILEAGE_CASE ",JSON.stringify({"before":19,"requested":10,"rolls":rolls,"after":cards.pity["변신"]["희귀"],"material_left":cards.spare["변신"].get(material,0)}))
+	if not check(rolls==1,"a batch of 10 at 19 points stops at the goal after 1 roll (got %d)" % rolls):return false
+	check(cards.pity["변신"]["희귀"]==20 and w.get("tj_coupons")==null and cards.source_card_receipts.is_empty(),"the failed roll reaches 20 points (no TJ history)")
+	check(int(cards.spare["변신"].get(material,0))==126,"only the 4 copies of that roll are spent, the other 36 chosen ones stay")
+	await _tap(_hit(_node(reveal,"Nd_TopMenu/Btn_Close")))
+	if not check(not reveal.is_open(),"the touch closes the native fusion result"):return false
+	_check_points(page,20)
+	# Until the reward is received nothing more is fused.
+	if not await _ask_batch(page,controller,20):return false
+	var before: Dictionary=_ledger(w)
+	var rng: int=cards.rng.state
+	var sha: String=FileAccess.get_sha256(path)
+	if not await _confirm(w.hud,false):return false
+	reveal=controller.feature_window("fusion_result")
+	check(reveal==null or not reveal.is_open(),"no fusion at 20 points while the reward waits")
+	check(w.hud.message_label.text==w.FUSION_REWARD_WAITING,"the original reason is shown: "+w.hud.message_label.text)
+	check(_ledger(w)==before and cards.rng.state==rng and cards.pity["변신"]["희귀"]==20 and FileAccess.get_sha256(path)==sha,"the refused fusion keeps cards, points, rolls and save")
+	# A character from before that rule may hold 40 points: its next Main pays both.
+	cards.pity["변신"]["희귀"]=40
+	return check(w._save_game(true)==OK,"save the character with 40 unclaimed points of older days")
+
+## Registers 40 copies and chooses the most, 10 fusions; the review is open then.
+func _ask_batch(page: RefCounted, controller: Node, points: int) -> bool:
+	await _tap(_hit(_node(page,MIX.P+"Nd_CardMix/Btn_Auto")))
+	if not check(page._registered.size()==40 and page._can_fuse(),"the original auto control registers 40 copies at %d points" % points):return false
+	await _tap(_hit(_node(page,MIX.P+"Nd_CardMix/Btn_Merge")))
+	var keypad: RefCounted=controller.drop_confirm_popup()
+	if not check(keypad!=null and keypad.is_open(),"the original quantity panel opens at %d points" % points):return false
+	await keypad_tap(keypad,"Btn_Max")
+	check(keypad.count()==10,"ten are available at %d points" % points)
+	await keypad_tap(keypad,"Btn_Select")
+	return true
 
 func claim_overflow(w: Node) -> void:
 	var cards: RefCounted=w.card_draw_fusion
@@ -268,8 +283,8 @@ func claim_overflow(w: Node) -> void:
 		and not w.claim_source_fusion_reward("변신","희귀").get("ok",false),"both claims survive reload, with no TJ state and no third claim")
 
 func run() -> void:
-	if OS.get_environment("TWILIGHT_FUSION_SOURCE_REVIEW")!="1": quit(2); return
-	if FileAccess.file_exists("user://twilight_v20_save.json"):quit(2);return
-	await fusion()
-	print("SOURCE_CARD_FUSION_REVIEW_RESULT ",JSON.stringify({"checks":_checks,"failures":_errors,"confirm_release_usec":_confirmed_fusion_usec}))
+	var installed: bool=not OS.get_environment("TWILIGHT_SOURCE_UI").is_empty()
+	# It writes its own character: never into a profile that already has one.
+	if installed and check(not FileAccess.file_exists("user://twilight_v20_save.json"),"a disposable profile"):await fusion()
+	print("SOURCE_CARD_FUSION_REVIEW_RESULT ",JSON.stringify(PRESENCE.skipped({"checks":_checks,"failures":_errors,"confirm_release_usec":_confirmed_fusion_usec},installed,"original fusion windows on actual Main")))
 	quit(0 if _errors.is_empty() else 1)

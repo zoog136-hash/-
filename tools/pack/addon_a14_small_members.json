@@ -1,0 +1,28 @@
+{
+ "comment": "Only what addon_a14_members.json adds to addon_a13_members.json, for a small add-on on top of an installed a13 (make-addon.yml without cooked_tag). It is not enough without a13.",
+ "members": [
+  "images/originals/Image/UIImage/Illust_Crister_On.png",
+  "images/originals/Image/UIImage/Illust_Ecilote.png",
+  "images/originals/Image/UIImage/Illust_Kerenis.png",
+  "images/originals/Image/UIImage/StatusBoard/StatusBoard_Icn_Clan.png",
+  "images/originals/Image/UIImage/StatusBoard/StatusBoard_Icn_Dungeon.png",
+  "images/originals/Image/UIImage/StatusBoard/StatusBoard_Icn_Etc.png",
+  "images/originals/Image/UIImage/StatusBoard/StatusBoard_Icn_Production.png",
+  "images/originals/Image/UIImage/StatusBoard/StatusBoard_Icn_Quest.png",
+  "images/originals/Image/UIImage/StatusBoard/StatusBoard_Img_Clan.png",
+  "images/originals/Image/UIImage/StatusBoard/StatusBoard_Img_Dungeon.png",
+  "images/originals/Image/UIImage/StatusBoard/StatusBoard_Img_Etc.png",
+  "images/originals/Image/UIImage/StatusBoard/StatusBoard_Img_Production.png",
+  "images/originals/Image/UIImage/StatusBoard/StatusBoard_Img_Quest.png",
+  "images/originals/Image/UIImage/StatusBoard/StatusBoard_Img_Select_Clan.png",
+  "images/originals/Image/UIImage/StatusBoard/StatusBoard_Img_Select_Dungeon.png",
+  "images/originals/Image/UIImage/StatusBoard/StatusBoard_Img_Select_Etc.png",
+  "images/originals/Image/UIImage/StatusBoard/StatusBoard_Img_Select_Production.png",
+  "images/originals/Image/UIImage/StatusBoard/StatusBoard_Img_Select_Quest.png",
+  "images/originals/Image/UIImage/StatusBoard/StatusBoard_Img_Set_Clan.png",
+  "images/originals/Image/UIImage/StatusBoard/StatusBoard_Img_Set_Dungeon.png",
+  "images/originals/Image/UIImage/StatusBoard/StatusBoard_Img_Set_Etc.png",
+  "images/originals/Image/UIImage/StatusBoard/StatusBoard_Img_Set_Production.png",
+  "images/originals/Image/UIImage/StatusBoard/StatusBoard_Img_Set_Quest.png"
+ ]
+}

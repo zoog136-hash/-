@@ -2,7 +2,7 @@ extends SceneTree
 const CLOSED_TOWER = preload("res://scripts/dungeons/trial_tower_closed.gd")
 ## 던전 창 세부 데이터 API (world.dungeon_play.* → scripts/dungeons/dungeon_extras523.gd).
 ## With the original ZIP, in actual Main: tower buffs (원본 TrialTowerBuff), the 시련의 증표 payment,
-## the speed mode, the local clear ranking, the shop route, Orim achievements and chapter story,
+## the speed mode, the local clear ranking, the shop route, the Orim chapter story,
 ## and save/reload of the new key. Without the ZIP: the API answers empty.
 const SOURCE = preload("res://scripts/resources/current523_definition_rows.gd")
 const PRESENCE = preload("res://tests/pack_presence.gd")
@@ -68,18 +68,17 @@ func runtime() -> void:
 		var shop: Dictionary = play.dungeon_shop("tower")
 		evidence["shop"] = {"tower":shop,"orim":play.dungeon_shop("orim")}
 		check(str(shop.get("open_method","")) == "open_shop" and world.hud.has_method("open_shop") and play.dungeon_shop("orim").is_empty(), "shop route "+str(evidence.shop))
-	var achievements: Array = play.orim_achievements(1)
-	check(achievements.size() == 2 and not bool(achievements[0].can_claim) and not play.orim_claim_achievement(str(achievements[0].id)).get("ok",true), "Orim achievements before a clear")
+	# The stand-in achievements are gone (the six original quests, tests/orim_achievements_main_test.gd).
+	check(not play.has_method("orim_achievements") and not play.has_method("orim_claim_achievement") and not world.dungeon_extras523.has_method("orim_achievements"), "no stand-in Orim achievements")
 	world.dungeon_extras523.state.orim_clears["1:normal"] = {"at":1,"seconds":200}
-	var claimed: Dictionary = play.orim_claim_achievement("orim:1:normal")
-	check(claimed.get("ok",false) and bool(play.orim_achievements(1)[0].claimed), "claim after the 1장 일반 clear")
+	world.dungeon_extras523.state.orim_claimed["orim:1:normal"] = 5
 	var story1: Dictionary = play.orim_chapter_story(1); var story2: Dictionary = play.orim_chapter_story(2); var story3: Dictionary = play.orim_chapter_story(3)
 	evidence["story"] = {"1":story1,"2":story2.get("unlocked"),"3":story3.get("unlocked")}
 	check(str(story1.title).begins_with("1.") and not str(story1.text).is_empty() and bool(story1.unlocked) and bool(story2.unlocked) and not bool(story3.unlocked), "chapter story text and unlock "+str(evidence.story))
 	check(world._save_game(true) == OK, "save")
 	world.dungeon_extras523.import_state({})
 	world._load_game(true)
-	check(world.dungeon_extras523.state.ranking.has("1:normal") and world.dungeon_extras523.state.orim_claimed.has("orim:1:normal"), "reload keeps ranking and claims")
+	check(world.dungeon_extras523.state.ranking.has("1:normal") and world.dungeon_extras523.state.orim_claimed.get("orim:1:normal") == 5 and world.dungeon_extras523.state.orim_clears.has("1:normal"), "reload keeps ranking, clears and the marks of the old stand-ins")
 	world.queue_free()
 	for frame: int in 5: await process_frame
 

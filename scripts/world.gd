@@ -13900,6 +13900,8 @@ func _player_element_resistance(element_name: String) -> float:
 		# Legacy host records retain their established wider channel scope.
 		if not bool(record.get("equipment523_synthetic",false)) or element_name in EQUIPMENT523_COMBAT.CHANNELS:
 			total += float(record.get("element_resist_all",0.0))
+	# ElementalResistance of a monster's debuff (1,000,000 = 100%).
+	total += patch523_npc_spells.modifier("ElementalResistance:" + element_name) / 10000.0
 	return clampf(total, -80.0, 85.0)
 
 ## What the learned 엘리멘탈 웨폰 gives with the worn weapon ({} = nothing).

@@ -104,7 +104,9 @@ func exact(archive: String) -> void:
 	var persisted: Variant=JSON.parse_string(FileAccess.get_file_as_string(w.save_path()))
 	ck(not window.is_open() and int(w.ain_service.blessing)==40 and arrival.calls.size()==3,"successful original entry closes menu and charges default fee once")
 	ck(arrival.calls.all(func(call: Dictionary) -> bool: return bool(call.get("covered",false))),"every physical entry attempt starts after its loading cover is painted")
-	ck(h.log_history.count(line)==count+1 and h.message_label.text==line,"committed entry displays and logs the original introduction once")
+	# With the atlas of the hero's cut-in installed the cut-in says it, else the notice.
+	var cut_in: bool=controller.orim_run_is_shown() and controller._orim_run_hud.cut_in.scene!=null
+	ck(h.log_history.count(line)==count+1 and (h.message_label.text==line)!=cut_in,"committed entry logs the original introduction once and shows it once: "+("cut-in" if cut_in else "notice"))
 	ck(int(active.get("land",0))==48752 and active.get("home",{}).get("land_id")==4 and int(active.get("orim",{}).get("character",0))==2 and int(active.get("orim",{}).get("hero_hp",0))==350,"original selected hero, destination, and return field stored")
 	if not ck(persisted is Dictionary,"canonical save is readable"): return
 	var ledger: Dictionary=persisted.get("source_dungeon_play",{})

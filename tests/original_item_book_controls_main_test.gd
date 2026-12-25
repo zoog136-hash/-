@@ -5,6 +5,7 @@ const CARD: String="74693"
 const ITEM: int=669
 const WINDOW=preload("res://scripts/ui/original_ui/source_main_item_book_window.gd")
 const BACK_KEY=preload("res://scripts/ui/back_key.gd")
+const STATE=preload("res://tests/item_book_window_state.gd")
 var book: RefCounted
 
 func result_marker() -> String:return "ORIGINAL_ITEM_BOOK_CONTROLS_MAIN_RESULT"
@@ -200,7 +201,11 @@ func _from_stack() -> void:
 		ref=str(entry.name)+"@@@"+uid
 		break
 	if not ck(not uid.is_empty() and STACK.proof(w,uid).get("remaining")==4,"exact native receipt proves all four pieces"):return
-	h.toggle_inventory();await frames()
+	# The bag stays open behind the item book it opened (_from_bag), so a
+	# toggle here would close it.
+	if ck(h.original_inventory_is_open(),"closing the item book leaves the bag it was opened from"):h.refresh_inventory(w.inventory)
+	else:h.toggle_inventory()
+	await frames()
 	view=controller._inventory_view
 	if not await select_reference(ref) or not await tap(view._detail_area,"receipted stack details"):return
 	if not await tap(popup_button(controller.item_tooltip(),"ToolTip_Button/Registration_On/Button"),"register a receipted stack from the full original details"):return
@@ -343,10 +348,12 @@ func _replacement() -> void:
 			"the original slot permits two distinct blessing rows"):return
 	if not book.is_open():h.open_item_book()
 	if not await _search("무게를 위한 투자 I"):return
+	var before_slot: Node2D=book._scene
 	if not await tap(_row_action("_card_pressed",[CID,SLOT_ID,false,GUARDER]),"the actual original alternate-capable slot"):return
 	if not await tap(_root_button("ItemInfo/Btn_Replace"),"the authored replacement button"):return
 	var popup: Dictionary=book._replacement
 	var behind: Node2D=book._scene
+	ck(is_same(behind,before_slot),"neither the slot nor its popup builds the window again")
 	if not ck(not popup.is_empty() and popup.panel.is_inside_tree(),"the replacement popup is mounted"):return
 	ck(_total_z(popup.panel)>_top_tab_z(),"the replacement popup is drawn over every tab")
 	ck(popup.authored,"the popup uses its own original row")
@@ -383,6 +390,8 @@ func _replacement() -> void:
 	ck(w.item_instances.has(str(normal.items[0].uid)) and not w.item_instances.has(str(blessed.items[0].uid))
 		and w.item_book523.state.registered.get(CID,{}).get(SLOT_ID,{}).get("book_item_id")==BLESSED_OPTION,
 		"only the chosen physical blessed guarder is spent and its original row is recorded")
+	ck(not is_instance_valid(popup.panel) and book._replacement.is_empty(),"the registration closes the popup")
+	await _same_as_rebuilt(behind,"registration from the popup")
 	if not book.showing_status:
 		book._close_item_detail()
 		book._toggle_status()
@@ -430,7 +439,20 @@ func _root_button(path: String) -> Control:
 	var shown: Dictionary=book._locate(book._scene,book._out,path)
 	return area(shown.player.source_nodes.get(shown.offset)) if shown.get("ok",false) else null
 
+## The press before this changed the open window (`mounted`), and it shows
+## exactly what a new build of the same state shows.
+func _same_as_rebuilt(mounted: Node2D, label: String) -> bool:
+	ck(is_same(book._scene,mounted),label+": the window is not built again")
+	var shown: PackedStringArray=STATE.of(book)
+	ck(shown.size()>200 and book._stage().get("ok",false) and not is_same(book._scene,mounted),label+": a full build of the same state")
+	await frames()
+	var different: Array=STATE.differences(shown,STATE.of(book))
+	for line: String in different.slice(0,6):printerr("ITEM_BOOK_DIFFERS ",label," ",line)
+	return ck(different.is_empty(),label+": shows the same as a full build")
+
 func _row_action(method: StringName, args: Array) -> Control:
+	# A press completes an entry that still fills its slots; this looks for one.
+	book._settle_late()
 	for node: Node in book._scene.find_children("*","Node2D",true,false):
 		if not node.has_meta("source_button"):continue
 		var button: Node=node.get_meta("source_button")

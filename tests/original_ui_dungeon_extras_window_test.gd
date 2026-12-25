@@ -2,7 +2,7 @@ extends SceneTree
 ## The 던전 window's extra parts (source_main_dungeon_window) over the
 ## existing dungeon services: 오림의 흔적 버프 구매 (buy_buff) and the dungeon
 ## data API (world.dungeon_play: 시련의 탑 버프 / 스피드 모드 / 랭킹 / 상점,
-## 오림 업적 / 챕터 스토리). Without arguments (no original files): the original
+## 챕터 스토리; 오림 업적 = the HUD's quest window). Without arguments (no original files): the original
 ## OrimsTrailBuff rows, buying, speed mode, the shop route and achievements
 ## through the services. Real input: -- --pack=<private original main UI
 ## pack directory>: the 오림 tab mounts the buff rows, the badge and the
@@ -22,7 +22,6 @@ class FakeService extends RefCounted:
 	var save_blocked: bool=false
 	var bought: Array=[]
 	var speed: bool=false
-	var claimed: Dictionary={}
 	var tower_bought: Array=[]
 	func check_idle() -> String:
 		return "실행 중"
@@ -46,13 +45,6 @@ class FakeService extends RefCounted:
 		return {"rows":[{"rank":1,"name":"나","class":"기사","clear_sec":75,"at":1},{"rank":2,"name":"나","class":"기사","clear_sec":130,"at":2}] if floor_index==3 else [],"mine":{}}
 	func dungeon_shop(kind: String) -> Dictionary:
 		return {"open_method":"open_shop","args":[],"market_display_category":122} if kind=="tower" else {}
-	func orim_achievements(chapter: int) -> Array:
-		var id: String="orim:%d:normal" % chapter
-		return [{"id":id,"name":"1장 일반 클리어","progress":1,"goal":1,"reward":[],"claimed":claimed.has(id),"can_claim":not claimed.has(id)}]
-	func orim_claim_achievement(id: String) -> Dictionary:
-		if claimed.has(id):return {"ok":false,"reason":"이미 받은 업적입니다","message":""}
-		claimed[id]=true
-		return {"ok":true,"reason":"","message":"업적 완료 표시"}
 	func orim_chapter_story(_chapter: int) -> Dictionary:
 		return {"title":"하딘의 야망","text":"오림의 흔적을 찾아 떠나는 여정","unlocked":true}
 
@@ -75,7 +67,20 @@ class FakeWorld extends Node:
 	func source_dungeon_tower_cost(_hard: bool) -> Dictionary:
 		return {"BaseTryCurrencyCost":1000}
 
+class NoScenes extends RefCounted:
+	var manifest: Dictionary={}
+
+class FakeUi extends Node:
+	var offer: Dictionary={"offered":true,"claimable":true}
+	var opened: int=0
+	func orim_achievements(_world: Node) -> Dictionary:
+		return offer
+	func open_orim_achievements() -> Dictionary:
+		opened+=1
+		return {"ok":true,"handled":true}
+
 class FakeHud extends Node:
+	var original_main_ui_controller: Node
 	var messages: Array[String]=[]
 	var shops: int=0
 	func show_message(text: String) -> void:
@@ -146,10 +151,19 @@ func _run() -> void:
 	check(host.hud.shops==1,"the tower shop opens the HUD's shop route")
 	window._shop("orim")
 	check(host.hud.shops==1 and host.hud.messages[-1]=="이 던전의 상점이 없습니다","오림 has no shop")
-	window._achievement()
-	check(host.world.dungeon_play.claimed.has("orim:0:normal") and host.hud.messages[-1]=="1장 일반 클리어 · 업적 완료 표시","a claimable achievement is claimed: "+str(host.hud.messages[-1]))
-	window._achievement()
-	check(host.hud.messages[-1]=="1장 일반 클리어 완료","then the progress is named")
+	check(not window._achievement().get("ok",true),"without the original HUD nothing opens")
+	var ui:=FakeUi.new()
+	host.hud.add_child(ui)
+	host.hud.original_main_ui_controller=ui
+	check(window._achievement().get("ok",false) and ui.opened==1,"업적 opens the original quests")
+	const BUTTON: String=DUNGEON.P_ORIM+"Nd_Achievement/Button"
+	window._pack=NoScenes.new()
+	var spec: Dictionary=window._orim_spec(host.world)
+	check(spec.has(BUTTON) and spec[BUTTON+"/Nd_Orim/Nd_New"].visible,"the new mark while one can be received")
+	ui.offer.claimable=false
+	check(not window._orim_spec(host.world)[BUTTON+"/Nd_Orim/Nd_New"].visible,"and none otherwise")
+	ui.offer.offered=false
+	check(window._orim_spec(host.world).get(DUNGEON.P_ORIM+"Nd_Achievement")=={"exclude":true},"no button without the quests")
 	var pack_dir: String=""
 	for value: String in OS.get_cmdline_user_args():
 		if value.begins_with("--pack="):pack_dir=value.trim_prefix("--pack=")

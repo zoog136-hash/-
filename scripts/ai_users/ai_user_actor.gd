@@ -232,7 +232,8 @@ func permits_auto_selection() -> bool:
 ## One cell is the range of the close-combat classes (ai_user_rules.json).
 const MELEE_CELL := 70.0
 func current_attack_range() -> float:
-	return minf(configured_attack_range, MELEE_CELL * taunt_reach) if taunt_remaining > 0.0 and taunt_reach > 0 else configured_attack_range
+	var own: float = minf(configured_attack_range, MELEE_CELL) if attack_type == "magic" and is_silenced() else configured_attack_range
+	return minf(own, MELEE_CELL * taunt_reach) if taunt_remaining > 0.0 and taunt_reach > 0 else own
 
 func combat_hit_position() -> Vector2:
 	return global_position + Vector2(0, -32)
@@ -306,7 +307,7 @@ func _die(killer_id: String) -> void:
 	died.emit(self)
 
 func drink_potion() -> bool:
-	if potions <= 0 or potion_cooldown > 0.0 or dead: return false
+	if potions <= 0 or potion_cooldown > 0.0 or dead or source_equipment_modifier("source_cannot_use_item") > 0.0: return false
 	potions -= 1
 	potion_cooldown = float(STATE.rule("combat","potion_cooldown",1.6))
 	var heal: int = maxi(1, int(max_hp * float(STATE.rule("combat","potion_heal_ratio",0.25))))
@@ -371,7 +372,7 @@ func _think() -> void:
 		return
 	var ratio: float = 1.0 if has_meta("kent_siege") else hp_ratio()
 	if ratio < float(STATE.rule("combat","potion_threshold",0.45)) and drink_potion(): return
-	if ratio < float(STATE.rule("combat","retreat_threshold",0.18)) and potions <= 0:
+	if ratio < float(STATE.rule("combat","retreat_threshold",0.18)) and potions <= 0 and source_equipment_modifier("source_cannot_teleport") <= 0.0:
 		retreating = true
 		service.retreat(self)
 		return
@@ -408,8 +409,8 @@ func _act(delta: float) -> void:
 		velocity = Vector2.ZERO
 		if attack_cooldown <= 0.0:
 			attack_cooldown = attack_interval
-			_strike_kind = attack_type
-			var style: String = "slash" if attack_type == "melee" else ("magic" if attack_type == "magic" else "bow")
+			_strike_kind = current_attack_type() # no magic while silenced, as every monster
+			var style: String = "slash" if _strike_kind == "melee" else ("magic" if _strike_kind == "magic" else "bow")
 			motion.begin_attack(minf(0.6, attack_interval * 0.7), target_position - global_position, style)
 		return
 	_move_toward(service.siege_war().way(self, target_position), delta)

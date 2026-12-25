@@ -127,6 +127,8 @@ func _registration(reference: String, commit: bool=false) -> void:
 	if not await tap(popup_button(controller.item_tooltip(),"ToolTip_Button/Registration_On/Button"),"original registration button"):return
 	if ck(controller.feature_window_is_open("item_book"),"registration enters original ItemBook (%s)" % str(h.original_main_ui_status.get("item_book_window",{}).get("code",""))):
 		var page: RefCounted=controller.feature_window("item_book")
+		# Its slots follow over the next frames; this looks for one now.
+		page._settle_late()
 		var uid: String=reference.get_slice("@@@",1)
 		ck(page._focus_item_class_id==WEAPON and page._focus_item_uid==uid and not page._tab_rows.is_empty(),"only collections matching the original item and its physical identity are opened")
 		var register: Control

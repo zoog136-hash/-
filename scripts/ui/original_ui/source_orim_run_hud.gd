@@ -15,6 +15,8 @@ extends RefCounted
 ##   the HUD's own Hud_CharInfo gauge by source_main_hud.gd.
 ## - Set_L_Top_Orim_Character, Set_R_Top_Orim_Boss: the words before the middle
 ##   boss and the boss (source_orim_talk.gd).
+## - CutScene_OrimHero_*: the hero's cut-in 15 seconds into the run
+##   (source_orim_cut_in.gd).
 ## Built once per run; a value, and a skill's slot, is written only when it changed.
 ## Without the bar or the slots nothing is mounted and the plain panel
 ## (orim523_hud.gd) stays; every other part may be missing alone.
@@ -25,6 +27,7 @@ const Slots=preload("res://scripts/ui/original_ui/source_orim_skill_slots.gd")
 const Pictures=preload("res://scripts/ui/original_ui/source_orim_pictures.gd")
 const Marks=preload("res://scripts/ui/original_ui/source_orim_map_marks.gd")
 const Talk=preload("res://scripts/ui/original_ui/source_orim_talk.gd")
+const CutIn=preload("res://scripts/ui/original_ui/source_orim_cut_in.gd")
 const SkillPopup=preload("res://scripts/ui/original_ui/source_main_orim_skill_popup.gd")
 const Tables=preload("res://scripts/resources/current523_definition_rows.gd")
 const MAIN="UI/MainScene.csb"
@@ -59,6 +62,8 @@ var _time_out: Dictionary={}
 var _face: Node2D
 var _marks: Control
 var _talk: RefCounted
+## Kept over the runs: it holds the record of the last hero's scene.
+var cut_in:=CutIn.new()
 var _popup: RefCounted
 ## The skills in the mounted slots, and their signature.
 var _owned: Array=[]
@@ -127,8 +132,10 @@ func _mount(parent: Node, world: Node, run: Dictionary, info: Dictionary) -> boo
 		if _time!=null:parent.add_child(_time)
 		_mount_portrait(parent,int(run.orim.character))
 		_talk=Talk.new()
-		var left: int=int(run.duration)-int(world.dungeon_play.orim_played)
-		_talk.mount(_wide,parent,_part,world.dungeon_play.rules.stage("orim",int(run.stage_id)).get("messages",[]),int(run.orim.character),left,_reduced(world),world.get("field_minimap"))
+		var left: int=int(run.duration)-int(world.dungeon_play.orim_seconds())
+		var messages: Array=world.dungeon_play.rules.stage("orim",int(run.stage_id)).get("messages",[])
+		_talk.mount(_wide,parent,_part,messages,int(run.orim.character),left,_reduced(world),world.get("field_minimap"))
+		cut_in.mount(_wide,parent,_part,messages,int(run.orim.character),left,_reduced(world),world.get("field_minimap"),world.get("hud"))
 		# A part that is missing alone does not stop the next run's screen.
 		problem=""
 	_marks=Marks.new()
@@ -144,7 +151,8 @@ func _part(pack: RefCounted, member: String, spec: Dictionary, out: Dictionary) 
 	if not built.get("ok",false):
 		problem="%s: %s %s" % [member,str(built.get("error",built.get("code",""))),str(built.get("details",""))]
 		return null
-	var place: Dictionary=NamedTree.Scene._node_at_offset(_pack.layout_source(PLACES[member][0]).get("nodeTree",{}),PLACES[member][1]).get("options",{})
+	var where: Array=PLACES.get(member,CutIn.PLACE)
+	var place: Dictionary=NamedTree.Scene._node_at_offset(_pack.layout_source(where[0]).get("nodeTree",{}),where[1]).get("options",{})
 	var at: Array=place.get("nodeOptions",place.get("widgetOptions",{})).get("position",[0.0,0.0])
 	built.scene.position=Vector2(at[0],-at[1])
 	return built.scene
@@ -201,9 +209,10 @@ func _refresh(world: Node, run: Dictionary, info: Dictionary) -> void:
 	var floor_exp: int=int(info.get("floor",0))
 	var share: float=100.0*float(int(info.exp)-floor_exp)/maxf(1.0,float(int(info.next)-floor_exp))
 	_percent(clampf(share,0.0,100.0))
-	var left: int=int(run.duration)-int(world.dungeon_play.orim_played)
+	var left: int=int(run.duration)-int(world.dungeon_play.orim_seconds())
 	_write(_time,_time_out,"BitmapFontLabel_1",clock_text(left))
 	if _talk!=null:_talk.update(left)
+	cut_in.update(left)
 	var tokens: int=_held(world)
 	if tokens>_tokens:
 		_write(_top,_top_out,"Label_TokenOfOrim",thousands(tokens))
@@ -257,6 +266,7 @@ func close() -> void:
 		_marks.leave()
 		_marks.queue_free()
 	_marks=null
+	cut_in.close()
 	if _talk!=null:_talk.close()
 	_talk=null
 	for scene: Variant in [_top,_group,_time,_face]:

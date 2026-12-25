@@ -565,6 +565,12 @@ func audit_pc_area() -> void:
 			var a: Dictionary = _affected(spawned[i], before[i])
 			if int(a.hits) > 0 or bool(a.status): affected += 1
 			hits.append(int(a.hits))
+		if resolved.get("approx_pc_area_after_buff", {}).has("parts"):
+			# 뱅가드: 99871 beside 99011 slows everyone near and a strike can miss,
+			# so the count of 99011 is that of the monsters it chose.
+			var chosen: Array = service.AREA_BUNDLE.victims(service, resolved.approx_pc_area_after_buff.parts[0])
+			affected = chosen.size()
+			check(range(spawned.size()).all(func(i: int) -> bool: return (int(hits[i]) == 0 and not service.status.has_source_debuff(spawned[i], 80951)) or spawned[i] in chosen), "%s strikes none but those: %s" % [id, hits])
 		table[id] = {"name":str(record.get("name","")), "mode":mode, "shape":str(resolved.get("shape","")), "targets":resolved.get("targets"),
 			"route":"source_approx" if resolved.has("source_approx523_active") else ("approx_child" if resolved.has("approx_child") else "reference"),
 			"selected":selected, "affected":affected, "hits_per_monster":hits, "expected":int(PC_AREA[id][0]), "rows":str(PC_AREA[id][1]),

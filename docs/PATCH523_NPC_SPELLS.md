@@ -221,3 +221,13 @@ UI의 선택NPC 환경 해제는 취소면역을 존중한다. 자체 재진입 
 몬스터·보스의 마법 피해 × 100 / (100 + min(MR, 160)). 100은 ConstantData 53461 `MRDamageDecreaseConstantValue`, 160은 52353 `MREfficiencyDrop`이며 원본 표에서 읽는다. 식의 모양과 160에서 완전히 멈추는 것은 TWILIGHT 해석이다. 원본 표에 식은 없고, 상수 이름과 이용자 측정 두 건(인벤 5056/4322, 뉴스 183568)에서 정했다. 음수 MR은 0으로 본다. 맞은 마법은 최소 1의 피해를 준다.
 
 치명타 다음, 고정·퍼센트 감소와 보호막 앞에서 한 번 계산한다(`scripts/combat/magic_resistance523.gd`, `World._resolve_player_hit`). 원본 SpellAttackType이 근거리·원거리인 주문, `IgnoreMagicResistance`(BonusType 3451) 주문, AI 유저의 마법, 독·출혈은 제외한다. 맞을 확률에 들어가는 MR은 그대로다.
+
+## 끌어당기기·장판·묶음 시전과 재료·HP 비용 (2026-12-25)
+
+`scripts/monsters/npc_field_spells523.gd`. 주문에 딸린 원본 행을 모두 읽을 수 있을 때만 실행하고, 모르는 행이 하나라도 있으면 쓰지 않는다. 예: 사신 그림 리퍼 107653(피해 999,999,999, CircularAngle)은 제외된다.
+
+- 끌어당기기: SpellCategory 61, TeleportTypeID 21. 플레이어를 시전자 옆 칸으로 옮긴다. 그 칸에서 원래 자리까지 직선으로 걸을 수 있어야 하고, 그런 칸이 없으면 옮기지 않는다. 빗나감은 없다(원본에 확률이 없음). 카운터 매직은 막는다.
+- 장판: SpellCategory 51의 SpellPlateInterval·SpellPlateDuration. 시전한 자리에 남고, 첫 타격은 한 간격 뒤다(해석).
+- 묶음 시전: SpellCategory 184. 자식이 모두 시전자 둘레의 단순 피해이거나, 그것을 부르는 지연 행(TestSpell)일 때만이다. 시전자를 따라간다. 도는 동안 같은 주문을 다시 쓰지 않는다.
+- 비용: 몬스터는 가방이 없으므로 재료는 묻지 않는다(해석). HP 비용은 자기 HP에서 내고 1 아래로 내려가지 않는다.
+- ElementalResistance 디버프(이프리트·피닉스 3671, 화염 -50%)는 플레이어의 속성 저항에서 뺀다.
