@@ -36,7 +36,7 @@ class LiveService extends FakeService:
 	func slot_capacity(_kind: String) -> int:return 5
 	func free_remaining() -> int:return free
 	func certificate_wallet() -> Dictionary:return {}
-	func quote_slot(kind: String) -> Dictionary:return {"ok":true,"kind":kind,"cost":50,"amount":1}
+	func quote_slot(_kind: String) -> Dictionary:return {"ok":false,"message":"다이아가 부족합니다","cost":50,"amount":1}
 	func quote(id: String, kind: String, mode: String) -> Dictionary:
 		if mode=="certificate":return {"ok":false,"message":"사용할 수 있는 구호 증서가 없습니다"}
 		if id in refused:return {"ok":false,"message":"24시간 이후에는 다이아 복구만 가능합니다" if mode=="adena" else "다이아가 부족합니다"}

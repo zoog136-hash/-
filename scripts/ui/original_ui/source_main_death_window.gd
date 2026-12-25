@@ -265,7 +265,7 @@ func _fill() -> Dictionary:
 		height+=_tree.add_row(content,ROW_EMPTY,empty.scene,placed+empties,list_size,0.0,reads)
 		empties+=1
 	var offer: Dictionary=_service.quote_slot(_tab)
-	var lock_text: String="복구 슬롯 +%d · 다이아 %d" % [int(offer.amount),int(offer.cost)] if offer.get("ok",false) else str(offer.get("message",""))
+	var lock_text: String="복구 슬롯 +%d · 다이아 %d" % [int(offer.amount),int(offer.cost)] if offer.has("cost") else str(offer.get("message",""))
 	var lock: Dictionary=_tree.scene_of(ROW_LOCK,{"Panel":{"input":Callable(self,"_lock_input")},"Nd_Lock_Karma":{"visible":false},"Panel/Nd_Lock":{"visible":true},"Nd_Lock/Label":{"role":"source_text","text":lock_text}},{},reads)
 	if lock.get("ok",false):height+=_tree.add_row(content,ROW_LOCK,lock.scene,placed+empties,list_size,0.0,reads)
 	_scroll_min=minf(0.0,list_size.y-height)
