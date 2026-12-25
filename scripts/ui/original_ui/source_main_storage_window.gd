@@ -524,7 +524,7 @@ func _cart_move() -> Dictionary:
 		else:cart.lines.remove_at(index)
 	_cart_changed()
 	var act: String="맡기기" if storing else "찾기"
-	var text: String="창고 %s 완료 · %d개 항목" % [act,moved]
+	var text: String="창고 %s 완료 · " % act+("%s ×%s" % [_shown_name(listing[0]),AMOUNT.full(int(listing[0].count))] if listing.size()==1 else "%d개 항목" % moved)
 	if not kept.is_empty():
 		var why: String=str(hud.message_label.text)
 		text="창고 %s · %d개 항목 완료 · 옮기지 못함: %s%s · %s" % [act,moved,", ".join(kept.slice(0,2).map(_shown_name))," 외 %d개" % (kept.size()-2) if kept.size()>2 else "",why]
@@ -555,14 +555,15 @@ func cart_text(line: Dictionary) -> String:
 	if int(line.limit)<=1:return amount_text(line.row)
 	return AMOUNT.full(int(line.quantity))
 
-func cart_picture(root: Node2D, out: Dictionary, prefix: String, line: Dictionary, drag: Callable) -> void:
-	_picture(root,out,prefix+"Sp_IconSample",_record(line.row,cart.side),line.name)
+func cart_picture(root: Node2D, out: Dictionary, prefix: String, line: Dictionary, drag: Callable) -> bool:
+	var drawn: bool=_picture(root,out,prefix+"Sp_IconSample",_record(line.row,cart.side),line.name)
 	var node: Variant=_node(root,out,prefix+"Btn")
 	var button: Variant=node.get_meta("source_button",null) if is_instance_valid(node) else null
 	var area: Variant=button.get("_input_area") if is_instance_valid(button) else null
 	if area is Control:
 		button.set_meta("source_drag_forward",drag)
 		preload("res://scripts/ui/original_ui/source_button_router.gd").connect_list_input(area,drag)
+	return drawn
 
 ## Millionths of a weight point, as Order.held_weight counts.
 func cart_weight(lines: Array) -> int:

@@ -48,6 +48,8 @@ var out: Dictionary={}
 var _tree: RefCounted
 var _pack_id: String=""
 var _slot: Node2D
+## Drawn item pictures on the shown page.
+var pictures: int=0
 var _owner: WeakRef
 var _drag_x: float=0.0
 
@@ -175,6 +177,7 @@ func redraw() -> Dictionary:
 		_slot.hide()
 		_slot.queue_free()
 	_slot=null
+	pictures=0
 	var cart: Node2D=scene.project_player([CART_NODE]).player
 	if not lines.is_empty():
 		var rows: Dictionary={}
@@ -199,7 +202,7 @@ func redraw() -> Dictionary:
 		_tree.add_row(list.get_meta("source_list_content"),SET,_slot,0,Vector2(size[0],size[1]),0.0,scratch)
 		for i: int in visible.size():
 			var prefix: String="Slot_"+str(i+1)+"/"
-			owner.cart_picture(_slot,rows,prefix,visible[i],Callable(self,"_cart_input"))
+			pictures+=int(owner.cart_picture(_slot,rows,prefix,visible[i],Callable(self,"_cart_input")))
 	var held: Array[int]=Order.held_weight(owner)
 	var weight: int=held[0]+owner.cart_weight(lines)*(-1 if side=="bag" else 1)
 	var free: bool=Order.free_of_weight(owner)
