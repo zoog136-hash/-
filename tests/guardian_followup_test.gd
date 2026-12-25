@@ -40,6 +40,8 @@ class Host extends Node2D:
  var monsters_root=Node.new()
  var saved: Dictionary={}
  var save_error: Error=OK
+ var overweight: String=""
+ func skill_weight_refusal(_skill: Dictionary) -> String:return overweight
  func _save_game(_silent: bool,payload: Dictionary) -> Error:
   if save_error==OK:saved=payload.duplicate(true)
   return save_error
@@ -85,8 +87,11 @@ func run() -> void:
  grant(rt,"source523_3001")
  var offer: Dictionary=rt.quote("guardian_cast","source523_3001")
  expect(offer.ok and offer.costs["명예 코인"]==10,"active quote uses source ten coins")
- host.save_error=ERR_CANT_CREATE
  var before: Dictionary=rt.state.duplicate(true)
+ host.overweight="무게"
+ expect(execute(rt,"guardian_cast","source523_3001").message=="무게" and host.hp==100 and host.inventory["명예 코인"]==100 and rt.state==before and host.skill_cooldowns.is_empty(),"over the weight limit a 사용 skill is refused and spends nothing")
+ host.overweight=""
+ host.save_error=ERR_CANT_CREATE
  expect(not execute(rt,"guardian_cast","source523_3001").ok,"active save failure rejects action")
  expect(host.hp==100 and host.mp==100 and host.inventory["명예 코인"]==100 and rt.state==before,"active rollback covers vitals materials and cooldown")
  host.save_error=OK

@@ -105,6 +105,7 @@ func open(parent: Node, id: String="") -> Dictionary:
 	return open_window(parent)
 
 func close() -> void:
+	_settle_late(null)
 	_prebuild_generation+=1
 	_clear_graph_cache()
 	if is_open() and is_instance_valid(_graph):
@@ -230,6 +231,13 @@ static func _spaced(name: String) -> String:
 	return name.substr(0,1)+" "+name.substr(1,1) if name.length()==2 else name
 
 func _fill(root: Node2D, out: Dictionary) -> Dictionary:
+	_settle_late(root)
+	_entering=not is_open()
+	var filled: Dictionary=_fill_now(root,out)
+	_entering=false
+	return filled
+
+func _fill_now(root: Node2D, out: Dictionary) -> Dictionary:
 	var runtime: Object=_runtime()
 	var group: Dictionary=_group(runtime)
 	var located: Dictionary=_locate(root,out,"ScrollView_SkillTree")
@@ -278,8 +286,10 @@ func _fill(root: Node2D, out: Dictionary) -> Dictionary:
 		phase=FRAME_HITCH.detail_next("growth.guardian_graph_build",phase)
 	var effects: int=-1
 	if _rows_available():
-		var listed: Dictionary=_fill_effects(root,out,_effect_rows(runtime,group))
-		if not listed.get("ok",false):return listed
+		if _entering:_late_effects=true
+		else:
+			var listed: Dictionary=_fill_effects(root,out,_effect_rows(runtime,group))
+			if not listed.get("ok",false):return listed
 		effects=(opened as Dictionary).size()
 		if not info.is_empty():
 			_show_slot_icon(root,out,runtime)
@@ -315,9 +325,65 @@ func _fill(root: Node2D, out: Dictionary) -> Dictionary:
 	_graph_x=clampf(_graph_x,_graph_min,0.0)
 	graph.position.x=_graph_x
 	_shown_spec=_next_spec
-	_schedule_prebuild()
+	if _entering and (_late_effects or not _late_icons.is_empty()):_run_late.call_deferred(_late_run)
+	else:_schedule_prebuild()
 	return {"ok":true,"selected":selected,"slots":summary.slots,"clips":summary.clips,"lines":summary.lines,
 		"width":summary.width,"effects":effects,"info":info}
+
+## Entering the window: it shows first, then the slots' pictures and the star's
+## effect list follow over the next frames (LATE_BUDGET_USEC each). Whatever
+## changes the window before they are done completes them at once.
+const LATE_BUDGET_USEC: int=4000
+var _entering: bool=false
+var _late_icons: Array=[]
+var _late_effects: bool=false
+var _late_run: int=0
+
+func _run_late(run: int) -> void:
+	var tree: SceneTree=Engine.get_main_loop() as SceneTree
+	if tree==null:return
+	# As in _prebuild: the run holds the window until its next check.
+	var _held: RefCounted=self
+	await tree.process_frame
+	while run==_late_run and is_open() and not _late_icons.is_empty():
+		_show_late_icons(Time.get_ticks_usec()+LATE_BUDGET_USEC)
+		await tree.process_frame
+	var runtime: Object=_runtime()
+	if run!=_late_run or not is_open() or runtime==null:return
+	if _late_effects:
+		# The words of a slot are read once; the rows then find them all.
+		var until: int=Time.get_ticks_usec()+LATE_BUDGET_USEC
+		for node: Dictionary in _group(runtime).get("nodes",[]):
+			var id: String=str(node.id)
+			Parts.effect_lines(runtime,id,runtime.guardian_level(id) if (runtime.state.get("nodes",[]) as Array).has(id) else 0)
+			if Time.get_ticks_usec()>=until:
+				await tree.process_frame
+				if run!=_late_run or not is_open():return
+				until=Time.get_ticks_usec()+LATE_BUDGET_USEC
+		_settle_late(_scene)
+	_schedule_prebuild()
+
+func _show_late_icons(deadline: int) -> void:
+	while not _late_icons.is_empty():
+		var late: Array=_late_icons.pop_back()
+		if is_instance_valid(late[0]):_show_picture(late[0],late[1],Parts.icon(_runtime(),late[2]))
+		if deadline>0 and Time.get_ticks_usec()>=deadline:return
+
+## Completes what an entry left for later. `root` is the scene about to be
+## filled: another one than the open scene gets its own effect list.
+func _settle_late(root: Node2D) -> void:
+	_late_run+=1
+	_show_late_icons(0)
+	if not _late_effects:return
+	_late_effects=false
+	if root==null or root!=_scene:return
+	var trees: Variant=_stage_trees
+	if trees==null:_stage_trees=_window_trees()
+	var restaging: bool=_restaging
+	_restaging=false
+	_fill_effects(root,_out,_effect_rows(_runtime(),_group(_runtime())))
+	_restaging=restaging
+	_stage_trees=trees
 
 ## What a star's graph is built from; equal inputs give an equal graph.
 func _graph_inputs_of(runtime: Object, group: Dictionary) -> Dictionary:
@@ -417,7 +483,9 @@ func _graph_item(graph: Node2D, plan: Dictionary, index: int) -> Dictionary:
 			if is_instance_valid(button):button.set_meta(Router.DRAG_META,Callable(self,"_graph_input"))
 	if skill:
 		var picture: Dictionary=_locate(built.scene,slot_nodes,("Nd_Normal" if open_now else "Nd_Disable")+"/Sp_Img")
-		if picture.get("ok",false):_show_picture(picture.player,picture.offset,Parts.icon(_runtime(),id))
+		if picture.get("ok",false):
+			if _entering:_late_icons.append([picture.player,picture.offset,id])
+			else:_show_picture(picture.player,picture.offset,Parts.icon(_runtime(),id))
 	var at: Vector2=centres[id]
 	built.scene.position=Vector2(at.x,-at.y)
 	built.scene.set_meta(GRAPH_ITEM_META,index)

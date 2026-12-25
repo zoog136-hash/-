@@ -120,6 +120,9 @@ func _texts(window: RefCounted, growth: FakeGrowth) -> void:
 				if PARTS._bonus_line(reward)!="%s %s" % [original.get("name",""),original.get("value","")]:differing.append([id,PARTS._bonus_line(reward),original])
 		check(differing.is_empty(),"every bonus line equals the original tooltip's: "+str(differing.slice(0,6)))
 		var icons: Array=PARTS.ICON_ASSETS.keys()
+		var said: Array=(PARTS as Script).get_script_constant_map().values().filter(func(entry: Variant) -> bool:return entry is Array and entry.size()==3 and entry[0] is String and entry[0]==PARTS.TEXT)
+		var unlike: Array=said.filter(func(entry: Array) -> bool:return str(PARTS.Tables.row(entry[0],entry[1]).get("Description","")).replace("\\n","\n").replace("\r","").strip_edges()!=str(entry[2]))
+		check(said.size()>=16 and unlike.is_empty(),"every sentence equals the text table: "+str(unlike))
 		check(icons.all(func(id: int) -> bool:return int(PARTS.Tables.row("Icon",id).get("AssetID",0))==PARTS.ICON_ASSETS[id]),"the slot icons equal the Icon table")
 		check(PARTS.ALIGNMENTS.keys().all(func(id: int) -> bool:return not str(PARTS.Tables.row("DescData_Korean",PARTS.ALIGNMENTS[id]).get("Description","")).is_empty()),"each alignment has its word")
 
@@ -207,6 +210,23 @@ func _shows(node: Node, text: String) -> bool:
 	if node.has_meta("source_text") and str(node.get_meta("source_text").original_options.text)==text:return true
 	return node.get_children().any(_shows.bind(text))
 
+## Entering shows the window first; pictures and effects follow in a few
+## frames, or at once when something is pressed before.
+func _enters(window: RefCounted, growth: FakeGrowth, parent: Node) -> void:
+	var star: String=str(growth.config.guardians[0].id)
+	var skills: int=(growth.config.guardians[0].nodes as Array).filter(func(row: Dictionary) -> bool:return str(row.kind)!="stat").size()
+	for pressed: bool in [false,true]:
+		window.close()
+		window._expire_graph(window._graph_lease)
+		window.open(parent,star)
+		check(window._late_icons.size()==skills and window._late_effects and not window._scrolls.has(window._effect_key),"pictures and effects are left for the next frames")
+		if pressed:window._slot_pressed(str(growth.config.guardians[0].nodes[0].id))
+		else:
+			for frame: int in 90:
+				if window._late_effects:await process_frame
+		check(window._late_icons.is_empty() and not window._late_effects and (window._scrolls[window._effect_key].mounted as Dictionary).size()>8,"then all of them are there"+(" as soon as a slot is pressed" if pressed else ""))
+	window._close_info()
+
 ## Help pictures 1 and 5: opened slots lit and still, closed ones dark and
 ## still, one pointed at; the symbol; an effect list that keeps its rows.
 func _look(window: RefCounted, growth: FakeGrowth, first: Dictionary) -> void:
@@ -262,6 +282,7 @@ func _real_pack(pack_dir: String) -> void:
 		var filled: Dictionary=opened.get("filled",{})
 		check(opened.get("handled",false) and int(filled.get("slots",0))==(group.nodes as Array).size() and int(filled.get("lines",-1))==lines,"star graph mounts: %s %s" % [str(group.id),str(opened).left(400)])
 	window._select(str(growth.config.guardians[0].id))
+	await _enters(window,growth,parent)
 	check(int(window.last_result.filled.get("effects",-1))==1,"the opened slot is listed in the effect list: "+str(window.last_result.filled))
 	_look(window,growth,first)
 	var graph: Node2D=window._graph

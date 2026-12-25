@@ -143,13 +143,12 @@ func _fill(root: Node2D, out: Dictionary) -> Dictionary:
 	background.player.source_nodes[background.offset].add_child(image)
 	match phase:
 		Phase.PREVIEW:
-			for value: Array in [["Nd_Before",before_level],["Nd_After",before_level+1]]:
-				var list: Dictionary = _fill_list(root,out,"Nd_Preview/"+value[0]+"/ListView",_preview_rows(int(value[1])))
-				if not list.get("ok",false): return list
-				# A row wider than the list keeps its first letters in view.
-				var overhang: float = maxf(0,(_row_geometry(_row_member()).size.x-_node_size(out,"Nd_Preview/"+value[0]+"/ListView").x)*0.5)
-				for row: Node2D in list.scenes: row.position.x += overhang
-				_picture(root,out,"Nd_Preview/"+value[0]+"/Nd_Skill/Common_Slot/Sp_IconSample",Parts.icon(_runtime(),slot,int(value[1])))
+			# Entering: the window shows first, each side follows a frame later.
+			if is_open():
+				for side: String in ["Nd_Before","Nd_After"]:
+					var list: Dictionary = _fill_side(root,out,side)
+					if not list.get("ok",false): return list
+			else: _fill_sides_late.call_deferred(root)
 		Phase.CARD:
 			# Keep the authored exit button while the card is awaiting confirmation.
 			var card: Dictionary = _scene_of(CARD,{"Btn":{"activate":Callable(self,"_commit"),"touch_enabled":true}}, {})
@@ -174,6 +173,29 @@ func _fill(root: Node2D, out: Dictionary) -> Dictionary:
 			panel.play("Fx_Open_End_Success" if won else "Fx_Open_End_Fail")
 			card.play("Fx_Success_Start" if won else "Fx_Fail_Start")
 	return {"ok":true,"phase":phase,"level":shown_level,"won":won}
+
+func _fill_side(root: Node2D, out: Dictionary, side: String) -> Dictionary:
+	var level: int = before_level + int(side == "Nd_After")
+	var list: Dictionary = _fill_list(root,out,"Nd_Preview/"+side+"/ListView",_preview_rows(level))
+	if not list.get("ok",false): return list
+	# A row wider than the list keeps its first letters in view.
+	var overhang: float = maxf(0,(_row_geometry(_row_member()).size.x-_node_size(out,"Nd_Preview/"+side+"/ListView").x)*0.5)
+	for row: Node2D in list.scenes: row.position.x += overhang
+	_picture(root,out,"Nd_Preview/"+side+"/Nd_Skill/Common_Slot/Sp_IconSample",Parts.icon(_runtime(),slot,level))
+	return list
+
+func _fill_sides_late(root: Node2D) -> void:
+	var tree: SceneTree = Engine.get_main_loop() as SceneTree
+	if tree == null: return
+	# Keeps the window alive until the next check.
+	var _held: RefCounted = self
+	for side: String in ["Nd_Before","Nd_After"]:
+		await tree.process_frame
+		if not is_instance_valid(root) or root != _scene or phase != Phase.PREVIEW: return
+		var trees: Variant = _stage_trees
+		if trees == null: _stage_trees = _first_stage_trees()
+		_fill_side(root,_out,side)
+		_stage_trees = trees
 
 func _picture(root: Node2D, out: Dictionary, suffix: String, picture: Dictionary) -> void:
 	var located: Dictionary = _locate(root,out,suffix)

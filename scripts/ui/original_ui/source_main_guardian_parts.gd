@@ -71,8 +71,10 @@ const ICON_ASSETS: Dictionary={135: 503, 48942: 201782, 48952: 201792, 48962: 20
 static var _lines: Dictionary={}
 static var _lines_generation: int=-1
 
+## The sentence itself: the first lookup in the text table reads all of it,
+## 0.04 s on a PC while the window opens. The window's test compares every one.
 static func words(entry: Array, value: String="", second: String="") -> String:
-	return REFUSAL.original(entry).replace("\\n","\n").replace("\r","").replace("{0}",value).replace("{1}",second)
+	return str(entry[2]).replace("{0}",value).replace("{1}",second)
 
 static func is_skill(node: Dictionary) -> bool:
 	return str(node.get("kind",""))!="stat"

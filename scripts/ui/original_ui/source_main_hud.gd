@@ -202,6 +202,11 @@ func warm_full_menu_pages() -> void:
 		# The menu leads to the 문양 / 수호성 windows: their frame textures are
 		# prepared in idle frames so the first open does not decode pages.
 		WINDOW_PREWARM.warm(_pack,GROWTH_WINDOW_WARM_MEMBERS)
+		# Their scripts are read on a worker for the same reason; load() in
+		# _configure_feature_window then finds them (or joins the worker).
+		for key: String in ["emblems","guardians"]:
+			var path: String=FEATURE_WINDOW_PATHS[key]
+			if not _feature_windows.has(key) and not ResourceLoader.has_cached(path) and ResourceLoader.load_threaded_get_status(path)==ResourceLoader.THREAD_LOAD_INVALID_RESOURCE:ResourceLoader.load_threaded_request(path)
 
 func configure(pack: RefCounted, hud: Node, canvas: Control) -> Dictionary:
 	if pack==null or not is_instance_valid(hud) or not is_instance_valid(canvas):return _fail("source_main_host_unavailable")
