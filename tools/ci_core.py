@@ -426,6 +426,7 @@ CHECKS = [
     ('original_ui_half_elixir_default_test', []),
     ('original_ui_symbol_window_test', []),
     ('title_result_original_main_test', []),
+    ('mastery_window_original_main_test', []),
     ('symbol_option_row_order_test', []),
     ('original_ui_card_collection_search_test', []),
     ('original_ui_card_grid_virtual_test', []),
@@ -1609,6 +1610,7 @@ ISOLATED_CHECKS = frozenset({
     'loading_tables_memo_test',
     # Requires an empty profile.
     'title_result_original_main_test',
+    'mastery_window_original_main_test',
     # Requires an empty profile and reloads its own save.
     'domination_dismantle_main_test',
     # The craft test requires an empty profile and reloads its own receipts.
@@ -3179,6 +3181,7 @@ def main():
                       'original_ui_half_elixir_default_test':'ORIGINAL_UI_HALF_ELIXIR_DEFAULT_RESULT',
                       'original_ui_symbol_window_test':'ORIGINAL_UI_SYMBOL_WINDOW_RESULT',
                       'title_result_original_main_test':'TITLE_RESULT_ORIGINAL_RESULT',
+                      'mastery_window_original_main_test':'MASTERY_WINDOW_ORIGINAL_RESULT',
                       'symbol_option_row_order_test':'SYMBOL_OPTION_ROW_ORDER_RESULT',
                       'original_ui_card_collection_search_test':'ORIGINAL_UI_CARD_COLLECTION_SEARCH_RESULT',
                       'original_ui_card_grid_virtual_test':'ORIGINAL_UI_CARD_GRID_VIRTUAL_RESULT',
