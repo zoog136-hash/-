@@ -4,6 +4,7 @@ extends RefCounted
 const GradeFx=preload("res://scripts/ui/original_ui/source_main_card_grade_fx.gd")
 const NamedTree=preload("res://scripts/ui/original_ui/source_main_named_tree.gd")
 const Rules=preload("res://scripts/skill_rules.gd")
+const ItemIdentity=preload("res://scripts/ui/source523_item_identity.gd")
 const Texts=preload("res://scripts/ui/original_ui/source_main_compose_probability_window.gd")
 const Scrub=preload("res://scripts/ui/release_screen_scrub.gd")
 const HostBooks=preload("res://scripts/shop/host_skill_books523.gd")
@@ -89,6 +90,7 @@ func open(pack: RefCounted,parent: Node,record: Dictionary,hud: Node,dismiss: Ca
 	var rows: Array=readout(record,skill,learning,STAT_EFFECTS.mp_percent(world))
 	if str(record.get("local_kind",""))=="elemental_weapon" and is_instance_valid(world):rows.append_array(world.original_skills.local_runtime.elemental_weapon_rows())
 	var body: String=description(record,skill)
+	if is_instance_valid(world) and not is_guardian(record):body=(body+"\n\n"+need_lines(record,world.get("original_skills"))).strip_edges()
 	if is_instance_valid(world) and not is_guardian(record):rows.append_array(proc_rows(record,skill,world.get("original_skills"),body))
 	var spec: Dictionary={
 		"Inven_Base/Bg":{"role":"consume"},
@@ -345,6 +347,18 @@ static func description(record: Dictionary,skill: Dictionary) -> String:
 	if text.is_empty():text=player_text(str(skill.get("runtime_desc",record.get("desc",""))).replace("\r\n","\n"))
 	var damage: String="" if Rules.is_passive(skill) else str(preload("res://scripts/skills/player_skills523.gd").damage_summary(skill))
 	return text if damage.is_empty() else (damage+"\n\n"+text).strip_edges()
+
+## A part of the skill that waits for another one, while that is not learned.
+## The original text above stays as it is. Learned or not, the skill shows it.
+static func need_lines(record: Dictionary,service: Variant) -> String:
+	if not service is Object or not service.get("catalog") is Object or not service.catalog.get("source523") is Object:return ""
+	var catalog: Object=service.catalog
+	var lines: PackedStringArray=[]
+	for id: String in catalog.source523.child_needs(str(record.get("id",""))):
+		var name: String=str(catalog.by_id.get(id,{}).get("name",""))
+		if name.is_empty() or int(catalog.learned.get(id,0))>0:continue
+		lines.append(ItemIdentity.particles("%s(을)(를) 배우면 켜지는 효과가 있습니다" % name,name))
+	return "\n".join(lines)
 
 ## Release and playtest builds: whole lines through the screen filter, before
 ## wrapping would part a developer note ("… 자체 밸런스입니다") from the words

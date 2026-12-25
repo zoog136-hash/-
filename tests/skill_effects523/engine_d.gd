@@ -352,7 +352,7 @@ func cast_buffs() -> void:
 		for row: Array in case[3]: near(float(stats.get(row[0], 0)), value(row[1], row[2]) * float(row[3]), "%s %s" % [case[1], row[0]])
 		if case[1] == "에이션트 레벨레이션": near(t.world.card_collections.magic_resistance_after_pierce(100), 100.0 - value(52991, "PierceMagicShieldPercent"), "and the target's MR counts that much less")
 	t.check(not t.world.active_skill_buffs["어쏘리티"].skill_stats.has("stunHit"), "어쏘리티 has no number of its own left")
-	# Kept until the length of a recovery round is decided (the row: 5 MP each).
+	# User decision 2026-12-25: 10 MP a second stays (the row: 5 MP a recovery round).
 	t.current_job = "마법사"
 	t.arrange(["메디테이션"], "지팡이")
 	t.check(t.cast("메디테이션") and not t.world.active_skill_buffs["메디테이션"].skill_stats.has("regenMp"), "메디테이션 is cast")
