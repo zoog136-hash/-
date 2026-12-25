@@ -633,7 +633,7 @@ LuckyBag 8 · ScrollQuest 6 등), 지급 불가 178종. 혈맹은 온라인 전�
 | ReinforceSpellHitProbabilityBaseIncludingTransformSpell / DecreaseCasterSpellProb / IgnorePercentOfMoveSpeedDecrease | 20 / 8 / 16 | 주문 성공 확률·이동 감속 공식 단계가 표에 없음 |
 | SpecialResistance (Ice·석화·Sleep·Dark) | 15 | 8절 그대로 — 해당 상태 없음 |
 | EquipSpellClassID | 16 | 10.2 그대로 — 착용 시 주문 실행 |
-| AlignmentWeaponDamageBonus / TargetDamageBonus | 11 / 2 | 성향 조건(값 −6000)·NpcGroup 11063 대상 추가 피해의 적용 소유자 없음 |
+| AlignmentWeaponDamageBonus / TargetDamageBonus | 11 / 2 | 성향 추가 대미지는 카오틱 무기 10종에 적용(2026-12-25, `alignment_buff523.gd`). 303278(이벤트)·5881(시험 아이템)은 제외. NpcGroup 11063 대상 추가 피해의 적용 소유자 없음 |
 | Constitution/Wisdom/CharismaScale, HitSpecialResistanceScale | 2씩 | 기존 % 능력치 소비자는 STR/DEX/INT만 |
 | 그 밖 1~7종(IncreaseNpcItemDropAmount, Einasad*, PolymorphSetID, InfiniteBuff, Vanish*, Teleport*, MaxEquipCount, ValidLand 등) | — | 소비자 없음 또는 온라인 기능 |
 
