@@ -188,6 +188,8 @@ static func _effect_description(effect: Dictionary, weapon_matches: bool = true)
 	else:
 		var pvp_damage: float = TARGET_SCOPE.buff_pvp_damage(effect)
 		_append_values(lines, effect if pvp_damage == 0.0 else effect.merged({"pvp_damage_pct":pvp_damage}), ITEM_VALUES)
+	# The original bonus lines of a rank buff (ai_users/exp_ranking.gd).
+	lines.append_array(effect.get("value_lines", PackedStringArray()))
 	if not body.is_empty(): lines.append(body)
 	return "\n".join(lines)
 
