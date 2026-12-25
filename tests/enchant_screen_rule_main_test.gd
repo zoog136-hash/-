@@ -135,6 +135,13 @@ func single() -> void:
 	await press(at(0)[0],1.0)
 	await frames(2)
 	check(not window.is_presenting() and window.banner_text()=="강화에 성공하였습니다." and shown("Enchant_Popup_Message"),"축소 연출: the banner at once")
+	await create_timer(WINDOW.BANNER_SECONDS+0.3).timeout
+	await press(at(4)[0],1.0)
+	await frames(2)
+	var stats: Array=screen.result.get("shown_rows",[]).slice(1)
+	check(screen.is_open() and not stats.is_empty() and stats.any(func(row: Dictionary) -> bool:return str(row.now)!=str(row.next)),"축소 연출: the screen has the new stats: "+str(stats))
+	await shot("24")
+	window.end_presentation()
 	world.presentation_settings["reduced_motion"]=false
 	await create_timer(WINDOW.BANNER_SECONDS+0.3).timeout
 	# From the level on.
@@ -143,10 +150,9 @@ func single() -> void:
 		var before: int=world.hud.log_history.size()
 		world.hud.message_label.text=""
 		await press(at(4)[0],percent)
+		check(world.hud.log_history.size()==before and world.hud.message_label.text.is_empty(),"nothing tells the result under the streak: %s %s" % [world.hud.log_history.slice(before),world.hud.message_label.text])
 		await beam_over()
-		check(world.hud.log_history.size()==before and world.hud.message_label.text.is_empty(),"nothing tells the result before the touch: %s %s" % [world.hud.log_history.slice(before),world.hud.message_label.text])
-		check(screen.is_open() and screen.is_waiting() and window.banner_text().is_empty(),"반지 +4: the full screen (%s)" % screen.result.get("outcome",""))
-		screen.advance_or_dismiss()
+		check(screen.is_open() and window.banner_text().is_empty(),"반지 +4: the full screen (%s)" % screen.result.get("outcome",""))
 		await frames()
 		check(world.hud.log_history.slice(before).any(func(line: String) -> bool:return line.contains("강화")),"the log follows the shown result: "+str(world.hud.log_history.slice(before)))
 		if percent>50.0:check(world.hud.message_label.text.contains("축복의 가루"),"then the 가루 is told: "+world.hud.message_label.text)
@@ -219,10 +225,8 @@ func multi_page() -> void:
 		await frames()
 		check(screen.is_open()==step[2],"다중 +%d: %s" % [step[0],"one full screen at the end" if step[2] else "no full screen"])
 		if step[2]:
-			check(world.hud.log_history.size()==logged and world.hud.message_label.text.is_empty(),"다중: nothing tells the end before the touch: %s %s" % [world.hud.log_history.slice(logged),world.hud.message_label.text])
-			screen.advance_or_dismiss()
 			await frames(3)
-			check(world.hud.log_history.slice(logged).any(func(line: String) -> bool:return line.contains("목표 달성")) and world.hud.message_label.text.contains("목표 달성"),"다중: then the total is told")
+			check(world.hud.log_history.slice(logged).any(func(line: String) -> bool:return line.contains("목표 달성")) and world.hud.message_label.text.contains("목표 달성"),"다중: the total is told with it")
 		if not step[2]:check(window.banner_text().begins_with("다중 강화 완료 · 목표 달성"),"the banner counts the goals: "+window.banner_text())
 		await create_timer(0.6).timeout
 		await shot("22" if not step[2] else "23")
