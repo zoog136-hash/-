@@ -1201,6 +1201,37 @@ func _apply_original_status_rows(record: Dictionary, spell_id: int) -> void:
 				else: record.erase(key)
 	if record.get("source523") is Dictionary and record.source523.get("applied") is Array: record.source523.applied.append("status_rows")
 
+## 패러독스 62954: a contract that leaves the target free inside its circle and
+## holds it when it goes out (ContractDistanceCheck 8 cells -> 93233). The
+## record's own hold goes; the share of the damage it hands over stays its own
+## (reference_damage_link, decided 2026-12-25; the rows say 50 % less, 35 % sent).
+func _apply_distance_contract(record: Dictionary, spell_id: int) -> void:
+	if not record.has("reference_damage_link") or bool(record.get("runtime_blocked", false)): return
+	var contract: Dictionary = invoke_rows.contract(spell_id)
+	if not contract.has("leave"): return
+	var hold: Dictionary = approx_child_spell(int(contract.leave))
+	if str(hold.get("status", "")) != "hold": return
+	var flags: Dictionary = buff_flags(int(hold.buff_id))
+	if flags.has("CannotCastSkill"): hold["with_silence"] = true
+	hold.modifiers.merge(AREA_BUNDLE.user_rows(self, int(hold.buff_id)))
+	var seconds: float = float(contract.seconds)
+	for key: String in STATUS_FIELDS + (["reference_status_duration"] as Array[String]): record.erase(key)
+	record.merge({"mode":"attack", "duration":seconds, "contract523":{"chance":float(contract.chance), "seconds":seconds, "reach":float(contract.cells) * 32.0, "hold":hold, "bind":_contract_bind(spell_id)}}, true)
+	record.merge(level_rows(spell_id), true)
+	record["runtime_desc"] = "대상에게 피해를 주고, 성공하면 %.0f초 동안 내가 받는 피해의 %.0f%%를 대상에게 넘깁니다. 그동안 대상이 %d칸보다 멀어지면 %d초 동안 묶이고 기술을 쓰지 못하며 근거리 피해를 %.0f%% 더 받습니다." % [seconds, float(record.reference_damage_link) * 100.0, int(contract.cells), int(hold.duration[1]), float(hold.modifiers.get("source_melee_taken_pct", 0.0))]
+	record["desc"] = record.runtime_desc
+
+## The debuff a contract keeps on its target (62954 -> 94353 -> 93153: no
+## teleport for 7 s): the rows that only an AI user meets.
+func _contract_bind(spell_id: int) -> Dictionary:
+	for id: int in _chain_spells(spell_id):
+		var seconds: int = _spell_value(id, "SpellDebuffMaxDuration")
+		if seconds <= 0: continue
+		for buff: int in _spell_values(id).get("BuffClassID", []):
+			var rows: Dictionary = AREA_BUNDLE.user_rows(self, buff)
+			if not rows.is_empty(): return {"seconds":float(seconds), "values":rows, "debuff":_source_debuff(buff)}
+	return {}
+
 ## One original status child in the record's own fields: the base spell
 ## (_apply_original_status_rows) and the spell that replaces it (_replace_hit)
 ## are written alike.
@@ -3148,6 +3179,7 @@ func apply_to(record: Dictionary, job: String, upgraded: bool) -> Dictionary:
 			_apply_reference_cast_delay(record, timing)
 			_apply_reference_row_values(record, row)
 			_apply_original_status_rows(record, int(row.ID))
+			_apply_distance_contract(record, int(row.ID))
 			if str(record.get("activation","")) == "active" and not bool(record.get("runtime_blocked", false)): _apply_kill_debuff_row(record, int(row.ID))
 			# Coordinator decision 2026-12-10: the bound original spell's
 			# SpellBonus calculation flags are properties of that spell, so a

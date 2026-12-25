@@ -209,13 +209,17 @@ func evade_stage(spell: int) -> Dictionary:
 
 ## The ContractDamageLink of a SpellContract spell, {} for any other. The
 ## success chance is SpellHitProbabilityBase, before the level step (level_rows).
+## "cells" and "leave": its ContractDistanceCheck, the distance and the spell on a
+## target that goes farther (패러독스 62954: 8, 93233).
 func contract(spell: int) -> Dictionary:
 	var values: Dictionary = {}
 	for entry: Dictionary in _plain(spell): values[str(entry.type.Name)] = int(entry.bonus.Value)
 	if int(values.get("ContractID", 0)) <= 0: return {}
 	for link: Dictionary in SOURCE_ROWS.related("ContractDamageLink", "ContractID", int(values.ContractID)):
-		return {"chance":float(values.get("SpellHitProbabilityBase", MILLION)) / MILLION, "seconds":float(values.get("LifeDuration", 0)), "send":float(link.DamageSendPercent) / 100.0,
+		var result: Dictionary = {"chance":float(values.get("SpellHitProbabilityBase", MILLION)) / MILLION, "seconds":float(values.get("LifeDuration", 0)), "send":float(link.DamageSendPercent) / 100.0,
 			"reduction":float(link.DamageReductionPercent) / 100.0, "least":int(link.SendMinDamage), "most":int(link.SendMaxDamage)}
+		for check: Dictionary in SOURCE_ROWS.related("ContractDistanceCheck", "ContractID", int(values.ContractID)): result.merge({"cells":int(check.MaxDistance), "leave":int(check.SpellClassID)})
+		return result
 	return {}
 
 ## This SpellClass row and the self-targeted ones it bundles, not the ones for

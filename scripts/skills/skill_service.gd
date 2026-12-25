@@ -161,7 +161,7 @@ func tick(delta: float) -> void:
 	summons.tick(delta)
 	stage = FRAME_HITCH.detail_next("skills.summons", stage)
 	progression.tick(delta)
-	public_combat.tick_link(delta)
+	public_combat.tick_link(self, delta)
 	stage = FRAME_HITCH.detail_next("skills.progression", stage)
 	if catalog != null and catalog.source523 != null and catalog.source523.share_profile_values_step():
 		stage = FRAME_HITCH.detail_next("skills.share_profiles", stage)
@@ -1716,6 +1716,10 @@ func _held_impact(skill: Dictionary, primary: TwilightMonster, expected_life: in
 			else:
 				_emit_fx(presentation_id(skill), "resist", target.combat_hit_position())
 				_emit_verified_source_effect(skill, "fail", target.combat_hit_position())
+		elif skill.has("contract523"):
+			landed = public_combat.start_link(self, skill, target)
+			log_skill_effect(skill, target, landed)
+			_emit_verified_source_effect(skill, "success" if landed else "fail", target.combat_hit_position())
 		if skill.has("approx_tail523"): run_chain(str(skill.id), skill.approx_tail523, target, cast_shared, area_cast)
 		_open_change(skill, landed)
 		if is_instance_valid(target) and not target.dead: trigger("on_hit", target, skill)
