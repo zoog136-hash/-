@@ -12,6 +12,7 @@
 
 - MoveAttack을 가진 버프는 원본 전체에서 84823 하나다. SpellMoveAttack(SpellCategory 413)을 쓰는 주문도 107753 하나이고 보너스 행이 없다.
 - 추정: 버튼을 누르지 않아도 공격이 시작되는 것, 선택한 대상이 없으면 사거리 안의 가장 가까운 대상을 치는 것. 표에는 켜짐(1)만 있고 설명은 "이동 중 일반 공격 활성화"다. 선택한 대상이 사거리 밖이면 다른 대상을 치지 않는다.
+- 선택한 대상이 적대가 아닌 AI 유저면 걷는 것만으로는 치지 않는다(PK 방지). 공격 버튼이나 AUTO로만 친다.
 - IgnorePercentOfMoveSpeedDecrease는 같은 행을 가진 다른 버프(클리어(베테랑) 63704, 린드비오르 각성 67591, 썬더 아머 70261·70281, 세인트 카운터 74342, 패링 75868)도 같은 받는 곳을 쓴다.
 
 ## 카므플라주 (96682 → BuffClass 79032, 300초)
@@ -34,4 +35,5 @@
 ## 적용하지 않은 것
 
 - IgnoreMoveOccupy(충돌 무시 이동), CannotUseSiegeZone, LightRadius -20: 받는 곳이 없다.
+- 뜻을 적은 행이 없어 읽지 않은 것: 우라칸 ClientSelectedTarget 1(트리플 애로우, 포우 슬레이어와 같은 행), RollbackMotionDelay 1, 카므플라주 IgnoreSelectSigleObjectTarget 1.
 - 우라칸의 반복 피해 107203과 종료 폭발 107233은 엔진 C, 한손검 3칸은 엔진 D.
