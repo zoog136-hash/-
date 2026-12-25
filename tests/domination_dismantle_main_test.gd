@@ -221,12 +221,48 @@ func fuse_then_equip(r: RefCounted, h: Node, origin: Dictionary) -> void:
 	await click("_fusion_remove",[4])
 	check(window._fusion.size()==4 and not is_instance_valid(window._popup),"another selection puts the old odds away")
 	var count: int=r.bag_stones().size()
-	if not await click("_merge"):return
+	var cost: int=r.merge_cost()
+	var price: Dictionary=window._locate(window._scene,window._last_out,window.P_FUSION+"Nd_Btn_Fusion/Btn_Fusion/Normal/Label_Amount")
+	var label: Node=price.player.source_nodes[price.offset]
+	check(cost==1000000 and label.is_visible_in_tree() and "".join(label.get_meta("source_text").source_lines)=="1,000,000","the original price is on the button")
+	var start: Dictionary=window._locate(window._scene,window._last_out,window.P_FUSION+"Nd_Btn_Fusion/Btn_Fusion/Normal/Label")
+	check(start.player.source_nodes[start.offset].position.x==61.0,"합성 시작 stands beside the price, as authored")
+	world.gold=cost-1
+	check(world._save_game(true)==OK,"saved before the refusals")
+	var before:=snapshot()
+	if not await click("_merge_requested"):return
+	check(h.get_node_or_null("Root/TwilightConfirmation")==null and str(h.message_label.text)=="아데나가 부족합니다." and snapshot()==before,"short of adena: refused, nothing used: "+str(h.message_label.text))
+	world.gold=cost*2+7
+	check(world._save_game(true)==OK,"saved with the price in hand")
+	before=snapshot()
+	if not await click("_merge_requested"):return
+	if not await answer(h,"cancel_button"):return
+	check(snapshot()==before and window._fusion.size()==4,"취소 uses nothing")
+	world.source_save_blocked=true
+	if not await click("_merge_requested"):return
+	if not await answer(h,"confirm_button"):return
+	check(snapshot()==before and window._fusion.size()==4 and window._result.is_empty(),"a refused save keeps stones and adena: "+str(h.message_label.text))
+	world.source_save_blocked=false
+	if not await click("_merge_requested"):return
+	if not await answer(h,"confirm_button"):return
 	await frames(10)
+	check(world.gold==cost+7,"paid once: %d"%world.gold)
 	if not check(not window._result.is_empty() and r.bag_stones().size()==count-3,"four become one"):return
+	var made: String=str(window._result.instance_id)
+	world._load_game(true)
+	await frames(3)
+	check(world.gold==cost+7 and world.item_instances.has(made) and r.bag_stones().size()==count-3,"the merge and its price are saved together")
 	if not await click("_select_tab",["power"]):return
 	if not await click("_stone_tapped",[0]):return
 	var pick: int=range(window._inventory_stones.size()).filter(func(at: int) -> bool:return not window._inventory_stones[at].locked)[0]
 	var id: String=window._inventory_stones[pick].instance_id
 	await click("_inventory_pressed",[pick])
 	check(str(r.slot(0).get("instance_id",""))==id,"the tapped stone is worn right after a fusion")
+
+## Touches a button of the 합성 question.
+func answer(h: Node, part: String) -> bool:
+	var dialog: Control=h.get_node_or_null("Root/TwilightConfirmation")
+	if not check(dialog!=null,"합성 asks first"):return false
+	await tap(dialog.get(part))
+	await frames(3)
+	return check(h.get_node_or_null("Root/TwilightConfirmation")==null,part+" closes the question")

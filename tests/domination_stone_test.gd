@@ -29,6 +29,16 @@ class FakeWorld:
 	var catalog: Dictionary = {}
 	var runtime
 	var next_id: int = 1
+	var next_item_instance_id: int = 1
+	var death_recovery = self
+	var refuse_save: bool = false
+	## The runtime's state as the last save took it.
+	var saved: Variant = null
+	func reserved(id: String) -> bool: return id == "900"
+	func _save_game(_quiet: bool, _overrides: Dictionary) -> Error:
+		if refuse_save: return ERR_FILE_CANT_WRITE
+		saved = runtime.export_state()
+		return OK
 	func record(class_id: int) -> Dictionary:
 		return {"name":"stone#%d" % class_id,"slot":"domination_stone","source_m_native_item":true,"source_item_class_id":class_id,"mr":class_id % 10}
 	func grant(class_id: int) -> String:
@@ -92,7 +102,7 @@ func tables() -> Dictionary:
 		"DominationStoneQuest":[{"QuestID":40,"GroupID":30,"Probability":1,"IsDefault":true},{"QuestID":41,"GroupID":30,"Probability":1,"IsDefault":false}],
 		"QuestView":[{"ID":40,"TitleDescID":800,"TypeID":143}],
 		"DominationStoneQuestRerollCost":[{"Count":1,"CurrencyID":1,"Amount":5},{"Count":2,"CurrencyID":4,"Amount":2}],
-		"DominationStoneConstant":[],
+		"DominationStoneConstant":[{"ConstantTypeID":183,"Value":1},{"ConstantTypeID":193,"Value":1000}],
 	}
 
 func _dismantle_checks(contract: Dictionary) -> void:
@@ -121,6 +131,41 @@ func _dismantle_checks(contract: Dictionary) -> void:
 	check(not Dismantle.quote(r,ids).ok,"debit counts aggregate same-name selections")
 	r.save_blocked=true
 	check(not Dismantle.quote(r,[ids[2]]).ok,"blocked save")
+
+## A met goal's untaken reward stays for the one week after its own.
+func carried_checks(contract: Dictionary, now: int) -> void:
+	var week: int = 7 * 86400
+	for case: Array in [
+			["done waits a week",{"done":1},1,true],["and no longer",{"done":1},2,false],["not across two weeks at once",{"done":1},-2,false],
+			["unfinished ends",{"progress":3},1,false],["taken is not given again",{"done":1,"claimed":1},1,false]]:
+		var world := FakeWorld.new()
+		var r = RUNTIME.new()
+		world.runtime = r
+		r.contract_override = contract
+		r.configure(world)
+		r.now_override = now
+		r.board()
+		check(r.accept(20,1).get("ok",false), "accept for "+str(case[0]))
+		r.state.accepted.merge(case[1],true)
+		if int(case[2]) < 0:
+			r.now_override = now + 2 * week
+			r.board()
+		for turn: int in maxi(0,int(case[2])):
+			r.now_override += week
+			r.board()
+			var back = RUNTIME.new()
+			back.contract_override = contract
+			back.configure(world)
+			back.import_state(JSON.parse_string(JSON.stringify(r.export_state())))
+			check(not back.save_blocked and back.state.carried == r.state.carried, "reload of "+str(case[0]))
+		check((not r.state.carried.is_empty()) == bool(case[3]) and r.state.accepted.is_empty() and r.accept(20,1).get("ok",false), str(case[0])+": %s" % r.state)
+	# A save from before the reward was kept has no such part.
+	var old: Dictionary = RUNTIME.fresh()
+	old.erase("carried")
+	var loaded = RUNTIME.new()
+	loaded.configure(FakeWorld.new())
+	loaded.import_state(old)
+	check(not loaded.save_blocked and loaded.state.carried == {}, "an older save loads")
 
 func _initialize() -> void:
 	var t: Dictionary = tables()
@@ -167,7 +212,24 @@ func _initialize() -> void:
 	check(quote.get("ok",false) and int(quote.price) == 5 and int(quote.same_group) == 1 and int(quote.same_group_probability_raw) == 500000, "five same stones keep the kind at the table odds")
 	check(int(runtime.merge_quote(inputs.slice(0,4)).same_group) == -1, "kind odds need every slot")
 	var before: int = world.item_instances.size()
+	# One merge costs the table's adena; a refused one takes nothing.
+	world.next_item_instance_id = 900
+	world.gold = 999
+	var held: Array = [world.inventory.duplicate(),world.item_instances.duplicate(true),runtime.export_state(),runtime.rng.state]
+	check(int(quote.cost) == 1000 and str(runtime.merge(inputs).get("error","")) == RUNTIME.NO_ADENA, "short of adena: the original refusal")
+	check(world.gold == 999 and held == [world.inventory,world.item_instances,runtime.export_state(),runtime.rng.state], "short of adena: nothing is used")
+	world.gold = 2500
+	world.refuse_save = true
+	check(not runtime.merge(inputs).get("ok",true) and world.gold == 2500 and world.next_item_instance_id == 900 and held == [world.inventory,world.item_instances,runtime.export_state(),runtime.rng.state], "a refused save keeps stones, adena and the draw")
+	world.refuse_save = false
+	var priceless = RUNTIME.new()
+	priceless.contract_override = c.duplicate(true)
+	priceless.contract_override.constants = {}
+	priceless.configure(world)
+	check(not priceless.merge(inputs).get("ok",true) and held[1] == world.item_instances, "no price in the tables: no free merge")
 	var merged: Dictionary = runtime.merge(inputs)
+	check(world.gold == 1500 and str(merged.get("instance_id","")) == "901" and world.next_item_instance_id == 902 and int(world.saved.merges) == 1, "one merge costs the table adena once, a reserved number is skipped: %s" % merged)
+	world.gold = 0
 	check(merged.get("ok",false) and int(merged.grade) in [3,4] and world.item_instances.size() == before - 4, "merge consumes five and grants one")
 	check(int(world.inventory.get("stone#103",0)) == (1 if int(merged.item_class_id) == 103 else 0), "inputs leave the bag")
 	# Grade odds over many rolls stay on the table values.
@@ -186,6 +248,7 @@ func _initialize() -> void:
 	check(runtime.reroll(20).get("ok",false) and int(world.inventory["다이아"]) == 1, "second reroll costs table gems")
 	check(not runtime.reroll(20).get("ok",true), "rerolls stop past the table")
 	check(runtime.accept(20,1).get("ok",false) and not runtime.accept(20,1).get("ok",true), "one quest per week")
+	carried_checks(c, tuesday_1959 + 3600)
 	# Save round trip and a broken save.
 	var saved: Variant = runtime.export_state()
 	var reloaded = RUNTIME.new()
