@@ -37,7 +37,9 @@ func find_open_ground() -> void:
 		world.player.global_position = spot
 		var straight: Callable = func(to: Vector2) -> bool:
 			return range(1, 41).all(func(step: int) -> bool: return world._is_walkable_world(spot + to * step / 40.0) and world.field_map.point_clear(spot + to * step / 40.0, 4.0)) and world._has_line_of_sight_world(spot, spot + to) and world._has_line_of_sight_world(spot + to, spot)
-		if not world._skill_zone_blocked() and [Vector2(260, 0), Vector2(0, 80), Vector2(220, 60)].all(straight): return
+		# No dash may end inside a village: 480 px around are outside it too.
+		var outside: bool = range(16).all(func(step: int) -> bool: return not world.field_map.is_safe(spot + Vector2.from_angle(TAU * step / 16.0) * 480.0) and not world.field_map.is_safe(spot + Vector2.from_angle(TAU * step / 16.0) * 240.0))
+		if outside and not world._skill_zone_blocked() and [Vector2(260, 0), Vector2(0, 80), Vector2(220, 60)].all(straight): return
 	check(false, "open ground")
 
 func arrange(job_name: String, type: String, ids: Array, on: Array = []) -> void:
