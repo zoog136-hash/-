@@ -163,7 +163,7 @@ func request_start() -> void:
 
 func _blocked(w: Node,service: Object) -> String:
 	if active() or _saving:return "이미 공성전이 진행 중입니다"
-	if service.war.running():return "켄트 성 공성전 중에는 연습할 수 없습니다"
+	if service.siege_running():return "공성전 중에는 연습할 수 없습니다"
 	if not service.enabled() or not service.hunting_field() or not service.raid.active().is_empty():return "AI 유저를 켜고 레이드·던전 밖에서 시작하세요"
 	if w.hp<=0 or w.death_recovery.blocked() or w.player.movement_locked or w.player.is_stunned() or w.player.is_held() or w.player.is_feared() or w._skill_zone_blocked() or w.patch523_npc_spells.blocks("CannotTeleport"):return "이동과 전투가 가능한 필드에서 시작하세요"
 	var origin: Vector2=w.player.global_position

@@ -352,7 +352,7 @@ func _rows(window: Object, host: Dictionary, name: String) -> void:
 				await _reveal(window,button)
 				check(await _tap(window,button),"touch reaches "+button)
 				var after: String=window.row_value(key,found.get("default",""))
-				if WINDOW.UNSUPPORTED.has(key):
+				if WINDOW.UNSUPPORTED.has(window._canonical(key)):
 					check(after==before and host.hud.shown[-1].contains("지원하지"),"a row without its effect says so: "+key)
 					continue
 				if key in [Prefs.QUEST_FIRST_KEY,WINDOW.QUEST_RANK_KEY]:
@@ -374,7 +374,9 @@ func _rows(window: Object, host: Dictionary, name: String) -> void:
 				if button.is_empty():continue
 				await _reveal(window,button)
 				check(await _tap(window,button),"touch reaches "+button)
-				if WINDOW.POPUPS.has(key):
+				if WINDOW.UNSUPPORTED.has(window._canonical(key)):
+					check(window._popup=="" and window.row_value(key,found.get("default",""))==before and host.hud.shown[-1].contains("지원하지"),"a choice nothing reads opens no popup and says so: "+key)
+				elif WINDOW.POPUPS.has(key):
 					check(window._popup==key,"the choice opens its popup: "+key)
 					var popup: String=page+str(WINDOW.POPUPS[key])+"/"
 					var pick: String=""
@@ -413,7 +415,7 @@ func _rows(window: Object, host: Dictionary, name: String) -> void:
 				if not is_instance_valid(slider):continue
 				slider.tap_fraction(0.25)
 				await process_frame
-				if WINDOW.UNSUPPORTED.has(key):
+				if WINDOW.UNSUPPORTED.has(window._canonical(key)):
 					check(window.slider_percent(key)==0 and host.hud.shown[-1].contains("지원하지"),"a sound the game does not have says so: "+key)
 					continue
 				check(window.slider_percent(key)==(25 if key!=WINDOW.POTION_KEY else 25),"the slider stores its value: "+key+" "+str(window.slider_percent(key)))

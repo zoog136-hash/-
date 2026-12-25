@@ -64,6 +64,10 @@ static func wanted(item_name: String, record: Dictionary, spec: Dictionary,
 		var buff: Dictionary = value as Dictionary
 		if float(buff.get("remaining", 0.0)) <= 0.0:
 			continue
+		# AutoBuffOverlapDuration: the same item may be read again just before it ends.
+		if kind == "native_buff" and int(buff.get("source_item_class_id", 0)) == int(spec.get("source_item_id", -1)) \
+				and float(buff.remaining) <= float(spec.get("native_spec", {}).get("manual_only_auto_overlap_ms", 0)) / 1000.0:
+			continue
 		if RULES.normalize_name(str(key)) == normalized_name:
 			return false
 		if not group.is_empty() and str(buff.get("group", "")) == group:

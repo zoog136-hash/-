@@ -177,7 +177,7 @@ func request_definition(schedule_id: int, landing_link_id: int, level: int, wall
 	if is_adena and wallet < cost:
 		return _blocked("INSUFFICIENT_ADENA", "이동에 필요한 아데나가 부족합니다")
 	if is_gem and gems < cost:
-		return _blocked("INSUFFICIENT_GEM", "이동에 필요한 다이아가 부족합니다 · 원본 Gem ID4")
+		return _blocked("INSUFFICIENT_GEM", "이동에 필요한 다이아가 부족합니다")
 	# Source eligibility is separate from a chosen TWILIGHT movement policy.
 	var result: Dictionary = {"ok": true, "code": "SOURCE_COST_ELIGIBLE"}
 	result["schedule_id"] = schedule_id

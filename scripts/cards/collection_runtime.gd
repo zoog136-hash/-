@@ -20,6 +20,10 @@ var problem: String=""
 var revision: int=0
 var rebuild_count: int=0
 var totals: Dictionary={}
+## Rewards of the item collections (item_book523) that have no reader of their
+## own: the readers of this class count them with the cards' (bonus()). Set by
+## equipment_collection_runtime when those collections change.
+var item_book_codes: Dictionary={}
 ## One entry per core.definitions row: the keys derive() added to that row and
 ## to each of its requirements ({"id","fields","requirements"}). snapshot()
 ## rebuilds a derived row from the definition plus its entry, so the full
@@ -340,7 +344,9 @@ static func _view(definition: Dictionary,delta: Dictionary) -> Dictionary:
 	return row
 
 func bonus(code: String) -> float:
-	_ensure();return float(totals.get(code,0.0))
+	_ensure()
+	if item_book_codes.is_empty():return float(totals.get(code,0.0))
+	return float(totals.get(code,0.0))+float(item_book_codes.get(code,0.0))
 
 func catalog_bonus(key: String) -> int:
 	_ensure()
@@ -426,8 +432,9 @@ func status_active(kind: String) -> bool:
 
 ## Original PVEPierceDamageReductionPercent (DescData "PVE 대미지 증가"):
 ## damage increase against monsters only, never against AI users.
+## PierceDamageReductionPercent ("대미지 증가") counts against both.
 func damage_amplification(_kind: String, vs_player: bool=false) -> float:
-	return 0.0 if vs_player else bonus("pve_damage_amplification:percent")
+	return bonus("damage_amplification:percent")+(0.0 if vs_player else bonus("pve_damage_amplification:percent"))
 
 ## Original Ignore*DamageReductionPercent: percentage points taken off the
 ## target's percent reduction at the reduction step (world._damage_reduction_
@@ -494,6 +501,8 @@ func death_damage_bonus() -> int:return int(round(bonus("death:flat")*float(poli
 func magic_resistance_after_pierce(mr: int) -> int:
 	# The worn total (item, enchant, weapon type, card, half elixir) by the same rule.
 	var worn: float=float(world.worn_bonus("magic_penetration_pct")) if world!=null and world.has_method("worn_bonus") else 0.0
+	# PierceMagicShieldPercent of a skill's buff (에이션트 레벨레이션 52991), the same way.
+	if world!=null and world.get("original_skills")!=null:worn+=world.original_skills.hit_stat("magicShieldPierce")
 	var percent: float=clampf((bonus("magic_penetration:percent")+worn)*float(policy_values.magic_penetration_factor),0.0,100.0) if estimated() else 0.0
 	return maxi(0,int(round(mr*(1.0-percent/100.0))))
 

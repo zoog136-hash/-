@@ -1,5 +1,6 @@
 extends "res://scripts/hud_v20.gd"
 const BACK_KEY = preload("res://scripts/ui/back_key.gd")
+const AUTO_SALE_QUESTION = preload("res://scripts/ui/auto_sale_question.gd")
 const FixedReview = preload("res://scripts/ui/original_ui/source_main_awakening_review.gd")
 const QuantityReview = preload("res://scripts/ui/original_ui/source_main_quantity_review.gd")
 const GRADE_COLORS = preload("res://scripts/loot/current523_item_grade.gd")
@@ -823,7 +824,7 @@ func update_player(level: int,hp: int,max_hp: int,mp: int,max_mp: int,experience
 	if (_player_fields & (PlayerField.HP | PlayerField.MP)) and is_instance_valid(lineage_side_ui):
 		lineage_side_ui.update_vitals(hp,max_hp,mp,max_mp)
 	if (_player_fields & (PlayerField.LEVEL | PlayerField.EXP)) and exp_readout != null:
-		exp_readout.text = "Lv.%d  ·  EXP %.2f%%" % [level,float(experience_value)*100/maxi(1,exp_need)]
+		exp_readout.text = "Lv.%d  ·  EXP %.2f%%" % [level,minf(100.0,float(experience_value)*100/maxi(1,exp_need))]
 	if _player_fields & PlayerField.GOLD:
 		if is_instance_valid(lineage_inventory_ui):
 			lineage_inventory_ui.gold_label.text = "아데나  "+lineage_inventory_ui._format_number(gold)
@@ -995,9 +996,13 @@ func passive_buff_rows() -> Dictionary:
 	# The held alignment stage comes first, so eight learned passives never hide it.
 	var alignment: Variant = get_parent().get("alignment_buff") if get_parent() != null else null
 	var stage: Dictionary = alignment.display_row() if alignment is Object else {}
-	if stage.is_empty(): return rows
+	# Then the player's rank buffs of the 랭킹 (ai_users/exp_ranking.gd).
+	var users: Variant = get_parent().get("ai_users") if get_parent() != null else null
+	var ranked: Dictionary = users.state.exp_ranking.player_rows() if users is Object and users.get("state") is Object else {}
+	if stage.is_empty() and ranked.is_empty(): return rows
 	# The stage is in the key, so an open 버프 정보 window rebuilds on a change.
-	var shown: Dictionary = {"alignment_%d" % alignment.stage():stage}
+	var shown: Dictionary = {"alignment_%d" % alignment.stage():stage} if not stage.is_empty() else {}
+	shown.merge(ranked)
 	shown.merge(rows)
 	return shown
 
@@ -1155,6 +1160,7 @@ func _render_quickslots(inventory: Dictionary,_buffs: Dictionary) -> void:
 		elif not counted.is_empty(): original_main_ui_controller.refresh_quickslots(counted)
 
 func append_log(value: String) -> void:
+	if _craft_report_held(value,false):return
 	value = preload("res://scripts/ui/release_text.gd").notice(value)
 	value = preload("res://scripts/ui/source523_item_identity.gd").screen_text(value)
 	log_history.append(value)
@@ -1172,6 +1178,7 @@ func show_message(text: String) -> void:
 	# The original 카드 뽑기 window covers the screen: the grant line stays in
 	# the log (callers append it) and does not lie over the cards.
 	if original_gacha_reveal_open():return
+	if _craft_report_held(text,true):return
 	_show_local_message(text)
 
 ## A refusal of the player's own use while the result is open (hud.gd): the
@@ -1602,6 +1609,7 @@ func _navigate(section: String) -> void:
 		"post": open_post()
 		"pass": open_pass()
 		"pvp_book": open_pvp_book()
+		"ranking": open_ranking()
 		"log": open_combat_log()
 		"ai_users": open_ai_users()
 		"siege523": open_siege523()
@@ -1847,6 +1855,7 @@ func open_npc_shop(npc_id: String = "") -> void:
 			if pointer_transfer != null: pointer_transfer.cancel()
 			workspace.hide()
 			_sync_screen_focus()
+			if original_main_ui_controller.store_window_is_open() and original_main_ui_controller.store_window().sells(): AUTO_SALE_QUESTION.window_opened(self)
 			return
 	# The TWILIGHT shop panel is built only when the original store window
 	# did not open (it was built and hidden on every original store visit).
@@ -1922,6 +1931,11 @@ func open_crafting(recipe_id: String = "") -> void:
 	var screen := CraftUI.new()
 	workspace.mount(screen)
 	screen.configure(self)
+
+## A committed craft names its result in a notice and a log line. The original
+## 제작 window shows the result itself, after its bar: until then it keeps both.
+func _craft_report_held(text: String, notice: bool) -> bool:
+	return text.begins_with("제작 ") and is_instance_valid(original_main_ui_controller) and original_main_ui_controller.production_window_is_open() and original_main_ui_controller.production_window().hold_craft_report(text,notice)
 
 func finish_crafting_transaction() -> void:
 	# The mounted production window was refreshed with the new inventory.
@@ -2099,13 +2113,15 @@ func open_item_sell(npc_id: String="") -> void:
 	screen.configure(self)
 	transaction_view = screen
 	show_companion_bag()
+	AUTO_SALE_QUESTION.window_opened(self)
 
-func open_inventory_automation_settings(mode: String) -> void:
+func open_inventory_automation_settings(mode: String, ask: bool = true) -> void:
 	_open_window("inventory_automation","자동 정비","자동으로 보관하거나 판매할 아이템")
 	var screen := preload("res://scripts/ui/inventory_automation_settings.gd").new()
 	workspace.mount(screen)
 	screen.configure(self,mode)
 	transaction_view = screen
+	if ask: AUTO_SALE_QUESTION.window_opened(self)
 
 func open_equipment_category_settings(selector_id: int = 45011) -> void:
 	_open_window("equipment_category","장비 범주 선택","가지고 있는 장비만 · 미리 보기 후 확인")
@@ -2227,10 +2243,19 @@ func open_pvp_book() -> void:
 	note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	workspace.mount(note)
 
+## The original 523 랭킹 window (source_main_ranking_window over
+## ai_users.state.exp_ranking). Without its original scenes it only says so.
+func open_ranking() -> void:
+	_open_window("ranking","랭킹","")
+	if _open_original_feature("ranking"):return
+	var note := UI.label("랭킹은 원본 523 UI 팩이 필요합니다.",14,UI.TEXT)
+	note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	workspace.mount(note)
+
 func open_schedule() -> void:
 	_open_window("auto","자동사냥","")
-	if _open_original_feature("schedule"):return
-	open_macro_info()
+	if not _open_original_feature("schedule"): open_macro_info()
+	AUTO_SALE_QUESTION.window_opened(self)
 
 func open_macro_info() -> void:
 	_open_window("auto","자동사냥","사냥 상태 · 전투와 습득")
@@ -2499,7 +2524,7 @@ const MENU_VISIBLE_ROWS: int = 7
 const ORIGINAL_MENU_CELLS: Array[String] = [
 	"crafting","exchange","변신","마법인형","성물",
 	"source_dungeons","attendance","pass","skill_card523","equipment_collections",
-	"clan523","","memory_places","","",
+	"clan523","","memory_places","ranking","",
 	"pvp_book","refine523","post","guardians","emblems",
 	"half_elixir","auto","weapon_mastery","","domination_stone",
 	"titles","","siege523","settings","restart",
@@ -2661,7 +2686,7 @@ func _build_menu_page() -> void:
 	menu_tiles = tiles
 	var menu_pairs: Array = [
 		["crafting","제작"],["exchange","거래소"],["변신","변신"],["마법인형","마법인형"],["성물","성물"],
-		["source_dungeons","던전"],["attendance","출석체크"],["post","우편함"],["pass","패스"],["pvp_book","PvP 도감"],["skill_card523","스킬 카드"],["equipment_collections","장비 컬렉션"],
+		["source_dungeons","던전"],["attendance","출석체크"],["post","우편함"],["pass","패스"],["pvp_book","PvP 도감"],["ranking","랭킹"],["skill_card523","스킬 카드"],["equipment_collections","장비 컬렉션"],
 		["clan523","혈맹"],["memory_places","기억 장소"],["refine523","질서의 연금"],["guardians","수호성"],["emblems","문양"],
 		["half_elixir","하프 엘릭서"],["auto","스케줄" if native else "자동사냥"],["weapon_mastery","무기 숙련"],
 		["domination_stone","지배석"],["titles","작위"],["settings","설정"],["restart","재시작"],["monsterbook523","몬스터 도감"],["siege523","성 관리"],
@@ -2869,14 +2894,15 @@ func open_siege523() -> void:
 	_open_window("siege523","성 관리","")
 	if not _open_original_feature("siege"): open_ai_users()
 
-## 켄트 성 관리 (castle_panel.gd): what the castle gives its holder.
-func open_kent_castle523() -> void:
-	_open_window("kent_castle523","켄트 성","성주 혜택")
+## 성 관리 (castle_panel.gd): what a castle gives its holder.
+func open_kent_castle523(castle: int = 3) -> void:
+	_open_window("kent_castle523",{3:"켄트 성",54:"기란 성",68:"아덴 성"}[castle],"성주 혜택")
 	var scroll := ScrollContainer.new()
 	scroll.name = "KentCastleScroll"
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	workspace.mount(scroll)
 	var view := preload("res://scripts/siege523/castle_panel.gd").new()
+	view.castle = castle
 	scroll.add_child(view)
 	view.configure(self, scroll)
 
@@ -2911,7 +2937,17 @@ func open_clan_raid523() -> void:
 		if _open_original_feature("clan_raid"):return
 	open_clan_manage523("raids")
 
+## 혈맹 출석: the original attends when a member opens the clan (the window has
+## no button for it, only the notice "혈맹 출석을 완료했습니다."); once a game day.
+func _attend_clan523() -> void:
+	var runtime: Variant = get_parent().get("clan523") if get_parent() != null else null
+	if not runtime is Object or not runtime.has_method("attend") or not runtime.attendance_quote().get("ok",false): return
+	var result: Dictionary = runtime.attend(get_parent())
+	show_message(str(result.get("reason","")))
+	if result.get("ok",false): append_log(str(result.reason))
+
 func open_clan523() -> void:
+	_attend_clan523()
 	_open_window("clan523","혈맹","혈맹 정보 · 기부 · 혈맹 관리")
 	if is_instance_valid(original_main_ui_controller) and original_main_ui_controller.has_method("try_open_clan_window"):
 		var native: Dictionary = original_main_ui_controller.try_open_clan_window(get_parent())
@@ -3949,6 +3985,7 @@ func _refresh_card_controls() -> void:
 	var grade_name: String = source_grades[clampi(grade_index, 0, source_grades.size() - 1)]
 	var available: int = 0
 	var seen: Dictionary = {}
+	category_spare = _fusion_spares(category)
 	for raw: Variant in catalog_data.get(category, []) as Array:
 		if not (raw is Dictionary):
 			continue
@@ -3967,6 +4004,10 @@ func _refresh_card_controls() -> void:
 func _request_card_pack_draw() -> void:
 	if developer_tools_visible() and CARD_RULES.CATEGORIES.has(catalog_category):
 		card_pack_draw_requested.emit(catalog_category)
+
+## The copies a fusion may spend (card_fusion523.gd).
+func _fusion_spares(category: String) -> Dictionary:
+	return preload("res://scripts/cards/card_fusion523.gd").free_spares(card_collection_state.get("spare",{}).get(category,{}),card_collection_state.get("source_card_receipts",[]),category)
 
 func _request_card_fusion() -> void:
 	if card_fusion_grade_select == null or not CARD_RULES.CATEGORIES.has(catalog_category): return
@@ -3992,10 +4033,9 @@ func _confirm_card_fusion_request(category: String, grade_name: String, selectio
 	# Like the 11-card draw, several fusions can run at once (up to 10).
 	var available: int = 0
 	var seen: Dictionary = {}
-	var category_spare: Dictionary = (card_collection_state.get("spare",{}) as Dictionary).get(category,{}) as Dictionary
+	var category_spare: Dictionary = _fusion_spares(category)
 	for raw: Variant in catalog_data.get(category,[]) as Array:
 		if not raw is Dictionary or str((raw as Dictionary).get("grade","")) != grade_name: continue
-		if not preload("res://scripts/ui/original_ui/source_main_card_fusion_window.gd")._eligible(raw): continue
 		var identity: String = CARD_RULES.card_id(raw as Dictionary)
 		if identity.is_empty() or seen.has(identity): continue
 		seen[identity] = true
@@ -4409,7 +4449,7 @@ func _on_catalog_item_selected(index: int) -> void:
 	if catalog_category=="아이템":
 		var owned := int(lineage_inventory_ui.inventory.get(item_name,0)) if lineage_inventory_ui!=null else 0
 		catalog_detail.text+="\n보유 수량: %d" % owned
-		var native_details: String = preload("res://scripts/loot/patch523_monster_drops.gd").item_details(selected_catalog_record)
+		var native_details: String = preload("res://scripts/cards/mystery_card523.gd").described(preload("res://scripts/loot/patch523_monster_drops.gd").item_details(selected_catalog_record) + preload("res://scripts/loot/box_original_chance523.gd").text(selected_catalog_record), selected_catalog_record)
 		if not native_details.is_empty(): catalog_detail.text += "\n\n" + UI.safe(native_details)
 		var developer: bool = developer_tools_visible()
 		if developer: catalog_detail.text += "\n\n" + UI.safe(preload("res://scripts/loot/patch523_monster_drops.gd").source_text(selected_catalog_record))

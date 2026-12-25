@@ -32,9 +32,9 @@ class FakeWorld extends Node:
 			entries.append({"schedule":{"ID":pair[0],"RecommendLevel":30},"category":{"ID":pair[1]},"hunting_territory":{"Name":pair[2]},
 				"destinations":[{"territory":{"Name":pair[2]},"link":{"ID":pair[0]*10}}],"teleport":{"TeleportCost":1500},"currency":{"Name":pair[3],"ID":1 if pair[3]=="Adena" else 4},"prerequisites":[]})
 		return {"entries":entries}
-	func auto_hunting_movement_assessment(schedule_id: int, _link: int) -> Dictionary:
+	func auto_hunting_movement_assessment(schedule_id: int, _link: int, _gems: int=-1) -> Dictionary:
 		return {"ok":schedule_id!=102,"reason":"ok %d" % schedule_id if schedule_id!=102 else "입장 레벨 부족"}
-	func auto_hunting_move(schedule_id: int, link: int) -> Dictionary:
+	func auto_hunting_move(schedule_id: int, link: int, _gems: int=-1) -> Dictionary:
 		moved.append([schedule_id,link])
 		return {"ok":true,"reason":"이동 완료"}
 

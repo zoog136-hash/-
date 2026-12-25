@@ -210,6 +210,7 @@ func configure(controller: Node, value: PlayableField) -> void:
 	_boss_prewarm_done.clear()
 	_boss_loading_prewarmed = false
 	_idle_drop_queue.clear()
+	_spawned_drop_kinds.clear()
 	_idle_ground_queue.clear()
 	_idle_ground_seen.clear()
 	_idle_ground_context = {}
@@ -391,7 +392,13 @@ func _prewarm_kind_drops(kinds: Array[Dictionary], catalog: Variant, at: Vector2
 	var summary: Dictionary = {"kinds":kinds.size(),"warmed":0,"cached":0,"not_admitted":0,"skipped":0}
 	last_drop_prewarm = summary
 	var loot_catalog: Variant = world.get("loot_catalog") if world != null else null
-	if kinds.is_empty() or not loot_catalog is Dictionary: return summary
+	if not loot_catalog is Dictionary: return summary
+	if kinds.is_empty():
+		# A town: no kind lives here yet. The two one-time reads every kind
+		# shares are still taken under this loading screen, not in the field.
+		PATCH523_DROPS.drop_item_ids(0)
+		IDLE_DROPS.prime_catalog(loot_catalog)
+		return summary
 	var origin: Vector2 = at
 	if not origin.is_finite():
 		var player: Variant = world.get("player")
@@ -429,6 +436,7 @@ func _prewarm_kind_drops(kinds: Array[Dictionary], catalog: Variant, at: Vector2
 			if IDLE_DROPS.append_kind(_idle_drop_queue, identity):
 				summary["queued"] = int(summary.get("queued", 0)) + 1
 			continue
+		preload("res://scripts/loot/reward_row_drops523.gd").prepare(identity)
 		var groups: Dictionary = PATCH523_DROPS.prewarm(identity, loot_catalog)
 		if PATCH523_DROPS.membership_cached(npc_id): summary.warmed += 1
 		for group: Variant in groups.values():
@@ -503,6 +511,20 @@ func _queue_idle_drop(record: Dictionary, region: Dictionary, catalog: Variant) 
 	var npc_id: int = int(identity.source_npc_id)
 	if PATCH523_DROPS.membership_cached(npc_id): return
 	IDLE_DROPS.append_kind(_idle_drop_queue, identity)
+
+## A kind that starts to live after the entry: a region the player walked into.
+## Only the regions around the entry were prepared, so the first kill out there
+## built its membership in that kill's frame. Once per kind and map entry, with
+## the drop identity the actor already carries (a boss's substitute included).
+var _spawned_drop_kinds: Dictionary = {}
+
+func _queue_spawned_drop(identity: Dictionary) -> void:
+	var npc_id: int = int(identity.get("source_npc_id", -1))
+	if npc_id < 0 or _spawned_drop_kinds.has(npc_id): return
+	_spawned_drop_kinds[npc_id] = true
+	if not PATCH523_DROPS.native(identity) or identity.get("current_source_admitted") != true: return
+	if PATCH523_DROPS.membership_cached(npc_id): return
+	IDLE_DROPS.append_kind(_idle_drop_queue, identity.duplicate(false))
 
 func _queue_idle_ground(item_id: int) -> void:
 	if item_id < 0 or _idle_ground_seen.has(item_id): return
@@ -968,6 +990,7 @@ func _spawn_slot_measured(slot: Dictionary) -> void:
 		return
 	if not fell.is_finite() and bool(slot.get("has_spawned",false)) and region.has("respawn_on_screen") and not bool(region.respawn_on_screen) and _source_visible(p):
 		slot.remaining=3.0
+		slot.in_view_wait=true
 		return
 	var names: Array = _slot_kinds(slot)
 	var name_value: String = str(names[int(slot.index)%names.size()])
@@ -1080,6 +1103,7 @@ func _spawn_slot_measured(slot: Dictionary) -> void:
 	# (current523_source_spawns.STATIONARY_BOSSES, TWILIGHT approximation).
 	if boss and region.has("boss_drop_npc_id"):
 		monster.loot_source_identity = PATCH523_DROPS.substitute_identity(monster.loot_source_identity, int(region.boss_drop_npc_id))
+	_queue_spawned_drop(monster.loot_source_identity)
 	# setup/_setup_animation writes collision_radius and collision_offset.
 	# Apply the source foot LAST so monsters and the player really use 4px.
 	preload("res://scripts/maps/source_body_profile.gd").apply(monster,field is RemakePlayableField)
@@ -1604,6 +1628,9 @@ func _wake_slots(delta: float, refresh: bool) -> void:
 				FRAME_HITCH.detail("population.wake_spawn", search_started)
 				if not boss_slot:search_spent += Time.get_ticks_usec()-search_started
 				if slot.has("patch523_spawn_hold"): continue
+				# Its place is in view: it asks again after the same short wait.
+				# Counted as a failed search, it stayed away up to a minute more.
+				if slot.erase("in_view_wait"): continue
 				# Full/blocked regions can fail all 64–160 candidate probes. Do not
 				# repeat that costly search at every 0.4s wake until a later retry.
 				# Successful spawns and boss cooldown semantics remain unchanged.
@@ -1695,7 +1722,8 @@ func _drain_initial_spawns() -> void:
 		pending_spawn_ids.erase(int(pending.slot_id))
 		if _zone_active(pending.region):
 			_spawn_slot(pending)
-			if not is_instance_valid(pending.monster) and not pending.has("patch523_spawn_hold"):pending.remaining=maxf(_spawn_retry_delay(pending),float(pending.remaining))
+			if pending.erase("in_view_wait"):pass
+			elif not is_instance_valid(pending.monster) and not pending.has("patch523_spawn_hold"):pending.remaining=maxf(_spawn_retry_delay(pending),float(pending.remaining))
 			else:pending.spawn_failures=0
 		initial_count+=1
 

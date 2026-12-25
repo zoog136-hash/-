@@ -37,8 +37,8 @@
 | bonus_mode | cumulative: 등록 단계 합산 | latest: 마지막 단계, manual: 명시적 선택 |
 | typed_damage_policy | existing_flat_then_percent | 기존 순서로 유형별 고정 후 비율, 비율 상한90%·최소1; disabled 가능 |
 | ignore_percent_policy | existing_single_player_amplification | 기존 PvP→PvE 단독플레이 공격 배율 소비자, 기존 총300% 상한 유지; disabled 가능 |
-| mystery_hero_weight_per_10000 | 1200: 영웅12%, 희귀88% | 기존 희귀 카드 합성 균형을 참고한 자체값; 기존 합성/추첨 확률 변경 없음 |
-| mystery_pool_policy | current_unrestricted_pack_cards | 현재 원본373개 중 제한·날짜 없는 기존 카드만, 선택 등급 내 동일 확률; existing_game_pool 대안 |
+| mystery_hero_weight_per_10000 | 1200: 영웅12%, 희귀88% | 원본 표가 없을 때만 쓰는 자체값. 원본 표가 있으면 BuffCardRuleMergeView.MysterySuccessProbability(희귀 1%)를 쓴다 |
+| mystery_pool_policy | current_unrestricted_pack_cards | 합성으로 나오는 카드(IsMergeOut) 중 제한·날짜 없는 카드만, 선택 등급 내 동일 확률; existing_game_pool 대안 |
 | adena_per_internal_gem | 10000 | 실제 결제 없는 별도 게임 지갑; 종료 후 교환 거부 |
 | exp_numerator/exp_denominator | 3864874/31920000 | 기존 성수 균형 참고, 반올림·최소1; 원본5백만→605400 EXP |
 

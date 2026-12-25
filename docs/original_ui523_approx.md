@@ -10,6 +10,7 @@
 
 | 창 | 항목 | 구분 | 적용 값 | 근거 |
 |---|---|---|---|---|
+| 스탯 (Elixir_Tab_StatInfo_Group_Stat) | 확장 질문 창 | 원본 문구, 창은 대체 | UITextData 49464 문구를 Common_MessageBox에 표시하고 지불·보유 수량을 덧붙임. 전용 씬(Elixir_Popup_Extand)과 성공 연출은 UI 팩에 없음 | https://lineagem.plaync.com/board/update/view?articleId=60e4fefc29dc5c0001a58f16 |
 | TJ의 쿠폰 합성 재도전 (Recovery_All_Compose) | 등급 카드의 확률 보기 | 원본 | 덱·등급별 원본 합성 규칙의 SuccessProbability ÷ 10,000 %. 같은 행으로 `scripts/tj/runtime.gd`가 굴리며, 서버 조건이 맞는 행 하나일 때만 표시함 | 원본 BuffCardMergeRule |
 | 검색 키패드 (ItemBook/Inventory/Production/Trade_Popup_Keypad) | 입력 글자색 | 원본 | 흰색 (255,255,255,255) | 각 키패드 CSB TextField의 widget color가 흰색. 빈칸 글자는 Cocos TextFieldTTF 기본값인 127 회색(이미 적용됨). 근사 필요 없음 |
 | 스킬 카드 강화 (SkillCard_Popup_Enchant) | 강화 전후 Lv·Exp·게이지 | 원본 형식 | `Lv.%d`, `Exp` 소수 4자리 % (원본 자리 표시 `00.0000%`), 게이지는 먹인 뒤 경험치 ÷ 필요 경험치 | 원본 CSB 자리 표시 + 기존 levelup quote 값 (#573) |
@@ -208,8 +209,8 @@
 - 보상 제목 줄 "[영웅] 등급 합성 시도 보상"은 받는 카드의 등급을 적는다. 원본 도움말(UIStaticTextData CHANGE_POPUP_HELPBOX)이 "희귀4장 합성 실패 시, 영웅 등급의 합성 시도 보상 횟수 1회 증가"라고 쓰기 때문이다.
 
 이 게임의 실제 추첨
-- 성공하면 목표 등급 카드 중 하나를 균등하게 뽑는다. 목록은 `fuse()`가 뽑는 바로 그 목록(`card_draw_fusion.pools`)을 읽는다. 추첨 코드는 바꾸지 않았고, 모든 종류·등급에서 실제 `fuse()` 결과와 목록이 같은지 시험한다. 한 장의 몫은 100/n %이다. 추첨 대상 확인이 끝나지 않은 카드(source_draw_pool_pending)는 나오지 않는다. 합성 재료로 못 쓰는 카드(NoMerge)도 결과로는 나올 수 있어 목록에 있다. 보유·잠금은 결과에 영향이 없다.
-- 카드 수(재료 일반 / 고급 / 희귀 / 영웅 / 전설 / 신화): 변신 42 / 148 / 105 / 40 / 5 / 2, 마법인형 35 / 34 / 51 / 25 / 4 / 1, 성물 27 / 51 / 37 / 15 / 4 / 1.
+- 성공하면 목표 등급 카드 중 하나를 균등하게 뽑는다. 목록은 `fuse()`가 뽑는 바로 그 목록(`card_draw_fusion.pools`)을 읽는다. 추첨 코드는 바꾸지 않았고, 모든 종류·등급에서 실제 `fuse()` 결과와 목록이 같은지 시험한다. (2026-12-24부터 `card_fusion523.fusion_pools`: 원본 IsMergeOut 카드만.) 한 장의 몫은 100/n %이다. 원본에서 합성으로 나오지 않는 카드(IsNoMergeOut)는 목록에 없고, 재료로는 쓸 수 있다. 보유·잠금은 결과에 영향이 없다.
+- 카드 수(재료 일반 / 고급 / 희귀 / 영웅 / 전설 / 신화): 변신 37 / 70 / 40 / 31 / 1 / 1, 마법인형 21 / 15 / 16 / 23 / 1 / 1, 성물 20 / 11 / 10 / 13 / 1 / 1.
 - 목록은 보이는 줄만 만든다(제목 45, 카드 25 높이 그대로).
 
 원본이 아닌 것 · 미확인
