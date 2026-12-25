@@ -822,6 +822,10 @@
   "definitions_zip_sha_test": {
    "reason": "Needs the installed 523 definitions ZIP: readers reuse the shared reader's measured SHA only for its path and size, never after a reset; without the pack only the verified-stamps part for another path runs (reported as skipped)."
   },
+  "combination_owned_items_main_test": {
+   "timeout": 600,
+   "reason": "조합 62개가 게임이 실제로 주는 카드와 장비(원본 ItemClass 번호)로 모두 충족되고, 강화가 1 모자라거나 번호가 다르면 거절되며, 고르기 전에는 효과가 없고 저장 뒤에도 선택이 이어지는지 실제 Main에서 확인"
+  },
   "combination_archive_sha_test": {
    "reason": "Needs the installed 523 definitions ZIP: from_zip takes its SHA-256 from the shared reader for the same path and size, an install and a reset reader hash again; without the pack only the other-path part runs (reported as skipped)."
   },
