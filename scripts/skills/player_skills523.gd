@@ -502,6 +502,7 @@ func project_self_buff(record: Dictionary, job: String, level: int, weapon: int)
 		if str(child.get("effect","")) != "self_buff" or not child.has("rows"): return
 		record["stats"] = self_buff_stats(child, level, weapon)
 		record.stats.merge(record.get("own_stats523",{}))
+		_keep_own_stats(record)
 		record["buff_flags"] = child.get("buff_flags",{})
 		record["source_self_buff523"] = {"buff_id":child.buff_id,"rows":child.rows,"ignored":[]}
 		return
@@ -515,6 +516,7 @@ func project_self_buff(record: Dictionary, job: String, level: int, weapon: int)
 	record["stats"] = self_buff_stats(spec, level, weapon)
 	record["source_self_buff523"] = {"buff_id":spec.buff_id,"rows":spec.rows,"ignored":spec.ignored}
 	if not local: return
+	_keep_own_stats(record)
 	for key: String in ["reference_pulse","reference_hit_status","reference_kill_stacks","reference_upgrade_stats"]: record.erase(key)
 	if spec.has("aura"): record["reference_pulse"] = spec.aura.duplicate(true)
 	var spell_id: int = int(bindings.skills[str(record.id)].spell_id)
@@ -525,6 +527,12 @@ func project_self_buff(record: Dictionary, job: String, level: int, weapon: int)
 		for next: Variant in scalar_values(profiles.get(str(record.id),{"bonuses":[]}), "NextSpellClassID", "SpellClassID"):
 			var child: Dictionary = follow_chain(int(next), 0, {})
 			if str(child.get("effect","")) == "self_buff" and not _same_duration(spell_id, int(next)): record["source_next523"] = child
+
+## Host numbers a decision keeps beside the rows (source_approx523 self_buffs.keep).
+func _keep_own_stats(record: Dictionary) -> void:
+	var kept: Dictionary = approx_rules().get("self_buffs",{}).get("keep",{}).get(str(record.id),{})
+	for key: String in kept.get("drop",[]): record.stats.erase(key)
+	record.stats.merge(kept.get("stats",{}), true)
 
 func _approx_invoke(option_id: int, chance: float, level: int) -> Dictionary:
 	var policy: Dictionary = approx_rules().get("invokes",{})

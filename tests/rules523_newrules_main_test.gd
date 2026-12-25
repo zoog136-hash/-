@@ -312,14 +312,16 @@ func stat_reset() -> void:
 	check(stats() == before and world.stat_points == 4 and held(CANDLE) == 4, "the older save opens unchanged")
 	world.hp = world._effective_max_hp()
 	var published: int = int(world.hud.character_state.get("dex", 0))
+	world.consumable_service.elixir_stats_used = {"DEX":20} # the most one stat takes
 	await press_reset()
 	await accept()
 	check(stats() == base, "class base stats: %s" % [stats()])
 	check(world.stat_points == 4 + 45 and total() == points, "45 spent points come back, none lost: %d" % world.stat_points)
 	check(held(CANDLE) == 3 and world.consumable_service.elixirs_used == 3, "one candle; the elixir count stays")
+	check(world.consumable_service.elixir_stats_used.is_empty(), "a reset stat can take its elixirs again")
 	check(world.hp <= world._effective_max_hp() and int(world.hud.character_state.dex) == published - 37 and int(world.hud.character_state.stat_points) == 49, "the shown stats and HP follow")
 	await reload()
-	check(stats() == base and world.stat_points == 49 and held(CANDLE) == 3 and world.consumable_service.elixirs_used == 3, "one save holds all of it")
+	check(stats() == base and world.stat_points == 49 and held(CANDLE) == 3 and world.consumable_service.elixirs_used == 3 and world.consumable_service.elixir_stats_used.is_empty(), "one save holds all of it")
 	await press_reset()
 	check(review() == null and held(CANDLE) == 3, "nothing invested: refused, candle kept")
 	# The points can be spent again through the normal request.

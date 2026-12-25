@@ -296,6 +296,7 @@ const POTION_LIGHT = preload("res://scripts/animation/potion_feedback.gd")
 @export var potion_feedback_enabled: bool = false
 var potion_feedback: TwilightPotionFeedback = null
 const BONUS_STAT_CAP = preload("res://scripts/loot/source_bonus_stat_cap523.gd")
+const LEVEL_STAT_POINTS = preload("res://scripts/growth/level_stat_points523.gd")
 const STAT_RESET523 = preload("res://scripts/growth/stat_reset523.gd")
 const EQUIPMENT_SETS = preload("res://scripts/loot/equipment_sets523.gd")
 const SLOT_EXPANDERS = preload("res://scripts/loot/source_slot_expanders523.gd")
@@ -978,6 +979,7 @@ func _ready() -> void:
 		if int(pending_attack.get("id", -1)) == cycle and bool(pending_attack.get("normal", false)):
 			presentation_audio.play_world("attack", player.global_position))
 	_flush_item_weight_index()
+	DRAGON_JADE.register(self)
 	_connect_signals()
 	if hud.has_signal("consumable_auto_settings_changed"):
 		hud.connect("consumable_auto_settings_changed", set_consumable_auto_settings)
@@ -3992,7 +3994,7 @@ func _skill_target(max_distance: float, cells: int = 0) -> TwilightMonster:
 	if _source_combat_targets_hidden(): return null
 	var locked: TwilightMonster = _equipment523_locked_target()
 	if locked != null:
-		if _in_skill_reach(locked, max_distance, cells) and _has_line_of_sight_world(player.global_position,locked.global_position): return locked
+		if _in_skill_reach(locked, max_distance, cells) and _sees_target(locked): return locked
 		return null
 	# Explicit target selection is authoritative. A spell may fail against a
 	# distant/obstructed target, but may never silently strike a different mob.
@@ -4004,7 +4006,7 @@ func _skill_target(max_distance: float, cells: int = 0) -> TwilightMonster:
 	if is_instance_valid(target) and not target.dead:
 		if not equipment523_can_detect(target): return null
 		if _in_skill_reach(target, max_distance, cells):
-			if _has_line_of_sight_world(player.global_position, target.global_position):
+			if _sees_target(target):
 				return target
 		return null
 	if is_instance_valid(world_interactions) and not world_interactions.selections.is_empty():
@@ -4075,7 +4077,7 @@ func _attack(automatic_acquisition: bool = false) -> void:
 	if target_usable:
 		target_usable = _target_in_current_weapon_range(target)
 	if target_usable:
-		target_usable = _has_line_of_sight_world(player.global_position, target.global_position)
+		target_usable = _sees_target(target)
 	if not target_usable:
 		if is_instance_valid(world_interactions) and not world_interactions.selections.is_empty():
 			# Attack button with AUTO off: walk to the first selected target
@@ -4325,7 +4327,7 @@ func _auto_offense_ready(target: TwilightMonster) -> bool:
 
 func _auto_attack_position(target: TwilightMonster) -> bool:
 	return is_instance_valid(target) and not target.dead and _target_in_current_weapon_range(target) \
-		and _has_line_of_sight_world(player.global_position,target.global_position) and _auto_offense_ready(target)
+		and _sees_target(target) and _auto_offense_ready(target)
 
 func _run_auto_hunt(now_ms: int = -1) -> void:
 	if auto_range.tick(_world_to_cell(player.global_position), str(active_map_id), player.has_manual_movement()):
@@ -4442,7 +4444,7 @@ func _run_auto_hunt(now_ms: int = -1) -> void:
 	# yet. One the player chose is judged as ever.
 	var target_near: bool = not automatic or _near_auto_target(_world_to_cell(player.global_position), auto_target.global_position) \
 		or _target_in_current_weapon_range(auto_target)
-	var can_see: bool = target_near and _has_line_of_sight_world(player.global_position, auto_target.global_position)
+	var can_see: bool = target_near and _sees_target(auto_target)
 	auto_stage = FRAME_HITCH.detail_next("auto.sight", auto_stage)
 	# Re-evaluate position every step, including along a ranged approach.
 	# A target in a protected cell cannot be made legal by walking closer.
@@ -4876,6 +4878,10 @@ func _has_ray_sight_world(from_position: Vector2, to_position: Vector2) -> bool:
 	if _has_line_of_sight_world(from_position, to_position): return true
 	return field_map != null and field_map.has_method("ray_clear") and bool(field_map.call("ray_clear", from_position, to_position))
 
+## The player sees `target`, or reaches it round obstacles (피닉스 애로우).
+func _sees_target(target: TwilightMonster) -> bool:
+	return _has_line_of_sight_world(player.global_position, target.global_position) or original_skills != null and original_skills.elf_fire.reaches(target)
+
 func _has_line_of_sight_world(from_position: Vector2, to_position: Vector2) -> bool:
 	if field_map is OriginalPlayableField:
 		# Same or neighbouring source cell joined by a legal step: in sight, as
@@ -5290,7 +5296,7 @@ func _on_monster_died_timed(monster: TwilightMonster) -> void:
 	# equipment, skill, collection and inventory surface here stalls the very
 	# frame in which loot appears. Level changes still publish all new stats.
 	if level != level_before or card_leveled or clan_leveled or alignment_stage_changed:
-		# A level-up with stat points already rebuilt every HUD surface this
+		# The level-up already rebuilt every HUD surface this
 		# frame (523.882: kill.level 615 ms + kill.hud 364 ms for one level).
 		if _level_up_hud_frame != Engine.get_process_frames() or card_leveled or clan_leveled or alignment_stage_changed: _update_hud()
 		else:
@@ -5965,7 +5971,7 @@ func _respawn_player(message_text: String) -> void:
 		combat_vfx.death_pose(death_position, death_texture, death_scale, death_offset, death_sprite.sprite_frames, death_animation, death_sprite.get_meta("base_scale", Vector2.ONE))
 
 func _on_player_poison_tick(damage_value: int) -> void:
-	if damage_value <= 0 or hp <= 0:
+	if damage_value <= 0 or hp <= 0 or original_skills != null and original_skills.elf_fire.dancing():
 		return
 	# PoisonDamageReductionPercent of a worn buff (앱솔루트 배리어: 100 %).
 	if original_skills != null:
@@ -6263,14 +6269,12 @@ func _resolve_player_hit(attacker: TwilightMonster, damage_value: int, attack_ty
 	return true
 
 func _stat_points_for_level_up(new_level: int) -> int:
-	# Every level-up grants one allocatable point so the stat-growth screen is
-	# immediately useful and predictable in the offline RPG.
-	return 1 if new_level >= 2 else 0
+	return LEVEL_STAT_POINTS.points(new_level)
 
-## The most points one base stat takes: ConstantData MaxStatValue, the bonus
-## stat extension and a learned AllowMaxStatAmount (오버 파워: STR +10).
+## The most stat points one base stat takes: the shared maximum (50, 성장의 심장
+## and the elixir extension) and a learned AllowMaxStatAmount (오버 파워: STR +10).
 func base_stat_limit(stat_name: String) -> int:
-	return BONUS_STAT_CAP.BASE_LIMIT + bonus_stat_cap_extension + (int(original_skills.stat("statCap" + stat_name)) if original_skills != null else 0)
+	return consumable_service.stat_cap(stat_name) + (int(original_skills.stat("statCap" + stat_name)) if original_skills != null else 0)
 
 func _on_stat_increase_requested(stat_name: String) -> void:
 	if stat_points <= 0:
@@ -6307,7 +6311,6 @@ func prewarm_boss_overhead(npc_class_id: int) -> bool:
 	return is_instance_valid(controller) and controller.has_method("prewarm_boss_overhead") and controller.prewarm_boss_overhead(npc_class_id)
 
 func _check_level_up(quiet: bool=false, publish_hud: bool=true) -> void:
-	var gained_stat_points: bool = false
 	var reached: Array = []
 	while experience >= exp_need and LEVEL_CAP.open(level):
 		experience -= exp_need
@@ -6328,7 +6331,6 @@ func _check_level_up(quiet: bool=false, publish_hud: bool=true) -> void:
 		stat_points += awarded_points
 		if quiet: continue
 		if awarded_points > 0:
-			gained_stat_points = true
 			if not quiet:hud.show_message("레벨 업! Lv.%d · 스탯 포인트 +%d" % [level, awarded_points])
 			if not quiet:hud.append_log("Lv.%d 달성 · 스탯 포인트 +%d" % [level, awarded_points])
 		elif not quiet:
@@ -6336,14 +6338,13 @@ func _check_level_up(quiet: bool=false, publish_hud: bool=true) -> void:
 	# Held skill cards whose original learning level is now reached teach their skill.
 	if not reached.is_empty(): skill_cards523.learn_pending()
 	var level_stage: int = FRAME_HITCH.now()
-	# The new stat points show on the HUD and in the level-up message; the
-	# character window is no longer opened by itself on every such level-up
+	# The new level and stat points show on the HUD and in the level-up message; the
+	# character window is no longer opened by itself on a level-up
 	# (user decision 2026-12-08: it cost 27-29 ms per level-up, 92 ms the
 	# first time, and interrupted hunting).
-	if gained_stat_points and not quiet:
-		if publish_hud:
-			_update_hud()
-			_level_up_hud_frame = Engine.get_process_frames()
+	if publish_hud and not quiet and not reached.is_empty():
+		_update_hud()
+		_level_up_hud_frame = Engine.get_process_frames()
 	level_stage = FRAME_HITCH.detail_next("level.hud", level_stage)
 	if not quiet and not reached.is_empty():
 		var window_started: int = FRAME_HITCH.now()
@@ -6372,6 +6373,7 @@ var _level_up_hud_frame: int = -1
 var last_level_up_prewarm: Dictionary = {}
 
 func prewarm_level_up_presentation() -> void:
+	LEVEL_STAT_POINTS.prewarm()
 	var controller: Variant = hud.get("original_main_ui_controller") if hud != null else null
 	if not is_instance_valid(controller) or not controller.has_method("prewarm_level_up"): return
 	var started: int = FRAME_HITCH.now()
@@ -8684,18 +8686,15 @@ func _equipped_items_snapshot() -> Dictionary:
 		_published_worn[slot] = [copy, record, row]
 	return result
 
-## 2026-12-10: 드래곤의 용옥 is the original [월정액-아인하사드] ItemClass
-## 124662 (② lookup, source d5192c3c): no shop sells it; it comes from its
-## original LuckyBags. The Einasad panel uses that original stack.
-const DRAGON_ORB_ITEM_CLASS_ID: int = 124662
-
-func _dragon_orb_item_key() -> String:
-	return str(_catalog_item_from_source_id("m523:item:%d" % DRAGON_ORB_ITEM_CLASS_ID).get("name", ""))
+## The Einasad panel uses the 용옥 on sale, ItemClass 195112 (MarketPurchase
+## 69682, user decision 2026-12-24). The older 124662 had no use here; a held
+## one stays in the bag.
+const DRAGON_JADE = preload("res://scripts/shop/dragon_jade523.gd")
 
 func _on_ain_item_requested(_item_name: String) -> void:
-	var key: String = _dragon_orb_item_key()
+	var key: String = DRAGON_JADE.key()
 	if key.is_empty():
-		hud.show_message("원본 드래곤의 용옥(#124662) 정의가 설치되지 않았습니다")
+		hud.show_message("원본 드래곤의 용옥 정의가 설치되지 않았습니다")
 		return
 	_on_inventory_item_activated(key)
 
@@ -8706,7 +8705,7 @@ func _update_ain_hud() -> void:
 	if hud.has_method("set_ain_state"):
 		var state: Dictionary = ain_service.snapshot()
 		state["blessing_reduction_pct"] = _blessing_consumption_reduction_percent()
-		state["orb_item_key"] = _dragon_orb_item_key()
+		state["orb_item_key"] = DRAGON_JADE.key()
 		hud.call("set_ain_state", state, inventory)
 
 func _amount_with_ainhasad_charge_bonuses(amount:int)->int:
@@ -13503,7 +13502,7 @@ func _run_auto_combat_quickslots() -> bool:
 			if not original_skills.auto_wants(skill, selected_monster): continue
 		elif not _skill_ready(skill):
 			continue
-		if not _has_line_of_sight_world(player.global_position, selected_monster.global_position):
+		if not _sees_target(selected_monster):
 			continue
 		if SKILL_RULES.effect_kind(skill) == "turnUndead" and not selected_monster.is_undead():
 			continue
@@ -16792,7 +16791,7 @@ func _character_stats_snapshot() -> Dictionary:
 		"wis": _effective_attribute("WIS"),
 		"cha": _effective_attribute("CHA"),
 		"stat_points": stat_points,
-		"base_stat_allocation_cap": BONUS_STAT_CAP.BASE_LIMIT + bonus_stat_cap_extension,
+		"base_stat_allocation_cap": consumable_service.stat_cap("STR"),
 		"base_stat_allocation_caps":{"str":base_stat_limit("STR"),"dex":base_stat_limit("DEX"),"con":base_stat_limit("CON"),"int":base_stat_limit("INT"),"wis":base_stat_limit("WIS"),"cha":base_stat_limit("CHA")},
 		"base_attributes":{"str":str_stat,"dex":dex_stat,"con":con_stat,"int":int_stat,"wis":wis_stat,"cha":cha_stat},
 		"potion_heal_percent": STAT_EFFECTS523.con_potion_percent(_effective_attribute("CON")),
@@ -17244,7 +17243,7 @@ func _release_player_attack_timed(id: int) -> void:
 	if not is_instance_valid(target) or target.dead or target.life_id != int(action.get("target_life_id", target.life_id)): return
 	# An original repeat (트리플 애로우 / 포우 슬레이어) keeps its range in cells.
 	var in_range: bool = _target_in_current_weapon_range(target) if action.normal else (_weapon_cell_distance(target) <= int(action.range_cells) if action.has("range_cells") else player.global_position.distance_to(target.global_position) <= float(action.range))
-	if not in_range or not _has_line_of_sight_world(player.global_position, target.global_position): return
+	if not in_range or not _sees_target(target): return
 	player.face_target(target.global_position)
 	if action.kind == "magic" and combat_vfx != null:
 		combat_vfx.ring(player.combat_projectile_origin(), 18.0, Color(0.45, 0.7, 1.0))
@@ -17285,7 +17284,7 @@ func _impact_player_attack_timed(action: Dictionary) -> void:
 	if int(action.generation) != combat_generation or hp <= 0: return
 	var target: TwilightMonster = action.target.get_ref() as TwilightMonster
 	if not is_instance_valid(target) or target.dead or target.life_id != int(action.get("target_life_id", target.life_id)): return
-	if not _has_line_of_sight_world(player.global_position, target.global_position): return
+	if not _sees_target(target): return
 	player_attacks_landed += 1
 	var callback: Callable = action.callback
 	if not callback.is_valid(): return

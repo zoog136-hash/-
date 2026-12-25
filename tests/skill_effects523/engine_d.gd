@@ -188,6 +188,13 @@ func stat_limit() -> void:
 	var base: int = world.BONUS_STAT_CAP.BASE_LIMIT + world.bonus_stat_cap_extension
 	var more: int = int(value(61581, "AllowMaxStatAmount", 1))
 	near(world.base_stat_limit("STR") - base, more, "오버 파워 STR limit")
+	var raised: int = world.consumable_service.elixir_extension
+	world.consumable_service.elixir_extension = 0
+	var plain: int = world.base_stat_limit("STR")
+	world.consumable_service.elixir_extension = 10
+	near(world.base_stat_limit("STR") - plain, 3, "the elixir extension comes on top of 오버 파워")
+	world.consumable_service.elixir_extension = raised
+	t.check(world.base_stat_limit("STR") == world.consumable_service.stat_cap("STR") + more, "an 엘릭서 counts without the skill")
 	var before: Array = [world.str_stat, world.dex_stat, world.stat_points]
 	world.str_stat = base
 	world.dex_stat = base
@@ -335,7 +342,6 @@ func cast_buffs() -> void:
 		["마법사","디크리즈 웨이트","지팡이",[["weight",21,"CarryPlus",0.01]]],
 		["신성검사","세인트 이뮨","한손검",[["receivedReductionPct",57931,"DamageReductionPercent",0.0001]]],
 		["광전사","파워 블러드","도끼",[["attackDrainHp",61551,"AttackDrainHP",1.0]]],
-		["마법사","메디테이션","지팡이",[["regenMp",253,"RegenMP",1.0]]],
 		["마법사","에이션트 레벨레이션","지팡이",[["magicShieldPierce",52991,"PierceMagicShieldPercent",1.0],["magicCrit",52991,"MagicCritical",1.0]]],
 		["마법사","버서커스","지팡이",[["meleeHit",54513,"MeleeHit",1.0],["def",54513,"ArmorClassBonus",1.0],["weaponRangeAll",54513,"AttackRange",1.0]]],
 		["군주","어쏘리티","한손검",[["damageReduction",83211,"DamageReduction",1.0],["pvpDamageReduction",83211,"PVPDamageReduction",1.0]]]]:
@@ -345,7 +351,18 @@ func cast_buffs() -> void:
 		var stats: Dictionary = t.world.active_skill_buffs[case[1]].skill_stats
 		for row: Array in case[3]: near(float(stats.get(row[0], 0)), value(row[1], row[2]) * float(row[3]), "%s %s" % [case[1], row[0]])
 		if case[1] == "에이션트 레벨레이션": near(t.world.card_collections.magic_resistance_after_pierce(100), 100.0 - value(52991, "PierceMagicShieldPercent"), "and the target's MR counts that much less")
-	t.check(not t.world.active_skill_buffs["어쏘리티"].skill_stats.has("stunHit"), "어쏘리티 has no number of its own left")
+	near(float(t.world.active_skill_buffs["어쏘리티"].skill_stats.get("stunHit", 0)), 5.0, "어쏘리티 keeps its stun chance until 스턴 적중 is read")
+	# Kept until the length of a recovery round is decided (the row: 5 MP each).
+	t.current_job = "마법사"
+	t.arrange(["메디테이션"], "지팡이")
+	t.check(t.cast("메디테이션") and not t.world.active_skill_buffs["메디테이션"].skill_stats.has("regenMp"), "메디테이션 is cast")
+	near(t.skills.stat("mpRegen"), 10.0, "메디테이션 MP a second")
+	t.current_job = "투사"
+	t.arrange(["드래곤 마스터리", "드래곤 마스터리 (임팩트)"], "체인소드")
+	near(t.skills.stat("stunHit"), 6.0, "드래곤 마스터리 (임팩트) keeps its stun chance")
+	t.current_job = "군주"
+	t.arrange(["어쏘리티"], "한손검")
+	t.check(t.cast("어쏘리티"), "어쏘리티 again")
 	# 어쏘리티's aura: a foe 300 px away, every five seconds.
 	var foe: TwilightMonster = t.spawn(Vector2(300, 0))
 	t.pass_time(5.2)
