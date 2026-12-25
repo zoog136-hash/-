@@ -2605,11 +2605,10 @@ func trigger(event: String, target: TwilightMonster, source_skill: Dictionary = 
 			"toggle_proc":
 				if not is_instance_valid(target) or target.dead: continue
 				if local_effect:
-					var cost := skill.duplicate(false)
-					cost["mp"] = 0
-					cost["hp"] = 0
-					cost["items"] = skill.get("proc_items", {})
-					if not spend(cost): continue
+					var items: Dictionary = skill.get("proc_items", {})
+					if not items.is_empty() and not original_procs._pay(id, items):
+						original_procs._tell_missing({"key":id, "record":base}, items)
+						continue
 					_reference_proc_impact(skill, target)
 				elif bool(toggles.get(id, false)):
 					var cost := skill.duplicate(true)

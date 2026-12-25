@@ -25,7 +25,7 @@ func run(suite) -> void:
 		var index: Variant = bytes_to_var(COOKED.zstd_frame_bytes(FileAccess.get_file_as_bytes(arg.trim_prefix("--effect-index=")), 256 * 1024 * 1024))
 		rendering = index is Dictionary and index.has("domains")
 		if rendering: effect_index = index
-	var cases: Array[Callable] = [counter_barrier, other_weapon, authority, incarnation, titan, saint_counter, thunder_armor, imperial_armor, illusion, ghost_counter, counter_revenge, berserker, burning_heart, howl, urakan, saint_cast_effects, rune, lunatic_and_double, brave_mental, grim_reaper, aqua_arrow, magic_mirror, hand_only, counter_magic, upkeep, upkeep_after_load, recovery, enemy_counters, imperial_master, waves, proc_choices, seraphim_without_stones, switches, triple_spirit, one_owner, leftovers, elf_once]
+	var cases: Array[Callable] = [counter_barrier, other_weapon, authority, incarnation, titan, saint_counter, thunder_armor, imperial_armor, illusion, ghost_counter, counter_revenge, berserker, burning_heart, howl, urakan, saint_cast_effects, rune, lunatic_and_double, brave_mental, grim_reaper, aqua_arrow, magic_mirror, hand_only, counter_magic, upkeep, upkeep_after_load, recovery, enemy_counters, imperial_master, waves, proc_choices, seraphim_without_stones, switches, saint_cross, triple_spirit, one_owner, leftovers, elf_once]
 	var only: String = ""
 	for arg: String in OS.get_cmdline_user_args():
 		if arg.begins_with("--case="): only = arg.trim_prefix("--case=")
@@ -721,6 +721,45 @@ func seraphim_without_stones() -> void:
 		t.world.inventory["신성석"] = 0
 		for i: int in 600: t.attack(pc)
 		near(seen("invoke:20784"), odds(91594, 20784), 600, "its PC option needs no 신성석")
+
+## 세인트 크로스 118154, the spell that summons the cross, takes 4 신성석: once
+## for each proc, not for the switch and not for each target.
+func saint_cross() -> void:
+	var row: Dictionary = t.SOURCE.row("SpellClass", int(option(14142).Param1))
+	t.check(int(row.ID) == 118154 and int(row.SpellMaterialItemAmount) == 4 and t.catalog.source523.bindings.material_inventory_keys[str(int(row.SpellMaterialTypeID))].inventory_key == "신성석", "118154 takes 4 신성석")
+	job("신성검사", ["세인트 크로스"], "한손검")
+	var id: String = str(t.record("세인트 크로스").id)
+	t.check(int(t.record("세인트 크로스").proc_items.get("신성석", 0)) == 4, "and the skill names them")
+	var enemy = t.spawn(Vector2(32, 0))
+	t.spawn(Vector2(48, 0))
+	t.world.inventory["신성석"] = 100000
+	t.check(t.cast("세인트 크로스") and int(t.world.inventory["신성석"]) == 100000, "switching it is free")
+	var procs: int = 0
+	for i: int in 400:
+		var before: int = enemy.hp
+		var stones: int = int(t.world.inventory["신성석"])
+		t.attack(enemy)
+		var paid: int = stones - int(t.world.inventory["신성석"])
+		if paid != 0: procs += 1
+		if paid not in [0, 4] or (paid == 0 and before - enemy.hp > 1): t.check(false, "a proc pays 4 once: paid %d, damage %d" % [paid, before - enemy.hp])
+	near(procs, float(t.resolved("세인트 크로스").proc_chance), 400, "세인트 크로스")
+	t.world.inventory["신성석"] = 3
+	t.world.skill_cooldowns.clear()
+	t.world.hud.message_label.text = ""
+	var hp: int = enemy.hp
+	for i: int in 200: t.attack(enemy, "melee", true)
+	t.check(int(t.world.inventory["신성석"]) == 3 and hp - enemy.hp == 200 and t.skills.toggles[id] == true, "without 4 no cross comes, nothing is taken and it stays ON")
+	t.check(t.world.hud.message_label.text == "세인트 크로스 · 신성석이 부족합니다.", "it says so: " + t.world.hud.message_label.text)
+	t.world.hud.message_label.text = ""
+	for i: int in 200: t.attack(enemy, "melee", true)
+	t.check(t.world.hud.message_label.text.is_empty(), "once, not at each hit")
+	t.world.inventory["신성석"] = 0
+	t.world.skill_cooldowns.clear()
+	t.world.skill_global_cooldown = 0
+	t.skills.cast(t.record("세인트 크로스"), true)
+	t.world.skill_cooldowns.clear()
+	t.world.skill_global_cooldown = 0
+	t.check(t.skills.cast(t.record("세인트 크로스"), true) and t.world.hud.message_label.text.begins_with("세인트 크로스 ON · 신성석"), "switched on without any it says what it lacks: " + t.world.hud.message_label.text)
 
 func switch(name: String, on: bool) -> void: t.skills.toggles[str(t.record(name).id)] = on
 

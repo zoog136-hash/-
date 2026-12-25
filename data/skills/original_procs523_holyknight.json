@@ -18,6 +18,13 @@
    "keeps_proc": true,
    "set": {"activation": "active", "mode": "toggle_proc", "effect": "utility", "desc": "켜면 일반 공격이 맞을 때 날개로 한 번 더 공격합니다. 몬스터에게는 8% 확률로 신성석 2개를 쓰고 범위를, 유저에게는 5% 확률로 재료 없이 한 명을 공격합니다. 세인트 그레이스 강화는 꺼도 유지됩니다.", "runtime_desc": "켜면 일반 공격이 맞을 때 날개로 한 번 더 공격합니다. 몬스터에게는 8% 확률로 신성석 2개를 쓰고 범위를, 유저에게는 5% 확률로 재료 없이 한 명을 공격합니다. 세인트 그레이스 강화는 꺼도 유지됩니다."}
   },
+  "lmref_8f6899574f18b892": {
+   "name": "세인트 크로스",
+   "rows": "118064 OFF / 117714 ON (BuffClass 74332: Aura_Spell 14142 -> 118154). 118154 is the summoning itself and takes 4 신성석 each time (SpellMaterialType 182); the switch rows take none. Its own cadence and damage here stay TWILIGHT's: the node 874 it runs is not in the tables",
+   "needs_rows": true,
+   "keeps_proc": true,
+   "set": {"proc_items": {"신성석": 4}}
+  },
   "lmref_cbe6dc16cbba5463": {
    "name": "세인트 스톰",
    "rows": "41471 -> ON BuffClass 93234; 5 s block 119174 -> BuffClass 93774, UniversalGroup 134",
