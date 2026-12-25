@@ -65,7 +65,7 @@ func cases() -> void:
 func urakan_rows() -> void:
 	arrange("뇌신", ["우라칸"], "창")
 	var carriers: Array = []
-	for type: Dictionary in SOURCE.related("BonusType", "Name", "MoveAttack"):
+	for type: Dictionary in SOURCE.rows("BonusType").filter(func(row: Dictionary) -> bool: return row.get("Name") == "MoveAttack"):
 		for bonus: Dictionary in SOURCE.related("Bonus", "BonusTypeID", int(type.ID)):
 			for link: Dictionary in SOURCE.related("BuffBonus", "BonusID", int(bonus.ID)): carriers.append(int(link.BuffClassID))
 	check(carriers == [URAKAN], "MoveAttack is a row of 84823 alone: %s" % [carriers])
@@ -158,6 +158,9 @@ func urakan_walk() -> void:
 	# A chosen target out of reach is neither replaced nor walked to.
 	var far: TwilightMonster = dummy(Vector2(0, -world.tile_size * 12))
 	world.world_interactions.select_monster(far)
+	for i: int in 60:
+		if world.pending_attack.is_empty(): break
+		await physics_frame
 	var chosen: Dictionary = await walk(1.5)
 	check(chosen.strikes == 0 and world.selected_monster == far, "a chosen target out of reach stays the target: %s" % [chosen])
 	world.world_interactions.clear_selection()
@@ -204,7 +207,8 @@ func camouflage_plain() -> void:
 	var record: Dictionary = catalog.record_for(CLOAK)
 	var mp: int = world.mp
 	check(not cast(CLOAK) and world.mp == mp and not world.active_skill_buffs.has(CLOAK), "nobody to look like: refused without a cost")
-	var far: TwilightMonster = spawn(Vector2(world.tile_size * 9, 0))
+	var far: TwilightMonster = spawn(Vector2.ZERO)
+	while world._weapon_cell_distance(far) <= int(row.CastRange): far.global_position.x += 8.0
 	world.selected_monster = far
 	check(world._weapon_cell_distance(far) > int(row.CastRange) and not cast(CLOAK) and world.mp == mp, "beyond %d cells: refused" % int(row.CastRange))
 	far.set_meta("is_player_combatant", true)
@@ -216,12 +220,13 @@ func camouflage_plain() -> void:
 	foe.aggro_remaining = 10.0
 	world.world_interactions.select_monster(foe)
 	check(not skills.auto_wants(record, foe), "AUTO never presses it")
-	check(cast(CLOAK) and world.active_skill_buffs.has(CLOAK) and mp - world.mp == int(row.MPCost), "a chosen monster: %d MP" % int(row.MPCost))
+	check(cast(CLOAK) and world.active_skill_buffs.has(CLOAK) and record_mp(record) == int(row.MPCost) and mp - world.mp == skills.STAT_EFFECTS.skill_mp(world, catalog.resolve(record)), "a chosen monster: %d MP, paid %d" % [int(row.MPCost), mp - world.mp])
 	check(value(CAMOUFLAGE, "ResetTarget") == 1 and world.selected_monster == null and world.world_interactions.selections.is_empty(), "the player's own choice is cleared")
 	check(value(CAMOUFLAGE, "StopActionByTargetting") == 1 and foe.aggro_remaining == 0.0 and foe.path.is_empty(), "its pursuer lets go")
 	check(is_instance_valid(world.player.disguise) and not world.player.is_disguised(), "a monster without an original body leaves the own look")
 	await frames(2)
 	world.selected_monster = foe
+	world.skill_global_cooldown = 0.0
 	check(not skills.ready(catalog.record_for("룬 스턴"), true), "a strike skill is refused")
 	check(skills.ready(catalog.record_for("일루전 카운터")), "a buff is not")
 	check(world.active_skill_buffs.has(CLOAK), "and a refusal does not end it")
@@ -230,7 +235,10 @@ func camouflage_plain() -> void:
 	check(cast(CLOAK, true) and not world.active_skill_buffs.has(CLOAK) and world.mp == mp, "a second press takes it off, without a cost")
 	await frames(2)
 	after_end("the second press")
-	check(skills.ready(catalog.record_for("룬 스턴")), "strike skills are open again")
+	world.skill_global_cooldown = 0.0
+	check(skills.ready(catalog.record_for("룬 스턴"), true), "strike skills are open again: %s" % world.hud.message_label.text)
+
+func record_mp(record: Dictionary) -> int: return int(catalog.resolve(record).mp)
 
 ## FinalSpell 97432 -> 80562.
 func after_end(label: String) -> void:

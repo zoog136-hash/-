@@ -61,7 +61,7 @@ func cast(skill: Dictionary, manual: bool, commit: Callable) -> bool:
 	if not is_instance_valid(target) or target.dead:
 		if manual: world.hud.show_message(service._target_refusal(skill))
 		return false
-	if target is TwilightAiUser or bool(target.get_meta("is_player_combatant", false)):
+	if bool(target.get_meta("is_player_combatant", false)):
 		if manual: world.hud.show_message("몬스터만 지정할 수 있습니다")
 		return false
 	if not commit.call(): return false
@@ -82,10 +82,10 @@ func cast(skill: Dictionary, manual: bool, commit: Callable) -> bool:
 ## Everyone who is after the player lets go once.
 static func _release_pursuers(world: Node) -> void:
 	for monster: Node in world.monsters_root.get_children():
-		if monster is TwilightAiUser:
-			if monster.foe_kind == "player": monster.foe = null; monster.foe_kind = ""
-			continue
 		if not monster is TwilightMonster or monster.dead: continue
+		if bool(monster.get_meta("is_player_combatant", false)):
+			if monster.get("foe_kind") == "player": monster.foe = null; monster.foe_kind = ""
+			continue
 		monster.aggro_remaining = 0.0
 		monster.taunt_remaining = 0.0
 		if monster._boss_foes != null: monster._boss_foes.hits.erase(monster._boss_foes.PLAYER)
