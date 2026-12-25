@@ -199,6 +199,7 @@ func raid_rules(src: Rows) -> void:
 
 class RewardHost extends Node:
 	var clan523=CLAN.new()
+	var clan_raid_account=preload("res://scripts/clan523/clan523_raid_account.gd").new()
 	var inventory: Dictionary={}
 	var item_instances: Dictionary={}
 	var gold: int=100
@@ -231,13 +232,17 @@ func raid_recovery(src: Rows) -> void:
 	var raid:=RetryRaid.new(owner)
 	var clan=host.clan523
 	clan.import_state({"schema":1,"name":"황혼","created_at":1,"experience":1,"day":1,"week":1,"donations":{},"day_points":{},"week_points":0,"weekly_claimed":[],"raid":{"active":{"id":1,"started":100,"deadline":120}}})
+	var shared=host.clan_raid_account
+	shared.begin(1,100,120)
 	host.save_error=ERR_CANT_CREATE
 	check(not raid._finish(true,"").ok and not raid.abandon().ok,"failed result save cannot be replaced by abandon")
+	check(shared.weeks.is_empty() and shared.run=={"id":1,"started":100,"deadline":120},"nor does it count as this week's clear")
 	owner.state.now_override=130
 	host.save_error=OK
 	raid.tick(1.0)
 	var key: String=RAID.reward_key(RAID.raid_row(1))
 	check(raid.active().is_empty() and raid.record().get("best",{}).get("1")==10 and raid.record().get("pending_rewards",{}).get(key)==1,"retry after deadline keeps the original clear and pending reward")
+	check(shared.run.is_empty() and shared.weeks=={"1":RAID.week_key(110)} and raid.cleared_this_week(1),"and counts it once for the account")
 	var saved: Dictionary=JSON.parse_string(JSON.stringify(clan.export_state()))
 	clan.import_state(saved)
 	check(not raid.claim_reward(1).ok and host.inventory.is_empty(),"reload keeps the unpaid reward while unavailable")
@@ -253,6 +258,15 @@ func raid_recovery(src: Rows) -> void:
 	check(not raid.claim_reward(1).ok and host.inventory.is_empty() and raid.record().pending_rewards.has(key),"failed claim save rolls back the grant and count")
 	host.save_error=OK
 	check(raid.claim_reward(1).ok and host.inventory.get("reward")==1 and not raid.claim_reward(1).ok,"claim succeeds exactly once")
+	# Two characters' raids at once exist only in an older save: the second
+	# clear of the week pays nothing.
+	clan.state.raid.active={"id":1,"started":125,"deadline":180}
+	raid._finish(true,"")
+	check(raid.active().is_empty() and int(raid.record().clears["1"])==1 and host.inventory.get("reward")==1,"a second clear of the week counts for nothing")
+	shared.import_state({"weeks":{"1":-4,"x":3,"32":7.0},"run":{"id":1}})
+	check(shared.weeks=={"32":7} and shared.run.is_empty(),"a damaged shared record keeps only its sound parts")
+	shared.import_state({})
+	check(not raid.cleared_this_week(1),"a save without the record has no clear")
 	clan.state.raid.active={"id":1,"started":130,"deadline":180}
 	host.save_error=ERR_CANT_CREATE
 	raid._finish(true,"")
@@ -459,7 +473,10 @@ func main_world() -> void:
 	check(not raid_state.has("active") and int(raid_state.get("clears",{}).get("1",0)) == 1, "the kill clears the raid")
 	check(service.events.any(func(event: Dictionary) -> bool: return str(event.text).contains("성공")), "the clear is reported")
 	var again: Dictionary = service.raid.start(1)
-	check(again.get("ok", false) and RAID.key_count(world, 8102) == 0, "the second key starts another raid")
+	check(not again.get("ok", true) and str(again.reason).contains("05:10") and RAID.key_count(world, 8102) == 1, "cleared this week: refused, and the second key stays")
+	service.state.now_override += 7 * 86400
+	again = service.raid.start(1)
+	check(again.get("ok", false) and RAID.key_count(world, 8102) == 0, "a week later the second key starts another raid")
 	service.state.now_override += 3601
 	service.raid._clock = 0.0
 	service.raid.tick(0.1)

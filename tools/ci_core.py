@@ -116,6 +116,7 @@ CHECKS = [
     ('kent_castle_war_main_test', []),
     ('kent_castle_benefits_main_test', []),
     ('dungeon_time_spent_main_test', []),
+    ('clan_raid_weekly_main_test', []),
     ('land_time_every_way_main_test', []),
     ('target_body_main_test', []),
     ('current523_spawn_frame_budget_test', []),
@@ -1671,6 +1672,7 @@ ISOLATED_CHECKS = frozenset({
     # Creates an account character and saves inside 켄트 내성.
     'kent_castle_benefits_main_test',
     'dungeon_time_spent_main_test',
+    'clan_raid_weekly_main_test',
     'land_time_every_way_main_test',
     'target_body_main_test',
     'deselect_out_of_view_main_test',
@@ -2886,6 +2888,7 @@ def main():
                       'kent_castle_war_main_test':'KENT_CASTLE_WAR_RESULT',
                       'kent_castle_benefits_main_test':'KENT_CASTLE_BENEFITS_RESULT',
                       'dungeon_time_spent_main_test':'DUNGEON_TIME_SPENT_RESULT',
+                      'clan_raid_weekly_main_test':'CLAN_RAID_WEEKLY_RESULT',
                       'land_time_every_way_main_test':'LAND_TIME_RESULT',
                       'target_body_main_test':'BODY_TARGET_RESULT',
                       'current523_spawn_frame_budget_test':'CURRENT523_SPAWN_FRAME_BUDGET_RESULT',
