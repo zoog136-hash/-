@@ -406,22 +406,23 @@ func _fresh_run(kind: String, identifier: int, now: int, groups: Array) -> Dicti
 func charge_refusal() -> String:
 	return "" if state.active.get("kind","")=="special" and state.settings.enabled and not save_blocked and pending.is_empty() else check_idle()
 
-func check_idle() -> String:
+## `leaving`: a running 특수 던전 hour is closed by the way out, not a refusal.
+func check_idle(leaving: bool = false) -> String:
 	if not state.settings.enabled:return "자체 던전 실행을 켜 주세요."
 	if save_blocked:return problem
 	if not pending.is_empty():return "실패한 저장 재시도를 먼저 처리하세요."
 	if state.active.get("kind","")=="orim":return ORIM_BUSY_TEXT
-	if not state.active.is_empty():return "현재 실행 또는 보상 수령을 먼저 처리하세요."
+	if not state.active.is_empty() and not (leaving and state.active.get("kind","")=="special"):return "현재 실행 또는 보상 수령을 먼저 처리하세요."
 	if not world.source_dungeon_runs.state.active.is_empty() and world.source_dungeon_runs.state.active.status in ["active","cleared"]:return "시련탑 도전을 먼저 처리하세요."
 	return ""
 
 ## Why an NPC's special dungeon `identifier` cannot be entered now, "" when it
 ## can: the refusals of begin() before its question, the price and the time
 ## included, without charging anything.
-func npc_special_refusal(identifier: int, now: int = -1) -> String:
+func npc_special_refusal(identifier: int, now: int = -1, leaving: bool = false) -> String:
 	var entry: Dictionary = special_entry(identifier)
 	if entry.is_empty(): return "원본 정의 없음"
-	var error: String = special_refusal(entry)
+	var error: String = special_refusal(entry,leaving)
 	if not error.is_empty(): return error
 	var cost: Dictionary = payment(int(entry.teleport.CurrencyID),int(entry.teleport.TeleportCost)) if int(entry.teleport.CurrencyID) in [1,4,174] else {"ok":true}
 	if not cost.get("ok",false): return "아데나가 부족합니다" if int(entry.teleport.CurrencyID) == 1 else str(cost.get("reason",""))
@@ -673,8 +674,8 @@ func special_entry(id: int) -> Dictionary:
 ## Why a special dungeon card is refused now, apart from its time (time_block)
 ## and its cost ("" when it is not): asked before the confirmation. begin()
 ## judges again.
-func special_refusal(entry: Dictionary) -> String:
-	for reason: String in [check_idle(),_level_refusal(entry)]:
+func special_refusal(entry: Dictionary, leaving: bool = false) -> String:
+	for reason: String in [check_idle(leaving),_level_refusal(entry)]:
 		if not reason.is_empty():return reason
 	return special_block(entry)
 

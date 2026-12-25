@@ -4346,9 +4346,13 @@ func auto_hunting_move(schedule_id: int, landing_link_id: int, gem_consent: int 
 	return quote
 
 ## A 특수 던전 of the schedule: the entry of the dungeon window with its price
-## and hours, both saved with the arrival. The entry turns AUTO off; that is
-## not the player stopping the schedule.
+## and hours, both saved with the arrival. An hour running in another dungeon is
+## booked and closed first; when the entry then fails, it opens again by itself.
+## The entry turns AUTO off; that is not the player stopping the schedule.
 func _auto_hunting_enter_dungeon(dungeon_id: int) -> Dictionary:
+	if dungeon_play.state.active.get("kind","") == "special":
+		var closed: Dictionary = dungeon_play.account_special(int(Time.get_unix_time_from_system()), true)
+		if not closed.get("ok", false): return {"ok":false, "reason":str(closed.get("reason", "던전 이용 시간을 저장하지 못했습니다"))}
 	var host: RefCounted = inventory_automation.maintenance
 	var held: bool = host.internal_mode_change
 	var hunting: bool = player.auto_enabled
@@ -18731,11 +18735,13 @@ func auto_schedule_return_block() -> String:
 ## Re-entry of the schedule return route. TWILIGHT approximation: the original
 ## re-enters through its schedule's hunting-ground teleport; TWILIGHT moves
 ## back to the recorded spot with the existing world teleport — on a 523
-## source map the controller's enter_source_land (the teleport-item arrival
-## rules ITEM523_SCROLL_ARRIVAL_WAIVE, the nearest clear cell within 3 cells
+## source map the controller's enter_source_land (AUTO_SCHEDULE_REENTRY_WAIVE:
+## the arrival rules of the two ways a schedule came in by, map travel and
+## 특수 던전 entry; levels and spent hours still refuse), the nearest clear cell within 3 cells
 ## of the recorded one, arrival checkpoint saved), elsewhere a same-map move
 ## to a clear recorded point that is saved. Not moved = nothing changed.
 const AUTO_SCHEDULE_REENTRY_RADIUS: int = 3
+const AUTO_SCHEDULE_REENTRY_WAIVE: Array[String] = MAP523_ARRIVAL_WAIVE + DUNGEON523_ENTRY_WAIVE
 func auto_schedule_reenter(record: Dictionary) -> Dictionary:
 	if death_recovery.blocked() or int(hp) <= 0 or player.is_stunned() or player.is_feared() or player.is_held() or patch523_npc_spells.blocks("CannotTeleport"):
 		return {"ok":false,"reason":"이동 불가 상태에서는 사냥터로 돌아갈 수 없습니다"}
@@ -18745,7 +18751,7 @@ func auto_schedule_reenter(record: Dictionary) -> Dictionary:
 		var r: int = AUTO_SCHEDULE_REENTRY_RADIUS
 		var bounds: Array = [maxi(0,int(cell[0])-r),maxi(0,int(cell[1])-r),mini(65535,int(cell[0])+r),mini(65535,int(cell[1])+r)]
 		var controller: RefCounted = _aden_play_controller()
-		var moved: bool = controller.call("enter_source_land",int(record.land_id),bounds,ITEM523_SCROLL_ARRIVAL_WAIVE.duplicate(),{})
+		var moved: bool = controller.call("enter_source_land",int(record.land_id),bounds,AUTO_SCHEDULE_REENTRY_WAIVE.duplicate(),{})
 		current523_aden_play_active = bool(controller.get("active"))
 		if not moved: return {"ok":false,"reason":"사냥터로 돌아갈 수 없습니다 · "+str(controller.get("problem"))}
 		return {"ok":true,"saved":bool(controller.call("last_source_transition").get("saved",false))}

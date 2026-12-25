@@ -150,6 +150,8 @@ static func _native_quote(world: Node, field: RefCounted, definition: Dictionary
 	var land_id: int = int(landing.land.ID)
 	if world.death_recovery.blocked() or world.patch523_npc_spells.blocks("CannotTeleport"):
 		return fail("MOVEMENT_STATE", "현재 상태에서는 텔레포트할 수 없습니다")
+	# Leaving would fail the paid Orim run, whose rules turn AUTO off again.
+	if world.dungeon_play.hero_run(): return fail("MOVEMENT_STATE", world.dungeon_play.ORIM_BUSY_TEXT)
 	var bounds := [int(territory.StartX), int(territory.StartY), int(territory.EndX), int(territory.EndY)]
 	# 하딘 and 특수 던전 rows name no hunting territory: the whole Land.
 	var hunting: Variant = definition.hunting_territory
@@ -167,7 +169,10 @@ static func _native_quote(world: Node, field: RefCounted, definition: Dictionary
 	if not result.has("area_id"):
 		var dungeon_id: int = special_dungeon(teleport_id)
 		if dungeon_id <= 0: return fail("UNBOUND_LAND", "일치하는 지도 이동 목적지가 없습니다")
-		var refusal: String = world.dungeon_play.npc_special_refusal(dungeon_id)
+		var refusal: String = world.dungeon_play.npc_special_refusal(dungeon_id, -1, true)
+		var here: Dictionary = world.call("orim_current_land")
+		if refusal.is_empty() and int(here.get("land_id", -1)) == land_id and Rect2i(bounds[0], bounds[1], bounds[2] - bounds[0] + 1, bounds[3] - bounds[1] + 1).has_point(Vector2i(int(here.cell[0]), int(here.cell[1]))):
+			refusal = "이미 이 지역에 있습니다" # As the map travel says.
 		if not refusal.is_empty(): return fail("MAP_REFUSED", refusal)
 		result["special_dungeon_id"] = dungeon_id
 		result["reason"] = "던전 입장 비용 " + price_label(definition)

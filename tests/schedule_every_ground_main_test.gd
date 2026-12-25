@@ -87,16 +87,51 @@ func exercise(w,h,m,win):
 					if land(other)==land(id):away.erase(other)
 				print("GROUNDS_AWAY ",away)
 				check(away.is_empty(),"every other ground may be started from another Land: %s" % [away])
-		# The next one is not a dungeon while an hour runs: leave as a player does.
-		if not w.dungeon_play.state.active.is_empty():
-			check(w.current523_map_teleport("m523area:10249").get("ok",false),"left %d" % id)
-			tick(w)
-			check(w.dungeon_play.state.active.is_empty(),"its hour stopped")
-			if not w.player.auto_enabled:h.auto_pressed.emit()
-	h.auto_pressed.emit()
+		come_back(w,m,id)
+		if not w.player.auto_enabled:h.auto_pressed.emit()
+	leaving(w,hunting.filter(special))
+	if w.player.auto_enabled:h.auto_pressed.emit()
 	refuse_save(w)
 	await goes_on(w,h,m,win)
 	exercise_finished=true
+
+## The town trip of a full bag or a missing item: home, and back to the recorded
+## spot of every Land by the schedule's own way in, unpaid.
+func come_back(w,m,id: int) -> void:
+	var record: Dictionary=m.schedule_record_position()
+	var before: Array=purse(w)
+	ready(w)
+	if not check(w.dungeon523_return_to_village().get("ok",false),"%d: home" % id):return
+	tick(w)
+	check(w.dungeon_play.state.active.is_empty(),"%d: no hour runs in town" % id)
+	ready(w)
+	var back: Dictionary=w.auto_schedule_reenter(record)
+	check(back.get("ok",false) and int(w.orim_current_land().land_id)==land(id) and purse(w)==before,"%d: back to the hunting spot, unpaid: %s" % [id,back.get("reason")])
+	tick(w)
+	if special(id):check(w.dungeon_play.state.active.get("kind","")=="special","%d: its hours run again" % id)
+
+## From inside a 특수 던전 to another one: its own hour is booked and closed.
+func leaving(w,dungeons: Array) -> void:
+	var first: int=dungeons[0]
+	var second: int=dungeons.filter(func(id: int) -> bool:return land(id)!=land(first))[0]
+	if not check(go(w,first).get("ok",false),"in a dungeon"):return
+	check(quote(w,first).get("code")=="MAP_REFUSED" and "이미" in str(quote(w,first).get("reason")),"the ground stood on is refused as the map does")
+	var before: Array=purse(w)
+	w.equipment_collections.test_save_writer=func(_path: String,_data: Dictionary) -> Error:return ERR_CANT_CREATE
+	var kept: Dictionary=go(w,second)
+	w.equipment_collections.test_save_writer=Callable()
+	check(not kept.get("ok",false) and purse(w)==before and int(w.orim_current_land().land_id)==land(first),"an unsaved move stays and pays nothing: %s" % kept.get("reason"))
+	var moved: Dictionary=go(w,second)
+	check(moved.get("ok",false) and purse(w)==paid(before,second) and int(w.dungeon_play.state.active.get("land",-1))==land(second),"from one dungeon to the next: %s" % moved.get("reason"))
+	# An Orim run is paid for and played by hand: nothing starts over it.
+	var play: Dictionary=w.dungeon_play.state
+	w.dungeon_play.state=play.duplicate()
+	w.dungeon_play.state.active={"kind":"orim","status":"active","orim":{}}
+	var busy: Dictionary=refused(w)
+	w.dungeon_play.state=play
+	check(busy.size()==80,"no ground starts during an Orim run: %d" % busy.size())
+	check(w.current523_map_teleport("m523area:10249").get("ok",false),"left")
+	tick(w)
 
 ## Nothing is paid and nothing moves when the arrival cannot be saved.
 func refuse_save(w) -> void:
