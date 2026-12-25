@@ -210,6 +210,7 @@ func configure(controller: Node, value: PlayableField) -> void:
 	_boss_prewarm_done.clear()
 	_boss_loading_prewarmed = false
 	_idle_drop_queue.clear()
+	_spawned_drop_kinds.clear()
 	_idle_ground_queue.clear()
 	_idle_ground_seen.clear()
 	_idle_ground_context = {}
@@ -391,7 +392,13 @@ func _prewarm_kind_drops(kinds: Array[Dictionary], catalog: Variant, at: Vector2
 	var summary: Dictionary = {"kinds":kinds.size(),"warmed":0,"cached":0,"not_admitted":0,"skipped":0}
 	last_drop_prewarm = summary
 	var loot_catalog: Variant = world.get("loot_catalog") if world != null else null
-	if kinds.is_empty() or not loot_catalog is Dictionary: return summary
+	if not loot_catalog is Dictionary: return summary
+	if kinds.is_empty():
+		# A town: no kind lives here yet. The two one-time reads every kind
+		# shares are still taken under this loading screen, not in the field.
+		PATCH523_DROPS.drop_item_ids(0)
+		IDLE_DROPS.prime_catalog(loot_catalog)
+		return summary
 	var origin: Vector2 = at
 	if not origin.is_finite():
 		var player: Variant = world.get("player")
@@ -504,6 +511,20 @@ func _queue_idle_drop(record: Dictionary, region: Dictionary, catalog: Variant) 
 	var npc_id: int = int(identity.source_npc_id)
 	if PATCH523_DROPS.membership_cached(npc_id): return
 	IDLE_DROPS.append_kind(_idle_drop_queue, identity)
+
+## A kind that starts to live after the entry: a region the player walked into.
+## Only the regions around the entry were prepared, so the first kill out there
+## built its membership in that kill's frame. Once per kind and map entry, with
+## the drop identity the actor already carries (a boss's substitute included).
+var _spawned_drop_kinds: Dictionary = {}
+
+func _queue_spawned_drop(identity: Dictionary) -> void:
+	var npc_id: int = int(identity.get("source_npc_id", -1))
+	if npc_id < 0 or _spawned_drop_kinds.has(npc_id): return
+	_spawned_drop_kinds[npc_id] = true
+	if not PATCH523_DROPS.native(identity) or identity.get("current_source_admitted") != true: return
+	if PATCH523_DROPS.membership_cached(npc_id): return
+	IDLE_DROPS.append_kind(_idle_drop_queue, identity.duplicate(false))
 
 func _queue_idle_ground(item_id: int) -> void:
 	if item_id < 0 or _idle_ground_seen.has(item_id): return
@@ -1082,6 +1103,7 @@ func _spawn_slot_measured(slot: Dictionary) -> void:
 	# (current523_source_spawns.STATIONARY_BOSSES, TWILIGHT approximation).
 	if boss and region.has("boss_drop_npc_id"):
 		monster.loot_source_identity = PATCH523_DROPS.substitute_identity(monster.loot_source_identity, int(region.boss_drop_npc_id))
+	_queue_spawned_drop(monster.loot_source_identity)
 	# setup/_setup_animation writes collision_radius and collision_offset.
 	# Apply the source foot LAST so monsters and the player really use 4px.
 	preload("res://scripts/maps/source_body_profile.gd").apply(monster,field is RemakePlayableField)

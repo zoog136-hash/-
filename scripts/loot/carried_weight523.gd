@@ -6,6 +6,12 @@ const OPTIONS=preload("res://scripts/item_options.gd")
 const FIELDS=preload("res://scripts/loot/current523_native_fields.gd")
 const AMMO=preload("res://scripts/shop/source523_ammo.gd")
 const MAX_UNITS: int=9223372036854775807
+const SOURCE=preload("res://scripts/resources/current523_definition_rows.gd")
+## Holy waters (축복의 성수 소·중·특대, 지배의 탑: Weight 0) and awakening books
+## (각성서: Weight 63) are kept under records of their own owners, which carry
+## no original weight: their ItemClass.Weight is read by ID.
+const ORIGINAL_ROW_IDS: Array[int]=[117284,117294,118143,163724,75184,75194,95624,118992]
+var _pinned: Dictionary={}
 var scale: int=2
 var _numerator: int=0
 var _ammo: Dictionary={}
@@ -21,6 +27,7 @@ func reset(policy: Dictionary, original_names: Dictionary={}) -> void:
 	_weights.clear()
 	_expected.clear()
 	_ammo.clear()
+	_pinned.clear()
 	scale=2*maxi(1,int(policy.get("source_units_denominator",1)))
 	_numerator=maxi(0,int(policy.get("points_numerator",0)))
 	# Unit.Weight → UIUnit.Denominator 100. The existing baked 3/351
@@ -82,10 +89,20 @@ func register(record: Dictionary) -> void:
 		_ammo[key+" · 축복"]=_ammo[key]
 		_ammo[key+" · 저주"]=_ammo[key]
 
+## `key` weighs what the original row `id` says. Read on the first weighing.
+func pin(key: String, id: int) -> void:
+	if not key.is_empty():_pinned[key]=id
+
+func _resolve_pinned(key: String, index: Dictionary) -> void:
+	var raw: Variant=SOURCE.row("ItemClass",int(_pinned[key])).get("Weight")
+	_pinned.erase(key)
+	if raw is int or raw is float:_remember(key,int(raw),index.get(key,-1))
+
 func unit(key: String, index: Dictionary) -> int:
 	var ammo: int=int(_ammo.get(key,-2))
 	if ammo>=0:return ammo
 	if _rows.has(key):_resolve(key)
+	if _pinned.has(key):_resolve_pinned(key,index)
 	if _weights.has(key):
 		var precise: int=_weights[key]
 		if _expected[key]==index.get(key,-1):return precise
