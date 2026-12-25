@@ -715,6 +715,12 @@
   "ui_pointer_transfer_test": {
    "reason": "With the original bag: real touches lift, cancel, register, move and clear items between the bag and the quick slots; the worn-slot and locked-gear checks need the original gear definitions. The pack-free bag runs the same gestures in core CI."
   },
+  "eight_interactions_test": {
+   "reason": "원본 가방과 원본 땅에서 손가락으로: 한 번 눌러 고르고 한 번 더 눌러 착용·사용, 강화한 장비를 바닥에 놓고 저장·다시 줍기, 끌어서 여러 대상 고르기, 직접 걷기가 AUTO보다 먼저인지 실제 Main에서 확인"
+  },
+  "character_equipment_refresh_main_test": {
+   "reason": "원본 캐릭터 창이 전투 중 갱신으로 다시 그려지거나 깜빡이지 않고, 장비를 바꿀 때 그 칸만 바뀌며, 다시 열 때만 여는 움직임을 한 번 재생하는지 실제 Main에서 확인"
+  },
   "quickslot_priority_switch_main_test": {
    "reason": "원본 523 UI와 표가 필요합니다: 설정의 '퀵 슬롯 우선 순위 사용'을 터치해 자동 스킬의 순서대로/섞기를 바꾸고, 누르지 않은 값은 켜짐으로 보이는지 실제 Main에서 봅니다."
   },

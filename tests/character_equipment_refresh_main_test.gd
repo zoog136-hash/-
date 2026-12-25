@@ -3,6 +3,10 @@ extends "res://tests/character_equipped_tap_detail_main_test.gd"
 const VIEW=preload("res://scripts/ui/original_ui/source_main_character_view.gd")
 
 func run() -> void:
+	if not "--source523-pack=" in " ".join(OS.get_cmdline_user_args()):
+		print("EQUIP_REFRESH_RESULT ",JSON.stringify({"checks":0,"failures":[],"skipped":true,"skip_reason":"needs the original character window and gear"}))
+		quit()
+		return
 	if OS.get_environment("XDG_DATA_HOME").is_empty() or FileAccess.file_exists("user://twilight_v20_save.json"):
 		quit(2)
 		return
@@ -130,5 +134,11 @@ func probe(controller: Node) -> void:
 	check(is_instance_valid(button_for(view._scene,"activate",["weapon"])) and is_instance_valid(sibling) and view._scene.get_instance_id()==start_root,"re-equip changes only the weapon")
 	controller.close_character()
 	hud.open_character()
-	await frames(3)
+	# Read as it opens: the entrance is 12 frames of the original clip, over
+	# within three slow frames.
 	check(controller.character_is_open() and view._scene.get_instance_id()!=start_root and view._scene.playback_status().playing,"real reopen plays entrance")
+	var first: float=view._scene.playback_status().frame
+	await create_timer(1.0,true,false,true).timeout
+	await frames(2)
+	var ended: Dictionary=view._scene.playback_status()
+	check(controller.character_is_open() and not ended.playing and ended.frame>first,"the entrance runs to its end once: %s -> %s" % [first,ended.frame])
