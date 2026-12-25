@@ -232,6 +232,11 @@ func stalled_hunt(field: TestField) -> void:
 	world.player_attacks_landed += 1
 	check(watch.tick(world, near, now + WATCH.STALL_MS) == "", "a landed attack is progress")
 	now += WATCH.STALL_MS
+	# Landed attacks that take no HP (기란 감옥's 카운터 배리어) are progress too.
+	for hit: int in 20:
+		now += 500
+		world.player_attacks_landed += 1
+		check(watch.tick(world, near, now) == "", "a hit without damage is progress")
 	world.auto_attack_timer = 0.0
 	var reaction: String = ""
 	for wait: int in 12:
