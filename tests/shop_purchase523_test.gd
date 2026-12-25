@@ -924,6 +924,8 @@ func draw_offer(world: Node, ctl: Object, window: Object) -> void:
 	var stage: Variant = world.hud.get("card_reveal_stage")
 	if is_instance_valid(stage):
 		stage.emit_signal("finished"); stage.queue_free()
+	# The result covers the 상점: a player closes it before the next purchase.
+	if drawn != null and drawn.is_open(): drawn.close()
 	for frame: int in 3: await process_frame
 	world.inventory["다이아"] = saved_diamonds
 	window.set("last_purchase", {})
