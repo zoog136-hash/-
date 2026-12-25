@@ -196,6 +196,19 @@ def resolve_selections(values):
     return selections
 
 
+def check_archive_is_current(indexes, fresh):
+    """Refuses an archive baked before this commit. selection_proof() leaves out
+    what differs and the ticket still verifies, so phones would compute those
+    products themselves at the first start (2026-12-25: 16 of 554)."""
+    old = {name: row for files in indexes.values() for name, row in files.items()}
+    absent = sorted(fresh.keys() - old.keys())
+    changed = sorted(name for name in fresh.keys() & old.keys()
+                     if any(fresh[name][field] != old[name][field] for field in ("bytes", "sha256")))
+    if absent or changed:
+        raise ValueError(f"the published archive is older than this commit: {len(absent)} absent {absent}, "
+                         f"{len(changed)} changed {changed}; bake a new one or pass --allow-older-seed")
+
+
 def export_published(args):
     root = args.root.resolve()
     selections = resolve_selections(args.selection)
@@ -253,6 +266,10 @@ def export_published(args):
                     # The helper hashes every present payload. An omitted optional
                     # product is handled by the game's normal cache-miss path.
                     candidate = read_verified_cache(cache, only=names, required=REQUIRED)
+                    # Another selection bakes under other names; only the
+                    # archive's own one can be compared as a whole.
+                    if source == json.loads(pin)["source"] and not args.allow_older_seed:
+                        check_archive_is_current(indexes, read_verified_cache(cache, required=REQUIRED))
                     proved = selection_proof(indexes, candidate)
                     proofs[source] = proved
                     measurements[source] = {"entries": sum(map(len, proved.values())),
@@ -304,6 +321,8 @@ def main():
     parser.add_argument("--selection", action="append", required=True)
     parser.add_argument("--addon-name", help="short name of the add-on that carries the archive, e.g. a8")
     parser.add_argument("--addon-report", type=Path, help="that add-on's addon_pack_report.json")
+    parser.add_argument("--allow-older-seed", action="store_true",
+                        help="seal although the archive lacks or differs from products of this commit")
     args = parser.parse_args()
     if bool(args.addon_name) != bool(args.addon_report):
         parser.error("give --addon-name and --addon-report together")

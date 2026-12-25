@@ -43,6 +43,7 @@ func arrange(job_name: String, type: String, ids: Array, on: bool = false) -> vo
 	who = job_name
 	held = type
 	prepare([])
+	QA._show_class_body(world, job_name) # the job is set directly: show the body that belongs to it
 	skills.event_counts.clear()
 	world.hud.message_label.text = ""
 	world.skill_global_cooldown = 0.0
@@ -278,7 +279,7 @@ func dignity_on() -> void:
 	var seen: Array = pictures(strike.bind(DIGNITY + ":1", target))
 	var row: Dictionary = procs._effect_row(option_of(DIGNITY + ":1").skill, 87368)
 	check(int(row.get("EffectExplosionSpriteID", 0)) == int(SOURCE.row("SpellClass", 87368).EffectExplosionSpriteID) and int(row.EffectExplosionSpriteID) > 0, "the area's own picture")
-	if drawable(87368, "impact"): check(seen.size() == PROCS.DEFAULT_TARGETS and seen.all(func(row: Array) -> bool: return row[0] in [87368, 87758] and row[1] == "impact"), "on each: %s" % [seen])
+	if drawable(87368, "impact"): check([87368, 87758].all(func(spell: int) -> bool: return seen.count([spell, "impact"]) == PROCS.DEFAULT_TARGETS) and seen.size() == 2 * PROCS.DEFAULT_TARGETS, "each of the two strikes on each target: %s" % [seen])
 	var count: int = fired(DIGNITY + ":1")
 	world.skill_cooldowns.clear()
 	for i: int in 300: attack(target, "melee", true)

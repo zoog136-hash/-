@@ -74,6 +74,18 @@ static func elemental_swing(world: Node, element: String, turn: int, facing: int
 	var picture: Dictionary = swing_picture(world, element, turn)
 	return picture.get("ok", false) and world.player.original_source_preview._spawn_current523_source_effect(picture, world.player.global_position, facing)
 
+## TargetEffectSpriteID of an InvokeOption, selected once for the installed
+## tables, also when they lack it.
+static var _option_pictures: Dictionary = {} # option -> selection
+static var _option_generation: int = -1
+static func invoke_target(world: Node, option: int, point: Vector2, facing: int = 0) -> bool:
+	if _option_generation != ROWS.cache_generation():
+		_option_generation = ROWS.cache_generation()
+		_option_pictures.clear()
+	if not _option_pictures.has(option): _option_pictures[option] = EFFECT.select_invoke_effect(ROWS.row("InvokeOption", option), "TargetEffectSpriteID", world.player.original_source_preview._reference_request_context)
+	var picture: Dictionary = _option_pictures[option]
+	return picture.get("ok", false) and world.player.original_source_preview._spawn_current523_source_effect(picture, point, facing)
+
 ## The value kind that holds a card's own picture by deck and grade (crossed
 ## swords of its colour). Kind 32 repeats the lowest grade's; when the original
 ## shows that one is not known.
