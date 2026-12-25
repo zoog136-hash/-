@@ -31,6 +31,10 @@ var _pause_ms: int = PAUSE_MS
 var _skipped: Dictionary[String, int] = {}
 var _detoured: Dictionary[String, int] = {}
 var _defer_until: int = 0
+## The last look found nobody at all in the range beyond the near monsters.
+var nobody: bool = false
+## Besides the best one there was another to try.
+var _others: bool = false
 var _actor: int = 0
 var _life: int = -1
 var _from: Vector2
@@ -76,6 +80,7 @@ func skipped(key: String, now: int) -> bool: return _skipped.get(key, 0) > now
 ## One slice. When it finds somebody, `target` is set and the way returned.
 func step(world: Node, now: int) -> PackedVector2Array:
 	target = null
+	nobody = false
 	var field: PlayableField = world.field_map
 	var field_id: int = field.get_instance_id() if field != null else 0
 	if (_actor != 0 or not _scan.is_empty()) and (_field != field_id or _combat != world.combat_generation): stop()
@@ -118,7 +123,7 @@ func step(world: Node, now: int) -> PackedVector2Array:
 		return route
 	_pause_ms = PAUSE_MS
 	var key: String = world._auto_target_life_key(monster)
-	if (_defer_until == 0 or now < _defer_until) and _detoured.get(key, 0) <= now and _round_a_wall(world, route):
+	if _others and (_defer_until == 0 or now < _defer_until) and _detoured.get(key, 0) <= now and _round_a_wall(world, route):
 		if _detoured.size() >= 256: _detoured.clear()
 		_detoured[key] = now + SKIP_MS
 		if _defer_until == 0: _defer_until = now + DEFER_MS
@@ -211,6 +216,7 @@ func _begin(world: Node) -> void:
 	_best = 0
 	_nearest = INF
 	_closed = 0
+	_others = false
 
 ## The nearest one in the range that is not near. One whose way was closed
 ## before comes after all others, so a crowd of those hides nobody; one behind a
@@ -226,19 +232,23 @@ func _look(world: Node, now: int) -> void:
 		var monster := instance_from_id(id) as TwilightMonster if is_instance_id_valid(id) else null
 		if monster == null or monster.dead: continue
 		var away: float = here.distance_squared_to(monster.global_position)
-		if _best != 0 and _closed == 0 and away >= _nearest: continue
+		if _best != 0 and _closed == 0 and away >= _nearest:
+			if not _others: _others = not world._near_auto_target(cell, monster.global_position) and world._in_auto_target_range(monster.global_position) and _wanted(world, monster, now)
+			continue
 		if world._near_auto_target(cell, monster.global_position) or not world._in_auto_target_range(monster.global_position): continue
 		var last: int = _skipped.get(world._auto_target_life_key(monster), 0) if not _skipped.is_empty() else 0
 		if last == 0 and now < _defer_until and _detoured.get(world._auto_target_life_key(monster), 0) > now: last = 1
 		if _best != 0 and (last > _closed or (last == _closed and away >= _nearest)): continue
 		if not _wanted(world, monster, now): continue
 		if world.field_map != null and world.field_map.is_safe(monster.global_position): continue
+		_others = _others or _best != 0
 		_best = id
 		_nearest = away
 		_closed = last
 	_scan.clear()
 	var best := instance_from_id(_best) as TwilightMonster if _best != 0 and is_instance_id_valid(_best) else null
 	if best == null:
+		nobody = true
 		_rest(now)
 		return
 	_actor = _best

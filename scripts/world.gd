@@ -4676,6 +4676,10 @@ func _cancel_auto_roam() -> void:
 ## Nobody near: the rest of the range. True when it found somebody.
 func _run_auto_far_search(now: int) -> bool:
 	var route: PackedVector2Array = auto_far.step(self, now)
+	# Nobody farther off either: no reason to wait before a long way.
+	if auto_far.nobody and _auto_detour_from_ms > now:
+		_auto_detour_from_ms = now
+		auto_target_next_search_ms = 0
 	if auto_far.target == null or route.is_empty(): return false
 	_cancel_auto_roam()
 	auto_target = auto_far.target
@@ -5072,7 +5076,9 @@ func _in_auto_target_range(position: Vector2, slack: int = 0) -> bool:
 	return position.is_finite() and auto_range.allows(_world_to_cell(position), slack)
 
 ## The shortest long way found by the present search: {actor_id, life_id, route,
-## cells, searches}, empty when there is none.
+## cells, searches}, empty when there is none. `held`: found, and kept while the
+## search farther off has its turn, for a hunter and a monster still in the cells
+## `from` and `to`.
 var _auto_detour: Dictionary = {}
 ## life key -> ticks msec until which it is known to stand behind a long way.
 var _auto_detour_until: Dictionary[String, int] = {}
@@ -5138,10 +5144,17 @@ func _acquire_auto_target(current: TwilightMonster = null) -> PackedVector2Array
 		auto_search_actor_count = actor_count
 		auto_search_generation = combat_generation
 		auto_search_index = 0
-		_auto_detour = {}
+		if current != null or not _auto_detour.has("held"): _auto_detour = {}
+		_auto_detour.erase("searches")
 		_auto_target_detoured = _on_auto_detour(current)
 		if _auto_target_detoured: _auto_detour_from_ms = now
 		elif current != null or now > _auto_detour_from_ms + AUTO_DETOUR_MEMORY_MS: _auto_detour_from_ms = 0
+	if current == null and _auto_detour.has("held") and now >= _auto_detour_from_ms:
+		var held: Object = instance_from_id(int(_auto_detour.actor_id)) if is_instance_id_valid(int(_auto_detour.actor_id)) else null
+		if held is TwilightMonster and _auto_detour.from == cell and _auto_detour.to == _world_to_cell(held.global_position) and auto_search_candidates.any(func(row: Dictionary) -> bool: return int(row.actor_id) == int(_auto_detour.actor_id)):
+			var way_round: PackedVector2Array = _take_auto_detour()
+			if not way_round.is_empty(): return way_round
+		_auto_detour = {}
 	var long_way: bool = current != null and (walking_far or _auto_target_detoured)
 	if not long_way and not _auto_near_skipped.is_empty(): _auto_near_skipped.clear()
 	var scan_deadline: int = Time.get_ticks_usec() + AUTO_TARGET_CANDIDATE_SCAN_USEC
@@ -5236,6 +5249,7 @@ func _acquire_auto_target(current: TwilightMonster = null) -> PackedVector2Array
 				if current == null and _auto_detour_from_ms != 0 and now >= _auto_detour_from_ms: _auto_detour_from_ms = now
 				# The present target is kept over another long way.
 				if current == null and (not _auto_detour.has("route") or way < int(_auto_detour.cells)):
+					_auto_detour.erase("held")
 					_auto_detour.merge({"actor_id":monster.get_instance_id(), "life_id":monster.life_id, "route":route, "cells":way}, true)
 				_auto_detour["searches"] = int(_auto_detour.get("searches", 0)) + 1
 				if int(_auto_detour.searches) >= AUTO_DETOUR_SEARCHES: auto_search_index = auto_search_candidates.size()
@@ -5255,7 +5269,10 @@ func _acquire_auto_target(current: TwilightMonster = null) -> PackedVector2Array
 		if current == null and _auto_detour.has("route"):
 			if _auto_detour_from_ms == 0: _auto_detour_from_ms = now + AUTO_DETOUR_WAIT_MS
 			if now >= _auto_detour_from_ms: return _take_auto_detour()
-			_auto_detour = {}
+			if not _auto_detour.has("held"):
+				var last: Object = instance_from_id(int(_auto_detour.actor_id)) if is_instance_id_valid(int(_auto_detour.actor_id)) else null
+				if last is TwilightMonster: _auto_detour.merge({"held":true, "from":cell, "to":_world_to_cell(last.global_position)})
+				else: _auto_detour = {}
 		# Nobody took over: a route search to the present target goes on.
 		var pursuit: Dictionary = _auto_pursuit_work if current != null else {}
 		_clear_auto_target_search()
