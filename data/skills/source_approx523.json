@@ -119,7 +119,12 @@
     "neutral": ["StatusEffectID", "RunSpritePoint", "CannotUseAutoSystem", "StopActionByTargetting", "AmmoClassID", "RemoveBuffGroup", "LightRadius", "IgnoreEraseFalseBuffGroup", "PVPSpellByLevelAdditionLevel", "IgnoreMoveOccupy", "WeaponErodeProof", "IgnoreMaxAttackRange", "EquipSlotBonusGroupID", "ClassLevelDenominatorOverwrite", "MeleeDamageIncreaseByInt"],
     "neutral_note": "표시·자동 사냥 제한·다른 플레이어·충돌 무시처럼 능력치가 아니거나, 값의 표나 식이 원본 자료에 없는 행(EquipSlotBonusGroupID, MeleeDamageIncreaseByInt: Formula 82는 인자 5만 있어 버서커스는 기존 추정 0.15를 유지).",
     "neutral_invokes": [18721],
-    "neutral_invokes_note": "18721: 버서커스의 매너 모드 타격 권한(이 게임에 대상 없음)."
+    "neutral_invokes_note": "18721: 버서커스의 매너 모드 타격 권한(이 게임에 대상 없음).",
+    "keep_note": "원본 행을 읽은 뒤에도 남기는 지금 수치(2026-12-25 결정). drop은 그동안 쓰지 않는 원본 능력치.",
+    "keep": {
+      "lmref_558f725f5e8c3350": {"name": "메디테이션", "stats": {"mpRegen": 10}, "drop": ["regenMp"], "why": "원본은 회복 주기마다 RegenMP 5(BuffClass 253). 주기 길이가 원본 표에 없어 사용자 결정 전까지 초당 10을 유지"},
+      "lmref_fbc45e8f9ce39670": {"name": "어쏘리티", "stats": {"stunHit": 5}, "why": "stunAccuracy가 상태 이상 확률에 연결될 때까지"}
+    }
   },
   "basic_passives": {
     "decision": "사용자 결정 2026-12-22 \"모두 원본대로\": 직업 기본 패시브의 임시 수치(balance.json, original number unconfirmed)를 원본 BuffBonus 행으로 바꾼다. 원본 정의가 없으면 기존 수치를 쓴다.",
@@ -500,7 +505,7 @@
       "lmref_282127c807eac151": {"name": "세인트 블로우(디바인)", "class": "신성검사", "why": "SaintBlowDecreaseStackCount", "drop": ["referenceReach"]},
       "lmref_33161671bb022567": {"name": "헤라클레스", "class": "광전사", "why": "액티브: 충격파는 공개 프로필. STR·무게는 원본 상시 패시브 113962", "drop": ["str", "weight"]},
       "lmref_337e26c7fd4dc51c": {"name": "쇼크 스턴(마스터)", "class": "기사", "why": "스킬 대체 2개"},
-      "lmref_3fd6043a10509628": {"name": "드래곤 마스터리 (임팩트)", "class": "투사", "why": "DualMasterSpellGroup", "drop": ["stunHit"]},
+      "lmref_3fd6043a10509628": {"name": "드래곤 마스터리 (임팩트)", "class": "투사", "why": "DualMasterSpellGroup. 자체 stunHit은 stunAccuracy가 확률에 연결될 때까지 유지"},
       "lmref_4460f363814d0aef": {"name": "포우 슬레이어(임팩트)", "class": "투사", "why": "스킬 대체"},
       "lmref_5a981b54f9671b9d": {"name": "베놈 마스터리(데스티니)", "class": "다크엘프", "why": "발동 하위 주문 66271의 후속 주문"},
       "lmref_816e9fd2e2e8a4e8": {"name": "아우라키아", "class": "투사", "why": "권능(123922)·드래곤 스트라이크(124102), 회복량 RestorationID 612 없음", "drop": ["silenceResistance", "stunResistance"]},
