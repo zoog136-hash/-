@@ -50,11 +50,15 @@ static func elemental_critical(world: Node, channel: String, point: Vector2) -> 
 const SWING_OPTIONS := {"fire":24312, "water":24322, "wind":24332, "earth":24342}
 static var _swing_rows: Dictionary = {} # element -> rows; never an empty answer
 static var _swing_pictures: Dictionary = {} # element -> {turn: selection}
+static func _ordered(group: int) -> Array:
+	var rows: Array = ROWS.related("SpriteGroupData", "SpriteGroupID", group)
+	rows.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return int(a.Order) < int(b.Order))
+	return rows
+
 static func swing_rows(element: String) -> Array:
 	if _swing_rows.has(element): return _swing_rows[element]
 	if not SWING_OPTIONS.has(element) or not SOURCE.source_tables({}).get("ok", false): return []
-	var rows: Array = ROWS.related("SpriteGroupData", "SpriteGroupID", int(ROWS.row("InvokeOption", int(SWING_OPTIONS[element])).get("AttackerEffectSpriteGroupID", 0)))
-	rows.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return int(a.Order) < int(b.Order))
+	var rows: Array = _ordered(int(ROWS.row("InvokeOption", int(SWING_OPTIONS[element])).get("AttackerEffectSpriteGroupID", 0)))
 	if not rows.is_empty(): _swing_rows[element] = rows
 	return rows
 
@@ -73,6 +77,65 @@ static func swing_picture(world: Node, element: String, turn: int) -> Dictionary
 static func elemental_swing(world: Node, element: String, turn: int, facing: int) -> bool:
 	var picture: Dictionary = swing_picture(world, element, turn)
 	return picture.get("ok", false) and world.player.original_source_preview._spawn_current523_source_effect(picture, world.player.global_position, facing)
+
+## One event of a SpriteGroup whose pictures are each a whole event by
+## themselves. Different Orders: they take turns like the cuts above. The same
+## Order throughout: one is drawn by its Probability (추정: the tables do not say
+## how a group plays). The drawing uses no roll of the game's own generator.
+static var _groups: Dictionary = {} # group -> {rows, pictures, turn}
+static var _groups_generation: int = -1
+static func group(id: int) -> Dictionary:
+	if _groups_generation != ROWS.cache_generation():
+		_groups_generation = ROWS.cache_generation()
+		_groups.clear()
+	if _groups.has(id): return _groups[id]
+	var own: Dictionary = {"rows":_ordered(id) if SOURCE.source_tables({}).get("ok", false) else [], "pictures":{}, "turn":0}
+	if not own.rows.is_empty(): _groups[id] = own
+	return own
+
+## Kept once found; one the installed pack lacks is asked again (an add-on).
+static func group_picture(world: Node, id: int, at: int) -> Dictionary:
+	var own: Dictionary = group(id)
+	if own.pictures.has(at): return own.pictures[at]
+	var picture: Dictionary = EFFECT.select_table_effect("SpriteGroupData", own.rows[at], "SpriteID", world.player.original_source_preview._reference_request_context, 0)
+	if picture.get("ok", false): own.pictures[at] = picture
+	return picture
+
+static func group_event(world: Node, id: int, point: Vector2, facing: int) -> bool:
+	var own: Dictionary = group(id)
+	var rows: Array = own.rows
+	if rows.is_empty(): return false
+	var at: int = int(own.turn) % rows.size()
+	if int(rows[0].Order) == int(rows[-1].Order):
+		var left: int = randi() % maxi(1, rows.reduce(func(sum: int, row: Dictionary) -> int: return sum + int(row.Probability), 0))
+		at = 0
+		while at < rows.size() - 1 and left >= int(rows[at].Probability):
+			left -= int(rows[at].Probability)
+			at += 1
+	var picture: Dictionary = group_picture(world, id, at)
+	if not picture.get("ok", false) or not world.player.original_source_preview._spawn_current523_source_effect(picture, point, facing): return false
+	own.turn = at + 1
+	return true
+
+## 패링 (투사): the parry of a melee or a ranged attack, on the player
+## (InvokeOption 39 Defence_PhysicalDamage_Evasion, TargetEffectSpriteGroupID).
+## Its critical one (option 15378, group 18) has no event of its own here.
+const PARRY := "lmref_2cb13ca603ee3b56"
+const PARRY_OPTIONS := {"melee":15368, "ranged":15398}
+static var _parry_groups: Dictionary = {} # kind -> group
+static func parry_group(kind: String) -> int:
+	if not _parry_groups.has(kind):
+		var row: Dictionary = ROWS.row("InvokeOption", int(PARRY_OPTIONS.get(kind, 0)))
+		if row.is_empty(): return 0
+		_parry_groups[kind] = int(row.get("TargetEffectSpriteGroupID", 0))
+	return _parry_groups[kind]
+
+static func parried(world: Node, foe: Node2D, kind: String) -> bool:
+	return PARRY_OPTIONS.has(kind) and group_event(world, parry_group(kind), world.player.global_position, facing_to(world, foe.global_position))
+
+static func facing_to(world: Node, point: Vector2) -> int:
+	var way: Vector2 = point - world.player.global_position
+	return posmod(roundi(way.angle() / (PI / 4.0)), 8) if way != Vector2.ZERO else world.player.motion.facing8
 
 ## TargetEffectSpriteID of an InvokeOption, selected once for the installed
 ## tables, also when they lack it.
