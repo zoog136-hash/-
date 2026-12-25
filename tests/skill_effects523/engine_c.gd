@@ -813,6 +813,30 @@ func saint_cross() -> void:
 		world.player.set(state, 0.0)
 		wait(0.3)
 		t.check(seen("invoke:14142") == before + 1, state + " over: one, not those missed")
+	# 오림의 흔적 plays its own hero; 118064 is CannotUseSiegeZone. The level it
+	# needs can be lost again.
+	var war = world.ai_users.siege_war()
+	var held_run: Dictionary = world.dungeon_play.state.active
+	for state: String in ["orim", "siege", "level"]:
+		wait(6.0)
+		var before: int = seen("invoke:14142")
+		var stones: int = int(world.inventory["신성석"])
+		match state:
+			"orim":
+				world.dungeon_play.state.active = {"id":"cross", "kind":"orim", "status":"active", "orim":{}}
+				t.check(world.dungeon_play.hero_run(), "an Orim hero")
+			"siege":
+				war.mounted = true
+				t.check(t.read_value(118064, "CannotUseSiegeZone") == 1 and world.ai_users.battle() != null, "a siege on this ground")
+			"level": world.level = 44
+		wait(12.0)
+		t.check(seen("invoke:14142") <= before + (1 if state == "level" else 0) and int(world.inventory["신성석"]) >= stones - (4 if state == "level" else 0), state + ": no cross and no 신성석")
+		world.dungeon_play.state.active = held_run
+		war.mounted = false
+		world.level = 90
+		before = seen("invoke:14142")
+		wait(6.5)
+		t.check(seen("invoke:14142") > before, state + " over: it comes again")
 	# No row names a weapon.
 	for type: String in ["활", "양손검"]:
 		t.held = type

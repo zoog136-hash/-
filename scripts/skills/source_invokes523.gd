@@ -123,8 +123,9 @@ func _switched_auras() -> Array:
 	var catalog = service.catalog
 	for id: String in service.ORIGINAL_PROCS.data():
 		var entry: Dictionary = service.ORIGINAL_PROCS.data()[id]
-		if not entry.has("aura") or not service.progression._owns(id) or str(catalog.by_id[id].get("trigger", "")) != "aura": continue
-		if not _node_auras.has(id): _node_auras[id] = _node_aura(int(entry.aura))
+		if not entry.has("aura") or not catalog.owned(catalog.record_for(id)) or str(catalog.by_id[id].get("trigger", "")) != "aura": continue
+		if not service.original_procs.switches_anyway(catalog.by_id[id]): continue # below its level again
+		if not _node_auras.has(id): _node_auras[id] = _node_aura(id, int(entry.aura))
 		var aura: Dictionary = _node_auras[id]
 		if aura.is_empty(): continue
 		aura = aura.merged({"skill_id":id, "switched":true})
@@ -138,12 +139,15 @@ func _switched_auras() -> Array:
 ## The Aura_Spell of an ON buff whose spell only runs a composition node
 ## (세인트 크로스 14142 → 118154 → node 874, not in the tables): how often it
 ## comes, how far it looks and which class change row shortens it are its own
-## rows; what lands stays the host record's.
-func _node_aura(option_id: int) -> Dictionary:
+## rows; what lands stays the host record's. The switch spell's own row says
+## whether a siege refuses it (118064, 117714 CannotUseSiegeZone).
+func _node_aura(id: String, option_id: int) -> Dictionary:
 	var rows = service.Catalog.SOURCE523.SOURCE_ROWS
 	var row: Dictionary = rows.row("SpellClass", int(ROWS.option_row(option_id).get("Param1", 0)))
 	if row.is_empty(): return {}
 	var result: Dictionary = {"kind":"aura", "option_id":option_id, "cast_spell":int(row.ID), "nodes":[], "reuse":float(row.CastDelay) / 1000.0, "cells":int(row.TargetAreaRadius)}
+	var switch_spell: int = int(service.catalog.source523.bindings.get("skills", {}).get(id, {}).get("spell_id", 0))
+	result["no_siege"] = service.catalog.source523.spell_rows(switch_spell).any(func(entry: Dictionary) -> bool: return str(entry.type.get("Name", "")) == "CannotUseSiegeZone")
 	for entry: Dictionary in service.catalog.source523.spell_rows(int(row.ID)):
 		if str(entry.type.get("Name", "")) != "RequiredChangeCastGroupSpellClassID": continue
 		result["changed"] = {"learned":service.catalog.source523.record_for_spell(int(entry.bonus.Value)), "groups":rows.related("SpellChangeCastGroup", "SpellClassID", int(row.ID))}
@@ -614,7 +618,8 @@ func _tick_auras(delta: float) -> void:
 
 ## A switched aura comes when its CastDelay is over, moving or standing, with any
 ## weapon. InvokeOptionType 38 Param3 1 is "시전 가능한지 체크": not in a village,
-## while no spell can be cast (stun, fear, silence) or over the weight limit.
+## while no spell can be cast (stun, fear, silence) or over the weight limit,
+## nor by the hero of 오림의 흔적 or on the ground of a running siege.
 ## Without a monster in reach nothing is cast and nothing is paid (해석: that
 ## check, and NoCastNoTarget on the skill's unused former search row 79022). The
 ## CastDelay is a cooldown of its own, so a switch or a map change is no shortcut.
@@ -628,7 +633,7 @@ func _tick_switched(invoke: Dictionary, delta: float) -> void:
 	_auras[spell] = float(_auras.get(spell, 0.0)) - delta
 	if float(_auras[spell]) > 0.0: return
 	_auras[spell] = LOOK_SECONDS
-	if world._skill_zone_blocked(false) or service.cannot_cast_spells(): return
+	if world._skill_zone_blocked(false) or service.cannot_cast_spells() or (bool(invoke.no_siege) and world.ai_users.battle() != null): return
 	var target: TwilightMonster = _nearest_monster(id, int(invoke.cells))
 	if target == null: return
 	var skill: Dictionary = service.catalog.resolve(service.catalog.record_for(id))
