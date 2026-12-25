@@ -76,7 +76,6 @@ static func blocked_reason(row: Dictionary) -> String:
 		"엘븐 윙 슈즈": missing.append("대시·윙 실드 조건/수치")
 		"아쿠아 프리즌": missing.append("발동 확률·제어 지속·회피 감소 수치")
 		"아쿠아 프리즌(스피릿)": missing.append("기본 스킬·강화 계수·HP 흡수량")
-		"리포스트": missing.append("응수 확률·피해 경감/반격 계수")
 		"프라이드": missing.append("이동/공격속도 증가·회피 무시 수치")
 		"디그니티": missing.append("더블 스탭 확률·피해 계수")
 		"블러디 크로우": missing.append("발동 확률·범위 피해·흡수량")

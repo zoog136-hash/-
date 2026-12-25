@@ -406,6 +406,9 @@
    "timeout": 1800,
    "reason": "Require the installed 523 tables on actual Main: every converted cash offer is bought and its boxes opened, zero weights hold under the original keys, and a skill card pack gives deck cards. It opens over 100 boxes, so it may take longer than the 900 s default."
   },
+  "riposte_original_main_test": {
+   "reason": "리포스트의 확률·공격 종류·피해 감소와 응수의 적중·대미지·시간을 원본 행과 비교하므로 원본 팩이 필요합니다"
+  },
   "world_load_split_states_main_test": {
    "timeout": 1800,
    "reason": "Needs the original 523 Lands: one saved state per run (--state= gludin, other, dungeon, special, hotspot, dead, blocked) is opened by the synchronous and by the split Loading load of the same account character; both reopen in the same place and save the same, leaf by leaf, except leaves two synchronous loads also change (time stamps, elapsed game time, the account write counter)."

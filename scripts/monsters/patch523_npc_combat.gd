@@ -12,6 +12,10 @@ const DEBUFF_VIEW = preload("res://scripts/ui/player_debuffs523.gd")
 const BUILD_FLAGS = preload("res://scripts/boot/build_flags.gd")
 const DEFAULT_MANIFEST_SHA = "ca260fc0481076fd9de0327cbb4b24df45d75d47d16b4fc6578713a44aff4a64"
 const CATALOG = preload("res://scripts/monsters/patch523_npc_catalog.gd")
+## Its mr_coefficient_unit_raw is the MR part of SpellHitProbabilityMultiplier.
+const MR_POLICY = preload("res://scripts/crafting/patch523_enhancement.gd")
+## Kinds with a resistance stat of their own on the character sheet.
+const RESISTED := ["stun","hold","fear","silence","poison"]
 const AURA = preload("res://scripts/crafting/enchant_aura523.gd")
 const DEFAULT_EFFECT_SHA = "507d5e16fe860ad38960adabc2673693fb9479adff3e4b5294561c78c73c54cf"
 const PREVIOUS_EFFECT_SHA = "f9e9ce484e45e83fa0cb98a60a3778dc0f482d59968bda4c7ac6a8a602b79f2d"
@@ -539,9 +543,28 @@ func worn_resistance(kind: String) -> float:
 	if kind == "dark": total += float(world.half_elixir.value("SpecialResistance","Dark"))
 	return total
 
+## Percentage points a level is worth per SpellHitProbabilityMultiplier of a
+## SpellHitProbabilityByLevel row, in the rows' scale (1000000 = 100 %).
+const LEVEL_UNIT := 10000.0
+
+## How likely a spell with its own SpellHitProbability rows lands (추정: how the
+## rows combine is in no table; the same reading as the player's skills and
+## equipment). Base, plus the multiplier in %p per level the monster stands above
+## the player for a ByLevel row, or less the player's MR times the multiplier for
+## the others, never above the row's Max; then the resistance (%) its
+## SpecialResistanceType names, never below the row's Min.
+func row_chance(actor: Node, row: Dictionary, resistance: float) -> float:
+	var value: float = float(row.base)
+	if bool(row.by_level):
+		if int(actor.monster_level) > 1: value += float(row.rate)*LEVEL_UNIT*float(int(actor.monster_level)-int(world.level))
+	elif float(row.rate) > 0.0 and not bool(row.no_mr): value -= float(row.rate)*maxf(0.0,float(world._effective_mr()))*float(MR_POLICY.policy().get("source_equipment_buff_mr_coefficient_unit_raw",0))
+	value = clampf(value,0.0,float(row.high))*(1.0-clampf(resistance/100.0,0.0,1.0))
+	return clampf(value,float(row.low),1000000.0)/1000000.0
+
 ## The timed effects of a spell that landed. A spell that names a
-## SpecialResistanceType rolls against that resistance of the player, any other
-## against MR; both with the game's one status formula.
+## SpecialResistanceType rolls against that resistance of the player. One without
+## SpellHitProbability rows uses the game's one status formula, against MR when
+## it names no type.
 func apply_status(actor: Node, spell_id: int) -> bool:
 	var plan: Dictionary = status_plan(spell_id)
 	if plan.is_empty() or int(world.hp) <= 0: return false
@@ -557,12 +580,15 @@ func apply_status(actor: Node, spell_id: int) -> bool:
 	var accuracy: int = int(actor.magic_accuracy)
 	var resistance: int
 	var reader: String = "_%s_resistance_stat" % kind
-	if kind in ["stun","hold","fear","silence","poison"] and world.has_method(reader):
+	if kind in RESISTED and world.has_method(reader):
 		accuracy = int(actor.stun_accuracy)
 		resistance = int(world.call(reader))
 	else: resistance = int(world._effective_mr())
 	resistance += int(extra/10000.0)
-	if world.rng.randf() >= float(world._status_effect_chance(accuracy,int(actor.monster_level),resistance,int(world.level))):
+	var chance: float
+	if plan.chance.is_empty(): chance = float(world._status_effect_chance(accuracy,int(actor.monster_level),resistance,int(world.level)))
+	else: chance = row_chance(actor,plan.chance,float(resistance) if kind in RESISTED else extra/10000.0)
+	if world.rng.randf() >= chance:
 		if is_instance_valid(world.player) and world.player.has_method("show_status_text"): world.player.show_status_text("RESIST")
 		return false
 	var seconds: float = world.rng.randf_range(plan.duration.x,plan.duration.y)
