@@ -415,8 +415,85 @@ func areas_and_ratio() -> void:
 	actor.free()
 	service.clear()
 	boss_ratio()
+	magic_resistance()
 
 ## data/monsters/boss_damage_ratio523.json is the one place for a weaker boss.
+## The HP one landed hit takes at that MR; the same seed gives the same roll.
+func lost_at(actor: TwilightMonster, mr: int, raw: int, spell: Dictionary, channel: String = "magic") -> int:
+	service.clear()
+	service.apply_player_buff(115, 60.0, {"MagicResist":mr - world._effective_mr()})
+	world.hp = world.max_hp
+	world.rng.seed = 523
+	world.resolve_patch523_npc_hit(actor, raw, spell, channel)
+	return world.max_hp - world.hp
+
+## MR lowers a monster's magic damage: ConstantData 53461 and 52353.
+func magic_resistance() -> void:
+	check(int(float(DEF.row("ConstantData", 53461).Value)) == 100 and int(float(DEF.row("ConstantData", 52353).Value)) == 160, "the two original constants")
+	var kept_hp: int = world.max_hp
+	world.max_hp = 100000000
+	var actor: TwilightMonster = spawn(FIXED[3][0], SPAWNS.context_key(FIXED[3][0], FIXED[3][1], FIXED[3][2]))
+	actor.melee_accuracy = 100000; actor.ranged_accuracy = 100000; actor.magic_accuracy = 100000
+	var plain: Dictionary = DEF.row("SpellClass", 52942)
+	var part: Dictionary = {}
+	var full: int = lost_at(actor, 0, 1000000, plain)
+	check(full > 0, "a spell lands: %d" % full)
+	for mr: int in [-50, 50, 100, 150, 160, 200, 400]: part[mr] = float(lost_at(actor, mr, 1000000, plain)) / maxf(1.0, full)
+	evidence["magic_left_by_mr"] = part
+	for row: Array in [[-50, 1.0], [50, 2.0 / 3.0], [100, 0.5], [150, 0.4], [160, 100.0 / 260.0], [200, 100.0 / 260.0], [400, 100.0 / 260.0]]:
+		check(absf(part[row[0]] - row[1]) < 0.002, "MR %d leaves %.3f: %.4f" % [row[0], row[1], part[row[0]]])
+	check(lost_at(actor, 400, 1, plain) >= 1, "a landed hit is never 0")
+	# Not magic by the original, or named to ignore MR: unchanged.
+	# A spell's rows come with the class that casts it: 53052 is 65022's.
+	check(service.catalog._admit_original_actor(DEF.row("NpcClass", 65022)) and service.ignores_mr(DEF.row("SpellClass", 53052)) and not service.ignores_mr(plain), "53052 names IgnoreMagicResistance, 52942 does not")
+	for row: Array in [[{}, "melee", "a blow"], [{}, "ranged", "an arrow"], [DEF.row("SpellClass", 53052), "magic", "53052 IgnoreMagicResistance"], [DEF.row("SpellClass", 52972), "magic", "52972 typed Range"]]:
+		var bare: int = lost_at(actor, 0, 1000000, row[0], row[1])
+		check(bare > 0 and lost_at(actor, 200, 1000000, row[0], row[1]) == bare, "%s does the same at MR 200: %d" % [row[2], bare])
+	actor.set_meta("is_player_combatant", true)
+	var user: int = lost_at(actor, 0, 1000000, plain)
+	check(user > 0 and lost_at(actor, 200, 1000000, plain) == user, "an AI user's magic is unchanged")
+	actor.remove_meta("is_player_combatant")
+	# MR first, then flat reductions, then the shield takes what is left.
+	world.active_skill_buffs["검증"] = {"skill_id":"qa", "remaining":60.0, "skill_stats":{"damageReduction":100000}}
+	var flat: Array = [lost_at(actor, 0, 1000000, plain), lost_at(actor, 100, 1000000, plain)]
+	world.active_skill_buffs.erase("검증")
+	check(full - flat[0] == 100000 and absi(roundi(full * 0.5) - flat[1] - 100000) <= 1, "a flat reduction comes after MR: %d %s" % [full, flat])
+	var shields: Dictionary = world.original_skills.shields
+	var absorbed: Array = []
+	for mr: int in [0, 100]:
+		shields["qa"] = {"amount":100000000}
+		check(lost_at(actor, mr, 1000000, plain) == 0, "the shield takes the hit")
+		absorbed.append(100000000 - int(shields.qa.amount))
+	shields.erase("qa")
+	check(absorbed[0] == full and absi(absorbed[1] - roundi(full * 0.5)) <= 1, "and only what MR left: %s" % [absorbed])
+	# What MR did before stays: the chance to be hit. Poison ticks do not ask it.
+	service.clear()
+	var ticks: Array = []
+	for mr: int in [0, 200]:
+		service.apply_player_buff(115, 60.0, {"MagicResist":mr - world._effective_mr()})
+		world.hp = world.max_hp
+		world._on_player_poison_tick(1000)
+		ticks.append(world.max_hp - world.hp)
+		service.clear()
+	check(ticks[0] > 0 and ticks[0] == ticks[1], "poison: %s" % [ticks])
+	# The table of the pull request: the mean of the original dice of a real attack.
+	var table: Dictionary = {}
+	for row: Array in FIXED:
+		var boss: TwilightMonster = spawn(row[0], SPAWNS.context_key(row[0], row[1], row[2]))
+		if boss == null: continue
+		boss.magic_accuracy = 100000
+		for pick: Dictionary in service.attack_rows.plan(service, row[0]).get("picks", []):
+			if not bool(pick.native) or pick.dice.is_empty() or service.guard_attack_kind(pick.spell, "magic") != "magic" or service.ignores_mr(pick.spell): continue
+			var mean: int = roundi(float(pick.dice.count) * (float(pick.dice.spots) + 1.0) / 2.0 + float(pick.dice.base))
+			table["%s %d" % [boss.monster_name, int(pick.spell.ID)]] = [mean] + [0, 50, 100, 150, 200].map(func(mr: int) -> int: return lost_at(boss, mr, mean, pick.spell))
+			break
+		boss.free()
+	evidence["magic_by_boss"] = table
+	actor.free()
+	service.clear()
+	world.max_hp = kept_hp
+	world.hp = world._effective_max_hp()
+
 func boss_ratio() -> void:
 	var rows: RefCounted = service.attack_rows
 	var kept: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://data/monsters/boss_damage_ratio523.json"))
