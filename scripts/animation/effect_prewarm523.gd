@@ -29,7 +29,7 @@ static func option_selections(world: Node) -> Array:
 	var result: Array = []
 	var seen: Dictionary = {}
 	var learned: Dictionary = world.original_skills.invokes.learned_pictures()
-	for option: int in learned.options:
+	for option: int in learned.options + learned.aimed:
 		var row: Dictionary = ROWS.row("InvokeOption", option)
 		for field: String in ["AttackerEffectSpriteID", "TargetEffectSpriteID", "AttackerEffectSpriteGroupID"]:
 			if row.is_empty() or int(row.get(field, 0)) <= 0: continue
@@ -41,7 +41,7 @@ static func option_selections(world: Node) -> Array:
 				var sprite: int = int(picture.get("sprite_id", 0))
 				if seen.has(sprite): continue
 				seen[sprite] = true
-				result.append(["option_%d_%s%d" % [option, field.left(1), turn], picture, OPTION_FACING])
+				result.append(["option_%d_%s%d" % [option, field.left(1), turn], picture, OPTION_FACING if option in learned.options else world.player.motion.facing8])
 	for spell: int in learned.spells:
 		var row: Dictionary = ROWS.row("SpellClass", spell)
 		for stage: String in EFFECT.STAGES:

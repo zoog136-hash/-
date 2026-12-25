@@ -181,7 +181,8 @@ func amplify_option(id: String) -> int:
 
 ## The InvokeOptions the learned skills can show in a fight now, and the
 ## SpellClasses those cast: the passives' and those of every learned buff at
-## this level and with this weapon, worn or not.
+## this level and with this weapon, worn or not. "aimed": 리포스트's options, drawn
+## towards the enemy.
 func learned_pictures() -> Dictionary:
 	var catalog = service.catalog
 	var rows: Array = catalog.approx_invoke_list().duplicate()
@@ -198,7 +199,12 @@ func learned_pictures() -> Dictionary:
 		for node: Dictionary in invoke.get("nodes", []) + invoke.get("success", {}).get("nodes", []):
 			var spell: int = int(node.get("effect_spell", 0))
 			if spell > 0 and spell not in spells: spells.append(spell)
-	return {"options":options, "spells":spells}
+	var riposte: RefCounted = service.local_runtime.riposte
+	var aimed: Array[int] = []
+	if riposte._ready_to_parry():
+		for option: Array in riposte._options.values() + [[riposte._answer.get("option", 0)]]:
+			if int(option[0]) > 0 and int(option[0]) not in aimed: aimed.append(int(option[0]))
+	return {"options":options, "spells":spells, "aimed":aimed}
 
 ## What this skill's own buff costs per second, and the spell it ends with.
 func upkeep(id: String, name: String) -> Dictionary:

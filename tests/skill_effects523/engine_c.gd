@@ -690,6 +690,8 @@ func hit_costs() -> void:
 		for index: int in names.size(): t.check(after[index] == before[index], "%s: %d hits make no new %s (%d)" % [entry[0], hits, names[index], after[index] - before[index]])
 		# Once in the hit's scope; what a hit runs outside of it adds a few.
 		t.check(after[-1] - before[-1] <= hits * 3, "%s: the awakening inputs are compared about once a hit (%d)" % [entry[0], after[-1] - before[-1]])
+		var log: RichTextLabel = t.world.hud.log_label
+		t.check(log.get_paragraph_count() == log.get_line_count(), "the combat log counts its lines as before (%d)" % log.get_line_count())
 		t.check(answered > 0 or entry[0] == "신성검사", "%s answers some of them (%d)" % [entry[0], answered])
 	draw(false)
 	# A worn buff is copied only once it answers: the walks over them read references.
