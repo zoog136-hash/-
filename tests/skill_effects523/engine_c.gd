@@ -844,9 +844,14 @@ func saint_cross() -> void:
 		t.held = type
 		world.equipped_items = {"weapon":t.weapon()}
 		world._invalidate_equipment_static()
+		# Counted from one of them: they come every 6 to 6.25 s (it looks each
+		# 0.25 s), so a 12 s window that starts anywhere may hold one or two.
 		var before: int = seen("invoke:14142")
-		wait(12.0)
-		t.check(seen("invoke:14142") == before + 2, "with " + type)
+		for i: int in 65:
+			if seen("invoke:14142") == before: wait(0.1)
+		t.check(seen("invoke:14142") == before + 1, "one within 6.5 s with " + type)
+		wait(12.6)
+		t.check(seen("invoke:14142") == before + 3, "two more in 12.5 s with " + type)
 	var village: Vector2 = safe_spot()
 	if t.check(village.is_finite(), "a safe place on this map"):
 		var guest = t.spawn(Vector2.ZERO)
