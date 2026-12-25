@@ -46,29 +46,26 @@ var records: Dictionary={}
 var scene: Node2D
 var out: Dictionary={}
 var _tree: RefCounted
-var _pack_id: String=""
 var _slot: Node2D
 ## Drawn item pictures on the shown page.
 var pictures: int=0
 var _owner: WeakRef
 var _drag_x: float=0.0
 
+## Reads the layout for one opening; reset() lets it go again.
 func available(pack: RefCounted) -> bool:
 	if not pack.has_method("layout_source"):return false
 	var selection: String=OS.get_environment("TWILIGHT_SOURCE523_UI_ICONS")
 	if selection.is_empty():return false
-	var key: String=str(pack.get_instance_id())+"|"+str(pack.manifest_sha256)+"|"+selection
-	if key!=_pack_id:
-		_pack_id=key
-		records=Order.read_records(selection.get_base_dir().path_join("complete_pack/original_ui.json"),RECORDS)
-		if records.is_empty():return false
-		var layout: Dictionary=pack.layout_source(ROOT)
-		if layout.is_empty() or layout.get("_source_sha256")!=pack.manifest.files.get(ROOT,{}).get("sha256"):
-			records={}
-			return false
-		records[ROOT]=layout
-		_tree=NamedTree.new(pack,{ROOT:[CART_NODE,STEPS,BATCH_FIND,BATCH_STORE],SLOT:[15728,15316,15012,9004,6880]},true)
-	return not records.is_empty()
+	records=Order.read_records(selection.get_base_dir().path_join("complete_pack/original_ui.json"),RECORDS)
+	if records.is_empty():return false
+	var layout: Dictionary=pack.layout_source(ROOT)
+	if layout.is_empty() or layout.get("_source_sha256")!=pack.manifest.files.get(ROOT,{}).get("sha256"):
+		records={}
+		return false
+	records[ROOT]=layout
+	_tree=NamedTree.new(pack,{ROOT:[CART_NODE,STEPS,BATCH_FIND,BATCH_STORE],SLOT:[15728,15316,15012,9004,6880]},true)
+	return true
 
 func _reads() -> Dictionary:
 	var scratch: Dictionary={}
@@ -81,6 +78,8 @@ func reset() -> void:
 	scene=null
 	_slot=null
 	out={}
+	records={}
+	_tree=null
 
 func clear() -> void:
 	lines.clear()
