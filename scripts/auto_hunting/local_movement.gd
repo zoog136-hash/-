@@ -10,8 +10,7 @@ const POLICY_ID = "TWILIGHT_LOCAL_ADEN_V1"
 const MAX_CANDIDATES = 4096
 const ACTOR_BUFFER = 64.0 # Existing source_map_runtime_field.preserve_gameplay reservation radius.
 const GEM_KEY = "다이아" # Currency4.DescID729861 -> DescData_Korean, exact source label.
-const LAND_BINDINGS = {4:{"map_id":"aden_world","asset_path":"Aden/","local_required":true},
-	35:{"map_id":"source_35","asset_path":"35/","local_required":false}}
+const LAND_BINDINGS = {4:{"map_id":"aden_world","asset_path":"Aden/","local_required":true}}
 const DEFAULTS = {"enabled": false, "end_inclusive": true, "search_order": "center_first", "gem_wallet_enabled": false, "allow_entry_area": false}
 var settings_path: String = "user://auto_hunting_local_policy.json"
 var settings: Dictionary = DEFAULTS.duplicate(true)
@@ -133,30 +132,57 @@ static func find_cell(field: RefCounted, bounds: Rect2i, order: String, predicat
 			return fail("SEARCH_LIMIT", "지금은 도착할 수 있는 빈자리가 없습니다")
 	return fail("NO_SAFE_CELL", "지금은 도착할 수 있는 빈자리가 없습니다")
 
-# Native Aden is owned by the 523 travel controller, not the host grid.
-# Only use an exact, visible map destination. The wider hunting territory
-# describes the list entry, never a substitute landing point.
-static func _aden_quote(world: Node, field: RefCounted, definition: Dictionary, options: Dictionary) -> Dictionary:
+## The price as the player reads it.
+static func price_label(definition: Dictionary) -> String:
+	var label: String = str(definition.currency_label)
+	return "%d %s" % [int(definition.price), label if preload("res://scripts/boot/build_flags.gd").developer_ui() else label.replace(" (Gem ID4)", "")]
+
+# The original Lands are owned by the 523 travel controller, not the host grid.
+# A ground is entered as the player would enter it: through the one map
+# destination that is the same LandTeleport, Land, box, currency and price, or,
+# for a 특수 던전 the map does not list, through its own dungeon entry. The
+# wider hunting territory describes the list entry, never a substitute landing
+# point. The original rows name no departure Land and no original text limits
+# where a schedule starts, so any place the map travel leaves will do.
+static func _native_quote(world: Node, field: RefCounted, definition: Dictionary, options: Dictionary) -> Dictionary:
 	var landing: Dictionary = definition.landing
 	var territory: Dictionary = landing.territory
-	var here: Dictionary = world.call("orim_current_land")
-	if int(here.get("land_id", -1)) != 4 or int(field.definition.source_land_id) != 4 or field.source_asset != LAND_BINDINGS[4].asset_path:
-		return fail("CURRENT_FIELD_ONLY", "현재 아덴 필드 안에서만 이동할 수 있습니다")
+	var land_id: int = int(landing.land.ID)
 	if world.death_recovery.blocked() or world.patch523_npc_spells.blocks("CannotTeleport"):
 		return fail("MOVEMENT_STATE", "현재 상태에서는 텔레포트할 수 없습니다")
+	# Leaving would fail the paid Orim run, whose rules turn AUTO off again.
+	if world.dungeon_play.hero_run(): return fail("MOVEMENT_STATE", world.dungeon_play.ORIM_BUSY_TEXT)
 	var bounds := [int(territory.StartX), int(territory.StartY), int(territory.EndX), int(territory.EndY)]
+	# 하딘 and 특수 던전 rows name no hunting territory: the whole Land.
 	var hunting: Variant = definition.hunting_territory
-	if not hunting is Dictionary or int(hunting.LandID) != 4 or not territory_bounds(hunting, true).encloses(territory_bounds(territory, true)):
+	if hunting is Dictionary and (int(hunting.LandID) != land_id or not territory_bounds(hunting, true).encloses(territory_bounds(territory, true))):
 		return fail("UNBOUND_LAND", "사냥터와 지도 이동 지점이 일치하지 않습니다")
-	var area_id := ""
+	var result: Dictionary = {"ok":true, "code":"READY", "policy":POLICY_ID, "policy_options":options,
+		"schedule_id":definition.schedule_id, "landing_link_id":definition.landing_link_id, "land_id":land_id,
+		"price":definition.price, "currency_id":definition.currency_id, "currency_label":definition.currency_label}
+	var teleport_id: int = int(landing.link.LandTeleportID)
 	for row: Dictionary in MAP_TRAVEL.destinations():
-		if row.land_teleport_id != int(landing.link.LandTeleportID): continue
-		if row.land_id == 4 and row.territory_id == int(territory.ID) and row.bounds == bounds and row.currency_id == definition.currency_id and row.price == definition.price:
-			area_id = row.id
+		if row.land_teleport_id != teleport_id: continue
+		if row.land_id == land_id and row.territory_id == int(territory.ID) and row.bounds == bounds and row.currency_id == definition.currency_id and row.price == definition.price:
+			result["area_id"] = row.id
 			break
-	if area_id.is_empty(): return fail("UNBOUND_LAND", "일치하는 지도 이동 목적지가 없습니다")
-	var travel: Dictionary = MAP_TRAVEL.quote(world, area_id)
+	if not result.has("area_id"):
+		var dungeon_id: int = special_dungeon(teleport_id)
+		if dungeon_id <= 0: return fail("UNBOUND_LAND", "일치하는 지도 이동 목적지가 없습니다")
+		var refusal: String = world.dungeon_play.npc_special_refusal(dungeon_id, -1, true)
+		var here: Dictionary = world.call("orim_current_land")
+		if refusal.is_empty() and int(here.get("land_id", -1)) == land_id and Rect2i(bounds[0], bounds[1], bounds[2] - bounds[0] + 1, bounds[3] - bounds[1] + 1).has_point(Vector2i(int(here.cell[0]), int(here.cell[1]))):
+			refusal = "이미 이 지역에 있습니다" # As the map travel says.
+		if not refusal.is_empty(): return fail("MAP_REFUSED", refusal)
+		result["special_dungeon_id"] = dungeon_id
+		result["reason"] = "던전 입장 비용 " + price_label(definition)
+		return result
+	var travel: Dictionary = MAP_TRAVEL.quote(world, result.area_id)
 	if not travel.ok: return fail("MAP_REFUSED", travel.reason)
+	result["reason"] = "지도 이동 비용 " + price_label(definition)
+	# Another Land is opened by the move itself, which charges nothing when no
+	# cell is free there.
+	if int(world.call("orim_current_land").get("land_id", -1)) != land_id or int(field.definition.source_land_id) != land_id: return result
 	# Same verified cell/order as enter_source_land, plus the schedule's
 	# no-occupied-landing and end-bound restrictions. Never snap elsewhere.
 	var target: Dictionary = field.choose_source_landing(bounds, "OWN_FIRST_CLEAR_IN_DECLARED_REGION_V1")
@@ -164,11 +190,15 @@ static func _aden_quote(world: Node, field: RefCounted, definition: Dictionary, 
 	if not territory_bounds(territory, options.end_inclusive).has_point(target.source_cell) \
 			or not world.call("_teleport_landing_clear", target.world_position) or not _clear_actors(field, target.world_position):
 		return fail("NO_SAFE_CELL", "지도 착지 지점에 안전하게 이동할 수 없습니다")
-	return {"ok":true, "code":"READY", "policy":POLICY_ID, "policy_options":options, "area_id":area_id,
-		"schedule_id":definition.schedule_id, "landing_link_id":definition.landing_link_id,
-		"source_cell":target.source_cell, "destination":target.world_position, "price":definition.price,
-		"currency_id":definition.currency_id, "currency_label":definition.currency_label,
-		"reason":"지도 이동 비용 %d %s" % [definition.price, definition.currency_label]}
+	result["source_cell"] = target.source_cell
+	result["destination"] = target.world_position
+	return result
+
+## The SpecialDungeon row whose own entry is this LandTeleport, or 0.
+static func special_dungeon(teleport_id: int) -> int:
+	for row: Dictionary in MAP_TRAVEL.DEF.rows("SpecialDungeon"):
+		if int(row.LandTeleportID) == teleport_id: return int(row.ID)
+	return 0
 
 func assess(world: Node, definition: Dictionary) -> Dictionary:
 	if not bool(definition.get("ok", false)): return definition
@@ -183,12 +213,12 @@ func assess(world: Node, definition: Dictionary) -> Dictionary:
 		return fail("SAVE_GUARD", "현재 위치를 정상 저장한 뒤 이동해 주세요")
 	var landing: Dictionary = definition.landing
 	var land_id: int = int(landing.land.ID)
+	var field: RefCounted = world.get("field_map")
+	if field != null and field.get_script() == SOURCE_FIELD and world.call("current523_aden_source_active"):
+		return _native_quote(world, field, definition, options)
 	if not LAND_BINDINGS.has(land_id) or str(landing.land.AssetPath) != str(LAND_BINDINGS[land_id].asset_path):
 		return fail("UNBOUND_LAND", "이 원본 지역에 대응하는 TWILIGHT 이동 지형은 아직 연결되지 않았습니다")
 	var binding: Dictionary = LAND_BINDINGS[land_id]
-	var field: RefCounted = world.get("field_map")
-	if land_id == 4 and field != null and field.get_script() == SOURCE_FIELD and world.call("current523_aden_source_active"):
-		return _aden_quote(world, field, definition, options)
 	if world.get("active_map_id") != str(binding.map_id) or field == null or field.get_script() != FIELD or (bool(binding.local_required) and not field.local_runtime):
 		return fail("CURRENT_FIELD_ONLY", "현재 지도 안의 이동만 지원합니다 · 다른 지도는 기존 이동 경로로 먼저 입장해 주세요")
 	if int(field.runtime_record.source_map_id) != land_id or int(field.data.layout_revision) <= 0:
@@ -212,7 +242,7 @@ func assess(world: Node, definition: Dictionary) -> Dictionary:
 	for key: String in ["currency_id", "currency_name", "currency_asset_id", "currency_label"]: result[key] = definition[key]
 	result["map_id"] = str(binding.map_id)
 	result["layout_revision"] = int(field.data.layout_revision)
-	result["reason"] = "이동할 수 있습니다 · 비용 %d %s" % [int(definition.price), str(definition.currency_label) if preload("res://scripts/boot/build_flags.gd").developer_ui() else str(definition.currency_label).replace(" (Gem ID4)", "")]
+	result["reason"] = "이동할 수 있습니다 · 비용 " + price_label(definition)
 	return result
 
 static func save_fields(world: Node, quote: Dictionary) -> Dictionary:

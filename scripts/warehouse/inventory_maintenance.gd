@@ -942,6 +942,20 @@ func schedule_restore() -> Dictionary:
 func schedule_after_death(was_auto: bool, record: Dictionary) -> void:
 	schedule_machine.on_death(schedule_settings(),was_auto,record)
 
+## The hours of the 특수 던전 Land a schedule hunts in are spent and the player
+## is about to be sent home, which turns AUTO off: where it hunted, or {} when
+## no schedule is hunting. schedule_land_closed() must follow.
+func schedule_land_closing() -> Dictionary:
+	var schedule: Dictionary = schedule_settings()
+	if schedule_machine.paused or not schedule.enabled or schedule.phase != "idle" or int(schedule.hunt_category) <= 0 or not world.player.auto_enabled: return {}
+	var record: Dictionary = schedule_record_position()
+	if not record.is_empty(): internal_mode_change = true
+	return record
+
+func schedule_land_closed(record: Dictionary) -> void:
+	internal_mode_change = false
+	schedule_machine.land_closed(schedule_settings(),record)
+
 # --- Phase (a)-3: hunting time per AutoScheduleCategory (ReturnByTimeExpired)
 
 ## TWILIGHT engineering bound (not an original value): a gap between two

@@ -56,7 +56,7 @@ func configure(owner_world: Node) -> void:
 	status.name = "AutoHuntingMovementStatus"
 	status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	add_child(status)
-	var policy_note: Label = UI.label(_words("TWILIGHT 자체 이동 · 현재 아덴 / 용의 계곡 던전 5층 안에서 사용\n원본 M 좌표·통행 재현이 아닙니다. 원본 착지 범위를 현재 지형 셀에 대응하며, 기존 통행·점유 검사를 통과한 곳만 사용합니다.","아덴과 용의 계곡 던전 5층에서 사용할 수 있습니다. 서 있을 수 있는 안전한 곳으로만 이동합니다."), 13)
+	var policy_note: Label = UI.label(_words("TWILIGHT 자체 이동 · 지도 텔레포트 또는 특수 던전 입장과 같은 경로\n원본 M 좌표·통행 재현이 아닙니다. 원본 착지 범위를 현재 지형 셀에 대응하며, 기존 통행·점유 검사를 통과한 곳만 사용합니다.","지도 텔레포트와 특수 던전 입장이 되는 곳에서 사용할 수 있습니다. 서 있을 수 있는 안전한 곳으로만 이동합니다."), 13)
 	policy_note.name = "AutoHuntingLocalPolicyNote"
 	policy_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	add_child(policy_note)

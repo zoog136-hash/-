@@ -4279,18 +4279,18 @@ func auto_hunting_move(schedule_id: int, landing_link_id: int, gem_consent: int 
 	if not bool(schedule_time.get("ok",false)):
 		auto_hunting_move_in_progress = false
 		return AUTO_HUNTING_LOCAL.fail("SCHEDULE_TIME_EXPIRED", str(schedule_time.get("reason","")))
-	if quote.has("area_id"):
+	if quote.has("area_id") or quote.has("special_dungeon_id"):
 		# Native positions must be committed by the same controller as map
 		# travel. Never pass them through the legacy movement save override.
-		var moved: Dictionary = call("_current523_map_teleport_impl", quote.area_id, false, true)
+		var moved: Dictionary = call("_current523_map_teleport_impl", quote.area_id, false, true) if quote.has("area_id") else _auto_hunting_enter_dungeon(int(quote.special_dungeon_id))
 		auto_hunting_move_in_progress = false
 		if not moved.ok:
 			moved["code"] = "MAP_REFUSED"
 			return moved
 		inventory_automation.maintenance.schedule_hunt_started(schedule_category)
 		quote["code"] = "MOVED"
-		quote["reason"] = moved.reason
-		quote["saved"] = moved.saved
+		quote["reason"] = str(moved.get("reason", quote.reason))
+		quote["saved"] = moved.get("saved", true)
 		return quote
 	# Persist the validated destination and original fee before changing live
 	# state. Save faults leave position, gold, AUTO, paths and items untouched.
@@ -4344,6 +4344,23 @@ func auto_hunting_move(schedule_id: int, landing_link_id: int, gem_consent: int 
 	hud.append_log(quote.reason)
 	auto_hunting_move_in_progress = false
 	return quote
+
+## A 특수 던전 of the schedule: the entry of the dungeon window with its price
+## and hours, both saved with the arrival. An hour running in another dungeon is
+## booked and closed first; when the entry then fails, it opens again by itself.
+## The entry turns AUTO off; that is not the player stopping the schedule.
+func _auto_hunting_enter_dungeon(dungeon_id: int) -> Dictionary:
+	if dungeon_play.state.active.get("kind","") == "special":
+		var closed: Dictionary = dungeon_play.account_special(int(Time.get_unix_time_from_system()), true)
+		if not closed.get("ok", false): return {"ok":false, "reason":str(closed.get("reason", "던전 이용 시간을 저장하지 못했습니다"))}
+	var host: RefCounted = inventory_automation.maintenance
+	var held: bool = host.internal_mode_change
+	var hunting: bool = player.auto_enabled
+	host.internal_mode_change = true
+	var entered: Dictionary = dungeon_play.begin("special", dungeon_id)
+	if hunting and entered.get("ok", false): player.set_auto_enabled(true)
+	host.internal_mode_change = held
+	return entered
 
 # Apply the normal attack's spend-free gates before an automatic damage
 # spell can quote materials. Do not equip anything or consume a projectile.
@@ -18726,11 +18743,13 @@ func auto_schedule_return_block() -> String:
 ## Re-entry of the schedule return route. TWILIGHT approximation: the original
 ## re-enters through its schedule's hunting-ground teleport; TWILIGHT moves
 ## back to the recorded spot with the existing world teleport — on a 523
-## source map the controller's enter_source_land (the teleport-item arrival
-## rules ITEM523_SCROLL_ARRIVAL_WAIVE, the nearest clear cell within 3 cells
+## source map the controller's enter_source_land (AUTO_SCHEDULE_REENTRY_WAIVE:
+## the arrival rules of the two ways a schedule came in by, map travel and
+## 특수 던전 entry; levels and spent hours still refuse), the nearest clear cell within 3 cells
 ## of the recorded one, arrival checkpoint saved), elsewhere a same-map move
 ## to a clear recorded point that is saved. Not moved = nothing changed.
 const AUTO_SCHEDULE_REENTRY_RADIUS: int = 3
+const AUTO_SCHEDULE_REENTRY_WAIVE: Array[String] = MAP523_ARRIVAL_WAIVE + DUNGEON523_ENTRY_WAIVE
 func auto_schedule_reenter(record: Dictionary) -> Dictionary:
 	if death_recovery.blocked() or int(hp) <= 0 or player.is_stunned() or player.is_feared() or player.is_held() or patch523_npc_spells.blocks("CannotTeleport"):
 		return {"ok":false,"reason":"이동 불가 상태에서는 사냥터로 돌아갈 수 없습니다"}
@@ -18740,7 +18759,7 @@ func auto_schedule_reenter(record: Dictionary) -> Dictionary:
 		var r: int = AUTO_SCHEDULE_REENTRY_RADIUS
 		var bounds: Array = [maxi(0,int(cell[0])-r),maxi(0,int(cell[1])-r),mini(65535,int(cell[0])+r),mini(65535,int(cell[1])+r)]
 		var controller: RefCounted = _aden_play_controller()
-		var moved: bool = controller.call("enter_source_land",int(record.land_id),bounds,ITEM523_SCROLL_ARRIVAL_WAIVE.duplicate(),{})
+		var moved: bool = controller.call("enter_source_land",int(record.land_id),bounds,AUTO_SCHEDULE_REENTRY_WAIVE.duplicate(),{})
 		current523_aden_play_active = bool(controller.get("active"))
 		if not moved: return {"ok":false,"reason":"사냥터로 돌아갈 수 없습니다 · "+str(controller.get("problem"))}
 		return {"ok":true,"saved":bool(controller.call("last_source_transition").get("saved",false))}
