@@ -331,8 +331,13 @@ func bag_slot(window: RefCounted,uid: String) -> Control:
 ## Touch the slot and 확인; a window that shows an amount first must show `price`.
 func sell_by_touch(window: RefCounted,uid: String,price: int) -> bool:
 	h.message_label.text=""
-	if not await tap(bag_slot(window,uid),"reward slot") or not ck(window.calculator.is_open() and window.calculator.maximum==1,"the original keypad opens for one piece: "+str(h.message_label.text)):return false
-	await tap(popup_button(window.calculator,"Btn_Select"),"keypad 확인")
+	if not await tap(bag_slot(window,uid),"reward slot"):return false
+	if window.sell_list.index_of(str(w.item_instances[uid].name),uid)>=0:
+		await tap(window.sell_list.scene.source_nodes[33372].get_meta("source_button")._input_area,"모두 팔기")
+	else:
+		# A reward still in its reward ledger is sold on its own.
+		if not ck(window.calculator.is_open() and window.calculator.maximum==1,"the original keypad opens for one piece: "+str(h.message_label.text)):return false
+		await tap(popup_button(window.calculator,"Btn_Select"),"keypad 확인")
 	await frames()
 	var review: Node=h.get_node("Root").find_child("TwilightConfirmation",true,false)
 	if review!=null:
