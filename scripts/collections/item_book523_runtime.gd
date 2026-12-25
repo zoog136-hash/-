@@ -198,33 +198,98 @@ func rows(tab_button: String, item_class_id: int = 0, uid: String = "", registra
 	var rows_for_tab: Array = source.item_rows(item_class_id) if item_class_id > 0 else source.tab_rows(tab_button)
 	for raw: Dictionary in rows_for_tab:
 		if tab_button != "Btn_All" and raw.tab_button != tab_button: continue
-		var cid: String = str(raw.id)
-		var cards: Array = []
-		var count: int = 0
-		var matches_held: bool = false
-		var started: int = 0
-		for card: Dictionary in raw.cards:
-			var id: String = str(card.id)
-			var done: bool = card_registered(cid, id)
-			if done: count += 1
-			var progress: int = card_progress(cid, id)
-			if progress > 0: started += 1
-			var option: Dictionary = _shown_option(card, cid)
-			var focus_match: bool = item_class_id == 0 or _card_has_item(card,item_class_id)
-			var possible: Dictionary = {}
-			if not done and focus_match:
-				possible = _held_option(card.items,item_class_id,uid,cid,id) if registration_only else _cheap_option(card,item_class_id,uid,cid)
-			if registration_only: focus_match = not possible.is_empty()
-			if item_class_id > 0 and not possible.is_empty():option=possible; matches_held=true
-			cards.append({"id":id,"registered":done,"possible":not possible.is_empty(),"focus_match":focus_match,"legacy":state.legacy_links.get(cid, {}).has(id),
-				"item_class_id":int(option.item_class_id),"enchant":int(option.enchant),"bless":int(option.bless),"amount":int(option.amount),"progress":progress})
-		var projected: Dictionary={"id":cid,"owner":"item_book523","name":str(raw.name),"tab":str(raw.tab),"level":int(raw.level),"recommend":bool(raw.recommend),
-			"registered":count,"required":cards.size(),"complete":count == cards.size(),"partial":started,"cards":cards,"effects":[],
-			"approximations":raw.approximations.duplicate()}
-		if matches_held:available.append(projected)
-		elif not registration_only:result.append(projected)
+		var projected: Dictionary = _projected_row(raw, item_class_id, uid, registration_only)
+		if projected.matches_held: available.append(projected.row)
+		elif not registration_only: result.append(projected.row)
 	available.append_array(result)
 	return available
+
+## One collection as the window shows it: {"row", "matches_held"}.
+func _projected_row(raw: Dictionary, item_class_id: int, uid: String, registration_only: bool) -> Dictionary:
+	var cid: String = str(raw.id)
+	var cards: Array = []
+	var count: int = 0
+	var matches_held: bool = false
+	var started: int = 0
+	for card: Dictionary in raw.cards:
+		var id: String = str(card.id)
+		var done: bool = card_registered(cid, id)
+		if done: count += 1
+		var progress: int = card_progress(cid, id)
+		if progress > 0: started += 1
+		var option: Dictionary = _shown_option(card, cid)
+		var focus_match: bool = item_class_id == 0 or _card_has_item(card,item_class_id)
+		var possible: Dictionary = {}
+		if not done and focus_match:
+			possible = _held_option(card.items,item_class_id,uid,cid,id) if registration_only else _cheap_option(card,item_class_id,uid,cid)
+		if registration_only: focus_match = not possible.is_empty()
+		if item_class_id > 0 and not possible.is_empty():option=possible; matches_held=true
+		cards.append({"id":id,"registered":done,"possible":not possible.is_empty(),"focus_match":focus_match,"legacy":state.legacy_links.get(cid, {}).has(id),
+			"item_class_id":int(option.item_class_id),"enchant":int(option.enchant),"bless":int(option.bless),"amount":int(option.amount),"progress":progress})
+	return {"matches_held":matches_held,"row":{"id":cid,"owner":"item_book523","name":str(raw.name),"tab":str(raw.tab),"level":int(raw.level),"recommend":bool(raw.recommend),
+		"registered":count,"required":cards.size(),"complete":count == cards.size(),"partial":started,"cards":cards,"effects":[],
+		"approximations":raw.approximations.duplicate()}}
+
+## rows(tab_button) of the last call, kept: the same Array while nothing it
+## shows changed. A row depends on the saved entries of its collection and on
+## the bag entries of its cards' items, so after a change only the collections
+## of the changed entries / items are made again (a new Array, the other rows
+## are the same objects). Read only for the caller.
+var _listed: Dictionary = {}
+var _listed_tabs: Dictionary = {}
+var _listed_state: Dictionary = {}
+var _listed_bag: Dictionary = {}
+var _listed_order: Array = []
+## ItemClassID -> the collections with a card that takes it.
+var _listed_items: Dictionary = {}
+var listed_projections: int = 0
+
+func listed_rows(tab_button: String) -> Array:
+	if not ready(): return []
+	_index_bag()
+	var saved: Dictionary = {}
+	for section: String in ["registered","legacy_links","partial"]:
+		var entries: Variant = state.get(section)
+		if not entries is Dictionary: continue
+		for cid: Variant in entries: saved[str(cid)] = hash([saved.get(str(cid), 0), section, entries[cid]])
+	# Every _index_bag makes new entry lists: the kept ones stay as they were.
+	var held: Dictionary = _bag.duplicate()
+	if not is_same(_listed_order, source.active_order):
+		_listed_order = source.active_order
+		_listed.clear()
+	var again: Dictionary = {}
+	if _listed.is_empty():
+		_listed_items.clear()
+		for raw: Dictionary in source.tab_rows("Btn_All"):
+			var cid: String = str(raw.id)
+			again[cid] = raw
+			for card: Dictionary in raw.cards:
+				for option: Dictionary in card.items: _listed_items.get_or_add(int(option.item_class_id), {})[cid] = true
+	else:
+		for cid: String in _changed_keys(_listed_state, saved):
+			if _listed.has(cid): again[cid] = source.registration(cid)
+		for id: int in _changed_keys(_listed_bag, held):
+			for cid: String in _listed_items.get(id, {}): again[cid] = source.registration(cid)
+	_listed_state = saved
+	_listed_bag = held
+	if not again.is_empty():
+		_listed_tabs.clear()
+		listed_projections += again.size()
+		for cid: String in again: _listed[cid] = {"tab_button":str(again[cid].tab_button),"row":_projected_row(again[cid], 0, "", false).row}
+	if not _listed_tabs.has(tab_button):
+		var found: Array = []
+		for cid: String in _listed:
+			if tab_button == "Btn_All" or _listed[cid].tab_button == tab_button: found.append(_listed[cid].row)
+		_listed_tabs[tab_button] = found
+	return _listed_tabs[tab_button]
+
+static func _changed_keys(before: Dictionary, after: Dictionary) -> Array:
+	var changed: Array = []
+	for key: Variant in after:
+		if before.get(key) != after[key]: changed.append(key)
+	for key: Variant in before:
+		if not after.has(key): changed.append(key)
+	return changed
 
 ## --- 등록 가능 알림 (red dot) -------------------------------------------------
 
