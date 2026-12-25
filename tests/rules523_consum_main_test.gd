@@ -55,7 +55,7 @@ func run() -> void:
 	quit(0 if failures.is_empty() else 1)
 
 ## All parts, or only those named by `--cases=a,b`.
-const CASES := ["weights", "oracle", "potion_blessing", "priorities", "reveals", "cure", "detections", "insights", "forms", "card_scroll_return", "weight_scroll_overlap", "blessed_teleport", "hideout", "old_save", "land_bound", "merchant", "arrivals", "medals", "saved_file", "chapel_amulets"]
+const CASES := ["weights", "oracle", "potion_blessing", "priorities", "reveals", "cure", "detections", "insights", "forms", "card_scroll_return", "weight_scroll_overlap", "blessed_teleport", "hideout", "old_save", "land_bound", "merchant", "arrivals", "medals", "saved_file", "lawful_scroll", "chapel_amulets"]
 func cases() -> void:
 	var only: PackedStringArray = []
 	for argument: String in OS.get_cmdline_user_args():
@@ -689,6 +689,33 @@ func saved_file() -> void:
 ## get_meta() with a null default still prints an error when it is missing.
 func reward_choice() -> Variant:
 	return world.hud.get_meta("patch523_reward_choice") if world.hud.has_meta("patch523_reward_choice") else null
+
+## 라우풀 회복 주문서: ChangeAlignment +20,000, never above the limit.
+func lawful_scroll() -> void:
+	const SCROLL := 262498
+	var state: Object = world.ai_users.state
+	var kept: int = state.alignment("player")
+	grant(SCROLL, 4)
+	state.set_alignment("player", -30000)
+	world._update_hud()
+	var ac: int = world._effective_ac()
+	var stage: int = world.alignment_buff.stage()
+	var text: String = await use(item_name(SCROLL))
+	check(held(SCROLL) == 3 and state.alignment("player") == -10000, "one scroll: -30,000 -> %d: %s" % [state.alignment("player"), text])
+	check(world.alignment_buff.stage() != stage and world._effective_ac() != ac, "the stage and its AC follow at once: stage %d -> %d, AC %d -> %d" % [stage, world.alignment_buff.stage(), ac, world._effective_ac()])
+	state.set_alignment("player", 30000)
+	text = await use(item_name(SCROLL))
+	check(held(SCROLL) == 2 and state.alignment("player") == 32767, "up to the limit: %d" % state.alignment("player"))
+	text = await use(item_name(SCROLL))
+	check(held(SCROLL) == 2 and text.contains("최대"), "kept at the limit: " + text)
+	state.set_alignment("player", 100)
+	await use(item_name(SCROLL))
+	check(world._save_game(true) == OK, "the bag and the alignment are saved")
+	world._load_game(true)
+	world.field_population.set_process(false)
+	await QA.wait_for_aden_source(self, world)
+	check(held(SCROLL) == 1 and world.ai_users.state.alignment("player") == 20100, "and load together: %d, %d" % [held(SCROLL), world.ai_users.state.alignment("player")])
+	world.ai_users.state.set_alignment("player", kept)
 
 func chapel_amulets() -> void:
 	var service: Node = world.consumable_service

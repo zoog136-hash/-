@@ -61,6 +61,9 @@ const AMULET_BOX_ROW := "NagvasArtifactAmuletBoxItem"
 const CHAPEL_AMULETS: Array[int] = [215232, 215242, 215252, 215262, 215272]
 const ARTIFACT_COOLDOWN := 62 # NagvasConstant NagvasArtifactUseCoolTime
 
+## 라우풀 회복 주문서 (각인): ChangeAlignment +20,000.
+const LAWFUL_SCROLL := 262498
+
 const NO_HIDEOUT := "아지트가 없습니다." # UIErrorTextData 661
 const WRONG_AREA := "사용할 수 없는 지역입니다." # UIErrorTextData 29264
 
@@ -90,7 +93,7 @@ static func item_id(record: Dictionary) -> int:
 	return int(record.get("source_item_class_id", 0)) if record.get("source_m_native_item") == true else 0
 
 static func handles(id: int) -> bool:
-	return id in BUFFS or FORMS.has(id) or id == CURE or DETECTIONS.has(id) or INSIGHTS.has(id) or id in HIDEOUT_SCROLLS or id == AMULET_BOX or id in CHAPEL_AMULETS
+	return id in BUFFS or FORMS.has(id) or id == CURE or DETECTIONS.has(id) or INSIGHTS.has(id) or id in HIDEOUT_SCROLLS or id == AMULET_BOX or id in CHAPEL_AMULETS or id == LAWFUL_SCROLL
 
 ## {"kind", ...} of an admitted item whose own rows still say what its reader
 ## expects, else {}. Read once per item and definition pack.
@@ -120,6 +123,9 @@ static func _build(id: int) -> Dictionary:
 		"infinite":_item_value(definition, "InfiniteAmount") == 1}
 	if id == AMULET_BOX: return _amulet_box(definition, base)
 	if id in CHAPEL_AMULETS: return _amulet(definition, base)
+	if id == LAWFUL_SCROLL:
+		var points: int = int(_item_value(definition, "ChangeAlignment"))
+		return base.merged({"kind":"alignment", "points":points}) if points > 0 else {}
 	if id in HIDEOUT_SCROLLS:
 		if _item_value(definition, "TeleportTypeID") != 3: return {}
 		return base.merged({"kind":"hideout"})
@@ -254,6 +260,7 @@ static func try_use(world: Node, item_name: String, uid: String, record: Diction
 		"buff": return _use_buff(world, use)
 		"form": return _use_form(world, use)
 		"cure": return _use_cure(world, use)
+		"alignment": return _use_alignment(world, use)
 		"detection": return _use_detection(world, use)
 		"insight": return _use_insight(world, use)
 		"amulet_box": return _open_amulet_box(world, use)
@@ -375,6 +382,28 @@ static func _use_cure(world: Node, use: Dictionary) -> Dictionary:
 	if not result.ok: return result
 	world.player.clear_poison()
 	result["message"] = "원본 해독제 · 기존 플레이어 독 해제"
+	return result
+
+static func _use_alignment(world: Node, use: Dictionary) -> Dictionary:
+	var users: Variant = world.get("ai_users")
+	if users == null: return _refuse("원본 사용 효과 미지원 · 아이템 보존")
+	var stages: Variant = world.get("alignment_buff")
+	var held: Array = [stages.stage(), stages.weapon_damage()] if stages != null else []
+	var before: int = users.state.alignment(users.PLAYER)
+	users.state.set_alignment(users.PLAYER, before + int(use.rule.points))
+	var after: int = users.state.alignment(users.PLAYER)
+	if after == before: return _refuse("성향치가 이미 최대입니다 · 주문서 보존")
+	# Raised before the payment: one that saves at once saves both.
+	var result: Dictionary = _commit(world, use, {})
+	if not result.ok:
+		users.state.set_alignment(users.PLAYER, before)
+		return result
+	# As after a PvP kill: a new stage changes AC and potions, a chaotic weapon's
+	# step its damage only.
+	if stages != null:
+		if stages.stage() == held[0]: stages.publish_weapon_step(held[1])
+		else: world._update_hud()
+	result["message"] = "%s · 성향치 %+d (%s)" % [_named(use), after - before, users.STATE.alignment_label(after)]
 	return result
 
 static func _use_detection(world: Node, use: Dictionary) -> Dictionary:

@@ -61,7 +61,13 @@ func _run() -> void:
 	# three 카탈리스트 and two 염령의 장갑 have an original use here again.
 	# 28 -> 24 (2026-12-24): so have the four 속성 무기 강화 주문서 (각인).
 	# 24 -> 23 (2026-12-24): and 그랑카인의 신탁서 #352344.
-	ck(REMOVED.INVEN_ONLY.size() == 7 and REMOVED.NO_OWNER.size() == 23, "the decision lists 7 + 23 items (+2 kept by substitute)")
+	# 23 -> 21 (2026-12-25): 라우풀 회복 주문서 #262498 and 그랑카인의 심안
+	# #111242 are used from the bag, so 기란 성 and 아덴 성's spoils boxes are boxes.
+	ck(REMOVED.INVEN_ONLY.size() == 7 and REMOVED.NO_OWNER.size() == 21, "the decision lists 7 + 21 items (+2 kept by substitute)")
+	if not SOURCE.not_installed():
+		for row: Array in [[261688, [[262498, 3]]], [261718, [[262498, 3], [111242, 1]]]]:
+			var spoils: Dictionary = CASH.definition(row[0])
+			ck(CASH.is_package(row[0]) and spoils.get("entries", []).map(func(e: Dictionary) -> Array: return [int(e.item_class_id), int(e.amount)]) == row[1], "box %d gives %s: %s" % [row[0], row[1], spoils.get("entries", [])])
 	for id: int in KEPT_WALLETS: ck(not REMOVED.item(id), "kept wallet/owner %d is not removed" % id)
 	# The box substitutes are kept apart from the craft list (a bake producer
 	# input) on purpose; every box pair must equal the craft pair. Read as a
@@ -323,7 +329,7 @@ func _run() -> void:
 		ck(not w.inventory.has(str(plain.name)) and int(w.weapon_mastery.balance(1814)) == tickets + 3, "the mastery screen counts the 3 held tickets: %d -> %d" % [tickets, int(w.weapon_mastery.balance(1814))])
 	# 4c. And 기사단의 증표 #215394 and 그랑카인의 신탁서 #352344: the load makes a
 	# held plain stack the original stack the crafts and the bag use take.
-	for id: int in [215394, 352344]:
+	for id: int in [215394, 352344, 262498, 111242]:
 		var plain_row: Dictionary = {}
 		for record: Variant in w.catalog_db.get("아이템", []):
 			if record is Dictionary and str(record.get("sourceId", "")) == "cash523:%d" % id: plain_row = record; break
