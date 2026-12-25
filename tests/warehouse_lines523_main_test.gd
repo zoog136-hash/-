@@ -443,7 +443,7 @@ func _memory(before_nodes: int) -> void:
 		if turn == 0: evidence["nodes while open"] = int(Performance.get_monitor(Performance.OBJECT_NODE_COUNT)) - before_nodes
 		store._close_requested()
 		await frames(5)
-		check(store._drawn.bag.is_empty() and store._drawn.store.is_empty() and store.rows("bag").is_empty() and store._last_out.is_empty() and store._whole.bag.is_empty() and store.cart.lines.is_empty() and not is_instance_valid(store.cart.scene), "closed: no line, no row, no cart is kept")
+		check(store._drawn.bag.is_empty() and store._drawn.store.is_empty() and store.rows("bag").is_empty() and store._last_out.is_empty() and store._whole.bag.is_empty() and store.cart.lines.is_empty() and not is_instance_valid(store.cart.scene) and store.cart.records.is_empty() and store.cart._tree == null, "closed: no line, no row, no cart is kept")
 		nodes.append(int(Performance.get_monitor(Performance.OBJECT_NODE_COUNT)))
 		bytes.append(OS.get_static_memory_usage())
 	evidence["nodes after closing"] = [nodes[0] - before_nodes, nodes[10] - before_nodes]
