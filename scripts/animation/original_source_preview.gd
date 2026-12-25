@@ -382,6 +382,20 @@ func configure_reference_bank(manifest_path: String, expected_manifest_sha: Stri
 func _configure_reference_bank(manifest_path: String, expected_manifest_sha: String, source_actor_id: int, explicit_role_action_bindings: Dictionary, caller_loop_policy: Dictionary, initial_role: String, card_consumer: String, role_actor_ids: Dictionary = {}) -> bool:
 	return _configure_reference_bank_internal(manifest_path,expected_manifest_sha,source_actor_id,explicit_role_action_bindings,caller_loop_policy,initial_role,card_consumer,role_actor_ids,false)
 
+## What an overlay asks the cooked store for. The playback mode in it looks for a
+## settings file beside the bank each time (about a third of configuring a
+## picture), so an overlay's answer is kept until the archive is opened anew.
+static var _asked: Dictionary = {} # inputs -> answer
+func _asked_inputs(manifest_path: String, manifest_sha: String, sprite: int, bindings: Dictionary, loops: Dictionary, consumer: String, role_actor_ids: Dictionary) -> Dictionary:
+	if consumer != "overlay": return COOKED_STORE.request_inputs(manifest_path,manifest_sha,sprite,bindings,loops,consumer,role_actor_ids,playback_mode_override)
+	var key: Array = [manifest_path,manifest_sha,sprite,bindings,loops,role_actor_ids,playback_mode_override,SP2_COMPOSITOR.screen_copy_available,CURRENT523_EFFECT.SOURCE.DEF.cache_generation()]
+	var known: Variant = _asked.get(key)
+	if known is Dictionary: return known
+	if _asked.size() >= CURRENT523_EFFECT.KEPT_MOST: _asked.clear()
+	var answer: Dictionary = COOKED_STORE.request_inputs(manifest_path,manifest_sha,sprite,bindings,loops,consumer,role_actor_ids,playback_mode_override)
+	_asked[key.duplicate(true)] = answer
+	return answer
+
 ## Keep the established override signature. Only the prepared item effect
 ## asks for a cooked overlay without admitting the raw bank fallback.
 func _configure_reference_bank_internal(manifest_path: String, expected_manifest_sha: String, source_actor_id: int, explicit_role_action_bindings: Dictionary, caller_loop_policy: Dictionary, initial_role: String, card_consumer: String, role_actor_ids: Dictionary, require_cooked: bool) -> bool:
@@ -394,7 +408,7 @@ func _configure_reference_bank_internal(manifest_path: String, expected_manifest
 		return false
 	COOKED_STORE.last_miss = ""
 	if COOKED_STORE.available() and COOKED_STORE.cookable_consumer(card_consumer):
-		var asked: Dictionary = COOKED_STORE.request_inputs(manifest_path,expected_manifest_sha,source_actor_id,explicit_role_action_bindings,caller_loop_policy,card_consumer,role_actor_ids,playback_mode_override)
+		var asked: Dictionary = _asked_inputs(manifest_path,expected_manifest_sha,source_actor_id,explicit_role_action_bindings,caller_loop_policy,card_consumer,role_actor_ids)
 		var cooked: Dictionary = COOKED_STORE.lookup_inputs(asked,card_consumer != "overlay")
 		var looped_roles: Array = []
 		var once_roles: Array = []
@@ -2295,7 +2309,7 @@ func notify_current_source_spell_event(spell: Dictionary, stage: String, world_p
 	# creates presentation only and never admits/casts a spell or applies damage.
 	var supplied_context: Dictionary = _reference_request_context.duplicate(true)
 	supplied_context.merge(context,true)
-	var selected: Dictionary = CURRENT523_EFFECT.select_spell_row(spell,stage,"patch523",supplied_context)
+	var selected: Dictionary = CURRENT523_EFFECT.kept_spell_row(spell,stage,supplied_context)
 	return _spawn_current523_source_effect(selected,world_point,facing)
 
 ## Produce presentation for an existing moving combat flight; never create
@@ -2383,7 +2397,7 @@ func publish_prepared_item_consume(overlay:Node2D,world_point:Vector2) -> void:
 func notify_current_source_invoke_effect(original_option: Dictionary, field: String, world_point: Vector2, facing: int, context: Dictionary = {}) -> bool:
 	var supplied_context: Dictionary = _reference_request_context.duplicate(true)
 	supplied_context.merge(context,true)
-	var selected: Dictionary = CURRENT523_EFFECT.select_invoke_effect(original_option,field,supplied_context)
+	var selected: Dictionary = CURRENT523_EFFECT.kept_invoke_effect(original_option,field,supplied_context)
 	return _spawn_current523_source_effect(selected,world_point,facing)
 
 ## The sprite another original row names (TeleportEffect, SpecialSprite ...).
@@ -2501,7 +2515,7 @@ func notify_current_source_damage_effect(body_sprite: int, target_point: Vector2
 	return _spawn_current523_source_effect(selected,attacker_point if bool(selected.get("near_attacker",false)) else target_point,facing)
 
 func notify_current_source_weapon_critical(weapon_type: int, point: Vector2, facing: int) -> bool:
-	var selected: Dictionary = CURRENT523_EFFECT.select_weapon_critical(weapon_type,_reference_request_context)
+	var selected: Dictionary = CURRENT523_EFFECT.kept_weapon_critical(weapon_type,_reference_request_context)
 	return _spawn_current523_source_effect(selected,point,facing)
 
 ## Android: prepares one critical effect (a select_weapon_critical or
@@ -2592,7 +2606,7 @@ var _ahead_shown: int = 0
 var _ahead_held: Dictionary = {} # page -> its texture until its step is over
 
 func _plan_pages_ahead() -> void:
-	_page_plan = COOKED_STORE.facing_plan(_cooked,_cooked_entry,_overlay_facing,PAGES_AHEAD)
+	_page_plan = COOKED_STORE.kept_facing_plan(_cooked,_cooked_entry,_overlay_facing,PAGES_AHEAD)
 
 ## What this effect can hold at once: all its pages, or of a large one the
 ## pages between the passed and the ones read ahead.
