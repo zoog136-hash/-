@@ -61,11 +61,11 @@ func _quantities() -> Array:
 	return store.cart.lines.map(func(line: Dictionary) -> Array: return [line.name, int(line.quantity)])
 
 func _label(node_offset: int) -> String:
-	return str(store.cart.scene.project_player([store.cart.CART_NODE]).player.source_nodes[node_offset].get_meta("source_text").text)
+	return str(store.cart.scene.project_player([store.cart.CART_NODE]).player.source_nodes[node_offset].get_meta("source_text").original_options.text)
 
 func _title() -> String:
 	var located: Dictionary = TREE.locate(store._scene, store._last_out, "Nd_TopMenu/Label_Title")
-	return str(located.player.source_nodes[located.offset].get_meta("source_text").text)
+	return str(located.player.source_nodes[located.offset].get_meta("source_text").original_options.text)
 
 func _ring(side: String, name: String) -> bool:
 	for index: int in store.rows(side).size():
@@ -100,17 +100,32 @@ func _sides(name: String) -> Array:
 func _message() -> String: return str(world.hud.message_label.text)
 
 func _move(label: String) -> int:
-	var saves: int = world.equipment_collections.payload_json_builds
-	await _hit(_button_for(store._scene, "_cart_move", []), label)
-	await frames(6)
+	# Every write of the save file is counted, the refused ones of a caller's
+	# own writer too.
+	var writes: Array = [0]
+	var given: Callable = world.equipment_collections.test_save_writer
 	await _save_worker()
-	return world.equipment_collections.payload_json_builds - saves
+	world.equipment_collections.test_save_writer = func(path: String, data: Dictionary) -> Error:
+		writes[0] += 1
+		return given.call(path, data) if given.is_valid() else _write(path, data)
+	await _hit(_button_for(store._scene, "_cart_move", []), label)
+	var made: int = writes[0]
+	world.equipment_collections.test_save_writer = Callable()
+	await frames(6)
+	return made
+
+func _write(path: String, data: Dictionary) -> Error:
+	var file := FileAccess.open(path, FileAccess.WRITE)
+	if file == null: return ERR_CANT_CREATE
+	file.store_string(JSON.stringify(data))
+	file.close()
+	return OK
 
 ## Three name-only stacks of original storable items and three physical ones.
 func _supplies() -> Array:
 	var plain: Array = []
 	var native: Array = []
-	for id: int in range(233, 420):
+	for id: int in range(233, 900):
 		if plain.size() == 3 and native.size() == 3: break
 		var record: Dictionary = world.source_item_definition(id).get("native_record", {})
 		var key: String = str(record.get("name", ""))
@@ -119,6 +134,7 @@ func _supplies() -> Array:
 			world.catalog_db["아이템"].append(record)
 			world._index_catalog_item_sources()
 		if not str(world._warehouse_refusal(key, "deposit", "")).is_empty(): continue
+		if world.carried_weight.unit(key, world.item_weight_index) > world.carried_weight.scale: continue
 		if native.size() < 3:
 			if SUPPLY.commit(world, [{"item_class_id":id, "amount":250, "bless_raw":1, "enchant":0}], {"kind":"warehouse_cart_test"}) and world.item_instances.values().any(func(entry: Dictionary) -> bool: return entry.get("name") == key and entry.has(STACK.RECEIPT)): native.append(key)
 			continue
@@ -231,6 +247,16 @@ func _refusals(a: String, c: String) -> void:
 	world.warehouse.stacks[c] = world.warehouse.MAX_STORED
 	check(await _move("모두 맡기기 over the limit") == 0 and _message().contains("한도") and _sides(a)[0] == 7, "the warehouse's own limit: " + _message())
 	world.warehouse.stacks[c] = limit
+	# 찾기 over the weight limit.
+	world.warehouse.stacks[a] = 1000000
+	store.refresh()
+	await frames(3)
+	if await _tap_row("store", a) and await _keypad("M"):
+		check(await _move("모두 찾기 over the weight") == 0 and _message().contains("무게") and _sides(a)[0] == 7, "more than the bag carries: " + _message())
+	world.warehouse.stacks[a] = 243
+	store.refresh()
+	await frames(3)
+	if not await _tap_row("bag", a) or not await _keypad("M") or not await _tap_row("bag", c) or not await _keypad("M"): return
 	check(await _move("모두 맡기기") == 1 and _sides(a)[0] == 0 and _sides(c)[0] == 0 and _owned_units() == ledger, "and with all of it right again it moves: " + _message())
 
 ## Parts of physical stacks are one save each: a save that fails at the first,
@@ -254,12 +280,8 @@ func _failures(names: Array) -> void:
 		world.equipment_collections.test_save_writer = func(path: String, data: Dictionary) -> Error:
 			calls[0] += 1
 			if calls[0] >= step: return ERR_CANT_CREATE
-			var file := FileAccess.open(path, FileAccess.WRITE)
-			file.store_string(JSON.stringify(data))
-			file.close()
-			return OK
+			return _write(path, data)
 		await _move("모두 맡기기, save %d fails" % step)
-		world.equipment_collections.test_save_writer = Callable()
 		evidence["fail %d" % step] = [names.map(_sides), _quantities(), _message(), calls[0]]
 		check(_owned_units() == ledger, "save %d fails: nothing is lost or doubled: %s" % [step, _message()])
 		var moved: Array = []
@@ -272,7 +294,8 @@ func _failures(names: Array) -> void:
 		# The refused save's own pause.
 		await create_timer(float(STACK.REFUSED_SAVE_PAUSE_MS) / 1000.0 + 0.3).timeout
 		var saves: int = await _move("모두 맡기기 again")
-		evidence["writes, %d physical parts" % mini(2, 4 - step)] = saves
+		evidence["writes, rest of step %d" % step] = saves
+		check(saves == 4 - step, "one save for the whole rows and one for each part: %d" % saves)
 		check(store.cart.lines.is_empty() and _owned_units() == ledger, "the kept rest moves afterwards in %d saves: %s" % [saves, _message()])
 		if step == 3: break
 		# Bring the whole stack back for the next round.

@@ -527,7 +527,7 @@ func _cart_move() -> Dictionary:
 	var text: String="창고 %s 완료 · %d개 항목" % [act,moved]
 	if not kept.is_empty():
 		var why: String=str(hud.message_label.text)
-		text="창고 %s · %d개 항목 완료 · 옮기지 못함: %s%s · %s" % [act,moved,", ".join(kept.slice(0,3).map(_shown_name))," 외 %d개" % (kept.size()-3) if kept.size()>3 else "",why]
+		text="창고 %s · %d개 항목 완료 · 옮기지 못함: %s%s · %s" % [act,moved,", ".join(kept.slice(0,2).map(_shown_name))," 외 %d개" % (kept.size()-2) if kept.size()>2 else "",why]
 		hud.append_log(text)
 	hud.show_message(text)
 	return result
