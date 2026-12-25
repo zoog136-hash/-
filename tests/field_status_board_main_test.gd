@@ -110,12 +110,24 @@ func contents() -> void:
 	var id: int = board._catalog_rows.keys()[0]
 	var row_scene: Node = board._catalog_rows[id].scene
 	board._toggle(id)
-	ck(board.last_result.filled.registered==1 and board._catalog_rows[id].scene==row_scene and has_label(board._scene,"등록된 일일 컨텐츠 (1/30)"),"registering changes the mark, the list and its title only")
+	ck(board.last_result.filled.registered==1 and board._catalog_rows[id].scene==row_scene and has_label(board._scene,"등록된 일일 콘텐츠 (1/30)"),"registering changes the mark, the list and its title only")
+	ck(has_label(board._scene,"콘텐츠 리스트") and has_label(board._scene,"이벤트 콘텐츠 자동 등록") and has_label(board._scene,"원하는 콘텐츠를 추가해주세요."),"the current client's words")
+	await create_timer(1.5).timeout
+	ck(mark_alpha(board,id)>100,"the registered row's original mark is drawn: %d" % mark_alpha(board,id))
+	board._select_category(first)
+	board._select_category(board._type_rows.keys().back())
+	ck(mark_alpha(board,id)>100,"and still when its category is listed again")
 	board._toggle(id)
-	ck(board.last_result.filled.registered==0,"a second press takes it out")
+	ck(board.last_result.filled.registered==0 and mark_alpha(board,id)==0,"a second press takes it out")
 	board._back()
 	board._set_mode("recommend")
 	h._close_workspace()
+
+func mark_alpha(board: Object, id: int) -> int:
+	var row: Dictionary = board._catalog_rows[id]
+	var at: Dictionary = board.RoutineTree.locate(row.scene,row.out,"Nd_Select/Img_Select")
+	var node: Node2D = at.player.source_nodes[at.offset]
+	return int(node.get_meta("source_rgba")[3]) if node.visible else 0
 
 func count_assets(item: Node) -> int:
 	if item is CanvasItem and not item.is_visible_in_tree(): return 0

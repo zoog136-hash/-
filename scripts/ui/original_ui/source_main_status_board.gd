@@ -19,6 +19,8 @@ const ROW_CONTENTS="UI/FloatingUi/StatusBoard_List_Contents.csb"
 const ROW_TYPE="UI/FloatingUi/StatusBoard_List_Type.csb"
 const ROW_SETTING="UI/FloatingUi/StatusBoard_List_Contents_Setting.csb"
 const ROW_SELECT="UI/FloatingUi/StatusBoard_List_Select.csb"
+const SELECT_CLIP="Fx_Select"
+const SELECT_END: float=155.0
 const Metrics=preload("res://scripts/ui/original_ui/source_font_metrics.gd")
 const Images=preload("res://scripts/ui/source523_image_assets.gd")
 const RECIPE_PREFIX="patch523:"
@@ -135,9 +137,10 @@ func _frame_spec(runtime: Object, boards: Dictionary) -> Dictionary:
 		var node: String=B+BOARDS[reset]
 		spec[node+"/Nd_Title/Btn_Setting"]={"visible":custom and available,"activate":Callable(self,"_open_setting").bind(reset)}
 		spec[node+"/Btn_Setting"]={"visible":custom and available,"activate":Callable(self,"_open_setting").bind(reset)}
-		spec[node+"/Label_Notice"]={"visible":(boards[reset] as Array).is_empty()}
-		if not available:spec[node+"/Label_Notice"]["role"]="source_text"
-		if not available:spec[node+"/Label_Notice"]["text"]=str(runtime.contract().get("problem",""))
+		# The scenes still say 컨텐츠; the client's UIStaticTextData says 콘텐츠.
+		spec[node+"/Nd_Title/Label"]={"role":"source_text","text":"%s 콘텐츠" % RESET_LABELS[reset]}
+		spec[node+"/Label_Notice"]={"visible":(boards[reset] as Array).is_empty(),"role":"source_text",
+			"text":"등록된 %s 콘텐츠가 없습니다." % RESET_LABELS[reset] if available else str(runtime.contract().get("problem",""))}
 	_setting_spec(runtime,spec)
 	for suffix: String in [DAILY_LIST,WEEKLY_LIST,CATALOG_LIST,CHOSEN_LIST,TYPE_LIST]:
 		spec[suffix]={"input":Callable(self,"_list_input").bind(suffix)}
@@ -364,7 +367,9 @@ func _fill_info(root: Node2D, out: Dictionary, boards: Dictionary) -> Dictionary
 func _setting_spec(runtime: Object, spec: Dictionary) -> void:
 	var registered: Array=runtime.state.todo.custom.get(_reset,[])
 	var s: String=B+"Nd_Contents_Setting/"
-	spec[s+"Nd_List_Select/Nd_Title/Label"]={"role":"source_text","text":"등록된 %s 컨텐츠 (%d/%d)" % [RESET_LABELS[_reset],registered.size(),runtime.todo_limit()]}
+	spec[s+"Nd_List_Select/Nd_Title/Label"]={"role":"source_text","text":"등록된 %s 콘텐츠 (%d/%d)" % [RESET_LABELS[_reset],registered.size(),runtime.todo_limit()]}
+	spec[s+"Nd_Title/Label"]={"role":"source_text","text":"콘텐츠 리스트"}
+	spec[s+"Nd_Event_Check/Label"]={"role":"source_text","text":"이벤트 콘텐츠 자동 등록"}
 	var can_reset: bool=not registered.is_empty()
 	spec[s+"Nd_List_Select/Btn_Reset"]={"activate":Callable(self,"_reset_list"),"displaystate":can_reset}
 	spec[s+"Nd_List_Select/Btn_Reset/Normal"]={"visible":can_reset}
@@ -432,7 +437,9 @@ func _fill_catalog(root: Node2D, out: Dictionary, runtime: Object, reads: Dictio
 		if not built.get("ok",false):return built
 		_place_badge(built.scene,row_out,"Panel/",row.entry,ROW_SETTING,reads)
 		_tree.add_row(list.content,ROW_SETTING,built.scene,index,list.size,2.0,reads)
-		_catalog_rows[int(row.entry.id)]={"scene":built.scene,"out":row_out}
+		# Fx_Select fades the registered mark in; a listed row shows its end.
+		if bool(row.registered):built.scene.seek_frame(SELECT_END)
+		_catalog_rows[int(row.entry.id)]={"scene":built.scene,"out":row_out,"registered":bool(row.registered)}
 	_scroll_setup(CATALOG_LIST,list,ROW_SETTING,catalog.size(),2.0)
 	return {"ok":true,"rows":catalog.size()}
 
@@ -449,6 +456,7 @@ func _fill_chosen(root: Node2D, out: Dictionary, runtime: Object, reads: Diction
 		var filled: bool=index<registered.size() and entries.has(int(registered[index]))
 		spec["Panel/Panel_Empty"]={"visible":true} if not filled else {"exclude":true}
 		spec["Panel/Panel_Normal"]={"visible":true} if filled else {"exclude":true}
+		spec["Panel_Empty/Label"]={"role":"source_text","text":"원하는 콘텐츠를 추가해주세요."}
 		spec["Panel_Empty/Label_Num"]={"role":"source_text","text":str(index+1)}
 		spec["Panel_Normal/Label_Num"]={"role":"source_text","text":str(index+1)}
 		spec["Panel_Empty/Img_Select"]={"exclude":true}
@@ -536,7 +544,12 @@ func _registration_changed() -> void:
 		return
 	var runtime: Object=_runtime()
 	var registered: Array=runtime.state.todo.custom.get(_reset,[])
-	for id: int in _catalog_rows:_apply(_catalog_rows[id].scene,_catalog_rows[id].out,{"Nd_Select/Img_Select":{"visible":id in registered}})
+	for id: int in _catalog_rows:
+		var held: Dictionary=_catalog_rows[id]
+		if bool(held.registered)==(id in registered):continue
+		held.registered=id in registered
+		_apply(held.scene,held.out,{"Nd_Select/Img_Select":{"visible":held.registered}})
+		if held.registered:held.scene.play(SELECT_CLIP,false)
 	var spec: Dictionary={}
 	_setting_spec(runtime,spec)
 	_apply(_scene,last_out,spec)

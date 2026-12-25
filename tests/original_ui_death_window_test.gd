@@ -145,6 +145,14 @@ func _installed(ui: String, sha: String) -> void:
 	check(_shown(window._row_scenes["2"],DEATH.SELECT_FX),"the picked row carries the original select light")
 	await _tap(window._row_scenes["1"],"Panel/Btn_Disabled")
 	check(window.last_result.selected=="1" and _states(window)=={"3":"Btn_Normal","2":"Btn_Normal","1":"Btn_Disabled"} and not _shown(body,amount),"a refused row can be picked but shows no cost")
+	# Adena came in while the list was open: the next press refills the rows.
+	service.refused=[]
+	await _tap(window._row_scenes["1"],"Panel/Btn_Disabled")
+	check(_states(window)=={"3":"Btn_Normal","2":"Btn_Normal","1":"Btn_Pressed"} and _shown(body,amount),"a row that can be paid by now is free and picked: "+str(_states(window)))
+	service.refused=["1"]
+	window._fill()
+	var texts: Array=window._content.find_children("*","Node2D",true,false).filter(func(n: Node) -> bool:return n.has_meta("source_text") and n.is_visible_in_tree()).map(func(n: Node) -> String:return str(n.get_meta("source_text").original_options.text))
+	check("복구 슬롯 +1 · 다이아 50" in texts,"the slot expansion row can be read: "+str(texts))
 	await _tap(body,"Nd_ExpRecoveryList/Nd_MoneyGemChange/Btn_MoneyGem")
 	check(window.currency()=="gem" and window._scene==frame and _shown(body,"Nd_ExpRecoveryList/Nd_MoneyGemChange/Nd_Gem") and _text(window._row_scenes["1"],"Btn_Disabled/Nd_Lock/Label")=="다이아가 부족합니다","화폐 변경 refills the list with the other currency")
 	await _tap(body,"Tab/Btn_ItemRecovery_Off")
