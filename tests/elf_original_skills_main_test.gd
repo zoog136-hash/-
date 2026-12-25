@@ -487,7 +487,7 @@ func guardian_stun() -> void:
 		elif target.stun_remaining <= 0.0: check(false, "a failed stun always calls the guardian")
 	evidence["guardian stun"] = [failed, stunned, hurt.min(), hurt.max(), longest.min(), longest.max()]
 	near(stunned, failed, base, "guardian stun lands")
-	check(hurt.min() >= least and hurt.max() <= most * 3 and longest.min() >= read_value(119862, "SpellDebuffMinDuration") and longest.max() <= read_value(119862, "SpellDebuffMaxDuration"), "40 + 10d10, 2 to 6 s: %s" % [evidence["guardian stun"]])
+	check(hurt.min() >= least and hurt.max() <= most * 6 and longest.min() >= read_value(119862, "SpellDebuffMinDuration") and longest.max() <= read_value(119862, "SpellDebuffMaxDuration"), "40 + 10d10 beside that of the stun itself, 2 to 6 s: %s" % [evidence["guardian stun"]])
 	var shown: Array = []
 	for i: int in 200:
 		skills.local_runtime.cooldowns.clear()
@@ -495,13 +495,14 @@ func guardian_stun() -> void:
 		if skills.local_runtime.cooldowns.has("guardian:stun"): break
 	check(shown.has(sprite(119862)) and shown.has(sprite(119862, "CasterEffectSpriteID")), "on the target and at the guardian: %s" % [shown])
 	check(is_equal_approx(float(skills.local_runtime.cooldowns["guardian:stun"]), float(SOURCE.row("SpellClass", 119862).CastDelay) / 1000.0), "every 10 s")
-	var again: int = 0
-	for i: int in 50: again += strike.call()
-	check(again == 0, "not again before that")
+	var struck := func() -> int: return int(skills.event_counts.get("approx_spell:" + str(catalog.record_for(GUARDIAN).id), 0))
+	var again: int = struck.call()
+	for i: int in 50: strike.call()
+	check(again > 0 and struck.call() == again, "not again before that")
 	skills.summons.clear()
 	skills.local_runtime.cooldowns.clear()
-	for i: int in 50: again += strike.call()
-	check(again == 0 and not skills.local_runtime.cooldowns.has("guardian:stun"), "nor without the guardian")
+	for i: int in 50: strike.call()
+	check(struck.call() == again and not skills.local_runtime.cooldowns.has("guardian:stun"), "nor without the guardian")
 
 func guardian_life() -> void:
 	arrange([GUARDIAN])

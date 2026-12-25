@@ -160,17 +160,40 @@ func prepare_estimate(record: Dictionary) -> void:
 	if rule.is_empty(): return
 	# The user explicitly authorized local estimates for these eight references.
 	# Mutate the existing dictionary so roster/UI/save identities remain shared.
-	record.merge(rule.runtime.duplicate(true), true)
-	record["estimated523"] = {"composition":rule.composition,"kind":rule.kind,"summary":rule.summary,"fields":rule.estimated_fields.duplicate()}
-	record["desc"] = str(rule.summary)
+	var runtime: Dictionary = rule.runtime.duplicate(true)
+	var summary: String = _estimate_rows(rule, runtime)
+	record.merge(runtime, true)
+	record["estimated523"] = {"composition":rule.composition,"kind":rule.kind,"summary":summary,"fields":rule.estimated_fields.duplicate()}
+	record["desc"] = summary
 	if bool(rule.new_reference_runtime):
 		var native_class := int(bindings.class_ids.get(str(record["class"]), -1))
 		for limit: Dictionary in profiles[str(record.id)].learn_limits:
 			if int(limit.ClassID) == native_class and not bool(limit.IsTutorialSpell): record["minimum_level"] = int(limit.CharacterMinLevel)
 		record["design_provenance"] = {}
-		for key: String in rule.runtime: record.design_provenance[key] = {"value":record[key],"status":"local_design","basis":"사용자 승인 · 누적523 8종 추정 구현"}
+		for key: String in runtime: record.design_provenance[key] = {"value":record[key],"status":"local_design","basis":"사용자 승인 · 누적523 8종 추정 구현"}
 	# Feed known native costs into the existing book/material UI as well as cast.
 	record.merge(apply_to(record.duplicate(true), str(record["class"]), false), true)
+
+## 추정: the spell a composition node picks is not in the tables, so its damage
+## and status are read from another original spell of the same effect
+## ("effect_spell": 엘리멘탈 스턴 45192 -> 45302, its copy for 매직 미러, the same
+## BuffClass 59742). Cost, reuse and range stay the record's own. Base step only.
+## Like 119862, the guardian's 엘리멘탈 스턴, it rolls the row's chance alone: the
+## damage always lands and no magic hit roll stands before the stun.
+## Without the original rows the rule's own numbers stay. Returns the summary.
+func _estimate_rows(rule: Dictionary, runtime: Dictionary) -> String:
+	var spell_id: int = int(rule.get("effect_spell", 0))
+	if spell_id <= 0 or SOURCE_ROWS.not_installed(): return str(rule.summary)
+	var child: Dictionary = original_status_child(spell_id)
+	var damage: Dictionary = original_damage_values(spell_id)
+	if not child.has("status_level_step") or damage.is_empty(): return str(rule.summary)
+	_write_status(runtime, child, child.modifiers.duplicate())
+	runtime["power"] = int(damage.base)
+	runtime["source_damage_dice"] = {"number":int(damage.number), "sides":int(damage.sides), "spell_id":spell_id, "damage_spell_id":int(damage.spell_id)}
+	runtime["source_hit_chance"] = 1.0
+	var percent := func(value: float) -> int: return roundi(value * 100.0)
+	return str(rule.effect_summary).format({"low":int(child.duration[0]), "high":int(child.duration[1]), "chance":percent.call(child.hit_chance), "step":percent.call(child.status_level_step),
+		"min":percent.call(child.status_chance_bounds[0]), "max":percent.call(child.status_chance_bounds[1])})
 
 ## Table-direct passive contract (docs/skill523_source_hold_report.md).
 ## Original BuffBonus type -> [existing skill stat() key, required Unit.Name].

@@ -65,6 +65,7 @@ func run(test) -> void:
 	follow_ups_wait_for_the_landing()
 	auto_and_follow_ups()
 	only_these_follow_ups_wait()
+	elemental_stun_on_its_copy()
 	base_level_rows()
 	movement_and_sight()
 	sight_meets_the_dark_resistance()
@@ -241,6 +242,57 @@ func only_these_follow_ups_wait() -> void:
 	var found: Array = leads.keys()
 	found.sort()
 	t.check(found == [91, 337, 343, 45132, 77641, 77651, 77661, 77671], "only these wait: %s" % [found])
+
+## 엘리멘탈 스턴 45192 picks its effect by a condition node; 45302, the same stun
+## for 매직 미러, states it. Cost, reuse and range are 45192's own.
+func elemental_stun_on_its_copy() -> void:
+	as_class("요정", ["엘리멘탈 스턴"], "활")
+	var stun: Dictionary = t.resolved("엘리멘탈 스턴")
+	var own: Dictionary = SOURCE.row("SpellClass", 45192)
+	if not t.check(stun.has("status_level_step") and stun.has("source_damage_dice"), "엘리멘탈 스턴 has the level step and the damage of 45302"): return
+	t.check(near_all([stun.status_chance, stun.status_level_step] + stun.status_chance_bounds + stun.duration_bounds,
+		[spell(45302, "SpellHitProbabilityBase") / 1000000.0, spell(45302, "SpellHitProbabilityMultiplier") / 100.0, spell(45302, "SpellHitProbabilityMin") / 1000000.0, spell(45302, "SpellHitProbabilityMax") / 1000000.0, spell(45302, "SpellDebuffMinDuration"), spell(45302, "SpellDebuffMaxDuration")]), "엘리멘탈 스턴: chance, level step, bounds and seconds of 45302")
+	t.check(int(stun.power) == int(spell(45302, "SpellDamageBase")) and int(stun.source_damage_dice.number) == int(spell(45302, "SpellDamageDiceNumber")) and int(stun.source_damage_dice.sides) == int(spell(45302, "SpellDamageDiceSpotCount")) and stun.attack_type == "magic", "its damage")
+	t.check(float(stun.cooldown) == float(own.CastDelay) / 1000.0 and int(stun.mp) == int(own.MPCost) and int(stun.items["명예 코인"]) == int(own.SpellMaterialItemAmount) and float(stun.range) == (float(own.CastRange) + spell(45192, "SpellRangeByWeapon", 3)) * 32.0, "reuse, MP, coins and range of 45192: %s" % [[stun.cooldown, stun.mp, stun.items, stun.range]])
+	t.check(not str(stun.desc).contains("추정") and not str(stun.desc).contains("{") and str(stun.desc).contains("60%"), "its text: %s" % stun.desc)
+	var target := monster()
+	var accuracy: float = t.skills.stat("stunAccuracy") / 100.0
+	for gap: int in [20, 1, 0, -5, -30]:
+		target.monster_level = int(t.world.level) - gap
+		var expected: float = clampf(stun.status_chance + 0.05 * gap + accuracy, stun.status_chance_bounds[0], stun.status_chance_bounds[1])
+		near(t.skills.status.chance(stun, target, t.world), expected, "엘리멘탈 스턴 %+d levels" % gap)
+	target.monster_level = int(t.world.level)
+	target.magic_resistance = 150 # no magic hit roll before the row's own chance
+	t.world.rng.seed = 523
+	var seen: Array = [0, 0, 0] # no damage, damage alone, both
+	var lasted: Array = []
+	for i: int in 400:
+		t.skills.status.clear()
+		target.stun_remaining = 0.0
+		target.hp = target.max_hp
+		cast_full("엘리멘탈 스턴", target)
+		if target.is_stunned(): lasted.append(target.stun_remaining)
+		seen[0 if target.hp == target.max_hp else 2 if target.is_stunned() else 1] += 1
+	t.evidence["엘리멘탈 스턴"] = seen + [lasted.min(), lasted.max()]
+	t.check(seen[0] == 0 and absf(seen[2] - 400.0 * (stun.status_chance + accuracy)) < 40.0, "the damage always lands, the stun by its chance: %s" % [seen])
+	t.check(lasted.min() >= stun.duration_bounds[0] and lasted.max() <= stun.duration_bounds[1] and lasted.max() > 4.5, "2 to 6 s: %s to %s" % [lasted.min(), lasted.max()])
+	var immune := monster()
+	immune.status_immunities = ["stun"]
+	immune.is_boss = true
+	var hurt: int = 0
+	for i: int in 40:
+		immune.hp = immune.max_hp
+		cast_full("엘리멘탈 스턴", immune)
+		hurt += int(immune.hp < immune.max_hp)
+		if immune.is_stunned(): t.check(false, "an immune boss is not stunned")
+	t.check(hurt == 40, "a target immune to stuns takes the damage: %d of 40" % hurt)
+	t.world.skill_cooldowns.clear()
+	t.world.skill_global_cooldown = 0
+	t.world.mp = t.world._effective_max_mp()
+	t.check(t.skills.auto_wants(t.record("엘리멘탈 스턴"), immune), "so auto casts it, as the other stuns with damage")
+
+static func near_all(actual: Array, expected: Array) -> bool:
+	return actual.size() == expected.size() and range(actual.size()).all(func(i: int) -> bool: return is_equal_approx(float(actual[i]), float(expected[i])))
 
 func base_level_rows() -> void:
 	as_class("요정", ["트리플 애로우", "트리플 애로우(스피릿)"], "활")
