@@ -9,7 +9,10 @@ const QA = preload("res://tests/qa_class_selection.gd")
 const PRESENCE = preload("res://tests/pack_presence.gd")
 const PASS_WINDOW = preload("res://scripts/ui/original_ui/source_main_pass_window.gd")
 const RETIRED = preload("res://scripts/loot/retired_runtime_items523.gd")
-const SEASON := 1798165021 # inside the purchase time of the season that starts 2026-12-23
+## Inside the purchase time of the season that starts 2026-12-23. The whole test
+## runs at this clock: the content service refuses a step older than the last
+## one, so a 출석 at the real time closed the 패스 as soon as that was later.
+const SEASON := 1798165021
 var world: Node
 var hud: Node
 var checks: int = 0
@@ -34,6 +37,7 @@ func start() -> void:
 	root.add_child(world)
 	current_scene = world
 	hud = world.hud
+	world.unconfirmed523.test_now = SEASON
 	await frames(6)
 	world.save_timer = -100000
 	world.set_process(false)
@@ -105,7 +109,6 @@ func attendance() -> void:
 
 func passes() -> void:
 	var service: RefCounted = world.unconfirmed523
-	service.test_now = SEASON
 	world.gold = 1000000000
 	world.inventory["다이아"] = 2999
 	world.mark_ownership_changed()
@@ -147,7 +150,6 @@ func passes() -> void:
 	world.queue_free()
 	await frames()
 	await start()
-	world.unconfirmed523.test_now = SEASON
 	await open("pass")
 	window = hud.original_main_ui_controller.feature_window("pass")
 	check([world.gold, int(world.inventory["다이아"])] == kept and bool(window.current().premium) and PASS_WINDOW.receivable(window.current()).is_empty(), "reload keeps the purchase and the received tiers")
