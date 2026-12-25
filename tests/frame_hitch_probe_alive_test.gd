@@ -13,6 +13,29 @@ func check(value: bool, label: String) -> void:
 		failures.append(label)
 		printerr("FRAME_HITCH_PROBE_ALIVE_FAIL: " + label)
 
+class Journals extends RefCounted:
+	var source_native_stack_uses: Variant = {"a":{}, "b":{}, "c":{}}
+	var source_native_stack_merges: Variant = {}
+	var source_quest_craft_receipts: Variant = {"d":{}}
+	var source_skill_book_receipts: Array = [{}, {}]
+	var quest_equipment_receipts: Variant = "malformed"
+
+class Owner extends Node:
+	var item_instances: Dictionary = {"a":{}, "b":{}}
+	var consumable_service: Variant = Journals.new()
+
+## Counts of the bag and the use journals, numbers only, in the exported report.
+func owned_rows() -> void:
+	var owner := Owner.new()
+	var rows: Dictionary = PROBE.world_fields(owner)
+	check(rows == {"bag_rows":2, "use_rows":3, "journal_rows":3, "ain_hud":"-"} or rows == {"bag_rows":2, "use_rows":3, "journal_rows":3}, "the heartbeat counts bag and journal rows: " + str(rows))
+	owner.free()
+	var known: Array = (load("res://scripts/consumable_service.gd") as Script).get_script_property_list().map(func(property: Dictionary) -> String: return str(property.name))
+	for name: String in PROBE.JOURNALS + ["source_native_stack_uses"]:
+		check(name in known, "the consumable service still has " + name)
+	var kept: Dictionary = REPORT_SESSION.clean_snapshot({"last_sample":{"bag_rows":2, "use_rows":3, "journal_rows":4}}).last_sample
+	check(kept == {"bag_rows":2, "use_rows":3, "journal_rows":4}, "the phone report keeps the row counts: " + str(kept))
+
 func _initialize() -> void:
 	var fields: Dictionary = PROBE.alive_fields("aden_world")
 	check(fields.get("map") == "aden_world", "the heartbeat names the map")
@@ -26,6 +49,7 @@ func _initialize() -> void:
 	var stub := Node.new()
 	check(PROBE.world_fields(stub).is_empty(), "a world without a field or renderer adds nothing")
 	stub.free()
+	owned_rows()
 	check(fields.has("objects"), "the heartbeat counts objects")
 	check(PROBE.frame_cap(20000, false, 0) == PROBE.IDLE_FPS, "no touch for 15 s and no auto hunting: idle frame cap")
 	check(PROBE.frame_cap(20000, true, 0) == PROBE.ACTIVE_FPS, "auto hunting keeps the full frame cap")

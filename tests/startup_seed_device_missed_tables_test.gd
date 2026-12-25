@@ -31,6 +31,8 @@ const REPORTED_TABLES: Array[String] = [
 	"ClanDonateWeeklyReward", "ClanMemberRankType", "ClanMemberRank", "ClanDonate", "BuffCardExperienceGrade", "BuffCardExperience", "ClanDonatePolicy", "ClanCreateGameClass",
 	# not from a report: 스태틱 필드 (static_field523.gd) reads them at its first cast
 	"BuffStack", "BuffStackBonus",
+	# not from a report: the sprite groups of 룬 마스터리 and of lasting states
+	"SpriteGroupData",
 	# not from a report: level_stat_points523.gd reads it for a level-up
 	"Experience",
 	# not from a report: elixir_extension523.gd reads it at the 확장 button

@@ -5,6 +5,9 @@
    "timeout": 600,
    "reason": "원본 팩 필요: 실제 Main에서 상점 구매·판매가 가방의 나머지 항목을 그대로 두고 저장 내용도 같은지 확인한다."
   },
+  "shop_under_draw_screen_main_test": {
+   "reason": "The draw screen over the original shop needs the original draw offers and both UI scenes: real touches at places of the shop below must open and close the draw on actual Main, and the shop must work afterwards. Without the pack only the kept place in the tree runs (partial)."
+  },
   "potion_use_signature_main_test": {
    "timeout": 600,
    "reason": "원본 팩 필요: 실제 Main에서 원본 물약을 한 개씩 쓰고, 가방 서명과 무게 표시가 전체를 다시 훑은 결과와 같은지 확인한다."
