@@ -1107,6 +1107,10 @@
   "schedule_gem_start_main_test": {
    "reason": "원본 스케줄 창에서 다이아 사냥터를 터치로 시작·취소하고, 다이아 부족·잠금·저장 실패·중지 뒤에는 내지 않으며 확인창에 보인 금액만 한 번 내는지 실제 Main에서 확인"
   },
+  "patch523_native_population_main_test": {
+   "timeout": 600,
+   "reason": "Needs the original bodies and definitions on actual Main: three kinds of ordinary monsters stand in their original 아덴 grounds with their original body and the checked latest523 definition, drawing them writes no save, and a beaten one leaves its place free until the same place brings its kind back."
+  },
   "schedule_every_ground_main_test": {
    "reason": "원본 스케줄 사냥터 80개를 마을과 다른 땅에서 모두 견적하고, 땅마다 하나씩 실제로 이동해 사냥을 시작하며, 비용은 이동에 성공했을 때만 한 번 내고, 던전 시간이나 하루 이용 시간이 끝나면 귀환해 다음 사냥터로 가는지 실제 Main에서 확인"
   }
