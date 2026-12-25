@@ -526,7 +526,9 @@ func open(parent: Node, item_reference: String, title: String, item_class_id: in
 	var picture: bool=false
 	if item_class_id>0 and not detail:
 		var located: Dictionary=NamedTree.locate(_scene,_out,"ND_ItemList/Slot/Sp_IconSample")
-		var info: Dictionary=SourceImages.describe_granted_item(item_class_id,title) if record.has("expedition_key") else SourceImages.describe_item_class(item_class_id,title)
+		# An item this game reads as an ordinary one keeps its picture although
+		# the original row says TestItem (APPROX_TEST_ITEMS, expedition rewards).
+		var info: Dictionary=SourceImages.describe_item_class(item_class_id,title) if _item_row(item_class_id,record).is_empty() else SourceImages.describe_granted_item(item_class_id,title)
 		if located.get("ok",false):
 			picture=NativeIcons.show_item(located.player,located.offset,info,hud)
 	var closer: bool=_attach_outside_closer()

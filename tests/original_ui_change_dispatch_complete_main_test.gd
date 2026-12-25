@@ -331,7 +331,7 @@ func test_item_rewards(window: RefCounted) -> void:
 	for id: int in ids:
 		window._loot_pressed(id)
 		var told: Dictionary = hud.original_main_ui_controller.item_tooltip().last_result
-		check(int(told.get("item_class_id", 0)) == id and told.get("picture", false) and not str(told.get("description", "")).is_empty() and not str(told.get("grade_color", "")).is_empty(), "the information of %d has its picture, text and grade: %s" % [id, str(told).left(200)])
+		check(int(told.get("item_class_id", 0)) == id and told.get("picture", false) and not str(told.get("description", "")).is_empty() and not str(told.get("grade_color", "")).is_empty(), "the information of %d has its picture, text and grade: %s" % [id, str(told).left(900)])
 		hud.original_main_ui_controller.close_item_tooltip()
 	if hud.original_main_ui_controller.item_tooltip_is_open(): hud.original_main_ui_controller.close_item_tooltip()
 	var taken: Dictionary = runtime.withdraw("116032:1:0", 1)
