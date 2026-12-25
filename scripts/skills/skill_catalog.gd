@@ -37,6 +37,12 @@ var approx_invokes: Array = []
 var two_handed_shield_types: Array = []
 ## Non-overlap BuffGroup ID -> priority of the passive whose speed counts in it.
 var _speed_priorities: Dictionary = {}
+## Skills whose own proc a learned passive of the same BuffGroup replaces
+## (브레이브 멘탈 2312 with 마스터 58131, group 1831).
+var superseded: Dictionary = {}
+## The move speed that comes back this many seconds after a fight
+## (NonCombatBuff, 어쏘리티 103841): [percent, seconds].
+var peace_speed: Array = []
 var stat_rebuild_count: int = 0
 const RELIC_LEVELS = preload("res://scripts/cards/relic_spell_levels.gd")
 const GUNNER523 = preload("res://scripts/skills/gunner_spells523.gd")
@@ -168,6 +174,7 @@ func configure(owner: Node) -> void:
 			if not relations.has(str(record.id)):relations[str(record.id)]={}
 			relations[str(record.id)]["requires_skill"]=required.duplicate()
 		REFERENCE_PROFILES523.install(record, public_profiles.get(str(record.id), {}), self)
+		drop_replaced_stats(record)
 		# Original 523 only (user rule 2026-12-08): a skill row bound to no
 		# original SpellClass row never runs, whatever profile unblocked it.
 		if not original_spell_bound(record):
@@ -668,6 +675,7 @@ func _resolve_uncached(record: Dictionary) -> Dictionary:
 	if result.has("other_gun_range") and world._current_weapon_type() != "라이플": result["range"] = float(result.other_gun_range)
 	source523.active_swap = spell_swaps()
 	result = source523.apply_to(result, job, native_upgrade)
+	source523.project_self_buff(result, job, int(world.level), source_weapon_type_id())
 	_replace_cost_and_mana(result)
 	for patch: Dictionary in public_upgrades:
 		result.merge(patch, true)
@@ -682,6 +690,7 @@ func _resolve_uncached(record: Dictionary) -> Dictionary:
 	# 피닉스: its form for the held weapon, "0" for every other one.
 	if result.has("weapon_forms523"): result.merge(result.weapon_forms523.get(str(source_weapon_type_id()), result.weapon_forms523["0"]), true)
 	_replace_spell(result, job)
+	if str(result.get("progression523", {}).get("kind", "")) == "attack_change": source523.attack_change(result, int(result.source523.spell_id), source523.active_swap)
 	# Self-made name-matched boosts (reference_boost_skills, fairy master +25
 	# heal / +12 MP) have no original basis and are not applied (user rule
 	# 2026-12-08).
@@ -733,7 +742,7 @@ func _replace_spell(result: Dictionary, job: String) -> void:
 	var bonus: Dictionary = result.get("range_by_weapon523", {})
 	if not bonus.is_empty():
 		result["range"] = float(result.get("range", 0)) + 32.0 * float(int(bonus.get(source_weapon_type_id(), 0)) + int(bonus.get(0, 0)))
-	if result.has("level_rows523"): result["stats"] = SOURCE523.buff_level_stats(result.get("stats", {}), result.level_rows523, int(world.level))
+	if result.has("source_approx523_active"): source523.project_self_buff(result, job, int(world.level), source_weapon_type_id())
 
 static func _can_add_static_stats(fields: Dictionary) -> bool:
 	return fields.get("mode", "") == "stats" or fields.has("stats") or fields.has("source_approx523") or fields.has("id")
@@ -758,6 +767,10 @@ func _ensure_stat_index() -> void:
 	approx_invokes.clear()
 	two_handed_shield_types.clear()
 	_speed_priorities.clear()
+	superseded.clear()
+	_passive_group_stats.clear()
+	_passive_group_ranks.clear()
+	peace_speed.clear()
 	stat_rebuild_count+=1
 	# TWILIGHT 근사 passives (data/skills/source_approx523.json): a non-overlap
 	# original BuffGroup keeps only its highest-priority learned passive.
@@ -765,7 +778,18 @@ func _ensure_stat_index() -> void:
 	var approx_weapon: int = source_weapon_type_id()
 	var job: String = str(world.job_class)
 	var upgrade_ancestors := _static_stat_upgrade_ancestors()
+	var amplifiers: Array = []
+	# Prerequisites of single parts: a spirit or awakening skill of another
+	# group is kept but not in use.
+	var in_use: Dictionary = learned.duplicate()
+	for id: String in learned:
+		if by_id.has(id) and school_locked(by_id[id]): in_use.erase(id)
 	for record: Dictionary in possible_owned_records():
+		# The passive an active skill brings (ActiveSpellPassiveSpellClassID)
+		# is on while the skill is learned, whatever weapon its cast needs.
+		if record.has("source_active_passive523") and owned(record) and not level_locked(record) and not school_locked(record) \
+				and record.source_active_passive523.get("requires",[]).all(func(id: String) -> bool: return int(in_use.get(id,0))>0):
+			_group_parts(approx_groups, str(record.id), record.source_active_passive523, approx_weapon, in_use)
 		# A cast-only record gets its full projection on demand. Upgrades and
 		# original progression can supply a passive even if the base mode differs.
 		var local_design: bool = bool(record.get("local_design", false))
@@ -774,8 +798,6 @@ func _ensure_stat_index() -> void:
 		var may_project_stats: bool = upgrade_ancestors.has(str(record.id)) or record.get("mode", "") == "stats" or reference_stats \
 			or record.has("source_approx523") or source523.may_project_static_stats(str(record.id)) \
 			or _can_add_static_stats(record.get("class_costs", {}).get(job, {}))
-		if record.has("active_passive523") and owned(record):
-			_index_approx_passive(approx_groups, str(record.id), record.active_passive523, approx_weapon)
 		if not (local_design or may_project_stats) or not enabled(record): continue
 		if local_design:
 			static_speed=maxf(static_speed,float(record.get("passive_speed",1)))
@@ -785,10 +807,9 @@ func _ensure_stat_index() -> void:
 		if resolved.has("source_approx523"):
 			var spec: Dictionary=resolved.source_approx523
 			if not spec.get("requires",[]).all(func(required: String) -> bool: return int(learned.get(required,0))>0):continue
-			var projected: Dictionary = SOURCE523.approx_values(_owned_part(spec),int(world.level),approx_weapon)
+			var projected: Dictionary = {}
 			for row: Dictionary in spec.get("rows",[]):
 				if row.stat == "canEquipWithTwoHanded": two_handed_shield_types.append_array(row.weapons if not row.weapons.is_empty() else spec.weapons)
-			projected.merge(resolved.get("reference_upgrade_stats", {}), true)
 			# A basic passive's own `stats` hold only the relic / skill card
 			# increments over the base rows (relic_spell_effects.project).
 			if record.has("basic_original523") and (spec.weapons.is_empty() or approx_weapon in spec.weapons):
@@ -796,8 +817,9 @@ func _ensure_stat_index() -> void:
 					# `speed` is a multiplier (1.0 + increment), the rows are percents.
 					if key == "speed": projected["moveSpeedPct"] = float(projected.get("moveSpeedPct",0.0)) + (float(resolved.stats[key]) - 1.0) * 100.0
 					else: projected[key] = float(projected.get(key,0.0)) + float(resolved.stats[key])
-			_index_approx_passive(approx_groups,str(record.id),spec,approx_weapon,projected)
+			_group_parts(approx_groups, str(record.id), spec, approx_weapon, in_use, projected, resolved.get("reference_upgrade_stats", {}))
 			continue
+		if str(resolved.mode)=="amplify": amplifiers.append(str(record.id))
 		if str(resolved.mode)!="stats" and not reference_stats:continue
 		static_speed=maxf(static_speed,float(resolved.get("stats",{}).get("speed",1)))
 		var stats: Dictionary=resolved.get("stats",{})
@@ -818,47 +840,67 @@ func _ensure_stat_index() -> void:
 				if not weighted_stat_entries.has(key):weighted_stat_entries[key]=[]
 				weighted_stat_entries[key].append({"minimum":float(condition.weight_min_percent),"value":value})
 			else:static_stat_totals[key]=float(static_stat_totals.get(key,0.0))+value
-	var group_best: Dictionary = _best_passive_groups(approx_groups)
 	for group_key: String in approx_groups:
 		var chosen: Dictionary=approx_groups[group_key].entry
 		if group_key.begins_with("group:") and ["moveSpeedPct","attackSpeed","castSpeed"].any(func(key: String) -> bool: return float(chosen.stats.get(key,0.0)) > 0.0):
 			_speed_priorities[int(group_key.trim_prefix("group:"))] = int(approx_groups[group_key].rank[0])
-		_drop_replaced_rows(chosen, group_best)
-		if not chosen.stats.is_empty(): _passive_detail_entries[str(chosen.id)]={"stats":chosen.stats,"conditions":{},"aura":0}
+		if group_key.begins_with("group:"):
+			_passive_group_stats[int(group_key.trim_prefix("group:"))] = chosen.stats
+			_passive_group_ranks[int(group_key.trim_prefix("group:"))] = int(approx_groups[group_key].rank[0])
+		if not chosen.stats.is_empty():
+			var shown: Dictionary = _passive_detail_entries.get(str(chosen.id),{}).get("stats",{}).duplicate()
+			for key: String in chosen.stats:
+				if not key.begins_with("counterIgnore"): shown[key] = float(shown.get(key,0.0)) + float(chosen.stats[key])
+			_passive_detail_entries[str(chosen.id)]={"stats":shown,"conditions":{},"aura":0}
 		for key: String in chosen.stats:
 			if key=="moveSpeedPct":static_speed=maxf(static_speed,1.0+float(chosen.stats[key])/100.0)
-			else:static_stat_totals[key]=float(static_stat_totals.get(key,0.0))+float(chosen.stats[key])
+			else:static_stat_totals[key]=joined(key,float(static_stat_totals.get(key,0.0)),float(chosen.stats[key]))
 		for invoke: Dictionary in chosen.invokes:
 			var copy: Dictionary=invoke.duplicate(true)
 			copy["skill_id"]=str(chosen.id)
-			approx_invokes.append(copy)
+			if str(copy.kind)=="peace_speed":peace_speed=[float(copy.percent),float(copy.seconds)]
+			else:approx_invokes.append(copy)
+	for id: String in amplifiers:
+		var group: Dictionary=source523.buff_group_of(id)
+		if not group.is_empty() and approx_groups.has("group:%d" % int(group.id)) and int(approx_groups["group:%d" % int(group.id)].rank[0])>int(group.priority):superseded[id]=true
 
-## A learned approximated passive in the stat index: a non-overlap BuffGroup
-## keeps its highest priority. `projected`: its stats when already read.
-func _index_approx_passive(groups: Dictionary, id: String, spec: Dictionary, weapon: int, projected: Variant = null) -> void:
-	if not spec.get("requires",[]).all(func(required: String) -> bool: return int(learned.get(required,0)) > 0): return
-	var own: Dictionary = _owned_part(spec)
-	var entry: Dictionary = {"id":id, "stats":projected if projected is Dictionary else SOURCE523.approx_values(own,int(world.level),weapon),
-		"rows":SOURCE523.approx_level_rows(own.get("rows",[]),int(world.level),weapon,spec.get("weapons",[])),
-		"invokes":SOURCE523.approx_level_rows(own.get("invokes",[]),int(world.level),weapon,spec.get("weapons",[]))}
-	var group: Dictionary = spec.get("group",{})
-	# An active skill's always-on part has its own key: the skill may also
-	# have an entry of its own.
-	var key: String = (id if projected is Dictionary else id + ":passive") if group.is_empty() or bool(group.get("overlap",true)) else "group:%d" % int(group.id)
-	if key.begins_with("group:"): entry["group"] = [int(group.id), int(group.get("priority",0))]
-	var rank: Array = [int(group.get("priority",0)),int(group.get("buff_id",0))]
-	if not groups.has(key) or rank > groups[key].rank: groups[key] = {"rank":rank,"entry":entry}
+## An estimated number whose original row counts instead
+## (basic_passives.beside, drop) leaves the record and its upgrade patch.
+## So does a made-up cast value of a stat that is always on (세인트 이뮨 홀드
+## 내성 93644, 헤라클레스 STR 89372).
+func drop_replaced_stats(record: Dictionary) -> void:
+	var spec: Dictionary = record.get("source_active_passive523",{})
+	var names: Array = spec.get("drop",[]).duplicate()
+	if str(record.get("activation","")) == "active" and not spec.is_empty() and spec.weapons.is_empty() and spec.requires.is_empty():
+		for entry: Dictionary in spec.rows:
+			if int(entry.level) == 0 and entry.weapons.is_empty() and not entry.has("requires"): names.append(str(entry.stat))
+	for stat_name: String in names:
+		record.get("stats",{}).erase(stat_name)
+		relations.get(str(record.id),{}).get("patch",{}).get("stats",{}).erase(stat_name)
 
-## A passive whose rows have their own prerequisites or an upgrade
-## (basic_passives.direct), narrowed to what the character has learned.
-func _owned_part(spec: Dictionary) -> Dictionary:
-	var rows: Array = SOURCE523.approx_owned_rows(spec, learned)
-	var invokes: Array = SOURCE523.approx_owned_entries(spec.get("invokes",[]), learned)
-	if is_same(rows, spec.rows) and is_same(invokes, spec.get("invokes",invokes)): return spec
-	var part: Dictionary = spec.duplicate(false)
-	part["rows"] = rows
-	part["invokes"] = invokes
-	return part
+## Two sources of one stat add up; ChangeWeaponAttackRange states the range
+## itself, so the longest counts (체인소드 마스터리 3 under (임팩트) 4).
+static func joined(key: String, held: float, more: float) -> float:
+	return maxf(held, more) if key.begins_with("weaponRange") and not key.begins_with("weaponRangeAdd") else held + more
+
+## Each separate buff of a learned passive as one candidate: its own
+## non-overlap BuffGroup keeps only the highest priority across all skills. A
+## buff whose weapon or level is not met is not worn and takes no group.
+## `added`: increments over the passive's own rows; `patch`: values instead.
+func _group_parts(groups: Dictionary, id: String, spec: Dictionary, weapon: int, in_use: Dictionary, added: Dictionary = {}, patch: Dictionary = {}) -> void:
+	var index: int = 0
+	for part: Dictionary in SOURCE523.approx_parts(spec, in_use):
+		var stats: Dictionary = SOURCE523.approx_values({"rows":part.rows,"weapons":spec.get("weapons",[])}, int(world.level), weapon)
+		if index == 0:
+			stats.merge(patch, true)
+			for key: String in added: stats[key] = float(stats.get(key,0.0)) + float(added[key])
+		index += 1
+		var invokes: Array = SOURCE523.approx_level_rows(part.invokes, int(world.level), weapon, spec.get("weapons",[]))
+		if stats.is_empty() and invokes.is_empty(): continue
+		var group: Dictionary = part.group
+		var key: String = "%s#%d" % [id, index] if group.is_empty() or bool(group.get("overlap",true)) else "group:%d" % int(group.id)
+		var rank: Array = [int(group.get("priority",0)), int(group.get("buff_id",0))]
+		if not groups.has(key) or rank > groups[key].rank: groups[key] = {"rank":rank,"entry":{"id":id,"stats":stats,"invokes":invokes}}
 
 ## BuffGroupPriority of the learned passive that gives speed now in this
 ## original BuffGroup, 0 when none does.
@@ -866,39 +908,13 @@ func speed_passive_priority(group_id: int) -> int:
 	_ensure_stat_index()
 	return int(_speed_priorities.get(group_id, 0))
 
-## One non-overlap BuffGroup across learned passives: a row of a bundle
-## (타이탄(라이징) 61721, group 1543, priority 2) replaces the passive that holds
-## the group (타이탄 : 매직 61451, priority 1). {group: highest priority}.
-var _passive_group_stats: Dictionary = {}
-func _best_passive_groups(groups: Dictionary) -> Dictionary:
-	var best: Dictionary = {}
-	for key: String in groups:
-		var entry: Dictionary = groups[key].entry
-		for part: Dictionary in entry.rows + entry.invokes:
-			var group: Array = part.get("group", entry.get("group", []))
-			if not group.is_empty(): best[int(group[0])] = maxi(int(best.get(int(group[0]),-1)), int(group[1]))
-	_passive_group_stats.clear()
-	return best
-
-func _drop_replaced_rows(entry: Dictionary, best: Dictionary) -> void:
-	var lost: Dictionary = {}
-	for row: Dictionary in entry.rows:
-		var group: Array = row.get("group", entry.get("group", []))
-		if group.is_empty(): continue
-		var totals: Dictionary = lost
-		if int(group[1]) >= int(best[int(group[0])]):
-			if not _passive_group_stats.has(int(group[0])): _passive_group_stats[int(group[0])] = {}
-			totals = _passive_group_stats[int(group[0])]
-		totals[str(row.stat)] = float(totals.get(str(row.stat),0.0)) + float(row.value)
-	lost.erase("moveSpeedPct") # the fastest counts, never a sum
-	if not lost.is_empty():
-		entry["stats"] = entry.stats.duplicate()
-		for key: String in lost: entry.stats[key] = float(entry.stats.get(key,0.0)) - float(lost[key])
-	entry["invokes"] = entry.invokes.filter(func(invoke: Dictionary) -> bool:
-		var group: Array = invoke.get("group", entry.get("group", []))
-		return group.is_empty() or int(group[1]) >= int(best[int(group[0])]))
-
 ## What the learned passives of one non-overlap BuffGroup add to the stats now.
+var _passive_group_stats: Dictionary = {}
+var _passive_group_ranks: Dictionary = {}
+func passive_group_priority(group_id: int) -> int:
+	_ensure_stat_index()
+	return int(_passive_group_ranks.get(group_id, -1))
+
 func passive_group_stats(group_id: int) -> Dictionary:
 	_ensure_stat_index()
 	return _passive_group_stats.get(group_id, {})
