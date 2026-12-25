@@ -60,7 +60,8 @@ func _run() -> void:
 	# 12 + 74 -> 7 + 28 (2026-12-23): the 45 수련의 서, 기사단의 증표 #215394,
 	# three 카탈리스트 and two 염령의 장갑 have an original use here again.
 	# 28 -> 24 (2026-12-24): so have the four 속성 무기 강화 주문서 (각인).
-	ck(REMOVED.INVEN_ONLY.size() == 7 and REMOVED.NO_OWNER.size() == 24, "the decision lists 7 + 24 items (+2 kept by substitute)")
+	# 24 -> 23 (2026-12-24): and 그랑카인의 신탁서 #352344.
+	ck(REMOVED.INVEN_ONLY.size() == 7 and REMOVED.NO_OWNER.size() == 23, "the decision lists 7 + 23 items (+2 kept by substitute)")
 	for id: int in KEPT_WALLETS: ck(not REMOVED.item(id), "kept wallet/owner %d is not removed" % id)
 	# The box substitutes are kept apart from the craft list (a bake producer
 	# input) on purpose; every box pair must equal the craft pair. Read as a
@@ -222,11 +223,8 @@ func _run() -> void:
 				if REMOVED.item(int(record.get("source_item_class_id", 0))): removed_names.append(key)
 			evidence["bag_open"] = {"box":box_name, "added":added, "message":str(w.hud.message_label.text)}
 			ck(int(w.inventory.get(box_name, 0)) == int(before[box_name]) - 1 and not added.is_empty() and removed_names.is_empty(), "an actual bag opening lands only kept items: %s" % str(evidence.bag_open))
-	if ck(shrunk_select > 0, "a selection box lost removed entries"):
-		var spec: Dictionary = CASH.definition(shrunk_select)
-		var offered: Array = CASH.options(spec, class_id).map(func(e: Dictionary) -> int: return int(e.item_class_id))
-		evidence["select"] = {"id":shrunk_select, "name":CASH.label(shrunk_select), "offered":offered.size()}
-		ck(offered.all(func(id: int) -> bool: return not REMOVED.item(id)), "the selection box offers only kept entries")
+	# Since 2026-12-24 (그랑카인의 신탁서) every selection box has its original rows.
+	ck(shrunk_select == 0, "no usable selection box lacks an original row: %d" % shrunk_select)
 	# 3b. The 드래곤의 다이아몬드 boxes stay and give the kept substitute
 	# (user decision 2026-12-08, cash_box_removed523.KEPT_SUBSTITUTES), in the rows' amounts.
 	for box: int in [265778, 245961]:
@@ -323,20 +321,22 @@ func _run() -> void:
 		w._load_game(true)
 		w.field_population.set_process(false); w.player.set_physics_process(false)
 		ck(not w.inventory.has(str(plain.name)) and int(w.weapon_mastery.balance(1814)) == tickets + 3, "the mastery screen counts the 3 held tickets: %d -> %d" % [tickets, int(w.weapon_mastery.balance(1814))])
-	# 4c. And 기사단의 증표 #215394: the load makes a held plain stack the
-	# original stack the crafts take.
-	var token: Dictionary = {}
-	for record: Variant in w.catalog_db.get("아이템", []):
-		if record is Dictionary and str(record.get("sourceId", "")) == "cash523:215394": token = record; break
-	var token_native: Dictionary = CASH.native_record(w, 215394)
-	if ck(not token.is_empty() and not token_native.is_empty(), "the old record cash523:215394 stays registered"):
-		var tokens: int = int(w.inventory.get(str(token_native.name), 0))
-		w.inventory[str(token.name)] = 700
-		ck(w._save_game(true) == OK, "an old save holding cash523:215394 ×700 commits")
-		w.inventory.erase(str(token.name))
+	# 4c. And 기사단의 증표 #215394 and 그랑카인의 신탁서 #352344: the load makes a
+	# held plain stack the original stack the crafts and the bag use take.
+	for id: int in [215394, 352344]:
+		var plain_row: Dictionary = {}
+		for record: Variant in w.catalog_db.get("아이템", []):
+			if record is Dictionary and str(record.get("sourceId", "")) == "cash523:%d" % id: plain_row = record; break
+		var native_row: Dictionary = CASH.native_record(w, id)
+		if not ck(not plain_row.is_empty() and not native_row.is_empty(), "the old record cash523:%d stays registered" % id): continue
+		var amount: int = 700 if id == 215394 else 3
+		var units: int = int(w.inventory.get(str(native_row.name), 0))
+		w.inventory[str(plain_row.name)] = amount
+		ck(w._save_game(true) == OK, "an old save holding cash523:%d ×%d commits" % [id, amount])
+		w.inventory.erase(str(plain_row.name))
 		w._load_game(true)
 		w.field_population.set_process(false); w.player.set_physics_process(false)
-		ck(not w.inventory.has(str(token.name)) and int(w.inventory.get(str(token_native.name), 0)) == tokens + 700, "the 700 held become %s: %d" % [token_native.name, int(w.inventory.get(str(token_native.name), 0))])
+		ck(not w.inventory.has(str(plain_row.name)) and int(w.inventory.get(str(native_row.name), 0)) == units + amount, "the %d held become %s: %d" % [amount, native_row.name, int(w.inventory.get(str(native_row.name), 0))])
 	w.queue_free()
 	await process_frame
 	finish()

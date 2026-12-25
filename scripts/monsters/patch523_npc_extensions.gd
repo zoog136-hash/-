@@ -200,6 +200,8 @@ func healing(amount: int, potion: bool) -> int:
 	# stated in the tables.
 	var alignment: Variant = service.world.get("alignment_buff") if potion and service.world != null else null
 	if alignment is Object: raw = minf(1000000.0, raw + alignment.potion_decrease())
+	# HPPotionDecreaseResist (리커버리 아머): that many points of the decrease are undone.
+	if potion and raw > 0 and service.world.get("original_skills") != null: raw = maxf(0,raw-service.world.original_skills.hit_stat("potionDecreaseResistPct")*10000.0)
 	if raw <= 0.0: return maxi(0,amount)
 	var result: int = (maxi(0,amount)*(1000000-int(raw)))/1000000
 	return result if enabled and reverse_healing and not potion else maxi(0,result)
@@ -392,9 +394,11 @@ func before_damage(actor: Node, amount: int, kind: String) -> int:
 			var chance: float = clampf(float(invoke.edge.bonus.Value)/1000000.0,0,1)
 			if service.world.rng.randf() >= chance: continue
 			if service.world.original_skills != null and service.world.original_skills.gunner.ignores_counter(actor,int(r.ID),packet): continue
+			var skills: Variant = service.world.get("original_skills")
+			if skills != null and skills.counter_avoided(int(r.ID)): return reduced
 			# Formula order/rounding is explicitly host policy, raw parameters retained.
 			reduced = maxi(0,int(float(reduced)*(1.0-clampf(float(r.Param2)/1000000.0,0,1))))
-			var reflection: int = maxi(0,int(float(amount)*float(r.Param1)/1000000.0*reaction_scale))
+			var reflection: int = maxi(0,int(float(amount)*float(r.Param1)/1000000.0*reaction_scale*(skills.counter_damage_left() if skills != null else 1.0)))
 			var generation: int = int(service.world.combat_generation)
 			reaction_depth += 1
 			if reflection > 0: service.world.apply_patch523_secondary_damage(reflection,"카운터 반사")

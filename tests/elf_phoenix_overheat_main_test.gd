@@ -473,8 +473,7 @@ func detour() -> void:
 			break
 	if not check(from.is_finite(), "two points with an obstacle between"): return
 	world.player.global_position = from
-	# The frames are stopped: the view goes along, as only a drawn target is shot.
-	world.player.camera.reset_smoothing()
+	world.player.camera.reset_smoothing() # a weapon reaches only what is on the screen
 	world.player.camera.force_update_scroll()
 	var target: TwilightMonster = spawn(to - from)
 	world.selected_monster = target

@@ -14,7 +14,7 @@ const SUPPLY = preload("res://scripts/loot/patch523_item_inventory.gd")
 const TOP = preload("res://scripts/ui/original_ui/source_main_menu_bindings.gd")
 const POTION := 380
 ## Every section the menu and the NPCs open.
-const SECTIONS: Array[String] = ["settings","titles","emblems","guardians","half_elixir","monsterbook523","totems","weapon_mastery","attendance","post","pass","pvp_book","auto","memory_places","forge523","quick_change523","quick_summon523","card_fusion","card_collections","skill_card523","card_swap523","doll_explore","shop","exchange","warehouse","crafting","clan523","domination_stone","skills","character","quests","map","source_dungeons","enhance","refine523","log","menu","변신","아이템","death523"]
+const SECTIONS: Array[String] = ["settings","titles","emblems","guardians","half_elixir","monsterbook523","totems","weapon_mastery","attendance","post","pass","pvp_book","ranking","auto","memory_places","forge523","quick_change523","quick_summon523","card_fusion","card_collections","skill_card523","card_swap523","doll_explore","shop","exchange","warehouse","crafting","clan523","domination_stone","skills","character","quests","map","source_dungeons","enhance","refine523","log","menu","변신","아이템","death523"]
 
 class Store extends RefCounted:
 	var characters: Array[Dictionary] = []

@@ -97,7 +97,10 @@ static func install(catalog) -> void:
 		for upgrade: String in entry.get("upgrades_add", {}):
 			if catalog.relations.get(upgrade, {}).has("patch"): catalog.relations[upgrade].patch.merge(entry.upgrades_add[upgrade], true)
 		for upgrade: String in entry.get("upgrades", {}):
-			if catalog.relations.get(upgrade, {}).has("patch"): catalog.relations[upgrade]["patch"] = entry.upgrades[upgrade].duplicate(true)
+			if catalog.relations.get(upgrade, {}).has("patch"):
+				catalog.relations[upgrade]["patch"] = entry.upgrades[upgrade].duplicate(true)
+				catalog.drop_replaced_stats(catalog.by_id.get(upgrade, {}))
+		catalog.drop_replaced_stats(record)
 
 ## Stats of a passive whose original BuffGroup keeps one tier only: the highest
 ## one whose other skill is learned. The caller has just read catalog.stat.

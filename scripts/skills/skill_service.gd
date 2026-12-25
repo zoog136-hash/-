@@ -95,6 +95,7 @@ func configure(owner: Node) -> void:
 	original_procs.configure(self)
 	attack_forms.configure(self)
 	gunner.configure(self)
+	status.on_target_died = _source_target_died
 
 func clear() -> void:
 	elf523.clear()
@@ -183,6 +184,8 @@ func tick(delta: float) -> void:
 		var target: Node = marks[key].target.get_ref()
 		if not Status.same_life(marks[key], target) or target.dead or float(marks[key].remaining) <= 0: marks.erase(key)
 	if _urakan.active: _urakan.tick(self,delta)
+	_tick_buff_rules(delta)
+	var ended: bool = false
 	for name: String in world.active_skill_buffs.keys():
 		var buff: Dictionary = world.active_skill_buffs[name]
 		var id := str(buff.get("skill_id", ""))
@@ -193,11 +196,15 @@ func tick(delta: float) -> void:
 			buff["drain_clock"] = float(buff.get("drain_clock", 0)) + delta
 			if float(buff.drain_clock) >= 1:
 				buff.drain_clock -= 1
-				world.mp = maxi(0, world.mp - maxi(1, int(ceil(world._effective_max_mp() * drain))))
+				world.mp = maxi(0, world.mp - maxi(maxi(1, int(buff.get("drain_mp_min", 1))), int(ceil(world._effective_max_mp() * drain))))
 				if world.mp <= 0: world.active_skill_buffs.erase(name)
-		if not world.active_skill_buffs.has(name): vfx.remove_persistent(id)
+		if not world.active_skill_buffs.has(name):
+			vfx.remove_persistent(id)
+			ended = true
 		elif bool(buff.get("reference_stationary", false)) and world.player.global_position.distance_squared_to(buff.reference_origin) > 49:
 			world.active_skill_buffs.erase(name)
+			ended = true
+	if ended: _buffs_changed() # its speed and look go with it
 	stage = FRAME_HITCH.detail_next("skills.timers", stage)
 	refresh_buff_visuals()
 	FRAME_HITCH.detail("skills.buff_visuals", stage)
@@ -263,16 +270,26 @@ func refresh_buffs_after_learning(learned_id: String) -> void:
 		var skill := catalog.resolve(base)
 		buff["skill_stats"] = skill.get("stats", {}).duplicate(true)
 		buff["speed"] = float(buff.skill_stats.get("speed", 1))
+	hit_stats_dirty = true
 
 func refresh_relic_buffs() -> void:
 	var signature: String = catalog._projection_signature()
 	if signature == relic_buff_signature: return
 	relic_buff_signature = signature
-	for buff: Dictionary in world.active_skill_buffs.values():
+	hit_stats_dirty = true
+	for name: String in world.active_skill_buffs:
+		var buff: Dictionary = world.active_skill_buffs[name]
 		var base: Dictionary = catalog.record_for(str(buff.get("skill_id", "")))
-		if base.is_empty() or not catalog.RELIC_LEVELS.EFFECTS.needs_buff_refresh(base): continue
+		if base.is_empty() or name.contains(" (발동") or not (catalog.RELIC_LEVELS.EFFECTS.needs_buff_refresh(base) or buff.has("source_buff_class_id")): continue
 		var skill: Dictionary = catalog._resolved_reference(base)
-		buff["skill_stats"] = skill.get("stats", {}).duplicate(true)
+		# A weapon or level row of the original buff may count differently now:
+		# 버서커스 (54513, staff) gives nothing while another weapon is held. A
+		# second buff worn under the same skill keeps its own rows.
+		if skill.has("source_self_buff523"):
+			if int(buff.get("source_buff_class_id", skill.source_self_buff523.buff_id)) != int(skill.source_self_buff523.buff_id): continue
+		elif not catalog.RELIC_LEVELS.EFFECTS.needs_buff_refresh(base): continue
+		if buff.has("still_stats"): buff["still_stats"] = skill.get("stats", {}).duplicate(true); continue
+		buff["skill_stats"] = local_runtime.berserk_stats(skill) if str(skill.get("local_kind", "")) == "berserk" else skill.get("stats", {}).duplicate(true)
 		buff["speed"] = float(buff.skill_stats.get("speed", 1))
 	# Never extend remaining time, cast, spend, heal or write a save on refresh.
 	world.hp = mini(world.hp, world._effective_max_hp())
@@ -300,7 +317,152 @@ func haste_outranked(buff: Dictionary) -> bool:
 	if not buff.has("skill_id") or world.get("equipment_buff523") == null or world.equipment_buff523.speed_priority(27) <= 0: return false
 	var id: String = str(buff.skill_id)
 	if not _buff_classes.has(id): _buff_classes[id] = ORIGINAL_DEFENSE.spell_buff_class(int(catalog.source523.bindings.get("skills", {}).get(id, {}).get("spell_id", 0)))
-	return world.speed_buff_outranked(_buff_classes[id])
+	return world.speed_buff_outranked(_buff_classes[id], "worn") # its own speed never outranks it
+
+## Keys only a few original rows give (critical damage, reduction ignore, attack
+## range ...) and every hit asks for: their totals over the learned passives and
+## the worn skill buffs, made again only when one of those changes. Empty for a
+## character without any, so a hit asks once and is done.
+const HIT_STATS: Array[String] = ["reductionIgnore","meleeReductionIgnore","rangedReductionIgnore","magicReductionIgnore",
+	"reductionIgnorePct","meleeReductionIgnorePct","rangedReductionIgnorePct","magicReductionIgnorePct",
+	"meleeCritDamage","rangedCritDamage","magicCritDamage","elementFlat_fire","elementFlat_water","elementFlat_wind","elementFlat_earth",
+	"undeadDamageMax","meleeDamageVsStunned","attackDrainHp","finalBlowChance","finalBlowScale","magicShieldPierce","potionDecreaseResistPct",
+	"poisonDamageReductionPct","hitHealPct","counterEvadePct","voidEvasion_melee","voidEvasion_ranged","weaponRangeAll"]
+const HIT_STAT_FAMILIES: Array[String] = ["weaponRange","scytheDistanceDamage","counterIgnore"]
+var hit_stats_dirty: bool = true
+## The cells an original row gives the held weapon (0: none), and cells on top.
+var weapon_range: Vector2i = Vector2i.ZERO
+var _hit_stats: Dictionary = {}
+var _hit_stats_worn: Dictionary = {}
+var _hit_stats_count: int = -1
+var _hit_stats_build: int = -1
+var _hit_stats_revision: int = -1
+var _hit_stats_learned: int = -1
+var _hit_stats_weapon: Variant = null
+
+func hit_stats() -> Dictionary:
+	var index: Catalog = catalog
+	# The same check as the index's own, without its signature hashes.
+	if not hit_stats_dirty and _hit_stats_build == index.stat_rebuild_count and _hit_stats_revision == index.revision and _hit_stats_learned == index.learned.size() \
+		and is_same(_hit_stats_weapon, world.equipped_items.get("weapon")) and is_same(_hit_stats_worn, world.active_skill_buffs) \
+		and _hit_stats_count == world.active_skill_buffs.size() and not index.stat_signature.is_empty(): return _hit_stats
+	refresh_relic_buffs()
+	catalog._ensure_stat_index()
+	_hit_stats = {}
+	_add_hit_stats(catalog.static_stat_totals)
+	for buff: Dictionary in world.active_skill_buffs.values():
+		if buff.has("skill_id"): _add_hit_stats(buff.get("skill_stats", {}))
+	var weapon: int = catalog.source_weapon_type_id()
+	weapon_range = Vector2i(maxi(int(_hit_stats.get("weaponRange%d" % weapon, 0)), int(_hit_stats.get("weaponRangeAll", 0))), int(_hit_stats.get("weaponRangeAdd%d" % weapon, 0)))
+	_hit_stats_worn = world.active_skill_buffs
+	_hit_stats_count = world.active_skill_buffs.size()
+	_hit_stats_build = catalog.stat_rebuild_count
+	_hit_stats_revision = catalog.revision
+	_hit_stats_learned = catalog.learned.size()
+	_hit_stats_weapon = world.equipped_items.get("weapon")
+	hit_stats_dirty = false
+	return _hit_stats
+
+func _add_hit_stats(stats: Dictionary) -> void:
+	for key: String in stats:
+		if key in HIT_STATS or HIT_STAT_FAMILIES.any(func(family: String) -> bool: return key.begins_with(family)):
+			_hit_stats[key] = Catalog.joined(key, float(_hit_stats.get(key, 0.0)), float(stats[key]))
+
+func hit_stat(key: String) -> float: return float(hit_stats().get(key, 0.0))
+
+## MeleeDamageOnTargetStunned on every melee hit, a skill's hits included (as
+## the other flat melee damage); ScytheDamageBonusByDistance on ordinary ones.
+func target_melee_damage(target: TwilightMonster, ordinary: bool) -> int:
+	var worn: Dictionary = hit_stats()
+	if worn.is_empty(): return 0
+	var result: int = int(worn.meleeDamageVsStunned) if worn.has("meleeDamageVsStunned") and target.is_stunned() else 0
+	if ordinary and world.job_class == "사신" and catalog.source_weapon_type_id() == SCYTHE_TYPE: result += int(worn.get("scytheDistanceDamage%d" % world._weapon_cell_distance(target), 0))
+	return result
+const SCYTHE_TYPE := 84
+
+## Whether this original counter (InvokeOption `option_id` of a monster) is
+## avoided: CounterBarrierEvadePercent, IgnoreCounterBarrierProbability.
+func counter_avoided(option_id: int) -> bool:
+	var worn: Dictionary = hit_stats()
+	var percent: float = float(worn.get("counterEvadePct", 0)) + float(worn.get("counterIgnore%d" % option_id, 0)) if not worn.is_empty() else 0.0
+	return percent > 0.0 and world.rng.randf() * 100.0 < percent
+
+## The part of a counter's damage that is left (Defence_Decrease_Counter_Damage).
+func counter_damage_left() -> float:
+	var left: float = 1.0
+	for invoke: Dictionary in catalog.approx_invoke_list():
+		if str(invoke.kind) == "counter_damage" and world.rng.randf() < float(invoke.chance): left *= clampf(1.0 - float(invoke.percent) / 100.0, 0.0, 1.0)
+	return left
+
+## Worn buffs that end on this event (BuffClass IsEraseOn*), except `keep`.
+func end_buffs(flag: String, keep: String = "") -> void:
+	var ended: bool = false
+	for name: String in world.active_skill_buffs.keys():
+		if name == keep or not bool(world.active_skill_buffs[name].get(flag, false)): continue
+		world.active_skill_buffs.erase(name)
+		ended = true
+	if ended: _buffs_changed()
+
+func _buffs_changed() -> void:
+	hit_stats_dirty = true
+	world._refresh_skill_stealth_visual()
+	world._refresh_speed_modifiers()
+	if world.player != null: world.player.set_skill_speed_multiplier(world._active_skill_speed_multiplier())
+
+## A worn buff that stops the automatic system (CannotUseAutoSystem).
+func auto_paused() -> bool:
+	for buff: Dictionary in world.active_skill_buffs.values():
+		if bool(buff.get("no_auto", false)): return true
+	return false
+
+## The exclusive BuffGroup of `skill`'s buff is held by a stronger worn buff.
+func buff_outranked(skill: Dictionary) -> bool:
+	var group: Array = skill.get("buff_flags", {}).get("source_buff_group", [])
+	if group.is_empty(): return false
+	for name: String in world.active_skill_buffs:
+		var other: Array = world.active_skill_buffs[name].get("source_buff_group", [])
+		if name != str(skill.name) and not other.is_empty() and int(other[0]) == int(group[0]) and int(other[1]) > int(group[1]): return true
+	return false
+
+## Move speed percent while out of combat (NonCombatBuff).
+func peace_speed_percent() -> float:
+	return float(catalog.peace_speed[0]) if catalog.peace_speed.size() == 2 and combat_elapsed >= float(catalog.peace_speed[1]) else 0.0
+
+## SubstitueHealForPercent / MaxDamage: part of the damage taken comes back
+## until the buff has given its maximum, then it ends.
+func heal_from_damage(amount: int) -> void:
+	if not hit_stats().has("hitHealPct"): return
+	for name: String in world.active_skill_buffs.keys():
+		var buff: Dictionary = world.active_skill_buffs[name]
+		var percent: float = float(buff.get("skill_stats", {}).get("hitHealPct", 0))
+		if percent <= 0.0: continue
+		var given: int = int(buff.get("hit_healed", 0))
+		var heal_amount: int = mini(int(amount * percent / 100.0), int(buff.skill_stats.get("hitHealMax", 0)) - given)
+		if heal_amount > 0: world.hp = mini(world._effective_max_hp(), world.hp + heal_amount)
+		buff["hit_healed"] = given + maxi(0, heal_amount)
+		if int(buff.hit_healed) >= int(buff.skill_stats.get("hitHealMax", 0)): world.active_skill_buffs.erase(name)
+
+var _peaceful: bool = false
+func _tick_buff_rules(delta: float) -> void:
+	var peaceful: bool = peace_speed_percent() > 0.0
+	var changed: bool = peaceful != _peaceful
+	_peaceful = peaceful
+	for name: String in world.active_skill_buffs.keys():
+		var buff: Dictionary = world.active_skill_buffs[name]
+		if not bool(buff.get("break_on_move", false)): continue
+		var here: Vector2 = world.player.global_position
+		var moved: bool = buff.get("stood_at", here) is Vector2 and here.distance_squared_to(buff.get("stood_at", here)) > 1.0
+		buff["stood_at"] = here
+		var after: Dictionary = buff.get("after_move", {})
+		if after.is_empty():
+			if moved: world.active_skill_buffs.erase(name); changed = true
+		elif moved:
+			if not buff.has("still_stats"): buff["still_stats"] = buff.skill_stats; buff["skill_stats"] = after.stats.duplicate(); changed = true
+			buff["held_for"] = 0.0
+		elif buff.has("still_stats"):
+			buff["held_for"] = float(buff.get("held_for", 0.0)) + delta
+			if float(buff.held_for) >= float(after.hold): buff["skill_stats"] = buff.still_stats; buff.erase("still_stats"); changed = true
+	if changed: _buffs_changed()
 
 func equipment_modifier(skill: Dictionary, key: String) -> float:
 	var result := 0.0
@@ -458,6 +620,8 @@ func ready(skill: Dictionary, announce: bool = false, quote_materials: bool = tr
 	if _npc_blocks(skill, "CannotCastSkill"): return false
 	if progression.can_disable(base):return true
 	if base.has("gunner523") and gunner.admits(base): return true
+	var shot: Dictionary = progression.off_shot(skill)
+	if not shot.is_empty(): skill = shot
 	if bool(skill.get("reference_approx523", false)) and skill.mode == "toggle_proc" and bool(toggles.get(str(skill.id), false)):
 		return (catalog.enabled(skill) or original_procs.switches_anyway(skill)) and world.hp > 0
 	# The disable paths above only turn an existing toggle off.
@@ -481,11 +645,11 @@ func ready(skill: Dictionary, announce: bool = false, quote_materials: bool = tr
 	elif not world.pending_attack.is_empty() and not progression.is_toggle(skill) and str(skill.get("mode", "")) not in TOGGLE_MODES: reason = "시전 중"
 	elif world.hp <= 0 or world.player.motion.dead: reason = "사망 상태"
 	elif not bool(skill.get("cast_while_disabled", false)) and _disabled_for(skill): reason = "상태이상으로 사용 불가"
-	elif world.skill_global_cooldown > 0 or (stage.is_empty() and float(world.skill_cooldowns.get(str(skill.name), 0)) > 0): reason = "재사용 대기 중"
+	elif world.skill_global_cooldown > 0 or (stage.is_empty() and not skill.has("attack_change523") and float(world.skill_cooldowns.get(str(skill.name), 0)) > 0): reason = "재사용 대기 중"
 	elif stackable.handles(skill):
 		var gate: Dictionary = stackable.admission(skill)
 		reason = str(gate.get("reason","")) if gate.result!="continue_next_validation" else cost_reason(stackable.cast_skill(skill))
-	else: reason = cost_reason(skill, quote_materials)
+	else: reason = "더 강한 버프가 적용 중" if buff_outranked(skill) else cost_reason(skill, quote_materials)
 	if not reason.is_empty() and announce: world.hud.show_message(reason)
 	return reason.is_empty()
 
@@ -564,6 +728,8 @@ func _cast_impl(record: Dictionary, manual: bool, loading: bool, area_only: bool
 	if not ready(record, manual, not defer_materials, not manual): return false
 	var stage: Dictionary = stage_skill(record, not manual)
 	var resolved: Dictionary = stage if not stage.is_empty() else catalog._resolved_reference(record)
+	var shot: Dictionary = progression.off_shot(resolved)
+	if not shot.is_empty(): resolved = shot
 	var area: bool = is_area_cast(resolved)
 	var local_effect: bool = PUBLIC_COMBAT.uses_local_effect(resolved)
 	var targeted_area: bool = _targeted_area(resolved)
@@ -597,7 +763,7 @@ func _cast_impl(record: Dictionary, manual: bool, loading: bool, area_only: bool
 	if ground_area and not manual and not area_only and not _has_area_target(skill): return false
 	if mode in ["attack", "status", "turn_undead"] and not ground_area:
 		if not bool(skill.get("reference_dash_only", false)) or is_instance_valid(world.selected_monster):
-			target = world._skill_target(float(skill.get("range", 240)))
+			target = world._skill_target(float(skill.get("range", 240)), int(skill.get("range_cells", 0)))
 		if not is_instance_valid(target) or target.dead:
 			# An explicit unreachable selection never redirects into a dash.
 			var unselected: bool = not is_instance_valid(world.selected_monster) and world.world_interactions.selections.is_empty()
@@ -864,6 +1030,7 @@ func _commit_held_cast(skill: Dictionary, mode: String, target: TwilightMonster,
 	direct = direct and not concealed_before
 	var paid_revision: int = world.ownership_revision if direct else -1
 	world._break_invisibility()
+	end_buffs("break_on_cast", str(skill.name))
 	if not _is_verified_source_skill(skill): vfx.begin_cast(presentation_id(skill), world.player, target)
 	_emit_verified_source_effect(skill, "cast", world.player.global_position)
 	match mode:
@@ -876,6 +1043,7 @@ func _commit_held_cast(skill: Dictionary, mode: String, target: TwilightMonster,
 			elif not area:
 				world.pending_attack["original_skill"] = skill
 				world.pending_attack["original_target_life_id"] = target.life_id
+				if skill.has("range_cells"): world.pending_attack["range_cells"] = int(skill.range_cells)
 		"buff", "counter", "stealth":
 			apply_buff(skill,false,false)
 			var shield: int = int(skill.get("reference_shield", 0))
@@ -1031,7 +1199,8 @@ func launch_at_marker(action: Dictionary, target: TwilightMonster) -> void:
 	var local_effect: bool = PUBLIC_COMBAT.uses_local_effect(skill)
 	var hits: int = source_reference_hits(skill) if local_effect else int(skill.get("hits", 1))
 	hits = clampi(hits, 1, Catalog.SOURCE523.MAX_SOURCE_HITS)
-	var kind := str(action.kind) if str(action.kind) in ["magic","ranged"] else "timed"
+	# A melee spell with its own AmmoClass flies (다크 블레이드's 검기).
+	var kind := str(action.kind) if str(action.kind) in ["magic","ranged"] else "ranged" if skill.has("ammo523") else "timed"
 	var origin: Vector2=world.player.combat_projectile_origin()
 	var heart: Dictionary=_heart_seeker_source_projectile(skill) if kind!="timed" and skill.get("id")==HEART_SEEKER else {}
 	var spell_row: Dictionary=_current_source_effect_row(skill) if kind!="timed" and heart.is_empty() else {}
@@ -1040,7 +1209,7 @@ func launch_at_marker(action: Dictionary, target: TwilightMonster) -> void:
 	var ammo: Dictionary = {}
 	if not triple_release and not spell_row.is_empty() and source_flight.is_empty():
 		var own: Dictionary = catalog.source523.profiles.get(str(skill.id),{})
-		var ammo_id: int = Catalog.SOURCE523.visual_ammo_id(own)
+		var ammo_id: int = int(skill.get("ammo523", Catalog.SOURCE523.visual_ammo_id(own)))
 		ammo = AMMO_FLIGHT.source_spell_ammo(spell_row,ammo_id,world.player.original_source_preview)
 		if ammo.is_empty(): ammo = AMMO_FLIGHT.source_spell_sprite(gunner.bullet_sprite(skill),world.player.original_source_preview)
 	var landed_skill: Dictionary = skill
@@ -1481,6 +1650,7 @@ func _held_impact(skill: Dictionary, primary: TwilightMonster, expected_life: in
 		else:
 			deal_damage(skill, target, Vector2.INF, area_cast, rolled)
 		_repeat_landed(skill, target)
+		if skill.has("source_kill_debuff"): _apply_kill_debuff(str(skill.id), skill.source_kill_debuff, target)
 		elf_fire.landed(skill, target)
 		var landed: bool = true
 		if not is_instance_valid(target) or target.dead:
@@ -1507,6 +1677,25 @@ func _held_impact(skill: Dictionary, primary: TwilightMonster, expected_life: in
 	if area_cast: world._end_area_hud_refresh()
 	else: world._refresh_combat_hud()
 	if area_started != 0: FRAME_HITCH.detail("skill.area_apply", area_started)
+
+## The debuff a hit of this skill leaves whether or not the target survives it
+## (AmmoAttackBuffOnDie), its OnDie spell at once when the same hit killed it.
+func _apply_kill_debuff(owner: String, child: Dictionary, target: TwilightMonster) -> void:
+	if not is_instance_valid(target): return
+	if target.dead: _source_target_died(target, {"on_kill":child.source_debuff.on_kill})
+	else: status.mark_on_kill(target, "kill:%d:%s" % [int(child.buff_id), owner], world.rng.randf_range(child.duration[0], child.duration[1]) if child.duration[0] != child.duration[1] else float(child.duration[0]), child.source_debuff.on_kill)
+
+## RemoveBuffAfterActionByOnDie: the target died with the debuff on it, by any
+## hand. SpellCastGroupClear ends the reuse time of the group's skills, at most
+## once per `throttle` seconds.
+func _source_target_died(_target: Node, held: Dictionary) -> void:
+	var spec: Dictionary = held.get("on_kill", {})
+	var throttle: String = "source_kill_reset:%d" % int(spec.get("spell_id", 0))
+	if float(world.skill_cooldowns.get(throttle, 0)) > 0.0: return
+	for group: int in spec.get("groups", []):
+		for peer: Dictionary in cast_group_peers(group): world.skill_cooldowns.erase(str(peer.get("name", "")))
+	if float(spec.get("throttle", 0)) > 0.0: world.skill_cooldowns[throttle] = float(spec.throttle)
+	event_counts["source_kill_reset"] = int(event_counts.get("source_kill_reset", 0)) + 1
 
 func _reference_hit_series(skill: Dictionary, target: TwilightMonster, area_cast: bool = false, count: int = 1) -> void:
 	var hits: int = 1 if skill.get("reference_hits_split", false) else clampi(source_reference_hits(skill), 1, Catalog.SOURCE523.MAX_SOURCE_HITS)
@@ -1913,6 +2102,7 @@ func _deal_held_damage(skill: Dictionary, target: TwilightMonster, link_from: Ve
 		if spell_ignores(skill, "damage_reduction"): context["ignore_damage_reduction"] = true
 		if spell_ignores(skill, "reduction_percent"): context["ignore_reduction_percent"] = true
 		if bool(skill.get("source_pass_reduction", false)): context["pass_reduction"] = true
+		if skill.has("after_reduction_scale"): context["after_reduction_scale"] = float(skill.after_reduction_scale)
 		world._deal_successful_player_hit(target, maxi(1, amount), critical, str(skill.get("attack_type","magic")), main_target, true, context)
 		logged_amount = int(context.skill_damage)
 	else:world._deal_successful_player_hit(target, maxi(1, amount), critical,str(skill.get("attack_type","melee")))
@@ -1994,6 +2184,7 @@ func execute_equipment_source_damage(profile: Dictionary,target: TwilightMonster
 	return {"ok":true,"hit":true,"spell_class_id":int(raw.ID),"damage":amount}
 
 func apply_buff(skill: Dictionary, force_stealth: bool = false, present: bool = true) -> void:
+	if buff_outranked(skill): return
 	var stats: Dictionary = skill.get("stats", {})
 	var buff: Dictionary = {"remaining":float(skill.duration),"skill_id":str(skill.id),"skill_stats":stats.duplicate(true),"stealth":force_stealth or skill.mode == "stealth","break_on_damage":bool(skill.get("break_on_damage", false)),"break_on_attack":bool(skill.get("break_on_attack",false)),"drain_mp_percent":float(skill.get("drain_mp_percent", 0)),"speed":float(stats.get("speed", 1))}
 	if skill.has("reference_pulse"):
@@ -2006,10 +2197,20 @@ func apply_buff(skill: Dictionary, force_stealth: bool = false, present: bool = 
 		buff["reference_origin"] = world.player.global_position
 	if PUBLIC_COMBAT.uses_local_effect(skill) and skill.has("reference_kill_stacks"):
 		buff["reference_kill_stacks"] = skill.reference_kill_stacks
+	var flags: Dictionary = skill.get("buff_flags", {})
+	if not flags.is_empty():
+		buff.merge(flags.duplicate(true), true)
+		var group: Array = flags.get("source_buff_group", [])
+		if not group.is_empty():
+			for other: String in world.active_skill_buffs.keys():
+				var held: Array = world.active_skill_buffs[other].get("source_buff_group", [])
+				if other != str(skill.name) and not held.is_empty() and int(held[0]) == int(group[0]): dispel_active_buff(other)
 	world.active_skill_buffs[str(skill.name)] = buff
+	hit_stats_dirty = true
 	vfx.maintain(str(skill.id), world.player, float(skill.duration))
 	world._refresh_skill_stealth_visual()
 	world._refresh_speed_modifiers()
+	if world.player != null: world.player.set_skill_speed_multiplier(world._active_skill_speed_multiplier())
 	if present: _present_skill_buff(skill)
 
 func _present_skill_buff(skill: Dictionary) -> void:
@@ -2055,8 +2256,7 @@ func heal(skill: Dictionary, amount: int) -> void:
 	_emit_verified_source_effect(skill, "impact", world.player.global_position)
 
 func break_attack_buffs() -> void:
-	for name: String in world.active_skill_buffs.keys():
-		if bool(world.active_skill_buffs[name].get("break_on_attack",false)):world.active_skill_buffs.erase(name)
+	end_buffs("break_on_attack")
 
 func stack(id: String, stats: Dictionary, limit: int, duration: float, triggered: bool = false) -> void:
 	var count := mini(limit, int(stacks.get(id, {}).get("count", 0)) + 1)
@@ -2490,7 +2690,7 @@ func _amplify_multiplier(attack: Dictionary, after_reduction: bool) -> float:
 		if _hit_role(record, ROLE_NOT_AMPLIFY) or not may_run_in_pass(record): continue
 		var skill: Dictionary = reference_in_pass(record)
 		_note_hit_role(record, skill)
-		if skill.mode != "amplify" or after_ids.has(str(skill.get("id", record.get("id","")))) != after_reduction: continue
+		if skill.mode != "amplify" or catalog.superseded.has(str(record.id)) or after_ids.has(str(skill.get("id", record.get("id","")))) != after_reduction: continue
 		if not catalog.enabled(record): continue
 		var chance: float = float(skill.get("proc_chance", 0)) + Catalog.RELIC_LEVELS.EFFECTS.INVOKE.delta_for(skill, attack)
 		if world.rng.randf() < clampf(chance, 0, 1): multiplier = maxf(multiplier, float(skill.get("multiplier", 1)))
@@ -2529,7 +2729,10 @@ func approx_attack_spells(target: TwilightMonster, attack: Dictionary) -> void:
 		if not is_instance_valid(target) or target.dead: return
 		var owner: String = str(invoke.get("skill_id",""))
 		if fired.has(owner) or (bool(invoke.get("main_target_only",false)) and not bool(attack.get("main_target",true))): continue
+		# An #OFF invoke only while the #ON one cannot pay (player_skills523._settle_toggle_off).
+		if invoke.has("unless_items") and cost_reason({"id":owner,"items":invoke.unless_items}).is_empty(): continue
 		if world.rng.randf() >= clampf(float(invoke.get("chance",0)), 0, 1): continue
+		if invoke.has("items") and not spend({"id":owner,"name":str(catalog.record_for(owner).get("name","")),"mp":0,"hp":0,"items":invoke.items}): continue
 		fired[owner] = true
 		run_chain(owner, invoke.spell, target)
 
@@ -2611,7 +2814,7 @@ func approx_cast_child(owner: String, child: Dictionary, target: TwilightMonster
 				var applied: bool = is_instance_valid(target) and status.apply({"id":_child_key(owner, child),"status":str(child.status),"status_chance":clampf(float(child.get("hit_chance",1)),0,1),
 					"duration_bounds":[float(span[0]),float(span[1])],"tick_damage":int(child.get("tick_damage",8)),"tick_interval":1.0,"debuff":modifiers}, target, world)
 				shared["applied"] = bool(shared.get("applied", false)) or applied
-				if is_instance_valid(target): log_skill_effect({"name":name}, target, applied)
+				if is_instance_valid(target) and (applied or not child.has("quiet_miss")): log_skill_effect({"name":name}, target, applied)
 				if applied:
 					event_counts["approx_spell:"+owner] = int(event_counts.get("approx_spell:"+owner,0)) + 1
 					if child.has("on_expire") and str(child.status) == "stun" and expire_spells.size() < MAX_EXPIRE_SPELLS:
@@ -2659,33 +2862,40 @@ func approx_cast_child(owner: String, child: Dictionary, target: TwilightMonster
 			# (차지, 세인트 체이서, 다크 디멘션, 플래시 showed nothing).
 			_approx_target_effect(record, "impact", target)
 		"self_buff":
-			var shown_name: String = _proc_buff_name(name, child)
-			if shown_name.is_empty(): return
-			var stats: Dictionary = Catalog.SOURCE523.buff_level_stats(child.get("stats",{}), child.get("level_rows",[]), int(world.level)).duplicate(true)
-			if child.has("buff_group"):
+			var worn: String = _proc_buff_name(name, child)
+			if worn.is_empty(): return
+			var stats: Dictionary = child_buff_stats(child)
+			var group: Array = child.get("buff_flags",{}).get("source_buff_group",[])
+			if not group.is_empty():
 				# It stands in for the learned passive of its group (타이탄: 매직
 				# 61451 / 골든 플레이트 71722, both magic resistance 20): only
 				# what it adds to that passive is counted.
-				var passive: Dictionary = catalog.passive_group_stats(int(child.buff_group[0]))
+				if catalog.passive_group_priority(int(group[0])) > int(group[1]): return
+				var passive: Dictionary = catalog.passive_group_stats(int(group[0]))
 				for key: String in passive:
 					if key == "speed" or key == "moveSpeedPct": continue
 					stats[key] = float(stats.get(key,0.0)) - float(passive[key])
 					if is_zero_approx(stats[key]): stats.erase(key)
-			apply_buff({"id":owner,"name":shown_name,"duration":float(child.get("duration",0)),"stats":stats,"mode":"approx_proc","break_on_attack":bool(child.get("break_on_attack",false))})
-			world.active_skill_buffs[shown_name]["approx_buff_id"] = int(child.get("buff_id",0))
-			if child.has("buff_group"): world.active_skill_buffs[shown_name]["approx_buff_group"] = child.buff_group
+			apply_buff({"id":owner,"name":worn,"duration":float(child.get("duration",0)),"stats":stats,"buff_flags":child.get("buff_flags",{}),"mode":"approx_proc"})
 			event_counts["approx_spell:"+owner] = int(event_counts.get("approx_spell:"+owner,0)) + 1
 
+## A self buff child's stats at this level and weapon.
+func child_buff_stats(child: Dictionary) -> Dictionary:
+	if not child.has("rows"): return child.get("stats",{}).duplicate(true)
+	return Catalog.SOURCE523.self_buff_stats(child, int(world.level), catalog.source_weapon_type_id())
+
 ## Every buff of a bundle has its own entry (어쌔신 66231 + 104041, 골든
-## 플레이트 four): the one it renews, the one of its non-overlap BuffGroup that
-## it replaces, or a free one. "" while its group holds a higher priority.
+## 플레이트 four, 세인트 그레이스 58161 + 93833): the one it renews, the one of its
+## non-overlap BuffGroup that it replaces, or a free one. "" while its group
+## holds a higher priority; apply_buff compares it with other skills' buffs.
 func _proc_buff_name(name: String, child: Dictionary) -> String:
-	var group: Array = child.get("buff_group", [])
+	var flags: Dictionary = child.get("buff_flags", {})
+	var group: Array = flags.get("source_buff_group", [])
 	for shown: String in world.active_skill_buffs:
 		if not shown.begins_with(name + " (발동"): continue
 		var held: Dictionary = world.active_skill_buffs[shown]
-		if int(held.get("approx_buff_id",0)) == int(child.get("buff_id",0)): return shown
-		var held_group: Array = held.get("approx_buff_group", [])
+		if int(held.get("source_buff_class_id",0)) == int(flags.get("source_buff_class_id",0)): return shown
+		var held_group: Array = held.get("source_buff_group", [])
 		if group.is_empty() or held_group.is_empty() or int(held_group[0]) != int(group[0]): continue
 		return "" if int(held_group[1]) > int(group[1]) else shown
 	var free: String = name + " (발동)"
@@ -2827,6 +3037,8 @@ func auto_wants(skill: Dictionary, target: TwilightMonster = null) -> bool:
 	if not ready(skill, false, true, true): return false
 	var stage: Dictionary = stage_skill(skill, true)
 	skill = stage if not stage.is_empty() else catalog._resolved_reference(skill)
+	# A buff that stops the automatic system is only pressed by hand.
+	if bool(skill.get("buff_flags", {}).get("no_auto", false)): return false
 	if skill.has("gunner523"): return gunner.auto_wants(skill, target)
 	# AUTO never flips a switch: it stays as the player left it.
 	if progression.is_toggle(skill) or str(skill.get("mode",""))=="source_toggle" or (bool(skill.get("reference_approx523",false)) and skill.mode=="toggle_proc"):return false
@@ -2893,6 +3105,10 @@ func incoming_damage(attacker: TwilightMonster, kind: String, amount: int) -> in
 	if counter(attacker, kind, amount):
 		last_evaded = true
 		return 0
+	# VoidFieldEvasion (보이드 필드(어벤져) 90914): the hit misses at this chance.
+	if kind in ["melee","ranged"] and world.job_class == "암흑기사" and world.rng.randf() * 100.0 < hit_stat("voidEvasion_" + kind):
+		last_evaded = true
+		return 0
 	var multiplier := 1.0
 	for buff: Dictionary in world.active_skill_buffs.values(): multiplier *= float(buff.get("skill_stats", {}).get("receivedMultiplier", 1))
 	# An AI user (player combatant) attacks through this same entry point.
@@ -2932,8 +3148,7 @@ func incoming_damage(attacker: TwilightMonster, kind: String, amount: int) -> in
 			break
 	# Losing HP ends shadow hiding; ordinary invisibility only ends on attack.
 	if result > 0:
-		for name: String in world.active_skill_buffs.keys():
-			if bool(world.active_skill_buffs[name].get("break_on_damage", false)): world.active_skill_buffs.erase(name)
+		end_buffs("break_on_damage")
 		world._refresh_skill_stealth_visual()
 	return result
 
@@ -2995,23 +3210,31 @@ func import_state(data: Dictionary) -> void:
 	summons.restore_state(data.get("summon",{}))
 	for name: String in world.active_skill_buffs.keys():
 		var buff: Dictionary = world.active_skill_buffs[name]
-		if buff.has("approx_buff_id"): continue # a chain's own buff keeps its own stats
+		if name.contains(" (발동"): continue # a chain's own buff keeps its own stats
 		var base := catalog.record_for(str(buff.get("skill_id", name)))
 		# The timed buff an older version kept for a switch (슈팅 스타 ...).
 		if TOGGLE_MODES.has(str(base.get("mode", ""))) and bool(base.get("local_design", false)):
 			world.active_skill_buffs.erase(name)
 			continue
-		if base.is_empty() or not catalog.enabled(base): continue
+		if base.is_empty(): continue
+		if not catalog.enabled(base):
+			# Learned but not for the weapon held now: with its BuffClass on it,
+			# refresh_relic_buffs() gives the numbers back for the right weapon.
+			if catalog.owned(base) and not buff.has("source_buff_class_id"): buff.merge(catalog.resolve(base).get("buff_flags", {}).duplicate(true), true)
+			continue
 		if str(base.mode) == "summon":
 			var stage := str(buff.get("summon_stage",""))
 			if (stage == "creature" and not summons.active(str(base.id))) or (stage == "shield" and not shields.has(str(base.id))):
 				world.active_skill_buffs.erase(name)
 				continue
 		var skill := catalog.resolve(base)
-		if skill.has("progression523") and str(skill.activation)=="passive":
+		if skill.has("progression523") and (str(skill.activation)=="passive" or skill.has("attack_change523")):
 			world.active_skill_buffs.erase(name)
 			continue
-		buff["skill_stats"] = skill.get("stats", {}).duplicate(true)
+		var second: bool = skill.has("source_self_buff523") and int(buff.get("source_buff_class_id", skill.source_self_buff523.buff_id)) != int(skill.source_self_buff523.buff_id)
+		if not second: buff["skill_stats"] = skill.get("stats", {}).duplicate(true)
+		if not buff.has("source_buff_class_id"): buff.merge(skill.get("buff_flags", {}).duplicate(true), true)
+		for key: String in ["stood_at", "still_stats"]: buff.erase(key)
 		if skill.has("reference_pulse"):
 			buff["reference_pulse"] = skill.reference_pulse
 			buff["pulse_clock"] = float(skill.reference_pulse.interval)
@@ -3022,6 +3245,7 @@ func import_state(data: Dictionary) -> void:
 			buff["reference_origin"] = world.player.global_position
 		vfx.maintain(str(skill.id), world.player, float(buff.get("remaining", 0)))
 	local_runtime.restore(data.get("local_design",{}))
+	hit_stats_dirty = true
 	stackable.import_state(data.get("stackable523",{}))
 
 func _source_only_skill_presentation() -> bool:
@@ -3065,7 +3289,7 @@ func _emit_verified_source_effect(skill: Dictionary, stage: String, point: Vecto
 	# The original first: a skill whose SpellClass row selects an original
 	# effect never adds a TWILIGHT effect on its other stages (cast/success
 	# without a sprite showed a drawn ring beside the original sprite).
-	if not shown and not _row_has_original_effect(row):
+	if not shown and not skill.has("ammo523") and not _row_has_original_effect(row):
 		var style: Dictionary = skill.get("reference_visual523", {})
 		if style.is_empty() and skill.has("id"):
 			style = catalog.record_for(str(skill.id)).get("reference_visual523", {})
@@ -3094,6 +3318,7 @@ func _row_has_original_effect(row: Dictionary) -> bool:
 func _current_source_effect_row(skill: Dictionary) -> Dictionary:
 	# The effect an owned passive puts in this skill's place (기가 드라이브).
 	var replaced: Dictionary = skill.get("source523_effect_row", {})
+	if skill.has("ammo523"): return replaced # 88762 (OFF) names no picture of its own
 	if _row_has_original_effect(replaced): return replaced
 	var row: Dictionary = _own_source_effect_row(skill)
 	var id: String = str(skill.get("id", ""))
@@ -3229,6 +3454,9 @@ func cast_group_peers(group: int) -> Array:
 			var row: Variant = catalog.source523.profiles.get(str(record.get("id", "")), {}).get("row")
 			if not row is Dictionary or not (row.get("CastGroupID") is int or row.get("CastGroupID") is float): continue
 			var key: int = int(row.CastGroupID)
+			# The reuse delay of 다크 블레이드 is that of its OFF spell's group.
+			if str(catalog.source523.progression_rules.rules.get(str(record.id), {}).get("kind", "")) == "attack_change":
+				key = int(catalog.source523.SOURCE_ROWS.row("SpellClass", catalog.source523._spell_value(int(row.ID), "AttackChangeSpellToggleOff")).get("CastGroupID", key))
 			if key in GENERIC_CAST_GROUPS: continue
 			if not _cast_group_index.has(key): _cast_group_index[key] = []
 			_cast_group_index[key].append(record)

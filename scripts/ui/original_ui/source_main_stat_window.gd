@@ -82,9 +82,10 @@ func _values() -> Dictionary:
 		var value: Variant=owner.get(stat.to_lower()+"_stat")
 		if typeof(value)!=TYPE_INT:return {}
 		base[stat]=value
-		cap[stat]=int(consumables.stat_cap(stat)) if consumables!=null else CAP.BASE_LIMIT+int(owner.get("bonus_stat_cap_extension"))
-		# An 엘릭서 also has its own limits: a stat it cannot raise has no room.
-		if not _elixir.is_empty() and not consumables.elixir_refusal(stat).is_empty():cap[stat]=value
+		# One stat's own limit (엘릭서 확장, 오버 파워: STR +10). An 엘릭서 has the
+		# limit without the skill and its own refusals: no room then.
+		if not _elixir.is_empty():cap[stat]=int(consumables.stat_cap(stat)) if consumables.elixir_refusal(stat).is_empty() else value
+		else:cap[stat]=int(owner.call("base_stat_limit",stat)) if owner.has_method("base_stat_limit") else CAP.BASE_LIMIT+int(owner.get("bonus_stat_cap_extension"))
 		total[stat]=int(state.get(stat.to_lower(),value))
 	var points: Variant=owner.get("stat_points")
 	if typeof(points)!=TYPE_INT:return {}
