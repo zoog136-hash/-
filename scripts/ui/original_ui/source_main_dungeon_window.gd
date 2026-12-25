@@ -268,6 +268,8 @@ func open(parent: Node, view: Object, initial_tab: String="special", focus: int=
 	if tab=="orim":
 		for key: String in resume:set(key,resume[key])
 	resume={}
+	# Opened again: over every other window.
+	if is_open():_scene.move_to_front()
 	return _stage()
 
 func refresh() -> Dictionary:
@@ -467,6 +469,9 @@ func _stage() -> Dictionary:
 	var previous: Node2D=_scene
 	next.position=LAYOUT_POSITION
 	parent.add_child(next)
+	# Keeps its place: a window opened over this one stays over it (HUD touches
+	# follow the tree order, not z).
+	if is_instance_valid(previous) and not previous.is_queued_for_deletion() and previous.get_parent()==parent:parent.move_child(next,previous.get_index())
 	next.z_index=150
 	if _season_shop_open():_show_page(next,out,false)
 	_scene=next
