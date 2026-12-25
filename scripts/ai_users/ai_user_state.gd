@@ -20,6 +20,8 @@ const PLAYER := "player"
 const PLAYER_CLAN := "player_clan"
 const RANKING := preload("res://scripts/ai_users/pvp_ranking.gd")
 const RANKING_KEY := "pvp_rank"
+const EXP_RANKING := preload("res://scripts/ai_users/exp_ranking.gd")
+const EXP_RANKING_KEY := "exp_rank"
 const RANK_USERS := preload("res://scripts/ai_users/rank_users.gd")
 const RANK_USERS_KEY := "rank_users"
 
@@ -33,6 +35,12 @@ var fights: Dictionary = {}
 ## Runtime only: victim -> {attacker: [damage, unix time of the last hit]}.
 var damage: Dictionary = {}
 var ranking := RANKING.new()
+## The 랭킹 window: experience, once a day.
+var exp_ranking := EXP_RANKING.new()
+## Set when the daily refresh is due (ai_user_service takes it).
+var exp_ranking_due: bool = false
+## The last refresh changed the player's own bonuses.
+var exp_ranking_changed: bool = false
 ## AI users who exist only in the PVP 랭킹 (never in state.roster).
 var rank_users := RANK_USERS.new()
 ## Set by ai_user_service: the player's level for the start score.
@@ -72,6 +80,10 @@ func reset() -> void:
 	damage.clear()
 	ranking.rules = rules().get("ranking", {})
 	ranking.reset()
+	exp_ranking.rules = rules().get("exp_ranking", {})
+	exp_ranking.reset()
+	exp_ranking_due = false
+	ranking.exp_ranking = exp_ranking
 	rank_users.reset()
 
 func now() -> int:
@@ -84,6 +96,8 @@ func export_state() -> Dictionary:
 	var saved: Dictionary = state.duplicate(true)
 	var ranked: Dictionary = ranking.export_state()
 	if not ranked.is_empty(): saved[RANKING_KEY] = ranked
+	var levels: Dictionary = exp_ranking.export_state()
+	if not levels.is_empty(): saved[EXP_RANKING_KEY] = levels
 	var others: Dictionary = rank_users.export_state()
 	if not others.is_empty(): saved[RANK_USERS_KEY] = others
 	return saved
@@ -138,7 +152,9 @@ func import_state(raw: Variant) -> void:
 	for key: Variant in state.requests.keys():
 		if not state.roster.has(key): state.requests.erase(key)
 	rank_users.import_state(data.get(RANK_USERS_KEY), self)
-	ranking.import_state(data.get(RANKING_KEY), rank_users.users.merged(state.roster))
+	var everyone: Dictionary = rank_users.users.merged(state.roster)
+	ranking.import_state(data.get(RANKING_KEY), everyone)
+	exp_ranking.import_state(data.get(EXP_RANKING_KEY), everyone)
 	ranking_changed = ranking.advance(now())
 	_prune_expired()
 
@@ -293,6 +309,7 @@ func tick(delta: float) -> void:
 	if _ranking_clock >= 1.0:
 		_ranking_clock = 0.0
 		refresh_ranking()
+		if exp_ranking.due(now()): exp_ranking_due = true
 
 ## The weekly boundary and the due sort (once a second, and when the PVP북
 ## opens). Nothing is read while nobody has a score or a held rank.
@@ -301,6 +318,25 @@ func refresh_ranking() -> void:
 	if not ranking.available(): return
 	if ranking.advance(now()): ranking_changed = true
 	ranking.refresh(now())
+
+## Original ClassID of the AI users' classes, for the class boards of the 랭킹.
+const CLASS_IDS := {"knight":1, "elf":2, "wizard":3, "darkelf":4, "prince":8}
+
+## The daily 랭킹 refresh over the population of the PVP 랭킹. The experience
+## numbers of the player and the AI users are not comparable: level, then the
+## share of the next level's experience. Waits (false) while there is nobody yet.
+func publish_exp_ranking(player_class: int, player_share: float) -> bool:
+	exp_ranking_due = false
+	if state.roster.is_empty() or rank_users.users.is_empty(): return false
+	var entries: Array = [[PLAYER, player_class, player_level, clampf(player_share, 0.0, 1.0)]]
+	for id: String in state.roster:
+		var who: Dictionary = state.roster[id]
+		entries.append([id, int(CLASS_IDS.get(who.class_id, 0)), int(who.level), clampf(float(who.exp) / exp_need(int(who.level)), 0.0, 1.0)])
+	for id: String in rank_users.users:
+		var who: Dictionary = rank_users.users[id]
+		entries.append([id, int(CLASS_IDS.get(who.class_id, 0)), int(who.level), rank_users.exp_share(id)])
+	exp_ranking_changed = exp_ranking.refresh(now(), entries)
+	return true
 
 # ---------------------------------------------------------------- relations
 
