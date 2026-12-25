@@ -244,6 +244,13 @@ func _save_native(payload: Dictionary, kind: String, parent: String) -> Error:
 	else: world.deferred_save.cancel()
 	return saved
 
+func _settle_waters() -> void:
+	var waters: Script = world.COUNTED_WATERS
+	var ids: Dictionary = {}
+	for move: Dictionary in moves:
+		if str(move.name).begins_with(waters.LABEL): (ids.get_or_add(move.name,[]) as Array).append(str(move.id))
+	for item: String in ids: waters.settle(world,item,store.stacks if deposit else inventory,_target(),ids[item])
+
 func _adopt(payload: Dictionary) -> void:
 	world.inventory = payload.inventory
 	world.item_instances = payload.item_instances
@@ -253,6 +260,7 @@ func _adopt(payload: Dictionary) -> void:
 ## One save, then the live state. "" when it is done.
 func _commit() -> String:
 	if not moves.is_empty():
+		_settle_waters()
 		var payload: Dictionary = {"inventory":inventory,"item_instances":instances,"warehouse":{"stacks":store.stacks,"instances":store.instances}}
 		var saved: Error = _save_native(payload,"warehouse_transfer","") if native else world._save_game(true,payload)
 		if saved != OK: return _refusal if native else "창고 저장 실패 · 소지품·창고 보존"

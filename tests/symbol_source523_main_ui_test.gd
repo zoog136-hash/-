@@ -90,11 +90,13 @@ func run() -> void:
 	check(rt.config.emblems.size()==7,"all seven tabs retained")
 	rt.restore(rt.empty_state())
 	# Existing debug catalogue grant is explicit; it is not a normal loot grant.
+	var water: Dictionary = rt.source523.item_record(117294)
 	world._grant_playtest_catalog_variant("m523:item:117294",1)
-	var physical: String = ""
-	for id: String in world.item_instances:
-		if not rt.source523.recharge(world.item_instances[id]).is_empty(): physical=id; break
-	check(not physical.is_empty(),"real source catalogue grant pins ID")
+	check(world.inventory.get(water.name,0)==1 and world.item_instances.values().all(func(entry: Dictionary) -> bool: return rt.source523.recharge(entry).is_empty()),"real source catalogue grant is one counted water")
+	# One entry of an older build first, then the count.
+	var physical: String = "older-entry"
+	world.mark_ownership_changed()
+	world.item_instances[physical] = {"name":water.name,"level":0,"record":water}
 	world.hud.toggle_menu(); await frames()
 	await tap(world.hud.workspace.find_child("MenuTile_emblems",true,false))
 	await page_after_route()
@@ -106,6 +108,15 @@ func run() -> void:
 	await confirm(current)
 	check(rt.state.points==100 and not world.item_instances.has(physical),"UI recharge consumes100 exact identity")
 	check(current.result.visible and not current.result.text.is_empty(),"recharge result visible")
+	check(world.inventory.get(water.name,0)==0,"and the count with it")
+	rt.restore(rt.empty_state())
+	world._grant_playtest_catalog_variant("m523:item:117294",2)
+	world.hud.open_growth("emblems"); await frames(); await page_after_route(); current=view()
+	await tap(current.find_child("GrowthRechargeStack_117294",true,false),current)
+	check(not current.request.is_empty(),"the counted water opens confirmation")
+	await confirm(current)
+	check(rt.state.points==100 and world.inventory.get(water.name,0)==1,"UI recharge pays 100 for one of the count")
+	check(current.result.visible and not current.result.text.is_empty(),"its result is visible")
 	var button: Button = current.find_child("GrowthAction_enhance1",true,false)
 	check(button!=null and not button.disabled,"production first enhancement is enabled")
 	await tap(button,current)
