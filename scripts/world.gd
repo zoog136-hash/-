@@ -9657,9 +9657,13 @@ func _npc_teleport_requested(map_id: String) -> void:
 
 
 func _warehouse_physical_deposit_blocked(entry: Dictionary) -> bool:
-	return _warehouse_record_deposit_blocked(entry.get("record"))
+	return _warehouse_record_deposit_blocked(entry.get("record"), int(entry.get("level",0)))
 
-func _warehouse_record_deposit_blocked(record: Variant) -> bool:
+const STORABLE_GATE = preload("res://scripts/warehouse/original_storable_gate.gd")
+
+## `level`: the enhancement of the physical item; some gear may be stored from
+## an original level on (original_storable_gate.from_level).
+func _warehouse_record_deposit_blocked(record: Variant, level: int = 0) -> bool:
 	if not record is Dictionary: return false
 	var item_id: int = 0
 	if record.get("source_m_native_item") == true:
@@ -9669,8 +9673,10 @@ func _warehouse_record_deposit_blocked(record: Variant) -> bool:
 	else:
 		# An original wallet record names its ItemClass in
 		# source_wallet_item_class_id; same original IsStorable gate.
-		return preload("res://scripts/warehouse/original_storable_gate.gd").deposit_blocked(record, func(id: int) -> Dictionary: return CURRENT523_DEFINITION_ROWS.row("ItemClass",id))
-	return item_id > 0 and CURRENT523_DEFINITION_ROWS.row("ItemClass",item_id).get("IsStorable") == false
+		return STORABLE_GATE.deposit_blocked(record, func(id: int) -> Dictionary: return CURRENT523_DEFINITION_ROWS.row("ItemClass",id))
+	if item_id <= 0 or CURRENT523_DEFINITION_ROWS.row("ItemClass",item_id).get("IsStorable") != false: return false
+	var from_level: int = STORABLE_GATE.from_level(item_id)
+	return from_level < 0 or level < from_level
 
 ## Why the warehouse does not take or give this row, or "". The single transfer
 ## and 모두 맡기기/찾기 (warehouse_batch.gd) both ask here.
@@ -9688,8 +9694,9 @@ func _warehouse_refusal(item_name: String, direction: String, instance_id: Strin
 	if item_name == "아데나" or item_name.is_empty() or (direction == "deposit" and item_name in inventory_automation.maintenance.WALLET_ONLY):
 		return "이 아이템은 창고에 보관할 수 없습니다"
 	var record: Dictionary = _warehouse_row_record(item_name,direction,instance_id)
-	if direction == "deposit" and _warehouse_record_deposit_blocked(record):
-		return "창고 보관이 제한된 아이템입니다"
+	if direction == "deposit" and _warehouse_record_deposit_blocked(record, int(held.get("level",0))):
+		var from_level: int = STORABLE_GATE.from_level(int(record.get("source_item_class_id",0)))
+		return "창고 보관이 제한된 아이템입니다" if from_level < 0 else "+%d부터 창고에 보관할 수 있습니다" % from_level
 	if direction == "deposit" and record.has("growth96_item_id") and not bool(record.get("storable",false)):
 		return "원본 성장 보상은 창고 보관이 제한되어 있습니다"
 	if record.get("monsterbook_source_item",false) and not record.get("storable",false):

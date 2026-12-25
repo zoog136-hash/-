@@ -626,7 +626,7 @@ LuckyBag 8 · ScrollQuest 6 등), 지급 불가 178종. 혈맹은 온라인 전�
 | KarmaLife / KarmaDeath | 58 / 48 | 카르마 수치를 생명력·사망 손실로 바꾸는 공식 없음(`death/runtime.gd`도 원본 공식 없음으로 보존) |
 | ItemInvokeReplacementID | 48 | 10.2 그대로 — 교체 굴림 시점·소비 규칙 없음 |
 | IgnoreFarBarrior | 46 | "원거리 장벽 무시" 대상이 될 장벽(몬스터/스킬 상태)이 TWILIGHT에 없음 |
-| EnchantEquipGroupID(주문서 그룹 없음) / StorableOnEnchant / FixedDesc | 45 / 45 / 45 | 13.3 강화 규칙 미대응 45종, 창고 보관 강화 조건(온라인 창고 규칙), 설명 전용 |
+| EnchantEquipGroupID(주문서 그룹 없음) / StorableOnEnchant / FixedDesc | 45 / 45 / 45 | 13.3 강화 규칙 미대응 45종, 창고 보관 강화 조건(2026-12-25 연결: 표의 강화 단계부터 보관, 두 번째 숫자는 비용으로 보이나 원본 문구가 없어 받지 않음), 설명 전용 |
 | Life | 35 | Seconds 10800·36000 등 — 시계가 획득·착용·사용 중 언제 흐르는지 표에 없음(BM 유물·배지) |
 | PierceMagicShieldPercent | 31 | 대상 마법 방패(`magic_shield_reduction_percent`)를 가진 몬스터가 없음; 반엘릭서만 같은 값을 씀 |
 | Ignore*DamageReductionPercent / IgnorePVP* / PVPDamageReductionPercent / PiercePVPDamageReduction / PVPSpellByLevelAdditionLevel | 15+8+4+4+16+10+4+2 | 몬스터 쪽 % 리덕션 모델 없음, PVP 값은 강화 경로에서만 싱글 해석 정책으로 읽음(기본 행에 같은 정책을 넓히는 것은 사용자 결정 필요) |
