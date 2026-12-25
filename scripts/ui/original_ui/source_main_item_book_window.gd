@@ -622,6 +622,7 @@ func _scroll_to(key: String, value: float) -> void:
 const ITEM_PAGE=T+"Nd_Info_Set/ItemInfo"
 const ITEM_TEXT=ITEM_PAGE+"/ListView_BasicInfo/Panel_set/Text_Desc"
 const ENCHANT_PAGE=ITEM_PAGE+"/Enchant_Info"
+const HELD_ICON=ENHANCE+"Slot/Panel/CommonSlot/Sp_IconSample"
 const EFFECT_PAGE=T+"Nd_Info_Set/EffectInfo"
 
 const STATUS_PAGE=T+"Nd_Info_Set/Nd_Info_Condition"
@@ -669,7 +670,7 @@ func _show_pages(root: Node2D, out: Dictionary) -> Dictionary:
 	if not _detail.is_empty():
 		var id: int=int(_detail.option.item_class_id)
 		_page_icon(root,out,INFO+"ND_ItemSlot/Slot/Sp_IconSample",id)
-		if not enchant.is_empty():_page_icon(root,out,ENHANCE+"Slot/CommonSlot/Sp_IconSample",id)
+		if not enchant.is_empty():_page_icon(root,out,HELD_ICON,id)
 	return {"ok":true}
 
 ## Shows `path` with `spec`, or hides it (an empty spec). "refused": a new
@@ -1351,7 +1352,8 @@ func _item_detail_spec() -> Dictionary:
 		spec[ENHANCE+"Enchant_Off"]={"exclude":true}
 		spec[ENHANCE+"Enchant_On/Button"]={"activate":Callable(self,"_open_enhancement").bind(detail.collection,detail.card,target)}
 		var held: Dictionary=slot_spec(false,false,false,1,Callable())
-		for key: String in held:spec[ENHANCE+"Slot/"+key]=held[key]
+		# The Common_Slot stands under the ItemBook_Slot's Panel.
+		for key: String in held:spec[ENHANCE+"Slot/"+("Panel/" if key.begins_with("CommonSlot/") else "")+key]=held[key]
 	var show_trade: bool=not detail.registered and supports_local_offer(option) and _trade_members_available()
 	# 서버 / 월드 거래소 choice: one local market, so the pair is not drawn.
 	spec[INFO+"Nd_Btn_Trade"]={"exclude":true}

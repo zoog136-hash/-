@@ -30,6 +30,9 @@ func exact(_archive: String) -> void:
 	if not ck(is_instance_valid(button) and button.is_visible_in_tree(),"native enhancement button for a lower level owned copy"):return
 	# The 강화 part follows the detail: over the prices and to another slot.
 	var opened: Node2D=book._scene
+	var held: Dictionary=book._locate(book._scene,book._out,WINDOW.HELD_ICON)
+	var picture: Node2D=held.player.source_nodes.get(held.offset) if held.get("ok",false) else null
+	ck(is_instance_valid(picture) and picture.is_visible_in_tree() and picture.get_meta("source_sprite").texture!=null,"보유중 shows the held item's picture")
 	book._toggle_market()
 	ck(not button.is_visible_in_tree(),"the prices lie on nothing else")
 	book._toggle_market()
