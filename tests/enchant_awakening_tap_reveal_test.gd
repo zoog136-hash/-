@@ -175,7 +175,6 @@ func _screen_flow(steady: bool, outcome: String) -> void:
 	screen.finished.connect(func() -> void: closed.n+=1)
 	var tag: String=("reduced motion " if steady else "")+outcome+": "
 	screen._reveal()
-	screen._count_down()
 	if not steady:
 		check(scene.clip=="Fx_Result_EndText" and not screen.is_held(),tag+"it opens on the outcome: Fx_Result_EndText")
 		scene.finish();screen._after_frame()
@@ -434,7 +433,8 @@ func _enchant(world: Node, hud: Node, controller: Node) -> void:
 	await _beam(window,screen,"single: ")
 	if not check(screen.is_open(),"the 강화 결과 screen opens: "+window.presentation_problem()+" "+str(screen.last_result)):return
 	var opened: int=Time.get_ticks_msec()
-	check(not _shown(screen,"Fx_Seet_Loop/Label_Confilm") and not _shown(screen,"Fx_Seet_Loop/Label_TouchScreen_B") and not _shown(screen,"Label_TouchScreen"),"no 결과 확인 and no 화면을 터치하세요")
+	var asked: Callable=func() -> bool:return ["Fx_Seet_Loop/Label_Confilm","Fx_Seet_Loop/Label_TouchScreen_B","Label_TouchScreen"].any(func(name: String) -> bool:return _shown(screen,name))
+	check(not asked.call(),"no 결과 확인 and no 화면을 터치하세요")
 	var kind: String="Success" if level_after>level_before else "Fail"
 	var input: Control=screen._scene.get_node("EnchantResultScreenTouch")
 	for i: int in range(240):
@@ -445,6 +445,7 @@ func _enchant(world: Node, hud: Node, controller: Node) -> void:
 	check(screen.is_held() and banner[1] and not str(banner[0]).is_empty() and not str(banner[0]).contains("원본#"),"the committed outcome banner shows: "+str(banner))
 	check(screen.result.get("problems",[]).is_empty() and _shown(screen,"Fx_Enchant_Result"),"the original outcome effect plays: "+str(screen.result.get("problems",[])))
 	check(line[1] and str(line[0])==("소실" if level_after<0 else ("+%d" % level_after if level_after>0 else "+0")),"the stat line shows the saved level: "+str(line)+" level %d->%d" % [level_before,level_after])
+	check(not asked.call(),"nor once the outcome is settled")
 	evidence["single"]={"level":[level_before,level_after],"banner":banner[0],"rows":screen.result.get("shown_rows",[]).size()}
 	var rng: int=world.rng.state
 	while screen.is_open() and Time.get_ticks_msec()-opened<5000:await process_frame

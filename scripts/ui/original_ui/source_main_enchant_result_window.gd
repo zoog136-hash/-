@@ -10,8 +10,8 @@ extends "res://scripts/ui/original_ui/source_main_window_kit.gd"
 ##     Enchant_Popup_Message banner (Success / Fail), and
 ##     Fx_Enchant_Result_Loop loops behind the slot (Fx_Success_Loop /
 ##     Fx_SideEffect_Loop). Then Fx_Result_EndLoop (300..420) repeats.
-##  2. It closes by itself after SECONDS (다중 강화, with its many lines:
-##     SECONDS_MULTI), or at once on a touch. Dragging the lines starts the
+##  2. SECONDS after the lines stand it closes by itself (다중 강화, with its
+##     many lines: SECONDS_MULTI), or at once on a touch. Dragging the lines starts the
 ##     time again.
 ## TWILIGHT 근사: the stat line values (the client fills them from server
 ## packets not in the 523 tables); 다중 강화
@@ -102,7 +102,6 @@ func open(parent: Node, outcome: Dictionary, settings: Dictionary={}) -> Diction
 	_scene.add_child(input)
 	# The list with the new stats follows this call within the frame.
 	_reveal.call_deferred()
-	_count_down()
 	return built
 
 func _spec() -> Dictionary:
@@ -110,6 +109,7 @@ func _spec() -> Dictionary:
 	for set_name: String in ["EnChant_Success","EnChant_Fail"]:
 		spec[P_POPUP+"/Set/"+set_name+"/Text_Item"]={"role":"source_text","text":" "}
 	spec["Nd_TextSet/ScrollView/TextSet_Skill"]={"exclude":true}
+	for name: String in PROMPTS:spec[name]={"exclude":true}
 	for name: String in SLOT_EXCLUDED:spec[P_SLOT+"/"+name]={"exclude":true}
 	spec[P_SLOT+"/Sp_IconSample"]={"role":"source_asset_slot","visible":false}
 	var amount: String=_level_text(int(result.get("from",0)))
@@ -129,9 +129,6 @@ func _fill(root: Node2D, out: Dictionary) -> Dictionary:
 		var top: Dictionary=_top(root,out,name)
 		if not top.get("ok",false):return _fail("source_enchant_result_layer_missing")
 		(top.node as Node2D).visible=false
-	for name: String in PROMPTS:
-		var prompt: Dictionary=_top(root,out,name)
-		if prompt.get("ok",false):root.set_bound_visible(prompt.offset,false)
 	var record: Dictionary=result.get("record",{}) if result.get("record") is Dictionary else {}
 	if record.is_empty():return {"ok":true}
 	var icon: Dictionary=_locate(root,out,P_SLOT+"/Sp_IconSample")
@@ -205,6 +202,7 @@ func _hold() -> void:
 	else:
 		_scene.play(SETTLED_LOOP,true)
 	_held=true
+	_count_down()
 
 func _hold_banner() -> void:
 	if _banner_held or not is_instance_valid(_banner):return
