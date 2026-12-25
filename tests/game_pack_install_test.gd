@@ -277,6 +277,41 @@ func run() -> void:
 	check(FileAccess.get_file_as_bytes(target.path_join("startup_bakes/" + seed_index + "/x.bin")) == PackedByteArray([1,1]), "add-on members land in the same root")
 	node.queue_free()
 
+	# Storage runs out. The part says how much it needs, takes back what it
+	# made, leaves every installed file and record alone, and the same file
+	# installs once there is room.
+	var full: Dictionary = {"bank/extra.sp2":PackedByteArray([6,6,6,6]),"cooked/v2/actors/new.twca":PackedByteArray([1,2]),"images/blocked.png":PackedByteArray([3,3,3])}
+	var full_id: String = "6e".repeat(32)
+	var full_zip: String = BASE.path_join("in/full.zip")
+	write_addon(full_zip, full_id, pack_id, 1, 1, full, full, [seed_index])
+	var record_sha: String = FileAccess.get_sha256(target.path_join(PACK.ADDONS))
+	check(PACK.install_bytes("", {"members":[["a", 1], ["b", 4097]], "copies":[["c", "b"]]}) == 5 * 4096, "needed space counts whole blocks and copies")
+	check(PACK.install_bytes(target, {"members":[["bank/extra.sp2", 4], ["none", 1]]}) == 4096, "an installed file gives its own space back")
+	var untouched := func() -> bool:
+		return FileAccess.get_file_as_bytes(target.path_join("bank/extra.sp2")) == PackedByteArray([9,8,7]) \
+			and not FileAccess.file_exists(target.path_join("bank/extra.sp2.installing")) \
+			and not FileAccess.file_exists(target.path_join("cooked/v2/actors/new.twca")) and not FileAccess.file_exists(target.path_join("images/blocked.png")) \
+			and FileAccess.get_sha256(target.path_join(PACK.ADDONS)) == record_sha \
+			and not Array(DirAccess.get_files_at(target)).any(func(name: String) -> bool: return name.begins_with("incoming-"))
+	node = new_node(target, tables)
+	# No room for the picked copy, then room for the copy but not for its files.
+	for left: int in [1000, PACK.SPACE_MARGIN + int(FileAccess.get_size(full_zip))]:
+		node.space_left_override = left
+		await install(node, [full_zip])
+		check(node._status.text.contains("저장 공간이 부족해") and node._status.text.contains("필요한 빈 공간") and not node._status.text.contains("남은 조각"), "a full device is told what it needs (%d)" % left)
+		check(untouched.call(), "too little space installs nothing (%d)" % left)
+	# The device ran full in the middle although it had room: a write fails.
+	node.space_left_override = -1
+	DirAccess.make_dir_recursive_absolute(target.path_join("images/blocked.png"))
+	await install(node, [full_zip])
+	DirAccess.remove_absolute(target.path_join("images/blocked.png"))
+	check(not node._status.text.contains("남은 조각") and node._status.text.contains("이미 설치된 리소스는 그대로입니다"), "a failed write is reported as one")
+	check(not FileAccess.file_exists(target.path_join("cooked/v2/actors/new.twca")) and FileAccess.get_sha256(target.path_join(PACK.ADDONS)) == record_sha, "a failed write takes back the files of its part")
+	check(FileAccess.get_file_as_bytes(target.path_join("bank/extra.sp2")).size() in [3, 4], "an installed file is whole before and after its replacement")
+	await install(node, [full_zip])
+	check(node._status.text.contains("설치 완료") and full.keys().all(func(name: String) -> bool: return FileAccess.get_file_as_bytes(target.path_join(name)) == full[name]), "the same file installs once there is room")
+	node.queue_free()
+
 	# A v2 add-on carrying a newer UI for the installed pack (ui51 over the
 	# pack's own ui50): recorded with the pack_id, it replaces the pack's
 	# section in the selections and in the startup seed key.
