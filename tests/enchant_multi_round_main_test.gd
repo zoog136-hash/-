@@ -25,6 +25,14 @@ var denied: int=0
 var start: Dictionary={}
 var ring_name: String=""
 
+## A quest owner of its own is asked about every name whose catalog record is
+## looked up (World._find_catalog_item_record): it only notes the names.
+class LookupNotes extends "res://scripts/quests/quest_auto_runner.gd":
+	var asked: Array[String]=[]
+	func held_record(name_value: String, instances: Dictionary) -> Dictionary:
+		asked.append(name_value)
+		return super.held_record(name_value,instances)
+
 func _initialize() -> void:run.call_deferred()
 
 func check(ok: bool, label: String) -> bool:
@@ -149,9 +157,17 @@ func exercise() -> void:
 	var writes: int=world.equipment_collections.save_writes
 	var series: RefCounted=world.enhancement_series_begin(scroll,picks,6)
 	started=Time.get_ticks_usec()
+	var owner: Variant=world.quest_auto
+	var notes:=LookupNotes.new()
+	world.quest_auto=notes
 	var made: int=series.round_once()
+	world.quest_auto=owner
 	evidence["round_ms"]=(Time.get_ticks_usec()-started)/1000
 	check(made==RINGS and series.steps.map(func(step: Dictionary) -> String:return str(step.result))==singles,"one round rolls the 35 rings once, with the single rolls' results")
+	# Nothing changes between two rolls: the check of the whole round, the ready
+	# check, its quote and the roll share one look at the scroll.
+	check(notes.asked.count(scroll)<=RINGS*3+9,"the scroll is looked at once per roll (three name lookups): %d for %d rolls" % [notes.asked.count(scroll),RINGS])
+	check(world._enhancement_batch.is_empty(),"nothing of the round is kept for later")
 	check(world.equipment_collections.save_writes==writes+1,"one save (%d)" % (world.equipment_collections.save_writes-writes))
 	check(hud_updates()==publishes+1,"one HUD update (%d)" % (hud_updates()-publishes))
 	var full: int=world.hud_publish_counts.full
@@ -211,7 +227,10 @@ func safe_section() -> void:
 	var writes: int=world.equipment_collections.save_writes
 	var publishes: int=hud_updates()
 	var series: RefCounted=world.enhancement_series_begin(armor,gloves,safe+1)
+	# No ring is lost here, so nothing after the save folds stacks either.
+	var journal: Dictionary=world.consumable_service.source_native_stack_uses
 	check(series.next_is_safe() and series.round_once()==3*safe and gloves.all(func(raw: String) -> bool: return world._item_instance_level(raw.get_slice("@@@",1),"")==safe),"+0 to +%d at once" % safe)
+	check(is_same(world.consumable_service.source_native_stack_uses,journal),"a roll writes its row and does not copy the use journal")
 	check(world.equipment_collections.save_writes==writes+1 and hud_updates()==publishes+1,"one save and one HUD update for the 안전 구간")
 	check(not series.next_is_safe() and series.next_level()==safe+1 and series.round_once()==3 and not series.pending(),"then one +1 round")
 	series.finish("",false)

@@ -211,6 +211,12 @@
     "SpriteAnimation",
     "SpriteAnimationAsset"
    ]
+  },
+  {
+   "report": "not from a report: the sprite groups of 룬 마스터리's pictures (current523_source_effect_selection.gd) and of lasting states (status_pictures523.gd)",
+   "tables": [
+    "SpriteGroupData"
+   ]
   }
  ],
  "relations": [
