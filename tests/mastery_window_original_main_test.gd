@@ -166,6 +166,27 @@ func exercise() -> void:
 	check(rows[1].spec["Nd_Lock_Btn02/Btn_Lock"].visible,"the change made meanwhile is shown then")
 	runtime.state.weapons[str(WEAPON)].locks["2"][1]=false
 	window.refresh()
+	# Ended while rows still wait for their reels, by a touch or by closing:
+	# every row then shows what was saved.
+	for close: bool in [false,true]:
+		await press(scene,window._out,"Btn_Change01")
+		world.hud.find_child("TwilightConfirmation",true,false)._accept()
+		check(window._roll!=null and window._roll._rows.any(func(row: Dictionary) -> bool:return row.get("waiting",false)),"rows still wait")
+		var held: Array=window._lists[WINDOW.OPTIONS].rows.duplicate()
+		if close:window.close()
+		else:await touch(at(rows[1].scene,rows[1].out,"Panel_1/Btn_Normal"))
+		if close:
+			check(window._roll==null and held.all(func(row: Dictionary) -> bool:return not row.has("waiting")),"closing ends it")
+			check(window.open(world.hud.original_main_ui_controller._coordinates).get("handled",false),"the window opens again")
+			window._select(WEAPON)
+			scene=window._scene
+			rows=window._lists[WINDOW.OPTIONS].rows
+		var wanted: Array=window._option_rows(runtime)
+		check(window._roll==null and rows.size()==wanted.size() and range(rows.size()).all(func(index: int) -> bool:
+			return rows[index].scene.visible and rows[index].colors==wanted[index].colors and WINDOW.FIELDS.all(func(field: Array) -> bool:
+				var label: Dictionary=WINDOW._locate(rows[index].scene,rows[index].out,"Nd_Contents/"+str(field[0]))
+				return str(label.player.source_nodes[label.offset].get_meta("source_text").original_options.text)==str(wanted[index].spec["Nd_Contents/"+str(field[0])].text))),"every row shows the saved result")
+		await frames(3)
 	# Closing during a roll leaves nothing behind.
 	await press(scene,window._out,"Btn_Change01")
 	world.hud.find_child("TwilightConfirmation",true,false)._accept()
