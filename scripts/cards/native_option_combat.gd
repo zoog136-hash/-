@@ -1,5 +1,7 @@
 extends RefCounted
 ## Contextual source invokes. No passive flattening, persistence or nested attacks.
+const OPTION_PREFS = preload("res://scripts/ui/original_ui/source_option_prefs.gd")
+const ITEM_ROWS=preload("res://scripts/resources/current523_definition_rows.gd")
 const INPUT=preload("res://scripts/cards/current523_option_combat_input.gd")
 const RELIC=preload("res://scripts/cards/patch523_slot_data.gd")
 const Cards=preload("res://scripts/card_draw_fusion.gd")
@@ -330,7 +332,9 @@ func _apply_base_damage_proc(effect: Dictionary, spell: Dictionary, target: Node
 	target.take_damage(maxi(0,damage),false,"magic")
 	fired.append(int(option.ID))
 
-func emit_spell(spell: Dictionary,target: Node2D) -> void:
+## `triggered` false: a skill the player used (never hidden by the setting).
+func emit_spell(spell: Dictionary,target: Node2D,triggered: bool=true) -> void:
+	if triggered and not OPTION_PREFS.invoke_effects():return
 	var seen: Dictionary={}
 	var player: Node=runtime.world.player
 	var preview: Node=null;var manifest: String="";var facing: int=5
@@ -350,13 +354,14 @@ func emit_spell(spell: Dictionary,target: Node2D) -> void:
 				seen[sprite]=true;visual_results[str(sprite)]="played_original";continue
 			if preview.has_method("notify_current_source_spell_event") and preview.notify_current_source_spell_event(spell,stage,target.global_position,facing):
 				seen[sprite]=true;visual_results[str(sprite)]="played_current_source";continue
-		emit_sprite(sprite,target)
+		emit_sprite(sprite,target,{},"")
 		# A pending EffectSpriteActionNo must not consume a later success-stage
 		# request. Deduplicate only an effect the existing renderer accepted.
 		if visual_results.get(str(sprite),"")=="played_original":seen[sprite]=true
 func emit_option_pair(option: Dictionary,attacker: Node,target: Node) -> void:
 	# Called only inside an already accepted Invoke branch. The existing owner
 	# supplies both participants; visual selection never rolls or fires an option.
+	if not OPTION_PREFS.invoke_effects():return
 	if is_instance_valid(attacker) and attacker is Node2D:
 		emit_option_effect(option,"AttackerEffectSpriteID",attacker)
 	if is_instance_valid(target) and target is Node2D:
@@ -365,17 +370,40 @@ func emit_option_pair(option: Dictionary,attacker: Node,target: Node) -> void:
 func emit_option_effect(option: Dictionary,field: String,target: Node2D) -> void:
 	var sprite: int=int(option.get(field,0))
 	if sprite<=0 or not is_instance_valid(target):return
-	emit_sprite(sprite,target)
+	emit_sprite(sprite,target,{},"")
 	if visual_results.get(str(sprite),"")=="played_original":return
 	var preview: Variant=null
 	if "original_source_preview" in runtime.world.player:preview=runtime.world.player.get("original_source_preview")
 	if preview!=null and preview.has_method("notify_current_source_invoke_effect") and preview.notify_current_source_invoke_effect(option,field,target.global_position,5):
 		visual_results[str(sprite)]="played_current_invoke_source"
 
+## Around one use of a held item: whichever owner took it, the item's own
+## ItemConsumeEffectSpriteID plays once. Most owners (skill books, return
+## scrolls, sticks) finish without asking for it.
+var _item_sprites_asked: int = 0
+func begin_item_use(reference: String) -> Dictionary:
+	var world: Node=runtime.world
+	var name_value: String=reference.get_slice("@@@",0)
+	var held: Variant=world.item_instances.get(reference.get_slice("@@@",1),{}) if reference.contains("@@@") else {}
+	var record: Variant=held.get("record",{}) if held is Dictionary else {}
+	if not record is Dictionary or record.is_empty():record=world._find_catalog_item_record(name_value)
+	return {"name":name_value,"count":int(world.inventory.get(name_value,0)),"asked":_item_sprites_asked,"item":int(record.get("source_item_class_id",0)) if record is Dictionary else 0}
+
+func finish_item_use(use: Dictionary) -> void:
+	if int(use.item)<=0 or _item_sprites_asked!=int(use.asked) or not is_instance_valid(runtime.world.player):return
+	if int(runtime.world.inventory.get(use.name,0))>=int(use.count):return
+	var original: Dictionary=ITEM_ROWS.row("ItemClass",int(use.item))
+	for link: Dictionary in ITEM_ROWS.related("ItemBonus","ItemClassID",int(use.item)):
+		var bonus: Dictionary=ITEM_ROWS.row("Bonus",int(link.get("BonusID",0)))
+		if ITEM_ROWS.row("BonusType",int(bonus.get("BonusTypeID",0))).get("Name")!="ItemConsumeEffectSpriteID":continue
+		emit_committed_item_sprite(int(bonus.Value),runtime.world.player,original)
+		return
+
 func emit_committed_item_sprite(sprite: int, target: Node2D, current_item: Dictionary) -> void:
 	if sprite <= 0 or current_item.is_empty() or not is_instance_valid(target): return
 	var owner: RefCounted = runtime
 	if owner == null or not is_instance_valid(owner.world): return
+	_item_sprites_asked += 1
 	# A successful use also refreshes the HUD and can rebind the actor view.
 	# Publish the already committed visual after that refresh. Old-map events
 	# expire with the same combat generation as the rest of the presentation.
@@ -389,9 +417,13 @@ func _play_committed_item_sprite(sprite: int, target_ref: WeakRef, current_item:
 	if is_instance_valid(target): emit_sprite(sprite,target,current_item)
 	preload("res://scripts/boot/frame_hitch_log.gd").detail("item.effect_sprite",started)
 
-func emit_sprite(sprite: int,target: Node2D,current_item: Dictionary={}) -> void:
+## `kind`: the BonusType whose value `sprite` is, for an owner that no longer
+## holds the item (an opened box) or names a buff's own sprite. A number that is
+## no value of that BonusType names no original row and is not drawn.
+func emit_sprite(sprite: int,target: Node2D,current_item: Dictionary={},kind: String="ItemConsumeEffectSpriteID") -> void:
 	# Existing private source compositor only. Missing bindings remain absent.
 	if sprite<=0 or not is_instance_valid(target):return
+	if kind=="ItemConsumeEffectSpriteID":_item_sprites_asked+=1
 	visual_results[str(sprite)]="original_binding_unavailable"
 	var player: Node=runtime.world.player
 	var preview: Variant=null
@@ -407,6 +439,9 @@ func emit_sprite(sprite: int,target: Node2D,current_item: Dictionary={}) -> void
 			return
 		if not current_item.is_empty() and preview.has_method("notify_current_source_item_consume") and preview.notify_current_source_item_consume(current_item,sprite,target.global_position,5):
 			visual_results[str(sprite)]="played_current_item_source"
+			return
+		if current_item.is_empty() and not kind.is_empty() and preview.has_method("notify_current_source_bonus_effect") and preview.notify_current_source_bonus_effect(kind,sprite,target.global_position,5):
+			visual_results[str(sprite)]="played_current_bonus_source"
 
 func _invoke_spell(identity: int) -> Dictionary:
 	# Same precedence as before: the option input's own spell when it has one.

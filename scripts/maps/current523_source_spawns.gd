@@ -14,6 +14,7 @@ const POLICY = preload("res://scripts/monsters/patch523_spawn_policy.gd")
 const SELECTION = preload("res://scripts/monsters/current523_source_bank_selection.gd")
 const MAP_CONTEXT = preload("res://scripts/maps/current523_map_runtime_context.gd")
 const DEF = preload("res://scripts/resources/current523_definition_rows.gd")
+const FORMS = preload("res://scripts/monsters/npc_second_form523.gd")
 const HOTSPOTS = preload("res://scripts/maps/field_hotspots523.gd")
 const PLACEMENT_POLICY: String = "TWILIGHT_CURRENT523_TERRITORY_DENSITY_V1"
 ## One actor per this many source cells of a territory, per spawn relation.
@@ -73,6 +74,12 @@ static func _excluded_territory(territory: Dictionary) -> String:
 		if title.contains(tag): return "territory_tag"
 	return ""
 
+## What the original brings into a siege by its own hand stands in the spawn
+## tables like any monster: the heroes and legions of the 공성 병기 (which
+## TWILIGHT has not) and the scripted guards of 기란 성's flower beds.
+static func siege_only(npc: Dictionary) -> bool:
+	return str(npc.get("Name","")).begins_with("[공성전]")
+
 static func _enemy(categories: Array, npc: Dictionary) -> bool:
 	if npc.is_empty() or npc.get("TestNPC") != false: return false
 	# Most Aden field monsters ("rn bugbear", "rn orc", wild boar ...) carry
@@ -81,9 +88,44 @@ static func _enemy(categories: Array, npc: Dictionary) -> bool:
 	# Exp 0 classes stay out only when they are passive (Tendency below 2,
 	# e.g. orc village peasants) or carry a bracketed content label
 	# ([공성전], [전조현상], [드랍정보] ... staged or scripted actors).
-	if int(npc.get("Exp", 0)) <= 0 and (int(npc.get("Tendency", 0)) < 2 or str(npc.get("Name", "")).contains("[")): return false
+	# A labelled Exp 0 class is still a fight when it is a first form that
+	# changes into its second (야히1, 발록1, 기란감옥 죄수: the reward is on the
+	# second), or an original boss with a UIBossNpcClass row (사신 그림 리퍼).
+	if int(npc.get("Exp", 0)) <= 0 and not _unrewarded_fight(npc) and (int(npc.get("Tendency", 0)) < 2 or str(npc.get("Name", "")).contains("[")): return false
 	var category: Dictionary = POLICY.row_with_id(categories, int(npc.get("Category", -1)))
+	# The ten 보스 소환석 share the ambient slimes' category.
+	if FORMS.STONE_FORMS.has(int(npc.get("ID", -1))): return category.get("IsAttackable") == true
 	return category.get("IsAttackable") == true and not NON_HUNT_CATEGORIES.has(str(category.get("Name", "")))
+
+## A hidden monster that turns into something special: alone in its pack (the
+## guardian of an 오만의 탑 floor → 감시자 리퍼, of a 신념의 탑 floor → 감시자),
+## or changing into an original boss (오만의 탑 정상 → 감시자 리퍼 → 히든 보스).
+## The tables give neither its number nor its return. TWILIGHT approximation:
+## one of each per place, back an hour after its last form died (kept with the
+## boss timers, so leaving the map does not bring it back); the ordinary density
+## would keep four on a floor and return them within a minute.
+const HIDDEN_RESPAWN_SECONDS: float = 3600.0
+static func _hidden_monster(npc_id: int, pack_kinds: int) -> bool:
+	var form: int = FORMS.next_form(npc_id)
+	if form == 0: return false
+	if pack_kinds == 1: return true
+	for _step: int in FORMS.MAX_CHAIN:
+		if ui_boss(form): return true
+		form = FORMS.next_form(form)
+		if form == 0: return false
+	return false
+
+## Bosses with an UIBossNpcClass row and Exp 0 that another system places: the
+## clan raids (clan523_raid). The five 나그바스 guardians (타임어택) are always
+## there, back after the boss timer (user decision 2026-12-24).
+const PLACED_ELSEWHERE: Array[String] = ["[혈맹레이드]", "[이벤트]"]
+static func _unrewarded_fight(npc: Dictionary) -> bool:
+	var id: int = int(npc.get("ID", -1))
+	if FORMS.next_form(id) > 0: return true
+	if not ui_boss(id): return false
+	for label: String in PLACED_ELSEWHERE:
+		if str(npc.get("Name", "")).contains(label): return false
+	return true
 
 ## Field bosses from the current original only: the NpcClass name carries the
 ## original "[필드보스" label. A territory's label does not make every kind in it
@@ -134,9 +176,13 @@ const STATIONARY_BOSSES: Dictionary = {
 	89102: {"drop_npc": 89102},  # [공허의 사원][보스] 공허의 기르타스, 39 rows
 }
 
+## The four 군왕 of the 기르타스 레이드: bosses by the raid's own constants
+## (KirtasConstant 171-201), without a boss label or name card.
+const RAID_KINGS: Array[int] = [64762, 64772, 64782, 64792]
+
 ## A spawned boss: a field boss ([필드보스 label) or a fixed boss above.
 static func spawn_boss(npc: Dictionary, _territory: Dictionary) -> bool:
-	return _boss(npc) or ui_boss(int(npc.get("ID", -1))) or STATIONARY_BOSSES.has(int(npc.get("ID", -1)))
+	return RAID_KINGS.has(int(npc.get("ID", -1))) or _boss(npc) or ui_boss(int(npc.get("ID", -1))) or STATIONARY_BOSSES.has(int(npc.get("ID", -1)))
 
 ## The NpcClass whose drop rows a spawned boss rolls (its own id when no
 ## substitute is declared).
@@ -148,7 +194,8 @@ static func boss_drop_npc(npc_id: int) -> int:
 ## rows): [[WeekTypeID, start minute, DurationMinutes], ...] and whether its
 ## actors leave when the window closes (NaturallyDisappear). {} keeps the pack
 ## held: group 0 (no open time: 454 packs, a trigger the tables do not
-## carry), DaynightSpawnPack and WorldBossRaidView packs, or no KR window.
+## carry), WorldBossRaidView packs, a day/night pack that also has a schedule,
+## or no KR window. A pack held only by DaynightSpawnPack is always open.
 ## WeekTypeID 1 is Sunday … 7 Saturday: the most common multi-day set is
 ## (2,3,4,5,6), the weekdays (20 groups), and (1..7) the whole week.
 static func weekly_schedule(catalog: RefCounted, pack_id: int) -> Dictionary:
@@ -156,9 +203,11 @@ static func weekly_schedule(catalog: RefCounted, pack_id: int) -> Dictionary:
 
 ## Admission already resolved this pack's conditions for its server gate.
 static func weekly_schedule_from_conditions(conditions: Dictionary) -> Dictionary:
-	if not (conditions.get("DaynightSpawnPack", []) as Array).is_empty() or not (conditions.get("WorldBossRaidView", []) as Array).is_empty(): return {}
+	if not (conditions.get("WorldBossRaidView", []) as Array).is_empty(): return {}
+	var daynight: bool = not (conditions.get("DaynightSpawnPack", []) as Array).is_empty()
 	var periods: Array = conditions.get("NpcSpawnPackSchedulePeriod", [])
-	if periods.is_empty(): return {}
+	if periods.is_empty(): return {"windows": ALL_WEEK.duplicate(true), "disappear": false, "daynight": true} if daynight else {}
+	if daynight: return {}
 	var disappear: bool = false
 	for row: Dictionary in periods:
 		if int(row.get("WeeklyOpenTimeGroupID", 0)) == 0: return {}
@@ -172,6 +221,10 @@ static func weekly_schedule_from_conditions(conditions: Dictionary) -> Dictionar
 	if windows.is_empty(): return {}
 	return {"windows": windows, "disappear": disappear}
 
+## The 43 DaynightSpawnPack packs (어둠의 수련 던전 1~4층 and its two passages in
+## 아덴) name the [낮] classes only. Each floor kind has a [밤] twin
+## (NpcAttribute 671) that the same pack spawns at night, see source_night_key.
+const ALL_WEEK: Array = [[1, 0, WEEK_MINUTES]]
 const WEEK_MINUTES: int = 7 * 1440
 ## Minute of the KST week (Sunday 00:00 = 0) at a unix time.
 static func week_minute(unix_time: int) -> int:
@@ -190,13 +243,30 @@ static func seconds_until_open(windows: Array, unix_time: int) -> int:
 		if best < 0 or wait < best: best = wait
 	return best
 
+const WEEK_DAYS: Array[String] = ["일요일", "월요일", "화요일", "수요일", "목요일", "금요일", "토요일"]
+## "이곳의 보스는 일요일 16:00~17:00에 나타납니다." for the spawn regions of a
+## Land with bosses that all keep weekly hours and none of them now (the twelve
+## 라던 언데드 Lands); "" otherwise.
+static func boss_hours(regions: Array, unix_time: int) -> String:
+	var hours: Array[String] = []
+	for region: Dictionary in regions:
+		if str(region.get("mode", "")) != "boss": continue
+		var windows: Array = region.get("source_open_windows", [])
+		if windows.is_empty() or seconds_until_open(windows, unix_time) == 0: return ""
+		for window: Array in windows:
+			var from: int = int(window[1])
+			var to: int = (from + int(window[2])) % 1440
+			var line: String = "%s %02d:%02d~%02d:%02d" % [WEEK_DAYS[int(window[0]) - 1], from / 60, from % 60, to / 60, to % 60]
+			if not hours.has(line): hours.append(line)
+	return "이곳의 보스는 %s에 나타납니다." % ", ".join(hours) if not hours.is_empty() else ""
+
 ## A spawn view with ServerLimitSetID 0 belongs to every server; another set
 ## spawns when its ServerLimit rows name the offline Korean world 1 profile
 ## (current523_map_runtime_context.OFFLINE_PROFILE), the same server the town
 ## NPCs (source523_town_npc_inputs.local_server_set) and the item paths
 ## (current523_server_profile) resolve. Before, every such view was dropped.
 static func local_server_set(local_sets: Dictionary, set_id: int) -> bool:
-	return set_id == 0 or local_sets.has(set_id)
+	return set_id == 0 or local_sets.has(set_id) or set_id in preload("res://scripts/monsters/spawn_server_sets523.gd").OPENED
 
 static func context_key(npc_id: int, view_id: int, link_id: int) -> String:
 	# Stable encounter tuple format shared with the roster/admission gate.
@@ -238,6 +308,53 @@ static func _return_scope(field: Object, catalog: RefCounted, seconds: float) ->
 		catalog.root,catalog.manifest_sha256,source,DEF.cache_generation(),path,sha,seconds,HOTSPOTS.signature(),
 		MAP_CONTEXT.OFFLINE_PROFILE.ServiceRegionCode,MAP_CONTEXT.OFFLINE_PROFILE.WorldNo]
 
+## Gives `slots` actors of one relation to its pack's normal views. The tables
+## have no weight or count column, but 1,613 packs name one kind in more rows
+## than another: every row is one share, so a kind in two rows gets two
+## (TWILIGHT approximation). A kind the Land does not have yet comes first (the
+## one with the fewest places before the others), then the row used least so far
+## in all places with the same list, then the kind placed least in the Land.
+## The start used to be the relation ID, which steps by 10: lists of 4, 5, 6 ...
+## kinds always began on the same ones and the rest never appeared, e.g. 18
+## kinds of 공허의 사원. `placed` lives for one apply(); the result depends on
+## the original rows only, not on the save, the clock or the player.
+static func share_out(normal: Array, slots: int, per_view: int, placed: Dictionary, counts: Dictionary) -> void:
+	if normal.is_empty(): return
+	normal.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return [int(a.NpcClassID), int(a.ID)] < [int(b.NpcClassID), int(b.ID)])
+	var kinds: Array = normal.map(func(view: Dictionary) -> String: return "%d:%d" % [int(view.NpcClassID), int(view.get("NpcLevel", 0))])
+	var shared: Array = placed.get_or_add("|".join(kinds), [])
+	if shared.is_empty():
+		shared.resize(normal.size())
+		shared.fill(0)
+	var land: Dictionary = placed.get_or_add("", {})
+	var places: Dictionary = placed.get("places", {})
+	for _slot: int in slots:
+		var best: int = -1
+		var least: Array = []
+		for index: int in normal.size():
+			if int(counts.get(int(normal[index].ID), 0)) >= per_view: continue
+			var everywhere: int = int(land.get(int(normal[index].NpcClassID), 0))
+			var rank: Array = [mini(everywhere, 1), 0 if everywhere > 0 else int(places.get(int(normal[index].NpcClassID), 0)), shared[index], everywhere]
+			if best >= 0 and rank >= least: continue
+			best = index
+			least = rank
+		if best < 0: return
+		var view: Dictionary = normal[best]
+		shared[best] += 1
+		land[int(view.NpcClassID)] = int(land.get(int(view.NpcClassID), 0)) + 1
+		counts[int(view.ID)] = int(counts.get(int(view.ID), 0)) + 1
+
+## NpcClassID -> number of places in the Land whose pack names it.
+static func kind_places(catalog: RefCounted) -> Dictionary:
+	var packs: Dictionary = {}
+	for relation: Dictionary in catalog.shard.spawn_relations:
+		packs[int(relation.NpcSpawnPackID)] = int(packs.get(int(relation.NpcSpawnPackID), 0)) + 1
+	var out: Dictionary = {}
+	for pack_id: int in packs:
+		for view: Dictionary in catalog.views_by_pack.get(pack_id, []):
+			out[int(view.NpcClassID)] = int(out.get(int(view.NpcClassID), 0)) + int(packs[pack_id])
+	return out
+
 ## Rebuilds the field's monster regions. Returns a summary for the HUD notice.
 static func apply(field: Object, catalog: RefCounted = null, memo: Variant = null) -> Dictionary:
 	var summary: Dictionary = {"ok": false, "regions": 0, "bosses": 0, "slots": 0, "relations": 0, "skipped": {}, "placement_policy": PLACEMENT_POLICY}
@@ -275,6 +392,7 @@ static func apply(field: Object, catalog: RefCounted = null, memo: Variant = nul
 	# clipping, weekly scheduling and spawn counts still belong to each area.
 	var eligible_by_pack: Dictionary = {}
 	var absent_body_by_sprite: Dictionary = {}
+	var placed: Dictionary = {"places": kind_places(catalog)}
 	for relation: Dictionary in catalog.shard.spawn_relations:
 		var territory: Dictionary = catalog.territories.get(int(relation.TerritoriesID), {})
 		var pack_id: int = int(relation.NpcSpawnPackID)
@@ -299,6 +417,9 @@ static func apply(field: Object, catalog: RefCounted = null, memo: Variant = nul
 					if not LINKS._integer(view.get("ServerLimitSetID")) or not local_server_set(server_sets, int(view.ServerLimitSetID)): continue
 					var npc: Dictionary = catalog.npcs.get(int(view.NpcClassID), {})
 					if not _enemy(categories, npc): continue
+					if siege_only(npc): continue
+					# 진 기르타스 comes out of 기르타스, not beside him.
+					if FORMS.RAID_FORMS.values().has(int(view.NpcClassID)): continue
 					var sprite: int = int(npc.get("Sprite", -1))
 					if not absent_body_by_sprite.has(sprite):
 						absent_body_by_sprite[sprite] = SELECTION.bodiless_spawn_held(sprite)
@@ -316,14 +437,14 @@ static func apply(field: Object, catalog: RefCounted = null, memo: Variant = nul
 		summary.relations += 1
 		var budget: int = clampi(ceili(float(box.get_area()) / float(CELLS_PER_ACTOR)), MIN_PER_RELATION, MAX_PER_RELATION)
 		# Bosses are kept apart from the normal budget. A pack's normal views
-		# share the relation budget round-robin; the start rotates by relation
-		# so large mixed packs still show each kind somewhere in the field.
+		# share the relation budget (share_out).
 		var normal: Array = []
 		var counts: Dictionary = {}
+		# Kinds of the original pack on this server, before any of them is left out.
+		var pack_kinds: int = catalog.views_by_pack.get(pack_id, []).filter(func(view: Dictionary) -> bool: return LINKS.definition_state(view) == "DEFINED_IS_SPAWN_1_ACTIVATION_UNKNOWN" and local_server_set(server_sets, int(view.ServerLimitSetID))).size() if views.any(func(view: Dictionary) -> bool: return FORMS.next_form(int(view.NpcClassID)) > 0) else views.size()
 		for view: Dictionary in views:
-			if spawn_boss(catalog.npcs.get(int(view.NpcClassID), {}), territory): counts[int(view.ID)] = 1
+			if spawn_boss(catalog.npcs.get(int(view.NpcClassID), {}), territory) or _hidden_monster(int(view.NpcClassID), pack_kinds): counts[int(view.ID)] = 1
 			else: normal.append(view)
-		normal.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return int(a.ID) < int(b.ID))
 		if normal.size()==views.size() and budget<=MAX_PER_RELATION-4:
 			budget+=hotspot_bonus(int(catalog.land.get("ID",-1)),territory,box,not schedule.is_empty(),normal.size(),budget,hotspots)
 		# A listed hunting spot (field_hotspots523) adds to the count above. A
@@ -335,10 +456,11 @@ static func apply(field: Object, catalog: RefCounted = null, memo: Variant = nul
 			per_view = maxi(MAX_PER_VIEW, ceili(float(budget) / float(normal.size())))
 			summary.hotspot_zones = summary.get("hotspot_zones", {})
 			summary.hotspot_zones[hotspot.key] = int(summary.hotspot_zones.get(hotspot.key, 0)) + budget
-		for index: int in range(mini(budget, normal.size() * per_view)):
-			if normal.is_empty(): break
-			var chosen: Dictionary = normal[(index + int(relation.ID)) % normal.size()]
-			counts[int(chosen.ID)] = int(counts.get(int(chosen.ID), 0)) + 1
+		# The added actors of a listed spot are shared out last and not counted, so
+		# the list changes no other place.
+		var extra: int = int(hotspot.get("extra", 0))
+		share_out(normal, mini(budget - extra, normal.size() * MAX_PER_VIEW), MAX_PER_VIEW, placed, counts)
+		if extra > 0: share_out(normal, extra, per_view, placed.duplicate(true), counts)
 		for view: Dictionary in views:
 			var count: int = int(counts.get(int(view.ID), 0))
 			if count < 1: continue
@@ -364,6 +486,13 @@ static func apply(field: Object, catalog: RefCounted = null, memo: Variant = nul
 			else:
 				region.source_respawn_seconds = NORMAL_RESPAWN_WINDOW.duplicate()
 				region.respawn_on_screen = false
+				if _hidden_monster(npc_id, pack_kinds):
+					region.hidden_monster = true
+					region.max_count = 1
+					# A stone brings a boss: it returns with the boss timer.
+					var back: float = boss_seconds if FORMS.STONE_FORMS.has(npc_id) else HIDDEN_RESPAWN_SECONDS
+					region.respawn_time = back
+					region.source_respawn_seconds = [back, back + 1.0]
 				if hotspot.get("instant") == true:
 					# The spot is smaller than the screen: an off-screen rule
 					# never lets a monster return while the player hunts there.
@@ -373,6 +502,8 @@ static func apply(field: Object, catalog: RefCounted = null, memo: Variant = nul
 				region.source_open_windows = schedule.windows.duplicate(true)
 				region.source_naturally_disappear = bool(schedule.disappear)
 				summary.scheduled = int(summary.get("scheduled", 0)) + 1
+			var night: int = FORMS.night_form(npc_id) if schedule.get("daynight", false) else 0
+			if night > 0: region.source_night_key = FORMS.form_key(key, night)
 			regions.append(region)
 			summary.regions += 1
 			summary.slots += int(region.max_count)

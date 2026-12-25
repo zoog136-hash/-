@@ -58,6 +58,7 @@ const DETAIL_SCOPE: Array[int]=[DETAIL_BUTTON,1788,DETAIL_ICON]
 var _detail_scene: Node2D
 var _detail_area: Control
 var _detail_reference: String=""
+var _detail_slot: Node2D
 var _detail_supported: bool=false
 var search_result: Dictionary={}
 ## Vertical pitch between original slot rows (the authored horizontal slot
@@ -365,6 +366,7 @@ func refresh_rows() -> Dictionary:
 	var result: Dictionary=_chrome.refresh_existing(_inventory_scene)
 	if not result.get("ok",false):return refresh()
 	_bound_inputs=_owner_inputs()
+	_sync_glints()
 	stats.rows_only+=1
 	stats.slot_patches+=patched
 	FRAME_HITCH.detail("ui.inventory_rows",started)
@@ -554,8 +556,7 @@ func _owner_branch(bag: Object) -> Dictionary:
 	if is_instance_valid(grid) and grid is GridContainer:
 		if grid.columns not in [4,8]:return _unsupported("source_inventory_view_owner_columns_not_authored")
 		capacity=grid.columns
-	var window: Node=bag.get_parent()
-	for index: int in range(2):window=window.get_parent() if window!=null else null
+	var window: Node=bag.call("expand_window") if bag.has_method("expand_window") else null
 	if window!=null and window.has_meta("expanded"):
 		var expanded: Variant=window.get_meta("expanded")
 		if not expanded is bool:return _unsupported("source_inventory_view_owner_expand_state_invalid")
@@ -811,6 +812,7 @@ func _on_selection_changed(_reference: String) -> void:
 			return
 		_hits[reference]["shown_selected"]=bag!=null and bag.get("selected_item")==reference
 	_marker_key=_marker_inputs()
+	_sync_glints()
 	if _chrome!=null and is_instance_valid(_inventory_scene):_chrome.refresh_selected_controls(_inventory_scene)
 	_sync_detail_control()
 	selection_refreshed.emit()
@@ -820,6 +822,7 @@ func _clear_detail_control() -> void:
 	_detail_scene=null
 	_detail_area=null
 	_detail_reference=""
+	_detail_slot=null
 	if is_instance_valid(previous) and not previous.is_queued_for_deletion():
 		previous.hide()
 		previous.queue_free()
@@ -832,7 +835,7 @@ func _sync_detail_control() -> void:
 	var bag: Object=_bag.get_ref() if _bag!=null else null
 	var picked: String=str(bag.get("selected_item")) if bag!=null else ""
 	var slot: Node2D=_hits.get(picked,{}).get("native_slot_scene")
-	if is_instance_valid(_detail_scene) and _detail_scene.get_parent()==slot and _detail_reference==picked:return
+	if is_instance_valid(_detail_scene) and _detail_slot==slot and _detail_reference==picked:return
 	_clear_detail_control()
 	if picked.is_empty() or not is_instance_valid(slot):return
 	var scene:=Scene.new()
@@ -848,7 +851,10 @@ func _sync_detail_control() -> void:
 	if origin==null or area==null:
 		scene.free()
 		return
-	slot.add_child(scene)
+	# The slot player holds the whole row member at the row's origin: the
+	# magnifier belongs beside this slot's own Btn, not on that origin.
+	var own_button: Variant=slot.source_nodes.get(Slots.BUTTON)
+	(own_button.get_parent() if is_instance_valid(own_button) else slot).add_child(scene)
 	# The authored transparent detail button covers its whole shop slot.
 	# In the bag the visible corner icon alone is interactive: the remaining
 	# slot still owns taps, drags and the already established use gesture.
@@ -861,6 +867,7 @@ func _sync_detail_control() -> void:
 	_detail_scene=scene
 	_detail_area=area
 	_detail_reference=picked
+	_detail_slot=slot
 
 func _detail_control_at(point: Vector2) -> bool:
 	return is_instance_valid(_detail_area) and _detail_area.is_visible_in_tree() and _inside_scroll_view(point) and Rect2(Vector2.ZERO,_detail_area.size).has_point(_detail_area.get_global_transform_with_canvas().affine_inverse()*point)
@@ -1041,8 +1048,24 @@ func _sync_lines(model: Dictionary={}, reuse: Dictionary={}, build_margin: int=B
 		var built: Dictionary=_build_line(line,model,reuse)
 		if not built.get("ok",false):return built
 		mounted+=1
+	_sync_glints()
 	_sync_detail_control()
 	return {"ok":true,"pending":pending}
+
+## Only slots inside the list's view keep their bless glint running (the
+## lines built beyond its edges are clipped away).
+func _sync_glints() -> void:
+	for reference: String in _hits:
+		var icon: Variant=_hits[reference].native_slot_scene.source_nodes.get(Slots.ICON)
+		if not icon is Node2D or Slots.BLESS_FX.shown_panel(icon).is_empty():continue
+		Slots.BLESS_FX.set_in_view(icon,_icon_in_view(icon))
+
+func _icon_in_view(icon: Node2D) -> bool:
+	var at: Transform2D=icon.get_global_transform_with_canvas()
+	var half: float=Slots.BLESS_FX.ICON_SIZE/2.0-1.0
+	for corner: Vector2 in [Vector2(-half,-half),Vector2(half,-half),Vector2(-half,half),Vector2(half,half)]:
+		if _inside_scroll_view(at*corner):return true
+	return false
 
 func _build_line(line: int, model: Dictionary, reuse: Dictionary) -> Dictionary:
 	var assignments: Dictionary=_authored_assignments if line==0 else _lines[line-1]
@@ -1169,7 +1192,7 @@ func _marker_inputs() -> int:
 	var bag: Object=_bag.get_ref() if _bag!=null else null
 	var state: Variant=bag.get("character_state") if bag!=null else null
 	if not state is Dictionary:return 0
-	return hash([state.get("equipped_items"),state.get("equipped_ammo"),state.get("item_locks"),bag.get("item_notice_revision")])
+	return hash([state.get("equipped_items"),state.get("equipped_ammo"),state.get("item_locks"),bag.get("item_notice_revision"),bag.call("extra_worn") if bag.has_method("extra_worn") else null])
 
 static func _source_consume_control(scene: Node2D, offset: int) -> Control:
 	var node: Variant=scene.get("source_nodes").get(offset)

@@ -244,8 +244,19 @@ func _ready() -> void:
 	inventory_panel.resized.connect(_reflow)
 	_reflow()
 
+## The window whose "expanded" mark sets 4 or 8 columns: the one this bag is
+## mounted in. Another window taking the workspace parks this bag under Root
+## while the original bag stays open; the mark is then still the workspace's.
+func expand_window() -> Control:
+	var window: Node = self
+	for index: int in 3: window = window.get_parent() if window != null else null
+	if window is Control and window.has_method("fit_viewport"): return window
+	var workspace: Variant = controller.get("workspace") if is_instance_valid(controller) else null
+	return workspace if is_instance_valid(workspace) and workspace is Control and workspace.has_method("fit_viewport") else null
+
 func _toggle_expanded() -> void:
-	var window: Control = get_parent().get_parent().get_parent()
+	var window: Control = expand_window()
+	if window == null: return
 	var expanded: bool = not window.get_meta("expanded",false)
 	window.set_meta("expanded",expanded)
 	expand_button.text = "기본" if expanded else "확장"
@@ -262,7 +273,7 @@ func _reflow() -> void:
 	if grid_scroll == null: return
 	var width: float = inventory_panel.size.x
 	# Do not infer columns from a stale container minimum after reparenting.
-	var window: Node = get_parent().get_parent().get_parent() if is_inside_tree() else null
+	var window: Node = expand_window() if is_inside_tree() else null
 	item_grid.columns = 8 if window != null and window.get_meta("expanded",false) else 4
 	inventory_left.show()
 	var small: bool = get_window().size.x < 760
@@ -323,6 +334,22 @@ func item_action_label(reference: String) -> String:
 	if reference.is_empty() or reference != item_name_reference or reference != selected_item or Time.get_ticks_msec() >= item_name_until: return ""
 	return item_action_kind(reference)
 
+## A 지배석 worn in slot 2 or 3 is kept by its physical ID outside
+## equipped_items; the world's own mark knows it.
+func _is_item_equipped(reference: String) -> bool:
+	if super._is_item_equipped(reference): return true
+	var uid: String = _ref_instance_id(reference)
+	var world: Node = controller.get_parent() if not uid.is_empty() and is_instance_valid(controller) else null
+	if world == null or not world.has_method("_is_instance_equipped"): return false
+	return world.item_instances.get(uid,{}).get("name") == _base_item_name(reference) and world._is_instance_equipped(uid)
+
+## The 지배석 IDs of slots 2 and 3: what equipped_items does not tell a cached
+## bag about its worn marks.
+func extra_worn() -> Variant:
+	var world: Node = controller.get_parent() if is_instance_valid(controller) else null
+	var stones: Variant = world.get("domination_stones") if world != null else null
+	return stones.state.get("slots") if stones is Object else null
+
 func item_action_kind(reference: String) -> String:
 	var uid: String = _ref_instance_id(reference)
 	var host: Node = controller.get_parent() if is_instance_valid(controller) else null
@@ -381,6 +408,15 @@ func item_action_armed(reference: String) -> bool:
 func item_name_is_shown() -> bool:
 	return not item_name_reference.is_empty() and item_name_reference == selected_item and Time.get_ticks_msec() < item_name_until
 
+## A second tap on an item its ItemCategory lets the player use
+## (IsActivatable: 지룡의 마안 ...) while its use has no owner here: the
+## client's refusal (UIErrorTextData_Korean 27138) instead of silence.
+func answer_unusable_tap(reference: String) -> bool:
+	if not _solvent_reference.is_empty() or reference != item_name_reference or not item_name_is_shown() or not item_action_kind(reference).is_empty(): return false
+	if NATIVE_FIELDS.field(_find_item_record(reference),"source_category_is_activatable",false) != true: return false
+	controller.show_message("사용할 수 없는 아이템 입니다")
+	return true
+
 func disarm_item_action() -> void:
 	_hide_item_name()
 
@@ -389,7 +425,7 @@ func begin_solvent_target(reference: String, method: int) -> void:
 	_solvent_method=method
 	close_item_info()
 	_hide_item_name()
-	controller.show_message("용해할 장비를 선택하고 한 번 더 누르세요.")
+	controller.show_message("용해할 아이템을 선택하시오.")
 
 func cancel_solvent_target() -> void:
 	if _solvent_reference.is_empty():return
@@ -544,7 +580,7 @@ func _open_dissolve_confirmation(uid: String) -> Dictionary:
 	var world: Node = controller.get_parent()
 	var finished := func(result: Dictionary) -> void:
 		if is_instance_valid(controller):
-			controller.show_message(str(result.get("detail",result.get("reason","용해"))))
+			controller.show_message(preload("res://scripts/ui/original_ui/source_main_dissolve_popup.gd").result_text(result))
 	var native: Dictionary = controller.original_main_ui_controller.try_open_dissolve_confirm(world,[uid],finished,_solvent_reference)
 	if native.get("handled",false):
 		close_item_info()
@@ -1058,7 +1094,7 @@ func reset_new_items_notice() -> void:
 func set_character_state(value: Dictionary) -> void:
 	if not (_bag_digest_held and is_same(value.get("item_instances"), character_state.get("item_instances"))):
 		_bag_digest = preload("res://scripts/loot/bag_digest.gd").of(value.get("item_instances",{}))
-	var fingerprint: int = hash([value.get("equipped_items",{}),value.get("equipped_ammo",""),value.get("enhancement_levels",{}),_bag_digest,value.get("item_locks",{})])
+	var fingerprint: int = hash([value.get("equipped_items",{}),value.get("equipped_ammo",""),value.get("enhancement_levels",{}),_bag_digest,value.get("item_locks",{}),extra_worn()])
 	character_state = value
 	gold_label.text = "아데나  "+_format_number(int(value.get("gold",0)))
 	_refresh_weight()

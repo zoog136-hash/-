@@ -194,6 +194,26 @@
     }
    ]
   },
+  "lm_ec6fd92ac55c73e9": {
+   "spell_id": 69251,
+   "row_sha256": "70a5d73147276c95a2e0650c1fac77efa02949a8f77bbbd29db52822fc6100a4",
+   "rows": [
+    {
+     "spell_id": 69931,
+     "row_sha256": "dd7a97ef41b41e54eda4e98d84a54335f7f174f7172ede21f4797695ef1ef6e9",
+     "via": [
+      "original_procs523"
+     ]
+    },
+    {
+     "spell_id": 107513,
+     "row_sha256": "2824d93402d6c9e79650e953a68dd99252432aa7cd7dad2f7e6f56fce94703ab",
+     "via": [
+      "original_procs523"
+     ]
+    }
+   ]
+  },
   "lmref_015593f176100294": {
    "spell_id": 62934,
    "row_sha256": "f46ac0c5d062b6250bfd0c6e8a6d82117a43b50e7638596b2fe02148e0835947",
@@ -459,6 +479,26 @@
     }
    ]
   },
+  "lmref_43fdec44228cd230": {
+   "spell_id": 69481,
+   "row_sha256": "cf41be053ca6bb59b886e5c283c24e054bb2fc5bd5239e11054906ff4a884e76",
+   "rows": [
+    {
+     "spell_id": 69961,
+     "row_sha256": "cf76923551f0240c46bc310055b1486604a8dc136caa792714053bd1ad279b57",
+     "via": [
+      "original_procs523"
+     ]
+    },
+    {
+     "spell_id": 107523,
+     "row_sha256": "66a79a0d6f5e26408161244af57596c5f318bc7e64de0306efef67d72abcae39",
+     "via": [
+      "original_procs523"
+     ]
+    }
+   ]
+  },
   "lmref_449b0ee31564e7cd": {
    "spell_id": 118114,
    "row_sha256": "0b9913efccdb1b9989381ddb2363cc3d86f8cc96f834dba719bcc71f50900ecc",
@@ -555,6 +595,19 @@
     }
    ]
   },
+  "lmref_55d14b18db11893e": {
+   "spell_id": 119742,
+   "row_sha256": "5c6048823b280a6d136890c33e47c836cd05ca68d0a0d5dd3c8fcbadfb93bcee",
+   "rows": [
+    {
+     "spell_id": 119732,
+     "row_sha256": "b111a722e300b923a4bcf0e3b008ac44dd16bf68b04015aa259a73c1e86634db",
+     "via": [
+      "ConditionChangeSpellID"
+     ]
+    }
+   ]
+  },
   "lmref_573451d1a0396c34": {
    "spell_id": 87318,
    "row_sha256": "4c81a2fb460ab9073fe54f8f549d12cd2a7d04ca35f9cefa191df1e4c138b47c",
@@ -604,6 +657,19 @@
      "row_sha256": "1238a7750b9d6659d3c54fc5d9b982dad838b545ad513e819b479f9e132a9113",
      "via": [
       "SpellClassID"
+     ]
+    }
+   ]
+  },
+  "lmref_59ea5986590d805d": {
+   "spell_id": 58012,
+   "row_sha256": "5f28ca37d3a46177672e34a0e868dafedf40d7dd8bd273dae7a65f68b9e0568a",
+   "rows": [
+    {
+     "spell_id": 58022,
+     "row_sha256": "1abfc227e3e8ee8530baaf5e752f83e44a83caccfd032e516efb2e13b30f8e00",
+     "via": [
+      "SpellCompositionNode"
      ]
     }
    ]
@@ -920,6 +986,19 @@
      "row_sha256": "bd489eab757703db60da5bb7a204b4bec173f313effea0f33583cfb866d2c2aa",
      "via": [
       "BuffClassID 65974 > InvokeOption"
+     ]
+    }
+   ]
+  },
+  "lmref_9bcc0b35d575ed10": {
+   "spell_id": 17264,
+   "row_sha256": "58d4638dcfd3f0b822a6cd23600acaffcbc97c61dbc0de3998ab023fe9b1541b",
+   "rows": [
+    {
+     "spell_id": 47702,
+     "row_sha256": "92c7454ade47455475f63a5e02629c2410d669d7c16ebe1963d43d56604a3502",
+     "via": [
+      "original_procs523"
      ]
     }
    ]
@@ -1478,6 +1557,19 @@
      "row_sha256": "94ca3a586942eebf844d20e53ffa87fa1d0b2f1bf6c0ba82c2a36450d9422167",
      "via": [
       "BuffClassID 54543 > InvokeOption"
+     ]
+    }
+   ]
+  },
+  "lmref_f4cf0dc773d37307": {
+   "spell_id": 88,
+   "row_sha256": "438ea38cffaba737978a780f3a67d2e35862d0c562d077aec08defe7edd8d5f5",
+   "rows": [
+    {
+     "spell_id": 120302,
+     "row_sha256": "ae7294bfda8e5bd66e6d1a41acf10fd187b8e1731535543a7fae7e337fe303fe",
+     "via": [
+      "SpellCompositionNode"
      ]
     }
    ]

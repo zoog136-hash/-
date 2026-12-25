@@ -2,6 +2,18 @@
  "schema": 1,
  "note": "Same form as original_procs523.json (its note explains the fields).",
  "skills": {
+  "lm_ec6fd92ac55c73e9": {
+   "name": "체인 라이트닝",
+   "rows": "OFF 69251 -> BuffClass 70191 (213471) -> 107873, node 563 -> 69931; ON 69941 -> BuffClass 69881 (211921) -> 107743, node 443 -> 107513; 미스틱 69481 -> BuffClass 69971: 314603, 314613 (Attack_Reinforce +15%) -> 69961, 107523; 기가 드라이브 single 107883, 107893. The two nodes have no rows: the spells are the ones named for each case",
+   "summary": "일반 공격이 적중하면 15% 확률로 대상에게 추가 피해를 줍니다. 켜면 번개석 3개를 쓰고 4칸 안의 다른 몬스터에게 두 번 전이하며, 7% 확률로 한 마리를 더 공격합니다. 기가 드라이브를 익히면 단일 공격이 다른 유저에게도 발동합니다.",
+   "set": {"power": 49, "proc_chance": 0.15, "reference_approx523": true, "mp": 0, "hp": 0, "items": {}, "cooldown": 0, "duration": 0, "attack_type": "melee", "element": "physical", "range": 384, "radius": 192, "targets": 3, "proc_items": {"번개석": 3}},
+   "upgrades": {"lmref_43fdec44228cd230": {"power": 90, "proc_chance": 0.3}},
+   "options": [
+    {"toggle": false, "chance": 0.15, "against": "monster", "main_target": true, "cells": 8, "reuse": 0.01, "waves": [{"base": 49, "dice": 44, "sides": 2, "weapon": true, "spell": 69931}], "with": {"lmref_43fdec44228cd230": {"chance": 0.3, "waves": [{"base": 90, "dice": 30, "sides": 3, "weapon": true, "spell": 69961}]}}, "link": 213471, "option": 10801},
+    {"toggle": false, "requires": "lmref_1e59dae8f1623c13", "chance": 0.15, "against": "player", "main_target": true, "cells": 8, "reuse": 0.01, "waves": [{"base": 49, "dice": 44, "sides": 2, "weapon": true, "spell": 107883}], "with": {"lmref_43fdec44228cd230": {"chance": 0.3, "waves": [{"base": 90, "dice": 30, "sides": 3, "weapon": true, "spell": 107893}]}}, "link": 213471, "option": 10801},
+    {"toggle": true, "chance": 0.15, "against": "monster", "main_target": true, "cells": 8, "reuse": 0.01, "items": {"번개석": 3}, "waves": [{"shape": "chain", "jumps": 2, "jump_cells": 4, "branch": 0.07, "base": 49, "dice": 44, "sides": 2, "weapon": true, "spell": 107513}], "with": {"lmref_43fdec44228cd230": {"chance": 0.3, "waves": [{"shape": "chain", "jumps": 2, "jump_cells": 4, "branch": 0.07, "base": 90, "dice": 30, "sides": 3, "weapon": true, "spell": 107523}]}}, "link": 211921, "option": 10761}
+   ]
+  },
   "lm_06640b26b09a5bc8": {
    "name": "썬더 마크",
    "rows": "70371 -> 214801 -> 71021 (16 s) BuffClass 70211 -> 69561 (2 s) BuffClass 70311, 70681; 미스틱 214981, 70621 (2-3 s); 플래시 69391, 69791 -> 70431",
@@ -28,7 +40,7 @@
    "summary": "번개 표식을 다섯 번 남기면 5초 동안 초당 HP 110을 회복하고 공격 속도와 이동 속도가 10%, 근거리 치명타가 10 오릅니다. 그 뒤 12초 동안은 표식을 세지 않습니다.",
    "set": {"proc_cooldown": 12, "reference_self_buff": {"duration": 5, "stats": {"hpRegen": 110, "attackSpeed": 10, "speed": 1.1, "meleeCrit": 10}}},
    "drop": ["duration"],
-   "upgrades": {"lmref_e3759ae83efca414": {"proc_cooldown": 10, "reset_cast_group": 681, "reference_self_buff": {"duration": 7, "stats": {"hpRegen": 230, "attackSpeed": 20, "speed": 1.15, "meleeCrit": 20}}}},
+   "upgrades": {"lmref_e3759ae83efca414": {"proc_cooldown": 10, "reset_cast_group": 681, "reference_self_buff": {"duration": 7, "stats": {"hpRegen": 230, "attackSpeed": 20, "speed": 1.15, "meleeCrit": 20, "ignoreDamageMotion": 1}}}},
    "mark_count": 5,
    "options": [
    ]

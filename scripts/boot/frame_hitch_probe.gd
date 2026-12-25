@@ -5,6 +5,7 @@ const MEMORY_PRESSURE = preload("res://scripts/boot/memory_pressure.gd")
 const REPORT := preload("res://scripts/boot/performance_report_session.gd")
 const FRAME_HITCH := preload("res://scripts/boot/frame_hitch_log.gd")
 const BANDS := preload("res://scripts/boot/frame_hitch_bands.gd")
+const DRAWS := preload("res://scripts/boot/frame_hitch_draws.gd")
 const BOOT_LOG := preload("res://scripts/boot/boot_progress_log.gd")
 const DEFINITIONS := preload("res://scripts/resources/current523_definition_rows.gd")
 const SP2_ASSETS := preload("res://scripts/resources/reference_sp2_asset_service.gd")
@@ -113,6 +114,7 @@ func _process(_delta: float) -> void:
 	var host: Node = get_parent()
 	var map_id: String = str(host.get("active_map_id")) if host != null else ""
 	var previous_frame_usec: int = FRAME_HITCH._last_frame
+	DRAWS.close_frame(host)
 	BANDS.close_frame()
 	FRAME_HITCH.frame(map_id)
 	if previous_frame_usec > 0:
@@ -170,7 +172,14 @@ static func alive_fields(map_id: String) -> Dictionary:
 	fields["objects"] = int(Performance.get_monitor(Performance.OBJECT_COUNT))
 	# CPU-side image caches with their own budgets (MB), next to GPU texture MB.
 	# Loaded here, not preloaded: this autoload starts before those scripts' packs.
-	fields["cook_mb"] = int(load("res://scripts/resources/cooked_actor_store.gd").stats().get("bytes", 0)) / 1048576
+	var cooked: Dictionary = load("res://scripts/resources/cooked_actor_store.gd").stats()
+	fields["cook_mb"] = int(cooked.get("bytes", 0)) / 1048576
+	# Actor pages of this run: read when first drawn (on the main thread), read
+	# ahead for a boss or large body, needed before that read was done, dropped
+	# undrawn, and read ahead again soon after they were dropped.
+	for row: Array in [["cook_read", "page_demand_read"], ["cook_ahead", "page_ahead_upload"], ["cook_ahead_late", "page_ahead_late"],
+			["cook_ahead_unseen", "page_ahead_dropped"], ["cook_ahead_again", "page_ahead_again"], ["cook_ahead_stopped", "ahead_stopped"]]:
+		fields[row[0]] = int(cooked.counters.get(row[1], 0))
 	fields["uipage_mb"] = int(load("res://scripts/ui/original_ui/source_pack_page_cache.gd").owned_bytes()) / 1048576
 	# What one full inventory build added (KB / nodes, last and max).
 	var inventory: Dictionary = load("res://scripts/ui/original_ui/source_main_inventory_view.gd").memory_probe

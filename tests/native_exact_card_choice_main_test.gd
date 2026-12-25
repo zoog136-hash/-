@@ -87,14 +87,9 @@ func reveal_choice(window:RefCounted,index:int)->bool:
 
 func open_one(h:Node,native:bool)->bool:
 	for frame:int in 4:await process_frame
-	var popup:RefCounted=h.original_main_ui_controller.drop_confirm_popup() if native else null
-	if not ck(popup!=null and popup.is_open() and popup.count()==1,"original quantity window asks for one box"):return false
-	var bound:Dictionary=QUANTITY.NamedTree.locate(popup._scene,popup._out,"Btn_Select")
-	var base:Variant=bound.player.source_nodes.get(bound.offset) if bound.get("ok",false) else null
-	if not ck(is_instance_valid(base) and base.has_meta("source_button"),"original quantity confirm control"):return false
-	tap(point(base.get_meta("source_button")._input_area),true)
-	await process_frame
-	return ck(not popup.is_open(),"quantity window closes on confirm")
+	if not native:return ck(false,"the plain dialog asks for its count elsewhere")
+	var popup:RefCounted=h.original_main_ui_controller.drop_confirm_popup()
+	return ck(popup==null or not popup.is_open(),"the choice window's own quantity row (one box) is the only quantity asked")
 
 func save_denied(_path:String,data:Dictionary)->Error:
 	denied=data
@@ -208,7 +203,7 @@ func live(source:String)->void:
 			var cards_before:Dictionary=w.card_draw_fusion.export_state()
 			if deny:w.equipment_collections.test_save_writer=save_denied
 			tap(point(confirm),native)
-			# With more than one box left the original window asks how many to open.
+			# With more than one box left the choice window itself set how many.
 			if physical_count>1 and not await open_one(h,native):break
 			if deny:
 				w.equipment_collections.test_save_writer=Callable()

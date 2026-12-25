@@ -109,10 +109,11 @@ func audit_catalog() -> void:
 	metrics["verified_source"] = verified_source
 	check(affected >= 24, "upgrades of player-only effects follow the same hold")
 	if not has_source:
-		# User rule 2026-12-08: the 32 public-only approximations (no original
-		# 523 SpellClass binding) are blocked; only the 276 bound ones run.
-		check(classes.size() == 13 and fallbacks == 276 and bound_fallbacks == 276 and affected == 24,
-			"without the pack 276 bound local profiles remain and no public-only approximation runs")
+		# User rule 2026-12-08: the public-only approximations (no original 523
+		# SpellClass binding) are blocked; only the bound ones run (276, and
+		# 컨트롤 오라 and 임페리얼 디펜스 since 2026-12-23).
+		check(classes.size() == 13 and fallbacks == 278 and bound_fallbacks == 278 and affected == 24,
+			"without the pack 278 bound local profiles remain and no public-only approximation runs")
 
 func audit_offline_admission() -> void:
 	var catalog := service.catalog
@@ -269,7 +270,7 @@ func reaper(origin: Vector2) -> void:
 		# The original row's CastRange (melee reach) replaces the approximation's
 		# two-tile range: step the target inside it as a player would.
 		target.global_position = origin + Vector2(minf(world.tile_size * 2, float(catalog.resolve(stun).get("range", world.tile_size * 2)) * 0.6), 0)
-	check(world._cast_job_skill(str(stun.id)) and world.mp == mp0 - int(catalog.resolve(stun).get("mp", 13)) and int(world.inventory[key]) == (135 if native else 150), "actual Main cast reserves Death Stun and consumes exactly the original material (none without the original row)")
+	check(world._cast_job_skill(str(stun.id)) and world.mp == mp0 - world.STAT_EFFECTS523.skill_mp(world, catalog.resolve(stun)) and int(world.inventory[key]) == (135 if native else 150), "actual Main cast reserves Death Stun and consumes exactly the original material (none without the original row)")
 	release()
 	for attempt: int in 8:
 		if target.stun_remaining > 0: break
@@ -285,7 +286,7 @@ func reaper(origin: Vector2) -> void:
 	clear_cooldowns()
 	mp0 = world.mp
 	hp0 = world.hp
-	check(world._cast_job_skill(str(counter.id)) and world.mp == mp0 - 15 and world.hp == hp0 - 50, "actual Counter cast spends documented MP and HP")
+	check(world._cast_job_skill(str(counter.id)) and world.mp == mp0 - world.STAT_EFFECTS523.skill_mp(world, {"mp":15}) and world.hp == hp0 - 50, "actual Counter cast spends documented MP and HP")
 	var evaded := false
 	for attempt: int in 40:
 		if service.incoming_damage(target,"melee",25) == 0 and service.last_evaded:

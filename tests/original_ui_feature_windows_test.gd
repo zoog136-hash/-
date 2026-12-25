@@ -106,7 +106,7 @@ func _registry() -> void:
 		check(not window.is_open(),key+" is closed before opening")
 	for variable: String in selection:
 		if not str(selection[variable]).is_empty():OS.set_environment(variable,selection[variable])
-	check(HUD_CONTROLLER.FEATURE_WINDOW_PATHS.keys()==["card_collection","card_fusion","option_awakening","awakening_result","card_awakening","titles","half_elixir","stat_points","monsterbook","totems","card_dispatch","doll_explore","holy_altar","item_book","emblems","guardians","guardian_enchant","weapon_mastery","schedule","attendance","post","pass","pvp_book","mystery_card","guardian_find","buff_info","oman_tower","currency_info","skill_cards","memory_places","card_change","fusion_result","forge","reward_select","craft_result","quick_change","quick_summon","box_probability","trade","options","card_gacha_result","gacha_craft","combat_log","elf_defense"],"the registered feature windows")
+	check(HUD_CONTROLLER.FEATURE_WINDOW_PATHS.keys()==["card_collection","card_fusion","option_awakening","awakening_result","card_awakening","titles","half_elixir","stat_points","monsterbook","totems","card_dispatch","doll_explore","holy_altar","item_book","emblems","guardians","guardian_enchant","weapon_mastery","schedule","clan_raid","attendance","post","pass","pvp_book","mystery_card","guardian_find","buff_info","oman_tower","currency_info","skill_cards","memory_places","card_change","fusion_result","forge","reward_select","craft_result","quick_change","quick_summon","box_probability","trade","options","card_gacha_result","gacha_craft","combat_log","elf_defense","siege"],"the registered feature windows")
 	check(not HUD_CONTROLLER.FEATURE_WINDOW_PATHS.has("tj_coupons") and not HUD_CONTROLLER.FEATURE_WINDOW_PATHS.has("fail_history"),"the removed TJ coupon and fail history windows are not registered")
 	_option_awakening_admission(hud)
 	hud.free()
@@ -206,7 +206,7 @@ func _fusion_rules() -> void:
 	var window=FUSION.new()
 	window._hud=weakref(hud)
 	window.category="변신"
-	check(window._available("고급")==6,"merge-restricted duplicates are not fusion materials")
+	check(window._available("고급")==8,"every duplicate is material, the one that never comes out of a fusion too")
 	window.grade="고급"
 	window._collect()
 	check(window._materials.is_empty() and not window._can_fuse(),"a fresh material page waits for a selection")
@@ -220,7 +220,7 @@ func _fusion_rules() -> void:
 	window._auto_register()
 	window._collect()
 	var used: int=window._materials.size()
-	check(used==int(CARDS.FUSION_MATERIALS["고급"]) and window._can_fuse(),"the existing rule's material count is registered")
+	check(used==2*int(CARDS.FUSION_MATERIALS["고급"]) and window._can_fuse(),"the eight duplicates are registered as two fusions")
 	window.grade="유일"
 	check(not window._can_fuse(),"the top grade cannot be fused")
 	hud.free()

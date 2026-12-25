@@ -47,6 +47,10 @@ const SUPPORTED_GOALS: Dictionary = {
 	"BuffCardBuy":"card_buy","BuffCardCompose":"card_compose","TryItemCraft":"craft_try",
 	"ItemEnchantSuccess":"enchant_success","RoutineCompleteCount":"routine_complete",
 }
+## 사용자 결정 2026-12-24: the 일간 "파티 던전 성공" mission also counts entering
+## another dungeon, so 일간 미션 달성 (7 of 7) can be reached. The weekly and
+## monthly party dungeon missions keep the original goal (UNSUPPORTED_GOALS).
+const DUNGEON_ENTRY_TYPE: int = 4
 ## Goal types the tables define but TWILIGHT has no rule/owner for.
 const UNSUPPORTED_GOALS: Dictionary = {
 	"PartyDungeonComplete":"파티 던전(온라인 파티 콘텐츠)이 로컬 게임에 없어 집계하지 않습니다",
@@ -223,6 +227,7 @@ static func build(tables: Dictionary) -> Dictionary:
 			mission["goal"] = {"id":int(goal.ID),"type":type_name,"class_id":int(goal.get("GoalClassID",0)),"amount":int(goal.get("Amount",0)),"text":_desc(desc,goal.get("DescID")),"character_class_id":int(goal.get("CharacterClassID",0))}
 			if int(goal.get("Amount",0)) < 1: mission.reasons.append("goal_amount_invalid")
 			elif int(goal.get("CharacterClassID",0)) != 0: mission.reasons.append("goal_class_limit")
+			elif type_id == DUNGEON_ENTRY_TYPE and type_name == "PartyDungeonComplete": pass
 			elif UNSUPPORTED_GOALS.has(type_name): mission.reasons.append("goal_unsupported:"+type_name)
 			elif not SUPPORTED_GOALS.has(type_name): mission.reasons.append("goal_unknown:"+type_name)
 			elif type_name == "NpcGroupKill" and not group_members.has(int(goal.GoalClassID)): mission.reasons.append("npc_group_missing")

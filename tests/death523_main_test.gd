@@ -361,9 +361,9 @@ func test_equipped_death_stat(world, service) -> void:
 	world.item_instances["900020"].record.name = "unrelated name"
 	check(service.death_stats().value == 0,"wrong-name native ID cannot grant Death-stat")
 	world.item_instances["900020"].record.name = item_name
-	check(service.death_stats().exp_reduction == 3.0 and service.death_stats().item_reduction == 3.0,"explicit configurable custom coefficients affect only derived existing stat")
+	check(not service.death_stats().has("exp_reduction") and not service.death_stats().has("item_reduction"),"the worn Death-stat lowers nothing of the wearer's own loss")
 	var xp: int = world.experience
-	var expected: int = int(floor(service.source.exp_loss(world.level,xp,world.exp_need)*0.97))
+	var expected: int = int(service.source.exp_loss(world.level,xp,world.exp_need))
 	world.field_map._build_entry_reach()
 	for flat: int in world.field_map.entry_cells:
 		var point: Vector2 = world.field_map.cell_to_world(Vector2i(flat%world.field_map.width,flat/world.field_map.width))
@@ -371,9 +371,9 @@ func test_equipped_death_stat(world, service) -> void:
 	world.hp = 1
 	world._on_player_poison_tick(2)
 	var entry: Dictionary = service.state.records[-1]
-	check(int(entry.exp) == expected and world.experience == xp-expected and int(entry.death_stat_policy.value) == 3,"actual lethal transaction applies and persists snapshot of equipped Death-stat loss relief")
+	check(int(entry.exp) == expected and world.experience == xp-expected and int(entry.death_stat_policy.value) == 3,"actual lethal transaction takes the base loss and persists the snapshot of the equipped Death-stat")
 	check(service.resurrect().ok,"Death-stat death restarts through same resurrection service")
-	check(service.recover(service.quote(str(entry.id),"exp","adena")).ok and world.experience == xp,"recovery returns exact reduced escrow rather than unreduced EXP")
+	check(service.recover(service.quote(str(entry.id),"exp","adena")).ok and world.experience == xp-expected+expected*70/100,"adena recovery returns 70% (UITextData_Korean 10962) of the exact escrow")
 	world._load_game(true)
 	await process_frame
 	check(service.death_stats().value == 3 and int(service._entry(str(entry.id)).death_stat_policy.value) == 3,"owned equipped stat and applied death snapshot survive reconnect")

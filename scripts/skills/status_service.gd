@@ -258,7 +258,12 @@ func effective_reduction(target: Node, pierce_fraction: float = 0.0, flat_ignore
 	# modifier after scaling, not an asserted original NPC defense formula.
 	var reduction := int(modifier(target,"reduction"))
 	if reduction <= 0: return float(reduction)
-	return maxf(0.0, float(reduction)*(1.0-clampf(pierce_fraction,0,1)) - float(maxi(0,flat_ignore)))
+	return maxf(0.0, cut_reduction(target, float(reduction))*(1.0-clampf(pierce_fraction,0,1)) - float(maxi(0,flat_ignore)))
+
+## A reduction of `target` under DamageReductionDecreasePercent (아머 피어싱, 썬더 스턴):
+## that share less, before anything ignores the rest.
+func cut_reduction(target: Node, reduction: float) -> float:
+	return reduction * (1.0 - clampf(modifier(target, "source_reduction_decrease_pct"), 0.0, 100.0) / 100.0) if reduction > 0.0 else reduction
 
 func effective_resistance(target: TwilightMonster, kind: String) -> float:
 	if not is_instance_valid(target) or target.dead: return 100.0
@@ -272,24 +277,35 @@ func effective_resistance(target: TwilightMonster, kind: String) -> float:
 	# Each existing chance formula keeps its own clamping policy.
 	return resistance
 
-## The resistance the skill's roll meets: the original SpecialResistanceTypeID
-## when the target has that kind, less the spell's own IgnoreSpecialResistance
-## (Value 10000 = 1, the scale of SpecialResistance), never below 0.
-func roll_resistance(skill: Dictionary, target: TwilightMonster, kind: String) -> float:
-	var resistance: float = effective_resistance(target, str(skill.get("resist_kind", kind)))
+## SpecialResistanceType of the spell ("resistance"), when the host control that
+## stands for it is another one: what is resisted and which hit bonuses count.
+static func resisted_kind(skill: Dictionary) -> String:
+	return str(skill.get("resistance", skill.get("status", "")))
+
+## The timer an applied status runs on: a sleep (IsEraseOnAttacked) is a stun a
+## hit ends, on its own clock.
+static func landed_kind(skill: Dictionary) -> String:
+	var kind: String = str(skill.get("status", ""))
+	return "sleep" if kind == "stun" and bool(skill.get("source_debuff", {}).get("wake", false)) else kind
+
+## The resistance the skill's roll meets, less the spell's own
+## IgnoreSpecialResistance (Value 10000 = 1, the scale of SpecialResistance),
+## never below 0.
+func roll_resistance(skill: Dictionary, target: TwilightMonster) -> float:
+	var resistance: float = effective_resistance(target, resisted_kind(skill))
 	var ignored: float = float(skill.get("resist_ignore", 0))
 	return maxf(0.0, resistance - ignored) if ignored > 0.0 and resistance > 0.0 else resistance
 
 func can_affect(skill: Dictionary, target: TwilightMonster) -> bool:
 	if not is_instance_valid(target) or target.dead: return false
 	var kind := str(skill.get("status", ""))
-	if kind not in ["stun", "hold", "fear", "silence", "slow", "poison", "bleed", "dark", "ice"] or target.status_immunities.has(kind): return false
-	if kind != "slow" and roll_resistance(skill,target,kind) >= 100: return false
+	if kind not in ["stun", "hold", "fear", "silence", "slow", "poison", "bleed", "dark", "ice"] or target.status_immunities.has(kind) or target.status_immunities.has(resisted_kind(skill)): return false
+	if kind != "slow" and roll_resistance(skill,target) >= 100: return false
 	return float(skill.get("status_chance", .6)) > 0
 
 func chance(skill: Dictionary, target: TwilightMonster, world: Node) -> float:
-	var kind: String=str(skill.get("status",""))
-	var resistance: float=roll_resistance(skill,target,kind)
+	var kind: String=resisted_kind(skill)
+	var resistance: float=roll_resistance(skill,target)
 	var accuracy_bonus: float=0.0
 	var halphas: Variant=world.get("halphas_star")
 	if halphas!=null:accuracy_bonus=float(halphas.status_hit_bonus(kind))/100.0
@@ -309,7 +325,7 @@ func chance(skill: Dictionary, target: TwilightMonster, world: Node) -> float:
 	if guardian!=null:result+=float(guardian.status_hit(kind))/100.0
 	# Original HitSpecialResistance (Stun) of the learned skills. The STR, item
 	# and guardian parts of world._stun_accuracy_stat are not part of this roll.
-	if kind=="stun" and str(skill.get("resist_kind","stun"))=="stun":result+=world.original_skills.stat("stunAccuracy")/100.0
+	if kind=="stun":result+=world.original_skills.stat("stunAccuracy")/100.0
 	if kind=="bleed":result+=world.card_collections.spell_hit_bonus(skill)/100.0
 	else:result+=world.card_collections.active_card_spell_hit_bonus(skill)/100.0
 	if result!=unbonused:result=clampf(result,0,maxf(1.0,unbonused))
@@ -334,7 +350,7 @@ func apply(skill: Dictionary, target: TwilightMonster, world: Node) -> bool:
 		"dark", "ice":
 			if not world.halphas_star.combat.apply_status(target,kind,duration):return false
 		"stun":
-			if bool(source_debuff.get("wake", false)): target.apply_sleep(duration)
+			if landed_kind(skill) == "sleep": target.apply_sleep(duration)
 			else: target.apply_stun(duration)
 		"hold": target.apply_hold(duration)
 		"fear": target.apply_fear(duration, world.player.global_position)
@@ -350,18 +366,25 @@ func apply(skill: Dictionary, target: TwilightMonster, world: Node) -> bool:
 	if source_debuff.is_empty(): set_modifiers(target, source, duration, skill.get("debuff", {}))
 	else:
 		source_debuff = source_debuff.duplicate()
-		source_debuff["control"] = "sleep" if bool(source_debuff.get("wake", false)) else kind
+		source_debuff["control"] = landed_kind(skill)
 		set_source_debuff(target, source, duration, skill.get("debuff", {}), source_debuff)
+	var owner: Variant = world.get("original_skills")
+	if owner is TwilightOriginalSkillService: owner.status_pictures.on_target(skill, target, landed_kind(skill))
 	return true
 
-## Read the same player timers that cleanse can clear. Separate NPC spell
-## restrictions must not repeatedly consume an AUTO slot's MP.
+## A cleanse ends the player's own timers and the debuffs of monster spells
+## (patch523_npc_combat.gd player_buffs, each kept with its kind).
 const CLEANSE_TIMERS := ["stun", "hold", "fear", "silence", "poison", "bleed"]
+
+static func _monster_debuffs(player: TwilightPlayer) -> RefCounted:
+	var host: Node = player.get_parent()
+	return host.get("patch523_npc_spells") if host != null else null
 
 static func needs_cleanse(player: TwilightPlayer, kinds: Array) -> bool:
 	for kind: String in kinds:
 		if kind in CLEANSE_TIMERS and float(player.get(kind + "_remaining")) > 0.0: return true
-	return false
+	var debuffs: RefCounted = _monster_debuffs(player)
+	return debuffs != null and debuffs.has_kind(kinds)
 
 static func cleanse(player: TwilightPlayer, kinds: Array) -> void:
 	for kind: String in kinds:
@@ -369,4 +392,5 @@ static func cleanse(player: TwilightPlayer, kinds: Array) -> void:
 		if kind == "poison": player.clear_poison()
 		elif kind == "bleed": player.clear_bleed()
 		elif kind in CLEANSE_TIMERS: player.set(kind + "_remaining", 0.0)
-
+	var debuffs: RefCounted = _monster_debuffs(player)
+	if debuffs != null: debuffs.cleanse(kinds)

@@ -226,8 +226,11 @@ func finish(reason: String="", reopen: bool=true) -> Dictionary:
 	var message: String=str(texts.get(stop,""))
 	if stop!="save":message+=" · %d회 · 목표 달성 %d/%d" % [rolls,reached,targets.size()]
 	if powder>0:message+=" · 축복의 가루 %s개 획득" % world._enhancement_powder_text(powder)
-	world.hud.show_message(message)
-	world.hud.append_log(message)
+	var tell: Callable=func() -> void:
+		world.hud.show_message(message)
+		world.hud.append_log(message)
+	if world.hud.has_method("after_enhancement_reveal"):world.hud.after_enhancement_reveal(tell)
+	else:tell.call()
 	if reopen:
 		# 일괄 사용 may have moved on to another stack: ask for the rows first.
 		var rows: Array=candidates()

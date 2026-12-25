@@ -141,9 +141,13 @@ static func _inner(ui: Node, key: String, window: RefCounted) -> bool:
 	if help != null and help.is_open(): return _run(ui,help.close)
 	var close: Callable = Callable()
 	match key:
+		"half_elixir","stat_points":
+			if not window._take.is_empty(): close = window._close_take
+			elif window.crafts_in_place(): close = window._leave_recipe
 		"titles": if window._popup: close = window._close_popup
 		"trade","card_dispatch","doll_explore","holy_altar","card_change":
 			if not str(window.popup).is_empty(): close = window._close_popup
+		"siege": if window.page == "proclaim": close = window._back
 		"guardians": if not str(window.info).is_empty(): close = window._close_info
 		"schedule": if window._report_open: close = window._close_requested
 		"memory_places": if window._destination >= 0: close = window._cancel_order
@@ -172,7 +176,10 @@ static func _inner(ui: Node, key: String, window: RefCounted) -> bool:
 		"shop","store": if window.calculator.is_open(): close = window.calculator.cancel
 		"dungeon": if window.time_open: close = window._close_time
 		"clan": if window.donate_is_open(): close = window._close_donate
-		"domination": if is_instance_valid(window._help): close = window._close_help
+		"domination":
+			if is_instance_valid(window._help): close = window._close_help
+			elif is_instance_valid(window._popup) and not window._popup.is_queued_for_deletion(): close = window._close_chances
+			elif window._choosing >= 0: close = window._stone_tapped.bind(window._choosing)
 		"change": if window.popup_is_open(): close = window._close_popups
 	return _run(ui,close) if close.is_valid() else false
 

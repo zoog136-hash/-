@@ -1,6 +1,7 @@
 extends VBoxContainer
 
 const UI = preload("res://scripts/ui/renewal_theme.gd")
+const TEXTS = preload("res://scripts/ui/use_refusal_text.gd")
 const Browser=preload("res://scripts/ui/renewal_browser.gd")
 const CraftRules=preload("res://scripts/crafting/expanded_crafting.gd")
 const Surfaces=preload("res://scripts/ui/reference_surfaces.gd")
@@ -638,17 +639,14 @@ static func confirm_craft(controller: Node, game: Node, id: String, count: int, 
 			if choices.has(str(int(material.get("slot_index",-1)))) and not material.get("wallet",false):
 				selected.append("%s ×%d" % [str(material.item).get_slice(" · 원본#",0),int(material.quantity)*count])
 		if not selected.is_empty():warning+="\n선택된 재료: "+", ".join(selected)
-	if id.begins_with("patch523:"): warning += "\n아데나 소모: %s" % UI.money_text(int(report.cost))
-	if recipe.has("craft_conditions"): warning+="\n"+game.patch523_craft_condition_summary(recipe)
-	if recipe.get("result",{}).has("inventory_key"): warning+="\n원본 결과를 보유 재화 [%s]에 적립합니다." % str(recipe.result.inventory_key)
-	for outcome: Dictionary in recipe.get("outcomes",[]):
-		warning += ("\n%s %.4f%% → 지급 없음" % [str(outcome.label),float(outcome.probability)/10000.0]) if outcome.get("empty_result",false) else ("\n%s %.4f%% → %s +%d ×%d" % [str(outcome.label),float(outcome.probability)/10000.0,str(outcome.item),int(outcome.level),int(outcome.quantity)])
-	if not recipe.get("host_material_bindings",[]).is_empty(): warning += "\n게임 설정: 원본549 재료를 기존 드래곤 다이아몬드 스택에 연결합니다."
-	if recipe.has("outcomes"): warning += "\n결과는 저장 후 확정됩니다."
-	if recipe.has("missing_failure_policy"):
-		var failure: Dictionary=recipe.missing_failure_policy
-		warning+="\n누락 실패는 TWILIGHT 설정: 지급 없음 · 재료 %s / 비용 %s" % ["소모" if failure.consume_materials_on_failure else "보존","소모" if failure.consume_fee_on_failure else "보존"]
-	var body: String = "선택한 제작식 ×%d\n표시된 재료와 아데나를 소모합니다.%s" % [count,warning]
+	if id.begins_with("patch523:") and int(report.cost)>0: warning += "\n아데나 소모: %s" % UI.money_text(int(report.cost))
+	var developer: bool=preload("res://scripts/boot/build_flags.gd").developer_ui()
+	var limit: String=craft_limit_text(game,recipe)
+	if not limit.is_empty(): warning+="\n"+limit
+	if developer: warning+=_developer_craft_notes(game,recipe)
+	var failure: Dictionary=recipe.get("missing_failure_policy",{})
+	if not failure.is_empty(): warning+="\n"+failure_text(failure.consume_materials_on_failure,failure.consume_fee_on_failure and int(report.cost)>0)
+	var body: String="%s%s%s" % [craft_question(recipe,id,count),success_text(recipe),warning]
 	var send: Callable = execute if execute.is_valid() else func(_amount: int) -> void: controller.emit_signal("craft_requested",id,count)
 	var confirmed: Callable = send
 	if report.has("material_choices"):
@@ -662,6 +660,46 @@ static func confirm_craft(controller: Node, game: Node, id: String, count: int, 
 		return controller.confirm_crafting_action("제작 확인",body,"제작",confirmed) != null
 	controller.confirm_action("제작 확인",body,"제작",confirmed)
 	return true
+
+## UITextData 60638 with the product: "{0}을(를) 제작 하시겠습니까?".
+static func craft_question(recipe: Dictionary, id: String, count: int) -> String:
+	var result: Dictionary=recipe.get("result",{})
+	var shown: String=str(result.get("item",recipe.get("name",id))).get_slice(" · 원본#",0)
+	if int(result.get("level",0))>0: shown="+%d %s" % [int(result.level),shown]
+	var amount: int=int(result.get("quantity",1))*count
+	var asked: String=TEXTS.original(["UITextData_Korean",60638,"{0}을(를) 제작 하시겠습니까?"]).replace("을(를)","(을)(를)")
+	return TEXTS.IDENTITY.particles(asked,"개" if amount>1 else shown).replace("{0}",shown+(" %s개" % UI.number_text(amount) if amount>1 else ""))
+
+## UITextData 60648 for a recipe that can fail: "제작 성공 확률은 {0}% 입니다.".
+static func success_text(recipe: Dictionary) -> String:
+	var success: float=0.0
+	for outcome: Dictionary in recipe.get("outcomes",[]):
+		if not outcome.get("empty_result",false) and str(outcome.get("label",""))!="실패": success+=float(outcome.probability)/10000.0
+	if not recipe.has("outcomes") or success>=100.0: return ""
+	return "\n"+TEXTS.original(["UITextData_Korean",60648,"제작 성공 확률은 {0}% 입니다."]).replace("{0}",String.num(success,4).trim_suffix(".0"))
+
+## What a failed 제작 takes: the materials, the 아데나, both or nothing.
+static func failure_text(materials: bool, fee: bool) -> String:
+	if materials: return "실패하면 재료와 아데나가 사라집니다." if fee else "실패하면 재료가 사라집니다."
+	return "실패하면 아데나만 사라지고 재료는 남습니다." if fee else "실패해도 재료는 남습니다."
+
+## What is left of a limited recipe (weekly or lifetime), or "".
+static func craft_limit_text(game: Node, recipe: Dictionary) -> String:
+	var condition: Variant=recipe.get("craft_conditions",{})
+	if not condition is Dictionary or not condition.has("quota") or game.get("patch523_equipment")==null: return ""
+	var quote: Dictionary=game.patch523_equipment.CONDITIONS.stage(recipe,1,game._patch523_craft_context())
+	if not quote.has("quota_limit"): return ""
+	return "%s %d / %d회 제작" % ["지금까지" if condition.quota.get("mode")=="bounded_lifetime" else "이번 주",int(quote.quota_used),int(quote.quota_limit)]
+
+## Developer builds: the source conditions and every outcome behind the question.
+static func _developer_craft_notes(game: Node, recipe: Dictionary) -> String:
+	var warning: String=""
+	if recipe.has("craft_conditions"): warning+="\n"+game.patch523_craft_condition_summary(recipe)
+	if recipe.get("result",{}).has("inventory_key"): warning+="\n원본 결과를 보유 재화 [%s]에 적립합니다." % str(recipe.result.inventory_key)
+	for outcome: Dictionary in recipe.get("outcomes",[]):
+		warning += ("\n%s %.4f%% → 지급 없음" % [str(outcome.label),float(outcome.probability)/10000.0]) if outcome.get("empty_result",false) else ("\n%s %.4f%% → %s +%d ×%d" % [str(outcome.label),float(outcome.probability)/10000.0,str(outcome.item),int(outcome.level),int(outcome.quantity)])
+	if not recipe.get("host_material_bindings",[]).is_empty(): warning += "\n게임 설정: 원본549 재료를 기존 드래곤 다이아몬드 스택에 연결합니다."
+	return warning
 
 ## The recipe as the quote reads it (a patch523 recipe with its chosen
 ## material candidates).
@@ -692,7 +730,14 @@ static func material_status(game: Node, id: String, count: int, quote: Dictionar
 			available+=int(preview_stock.get(int(material.get("row_id",0)),0))
 		else:
 			available = available_material_of(game,item_name,items)
-		rows.append({"item":item_name,"available":available,"required":int(material.get("quantity",0))*count,"record":items.get(item_name,{}),"source_id":str(material.get("source_id","")),"material":material.duplicate(true)})
+		# A payable quote counts a receipted stack only up to this craft's use:
+		# "held" is what the bag has of it, for the shown 보유 / 필요.
+		var held: int=available
+		if source_recipe and not bool(material.get("physical",false)) and not material.get("wallet",false):
+			var key: String=game.patch523_equipment.ownership_key(material)
+			var locks: Dictionary=game.ui_preferences.get("item_locks",{})
+			if not bool(locks.get(item_name,false)) and not bool(locks.get(key,false)):held=maxi(available,int(game.inventory.get(key,0)))
+		rows.append({"item":item_name,"available":available,"held":held,"required":int(material.get("quantity",0))*count,"record":items.get(item_name,{}),"source_id":str(material.get("source_id","")),"material":material.duplicate(true)})
 	return rows
 
 static func available_material_of(game: Node, item_name: String, items: Dictionary) -> int:

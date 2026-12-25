@@ -17,8 +17,8 @@ const CONNECTED: Dictionary = {
 	"PVPDamageReduction":["pvp_damage_reduction", 26, 20], "PVPDamageReductionPercent":["pvp_damage_reduction_pct", 12, 7],
 	"PVPMeleeAdditionDamage":["pvp_melee_damage", 23, 23], "PVPRangeAdditionDamage":["pvp_ranged_damage", 22, 22],
 	"PVPMagicAdditionDamage":["pvp_magic_damage", 8, 8], "PiercePVPDamageReduction":["pvp_reduction_ignore", 8, 8]}
-## No reader yet: they keep 미적용.
-const WAITING: Dictionary = {"PVPPierceDamageReductionPercent":4, "IgnorePVPDamageReductionPercent":2, "PVPMeleeEvasion":1, "PVPRangeEvasion":1}
+## Their own readers are measured in rules523_collect_main_test.
+const OTHER: Dictionary = {"PVPPierceDamageReductionPercent":4, "IgnorePVPDamageReductionPercent":2, "PVPMeleeEvasion":1, "PVPRangeEvasion":1}
 const LEGACY_CODES: Dictionary = {"pvp_damage_reduction:flat":"PVPDamageReduction", "pvp_damage_reduction_rate:percent":"PVPDamageReductionPercent",
 	"pvp_melee_damage:flat":"PVPMeleeAdditionDamage", "pvp_ranged_damage:flat":"PVPRangeAdditionDamage", "pvp_magic_damage:flat":"PVPMagicAdditionDamage",
 	"pvp_ignore_damage_reduction:flat":"PiercePVPDamageReduction"}
@@ -105,7 +105,7 @@ func clean() -> void:
 	book._refresh_stats()
 
 ## Every listed row of a connected type is applied in its original unit without
-## the 미적용 note; every row of the other types keeps the note.
+## the 미적용 note; a row without a reader keeps the note.
 func original_rows() -> void:
 	var listed: Dictionary = {}
 	var open: Dictionary = {}
@@ -116,14 +116,14 @@ func original_rows() -> void:
 			if cid in book.source.active_order: open[type] = int(open.get(type, 0)) + 1
 			var noted: bool = str(line.display).ends_with(" (미적용)")
 			if not CONNECTED.has(type):
-				if WAITING.has(type) or noted != Runtime.stat_key(line).is_empty(): check(noted and Runtime.stat_key(line).is_empty(), "no receiver yet: " + str(line.display))
+				if OTHER.has(type) or noted != Runtime.stat_key(line).is_empty(): check(not noted and not Runtime.stat_key(line).is_empty(), "applied: " + str(line.display))
 				continue
 			var percent: bool = type.ends_with("Percent")
 			var expected: float = float(line.bonus.Value) / (10000.0 if percent else 1.0)
 			check(not noted and str(line.display).ends_with(("+%d%%" if percent else "+%d") % int(expected)), "shown as applied: %s %s" % [cid, line.display])
 			check(float(line.value) == expected and expected <= 6.0, "original unit: %s %s" % [cid, line.display])
 	for type: String in CONNECTED: check(int(listed.get(type, 0)) == CONNECTED[type][1] and int(open.get(type, 0)) == CONNECTED[type][2], "original rows of %s: %s / %s" % [type, listed.get(type), open.get(type)])
-	for type: String in WAITING: check(int(listed.get(type, 0)) == WAITING[type], "original rows of %s: %s" % [type, listed.get(type)])
+	for type: String in OTHER: check(int(listed.get(type, 0)) == OTHER[type], "original rows of %s: %s" % [type, listed.get(type)])
 
 ## The saved record of one complete guide-data collection ({} = its items are
 ## not in the original catalog).

@@ -221,8 +221,10 @@ func select_one(choice: Node, rows: Array, id: int, name: String, before: Dictio
 	await tap(area.get_global_transform_with_canvas()*(area.size*0.5))
 	if not check(model.chosen==0 and model._rows[0].entity_id==row.entity_id,"#%d first reward selected" % id):return
 	if not await touch_button(model._locate(model.input_scene(),model._out,"Btn_OK"),"Btn_OK"):return
+	# The chooser's own quantity row stood at one box: no second keypad.
+	for frame: int in 4:await process_frame
 	var popup: RefCounted=ctl.drop_confirm_popup()
-	if not await quantity_one(popup,id,before):return
+	if not check(not model.is_open() and (popup==null or not popup.is_open()),"#%d one box, taken by the chooser itself" % id):return
 	log.append("quantity:1")
 	var exact: bool=w.inventory==expected and w.gold==before.gold
 	check(exact,"#%d one box for exactly one copy of each original row" % id)
@@ -241,6 +243,17 @@ func accept(log: Array, id: int=0, name: String="", before: Dictionary={}) -> vo
 				log.append("choice"); dialog_window.confirmed.emit(); dialog_window.hide(); found = true; break
 		if not found: break
 		await frames(2)
+	if id==4151 and hud.original_main_ui_controller.feature_window_is_open("stat_points"):
+		# The bag opens the original 스 탯 page: one stat, then 스탯 결정.
+		var page: RefCounted = hud.original_main_ui_controller.feature_window("stat_points")
+		var used_before: int = w.consumable_service.elixirs_used
+		page._step("CON",1)
+		check(w.consumable_service.elixirs_used == used_before and page.staged == {"CON":1},"#%d nothing is spent before 스탯 결정" % id)
+		page._decide()
+		log.append("stat")
+		page._close_requested()
+		await frames(2)
+		return
 	var choice: Variant = hud.get_meta("patch523_reward_choice") if hud.has_meta("patch523_reward_choice") else null
 	if id==323843:
 		await quantity_one(hud.original_main_ui_controller.drop_confirm_popup(),id,before)

@@ -1,6 +1,8 @@
 extends RefCounted
 const Source = preload("res://scripts/death/source_rules.gd")
+const STAT_EFFECTS = preload("res://scripts/progression/stat_effects523.gd")
 const Progression = preload("res://scripts/experience_progression.gd")
+const LEVEL_CAP = preload("res://scripts/progression/level_cap523.gd")
 const KEY: String = "death_recovery523"
 var world
 var source = Source.new()
@@ -24,6 +26,8 @@ var test_clock: Callable
 var pvp_killer: String = ""
 ## The PvP killer's clan name, shown by the original death popup.
 var pvp_killer_clan: String = ""
+## The PvP killer's 죽음 (KarmaDeath): it raises this death's experience loss.
+var pvp_killer_death: int = 0
 ## Seconds before the original death popup (ConstantData
 ## DeathPenaltyPopupShowDelay); tests may shorten it.
 var popup_delay_override: float = -1.0
@@ -42,8 +46,7 @@ func configure(host) -> void:
 		if float(policy.item_loss_percent) < 0 or float(policy.item_loss_percent) > 100 or float(policy.restart_hp_fraction) <= 0 or float(policy.restart_hp_fraction) > 1 or float(policy.restart_mp_fraction) < 0 or float(policy.restart_mp_fraction) > 1 or int(policy.adena_per_gem) < 1 or int(policy.item_recovery_adena) < 0 or int(policy.extended_gem_per_hour) < 0 or int(policy.reset_hour) < 0 or int(policy.reset_hour) > 23: save_blocked = true
 	for key: String in ["certificate_per_recovery","base_recovery_slots","maximum_slot_expansions"]:
 		if not integer(policy.get(key),1) or float(policy.get(key,0)) > 1000: save_blocked = true
-	for key: String in ["death_stat_exp_reduction_percent_per_point","death_stat_item_reduction_percent_per_point","death_stat_custom_cap","death_stat_maximum_reduction_percent"]:
-		if not (policy.get(key) is int or policy.get(key) is float) or not is_finite(float(policy.get(key))) or float(policy.get(key)) < 0 or float(policy.get(key)) > 100: save_blocked = true
+	if not integer(policy.get("death_stat_custom_cap")) or float(policy.death_stat_custom_cap) > 100: save_blocked = true
 	var explicit_source: bool = false
 	for argument: String in OS.get_cmdline_user_args():
 		if argument == "--death523-source":
@@ -207,8 +210,14 @@ func death_policy() -> Dictionary:
 	var p: Dictionary = source.land_policy(int(context.land),context.position)
 	var safe: bool = world.field_map != null and world.field_map.is_safe(world.player.global_position)
 	p["exempt"] = bool(p.no_penalty) or (safe and not bool(p.npc_penalty))
+	# UITextData_Korean 20132: no experience is lost on the siege ground.
+	var users: Variant = world.get("ai_users")
+	if users != null and users.get("war") != null and users.siege_war().death_exempt(): p["exempt"] = true
 	return p
 
+## The worn 죽음 (KarmaDeath). It lowers nothing of the wearer's own loss: in the
+## original it raises the loss of whoever the wearer kills (DEATHPENALTY_POPUP_
+## RECOVERY help 4, STATINFO_DTH 대상 경험치 추가 손실).
 func death_stats() -> Dictionary:
 	var value: int = 0
 	var seen: Dictionary = {}
@@ -235,20 +244,19 @@ func death_stats() -> Dictionary:
 	# ConstantData MaxDeathAttribute (52691, 50) caps the summed KarmaDeath
 	# (죽음) stat; single items grant up to 50 (ItemBonus KarmaDeath values 1-50),
 	# so MaxLifeDeathStatValue (52681, 15) is not this cap.
-	value = clampi(value,0,source.constant(52691,int(policy.get("death_stat_custom_cap",50))))
-	# Native equipment declares KarmaDeath, but no server reduction formula
-	# exists. These two coefficients and cap are explicitly local policy.
-	var maximum: float = float(policy.get("death_stat_maximum_reduction_percent",90.0))
-	return {"value":value,"exp_reduction":clampf(value*float(policy.get("death_stat_exp_reduction_percent_per_point",1.0)),0,maximum),"item_reduction":clampf(value*float(policy.get("death_stat_item_reduction_percent_per_point",1.0)),0,maximum)}
+	return {"value":clampi(value,0,death_stat_cap())}
 
-func _select_loss(reduction: float = 0.0) -> Dictionary:
+func death_stat_cap() -> int:
+	return source.constant(52691,int(policy.get("death_stat_custom_cap",50)))
+
+func _select_loss() -> Dictionary:
 	if not source.ready: return {}
 	var draw := RandomNumberGenerator.new()
 	draw.randomize()
 	# Experience.DropRate of the level (0 up to 30, 5 from 31) is the chance.
 	var level_row: Dictionary = source.row(int(world.level))
 	var percent: float = item_loss_override if item_loss_override >= 0.0 else (float(level_row.DropRate) if level_row.has("DropRate") else float(policy.get("item_loss_percent",5.0)))
-	if draw.randf()*100.0 >= percent*(1.0-reduction/100.0): return {}
+	if draw.randf()*100.0 >= percent: return {}
 	var candidates: Array = []
 	for id: String in world.item_instances:
 		var physical: Dictionary = world.item_instances[id]
@@ -271,16 +279,21 @@ func begin_death(cause: String) -> void:
 		var p: Dictionary = death_policy()
 		var next: Dictionary = export_state()
 		var lost: int = 0 if p.exempt or p.no_exp else source.exp_loss(world.level,world.experience,world.exp_need)
+		var pvp: bool = not pvp_killer.is_empty()
 		var stats: Dictionary = death_stats()
 		var base_lost: int = lost
-		lost = int(floor(lost*(1.0-float(stats.exp_reduction)/100.0)))
+		# A killer's 죽음 adds percentage points of the level's requirement to a
+		# loss that applies at all; a monster's kill stays at the base loss.
+		if pvp and lost > 0:
+			stats["killer_value"] = clampi(pvp_killer_death,0,death_stat_cap())
+			stats["exp_extra"] = STAT_EFFECTS.killer_exp_percent(int(stats.killer_value))
+			lost = mini(world.experience,lost+int(floor(world.exp_need*float(stats.exp_extra)/100.0+0.000001)))
 		var item_exempt: bool = world.level <= source.item_exemption_level() or (source.ready and int(source.row(world.level).get("DropRate",0)) <= 0)
-		var pvp: bool = not pvp_killer.is_empty()
-		var item: Dictionary = {} if p.exempt or p.no_item or item_exempt or pvp else _select_loss(float(stats.item_reduction))
+		var item: Dictionary = {} if p.exempt or p.no_item or item_exempt or pvp else _select_loss()
 		var id: String = str(int(next.next_id))
 		var entry: Dictionary = {"id":id,"at":now(),"map":world.active_map_id,"cause":cause,"level":world.level,"exp":lost,"cost":source.cost(world.level),"exp_claimed":lost == 0,"item":item,"item_claimed":item.is_empty(),"revived":false,"full_revive":bool(p.full_revive),"source_rules":source.ready,"exempt":p.exempt}
-		# The loss before the death-stat reduction (the original popup's
-		# Text_Before); absent in older records, which show only "exp".
+		# The loss before the killer's 죽음 (the original popup's Text_Before);
+		# older records may hold the loss before the former reduction here.
 		if base_lost != lost: entry["exp_base"] = base_lost
 		if pvp:
 			entry["pvp"] = true
@@ -310,7 +323,7 @@ func begin_death(cause: String) -> void:
 		state = pending.state
 		_publish(pending.fields)
 		pending.clear()
-		world.hud.append_log("사망 내역 저장 · 복구 화면에서 손실과 부활을 확인하세요")
+		world.hud.append_log("복구 화면에서 잃은 경험치와 아이템을 확인하세요")
 		_refresh_alarm()
 	show_death()
 
@@ -334,8 +347,22 @@ func _staged_entry(next: Dictionary, id: String) -> Dictionary:
 func _day(timestamp: int) -> int:
 	return int(floor(float(timestamp+int(policy.get("timezone_offset_seconds",32400))-int(policy.get("reset_hour",5))*3600)/86400.0))
 
+const FREE_BASE: int = 2
+## 경험치 일일 무료복구 of the active 랭커 버프. Its uses are counted under their
+## own optional key, so free_used keeps the range older versions accept.
+func free_bonus() -> int:
+	var users: Variant = world.get("ai_users") if world != null else null
+	return maxi(0,int(users.state.ranking.buff_value("player","free_exp_restoration"))) if users != null else 0
+
+static func _bonus_used(data: Dictionary) -> int:
+	return int(data.free_bonus_used) if integer(data.get("free_bonus_used")) else 0
+
+func free_limit() -> int:
+	return FREE_BASE+free_bonus()
+
 func free_remaining() -> int:
-	return 2 if _day(now()) > int(state.free_day) else maxi(0,2-int(state.free_used))
+	if _day(now()) > int(state.free_day): return free_limit()
+	return maxi(0,FREE_BASE-int(state.free_used))+maxi(0,free_bonus()-_bonus_used(state))
 
 func slot_capacity(kind: String) -> int:
 	return int(policy.get("base_recovery_slots",5))+int(state.get("slot_expansions",{}).get(kind,0))
@@ -404,7 +431,25 @@ func expand_slot(request: Dictionary) -> Dictionary:
 	if world._save_game(true,{"inventory":inventory,KEY:next}) != OK:
 		busy = false; return fail("저장 실패 · 다이아와 슬롯을 보존했습니다")
 	state = next; world.inventory = inventory; busy = false; world._update_hud()
-	return {"ok":true,"message":"복구 슬롯 확장 완료 · 저장했습니다"}
+	return {"ok":true,"message":"복구 슬롯을 확장했습니다"}
+
+## UITextData_Korean 10962: the adena recovery returns 70 % of the lost
+## experience; 10952 (free), 10972 (certificate) and 10982 return all of it.
+const ADENA_EXP_PERCENT: int = 70
+const EXP_CONFIRM_TEXT: Dictionary = {
+	"free":"선택된 경험치를 무료복구 하시겠습니까?",
+	"adena":"선택된 경험치를 복구 하시겠습니까?",
+	"certificate":"선택된 경험치를 구호증서로 복구 하시겠습니까?",
+	"gem":"선택된 경험치를 복구 하시겠습니까?",
+}
+
+static func restored_experience(lost: int, mode: String) -> int:
+	return lost * ADENA_EXP_PERCENT / 100 if mode == "adena" else lost
+
+## The original question of an experience recovery and the exact amount.
+static func exp_confirm_text(request: Dictionary) -> String:
+	var mode: String = str(request.mode)
+	return "%s\n(손실된 경험치 %d%% 복구)\n경험치 %d 중 %d 복구" % [EXP_CONFIRM_TEXT[mode], ADENA_EXP_PERCENT if mode == "adena" else 100, int(request.lost), int(request.restored)]
 
 func quote(id: String, kind: String, mode: String) -> Dictionary:
 	if blocked() or save_blocked or busy: return fail("사망 또는 저장 보호 중입니다")
@@ -418,7 +463,7 @@ func quote(id: String, kind: String, mode: String) -> Dictionary:
 	if mode == "free" and (kind != "exp" or free_remaining() <= 0): return fail("경험치 무료 복구 횟수가 없습니다")
 	var certificate: Dictionary = {}
 	if mode == "certificate":
-		if kind != "exp" or free_remaining() > 0: return fail("구호증서는 무료 경험치 복구 2회 소진 후 사용합니다")
+		if kind != "exp" or free_remaining() > 0: return fail("구호증서는 무료 경험치 복구 %d회 소진 후 사용합니다" % free_limit())
 		certificate = certificate_wallet()
 		if certificate.is_empty(): return fail("사용할 수 있는 구호 증서가 없습니다")
 	var adena: int = int(entry.cost)
@@ -435,7 +480,9 @@ func quote(id: String, kind: String, mode: String) -> Dictionary:
 		if ownership({"item_instances":world.item_instances,"warehouse":world.warehouse.snapshot(),"equipment_collections":world.equipment_collections.export_state(),"ground_drops":world._ground_drops_snapshot()}).has(str(entry.item.id)): return fail("같은 물리 장비 ID가 이미 존재합니다")
 		var weight: int = int(world.item_weight_index.get(str(physical.name),3))
 		if world._inventory_total_weight()+weight > world._carrying_capacity(): return fail("소지품 무게가 초과됩니다")
-	return {"ok":true,"id":id,"kind":kind,"mode":mode,"cost":cost,"revision":state.revision,"age":age,"certificate":certificate,"message":""}
+	var out: Dictionary = {"ok":true,"id":id,"kind":kind,"mode":mode,"cost":cost,"revision":state.revision,"age":age,"certificate":certificate,"message":""}
+	if kind == "exp": out.merge({"lost":int(entry.exp),"restored":restored_experience(int(entry.exp),mode)})
+	return out
 
 func authorizes_recovery_save(staged: Dictionary) -> bool:
 	if not busy or _saving_recovery_fields.is_empty() or not staged.get(KEY) is Dictionary: return false
@@ -458,15 +505,17 @@ func recover(request: Dictionary) -> Dictionary:
 		fields.merge(debit.overrides,true)
 	elif current.mode == "certificate": fields.inventory[current.certificate.name] = int(fields.inventory.get(current.certificate.name,0))-int(current.cost)
 	if current.mode == "free":
-		if _day(now()) > int(next.free_day): next.free_day = _day(now()); next.free_used = 0
-		next.free_used = int(next.free_used)+1
-	if current.kind == "exp": fields.merge(_exp_gain(int(entry.exp)),true)
+		if _day(now()) > int(next.free_day): next.free_day = _day(now()); next.free_used = 0; next.erase("free_bonus_used")
+		if int(next.free_used) < FREE_BASE: next.free_used = int(next.free_used)+1
+		else: next["free_bonus_used"] = _bonus_used(next)+1
+	if current.kind == "exp": fields.merge(_exp_gain(int(current.restored)),true)
 	else:
 		var item_name: String = str(entry.item.physical.name)
 		fields.inventory[item_name] = int(fields.inventory.get(item_name,0))+1
 		fields.item_instances[str(entry.item.id)] = entry.item.physical.duplicate(true)
 	entry[str(current.kind)+"_claimed"] = true
 	entry[str(current.kind)+"_receipt"] = {"at":now(),"mode":current.mode,"cost":current.cost}
+	if current.kind == "exp": entry[str(current.kind)+"_receipt"]["restored"] = int(current.restored)
 	if current.mode == "certificate": entry[str(current.kind)+"_receipt"]["certificate"] = current.certificate.duplicate(true)
 	next.revision = int(next.revision)+1; fields[KEY] = next
 	_saving_recovery_fields = fields.duplicate(true)
@@ -480,7 +529,7 @@ func recover(request: Dictionary) -> Dictionary:
 	_publish(fields); busy = false
 	world._update_hud()
 	_refresh_alarm()
-	return {"ok":true,"message":"복구 완료 · 저장했습니다"}
+	return {"ok":true,"message":"복구했습니다"}
 
 ## The top menu's 복구 알림 follows the unclaimed losses.
 func _refresh_alarm() -> void:
@@ -489,7 +538,7 @@ func _refresh_alarm() -> void:
 
 func _exp_gain(amount: int) -> Dictionary:
 	var out: Dictionary = {"experience":world.experience+amount,"level":world.level,"exp_need":world.exp_need,"max_hp":world.max_hp,"max_mp":world.max_mp,"hp":world.hp,"mp":world.mp,"attack":world.attack_power,"defense":world.defense,"stat_points":world.stat_points}
-	while int(out.experience) >= int(out.exp_need):
+	while int(out.experience) >= int(out.exp_need) and LEVEL_CAP.open(int(out.level)):
 		out.experience -= int(out.exp_need); out.level = int(out.level)+1
 		out.exp_need = Progression.required_for_level(int(out.level),int(out.exp_need))
 		out.max_hp = int(out.max_hp)+45; out.max_mp = int(out.max_mp)+9
@@ -523,7 +572,10 @@ func resurrect() -> Dictionary:
 	if not restarted.is_empty() and not restarted.get("ok",false):
 		return fail("부활 마을로 이동하지 못했습니다 · %s" % str(restarted.get("reason","")))
 	var destination: Vector2 = world.player.global_position if restarted.get("ok",false) else world._spawn_position()
-	if not destination.is_finite() or not world._is_walkable_world(destination): return fail("현재 지역 시작 지점을 확인할 수 없습니다")
+	# Without the original pack there is no map, so no cell to stand on: the
+	# start point holds until one is entered, which settles the player itself.
+	var no_map: bool = world.field_map == null and world.astar == null
+	if not destination.is_finite() or not (no_map or world._is_walkable_world(destination)): return fail("현재 지역 시작 지점을 확인할 수 없습니다")
 	busy = true
 	var next: Dictionary = export_state()
 	var entry: Dictionary = _staged_entry(next,str(next.dead_id))
@@ -543,6 +595,7 @@ func resurrect() -> Dictionary:
 	world.player.set_physics_process(true); world.player.camera.reset_smoothing()
 	world.selected_monster = null; world.auto_target = null; world.hud.clear_target()
 	busy = false
+	preload("res://scripts/animation/event_pictures523.gd").revive(world)
 	if is_instance_valid(death_overlay): death_overlay.queue_free()
 	_popup_serial += 1
 	var controller: Variant = world.hud.get("original_main_ui_controller")

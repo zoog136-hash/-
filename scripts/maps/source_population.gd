@@ -1,7 +1,7 @@
 extends "res://scripts/maps/field_population.gd"
 class_name OriginalSourcePopulation
 const MAX_ACTIVE: int=96
-## Live actors farther than this from the player return to the pool.
+## Live actors farther than this from the player are taken back.
 const PARK_DISTANCE: float=1800.0
 ## New actors land inside the parking radius with a margin. The 81x81-cell
 ## sampling window reaches ~1944 px on its diagonal, so a corner spawn was
@@ -43,24 +43,49 @@ static func beside_blocked_boss(ground: Object, region: Dictionary, player_posit
 	return best if best.is_finite() and best.distance_to(player_position)<=max_distance else Vector2.INF
 func _process(delta: float) -> void:
 	if field==null: return
-	if wake_clock<=0:
-		for slot: Dictionary in _wake_list():
-			if not is_instance_valid(slot.monster): continue
-			var monster: TwilightMonster=slot.monster as TwilightMonster
-			if monster.dead or monster.global_position.distance_squared_to(world.player.global_position)<=PARK_DISTANCE*PARK_DISTANCE: continue
-			if str(slot.region.get("mode","")) == "boss":
-				boss_director.capture(str(field.data.map_id),slot.region,monster)
-			slot.monster=null
-			monster.set_physics_process(false)
-			if available.size()<MAX_POOL:
-				monster.hide()
-				monster.reparent(pool_root,false)
-				available.append(monster)
-			else:
-				world.monsters_root.remove_child(monster)
-				monster.queue_free()
+	# The step below counts wake_clock down and starts it again in one call, so
+	# here it is never 0 after the first frame: look at what this frame leaves.
+	# (Read as "wake_clock<=0" nobody was ever taken back; after some ten far
+	# moves on Aden MAX_ACTIVE was full of them and no monster or boss came.)
+	if wake_clock-delta<=0: _release_far()
 	super._process(delta)
 
+## Takes back the live actors the player has left behind. No death: no reward and
+## no boss timer. A boss keeps its HP, place and form; an ordinary monster is
+## placed anew when the player returns. One costs about 1 ms on a PC, so a jump
+## away from a full place is spread over the next sweeps.
+const RELEASES_PER_SWEEP: int=4
+func _release_far() -> void:
+	var started: int=FRAME_HITCH.now()
+	var taken: int=0
+	for slot: Dictionary in _wake_list():
+		if taken>=RELEASES_PER_SWEEP: break
+		if not is_instance_valid(slot.monster): continue
+		var monster: TwilightMonster=slot.monster as TwilightMonster
+		if monster.dead or monster.global_position.distance_squared_to(world.player.global_position)<=PARK_DISTANCE*PARK_DISTANCE: continue
+		if _keeps_life(slot.region):
+			# A boss returns to its saved place. While its area still reaches the
+			# player it would be built there again at once and taken back again.
+			if _zone_active(slot.region): continue
+			boss_director.capture(str(field.data.map_id),slot.region,monster)
+		else:
+			# Nobody beat it: its next body is a first one, which may stand in
+			# view. Kept as a respawn, an area smaller than the screen stayed
+			# empty while the player stood in it.
+			slot.has_spawned=false
+		_clear_summons(monster.get_instance_id())
+		slot.monster=null
+		if world.selected_monster==monster: world.selected_monster=null
+		if world.auto_target==monster: world.auto_target=null
+		monster.set_physics_process(false)
+		monster.hide()
+		# Freed, not pooled (as put_away): it is not dead, so whoever still holds
+		# it (an AI user, a summon, a late hit) must see that it is gone.
+		monster.queue_free()
+		taken+=1
+	if taken==0: return
+	FRAME_HITCH.count("population.far_released",taken)
+	FRAME_HITCH.detail("population.far_release",started)
 
 ## Parked slots are indexed by the source cells (PARK_CELL squares) their
 ## grown zone rect covers; source_spawn_active grows the rect by 40 cells, so

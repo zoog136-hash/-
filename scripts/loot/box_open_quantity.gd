@@ -3,6 +3,7 @@ extends RefCounted
 ## random requests on private RNG state and recheck before a single commit.
 const STACK=preload("res://scripts/loot/current523_native_stack.gd")
 const USE=preload("res://scripts/loot/patch523_item_use.gd")
+const CHANCE=preload("res://scripts/loot/box_original_chance523.gd")
 const SUPPLIER=preload("res://scripts/loot/patch523_item_inventory.gd")
 const CATALOG_STACK=STACK.CATALOG_STACK
 const RETIRED_ITEMS=STACK.RETIRED_ITEMS
@@ -35,7 +36,8 @@ static func prompt(world: Node, offer: Dictionary) -> Dictionary:
 
 # The viewer may have gone away before the preceding choice window exits.
 # Do not retain a live dialog, or allow a second delivery from the same callback.
-static func ask(world: Node, offer: Dictionary, apply: Callable) -> Dictionary:
+## `picked` > 0: the original 선택 보상 window already took the count.
+static func ask(world: Node, offer: Dictionary, apply: Callable, picked: int=0) -> Dictionary:
 	var controller: Variant=world.hud.get("original_main_ui_controller")
 	var state: Dictionary={"done":false}
 	var accept: Callable=func(count: int) -> void:
@@ -43,6 +45,9 @@ static func ask(world: Node, offer: Dictionary, apply: Callable) -> Dictionary:
 		state.done=true
 		if count<1 or count>int(offer.maximum) or world.base_save_path()!=offer.save:return
 		apply.call(count)
+	if picked>0:
+		accept.call(picked)
+		return {"handled":true,"silent":true}
 	if is_instance_valid(controller) and controller.has_method("try_open_quantity") and controller.try_open_quantity(offer.maximum,accept).get("handled",false):
 		return {"handled":true,"silent":true}
 	return {"handled":true,"ok":false,"reason":"원본 수량 입력 창을 열 수 없습니다 · 상자 보존"}
@@ -71,11 +76,11 @@ static func roll(spec: Dictionary, class_id: int, candidate: RandomNumberGenerat
 	var indices: Dictionary={}
 	var fixed: bool=spec.get("kind") in ["guaranteed_bag","source_event_box"]
 	for opening: int in (1 if fixed else count):
-		var selected: Dictionary=USE.select_rewards(spec,class_id,candidate,draws)
+		var selected: Dictionary=CHANCE.draw(spec,class_id,candidate,draws)
 		if count<1 or not selected.get("ok",false):return {"ok":false}
 		if count==1:return selected
 		if not append_rewards(rewards,selected.rewards,indices,count if fixed else 1):return {"ok":false}
-	return {"ok":not rewards.is_empty(),"rewards":rewards}
+	return {"ok":not rewards.is_empty() or spec.get("unfilled_gives_nothing",false),"rewards":rewards}
 
 ## The yield boundary never holds a debited bag. Even if another game
 ## action consumes RNG or changes the owner, no partially rolled award can
@@ -103,7 +108,7 @@ static func _random_batch(world: Node, uid: String, owned: Dictionary, record: D
 	var offer:=quote(world,uid,owned,spec)
 	# Combat rolls on world.rng while the draws are spread over frames; that
 	# is no reason to refuse the opening (its candidate rolls on its own).
-	var pick:=func() -> Dictionary:return USE.select_rewards(spec,class_id,candidate,draws)
+	var pick:=func() -> Dictionary:return CHANCE.draw(spec,class_id,candidate,draws)
 	var finish:=func(rewards: Array) -> void:
 		var current:Dictionary=STACK.proof(world,uid) if not uid.is_empty() else owned
 		if current.is_empty() or quote(world,uid,current,spec)!=offer or current.record!=record or world._item_locked(offer.name,uid) or world._item_locked(offer.name) \
@@ -166,7 +171,7 @@ static func activate(world: Node, name_key: String, uid: String, record: Diction
 	var profile: Dictionary=STACK.profile(owned.record)
 	if profile.get("kind") not in ["bag","selection"] or (uid.is_empty() and profile.kind!="bag"):return _failure(stale) if confirming else {}
 	if world.has_meta(PENDING):return _failure("상자 개봉 처리 중")
-	var spec: Dictionary=profile.spec
+	var spec: Dictionary=CHANCE.spec(profile.spec)
 	if _special(spec):return _failure(stale) if confirming else {}
 	var named: Dictionary=world._find_catalog_item_record(name_key)
 	if RETIRED_ITEMS.retired_reference(name_key) or RETIRED_ITEMS.record(named) or RETIRED_ITEMS.QUEST_ONLY.matches_reference(named,name_key):
@@ -195,7 +200,7 @@ static func activate(world: Node, name_key: String, uid: String, record: Diction
 	if confirming:
 		count=input.get("box_count")
 		if maximum<2 or not STACK.integer(count) or count<1 or count>maximum or quote(world,uid,owned,spec)!=input.box_quote:return _failure(stale)
-	elif maximum>1:
+	elif maximum>1 and not input.get("one",false):
 		return prompt(world,quote(world,uid,owned,spec))
 	# Match the native owner's aggregate balance check before any rolls.
 	# Only for a box being opened, never on a frame tick or while prompting.
@@ -209,6 +214,16 @@ static func activate(world: Node, name_key: String, uid: String, record: Diction
 		if exact.is_empty() or int(exact.remaining)>int(balance)-total:return _failure(stale)
 		total+=int(exact.remaining)
 	return _roll_batch(world,uid,owned,owned.record,spec,int(count))
+
+## The quick slot, its AUTO and every other single use take one box. A box
+## whose random reward has its original chance (box_original_chance523) opens
+## here, by the same draw as the bag's quantity opening; {} leaves the item to
+## the stack owner.
+static func open_one(world: Node, name_key: String, uid: String, record: Dictionary) -> Dictionary:
+	var action: Dictionary=record if record.get("source_m_native_item",false) else CATALOG_STACK.action_record(world,record)
+	var spec: Variant=NATIVE_FIELDS.field_view(action,"source_use_spec",{})
+	if not spec is Dictionary or not spec.get("approx_renormalized",false) or is_same(CHANCE.spec(spec),spec):return {}
+	return activate(world,name_key,uid,record,{"one":true})
 
 static func _eligible(world: Node, record: Dictionary, spec: Dictionary) -> bool:
 	if STACK.busy or world.quest_service.save_blocked or not str(world.patch523_owner_state_problem).is_empty():return false
@@ -259,7 +274,7 @@ static func _roll_batch(world: Node,uid: String,owned: Dictionary,record: Dictio
 	if not selected.get("ok",false):return _failure("원본 전체 보상 풀·선택 계약 불일치")
 	return _commit(world,uid,owned,record,spec,selected.rewards,candidate_rng,origin,openings)
 
-static func prompt_selected(owner: WeakRef, pending: Dictionary, selection: int) -> void:
+static func prompt_selected(owner: WeakRef, pending: Dictionary, selection: int, picked: int=0) -> void:
 	var world: Node=owner.get_ref()
 	if not is_instance_valid(world) or not world.is_inside_tree():return
 	var offer: Dictionary=pending.quantity_offer
@@ -274,7 +289,7 @@ static func prompt_selected(owner: WeakRef, pending: Dictionary, selection: int)
 		prior.fill(selection)
 		var result: Dictionary=world.consumable_service.claim_owned_original_selection(pending.original_item,pending.ownership_request,selection,prior)
 		world.hud.show_message(str(result.get("message",result.get("reason","선택 상자 보존"))))
-	var response:=ask(world,offer,accept)
+	var response:=ask(world,offer,accept,picked)
 	if not response.get("silent",false):world.hud.show_message(response.reason)
 
 # Use a fresh single-box ownership/eligibility quote to validate every pick
@@ -453,4 +468,5 @@ static func _commit(world: Node,uid: String,owned: Dictionary,record: Dictionary
 	if spec.kind == "source_event_box":
 		result.message = "발록 이벤트 상자 보상을 지급했습니다 · TWILIGHT 추정"
 		if not spec.omitted_quest_ids.is_empty(): result.message += " · 종료된 퀘스트 이용권 제외"
+	if rewards.is_empty():result.message=CHANCE.NOTHING
 	return STACK.committed_use_context(result,record,sprite,sprite>0,"box_open_quantity._commit")

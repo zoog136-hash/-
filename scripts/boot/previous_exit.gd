@@ -133,7 +133,8 @@ static func key_fields_first(line: String) -> String:
 static func collect() -> Dictionary:
 	var rows := android_exit_reasons()
 	var result := {"android_exits":rows, "android_exits_status":last_android_status, "previous_log_tail":previous_log_tail(),
-		"previous_unfinished":ascii(BOOT_LOG.previous_unfinished(), 48), "errors":previous_errors()}
+		"previous_unfinished":ascii(BOOT_LOG.previous_unfinished(), 48), "errors":previous_errors(),
+		"errors_run":load("res://scripts/diag/error_logger.gd").previous_run()}
 	if not last_android_counts.is_empty(): result["android_exits_counts"] = last_android_counts.duplicate()
 	return result
 

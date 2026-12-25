@@ -47,6 +47,7 @@ const SELECTION = preload("res://scripts/monsters/current523_source_bank_selecti
 const VIEW = preload("res://scripts/monsters/current523_source_bank_view.gd")
 const ROSTER = preload("res://scripts/monsters/base508_source_roster.gd")
 const LINKS = preload("res://scripts/maps/patch523_world_links.gd")
+const FORMS = preload("res://scripts/monsters/npc_second_form523.gd")
 
 ## [npc id, view id, territory link id, Land id, Land AssetPath, name]
 const FIXED_BOSSES: Array = [
@@ -179,6 +180,10 @@ func _fight(boss: Array, region: Dictionary) -> Dictionary:
 	var key: String = SPAWNS.context_key(int(boss[0]), int(boss[1]), int(boss[2]))
 	var label: String = "%d %s" % [int(boss[0]), str(boss[5])]
 	var row: Dictionary = {"key":key, "mode":region.get("mode"), "respawn_time":region.get("respawn_time")}
+	# The original spells reach up to 15 cells with their original dice, so the
+	# player has to outlive them from the moment the boss stands.
+	world.max_hp = 100000000
+	world.hp = world.max_hp
 	var spawned: Dictionary = await _spawn(region, key)
 	var slot: Dictionary = spawned.slot
 	row["spawn_ms"] = spawned.ms
@@ -196,7 +201,7 @@ func _fight(boss: Array, region: Dictionary) -> Dictionary:
 	check(str(region.get("mode")) == "boss" and str(region.get("boss_id", "")) == "m523:boss:%d" % npc_id and str(region.get("respawn_policy", "")) == "wall_clock" and int(region.get("max_count", 0)) == 1, label + ": its spawn table places it as a field boss (mode %s)" % str(region.get("mode")))
 	check(boss_seconds >= 1.0 and is_equal_approx(float(region.get("respawn_time", 0.0)), boss_seconds) and not region.has("source_respawn_seconds"), label + ": boss respawn time %.0f s (not the 60-120 s normal window)" % float(region.get("respawn_time", 0.0)))
 	check(actor.field_boss_presentation and actor.shows_boss_marker() and actor.rolls_boss_drops(), label + ": boss presentation and boss drop rolls")
-	check(is_equal_approx(world.monster_hit_multiplier(actor), 5.0) and world._monster_hit_chance(actor, "melee") <= 0.95, label + ": boss hit chance ×5, capped")
+	check(is_equal_approx(world.monster_hit_multiplier(actor), 1.0) and world._monster_hit_chance(actor, "melee") <= 0.95, label + ": original hit chance, no local ×5")
 	row["boss_mark"] = actor.name_label.get_node_or_null("SourceBossOverhead") != null
 	check(bool(row.boss_mark), label + ": boss mark over its name")
 	check(int(actor.loot_source_identity.get("source_npc_id", -1)) == drop_npc and actor.loot_source_identity.get("current_source_admitted") == true, label + ": rolls the drop rows of NpcClass %d (%s)" % [drop_npc, str(actor.loot_source_identity.get("source_npc_id", "none"))])
@@ -222,9 +227,10 @@ func _fight(boss: Array, region: Dictionary) -> Dictionary:
 	# In reach: it attacks the player.
 	var reach_cell: Vector2 = spot.lerp(world.player.global_position, 0.0) + (world.player.global_position - spot).normalized() * minf(24.0, actor.current_attack_range() * 0.5)
 	world.player.global_position = reach_cell
-	var hits: Array = [0]
-	var counter: Callable = func(_a: Variant, _d: Variant, _k: Variant) -> void: hits[0] += 1
-	actor.player_hit.connect(counter)
+	# Its original attacks land through the NPC attack owner (four of the six
+	# only cast).
+	var hits: int = 0
+	var seen: Variant = world.patch523_npc_spells.last_event
 	actor.aggro_remaining = 10.0
 	var attack_frames: int = 0
 	for i: int in 600:
@@ -232,11 +238,10 @@ func _fight(boss: Array, region: Dictionary) -> Dictionary:
 		actor.aggro_remaining = 10.0
 		await process_frame
 		attack_frames += 1
-		if hits[0] > 0: break
-	actor.player_hit.disconnect(counter)
+		if _landed(actor, seen): hits += 1; break
 	row["attack_frames"] = attack_frames
-	row["attacked"] = hits[0] > 0
-	check(hits[0] > 0, label + ": attacks the player in reach (%d frames)" % attack_frames)
+	row["attacked"] = hits > 0
+	check(hits > 0, label + ": attacks the player in reach (%d frames)" % attack_frames)
 	check(actor.global_position.distance_to(spot) < 1.0, label + ": stays on its spot while fighting")
 	if boss == FIXED_BOSSES[0]: await _ai_user_foe(actor, label, row)
 	# Takes damage from the player's normal attack.
@@ -314,6 +319,22 @@ func _fight(boss: Array, region: Dictionary) -> Dictionary:
 		check(actor.has_meta("rewarded_life_id") or int(row.experience) > 0, label + ": hit by an AI user before, its kill still rewards the player (%d)" % int(row.experience))
 		check(int(world.ai_users.state.member(str(row.ai_user)).get("exp", 0)) == int(row.ai_user_exp), label + ": the AI user gets no part of that kill")
 	check(not is_instance_valid(slot.monster) or slot.monster != actor or actor.dead, label + ": slot released")
+	# A boss that changes into another one (기르타스 -> 진 기르타스) has one life
+	# over all its forms: no timer yet, and each later form is beaten too.
+	var form: int = FORMS.next_form(int(boss[0]))
+	while form > 0:
+		var next_form: int = form
+		var changed: bool = await _wait_for(func() -> bool:
+			if not is_instance_valid(slot.monster) or slot.monster.dead:
+				world.field_population._wake_slots(0.0, true)
+			return is_instance_valid(slot.monster) and not slot.monster.dead and slot.monster.source_m_npc_id == next_form, 900)
+		if not check(changed, label + ": changes into its next form (NpcClass %d)" % form): break
+		check(str(world.field_population.boss_director.state_for(str(world.field_map.data.map_id), slot.region).get("phase", "")) != "cooldown", label + ": its boss timer waits for the last form")
+		slot.monster.set_physics_process(false)
+		world._deal_successful_player_hit(slot.monster, slot.monster.hp + 1)
+		for i: int in 10: await process_frame
+		check(not is_instance_valid(slot.monster) or slot.monster.dead, label + ": NpcClass %d dies" % form)
+		form = FORMS.next_form(form)
 	# Boss respawn timer: the boss director's wall-clock deadline is the boss
 	# time of its Land (a boss slot's own countdown is not used).
 	var map_id: String = str(world.field_map.data.map_id)
@@ -357,6 +378,7 @@ func _fight(boss: Array, region: Dictionary) -> Dictionary:
 	if again:
 		var reborn: TwilightMonster = slot.monster
 		check(reborn.source_host_stationary, label + ": respawned life is fixed too")
+		check(reborn.source_m_npc_id == int(boss[0]), label + ": respawned life starts as its first form")
 		check(reborn.rolls_boss_drops() and int(reborn.loot_source_identity.get("source_npc_id", -1)) == drop_npc, label + ": respawned life is a boss with the same drop table")
 		reborn.set_physics_process(false)
 		reborn.take_damage(reborn.hp + 1)
@@ -399,11 +421,15 @@ func _ai_user_foe(actor: TwilightMonster, label: String, row: Dictionary) -> voi
 	service._populated = true
 	service.respawn_clock = -100000.0
 
+## True when the actor's attack landed or missed since `seen`.
+func _landed(actor: TwilightMonster, seen: Variant) -> bool:
+	var event: Dictionary = world.patch523_npc_spells.last_event
+	return not is_same(event, seen) and event.get("phase") == "impact" and int(event.get("npc", -1)) == actor.source_m_npc_id
+
 func _foe_window(actor: TwilightMonster, foe: Variant, offsets: Array) -> Dictionary:
 	var count: Dictionary = {"strikes":0, "player":0, "cancelled":0}
 	var on_strike: Callable = func(_id: int) -> void: count.strikes += 1
 	var on_cancel: Callable = func(_id: int) -> void: count.cancelled += 1
-	var on_player: Callable = func(_a: Variant, _d: Variant, _k: Variant) -> void: count.player += 1
 	# An attack begun in the previous window ends before this one counts.
 	actor.ai_user_foe = foe
 	for i: int in 600:
@@ -414,7 +440,7 @@ func _foe_window(actor: TwilightMonster, foe: Variant, offsets: Array) -> Dictio
 	actor.attack_cooldown = 0.0
 	actor.motion.strike.connect(on_strike)
 	actor.motion.cancelled.connect(on_cancel)
-	actor.player_hit.connect(on_player)
+	var seen: Variant = world.patch523_npc_spells.last_event
 	for i: int in 360:
 		actor.aggro_remaining = 10.0
 		world.hp = world.max_hp
@@ -423,9 +449,11 @@ func _foe_window(actor: TwilightMonster, foe: Variant, offsets: Array) -> Dictio
 			foe.hp = foe.max_hp
 			foe.global_position = actor.global_position + (offsets[i % offsets.size()] as Vector2)
 		await physics_frame
+		if _landed(actor, seen):
+			seen = world.patch523_npc_spells.last_event
+			count.player += 1
 	actor.motion.strike.disconnect(on_strike)
 	actor.motion.cancelled.disconnect(on_cancel)
-	actor.player_hit.disconnect(on_player)
 	return count
 
 func real_main(base: String) -> void:

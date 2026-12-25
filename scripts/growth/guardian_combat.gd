@@ -1,5 +1,6 @@
 extends RefCounted
 ## Exact source magnitudes; TWILIGHT's existing combat/status consumers determine resolution.
+const OPTION_PREFS = preload("res://scripts/ui/original_ui/source_option_prefs.gd")
 const Visuals=preload("res://scripts/cards/native_option_combat.gd")
 var runtime_ref: WeakRef
 var runtime:
@@ -74,7 +75,8 @@ func incoming(attacker: Node,kind: String,amount: int,critical: bool=false,conte
 		var option: Dictionary=reward.invoke
 		var type: int=int(option.InvokeOptionTypeID)
 		if type==5 and roll(float(reward.bonus.Value)/10000):
-			out.damage=maxi(0,int(out.damage)-int(option.Param1));fired.append(int(option.ID));visuals.emit_sprite(int(option.TargetEffectSpriteID),world.player)
+			out.damage=maxi(0,int(out.damage)-int(option.Param1));fired.append(int(option.ID))
+			if OPTION_PREFS.invoke_effects():visuals.emit_option_effect(option,"TargetEffectSpriteID",world.player)
 		elif type==2:
 			if bool(option.BySpellAttack)!=(kind=="magic") or amount<int(option.Param2):continue
 			if int(option.Param3)==1 and not bool(context.get("pvp",false)):continue

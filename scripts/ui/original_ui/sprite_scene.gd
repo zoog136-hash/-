@@ -140,6 +140,7 @@ func configure(pack: RefCounted, member: String, inspect_only: bool=false, bindi
 	if _bindings.has("frame_events") and not _bindings.frame_events is Dictionary:return {"ok":false,"error":"source_frame_event_binding_shape"}
 	var tree: Dictionary={}
 	var shared_projection: bool=false
+	var shared_entry: Array=[]
 	var scope_key: String=""
 	var pack_sha: Variant=pack.get("manifest_sha256")
 	# Only a pinned pack (its manifest SHA in the key) is cached.
@@ -158,6 +159,7 @@ func configure(pack: RefCounted, member: String, inspect_only: bool=false, bindi
 			# root's options below, touch the copied levels.
 			tree=(hit[1] as Dictionary).duplicate(false)
 			shared_projection=true
+			shared_entry=hit
 	if tree.is_empty():
 		var owned_record: bool=false
 		if not _requested_source_nodes.is_empty() and _stage_records is Dictionary:
@@ -211,7 +213,14 @@ func configure(pack: RefCounted, member: String, inspect_only: bool=false, bindi
 	# seek index retain references into this instance's own projected tree.
 	var timelines: Array=action.get("timeLines",[])
 	var validated: Array=[]
-	for timeline: Dictionary in timelines:
+	# The tracks of a shared projection were checked frame by frame when they
+	# were first shared; only an owner's frame-event callbacks differ per scene.
+	var tracks_known: bool=shared_entry.size()==3 and problems.is_empty() and not _bindings.has("frame_events")
+	if tracks_known:
+		validated.assign(shared_entry[2].frames)
+		excluded_audio_events=shared_entry[2].excluded.duplicate(true)
+		_audio_frame_offsets=shared_entry[2].audio.duplicate()
+	for timeline: Dictionary in timelines if not tracks_known else []:
 		var values: Array=[]
 		validated.append(values)
 		var expected: String=NUMERIC_TRACKS.get(str(timeline.get("property")),"")
@@ -252,6 +261,8 @@ func configure(pack: RefCounted, member: String, inspect_only: bool=false, bindi
 		source_pack=null
 		source_member=""
 		return {"ok":false,"error":"unsupported_source_scene","details":problems}
+	if shared_entry.size()==2 and not _bindings.has("frame_events") and not inspection_only:
+		shared_entry.append({"frames":validated.duplicate(),"excluded":excluded_audio_events.duplicate(true),"audio":_audio_frame_offsets.duplicate()})
 	source_tree=tree
 	# Every cell seeks at frame zero and again as the deal plays. Keep
 	# its already validated values, scoped to this scene like long tracks.
@@ -663,6 +674,9 @@ func _build(source: Dictionary) -> Node2D:
 					enabled_only=int(source._offset)==1284 and source_tree.get("_source_sha256")=="4adada9af930d876f87cf32a6b0f51a381d57221a00ca66f73fa67272c1298b8"
 				"UI/Elixir/Elixir_List_Stat.csb":
 					enabled_only=int(source._offset) in [2504,1728] and sha=="95138afc78987c6f0c83490013e78abe0ea3a50c3448176c661ae9f9c510b4bf"
+				"UI/FloatingUi/Siege_List_Castle.csb":
+					# The castle row's two touch areas name an editor-only disabled face.
+					enabled_only=int(source._offset) in [3212,3876] and sha=="0ad85acc3ea8b8682d244c9dc26c41079d1621fd84b60a8be7cf28466465f6db"
 		var omit_title: bool=_original_button_title_stays_invisible(widget)
 		var configured: Dictionary=button.configure_enabled_variants(source_pack,button_options,omit_title) if enabled_only else button.configure(source_pack,button_options,omit_title)
 		if not configured.ok:
@@ -932,7 +946,9 @@ static func forward_row_drags(node: Node, input: Callable) -> void:
 		if not is_instance_valid(button) or (button as Object).has_meta(ROUTER_DRAG_META):continue
 		(button as Object).set_meta(ROUTER_DRAG_META,input)
 		(button as Object).set_meta(LIST_DRAG_AUTO_META,true)
-	for child: Node in node.get_children():forward_row_drags(child,input)
+	# A source node always holds its content origin: a childless node is a picture.
+	for child: Node in node.get_children():
+		if child.get_child_count()>0:forward_row_drags(child,input)
 
 func _node_texture(source: Dictionary, original_reference: Dictionary) -> Texture2D:
 	var binding: Dictionary=_bindings.get(int(source._offset),{})
@@ -1041,6 +1057,43 @@ func skip_unshown(hidden: Array[Node]) -> int:
 				_unshown_tracks[index]=true
 				break
 	return _unshown_tracks.size()
+
+## Also leaves out the tracks that keep one value all through the clip that is
+## playing (Hud_TracesOrim_Skill: 240 tracks, about 20 move in its Fx_Loop).
+## Call it after play(), which applied every value, and only on a scene that
+## plays no other clip afterwards: skip_unshown starts over.
+const STILL_FIELDS: Array[String]=["value","postion","scale","color","textureFile","blendFunc"]
+
+func skip_still() -> int:
+	if _clip.is_empty():return 0
+	var start: float=float(_clip.startIndex)
+	var end: float=float(_clip.endIndex)
+	var action: Dictionary=source_tree.get("action",{}) if source_tree.get("action") is Dictionary else {}
+	var index: int=-1
+	var found: int=0
+	for timeline: Dictionary in action.get("timeLines",[]):
+		index+=1
+		if timeline.property in ["FrameEvent","ActionValue"] or _unshown_tracks.has(index):continue
+		var last: Dictionary={}
+		var still: bool=true
+		var previous: float=-INF
+		for raw: Dictionary in timeline.get("frames",[]):
+			var value: Dictionary=_frame_value(raw)
+			var at: float=float(value.frameIndex)
+			if at<previous:
+				still=false
+				break
+			previous=at
+			# The key a clip enters on, those inside it and the one it runs to.
+			if at>start and not last.is_empty():
+				still=STILL_FIELDS.all(func(field: String) -> bool:return value.get(field)==last.get(field))
+				if not still:break
+			last=value
+			if at>=end:break
+		if still and not last.is_empty():
+			_unshown_tracks[index]=true
+			found+=1
+	return found
 
 func _seek_frame(frame_number: float, force_display: bool=true) -> void:
 	_frame=frame_number
@@ -1375,7 +1428,9 @@ func _sync_source_display(node: Node, inherited: Color, force: bool=true) -> voi
 			if node.has_meta("source_checkbox"):node.get_meta("source_checkbox").set_source_display(display)
 			if node.has_meta("source_button"):node.get_meta("source_button").set_source_display(display)
 	if node.has_meta("source_display_leaf"):return
-	for child: Node in node.get_children():_sync_source_display(child,display,force)
+	# A childless node without a colour of its own is a picture slice.
+	for child: Node in node.get_children():
+		if child.get_child_count()>0 or child.has_meta("source_rgba"):_sync_source_display(child,display,force)
 
 
 func project_player(project_offsets: Array) -> Dictionary:

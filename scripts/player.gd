@@ -76,9 +76,11 @@ var source_523_movement_blocked: bool = false
 var source_523_spell_blocked: bool = false
 var source_523_stunned: bool = false
 var source_523_attack_blocked: bool = false
+var source_523_poisoned: bool = false
 
 func set_source_523_restrictions(flags: Dictionary) -> void:
 	source_523_spell_blocked = bool(flags.get("spell",false)); source_523_stunned = bool(flags.get("stunned",false)); source_523_attack_blocked = bool(flags.get("attack",false))
+	source_523_poisoned = bool(flags.get("poisoned",false))
 	if motion.active and (source_523_stunned or (source_523_spell_blocked and motion.attack_style == "magic") or source_523_attack_blocked): cancel_attack()
 var class_index: int = 0
 var facing: int = 0 # 0 down, 1 up, 2 left, 3 right
@@ -86,17 +88,37 @@ var attack_clock: float = 0.0
 var transform_active: bool = false
 var _source_only_transform_key: String = ""
 var transform_bob_clock: float = 0.0
-var stun_remaining: float = 0.0
-var silence_remaining: float = 0.0
-var hold_remaining: float = 0.0
-var fear_remaining: float = 0.0
+## Grows when one of these status timers starts or ends (player_debuffs523.gd).
+var status_changes: int = 0
+var stun_remaining: float = 0.0:
+	set(value):
+		if (value > 0.0) != (stun_remaining > 0.0): status_changes += 1
+		stun_remaining = value
+var silence_remaining: float = 0.0:
+	set(value):
+		if (value > 0.0) != (silence_remaining > 0.0): status_changes += 1
+		silence_remaining = value
+var hold_remaining: float = 0.0:
+	set(value):
+		if (value > 0.0) != (hold_remaining > 0.0): status_changes += 1
+		hold_remaining = value
+var fear_remaining: float = 0.0:
+	set(value):
+		if (value > 0.0) != (fear_remaining > 0.0): status_changes += 1
+		fear_remaining = value
 var fear_source_position: Vector2 = Vector2.ZERO
 var fear_move_multiplier: float = 0.82
-var poison_remaining: float = 0.0
+var poison_remaining: float = 0.0:
+	set(value):
+		if (value > 0.0) != (poison_remaining > 0.0): status_changes += 1
+		poison_remaining = value
 var poison_tick_interval: float = 1.0
 var poison_tick_clock: float = 0.0
 var poison_tick_damage: int = 0
-var bleed_remaining: float = 0.0
+var bleed_remaining: float = 0.0:
+	set(value):
+		if (value > 0.0) != (bleed_remaining > 0.0): status_changes += 1
+		bleed_remaining = value
 var bleed_tick_interval: float = 0.75
 var bleed_tick_clock: float = 0.0
 var bleed_tick_damage: int = 0
@@ -224,7 +246,8 @@ func _physics_step(delta: float) -> void:
 	var keyboard: Vector2 = Vector2.ZERO if ui_blocks else Input.get_vector("move_left", "move_right", "move_up", "move_down")
 	var manual: Vector2 = keyboard
 	if manual.length_squared() < 0.01:
-		manual = Vector2.ZERO if ui_blocks else touch_vector
+		manual = Vector2.ZERO if ui_blocks and _stick_blocked() else touch_vector
+	if manual.length_squared() > 0.01 and _firing_charged_shot(): manual = Vector2.ZERO
 
 	var steering := Vector2.ZERO
 	if manual.length_squared() > 0.01:
@@ -481,7 +504,8 @@ func set_class_index(value: int) -> void:
 	if not transform_active:
 		class_sprite.visible = true
 
-func _configure_current_source_class() -> void:
+## `pose`: the shown pose, when the caller has already cleared the body.
+func _configure_current_source_class(pose: Dictionary = {}) -> void:
 	# Class selection is presentation-only. The current character context comes
 	# from the world owner, not the unrelated four-sheet class_index selector.
 	var was_source_class: bool = _source_only_class
@@ -495,7 +519,14 @@ func _configure_current_source_class() -> void:
 	class_sprite.stop()
 	class_sprite.sprite_frames = null
 	if not original_source_preview.current523_card_matches("class:current523",source_visual_context):
-		original_source_preview.configure("class:current523",original_source_manifest,source_visual_context)
+		if pose.is_empty(): pose = original_source_preview.source_pose()
+		if original_source_preview.configure("class:current523",original_source_manifest,source_visual_context):
+			# Drawn in this call, as a transform's body is: configure() empties the
+			# body and only a physics step drew it again, so every weapon change
+			# showed one frame without a body, and a held player (death screen,
+			# open Orim card) kept none until it could move again.
+			original_source_preview.resume_source_pose(pose)
+			_advance_player_source(0.0, source_move_state(motion.state))
 	_refresh_visual_visibility()
 
 func _build_class_frames(path: String) -> void:
@@ -650,6 +681,7 @@ func _direction_animation_name(direction_value: int) -> String:
 func clear_transform_visual() -> void:
 	_source_only_transform_key = ""
 	current523_identity_actor.clear()
+	var pose: Dictionary = original_source_preview.source_pose()
 	original_source_preview.clear()
 	transform_active = false
 	motion.profile = class_profile
@@ -657,7 +689,7 @@ func clear_transform_visual() -> void:
 	transform_sprite.stop()
 	transform_sprite.visible = false
 	class_sprite.visible = true
-	_configure_current_source_class()
+	_configure_current_source_class(pose)
 	_refresh_visual_visibility()
 
 func set_equipment_speed_multipliers(move_multiplier: float, attack_multiplier: float) -> void:
@@ -759,7 +791,7 @@ func _tick_poison(delta: float) -> void:
 		poison_tick_damage = 0
 
 func is_poisoned() -> bool:
-	return poison_remaining > 0.0 and poison_tick_damage > 0
+	return source_523_poisoned or (poison_remaining > 0.0 and poison_tick_damage > 0)
 
 func apply_poison(duration: float, damage: int, interval: float = 1.0) -> void:
 	var safe_duration: float = maxf(0.0, duration)
@@ -774,7 +806,9 @@ func apply_poison(duration: float, damage: int, interval: float = 1.0) -> void:
 		poison_tick_clock = minf(poison_tick_clock, safe_interval)
 	show_status_text("POISON")
 
+## Every cure ends the poison of a monster's spell too.
 func clear_poison() -> void:
+	if source_523_poisoned and get_parent() != null and get_parent().get("patch523_npc_spells") != null: get_parent().patch523_npc_spells.cleanse(["poison"])
 	poison_remaining = 0.0
 	poison_tick_clock = 0.0
 	poison_tick_damage = 0
@@ -820,18 +854,21 @@ func show_bleed_damage(amount: int) -> void:
 	_show_combat_text("BLEED " + str(amount), Color(1.0, 0.30, 0.25, 1.0), Vector2(-50.0, -126.0))
 
 func _tick_fear(delta: float) -> void:
-	fear_remaining = maxf(0.0, fear_remaining - delta)
+	if fear_remaining > 0.0: fear_remaining = maxf(0.0, fear_remaining - delta)
 
 func is_feared() -> bool:
 	return fear_remaining > 0.0
 
-func apply_fear(duration: float, source_position: Vector2) -> void:
+## `named`: the effect that brought it already shows its own name.
+func apply_fear(duration: float, source_position: Vector2, named: bool = false) -> void:
+	if status_immunities.has("fear"): return
+	var landed: bool = not is_feared()
 	fear_remaining = maxf(fear_remaining, maxf(0.0, duration))
 	fear_source_position = source_position
 	if is_feared(): cancel_attack()
 	touch_vector = Vector2.ZERO
 	clear_click_path()
-	show_status_text("FEAR")
+	if landed and is_feared() and not named: show_debuff_name("공포")
 
 func _fear_velocity() -> Vector2:
 	var away: Vector2 = global_position - fear_source_position
@@ -840,45 +877,64 @@ func _fear_velocity() -> Vector2:
 	return _walk_velocity(away, move_speed) * fear_move_multiplier
 
 func _tick_hold(delta: float) -> void:
-	hold_remaining = maxf(0.0, hold_remaining - delta)
+	if hold_remaining > 0.0: hold_remaining = maxf(0.0, hold_remaining - delta)
 
 func is_held() -> bool:
 	return hold_remaining > 0.0
 
 func apply_hold(duration: float) -> void:
+	if status_immunities.has("hold"): return
+	var landed: bool = not is_held()
 	hold_remaining = maxf(hold_remaining, maxf(0.0, duration))
 	velocity = Vector2.ZERO
 	touch_vector = Vector2.ZERO
 	clear_click_path()
-	show_status_text("HOLD")
+	if landed and is_held(): show_debuff_name("홀드")
 
 func _tick_silence(delta: float) -> void:
-	silence_remaining = maxf(0.0, silence_remaining - delta)
+	if silence_remaining > 0.0: silence_remaining = maxf(0.0, silence_remaining - delta)
 
 func is_silenced() -> bool:
 	return silence_remaining > 0.0 or source_523_spell_blocked
 
 func apply_silence(duration: float) -> void:
+	var landed: bool = silence_remaining <= 0.0
 	silence_remaining = maxf(silence_remaining, maxf(0.0, duration))
 	if is_silenced() and motion.active and motion.attack_style == "magic": cancel_attack()
-	show_status_text("SILENCE")
+	if landed and silence_remaining > 0.0: show_debuff_name("사일런스")
 
 func _tick_stun(delta: float) -> void:
-	stun_remaining = maxf(0.0, stun_remaining - delta)
+	if stun_remaining > 0.0: stun_remaining = maxf(0.0, stun_remaining - delta)
 
 func is_stunned() -> bool:
 	return stun_remaining > 0.0 or source_523_stunned
 
+## Controls refused while an equipment self buff lasts (할파스의 투구 램페이지);
+## published by enchant_aura523.
+var status_immunities: Dictionary = {}
+
+## The name of a control over the head once, when it lands (original BuffClass
+## names, see player_debuffs523.gd); a refresh of the same one stays silent.
 func apply_stun(duration: float) -> void:
+	if status_immunities.has("stun"): return
+	var landed: bool = stun_remaining <= 0.0
 	stun_remaining = maxf(stun_remaining, maxf(0.0, duration))
 	if is_stunned(): cancel_attack()
 	velocity = Vector2.ZERO
 	touch_vector = Vector2.ZERO
 	clear_click_path()
-	show_status_text("STUN")
+	if landed and stun_remaining > 0.0: show_debuff_name("스턴")
 
 func show_status_text(text_value: String) -> void:
 	_show_combat_text(text_value, Color(0.93, 0.78, 0.30, 1.0), Vector2(-45.0, -136.0))
+
+## The name of what stops the character, once when it lands. It uses the layer of
+## the numbers over monsters; hits, MISS and GUARD stay without text over the
+## player in play (_show_combat_text).
+func show_debuff_name(title: String) -> void:
+	var host: Node = get_parent()
+	if host is TwilightWorld: host.show_combat_number(global_position + Vector2(0.0, -136.0), title, Color(0.93, 0.78, 0.30, 1.0))
+	else: show_status_text(title)
 
 func clear_status_effects() -> void:
 	stun_remaining = 0.0
@@ -911,6 +967,7 @@ func _move_on_map(assist: bool = false, steering: Vector2 = Vector2.ZERO) -> voi
 		or (_detour_steering != steering and _detour_steering.dot(steering) < 0.95):
 		_reset_obstacle_detour()
 	_detour_steering = steering if assist else Vector2.ZERO
+	if steering == Vector2.ZERO and _detour_outrun(): _reset_obstacle_detour()
 	var detouring: bool = has_active_obstacle_detour()
 	if detouring: velocity = _obstacle_detour_velocity(steering != Vector2.ZERO)
 	var desired: Vector2 = velocity
@@ -931,6 +988,7 @@ func _move_on_map(assist: bool = false, steering: Vector2 = Vector2.ZERO) -> voi
 				_detour_retry = DETOUR_RETRY_SECONDS
 		elif blocked and _detour_retry <= 0.0:
 			_detour_points = _find_obstacle_detour(desired.normalized(), steering == Vector2.ZERO)
+			_detour_path_index = path_index
 			_detour_retry = DETOUR_RETRY_SECONDS
 	FRAME_HITCH.detail("player.move", started)
 
@@ -954,6 +1012,15 @@ func _reset_obstacle_detour() -> void:
 	_detour_steering = Vector2.ZERO
 	_detour_last_position = Vector2.INF
 	_detour_retry = 0.0
+
+## A detour leads round a blocker to one route point. Once the route has gone on
+## to the next point and the way there is open, the rest of the detour leads
+## away from it: the player walked on to the detour's end and straight back
+## (user report "이동할때 앞으로 갔다 뒤로 갔다"; a refused cell corner is enough).
+var _detour_path_index: int = -1
+func _detour_outrun() -> bool:
+	return not _detour_points.is_empty() and path_index != _detour_path_index and path_index < click_path.size() \
+		and _detour_leg_clear(global_position, click_path[path_index])
 
 func _obstacle_detour_velocity(manual: bool) -> Vector2:
 	var leg: Vector2 = _detour_points[0] - global_position
@@ -1018,6 +1085,19 @@ func set_auto_roam_path(target: Vector2) -> void:
 func has_manual_movement() -> bool:
 	if manual_navigation and path_index < click_path.size(): return true
 	var ui_blocks: bool = get_parent().get("hud") != null and get_parent().hud.has_method("blocks_keyboard_input") and get_parent().hud.blocks_keyboard_input()
-	return not ui_blocks and (touch_vector.length_squared() > 0.01 or Input.get_vector("move_left", "move_right", "move_up", "move_down").length_squared() > 0.01)
+	if touch_vector.length_squared() > 0.01 and not (ui_blocks and _stick_blocked()): return true
+	return not ui_blocks and Input.get_vector("move_left", "move_right", "move_up", "move_down").length_squared() > 0.01
+
+## Asked only when the HUD blocks the keys: whether that stops the stick too.
+func _stick_blocked() -> bool:
+	var hud: Node = get_parent().hud
+	return touch_vector.length_squared() > 0.01 and (not hud.has_method("blocks_stick_input") or hud.blocks_stick_input())
+
+## A charged 매지컬 샷 (18004) is paid and about to leave: the walk waits for it
+## instead of canceling it, as it cancels every other attack.
+func _firing_charged_shot() -> bool:
+	if not motion.active: return false
+	var action: Variant = get_parent().get("pending_attack")
+	return action is Dictionary and action.has("original_skill") and action.original_skill.has("charged523")
 
 

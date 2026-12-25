@@ -19,8 +19,9 @@ extends SceneTree
 ## "사용할 수 없는 물품입니다. · 상자 보존" because their rows were dated items no
 ## offer names): what a Package offer's box delivers, through a nested box, is
 ## exempt and kept at run time and the box opens through
-## source523_cash_packages; a non-Package offer's box rows keep the original
-## dated rule; a 2026-12-08 box-row removal (cash_box_removed523) stays out;
+## source523_cash_packages; a non-Package offer's box rows follow that offer
+## (2026-12-23: ten such boxes were sold but refused to open): usable inside its
+## sale window or until their own deletion date, removed afterwards; a 2026-12-08 box-row removal (cash_box_removed523) stays out;
 ## a refused box always shows its reason, also while the original 카드 뽑기
 ## window drops show_message.
 const Runtime = preload("res://scripts/shop/source523_shop_runtime.gd")
@@ -51,6 +52,11 @@ const PKG_NESTED := 374818
 const NESTED_CONTENT := 361032
 const OTHER_CONTENT := 366154
 const BOX_ROW_REMOVED := 374678
+## 켄트 성의 전리품(성장) and its 만능 충전석(각인): siege-only removals that only
+## the castle owners' shop (CastleClanBM) names, OnSale with an open window.
+const SIEGE_BOX := 203672
+const SIEGE_CONTENT := 203712
+const SIEGE_OFFER := 2901
 var checks: int = 0
 var failures: Array[String] = []
 
@@ -237,18 +243,23 @@ func tables() -> Dictionary:
 ## The policy reads the full original rows (category, DisplayCategoryTypeID).
 func policy_rows(t: Dictionary) -> Dictionary:
 	var rows: Dictionary = t.duplicate(true)
-	rows.MarketDisplayCategoryType = [{"ID":1,"Name":"Package","DescID":0,"DisplayOnBmShopCategory":true},{"ID":2,"Name":"Daily","DescID":0,"DisplayOnBmShopCategory":true}]
-	rows.MarketDisplay = []
+	rows.MarketDisplayCategoryType = [{"ID":1,"Name":"Package","DescID":0,"DisplayOnBmShopCategory":true},{"ID":2,"Name":"Daily","DescID":0,"DisplayOnBmShopCategory":true},
+		{"ID":43,"Name":"CastleClanBM","DescID":0,"DisplayOnBmShopCategory":false}]
+	rows.MarketDisplay = [{"ID":SIEGE_OFFER,"PurchaseID":SIEGE_OFFER,"DisplayIndex":0,"DisplayCategoryTypeID":43}]
+	rows.MarketProduct.append({"ID":SIEGE_OFFER,"UnitID":4,"ClassID":SIEGE_BOX,"Amount":1})
+	rows.MarketPurchase_Korean.append({"ID":SIEGE_OFFER,"MarketPaymentID":1,"DescID":11,"DescriptionDescID":11,"EffectiveFromId":5,"EffectiveToId":6,"OnSale":true})
+	rows.MarketPurchaseProduct.append({"MarketPurchaseID":SIEGE_OFFER,"MarketProductID":SIEGE_OFFER})
 	for purchase: int in OFFERS: rows.MarketDisplay.append({"ID":purchase,"PurchaseID":purchase,"DisplayIndex":purchase,"DisplayCategoryTypeID":int(OFFERS[purchase][0])})
 	# Box rules as the original definitions hold them (ItemBonus -> Bonus ->
 	# BonusType; LuckyBagEntityView; Reward / SelectReward / SelectRewardEntity).
 	rows.BonusType = [{"ID":71,"Name":"LuckyBagClassID"},{"ID":72,"Name":"SelectRewardClassID"}]
-	rows.Bonus = [{"ID":81,"BonusTypeID":71,"Value":501},{"ID":82,"BonusTypeID":72,"Value":601},{"ID":83,"BonusTypeID":71,"Value":502}]
-	rows.ItemBonus = [{"ID":91,"ItemClassID":PKG_ENDED,"BonusID":81},{"ID":92,"ItemClassID":PKG_NESTED,"BonusID":82},{"ID":93,"ItemClassID":OPEN_ITEM,"BonusID":83}]
+	rows.Bonus = [{"ID":81,"BonusTypeID":71,"Value":501},{"ID":82,"BonusTypeID":72,"Value":601},{"ID":83,"BonusTypeID":71,"Value":502},{"ID":84,"BonusTypeID":71,"Value":504}]
+	rows.ItemBonus = [{"ID":91,"ItemClassID":PKG_ENDED,"BonusID":81},{"ID":92,"ItemClassID":PKG_NESTED,"BonusID":82},{"ID":93,"ItemClassID":OPEN_ITEM,"BonusID":83},{"ID":94,"ItemClassID":SIEGE_BOX,"BonusID":84}]
 	rows.LuckyBagEntityView = [{"ID":901,"LuckyBagClassID":501,"LuckyBagEntityTypeID":1,"ItemClassID":PKG_CONTENT,"ItemAmount":2},
 		{"ID":902,"LuckyBagClassID":501,"LuckyBagEntityTypeID":1,"ItemClassID":PKG_NESTED,"ItemAmount":1},
 		{"ID":903,"LuckyBagClassID":501,"LuckyBagEntityTypeID":0,"ItemClassID":BOX_ROW_REMOVED,"ItemAmount":1,"Probability":10},
-		{"ID":904,"LuckyBagClassID":502,"LuckyBagEntityTypeID":1,"ItemClassID":OTHER_CONTENT,"ItemAmount":1}]
+		{"ID":904,"LuckyBagClassID":502,"LuckyBagEntityTypeID":1,"ItemClassID":OTHER_CONTENT,"ItemAmount":1},
+		{"ID":905,"LuckyBagClassID":504,"LuckyBagEntityTypeID":1,"ItemClassID":SIEGE_CONTENT,"ItemAmount":1}]
 	rows.Reward = [{"ID":601,"RewardTypeID":111,"RewardClassID":701},{"ID":602,"RewardTypeID":2,"RewardClassID":NESTED_CONTENT,"Amount":1}]
 	rows.SelectReward = [{"ID":701,"SelectMaxCount":1}]
 	rows.SelectRewardEntity = [{"ID":711,"SelectRewardID":701,"RewardID":602}]
@@ -264,16 +275,19 @@ func _open_boxes() -> void:
 		{"entity_id":711, "reward_id":602, "item_class_id":NESTED_CONTENT, "amount":1, "class_id":0, "bless":1}]}
 	CashPackages._definitions[OPEN_ITEM] = {"kind":"bag", "item_class_id":OPEN_ITEM, "lucky_bag_class_id":502, "entries":[
 		{"entity_id":904, "item_class_id":OTHER_CONTENT, "amount":1, "given":true, "probability":0, "limit_class":all, "bless":1, "enchant":0}]}
+	CashPackages._definitions[PKG_OFF_SALE] = {"kind":"bag", "item_class_id":PKG_OFF_SALE, "lucky_bag_class_id":503, "entries":[
+		{"entity_id":905, "item_class_id":LOOSE_ITEM, "amount":1, "given":true, "probability":0, "limit_class":all, "bless":1, "enchant":0}]}
 	CashPackages._names[PKG_NESTED] = "합성 중첩 상자"
 	var host := CashHost.new()
 	host.catalog_db["아이템"].append_array([
 		{"name":"합성 패키지 상자", "source":CashPackages.TAG, "source_item_class_id":PKG_ENDED, "weight":0},
 		{"name":"합성 중첩 상자", "source":CashPackages.TAG, "source_item_class_id":PKG_NESTED, "weight":0},
 		{"name":"합성 일반 상자", "source":CashPackages.TAG, "source_item_class_id":OPEN_ITEM, "weight":0},
+		{"name":"합성 제거 상자", "source":CashPackages.TAG, "source_item_class_id":PKG_OFF_SALE, "weight":0},
 		{"name":"합성 구성품", "source_item_class_id":PKG_CONTENT, "weight":1, "slot":"consumable"},
 		{"name":"합성 중첩 구성품", "source_item_class_id":NESTED_CONTENT, "weight":1, "slot":"consumable"},
 		{"name":"합성 일반 구성품", "source_item_class_id":OTHER_CONTENT, "weight":1, "slot":"consumable"}])
-	host.inventory = {"합성 패키지 상자":1, "합성 일반 상자":1}
+	host.inventory = {"합성 패키지 상자":1, "합성 일반 상자":1, "합성 제거 상자":1}
 	root.add_child(host)
 	await process_frame
 	check(CashPackages.roll_bag(CashPackages.definition(PKG_ENDED), 0, RandomNumberGenerator.new()).get("ok", false), "the Package bag rolls its dated rows")
@@ -283,7 +297,7 @@ func _open_boxes() -> void:
 	# fixture's; count what the box gave apart from the boxes themselves.
 	var given: int = 0
 	for key: Variant in host.inventory:
-		if str(key) not in ["합성 패키지 상자", "합성 일반 상자", "합성 중첩 상자"]: given += int(host.inventory[key])
+		if str(key) not in ["합성 패키지 상자", "합성 일반 상자", "합성 제거 상자", "합성 중첩 상자"]: given += int(host.inventory[key])
 	check(int(host.inventory.get("합성 패키지 상자", 0)) == 0 and given == 2 and int(host.inventory.get("합성 중첩 상자", 0)) == 1 and int(host.inventory.get("합성 일반 상자", 0)) == 1,
 		"the Package box opens and gives its dated row and the nested box: %s / %s" % [host.inventory, host.hud.messages])
 	var choices: Array = CashPackages.options(CashPackages.definition(PKG_NESTED), 0)
@@ -293,16 +307,21 @@ func _open_boxes() -> void:
 	host.add_child(select)
 	check(select.claim_entity(711), "the nested box opens through its selection owner: %s" % [select.last_result])
 	check(int(host.inventory.get("합성 중첩 상자", 0)) == 0 and int(host.inventory.get("합성 중첩 구성품", 0)) == 1, "the nested box gives its dated row: %s" % [host.inventory])
-	# Non-Package box: the original dated rule refuses its row, with the reason.
-	host.hud.messages.clear()
+	# A non-Package box a player holds opens, also after its offer ended.
+	var held: Dictionary = host.inventory.duplicate()
 	check(CashPackages.try_use(host, "합성 일반 상자"), "the non-Package box reaches the owner")
-	check(int(host.inventory.get("합성 일반 상자", 0)) == 1 and not host.inventory.has("합성 일반 구성품"), "the non-Package box with a removed row stays")
+	check(int(host.inventory.get("합성 일반 상자", 0)) == 0 and host.inventory.keys().any(func(key: Variant) -> bool: return int(host.inventory[key]) > int(held.get(key, 0))), "the held non-Package box opens and gives its dated row: %s / %s" % [host.inventory, host.hud.messages])
+	# A box row no displayed offer gives: refused, with the reason.
+	host.hud.messages.clear()
+	held = host.inventory.duplicate()
+	check(CashPackages.try_use(host, "합성 제거 상자"), "the box with a removed row reaches the owner")
+	check(host.inventory == held, "the box with a removed row stays")
 	check(host.hud.messages.size() == 1 and str(host.hud.messages[0]).begins_with(RETIRED.REASON), "the refusal shows its reason: %s" % [host.hud.messages])
 	# While the original 카드 뽑기 window drops show_message, a refusal still
 	# reaches the screen (explicit system message, priority 2) and the log.
 	host.hud.messages.clear()
 	host.hud.reveal_open = true
-	CashPackages.try_use(host, "합성 일반 상자")
+	CashPackages.try_use(host, "합성 제거 상자")
 	check(host.hud.messages.is_empty() and host.hud.system_messages.size() == 1 and str(host.hud.system_messages[0][0]).begins_with(RETIRED.REASON) and int(host.hud.system_messages[0][1]) == 2,
 		"a refusal under the card window is shown as a system message: %s" % [host.hud.system_messages])
 	check(host.hud.logs.filter(func(line: String) -> bool: return line.begins_with(RETIRED.REASON)).size() == 1 and str(host.hud.logs.back()).begins_with(RETIRED.REASON), "and logged: %s" % [host.hud.logs])
@@ -361,8 +380,10 @@ func _run() -> void:
 	for id: int in [PKG_CONTENT, PKG_NESTED, NESTED_CONTENT]:
 		check(POLICY.exempt(id) and POLICY.package_item(id) and not RETIRED.item(id), "Package box content %d (nested too) is exempt, a package item and no folded removal" % id)
 	check(POLICY.package_box_contents() == [NESTED_CONTENT, PKG_CONTENT, PKG_NESTED], "Package box contents no offer names: %s" % [POLICY.package_box_contents()])
-	check(not POLICY.exempt(OTHER_CONTENT) and RETIRED.item(OTHER_CONTENT), "a non-Package offer's box row keeps the original dated rule (removed)")
+	check(POLICY.exempt(OTHER_CONTENT) and not POLICY.package_item(OTHER_CONTENT) and not RETIRED.item(OTHER_CONTENT), "a listed non-Package offer's box row %d is exempt, but no package item" % OTHER_CONTENT)
 	check(not POLICY.exempt(BOX_ROW_REMOVED) and RETIRED.item(BOX_ROW_REMOVED), "a cash_box_removed523 row in a Package box stays removed")
+	for id: int in [SIEGE_BOX, SIEGE_CONTENT]:
+		check(REMOVED.item(id) and not POLICY.exempt(id) and not POLICY.kept_now(id, at("2026-12-10T03:00:00")) and RETIRED.item(id) and RUNTIME_RETIRED.item(id), "the castle owners' shop keeps no siege-only item: %d" % id)
 
 	# 2. Year rule (MM/DD has no year).
 	check(POLICY.deletion_time(2, 17, at("2026-12-01T10:00:00")) == at("2027-02-17T00:00:00"), "Dec sale + 02/17 -> next year (Dec->Feb rollover)")
@@ -383,6 +404,7 @@ func _run() -> void:
 	POLICY.reset()
 	check(not RUNTIME_RETIRED.item(PKG_ENDED) and not RUNTIME_RETIRED.item(PKG_OFF_SALE), "Package items are usable at run time")
 	check(not RUNTIME_RETIRED.item(OPEN_ITEM), "dated item of an in-period offer is usable")
+	check(POLICY.kept_now(OTHER_CONTENT) and not RUNTIME_RETIRED.item(OTHER_CONTENT), "what an in-period offer's box gives is usable")
 	check(not RUNTIME_RETIRED.item(ENDED_ITEM), "dated item whose offer ended but whose 12/31 deletion has not passed is usable (rule a)")
 	check(RUNTIME_RETIRED.item(LOOSE_ITEM), "dated item in no offer stays removed at run time")
 	var catalog: RefCounted = catalog_from(t)
@@ -425,11 +447,12 @@ func _run() -> void:
 	check(not RETIRED.item(OPEN_ITEM) and not RETIRED.item(PKG_ENDED), "base list unchanged by the later clock")
 	for id: int in [PKG_CONTENT, PKG_NESTED, NESTED_CONTENT]:
 		check(POLICY.kept_now(id) and not RUNTIME_RETIRED.item(id), "Package box content %d is kept at run time in 2027" % id)
-	check(not POLICY.kept_now(OTHER_CONTENT) and RUNTIME_RETIRED.item(OTHER_CONTENT), "a non-Package box row stays removed at run time")
+	check(not POLICY.kept_now(OTHER_CONTENT) and RUNTIME_RETIRED.item(OTHER_CONTENT), "a non-Package box row is removed once its offer ended and its date passed")
 	check(RUNTIME_RETIRED.item(BOX_ROW_REMOVED), "a cash_box_removed523 row stays removed at run time")
 
 	# 5. The Package box opens through source523_cash_packages (bag, then the
-	# nested selection box); the non-Package box is refused with its reason.
+	# nested selection box), a held non-Package box too; a box row no offer
+	# gives is refused with its reason.
 	await _open_boxes()
 
 	POLICY.fixture_rows = {}

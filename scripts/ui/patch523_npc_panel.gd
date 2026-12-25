@@ -38,7 +38,8 @@ func _hide_under_original_window() -> void:
 	if hud != null:
 		var controller = hud.get("original_main_ui_controller")
 		if is_instance_valid(controller) and controller.has_method("any_window_open"):
-			covered = bool(controller.any_window_open())
+			# 오림의 흔적's own screen, its card choice and its result are no windows of that list.
+			covered = bool(controller.any_window_open()) or ["orim_run_is_shown", "orim_skill_choice_is_open", "orim_result_is_open"].any(func(shown: String) -> bool: return controller.has_method(shown) and bool(controller.call(shown)))
 		var workspace: Variant = hud.get("workspace")
 		if not covered and workspace is CanvasItem and is_instance_valid(workspace):
 			covered = (workspace as CanvasItem).is_visible_in_tree()
@@ -168,7 +169,7 @@ func _ready() -> void:
 		toggle.button_pressed = service.compatibility.get(spec[1]); compat_box.add_child(toggle)
 		var property: String = spec[1]
 		toggle.toggled.connect(func(value: bool) -> void:
-			service.clear(); service.compatibility.set(property,value); persist_compat_settings())
+			service.clear(); service.attack_rows.reset(); service.compatibility.set(property,value); persist_compat_settings())
 	for spec: Array in [["자체 지면 반경(px)","ground_radius",16,320,1],["자체 지면 수명(초)","ground_seconds",.1,30,.1],["자체 소환 수(상한4)","summon_count",1,4,1],["자체 소환 수명(초)","summon_seconds",1,120,1]]:
 		var row := HBoxContainer.new(); compat_box.add_child(row)
 		var label := Label.new(); label.text = spec[0]; label.size_flags_horizontal = Control.SIZE_EXPAND_FILL; label.clip_text = true; row.add_child(label)
@@ -176,7 +177,7 @@ func _ready() -> void:
 		spin.value = service.compatibility.get(spec[1]); row.add_child(spin)
 		var property: String = spec[1]
 		spin.value_changed.connect(func(value: float) -> void:
-			service.clear(); service.compatibility.set(property,int(value) if property == "summon_count" else value); persist_compat_settings())
+			service.clear(); service.attack_rows.reset(); service.compatibility.set(property,int(value) if property == "summon_count" else value); persist_compat_settings())
 	compat_status = Label.new(); compat_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART; compat_box.add_child(compat_status)
 	var extra_open := Button.new(); extra_open.name = "BossExtensionsOpen"; extra_open.text = "회복·상태·지역 NPC 규칙"; column.add_child(extra_open)
 	var extra := VBoxContainer.new(); extra.hide(); column.add_child(extra)
@@ -187,7 +188,7 @@ func _ready() -> void:
 		var property: String = spec[1]
 		toggle.toggled.connect(func(value: bool) -> void:
 			if not update_extension(property,value): toggle.set_pressed_no_signal(not value))
-	var target := OptionButton.new(); target.name = "BossExt_heal_target"; target.add_item("자체 회복 대상: 플레이어 · 원문 Enemy 축"); target.add_item("자체 회복 대상: 시전자"); target.add_item("자체 회복 대상: 현재 선택 NPC"); target.select(service.extensions.heal_target); extra.add_child(target)
+	var target := OptionButton.new(); target.name = "BossExt_heal_target"; target.add_item("자체 회복 대상: 주문 대상(시전자·아군)"); target.add_item("자체 회복 대상: 시전자"); target.add_item("자체 회복 대상: 현재 선택 NPC"); target.select(service.extensions.heal_target); extra.add_child(target)
 	target.item_selected.connect(func(value: int) -> void:
 		if not update_extension("heal_target",value): target.select(service.extensions.heal_target))
 	for spec: Array in [["자체 독 간격(초)","poison_interval",.1,10,.1],["자체 문맥 반경(px)","own_radius",16,2048,16],["자체 반사 배율","reaction_scale",0,10,.1]]:
@@ -342,6 +343,7 @@ func update_extension(property: String, value: Variant) -> bool:
 	var result: Error = service.extensions.save_settings()
 	if result != OK: service.extensions.set(property,old)
 	else:
+		service.attack_rows.reset()
 		service.extensions.active.clear(); service.extensions.incoming.clear(); service.extensions.suppressed.clear()
 		if property == "enabled" and not bool(value): service.extensions.actor_buffs.clear()
 	extension_status.text = "자체 설정 저장됨 · 기존 세이브와 별도" if result == OK else "저장 실패 · 기존 설정으로 원복"

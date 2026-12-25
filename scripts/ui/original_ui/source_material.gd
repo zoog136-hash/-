@@ -1,4 +1,5 @@
 extends RefCounted
+const DESTINATION_COPY=preload("res://scripts/ui/original_ui/source_destination_copy.gd")
 ## Cocos Image PNG premultiplication and Sprite opacityModifyRGB travel together.
 static var _materials: Dictionary={}
 static func for_blend(texture: Texture2D, blend: String, grayscale: bool=false) -> ShaderMaterial:
@@ -33,6 +34,8 @@ void fragment() {
     }
 }
 """%mode
+	# Reads only its own picture, like gray_blur below: no screen copy before it.
+	DESTINATION_COPY.mark_copy_free(shader)
 	var valid: bool=false
 	for uniform: Dictionary in shader.get_shader_uniform_list():
 		if uniform.get("name")=="source_pma":valid=true
@@ -71,6 +74,7 @@ void fragment() {
     COLOR = vec4(vec3(luminance), sampled.a);
 }
 """%("blend_premul_alpha" if pma else "blend_mix")
+	DESTINATION_COPY.mark_copy_free(shader)
 	var material:=ShaderMaterial.new()
 	material.shader=shader
 	_gray_blur[pma]=material
@@ -136,4 +140,20 @@ static func display_base(material: ShaderMaterial) -> ShaderMaterial:
 	return base if base is ShaderMaterial else material
 static func bind_tree_display(node: Node, color: Color) -> void:
 	if node is CanvasItem:bind_display(node,color)
-	for child: Node in node.get_children():bind_tree_display(child,color)
+	# The slices of a scale-9 picture share one material: the variant found for
+	# one is the variant of the next.
+	var shared: Material=null
+	var bound: Material=null
+	for child: Node in node.get_children():
+		if child.get_child_count()>0:
+			bind_tree_display(child,color)
+			continue
+		if not child is CanvasItem:continue
+		var item: CanvasItem=child
+		var current: Material=item.material
+		if current==null:continue
+		if current!=shared:
+			bind_display(item,color)
+			shared=current
+			bound=item.material
+		elif bound!=current:item.material=bound

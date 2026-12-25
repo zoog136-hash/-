@@ -79,6 +79,7 @@ func _sell_exact(stock: Dictionary) -> bool:
 	var confirm_at: Vector2=center(confirm)
 	if not await _hit(confirm,"sale confirmation"):return false
 	await tap(confirm_at)
+	await SALE_REVIEW.confirm_sale(self,world.hud)
 	var sold: Dictionary=window.last_sale
 	check(not calc.is_open() and sold.get("ok",false) and world.gold==gold+int(quote.payment) and _count(name)==before-2
 		and STACK.proof(world,id).get("remaining")==stack_before-2,"the exact receipt pays the verified price once, even with a repeated tap")

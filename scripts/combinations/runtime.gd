@@ -94,7 +94,7 @@ func context() -> Dictionary:
 func invalidate() -> void:_dirty=true
 func evaluate(id: int) -> Dictionary:
 	if save_blocked:return fail("save_blocked","조합 저장 보호 중")
-	if not problem.is_empty() or not rows.has(id):return fail("source_missing",problem if not problem.is_empty() else "조합 원본 정의 없음")
+	if not problem.is_empty() or not rows.has(id):return fail("source_missing",problem if not problem.is_empty() else "지금은 이용할 수 없는 조합입니다")
 	var view: Dictionary=requirements.evaluate(rows[id],world.card_draw_fusion.owned,world.inventory,world.item_instances,context())
 	view.code="eligible" if view.ok else "requirements";view.error=view.reason;return view
 func reconcile() -> void:
@@ -136,18 +136,18 @@ func quote(id: int) -> Dictionary:
 func request_selection(id: int,revision: int,operation_id: String,expected_signature: Variant=null) -> Dictionary:
 	if _busy:return fail("busy","이전 조합 거래 처리 중")
 	if save_blocked:return fail("save_blocked","조합 저장 보호 중")
-	if operation_id.is_empty() or operation_id==str(progress.last_operation_id):return fail("duplicate_operation","누락 또는 중복 조합 거래")
+	if operation_id.is_empty() or operation_id==str(progress.last_operation_id):return fail("duplicate_operation","이미 처리한 요청입니다")
 	if revision!=int(progress.revision):return fail("stale_revision","조합 상태가 변경됐습니다")
 	if id==int(progress.selected_id):return fail("unchanged","이미 선택한 조합입니다")
 	var prepared: Dictionary=quote(id)
 	if not prepared.ok:return prepared
 	if expected_signature!=null and expected_signature!=prepared.signature:return fail("stale_quote","보유 조건 또는 비용이 변경됐습니다")
-	if int(world.gold)<int(prepared.fee):return fail("insufficient_gold","조합 선택 아데나 부족")
+	if int(world.gold)<int(prepared.fee):return fail("insufficient_gold","아데나가 부족합니다")
 	_busy=true
 	var next: Dictionary=export_state();next.selected_id=id;next.revision=int(next.revision)+1;next.last_operation_id=operation_id
 	var remaining: int=int(world.gold)-int(prepared.fee)
 	var error: Error=world._save_game(true,{SAVE_KEY:next,"gold":remaining})
-	if error!=OK:_busy=false;return fail("save_failed","저장 실패 · 기존 조합·아데나·장비·카드 보존")
+	if error!=OK:_busy=false;return fail("save_failed","저장하지 못해 조합을 바꾸지 않았습니다")
 	progress=next;world.gold=remaining;_busy=false;invalidate();_publish_change()
 	return {"ok":true,"selected_id":id,"consumed_gold":int(prepared.fee),"consumed_materials":0}
 func _publish_change() -> void:
@@ -160,4 +160,4 @@ func tick(delta: float) -> void:
 	_regen_elapsed+=maxf(0,delta)
 	if _regen_elapsed>=interval:
 		var cycles: int=floori(_regen_elapsed/interval);_regen_elapsed=fmod(_regen_elapsed,interval)
-		world.set("mp",mini(int(world._effective_max_mp()),int(world.get("mp"))+gain*cycles))
+		world.set("mp",mini(int(world._effective_max_mp()),int(world.get("mp"))+(preload("res://scripts/loot/regen_weight523.gd").paid(world,gain*cycles,0,true) if world.has_method("_carrying_capacity") else gain*cycles)))

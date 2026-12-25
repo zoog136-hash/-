@@ -191,7 +191,19 @@ func fixture() -> void:
 	for s: int in range(1, 6): play.tick(1.0, now + s)
 	check(play.state.active.is_empty() and int(play.state.pools["61"].base) == 0 and host.land == 4 and host.returns >= 3, "an empty pool returns to the village")
 	check(str(play.special_note).contains("소진"), "time-over message")
-	check(not play.begin("special", 41, now + 10).get("ok", false) and host.gold == gold2 - 10000, "an empty pool refuses entry before any charge")
+	var spent: Dictionary = play.begin("special", 41, now + 10)
+	check(not spent.get("ok", false) and host.gold == gold2 - 10000, "an empty pool refuses entry before any charge")
+	check(str(spent.reason).begins_with("던전 이용 시간을 모두 사용하여 이동할 수 없습니다") and play.time_block([61], now + 10) == spent.reason, "a spent pool is refused in the original words, before the confirmation too: %s" % str(spent.reason))
+	check(play.time_block([61], now + 86400).is_empty() and play.special_refusal(rules.special_by_id[41]).is_empty(), "the next day opens it again")
+	host.level = 54
+	check(play.special_refusal(rules.special_by_id[41]) == "캐릭터 레벨이 낮아 입장할 수 없습니다.", "a low level is refused in the original words")
+	host.level = 60
+	var idle: Dictionary = play.state
+	play.state = idle.duplicate(true)
+	play.state.active = {"kind": "orim", "status": "cleared"}
+	var waiting: String = play.special_refusal(rules.special_by_id[41])
+	check(waiting.contains("오림의 흔적") and play.begin("special", 41, now + 86400).get("reason", "") == waiting, "an unclaimed 오림 reward names itself: %s" % waiting)
+	play.state = idle
 	now += 1000
 	# Leaving the Land (귀환 주문서, death) ends the session without a return.
 	check(play.begin("special", 51, now).get("ok", false), "entry before leaving")
@@ -252,10 +264,15 @@ func actual() -> void:
 	var saved_state: Dictionary = play.state.duplicate(true)
 	var saved_gold: int = world.gold
 	var saved_level: int = world.level
-	var rows: Array = world.source_dungeon_entries("special")
+	const LIST = preload("res://scripts/dungeons/special_dungeon_list523.gd")
+	var rows: Array = LIST.shown(world.source_dungeon_entries("special"))
 	var source_field: bool = bool(world.current523_aden_play_active)
 	var home: int = int(world.orim_current_land().get("land_id", -1)) if source_field else -1
 	var table: Array = []
+	var listed: Array = rows.map(func(e: Dictionary) -> int: return int(e.row.ID))
+	check(rows.is_empty() or (listed.size() == 10 and listed.has(LIST.PUDDLE) and not LIST.HIDDEN.any(func(id: int) -> bool: return listed.has(id))), "the list shows 화염의 웅덩이, no empty dungeon and none of the six 듀펠게넌 rows: %s" % [listed])
+	# A hidden one still holds whoever is inside: entered, run and left as before.
+	if not rows.is_empty(): rows = rows + LIST.HIDDEN.map(func(id: int) -> Dictionary: return play.special_entry(id))
 	for e: Dictionary in rows:
 		var id: int = int(e.row.ID)
 		var min_level: int = 1; var max_level: int = 0
@@ -278,6 +295,8 @@ func actual() -> void:
 			var t0: int = Time.get_ticks_msec()
 			while Time.get_ticks_msec() - t0 < 2200: await process_frame
 			check(play.special_left() < left0 or left0 == 0, "%d time runs inside (%d -> %d)" % [id, left0, play.special_left()])
+			check(play.valid(JSON.parse_string(JSON.stringify(play.state))).is_empty(), "%d a save made inside opens again" % id)
+			if id == LIST.PUDDLE: await puddle(world, e, here)
 			check(play.stop().get("ok", false) and play.state.active.is_empty(), "%d 나가기" % id)
 			for f: int in 10: await process_frame
 			row["back"] = int(world.orim_current_land().get("land_id", -1))
@@ -293,6 +312,24 @@ func actual() -> void:
 	check(world._save_game(true) == OK, "state restored and saved")
 	world.queue_free()
 	for frame: int in 5: await process_frame
+
+## 화염의 웅덩이: 200,000 adena, level 85, an hour a day, monsters inside.
+func puddle(world: Node, entry: Dictionary, here: int) -> void:
+	check(here == 47962 and int(entry.teleport.TeleportCost) == 200000 and int(entry.prerequisites[0].row.Value) == 85 and int(entry.destinations[0].place.time_groups[0].row.TimeLimit) == 3600, "화염의 웅덩이 asks its original price, level and hour")
+	var regions: Array = world.field_map.data.monster_spawn
+	if not check(not regions.is_empty(), "화염의 웅덩이 places monsters"): return
+	var near: Dictionary = world.field_map.nearest_clear_point(world.field_map.coordinates.to_world(Vector2((regions[0].source_rect as Rect2i).get_center())))
+	if near.ok: world.player.global_position = near.position
+	var found: Node = null
+	var until: int = Time.get_ticks_msec() + 45000
+	while found == null and Time.get_ticks_msec() < until:
+		await process_frame
+		for slot: Dictionary in world.field_population.slots:
+			if is_instance_valid(slot.monster) and not slot.monster.dead and is_instance_valid(slot.monster.source_m_view): found = slot.monster
+	if not check(found != null, "a monster of 화염의 웅덩이 stands with its original body"): return
+	found.hp = 1
+	found.take_damage(1000000)
+	check(found.dead, "%s can be beaten" % found.monster_name)
 
 func run() -> void:
 	await fixture()

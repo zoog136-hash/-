@@ -36,6 +36,37 @@ func _finish(extra: Dictionary = {}) -> void:
 	quit(0 if failures.is_empty() else 1)
 
 ## A real touch at the centre of an original button's own touch area.
+## 지역 정보: the visible rows are there at once with their places and list
+## length; the rows below and the item pictures follow in the next frames.
+func _check_area_info(tab: Object) -> void:
+	var picked: int = int(tab._selected)
+	var chosen: Dictionary = {}
+	for area: Dictionary in tab.AREAS.areas(tab._world_id):
+		var found: Array = tab.AREAS.monsters(tab._world_id, int(area.area_id), tab._field.get_ref())
+		if found.size() > 12 and tab.AREAS.drops(int(found[0].npc_id)).size() > 8: chosen = {"id": int(area.area_id), "monsters": found}; break
+	check(not chosen.is_empty(), "an area with a long monster list")
+	if chosen.is_empty(): return
+	tab._selected = chosen.id
+	tab._popup_monster = -1
+	check(tab.open_area_info().get("ok", false), "지역 정보 opens")
+	var lists: Dictionary = tab._popup_content
+	var first: Vector2 = lists.drops.rows[0][1].position
+	var length: float = lists.monsters.min
+	check(lists.monsters.rows.size() >= 5 and lists.monsters.rows.size() < chosen.monsters.size() and length < 0.0, "only the visible monsters are built in the opening frame: %d of %d" % [lists.monsters.rows.size(), chosen.monsters.size()])
+	for _frame: int in 120:
+		await process_frame
+		if tab._popup_waiting.is_empty(): break
+	var drops: int = tab.AREAS.drops(tab._popup_monster).size()
+	var pictures: int = 0
+	for row: Array in lists.drops.rows:
+		var slot: Dictionary = tab.NamedTree.locate(row[1], row[2], "Common_Slot/Sp_IconSample")
+		if slot.get("ok", false) and slot.player.source_nodes[slot.offset].visible: pictures += 1
+	check(lists.monsters.rows.size() == chosen.monsters.size() and lists.drops.rows.size() == drops and pictures > 0, "every row and the item pictures follow: %d rows, %d pictures" % [lists.drops.rows.size(), pictures])
+	check(lists.drops.rows[0][1].position == first and is_equal_approx(lists.monsters.min, length), "nothing moves when they arrive")
+	tab.close_area_info()
+	check(tab._popup_waiting.is_empty() and not tab.area_info_open(), "closing leaves nothing to build")
+	tab._selected = picked
+
 func _touch(node: CanvasItem) -> bool:
 	if not node.has_meta("source_button"): return false
 	var area: Variant = node.get_meta("source_button").get("_input_area")
@@ -272,7 +303,7 @@ func _run() -> void:
 		check(bool(chosen.get("image_applied", false)), "the 523 World image is shown: " + _reason(chosen))
 		for _frame: int in 30: await process_frame
 		# Map_All's tab bar: the shown World's tab is On; a touch on 공성전
-		# says there is no siege (no other view in TWILIGHT).
+		# opens the castle's own picture, and the World's tab leads back.
 		if is_instance_valid(presenter) and opened.get("ok", false):
 			var bindings: Variant = presenter.get("_bindings")
 			var current: String = str(bindings.get("map_tab"))
@@ -282,7 +313,10 @@ func _run() -> void:
 			check(current in ["Island", "Aden", "Dungeon"] and on_node is CanvasItem and (on_node as CanvasItem).is_visible_in_tree(), "the map's own World tab is On: " + current)
 			var siege: Variant = nodes.get(int(bindings.MAP_TABS.Siege[2]))
 			check(siege is CanvasItem and (siege as CanvasItem).is_visible_in_tree() and await _touch(siege), "the 공성전 tab is shown and touched")
-			check(str(bindings.get("last_tab_message")) == "진행 중인 공성전이 없습니다.", "the 공성전 tab says there is no siege: " + str(bindings.get("last_tab_message")))
+			var siege_view: Variant = presenter.call("overview")
+			check(siege_view != null and siege_view.mode == "Siege" and siege_view.is_open() and str(siege_view.siege_texts()[0]).begins_with("켄트 성 · 소유 혈맹 : ") and str(siege_view.siege_texts()[1]).contains("쟁탈까지 남은시간 : "), "without a siege the 공성전 tab shows the castle, its owner and the time to the next one: " + (str(siege_view.siege_texts()) if siege_view != null else ""))
+			var own: Variant = nodes.get(int(bindings.MAP_TABS.get(current, [0, 0, 0])[2]))
+			check(own is CanvasItem and (own as CanvasItem).is_visible_in_tree() and await _touch(own) and not siege_view.is_open(), "the World's own tab is touched and leads back")
 			# NPC filters (상인 / 창고 / 신녀 / 기타): markers of the town's NPCs.
 			var tab: Variant = presenter.call("area_tab")
 			if tab != null:
@@ -300,6 +334,7 @@ func _run() -> void:
 				check(etc_off is CanvasItem and await _touch(etc_off) and bool(tab.npc_shown.etc) and tab.npc_markers.size() > before, "touching 기타 adds the other NPCs' markers: %d -> %d" % [before, tab.npc_markers.size()])
 				var shop_on: Variant = area_player.source_nodes.get(tab._offset("CheckBox_Area/Btn_Shop_On"))
 				check(shop_on is CanvasItem and await _touch(shop_on) and not tab.npc_markers.any(func(marker: Dictionary) -> bool: return marker.kind == "shop"), "touching 상인 hides the shop markers")
+				await _check_area_info(tab)
 			# 월드맵 / 던전: the original Map_Tab_World / Map_Tab_Dungeon with the
 			# UIMapShortcut markers; a marker tap offers the area's move.
 			var overview: Variant = presenter.call("overview")

@@ -1,28 +1,36 @@
-extends "res://scripts/ui/original_ui/source_main_window_kit.gd"
+extends "res://scripts/ui/original_ui/source_main_elixir_window.gd"
 const STACK=preload("res://scripts/loot/current523_native_stack.gd")
+const DOSES=preload("res://scripts/growth/half_elixir_doses523.gd")
 const FeatureReview=preload("res://scripts/ui/original_ui/source_main_awakening_review.gd")
-## The original 523 하프 엘릭서 window: Elixir_All (frame, 엘릭서 tab, title,
-## close, help) with Elixir_Tab_StatInfo showing its
-## Elixir_Tab_StatInfo_Group_Elixir page: 능력치 포인트 (unused points),
-## 하프 엘릭서 (used / charged), 확장 횟수, one Elixir_List_Elixir row per
-## investable bonus of the selected context (label, invested / cap, value,
-## point cost, Max) and the original 복 용 / 확 장 / 능력치 초기화 buttons.
-## Every action is the existing world.half_elixir request -> confirmation ->
-## execute (scripts/growth/half_elixir_view.gd), so revision/nonce checks,
-## costs and saves stay there. The context picker and the 523 ZIP install
-## stay in the TWILIGHT view: without a chosen context the window does not
-## open. Not connected: 엘릭서 제조 (Elixir_Tab_Recipe), the 스탯 group,
-## 엘릭서 현황 and per-row withdrawal (Btn_Down; the runtime only resets).
-const ROOT="UI/Elixir/Elixir_All.csb"
+const WindowTexts=preload("res://scripts/ui/original_ui/source_main_compose_probability_window.gd")
+## The 능력치 page of the original 523 엘릭서 window (하프 엘릭서): Elixir_All with
+## Elixir_Tab_StatInfo_Group_Elixir: 능력치 포인트 (points left), 하프 엘릭서
+## (taken / most), 확장 횟수, one Elixir_List_Elixir row per ability, filled column
+## by column in table order (HelpBox_Elixir pages 2-3), and 복 용 / 확 장 /
+## 능력치 초기화. The arrows of a row only stage points in this window; 능력치
+## 결정, which then stands in the place of 능력치 초기화, invests them.
+## Every action is the existing world.half_elixir request -> execute
+## (scripts/growth/half_elixir_view.gd), so revision/nonce checks, costs and
+## saves stay there. The context picker and the 523 ZIP install stay in the
+## TWILIGHT view: without a chosen context the window does not open.
 const ROW="UI/Elixir/Elixir_List_Elixir.csb"
-const TAB="UI/Elixir/Elixir_List_Button.csb"
 const G="Elixir_Tab_StatInfo/Nd_StatInfo_Group/Elixir_Tab_StatInfo_Group_Elixir/"
+const MAX_COLOR: Array=[255,0,0]
+## [original table, ID, the same sentence when the tables are absent]
+const TEXT_EXTEND: Array=["UITextData_Korean",49474,"능력치 포인트를 확장하시겠습니까?\\n성공 시 일부 능력치의 분배 가능 포인트가 증가하며\\n실패 시 재화가 소모됩니다. (성공 확률:{1}%)"]
+const TEXT_EXTEND_LATER: Array=["UITextData_Korean",49484,"하프 엘릭서 {}포인트 복용 이후부터 확장 가능합니다."]
+## Points staged on this page: bonus ID -> purchases; cleared on close.
+var staged: Dictionary={}
+var _shown: Dictionary={}
+var _rows: Dictionary={}
 
 func required_members() -> Array[String]:
 	return [ROOT,ROW,TAB]
 
-func _root_member() -> String:
-	return ROOT
+func close() -> void:
+	staged.clear()
+	_rows={}
+	super.close()
 
 func _runtime() -> Object:
 	var owner: Object=world()
@@ -88,49 +96,53 @@ func _refused() -> Dictionary:
 	_message("지역과 월드를 먼저 선택해 주세요")
 	return {"ok":false,"code":"source_half_elixir_context_required"}
 
+func _staged_cost() -> int:
+	var cost: int=0
+	for id: String in staged:cost+=int(staged[id])*int(_runtime().source.rules[id].raw.Cost)
+	return cost
+
 func _spec() -> Dictionary:
 	var runtime: Object=_runtime()
 	var source: Object=runtime.source
 	var state: Dictionary=runtime.state
-	var spec: Dictionary={}
-	spec["Nd_TopMenu/Btn_Close"]={"activate":Callable(self,"_close_requested")}
-	spec["Nd_TopMenu/Label_Title"]={"role":"source_text","text":"하프 엘릭서"}
-	spec["Btn_Help"]={"activate":Callable(self,"_help")}
-	spec["Nd_Tab/Btn_Elixir_On"]={"visible":true}
-	spec["Nd_Tab/Btn_Elixir_Off"]={"visible":false}
-	spec["Nd_Tab/Btn_ElixirProduction_On"]={"visible":false}
-	spec["Nd_Tab/Btn_ElixirProduction_Off"]=production_tab(world())
-	spec["Nd_Info_Set"]={"visible":false}
-	spec["Elixir_Tab_Recipe"]={"exclude":true}
-	spec["Elixir_Popup_ItemSet"]={"exclude":true}
+	var spec: Dictionary=_shared_spec()
 	spec["Elixir_Tab_StatInfo_Group_Stat"]={"visible":false}
 	var used: int=runtime.points_used()
 	var points: int=int(state.points)
-	spec[G+"Nd_ElixirInfo/Nd_Etc/Text_Point_Value"]={"role":"source_text","text":str(points-used)}
-	spec[G+"Nd_ElixirInfo/Nd_Etc/Text_Elixir_Value"]={"role":"source_text","text":"%d / %d" % [used,points]}
+	var etc: String=G+"Nd_ElixirInfo/Nd_Etc/"
+	spec[etc+"Text_Point_Value"]={"role":"source_text","text":str(points-used-_staged_cost())}
+	spec[etc+"Text_Elixir_Value"]={"role":"source_text","text":"%d / %d" % [points,runtime.capacity(state,source)]}
+	# Not extended yet: the original grey "-".
 	var extended: bool=int(state.extension)>0
-	spec[G+"Nd_ElixirInfo/Nd_Etc/Nd_PointExtand/Nd_Extand_On"]={"visible":extended}
-	spec[G+"Nd_ElixirInfo/Nd_Etc/Nd_PointExtand/Nd_Extand_Off"]={"visible":not extended}
-	spec[G+"Nd_ElixirInfo/Nd_Etc/Nd_PointExtand/Nd_Extand_On/Text_Bonus_Value_0_0"]={"role":"source_text","text":str(int(state.extension))}
-	spec[G+"Nd_ElixirInfo/Nd_Etc/Nd_PointExtand/Nd_Extand_Off/Text_Bonus_Value_0"]={"role":"source_text","text":str(int(state.extension))}
-	spec[G+"Nd_ElixirInfo/Nd_Etc/Nd_ElixirExtand/Nd_Extand_On"]={"visible":extended}
-	spec[G+"Nd_ElixirInfo/Nd_Etc/Nd_ElixirExtand/Nd_Extand_Off"]={"visible":not extended}
-	spec[G+"Nd_ElixirInfo/Nd_Etc/Nd_ElixirExtand/Nd_Extand_On/Text_Elixir_Value_0"]={"role":"source_text","text":"%d / %d" % [int(state.extension),source.costs.size()]}
-	spec[G+"Nd_ElixirInfo/Nd_Etc/Nd_ElixirExtand/Nd_Extand_Off/Text_Elixir_Value_0_0"]={"role":"source_text","text":"%d / %d" % [int(state.extension),source.costs.size()]}
+	for pair: Array in [["Nd_PointExtand/","Text_Bonus_Value_0_0",str(int(state.extension))],["Nd_ElixirExtand/","Text_Elixir_Value_0","%d / %d" % [_extend_count(),source.costs.size()]]]:
+		spec[etc+pair[0]+"Nd_Extand_On"]={"visible":extended}
+		spec[etc+pair[0]+"Nd_Extand_Off"]={"visible":not extended}
+		spec[etc+pair[0]+"Nd_Extand_On/"+pair[1]]={"role":"source_text","text":pair[2]}
 	var next: Dictionary=source.costs.get(int(state.extension),{})
 	spec[G+"Nd_ElixirInfo/Btn_Elixir_Extand"]={"activate":Callable(self,"_extend"),"displaystate":not next.is_empty()}
 	spec[G+"Nd_ElixirInfo/Btn_Elixir_Extand/Normal"]={"visible":not next.is_empty()}
 	spec[G+"Nd_ElixirInfo/Btn_Elixir_Extand/Disabled"]={"visible":next.is_empty()}
 	var can_reset: bool=not source.resets.is_empty() and used>0
-	spec[G+"Nd_ElixirInfo/Btn_Elixir_Reset"]={"activate":Callable(self,"_reset"),"displaystate":can_reset}
+	spec[G+"Nd_ElixirInfo/Btn_Elixir_Reset"]={"visible":staged.is_empty(),"activate":Callable(self,"_reset"),"displaystate":can_reset}
 	spec[G+"Nd_ElixirInfo/Btn_Elixir_Reset/Normal"]={"visible":can_reset}
 	spec[G+"Nd_ElixirInfo/Btn_Elixir_Reset/Disabled"]={"visible":not can_reset}
-	spec[G+"Nd_ElixirInfo/Btn_Elixir_Decision"]={"visible":false}
+	# As on the 스 탯 page: 결정 takes the place of 초기화 while points are staged.
+	spec[G+"Nd_ElixirInfo/Btn_Elixir_Decision"]={"visible":not staged.is_empty(),"activate":Callable(self,"_decide")}
+	spec[G+"Nd_ElixirInfo/Btn_Elixir_Decision/Normal"]={"visible":true}
+	spec[G+"Nd_ElixirInfo/Btn_Elixir_Decision/Disabled"]={"visible":false}
 	var charge: String=_charge_id()
 	spec[G+"Nd_Amount_Elixir/Nd_Item_1/BTN_Plus"]={"activate":Callable(self,"_charge"),"displaystate":not charge.is_empty()}
 	spec[G+"Nd_Amount_Elixir/Nd_Item_1/BTN_Plus/Normal"]={"visible":not charge.is_empty()}
 	spec[G+"Nd_Amount_Elixir/Nd_Item_1/BTN_Plus/Disable"]={"visible":charge.is_empty()}
+	_shown=spec
 	return spec
+
+## 확장 횟수: the steps done, not the points they gave.
+func _extend_count() -> int:
+	var steps: int=0
+	for cost: Dictionary in _runtime().source.costs.values():
+		if int(cost.AfterExtendPoint)<=int(_runtime().state.extension):steps+=1
+	return steps
 
 ## The first charge item the player owns (the existing view lists them all).
 func _charge_id() -> String:
@@ -160,45 +172,129 @@ func _use_held(held: Dictionary, description: String, use: Callable) -> Dictiona
 		if result.get("ok",false):
 			world()._update_hud()
 			hud().refresh_inventory(world().inventory)
-		if is_open():_stage())
+		refresh())
 	return {"ok":true,"quoted":"held","uid":held.uid}
 
 func _fill(root: Node2D, out: Dictionary) -> Dictionary:
-	var runtime: Object=_runtime()
-	var source: Object=runtime.source
-	var state: Dictionary=runtime.state
-	# The original tab list: 스 탯 (source_main_stat_window.gd) and this page.
-	var tabs: Dictionary=_fill_list(root,out,"Elixir_Tab_StatInfo/Nd_Tab/ListView_Elixir",[
-		{"member":TAB,"spec":{"Panel/Btn_Normal":{"activate":Callable(self,"_route").bind("open_stat_distribution")},"Panel/Btn_Pressed":{"visible":false}}},
-		{"member":TAB,"spec":{"Panel/Btn_Normal":{"visible":false},"Panel/Btn_Pressed":{"visible":true,"activate":Callable(self,"_ignore")},
-		"Btn_Pressed/Label_Pressed":{"role":"source_text","text":"하프 엘릭서"}}}])
+	var tabs: Dictionary=_page_tabs(root,out,true)
 	if not tabs.get("ok",false):return tabs
-	var selected: Dictionary=source.profile(state.context)
-	var ids: Array=selected.keys()
-	ids.sort_custom(func(a: String,b: String) -> bool:return int(a)<int(b))
-	var left: Array=[]
-	var right: Array=[]
-	for index: int in range(ids.size()):
-		var id: String=ids[index]
-		var rule: Dictionary=selected[id]
-		var count: int=int(state.allocations.get(id,0))
-		var cost: int=int(rule.raw.Cost)
-		var cap: int=int(source.cap(id,int(state.extension)))
-		var effect: Dictionary=source.effect(id,1)
-		var target: String=" · "+preload("res://scripts/growth/half_elixir_view.gd").target_label(str(rule.target)) if not str(rule.target).is_empty() else ""
-		var row: Dictionary={"member":ROW,"spec":{"Panel_ElixirInfo/Text_Title":{"role":"source_text","text":str(rule.label)+target},
-			"Panel_ElixirInfo/Text_Title_Value":{"role":"source_text","text":"%d/%d" % [count*cost,cap]},
-			"Panel_ElixirInfo/Text_Title_ExtendValue":{"role":"source_text","text":"+"+str(effect.get("value",""))},
-			"Panel_ElixirInfo/Text_Title_Max":{"visible":count*cost>=cap},
-			"Panel_ElixirInfo/Text_Point_Value":{"role":"source_text","text":str(cost)},
-			"Panel_ElixirInfo/Btn_Down":{"visible":false},
-			"Panel_ElixirInfo/Btn_Up":{"activate":Callable(self,"_invest").bind(id,"%s%s · +%s · 비용 %d" % [str(rule.label),target,str(effect.get("value","")),cost])}}}
-		if index%2==0:left.append(row)
-		else:right.append(row)
-	for pair: Array in [["ListView_StatInfo_Left",left],["ListView_StatInfo_Right",right]]:
-		var listed: Dictionary=_fill_list(root,out,G+"Nd_ElixirInfo/"+str(pair[0]),pair[1])
+	var ids: Array=half_ids(_runtime().source.profile(_runtime().state.context))
+	_rows={}
+	var half: int=ceili(float(ids.size())/2.0)
+	for pair: Array in [["ListView_StatInfo_Left",ids.slice(0,half)],["ListView_StatInfo_Right",ids.slice(half)]]:
+		var listed: Dictionary=_virtual_list(root,out,G+"Nd_ElixirInfo/"+str(pair[0]),pair[1],_row_geometry(ROW).size,_build_row)
 		if not listed.get("ok",false):return listed
-	return {"ok":true,"rows":ids.size(),"points":int(state.points),"used":runtime.points_used(),"extension":int(state.extension),"context":str(state.context)}
+	var info: Dictionary=_fill_info(root,out)
+	if not info.get("ok",false):return info
+	if _panel!="stats":
+		var achieved: Dictionary=_fill_achieved(root,out)
+		if not achieved.get("ok",false):return achieved
+	return {"ok":true,"rows":ids.size(),"points":int(_runtime().state.points),"used":_runtime().points_used(),"extension":int(_runtime().state.extension),"context":str(_runtime().state.context)}
+
+## Only the rows in and next to the view are mounted (source_main_window_kit.gd).
+func _build_row(id: String, list_key: String) -> Dictionary:
+	var trees: Variant=_stage_trees
+	if trees==null:_stage_trees=_window_trees()
+	var out: Dictionary={}
+	var spec: Dictionary=_row_spec(id)
+	var built: Dictionary=_scene_of(ROW,spec,out,list_key)
+	if built.get("ok",false):
+		_rows[id]={"scene":built.scene,"out":out,"spec":spec}
+		built["origin"]=_row_geometry(ROW).origin
+		_fit_title(built.scene,out,spec["Panel_ElixirInfo/Text_Title"].text)
+	_stage_trees=trees
+	return built
+
+## A long name is drawn smaller, clear of the value beside it, as on the
+## original page (PVP 근거리 회피력 in HelpBox_Elixir 2).
+const TITLE_ROOM: float=118.0
+func _fit_title(scene: Node2D, out: Dictionary, title: String) -> void:
+	var located: Dictionary=_locate(scene,out,"Panel_ElixirInfo/Text_Title")
+	var node: Variant=located.player.source_nodes.get(located.offset) if located.get("ok",false) else null
+	if not node is Node2D or not node.has_meta("source_text"):return
+	var label: Object=node.get_meta("source_text")
+	var width: float=(label.original_font as Font).get_string_size(title,HORIZONTAL_ALIGNMENT_LEFT,-1,int(label.original_options.fontSize)).x
+	if width>TITLE_ROOM:(node as Node2D).scale*=TITLE_ROOM/width
+
+func _virtual_row_freed(scene: Node2D) -> void:
+	for id: String in _rows.keys():
+		if is_same(_rows[id].scene,scene):_rows.erase(id)
+
+func _row_spec(id: String) -> Dictionary:
+	var runtime: Object=_runtime()
+	var rule: Dictionary=runtime.source.rules[id]
+	var added: int=int(staged.get(id,0))
+	var count: int=int(runtime.state.allocations.get(id,0))+added
+	var cost: int=int(rule.raw.Cost)
+	var cap: int=int(runtime.source.cap(id,int(runtime.state.extension)))
+	var full: bool=(count+1)*cost>cap
+	var spec: Dictionary={"Panel_ElixirInfo/Text_Title":{"role":"source_text","text":half_label(rule)},
+		"Panel_ElixirInfo/Text_Title_Value":{"role":"source_text","text":"%d/%d" % [count*cost,cap]},
+		"Panel_ElixirInfo/Text_Title_ExtendValue":{"role":"source_text","visible":true,"text":_effect_text(id,count)},
+		"Panel_ElixirInfo/Text_Title_Max":{"visible":full},
+		"Panel_ElixirInfo/Text_Point":{"visible":true},
+		"Panel_ElixirInfo/Text_Point_Value":{"role":"source_text","visible":true,"text":str(cost)},
+		"Panel_ElixirInfo/Btn_Down":{"visible":added>0,"activate":Callable(self,"_step").bind(id,-1)},
+		"Panel_ElixirInfo/Btn_Up":{"visible":not full,"activate":Callable(self,"_step").bind(id,1)}}
+	if added>0:spec["Panel_ElixirInfo/Text_Title_Value"]["color"]=STAGED_COLOR
+	if full:spec["Panel_ElixirInfo/Text_Title_ExtendValue"]["color"]=MAX_COLOR
+	return spec
+
+func _effect_text(id: String, count: int) -> String:
+	var value: float=float(_runtime().source.effect(id,count).value)
+	var unit: String="%" if str(_runtime().source.rules[id].type).ends_with("Percent") or not str(_runtime().source.rules[id].target).is_empty() else ""
+	var amount: String=str(int(value)) if value==floorf(value) else str(value)
+	return ("+" if value>0.0 else "")+amount+unit
+
+## Writes only what a press changed: the row, the counters, the buttons.
+func _update_values(ids: Array) -> bool:
+	if not is_open() or _rows.is_empty():return false
+	var before: Dictionary=_shown
+	if not _apply_changed_bindings(_scene,_out,before,_spec()):return false
+	for id: String in ids:
+		if _rows.has(id) and not _update_row(_rows[id],_row_spec(id)):return false
+	_update_take()
+	return true
+
+## The game asks for this after an elixir, an investment or a level change.
+func refresh() -> Dictionary:
+	if not is_open():return {"ok":true,"handled":false}
+	if not _context_ready():return _stage()
+	if _recipe!=null:_recipe.refresh()
+	if not _update_values(_rows.keys()):return _stage()
+	_update_info()
+	if _panel!="stats":return _fill_achieved(_scene,_out)
+	return {"ok":true,"handled":true}
+
+## Stages one purchase more or less; nothing is written until 능력치 결정.
+func _step(id: String, delta: int) -> Dictionary:
+	if not _context_ready():return _refused()
+	if _dragged():return {"ok":true,"ignored_after_drag":true}
+	var runtime: Object=_runtime()
+	var added: int=int(staged.get(id,0))
+	if delta<0 and added==0:return {"ok":true,"changed":false}
+	if delta>0:
+		var cost: int=int(runtime.source.rules[id].raw.Cost)
+		if (int(runtime.state.allocations.get(id,0))+added+1)*cost>int(runtime.source.cap(id,int(runtime.state.extension))):return {"ok":false,"code":"cap"}
+		if runtime.points_used()+_staged_cost()+cost>int(runtime.state.points):
+			_message("능력치 포인트가 부족합니다")
+			return {"ok":false,"code":"no_points"}
+	if added+delta==0:staged.erase(id)
+	else:staged[id]=added+delta
+	return {"ok":true,"changed":true} if _update_values([id]) else _stage()
+
+## 능력치 결정: all staged abilities in one save; a refusal keeps them staged.
+func _decide() -> Dictionary:
+	if not _context_ready():return _refused()
+	if staged.is_empty():return {"ok":true,"applied":0}
+	var applied: int=0
+	for count: int in staged.values():applied+=count
+	var outcome: Dictionary=DOSES.invest(world(),staged)
+	if outcome.get("ok",false):staged.clear()
+	else:applied=0
+	_message(str(outcome.get("message","")))
+	refresh()
+	return {"ok":outcome.get("ok",false),"applied":applied}
 
 func _quote(command: Dictionary, description: String) -> Dictionary:
 	if command.is_empty() or not command.get("ok",true):
@@ -208,22 +304,22 @@ func _quote(command: Dictionary, description: String) -> Dictionary:
 	FeatureReview.request(hud(),"하프 엘릭서",description,"확인",func(_count: int) -> void:
 		var outcome: Dictionary=runtime.execute(command)
 		_message(str(outcome.get("message","")))
-		if is_open():_stage())
+		refresh())
 	return {"ok":true,"quoted":str(command.get("action",""))}
-
-func _invest(id: String, label: String) -> Dictionary:
-	if not _context_ready():return _refused()
-	if _dragged():return {"ok":true,"ignored_after_drag":true}
-	return _quote(_runtime().request("invest",id),label+"\n미사용 포인트를 차감하고 능력치 1회분을 투자합니다.")
 
 func _extend() -> Dictionary:
 	if not _context_ready():return _refused()
 	var runtime: Object=_runtime()
 	var next: Dictionary=runtime.source.costs.get(int(runtime.state.extension),{})
 	if next.is_empty():
-		_message("원문 비용표의 마지막 확장 단계입니다")
+		_message("더 이상 확장할 수 없습니다")
 		return {"ok":false}
-	return _quote(runtime.request("extend"),"확장 %d → %d · 비용 %d · 자체 확률 %.2f%%" % [int(runtime.state.extension),int(next.AfterExtendPoint),int(next.Cost),100.0*float(next.Probability)/float(runtime.policy.probability_divisor)])
+	var least: int=int(runtime.source.constant("HalfElixirMinimumPointForExtend",runtime.state.context))
+	if int(runtime.state.points)<least:
+		_message(WindowTexts.original_text(TEXT_EXTEND_LATER).replace("{}",str(least)))
+		return {"ok":false,"code":"extend_later"}
+	var chance: String=WindowTexts.chance_value(100.0*float(next.Probability)/float(runtime.policy.probability_divisor))
+	return _quote(runtime.request("extend"),"%s\n확장 %d → %d · 비용 %s" % [WindowTexts.original_text(TEXT_EXTEND).replace("\\n","\n").replace("{1}",chance),int(runtime.state.extension),int(next.AfterExtendPoint),_number(int(next.Cost))])
 
 func _reset() -> Dictionary:
 	if not _context_ready():return _refused()
@@ -237,55 +333,36 @@ func _reset() -> Dictionary:
 		return _use_held(held,str(runtime.source.resets[candidate].name)+" 1개로 투자 포인트를 돌려받습니다. 확장 단계는 초기화하지 않습니다.",func() -> Dictionary:return STACK.commit_half_elixir_reset(world(),held.uid,before))
 	return _quote(runtime.request("reset",id),str(runtime.source.resets[id].name)+" 1개로 투자 포인트를 돌려받습니다. 확장 단계는 초기화하지 않습니다.")
 
+## 복 용: the original 엘릭서 복용 popup with the held half elixirs.
 func _charge() -> Dictionary:
 	if not _context_ready():return _refused()
-	var id: String=_charge_id()
-	if id.is_empty():
+	if _take.is_empty() and _charge_id().is_empty():
 		_message("사용할 하프 엘릭서가 없습니다")
 		return {"ok":false}
+	var opened: Dictionary=_toggle_take()
+	return opened if opened.get("ok",false) else _use_dose(_charge_id(),1)
+
+func _take_rows() -> Array:
+	var rows: Array=[]
 	var runtime: Object=_runtime()
+	if not _context_ready():return rows
+	var room: int=maxi(0,runtime.capacity(runtime.state,runtime.source)-int(runtime.state.points))
+	for id: String in runtime.source.charges:
+		var held: Dictionary=_held(id)
+		var name: String=str(runtime.source.charges[id].name)
+		var count: int=int(held.owned.remaining) if not held.is_empty() else int(world().inventory.get(name,0))
+		if count>0:rows.append({"id":int(id),"name":name,"held":count,"all":mini(count,room),"use":func(doses: int) -> Dictionary:return _use_dose(id,doses)})
+	return rows
+
+func _use_dose(id: String, count: int) -> Dictionary:
+	if id.is_empty() or not _context_ready():return _refused()
 	var held: Dictionary=_held(id)
-	if not held.is_empty():
-		return _use_held(held,"%s 1개를 소모해 사용 포인트를 충전합니다." % str(runtime.source.charges[id].name),func() -> Dictionary:return STACK.try_use(world(),held.name,held.uid))
-	return _quote(runtime.request("charge",id),"%s 1개를 소모해 사용 포인트를 충전합니다." % str(runtime.source.charges[id].name))
+	var result: Dictionary=DOSES.use(world(),held.uid,maxi(1,count)) if not held.is_empty() \
+		else _runtime().execute(_runtime().request("charge",id,clampi(count,1,100)))
+	_message(str(result.get("message",result.get("reason",""))))
+	if result.get("ok",false):
+		world()._update_hud()
+		hud().refresh_inventory(world().inventory)
+	refresh()
+	return result
 
-## --- 엘릭서 제조 tab ---------------------------------------------------
-## The original ElixirCraft rows name the ItemCraft recipes the 제조 tab
-## lists (by Priority). The tab opens the existing original production
-## window focused on the first such recipe the world's crafting owns; the
-## Elixir_Tab_Recipe page itself stays unbuilt (its materials and craft
-## transaction are the production window's).
-const SOURCE_ROWS=preload("res://scripts/resources/current523_definition_rows.gd")
-
-static func elixir_recipe_ids(owner: Object) -> Array[String]:
-	var found: Array[String]=[]
-	var crafting: Variant=owner.get("crafting") if owner!=null else null
-	var recipes: Variant=crafting.get("recipes") if crafting is Object else null
-	if not recipes is Dictionary:return found
-	var rows: Array[Dictionary]=SOURCE_ROWS.rows("ElixirCraft")
-	rows.sort_custom(func(a: Dictionary,b: Dictionary) -> bool:return int(a.get("Priority",0))<int(b.get("Priority",0)))
-	for row: Dictionary in rows:
-		for recipe_id: Variant in recipes:
-			var recipe: Variant=recipes[recipe_id]
-			if recipe is Dictionary and int(recipe.get("source_craft_id",-1))==int(row.get("ItemCraftID",0)) and not found.has(str(recipe_id)):found.append(str(recipe_id))
-	return found
-
-## The Off tab is shown (and tappable) only when an elixir recipe exists.
-func production_tab(owner: Object) -> Dictionary:
-	return {"visible":not elixir_recipe_ids(owner).is_empty(),"activate":Callable(self,"_production_requested")}
-
-func _production_requested() -> Dictionary:
-	var ids: Array[String]=elixir_recipe_ids(world())
-	var host: Object=hud()
-	if ids.is_empty() or host==null or not host.has_method("open_crafting"):
-		_message("엘릭서 제조식을 찾을 수 없습니다")
-		return {"ok":false}
-	close()
-	host.call("open_crafting",ids[0])
-	return {"ok":true,"recipe_id":ids[0],"recipes":ids}
-
-func _help() -> Dictionary:
-	var shown: Dictionary=_open_help(HelpBox.ELIXIR)
-	# TWILIGHT's own rules beside the original help text.
-	_message("하프 엘릭서: 복용으로 포인트를 충전하고 능력치에 투자합니다 · 확률 분모와 실패 차감은 TWILIGHT 자체 설정")
-	return {"ok":true,"original_help":shown.get("handled",false)}

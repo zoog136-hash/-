@@ -10,6 +10,7 @@ extends RefCounted
 ## 4단계 사망: PvP로 죽으면 경험치만 잃습니다(death/runtime.gd pvp_killer).
 ## 5단계 저장·보복: 명단·성향·원한·적대 선포를 저장 키 ai_users 로 보존.
 const STATE = preload("res://scripts/ai_users/ai_user_state.gd")
+const GIRTAS = preload("res://scripts/dungeons/girtas_raid523.gd")
 ## Not a global class_name: a new global class changes the OTA compat key
 ## (.godot/global_script_class_cache.cfg) and would force a new APK.
 const TwilightAiUser = preload("res://scripts/ai_users/ai_user_actor.gd")
@@ -47,6 +48,9 @@ const RELOCATE_MAX: float = 1200.0
 
 func configure(host: Node) -> void:
 	world = host
+	# The original rank rows are read once here, behind the loading screen:
+	# the first off-field step would read them in the middle of play.
+	state.ranking.rows()
 
 func enabled() -> bool:
 	if world == null: return false
@@ -54,7 +58,7 @@ func enabled() -> bool:
 	return not (prefs is Dictionary and (prefs as Dictionary).get(SETTING_ENABLED, true) == false)
 
 func set_enabled(value: bool) -> void:
-	if world == null or siege.active(): return
+	if world == null or battle() != null or siege_running(): return
 	world.ui_preferences[SETTING_ENABLED] = value
 	if value: on_map_changed()
 	else: clear_actors()
@@ -82,11 +86,18 @@ func export_state() -> Dictionary:
 	var saved: Dictionary=state.export_state()
 	var battle: Dictionary=siege.export_state()
 	if not battle.is_empty():saved[siege.KEY]=battle
+	for castle: RefCounted in wars:
+		var held: Dictionary=castle.export_state()
+		if not held.is_empty():saved[castle.key]=held
 	return saved
 
-func import_state(raw: Variant) -> void:
+## `level`: the loaded level of the player. The save is read while the game
+## starts, before configure() gives this service the world.
+func import_state(raw: Variant, level: int = 0) -> void:
 	siege.import_state(raw.get(siege.KEY,{}) if raw is Dictionary else {})
+	for castle: RefCounted in wars:castle.import_state(raw.get(castle.key,{}) if raw is Dictionary else {})
 	clear_actors()
+	state.player_level = level if level > 0 else player_level()
 	state.import_state(raw)
 	_populate_pending = true
 
@@ -121,6 +132,7 @@ func clan_display(clan_id: String) -> Dictionary:
 		var own_clan: Variant = world.get("clan523") if world != null else null
 		var own: String = str(own_clan.state.get("name","")) if own_clan != null else ""
 		return {"id":PLAYER_CLAN,"name":own,"color":"e0c060"}
+	if clan_id == str(war.KEEPER.id): return war.KEEPER
 	return STATE.clan_record(clan_id)
 
 # ------------------------------------------------------------------ clan (혈맹원 · 외교)
@@ -131,6 +143,52 @@ func society() -> RefCounted:
 var _society_clock: float = 0.0
 var raid: RefCounted = RAID.new(self)
 var siege:=preload("res://scripts/ai_users/kent_siege.gd").new(self)
+## 복수 이동 of the PVP북.
+var revenge:=preload("res://scripts/ai_users/pvp_revenge.gd").new(self)
+## The Sunday sieges, one for each castle (scripts/siege523/castle_war.gd);
+## `war` is 켄트 성's, `siege` is practice.
+const CASTLE_WAR=preload("res://scripts/siege523/castle_war.gd")
+var wars: Array=CASTLE_WAR.RULES.CASTLES.keys().map(func(id: int) -> RefCounted:return CASTLE_WAR.new(self,id))
+var war: RefCounted=wars[0]
+
+func castle_war(id: int) -> RefCounted:
+	for castle: RefCounted in wars:if castle.castle==id:return castle
+	return null
+
+func siege_running() -> bool:return wars.any(func(castle: RefCounted) -> bool:return castle.running())
+
+## Whether the player holds this castle (0: any).
+func owns_castle(id: int=0) -> bool:
+	for castle: RefCounted in wars:if (id==0 or castle.castle==id) and castle.owned():return true
+	return false
+
+func seal_value(bonus: String) -> int:
+	var total: int=0
+	for castle: RefCounted in wars:if castle.mounted:total+=castle.seal_value(bonus)
+	return total
+
+## The siege on the screen: first one whose crown is about to be lost.
+func shown_war() -> RefCounted:
+	var losing: RefCounted=null
+	for castle: RefCounted in wars:
+		if castle.away_left()>=0 and (losing==null or castle.away_left()<losing.away_left()):losing=castle
+	return losing if losing!=null else siege_war()
+
+## From the strip itself: a dead player's service stands still.
+func show_sieges() -> void:
+	for castle: RefCounted in wars:castle._show_strip()
+
+## The siege that counts now: the one on this field, a running one, one
+## that takes declarations, else 켄트 성's.
+func siege_war() -> RefCounted:
+	if wars.size()==1:return war
+	for asked: String in ["active","attacking","running","preparing"]:
+		for castle: RefCounted in wars:if castle.call(asked):return castle
+	return war
+
+## The siege whose people the AI users on this field are now, or null.
+func battle() -> Object:
+	return siege if siege.active() else (siege_war() if siege_war().active() else null)
 
 ## Brings up to `count` of the clan's AI members next to `near` for a clan
 ## raid (those already on the field included). Returns how many fight.
@@ -153,10 +211,10 @@ func call_raid_helpers(count: int, near: Vector2) -> int:
 		joined += 1
 	return joined
 
-## Places one roster member near `near` (raid helpers).
-func spawn_member(id: String, near: Vector2) -> Variant:
+## Places one roster member near `near` (raid helpers), or exactly at `at`.
+func spawn_member(id: String, near: Vector2, at: Vector2 = Vector2.INF) -> Variant:
 	if state.member(id).is_empty(): return null
-	var position: Vector2 = field_point(near, 120.0, 360.0)
+	var position: Vector2 = at if at.is_finite() else field_point(near, 120.0, 360.0)
 	if not position.is_finite(): return null
 	var actor: TwilightAiUser = AI_SCENE.instantiate()
 	actor.position = world.monsters_root.to_local(position)
@@ -166,6 +224,24 @@ func spawn_member(id: String, near: Vector2) -> Variant:
 	actor.player_hit.connect(world._on_player_hit)
 	actors[id] = actor
 	return actor
+
+## 복수 이동 (pvp_revenge.gd): roster member `id` stands at the clear point `at`.
+## On a full field the user farthest from the player goes home for him, as in
+## retreat(), so the number of users stays the same.
+func bring(id: String, at: Vector2) -> void:
+	if _populate_pending or not _populated: on_map_changed()
+	var actor: Variant = actors.get(id)
+	if is_instance_valid(actor):
+		actor.global_position = at
+		actor._prev_position = at
+		return
+	if actors.size() >= int(STATE.rule("population","per_field",5)):
+		var last: Variant = null
+		for other: Variant in actors.values():
+			if is_instance_valid(other) and (last == null or other.global_position.distance_to(at) > last.global_position.distance_to(at)): last = other
+		if last != null: _remove(last)
+	spawn_member(id, at, at)
+	_populated = true
 
 ## Wall-clock join requests from AI users (TWILIGHT AI behaviour; the limits
 ## are the original ClanPolicies inside clan523_society).
@@ -217,11 +293,12 @@ func clan_action(kind: String, id: String, value: int = 0) -> Dictionary:
 
 # ------------------------------------------------------------------ population
 
-## A hunting field: a playable field map that is not a dungeon instance.
+## A hunting field: a playable field map that is not a dungeon instance. A 특수
+## 던전 is an open Land whose hours run (dungeon_play_service.timed_land).
 func hunting_field() -> bool:
-	if world == null or world.field_map == null: return false
+	if world == null or world.field_map == null or GIRTAS.raid_ground(world.field_map): return false
 	var dungeon: Variant = world.get("dungeon_play")
-	if dungeon != null and dungeon.state.get("active",{}) is Dictionary and not (dungeon.state.active as Dictionary).is_empty(): return false
+	if dungeon != null and dungeon.state.get("active",{}) is Dictionary and not (dungeon.state.active as Dictionary).is_empty() and str(dungeon.state.active.get("kind","")) != "special": return false
 	return true
 
 func clear_actors() -> void:
@@ -236,6 +313,7 @@ func clear_actors() -> void:
 	_populated = false
 
 func on_map_changed() -> void:
+	for castle: RefCounted in wars:castle.leave_map()
 	if siege.active():
 		siege.detach()
 		clear_actors()
@@ -245,6 +323,8 @@ func on_map_changed() -> void:
 	if not enabled() or not hunting_field(): return
 	var count: int = int(STATE.rule("population","per_field",5))
 	state.ensure_roster(int(STATE.rule("population","roster_size",24)), player_level(), world.rng)
+	state.player_level = player_level()
+	state.rank_users.ensure(state)
 	for _i: int in range(count): spawn_one()
 	_populated = not actors.is_empty()
 
@@ -270,6 +350,9 @@ func _spawn_position() -> Vector2:
 	return field_point(world.player.global_position, float(STATE.rule("population","spawn_min_distance",260.0)), float(STATE.rule("population","spawn_max_distance",1100.0)))
 
 func wander_point(actor: TwilightAiUser) -> Vector2:
+	if siege_war().active():
+		var post: Vector2 = siege_war().post(actor)
+		return field_point(post, 0.0, 160.0) if post.is_finite() else Vector2.INF
 	return field_point(actor.global_position, 80.0, 460.0)
 
 ## A walkable, non-safe point of the current field between min and max
@@ -306,20 +389,39 @@ func stats_for(entry: Dictionary) -> Dictionary:
 	var max_hp: int = maxi(30, int(player_hp * float(STATE.rule("combat","hp_per_player_hp",0.9)) * float(cls.get("hp_scale",1.0)) * gear * level_factor))
 	var player_reduction: int = maxi(0, int(world._damage_reduction_stat()))
 	var attack: int = maxi(1, int(float(player_hp) / float(STATE.rule("combat","attack_hits_to_kill_player",14.0)) * float(cls.get("damage_scale",1.0)) * gear * level_factor) + player_reduction)
+	# Their power follows the player's gear, not the player's own alignment stage.
+	var stages: Variant = world.get("alignment_buff")
+	var player_ac: int = world._effective_ac() + (stages.buff_value("def") if stages is Object else 0)
 	return {"max_hp":max_hp,"attack_power":attack,
-		"armor_class":int(world._effective_ac() * gear),"magic_resistance":int(world._effective_mr() * gear),
+		"armor_class":int(player_ac * gear),"magic_resistance":int(world._effective_mr() * gear),
 		"accuracy":int(world._melee_accuracy_stat() * level_factor),
 		"damage_reduction":int(player_reduction * gear * 0.5),
 		"pvp_damage":int(round(float(STATE.rule("combat","pvp_damage_per_gear",6)) * gear)),
-		"pvp_reduction":int(round(float(STATE.rule("combat","pvp_reduction_per_gear",4)) * gear)),
+		# No AI user has a 죽음 value yet: they carry a gear factor, not items.
+		"death_stat":int(cls.get("death_stat",0)),
+		"pvp_reduction":pvp_reduction_for(entry),"pvp_weapon_critical":pvp_weapon_critical_for(entry),
 		"move_speed":200.0 if str(cls.get("id","")) != "darkelf" else 215.0}
+
+## The gear part and the user's own 랭커 버프.
+func pvp_reduction_for(entry: Dictionary) -> int:
+	return int(round(float(STATE.rule("combat","pvp_reduction_per_gear",4)) * float(entry.get("gear",1.0)))) + state.ranking.buff_value(str(entry.get("id","")), "pvp_damage_reduction")
+
+## The user's own 랭커 버프 'PVP 무기 크리티컬 확률' in percent.
+func pvp_weapon_critical_for(entry: Dictionary) -> int:
+	return state.ranking.buff_value(str(entry.get("id","")), "pvp_weapon_critical")
 
 func tick(delta: float) -> void:
 	if world == null: return
+	state.player_level = player_level()
 	state.tick(delta)
+	if state.ranking_changed: _on_rank_week()
 	if siege.active():
 		siege.tick()
 		if siege.mounted:refresh_source_bodies()
+		return
+	for castle: RefCounted in wars:castle.tick(delta)
+	if siege_war().active():
+		refresh_source_bodies()
 		return
 	_society_tick(delta)
 	raid.tick(delta)
@@ -335,6 +437,7 @@ func tick(delta: float) -> void:
 			_populate_retry = 1.0
 			on_map_changed()
 		return
+	state.rank_users.tick(state, actors)
 	var bodies_started: int = FRAME_HITCH.now()
 	refresh_source_bodies()
 	FRAME_HITCH.detail("ai.bodies", bodies_started)
@@ -354,8 +457,33 @@ func tick(delta: float) -> void:
 			if is_instance_valid(actor) and not actor.dead: actor.refresh_name()
 		# The player's own name card follows its name state too.
 		if world != null and world.has_method("refresh_player_name_card"): world.refresh_player_name_card()
+		var shown: Variant = world.hud.get("original_main_ui_controller") if world != null and is_instance_valid(world.get("hud")) else null
+		if is_instance_valid(shown) and shown.has_method("refresh_alignment"): shown.refresh_alignment()
 		_relocate_far_users()
 		FRAME_HITCH.detail("ai.names", names_started)
+
+## A new ranking week: last week's ranks give (or stop giving) their buff,
+## also to the AI users already on the field.
+func _on_rank_week() -> void:
+	state.ranking_changed = false
+	for id: String in actors:
+		var entry: Dictionary = state.member(id)
+		if is_instance_valid(actors[id]) and not entry.is_empty():
+			actors[id].pvp_reduction = pvp_reduction_for(entry)
+			actors[id].pvp_weapon_critical = pvp_weapon_critical_for(entry)
+	var effect: Dictionary = state.ranking.player_effect(state.now())
+	if not effect.is_empty(): _note("pvp_rank", "%s 적용 · PVP 랭킹 %d위" % [str(effect.name), state.ranking.held_rank(PLAYER)])
+	# The stats follow the player's band only: the same band in the next week
+	# writes its new time into the effect row, no band writes nothing.
+	if state.ranking.take_player_band_change():
+		if world.has_method("_update_hud"): world._update_hud()
+	elif not effect.is_empty() and world.has_method("_publish_player_quickslot_hud"): world._publish_player_quickslot_hud()
+	if world.has_method("_request_deferred_save"): world._request_deferred_save()
+
+## " · PVP점수 +10" for the player's part of a kill ("" without one).
+static func _score_text(result: Dictionary) -> String:
+	var gain: int = int(result.get("gains", {}).get(PLAYER, 0))
+	return " · PVP점수 %+d" % gain if gain != 0 else ""
 
 func _relocate_far_users() -> void:
 	if world == null or world.get("player") == null: return
@@ -387,7 +515,7 @@ func _player_available(actor: TwilightAiUser) -> bool:
 ## a SCRIPT ERROR before the is_instance_valid check below runs.
 func foe_valid(actor: TwilightAiUser, foe: Variant, kind: String) -> bool:
 	if not is_instance_valid(foe) or not foe is Node: return false
-	if siege.active():return siege.valid(actor,foe,kind)
+	if battle()!=null:return battle().valid(actor,foe,kind)
 	var leash: float = float(STATE.rule("combat","leash_radius",1400.0))
 	match kind:
 		"player":
@@ -403,7 +531,7 @@ func foe_valid(actor: TwilightAiUser, foe: Variant, kind: String) -> bool:
 ## PvP enemies first (on sight), then the current fight, then the nearest
 ## monster nobody else (the player or another AI) is already fighting.
 func choose_foe(actor: TwilightAiUser) -> Dictionary:
-	if siege.active():return siege.foe(actor)
+	if battle()!=null:return battle().foe(actor)
 	var sight: float = float(STATE.rule("combat","sight_radius",520.0))
 	if actor.foe_kind in ["player","ai"] and foe_valid(actor, actor.foe, actor.foe_kind):
 		var other_id: String = PLAYER if actor.foe_kind == "player" else str(actor.foe.user_id)
@@ -475,7 +603,7 @@ func _strike_monster(actor: TwilightAiUser, monster: TwilightMonster) -> void:
 	hits /= maxf(0.3, actor.gear * float(actor.class_record.get("damage_scale",1.0)))
 	var critical: bool = world.rng.randf() < 0.1
 	var damage: int = _variance(float(monster.max_hp) / maxf(1.0, hits) * (1.5 if critical else 1.0))
-	monster.ai_user_foe = actor
+	monster.struck_by_ai_user(actor)
 	# An AI hit must not pull the monster's pack onto the player.
 	monster.social_alert_cooldown = maxf(monster.social_alert_cooldown, 5.0)
 	monster.set_meta("ai_user_killing_blow", actor.user_id)
@@ -484,29 +612,32 @@ func _strike_monster(actor: TwilightAiUser, monster: TwilightMonster) -> void:
 
 func _strike_player(actor: TwilightAiUser, attack_kind: String) -> void:
 	if not _player_available(actor): return
-	if not siege.active() and state.on_attack(actor.user_id, PLAYER): actor.refresh_name()
+	if battle()==null and state.on_attack(actor.user_id, PLAYER): actor.refresh_name()
 	var raw: int = _variance(float(actor.attack_power + actor.pvp_damage))
 	var before_hp: int = int(world.hp)
 	world.death_recovery.pvp_killer = actor.monster_name
 	world.death_recovery.pvp_killer_clan = state.clan_of(actor.user_id)
+	world.death_recovery.pvp_killer_death = actor.death_stat
 	actor.player_hit.emit(actor, raw, attack_kind)
 	world.death_recovery.pvp_killer = ""
 	world.death_recovery.pvp_killer_clan = ""
-	if not siege.active() and before_hp > 0 and int(world.hp) <= 0:
+	if battle()==null: state.add_damage(PLAYER, actor.user_id, before_hp - maxi(0, int(world.hp)))
+	world.death_recovery.pvp_killer_death = 0
+	if battle()==null and before_hp > 0 and int(world.hp) <= 0:
 		var result: Dictionary = state.on_kill(actor.user_id, PLAYER, player_level())
 		actor.refresh_name()
-		_note("pvp_death", "%s에게 PvP로 사망 · 경험치만 손실%s" % [actor.monster_name, " · %s 성향 하락(PK)" % actor.monster_name if result.innocent else ""])
+		_note("pvp_death", "%s에게 PvP로 사망 · 경험치만 손실%s" % [actor.monster_name, " · %s 성향 하락(PK)" % actor.monster_name if result.innocent else ""] + _score_text(result))
 
 func _strike_ai(actor: TwilightAiUser, other: TwilightAiUser) -> void:
 	if other == null or other.dead: return
 	if world.rng.randf() >= 0.8:
 		other.show_miss()
 		return
-	if not siege.active() and state.on_attack(actor.user_id, other.user_id): actor.refresh_name()
+	if battle()==null and state.on_attack(actor.user_id, other.user_id): actor.refresh_name()
 	var damage: int = maxi(1, _variance(float(actor.attack_power + actor.pvp_damage)) - other.pvp_reduction - other.damage_reduction)
 	# A defender can damage the gate attacker but must not redirect an
 	# already queued objective strike to an AI user behind the caller.
-	if other.foe == null or (other.foe_kind == "monster" and not siege.active()):
+	if other.foe == null or (other.foe_kind == "monster" and battle()==null):
 		other.foe = actor; other.foe_kind = "ai"
 	other.receive_damage(damage, actor.user_id)
 
@@ -516,7 +647,7 @@ func monster_hits_ai(monster: TwilightMonster, actor: TwilightAiUser) -> void:
 	if world.rng.randf() >= 0.75:
 		actor.show_miss()
 		return
-	var damage: int = maxi(1, _variance(float(monster.attack_power)) - actor.damage_reduction)
+	var damage: int = maxi(1, _variance(float(monster.ai_user_power())) - actor.damage_reduction)
 	if actor.foe == null:
 		actor.foe = monster; actor.foe_kind = "monster"
 	actor.receive_damage(damage, "monster")
@@ -524,7 +655,7 @@ func monster_hits_ai(monster: TwilightMonster, actor: TwilightAiUser) -> void:
 ## The player hit an AI user through the normal combat paths. Returns false
 ## when PvP is not allowed there (safe zone) and the hit must not land.
 func on_player_hits_ai(actor: TwilightAiUser) -> bool:
-	if siege.active():return siege.mounted and not siege.waiting and actor.get_meta(siege.KEY,"")=="guard" and pvp_allowed(actor.global_position,world.player.global_position)
+	if battle()!=null:return battle().mounted and not battle().waiting and actor.get_meta(siege.KEY,"")=="guard" and pvp_allowed(actor.global_position,world.player.global_position)
 	if not pvp_allowed(actor.global_position, world.player.global_position):
 		actor.show_status_text("안전 지역")
 		return false
@@ -536,23 +667,28 @@ func on_player_hits_ai(actor: TwilightAiUser) -> bool:
 	return true
 
 func on_ai_died(actor: TwilightAiUser, killer_id: String) -> void:
-	if siege.active() and actor.has_meta(siege.KEY):return
+	if battle()!=null and actor.has_meta(siege.KEY):return
 	var lost: int = state.apply_death_exp_loss(actor.user_id)
 	if killer_id == PLAYER or (killer_id != "monster" and state.state.roster.has(killer_id)):
+		var stages: Variant = world.get("alignment_buff") if killer_id == PLAYER else null
+		var stage: int = stages.stage() if stages != null else 0
 		var result: Dictionary = state.on_kill(killer_id, actor.user_id, actor.monster_level)
 		if killer_id == PLAYER:
+			# A new alignment stage changes AC: publish the stats once.
+			if stages != null and stages.stage() != stage and world.has_method("_update_hud"): world._update_hud()
 			if world.get("original_skills") != null: world.original_skills.original_procs.on_player_kill(actor)
 			var text: String = "%s 처치(PvP)" % actor.monster_name
 			if result.innocent:
 				text += " · PK! 성향 -%d → %s" % [int(result.penalty), STATE.alignment_label(state.alignment(PLAYER))]
 				_message("PK: 성향이 떨어졌습니다 (%s)" % STATE.alignment_label(state.alignment(PLAYER)))
-			_note("pvp_kill", text)
+			_note("pvp_kill", text + _score_text(result))
 			if world.has_method("_request_deferred_save"): world._request_deferred_save()
 		else:
 			var killer: Variant = actors.get(killer_id)
 			if is_instance_valid(killer): killer.refresh_name()
 	elif lost > 0:
 		events.append({"kind":"ai_death","text":"%s 몬스터에게 사망" % actor.monster_name,"at":state.now()})
+	state.clear_damage(actor.user_id)
 	if world.get("selected_monster") == actor: world.selected_monster = null
 
 ## Budgeted original art (ai_user_rules.json "visual"): only the nearest
@@ -640,8 +776,9 @@ func claim_monster_kill(monster: TwilightMonster) -> bool:
 ## Excluded from "attack the nearest visible target" unless hostile to the
 ## player (원본: 공격 버튼은 몬스터 우선, 적대 유저만 자동 지정).
 func excluded_from_nearest(actor: TwilightMonster) -> bool:
+	if actor.has_meta(CASTLE_WAR.MARK) and actor.get("siege_kind")!=null: return not siege_war().may_hit(actor,false)
 	if not actor is TwilightAiUser: return false
-	if siege.active():return actor.get_meta(siege.KEY,"")!="guard"
+	if battle()!=null:return actor.get_meta(siege.KEY,"")!="guard"
 	return relation(PLAYER, (actor as TwilightAiUser).user_id) != "hostile" and relation((actor as TwilightAiUser).user_id, PLAYER) != "hostile"
 
 # ------------------------------------------------------------------ panel

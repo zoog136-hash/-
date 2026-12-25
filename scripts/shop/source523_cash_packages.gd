@@ -20,6 +20,8 @@ const ITEM_EFFECTS = preload("res://scripts/loot/source523_item_effects.gd")
 const ENCHANT_BOOK = preload("res://scripts/crafting/patch523_enhance_source_book.gd")
 const ADVANCED_POWDER_ID: int = 117544
 const MASTERY_TICKET_ID: int = 184652
+## 기사단의 증표: crafts pay it from its original stack only (patch523_rules).
+const KNIGHT_TOKEN_ID: int = 215394
 const CashMarket = preload("res://scripts/shop/source523_cash_market.gd")
 const FRAME_HITCH = preload("res://scripts/boot/frame_hitch_log.gd")
 const TAG: String = "twilight-cash-package"
@@ -495,7 +497,7 @@ static func _native_supply_matches(world, item_id: int, record: Dictionary) -> b
 	# 빛나는 장비 강화 주문서 #320802 left that list (user decision 2026-12-20)
 	# and is given here as its original stack.
 	if supply == "storage" and not BOX_REMOVED.item(item_id) and ENCHANT_BOOK.declares_scroll(record): return _native_variant_matches(world, record)
-	if supply.is_empty() or (supply == "storage" and item_id != ADVANCED_POWDER_ID and not item_id in ITEM_INVENTORY.SHARED_SHOP_MATERIAL_IDS): return false
+	if supply.is_empty() or (supply == "storage" and not item_id in [ADVANCED_POWDER_ID, KNIGHT_TOKEN_ID] and not item_id in ITEM_INVENTORY.SHARED_SHOP_MATERIAL_IDS): return false
 	return _native_variant_matches(world, record)
 
 static func _native_variant_matches(world, record: Dictionary) -> bool:
@@ -616,6 +618,11 @@ static func reconcile_package_stock(world: Node) -> void:
 		var returned: bool = saved.get("source") == ITEM_TAG and BOX_REMOVED.RETURNED.has(id)
 		if saved.get("source") != TAG and not returned: continue
 		var native: Dictionary = native_record(world,id) if returned else shared_inventory_package(world,id)
+		# The mastery option change ticket is spent from its own original stack
+		# (mastery_native_payment), which native_record leaves to that owner.
+		if returned and id == MASTERY_TICKET_ID:
+			native = _native_variant(id)
+			if not native.is_empty() and not _native_variant_matches(world,native): native = {}
 		if native.is_empty() or world._item_locked(native.name): continue
 		var amount: int = int(bag[key])
 		var before: Variant = bag.get(native.name,0)
@@ -795,6 +802,11 @@ static func _resolve(world, item_id: int, allow_native: bool, lookup: LOOKUP.Cas
 				if _native_variant_matches(world, native): return {"kind":"native_equipment", "name":str(native.name), "record":native}
 			elif mastery_spec(item_id).is_empty() and _native_supply_matches(world, item_id, native):
 				return {"kind":"native", "name":str(native.name), "record":native}
+	# 수호석 #147672: the wallet the guardian growth pays from.
+	var wallet: String = ITEM_INVENTORY.coin_wallet(item_id)
+	if not wallet.is_empty():
+		var coin: Dictionary = _register(world, preload("res://scripts/loot/currency_drops.gd").wallet_record(wallet),lookup)
+		return {"kind":"item", "name":wallet, "record":coin} if not coin.is_empty() else {}
 	# Original item without a TWILIGHT owner yet: kept as a plain inventory item.
 	var name: String = _box_name(world,item_id,lookup)
 	var registered: Dictionary = _find_record(world,name,"",lookup)
@@ -876,7 +888,9 @@ static func install(world, catalog, counts: Dictionary = {}) -> Dictionary:
 	# An item that left the removal (cash_box_removed523 RETURNED) keeps the
 	# "cash523:<id>" record it was issued under (an old save's stack loads;
 	# reconcile_package_stock moves it to the original stack).
-	for returned: int in BOX_REMOVED.RETURNED: _resolve(world,returned,false,lookup)
+	for returned: int in BOX_REMOVED.RETURNED:
+		if is_package(returned): _walk(world,returned,seen,0,lookup)
+		else: _resolve(world,returned,false,lookup)
 	if lookup is OfferLookup:
 		counts["projected"] = lookup.projected
 		counts["repeated"] = lookup.repeated
@@ -901,7 +915,14 @@ static func _eligible(entry: Dictionary, class_id: int, select: bool) -> bool:
 	if select: return int(entry.class_id) == 0 or int(entry.class_id) == class_id
 	return int(entry.limit_class) == ALL_CLASSES or int(entry.limit_class) == class_id
 
-## The rewards one opening of a bag yields for the player's class.
+## LuckyBagEntityView.Probability is out of this many.
+const WHOLE_CHANCE: int = 10000000
+
+## The rewards one opening of a bag yields for the player's class. The random
+## rows of 켄트 성의 전리품 add up to 5%: the rest gives only the fixed rows (user
+## decision 2026-12-24, as box_original_chance523 for the boxes monsters drop).
+## A box that only lacks removed rows still draws over the rows it has, and so
+## does one without a fixed row (none is sold): its opening always gives.
 static func roll_bag(spec: Dictionary, class_id: int, random: RandomNumberGenerator) -> Dictionary:
 	var rewards: Array = []
 	var weighted: Array = []
@@ -914,6 +935,11 @@ static func roll_bag(spec: Dictionary, class_id: int, random: RandomNumberGenera
 		elif int(entry.probability) > 0:
 			weighted.append(entry)
 			total += int(entry.probability)
+	if not weighted.is_empty() and not rewards.is_empty():
+		var original: int = total
+		for entry: Dictionary in spec.get("removed_entries", []):
+			if not entry.given and _eligible(entry, class_id, false): original += int(entry.probability)
+		if original < WHOLE_CHANCE: total = WHOLE_CHANCE
 	if not weighted.is_empty():
 		var pick: int = random.randi_range(1, total)
 		for entry: Dictionary in weighted:

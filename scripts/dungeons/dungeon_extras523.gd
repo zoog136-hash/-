@@ -9,8 +9,9 @@ extends RefCounted
 ##  - 스피드 모드: 표 없음 → 근사: 기존 로컬 탑 시간 배율(source_dungeon_runs.configure_local)을 2배로.
 ##  - 랭킹: 서버 랭킹 없음 → 근사: 이 기기의 클리어 기록(층마다 가장 빠른 10개, TrialTowerConstant.UIRank 100 상한 안).
 ##  - 상점: 시련의 증표 = MarketDisplayCategoryGroupEntity DisplayCurrencyId 152 (카테고리 122) → 기존 상점 열기.
-##    오림: 표에 오림 전용 상점 없음 → {}.
-##  - 오림 업적: 업적 표가 523에 없음 → 근사: 챕터(UIOrimsTrailStage)마다 일반 클리어·하드 클리어 2개, 보상 없음.
+##    오림: 원본은 시즌 상점(UI/Mission/Mission_Dungeon_Season_Shop.csb, MerchantGoods MerchantsID 1622 28행) — 아직 미연결 → {}.
+##  - 오림 업적: 원본은 QuestView 99912~99962 6개(QuestGoal·QuestReward, 시즌16) — 아직 미연결. 지금은 근사:
+##    챕터(UIOrimsTrailStage)마다 일반 클리어·하드 클리어 2개, 보상 없음.
 ##  - 오림 스토리: UIOrimsTrailStage.StageName / StoryDescID (원본). 열림 = 그 챕터 일반 입장 가능(앞 챕터 일반 클리어, 1장은 항상).
 const SAVE_KEY := "dungeon_extras523"
 const SCHEMA := 1
@@ -231,7 +232,7 @@ func orim_achievements(chapter: int) -> Array:
 		var done: bool = state.orim_clears.has("%d:%s" % [chapter, mode])
 		var claimed: bool = state.orim_claimed.has(id)
 		out.append({"id":id,"name":"%s %s 클리어" % [title, "일반" if mode == "normal" else "하드"],"progress":1 if done else 0,"goal":1,"reward":[],"claimed":claimed,"can_claim":done and not claimed,
-			"basis":"TWILIGHT 근사: 523 표에 오림 업적이 없어 챕터 클리어 기록으로 만들었고 보상 없음"})
+			"basis":"TWILIGHT 근사: 원본 오림 업적(QuestView 99912~99962)은 아직 연결하지 않아 챕터 클리어 기록으로 만들었고 보상 없음"})
 	return out
 
 func orim_claim_achievement(id: String) -> Dictionary:
@@ -247,5 +248,6 @@ func orim_chapter_story(chapter: int) -> Dictionary:
 	var row: Dictionary = _chapter_row(chapter)
 	if row.is_empty() or chapter <= 0: return {}
 	var text: String = str(SOURCE.row("DescData_Korean", int(row.get("StoryDescID",0))).get("Description",""))
-	var unlocked: bool = chapter == 1 or state.orim_clears.has("%d:normal" % (chapter - 1))
+	# An open chapter's, and what a recorded clear had already opened.
+	var unlocked: bool = chapter <= world.dungeon_play.orim_open_chapter() or state.orim_clears.has("%d:normal" % (chapter - 1))
 	return {"title":str(row.get("StageName","")),"text":text,"unlocked":unlocked}

@@ -1,0 +1,62 @@
+{
+ "atlases": {
+  "UI/UI_Resource/Atlas_Common.plist": [
+   190905953,
+   134645,
+   "f17d678e81093a57ceb5dd5ff1f43457e8120aed56d2decd343f51aa43683221"
+  ]
+ },
+ "files": {
+  "UI/Effect/Common_Effect_texture/Fx_Glow_01.png": {
+   "bytes": 13943,
+   "sha256": "a80aed750e390f8e7dae4380d0e20dd4200a1127fd70cd012e5da436ce13c973"
+  },
+  "UI/Effect/Common_Effect_texture/Img_Siege_Kent.png": {
+   "bytes": 77679,
+   "sha256": "d7dc2e76e877974c2c86ee12a08360f4c2f00547072a16c35161ee0bc1c47802"
+  },
+  "UI/FloatingUi/Fx_Siege_CastleSelect.csb": {
+   "bytes": 2848,
+   "sha256": "6846024c4d76f78fbf666b3e619dfe65d6c961c17c27af8719a02228cbe1f5e6"
+  },
+  "UI/FloatingUi/Siege_List_Castle.csb": {
+   "bytes": 8524,
+   "sha256": "0ad85acc3ea8b8682d244c9dc26c41079d1621fd84b60a8be7cf28466465f6db"
+  },
+  "UI/Font/font_B.ttf": {
+   "bytes": 1504328,
+   "sha256": "7b8ca4b749c69634f789a483f94eaa3bf0512b83a1f733dd17a8031a8491f08c"
+  },
+  "UI/Main/Hud_Siege_Timbar.csb": {
+   "bytes": 13208,
+   "sha256": "3c6dc0400eebc7a55f5154e3ca51cf301629e5b641a5d7d597499d062728bb11"
+  },
+  "UI/UI_Resource/Atlas_Common.plist": {
+   "bytes": 564913,
+   "sha256": "770cc36b57e914f718f8c9fc2c350ab79cb59618117d5add99debd3122c8ca58"
+  },
+  "UI/UI_Resource/Atlas_Common.png": {
+   "bytes": 2810732,
+   "sha256": "20407cd5f3b52ab891aada0329f19afc04eb46bd0aa15537bf13572a82ea6845"
+  }
+ },
+ "manifest_bytes": 193507654,
+ "scenes": {
+  "UI/FloatingUi/Fx_Siege_CastleSelect.csb": [
+   93935520,
+   12005,
+   "639d1bb5a469f4b86c654d9d8c7daae845456886927e11f02d00e71380e350b0"
+  ],
+  "UI/FloatingUi/Siege_List_Castle.csb": [
+   97973941,
+   26089,
+   "ed074fce8beb8697e861e07043cff3e1ccf92ddfde2df9978c76dddd4a909809"
+  ],
+  "UI/Main/Hud_Siege_Timbar.csb": [
+   112054977,
+   66710,
+   "86f9fa480a2fe1583210c52756eb6e9733af2a210033da9dd0056808ed2455d8"
+  ]
+ },
+ "source_manifest_sha256": "121efdebdb481b6630972507aabba4ed434972795f38266ac86525495d4d2eb5"
+}

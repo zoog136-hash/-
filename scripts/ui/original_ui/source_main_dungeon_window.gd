@@ -29,11 +29,20 @@ const RETIRED=preload("res://scripts/loot/retired_runtime_items523.gd")
 ## 특수 던전 cards show SpecialDungeon.EntranceAssetID (AssetView type 11,
 ## Image/Mission/*.png in the 523 image pack), bound when the card scrolls
 ## into view (user 2026-12-11: the cards were blank brown panels).
-## Left empty (no picture or rule in the original data here): Orim chapter
-## and hero art (not in the packs), the 시련의 탑
+## 오림의 흔적 (orim523_entry reads the rows): the chapter's background
+## (UIOrimsTrailStage.StageBgAssetID) slides with PanelOrim's Fx_Next /
+## Fx_Before; Btn_Plus and the card's Btn_Clear open the original hero popup
+## (source_main_orim_character_window); the card shows the hero's
+## CharacterImageAssetID picture, coloured name and starting skill; the button
+## the fee and today's tries (도전 (남은/하루)); with none left it charges one more. The 버프 구매 rows
+## tapped before the entry are chosen here and paid with it (TWILIGHT 근사, see
+## dungeon_play_service.begin); inside a run a tap buys at once. The phone's
+## game pack may lack 장 3~10 and the heroes but 카스파: only that picture stays
+## out until a pack with them is installed.
+## Left empty (no picture or rule in the original data here): the 시련의 탑
 ## help (Mission_Tooltip_TrialTower is the 2019 event text), the floor tower
 ## art (no original floor picture), the rank class / medal icons, the 오림
-## shop, bookmarks, share and notices. The 오림의 흔적
+## shop (the original 시즌 상점 window, not wired), bookmarks, share and notices. The 오림의 흔적
 ## Btn_HelpBox opens the original HelpBox_Mission_TracesOrim.
 ## Party dungeons are excluded (user decision 2026-11-12).
 const NamedTree=preload("res://scripts/ui/original_ui/source_main_named_tree.gd")
@@ -42,11 +51,17 @@ const SourceImages=preload("res://scripts/ui/source523_image_assets.gd")
 const Rows=preload("res://scripts/resources/current523_definition_rows.gd")
 const COMPETITION=preload("res://scripts/dungeons/competition_dungeon523.gd")
 const HelpBox=preload("res://scripts/ui/original_ui/source_main_help_box.gd")
+const OrimEntry=preload("res://scripts/orim523/orim523_entry.gd")
+const OrimCharacter=preload("res://scripts/ui/original_ui/source_main_orim_character_window.gd")
+const OrimPictures=preload("res://scripts/ui/original_ui/source_orim_pictures.gd")
 const ROOT="UI/Mission/Mission_Dungeon_All.csb"
 const TAB="UI/Mission/Mission_List_Dungeon.csb"
 const TOWER="UI/Mission/Mission_Dungeon_TrialTower.csb"
 const ORIM="UI/Mission/Mission_Dungeon_TracesOrim.csb"
 const SPECIAL="UI/Mission/Mission_Dungeon_Special.csb"
+## 마스터 던전 has its own page (title, purple light); its cards are the same.
+const MASTER="UI/Mission/Mission_Dungeon_MasterDungeon.csb"
+const P_MASTER="Mission_Dungeon_MasterDungeon/"
 const SPECIAL_ROW="UI/Mission/Mission_DungeonSpecial_Btn.csb"
 const TIME="UI/Mission/Mission_Popup_Time.csb"
 const TIME_ROW="UI/Mission/Mission_List_Time.csb"
@@ -58,7 +73,9 @@ const RANK_ROW="UI/Mission/Mission_List_TrialTower_Rank.csb"
 const RANK_GAP: float=2.0
 ## The largest buff picture (px) the 64px buff slot shows.
 const ICON_MAX: float=128.0
-const CURRENCY_NAMES={1:"아데나",4:"다이아"}
+const CURRENCY_NAMES={1:"아데나",4:"다이아",174:"아인하사드"}
+## The currency the challenge button's authored Hud_Sp_A0 picture shows.
+const AINHASAD: int=174
 const MEMBER_SCOPES={SLOT:[15728,15316,15012,6880]}
 const REQUIRED: Array[String]=[ROOT,TAB,TOWER,ORIM,SPECIAL,SPECIAL_ROW,TIME,TIME_ROW,SLOT]
 ## Mission_Dungeon_All_Layout in MissionScene (600, 337.5).
@@ -90,6 +107,8 @@ const FAMILY={"tower":0,"tower_hard":1,"orim":2,"orim_hard":3,"special":4,"recha
 const P_TOWER="Mission_Dungeon_TrialTower/"
 const P_ORIM="Mission_Dungeon_TracesOrim/"
 const P_SPECIAL="Mission_Dungeon_Special/"
+const P_CHAPTER_PAGE="Nd_PanelOrim/Panel_OrimPage/Nd_Page_Move/"
+const P_HERO=P_ORIM+"Nd_OrimInfo_All/Nd_CardInfo/Nd_CardOn/Panel_Card/Nd_Character/Sp_Card_OrimCharacter"
 const P_TIME="Mission_Popup_Time/"
 const SLOT_PITCH: float=80.0
 const SPECIAL_GAP: float=4.0
@@ -110,8 +129,14 @@ var trial_list: bool=true
 var hard: bool=false
 ## Selected tower floor / orim stage (row index of the current family).
 var index: int=0
-## Orim hero (OrimsTrailCharacter selectable index; -1: none chosen).
+## Orim hero (index in orim523_entry.cards(); -1: none chosen).
 var hero: int=-1
+## BuffClass IDs of the 준비 강화 chosen for the next 오림 entry.
+var prepared: Array[int]=[]
+## The chapter the background slides from on the next stage (-1: no slide).
+var _slide_from: int=-1
+## The hero popup, made on its first use; null without its scenes.
+var _characters: RefCounted
 ## 시간 충전석 popup open, and the special row's time group it shows (0: all).
 var time_open: bool=false
 var ranking_open: bool=false
@@ -227,6 +252,8 @@ func open(parent: Node, view: Object, initial_tab: String="special", focus: int=
 	hard=false
 	index=0
 	hero=-1
+	prepared.clear()
+	_slide_from=-1
 	time_open=false
 	time_group=0
 	ranking_open=false
@@ -241,6 +268,9 @@ func refresh() -> Dictionary:
 
 func close() -> void:
 	if _help_box!=null:_help_box.close()
+	if _characters!=null:_characters.close()
+	prepared.clear()
+	_slide_from=-1
 	var previous: Node2D=_scene
 	_scene=null
 	_special.content=null
@@ -358,15 +388,16 @@ func _stage() -> Dictionary:
 	for name: String in OTHER:spec[name]={"exclude":true}
 	spec["Btn_Close"]={"activate":Callable(self,"_close_requested")}
 	spec["ListView_Button"]={"input":Callable(self,"_ignore_input")}
+	if _master_page():spec["Mission_Dungeon_MasterDungeon"]={"visible":true}
 	for page: String in PAGES:
-		if (page==tab or (page=="special" and _competition_page())) and not _trial_mode():spec[PAGES[page]]={"visible":true}
+		if (page==tab or (page=="special" and _competition_page() and not _master_page())) and not _trial_mode():spec[PAGES[page]]={"visible":true}
 		else:spec[PAGES[page]]={"exclude":true}
 	if _trial_mode():spec.merge(_trial_spec(world),true)
 	else:spec["Mission_Dungeon_Trial"]={"exclude":true}
 	if not time_open:spec["Mission_Popup_Time"]={"exclude":true}
 	match tab:
 		"tower":if not _trial_mode():spec.merge(_tower_spec(world,view),true)
-		"orim":spec.merge(_orim_spec(world,view),true)
+		"orim":spec.merge(_orim_spec(world),true)
 		_:spec.merge(_special_spec(),true)
 	var time_rows: Array=[]
 	if time_open:
@@ -405,6 +436,11 @@ func _stage() -> Dictionary:
 		next.free()
 		last_result=filled
 		return filled
+	# The full-screen Btn_Close lies behind the pages' lists.
+	var close: Dictionary=NamedTree.locate(next,out,"Btn_Close")
+	if close.get("ok",false) and close.player==next:preload("res://scripts/ui/original_ui/source_button_router.gd").close_behind_lists(next.source_nodes[close.offset].get_meta("source_button"),next)
+	# The 마스터 던전 page rests at the first frame of its opening likewise.
+	if _master_page():_rest_page(next,out,"Mission_Dungeon_MasterDungeon")
 	# The 오림 page starts transparent at its Popup_On keyframe: its own loop clip.
 	if tab=="orim":
 		var page: Dictionary=NamedTree.locate(next,out,"Mission_Dungeon_TracesOrim")
@@ -416,7 +452,9 @@ func _stage() -> Dictionary:
 			var chapter: Dictionary=NamedTree.locate(next,out,"Nd_Chapter")
 			var chapter_node: Variant=chapter.player.source_nodes.get(chapter.offset) if chapter.get("ok",false) else null
 			var chapter_player: Variant=(chapter_node as Node).get_meta("source_project_player") if chapter_node is Node and (chapter_node as Node).has_meta("source_project_player") else null
-			if chapter_player is Node2D:chapter_player.play("Fx_Story_On",false)
+			if chapter_player is Node2D:chapter_player.play("Fx_Story_On" if _slide_from<0 else "Fx_ChapterMoveOn",false)
+		pictures+=_show_orim_pictures(next,out)
+		if story_open:_wrap_story(next,out)
 	var previous: Node2D=_scene
 	next.position=LAYOUT_POSITION
 	parent.add_child(next)
@@ -443,13 +481,13 @@ static func orim_buffs(world: Node) -> Array:
 func _has(member: String) -> bool:
 	return _pack.manifest.get("scenes",{}).has(member)
 
-## 오림 버프 구매 rows: the original OrimsTrailBuff (bought ones checked).
+## 오림 버프 구매 rows: the original OrimsTrailBuff (bought or chosen ones checked).
 func _orim_buff_rows(world: Node) -> Array:
 	var run: Dictionary=world.dungeon_play.state.active
 	var bought: Dictionary=run.get("buffs",{}) if run.get("kind","")=="orim" else {}
 	var found: Array=[]
 	for buff: Dictionary in orim_buffs(world):
-		found.append({"buff_class_id":int(buff.buff_id),"cost":int(buff.cost),"owned":bought.has(str(buff.buff_id)),"activate":Callable(self,"_buy_orim_buff").bind(int(buff.buff_id))})
+		found.append({"buff_class_id":int(buff.buff_id),"cost":int(buff.cost),"currency":int(buff.currency),"owned":bought.has(str(buff.buff_id)) or (run.is_empty() and prepared.has(int(buff.buff_id))),"activate":Callable(self,"_buy_orim_buff").bind(int(buff.buff_id))})
 	return found
 
 ## 시련의 탑 버프 구매 rows: tower_buff_offers of this mode (the active one checked).
@@ -461,7 +499,8 @@ func _tower_buff_rows(world: Node) -> Array:
 	return found
 
 ## 버프 구매: one Mission_Dungeon_TracesOrim_SlotBtn per buff row (its
-## BuffClass OnIconID picture, the price; bought / active ones checked).
+## BuffClass OnIconID picture, the price and, with a `currency`, that
+## Currency row's picture before it; bought / active ones checked).
 func _fill_buff_rows(root: Node2D, out: Dictionary, suffix: String, member: String, buff_rows: Array) -> Dictionary:
 	var content: Variant=_list_content(root,out,suffix)
 	if not content is Node2D:return _fail("source_dungeon_window_buff_list_missing")
@@ -473,7 +512,7 @@ func _fill_buff_rows(root: Node2D, out: Dictionary, suffix: String, member: Stri
 		var cell_out: Dictionary={}
 		var built: Dictionary=_tree.scene_of(BUFF_ROW,{
 			"Panel/Sp_IconSample":{"role":"source_asset_slot","visible":false},
-			"Panel/Sp_Icon_TokenOfOrim":{"visible":false},
+			"Panel/Sp_Icon_TokenOfOrim":{"role":"source_asset_slot","visible":false},
 			"Panel/Text_Price":{"role":"source_text","text":number_text(int(buff.cost))},
 			"Panel/Btn_Normal":{"visible":not owned,"activate":buff.activate},
 			"Panel/Btn_Pressed":{"visible":owned,"activate":buff.activate},
@@ -484,12 +523,20 @@ func _fill_buff_rows(root: Node2D, out: Dictionary, suffix: String, member: Stri
 		# Only an icon-sized picture fits the slot (some OnIconIDs name a large effect frame).
 		var texture: Variant=icon.get("texture")
 		if texture is Texture2D and maxf((texture as Texture2D).get_width(),(texture as Texture2D).get_height())<=ICON_MAX and _apply_picture(built.scene,cell_out,"Panel/Sp_IconSample",icon):pictures+=1
+		if int(buff.get("currency",0))>0:_apply_picture(built.scene,cell_out,"Panel/Sp_Icon_TokenOfOrim",OrimPictures.ui_image(_pack,OrimEntry.currency_asset(int(buff.currency))))
 	return {"ok":true,"buffs":buff_rows.size(),"pictures":pictures}
 
 func _buy_orim_buff(buff_id: int) -> Dictionary:
 	var hud: Node=_hud.get_ref() if _hud!=null else null
 	var world: Node=hud.get_parent() if hud!=null else null
 	if world==null:return _fail("source_dungeon_window_host_unavailable")
+	# Before the entry a tap chooses the buff: it is paid with the entry.
+	if world.dungeon_play.state.active.is_empty() and world.dungeon_play.has_method("orim_entry_costs"):
+		if prepared.has(buff_id):prepared.erase(buff_id)
+		else:
+			prepared.append(buff_id)
+			hud.show_message("도전할 때 입장 비용과 함께 결제합니다 · "+cost_text(world.dungeon_play.orim_entry_costs([buff_id]),world.dungeon_play.orim_entry_costs()))
+		return refresh()
 	var cost: String=""
 	for buff: Dictionary in orim_buffs(world):
 		if int(buff.buff_id)==buff_id:cost="%s %s" % [str(CURRENCY_NAMES.get(int(buff.currency),"재화")),number_text(int(buff.cost))]
@@ -498,6 +545,14 @@ func _buy_orim_buff(buff_id: int) -> Dictionary:
 	var staged: Dictionary=refresh()
 	staged["buy"]=result
 	return staged
+
+## "아데나 200,000 · 다이아 20" of a currency -> amount set, less `without`.
+static func cost_text(costs: Dictionary, without: Dictionary={}) -> String:
+	var parts: PackedStringArray=[]
+	for currency: int in costs:
+		var amount: int=int(costs[currency])-int(without.get(currency,0))
+		if amount>0:parts.append("%s %s" % [str(CURRENCY_NAMES.get(currency,"재화")),number_text(amount)])
+	return " · ".join(parts)
 
 func _buy_tower_buff(buff_id: int) -> Dictionary:
 	var hud: Node=_hud.get_ref() if _hud!=null else null
@@ -762,10 +817,65 @@ func _tower_spec(world: Node, view: Object) -> Dictionary:
 
 ## --- 오림의 흔적 ----------------------------------------------------------------
 
-func _hero_card(view: Object) -> Dictionary:
-	var chosen: bool=hero>=0 and hero<view.orim_hero.item_count
-	var title: String=view.orim_hero.get_item_text(hero) if chosen else ""
-	return {"chosen":chosen,"name":title.get_slice(" · ",0),"skill":title.get_slice(" · ",2) if title.get_slice_count(" · ")>2 else ""}
+func _hero_card() -> Dictionary:
+	var cards: Array[Dictionary]=OrimEntry.cards()
+	if hero<0 or hero>=cards.size():return {"chosen":false,"id":0,"name":"","skill":"","rgb":[],"picture":0,"drawn":false}
+	return cards[hero].merged({"chosen":true})
+
+## The chapter's background and the chosen hero's picture, and the slide after
+## a chapter step: the client's two clips move the old picture out and the new
+## one in (Fx_Next 01 -> 02, Fx_Before 02 -> 01).
+func _show_orim_pictures(root: Node2D, out: Dictionary) -> int:
+	var shown: int=0
+	var from: int=_slide_from
+	_slide_from=-1
+	var now: int=_chapter()
+	var forward: bool=from>=0 and now>from
+	var pages: Array=[["Sp_ChapterImg01",now]]
+	if from>=0:pages=[["Sp_ChapterImg01",from if forward else now],["Sp_ChapterImg02",now if forward else from]]
+	for page: Array in pages:
+		if _apply_ui_image(root,out,P_CHAPTER_PAGE+str(page[0]),OrimEntry.chapter_asset(int(page[1]))):shown+=1
+	if from>=0:
+		_play_project(root,out,"Nd_PanelOrim","Fx_Next" if forward else "Fx_Before")
+		if not story_open:_play_project(root,out,"Nd_Chapter","Fx_Chapter_Move")
+	if _apply_ui_image(root,out,P_HERO,int(_hero_card().picture)):shown+=1
+	return shown
+
+## The client breaks a chapter's story at its label's column. Four chapters carry
+## the breaks in their text, the others are one long line that would run under
+## the 도전 button: they are broken
+## between words, as the authored ones are, at the width of the longest of those.
+const STORY_LABEL := "Nd_ChapterStory/Nd_Story/Label_Story"
+const STORY_LINE := "예상대로 위험한 영혼과 마물들로 가득 찬 글루디오"
+
+func _wrap_story(root: Node2D, out: Dictionary) -> void:
+	var located: Dictionary=NamedTree.locate(root,out,STORY_LABEL)
+	var node: Variant=located.player.source_nodes.get(located.offset) if located.get("ok",false) else null
+	var label: Variant=(node as Node).get_meta("source_text") if node is Node and (node as Node).has_meta("source_text") else null
+	if not label is Node2D or label.original_font==null:return
+	var size: int=int(label.original_options.fontSize)
+	var width: float=label.original_font.get_string_size(STORY_LINE,HORIZONTAL_ALIGNMENT_LEFT,-1,size).x+1.0
+	var lines: PackedStringArray=[]
+	for part: String in str(label.original_options.text).replace("\r","").split("\n"):
+		var line: String=""
+		for word: String in part.strip_edges().split(" ",false):
+			var longer: String=word if line.is_empty() else line+" "+word
+			if not line.is_empty() and label.original_font.get_string_size(longer,HORIZONTAL_ALIGNMENT_LEFT,-1,size).x>width:
+				lines.append(line)
+				longer=word
+			line=longer
+		lines.append(line)
+	located.player.set_bound_text(located.offset,"\n".join(lines))
+
+func _apply_ui_image(root: Node2D, out: Dictionary, suffix: String, asset_id: int) -> bool:
+	var info: Dictionary=OrimPictures.ui_image(_pack,asset_id)
+	var located: Dictionary=NamedTree.locate(root,out,suffix) if not info.is_empty() else {}
+	return located.get("ok",false) and OrimPictures.show(located.player,int(located.offset),info)
+
+static func _play_project(root: Node2D, out: Dictionary, suffix: String, clip: String) -> void:
+	var located: Dictionary=NamedTree.locate(root,out,suffix)
+	var node: Variant=located.player.source_nodes.get(located.offset) if located.get("ok",false) else null
+	if node is Node and (node as Node).has_meta("source_project_player"):(node as Node).get_meta("source_project_player").play(clip,false)
 
 func _orim_state(world: Node, entry: Dictionary) -> Dictionary:
 	var service: Object=world.dungeon_play
@@ -774,14 +884,19 @@ func _orim_state(world: Node, entry: Dictionary) -> Dictionary:
 		if run.get("status","")=="cleared" and int(run.get("stage_id",0))==int(entry.get("stage",{}).get("ID",0)):return {"action":"claim","caption":"보상 받기","ok":not service.save_blocked}
 		return {"action":"stop","caption":"도전 종료","ok":not service.save_blocked}
 	var idle: String=service.check_idle()
-	return {"action":"begin","caption":"도전","ok":idle.is_empty() and not entry.is_empty(),"reason":idle}
+	var quote: Dictionary=service.orim_entry_status(int(entry.stage.ID)) if not entry.is_empty() and service.has_method("orim_entry_status") else {}
+	# As the original sentence says: used up, or the level is too low.
+	if idle.is_empty():idle=str(quote.get("reason",""))
+	if idle.is_empty() and int(quote.get("extra",0))>0:return {"action":"charge","caption":"도전 (%d/%d)" % [int(quote.left),int(quote.limit)],"ok":true,"reason":"","quote":{}}
+	return {"action":"begin","caption":"도전" if quote.is_empty() else "도전 (%d/%d)" % [int(quote.left),int(quote.limit)],"ok":idle.is_empty() and not entry.is_empty(),"reason":idle,"quote":quote}
 
-func _orim_spec(world: Node, view: Object) -> Dictionary:
+func _orim_spec(world: Node) -> Dictionary:
 	var spec: Dictionary={}
 	var p: String=P_ORIM
 	var i: String=p+"Nd_OrimInfo_All/"
 	spec[p+"Btn_HelpBox"]={"activate":Callable(self,"_orim_help")}
-	for name: String in ["Label_Notice","Btn_Shop","Btn_Back","Fx_Img_BG_Particle","Sp_Light","Nd_PanelOrim/Panel_OrimPage/Nd_Page_Move","Nd_OrimInfo_All/Nd_CardInfo/Nd_CardOn/Panel_Card/Nd_Character"]:spec[p+name]={"exclude":true}
+	for name: String in ["Btn_Shop","Btn_Back","Fx_Img_BG_Particle","Sp_Light"]:spec[p+name]={"exclude":true}
+	spec[p+"Label_Notice"]={"role":"source_text","text":OrimEntry.notice(int(world.dungeon_play.state.get("settings",{}).get("attempts",1)))}
 	# 업적 and the chapter story (orim_achievements / orim_chapter_story).
 	if world.dungeon_play.has_method("orim_achievements"):
 		var chapter: int=int((rows[index] if index<rows.size() else {}).get("stage",{}).get("StageIndex",0))
@@ -817,12 +932,14 @@ func _orim_spec(world: Node, view: Object) -> Dictionary:
 	spec[p+"Nd_Chapter/Btn_NextChapter/Normal"]={"visible":after}
 	spec[p+"Nd_Chapter/Btn_NextChapter/Disabled"]={"visible":not after}
 	spec[p+"Nd_Chapter/Label_ChapterTitle"]={"role":"source_text","text":orim_title(int(entry.stage.StageIndex)) if not entry.is_empty() else "-"}
-	var card: Dictionary=_hero_card(view)
+	var card: Dictionary=_hero_card()
 	spec[i+"Nd_CardInfo/Nd_CardOff"]={"visible":not card.chosen}
 	spec[i+"Nd_CardInfo/Nd_CardOn"]={"visible":card.chosen}
-	spec[i+"Nd_CardInfo/Nd_CardOff/Panel_Card/Btn_Plus"]={"activate":Callable(self,"_next_hero")}
-	spec[i+"Nd_CardInfo/Nd_CardOn/Panel_Card/Btn_Clear"]={"activate":Callable(self,"_clear_hero")}
+	spec[i+"Nd_CardInfo/Nd_CardOff/Panel_Card/Btn_Plus"]={"activate":Callable(self,"_choose_hero")}
+	spec[i+"Nd_CardInfo/Nd_CardOn/Panel_Card/Btn_Clear"]={"activate":Callable(self,"_change_hero")}
+	spec[P_HERO.get_base_dir()+"/Sp_RandomMark"]={"visible":bool(card.drawn)}
 	spec[i+"Nd_CardInfo/Nd_CardOn/Text_Card_Name"]={"role":"source_text","text":card.name}
+	if not (card.rgb as Array).is_empty():spec[i+"Nd_CardInfo/Nd_CardOn/Text_Card_Name"]["color"]=card.rgb
 	spec[i+"Nd_CardInfo/Nd_CardOn/Text_SkillInfo"]={"role":"source_text","text":card.skill}
 	var state: Dictionary=_orim_state(world,entry)
 	spec[i+"Text_Reason"]={"role":"source_text","text":str(state.get("reason",""))}
@@ -833,16 +950,42 @@ func _orim_spec(world: Node, view: Object) -> Dictionary:
 		spec[key+"/Nd_Normal"]={"visible":bool(state.ok)}
 		spec[key+"/Nd_Disable"]={"visible":not bool(state.ok)}
 		spec[key+"/Nd_Normal/Text_Challenge"]={"role":"source_text","text":str(state.caption)}
-		spec[key+"/Nd_Normal/Text_Challenge_Num"]={"visible":false}
-		spec[key+"/Nd_Normal/Sp_Icon_A0"]={"visible":false}
-		spec[key+"/Nd_Normal/Img_Bg"]={"visible":false}
+		var quote: Dictionary=state.get("quote",{})
+		var fee: bool=int(quote.get("currency",0))==AINHASAD
+		spec[key+"/Nd_Normal/Text_Challenge_Num"]={"role":"source_text","text":str(int(quote.get("cost",0))),"visible":fee}
+		for part: String in ["Sp_Icon_A0","Img_Bg"]:spec[key+"/Nd_Normal/"+part]={"visible":fee}
 	return spec
 
 ## --- 특수 던전 ------------------------------------------------------------------
 
+## The original 마스터 던전 page; an older UI pack without it keeps the shared one.
+func _master_page() -> bool:
+	return tab=="master" and not _focused_escaros and _pack.manifest.get("scenes",{}).has(MASTER)
+
+## The original notice names the weekly hours of other servers; here every one
+## of these is open at any time.
+func _master_spec() -> Dictionary:
+	var lines: PackedStringArray=[]
+	for row: Dictionary in rows:
+		if str(row.get("local_block","")).is_empty():lines.append("※ %s : 상시 입장" % str(row.name))
+	return {P_MASTER+"Label_Event":{"exclude":true},P_MASTER+"ListView":{"input":Callable(_special,"input")},
+		P_MASTER+"Label_Notice":{"role":"source_text","text":"\n".join(lines)}}
+
+func _rest_page(root: Node2D, out: Dictionary, page: String) -> void:
+	var located: Dictionary=NamedTree.locate(root,out,page)
+	var holder: Variant=located.player.source_nodes.get(located.offset) if located.get("ok",false) else null
+	var nested: Variant=(holder as Node).get_meta("source_project_player") if holder is Node and (holder as Node).has_meta("source_project_player") else null
+	if not nested is Node2D:return
+	nested.play("Fx_Loop",true)
+
 func _special_spec() -> Dictionary:
+	if _master_page():return _master_spec()
 	var spec: Dictionary={}
-	spec[P_SPECIAL+"Label_Notice"]={"role":"source_text","text":"던전 입구로 이동합니다" if not rows.is_empty() else "원본 523 던전 정의를 설치하세요."} if _competition_page() else {"exclude":true}
+	spec[P_SPECIAL+"Label_Notice"]={"role":"source_text","text":"던전 입구로 이동합니다" if not rows.is_empty() else "지금은 이용할 수 없습니다."} if _competition_page() else {"exclude":true}
+	# The title picture and the time notice say 특수 던전: neither is true here.
+	if _competition_page():
+		spec[P_SPECIAL+"Sp_Title"]={"exclude":true}
+		spec[P_SPECIAL+"Label_Event"]={"exclude":true}
 	spec[P_SPECIAL+"Nd_Touchable"]={"exclude":true}
 	spec[P_SPECIAL+"Fx_HighLight"]={"exclude":true}
 	spec[P_SPECIAL+"ListView_Daily"]={"input":Callable(_special,"input")}
@@ -873,8 +1016,9 @@ func _build_special_card(i: int, reads: Dictionary, content: Node2D, size: Vecto
 	var level: int=special_level(entry)
 	# The current row batch uses the originally declared refusal for each map.
 	var blocked: String=reads["special_preview_blocks"][i]
-	var locked: bool=int(world.level)<level or not blocked.is_empty()
 	var groups: Array[int]=special_groups(entry)
+	var spent: bool=not world.dungeon_play.time_block(groups,now).is_empty()
+	var locked: bool=int(world.level)<level or not blocked.is_empty() or spent
 	var seconds: int=0
 	var limit: int=0
 	for group_id: int in groups:
@@ -896,7 +1040,7 @@ func _build_special_card(i: int, reads: Dictionary, content: Node2D, size: Vecto
 		"Panel/Nd_Timebar/Bar":{"role":"source_percent","percent":clampf(100.0*float(seconds)/float(maxi(1,limit)),0.0,100.0)},
 		"Panel/Nd_Timebar/Btn_Recharge":{"activate":Callable(self,"_open_time").bind(groups[0] if not groups.is_empty() else 0)},
 		"Panel/Nd_Lock":{"exclude":not locked,"visible":true},
-		"Panel/Nd_Lock/Label_Condition":{"role":"source_text","text":"Lv %d" % level if blocked.is_empty() else "입장 불가"},
+		"Panel/Nd_Lock/Label_Condition":{"role":"source_text","text":"입장 불가" if not blocked.is_empty() else ("Lv %d" % level if int(world.level)<level else "이용 시간 만료")},
 	}
 	for name: String in ["Panel/Btn_Fix","Panel/Btn_Item","Panel/Btn_Notice","Panel/Btn_Share","Panel/Btn_HelpBox","Panel/Nd_Penalty","Panel/Nd_Round","Panel/Nd_Closed","Panel/Nd_Timebar_Share","Panel/Nd_Time","Panel/Sp_New","Panel/Sp_Event","Panel/Label_Retry"]:spec[name]={"exclude":true}
 	var row_out: Dictionary={}
@@ -929,19 +1073,18 @@ static func special_picture_spec(entry: Dictionary) -> Dictionary:
 ## Uses the installed source mission tab/card component, not mock-up artwork.
 ## The competition card slot only accepts the exact source role for this ID.
 func _fill_competition(root: Node2D, out: Dictionary, world: Node) -> Dictionary:
-	var content: Variant=_list_content(root,out,P_SPECIAL+"ListView_Daily")
+	var content: Variant=_list_content(root,out,P_MASTER+"ListView" if _master_page() else P_SPECIAL+"ListView_Daily")
 	if not content is Node2D:return _fail("source_dungeon_window_competition_list_missing")
-	var size: Vector2=NamedTree.list_size(out,_pack,SPECIAL,"ListView_Daily")
+	var size: Vector2=NamedTree.list_size(out,_pack,MASTER,"Mission_Dungeon_MasterDungeon/ListView") if _master_page() else NamedTree.list_size(out,_pack,SPECIAL,"ListView_Daily")
+	if size==Vector2.ZERO:size=NamedTree.list_size(out,_pack,MASTER,"ListView")
 	var width: float=float(_tree.row_panel(SPECIAL_ROW).size[0])
 	var here: int=int(world.orim_current_land().get("land_id",-1))
 	var lobby_ids: Array=COMPETITION.lobby(here).get("ids",[])
-	var name_counts: Dictionary={}
-	for row: Dictionary in rows:name_counts[row.name]=int(name_counts.get(row.name,0))+1
 	var list: Array[Node2D]=[]
 	list.resize(rows.size())
 	_special.visible_row=Callable(self,"_competition_picture")
 	var opened: Dictionary=_special.bind(content,list,width+SPECIAL_GAP,size.x,true,
-		_build_competition_card.bind(content,size,world,lobby_ids,name_counts),
+		_build_competition_card.bind(content,size,world,lobby_ids),
 		_prepare_competition_cards.bind(world, lobby_ids))
 	if not opened.get("ok",false):return opened
 	return {"ok":true,"pictures":list.filter(func(n: Node2D) -> bool: return is_instance_valid(n) and n.get_meta("competition523_art_loaded",false)).size()}
@@ -955,7 +1098,7 @@ func _prepare_competition_cards(indices: Array[int], reads: Dictionary, world: N
 		candidates.append(row)
 	reads["competition_preview"] = COMPETITION.preview_rows(world, candidates)
 
-func _build_competition_card(i: int, reads: Dictionary, content: Node2D, size: Vector2, world: Node, lobby_ids: Array, name_counts: Dictionary) -> Dictionary:
+func _build_competition_card(i: int, reads: Dictionary, content: Node2D, size: Vector2, world: Node, lobby_ids: Array) -> Dictionary:
 	var entry: Dictionary=rows[i]
 	var id: int=int(entry.id)
 	var focused: bool=_focused_escaros and id==ESCAROS_ID
@@ -963,10 +1106,12 @@ func _build_competition_card(i: int, reads: Dictionary, content: Node2D, size: V
 	var quote: Dictionary = world.content523.escaros_entry_quote() if focused else {}
 	var can_enter: bool = quote.get("ok", false) if focused else reads["competition_preview"].get(id, false)
 	var label: String=str(entry.name)
-	if int(name_counts[label])>1:label+=" #%d" % id
 	var price: String=number_text(int(entry.tariff.get("TeleportCost",0)))
 	var adena: bool=int(entry.tariff.get("CurrencyID",0))==1
+	# The coin of another currency (CompetitionDungeonView.CurrencyAssetId).
+	var coin: Dictionary={} if adena else _currency_picture(int(entry.view.get("CurrencyAssetId",0)))
 	var locked: bool=not can_return and not can_enter
+	var least: int=int(quote.get("route",{}).get("min_level",0)) if focused else int(entry.levels.get("min",0))
 	var spec: Dictionary={
 		"Panel":{"input":Callable(_special,"input")},
 		# NamedTree supplies the external slot role when the installed
@@ -974,14 +1119,14 @@ func _build_competition_card(i: int, reads: Dictionary, content: Node2D, size: V
 		"Panel/Img_Special":{"visible":false},
 		"Panel/Button":{"activate":Callable(self,"_competition_pressed").bind(id)},
 		"Panel/Label_Dungeon":{"role":"source_text","text":label},
-		"Panel/Label_Charge":{"role":"source_text","text":"기란으로 귀환" if can_return else (price if adena else price+" "+str(entry.currency_name))},
-		"Panel/Sp_Adena":{"exclude":not adena or can_return,"visible":true},
+		"Panel/Label_Charge":{"role":"source_text","text":"기란으로 귀환" if can_return else (price if adena or not coin.is_empty() else price+" "+str(entry.currency_name))},
+		"Panel/Sp_Adena":{"exclude":can_return or not adena and coin.is_empty(),"visible":true},
 		"Panel/Nd_Lock":{"exclude":not locked,"visible":true},
-		"Panel/Nd_Lock/Label_Condition":{"role":"source_text","text":("Lv %d" % int(quote.get("route",{}).get("min_level",0))) if focused and int(quote.get("route",{}).get("min_level",0))>int(world.level) else "이동 보류 · 눌러서 이유 확인"},
+		"Panel/Nd_Lock/Label_Condition":{"role":"source_text","text":("Lv %d" % least) if least>int(world.level) else "입장 불가"},
 	}
 	for name: String in ["Btn_Fix","Btn_Item","Btn_Notice","Btn_Share","Btn_HelpBox","Nd_Penalty","Nd_Round","Nd_Closed","Nd_Timebar","Nd_Timebar_Share","Nd_Time","Sp_New","Sp_Event","Label_Retry"]:spec["Panel/"+name]={"exclude":true}
-	# The focused Escaros card binds its verified ImageView at the authored geometry.
-	var painting: Dictionary=COMPETITION.picture(entry) if focused else {}
+	# The original entrance picture (CompetitionDungeonAsset) at the authored geometry.
+	var painting: Dictionary=COMPETITION.picture(entry)
 	if painting.get("ok",false):
 		var raw: Array[Dictionary]=Rows.related("AssetView","AssetId",int(entry.asset_id))
 		var type: Dictionary=Rows.row("AssetType",int(entry.asset_type))
@@ -992,15 +1137,33 @@ func _build_competition_card(i: int, reads: Dictionary, content: Node2D, size: V
 	if not built.get("ok",false):return built
 	var node: Node2D=built.scene
 	node.set_meta("competition523_dungeon_id",id)
-	if focused and painting.get("ok",false):
+	if painting.get("ok",false):
 		var slot: Dictionary=NamedTree.locate(node,row_out,"Panel/Img_Special")
 		var image: Node2D=slot.player.source_nodes.get(slot.offset) if slot.get("ok",false) else null
 		var pixels: Variant=image.get_meta("source_image") if is_instance_valid(image) and image.has_meta("source_image") else null
 		node.set_meta("competition523_art_loaded",is_instance_valid(image) and image.visible and pixels is TextureRect and pixels.texture!=null and spec["Panel/Img_Special"].get("role")=="source_asset")
 	else:node.set_meta("competition523_art_tree",row_out)
+	if not coin.is_empty() and not can_return:_show_coin(node,row_out,coin.texture)
 	_add_column(content,SPECIAL_ROW,node,i,size,SPECIAL_GAP,reads)
 	Storage_forward(node,row_out,"Panel/Button",_special)
 	return built
+
+static func _currency_picture(asset_id: int) -> Dictionary:
+	var views: Array[Dictionary]=Rows.related("AssetView","AssetId",asset_id) if asset_id>0 else []
+	if views.size()!=1:return {}
+	var type_id: int=int(views[0].get("AssetTypeId",-1))
+	var found: Dictionary=SourceImages.resolve_asset_value(asset_id,type_id,str(Rows.row("AssetType",type_id).get("Path","")).path_join(str(views[0].get("FilePath",""))))
+	return found if found.get("ok",false) else {}
+
+## The card's authored coin sprite shows another currency at the same place.
+static func _show_coin(node: Node2D, out: Dictionary, texture: Texture2D) -> void:
+	var located: Dictionary=NamedTree.locate(node,out,"Panel/Sp_Adena")
+	var owner: Variant=located.player.source_nodes.get(located.offset) if located.get("ok",false) else null
+	var sprite: Variant=owner.get_meta("source_sprite") if is_instance_valid(owner) and owner.has_meta("source_sprite") else null
+	if not sprite is Sprite2D or sprite.texture==null:return
+	sprite.region_enabled=false
+	sprite.position+=(sprite.texture.get_size()-texture.get_size())*sprite.scale*0.5 if not sprite.centered else Vector2.ZERO
+	sprite.texture=texture
 
 func _competition_picture(node: Node2D, _index: int) -> void:
 	if not node.has_meta("competition523_art_tree"):return
@@ -1070,6 +1233,8 @@ func _recharger_rows(world: Node) -> Array:
 		if time_group!=0 and group_id!=time_group:continue
 		var name: String=str(entry.item.name)
 		var owned: int=int(world.inventory.get(name,0))+int(world.inventory.get("TWILIGHT · "+name,0))
+		# Event chargers are retired: one still carried can be used, none is sold.
+		if owned<=0 and (RETIRED.item(entry.item.row.ID) or RETIRED.display_name(name) or name.contains("사용불가")):continue
 		out.append({"row":i,"item_id":int(entry.item.row.ID),"item_row":entry.item.row,"name":name,"group":group_id,"owned":owned})
 	_bind_view("special")
 	return recharger_list(out)
@@ -1232,31 +1397,55 @@ func _toggle_hard() -> Dictionary:
 	return _stage()
 
 func _step(delta: int) -> Dictionary:
+	var from: int=_chapter()
 	index=clampi(index+delta,0,maxi(0,rows.size()-1))
+	_slide_from=from if tab=="orim" and from!=_chapter() else -1
 	return _stage()
 
+## The original hero popup over this window; without its scenes (an older UI
+## pack) each press takes the next hero, as before.
+func _choose_hero() -> Dictionary:
+	var parent: Object=_parent.get_ref() if _parent!=null else null
+	if parent is Node and _hero_popup_ready():
+		var opened: Dictionary=_characters.open(parent,int(_hero_card().id),_hero_chosen)
+		if opened.get("ok",false):return opened
+	return _next_hero()
+
+func _hero_popup_ready() -> bool:
+	if _characters!=null:return true
+	var hud: Node=_hud.get_ref() if _hud!=null else null
+	var made: RefCounted=OrimCharacter.new()
+	if hud==null or not made.configure(_pack,hud).get("ok",false):return false
+	_characters=made
+	return true
+
+func _hero_chosen(id: int) -> void:
+	var cards: Array[Dictionary]=OrimEntry.cards()
+	for i: int in cards.size():
+		if int(cards[i].id)==id:hero=i
+	if is_open():_stage()
+
 func _next_hero() -> Dictionary:
-	var view: Object=_view.get_ref() if _view!=null else null
-	if view==null:return _fail("source_dungeon_window_host_unavailable")
-	var count: int=view.orim_hero.item_count
+	var count: int=OrimEntry.cards().size()
 	hero=(hero+1)%count if count>0 else -1
-	return _refresh_hero_card(view)
+	return _stage()
 
-func _clear_hero() -> Dictionary:
+## The card's round arrow (Btn_Clear, picture Com_Icn_Guild_Edit_On): choose
+## again; without the popup it empties the card (추론: its picture and name).
+func _change_hero() -> Dictionary:
+	if _hero_popup_ready():return _choose_hero()
 	hero=-1
-	return _refresh_hero_card(_view.get_ref() if _view!=null else null)
+	return _stage()
 
-func _refresh_hero_card(view: Object) -> Dictionary:
-	if not is_open() or tab!="orim" or not is_instance_valid(view):return _stage()
-	var card: Dictionary=_hero_card(view)
-	var prefix: String=P_ORIM+"Nd_OrimInfo_All/Nd_CardInfo/"
-	for part: Array in [["Nd_CardOff", not card.chosen], ["Nd_CardOn", card.chosen],
-			["Nd_CardOn/Text_Card_Name", card.name], ["Nd_CardOn/Text_SkillInfo", card.skill]]:
-		var target: Dictionary=NamedTree.locate(_scene,_last_out,prefix+str(part[0]))
-		if not target.get("ok",false):return _stage()
-		var changed: Dictionary=target.player.set_bound_visible(target.offset,part[1]) if part[1] is bool else target.player.set_bound_text(target.offset,part[1])
-		if not changed.get("ok",false):return _stage()
-	return last_result
+## The popup over this window that takes every touch (null: none), and the
+## back key's step out of it (source_main_hud.close_probability_popup).
+func probability_scene() -> Node2D:
+	return _characters.input_scene() if _characters!=null else null
+
+func close_probability() -> bool:
+	if _characters==null or not _characters.is_open():return false
+	_characters._close_requested()
+	return true
 
 func _open_time(group_id: int) -> Dictionary:
 	if _special.moved>12.0:return {"ok":true,"ignored_after_drag":true}
@@ -1336,11 +1525,18 @@ func _orim_pressed(action: String) -> Dictionary:
 	if index>=rows.size():return {"ok":true,"empty":true}
 	var view: Object=_bind_view(_family(),index)
 	if view==null:return _fail("source_dungeon_window_host_unavailable")
-	if action=="begin" and (hero<0 or hero>=view.orim_hero.item_count):
-		var hud: Node=_hud.get_ref() if _hud!=null else null
-		if hud!=null:hud.show_message("캐릭터를 선택하세요.")
-		return {"ok":true,"hero_required":true}
 	var entry: Dictionary=rows[index]
+	var hud: Node=_hud.get_ref() if _hud!=null else null
+	if hud==null:return _fail("source_dungeon_window_host_unavailable")
+	var service: Object=hud.get_parent().dungeon_play
+	var card: Dictionary=_hero_card()
+	if action=="begin":
+		# Today's count or the day can have changed since this page was built.
+		var refused: String=str(_orim_state(hud.get_parent(),entry).get("reason",""))
+		if refused.is_empty() and not card.chosen:refused=OrimEntry.text(51982)
+		if not refused.is_empty():
+			hud.show_message(refused)
+			return {"ok":true,"hero_required":not card.chosen,"refused":refused}
 	var stage: String=orim_title(int(entry.stage.StageIndex))
 	var run: Callable=func() -> void:
 		var bound: Object=_bind_view(_family(),index)
@@ -1348,8 +1544,20 @@ func _orim_pressed(action: String) -> Dictionary:
 		await bound._play_action(action)
 		_notice(bound)
 	match action:
-		"begin":return _confirm_entry("오림의 흔적 · 도전",stage+"\n캐릭터: "+str(view.orim_hero.get_item_text(hero)).get_slice(" · ",0),"도전",view._entry_operation(view.orim_hero.get_item_id(hero)))
-		"stop":return _confirm("오림의 흔적 · 종료",stage+"\n진행 중인 도전을 종료하고 정산을 폐기합니다.","종료",run)
+		"begin":
+			var costs: Dictionary=service.orim_entry_costs(prepared)
+			return _confirm_entry("오림의 흔적",OrimEntry.text(52042)+"\n%s · %s\n%s" % [stage,str(card.name),cost_text(costs)],"도전",view._entry_operation(int(card.id),prepared.duplicate()))
+		"charge":
+			# No free try is left: one more is charged first, then 도전 enters.
+			var price: String=cost_text({OrimEntry.EXTRA_TRY_CURRENCY:OrimEntry.EXTRA_TRY_COST})
+			return _confirm("오림의 흔적",OrimEntry.text(52052)+"\n%s\n사용하지 않은 횟수는 다음날 사라집니다." % price,"충전",func() -> void:
+				var charged: Dictionary=service.buy_orim_try()
+				if not charged.get("ok",false):hud.show_message(str(charged.get("reason","")))
+			)
+		"stop":
+			# A cleared run still holds rewards: giving it up loses them.
+			var unpaid: bool=service.state.active.get("status","")=="cleared"
+			return _confirm("오림의 흔적",OrimEntry.text(52062)+("\n받지 않은 보상은 사라집니다." if unpaid else ""),"종료",run)
 		_:
 			run.call()
 			return refresh()
@@ -1364,15 +1572,22 @@ func _special_pressed(i: int) -> Dictionary:
 	var play: RefCounted=hud.get_parent().dungeon_play if hud!=null else null
 	# Inside a special dungeon its row button is 나가기 (back to the village).
 	if play!=null and str(play.state.active.get("kind",""))=="special":
-		var current: Dictionary=play.rules.special_by_id.get(int(play.state.active.stage_id),{})
+		var current: Dictionary=play.special_entry(int(play.state.active.stage_id))
 		return _confirm("특수 던전 · 나가기","%s\n남은 이용 시간: %s\n던전에서 나가 마을로 귀환합니다." % [special_name(current) if not current.is_empty() else special_name(entry),clock_text(play.special_left())],"나가기",func() -> void:
 			var result: Dictionary=await play.stop_loading()
 			if is_instance_valid(hud) and not result.get("ok",false):hud.show_message(str(result.get("reason",""))))
 	# A dungeon that cannot be entered says why; nothing is charged.
-	var blocked: String=play.special_block(entry) if play!=null else ""
+	var blocked: String=play.special_refusal(entry) if play!=null else ""
 	if not blocked.is_empty():
 		if hud!=null:hud.show_message(blocked)
 		return {"ok":true,"blocked":blocked}
+	var groups: Array[int]=special_groups(entry)
+	var spent: String=play.time_block(groups) if play!=null else ""
+	if not spent.is_empty():
+		# The time window of this dungeon opens with the reason: charge there.
+		if hud!=null:hud.show_message(spent)
+		_open_time(groups[0])
+		return {"ok":true,"blocked":spent}
 	var body: String="%s\n이동 비용: %s %s\n필요 레벨: %d" % [special_name(entry),number_text(int(entry.teleport.TeleportCost)),str(entry.currency.name),special_level(entry)]
 	return _confirm_entry("특수 던전 · 입장",body,"입장",view._entry_operation(),"%s에 입장했습니다." % special_name(entry))
 
@@ -1396,13 +1611,15 @@ func _competition_pressed(id: int) -> Dictionary:
 	if id in here.get("ids",[]):
 		return _confirm("원본 입구 · 귀환","기란 마을로 돌아갑니다. 이동 비용 없음.","귀환",func() -> void:
 			var result: Dictionary=world.competition523_return()
-			hud.show_message(str(result.get("reason","귀환 보류")))
+			hud.show_message(str(result.get("reason","텔레포트 할 수 없습니다.")))
 			if result.get("ok",false):call_deferred("_close_requested"))
 	var quote: Dictionary=world.competition523_quote(id)
 	if not quote.get("ok",false):
-		hud.show_message(str(quote.get("reason","입구 이동 보류")))
+		hud.show_message(str(quote.get("reason","입장할 수 없습니다.")))
 		return {"ok":false,"handled":true,"blocked":str(quote.get("reason",""))}
 	var entry: Dictionary=quote.row
+	var offer: String=str(entry.get("offer_text",""))
+	if not offer.is_empty():return _confirm_entry("%s · 입장"%str(entry.name),"입장 비용: %s %s\n%s" % [number_text(int(entry.tariff.TeleportCost)),str(entry.currency_name),offer],"입장",Callable(world,"competition523_enter_loading").bind(id,quote.ticket))
 	return _confirm_entry("원본 입구 이동 · 오프라인","%s\n이동 비용: %s %s\n원본 서버·전투 입장이 아닌 입구 탐방입니다." % [str(entry.name),number_text(int(entry.tariff.TeleportCost)),str(entry.currency_name)],"입구 이동",Callable(world,"competition523_enter_loading").bind(id,quote.ticket))
 
 func _recharge_pressed(i: int) -> Dictionary:
@@ -1415,7 +1632,7 @@ func _recharge_pressed(i: int) -> Dictionary:
 	var buy: bool=int(entry.owned)<=0
 	var row: int=int(entry.row)
 	var action: String="buy_charge" if buy else "recharge"
-	var body: String=str(entry.name)+("\nTWILIGHT 자체 충전석을 %d아데나에 구입합니다." % int(hud.get_parent().dungeon_play.state.settings.recharger_price) if buy else "\n사용 시 추가 이용 시간 1시간이 충전됩니다.")
+	var body: String=str(entry.name)+("\n%s아데나에 구입합니다." % number_text(int(hud.get_parent().dungeon_play.state.settings.recharger_price)) if buy else "\n사용 시 추가 이용 시간 1시간이 충전됩니다.")
 	return _confirm("시간 충전석 사용" if not buy else "시간 충전석 구입",body,"구입" if buy else "사용",func() -> void:
 		var bound: Object=_bind_view("rechargers",row)
 		if bound==null:return

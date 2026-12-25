@@ -56,7 +56,7 @@ func unit() -> void:
 	var profile: Dictionary = {"row":{"ID":55674.0,"SpellTypeID":3.0,"SpellCompositionNode":0.0,"SpellMaterialItemAmount":0.0,"MPCost":0.0,"HPCost":0.0},"costs":[],
 		"bonuses":[entry.call("BuffClassID",9.0,"BuffClassID"),entry.call("RequiredSpellClassID",83.0,"SpellClassID")],
 		"buffs":[{"row":{"ID":9.0,"IsBuffGroup":false},"bonuses":[entry.call("ArmorClass",10.0,"Value"),entry.call("PVEDamageReduction",8.0,"Value",{"CharacterLevel":89.0}),
-			entry.call("SpecialResistance",50000.0,"Percentage",{},2.0,6.0),entry.call("PVPDamageReduction",3.0,"Value"),entry.call("IgnoreCounterBarrierProbability",1.0,"Percentage",{},10.0,861.0)]}],
+			entry.call("SpecialResistance",50000.0,"Percentage",{},2.0,6.0),entry.call("PVPDamageReduction",3.0,"Value"),entry.call("RunSpritePoint",1.0,"Value",{},394.0,2.0)]}],
 		"learn_limits":[{"ClassID":1.0,"IsTutorialSpell":false,"CharacterMinLevel":70.0,"CharacterPolymorphGradeID":0.0,"LimitBuffCardID":0.0}]}
 	adapter.profiles = {"lmref_v":profile}
 	var opened: Dictionary = adapter.source_approx_passive("lmref_v","기사")
@@ -64,7 +64,7 @@ func unit() -> void:
 	# Original PvP rows apply only against AI users (2026-12-10): the PvP row
 	# keeps its own pvpDamageReduction stat and never adds to the PvE one.
 	check(ADAPTER.approx_values(opened, 90, 0) == {"def":10.0,"pveDamageReduction":8.0,"pvpDamageReduction":3.0,"stunResistance":5.0}, "receivers + level row + stun resistance + PvP row kept PvP-only: "+str(ADAPTER.approx_values(opened,90,0)))
-	check(not opened.get("ignored",{}).has("PVPDamageReduction") and opened.get("ignored",{}).has("IgnoreCounterBarrierProbability"), "unreceived rows listed, not applied")
+	check(not opened.get("ignored",{}).has("PVPDamageReduction") and opened.get("ignored",{}).has("RunSpritePoint"), "unreceived rows listed, not applied")
 	profile.bonuses.append(entry.call("CounterRevenge",1.0,"Value"))
 	check(adapter.source_approx_passive("lmref_v","기사").has("reason"), "unsupported spell bonus still holds")
 
@@ -98,7 +98,7 @@ func attack_spells(world, catalog, adapter) -> Dictionary:
 			if str(invoke.get("kind","")) != "spell": continue
 			var effect: String = str(invoke.spell.effect)
 			out.kinds[effect] = int(out.kinds.get(effect,0)) + 1
-			if not picks.has(effect) and spec.get("weapons",[]).is_empty() and spec.get("requires",[]).is_empty() and invoke.get("weapons",[]).is_empty() and "melee" in invoke.attack_kinds and not bool(invoke.by_spell) and float(invoke.chance) >= 0.03:
+			if not picks.has(effect) and spec.get("weapons",[]).is_empty() and spec.get("requires",[]).is_empty() and invoke.get("weapons",[]).is_empty() and "melee" in invoke.attack_kinds and not bool(invoke.by_spell) and float(invoke.chance) >= 0.03 and (effect != "debuff" or not invoke.spell.modifiers.is_empty()):
 				picks[effect] = {"id":key,"name":str(record.name),"class":str(record["class"]),"invoke":invoke}
 	check(out.kinds.has("damage") and out.kinds.has("debuff"), "Attack_Spell children open as damage and debuff: "+str(out.kinds))
 	# Explicit runtime test fixture (never an original spawn record), next to the player.
@@ -173,7 +173,7 @@ func approx_actives(world, catalog, adapter) -> Dictionary:
 		var record: Dictionary = catalog.record_for(key)
 		if record.get("source_approx523",{}).get("transforms",[]).is_empty(): continue
 		out.transform_passives.append(str(record.name))
-		if transformer.is_empty() and int(record.source_approx523.transforms[0].level) <= 90 and record.source_approx523.requires.is_empty(): transformer = record
+		if transformer.is_empty() and int(record.source_approx523.transforms[0].level) <= 90 and record.source_approx523.requires.is_empty() and record.source_approx523.weapons.is_empty() and str(record.source_approx523.transforms[0].record) != "": transformer = record
 	check(out.transform_passives.size() > 0, "스킬 대체 패시브가 열림: "+str(out.transform_passives))
 	if not transformer.is_empty():
 		var held: Dictionary = catalog.learned.duplicate(true)
@@ -208,7 +208,7 @@ func approx_actives(world, catalog, adapter) -> Dictionary:
 	world.original_skills.impact(catalog.resolve(pick), target)
 	var row: Dictionary = {"name":str(pick.name),"cast":cast,"targets":world.original_skills.targets(catalog.resolve(pick), target).size(),"items":pick.get("items",{}),"shape":str(pick.get("shape","")),"mp":[mp0,world.mp],"mp_cost":int(pick.source_approx523_active.mp),"hp_lost":1000000000 - int(target.hp),"cooldown":float(world.skill_cooldowns.get(str(pick.name),0.0)),"cast_delay_s":float(pick.source_approx523_active.cooldown)}
 	out["cast"] = row
-	check(cast and mp0 - world.mp == int(pick.source_approx523_active.mp), "active cast spends original MP: "+str(row))
+	check(cast and mp0 - world.mp == world.STAT_EFFECTS523.skill_mp(world, {"mp":int(pick.source_approx523_active.mp)}), "active cast spends original MP: "+str(row))
 	check(float(row.cooldown) > 0.0 or float(row.cast_delay_s) == 0.0, "active cooldown from CastDelay: "+str(row))
 	check(int(row.hp_lost) > 0, "active damage reaches the monster: "+str(row))
 	target.queue_free()
@@ -256,7 +256,8 @@ func run() -> void:
 		# formerly held references are all runnable now - the approximation opens
 		# its share and the rest run on their admitted native route - so no bound
 		# reference stays runtime-blocked (it was 294 -> 142 before that change).
-		check(approx.size() > 0 and blocked == 0 and refs == 322, "held references 294 -> %d (approx %d, bound %d)" % [blocked, approx.size(), refs])
+		# 324 since 컨트롤 오라 and 임페리얼 디펜스 are bound (2026-12-23).
+		check(approx.size() > 0 and blocked == 0 and refs == 324, "held references 294 -> %d (approx %d, bound %d)" % [blocked, approx.size(), refs])
 		real["books"] = book_owners(catalog, bound)
 		# 1) Level threshold: 이글 아이 (요정) RangeHit 5 @ level 0 ... 10 @ 85.
 		world.job_class = "요정"

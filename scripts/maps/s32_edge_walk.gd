@@ -16,8 +16,12 @@ extends RefCounted
 ## crates; user decision "맵에 작은 장애물들은 충돌 무시하자") are left out of it.
 ## A freed group touches no other blocked edge, so it only opens the spot it
 ## stands on.
-const RULE := "TWILIGHT_S32_EDGE_WALK_V3"
+## Listed props of Aden (aden_small_props523.gd) are left out up to
+## MAX_PROP_EDGES; build() gets one corner of each as `props`. Listed short
+## walls of two towers (tower_walls523.gd, `walls`) are never left out.
+const RULE := "TWILIGHT_S32_EDGE_WALK_V5"
 const MAX_GROUP_EDGES: int = 16
+const MAX_PROP_EDGES: int = 74
 const OPEN: int = 1
 const UP_Y: int = 2      ## step to (0,-1) refused
 const UP_X: int = 4      ## step to (1,0) refused
@@ -32,10 +36,10 @@ const SIDE: int = 65
 ## `neighbour` maps a chunk offset (-1..1, -1..1) to that chunk's
 ## {"attributes","floor"} sections, {} when it is missing.
 ## {"bits": PackedByteArray(4096), "freed": edges of this chunk left out}.
-static func build(attributes: PackedByteArray, floor_refs: PackedByteArray, neighbour: Callable, free_small: bool) -> Dictionary:
+static func build(attributes: PackedByteArray, floor_refs: PackedByteArray, neighbour: Callable, free_small: bool, props: PackedInt32Array = PackedInt32Array(), walls: PackedInt32Array = PackedInt32Array()) -> Dictionary:
 	if attributes.size() != 16384 or floor_refs.size() != 32768: return {}
 	var scan := Scan.new()
-	return scan.run(attributes, floor_refs, neighbour, free_small)
+	return scan.run(attributes, floor_refs, neighbour, free_small, props, walls)
 
 class Scan extends RefCounted:
 	var attrs: PackedByteArray
@@ -43,7 +47,7 @@ class Scan extends RefCounted:
 	var neighbour: Callable
 	var others: Dictionary = {}
 
-	func run(a: PackedByteArray, f: PackedByteArray, n: Callable, free_small: bool) -> Dictionary:
+	func run(a: PackedByteArray, f: PackedByteArray, n: Callable, free_small: bool, props: PackedInt32Array, walls: PackedInt32Array) -> Dictionary:
 		attrs = a; floors = f; neighbour = n
 		# Edges of the closed 64x64 square: up_y[y*64+x] for rows 0..64 (row 64
 		# is the chunk below), up_x[y*65+x+1] for columns -1..63 (-1 is left).
@@ -66,7 +70,7 @@ class Scan extends RefCounted:
 			if word & 1: up_y[4096 + k] = 3 if word & 0x40 else 1
 			word = (left.attributes as PackedByteArray).decode_u16((k * 64 + 63) * 4 + 2) if not left.is_empty() else 1
 			if word & 1: up_x[k * SIDE] = 3 if word & 0x40 else 1
-		var freed: int = _free_groups(up_y, up_x, words) if free_small else 0
+		var freed: int = _free_groups(up_y, up_x, words, props, walls) if free_small else 0
 		var bits := PackedByteArray(); bits.resize(4096)
 		for i: int in 4096:
 			if ground[i] == 0: continue
@@ -106,7 +110,7 @@ class Scan extends RefCounted:
 
 	## Clears every small connected group of blocked edges. Edges meet at cell
 	## corners; corner (x,y) is the upper corner of cell (x,y).
-	func _free_groups(up_y: PackedByteArray, up_x: PackedByteArray, words: PackedInt32Array) -> int:
+	func _free_groups(up_y: PackedByteArray, up_x: PackedByteArray, words: PackedInt32Array, props: PackedInt32Array, walls: PackedInt32Array) -> int:
 		var parent := PackedInt32Array(); parent.resize(SIDE * SIDE)
 		var count := PackedInt32Array(); count.resize(SIDE * SIDE)
 		for i: int in parent.size(): parent[i] = i
@@ -131,6 +135,17 @@ class Scan extends RefCounted:
 				var r: int = _find(parent, v)
 				if count[r] == 0 or count[r] > MAX_GROUP_EDGES or verdict.has(r): continue
 				verdict[r] = _small_across(Vector2i(v % SIDE, v / SIDE))
+		# A listed prop needs no search: the list knows the whole group. Its
+		# count is written down to the cap, so the loops below leave it out.
+		for v: int in props:
+			if v < 0 or v >= SIDE * SIDE: continue
+			var r: int = _find(parent, v)
+			if count[r] == 0 or count[r] > MAX_PROP_EDGES: continue
+			count[r] = mini(count[r], MAX_GROUP_EDGES)
+			verdict[r] = true
+		# A listed wall stays, however short.
+		for v: int in walls:
+			if v >= 0 and v < SIDE * SIDE: verdict[_find(parent, v)] = false
 		var freed: int = 0
 		for i: int in up_y.size():
 			if up_y[i] == 0: continue

@@ -4,6 +4,7 @@ const FixedReview = preload("res://scripts/ui/original_ui/source_main_awakening_
 const IMAGES = preload("res://scripts/ui/source523_image_assets.gd")
 const COMPETITION = preload("res://scripts/dungeons/competition_dungeon523.gd")
 const ORIM_RUN = preload("res://scripts/orim523/orim523_run.gd")
+const ORIM_ENTRY = preload("res://scripts/orim523/orim523_entry.gd")
 const FLAGS = preload("res://scripts/boot/build_flags.gd")
 ## User 2026-12-10 ("개발화면 다 정리해", 총괄 option a): this view stays the
 ## hidden owner of the original dungeon windows and the fallback screen, but
@@ -150,10 +151,16 @@ func bind_native_family(index: int) -> void:
 		# rewards here is unnecessary. The action owner still reads its stage.
 		var floors: Array = world.source_dungeons.data.get("tower", [])
 		rows = floors.filter(func(entry: Dictionary) -> bool: return bool(entry.stage.IsHard) == hard)
-	else: rows = world.source_dungeon_entries(kind, hard)
+	else: rows = _listed(kind, hard)
 	selected = -1 if rows.is_empty() else 0
 	notice.text = _missing_declarations_text() if rows.is_empty() else ""
 	if kind == "orim": _fill_orim_heroes()
+
+## The cards of a family: the 특수 던전 list differs from the original table
+## (special_dungeon_list523).
+func _listed(kind: String, hard: bool) -> Array:
+	var entries: Array = world.source_dungeon_entries(kind, hard)
+	return load("res://scripts/dungeons/special_dungeon_list523.gd").shown(entries) if kind == "special" else entries
 
 func _missing_declarations_text() -> String:
 	var text: String = "던전 자료를 불러오면 입장 조건과 보상을 확인할 수 있습니다."
@@ -162,9 +169,11 @@ func _missing_declarations_text() -> String:
 
 func _fill_orim_heroes() -> void:
 	if orim_hero.item_count != 0: return
-	for hero: Dictionary in ORIM_RUN.selectable({"characters":ORIM_RUN.MODEL.menu_characters()}):
-		var title: String = hero.title if not hero.title.is_empty() else hero.name
-		orim_hero.add_item("%s · HP %d · %s" % [title,int(hero.hp),str(hero.subtitle)],int(hero.id))
+	var health: Dictionary = {}
+	for hero: Dictionary in ORIM_RUN.MODEL.menu_characters(): health[int(hero.id)] = int(hero.hp)
+	# The original popup's cards: the authored window counts its heroes the same.
+	for card: Dictionary in ORIM_ENTRY.cards():
+		orim_hero.add_item("%s · HP %s · %s" % [str(card.name),str(health[int(card.id)]) if health.has(int(card.id)) else "?",str(card.subtitle)],int(card.id))
 
 func _build_play_panel() -> void:
 	play_panel=VBoxContainer.new();play_panel.name="DungeonExtendedPlay";add_child(play_panel)
@@ -195,9 +204,9 @@ func _update_play() -> void:
 	play_buttons.recharge.visible=_kind()=="rechargers"
 	play_buttons.buy_charge.visible=_kind()=="rechargers" and _dev()
 	play_buttons.buy_charge.text="자체 충전석 %d아데나" % int(service.state.settings.recharger_price)
-	play_buttons.buy_charge.disabled=not service.check_idle().is_empty() or rows.is_empty()
+	play_buttons.buy_charge.disabled=not service.charge_refusal().is_empty() or rows.is_empty()
 	play_buttons.begin.disabled=not service.check_idle().is_empty() or rows.is_empty()
-	play_buttons.recharge.disabled=not service.check_idle().is_empty() or rows.is_empty()
+	play_buttons.recharge.disabled=not service.charge_refusal().is_empty() or rows.is_empty()
 	play_buttons.claim.disabled=service.state.active.is_empty() or service.state.active.get("status","")!="cleared" or service.save_blocked
 	play_buttons.stop.disabled=service.state.active.is_empty() or service.save_blocked
 	play_buttons.retry.disabled=service.pending.is_empty() or service.save_blocked
@@ -248,7 +257,8 @@ func _set_orim_buff_icon(button: Button, service: RefCounted) -> void:
 	button.set_meta("source523_image_provenance",provenance)
 	button.set_meta("source523_image_status",str(image.get("status",image.get("reason",""))))
 
-func _entry_operation(hero_id: int = 0) -> Callable:
+## `buffs`: the 준비 강화 paid with an 오림 entry (dungeon_play_service.begin).
+func _entry_operation(hero_id: int = 0, buffs: Array = []) -> Callable:
 	if selected < 0 or selected >= rows.size(): return Callable()
 	var entry: Dictionary = rows[selected]
 	match _kind():
@@ -256,7 +266,7 @@ func _entry_operation(hero_id: int = 0) -> Callable:
 		"special": return Callable(world.dungeon_play,"begin_loading").bind("special",int(entry.row.ID))
 		"orim":
 			if hero_id <= 0 and orim_hero.item_count > 0: hero_id = orim_hero.get_selected_id()
-			return Callable(world.dungeon_play,"begin_loading").bind("orim",int(entry.stage.ID),-1,hero_id)
+			return Callable(world.dungeon_play,"begin_loading").bind("orim",int(entry.stage.ID),-1,hero_id,buffs)
 	return Callable()
 
 func _play_action(action: String) -> Dictionary:
@@ -283,7 +293,7 @@ func _play_action(action: String) -> Dictionary:
 		"retry":service.tick(1.0);result={"ok":service.pending.is_empty(),"reason":service.problem if not str(service.problem).is_empty() else "저장 실패 · 기존 상태 보존"}
 		"cancel":result=service.cancel_pending()
 		_:result={"ok":false,"reason":"알 수 없는 작업"}
-	_update_play();notice.text="처리를 저장했습니다." if result.get("ok",false) else str(result.get("reason","실패"))
+	_update_play();notice.text="처리되었습니다." if result.get("ok",false) else str(result.get("reason","실패"))
 	return result
 
 func _choose_pack() -> void:
@@ -313,7 +323,7 @@ func _refresh() -> void:
 	listing.clear()
 	_set_recharger_icons({})
 	details.text = ""
-	rows = world.source_dungeon_entries(_kind(),bool(FAMILIES[family.selected][1]))
+	rows = _listed(_kind(),bool(FAMILIES[family.selected][1]))
 	reward_mode.visible = _kind() == "tower"
 	condition_button.visible = _kind() != "rechargers"
 	condition_button.disabled = rows.is_empty()
@@ -385,7 +395,7 @@ func _select(index: int) -> void:
 	if COMPETITION.FAMILY.has(_kind()):
 		var quote: Dictionary=world.competition523_quote(int(entry.id))
 		var returning: bool=_competition_is_here(entry)
-		condition_button.text="기란으로 귀환" if returning else ("원본 입구 이동" if quote.get("ok",false) else "이동 보류 이유")
+		condition_button.text="기란으로 귀환" if returning else ("원본 입구 이동" if quote.get("ok",false) else "입장 조건 보기")
 		var art: Dictionary=COMPETITION.picture(entry)
 		listing.set_item_icon(index,art.get("texture") as Texture2D)
 		listing.set_item_metadata(index,{"competition523_dungeon_id":entry.id,"source_art_status":art.get("status","")})
@@ -394,8 +404,8 @@ func _select(index: int) -> void:
 		var levels: String="필요 Lv.%d" % int(entry.levels.min)
 		if int(entry.levels.max)>0:levels+="–%d" % int(entry.levels.max)
 		lines.append("비용: %d %s · %s" % [int(entry.tariff.get("TeleportCost",0)),str(entry.currency_name),levels])
-		lines.append("오프라인 입구 이동만 지원하며 서버 입장·전투와는 다릅니다.")
-		if not returning and not quote.get("ok",false):lines.append(str(quote.get("reason","이동 보류")))
+		lines.append(str(entry.get("offer_text","")) if not str(entry.get("offer_text","")).is_empty() else "오프라인 입구 이동만 지원하며 서버 입장·전투와는 다릅니다.")
+		if not returning and not quote.get("ok",false):lines.append(str(quote.get("reason","입장할 수 없습니다.")))
 		if not art.get("ok",false):lines.append("원본 입구 이미지 미설치 또는 확인 불가")
 		notice.text="%d개 원본 던전 · 일반 이동과 서버 입장을 구분합니다." % rows.size()
 	elif _kind() == "rechargers":
@@ -508,18 +518,19 @@ func _competition_check(entry: Dictionary) -> void:
 	if _competition_is_here(entry):
 		FixedReview.request(hud,"원본 입구 · 귀환","기란 마을로 돌아갑니다. 이동 비용 없음.","귀환",func(_count: int) -> void:
 			var result: Dictionary=world.competition523_return()
-			hud.show_message(str(result.get("reason","귀환 보류")))
+			hud.show_message(str(result.get("reason","텔레포트 할 수 없습니다.")))
 			if result.get("ok",false):hud.call_deferred("_close_workspace"))
 		return
 	var id: int=int(entry.id)
 	var quote: Dictionary=world.competition523_quote(id)
 	if not quote.get("ok",false):
-		notice.text=str(quote.get("reason","이동 보류"))
+		notice.text=str(quote.get("reason","입장할 수 없습니다."))
 		hud.show_message(notice.text)
 		return
-	FixedReview.request(hud,"원본 입구 이동 · 오프라인","%s\n비용: %d %s\n원본 서버·전투 입장은 아닙니다." % [str(entry.name),int(entry.tariff.TeleportCost),str(entry.currency_name)],"입구 이동",func(_count: int) -> void:
+	var offer: String=str(entry.get("offer_text",""))
+	FixedReview.request(hud,"원본 입구 이동 · 오프라인" if offer.is_empty() else "%s · 입장"%str(entry.name),"%s\n비용: %d %s\n%s" % [str(entry.name),int(entry.tariff.TeleportCost),str(entry.currency_name),"원본 서버·전투 입장은 아닙니다." if offer.is_empty() else offer],"입구 이동" if offer.is_empty() else "입장",func(_count: int) -> void:
 		var result: Dictionary=await world.run_dungeon_loading(Callable(world,"competition523_enter_loading").bind(id,quote.ticket))
-		hud.show_message(str(result.get("reason","이동 보류")))
+		hud.show_message(str(result.get("reason","입장할 수 없습니다.")))
 		if result.get("ok",false):hud.call_deferred("_close_workspace"))
 
 
@@ -555,4 +566,4 @@ func _perform(action: String) -> void:
 	if action == "begin": result = await world.run_dungeon_loading(_entry_operation())
 	else: result = world.source_dungeon_action(action,int(rows[selected].stage.ID))
 	_select(selected)
-	notice.text = "처리를 저장했습니다." if result.get("ok",false) else str(result.get("reason"," ".join(result.get("reasons",[]))))
+	notice.text = "처리되었습니다." if result.get("ok",false) else str(result.get("reason"," ".join(result.get("reasons",[]))))

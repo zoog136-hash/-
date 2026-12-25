@@ -1,5 +1,6 @@
 extends RefCounted
 ## Own source-field/session lifecycle; host progress and transactions stay owned by Main.
+const EVENT_PICTURES=preload("res://scripts/animation/event_pictures523.gd")
 const OPTIONS = preload("res://scripts/maps/current523_aden_play_options.gd")
 const RENDERER = preload("res://scripts/maps/current523_aden_play_renderer.gd")
 const UI = preload("res://scripts/ui/renewal_theme.gd")
@@ -472,8 +473,11 @@ func _return_pressed() -> void:
 	if not is_instance_valid(world): return
 	if source_owned and HOST.is_host(_prior_world.get("field")):
 		# Over the 523 host there is no older map to return to: go to the start village (Giran).
-		var result: Dictionary = world.call("return_current523_source_to_aden")
-		if not result.get("ok", false) and is_instance_valid(world.get("hud")): world.hud.show_message(str(result.get("reason", "기란 마을 귀환 보류")))
+		# With the loading screen every other trip shows: the destination's
+		# ground is ready when it opens.
+		if preload("res://scripts/boot/dungeon_loading.gd").busy(world): return
+		var result: Dictionary = await world.call("_run_teleport_preparation",Callable(world,"return_current523_source_to_aden_loading"))
+		if not result.get("ok", false) and is_instance_valid(world.get("hud")): world.hud.show_message(str(result.get("reason", "지금은 귀환할 수 없습니다")))
 		return
 	world.call("close_current523_aden_play")
 
@@ -1165,13 +1169,16 @@ var _resume_land: int=-1
 ## ITEM523_SCROLL_ARRIVAL_WAIVE, MAP523_ARRIVAL_WAIVE, WALK_IN_WAIVE and
 ## CONTENT_ENTRY_WAIVE) do not send it to Giran either. With NoTeleportCome
 ## alone, closing the game inside a paid 특수 던전, 클라우디아 or 말하는 섬 던전
-## 2층 lost the place. Still held: BlockLoginEnter (the original login rule,
+## 2층 lost the place. InnerCastle (켄트 내성): castle_war.gd puts out who lost
+## the castle. SiegeItemDrop and RemoveBuffOnLeave (the siege grounds of 기란 성 and
+## 아덴 성): castle_war.gd takes the player home once the siege is over. Still held: BlockLoginEnter (the original login rule,
 ## e.g. 이계의 균열), MinLevel / MaxLevel, CloseTime and any undeclared rule.
 const RESUME_WAIVE: Array[String] = ["NoTeleportCome","NoTeleport","NeverTeleport","CannotEscape","TurnOffAutoForTeleport",
 	"NoPurplePushOnDie","NpcBuff","ObjectLazyLoad","LandPlayerSocketTimeoutSecond","IdleTime","UsableCallClan","LandCondition",
 	"CompetitionDungeonLand","NoDropItem","NoLoseExperience","NoBookmark","Underground","Underwarter","FlagTerritory",
 	"TakeDeathPenaltyFromNPC","NoSpell","NoBuffGroup","NoHellVirtuePoint","KillStreakClassID","AlwaysWakeNpc","WeaponDisable",
-	"GivenSpellClassID","NoReusableSoloLand"]
+	"GivenSpellClassID","NoReusableSoloLand","TheberasBoss","RemoveEarthObjectUserCountOnLeave","PccheckLog","NoHellKillCount","InnerCastle",
+	"SiegeItemDrop","SiegeItemDropGrade3","SiegeItemDropGrade4","SiegeItemDropGrade5","SiegeItemDropGrade6","SiegeItemDropGrade7","RemoveBuffOnLeave"]
 ## Geographic restrictions ignored during normal teleport and return.
 const TELEPORT_AREA_WAIVE: Array[String] = ["NoTeleport", "NoTeleportCome", "NeverTeleport", "CannotEscape"]
 ## Names of the original LandAttribute declarations in force at a position
@@ -1232,21 +1239,46 @@ func resume_saved_spot(land_id: int) -> void:
 ## In-Land restrictions that do not gate a content teleport into that Land.
 const CONTENT_ENTRY_WAIVE := ["NoTeleport","TurnOffAutoForTeleport","NoPurplePushOnDie","NpcBuff","NoTeleportCome"]
 
+## Every move into a Land asks its hours (dungeon_play_service land_refusal).
+func _land_time_refusal(land_id: int) -> String:
+	var world: Node=_world()
+	var service: Variant=world.get("dungeon_play") if is_instance_valid(world) else null
+	return service.land_refusal(land_id) if service!=null and service.has_method("land_refusal") else ""
+
 ## `save_changes`: prepared save overrides (current523_map_travel_payment)
 ## saved with the arrival, e.g. a teleport item's debit.
 func enter_source_land(land_id: int, bounds: Array, waive: Array = CONTENT_ENTRY_WAIVE, save_changes: Dictionary={}) -> bool:
 	if _source_travel_busy: problem="다른 지도 이동을 준비하고 있습니다."; return false
 	_last_source_transition={"ok":false,"saved":false,"uncertain":false}
+	problem=_land_time_refusal(land_id)
+	if not problem.is_empty():return false
 	_content_entry_land=land_id;_content_entry_waive=waive.duplicate()
 	var moved: bool=_enter_source_land(land_id,bounds,save_changes)
+	if moved: _arrived(_world())
 	_content_entry_land=-1;_content_entry_waive=[]
 	return moved
+
+func _arrived(world: Node) -> void:
+	EVENT_PICTURES.arrive(world)
+	_boss_hours.call_deferred()
+
+## A Land whose bosses all keep weekly hours says so to who comes outside them.
+func _boss_hours() -> void:
+	var world: Node=_world()
+	if not active or _source_field==null or not is_instance_valid(world) or world.get("hud")==null: return
+	var words: String=SOURCE_SPAWNS.boss_hours(_source_field.data.get("monster_spawn",[]),int(Time.get_unix_time_from_system()))
+	if words.is_empty(): return
+	world.hud.show_message(words)
+	world.hud.append_log(words)
 
 func enter_source_land_loading(land_id: int, bounds: Array, waive: Array = CONTENT_ENTRY_WAIVE, save_changes: Dictionary={}, prioritize_atlases: bool=false) -> bool:
 	if _source_travel_busy: problem="다른 지도 이동을 준비하고 있습니다."; return false
 	_last_source_transition={"ok":false,"saved":false,"uncertain":false}
+	problem=_land_time_refusal(land_id)
+	if not problem.is_empty():return false
 	_content_entry_land=land_id;_content_entry_waive=waive.duplicate()
 	var moved: bool = await _enter_source_land_impl(land_id,bounds,save_changes,true,prioritize_atlases)
+	if moved: _arrived(_world())
 	_content_entry_land=-1;_content_entry_waive=[]
 	return moved
 
@@ -1259,6 +1291,7 @@ func enter_source_land_loading(land_id: int, bounds: Array, waive: Array = CONTE
 ## and the non-entry declarations do not hold; MinLevel is still judged). Only a cell change
 ## into the portal cell fires it: arriving on one (or standing on it while
 ## the travel cooldown runs) does not, and auto hunting never walks through.
+const HALL_DOORS=preload("res://scripts/maps/judgement_hall_doors523.gd")
 const PORTAL_DEF=preload("res://scripts/resources/current523_definition_rows.gd")
 var _portal_cells_land: int=-2147483647
 var _portal_cells: Dictionary={}
@@ -1272,12 +1305,17 @@ var last_walk_in_portal: Dictionary={}
 ## DUNGEON523_ENTRY_WAIVE): the castle dungeons' stairs (NoSpell), 이계의 균열
 ## (BlockLoginEnter, a login rule) and 에바왕국 61 -> 63 (Underwarter) refused a
 ## walking player. OkPVPRevengeTeleport (잊혀진 섬) and NoHellKillCount (공허의
-## 사원) likewise only name what happens there. MinLevel / MaxLevel, CloseTime,
-## PccheckLog and every other declaration still hold.
+## 사원) likewise only name what happens there. TheberasBoss (the three boss
+## Lands of 시간의 균열) and RemoveEarthObjectUserCountOnLeave (a count kept when
+## leaving 포세이돈 신전) refused every player at 쿠쿨칸의 제단 and 포세이돈 신전,
+## whose only way in is an NPC of the Land before them. MinLevel / MaxLevel, CloseTime,
+## and every other declaration still hold. PccheckLog (지배의 탑 정상 47223, a
+## log of the server) is no entry rule; the six other Lands that name it stay
+## held by their own rules (user decision 2026-12-24 "지배는 열어").
 const WALK_IN_WAIVE := ["NoTeleport","TurnOffAutoForTeleport","NoPurplePushOnDie","NpcBuff","NoTeleportCome","LandPlayerSocketTimeoutSecond","ObjectLazyLoad","IdleTime","UsableCallClan","LandCondition","CompetitionDungeonLand",
 	"NoDropItem","NoLoseExperience","NoBookmark","Underground","Underwarter","FlagTerritory","TakeDeathPenaltyFromNPC","BlockLoginEnter",
 	"NoSpell","NoBuffGroup","NoHellVirtuePoint","KillStreakClassID","AlwaysWakeNpc","WeaponDisable","GivenSpellClassID","NoReusableSoloLand",
-	"OkPVPRevengeTeleport","NoHellKillCount"]
+	"OkPVPRevengeTeleport","NoHellKillCount","TheberasBoss","RemoveEarthObjectUserCountOnLeave","PccheckLog"]
 ## Cells per trigger tick still counted as walking (2.5x speed cap x 0.2 s ~ 1.2).
 const WALK_IN_MAX_STEP: int=4
 
@@ -1289,6 +1327,7 @@ func source_portal_cells() -> Dictionary:
 	if PORTAL_DEF.not_installed() or PORTAL_DEF.row_count("Portal")<=0: return _portal_cells
 	for row: Dictionary in PORTAL_DEF.related("Portal","SourceLandID",land):
 		if int(row.get("TargetTerritoryID",0))>0: _portal_cells[Vector2i(int(row.SourceX),int(row.SourceY))]=int(row.ID)
+	_portal_cells.merge(HALL_DOORS.cells(land))
 	return _portal_cells
 
 ## Called by the world's field trigger tick. Returns the walk-in result when
@@ -1327,8 +1366,8 @@ func use_walk_in_portal(id: int) -> Dictionary:
 
 func _use_walk_in_portal_impl(id: int, loading: bool) -> Dictionary:
 	var world: Node=_world()
-	var portal: Dictionary=PORTAL_DEF.row("Portal",id)
-	var territory: Dictionary=PORTAL_DEF.row("Territories",int(portal.get("TargetTerritoryID",0))) if not portal.is_empty() else {}
+	var portal: Dictionary=PORTAL_DEF.row("Portal",id) if id>0 else {}
+	var territory: Dictionary=PORTAL_DEF.row("Territories",int(portal.get("TargetTerritoryID",0))) if not portal.is_empty() else HALL_DOORS.arrival(id)
 	if territory.is_empty():
 		last_walk_in_portal={"ok":false,"id":id,"reason":"포탈 도착 지역(Territories) 원본 행이 없습니다"}
 		return last_walk_in_portal
@@ -1351,6 +1390,8 @@ func _use_walk_in_portal_impl(id: int, loading: bool) -> Dictionary:
 func entry_refusal(land_id: int, bounds: Array, waive: Array) -> String:
 	var world: Node=_world()
 	if not active or not source_owned or not is_instance_valid(world) or not valid_landing_bounds(bounds): return ""
+	var spent: String=_land_time_refusal(land_id)
+	if not spent.is_empty(): return spent
 	var cell:=Vector2i((int(bounds[0])+int(bounds[2]))/2,(int(bounds[1])+int(bounds[3]))/2)
 	var entry: Dictionary=_entry_context(land_id,str(PORTAL_DEF.row("Land",land_id).get("AssetPath","")),cell,_actor_state(world),"",waive)
 	var hold: String=str(entry.get("source_travel_hold",""))
@@ -1435,9 +1476,32 @@ static func valid_landing_bounds(bounds: Array) -> bool:
 		if not GENERIC_CATALOG.S32_FORMAT._uint(value, 65535): return false
 	return int(bounds[0])<=int(bounds[2]) and int(bounds[1])<=int(bounds[3])
 
+## A destination area larger than one landing search (공허의 사원 순간 이동
+## 주문서: the whole Land, "임의의 장소로 순간 이동"): clear cells of random small
+## boxes inside it, within the same cell budget.
+const RANDOM_LANDING_TRIES: int=64
+const RANDOM_LANDING_BOX: int=8
+func _random_landing(field: OriginalPlayableField, bounds: Array, refused: Dictionary) -> Dictionary:
+	var generator:=RandomNumberGenerator.new()
+	generator.randomize()
+	for attempt: int in RANDOM_LANDING_TRIES:
+		var x: int=generator.randi_range(int(bounds[0]),int(bounds[2]))
+		var y: int=generator.randi_range(int(bounds[1]),int(bounds[3]))
+		var landing: Dictionary=field.choose_source_landing([x,y,mini(int(bounds[2]),x+RANDOM_LANDING_BOX-1),mini(int(bounds[3]),y+RANDOM_LANDING_BOX-1)],"OWN_FIRST_CLEAR_IN_DECLARED_REGION_V1",RANDOM_LANDING_BOX*RANDOM_LANDING_BOX)
+		if landing.get("ok",false):return landing
+	return refused
+
 func _enter_source_land(land_id: int, bounds: Array, save_changes: Dictionary={}) -> bool:
 	# This branch never yields. Keep existing synchronous consumers/fixtures.
 	return call("_enter_source_land_impl",land_id,bounds,save_changes,false)
+
+## {} except for the few arrival boxes that cover several closed rooms.
+const SCATTERED_LANDING=preload("res://scripts/maps/scattered_landing523.gd")
+func _scattered_landing(proposed: OriginalPlayableField, land_id: int, bounds: Array) -> Dictionary:
+	if SCATTERED_LANDING.box_for(land_id,bounds).is_empty():return {}
+	var random:=RandomNumberGenerator.new()
+	random.randomize()
+	return SCATTERED_LANDING.choose(proposed,land_id,bounds,random)
 
 func _enter_source_land_impl(land_id: int, bounds: Array, save_changes: Dictionary, loading: bool, prioritize_atlases: bool=false) -> bool:
 	problem=""
@@ -1456,7 +1520,9 @@ func _enter_source_land_impl(land_id: int, bounds: Array, save_changes: Dictiona
 		var verified: bool=proposed.configure_verified_catalog(catalog,settings.source_manifest_sha256,land_id,{"attribute_rule":str(settings.get("attribute_rule","client523_attr_bit0")),"allowed_raw_words":settings.allowed_raw_words,"path_search_limit":settings.get("path_search_limit",8192),"aden_inferred_placement_enabled":settings.get("aden_inferred_placement_enabled",true)})
 		mark=FRAME_HITCH.detail_next("land.field_verify",mark)
 		if verified:
-			var landing: Dictionary=proposed.choose_source_landing(bounds,"OWN_FIRST_CLEAR_IN_DECLARED_REGION_V1" if bounds[0]!=bounds[2] or bounds[1]!=bounds[3] else "EXACT_POINT_ONLY")
+			var landing: Dictionary=_scattered_landing(proposed,land_id,bounds)
+			if landing.is_empty():landing=proposed.choose_source_landing(bounds,"OWN_FIRST_CLEAR_IN_DECLARED_REGION_V1" if bounds[0]!=bounds[2] or bounds[1]!=bounds[3] else "EXACT_POINT_ONLY")
+			if landing.get("reason","")=="search_budget_exhausted":landing=_random_landing(proposed,bounds,landing)
 			FRAME_HITCH.detail("land.choose_landing",mark)
 			if landing.get("ok",false):
 				if loading:
@@ -1565,29 +1631,21 @@ func _return_to_aden_impl(save_changes: Dictionary, departure_waive: Array, load
 			if destination.is_empty():
 				_source_travel_busy = false
 				return {"ok":false,"saved":false,"handled":true,"reason":"이 주문서의 귀환 위치를 확인할 수 없습니다."}
-		var arrival_waive: Array = TELEPORT_AREA_WAIVE + START_VILLAGE.ENTRY_WAIVE + destination.get("entry_waive",[])
-		var landing_land: int = int(destination.location.LandID)
-		var catalog: RefCounted=_catalog_for(settings)
-		if catalog!=null:
-			var script: Script=load("res://scripts/maps/current523_source_field.gd")
-			var proposed: OriginalPlayableField=script.new()
-			if proposed.configure_verified_catalog(catalog,settings.source_manifest_sha256,landing_land,{"attribute_rule":str(settings.get("attribute_rule","client523_attr_bit0")),"allowed_raw_words":settings.allowed_raw_words,"path_search_limit":settings.get("path_search_limit",8192),"aden_inferred_placement_enabled":settings.get("aden_inferred_placement_enabled",true)}):
-				var landing: Dictionary=_village_return_point(proposed,int(settings.get("aden_return_radius",8)),destination)
-				if landing.get("ok",false):
-					if loading:
-						var candidate: Node = await _prepare_arrival(world,proposed,settings,landing.source_cell,catalog,false,arrival_waive)
-						if is_instance_valid(candidate):
-							completed=_commit_source_destination(world,proposed,settings.duplicate(true),landing.source_cell,catalog,{},-1,save_changes,candidate,arrival_waive)
-						else: proposed.close()
-					else: completed=_commit_source_destination(world,proposed,settings.duplicate(true),landing.source_cell,catalog,{},-1,save_changes,null,arrival_waive)
-				else:problem=str(landing.reason);proposed.close()
-			else:problem="귀환할 마을의 지도 자료를 불러올 수 없습니다.";proposed.close()
+		completed = await _arrive_at_return(world,destination,save_changes,loading)
+		# A home village this build cannot open must not hold a dead player or a
+		# scroll: 기란 마을 is the return where the original gives none.
+		if not completed and not _last_source_transition.get("uncertain",false) and not _last_source_transition.has("reason") and int(destination.location.ID) != int(START_VILLAGE.LOCATION.ID):
+			var held: String = problem
+			destination = RETURN_DESTINATION.start_village()
+			completed = await _arrive_at_return(world,destination,save_changes,loading)
+			if completed: print("CURRENT523_RETURN_FALLBACK ",held.left(200))
 	elif loading:
 		var landing: Dictionary = _village_return_point(_source_field,int(settings.get("aden_return_radius",8)))
 		if not landing.get("ok",false): problem=str(landing.reason)
 		elif await prepare_same_land(landing.position): completed=_return_within_aden(world,save_changes)
 	else: completed=_return_within_aden(world,save_changes)
 	_source_travel_busy=false
+	if completed and not restart: EVENT_PICTURES.arrive(world)
 	var auto_off: bool = completed and world.player.auto_enabled
 	if auto_off: world.player.set_auto_enabled(false)
 	var result: Dictionary=_last_source_transition.duplicate(true)
@@ -1596,6 +1654,32 @@ func _return_to_aden_impl(save_changes: Dictionary, departure_waive: Array, load
 		"source_location":destination.location.duplicate(true),"native_return_relation_verified":false,
 		"reason":"%s로 귀환했습니다." % str(destination.name) if completed else problem},true)
 	return result
+
+## Opens the destination Land and lands in its village. Synchronous unless
+## `loading`.
+func _arrive_at_return(world: Node, destination: Dictionary, save_changes: Dictionary, loading: bool) -> bool:
+	var arrival_waive: Array = TELEPORT_AREA_WAIVE + START_VILLAGE.ENTRY_WAIVE + destination.get("entry_waive",[])
+	# A dungeon's home village lies on a dungeon Land: only the rules that
+	# describe play inside it are waived, as for its walk-in portal, and the
+	# server's cap on players in a region.
+	if destination.get("in_land_rules",false): arrival_waive += WALK_IN_WAIVE + ["MaxPlayerCountByRegion"]
+	var catalog: RefCounted=_catalog_for(settings)
+	if catalog==null: return false
+	var script: Script=load("res://scripts/maps/current523_source_field.gd")
+	var proposed: OriginalPlayableField=script.new()
+	if not proposed.configure_verified_catalog(catalog,settings.source_manifest_sha256,int(destination.location.LandID),{"attribute_rule":str(settings.get("attribute_rule","client523_attr_bit0")),"allowed_raw_words":settings.allowed_raw_words,"path_search_limit":settings.get("path_search_limit",8192),"aden_inferred_placement_enabled":settings.get("aden_inferred_placement_enabled",true)}):
+		problem="귀환할 마을의 지도 자료를 불러올 수 없습니다.";proposed.close()
+		return false
+	var landing: Dictionary=_village_return_point(proposed,int(settings.get("aden_return_radius",8)),destination)
+	if not landing.get("ok",false):
+		problem=str(landing.reason);proposed.close()
+		return false
+	if not loading: return _commit_source_destination(world,proposed,settings.duplicate(true),landing.source_cell,catalog,{},-1,save_changes,null,arrival_waive)
+	var candidate: Node = await _prepare_arrival(world,proposed,settings,landing.source_cell,catalog,false,arrival_waive)
+	if not is_instance_valid(candidate):
+		proposed.close()
+		return false
+	return _commit_source_destination(world,proposed,settings.duplicate(true),landing.source_cell,catalog,{},-1,save_changes,candidate,arrival_waive)
 
 func _return_within_aden(world: Node,save_changes: Dictionary) -> bool:
 	var landing: Dictionary=_village_return_point(_source_field,int(settings.get("aden_return_radius",8)))

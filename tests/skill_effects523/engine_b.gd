@@ -20,6 +20,9 @@ func spell(id: int, name: String, target: int = 0) -> float: return row("SpellBo
 func as_class(job: String, names: Array, weapon: String) -> void:
 	t.current_job = job
 	t.arrange(names, weapon)
+	if job == "암흑기사": # 다크 스턴 34842 needs a shield
+		t.world.equipped_items["offhand"] = {"name":"검증 방패", "slot":"offhand", "type":"방패"}
+		t.world._invalidate_equipment_static()
 	for school: String in ["water", "earth", "wind", "fire"] if job == "요정" else []:
 		t.catalog.schools["요정"] = school
 		if not t.catalog.school_locked(t.record(names[0])): break
@@ -151,7 +154,7 @@ func success_chances() -> void:
 			["사신", "데스 핸드", 63534], ["암흑기사", "다크 핸드", 65638], ["군주", "엑스칼리버", 6631], ["다크엘프", "쉐도우 스턴", 43312],
 			["마검사", "댄싱 블레이드", 95192], ["마법사", "셰이프 체인지", 47422], ["사신", "데스 브레이커", 62674]]:
 		as_class(entry[0], [entry[1]], "한손검")
-		near(float(t.resolved(entry[1]).status_chance), spell(entry[2], "SpellHitProbabilityBase") / 1000000.0, "%s base chance" % entry[1])
+		near(float(control_row(entry[1]).status_chance), spell(entry[2], "SpellHitProbabilityBase") / 1000000.0, "%s base chance" % entry[1])
 	as_class("기사", ["쇼크 스턴"], "양손검")
 	var target := monster()
 	var shock: Dictionary = t.resolved("쇼크 스턴")
@@ -188,7 +191,8 @@ func resistances() -> void:
 	near(t.skills.status.chance(t.resolved("쉐도우 스턴"), target, t.world), spell(43312, "SpellHitProbabilityMin") / 1000000.0 * float(t.skills.status.rules.get("boss_chance_factor", .35)), "the boss factor stays")
 	as_class("기사", ["팬텀 블레이드"], "양손검")
 	target = monster()
-	t.check(cast_until("팬텀 블레이드", target, func() -> bool: return target.stun_remaining > 0), "팬텀 블레이드 63584 (Stunned) stuns")
+	t.check(cast_until("팬텀 블레이드", target, func() -> bool: return target.taunt_remaining > 0), "팬텀 블레이드 63584 forces its target")
+	t.check(not target.is_stunned() and target.is_silenced(), "ForceFixTarget is no stun although the rows say Stunned")
 
 func sleep_and_one_magic_hit() -> void:
 	as_class("다크엘프", ["쉐도우 슬립"], "이도류")
@@ -296,14 +300,14 @@ func punisher_on_the_target() -> void:
 func run_out_and_healing() -> void:
 	as_class("사신", ["데스 브레이커"], "사이드")
 	var target := monster()
-	t.check(cast_until("데스 브레이커", target, func() -> bool: return target.stun_remaining > 0), "death breaker stuns")
+	t.check(cast_until("데스 브레이커", target, func() -> bool: return target.taunt_remaining > 0), "데스 브레이커 65784 forces its target")
+	t.check(not target.is_stunned() and target.taunt_reach == int(buff(65784, "LimitMaxAttackRange")) and target.taunt_remaining >= 2.0 and target.taunt_remaining <= 6.0, "within one cell for 2-6 s, no stun")
 	target.hp = target.max_hp - 4000
 	t.skills.expire_spells = t.skills.expire_spells.slice(-1)
 	var lost_now: int = t.lost([target], func() -> void:
-		t.pass_time(0.2)
-		target.stun_remaining = 0.0
-		t.pass_time(0.2))[0]
-	t.check(lost_now == int(4000 * spell(63644, "SpellDamagePercentByHP") / 1000000.0), "데스 브레이커 63644 runs when the stun ends: %d" % lost_now)
+		t.pass_time(6.2))[0]
+	t.check(lost_now == int(4000 * spell(63644, "SpellDamagePercentByHP") / 1000000.0), "데스 브레이커 63644 runs when it is over: %d" % lost_now)
+	t.check(cast_until("데스 브레이커", target, func() -> bool: return target.taunt_remaining > 0), "데스 브레이커 again")
 	var before: int = target.hp
 	t.check(t.skills.reference_npc_healing(target, 1000) == 0 and before - target.hp == 300, "a heal turns into its 30%% beyond 100%% as damage: %d" % (before - target.hp))
 
@@ -313,7 +317,6 @@ func reductions_and_elements() -> void:
 	as_class("뇌신", ["썬더 스턴"], "창")
 	var user: Variant = t.world.ai_users.spawn_one()
 	if t.check(user != null, "an AI user to hit"):
-		user.service = null
 		user.damage_reduction = 100
 		user.pvp_reduction = 0
 		user.max_hp = 1000000
@@ -433,13 +436,14 @@ func one_slow_at_a_time() -> void:
 	target.apply_slow(9.0, 0.3)
 	near(speed.call(), 0.3, "a 60 % and a 70 % decrease: 70 %")
 
-## Public tier patches: the original values stay under them.
+## A learned tier runs the debuff rows of its own replacing spell, without the
+## self-made numbers of its public patch.
 func tier_patches_keep_the_original() -> void:
 	as_class("신성검사", ["저지먼트", "저지먼트(디바인)"], "한손검")
 	var target := monster()
 	var before: Array = [hit(target, "melee"), hit(target, "melee", false)]
 	var judgement: Dictionary = t.resolved("저지먼트")
-	t.check(bool(judgement.get("reference_upgrade523", false)) and not judgement.reference_debuff.has("taken") and judgement.reference_debuff.has("status_resistance_6"), "저지먼트(디바인): its patch without a second increase")
+	t.check(bool(judgement.get("reference_upgrade523", false)) and not judgement.has("reference_debuff") and int(judgement.source_kill_debuff.buff_id) == 93244, "저지먼트(디바인) runs on 118024's own debuff alone")
 	t.check(cast_until("저지먼트", target, func() -> bool: return modifier(target, "source_melee_taken_pct") > 0), "저지먼트 lands")
 	t.check(modifier(target, "taken") == 0.0, "no self-made increase on the target")
 	var more: float = 1.0 + modifier(target, "source_melee_taken_pct") / 100.0
@@ -450,21 +454,23 @@ func tier_patches_keep_the_original() -> void:
 	target = monster()
 	t.check(bool(t.resolved("트루 타겟").get("reference_upgrade523", false)), "트루 타겟 (마스터) is on")
 	t.cast("트루 타겟", target)
-	t.check(modifier(target, "reduction") == buff(11001, "DamageReduction"), "트루 타겟 (마스터): 11001's reduction stays: %s" % modifier(target, "reduction"))
-	t.check(modifier(target, "source_melee_evasion") == buff(11001, "MeleeEvasion") and modifier(target, "ac") == 8, "its evasion and the tier's AC")
+	t.check(modifier(target, "reduction") == buff(53782, "DamageReduction"), "트루 타겟 (마스터) 33182: %s" % modifier(target, "reduction"))
+	t.check(modifier(target, "source_melee_evasion") == buff(53782, "MeleeEvasion") and modifier(target, "ac") == 0 and modifier(target, "taken") == 0, "53782's evasion, no self-made AC or increase")
+	near(modifier(target, "source_stun_resistance"), buff(53782, "SpecialResistance", 6) / 10000.0, "53782 stun resistance")
+	near(modifier(target, "source_fear_resistance"), buff(53782, "SpecialResistance", 8) / 10000.0, "53782 fear resistance")
 	t.pass_time(29.0)
 	t.check(modifier(target, "reduction") != 0, "and still 30 s")
 	as_class("다크엘프", ["아머 브레이크", "아머 브레이크 (데스티니)"], "이도류")
 	target = monster()
 	t.check(cast_until("아머 브레이크", target, func() -> bool: return modifier(target, "source_melee_taken_pct") > 0), "아머 브레이크 (데스티니) lands")
-	near(modifier(target, "source_melee_taken_pct"), buff(21643, "AttackedMeleeDamageScaleForArmorBreak") / 10000.0, "아머 브레이크 (데스티니) keeps the original increase")
-	t.check(modifier(target, "taken") == 0.0 and modifier(target, "source_melee_evasion") + modifier(target, "dg") == -14.0, "one increase, the stronger evasion decrease alone")
+	near(modifier(target, "source_melee_taken_pct"), buff(67033, "AttackedMeleeDamageScaleForArmorBreak") / 10000.0, "아머 브레이크 (데스티니) 64133: 67033's increase")
+	t.check(modifier(target, "taken") == 0.0 and modifier(target, "source_melee_evasion") == buff(67033, "MeleeEvasion") and modifier(target, "dg") == 0.0, "one increase, 67033's evasion")
 	as_class("마검사", ["룬 스턴", "룬 스턴(에이스)"], "한손검")
 	var stun: Dictionary = t.resolved("룬 스턴")
-	t.check(stun.status_chance >= spell(95102, "SpellHitProbabilityBase") / 1000000.0 and stun.duration_bounds[1] >= spell(95102, "SpellDebuffMaxDuration") and stun.duration_bounds[0] >= spell(95102, "SpellDebuffMinDuration"), "룬 스턴(에이스) is not weaker than 95102: %s" % [stun.duration_bounds])
+	t.check(is_equal_approx(stun.status_chance, spell(95132, "SpellHitProbabilityBase") / 1000000.0) and stun.duration_bounds == [spell(95132, "SpellDebuffMinDuration"), spell(95132, "SpellDebuffMaxDuration")], "룬 스턴(에이스) 95132: %s" % [stun.duration_bounds])
 
 ## [class, skill, weapon, status timer] of every control a skill puts on.
-const CONTROLS: Array = [["기사", "쇼크 스턴", "양손검", "stun"], ["마검사", "댄싱 블레이드", "한손검", "hold"], ["사신", "데스 핸드", "사이드", "fear"],
+const CONTROLS: Array = [["기사", "쇼크 스턴", "양손검", "stun"], ["마검사", "댄싱 블레이드", "룬소드", "hold"], ["사신", "데스 핸드", "사이드", "fear"],
 	["마법사", "사일런스", "지팡이", "silence"], ["다크엘프", "쉐도우 슬립", "이도류", "sleep"], ["마법사", "슬로우", "지팡이", "slow"], ["마법사", "셰이프 체인지", "지팡이", "poison"],
 	["군주", "카이저", "한손검", "fear"]]
 
@@ -536,7 +542,7 @@ func bosses_keep_their_rules() -> void:
 ## ends: the boss is free most of the time.
 func bosses_are_not_chained() -> void:
 	for entry: Array in [["신성검사", ["세인트 스턴", "세인트 컨퓨즈", "세인트 퍼니셔"], "한손검"], ["기사", ["쇼크 스턴", "블레이드 스턴", "팬텀 블레이드"], "양손검"],
-			["사신", ["데스 브레이커", "데스 핸드"], "사이드"], ["마검사", ["룬 스턴", "댄싱 블레이드"], "한손검"], ["다크엘프", ["쉐도우 스턴", "쉐도우 슬립"], "이도류"]]:
+			["사신", ["데스 브레이커", "데스 핸드"], "사이드"], ["마검사", ["룬 스턴", "댄싱 블레이드"], "룬소드"], ["다크엘프", ["쉐도우 스턴", "쉐도우 슬립"], "이도류"]]:
 		as_class(entry[0], entry[1], entry[2])
 		t.world.skill_cooldowns.clear()
 		t.world.skill_global_cooldown = 0

@@ -3,12 +3,21 @@ const Dismantle=preload("res://scripts/domination/domination_stone_dismantle.gd"
 ## Opt in only with a disposable XDG_DATA_HOME and private extended UI.
 const QA=preload("res://tests/qa_class_selection.gd")
 const Supply=preload("res://scripts/loot/patch523_item_inventory.gd")
+const PRESENCE=preload("res://tests/pack_presence.gd")
+const MARKER="DOMINATION_DISMANTLE_RESULT"
+const EXTENDED=preload("res://scripts/ui/original_ui/source_extended_scene_pack.gd")
+const WINDOW=preload("res://scripts/ui/original_ui/source_main_domination_stone_window.gd")
 var checks:=0
 var failures: Array[String]=[]
 var window: RefCounted
 var world: Node
 
 func _initialize() -> void:
+	if PRESENCE.absent(self,MARKER,"dismantling owned stones on actual Main"):return
+	if EXTENDED._extra_file(WINDOW.TAB_DISMANTLE,WINDOW.DISMANTLE_FILES[WINDOW.TAB_DISMANTLE]).is_empty():
+		print(MARKER," ",JSON.stringify(PRESENCE.skipped({"checks":0,"failures":[]},false,"the Tab_Dismantle record of add-on a9")))
+		quit(0)
+		return
 	if OS.get_environment("TWILIGHT_DISPOSABLE_DOMINATION_TEST")!="1":
 		printerr("Disposable profile required")
 		quit(2)
@@ -74,7 +83,7 @@ func _run() -> void:
 		world._clear_monsters()
 		world.level=93
 		await exercise()
-	print("DOMINATION_DISMANTLE_RESULT ",JSON.stringify({"checks":checks,"failures":failures}))
+	print(MARKER," ",JSON.stringify({"checks":checks,"failures":failures}))
 	world.queue_free()
 	await process_frame
 	quit(0 if failures.is_empty() else 1)
@@ -179,6 +188,7 @@ func exercise() -> void:
 	for item: Dictionary in owned:
 		check(world.item_instances.has(item.instance_id)==(not mixed.has(item.instance_id)),"selected IDs only")
 	await click("_close_requested")
+	check(window._narrow_pack==null and not window._pack.manifest.scenes.has(window.TAB_DISMANTLE),"closing lets the dismantle records go")
 	world._load_game(true)
 	await frames(6)
 	check(int(world.inventory.get(reward,0))==441 and r.is_extra_equipped(equip) and world.item_instances.has(locked),"reload")
@@ -195,3 +205,28 @@ func exercise() -> void:
 	world._load_game(true)
 	await frames(6)
 	check(int(world.inventory.get(reward,0))==447 and r.bag_stones().size()==1 and r.bag_stones()[0].locked,"six persisted, locked stone left")
+	await fuse_then_equip(r,h,origin)
+
+## The odds popup belongs to the registered stones, and a result left without
+## 확인 does not hold the 지배석 tab.
+func fuse_then_equip(r: RefCounted, h: Node, origin: Dictionary) -> void:
+	if not check(Supply.commit(world,[grant(323353,7)],origin),"stones to fuse"):return
+	if not await open_stones(h):return
+	if window._tab!="fusion" and not await click("_select_tab",["fusion"]):return
+	var free: Array=range(window._inventory_stones.size()).filter(func(at: int) -> bool:return not window._inventory_stones[at].locked).slice(0,5)
+	for at: int in free:await click("_inventory_pressed",[at])
+	if not check(window._fusion.size()==5,"five registered: %s"%[window._fusion]):return
+	if not await click("_fusion_probability"):return
+	check(is_instance_valid(window._popup),"the odds of five")
+	await click("_fusion_remove",[4])
+	check(window._fusion.size()==4 and not is_instance_valid(window._popup),"another selection puts the old odds away")
+	var count: int=r.bag_stones().size()
+	if not await click("_merge"):return
+	await frames(10)
+	if not check(not window._result.is_empty() and r.bag_stones().size()==count-3,"four become one"):return
+	if not await click("_select_tab",["power"]):return
+	if not await click("_stone_tapped",[0]):return
+	var pick: int=range(window._inventory_stones.size()).filter(func(at: int) -> bool:return not window._inventory_stones[at].locked)[0]
+	var id: String=window._inventory_stones[pick].instance_id
+	await click("_inventory_pressed",[pick])
+	check(str(r.slot(0).get("instance_id",""))==id,"the tapped stone is worn right after a fusion")

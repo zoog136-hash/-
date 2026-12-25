@@ -17,6 +17,14 @@ const INFO: Array[int]=[8312,7924,6656,6324,5992,4560,4232]
 const BUFF_ON=3148
 const BUFF_OFF=2788
 const BUFF: Array[int]=[BUFF_ON,BUFF_OFF]
+## The title mark and lines, and the two level rules the game applies: 60레벨
+## 이상부터 축복 소모량 감소 (world level_reduction_percent) and 아이템 사용시,
+## 추가 충전 보너스 (charge_multiplier_percent, first row level 85). 아데나 획득
+## 보너스, 자동 충전 기준 설정 and the list's 충 전 have no rule here, so they
+## stay out (드래곤의 용옥 #124662 has no use rule either).
+const CHARGE_BONUS=3516
+const DETAIL: Array[int]=[7040,2404,2024,5292,4932,CHARGE_BONUS]
+const CHARGE_NEEDS_LEVEL="85lv 도달 필요"
 
 class BlessingInput extends RefCounted:
 	var host: WeakRef
@@ -35,6 +43,7 @@ static func source_state(hud: Object) -> Dictionary:
 	var panel: Variant=hud.get("v20_ain_panel")
 	if not state is Dictionary or typeof(state.get("blessing"))!=TYPE_INT or state.blessing<0:return {"ok":false,"code":"source_blessing_actual_integer_required"}
 	if not button is BaseButton or not is_instance_valid(button) or not panel is Control or not is_instance_valid(panel):return {"ok":false,"code":"source_blessing_existing_information_control_required"}
+	var shown: Variant=hud.get("v20_ain_open")
 	var info: Dictionary={}
 	var exp_rate: Variant=state.get("exp_rate")
 	var adena_rate: Variant=state.get("adena_rate")
@@ -45,7 +54,9 @@ static func source_state(hud: Object) -> Dictionary:
 		var orb: int=maxi(0,int(state.get("dragon_orb_remaining",0))) if typeof(state.get("dragon_orb_remaining")) in [TYPE_INT,TYPE_FLOAT] else 0
 		info["buff_on"]=orb>0
 		info["buff_text"]=buff_text(orb)
-	return {"ok":true,"amount":state.blessing,"stage":int(state.get("stage",-1)),"disabled":button.disabled,"info":info,"info_visible":panel.visible and not info.is_empty()}
+		var bonus: int=int(state.get("item_charge_bonus_pct",0))
+		info["bonus_text"]="%d%%" % bonus if bonus>0 else CHARGE_NEEDS_LEVEL
+	return {"ok":true,"amount":state.blessing,"stage":int(state.get("stage",-1)),"disabled":button.disabled,"info":info,"info_visible":bool(shown if shown is bool else panel.visible) and not info.is_empty()}
 
 ## "드래곤의 보호 버프 적용 중 (20일)" as the client's row reads; under a day
 ## in hours.
@@ -109,6 +120,10 @@ static func build(pack: RefCounted, hud: Object, with_icons: bool=true) -> Dicti
 			scope.append_array(BUFF)
 			bindings[BUFF_ON]={"role":"source_text","text":str(state.info.buff_text),"visible":bool(state.info.buff_on)}
 			bindings[BUFF_OFF]={"role":"source_text","text":str(state.info.buff_text),"visible":not bool(state.info.buff_on)}
+		if not allowed is Array or DETAIL.all(func(offset: int) -> bool: return allowed.has(offset)):
+			scope.append_array(DETAIL)
+			for offset: int in [5292,4932]:bindings[offset]={"role":"static_source_text"}
+			bindings[CHARGE_BONUS]={"role":"source_text","text":str(state.info.get("bonus_text",""))}
 	return {"ok":true,"state":state,"icons":icons,"info_in_scope":info_in_scope,"source_node_offsets":[PROJECT],"bindings":{PROJECT:{"role":"project","source_node_offsets":scope,"bindings":bindings}},"partial_source_scene":true,"complete_screen_contract":false}
 
 static func refresh(scene: Node2D, state: Dictionary, info_in_scope: bool, icons: Dictionary={}, previous_stage: int=-1) -> Dictionary:
@@ -138,5 +153,8 @@ static func refresh(scene: Node2D, state: Dictionary, info_in_scope: bool, icons
 				if not result.get("ok",false):return result
 				result=parent.player.set_bound_visible(pair[0],bool(state.info.buff_on)==pair[1])
 				if not result.get("ok",false):return result
+		if state.info.has("bonus_text") and parent.player.source_nodes.has(CHARGE_BONUS):
+			result=parent.player.set_bound_text(CHARGE_BONUS,str(state.info.bonus_text))
+			if not result.get("ok",false):return result
 		result=parent.player.set_bound_visible(172,state.info_visible)
 	return result

@@ -142,7 +142,7 @@ func monster_hits() -> void:
 		forget_rows()
 		ck(kept == kept_values(), name + ": kept values equal new ones")
 	# Counters need original definitions to fire; their lists are compared above.
-	ck(logs["enhanced"].contains("시험 장비 body · 피격 리덕션 7") and not logs["taken off"].contains("시험 장비 body"), "defence invokes fire, and end when the item is taken off")
+	ck(logs["enhanced"].contains("시험 장비 body · 받는 피해 -7") and not logs["taken off"].contains("시험 장비 body"), "defence invokes fire, and end when the item is taken off")
 	ck(logs["enhanced"] != logs["plain"], "an enhancement between hits is real")
 	restore(1)
 	world._stat_memo_begin()

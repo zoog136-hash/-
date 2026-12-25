@@ -19,6 +19,7 @@ const InventoryView=preload("res://scripts/ui/original_ui/source_main_inventory_
 const InventoryImages=preload("res://scripts/ui/original_ui/source_main_inventory_images.gd")
 const QuickslotView=preload("res://scripts/ui/original_ui/source_main_quickslot_view.gd")
 const QuickslotImages=preload("res://scripts/ui/original_ui/source_main_quickslot_images.gd")
+const Alignment=preload("res://scripts/ui/original_ui/source_main_alignment.gd")
 const PrimaryStats=preload("res://scripts/ui/original_ui/source_main_primary_stats.gd")
 const SourceButton=preload("res://scripts/ui/original_ui/source_button.gd")
 const ButtonRouter=preload("res://scripts/ui/original_ui/source_button_router.gd")
@@ -117,6 +118,7 @@ var _blessing_model: Dictionary={}
 var _blessing_mount_attempted: bool=false
 var _blessing_info_in_scope: bool=false
 var _legacy_blessing: Array[Dictionary]=[]
+var _potion_slot: RefCounted
 var _dungeon_controls: RefCounted
 var _workspace_controls: RefCounted
 var _gold: int=0
@@ -148,6 +150,8 @@ var _primary_stats_scene: Node2D
 var _primary_stats_result: Dictionary={}
 var _primary_stats_model: Dictionary={}
 var _primary_stats_attempted: bool=false
+## The player's alignment beside the attack value (null: not mounted yet).
+var _alignment: RefCounted
 var _native_buttons: RefCounted
 var _auto_message: RefCounted
 var _auto_message_scene: Node2D
@@ -346,7 +350,8 @@ func _input(event: InputEvent) -> void:
 		return
 	# The reward selector is modal even when the bag remains visible behind
 	# it. Route its rows, Cancel, and Confirm before the normal bag/chrome.
-	if feature_window_is_open("reward_select"):
+	# Its own quantity keypad (직접입력) lies over it and takes the touches below.
+	if feature_window_is_open("reward_select") and not drop_confirm_is_open():
 		var reward_buttons: Array=[]
 		var chooser: RefCounted=feature_window("reward_select")
 		if item_tooltip_is_open() and _item_tooltip.blocks_point(event.position):
@@ -530,7 +535,14 @@ func _input(event: InputEvent) -> void:
 			if scene!=bag:_collect_native_buttons(scene,candidates)
 	elif _native_button_candidates_needed(event):
 		_collect_native_buttons(_coordinates,candidates)
+	var tip: Variant=_item_tooltip.get("_scene") if item_tooltip_is_open() and _item_tooltip.member==_item_tooltip.MEMBER else null
+	var tip_inside: bool=tip!=null and _item_tooltip.blocks_point(point)
 	var routed: Dictionary=_native_buttons.route(event,point,candidates)
+	# A routed button's touch ends here, so the popup's own outside-tap closer
+	# never sees it: a quest tab left the reward popup over the new page. The
+	# button acts first; a popup it closed or replaced itself is left alone.
+	# (The bag's own detail, ToolTip_HudType_Right, follows the bag's rules.)
+	if routed.get("activated",false) and tip!=null and not tip_inside and _item_tooltip.get("_scene")==tip:close_item_tooltip()
 	var page_input: bool=not routed.get("handled",false) and character_is_open() and not npc_dialogue_is_open() and _character_view.route_nickname_page(event)
 	if routed.get("handled",false) or page_input or character_inside or npc_dialogue_is_open():get_viewport().set_input_as_handled()
 
@@ -566,8 +578,29 @@ func _chrome_cover_at(hud: Node, point: Vector2) -> bool:
 	for property: String in ["detail_window","companion_window","workspace"]:
 		var overlay: Variant=hud.get(property)
 		if overlay is Control and SourceButton._control_contains(overlay,point):return true
+	return window_covers_point(point)
+
+## True when an open original window lies over `point`: a pressed control or
+## panel of it, or the full-screen background of a window that hides the field.
+func window_covers_point(point: Vector2) -> bool:
+	if not is_instance_valid(_coordinates):return false
 	for scene: Node in _coordinates.get_children():
-		if scene is CanvasItem and scene.z_as_relative and scene.z_index>=CHROME_Z_LIMIT and _window_covers_point(scene,point):return true
+		if scene is CanvasItem and scene.z_as_relative and scene.z_index>=CHROME_Z_LIMIT and (_window_covers_point(scene,point) or _window_fills_screen_at(scene,point)):return true
+	return false
+
+## Full-screen original windows (상점, 변신, 문양, 거래소 ...) draw one picture
+## over the whole design screen (Img_bg1, 1600x675). Their scenes declare no
+## touch area there, so the empty parts let a press reach the hidden HUD.
+func _window_fills_screen_at(node: Node, point: Vector2) -> bool:
+	if node.is_queued_for_deletion() or node is Viewport or (node is CanvasItem and not node.is_visible_in_tree()):return false
+	if node.has_meta("source_image"):
+		var picture: Variant=node.get_meta("source_image")
+		if is_instance_valid(picture) and picture is Control and picture.is_visible_in_tree():
+			var shown: Rect2=picture.get_global_transform_with_canvas()*Rect2(Vector2.ZERO,picture.size)
+			var screen: Vector2=(_coordinates.get_global_transform_with_canvas()*Rect2(Vector2.ZERO,_design_size)).size
+			if shown.size.x>=screen.x-1.0 and shown.size.y>=screen.y-1.0 and shown.has_point(point):return true
+	for child: Node in node.get_children():
+		if _window_fills_screen_at(child,point):return true
 	return false
 
 static func _window_covers_point(node: Node, point: Vector2) -> bool:
@@ -988,6 +1021,7 @@ func set_system_message_priority(priority: int, routing_basis: Dictionary) -> Di
 func refresh_system_message() -> Dictionary:
 	if _refine_outcome_scene()!=null:
 		if is_instance_valid(_system_message_scene):_system_message_scene.hide()
+		_back_system_message("")
 		var previous_label: Object=_legacy_message.get_ref() if _legacy_message!=null else null
 		if previous_label!=null:previous_label.hide()
 		return {"ok":true,"handled":true,"covered_by_refine_outcome":true}
@@ -1001,6 +1035,7 @@ func refresh_system_message() -> Dictionary:
 		if is_instance_valid(_system_message_scene) and _system_message_result.get("ok",false):
 			_place_system_message()
 			_system_message_scene.show()
+			_back_system_message(current.text)
 		_system_message_result["priority_routing"]=_system_message_routing.duplicate(true)
 		return _system_message_result.duplicate(true)
 	_system_message_model=model
@@ -1030,6 +1065,7 @@ func refresh_system_message() -> Dictionary:
 	_system_message_scene.z_index=SYSTEM_MESSAGE_Z
 	_place_system_message()
 	_system_message_scene.show()
+	_back_system_message(current.text)
 	var label: Object=_legacy_message.get_ref() if _legacy_message!=null else null
 	if label!=null:label.visible=false
 	_system_message_result={"ok":true,"handled":true,"priority":_system_message_priority,"priority_routing":_system_message_routing.duplicate(true),"text":current.text,"existing_timer_retained":true,"off_animation_played":false,"partial_source_scene":true,"complete_screen_contract":false,"game_state_written":false}
@@ -1041,6 +1077,52 @@ func refresh_system_message() -> Dictionary:
 func _place_system_message() -> void:
 	var drop: float=ENCHANT_MESSAGE_DROP if _system_message_rendered_priority==2 and enchant_window_is_open() else 0.0
 	_system_message_scene.position=_system_message_home+Vector2(0.0,drop)
+
+## The message text has no ground of its own and lay unreadable over a window's
+## texts. Over an open window it stands on the band of the client's general
+## notice (Common_SystemMessage Img_BG, 600 x 30).
+var _message_band: Node2D
+var _message_band_text: String=""
+
+func _back_system_message(text: String) -> void:
+	if text.is_empty() or not any_window_open():
+		if is_instance_valid(_message_band):
+			_message_band.hide()
+			_message_band.queue_free()
+		_message_band=null
+		return
+	if not is_instance_valid(_message_band):
+		if not _pack.manifest.get("scenes",{}).has(LOOT_NOTICE):return
+		var scene:=Scene.new()
+		if not scene.configure_nodes(_pack,LOOT_NOTICE,[124,668],{668:{"role":"consume","touch_enabled":false}}).get("ok",false):
+			scene.free()
+			return
+		_coordinates.add_child(scene)
+		scene.z_index=SYSTEM_MESSAGE_Z
+		# Authored at alpha 76 for the open field. TWILIGHT 근사: nearly solid
+		# here, or the window's text under it is still read into the message.
+		scene.modulate.a=3.0
+		_message_band=scene
+		_message_band_text=""
+	_message_band.show()
+	if text==_message_band_text and _message_band.get_meta("at",Vector2.INF)==_system_message_scene.position:return
+	var node: Node2D=_system_message_scene.source_nodes.get(SystemMessage.TEXT_OFFSET)
+	var label: Variant=node.get_meta("source_text") if is_instance_valid(node) and node.has_meta("source_text") else null
+	if not is_instance_valid(label):
+		_message_band.hide()
+		return
+	_message_band_text=text
+	_message_band.set_meta("at",_system_message_scene.position)
+	var block: Rect2=label.source_block()
+	var to_window: Transform2D=(_coordinates as Node2D).global_transform.affine_inverse()*(label as Node2D).global_transform
+	var centre: Vector2=to_window*block.get_center()
+	# Wider and taller only for a long or several-line message.
+	_message_band.scale=Vector2(maxf(1.0,(block.size.x+80.0)/600.0),maxf(1.0,(block.size.y+8.0)/30.0))
+	_message_band.position=centre-(_message_band.source_nodes[124] as Node2D).position*_message_band.scale
+	# Under the text: both stand at SYSTEM_MESSAGE_Z. A band already before the
+	# text stays; moving it to the text's place would put it over the text.
+	var at: int=_system_message_scene.get_index()
+	if _message_band.get_index()>at:_coordinates.move_child(_message_band,at)
 
 func show_collection_notice(title: String, effects: String = "", finished: Callable = Callable()) -> bool:
 	var result: Dictionary = preload("res://scripts/ui/original_ui/source_main_collection_notice.gd").mount(_pack,_coordinates,title,effects)
@@ -1058,6 +1140,7 @@ func clear_collection_notice() -> void:
 
 func _system_message_failed(reason: Dictionary) -> Dictionary:
 	if is_instance_valid(_system_message_scene):_system_message_scene.hide()
+	_back_system_message("")
 	var label: Object=_legacy_message.get_ref() if _legacy_message!=null else null
 	if label!=null:label.visible=_legacy_message_visible
 	_system_message_result=reason.duplicate(true)
@@ -1117,6 +1200,10 @@ func source_blessing_control_availability() -> Array:
 	var values: Array=[]
 	for record: Dictionary in _legacy_blessing:values.append(record.visible)
 	return values
+
+## The original 아인하사드의 축복 balloon (with its rates) is on the HUD.
+func source_blessing_balloon_ready() -> bool:
+	return is_instance_valid(_blessing_scene) and _blessing_info_in_scope
 
 func source_blessing_status() -> Dictionary:
 	return _blessing_result.duplicate(true)
@@ -1256,7 +1343,7 @@ func inventory_covered_at(viewport_point: Vector2) -> bool:
 			continue
 		if not scene is CanvasItem or scene==tip:continue
 		var z: int=(scene as CanvasItem).z_index
-		if z>=CHROME_Z_LIMIT and (z>bag_z or (z==bag_z and after)) and _window_covers_point(scene,viewport_point):return true
+		if z>=CHROME_Z_LIMIT and (z>bag_z or (z==bag_z and after)) and (_window_covers_point(scene,viewport_point) or _window_fills_screen_at(scene,viewport_point)):return true
 	return false
 
 ## True while no other original window lies above the open bag.
@@ -1271,7 +1358,7 @@ func inventory_is_topmost() -> bool:
 			after=true
 			continue
 		# Passing notices are drawn over every window and are not windows.
-		if is_same(scene,_system_message_scene) or is_same(scene,_loot_notice) or is_same(scene,_collection_notice):continue
+		if is_same(scene,_system_message_scene) or is_same(scene,_message_band) or is_same(scene,_loot_notice) or is_same(scene,_collection_notice) or (_siege_hud!=null and is_same(scene,_siege_hud.notice())):continue
 		if not scene is CanvasItem or scene.is_queued_for_deletion() or not (scene as CanvasItem).is_visible_in_tree():continue
 		var z: int=(scene as CanvasItem).z_index
 		if z>=CHROME_Z_LIMIT and (z>bag_z or (z==bag_z and after)):return false
@@ -1366,7 +1453,7 @@ func _inventory_model_signature(include_selection: bool=true, include_header: bo
 			count=text.get_slice(" · ",text.get_slice_count(" · ")-1)
 		elif state is Dictionary:
 			count=[state.get("carried_points",state.get("current_weight")),state.get("max_weight"),state.get("carrying_capacity")]
-	return hash([bag.get("inventory_grid_dirty"),bag.get("inventory_list_rebuilds"),bag.get("native_quantity_revision"),bag.get("category_filter"),bag.get("selected_item") if include_selection else null,bag.get("item_notice_revision") if include_selection else null,bag.get("detail_active"),search.text if search is LineEdit else "",grid.columns if grid is GridContainer else 0,state.get("gold") if include_header and state is Dictionary else null,count,state.get("equipped_items") if state is Dictionary else null,state.get("equipped_ammo") if state is Dictionary else null,state.get("item_locks") if state is Dictionary else null])
+	return hash([bag.get("inventory_grid_dirty"),bag.get("inventory_list_rebuilds"),bag.get("native_quantity_revision"),bag.get("category_filter"),bag.get("selected_item") if include_selection else null,bag.get("item_notice_revision") if include_selection else null,bag.get("detail_active"),search.text if search is LineEdit else "",grid.columns if grid is GridContainer else 0,state.get("gold") if include_header and state is Dictionary else null,count,state.get("equipped_items") if state is Dictionary else null,state.get("equipped_ammo") if state is Dictionary else null,state.get("item_locks") if state is Dictionary else null,bag.call("extra_worn") if bag.has_method("extra_worn") else null])
 
 ## --- Original 523 domination stone window (source_main_domination_stone_window)
 var _domination_window: RefCounted
@@ -1624,6 +1711,7 @@ const FEATURE_WINDOW_PATHS={
 	"guardian_enchant":"res://scripts/ui/original_ui/source_main_guardian_enchant_window.gd",
 	"weapon_mastery":"res://scripts/ui/original_ui/source_main_mastery_window.gd",
 	"schedule":"res://scripts/ui/original_ui/source_main_schedule_window.gd",
+	"clan_raid":"res://scripts/ui/original_ui/source_main_clan_raid_window.gd",
 	"attendance":"res://scripts/ui/original_ui/source_main_attendance_window.gd",
 	"post":"res://scripts/ui/original_ui/source_main_post_window.gd",
 	"pass":"res://scripts/ui/original_ui/source_main_pass_window.gd",
@@ -1649,6 +1737,7 @@ const FEATURE_WINDOW_PATHS={
 	"gacha_craft":"res://scripts/ui/original_ui/source_main_gacha_craft_window.gd",
 	"combat_log":"res://scripts/ui/original_ui/source_main_combat_log.gd",
 	"elf_defense":"res://scripts/ui/original_ui/source_main_elf_defense_window.gd",
+	"siege":"res://scripts/ui/original_ui/source_main_siege_window.gd",
 }
 var _feature_windows: Dictionary={}
 var _awakening_review_pack: RefCounted
@@ -1810,14 +1899,21 @@ func feature_window_available(key: String) -> bool:
 func feature_window(key: String) -> RefCounted:
 	return _feature_windows.get(key)
 
-## The windows that open the 합성 확률 popup over themselves.
-const PROBABILITY_OWNERS: Array[String]=["skill_cards","card_fusion"]
+## The windows that open their original 확률 popup over themselves; the 던전
+## window's 오림 hero popup, the 작위 result letter and the 연마 result clip are
+## modal the same way.
+const PROBABILITY_OWNERS: Array[String]=["skill_cards","card_fusion","emblems","titles","card_change","forge"]
 
 func _probability_owner() -> RefCounted:
+	if _change_window!=null and _change_window.probability_scene()!=null:return _change_window
 	for key: String in PROBABILITY_OWNERS:
 		var window: Variant=_feature_windows.get(key)
 		if window!=null and window.has_method("probability_scene") and window.probability_scene()!=null:return window
-	return null
+	if _dungeon_window!=null and _dungeon_window.probability_scene()!=null:return _dungeon_window
+	if orim_result_is_open():return _orim_result_window
+	# 오림의 흔적's card choice opens its 확률 and 시너지 popups the same way.
+	if _orim_skill_window!=null and _orim_skill_window.probability_scene()!=null:return _orim_skill_window
+	return _orim_run_hud if _orim_run_hud!=null and _orim_run_hud.probability_scene()!=null else null
 
 ## That popup's scene, null while it is closed.
 func _probability_scene() -> Node2D:
@@ -1857,6 +1953,14 @@ func modal_owns_pointer() -> bool:
 ## Refreshes an open feature window after its game state changed.
 func refresh_feature_window(key: String) -> Dictionary:
 	return _feature_windows[key].refresh() if feature_window_is_open(key) else {"ok":true,"handled":false}
+
+## True while a feature window shows its own craft page: the finished craft
+## stays there instead of opening the 제작 window.
+func crafts_in_place() -> bool:
+	for name: String in _feature_windows:
+		var window: RefCounted=_feature_windows[name]
+		if window.is_open() and window.has_method("crafts_in_place") and window.crafts_in_place():return true
+	return false
 
 func close_feature_windows(except: String="") -> void:
 	for name: String in _feature_windows:
@@ -2084,6 +2188,10 @@ func _teleport_closed(arrived: bool) -> void:
 	var hud: Node=_hud.get_ref() if _hud!=null else null
 	if hud!=null and hud.has_method("_close_workspace"):hud.call("_close_workspace")
 
+## A tab of the open map (하딘's window over it hands its other tabs back).
+func world_map_tab(name: String) -> Dictionary:
+	return _world_map._bindings.map_tab_pressed(name) if world_map_is_open() else _fail("source_world_map_not_open")
+
 func back_from_hadin_map() -> bool:
 	if not _teleport_over_world_map:return false
 	close_teleport_window()
@@ -2308,6 +2416,96 @@ func orim_skill_choice_is_open() -> bool:
 func close_orim_skill_choice() -> void:
 	if _orim_skill_window!=null:_orim_skill_window.close()
 
+## --- Original 523 result of an ended 오림의 흔적 run (source_main_orim_result_window)
+var _orim_result_window: RefCounted
+
+## False without the original scenes: the caller keeps its message.
+func orim_result_ready() -> bool:
+	if _orim_result_window==null and _pack!=null:
+		var window=(load("res://scripts/ui/original_ui/source_main_orim_result_window.gd") as Script).new()
+		_window_problems["orim_result_window"]=window.configure(_pack,_hud.get_ref())
+		if _window_problems["orim_result_window"].get("ok",false):_orim_result_window=window
+	return _orim_result_window!=null and is_instance_valid(_coordinates)
+
+## `result`: dungeon_play.orim_result. `closed` runs once, when the player closes it.
+func show_orim_result(result: Dictionary, closed: Callable) -> Dictionary:
+	if not orim_result_ready():return _window_problem("orim_result_window")
+	return _orim_result_window.open(_coordinates,result,closed)
+
+func orim_result_is_open() -> bool:
+	return _orim_result_window!=null and _orim_result_window.is_open()
+
+func close_orim_result() -> void:
+	if orim_result_is_open():_orim_result_window.close()
+
+## --- The screen of a running 오림의 흔적 (source_orim_run_hud) -----------------
+## While it is on, the parts of the HUD that the original screen lies over or
+## that do nothing in the run are not drawn (TWILIGHT 근사: no 523 table lists
+## them; the original help picture Img_Tooltip_TracesOrim02 "자동으로 스킬 시전!
+## 이동만 조작 가능!" shows the skill slots in the place of the quick slots and no
+## combat button). Only the drawing changes: quick slot contents, settings and
+## every rule stay as they are, and all of it comes back when the run ends.
+const OrimRunHud=preload("res://scripts/ui/original_ui/source_orim_run_hud.gd")
+var _orim_run_hud: RefCounted
+var _orim_run: bool=false
+var _orim_vitals: Dictionary={}
+## TWILIGHT's own parts hidden with them: [[weakref, property, value before]].
+var _orim_hidden: Array=[]
+
+## `info`: dungeon_play.orim_status() of the running run, {} without one.
+## Not handled -> the caller keeps its own panel.
+func show_orim_run(world: Node, info: Dictionary) -> Dictionary:
+	if not is_instance_valid(_coordinates) or _pack==null:return {"ok":false,"handled":false}
+	if _orim_run_hud==null:
+		if info.is_empty():return {"ok":true,"handled":false}
+		_orim_run_hud=OrimRunHud.new()
+		_orim_run_hud.configure(_pack)
+	var on: bool=_orim_run_hud.update(_coordinates,world,info)
+	if on!=_orim_run:
+		_orim_run=on
+		_orim_vitals={}
+		_apply_orim_run()
+	if on:_show_orim_vitals(info)
+	return {"ok":on,"handled":on,"code":_orim_run_hud.problem}
+
+func orim_run_is_shown() -> bool:
+	return _orim_run
+
+## The hero's own HP and SP in the HUD's gauges. SP is the constant of
+## OrimsTrailCharacter.Sp: no table says what spends it.
+func _show_orim_vitals(info: Dictionary) -> void:
+	var shown: Dictionary={"hp":int(info.hp),"max_hp":int(info.max),"mp":int(info.get("sp",0)),"max_mp":int(info.get("sp",0)),"level":0}
+	if shown==_orim_vitals or not is_instance_valid(_char_scene):return
+	_orim_vitals=shown
+	_char_result=Vitals.refresh_char_info(_char_scene,shown,Vitals.CharField.HP|Vitals.CharField.MP,_char_result.get("values",{}))
+
+## Also called by every part of the HUD that is mounted while a run is shown.
+func _apply_orim_run() -> void:
+	var shown: bool=not _orim_run
+	if _combat!=null and is_instance_valid(_combat_scene):_combat.hold_actions(_combat_scene,_orim_run)
+	if _quickslot_view!=null:_quickslot_view.set_shown(shown)
+	for scene: Variant in [_wallet_scene,_blessing_scene]:
+		if is_instance_valid(scene):scene.visible=shown
+	if is_instance_valid(_map_name_scene) and _map_name_scene.source_nodes.has(MainMap.CHANGE_CARD_PROJECT):_map_name_scene.set_bound_visible(MainMap.CHANGE_CARD_PROJECT,shown)
+	if is_instance_valid(_char_scene):
+		var badge: Variant=_char_scene.source_nodes.get(Vitals.CLASS_PROJECT)
+		if is_instance_valid(badge):badge.visible=shown or not _orim_run_hud.has_portrait()
+		if shown:_char_result=Vitals.refresh_char_info(_char_scene,_char_values)
+	for entry: Array in _orim_hidden:
+		var control: Object=entry[0].get_ref()
+		if control!=null:control.set_indexed(entry[1],entry[2])
+	_orim_hidden.clear()
+	var hud: Node=_hud.get_ref() if _hud!=null else null
+	if shown or hud==null:return
+	var layer: Variant=hud.get("v20_layer")
+	# The page numbers of the quick slots, the potion beside the HP gauge and the
+	# combat log (its text only: its visibility is a setting).
+	for part: Array in [[layer.get_node_or_null("Quickslots") if layer is Node else null,"visible",false],[hud.get("v20_potion_button"),"visible",false],
+			[hud.get("v20_potion_count"),"visible",false],[hud.get("log_label"),"self_modulate:a",0.0]]:
+		if not part[0] is CanvasItem or not is_instance_valid(part[0]):continue
+		_orim_hidden.append([weakref(part[0]),NodePath(part[1]),part[0].get_indexed(NodePath(part[1]))])
+		part[0].set_indexed(NodePath(part[1]),part[2])
+
 ## --- Original 523 menu tiles (source_main_menu_tiles): picture only.
 var _menu_tiles: RefCounted
 var _full_menu_shell: Node2D
@@ -2515,6 +2713,7 @@ func update_map_name(map_name: String) -> Dictionary:
 	# of the map name, zone text and card shortcut mounted above.
 	_mount_main_project(MainMap.MINIMAP_PROJECT,_map_bindings.build_memory_button())
 	sync_legacy_visibility()
+	if _orim_run:_apply_orim_run()
 	return _map_name_result.duplicate(true)
 
 func update_player(level: int, hp: int, max_hp: int, mp: int, max_mp: int, experience_value: int, exp_need: int, gold: int) -> Dictionary:
@@ -2540,19 +2739,45 @@ func apply_player_values(level: int, hp: int, max_hp: int, mp: int, max_mp: int,
 		if not _exp_mount_attempted or last_result.get("ok",false):_mount_exp()
 	elif exp_changed:last_result=Vitals.refresh_exp(_exp_scene,_exp_value,_exp_need)
 	if is_instance_valid(_char_scene):
-		if changed!=0:_char_result=Vitals.refresh_char_info(_char_scene,_char_values,changed,_char_result.get("values",{}))
+		# The gauges show the 오림 hero while his run is on; the character's own
+		# values are kept above and written back at its end.
+		if changed!=0 and not _orim_run:_char_result=Vitals.refresh_char_info(_char_scene,_char_values,changed,_char_result.get("values",{}))
 	elif not _char_mount_attempted and _pack.manifest.get("scenes",{}).has(Vitals.CHAR_MEMBER):
 		_mount_char_info()
 		_sync_chrome("char")
+		if _orim_run:
+			_orim_vitals={}
+			_apply_orim_run()
 	if not _core_attempted:_mount_core_controls()
 	# Subsequent attack/defence changes are published by set_character_state.
 	if first:refresh_primary_stats()
 	if gold_changed:_refresh_wallet(true)
 
+## Hud_CharInfo's alignment icon and number, read with every full publish and
+## with the AI users' once-a-second name refresh (a purple name runs out);
+## nothing is written while both are unchanged.
+func refresh_alignment() -> void:
+	var hud: Node=_hud.get_ref() if _hud!=null else null
+	var world: Node=hud.get_parent() if hud!=null else null
+	var users: Variant=world.get("ai_users") if world!=null else null
+	if not is_instance_valid(_char_scene) or not users is Object or not users.get("state") is Object:return
+	var value: int=users.state.alignment("player")
+	var purple: bool=users.state.is_purple("player")
+	if _alignment==null:
+		_alignment=Alignment.new()
+		_alignment.mount(_coordinates,_pack,HEADER,HEADER_PROJECT)
+		_alignment.show_value(value,purple)
+		# Without the records the HUD stays as it was; said once.
+		if not _alignment.problem.is_empty():print("ALIGNMENT_HUD not shown: ",_alignment.problem)
+		return
+	_alignment.show_value(value,purple)
+
 func refresh_primary_stats() -> Dictionary:
+	refresh_alignment()
 	var owned_before: bool=_chrome_owned("stats")
 	var result: Dictionary=_refresh_primary_stats()
 	if _chrome_owned("stats")!=owned_before:_sync_chrome("stats")
+	if _combat!=null:_combat.show_attack_picture(_combat_scene,bool(_primary_stats_model.get("ranged",false)))
 	return result.duplicate(true)
 
 func _refresh_primary_stats() -> Dictionary:
@@ -2626,6 +2851,7 @@ func _refresh_wallet(gold_changed: bool, diamonds_changed: bool=false) -> void:
 		return
 	_coordinates.add_child(scene)
 	_wallet_scene=scene
+	scene.visible=not _orim_run
 	_wallet_result={"ok":true,"source":Wallet.MEMBER,"source_parent":HEADER,"source_project":1540,"partial_source_scene":true,"complete_screen_contract":false,"game_state_written":false}
 	_sync_chrome("wallet")
 
@@ -2634,6 +2860,19 @@ func _wallet_info() -> Dictionary:
 	var hud: Node=_hud.get_ref() if _hud!=null else null
 	if hud!=null and hud.has_method("open_currency_info"):hud.call("open_currency_info")
 	return {"ok":true}
+
+## Hud_AutoSlot (the HP potion slot) beside the wallet, over the HUD's own slot.
+func refresh_potion_slot() -> void:
+	var hud: Node=_hud.get_ref() if _hud!=null else null
+	if hud==null or not is_instance_valid(_coordinates) or not hud.get("v20_potion_count") is Label:return
+	if _potion_slot==null:
+		_potion_slot=preload("res://scripts/ui/original_ui/source_main_potion_slot.gd").new()
+		var header: Dictionary=_pack.layout_source(HEADER)
+		var place: Dictionary=Scene._node_at_offset(header.get("nodeTree",{}),1540) if header.get("_source_sha256")==HEADER_SHA else {}
+		if place.is_empty():return
+		var at: Array=place.options.nodeOptions.position
+		if _potion_slot.mount(_pack,_coordinates,hud,Vector2(at[0],at[1])):_sync_chrome("potion")
+	_potion_slot.refresh(hud.v20_potion_count.text,int(hud.get("_v20_potion_icon_shown")))
 
 func _refresh_blessing(hud: Node) -> void:
 	var state: Dictionary=Blessing.source_state(hud)
@@ -2677,6 +2916,7 @@ func _refresh_blessing(hud: Node) -> void:
 	_blessing_scene=scene
 	_blessing_model=state
 	_blessing_info_in_scope=contract.info_in_scope
+	scene.visible=not _orim_run
 	_blessing_result={"ok":true,"amount_connected":true,"information_entry_connected":true,"rate_fields_connected":_blessing_info_in_scope,"source_parent":HEADER,"source_project":1540,"partial_source_scene":true,"complete_screen_contract":false,"icon_stage_connected":_blessing_icons.has(state.stage),"game_state_written":false}
 	sync_legacy_visibility()
 
@@ -2718,6 +2958,7 @@ func _mount_core_controls() -> void:
 	_core_attempted=true
 	var hud: Node=_hud.get_ref() if _hud!=null else null
 	if hud==null:return
+	refresh_potion_slot()
 	var world: Node=hud.get_parent()
 	if _pack.manifest.get("scenes",{}).has(Combat.PAD):
 		_combat=Combat.new()
@@ -2728,6 +2969,8 @@ func _mount_core_controls() -> void:
 			if _combat_result.get("ok",false):
 				_combat_scene=_combat_result.scene
 				_combat_owns_pickup=_combat_scene.get("source_nodes").has(Combat.PICKUP_BUTTON)
+				_combat.refresh_presented(_combat_scene)
+				_combat.show_attack_picture(_combat_scene,bool(_primary_stats_model.get("ranged",false)))
 				_combat_result.erase("scene")
 		else:
 			_combat_result=configured
@@ -2747,6 +2990,7 @@ func _mount_core_controls() -> void:
 				_mount_death_alarm(hud)
 		else:_menu_result=configured
 	sync_legacy_visibility()
+	if _orim_run:_apply_orim_run()
 
 func _mount_main_project(offset: int, contract: Dictionary) -> Dictionary:
 	if not contract.get("ok",false):return contract
@@ -2815,6 +3059,22 @@ func _mount_death_alarm(hud: Node) -> void:
 
 func death_alarm() -> RefCounted:
 	return _death_alarm
+
+## 켄트 성 공성전 on the HUD (source_main_siege_hud), made for the first siege.
+var _siege_hud: RefCounted
+func siege_hud() -> RefCounted:
+	return _siege_hud
+
+## True while the original siege time bar is on the screen.
+func refresh_siege(now: Dictionary,room: bool) -> bool:
+	if _siege_hud==null:
+		if now.is_empty() or _pack==null or _hud==null:return false
+		_siege_hud=preload("res://scripts/ui/original_ui/source_main_siege_hud.gd").new(_pack,_hud.get_ref())
+	var alarm: bool=_death_alarm!=null and _death_alarm.last_state.get("shown",false)
+	return _siege_hud.refresh(now,_menu_scene if is_instance_valid(_menu_scene) else null,_coordinates if is_instance_valid(_coordinates) else null,room,alarm)
+
+func show_siege_end(words: String) -> bool:
+	return _siege_hud!=null and _siege_hud.show_end(words,_coordinates if is_instance_valid(_coordinates) else null)
 
 func refresh_inventory_notice() -> void:
 	if _menu!=null:_menu.refresh_inventory_notice(_menu_scene)
@@ -2941,6 +3201,8 @@ func _notification(what: int) -> void:
 
 func release(restore_legacy: bool=true) -> void:
 	_restore_legacy=restore_legacy
+	show_orim_run(null,{})
+	close_orim_result()
 	if not restore_legacy: sync_full_menu_header(false)
 	if _pack!=null and _pack.has_method("cancel_menu_warmup"):_pack.cancel_menu_warmup()
 	discard_parked_symbol()
@@ -3041,6 +3303,9 @@ func _capture_legacy_chrome(hud: Node, previous: Variant) -> void:
 	var layer: Variant=hud.get("v20_layer")
 	var status: Node=layer.get_node_or_null("StatusPanel") if layer is Node else null
 	var specs: Array=[
+		# Hud_QuickSlot_All has no 사냥 / 기록 / 설정 button there: without a
+		# picture they took touches unseen. The menu and Btn_Chat open them.
+		["system_shortcuts",layer.get_node_or_null("SystemShortcuts") if layer is Node else null,"quickslots","visible"],
 		# Hud_CharInfo shows the level in its class badge and opens the character
 		# window from Btn_Status; the original HUD has no name or panel backdrop.
 		["status_panel",status,"char","self_alpha"],
@@ -3051,6 +3316,9 @@ func _capture_legacy_chrome(hud: Node, previous: Variant) -> void:
 		["stat_text",hud.get("v20_stat_text"),"stats","visible"],
 		# Hud_PayLayout diamond/adena.
 		["currency",hud.get("currency_readout"),"wallet","visible"],
+		# Hud_AutoSlot: the potion's picture and count.
+		["potion_button",hud.get("v20_potion_button"),"potion","visible"],
+		["potion_count",hud.get("v20_potion_count"),"potion","visible"],
 		# Hud_TopMenu store/bag/skill/quest/all. The world map stays reachable
 		# from the original Btn_All menu (its 월드맵 tile).
 		["main_shortcuts",layer.get_node_or_null("MainShortcuts") if layer is Node else null,"menu","visible"]
@@ -3064,10 +3332,12 @@ func _capture_legacy_chrome(hud: Node, previous: Variant) -> void:
 
 func _chrome_owned(owner: String) -> bool:
 	match owner:
+		"quickslots":return _quickslot_view!=null and _quickslot_view.is_open()
 		"char":return is_instance_valid(_char_scene)
 		"stats":return is_instance_valid(_primary_stats_scene) and _primary_stats_scene.visible
 		"wallet":return is_instance_valid(_wallet_scene)
 		"menu":return is_instance_valid(_menu_scene)
+		"potion":return _potion_slot!=null and _potion_slot.is_mounted()
 	return false
 
 static func _apply_legacy_chrome(record: Dictionary, owned: bool) -> void:

@@ -110,7 +110,7 @@ func prepare(spot_id: int, identities: Array, _buff_ids: Array = []) -> Dictiona
 		return _fail(catalog.error)
 	var inspection: Dictionary = inspect_for_start(spot_id, identities)
 	if not inspection.get("static_conditions_met", false):
-		return _fail("원본 카드 수·소유·계열·등급·스킬각성 조건 미충족")
+		return _fail("%s 카드 %d장이 필요합니다 (스킬 각성 5레벨 이상, 장소 등급 조건)" % [{1:"변신",2:"마법인형",98:"성물"}.get(int(inspection.get("spot",{}).get("BuffCardDeckID",0)),""),int(inspection.get("spot",{}).get("CardCount",1))])
 	var spot: Dictionary = inspection.spot
 	if identities.size()!=int(spot.CardCount) or (int(spot.CardCount)==1 and int(spot.BuffCardDeckID) not in [2,98]) or (int(spot.CardCount)==4 and int(spot.BuffCardDeckID)!=1) or int(spot.CardCount) not in [1,4]:
 		return _fail("원본 장소의 계열·필요 카드 수를 확인하세요")

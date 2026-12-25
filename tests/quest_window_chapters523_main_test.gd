@@ -14,7 +14,13 @@ extends SceneTree
 ##    quest of that chapter (more than the old 60) and nothing else,
 ##  - a touch on another chapter's button lists that chapter's quests; a
 ##    touch on a locked chapter changes nothing,
-##  - bHideUntilGetReward and other-server quests are not listed.
+##  - bHideUntilGetReward and other-server quests are not listed,
+##  - the reward information popup takes the touches on it after the window
+##    rebuilt its scene (a covered 보상 받기 claimed its quest), and a touch
+##    on another tab closes it.
+## Audit 2026-12-24: tab icons and new marks, experience and card rewards,
+## the quest's own story, the 업적 page, the selected row's mark, and a press
+## that changes only its rows, texts and slots (the window's scene stays).
 const PRESENCE = preload("res://tests/pack_presence.gd")
 const QA = preload("res://tests/qa_class_selection.gd")
 const QUEST_WINDOW = preload("res://tests/qa_quest_window.gd")
@@ -183,9 +189,109 @@ func runtime() -> void:
 	evidence["other_server_listed"] = other_server
 	check(hidden.is_empty(), "bHideUntilGetReward achievements are not listed before they are done")
 	check(other_server.is_empty(), "quests of sets 782/921/1254/1304/1622 (no KR 1 row) are not listed")
+	await reward_popup_covers(world, window)
+	await detail_and_press(world, window)
+	await mission_press(world, window)
 	window.close()
 	world.queue_free()
 	await frames(4)
+
+func reward_popup_covers(world: Node, window: RefCounted) -> void:
+	var ui: Node = world.hud.original_main_ui_controller
+	window._select_category("common")
+	await frames(3)
+	check(window._reward_info(26).get("ok", false) and ui.item_tooltip_is_open(), "the reward popup opens (아데나 #26)")
+	window._select_category("common")
+	await frames(3)
+	var panel: Rect2 = ui.item_tooltip()._closer.panel_rect()
+	var covered: Control = null
+	for area: Control in receive_areas(window):
+		if panel.has_point(area.get_global_transform_with_canvas() * (area.size * 0.5)) and covered == null: covered = area
+	if not check(covered != null, "the popup covers a 보상 받기 button"): return
+	var listed: Array = [window._selected_id, shown_ids(window)]
+	await touch(covered)
+	check(ui.item_tooltip_is_open() and [window._selected_id, shown_ids(window)] == listed, "a touch on the popup stays the popup's; the covered 보상 받기 does nothing")
+	var tab: Control = null
+	for node: Node in window._scene.source_nodes.values():
+		if is_instance_valid(node) and node is CanvasItem and node.is_visible_in_tree() and node.has_meta("source_button"):
+			var area: Variant = node.get_meta("source_button").get("_input_area")
+			var action: Callable = node.get_meta("source_button").get("_activation")
+			if area is Control and action.get_method() == &"_select_category" and action.get_bound_arguments() == ["main"]: tab = area
+	if not check(tab != null, "the 메인 tab is touchable"): return
+	await touch(tab)
+	check(window._category == "main" and not ui.item_tooltip_is_open(), "a touch on another tab changes the page and closes the popup")
+
+func slot_shown(window: RefCounted, index: int) -> Array:
+	var slot: Dictionary = window._page.project_player([int(window._layout.slots), WINDOW.REWARD_SLOTS[index]])
+	var amount: Node = slot.player.source_nodes[WINDOW.SLOT_AMOUNT]
+	return [slot.player.source_nodes[WINDOW.SLOT_ICON].visible, amount.get_meta("source_text").original_options.text if amount.visible else ""]
+
+func shown_text(window: RefCounted, key: String) -> String:
+	return "\n".join(window._page.source_nodes[int(window._layout[key])].get_meta("source_text").source_lines)
+
+func detail_and_press(world: Node, window: RefCounted) -> void:
+	# The non-item rewards' pictures come from their own rows: RewardClassID is the Icon row.
+	check(int(ROWS.row("Icon", 281).get("AssetID", 0)) == WINDOW.REWARD_ASSETS.Exp and int(ROWS.row("Icon", 1859).get("AssetID", 0)) == WINDOW.REWARD_ASSETS.Einasad, "experience and blessing pictures are the Icon rows of their rewards")
+	window._select_category("main")
+	await frames(3)
+	var scene: Node = window._scene
+	for offset: int in [27408, 26556, 21668, 17900, 14144, WINDOW.TAB_NEW.main]:
+		check(scene.source_nodes.has(offset) and scene.source_nodes[offset].is_visible_in_tree(), "tab art #%d is drawn" % offset)
+	check(not scene.source_nodes[WINDOW.TAB_NEW.mission].visible, "no new mark on 미션 without a finished mission")
+	var move: Node = scene.source_nodes.get(WINDOW.CLAN_MOVE)
+	check(move != null and move.is_visible_in_tree(), "혈맹 바로가기 is shown")
+	# First row and chapter button start at the top edge of their lists.
+	check(is_equal_approx(window._row_y(0), 40.0 - WINDOW.LIST_SIZE.y), "the first row's panel starts at the list's top")
+	# The story is the quest's own text; experience has its picture and amount.
+	window._select_quest("m523:quest:236")
+	await frames(3)
+	check(shown_text(window, "story").replace("\n", "").begins_with("글루딘 선착장의 글로우에게"), "the detail shows QuestView's story: " + shown_text(window, "story"))
+	check(slot_shown(window, 0) == [true, "10,798"], "the experience reward has its picture and amount: " + str(slot_shown(window, 0)))
+	# A press keeps the scene and the rows it does not touch.
+	var others: Array = [window._row_scenes[3], window._row_scenes[4]]
+	window._select_quest(str(window._quest_rows[1].id))
+	await frames(3)
+	check(window._scene == scene and window._row_scenes[3] == others[0] and window._row_scenes[4] == others[1] and window._row_scenes[1].get_meta("selected") and not window._row_scenes[0].get_meta("selected"), "selecting a quest changes only the two rows")
+	check(window._row_scenes[1].source_nodes.has(3972) and not window._row_scenes[0].source_nodes.has(3972), "Fx_Quest_Select marks the selected row only")
+	var claimed: String = str(window._quest_rows[1].id)
+	var next_id: String = str(window._quest_rows[2].id)
+	var third: Node = window._row_scenes[2]
+	window._receive(claimed)
+	await frames(4)
+	var place: int = shown_ids(window).find(next_id)
+	check(world.quest_service.claimed.has(claimed) and window._scene == scene and window._row_scenes.get(place) == third and is_equal_approx(third.position.y, window._row_y(place)) and shown_ids(window).find(claimed) > 6, "a claimed quest leaves its place; the row after it keeps its nodes at its new place")
+	# A missing prerequisite is named by its title, not its number.
+	var title: String = str(world.quest_service.index["m523:quest:264"].title)
+	check(window._named_prerequisite("선행 퀘스트 264 필요") == "선행 퀘스트 '%s' 필요" % title, "the prerequisite is named: " + title)
+	# 업적: its own page without the chapter plate, card rewards of this class.
+	window._select_category("achievement")
+	await frames(3)
+	check(window._layout.member == WINDOW.TAB_ACHIEVEMENT and window._scene.source_nodes.has(WINDOW.ACHIEVEMENT_PROJECT) and not window._scene.source_nodes.has(WINDOW.MAIN_PROJECT), "업적 uses Quest_Tab_Achievement")
+	window._select_quest("m523:quest:60251")
+	await frames(3)
+	check(range(4).map(func(at: int) -> Array: return slot_shown(window, at)) == [[true, "1"], [true, "1"], [true, "1"], [false, ""]], "10 레벨 달성 shows this class's three cards")
+
+func mission_press(world: Node, window: RefCounted) -> void:
+	window._select_category("mission")
+	await frames(3)
+	var page: RefCounted = window._routine_page
+	var scene: Node = window._scene
+	var reward: Dictionary = page._slot_reward(page._complete.rewards)
+	var at: Dictionary = page.RoutineTree.locate(page._root, page._out, "Nd_Achieve/Common_Slim_ItemSlot/Sp_IconSample")
+	check(reward.kind == "blessing" and at.player.source_nodes[at.offset].visible, "일간 미션 달성 shows its blessing reward")
+	check(at.player.source_nodes[6880].visible and at.player.source_nodes[6880].get_meta("source_text").original_options.text == str(int(reward.amount)), "and its amount")
+	page._select_type(5)
+	await frames(2)
+	check(window._scene == scene and page._type == 5 and page._row_scenes.size() == world.routines.missions_of(5).size(), "another mission type changes the rows, not the window")
+
+func receive_areas(window: RefCounted) -> Array[Control]:
+	var areas: Array[Control] = []
+	for scene: Node in window._rows_content.get_children():
+		for node: Variant in scene.source_nodes.values():
+			if not is_instance_valid(node) or not node.has_meta("source_button"): continue
+			var button: Node = node.get_meta("source_button")
+			if (button.get("_activation") as Callable).get_method() == &"_receive": areas.append(button.get("_input_area"))
+	return areas
 
 func run() -> void:
 	rules()
