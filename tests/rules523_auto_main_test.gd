@@ -230,9 +230,14 @@ func spend_time(category: int) -> void:
 func shown(id: int) -> bool: return hud.message_label.text.begins_with(report(id))
 
 func list_goes_on() -> void:
-	# 594 is a 특수 던전 no local route reaches; 484 costs 10 다이아.
+	# 594 is a 특수 던전 whose hours are spent; 484 costs 10 다이아.
 	ready({"presets":{"active":1, "lists":[[FIELD, 594, 484], [], []]}})
 	world.inventory["다이아"] = 25
+	var play: RefCounted = world.dungeon_play
+	for group: Dictionary in play.special_entry(41).destinations[0].place.time_groups:
+		var spent: Dictionary = play.pool(int(group.row.ID), int(Time.get_unix_time_from_system()))
+		spent.merge({"base":0, "bonus":0}, true)
+		play.state.pools[str(int(group.row.ID))] = spent
 	if not check(window._assess(window._entry(484)).ok and not window._assess(window._entry(594)).ok, "하딘 ground open, 특수 던전 closed: %s" % window._assess(window._entry(484)).get("reason", "")): return
 	var body: String = await start(-1)
 	check(world.player.auto_enabled and int(schedule().hunt_category) == 11, "without a tapped ground 스케줄 시작 takes 1순위")

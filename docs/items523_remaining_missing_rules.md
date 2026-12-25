@@ -280,7 +280,7 @@ LuckyBag 8 · ScrollQuest 6 등), 지급 불가 178종. 혈맹은 온라인 전�
 | 23 "투명 망토" | 3 | Invisible · CannotAttack · CannotLoot · StopActionByTargetting · StatusEffectID | 불가 — 착용만으로 상시 투명+공격 불가가 되는지, 해제 조건(IsEraseOn* 전부 false)이 표에 없음. 기존 은신(`is_player_concealed`)은 스킬 버프 전용 |
 | 11351 "수중 부츠" | 2 | 행 없음 | 효과 없음 |
 | 67231~67261 "[쟁탈전껍데기용] 영예의 전투" | 4 | 행 없음 | 효과 없음(쟁탈전 = 온라인) |
-| 79021 "안티 블라인드" (발록의 핏빛 투구) | 2 | SpecialResistance 대상 5 Dark | 불가 — TWILIGHT에 암흑 상태 없음 |
+| 79021 "안티 블라인드" (발록의 핏빛 투구) | 2 | SpecialResistance 대상 5 Dark | 2026-12-25 연결: 암흑 내성 100 (`equipment_buff523.gd`) |
 
 **TWILIGHT 근사 (2026-11-16, PR `feat/approx523-invoke-replace`, `scripts/loot/equipment_buff523.gd`)**: 착용 중 그 BuffClass의 행 가운데
 받는 곳이 있는 수치(근거리/원거리 대미지·대미지 리덕션·PVE/PvP 리덕션(사용자 결정: PvP = 몬스터 상대)·MR·명중·SP·공격 속도·이동 속도)를
@@ -633,7 +633,7 @@ LuckyBag 8 · ScrollQuest 6 등), 지급 불가 178종. 혈맹은 온라인 전�
 | ReinforceSpellHitProbabilityBaseIncludingTransformSpell / DecreaseCasterSpellProb / IgnorePercentOfMoveSpeedDecrease | 20 / 8 / 16 | 주문 성공 확률·이동 감속 공식 단계가 표에 없음 |
 | SpecialResistance (Ice·석화·Sleep·Dark) | 15 | 8절 그대로 — 해당 상태 없음 |
 | EquipSpellClassID | 16 | 10.2 그대로 — 착용 시 주문 실행 |
-| AlignmentWeaponDamageBonus / TargetDamageBonus | 11 / 2 | 성향 조건(값 −6000)·NpcGroup 11063 대상 추가 피해의 적용 소유자 없음 |
+| AlignmentWeaponDamageBonus / TargetDamageBonus | 11 / 2 | 성향 추가 대미지는 카오틱 무기 10종에 적용(2026-12-25, `alignment_buff523.gd`). 303278(이벤트)·5881(시험 아이템)은 제외. NpcGroup 11063 대상 추가 피해의 적용 소유자 없음 |
 | Constitution/Wisdom/CharismaScale, HitSpecialResistanceScale | 2씩 | 기존 % 능력치 소비자는 STR/DEX/INT만 |
 | 그 밖 1~7종(IncreaseNpcItemDropAmount, Einasad*, PolymorphSetID, InfiniteBuff, Vanish*, Teleport*, MaxEquipCount, ValidLand 등) | — | 소비자 없음 또는 온라인 기능 |
 

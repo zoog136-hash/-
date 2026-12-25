@@ -122,6 +122,15 @@ func total(bag: Dictionary, index: Dictionary) -> int:
 		result+=units*count
 	return result
 
+## `bag` with `changes` (name: count, may be negative) is heavier than `world`
+## can carry.
+static func over(world: Object, bag: Dictionary, changes: Dictionary={}) -> bool:
+	var policy: Variant=world.get("carried_weight")
+	if policy==null:policy=new()
+	var units: int=policy.total(bag,world.item_weight_index)
+	for key: String in changes:units+=policy.unit(key,world.item_weight_index)*int(changes[key])
+	return units>int(world._carrying_capacity())*int(policy.scale)
+
 func points(units: int) -> int:
 	@warning_ignore("integer_division")
 	return units/scale+int(units%scale!=0)

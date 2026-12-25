@@ -8,7 +8,7 @@ static var _data: Dictionary = {}
 static func data() -> Dictionary:
 	if _data.is_empty():
 		var parsed: Variant = JSON.parse_string(FileAccess.get_file_as_string(PATH))
-		_data = parsed if parsed is Dictionary and parsed.get("schema") == 1 else {"skills":{}, "taunts":{}}
+		_data = parsed if parsed is Dictionary and parsed.get("schema") == 1 else {"skills":{}}
 	return _data
 
 static func entry(id: String) -> Dictionary: return data().skills.get(id, {})

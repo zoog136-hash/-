@@ -24,6 +24,10 @@ const VISUAL_CONFIG_PATH := "user://twilight_ui_settings.cfg"
 var motion: TwilightActorMotion = MOTION.new()
 ## True while another drawn actor (오림 영웅 외형) stands in for the player's sprites.
 var appearance_override_active: bool = false
+## 카므플라주 (camouflage_view523.gd); its `body` is drawn instead of the player.
+var disguise: Node2D = null
+## A normal attack of a MoveAttack buff (move_attack523.gd): walking keeps it.
+var attack_walks: bool = false
 var class_profile: TwilightAnimationProfile = ANIMATION_PROFILE.new()
 var _class_fallback_combat_profile: TwilightAnimationProfile = null
 var transform_profile: TwilightAnimationProfile = ANIMATION_PROFILE.new()
@@ -251,7 +255,7 @@ func _physics_step(delta: float) -> void:
 
 	var steering := Vector2.ZERO
 	if manual.length_squared() > 0.01:
-		cancel_attack()
+		if not (attack_walks and motion.active): cancel_attack()
 		if not click_path.is_empty() or manual_navigation: clear_click_path()
 		steering = SOURCE_WALK.cell_direction(_route_coordinates(), manual).normalized()
 		velocity = _walk_velocity(steering, move_speed)
@@ -413,7 +417,7 @@ func _update_visual_timed(delta: float) -> void:
 		if frame != _source_visual_frame or not Engine.is_in_physics_frame():
 			_source_visual_frame = frame
 			var source_started: int = FRAME_HITCH.now()
-			_advance_player_source(_source_visual_delta * _source_walk_clock(), source_move_state(motion.state))
+			if not is_disguised(): _advance_player_source(_source_visual_delta * _source_walk_clock(), source_move_state(motion.state))
 			FRAME_HITCH.detail("player.source", source_started)
 			_source_visual_delta = 0.0
 			var warm_started: int = FRAME_HITCH.now()
@@ -439,7 +443,7 @@ func _refresh_visual_visibility() -> void:
 	var estimated: bool = sample != null and sample.is_player_override_active()
 	estimated = estimated or (is_instance_valid(current523_identity_actor) and current523_identity_actor.is_player_override_active())
 	# TWILIGHT 근사: an Orim hero appearance (orim523_hero_visual) is drawn instead of the player's own look.
-	estimated = estimated or appearance_override_active
+	estimated = estimated or appearance_override_active or is_disguised()
 	if is_instance_valid(class_sprite): class_sprite.visible = not source_only_pending and not show_original and not transform_active and not show_spx and not estimated
 	if is_instance_valid(transform_sprite): transform_sprite.visible = not source_only_pending and transform_active and not show_original and not estimated
 	if is_instance_valid(spx_sprite): spx_sprite.visible = not source_only_pending and show_spx and not estimated
@@ -449,6 +453,9 @@ func _refresh_visual_visibility() -> void:
 	if shadow != null: shadow.visible = not source_only_pending and not show_original and not motion.profile.embedded_shadow and not estimated
 	var effects: CanvasItem = get_node_or_null("PlayerActionFX") as CanvasItem
 	if effects != null: effects.visible = not source_only_pending and not show_original and not estimated and (motion.active or motion.move_ratio > .10)
+
+func is_disguised() -> bool:
+	return is_instance_valid(disguise) and is_instance_valid(disguise.body)
 
 func face_target(position_value: Vector2) -> void:
 	motion.face(position_value - global_position)
@@ -468,6 +475,7 @@ func _advance_player_source(delta: float, state: String) -> void:
 
 func start_combat_attack(aim: Vector2, duration: float, style: String, marker: float = -1.0) -> int:
 	if motion.dead or is_stunned() or is_feared(): return -1
+	attack_walks = false
 	attack_visual_duration = duration
 	attack_clock = duration
 	return motion.begin_attack(duration, aim - global_position, style, marker)
@@ -706,7 +714,7 @@ func set_click_path(points: PackedVector2Array, target: Vector2) -> void:
 	_reset_obstacle_detour()
 	manual_navigation = false
 	auto_roaming_navigation = false
-	if not points.is_empty(): cancel_attack()
+	if not points.is_empty() and not (attack_walks and motion.active): cancel_attack()
 	click_path = points
 	# A route searched from here starts at this cell's centre; the player may
 	# already be past it (auto pursuit searches again every 0.65 s).

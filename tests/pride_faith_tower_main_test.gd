@@ -15,14 +15,16 @@ extends SceneTree
 ##   22792 "오만의 탑 1층" (MinLevel 68).
 ## - 층 이동: 2층 이상은 원본 이동 주문서/부적(사용 지역 "오만과 신념의 탑 입구"
 ##   + 탑 내부) — the existing 오만의 탑 리스트 (UIOmanTower) keeps owning it.
-## - 귀환: 귀환 주문서 (원본 #239) -> 기란 마을 (the start village).
+## - 귀환: 귀환 주문서 (원본 #239) in Land 22792 -> CompetitionDungeonLand 692 ->
+##   CompetitionDungeon 182 HomeTerritoriesID 160312 (the village) -> its
+##   Territories 160332 "[오만의 탑 입구] 부활 리스타트".
 ## The original UIMapArea/UIMapShortcut lists carry no entry for Land 46952:
 ## the village is reached from the 월드 던전 list, as here.
 ##
 ## Actual Main with the original 523 pack and real screen input: the 던전
 ## window's 월드 던전 tab and card -> confirmation -> the village; the virtual
 ## stick along the walk route, then a tap on the 1층 포털 there -> 1층; the held
-## 귀환 주문서 on a quick slot, tapped -> 기란. Each arrival is inside the
+## 귀환 주문서 on a quick slot, tapped -> 마을. Each arrival is inside the
 ## original territory box, charged once, saved, and each map entry is timed
 ## (PRIDE_FAITH_TOWER_LATENCY). Arrival readiness needs presented frames: run
 ## the pack route under a display (xvfb-run, gl_compatibility). Without the
@@ -42,7 +44,8 @@ const PORTAL_SPAWN: int = 27323
 const PORTAL_CLASS: int = 4103
 const FIRST_FLOOR_LAND: int = 22792
 const FIRST_FLOOR_ARRIVAL: Array = [32726,32795,32731,32804]
-const ADEN_LAND: int = 4
+const TOWER_HOME: int = 160312
+const RESTART: int = 160332
 var checks: int = 0
 var failures: Array[String] = []
 var evidence: Dictionary = {}
@@ -323,7 +326,7 @@ func _enter_first_floor() -> bool:
 	_ground_ready("오만의 탑 1층")
 	return true
 
-## 귀환: the starting 귀환 주문서 on a quick slot, tapped on screen -> 아덴.
+## 귀환: the starting 귀환 주문서 on a quick slot, tapped on screen -> 오만의 탑 입구.
 func _return_home() -> void:
 	var scroll: String = ""
 	for name: Variant in world.inventory.keys():
@@ -346,8 +349,12 @@ func _return_home() -> void:
 	while Time.get_ticks_msec() < deadline and not LOADER.busy(world) and int(_land().get("land_id", -1)) == FIRST_FLOOR_LAND: await process_frame
 	latency["return_ms"] = await _finish_travel(started)
 	evidence["return"] = [_land(), str(world.hud.message_label.text), scroll, count, int(world.inventory.get(scroll, 0))]
-	check(int(_land().get("land_id", -1)) == ADEN_LAND, "귀환 brings the player back to Aden: " + str(evidence["return"]))
+	var links: Array = SOURCE.related("CompetitionDungeonLand", "LandID", FIRST_FLOOR_LAND)
+	check(links.any(func(link: Dictionary) -> bool: return int(link.CompetitionDungeonID) == TOWER) and int(SOURCE.row("CompetitionDungeon", TOWER).get("HomeTerritoriesID", 0)) == TOWER_HOME, "the original home of the 1층 is the village")
+	var box: Dictionary = SOURCE.row("Territories", RESTART)
+	check(int(box.get("LandID", -1)) == VILLAGE_LAND and str(box.get("Name", "")).contains("부활 리스타트"), "its original restart box: " + str(box))
+	check(_inside(VILLAGE_LAND, [box.get("StartX", 0), box.get("StartY", 0), box.get("EndX", 0), box.get("EndY", 0)]), "귀환 brings the player into the restart box of 오만의 탑 입구: " + str(evidence["return"]))
 	check(int(world.gold) == gold, "귀환 costs no adena")
 	check(int(world.inventory.get(scroll, 0)) == count - 1, "one 귀환 주문서 is used")
-	check(_saved_land() == ADEN_LAND, "the return is saved")
-	_ground_ready("아덴")
+	check(_saved_land() == VILLAGE_LAND, "the return is saved: %d" % _saved_land())
+	_ground_ready("오만의 탑 입구")

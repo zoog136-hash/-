@@ -3,8 +3,11 @@ import hashlib
 import importlib.util
 import json
 from pathlib import Path
+import sys
 import tempfile
+import types
 import unittest
+from unittest import mock
 import zipfile
 
 SPEC = importlib.util.spec_from_file_location('pack', Path(__file__).parents[1] / 'tools/ci_source523_pack.py')
@@ -154,6 +157,42 @@ class Source523AddonListTest(unittest.TestCase):
     def test_committed_list_matches_game_pack_build(self):
         self.assertEqual(PACK.load_addon_list(), ['twilight523-addon-ui52.zip', 'twilight523-addon-world-links.zip',
                                                   'twilight523-addon-equipment-smelt.zip'])
+
+
+class Source523DecodedSceneTest(unittest.TestCase):
+    OUT = 'ui_icons/extra_scenes/UI/A.json'
+
+    def run_with(self, raw_sha, blockers=()):
+        class Reader:
+            def __init__(self, data):
+                self.data = data
+
+            def parse(self):
+                return {'nodeTree': len(self.data), '_decode_blockers': list(blockers)}
+
+        with tempfile.TemporaryDirectory() as d, \
+                mock.patch.dict(sys.modules, {'read_source_csb': types.SimpleNamespace(Reader=Reader)}):
+            fixture = Fixture(Path(d))
+            fixture.write()
+            out = Path(d) / 'pack'
+            report = PACK.prepare(fixture.zips, out, None, {self.OUT: ['images/a.png', raw_sha]})
+            return report['decoded_scenes'], json.loads((out / self.OUT).read_text())
+
+    def test_decodes_the_listed_original_only(self):
+        good = hashlib.sha256(b'png-a').hexdigest()
+        self.assertEqual(self.run_with(good), (1, {'nodeTree': 5, '_decode_blockers': []}))
+        for label, args in {'other bytes than the list': ('0' * 64,), 'unknown field': (good, ['unknown field'])}.items():
+            with self.subTest(label), self.assertRaisesRegex(Exception, label):
+                self.run_with(*args)
+
+    def test_newest_list_holds_every_earlier_scene(self):
+        # numeric order: a13 is newer than a9
+        newest = PACK.load_scene_list()
+        lists = [p for p in PACK.PACK_TOOLS.iterdir() if PACK.MEMBER_LIST.match(p.name)]
+        self.assertTrue(lists)
+        for path in lists:
+            scenes = json.loads(path.read_text()).get('decoded_scenes') or {}
+            self.assertEqual({k: newest.get(k) for k in scenes}, scenes, path.name)
 
 
 if __name__ == '__main__':

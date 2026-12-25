@@ -337,7 +337,7 @@
   - `PierceMeleeEvasion` → 근거리 명중, `PierceRangeEvasion` → 원거리 명중. 상대 회피 무시를 명중으로 읽었다(혈맹 버프와 같은 해석).
   - `MeleeDamageReductionPercent` → 받는 피해 % 감소(`receivedReductionPct`, 최대 80%). 몬스터 공격은 대부분 근거리다.
     같은 버프의 `RangeDamageReductionPercent`는 같은 수신부에 두 번 더해지지 않도록 연결하지 않았다.
-  - 대상 디버프 `AttackedMeleeDamageScale`(350000 = 35%) → 기존 대상 "받는 피해" 배수 `taken`(0.35). 같은 버프의 원거리·마법·암흑 행은 더하지 않는다(`player_skills523.APPROX_TARGET_FIELDS`).
+  - 대상 디버프 `AttackedMeleeDamageScale`(350000 = 35%) → 근거리 공격·스킬 모두에 걸리는 `source_melee_taken_pct`(35). 원거리·마법·암흑 행은 각자의 `source_ranged/magic/dark_taken_pct`로 간다(`player_skills523.APPROX_TARGET_FIELDS`, `skill_service.received_damage`, 2026-12-24부터. 그 전에는 비무기 스킬 피해에만 걸리는 `taken`이었다).
 - 받는 곳이 없어 계속 보류(효과 0인 스킬은 열지 않음): 카운터 배리어 관련(IgnoreCounterBarrierProbability·CounterBarrierEvadePercent),
   몬스터 쪽 수치가 없는 무시류(IgnoreDamageReductionPercent·HitSpecialResistance), 고유 체계(DeathBlow·SaintBlow·DualPotion·BreakMirror·충전 등).
 - 시험: `tests/skill523_receivers_test.gd`.

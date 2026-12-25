@@ -322,11 +322,7 @@ func quote(world: Node,id: String,target: String="",remove: bool=false)->Diction
   if world.ITEM_OPTIONS.attribute(prior,"CON")!=0 or int(prior.get("weightBonus",0))!=0 or float(prior.get("hpPct",0))!=0 or float(prior.get("mpPct",0))!=0 or world._equipment_enhancement_level(slot)!=0 or world.item_instances.get(str(old.get("instance_id","")),{}).get("bless_state","normal")!="normal":return fail("기존 복합 용량·최대HP·강화 교체 거래 소유자 연결 필요")
  var worn: Dictionary=effect_record(record);worn["instance_id"]=output_id
  payload.equipped_items[slot]={} if remove else worn
- var weight: int=0
- for key: String in payload.inventory:
-  if key.begins_with("[원본 보상] "):continue
-  weight+=int(payload.inventory[key])*maxi(0,int(world.item_weight_index.get(key,0 if key=="아데나" else 3)))
- if consumed>0 and weight>world._carrying_capacity():return fail("원본 장비 반영 후 기존 소지 한도 초과")
+ if consumed>0 and world.carried_weight.over(world,payload.inventory):return fail("원본 장비 반영 후 기존 소지 한도 초과")
  var slot_kind: String="weapon" if slot=="weapon" else ("armor" if world.ARMOR_EQUIPMENT_SLOTS.has(slot) else "accessory")
  var prior_enchant: Dictionary=world.ENCHANT.stats(slot_kind,world._equipment_enhancement_level(slot),world._physical_enhancement_record(old)) if not old.is_empty() else {}
  var next_enchant: Dictionary={} if remove else world.ENCHANT.stats(slot_kind,0,world._physical_enhancement_record(worn))
