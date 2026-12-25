@@ -8,7 +8,9 @@ extends "res://scripts/ui/original_ui/source_main_window_kit.gd"
 ##   promises paid 다이아 and names account, server and daily limits this game
 ##   does not have. tests/shop_card_detail_main_test.gd compares both.
 ## - 확률 정보, for draws only: every card of the pool with the weight the
-##   purchase rolls (market_draw_quote), nothing else.
+##   purchase rolls (market_draw_quote), nothing else. The rows show no card picture:
+##   there is no slot-sized original of it, and the full card art of two pools
+##   kept 45 MB of textures after closing. The grade tabs are not mounted.
 ## 미확인: which MarketPurchaseDetailShowTypeID shows which tabs (the table that
 ## names them is not in the data); draws are types 14 and 24, all others 4.
 const PACKAGES=preload("res://scripts/shop/source523_cash_packages.gd")

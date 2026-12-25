@@ -445,15 +445,14 @@ func _runtime() -> Object:
 ## clock: {off, number, time, mileage}. `off` covers the card (Nd_Slot_Off).
 func _card_facts(id: int) -> Dictionary:
 	var runtime: Object=_runtime()
-	if runtime==null:return {"off":purchased_label() if _purchased(id) else "","number":"","time":"","mileage":""}
+	var off: String=purchased_label() if _purchased(id) else ""
+	if runtime==null:return {"off":off,"number":"","time":"","mileage":""}
 	var state: Dictionary=CardInfo.state(runtime,id)
-	var off: String=""
-	if _purchased(id):off=purchased_label()
-	elif state.blocked_level:off=CardInfo.level_text(state)
-	elif CardInfo.used_up(state):off=CardInfo.again_text(state) if int(state.again)>=0 else purchased_label()
-	var points: int=CardInfo.mileage(runtime.catalog.market_offer(id)) if runtime.catalog.available() else 0
+	if off.is_empty():
+		if state.blocked_level:off=CardInfo.level_text(state)
+		elif CardInfo.used_up(state):off=CardInfo.again_text(state) if int(state.again)>=0 else purchased_label()
 	return {"off":off,"number":CardInfo.count_text(state),"time":CardInfo.end_text(state) if off.is_empty() else "",
-		"mileage":"마일리지 "+Store.price_text(points) if points>0 else ""}
+		"mileage":"마일리지 "+Store.price_text(int(state.mileage)) if int(state.mileage)>0 else ""}
 
 ## Once a minute, and as soon as the finger is up again after a missed one.
 func _start_clock() -> void:

@@ -173,7 +173,11 @@ static func _inner(ui: Node, key: String, window: RefCounted) -> bool:
 		"refine":
 			if window.chaos != null and window.chaos.roulette != null: close = window.chaos._finish_roulette
 			elif window.outcome_input_scene() != null: close = window._confirm_outcome
-		"shop","store": if window.calculator.is_open(): close = window.calculator.cancel
+		"store": if window.calculator.is_open(): close = window.calculator.cancel
+		"shop":
+			if window.calculator.is_open(): close = window.calculator.cancel
+			# 상품 상세 over the shop's cards (null until its first use).
+			elif window.detail != null and window.detail.is_open(): close = window.detail._close_requested
 		"dungeon": if window.time_open: close = window._close_time
 		"clan": if window.donate_is_open(): close = window._close_donate
 		"domination":

@@ -196,6 +196,7 @@ func draws(ids: Array) -> void:
 		var plan: Dictionary = shop._products(shop.catalog.market_offer(id), 1).get("draw", {})
 		if plan.is_empty(): continue
 		count += 1
+		check(plan.pools.size() == 1, "%d draws from one pool: its shares add up to 100%% (%d)" % [id, plan.pools.size()])
 		var rolled: Dictionary = {}
 		for pool: String in plan.pools:
 			for candidate: Dictionary in plan.pools[pool]: rolled[str(candidate.entry.record.name)] = int(rolled.get(str(candidate.entry.record.name), 0)) + int(candidate.weight)
@@ -270,6 +271,12 @@ func touch(scene: Node, offset: int) -> void:
 func detail_open() -> bool:
 	return window.detail != null and window.detail.is_open()
 
+## As the phone's display server sends it (tests/back_key_main_test.gd).
+func back() -> void:
+	root.propagate_notification(Node.NOTIFICATION_WM_GO_BACK_REQUEST)
+	root.go_back_requested.emit()
+	await frames(6)
+
 func popup_touch(suffix: String) -> void:
 	var found: Dictionary = window.detail._locate(window.detail._scene, window.detail._out, suffix)
 	await touch(found.player, found.offset)
@@ -332,7 +339,15 @@ func live() -> void:
 	await touch(card, Window523.TOOLTIP)
 	check(detail_open(), "the magnifier works on a used-up card")
 	await picture("detail_goods")
-	window.detail.close()
+	# The phone's back button: the popup first, then the shop.
+	var place: Array = [window.tab, window._scroll]
+	await back()
+	check(not detail_open() and window.is_open() and [window.tab, window._scroll] == place, "back closes only the popup (tab and place %s)" % str([window.tab, window._scroll]))
+	await back()
+	check(not window.is_open() and w.hud.get_node("Root").get_node_or_null("TwilightConfirmation") == null, "the next back closes the shop and nothing else")
+	if not window.is_open(): w.hud.open_shop()
+	await frames(4)
+	await show_product(PURCHASE)
 	clock = NOW + int(Card.state(shop, PURCHASE).again)
 	window.refresh_times()
 	await frames(2)
@@ -347,11 +362,14 @@ func live() -> void:
 	window.open(window._parent.get_ref(), window._panel.get_ref())
 	await show_product(54194)
 	await picture("long_name")
+	window.open_detail(54194)
+	check(detail_open(), "the popup is open again")
 	w.hud._close_workspace()
 	await frames(2)
-	check(not detail_open(), "closing the shop closes the popup")
+	check(not detail_open() and not window.is_open(), "closing the shop closes the popup")
 
 func run() -> void:
+	quit_on_go_back = false
 	wording()
 	if not PRESENCE.definitions():
 		finish()

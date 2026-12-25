@@ -19,15 +19,22 @@ const AGAIN := [44151, "재구매까지 {0}"]
 const SALE_END := [631, "판매종료까지"]
 const PERIODS := {61:"매일", 71:"매주", 11311:"매주", 81:"매월"}
 
+## The original words read so far: constant, and asked for by every card.
+static var _words: Dictionary = {}
 static func text(entry: Array, first: String = "", second: String = "") -> String:
-	var found: String = str(DEF.row("UITextData_Korean", int(entry[0])).get("Description", "")).strip_edges(true, false)
-	return (found if not found.is_empty() else str(entry[1])).replace("{0}", first).replace("{1}", second)
+	var id: int = int(entry[0])
+	if not _words.has(id):
+		var found: String = str(DEF.row("UITextData_Korean", id).get("Description", "")).strip_edges(true, false)
+		# Without the tables the words are not kept: they may be installed later.
+		if found.is_empty(): return str(entry[1]).replace("{0}", first).replace("{1}", second)
+		_words[id] = found
+	return str(_words[id]).replace("{0}", first).replace("{1}", second)
 
-## {level, blocked_level, limit, used, unit, again, end}: `level` 0 without one;
+## {level, blocked_level, limit, used, unit, again, end, mileage}: `level` 0 without one;
 ## `limit` 0 without a count; `again` seconds until a used-up count starts over
 ## (-1: not used up, or never); `end` seconds until the sale ends (-1: no end).
 static func state(runtime: Object, id: int) -> Dictionary:
-	var result: Dictionary = {"level":0, "blocked_level":false, "limit":0, "used":0, "unit":0, "again":-1, "end":-1}
+	var result: Dictionary = {"level":0, "blocked_level":false, "limit":0, "used":0, "unit":0, "again":-1, "end":-1, "mileage":0}
 	var catalog: Object = runtime.get("catalog") if runtime != null else null
 	if catalog == null or not catalog.available(): return result
 	var offer: Dictionary = catalog.market_offer(id)
@@ -51,6 +58,7 @@ static func state(runtime: Object, id: int) -> Dictionary:
 			if used >= int(row.Value) and unit != LIFETIME: result.again = _until_next(runtime, unit, now, bucket, clock)
 	result.blocked_level = int(runtime.world.level) < int(result.level)
 	result.end = _sale_end(runtime, id, offer, now)
+	result.mileage = mileage(offer)
 	return result
 
 ## Reset hour and calendar of a counted period, as the runtime's _restrictions
