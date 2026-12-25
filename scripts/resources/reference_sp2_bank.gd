@@ -1353,6 +1353,7 @@ func _build_role(action_id: int, role_actor_id: int, source: Dictionary, contrac
 		for ordinal: int in range(layer_specs.size()):
 			if layer_specs[ordinal].get("kind") == "clothes":
 				legacy_clothes_keys[ordinal] = "legacy_clothes:%d:%s:%d" % [role_actor_id, source.action_key, ordinal]
+	var binding_instances: Dictionary = {}
 	var expanded: Array = []
 	var total_ticks: int = 0
 	for token: Variant in tokens:
@@ -1419,8 +1420,18 @@ func _build_role(action_id: int, role_actor_id: int, source: Dictionary, contrac
 				if ordered_legacy_clothes and layer.kind == "clothes":
 					converted_layer["source_layer_instance_key"] = legacy_clothes_keys[layer_index]
 				if not reference_binding.instances.is_empty():
-					converted_layer["source_reference_instances"] = reference_binding.instances
-					converted_layer.frame_provenance["source_reference_instances"] = reference_binding.instances.duplicate(true)
+					var instances: Array = reference_binding.instances
+					if _building_shared:
+						# The evidence of one binding is the same in every direction
+						# and frame. A kind held two copies per drawn layer (12 of its
+						# 18 MB); the prepared result is immutable, so it holds one.
+						var kept: Variant = binding_instances.get(layer.source_binding_id)
+						if kept is Array and kept == instances: instances = kept
+						else:
+							PREPARED.freeze(instances)
+							binding_instances[layer.source_binding_id] = instances
+					converted_layer["source_reference_instances"] = instances
+					converted_layer.frame_provenance["source_reference_instances"] = instances if _building_shared else instances.duplicate(true)
 				if layer.kind == "clothes": shown.effect_layers.append(converted_layer)
 				else: shown.layers.append(converted_layer)
 			converted.append(shown)
