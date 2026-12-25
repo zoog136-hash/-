@@ -12,6 +12,7 @@ extends RefCounted
 ## scripts/dungeons/dungeon_play_service.gd and scripts/orim523.
 ## The clips are the authored ones: Fx_On (Fx_Refresh after 새로고침), then
 ## Fx_Loop. No card or button takes a press before its clip has shown it.
+const Skip=preload("res://scripts/ui/presentation_skip.gd")
 const NamedTree=preload("res://scripts/ui/original_ui/source_main_named_tree.gd")
 const Slots=preload("res://scripts/ui/original_ui/source_orim_skill_slots.gd")
 const SkillPopup=preload("res://scripts/ui/original_ui/source_main_orim_skill_popup.gd")
@@ -277,3 +278,10 @@ func close_probability() -> bool:
 
 static func _fail(code: String) -> Dictionary:
 	return {"ok":false,"handled":false,"code":code}
+
+## Double tap (presentation_skip.gd): the cards' entrance.
+func skippable() -> bool:
+	return is_open() and not (_part_shown("ListView") and _part_shown("Nd_Refresh"))
+
+func skip_presentation() -> bool:
+	return Skip.finish(_scene)

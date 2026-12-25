@@ -77,6 +77,7 @@ func dismiss() -> void:
 	queue_free()
 
 func _close() -> Dictionary:
+	preload("res://scripts/ui/touch_guard.gd").hold(self)
 	dismiss()
 	return {"ok":true}
 

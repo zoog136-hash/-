@@ -457,16 +457,19 @@ func unseen_buttons() -> void:
 	for suffix: String in parts:
 		for frame: float in [54.0,float(WINDOW.SHOWN_AT[parts[suffix]]["Fx_On"])-1.0]:
 			scene.seek_frame(frame)
+			await preload("res://tests/support/touch_calm.gd").wait(self)
 			await touch(at(suffix),"%s at frame %d" % [suffix,frame])
 			ck(window()._scene==scene and not popup().is_open() and int(w.inventory["다이아"])==diamonds and JSON.stringify(play.state)==snapshot,"%s does nothing at frame %d" % [suffix,frame])
 			if popup().is_open():await back()
 			if window()._scene!=scene:return
 	for suffix: String in ["Panel_SlotGroup/Btn_SynergySystem","Nd_Probability/Btn_Probability"]:
 		scene.seek_frame(90.0)
+		await preload("res://tests/support/touch_calm.gd").wait(self)
 		await touch(at(suffix),suffix+" once shown")
 		ck(popup().is_open(),suffix+" opens at frame 90")
 		await back()
 	scene.seek_frame(73.0)
+	await preload("res://tests/support/touch_calm.gd").wait(self)
 	await touch(at("Nd_Refresh/Btn_Refresh"),"새로고침 once shown")
 	ck(int(play.state.active.rerolls)==1 and int(w.inventory["다이아"])==diamonds-10,"새로고침 pays from frame 73")
 	# A second blind press while the new cards still turn pays nothing.

@@ -11,16 +11,27 @@ var left: float = SECONDS
 ## Touches (and mouse buttons, below 0) swallowed at their press: their drag and
 ## release too. The release of an older touch passes (a held 이동 must end).
 var _taken: Dictionary = {}
+## Runs once a frame until it returns false (at most STEPS frames); only then
+## the time above starts (presentation_skip.gd).
+const STEPS: int = 90
+var step: Callable
+var _steps: int = 0
 
-static func hold(host: Node, seconds: float = SECONDS) -> void:
+static func hold(host: Node, seconds: float = SECONDS, work: Callable = Callable(), touch: int = -1) -> void:
 	if not is_instance_valid(host) or not host.is_inside_tree(): return
 	var guard: Node = new()
 	guard.name = "TouchGuard"
 	guard.left = seconds
+	guard.step = work
+	if touch >= 0: guard._taken[touch] = true
 	guard.process_mode = Node.PROCESS_MODE_ALWAYS
 	host.get_tree().root.add_child(guard)
 
 func _process(delta: float) -> void:
+	if step.is_valid():
+		_steps += 1
+		if step.call() and _steps < STEPS: return
+		step = Callable()
 	left -= minf(delta, FRAME)
 	# A swallowed touch still down keeps its release from the controls as well.
 	if left <= 0.0 and _taken.is_empty() or left <= -SECONDS: queue_free()

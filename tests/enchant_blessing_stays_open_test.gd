@@ -155,11 +155,13 @@ func _bless_once(world: Node, window: RefCounted, bless: String, want: bool) -> 
 			world.rng.seed = value
 			break
 	var logged: int = world.hud.log_history.size()
-	for i: int in 6: await _touch(start)
-	check(not _review_shown(world.hud), label + ": no confirmation is asked")
-	check(int(world.inventory.get(bless, 0)) == scrolls - 1, "%s: six quick touches use one scroll (%d -> %d)" % [label, scrolls, int(world.inventory.get(bless, 0))])
+	await _touch(start)
 	check(window.is_presenting() and window._presentation.get("beam", false), label + ": the original streak plays first")
 	check(world.hud.log_history.size() == logged, label + ": the log does not tell it under the streak: " + str(world.hud.log_history.slice(logged)))
+	# The others skip the streak (double_tap_skip_main_test) and press nothing.
+	for i: int in 5: await _touch(start)
+	check(not _review_shown(world.hud), label + ": no confirmation is asked")
+	check(int(world.inventory.get(bless, 0)) == scrolls - 1, "%s: six quick touches use one scroll (%d -> %d)" % [label, scrolls, int(world.inventory.get(bless, 0))])
 	# Then its words stand in the middle and leave without any touch.
 	for i: int in range(900):
 		if not window.banner_text().is_empty() or not window.is_open(): break

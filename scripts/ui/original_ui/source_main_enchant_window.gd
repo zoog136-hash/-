@@ -57,6 +57,7 @@ extends RefCounted
 ## (스킬 / 용해 / 삭제), 상세보기,
 ## tooltips and the other effect layers. The
 ## 제련 / 속성 제련 / 속성 세공 / 속성 변환 pages open from their bag materials.
+const Skip=preload("res://scripts/ui/presentation_skip.gd")
 const NamedTree=preload("res://scripts/ui/original_ui/source_main_named_tree.gd")
 const SourceImages=preload("res://scripts/ui/source523_image_assets.gd")
 const NativeIcons=preload("res://scripts/ui/original_ui/source_native_icon_scenes.gd")
@@ -2440,3 +2441,23 @@ static func _number(value: int) -> String:
 
 static func _fail(code: String) -> Dictionary:
 	return {"ok":false,"handled":false,"code":code}
+
+## --- Double tap (presentation_skip.gd) -----------------------------------------
+## The streak and the result screen of a saved roll. In 다중 강화 only the wait of
+## the current round: its rolls are made when it ends, and 강화 중지 must stay
+## possible before the next one.
+
+func skippable() -> bool:
+	return is_open() and (_presentation.get("beam",false) or (_screen!=null and _screen.skippable()) or _waits_for_round())
+
+func _waits_for_round() -> bool:
+	return _series!=null and not _run.get("safe",true)
+
+func skip_presentation() -> bool:
+	if _waits_for_round():
+		_roll_round(int(_run.token))
+		return false
+	if _presentation.get("beam",false):
+		for player: Variant in _presentation.get("players",[]):Skip.finish(player)
+	else:_screen.skip_presentation()
+	return true

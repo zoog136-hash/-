@@ -363,3 +363,12 @@ func _close_requested() -> Dictionary:
 	close()
 	finished.emit()
 	return {"ok":true,"closed":true}
+
+## Double tap (presentation_skip.gd).
+func skippable() -> bool:
+	return is_open() and not _held
+
+func skip_presentation() -> bool:
+	preload("res://scripts/ui/presentation_skip.gd").finish(_scene)
+	_hold()
+	return true

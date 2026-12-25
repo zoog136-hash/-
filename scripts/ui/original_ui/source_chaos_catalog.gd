@@ -476,6 +476,7 @@ func _cover_page() -> void:
 func _finish_roulette() -> Dictionary:
 	if roulette==null:return {"ok":false}
 	if not roulette.settled():return roulette.touch()
+	preload("res://scripts/ui/touch_guard.gd").hold(_host.get_ref()._hud.get_ref())
 	roulette=null
 	_free_reel()
 	var host: RefCounted=_host.get_ref()
@@ -669,3 +670,10 @@ func close() -> void:
 		scene.hide()
 		scene.queue_free()
 		scene=null
+
+func skippable() -> bool:
+	return roulette!=null and not roulette.settled()
+
+func skip_presentation() -> bool:
+	roulette.skip()
+	return true
