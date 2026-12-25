@@ -361,6 +361,8 @@ func rune() -> void:
 	job("마검사", ["룬 마스터리", "룬 마스터리(에이스)"], "마검")
 	added = t.skills.outgoing_damage(1000, t.skills.attack_context("melee", false, true)) - 1000
 	t.check(added == int(t.skills.stat("lfe") * 1.0), "에이스 × 1 replaces it: %d" % added)
+	var picked: Dictionary = EFFECT.select_invoke_effect(option(17142), "AttackerEffectSpriteGroupID", {"sprite_group_turn":0})
+	t.check(not str(picked.get("reason", picked.get("error", ""))).contains("table_not_supported"), "the group table of its pictures (26347, 26453) is read: %s" % [picked])
 	t.skills.stacks.erase("engine_c")
 	# 샌드 스톰: every enemy within 3 cells, 에테르 결정체 3.
 	job("마검사", ["샌드 스톰"], "마검")
