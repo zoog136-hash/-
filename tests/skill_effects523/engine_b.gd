@@ -344,7 +344,7 @@ func levels_without_a_resistance() -> void:
 	near(float(t.resolved("아머 브레이크").status_level_step), spell(64133, "SpellHitProbabilityMultiplier") / 100.0, "아머 브레이크 (데스티니) 64133 step")
 	var source = t.catalog.source523
 	t.check(source.level_rows(7).is_empty() and source.level_rows(63164).is_empty(), "캔슬레이션 and 63164 have no level step")
-	for id: int in [107823, 77361, 119732, 121412]: near(float(source.level_rows(id).status_level_step), spell(id, "SpellHitProbabilityMultiplier") / 100.0, "%d step" % id)
+	for id: int in [107823, 77361, 78041, 119732, 121412]: near(float(source.level_rows(id).status_level_step), spell(id, "SpellHitProbabilityMultiplier") / 100.0, "%d step" % id)
 
 ## 선각자의 지침서 (PVPSpellByLevelAdditionLevel): against AI users only.
 func levels_against_users() -> void:
