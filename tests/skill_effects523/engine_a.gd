@@ -117,7 +117,9 @@ func stages(name: String, from: int) -> void:
 		if i >= 60 and seen.has("struck") and seen.has(spell(from, "FailChangeSpellClassID")): break
 		var target = t.spawn(Vector2(40, 0))
 		t.skills.stages.clear()
-		t.cast(name, target)
+		# arrange() leaves more MP than the maximum, which any refresh takes back.
+		t.world.mp = t.world._effective_max_mp()
+		t.check(t.cast(name, target), "%s is cast" % name)
 		var stunned: bool = target.is_stunned()
 		var stage: Dictionary = t.skills.stage_skill(t.record(name))
 		if not stage.is_empty():
