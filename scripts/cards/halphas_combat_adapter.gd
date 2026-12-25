@@ -93,10 +93,16 @@ func shortened(source_msec: float,percent: float) -> float:
 	# Custom reciprocal rule remains positive above100%; source min100ms.
 	if owner.settings.get("custom_combat",{}).get("charge_time_formula")=="linear_percent_with_source_minimum":return maxf(.1,source_msec/1000.0*(1.0-maxf(0.0,percent)/100.0))
 	return maxf(.1,source_msec/1000.0/(1.0+maxf(0.0,percent)/100.0))
+## definition() hands out a copy of all its rows (1.4 ms), and the enchant window
+## reads the charge every frame.
+var _steps: Array=[]
+func charge_steps() -> Array:
+	if _steps.is_empty():_steps=owner.Native.definition().get("charge",{}).get("steps",[])
+	return _steps
 func charge_view() -> Dictionary:
 	var elapsed: float=float(charge.get("elapsed",0));var reached: int=0;var total: float=0.0
 	var percent: float=float(charge.faster) if charge.has("faster") else charge_reduction()
-	for step: Dictionary in owner.Native.definition().get("charge",{}).get("steps",[]):
+	for step: Dictionary in charge_steps():
 		total+=shortened(float(step.Time),percent)
 		if elapsed>=total:reached=int(step.Step)
 	return {"active":not charge.is_empty(),"elapsed":elapsed,"stage":reached,"total":total}

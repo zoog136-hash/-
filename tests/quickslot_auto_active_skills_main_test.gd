@@ -193,6 +193,7 @@ func _older_multi_shot(w: Node) -> void:
 		await w._load_game(true)
 		check(w.job_class == case[1] and w._quickslot_toggle_state(record) == int(case[4]), "멀티 샷 %s: %s" % [case[0], "ON" if case[4] else "OFF"])
 		check(told.call() == int(case[4]), "%s: told %s" % [case[0], "once" if case[4] else "nothing"])
+		if case[4]: check(_saved(w).original_combat_state.toggles.get(id) == true, "%s: what was told is saved by itself" % case[0])
 		for i: int in case[2]: check(str(w.quickslots[i].get("skill_id", "")) == id and w.effective_quickslots()[i].auto == case[4], "%s: slot %d stays and shows it" % [case[0], i])
 		check(w._save_game(true) == OK and _saved(w).original_combat_state.toggles.get(id) == case[4], "%s: the next save names it" % case[0])
 		await w._load_game(true)

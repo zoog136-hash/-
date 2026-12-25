@@ -628,6 +628,8 @@ func tick(delta: float) -> void:
 		service.world.hud.append_log(_carried)
 		tell(_carried)
 		_carried = ""
+		# Killed before the next autosave, it would be told again.
+		service.world._request_deferred_save("carry_switches")
 	if not _line.is_empty(): _land(maxi(hits_per_frame, ceili(float(_line_hits()) / LINE_FRAMES)))
 	if _queue.is_empty(): return
 	var world: Node = service.world
