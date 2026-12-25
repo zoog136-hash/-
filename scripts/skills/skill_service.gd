@@ -954,7 +954,7 @@ func _open_stage(skill: Dictionary, spell_id: int, rest: Array, by_hand: bool = 
 	# Without an effect of its own it would repeat the base cast (a condition
 	# node). A stage can also be a buff on oneself
 	# (팬텀 블레이드(베테랑) 55744).
-	if not source523.replace_cast(next, spell_id, catalog.spell_swaps(), str(world.job_class)): return
+	if not source523.replace_cast(next, spell_id, catalog.spell_swaps(), str(world.job_class), true): return
 	var acts: bool = next.has("approx_child") or next.has("source_damage_dice") if next.mode in ["attack", "status"] else next.mode == "buff" and next.has("duration")
 	if not acts: return
 	attack_forms.fill_stage(next, spell_id)
@@ -3130,7 +3130,7 @@ func counter(attacker: TwilightMonster, kind: String, amount: int) -> bool:
 			attacker.take_damage(damage, false, "skill_counter")
 		if PUBLIC_COMBAT.uses_local_effect(best):
 			public_combat.contact(self, best, attacker, damage)
-			if best.has("status") and not attacker.dead: status.apply(best, attacker, world)
+			if best.has("counter_status") and not attacker.dead: status.apply(best.counter_status.merged({"id":id}), attacker, world)
 			if bool(best.get("reference_counter_once", false)): dispel_active_buff(str(best.name))
 		if world.rng.randf() < float(best.get("counter_heal_chance", .2)): heal(best, int(best.get("counter_heal", 0)))
 		_emit_fx(id, "impact", attacker.combat_hit_position(), world.player.global_position)
