@@ -7,6 +7,7 @@ const OPTION_WARNINGS = preload("res://scripts/ui/original_ui/source_option_warn
 const STAT_EFFECTS523 = preload("res://scripts/progression/stat_effects523.gd")
 const PERIOD_ITEMS = preload("res://scripts/loot/item_period_aliases523.gd")
 const PERIOD_STOCK = preload("res://scripts/loot/item_period_stock523.gd")
+const COUNTED_WATERS = preload("res://scripts/loot/counted_waters523.gd")
 const CHARACTER_ACCOUNT = preload("res://scripts/characters/account_store.gd")
 const CHARACTER_PROFILE = preload("res://scripts/characters/save_profile.gd")
 const ORIGINAL_SKILL_ORIGINS: Array = ["LINEAGEM_20250617","LINEAGEM_CURRENT_LOCAL_20261029","OFFICIAL_REFERENCE_20261029"]
@@ -5662,6 +5663,7 @@ func _collect_ground_drop_timed(drop: Button) -> bool:
 			var inventory_key: String=wallet_item if not wallet_item.is_empty() else str(record.item_name)
 			mark_ownership_changed()
 			inventory[inventory_key]=int(inventory.get(inventory_key,0))+int(record.quantity)
+			if record.has("physical_item"):COUNTED_WATERS.settle(self,inventory_key,inventory,item_instances,[str(record.physical_item.id)],int(record.quantity))
 	phase=FRAME_HITCH.detail_next("loot.pickup_grant",phase)
 	var item_name: String=str(record.item_name)
 	var quantity: int=int(record.quantity)
@@ -9981,6 +9983,16 @@ func _warehouse_transfer(item_name: String, quantity: int, direction: String, in
 	if not bool(result.get("ok",false)):
 		hud.show_message(str(result.get("reason","창고 이용에 실패했습니다")))
 		return
+	if not is_equipment and item_name.begins_with(COUNTED_WATERS.LABEL):
+		var bag: Array=[staged_inventory,staged_instances]
+		var vault: Array=[staged_warehouse.stacks,staged_warehouse.instances]
+		var from: Array=bag if direction=="deposit" else vault
+		var to: Array=vault if direction=="deposit" else bag
+		var moved: Variant=COUNTED_WATERS.carry(self,item_name,quantity,instance_id,from[0],from[1],to[1])
+		if moved==null:
+			hud.show_message("잠긴 아이템은 이동할 수 없습니다")
+			return
+		COUNTED_WATERS.settle(self,item_name,to[0],to[1],moved,quantity)
 	if _save_game(true,{"inventory":staged_inventory,"item_instances":staged_instances,"warehouse":staged_warehouse.snapshot()})!=OK:
 		hud.show_message("창고 저장 실패 · 소지품·창고 보존");return
 	inventory=staged_inventory;item_instances=staged_instances;warehouse.stacks=staged_warehouse.stacks;warehouse.instances=staged_warehouse.instances
@@ -12287,6 +12299,9 @@ func _load_game_steps(quiet: bool, boot_frames: bool) -> void:
 	legacy_item_marker=(legacy_items.get("marker",{}) as Dictionary).duplicate(true)
 	if not legacy_items.get("ok",false):hud.append_log("이전 아이템 523 교체 보류 · %s · 기존 아이템 보존" % str(legacy_items.get("error","")))
 	elif legacy_items.get("changed",false):hud.append_log("이전 아이템 %d종을 같은 이름의 523 원본으로 교체 · 같은 이름의 원본이 없는 %d종 삭제(백업 보존) · %d종 보류" % [int(legacy_item_marker.migrated_count),int(legacy_item_marker.get("deleted_count",0)),int(legacy_item_marker.unmatched_count)])
+	var waters: Dictionary=COUNTED_WATERS.fold(self,loaded_save_file,original_save_bytes,PERIOD_STOCK)
+	if not str(waters.problem).is_empty():hud.append_log("축복의 성수 묶음 정리 보류 · %s · 아이템은 그대로입니다" % str(waters.problem))
+	for surplus: String in waters.surplus:hud.append_log("축복의 성수 묶음 정리 · %s · 창고에 맡긴 만큼 남은 기록 제거" % surplus)
 	_migrate_patch523_physical_records()
 	_sync_item_instances()
 	_normalize_equipment_slots()
@@ -15031,7 +15046,7 @@ func _equip_or_acquire_item(record: Dictionary, add_to_inventory: bool = true, r
 	if add_to_inventory:
 		mark_ownership_changed()
 		inventory[item_name] = int(inventory.get(item_name, 0)) + 1
-		if growth.source523.material({"name":item_name,"record":record}):
+		if growth.source523.material({"name":item_name,"record":record}) and COUNTED_WATERS.needs_entry(record,item_instances):
 			var symbol_physical_id: String = str(next_item_instance_id)
 			while item_instances.has(symbol_physical_id):
 				next_item_instance_id += 1

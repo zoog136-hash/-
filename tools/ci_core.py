@@ -730,6 +730,8 @@ CHECKS = [
     ('legacy_item_migration523_test', []),
     ('kept_diamond_conversion_main_test', []),
     ('kept_diamond_conversion_accounts_main_test', []),
+    ('counted_waters_main_test', []),
+    ('counted_waters_accounts_main_test', []),
     ('legacy_scroll_event_row_retarget_test', []),
     ('ai_user_freed_actor_test', []),
     ('aden_village_safe_zone_main_test', []),
@@ -1797,6 +1799,9 @@ ISOLATED_CHECKS = frozenset({
     # Wears, blesses, crafts, saves and reloads on the actual Main.
     'bless_glint_screens_main_test',
     'player_body_redraw_main_test',
+    # Older saves and a new account: their own profile.
+    'counted_waters_main_test',
+    'counted_waters_accounts_main_test',
     'shop_card_detail_main_test',
     'current523_bank_object_static_attributes_test',
     'current523_ti2_inspector_test',
@@ -4041,6 +4046,8 @@ def main():
                       'kept_diamond_rewards_main_test':'KEPT_DIAMOND_REWARDS_RESULT',
                       'kept_diamond_conversion_main_test':'KEPT_DIAMOND_CONVERSION_RESULT',
                       'kept_diamond_conversion_accounts_main_test':'KEPT_DIAMOND_ACCOUNTS_RESULT',
+                      'counted_waters_main_test':'COUNTED_WATERS_RESULT',
+                      'counted_waters_accounts_main_test':'COUNTED_WATERS_ACCOUNTS_RESULT',
                       'inventory_maintenance_no_route_test':'INVENTORY_MAINTENANCE_NO_ROUTE_RESULT',
                       'schedule_return_test':'SCHEDULE_RETURN_RESULT',
                       'rules523_auto_main_test':'RULES523_AUTO_RESULT',
