@@ -395,6 +395,7 @@ func stats_for(entry: Dictionary) -> Dictionary:
 	var stages: Variant = world.get("alignment_buff")
 	var player_ac: int = world._effective_ac() + (stages.buff_value("def") if stages is Object else 0)
 	return {"max_hp":max_hp,"attack_power":attack,
+		"boss_dps":player_basic_dps() * gear * level_factor * float(cls.get("damage_scale",1.0)),
 		"armor_class":int(player_ac * gear),"magic_resistance":int(world._effective_mr() * gear),
 		"accuracy":int(world._melee_accuracy_stat() * level_factor),
 		"damage_reduction":int(player_reduction * gear * 0.5),
@@ -403,6 +404,16 @@ func stats_for(entry: Dictionary) -> Dictionary:
 		"death_stat":int(cls.get("death_stat",0)),
 		"pvp_reduction":pvp_reduction_for(entry),"pvp_weapon_critical":pvp_weapon_critical_for(entry),
 		"move_speed":200.0 if str(cls.get("id","")) != "darkelf" else 215.0}
+
+## What the player's own normal attacks deal in a second on average, without
+## criticals, procs and skills (world.gd _normal_hit_damage_roll and
+## _normal_attack_interval). Read when an AI user appears or gains a level.
+func player_basic_dps() -> float:
+	var kind: String = world._current_attack_kind()
+	var hit: float = float(world._ranged_normal_damage_stat() if kind == "ranged" else world._spell_power_stat() if kind == "magic" else world._melee_damage_stat())
+	var die: int = world.ITEM_OPTIONS.weapon_size_damage(world._equipped_weapon_record(), true)
+	if die > 0: hit += (1.0 + die) / 2.0
+	return maxf(1.0, hit) / world._normal_attack_interval()
 
 ## The gear part and the user's own 랭킹 bonus for its kind of attack.
 func pvp_damage_for(entry: Dictionary) -> int:
@@ -627,8 +638,12 @@ func _strike_monster(actor: TwilightAiUser, monster: TwilightMonster) -> void:
 		# A raid boss's HP is sized for a whole clan (clan523_raid.gd).
 		hits = float(SOCIETY.society_rule("raid_member_hits_to_kill", 900.0))
 	hits /= maxf(0.3, actor.gear * float(actor.class_record.get("damage_scale",1.0)))
+	var blow: float = float(monster.max_hp) / maxf(1.0, hits)
+	# A boss loses what a player of this strength deals in the same time, not a
+	# share of its HP (user 2026-12-25): it takes as long as it takes a player.
+	if monster.shows_boss_marker() and not monster.has_meta("clan523_raid"): blow = minf(blow, actor.boss_dps * actor.attack_interval)
 	var critical: bool = world.rng.randf() < 0.1
-	var damage: int = _variance(float(monster.max_hp) / maxf(1.0, hits) * (1.5 if critical else 1.0))
+	var damage: int = _variance(blow * (1.5 if critical else 1.0))
 	monster.struck_by_ai_user(actor)
 	# An AI hit must not pull the monster's pack onto the player.
 	monster.social_alert_cooldown = maxf(monster.social_alert_cooldown, 5.0)
@@ -786,7 +801,7 @@ func claim_monster_kill(monster: TwilightMonster) -> bool:
 		actor.monster_level = int(entry.level)
 		var stats: Dictionary = stats_for(entry)
 		var ratio: float = actor.hp_ratio()
-		actor.max_hp = int(stats.max_hp); actor.hp = maxi(1, int(actor.max_hp * ratio)); actor.attack_power = int(stats.attack_power)
+		actor.max_hp = int(stats.max_hp); actor.hp = maxi(1, int(actor.max_hp * ratio)); actor.attack_power = int(stats.attack_power); actor.boss_dps = float(stats.boss_dps)
 		actor.hp_bar.max_value = actor.max_hp; actor.hp_bar.value = actor.hp
 		actor.refresh_name()
 		actor.show_status_text("LEVEL UP")
