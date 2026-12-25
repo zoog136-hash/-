@@ -48,7 +48,8 @@ func arrange(job_name: String, type: String, ids: Array, on: Array = []) -> void
 	world.player.hold_remaining = 0.0
 	skills.event_counts.clear()
 	for id: String in ids: catalog.learned[id] = 1
-	for id: String in on: skills.toggles[id] = true
+	# Both attacks start ON; a case names the ones it wants so.
+	for id: String in [SONIC, LEAP] + on: skills.toggles[id] = on.has(id)
 	for item: String in ["번개석", "인장석", "에테르 결정체", "명예 코인"]: world.inventory[item] = 1000000
 	world.level = 90
 	world.mp = 1000
@@ -365,15 +366,19 @@ func quick_slot() -> void:
 	var touch: Node = world.hud.pointer_transfer
 	var before: Dictionary = touch.source
 	touch.source = {"from":"quick", "slot":0, "visible":0, "entry":world.quickslots[0].duplicate(true)}
+	skills.toggles.erase(SONIC)
+	check(skills.attack_forms.is_on(SONIC) and world.effective_quickslots()[0].get("form_on", false), "never switched: ON")
 	check(touch._quick_pull(Vector2(0, -200)), "the slot is pulled up")
+	check(skills.toggles.get(SONIC) == false and said() == "소닉 블레이드 OFF" and not world.effective_quickslots()[0].has("form_on"), "the finger switches it off: %s" % said())
+	pull.call("auto_off")
 	touch.source = before
 	touch.mode = ""
-	check(bool(skills.toggles.get(SONIC, false)) and said() == "소닉 블레이드 ON", "pulled up: %s" % said())
+	check(skills.attack_forms.is_on(SONIC) and said() == "소닉 블레이드 ON", "pulled up: %s" % said())
 	check(world.effective_quickslots()[0].get("form_on", false) and int(world.inventory["에테르 결정체"]) == crystals and world.skill_cooldowns.is_empty() and world.mp == 1000, "it shows ON and cost nothing")
 	pull.call("auto_on")
-	check(world.quickslots[0].auto == true and bool(skills.toggles[SONIC]) and world._quickslot_auto_allowed(world.quickslots[0]), "pulled down: AUTO, the form stays")
+	check(world.quickslots[0].auto == true and skills.attack_forms.is_on(SONIC) and world._quickslot_auto_allowed(world.quickslots[0]), "pulled down: AUTO, the form stays")
 	pull.call("auto_off")
-	check(world.quickslots[0].auto == false and bool(skills.toggles[SONIC]), "up again: AUTO off only")
+	check(world.quickslots[0].auto == false and skills.attack_forms.is_on(SONIC), "up again: AUTO off only")
 	pull.call("auto_off")
 	check(not skills.toggles[SONIC] and said() == "소닉 블레이드 OFF" and not world.effective_quickslots()[0].has("form_on"), "and up once more: %s" % said())
 	# AUTO casts the form that is set and never switches it.
@@ -388,13 +393,17 @@ func quick_slot() -> void:
 	var record: Dictionary = catalog.by_id[SONIC]
 	var lines: Array = DETAIL.proc_rows(record, catalog.resolve(record), skills, "")
 	check(lines.has(["상태", "ON"]) and lines.any(func(line: Array) -> bool: return line[0] == "전환"), "the window tells the state: %s" % [lines])
+	skills.toggles.erase(SONIC)
+	check(DETAIL.proc_rows(record, catalog.resolve(record), skills, "").has(["상태", "ON"]), "ON when never switched")
+	skills.toggles[SONIC] = false
+	check(DETAIL.proc_rows(record, catalog.resolve(record), skills, "").has(["상태", "OFF"]), "and OFF")
 	catalog.learned.clear()
 	catalog.revision += 1
 	check(not skills.attack_forms.switch_form(SONIC) and not skills.attack_forms.switch_form(FLASH), "not learned, or no such form: nothing to switch")
 	arrange("광전사", "한손검", [LEAP])
 	world.quickslots[0] = {"kind":"skill", "id":"리프 어택", "skill_id":LEAP, "auto":false}
 	pull.call("auto_off")
-	check(bool(skills.toggles.get(LEAP, false)) and said().begins_with("리프 어택 ON"), "switched with any weapon: %s" % said())
+	check(skills.attack_forms.is_on(LEAP) and said().begins_with("리프 어택 ON"), "switched with any weapon: %s" % said())
 	world.quickslots[0] = kept
 
 ## The player dies or leaves the map meanwhile.
@@ -426,25 +435,27 @@ func broken_off() -> void:
 	check(reuse(LEAP) > 0.0, "nor one that is gone")
 
 func old_and_new_saves() -> void:
-	arrange("마검사", "한손검", [SONIC], [SONIC])
+	arrange("마검사", "한손검", [SONIC])
+	skills.toggles.clear()
+	skills.attack_forms.switch_form(SONIC)
 	var state: Dictionary = skills.export_state()
-	check(state.toggles == {SONIC:true}, "the form is part of the save: %s" % [state.toggles])
+	check(state.toggles == {SONIC:false}, "the form is part of the save: %s" % [state.toggles])
 	skills.toggles.clear()
 	skills.import_state(state)
-	check(skills.attack_forms.is_on(SONIC), "and comes back")
+	check(not skills.attack_forms.is_on(SONIC), "and comes back OFF")
 	state.toggles.erase(SONIC)
 	skills.import_state(state)
-	check(not skills.attack_forms.is_on(SONIC), "an older save has none: OFF")
+	check(skills.attack_forms.is_on(SONIC) and skills.attack_forms.is_on(LEAP), "an older save has none: ON")
 	# A real save and load of this character.
 	arrange("뇌신", "창", [])
-	skills.toggles[SONIC] = true
+	skills.toggles[SONIC] = false
 	var ok: int = world._save_game(true)
 	if check(ok == OK, "saved: %s" % said()):
 		skills.toggles.clear()
 		await world._load_game(true)
 		for i: int in 4: await process_frame
 		world.set_process(false)
-		check(bool(world.original_skills.toggles.get(SONIC, false)), "read back from the file")
+		check(world.original_skills.toggles.get(SONIC) == false and not world.original_skills.attack_forms.is_on(SONIC), "OFF is read back from the file")
 	home = world.player.global_position
 
 func cost() -> void:

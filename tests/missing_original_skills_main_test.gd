@@ -572,7 +572,8 @@ func leap() -> void:
 	learn([LEAP])
 	skills.toggles[BLAST] = true
 	world.inventory[STONE] = 100
-	check(cast.call(spawn(Vector2(220, 0))) and world.player.global_position == from and fired(key) == 0, "not learned: as before")
+	# 리프 어택 starts ON: it leaps by itself, without the burst.
+	check(cast.call(spawn(Vector2(220, 0))) and world.player.global_position != from and fired(key) == 0, "not learned: the leap only")
 	world.inventory.erase(STONE)
 
 func other_classes() -> void:

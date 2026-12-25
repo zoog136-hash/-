@@ -24,7 +24,9 @@ func clear() -> void: _marks.clear()
 
 static func forms(id: String) -> Dictionary: return PROCS.data().get(id, {}).get("forms", {})
 
-func is_on(id: String) -> bool: return not forms(id).is_empty() and bool(service.toggles.get(id, false))
+## ON unless the player switched it off (decided 2026-12-25): no table names the
+## first state, and only the OFF of the player is kept in the save.
+func is_on(id: String) -> bool: return not forms(id).is_empty() and bool(service.toggles.get(id, true))
 
 ## Pulling its quick slot up switches the form: free, and it casts nothing.
 ## False when the skill has only one form.
@@ -32,7 +34,8 @@ func switch_form(id: String) -> bool:
 	if forms(id).is_empty(): return false
 	var record: Dictionary = service.catalog.by_id.get(id, {})
 	if record.is_empty() or not service.catalog.owned(record) or service.world.hp <= 0: return false
-	service.toggles[id] = not is_on(id)
+	if is_on(id): service.toggles[id] = false
+	else: service.toggles.erase(id)
 	service.original_procs.tell(str(record.name) + (" ON" + service.original_procs.on_notice(service.catalog.resolve(record)) if is_on(id) else " OFF"))
 	return true
 
