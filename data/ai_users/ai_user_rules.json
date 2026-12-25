@@ -54,6 +54,12 @@
       ]
     }
   },
+  "exp_ranking": {
+    "basis": "원본 523 RankLeaderboardType(ExpPoint, EXPPoint_<클래스>), RankBonusSetView, RankBonusSetBonus, Bonus, RankBuffClass, ConstantData 931(100위). 원본 글: 랭킹은 초기화 시간을 기준으로 매일 1회 반영됩니다. 순위대·혜택 값은 원본 표에서 읽습니다(exp_rank_source523.gd).",
+    "note": "TWILIGHT 추정. 원본 글에는 초기화 시각이 없어 PVPRankRefreshHour/Minute(52253, 52263)의 05:01(한국 시간)을 씁니다. 순서는 레벨, 다음 레벨까지의 경험치 비율 순입니다(플레이어와 AI 유저의 경험치 수치는 서로 비교할 수 없음). 랭킹에만 있는 유저는 경험치가 없어 유저마다 고정된 비율을 씁니다. 같으면 이전 순위가 앞섭니다. 혜택은 도달한 칸마다 누적됩니다.",
+    "refresh_hour": 5,
+    "refresh_minute": 1
+  },
   "revenge": {
     "basis": "원본 523 글 UIStaticTextData_Korean PVPBOOK_POPUP_HELPBOX ND_TEXT_D: 12시간 이내, 3회, 10/20/30 다이아. PVPBook 표에는 10 다이아 한 값만 있습니다.",
     "note": "TWILIGHT 근사(추정). 횟수를 사망 기록마다 따로 세는 것과, 필드에 없는 상대가 지금 지역의 이름 있는 필드 가운데 그의 레벨과 몬스터 레벨이 가장 가까운 곳에 나타나는 것은 원본에서 확인하지 못했습니다.",

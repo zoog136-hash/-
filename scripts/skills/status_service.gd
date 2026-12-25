@@ -3,6 +3,8 @@ class_name TwilightSkillStatusService
 
 var rules: Dictionary = {}
 var debuffs: Dictionary = {}
+## Called with (target, source) for each on_kill source of a target that died.
+var on_target_died: Callable = Callable()
 
 func _init() -> void:
 	rules = preload("res://scripts/skills/skill_catalog.gd").read_json("status_rules.json")
@@ -19,6 +21,9 @@ func tick(delta: float) -> void:
 		var target: Node = entry.target.get_ref()
 		if not same_life(entry, target) or target.dead:
 			debuffs.erase(key)
+			if same_life(entry, target) and on_target_died.is_valid():
+				for effect: Dictionary in entry.sources.values():
+					if effect.has("on_kill"): on_target_died.call(target, effect)
 			continue
 		for effect: Dictionary in entry.sources.values():
 			effect.remaining -= delta
@@ -59,6 +64,12 @@ func set_modifiers(target: Node, source: String, duration: float, values: Dictio
 		sources[source] = {"remaining":remaining,"values":values.duplicate(true)}
 	debuffs[key] = entry
 	refresh_entry(key)
+
+## A mark without a value of its own: `on_kill` runs when the target dies in time.
+func mark_on_kill(target: Node, source: String, duration: float, on_kill: Dictionary) -> void:
+	set_modifiers(target, source, duration, {"on_kill_mark":1.0})
+	var entry: Dictionary = debuffs.get(target.get_instance_id(), {})
+	if same_life(entry, target) and entry.sources.has(source): entry.sources[source]["on_kill"] = on_kill
 
 func set_reference_modifiers(target: Node, source: String, duration: float, values: Dictionary, limit: int, one_magic: bool) -> void:
 	var id := target.get_instance_id()
@@ -128,7 +139,10 @@ func modifier(target: Node, key: String) -> float:
 	if not is_instance_valid(target): return 0.0
 	var id := target.get_instance_id()
 	var entry: Dictionary = debuffs.get(id, {})
-	if not same_life(entry, target) or target.dead or float(entry.get("remaining", 0)) <= 0:
+	if entry.is_empty(): return 0.0
+	# A dead target keeps its entry until tick: its death may start an on_kill row.
+	if same_life(entry, target) and target.dead: return 0.0
+	if not same_life(entry, target) or float(entry.get("remaining", 0)) <= 0:
 		debuffs.erase(id)
 		return 0.0
 	return float(entry.get("values", {}).get(key, 0))

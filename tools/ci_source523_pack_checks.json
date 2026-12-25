@@ -51,6 +51,9 @@
   "pvp_revenge_main_test": {
    "reason": "PVP북의 복수 이동을 실제 Main에서 터치로 확인: 확인 창, 취소, 10/20/30 다이아, 네 번째 거절, 12시간, 거절마다 비용 없음, 저장 실패, 필드에 없는 상대, 재시작"
   },
+  "exp_ranking_main_test": {
+   "reason": "랭킹 창의 혜택 표를 원본 행과 비교하고, 실제 Main의 메뉴에서 열어 매일 갱신·100위까지 스크롤·클래스 선택·혜택 설명을 터치하고 혜택의 적용과 해제, 저장과 재시작, 옛 저장과 손상된 저장을 확인"
+  },
   "skill_original_effects_main_test": {
    "reason": "13개 직업의 스킬 효과를 원본 523 행·설명문과 실제 Main에서 한 번에 대조 (tests/skill_effects523/)"
   },
@@ -303,6 +306,9 @@
   "guardian_skill_special_tab_main_test": {
    "reason": "Require the installed 523 tables and original UI pack: an opened 수호성 use skill is listed by touch in the original skill window's 특수 tab on actual Main at 2000x897 with its original picture, text, material and cooldown, dragged to a quick slot, cast by a tap, and still there on a second Main."
   },
+  "elf_phoenix_overheat_main_test": {
+   "reason": "요정 피닉스 두 형태와 오버 히트 선 버스트 단계 비교에 원본 표 필요"
+  },
   "summon_command_window_main_test": {
    "reason": "Require the installed UI pack and its complete UI manifest: the original summon target scene (Set_T_Cen_TargetLayout_Summon) is built on actual Main and each order is given by touch to a really cast 서먼 가디언, also beside the detail that 상세 보기 of the original skill window opens, and closes with it."
   },
@@ -398,6 +404,9 @@
   },
   "death_stat_native_items_main_test": {
    "reason": "Needs the original pack: worn 523 gear with the original KarmaDeath stat (ItemBonus BonusType 3103) is read and does not lower the wearer's own loss on a real death (same death with and without the gear), counts once per worn item, stays capped, keeps the plain-number match, shows no 손실 방어 in the original popup, and item loss stays off with the roll forced."
+  },
+  "rules523_growth_main_test": {
+   "reason": "엘릭서 35개·스탯 50·스탯별 20개 한도, 45개까지의 확장(비용·확률·스탯 최댓값·한 번의 저장)과 레벨별 스탯 포인트를 원본 행과 실제 Main에서 확인하고, 예전 저장의 사용 횟수가 줄지 않는지 봅니다."
   },
   "event_pictures523_main_test": {
    "reason": "순간이동·막기·터치·묘비·부활 등 한 번 나오는 원본 그림이 게임의 해당 사건에서 나오는지 실제 Main에서 확인"
@@ -1044,6 +1053,9 @@
   },
   "rules523_statfx_main_test": {
    "reason": "죽음의 방향, CON 물약 회복, INT MP 소모 감소(일반·탄약·재료·토글·텔레포트), MP 자연 회복, 면역 대상의 상태이상 실패를 착용 장비와 저장 불러오기까지 실제 Main에서 확인"
+  },
+  "schedule_gem_start_main_test": {
+   "reason": "원본 스케줄 창에서 다이아 사냥터를 터치로 시작·취소하고, 다이아 부족·잠금·저장 실패·중지 뒤에는 내지 않으며 확인창에 보인 금액만 한 번 내는지 실제 Main에서 확인"
   }
  }
 }

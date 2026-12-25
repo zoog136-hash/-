@@ -542,7 +542,7 @@ func _process(delta: float) -> void:
 		var registration_error: String = world._quickslot_registration_error("skill",str(selected.id))
 		var effective: Dictionary = world.original_skills.catalog.resolve(selected)
 		if effective.has("progression523"):
-			use_button.text="패시브 · 자동 적용" if str(effective.activation)=="passive" else ("OFF · 비활성화" if world.original_skills.progression.is_on(selected) else "ON · 활성화") if str(effective.mode)=="source_toggle" else "스킬 사용"
+			use_button.text="패시브 · 자동 적용" if str(effective.activation)=="passive" else ("OFF · 비활성화" if world.original_skills.progression.is_on(selected) else "스킬 사용" if effective.has("attack_change523") else "ON · 활성화") if str(effective.mode)=="source_toggle" else "스킬 사용"
 		if not str(effective.get("source523_block_reason", "")).is_empty(): registration_error = str(effective.source523_block_reason)
 		if effective.has("source523"): use_button.tooltip_text = world.original_skills.cost_reason(effective)
 		quick_button.disabled = not registration_error.is_empty()

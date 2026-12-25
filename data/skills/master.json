@@ -11968,7 +11968,7 @@
       "mode": "stealth",
       "effect": "original",
       "origin": "LINEAGEM_20250617",
-      "desc": "투명해져 몬스터의 탐색을 피합니다. 공격하면 해제됩니다.",
+      "desc": "투명해져 몬스터의 탐색을 피하며 MP를 소모합니다. 공격·피격 시 해제됩니다.",
       "source_ids": [
         "wizard23"
       ],

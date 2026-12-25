@@ -403,6 +403,9 @@ func sweep(job: String) -> void:
 			stats.cooldown_checked += 1
 			check(absf(result.cooldown - expected) < 0.011, label + ": reuse delay %.3f = skill %.3f %s" % [result.cooldown, expected, str(result)])
 			var delay: int = source_delay(r, job)
+			# A replaced cast keeps the delay of the spell that runs (이뮨 투 함 with
+			# 매직 마스터(에이션트) and (에이션트): 77551, 3000 ms).
+			if resolved.has("approx_transform"): delay = int(c.source523.SOURCE_ROWS.row("SpellClass", int(resolved.approx_transform.to_spell)).CastDelay)
 			if delay > 0:
 				stats.source_delay += 1
 				check(absf(float(resolved.cooldown) - delay/1000.0) < 0.001, label + ": original CastDelay %d ms, record %.3f s" % [delay, float(resolved.cooldown)])
