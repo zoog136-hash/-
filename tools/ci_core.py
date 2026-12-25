@@ -118,6 +118,7 @@ CHECKS = [
     ('field_hotspots523_beside_main_test', []),
     ('kent_siege_main_test', []),
     ('kent_castle_war_main_test', []),
+    ('skill_event_pictures_main_test', []),
     ('kent_castle_benefits_main_test', []),
     ('dungeon_time_spent_main_test', []),
     ('clan_raid_weekly_main_test', []),
@@ -1696,6 +1697,7 @@ ISOLATED_CHECKS = frozenset({
     'original_commerce_subui_main_test',
     'kent_siege_main_test',
     'kent_castle_war_main_test',
+    'skill_event_pictures_main_test',
     # Creates an account character and saves inside 켄트 내성.
     'kent_castle_benefits_main_test',
     'dungeon_time_spent_main_test',
@@ -2933,6 +2935,7 @@ def main():
                       'field_hotspots523_beside_main_test':'FIELD_HOTSPOT_BESIDE_RESULT',
                       'kent_siege_main_test':'KENT_SIEGE_RESULT',
                       'kent_castle_war_main_test':'KENT_CASTLE_WAR_RESULT',
+                      'skill_event_pictures_main_test':'SKILL_EVENT_PICTURES_RESULT',
                       'kent_castle_benefits_main_test':'KENT_CASTLE_BENEFITS_RESULT',
                       'dungeon_time_spent_main_test':'DUNGEON_TIME_SPENT_RESULT',
                       'clan_raid_weekly_main_test':'CLAN_RAID_WEEKLY_RESULT',

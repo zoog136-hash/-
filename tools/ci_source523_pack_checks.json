@@ -168,6 +168,9 @@
    "args": ["--runtime"],
    "reason": "The original-table and actual Main part runs only with --runtime; without it the check reports SKIPPED."
   },
+  "skill_event_pictures_main_test": {
+   "reason": "패링·헤라클레스·네이쳐스 블레싱·엘리멘탈 가디언 스턴의 원본 그림은 원본 523 팩으로만 확인됩니다"
+  },
   "vanguard_weak_flying_main_test": {
    "reason": "뱅가드·위크 엘리멘탈·플라잉 소드의 원본 행 대조와 실제 Main 동작은 원본 팩이 필요"
   },
