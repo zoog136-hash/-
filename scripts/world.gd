@@ -117,6 +117,7 @@ const ITEM_WEIGHT_INDEX = preload("res://scripts/loot/item_weight_index523.gd")
 const ITEM_CATALOG_LOOKUP = preload("res://scripts/catalog_item_lookup.gd")
 const PHYSICAL_RESOLUTION = preload("res://scripts/combat/physical_resolution.gd")
 const MAGIC_RESISTANCE = preload("res://scripts/combat/magic_resistance523.gd")
+const ATTACK_DRAIN = preload("res://scripts/combat/attack_drain523.gd")
 const CLASS_CAPS = preload("res://scripts/combat/original_class_caps523.gd")
 const HUNT_EXPERIENCE = preload("res://scripts/combat/hunt_experience523.gd")
 const EVENT_PICTURES = preload("res://scripts/animation/event_pictures523.gd")
@@ -2084,14 +2085,10 @@ func _deal_held_player_hit(target: TwilightMonster, normal_damage: int, critical
 		if drain_mp>0:
 			target.mp-=drain_mp;mp+=drain_mp
 			hud.append_log("MP 흡수 · %s MP -%d / 내 MP +%d" % [target.monster_name,drain_mp,drain_mp])
-	if stolen > 0:
-		var previous_hp: int = hp
-		hp = mini(_effective_max_hp(), hp + stolen)
-		hud.append_log("HP 흡수 · %s HP -%d / 내 HP +%d" % [target.monster_name, stolen, hp - previous_hp])
 	deal_stage = FRAME_HITCH.detail_next("deal.bonuses_drain", deal_stage)
 	_refresh_equipment_effects()
 	deal_stage = FRAME_HITCH.detail_next("deal.equipment_effects", deal_stage)
-	if ordinary_attack: stolen += preload("res://scripts/loot/patch523_passive_items.gd").drain(self,target,stolen)
+	if ordinary_attack: stolen += ATTACK_DRAIN.passive(self,target,stolen)
 	if attack_kind not in ["melee","ranged","magic"]:attack_kind=feedback_kind if resolving_combat_action else _current_attack_kind()
 	var kind: String = attack_kind
 	var oracle:Script=preload("res://scripts/loot/native_manual_scrolls523.gd")
@@ -2150,7 +2147,12 @@ func _deal_held_player_hit(target: TwilightMonster, normal_damage: int, critical
 	deal_stage = FRAME_HITCH.detail_next("deal.damage_math", deal_stage)
 	var critical_weapon_type: int = int(context.get("critical_weapon_type",0)) if ordinary_attack and critical else 0
 	var hits_before: int = target.damage_hit_count
+	var target_hp: int = target.hp
+	var target_life: int = target.life_id
 	target.take_damage(int(final.damage) + equipment523_extra + stolen, critical or bool(final.triggered), "", critical_weapon_type, bool(final.triggered))
+	# A kill may already have started the monster's next life or second form.
+	var landed: bool = target.dead or target.life_id != target_life or target.hp < target_hp
+	if landed: ATTACK_DRAIN.pay(self,target,stolen)
 	if not elemental_criticals.is_empty(): EVENT_PICTURES.elemental_critical(self,str(elemental_criticals[0]),target.global_position)
 	# Return the direct hit to the skill log before equipment can add another
 	# damage number. An absorbed hit cannot reuse a previous hit's value.
@@ -2164,7 +2166,7 @@ func _deal_held_player_hit(target: TwilightMonster, normal_damage: int, critical
 	deal_stage = FRAME_HITCH.detail_next("deal.take_damage", deal_stage)
 	if not target.dead: target.set_meta("title523_direct_life",-1)
 	patch523_npc_spells.extensions.incoming.erase(target.get_instance_id())
-	growth.guardian_combat.after_hit(target,critical,kind,main_target,by_spell,available_hp,available_mp)
+	growth.guardian_combat.after_hit(target,critical,kind,main_target,by_spell,available_hp if landed else 0,available_mp)
 	equipment523.on_hit(self,target,kind,main_target,by_spell,available_hp,available_mp)
 	if stolen > 0 or hp!=prior_hp or mp!=prior_mp:
 		_refresh_combat_hud()

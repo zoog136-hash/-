@@ -181,6 +181,52 @@ func prison_counter() -> void:
 	check(stopped_hits(target, "melee", false, true, 200) == 0, "outside the area nothing is stopped")
 	target.global_position = at
 	check(not ext.environment_enabled and not ext.reaction_enabled, "both general switches stay off")
+	drained_hits(target)
+
+## One real normal hit: [HP the monster lost, HP gained, MP it lost, MP gained].
+func drained(target: TwilightMonster, damage: int, critical: bool = false) -> Array:
+	world.hp = world._effective_max_hp() - 500
+	world.mp = 0
+	target.mp = 100
+	var before: Array = [target.hp, world.hp, target.mp, world.mp]
+	world.rng.seed = 523
+	world._deal_successful_player_hit(target, damage, critical, "melee", true, false, {}, true)
+	return [before[0] - target.hp, world.hp - before[1], before[2] - target.mp, world.mp - before[3]]
+
+## HP is drained only by a hit that took HP; the flat MP drain stays.
+func drained_hits(target: TwilightMonster) -> void:
+	var options: Dictionary = service.extensions._area.options
+	var kept: Dictionary = options.duplicate(true)
+	var effects: Dictionary = world.equipment_effects.duplicate(true)
+	target.max_hp = 1000000
+	target.hp = 1000000
+	world._refresh_equipment_effects()
+	var plain: Array = []
+	var with: Array = []
+	for chance: float in [0.0, 1.0]:
+		for key: Vector2i in options: options[key].chance = chance
+		plain.append(drained(target, 1000))
+		world.equipment_effects["source_item_passives"] = {"AttackDrainHP":7, "AttackDrainMP":3}
+		world.active_skill_buffs["파워 블러드"] = {"skill_id":"qa", "remaining":60.0, "skill_stats":{"referenceLifesteal":0.05}}
+		with.append(drained(target, 1000))
+		world.equipment_effects = effects.duplicate(true)
+		world.active_skill_buffs.erase("파워 블러드")
+	evidence["drain_hit_and_stopped"] = [plain, with]
+	var gained: int = with[0][1] - plain[0][1]
+	check(plain[0][0] > 0 and gained > 7 and with[0][0] - plain[0][0] == gained, "a landed hit takes and gives 7 + 파워 블러드: %s %s" % [plain[0], with[0]])
+	check(with[1][0] == 0 and with[1][1] == 0, "a stopped hit gives no HP: %s" % [with[1]])
+	check(with[0].slice(2) == [3, 3] and with[1].slice(2) == [3, 3], "the flat MP drain is as before: %s" % [with])
+	# The last hit: the drain is capped by what the monster has left.
+	for key: Vector2i in options: options[key].chance = 0.0
+	world.equipment_effects["source_item_passives"] = {"AttackDrainHP":7}
+	target.max_hp = 5
+	target.hp = 5
+	world.hp = 100
+	var last: int = world.hp
+	world._deal_successful_player_hit(target, 1000, false, "melee", true, false, {}, true)
+	check(target.dead and world.hp - last == 5, "the killing hit pays the 5 that were left: %d" % (world.hp - last))
+	world.equipment_effects = effects
+	for key: Vector2i in options: options[key].chance = kept[key].chance
 
 func rows(npc: int) -> Array: return DEF.related("NpcAttack", "NpcClassID", npc)
 
