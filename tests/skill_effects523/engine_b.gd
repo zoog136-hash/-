@@ -492,6 +492,7 @@ func drain_and_extension() -> void:
 	t.check(cast_until("세인트 스턴", target, func() -> bool: return target.stun_remaining > 0), "saint stun lands")
 	target.hold_remaining = 3.0
 	var stun: float = target.stun_remaining
+	t.world.rng.seed = 5 # it has a magic hit roll of its own, about 5 % miss
 	t.check(t.cast("세인트 컨퓨즈", target), "confuse is cast")
 	near(target.stun_remaining - stun, spell(41531, "IncreaseDebuffDuration", 57971), "세인트 컨퓨즈 lengthens the listed stun 57971")
 	t.check(target.hold_remaining == 3.0 and modifier(target, "ac") == 0, "nothing else changes")
@@ -764,6 +765,7 @@ func bosses_keep_their_rules() -> void:
 	target.is_boss = true
 	t.check(cast_until("세인트 스턴", target, func() -> bool: return target.stun_remaining > 0, 400), "세인트 스턴 on a boss")
 	var stun: float = target.stun_remaining
+	t.world.rng.seed = 5 # it has a magic hit roll of its own, about 5 % miss
 	t.check(t.cast("세인트 컨퓨즈", target), "세인트 컨퓨즈 on the boss")
 	near(target.stun_remaining - stun, spell(41531, "IncreaseDebuffDuration", 57971) * time_factor, "세인트 컨퓨즈 on a boss: the boss factor on its 2 s")
 	live(target, target.stun_remaining + 0.2)
