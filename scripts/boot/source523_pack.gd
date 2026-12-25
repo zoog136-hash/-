@@ -296,7 +296,9 @@ static func apply(selected: Dictionary) -> Dictionary:
 		config.set_value("play","navigation_profile",GENERIC_MAP)
 		config.set_value("play","native_land_id",selected.start_land_id)
 		config.set_value("play","source_position",[])
-	if config.save(MAP_SETTINGS) != OK: return {"ok":false,"reason":"source523_pack_map_settings_unwritable"}
+	# Every start comes here: a file that says the same is not written again.
+	var map_text: String = config.encode_to_text()
+	if FileAccess.get_file_as_string(MAP_SETTINGS) != map_text and preload("res://scripts/skills/save_writer.gd").write_text(MAP_SETTINGS, map_text) != OK: return {"ok":false,"reason":"source523_pack_map_settings_unwritable"}
 	if selected.has("world_map"):
 		# A world map that cannot be selected leaves the rest of the pack working.
 		var written: Dictionary = write_world_map(selected.world_map)
