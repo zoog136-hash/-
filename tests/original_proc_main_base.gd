@@ -23,6 +23,8 @@ func marker() -> String: return ""
 func weapon() -> Dictionary: return {}
 func skill_ids() -> Array: return []
 func cases() -> void: pass
+## Suites carry more material than the original 82% weight allows.
+func weightless() -> bool: return true
 
 func _initialize() -> void: run.call_deferred()
 
@@ -46,6 +48,7 @@ func run() -> void:
 			world.player.set_physics_process(false)
 			world.field_population.set_process(false)
 			world.background_transactions_enabled = false
+			if weightless(): preload("res://tests/weightless_bag.gd").apply(world)
 			skills = world.original_skills
 			catalog = skills.catalog
 			procs = skills.original_procs

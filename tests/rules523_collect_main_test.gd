@@ -94,10 +94,7 @@ func dealt(target: TwilightMonster, amount: int = 10000, kind: String = "melee")
 
 ## ------------------------------------------------------------ item collections
 
-const NO_READER: Array[String] = ["AttackAbleOverWeight"]
-
-## Every effect line of the collections that can be registered is applied; the
-## one type without a rule in this game keeps its note.
+## Every effect line of the collections that can be registered is applied.
 func item_collection_types() -> void:
 	reset()
 	var noted: Dictionary = {}
@@ -105,7 +102,12 @@ func item_collection_types() -> void:
 		for line: Dictionary in book.detail({"id":cid, "cards":[]}).effects:
 			if str(line.display).ends_with("(미적용)"): noted[str(line.type)] = int(noted.get(str(line.type), 0)) + 1
 	evidence["not applied"] = noted
-	check(noted.keys() == NO_READER and book.source.active_order.size() == 989, "every other type of the 989 collections has a reader: %s of %d" % [noted, book.source.active_order.size()])
+	check(noted.is_empty() and book.source.active_order.size() == 989, "every type of the 989 collections has a reader: %s of %d" % [noted, book.source.active_order.size()])
+	# AttackAbleOverWeight: the original 82% weight rule reads it.
+	check(not world.WEIGHT_PENALTY.attacks_freely(world), "without 28172 the weight limit counts")
+	complete([28172])
+	check(world.WEIGHT_PENALTY.attacks_freely(world), "28172: attacks and casts above the weight limit")
+	reset()
 
 ## Original BonusType -> the value the game itself uses.
 func measured() -> Dictionary:
