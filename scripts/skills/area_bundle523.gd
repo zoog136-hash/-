@@ -1,0 +1,131 @@
+extends RefCounted
+## 뱅가드 (SpellClass 55454, a #SpellCastAll on the caster): each spell it runs on
+## enemies has an area of its own around the caster (99011: 5 cells, 3 targets;
+## 99871: 3 cells, everyone), beside the caster's own buff (99001) and what that
+## bundle adds to the options of another skill (99321 -> 81191, 리포스트).
+## The readings the tables leave open (추정): cells are 48 px as for every
+## TargetAreaRadius; TargetLimitCountOrder 1 is taken as nearest first;
+## SpellHitProbabilityByLevel and Multiplier stay out, as for every status
+## (player_skills523._apply_original_status_rows).
+## Names no game class: player_skills523 preloads it.
+const CELL: float = 48.0
+const EVERYONE: int = 999
+const REINFORCE: String = "Defence_Reinforce"
+## Rows of an enemy's debuff that only an AI user meets (ai_user_actor.gd).
+const USER_ROWS: Dictionary = {"CannotUseItem":"source_cannot_use_item", "CannotTeleport":"source_cannot_teleport"}
+
+# ---------------------------------------------------------------- the rows
+
+## The caster's buff child with "own_areas523" beside it; {} when the bundle is
+## anything else than enemy areas around the caster and buffs on oneself.
+static func read(source523: Object, spell_id: int) -> Dictionary:
+	var buff: Dictionary = {}
+	var parts: Array = []
+	var added: Dictionary = {}
+	var radius: float = 0.0
+	for id: int in source523._spell_values(spell_id).get("SpellClassID", []):
+		var row: Dictionary = source523.SOURCE_ROWS.row("SpellClass", id)
+		if int(row.get("TargettingTypeID", 0)) != 1: return {}
+		var child: Dictionary = source523.approx_child_spell(id)
+		if int(row.get("TargetKindID", 0)) in source523.PC_AREA_TARGET_KINDS and int(row.get("TargetAreaRadius", 0)) > 0:
+			var part: Dictionary = _part(source523, row, child)
+			if part.is_empty(): return {}
+			parts.append(part)
+			radius = maxf(radius, float(part.radius))
+			continue
+		if int(row.get("TargetAreaRadius", 0)) > 0: return {}
+		if str(child.get("effect", "")) == "self_buff":
+			if not buff.is_empty() or child.has("next"): return {}
+			buff = child.duplicate(true)
+			continue
+		var more: Dictionary = _reinforced(source523, id)
+		if more.is_empty(): return {}
+		added = more
+	if buff.is_empty() or parts.is_empty(): return {}
+	if not added.is_empty():
+		# 81191 is hidden and ends a second before 81011: it is kept in that buff.
+		added["until"] = maxf(0.0, float(buff.duration) - float(added.seconds))
+		added.erase("seconds")
+		buff.buff_flags["reinforce523"] = added
+	buff["own_areas523"] = {"radius":radius, "limit":EVERYONE, "nodes":[], "parts":parts}
+	return buff
+
+static func _part(source523: Object, row: Dictionary, child: Dictionary) -> Dictionary:
+	var nodes: Array = []
+	var cursor: Dictionary = child
+	while not cursor.is_empty():
+		if str(cursor.get("effect", "")) not in ["damage", "debuff"]: return {}
+		var node: Dictionary = cursor.duplicate(true)
+		for key: String in ["next", "pc_area"]: node.erase(key)
+		if str(node.effect) == "debuff":
+			for entry: Dictionary in source523.buff_data(int(node.buff_id)).get("bonuses", []):
+				var field: String = str(USER_ROWS.get(str(entry.type.get("Name", "")), ""))
+				if not field.is_empty() and int(entry.bonus.get("Value", 0)) == 1: node.modifiers[field] = 1.0
+		nodes.append(node)
+		cursor = cursor.get("next", {})
+	if nodes.is_empty(): return {}
+	var id: int = int(row.ID)
+	var limit: int = int(row.get("TargetLimitCount", 0))
+	return {"radius":float(row.TargetAreaRadius) * CELL, "limit":limit if limit > 0 else EVERYONE, "nodes":nodes,
+		"selected_first":source523._spell_value(id, "PreferSelectedTarget") == 1, "ignore_result":source523._spell_value(id, "IgnoreAttackResult") == 1}
+
+## {InvokeOption ID: chance 0..1, "seconds"} of a buff that only raises other
+## options (InvokeOptionType Defence_Reinforce, Param1 the raised option).
+static func _reinforced(source523: Object, spell_id: int) -> Dictionary:
+	var result: Dictionary = {}
+	for entry: Dictionary in source523.buff_data(source523._spell_value(spell_id, "BuffClassID")).get("bonuses", []):
+		if str(entry.type.get("Name", "")) != "InvokeOption" or int(entry.link.get("MinSpellLevel", 0)) != 0: continue
+		var option: Dictionary = source523.SOURCE_ROWS.row("InvokeOption", int(entry.bonus.get("BonusApplicationTargetID", 0)))
+		if str(source523.SOURCE_ROWS.row("InvokeOptionType", int(option.get("InvokeOptionTypeID", -1))).get("Name", "")) != REINFORCE: return {}
+		if int(entry.bonus.Value) > 0: result[str(int(option.Param1))] = float(entry.bonus.Value) / 1000000.0
+	var seconds: int = source523._spell_value(spell_id, "SpellBuffDuration")
+	return result.merged({"seconds":seconds}) if not result.is_empty() and seconds > 0 else {}
+
+# ----------------------------------------------------------------- the cast
+
+## What running buffs add to the chance of one InvokeOption.
+static func reinforced(world: Node, option: String) -> float:
+	var result: float = 0.0
+	for buff: Dictionary in world.active_skill_buffs.values():
+		var added: Variant = buff.get("reinforce523")
+		if added is Dictionary and float(buff.get("remaining", 0.0)) > float(added.until): result += float(added.get(option, 0.0))
+	return result
+
+## Enemies of one part: the chosen one first, then the nearest. TargetKind 352
+## names enemy users only: a user who is no enemy is left alone.
+static func victims(service: Object, part: Dictionary) -> Array:
+	var world: Node = service.world
+	var found: Array = []
+	for actor: Node2D in service.targets({"shape":"self_circle", "radius":float(part.radius), "targets":EVERYONE}, null):
+		if not world.ai_users.excluded_from_nearest(actor): found.append(actor)
+	var chosen: Variant = world.selected_monster
+	if bool(part.selected_first) and is_instance_valid(chosen) and chosen in found:
+		found.erase(chosen)
+		found.push_front(chosen)
+	if found.size() > int(part.limit): found.resize(int(part.limit))
+	return found
+
+## IgnoreAttackResult: the debuff is decided on its own, whether the hit landed
+## or missed.
+static func run(service: Object, skill: Dictionary) -> void:
+	var id: String = str(skill.id)
+	service._approx_effects_deferred = true
+	for part: Dictionary in skill.approx_pc_area_after_buff.parts:
+		for actor: Variant in victims(service, part):
+			var landed: bool = false
+			for node: Dictionary in part.nodes:
+				if not is_instance_valid(actor) or actor.dead: break
+				if str(node.effect) == "damage":
+					landed = service.world.rng.randf() < service.hit_chance(node, actor)
+					if not landed:
+						actor.show_miss()
+						service.log_multi_hit(skill, actor, 0, false, true)
+						if not bool(part.ignore_result): break
+						continue
+				service.approx_cast_child(id, node, actor)
+			if landed and is_instance_valid(actor) and not actor.dead: service.trigger("on_hit", actor, skill)
+	service._flush_approx_target_effects()
+
+## AUTO waits for an enemy it may strike, as for every area strike.
+static func auto_ready(service: Object, skill: Dictionary) -> bool:
+	return service._has_area_target({"shape":"self_circle", "radius":float(skill.approx_pc_area_after_buff.radius), "targets":EVERYONE, "mode":"attack"})
