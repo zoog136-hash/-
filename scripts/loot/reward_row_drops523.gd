@@ -53,4 +53,30 @@ static func prepare(identity: Dictionary) -> void:
 
 static func candidates_for_roll(identity: Dictionary, catalog: Dictionary, defer_variant_records: bool = true) -> Dictionary:
 	prepare(identity)
-	return DROPS.candidates_for_roll(identity, catalog, defer_variant_records)
+	var groups: Dictionary = DROPS.candidates_for_roll(identity, catalog, defer_variant_records)
+	if DROPS.membership_builds != _released_builds:
+		_released_builds = DROPS.membership_builds
+		release_evicted()
+	return groups
+
+## Membership builds seen by the last release_evicted(): only a build can push
+## an older document out of the bounded document cache.
+static var _released_builds: int = -1
+
+## Kept rolls whose membership document the bounded cache (DOCUMENT_CACHE_LIMIT)
+## has already let go. The drop owner never answers from one (it compares the
+## cached document itself), but each held that document with all its item
+## entries, so up to 256 of them stayed resident while the player moved from
+## field to field. Returns the number released.
+static func release_evicted() -> int:
+	var released: int = 0
+	for key: Variant in DROPS._roll_memo.keys():
+		var document: Dictionary = DROPS._roll_memo[key].document
+		var resident: bool = false
+		for npc: Variant in document.get("npcs", {}):
+			if is_same(DROPS._current_documents.get(npc), document): resident = true
+		if resident: continue
+		DROPS._roll_memo.erase(key)
+		released += 1
+	if released > 0: FRAME_HITCH.count("drop.roll_released", released)
+	return released

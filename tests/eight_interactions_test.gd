@@ -1,329 +1,351 @@
-extends SceneTree
-
-const QA = preload("res://tests/qa_class_selection.gd")
+extends "res://tests/ui_pointer_transfer_test.gd"
+## The input rules of docs/INTERACTION_FIXES_20261014_KO.md on actual Main by
+## finger. Rewritten 2026-12-25: the previous version used the old item list, the
+## old maps and their monsters, which left the game on 2026-12-09, so it stopped
+## at its own first fixture. What it asserted and is held elsewhere:
+##  - a stack to the floor, 취소, save and pick up: inventory_drag_drop523_test
+##  - a canceled bag drag, flicks: ui_pointer_transfer_test
+##  - old 지역 이동 list and map entry: gone with the old maps; teleport is the
+##    original window (current523_map_teleport tests)
+## Here: selecting and using by one and two taps, the name over the slot, one
+## enhanced weapon over the floor and back, targets by drag, and the player's own
+## walk before AUTO. Without the pack there is no ground to stand on: only the bag.
 const COORD = preload("res://scripts/maps/world_coordinates.gd")
-var world: TwilightWorld
-var hud: Node
-var failures: Array[String] = []
-var assertions: int = 0
-var stages: Array[String] = []
-
-func _initialize() -> void: call_deferred("run")
-func check(ok: bool, message: String) -> void:
-	assertions += 1
-	if not ok:
-		failures.append(message)
-		print("EIGHT_INTERACTIONS_FAIL ",message)
-func frames(count: int = 3) -> void:
-	for i: int in range(count): await process_frame
-func point(control: Control) -> Vector2:
-	return control.get_global_transform_with_canvas()*(control.size*0.5)
-func mouse(p: Vector2, down: bool) -> void:
-	var e := InputEventMouseButton.new()
-	e.button_index = MOUSE_BUTTON_LEFT
-	e.position = p
-	e.pressed = down
-	root.push_input(e,true)
-func touch(p: Vector2, down: bool, canceled: bool = false, finger: int = 12) -> void:
-	var e := InputEventScreenTouch.new()
-	e.position = p
-	e.index = finger
-	e.pressed = down
-	e.canceled = canceled
-	root.push_input(e,true)
-func move_pointer(p: Vector2, native: bool = false) -> void:
-	if native:
-		var e := InputEventScreenDrag.new()
-		e.position = p
-		e.index = 12
-		root.push_input(e,true)
-	else:
-		var e := InputEventMouseMotion.new()
-		e.position = p
-		e.button_mask = MOUSE_BUTTON_MASK_LEFT
-		root.push_input(e,true)
-func tap(p: Vector2, native: bool = false) -> void:
-	if native: touch(p,true); touch(p,false)
-	else: mouse(p,true); mouse(p,false)
-	await frames(2)
-func drag(a: Vector2,b: Vector2,native: bool = false) -> void:
-	if native: touch(a,true)
-	else: mouse(a,true)
-	move_pointer(b,native)
-	if native: touch(b,false)
-	else: mouse(b,false)
-	await frames(3)
-func freeze() -> void:
-	world.set_process(false)
-	world.player.set_physics_process(false)
-	world.field_population.set_process(false)
-	for actor: Node in world.monsters_root.get_children(): actor.set_physics_process(false)
-func bag_search(text: String) -> Control:
-	if not hud.workspace.visible or hud.active_section != "inventory": hud.toggle_inventory()
-	await frames(4)
-	var bag: Control = hud.lineage_inventory_ui
-	bag.detail_active = false
-	bag.search_line.text = text
-	bag._refresh_inventory_grid()
-	bag._reflow()
-	hud.pointer_transfer.cancel()
-	await frames(4)
-	return bag
+const POTION_ROW: Dictionary = {"name":"HP 물약","grade":"일반","type":"소모품","slot":"consumable","heal":55,"weight":3}
+const SWORD_ROW: Dictionary = {"name":"낡은 장검","grade":"일반","type":"한손검","slot":"weapon","atk":5,"hit":0,"weight":50}
+const FIELD := Vector2i(34212,32787)
+var pack: bool = false
+var swords: Array[String] = []
 
 func run() -> void:
+	snapshot_user("user://")
 	root.size = Vector2i(1280,720)
 	world = load("res://Main.tscn").instantiate()
 	root.add_child(world)
-	await frames(6)
-	check(QA.enter_game(world),"character ready")
+	world.save_timer = -100000
+	if not check(QA.enter_game(world,"기사"), "actual Main map entry"):
+		finish(world)
+		return
 	hud = world.hud
-	freeze()
-	world.player.clear_click_path()
-	world.inventory["HP 물약"] = 30
-	world._grant_playtest_catalog_item("낡은 장검",3)
-	var ids: Array[String] = []
-	for id: String in world.item_instances:
-		if world.item_instances[id].name == "낡은 장검": ids.append(id)
-	ids.sort()
-	check(ids.size() >= 3,"three distinct physical equipment fixtures")
-	if ids.size() < 3: finish(); return
-	var ref0: String = "낡은 장검@@@"+ids[0]
-	var ref1: String = "낡은 장검@@@"+ids[1]
-	var bag: Control = await bag_search("낡은 장검")
-	var p: Vector2 = point(bag.slot_buttons[ref0])
-	await tap(p)
-	check(not bag.detail_active and not bag.detail_panel.is_visible_in_tree() and bag.selected_item == ref0 and bag.item_name_hint.is_visible_in_tree(),"single mouse tap selects equipment and shows its name only")
-	await tap(p)
-	check(world.equipped_items.weapon.get("instance_id","") == ids[0],"double mouse tap equips exact instance")
-	bag = await bag_search("낡은 장검")
-	p = point(bag.slot_buttons[ref1])
-	await tap(p,true)
-	check(not bag.detail_active and bag.selected_item == ref1 and bag.item_name_hint.is_visible_in_tree(),"single native tap selects equipment and shows its name only")
-	await tap(p,true)
-	check(world.equipped_items.weapon.get("instance_id","") == ids[1],"double native tap equips second instance")
-	bag = await bag_search("HP 물약")
-	world.hp = 1
-	world.item_use_cooldowns.clear()
-	p = point(bag.slot_buttons["HP 물약"])
-	var count: int = world.inventory["HP 물약"]
-	await tap(p,true)
-	check(int(world.inventory["HP 물약"]) == count,"single tap does not consume")
-	await tap(p,true)
-	check(int(world.inventory["HP 물약"]) == count-1,"double native tap consumes exactly once")
-	print("EIGHT_STAGE ",assertions)
-	stages.append("single_double_tap")
-	await preload("res://tests/inventory_item_name_checks.gd").run(self,ref0,ref1)
-	stages.append("timed_grade_name_explicit_details")
+	pack = PRESENCE.definitions()
+	if pack: await QA.wait_for_aden_source(self,world)
+	await frames(30)
+	still()
+	world._clear_monsters()
+	if check(supply(), "three equal weapons and a stack of potions"):
+		await taps()
+		await name_over_slot()
+		if not pack: await auto_button_and_target()
+		if pack:
+			await weapon_over_floor()
+			if await out_of_the_village():
+				await targets_by_drag()
+				await own_walk_first()
+	finish(world)
 
-	# Native outward drag works without long-press; equipped/locked gear is safe.
-	world.item_instances[ids[0]]["level"] = 7
-	world.item_instances[ids[0]]["element"] = "fire"
-	world.item_instances[ids[0]]["element_level"] = 3
-	world.item_instances[ids[0]]["bless_state"] = "blessed"
-	world.item_instances[ids[0]]["record"] = world._find_catalog_item_record("낡은 장검").duplicate(true)
-	var before_physical: Dictionary = world.item_instances[ids[0]].duplicate(true)
-	world._update_hud()
-	bag = await bag_search("낡은 장검")
-	var before_drop: int = int(world.inventory["낡은 장검"])
-	var ground_before: int = world.ground_loot.records.size()
-	check(not hud.blocks_world_input(Vector2(420,390)),"fixture floor is not a HUD element")
-	await drag(point(bag.slot_buttons[ref0]),Vector2(420,390),true)
-	check(int(world.inventory["낡은 장검"]) == before_drop-1 and not world.item_instances.has(ids[0]),"native bag-floor drag transfers exact inventory ownership")
-	check(world.ground_loot.records.size() == ground_before+1,"one real floor item spawned")
-	var ground_id: String = ""
-	for id: String in world.ground_loot.records:
-		if str(world.ground_loot.records[id].get("physical_item",{}).get("id","")) == ids[0]: ground_id = id
-	check(not ground_id.is_empty(),"floor record retains physical identity")
-	if not ground_id.is_empty():
-		check(world.ground_loot.records[ground_id].physical_item.data == before_physical,"floor preserves enhancement, element, blessing, pinned record")
-		var snapshot: Array = world.ground_loot.snapshot()
-		world.ground_loot.restore(snapshot)
-		check(world.ground_loot.records[ground_id].physical_item.data == before_physical,"floor serialization retains full physical payload")
-		var view: Button = world.ground_loot.views[ground_id]
-		var destination: Vector2 = view.get_meta("world_position")
-		world.player.global_position = destination
-		view.visible_since = Time.get_ticks_msec()-900
-		check(world._collect_ground_drop(view),"dropped equipment can be collected")
-		check(world.item_instances[ids[0]] == before_physical and int(world.inventory["낡은 장검"]) == before_drop,"pickup restores same physical instance and count")
-		check(not world._collect_ground_drop(view),"stale pickup cannot duplicate")
-	world._set_item_locked(ref0,true)
-	check(not world._drop_inventory_reference(ref0,world.player.global_position),"locked equipment remains in inventory")
-	world._set_item_locked(ref0,false)
-	check(not world._drop_inventory_reference(ref1,world.player.global_position),"equipped equipment cannot be lost through drop")
-	world._save_game(true)
-	world.item_instances[ids[0]]["level"] = 0
-	world._load_game(true)
-	freeze()
-	# JSON stores numeric variants as floats; compare normalized serialized data.
-	check(JSON.parse_string(JSON.stringify(world.item_instances[ids[0]])) == JSON.parse_string(JSON.stringify(before_physical)),"save and actual load preserve recovered physical item")
-	print("EIGHT_STAGE ",assertions)
-	# Persist an item while it is on the floor, then restore without duplication.
-	check(world._drop_inventory_reference(ref0,world.player.global_position),"drop recovered item again before save")
-	world._save_game(true)
-	world._load_game(true)
-	freeze()
-	check(not world.item_instances.has(ids[0]),"loading floor save does not recreate owned instance in bag")
-	ground_id = ""
-	for id: String in world.ground_loot.records:
-		if str(world.ground_loot.records[id].get("physical_item",{}).get("id","")) == ids[0]: ground_id = id
-	check(not ground_id.is_empty(),"actual load restores the player-dropped floor record")
-	if not ground_id.is_empty():
-		var dropped: Button = world.ground_loot.views[ground_id]
-		dropped.visible_since = Time.get_ticks_msec()-900
-		world.player.global_position = dropped.get_meta("world_position")
-		world.player.set_auto_enabled(true)
-		world._run_auto_ground_pickup()
-		check(not world.loot_pickup.target_id == ground_id and world.ground_loot.valid_view(dropped),"AUTO does not immediately pick up items deliberately dropped")
-		world.loot_pickup.select(dropped)
-		check(world.player.auto_enabled,"manual loot selection preserves AUTO")
-		world.loot_pickup.request_selected()
-		check(world.player.auto_enabled and world.item_instances.has(ids[0]),"manual loot pickup succeeds while AUTO remains on")
-		check(JSON.parse_string(JSON.stringify(world.item_instances[ids[0]])) == JSON.parse_string(JSON.stringify(before_physical)),"saved floor item retains all options after recovery")
-	world.player.set_auto_enabled(false)
-	bag = await bag_search("HP 물약")
-	var stack_before: int = int(world.inventory["HP 물약"])
-	await drag(point(bag.slot_buttons["HP 물약"]),Vector2(420,390))
-	check(int(world.inventory["HP 물약"]) == stack_before-1,"stack floor drag drops one unit")
-	var stack_source: Vector2 = point(bag.slot_buttons["HP 물약"])
-	touch(stack_source,true)
-	move_pointer(Vector2(420,390),true)
-	touch(Vector2(420,390),false,true)
-	await frames()
-	check(int(world.inventory["HP 물약"]) == stack_before-1,"canceled drag never drops a stack")
-	check(hud.pointer_transfer.pointer == -2,"canceled native drag releases pointer ownership")
-	stages.append("floor_drop_identity_save")
-
-	# Both NPC teleport and map selector receive real native input, including scroll.
-	hud._close_workspace()
-	world.level = 90
-	world.gold = 1000000
-	# #1399: the TWILIGHT 지역 이동 window and its prices are removed; travel is
-	# the original 523 teleport window only. Without it nothing opens and no
-	# adena or map changes.
-	var wallet: int = world.gold
-	var map_before: String = str(world.active_map_id)
-	hud.open_npc_teleport()
-	await frames(5)
-	var original_teleport: bool = bool(hud.original_main_ui_status.get("teleport_window",{}).get("handled",false))
-	check(hud.workspace.find_child("NpcTeleportDestinations",true,false) == null,"no TWILIGHT teleport list opens")
-	check(original_teleport or (not hud.workspace.visible and world.gold == wallet and str(world.active_map_id) == map_before),"without the original window nothing opens, charges or travels")
-	freeze()
-	hud._close_workspace()
-	hud.toggle_map()
-	await frames(5)
-	var list: ItemList = hud.region_selection
-	var index: int = 0
-	await tap(list.get_global_transform_with_canvas()*list.get_item_rect(index).get_center(),true)
-	check(list.get_selected_items() == PackedInt32Array([index]),"world-map region list supports native selection")
-	var enter: Button = hud.workspace.find_child("EnterRegion",true,false)
-	await tap(point(enter),true)
-	check(world.active_map_id == str(list.get_item_metadata(index)),"world-map native button enters selected map")
-	freeze()
-	hud._close_workspace()
-	print("EIGHT_STAGE ",assertions)
-	stages.append("native_teleport")
-
-	# Use actual game actors and a test-only NPC record; never mutate source files.
-	var actors: Array[TwilightMonster] = []
-	for actor: Node in world.monsters_root.get_children():
-		actor.hide()
-		if actors.size() < 3 and actor is TwilightMonster: actors.append(actor)
-	check(actors.size() == 3,"three real game actors available")
-	if actors.size() == 3:
-		world.player.global_position = world._spawn_position()
-		world.player.camera.reset_smoothing()
-		world.player.camera.force_update_scroll()
-		await frames()
-		for i: int in range(3):
-			actors[i].show()
-			actors[i].dead = false
-			actors[i].global_position = COORD.screen_to_world(root,Vector2(460+i*120,320))+Vector2(0,28)
-		var interaction: Node = world.world_interactions
-		interaction.clear_selection()
-		world.player.clear_click_path()
-		await drag(Vector2(460,320),Vector2(700,320),true)
-		check(interaction.selections.size() == 3,"native drag sweep selects crossed monsters")
-		check(world.player.click_path.is_empty(),"selection drag never moves player")
-		if interaction.selections.size() == 3:
-			check(interaction.selections[0].actor.get_ref() == actors[0] and interaction.selections[1].actor.get_ref() == actors[1] and interaction.selections[2].actor.get_ref() == actors[2],"left list preserves selection order")
-			var third: Vector2 = interaction.listing.get_global_transform_with_canvas()*interaction.listing.get_item_rect(2).get_center()
-			await tap(third,true)
-			check(interaction.selections[0].actor.get_ref() == actors[2] and interaction.selections[1].actor.get_ref() == actors[0] and interaction.selections[2].actor.get_ref() == actors[1],"native row tap promotes target and preserves others")
-			check(world.selected_monster == actors[2] and world.auto_target == actors[2],"promoted row drives combat primary target")
-			actors[2].dead = true
-			interaction.prune()
-			check(interaction.selections.size() == 2 and world.selected_monster == actors[0],"dead target pruned and next selected")
-			actors[0].life_id += 1
-			interaction.prune()
-			check(interaction.selections.size() == 1 and world.selected_monster == actors[1],"pooled actor new life cannot inherit stale selection")
-		var npc_position: Vector2 = COORD.screen_to_world(root,Vector2(810,320))+Vector2(0,28)
-		var npc: Dictionary = {"id":"qa_selection_npc","name":"선택 시험 NPC","role":"guide","position":[npc_position.x,npc_position.y]}
-		world.field_map.data.npc_spawn.append(npc)
-		interaction.clear_selection()
-		await drag(Vector2(750,260),Vector2(860,370))
-		check(interaction.selections.size() == 1 and interaction.primary_is_npc(),"blank-floor drag trail can select NPC without opening service")
-		check(not hud.workspace.visible,"NPC drag selection does not open dialogue")
-		world.player.set_auto_enabled(true)
-		world._run_auto_hunt()
-		check(world.player.auto_enabled and world.auto_target == null,"NPC primary pauses attack without switching AUTO off")
-		world.field_map.data.npc_spawn.erase(npc)
-		interaction.prune()
-		check(interaction.selections.is_empty(),"removed NPC is pruned")
-		print("EIGHT_STAGE ",assertions)
-	stages.append("drag_multi_select_priority")
-
-	# Manual navigation wins over auto path replacement. AUTO resumes after arrival.
-	world.world_interactions.clear_selection()
-	if false:
-		# Screen-space selection above is independent of floor shape. The actual
-		# movement/AUTO stage needs a real 50px route and a reachable live actor.
-		var origin: Vector2 = preload("res://tests/active_source_test_positions.gd").combat(world,[Vector2(50,0),Vector2(100,0)])
-		check(origin.is_finite(),"active PNG map has a clear manual navigation and AUTO fixture")
-		if not origin.is_finite(): finish(); return
-		world.player.global_position = origin
-		if actors.size() == 3:
-			actors[1].global_position = origin+Vector2(100,0)
-			actors[1].home_position = actors[1].global_position
-		world.player.camera.reset_smoothing()
-		world.player.camera.force_update_scroll()
-		await frames()
-	world.player.set_auto_enabled(true)
-	world.player.clear_click_path()
-	var goal: Vector2 = world.player.global_position+Vector2(50,0)
-	if not world._is_walkable_world(goal): goal = world.player.global_position
-	await tap(COORD.world_to_screen(root,goal),true)
-	check(world.player.auto_enabled,"native floor click does not disable AUTO")
-	var manual_path: PackedVector2Array = world.player.click_path.duplicate()
-	world._run_auto_hunt()
-	check(world.player.click_path == manual_path and world.player.manual_navigation,"AUTO does not replace manual path")
-	# Arrival releases manual priority and the automatic hunt can choose a target.
-	world.player.set_physics_process(true)
-	for tick: int in range(100):
-		await physics_frame
-		world._run_auto_hunt()
-		if not world.player.has_manual_movement(): break
+func still() -> void:
+	world.set_process(false)
+	world.save_timer = -100000
 	world.player.set_physics_process(false)
-	check(not world.player.has_manual_movement() and world.player.global_position.distance_to(goal) <= 8.0,"manual destination actually reached with AUTO enabled")
-	world._run_auto_hunt()
-	check(world.player.auto_enabled and (is_instance_valid(world.auto_target) or not world.pending_attack.is_empty()),"AUTO resumes selecting or attacking after manual arrival")
-	world.player.set_touch_vector(Vector2(1,0))
-	world.player._physics_process(0.016)
-	world._run_auto_hunt()
-	check(world.player.auto_enabled and world.player.has_manual_movement(),"joystick movement keeps AUTO enabled and priority")
-	world.player.set_touch_vector(Vector2.ZERO)
-	world.player.clear_click_path()
-	await tap(point(hud.v20_auto_button),true)
-	check(not world.player.auto_enabled,"actual native AUTO button disables mode")
+	world.field_population.set_process(false)
+	world.original_population.set_process(false)
+
+func supply() -> bool:
+	world.level = 80
+	if pack:
+		world.catalog_db["아이템"].append(world.source_item_definition(SWORD).get("native_record",{}))
+		world._index_catalog_item_sources()
+		var one: Dictionary = {"item_class_id":SWORD,"amount":1,"bless_raw":1,"enchant":0}
+		for i: int in 3:
+			if not SUPPLY.commit(world,[one.duplicate()],{"kind":"twilight_debug_catalog","initial_level_origin":"twilight_debug_default_zero"}): return false
+		for uid: String in world.item_instances:
+			if int(world.item_instances[uid].get("record",{}).get("source_item_class_id",0)) == SWORD: swords.append(str(world.item_instances[uid].name)+"@@@"+uid)
+		item = registrable_item(world)
+	else:
+		# Items come from the original pack only (2026-12-09): its own rows here.
+		world.item_db.append(SWORD_ROW.duplicate())
+		world.item_db.append(POTION_ROW.duplicate())
+		world._grant_playtest_catalog_item(SWORD_ROW.name,3)
+		for uid: String in world.item_instances:
+			if world.item_instances[uid].name == SWORD_ROW.name: swords.append(SWORD_ROW.name+"@@@"+uid)
+		item = POTION_ROW.name
+		world.inventory[item] = 30
+	swords.sort()
+	world._update_hud()
+	return swords.size() >= 3 and held() >= 2
+
+func uid(ref: String) -> String: return ref.get_slice("@@@",1)
+
+func open_bag(search: String = "") -> void:
+	if not bag_open(): hud.toggle_inventory()
+	await frames(30)
+	evidence["bag"] = "original" if hud.original_inventory_is_open() else "twilight"
+	if hud.original_inventory_is_open(): return
+	var bag: Control = hud.lineage_inventory_ui
+	bag.search_line.text = search
+	bag._refresh_inventory_grid()
+	bag._reflow()
+	await frames()
+
+## The middle of the slot that holds exactly this item.
+func ref_point(ref: String) -> Vector2:
+	if not hud.original_inventory_is_open():
+		await open_bag(ref.get_slice("@@@",0))
+		var slots: Dictionary = hud.lineage_inventory_ui.slot_buttons
+		return center(slots[ref]) if slots.has(ref) else Vector2.INF
+	var view: RefCounted = hud.original_main_ui_controller._inventory_view
+	hud.original_inventory_scroll_by(4096.0)
+	for attempt: int in 18:
+		var slot: Variant = view._hits.get(ref,{}).get("control")
+		if is_instance_valid(slot) and str(view.hit_at(center(slot)).get("reference","")) == ref: return center(slot)
+		hud.original_inventory_scroll_by(-160.0)
+		await process_frame
+	return Vector2.INF
+
+func worn() -> String: return str(world.equipped_items.get("weapon",{}).get("instance_id",""))
+
+func taps() -> void:
+	await open_bag()
+	for ref: String in swords.slice(0,2):
+		var at: Vector2 = await ref_point(ref)
+		if not check(at.is_finite(), "the weapon has its own slot"): return
+		hud.pointer_transfer.reset_tap_history()
+		hud.lineage_inventory_ui.disarm_item_action()
+		var before: String = worn()
+		await tap(at)
+		check(hud.lineage_inventory_ui.selected_item == ref and worn() == before, "one tap selects exactly this weapon and wears nothing")
+		await tap(await ref_point(ref))
+		check(worn() == uid(ref), "a second one wears exactly this one (%s, %s)" % [worn(),hud.message_label.text])
+		await open_bag()
+	world.hp = maxi(1,world._effective_max_hp()/4)
+	world.item_use_cooldowns.clear()
+	var count: int = held()
+	var stack: String = item
+	for entry: Dictionary in hud.lineage_inventory_ui._inventory_entries():
+		if str(entry.get("name","")) == item and not str(entry.get("reference","")).is_empty(): stack = str(entry.reference)
+	var potion: Vector2 = await ref_point(stack)
+	if not check(potion.is_finite(), "the potion has a slot"): return
+	hud.pointer_transfer.reset_tap_history()
+	await tap(potion)
+	check(held() == count, "one tap uses nothing")
+	await tap(await ref_point(stack))
+	check(held() == count-1, "a second one uses exactly one (%d -> %d, %s)" % [count,held(),hud.message_label.text])
+
+func name_over_slot() -> void:
+	await open_bag()
+	var ref: String = swords[2]
+	var at: Vector2 = await ref_point(ref)
+	if not check(at.is_finite(), "the third weapon has a slot"): return
+	hud.pointer_transfer.reset_tap_history()
+	await tap(at)
+	var bag: Control = hud.lineage_inventory_ui
+	var hint: Label = bag.item_name_hint
+	check(hint.is_visible_in_tree() and not hint.text.is_empty() and not hint.text.contains("@@@"), "the name shows over the slot without the item's own number: "+hint.text)
+	check(hint.mouse_filter == Control.MOUSE_FILTER_IGNORE, "the name takes no touch")
+	var left: int = bag.item_name_until-Time.get_ticks_msec()
+	check(left > 1500 and left <= 3000, "it stays three seconds: %d" % left)
+	await create_timer(3.2,true,false,true).timeout
+	await frames(2)
+	check(not hint.visible and bag.selected_item == ref, "then only the name goes, the selection stays")
+	if not pack: await preload("res://tests/inventory_item_name_checks.gd").run(self,swords[1],ref)
+
+## The AUTO button by finger, no 지역 이동 window of our own, and no target
+## readout at the top any more.
+func auto_button_and_target() -> void:
+	if bag_open(): hud.toggle_inventory()
+	hud._close_workspace()
+	await frames()
+	var purse: int = world.gold
+	var map: String = str(world.active_map_id)
+	hud.open_npc_teleport()
+	await frames()
+	check(hud.workspace.find_child("NpcTeleportDestinations",true,false) == null and not hud.workspace.visible and world.gold == purse and str(world.active_map_id) == map, "without the original teleport window nothing opens, charges or travels")
+	world.player.set_auto_enabled(true)
+	await tap(center(hud.v20_auto_button))
+	check(not world.player.auto_enabled, "a tap on the AUTO button turns it off")
 	hud.show_target("must not reappear",10,10)
 	world._update_target_hud()
 	await frames()
-	check(not is_instance_valid(hud.v20_target_panel) and not is_instance_valid(hud.target_panel) and hud.get_node_or_null("Root/TargetPanel") == null,"removed top target readout cannot be re-shown")
-	print("EIGHT_STAGE ",assertions)
-	stages.append("sticky_auto_removed_top_hud")
-	finish()
+	check(not is_instance_valid(hud.v20_target_panel) and not is_instance_valid(hud.target_panel) and hud.get_node_or_null("Root/TargetPanel") == null, "the removed target readout cannot be shown again")
 
-func finish() -> void:
-	print("EIGHT_INTERACTIONS_RESULT ",JSON.stringify({"assertions":assertions,"failures":failures,"stages":stages}))
-	if is_instance_valid(world): world.queue_free()
+## The bag of a run without the pack, searched: inventory_item_name_checks.gd.
+func bag_search(text: String) -> Control:
+	await open_bag(text)
+	hud.lineage_inventory_ui.detail_active = false
+	hud.lineage_inventory_ui._reflow()
+	hud.pointer_transfer.cancel()
+	await frames()
+	return hud.lineage_inventory_ui
+
+func point(control: Control) -> Vector2: return center(control)
+
+func field_point() -> Vector2:
+	var size: Vector2 = root.get_visible_rect().size
+	for y: int in range(int(size.y*0.3),int(size.y*0.7),16):
+		for x: int in range(16,int(size.x*0.5),16):
+			if not hud.blocks_world_input(Vector2(x,y)) and not hud.original_source_pointer_capture_blocked(Vector2(x,y)): return Vector2(x,y)
+	return Vector2.INF
+
+func plain(value: Variant) -> Variant: return JSON.parse_string(JSON.stringify(value,"",true,true))
+
+func on_floor(id: String) -> String:
+	for key: String in world.ground_loot.records:
+		if str(world.ground_loot.records[key].get("physical_item",{}).get("id","")) == id: return key
+	return ""
+
+func weapon_over_floor() -> void:
+	var ref: String = swords[2]
+	var id: String = uid(ref)
+	var name: String = ref.get_slice("@@@",0)
+	world.item_instances[id]["level"] = 7
+	world._update_hud()
+	var before: Variant = plain(world.item_instances[id])
+	var count: int = int(world.inventory[name])
+	await open_bag()
+	var from: Vector2 = await ref_point(ref)
+	var to: Vector2 = field_point()
+	if not check(from.is_finite() and to.is_finite(), "the weapon and open ground are on screen"): return
+	await lift(from,Vector2(-60,-10))
+	drag(to,to-from)
 	await process_frame
+	touch(to,false)
+	await frames(8)
+	if not check(hud.original_drop_confirm_is_open() and world.item_instances.has(id), "the drop is asked about first"): return
+	var popup: RefCounted = hud.original_main_ui_controller.drop_confirm_popup()
+	if popup.stage == "keypad": popup._keypad_done()
+	popup._confirm()
+	await frames()
+	var key: String = on_floor(id)
+	if not check(not key.is_empty() and not world.item_instances.has(id) and int(world.inventory.get(name,0)) == count-1, "exactly this weapon lies on the floor (%s)" % hud.message_label.text): return
+	check(plain(world.ground_loot.records[key].physical_item.data) == before, "the floor keeps its enhancement and everything else")
+	check(world._save_game(true) == OK, "saved with the weapon on the floor")
+	world._load_game(true)
+	await QA.wait_for_aden_source(self,world)
+	still()
+	world._clear_monsters()
+	key = on_floor(id)
+	if not check(not key.is_empty() and not world.item_instances.has(id), "a load brings back the floor item, not a second one in the bag"): return
+	var view: Button = world.ground_loot.views[key]
+	world.player.global_position = view.get_meta("world_position")
+	view.visible_since = Time.get_ticks_msec()-900
+	world.player.set_auto_enabled(true)
+	for i: int in 30:
+		world._run_auto_ground_pickup()
+		await process_frame
+	check(world.ground_loot.valid_view(view) and world.loot_pickup.target_id != key, "AUTO leaves what the player put down")
+	world.loot_pickup.select(view)
+	world.loot_pickup.request_selected()
+	await frames()
+	check(world.player.auto_enabled and world.item_instances.has(id) and int(world.inventory.get(name,0)) == count, "picked up by hand while AUTO stays on")
+	check(world.item_instances.has(id) and plain(world.item_instances[id]) == before, "the same weapon with everything it had")
+	world.player.set_auto_enabled(false)
+	world._set_item_locked(ref,true)
+	check(not world._drop_inventory_reference(ref,world.player.global_position) and world.item_instances.has(id), "a locked weapon is not put down")
+	world._set_item_locked(ref,false)
+	var worn_ref: String = name+"@@@"+worn()
+	check(not world._drop_inventory_reference(worn_ref,world.player.global_position) and world.item_instances.has(uid(worn_ref)), "the worn weapon is not put down")
+
+## 글루디오 field: no townspeople under the finger, and AUTO may hunt.
+func out_of_the_village() -> bool:
+	if bag_open(): hud.toggle_inventory()
+	hud._close_workspace()
+	var waive: Array = world.ITEM523_TELEPORT_WAIVE.duplicate()+["MinLevel","LandCondition","CompetitionDungeonLand","NoSpell"]
+	var entered: Dictionary = await world.content523_enter_land_loading(4,[FIELD.x-6,FIELD.y-6,FIELD.x+6,FIELD.y+6],waive,{})
+	await frames(30)
+	still()
+	world._clear_monsters()
+	world.player.camera.reset_smoothing()
+	await frames()
+	return check(entered.get("ok",false) and not world.field_map.is_safe(world.player.global_position), "in the field: %s" % str(entered))
+
+func monster(at: Vector2) -> TwilightMonster:
+	var made: TwilightMonster = world.MONSTER_SCENE.instantiate()
+	world.monsters_root.add_child(made)
+	made.setup({"name":"시험 몬스터","hp":900000,"ac":0},world.player,world,null)
+	made.set_physics_process(false)
+	made.global_position = COORD.screen_to_world(root,at)+Vector2(0,28)
+	return made
+
+func targets_by_drag() -> void:
+	var actors: Array[TwilightMonster] = []
+	for i: int in 3: actors.append(monster(Vector2(460+i*120,320)))
+	await frames()
+	var interaction: Node = world.world_interactions
+	interaction.clear_selection()
+	world.player.clear_click_path()
+	await sweep(Vector2(460,320),Vector2(700,320))
+	var chosen: Array = interaction.selections.map(func(entry: Dictionary) -> Object: return entry.actor.get_ref() if entry.kind == "monster" else null)
+	if not check(chosen == actors and world.player.click_path.is_empty(), "a drag over three monsters selects them in order and does not walk"): return
+	await tap(interaction.listing.get_global_transform_with_canvas()*interaction.listing.get_item_rect(2).get_center())
+	chosen = interaction.selections.map(func(entry: Dictionary) -> Object: return entry.actor.get_ref() if entry.kind == "monster" else null)
+	check(chosen == [actors[2],actors[0],actors[1]] and world.selected_monster == actors[2] and world.auto_target == actors[2], "its row in the list makes the third the first and keeps the others")
+	actors[2].dead = true
+	interaction.prune()
+	check(interaction.selections.size() == 2 and world.selected_monster == actors[0], "a dead one goes, the next is the target")
+	actors[0].life_id += 1
+	interaction.prune()
+	check(interaction.selections.size() == 1 and world.selected_monster == actors[1], "a monster that came back to life is not selected any more")
+	var spot: Vector2 = COORD.screen_to_world(root,Vector2(810,320))+Vector2(0,28)
+	var npc: Dictionary = {"id":"qa_selection_npc","name":"선택 시험 NPC","role":"guide","position":[spot.x,spot.y]}
+	world.field_map.data.npc_spawn.append(npc)
+	for entry: Dictionary in interaction.npc_entries():
+		if entry.record == npc: interaction.selections.assign([entry])
+	interaction._sync_primary()
+	world.player.set_auto_enabled(true)
+	world._run_auto_hunt()
+	check(interaction.primary_is_npc() and world.player.auto_enabled and world.pending_attack.is_empty() and world.auto_target == null, "with an NPC selected AUTO waits and stays on")
+	world.field_map.data.npc_spawn.erase(npc)
+	interaction.prune()
+	check(interaction.selections.is_empty(), "an NPC that is gone is not selected any more")
+	world.player.set_auto_enabled(false)
+	world._clear_monsters()
+	await frames()
+
+func sweep(from: Vector2, to: Vector2) -> void:
+	touch(from,true)
+	for step: int in range(1,5): drag(from.lerp(to,step/4.0),(to-from)/4.0)
+	touch(to,false)
+	await frames()
+
+func own_walk_first() -> void:
+	world.world_interactions.clear_selection()
+	var goal: Vector2 = Vector2.INF
+	var here: Vector2 = world.player.global_position
+	for way: Vector2 in [Vector2(120,0),Vector2(-120,0),Vector2(0,90),Vector2(0,-90),Vector2(90,60),Vector2(-90,60)]:
+		var at: Vector2 = COORD.world_to_screen(root,here+way)
+		if world._is_walkable_world(here+way) and world._has_walk_line(here,here+way) and not hud.blocks_world_input(at): goal = here+way; break
+	if not check(goal.is_finite(), "open ground to walk to"): return
+	world.player.set_auto_enabled(true)
+	await tap(COORD.world_to_screen(root,goal))
+	var path: PackedVector2Array = world.player.click_path.duplicate()
+	var foe: TwilightMonster = monster(Vector2.ZERO)
+	foe.global_position = world.field_map.nearest_clear_point(goal+(goal-here)*0.4,24).position
+	foe.home_position = foe.global_position
+	check(world._is_walkable_world(foe.global_position) and not world.find_world_path(goal,foe.global_position).is_empty(), "a monster AUTO can reach from there")
+	world._run_auto_hunt()
+	check(world.player.auto_enabled and world.player.manual_navigation and not path.is_empty() and world.player.click_path == path, "a tap on the ground walks there; AUTO stays on and does not change the way")
+	world.player.set_physics_process(true)
+	var began: int = Time.get_ticks_msec()
+	while Time.get_ticks_msec()-began < 15000 and world.player.has_manual_movement():
+		await physics_frame
+		world._run_auto_hunt()
+	world.player.set_physics_process(false)
+	check(not world.player.has_manual_movement() and world.player.global_position.distance_to(goal) <= 16.0, "it arrives (%.1f px off)" % world.player.global_position.distance_to(goal))
+	began = Time.get_ticks_msec()
+	while Time.get_ticks_msec()-began < 5000 and world.auto_target != foe and world.pending_attack.is_empty():
+		world._run_auto_hunt()
+		await process_frame
+	check(world.player.auto_enabled and (world.auto_target == foe or not world.pending_attack.is_empty()), "then AUTO hunts again")
+	world.player.set_touch_vector(Vector2(1,0))
+	world._run_auto_hunt()
+	check(world.player.auto_enabled and world.player.has_manual_movement(), "the stick goes first too and keeps AUTO on")
+	world.player.set_touch_vector(Vector2.ZERO)
+	world.player.set_auto_enabled(false)
+
+func finish(target: Node) -> void:
+	target.queue_free()
+	await process_frame
+	await process_frame
+	restore_user("user://")
+	print("EIGHT_INTERACTIONS_RESULT ",JSON.stringify(PRESENCE.partial({"checks":checks,"failures":failures,"evidence":evidence}, pack and evidence.get("bag") == "original", "the ground, the original bag and original gear")))
 	quit(0 if failures.is_empty() else 1)

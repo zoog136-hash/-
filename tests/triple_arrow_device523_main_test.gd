@@ -30,6 +30,7 @@ extends SceneTree
 const QA := preload("res://tests/qa_class_selection.gd")
 const PRESENCE := preload("res://tests/pack_presence.gd")
 const PACK := preload("res://scripts/boot/source523_pack.gd")
+const PREVIEW := preload("res://scripts/animation/original_source_preview.gd")
 const HOST := preload("res://scripts/maps/current523_host.gd")
 const TRIPLE := "lm_b9f1605d690c64f7"
 ## The device's learned skills besides 트리플 애로우 (the two lmref_ ids are unnamed).
@@ -104,6 +105,9 @@ func observe(target: TwilightMonster, seconds: float) -> Dictionary:
 	var mp_spent: int = 0
 	var last_mp: int = world.mp
 	var frame_ms: Array = []
+	await releases_end()
+	var releases: Dictionary = {}
+	var releases_peak: int = 0
 	var nodes0: int = int(Performance.get_monitor(Performance.OBJECT_NODE_COUNT))
 	var nodes_peak: int = nodes0
 	var memory0: int = OS.get_static_memory_usage()
@@ -119,9 +123,13 @@ func observe(target: TwilightMonster, seconds: float) -> Dictionary:
 		world.hud.log_history.clear()
 		nodes_peak = maxi(nodes_peak, int(Performance.get_monitor(Performance.OBJECT_NODE_COUNT)))
 		if world.original_skills.progression.is_on(record): on_frames += 1
+		var playing: Array = release_pictures()
+		releases_peak = maxi(releases_peak, playing.size())
+		for node: Node in playing: releases[node.get_instance_id()] = true
 		for entry: Dictionary in world.combat_vfx.active:
 			if str(entry.get("kind", "")) == "number" and int(entry.get("serial", -1)) >= serial: numbers[int(entry.serial)] = true
 		if f > frames and world.pending_attack.is_empty() and world.combat_flights.flights.is_empty(): break
+	var ended_after: int = await releases_end()
 	var dealt: int = hp0 - target.hp
 	var name: String = str(record.get("name", "트리플 애로우"))
 	var normal: int = 0
@@ -150,7 +158,20 @@ func observe(target: TwilightMonster, seconds: float) -> Dictionary:
 		"mp_spent":mp_spent, "frame_ms_avg":snappedf(_mean_f(frame_ms), 0.001), "frame_ms_p95":snappedf(float(frame_ms[int(frame_ms.size() * 0.95)]) if not frame_ms.is_empty() else 0.0, 0.001),
 		"frame_ms_max":snappedf(float(frame_ms.back()) if not frame_ms.is_empty() else 0.0, 0.001),
 		"nodes_before":nodes0, "nodes_peak":nodes_peak, "nodes_after":int(Performance.get_monitor(Performance.OBJECT_NODE_COUNT)),
-		"static_memory_delta_bytes":OS.get_static_memory_usage() - memory0}
+		"static_memory_delta_bytes":OS.get_static_memory_usage() - memory0, "release_pictures":[releases.size(), releases_peak], "releases_ended_after_frames":ended_after}
+
+## The release pictures (Sprite 24553, one per arrow, 24 frames each) playing on
+## the player. The phone's prepared picture draws them with 3 nodes each, so the
+## last volley's 3 pictures are 9 nodes that must go by themselves.
+func release_pictures() -> Array:
+	return world.player.get_children().filter(func(node: Node) -> bool:
+		return node is PREVIEW and node._is_overlay and int(node._record.get("source_sprite_id", 0)) == 24553)
+
+func releases_end() -> int:
+	for frame: int in 60:
+		if release_pictures().is_empty(): return frame
+		await physics_frame
+	return -1
 
 static func _mean(values: Array) -> float:
 	if values.is_empty(): return 0.0
@@ -182,6 +203,9 @@ func check_triple(phase: String, shot: Dictionary) -> void:
 	var normal: float = float(normal_reference.get(phase, 0.0))
 	check(normal > 0.0 and absf(float(shot.mean_triple_hit) - normal) <= normal * 0.15, "%s: an arrow deals a normal ranged hit (arrow %.1f, normal %.1f)" % [phase, float(shot.mean_triple_hit), normal])
 	check(int(shot.nodes_after) - int(shot.nodes_before) <= 8 and int(shot.nodes_peak) - int(shot.nodes_before) <= 96, "%s: bounded nodes at the 0.5 s cadence (%d -> peak %d -> %d)" % [phase, int(shot.nodes_before), int(shot.nodes_peak), int(shot.nodes_after)])
+	# One release picture per arrow, never more than one volley at once, all gone within 1 s.
+	var shown: Array = shot.release_pictures
+	check(int(shown[0]) <= 3 * (int(shot.casts) + 1) and int(shown[1]) <= 3 and int(shot.releases_ended_after_frames) >= 0, "%s: release pictures end by themselves (%s shown and at once, gone after %d frames)" % [phase, str(shown), int(shot.releases_ended_after_frames)])
 
 func audit_log_lines() -> void:
 	var service = world.original_skills

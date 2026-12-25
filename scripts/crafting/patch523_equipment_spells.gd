@@ -131,10 +131,12 @@ static func buff_chance_raw(world: Node,profile: Dictionary,target: Node) -> int
  if not data.has("SpellHitProbabilityBase"):return 1000000
  var settings: Dictionary=ENHANCE.policy()
  if settings.get("source_equipment_buff_probability")!="base_minus_mr_coefficient":return 0
- var unit: float=float(settings.get("source_equipment_buff_mr_coefficient_unit_raw",-1));var step: float=float(settings.get("source_equipment_buff_level_step_raw",-1))
- if unit<0 or unit>1000000 or step<0 or step>1000000:return 0
+ var unit: float=float(settings.get("source_equipment_buff_mr_coefficient_unit_raw",-1))
+ if unit<0 or unit>1000000:return 0
  var mr: float=maxf(0,float(target.get("magic_resistance"))+world.original_skills.status.modifier(target,"mr"))
- var chance: float=float(data.SpellHitProbabilityBase)-mr*float(data.get("SpellHitProbabilityMultiplier",0))*unit
- if int(data.get("SpellHitProbabilityByLevel",0))==1:chance+=float(world.level-int(target.get("monster_level")))*step
+ var chance: float=float(data.SpellHitProbabilityBase)
+ # By level: the step of the player's skills (status_service.level_bonus); else MR.
+ if int(data.get("SpellHitProbabilityByLevel",0))==1:chance+=world.original_skills.status.level_bonus({"status_level_step":float(data.get("SpellHitProbabilityMultiplier",0))/100.0},target,world)*1000000.0
+ else:chance-=mr*float(data.get("SpellHitProbabilityMultiplier",0))*unit
  var low: float=clampf(float(data.get("SpellHitProbabilityMin",0)),0,1000000);var high: float=clampf(float(data.get("SpellHitProbabilityMax",1000000)),low,1000000)
  return clampi(int(round(chance)),int(low),int(high))

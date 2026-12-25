@@ -138,7 +138,21 @@ func run() -> void:
 	# field's own map, not active_map_id "aden_world").
 	var npc_record: Dictionary=ROSTER.for_spawn("lineagem_base508:npc:257:spawn:803:territory:563",TwilightMonster.spawn_host_map_id(world)) if native_npc else world.monster_db[0].duplicate(true)
 	check(not npc_record.is_empty(),"existing game NPC definition exists")
-	check(target.setup(npc_record,world.player,world,null if native_npc else world._monster_texture(npc_record)),"actual Monster setup")
+	# A phone's cooked pack reads the first picture of a body in the background and
+	# refuses it until then; the field asks again, and so does this. Nothing else
+	# that refuses it is asked twice.
+	var ready: bool=target.setup(npc_record,world.player,world,null if native_npc else world._monster_texture(npc_record))
+	for again: int in 600:
+		if ready or str(target.get_meta("patch523_spawn_hold",""))!="current523_view_deferred":break
+		await process_frame
+		target=world.MONSTER_SCENE.instantiate()
+		world.add_child(target);target.global_position=world.player.global_position+Vector2(32,0)
+		ready=target.setup(npc_record,world.player,world,null if native_npc else world._monster_texture(npc_record))
+	check(ready,"actual Monster setup")
+	if not ready:
+		print(result_tag()," ",JSON.stringify({"checks":checks,"failures":failures}))
+		quit(1)
+		return
 	target.set_physics_process(false);target.set_process(false);target.social_alert_cooldown=1000000
 	# Only this test target's HP is enlarged to observe all source hits without
 	# killing it or generating loot. This is not an original-NPC-stat claim.

@@ -49,6 +49,133 @@ class PublishedStartupTests(PublishedArchiveFixture):
         with self.assertRaisesRegex(ValueError, "important startup model differs"):
             published.selection_proof(indexes, alternate)
 
+    def test_an_archive_older_than_the_commit_is_refused_with_the_names(self):
+        _, indexes = published.published_archives(self.raw, self.root, "startup-523.1187")
+        # Only the producer keys moved: the products are the same.
+        fresh = {name: {**row, "key": "c" * 64} for name, row in self.rows.items()}
+        published.check_archive_is_current(indexes, fresh)
+        with self.assertRaisesRegex(ValueError, r"older than this commit: 1 absent \['definitions_New'\], 0 changed"):
+            published.check_archive_is_current(indexes, {**fresh, "definitions_New": fresh["optional_fixture"]})
+        # selection_proof() lets an optional product differ; this check does not.
+        fresh["optional_fixture"] = {**fresh["optional_fixture"], "sha256": "1" * 64}
+        published.selection_proof(indexes, fresh)
+        with self.assertRaisesRegex(ValueError, r"0 absent \[\], 1 changed \['optional_fixture'\]; .*--allow-older-seed"):
+            published.check_archive_is_current(indexes, fresh)
+
+    def with_changed(self, payloads, *, base=True):
+        """The seed of a base archive and one with only `payloads`; its receipt."""
+        entries = {}
+        for name, payload in payloads.items():
+            path = self.root / ("changed-" + name)
+            path.write_bytes(payload)
+            entries[name] = ({"key": "e" * 64, "sha256": ota.digest(payload), "bytes": len(payload)}, path)
+        position = 2 if base else 1
+        changed = write_archive(self.root / f"twilight523-startup-{position:02d}.zip", entries)
+        archives = [self.index, changed] if base else [changed]
+        return changed["index_sha256"], ota.encode({"schema": BUILD_SCHEMA, "source": self.source, "archives": archives})
+
+    def current(self, **payloads):
+        """The products of a commit after the base: other keys, `payloads` changed."""
+        rows = {name: {**row, "key": "c" * 64} for name, row in self.rows.items()}
+        return rows | {name: {"key": "c" * 64, "sha256": ota.digest(data), "bytes": len(data)} for name, data in payloads.items()}
+
+    def test_a_base_seed_with_its_changed_products_covers_the_commit(self):
+        payloads = {"optional_fixture": b"new contents", "definitions_New": b"new product", "native_item_templates": b"new templates"}
+        index, raw = self.with_changed(payloads)
+        pin, indexes = published.published_archives(raw, self.root, "startup-523.1187")
+        fresh = self.current(**payloads)
+        published.check_archive_is_current(indexes, fresh)
+        proof = published.selection_proof(indexes, fresh)
+        self.assertEqual(set(proof[index]), set(payloads))
+        self.assertEqual({row["previous_key"] for row in proof[index].values()}, {"e" * 64})
+        # A name that only got another key stays in the base; none is listed twice.
+        self.assertEqual(set(proof[self.index["index_sha256"]]), self.rows.keys() - payloads.keys())
+        self.assertEqual(sum(map(len, proof.values())), len(fresh))
+        self.assertEqual([row["index_sha256"] for row in json.loads(pin)["archives"]], [self.index["index_sha256"], index])
+
+    def test_a_base_seed_with_incomplete_or_older_changes_is_refused(self):
+        payloads = {"optional_fixture": b"new contents", "definitions_New": b"new product"}
+        fresh = self.current(**payloads)
+        for label, held, problem in (
+                ("changed product left out", {"definitions_New": b"new product"}, r"0 absent \[\], 1 changed \['optional_fixture'\]"),
+                ("new product left out", {"optional_fixture": b"new contents"}, r"1 absent \['definitions_New'\], 0 changed"),
+                ("older contents", {**payloads, "optional_fixture": b"old contents"}, r"0 absent \[\], 1 changed \['optional_fixture'\]"),
+        ):
+            with self.subTest(label):
+                (self.root / "twilight523-startup-02.zip").unlink(missing_ok=True)
+                _, raw = self.with_changed(held)
+                _, indexes = published.published_archives(raw, self.root, "startup-523.1187")
+                with self.assertRaisesRegex(ValueError, problem):
+                    published.check_archive_is_current(indexes, fresh)
+
+    def test_changed_products_that_replace_what_is_already_current_are_refused(self):
+        # The later archive wins as a whole, also where the base was right.
+        _, raw = self.with_changed({"optional_fixture": b"other contents"})
+        _, indexes = published.published_archives(raw, self.root, "startup-523.1187")
+        with self.assertRaisesRegex(ValueError, r"1 changed \['optional_fixture'\]"):
+            published.check_archive_is_current(indexes, self.current())
+
+    def test_the_same_contents_in_two_archives_are_refused(self):
+        _, raw = self.with_changed({"optional_fixture": b"optional_fixture", "definitions_New": b"new product"})
+        with self.assertRaisesRegex(ValueError, "overlapping published startup archives: optional_fixture"):
+            published.published_archives(raw, self.root, "startup-523.1187")
+        # Also when an archive between them holds other contents.
+        row = self.rows["optional_fixture"]
+        between = {**row, "sha256": "1" * 64}
+        with self.assertRaisesRegex(ValueError, "same contents twice"):
+            published.merged_archives({"1": {"x": row}, "2": {"x": between}, "3": {"x": row}})
+
+    def test_changed_products_without_their_base_are_refused(self):
+        self.archive.unlink()
+        _, raw = self.with_changed({"optional_fixture": b"new contents"}, base=False)
+        with self.assertRaisesRegex(ValueError, "incomplete or oversized"):
+            published.published_archives(raw, self.root, "startup-523.1187")
+        # Named in the receipt, but its ZIP is not there.
+        self.archive.unlink()
+        _, raw = self.with_changed({"optional_fixture": b"new contents"})
+        with self.assertRaises(FileNotFoundError):
+            published.published_archives(raw, self.root, "startup-523.1187")
+
+    def test_an_archive_whose_products_differ_from_its_index_is_refused(self):
+        _, raw = self.with_changed({"optional_fixture": b"new contents"})
+        path = self.root / "twilight523-startup-02.zip"
+        with ZipFile(path) as zipped:
+            good = {name: zipped.read(name) for name in zipped.namelist()}
+        member = "data/optional_fixture/0"
+        for label, members, problem in (
+                ("same", good, ""),
+                ("other bytes", {**good, member: b"old contents"}, "product differs from its index: optional_fixture"),
+                ("short", {**good, member: b"new"}, "lacks the listed product: optional_fixture"),
+                ("missing", {name: data for name, data in good.items() if name != member}, "lacks the listed product: optional_fixture"),
+                ("unlisted", {**good, "data/other/0": b"x"}, "does not list"),
+        ):
+            with self.subTest(label):
+                with ZipFile(path, "w") as zipped:
+                    for name, data in members.items():
+                        zipped.writestr(name, data)
+                receipt = json.loads(raw)
+                receipt["archives"][1].update(archive_bytes=path.stat().st_size, archive_sha256=ota.sha256(path))
+                if problem:
+                    with self.assertRaisesRegex(ValueError, problem):
+                        published.published_archives(ota.encode(receipt), self.root, "startup-523.1187")
+                else:
+                    published.published_archives(ota.encode(receipt), self.root, "startup-523.1187")
+
+    def test_the_count_limit_counts_each_name_once(self):
+        _, raw = self.with_changed({"optional_fixture": b"new contents"})
+        with patch.object(ota, "MAX_FILES", len(self.rows)):
+            published.published_archives(raw, self.root, "startup-523.1187")
+        with patch.object(ota, "MAX_FILES", len(self.rows) - 1), self.assertRaisesRegex(ValueError, "incomplete or oversized"):
+            published.published_archives(raw, self.root, "startup-523.1187")
+
+    def test_replaced_contents_do_not_count_towards_the_size_limit(self):
+        _, raw = self.with_changed({"optional_fixture": b"new contents"})
+        together = sum(row["bytes"] for name, row in self.rows.items() if name != "optional_fixture") + len(b"new contents")
+        with patch.object(ota, "MAX_PAYLOAD", together):
+            published.published_archives(raw, self.root, "startup-523.1187")
+        with patch.object(ota, "MAX_PAYLOAD", together - 1), self.assertRaisesRegex(ValueError, "incomplete or oversized"):
+            published.published_archives(raw, self.root, "startup-523.1187")
+
     def test_the_receipt_names_the_addon_that_carries_the_archive(self):
         report = {"startup": [self.index["index_sha256"]], "parts": [{"file": "twilight523-addon-0123abcd-1of1.zip"}]}
         addon = published.named_addon("a8", report, self.raw)

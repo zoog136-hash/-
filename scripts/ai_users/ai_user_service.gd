@@ -10,6 +10,7 @@ extends RefCounted
 ## 4단계 사망: PvP로 죽으면 경험치만 잃습니다(death/runtime.gd pvp_killer).
 ## 5단계 저장·보복: 명단·성향·원한·적대 선포를 저장 키 ai_users 로 보존.
 const STATE = preload("res://scripts/ai_users/ai_user_state.gd")
+const DEATH_STATS = preload("res://scripts/progression/stat_effects523.gd")
 const GIRTAS = preload("res://scripts/dungeons/girtas_raid523.gd")
 ## Not a global class_name: a new global class changes the OTA compat key
 ## (.godot/global_script_class_cache.cfg) and would force a new APK.
@@ -538,13 +539,22 @@ func _relocate_far_users() -> void:
 		if actor.foe_kind == "player": continue
 		if actor.global_position.distance_to(anchor) <= RELOCATE_DISTANCE: continue
 		var point: Vector2 = field_point(anchor, RELOCATE_MIN, RELOCATE_MAX)
-		if not point.is_finite(): continue
-		actor.global_position = point
-		actor.foe = null; actor.foe_kind = ""
-		actor.wander_goal = Vector2.INF
-		actor.path = PackedVector2Array(); actor.path_index = 0
-		actor.velocity = Vector2.ZERO
-		actor._prev_position = point
+		if point.is_finite(): _put(actor, point)
+
+static func _put(actor: TwilightAiUser, point: Vector2) -> void:
+	actor.global_position = point
+	actor.foe = null; actor.foe_kind = ""
+	actor.wander_goal = Vector2.INF
+	actor.path = PackedVector2Array(); actor.path_index = 0
+	actor.velocity = Vector2.ZERO
+	actor._prev_position = point
+
+## 지배 주문서: every AI user standing on this map goes to a point of `draw`.
+func gather(draw: Callable) -> void:
+	for actor: Variant in actors.values():
+		if not is_instance_valid(actor) or actor.dead: continue
+		var point: Vector2 = draw.call()
+		if point.is_finite(): _put(actor, point)
 
 # ------------------------------------------------------------------ targeting
 
@@ -730,7 +740,10 @@ func on_player_hits_ai(actor: TwilightAiUser) -> bool:
 
 func on_ai_died(actor: TwilightAiUser, killer_id: String) -> void:
 	if battle()!=null and actor.has_meta(siege.KEY):return
-	var lost: int = state.apply_death_exp_loss(actor.user_id)
+	# The player's own 죽음 raises the loss of the one it kills, as a killer's
+	# raises the player's (death/runtime.gd).
+	var recovery: Variant = world.get("death_recovery") if killer_id == PLAYER else null
+	var lost: int = state.apply_death_exp_loss(actor.user_id, DEATH_STATS.killer_exp_percent(int(recovery.death_stats().value)) if recovery is RefCounted else 0.0)
 	if killer_id == PLAYER or (killer_id != "monster" and state.state.roster.has(killer_id)):
 		var stages: Variant = world.get("alignment_buff") if killer_id == PLAYER else null
 		var stage: int = stages.stage() if stages != null else 0

@@ -1,6 +1,7 @@
 extends RefCounted
 ## Explicit local navigation choice. M raw attributes are never passability.
 const PATH = "user://current523_aden_play.cfg"
+const SAVE_WRITER = preload("res://scripts/skills/save_writer.gd")
 const NONE = "NONE"
 const LEGACY = "TWILIGHT_ADEN_NAVIGATION_V1"
 const SOURCE = "CURRENT523_S32_OWN_ALLOWLIST_V1"
@@ -82,7 +83,20 @@ static func validate(value: Dictionary) -> Dictionary:
 		result.native_land_id=int(land)
 	return result
 
+## The last write that found no room: the stored file stays whole and this run
+## goes on with these values until a later write succeeds. Where a character
+## starts next time comes from the character save, not from here.
+static var _unsaved: Dictionary = {}
+static var _unsaved_told: bool = false
+
+## True once for each time the settings could not be stored.
+static func take_unsaved_notice() -> bool:
+	if _unsaved.is_empty() or _unsaved_told: return false
+	_unsaved_told = true
+	return true
+
 static func read() -> Dictionary:
+	if not _unsaved.is_empty(): return _unsaved.duplicate(true)
 	var config := ConfigFile.new()
 	if config.load(PATH) != OK: return defaults()
 	var value: Dictionary = defaults()
@@ -104,10 +118,13 @@ static func write(value: Dictionary) -> Error:
 	var error: Error = config.load(PATH)
 	if error != OK and error != ERR_FILE_NOT_FOUND: return error
 	for key: String in checked: config.set_value("play", key, checked[key])
-	var temporary: String = PATH + ".pending-" + str(OS.get_process_id()) + "-" + str(Time.get_ticks_usec())
-	error = config.save(temporary)
-	if error == OK: error = DirAccess.rename_absolute(temporary, PATH)
-	if error != OK: DirAccess.remove_absolute(temporary)
+	error = SAVE_WRITER.write_text(PATH, config.encode_to_text())
+	if error == OK:
+		_unsaved = {}
+		_unsaved_told = false
+	elif SAVE_WRITER.out_of_space(error):
+		_unsaved = checked.duplicate(true)
+		return OK
 	return error
 
 static func qualify(world: Node) -> String:

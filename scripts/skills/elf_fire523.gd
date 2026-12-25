@@ -114,7 +114,7 @@ func sunburst(skill: Dictionary, target: TwilightMonster) -> Dictionary:
 	_drop_heat(target.get_instance_id())
 	var hit: Dictionary = skill.duplicate(false)
 	for field: String in ["source_spell_ignores", "approx_child", "status"]: hit.erase(field)
-	hit.merge({"heat_stage523":stage, "power":int(stage.base), "source_damage_dice":{"number":1, "sides":1}, "source523_weapon_based":true, "attack_type":"melee"}, true)
+	hit.merge({"heat_stage523":stage, "source_spell":int(stage.spell), "power":int(stage.base), "source_damage_dice":{"number":1, "sides":1}, "source523_weapon_based":true, "attack_type":"melee"}, true)
 	if phoenix: hit.merge({"source_addition_hit":int(rule.phoenix_hit), "source_ignore_dodge":1.0}, true)
 	if stage.has("hp_share"): hit["hp_share523"] = stage
 	var row: Dictionary = service.elf523._row(int(stage.spell))

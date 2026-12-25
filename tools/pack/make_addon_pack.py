@@ -15,6 +15,11 @@ The add-on descriptor (source523/source523_addon.json) names:
   members          [[path, bytes, sha256], ...]  (all members, all parts)
   sections         optional descriptor sections (same rules as the pack's)
   startup          optional startup/prebaked index SHA-256s it adds
+  needs            optional: the earlier add-on this one only adds to (--needs):
+                   {"name", "startup": its seed indexes, "full": the ZIP that
+                   installs without it}. An app that knows the field refuses
+                   the add-on where that one is not installed; older apps
+                   ignore it.
 
 A member that the base pack already holds is allowed only with identical
 bytes (pass --base-zip to check), so an add-on never silently replaces an
@@ -27,6 +32,7 @@ import argparse
 import hashlib
 import json
 from pathlib import Path
+import re
 import sys
 import zipfile
 
@@ -35,6 +41,7 @@ import build_game_pack as game  # noqa: E402
 
 ADDON_SCHEMA = "twilight-game-addon-v2"
 FILE_NAME = "twilight523-addon-{id8}-{part}of{parts}.zip"
+FULL_NAME = re.compile(r"twilight523-addon-[a-z0-9-]{1,64}\.zip")
 
 
 def zip_sources(paths):
@@ -187,6 +194,18 @@ def new_cooked_members(paths, record_path, base_paths, base):
     return members, sorted(same)
 
 
+def needed_addon(spec, requires, full):
+    """NAME=REPORT: the earlier add-on, by its addon_pack_report.json."""
+    name, _, path = spec.partition("=")
+    game.require(re.fullmatch(r"a[0-9]{1,3}", name) is not None and Path(path).is_file(), f"--needs {spec!r}: aN=addon_pack_report.json")
+    report = json.loads(Path(path).read_text(encoding="utf-8"))
+    startup = report.get("startup")
+    game.require(report.get("requires_pack_id") == requires, f"--needs {name}: made for another game pack")
+    game.require(isinstance(startup, list) and startup and all(game.is_sha(s) for s in startup), f"--needs {name}: its report names no seed")
+    game.require(FULL_NAME.fullmatch(full or "") is not None, "--needs also needs --full-file, the ZIP for phones without that add-on")
+    return {"name": name, "startup": startup, "full": full}
+
+
 def build(args) -> dict:
     requires = args.requires
     base = {}
@@ -195,6 +214,7 @@ def build(args) -> dict:
         game.require(requires in (None, base_id), "--requires differs from --base-zip")
         requires = base_id
     game.require(game.is_sha(requires), "--requires (or --base-zip) must name the base game pack id")
+    needs = needed_addon(args.needs, requires, args.full_file) if args.needs else None
     members = []
     cooked_same = []
     if args.members:
@@ -275,6 +295,9 @@ def build(args) -> dict:
             descriptor["sections"] = sections
         if startup:
             descriptor["startup"] = startup
+        if needs:
+            game.require(not set(needs["startup"]) & set(startup), "the add-on carries a seed of the add-on it needs")
+            descriptor["needs"] = needs
         descriptor["addon_id"] = hashlib.sha256(game.canonical(descriptor)).hexdigest()
         descriptor_bytes = json.dumps(descriptor, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode()
         game.require(len(descriptor_bytes) < 16 << 20, "add-on descriptor over 16 MB")
@@ -299,7 +322,7 @@ def build(args) -> dict:
             archive.close()
     report = {"addon_id": descriptor["addon_id"], "requires_pack_id": requires, "members": len(members),
               "bytes": sum(m.size for m in members), "parts": written, "startup": startup,
-              "sections": sorted(sections), "same_as_base": len(replaced),
+              **({"needs": needs} if needs else {}), "sections": sorted(sections), "same_as_base": len(replaced),
               "cooked": sorted(m.name for m in members if m.name.startswith("cooked/")),
               "cooked_same_as_base": cooked_same,
               "decoded_scenes": {m.name: [m.size, m.sha256] for m in members if m.name.startswith("ui_icons/extra_scenes/")}}
@@ -325,6 +348,8 @@ def main(argv=None):
     parser.add_argument("--sections", type=Path, help="descriptor sections JSON the add-on supplies")
     parser.add_argument("--section-from-zip", action="append", default=[],
                         help="SECTION=ROOT=ZIP: carry a published add-on's section under its own folder ROOT")
+    parser.add_argument("--needs", help="aN=addon_pack_report.json of the earlier add-on this one only adds to")
+    parser.add_argument("--full-file", help="with --needs: name of the ZIP that installs without that add-on")
     parser.add_argument("--part-bytes", type=int, default=game.MAX_PART_BYTES)
     parser.add_argument("--part-entries", type=int, default=game.MAX_PART_ENTRIES)
     parser.add_argument("--output", type=Path, required=True)

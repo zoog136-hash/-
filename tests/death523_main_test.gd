@@ -388,6 +388,19 @@ func test_equipped_death_stat(world, service) -> void:
 	check(service.death_stats().value == 0,"wrong-name native ID cannot grant Death-stat")
 	world.item_instances["900020"].record.name = item_name
 	check(not service.death_stats().has("exp_reduction") and not service.death_stats().has("item_reduction"),"the worn Death-stat lowers nothing of the wearer's own loss")
+	var users: Object = world.ai_users
+	var victim: String = str(users.state.state.roster.keys()[0]) if not users.state.state.roster.is_empty() else ""
+	var actor: Variant = users.spawn_member(victim,world.player.global_position,world.player.global_position+Vector2(60,0)) if not victim.is_empty() else null
+	check(is_instance_valid(actor),"an AI user stands beside the player")
+	if is_instance_valid(actor):
+		var need: int = users.STATE.exp_need(int(users.state.member(victim).level))
+		var losses: Array = []
+		for killer: String in ["monster","player"]:
+			users.state.state.roster[victim].exp = need-1
+			users.on_ai_died(actor,killer)
+			losses.append(need-1-int(users.state.member(victim).exp))
+		check(losses[0] == int(need*0.05) and losses[1]-losses[0] == int(floor(need*0.003+0.000001)),"the killer's 죽음 3 costs the AI user 0.3 points more: %s of %d" % [losses,need])
+		users._remove(actor)
 	var xp: int = world.experience
 	var expected: int = int(service.source.exp_loss(world.level,xp,world.exp_need))
 	world.player.global_position = unsafe_ground(world)

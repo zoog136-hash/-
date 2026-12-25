@@ -28,7 +28,7 @@ func _initialize() -> void:
 	check(death.contains("\"지금은 복구할 수 없습니다\"") and death.contains("\"복구할 수 있는 아이템이 없습니다\""),"a refused recovery always says why")
 	var dispatch=preload("res://scripts/ui/original_ui/source_main_card_dispatch_window.gd").new()
 	dispatch._hud=weakref(hud)
-	check(dispatch._buff_unsupported().get("code")=="card_dispatch_buff_unsupported" and hud.messages[-1]=="이 파견 버프는 TWILIGHT에서 지원하지 않습니다","an unsupported 파견 buff says so instead of being picked")
+	check(dispatch._buff_unsupported().get("code")=="card_dispatch_buff_unsupported" and hud.messages[-1]=="이 파견 버프는 지원하지 않습니다","an unsupported 파견 buff says so instead of being picked")
 	hud.free()
 	print("ORIGINAL_UI_DISABLED_TAP_NOTICE_RESULT ",JSON.stringify({"checks":checks,"failures":failures}))
 	quit(0 if failures.is_empty() else 1)

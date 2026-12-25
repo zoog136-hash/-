@@ -172,6 +172,20 @@ func castle_shop() -> void:
 	shop._transaction_time = midnight-1
 	check(shop._period(61,midnight-60,SHOP.RESET_HOUR,540) == shop._period(61,midnight-1,SHOP.RESET_HOUR,540) and shop._period(61,midnight-60,SHOP.RESET_HOUR,540) != shop._period(61,midnight,SHOP.RESET_HOUR,540),"the day changes at midnight")
 	for other: int in [70021,72812,87318]: check(not shop.quote(other).ok,"%d is not sold: %s" % [other,shop.quote(other).get("reason","")])
+	# 기란 성 and 아덴 성 sell their spoils boxes to their own holder.
+	for row: Array in [[54,87318,261688],[68,87348,261718]]:
+		var castle: Object = world.ai_users.castle_war(row[0])
+		if not check(castle != null,"castle %d" % row[0]): continue
+		check(not shop.quote(row[1]).ok,"%d only for its holder" % row[1])
+		var owner: String = castle.state.owner
+		castle.state.owner = WAR.PLAYER_SIDE
+		castle.state.seen = SUNDAY-WEEKS
+		var offer: Dictionary = shop.quote(row[1])
+		if check(offer.ok,"%d is for sale: %s" % [row[1],offer.get("reason","")]):
+			var order: Dictionary = shop.buy(row[1],1,shop.Delivery.BAG_OR_BOX)
+			check(order.ok and not shop.quote(row[1]).ok,"%s is bought once a day: %s" % [offer.name,order.get("reason","")])
+			evidence[str(offer.name)] = int(offer.payment.amount)
+		castle.state.owner = owner
 	shop.state.purchases.erase("70001")
 	check(shop.quote(70001).ok,"for sale again")
 	war.state.war = {"start":SUNDAY}

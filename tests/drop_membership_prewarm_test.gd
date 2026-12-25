@@ -118,6 +118,25 @@ func identity(npc: int) -> Dictionary:
 func stage_usec(stage: String) -> int:
 	return int((HITCH._details.get(stage, [0, 0, 0]) as Array)[0])
 
+## Rolls kept for kinds the bounded document cache has let go are never answered
+## from again, so they must not hold the whole membership either.
+func rolls_let_go(cat: Dictionary) -> void:
+	cold_caches()
+	DROPS._roll_memo.clear()
+	var rolls: Script = load("res://scripts/loot/reward_row_drops523.gd")
+	var first: PackedByteArray = var_to_bytes(rolls.candidates_for_roll(identity(NPCS[0]), cat))
+	rolls.candidates_for_roll(identity(NPCS[1]), cat)
+	# Other fields' kinds fill the cache up to its limit.
+	for number: int in DROPS.DOCUMENT_CACHE_LIMIT - 2: DROPS._current_documents["other%d" % number] = {}
+	check(DROPS._roll_memo.size() == 2 and DROPS.membership_cached(NPCS[0]), "two kinds' rolls are kept")
+	rolls.candidates_for_roll(identity(NPCS[2]), cat)
+	check(not DROPS.membership_cached(NPCS[0]) and DROPS.membership_cached(NPCS[1]), "the next field's kind pushes the oldest membership out")
+	var held: Array = DROPS._roll_memo.values().map(func(entry: Dictionary) -> String: return entry.document.npcs.keys()[0])
+	held.sort()
+	evidence["rolls_held"] = held
+	check(held == [str(NPCS[1]), str(NPCS[2])], "only resident memberships' rolls are kept: %s" % str(held))
+	check(not first.is_empty() and var_to_bytes(rolls.candidates_for_roll(identity(NPCS[0]), cat)) == first, "the kind let go reads the same candidates again")
+
 ## Kills of every kind: [loot, RNG state, diagnostics] per roll, plus the
 ## first kill's membership+host_bind time per kind and documents built.
 func kills(cat: Dictionary) -> Dictionary:
@@ -193,6 +212,7 @@ func run() -> void:
 	var evicted: Dictionary = kills(cat)
 	check(int(evicted.builds) == 1 and evicted.results == cold.results, "an evicted kind rebuilds once with the same results")
 
+	rolls_let_go(cat)
 	walked_in(cat, cold)
 
 	# Map-entry wiring.

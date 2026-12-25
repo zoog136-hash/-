@@ -84,6 +84,45 @@ func cases() -> void:
 	isabel()
 	mythic_draws()
 	unworn()
+	level_step()
+
+## A debuff row by level (SpellHitProbabilityByLevel 1): its Multiplier in %p for
+## each level above the target, like the player's skills; no MR and no fixed
+## 0.5 %p a level. 청사의 맹독 104474: 40 %, 3 a level, at most 60 %.
+func level_step() -> void:
+	clean(90)
+	var target: TwilightMonster = spawn(Vector2(48, 0))
+	target.is_boss = false
+	target.status_immunities = []
+	target.poison_resistance = 0
+	target.stun_resistance = 0
+	target.silence_resistance = 0
+	var poison: Dictionary = PROC.plan(104474)
+	var steps: Dictionary = {}
+	for row: Array in [[90, 0.40], [87, 0.49], [80, 0.60], [100, 0.10], [104, 0.0], [1, 0.40]]:
+		target.monster_level = row[0]
+		for mr: int in [0, 200]:
+			target.magic_resistance = mr
+			steps["%d/%d" % [row[0], mr]] = PROC.row_chance(world, poison, target)
+			check(is_equal_approx(PROC.row_chance(world, poison, target), row[1]), "104474 on level %d, MR %d: %.2f, not %.3f" % [row[0], mr, row[1], PROC.row_chance(world, poison, target)])
+	target.monster_level = 87
+	var open: float = PROC.debuff_chance(world, poison, target)
+	target.poison_resistance = 50
+	var half: float = PROC.debuff_chance(world, poison, target)
+	check(open <= 0.6001 and half < open, "resistance after the level, within the row's 60 %%: %.3f, %.3f" % [open, half])
+	# No Multiplier: the level changes nothing (사일런스 1202, 100 %).
+	for level: int in [60, 90, 110]:
+		target.monster_level = level
+		check(is_equal_approx(PROC.row_chance(world, PROC.plan(1202), target), 1.0), "1202 always lands on level %d" % level)
+	# A row without ByLevel keeps the MR reading and no level: 나이트발드 17202.
+	var vortex: Dictionary = PROC.plan(17202)
+	target.magic_resistance = 150
+	target.monster_level = 60
+	var low: float = PROC.row_chance(world, vortex, target)
+	target.monster_level = 110
+	check(is_equal_approx(low, PROC.row_chance(world, vortex, target)) and is_equal_approx(low, minf(0.99, 1.35 - 150 * 36 * 0.0001)), "17202 at MR 150: %.3f" % low)
+	evidence["level_step"] = steps
+	target.free()
 
 func clean(level: int = 90) -> void:
 	world.job_class = job()

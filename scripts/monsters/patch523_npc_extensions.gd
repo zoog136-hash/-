@@ -390,8 +390,9 @@ func speed_factor(actor: Node, name: String) -> float:
 func outgoing(actor: Node, amount: int, channel: String) -> int:
 	return amount+int(actor_values(actor).get({"melee":"MeleeDamage","ranged":"RangeDamage","magic":"MagicDamage"}.get(channel,"MeleeDamage"),0))+remaining.attribute_damage(actor,channel)
 
-func begin_incoming(actor: Node, amount: int, channel: String, by_spell: bool) -> Dictionary:
-	var packet: Dictionary = {"actor":weakref(actor),"channel":channel,"by_spell":by_spell,"amount":amount,"source_attack_type":remaining.classify(channel,by_spell)}
+## `spell`: the SpellClass of a skill hit (skill_service.hit_spell), 0 for others.
+func begin_incoming(actor: Node, amount: int, channel: String, by_spell: bool, spell: int = 0) -> Dictionary:
+	var packet: Dictionary = {"actor":weakref(actor),"channel":channel,"by_spell":by_spell,"spell":spell,"amount":amount,"source_attack_type":remaining.classify(channel,by_spell)}
 	incoming[actor.get_instance_id()] = packet
 	return packet
 
@@ -440,7 +441,7 @@ func _area_blocks(actor: Node, amount: int, kind: String, packet: Dictionary) ->
 	if option.is_empty() or service.world.rng.randf() >= float(option.chance): return false
 	var id: int = int(option.id)
 	var skills: Variant = service.world.get("original_skills")
-	if not packet.is_empty() and skills != null and (skills.original_procs.ignores_counter(id)
+	if not packet.is_empty() and skills != null and (skills.spell_passes_counter(int(packet.spell)) or skills.original_procs.ignores_counter(id)
 			or skills.gunner.ignores_counter(actor, id, packet) or skills.counter_avoided(id)): return false
 	if kind != "ai_user":
 		actor.aggro_remaining = 10.0 # A stopped hit provokes like a landed one.

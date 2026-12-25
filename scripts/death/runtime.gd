@@ -268,9 +268,42 @@ func _select_loss() -> Dictionary:
 			record = world._find_catalog_item_record(name_value)
 		var sid: String = str(physical.get("sourceId",record.get("sourceId","")))
 		if str(record.get("name","")) != name_value or world._enhancement_kind_for_record(record).is_empty() or not source.matches_item(record,sid) or not bool(source.items[sid].IsDroppable) or bool(source.items[sid].TestItem) or int(world.inventory.get(name_value,0)) < 1: continue
-		candidates.append({"id":id,"physical":physical.duplicate(true),"source_id":sid})
+		candidates.append({"id":id,"physical":physical,"source_id":sid})
 	if candidates.is_empty(): return {}
-	return candidates[draw.randi_range(0,candidates.size()-1)]
+	# Only the lost item leaves the bag: only it is copied.
+	var lost: Dictionary = candidates[draw.randi_range(0,candidates.size()-1)]
+	lost.physical = lost.physical.duplicate(true)
+	return lost
+
+## item_instances.duplicate(true), except that a locked item record (saved or
+## loaded, save_provenance_trim.lock_records) is shared. It cannot change in
+## place, and the save would put the live record back anyway (share_unchanged).
+## A plain deep copy published after the save left every record of the bag new
+## and unlocked, so the next save and reads handled the whole bag again.
+static func _staged_bag(live: Dictionary) -> Dictionary:
+	var out: Dictionary = {}
+	for id: Variant in live:
+		var entry: Variant = live[id]
+		if not entry is Dictionary:
+			out[id] = entry
+			continue
+		var record: Variant = entry.get("record")
+		if not (record is Dictionary and (record as Dictionary).is_read_only()):
+			out[id] = entry.duplicate(true)
+			continue
+		var copy: Dictionary = entry.duplicate(false)
+		for key: Variant in copy:
+			if key != "record" and (copy[key] is Dictionary or copy[key] is Array): copy[key] = copy[key].duplicate(true)
+		out[id] = copy
+	return out
+
+## fields.duplicate(true) with the bag copied by _staged_bag().
+static func _staged_fields(fields: Dictionary) -> Dictionary:
+	var out: Dictionary = fields.duplicate(false)
+	for key: Variant in out:
+		if key == "item_instances" and out[key] is Dictionary: out[key] = _staged_bag(out[key])
+		elif out[key] is Dictionary or out[key] is Array: out[key] = out[key].duplicate(true)
+	return out
 
 func begin_death(cause: String) -> void:
 	if not str(state.dead_id).is_empty(): return
@@ -305,7 +338,7 @@ func begin_death(cause: String) -> void:
 		next.next_id = int(next.next_id)+1; next.revision = int(next.revision)+1
 		next.dead_id = id; next.records.append(entry)
 		var inventory: Dictionary = world.inventory.duplicate(true)
-		var instances: Dictionary = world.item_instances.duplicate(true)
+		var instances: Dictionary = _staged_bag(world.item_instances)
 		if not item.is_empty():
 			var item_name: String = str(item.physical.name)
 			inventory[item_name] = int(inventory[item_name])-1
@@ -317,7 +350,7 @@ func begin_death(cause: String) -> void:
 	world.player.set_physics_process(false)
 	world.player.clear_click_path()
 	world.loot_pickup.cancel()
-	var fields: Dictionary = pending.fields.duplicate(true)
+	var fields: Dictionary = _staged_fields(pending.fields)
 	fields[KEY] = pending.state
 	if world._save_game(true,fields) == OK:
 		state = pending.state
@@ -499,7 +532,7 @@ func recover(request: Dictionary) -> Dictionary:
 	busy = true
 	var next: Dictionary = export_state()
 	var entry: Dictionary = _staged_entry(next,str(current.id))
-	var fields: Dictionary = {"gold":world.gold,"inventory":world.inventory.duplicate(true),"item_instances":world.item_instances.duplicate(true)}
+	var fields: Dictionary = {"gold":world.gold,"inventory":world.inventory.duplicate(true),"item_instances":_staged_bag(world.item_instances)}
 	if current.mode == "adena": fields.gold -= int(current.cost)
 	if current.mode == "gem": fields.inventory["다이아"] = int(fields.inventory.get("다이아",0))-int(current.cost)
 	if current.mode == "certificate" and current.certificate.has("uid"):
@@ -521,7 +554,7 @@ func recover(request: Dictionary) -> Dictionary:
 	if current.kind == "exp": entry[str(current.kind)+"_receipt"]["restored"] = int(current.restored)
 	if current.mode == "certificate": entry[str(current.kind)+"_receipt"]["certificate"] = current.certificate.duplicate(true)
 	next.revision = int(next.revision)+1; fields[KEY] = next
-	_saving_recovery_fields = fields.duplicate(true)
+	_saving_recovery_fields = _staged_fields(fields)
 	var result: Error = world._save_game(true,fields)
 	_saving_recovery_fields.clear()
 	if result != OK: busy = false; return fail("저장 실패 · 재화·무료 횟수·복구 대상을 보존했습니다")

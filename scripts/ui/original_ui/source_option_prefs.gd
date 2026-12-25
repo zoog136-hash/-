@@ -133,7 +133,7 @@ static func store(key: String, stored: Variant) -> bool:
 	var file:=ConfigFile.new()
 	file.load(OPTION_PATH)
 	file.set_value(SECTION,key,stored)
-	if file.save(OPTION_PATH)!=OK:return false
+	if preload("res://scripts/skills/save_writer.gd").write_text(OPTION_PATH,file.encode_to_text())!=OK:return false
 	_cache[key]=stored
 	revision+=1
 	return true

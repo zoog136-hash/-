@@ -293,6 +293,7 @@ func _map_time_tick() -> void:
 	if not active or not source_owned or settings.get("navigation_profile")!=OPTIONS.GENERIC:return
 	var world: Node=_world()
 	if not is_instance_valid(world) or _source_travel_busy or saving_prior_snapshot:return
+	if world.has_method("_notice_no_space") and OPTIONS.take_unsaved_notice():world.call("_notice_no_space",ERR_FILE_CANT_WRITE)
 	var state: Dictionary=_actor_state(world)
 	var identity: Dictionary=_condition_identity(state)
 	var reason: String=""

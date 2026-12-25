@@ -18,8 +18,14 @@ var action: Button
 var summary: Label
 var entries: Array[Dictionary] = []
 var selected_index: int = -1
+## Not filled since it was last hidden.
+var _stale: bool = false
 
-func configure(controller: Node) -> void:
+## `fill` false: behind the original window this list is not seen, and its rows
+## and pictures cost as much as the window's own. Everything that reads it needs
+## it on the screen (PointerTransfer, the transfer sheet, 자동 보관), so it is
+## filled whenever it comes to be shown.
+func configure(controller: Node, fill: bool = true) -> void:
 	hud = controller
 	world = hud.get_parent()
 	size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -62,7 +68,12 @@ func configure(controller: Node) -> void:
 	summary.add_theme_font_size_override("font_size",12)
 	add_child(summary)
 	transfer_sheet=TransferSheet.new();transfer_sheet.bind(self,true)
-	_refresh()
+	if fill: _refresh()
+	else:
+		_stale = true
+		visibility_changed.connect(func() -> void:
+			if not is_visible_in_tree(): _stale = true
+			elif _stale: _refresh())
 	auto_controls = AutoInventory.new()
 	add_child(auto_controls)
 	auto_controls.configure(self,"deposit")
@@ -167,6 +178,7 @@ func rows_for(is_deposit: bool) -> Array[Dictionary]:
 	return rows
 
 func _refresh() -> void:
+	_stale = false
 	listing.clear()
 	entries.clear()
 	selected_index = -1

@@ -21,6 +21,11 @@ const CLOCK=preload("res://scripts/quests/quest_service.gd")
 const SCOPE_POLICY="OWN_SERVICE_REGION_WORLD_SHARED_LOCAL_CHARACTERS_V1"
 const RECOVERY_POLICY="OWN_UNCLOSED_LEASE_OFFLINE_DEBIT_UNTIL_RECOVERY_OR_FIRST_EXHAUSTION_V1"
 const MAX_FILE_BYTES=2*1024*1024
+## A change holds the lock for milliseconds. One this old was left by an app that
+## ended in between or by a full disk, whether or not its owner can be read. A
+## phone runs one game at a time, and OS.is_process_running() knows only this
+## game's own children there, so the age decides and not the process number.
+const LEFTOVER_LOCK_SECONDS=10
 const MAX_SCOPES=128
 const MAX_SCOPE_GROUPS=256
 const MAX_TOTAL_GROUPS=4096
@@ -215,7 +220,7 @@ func _observe(state: Dictionary, signature: String) -> void:
 
 func _read_state(now_ms: int) -> Dictionary:
 	if not FileAccess.file_exists(PATH):
-		if DirAccess.dir_exists_absolute(REGISTRATION_PATH) or not _seen.is_empty():return _result(false,"map_time_registered_state_missing")
+		if not _seen.is_empty() or not _never_saved():return _result(false,"map_time_registered_state_missing")
 		return {"ok":true,"state":_fresh(now_ms),"fresh":true}
 	var file:=FileAccess.open(PATH,FileAccess.READ)
 	if file==null:return _result(false,"map_time_state_read_failed",{"save_error":FileAccess.get_open_error()})
@@ -235,12 +240,28 @@ func _read_state(now_ms: int) -> Dictionary:
 	_observe(state,signature)
 	return {"ok":true,"state":state,"fresh":false}
 
+## The very first change ended before its ledger was written: no head yet, or the
+## head of revision 1. Nothing was ever spent, so nothing is refunded.
+static func _never_saved() -> bool:
+	var path: String=REGISTRATION_PATH.path_join("head.json")
+	if not FileAccess.file_exists(path):return true
+	var parser:=JSON.new()
+	return parser.parse(FileAccess.get_file_as_string(path))==OK and parser.data is Dictionary and parser.data.get("revision")==1.0
+
 func _head_problem(state: Dictionary, signature: String) -> String:
 	var file:=FileAccess.open(REGISTRATION_PATH.path_join("head.json"),FileAccess.READ)
 	if file==null:return "map_time_registration_head_missing"
-	if file.get_length()<2 or file.get_length()>4096:file.close();return "map_time_registration_head_invalid"
-	var head: Variant=JSON.parse_string(file.get_as_text());file.close()
+	if file.get_length()>4096:file.close();return "map_time_registration_head_invalid"
+	var parser:=JSON.new()
+	var cut_short: bool=parser.parse(file.get_as_text())!=OK
+	file.close()
+	# The head is written before the ledger. Cut short, or one change ahead, it
+	# shows an app that ended in between: the ledger is the last complete one. Its
+	# open lease is still charged from there, so nothing is refunded.
+	if cut_short:return ""
+	var head: Variant=parser.data
 	if not head is Dictionary or head.get("schema")!=1 or head.get("policy")!=POLICY or head.get("definition_manifest_sha256")!=PIN:return "map_time_registration_head_invalid"
+	if head.get("revision")==state.revision+1:return ""
 	if head.get("revision")!=state.revision or head.get("clock_highwater_ms")!=state.clock_highwater_ms or head.get("state_sha256")!=signature:return "map_time_registration_head_mismatch_or_rollback"
 	return ""
 
@@ -268,7 +289,6 @@ func _project(state: Dictionary, now_ms: int) -> Dictionary:
 	if lease.is_empty():
 		_reset_periods(next,now_ms)
 		return {"ok":true,"state":next,"owned":false,"orphan":false,"charge":{"expired":false,"charged_ms":0,"elapsed_ms":0}}
-	if not own and OS.is_process_running(int(lease.owner_pid)):return _result(false,"map_time_other_live_process_or_world_lease")
 	var charge: Dictionary=_charge(next,now_ms)
 	if not own:next.lease={}
 	_reset_periods(next,now_ms)
@@ -334,7 +354,16 @@ func _view(state: Dictionary, request: Dictionary) -> Dictionary:
 		source_groups.append(group.source_group.duplicate(true))
 	return {"remaining_ms":remaining,"group_remaining_ms":balances,"remaining_by_group":balances.duplicate(true),"source_groups":source_groups,"scope_key":request.scope_key,"server_profile":request.profile.duplicate(true),"no_requested_time_group":request.groups.is_empty()}
 
+## Entering a map without a time limit ends the own lease. Without one there is
+## nothing to pay, so a lock, clock or ledger that cannot be used now must not
+## close every map. The ledger is left as it is: a map with a time limit is
+## still refused, and an earlier run's open lease is settled by the next change.
 func _change(kind: String, land_id: int, groups: Array, profile: Dictionary) -> Dictionary:
+	var result: Dictionary=_apply_change(kind,land_id,groups,profile)
+	if kind!="end" or result.ok or _owned_active:return result
+	return _remember(_result(true,"",{"settlement_deferred":str(result.reason)}))
+
+func _apply_change(kind: String, land_id: int, groups: Array, profile: Dictionary) -> Dictionary:
 	if _world_id==0:return _remember(_result(false,"map_time_world_unavailable"))
 	if _busy:return _remember(_result(false,"map_time_operation_busy"))
 	var request: Dictionary=_request(groups,profile)
@@ -408,21 +437,36 @@ func _mutex_owner() -> Dictionary:
 	var file:=FileAccess.open(LOCK_PATH.path_join("owner.json"),FileAccess.READ)
 	if file==null:return {}
 	if file.get_length()<2 or file.get_length()>4096:file.close();return {}
-	var value: Variant=JSON.parse_string(file.get_as_text());file.close()
+	var parser:=JSON.new()
+	var parsed: bool=parser.parse(file.get_as_text())==OK;file.close()
+	var value: Variant=parser.data if parsed else null
 	if not value is Dictionary or not _integer(value.get("pid"),1,2147483647) or not _integer(value.get("world_id"),1,MAX_SAFE_INTEGER) or not value.get("token") is String or value.token.length()!=64 or not value.token.is_valid_hex_number(false):return {}
 	return value
 
-func _reclaim_dead_mutex(owner: Dictionary) -> Error:
-	# A guard serializes stale-lock reclamation. An interrupted guard stays held.
+## Seconds since `path` was last written; a time ahead of the clock counts too.
+static func _age(path: String) -> int:
+	var written: int=FileAccess.get_modified_time(path)
+	return absi(int(Time.get_unix_time_from_system())-written) if written>0 else 0
+
+static func _lock_age() -> int:
+	var owner_path: String=LOCK_PATH.path_join("owner.json")
+	return _age(owner_path if FileAccess.file_exists(owner_path) else LOCK_PATH)
+
+## `owner` is {} when it cannot be read.
+func _reclaim_leftover_mutex(owner: Dictionary) -> Error:
+	# A guard serializes reclamation. An interrupted one is a leftover itself.
 	var guard: String=LOCK_PATH.path_join("reclaim")
+	if DirAccess.dir_exists_absolute(guard) and _age(guard)>=LEFTOVER_LOCK_SECONDS:_remove_guard(guard)
 	var error: Error=DirAccess.make_dir_absolute(guard)
 	if error!=OK:return error
 	var token: String=Crypto.new().generate_random_bytes(32).hex_encode()
 	error=WRITER.write(guard.path_join("owner.json"),{"pid":_pid,"token":token,"world_id":_world_id})
-	if error!=OK:return error
-	var current: Dictionary=_mutex_owner()
-	if current!=owner or current.is_empty() or OS.is_process_running(int(current.pid)):
-		DirAccess.remove_absolute(guard.path_join("owner.json"));DirAccess.remove_absolute(guard)
+	if error!=OK:_remove_guard(guard);return error
+	# Another process may have taken it over since: its owner is another or new.
+	# (Without an owner file the age is gone: the guard touched the directory.)
+	var owner_path: String=LOCK_PATH.path_join("owner.json")
+	if _mutex_owner()!=owner or (FileAccess.file_exists(owner_path) and _age(owner_path)<LEFTOVER_LOCK_SECONDS):
+		_remove_guard(guard)
 		return ERR_BUSY
 	for path: String in [LOCK_PATH.path_join("owner.json.tmp"),LOCK_PATH.path_join("owner.json"),guard.path_join("owner.json.tmp"),guard.path_join("owner.json")]:
 		if FileAccess.file_exists(path):
@@ -430,6 +474,11 @@ func _reclaim_dead_mutex(owner: Dictionary) -> Error:
 			if error!=OK:return error
 	error=DirAccess.remove_absolute(guard)
 	return DirAccess.remove_absolute(LOCK_PATH) if error==OK else error
+
+static func _remove_guard(guard: String) -> void:
+	for name: String in ["owner.json.tmp","owner.json"]:
+		if FileAccess.file_exists(guard.path_join(name)):DirAccess.remove_absolute(guard.path_join(name))
+	DirAccess.remove_absolute(guard)
 
 func _acquire_mutex() -> Dictionary:
 	if not _mutex_token.is_empty():
@@ -439,9 +488,8 @@ func _acquire_mutex() -> Dictionary:
 	if error!=OK:
 		if not DirAccess.dir_exists_absolute(LOCK_PATH):return _result(false,"map_time_mutex_create_failed",{"save_error":error})
 		var owner: Dictionary=_mutex_owner()
-		if owner.is_empty():return _result(false,"map_time_mutex_owner_unconfirmed")
-		if OS.is_process_running(int(owner.pid)):return _result(false,"map_time_mutex_held_by_live_process")
-		error=_reclaim_dead_mutex(owner)
+		if _lock_age()<LEFTOVER_LOCK_SECONDS:return _result(false,"map_time_mutex_owner_unconfirmed" if owner.is_empty() else "map_time_mutex_held_by_live_process")
+		error=_reclaim_leftover_mutex(owner)
 		if error!=OK:return _result(false,"map_time_stale_mutex_reclaim_held",{"save_error":error})
 		error=DirAccess.make_dir_absolute(LOCK_PATH)
 		if error!=OK:return _result(false,"map_time_mutex_busy",{"save_error":error})
@@ -457,7 +505,8 @@ func _release_mutex() -> Error:
 	var owner_path: String=LOCK_PATH.path_join("owner.json")
 	if FileAccess.file_exists(owner_path):
 		var owner: Dictionary=_mutex_owner()
-		if owner.is_empty() or owner.pid!=_pid or owner.token!=_mutex_token or owner.world_id!=_world_id:return ERR_BUSY
+		# One that cannot be read is this lock's own, cut short while it was written.
+		if not owner.is_empty() and (owner.pid!=_pid or owner.token!=_mutex_token or owner.world_id!=_world_id):return ERR_BUSY
 	for path: String in [owner_path+".tmp",owner_path]:
 		if FileAccess.file_exists(path):
 			var remove_error: Error=DirAccess.remove_absolute(path)

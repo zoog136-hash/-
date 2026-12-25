@@ -6,10 +6,18 @@ extends SceneTree
 ## pack directory>: the panel mounts with Inventory_Slot_Set lines.
 const WINDOW=preload("res://scripts/ui/original_ui/source_main_domination_stone_window.gd")
 const SOURCE_PACK=preload("res://scripts/ui/original_ui/source_pack.gd")
+const EXTENDED_PACK=preload("res://scripts/ui/original_ui/source_extended_scene_pack.gd")
 var failures: Array[String]=[]
 var checks: int=0
 
+## The window on a phone without the add-on that carries the 분해 tab.
+class AddonWindow extends "res://scripts/ui/original_ui/source_main_domination_stone_window.gd":
+	var addon_missing: bool=false
+	func _dismantle_pack() -> bool:
+		return false if addon_missing else super._dismantle_pack()
+
 class FakeRuntime extends RefCounted:
+	var save_blocked: bool=false
 	var stones: Array[Dictionary]=[]
 	func contract() -> Dictionary:
 		return {"groups":{3:{"id":3,"tower_contents_id":1053},103:{"id":103,"tower_contents_id":1063},143:{"id":143,"tower_contents_id":1073}},
@@ -114,7 +122,7 @@ func _real_pack(pack_dir: String) -> void:
 	root.add_child(world)
 	var parent:=Node2D.new()
 	root.add_child(parent)
-	var window=WINDOW.new()
+	var window:=AddonWindow.new()
 	check(window.configure(pack,hud).get("ok",false),"window configures")
 	window._tab="fusion"
 	var opened: Dictionary=window.open(parent,world)
@@ -127,9 +135,17 @@ func _real_pack(pack_dir: String) -> void:
 	check(is_same(window._scene,built) and mark.player.source_nodes[mark.offset].visible,"the press marks the stone in the built window")
 	window._select_inventory_tab("Btn_Faith")
 	check(int(window.last_result.get("filled",{}).get("inventory",{}).get("stones",-1))==2,"the 신념 tab lists its stones")
-	if not pack.manifest.scenes.has(WINDOW.TAB_DISMANTLE):
-		var refused: Dictionary=window._dismantle()
-		check(refused.get("error")=="domination_dismantle_pack_missing" and window._tab=="fusion" and window._fusion==["2"],"an older UI pack retains the open fusion screen and registration")
+	window.addon_missing=true
+	var refused: Dictionary=window._dismantle()
+	check(refused.get("error")=="domination_dismantle_pack_missing" and window._tab=="fusion" and window._fusion==["2"],"an older UI pack retains the open fusion screen and registration")
+	window.addon_missing=false
+	# The add-on (ui_icons/extra_scenes) brings the original 분해 tab.
+	var carried: bool=not EXTENDED_PACK._extra_file(WINDOW.TAB_DISMANTLE,WINDOW.DISMANTLE_FILES[WINDOW.TAB_DISMANTLE]).is_empty()
+	var dismantle: Dictionary=window._dismantle()
+	if carried or pack.manifest.scenes.has(WINDOW.TAB_DISMANTLE):
+		check(dismantle.get("ok",false) and window._tab=="dismantle" and window._fusion.is_empty() and int(window.last_result.get("filled",{}).get("inventory",{}).get("stones",-1))==2,"the installed 분해 tab opens on the same stones and drops the fusion registration: "+str(dismantle))
+	else:
+		check(dismantle.get("error")=="domination_dismantle_pack_missing" and window._tab=="fusion","without the add-on the fusion screen stays")
 	# 지배석: a stone slot opens the inventory; the tapped stone goes there.
 	window._inventory_tab="Btn_All"
 	window._select_tab("power")

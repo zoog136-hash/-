@@ -1883,7 +1883,7 @@ func open_warehouse() -> void:
 	_open_window("warehouse","창고지기","아이템 보관/찾기 · 개별 강화 상태 보존")
 	var screen = _window_script("res://scripts/ui/renewal_warehouse.gd").new()
 	workspace.mount(screen)
-	screen.configure(self)
+	screen.configure(self,false)
 	transaction_view = screen
 	var native: Dictionary = original_main_ui_bind_problem
 	if is_instance_valid(original_main_ui_controller) and original_main_ui_controller.has_method("try_open_storage_window"):
@@ -1895,6 +1895,7 @@ func open_warehouse() -> void:
 			_sync_screen_focus()
 			return
 	if _hold_original_inventory_window("창고",native):return
+	screen._refresh()
 	show_companion_bag()
 
 func open_npc_teleport() -> void:

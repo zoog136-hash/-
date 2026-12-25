@@ -74,6 +74,21 @@ the same root, only on the game pack it names. A member the base pack already
 holds is allowed only with identical bytes. When a producer's code key
 changes, its regenerated startup shard becomes an add-on (`--startup-zip`).
 
+### Small add-on: only what changed since the base add-on (a14)
+
+`tools/boot/build_startup_delta.py --base <seed of a14> --new <full new seed>`
+writes a seed of a14's archives, byte for byte, plus one change archive. Always
+compare with the base, never with the previous change archive, so one small
+add-on is enough whatever was skipped. Each release has two files:
+
+* the full add-on: every archive of that seed, for phones without the base; the
+  sealed ticket names this one;
+* the small add-on: the change archive only (`startup_files`), built with
+  `needs=a14`; its descriptor's `needs` names the base add-on and the full file.
+
+The report's `new_base_advised` is true over 50 MB zipped or 400 MB unpacked:
+then the next full seed becomes the new base.
+
 ## User data GC (`scripts/boot/user_data_gc.gd`)
 
 At install end and once per start: copied ZIPs and download leftovers,

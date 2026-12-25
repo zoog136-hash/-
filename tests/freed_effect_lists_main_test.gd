@@ -37,6 +37,15 @@ func spawn(world: Node) -> TwilightMonster:
 	mob.set_physics_process(false)
 	return mob
 
+## Seeds the generator so that its next roll is under the chance, or not.
+func seed_roll(rng: RandomNumberGenerator, chance: float, under: bool) -> bool:
+	for value: int in 1000:
+		rng.seed = value
+		if (rng.randf() < chance) == under:
+			rng.seed = value
+			return true
+	return false
+
 func run() -> void:
 	var world: Node = load("res://Main.tscn").instantiate()
 	root.add_child(world); world.set_process(false); world.save_timer = -100000
@@ -75,8 +84,16 @@ func run() -> void:
 	for record: Dictionary in service.catalog.records:
 		if str(record.get("mode", "")) == "attack" or str(record.get("mode", "")) == "damage": skill = service.catalog.resolve(record); break
 	if not skill.is_empty():
-		service.requiem_genocide_strikes(skill, targets, true)
-		check(service.requiem_last_bundles == 1 and targets[2].hp <= before, "the bundle goes to the living target")
+		# The original 제노사이드 row may give a second bundle: both rolls, on chosen seeds.
+		var double: Dictionary = service.requiem_double_slash()
+		var chance: float = float(double.get("chance", 0.0))
+		for second: bool in ([false, true] if chance > 0.0 else [false]):
+			targets[2].hp = before
+			check(seed_roll(world.rng, chance, second), "a seed for the roll: " + str(second))
+			service.requiem_genocide_strikes(skill, targets, true)
+			var bundles: int = int(double.count) if second else 1
+			var living: int = targets[2].get_instance_id()
+			check(service.requiem_last_bundles == bundles and targets[2].hp <= before and service.requiem_last_strikes.size() == bundles * service.REQUIEM_HITS and service.requiem_last_strikes.all(func(strike: Array) -> bool: return strike[0] == living), "the bundle goes to the living target: %d of %d" % [service.requiem_last_bundles, bundles])
 	# No list of nodes that can be freed is filtered through a typed parameter.
 	for path: String in ["res://scripts/monsters/patch523_npc_combat.gd", "res://scripts/monsters/patch523_boss_compat.gd", "res://scripts/monsters/base508_boss_combat.gd", "res://scripts/skills/skill_service.gd"]:
 		var typed := RegEx.create_from_string("\\.filter\\(func\\(\\w+: ?(Node|Node2D|TwilightMonster)\\)")

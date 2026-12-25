@@ -60,12 +60,13 @@ func write_part(path: String, pack_id: String, part: int, parts: int, files: Dic
 		packer.close_file()
 	packer.close()
 
-func write_addon(path: String, addon_id: String, requires: String, part: int, parts: int, files: Dictionary, all_files: Dictionary, startup: Array = [], sections: Dictionary = {}) -> void:
+func write_addon(path: String, addon_id: String, requires: String, part: int, parts: int, files: Dictionary, all_files: Dictionary, startup: Array = [], sections: Dictionary = {}, needs: Variant = null) -> void:
 	var all_rows: Array = []
 	for name: String in all_files: all_rows.append([name, all_files[name].size(), sha(all_files[name])])
 	var descriptor: Dictionary = {"schema":PACK.ADDON_V2_SCHEMA,"cumulative_version":523,"addon_id":addon_id,"requires_pack_id":requires,
 		"members":all_rows,"parts":parts,"startup":startup}
 	if not sections.is_empty(): descriptor["sections"] = sections
+	if needs != null: descriptor["needs"] = needs
 	var rows: Array = []
 	for name: String in files: rows.append([name, files[name].size(), sha(files[name])])
 	var packer := ZIPPacker.new()
@@ -276,6 +277,68 @@ func run() -> void:
 	check(recorded is Dictionary and recorded.get("startup") == [seed_index], "the complete add-on records its seed folder")
 	check(FileAccess.get_file_as_bytes(target.path_join("startup_bakes/" + seed_index + "/x.bin")) == PackedByteArray([1,1]), "add-on members land in the same root")
 	node.queue_free()
+
+	# Storage runs out. The part says how much it needs, takes back what it
+	# made, leaves every installed file and record alone, and the same file
+	# installs once there is room.
+	var full: Dictionary = {"bank/extra.sp2":PackedByteArray([6,6,6,6]),"cooked/v2/actors/new.twca":PackedByteArray([1,2]),"images/blocked.png":PackedByteArray([3,3,3])}
+	var full_id: String = "6e".repeat(32)
+	var full_zip: String = BASE.path_join("in/full.zip")
+	write_addon(full_zip, full_id, pack_id, 1, 1, full, full, [seed_index])
+	var record_sha: String = FileAccess.get_sha256(target.path_join(PACK.ADDONS))
+	check(PACK.install_bytes("", {"members":[["a", 1], ["b", 4097]], "copies":[["c", "b"]]}) == 5 * 4096, "needed space counts whole blocks and copies")
+	check(PACK.install_bytes(target, {"members":[["bank/extra.sp2", 4], ["none", 1]]}) == 4096, "an installed file gives its own space back")
+	var untouched := func() -> bool:
+		return FileAccess.get_file_as_bytes(target.path_join("bank/extra.sp2")) == PackedByteArray([9,8,7]) \
+			and not FileAccess.file_exists(target.path_join("bank/extra.sp2.installing")) \
+			and not FileAccess.file_exists(target.path_join("cooked/v2/actors/new.twca")) and not FileAccess.file_exists(target.path_join("images/blocked.png")) \
+			and FileAccess.get_sha256(target.path_join(PACK.ADDONS)) == record_sha \
+			and not Array(DirAccess.get_files_at(target)).any(func(name: String) -> bool: return name.begins_with("incoming-"))
+	node = new_node(target, tables)
+	# No room for the picked copy, then room for the copy but not for its files.
+	for left: int in [1000, PACK.SPACE_MARGIN + int(FileAccess.get_size(full_zip))]:
+		node.space_left_override = left
+		await install(node, [full_zip])
+		check(node._status.text.contains("저장 공간이 부족해") and node._status.text.contains("필요한 빈 공간") and not node._status.text.contains("남은 조각"), "a full device is told what it needs (%d)" % left)
+		check(untouched.call(), "too little space installs nothing (%d)" % left)
+	# The device ran full in the middle although it had room: a write fails.
+	node.space_left_override = -1
+	DirAccess.make_dir_recursive_absolute(target.path_join("images/blocked.png"))
+	await install(node, [full_zip])
+	DirAccess.remove_absolute(target.path_join("images/blocked.png"))
+	check(not node._status.text.contains("남은 조각") and node._status.text.contains("이미 설치된 리소스는 그대로입니다"), "a failed write is reported as one")
+	check(not FileAccess.file_exists(target.path_join("cooked/v2/actors/new.twca")) and FileAccess.get_sha256(target.path_join(PACK.ADDONS)) == record_sha, "a failed write takes back the files of its part")
+	check(FileAccess.get_file_as_bytes(target.path_join("bank/extra.sp2")).size() in [3, 4], "an installed file is whole before and after its replacement")
+	await install(node, [full_zip])
+	check(node._status.text.contains("설치 완료") and full.keys().all(func(name: String) -> bool: return FileAccess.get_file_as_bytes(target.path_join(name)) == full[name]), "the same file installs once there is room")
+	node.queue_free()
+
+	# A small add-on installs only on top of the add-on it names; elsewhere it
+	# says which file to take instead and changes nothing.
+	var base_seed: String = "7a".repeat(32)
+	var small: Dictionary = {"images/small.png":PackedByteArray([7,7])}
+	var needs: Dictionary = {"name":"a14","startup":[base_seed],"full":"twilight523-addon-0123abcd-1of1.zip"}
+	write_addon(BASE.path_join("in/small.zip"), "6f".repeat(32), pack_id, 1, 1, small, small, [], {}, needs)
+	write_addon(BASE.path_join("in/smallbad.zip"), "70".repeat(32), pack_id, 1, 1, small, small, [], {}, {"name":"a14","startup":[],"full":"x.zip"})
+	node = new_node(target, tables)
+	var kept_record: String = FileAccess.get_file_as_string(target.path_join(PACK.ADDONS))
+	await install(node, [BASE.path_join("in/small.zip")])
+	check(not FileAccess.file_exists(target.path_join("images/small.png")) and FileAccess.get_file_as_string(target.path_join(PACK.ADDONS)) == kept_record, "a small add-on installs nothing without the add-on it needs")
+	check(node._status.text.contains("필요한 추가 팩(a14)") and node._status.text.contains(needs.full), "it names the add-on it needs and the full file")
+	await install(node, [BASE.path_join("in/smallbad.zip")])
+	check(not FileAccess.file_exists(target.path_join("images/small.png")) and node._status.text.contains("추가 리소스 정보가 다릅니다"), "an add-on that names no seed of the one it needs is refused")
+	# Recorded but its folder is gone (or the other way round): not installed.
+	var with_base: Dictionary = JSON.parse_string(kept_record)
+	with_base.startup = (with_base.startup as Array) + [base_seed]
+	check(not PACK.needs_met(target, needs), "nothing of the needed add-on: not met")
+	write_file(target.path_join("startup_bakes/" + base_seed + "/startup_bakes.json"), "{}".to_utf8_buffer())
+	check(not PACK.needs_met(target, needs), "an unfinished install of the needed add-on: not met")
+	write_file(target.path_join(PACK.ADDONS), JSON.stringify(with_base).to_utf8_buffer())
+	check(PACK.needs_met(target, needs), "recorded and in place: met")
+	await install(node, [BASE.path_join("in/small.zip")])
+	check(FileAccess.get_file_as_bytes(target.path_join("images/small.png")) == PackedByteArray([7,7]) and node._status.text.contains("설치 완료"), "on top of the add-on it needs the small one installs")
+	node.queue_free()
+	write_file(target.path_join(PACK.ADDONS), kept_record.to_utf8_buffer())
 
 	# A v2 add-on carrying a newer UI for the installed pack (ui51 over the
 	# pack's own ui50): recorded with the pack_id, it replaces the pack's

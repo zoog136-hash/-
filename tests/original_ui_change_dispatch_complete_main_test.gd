@@ -27,6 +27,7 @@ const PRESENCE = preload("res://tests/pack_presence.gd")
 const CHANGE = preload("res://scripts/ui/original_ui/source_main_change_window.gd")
 const DISPATCH = preload("res://scripts/ui/original_ui/source_main_card_dispatch_window.gd")
 const SOURCE = preload("res://scripts/resources/current523_definition_rows.gd")
+const IDENTITY = preload("res://scripts/ui/source523_item_identity.gd")
 var checks: int = 0
 var failures: Array[String] = []
 var w: Node
@@ -297,9 +298,49 @@ func dispatch_info() -> void:
 		check(slot_button != null and await tap_node(slot_button) and hud.original_main_ui_controller.item_tooltip_is_open(), key + " 발견 아이템 slot opens the item information")
 		if hud.original_main_ui_controller.item_tooltip_is_open(): hud.original_main_ui_controller.close_item_tooltip()
 		runtime.state.jobs = before
+		if key == "doll_explore": await test_item_rewards(window)
 		window._close_popup()
 		window.close()
 		await frames(2)
+
+## The runs also bring ten items 523 marks TestItem (제작 코인 단지, 드래곤의 루비 …):
+## the run, 보관함 and the bag name and draw them like any other item.
+func test_item_rewards(window: RefCounted) -> void:
+	var runtime: Object = w.expedition_local
+	var ids: Array[int] = [116032, 268982, 113872, 113882, 113912, 113922, 113932, 113942, 113952, 365592]
+	var loot: Dictionary = {}
+	for id: int in ids: loot["%d:1:0" % id] = 2
+	var rows: Array = window.loot_rows({"sim": {"loot": loot}})
+	check(rows.size() == ids.size() and rows.all(func(row: Dictionary) -> bool: return not str(row.title).is_empty()), "every found item has its original name: " + str(rows))
+	check(str(rows[0].title) == "마법인형 제작 코인 단지", "the jar keeps its original name: " + str(rows[0].title))
+	window._close_popup()
+	var stored: Dictionary = runtime.state.storage
+	runtime.state.storage = loot.duplicate()
+	window._storage()
+	await frames(3)
+	var filled: Dictionary = window.last_result.get("filled", {}).get("popup_fill", window.last_result)
+	var pictures: int = 0
+	var cell: Node = null
+	for node: Node in window._scene.find_children("*", "Node2D", true, false):
+		if node.get_meta("original_ui_source", {}).get("scene") != window.SLOT or not node.has_meta("source_button"): continue
+		if cell == null: cell = node
+	for node: Node in window._scene.find_children("Sp_IconSample", "", true, false):
+		if node.is_visible_in_tree() and node.has_meta("source_sprite") and node.get_meta("source_sprite").texture != null: pictures += 1
+	check(window.popup == "storage" and pictures == ids.size(), "보관함 draws every item: %d of %d %s" % [pictures, ids.size(), str(filled).left(200)])
+	check(cell != null and await tap_node(cell) and hud.original_main_ui_controller.item_tooltip_is_open(), "a tap on the jar opens its information")
+	for id: int in ids:
+		window._loot_pressed(id)
+		var told: Dictionary = hud.original_main_ui_controller.item_tooltip().last_result
+		check(int(told.get("item_class_id", 0)) == id and told.get("picture", false) and not str(told.get("description", "")).is_empty() and not str(told.get("grade_color", "")).is_empty(), "the information of %d has its picture, text and grade: %s" % [id, str(told).left(900)])
+		hud.original_main_ui_controller.close_item_tooltip()
+	if hud.original_main_ui_controller.item_tooltip_is_open(): hud.original_main_ui_controller.close_item_tooltip()
+	var taken: Dictionary = runtime.withdraw("116032:1:0", 1)
+	check(taken.get("ok", false), "the jar enters the bag: " + str(taken))
+	var held: String = str(runtime.state.issued.get("116032:1:0", ""))
+	check(int(w.inventory.get(held, 0)) == 1 and IDENTITY.display_name(w._find_catalog_item_record(held), held) == "마법인형 제작 코인 단지", "the bag names the jar without its internal number: " + held)
+	w.inventory.erase(held)
+	runtime.state.issued.erase("116032:1:0")
+	runtime.state.storage = stored
 
 ## 성물 제단 (Change_PrayView): the 성물 page's Btn_Pray tab opens it, its
 ## altars carry the deck-98 spots and a spot opens the 수집 popup.

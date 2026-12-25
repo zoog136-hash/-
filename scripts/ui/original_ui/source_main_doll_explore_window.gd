@@ -249,7 +249,7 @@ func _auto_party() -> Dictionary:
 	candidates.sort_custom(func(a: Dictionary,b: Dictionary) -> bool:return int(a.source.get("GradeID",0))>int(b.source.get("GradeID",0)))
 	party.clear()
 	if int(spot.get("ServerLimitsetID",0))!=0:
-		_message("해당 장소의 서버 조건 확인이 필요합니다")
+		_message("지금은 이용할 수 없는 장소입니다")
 		return _stage()
 	for entry: Dictionary in candidates:
 		var source: Dictionary=entry.source

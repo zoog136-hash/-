@@ -37,6 +37,7 @@ extends "res://scripts/ui/original_ui/source_main_window_kit.gd"
 const ROOT="UI/Option/Option_All.csb"
 const PackVersion=preload("res://scripts/ui/original_ui/source_ui_pack_version.gd")
 const Prefs=preload("res://scripts/ui/original_ui/source_option_prefs.gd")
+const SAVE_WRITER = preload("res://scripts/skills/save_writer.gd")
 const OptionSlider=preload("res://scripts/ui/original_ui/source_option_slider.gd")
 const SETTINGS_PATH=preload("res://scripts/ui/saved_ui_settings.gd").SETTINGS_PATH
 const MENU_ROW="UI/Trade/Trade_List_Button.csb"
@@ -488,7 +489,7 @@ func _info_spec(spec: Dictionary) -> void:
 	var owner: Object=world()
 	var name: String=str(owner.get("character_display_name")) if owner!=null and owner.get("character_display_name") is String and not str(owner.get("character_display_name")).is_empty() else str(owner.get("job_class") if owner!=null else "")
 	spec[p+"LeftContents/CharacterName/Text_Desc"]={"role":"source_text","text":name}
-	spec[p+"LeftContents/Current_Account/Text_Desc"]={"role":"source_text","text":"이 기기 로컬 저장"}
+	spec[p+"LeftContents/Current_Account/Text_Desc"]={"role":"source_text","text":"이 기기에 저장"}
 	spec[p+"LeftContents/Login_Account"]={"exclude":true}
 	spec[p+"LeftContents/Btn_Withdrawal"]={"activate":Callable(self,"_details_requested")}
 	spec[p+"LeftContents/Btn_Withdrawal/Label"]={"role":"source_text","text":"세부 설정"}
@@ -843,7 +844,7 @@ func _store_visual(changes: Dictionary) -> bool:
 	var saved:=ConfigFile.new()
 	saved.load(SETTINGS_PATH)
 	for key: String in changes:saved.set_value("visual",key,changes[key])
-	if saved.save(SETTINGS_PATH)!=OK:
+	if SAVE_WRITER.write_text(SETTINGS_PATH,saved.encode_to_text())!=OK:
 		_say("설정을 저장하지 못했습니다")
 		return false
 	if changes.has("reduced_motion"):preload("res://scripts/ui/renewal_theme.gd").set_reduced_motion(bool(changes.reduced_motion))
@@ -963,7 +964,7 @@ func _store_volume(level: float) -> Dictionary:
 	var saved:=ConfigFile.new()
 	saved.load(SETTINGS_PATH)
 	saved.set_value("audio","volume",level)
-	if saved.save(SETTINGS_PATH)!=OK:return _say("설정을 저장하지 못했습니다")
+	if SAVE_WRITER.write_text(SETTINGS_PATH,saved.encode_to_text())!=OK:return _say("설정을 저장하지 못했습니다")
 	if AudioServer.get_bus_count()>0:
 		AudioServer.set_bus_volume_db(0,linear_to_db(maxf(0.001,level/100.0)))
 		AudioServer.set_bus_mute(0,bool(saved.get_value("audio","muted",false)) or level<=0.0)
@@ -1012,7 +1013,7 @@ func _npc_names_pressed(enabled: bool) -> Dictionary:
 	var saved := ConfigFile.new()
 	saved.load(SETTINGS_PATH)
 	saved.set_value("interface","npc_names",enabled)
-	if saved.save(SETTINGS_PATH)!=OK:return _say("설정을 저장하지 못했습니다")
+	if SAVE_WRITER.write_text(SETTINGS_PATH,saved.encode_to_text())!=OK:return _say("설정을 저장하지 못했습니다")
 	owner.call("set_npc_names_visible",enabled)
 	var staged: Dictionary=_stage() if is_open() else {"ok":true,"handled":true}
 	staged["npc_names"]=enabled

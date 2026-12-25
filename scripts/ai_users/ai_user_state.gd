@@ -661,9 +661,10 @@ func add_exp(id: String, amount: int) -> int:
 
 ## PvP rule for AI users too: a death costs experience only (5 % of the
 ## level's requirement, never a level).
-func apply_death_exp_loss(id: String) -> int:
+## `extra` percentage points of the level's requirement on top (a killer's 죽음).
+func apply_death_exp_loss(id: String, extra: float = 0.0) -> int:
 	if not state.roster.has(id): return 0
 	var entry: Dictionary = state.roster[id]
-	var loss: int = mini(int(entry.exp), int(exp_need(int(entry.level)) * 0.05))
+	var loss: int = mini(int(entry.exp), int(exp_need(int(entry.level)) * 0.05) + int(floor(exp_need(int(entry.level)) * extra / 100.0 + 0.000001)))
 	entry.exp = int(entry.exp) - loss
 	return loss

@@ -390,6 +390,33 @@ class MakeAddonPackTest(PackCase):
         out = json.loads((self.tmp / "new" / "addon_pack_report.json").read_text())
         self.assertEqual(out["startup"], [sha(index)])
 
+    def test_needs_names_the_earlier_addon(self):
+        report, parts = self.base()
+        earlier, own = "e" * 64, self.tmp / "startup-own.zip"
+        payload = b"changed only"
+        index = json.dumps({"schema": game.STARTUP_SCHEMA, "files": {"definitions_x": {
+            "bytes": len(payload), "key": "8" * 64, "sha256": sha(payload)}}}).encode()
+        write_zip(own, {"startup_bakes.json": index, "data/definitions_x/0": payload})
+        full = "twilight523-addon-0123abcd-1of1.zip"
+
+        def run(label, startup=(earlier,), pack=report["pack_id"], full_file=full, name="a14"):
+            path = self.tmp / (label + "-report.json")
+            path.write_text(json.dumps({"requires_pack_id": pack, "startup": list(startup)}))
+            extra = ["--full-file", full_file] if full_file else []
+            return addon.main(self.addon_args(label, parts, "--startup-zip", str(own), "--needs", f"{name}={path}", *extra))
+
+        self.assertEqual(run("small"), 0)
+        (zip_path,) = (self.tmp / "small").glob("twilight523-addon-*.zip")
+        with zipfile.ZipFile(zip_path) as archive:
+            descriptor = json.loads(archive.read("source523/source523_addon.json"))
+        self.assertEqual(descriptor["needs"], {"name": "a14", "startup": [earlier], "full": full})
+        self.assertEqual(descriptor["startup"], [sha(index)])
+        self.assertEqual(run("other-pack", pack="9" * 64), 1)
+        self.assertEqual(run("no-seed", startup=()), 1)
+        self.assertEqual(run("no-full", full_file=""), 1)
+        self.assertEqual(run("bad-name", name="base"), 1)
+        self.assertEqual(run("own-seed", startup=(sha(index),)), 1)
+
     def test_section_from_zip_moves_a_section_under_its_own_root(self):
         _, parts = self.base()
         manifest = b'{"schema":"twilight-original-ui-v1","entries":[]}'

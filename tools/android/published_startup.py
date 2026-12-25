@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -13,7 +14,7 @@ from zipfile import BadZipFile, ZipFile
 
 import startup_ota as ota
 from build_startup_bake_reuse import approved_indexes, read_pinned_archive, read_verified_cache
-from build_startup_bakes import REQUIRED
+from build_startup_bakes import CHUNK, INDEX, REQUIRED
 
 SCHEMA = "twilight.current523.published-seed-reuse.v1"
 TAG = re.compile(r"startup-523\.[1-9][0-9]{0,7}")
@@ -71,6 +72,46 @@ def named_addon(name, report, raw):
     return check_addon({"name": name, "files": [part.get("file") if isinstance(part, dict) else None for part in report["parts"]]})
 
 
+def check_payloads(path, files):
+    """The stored bytes of every product are the ones the index lists, in the
+    pieces the installer reads, and the archive holds nothing else."""
+    with ZipFile(path) as bundle:
+        members = {item.filename: item for item in bundle.infolist()}
+        expected = {INDEX}
+        for name, row in files.items():
+            length = row.get("stored_bytes", row["bytes"])
+            digest = hashlib.sha256()
+            for part in range((length + CHUNK - 1) // CHUNK):
+                member = f"data/{name}/{part}"
+                expected.add(member)
+                size = min(CHUNK, length - part * CHUNK)
+                if member not in members or members[member].file_size != size:
+                    raise ValueError(f"startup archive lacks the listed product: {name}")
+                digest.update(bundle.read(members[member]))
+            if digest.hexdigest() != row.get("stored_sha256", row["sha256"]):
+                raise ValueError(f"startup archive product differs from its index: {name}")
+        if members.keys() != expected or len(bundle.infolist()) != len(expected):
+            raise ValueError("startup archive holds members its index does not list")
+
+
+def merged_archives(indexes):
+    """What the archives hold together. A later archive (the changed products
+    of a base seed that phones already have) replaces the earlier contents of a
+    name. The same contents twice are refused: startup_bake_pack.gd rejects a
+    whole proof that lists a name in two archives, and selection_proof() lists
+    every archive that holds the current contents."""
+    merged = {}
+    held = set()
+    for files in indexes.values():
+        for name, row in files.items():
+            contents = (name, row["bytes"], row["sha256"])
+            if contents in held:
+                raise ValueError(f"overlapping published startup archives: {name} has the same contents twice")
+            held.add(contents)
+            merged[name] = row
+    return merged
+
+
 def published_archives(raw, directory, tag, addon=None):
     if not TAG.fullmatch(tag):
         raise ValueError("expected the existing Twm startup-523.N release tag")
@@ -79,17 +120,15 @@ def published_archives(raw, directory, tag, addon=None):
         raise ValueError("expected the receipt embedded in the prepared APK")
     approved_indexes(raw, pin["source"])
     indexes = {}
-    names = set()
-    total = 0
     for position, archive in enumerate(pin["archives"], 1):
         path = directory / f"twilight523-startup-{position:02d}.zip"
         index, files = read_pinned_archive(path, archive)
-        if names.intersection(files):
-            raise ValueError("overlapping published startup archives")
-        names.update(files)
-        total += sum(row["bytes"] for row in files.values())
+        check_payloads(path, files)
         indexes[index] = files
-    if len(names) > ota.MAX_FILES or total > ota.MAX_PAYLOAD or not REQUIRED <= names:
+    # The game counts the rows of the proof: one per name, not the replaced ones.
+    merged = merged_archives(indexes)
+    if (len(merged) > ota.MAX_FILES or sum(row["bytes"] for row in merged.values()) > ota.MAX_PAYLOAD
+            or not REQUIRED <= merged.keys()):
         raise ValueError("incomplete or oversized published startup data")
     named = {"addon": check_addon(addon)} if addon is not None else {}
     encoded = ota.encode({**pin, "release_tag": tag, **named})
@@ -196,6 +235,20 @@ def resolve_selections(values):
     return selections
 
 
+def check_archive_is_current(indexes, fresh):
+    """Refuses an archive baked before this commit. selection_proof() leaves out
+    what differs and the ticket still verifies, so phones would compute those
+    products themselves at the first start (2026-12-25: 16 of 554). A base seed
+    with its changed products counts as what they hold together."""
+    old = merged_archives(indexes)
+    absent = sorted(fresh.keys() - old.keys())
+    changed = sorted(name for name in fresh.keys() & old.keys()
+                     if any(fresh[name][field] != old[name][field] for field in ("bytes", "sha256")))
+    if absent or changed:
+        raise ValueError(f"the published archive is older than this commit: {len(absent)} absent {absent}, "
+                         f"{len(changed)} changed {changed}; bake a new one or pass --allow-older-seed")
+
+
 def export_published(args):
     root = args.root.resolve()
     selections = resolve_selections(args.selection)
@@ -253,6 +306,10 @@ def export_published(args):
                     # The helper hashes every present payload. An omitted optional
                     # product is handled by the game's normal cache-miss path.
                     candidate = read_verified_cache(cache, only=names, required=REQUIRED)
+                    # Another selection bakes under other names; only the
+                    # archive's own one can be compared as a whole.
+                    if source == json.loads(pin)["source"] and not args.allow_older_seed:
+                        check_archive_is_current(indexes, read_verified_cache(cache, required=REQUIRED))
                     proved = selection_proof(indexes, candidate)
                     proofs[source] = proved
                     measurements[source] = {"entries": sum(map(len, proved.values())),
@@ -304,6 +361,8 @@ def main():
     parser.add_argument("--selection", action="append", required=True)
     parser.add_argument("--addon-name", help="short name of the add-on that carries the archive, e.g. a8")
     parser.add_argument("--addon-report", type=Path, help="that add-on's addon_pack_report.json")
+    parser.add_argument("--allow-older-seed", action="store_true",
+                        help="seal although the archive lacks or differs from products of this commit")
     args = parser.parse_args()
     if bool(args.addon_name) != bool(args.addon_report):
         parser.error("give --addon-name and --addon-report together")

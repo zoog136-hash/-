@@ -55,7 +55,7 @@ func run() -> void:
 	quit(0 if failures.is_empty() else 1)
 
 ## All parts, or only those named by `--cases=a,b`.
-const CASES := ["weights", "oracle", "potion_blessing", "priorities", "reveals", "cure", "detections", "insights", "forms", "card_scroll_return", "weight_scroll_overlap", "blessed_teleport", "hideout", "old_save", "land_bound", "merchant", "arrivals", "medals", "saved_file", "chapel_amulets"]
+const CASES := ["weights", "oracle", "potion_blessing", "priorities", "reveals", "cure", "detections", "insights", "forms", "card_scroll_return", "weight_scroll_overlap", "blessed_teleport", "hideout", "old_save", "land_bound", "merchant", "arrivals", "medals", "saved_file", "lawful_scroll", "chapel_amulets", "gather_scroll"]
 func cases() -> void:
 	var only: PackedStringArray = []
 	for argument: String in OS.get_cmdline_user_args():
@@ -689,6 +689,61 @@ func saved_file() -> void:
 ## get_meta() with a null default still prints an error when it is missing.
 func reward_choice() -> Variant:
 	return world.hud.get_meta("patch523_reward_choice") if world.hud.has_meta("patch523_reward_choice") else null
+
+## 라우풀 회복 주문서: ChangeAlignment +20,000, never above the limit.
+func lawful_scroll() -> void:
+	const SCROLL := 262498
+	var state: Object = world.ai_users.state
+	var kept: int = state.alignment("player")
+	grant(SCROLL, 4)
+	state.set_alignment("player", -30000)
+	world._update_hud()
+	var ac: int = world._effective_ac()
+	var stage: int = world.alignment_buff.stage()
+	var text: String = await use(item_name(SCROLL))
+	check(held(SCROLL) == 3 and state.alignment("player") == -10000, "one scroll: -30,000 -> %d: %s" % [state.alignment("player"), text])
+	check(world.alignment_buff.stage() != stage and world._effective_ac() != ac, "the stage and its AC follow at once: stage %d -> %d, AC %d -> %d" % [stage, world.alignment_buff.stage(), ac, world._effective_ac()])
+	state.set_alignment("player", 30000)
+	text = await use(item_name(SCROLL))
+	check(held(SCROLL) == 2 and state.alignment("player") == 32767, "up to the limit: %d" % state.alignment("player"))
+	text = await use(item_name(SCROLL))
+	check(held(SCROLL) == 2 and text.contains("최대"), "kept at the limit: " + text)
+	state.set_alignment("player", 100)
+	await use(item_name(SCROLL))
+	check(world._save_game(true) == OK, "the bag and the alignment are saved")
+	world._load_game(true)
+	world.field_population.set_process(false)
+	await QA.wait_for_aden_source(self, world)
+	check(held(SCROLL) == 1 and world.ai_users.state.alignment("player") == 20100, "and load together: %d, %d" % [held(SCROLL), world.ai_users.state.alignment("player")])
+	world.ai_users.state.set_alignment("player", kept)
+
+## 지배의 탑 지배 주문서: Territories 170813 of Land 47223, for the reader and the AI users.
+func gather_scroll() -> void:
+	const SCROLL := 160223
+	grant(SCROLL)
+	await home()
+	var text: String = await use(item_name(SCROLL))
+	check(held(SCROLL) == 2 and text.contains("사용할 수 없는 지역입니다"), "the scroll is kept outside 지배의 탑 정상: " + text)
+	world.level = 90
+	if not await go(47223, [32621, 32853, 32650, 32880]): return
+	var altar: Dictionary = SOURCE.row("Territories", 170813)
+	var inside: Callable = func(at: Vector2) -> bool:
+		var cell: Vector2i = world.field_map.world_to_cell(at) + world.field_map.coordinates.origin
+		return cell.x >= altar.StartX and cell.x <= altar.EndX and cell.y >= altar.StartY and cell.y <= altar.EndY
+	check(not inside.call(world.player.global_position), "the player starts away from the altar")
+	var users: Array = []
+	for id: String in world.ai_users.state.state.roster.keys().slice(0, 3):
+		var actor: Variant = world.ai_users.actors[id] if is_instance_valid(world.ai_users.actors.get(id)) else world.ai_users.spawn_member(id, world.player.global_position, world.player.global_position + Vector2(80, 0))
+		if is_instance_valid(actor): users.append(actor)
+	check(users.size() == 3, "three AI users stand on the floor")
+	world.player.hold_remaining = 3.0
+	text = await use(item_name(SCROLL))
+	check(held(SCROLL) == 2 and not inside.call(world.player.global_position), "held, nobody moves: " + text)
+	world.player.hold_remaining = 0.0
+	text = await use(item_name(SCROLL))
+	check(held(SCROLL) == 1 and inside.call(world.player.global_position) and world._is_walkable_world(world.player.global_position), "one scroll moves the player to the altar: %s, %s" % [text, world._aden_play_controller().current_source_land()])
+	check(users.all(func(actor: Node) -> bool: return is_instance_valid(actor) and inside.call(actor.global_position)), "and every AI user: %s" % [users.map(func(actor: Node) -> Vector2: return actor.global_position)])
+	check(land_now() == 47223, "in the same Land")
 
 func chapel_amulets() -> void:
 	var service: Node = world.consumable_service

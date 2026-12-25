@@ -6,6 +6,7 @@ extends SceneTree
 ## --cooked-only additionally requires cooked overlays; pass a verified cooked
 ## subset with --twilight-cooked-actors=<dir> and keep the original body fixture.
 
+const BODY = preload("res://scripts/monsters/current523_source_bank_selection.gd")
 const BANK = preload("res://scripts/resources/current523_source_bank.gd")
 const EFFECT = preload("res://scripts/resources/current523_source_effect_selection.gd")
 const VIEW = preload("res://scripts/monsters/current523_source_bank_view.gd")
@@ -115,6 +116,11 @@ func equip_existing_sword_family(world: TwilightWorld) -> bool:
 	world._invalidate_equipment_static()
 	return AMMO.weapon_type(world._equipped_weapon_record()).is_empty() and world._mastery_actual_weapon_type() == 1
 
+## The body as a spawned monster asks for it: every core action, not idle alone.
+func bind_body(preview: Node2D, sprite: int) -> bool:
+	var selected: Dictionary = BODY.cook_selection(sprite,{})
+	return selected.get("ok",false) and selected.sprite_id == sprite and preview._configure_selected_roles(selected,"idle") and preview.installed()
+
 func check_incoming_hit(world: TwilightWorld, target: TwilightMonster, source: Dictionary) -> void:
 	# The equipment fixtures above changed the active relic projection. Complete
 	# its normal refresh before binding a body specifically for this hit test.
@@ -123,8 +129,7 @@ func check_incoming_hit(world: TwilightWorld, target: TwilightMonster, source: D
 	preview.clear_current523_combat_feedback()
 	# Reuse a verified body with an actual SkipDamageMotionSprite declaration.
 	# A character with no eligible declaration would also pass on the old build.
-	if not check(preview._configure_reference_bank(source.manifest_path,source.manifest_sha256,NPC_BODY,
-			{"idle":3},{"idle":true},"idle","npc"),"incoming test body has verified original pixels"): return
+	if not check(bind_body(preview,NPC_BODY),"incoming test body has verified original pixels"): return
 	preview.source_selection_status = {"ok":true,"sprite_id":NPC_BODY}
 	var old_accuracy: int = target.melee_accuracy
 	var old_hp: int = world.hp
@@ -272,7 +277,7 @@ func check_shared_critical_scope(world: TwilightWorld, target: TwilightMonster, 
 	world.combat_vfx.show_result_titles = false
 	player_preview.clear_current523_combat_feedback()
 	body.clear_current523_combat_feedback()
-	if not check(body._configure_reference_bank(source.manifest_path,source.manifest_sha256,7097,{"idle":3},{"idle":true},"idle","npc"),
+	if not check(bind_body(body,7097),
 		"body 7097 loads its identical original idle frames"): return
 	body.source_selection_status = {"ok":true,"sprite_id":7097}
 	target.take_damage(1,false,"melee")
@@ -378,7 +383,7 @@ func _run() -> void:
 	view.add_child(body)
 	view._preview = body
 	target.source_m_view = view
-	check(body._configure_reference_bank(source.manifest_path,source.manifest_sha256,NPC_BODY,{"idle":3},{"idle":true},"idle","npc"),"real original NPC body fixture loads its unchanged idle data")
+	check(bind_body(body,NPC_BODY),"real original NPC body fixture loads its unchanged idle data")
 	body.source_selection_status = {"ok":true,"sprite_id":NPC_BODY}
 	var player_preview: Node = world.player.original_source_preview
 	target.critical_resistance = 1000

@@ -71,8 +71,8 @@ func _ring(side: String, name: String) -> bool:
 	for index: int in store.rows(side).size():
 		if str(store.rows(side)[index].name) != name: continue
 		@warning_ignore("integer_division")
-		var drawn: Dictionary = store._lines_drawn[side][index / 4]
-		var found: Dictionary = TREE.locate(drawn.scene, drawn.out, drawn.prefix + "Slot_%d/Sp_Select" % (index % 4 + 1))
+		var drawn: Dictionary = store._drawn[side][index / 4]
+		var found: Dictionary = TREE.locate(drawn.scene, drawn.out, "Nd_Slot/Slot_%d/Sp_Select" % (index % 4 + 1))
 		return found.get("ok", false) and (found.player.source_nodes[found.offset] as CanvasItem).visible
 	return false
 

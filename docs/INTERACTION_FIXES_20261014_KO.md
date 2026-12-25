@@ -16,6 +16,8 @@
 
 ## 검증
 
+> **2026-12-25:** `eight_interactions_test.gd`를 지금 게임에 맞춰 다시 썼다. 옛 아이템 목록·옛 지도·옛 몬스터가 2026-12-09에 없어져 첫 준비 단계에서 멈춰 있었고, CI에 등록되지 않아 드러나지 않았다. 이제 팩 없이는 가방만, 원본 팩으로는 원본 가방·땅까지 확인하며 두 CI에 등록돼 있다. 아래 설명은 당시 기록이다.
+
 `python3 tools/test_interactions.py --godot /path/to/Godot_v4.7.2-stable_linux.x86_64 --prepare`
 
 - `eight_interactions_test.gd`: 실제 Main.tscn과 `Viewport.push_input`에 마우스/네이티브 터치/드래그/취소를 주입한다. 5초 등급색 이름·선택 유지·상세정보 버튼·장착·소모·바닥 소유권·저장/불러오기·실제 목적지 이동/요금·대상 순서 변경·사망/풀 재사용·NPC·AUTO 실제 이동/재개·삭제한 패널 재표시 방지를 검사한다.

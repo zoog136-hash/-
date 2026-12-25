@@ -216,13 +216,14 @@ static func _victims(world: Node, effect: Dictionary, target: TwilightMonster) -
 static func _roll(world: Node, chance: float) -> bool:
 	return chance >= 1.0 or (chance > 0.0 and world.rng.randf() < chance)
 
-## SpellHitProbability rows with the equipment policy's MR and level units.
+## SpellHitProbability rows: by level the step of the player's skills
+## (status_service.level_bonus), else less the target's MR by the policy's unit.
 static func row_chance(world: Node, effect: Dictionary, target: TwilightMonster) -> float:
 	var row: Dictionary = effect.chance
 	var settings: Dictionary = SPELLS.ENHANCE.policy()
 	var value: float = float(row.base)
-	if int(row.mr) > 0: value -= maxf(0.0, float(target.magic_resistance) + world.original_skills.status.modifier(target, "mr")) * int(row.mr) * float(settings.get("source_equipment_buff_mr_coefficient_unit_raw", 0))
-	if row.level: value += float(world.level - target.monster_level) * float(settings.get("source_equipment_buff_level_step_raw", 0))
+	if row.level: value += TwilightSkillStatusService.level_bonus({"status_level_step":float(row.mr) / 100.0}, target, world) * MILLION
+	elif int(row.mr) > 0: value -= maxf(0.0, float(target.magic_resistance) + world.original_skills.status.modifier(target, "mr")) * int(row.mr) * float(settings.get("source_equipment_buff_mr_coefficient_unit_raw", 0))
 	return clampf(value, float(row.low), minf(MILLION, float(row.high))) / MILLION
 
 ## The landing chance of the debuff part; 0 when the target is immune.
@@ -242,8 +243,12 @@ static func debuff_chance(world: Node, effect: Dictionary, target: TwilightMonst
 		if target.is_boss: chance *= float(status.rules.get("boss_chance_factor", .35))
 	else:
 		var skill: Dictionary = {"id":"equipment523:%d" % int(effect.id), "status":axis, "status_chance":chance}
+		# A row by level keeps the order of the player's skills: Min and Max bound
+		# it again after resistance and hit bonuses, before the boss factor.
+		if effect.chance.level: skill["status_chance_bounds"] = [float(effect.chance.low) / MILLION, minf(1.0, float(effect.chance.high) / MILLION)]
 		if not status.can_affect(skill, target): return 0.0
 		chance = float(status.chance(skill, target, world))
+		if effect.chance.level: return clampf(chance, 0.0, 1.0)
 	return clampf(maxf(chance, float(effect.chance.low) / MILLION), 0.0, 1.0)
 
 ## False when every row of the debuff is bound to a character class and the

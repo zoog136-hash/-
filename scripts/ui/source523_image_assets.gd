@@ -507,7 +507,14 @@ static func describe_item(record: Dictionary, fallback_name: String = "") -> Dic
 	return prepare_item(record,fallback_name,null)
 
 static func prepare_item(record: Dictionary, fallback_name: String, pending: Variant) -> Dictionary:
-	var info: Dictionary = _describe_owned_item(record, fallback_name,pending)
+	return _own_icon(_describe_owned_item(record, fallback_name,pending))
+
+## An ItemClass.ID the game really gives (an expedition's loot): the picture
+## the item has in the bag, for a TestItem its own.
+static func describe_granted_item(id: int, title: String = "") -> Dictionary:
+	return _own_icon(describe_item_class(id,title))
+
+static func _own_icon(info: Dictionary) -> Dictionary:
 	if info.get("reason") != "source_test_item_excluded" or not PACK._integer(info.get("item_class_id")) or int(info.item_class_id) <= 0: return info
 	info["source_test_item_own_icon"] = true
 	return _resolve_icon(info)

@@ -120,6 +120,8 @@
       "composition": 942,
       "kind": "stun",
       "summary": "단일 대상 스턴2~4초 · 성공 확률60% · 사거리192/활240 (추정)",
+      "effect_spell": 45302,
+      "effect_summary": "단일 대상 피해와 스턴 {low}~{high}초 · 성공 확률 {chance}%(레벨 차이 1마다 {step}%p, {min}~{max}%)",
       "estimated_fields": [
         "range",
         "duration_bounds",
