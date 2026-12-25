@@ -299,7 +299,9 @@ static func apply(selected: Dictionary) -> Dictionary:
 		config.set_value("play","navigation_profile",GENERIC_MAP)
 		config.set_value("play","native_land_id",selected.start_land_id)
 		config.set_value("play","source_position",[])
-	if config.save(MAP_SETTINGS) != OK: return {"ok":false,"reason":"source523_pack_map_settings_unwritable"}
+	# Every start comes here: a file that says the same is not written again.
+	var map_text: String = config.encode_to_text()
+	if FileAccess.get_file_as_string(MAP_SETTINGS) != map_text and preload("res://scripts/skills/save_writer.gd").write_text(MAP_SETTINGS, map_text) != OK: return {"ok":false,"reason":"source523_pack_map_settings_unwritable"}
 	if selected.has("world_map"):
 		# A world map that cannot be selected leaves the rest of the pack working.
 		var written: Dictionary = write_world_map(selected.world_map)
@@ -644,11 +646,12 @@ func _state() -> Dictionary:
 		if (part is int or part is float) and not done.has(int(part)): done.append(int(part))
 	return {"pack_id":value.pack_id,"parts":int(value.get("parts",0)),"done":done}
 
-func _save_state(value: Dictionary) -> void:
-	var file := FileAccess.open(root.path_join("installed_parts.json"), FileAccess.WRITE)
-	if file != null:
-		file.store_string(JSON.stringify(value))
-		file.close()
+## False when it could not be stored: the parts recorded before stay recorded,
+## and the install stops instead of going on without its record.
+func _save_state(value: Dictionary) -> bool:
+	if preload("res://scripts/skills/save_writer.gd").write_text(root.path_join("installed_parts.json"), JSON.stringify(value)) == OK: return true
+	_fail_part("설치 기록을 저장하지 못했습니다.\n저장 공간을 비운 뒤 같은 파일을 다시 선택하세요. 이미 설치된 조각은 그대로입니다.")
+	return false
 
 func _waiting_text() -> String:
 	if addon_needed:
@@ -913,7 +916,7 @@ func _open_part(path: String) -> void:
 		# A different pack replaces the active one; its descriptor goes first.
 		if FileAccess.file_exists(root.path_join(DESCRIPTOR_MEMBER)): DirAccess.remove_absolute(root.path_join(DESCRIPTOR_MEMBER))
 		state = {"pack_id":index.pack_id,"parts":int(index.parts),"done":[]}
-		_save_state(state)
+		if not _save_state(state): return
 	if state.done.has(int(index.part)):
 		_release_part()
 		_next_part()
@@ -1020,7 +1023,7 @@ func _process(_delta: float) -> void:
 	_release_part()
 	var state: Dictionary = _state()
 	state.done.append(int(_index.part))
-	_save_state(state)
+	if not _save_state(state): return
 	_next_part()
 
 ## The add-on descriptor when it belongs to `index` and names only known,
