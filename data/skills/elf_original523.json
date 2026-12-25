@@ -33,7 +33,7 @@
    "drop": ["reference_flexible_weapon", "radius", "duration", "accuracy", "targets"],
    "set": {"shape": "single", "attack_type": "melee", "element": "physical", "range": 256, "cooldown": 12, "power": 275, "source_damage_dice": {"number": 5, "sides": 20}, "source523_weapon_based": true, "hits": 8, "path_cast523": 16,
     "weapon_forms523": {"0": {"spell_move523": {"ok": true, "spell_id": 119742, "kind": "caster_dash", "cast_range_cells": 8, "stop_cells": 1, "move_cells": 16, "path_limit_cells": 16, "speed_percent": 400, "missing": []}},
-     "3": {"attack_type": "ranged", "range": 320, "cooldown": 15, "power": 200, "source_damage_dice": {"number": 1, "sides": 1}, "source523_weapon_based": false, "hits": 1, "source_hit_chance": 0.65, "spell_move523": {}, "no_target523": 0}}},
+     "3": {"attack_type": "ranged", "range": 320, "cooldown": 15, "power": 200, "source_damage_dice": {"number": 1, "sides": 1}, "source523_weapon_based": false, "hits": 1, "source_hit_chance": 0.65, "source_hit_spell": 119732, "spell_move523": {}, "no_target523": 0}}},
    "weapon_types": [1, 2, 3, 4, 6],
    "summary": "착용한 무기에 따라 달라집니다. 활은 10칸 안의 대상을 맞히고, 맞은 대상은 4초 동안 장애물을 돌아서 공격할 수 있습니다(재사용 15초). 근거리 무기는 8칸 안의 대상에게 달려가 0.35초마다 여덟 번 베며, 그동안 피해를 받지 않습니다(재사용 12초). 오버 히트를 익혔으면 벨 때마다 과열이 2 쌓입니다.",
    "arrow": {"spell": 119732, "seconds": 4, "path_cells": 20},
