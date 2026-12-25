@@ -300,8 +300,8 @@ func _exercise() -> void:
 	world._load_game(true)
 	await frames(6)
 	check([world.gold, _count(shard)] == after and _ids(boots).is_empty(), "the same after a reload")
-	await _weight_line(boots)
 	await _long_list(boots)
+	await _weight_line(boots)
 	# A merchant who only buys shows the panel from the start.
 	await _loot(BOOTS)
 	if await _open(_npc("", "buyback"), "buyer"):
