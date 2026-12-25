@@ -180,6 +180,7 @@ static func _inner(ui: Node, key: String, window: RefCounted) -> bool:
 			# 상품 상세 over the shop's cards (null until its first use).
 			elif window.detail != null and window.detail.is_open(): close = window.detail._close_requested
 		"dungeon": if window.time_open: close = window._close_time
+		"quest": if window.returns(): close = window._close_requested
 		"clan": if window.donate_is_open(): close = window._close_donate
 		"domination":
 			if is_instance_valid(window._help): close = window._close_help
