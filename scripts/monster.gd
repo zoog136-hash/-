@@ -189,6 +189,8 @@ var ice_duration: float=0.0
 var stun_resistance: int = 0
 var stun_duration: float = 0.0
 var stun_remaining: float = 0.0
+## 수면: a stun that the next landed hit ends (original IsEraseOnAttacked).
+var sleep_remaining: float = 0.0
 var silence_accuracy: int = 0
 var silence_resistance: int = 0
 var silence_duration: float = 0.0
@@ -342,6 +344,8 @@ func _setup_traced(record: Dictionary, player_ref: TwilightPlayer, world_ref: No
 	source_option_debuffs.clear()
 	_source_option_move_multiplier=1.0
 	_source_petrification_origin=""
+	_debuff_move_factor=1.0
+	_debuff_cannot_see=false
 	source_boss_combat.clear()
 	_clear_source_m_view()
 	_source_only_native_visuals = false
@@ -477,7 +481,7 @@ func _setup_traced(record: Dictionary, player_ref: TwilightPlayer, world_ref: No
 	path = PackedVector2Array()
 	path_index = 0
 	velocity = Vector2.ZERO
-	stun_remaining = 0.; silence_remaining = 0.; hold_remaining = 0.; fear_remaining = 0.
+	stun_remaining = 0.; sleep_remaining = 0.; silence_remaining = 0.; hold_remaining = 0.; fear_remaining = 0.
 	for kind: String in ["dark","ice"]:
 		set(kind+"_resistance",clampi(int(record.get(kind+"_resistance",0)),0,100))
 		set(kind+"_accuracy",clampi(int(record.get(kind+"_accuracy",0)),0,100))
@@ -905,7 +909,7 @@ func _tick_ai(delta: float) -> void:
 		velocity = Vector2.ZERO
 		return
 	# Each clock is asked at its own turn: poison can kill, a tick can add another.
-	if stun_remaining != 0.0: _tick_stun(delta)
+	if stun_remaining != 0.0 or sleep_remaining != 0.0: _tick_stun(delta)
 	if silence_remaining != 0.0: _tick_silence(delta)
 	if hold_remaining != 0.0: _tick_hold(delta)
 	if fear_remaining != 0.0: _tick_fear(delta)
@@ -1742,7 +1746,8 @@ func _fear_velocity() -> Vector2:
 	var away: Vector2 = global_position - fear_source_position
 	if away.length_squared() < 0.01:
 		away = Vector2.RIGHT
-	return away.normalized() * move_speed * source_523_speed_factor() * fear_move_multiplier
+	# A fear with its own MoveSpeedDecrease moves at that speed, not at both.
+	return away.normalized() * move_speed * source_523_speed_factor() / minf(1.0, _debuff_move_factor / slow_multiplier) * minf(fear_move_multiplier, _debuff_move_factor)
 
 func _tick_hold(delta: float) -> void:
 	hold_remaining = maxf(0.0, hold_remaining - delta)
@@ -1780,9 +1785,10 @@ func apply_silence(duration: float) -> void:
 
 func _tick_stun(delta: float) -> void:
 	stun_remaining = maxf(0.0, stun_remaining - delta)
+	sleep_remaining = maxf(0.0, sleep_remaining - delta)
 
 func is_stunned() -> bool:
-	return stun_remaining > 0.0 or source_option_petrified() or EQUIPMENT523_INVOKE_DEBUFF.control_active(self,"stun")
+	return stun_remaining > 0.0 or sleep_remaining > 0.0 or source_option_petrified() or EQUIPMENT523_INVOKE_DEBUFF.control_active(self,"stun")
 
 func on_equipment523_control(kind: String) -> void:
 	# The equipment layer owns its timer. Preserve timers from every other
@@ -1803,6 +1809,38 @@ func apply_stun(duration: float) -> void:
 	path = PackedVector2Array()
 	path_index = 0
 	show_status_text("STUN")
+
+func apply_sleep(duration: float) -> void:
+	if dead or status_immunities.has("stun") or status_immunities.has("sleep"): return
+	sleep_remaining = maxf(sleep_remaining, maxf(0.0, duration))
+	motion.cancel_attack()
+	velocity = Vector2.ZERO
+	path = PackedVector2Array()
+	path_index = 0
+	show_status_text("SLEEP")
+
+## A landed hit wakes a sleeping actor; poison and bleeding are no attack.
+func _wake_on_hit(damage_kind: String) -> void:
+	if sleep_remaining <= 0.0 or damage_kind in ["poison","bleed"]: return
+	sleep_remaining = 0.0
+	if is_instance_valid(world_controller) and world_controller.get("original_skills") != null: world_controller.original_skills.status.wake(self)
+
+## MoveSpeedDecrease (percent) and CannotSee rows of the original debuffs on
+## this actor (status_service owns their timers).
+var _debuff_move_factor: float = 1.0
+var _debuff_cannot_see: bool = false
+func set_source_debuff_state(move_decrease: float, cannot_see: bool) -> void:
+	var factor: float = 1.0 if move_decrease <= 0.0 or status_immunities.has("slow") else clampf(1.0 - move_decrease / 100.0, 0.2, 1.0)
+	if factor < _debuff_move_factor and not dead: show_status_text("SLOW")
+	_debuff_move_factor = factor
+	if cannot_see == _debuff_cannot_see: return
+	_debuff_cannot_see = cannot_see
+	if not cannot_see or dead: return
+	motion.cancel_attack()
+	_stop_chasing_concealed_player()
+	sight_cached = false
+	sight_clock = 0
+	if is_inside_tree(): show_status_text("시야 차단")
 
 func show_status_text(text_value: String) -> void:
 	if dead:
@@ -1840,6 +1878,8 @@ func apply_slow(duration: float, multiplier: float = 0.65) -> void:
 	move_speed = base_move_speed * slow_multiplier
 	show_status_text("SLOW")
 
+func end_slow() -> void: _tick_slow(slow_remaining)
+
 func _tick_slow(delta: float) -> void:
 	if slow_remaining <= 0.0:
 		return
@@ -1858,7 +1898,7 @@ func is_undead() -> bool:
 	return undead or monster_type == "언데드"
 
 func elemental_resistance_percent(element_name: String) -> float:
-	return float(element_resistance.get(element_name, 0.0))
+	return float(element_resistance.get(element_name, 0.0)) + source_equipment_modifier("source_resist_" + element_name)
 
 func take_damage(amount: int, critical: bool = false, damage_kind: String = "", critical_weapon_type: int = 0, final_blow: bool = false) -> void:
 	if dead or (hero_magic_only and not _hero_magic):
@@ -1868,6 +1908,7 @@ func take_damage(amount: int, critical: bool = false, damage_kind: String = "", 
 	if amount <= 0: return
 	if source523 != null and amount >= hp: source523.extensions.remaining.capture_rewards(self)
 	damage_hit_count += 1
+	_wake_on_hit(damage_kind)
 	aggro_remaining = 10.
 	if damage_kind != "ai_user" and shows_boss_marker(): _note_boss_hit(null)
 	if social_alert_cooldown <= 0.0 and is_instance_valid(world_controller) and world_controller.get("field_population")!=null:
@@ -2352,6 +2393,7 @@ func source_option_petrified() -> bool:
 
 func source_option_cannot_see() -> bool:
 	if dead:return false
+	if _debuff_cannot_see:return true
 	for entry: Dictionary in source_option_debuffs.values():
 		if float(entry.remaining) <= 0:continue
 		for effect: Dictionary in entry.effects:
@@ -2428,7 +2470,9 @@ func _patch523_service() -> RefCounted:
 func source_523_speed_factor() -> float:
 	var source523 = _patch523_service()
 	var native_speed: float=source523.extensions.remaining.speed(self) if source523 != null else 1.0
-	return native_speed*_source_option_move_multiplier
+	# move_speed already holds slow_multiplier: the stronger of it and a debuff's
+	# MoveSpeedDecrease counts, not both.
+	return native_speed*_source_option_move_multiplier*minf(1.0,_debuff_move_factor/slow_multiplier)
 
 func effective_source_attribute(attribute: String) -> float:
 	if is_instance_valid(world_controller) and world_controller.get("growth")!=null:return float(world_controller.growth.guardian_combat.attribute(self,attribute).after)

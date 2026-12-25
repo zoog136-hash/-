@@ -251,7 +251,7 @@ func flat_damage(attack: Dictionary) -> int:
 	var total: float = 0.0
 	begin("outgoing", "after")
 	for invoke: Dictionary in peek("flat_damage"):
-		if service.approx_invoke_matches(invoke, attack) and _rolls(invoke): total += float(invoke.flat) + (_stat(str(invoke.stat)) * float(invoke.per_stat) if invoke.has("stat") else 0.0)
+		if service.approx_invoke_matches(invoke, attack) and _rolls(invoke): total += float(invoke.flat) + (_stat(str(invoke.scale_stat)) * float(invoke.per_stat) if invoke.has("scale_stat") else 0.0)
 	return int(total)
 
 ## Attack_DamageScaleAfterReductionForStat (그림 리퍼 16653).
@@ -260,7 +260,7 @@ func stat_multiplier(attack: Dictionary) -> Array:
 	for invoke: Dictionary in peek("amplify_stat"):
 		if not service.approx_invoke_matches(invoke, attack) or (bool(invoke.main_target_only) and not bool(attack.get("main_target", true))): continue
 		if int(invoke.cells) > 0 and is_instance_valid(struck) and world._weapon_cell_distance(struck) > int(invoke.cells): continue
-		var value: float = float(invoke.multiplier) + _stat(str(invoke.stat)) * float(invoke.per_stat)
+		var value: float = float(invoke.multiplier) + _stat(str(invoke.scale_stat)) * float(invoke.per_stat)
 		if _rolls(invoke) and value > float(best[0]): best = [value, int(invoke.option_id)]
 	return best
 
@@ -375,12 +375,18 @@ func cast(invoke: Dictionary, target: TwilightMonster) -> bool:
 	service.proc_depth -= 1
 	return true
 
-## A lethal hit: the HP left, or -1 when nothing prevents it.
+## A lethal hit: the HP left, or -1 when nothing prevents it. One death runs all
+## the options of the skill that prevents it (버닝 하트 113522, 115242).
 func survives() -> int:
+	var least: float = service.stat("minimumHp")
+	if least > 0.0: return maxi(1, int(world._effective_max_hp() * least / 100.0))
+	var left: int = -1
+	var saved_by: String = ""
 	for invoke: Dictionary in peek("die_spell"):
-		if not ready(invoke) or not _rolls(invoke) or not cast(invoke, null): continue
-		return int(invoke.left_hp)
-	return -1
+		if (left > 0 and str(invoke.skill_id) != saved_by) or not ready(invoke) or not _rolls(invoke) or not cast(invoke, null): continue
+		saved_by = str(invoke.skill_id)
+		left = maxi(left, int(invoke.left_hp))
+	return left
 
 # --- the spells ------------------------------------------------------------
 
@@ -420,10 +426,7 @@ func _hit(owner: String, node: Dictionary, target: TwilightMonster) -> void:
 		return
 	for victim: TwilightMonster in victims(owner, node, target):
 		if not is_instance_valid(victim) or victim.dead: continue
-		var before: int = victim.hp
 		service.approx_cast_child(owner, node, victim)
-		var lost: int = before - (victim.hp if is_instance_valid(victim) else 0)
-		if node.has("drain") and lost > 0 and world.hp > 0: world.hp = mini(world._effective_max_hp(), world.hp + int(lost * float(node.drain)))
 
 func victims(owner: String, node: Dictionary, target: TwilightMonster) -> Array[TwilightMonster]:
 	var result: Array[TwilightMonster] = []
@@ -509,7 +512,7 @@ func tick(delta: float) -> void:
 		if contract.remaining <= 0.0: contract = {}
 	evade_seconds = maxf(0.0, evade_seconds - delta)
 	if world.hp <= 0:
-		_queue.clear(); _plates.clear(); _regens.clear()
+		if not (_queue.is_empty() and _plates.is_empty() and _regens.is_empty() and contract.is_empty()): clear()
 		return
 	if not _queue.is_empty():
 		for entry: Dictionary in _queue.duplicate():

@@ -177,7 +177,7 @@ func apply_buff(spell: Dictionary,target: Node) -> void:
 		if world.original_skills!=null:
 			world.original_skills.status.apply({"id":"guardian:"+str(int(spell.source.ID)),"status":"poison","status_chance":chance,"duration":duration,"tick_damage":damage,"tick_interval":float(runtime.guardian_local_rules.combat.poison_tick_interval_seconds)},target,world)
 	if not modifiers.is_empty() and world.original_skills!=null:
-		world.original_skills.status.set_modifiers(target,"guardian:"+str(int(spell.source.ID)),duration,modifiers)
+		world.original_skills.status.set_source_debuff(target,"guardian:"+str(int(spell.source.ID)),duration,modifiers,world.original_skills.status.buff_identity(int(values.BuffClassID)))
 
 func final_blow_chance() -> float:
 	if value("FinalBlowAdditionalDmg")==0 and value("FinalBlowAdditionalScale")==0:return 0

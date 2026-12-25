@@ -74,7 +74,7 @@ func fields(option: Dictionary, rule: Dictionary) -> Dictionary:
 		"amplify_stat":
 			# Param1 대상 스탯 (8 DTH), Param2 베이스 배율, Param3 스탯 1당 배율, Param4 메인 타겟만, Param6 범위.
 			if int(option.get("Param1", 0)) != 8: return {"reason":"증폭 스탯 %d" % int(option.get("Param1", 0))}
-			result.merge({"multiplier":float(option.get("Param2", 0)) / MILLION, "stat":"DTH", "per_stat":float(option.get("Param3", 0)) / MILLION,
+			result.merge({"multiplier":float(option.get("Param2", 0)) / MILLION, "scale_stat":"DTH", "per_stat":float(option.get("Param3", 0)) / MILLION,
 				"main_target_only":bool(option.get("Param4", false)), "cells":int(option.get("Param6", 0))})
 		"heal_scale":
 			result["multiplier"] = float(option.get("Param1", 0)) / MILLION
@@ -92,7 +92,7 @@ static func stat_formula(id: int) -> Dictionary:
 	if int(SOURCE_ROWS.row("Formula", id).get("FormulaTypeID", -1)) != 282: return {}
 	for entry: Dictionary in SOURCE_ROWS.related("FormulaEntity", "FormulaID", id):
 		var values: Variant = JSON.parse_string(str(entry.get("Argument", "")))
-		if values is Dictionary and int(values.get("num1", -1)) == 7: return {"stat":"lfe", "per_stat":float(values.get("num2", 0)) / MILLION}
+		if values is Dictionary and int(values.get("num1", -1)) == 7: return {"scale_stat":"lfe", "per_stat":float(values.get("num2", 0)) / MILLION}
 	return {}
 
 ## InvokeOption rows of one BuffClass (base spell level), every CharacterLevel
@@ -103,7 +103,7 @@ func buff_invokes(buff_id: int) -> Array:
 	var result: Array = []
 	_buffs[buff_id] = result # a buff whose invoke gives the same buff ends here
 	var source: RefCounted = _owner.get_ref()
-	var buff: Dictionary = _owner.get_ref().buff_data(buff_id)
+	var buff: Dictionary = source.buff_data(buff_id)
 	if buff.get("buff_class", {}).is_empty() or buff.get("excluded") == true: return result
 	# WeaponType / WeaponGroup rows: the whole buff works with these only (81821: 7).
 	var weapons: Array[int] = []
@@ -235,14 +235,16 @@ func nodes(spell: int) -> Array:
 func _walk(spell: int, delay: float, depth: int, result: Array) -> void:
 	var row: Dictionary = SOURCE_ROWS.row("SpellClass", spell)
 	if depth <= 0 or row.is_empty() or row.get("TestSpell") != false or int(row.get("SpellCompositionNode", 0)) != 0 or int(row.get("SpellCategoryID", 0)) == 371: return
+	var source: RefCounted = _owner.get_ref()
 	var values: Dictionary = {}
 	var children: Array[int] = []
 	var next: Array[int] = []
 	var chain: Dictionary = {}
 	var buff: int = 0
-	for entry: Dictionary in _owner.get_ref().spell_rows(spell):
+	for entry: Dictionary in source.spell_rows(spell):
 		if int(entry.link.get("MinSpellLevel", 0)) != 0 or not _integer(entry.bonus.get("Value")): continue
 		var name: String = str(entry.type.get("Name", ""))
+		if source._read_status_row(name, entry.bonus, values): continue
 		var value: int = int(entry.bonus.Value)
 		var at := Vector2i(int(entry.bonus.get("BonusApplicationTypeID", 0)), int(entry.bonus.get("BonusApplicationTargetID", 0)))
 		if name == "NextSpellClassID" and at in [Vector2i.ZERO, Vector2i(5, 1), Vector2i(1, 1)]: next.append(value)
@@ -254,7 +256,7 @@ func _walk(spell: int, delay: float, depth: int, result: Array) -> void:
 	var own: Dictionary = _own(spell, row, values, buff, chain)
 	if not own.is_empty():
 		# The row whose sprites it shows, as approx_child_spell's effect_spell.
-		var shown: Dictionary = {"effect_spell":spell} if _owner.get_ref().has_effect_sprite(row) else {}
+		var shown: Dictionary = {"effect_spell":spell} if source.has_effect_sprite(row) else {}
 		own.merge(shown.merged({"spell_id":spell, "delay":delay}), true)
 		if int(values.get("RequiredSpellClassID", 0)) > 0: own["requires"] = [int(values.RequiredSpellClassID)]
 		var rider: Dictionary = own.get("rider", {})
@@ -284,6 +286,7 @@ func _own(spell: int, row: Dictionary, values: Dictionary, buff: int, chain: Dic
 		for name: String in DAMAGE_FLAGS:
 			if int(values.get(name, 0)) == 1: ignores[DAMAGE_FLAGS[name]] = true
 		if not ignores.is_empty(): node["ignores"] = ignores
+		if int(values.get("SpellAttackType", 0)) == 42: node["dark"] = true
 		if int(values.get("SpellDrainHP", 0)) > 0: node["drain"] = float(values.SpellDrainHP) / MILLION
 		if not timed.is_empty(): node["plate"] = timed
 		if int(values.get("ChainReactionCount", 0)) > 1: node["chain"] = {"count":int(values.ChainReactionCount), "cells":int(values.get("ChainReactionRange", 0)), "lfe":chain}

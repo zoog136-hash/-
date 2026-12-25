@@ -2115,7 +2115,7 @@ func _deal_held_player_hit(target: TwilightMonster, normal_damage: int, critical
 			adjusted_damage+=rng.randi_range(minimum,maximum)
 	var before_reduction: int=adjusted_damage
 	if original_skills != null and not bool(context.get("ignore_damage_reduction", false)): adjusted_damage = original_skills.target_damage(adjusted_damage,target,attack_kind,float(context.get("reference_armor_pierce", 0)),PATCH523_EQUIPMENT_COMBAT.fear_reduction_ignore(self,target,by_spell)+(FULL_REDUCTION_IGNORE if bool(context.get("pass_reduction", false)) else 0),bool(context.get("ignore_reduction_percent", false)),bool(context.get("pass_reduction", false)))
-	if original_skills != null: adjusted_damage = original_skills.received_damage(adjusted_damage, target, attack_kind)
+	if original_skills != null: adjusted_damage = original_skills.received_damage(adjusted_damage, target, "dark" if bool(context.get("dark_attack", false)) else attack_kind, ordinary_attack)
 	after_reduction_scale *= float(context.get("after_reduction_scale", 1.0))
 	if after_reduction_scale != 1.0: adjusted_damage = maxi(1, int(adjusted_damage * after_reduction_scale))
 	var hit_context: Dictionary=context.duplicate(true)

@@ -447,7 +447,7 @@ func live_admitted() -> void:
 			for key: String in patch: applied = applied and patched.get(key) == patch[key]
 			# A base open on its original rows runs the replacing spell instead
 			# (데스페라도 48671 -> 115192).
-			applied = applied or (patched.has("approx_transform") and patched.has("source_approx523_active"))
+			applied = applied or (patched.has("approx_transform") and (patched.has("source_approx523_active") or patched.has("source_debuff") or patched.has("source_kill_debuff")))
 			check(applied, "upgrade patch reaches its base " + name + " -> " + str(base.name))
 			results[name] = "upgrade"
 			continue

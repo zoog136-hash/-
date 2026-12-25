@@ -278,6 +278,7 @@ func receive_monster_hit(attacker: TwilightMonster) -> void:
 
 func _apply_damage(amount: int, critical: bool, final_blow: bool, attacker_id: String, _damage_kind: String) -> void:
 	damage_hit_count += 1
+	_wake_on_hit(_damage_kind)
 	if service != null and attacker_id != "monster" and service.battle() == null: service.state.add_damage(user_id, attacker_id, mini(amount, hp))
 	hp = maxi(0, hp - amount)
 	hp_bar.value = hp

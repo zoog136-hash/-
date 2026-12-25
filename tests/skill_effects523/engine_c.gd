@@ -24,7 +24,7 @@ func run(suite) -> void:
 		var index: Variant = bytes_to_var(COOKED.zstd_frame_bytes(FileAccess.get_file_as_bytes(arg.trim_prefix("--effect-index=")), 256 * 1024 * 1024))
 		rendering = index is Dictionary and index.has("domains")
 		if rendering: effect_index = index
-	var cases: Array[Callable] = [counter_barrier, other_weapon, authority, incarnation, titan, saint_counter, thunder_armor, imperial_armor, illusion, ghost_counter, counter_revenge, berserker, burning_heart, howl, urakan, saint_cast_effects, rune, lunatic_and_double, brave_mental, grim_reaper, aqua_arrow, magic_mirror, counter_magic, upkeep, recovery, enemy_counters, imperial_master, waves, proc_choices, triple_spirit]
+	var cases: Array[Callable] = [counter_barrier, other_weapon, authority, incarnation, titan, saint_counter, thunder_armor, imperial_armor, illusion, ghost_counter, counter_revenge, berserker, burning_heart, howl, urakan, saint_cast_effects, rune, lunatic_and_double, brave_mental, grim_reaper, aqua_arrow, magic_mirror, counter_magic, upkeep, recovery, enemy_counters, imperial_master, waves, proc_choices, triple_spirit, one_owner, leftovers, elf_once]
 	var only: String = ""
 	for arg: String in OS.get_cmdline_user_args():
 		if arg.begins_with("--case="): only = arg.trim_prefix("--case=")
@@ -122,6 +122,10 @@ func authority() -> void:
 	t.check(gaps == 0, "near and far keep the values of 67888 for 24 s, %d gaps" % gaps)
 	t.check(t.skills.status.modifier(out, "ac") == 0.0, "within 8 cells")
 	t.check(close.slow_remaining == 0.0, "without the local pulse")
+	t.check(is_equal_approx(close._debuff_move_factor, 0.8) and close.source_523_speed_factor() < out.source_523_speed_factor(), "67888 MoveSpeedDecrease 20%%: ×%s" % close._debuff_move_factor)
+	t.skills.dispel_active_buff("어쏘리티")
+	t.pass_time(6.0)
+	t.check(t.skills.status.debuffs.is_empty() and close._debuff_move_factor == 1.0, "and it ends with the buff")
 
 ## 74442: 5% (a PC 8%) for a 2 s stun, 79522, through the status service.
 func incarnation() -> void:
@@ -295,6 +299,22 @@ func burning_heart() -> void:
 	t.check(t.skills.incoming_damage(enemy, "melee", 5000) == 0 and t.world.active_skill_buffs.has("버닝 하트 (불사)"), "113522: nothing for 6 s")
 	t.world.active_skill_buffs.erase("버닝 하트 (불사)")
 	t.check(t.skills.incoming_damage(enemy, "melee", 5000) > 0, "and not again for 180 s")
+	# 79552: BuffClass 74342 keeps a minimum HP for its 8 s.
+	job("신성검사", ["세인트 카운터", "세인트 카운터(디바인)", "세인트 카운터(슈프림)"], "한손검")
+	enemy = t.spawn(Vector2(32, 0))
+	for blow: int in 2:
+		t.world.hp = 100
+		eventually(func() -> bool:
+			t.world.hp -= t.skills.incoming_damage(enemy, "melee", 5000)
+			return not t.skills.last_evaded)
+		t.check(t.world.hp > 0, "슈퍼 아머 keeps a minimum HP at blow %d: %d" % [blow + 1, t.world.hp])
+	for name: String in t.world.active_skill_buffs.keys(): t.world.active_skill_buffs.erase(name)
+	t.world.hp = 100
+	eventually(func() -> bool:
+		t.world.hp -= t.skills.incoming_damage(enemy, "melee", 5000)
+		return not t.skills.last_evaded)
+	t.check(t.world.hp <= 0, "and not again for 45 s")
+	t.world.hp = t.world._effective_max_hp()
 
 func howl() -> void:
 	job("광전사", ["하울"], "도끼")
@@ -441,15 +461,16 @@ func counter_magic() -> void:
 
 func enemy_counters() -> void:
 	job("기사", ["블로우 어택"], "양손검")
-	var row: Dictionary = t.catalog.approx_invoke_list().filter(func(entry: Dictionary) -> bool: return entry.kind == "counter_ignore")[0]
+	var ids: Array = t.skills.hit_stats().keys().filter(func(key: String) -> bool: return key.begins_with("counterIgnore"))
+	var id: int = int(str(ids[0]).trim_prefix("counterIgnore")) if t.check(not ids.is_empty(), "블로우 어택 has a counter it passes") else 0
 	var passed: int = 0
 	for i: int in 3000:
-		if t.skills.invokes.ignores_counter(int(row.option_id)): passed += 1
-	near(passed, float(row.chance), 3000, "블로우 어택 passes counter %d" % int(row.option_id))
+		if t.skills.counter_avoided(id): passed += 1
+	near(passed, t.skills.hit_stat("counterIgnore%d" % id) / 100.0, 3000, "블로우 어택 passes counter %d" % id)
 	job("다크엘프", ["루시퍼"], "이도류")
-	t.check(t.skills.invokes.counter_taken(1000) == 850, "루시퍼 takes 15% less of a counter")
+	t.check(is_equal_approx(t.skills.counter_damage_left(), 0.85), "루시퍼 takes 15% less of a counter")
 	job("신성검사", ["세인트 카운터"], "한손검")
-	t.check(t.skills.invokes.counter_taken(1000) == 0, "세인트 카운터 takes none")
+	t.check(t.skills.counter_damage_left() == 0.0, "세인트 카운터 takes none")
 
 func imperial_master() -> void:
 	job("군주", ["임페리얼 아머", "임페리얼 아머(마스터)"], "한손검")
@@ -528,3 +549,77 @@ func proc_choices() -> void:
 	for i: int in 400: t.attack(enemy)
 	near(seen("invoke:20774"), odds(91594, 20774), 400, "세라핌 on a monster")
 	t.check(seen("invoke:20784") == 0, "its PC option waits for a PC")
+
+## No InvokeOption is run by both original_procs523 and source_invokes523, and
+## none twice by the latter, for any class with everything learned.
+func one_owner() -> void:
+	for entry: Array in [["기사", "양손검"], ["광전사", "도끼"], ["요정", "활"], ["군주", "한손검"], ["마법사", "지팡이"], ["투사", "체인소드"], ["암흑기사", "한손검"], ["총사", "총"], ["다크엘프", "이도류"], ["신성검사", "한손검"], ["사신", "사이드"], ["뇌신", "창"], ["마검사", "마검"]]:
+		job(entry[0], [], entry[1])
+		for record: Dictionary in t.catalog.records:
+			if t.catalog.permitted(record): t.catalog.learned[str(record.id)] = 1
+		t.catalog.revision += 1
+		for record: Dictionary in t.catalog.records:
+			if t.catalog.permitted(record) and str(record.mode) in ["buff", "counter", "stealth"]: t.skills.apply_buff(t.catalog.resolve(record))
+		var run: Array = []
+		t.skills.invokes.of("spell")
+		for kind: String in t.skills.invokes._by_kind: run.append_array(t.skills.invokes._by_kind[kind].map(func(invoke: Dictionary) -> int: return int(invoke.option_id)))
+		var elsewhere: Array = t.procs.options().map(func(row: Dictionary) -> int: return int(row.get("option", 0)))
+		var twice: Array = run.filter(func(id: int) -> bool: return run.count(id) > 1 or elsewhere.has(id))
+		t.check(not run.is_empty() or entry[0] == "마법사", "%s runs its options" % entry[0])
+		t.check(twice.is_empty(), "%s runs none twice: %s" % [entry[0], twice])
+	t.world.active_skill_buffs.clear()
+	t.skills.clear()
+
+## Death, another map and a load leave no plate, delayed hit or contract.
+func leftovers() -> void:
+	var invokes = t.skills.invokes
+	var start := func() -> TwilightMonster:
+		job("광전사", ["하울"], "도끼")
+		var enemy = t.spawn(Vector2(40, 0))
+		t.cast("하울", enemy)
+		invokes._queue.append({"owner":str(t.record("하울").id), "node":{"effect":"heal", "amount":1, "spell_id":114342}, "due":1.0, "target":weakref(enemy), "life_id":enemy.life_id, "map":t.world.field_map})
+		invokes.contract = {"target":weakref(enemy), "life_id":enemy.life_id, "remaining":7.0, "send":0.3, "reduction":0.3, "least":1, "most":2}
+		return enemy
+	var clean := func() -> bool: return invokes._plates.is_empty() and invokes._queue.is_empty() and invokes.contract.is_empty() and invokes._regens.is_empty()
+	start.call()
+	t.check(not invokes._plates.is_empty(), "하울 leaves its plate")
+	t.world.hp = 0
+	t.skills.tick(0.1)
+	t.check(clean.call(), "nothing is left after death")
+	t.world.hp = t.world._effective_max_hp()
+	start.call()
+	var map: Variant = t.world.field_map
+	t.world.field_map = null
+	for i: int in 12: invokes.tick(0.1)
+	t.check(invokes._plates.is_empty() and invokes._queue.is_empty(), "nor on another map")
+	t.world.field_map = map
+	var enemy: TwilightMonster = start.call()
+	enemy.take_damage(1 << 30)
+	t.pass_time(8.0)
+	t.check(clean.call(), "nor of a dead target")
+	start.call()
+	t.skills.clear()
+	t.check(clean.call(), "nor after a load")
+
+## What another part of the 요정 runtime already does happens once.
+func elf_once() -> void:
+	draw(true)
+	job("요정", ["네이쳐스 블레싱"], "활")
+	for i: int in 40:
+		t.skills.event_counts.clear()
+		t.world.active_skill_buffs.clear()
+		t.world.hp = 500
+		t.cast("네이쳐스 블레싱")
+		var life: int = 1 if t.world.active_skill_buffs.has("워터 라이프") or t.world.active_skill_buffs.has("네이쳐스 블레싱") else 0
+		if seen("row_effect:44942:effect") != (life if rendering else 0): t.check(false, "15926 shows only with 워터 라이프: %d, %d" % [seen("row_effect:44942:effect"), life])
+	job("요정", ["아쿠아 애로우", "이글 아이", "이글 아이(스피릿)"], "활")
+	var base: int = t.skills.elf523.aqua_amount()
+	var most: int = 0
+	for i: int in 400:
+		t.world.hp = 100
+		t.cast("아쿠아 애로우")
+		most = maxi(most, t.world.hp - 100)
+	t.evidence["aqua"] = [base, most]
+	var limit: int = int((t.world._ranged_normal_damage_stat() + t.world.ITEM_OPTIONS.weapon_size_damage(t.world._equipped_weapon_record(), false)) * 0.3 * 2.0) if "ITEM_OPTIONS" in t.world else 0
+	if limit > 0: t.check(most <= limit + 1, "이글 아이(스피릿) counts once: %d of at most %d" % [most, limit])
+	draw(false)
