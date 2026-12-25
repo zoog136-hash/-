@@ -1262,7 +1262,7 @@ func _build_effect(row: Dictionary,key: String) -> Dictionary:
 func _sync_effect(scene: Node2D, row: Dictionary, _key: String) -> bool:
 	if is_same(scene.get_meta(LINE_META),row):return true
 	var view: Dictionary=_row_detail(row)
-	var button: Variant=scene.get_meta("item_book_effect_button",null)
+	var button: Variant=scene.get_meta("item_book_effect_button") if scene.has_meta("item_book_effect_button") else null
 	if is_instance_valid(button)==view.get("effects",[]).is_empty() or not scene.get_meta(VIEW_META).apply(_effect_row(view).spec):return false
 	if is_instance_valid(button):button.rebind_activation(Callable(self,"_effect_pressed").bind(_favorite_key(row)))
 	scene.set_meta(LINE_META,row)
