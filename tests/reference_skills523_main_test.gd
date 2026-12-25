@@ -293,10 +293,12 @@ func reaper(origin: Vector2) -> void:
 			evaded = true
 			break
 	# Evade_Spell 8844 (70%) → 62774 → BuffClass 65874 PoisonDamageDice 55d1, 3 s.
+	# Without the original rows the skill keeps its own bleeding.
 	for attempt: int in 40:
 		if target.is_poisoned(): break
-		service.on_evaded(target)
-	check(evaded and target.poison_remaining > 0 and target.poison_tick_damage == 55, "Ghost Counter evades and applies the wraith's damage over time")
+		if native: service.on_evaded(target)
+	var wraith: bool = target.poison_remaining > 0 and target.poison_tick_damage == 55 if native else target.bleed_remaining > 0 and target.bleed_tick_damage > 0
+	check(evaded and wraith, "Ghost Counter evades and applies the wraith's damage over time")
 	var cyclic := learn("데스 블로우")
 	var attacks: Dictionary = service.attack_context("melee",false,true)
 	# Original InvokeOption 8984: the tenth attack itself deals three times its

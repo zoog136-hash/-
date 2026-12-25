@@ -159,6 +159,7 @@ func amplify_option(id: String) -> int:
 
 ## What this skill's own buff costs per second, and the spell it ends with.
 func upkeep(id: String, name: String) -> Dictionary:
+	if service == null: return {} # Before the service has set this up.
 	if str(service.catalog.record_for(id).get("name", "")) != name: return {}
 	var spell: int = current_spell(id)
 	if spell <= 0: return {}

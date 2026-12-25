@@ -12619,7 +12619,12 @@ func _sanitize_quickslots_for_current_job() -> bool:
 		if skill_class != "공용" and skill_class != job_class and not (original_skills != null and original_skills.catalog.permitted(skill)):
 			quickslots[index] = {}
 			changed = true
-		elif skill.get("origin", "") in ["LINEAGEM_20250617","LINEAGEM_CURRENT_LOCAL_20261029","OFFICIAL_REFERENCE_20261029"] and str(entry.get("id", "")) != str(skill.name):
+			continue
+		# A save may still hold AUTO on a skill that is cast by hand only.
+		if bool(entry.get("auto", false)) and SKILL_RULES.hand_only(skill):
+			entry["auto"] = false
+			changed = true
+		if skill.get("origin", "") in ["LINEAGEM_20250617","LINEAGEM_CURRENT_LOCAL_20261029","OFFICIAL_REFERENCE_20261029"] and str(entry.get("id", "")) != str(skill.name):
 			entry["id"] = str(skill.name)
 			changed = true
 	return changed
@@ -13004,7 +13009,7 @@ func _quickslot_auto_allowed(entry: Dictionary) -> bool:
 		if original_skills!=null and skill.get("origin","") in ["LINEAGEM_20250617","LINEAGEM_CURRENT_LOCAL_20261029","OFFICIAL_REFERENCE_20261029"]:skill=original_skills.catalog.resolve(skill)
 		# The 수호성 use skills are manual: IsAuto is false in all six original
 		# SpellClass rows (CastGroupID 311), and each use pays 명예 코인.
-		if skill.get("origin","")=="TWILIGHT_GUARDIAN523": return false
+		if skill.get("origin","")=="TWILIGHT_GUARDIAN523" or SKILL_RULES.hand_only(skill): return false
 		# An ON/OFF skill (트리플 애로우, 타운트, 슈팅 스타 ...): pulling the slot
 		# down switches it ON and keeps it ON; pulling again switches it OFF.
 		if _quickslot_toggle_state(skill) >= 0: return true

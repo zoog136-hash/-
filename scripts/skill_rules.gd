@@ -53,7 +53,15 @@ static func global_cooldown_seconds(skill: Dictionary) -> float:
 static func range_pixels(skill: Dictionary) -> float:
 	return maxf(80.0, float(skill.get("range", 120.0)))
 
+## Cast by hand only (coordinator decision 2026-12-25): each use or second takes
+## materials, and the original rows have IsAuto false. 도펠겡어 킹 67191 and its
+## ON 88912, 4 흑마법 결정체 a second; 매직 미러 41641, 12 명예 코인 a cast.
+const HAND_ONLY: Dictionary = {"lmref_c2b46040b8bfe1f1":"도펠겡어 킹", "lmref_8a6f583a9b442edd":"매직 미러"}
+
+static func hand_only(skill: Dictionary) -> bool: return HAND_ONLY.has(str(skill.get("id", "")))
+
 static func can_auto_cast(skill: Dictionary) -> bool:
+	if hand_only(skill): return false
 	if bool(skill.get("runtime_blocked",false)): return false
 	if is_passive(skill):
 		return false
