@@ -378,6 +378,186 @@ func counters() -> void:
 	npc.extensions.reaction_enabled = kept[2]
 	npc.extensions.reaction_scale = kept[3]
 	npc.extensions.actor_buffs.clear()
+	barrier_spells()
+
+## Every direct hit's spell number, and whether the barrier stopped it.
+class Heard extends "res://scripts/monsters/patch523_npc_extensions.gd":
+	var hits: Array = []
+	func begin_incoming(actor: Node, amount: int, channel: String, by_spell: bool, spell: int = 0) -> Dictionary:
+		hits.append([spell, by_spell, false])
+		return super(actor, amount, channel, by_spell, spell)
+	func before_damage(actor: Node, amount: int, kind: String) -> int:
+		last_event = {}
+		var left: int = super(actor, amount, kind)
+		if last_event.get("kind", "") == "area_counter":
+			if kind in OTHER_HITS: hits.append([kind, false, true])
+			else: hits.back()[2] = true
+		return left
+
+func learn_all(job_name: String, weapon_type: String, without: Array = []) -> void:
+	who = job_name
+	held = weapon_type
+	learn(catalog.records.filter(func(record: Dictionary) -> bool: return str(record.get("class", "")) == job_name and str(record.get("name", "")) not in without).map(func(record: Dictionary) -> String: return str(record.id)))
+
+func pass_row(spell: int) -> int: return read_value(spell, "IgnoreCounterBarriorProb")
+
+## SpellBonus IgnoreCounterBarriorProb (BonusType 6964) against the 20 % barrier
+## of 기란 감옥 1층 (Land 53, BuffClass 62333), here laid over the whole test map.
+func barrier_spells() -> void:
+	var values: Dictionary = {}
+	var type: int = _type("IgnoreCounterBarriorProb")
+	for link: Dictionary in SOURCE.rows("SpellBonus"):
+		var bonus: Dictionary = SOURCE.row("Bonus", int(link.BonusID))
+		if int(bonus.BonusTypeID) == type: values[int(link.SpellClassID)] = int(bonus.Value)
+	check(type == 6964 and values.size() == 64 and values.values().count(1000000) == 48 and values.values().count(250000) == 16, "64 spells, 48 always and 16 by a quarter: %d" % values.size())
+	check(values.keys().all(func(spell: int) -> bool: return is_equal_approx(skills._read_counter_pass(spell), values[spell] / 1000000.0)), "each spell's own row is read")
+	var npc = world.patch523_npc_spells
+	var kept: Array = [npc.host_enabled, npc.extensions, world.field_map.definition.get("source_map_id")]
+	var heard := Heard.new()
+	npc.host_enabled = true
+	npc.extensions = heard
+	heard.configure(npc)
+	world.field_map.definition["source_map_id"] = 53
+	if check(not heard._counter_area().is_empty(), "the barrier of Land 53"):
+		heard._area.box = Rect2i(-1000000, -1000000, 2000000, 2000000)
+		_barrier_rates(heard)
+		_barrier_hits(heard)
+	world.field_map.definition["source_map_id"] = kept[2]
+	npc.extensions = kept[1]
+	npc.host_enabled = kept[0]
+	skills.stages.clear()
+
+func _barrier_rates(heard: Heard) -> void:
+	learn([]) # no skill that passes counters by itself
+	var target: TwilightMonster = spawn(Vector2(60, 0))
+	var stopped: Callable = func(spell: int, by_spell: bool, times: int) -> int:
+		var count: int = 0
+		for i: int in times:
+			heard.begin_incoming(target, 100, "melee", by_spell, spell)
+			if heard.before_damage(target, 100, "melee") == 0: count += 1
+		return count
+	world.rng.seed = 6964
+	var plain: int = 82 # 쇼크 스턴: no row of its own
+	check(pass_row(62804) == 1000000 and pass_row(35372) == 250000 and pass_row(plain) == 0, "파이널 데스 62804, 다크 스턴(어벤져) 35372, 쇼크 스턴 82")
+	var seen: Dictionary = {}
+	for row: Array in [["62804", 62804, true, 0.0], ["35372", 35372, true, 0.15], ["82", plain, true, 0.2], ["a skill without a number", 0, true, 0.2], ["a normal attack", 0, false, 0.2]]:
+		seen[row[0]] = stopped.call(row[1], row[2], 4000)
+		check(absf(seen[row[0]] - 4000 * row[3]) <= 5.0 * sqrt(4000 * row[3] * (1.0 - row[3])), "%s: %d of 4000 stopped" % [row[0], seen[row[0]]])
+	evidence["barrier: stopped of 4000"] = seen
+	# A hit the barrier does not catch reads and rolls nothing more; a caught
+	# normal attack rolls as before.
+	var rolls: Callable = func(spell: int, caught: bool) -> bool:
+		for i: int in 1000:
+			world.rng.seed = i
+			if (world.rng.randf() < 0.2) != caught: continue
+			var after: int = world.rng.state
+			skills._counter_pass.clear()
+			world.rng.seed = i
+			stopped.call(spell, spell > 0, 1)
+			return world.rng.state == after and skills._counter_pass.has(spell) == (caught and spell > 0)
+		return false
+	check(rolls.call(35372, false) and rolls.call(62804, false) and rolls.call(0, false), "no reading and no second roll for a hit it does not catch")
+	check(rolls.call(0, true) and rolls.call(62804, true) and not rolls.call(35372, true), "a second roll for the quarter only")
+	target.free()
+
+## The number each real path gives, and that none is left for the next hit.
+func _barrier_hits(heard: Heard) -> void:
+	var table: Dictionary = {}
+	var held_target: Array = [null] # a lambda keeps the value of a local
+	var normal: Array = [0, 0]
+	# Runs `act` until it has struck; then its numbers, one normal attack each time.
+	var path: Callable = func(label: String, act: Callable, expected: Array, times: int = 60) -> void:
+		var numbers: Dictionary = {}
+		var caught: int = 0
+		for i: int in times:
+			world.skill_cooldowns.clear()
+			var target: TwilightMonster = held_target[0]
+			target.hp = target.max_hp
+			heard.hits.clear()
+			act.call()
+			for hit: Array in heard.hits:
+				if not hit[1]: continue
+				numbers[hit[0]] = int(numbers.get(hit[0], 0)) + 1
+				if hit[2] and hit[0] is int and values_of(hit[0]) >= 1.0: caught += 1
+			heard.hits.clear()
+			world._deal_successful_player_hit(target, 1, false, "melee", true, false, {}, true)
+			normal[0] += heard.hits.size()
+			if heard.hits.size() != 1 or heard.hits[0][0] != 0: normal[1] += 1
+		table[label] = numbers
+		check(not numbers.is_empty() and numbers.keys().all(func(spell: Variant) -> bool: return spell in expected) and caught == 0, "%s strikes as %s: %s, %d stopped" % [label, expected, numbers, caught])
+	var cast: Callable = func(skill: Dictionary) -> void:
+		if skill.has("approx_child"): skills.run_chain(str(skill.id), skill.approx_child, held_target[0])
+		elif int(skill.get("hits", 1)) > 1: skills._reference_hit_series(skill, held_target[0])
+		else: skills.deal_damage(skill, held_target[0])
+	var named: Callable = func(name: String) -> Dictionary: return catalog.resolve(catalog.record_for(name))
+	var fresh: Callable = func() -> void: held_target[0] = spawn(Vector2(60, 0))
+	# A child spell of its own.
+	fresh.call()
+	path.call("파이널 데스", cast.bind(named.call("파이널 데스")), [62804, 92983])
+	# The record's own hit, its stage after a success, and the bundle's area hit.
+	learn_all("암흑기사", "양손검")
+	fresh.call()
+	path.call("다크 스턴(어벤져)", cast.bind(named.call("다크 스턴")), [35372])
+	learn_all("기사", "양손검")
+	fresh.call()
+	var stun: Dictionary = named.call("쇼크 스턴")
+	path.call("쇼크 스턴", cast.bind(stun), [55434])
+	skills._open_stage(stun, int(stun.stages523.success[0]), [])
+	path.call("쇼크 스턴 연계", cast.bind(skills.stages[str(stun.id)].skill), [55664])
+	# A bundle that only carries the striking spell.
+	learn_all("마검사", "마검")
+	fresh.call()
+	path.call("트리니티", cast.bind(named.call("트리니티")), [96042])
+	# Several hits; the two shots without a link in the tables.
+	learn([])
+	learn_all("뇌신", "창", ["기가 드라이브"])
+	fresh.call()
+	path.call("썬더 플릭", cast.bind(named.call("썬더 플릭")), [107273])
+	# 기가 드라이브 puts 107403 in its place, which has no row: stopped as any other.
+	learn_all("뇌신", "창")
+	fresh.call()
+	check(pass_row(107273) == 1000000 and pass_row(107403) == 0, "썬더 플릭 107273 passes, 107403 has no row")
+	path.call("썬더 플릭 (기가 드라이브)", cast.bind(named.call("썬더 플릭")), [107403])
+	learn_all("총사", "라이플")
+	fresh.call()
+	path.call("데스 샷", cast.bind(catalog.resolve(catalog.by_id["lmref_22200cabe52e4206"])), [44262])
+	path.call("빙결 폭발", func() -> void: skills.gunner._strike(catalog.by_id[skills.gunner.SPELLS.skill_id(skills.gunner.SPELLS.ZERO)], 104781, held_target[0], "ranged", true), [104781])
+	# A proc's wave, not the passive that starts it.
+	learn([])
+	learn_all("뇌신", "창")
+	fresh.call()
+	catalog._refresh_resolved_cache()
+	var strike: Array = procs.options().filter(func(option: Dictionary) -> bool: return str(option.record.name) == "라이트닝 스트라이크" and option.has("waves"))
+	if check(not strike.is_empty(), "라이트닝 스트라이크"): path.call("라이트닝 스트라이크", func() -> void: procs._run(strike[0], held_target[0]), [69531, 70791])
+	# 과열 stage of 선 버스트.
+	who = "요정"
+	held = "한손검"
+	var school: Variant = catalog.schools.get("요정")
+	catalog.schools["요정"] = "fire"
+	learn([skills.elf_fire.OVERHEAT, skills.elf_fire.PHOENIX, skills.elf_fire._sunburst_id])
+	fresh.call()
+	var sun: Dictionary = named.call("선 버스트")
+	path.call("선 버스트 과열", func() -> void:
+		skills.elf_fire.add_heat(held_target[0], 20)
+		skills.deal_damage(skills.elf_fire.sunburst(sun, held_target[0]), held_target[0]), [120092, 120102, 120112, 120122])
+	if school == null: catalog.schools.erase("요정")
+	else: catalog.schools["요정"] = school
+	evidence["spell numbers"] = table
+	evidence["normal attacks after a skill, with a number"] = normal
+	check(normal[0] > 500 and normal[1] == 0, "no number is left for the next normal attack: %s" % [normal])
+	# Right after a hit that always passes: damage over time, a summon, a guardian.
+	var target: TwilightMonster = held_target[0]
+	heard.hits.clear()
+	skills.gunner._strike(catalog.by_id[skills.gunner.SPELLS.skill_id(skills.gunner.SPELLS.ZERO)], 104781, target, "ranged", true)
+	heard.hits.clear()
+	var state: int = world.rng.state
+	for kind: String in ["poison", "bleed", "skill_pulse", "skill_counter"]: target.take_damage(1, false, kind)
+	check(heard.hits.is_empty() and world.rng.state == state, "damage over time is no direct hit")
+	for i: int in 1000: target.take_damage(1, false, "skill_summon")
+	check(absi(heard.hits.size() - 200) <= 64, "a summon's hits are stopped as before: %d of 1000" % heard.hits.size())
+	evidence["barrier: summon hits stopped of 1000"] = heard.hits.size()
+
+func values_of(spell: int) -> float: return skills._read_counter_pass(spell)
 
 ## Mean extra damage of one option on `target`, with and without its own rows.
 func adds(key: String, target: TwilightMonster, spell: int) -> void:
