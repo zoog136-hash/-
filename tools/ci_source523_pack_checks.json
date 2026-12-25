@@ -33,6 +33,9 @@
   "gunner_spells523_main_test": {
    "reason": "총사 523 스킬 11개의 습득·비용·확률·효과·해제를 원본 행과 실제 Main에서 확인"
   },
+  "rules523_weaponrange_main_test": {
+   "reason": "무기 기본 사거리가 원본 WeaponType.AttackRange와 같은지, 탄약·공격 종류·대미지·스킬 거리는 그대로인지, 자동 사냥이 그 거리에서 멈춰 때리고 벽 너머나 화면 밖은 때리지 않는지 실제 Main에서 확인"
+  },
   "rules523_newrules_main_test": {
    "reason": "혈맹 레이드 S등급 토벌 상자의 지급·대기·개봉과 회상의 촛불 스탯 초기화(스탯 창·가방·저장 실패·재시작)를 원본 팩의 실제 Main에서 확인"
   },
