@@ -200,9 +200,13 @@ func can_start(actor: Node, attack: Dictionary) -> bool:
 	var spell: Dictionary = service.catalog.row("SpellClass",int(attack.get("SpellID",0)))
 	return not bool(attack.get("IsSpell",false)) or int(spell.get("MPCost",0)) == 0 or (flat_cost_supported(spell) and can_pay(actor,spell))
 
+## A monster has no bag, so the material of a spell is not asked for (TWILIGHT
+## reading: the original gives these attacks a weight, so they are cast). MP and
+## HP are paid from its own. Not for its own buffs: the only one that asks a
+## material (6203 언케니 닷지, 근거리 회피) changes a number a monster does not have.
 func flat_cost_supported(spell: Dictionary) -> bool:
-	for key: String in ["HPCost","VPCost","SpellMaterialItemAmount"]:
-		if int(spell.get(key,0)) != 0: return false
+	if int(spell.get("VPCost",0)) != 0 or int(spell.get("HPCost",0)) < 0: return false
+	if int(spell.get("SpellMaterialItemAmount",0)) != 0 and int(spell.get("SpellCategoryID",0)) in [2,4]: return false
 	var cost: int = int(spell.get("MPCost",0))
 	return cost >= 0 and (cost == 0 or (service != null and service.catalog.row("Unit",int(spell.get("MPCostUnit",0))).get("Name") == "Value"))
 

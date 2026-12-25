@@ -34,6 +34,8 @@ var _clock_msec: float = 0.0
 var source_effects = preload("res://scripts/monsters/patch523_effect_frames.gd").new()
 var compatibility = preload("res://scripts/monsters/patch523_boss_compat.gd").new()
 var extensions = preload("res://scripts/monsters/patch523_npc_extensions.gd").new()
+## 끌어당기기, 장판 and 묶음 시전.
+var fields = preload("res://scripts/monsters/npc_field_spells523.gd").new()
 var world: Node
 var host_enabled: bool = false
 var pending: Dictionary = {}
@@ -63,6 +65,7 @@ var input_status: Dictionary = {}
 
 func _init() -> void:
 	attack_rows.catalog = catalog
+	fields.configure(self)
 
 func configure(scene: Node) -> bool:
 	world = scene
@@ -92,6 +95,7 @@ func configure(scene: Node) -> bool:
 func clear() -> void:
 	extensions.clear()
 	compatibility.clear()
+	fields.clear()
 	if is_instance_valid(world) and is_instance_valid(world.get("player")):
 		world.player.set("source_523_movement_blocked",false)
 	var old_actions: Array = pending.values()
@@ -133,12 +137,14 @@ func tick(delta: float) -> void:
 	# engine refuses to hand a freed object to a typed parameter.
 	if not effects.is_empty(): effects = effects.filter(func(effect: Variant) -> bool: return is_instance_valid(effect) and not effect.is_queued_for_deletion())
 	compatibility.tick(delta)
+	fields.tick(delta)
 	sync_restrictions()
 	extensions.tick_environment(delta)
 
 func forget(actor: Node) -> void:
 	extensions.remaining.forget(actor)
 	compatibility.forget(actor)
+	fields.forget(actor)
 	var action: Dictionary = pending.get(actor.get_instance_id(),{})
 	pending.erase(actor.get_instance_id()); followups.erase(actor.get_instance_id())
 	choices.erase(actor.get_instance_id()); reuse.erase(actor.get_instance_id())
@@ -174,6 +180,7 @@ func _reach(actor: Node, row: Dictionary) -> float:
 func _usable(actor: Node, row: Dictionary) -> bool:
 	if not bool(row.native): return true
 	if actor.is_silenced() and not bool(row.through_silence): return false
+	if not fields.zones.is_empty() and fields.waits(actor,row): return false
 	return int(row.cost) == 0 or extensions.can_pay(actor,row.spell)
 
 ## One row by its Prob weight. `within` limits it to rows that reach that far; a
@@ -240,6 +247,7 @@ func valid_action(actor: Node, action: Dictionary) -> bool:
 func status_plan(spell_id: int) -> Dictionary:
 	return attack_rows.status(self,spell_id)
 
+const ELEMENTS := {1:"fire",2:"water",3:"wind",4:"earth"}
 const FLAGS := ["CannotMove","CannotUseItem","CannotAttack","CannotCastSpell","CannotCastSkill","CannotLoot","CannotTeleport","Stunned","Invulnerable","CannotHealed"]
 ## The player's own numbers a debuff changes. Every one has a reader in the game.
 const NUMBERS := ["MeleeHit","RangeHit","MagicHit","MeleeDamage","RangeDamage","ArmorClassBonus","ArmorClass","MagicResist","RangeEvasion","DamageReduction",
@@ -256,6 +264,9 @@ func buff_values(id: int) -> Dictionary:
 	# SpecialResistance names its SpecialResistanceType (application type 2).
 	for term: Array in attack_rows.terms("BuffBonus",id).get("SpecialResistance",[]):
 		if term[2] == 2: result["SpecialResistance:%d" % term[3]] = term[0]
+	# ElementalResistance names its ElementalType (application type 3).
+	for term: Array in attack_rows.terms("BuffBonus",id).get("ElementalResistance",[]):
+		if term[2] == 3 and ELEMENTS.has(int(term[3])): result["ElementalResistance:%s" % ELEMENTS[int(term[3])]] = term[0]
 	return result
 
 func sync_restrictions() -> void:
@@ -309,6 +320,7 @@ func support_reason(attack: Dictionary) -> String:
 	if spell.is_empty(): return "주문 정의 미확보"
 	if compatibility.handles(spell): return "사용 가능 · TWILIGHT 자체 후속/지면/소환 규칙"
 	if extensions.handles(spell): return "사용 가능 · 자체 대상/해제 계약"
+	if extensions.flat_cost_supported(spell) and not fields.spec(spell).is_empty(): return "사용 가능 · 끌어당기기/장판/묶음"
 	if bool(spell.get("TestSpell",false)): return "테스트 정의 · 실행 보류"
 	if int(spell.get("TargettingTypeID",0)) not in [1,2] or not ROWS.HOSTILE_KINDS.has(int(spell.get("TargetKindID",0))): return "대상·장판·소환 해석 필요"
 	if not extensions.flat_cost_supported(spell) or (int(spell.get("MPCost",0)) > 0 and not extensions.enabled): return "자원 소모 계약 필요"
@@ -352,7 +364,7 @@ func try_begin(actor: Node, line_of_sight: bool, explicit_attack_id: int = -1) -
 		var queued: Dictionary = followups[key]
 		if distance > float(queued.reach): return false
 		followups.erase(key)
-		if valid_action(actor,queued) and int(actor.motion.sequence) == int(queued.sequence):
+		if valid_action(actor,queued) and int(actor.motion.sequence) == int(queued.sequence) and not fields.waits(actor,queued.row):
 			attack = queued.attack; seen = queued.chain.duplicate()
 			selection = "exact_source_NextAttack_at_host_clock"
 	if attack.is_empty():
@@ -431,7 +443,15 @@ func _release_timed(actor: Node, sequence: int) -> bool:
 	if native_spell and int(spell.get("MPCost",0)) > 0:
 		if not extensions.enabled or not extensions.flat_cost_supported(spell) or not extensions.can_pay(actor,spell): return true
 		actor.mp -= int(spell.MPCost)
+	if native_spell and int(spell.get("HPCost",0)) > 0: # Its own HP; a cost never kills it.
+		actor.hp = maxi(1,int(actor.hp)-int(spell.HPCost))
+		actor.hp_bar.value = actor.hp
 	if native_spell and extensions.handles(spell): harmful = int(spell.SpellCategoryID) == 3
+	if native_spell and not fields.spec(spell).is_empty():
+		var landed: bool = fields.release(actor,spell)
+		last_event = {"phase":"impact","npc":int(actor.source_m_npc_id),"attack_id":attack.ID,"spell_id":id,"raw":0,"host_resolved":landed,"field":fields.spec(spell).kind}
+		if valid_action(actor,action): queue_next_attack(actor,action)
+		return true
 	if harmful and float(row.area) > 0.0 and not action.has("spell_override") and actor.global_position.distance_to(world.player.global_position) > float(row.area):
 		# Cast in the row's range, but the area around the caster ends before the player.
 		last_event = {"phase":"impact","npc":int(actor.source_m_npc_id),"attack_id":attack.ID,"spell_id":id,"raw":0,"host_resolved":false,"outside_area":true}
