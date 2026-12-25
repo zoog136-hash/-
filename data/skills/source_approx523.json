@@ -562,7 +562,7 @@
       "Attack_AdditionAttackSprite": {"kind": "attack_sprite"},
       "HealByWeaponScale": {"kind": "heal_scale", "note": "아쿠아 애로우 회복량에 Param1(백만분율) 배."}
     },
-    "own_path_note": "발동을 다른 곳에서 이미 실행하는 스킬. procs = original_procs523*.json, user_confirmed_hits = 사용자 확인 규칙(skill_service REQUIEM_HITS), local_upgrade = 자체 강화 수치(다른 담당)가 아직 쓰임, needs_toggle = 켜고 끄는 발동 패시브로 바꾸는 작업이 남음.",
+    "own_path_note": "발동을 다른 곳에서 이미 실행하는 스킬. procs = original_procs523*.json, user_confirmed_hits = 사용자 확인 규칙(skill_service REQUIEM_HITS), local_upgrade = 자체 강화 수치(다른 담당)가 아직 쓰임.",
     "own_path": {
       "lmref_8d35ed15be816721": {"name": "사이클론", "spell_id": 120432, "why": "procs"},
       "lmref_208ee185093e84c2": {"name": "버닝 드라이브", "spell_id": 120852, "why": "procs"},
@@ -575,7 +575,7 @@
       "lmref_cbe6dc16cbba5463": {"name": "세인트 스톰", "spell_id": 41471, "why": "procs"},
       "lmref_dfa5e5ffe6ab60eb": {"name": "엘리멘탈 실드(스피릿)", "spell_id": 37761, "why": "procs"},
       "lmref_bd6c944f9db2b192": {"name": "제노사이드(레퀴엠)", "spell_id": 92943, "why": "user_confirmed_hits"},
-      "lmref_66ee12f1915f0eb5": {"name": "멀티 샷", "spell_id": 17314, "why": "needs_toggle"},
+      "lmref_66ee12f1915f0eb5": {"name": "멀티 샷", "spell_id": 17314, "why": "procs"},
       "lmref_eda895598cfefeaf": {"name": "룬 스턴(에이스)", "spell_id": 95122, "why": "local_upgrade"},
       "lmref_4460f363814d0aef": {"name": "포우 슬레이어(임팩트)", "spell_id": 64103, "why": "local_upgrade"}
     },

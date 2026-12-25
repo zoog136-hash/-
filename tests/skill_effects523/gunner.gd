@@ -13,6 +13,115 @@ func run(test) -> void:
 	rows.t = test
 	death_shot_rows()
 	death_shot_lands()
+	multi_shot_rows()
+	multi_shot_switch()
+	multi_shot_fires()
+	multi_shot_material()
+
+const MULTI := "멀티 샷"
+const STONE := "정제석"
+
+func multi_key() -> String: return str(t.record(MULTI).id) + ":0"
+func multi_on(on: bool = true) -> void: t.skills.toggles[str(t.record(MULTI).id)] = on
+
+## 17314 #OFF -> 105551 #ON -> BuffClass 84301 -> InvokeOption 18981 -> 105741 -> 105541.
+func multi_shot_rows() -> void:
+	rows.as_class(JOB, [MULTI], "라이플")
+	var record: Dictionary = t.record(MULTI)
+	var off: int = int(t.catalog.source523.profiles[str(record.id)].row.ID)
+	var on: int = int(rows.spell(off, "ToggleOnSpellClassID"))
+	for id: int in [off, on]:
+		var row: Dictionary = t.SOURCE.row("SpellClass", id)
+		t.check(int(row.MPCost) == 0 and int(row.HPCost) == 0 and int(row.CastDelay) == 0 and int(row.SpellMaterialItemAmount) == 0 and row.IsAuto == false, "%d: free, no reuse time, not for AUTO" % id)
+	if not t.check(t.PROCS.data().has(str(record.id)) and str(t.resolved(MULTI).mode) == "toggle_proc", "멀티 샷 is switched, not cast"): return
+	t.original_rows(str(record.id)) # chance, material, miss, damage and radius
+	var option: Dictionary = t.PROCS.data()[str(record.id)].options[0]
+	var link: Dictionary = t.SOURCE.row("BuffBonus", int(option.link))
+	var invoke: Dictionary = t.SOURCE.row("InvokeOption", int(option.option))
+	t.check(int(link.BuffClassID) == int(rows.spell(on, "BuffClassID")) and int(rows.spell(int(invoke.Param1), "NextSpellClassID")) == int(option.waves[0].spell), "the option of its ON buff runs 105541")
+	t.check(int(t.SOURCE.row("SpellClass", int(invoke.Param1)).CastRange) == int(option.cells), "within the cells of 105741")
+	var weapons: Array = t.SOURCE.related("WeaponTypeForWeaponGroup", "WeaponGroupID", int(invoke.WeaponGroupID)).map(func(row: Dictionary) -> int: return int(row.WeaponTypeID))
+	weapons.sort()
+	t.check(weapons == option.weapons.map(func(type: Variant) -> int: return int(type)), "with the guns of its WeaponGroup: %s" % [weapons])
+	for field: String in ["items", "status", "approx_child"]: t.check(t.resolved(MULTI).get(field, {}).is_empty(), "nothing of the former cast is left: " + field)
+	t.check(t.resolved(MULTI).get("proc_items", {}) == option["items"], "it names what one shot takes: %s" % [t.resolved(MULTI).get("proc_items", {})])
+	for text: String in ["추정", "근사", "원본 523"]: t.check(not str(t.resolved(MULTI).desc).contains(text), "its text: " + str(t.resolved(MULTI).desc))
+
+func multi_shot_switch() -> void:
+	rows.as_class(JOB, [MULTI], "라이플")
+	var world: Node = t.world
+	var slots: Array = world.quickslots.duplicate(true)
+	var record: Dictionary = t.record(MULTI)
+	t.check(world._quickslot_toggle_state(record) == 0, "멀티 샷 starts OFF")
+	# A slot of an older save that still holds the attack on AUTO.
+	world.quickslots[0] = {"kind":"skill", "id":MULTI, "skill_id":str(record.id), "auto":true}
+	world._sanitize_quickslots_for_current_job()
+	t.check(str(world.quickslots[0].get("skill_id", "")) == str(record.id) and world.effective_quickslots()[0].auto == false, "an older slot stays and shows OFF: %s" % world.quickslots[0])
+	var target: TwilightMonster = rows.monster()
+	world.inventory[STONE] = 100
+	t.check(not rows.auto_ready(MULTI, target) and world._quickslot_toggle_state(record) == 0, "AUTO neither casts nor switches it")
+	t.check(world._quickslot_registration_error("skill_auto", MULTI).is_empty(), "it can be pulled")
+	for on: bool in [true, false]:
+		world.skill_global_cooldown = 0
+		var before: Array = [world.mp, world.hp, int(world.inventory[STONE])]
+		world._on_quickslot_edit_requested("auto_on" if on else "auto_off", 0, -1)
+		t.check(t.procs.is_on(str(record.id)) == on and world.effective_quickslots()[0].auto == on and world.hud.message_label.text == MULTI + (" ON" if on else " OFF"), "the pull switches it: " + world.hud.message_label.text)
+		t.check([world.mp, world.hp, int(world.inventory[STONE])] == before, "for free")
+	for on: bool in [true, false]:
+		world.skill_global_cooldown = 0
+		world._cast_job_skill(MULTI, true)
+		t.check(t.procs.is_on(str(record.id)) == on, "a tap too")
+	world.quickslots = slots
+
+func multi_shot_fires() -> void:
+	for weapon: String in ["라이플", "핸드캐넌", "단검"]:
+		rows.as_class(JOB, [MULTI], weapon)
+		var target: TwilightMonster = rows.monster()
+		var near_it: TwilightMonster = rows.monster(Vector2(30 + 47 * 3, 0))
+		var outside: TwilightMonster = rows.monster(Vector2(30 + 50 * 3, 0))
+		t.world.inventory[STONE] = 1000000
+		t.check(not t.until(multi_key(), target, 100, "ranged"), "OFF it never fires: " + weapon)
+		multi_on()
+		if weapon == "단검":
+			t.check(not t.until(multi_key(), target, 200, "melee"), "nor without a gun")
+			continue
+		var seen: Array = [t.fired(multi_key()), int(t.world.inventory[STONE])]
+		t.rate(multi_key(), target, t.original("BuffBonus", 306451) / 1000000.0, 2000, "ranged")
+		t.check(seen[1] - int(t.world.inventory[STONE]) == (t.fired(multi_key()) - int(seen[0])) * int(t.SOURCE.row("InvokeOption", 18981).MaterialAmount), "each takes its %s once" % STONE)
+		t.check(near_it.hp < near_it.max_hp and outside.hp == outside.max_hp, "three cells around the target, no farther: %s" % weapon)
+		t.check(t.until(multi_key(), target, 400, "ranged", false), "a miss brings it too (Param5)")
+		# 80 + 20d6 on the weapon attack, for each enemy.
+		var total: int = 0
+		var least: int = 1 << 30
+		for i: int in 200:
+			near_it.hp = near_it.max_hp
+			t.until(multi_key(), target, 400, "ranged")
+			var hurt: int = near_it.max_hp - near_it.hp
+			total += hurt
+			least = mini(least, hurt)
+		var spell: int = 105541
+		var low: float = rows.spell(spell, "SpellDamageBase") + rows.spell(spell, "SpellDamageDiceNumber")
+		var average: float = low + rows.spell(spell, "SpellDamageDiceNumber") * (rows.spell(spell, "SpellDamageDiceSpotCount") - 1.0) / 2.0
+		t.evidence["멀티 샷 " + weapon] = [total / 200.0, least]
+		t.check(least >= low and total / 200.0 > average * 0.95, "%s: %.1f each time, at least %d" % [weapon, total / 200.0, least])
+
+func multi_shot_material() -> void:
+	rows.as_class(JOB, [MULTI], "라이플")
+	var target: TwilightMonster = rows.monster()
+	var world: Node = t.world
+	multi_on()
+	world.inventory[STONE] = 4
+	world.hud.message_label.text = ""
+	var before: int = t.fired(multi_key())
+	for i: int in 200: t.attack(target, "ranged", true)
+	t.check(t.fired(multi_key()) == before and int(world.inventory[STONE]) == 4 and t.procs.is_on(str(t.record(MULTI).id)), "4 are too few: no shot, nothing taken, still ON")
+	t.check(world.hud.message_label.text.begins_with(MULTI + " · " + STONE), "it says why: " + world.hud.message_label.text)
+	world.hud.message_label.text = ""
+	for i: int in 300: t.attack(target, "ranged", true)
+	t.check(world.hud.message_label.text.is_empty(), "once, not at each attack")
+	world.inventory[STONE] = 5
+	t.check(t.until(multi_key(), target, 400, "ranged") and int(world.inventory.get(STONE, 0)) == 0, "5 bring it back without another press")
+	t.pays_from_a_stack(multi_key(), target, STONE, 5, "ranged")
 
 ## 44262 #메인 names its shots by MultipleSpellGroup 11 only.
 func death_shot_rows() -> void:

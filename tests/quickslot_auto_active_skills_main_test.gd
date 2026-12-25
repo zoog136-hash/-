@@ -116,6 +116,7 @@ func _runtime() -> void:
 	check(casts > 0 and mp_before > w.mp, "AUTO casts the local area skills with their MP cost (%d casts)" % casts)
 	check(not w.death_recovery.blocked(), "the 마법사 lived through it")
 	await _older_save(w)
+	await _older_multi_shot(w)
 	w.queue_free()
 	await process_frame
 
@@ -143,6 +144,34 @@ func _older_save(w: Node) -> void:
 	w._on_job_class_selected("암흑기사")
 	check(w.quickslots[0] == slot.call("도펠겡어 킹", false), "and 도펠겡어 킹 on the 암흑기사's: %s" % w.quickslots[0])
 	check(w._save_game(true) == OK and _saved(w).quickslots[0] == slot.call("도펠겡어 킹", false), "the next save too")
+
+## 멀티 샷 was an attack; a save with it on AUTO reads as its switch, OFF, on
+## the same slot, and the switched state is what the next save keeps.
+func _older_multi_shot(w: Node) -> void:
+	if not check(QA.enter_game(w, "총사"), "총사 entry"): return
+	for i: int in 10: await process_frame
+	w.set_process(false)
+	_learn(w)
+	var service = w.original_skills
+	var id: String = str(service.catalog.record_for("멀티 샷").id)
+	w.ui_preferences.edited_quickslots["총사"] = true
+	for i: int in w.quickslots.size(): w.quickslots[i] = {}
+	w.quickslots[1] = {"kind":"skill", "id":"멀티 샷", "skill_id":id, "auto":true}
+	w.skill_cooldowns["멀티 샷"] = 4.5
+	check(w._save_game(true) == OK and not _saved(w).original_combat_state.toggles.has(id), "the older save names no state")
+	w.quickslots[1] = {}
+	await w._load_game(true)
+	check(str(w.quickslots[1].get("skill_id", "")) == id and w._quickslot_toggle_state(w._skill_record("멀티 샷")) == 0 and w.effective_quickslots()[1].auto == false, "read back on its slot, OFF: %s" % w.quickslots[1])
+	var ground: Vector2 = preload("res://tests/active_source_test_positions.gd").combat(w, [Vector2(w.tile_size, 0)])
+	if not check(ground.is_finite(), "outside the town, where no skill is switched on"): return
+	w.player.global_position = ground
+	w.skill_global_cooldown = 0
+	w.skill_cooldowns.erase("멀티 샷")
+	w._on_quickslot_edit_requested("auto_on", 1, -1)
+	check(w.effective_quickslots()[1].auto == true, "the pull turns it ON: %s" % w.hud.message_label.text)
+	check(w._save_game(true) == OK, "saved")
+	await w._load_game(true)
+	check(w._quickslot_toggle_state(w._skill_record("멀티 샷")) == 1 and w.effective_quickslots()[1].auto == true, "and the next save keeps it ON")
 
 func _saved(w: Node) -> Dictionary:
 	if w.background_save_pending(): w._finish_background_save(true)

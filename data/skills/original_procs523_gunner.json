@@ -14,6 +14,14 @@
     {"casts": [17324], "cast_rows": [104991, 105011, 105071], "every": 10, "weapons": [54, 74], "cells": 9, "reuse_key": "snipe", "buff": true, "on_zero": {"spell": 104871, "cast_rows": [105001, 105021, 105081]}, "waves": [{"base": 200, "dice": 22, "sides": 54, "weapon": true, "spell": 47702, "attack_type": "ranged"}], "with": {"lmref_650c4866304945bb": {"every": 5, "on_zero": {"spell": 104881, "cast_rows": [104981, 105061, 105101]}, "cast_rows": [104971, 105051, 105091], "waves": [{"base": 200, "dice": 22, "sides": 54, "weapon": true, "spell": 67551, "attack_type": "ranged"}]}}}
    ]
   },
+  "lmref_66ee12f1915f0eb5": {
+   "name": "멀티 샷",
+   "rows": "17314 OFF (BuffClass 84291, no option) / ToggleOnSpellClassID 105551 ON (84301: BuffBonus 306451 = Bonus 1951151 -> InvokeOption 18981: WeaponGroup 44, 정제석 5, Param5 also on a miss) -> 105741 (10 cells) -> 105541 (radius 3, 80 + 20d6 on the weapon, no target limit). No cost or reuse time on either switch row. Starts OFF: before, the active cast took no 정제석",
+   "set": {"proc_items": {"정제석": 5}, "desc": "켜면 라이플, 핸드캐넌, 바주카로 일반 공격을 할 때 10% 확률로 정제석 5개를 쓰고 대상 주변 3칸의 적에게 피해를 줍니다. 공격이 빗나가도 발동합니다.", "runtime_desc": "켜면 라이플, 핸드캐넌, 바주카로 일반 공격을 할 때 10% 확률로 정제석 5개를 쓰고 대상 주변 3칸의 적에게 피해를 줍니다. 공격이 빗나가도 발동합니다."},
+   "options": [
+    {"toggle": true, "chance": 0.1, "weapons": [34, 54, 74], "on_miss": true, "cells": 10, "items": {"정제석": 5}, "waves": [{"shape": "target_circle", "cells": 3, "base": 80, "dice": 20, "sides": 6, "weapon": true, "spell": 105541, "attack_type": "ranged"}], "link": 306451, "option": 18981}
+   ]
+  },
   "m523:spell:17584": {
    "name": "아머 피어싱",
    "rows": "17584 -> BuffClass 84221: 305621 -> InvokeOption 18931 (WeaponGroup 44) -> 105491 (16 s) -> BuffClass 84231: 305671 DamageReductionDecreasePercent 100000",
