@@ -6,6 +6,7 @@ const JOB := "기사"
 const HIT := 1000
 const EFFECT = preload("res://scripts/resources/current523_source_effect_selection.gd")
 const COOKED = preload("res://scripts/resources/cooked_actor_store.gd")
+const DETAIL = preload("res://scripts/ui/original_ui/source_main_skill_detail.gd")
 var t
 ## `--effect-index=<decoded effect index>`: the sprites are selected as on the
 ## phone, so what a cast shows is checked too; without it which rows it asks for.
@@ -24,7 +25,7 @@ func run(suite) -> void:
 		var index: Variant = bytes_to_var(COOKED.zstd_frame_bytes(FileAccess.get_file_as_bytes(arg.trim_prefix("--effect-index=")), 256 * 1024 * 1024))
 		rendering = index is Dictionary and index.has("domains")
 		if rendering: effect_index = index
-	var cases: Array[Callable] = [counter_barrier, other_weapon, authority, incarnation, titan, saint_counter, thunder_armor, imperial_armor, illusion, ghost_counter, counter_revenge, berserker, burning_heart, howl, urakan, saint_cast_effects, rune, lunatic_and_double, brave_mental, grim_reaper, aqua_arrow, magic_mirror, mirror_auto, counter_magic, upkeep, upkeep_after_load, recovery, enemy_counters, imperial_master, waves, proc_choices, triple_spirit, one_owner, leftovers, elf_once]
+	var cases: Array[Callable] = [counter_barrier, other_weapon, authority, incarnation, titan, saint_counter, thunder_armor, imperial_armor, illusion, ghost_counter, counter_revenge, berserker, burning_heart, howl, urakan, saint_cast_effects, rune, lunatic_and_double, brave_mental, grim_reaper, aqua_arrow, magic_mirror, hand_only, counter_magic, upkeep, upkeep_after_load, recovery, enemy_counters, imperial_master, waves, proc_choices, seraphim_without_stones, triple_spirit, one_owner, leftovers, elf_once]
 	var only: String = ""
 	for arg: String in OS.get_cmdline_user_args():
 		if arg.begins_with("--case="): only = arg.trim_prefix("--case=")
@@ -475,33 +476,46 @@ func magic_mirror() -> void:
 	t.pass_time(7.1)
 	t.check(t.skills.incoming_damage(enemy, "magic", 1000) == 1000, "for 7 s")
 
-## AUTO: once per contract, from its slot, and only on a living enemy.
-func mirror_auto() -> void:
-	job("신성검사", ["매직 미러"], "한손검")
-	var enemy = t.spawn(Vector2(64, 0))
-	var other = t.spawn(Vector2(-64, 0))
-	var mirror: Dictionary = t.record("매직 미러")
-	t.world.inventory["명예 코인"] = 1000
-	t.world.selected_monster = enemy
-	var slots: Array = t.world.quickslots
-	t.world.quickslots = [{"kind":"skill", "id":str(mirror.name), "skill_id":str(mirror.name), "auto":true}]
-	t.check(t.skills.auto_wants(mirror, enemy) and not t.skills.auto_wants(mirror), "AUTO wants 매직 미러 on an enemy only")
-	t.check(t.world._run_auto_combat_quickslots() and str(t.world.pending_attack.get("original_skill", {}).get("id", "")) == str(mirror.id), "its AUTO slot casts it")
-	t.settle()
-	t.check(int(t.world.inventory["명예 코인"]) == 1000 - 12, "for 12 명예 코인")
-	eventually(func() -> bool:
-		if t.skills.invokes.contract.is_empty(): t.cast("매직 미러", enemy)
-		return not t.skills.invokes.contract.is_empty())
-	t.world.skill_cooldowns.clear()
-	t.world.skill_global_cooldown = 0
-	t.world.mp = 5000
-	t.check(not t.skills.auto_wants(mirror, enemy), "not again while it is bound")
-	t.check(t.skills.auto_wants(mirror, other), "but on another enemy")
-	t.pass_time(7.1)
-	t.check(t.skills.auto_wants(mirror, enemy), "and again after its 7 s")
-	enemy.dead = true
-	t.check(not t.skills.auto_wants(mirror, enemy), "never on a dead one")
-	t.world.quickslots = slots
+## 도펠겡어 킹 and 매직 미러 are cast by hand only (IsAuto false): no AUTO by
+## registration, by the pull or from an older save; the detail names the cost.
+func hand_only() -> void:
+	for id: int in [67191, 88912, 41641]: t.check(t.SOURCE.row("SpellClass", id).IsAuto == false, "%d is for the hand" % id)
+	var world: Node = t.world
+	var slots: Array = world.quickslots.duplicate(true)
+	for row: Array in [["신성검사", "매직 미러", "명예 코인", 12], ["암흑기사", "도펠겡어 킹", "흑마법 결정체", 4]]:
+		var name: String = row[1]
+		job(row[0], [name], "한손검")
+		var skill: Dictionary = t.record(name)
+		var enemy = t.spawn(Vector2(64, 0))
+		world.selected_monster = enemy
+		world.inventory[row[2]] = 1000
+		t.check(int(t.SOURCE.row("SpellClass", 41641 if name == "매직 미러" else 88912).SpellMaterialItemAmount) == row[3], "%s: the original amount" % name)
+		var text: String = DETAIL.description(skill, t.resolved(name)) + str(DETAIL.readout(skill, t.resolved(name)))
+		t.check(text.contains("%s %d개" % [row[2], row[3]]), "%s: its detail names %s %d개" % [name, row[2], row[3]])
+		t.check(world._quickslot_registration_error("skill", name).is_empty() and world._quickslot_registration_error("skill_auto", name) == "자동사용을 지원하지 않는 스킬입니다", "%s: a slot takes it, AUTO not" % name)
+		world._on_quickslot_assignment_requested(0, "skill", name)
+		world._on_quickslot_edit_requested("auto_on", 0, -1)
+		t.check(not bool(world.quickslots[0].get("auto", false)) and world.hud.message_label.text.begins_with("자동사용을 지원하지 않는"), "%s: the pull is refused: %s" % [name, world.hud.message_label.text])
+		# The mark of an older save.
+		world.quickslots[0]["auto"] = true
+		world.auto_buff_check_timer = 0.0
+		var cast: bool = world._run_auto_buff_quickslots(1.0) or world._run_auto_area_quickslots() or world._run_auto_combat_quickslots()
+		t.check(not cast and not t.skills.auto_wants(skill, enemy) and world.pending_attack.is_empty() and not world.active_skill_buffs.has(name) and int(world.inventory[row[2]]) == 1000, "%s: AUTO never casts it" % name)
+		world._update_job_skillbar() # as a load does
+		t.check(world.quickslots[0].get("skill_id") == skill.id and world.quickslots[0].auto == false and not bool(world.effective_quickslots()[0].auto), "%s: the slot stays, its AUTO mark goes" % name)
+		t.check(t.cast(name, enemy), "%s: by hand it is cast" % name)
+		world.active_skill_buffs.clear()
+		# One too few: said, nothing used and nothing started.
+		world.inventory[row[2]] = row[3] - 1
+		world.skill_cooldowns.clear()
+		world.skill_global_cooldown = 0
+		world.pending_attack.clear()
+		world.hud.message_label.text = ""
+		var mp: int = world.mp
+		t.check(not t.skills.cast(skill, true) and world.hud.message_label.text.begins_with(row[2]) and world.hud.message_label.text.contains("부족"), "%s: refused with %d: %s" % [name, row[3] - 1, world.hud.message_label.text])
+		t.check(world.mp == mp and int(world.inventory[row[2]]) == row[3] - 1 and world.active_skill_buffs.is_empty() and world.pending_attack.is_empty() and t.reuse(name) == 0.0, "%s: and nothing is used" % name)
+	world.selected_monster = null
+	world.quickslots = slots
 
 func counter_magic() -> void:
 	job("요정", ["카운터 매직"], "활")
@@ -542,13 +556,18 @@ func upkeep() -> void:
 	t.pass_time(3.05)
 	t.check(stones - int(t.world.inventory["흑마법 결정체"]) == 3 * 4, "4 흑마법 결정체 a second: %d" % (stones - int(t.world.inventory["흑마법 결정체"])))
 	t.world.inventory["흑마법 결정체"] = 3
+	t.world.hud.message_label.text = ""
 	t.pass_time(1.0)
-	t.check(not t.world.active_skill_buffs.has("도펠겡어 킹"), "it ends when they run out")
-	t.world.skill_cooldowns.clear()
-	t.world.skill_global_cooldown = 0
-	t.check(not t.skills.auto_wants(t.record("도펠겡어 킹")), "AUTO does not cast it for less than a second")
-	t.world.inventory["흑마법 결정체"] = 4
-	t.check(t.skills.auto_wants(t.record("도펠겡어 킹")), "with one second's worth it does")
+	t.check(not t.world.active_skill_buffs.has("도펠겡어 킹") and int(t.world.inventory["흑마법 결정체"]) == 3, "it ends when they run out")
+	t.check(t.world.hud.message_label.text == "도펠겡어 킹 OFF · 흑마법 결정체가 부족합니다.", "and says so: " + t.world.hud.message_label.text)
+	t.world.hud.message_label.text = ""
+	t.pass_time(3.0)
+	t.check(t.world.hud.message_label.text.is_empty(), "once")
+	job("신성검사", ["인카네이션"], "한손검")
+	t.world.inventory["신성석"] = 0
+	t.check(not t.skills.auto_wants(t.record("인카네이션")), "AUTO does not cast 인카네이션 for less than a second")
+	t.world.inventory["신성석"] = 1
+	t.check(t.skills.auto_wants(t.record("인카네이션")), "with one second's worth it does")
 	job("다크엘프", ["쉐도우 하이딩"], "이도류")
 	t.cast("쉐도우 하이딩")
 	t.world.mp = 1000
@@ -635,6 +654,30 @@ func proc_choices() -> void:
 	for i: int in 400: t.attack(enemy)
 	near(seen("invoke:20774"), odds(91594, 20774), 400, "세라핌 on a monster")
 	t.check(seen("invoke:20784") == 0, "its PC option waits for a PC")
+
+## 세라핌 20774 takes 2 신성석: without them only the wings stay away.
+func seraphim_without_stones() -> void:
+	for stones: int in [100000, 1]:
+		job("신성검사", ["세라핌", "세인트 카운터", "세인트 그레이스"], "한손검")
+		var enemy = t.spawn(Vector2(32, 0))
+		t.world.inventory["신성석"] = stones
+		t.world.hud.message_label.text = ""
+		for i: int in 600: t.attack(enemy, "melee", true) # its reuse time runs
+		var wings: int = seen("invoke:20774")
+		if stones == 1:
+			t.check(wings == 0 and int(t.world.inventory["신성석"]) == 1, "no wings without 2 신성석, and the last one stays")
+			t.check(not t.world.skill_cooldowns.has("invoke_spell:118344") and t.world.hud.message_label.text.is_empty(), "no reuse time starts and nothing is said: " + t.world.hud.message_label.text)
+			t.world.inventory["신성석"] = 3
+			for i: int in 600: t.attack(enemy, "melee", true)
+			t.check(seen("invoke:20774") == 1 and int(t.world.inventory["신성석"]) == 1, "with 3 it comes once")
+		else: t.check(wings == 1 and t.world.skill_cooldowns.has("invoke_spell:118344"), "with them it comes, then waits its 0.5 s")
+		near(received(enemy, "melee", 3000), odds(57921, 1791), 3000, "세인트 카운터 beside 세라핌, %d 신성석" % stones)
+		t.check(int(t.resolved("세인트 그레이스").source523.get("effect_spell_id", 0)) == 118194 or float(t.resolved("세인트 그레이스").cooldown) == 300.0, "its 세인트 그레이스 (118194: 300 s) with %d" % stones)
+		var pc = t.spawn(Vector2(32, 0))
+		pc.set_meta("is_player_combatant", true)
+		t.world.inventory["신성석"] = 0
+		for i: int in 600: t.attack(pc)
+		near(seen("invoke:20784"), odds(91594, 20784), 600, "its PC option needs no 신성석")
 
 ## No InvokeOption is run by both original_procs523 and source_invokes523, and
 ## none twice by the latter, for any class with everything learned.

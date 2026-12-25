@@ -207,7 +207,9 @@ func tick(delta: float) -> void:
 			if float(buff.upkeep_clock) >= 1.0:
 				buff.upkeep_clock -= 1.0
 				if not original_procs._pay(id, buff.upkeep_items):
+					var short: String = str(material_plan({"id":id, "mp":0, "hp":0, "items":buff.upkeep_items}).reason)
 					dispel_active_buff(name)
+					original_procs.tell("%s OFF · %s" % [name, short if not short.is_empty() else "지금은 재료를 사용할 수 없습니다"])
 					ended = true
 					continue
 		var drain := float(buff.get("drain_mp_percent", 0))
@@ -677,9 +679,16 @@ func ready(skill: Dictionary, announce: bool = false, quote_materials: bool = tr
 	elif stackable.handles(skill):
 		var gate: Dictionary = stackable.admission(skill)
 		reason = str(gate.get("reason","")) if gate.result!="continue_next_validation" else cost_reason(stackable.cast_skill(skill))
-	else: reason = "더 강한 버프가 적용 중" if buff_outranked(skill) else cost_reason(skill, quote_materials)
+	else:
+		reason = "더 강한 버프가 적용 중" if buff_outranked(skill) else cost_reason(skill, quote_materials)
+		if reason.is_empty() and TwilightSkillRules.hand_only(skill): reason = _upkeep_problem(skill)
 	if not reason.is_empty() and announce: world.hud.show_message(reason)
 	return reason.is_empty()
+
+## Why a buff could not pay the materials of its first second (도펠겡어 킹 88912:
+## 흑마법 결정체 4); "" when it can or has none.
+func _upkeep_problem(skill: Dictionary) -> String:
+	return str(material_plan({"id":skill.id, "mp":0, "hp":0, "items":invokes.upkeep(str(skill.id), str(skill.name)).get("items", {})}).reason)
 
 ## A status that stops this cast; the skill's own rows open some of them
 ## (player_skills523._apply_cast_rules: cast_while_kinds).
@@ -3324,7 +3333,7 @@ func auto_wants(skill: Dictionary, target: TwilightMonster = null) -> bool:
 	var stage: Dictionary = stage_skill(skill, true)
 	skill = stage if not stage.is_empty() else catalog._resolved_reference(skill)
 	# A buff that stops the automatic system is only pressed by hand.
-	if bool(skill.get("buff_flags", {}).get("no_auto", false)) or not camouflage.rule(skill).is_empty(): return false
+	if TwilightSkillRules.hand_only(skill) or bool(skill.get("buff_flags", {}).get("no_auto", false)) or not camouflage.rule(skill).is_empty(): return false
 	if skill.has(WEAK_ELEMENTAL.KEY): return false # it only tells the player something
 	if skill.has("gunner523"): return gunner.auto_wants(skill, target)
 	# AUTO never flips a switch: it stays as the player left it.
@@ -3352,13 +3361,10 @@ func auto_wants(skill: Dictionary, target: TwilightMonster = null) -> bool:
 			if skill.has("weapon_spells523") and not WEAPON_SPELLS.useful(world): return false
 			if skill.get("approx_pc_area_after_buff", {}).has("parts") and not AREA_BUNDLE.auto_ready(self, skill): return false
 			if world.active_skill_buffs.has(str(skill.name)): return false
-			# A buff that ends without its materials of each second (도펠겡어 킹).
-			var upkeep: Dictionary = invokes.upkeep(str(skill.id), str(skill.name)).get("items", {})
-			return upkeep.is_empty() or str(material_plan({"id":skill.id, "mp":0, "hp":0, "items":upkeep}).reason).is_empty()
+			# A buff that ends without its materials of each second (인카네이션).
+			return _upkeep_problem(skill).is_empty()
 		"summon": return not summons.active() and not world.active_skill_buffs.has(str(skill.name))
 		"status":
-			# 매직 미러: one contract at a time, and each cast costs its materials.
-			if skill.has("source_contract"): return is_instance_valid(target) and not target.dead and not invokes.bound_to(target)
 			# 브레스 스턴 costs 명예 코인: its damage does not make AUTO cast it
 			# more often than it did for the stun alone.
 			if _has_status_damage(skill) and not skill.has("effect_spell523"): return is_instance_valid(target) and not target.dead
