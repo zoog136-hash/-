@@ -351,7 +351,7 @@ func _long_list(boots: String) -> void:
 	await frames(3)
 	var text: String = "\n".join(_dialog()._pages)
 	metrics["36 equal"] = text
-	check(_dialog()._pages.size() == 1 and text.contains("36건 · 총 %s 아데나" % store.price_text(total)) and text.contains("강철 부츠 ×36 · %s 아데나" % store.price_text(total)) and text.count("강철 부츠") == 1 and not text.contains("외 "), "36 equal pieces are one line: " + text)
+	check(_dialog()._pages.size() == 1 and text.contains("36건 · 총 %s 아데나" % store.price_text(total)) and text.contains("강철 부츠 ×36 · %s" % store.price_text(total)) and text.count("강철 부츠") == 1 and not text.contains("외 "), "36 equal pieces are one line: " + text)
 	await _shot("b1b_many_first")
 	await _hit(_dialog().cancel_button, "취소")
 	await frames(3)

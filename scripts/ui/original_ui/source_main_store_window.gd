@@ -1172,7 +1172,7 @@ func _batch_review() -> Dictionary:
 	var dialog: Control=hud.confirm_source_action("모두 팔기",head,"판매",Callable(self,"_batch_confirmed").bind(sell_list.lines.duplicate(true),int(plan.payment),_sale_ticket),true)
 	if dialog==null:return {"ok":false}
 	var kinds: Array=question_rows(plan.lines)
-	dialog.show_rows(head,PackedStringArray(kinds.map(func(kind: Dictionary) -> String:return "%s ×%s · %s 아데나" % [kind.shown,price_text(kind.quantity),price_text(kind.payment)])),
+	dialog.show_rows(head,PackedStringArray(kinds.map(func(kind: Dictionary) -> String:return "%s ×%s · %s" % [kind.shown,price_text(kind.quantity),price_text(kind.payment)])),
 		func(shown: int) -> String:return "외 %d건" % kinds.slice(shown).reduce(func(sum: int, kind: Dictionary) -> int:return sum+int(kind.lines),0))
 	return {"ok":true,"review":true,"payment":int(plan.payment)}
 
