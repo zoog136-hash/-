@@ -29,6 +29,10 @@ const MERGE_MAX: int = 5
 const GROUP_BASE_TYPE: int = 3
 const GROUP_SAME_TYPE: int = 23
 const PROBABILITY_SCALE: int = 1000000
+## DominationStoneConstant types of one merge's price: its Currency (1, adena)
+## and the amount.
+const MERGE_CURRENCY: int = 183
+const MERGE_COST: int = 193
 ## Currency IDs of DominationStoneQuestRerollCost (Currency table: 1 Adena, 4 Gem).
 const CURRENCY_NAMES: Dictionary = {1:"아데나",4:"다이아"}
 const GRADE_NAMES: Dictionary = {3:"희귀",4:"영웅",5:"전설"}

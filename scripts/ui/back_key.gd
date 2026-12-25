@@ -147,6 +147,7 @@ static func _inner(ui: Node, key: String, window: RefCounted) -> bool:
 		"titles": if window._popup: close = window._close_popup
 		"trade","card_dispatch","doll_explore","holy_altar","card_change":
 			if not str(window.popup).is_empty(): close = window._close_popup
+		"pvp_book": close = window.top_popup_close()
 		"siege": if window.page == "proclaim": close = window._back
 		"guardians": if not str(window.info).is_empty(): close = window._close_info
 		"schedule": if window._report_open: close = window._close_requested
