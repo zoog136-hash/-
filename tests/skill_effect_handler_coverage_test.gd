@@ -158,6 +158,7 @@ func effect_problem(record: Dictionary) -> String:
 		"attack":
 			var any: bool = int(res.get("power",0)) > 0 or int(res.get("hits",0)) > 0 or not res.get("reference_debuff",{}).is_empty() \
 				or int(res.get("reference_dot",0)) > 0 or not res.get("approx_child",{}).is_empty() or res.has("damage_dice") or res.has("source523") \
+				or res.has(service.WEAK_ELEMENTAL.KEY) \
 				or (str(res.get("gunner523","")) in ["break"] and not GUNNER.numbers(67461, "SpellBuffGroup").is_empty())
 			if not any: return "attack without damage or debuff"
 		"status":
@@ -408,6 +409,8 @@ func cast_once(record: Dictionary) -> Dictionary:
 		if before[key] != after[key]: out.changed.append(key)
 	if world.hp > hp_before: out.changed.append("heal")
 	if str(resolved.get("mode","")) == "convert" and world.mp > mp_before: out.changed.append("mana")
+	# 위크 엘리멘탈 changes nothing: it tells the target's weakness.
+	if resolved.has(service.WEAK_ELEMENTAL.KEY) and out.msg.contains("취약 속성: "): out.changed.append("told")
 	if world.hud.workspace.visible and str(world.hud.active_section) == "teleport": out.changed.append("teleport_window")
 	# A refused press changes nothing that counts (the actor may still settle).
 	out["effect"] = cast and not out.changed.is_empty()

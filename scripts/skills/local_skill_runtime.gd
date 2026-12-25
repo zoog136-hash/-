@@ -4,6 +4,7 @@ extends RefCounted
 const OPTION_PREFS = preload("res://scripts/ui/original_ui/source_option_prefs.gd")
 const EVENT_PICTURES = preload("res://scripts/animation/event_pictures523.gd")
 const AMMO_FLIGHT = preload("res://scripts/animation/current523_ammo_flight.gd")
+const REINFORCED = preload("res://scripts/skills/area_bundle523.gd")
 
 var owner_ref: WeakRef
 var service: RefCounted:
@@ -166,12 +167,13 @@ func auto_wants(row: Dictionary) -> bool:
 		"guardian": return not service.summons.active()
 	return false
 
-func attempt(row: Dictionary, channel: String = "") -> bool:
+## `option`: the InvokeOption a running buff may raise (뱅가드).
+func attempt(row: Dictionary, channel: String = "", option: String = "") -> bool:
 	var key := str(row.id)+channel
 	if not active(row) or float(cooldowns.get(key,0)) > 0: return false
 	# ICD starts on attempt: secondary weapon hits cannot roll a second proc.
 	cooldowns[key] = float(row.proc_cooldown)
-	if world.rng.randf() >= float(row.proc_chance): return false
+	if world.rng.randf() >= float(row.proc_chance) + (REINFORCED.reinforced(world, option) if not option.is_empty() else 0.0): return false
 	var cost := row.duplicate(true)
 	cost.mp = int(row.proc_mp)
 	cost.mp_exact = true
@@ -211,7 +213,7 @@ func incoming(attacker: TwilightMonster, kind: String, amount: int) -> int:
 	if depth > 0 or not is_instance_valid(attacker) or attacker.dead or amount <= 0: return amount
 	depth += 1
 	var riposte := row_named("리포스트")
-	if kind in ["melee","charge"] and attempt(riposte):
+	if kind in ["melee","charge"] and attempt(riposte, "", "17481" if kind == "melee" else "17521"):
 		damage(riposte,attacker,maxi(1,int(amount*float(riposte.counter_multiplier))),world.player.global_position)
 		amount = maxi(0,int(amount*float(riposte.received_factor)))
 		if kind=="charge" and not attacker.dead: attacker.apply_stun(float(riposte.charge_stun))
