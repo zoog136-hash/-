@@ -490,20 +490,16 @@ func _real_main() -> void:
 		for i: int in range(300):
 			if screen.is_open():break
 			await process_frame
-		check(screen.is_waiting() and window._presentation.get("played",[])==[preload("res://scripts/ui/original_ui/source_main_enchant_result_window.gd").ROOT],"the 강화 결과 screen opens on its touch prompt")
+		check(screen.is_open() and window._presentation.get("played",[])==[preload("res://scripts/ui/original_ui/source_main_enchant_result_window.gd").ROOT],"the 강화 결과 screen opens")
 		check(not is_instance_valid(hud.enhancement_reveal) and hud.find_child("EnhancementRevealLayer",true,false)==null,"no TWILIGHT result layer over the window")
 		await _frames(30)
 		var input: Control=screen._scene.get_node("EnchantResultScreenTouch")
 		var center: Vector2=input.get_global_transform_with_canvas()*(input.size*0.5)
-		await _touch(center)
-		check(screen.is_revealed() and window.is_presenting(),"a touch reveals the saved result")
-		for i: int in range(240):
-			if screen.is_held():break
-			await process_frame
 		scrolls_before=int(world.inventory.get(scroll,0))
 		await _touch(center)
 		await _frames(3)
-		check(not window.is_presenting() and int(world.inventory.get(scroll,0))==scrolls_before,"the next touch dismisses it and starts no roll")
+		check(not window.is_presenting() and int(world.inventory.get(scroll,0))==scrolls_before,"one touch dismisses it and starts no roll")
+		while not root.find_children("TouchGuard*","Node",true,false).is_empty():await process_frame
 	else:
 		check((window._presentation.get("played",[]) as Array).has("Fx_Enchant_Start") and (window._presentation.get("played",[]) as Array).size()==2,"Fx_Enchant_Start and the Enchant_Popup_Message clip play")
 		check(not is_instance_valid(hud.enhancement_reveal) and hud.find_child("EnhancementRevealLayer",true,false)==null,"no TWILIGHT result layer over the window")

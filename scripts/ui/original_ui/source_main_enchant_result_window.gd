@@ -2,22 +2,17 @@ extends "res://scripts/ui/original_ui/source_main_window_kit.gd"
 ## The original 523 강화 결과 screen (UI/FloatingUi/Enchant_Result.csb) for a
 ## roll the world already committed and saved. It never rolls, pays or
 ## stores; source_main_enchant_window opens it over EnchantScene.
-## The client's own two-touch flow (user request 2026-11-27 "한 번 터치하세요가
-## 나온 뒤에 결과"), all from the scene's own clips and texts:
-##  1. Fx_Result_Start (5..25) then Fx_Result_StartLoop (26..90, repeating):
-##     the item slot, Fx_Seet_Loop/Label_Confilm "결과 확인" and
-##     Label_TouchScreen_B "화면을 터치하세요." (UIStaticTextData
-##     ENCHANT_RESULT\FX_SEET_LOOP\LABEL_CONFILM / LABEL_TOUCHSCREEN_B).
-##     The outcome is not on screen yet.
-##  2. A touch: Fx_Result_EndText (95..125) fades in Nd_TextSet (the stat
-##     lines) while Fx_Enchant_Result plays the outcome (Fx_Enchant_Success /
+## It never waits for a touch (user decision 2026-12-26 "강화확인창 없에라"; the
+## client asks "결과 확인" first and closes on another touch):
+##  1. Fx_Result_EndText (95..125) fades in Nd_TextSet (the stat lines) while
+##     Fx_Enchant_Result plays the outcome (Fx_Enchant_Success /
 ##     Fx_Enchant_SideEffect = 실패 / Fx_Enchant_Vaporize = 소실) with its
 ##     Enchant_Popup_Message banner (Success / Fail), and
 ##     Fx_Enchant_Result_Loop loops behind the slot (Fx_Success_Loop /
-##     Fx_SideEffect_Loop). Then Fx_Result_EndLoop (300..420, repeating)
-##     blinks Label_TouchScreen "화면을 터치하세요.".
-##  3. Another touch closes it. Nothing closes it by itself.
-## A touch while the outcome animates jumps to its settled state.
+##     Fx_SideEffect_Loop). Then Fx_Result_EndLoop (300..420) repeats.
+##  2. It closes by itself after SECONDS (다중 강화, with its many lines:
+##     SECONDS_MULTI), or at once on a touch. Dragging the lines starts the
+##     time again.
 ## TWILIGHT 근사: the stat line values (the client fills them from server
 ## packets not in the 523 tables); 다중 강화
 ## lists one line per target (+시작 → +결과).
@@ -30,8 +25,6 @@ const POPUP="UI/FloatingUi/Enchant_Popup_Message.csb"
 const SLOT="UI/CommonUi/Common_Slot.csb"
 const TEXT_SET="UI/FloatingUi/Enchant_Text_Set.csb"
 const TEXT_SET_SKILL="UI/FloatingUi/Enchant_Text_Set_Skill.csb"
-const WAIT_INTRO="Fx_Result_Start"
-const WAIT_LOOP="Fx_Result_StartLoop"
 const REVEAL="Fx_Result_EndText"
 const SETTLED_LOOP="Fx_Result_EndLoop"
 const P_FX="Fx_Enchant_Result"
@@ -39,6 +32,10 @@ const P_LOOP="Fx_Enchant_Result_Loop"
 const P_POPUP="Fx_Enchant_Result/Enchant_Popup_Message"
 const P_TEXT="Nd_TextSet/ScrollView/TextSet"
 const P_SLOT="Inventory_Slot"
+## Both of the scene's "화면을 터치하세요." and its "결과 확인": nothing is asked.
+const PROMPTS: Array[String]=["Label_TouchScreen","Fx_Seet_Loop"]
+const SECONDS: float=1.5
+const SECONDS_MULTI: float=3.0
 ## Enchant_Text_Set authors one 40 px line; further lines follow it (the
 ## enchant window's TEXT_PITCH).
 const TEXT_PITCH: float=30.0
@@ -53,7 +50,8 @@ signal finished
 ##  text, title, record, from, to, rows (Callable -> Array of {label,now,next})}
 var result: Dictionary={}
 var _steady: bool=false
-var _waiting: bool=false
+## Counts the closing timers: only the latest one closes.
+var _clock: int=0
 var _held: bool=false
 var _queue: Array[String]=[]
 var _banner: Node2D
@@ -81,7 +79,6 @@ func open(parent: Node, outcome: Dictionary, settings: Dictionary={}) -> Diction
 	if is_open():return _fail("source_enchant_result_already_open")
 	result=outcome.duplicate()
 	_steady=bool(settings.get("reduced_motion",false)) or float(settings.get("impact_intensity",1.0))<=0.0
-	_waiting=true
 	_held=false
 	_queue=[]
 	_banner=null
@@ -90,17 +87,11 @@ func open(parent: Node, outcome: Dictionary, settings: Dictionary={}) -> Diction
 	var built: Dictionary=open_window(parent)
 	if not built.get("ok",false):return built
 	_scene.z_index=190
-	for clip: String in [WAIT_INTRO,WAIT_LOOP,REVEAL,SETTLED_LOOP]:
+	for clip: String in [REVEAL,SETTLED_LOOP]:
 		if _clip_range(_scene,clip).is_empty():
 			close()
 			return _fail("source_enchant_result_clip_missing")
-	if _steady:
-		_settle(_scene,WAIT_LOOP)
-	else:
-		_scene.play(WAIT_INTRO,false)
-		_queue=[WAIT_LOOP]
-		_tree_ref=weakref(parent.get_tree())
-		parent.get_tree().process_frame.connect(_after_frame)
+	_tree_ref=weakref(parent.get_tree())
 	# Input coverage only; every visible pixel and text is the source scene.
 	var input:=Control.new()
 	input.name="EnchantResultScreenTouch"
@@ -109,6 +100,9 @@ func open(parent: Node, outcome: Dictionary, settings: Dictionary={}) -> Diction
 	input.size=Vector2(3600,2400)
 	input.gui_input.connect(_touch.bind(input))
 	_scene.add_child(input)
+	# The list with the new stats follows this call within the frame.
+	_reveal.call_deferred()
+	_count_down()
 	return built
 
 func _spec() -> Dictionary:
@@ -128,13 +122,16 @@ func _spec() -> Dictionary:
 
 func _fill(root: Node2D, out: Dictionary) -> Dictionary:
 	pictures=0
-	# The outcome layers rest hidden until the touch (their authored rest
-	# frames would show the result early). Fx_Enchant_Result.csb has an inner
+	# The outcome layers rest hidden until their clips start (their authored
+	# rest frames are another moment). Fx_Enchant_Result.csb has an inner
 	# node of the same name, so only the scene's own top-level node is used.
 	for name: String in [P_FX,P_LOOP]:
 		var top: Dictionary=_top(root,out,name)
 		if not top.get("ok",false):return _fail("source_enchant_result_layer_missing")
 		(top.node as Node2D).visible=false
+	for name: String in PROMPTS:
+		var prompt: Dictionary=_top(root,out,name)
+		if prompt.get("ok",false):root.set_bound_visible(prompt.offset,false)
 	var record: Dictionary=result.get("record",{}) if result.get("record") is Dictionary else {}
 	if record.is_empty():return {"ok":true}
 	var icon: Dictionary=_locate(root,out,P_SLOT+"/Sp_IconSample")
@@ -148,29 +145,28 @@ static func _level_text(level: int) -> String:
 
 ## --- Flow ---------------------------------------------------------------------
 
-func is_waiting() -> bool:
-	return is_open() and _waiting
-
-func is_revealed() -> bool:
-	return is_open() and not _waiting
-
 func is_held() -> bool:
 	return is_open() and _held
 
-## {waiting, revealed, held, clip}
+## {held, clip}
 func phase() -> Dictionary:
 	var status: Dictionary=_scene.playback_status() if is_open() else {}
-	return {"waiting":is_waiting(),"revealed":is_revealed(),"held":is_held(),"clip":str(status.get("clip",""))}
+	return {"held":is_held(),"clip":str(status.get("clip",""))}
 
-## One touch: prompt -> outcome, running outcome -> settled, settled -> close.
-func advance_or_dismiss() -> void:
-	if not is_open():return
-	if _held:_close_requested()
-	elif _waiting:_reveal()
-	else:_hold()
+func seconds() -> float:
+	return SECONDS_MULTI if result.get("multi",false) else SECONDS
+
+func _count_down() -> void:
+	var tree: Variant=_tree_ref.get_ref() if _tree_ref!=null else null
+	if not is_instance_valid(tree):return
+	_clock+=1
+	tree.create_timer(seconds(),true).timeout.connect(_time_up.bind(_clock))
+
+func _time_up(clock: int) -> void:
+	if is_open() and clock==_clock and not _pressed:_close_requested()
 
 func _reveal() -> void:
-	_waiting=false
+	if not is_open():return
 	_fill_rows()
 	var amount: Dictionary=_locate(_scene,_out,P_SLOT+"/Text_Amount")
 	if amount.get("ok",false):
@@ -194,11 +190,12 @@ func _reveal() -> void:
 		return
 	_queue=[SETTLED_LOOP]
 	_scene.play(REVEAL,false)
+	var tree: Variant=_tree_ref.get_ref() if _tree_ref!=null else null
+	if is_instance_valid(tree) and not tree.process_frame.is_connected(_after_frame):tree.process_frame.connect(_after_frame)
 
 ## The outcome is settled: stat lines opaque, banner on its opaque key and
-## the closing prompt loop running (reduced motion: its first frame).
+## the closing loop running (reduced motion: its first frame).
 func _hold() -> void:
-	_waiting=false
 	_queue=[]
 	_settle(_scene,REVEAL)
 	_hold_banner()
@@ -219,16 +216,16 @@ func _after_frame() -> void:
 	if not is_open():
 		_stop_checking()
 		return
-	if not _waiting and not _banner_held and is_instance_valid(_banner) and not _banner.playback_status().playing:_hold_banner()
+	if not _banner_held and is_instance_valid(_banner) and not _banner.playback_status().playing:_hold_banner()
 	if _scene.playback_status().playing:return
 	if _queue.is_empty():
-		if not _waiting and not _held:_hold()
+		if not _held:_hold()
 		return
 	var next: String=_queue.pop_front()
 	if next==SETTLED_LOOP:
 		_hold()
 		return
-	_scene.play(next,next==WAIT_LOOP)
+	_scene.play(next,false)
 
 ## The top-level node `name` of the mounted Enchant_Result (not a nested
 ## scene's node of the same name).
@@ -348,16 +345,18 @@ func _touch(event: InputEvent, input: Control) -> void:
 			_drag=0.0
 		elif _pressed:
 			_pressed=false
-			if _drag<8.0:advance_or_dismiss()
+			if _drag<8.0:_close_requested()
+			else:_count_down()
 
 func _stop_checking() -> void:
 	var tree: Variant=_tree_ref.get_ref() if _tree_ref!=null else null
 	if is_instance_valid(tree) and tree.process_frame.is_connected(_after_frame):
 		tree.process_frame.disconnect(_after_frame)
-	_tree_ref=null
 
 func close() -> void:
 	_stop_checking()
+	_tree_ref=null
+	_clock+=1
 	_banner=null
 	_lines=null
 	super.close()

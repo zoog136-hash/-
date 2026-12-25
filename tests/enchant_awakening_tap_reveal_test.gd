@@ -1,16 +1,16 @@
 extends SceneTree
-## User request 2026-11-27 "각성·강화 결과 확인창은 '한 번 터치하세요'가 나온 뒤에
-## 결과가 나오게 해": the original two-touch result flow.
+## 강화 and 각성 results.
 ##  - 강화 (단일·다중): the original 강화 결과 screen (Enchant_Result.csb) opens
-##    on "결과 확인 / 화면을 터치하세요."; a touch reveals the committed
-##    outcome (Fx_Enchant_Result, Enchant_Popup_Message banner, stat lines);
-##    the next touch closes it. No timer closes it; no 강화 확인 dialog.
+##    on the committed outcome (Fx_Enchant_Result, Enchant_Popup_Message
+##    banner, stat lines) and closes by itself, or at once on a touch (user
+##    decision 2026-12-26 "강화확인창 없에라"). The second touch of a double tap
+##    rolls nothing.
 ##  - 각성 (변신·인형·성물 옵션 각성, 스킬 각성: all present through
 ##    Change_Upgrade_Skill_Awaken.csb): Start / Fx_Loop with Panel_Touch
 ##    "화면을 터치해 주세요." first; a touch plays Fx_Touch_Active and the
 ##    committed branch; the next touch closes it.
 ## Always (no original files): both state machines on opaque player doubles,
-## the enchant window's routing and the absence of timers.
+## the enchant window's routing.
 ## With an original UI pack (TWILIGHT_TAP_REVEAL_UI=<main_pack dir>, a pack
 ## with Enchant_Result such as ui46): actual Main, real enchant transactions
 ## (single and 다중) and the actual awakening result scene, by real touches.
@@ -103,9 +103,9 @@ func _initialize() -> void:
 func _run() -> void:
 	_awakening_flow(false)
 	_awakening_flow(true)
-	_screen_flow(false,"success")
-	_screen_flow(false,"destroy")
-	_screen_flow(true,"decrease")
+	await _screen_flow(false,"success")
+	await _screen_flow(false,"destroy")
+	await _screen_flow(true,"decrease")
 	await _window_routing()
 	_sources()
 	var ui: String=OS.get_environment("TWILIGHT_TAP_REVEAL_UI")
@@ -169,32 +169,23 @@ func _screen_flow(steady: bool, outcome: String) -> void:
 	root.add_child(scene)
 	screen._scene=scene
 	screen._steady=steady
-	screen._waiting=true
+	screen._tree_ref=weakref(self)
 	screen.result={"kind":"success" if outcome=="success" else "fail","outcome":outcome,"text":"t","from":3,"to":4}
 	var closed: Dictionary={"n":0}
 	screen.finished.connect(func() -> void: closed.n+=1)
 	var tag: String=("reduced motion " if steady else "")+outcome+": "
+	screen._reveal()
+	screen._count_down()
 	if not steady:
-		scene.play(RESULT_SCREEN.WAIT_INTRO,false)
-		screen._queue.assign([RESULT_SCREEN.WAIT_LOOP])
-		scene.finish()
-		screen._after_frame()
-		check(scene.clip=="Fx_Result_StartLoop" and scene.repeat,tag+"결과 확인 / 화면을 터치하세요 loop after the entrance")
-		for i: int in range(500):screen._after_frame()
-		check(screen.is_waiting() and not screen.is_held(),tag+"it waits for the touch (no timer)")
-	else:
-		RESULT_SCREEN._settle(scene,RESULT_SCREEN.WAIT_LOOP)
-		check(scene.frame==90.0,tag+"the prompt loop's settled frame")
-	screen.advance_or_dismiss()
-	check(screen.is_revealed(),tag+"one touch reveals")
-	if not steady:
-		check(scene.clip=="Fx_Result_EndText" and not screen.is_held(),tag+"the reveal plays Fx_Result_EndText")
+		check(scene.clip=="Fx_Result_EndText" and not screen.is_held(),tag+"it opens on the outcome: Fx_Result_EndText")
 		scene.finish();screen._after_frame()
-	check(screen.is_held() and scene.clip==("Fx_Result_EndLoop" if not steady else scene.clip),tag+"the settled outcome waits with its closing prompt")
+	check(screen.is_held() and scene.clip==("Fx_Result_EndLoop" if not steady else scene.clip),tag+"the settled outcome")
 	for i: int in range(500):screen._after_frame()
-	check(screen.is_open() and int(closed.n)==0,tag+"the outcome does not close by itself")
-	screen.advance_or_dismiss()
-	check(not screen.is_open() and int(closed.n)==1,tag+"the second touch closes it once")
+	check(screen.is_open() and int(closed.n)==0,tag+"it stays until its time is up")
+	screen._time_up(screen._clock-1)
+	check(screen.is_open(),tag+"an older timer closes nothing")
+	await create_timer(RESULT_SCREEN.SECONDS+0.1).timeout
+	check(not screen.is_open() and int(closed.n)==1,tag+"then it closes by itself, once")
 
 ## The enchant window hands every committed roll to the 강화 결과 screen
 ## (single: one outcome; 다중: one line per target) without a confirmation,
@@ -252,7 +243,8 @@ func _window_routing() -> void:
 func _sources() -> void:
 	for path: String in ["res://scripts/ui/original_ui/source_main_enchant_result_window.gd","res://scripts/ui/original_ui/source_main_awakening_result_window.gd"]:
 		var text: String=FileAccess.get_file_as_string(path)
-		check(not text.contains("create_timer") and not text.contains("confirm_action"),"no timer or confirmation in "+path.get_file())
+		check(not text.contains("confirm_action"),"no confirmation in "+path.get_file())
+		check(path.contains("enchant") or not text.contains("create_timer"),"no timer in "+path.get_file())
 	check(RESULT_SCREEN.new().required_members().has("UI/FloatingUi/Enchant_Result.csb"),"the screen needs the original Enchant_Result scene")
 
 ## --- Actual Main with an original UI pack --------------------------------------
@@ -440,38 +432,28 @@ func _enchant(world: Node, hud: Node, controller: Node) -> void:
 	check(int(world.inventory.get(scroll,0))==scrolls-1 and saved is Dictionary and int(saved.inventory.get(scroll,0))==scrolls-1,"the roll is committed and saved before the result shows")
 	var level_after: int=int(world.item_instances.get(id,{}).get("level",-1))
 	await _beam(window,screen,"single: ")
-	if not check(screen.is_open() and screen.is_waiting(),"the 강화 결과 screen opens on its touch prompt: "+window.presentation_problem()+" "+str(screen.last_result)):return
-	await _frames(40)
-	var confirm: Array=_text(screen,"Fx_Seet_Loop/Label_Confilm")
-	var prompt: Array=_text(screen,"Fx_Seet_Loop/Label_TouchScreen_B")
-	check(confirm[0]=="결과 확인" and confirm[1],"결과 확인 is shown: "+str(confirm))
-	check(prompt[0]=="화면을 터치하세요.","the original prompt 화면을 터치하세요.: "+str(prompt))
+	if not check(screen.is_open(),"the 강화 결과 screen opens: "+window.presentation_problem()+" "+str(screen.last_result)):return
+	var opened: int=Time.get_ticks_msec()
+	check(not _shown(screen,"Fx_Seet_Loop/Label_Confilm") and not _shown(screen,"Fx_Seet_Loop/Label_TouchScreen_B") and not _shown(screen,"Label_TouchScreen"),"no 결과 확인 and no 화면을 터치하세요")
 	var kind: String="Success" if level_after>level_before else "Fail"
-	var banner: Array=_text(screen,"Enchant_Popup_Message/Set/EnChant_"+kind+"/Text_Item")
-	check(not banner[1] and not _shown(screen,"Fx_Enchant_Result") and not _shown(screen,"Nd_TextSet/ScrollView/TextSet/Text_List_1"),"the outcome is not on screen before the touch: "+str(banner))
-	await _frames(240)
-	check(screen.is_waiting() and window.is_presenting(),"it keeps waiting (no timer)")
 	var input: Control=screen._scene.get_node("EnchantResultScreenTouch")
-	await _tap(_center(input))
-	check(screen.is_revealed(),"a touch reveals the outcome")
 	for i: int in range(240):
 		if screen.is_held():break
 		await process_frame
-	await _frames(30)
-	banner=_text(screen,"Enchant_Popup_Message/Set/EnChant_"+kind+"/Text_Item")
+	var banner: Array=_text(screen,"Enchant_Popup_Message/Set/EnChant_"+kind+"/Text_Item")
 	var line: Array=_text(screen,"Nd_TextSet/ScrollView/TextSet/Text_List_1_Value")
-	var closing: Array=_text(screen,"Label_TouchScreen")
 	check(screen.is_held() and banner[1] and not str(banner[0]).is_empty() and not str(banner[0]).contains("원본#"),"the committed outcome banner shows: "+str(banner))
 	check(screen.result.get("problems",[]).is_empty() and _shown(screen,"Fx_Enchant_Result"),"the original outcome effect plays: "+str(screen.result.get("problems",[])))
 	check(line[1] and str(line[0])==("소실" if level_after<0 else ("+%d" % level_after if level_after>0 else "+0")),"the stat line shows the saved level: "+str(line)+" level %d->%d" % [level_before,level_after])
-	check(closing[0]=="화면을 터치하세요.","the closing prompt is the original text: "+str(closing))
 	evidence["single"]={"level":[level_before,level_after],"banner":banner[0],"rows":screen.result.get("shown_rows",[]).size()}
-	await _frames(240)
-	check(screen.is_open() and window.is_presenting(),"the outcome stays (no auto close)")
 	var rng: int=world.rng.state
-	await _tap(_center(input))
-	await _frames(4)
-	check(not screen.is_open() and not window.is_presenting() and world.rng.state==rng,"the second touch closes it without another roll")
+	while screen.is_open() and Time.get_ticks_msec()-opened<5000:await process_frame
+	var stood: float=float(Time.get_ticks_msec()-opened)/1000.0
+	evidence["single"]["seconds"]=stood
+	check(not screen.is_open() and not window.is_presenting() and world.rng.state==rng and stood>1.0,"it closes by itself without a roll: %.2f s" % stood)
+	await _unguarded()
+	await _double_tap(world,window,screen,scroll,safe,chosen,scroll_ref)
+	await _unguarded()
 	# 다중 강화 by touches, from the 안전 구간's last level: only then does it
 	# end on the result screen (the single roll's own rule).
 	for uid: String in world.item_instances:
@@ -508,11 +490,8 @@ func _enchant(world: Node, hud: Node, controller: Node) -> void:
 		await process_frame
 	await _frames(4)
 	check(not window.running() and int(world.inventory.get(scroll,0))<scrolls,"다중 강화 rolls to its end and spends scrolls")
-	if not check(screen.is_open() and screen.is_waiting() and screen.result.get("multi",false),"다중 강화 opens the same screen on its touch prompt: "+str(window.last_series).left(300)):return
-	await _frames(120)
-	check(screen.is_waiting(),"다중 강화 result waits for the touch")
+	if not check(screen.is_open() and screen.result.get("multi",false),"다중 강화 opens the same screen: "+str(window.last_series).left(300)):return
 	input=screen._scene.get_node("EnchantResultScreenTouch")
-	await _tap(_center(input))
 	for i: int in range(240):
 		if screen.is_held():break
 		await process_frame
@@ -521,9 +500,60 @@ func _enchant(world: Node, hud: Node, controller: Node) -> void:
 	evidence["multi"]={"rows":rows,"text":screen.result.get("text","")}
 	await _tap(_center(input))
 	await _frames(4)
-	check(not screen.is_open() and not window.is_presenting(),"the second touch closes the 다중 강화 result")
+	check(not screen.is_open() and not window.is_presenting(),"one touch closes the 다중 강화 result")
 	controller.close_enchant_window()
 	await _frames(2)
+
+func _unguarded() -> void:
+	for i: int in range(600):
+		if root.find_children("TouchGuard*","Node",true,false).is_empty():return
+		await process_frame
+	check(false,"the guard leaves by itself")
+
+## The next roll succeeds, so the item stays for what follows.
+func _lucky(world: Node) -> void:
+	for value: int in range(1,100000):
+		world.rng.seed=value
+		if world.rng.randf_range(0.0,100.0)<1.0:
+			world.rng.seed=value
+			return
+
+## A quick double tap where 강화 시작 lies under the result screen: the first
+## closes the screen, the second one must not roll again.
+func _double_tap(world: Node, window: RefCounted, screen: RefCounted, scroll: String, safe: int, chosen: String, scroll_ref: String) -> void:
+	var id: String=str(world._parse_enhancement_target(chosen).get("id",""))
+	if not world.item_instances.has(id):
+		for uid: String in world.item_instances:
+			if int(world.item_instances[uid].get("record",{}).get("source_item_class_id",0))==27:id=uid
+	world.item_instances[id]["level"]=safe
+	world._on_inventory_item_activated(scroll_ref)
+	await _frames(4)
+	window.select_target(str(world.item_instances[id].name)+"@@@"+id)
+	await _frames(2)
+	var NamedTree=preload("res://scripts/ui/original_ui/source_main_named_tree.gd")
+	var start: Dictionary=NamedTree.locate(window._scene,window._last_out,"Nd_Enchant_Btn/Nd_Enchant/Btn_Enchant")
+	var at: Vector2=_center(start.player.source_nodes[start.offset].get_meta("source_button").get("_input_area"))
+	_lucky(world)
+	await _tap(at)
+	for i: int in range(1200):
+		if screen.is_open():break
+		await process_frame
+	if not check(screen.is_open(),"a roll for the double tap opens the screen"):return
+	# The stronger item stays selected: without the guard the second tap would roll.
+	var scrolls: int=int(world.inventory.get(scroll,0))
+	await _tap(at)
+	check(not screen.is_open(),"the first tap closes the screen")
+	await _tap(at)
+	await _frames(6)
+	var held: int=int(world.item_instances[id].get("level",0))
+	check(int(world.inventory.get(scroll,0))==scrolls and held==safe+1 and not window.is_presenting(),"the second tap of a double tap rolls nothing: %s" % str([scrolls,int(world.inventory.get(scroll,0)),held,window.is_presenting(),window._presentation]))
+	await _unguarded()
+	check(not window.selected().is_empty(),"the item stays selected")
+	_lucky(world)
+	await _tap(at)
+	check(int(world.inventory.get(scroll,0))==scrolls-1,"after it a tap on 강화 시작 rolls again")
+	window.end_presentation()
+	await _frames(4)
 
 func _awakening(world: Node, hud: Node, controller: Node, success: bool) -> void:
 	var card: Dictionary={"name":"데스나이트","grade":"영웅","category":"변신"}

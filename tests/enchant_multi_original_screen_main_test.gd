@@ -466,9 +466,6 @@ func world_changes() -> void:
 	# ShowEnchnatEffectLevel on, enchant_screen_rule_main_test).
 	window.present("success","다중 강화 중단 · 목표 달성 1/6",window._multi_detail(world.hud,before,window.last_series))
 	await frames(30)
-	for touch: int in 2:
-		window.result_screen().advance_or_dismiss()
-		await frames(10)
 	await shot("12 결과")
 	var screen: RefCounted=window.result_screen()
 	var last: Node2D=screen._lines.get_children().filter(func(node: Node) -> bool: return node is Node2D)[-1]
