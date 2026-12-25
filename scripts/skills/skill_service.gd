@@ -388,6 +388,7 @@ const SCYTHE_TYPE := 84
 ## Whether this original counter (InvokeOption `option_id` of a monster) is
 ## avoided: CounterBarrierEvadePercent, IgnoreCounterBarrierProbability.
 func counter_avoided(option_id: int) -> bool:
+	if local_runtime.riposte.passes(option_id): return true
 	var worn: Dictionary = hit_stats()
 	var percent: float = float(worn.get("counterEvadePct", 0)) + float(worn.get("counterIgnore%d" % option_id, 0)) if not worn.is_empty() else 0.0
 	return percent > 0.0 and world.rng.randf() * 100.0 < percent
@@ -3237,6 +3238,7 @@ func incoming_damage(attacker: TwilightMonster, kind: String, amount: int) -> in
 	if kind == "ranged": reduction += stat("rangedReduction")
 	var result := maxi(0, int(amount * multiplier) - int(reduction))
 	if kind != "magic": result = int(result * (1 - clampf(stat("physicalResistance") / 100.0,0,.8)))
+	result = local_runtime.riposte.incoming(attacker, kind, result)
 	estimated_nodes.incoming(result, attacker)
 	# Convert before the triggering hit is applied, including lethal damage.
 	summons.intercept(result)
