@@ -254,7 +254,8 @@ themselves at the first start. Bake a new archive, or pass
 The release may hold a base seed that phones already have, with its ZIPs
 unchanged and first, and then a ZIP of only the products that are new or whose
 contents changed. A later ZIP replaces the earlier contents of a name; the
-same contents in two ZIPs are refused. Together they must hold every product
+same contents in two ZIPs are refused, and so is a ZIP whose products are not
+the ones its index lists. Together they must hold every product
 of the commit, or the seal is refused as above. The proof lists each name once,
 in the ZIP that holds its current contents, because the game rejects a proof
 that lists a name twice.

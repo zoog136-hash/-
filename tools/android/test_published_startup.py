@@ -136,6 +136,38 @@ class PublishedStartupTests(PublishedArchiveFixture):
         with self.assertRaises(FileNotFoundError):
             published.published_archives(raw, self.root, "startup-523.1187")
 
+    def test_an_archive_whose_products_differ_from_its_index_is_refused(self):
+        _, raw = self.with_changed({"optional_fixture": b"new contents"})
+        path = self.root / "twilight523-startup-02.zip"
+        with ZipFile(path) as zipped:
+            good = {name: zipped.read(name) for name in zipped.namelist()}
+        member = "data/optional_fixture/0"
+        for label, members, problem in (
+                ("same", good, ""),
+                ("other bytes", {**good, member: b"old contents"}, "product differs from its index: optional_fixture"),
+                ("short", {**good, member: b"new"}, "lacks the listed product: optional_fixture"),
+                ("missing", {name: data for name, data in good.items() if name != member}, "lacks the listed product: optional_fixture"),
+                ("unlisted", {**good, "data/other/0": b"x"}, "does not list"),
+        ):
+            with self.subTest(label):
+                with ZipFile(path, "w") as zipped:
+                    for name, data in members.items():
+                        zipped.writestr(name, data)
+                receipt = json.loads(raw)
+                receipt["archives"][1].update(archive_bytes=path.stat().st_size, archive_sha256=ota.sha256(path))
+                if problem:
+                    with self.assertRaisesRegex(ValueError, problem):
+                        published.published_archives(ota.encode(receipt), self.root, "startup-523.1187")
+                else:
+                    published.published_archives(ota.encode(receipt), self.root, "startup-523.1187")
+
+    def test_the_count_limit_counts_each_name_once(self):
+        _, raw = self.with_changed({"optional_fixture": b"new contents"})
+        with patch.object(ota, "MAX_FILES", len(self.rows)):
+            published.published_archives(raw, self.root, "startup-523.1187")
+        with patch.object(ota, "MAX_FILES", len(self.rows) - 1), self.assertRaisesRegex(ValueError, "incomplete or oversized"):
+            published.published_archives(raw, self.root, "startup-523.1187")
+
     def test_replaced_contents_do_not_count_towards_the_size_limit(self):
         _, raw = self.with_changed({"optional_fixture": b"new contents"})
         together = sum(row["bytes"] for name, row in self.rows.items() if name != "optional_fixture") + len(b"new contents")

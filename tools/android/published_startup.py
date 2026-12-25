@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -13,7 +14,7 @@ from zipfile import BadZipFile, ZipFile
 
 import startup_ota as ota
 from build_startup_bake_reuse import approved_indexes, read_pinned_archive, read_verified_cache
-from build_startup_bakes import REQUIRED
+from build_startup_bakes import CHUNK, INDEX, REQUIRED
 
 SCHEMA = "twilight.current523.published-seed-reuse.v1"
 TAG = re.compile(r"startup-523\.[1-9][0-9]{0,7}")
@@ -71,6 +72,28 @@ def named_addon(name, report, raw):
     return check_addon({"name": name, "files": [part.get("file") if isinstance(part, dict) else None for part in report["parts"]]})
 
 
+def check_payloads(path, files):
+    """The stored bytes of every product are the ones the index lists, in the
+    pieces the installer reads, and the archive holds nothing else."""
+    with ZipFile(path) as bundle:
+        members = {item.filename: item for item in bundle.infolist()}
+        expected = {INDEX}
+        for name, row in files.items():
+            length = row.get("stored_bytes", row["bytes"])
+            digest = hashlib.sha256()
+            for part in range((length + CHUNK - 1) // CHUNK):
+                member = f"data/{name}/{part}"
+                expected.add(member)
+                size = min(CHUNK, length - part * CHUNK)
+                if member not in members or members[member].file_size != size:
+                    raise ValueError(f"startup archive lacks the listed product: {name}")
+                digest.update(bundle.read(members[member]))
+            if digest.hexdigest() != row.get("stored_sha256", row["sha256"]):
+                raise ValueError(f"startup archive product differs from its index: {name}")
+        if members.keys() != expected or len(bundle.infolist()) != len(expected):
+            raise ValueError("startup archive holds members its index does not list")
+
+
 def merged_archives(indexes):
     """What the archives hold together. A later archive (the changed products
     of a base seed that phones already have) replaces the earlier contents of a
@@ -100,6 +123,7 @@ def published_archives(raw, directory, tag, addon=None):
     for position, archive in enumerate(pin["archives"], 1):
         path = directory / f"twilight523-startup-{position:02d}.zip"
         index, files = read_pinned_archive(path, archive)
+        check_payloads(path, files)
         indexes[index] = files
     # The game counts the rows of the proof: one per name, not the replaced ones.
     merged = merged_archives(indexes)
