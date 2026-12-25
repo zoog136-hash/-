@@ -1940,7 +1940,9 @@ const KEPT_REFERENCE_FIELDS: Array[String] = ["reference_visual523","reference_b
 ## to the end of the chain and the original sprite row. The record keeps its
 ## identity (id, name, class, learning). A spell whose effects have no receiver
 ## changes the row's own numbers only, leaves the base effect and returns false.
-func replace_cast(record: Dictionary, spell_id: int, swap: Dictionary, job: String) -> bool:
+## `stage`: a follow-up opened by the cast before it, not a tier in its place;
+## it has the status of its own rows or none (쇼크 스턴 55434 -> 55664).
+func replace_cast(record: Dictionary, spell_id: int, swap: Dictionary, job: String, stage: bool = false) -> bool:
 	var row: Dictionary = SOURCE_ROWS.row("SpellClass", spell_id)
 	if row.is_empty() or row.get("TestSpell") != false: return false
 	var spec: Dictionary = placed_cast(row, swap)
@@ -1990,7 +1992,7 @@ func replace_cast(record: Dictionary, spell_id: int, swap: Dictionary, job: Stri
 		return false
 	var host: bool = mode in ORIGINAL_DAMAGE_MODES and not record.has("source_approx523_active") and not record.has("approx_child") and not bool(record.get("reference_approx523",false)) and _host_replaceable(child, mode, record)
 	var kept_status: Dictionary = {}
-	if mode == "status":
+	if mode == "status" and not stage:
 		for key: String in STATUS_FIELDS:
 			if record.has(key): kept_status[key] = record[key]
 	# 썬더 아머 70141 -> 70161: its defence is in InvokeOption rows that are not
@@ -2053,7 +2055,7 @@ func _replace_hit(record: Dictionary, child: Dictionary, mode: String, row: Dict
 	if str(node.get("effect","")) == "debuff" and not str(node.get("status","")).is_empty() and not node.has("requires") and not node.has("wait") and not node.has("pc_area") and not node.has("on_expire"):
 		_write_status(record, node, node.get("modifiers",{}).duplicate(true))
 		node = node.get("next",{})
-	elif cursor.is_empty(): record.merge(kept_status, true) # no status in the whole chain: the base status stays
+	elif cursor.is_empty() and not kept_status.is_empty(): record.merge(kept_status, true) # no status in the whole chain: the base status stays
 	elif mode == "status": record["mode"] = "attack"
 	if not node.is_empty(): record["approx_tail523"] = node.duplicate(true)
 

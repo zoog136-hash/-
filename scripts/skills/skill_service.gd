@@ -916,7 +916,7 @@ func _open_stage(skill: Dictionary, spell_id: int, rest: Array, by_hand: bool = 
 	# Without an effect of its own it would repeat the base cast (a condition
 	# node). A stage can also be a buff on oneself
 	# (팬텀 블레이드(베테랑) 55744).
-	if not source523.replace_cast(next, spell_id, catalog.spell_swaps(), str(world.job_class)): return
+	if not source523.replace_cast(next, spell_id, catalog.spell_swaps(), str(world.job_class), true): return
 	var acts: bool = next.has("approx_child") or next.has("source_damage_dice") if next.mode in ["attack", "status"] else next.mode == "buff" and next.has("duration")
 	if not acts: return
 	attack_forms.fill_stage(next, spell_id)
