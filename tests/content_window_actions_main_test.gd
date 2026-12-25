@@ -140,10 +140,12 @@ func guardian() -> void:
 	world.inventory["수호석"] = 20
 	world.mark_ownership_changed()
 	await open("guardians")
-	if not await press("_slot_pressed", "source523_2022") or not await press("_info_ok") or not await press("_accept"): return
+	if not await press("_slot_pressed", "source523_2022") or not await press("_info_ok"): return
 	await frames(60)
 	var find: Object = hud.original_main_ui_controller.feature_window("guardian_find")
 	if not check(find != null and find.is_open(), "수호성 찾기 opens"): return
+	# 활성화 pays nothing and asks nothing; each card asks before it is paid.
+	check(int(world.inventory.get("수호석", 0)) == 20 and buttons(hud, "_accept", "", []).is_empty(), "활성화 opens the cards at once and takes no 수호석: %d" % int(world.inventory.get("수호석", 0)))
 	if not await press("_pick") or not await press("_accept"): return
 	await frames(60)
 	if not check(find.is_open() and find.stage == "result", "a card gives its result"): return

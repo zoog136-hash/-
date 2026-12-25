@@ -10,6 +10,7 @@ var failures: Array[String]=[]
 var checks: int=0
 
 class FakeRuntime extends RefCounted:
+	var save_blocked: bool=false
 	var stones: Array[Dictionary]=[]
 	func contract() -> Dictionary:
 		return {"groups":{3:{"id":3,"tower_contents_id":1053},103:{"id":103,"tower_contents_id":1063},143:{"id":143,"tower_contents_id":1073}},
@@ -34,6 +35,12 @@ class FakeRuntime extends RefCounted:
 	func equip(id: String, index: int) -> Dictionary:
 		equipped=[id,index]
 		return {"ok":true}
+
+## A pack with or without the 분해 scenes (추가 팩 a9), whatever this one has.
+class PackWindow extends "res://scripts/ui/original_ui/source_main_domination_stone_window.gd":
+	var older: bool=false
+	func _dismantle_pack() -> bool:
+		return not older and super._dismantle_pack()
 
 class FakeWorld extends Node:
 	var domination_stones: RefCounted
@@ -114,7 +121,7 @@ func _real_pack(pack_dir: String) -> void:
 	root.add_child(world)
 	var parent:=Node2D.new()
 	root.add_child(parent)
-	var window=WINDOW.new()
+	var window:=PackWindow.new()
 	check(window.configure(pack,hud).get("ok",false),"window configures")
 	window._tab="fusion"
 	var opened: Dictionary=window.open(parent,world)
@@ -127,9 +134,13 @@ func _real_pack(pack_dir: String) -> void:
 	check(is_same(window._scene,built) and mark.player.source_nodes[mark.offset].visible,"the press marks the stone in the built window")
 	window._select_inventory_tab("Btn_Faith")
 	check(int(window.last_result.get("filled",{}).get("inventory",{}).get("stones",-1))==2,"the 신념 tab lists its stones")
-	if not pack.manifest.scenes.has(WINDOW.TAB_DISMANTLE):
-		var refused: Dictionary=window._dismantle()
-		check(refused.get("error")=="domination_dismantle_pack_missing" and window._tab=="fusion" and window._fusion==["2"],"an older UI pack retains the open fusion screen and registration")
+	window.older=true
+	var refused: Dictionary=window._dismantle()
+	check(refused.get("error")=="domination_dismantle_pack_missing" and window._tab=="fusion" and window._fusion==["2"],"an older UI pack retains the open fusion screen and registration")
+	window.older=false
+	var dismantle: Dictionary=window._dismantle()
+	if dismantle.get("error","")!="domination_dismantle_pack_missing":
+		check(dismantle.get("ok",false) and window._tab=="dismantle","the 분해 tab opens when the pack has its scenes: "+str(dismantle).left(300))
 	# 지배석: a stone slot opens the inventory; the tapped stone goes there.
 	window._inventory_tab="Btn_All"
 	window._select_tab("power")
