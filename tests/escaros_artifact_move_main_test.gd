@@ -154,6 +154,16 @@ func by_touch(artifact: Dictionary, box_of: Dictionary) -> void:
 	moves._refresh()
 	check(not (button.get_node("Seconds") as Label).text.is_empty(), "the button counts the seconds")
 
+## What the player stood in when the longest wait ended: a stun or hold of the
+## field's monsters, a running attack, or none of these.
+func _standing(began: int) -> Dictionary:
+	var near: Array = []
+	for monster: Node in world.monsters_root.get_children():
+		if monster is TwilightMonster and not monster.dead: near.append([roundi(monster.global_position.distance_to(world.player.global_position)), str(monster.monster_name)])
+	near.sort_custom(func(a: Array, b: Array) -> bool: return a[0] < b[0])
+	return {"at_ms":Time.get_ticks_msec() - began, "stun":world.player.stun_remaining, "hold":world.player.hold_remaining, "fear":world.player.fear_remaining,
+		"locked":world.player.movement_locked, "blocked":world.player.source_523_movement_blocked, "path":world.player.click_path.size(), "attack":int(world.pending_attack.get("id", 0)), "near":near.slice(0, 3)}
+
 ## AUTO stays on over the move and does not stand still or walk back.
 func with_auto(artifact: Dictionary, box_of: Dictionary) -> void:
 	world.player.set_auto_enabled(true)
@@ -170,6 +180,7 @@ func with_auto(artifact: Dictionary, box_of: Dictionary) -> void:
 	var began: int = Time.get_ticks_msec()
 	var since: int = began
 	var longest: int = 0
+	var stood: Dictionary = {}
 	while Time.get_ticks_msec() - began < 15000:
 		world.hp = world.max_hp
 		await process_frame
@@ -177,7 +188,9 @@ func with_auto(artifact: Dictionary, box_of: Dictionary) -> void:
 			anchor = world.player.global_position
 			hits = world.player_attacks_landed
 			since = Time.get_ticks_msec()
-		longest = maxi(longest, Time.get_ticks_msec() - since)
-	evidence["auto"] = {"longest_still_ms":longest, "attacks":hits, "from_landing_px":roundi(world.player.global_position.distance_to(landed))}
-	check(longest < 5000, "AUTO goes on from there (still %d ms)" % longest)
+		if Time.get_ticks_msec() - since > longest:
+			longest = Time.get_ticks_msec() - since
+			if longest > 1000: stood = _standing(began)
+	evidence["auto"] = {"longest_still_ms":longest, "stood":stood, "attacks":hits, "from_landing_px":roundi(world.player.global_position.distance_to(landed))}
+	check(longest < 5000, "AUTO goes on from there (still %d ms: %s)" % [longest, str(stood)])
 	world.player.set_auto_enabled(false)
