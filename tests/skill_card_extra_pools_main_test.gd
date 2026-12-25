@@ -92,13 +92,20 @@ const ROWS: Array = [
 ## Skills the audit held only by prerequisites among ROWS: [직업, 연쇄 스킬, 선행 스킬...].
 ## (가드 브레이크(임팩트)는 선행이 풀려도 자기 스킬서 판매처가 혈맹 상인이다.)
 const CHAINS: Array = [
-	["광전사","lmref_064df1adea03e71e","lmref_934db6cc84f27217","lmref_3a521395f8b1ed96","lmref_91b13894b856f9ee"],
 	["기사","lmref_fb143a49d490fdf7","lmref_63985e6f425023b4"],
 	["뇌신","lmref_bd165e9af39e2c0a","lmref_f7afaf54afcbb439"],
 	["신성검사","lmref_a017581f0f61fcfb","lmref_449b0ee31564e7cd"],
 	["총사","lmref_17885b5e502adeba","lmref_d96b512d571c5c28"],
 	["투사","lmref_f6a4a772d63b7d68","lmref_9d50b0a9ce46b94c"],
 	["군주","lmref_a0c2f61a56ba3bda","lmref_8404dcf0c5b1804f"],
+]
+## Skills whose own spell names no prerequisite while the spells inside them do.
+const PARTS: Array = [
+	["광전사","lmref_064df1adea03e71e"], # 타이탄(라이징)
+	["광전사","lmref_991edc118ba88506"], # 버닝 하트
+	["투사","lmref_208924e5590c6fdb"], # 각성(안타라스)
+	["투사","lmref_bafcca9e047e2fd3"], # 각성(린드비오르)
+	["투사","lmref_c03098fc8eec3823"], # 각성(발라카스)
 ]
 const GACHA_GRADES: Array = [1, 4]
 const MERGE_GRADES: Array = [4, 5, 32]
@@ -182,6 +189,61 @@ func grade_sums(rows: Array, weight_of: Callable) -> Dictionary:
 		var pair: Array = weight_of.call(row)
 		sums[int(pair[0])] = int(sums.get(int(pair[0]), 0)) + int(pair[1])
 	return sums
+
+## The values of one bonus type in the original SpellBonus rows of a spell.
+func spell_values(spell: int, type: String) -> Array:
+	var values: Array = []
+	for link: Dictionary in SOURCE.related("SpellBonus", "SpellClassID", spell):
+		var bonus: Dictionary = SOURCE.row("Bonus", int(link.BonusID))
+		if str(SOURCE.row("BonusType", int(bonus.get("BonusTypeID", 0))).get("Name", "")) == type: values.append(int(bonus.Value))
+	return values
+
+## {child spell: the skills it needs}, read from the original rows alone.
+func original_needs(catalog: Object, spell: int, above: Array, into: Dictionary) -> void:
+	for child: int in spell_values(spell, "SpellClassID"):
+		var needs: Array = above.duplicate()
+		for required: int in spell_values(child, "RequiredSpellClassID"): needs.append(str(catalog.source523.record_for_spell(required)))
+		into[child] = needs
+		original_needs(catalog, child, needs, into)
+
+## The skill itself opens without a prerequisite; each part of it works only
+## while the skills its own original row names are learned.
+func parts_contract(job: String, catalog: Object, id: String) -> void:
+	var record: Dictionary = catalog.record_for(id)
+	var label: String = "%s %s" % [job, record.get("name", id)]
+	var spec: Dictionary = record.get("source_approx523", {})
+	if not check(not spec.is_empty(), label + " reads its original rows"): return
+	var main: int = int(spec.spell_id)
+	check(spell_values(main, "RequiredSpellClassID").is_empty(), "%s: original spell %d names no prerequisite" % [label, main])
+	var needs: Dictionary = {}
+	original_needs(catalog, main, [], needs)
+	var all: Array = []
+	for list: Array in needs.values():
+		for skill: String in list:
+			if skill not in all: all.append(skill)
+	if not check(not all.is_empty() and not all.has(""), "%s: its parts name known skills %s" % [label, all]): return
+	var held: Dictionary = catalog.learned.duplicate()
+	for skill: String in all + [id]: catalog.learned.erase(skill)
+	catalog.revision += 1
+	check(catalog.reason(record, true).is_empty(), "%s opens without a prerequisite (%s)" % [label, catalog.reason(record, true)])
+	var rows: Array = spec.rows + spec.invokes
+	var gated: int = 0
+	for learned: Array in [[], all] + all.map(func(skill: String) -> Array: return [skill]):
+		var have: Dictionary = {id:1}
+		for skill: String in learned: have[skill] = 1
+		var want: Array = []
+		for row: Dictionary in rows:
+			var part: int = int(row.get("part", 0))
+			if not check(part == 0 or needs.has(part), "%s: part %d is one of its original children" % [label, part]): return
+			if needs.get(part, []).all(func(skill: String) -> bool: return have.has(skill)): want.append(row)
+			elif learned.is_empty(): gated += 1
+		var works: Array = []
+		for part: Dictionary in catalog.SOURCE523.approx_parts(spec, have): works.append_array(part.rows + part.invokes)
+		check(works.size() == want.size() and want.all(func(row: Dictionary) -> bool: return works.has(row)), "%s with %s: %d of %d parts work, the original says %d" % [label, learned, works.size(), rows.size(), want.size()])
+	check(gated > 0, "%s: some parts wait for their own skill" % label)
+	catalog.learned = held
+	catalog.revision += 1
+	evidence["parts_" + id] = {"job":job, "name":str(record.get("name", "")), "needs":needs, "rows":rows.size(), "gated":gated}
 
 func contract_job(job: String) -> void:
 	if not check(QA.enter_game(w, job), "enter " + job): return
@@ -279,6 +341,8 @@ func contract_job(job: String) -> void:
 		catalog.revision += 1
 		check(before.begins_with("선행 스킬 필요") and after.is_empty(), "%s %s opens after %s (%s → %s)" % [job, chained.get("name", chain[1]), chain.slice(2), before, after])
 		evidence["chain_" + str(chain[1])] = {"job":job, "name":str(chained.get("name", "")), "before":before, "after":after}
+	for whole: Array in PARTS:
+		if whole[0] == job: parts_contract(job, catalog, str(whole[1]))
 	# Another class never draws or synthesizes a card it cannot learn.
 	for card_id: int in drawable:
 		check(CASH.skill_draw_allows_class(SOURCE.row("BuffCard", card_id), class_id), "%s pool card %d is learnable by the class" % [job, card_id])

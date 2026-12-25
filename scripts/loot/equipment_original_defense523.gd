@@ -43,13 +43,12 @@ const TYPES := {
 	"EinasadBlessAbsolutePercent":["blessing_charge_pct","ValuePercent"],
 	"IncreaseNpcItemDropAmount":["worn_adena_drop_pct","ValuePercent"],
 	"MPRegenOverWeightProbability":["mp_regen_over_weight_pct","Percentage"],
+	"IgnorePercentOfMoveSpeedDecrease":["slow_ignore_pct","Percentage"],
 }
 ## SpecialResistance rows (Unit 3 "Percentage", UIUnit Denominator 10000;
 ## application type 2 "SpecialResistanceType", the status as target) for the
-## statuses TWILIGHT has no roll for yet. User decision (2026-12-10): record and
-## show these resistances now; the statuses themselves are implemented after the
-## game pack ships, from the original monster skill/buff definitions
-## (docs/ITEMBONUS523_UNSUPPORTED.md). Stun/Hold/Fear/Poison/Silence stay with
+## statuses only original monster spells roll (patch523_npc_combat.apply_status
+## through worn_resistance; shown on the character sheet). Stun/Hold/Fear/Poison/Silence stay with
 ## the native projection's status_field.
 ## SpecialResistanceType name -> stat key (44812 마요 얼음 부츠, 515 메두사 방패,
 ## 658 심연의 반지, 215472 나그바스의 투구).

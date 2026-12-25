@@ -9,7 +9,8 @@ extends RefCounted
 ##  - 스피드 모드: 표 없음 → 근사: 기존 로컬 탑 시간 배율(source_dungeon_runs.configure_local)을 2배로.
 ##  - 랭킹: 서버 랭킹 없음 → 근사: 이 기기의 클리어 기록(층마다 가장 빠른 10개, TrialTowerConstant.UIRank 100 상한 안).
 ##  - 상점: 시련의 증표 = MarketDisplayCategoryGroupEntity DisplayCurrencyId 152 (카테고리 122) → 기존 상점 열기.
-##    오림: 원본은 시즌 상점(UI/Mission/Mission_Dungeon_Season_Shop.csb, MerchantGoods MerchantsID 1622 28행) — 아직 미연결 → {}.
+##    오림: 원본 시즌 상점(MarketDisplayCategoryGroupType 12 → 탭 172·162, 증표 226862)은 HUD 경로가 아니라 던전 창이 자기 위에 연다
+##    (source_main_season_shop_window, orim_season_shop523) → {}. MerchantGoods MerchantsID 1622는 가격이 없는 옛 회차 목록이고 이 상점이 아니다.
 ##  - 오림 업적: 원본은 QuestView 99912~99962 6개(QuestGoal·QuestReward, 시즌16) — 아직 미연결. 지금은 근사:
 ##    챕터(UIOrimsTrailStage)마다 일반 클리어·하드 클리어 2개, 보상 없음.
 ##  - 오림 스토리: UIOrimsTrailStage.StageName / StoryDescID (원본). 열림 = 그 챕터 일반 입장 가능(앞 챕터 일반 클리어, 1장은 항상).

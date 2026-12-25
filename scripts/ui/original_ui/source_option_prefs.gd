@@ -17,6 +17,10 @@ const SCREEN_KEY="sound/Content_1/Screen"
 const SEARCH_KEY="control/ListView_Search/Panel_1"
 const QUEST_FIRST_KEY="control/ListView_Search/Panel_2"
 const AGGRESSIVE_FIRST_KEY="control/ListView_Search/Panel_3"
+## 매너 모드: AUTO leaves a monster another user attacked first.
+const MANNER_KEY="control/ListView_Search/Panel_4"
+## PVP 시 물약 자동 사용 조건 100%.
+const PVP_POTION_KEY="control/ListView_AutoControl/Panel_PotionPvp"
 const POWER_SAVE_KEY="control/ListView_AutoControl/Panel_12"
 ## 퀵 슬롯 우선 순위 사용: AUTO skills in slot order, or in a new random order per pass.
 const SLOT_ORDER_KEY="game/ListView/Panel_Priority"
@@ -75,9 +79,9 @@ const LOOT_GRADES={"All":0,"Premium":2,"Rare":3}
 const LOOT_WEIGHTS={"50%":49,"80%":82,"off":0}
 ## Rows nobody has touched yet show what the game does, not the authored mark:
 ## AUTO always collected every kind of item, at any weight, took the nearest
-## monster first, and a quick slot page always turned with a swipe.
+## monster first (also one an AI user fights), drank by the slider in PvP too, and a quick slot page always turned with a swipe.
 const UNTOUCHED={
-	AGGRESSIVE_FIRST_KEY:"off",DRAG_LOCK_KEY:"off",WARN_ATTACK_KEY:"off",
+	AGGRESSIVE_FIRST_KEY:"off",MANNER_KEY:"off",PVP_POTION_KEY:"off",DRAG_LOCK_KEY:"off",WARN_ATTACK_KEY:"off",
 	LOOT_WEIGHT_KEY:"off",
 	LOOT_SCROLL_KEY+"/Nd_Checkbox_Group/1":"on",LOOT_SCROLL_KEY+"/Nd_Checkbox_Group/2":"on",
 	LOOT_SCROLL_KEY+"/Nd_Checkbox_Group/3":"on",LOOT_SCROLL_KEY+"/Nd_Checkbox_Group/4":"on",

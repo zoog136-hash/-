@@ -101,17 +101,17 @@ func quote(action: String, id: int, material_id: int, expected_revision: int) ->
 		if not found: return fail("현재 뷰가 없는 제작식입니다")
 	else: return fail("알 수 없는 토템 요청")
 	if world.gold < gold: return fail("아데나가 부족합니다")
-	var weight: int = world._inventory_total_weight()
+	var changes: Dictionary = {}
 	for name: String in costs:
 		if int(costs[name]) <= 0 or int(world.inventory.get(name,0)) < int(costs[name]): return fail("%s 부족 · 필요 %d" % [name,int(costs[name])])
 		if world._item_locked(name): return fail("잠긴 재료는 사용할 수 없습니다")
-		weight -= int(costs[name])*int(world.item_weight_index.get(name,3))
+		changes[name] = -int(costs[name])
 	if not output.is_empty():
 		var name := str(output.record.name)
 		var cap := int(runtime.row("ItemClass",int(output.id)).get("MaxStackAmount",0))
 		if cap <= 0 or int(world.inventory.get(name,0))+int(output.amount) > cap: return fail("제작 결과 보유 한도 초과")
-		weight += int(output.amount)*int(world.item_weight_index.get(name,3))
-	if weight > world._carrying_capacity(): return fail("인벤토리 무게 한도 초과")
+		changes[name] = int(changes.get(name,0))+int(output.amount)
+	if preload("res://scripts/loot/carried_weight523.gd").over(world,world.inventory,changes): return fail("인벤토리 무게 한도 초과")
 	return {"ok":true,"costs":costs,"gold":gold,"output":output,"stage":stage,"revision":runtime.revision}
 
 func execute(action: String, id: int, material_id: int, expected_revision: int) -> Dictionary:

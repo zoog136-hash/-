@@ -4279,18 +4279,18 @@ func auto_hunting_move(schedule_id: int, landing_link_id: int, gem_consent: int 
 	if not bool(schedule_time.get("ok",false)):
 		auto_hunting_move_in_progress = false
 		return AUTO_HUNTING_LOCAL.fail("SCHEDULE_TIME_EXPIRED", str(schedule_time.get("reason","")))
-	if quote.has("area_id"):
+	if quote.has("area_id") or quote.has("special_dungeon_id"):
 		# Native positions must be committed by the same controller as map
 		# travel. Never pass them through the legacy movement save override.
-		var moved: Dictionary = call("_current523_map_teleport_impl", quote.area_id, false, true)
+		var moved: Dictionary = call("_current523_map_teleport_impl", quote.area_id, false, true) if quote.has("area_id") else _auto_hunting_enter_dungeon(int(quote.special_dungeon_id))
 		auto_hunting_move_in_progress = false
 		if not moved.ok:
 			moved["code"] = "MAP_REFUSED"
 			return moved
 		inventory_automation.maintenance.schedule_hunt_started(schedule_category)
 		quote["code"] = "MOVED"
-		quote["reason"] = moved.reason
-		quote["saved"] = moved.saved
+		quote["reason"] = str(moved.get("reason", quote.reason))
+		quote["saved"] = moved.get("saved", true)
 		return quote
 	# Persist the validated destination and original fee before changing live
 	# state. Save faults leave position, gold, AUTO, paths and items untouched.
@@ -4344,6 +4344,23 @@ func auto_hunting_move(schedule_id: int, landing_link_id: int, gem_consent: int 
 	hud.append_log(quote.reason)
 	auto_hunting_move_in_progress = false
 	return quote
+
+## A 특수 던전 of the schedule: the entry of the dungeon window with its price
+## and hours, both saved with the arrival. An hour running in another dungeon is
+## booked and closed first; when the entry then fails, it opens again by itself.
+## The entry turns AUTO off; that is not the player stopping the schedule.
+func _auto_hunting_enter_dungeon(dungeon_id: int) -> Dictionary:
+	if dungeon_play.state.active.get("kind","") == "special":
+		var closed: Dictionary = dungeon_play.account_special(int(Time.get_unix_time_from_system()), true)
+		if not closed.get("ok", false): return {"ok":false, "reason":str(closed.get("reason", "던전 이용 시간을 저장하지 못했습니다"))}
+	var host: RefCounted = inventory_automation.maintenance
+	var held: bool = host.internal_mode_change
+	var hunting: bool = player.auto_enabled
+	host.internal_mode_change = true
+	var entered: Dictionary = dungeon_play.begin("special", dungeon_id)
+	if hunting and entered.get("ok", false): player.set_auto_enabled(true)
+	host.internal_mode_change = held
+	return entered
 
 # Apply the normal attack's spend-free gates before an automatic damage
 # spell can quote materials. Do not equip anything or consume a projectile.
@@ -5074,7 +5091,7 @@ func _acquire_auto_target(current: TwilightMonster = null) -> PackedVector2Array
 		if monster == null or monster.get_parent() != monsters_root or monster.life_id != int(candidate.life_id): continue
 		if monster.dead or monster.is_queued_for_deletion() or not monster.permits_auto_selection() or not equipment523_can_detect(monster): continue
 		if _auto_stall_watch.excluded(_auto_target_life_key(monster), now): continue
-		if monster != current and not _auto_may_hunt(monster): continue
+		if monster != current and (not _auto_may_hunt(monster) or auto_rules.leaves(monster)): continue
 		if walking_far and int(_auto_near_skipped.get(_auto_target_life_key(monster), 0)) > now: continue
 		if monster == current:
 			if field_map != null and field_map.is_safe(monster.global_position):continue
@@ -8826,9 +8843,9 @@ func _buy_shop_bulk(item_name: String, quantity: int) -> void:
 		return
 	# Server-side item index is the source of truth for capacity and price;
 	# never use a total, discount or item count from the UI.
-	var unit_weight: int = maxi(0, int(item_weight_index.get(item_name, 3)))
+	var unit_weight: int = carried_weight.unit(item_name, item_weight_index)
 	var quote: Dictionary = SHOP_CATALOG.quote(
-		item_name, quantity, gold, _inventory_total_weight(), _carrying_capacity(), unit_weight
+		item_name, quantity, gold, _inventory_weight_units(), _carrying_capacity() * carried_weight.scale, unit_weight
 	)
 	if not bool(quote.get("ok", false)):
 		hud.show_message(str(quote.get("reason", "구매할 수 없습니다")))
@@ -9185,6 +9202,7 @@ func _patch523_craft_requested(recipe_id: String, batches: int) -> void:
 	var mark: int=FRAME_HITCH.now()
 	_sync_item_instances()
 	var context: Dictionary=_patch523_craft_context(recipe_id,batches)
+	context["carried_units"]=_inventory_weight_units()
 	mark=FRAME_HITCH.detail_next("craft.do_context",mark)
 	var previous_rng: int=rng.state
 	var outcome_roll: int=-1
@@ -9284,7 +9302,7 @@ func _patch523_open_box(source_id: String) -> void:
 	for reward: Variant in (patch523_equipment.data.get("guaranteed_boxes",{}).get(source_id,{}) as Dictionary).get("rewards",[]):
 		if reward is Dictionary and reward.has("ItemClassID"):box_ids.append(str(int(reward.ItemClassID)))
 	var transaction: Dictionary = PATCH523_SEAL_ACTIONS.open_box(patch523_equipment, source_id, inventory, item_instances,
-		next_item_instance_id, _inventory_total_weight(), _carrying_capacity(), _patch523_craft_items_for_ids(box_ids), _item_locked(box_name))
+		next_item_instance_id, _inventory_total_weight(), _carrying_capacity(), _patch523_craft_items_for_ids(box_ids), _item_locked(box_name), self)
 	if not bool(transaction.get("ok",false)):
 		hud.show_message(str(transaction.get("reason","상자를 열 수 없습니다")))
 		return
@@ -9487,8 +9505,7 @@ func totem_conversion_quote(recipe_id: int) -> Dictionary:
 		if int(inventory.get(from_name,0)) < 1: return {"ok":false,"reason":"일반 강화석이 부족합니다"}
 		var stack_limit := int(totems.row("ItemClass",int(output.ItemClassID)).get("MaxStackAmount",0))
 		if stack_limit > 0 and int(inventory.get(to_name,0)) >= stack_limit: return {"ok":false,"reason":"각인 강화석 보유 한도 초과"}
-		var weight := _inventory_total_weight() - int(item_weight_index.get(from_name,3)) + int(item_weight_index.get(to_name,3))
-		if weight > _carrying_capacity(): return {"ok":false,"reason":"인벤토리 무게 한도 초과"}
+		if carried_weight.over(self,inventory,{from_name:-1,to_name:1}): return {"ok":false,"reason":"인벤토리 무게 한도 초과"}
 		return {"ok":true,"input":from_name,"output":to_name}
 	return {"ok":false,"reason":"원본 제작·아이템 연결 확인 대기"}
 
@@ -9516,13 +9533,13 @@ func _totem_convert_requested(recipe_id: int) -> bool:
 func _craft_quote(recipe_id: String, batches: int) -> Dictionary:
 	_sync_item_instances()
 	var local_items: Dictionary = {} if recipe_id.begins_with("patch523:") else _craft_item_index()
-	return _quote_craft(recipe_id, batches, _inventory_total_weight(), _carrying_capacity(), local_items)
+	return _quote_craft(recipe_id, batches, _inventory_weight_units(), _carrying_capacity(), local_items)
 
 ## One synchronous production preview reads the same bag for all recipes.
 ## Confirmations and commits still take their own fresh quote.
 func production_preview_quote() -> Callable:
 	_sync_item_instances()
-	var weight: int = _inventory_total_weight()
+	var weight: int = _inventory_weight_units()
 	var capacity: int = _carrying_capacity()
 	var preview: Dictionary = {}
 	# Native recipes use exact definition IDs. Build the merged, name-keyed
@@ -9573,11 +9590,12 @@ static func _production_lacks_material(material: Dictionary, bag: Dictionary, is
 	var alternative: Variant = issued.get(PATCH523_EQUIPMENT.EXPEDITION_MATERIALS.tuple_key(material))
 	return not alternative is String or int(bag.get(alternative, 0)) < needed - owned
 
+## `weight` is the bag in carried_weight units, before its one rounding.
 func _quote_craft(recipe_id: String, batches: int, weight: int, capacity: int, local_items: Dictionary) -> Dictionary:
 	if recipe_id.begins_with("patch523:"):
 		return patch523_equipment.quote(recipe_id, batches, inventory, gold, _patch523_craft_items_for_recipe(recipe_id), item_instances,
-			equipped_items, weight, capacity, ui_preferences.get("item_locks", {}), patch523_material_choices.get(recipe_id, {}), _patch523_craft_context(recipe_id,batches))
-	return crafting.quote(recipe_id, batches, inventory, gold, local_items, item_instances, equipped_items, weight, capacity)
+			equipped_items, carried_weight.points(weight), capacity, ui_preferences.get("item_locks", {}), patch523_material_choices.get(recipe_id, {}), _patch523_craft_context(recipe_id,batches).merged({"carried_units":weight}))
+	return crafting.quote(recipe_id, batches, inventory, gold, local_items, item_instances, equipped_items, carried_weight.points(weight), capacity)
 
 func patch523_set_owned_materials(recipe_id: String,batches: int,selections: Array) -> Dictionary:
 	if not recipe_id.begins_with("patch523:") or not patch523_equipment.recipes.has(recipe_id) or _patch523_protection_recipe_item(recipe_id)>0:return {"ok":false,"reason":"기존 일반 원본 제작식의 선택 재료만 이 계약을 사용합니다"}
@@ -13063,7 +13081,7 @@ func _run_auto_item_quickslots(delta: float) -> bool:
 	if original_skills != null and original_skills.auto_paused(): return false
 	if MAP_LOADING.busy(self) or _option_awakening_busy() or patch523_npc_spells.blocks("CannotUseItem") or _manual_item_input_pending() or (is_instance_valid(hud) and hud.reward_choice_blocks_pointer()):
 		return false
-	var settings: Dictionary = get_consumable_auto_settings()
+	var settings: Dictionary = auto_rules.item_settings(self, get_consumable_auto_settings())
 	var candidates: Array[Dictionary] = []
 	var seen: Dictionary = {}
 	var active_source_items: Dictionary = {}
@@ -16899,10 +16917,10 @@ func _character_stats_snapshot() -> Dictionary:
 		"stun_resistance": _stun_resistance_stat(),
 		# Recorded and shown only: no roll uses these yet (user decision
 		# 2026-12-10, statuses after the game pack ships).
-		"ice_resistance": int(_equipment_original_defense_sum("ice_resistance")),
-		"stone_resistance": int(_equipment_original_defense_sum("stone_resistance")),
-		"sleep_resistance": int(_equipment_original_defense_sum("sleep_resistance")),
-		"dark_resistance": int(_equipment_original_defense_sum("dark_resistance") + half_elixir.value("SpecialResistance", "Dark")),
+		"ice_resistance": int(patch523_npc_spells.worn_resistance("ice")),
+		"stone_resistance": int(patch523_npc_spells.worn_resistance("lapidification")),
+		"sleep_resistance": int(patch523_npc_spells.worn_resistance("sleep")),
+		"dark_resistance": int(patch523_npc_spells.worn_resistance("dark")),
 		"silence_accuracy": _silence_accuracy_stat(),
 		"silence_resistance": _silence_resistance_stat(),
 		"hold_accuracy": _hold_accuracy_stat(),
@@ -18725,11 +18743,13 @@ func auto_schedule_return_block() -> String:
 ## Re-entry of the schedule return route. TWILIGHT approximation: the original
 ## re-enters through its schedule's hunting-ground teleport; TWILIGHT moves
 ## back to the recorded spot with the existing world teleport — on a 523
-## source map the controller's enter_source_land (the teleport-item arrival
-## rules ITEM523_SCROLL_ARRIVAL_WAIVE, the nearest clear cell within 3 cells
+## source map the controller's enter_source_land (AUTO_SCHEDULE_REENTRY_WAIVE:
+## the arrival rules of the two ways a schedule came in by, map travel and
+## 특수 던전 entry; levels and spent hours still refuse), the nearest clear cell within 3 cells
 ## of the recorded one, arrival checkpoint saved), elsewhere a same-map move
 ## to a clear recorded point that is saved. Not moved = nothing changed.
 const AUTO_SCHEDULE_REENTRY_RADIUS: int = 3
+const AUTO_SCHEDULE_REENTRY_WAIVE: Array[String] = MAP523_ARRIVAL_WAIVE + DUNGEON523_ENTRY_WAIVE
 func auto_schedule_reenter(record: Dictionary) -> Dictionary:
 	if death_recovery.blocked() or int(hp) <= 0 or player.is_stunned() or player.is_feared() or player.is_held() or patch523_npc_spells.blocks("CannotTeleport"):
 		return {"ok":false,"reason":"이동 불가 상태에서는 사냥터로 돌아갈 수 없습니다"}
@@ -18739,7 +18759,7 @@ func auto_schedule_reenter(record: Dictionary) -> Dictionary:
 		var r: int = AUTO_SCHEDULE_REENTRY_RADIUS
 		var bounds: Array = [maxi(0,int(cell[0])-r),maxi(0,int(cell[1])-r),mini(65535,int(cell[0])+r),mini(65535,int(cell[1])+r)]
 		var controller: RefCounted = _aden_play_controller()
-		var moved: bool = controller.call("enter_source_land",int(record.land_id),bounds,ITEM523_SCROLL_ARRIVAL_WAIVE.duplicate(),{})
+		var moved: bool = controller.call("enter_source_land",int(record.land_id),bounds,AUTO_SCHEDULE_REENTRY_WAIVE.duplicate(),{})
 		current523_aden_play_active = bool(controller.get("active"))
 		if not moved: return {"ok":false,"reason":"사냥터로 돌아갈 수 없습니다 · "+str(controller.get("problem"))}
 		return {"ok":true,"saved":bool(controller.call("last_source_transition").get("saved",false))}

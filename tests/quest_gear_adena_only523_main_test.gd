@@ -164,6 +164,7 @@ func one_class(id: int) -> void:
 	var gold: int=int(w.gold)
 	var diamonds: int=int(w.inventory.get(DIAMOND.WALLET,0))
 	h.message_label.text=""
+	h.log_history.clear()
 	if not await tap(slot(window,uid),"quest gear slot") or not ck(window.calculator.is_open() and window.calculator.maximum==1,"#%d: the keypad opens for one piece: %s" % [id,str(h.message_label.text)]):return
 	await tap(popup_button(window.calculator,"Btn_Select"),"keypad 확인")
 	await frames()
@@ -171,7 +172,13 @@ func one_class(id: int) -> void:
 		var shown: String=texts(confirmation())
 		ck(shown.replace(",","").contains(str(price)) and not shown.contains("다이아"),"#%d: the confirmation shows the paid adena: %s" % [id,shown])
 		await accept_confirmation()
-	ck(not w.item_instances.has(uid) and int(w.gold)==gold+price and int(w.inventory.get(DIAMOND.WALLET,0))==diamonds and str(h.message_label.text).replace(",","").contains(str(price)),"#%d: %d adena shown and paid, no diamonds: %s" % [id,price,str(h.message_label.text)])
+	ck(not w.item_instances.has(uid),"#%d: the piece is sold" % id)
+	ck(int(w.gold)==gold+price,"#%d: %d adena paid: %d" % [id,price,int(w.gold)-gold])
+	ck(int(w.inventory.get(DIAMOND.WALLET,0))==diamonds,"#%d: no diamonds: %d" % [id,int(w.inventory.get(DIAMOND.WALLET,0))-diamonds])
+	# The original sentence names no amount; the log keeps it (store_sell523_test).
+	ck(str(h.message_label.text)=="아이템 판매에 성공 했습니다.","#%d: the original sentence: %s" % [id,str(h.message_label.text)])
+	var sold: Array=h.log_history.filter(func(line: String) -> bool:return line.contains("판매 완료"))
+	ck(sold.size()==1 and str(sold[0]).contains("판매 완료 · %d 아데나" % price),"#%d: the log keeps the %d adena once: %s" % [id,price,str(sold)])
 	evidence[str(id)]=int(w.gold)-gold
 	await reload("#%d sold" % id)
 	# Ordinary hero gear keeps the diamond purchase.

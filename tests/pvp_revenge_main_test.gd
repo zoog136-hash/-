@@ -148,8 +148,11 @@ func _tap_row(at: int) -> void:
 func _said() -> String:
 	return str(world.hud.message_label.text)
 
-## A quiet field: nobody walks or strikes between two touches.
+## A quiet field: nobody walks or strikes between two touches. The second of two
+## quick taps on 확인 reaches the ground when the move was ready at once and its
+## window is gone: the player would still walk there during the next checks.
 func _still() -> void:
+	world.player.clear_click_path()
 	world.monsters_root.process_mode=Node.PROCESS_MODE_DISABLED
 	world.hp=world._effective_max_hp()
 
@@ -282,6 +285,13 @@ func _moves() -> void:
 	_still()
 	await _arrived(at,1)
 
+## A refusal says `words` and changes nothing; what differs is named.
+func _kept(before: Array, words: String, label: String) -> void:
+	check(_said()==words,"%s says why: %s" % [label,_said()])
+	var now: Array=_all()
+	for i: int in range(before.size()):
+		check(now[i]==before[i],"%s keeps the %s: %s -> %s (%d ms)" % [label,["place","다이아","used counts","save file","adena"][i],str(before[i]),str(now[i]),Time.get_ticks_msec()])
+
 ## One refusal: at the tap, and again when it comes true behind the question.
 func _refused(label: String, at: int, words: String, make: Callable, undo: Callable, late: bool=true, early: bool=true) -> void:
 	await frames(1)
@@ -290,7 +300,8 @@ func _refused(label: String, at: int, words: String, make: Callable, undo: Calla
 		make.call()
 		before=_all()
 		await _tap_row(at)
-		check(_box()==null and _said()==words and _all()==before,"%s: %s" % [label,_said()])
+		check(_box()==null,label+" asks nothing")
+		_kept(before,words,label)
 		if _box()!=null:_box().dismiss()
 		undo.call()
 	if not late:return
@@ -301,7 +312,7 @@ func _refused(label: String, at: int, words: String, make: Callable, undo: Calla
 	world.hud.message_label.text=""
 	await _tap_at(_middle(_box().confirm_button))
 	await _settle()
-	check(_said()==words and _all()==before,"%s behind the question: %s" % [label,_said()])
+	_kept(before,words,label+" behind the question")
 	undo.call()
 
 func _refusals() -> void:
