@@ -89,7 +89,7 @@ python3 tools/test_project.py --godot /path/to/Godot_v4.7.2-stable_linux.x86_64 
 
 타운트·라이트·브레이브 멘탈의 현재 공식 패시브와 기존 액티브 불일치를 실제 상세 화면에 표시한다. 타운트 자동 대상 선정/발동 시점·브레이브 멘탈 확률/계수·기존 MP/버프/퀵슬롯·학습/세이브 전환을 임의로 바꾸지 않기 위해 기존 activation/mode와 밸런스는 유지했다.
 
-Godot 4.7.2 `current_official_skill_supplement_test.gd`: 134검사 통과(12 보충·별칭·null·학습/구매/cast/spend 차단·MP/HP/아데나/인벤/스킬 저장 불변·실제 UI137·토글 프리뷰). 기존 original_skill_system_test 재검사 통과. 최신 main의 정상 NativePngField 아덴 맵과 legacy 옵션 없는 OpenGL 렌더에서 기존 스킬·학습 UI·패시브 이벤트·공식 보충 토글 프리뷰 4화면을 검증했다. 전체 프로젝트 테스트 및 export/Android는 이 범위에서 재실행하지 않았다.
+(이 시험은 2026-12-25에 지웠다. 원본 523 자료로 바뀐 스킬을 옛 `balance.json` 수치와 비교했기 때문이다.) Godot 4.7.2 `current_official_skill_supplement_test.gd`: 134검사 통과(12 보충·별칭·null·학습/구매/cast/spend 차단·MP/HP/아데나/인벤/스킬 저장 불변·실제 UI137·토글 프리뷰). 기존 original_skill_system_test 재검사 통과. 최신 main의 정상 NativePngField 아덴 맵과 legacy 옵션 없는 OpenGL 렌더에서 기존 스킬·학습 UI·패시브 이벤트·공식 보충 토글 프리뷰 4화면을 검증했다. 전체 프로젝트 테스트 및 export/Android는 이 범위에서 재실행하지 않았다.
 
 ## 2026-10-29 사용자 승인 후 누락 12개 실사용 완성
 
