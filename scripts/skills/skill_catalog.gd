@@ -76,6 +76,7 @@ var _possible_owned_records: Array[Dictionary] = []
 var _combat_record_job: String = ""
 var _passive_buff_source: Array = []
 var _passive_buff_source_revision: int = -1
+var _passive_buff_switches: int = 0
 var _passive_buff_rows: Dictionary = {}
 var _passive_card_buff_rows: Dictionary = {}
 var _class_records: Array[Dictionary] = []
@@ -243,13 +244,17 @@ func possible_owned_records() -> Array[Dictionary]:
 ## icon, without registering a timed effect or changing combat/save state.
 func passive_buff_rows() -> Dictionary:
 	var candidates: Array[Dictionary] = possible_owned_records()
-	if not is_same(candidates, _passive_buff_source) or _passive_buff_source_revision != source523.revision:
+	# A passive with a switch shows the BuffClass of its state.
+	var service: Variant = world.get("original_skills") if world != null else null
+	var switches: int = hash(service.toggles) if service != null else 0
+	if not is_same(candidates, _passive_buff_source) or _passive_buff_source_revision != source523.revision or _passive_buff_switches != switches:
+		_passive_buff_switches = switches
 		_passive_buff_source = candidates
 		_passive_buff_source_revision = source523.revision
 		_passive_buff_rows = {}
 		_passive_card_buff_rows.clear()
 		for record: Dictionary in candidates:
-			if record.get("activation") != "passive" or record.get("runtime_blocked", false): continue
+			if (record.get("activation") != "passive" and not record.has("switch523")) or record.get("runtime_blocked", false): continue
 			var id: String = str(record.get("id", ""))
 			if int(learned.get(id, 0)) <= 0 or not source_learning_status(record).is_empty(): continue
 			var profile: Dictionary = source523.profiles.get(id, {})
@@ -258,7 +263,9 @@ func passive_buff_rows() -> Dictionary:
 			var ids: Array = SOURCE523.scalar_values(profile, "BuffClassID", "BuffClassID")
 			if ids.size() != 1 or profile.get("buffs", []).size() != 1: continue
 			var buff: Dictionary = profile.buffs[0].get("row", {})
-			if buff.get("ID") != ids[0] or buff.get("IsShownBuffIcon") != true or buff.get("IsHide") != false or int(buff.get("OnIconID", 0)) <= 0: continue
+			if buff.get("ID") != ids[0]: continue
+			if record.has("switch523") and service != null and service.original_procs.is_on(id): buff = SOURCE523.SOURCE_ROWS.row("BuffClass", int(record.switch_buff523))
+			if buff.get("IsShownBuffIcon") != true or buff.get("IsHide") != false or int(buff.get("OnIconID", 0)) <= 0: continue
 			var key: String = "passive:" + id
 			var effect: Dictionary = {"passive":true, "display_name":str(record.name), "desc":str(record.get("desc", "")),
 				"skill_id":id, "source_snapshot":"patch523", "source_buff_class":buff}
@@ -574,7 +581,8 @@ func learn(key: String, supplied_book: String = "") -> bool:
 	world._refresh_speed_modifiers()
 	world._update_hud()
 	if not atomic_learning:world._save_game(true)
-	world.hud.show_message(str(record.name) + " 습득")
+	var waits: bool = record.has("switch523") and not world.original_skills.original_procs.is_on(str(record.id))
+	world.hud.show_message(str(record.name) + " 습득" + (" · 지금은 OFF · 퀵슬롯에 등록해 켜세요" if waits else ""))
 	return true
 
 func _lineage_signature() -> String:
@@ -858,6 +866,9 @@ func _ensure_stat_index() -> void:
 		for invoke: Dictionary in chosen.invokes:
 			var copy: Dictionary=invoke.duplicate(true)
 			copy["skill_id"]=str(chosen.id)
+			# A worn buff of the same non-overlap BuffGroup competes with it (source_invokes523).
+			if group_key.begins_with("group:"):copy["group"]={"id":int(group_key.trim_prefix("group:")),"overlap":false,"priority":int(approx_groups[group_key].rank[0])}
+			else:copy.erase("group")
 			if str(copy.kind)=="peace_speed":peace_speed=[float(copy.percent),float(copy.seconds)]
 			else:approx_invokes.append(copy)
 	for id: String in amplifiers:
