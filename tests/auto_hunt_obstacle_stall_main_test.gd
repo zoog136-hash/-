@@ -24,6 +24,7 @@ const STALL_DISTANCE: float = 8.0
 const DUEL_SECONDS: float = 25.0
 const DUEL_HITS: int = 3
 ## Hunt only: a chosen target keeps this HP, so the window covers many targets.
+const PREFS = preload("res://scripts/ui/original_ui/source_option_prefs.gd")
 const KILL_ASSIST_HP: int = 60
 var world: Node
 var failures: Array[String] = []
@@ -410,7 +411,10 @@ func chosen_unreachable(rect: Rect2i, turn: int, tapped: bool) -> Dictionary:
 		monster.global_position = foe
 		monster.home_position = foe
 		monster.set_physics_process(false)
+		# Not seen by a camera still on its way here: that pick would be let go.
+		p.camera.reset_smoothing()
 		await physics_frame
+		await process_frame
 		p.set_auto_enabled(true)
 		if tapped: world.world_interactions.select_monster(monster)
 		else: world.auto_target = monster
@@ -423,7 +427,7 @@ func chosen_unreachable(rect: Rect2i, turn: int, tapped: bool) -> Dictionary:
 		var row: Dictionary = await observe(20.0, false, landed)
 		chosen_one = null
 		if not released.is_empty() and not released.on_screen and off_screen_runs < OFF_SCREEN_RETRIES:
-			# Walked out of view (loot, a side step): the player's pick is let go
+			# Walked out of view (a side step): the player's pick is let go
 			# there by rule, so this run says nothing about an unreachable one.
 			# Same place again; it must still have hunted nobody else.
 			off_screen_runs += 1
@@ -469,7 +473,7 @@ func watch_choice() -> bool:
 	if chosen_one == null or world.world_interactions.primary_monster() == chosen_one: return false
 	var there: bool = live(chosen_one)
 	var p: TwilightPlayer = world.player
-	print("AUTO_HUNT_OBSTACLE_RELEASED ", JSON.stringify({"player":str(p.global_position), "monster":str(chosen_one.global_position) if there else "", "loot":str(world.loot_pickup.get("mode")), "path_end":str(p.click_path[-1]) if not p.click_path.is_empty() else "", "path_left":p.click_path.size() - p.path_index, "roam":p.auto_roaming_navigation, "bound":restraint()}))
+	print("AUTO_HUNT_OBSTACLE_RELEASED ", JSON.stringify({"player":str(p.global_position), "monster":str(chosen_one.global_position) if there else "", "loot":str(world.loot_pickup.get("mode")), "path_end":str(p.click_path[-1]) if not p.click_path.is_empty() else "", "path_left":p.click_path.size() - p.path_index, "roam":p.auto_roaming_navigation, "bound":restraint(), "on_screen":there and on_screen(chosen_one)}))
 	released = {"on_screen":there and on_screen(chosen_one), "gone":not there, "others":hunted_ids.keys().filter(func(id: int) -> bool: return id != chosen_id).size()}
 	return true
 
@@ -689,7 +693,11 @@ func play() -> Dictionary:
 				away.queue_free()
 			for turn: int in int(option("chosen", "1")):
 				for tapped: bool in [true, false]:
+					# 아이템 우선 획득 Off: floor items wait while there is a target. The
+					# walk to one lets the pick go by rule, from the same place every time.
+					check(PREFS.store(PREFS.LOOT_FIRST_KEY, false), "floor items wait")
 					var row: Dictionary = await chosen_unreachable(rect, turn, tapped)
+					check(PREFS.store(PREFS.LOOT_FIRST_KEY, true), "floor items first again")
 					if row.is_empty(): continue
 					var kind: String = "chosen|" if tapped else "own|"
 					var total: Dictionary = report.get_or_add(kind + key, {"runs":0, "stalls":0, "stalled_seconds":0.0, "landed":0, "others_hunted":0, "kept":0, "left":0, "told":0})

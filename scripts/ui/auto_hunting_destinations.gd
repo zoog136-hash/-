@@ -109,6 +109,8 @@ func configure(owner_world: Node) -> void:
 		world.hud.workspace.register_scroll_drag(owner_scroll, end_rule)
 		world.hud.workspace.register_scroll_drag(owner_scroll, search_order)
 	_sync_settings()
+	_show_used_settings()
+	visibility_changed.connect(_show_used_settings)
 	local_enabled.toggled.connect(func(_enabled: bool) -> void: _settings_changed())
 	gem_enabled.toggled.connect(func(_enabled: bool) -> void: _settings_changed())
 	entry_area_enabled.toggled.connect(func(_enabled: bool) -> void: _settings_changed())
@@ -117,6 +119,13 @@ func configure(owner_world: Node) -> void:
 	regions.item_selected.connect(_select_region)
 	landings.item_selected.connect(_select_landing)
 	_select_region(0)
+
+## An original Land is entered by its map travel or dungeon entry, which finds the
+## landing cell itself: these two settings change something on a host map only.
+func _show_used_settings() -> void:
+	var native: bool = world.has_method("current523_aden_source_active") and world.call("current523_aden_source_active")
+	entry_area_enabled.visible = not native
+	search_order.visible = not native
 
 ## Developer builds keep the source detail; a phone reads plain words.
 static func _words(developer: String, player: String) -> String:
