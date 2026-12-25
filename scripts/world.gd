@@ -3066,6 +3066,7 @@ func _set_map(map_id: String, keep_position: bool) -> void:
 	auto_target_failed_paths.clear()
 	auto_target_stuck_until.clear()
 	_auto_stall_watch.clear()
+	_clear_auto_detour()
 	auto_far.stop()
 	_clear_auto_target_search()
 	auto_target_next_search_ms = 0
@@ -4334,6 +4335,7 @@ func auto_hunting_move(schedule_id: int, landing_link_id: int, gem_consent: int 
 	auto_target_failed_paths.clear()
 	auto_target_stuck_until.clear()
 	_auto_stall_watch.clear()
+	_clear_auto_detour()
 	auto_far.stop()
 	_clear_auto_target_search()
 	auto_target_next_search_ms = 0
@@ -5074,10 +5076,19 @@ func _in_auto_target_range(position: Vector2, slack: int = 0) -> bool:
 var _auto_detour: Dictionary = {}
 ## life key -> ticks msec until which it is known to stand behind a long way.
 var _auto_detour_until: Dictionary[String, int] = {}
-## Ticks msec from which a long way is taken; 0: no such monster came up yet.
+## Ticks msec from which a long way is taken; 0: no such monster came up yet. It
+## moves on while one is walked or found, so a way lost on the road is found again
+## without another wait.
 var _auto_detour_from_ms: int = 0
 ## The present target is itself walked to by a long way, as this search began.
 var _auto_target_detoured: bool = false
+
+## AUTO switched, or another place: nothing of the last hunt counts.
+func _clear_auto_detour() -> void:
+	_auto_detour = {}
+	_auto_detour_until.clear()
+	_auto_detour_from_ms = 0
+	_auto_target_detoured = false
 
 func _auto_way_cells(route: PackedVector2Array, first: int = 0) -> int:
 	var cells: int = 0
@@ -5103,6 +5114,7 @@ func _take_auto_detour() -> PackedVector2Array:
 	if monster == null or monster.dead or monster.life_id != int(found.life_id) or monster.get_parent() != monsters_root or not monster.permits_auto_selection(): return PackedVector2Array()
 	_clear_auto_target_search()
 	auto_target = monster
+	_auto_long_target = monster.get_instance_id()
 	return found.route
 
 func _acquire_auto_target(current: TwilightMonster = null) -> PackedVector2Array:
@@ -5114,11 +5126,10 @@ func _acquire_auto_target(current: TwilightMonster = null) -> PackedVector2Array
 	var cell: Vector2i = _world_to_cell(origin)
 	var actor_count: int = monsters_root.get_child_count()
 	var now: int = Time.get_ticks_msec()
-	if current != null or now > _auto_detour_from_ms + AUTO_DETOUR_MEMORY_MS: _auto_detour_from_ms = 0
 	var walking_far: bool = current != null and not _near_auto_target(cell, current.global_position)
 	# On a far walk the cell changes faster than a way round is searched: that
 	# search goes on from where it began.
-	var going_on: bool = walking_far and not _auto_source_search_work.is_empty()
+	var going_on: bool = current != null and (walking_far or _auto_target_detoured) and not _auto_source_search_work.is_empty()
 	if auto_search_candidates.is_empty() or auto_search_generation != combat_generation \
 		or (not going_on and (auto_search_cell != cell or auto_search_actor_count != actor_count)):
 		_clear_auto_source_search()
@@ -5129,7 +5140,9 @@ func _acquire_auto_target(current: TwilightMonster = null) -> PackedVector2Array
 		auto_search_index = 0
 		_auto_detour = {}
 		_auto_target_detoured = _on_auto_detour(current)
-	var long_way: bool = walking_far or _auto_target_detoured
+		if _auto_target_detoured: _auto_detour_from_ms = now
+		elif current != null or now > _auto_detour_from_ms + AUTO_DETOUR_MEMORY_MS: _auto_detour_from_ms = 0
+	var long_way: bool = current != null and (walking_far or _auto_target_detoured)
 	if not long_way and not _auto_near_skipped.is_empty(): _auto_near_skipped.clear()
 	var scan_deadline: int = Time.get_ticks_usec() + AUTO_TARGET_CANDIDATE_SCAN_USEC
 	var first_index: int = auto_search_index
@@ -5177,12 +5190,12 @@ func _acquire_auto_target(current: TwilightMonster = null) -> PackedVector2Array
 			if frame == _auto_source_search_frame:
 				auto_search_index -= 1
 				return PackedVector2Array()
-			var search_key: String = key if not walking_far else "%s|%s" % [_auto_target_life_key(monster), str(_world_to_cell(monster.global_position))]
+			var search_key: String = key if not long_way else "%s|%s" % [_auto_target_life_key(monster), str(_world_to_cell(monster.global_position))]
 			var new_search: bool = _auto_source_search_key != search_key
 			if new_search:
 				_clear_auto_source_search()
 			var step: Dictionary
-			if walking_far:
+			if long_way:
 				if _auto_source_search_work.is_empty(): _auto_near_from = origin
 				field_map.path_search_limit_override = AUTO_PURSUIT_SEARCH_NODES
 				step = auto_far.small_step(field_map, _auto_near_from, monster.global_position, _auto_source_search_work)
@@ -5205,7 +5218,7 @@ func _acquire_auto_target(current: TwilightMonster = null) -> PackedVector2Array
 			route = step.path
 			# Walked on meanwhile and the way does not start here: the usual
 			# pursuit of a near target finds its own.
-			if walking_far and not route.is_empty() and _auto_near_from != origin and not _has_walk_line(origin, route[0]):
+			if long_way and not route.is_empty() and _auto_way_cells(route) <= AUTO_DETOUR_CELLS and _auto_near_from != origin and not _has_walk_line(origin, route[0]):
 				_clear_auto_target_search()
 				auto_target = monster
 				return PackedVector2Array()
@@ -5220,6 +5233,7 @@ func _acquire_auto_target(current: TwilightMonster = null) -> PackedVector2Array
 			if way > AUTO_DETOUR_CELLS:
 				if _auto_detour_until.size() >= 128: _auto_detour_until.clear()
 				_auto_detour_until[_auto_target_life_key(monster)] = now + AUTO_DETOUR_MEMORY_MS
+				if current == null and _auto_detour_from_ms != 0 and now >= _auto_detour_from_ms: _auto_detour_from_ms = now
 				# The present target is kept over another long way.
 				if current == null and (not _auto_detour.has("route") or way < int(_auto_detour.cells)):
 					_auto_detour.merge({"actor_id":monster.get_instance_id(), "life_id":monster.life_id, "route":route, "cells":way}, true)
@@ -10179,6 +10193,7 @@ func _on_auto_toggled(enabled: bool) -> void:
 	hud.set_auto(enabled)
 	_auto_target_was_explicit = false
 	_auto_stall_watch.clear()
+	_clear_auto_detour()
 	auto_range.clear()
 	auto_far.reset()
 	_auto_target_refresh_ms = 0

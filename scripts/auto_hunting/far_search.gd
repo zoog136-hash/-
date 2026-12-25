@@ -11,9 +11,11 @@ const ROUTES: int = 3
 const PAUSE_MS: int = 3000
 const PAUSE_MAX_MS: int = 12000
 ## A way this many times the straight distance goes round a wall: the monster is
-## put after the others, and walked to when these are no better.
+## put after the others for DEFER_MS from the first such one on, then walked to.
 const DETOUR_RATIO: int = 2
-const DEFERRALS: int = 3
+const DEFER_MS: int = 2000
+## So long after that the next long way is a new case.
+const DEFER_STALE_MS: int = 10000
 ## Time of one slice: looking through the monsters, or one route.
 const SLICE_USEC: int = 700
 ## How far along the route a straight walk to it is looked for.
@@ -28,7 +30,7 @@ var routes: int = 0
 var _pause_ms: int = PAUSE_MS
 var _skipped: Dictionary[String, int] = {}
 var _detoured: Dictionary[String, int] = {}
-var _deferred: int = 0
+var _defer_until: int = 0
 var _actor: int = 0
 var _life: int = -1
 var _from: Vector2
@@ -57,7 +59,7 @@ func reset() -> void:
 	_pause_ms = PAUSE_MS
 	_skipped.clear()
 	_detoured.clear()
-	_deferred = 0
+	_defer_until = 0
 
 func stop() -> void:
 	target = null
@@ -78,6 +80,7 @@ func step(world: Node, now: int) -> PackedVector2Array:
 	var field_id: int = field.get_instance_id() if field != null else 0
 	if (_actor != 0 or not _scan.is_empty()) and (_field != field_id or _combat != world.combat_generation): stop()
 	if _actor == 0:
+		if now > _defer_until + DEFER_STALE_MS: _defer_until = 0
 		if now < retry_ms: return PackedVector2Array()
 		if _scan.is_empty():
 			_field = field_id
@@ -93,7 +96,7 @@ func step(world: Node, now: int) -> PackedVector2Array:
 		var way: PackedVector2Array = _join(world)
 		stop()
 		target = monster
-		_deferred = 0
+		_defer_until = 0
 		return way
 	var route: PackedVector2Array
 	if field is Current523AdenSourceField:
@@ -115,10 +118,10 @@ func step(world: Node, now: int) -> PackedVector2Array:
 		return route
 	_pause_ms = PAUSE_MS
 	var key: String = world._auto_target_life_key(monster)
-	if _deferred < DEFERRALS and _detoured.get(key, 0) <= now and _round_a_wall(world, route):
+	if (_defer_until == 0 or now < _defer_until) and _detoured.get(key, 0) <= now and _round_a_wall(world, route):
 		if _detoured.size() >= 256: _detoured.clear()
 		_detoured[key] = now + SKIP_MS
-		_deferred += 1
+		if _defer_until == 0: _defer_until = now + DEFER_MS
 		stop()
 		return PackedVector2Array()
 	# Joined on the next frame.
@@ -226,7 +229,7 @@ func _look(world: Node, now: int) -> void:
 		if _best != 0 and _closed == 0 and away >= _nearest: continue
 		if world._near_auto_target(cell, monster.global_position) or not world._in_auto_target_range(monster.global_position): continue
 		var last: int = _skipped.get(world._auto_target_life_key(monster), 0) if not _skipped.is_empty() else 0
-		if last == 0 and not _detoured.is_empty() and _detoured.get(world._auto_target_life_key(monster), 0) > now: last = 1
+		if last == 0 and now < _defer_until and _detoured.get(world._auto_target_life_key(monster), 0) > now: last = 1
 		if _best != 0 and (last > _closed or (last == _closed and away >= _nearest)): continue
 		if not _wanted(world, monster, now): continue
 		if world.field_map != null and world.field_map.is_safe(monster.global_position): continue

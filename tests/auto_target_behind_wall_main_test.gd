@@ -64,6 +64,41 @@ func open_spot(hero: Vector2, near: int, far: int, beyond: float) -> Vector2:
 				if hero.distance_to(at) > beyond and world._is_walkable_world(at) and world.field_map.point_clear(at) and world._has_line_of_sight_world(hero, at): return at
 	return Vector2.INF
 
+## The walled monster alone, a cell to and fro each second: the way round goes on,
+## without another wait at every step of it.
+func wandering(job: String, hero: Vector2, walled: TwilightMonster, seen: TwilightMonster) -> void:
+	var next: Vector2 = Vector2.INF
+	for offset: Vector2i in [Vector2i(1, 0), Vector2i(0, 1), Vector2i(1, 1), Vector2i(-1, 0), Vector2i(0, -1)]:
+		var at: Vector2 = point(BEHIND + offset)
+		if world._is_walkable_world(at) and world.field_map.point_clear(at) and steps(hero, at) > 60: next = at; break
+	if not check(next.is_finite(), job + ": a second cell behind the wall"): return
+	world.player.set_auto_enabled(false)
+	world._clear_combat_actions()
+	world.player.global_position = hero
+	world.player.camera.reset_smoothing()
+	put(walled, point(BEHIND))
+	put(seen, hero + Vector2(0, 1.0e6))
+	world.auto_far.reset()
+	await physics_frame
+	world.player.set_auto_enabled(true)
+	var began: int = Time.get_ticks_msec()
+	while Time.get_ticks_msec() - began < 15000 and world.auto_target != walled:
+		world.hp = world.max_hp
+		await process_frame
+	if not check(world.auto_target == walled, job + ": the way round to one that wanders"): return
+	began = Time.get_ticks_msec()
+	var kept: int = 0
+	var frames: int = 0
+	while Time.get_ticks_msec() - began < 10000:
+		walled.global_position = next if int((Time.get_ticks_msec() - began) / 1000) % 2 == 1 else point(BEHIND)
+		world.hp = world.max_hp
+		await process_frame
+		frames += 1
+		if world.auto_target == walled: kept += 1
+	evidence[job + " wandering"] = snappedf(float(kept) / maxi(1, frames), 0.01)
+	print("AUTO_TARGET_BEHIND_WALL ", job, " wandering, kept ", evidence[job + " wandering"], " left ", steps(world.player.global_position, walled.global_position))
+	check(kept * 10 >= frames * 8, "%s: the way round goes on (%d of %d frames)" % [job, kept, frames])
+
 ## Nobody near: of two farther off, the one a wall hides is not run to first,
 ## and is walked to when it is alone.
 func far_off(job: String, hero: Vector2, walled: TwilightMonster, seen: TwilightMonster) -> void:
@@ -185,5 +220,6 @@ func hunt(job: String) -> void:
 			await process_frame
 			if world.auto_target != seen: away += 1
 		check(away == 0, "%s: the fight goes on, %d frames away from it" % [label, away])
+	await wandering(job, hero, walled, seen)
 	await far_off(job, hero, walled, seen)
 	world.player.set_auto_enabled(false)
