@@ -10995,7 +10995,7 @@ func _start_background_save(data: Dictionary, prior_hash: String, started_usec: 
 func _restart_autosave_clock() -> void:
 	save_timer = minf(save_timer, 0.0)
 
-const SAVE_WRITER = preload("res://scripts/skills/save_writer.gd")
+const SAVE_WRITER = preload("res://scripts/skills/save_file_writer.gd")
 const NO_SPACE_NOTICE: String = "저장하지 못했습니다 · 저장 공간을 비워 주세요"
 const NO_SPACE_NOTICE_MSEC: int = 300000
 var _no_space_notice_at: int = -NO_SPACE_NOTICE_MSEC
@@ -11041,7 +11041,7 @@ static func _run_background_save(job: Dictionary) -> void:
 			if payload.has(key): extras[key]=payload[key].duplicate(true)
 		job["extras"] = extras
 	else:job["payload"]=payload
-	job["error"] = preload("res://scripts/skills/save_writer.gd").write_text_if_unchanged(str(job.path), text, str(job.prior_hash))
+	job["error"] = preload("res://scripts/skills/save_file_writer.gd").write_text_if_unchanged(str(job.path), text, str(job.prior_hash))
 
 func _finish_background_save(wait: bool) -> void:
 	if _background_save_task < 0: return

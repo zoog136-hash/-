@@ -10,7 +10,7 @@ extends SceneTree
 ## - a save that is there but cannot be read is kept: nothing overwrites it,
 ##   Loading stops with the reason, and the lobby offers no new character;
 ## - a backup cut short is made again instead of refusing every later load.
-const WRITER = preload("res://scripts/skills/save_writer.gd")
+const WRITER = preload("res://scripts/skills/save_file_writer.gd")
 const ACCOUNT = preload("res://scripts/characters/account_store.gd")
 const QA = preload("res://tests/qa_class_selection.gd")
 const PROBE: String = "user://full_disk_probe.json"
