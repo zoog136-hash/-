@@ -7,8 +7,9 @@ extends RefCounted
 ## Readings the tables do not settle (추정):
 ##  - Success: the existing formula of original SpellHitProbability rows
 ##    (patch523_equipment_spells.buff_chance_raw): base, less the target's MR
-##    times the row's multiplier, or plus the level difference for a row marked
-##    SpellHitProbabilityByLevel, within the row's min and max. Status
+##    times the row's multiplier, or, for a row marked SpellHitProbabilityByLevel,
+##    plus the multiplier in %p for each level above the target
+##    (status_service.level_bonus), within the row's min and max. Status
 ##    resistance and the boss factors are those of status_service.
 ##  - 앱솔루트 제로 stacks at 75 %, 100 % on a chilled target (Bonus 1918101 and
 ##    1918121, 8 s at 1918041 / 1918071): 523 does not ship the composition node
@@ -280,7 +281,7 @@ func _chance(row: Dictionary, target: TwilightMonster) -> float:
 	var policy: Dictionary = world.PATCH523_ENHANCE.policy()
 	var raw: float = float(row.base)
 	if int(row.by_level) == 1:
-		raw += float(int(world.level) - target.monster_level) * float(policy.get(ENHANCE_POLICY + "level_step_raw", 0))
+		raw += service.Status.level_bonus({"status_level_step":float(row.mr) / 100.0}, target, world) * 1000000.0
 	else:
 		var resistance: float = float(world.card_collections.magic_resistance_after_pierce(maxi(0, target.magic_resistance + int(service.status.modifier(target, "mr")))))
 		raw -= resistance * float(row.mr) * float(policy.get(ENHANCE_POLICY + "mr_coefficient_unit_raw", 0))

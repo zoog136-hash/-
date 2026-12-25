@@ -5,8 +5,8 @@ extends RefCounted
 ## bundle adds to the options of another skill (99321 -> 81191, 리포스트).
 ## The readings the tables leave open (추정): cells are 48 px as for every
 ## TargetAreaRadius; TargetLimitCountOrder 1 is taken as nearest first;
-## SpellHitProbabilityByLevel and Multiplier stay out, as for every status
-## (player_skills523._apply_original_status_rows).
+## the chances read the level difference as every by-level row does
+## (player_skills523._level_rows, status_service.chance).
 ## Names no game class: player_skills523 preloads it.
 const CELL: float = 48.0
 const EVERYONE: int = 999
