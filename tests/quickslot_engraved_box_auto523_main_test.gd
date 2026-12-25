@@ -127,8 +127,19 @@ func pull_phase(plain_names: Array) -> void:
 		if not check(bool(entry.get("auto", false)) and message != REFUSAL, "pull turns AUTO on for %s (%s)" % [name, message]): continue
 		var left: int = await auto_polls(name, 3)
 		evidence["pull_left_" + name] = left
-		check(left < 3, "AUTO slot opens %s (left %d)" % [name, left])
+		if check(left < 3, "AUTO slot opens %s (left %d)" % [name, left]): await next_box(name, left)
 		await clear_slot()
+
+## ConstantData 41143 DelayByAutoLuckyBag: one second between two AUTO boxes.
+func next_box(name: String, left: int) -> void:
+	check(is_equal_approx(w.auto_box_delay(), 1.0) and is_equal_approx(w._auto_box_wait, 1.0), "%s: the original second starts with the opened box" % name)
+	for step: Array in [[0.2, left], [0.2, left], [0.2, left], [0.2, left], [0.3, left - 1]]:
+		w.auto_item_clock = 0.0
+		w._run_auto_item_quickslots(step[0])
+		await frames(3)
+		if w.background_save_pending(): w._finish_background_save(true)
+		check(int(w.inventory.get(name, 0)) == step[1], "%s: %d left, %.1f s to wait: %d" % [name, step[1], w._auto_box_wait, int(w.inventory.get(name, 0))])
+	await close_windows()
 
 func no_pack_phase() -> void:
 	# TWILIGHT rows: no original bag rule, so AUTO stays refused as before.

@@ -500,6 +500,10 @@ func queue_next_attack(actor: Node, action: Dictionary) -> void:
 func countered(spell: Dictionary) -> bool:
 	return world.get("active_item_buffs") is Dictionary and world.active_item_buffs.has("카운터 매직") and world._try_counter_magic523(spell,false)
 
+## IgnoreMagicResistance (BonusType 3451) of a monster's spell.
+func ignores_mr(spell: Dictionary) -> bool:
+	return not spell.is_empty() and attack_rows.scalar("SpellBonus",int(spell.get("ID",0)),"IgnoreMagicResistance","TrueFalse") == 1.0
+
 ## SpellDrainHP: the monster heals itself by that share of the HP it took.
 func _drain(actor: Node, spell_id: int, taken: int) -> void:
 	var share: float = attack_rows.scalar("SpellBonus",spell_id,"SpellDrainHP","Percentage")/1000000.0

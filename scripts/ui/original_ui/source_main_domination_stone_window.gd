@@ -117,6 +117,8 @@ var _pending: String=""
 var _received: int=0
 var _busy: bool=false
 var _fusion: Array[String]=[]
+## One 합성 question is answered once.
+var _merge_ticket: int=0
 var _grades: Dictionary={3:true,4:false,5:false}
 var _result: Dictionary={}
 var _tower: int=-1
@@ -612,11 +614,13 @@ func _fusion_spec(runtime: Object) -> Dictionary:
 	var quote: Dictionary=runtime.merge_quote(_fusion) if _fusion.size()>=SRC.MERGE_MIN else {}
 	var can_merge: bool=quote.get("ok",false) and not showing_result
 	spec[P_FUSION+"Nd_Btn_Fusion"]={"visible":not showing_result}
-	spec[P_FUSION+"Nd_Btn_Fusion/Btn_Fusion"]={"activate":Callable(self,"_merge")}
+	spec[P_FUSION+"Nd_Btn_Fusion/Btn_Fusion"]={"activate":Callable(self,"_merge_requested")}
 	spec[P_FUSION+"Nd_Btn_Fusion/Btn_Fusion/Normal"]={"visible":can_merge}
 	spec[P_FUSION+"Nd_Btn_Fusion/Btn_Fusion/Disabled"]={"visible":not can_merge}
-	# The tables name no merge price: the original amount display stays hidden.
-	for part: String in ["Bg_Amount","Label_Amount","Icon"]:spec[P_FUSION+"Nd_Btn_Fusion/Btn_Fusion/Normal/"+part]={"visible":false}
+	# One merge's price (DominationStoneConstant).
+	var cost: int=runtime.merge_cost()
+	for part: String in ["Bg_Amount","Icon"]:spec[P_FUSION+"Nd_Btn_Fusion/Btn_Fusion/Normal/"+part]={"visible":cost>=0}
+	spec[P_FUSION+"Nd_Btn_Fusion/Btn_Fusion/Normal/Label_Amount"]={"role":"source_text","text":_number(cost),"visible":cost>=0}
 	spec[P_FUSION+"Nd_Btn_Fusion/Btn_Fusion/Normal/Fx_Active"]={"visible":can_merge}
 	_disabled[P_FUSION+"Nd_Btn_Fusion/Btn_Fusion"]=not can_merge
 	spec[P_FUSION+"Nd_Btn_Ok"]={"visible":showing_result}
@@ -768,7 +772,7 @@ func _fill_fusion(root: Node2D, out: Dictionary, runtime: Object) -> Dictionary:
 		if located.get("ok",false) and _picture(located.player,located.offset,_result.get("record",{})):pictures+=1
 	else:pictures=_fill_fusion_slots(root,out,runtime)
 	# Without an amount before it 합성 시작 stands in the middle, as when disabled.
-	var start: Dictionary=_locate(root,out,"Btn_Fusion/Normal/Label")
+	var start: Dictionary=_locate(root,out,"Btn_Fusion/Normal/Label") if runtime.merge_cost()<0 else {}
 	if start.get("ok",false):(start.player.source_nodes[start.offset] as Node2D).position.x=0.0
 	# The original Tab_Fusion "Ok_On" clip brings in the 확인 button.
 	var clip: String=""
@@ -938,6 +942,27 @@ func _close_chances() -> Dictionary:
 	_popup=null
 	return {"ok":true}
 
+## 합성 asks first with the client's own sentences (UITextData_Korean 57023,
+## 57033); what cannot run is refused with its reason, not asked about.
+func _merge_requested() -> Dictionary:
+	var runtime: Object=_runtime()
+	var hud: Object=_hud.get_ref() if _hud!=null else null
+	if runtime==null or hud==null:return {"ok":false}
+	var quote: Dictionary=runtime.merge_quote(_fusion)
+	if quote.get("ok",false) and int(_world.get_ref().gold)<int(quote.cost):quote={"ok":false,"error":runtime.NO_ADENA}
+	if not quote.get("ok",false):
+		_notify(quote,"")
+		return quote
+	_merge_ticket+=1
+	var dialog: Variant=hud.confirm_source_action("","합성을 진행하시겠습니까?\n합성 시작 시 모든 재료 아이템이 사라집니다.","확인",_merge_confirmed.bind(_merge_ticket,_fusion.duplicate()),true)
+	return {"ok":is_instance_valid(dialog),"confirming":true}
+
+## 확인: once, and only for the stones it was asked about.
+func _merge_confirmed(_count: int, ticket: int, stones: Array) -> void:
+	if ticket!=_merge_ticket or not is_open() or _tab!="fusion" or stones!=_fusion:return
+	_merge_ticket+=1
+	_merge()
+
 func _merge() -> Dictionary:
 	var runtime: Object=_runtime()
 	if runtime==null:return {"ok":false}
@@ -971,6 +996,7 @@ func _clear_result() -> Dictionary:
 func _quest_spec(runtime: Object) -> Dictionary:
 	var spec: Dictionary={}
 	# Default selection: the first floor of the first tower.
+	Quest.turn_week(runtime)
 	var board: Array[Dictionary]=runtime.board()
 	var floor_ok: bool=false
 	for floor: Dictionary in board:
@@ -997,9 +1023,12 @@ func _quest_spec(runtime: Object) -> Dictionary:
 	spec[P_QUEST+"Nd_List_Quest/Btn_Refresh/Disabled"]={"visible":not can_reroll}
 	_disabled[P_QUEST+"Nd_List_Quest/Btn_Refresh"]=not can_reroll
 	# 퀘스트 수락, then 보상 받기 (disabled until the goal is met), then 완 료.
-	var claimed: bool=Quest.claimed(runtime)
-	var done: bool=Quest.done(runtime)
-	for button: Array in [["Btn_Quest",Callable(self,"_accept"),accepted.is_empty(),_floor>0],["Btn_Reward",Callable(self,"_claim"),not accepted.is_empty() and not claimed,done]]:
+	# Last week's untaken reward comes first; then this week's quest.
+	var late: bool=not Quest.carried(runtime).is_empty()
+	var claimed: bool=Quest.claimed(runtime) and not late
+	var done: bool=Quest.done(runtime) or late
+	for state: String in ["Normal","Disabled"]:spec[P_QUEST+"Nd_List_Quest/Btn_Reward/"+state+"/Label"]={"role":"source_text","text":"지난주 보상 받기" if late else "보상 받기"}
+	for button: Array in [["Btn_Quest",Callable(self,"_accept"),accepted.is_empty() and not late,_floor>0],["Btn_Reward",Callable(self,"_claim"),late or (not accepted.is_empty() and not claimed),done]]:
 		var path: String=P_QUEST+"Nd_List_Quest/"+str(button[0])
 		spec[path]={"activate":button[1],"visible":button[2]}
 		spec[path+"/Normal"]={"visible":button[3]}

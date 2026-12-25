@@ -5,6 +5,10 @@ extends "res://scripts/ui/original_ui/source_main_window_kit.gd"
 ## - PVP 기록 tab (PVPBook_Tab_Record): one PVPBook_List_Record per recorded
 ##   kill of / death to an AI user, newest first (time in Korea time, 처치 or
 ##   사망, the AI user's name and clan). 전체 / 처치 / 사망 filter the list.
+##   A row opens the detail of its record (source_main_pvp_opponent_popup.gd)
+##   with 복수 and 조롱; PVP 메시지 설정 its popup
+##   (source_main_pvp_message_option.gd). Without their scenes the row is only
+##   text and the button is not there.
 ## - 복수 요청 tab (PVPBook_Tab_Revenge): one PVPBook_List_Revenge per death of
 ##   the last 12 hours to an AI user, with the death time. Btn_Revenge asks in
 ##   the game's confirmation and moves the player next to him for 다이아
@@ -15,8 +19,7 @@ extends "res://scripts/ui/original_ui/source_main_window_kit.gd"
 ##   one PVPBook_List_Ranking per rank, the player's own row, the refresh and
 ##   reset times. A row opens PVPBook_Popup_Ranking (score, 전적, active 랭커
 ##   버프); Btn_HelpBox the original rules and buff table.
-## Left out (online only or no original rule here): PVP 메시지 설정, 조롱,
-## the opponent / message popups and clan emblem pictures (no emblem art).
+## Left out: clan emblem pictures (no emblem art).
 const ROOT="UI/PVPBookScene.csb"
 const RECORD_ROW="UI/PVPBook/PVPBook_List_Record.csb"
 const REVENGE_ROW="UI/PVPBook/PVPBook_List_Revenge.csb"
@@ -31,6 +34,8 @@ const LISTS={"record":A+"PVPBook_Tab_Record/Nd_PVPRecord/Nd_ListView/ListView",
 	"rank":A+"Nd_PVPRanking/Nd_ListView/ListView"}
 const REVIEW=preload("res://scripts/ui/original_ui/source_main_awakening_review.gd")
 const FALLBACK_FONT=preload("res://assets/fonts/NotoSansKR.ttf")
+const OPTION=preload("res://scripts/ui/original_ui/source_main_pvp_message_option.gd")
+const OPPONENT=preload("res://scripts/ui/original_ui/source_main_pvp_opponent_popup.gd")
 const HELP=preload("res://scripts/ui/original_ui/source_main_pvp_help_window.gd")
 const BLEND=preload("res://scripts/ui/original_ui/source_blend.gd")
 const MATERIAL=preload("res://scripts/ui/original_ui/source_material.gd")
@@ -55,6 +60,9 @@ var _list_keys: Dictionary={}
 ## The mounted detail popup: {scene, out, spec}; hidden while none is open.
 var _popup: Dictionary={}
 var _help: RefCounted
+## The two popups that stand beside the window's scene, over it.
+var _option: RefCounted
+var _opponent: RefCounted
 
 func required_members() -> Array[String]:
 	return [ROOT,"UI/PVPBook/PVPBook_All.csb","UI/PVPBook/PVPBook_Tab_Record.csb","UI/PVPBook/PVPBook_Tab_Revenge.csb",RECORD_ROW,REVENGE_ROW,RANK_ROW]
@@ -93,6 +101,8 @@ var last_release: Dictionary={}
 func close() -> void:
 	var was_open: bool=is_open()
 	if _help!=null:_help.close()
+	if _option!=null:_option.close()
+	if _opponent!=null:_opponent.close()
 	super.close()
 	_popup={}
 	_list_keys={}
@@ -111,7 +121,21 @@ func _window_tap(method: String, args: Array) -> Dictionary:
 	return {"ok":true,"behind_popup":true} if _popup_shown() else callv(method,args)
 
 func _popup_shown() -> bool:
+	return _ranking_shown() or _sheet_open()
+
+func _ranking_shown() -> bool:
 	return not _popup.is_empty() and is_instance_valid(_popup.scene) and _popup.scene.visible
+
+func _sheet_open() -> bool:
+	return (_option!=null and _option.is_open()) or (_opponent!=null and _opponent.is_open())
+
+## The way back out of the top popup (back_key.gd), invalid without one.
+func top_popup_close() -> Callable:
+	if _opponent!=null and _opponent.mockery_is_open():return _opponent._mockery._cancel
+	if _opponent!=null and _opponent.is_open():return _opponent._close_tap
+	if _option!=null and _option.is_open():return _option._cancel
+	if _help!=null and _help.is_open():return _help.close
+	return _rank_tap.bind("") if _ranking_shown() else Callable()
 
 func _list_input(event: InputEvent, key: String) -> void:
 	if not _popup_shown() or not _dragging.is_empty():super._list_input(event,key)
@@ -129,7 +153,7 @@ func _spec() -> Dictionary:
 	spec[A+"Nd_TabMenu/Btn_PvpHelp_On"]={"visible":not record}
 	spec[A+"Nd_TabMenu/Btn_PvpHelp_Off"]={"visible":record,"activate":_behind("_tab",["revenge"])}
 	spec[A+"Nd_TabMenu/Sprite_New1"]={"visible":false}
-	spec[A+"Btn_Message"]={"exclude":true}
+	spec[A+"Btn_Message"]={"activate":_behind("_open_option")} if OPTION.offered(_pack) and _users_have("messages") else {"exclude":true}
 	_ranking_spec(spec)
 	spec[A+"PVPBook_Tab_Record"]={"visible":record} if record else {"exclude":true}
 	spec[A+"PVPBook_Tab_Revenge"]={"visible":not record} if not record else {"exclude":true}
@@ -253,10 +277,14 @@ func _write_row(scene: Node2D, part: String, entry: Variant) -> bool:
 	return true
 
 func _row_spec(part: String, entry: Variant, target: Dictionary) -> Dictionary:
-	if part=="record":return _record_spec(entry)
+	if part=="record":
+		var spec: Dictionary=_record_spec(entry)
+		if OPPONENT.offered(_pack) and _users_have("messages"):spec["Panel/Button"]={"activate":_behind("_row_tap",["record",target])}
+		return spec
 	return _revenge_spec(entry,target) if part=="revenge" else _rank_row_spec(entry,target)
 
 func _row_tap(part: String, target: Dictionary) -> Dictionary:
+	if part=="record":return _record_tap(target.entry)
 	return _revenge_tap(target.entry) if part=="revenge" else _rank_tap(target.entry)
 
 func _record_spec(entry: Dictionary) -> Dictionary:
@@ -428,6 +456,7 @@ func _ranking_mark() -> Array:
 
 func _tick() -> void:
 	if not is_open() or _state()==null or not _dragging.is_empty():return
+	if _opponent!=null and _opponent.is_open():_opponent.tick()
 	_state().refresh_ranking()
 	if _ranking_mark()!=_shown:
 		if not _refresh_shown():_stage()
@@ -470,6 +499,47 @@ func _open_rules() -> Dictionary:
 	return _help.open_window(_parent.get_ref())
 
 ## --- Actions --------------------------------------------------------------------
+
+func _users_have(part: String) -> bool:
+	var owner: Object=world()
+	var service: Variant=owner.get("ai_users") if owner!=null else null
+	return service is Object and service.get(part)!=null
+
+func _open_option() -> Dictionary:
+	if _option==null:
+		var popup: RefCounted=OPTION.new()
+		var ready: Dictionary=popup.configure(_pack,hud())
+		if not ready.get("ok",false):return ready
+		_option=popup
+	return _over(_option.open(_parent.get_ref(),self,world().ai_users.messages))
+
+func _record_tap(entry: Dictionary) -> Dictionary:
+	if _dragged():return {"ok":true,"ignored_after_drag":true}
+	if _opponent==null:
+		var popup: RefCounted=OPPONENT.new()
+		var ready: Dictionary=popup.configure(_pack,hud())
+		if not ready.get("ok",false):return ready
+		_opponent=popup
+	return _over(_opponent.open(_parent.get_ref(),self,entry.duplicate(true)))
+
+## While one of them is open the HUD's button router passes the window by
+## (source_main_hud.gd _collect_native_buttons skips a node with this mark), so
+## a touch reaches the popup's own text field or nothing.
+const COVERED="source_asset_scene"
+func cover_window() -> void:
+	if not is_instance_valid(_scene):return
+	if _sheet_open():_scene.set_meta(COVERED,true)
+	elif _scene.has_meta(COVERED):_scene.remove_meta(COVERED)
+
+func _stage() -> Dictionary:
+	var result: Dictionary=super._stage()
+	cover_window()
+	return result
+
+func _over(opened: Dictionary) -> Dictionary:
+	cover_window()
+	if not opened.get("ok",false):print("PVP_BOOK_POPUP ",JSON.stringify(opened).left(400))
+	return opened
 
 func _tab(next: String) -> Dictionary:
 	if next==tab:return {"ok":true,"same":true}

@@ -950,6 +950,13 @@ func _server_ok_uncached(set_id: int, context: Dictionary) -> bool:
 func _attendance_key(version: Dictionary) -> String:
 	return "%d:%d:%s" % [int(version.get("ID", 0)), int(version.get("Version", 0)), str(version.get("ServiceRegionCode", ""))]
 
+## Only a daily attendance claim (AttendanceTypeID 1) writes last_day.
+func attended_today(context: Dictionary, state: Dictionary) -> bool:
+	for progress: Dictionary in state.get("attendance", {}).values():
+		if int(progress.get("last_day", -1)) >= 0 and int(progress.last_day) >= _local_day(context):
+			return true
+	return false
+
 ## TWILIGHT is offline: the original replaces a finished attendance version
 ## with the next one, and no table holds a version after this one. The same
 ## round repeats instead (as an ended pass season does): once every daily

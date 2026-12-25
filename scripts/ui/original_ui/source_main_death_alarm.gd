@@ -19,6 +19,9 @@ const MEMBER = "UI/CsbFile/HudAlarm/Hud_DeathPenalty.csb"
 const KEEP_SEC = 259200
 const IMMINENT_SEC = 3600
 const TOOLTIP_MSEC = 5000
+## Over the field map: OriginalMainSourceCoordinates is Z 35 and FieldMinimap
+## 35 + 36 in V20GameplayHUD; the windows are Z 150 in the same coordinates.
+const TOOLTIP_Z = 37
 ## [root, button, tooltip, exp count, item count, time text or -1].
 const PLAIN = [15436, 21136, 16756, 18328, 17992, -1]
 const IMMINENT = [256, 5900, 1424, 3300, 2964, 5952]
@@ -70,6 +73,11 @@ func mount(menu_scene: Node2D) -> Dictionary:
 	next.visible = true
 	var layout: Node = next.find_child("Hud_DeathPenalty_Layout", false, false)
 	if layout is CanvasItem: (layout as CanvasItem).visible = true
+	# The tooltip reaches under the field map: drawn over it (still below the
+	# windows, which are Z 150 in the same coordinates).
+	for set_nodes: Array in [PLAIN, IMMINENT]:
+		var tooltip: Variant = next.source_nodes.get(int(set_nodes[2]))
+		if tooltip is CanvasItem: (tooltip as CanvasItem).z_index = TOOLTIP_Z
 	_scene = next
 	_timer = Timer.new()
 	_timer.wait_time = 1.0

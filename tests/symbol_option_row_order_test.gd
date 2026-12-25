@@ -21,6 +21,7 @@ extends SceneTree
 const WINDOW=preload("res://scripts/ui/original_ui/source_main_symbol_window.gd")
 const SOURCE523=preload("res://scripts/growth/symbol_source523.gd")
 const SOURCE_PACK=preload("res://scripts/ui/original_ui/source_pack.gd")
+const OPTIONS=preload("res://scripts/ui/original_ui/source_item_option_rows.gd")
 const COMMON=preload("res://scripts/resources/current523_definition_rows.gd")
 const SOURCE_TEXT=preload("res://scripts/ui/original_ui/source_text.gd")
 const FLAGS=preload("res://scripts/boot/build_flags.gd")
@@ -100,7 +101,7 @@ static func _shown(rows: Array, ordered: Array) -> Array:
 	var shown: Array=[]
 	for index: int in range(rows.size()):
 		var spec: Dictionary=rows[index].spec
-		if spec.get("Panel_List/Nd_On_MaxOption",{}).get("visible",false):continue
+		if int(rows[index].get("grade",0))>0:continue
 		shown.append({"num":str(spec["Panel_List/Nd_On/Label_Num"].text),"text":str(spec["Panel_List/Nd_On/Label_Buff"].text),
 			"on":bool(spec["Panel_List/Nd_On"].visible),"off":bool(spec["Panel_List/Nd_Off"].visible),
 			"id":int(ordered[index].row.ID) if index<ordered.size() else -1})
@@ -141,7 +142,8 @@ func _verify(label: String, normal: Array, window, growth: FakeGrowth, stage: in
 		if shown[index].on!=(at<=stage) or shown[index].off==shown[index].on:
 			check(false,label+": row %d stage %d lit state wrong at stage %d" % [index,at,stage])
 			break
-		if not shown[index].text.begins_with("%d단계 " % at):
+		# Label_Buff is the option alone; the tier is the numeral's.
+		if shown[index].text!=growth.source523.option_text(ordered[index]) or shown[index].text.contains("단계") or shown[index].text.contains(".0"):
 			check(false,label+": row %d text %s" % [index,shown[index].text])
 			break
 	return shown
@@ -175,7 +177,7 @@ func _run() -> void:
 	var configurable: Array=shown.filter(func(row: Dictionary) -> bool: return row.text.contains("설정 가능"))
 	check(configurable.size()==1 and configurable[0].num=="IV" and not configurable[0].on,
 		"the estimate row keeps its 설정 가능 note at IV 12단계 and is lit only by the stage rule: "+str(configurable))
-	check(shown[0].num=="" and shown[0].text.begins_with("1단계"),"1~2단계 rows carry the original blank UIText")
+	check(shown[0].num=="" and shown[0].text=="합성1000 +1","1~2단계 rows carry the original blank UIText and only their option: "+str(shown[0]))
 	var lit: Array[int]=[]
 	for index: int in range(1,WINDOW.PARTS+1):
 		if WINDOW.part_clip(index,8)=="On_Loop":lit.append(index)
@@ -190,7 +192,7 @@ func _run() -> void:
 		if int(again[index].row.ID)!=int(WINDOW.stage_option_order(normal)[index].row.ID):same=false
 	check(same,"the order does not depend on the cache order")
 
-	_release_view("synthetic",window._option_rows(growth,8,[]),"12단계 합성")
+	_release_view("synthetic",window._option_rows(growth,8,[]),"합성")
 
 	# 2) The committed cache of the original rows (no pack needed).
 	var cached=SOURCE523.new()
@@ -206,7 +208,8 @@ func _run() -> void:
 	var new_sequence: PackedStringArray=[]
 	for row: Dictionary in real_shown:new_sequence.append("%s %s%s" % [row.num if not row.num.is_empty() else "-",row.text.get_slice(" ",0)," *" if row.on else ""])
 	print("EMBLEM_STAGE_LIST_AFTER einhasad stage=8 ",", ".join(new_sequence))
-	_release_view("cache einhasad",window._option_rows(real_growth,8,[]),"12단계 대미지 감소 무시")
+	_release_view("cache einhasad",window._option_rows(real_growth,8,[]),"대미지 감소 무시")
+	_option_wording(cached)
 	for god: String in WINDOW.GODS:
 		window.selected=god
 		_verify("cache "+god,cached.data.get("emblems",{}).get(god,{}).get("normal",[]),window,real_growth,8)
@@ -243,10 +246,10 @@ func _release_view(label: String, rows: Array, estimate_prefix: String) -> void:
 			if shown.contains("설정 가능") or shown.contains("근사"):leaked.append(shown)
 			if raw.contains("설정 가능"):
 				developer_note=true
-				if state=="Nd_On_MaxOption" and spec["Panel_List/Nd_On_MaxOption"].visible:
+				if int(row.get("grade",0))>0 and spec["Panel_List/"+state].visible:
 					absolute_notes+=1
-					if shown.begins_with("절대 ") and not shown.contains("자체") and shown.split(" · ").size()==2:absolute_clean+=1
-				if raw.begins_with(estimate_prefix) and not shown.is_empty() and shown.begins_with(estimate_prefix) and not shown.contains(" · "):estimate_seen=true
+					if not shown.is_empty() and not shown.begins_with("절대 ") and not shown.contains("자체") and not shown.contains(" · "):absolute_clean+=1
+				if int(row.get("grade",0))==0 and raw.begins_with(estimate_prefix) and not shown.is_empty() and shown.begins_with(estimate_prefix) and not shown.contains(" · "):estimate_seen=true
 			elif raw.find("근사")<0 and shown!=raw:changed.append([raw,shown])
 			if state!="Nd_On_MaxOption":
 				var num: String=str(spec["Panel_List/%s/Label_Num" % state].text)
@@ -256,7 +259,7 @@ func _release_view(label: String, rows: Array, estimate_prefix: String) -> void:
 	check(leaked.is_empty(),label+": release view shows no 설정 가능 / 근사: "+str(leaked.slice(0,3)))
 	check(estimate_seen,label+": release view keeps the estimate row's option and value, only the note is gone")
 	check(absolute_notes==absolute_clean and absolute_notes>0,
-		label+": 절대 (MaxOption) estimate rows keep '절대 N · option value' without 자체 근사 / 설정 가능: %d/%d" % [absolute_clean,absolute_notes])
+		label+": 절대 옵션 estimate rows show the option and its value alone: %d/%d" % [absolute_clean,absolute_notes])
 	check(changed.is_empty(),label+": release view leaves every other row text and numeral as is: "+str(changed.slice(0,3)))
 	var developer_shown: String=""
 	for row: Dictionary in rows:
@@ -264,7 +267,52 @@ func _release_view(label: String, rows: Array, estimate_prefix: String) -> void:
 		if raw.contains("설정 가능"):developer_shown=SOURCE_TEXT.shown_text(raw)
 	check(not FLAGS.developer_ui() or developer_shown.contains("설정 가능"),label+": developer builds keep the note")
 
+## The original wording: UIBonusTypeView names, prefixes and units, no " .0",
+## no PVE in place of PVP, one row per 절대 옵션 (UISymbolAbsoluteDesc sentence).
+func _option_wording(cached) -> void:
+	var lines: Dictionary={}
+	for god: String in WINDOW.GODS:
+		for detail: Dictionary in cached.data.emblems[god].normal:lines[cached.option_text(detail)]=true
+	for expected: String in ["Max HP +10","물약 회복률 +1%","물약 쿨타임 감소 5%","물리 방어력(AC) -1","무게 보너스 +5","축복 소모량 감소 1%","발동: 실렌의 장막 1%"]:
+		check(lines.has(expected),"stage option is worded as the original: "+expected)
+	var grades: Dictionary={"eva3":["순간이동 조종 가능"],"maphr1":["HP 30%이하 피해량 감소 3%"],"maphr2":["PVP 대미지 리덕션 +5"],"maphr4":["스턴 적중 +5%"],
+		"paagrio1":["PVP 근거리 추가 대미지 +3","PVP 원거리 추가 대미지 +3","PVP 마법 추가 대미지 +3"],"paagrio3":["HP 흡수 3"],"grankain1":["스턴 상태 대미지 리덕션+5"],
+		"shilen5":["PVP 근거리 회피력 무시 +2","PVP 원거리 회피력 무시 +2"]}
+	for key: String in grades:
+		var shown: Array[String]=cached.absolute_lines(key.left(-1),int(key.right(1)))
+		check(Array(shown)==grades[key],"절대 옵션 %s is worded as the original: %s" % [key,str(shown)])
+	FLAGS.release_screens_preview=true
+	var armor: Array[String]=cached.absolute_lines("grankain",3)
+	check(armor.size()==1 and SOURCE_TEXT.shown_text(armor[0])=="아머 브레이크 피해량 감소 18%","the three armor break bonuses are the one original sentence: "+str(armor))
+	FLAGS.release_screens_preview=false
+	for text: String in lines:check(not text.contains("PVE") and not text.contains("단독플레이") and not text.contains(".0"),"no own wording in a stage option: "+text)
+
+## Pack: every text the cache produces equals the installed tables' own line.
+func _original_wording(cached) -> void:
+	var compared: int=0
+	var differs: Array=[]
+	for god: String in WINDOW.GODS:
+		var native: Dictionary=cached.data.emblems[god]
+		var details: Array=native.normal.duplicate()
+		for grade: String in native.absolute:details.append_array(native.absolute[grade].options)
+		for detail: Dictionary in details:
+			var line: Dictionary=OPTIONS.line_of(detail.bonus)
+			if line.is_empty():continue
+			var expected: String=str(line.name)+(" "+str(line.value) if not str(line.value).is_empty() else "")
+			var shown: String=cached.option_text(detail).get_slice(" · 자체",0)
+			compared+=1
+			if shown!=expected:differs.append([expected,shown])
+	check(compared>400 and differs.is_empty(),"%d option texts equal the original UIBonusTypeView line: %s" % [compared,str(differs.slice(0,3))])
+	print("SYMBOL_OPTION_ORIGINAL_WORDING compared=",compared," differs=",differs.size())
+	var sentences: Dictionary={}
+	for row: Dictionary in COMMON.rows("UISymbolAbsoluteDesc"):
+		if not sentences.has(int(row.SymbolTypeID)):sentences[int(row.SymbolTypeID)]={}
+		sentences[int(row.SymbolTypeID)][int(row.Grade)]=str(COMMON.row("DescData_Korean",int(row.DescID)).get("Description",""))
+	check(sentences==SOURCE523.ABSOLUTE_SENTENCES,"the 절대 옵션 sentences equal UISymbolAbsoluteDesc: "+str(sentences))
+	check(str(COMMON.row("DescData_Korean",int(COMMON.row("InvokeOption",15333).get("DescID",0))).get("Description",""))==SOURCE523.VEIL_NAME,"the invoke option keeps its original name")
+
 func _original_rows(cached) -> void:
+	_original_wording(cached)
 	var type_id: int=-1
 	for row: Dictionary in COMMON.rows("SymbolType"):
 		if str(row.get("Name",""))=="Einhasad":type_id=int(row.ID)

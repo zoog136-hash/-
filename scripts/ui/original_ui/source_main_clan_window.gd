@@ -8,7 +8,7 @@ extends RefCounted
 ## Every rule, quote, debit, grant and save stays in scripts/clan523.
 ## Left inert or hidden (online only or no rule, docs/clan523_missing_rules.md):
 ## 추천 혈맹 / 랭킹 / 경매 / 대여 / 퀘스트 / 병기 / 컬렉션 / 분배 tabs,
-## 소개글 · 가입 설정 · 암호, 랭킹 · 아지트 · 공지, 출석 인원,
+## 소개글 · 가입 설정 · 암호, 랭킹 · 아지트 · 공지,
 ## 기억 / 채팅 / 알림 / 관계 요청 / 가입 설정 / 해산 / 보스 알림 / 연합 / 개인 퀘스트
 ## (혈맹 관리 stays on the full menu; 적대 · 동맹 are source_clan_relation),
 ## the donation ranking, event notices and remaining-time texts.
@@ -277,11 +277,12 @@ func _info_spec(world: Node, data: Dictionary, snap: Dictionary) -> Dictionary:
 		spec[p+"Nd_Relation"]={"exclude":true}
 		spec[p+"Btn_Clan_Alliance"]={"visible":true,"activate":_manage.bind("diplomacy")}
 		spec[p+"Btn_Clan_Alliance/Sprite_New"]={"visible":false}
-	# 출석 현황: today's own attendance (renewal_hud attends on opening). The
-	# numbers of attending members need a rule for AI members and stay hidden.
+	# 출석 현황: members that attended today / yesterday (renewal_hud attends for
+	# the player on opening).
 	spec[p+"Nd_Attendance"]={"visible":true}
-	spec[p+"Nd_Attendance/Label_Today"]={"role":"source_text","text":"출석 완료" if world.clan523.attended_today() else "미출석"}
-	for name: String in ["Label_Yesterday","Label_Slash","Sp_Event"]:spec[p+"Nd_Attendance/"+name]={"visible":false}
+	spec[p+"Nd_Attendance/Label_Today"]={"role":"source_text","text":"오늘 %d명" % int(world.clan523.attending_count(world,Clan.day_key(world.clan523.now())))}
+	spec[p+"Nd_Attendance/Label_Yesterday"]={"role":"source_text","text":"어제 %d명" % int(world.clan523.yesterday_count(world))}
+	spec[p+"Nd_Attendance/Sp_Event"]={"visible":false}
 	for name: String in ["Text_Rank_0","Text_Rank_1","Text_Agit_0","Text_Agit_1","Text_Agit_1_0","Text_Raid_0","Text_Raid_1","Text_Raid_Time","Text_Raid_Title","Text_Raid_Distribution"]:spec[info+name]={"visible":false}
 	if service!=null and not service.raid.active().is_empty():
 		var raid: Dictionary=preload("res://scripts/clan523/clan523_raid.gd").raid_row(int(service.raid.active().get("id",0)))
