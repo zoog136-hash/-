@@ -149,6 +149,8 @@ const EMBLEM523 = preload("res://scripts/emblem523/emblem523.gd")
 var emblem523 = EMBLEM523.new()
 const CLAN523 = preload("res://scripts/clan523/clan523.gd")
 var clan523 = CLAN523.new()
+const CLAN_RAID_ACCOUNT = preload("res://scripts/clan523/clan523_raid_account.gd")
+var clan_raid_account = CLAN_RAID_ACCOUNT.new()
 ## TWILIGHT AI 유저 · PvP · 적대 (사용자 결정 2026-12-07, docs/ai_users.md).
 const AI_USERS = preload("res://scripts/ai_users/ai_user_service.gd")
 const AI_USER_STATE = preload("res://scripts/ai_users/ai_user_state.gd")
@@ -7340,8 +7342,9 @@ func _tick_item_buffs(delta: float, publish: bool = true) -> ItemBuffTick:
 			if ticks > 0:
 				var previous_mp: int = mp
 				var previous_hp: int = hp
-				mp = mini(_effective_max_mp(), mp + maxi(0, int(buff.get("mp_regen_tick", 0))) * ticks)
-				hp = mini(_effective_max_hp(), hp + maxi(0, int(buff.get("hp_regen_tick", 0))) * ticks)
+				# RegenMP / RegenHP rows: the 50% weight limit of every other source.
+				mp = mini(_effective_max_mp(), mp + REGEN_WEIGHT523.paid(self, maxi(0, int(buff.get("mp_regen_tick", 0))) * ticks, 0, true))
+				hp = mini(_effective_max_hp(), hp + REGEN_WEIGHT523.paid(self, maxi(0, int(buff.get("hp_regen_tick", 0))) * ticks, 0, false))
 				if (hp != previous_hp or mp != previous_mp) and change == ItemBuffTick.NONE: change = ItemBuffTick.VITALS
 		buff["remaining"] = maxf(0.0, remaining_before - delta)
 		# 원본 IsAbsoluteTimeBuff: real time, also while the game was closed.
@@ -9654,9 +9657,13 @@ func _npc_teleport_requested(map_id: String) -> void:
 
 
 func _warehouse_physical_deposit_blocked(entry: Dictionary) -> bool:
-	return _warehouse_record_deposit_blocked(entry.get("record"))
+	return _warehouse_record_deposit_blocked(entry.get("record"), int(entry.get("level",0)))
 
-func _warehouse_record_deposit_blocked(record: Variant) -> bool:
+const STORABLE_GATE = preload("res://scripts/warehouse/original_storable_gate.gd")
+
+## `level`: the enhancement of the physical item; some gear may be stored from
+## an original level on (original_storable_gate.from_level).
+func _warehouse_record_deposit_blocked(record: Variant, level: int = 0) -> bool:
 	if not record is Dictionary: return false
 	var item_id: int = 0
 	if record.get("source_m_native_item") == true:
@@ -9666,8 +9673,10 @@ func _warehouse_record_deposit_blocked(record: Variant) -> bool:
 	else:
 		# An original wallet record names its ItemClass in
 		# source_wallet_item_class_id; same original IsStorable gate.
-		return preload("res://scripts/warehouse/original_storable_gate.gd").deposit_blocked(record, func(id: int) -> Dictionary: return CURRENT523_DEFINITION_ROWS.row("ItemClass",id))
-	return item_id > 0 and CURRENT523_DEFINITION_ROWS.row("ItemClass",item_id).get("IsStorable") == false
+		return STORABLE_GATE.deposit_blocked(record, func(id: int) -> Dictionary: return CURRENT523_DEFINITION_ROWS.row("ItemClass",id))
+	if item_id <= 0 or CURRENT523_DEFINITION_ROWS.row("ItemClass",item_id).get("IsStorable") != false: return false
+	var from_level: int = STORABLE_GATE.from_level(item_id)
+	return from_level < 0 or level < from_level
 
 ## Why the warehouse does not take or give this row, or "". The single transfer
 ## and 모두 맡기기/찾기 (warehouse_batch.gd) both ask here.
@@ -9685,8 +9694,9 @@ func _warehouse_refusal(item_name: String, direction: String, instance_id: Strin
 	if item_name == "아데나" or item_name.is_empty() or (direction == "deposit" and item_name in inventory_automation.maintenance.WALLET_ONLY):
 		return "이 아이템은 창고에 보관할 수 없습니다"
 	var record: Dictionary = _warehouse_row_record(item_name,direction,instance_id)
-	if direction == "deposit" and _warehouse_record_deposit_blocked(record):
-		return "창고 보관이 제한된 아이템입니다"
+	if direction == "deposit" and _warehouse_record_deposit_blocked(record, int(held.get("level",0))):
+		var from_level: int = STORABLE_GATE.from_level(int(record.get("source_item_class_id",0)))
+		return "창고 보관이 제한된 아이템입니다" if from_level < 0 else "+%d부터 창고에 보관할 수 있습니다" % from_level
 	if direction == "deposit" and record.has("growth96_item_id") and not bool(record.get("storable",false)):
 		return "원본 성장 보상은 창고 보관이 제한되어 있습니다"
 	if record.get("monsterbook_source_item",false) and not record.get("storable",false):
@@ -11232,6 +11242,7 @@ func _save_game(quiet: bool, collection_override: Dictionary = {}, movement_over
 		ROUTINE523.SAVE_KEY: routines.export_state(),
 		EMBLEM523.SAVE_KEY: emblem523.export_state(),
 		CLAN523.SAVE_KEY: SAVE_SNAPSHOT.capture(owned_save_fields,CLAN523.SAVE_KEY,clan523.export_state()),
+		CLAN_RAID_ACCOUNT.SAVE_KEY: SAVE_SNAPSHOT.capture(owned_save_fields,CLAN_RAID_ACCOUNT.SAVE_KEY,clan_raid_account.export_state()),
 		AI_USER_STATE.SAVE_KEY: SAVE_SNAPSHOT.capture(owned_save_fields,AI_USER_STATE.SAVE_KEY,ai_users.export_state()),
 		CONTENT523.SAVE_KEY: SAVE_SNAPSHOT.capture(owned_save_fields,CONTENT523.SAVE_KEY,content523.export_state()),
 		CARD_SWAP523.SAVE_KEY: card_swap523.export_state(),
@@ -12042,6 +12053,7 @@ func _load_game_steps(quiet: bool, boot_frames: bool) -> void:
 	routines.import_state(data.get(ROUTINE523.SAVE_KEY, {}))
 	emblem523.import_state(data.get(EMBLEM523.SAVE_KEY, {}))
 	clan523.import_state(data.get(CLAN523.SAVE_KEY, {}))
+	clan_raid_account.import_state(data[CLAN_RAID_ACCOUNT.SAVE_KEY] if data.has(CLAN_RAID_ACCOUNT.SAVE_KEY) else CLAN_RAID_ACCOUNT.from_older(data))
 	ai_users.import_state(data.get(AI_USER_STATE.SAVE_KEY, {}), level)
 	content523.import_state(data.get(CONTENT523.SAVE_KEY, {}))
 	card_swap523.import_state(data.get(CARD_SWAP523.SAVE_KEY, {}))
@@ -13013,9 +13025,21 @@ func _remember_automatic_item_use(item: String, charge: bool) -> void:
 ## AUTO reads the next one 5 seconds before the running one ends.
 const AUTO_BUFF_OVERLAP_SECONDS := {NATIVE_MANUAL_SCROLLS.WEIGHT:5.0}
 
+## ConstantData 41143 DelayByAutoLuckyBag (ms): AUTO opens the next box this
+## long after the last one. Potions keep the 0.2-second clock; opening by hand
+## has no such wait.
+const AUTO_BOX_DELAY := [41143, 1000]
+var _auto_box_wait: float = 0.0
+
+static func auto_box_delay() -> float:
+	var row: Dictionary = {} if PRIMARY_CARD_SCROLL.SOURCE.not_installed() else PRIMARY_CARD_SCROLL.SOURCE.row("ConstantData", AUTO_BOX_DELAY[0])
+	var value: int = int(row.get("Value", 0))
+	return float(value if value > 0 else AUTO_BOX_DELAY[1]) / 1000.0
+
 ## Returns whether use already published a new timed buff and its live stats.
 func _run_auto_item_quickslots(delta: float) -> bool:
 	auto_item_clock -= delta
+	_auto_box_wait = maxf(0.0, _auto_box_wait - delta)
 	if auto_item_clock > 0 or hp <= 0 or player.is_stunned() or player.is_feared():
 		return false
 	auto_item_clock = 0.2
@@ -13089,6 +13113,7 @@ func _run_auto_item_quickslots(delta: float) -> bool:
 		var direct_use: bool = spec.get("kind") in ["direct_box","cure"]
 		var reusable_mp: bool = bool(spec.get("reusable_mp", false))
 		if direct_use:
+			if spec.get("kind") == "direct_box" and _auto_box_wait > 0.0: continue
 			if background_save_pending() or death_recovery.blocked() or hud.is_card_reveal_busy(): continue
 			if source_save_blocked or quest_service.save_blocked or not patch523_owner_state_problem.is_empty(): continue
 			if spec.get("kind") == "cure" and not player.is_poisoned(): continue
@@ -13115,7 +13140,7 @@ func _run_auto_item_quickslots(delta: float) -> bool:
 		seen[seen_key] = true
 		candidates.append({"item":item,"reference":reference,"priority":CONSUMABLE_AUTO.priority(record, spec),
 			"timed_buff":CONSUMABLE_AUTO.is_timed_buff(spec),"reusable_buff":spec.get("reusable_buff",false),"ain_charge":charge,
-			"direct_use":direct_use,"reusable_mp":reusable_mp})
+			"direct_use":direct_use,"box":spec.get("kind") == "direct_box","reusable_mp":reusable_mp})
 	# One successful use per interval. HP first; slot order within
 	# each class is preserved. A refused item cannot starve later slots.
 	for priority: int in range(3):
@@ -13138,6 +13163,7 @@ func _run_auto_item_quickslots(delta: float) -> bool:
 			if reused or (direct and outcome.get("used", false)) or int(inventory.get(item, 0)) < before or (candidate.get("reusable_mp", false) and mp > before_mp) \
 					or (candidate.get("secondary_summon_scroll",false) and int(option_awakening.progress.revision)!=before_revision):
 				_quickslot_direct_refusals.erase(reference)
+				if candidate.get("box", false): _auto_box_wait = auto_box_delay()
 				_remember_automatic_item_use(item, candidate.get("ain_charge",false))
 				return bool(candidate.get("timed_buff", false))
 			if direct:

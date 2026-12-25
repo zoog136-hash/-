@@ -4,6 +4,7 @@ const COLLECTION: String="27883"
 const CARD: String="74693"
 const ITEM: int=669
 const WINDOW=preload("res://scripts/ui/original_ui/source_main_item_book_window.gd")
+const BACK_KEY=preload("res://scripts/ui/back_key.gd")
 var book: RefCounted
 
 func result_marker() -> String:return "ORIGINAL_ITEM_BOOK_CONTROLS_MAIN_RESULT"
@@ -344,17 +345,86 @@ func _replacement() -> void:
 	if not await _search("무게를 위한 투자 I"):return
 	if not await tap(_row_action("_card_pressed",[CID,SLOT_ID,false,GUARDER]),"the actual original alternate-capable slot"):return
 	if not await tap(_root_button("ItemInfo/Btn_Replace"),"the authored replacement button"):return
+	var popup: Dictionary=book._replacement
+	var behind: Node2D=book._scene
+	if not ck(not popup.is_empty() and popup.panel.is_inside_tree(),"the replacement popup is mounted"):return
+	ck(_total_z(popup.panel)>_top_tab_z(),"the replacement popup is drawn over every tab")
+	ck(popup.authored,"the popup uses its own original row")
+	_names_beside_icons(popup)
 	if not await tap(_row_action("_select_replacement",[BLESSED_OPTION]),"the original blessed replacement choice"):return
+	ck(book._scene==behind and is_same(book._replacement.panel,popup.panel),"a choice rebuilds neither the window nor the popup")
+	for index: int in popup.scenes.size():
+		var light: Dictionary=book._locate(popup.scenes[index],popup.outs[index],"Btn_Normal/Fx_Select")
+		ck(light.player.source_nodes[light.offset].visible==(int(book._detail.alternatives[index].book_item_id)==BLESSED_OPTION),"only the chosen row is lit")
 	ck(book._detail.focus.get("book_item_id")==BLESSED_OPTION and book._detail.option.get("bless")==2,
 		"the popup selects the blessed source row even when the ordinary one is also held")
 	if not await tap(area(book._scene.find_child("Btn_Registration",true,false)),"the authored alternative registration button"):return
 	var review: Control=h.get_node_or_null("Root/TwilightConfirmation")
 	if not ck(is_instance_valid(review),"the alternative uses the same registration review"):return
+	# Back closes the review, then the popup, and leaves the window open.
+	BACK_KEY.press_escape(root);await frames()
+	ck(h.get_node_or_null("Root/TwilightConfirmation")==null and book._choosing_replacement,"back closes only the review")
+	BACK_KEY.press_escape(root);await frames()
+	if not ck(not book._choosing_replacement and book._replacement.is_empty() and book.is_open() and not book._detail.is_empty() and book._scene==behind,"back closes only the popup"):return
+	# Without the original row record the slot row keeps its name readable too.
+	book._replace_pack=null
+	if not await tap(_root_button("ItemInfo/Btn_Replace"),"replacement without the row record"):return
+	ck(not book._replacement.authored,"the slot row is the fallback")
+	_names_beside_icons(book._replacement)
+	if not await tap(area(book._scene.find_child("Btn_Cancel",true,false)),"the authored popup cancel"):return
+	book._replace_pack_base=0
+	if not await tap(_root_button("ItemInfo/Btn_Replace"),"open the replacement again"):return
+	if not await tap(_row_action("_select_replacement",[BLESSED_OPTION]),"choose the blessed one again"):return
+	if not await tap(area(book._scene.find_child("Btn_Registration",true,false)),"register the alternative"):return
+	review=h.get_node_or_null("Root/TwilightConfirmation")
+	if not ck(is_instance_valid(review),"the review opens again"):return
 	for _page: int in review._pages.size():
 		if not await tap(review.confirm_button,"confirm the exact alternative"):return
 	ck(w.item_instances.has(str(normal.items[0].uid)) and not w.item_instances.has(str(blessed.items[0].uid))
 		and w.item_book523.state.registered.get(CID,{}).get(SLOT_ID,{}).get("book_item_id")==BLESSED_OPTION,
 		"only the chosen physical blessed guarder is spent and its original row is recorded")
+	if not book.showing_status:
+		book._close_item_detail()
+		book._toggle_status()
+	var ring: Dictionary=book._locate(book._scene,book._out,"Nd_Item_Register/Graph_Register")
+	var registered: int=0
+	var required: int=0
+	for row: Dictionary in book._tab_rows:
+		registered+=int(row.registered);required+=int(row.required)
+	ck(registered>0 and is_equal_approx(ring.player.source_nodes[ring.offset].get_meta("source_sprite").get_meta("source_radial_fill"),float(registered)/required),
+		"the ring fills by the registered share")
+
+func _total_z(node: Node) -> int:
+	var z: int=0
+	while node is CanvasItem:
+		z+=node.z_index
+		if not node.z_as_relative:break
+		node=node.get_parent()
+	return z
+
+func _top_tab_z() -> int:
+	var top: int=0
+	for name: String in WINDOW.TABS:
+		var tab: Dictionary=book._locate(book._scene,book._out,"ListView_Tab/"+name)
+		var pending: Array=[tab.player.source_nodes[tab.offset]]
+		while not pending.is_empty():
+			var node: Node=pending.pop_back()
+			top=maxi(top,_total_z(node))
+			pending.append_array(node.get_children())
+	return top
+
+func _names_beside_icons(popup: Dictionary) -> void:
+	var path: String="Btn_Normal/Label_Item_Name" if popup.authored else "Panel/Text_ItemName"
+	for index: int in popup.scenes.size():
+		var name_at: Dictionary=book._locate(popup.scenes[index],popup.outs[index],path)
+		var icon_at: Dictionary=book._locate(popup.scenes[index],popup.outs[index],"CommonSlot/Sp_IconSample")
+		if not ck(name_at.get("ok",false) and icon_at.get("ok",false),"row name and icon"):continue
+		var text: Node2D=name_at.player.source_nodes[name_at.offset].get_meta("source_text")
+		var icon: Sprite2D=icon_at.player.source_nodes[icon_at.offset].get_meta("source_sprite")
+		var line: Dictionary=text.line_placements()[0]
+		var left: float=(text.get_global_transform()*Vector2(float(line.x),0)).x
+		var right: float=(icon.get_global_transform()*Vector2(icon.get_rect().end)).x
+		ck(left>=right,"the item name starts right of the icon (%.0f >= %.0f)" % [left,right])
 
 func _root_button(path: String) -> Control:
 	var shown: Dictionary=book._locate(book._scene,book._out,path)
@@ -369,10 +439,28 @@ func _row_action(method: StringName, args: Array) -> Control:
 		if action.get_method()==method and action.get_bound_arguments()==args:return area(node)
 	return null
 
+func _row_action_any(method: StringName) -> Control:
+	for node: Node in book._scene.find_children("*","Node2D",true,false):
+		if node.has_meta("source_button") and node.get_meta("source_button")._activation.get_method()==method:return area(node)
+	return null
+
 func _search(value: String) -> bool:
 	if not await tap(_root_button("Nd_SearchBar/Btn_Search"),"authored search button"):return false
 	if not ck(book.search_is_open(),"authored ItemBook keypad opens"):return false
 	var dialog: Dictionary=book.search_presentation()
+	ck(_total_z(dialog.scene)>_top_tab_z(),"the keypad is drawn over every tab")
+	# The authored dark sheet lies on the list and takes the press.
+	var sheet: Node2D=dialog.renderer.source_nodes.get(WINDOW.Search.ITEM_BOOK_KEYPAD_SHEET)
+	var chosen: Array=book._selected_slot.duplicate()
+	var below: Control=_row_action_any("_card_pressed")
+	if ck(is_instance_valid(sheet) and sheet.is_visible_in_tree(),"the authored dark sheet covers the list") and is_instance_valid(below):
+		var at: Vector2=below.get_global_transform_with_canvas()*(below.size*0.5)
+		for pressed: bool in [true,false]:
+			var touch:=InputEventScreenTouch.new()
+			touch.index=7;touch.position=at;touch.pressed=pressed
+			root.push_input(touch,true)
+			await process_frame
+		ck(book.search_is_open() and book._selected_slot==chosen,"a press on the sheet does not reach the list")
 	var editor: LineEdit=dialog.editor
 	if not await type_query(editor,value):return false
 	if not await tap(area(dialog.renderer.source_nodes.get(5072)),"authored item book search submit"):return false

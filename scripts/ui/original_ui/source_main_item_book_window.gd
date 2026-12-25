@@ -24,6 +24,23 @@ const EFFECT_ROW="UI/ItemBook/ItemBook_List_Effect.csb"
 const REPLACE="UI/ItemBook/ItemBook_Popup_Replace.csb"
 const REPLACE_PROJECT=444
 const REPLACE_ROOT=148
+## The popup's own original row (74 high: slot, name at its right, selection
+## light). The main UI pack does not list it; its record is in the installed
+## complete manifest. Without that record a row is the ItemBook_Slot alone.
+const REPLACE_ROW="UI/ItemBook/ItemBook_List_Replace.csb"
+const REPLACE_SPANS: Dictionary={REPLACE_ROW:[105429622,9387,"85f57fc6aceef271b2a3dda79383ad3ac2f53324c58084193c1ee44f53419264"]}
+const ExtendedPack=preload("res://scripts/ui/original_ui/source_extended_scene_pack.gd")
+## A popup's z_index over the window: the zOrder of the window's own nodes
+## (the tab row counts up to 6, a list row its badge) adds up here, while the
+## original draws a popup over all of them.
+const POPUP_Z: int=100
+var _replace_pack: RefCounted
+var _replace_pack_base: int=0
+## The open replacement popup {panel, out, spec, scenes, outs, specs}: a choice
+## changes its rows and its button only, the window behind it stays as it is.
+var _replacement: Dictionary={}
+## The item detail part of the mounted spec (거래소 시세 changes in place).
+var _detail_spec: Dictionary={}
 const FILTER="UI/ItemBook/ItemBook_Tab_Filter.csb"
 const FILTER_PROJECT=2320
 const FILTER_ROOT=212
@@ -39,6 +56,7 @@ const ItemInfo=preload("res://scripts/ui/original_ui/source_reward_item_info.gd"
 const Tooltip=preload("res://scripts/ui/original_ui/source_main_item_tooltip.gd")
 const Acquisition=preload("res://scripts/acquisition523/item_acquisition523.gd")
 const AcquisitionPopup=preload("res://scripts/ui/original_ui/source_main_acquisition_popup.gd")
+const RadialFill=preload("res://scripts/ui/original_ui/source_radial_fill.gd")
 const EffectRowInput=preload("res://scripts/ui/original_ui/source_button.gd")
 const TradeWindow=preload("res://scripts/ui/original_ui/source_main_trade_window.gd")
 ## The 거래소 시세 panel is open (CheckBox_Trade) and its market runtime.
@@ -62,6 +80,8 @@ const TAB_NOTICE_NODES: Array[String]=["Sp_New","Sp_RedDot"]
 ## Common_Slot nodes hidden as authored that a collection slot never turns on.
 const UNUSED_SLOT_NODES: Array[String]=["Nd_Properties","Nd_Properties_Smelt","Nd_Lock","Nd_Wrong","Sp_Select","Sp_Center","Sp_Left_Top","Sp_Left_Middle","Sp_Right_Top","Sp_Left_Bottom","Text_Amount","Label_Center","Sp_Random","Sp_Choice","Sp_Infinity","Sp_Check","Img_Enchant","Sp_Pause","Btn_Probability","Btn_Detail","Nd_Collected"]
 var showing_status: bool=false
+## 컬렉션 현황 circle (node suffix) -> 0..1, set by _spec and drawn by _fill.
+var _graphs: Dictionary={}
 const STATES: Array[String]=["전체","진행 중","완성","미완성","즐겨찾기"]
 var state: int=0
 var tab: String="Btn_All"
@@ -90,6 +110,17 @@ const EFFECT_DETAIL="Nd_Info_Set/EffectInfo/"
 const EFFECT_DETAIL_LIST=T+EFFECT_DETAIL+"ListView_EffectList"
 var _choosing_replacement: bool=false
 var _replacement_id: int=0
+
+func _pack_for(member: String) -> RefCounted:
+	return _replace_pack if member==REPLACE_ROW and _replace_pack!=null else _pack
+
+## The pack with the original replacement row, opened with the first popup.
+func _replace_row_ready() -> bool:
+	if _pack==null:return false
+	if _replace_pack_base!=_pack.get_instance_id():
+		_replace_pack_base=_pack.get_instance_id()
+		_replace_pack=ExtendedPack.over(_pack,REPLACE_SPANS)
+	return _replace_pack!=null
 
 func required_members() -> Array[String]:
 	return [ROOT,ROW,SLOT,EFFECT_ROW]
@@ -137,6 +168,8 @@ func open(parent: Node, item_class_id: int=0, uid: String="", registration_only:
 
 func close() -> void:
 	_close_search()
+	_replacement={}
+	_detail_spec={}
 	_close_effect_filter()
 	if is_instance_valid(_search_editor):_search_editor.queue_free()
 	_search_editor=null
@@ -386,7 +419,7 @@ func _spec() -> Dictionary:
 	spec["Nd_Filter/Btn_Filter"]={"activate":Callable(self,"_open_effect_filter")}
 	spec["Nd_Filter/Text_Filter"]={"role":"source_text","text":_effect_filter_summary()}
 	spec[T+"Nd_Collection/Text_Message"]={"role":"source_text","visible":pool.is_empty(),"text":"표시할 컬렉션이 없습니다."}
-	spec[T+"Nd_Info_Set/Text_Title"]={"role":"source_text","text":"아이템 정보" if not _detail.is_empty() else (str(_effect_detail.get("name","컬렉션 효과")) if not _effect_detail.is_empty() else ("컬렉션 현황" if showing_status else "컬렉션 효과"))}
+	spec[T+"Nd_Info_Set/Text_Title"]={"role":"source_text","text":_side_title()}
 	spec[T+"Nd_Info_Set/Nd_Info_Effect"]={"visible":not showing_status and _detail.is_empty() and _effect_detail.is_empty()}
 	if _effect_detail.is_empty():
 		spec[T+EFFECT_DETAIL.trim_suffix("/")]={"exclude":true}
@@ -394,28 +427,40 @@ func _spec() -> Dictionary:
 		spec[T+EFFECT_DETAIL.trim_suffix("/")]={"visible":true}
 		spec[T+EFFECT_DETAIL+"Btn_Back"]={"activate":Callable(self,"_close_effect_detail")}
 	spec[T+"Nd_Info_Set/Nd_Info_Condition"]={"visible":showing_status and _detail.is_empty()}
-	spec.merge(_item_detail_spec())
+	_detail_spec=_item_detail_spec()
+	spec.merge(_detail_spec)
 	spec[T+"Nd_Info_Set/Nd_Info_Effect/Btn_Collection_Condition"]={"activate":Callable(self,"_toggle_status")}
 	spec[T+"Nd_Info_Set/Nd_Info_Condition/Btn_Collection_Effect"]={"activate":Callable(self,"_toggle_status")}
 	# The authored ListView_Effect title is the editor sample.
 	spec[T+"Nd_Info_Set/Nd_Info_Effect/ListView_Effect/Text_Title"]={"visible":false}
 	var condition: String=T+"Nd_Info_Set/Nd_Info_Condition/Panel_Condition/"
-	for pair: Array in [["Nd_Item_Register","Text_Num",registered,required],["Nd_Item_Complete","Text_Num_0",complete,_tab_rows.size()]]:
+	_graphs.clear()
+	for pair: Array in [["Nd_Item_Register","Text_Num",registered,required,"Graph_Register"],["Nd_Item_Complete","Text_Num_0",complete,_tab_rows.size(),"Graph_Complete"]]:
 		var base: String=condition+str(pair[0])+"/"
 		var total: int=int(pair[3])
 		spec[base+str(pair[1])]={"role":"source_text","text":"%d%%" % (floori(100.0*float(pair[2])/float(total)) if total>0 else 0)}
 		spec[base+"Text_Num_1"]={"role":"source_text","text":str(pair[2])}
 		spec[base+"Text_Num_3"]={"role":"source_text","text":str(total)}
+		_graphs[base+str(pair[4])]=float(pair[2])/float(total) if total>0 else 0.0
 	spec[condition+"Nd_Menu_Complete"]={"visible":false}
 	return spec
 
 func _fill(root: Node2D, out: Dictionary) -> Dictionary:
+	_replacement={}
 	var geometry: Dictionary=_row_geometry(ROW)
 	var listed: Dictionary=_virtual_list(root,out,COLLECTION_LIST,_shown,geometry.size,_build_collection)
 	if not listed.get("ok",false):return listed
 	if not _categories.is_empty():
 		var grades: Dictionary=_virtual_list(root,out,GRADE_LIST,_categories,Vector2(130,40),_build_category)
 		if not grades.get("ok",false):return grades
+	for graph: String in _graphs:
+		var ring: Dictionary=_locate(root,out,graph)
+		var circle: Variant=ring.player.source_nodes.get(ring.offset) if ring.get("ok",false) else null
+		var sprite: Variant=circle.get_meta("source_sprite") if is_instance_valid(circle) and circle.has_meta("source_sprite") else null
+		if sprite is Sprite2D and RadialFill.apply(sprite,float(_graphs[graph])):
+			# The authored ring colour (gold / blue) of the replaced material.
+			var rgba: Array=circle.get_meta("source_rgba",[255,255,255,255])
+			sprite.self_modulate=Color8(int(rgba[0]),int(rgba[1]),int(rgba[2]),int(rgba[3]))
 	if not _detail.is_empty():
 		var icon: Dictionary=_locate(root,out,INFO+"ND_ItemSlot/Slot/Sp_IconSample")
 		if icon.get("ok",false) and Images.selected():
@@ -426,6 +471,8 @@ func _fill(root: Node2D, out: Dictionary) -> Dictionary:
 		if _choosing_replacement:
 			var replacement: Dictionary=_mount_replacement(root)
 			if not replacement.get("ok",false):return replacement
+			# This build shows the chosen alternative behind the popup too.
+			_replacement["window_follows"]=true
 	if not _effect_detail.is_empty():
 		var detail_lines: Dictionary=_virtual_list(root,out,EFFECT_DETAIL_LIST,_effect_detail.effects,_row_geometry(EFFECT_ROW).size,_build_effect_detail)
 		if not detail_lines.get("ok",false):return detail_lines
@@ -529,7 +576,7 @@ func _open_effect_filter() -> Dictionary:
 		return listed
 	_filter_panel=panel
 	_filter_nodes=out
-	panel.z_index=1
+	panel.z_index=POPUP_Z
 	_scene.add_child(panel)
 	_update_effect_filter()
 	return {"ok":true}
@@ -761,30 +808,38 @@ func _item_detail_spec() -> Dictionary:
 	for leaf: String in UNUSED_SLOT_NODES:spec[INFO+"ND_ItemSlot/Slot/"+leaf]={"exclude":true}
 	return spec
 
-## 거래소 시세 (Node_MarketPrice): the local market's reference unit price
-## (평균) and today's offers (최고 / 최저, 판매 중 N건) for the item, from
-## trade523_market (the 거래소 window's runtime); 거래소 바로 가기 opens that
-## window on the item when the requirement can be bought (+0 일반).
+## 거래소 시세 (Node_MarketPrice): today's offers of the local market
+## (trade523_market, the 거래소 window's runtime): 판매 중 N건 and their 최저 /
+## 최고 / 평균 거래 단가, all from the same offers ("-" without one). 거래소 바로
+## 가기 opens that window on the item when it can be bought (+0 일반).
+## The authored price list and button lie on the description, the deletion
+## notice and 강화, so those are not drawn while the prices are.
 func _market_spec(spec: Dictionary, id: int, book_item_id: int, show_trade: bool) -> void:
 	var market: Object=_market() if id>0 and _trade_members_available() else null
 	var M: String=INFO+"Node_MarketPrice/"
 	spec[INFO+"CheckBox_Trade"]={"visible":market!=null,"role":"checkbox","selected":market_open,"activate":Callable(self,"_toggle_market")}
 	var shown: bool=market!=null and market_open
 	spec[M.trim_suffix("/")]={"visible":shown}
-	if not shown:return
-	var reference: Dictionary=market.price_reference(id)
-	var offers: Array=market.listings(id)
+	if market==null:return
+	spec[INFO+"ListView_BasicInfo"]={"visible":not shown}
+	spec[INFO+"ND_ItemSlot/Label_Info"]={"visible":not shown and bool(spec[INFO+"ND_ItemSlot/Label_Info"].visible)}
+	if spec[INFO+"Enchant_Info"].has("visible"):spec[INFO+"Enchant_Info"]={"visible":not shown}
+	var offers: Array=market.listings(id) if shown else []
 	var high: float=-1.0
 	var low: float=-1.0
+	var paid: float=0.0
+	var units: int=0
 	for offer: Variant in offers:
 		var unit: float=float((offer as Dictionary).get("unit_price",0.0))
+		paid+=float(offer.get("bundle_price",0))
+		units+=int(offer.get("bundle_size",0))
 		high=maxf(high,unit)
 		low=unit if low<0.0 else minf(low,unit)
-	var rows: Dictionary={"Nd_Avg":float(reference.get("unit",-1.0)) if not reference.is_empty() else -1.0,"Nd_High":high,"Nd_Low":low}
+	var rows: Dictionary={"Nd_Avg":paid/float(units) if units>0 else -1.0,"Nd_High":high,"Nd_Low":low}
 	for row: String in rows:
 		var value: float=rows[row]
 		spec[M+"ListView_PriceInfo/Panel_Set/"+row+"/Text_Volume"]={"role":"source_text","text":TradeWindow._unit(value) if value>=0.0 else "-"}
-	spec[M+"ListView_PriceInfo/Panel_Set/Text_1_0_0_0"]={"role":"source_text","text":TradeWindow._price_basis(str(reference.get("basis",""))) if not reference.is_empty() else "시세 자료 없음"}
+	spec[M+"ListView_PriceInfo/Panel_Set/Text_1_0_0_0"]={"role":"source_text","text":TradeWindow._price_basis(str(offers[0].get("price_basis",""))) if not offers.is_empty() else "시세 자료 없음"}
 	spec[M+"ListView_PriceInfo/Panel_Set/Text_1_0_1"]={"role":"source_text","text":"오늘 판매 중 %d건" % offers.size()}
 	spec[M+"Exchange_On"]={"visible":show_trade}
 	spec[M+"Exchange_On/Button"]={"activate":Callable(self,"_open_item_trade").bind(id,book_item_id)}
@@ -803,7 +858,17 @@ func _market() -> Object:
 func _toggle_market(_checked: Variant=null) -> Dictionary:
 	if _dragged():return {"ok":true,"ignored_after_drag":true}
 	market_open=not market_open
-	return _stage()
+	# The prices, the parts they cover and the checkbox change in place.
+	if _detail.is_empty() or _choosing_replacement or not is_open():return _stage()
+	var before: Dictionary=_detail_spec
+	var after: Dictionary=_item_detail_spec()
+	var box: String=INFO+"CheckBox_Trade"
+	before[box]["selected"]=market_open
+	var located: Dictionary=_locate(_scene,_out,box)
+	if not located.get("ok",false) or not _same_unbound(before,after) or not _apply_changed_bindings(_scene,_out,before,after) \
+			or not located.player.set_bound_selected_state(located.offset,market_open).get("ok",false):return _stage()
+	_detail_spec=after
+	return {"ok":true}
 
 func _trade_unavailable() -> Dictionary:
 	var registered: bool=not _detail.is_empty() and bool(_detail.registered)
@@ -870,11 +935,23 @@ func _open_item_sources(id: int, crafts_only: bool) -> Dictionary:
 		_message("제작식 목록을 열 수 없습니다." if crafts_only else "원본 획득처를 열 수 없습니다.")
 	return opened
 
+## The chosen alternative's own quote, without a new window build.
+func _refresh_replacement_detail() -> void:
+	_detail=_selected_item_detail()
+
+func _drop_replacement() -> void:
+	if not _replacement.is_empty() and is_instance_valid(_replacement.panel):
+		_replacement.panel.hide()
+		_replacement.panel.queue_free()
+		_scrolls.erase(str(_replacement.key))
+	_replacement={}
+
 func _open_replacement() -> Dictionary:
 	if _detail.is_empty() or _detail.registered or _detail.alternatives.size()<2 or not _focus_item_uid.is_empty():return {"ok":false}
 	_choosing_replacement=true
 	_replacement_id=int(_detail.option.get("book_item_id",_detail.alternatives[0].book_item_id))
-	var mounted: Dictionary=_stage()
+	_refresh_replacement_detail()
+	var mounted: Dictionary=_mount_replacement(_scene) if not _detail.is_empty() else _fail("source_item_book_selection_changed")
 	if mounted.get("ok",false):return mounted
 	_close_replacement()
 	_message("원본 대체 아이템 선택창을 열 수 없습니다.")
@@ -883,21 +960,63 @@ func _open_replacement() -> Dictionary:
 func _close_replacement() -> Dictionary:
 	_choosing_replacement=false
 	_replacement_id=0
-	return _stage()
+	var stale: bool=_replacement.get("window_follows",false)
+	_drop_replacement()
+	if stale:return _stage()
+	_refresh_replacement_detail()
+	return {"ok":true} if not _detail.is_empty() else _stage()
 
 func _select_replacement(id: int) -> Dictionary:
 	if _dragged() or not _choosing_replacement:return {"ok":false}
+	if id==_replacement_id:return {"ok":true,"unchanged":true}
 	_replacement_id=id
-	return _stage()
+	_refresh_replacement_detail()
+	if _detail.is_empty() or _replacement.is_empty() or not is_instance_valid(_replacement.panel):return _stage()
+	var spec: Dictionary=_replacement_spec()
+	var rows: Array=_replacement_rows(_replacement.authored)
+	if rows.size()!=_replacement.rows.size() or not _same_unbound(_replacement.spec,spec) \
+			or not _apply_changed_bindings(_replacement.panel,_replacement.out,_replacement.spec,spec):return _stage()
+	for index: int in rows.size():
+		var before: Dictionary=_replacement.rows[index].spec
+		if not _same_unbound(before,rows[index].spec) or not _apply_changed_bindings(_replacement.scenes[index],_replacement.outs[index],before,rows[index].spec):return _stage()
+	_replacement.spec=spec
+	_replacement.rows=rows
+	return {"ok":true}
 
-func _mount_replacement(root: Node2D) -> Dictionary:
-	var ready: bool=_detail.offer.get("ok",false) and _detail.focus.get("book_item_id",0)==_replacement_id
-	var spec: Dictionary={"Btn_Close":{"activate":Callable(self,"_close_replacement")},
+func _replacement_ready() -> bool:
+	return _detail.offer.get("ok",false) and _detail.focus.get("book_item_id",0)==_replacement_id
+
+func _replacement_spec() -> Dictionary:
+	var ready: bool=_replacement_ready()
+	return {"Btn_Close":{"activate":Callable(self,"_close_replacement")},
 		"Btn_Cancel":{"activate":Callable(self,"_close_replacement")},
 		"Btn_Registration":{"activate":Callable(self,"_register_item_detail"),"displaystate":ready},
 		"Btn_Registration/Normal":{"visible":ready},"Btn_Registration/Disabled":{"visible":not ready},
 		"Btn_Registration/Normal/Fx_Btn_Activation":{"exclude":true},
 		"Fx_Popup_LeftUp":{"exclude":true},"Fx_Popup_RightBottom":{"exclude":true}}
+
+func _replacement_rows(authored: bool) -> Array:
+	var ready: bool=_replacement_ready()
+	var rows: Array=[]
+	for option: Dictionary in _detail.alternatives:
+		var id: int=int(option.book_item_id)
+		var chosen: bool=id==_replacement_id
+		var select:=Callable(self,"_select_replacement").bind(id)
+		var slot: Dictionary=slot_spec(false,chosen and ready,false,int(option.amount),select)
+		var label: Dictionary={"role":"source_text","text":_book().source.option_label(option),"visible":true}
+		if authored:
+			slot["Btn_Normal"]={"activate":select}
+			slot["Btn_Normal/Label_Item_Name"]=label
+			slot["Btn_Normal/Fx_Select"]={"visible":chosen}
+			slot["Btn_Normal/Icon_New"]={"exclude":true}
+		else:
+			slot["Panel/Text_ItemName"]=label
+			slot["CommonSlot/Sp_Select"]={"visible":chosen}
+		rows.append({"member":REPLACE_ROW if authored else SLOT,"spec":slot})
+	return rows
+
+func _mount_replacement(root: Node2D) -> Dictionary:
+	var spec: Dictionary=_replacement_spec()
 	var out: Dictionary={}
 	var bound: Dictionary=_bind(REPLACE,"",[],spec,out)
 	bound.bindings[REPLACE_ROOT]={"visible":true}
@@ -906,19 +1025,30 @@ func _mount_replacement(root: Node2D) -> Dictionary:
 	if opened.get("ok",false):opened=panel.activate_authored_component_opacity()
 	if not opened.get("ok",false):panel.free();return opened
 	root.add_child(panel)
-	var rows: Array=[]
-	for option: Dictionary in _detail.alternatives:
-		var id: int=int(option.book_item_id)
-		var chosen: bool=id==_replacement_id
-		var slot: Dictionary=slot_spec(false,chosen and ready,false,int(option.amount),Callable(self,"_select_replacement").bind(id))
-		slot["Panel/Text_ItemName"]={"role":"source_text","text":_book().source.option_label(option),"visible":true}
-		slot["CommonSlot/Sp_Select"]={"visible":chosen}
-		rows.append({"member":SLOT,"spec":slot})
+	panel.z_index=POPUP_Z
+	var authored: bool=_replace_row_ready()
+	var rows: Array=_replacement_rows(authored)
 	var placed: Dictionary=_fill_list(panel,out,"ListView",rows)
-	if not placed.get("ok",false):return placed
+	if not placed.get("ok",false):
+		root.remove_child(panel)
+		panel.free()
+		return placed
 	for index: int in placed.scenes.size():
 		_item_picture(placed.scenes[index],placed.outs[index],_item_row(int(_detail.alternatives[index].item_class_id)))
+		if not authored:_name_beside_slot(placed.scenes[index],placed.outs[index])
+	_replacement={"panel":panel,"out":out,"spec":spec,"rows":rows,"scenes":placed.scenes,"outs":placed.outs,"authored":authored,"key":"/ListView"}
 	return {"ok":true}
+
+## ItemBook_Slot alone: its name is centred on the icon, so it starts where
+## ItemBook_List_Replace starts it, right of the slot.
+static func _name_beside_slot(scene: Node2D, out: Dictionary) -> void:
+	var located: Dictionary=_locate(scene,out,"Panel/Text_ItemName")
+	var node: Variant=located.player.source_nodes.get(located.offset) if located.get("ok",false) else null
+	var text: Variant=node.get_meta("source_text") if is_instance_valid(node) and node.has_meta("source_text") else null
+	if not text is Node2D or not text.has_method("line_placements"):return
+	var width: float=0.0
+	for line: Dictionary in text.line_placements():width=maxf(width,float(line.width))
+	(node as Node2D).position=Vector2(84.0+width*0.5,-38.0)
 
 static func _effect_text(row: Dictionary) -> String:
 	var names: PackedStringArray=[]
@@ -1038,9 +1168,25 @@ func _effect_row(row: Dictionary) -> Dictionary:
 	return {"member":EFFECT_ROW,"spec":spec}
 
 func _toggle_status() -> Dictionary:
+	var rebuild: bool=not _effect_focus.is_empty() or not _detail.is_empty() or not is_open()
 	_effect_focus=""
 	showing_status=not showing_status
-	return _stage()
+	if rebuild:return _stage()
+	var side: String=T+"Nd_Info_Set/"
+	for change: Array in [["Nd_Info_Effect",not showing_status],["Nd_Info_Condition",showing_status]]:
+		var located: Dictionary=_locate(_scene,_out,side+str(change[0]))
+		if not located.get("ok",false) or not located.player.set_bound_visible(located.offset,change[1]).get("ok",false):return _stage()
+	var title: Dictionary=_locate(_scene,_out,side+"Text_Title")
+	if not title.get("ok",false) or not title.player.set_bound_text(title.offset,_side_title()).get("ok",false):return _stage()
+	if not showing_status and not _scrolls.has("/"+EFFECT_LIST):
+		var lines: Dictionary=_virtual_list(_scene,_out,EFFECT_LIST,_shown,_row_geometry(EFFECT_ROW).size,_build_effect)
+		if not lines.get("ok",false):return _stage()
+	return {"ok":true}
+
+func _side_title() -> String:
+	if not _detail.is_empty():return "아이템 정보"
+	if not _effect_detail.is_empty():return str(_effect_detail.get("name","컬렉션 효과"))
+	return "컬렉션 현황" if showing_status else "컬렉션 효과"
 
 ## An original ItemBook card: item_book523 quote -> confirmation -> execute.
 func _card_pressed(collection_id: String, card_id: String, registered: bool, item_class_id: int) -> Dictionary:
