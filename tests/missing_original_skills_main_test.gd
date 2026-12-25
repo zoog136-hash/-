@@ -513,6 +513,11 @@ func _barrier_hits(heard: Heard) -> void:
 	learn_all("뇌신", "창", ["기가 드라이브"])
 	fresh.call()
 	path.call("썬더 플릭", cast.bind(named.call("썬더 플릭")), [107273])
+	# 기가 드라이브 puts 107403 in its place, which has no row: stopped as any other.
+	learn_all("뇌신", "창")
+	fresh.call()
+	check(pass_row(107273) == 1000000 and pass_row(107403) == 0, "썬더 플릭 107273 passes, 107403 has no row")
+	path.call("썬더 플릭 (기가 드라이브)", cast.bind(named.call("썬더 플릭")), [107403])
 	learn_all("총사", "라이플")
 	fresh.call()
 	path.call("데스 샷", cast.bind(catalog.resolve(catalog.by_id["lmref_22200cabe52e4206"])), [44262])
