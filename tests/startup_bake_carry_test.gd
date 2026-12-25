@@ -105,6 +105,32 @@ func sealed_ota_without_its_addon() -> void:
 		"the build reads its own add-on")
 	SEED.select("", "")
 
+## A full add-on made as "base seed + changes" is unpacked in the order of its
+## folder names, so the base can be the younger folder. An update that starts
+## before its own add-on must still be offered the changed entries, not the
+## base's old ones of the same name.
+func changes_unpacked_before_their_base() -> void:
+	var base := "user://startup_carry_order_" + str(Time.get_ticks_usec())
+	DirAccess.make_dir_recursive_absolute(base)
+	var changes := install(base, "changes", {"order_rules": {"from": "changes"}})
+	OS.delay_msec(1100) # Modification times are whole seconds.
+	var older := install(base, "base", {"order_rules": {"from": "base"}, "order_lobby": {"from": "base"}})
+	var marker := func(index: String) -> int: return FileAccess.get_modified_time(base.path_join(SEED.FOLDER).path_join(index).path_join(SEED.INDEX))
+	check(marker.call(older) > marker.call(changes), "the base folder is the younger one")
+	var record := FileAccess.open(base.path_join("source523_addons.json"), FileAccess.WRITE)
+	record.store_string(JSON.stringify({"startup": [older, changes]}))
+	record.close()
+	SEED.select(base, "", SOURCE)
+	SEED._published = {"source": SOURCE, "tag": "startup-523.1", "pins": [{"index_sha256": "c".repeat(64)}], "indexes": {"c".repeat(64): {"order_rules": {}}}}
+	check(CARRY.carry(base) == 2, "one entry per name is offered")
+	check(BAKE.read("order_rules", KEY) == {"from": "changes"}, "the changed entry wins over the base's")
+	check(BAKE.read("order_lobby", KEY) == {"from": "base"}, "an entry only the base has is offered from there")
+	# Folders no add-on recorded keep the order of their installation.
+	DirAccess.remove_absolute(base.path_join("source523_addons.json"))
+	SEED._prepared_files = {}
+	check(CARRY.carry(base) == 2 and BAKE.read("order_rules", KEY) == {"from": "base"}, "without a record the youngest folder comes first")
+	SEED.select("", "")
+
 ## The loading screen's pack line carries the notice only while it applies.
 func loading_screen_notice() -> void:
 	var screen: Control = (load("res://scripts/boot/loading_screen.gd") as Script).new()
@@ -183,6 +209,7 @@ func run() -> void:
 	check(not CARRY.plain_receipt() and CARRY.carry(base) == 0, "a build with a receipt keeps its own authorization")
 	check(BAKE.read("carry_alpha", KEY) == null, "a sealed build does not read unpinned installed data")
 	sealed_ota_without_its_addon()
+	changes_unpacked_before_their_base()
 	loading_screen_notice()
 	print("STARTUP_BAKE_CARRY_RESULT ", JSON.stringify({"checks": checks, "failures": failures}))
 	quit(0 if failures.is_empty() else 1)

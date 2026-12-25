@@ -24,7 +24,9 @@ extends RefCounted
 ##    waves left stop on death, a map change or when the skill is turned off;
 ##  - procs land without a hit roll and start no other proc, as before;
 ##  - a spell of the caster's own area with a picture of its own ("burst")
-##    shows it once, at the caster.
+##    shows it once, at the caster;
+##  - "caster_group" (SpellClass.AdditionalEffectSpriteGroupID, a group named
+##    "..._Me") is drawn on the caster, one of its pictures for each wave.
 ## The first file holds the 투사 skills; each other class has its own.
 const PATH := "res://data/skills/original_procs523%s.json"
 const PARTS := ["", "_royal", "_elf", "_berserker", "_reaper", "_thunder", "_rune", "_darkelf", "_darkknight", "_holyknight", "_gunner"]
@@ -602,6 +604,9 @@ func _strike(entry: Dictionary) -> void:
 	if bool(wave.get("burst", false)):
 		service._emit_verified_source_effect(skill, "impact", service.world.player.global_position)
 		skill["source523_effect_row"] = {}
+	if wave.has("caster_group") and not service._triggered_fx_hidden(true):
+		var pictures: GDScript = service.local_runtime.EVENT_PICTURES
+		pictures.group_event(service.world, int(wave.caster_group), service.world.player.global_position, pictures.facing_to(service.world, entry.at))
 	var link: Vector2 = service.world.player.combat_projectile_origin() if wave.has("jumps") else Vector2.INF
 	var waiting: bool = not _line.is_empty()
 	for victim: TwilightMonster in _victims(entry, target):

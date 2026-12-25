@@ -22,7 +22,7 @@ const INVEN_ONLY: Dictionary = {
 	226368:true, # 상급 룬 변환석
 	226378:true, # 최상급 룬 변환석
 }
-## C: no 523 owner at all, issued as "cash523:<id>" (23). 수호석 #147672 and
+## C: no 523 owner at all, issued as "cash523:<id>" (21). 수호석 #147672 and
 ## 숙련 옵션 변경 티켓 #184652 are not here (2026-12-23, boxes as the original):
 ## the first has been the 수호석 wallet of the guardian growth since 2026-12-10
 ## (patch523_item_inventory COIN_WALLETS), the second is the mastery runtime's
@@ -32,7 +32,8 @@ const INVEN_ONLY: Dictionary = {
 ## original stack), nor the four 속성 무기 강화 주문서 (각인) #175582, #175592,
 ## #175602 and #175612, which the enhancement window spends from their original
 ## stack, nor 그랑카인의 신탁서 #352344, whose original
-## buff runs from the bag (original_item_uses523).
+## buff runs from the bag (original_item_uses523), like 그랑카인의 심안 #111242
+## and 라우풀 회복 주문서 #262498.
 ## 빛나는 장비 강화
 ## 주문서 #320802 is not here (user decision 2026-12-20): since 08985dffc its
 ## original stack has a 523 supply route (source523_cash_packages
@@ -54,7 +55,6 @@ const NO_OWNER: Dictionary = {
 	4491:true, # 화령의 무기 강화 주문서 (혈맹상점)
 	4501:true, # 풍령의 무기 강화 주문서 (혈맹상점)
 	29533:true, # 국왕의 코인
-	111242:true, # 그랑카인의 심안
 	113872:true, # 드래곤의 루비 (각인)
 	113882:true, # 드래곤의 사파이어 (각인)
 	126363:true, # [미스터리 변신 카드] 희귀
@@ -65,7 +65,6 @@ const NO_OWNER: Dictionary = {
 	234794:true, # 쿠작의 손목 보호대
 	234824:true, # 쿠작의 발목 보호대
 	243711:true, # 속죄의 성서 (각인)
-	262498:true, # 라우풀 회복 주문서 (각인)
 	374678:true, # 할로윈 영웅 카드 선택 상자
 }
 
@@ -84,6 +83,8 @@ const RETURNED: Dictionary = {
 	175602:true, # 화령의 무기 강화 주문서 (각인) (2026-12-24)
 	175612:true, # 풍령의 무기 강화 주문서 (각인) (2026-12-24)
 	352344:true, # 그랑카인의 신탁서 (2026-12-24)
+	262498:true, # 라우풀 회복 주문서 (각인) (2026-12-25)
+	111242:true, # 그랑카인의 심안 (2026-12-25)
 	197541:true, # 수호석 상자 (특수던전), a box again (2026-12-23); no offer sells it
 	168703:true, # 수련의 서 선택 상자(각인), likewise
 	267854:true, # 최상급 수련의 서 선택 상자(각인), likewise
@@ -116,6 +117,4 @@ const EMPTIED_BOXES: Dictionary = {
 	196031:true, # 국왕의 코인 상자
 	198958:true, # [미스터리 변신 카드 상자] 희귀(각인)
 	198968:true, # [미스터리 마법인형 카드 상자] 희귀(각인)
-	261688:true, # 기란 성의 전리품(전투)
-	261718:true, # 아덴 성의 전리품(전투)
 }
