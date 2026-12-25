@@ -663,6 +663,10 @@
    "timeout": 600,
    "reason": "원본 팩과 추가 팩 a9의 빛 그림이 필요하다: 실제 Main에서 기부 심사의 실패와 성공이 원본 편지 창으로 나오고, 터치로 펼치고 닫히며, 저장된 결과와 같은지 본다."
   },
+  "original_item_book_effect_market_main_test": {
+   "timeout": 600,
+   "reason": "원본 팩이 필요하다: 실제 Main에서 터치로 컬렉션 창의 칸, 시세, 효과, 현황, 탭, 정렬을 누르고, 바뀐 부분만 고친 창이 새로 만든 창과 같은지 비교한다."
+  },
   "field_status_board_main_test": {
    "timeout": 600,
    "reason": "원본 팩이 필요하다: 실제 Main에서 터치로 현황판의 분류 그림, 등록 표시, 화살표가 여는 창과 원본 글을 확인한다."
@@ -866,9 +870,17 @@
    "timeout": 900,
    "reason": "오림의 흔적 진행 화면을 실제 Main에서 2000x897 터치로 확인한다: 경험치 막대·남은 시간·초상화와 HP·스킬 9칸·증표 연출·미니맵 표시, 진행 중 숨긴 HUD가 여섯 가지 끝과 불러오기 뒤에 그대로 돌아오는지, 새로고침 뒤 카드를 기다리는 동안 아무것도 움직이지 않는지. 원본 정의·UI·전체 UI 목록·그림·지도가 필요하다."
   },
+  "orim_cut_in_main_test": {
+   "timeout": 900,
+   "reason": "오림의 흔적 입장 15초 뒤의 영웅 대사 컷인을 실제 Main에서 2000x897로 확인한다: 120개 행과 장면·배너 자리·픽셀을 원본 표와 그림묶음에 대조, 남은 405초에 한 번, 터치 통과, 카드 창 아래, 불러오기, 움직임 줄이기, 그림이 없거나 다를 때의 입장 알림, 해독 중과 재생 중에 떠나기·사망·완료·종료. 원본 정의·UI·전체 UI 목록·추가 팩 그림묶음·지도가 필요하다."
+  },
   "orim_result_main_test": {
    "timeout": 900,
    "reason": "오림의 흔적이 끝난 뒤의 원본 결과 화면(행운 보상 상자, Mission_Result)과 장 잠금을 실제 Main에서 2000x897 터치로 확인한다: 보스·생존·사망·포기·30분, 닫을 때 한 번 지급, 불러오기와 저장 실패, 두 번 누르기, 일반·하드 어느 쪽으로도 열리는 다음 장, 옛 저장. 원본 정의·UI·전체 UI 목록·그림·지도가 필요하다."
+  },
+  "orim_achievements_main_test": {
+   "timeout": 600,
+   "reason": "원본 오림 업적 6개(QuestView 99912~99962)의 목표 기록, 업적 단추로 여는 원본 퀘스트 창, 보상 아이템의 실제 사용을 실제 Main에서 2000x897 터치로 확인한다. 원본 정의·UI·지도가 필요하다."
   },
   "orim_season_shop_main_test": {
    "timeout": 900,
@@ -902,6 +914,9 @@
   },
   "quest_gear_adena_only523_main_test": {
    "reason": "착용했던 영웅 등급 퀘스트 장비가 상인 창 터치로 원본 아데나 가격에만 팔리고 다이아로는 팔리지 않는지, 일반 영웅 장비는 그대로 다이아로 매입되는지 원본 정의로 확인한다."
+  },
+  "store_sale_list523_main_test": {
+   "reason": "원본 상점 화면과 아이템이 필요합니다: 상인에게 여러 아이템을 목록에 담아 한 번 확인하고 파는 과정을 실제 터치로 보고, 수량·합계·저장 실패·재접속, 전체 탭과 칸 수, 명예 코인 보유량을 확인합니다."
   },
   "sellable_list523_main_test": {
    "reason": "창고 소지품 쪽에 착용한 개체에만 원본 착용 표시가 나오는지, 상인 목록이 실제로 팔리는 것만 보이고 판매·자동 판매와 같은 판단을 쓰는지, 팔 것이 없을 때 원본 글이 나오는지 원본 창 터치로 확인한다."
@@ -1116,6 +1131,14 @@
   },
   "schedule_gem_start_main_test": {
    "reason": "원본 스케줄 창에서 다이아 사냥터를 터치로 시작·취소하고, 다이아 부족·잠금·저장 실패·중지 뒤에는 내지 않으며 확인창에 보인 금액만 한 번 내는지 실제 Main에서 확인"
+  },
+  "patch523_native_population_main_test": {
+   "timeout": 600,
+   "reason": "Needs the original bodies and definitions on actual Main: three kinds of ordinary monsters stand in their original 아덴 grounds with their original body and the checked latest523 definition, drawing them writes no save, and a beaten one leaves its place free until the same place brings its kind back."
+  },
+  "source_card_fusion_review_main_test": {
+   "timeout": 600,
+   "reason": "Needs the original fusion windows on actual Main: cards are registered, reviewed and fused by touch for all three kinds, a batch stops at the original goal of 20 points, nothing more is fused until the reward is received, and 40 unclaimed points pay two rewards that survive a refused save and a reload."
   },
   "schedule_every_ground_main_test": {
    "reason": "원본 스케줄 사냥터 80개를 마을과 다른 땅에서 모두 견적하고, 땅마다 하나씩 실제로 이동해 사냥을 시작하며, 비용은 이동에 성공했을 때만 한 번 내고, 던전 시간이나 하루 이용 시간이 끝나면 귀환해 다음 사냥터로 가는지 실제 Main에서 확인"

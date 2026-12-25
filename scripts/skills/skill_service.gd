@@ -1641,7 +1641,7 @@ func _held_impact(skill: Dictionary, primary: TwilightMonster, expected_life: in
 		var shared := not debuff_only and not series and not weapon_roll and world.has_method("_stat_memo_begin")
 		var rolled: Dictionary = {}
 		if shared: world._stat_memo_begin()
-		var hit := float(skill.reference_hit_chance) if debuff_only and skill.has("reference_hit_chance") else hit_chance(skill, target)
+		var hit := Status.row_chance(skill, float(skill.reference_hit_chance), target, world) if debuff_only and skill.has("reference_hit_chance") else hit_chance(skill, target)
 		var missed: bool = world.rng.randf() >= hit
 		if shared:
 			if not missed and not target.dead: rolled = _roll_skill_damage(skill, target)
@@ -1887,8 +1887,8 @@ func _tick_expire_spells(delta: float = 0.0) -> void:
 ## 63164: damage = lost HP × SpellDamagePercentByHP (15 %), clamped to
 ## SpellDamageMin/MaxByHP (500..1500), fixed magic (no critical, no element)
 ## that skips the damage-reduction stage (IgnoreDamageReductionCalculation).
-## Hit = SpellHitProbabilityBase (55 %); the by-level rise to Max (70 %) has no
-## formula in the rows (미해석) and is not applied.
+## Hit = SpellHitProbabilityBase (55 %); its by-level row has no
+## SpellHitProbabilityMultiplier, so no level step is applied.
 func fire_expire_spell(owner: String, spec: Dictionary, target: TwilightMonster) -> void:
 	last_expire_spell = {"target":target.get_instance_id(), "hit":false, "damage":0}
 	if world.rng.randf() >= float(spec.get("hit_chance", 0.0)):
@@ -2068,7 +2068,7 @@ static func spell_ignores(skill: Dictionary, flag: String) -> bool:
 	return flags is Dictionary and bool(flags.get(flag, false))
 
 func hit_chance(skill: Dictionary, target: TwilightMonster) -> float:
-	if skill.has("source_hit_chance"): return float(skill.source_hit_chance)
+	if skill.has("source_hit_chance"): return Status.row_chance(catalog.source523.level_rows(int(skill.get("source_hit_spell",0))), float(skill.source_hit_chance), target, world)
 	if str(skill.get("attack_type", "")) == "magic":
 		# Original IgnoreMagicResistance: the target's MR does not lower the hit.
 		var resistance: int = 0 if spell_ignores(skill, "magic_resistance") else world.card_collections.magic_resistance_after_pierce(maxi(0, target.magic_resistance + int(status.modifier(target, "mr"))))
@@ -2917,7 +2917,7 @@ func approx_cast_child(owner: String, child: Dictionary, target: TwilightMonster
 					# report 2026-12-07). Without either nothing is drawn.
 					_approx_target_effect(record, "success", target)
 				return
-			if world.rng.randf() >= clampf(float(child.get("hit_chance",1)), 0, 1): return
+			if world.rng.randf() >= Status.row_chance(child, float(child.get("hit_chance",1)), target, world): return
 			if not status.set_source_debuff(target, key, world.rng.randf_range(float(span[0]), float(span[1])), child.get("modifiers",{}), debuff): return
 			event_counts["approx_spell:"+owner] = int(event_counts.get("approx_spell:"+owner,0)) + 1
 			source_status_landed(owner, child, target)
@@ -2933,7 +2933,7 @@ func approx_cast_child(owner: String, child: Dictionary, target: TwilightMonster
 			event_counts["approx_spell:"+owner] = int(event_counts.get("approx_spell:"+owner,0)) + 1
 		"dispel":
 			# Its own success chance (캔슬레이션 61 %, 에이션트 70 %).
-			if not is_instance_valid(target) or world.rng.randf() >= clampf(float(child.get("hit_chance",1)), 0, 1): return
+			if not is_instance_valid(target) or world.rng.randf() >= Status.row_chance(child, float(child.get("hit_chance",1)), target, world): return
 			world.patch523_npc_spells.extensions.dispel_reference_target(target, child.get("groups",[]), int(child.get("immunity_buff",0)), float(child.get("immunity_seconds",0)))
 			event_counts["approx_spell:"+owner] = int(event_counts.get("approx_spell:"+owner,0)) + 1
 			_approx_target_effect(record, "success", target)
