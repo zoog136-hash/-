@@ -314,6 +314,29 @@ func _run() -> void:
 			await w._activate_inventory_input(box_key)
 			for frame: int in 3: await process_frame
 			ck(not w.inventory.has(box_key) and int(w.inventory.get("수호석", 0)) == stones + 1, "it opens into the 수호석 wallet: %d -> %d %s" % [stones, int(w.inventory.get("수호석", 0)), w.hud.message_label.text])
+	# 4a-2. 기란 성 and 아덴 성's spoils boxes open into the original stacks the
+	# bag uses: 라우풀 회복 주문서 and (아덴) 그랑카인의 심안.
+	for box: int in [261688, 261718]:
+		var spoils: String = str(CASH.box_record(w, box).get("name", ""))
+		if not ck(not spoils.is_empty(), "box %d has its record" % box): continue
+		var scroll: String = str(CASH.native_record(w, 262498).name)
+		var insight: String = str(CASH.native_record(w, 111242).name)
+		var had: Array = [int(w.inventory.get(scroll, 0)), int(w.inventory.get(insight, 0))]
+		w.inventory[spoils] = 1
+		await w._activate_inventory_input(spoils)
+		for frame: int in 3: await process_frame
+		var got: Array = [int(w.inventory.get(scroll, 0)) - had[0], int(w.inventory.get(insight, 0)) - had[1]]
+		ck(not w.inventory.has(spoils) and got == [3, 1 if box == 261718 else 0], "box %d gives %s: %s" % [box, got, w.hud.message_label.text])
+		w.hp = w._effective_max_hp()
+		w.ai_users.state.set_alignment("player", -20000)
+		for item_name: String in ([scroll, insight] if box == 261718 else [scroll]):
+			w.item_use_cooldowns = {}
+			var held_now: int = int(w.inventory.get(item_name, 0))
+			await w._activate_inventory_input(item_name)
+			for frame: int in 3: await process_frame
+			ck(int(w.inventory.get(item_name, 0)) == held_now - 1, "%s from the box is used: %s" % [item_name, w.hud.message_label.text])
+		ck(w.ai_users.state.alignment("player") == 0, "the scroll from box %d raises the alignment: %d" % [box, w.ai_users.state.alignment("player")])
+		if box == 261718: ck(w.active_item_buffs.values().any(func(buff: Variant) -> bool: return buff is Dictionary and int(buff.get("source_item_class_id", 0)) == 111242), "그랑카인의 심안 from the box runs its buff")
 	# 4b. The same for 숙련 옵션 변경 티켓 #184652 (back 2026-12-23): the load
 	# makes a held plain stack the tickets the mastery screen counts.
 	var plain: Dictionary = {}
