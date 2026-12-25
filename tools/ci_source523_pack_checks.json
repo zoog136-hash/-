@@ -1113,6 +1113,14 @@
   },
   "schedule_every_ground_main_test": {
    "reason": "원본 스케줄 사냥터 80개를 마을과 다른 땅에서 모두 견적하고, 땅마다 하나씩 실제로 이동해 사냥을 시작하며, 비용은 이동에 성공했을 때만 한 번 내고, 던전 시간이나 하루 이용 시간이 끝나면 귀환해 다음 사냥터로 가는지 실제 Main에서 확인"
+  },
+  "auto_hunting523_main_ui_test": {
+   "timeout": 600,
+   "reason": "Needs the original schedule and UI pack on actual Main: the 80 original hunting grounds in the AUTO information window, their original names, costs and landings, and that nothing moves or is paid while the movement setting is off."
+  },
+  "auto_hunting523_local_main_test": {
+   "timeout": 900,
+   "reason": "Needs the original schedule and terrain on actual Main: quotes all 80 grounds, moves to every ground of the open 아덴 that can be reached now with its original cost, and refuses without charge or saved change on stun, hold, fear, death, no money, an occupied landing and a failed save."
   }
  }
 }
