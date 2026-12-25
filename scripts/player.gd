@@ -504,7 +504,8 @@ func set_class_index(value: int) -> void:
 	if not transform_active:
 		class_sprite.visible = true
 
-func _configure_current_source_class() -> void:
+## `pose`: the shown pose, when the caller has already cleared the body.
+func _configure_current_source_class(pose: Dictionary = {}) -> void:
 	# Class selection is presentation-only. The current character context comes
 	# from the world owner, not the unrelated four-sheet class_index selector.
 	var was_source_class: bool = _source_only_class
@@ -518,7 +519,14 @@ func _configure_current_source_class() -> void:
 	class_sprite.stop()
 	class_sprite.sprite_frames = null
 	if not original_source_preview.current523_card_matches("class:current523",source_visual_context):
-		original_source_preview.configure("class:current523",original_source_manifest,source_visual_context)
+		if pose.is_empty(): pose = original_source_preview.source_pose()
+		if original_source_preview.configure("class:current523",original_source_manifest,source_visual_context):
+			# Drawn in this call, as a transform's body is: configure() empties the
+			# body and only a physics step drew it again, so every weapon change
+			# showed one frame without a body, and a held player (death screen,
+			# open Orim card) kept none until it could move again.
+			original_source_preview.resume_source_pose(pose)
+			_advance_player_source(0.0, source_move_state(motion.state))
 	_refresh_visual_visibility()
 
 func _build_class_frames(path: String) -> void:
@@ -673,6 +681,7 @@ func _direction_animation_name(direction_value: int) -> String:
 func clear_transform_visual() -> void:
 	_source_only_transform_key = ""
 	current523_identity_actor.clear()
+	var pose: Dictionary = original_source_preview.source_pose()
 	original_source_preview.clear()
 	transform_active = false
 	motion.profile = class_profile
@@ -680,7 +689,7 @@ func clear_transform_visual() -> void:
 	transform_sprite.stop()
 	transform_sprite.visible = false
 	class_sprite.visible = true
-	_configure_current_source_class()
+	_configure_current_source_class(pose)
 	_refresh_visual_visibility()
 
 func set_equipment_speed_multipliers(move_multiplier: float, attack_multiplier: float) -> void:
