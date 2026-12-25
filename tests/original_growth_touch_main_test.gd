@@ -169,6 +169,8 @@ func _guardians(world: TwilightWorld, controller: Node) -> void:
 	check(window.stage=="result" and window.won and int(world.inventory["수호석"])==stock-cost and growth.state.pending.is_empty(),"authored result shows the one paid success")
 	var played: Node2D=window._project(window._scene,window._out,"SkillTree_RandomOpen_Layout")
 	check(played!=null and played.playback_status().clip in ["Fx_Open_End_Success","Fx_Success_Loop"],"original reveal clip is playing")
+	# The result stays for its first second (a double tap must not skip it).
+	window._result_at=Time.get_ticks_msec()-window.Parts.RESULT_HOLD_MSEC
 	await tap(root.get_visible_rect().size*Vector2(0.2,0.65))
 	check(controller.feature_window_is_open("guardians") and not window.is_open(),"result tap returns to the authored guardian tree")
 	world.hud._close_workspace()
