@@ -142,6 +142,28 @@ func rules() -> void:
 	check(WATERS.fold(world, path("bound.json"), bytes, REFS).converted == 5 and world.inventory == {name:2, name_of(BOUND):3} and name != name_of(BOUND), "bound and unbound waters keep their own counts")
 	world.item_instances = {"odd":{"name":name,"level":0,"record":symbols.item_record(BOUND)}}
 	check(WATERS.fold(world, path("bound2.json"), bytes, REFS).converted == 0 and world.item_instances.size() == 1, "a bound record under the unbound name stays")
+	# Nothing with data of its own is folded, whatever its count says.
+	world = host()
+	var special: Dictionary = {
+		"sword7":{"name":"장검","level":7,"element":"불","element_level":2,"record":{"name":"장검","slot":"weapon"}},
+		"sword0":{"name":"장검","level":0,"element":"","element_level":0,"record":{"name":"장검","slot":"weapon"}},
+		"blessed":{"name":"축복의 성수 투구","level":4,"record":{"name":"축복의 성수 투구","slot":"helmet","bless_state":"blessed"}},
+		"stack":{"name":"물약","level":0,"record":{"name":"물약"},"source_native_stack_quantity":30,"source_native_stack_receipt":{"item_class_id":233}},
+		"look":{"name":"물약","level":0,"record":{"name":"물약"}},
+		"field":{"name":name_of(117284),"level":0,"record":symbols.item_record(117284),"quest_reward_receipt":{"quest_id":"q"}},
+		"level":{"name":name_of(117294),"level":2,"record":symbols.item_record(117294)},
+	}
+	for stored: bool in [false, true]:
+		var into: Dictionary = world.warehouse.instances if stored else world.item_instances
+		var beside: Dictionary = world.warehouse.stacks if stored else world.inventory
+		for uid: String in special:
+			into[uid + ("w" if stored else "")] = special[uid].duplicate(true)
+			beside[special[uid].name] = 1 # fewer than its entries for 장검 and 물약
+		old_entries(LARGE, 3, into); beside[name] = 3
+	var unchanged: Array = [var_to_bytes(world.inventory), var_to_bytes(world.warehouse.stacks)]
+	var answered: Dictionary = WATERS.fold(world, path("own.json"), bytes, REFS)
+	check(answered.converted == 6 and special.keys().all(func(uid: String) -> bool: return var_to_bytes(world.item_instances.get(uid)) == var_to_bytes(special[uid]) and var_to_bytes(world.warehouse.instances.get(uid + "w")) == var_to_bytes(special[uid])) and world.item_instances.size() == special.size() and world.warehouse.instances.size() == special.size(), "entries with data of their own stay byte for byte (%d and %d of %d)" % [world.item_instances.size(), world.warehouse.instances.size(), special.size()])
+	check([var_to_bytes(world.inventory), var_to_bytes(world.warehouse.stacks)] == unchanged, "and no count changes")
 	# The reset scroll is not a counted water.
 	check(not WATERS.counted(symbols.item_record(231772)) and WATERS.needs_entry(symbols.item_record(231772), {}), "문양 초기화 두루마리 keeps its entries")
 	# No copy, no change.
@@ -365,6 +387,68 @@ func play() -> void:
 	w._set_item_locked(large + "@@@kept", false)
 	await left_behind()
 
+## The entry as the save keeps it: numbers of JSON, the whole record.
+static func canonical(entry: Dictionary) -> PackedByteArray:
+	var whole: Dictionary = entry.duplicate()
+	whole["record"] = WATERS.FIELDS.full(entry.get("record"))
+	return var_to_bytes(JSON.parse_string(JSON.stringify(whole, "", true)))
+
+## Every entry but the large waters: [its bytes, its bytes as saved].
+func snapshot(stored: bool) -> Dictionary:
+	var instances: Dictionary = w.warehouse.instances if stored else w.item_instances
+	var found: Dictionary = {}
+	for uid: String in instances:
+		if instances[uid].name != name_of(LARGE): found[uid] = [var_to_bytes(instances[uid]), canonical(instances[uid])]
+	return found
+
+## Real equipment, a receipted stack and waters with data of their own beside
+## counted and older waters: fold, save and reload leave their entries alone.
+func own_data() -> void:
+	var large: String = name_of(LARGE)
+	w.mark_ownership_changed()
+	w.item_instances = {}; w.warehouse.instances = {}; w.warehouse.stacks = {}
+	w.inventory.clear()
+	var grants: Array = [{"item_class_id":233,"amount":30,"bless_raw":1,"enchant":0}]
+	for made: Array in [[1,3],[1,7],[2,5],[1,0]]: grants.append({"item_class_id":681,"amount":1,"bless_raw":made[0],"enchant":made[1]})
+	if not check(INVENTORY.commit(w, grants, {"kind":"twilight_debug_catalog","initial_level_origin":"twilight_debug_default_zero"}), "a potion stack and four weapons are granted"): return
+	var gear: Array = w.item_instances.keys().filter(func(uid: String) -> bool: return not w.item_instances[uid].has("source_native_stack_receipt"))
+	if not check(gear.size() == 4 and w.item_instances.size() == 5, "each with its own entry (%d)" % w.item_instances.size()): return
+	w.item_instances[gear[1]]["element"] = "불"
+	w.item_instances[gear[1]]["element_level"] = 2
+	w._warehouse_transfer(str(w.item_instances[gear[3]].name), 1, "deposit", gear[3])
+	check(w.warehouse.instances.has(gear[3]), "one weapon is in the warehouse")
+	w.mark_ownership_changed()
+	# Waters that say more than the count: a field, a level.
+	w.item_instances["field"] = {"name":name_of(117284),"level":0,"record":symbols.item_record(117284),"element":"불"}
+	w.item_instances["level"] = {"name":name_of(117294),"level":2,"record":symbols.item_record(117294)}
+	w.inventory[name_of(117284)] = 1; w.inventory[name_of(117294)] = 1
+	w.inventory[name_of(118143)] = 12 # counted already
+	older(LARGE, 4); older(LARGE, 2, true)
+	w._sync_item_instances()
+	# fold() alone, with one more entry of a weapon than its count says.
+	var live: Array = [w.item_instances, w.warehouse.instances, w.quickslots]
+	w.item_instances = w.item_instances.duplicate()
+	w.item_instances["surplus"] = w.item_instances[gear[0]].duplicate(true)
+	var before: Array = [snapshot(false), snapshot(true), var_to_bytes(w.inventory), var_to_bytes(w.warehouse.stacks)]
+	evidence["own_entries"] = [before[0].size(), before[1].size()]
+	var answer: Dictionary = WATERS.fold(w, path("own-main.json"), "copy".to_utf8_buffer(), REFS)
+	check(answer.converted == 6 and [snapshot(false), snapshot(true), var_to_bytes(w.inventory), var_to_bytes(w.warehouse.stacks)] == before, "fold: only the six plain entries go, every other entry is byte for byte the same (%s)" % str(answer))
+	w.item_instances = live[0]; w.warehouse.instances = live[1]; w.quickslots = live[2]
+	# Through the file: the older save, then the counted one.
+	before = [snapshot(false), snapshot(true)]
+	check(w._save_game(true) == OK, "saved with entries of an older build")
+	w._load_game(true)
+	await settle_main()
+	var loaded: Array = [snapshot(false), snapshot(true)]
+	check(held(w.item_instances, LARGE) + held(w.warehouse.instances, LARGE) == 0 and int(w.inventory[large]) == 4 and int(w.warehouse.stacks[large]) == 2 and int(w.inventory[name_of(118143)]) == 12, "loaded: the older waters are counts")
+	for index: int in 2:
+		var same: Array = before[index].keys().filter(func(uid: String) -> bool: return loaded[index].has(uid) and loaded[index][uid][1] == before[index][uid][1])
+		check(same.size() == before[index].size() and loaded[index].size() == before[index].size(), "loaded: every other entry of the %s is the same (%d of %d)" % ["warehouse" if index == 1 else "bag", same.size(), before[index].size()])
+	check(w._save_game(true) == OK, "saved with counts")
+	w._load_game(true)
+	await settle_main()
+	check([snapshot(false), snapshot(true)] == loaded, "saved and loaded again: byte for byte the same")
+
 ## Pieces stored by an older build: the transfer moved the count alone.
 func left_behind() -> void:
 	var large: String = name_of(LARGE)
@@ -415,5 +499,6 @@ func run() -> void:
 		return
 	await older_save()
 	await play()
+	await own_data()
 	ran = true
 	finish()
