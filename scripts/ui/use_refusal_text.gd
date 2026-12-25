@@ -104,6 +104,7 @@ static func material(name: String) -> String:
 	return IDENTITY.particles(original(SHORTAGE).replace("%param%", plain), plain)
 
 static func developer(text: String) -> bool:
+	text = text.replace("결정체", "") # 흑마법 결정체, 에테르 결정체 are materials, not an owner's "정체"
 	if IDENTITY.developer_wording(text): return true
 	for word: String in DEVELOPER_WORDS:
 		if text.contains(word): return true
