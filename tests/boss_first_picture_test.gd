@@ -27,7 +27,8 @@ class Population extends POPULATION:
 	var attempts: int = 0
 	var points: Array[float] = []
 	var view: PREVIEW = null
-	func _zone_active(_region: Dictionary) -> bool: return true
+	var active: bool = true
+	func _zone_active(_region: Dictionary) -> bool: return active
 	func _spawn_slot_measured(slot: Dictionary) -> void:
 		attempts += 1
 		points.append(world.rng.randf())
@@ -122,6 +123,28 @@ func _waits_once(data: Dictionary) -> void:
 		made.world = null
 		made.free()
 
+## The player walks out of the boss's area while its files are read: the slot is
+## no longer retried, and must not keep them (25 MB for a large boss).
+func _left_meanwhile(data: Dictionary) -> void:
+	var left := _population(data)
+	var slot: Dictionary = {"region": {"monster_types": ["boss"], "mode": "boss"}, "slot_id": 0, "monster": null, "remaining": 0.0}
+	await process_frame
+	_let_go()
+	LOADER.clear()
+	left._fill_remaining = POPULATION.FILL_SECONDS
+	left._spawn_slot(slot)
+	check(slot.has("first_picture"), "the files are awaited")
+	left.active = false
+	for _frame: int in 600:
+		if left._retry.is_empty(): break
+		await process_frame
+		left._drain_retry()
+	check(left._retry.is_empty() and left.view == null and not slot.has("first_picture"), "a boss area left meanwhile lets its files go")
+	left.field = null
+	left.world.free()
+	left.world = null
+	left.free()
+
 func run() -> void:
 	scratch = "user://boss_first_picture_%d_%d" % [OS.get_process_id(), Time.get_ticks_usec()]
 	COMPOSITOR.screen_copy_available = false
@@ -147,6 +170,7 @@ func run() -> void:
 	check(after.points.size() == 2 and after.points[0] == after.points[1] and after.points[0] == before.points[0], "the waiting attempt gives its random numbers back: %s" % [after.points])
 	check(after.world.rng.state == before.world.rng.state, "the numbers drawn after it are the same")
 	await _waits_once(data)
+	await _left_meanwhile(data)
 	# 3. Its next actions are parsed while it stands.
 	var bank: BANK = after.view._reference_bank
 	bank._release_parsed()
