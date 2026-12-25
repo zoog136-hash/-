@@ -1001,6 +1001,7 @@ func _open_stage(skill: Dictionary, spell_id: int, rest: Array, by_hand: bool = 
 	if not opened_by.is_empty():
 		stages[id]["buff"] = opened_by
 		next["rolls_hit"] = true
+		if next.has("approx_child"): next["approx_child"] = source523.stage_follows_landing(next.approx_child)
 
 func _tick_stages(delta: float) -> void:
 	for id: String in stages.keys():

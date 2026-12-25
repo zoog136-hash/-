@@ -240,7 +240,7 @@ func revenge() -> void:
 	t.check(lowest >= int(value(88902, "SpellDamageBase") + value(88902, "SpellDamageDiceNumber")), "88902: 200 + 10d10 and the weapon, least %d" % lowest)
 	var stuns: float = skills.status.chance(stun.merged({"status_chance":stun.hit_chance}), enemy, t.world)
 	near_rate(stunned, rounds, stuns, "39831")
-	near_rate(slowed, rounds, clampf(float(undead.hit_chance) + float(undead.status_level_step) * float(t.world.level - enemy.monster_level), 0.0, value(65121, "SpellHitProbabilityMax") / 1000000.0), "다크 언데드")
+	near_rate(slowed, rounds, stuns * clampf(float(undead.hit_chance) + float(undead.status_level_step) * float(t.world.level - enemy.monster_level), 0.0, value(65121, "SpellHitProbabilityMax") / 1000000.0), "다크 언데드 after a stun")
 	t.pass_time(value(65121, "SpellDebuffMaxDuration") + 0.5)
 	t.check(modifier(enemy, "source_move_decrease_pct") == 0.0, "다크 언데드 ends")
 	# Not again before NextActivateCoolTime, and closed after EmitTimeout.
@@ -262,19 +262,20 @@ func revenge() -> void:
 	t.check(skills.stages.is_empty(), "nor an evasion without the buff")
 
 ## 88902 rolls its hit once for everything after it (no IgnoreAttackResult row);
-## 39831 follows its damage.
+## 39831 follows its damage; 65121 only a stun that landed.
 func revenge_rolls() -> void:
 	t.check(value(88902, "IgnoreAttackResult") == 0.0 and value(39831, "NextSpellClassID") == 65121.0, "88902 -> 39831 -> 65121, no IgnoreAttackResult")
 	var skills = t.skills
 	var world = t.world
-	for case: String in ["stun", "miss"]:
+	for case: String in ["stun", "immune", "miss"]:
 		t.arrange(TIERS, "한손검", 80)
 		var enemy = at(Vector2(64, 0), 60)
 		var beside = at(Vector2(90, 0), 60)
 		enemy.stun_resistance = 0
+		if case == "immune": enemy.status_immunities.append("stun")
 		if case == "miss": enemy.magic_resistance = 10000
 		t.cast(REVENGE)
-		var seen: Dictionary = {"hit":0, "stun":0, "slow":0, "beside":0, "without a hit":0}
+		var seen: Dictionary = {"hit":0, "stun":0, "slow":0, "beside":0, "without a stun":0, "without a hit":0}
 		var expected: float = 0.0
 		for i: int in 200:
 			world.skill_cooldowns.clear()
@@ -293,11 +294,14 @@ func revenge_rolls() -> void:
 			var slow: bool = skills.status.has_source_debuff(enemy, 54232)
 			var other: bool = skills.status.has_source_debuff(beside, 54232)
 			seen.hit += int(hit); seen.stun += int(stunned); seen.slow += int(slow); seen.beside += int(other)
+			seen["without a stun"] += int((slow or other) and not stunned)
 			seen["without a hit"] += int((stunned or slow or other) and not hit)
 		t.evidence["88902 " + case] = seen
-		t.check(seen["without a hit"] == 0, "%s: nothing without a hit: %s" % [case, seen])
+		t.check(seen["without a stun"] == 0 and seen["without a hit"] == 0, "%s: no 다크 언데드 without a stun, nothing without a hit: %s" % [case, seen])
 		near_rate(seen.hit, 200, expected, "88902 (%s)" % case)
-		if case == "stun": t.check(seen.stun > 150 and seen.slow > 100 and seen.beside > 100, "a hit is followed by both: %s" % [seen])
+		match case:
+			"stun": t.check(seen.stun > 150 and seen.slow > 100 and seen.beside > 100, "a stun that lands spreads it: %s" % [seen])
+			"immune": t.check(seen.hit == 200 and seen.stun == 0 and seen.slow == 0 and seen.beside == 0, "an immune target takes the damage alone: %s" % [seen])
 
 func near_rate(seen: int, count: int, wanted: float, label: String) -> void:
 	t.check(absf(seen - count * wanted) <= maxf(3.0, 5.0 * sqrt(count * wanted * (1.0 - wanted))), "%s: %d of %d, original %.1f%%" % [label, seen, count, wanted * 100.0])

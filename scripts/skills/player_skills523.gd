@@ -943,6 +943,19 @@ static func _after_landing(chain: Dictionary, spell_id: int) -> void:
 		if str(cursor.get("effect","")) not in SELF_EFFECTS: cursor["after_landing"] = cursor.get("after_landing",[]) + [spell_id]
 		cursor = cursor.get("next",{})
 
+## The same for the strike an evasion opens (88902 -> 39831 -> 65121): its links
+## carry the condition 5/1, which _follows_landing leaves as it is for every
+## other spell. TWILIGHT 해석 (coordinator decision 2026-12-25).
+static func stage_follows_landing(child: Dictionary) -> Dictionary:
+	var result: Dictionary = child.duplicate(true)
+	var cursor: Dictionary = result
+	while cursor.has("next"):
+		if str(cursor.effect) == "debuff" and float(cursor.get("hit_chance", 1.0)) < 1.0:
+			cursor["landing"] = int(cursor.spell_id)
+			_after_landing(cursor.next, int(cursor.spell_id))
+		cursor = cursor.next
+	return result
+
 ## Applications of NextSpellClassID read as a plain follow-up.
 const FOLLOW_UP_APPLICATIONS: Array = [[0, 0], [1, 1], [5, 1]]
 ## Kinds that never include the caster.
