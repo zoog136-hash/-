@@ -353,6 +353,11 @@ func attendance_rows() -> Dictionary:
 	listed["revision"] = int(state.revision)
 	return listed
 
+## Whether today's daily attendance was taken (the 현황판's 출석 체크 line).
+func attended_today() -> bool:
+	if not source.ready() or not _source_configured or not domains.has("events") or not problem.is_empty(): return false
+	return domains.events.attended_today(_fresh_context(state),state.domains.get("events",{}))
+
 ## The original 패스 window's read: events_domain.pass_rows with the full
 ## context (quest completion, level, owned currencies for purchases).
 func pass_rows(include_quests: bool = true) -> Dictionary:
