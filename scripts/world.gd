@@ -1641,9 +1641,33 @@ func _checked_worn_stat_row(slot: String, worn: Dictionary) -> Dictionary:
 	# entry passes them by identity and reads just its own values.
 	_worn_stat_rows[slot] = {"uid":uid, "rank":rank, "bless":bless, "digest":patch523_equipment.digest, "locked":locked,
 		"generation":CURRENT523_DEFINITION_ROWS.cache_generation(), "worn":worn.duplicate(false),
-		"record":record if locked else record.duplicate(true), "current":current.duplicate(true) if current is Dictionary else current, "value":value, "native":{}}
+		"record":record if locked else record.duplicate(true), "current":current.duplicate(true) if current is Dictionary else current, "value":value, "native":{},
+		"deep":worn.duplicate(true), "owned":_owned_without_record(owned).duplicate(true), "policy":PATCH523_ENHANCE.policy()}
 	_worn_checked_rows[slot] = [worn, _worn_stat_rows[slot]]
 	return value
+
+func _owned_without_record(owned: Dictionary) -> Dictionary:
+	var rest: Dictionary = owned.duplicate(false)
+	rest.erase("record")
+	return rest
+
+## Test switch: false resolves every worn item again on each full publish.
+var worn_rows_across_publish: bool = true
+
+## A full publish reads everything derived from the equipment again, but an
+## item whose worn entry and physical entry are the ones its row was made from,
+## compared in full (nested lists too), gives the same row. Its other inputs
+## are compared by _checked_worn_stat_row when this publish reads it.
+func _invalidate_equipment_for_publish() -> void:
+	var rows: Dictionary = {}
+	if worn_rows_across_publish:
+		var policy: Variant = PATCH523_ENHANCE.policy()
+		for slot: String in _worn_stat_rows:
+			var row: Dictionary = _worn_stat_rows[slot]
+			var owned: Variant = item_instances.get(row.uid)
+			if owned is Dictionary and row.deep == equipped_items.get(slot) and is_same(row.policy, policy) and row.owned == _owned_without_record(owned): rows[slot] = row
+	_invalidate_equipment_static()
+	_worn_stat_rows.merge(rows)
 
 func _equipment_record_for_stats(slot: String, worn: Dictionary) -> Dictionary:
 	if _stat_memo_depth == 0: return _worn_stat_row(slot, worn)
@@ -10613,7 +10637,7 @@ func _publish_player_hud(fold_native_stacks:bool, timed_buff:bool=false, refresh
 		_publish_bag_titles()
 		# Equipment and ownership transactions publish through this entry point.
 		var invalidate_started: int=FRAME_HITCH.now()
-		_invalidate_equipment_static()
+		_invalidate_equipment_for_publish()
 		FRAME_HITCH.detail("hud.titles_invalidate",invalidate_started)
 		phase=FRAME_HITCH.detail_next("hud.publish_titles",phase)
 		if fold_native_stacks:_merge_native_stacks()
