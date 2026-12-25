@@ -303,7 +303,7 @@ func hunting_field() -> bool:
 
 func clear_actors() -> void:
 	for id: String in actors.keys():
-		var actor: Node = actors[id]
+		var actor: Variant = actors[id]
 		if is_instance_valid(actor):
 			if world != null and world.get("selected_monster") == actor: world.selected_monster = null
 			if actor.get_parent() != null: actor.get_parent().remove_child(actor)

@@ -4,6 +4,7 @@ const FRAME_HITCH = preload("res://scripts/boot/frame_hitch_log.gd")
 const NATIVE_FIELDS = preload("res://scripts/loot/current523_native_fields.gd")
 ## One existing World save owns costs, rewards, event progress and durable RNG.
 const Source = preload("res://scripts/unconfirmed523/source523.gd")
+const DragonJade = preload("res://scripts/shop/dragon_jade523.gd")
 const JadeGrail = preload("res://scripts/unconfirmed523/jade_grail_domain.gd")
 const StatAdapter = preload("res://scripts/collections/equipment_collection_stats.gd")
 const QuestOwnership = preload("res://scripts/quests/quest_reward_ownership.gd")
@@ -717,7 +718,7 @@ func _cost(cost: Dictionary, staged: Dictionary, ctx: Dictionary) -> String:
 	return _debit_item(id,amount,staged,ctx)
 
 func _debit_item(id: int, amount: int, staged: Dictionary, ctx: Dictionary, instance_id: String = "", expected_quantity: int = -1) -> String:
-	var eligibility: Dictionary = source.item_eligibility(id,ctx)
+	var eligibility: Dictionary = source.item_eligibility(id,ctx if id != DragonJade.ITEM else ctx.merged({"allow_test_items":true},true))
 	if not bool(eligibility.get("ok",false)): return str(eligibility.get("error","비용 아이템 사용 제한"))
 	var pending: int = amount
 	for uid: String in staged.item_instances.keys():
@@ -1128,6 +1129,9 @@ func try_use(item_name: String) -> bool:
 		# A 성배 opens the original Enchant_All 은총 부여 page when the main
 		# original UI is up; that page rolls through this same jade_grail domain.
 		if category == 10622 and world != null and bool(load("res://scripts/ui/original_ui/source_main_enchant_window.gd").open_grace_from(world).get("ok",false)): return true
+		if id == DragonJade.ITEM:
+			DragonJade.use(self)
+			return true
 		var opened: Dictionary = request_presentation("jade_grail" if category in [10291,10622] else "events",{"item_id":id})
 		# The item belongs to this consumer even while the original UI is absent.
 		# Falling through could consume it through an unrelated item handler.
