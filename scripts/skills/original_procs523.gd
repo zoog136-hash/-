@@ -97,7 +97,10 @@ static func install(catalog) -> void:
 		for upgrade: String in entry.get("upgrades_add", {}):
 			if catalog.relations.get(upgrade, {}).has("patch"): catalog.relations[upgrade].patch.merge(entry.upgrades_add[upgrade], true)
 		for upgrade: String in entry.get("upgrades", {}):
-			if catalog.relations.get(upgrade, {}).has("patch"): catalog.relations[upgrade]["patch"] = entry.upgrades[upgrade].duplicate(true)
+			if catalog.relations.get(upgrade, {}).has("patch"):
+				catalog.relations[upgrade]["patch"] = entry.upgrades[upgrade].duplicate(true)
+				catalog.drop_replaced_stats(catalog.by_id.get(upgrade, {}))
+		catalog.drop_replaced_stats(record)
 
 ## Stats of a passive whose original BuffGroup keeps one tier only: the highest
 ## one whose other skill is learned. The caller has just read catalog.stat.
@@ -199,6 +202,7 @@ func on_attack(target: TwilightMonster, attack: Dictionary, source_skill: Dictio
 		if option.has("weaken"): _weaken(option, target)
 		if option.has("imprison"): _imprison(option, target)
 		if option.has("stack"): _stack(option)
+		if option.has("heat"): service.elf_fire.add_heat(target, int(option.heat))
 		_run(option, target)
 
 ## An enemy attacked the player, landed or not (IsAttackedInvoke Param4).

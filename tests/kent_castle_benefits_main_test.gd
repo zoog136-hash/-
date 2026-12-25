@@ -3,19 +3,21 @@ extends SceneTree
 ## 전리품 rows (once a day from midnight, holder only, closed during the siege),
 ## the merchants' siege hours, the 내성 with its people, a save made inside it,
 ## 콜슨's way to the castle dungeon, and the way out when the castle is lost.
+const INNER: int=22803
 const ACCOUNT = preload("res://scripts/characters/account_store.gd")
 const CLASSES = preload("res://scripts/characters/class_catalog.gd")
 const QA = preload("res://tests/qa_class_selection.gd")
 const PRESENCE = preload("res://tests/pack_presence.gd")
 const PROFILE = preload("res://tests/pack_profile.gd")
-const RULES = preload("res://scripts/siege523/kent_rules.gd")
-const WAR = preload("res://scripts/siege523/kent_war.gd")
+const RULES = preload("res://scripts/siege523/castle_rules.gd")
+const WAR = preload("res://scripts/siege523/castle_war.gd")
 const SHOP = preload("res://scripts/siege523/castle_shop.gd")
 const TOWN = preload("res://scripts/npc/source523_town_npcs.gd")
 const DEF = preload("res://scripts/resources/current523_definition_rows.gd")
 const RUNTIME = preload("res://scripts/shop/source523_shop_runtime.gd")
 ## Sunday 2026-12-27 20:00 KST.
 const SUNDAY: int = 1798369200
+const WEEKS: int = 2*RULES.WEEK
 const COLSON: int = 2103
 const DUNGEON: int = 43892
 var world: Node
@@ -72,7 +74,7 @@ func clock(at: int) -> void:
 func hold_castle() -> void:
 	war.state = WAR.fresh()
 	war.state.owner = WAR.PLAYER_SIDE
-	war.state.seen = SUNDAY-RULES.WEEK
+	war.state.seen = SUNDAY-WEEKS
 
 func play() -> void:
 	root.size = Vector2i(1280,720)
@@ -100,7 +102,7 @@ func play() -> void:
 
 func income() -> void:
 	war.state = WAR.fresh()
-	war.state.seen = SUNDAY-RULES.WEEK
+	war.state.seen = SUNDAY-WEEKS
 	clock(SUNDAY-1800)
 	var gold: int = world.gold
 	check(war.declare().ok and world.gold == gold-10000,"declared")
@@ -156,6 +158,14 @@ func castle_shop() -> void:
 		check(bought.ok and int(world.inventory["다이아"]) == before-int(row[1]),"%s is bought: %s" % [quote.name,bought.get("reason","")])
 		check(str(shop.quote(row[0]).get("reason","")).contains("한도"),"once a day")
 		evidence[str(quote.name)] = shop.state.orders[bought.order_id].status if bought.has("order_id") else ""
+	# Their random rows are 5.5%, 5% and 5% of the openings, not every one.
+	const PK = preload("res://scripts/shop/source523_cash_packages.gd")
+	var random := RandomNumberGenerator.new()
+	random.seed = 523
+	for row: Array in [[196001,1,0.055],[196011,2,0.05],[196021,3,0.05]]:
+		var extra: int = 0
+		for index: int in 20000: extra += (PK.roll_bag(PK.definition(row[0]),1,random).rewards as Array).size()-int(row[1])
+		check(absf(extra/20000.0-float(row[2])) < 0.01,"%s: %.3f random rewards an opening" % [PK.label(row[0]),extra/20000.0])
 	# Midnight KST, not the cash shop's 05:00.
 	var midnight: int = SUNDAY+4*3600
 	for purchase: Dictionary in shop.state.purchases["69991"]: purchase.at = midnight-60
@@ -193,7 +203,7 @@ func page() -> void:
 	var window: RefCounted = world.hud.original_main_ui_controller._feature_windows.siege
 	if check(window.is_open(),"the siege window opens: %s" % [world.hud.original_main_ui_status.get("siege_window")]):
 		var filled: Dictionary = window.last_result.filled
-		var at: Dictionary = window._locate(filled.scenes[0],filled.outs[0],"Btn_Normal")
+		var at: Dictionary = window._locate(filled.scenes[0],filled.outs[0],"Btn_Pressed")
 		var area: Control = at.player.source_nodes[at.offset].get_meta("source_button").get("_input_area")
 		for pressed: bool in [true,false]:
 			var event := InputEventScreenTouch.new()
@@ -217,7 +227,7 @@ func page() -> void:
 func shown(_name: String) -> void: await frames(1)
 
 func inner() -> void:
-	check(not (await war.enter_inner()).ok and land() != RULES.INNER,"내성 is closed to others")
+	check(not (await war.enter_inner()).ok and land() != INNER,"내성 is closed to others")
 	hold_castle()
 	world.portal_cooldown = 0.0
 	# The crown lost in a running siege: the inner way past the walls is shut.
@@ -227,9 +237,9 @@ func inner() -> void:
 	world.player.set_auto_enabled(true)
 	var moved: Dictionary = await war.enter_inner()
 	check(not world.player.auto_enabled,"AUTO is off after it")
-	if not check(moved.ok and land() == RULES.INNER,"the holder enters 내성: %s at %d" % [moved.reason,land()]): return
+	if not check(moved.ok and land() == INNER,"the holder enters 내성: %s at %d" % [moved.reason,land()]): return
 	await frames(10)
-	var people: Array = TOWN.INPUTS.project_regions(RULES.INNER).get(RULES.INNER,[]).map(func(npc: Dictionary) -> String: return str(npc.get("name","")))
+	var people: Array = TOWN.INPUTS.project_regions(INNER).get(INNER,[]).map(func(npc: Dictionary) -> String: return str(npc.get("name","")))
 	evidence["people"] = people
 	check(people.size() >= 7,"its people: %s" % [people])
 	await shown("inner")
@@ -239,11 +249,11 @@ func inner() -> void:
 	world.queue_free()
 	await frames(6)
 	if not await enter(): return
-	check(land() == RULES.INNER and war.owned(),"the holder is back in 내성, not in Land %d" % land())
+	check(land() == INNER and war.owned(),"the holder is back in 내성, not in Land %d" % land())
 	check(war.lord_value("pvp_damage_reduction") == 3 and war.lord_value("pvp_melee_damage") == 3,"성주의 위엄 after a restart")
 	# 콜슨: 켄트 성 던전.
 	var colson: Dictionary = {}
-	for npc: Dictionary in TOWN.INPUTS.project_regions(RULES.INNER).get(RULES.INNER,[]):
+	for npc: Dictionary in TOWN.INPUTS.project_regions(INNER).get(INNER,[]):
 		if int(npc.get("source523_earth_object_class_id",-1)) == COLSON: colson = npc
 	if check(not colson.is_empty(),"콜슨 is there"):
 		var cell: Array = colson.source_position
@@ -265,10 +275,10 @@ func inner() -> void:
 	# Losing the castle while inside.
 	world.portal_cooldown = 0.0
 	moved = await war.enter_inner()
-	if not check(moved.ok and land() == RULES.INNER,"inside again: %s" % moved.reason): return
+	if not check(moved.ok and land() == INNER,"inside again: %s" % moved.reason): return
 	war.state.owner = WAR.KEEPER.id
 	clock(SUNDAY+5000)
 	for _frame: int in 1800:
-		if land() != RULES.INNER: break
+		if land() != INNER: break
 		await process_frame
 	check(land() == 4,"who lost the castle leaves it: Land %d" % land())

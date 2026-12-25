@@ -265,7 +265,9 @@ func open_equipment(parent: Node) -> Dictionary:
 				var icon: Variant=slot.player.get("source_nodes").get(Equipment.ICON)
 				# Original Fx_Item_Bless glint on a blessed equipped item.
 				if icon is Node2D:BLESS_FX.apply(icon,_glint_record(hud.get("character_state"),row.record))
-	if not members.has(Equipment.EXTRA.MEMBER):_hide_slot("bracelet")
+	# Without C the runes stay on B, on top of the two normal bangles.
+	if not members.has(Equipment.EXTRA.MEMBER):
+		for name: String in ["bracelet","bracelet2"]:_hide_slot(name)
 	_page_total=members.size()+(1 if members.has(Equipment.EXTRA.MEMBER) else 0)
 	if _page_index==members.size() and _mount_card_page(pages):members.append(_cards.MEMBER)
 	_page_index=clampi(_page_index,0,members.size()-1)
@@ -819,7 +821,7 @@ static func _signed(value: float) -> String:
 	return ("+" if value>0.0 else "")+text
 
 const APPELLATION_LABELS: Dictionary={"xp":"경험치","pve_damage_reduction":"대미지 감소","pve_damage_reduction_pct":"대미지 감소 %","damage_reduction":"리덕션","melee_accuracy":"근거리 명중","ranged_accuracy":"원거리 명중","magic_accuracy":"마법 명중","def":"AC","mr":"MR","attack_speed":"공격 속도","move_speed":"이동 속도",
-	"hp_flat":"최대 HP","ranged_evasion":"원거리 회피력","ain_saving_pct":"축복 소모 감소 %","stun_resistance":"스턴 내성 %","pvp_damage_reduction":"PVP 리덕션","pvp_reduction_ignore":"PVP 리덕션 무시"}
+	"hp_flat":"최대 HP","ranged_evasion":"원거리 회피력","ain_saving_pct":"축복 소모 감소 %","stun_resistance":"스턴 내성 %","pvp_damage_reduction":"PVP 리덕션","pvp_reduction_ignore":"PVP 리덕션 무시","pvp_damage_pct":"PVP 대미지 증가 %"}
 
 static func _appellation_label(key: String) -> String:
 	return str(APPELLATION_LABELS.get(key,key))

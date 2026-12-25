@@ -80,6 +80,9 @@ func spec_for(id: String, profile: Dictionary, denominator: float) -> Dictionary
 	elif kind=="rapid":
 		runtime.merge({"mode":"attack","activation":"active","shape":"single","attack_type":"ranged","element":"physical","weapons":["총"],"hits":clampi(int(value(id,"hits")),1,12),"power":int(value(id,"power")),"range":maxf(24,value(id,"range")),"cooldown":maxf(.1,value(id,"cooldown")),"cast_time":clampf(value(id,"cast_time"),.14,5)},true)
 		summary="원본 MP8·정제석2 · 구성101 실행 정의 미확인: 기존 TWILIGHT 단일 %d연사/위력%d · 거리/시전/재사용/총알 소모는 자체 설정 · 원본 노드 복원 아님" % [int(runtime.hits),int(runtime.power)]
+	elif kind=="attack_change":
+		runtime.merge({"activation":"active","mode":"source_toggle"},true)
+		summary="사용하면 검기를 한 번 발사합니다. ON이면 일반 공격이 검기로 바뀝니다. 검기에 맞은 적을 처치하면 재사용 대기 시간이 초기화됩니다."
 	else:
 		var on:=node_for(graph,int(rule.on_id))
 		if on.is_empty() or RECOVERY.values(profile,"ToggleOnSpellClassID","SpellClassID")!=[float(rule.on_id)]:return {}

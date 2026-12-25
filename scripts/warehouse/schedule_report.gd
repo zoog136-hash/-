@@ -21,6 +21,12 @@ func arrived(at: int, departure: String, name: String, moved: Dictionary, debit:
 	active = true
 	ground = name
 	record(at,"Start",departure)
+	entered(at,name,moved,debit)
+
+## One paid teleport to `name`: the start, or the next ground of the list.
+func entered(at: int, name: String, moved: Dictionary, debit: int) -> void:
+	if not active: return
+	ground = name
 	# Never treat a quote as a payment. Diamonds and unrelated wallet
 	# changes must not appear in the Adena column.
 	var paid := int(moved.get("currency_id",0)) == 1 and debit > 0 and debit == int(moved.get("price",0))

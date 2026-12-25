@@ -21,7 +21,7 @@ const MAX_MARKET_DRAWS:int=110
 ## so an owned ten-card 뽑기팩 gives 10 + 보너스 1 on either route.
 const UI_POLICY_TEXT:String="TWILIGHT 소지 티켓1개 소비 정책 · 원본 무작위 풀/지급량 · 추가 구매 비용 없음 · 미연결 대상은 소지품 보존"
 const HITCH=preload("res://scripts/boot/frame_hitch_log.gd")
-const CardEngine=preload("res://scripts/card_draw_fusion.gd")
+const CardEngine=preload("res://scripts/cards/card_fusion523.gd")
 const OriginalInput=preload("res://scripts/shop/current523_ticket_input.gd")
 const PermanentMileage=preload("res://scripts/shop/source523_permanent_mileage_tickets.gd")
 const BAKE=preload("res://scripts/resources/current523_bake_cache.gd")

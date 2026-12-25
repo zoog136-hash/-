@@ -38,6 +38,8 @@ func _run() -> void:
 	_check(is_equal_approx(EXP_RULES.map_exp_multiplier("oman_01"), 5.0) and is_equal_approx(EXP_RULES.map_exp_multiplier("oman_10"), 5.0), "오만의 탑 EXP x5")
 	_check(is_equal_approx(EXP_RULES.map_exp_multiplier("domination_summit"), 20.0), "지배의 탑 EXP x20")
 	_check(is_equal_approx(EXP_RULES.map_exp_multiplier("escaros_03"), 20.0) and is_equal_approx(EXP_RULES.map_exp_multiplier("escaros_world"), 20.0), "에스카로스 EXP x20")
+	var hunt: Script = load("res://scripts/combat/hunt_experience523.gd")
+	_check(is_equal_approx(hunt.map_multiplier("m523_land_22822"), 5.0) and is_equal_approx(hunt.map_multiplier("m523_land_47223"), 20.0) and is_equal_approx(hunt.map_multiplier("m523_land_47964"), 20.0) and is_equal_approx(hunt.map_multiplier("m523_land_4"), 1.0) and is_equal_approx(hunt.map_multiplier("oman_04"), 5.0), "523 Land ids of the same grounds")
 	_check(is_equal_approx(EXP_RULES.map_exp_multiplier("aden_world"), 1.0) and is_equal_approx(EXP_RULES.map_exp_multiplier("faith_01"), 1.0), "other maps unchanged")
 	var half: Dictionary = EXP_RULES.migrate_progress(87, 100, 200, 0)
 	_check(int(half["experience"]) == 7578843588 and int(half["exp_need"]) == 15157687176, "legacy 50 percent progress is preserved")

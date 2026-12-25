@@ -23,6 +23,7 @@
   "spell_bonus_note": "SpellAttackType·UISpellSelectTypeID·CannotUseSiegeZone·SpellLevelFrom은 패시브 상시 수치에 영향이 없어 무시한다. 그 밖의 주문 보너스(하위 주문, 토글, 스킬 변환 등)가 있으면 계속 보류.",
   "receivers": {
     "DamageReduction": {"stat": "damageReduction", "unit": "Value", "scale": 1},
+    "Invulnerable": {"stat": "invulnerable", "unit": "TrueFalse", "scale": 1, "note": "임페리얼 배리어 55671. skill_service.incoming_damage가 읽는다."},
     "PVEDamageReduction": {"stat": "pveDamageReduction", "unit": "Value", "scale": 1},
     "PVPDamageReduction": {"stat": "pvpDamageReduction", "unit": "Value", "scale": 1, "note": "원본 의미(2026-12-10): PvP 대미지 감소는 AI 유저(플레이어 전투원)의 공격에만 적용한다. world._pvp_stat(pvp_damage_reduction)이 읽는다. 몬스터 공격에는 적용하지 않는다."},
     "PVPDamageReductionPercent": {"stat": "pvpDamageReductionPct", "unit": "Percentage", "scale": 0.0001, "note": "AI 유저의 공격에만 적용. world._pvp_stat(pvp_damage_reduction_pct)이 읽는다."},
@@ -65,7 +66,65 @@
     "MagicHit": {"stat": "magicHit", "unit": "Value", "scale": 1, "note": "TWILIGHT 근사 2026-11-17: 마법 명중 → world._magic_accuracy_stat에 새로 더함."},
     "FixedMoveSpeedBonus": {"stat": "moveSpeedPct", "unit": "Percentage", "scale": 0.0001, "note": "TWILIGHT 근사(근거 약함) 2026-11-17: 고정 이동 속도 보너스(1000000 = 100%) → 이동 속도 %. 같은 버프의 CannotLoot(줍기 불가)는 패시브에도 같은 받는 곳을 쓰게 되므로 연결하지 않음."},
     "MeleeDamageReductionPercent": {"stat": "receivedMeleeReductionPct", "unit": "Percentage", "scale": 0.0001, "note": "원본 의미(2026-12-10): 근거리 공격에만 적용한다(원거리·마법 제외)."},
-    "SpecialResistance": {"unit": "Percentage", "scale": 0.0001, "application_type": 2, "targets": {"6": "stunResistance", "7": "holdResistance", "8": "fearResistance", "41": "silenceResistance", "22": "poisonResistance"}, "note": "BonusApplicationType 2 + SpecialResistanceType(6 Stun …). 인벤 '스턴 내성 +5%' = 원본 50000/10000."}
+    "SpecialResistance": {"unit": "Percentage", "scale": 0.0001, "application_type": 2, "targets": {"6": "stunResistance", "7": "holdResistance", "8": "fearResistance", "41": "silenceResistance", "22": "poisonResistance"}, "note": "BonusApplicationType 2 + SpecialResistanceType(6 Stun …). 인벤 '스턴 내성 +5%' = 원본 50000/10000."},
+    "HitSpecialResistance": {"unit": "Percentage", "scale": 0.0001, "application_type": 2, "targets": {"6": "stunAccuracy"}, "note": "스턴 적중 %. 읽는 곳은 status_service.chance / world._stun_accuracy_stat."},
+    "ImmuneSpecialResistance": {"unit": "TrueFalse", "scale": 100, "application_type": 2, "targets": {"6": "stunResistance", "7": "holdResistance", "8": "fearResistance", "41": "silenceResistance", "22": "poisonResistance"}, "note": "그 상태 이상 면역 = 저항 100."},
+    "IgnoreDamageReductionPercent": {"stat": "reductionIgnorePct", "unit": "Percentage", "scale": 0.0001, "note": "대상의 % 대미지 감소를 이만큼(%p) 무시. world._damage_reduction_ignore_percent."},
+    "IgnoreMeleeDamageReductionPercent": {"stat": "meleeReductionIgnorePct", "unit": "Percentage", "scale": 0.0001},
+    "IgnoreRangeDamageReductionPercent": {"stat": "rangedReductionIgnorePct", "unit": "Percentage", "scale": 0.0001},
+    "IgnoreMagicDamageReductionPercent": {"stat": "magicReductionIgnorePct", "unit": "Percentage", "scale": 0.0001},
+    "PierceDamageReduction": {"stat": "reductionIgnore", "unit": "Value", "scale": 1, "note": "대상의 고정 대미지 감소 무시. world._damage_reduction_ignore."},
+    "PierceMeleeDamageReduction": {"stat": "meleeReductionIgnore", "unit": "Value", "scale": 1},
+    "PierceRangeDamageReduction": {"stat": "rangedReductionIgnore", "unit": "Value", "scale": 1},
+    "PierceMagicDamageReduction": {"stat": "magicReductionIgnore", "unit": "Value", "scale": 1},
+    "PiercePVPDamageReduction": {"stat": "pvpReductionIgnore", "unit": "Value", "scale": 1, "note": "AI 유저 상대에게만. world._pvp_stat(pvp_reduction_ignore)."},
+    "CriticalMeleeDamage": {"stat": "meleeCritDamage", "unit": "Value", "scale": 1},
+    "CriticalRangeDamage": {"stat": "rangedCritDamage", "unit": "Value", "scale": 1},
+    "CriticalMagicDamage": {"stat": "magicCritDamage", "unit": "Value", "scale": 1},
+    "ElementalDamage": {"unit": "Value", "scale": 1, "application_type": 3, "targets": {"1": "elementFlat_fire", "2": "elementFlat_water", "3": "elementFlat_wind", "4": "elementFlat_earth"}, "note": "장비의 속성 추가 대미지와 같은 단계(world._source_elemental_flat_damage)."},
+    "UndeadAdditionalMaxDamage": {"stat": "undeadDamageMax", "unit": "Value", "scale": 1},
+    "HPPotionIncreasePercent": {"stat": "potionPct", "unit": "Percentage", "scale": 0.0001},
+    "HPPotionDecreaseResist": {"stat": "potionDecreaseResistPct", "unit": "Percentage", "scale": 0.0001, "note": "물약 회복 감소에서 이만큼(%p) 뺀다."},
+    "AttackSpeedByWeaponType": {"stat": "attackSpeed", "unit": "Percentage", "scale": 0.0001, "application_type": 22, "target_weapon": true},
+    "AttackSpeedPercentIncrease": {"stat": "attackSpeed", "unit": "Percentage", "scale": 0.0001, "note": "더하기인지 곱하기인지는 표에 없음: 기존 공격 속도 %에 더한다(추정)."},
+    "ChangeWeaponAttackRange": {"stat": "weaponRange", "unit": "Value", "scale": 1, "application_type": 22, "target_stat": true, "note": "그 WeaponType의 사거리가 이 칸 수가 된다(더하기가 아님)."},
+    "AddWeaponAttackRange": {"stat": "weaponRangeAdd", "unit": "Value", "scale": 1, "application_type": 22, "target_stat": true},
+    "AttackRange": {"stat": "weaponRangeAll", "unit": "Value", "scale": 1, "note": "들고 있는 무기의 사거리가 이 칸 수가 된다."},
+    "ScytheDamageBonusByDistance": {"stat": "scytheDistanceDamage", "unit": "Value", "scale": 1, "application_type": 4, "target_stat": true, "note": "대상까지 그 칸 수일 때 사이드 일반 공격 추가 대미지."},
+    "MeleeDamageOnTargetStunned": {"stat": "meleeDamageVsStunned", "unit": "Value", "scale": 1},
+    "AbsoluteRegenHP": {"stat": "regenHpAbsolute", "unit": "Value", "scale": 1, "note": "원본 장비 회복과 같은 회복 주기(patch523_passive_items.tick)."},
+    "RegenHP": {"stat": "regenHp", "unit": "Value", "scale": 1},
+    "RegenMP": {"stat": "regenMp", "unit": "Value", "scale": 1},
+    "HPRegenOverWeightProbability": {"stat": "hpRegenOverWeightPct", "unit": "Percentage", "scale": 0.0001},
+    "MPRegenOverWeightProbability": {"stat": "mpRegenOverWeightPct", "unit": "Percentage", "scale": 0.0001},
+    "PierceMagicShieldPercent": {"stat": "magicShieldPierce", "unit": "ValuePercent", "scale": 1},
+    "FinalBlowProbability": {"stat": "finalBlowChance", "unit": "Percentage", "scale": 0.0001},
+    "FinalBlowAdditionalScale": {"stat": "finalBlowScale", "unit": "Percentage", "scale": 0.0001},
+    "MPPlusPercent": {"stat": "mpPct", "unit": "ValuePercent", "scale": 0.01},
+    "AttackDrainHP": {"stat": "attackDrainHp", "unit": "Value", "scale": 1},
+    "Invulnerable": {"stat": "invulnerable", "unit": "TrueFalse", "scale": 1},
+    "PoisonDamageReductionPercent": {"stat": "poisonDamageReductionPct", "unit": "Percentage", "scale": 0.0001},
+    "IgnoreDamageMotionDelay": {"stat": "ignoreDamageMotion", "unit": "TrueFalse", "scale": 1},
+    "CannotLoot": {"stat": "cannotLoot", "unit": "TrueFalse", "scale": 1},
+    "IgnorePercentOfMoveSpeedDecrease": {"stat": "slowResistPct", "unit": "Percentage", "scale": 0.0001},
+    "CounterBarrierEvadePercent": {"stat": "counterEvadePct", "unit": "Percentage", "scale": 0.0001, "note": "대상의 반격(Defence_CounterBarrier)을 이 확률로 피한다."},
+    "IgnoreCounterBarrierProbability": {"stat": "counterIgnore", "unit": "Percentage", "scale": 0.0001, "application_type": 10, "target_stat": true, "quiet": true, "note": "그 InvokeOption의 반격을 이 확률로 무시한다."},
+    "AllowMaxStatAmount": {"unit": "Value", "scale": 1, "application_type": 21, "targets": {"1": "statCapSTR", "2": "statCapINT", "3": "statCapWIS", "4": "statCapDEX", "5": "statCapCON", "6": "statCapCHA"}},
+    "VoidFieldEvasion": {"unit": "Percentage", "scale": 0.0001, "application_type": 20, "targets": {"1": "voidEvasion_melee", "2": "voidEvasion_ranged"}},
+    "SubstitueHealForPercent": {"stat": "hitHealPct", "unit": "Percentage", "scale": 0.0001, "self_only": true},
+    "SubstitueHealForMaxDamage": {"stat": "hitHealMax", "unit": "Value", "scale": 1, "self_only": true}
+  },
+  "self_buffs": {
+    "note": "시전하는 자기 버프의 능력치를 원본 BuffBonus 행으로 읽는다(player_skills523.self_buff). replaces_local: 자체 프로필을 쓰던 기록은 neutral 밖의 모르는 행이 하나도 없을 때만 원본으로 바꾼다.",
+    "neutral": ["StatusEffectID", "RunSpritePoint", "CannotUseAutoSystem", "StopActionByTargetting", "AmmoClassID", "RemoveBuffGroup", "LightRadius", "IgnoreEraseFalseBuffGroup", "PVPSpellByLevelAdditionLevel", "IgnoreMoveOccupy", "WeaponErodeProof", "IgnoreMaxAttackRange", "EquipSlotBonusGroupID", "ClassLevelDenominatorOverwrite", "MeleeDamageIncreaseByInt"],
+    "neutral_note": "표시·자동 사냥 제한·다른 플레이어·충돌 무시처럼 능력치가 아니거나, 값의 표나 식이 원본 자료에 없는 행(EquipSlotBonusGroupID, MeleeDamageIncreaseByInt: Formula 82는 인자 5만 있어 버서커스는 기존 추정 0.15를 유지).",
+    "neutral_invokes": [18721],
+    "neutral_invokes_note": "18721: 버서커스의 매너 모드 타격 권한(이 게임에 대상 없음).",
+    "keep_note": "원본 행을 읽은 뒤에도 남기는 지금 수치(2026-12-25 결정). drop은 그동안 쓰지 않는 원본 능력치.",
+    "keep": {
+      "lmref_558f725f5e8c3350": {"name": "메디테이션", "stats": {"mpRegen": 10}, "drop": ["regenMp"], "why": "원본은 회복 주기마다 RegenMP 5(BuffClass 253). 주기 길이가 원본 표에 없어 사용자 결정 전까지 초당 10을 유지"},
+      "lmref_fbc45e8f9ce39670": {"name": "어쏘리티", "stats": {"stunHit": 5}, "why": "stunAccuracy가 상태 이상 확률에 연결될 때까지"}
+    }
   },
   "basic_passives": {
     "decision": "사용자 결정 2026-12-22 \"모두 원본대로\": 직업 기본 패시브의 임시 수치(balance.json, original number unconfirmed)를 원본 BuffBonus 행으로 바꾼다. 원본 정의가 없으면 기존 수치를 쓴다.",
@@ -440,6 +499,21 @@
         "transform_only": true
       }
     },
+    "beside_note": "스킬 대체·발동 주문을 읽는 곳이 아직 없어 공개 프로필이 그 부분을 계속 실행하는 패시브. 원본 능력치 행만 함께 더하고, 그 행이 대신하는 추정 수치(drop)는 뺀다.",
+    "beside": {
+      "lmref_114ca183187d5706": {"name": "다크 블레이드(어벤져)", "class": "암흑기사", "why": "스킬 대체 36192, 발동 AttackType 42"},
+      "lmref_282127c807eac151": {"name": "세인트 블로우(디바인)", "class": "신성검사", "why": "SaintBlowDecreaseStackCount", "drop": ["referenceReach"]},
+      "lmref_33161671bb022567": {"name": "헤라클레스", "class": "광전사", "why": "액티브: 충격파는 공개 프로필. STR·무게는 원본 상시 패시브 113962", "drop": ["str", "weight"]},
+      "lmref_337e26c7fd4dc51c": {"name": "쇼크 스턴(마스터)", "class": "기사", "why": "스킬 대체 2개"},
+      "lmref_3fd6043a10509628": {"name": "드래곤 마스터리 (임팩트)", "class": "투사", "why": "DualMasterSpellGroup. 자체 stunHit은 stunAccuracy가 확률에 연결될 때까지 유지"},
+      "lmref_4460f363814d0aef": {"name": "포우 슬레이어(임팩트)", "class": "투사", "why": "스킬 대체"},
+      "lmref_5a981b54f9671b9d": {"name": "베놈 마스터리(데스티니)", "class": "다크엘프", "why": "발동 하위 주문 66271의 후속 주문"},
+      "lmref_816e9fd2e2e8a4e8": {"name": "아우라키아", "class": "투사", "why": "권능(123922)·드래곤 스트라이크(124102), 회복량 RestorationID 612 없음", "drop": ["silenceResistance", "stunResistance"]},
+      "lmref_91c2505f87247504": {"name": "베놈 마스터리", "class": "다크엘프", "why": "독 면역과 발동은 original_procs523가 실행", "rows": false},
+      "lmref_46b80fa03690e18a": {"name": "체인소드 마스터리", "class": "투사", "why": "발동 6543은 original_procs523가 실행. 사거리 3칸은 97282", "drop": ["referenceReach"]},
+      "lmref_ba6496bc8ad742dc": {"name": "체인소드 마스터리 (임팩트)", "class": "투사", "why": "발동 하위 주문 123962 조건 노드", "drop": ["referenceReach"]},
+      "lmref_e8e529f76a774db3": {"name": "저지먼트(디바인)", "class": "신성검사", "why": "스킬 대체 118024 외 3개"}
+    },
     "same": {
       "lmref_35d2b9f657ded45c": {
         "name": "유니티",
@@ -458,6 +532,8 @@
       }
     }
   },
+  "keep_public_profile_note": "후속 주문·대체 주문 행(NextSpellClassID 1/1·5/1, SpellTransformID)만으로 새로 열리는 스킬 가운데 아직 공개 프로필·original_procs523이 더 많은 효과를 주는 것(엔진 A, 2026-12-24). 여기서 ID를 빼면 원본 행 경로로 열린다. 배운 대체(SpellTransformID)는 이 목록과 상관없이 적용된다.",
+  "keep_public_profile": {"lmref_06b79b4f5692974e": "쉐도우 스텝", "lmref_0c3194d7420a7cb5": "리프 어택", "lmref_baceceade9ac9560": "데스페라도(라이징)", "lmref_5ad0a5d9b15a2c3f": "트루 타겟 (마스터)", "lmref_337e26c7fd4dc51c": "쇼크 스턴(마스터)", "lmref_8f99ab805f8c4638": "그랜드 마스터: 카운터", "lmref_1dcc276df6cb4efa": "썬더 아머(아케인)", "lmref_2adf0ea0f42f617e": "썬더 마크(미스틱)", "lmref_e3759ae83efca414": "오버 차지(미스틱)", "lmref_5a981b54f9671b9d": "베놈 마스터리(데스티니)", "lmref_7589512308d91630": "아머 브레이크", "lmref_89030fe64bc819fe": "아머 브레이크 (데스티니)", "lmref_d52478b4eaae3ca7": "더블 브레이크 (데스티니)", "lmref_9368f2053631093f": "팔랑크스(레전드)", "lmref_9cae7f276b950b3d": "트리니티(에이스)", "lmref_ab66894616f753f9": "에테르 웨폰(에이스)", "lmref_c7dcc4b5602e190c": "일루전 카운터(레전드)", "lmref_d9ef9654aaf2862c": "소닉 블레이드", "lmref_dedd85c53d93c5c4": "팔랑크스(에이스)", "lmref_eda895598cfefeaf": "룬 스턴(에이스)", "lmref_0f6716fc637ac929": "셰이프 체인지", "lmref_2766d61ec233f038": "고스트 카운터(레퀴엠)", "lmref_624f29271aa2d434": "데스 브레이커", "lmref_95dda73ee68e32bf": "패러독스", "lmref_afd472b5d2824a41": "고스트 카운터 (이클립스)", "lmref_bd6c944f9db2b192": "제노사이드(레퀴엠)", "lmref_cbe6dc16cbba5463": "세인트 스톰", "lmref_e8e529f76a774db3": "저지먼트(디바인)", "lmref_096abac2369747bf": "칼립소", "lmref_114ca183187d5706": "다크 블레이드(어벤져)", "lmref_45075b09227cb1da": "다크 미러(어벤져)", "lmref_5ca5e8fc8ccf6f11": "다크 소울(어벤져)", "lmref_cb65a259671abeb2": "다크 웨이브", "lmref_208ee185093e84c2": "버닝 드라이브", "lmref_45b30c7bd4f08eb0": "스트라이크 블로우", "lmref_55d14b18db11893e": "피닉스", "lmref_8d35ed15be816721": "사이클론", "lmref_66ee12f1915f0eb5": "멀티 샷", "lmref_b2ca1ce993dfa529": "대시(트루퍼)", "lmref_3f4824ec6a090ede": "체인 플레임(임팩트)", "lmref_42430b8b7121347d": "할파스", "lmref_4460f363814d0aef": "포우 슬레이어(임팩트)", "lmref_816e9fd2e2e8a4e8": "아우라키아", "lmref_ae29874cfae91405": "드래곤 아머(임팩트)", "lmref_bdc88fea2b571fee": "팬텀 체인", "lmref_ec268d4ee2d85006": "체인 플레임"},
   "receiver_units_note": "Percentage = 원본 UIUnit Denominator 10000 (50000 → 5%). ValuePercent = 이미 % 값. 받는 피해 % 감소는 공격 종류별(receivedMelee/Ranged/MagicReductionPct)·일반(receivedReductionPct)·몬스터 전용(receivedPveReductionPct)으로 나눠 그 공격에 해당하는 것만 더한다. 합계 상한 80%는 기존 값이며 원본 MaxBonusByCharacterClass 연결(전투 감사 C)로 교체 대상이다. moveSpeedPct는 이동 속도 배수.",
   "invokes": {
     "chance_scale": 0.000001,

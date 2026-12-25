@@ -8,12 +8,13 @@ extends RefCounted
 ## the MP. The user's own 30-second +5 (docs/TWILIGHT_UNIQUE_HP_MP_RULES.md) and
 ## the star enchant's HPRestoration / MPRestoration are other rules and go on.
 const SUBSLOT = preload("res://scripts/cards/native_doll_subslot.gd")
+const RANK_WEIGHT = preload("res://scripts/ai_users/rank_weight523.gd")
 
 ## True while the carried weight stops RegenHP / RegenMP: the same limit as
 ## patch523_passive_items.tick, which pays the items' own rows.
 static func stopped(world: Node) -> bool:
 	if int(world.equipment_effects.get("source_item_passives", {}).get("HPMPRegenOverWeight", 0)) > 0: return false
-	return world._inventory_total_weight() * 2 >= world._carrying_capacity()
+	return world._inventory_total_weight() * 2 >= world._carrying_capacity() and not RANK_WEIGHT.keeps_recovery(world)
 
 ## What one recovery pays of `total`, of which `always` has no weight limit.
 static func paid(world: Node, total: int, always: int, mana: bool) -> int:

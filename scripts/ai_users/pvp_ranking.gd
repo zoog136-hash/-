@@ -18,6 +18,8 @@ const SCORE_MAX := 1000000000
 ## Original rows (rank_source523.tables()); a test may set its own.
 var tables: Dictionary = {}
 var rules: Dictionary = {}
+## The daily experience ranking (set by ai_user_state).
+var exp_ranking: RefCounted
 var week: int = -1
 ## id -> [score, order number of the change that reached it].
 var scores: Dictionary = {}
@@ -223,9 +225,12 @@ func held_rank(id: String) -> int:
 func band(rank_value: int) -> Dictionary:
 	return SOURCE.band_of(rows(), rank_value) if rank_value > 0 else {}
 
+## The one owner world, the AI users and the free recovery ask for a ranker's
+## bonus: this 랭커 버프 and the bonuses of the 랭킹 window (exp_ranking.gd).
 func buff_value(id: String, key: String) -> int:
-	if held.is_empty() or not held.has(id): return 0
-	return int(band(int(held[id])).get("values", {}).get(key, 0))
+	var other: int = exp_ranking.buff_value(id, key) if exp_ranking != null else 0
+	if held.is_empty() or not held.has(id): return other
+	return other + int(band(int(held[id])).get("values", {}).get(key, 0))
 
 ## The band's original lines; one without a receiver says so.
 static func shown_lines(active: Dictionary) -> PackedStringArray:

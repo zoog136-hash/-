@@ -12,7 +12,7 @@ extends SceneTree
 ## model goes through the same _accept_input validation as the real one). Only
 ## data is substituted; every code path under test is the production one.
 const HUD = preload("res://scripts/ui/renewal_hud.gd")
-const Cards = preload("res://scripts/card_draw_fusion.gd")
+const Cards = preload("res://scripts/cards/card_fusion523.gd")
 const QA = preload("res://tests/qa_class_selection.gd")
 const ShopCatalog = preload("res://scripts/shop/source523_shop_catalog.gd")
 const Tickets = preload("res://scripts/shop/source523_inventory_tickets.gd")

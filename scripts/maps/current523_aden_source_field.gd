@@ -191,7 +191,7 @@ func _source_chunk(origin: Vector2i) -> Dictionary:
 	_last_raw_chunk = row
 	return row
 
-## Source cells a standing siege gate closes (scripts/siege523/kent_war.gd).
+## Source cells a standing siege gate closes (scripts/siege523/castle_war.gd).
 ## Only the walk byte's OPEN bit is cleared on this field's own copy: nobody
 ## walks through, while rays (ranged hits on the gate) still pass over the floor.
 var _closed_cells: Dictionary = {}
