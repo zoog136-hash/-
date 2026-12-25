@@ -47,7 +47,7 @@ static func read(source523: Object, spell_id: int) -> Dictionary:
 		added["until"] = maxf(0.0, float(buff.duration) - float(added.seconds))
 		added.erase("seconds")
 		buff.buff_flags["reinforce523"] = added
-	buff["own_areas523"] = {"radius":radius, "limit":EVERYONE, "nodes":[], "parts":parts}
+	buff["own_areas523"] = {"radius":radius, "limit":EVERYONE, "nodes":[], "parts":parts, "text":" · ".join(parts.map(func(part: Dictionary) -> String: return _text(part)))}
 	return buff
 
 static func _part(source523: Object, row: Dictionary, child: Dictionary) -> Dictionary:
@@ -68,6 +68,15 @@ static func _part(source523: Object, row: Dictionary, child: Dictionary) -> Dict
 	var limit: int = int(row.get("TargetLimitCount", 0))
 	return {"radius":float(row.TargetAreaRadius) * CELL, "limit":limit if limit > 0 else EVERYONE, "nodes":nodes,
 		"selected_first":source523._spell_value(id, "PreferSelectedTarget") == 1, "ignore_result":source523._spell_value(id, "IgnoreAttackResult") == 1}
+
+static func _text(part: Dictionary) -> String:
+	var effects: PackedStringArray = []
+	for node: Dictionary in part.nodes:
+		if str(node.effect) == "damage": effects.append("무기 피해 +%d~%d" % [int(node.base) + int(node.number), int(node.base) + int(node.number) * int(node.sides)])
+		else:
+			var slow: float = float(node.modifiers.get("source_move_decrease_pct", 0.0))
+			effects.append("%d%% 확률로 %d초간 %s" % [roundi(float(node.hit_chance) * 100.0), int(node.duration[1]), "이동 속도 %d%% 감소" % roundi(slow) if slow > 0.0 else "기술 사용 불가"])
+	return "%d칸 내 %s: %s" % [roundi(float(part.radius) / CELL), "적 %d명" % int(part.limit) if int(part.limit) < EVERYONE else "모든 적", ", ".join(effects)]
 
 ## {InvokeOption ID: chance 0..1, "seconds"} of a buff that only raises other
 ## options (InvokeOptionType Defence_Reinforce, Param1 the raised option).
@@ -110,6 +119,7 @@ static func victims(service: Object, part: Dictionary) -> Array:
 static func run(service: Object, skill: Dictionary) -> void:
 	var id: String = str(skill.id)
 	service._approx_effects_deferred = true
+	service.world._begin_area_hud_refresh()
 	for part: Dictionary in skill.approx_pc_area_after_buff.parts:
 		for actor: Variant in victims(service, part):
 			var landed: bool = false
@@ -125,6 +135,7 @@ static func run(service: Object, skill: Dictionary) -> void:
 				service.approx_cast_child(id, node, actor)
 			if landed and is_instance_valid(actor) and not actor.dead: service.trigger("on_hit", actor, skill)
 	service._flush_approx_target_effects()
+	service.world._end_area_hud_refresh()
 
 ## AUTO waits for an enemy it may strike, as for every area strike.
 static func auto_ready(service: Object, skill: Dictionary) -> bool:

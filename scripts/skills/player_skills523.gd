@@ -2132,6 +2132,7 @@ func _open_approx_active(record: Dictionary, spec: Dictionary) -> void:
 		if not self_chain.is_empty(): runtime["approx_self_child"] = self_chain
 		var area_after: Dictionary = child.own_areas523 if child.has("own_areas523") else _pc_area_after_buff(child)
 		if not area_after.is_empty(): runtime["approx_pc_area_after_buff"] = area_after
+		if area_after.has("text"): runtime["desc"] = summary + " · " + str(area_after.text)
 	elif effect == "damage" and bool(spec.get("friendly",false)) and not child.has("next"):
 		# TWILIGHT 근사: the original dice heal the caster (no party here).
 		runtime.merge({"mode":"heal","shape":"self","heal":0,"heal_percent":0.0,

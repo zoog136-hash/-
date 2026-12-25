@@ -56,4 +56,6 @@ static func reveal(service: Object, skill: Dictionary, target: Node2D) -> void:
 	if found.is_empty(): return
 	var shown: Dictionary = skill.duplicate(false)
 	shown["source523_effect_row"] = row_of(found[0])
+	# A picture the installed pack lacks is left out, never another element's.
+	if not service._row_has_original_effect(shown.source523_effect_row): return
 	service._emit_verified_source_effect(shown, "success", target.combat_hit_position())
