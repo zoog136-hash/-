@@ -474,10 +474,8 @@ func _aura_debuff(buff_id: int) -> Dictionary:
 		var row: Dictionary = SOURCE_ROWS.row("SpellClass", int(option.get("Param1",0)))
 		var child: Dictionary = approx_child_spell(int(option.get("Param1",0)))
 		if str(child.get("effect","")) != "debuff" or int(row.get("CastDelay",0)) <= 0 or int(row.get("TargetAreaRadius",0)) <= 0: return {}
-		var pulse: Dictionary = {"interval":float(row.CastDelay) / 1000.0,"radius":float(row.TargetAreaRadius) * 48.0,"duration":float(child.duration[1]),"modifiers":child.modifiers.duplicate(),
+		var pulse: Dictionary = {"interval":float(row.CastDelay) / 1000.0,"radius":float(row.TargetAreaRadius) * 48.0,"duration":float(child.duration[1]),"modifiers":child.modifiers.duplicate(),"source_debuff":child.source_debuff,
 			"targets":int(row.TargetLimitCount) if int(row.get("TargetLimitCount",0)) > 0 else 999,"spell_id":int(row.ID)}
-		for slow: Dictionary in buff_data(int(child.buff_id)).bonuses:
-			if str(slow.type.get("Name","")) == "MoveSpeedDecrease" and int(slow.link.get("MinSpellLevel",0)) == 0: pulse["slow"] = 1.0 - float(slow.bonus.Value) / 1000000.0
 		return pulse
 	return {}
 
@@ -1042,14 +1040,18 @@ static func _read_status_row(name: String, bonus: Dictionary, values: Dictionary
 	values[name] = int(bonus.Value)
 	return true
 
+## What an original BuffClass is to the debuffs beside it (status_service).
+static func buff_identity(buff_id: int) -> Dictionary:
+	var row: Dictionary = SOURCE_ROWS.row("BuffClass", buff_id)
+	var group: int = int(row.get("BuffGroupID",0))
+	return {"buff_id":buff_id, "group":group, "priority":int(row.get("BuffGroupPriority",0)), "overlap":SOURCE_ROWS.row("BuffGroup", group).get("IsAllowOverlap") == true}
+
 ## Identity and removal rules of a target BuffClass for status_service:
 ## BuffGroup and priority, IsEraseOn* (수면 wakes on any hit, 이레이즈 매직 on
 ## one magic hit) and the RemoveBuffAfterActionByOnDie spell.
 func _source_debuff(buff_id: int) -> Dictionary:
 	var row: Dictionary = SOURCE_ROWS.row("BuffClass", buff_id)
-	var group: int = int(row.get("BuffGroupID",0))
-	var result: Dictionary = {"buff_id":buff_id, "group":group, "priority":int(row.get("BuffGroupPriority",0)),
-		"overlap":SOURCE_ROWS.row("BuffGroup", group).get("IsAllowOverlap") == true}
+	var result: Dictionary = buff_identity(buff_id)
 	if float(row.get("IsEraseOnAttacked",0)) != 0.0: result["wake"] = true
 	elif row.get("IsEraseOnSpellAttacked") == true: result["one_magic"] = true
 	var spell_id: int = 0

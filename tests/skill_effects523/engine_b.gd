@@ -23,7 +23,7 @@ func as_class(job: String, names: Array, weapon: String) -> void:
 	if job == "암흑기사": # 다크 스턴 34842 needs a shield
 		t.world.equipped_items["offhand"] = {"name":"검증 방패", "slot":"offhand", "type":"방패"}
 		t.world._invalidate_equipment_static()
-	for school: String in ["water", "earth", "wind", "fire"] if job == "요정" else []:
+	for school: String in ["water", "earth", "wind", "fire"] if job == "요정" and not names.is_empty() else []:
 		t.catalog.schools["요정"] = school
 		if not t.catalog.school_locked(t.record(names[0])): break
 
@@ -73,6 +73,7 @@ func run(test) -> void:
 	one_slow_at_a_time()
 	tier_patches_keep_the_original()
 	every_status_ends()
+	every_class_frees_its_targets()
 	bosses_keep_their_rules()
 	bosses_are_not_chained()
 
@@ -307,6 +308,7 @@ func run_out_and_healing() -> void:
 	var lost_now: int = t.lost([target], func() -> void:
 		t.pass_time(6.2))[0]
 	t.check(lost_now == int(4000 * spell(63644, "SpellDamagePercentByHP") / 1000000.0), "데스 브레이커 63644 runs when it is over: %d" % lost_now)
+	target.taunt_remaining = 0.0
 	t.check(cast_until("데스 브레이커", target, func() -> bool: return target.taunt_remaining > 0), "데스 브레이커 again")
 	var before: int = target.hp
 	t.check(t.skills.reference_npc_healing(target, 1000) == 0 and before - target.hp == 300, "a heal turns into its 30%% beyond 100%% as damage: %d" % (before - target.hp))
@@ -538,16 +540,114 @@ func bosses_keep_their_rules() -> void:
 	live(target, target.stun_remaining + 0.2)
 	t.check(not target.is_stunned(), "and it ends")
 
+const CLASS_WEAPONS: Dictionary = {"기사":"양손검", "광전사":"도끼", "요정":"활", "군주":"한손검", "마법사":"지팡이", "투사":"체인소드", "암흑기사":"한손검",
+	"총사":"라이플", "다크엘프":"이도류", "신성검사":"한손검", "사신":"사이드", "뇌신":"창", "마검사":"룬소드"}
+const WEAPON_NAMES: Dictionary = {1:"한손검", 2:"도끼", 3:"활", 4:"창", 5:"지팡이", 6:"단검", 7:"양손검", 8:"이도류", 9:"크로우", 11:"체인소드", 34:"라이플", 54:"핸드캐논", 74:"바주카", 84:"사이드", 102:"룬소드"}
+## The bullets 매지컬 샷 fires.
+const GUNNER_CONTROLS: Array[String] = ["마법탄: 그랩", "마법탄: 호러", "마법탄: 스턴"]
+const MAGIC_SHOT := "매지컬 샷"
+
+func weapon_for(job: String, name: String) -> String:
+	var types: Array = t.record(name).get("approx_weapon_types", [])
+	for type: Variant in types:
+		if WEAPON_NAMES.get(int(type), "") == CLASS_WEAPONS[job]: return CLASS_WEAPONS[job]
+	return WEAPON_NAMES.get(int(types[0]), CLASS_WEAPONS[job]) if not types.is_empty() else CLASS_WEAPONS[job]
+
+## Every debuff node a cast of this record can put on a target.
+func debuff_nodes(skill: Dictionary) -> Array:
+	var nodes: Array = [skill] if skill.has("status") or skill.has("source_debuff") or skill.has("reference_debuff") else []
+	if skill.has("source_kill_debuff"): nodes.append(skill.source_kill_debuff)
+	for key: String in ["approx_child", "approx_tail523"]:
+		var child: Dictionary = skill.get(key, {})
+		while not child.is_empty():
+			if str(child.get("effect", "")) == "debuff": nodes.append(child)
+			child = child.get("next", {})
+	return nodes
+
+func longest(nodes: Array) -> float:
+	var seconds: float = 0.0
+	for node: Dictionary in nodes:
+		var bounds: Variant = node.get("duration_bounds", node.get("duration", 0.0))
+		seconds = maxf(seconds, float(bounds[1]) if bounds is Array else float(bounds))
+		if node.has("on_expire") and node.on_expire.has("child"): seconds += longest([node.on_expire.child])
+	return seconds
+
+func marked(target: TwilightMonster) -> bool: return target.taunt_remaining > 0.0 or target.bleed_remaining > 0.0 or not free_of_status(target)
+
+## The names of the class's own actives that leave something on a target.
+func debuff_skills(job: String) -> Array:
+	var names: Array = []
+	for record: Dictionary in t.catalog.records:
+		if job not in record.get("classes", []) or str(record.get("activation", "")) != "active" or str(record.name).contains("(맵 스킬)"): continue
+		if not debuff_nodes(t.catalog.resolve(record)).is_empty() or str(record.name) in GUNNER_CONTROLS: names.append(str(record.name))
+	return names
+
+## Every debuff and control of the 13 classes, alone and with every tier
+## learned, on a monster, a boss and an AI user: it ends by the target's own
+## step within its longest row, and leaves nothing.
+func every_class_frees_its_targets() -> void:
+	var seen: Dictionary = {}
+	var never: Array = []
+	for job: String in CLASS_WEAPONS:
+		as_class(job, [], CLASS_WEAPONS[job])
+		var everything: Array = t.catalog.records.filter(func(record: Dictionary) -> bool: return job in record.get("classes", [])).map(func(record: Dictionary) -> String: return str(record.name))
+		for full: bool in [false, true]:
+			for name: String in debuff_skills(job):
+				for kind: String in ["monster", "boss", "user"]:
+					as_class(job, ([name] + everything) if full else ([name, MAGIC_SHOT] if name in GUNNER_CONTROLS else [name]), weapon_for(job, name))
+					t.world.active_skill_buffs.clear()
+					var target: TwilightMonster = monster() if kind != "user" else t.world.ai_users.spawn_one()
+					if target == null: continue
+					target.max_hp = 2000000000
+					target.hp = target.max_hp
+					target.is_boss = kind == "boss"
+					var step := func(seconds: float) -> void:
+						for i: int in int(roundf(seconds * 10.0)):
+							if kind == "user": target._physics_process(0.1)
+							else: target._physics_step(0.1)
+							t.skills.tick(0.1)
+					var label: String = "%s %s%s on a %s" % [job, name, " (all learned)" if full else "", kind]
+					var limit: float = longest(debuff_nodes(t.resolved(name)))
+					var landed: bool = false
+					for i: int in 60:
+						target.global_position = t.world.player.global_position + Vector2(30, 0)
+						t.skills.stages.clear()
+						cast_full(MAGIC_SHOT if name in GUNNER_CONTROLS else name, target)
+						landed = marked(target)
+						if landed: break
+						step.call(0.1)
+					if not landed:
+						never.append(label)
+						if kind == "user": target.queue_free()
+						continue
+					seen[job] = int(seen.get(job, 0)) + 1
+					var held: float = 0.0
+					while marked(target) and held < 70.0:
+						step.call(0.5)
+						held += 0.5
+					t.check(not marked(target) and (limit <= 0.0 or held <= limit + 1.5), "%s: free after %.1f s of %.1f" % [label, held, limit])
+					if kind == "user":
+						t.world.ai_users.actors.clear()
+						target.queue_free()
+	t.evidence["debuffs that ended"] = seen
+	t.evidence["never landed in 60"] = never
+
 ## Two minutes of every control of the class on a boss as soon as its reuse
 ## ends: the boss is free most of the time.
 func bosses_are_not_chained() -> void:
-	for entry: Array in [["신성검사", ["세인트 스턴", "세인트 컨퓨즈", "세인트 퍼니셔"], "한손검"], ["기사", ["쇼크 스턴", "블레이드 스턴", "팬텀 블레이드"], "양손검"],
-			["사신", ["데스 브레이커", "데스 핸드"], "사이드"], ["마검사", ["룬 스턴", "댄싱 블레이드"], "룬소드"], ["다크엘프", ["쉐도우 스턴", "쉐도우 슬립"], "이도류"]]:
-		as_class(entry[0], entry[1], entry[2])
+	for job: String in CLASS_WEAPONS:
+		as_class(job, [], CLASS_WEAPONS[job])
+		var learned: Array = t.catalog.records.filter(func(record: Dictionary) -> bool: return job in record.get("classes", [])).map(func(record: Dictionary) -> String: return str(record.name))
+		as_class(job, learned, CLASS_WEAPONS[job])
+		var used: Array = debuff_skills(job).filter(func(name: String) -> bool: return weapon_for(job, name) == CLASS_WEAPONS[job] and (name in GUNNER_CONTROLS or debuff_nodes(t.resolved(name)).any(func(node: Dictionary) -> bool: return str(node.get("status", "")) in ["stun", "hold", "fear"])))
+		if job == "총사": used = [MAGIC_SHOT]
+		var entry: Array = [job, used, CLASS_WEAPONS[job]]
+		as_class(job, learned, CLASS_WEAPONS[job])
 		t.world.skill_cooldowns.clear()
 		t.world.skill_global_cooldown = 0
 		var target := monster()
 		target.is_boss = true
+		t.world.rng.seed = 523
 		var bound: int = 0
 		var longest: int = 0
 		var run_length: int = 0
@@ -567,6 +667,12 @@ func bosses_are_not_chained() -> void:
 				longest = maxi(longest, run_length)
 			else: run_length = 0
 		t.evidence["boss bound " + entry[0]] = [bound / 10.0, longest / 10.0]
+		var immune := monster()
+		immune.is_boss = true
+		immune.status_immunities = ["stun", "hold", "fear", "silence", "poison", "slow"]
+		for i: int in 30:
+			for name: String in entry[1]: cast_full(name, immune)
+		t.check(not immune.is_stunned() and not immune.is_held() and not immune.is_feared() and not immune.is_silenced() and immune.taunt_remaining == 0.0 and immune.poison_remaining == 0.0, "%s: an immune boss is never bound" % entry[0])
 		t.check(bound < 400, "%s: a boss is bound %.1f of 120 s, at most %.1f s at once" % [entry[0], bound / 10.0, longest / 10.0])
 		live(target, 12.0)
 		t.check(not target.is_stunned() and not target.is_held() and not target.is_feared(), "%s: free afterwards" % entry[0])

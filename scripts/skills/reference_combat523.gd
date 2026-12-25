@@ -154,7 +154,8 @@ static func pulse(service, name: String, buff: Dictionary, delta: float) -> void
 		if amount > 0: target.take_damage(amount, false, "skill_pulse")
 		if not target.dead:
 			var lasting: float = float(config.get("duration", config.interval))
-			service.status.set_modifiers(target, "reference:" + str(buff.skill_id), lasting, config.get("modifiers", {}))
+			if config.has("source_debuff"): service.status.set_source_debuff(target, "reference:" + str(buff.skill_id), lasting, config.modifiers, config.source_debuff)
+			else: service.status.set_modifiers(target, "reference:" + str(buff.skill_id), lasting, config.get("modifiers", {}))
 			if config.has("slow"): target.apply_slow(lasting, float(config.slow))
 		service._emit_verified_source_effect(skill, "impact", target.combat_hit_position())
 

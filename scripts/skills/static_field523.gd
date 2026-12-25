@@ -77,10 +77,7 @@ static func _debuff(rows: Array) -> Dictionary:
 			if str(SOURCE.row("BonusType", int(bonus.get("BonusTypeID", -1))).get("Name", "")) == "AttackedMeleeDamageScale": steps[int(stack.StackCount)] = float(bonus.Value) / 10000.0
 	var percent: Array = []
 	while steps.has(percent.size() + 1): percent.append(steps[percent.size() + 1])
-	var row: Dictionary = SOURCE.row("BuffClass", buff)
-	var group: int = int(row.get("BuffGroupID", 0))
-	return {"buff":buff, "seconds":float(seconds), "percent":percent, "source_debuff":{"buff_id":buff, "group":group, "priority":int(row.get("BuffGroupPriority", 0)),
-		"overlap":SOURCE.row("BuffGroup", group).get("IsAllowOverlap") == true}} if not percent.is_empty() else {}
+	return {"buff":buff, "seconds":float(seconds), "percent":percent, "source_debuff":preload("res://scripts/skills/player_skills523.gd").buff_identity(buff)} if not percent.is_empty() else {}
 
 func weaken(target: TwilightMonster, debuff: Dictionary) -> void:
 	if debuff.is_empty() or not is_instance_valid(target) or target.dead: return

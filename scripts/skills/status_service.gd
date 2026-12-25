@@ -81,6 +81,8 @@ static func _sync_target(entry: Dictionary, values: Dictionary) -> void:
 	if not same_life(entry, target) or not target.has_method("set_source_debuff_state"): return
 	target.set_source_debuff_state(float(values.get("source_move_decrease_pct", 0)), float(values.get("source_cannot_see", 0)) > 0)
 
+static func buff_identity(buff_id: int) -> Dictionary: return preload("res://scripts/skills/player_skills523.gd").buff_identity(buff_id)
+
 ## Whether an original debuff may be put on the target: another BuffClass of
 ## its non-overlapping BuffGroup with a higher priority keeps it out.
 func source_debuff_allowed(target: Node, debuff: Dictionary) -> bool:
