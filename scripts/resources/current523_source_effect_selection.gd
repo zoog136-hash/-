@@ -351,6 +351,10 @@ static func _lock(value: Variant) -> void:
 	value.make_read_only()
 
 static func kept_invoke_effect(original_option: Dictionary, field: String, context: Dictionary = {}) -> Dictionary:
+	if context.has("sprite_group_turn"):
+		# The turn only counts up: the pictures of a group come round again.
+		var members: int = SOURCE.table_where("SpriteGroupData","SpriteGroupID",_source_integer(original_option.get(field))).size()
+		if members > 0: context = context.merged({"sprite_group_turn":int(context.sprite_group_turn) % members},true)
 	return _kept_selection("invoke:%s:%s:%s" % [original_option.get("ID"),field,context.get("sprite_group_turn",0)],original_option,context,select_invoke_effect.bind(original_option,field,context))
 
 static func kept_spell_row(spell: Dictionary, stage: String, context: Dictionary = {}) -> Dictionary:
