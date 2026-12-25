@@ -384,7 +384,7 @@ func domination_spares_users() -> void:
 	state.purple.clear()
 	# Any user may be picked: a chaotic one, or one of a clan hostile to the player.
 	state.set_alignment(user.user_id, 0)
-	state.roster[user.user_id].clan = ""
+	state.state.roster[user.user_id].clan = ""
 	var before: Array = [state.alignment("player"), int(state.state.player.pk)]
 	t.check(state.innocent("player", user.user_id), "the user beside it is innocent")
 	user.hp = 1
