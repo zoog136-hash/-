@@ -189,10 +189,18 @@ func forge_rows(world: Node, forge: RefCounted, controller: Object) -> void:
 	var needs: Array = [2, 3, 2].map(func(count: int) -> String:
 		forge.amount = count
 		return forge._number(int(forge._craft_materials(forge._craft_quote())[0].need)))
+	# Every material of the recipe, then its own adena fee.
+	forge.amount = 2
+	var materials: Array = forge._craft_materials(forge._craft_quote())
+	var recipe: Dictionary = forge._recipe()
+	var wanted: int = recipe.materials.filter(func(material: Dictionary) -> bool: return not recipe.get("material_slots", []).any(func(slot: Dictionary) -> bool: return slot.candidates.size() > 1 and slot.candidates.any(func(candidate: Dictionary) -> bool: return int(candidate.get("row_id", -1)) == int(material.get("row_id", -2))))).size() + recipe.get("material_slots", []).filter(func(slot: Dictionary) -> bool: return slot.candidates.size() > 1).size()
+	var fee: int = int(recipe.get("adena", 0))
+	check(fee > 0 and materials.size() == wanted + 1 and wanted == 6, "six materials and the fee: %s" % str(materials.map(func(row: Dictionary) -> String: return str(row.name))))
+	check(int(materials[-1].id) == 26 and int(materials[-1].need) == fee * 2 and int(materials[-1].held) == int(world.gold) and materials.filter(func(row: Dictionary) -> bool: return int(row.id) == 26).size() == 1, "the last row is the adena fee of two: %s" % str(materials[-1]))
 	evidence["forge_count"] = [scenes.size(), end, texts]
-	check(scenes.size() == 6 and forge._rows[LIST].scenes == scenes and scenes.all(func(scene: Node2D) -> bool: return is_instance_valid(scene) and scene.visible), "a count press keeps every material row")
+	check(scenes.size() == materials.size() and forge._rows[LIST].scenes == scenes and scenes.all(func(scene: Node2D) -> bool: return is_instance_valid(scene) and scene.visible), "a count press keeps every material row")
 	check(texts.size() == 3 and range(3).all(func(i: int) -> bool: return texts[i].ends_with("/" + needs[i])), "and writes the new need in it: %s / %s" % [texts, needs])
-	check(end < 0.0 and forge._scrolls[key].value == end and content.position.y == end and content.get_child_count() == 6, "and the list stays where it was scrolled: %s %s" % [end, content.position.y])
+	check(end < 0.0 and forge._scrolls[key].value == end and content.position.y == end and content.get_child_count() == materials.size(), "and the list stays where it was scrolled: %s %s" % [end, content.position.y])
 	# 대체: only that row is another item, the others stay.
 	const SCROLL = "patch523:252898"
 	forge._choose_recipe(SCROLL)

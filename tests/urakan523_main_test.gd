@@ -4,6 +4,7 @@ const URAKAN := "lmref_7960b239328179c9"
 const BUFF := preload("res://scripts/resources/current523_buff_data.gd")
 
 func run() -> void:
+	if PRESENCE.absent(self,"URAKAN_RESULT","우라칸 (70091) on actual Main"): return
 	snapshot_user("user://")
 	root.size = Vector2i(2048,919)
 	var base: String = ""
@@ -153,13 +154,18 @@ func _exercise() -> void:
 			check(mob.damage_hit_count == expected,"only the existing third-stack payoff can add one hit")
 		check(_count(mobs[5]) == 0.0,"outside stays clean")
 	plate.tick(service,0.81)
-	check(service.status.modifier(mobs[1],"dg")==0,"shock modifier expired")
 	check(not plate.active,"plate ends after 5.8 seconds")
 	metrics.tick_us = pulse_times
 	metrics.after_plate = mobs.map(func(t: TwilightMonster) -> int: return t.damage_hit_count)
 	check(_count(mobs[4])==2,"replacement took two marks")
 	check(int(service.event_counts.get(prerequisite,0))==3,"three distinct Thunder Mark shocks")
-	service.tick(10.99)
+	# The shock came one second ago and lasts the 2 s of 69561 (SpellDebuffMin/MaxDuration).
+	check(service.status.modifier(mobs[1],"dg")==-9 and service.status.modifier(mobs[1],"ac")==11,"shock penalties last with the shock")
+	service.tick(0.98)
+	check(service.status.modifier(mobs[1],"dg")==-9,"shock penalties live just before 2 s")
+	service.tick(0.04)
+	check(service.status.modifier(mobs[1],"dg")==0 and service.status.modifier(mobs[1],"ac")==0,"shock penalties gone after 2 s")
+	service.tick(9.97)
 	check(_count(mobs[0])==1.0,"leaver remains marked before expiry")
 	service.tick(0.02)
 	check(_count(mobs[0])==0.0 and _count(mobs[4])==2,"independent expiration")

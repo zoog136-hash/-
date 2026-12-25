@@ -1627,7 +1627,10 @@ func _quote_choice(choices: Dictionary, recipe_id: String, count: int, inventory
 	var selections: Array[String] = []
 	var provenance: Dictionary={}
 	var material_rows: Array=[]
-	var net_weight: int = current_weight
+	# Added up as the bag is: original fractions, rounded once at the end.
+	var exact: Object = context.awakening_world if context.has("carried_units") else null
+	var scale: int = 1 if exact == null else int(exact.carried_weight.scale)
+	var net_weight: int = current_weight if exact == null else int(context.carried_units)
 	var cost: int = recipe_cost(recipe,count)
 	if gold < cost:
 		return _unavailable_material("아데나가 부족합니다")
@@ -1666,7 +1669,7 @@ func _quote_choice(choices: Dictionary, recipe_id: String, count: int, inventory
 				provenance[key]={"source_id":str(material.source_id),"bless_code":int(material.bless_code),"level":int(material.level),"record":pools[key].record,"expedition":pools[key].has("tuple"),"quest_material":pools[key].get("quest_material",false),"awakening_supply":pools[key].get("awakening_supply",false)}
 				if pools[key].has("plain"):provenance[key]["plain"]=int(pools[key].plain)
 				material_rows.append({"key":key,"quantity":take,"source_id":str(material.source_id),"material_row_id":int(material.get("row_id",0)),"quest_material":pools[key].get("quest_material",false)})
-				net_weight-=maxi(0,int(pools[key].get("carried_weight",pools[key].record.get("weight",3))))*take
+				net_weight-=_weight_each(exact,key,int(pools[key].get("carried_weight",pools[key].record.get("weight",3))))*take
 				need-=take
 				if need==0:break
 			if need>0:return _unavailable_material(item_name+" 재료가 부족하거나 원본 소지/발급 증명이 일치하지 않습니다")
@@ -1694,9 +1697,9 @@ func _quote_choice(choices: Dictionary, recipe_id: String, count: int, inventory
 		elif not _stack_identity_matches(item,material):
 			return denied("이름만 같은 재료는 사용할 수 없습니다: " + item_name)
 		costs[owned_key] = int(costs.get(owned_key, 0)) + required
-		net_weight -= maxi(0, int(item.get("weight", 3))) * required
+		net_weight -= _weight_each(exact, owned_key, int(item.get("weight", 3))) * required
 	var produced: int = int(output.quantity) * count
-	var output_weight: int=maxi(0,int(current_output.get("weight",3)))*produced
+	var output_weight: int=_weight_each(exact,ownership_key(output),int(current_output.get("weight",3)))*produced
 	for outcome: Dictionary in recipe.get("outcomes",[]):
 		if outcome.get("empty_result",false):continue
 		if ownership_key(outcome).is_empty(): return denied("확률 결과 재화의 정확한 보유 키가 필요합니다")
@@ -1709,7 +1712,7 @@ func _quote_choice(choices: Dictionary, recipe_id: String, count: int, inventory
 				return denied("확률 결과의 기존 개체 소유자 확인 필요 · 재료 보존")
 		if not catalog_identity_matches(candidate,str(outcome.source_id),1 if outcome.physical else int(outcome.bless_code)) or record(str(outcome.source_id),1 if outcome.physical else int(outcome.bless_code)).get("name","")!=outcome.item:
 			return denied("모든 확률 결과의 정확한 아이템 ID 연결이 필요합니다")
-		output_weight=maxi(output_weight,maxi(0,int(candidate.get("weight",3)))*int(outcome.quantity))
+		output_weight=maxi(output_weight,_weight_each(exact,ownership_key(outcome),int(candidate.get("weight",3)))*int(outcome.quantity))
 	for bonus: Dictionary in recipe.get("bonus_outputs",[]):
 		if ownership_key(bonus).is_empty(): return denied("추가 지급 재화의 정확한 보유 키가 필요합니다")
 		var bonus_item: Dictionary=items.get(str(bonus.item),{})
@@ -1717,16 +1720,20 @@ func _quote_choice(choices: Dictionary, recipe_id: String, count: int, inventory
 		if _stack_has_owned_entities(bonus,physical,ownership_key(bonus)):
 			var native_stacks: Script=load("res://scripts/loot/current523_native_stack.gd")
 			if not _can_add_period_result(bonus,bonus_item,inventory,physical,context) and not native_stacks.call("can_supply",bonus_item,inventory,physical):return denied("추가 지급 아이템의 기존 개체 소유자 확인 필요 · 재료 보존")
-		output_weight+=maxi(0,int(bonus_item.get("weight",3)))*int(bonus.quantity)*count
+		output_weight+=_weight_each(exact,ownership_key(bonus),int(bonus_item.get("weight",3)))*int(bonus.quantity)*count
 	net_weight += output_weight
-	if net_weight < 0 or net_weight > capacity:
+	if net_weight < 0 or net_weight > capacity*scale:
 		return _unavailable_material("제작 결과를 보관할 무게가 부족합니다")
 	qualification.merge({"ok": true, "result_name": str(output.item), "result_quantity": produced, "cost": cost,
-		"materials": costs, "material_provenance":provenance, "material_rows":material_rows, "consumed_ids": selections, "new_weight": net_weight},true)
+		"materials": costs, "material_provenance":provenance, "material_rows":material_rows, "consumed_ids": selections, "new_weight": net_weight if exact == null else exact.carried_weight.points(net_weight)},true)
 	var quest_problem: String=QUEST_MATERIALS.quote_problem(qualification,context)
 	if not quest_problem.is_empty():return denied(quest_problem)
 	if not native_review.is_empty():qualification["auto_native_material_review"]=native_review
 	return qualification
+
+## One unit of a bag key: the bag's own weight, or whole points without a World.
+static func _weight_each(exact: Object, key: String, points: int) -> int:
+	return maxi(0,points) if exact == null else exact.carried_weight.unit(key,exact.item_weight_index)
 
 func execute(recipe_id: String, count: int, inventory: Dictionary, gold: int, items: Dictionary, physical: Dictionary, equipped: Dictionary, current_weight: int, capacity: int, next_id: int, locks: Dictionary = {}, choices: Dictionary = {}, roll: int = -1, context: Dictionary = {}) -> Dictionary:
 	var approval: Dictionary = quote(recipe_id, count, inventory, gold, items, physical, equipped, current_weight, capacity, locks, choices,context)
@@ -1823,6 +1830,10 @@ func execute(recipe_id: String, count: int, inventory: Dictionary, gold: int, it
 				"source_snapshot": "patch523", "source_bless_code": int(output.bless_code),
 				"bless_state": pinned.bless_state, "record": pinned}
 			counter += 1
+	# The quote holds the heaviest result; this is the drawn one.
+	if context.has("carried_units"):
+		var bag: Object = context.awakening_world
+		approval["new_weight"] = bag.carried_weight.points(bag.carried_weight.total(staged_inventory,bag.item_weight_index))
 	# Return a staged transaction. The actual Main persists this snapshot first.
 	approval.merge({"inventory": staged_inventory, "item_instances": staged_physical, "selected_output":output.duplicate(true),
 		"gold_after": gold - int(approval.cost) + wallet_reward, "next_instance_id": counter})

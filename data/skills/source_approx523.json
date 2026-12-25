@@ -106,6 +106,7 @@
     "PoisonDamageReductionPercent": {"stat": "poisonDamageReductionPct", "unit": "Percentage", "scale": 0.0001},
     "IgnoreDamageMotionDelay": {"stat": "ignoreDamageMotion", "unit": "TrueFalse", "scale": 1},
     "CannotLoot": {"stat": "cannotLoot", "unit": "TrueFalse", "scale": 1},
+    "MoveAttack": {"stat": "moveAttack", "unit": "TrueFalse", "scale": 1, "note": "걷는 동안에도 일반 공격을 한다(move_attack523.gd). 원본 표에서 이 행을 가진 버프는 우라칸 84823 하나."},
     "IgnorePercentOfMoveSpeedDecrease": {"stat": "slowResistPct", "unit": "Percentage", "scale": 0.0001},
     "CounterBarrierEvadePercent": {"stat": "counterEvadePct", "unit": "Percentage", "scale": 0.0001, "note": "대상의 반격(Defence_CounterBarrier)을 이 확률로 피한다."},
     "GuaranteeMinimumHPPercent": {"stat": "minimumHp", "unit": "ValuePercent", "scale": 0.01, "note": "있는 동안 죽을 피해를 받으면 최대 HP의 이만큼(%)이 남는다(source_invokes523.survives). 단위는 MPPlusPercent와 같게 읽는다(100 = 1%)."},

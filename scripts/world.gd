@@ -4407,7 +4407,7 @@ func _run_auto_hunt(now_ms: int = -1) -> void:
 	if not automatic: _auto_target_was_explicit = true
 	var ranked: bool = manual_priority != null and world_interactions.primary_is_ranked()
 	if not pending_attack.is_empty():
-		_cancel_auto_roam()
+		if not player.attack_walks: _cancel_auto_roam()
 		return
 	if player.is_stunned() or player.is_feared():
 		_auto_roam_headings.clear()
@@ -8837,9 +8837,9 @@ func _buy_shop_bulk(item_name: String, quantity: int) -> void:
 		return
 	# Server-side item index is the source of truth for capacity and price;
 	# never use a total, discount or item count from the UI.
-	var unit_weight: int = maxi(0, int(item_weight_index.get(item_name, 3)))
+	var unit_weight: int = carried_weight.unit(item_name, item_weight_index)
 	var quote: Dictionary = SHOP_CATALOG.quote(
-		item_name, quantity, gold, _inventory_total_weight(), _carrying_capacity(), unit_weight
+		item_name, quantity, gold, _inventory_weight_units(), _carrying_capacity() * carried_weight.scale, unit_weight
 	)
 	if not bool(quote.get("ok", false)):
 		hud.show_message(str(quote.get("reason", "구매할 수 없습니다")))
@@ -9196,6 +9196,7 @@ func _patch523_craft_requested(recipe_id: String, batches: int) -> void:
 	var mark: int=FRAME_HITCH.now()
 	_sync_item_instances()
 	var context: Dictionary=_patch523_craft_context(recipe_id,batches)
+	context["carried_units"]=_inventory_weight_units()
 	mark=FRAME_HITCH.detail_next("craft.do_context",mark)
 	var previous_rng: int=rng.state
 	var outcome_roll: int=-1
@@ -9295,7 +9296,7 @@ func _patch523_open_box(source_id: String) -> void:
 	for reward: Variant in (patch523_equipment.data.get("guaranteed_boxes",{}).get(source_id,{}) as Dictionary).get("rewards",[]):
 		if reward is Dictionary and reward.has("ItemClassID"):box_ids.append(str(int(reward.ItemClassID)))
 	var transaction: Dictionary = PATCH523_SEAL_ACTIONS.open_box(patch523_equipment, source_id, inventory, item_instances,
-		next_item_instance_id, _inventory_total_weight(), _carrying_capacity(), _patch523_craft_items_for_ids(box_ids), _item_locked(box_name))
+		next_item_instance_id, _inventory_total_weight(), _carrying_capacity(), _patch523_craft_items_for_ids(box_ids), _item_locked(box_name), self)
 	if not bool(transaction.get("ok",false)):
 		hud.show_message(str(transaction.get("reason","상자를 열 수 없습니다")))
 		return
@@ -9498,8 +9499,7 @@ func totem_conversion_quote(recipe_id: int) -> Dictionary:
 		if int(inventory.get(from_name,0)) < 1: return {"ok":false,"reason":"일반 강화석이 부족합니다"}
 		var stack_limit := int(totems.row("ItemClass",int(output.ItemClassID)).get("MaxStackAmount",0))
 		if stack_limit > 0 and int(inventory.get(to_name,0)) >= stack_limit: return {"ok":false,"reason":"각인 강화석 보유 한도 초과"}
-		var weight := _inventory_total_weight() - int(item_weight_index.get(from_name,3)) + int(item_weight_index.get(to_name,3))
-		if weight > _carrying_capacity(): return {"ok":false,"reason":"인벤토리 무게 한도 초과"}
+		if carried_weight.over(self,inventory,{from_name:-1,to_name:1}): return {"ok":false,"reason":"인벤토리 무게 한도 초과"}
 		return {"ok":true,"input":from_name,"output":to_name}
 	return {"ok":false,"reason":"원본 제작·아이템 연결 확인 대기"}
 
@@ -9527,13 +9527,13 @@ func _totem_convert_requested(recipe_id: int) -> bool:
 func _craft_quote(recipe_id: String, batches: int) -> Dictionary:
 	_sync_item_instances()
 	var local_items: Dictionary = {} if recipe_id.begins_with("patch523:") else _craft_item_index()
-	return _quote_craft(recipe_id, batches, _inventory_total_weight(), _carrying_capacity(), local_items)
+	return _quote_craft(recipe_id, batches, _inventory_weight_units(), _carrying_capacity(), local_items)
 
 ## One synchronous production preview reads the same bag for all recipes.
 ## Confirmations and commits still take their own fresh quote.
 func production_preview_quote() -> Callable:
 	_sync_item_instances()
-	var weight: int = _inventory_total_weight()
+	var weight: int = _inventory_weight_units()
 	var capacity: int = _carrying_capacity()
 	var preview: Dictionary = {}
 	# Native recipes use exact definition IDs. Build the merged, name-keyed
@@ -9584,11 +9584,12 @@ static func _production_lacks_material(material: Dictionary, bag: Dictionary, is
 	var alternative: Variant = issued.get(PATCH523_EQUIPMENT.EXPEDITION_MATERIALS.tuple_key(material))
 	return not alternative is String or int(bag.get(alternative, 0)) < needed - owned
 
+## `weight` is the bag in carried_weight units, before its one rounding.
 func _quote_craft(recipe_id: String, batches: int, weight: int, capacity: int, local_items: Dictionary) -> Dictionary:
 	if recipe_id.begins_with("patch523:"):
 		return patch523_equipment.quote(recipe_id, batches, inventory, gold, _patch523_craft_items_for_recipe(recipe_id), item_instances,
-			equipped_items, weight, capacity, ui_preferences.get("item_locks", {}), patch523_material_choices.get(recipe_id, {}), _patch523_craft_context(recipe_id,batches))
-	return crafting.quote(recipe_id, batches, inventory, gold, local_items, item_instances, equipped_items, weight, capacity)
+			equipped_items, carried_weight.points(weight), capacity, ui_preferences.get("item_locks", {}), patch523_material_choices.get(recipe_id, {}), _patch523_craft_context(recipe_id,batches).merged({"carried_units":weight}))
+	return crafting.quote(recipe_id, batches, inventory, gold, local_items, item_instances, equipped_items, carried_weight.points(weight), capacity)
 
 func patch523_set_owned_materials(recipe_id: String,batches: int,selections: Array) -> Dictionary:
 	if not recipe_id.begins_with("patch523:") or not patch523_equipment.recipes.has(recipe_id) or _patch523_protection_recipe_item(recipe_id)>0:return {"ok":false,"reason":"기존 일반 원본 제작식의 선택 재료만 이 계약을 사용합니다"}
@@ -14360,6 +14361,8 @@ func _tick_skill_buffs(delta: float, publish: bool = true) -> bool:
 	auto_buff_check_timer = 0.0
 	_refresh_skill_stealth_visual()
 	player.set_skill_speed_multiplier(_active_skill_speed_multiplier())
+	# A buff that ignored a slow has ended under it.
+	if patch523_npc_spells.modifier("MoveSpeedDecrease") > 0.0: _refresh_speed_modifiers()
 	hp = mini(hp, _effective_max_hp())
 	if publish: _publish_timed_buff_hud()
 	return true
@@ -16303,7 +16306,10 @@ func _effective_move_speed_multiplier_uncached() -> float:
 	multiplier *= _passive_skill_speed_multiplier()
 	multiplier *= 1.0 + _active_item_buff_percent("move_speed") / 100.0
 	multiplier *= 1.0+dungeon_play.modifier("move_speed")/100.0
-	multiplier *= maxf(0.0,1.0-patch523_npc_spells.modifier("MoveSpeedDecrease")/1000000.0)
+	var slowed: float = patch523_npc_spells.modifier("MoveSpeedDecrease")/1000000.0
+	# IgnorePercentOfMoveSpeedDecrease (우라칸 100 %).
+	if slowed > 0.0 and original_skills != null: slowed *= 1.0-clampf(original_skills.stat("slowResistPct")/100.0,0.0,1.0)
+	multiplier *= maxf(0.0,1.0-slowed)
 	return clampf(multiplier, 0.5, 2.5)
 
 func _effective_attack_speed_bonus_percent() -> float:
@@ -17264,11 +17270,13 @@ func _withdraw_player_attack(id: int, kept_buffs: Dictionary = {}) -> void:
 func _queue_player_attack(target: TwilightMonster, kind: String, callback: Callable, duration: float, normal: bool = false, max_range: float = 0.0) -> bool:
 	if _player_attack_gate_refused(target, kind, normal): return false
 	player.cancel_attack()
-	player.clear_click_path()
+	var walks: bool = normal and original_skills != null and original_skills.hit_stat("moveAttack") > 0.0
+	if not walks: player.clear_click_path()
 	var style: String = "magic" if kind == "status" else TwilightAnimationProfile.weapon_style(_current_weapon_type(), kind)
 	var marker: float = player.motion.profile.marker_for(style)
 	var id: int = player.start_combat_attack(target.global_position, duration, style, marker)
 	if id < 0: return false
+	player.attack_walks = walks
 	if original_skills!=null:original_skills.break_attack_buffs()
 	_refresh_skill_stealth_visual()
 	player.motion.weapon_variant = _current_weapon_type()
@@ -17322,7 +17330,7 @@ func _release_player_attack_timed(id: int) -> void:
 	if int(action.generation) != combat_generation or hp <= 0: return
 	if player.is_stunned() or player.is_feared(): return
 	if action.kind == "magic" and player.is_silenced(): return
-	if player.global_position.distance_to(action.start) > 12.0: return
+	if not player.attack_walks and player.global_position.distance_to(action.start) > 12.0: return
 	if _melee_blocked_by_weapon(action.kind): return # equipment changed during wind-up
 	if action.has("area_skill"):
 		original_skills.area_marker(action.area_skill, int(action.generation), action.area_direction)
@@ -17642,7 +17650,8 @@ func refresh_player_name_card() -> void:
 		_player_overhead_key = ""
 	elif player_name_card.get_theme_color("font_color") != color: player_name_card.add_theme_color_override("font_color", color)
 	var clan_name: String = str(clan523.state.get("name", "")) if clan523 != null and clan523.has_clan() else ""
-	if player_name_card.text != character_display_name: player_name_card.text = character_display_name
+	var shown_name: String = player.disguise.shown_name if player.is_disguised() else character_display_name
+	if player_name_card.text != shown_name: player_name_card.text = shown_name
 	if player_clan_card.text != clan_name: player_clan_card.text = clan_name
 	var shown: bool = OPTION_PREFS.character_names()
 	if player_name_card.visible != shown: player_name_card.visible = shown
@@ -17655,7 +17664,7 @@ func refresh_player_name_card() -> void:
 ## top (walking) is ignored so the names do not bounce.
 func _layout_player_overhead() -> void:
 	if not is_instance_valid(player_name_card) or not is_instance_valid(player_clan_card): return
-	var head: float = OVERHEAD.head_y(player, player.get("original_source_preview"))
+	var head: float = OVERHEAD.head_y(player, player.disguise.body if player.is_disguised() else player.get("original_source_preview"))
 	if is_nan(head): head = PLAYER_NAME_CARD_ANCHOR.y
 	var titled: bool = is_instance_valid(title_badge) and title_badge.visible
 	var previous: PackedStringArray = _player_overhead_key.split("|")
