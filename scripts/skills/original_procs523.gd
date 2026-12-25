@@ -421,8 +421,11 @@ func _pay(id: String, items: Dictionary) -> bool:
 func _tell_missing(option: Dictionary, items: Dictionary) -> void:
 	var key: String = option.key + ":missing"
 	if float(service.world.skill_cooldowns.get(key, 0)) > 0: return
+	# Refused for another reason (saving is blocked): nothing is missing.
+	var reason: String = service.cost_reason({"id":str(option.record.id), "items":items})
+	if reason.is_empty(): return
 	service.world.skill_cooldowns[key] = 30.0
-	service.world.hud.show_message("%s · %s" % [option.record.name, service.cost_reason({"id":str(option.record.id), "items":items})])
+	service.world.hud.show_message("%s · %s" % [option.record.name, reason])
 
 ## Why a learned skill can never fire with the held weapon: "근거리 무기 착용
 ## 필요", the original skill texts' own words; "" when it can. `toggled`

@@ -826,6 +826,8 @@ func switches() -> void:
 			t.check(t.skills.export_state().toggles.get(id) == on, name + ": the state is saved")
 			reload()
 			t.check(t.procs.is_on(id) == on, name + ": and read back")
+			world._clear_combat_actions()
+			t.check(t.procs.is_on(id) == on, name + ": a death or a map change leaves it")
 		t.skills.import_state({})
 		t.check(t.procs.is_on(id) == row[4], name + ": a save without a state")
 		world.skill_global_cooldown = 0
