@@ -24,8 +24,8 @@ const RETIRED=preload("res://scripts/loot/retired_runtime_items523.gd")
 ##   Mission_List_TrialTower_Rank rows of tower_ranking; a tap outside the list
 ##   closes it), 상점 (dungeon_shop: the HUD's own shop route; 오림: the original
 ##   시즌 상점 over this page, source_main_season_shop_window),
-##   오림 업적 (Nd_Achievement: Nd_New while one is claimable; a tap claims it
-##   or names the progress) and the chapter story (Btn_Story_On / Off,
+##   오림 업적 (Nd_Achievement: Nd_New while one of the six original ones is
+##   claimable; a tap opens the quest window's 업적 tab) and the chapter story (Btn_Story_On / Off,
 ##   orim_chapter_story; a locked chapter says so).
 ## 특수 던전 cards show SpecialDungeon.EntranceAssetID (AssetView type 11,
 ## Image/Mission/*.png in the 523 image pack), bound when the card scrolls
@@ -145,6 +145,7 @@ var _season_shop: Variant=null
 var time_open: bool=false
 var ranking_open: bool=false
 var story_open: bool=false
+var resume: Dictionary={}
 var _rank: Scroller=Scroller.new()
 var time_group: int=0
 var rows: Array=[]
@@ -264,6 +265,9 @@ func open(parent: Node, view: Object, initial_tab: String="special", focus: int=
 	story_open=false
 	_special.at=0.0
 	_time.at=0.0
+	if tab=="orim":
+		for key: String in resume:set(key,resume[key])
+	resume={}
 	return _stage()
 
 func refresh() -> Dictionary:
@@ -664,22 +668,19 @@ func _shop(kind: String) -> Dictionary:
 func _chapter() -> int:
 	return int((rows[index] if index<rows.size() else {}).get("stage",{}).get("StageIndex",0))
 
-## 오림 업적: claims a claimable chapter achievement, else names the progress.
+## 오림 업적: the original quest window on its 업적 tab.
 func _achievement() -> Dictionary:
-	var hud: Node=_hud.get_ref() if _hud!=null else null
-	var world: Node=hud.get_parent() if hud!=null else null
-	if world==null:return _fail("source_dungeon_window_host_unavailable")
-	var lines: PackedStringArray=[]
-	for row: Dictionary in world.dungeon_play.orim_achievements(_chapter()):
-		if bool(row.get("can_claim",false)):
-			var result: Dictionary=world.dungeon_play.orim_claim_achievement(str(row.id))
-			hud.show_message("%s · %s" % [str(row.get("name","")),str(result.get("message","")) if result.get("ok",false) else str(result.get("reason",""))])
-			var staged: Dictionary=refresh()
-			staged["claim"]=result
-			return staged
-		lines.append("%s %s" % [str(row.get("name","")),"완료" if bool(row.get("claimed",false)) else "%d/%d" % [int(row.get("progress",0)),int(row.get("goal",1))]])
-	hud.show_message(" · ".join(lines) if not lines.is_empty() else "이 장의 업적이 없습니다")
-	return {"ok":true,"handled":true,"claim":{}}
+	var ui: Variant=_ui()
+	return ui.open_orim_achievements() if ui!=null else _fail("source_dungeon_window_host_unavailable")
+
+func _ui() -> Variant:
+	var hud: Variant=_hud.get_ref() if _hud!=null else null
+	var ui: Variant=hud.get("original_main_ui_controller") if is_instance_valid(hud) else null
+	return ui if is_instance_valid(ui) and ui.has_method("open_orim_achievements") else null
+
+## What the 오림 page shows; `resume` with it brings the page back on the next open.
+func place() -> Dictionary:
+	return {"hard":hard,"index":index,"hero":hero,"prepared":prepared.duplicate(),"story_open":story_open}
 
 func _toggle_story() -> Dictionary:
 	story_open=not story_open
@@ -904,22 +905,24 @@ func _orim_spec(world: Node) -> Dictionary:
 	for name: String in ["Btn_Back","Fx_Img_BG_Particle","Sp_Light"]:spec[p+name]={"exclude":true}
 	spec[p+"Btn_Shop"]={"activate":Callable(self,"_open_season_shop")} if _season_shop_offered() else {"exclude":true}
 	spec[p+"Label_Notice"]={"role":"source_text","text":OrimEntry.notice(int(world.dungeon_play.state.get("settings",{}).get("attempts",1)))}
-	# 업적 and the chapter story (orim_achievements / orim_chapter_story).
-	if world.dungeon_play.has_method("orim_achievements"):
-		var chapter: int=int((rows[index] if index<rows.size() else {}).get("stage",{}).get("StageIndex",0))
-		var claimable: bool=world.dungeon_play.orim_achievements(chapter).any(func(row: Dictionary) -> bool: return bool(row.get("can_claim",false)))
+	# 업적: the six original quests; left out where the quest list lacks them.
+	var ui: Variant=_ui()
+	var offer: Dictionary=ui.orim_achievements(world) if ui!=null else {}
+	if offer.get("offered",false):
 		spec[p+"Nd_Achievement/Button"]={"activate":Callable(self,"_achievement")}
-		spec[p+"Nd_Achievement/Button/Nd_Orim/Nd_New"]={"visible":claimable}
+		spec[p+"Nd_Achievement/Button/Nd_Orim/Nd_New"]={"visible":bool(offer.claimable)}
 		# The badge's glow sprites start on clip keyframes (left out; the NEW mark stays).
 		for glow: String in ["Nd_Orim/Fx_Glow","Nd_Orim/Fx_Lighting_Rotation","Nd_Orim/Panel_Shining","Nd_Orim/Nd_New/Img_Light_Back","Nd_Orim/Nd_New/Sp_New_Blend","Nd_Orim/Nd_New/Fx_Glow"]:spec[p+"Nd_Achievement/Button/"+glow]={"exclude":true}
+	else:spec[p+"Nd_Achievement"]={"exclude":true}
+	if world.dungeon_play.has_method("orim_chapter_story"):
+		var chapter: int=int((rows[index] if index<rows.size() else {}).get("stage",{}).get("StageIndex",0))
 		var story: Dictionary=world.dungeon_play.orim_chapter_story(chapter)
 		var told: String=str(story.get("text","")) if bool(story.get("unlocked",false)) else "이전 장을 클리어하면 열립니다."
 		spec[p+"Nd_Chapter/Nd_ChapterStory/Nd_Story"]={"visible":story_open}
 		spec[p+"Nd_Chapter/Nd_ChapterStory/Nd_Story/Label_Story"]={"role":"source_text","text":told if not story.is_empty() else "-"}
 		spec[p+"Nd_Chapter/Nd_ChapterStory/Btn_Story_Off"]={"visible":not story_open,"activate":Callable(self,"_toggle_story")}
 		spec[p+"Nd_Chapter/Nd_ChapterStory/Btn_Story_On"]={"visible":story_open,"activate":Callable(self,"_toggle_story")}
-	else:
-		for name: String in ["Nd_Achievement","Nd_Chapter/Nd_ChapterStory"]:spec[p+name]={"exclude":true}
+	else:spec[p+"Nd_Chapter/Nd_ChapterStory"]={"exclude":true}
 	spec[p+"Fx_HardLoop"]={"visible":hard}
 	spec[p+"Nd_Title_Orim/Sp_Normal"]={"visible":not hard}
 	spec[p+"Nd_Title_Orim/Sp_Hard"]={"visible":hard}
