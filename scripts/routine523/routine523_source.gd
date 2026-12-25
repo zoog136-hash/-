@@ -36,6 +36,9 @@ const GOAL_ID_OFFSET: int = 84870
 ## docs/routine_todo523_missing_rules.md 2.
 const APPROX_GOAL_LINKS: Dictionary = {6822:93302, 6832:93312, 7448:94738, 7458:94748, 7468:94758, 7478:94768, 7488:94778, 10553:101053}
 const COMPLETE_TYPE: int = 6
+## "출석 체크 완료" (ToDoList 1212): QuestView 99392, whose goal 118352 is
+## GoalType 221 AttendanceCount, amount 1. Its line follows the attendance.
+const ATTENDANCE_QUEST: int = 99392
 ## RoutineType -> reset period. MissionWorldWeekly resets with the week.
 const PERIODS: Dictionary = {4:"daily",5:"weekly",21:"monthly",31:"weekly"}
 const TYPE_ORDER: Array[int] = [4,5,21,31]
@@ -309,6 +312,8 @@ static func _build_todo(tables: Dictionary, desc: Dictionary, missions: Dictiona
 		var link: Dictionary = {}
 		if entry.type_name in ["DailyMission","WeeklyMission"] and complete_titles.has(entry.text):
 			link = {"kind":"routine_complete","routine_id":int(complete_titles[entry.text])}
+		elif entry.type_name == "Quest" and entry.value == ATTENDANCE_QUEST:
+			link = {"kind":"attendance","quest_id":entry.value}
 		elif entry.type_name == "Quest" and entry.target_type == 2 and entry.value > 0:
 			link = {"kind":"quest","quest_id":entry.value}
 		entry["link"] = link

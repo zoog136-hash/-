@@ -559,6 +559,8 @@ func sweep(job: String) -> void:
 			check(got >= mini(int(totals[engraved]), 100), job + " NPC 상점 sells %s (need %d, got %d)" % [engraved,int(totals[engraved]),got])
 			if not metrics.has("bought"): metrics["bought"] = {}
 			metrics.bought[job + ":" + engraved] = [got, engraved_keys(engraved)]
+	# Bought up to the full bag: the original refuses every cast above 82% weight.
+	preload("res://tests/weightless_bag.gd").apply(world)
 	world.player.global_position = home
 	setup_grid()
 	# A new character stands in an original village, a safe zone where casts

@@ -23,7 +23,7 @@ const GAUGE_GAP_TURN=30.0/360.0
 ## Label_Penalty (무게패널티): shown from PENALTY_SHOWN_PERCENT carried weight.
 const WEIGHT_PENALTY=32008
 const PENALTY_SHOWN_PERCENT=50
-const ITEM_OPTIONS=preload("res://scripts/item_options.gd")
+const WEIGHT_RULE=preload("res://scripts/combat/weight_penalty523.gd")
 const CORE_ROOT_OFFSETS: Array[int]=[37304,31392,29848,35008,34596,29528]
 const HEADER_GROUPS: Array[int]=[33604,30624,28768,26572]
 var _pack: RefCounted
@@ -160,30 +160,29 @@ func _inventory_notice_pending() -> bool:
 	var bag: Variant=hud.get("lineage_inventory_ui") if hud!=null else null
 	return is_instance_valid(bag) and bag.get("new_items_pending")==true
 
-## Label_Penalty from the carried weight: hidden under 50%, then the game's
-## own encumbrance step (item_options.encumbrance_multiplier: movement speed
-## x0.85 from 100%, x0.65 from 150%, x0.50 from 200%).
+## Label_Penalty from the carried weight: hidden under 50%, 행동불가 above the
+## original 82% limit unless the character attacks at any weight.
 func weight_penalty() -> Dictionary:
 	var hud: Object=_live_hud()
 	var bag: Variant=hud.get("lineage_inventory_ui") if hud!=null else null
 	var state: Variant=bag.get("character_state") if is_instance_valid(bag) else null
 	if not state is Dictionary:return {"shown":false}
 	var capacity: int=int(state.get("max_weight",state.get("carrying_capacity",0)))
+	var free: bool=state.get(WEIGHT_RULE.FREE_KEY,false)
 	if state.has("carried_points"):
-		return penalty_for(roundi(float(state.carried_points)*1000000),capacity*1000000)
-	return penalty_for(int(state.get("current_weight",0)),capacity)
+		return penalty_for(roundi(float(state.carried_points)*1000000),capacity*1000000,free)
+	return penalty_for(int(state.get("current_weight",0)),capacity,free)
 
 func _penalty_input(event: InputEvent) -> void:
 	var released: bool=(event is InputEventScreenTouch or event is InputEventMouseButton) and not event.pressed
 	if released:open_inventory()
 
-static func penalty_for(weight: int, capacity: int) -> Dictionary:
+static func penalty_for(weight: int, capacity: int, free: bool=false) -> Dictionary:
 	if capacity<=0:return {"shown":false}
 	var percent: float=100.0*float(weight)/float(capacity)
 	if percent<PENALTY_SHOWN_PERCENT:return {"shown":false,"percent":percent}
-	var speed: float=ITEM_OPTIONS.encumbrance_multiplier(weight,capacity)
-	var text: String="무게패널티 없음" if speed>=1.0 else "이동 속도 -%d%%" % roundi((1.0-speed)*100.0)
-	return {"shown":true,"percent":percent,"text":text,"speed":speed}
+	var unable: bool=not free and WEIGHT_RULE.above(weight,capacity)
+	return {"shown":true,"percent":percent,"text":WEIGHT_RULE.TEXT.original(WEIGHT_RULE.UNABLE_LABEL) if unable else "무게패널티 없음","unable":unable}
 
 func _weight_display() -> Dictionary:
 	var hud: Object=_live_hud()

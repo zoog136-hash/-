@@ -17,8 +17,11 @@ extends RefCounted
 ##   before the former reduction), Text_After the recorded loss, each
 ##   "-N (x.x%)" of the level's requirement as in the original sample; without
 ##   a change only the recorded loss is shown.
-## - Opponent (공격한 대상) is shown for a PvP death by an AI user only; the
-##   victory message panel, 부활 요청, 부활(N), 관전, 확인 and the
+## - Panel_Effct (승리 전달 메시지) holds the killer's message, his emoticon on
+##   both sides and his effect (ai_users/pvp_messages.gd). The effect scenes are
+##   mounted from the main UI pack: the phone's complete pack lacks their atlas.
+##   Without a message, or for any other death, the panel stays out.
+## - Opponent (공격한 대상) is shown for a PvP death by an AI user only; 부활 요청, 부활(N), 관전, 확인 and the
 ##   지구라트 notice have no TWILIGHT system and stay hidden.
 ## - A lost item takes DP_Slot01 without an Fx layer (Fx_Item_Loss is the
 ##   original 추가 손실 mark, Fx_Item_Defense 손실 방어; TWILIGHT records neither).
@@ -36,6 +39,12 @@ const INDEX="res://data/ui/current523_death_penalty_popup_index.json"
 const ROOT="UI/FloatingUi/DeathPenalty_Popup_Recovery.csb"
 const SLOT="UI/FloatingUi/DeathPenalty_Slot.csb"
 const COMMON_SLOT="UI/CommonUi/Common_Slot.csb"
+const PVP_SOURCE=preload("res://scripts/ai_users/pvp_message_source523.gd")
+const EFFECTS=preload("res://scripts/ai_users/pvp_message_settings.gd").EFFECTS
+const Kit=preload("res://scripts/ui/original_ui/source_main_window_kit.gd")
+const PANEL="Restart/Panel_Effct/"
+## Panel_On/Icon_Emotion_1 and _2 of ROOT.
+const EMOTICON_NODES: Array=[27816,27516]
 const MEMBER_SCOPES={COMMON_SLOT:[15728,15316,15012]}
 const REQUIRED: Array[String]=[ROOT,SLOT,COMMON_SLOT]
 const SLOTS: Array[String]=["DP_Slot01","DP_Slot02","DP_Slot03","DP_Slot04","DP_Slot05","DP_Slot06"]
@@ -66,6 +75,10 @@ static func pack() -> RefCounted:
 	if not _opened:
 		_opened=true
 		_scope_pack=COMPLETE.open_selected(INDEX)
+		if _scope_pack!=null:
+			var external: Dictionary=_scope_pack.manifest.get("externally_bound_texture_nodes",{}).duplicate()
+			external[ROOT]=external.get(ROOT,[])+EMOTICON_NODES
+			_scope_pack.manifest["externally_bound_texture_nodes"]=external
 	return _scope_pack
 
 func configure(pack: RefCounted, hud: Node, design_size: Vector2) -> Dictionary:
@@ -133,10 +146,16 @@ func model() -> Dictionary:
 		"text_before":_loss_text(base if reduced or raised else lost,need),"text_after":_loss_text(lost,need),
 		"defense_text":TEXT_DEFENSE % reduction,"extra_text":TEXT_LOSS % extra,
 		"pvp":bool(entry.get("pvp",false)),"killer":str(entry.get("pvp_killer","")),"killer_clan":_clan_name(world,str(entry.get("pvp_killer_clan",""))),
+		"message":_killer_message(world,str(entry.get("pvp_killer",""))) if bool(entry.get("pvp",false)) else {},
 		"exempt":bool(entry.get("exempt",false)),
 		"item":item,"item_name":str(item.get("physical",{}).get("name","")).get_slice(" · 원본#",0) if not item.is_empty() else "",
 		"notice":"\n".join(notices),
 	}
+
+static func _killer_message(world: Object, killer: String) -> Dictionary:
+	var users: Variant=world.get("ai_users")
+	var messages: Variant=(users as Object).get("messages") if users is Object else null
+	return messages.killer_message(killer) if messages is Object and not killer.is_empty() else {}
 
 ## The record keeps the clan's id; the popup shows its name.
 static func _clan_name(world: Object, clan_id: String) -> String:
@@ -153,8 +172,7 @@ static func _loss_text(amount: int, need: int) -> String:
 func _stage(parent: Node) -> Dictionary:
 	var m: Dictionary=model()
 	var spec: Dictionary={
-		# Victory message, its effects and the system line: no TWILIGHT owner.
-		"Restart/Panel_Effct":{"exclude":true},
+		# The system line: no TWILIGHT owner.
 		"Nd_SystemMessage":{"exclude":true},
 		"Fx_Popup_LeftUp":{"exclude":true},
 		"Fx_Popup_RightBottom":{"exclude":true},
@@ -182,6 +200,12 @@ func _stage(parent: Node) -> Dictionary:
 		"Nd_Tooltip":{"visible":_tooltip},
 		"Nd_Tooltip/Btn_Top":{"activate":Callable(self,"_close_tooltip")},
 	}
+	var said: Dictionary=m.message
+	if said.is_empty():spec["Restart/Panel_Effct"]={"exclude":true}
+	else:
+		for effect: String in EFFECTS:spec[PANEL+effect+"_Layout"]={"exclude":true}
+		spec[PANEL+"Panel_On/Label_Message"]={"role":"source_text","text":said.text}
+		for side: int in [1,2]:spec[PANEL+"Panel_On/Icon_Emotion_%d" % side]={"role":"source_asset_slot","visible":false}
 	var has_item: bool=not (m.item as Dictionary).is_empty()
 	for index: int in range(SLOTS.size()):
 		var slot: String=SLOTS[index]
@@ -200,6 +224,7 @@ func _stage(parent: Node) -> Dictionary:
 	if has_item:
 		var source_id: String=str(m.item.get("source_id",""))
 		if source_id.is_valid_int():picture=_slot_picture(next,out,"DP_Slot01/Common_Slot_Layout/Sp_IconSample",int(source_id),str(m.item_name))
+	var shown: Dictionary=_show_message(next,out,said)
 	var played: String=""
 	if m.reduced or m.raised:
 		var clip: String="Fx_Loss" if m.raised else "Fx_Defense"
@@ -226,8 +251,32 @@ func _stage(parent: Node) -> Dictionary:
 	if is_instance_valid(previous) and not previous.is_queued_for_deletion():
 		previous.hide()
 		previous.queue_free()
-	last_result={"ok":true,"handled":true,"member":ROOT,"model":m,"picture":picture,"clip":played,"tooltip":_tooltip,"out":out}
+	last_result={"ok":true,"handled":true,"member":ROOT,"model":m,"picture":picture,"clip":played,"message":shown,"tooltip":_tooltip,"out":out}
 	return last_result
+
+## {"emoticons": how many of the two, "effect": bool}.
+func _show_message(root: Node2D, out: Dictionary, said: Dictionary) -> Dictionary:
+	if said.is_empty():return {}
+	var shown: Dictionary={"emoticons":0,"effect":false}
+	var files: Array=(said.emoticon as Dictionary).get("files",[])
+	for side: int in [1,2]:
+		var located: Dictionary=NamedTree.locate(root,out,PANEL+"Panel_On/Icon_Emotion_%d" % side)
+		if files.is_empty() or not located.get("ok",false):continue
+		if Kit._show_picture(located.player,located.offset,PVP_SOURCE.picture(files[0])):shown.emoticons+=1
+	var hud: Object=_hud.get_ref()
+	var controller: Variant=hud.get("original_main_ui_controller") if hud!=null else null
+	var main: Variant=controller.get("_pack") if is_instance_valid(controller) else null
+	var effect: String=EFFECTS[clampi(int(said.effect),1,EFFECTS.size())-1]
+	var member: String="UI/Effect/Effect_Source/%s.csb" % effect
+	var place: Dictionary=NamedTree.locate(root,out,PANEL+"Panel_On/Nd_Effect")
+	if main==null or not main.manifest.get("scenes",{}).has(member) or not place.get("ok",false):return shown
+	var kit:=Kit.new()
+	kit._pack=main
+	var built: Dictionary=kit._scene_of(member,{},{})
+	if not built.get("ok",false):return shown
+	place.player.source_nodes[place.offset].add_child(built.scene)
+	shown.effect=built.scene.play(effect+"_Loop",true).get("ok",false)
+	return shown
 
 func _slot_picture(root: Node2D, out: Dictionary, suffix: String, item_class_id: int, title: String) -> bool:
 	var located: Dictionary=NamedTree.locate(root,out,suffix)

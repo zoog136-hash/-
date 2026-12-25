@@ -35,6 +35,7 @@ func run() -> void:
 	world = load("res://Main.tscn").instantiate()
 	root.add_child(world); current_scene = world
 	world.save_timer = -100000
+	preload("res://tests/weightless_bag.gd").apply(world)
 	var pack_mode: bool = false
 	if check(QA.enter_game(world,"요정"), "actual Main map entry"):
 		hud = world.hud
@@ -410,6 +411,7 @@ func _load_silent() -> void:
 	root.add_child(world); current_scene = world
 	world.save_timer = -100000
 	check(QA.enter_game(world,"요정"), "Main again")
+	preload("res://tests/weightless_bag.gd").apply(world)
 	hud = world.hud
 	skills = world.original_skills
 	catalog = skills.catalog

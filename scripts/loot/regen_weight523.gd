@@ -3,10 +3,13 @@ extends RefCounted
 ## WeightPenaltyLevel1 and UITextData_Korean 11272 "무게 게이지가 50%를 넘어
 ## HP,MP가 회복되지 않습니다". RegenHP / RegenMP stop from half the capacity on,
 ## whatever gives them (item, enchant rank, set, collection, card, growth,
-## monster book, combination); AbsoluteRegenHP / AbsoluteRegenMP and
+## monster book, combination, the running food, potion and scroll buffs - for
+## these no original text names the limit, it is inferred from the same rows
+## (world._tick_item_buffs)); AbsoluteRegenHP / AbsoluteRegenMP and
 ## HPMPRegenOverWeight do not. HPRegenOverWeightProbability (헤라클레스) and
-## MPRegenOverWeightProbability keep their percent. The user's own 30-second
-## +5 (docs/TWILIGHT_UNIQUE_HP_MP_RULES.md) and the star enchant's HPRestoration / MPRestoration are other rules and go on.
+## MPRegenOverWeightProbability keep their percent. The user's own 30-second +5
+## (docs/TWILIGHT_UNIQUE_HP_MP_RULES.md) and the star enchant's HPRestoration /
+## MPRestoration are other rules and go on.
 const SUBSLOT = preload("res://scripts/cards/native_doll_subslot.gd")
 const RANK_WEIGHT = preload("res://scripts/ai_users/rank_weight523.gd")
 

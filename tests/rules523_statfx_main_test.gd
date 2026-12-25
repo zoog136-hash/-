@@ -11,6 +11,7 @@ const POSITIONS = preload("res://tests/active_source_test_positions.gd")
 const SHOP_AMMO = preload("res://scripts/shop/source523_ammo.gd")
 const DETAIL = preload("res://scripts/ui/original_ui/source_main_skill_detail.gd")
 const STATS_WINDOW = preload("res://scripts/ui/original_ui/source_main_stat_detail_window.gd")
+const WEIGHTLESS = preload("res://tests/weightless_bag.gd")
 const TRIPLE := "lm_b9f1605d690c64f7"
 const TELEPORT := "텔레포트"
 const CON_GAITERS: int = 603 # 체력 각반, CON +1
@@ -358,6 +359,7 @@ func natural_mp() -> void:
 	check(recovered(30.0) == 14 + 5, "item recovery adds its own 5 at 30 s: %d" % recovered(30.0))
 	world.equipment_effects_dirty = true
 	# Half the carried weight stops it.
+	WEIGHTLESS.weigh(world)
 	var heavy: Dictionary = world._catalog_item_from_source_id("m523:item:%d" % HEAVY_WEAPON)
 	var count: int = 0
 	while world._inventory_total_weight() * 2 < world._carrying_capacity() and count < 4000:
@@ -365,6 +367,9 @@ func natural_mp() -> void:
 		world.inventory[str(heavy.name)] = count
 		world.mark_ownership_changed()
 	check(world._inventory_total_weight() * 2 >= world._carrying_capacity() and recovered(15.0) == 0, "from half the carried weight there is no recovery: %d / %d" % [world._inventory_total_weight(), world._carrying_capacity()])
+	world.inventory = {}
+	world.mark_ownership_changed()
+	WEIGHTLESS.apply(world)
 
 ## --- Status immunity ---------------------------------------------------------
 ## A job status skill on an immune monster never lands and never logs 성공; on

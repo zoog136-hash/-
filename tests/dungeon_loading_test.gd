@@ -131,6 +131,42 @@ func orim_entry() -> void:
 	check(not orim_play.begin("orim", 2, now, 2).ok and orim_host.moves.size() == move_count, "uncertainty cannot call map travel again")
 	orim_host.free()
 
+class ArtHost extends Node:
+	var pack: RefCounted
+	func map_loading_art_pack() -> RefCounted: return pack
+
+## The original loading picture of the installed pack: its own Loading... and
+## tip show, our line stays below them in the original font, and the title
+## keeps the picture alone.
+func original_art() -> void:
+	var ui: String = OS.get_environment("TWILIGHT_SOURCE_UI")
+	if ui.is_empty(): return
+	var pack: RefCounted = load("res://scripts/ui/original_ui/source_pack.gd").new()
+	if not pack.open(ui, OS.get_environment("TWILIGHT_SOURCE_UI_SHA256")).get("ok", false):
+		check(false, "the installed UI pack opens")
+		return
+	var art_host := ArtHost.new()
+	art_host.pack = pack
+	root.add_child(art_host)
+	var seen: Dictionary = {}
+	var done: Dictionary = await LOADER.run(art_host, func() -> Dictionary:
+		var overlay: Node = get_first_node_in_group(LOADER.GROUP)
+		var art: Node = overlay.get_node_or_null("OriginalFxLoading")
+		seen["deco"] = shown(art, art.DECO)
+		seen["notices"] = shown(art, "Text") or shown(art, "Text_Sub")
+		seen["title"] = overlay._column.get_child(0).visible
+		seen["font"] = overlay._label.get_theme_font("font") == art.status_font and art.status_font != null
+		LOADER.report(art_host, "도착 지역의 바닥을 준비하는 중")
+		seen["line"] = overlay._label.is_visible_in_tree() and overlay._label.text == "도착 지역의 바닥을 준비하는 중"
+		seen["rest"] = art.rest() and not shown(art, art.DECO) and not shown(art, art.INDICATOR) and shown(art, "LoadSceneLayout/Set")
+		return {"ok":true})
+	check(done.ok and seen == {"deco":true,"notices":false,"title":false,"font":true,"line":true,"rest":true}, "the original loading line, our progress line and the resting picture: " + str(seen))
+	art_host.free()
+
+func shown(art: Node, part: String) -> bool:
+	var at: Dictionary = art.NAMED_TREE.locate(art._world_scene, art._world_nodes, part)
+	return at.get("ok", false) and (at.player.source_nodes[at.offset] as CanvasItem).is_visible_in_tree()
+
 class Pending extends Node:
 	var ticks: int = 0
 	var ready_after: int = 4
@@ -254,6 +290,7 @@ func run() -> void:
 	check(special.land==4 and play.special_return_land==-1 and special.returns==2,"successful retry clears the pending return without reopening the dungeon")
 	special.free()
 	await orim_entry()
+	await original_art()
 	frames.sort()
 	print("DUNGEON_LOADING_RESULT "+JSON.stringify({"checks":checks,"failures":failures,"timings":timings,"frame_usec_max":frames.back() if not frames.is_empty() else 0,"scope":"SYNTHETIC_LINUX; NOT_ANDROID_OR_ORIGINAL_PACK"}))
 	quit(0 if failures.is_empty() else 1)

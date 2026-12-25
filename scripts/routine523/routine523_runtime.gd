@@ -382,6 +382,13 @@ func todo_status(entry: Dictionary) -> Dictionary:
 			var m: Dictionary = mission(id)
 			if m.is_empty() or not (m.reasons as Array).is_empty(): return {"known":false}
 			return {"known":true,"done":achieved(id),"current":progress(id),"total":int(m.goal.amount)}
+		"attendance":
+			# Shown only: nothing is completed or paid by reading it.
+			var world: Object = _w()
+			var events: Variant = world.get("unconfirmed523") if world != null else null
+			if events is Object and events.has_method("attended_today"):
+				var attended: bool = events.attended_today()
+				return {"known":true,"done":attended,"current":1 if attended else 0,"total":1}
 		"quest":
 			var world: Object = _w()
 			var service: Variant = world.get("quest_service") if world != null else null
