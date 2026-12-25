@@ -152,15 +152,13 @@ func _exercise_storage(world: TwilightWorld) -> void:
 	check(storage._scrollers.bag.moved>12.0 and not controller.drop_confirm_is_open(),"drag beginning on an owned slot is forwarded without depositing")
 	# Restore the first page before testing the same slot's fresh tap.
 	await gesture(start+Vector2(0,-34),start,0)
-	# Keep the warehouse assets present and remove only the keypad from this fixture.
-	var scenes: Dictionary=controller._pack.manifest.scenes
-	var review: Variant=scenes.get(POPUP.KEYPAD)
-	if not check(review is Dictionary,"authored keypad resource was admitted"):return
-	scenes.erase(POPUP.KEYPAD)
-	var touched: bool=await _hit(_slot(storage,"bag",reference),"tap with the original keypad asset absent")
-	scenes[POPUP.KEYPAD]=review
-	if not check(touched and not storage.calculator.is_open() and storage.cart.lines.is_empty() and hud.get_node_or_null("Root/TwilightConfirmation")==null,"missing original popup keeps the warehouse open without a substitute dialog"):return
-	check(world.warehouse.stacks.get(item,0)==0 and world.inventory.get(item,0)==initial and FileAccess.get_sha256(world.save_path())==disk,"missing original popup leaves both sides and the save intact")
+	# Keep the warehouse assets present and take only the keypad's pack away.
+	var pack: RefCounted=storage.calculator._pack
+	storage.calculator._pack=null
+	var touched: bool=await _hit(_slot(storage,"bag",reference),"tap with the original keypad absent")
+	storage.calculator._pack=pack
+	if not check(touched and not storage.calculator.is_open() and storage.cart.lines.is_empty() and hud.get_node_or_null("Root/TwilightConfirmation")==null,"a missing original keypad keeps the warehouse open without a substitute dialog"):return
+	check(world.warehouse.stacks.get(item,0)==0 and world.inventory.get(item,0)==initial and FileAccess.get_sha256(world.save_path())==disk,"a missing original keypad leaves both sides and the save intact")
 	if not await _hit(_button_for(storage._scene,"_batch_requested",["bag"]),"original warehouse bulk deposit button"):return
 	var batch: Node=hud.get_node_or_null("Root/TwilightConfirmation")
 	if not check(is_instance_valid(batch) and batch.get_script().resource_path.ends_with("source_main_awakening_review.gd"),"bulk deposit opens the authored common review"):return
