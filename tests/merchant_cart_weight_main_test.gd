@@ -78,7 +78,7 @@ func play(w: Node) -> void:
 	print("SHOP_LIST_BENCH ",JSON.stringify({"scope":"combined.enter","fixture_map":synthetic,"touch":entered,"reads":runtime.merchant_inventory_reads-initial}))
 	if not check(entered and window._manual and window.sells(),"NPC touch opens Store_Sale and Store_Cart"):return
 	var offers: Array=window.goods()
-	check(offers.all(func(o: Dictionary)->bool:return not o.has("owned_count")) and window.bag_rows().is_empty() and window.line_stats.lookups==0,"no bag grid or ownership column")
+	check(offers.all(func(o: Dictionary)->bool:return not o.has("owned_count")),"no ownership column")
 	var candidates: Array=[]
 	for i: int in mini(4,offers.size()):
 		var q: Dictionary=runtime.preview_merchant(int(offers[i].id))

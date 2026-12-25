@@ -52,14 +52,7 @@ func configure(pack: RefCounted, design: Vector2, title: String, body: String, a
 	_body_label = _node(offsets, "Bg/Text_Info").get_meta("source_text")
 	_action_label = _node(offsets, "Btn_Yes").get_meta("source_button")._title
 	if not is_instance_valid(_action_label): return false
-	var font: FontFile = _body_label.original_font
-	var font_size: int = _body_label.original_options.fontSize
-	var wrapped: Dictionary = Wrap.flow_lines(font, body, font_size, _body_label.original_size.x)
-	var per_page: int = floori(_body_label.original_size.y / _body_label.source_line_height())
-	if not wrapped.get("ok",false) or per_page <= 0: return false
-	var lines: PackedStringArray = wrapped.lines
-	for first: int in range(0,lines.size(),per_page):
-		_pages.append("\n".join(lines.slice(first,first+per_page)))
+	_pages = _paged(body)
 	if _pages.is_empty() or not _show_page(): return false
 	_callback = accept
 	_design = design
@@ -71,6 +64,32 @@ func configure(pack: RefCounted, design: Vector2, title: String, body: String, a
 	resized.connect(_fit)
 	_fit()
 	return true
+
+## `body` cut into the box's own pages; none when it cannot be laid out.
+func _paged(body: String) -> PackedStringArray:
+	var pages: PackedStringArray = []
+	var wrapped: Dictionary = Wrap.flow_lines(_body_label.original_font, body, int(_body_label.original_options.fontSize), _body_label.original_size.x)
+	var per_page: int = floori(_body_label.original_size.y / _body_label.source_line_height())
+	if not wrapped.get("ok",false) or per_page <= 0: return pages
+	for first: int in range(0,wrapped.lines.size(),per_page):
+		pages.append("\n".join(wrapped.lines.slice(first,first+per_page)))
+	return pages
+
+## A one-page question: `head`, then as many of `rows` as the page holds. When
+## some are left out the last line is `rest(shown rows)`.
+func show_rows(head: String, rows: PackedStringArray, rest: Callable) -> void:
+	for shown: int in range(rows.size(),-1,-1):
+		var lines: PackedStringArray = [head]
+		lines.append_array(rows.slice(0,shown))
+		if shown < rows.size(): lines.append(str(rest.call(shown)))
+		# No row takes less than one line: a longer text needs no measuring.
+		if "\n".join(lines).count("\n") >= floori(_body_label.original_size.y / _body_label.source_line_height()): continue
+		var pages: PackedStringArray = _paged("\n".join(lines))
+		if pages.size() != 1: continue
+		_pages = pages
+		_page = 0
+		_show_page()
+		return
 
 func _button(offsets: Dictionary, suffix: String) -> Control:
 	var owner: Node2D = _node(offsets,suffix)

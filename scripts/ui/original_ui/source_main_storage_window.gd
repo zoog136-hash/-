@@ -192,6 +192,19 @@ func _record(row: Dictionary, side: String) -> Dictionary:
 	if not id.is_empty() and physical is Dictionary and physical.has(id) and physical[id] is Dictionary:record=physical[id].get("record",record)
 	return record
 
+## Used / all slots of the whole bag, whatever tab is shown (authored
+## "120/120"), with the bag window's own capacity. The warehouse has no slot
+## limit here, so its side keeps the bare count.
+static func slot_text(world: Object, hud: Object, shown: int) -> String:
+	var bag: Variant=hud.get("lineage_inventory_ui") if hud!=null else null
+	var service: Variant=world.get("inventory_automation") if world!=null else null
+	if bag==null or service==null:return str(shown)
+	return "%d/%d" % [service.maintenance.schedule_occupied_slots(),bag._slot_capacity()]
+
+func _count_text(side: String) -> String:
+	var count: int=(_rows[side] as Array).size()
+	return slot_text(_screen.get_ref().get("world"),_hud.get_ref(),count) if side=="bag" else str(count)
+
 ## --- Stage ------------------------------------------------------------------
 
 func _stage() -> Dictionary:
@@ -211,7 +224,7 @@ func _stage() -> Dictionary:
 			var on: bool=_tabs[side]==tab_name
 			spec[p+"Tab/"+TAB_NODES[tab_name]+"_On"]={"visible":on}
 			spec[p+"Tab/"+TAB_NODES[tab_name]+"_Off"]={"visible":not on,"activate":Callable(self,"_set_tab").bind(side,tab_name)}
-		spec[p+"Nd_Number/Label_Count"]={"role":"source_text","text":str((_rows[side] as Array).size())}
+		spec[p+"Nd_Number/Label_Count"]={"role":"source_text","text":_count_text(side)}
 		spec[p+"ScrollView"]={"role":"source_scroll","input":Callable(_scrollers[side],"input")}
 	# The 창고 grid's own first line; the 소지품 grid gets its lines below.
 	spec.merge(_row_spec("store",0,P_STORE+"ScrollView/SlotSet/Nd_Slot/"),true)

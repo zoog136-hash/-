@@ -48,12 +48,9 @@ func open_store() -> void:
 	var opened: int=Time.get_ticks_usec()-started
 	await frames()
 	var store: Object=window()
-	if store!=null and store.is_open() and store._tab.is_empty():
-		check(store.bag_rows().is_empty() and store.line_stats.built==0 and store.line_stats.lookups==0,"purchase and following frames skip the grid")
-		started=Time.get_ticks_usec()
-		check(store._set_tab("all").get("ok",false),"activate original All category")
-		print("SHOP_LIST_BENCH ",JSON.stringify({"pack":true,"open_us":opened,"bag_us":Time.get_ticks_usec()-started,"work":store.line_stats}))
-		await frames()
+	if store!=null and store.is_open():
+		check(await preload("res://tests/shop_purchase523_test.gd").bag_ready(self,store) and store._tab=="all","the original All category opens by itself")
+		print("SHOP_LIST_BENCH ",JSON.stringify({"pack":true,"open_us":opened,"work":store.line_stats}))
 	if store!=null and store.is_open():
 		# The bag paints its icons in per-frame time slices (BAG_ICON_US); a
 		# cold first open with the original pack took 55 frames headless
@@ -237,18 +234,18 @@ func compare_staging() -> void:
 			for frame: int in 5:
 				await process_frame
 				later.append(store.line_stats.lookups)
-			check(opened.get("ok",false) and work.lookups==(32 if eager else 0) and later.count(work.lookups)==5,"five frames do not hide a deferred bag build")
-			if not eager:
-				check(store.bag_rows().is_empty(),"no purchase inventory model")
-				started=Time.get_ticks_usec()
-				check(scenes.activate.call().get("ok",false),"activate original category binding")
-			var bag_time: int=Time.get_ticks_usec()-started if not eager else 0
+			check(opened.get("ok",false) and work.lookups==(32 if eager else 0),"opening itself builds no bag line")
+			if eager:check(later.count(32)==5,"the eager reference is complete at once")
+			else:
+				check(later[0]<=8 and later[-1]==32 and range(1,5).all(func(at: int) -> bool:return later[at]-later[at-1]<=8),"then two lines a frame: "+str(later))
+				check(not store._loading and store._tab=="all","until the 전체 tab is full")
+			var bag_time: int=0
 			check(store.bag_rows().size()==200 and store.line_stats.lookups==32 and store.line_stats.built==(8 if iteration==0 else 0),"first viewport and unchanged reopen")
 			print("SHOP_LIST_BENCH ",JSON.stringify({"pack":false,"eager":eager,"iteration":iteration,"open_us":elapsed,"open":work,"following_lookups":later,"bag_us":bag_time,"bag":store.line_stats}))
 			store.close()
 			await process_frame
 	store.open(world.hud,"")
-	scenes.activate.call()
+	while store._loading:store._open_bag()
 	var unchanged: Node=store._line_pool[1].scene
 	var exits: Array=[]
 	unchanged.tree_exiting.connect(func() -> void: exits.append(1))

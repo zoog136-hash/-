@@ -143,7 +143,7 @@ func guardian_strike(skill: Dictionary, primary: TwilightMonster, attack: Dictio
 	var kind: String = str(attack.get("kind", "melee" if attack.has("base") else "ranged"))
 	if kind == "spirit":
 		var magic: Dictionary = spirit_magic()
-		if not magic.is_empty() and world.rng.randf() < float(rule.spirit.chance): service.approx_cast_child(str(magic.owner), magic.magic, primary)
+		if not magic.is_empty() and world.rng.randf() < service.Status.row_chance(service.catalog.source523.level_rows(int(rule.spirit.spell)), float(rule.spirit.chance), primary, world): service.approx_cast_child(str(magic.owner), magic.magic, primary)
 	elif kind == "ranged":
 		var ranged: Dictionary = rule.ranged
 		var area: Dictionary = {"id":GUARDIAN, "shape":"area", "radius":float(skill.radius), "targets":int(skill.targets)}
