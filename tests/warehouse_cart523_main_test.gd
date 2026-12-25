@@ -144,6 +144,9 @@ func _supplies() -> Array:
 	return [plain, native]
 
 func _cart_by_touch() -> void:
+	# As in the game: a fold of stored stacks asks for a later save. A headless
+	# run would write it at once and add to the counted saves.
+	world.deferred_save_enabled = true
 	var supplies: Array = _supplies()
 	evidence["items"] = supplies
 	if not check(supplies[0].size() == 3 and supplies[1].size() == 3, "three name-only and three physical stacks: %s, %s" % [supplies, _message()]): return

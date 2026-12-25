@@ -10,6 +10,8 @@ extends RefCounted
 ## The rules of each row are the single transfer's own (world._warehouse_refusal).
 const STACK = preload("res://scripts/loot/current523_native_stack.gd")
 const AWAKENING = preload("res://scripts/cards/source_awakening_items.gd")
+const VAULT = preload("res://scripts/warehouse/local_warehouse.gd")
+const OVERWEIGHT := "소지 무게 한도를 초과합니다"
 const QUEST_PREFIX := "[원본 보상] "
 
 var world: Node
@@ -89,6 +91,9 @@ func _row_problem(row: Dictionary) -> String:
 	if not id.is_empty() and entry.get("name") != item: return "더 이상 가지고 있지 않습니다" if deposit else "더 이상 창고에 없습니다"
 	var kept: int = int(STACK.proof_entry(entry,id).get("remaining",0)) if entry.has(STACK.RECEIPT) else wanted
 	if kept < wanted: return "수량이 부족합니다"
+	reason = ""
+	var fit: int = _fitting(item,wanted)
+	if fit < wanted: return VAULT.overweight(fit) if reason == OVERWEIGHT else reason
 	if not _own_transfer(row):
 		reason = ""
 		return "" if _stage(row) else (reason if not reason.is_empty() else "이동할 수 없습니다")
@@ -98,7 +103,6 @@ func _row_problem(row: Dictionary) -> String:
 	if entry.has(STACK.RECEIPT):
 		if entry.has(STACK.TOKEN_RANK) or deposit and not STACK.warehouse_storable(STACK.proof_entry(entry,id)): return "원본 보관 제한·장착 조건 미충족"
 	elif deposit and not AWAKENING.storage_allowed(item,world._warehouse_row_record(item,"deposit",id),_same_name(item)): return "창고 보관이 불가능한 원본 아이템입니다"
-	if _fitting(item,wanted) < wanted: return reason
 	_count(item,wanted)
 	return ""
 
@@ -164,7 +168,7 @@ func _fitting(item: String, wanted: int) -> int:
 		@warning_ignore("integer_division")
 		if room < 0: fit = 0
 		elif each > 0: fit = mini(fit, room/each)
-		if fit < wanted: reason = "소지 무게 한도를 초과합니다"
+		if fit < wanted: reason = OVERWEIGHT
 		var countable: int = store.MAX_STORED-int(inventory.get(item,0))
 		if countable < fit:
 			fit = countable
