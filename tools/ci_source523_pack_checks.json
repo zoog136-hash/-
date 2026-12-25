@@ -1144,6 +1144,26 @@
    "timeout": 600,
    "reason": "Needs the original fusion windows on actual Main: cards are registered, reviewed and fused by touch for all three kinds, a batch stops at the original goal of 20 points, nothing more is fused until the reward is received, and 40 unclaimed points pay two rewards that survive a refused save and a reload."
   },
+  "patch523_equipment_invokes_main_test": {
+   "timeout": 900,
+   "reason": "Needs the original InvokeOption rows of worn equipment on actual Main: each of the 131 original attack and defence procs that worn equipment can start is hit against a real field monster, with its original chance and amount."
+  },
+  "field_ui52_main_test": {
+   "timeout": 600,
+   "reason": "Needs the original dungeon, map and teleport windows on actual Main: real touches open and close them, a special dungeon refuses with its exact reason, a place is chosen in the teleport window, and nothing is charged or moved."
+  },
+  "placed_npc_services_transaction_test": {
+   "timeout": 600,
+   "reason": "Needs the original Giran buyer and warehouse keeper on actual Main: a touch opens the right service, a sale, a deposit and a withdrawal move the exact item once, a refused write changes nothing, and a reload keeps it."
+  },
+  "patch523_spawn_main_test": {
+   "timeout": 600,
+   "reason": "Needs the original Aden spawn rows on actual Main: the field creates its own monsters, and an original row with IsSpawn 0 is refused by the field, a boss place, a respawn, a summon and a reused body, without loot, reward or save change."
+  },
+  "missing12_runtime_test": {
+   "timeout": 900,
+   "reason": "Needs the original Aden map on actual Main: the reviewed local skills are bought, learned, cast and saved with their exact costs, and the switches fire from a real flying arrow."
+  },
   "schedule_every_ground_main_test": {
    "reason": "원본 스케줄 사냥터 80개를 마을과 다른 땅에서 모두 견적하고, 땅마다 하나씩 실제로 이동해 사냥을 시작하며, 비용은 이동에 성공했을 때만 한 번 내고, 던전 시간이나 하루 이용 시간이 끝나면 귀환해 다음 사냥터로 가는지 실제 Main에서 확인"
   },
