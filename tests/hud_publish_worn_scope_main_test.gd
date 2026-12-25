@@ -99,7 +99,7 @@ func values() -> Array:
 	for key: String in ["STR", "DEX", "INT"]: rows.append(world._equipment_attribute_bonus(key))
 	for kind: String in ["melee", "ranged", "magic"]: rows.append_array([world._equipment_accuracy_bonus(kind), world._equipment_additional_damage(kind)])
 	rows.append_array([world._effective_max_hp(), world._effective_max_mp(), world._effective_attack(), world._effective_defense(), world._carrying_capacity(),
-		world._effective_ac(), world._effective_mr(), world._effective_move_speed_multiplier(), world._inventory_encumbrance_multiplier()])
+		world._effective_ac(), world._effective_mr(), world._effective_move_speed_multiplier()])
 	return rows
 
 func same(label: String) -> void:

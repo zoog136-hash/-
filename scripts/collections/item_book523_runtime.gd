@@ -30,9 +30,9 @@ extends RefCounted
 ## the original one before a link was possible (_own_twins).
 ## PvP rows act only between the player and AI users (world._pvp_stat,
 ## 2026-12-07). Every other type uses the code and the reader the card
-## collections have for it (CARD_CODES). A type without a reader is listed as
-## 미적용: AttackAbleOverWeight (this game never stops an attack for weight)
-## and HitSpecialResistanceScale (levels below 96 have no such row).
+## collections have for it (CARD_CODES), AttackAbleOverWeight the 82% weight
+## rule (weight_penalty523). A type without a reader is listed as 미적용:
+## HitSpecialResistanceScale (levels below 96 have no such row).
 const RETIRED_ITEMS = preload("res://scripts/loot/retired_runtime_items523.gd")
 const PERIOD = preload("res://scripts/loot/item_period_aliases523.gd")
 const Source = preload("res://scripts/collections/item_book523_source.gd")
@@ -58,7 +58,8 @@ const STAT_KEYS: Dictionary = {"HPPlus":"max_hp:flat","MPPlus":"max_mp:flat","Me
 	"PVPDamageReduction":"pvp_damage_reduction:flat","PVPDamageReductionPercent":"pvp_damage_reduction_rate:percent","PiercePVPDamageReduction":"pvp_ignore_damage_reduction:flat",
 	"IgnorePVPDamageReductionPercent":"pvp_ignore_damage_reduction_rate:percent","PVPPierceDamageReductionPercent":"pvp_damage_amplification:percent",
 	"DamageReductionPercent":"damage_reduction:percent","PierceDamageReductionPercent":"damage_amplification:percent",
-	"PotionConsumeDelayDecreasePercent":"potion_cooldown:percent","EinasadSavingPercent":"blessing_consumption:percent"}
+	"PotionConsumeDelayDecreasePercent":"potion_cooldown:percent","EinasadSavingPercent":"blessing_consumption:percent",
+	"AttackAbleOverWeight":"attack_over_weight:flag"}
 ## BonusType -> the card collections' code of the same original row.
 const CARD_CODES = preload("res://scripts/cards/current523_collection_projection.gd")
 ## Bonuses aimed at one SpecialResistanceType (2) / ElementalType (3) target.
@@ -410,6 +411,8 @@ static func completion_lines(effects: Array, before: Dictionary, after: Dictiona
 		seen[key]=true
 		var delta: float=float(after.get(key,0.0))-float(before.get(key,0.0))
 		if is_zero_approx(delta):continue
+		# A TrueFalse bonus is its whole sentence, without an amount.
+		if key.ends_with(":flag"):lines.append(str(effect.get("display","")));continue
 		var label: String=str(effect.get("display","")).rsplit(" ",true,1)[0]
 		var number: String=str(int(delta)) if delta == floorf(delta) else str(delta)
 		lines.append(label+" "+("+" if delta>0 else "")+number+("%" if key.ends_with(":percent") else ""))

@@ -43,11 +43,11 @@ func _run() -> void:
 	var counted: Dictionary=ALARM.losses(death)
 	check(int(counted.exp)==2 and int(counted.item)==1,"unclaimed losses within 3 days count per kind: "+str(counted))
 	check(int(counted.expires_in)==200,"the first loss expires in 200 s: "+str(counted))
-	# Top menu 무게패널티 (Label_Penalty): hidden under 50%, then the game's
-	# encumbrance step.
+	# Top menu 무게패널티 (Label_Penalty): hidden under 50%, 행동불가 above the
+	# original 82% (ConstantData 342), except for its exempt owners.
 	check(not MENU.penalty_for(49,100).shown,"under 50% carried: no 무게패널티 label")
-	check(MENU.penalty_for(50,100).shown and MENU.penalty_for(99,100).text=="무게패널티 없음","50-99%: 무게패널티 없음")
-	check(MENU.penalty_for(100,100).text=="이동 속도 -15%" and MENU.penalty_for(150,100).text=="이동 속도 -35%" and MENU.penalty_for(200,100).text=="이동 속도 -50%","from 100%: the movement penalty of item_options")
+	check(MENU.penalty_for(50,100).shown and MENU.penalty_for(82,100).text=="무게패널티 없음","50-82%: 무게패널티 없음")
+	check(MENU.penalty_for(83,100).text=="행동불가" and MENU.penalty_for(200,100).text=="행동불가" and MENU.penalty_for(200,100,true).text=="무게패널티 없음","above 82%: 행동불가")
 	var pack_dir: String=""
 	for value: String in OS.get_cmdline_user_args():
 		if value.begins_with("--pack="):pack_dir=value.trim_prefix("--pack=")
