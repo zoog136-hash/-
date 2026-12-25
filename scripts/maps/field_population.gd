@@ -1494,11 +1494,21 @@ func restore_boss_hp(monster: TwilightMonster, state: Dictionary) -> void:
 		monster.hp = mini(monster.max_hp,int(state.hp))
 		monster.hp_bar.max_value = monster.max_hp; monster.hp_bar.value = monster.hp
 
-func summon_for(owner: TwilightMonster, requested: int = 2) -> Array[TwilightMonster]:
+## Helpers whose first picture is still being read (setup() refuses with
+## "current523_view_deferred"): tried again shortly, like a field slot. A call
+## that could not be answered in time, or whose caller is gone, is dropped.
+const SUMMON_RETRY_SECONDS: float = 0.2
+const SUMMON_WAIT_SECONDS: float = 5.0
+var _summon_waits: Array[Dictionary] = []
+
+## arrived is called with each helper that comes after this call has returned.
+func summon_for(owner: TwilightMonster, requested: int = 2, arrived: Callable = Callable()) -> Array[TwilightMonster]:
 	var spawned: Array[TwilightMonster] = []
 	var owned: int = 0
 	for value: Dictionary in summons:
 		if int(value.owner)==owner.get_instance_id() and is_instance_valid(value.monster): owned += 1
+	for value: Dictionary in _summon_waits:
+		if int(value.owner)==owner.get_instance_id(): owned += 1
 	if owned>=4: return spawned
 	var region: Dictionary = {}
 	for slot: Dictionary in slots:
@@ -1509,22 +1519,53 @@ func summon_for(owner: TwilightMonster, requested: int = 2) -> Array[TwilightMon
 		if not field.walkable(p) or not field.point_clear(p) or field.is_safe(p): continue
 		var record: Dictionary = (records[str(region.monster_types[i%region.monster_types.size()])] as Dictionary).duplicate(true)
 		record["drop"] = []
-		var monster: TwilightMonster = world.MONSTER_SCENE.instantiate()
-		monster.position = world.monsters_root.to_local(p)
-		world.monsters_root.add_child(monster)
-		monster.global_position = p
-		if not monster.setup(record,world.player,world,world._monster_texture(record)): continue
-		monster.local_power = true
-		monster.home_position = owner.home_position
-		monster.collision_mask = 4
-		monster.aggro_remaining = 20.
-		monster.set_meta("summoned",true)
-		monster.died.connect(world._on_monster_died)
-		monster.player_hit.connect(world._on_player_hit)
-		monster.selected.connect(world._select_monster)
-		summons.append({"owner":owner.get_instance_id(),"monster":monster})
-		spawned.append(monster)
+		var monster: TwilightMonster = _place_summon(owner,record,p)
+		if monster!=null: spawned.append(monster)
+		elif _summon_deferred:
+			_summon_waits.append({"owner":owner.get_instance_id(),"life":owner.life_id,"record":record,"point":p,
+				"arrived":arrived,"clock":SUMMON_RETRY_SECONDS,"left":SUMMON_WAIT_SECONDS})
 	return spawned
+
+## Whether the last _place_summon() failed only because the picture is not read yet.
+var _summon_deferred: bool = false
+
+func _place_summon(owner: TwilightMonster, record: Dictionary, p: Vector2) -> TwilightMonster:
+	var monster: TwilightMonster = world.MONSTER_SCENE.instantiate()
+	monster.position = world.monsters_root.to_local(p)
+	world.monsters_root.add_child(monster)
+	monster.global_position = p
+	_summon_deferred = false
+	if not monster.setup(record,world.player,world,world._monster_texture(record)):
+		_summon_deferred = str(monster.get_meta("patch523_spawn_hold",""))=="current523_view_deferred"
+		return null
+	monster.local_power = true
+	monster.home_position = owner.home_position
+	monster.collision_mask = 4
+	monster.aggro_remaining = 20.
+	monster.set_meta("summoned",true)
+	monster.died.connect(world._on_monster_died)
+	monster.player_hit.connect(world._on_player_hit)
+	monster.selected.connect(world._select_monster)
+	summons.append({"owner":owner.get_instance_id(),"monster":monster})
+	return monster
+
+## One setup a frame at most.
+func _drain_summon_waits(delta: float) -> void:
+	var tried: bool = false
+	for entry: Dictionary in _summon_waits.duplicate():
+		entry.clock -= delta
+		entry.left -= delta
+		var owner: TwilightMonster = instance_from_id(int(entry.owner)) as TwilightMonster
+		if entry.left<=0. or not is_instance_valid(owner) or owner.dead or owner.is_queued_for_deletion() or owner.life_id!=int(entry.life):
+			_summon_waits.erase(entry)
+			continue
+		if tried or entry.clock>0.: continue
+		tried = true
+		entry.clock = SUMMON_RETRY_SECONDS
+		var monster: TwilightMonster = _place_summon(owner,entry.record,entry.point)
+		if monster==null and _summon_deferred: continue
+		_summon_waits.erase(entry)
+		if monster!=null and (entry.arrived as Callable).is_valid(): entry.arrived.call(monster)
 
 func retire_summoned(monster: TwilightMonster) -> void:
 	for entry: Dictionary in summons.duplicate():
@@ -1532,6 +1573,8 @@ func retire_summoned(monster: TwilightMonster) -> void:
 	if is_instance_valid(monster): monster.queue_free()
 
 func _clear_summons(owner: int = -1) -> void:
+	for i: int in range(_summon_waits.size()-1,-1,-1):
+		if owner==-1 or int(_summon_waits[i].owner)==owner: _summon_waits.remove_at(i)
 	for i: int in range(summons.size()-1,-1,-1):
 		if owner!=-1 and int(summons[i].owner)!=owner: continue
 		var monster: Variant = summons[i].monster
@@ -1565,6 +1608,7 @@ func _process_step(delta: float) -> void:
 	if _preadmit_in_play or not _boss_prewarm_queue.is_empty(): _entry_work_step()
 	elif idle_prewarm_pending(): _idle_prewarm_step()
 	boss_director.tick(delta)
+	if not _summon_waits.is_empty(): _drain_summon_waits(delta)
 	_fill_remaining = maxf(0.0, _fill_remaining - delta)
 	_spawn_tokens = minf(STEADY_SPAWN_BURST, _spawn_tokens + delta * STEADY_SPAWNS_PER_SECOND)
 	var drain_started: int = FRAME_HITCH.now()

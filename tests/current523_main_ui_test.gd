@@ -200,7 +200,7 @@ func _run() -> void:
 		return
 	var read: Dictionary = PACK.read_descriptor(base.path_join("source523_pack.json"))
 	var addons: Dictionary = PACK.read_addons(base) if read.ok else {}
-	check(addons.has("ui"), "the installed pack carries the UI add-on")
+	check(read.ok and PACK.section_of(read.descriptor, addons, "ui") is Dictionary, "the installed pack carries the UI, itself or as an add-on")
 	check(read.ok and PACK.apply(PACK.selections(base, read.descriptor, addons)).ok, "installed pack applied")
 	HOST.refresh()
 	var selected: Dictionary = SELECTION.selected_pack()
