@@ -20,10 +20,13 @@
   },
   "lmref_8f6899574f18b892": {
    "name": "세인트 크로스",
-   "rows": "118064 OFF / 117714 ON (BuffClass 74332: Aura_Spell 14142 -> 118154). 118154 is the summoning itself and takes 4 신성석 each time (SpellMaterialType 182); the switch rows take none. Its own cadence and damage here stay TWILIGHT's: the node 874 it runs is not in the tables",
+   "rows": "118064 OFF / 117714 ON (BuffClass 74332: Aura_Spell 14142, Param3 1 = only when it can be cast) -> 118154: CastDelay 6000, with 41611 learned 4000 (SpellChangeCastGroup 644, RequiredChangeCastGroupSpellClassID), 4 신성석 (SpellMaterialType 182), TargetKind AttackableNPC within 4 cells; 2 cells around the target is the skill text's. The switch rows cost nothing and no row names a weapon. Damage and number of targets stay TWILIGHT's: the node 874 it runs is not in the tables, nor the crosses per shield grade (EquipSlotBonusGroup 462, 633)",
    "needs_rows": true,
    "keeps_proc": true,
-   "set": {"proc_items": {"신성석": 4}}
+   "aura": 14142,
+   "drop": ["proc_chance", "proc_cooldown"],
+   "upgrades": {"lmref_47b6351f414b7585": {"power": 72, "targets": 5}},
+   "set": {"trigger": "aura", "radius": 96, "proc_items": {"신성석": 4}, "desc": "켜 두면 4칸 안에 몬스터가 있을 때 6초마다 빛의 십자가가 나와 그 몬스터와 주변 2칸의 몬스터를 공격합니다. 한 번에 신성석 4개를 씁니다. 세인트 크로스(디바인)를 배우면 4초마다 나옵니다.", "runtime_desc": "켜 두면 4칸 안에 몬스터가 있을 때 6초마다 빛의 십자가가 나와 그 몬스터와 주변 2칸의 몬스터를 공격합니다. 한 번에 신성석 4개를 씁니다. 세인트 크로스(디바인)를 배우면 4초마다 나옵니다."}
   },
   "lmref_cbe6dc16cbba5463": {
    "name": "세인트 스톰",
