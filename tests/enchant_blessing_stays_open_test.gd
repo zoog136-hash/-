@@ -155,37 +155,40 @@ func _bless_once(world: Node, window: RefCounted, bless: String, want: bool) -> 
 			world.rng.seed = value
 			break
 	var logged: int = world.hud.log_history.size()
-	for i: int in 6: await _touch(start)
+	await _touch(start)
+	check(window.is_presenting() and window._presentation.get("beam", false), label + ": the original streak plays first")
+	check(world.hud.log_history.size() == logged, label + ": the log does not tell it under the streak: " + str(world.hud.log_history.slice(logged)))
+	# The others skip the streak (double_tap_skip_main_test) and press nothing.
+	for i: int in 5: await _touch(start)
 	check(not _review_shown(world.hud), label + ": no confirmation is asked")
 	check(int(world.inventory.get(bless, 0)) == scrolls - 1, "%s: six quick touches use one scroll (%d -> %d)" % [label, scrolls, int(world.inventory.get(bless, 0))])
-	check(window.is_presenting() and window._presentation.get("beam", false), label + ": the original streak plays first")
+	# Then its words stand in the middle and leave without any touch.
 	for i: int in range(900):
-		if window.result_screen().is_open(): break
+		if not window.banner_text().is_empty() or not window.is_open(): break
 		await process_frame
-	var screen: RefCounted = window.result_screen()
-	if not check(screen.is_open() and screen.is_waiting(), label + ": then the 강화 결과 screen: 결과 확인"): return
-	check(world.hud.log_history.size() == logged, label + ": the log does not tell it before the touch: " + str(world.hud.log_history.slice(logged)))
-	check(str(screen.result.text) == "축복 부여 " + label, "%s: its words are the client's (%s)" % [label, str(screen.result.text)])
-	await _touch(root.get_visible_rect().size * 0.5)
-	check(screen.is_revealed(), label + ": a touch shows the result")
-	await process_frame
-	check(world.hud.log_history.slice(logged).any(func(line: String) -> bool: return line.begins_with("축복 부여 " + ("성공" if want else "실패"))), label + ": then the log has it")
-	for i: int in range(600):
-		if screen.is_held(): break
-		await process_frame
-	var banner: Dictionary = screen._locate(screen._scene, screen._out, screen.P_POPUP + "/Set/EnChant_" + ("Success" if want else "Fail") + "/Text_Item")
+	var last: bool = before == 1 and want
+	check(not window.result_screen().is_open() and not window.is_presenting(), label + ": no 강화 결과 screen")
+	var lines: PackedStringArray = window.banner_text().split(" · ")
+	check(lines[0] == "축복 부여 " + label and lines.size() == (2 if want else 1), "%s: the client's words%s: %s" % [label, " and the effect" if want else "", str(lines)])
+	await _frames(20)
+	check(world.hud.log_history.slice(logged).any(func(line: String) -> bool: return line.begins_with("축복 부여 " + label) and line.ends_with(lines[-1] if want else "")), label + ": then the log has it, with the effect")
+	var banner: Dictionary = NamedTree.locate(window._scene, window._last_out, window.P_POPUP + "/Set/EnChant_" + ("Success" if want else "Fail") + "/Text_Item")
 	var node: Node2D = banner.player.source_nodes.get(banner.offset) if banner.get("ok", false) else null
 	var at: Vector2 = node.get_global_transform_with_canvas().origin / root.get_visible_rect().size if node != null else Vector2.ZERO
-	evidence["at " + label] = [str(at), screen.result.shown_rows, screen.result.get("problems", [])]
-	check(node != null and node.is_visible_in_tree() and absf(at.x - 0.5) < 0.1 and at.y > 0.1 and at.y < 0.85, "%s: the words are in the middle, where the 강화 result has them: %s" % [label, str(at)])
-	check((screen.result.get("problems", []) as Array).is_empty(), label + ": every effect layer plays")
-	await _shot("bless_" + str(want))
-	# Touches on the start button's place leave the result and use no other scroll.
-	for i: int in 6:
-		if not window.is_presenting(): break
-		await _touch(start)
-	if window.is_open(): await _touch(start)
-	check(not window.is_presenting() and int(world.inventory.get(bless, 0)) == scrolls - 1, label + ": touches that leave the result roll nothing")
+	evidence["at " + label] = [str(at), lines]
+	check(node != null and node.is_visible_in_tree() and absf(at.x - 0.5) < 0.1 and absf(at.y - 0.5) < 0.1, "%s: they are in the middle of the screen: %s" % [label, str(at)])
+	await _shot("bless_%s%s" % [want, "_last" if last else ""])
+	if not last:
+		# The next item can be picked while the words are still there.
+		var next: String = str(window._candidates[-1].target_id)
+		window.select_target(next)
+		check(window.selected() == next and not is_instance_valid(window._blocker) and not window.banner_text().is_empty(), label + ": the next item is picked under the words")
+		window.select_target("" if want else str(entry.target_id))
+	for i: int in range(300):
+		if window.banner_text().is_empty(): break
+		await process_frame
+	check(window.banner_text().is_empty() and window.is_open() == not last, label + ": the words leave by themselves" + (" and the window with them" if last else ""))
+	check(int(world.inventory.get(bless, 0)) == scrolls - 1, label + ": nothing else was used")
 	var blessed: Dictionary = world.item_instances.get(str(entry.instance_id), {})
 	check((str(blessed.get("bless_state", "")) == "blessed") == want, label + ": the item is " + ("blessed" if want else "kept as it was"))
 	if window.is_open():

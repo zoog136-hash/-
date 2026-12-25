@@ -9,6 +9,9 @@ const STATE=preload("res://tests/item_book_window_state.gd")
 var book: RefCounted
 
 func result_marker() -> String:return "ORIGINAL_ITEM_BOOK_CONTROLS_MAIN_RESULT"
+func pack_part_ran(source: String) -> bool:return not source.is_empty()
+func pack_part() -> String:return "original item book controls on actual Main"
+func pack_part_other() -> String:return ""
 
 ## Whether the detail offers to register this item: the Registration_On face
 ## bound to the bag's registration (renewal_inventory._tooltip_registration

@@ -246,7 +246,7 @@ func run() -> void:
 	var configured: Dictionary=screen.configure(controller._pack,hud)
 	var opened: Dictionary=screen.open(controller._coordinates,{"kind":"success","outcome":"success","text":"강화 성공","title":"체력 회복제","record":{},"from":0,"to":1,"rows":func() -> Array: return []},{}) if configured.get("ok",false) else configured
 	if opened.get("ok",false):
-		await frames(240)
+		await frames(40)
 		await measure("enchant_result",screen._scene,false)
 		screen.close()
 	else:

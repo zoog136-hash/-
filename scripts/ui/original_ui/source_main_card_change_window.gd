@@ -531,6 +531,7 @@ func _caution() -> Dictionary:
 	return {"ok":true}
 
 func _close_popup() -> Dictionary:
+	if popup in ["gacha","result"]:preload("res://scripts/ui/touch_guard.gd").hold(hud())
 	popup=""
 	return _stage()
 

@@ -291,6 +291,8 @@ static func chain(player: Node2D, first: String, then: String) -> void:
 	var speed: float=maxf(0.01,float(player.source_tree.get("action",{}).get("speed",1.0)))
 	var ref: WeakRef=weakref(player)
 	var tree: SceneTree=Engine.get_main_loop() as SceneTree
-	tree.create_timer(length/60.0/speed).timeout.connect(func() -> void:
+	var wait: SceneTreeTimer=tree.create_timer(length/60.0/speed)
+	player.set_meta(preload("res://scripts/ui/presentation_skip.gd").CLOCK,wait)
+	wait.timeout.connect(func() -> void:
 		var live: Variant=ref.get_ref()
 		if live!=null and is_instance_valid(live):live.play(then,false))

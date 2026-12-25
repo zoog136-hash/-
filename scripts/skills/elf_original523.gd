@@ -70,6 +70,7 @@ func healing(amount: int) -> int:
 
 func after_heal(skill: Dictionary) -> void:
 	if str(skill.get("id", "")) != NATURE: return
+	show(int(data()[NATURE].healed), "success", world.player.global_position)
 	var rule: Dictionary = data()[NATURE].water_life
 	if world.rng.randf() >= float(rule.chance): return
 	# Kept under the skill's own name: its icon, and it survives a reload.

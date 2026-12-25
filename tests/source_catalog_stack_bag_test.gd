@@ -160,8 +160,9 @@ func cash_water(world: Node) -> void:
 		if previous_instances.has(uid): continue
 		var item: Dictionary=world.item_instances[uid]
 		if item.get("name")==water and not world.growth.source523.recharge(item).is_empty(): issued+=1
-	check(issued==amount and int(world.inventory.get(water,0))==previous+amount,"actual shop package delivers each permanent large water as an identifiable unit beside old stock")
-	print("CATALOG_STACK_CASH ",box_id," original water #117304 units=",issued)
+	check(issued==0 and int(world.inventory.get(water,0))==previous+amount,"actual shop package adds each permanent large water to the count of the old stock")
+	check(world.growth.source523.plain_recharge(world,world._find_catalog_item_record(water)).get("amount")==1000,"and that stock is still usable")
+	print("CATALOG_STACK_CASH ",box_id," original water #117304 amount=",amount," entries=",issued)
 
 func original_bag() -> void:
 	root.size = Vector2i(2048,919)

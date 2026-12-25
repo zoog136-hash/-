@@ -316,6 +316,49 @@ static func select_spell_row(spell: Dictionary, stage: String, source_snapshot: 
 		"gameplay_admission":"existing_caller_only; no_spell_or_bonus_activation_by_visual_loader"}
 	return _selected(supplied,sprite,action,"spell_effect","lineagem_%s:spell:%d:%s" % [source_snapshot,int(native.ID),stage],reference,source_snapshot)
 
+## Selections of what a fight shows again and again. One reads the bank's
+## settings, the archive's stamp and the row's table (0.2 ms on a PC); it is
+## made again when the archive was opened anew (cache_generation), the cooked
+## pack or its index changed, or another row or context is given, as
+## event_pictures523.invoke_target does. Read only, so whoever draws it shares
+## its original rows instead of copying them for each picture.
+const KEPT_MOST: int = 128
+static var _kept: Dictionary = {} # key -> [row, context, selection]
+static var _kept_inputs: Array = []
+## Selections made from the tables (test counter).
+static var kept_selections: int = 0
+static func _kept_selection(key: String, row: Dictionary, context: Dictionary, make: Callable) -> Dictionary:
+	SOURCE.DEF.not_installed() # notices a replaced or removed archive
+	var generation: int = SOURCE.DEF.cache_generation()
+	var root: String = COOKED_STORE.root()
+	if _kept_inputs.size() != 4 or _kept_inputs[0] != generation or _kept_inputs[1] != raw_effects_in_play or _kept_inputs[2] != root or not is_same(_kept_inputs[3],cooked_domain_index):
+		_kept_inputs = [generation,raw_effects_in_play,root,cooked_domain_index]
+		_kept.clear()
+	var known: Variant = _kept.get(key)
+	if known is Array and known[0] == row and known[1] == context: return known[2]
+	kept_selections += 1
+	var selected: Dictionary = make.call()
+	# A row without a sprite for this stage stays without; any other refusal is asked again.
+	if not bool(selected.get("ok",false)) and selected.get("reason") != "current523_effect_sprite_field_absent": return selected
+	if _kept.size() >= KEPT_MOST: _kept.clear()
+	_lock(selected)
+	_kept[key] = [row.duplicate(true),context.duplicate(true),selected]
+	return selected
+
+static func _lock(value: Variant) -> void:
+	if not (value is Dictionary or value is Array) or value.is_read_only(): return
+	for child: Variant in (value.values() if value is Dictionary else value): _lock(child)
+	value.make_read_only()
+
+static func kept_invoke_effect(original_option: Dictionary, field: String, context: Dictionary = {}) -> Dictionary:
+	return _kept_selection("invoke:%s:%s:%s" % [original_option.get("ID"),field,context.get("sprite_group_turn",0)],original_option,context,select_invoke_effect.bind(original_option,field,context))
+
+static func kept_spell_row(spell: Dictionary, stage: String, context: Dictionary = {}) -> Dictionary:
+	return _kept_selection("spell:%s:%s" % [spell.get("ID"),stage],spell,context,select_spell_row.bind(spell,stage,"patch523",context))
+
+static func kept_weapon_critical(weapon_type: int, context: Dictionary = {}) -> Dictionary:
+	return _kept_selection("critical:%d" % weapon_type,{},context,select_weapon_critical.bind(weapon_type,context))
+
 static func select_invoke_effect(original_option: Dictionary, field: String, context: Dictionary = {}) -> Dictionary:
 	# The invoke owner has already admitted the event. This selects only its
 	# declared visual and never evaluates chance, damage or invoke conditions.

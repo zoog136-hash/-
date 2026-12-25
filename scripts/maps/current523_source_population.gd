@@ -19,6 +19,7 @@ const ROLE_BUILDS_PER_SPAWN: int = 1
 const MEMBER_VERIFIES_PER_SPAWN: int = 2
 const SP2_BANK = preload("res://scripts/resources/reference_sp2_bank.gd")
 const SP2_LOADER = preload("res://scripts/resources/sp2_background_loader.gd")
+const BOSS_VIEW = preload("res://scripts/monsters/current523_source_bank_view.gd")
 const HOTSPOTS = preload("res://scripts/maps/field_hotspots523.gd")
 const EFFECT_SELECTION = preload("res://scripts/resources/current523_source_effect_selection.gd")
 ## Spawn setups prepare cold original banks on worker threads (see
@@ -58,6 +59,12 @@ func _spawn_slot(slot: Dictionary) -> void:
 		FRAME_HITCH.count("spawn.background_pending")
 		_queue_retry(slot)
 		return
+	if slot.has("first_picture") and not slot.first_picture.step():
+		# A boss's first picture is still being parsed off the main thread.
+		slot.budget_deferred = true
+		slot.remaining = maxf(float(slot.get("remaining", 0.0)), 0.05)
+		_queue_retry(slot)
+		return
 	var frame: int = Engine.get_process_frames()
 	if not _budget_open(frame):
 		# A frame-budget deferral is not a failed floor search: no backoff.
@@ -77,9 +84,23 @@ func _spawn_slot(slot: Dictionary) -> void:
 	# view.roles > sp2.bank_load > sp2.parse 1.5 s on the main thread because
 	# this gate required SP2_LOADER.enabled.
 	_begin_bank_pace()
+	# Under a loading screen nobody sees that frame: the boss stands at once.
+	BOSS_VIEW.boss_spawn = str(slot.region.get("mode","normal")) == "boss"
+	# It waits once per appearance: after the wait (3 s at most) it stands, with a
+	# file that is still missing parsed here as before.
+	BOSS_VIEW.first_picture_ahead = BOSS_VIEW.boss_spawn and SP2_BANK.background_loading and not slot.has("first_picture") and not _loading_shown()
+	var random: int = world.rng.state if BOSS_VIEW.first_picture_ahead else 0
 	super._spawn_slot(slot)
+	BOSS_VIEW.boss_spawn = false
+	BOSS_VIEW.first_picture_ahead = false
 	_end_bank_pace()
 	slot.erase("background_wait")
+	slot.erase("first_picture")
+	if BOSS_VIEW.first_picture != null:
+		slot.first_picture = BOSS_VIEW.first_picture
+		BOSS_VIEW.first_picture = null
+		# This attempt only waits: the next one draws the same place and numbers.
+		world.rng.state = random
 	_spot_built = is_instance_valid(slot.get("monster")) or slot.has("patch523_spawn_hold")
 	if slot.get("patch523_spawn_hold") == "current523_view_deferred":
 		# Not a hold: the next attempt continues the same bank build.
@@ -316,7 +337,7 @@ func _drain_retry() -> void:
 	SP2_LOADER.poll()
 	while not _retry.is_empty() and tried < RETRY_PER_FRAME and _budget_open(Engine.get_process_frames()):
 		var slot: Dictionary = _retry.pop_front()
-		if slot.has("background_wait") and SP2_LOADER.pending(slot.background_wait):
+		if slot.has("background_wait") and SP2_LOADER.pending(slot.background_wait) or slot.has("first_picture") and not slot.first_picture.step():
 			waiting.append(slot)
 			continue
 		# A spot slot keeps its own rule here too: alone in its frame.
@@ -326,7 +347,10 @@ func _drain_retry() -> void:
 		slot.erase("background_wait")
 		slot.erase("retry_queued")
 		var occupant: Variant = slot.get("monster")
-		if (is_instance_valid(occupant) and not occupant.dead) or slot.has("patch523_spawn_hold") or not _zone_active(slot.region): continue
+		if (is_instance_valid(occupant) and not occupant.dead) or slot.has("patch523_spawn_hold") or not _zone_active(slot.region):
+			# The player left while a boss's first picture was read: let it go.
+			slot.erase("first_picture")
+			continue
 		# Retries (budget deferrals and the one-role-per-attempt original bank
 		# build) are spawn attempts too, so they share the steady respawn pace
 		# after the first fill: on the phone they bypassed it and ran ~5 setups
