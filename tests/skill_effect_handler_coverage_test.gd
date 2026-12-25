@@ -351,6 +351,9 @@ func cast_once(record: Dictionary) -> Dictionary:
 	if target.undead: target.monster_type = "언데드"
 	if float(resolved.get("reference_execute_below",0)) > 0: target.hp = int(target.max_hp * float(resolved.reference_execute_below) * 0.5)
 	var thp: int = target.hp
+	# 세인트 컨퓨즈 only lengthens the stuns its rows list: one is on the target.
+	var listed: Array = resolved.get("reference_extend_buffs", [])
+	if not listed.is_empty(): service.status.set_source_debuff(target, "listed", 5.0, {}, service.status.buff_identity(int(listed[0])))
 	world.selected_monster = target
 	world.hp = int(world._effective_max_hp() * 0.5)
 	world.mp = 0 if str(resolved.get("mode","")) == "convert" else maxi(world._effective_max_mp(), 100000)
@@ -383,7 +386,10 @@ func cast_once(record: Dictionary) -> Dictionary:
 	var out := {"cast":cast,"msg":str(world.hud.message_label.text),"changed":[]}
 	if is_instance_valid(target):
 		if thp - target.hp > 0 or target.dead: out.changed.append("damage")
-		if not service.status.debuffs.get(target.get_instance_id(),{}).get("sources",{}).is_empty(): out.changed.append("debuff")
+		var sources: Dictionary = service.status.debuffs.get(target.get_instance_id(),{}).get("sources",{}).duplicate()
+		if float(sources.get("listed",{}).get("remaining",0)) > 5.0: out.changed.append("longer_debuff")
+		sources.erase("listed")
+		if not sources.is_empty(): out.changed.append("debuff")
 		if target.stun_remaining > 0 or target.hold_remaining > 0 or target.fear_remaining > 0 or target.slow_remaining > 0 or target.bleed_remaining > 0 or target.silence_remaining > 0 or target.poison_remaining > 0: out.changed.append("status")
 		if service.invokes.contract.get("life_id", -1) == target.life_id: out.changed.append("contract")
 		if service.gunner.enemies.has(target.get_instance_id()): out.changed.append("cold_or_broken_buff")

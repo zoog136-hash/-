@@ -114,7 +114,6 @@ func clear() -> void:
 	stackable.clear()
 	original_procs.clear()
 	invokes.clear()
-	attack_forms.clear()
 	gunner.clear()
 	if progression.owner_ref!=null:progression.suspend()
 	if local_runtime.world != null: local_runtime.suspend()
@@ -151,7 +150,6 @@ func tick(delta: float) -> void:
 	elf_fire.tick(delta)
 	original_procs.tick(delta)
 	invokes.tick(delta)
-	attack_forms.tick(delta)
 	gunner.tick(delta)
 	stage = FRAME_HITCH.detail_next("skills.stackable", stage)
 	status.tick(delta)
@@ -2194,7 +2192,6 @@ func _deal_held_damage(skill: Dictionary, target: TwilightMonster, link_from: Ve
 	log_multi_hit(skill, target, logged_amount, critical)
 	if local_effect and is_instance_valid(target):
 		public_combat.contact(self, skill, target, maxi(0, health_before - int(target.hp)))
-		if skill.has("kill_mark523"): attack_forms.mark(skill, target)
 		if target.dead: PUBLIC_COMBAT.reset_on_kill(self, skill)
 	if not area_cast: _emit_verified_source_effect(skill, "impact", target.global_position, single_contact and target.hp < health_before)
 	if critical: _emit_verified_source_effect(skill, "critical", target.global_position)

@@ -347,6 +347,7 @@ func debuffs() -> void:
 	for target: TwilightMonster in [actor, npc]:
 		for index: int in 200:
 			world.rng.seed = 7000 + index
+			world.skill_cooldowns.clear() # 87008 CastDelay 1500
 			skills.approx_attack_spells(target, skills.attack_context("melee", false, true))
 			if skills.status.modifier(target, "pvp_damage_reduction") != 0.0: break
 		check(skills.status.modifier(target, "pvp_damage_reduction") == -10.0, "피어(임팩트) leaves its PvP reduction -10")
