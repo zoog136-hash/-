@@ -302,8 +302,10 @@ func bullets() -> void:
 	check(is_equal_approx(gunner.row_chance(GUNNER.GRAB, warded), 0.32), "60 MR: %s" % gunner.row_chance(GUNNER.GRAB, warded))
 	warded.magic_resistance = 500
 	check(is_equal_approx(gunner.row_chance(GUNNER.GRAB, warded), 0.275), "never below its minimum")
-	warded.monster_level = 70
-	check(is_equal_approx(gunner.row_chance(GUNNER.STUN, warded), 0.70) and is_equal_approx(gunner.row_chance(GUNNER.HORROR, warded), 0.50), "스턴 and 호러 by level, up to their maximum: %s %s" % [gunner.row_chance(GUNNER.STUN, warded), gunner.row_chance(GUNNER.HORROR, warded)])
+	# By level: SpellHitProbabilityMultiplier %p (스턴 3, 호러 5) for each level.
+	for case: Array in [[70, 0.70, 0.70], [88, 0.70, 0.50], [90, 0.65, 0.40], [95, 0.50, 0.15], [110, 0.20, 0.0]]:
+		warded.monster_level = case[0]
+		check(is_equal_approx(gunner.row_chance(GUNNER.STUN, warded), case[1]) and is_equal_approx(gunner.row_chance(GUNNER.HORROR, warded), case[2]), "스턴 and 호러 at 90 against %d: %s %s" % [case[0], gunner.row_chance(GUNNER.STUN, warded), gunner.row_chance(GUNNER.HORROR, warded)])
 	# 캔슬레이션 takes good, cancellable buffs only.
 	know([GUNNER.MAGIC, GUNNER.CANCEL])
 	var target: TwilightMonster = spawn(Vector2(150, 0))

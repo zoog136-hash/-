@@ -230,5 +230,5 @@ func _stroke(rule: Dictionary, target: TwilightMonster) -> void:
 		return
 	service.deal_damage(hit, target, Vector2.INF, true)
 	if not is_instance_valid(target) or target.dead: return
-	if world.rng.randf() < float(rule.cancel.chance): world.patch523_npc_spells.extensions.dispel_reference_target(target, rule.cancel.groups.map(func(group: float) -> int: return int(group)))
+	if world.rng.randf() < service.Status.row_chance(service.catalog.source523.level_rows(int(rule.cancel.spell)), float(rule.cancel.chance), target, world): world.patch523_npc_spells.extensions.dispel_reference_target(target, rule.cancel.groups.map(func(group: float) -> int: return int(group)))
 	if _enabled(OVERHEAT): add_heat(target, int(rule.heat))

@@ -5,6 +5,7 @@ const OWNER := "lmref_7960b239328179c9"
 const AREA := {"shape":"self_circle", "radius":144.0, "targets":4}
 const WINDOW := 5.8
 const SLOW := {"id":OWNER,"status":"slow","status_chance":0.4}
+const SLOW_SPELL := 107823
 
 var active := false
 var _elapsed := 0.0
@@ -12,6 +13,7 @@ var _last_second := 0
 var _name := ""
 var _map := ""
 var _mark: Dictionary = {}
+var _slow: Dictionary = SLOW
 var _roll := RandomNumberGenerator.new()
 
 func clear() -> void:
@@ -27,6 +29,7 @@ func start(service, skill: Dictionary, victims: Array) -> void:
 	if not prerequisite.is_empty():
 		var passive: Dictionary = service.catalog.record_for(prerequisite)
 		if not passive.is_empty() and service.catalog.owned(passive): _mark = service.catalog.resolve(passive)
+	_slow = SLOW.merged(service.catalog.source523.level_rows(SLOW_SPELL))
 	_name = str(skill.name)
 	_map = service.world.active_map_id
 	_elapsed = 0.0
@@ -61,9 +64,9 @@ func _pulse(service, victims: Array, mark_due: bool) -> void:
 		if not is_instance_valid(target) or target.dead or target.is_queued_for_deletion(): continue
 		if mark_due and not _mark.is_empty():
 			marked = service.apply_thunder_mark(_mark,target,true) or marked
-		# 107823 uses the existing local approximate skill resistance policy.
-		# The source level flag and coefficient alone do not specify a formula.
-		if service.status.can_affect(SLOW,target) and _roll.randf() < service.status.chance(SLOW,target,service.world):
+		# 107823 uses the existing local approximate skill resistance policy,
+		# with the level step of its own rows (status_service.level_bonus).
+		if service.status.can_affect(_slow,target) and _roll.randf() < service.status.chance(_slow,target,service.world):
 			var duration := 10.0
 			if target.is_boss: duration *= float(service.status.rules.get("boss_duration_factor",0.35))
 			target.apply_urakan_slow(duration)

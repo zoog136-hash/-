@@ -28,6 +28,16 @@ func cases() -> void:
 		var target: TwilightMonster = spawn(Vector2(40, 0))
 		target.set("poison_resistance", 0)
 		var landed: float = 0.38 * skills.status.chance(catalog.resolve(catalog.record_for("베놈 마스터리")), target, world)
+		# 6233, and 66271 of the 데스티니: Multiplier %p for each level (ByLevel), at most Max.
+		var spell: int = 66271 if destiny else 6233
+		var venom: Dictionary = catalog.resolve(catalog.record_for("베놈 마스터리"))
+		var own_level: int = target.monster_level
+		check(read_value(spell, "SpellHitProbabilityByLevel") == 1, "%d is by level" % spell)
+		for difference: int in [-20, -5, 0, 5, 30]:
+			target.monster_level = world.level - difference
+			var expected: float = clampf((read_value(spell, "SpellHitProbabilityBase") + read_value(spell, "SpellHitProbabilityMultiplier") * 10000.0 * difference) / 1000000.0, 0.0, read_value(spell, "SpellHitProbabilityMax") / 1000000.0)
+			check(is_equal_approx(skills.status.chance(venom, target, world), expected), "%+d levels: %s" % [difference, expected])
+		target.monster_level = own_level
 		var poisoned: int = 0
 		var spans: Array = []
 		for i: int in 3000:

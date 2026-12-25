@@ -556,6 +556,8 @@ func dark_blade() -> void:
 		t.check(reach == world._current_attack_range_cells() and reach < 8, "%s: %d cells with the skill OFF as without it" % [weapon, reach])
 		t.arrange([BLADE], weapon)
 		var far: TwilightMonster = t.spawn(at(7))
+		# Above the maximum, any stat update in between would count as spent MP.
+		world.mp = world._effective_max_mp()
 		var mp: int = world.mp
 		var hits: int = skills.event_counts.get(str(t.record(BLADE).id), 0)
 		var landed: bool = false

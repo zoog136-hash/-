@@ -138,6 +138,19 @@ func shout_chances() -> void:
 	evidence["600 bursts"] = seen
 	rate_near(seen.exposed, 600, base, "무방비")
 	rate_near(seen.slowed, 600, spell(99871, "SpellHitProbabilityBase") / 1000000.0, "슬로우")
+	# SpellHitProbabilityByLevel: Multiplier %p for each level, within Min and Max.
+	var own_level: int = foe.monster_level
+	for part: Dictionary in catalog.resolve(catalog.record_for(SHOUT)).approx_pc_area_after_buff.parts:
+		for node: Dictionary in part.nodes:
+			if str(node.effect) != "debuff": continue
+			var row: int = 99871 if float(node.modifiers.get("source_move_decrease_pct", 0.0)) > 0.0 else 99011
+			var rolled: Dictionary = node.merged({"status_chance":node.hit_chance})
+			for difference: int in [-20, -5, 0, 5, 30]:
+				foe.monster_level = world.level - difference
+				var expected: float = clampf(spell(row, "SpellHitProbabilityBase") / 1000000.0 + spell(row, "SpellHitProbabilityMultiplier") / 100.0 * difference, maxf(0.0, spell(row, "SpellHitProbabilityMin") / 1000000.0), spell(row, "SpellHitProbabilityMax") / 1000000.0)
+				var rate: float = skills.status.chance(rolled, foe, world) if node.has("status") or node.has("resistance") else skills.status.row_chance(node, float(node.hit_chance), foe, world)
+				check(spell(row, "SpellHitProbabilityByLevel") == 1 and is_equal_approx(rate, expected), "%d at %+d levels: %s of %s" % [row, difference, rate, expected])
+	foe.monster_level = own_level
 	# SpellHitProbabilityMin holds against a high resistance, immunity does not give way.
 	foe.silence_resistance = 90
 	seen = bursts(foe, 400)
