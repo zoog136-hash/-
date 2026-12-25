@@ -175,6 +175,7 @@ func settle(label: String) -> void:
 		if window.result_screen()!=null and window.result_screen().is_open():await touch(Vector2(1000,450))
 		else:await process_frame
 	check(not window.is_presenting(),label+": the result can be left")
+	await preload("res://tests/support/touch_calm.gd").wait(self)
 
 func scroll_rolls(id: int, bless: int, native: bool) -> void:
 	var key: String="%d:%d" % [id,bless]

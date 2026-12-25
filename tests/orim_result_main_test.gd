@@ -361,10 +361,14 @@ func failed_screen(how: String, before: Dictionary, picture: String) -> void:
 		ck(not window.can_go_on(),"a failed run's screen holds at first")
 		await tap_at(FREE)
 		ck(shown_result(),"an early touch does not close it")
+		# The game itself saves the closed run under the screen: wait for that,
+		# so that a changed save below could only come from the taps.
+		var closed: int=Time.get_ticks_msec()+20000
+		while Time.get_ticks_msec()<closed and not play.state.active.is_empty():await process_frame
 		if shown_result():window._scene.set_process(true)
 		await preload("res://tests/support/touch_calm.gd").wait(self)
 		if ck(not window.can_go_on(),"its clip still plays"):
-			var skipped: Dictionary=await DOUBLE_TAP.skip(self,w,window,FREE)
+			var skipped: Dictionary=await DOUBLE_TAP.skip(self,w,window,FREE,true)
 			ck(DOUBLE_TAP.good(skipped) and shown_result(),"two quick taps end its clip and do not close it: "+str(skipped))
 			await preload("res://tests/support/touch_calm.gd").wait(self)
 	await until_touchable()
