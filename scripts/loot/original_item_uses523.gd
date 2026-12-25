@@ -504,15 +504,11 @@ static func pvp_status_levels(world: Node) -> int:
 		if int(INSIGHTS[id][0]) == stage: return int(profile_id(id).get("levels", 0))
 	return 0
 
-static func _use_insight(world: Node, use: Dictionary) -> Dictionary:
-	var stage: int = int(state_of(world).get("insight", 0))
-	if stage >= int(use.rule.stage): return _refuse("선각자의 깨달음 %d단계 적용 중 · 아이템 보존" % stage)
-	if stage < int(use.rule.stage) - 1: return _refuse("선각자의 깨달음 %d단계 필요 · 아이템 보존" % (int(use.rule.stage) - 1))
-	var state: Dictionary = state_of(world).duplicate(true)
-	state["insight"] = int(use.rule.stage)
-	var result: Dictionary = _commit(world, use, {"item_state":state}, true)
-	if result.ok: result["message"] = "선각자의 깨달음 %d단계 · PVP 스킬 성공 가상 레벨 +%d" % [int(use.rule.stage), int(use.rule.levels)]
-	return result
+## Refused and kept: no original skill's success reads a caster level, and no
+## original row turns one into a chance, so a read book would only be lost
+## (2026-12-25). A stage saved before stays; status_caster_level still adds it.
+static func _use_insight(_world: Node, _use: Dictionary) -> Dictionary:
+	return _refuse("아직 사용할 수 없는 아이템입니다")
 
 # --- 영웅 변신 주문서 --------------------------------------------------------
 

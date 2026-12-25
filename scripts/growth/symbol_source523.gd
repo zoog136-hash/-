@@ -4,6 +4,18 @@ const NATIVE_FIELDS = preload("res://scripts/loot/current523_native_fields.gd")
 const PATH = "res://data/growth/symbol_source523.json"
 const Combat = preload("res://scripts/growth/symbol_combat.gd")
 const CommonSource = preload("res://scripts/resources/current523_definition_rows.gd")
+## DescData_Korean 1647413, the name of InvokeOption 15333.
+const VEIL_NAME = "실렌의 장막"
+## UIBonusTypeView.ValuePrefixDescID -> DescData_Korean: 109832 is "-", 0 none,
+## every other prefix of a symbol option "+" (64642).
+const PLUS_PREFIX = 64642
+const MINUS_PREFIX = 109832
+## UISymbolAbsoluteDesc: SymbolTypeID -> Grade -> its DescData_Korean sentence
+## (81 그랑카인 644611 / 646151 / 646161, 54 마프르 805172).
+const ABSOLUTE_SENTENCES = {
+	81:{1:"스턴 상태 대미지 리덕션+5", 2:"원거리 연사 대미지 리덕션+5", 3:"아머 브레이크 피해량 감소 18%"},
+	54:{4:"스턴 적중 +5%"},
+}
 var data: Dictionary = {}
 
 func _init() -> void:
@@ -210,33 +222,63 @@ func options_text(id: String, stage: int, grades: Array = []) -> Array[String]:
 			result.append("절대 %d: %s · %s" % [grade,option_text(detail),"미적용" if off else "적용" if grades.has(grade) and detail.status=="applied" else "미개방" if detail.status=="applied" else "미적용"])
 	return result
 
+## One option as the original client writes it: the UIBonusTypeView name, its
+## value prefix ("+", "-" for AC, none for e.g. 물약 쿨타임 감소) and the value in
+## the unit's scale ("물약 회복률 +1%", "물리 방어력(AC) -1"). A TrueFalse option
+## is its name alone, an invoke option names what it invokes. PvP options keep
+## their original name: they count against AI users only.
 func option_text(detail: Dictionary) -> String:
-	var label: String = str(detail.get("display_name",detail.description.get("Description",detail.bonus_type.Name)))
-	var policy: String=str(detail.get("local_policy",""))
-	var converted: bool=not policy.is_empty()
-	var estimated: bool=policy.begins_with("estimate:")
-	var pvp_only: bool=policy=="original_pvp_only"
-	if converted and not pvp_only: label=label.replace("PVP","PVE").replace("PvP","PvE")
-	if label.is_empty():label="아머 브레이크 피해 감소"
-	# The configurable mark sits in parentheses so release screens drop it
-	# with the "자체 근사" part (release_text.gd PROVENANCE_PARENS / PART_WORDS).
-	var note: String=" · 자체 근사(설정 가능)" if estimated else " · 기존 단독플레이 처리" if converted else ""
-	if converted and str(detail.bonus_type.Name).contains("PVP") and not estimated:note=" · PvP 전용(AI 유저 대상)" if pvp_only else " · 원본 PVP → 단독플레이 PVE"
-	if estimated and not Combat.estimates():note+=" · 꺼짐"
-	if estimated and str(detail.bonus_type.Name).contains("ScaleForArmorBreak"):return label+" +%s%%" % str(detail.effects.values()[0])+note
-	if detail.bonus_type.Name == "HPIntervalBonus" and not detail.get("nested_intervals",[]).is_empty():
-		var interval: Dictionary = detail.nested_intervals[0]
-		return "HP %s%% 이하 피해량 감소 +%s%%" % [str(interval.row.High),str(float(interval.bonus.Value)/10000.0)]
+	var kind: String = str(detail.bonus_type.Name)
+	var label: String = str(detail.get("display_name",detail.description.get("Description",kind)))
+	if kind == "InvokeOption": label = str(detail.description.get("Description","발동:"))+" "+VEIL_NAME
+	if kind == "DamageReductionForSpecialDebuff" and detail.get("application_target",{}).get("Name") == "Stun": label = "스턴 "+label
+	if label.is_empty(): label = "아머 브레이크 피해 감소"
+	if kind == "AttackedMeleeMagicDamageScaleForArmorBreak": return label+_estimate_note([detail])
 	var value: float = float(detail.bonus.Value)
 	var suffix: String = ""
-	if detail.bonus_type.Name=="AttackedMeleeMagicDamageScaleForArmorBreak": return label
-	match str(detail.unit.Name):
-		"Percentage": value /= 10000.0; suffix = "%"
-		"ValuePercent": suffix = "%"
-		"Value", "TrueFalse": pass
-		"Weight": value /= 100.0
-		_: return label+" · 세부 효과 확인 중"
-	return "%s %s%s%s%s%s" % [label,"+" if value>=0 else "",str(value),suffix," · 조건부 효과" if int(detail.bonus.BonusApplicationTypeID)!=0 and detail.status!="applied" else "",note]
+	if kind == "HPIntervalBonus" and not detail.get("nested_intervals",[]).is_empty():
+		value = float(detail.nested_intervals[0].bonus.Value)/10000.0
+		suffix = "%"
+	else:
+		match str(detail.unit.Name):
+			"Percentage": value /= 10000.0; suffix = "%"
+			"ValuePercent": suffix = "%"
+			"Value": pass
+			"TrueFalse": return label+_estimate_note([detail])
+			"Weight": value /= 100.0
+			_: return label+" · 세부 효과 확인 중"
+	var prefix_id: int = int(detail.bonus_type.get("ValuePrefixDescID",PLUS_PREFIX))
+	var prefix: String = "" if prefix_id == 0 else "-" if prefix_id == MINUS_PREFIX else "+"
+	if value < 0.0:
+		value = -value
+		prefix = "+" if prefix == "-" else "-"
+	var number: String = str(int(value)) if is_equal_approx(value,roundf(value)) else String.num(value,2)
+	return "%s %s%s%s%s%s" % [label,prefix,number,suffix," · 조건부 효과" if int(detail.bonus.BonusApplicationTypeID)!=0 and detail.status!="applied" else "",_estimate_note([detail])]
+
+## The mark of a configurable TWILIGHT estimate. It sits in parentheses so
+## release screens drop it with the "자체 근사" part (release_text.gd
+## PROVENANCE_PARENS / PART_WORDS); only developer builds show it.
+static func _estimate_note(details: Array) -> String:
+	for detail: Dictionary in details:
+		if str(detail.get("local_policy","")).begins_with("estimate:"):
+			return " · 자체 근사(설정 가능)"+("" if Combat.estimates() else " · 꺼짐")
+	return ""
+
+## The rows of one 절대 옵션 grade in the original order. SymbolAbsoluteBonusView
+## has one row per option (UIPriority) and only the first carries the price.
+## The grades named in UISymbolAbsoluteDesc are shown as that one sentence.
+func absolute_lines(id: String, grade: int) -> Array[String]:
+	var options: Array = absolute(id,grade).get("options",[]).duplicate()
+	var lines: Array[String] = []
+	if options.is_empty(): return lines
+	var sentence: String = str(ABSOLUTE_SENTENCES.get(int(data.emblems[id].get("definition",{}).get("ID",0)),{}).get(grade,""))
+	if not sentence.is_empty(): return [sentence+_estimate_note(options)]
+	options.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+		var first: int = int(a.row.get("UIPriority",0))
+		var second: int = int(b.row.get("UIPriority",0))
+		return first < second if first != second else int(a.row.ID) < int(b.row.ID))
+	for detail: Dictionary in options: lines.append(option_text(detail))
+	return lines
 
 func item_key(id: int) -> String:
 	return "m523:item:"+str(id)

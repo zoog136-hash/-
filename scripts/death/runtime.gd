@@ -412,7 +412,11 @@ func quote_slot(kind: String) -> Dictionary:
 	var offer: Dictionary = source.slot_offers[kind]
 	var owned: int = int(state.get("slot_expansions",{}).get(kind,0))
 	if owned+int(offer.amount) > int(policy.get("maximum_slot_expansions",45)): return fail("자체 정책의 슬롯 확장 한도입니다")
-	if int(world.inventory.get("다이아",0)) < int(offer.cost): return fail("다이아가 부족합니다")
+	if int(world.inventory.get("다이아",0)) < int(offer.cost):
+		# The row still names what it would buy and for how much.
+		var short: Dictionary = fail("다이아가 부족합니다")
+		short.merge({"amount":int(offer.amount),"cost":int(offer.cost)})
+		return short
 	return {"ok":true,"kind":kind,"cost":int(offer.cost),"amount":int(offer.amount),"revision":state.revision,"purchase_id":int(offer.purchase_id),"message":""}
 
 func expand_slot(request: Dictionary) -> Dictionary:

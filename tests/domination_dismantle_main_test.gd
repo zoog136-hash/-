@@ -4,6 +4,7 @@ const Dismantle=preload("res://scripts/domination/domination_stone_dismantle.gd"
 const QA=preload("res://tests/qa_class_selection.gd")
 const Supply=preload("res://scripts/loot/patch523_item_inventory.gd")
 const PRESENCE=preload("res://tests/pack_presence.gd")
+const ORIGIN={"kind":"twilight_debug_catalog","initial_level_origin":"twilight_debug_default_zero"}
 const MARKER="DOMINATION_DISMANTLE_RESULT"
 const EXTENDED=preload("res://scripts/ui/original_ui/source_extended_scene_pack.gd")
 const WINDOW=preload("res://scripts/ui/original_ui/source_main_domination_stone_window.gd")
@@ -11,13 +12,12 @@ var checks:=0
 var failures: Array[String]=[]
 var window: RefCounted
 var world: Node
+## The Tab_Dismantle record of add-on a9 is installed; the fusion needs none.
+var whole: bool=false
 
 func _initialize() -> void:
 	if PRESENCE.absent(self,MARKER,"dismantling owned stones on actual Main"):return
-	if EXTENDED._extra_file(WINDOW.TAB_DISMANTLE,WINDOW.DISMANTLE_FILES[WINDOW.TAB_DISMANTLE]).is_empty():
-		print(MARKER," ",JSON.stringify(PRESENCE.skipped({"checks":0,"failures":[]},false,"the Tab_Dismantle record of add-on a9")))
-		quit(0)
-		return
+	whole=not EXTENDED._extra_file(WINDOW.TAB_DISMANTLE,WINDOW.DISMANTLE_FILES[WINDOW.TAB_DISMANTLE]).is_empty()
 	if OS.get_environment("TWILIGHT_DISPOSABLE_DOMINATION_TEST")!="1":
 		printerr("Disposable profile required")
 		quit(2)
@@ -82,8 +82,9 @@ func _run() -> void:
 		world.field_population.set_process(false)
 		world._clear_monsters()
 		world.level=93
-		await exercise()
-	print(MARKER," ",JSON.stringify({"checks":checks,"failures":failures}))
+		if whole:await exercise()
+		else:await fuse_then_equip(world.domination_stones,world.hud,ORIGIN,9)
+	print(MARKER," ",JSON.stringify(PRESENCE.partial({"checks":checks,"failures":failures},whole,"dismantling: the Tab_Dismantle record of add-on a9")))
 	world.queue_free()
 	await process_frame
 	quit(0 if failures.is_empty() else 1)
@@ -112,7 +113,7 @@ func exercise() -> void:
 			if amount==0:events+=1
 		elif amount==int(row.merge_price) and amount>0:eligible+=1
 	check(eligible==45 and events==45,"normal and event rows")
-	var origin: Dictionary={"kind":"twilight_debug_catalog","initial_level_origin":"twilight_debug_default_zero"}
+	var origin: Dictionary=ORIGIN
 	check(not Supply.stage(world,[grant(338011,1)],origin).ok,"event variant not issued")
 	if not check(Supply.commit(world,[grant(323353,9),grant(323543,1),grant(323693,1)],origin),"grant stones"):return
 	var owned: Array=r.bag_stones()
@@ -209,8 +210,8 @@ func exercise() -> void:
 
 ## The odds popup belongs to the registered stones, and a result left without
 ## 확인 does not hold the 지배석 tab.
-func fuse_then_equip(r: RefCounted, h: Node, origin: Dictionary) -> void:
-	if not check(Supply.commit(world,[grant(323353,7)],origin),"stones to fuse"):return
+func fuse_then_equip(r: RefCounted, h: Node, origin: Dictionary, stones: int=7) -> void:
+	if not check(Supply.commit(world,[grant(323353,stones)],origin),"stones to fuse"):return
 	if not await open_stones(h):return
 	if window._tab!="fusion" and not await click("_select_tab",["fusion"]):return
 	var free: Array=range(window._inventory_stones.size()).filter(func(at: int) -> bool:return not window._inventory_stones[at].locked).slice(0,5)
@@ -221,12 +222,48 @@ func fuse_then_equip(r: RefCounted, h: Node, origin: Dictionary) -> void:
 	await click("_fusion_remove",[4])
 	check(window._fusion.size()==4 and not is_instance_valid(window._popup),"another selection puts the old odds away")
 	var count: int=r.bag_stones().size()
-	if not await click("_merge"):return
+	var cost: int=r.merge_cost()
+	var price: Dictionary=window._locate(window._scene,window._last_out,window.P_FUSION+"Nd_Btn_Fusion/Btn_Fusion/Normal/Label_Amount")
+	var label: Node=price.player.source_nodes[price.offset]
+	check(cost==1000000 and label.is_visible_in_tree() and "".join(label.get_meta("source_text").source_lines)=="1,000,000","the original price is on the button")
+	var start: Dictionary=window._locate(window._scene,window._last_out,window.P_FUSION+"Nd_Btn_Fusion/Btn_Fusion/Normal/Label")
+	check(start.player.source_nodes[start.offset].position.x==61.0,"합성 시작 stands beside the price, as authored")
+	world.gold=cost-1
+	check(world._save_game(true)==OK,"saved before the refusals")
+	var before:=snapshot()
+	if not await click("_merge_requested"):return
+	check(h.get_node_or_null("Root/TwilightConfirmation")==null and str(h.message_label.text)=="아데나가 부족합니다." and snapshot()==before,"short of adena: refused, nothing used: "+str(h.message_label.text))
+	world.gold=cost*2+7
+	check(world._save_game(true)==OK,"saved with the price in hand")
+	before=snapshot()
+	if not await click("_merge_requested"):return
+	if not await answer(h,"cancel_button"):return
+	check(snapshot()==before and window._fusion.size()==4,"취소 uses nothing")
+	world.source_save_blocked=true
+	if not await click("_merge_requested"):return
+	if not await answer(h,"confirm_button"):return
+	check(snapshot()==before and window._fusion.size()==4 and window._result.is_empty(),"a refused save keeps stones and adena: "+str(h.message_label.text))
+	world.source_save_blocked=false
+	if not await click("_merge_requested"):return
+	if not await answer(h,"confirm_button"):return
 	await frames(10)
+	check(world.gold==cost+7,"paid once: %d"%world.gold)
 	if not check(not window._result.is_empty() and r.bag_stones().size()==count-3,"four become one"):return
+	var made: String=str(window._result.instance_id)
+	world._load_game(true)
+	await frames(3)
+	check(world.gold==cost+7 and world.item_instances.has(made) and r.bag_stones().size()==count-3,"the merge and its price are saved together")
 	if not await click("_select_tab",["power"]):return
 	if not await click("_stone_tapped",[0]):return
 	var pick: int=range(window._inventory_stones.size()).filter(func(at: int) -> bool:return not window._inventory_stones[at].locked)[0]
 	var id: String=window._inventory_stones[pick].instance_id
 	await click("_inventory_pressed",[pick])
 	check(str(r.slot(0).get("instance_id",""))==id,"the tapped stone is worn right after a fusion")
+
+## Touches a button of the 합성 question.
+func answer(h: Node, part: String) -> bool:
+	var dialog: Control=h.get_node_or_null("Root/TwilightConfirmation")
+	if not check(dialog!=null,"합성 asks first"):return false
+	await tap(dialog.get(part))
+	await frames(3)
+	return check(h.get_node_or_null("Root/TwilightConfirmation")==null,part+" closes the question")

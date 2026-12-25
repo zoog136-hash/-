@@ -36,10 +36,30 @@ const FRAME_HITCH=preload("res://scripts/boot/frame_hitch_log.gd")
 const PACK_VERSION=preload("res://scripts/ui/original_ui/source_ui_pack_version.gd")
 const REOPEN_SECONDS: float=2.0
 const RELEASE_PROJECT_NODES_PER_FRAME: int=64
+## UIStaticTextData_Korean SYMBOL_ALL\ND_BUTTON\BTN_UPGRADE\DISABLED\LABEL (the
+## scene's own text is an older "제 작").
+const UPGRADE_LABEL="문양 강화"
+## UIStaticTextData_Korean SYMBOL_POPUP_HELP\ND_POPUP_HELP\ND_TEXT\LABEL_<n>:
+## the lines whose text in the scene is older.
+const HELP_TEXTS: Dictionary={
+	"Nd_Text/Label_1":"1. 축복 포인트로 문양을 강화할 수 있습니다.",
+	"Nd_Text/Label_2":"2. 강화는 '1회 강화' 와 '5회 강화' 중 선택하여 강화할 수 있습니다.",
+	"Nd_Text/Label_3":"3. '확률 변경' 기능을 사용하여 강화 확률을 변경할 수 있습니다.",
+	"Nd_Text/Label_4":"4. '5회 강화' 시 변경된 확률은 무시되며 기본 확률로 강화됩니다.",
+	"Nd_Text/Label_4_1":"   ※ 기본 확률은 각 강화 단계에서 확률 변경전 표시되는 확률입니다.",
+	"Nd_Text/Label_6":"6. 문양의 강화 단계에 따라 옵션을 획득할 수 있습니다.",
+	"Nd_Text/Label_7":"7. 초기화 시 강화에 사용한 축복 포인트는 모두 돌려받습니다.",
+	"Nd_Text/Label_8":"8. 문양을 30단계까지 완성하면 '절대 옵션'을 강화할 수 있습니다.",
+	"Nd_Text/Label_9":"9. '절대 옵션'은 축복 포인트(정해진 확률), 축복의 열쇠(확정)로 강화할 수 있습니다.",
+	"Nd_Text/Label_10":"10. 문양을 30단계까지 완성하면 '강화 초기화' 기능을 사용할 수 없습니다.",
+}
 var selected: String="eva"
 var _next_spec: Dictionary={}
 var _shown_spec: Dictionary={}
 var _shown_options: Array=[]
+## The option texts of each god: they change only with the definitions.
+var _wording: Dictionary={}
+var _wording_of: Array=[]
 var _option_views: Dictionary={}
 var _option_scroll: String=""
 var _reveal_stages: Array[int]=[]
@@ -210,7 +230,12 @@ func _spec() -> Dictionary:
 	# state this window does not have. Taking touches there they caught the taps
 	# on 강화 초기화 and overwrote the saved record.
 	for unused: String in ["Btn_Save","Btn_Repair"]:spec["Nd_Button/"+unused]={"exclude":true}
-	spec["Nd_Button/Btn_Reset/Disabled/Label_Complete"]={"visible":done}
+	spec["Nd_Button/Btn_Upgrade/Disabled/Label"]={"role":"source_text","text":UPGRADE_LABEL}
+	# A finished symbol shows Nd_Clear in the place of 강화 초기화. The scene also
+	# keeps the older Label_Complete inside the button (the only one of the two
+	# in SYMBOL_ALL02): both together were unreadable.
+	spec["Nd_Button/Btn_Reset"]["visible"]=not done
+	spec["Nd_Button/Btn_Reset/Disabled/Label_Complete"]={"visible":false}
 	spec["Nd_Button/Btn_Probability"]={"activate":Callable(self,"_probability")}
 	spec["Nd_Button/Btn_Probability/Disabled"]={"visible":false}
 	spec["Btn_HelpBox"]={"activate":Callable(self,"_help")}
@@ -340,7 +365,8 @@ func _update_progress_bindings() -> bool:
 ## (stage) ascending, then SymbolBonus.UIPriority within a stage, then the
 ## table ID. The cache lists them by table ID, which interleaves the stage
 ## groups (e.g. 아인하사드: ... 27, 30, 3, 6, 9, 12, 18 ...). Label_Num is the
-## original SymbolEnchant.UIText of that stage (blank for 1~2단계); a row is
+## original SymbolEnchant.UIText of that stage (blank for 1~2단계) and
+## Label_Buff the option alone, as in the scene ("Ⅷ" / "물약 회복량 2%"); a row is
 ## lit (Nd_On) once the stage reaches its Enchant. 미해석: every god has 30
 ## UIPriority 0 rows (one per stage 1~30, e.g. 아인하사드의 축복 충전 보너스
 ## +3 each). No table or UI text available here says whether the client
@@ -350,31 +376,44 @@ func _update_progress_bindings() -> bool:
 ## and "근사" part rules); developer builds keep it.
 func _option_rows(runtime: Object, stage: int, grades: Array) -> Array:
 	var rows: Array=[]
-	var native: Dictionary=runtime.source523.data.get("emblems",{}).get(selected,{})
-	for detail: Dictionary in stage_option_order(native.get("normal",[])):
-		var at: int=int(detail.row.Enchant)
-		var on: bool=stage>=at
-		var text: String="%d단계 %s" % [at,runtime.source523.option_text(detail)]
-		var numeral: String=runtime.source523.stage_text(at)
-		rows.append({"member":ROW,"spec":_row_spec(on,false,numeral,text,{})})
+	var words: Dictionary=_words(runtime.source523)
+	for line: Array in words.stages:
+		rows.append({"member":ROW,"spec":_row_spec(stage>=line[0],false,line[1],line[2],{})})
 	var limit: int=runtime.symbol_stage_limit()
 	var max_stage: bool=limit>0 and stage>=limit
 	var next_grade: int=1
 	while grades.has(next_grade): next_grade+=1
 	var development: bool=bool(runtime.get("development"))
 	for grade: int in range(1,6):
-		var block: Dictionary=runtime.source523.absolute(selected,grade)
-		if block.is_empty():continue
-		var parts: PackedStringArray=[]
-		for detail: Dictionary in block.get("options",[]):parts.append(runtime.source523.option_text(detail))
+		if not words.grades.has(grade):continue
 		var opened: bool=grades.has(grade)
 		var actions: Dictionary={}
 		# The next unopened grade is the only native row that can be quoted.
 		# Press and confirmation still obtain current terms from the runtime.
 		if max_stage and not opened and (development or grade==next_grade):
 			for action: String in ["absolute_chance","absolute"]:actions[action]=runtime.quote(action,selected,grade)
-		rows.append({"member":ROW,"spec":_row_spec(opened,true,"","절대 %d · %s" % [grade,", ".join(parts)],actions,grade)})
+		# One row per original option; the first one carries the two buttons.
+		var lines: Array[String]=words.grades[grade]
+		for index: int in lines.size():
+			rows.append({"member":ROW,"grade":grade,"spec":_row_spec(opened,true,"",lines[index],actions,grade,index==0)})
 	return rows
+
+## {stages: [[stage, numeral, text]], grades: {grade: texts}} of the shown god.
+func _words(source: RefCounted) -> Dictionary:
+	var state: Array=[source.get_instance_id(),source.Combat.estimates()]
+	if state!=_wording_of:
+		_wording.clear()
+		_wording_of=state
+	if _wording.has(selected):return _wording[selected]
+	var stages: Array=[]
+	for detail: Dictionary in stage_option_order(source.data.get("emblems",{}).get(selected,{}).get("normal",[])):
+		var at: int=int(detail.row.Enchant)
+		stages.append([at,source.stage_text(at),source.option_text(detail)])
+	var grades: Dictionary={}
+	for grade: int in range(1,6):
+		if not source.absolute(selected,grade).is_empty():grades[grade]=source.absolute_lines(selected,grade)
+	_wording[selected]={"stages":stages,"grades":grades}
+	return _wording[selected]
 
 ## SymbolBonus rows sorted by (Enchant, UIPriority, ID); every row kept once.
 static func stage_option_order(normal: Array) -> Array:
@@ -393,21 +432,25 @@ static func stage_option_order(normal: Array) -> Array:
 static func part_clip(index: int, stage: int) -> String:
 	return "On_Loop" if index<=stage else "Off"
 
-func _row_spec(on: bool, absolute: bool, numeral: String, text: String, actions: Dictionary, grade: int=0) -> Dictionary:
-	var spec: Dictionary={"Panel_List/Nd_Off":{"visible":not on and not absolute},"Panel_List/Nd_On":{"visible":on and not absolute},"Panel_List/Nd_On_MaxOption":{"visible":absolute}}
+## An unopened 절대 옵션 is the state the scene is authored in: Nd_Off, whose
+## text ends before the two buttons, with the lock in place of the numeral.
+## Nd_On_MaxOption (its text runs under the buttons) is the opened one.
+func _row_spec(on: bool, absolute: bool, numeral: String, text: String, actions: Dictionary, grade: int=0, priced: bool=true) -> Dictionary:
+	var spec: Dictionary={"Panel_List/Nd_Off":{"visible":not on},"Panel_List/Nd_On":{"visible":on and not absolute},"Panel_List/Nd_On_MaxOption":{"visible":on and absolute}}
 	for state: String in ["Nd_Off","Nd_On","Nd_On_MaxOption"]:
 		spec["Panel_List/"+state+"/Label_Buff"]={"role":"source_text","text":text}
 		if state!="Nd_On_MaxOption":spec["Panel_List/"+state+"/Label_Num"]={"role":"source_text","text":numeral}
 	var chance: bool=bool(actions.get("absolute_chance",{}).get("ok",false))
 	var key: bool=bool(actions.get("absolute",{}).get("ok",false))
-	var shown: bool=absolute and not on
+	var closed: bool=absolute and not on
+	var shown: bool=closed and priced
 	spec["Panel_List/Btn_Open"]={"visible":shown,"displaystate":chance,"activate":Callable(self,"_ask_selected").bind("absolute_chance",grade)}
 	spec["Panel_List/Btn_Open/Normal"]={"visible":chance}
 	spec["Panel_List/Btn_Open/Disabled"]={"visible":not chance}
 	spec["Panel_List/Btn_Open_Key"]={"visible":shown,"displaystate":key,"activate":Callable(self,"_ask_selected").bind("absolute",grade)}
 	spec["Panel_List/Btn_Open_Key/Normal"]={"visible":key}
 	spec["Panel_List/Btn_Open_Key/Disabled"]={"visible":not key}
-	spec["Panel_List/Nd_Lock"]={"visible":shown and not chance and not key}
+	spec["Panel_List/Nd_Lock"]={"visible":closed}
 	return spec
 
 func _play(root: Node2D, out: Dictionary, suffix: String, clip: String, repeat: bool) -> Node2D:
@@ -681,6 +724,6 @@ func close_probability() -> bool:
 
 ## Btn_HelpBox: the original Symbol_Popup_Help over the window.
 func _help() -> Dictionary:
-	var shown: Dictionary=_open_help(HelpBox.SYMBOL)
+	var shown: Dictionary=_open_help(HelpBox.SYMBOL,HELP_TEXTS)
 	if not shown.get("handled",false):_message("지금은 도움말을 볼 수 없습니다")
 	return {"ok":true,"original_help":shown.get("handled",false)}
