@@ -306,6 +306,9 @@
   "guardian_skill_special_tab_main_test": {
    "reason": "Require the installed 523 tables and original UI pack: an opened 수호성 use skill is listed by touch in the original skill window's 특수 tab on actual Main at 2000x897 with its original picture, text, material and cooldown, dragged to a quick slot, cast by a tap, and still there on a second Main."
   },
+  "flash_sonic_leap_main_test": {
+   "reason": "원본 팩이 있는 실제 Main에서 플래시(미스틱) 2단 대시, 소닉 블레이드와 리프 어택의 ON/OFF, 표시와 초기화를 원본 행과 대조한다"
+  },
   "elf_phoenix_overheat_main_test": {
    "reason": "요정 피닉스 두 형태와 오버 히트 선 버스트 단계 비교에 원본 표 필요"
   },

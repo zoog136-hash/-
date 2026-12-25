@@ -14,6 +14,12 @@
     {"toggle": true, "chance": 0.15, "against": "monster", "main_target": true, "cells": 8, "reuse": 0.01, "items": {"번개석": 3}, "waves": [{"shape": "chain", "jumps": 2, "jump_cells": 4, "branch": 0.07, "base": 49, "dice": 44, "sides": 2, "weapon": true, "spell": 107513}], "with": {"lmref_43fdec44228cd230": {"chance": 0.3, "waves": [{"shape": "chain", "jumps": 2, "jump_cells": 4, "branch": 0.07, "base": 90, "dice": 30, "sides": 3, "weapon": true, "spell": 107523}]}}, "link": 211921, "option": 10761}
    ]
   },
+  "lmref_f7afaf54afcbb439": {
+   "name": "플래시",
+   "rows": "플래시(미스틱) 70181: 69381 -> 69781, SuccessChangeSpellClassID 107783 (node 553, CastDelay 3000) -> 107793 -> 69841: 70841, 69851, 69861, 107363. NextSpellByPCKill 107973 -> 69431 (SpellCastGroupClear 651)",
+   "keeps_proc": true,
+   "second_dash": {"node": 107783, "cast": 107793, "lost_hp": {"spell": 69851, "percent": 0.1, "min": 300, "max_melee": 4.0}}
+  },
   "lm_06640b26b09a5bc8": {
    "name": "썬더 마크",
    "rows": "70371 -> 214801 -> 71021 (16 s) BuffClass 70211 -> 69561 (2 s) BuffClass 70311, 70681; 미스틱 214981, 70621 (2-3 s); 플래시 69391, 69791 -> 70431",
