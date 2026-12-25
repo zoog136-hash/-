@@ -25,7 +25,7 @@ func run(suite) -> void:
 		var index: Variant = bytes_to_var(COOKED.zstd_frame_bytes(FileAccess.get_file_as_bytes(arg.trim_prefix("--effect-index=")), 256 * 1024 * 1024))
 		rendering = index is Dictionary and index.has("domains")
 		if rendering: effect_index = index
-	var cases: Array[Callable] = [counter_barrier, other_weapon, authority, incarnation, titan, saint_counter, thunder_armor, imperial_armor, illusion, ghost_counter, counter_revenge, berserker, burning_heart, howl, urakan, saint_cast_effects, rune, lunatic_and_double, brave_mental, grim_reaper, aqua_arrow, magic_mirror, hand_only, counter_magic, upkeep, upkeep_after_load, recovery, enemy_counters, imperial_master, waves, proc_choices, seraphim_without_stones, switches, saint_cross, triple_spirit, one_owner, hit_costs, prepared_pictures, leftovers, elf_once]
+	var cases: Array[Callable] = [counter_barrier, other_weapon, authority, incarnation, titan, saint_counter, thunder_armor, imperial_armor, illusion, ghost_counter, counter_revenge, berserker, burning_heart, howl, urakan, saint_cast_effects, rune, lunatic_and_double, brave_mental, grim_reaper, aqua_arrow, magic_mirror, hand_only, counter_magic, upkeep, upkeep_after_load, recovery, enemy_counters, imperial_master, waves, proc_choices, seraphim_without_stones, switches, saint_cross, triple_spirit, one_owner, hit_costs, kept_answers, prepared_pictures, leftovers, elf_once]
 	var only: String = ""
 	for arg: String in OS.get_cmdline_user_args():
 		if arg.begins_with("--case="): only = arg.trim_prefix("--case=")
@@ -1049,6 +1049,84 @@ func hit_costs() -> void:
 		t.check(body.contains("_resolved_reference(") and not body.contains("catalog.resolve("), name + " copies no buff it only looks at")
 	t.world.active_skill_buffs.clear()
 	t.skills.clear()
+
+## What the hits keep is what they would read anew, after each thing that can
+## change it: weapon, learning, level, a buff's start and end, a card, mastery
+## points added in place, a cleared character.
+func kept_answers() -> void:
+	draw(true)
+	job("기사", [], "양손검")
+	var world = t.world
+	var enemy = t.spawn(Vector2(32, 0))
+	var own: Array = t.catalog.records.filter(func(record: Dictionary) -> bool: return t.catalog.permitted(record))
+	var wear := func(type: String) -> void:
+		t.held = type
+		world.equipped_items["weapon"] = t.weapon()
+		world._invalidate_equipment_static()
+	var buffs := func() -> void:
+		for record: Dictionary in own: if str(record.mode) in ["buff", "counter"] and t.catalog.enabled(record): t.skills.apply_buff(t.catalog.resolve(record))
+	var learn := func(records: Array) -> void:
+		t.catalog.learned.clear()
+		for record: Dictionary in records: t.catalog.learned[str(record.id)] = 1
+		t.catalog.revision += 1
+	var card := func(worn: bool) -> void:
+		var cards: Dictionary = world.option_awakening.core.definitions.get("변신", {})
+		if cards.is_empty(): return
+		var id: String = cards.keys()[-1]
+		world.card_draw_fusion.owned["변신"][id] = worn
+		world.option_awakening.progress.get_or_add("cards", {}).get_or_add("변신", {})[id] = {"experience":0, "awakened":true}
+		world.equipped_catalog["변신"] = world.option_awakening.core.catalog["변신"][id] if worn else {}
+	var points := func() -> void:
+		var core: RefCounted = world.weapon_mastery.core
+		var base: int = core.normalize_weapon(world._mastery_actual_weapon_type())
+		if base <= 0: return
+		var entry: Dictionary = world.weapon_mastery.state.weapons.get_or_add(str(base), {"points":"0", "options":[], "colors":{}, "locks":{}})
+		entry.points = str(int(core.levels[base][-1].CumulativePoint))
+		for group: int in core.options: if core.options[group].has(base) and entry.options.size() < 4: entry.options.append({"group_id":group})
+	var changes: Array = [["learning all", func() -> void: learn.call(own)], ["the buffs", buffs], ["another weapon", wear.bind("활")], ["the weapon back", wear.bind("양손검")],
+		["a lower level", func() -> void: world.level = 60], ["the level back", func() -> void: world.level = 90], ["mastery options", points], ["a card", card.bind(true)], ["the card lost", card.bind(false)],
+		["unlearning half", func() -> void: learn.call(own.slice(own.size() / 2))], ["no buff", func() -> void: world.active_skill_buffs.clear()], ["learning again", func() -> void: learn.call(own)], ["the buffs again", buffs], ["a cleared character", func() -> void: t.skills.clear()]]
+	var weapons_before: Dictionary = world.weapon_mastery.state.duplicate(true)
+	var awakened_before: Dictionary = world.option_awakening.progress.duplicate(true)
+	for change: Array in changes:
+		change[1].call()
+		for i: int in 12:
+			world.hp = 1000000
+			enemy.hp = 2000000000
+			world._on_player_hit(enemy, HIT, "melee")
+		free_pictures()
+		var kept: Array = answers_now()
+		t.skills.invokes._lists.clear()
+		t.skills.invokes._version = -1
+		world.weapon_mastery._flat_inputs = []
+		world.option_awakening._bonus_signature.clear()
+		world.spell_group_conversion._known_bound.clear()
+		EFFECT._kept.clear()
+		var anew: Array = answers_now()
+		var names: Array = ["option lists", "mastery sums", "awakening sums", "group answers", "pictures"]
+		for index: int in names.size(): t.check(kept[index] == anew[index], "after %s the kept %s are the ones read anew" % [change[0], names[index]])
+	var row: Dictionary = option(17142) # its group has two sprites
+	var context: Dictionary = world.player.original_source_preview._reference_request_context
+	if not row.is_empty(): t.check(EFFECT.kept_invoke_effect(row, "AttackerEffectSpriteGroupID", context.merged({"sprite_group_turn":7})) == EFFECT.kept_invoke_effect(row, "AttackerEffectSpriteGroupID", context.merged({"sprite_group_turn":1})), "a group's pictures come round again")
+	world.weapon_mastery.state = weapons_before
+	world.option_awakening.progress = awakened_before
+	world.option_awakening._bonus_signature.clear()
+	world.equipped_catalog["변신"] = {}
+	world._invalidate_equipment_static()
+	draw(false)
+
+func answers_now() -> Array:
+	var invokes = t.skills.invokes
+	invokes._refresh()
+	var world = t.world
+	world._stat_memo_begin()
+	for _read: int in 2: world.option_awakening._ensure_bonus_cache()
+	var cards: Dictionary = world.option_awakening._totals.duplicate()
+	world._stat_memo_end()
+	var groups: Array = t.catalog.records.map(func(record: Dictionary) -> Array: return [world.spell_group_conversion.source_id(record), world.spell_group_conversion.allows(record)])
+	var context: Dictionary = world.player.original_source_preview._reference_request_context
+	var pictures: Array = invokes._option_rows.values().map(func(row: Dictionary) -> Array: return [EFFECT.kept_invoke_effect(row, "AttackerEffectSpriteID", context), EFFECT.kept_invoke_effect(row, "TargetEffectSpriteID", context)])
+	return [hash([invokes._kinds_of, invokes._by_kind]), world.weapon_mastery._flat_totals(world._mastery_actual_weapon_type()).duplicate(), cards, groups, pictures]
 
 func free_pictures() -> void:
 	var shown: Array = t.world.player.original_source_preview._overlay_nodes
