@@ -12133,6 +12133,7 @@ func _load_game_steps(quiet: bool, boot_frames: bool) -> void:
 	elif legacy_items.get("changed",false):hud.append_log("이전 아이템 %d종을 같은 이름의 523 원본으로 교체 · 같은 이름의 원본이 없는 %d종 삭제(백업 보존) · %d종 보류" % [int(legacy_item_marker.migrated_count),int(legacy_item_marker.get("deleted_count",0)),int(legacy_item_marker.unmatched_count)])
 	var waters: Dictionary=COUNTED_WATERS.fold(self,loaded_save_file,original_save_bytes)
 	if not str(waters.problem).is_empty():hud.append_log("축복의 성수 묶음 정리 보류 · %s · 아이템은 그대로입니다" % str(waters.problem))
+	for surplus: String in waters.surplus:hud.append_log("축복의 성수 묶음 정리 · %s · 창고에 맡긴 만큼 남은 기록 제거" % surplus)
 	_migrate_patch523_physical_records()
 	_sync_item_instances()
 	_normalize_equipment_slots()

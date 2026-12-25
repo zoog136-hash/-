@@ -12,6 +12,7 @@ const PRESENCE = preload("res://tests/pack_presence.gd")
 const WATERS = preload("res://scripts/loot/counted_waters523.gd")
 const SYMBOLS = preload("res://scripts/growth/symbol_source523.gd")
 const INVENTORY = preload("res://scripts/loot/patch523_item_inventory.gd")
+const BATCH = preload("res://scripts/warehouse/warehouse_batch.gd")
 const DELETE = preload("res://scripts/loot/inventory_item_delete.gd")
 const MARK = "COUNTED_WATERS_RESULT"
 const LARGE = 117304
@@ -95,7 +96,7 @@ func rules() -> void:
 	var totals: Array = [world.inventory.duplicate(), world.warehouse.stacks.duplicate()]
 	world.quickslots = [{"kind":"item","id":name,"auto":false,"instance_id":WATERS.entries(world.item_instances, name)[0],"unit_source":"m523:item:117304","unit_bless":0}, null]
 	var file: String = path("all.json")
-	check(WATERS.fold(world, file, bytes) == {"converted":50,"problem":""}, "50 entries of ten waters become counts")
+	check(WATERS.fold(world, file, bytes) == {"converted":50,"problem":"","surplus":[]}, "50 entries of ten waters become counts")
 	check(world.item_instances.is_empty() and world.warehouse.instances.is_empty() and [world.inventory, world.warehouse.stacks] == totals, "no entry is left and every count is the same")
 	check(world.quickslots == [{"kind":"item","id":name,"auto":false}, null], "a quick slot of one entry names the stack (%s)" % str(world.quickslots))
 	check(copies(file).size() == 1 and FileAccess.get_file_as_bytes(file.get_base_dir().path_join(copies(file)[0])) == bytes, "the older save is copied")
@@ -110,12 +111,14 @@ func rules() -> void:
 	check(WATERS.fold(world, file, bytes).converted == 0 and held(world.item_instances, LARGE) == 1, "the damaged copy is not written again: nothing changes")
 	check(WATERS.fold(world, file, "newer".to_utf8_buffer()).converted == 1 and copies(file).size() == 2, "another save gets its own copy")
 	# What cannot be a count.
-	for kind: String in ["locked","dated","field","level","record"]:
+	for kind: String in ["locked","name locked","missing","dated","field","level","record"]:
 		world = host()
 		var uids: Array = old_entries(LARGE, 4, world.item_instances)
 		world.inventory[name] = 4
 		match kind:
 			"locked": world.ui_preferences.item_locks[name + "@@@" + str(uids[1])] = true
+			"name locked": world.ui_preferences.item_locks[name] = true
+			"missing": world.inventory[name] = 3 # and none in the warehouse
 			"dated":
 				world.item_instances[uids[1]].record.sourceId = "m523:item:196513"
 				world.item_instances[uids[1]].record.source_item_class_id = 196513
@@ -129,7 +132,8 @@ func rules() -> void:
 	# Storing one piece left its entry behind: the count is what is held.
 	world = host()
 	old_entries(LARGE, 5, world.item_instances); world.inventory[name] = 2; world.warehouse.stacks[name] = 3
-	check(WATERS.fold(world, path("left.json"), bytes).converted == 5 and int(world.inventory[name]) == 2 and int(world.warehouse.stacks[name]) == 3 and world.item_instances.is_empty(), "entries left behind by a stored piece add nothing to the count")
+	var left: Dictionary = WATERS.fold(world, path("left.json"), bytes)
+	check(left.converted == 5 and left.surplus.size() == 1 and str(left.surplus[0]).contains("수량 2 · 기록 5") and int(world.inventory[name]) == 2 and int(world.warehouse.stacks[name]) == 3 and world.item_instances.is_empty(), "entries left behind by a stored piece add nothing to the count")
 	# Bound and unbound stay two names; an entry of one under the other's name stays.
 	world = host()
 	old_entries(LARGE, 2, world.item_instances); old_entries(BOUND, 3, world.item_instances)
@@ -286,9 +290,12 @@ func play() -> void:
 	check(int(w.growth.state.points) == points + 3000 and int(w.inventory[large]) == 7 and rows(large) == [7], "three used from the bag: 3,000 points, 7 left (%s)" % str([int(w.growth.state.points) - points, w.inventory[large]]))
 	await use(bound)
 	check(int(w.growth.state.points) == points + 4000 and int(w.inventory[bound]) == 4 and int(w.inventory[large]) == 7, "a bound one is paid from its own count")
+	# A lock on the stack blocks everything.
 	w._set_item_locked(large, true)
 	await use(large)
-	check(int(w.inventory[large]) == 7, "a locked stack is not used")
+	w._warehouse_transfer(large, 1, "deposit", "")
+	BATCH.move(w, [{"name":large,"count":1,"instance_id":""}], 0, "deposit")
+	check(not w._drop_inventory_reference(large, w.player.global_position, 1) and DELETE.quote(w, large).get("ok") == false and int(w.inventory[large]) == 7 and w.warehouse.stacks.is_empty(), "a locked stack is not used, stored, dropped or deleted (%s)" % str(w.inventory.get(large)))
 	w._set_item_locked(large, false)
 	# The growth window offers the stack.
 	w.hud.open_growth("emblems")
@@ -338,6 +345,47 @@ func play() -> void:
 	w._load_game(true)
 	await settle_main()
 	check(int(w.inventory[large]) == 6 and none_left() and int(w.warehouse.stacks[large]) == 2, "unlocked, they become the count at the next load")
+	# One piece from the item book, then 모두 맡기기 and 모두 찾기.
+	w._equip_or_acquire_item(symbols.item_record(LARGE))
+	check(int(w.inventory[large]) == 7 and none_left(), "a single grant adds to the count")
+	BATCH.move(w, [{"name":large,"count":7,"instance_id":""}], 0, "deposit")
+	check(not w.inventory.has(large) and int(w.warehouse.stacks[large]) == 9 and none_left(), "모두 맡기기 stores the count (%s)" % str(w.warehouse.stacks.get(large)))
+	w.mark_ownership_changed()
+	w.inventory[large] = 1
+	w.item_instances["kept"] = {"name":large,"level":0,"record":symbols.item_record(LARGE)}
+	w._set_item_locked(large + "@@@kept", true)
+	BATCH.move(w, [{"name":large,"count":9,"instance_id":""}], 0, "withdraw")
+	check(int(w.inventory[large]) == 10 and not w.warehouse.stacks.has(large) and held(w.item_instances, LARGE) == 10 and w.item_instances.has("kept"), "모두 찾기 beside a locked entry gives entries (%s, %d)" % [str(w.inventory.get(large)), held(w.item_instances, LARGE)])
+	var others: Array = WATERS.entries(w.item_instances, large).filter(func(id: String) -> bool: return id != "kept")
+	w._warehouse_transfer(large, 1, "deposit", others[0])
+	BATCH.move(w, [{"name":large,"count":1,"instance_id":others[1]}], 0, "deposit")
+	check(int(w.warehouse.stacks[large]) == 2 and held(w.warehouse.instances, LARGE) == 0 and int(w.inventory[large]) == 8 and held(w.item_instances, LARGE) == 8, "모두 맡기기 of an entry joins the stored count (%d entries)" % held(w.warehouse.instances, LARGE))
+	w._set_item_locked(large + "@@@kept", false)
+	await left_behind()
+
+## Pieces stored by an older build: the transfer moved the count alone.
+func left_behind() -> void:
+	var large: String = name_of(LARGE)
+	w.mark_ownership_changed()
+	w.item_instances = {}; w.warehouse.instances = {}; w.warehouse.stacks = {}
+	w.inventory.erase(large)
+	var uids: Array = older(LARGE, 5)
+	# That path is LocalWarehouse.store() without the move of the entries.
+	var store: Object = w.warehouse
+	check(store.store(large, 3, uids[0], w.inventory, w.item_instances, w.equipped_items, false).get("ok") == true and [int(w.inventory[large]), held(w.item_instances, LARGE), int(store.stacks[large])] == [2, 5, 3], "3 of 5 stored the old way: 2 counted, 5 entries, 3 in the warehouse")
+	check(w._save_game(true) == OK, "saved like that")
+	var bytes: PackedByteArray = FileAccess.get_file_as_bytes(w.save_path())
+	# Only the count can be used.
+	var points: int = int(w.growth.state.points)
+	var answers: Array = []
+	for uid: String in uids: answers.append(w.growth.execute("recharge", uid, 1, int(w.growth.state.revision)).get("ok"))
+	check(answers == [true, true, false, false, false] and int(w.growth.state.points) == points + 2000, "of the 5 entries only 2 can be used (%s)" % str(answers))
+	w._finish_background_save(true)
+	var file: FileAccess = FileAccess.open(w.save_path(), FileAccess.WRITE)
+	file.store_buffer(bytes); file.close()
+	w._load_game(true)
+	await settle_main()
+	check(none_left() and int(w.inventory[large]) == 2 and int(w.warehouse.stacks[large]) == 3, "loaded: 2 in the bag and 3 in the warehouse, as counted before (%s, %s)" % [str(w.inventory.get(large)), str(w.warehouse.stacks.get(large))])
 
 func run() -> void:
 	symbols = SYMBOLS.new()

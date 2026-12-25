@@ -9,7 +9,7 @@ extends RefCounted
 ## One form per name and container: only the count, or the count with one entry
 ## for every piece. Entries stay when any of them is locked or is not exactly
 ## the registered item (several original waters share a label, e.g. #117304 and
-## the dated #196513); then new pieces of that name get entries as well.
+## the dated #196513), or when pieces seem to be missing from the count; then new pieces of that name get entries as well.
 ##
 ## fold() turns the entries of an older save into the count when it is loaded,
 ## in memory: the next save writes it. The count itself never changes. The file
@@ -63,6 +63,7 @@ static func plain(entry: Variant, record: Dictionary) -> bool:
 	return entry.get("name") == record.name and _same(entry.get("level"),0) and _same(FIELDS.full(entry.record),record)
 
 static func _foldable(world: Object, instances: Dictionary, uids: Array[String], record: Dictionary) -> bool:
+	if record.is_empty() or world._item_locked(str(record.name)): return false
 	for uid: String in uids:
 		if not plain(instances[uid],record) or world._item_locked(str(record.name),uid): return false
 	return true
@@ -140,8 +141,18 @@ static func backup(path: String, bytes: PackedByteArray) -> bool:
 	folder.remove(part.get_file())
 	return false
 
+static func _whole(count: Variant) -> int:
+	return int(count) if typeof(count) in [TYPE_INT,TYPE_FLOAT] and float(count) == floorf(float(count)) else -1
+
+## Bag and warehouse together hold a counted piece for every entry of `name`.
+## Older builds stored a piece by moving the count alone: its entry stayed in
+## the bag beside a smaller count, and the piece itself lay in the warehouse.
+static func _covered(world: Object, name: String) -> bool:
+	return _whole(world.inventory.get(name,0)) >= 0 and _whole(world.warehouse.stacks.get(name,0)) >= 0 \
+		and _whole(world.inventory.get(name,0)) + _whole(world.warehouse.stacks.get(name,0)) >= entries(world.item_instances,name).size() + entries(world.warehouse.instances,name).size()
+
 ## The entries of `counts`/`instances` that only repeat the count.
-static func _found(world: Object, counts: Dictionary, instances: Dictionary) -> Array[String]:
+static func _found(world: Object, counts: Dictionary, instances: Dictionary, surplus: Array) -> Array[String]:
 	var by_name: Dictionary = {}
 	for uid: Variant in instances:
 		var entry: Variant = instances[uid]
@@ -150,34 +161,37 @@ static func _found(world: Object, counts: Dictionary, instances: Dictionary) -> 
 		by_name[entry.name].append(str(uid))
 	var found: Array[String] = []
 	for name: String in by_name:
-		var count: Variant = counts.get(name,0)
-		# More entries than the count: storing one piece left its entry in the
-		# bag (carry). The count is what is held; the rest never was usable.
-		if typeof(count) not in [TYPE_INT,TYPE_FLOAT] or float(count) != floorf(float(count)) or int(count) < 1: continue
-		if _foldable(world,instances,by_name[name],registered(world,name)): found.append_array(by_name[name])
+		var count: int = _whole(counts.get(name,0))
+		var more: bool = by_name[name].size() > count
+		if count < 1 or (more and not _covered(world,name)) or not _foldable(world,instances,by_name[name],registered(world,name)): continue
+		found.append_array(by_name[name])
+		if more: surplus.append("%s 수량 %d · 기록 %d" % [name,count,by_name[name].size()])
 	return found
 
 ## Runs on the loaded world, before its entries are synchronised with the
-## counts. Returns {converted, problem}.
+## counts. Returns {converted, problem, surplus}: `surplus` names each stack
+## that had more entries than its count.
 static func fold(world: Object, loaded_path: String, loaded_bytes: PackedByteArray) -> Dictionary:
-	var bag: Array[String] = _found(world,world.inventory,world.item_instances)
-	var vault: Array[String] = _found(world,world.warehouse.stacks,world.warehouse.instances)
-	if bag.is_empty() and vault.is_empty(): return {"converted":0,"problem":""}
-	if not backup(loaded_path,loaded_bytes): return {"converted":0,"problem":"저장 백업을 만들 수 없음"}
+	var surplus: Array = []
+	var bag: Array[String] = _found(world,world.inventory,world.item_instances,surplus)
+	var vault: Array[String] = _found(world,world.warehouse.stacks,world.warehouse.instances,surplus)
+	if bag.is_empty() and vault.is_empty(): return {"converted":0,"problem":"","surplus":[]}
+	if not backup(loaded_path,loaded_bytes): return {"converted":0,"problem":"저장 백업을 만들 수 없음","surplus":[]}
 	var instances: Dictionary = world.item_instances.duplicate()
 	var stored: Dictionary = world.warehouse.instances.duplicate()
-	var locks: Dictionary = world.ui_preferences.get("item_locks",{})
 	var moved: Dictionary = {}
 	for uid: String in bag:
 		moved[uid] = {"name":str(instances[uid].name),"id":""}
-		locks.erase(str(instances[uid].name)+"@@@"+uid)
 		instances.erase(uid)
 	for uid: String in vault: stored.erase(uid)
+	# A quick slot bound to one piece now names the stack.
+	var refs: Script = load("res://scripts/loot/item_period_stock523.gd")
+	var slots: Variant = refs._slot_refs(world.quickslots,moved,instances)
+	var pages: Variant = refs._slot_refs(world.ui_preferences.get("quickslot_pages",{}),moved,instances)
+	# Everything above worked on copies; only assignments follow.
 	TOUCH.touch(world)
 	world.item_instances = instances
 	world.warehouse.instances = stored
-	# A quick slot bound to one piece now names the stack.
-	var slots: Script = load("res://scripts/loot/item_period_stock523.gd")
-	world.quickslots = slots._slot_refs(world.quickslots,moved,instances)
-	if world.ui_preferences.has("quickslot_pages"): world.ui_preferences["quickslot_pages"] = slots._slot_refs(world.ui_preferences.quickslot_pages,moved,instances)
-	return {"converted":bag.size()+vault.size(),"problem":""}
+	world.quickslots = slots
+	if world.ui_preferences.has("quickslot_pages"): world.ui_preferences["quickslot_pages"] = pages
+	return {"converted":bag.size()+vault.size(),"problem":"","surplus":surplus}
