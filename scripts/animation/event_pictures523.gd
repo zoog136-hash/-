@@ -111,10 +111,9 @@ static func group_event(world: Node, id: int, point: Vector2, facing: int) -> bo
 		while at < rows.size() - 1 and left >= int(rows[at].Probability):
 			left -= int(rows[at].Probability)
 			at += 1
+	own.turn = at + 1 # also past one the pack lacks
 	var picture: Dictionary = group_picture(world, id, at)
-	if not picture.get("ok", false) or not world.player.original_source_preview._spawn_current523_source_effect(picture, point, facing): return false
-	own.turn = at + 1
-	return true
+	return picture.get("ok", false) and world.player.original_source_preview._spawn_current523_source_effect(picture, point, facing)
 
 ## 패링 (투사): the parry of a melee or a ranged attack, on the player
 ## (InvokeOption 39 Defence_PhysicalDamage_Evasion, TargetEffectSpriteGroupID).
