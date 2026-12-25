@@ -5,6 +5,7 @@ extends RefCounted
 ## A = official Korean notice, C = several independent players agree,
 ## 추정 = inferred from them. Sources: docs/STAT_EFFECTS523.md.
 const SOURCE = preload("res://scripts/resources/current523_definition_rows.gd")
+const RANK_WEIGHT = preload("res://scripts/ai_users/rank_weight523.gd")
 
 ## CON: +5 % potion recovery at 20 and per 10 more (A, 2021-02-10 notice; the
 ## running totals 10 / 15 / 20 at 30 / 40 / 50 are 추정).
@@ -93,9 +94,9 @@ static func natural_mp_tick(world: Object) -> int:
 	return natural_mp(final_stat(world, "WIS"), int(world.level), mp_level_divisor(world, str(world.job_class)))
 
 ## patch523_passive_items.tick's weight rule: recovery stops from half the
-## carried weight unless a worn item keeps it.
+## carried weight unless a worn item or the 랭킹 bonus keeps it.
 static func weight_permits(world: Object, effects: Dictionary) -> bool:
-	return world._inventory_total_weight()*2 < world._carrying_capacity() or int(effects.get("HPMPRegenOverWeight",0)) > 0
+	return world._inventory_total_weight()*2 < world._carrying_capacity() or int(effects.get("HPMPRegenOverWeight",0)) > 0 or RANK_WEIGHT.keeps_recovery(world)
 
 ## 멘탈 포커스 (MPRegenOverWeightProbability): this share of the MP the
 ## weight penalty takes away comes back.

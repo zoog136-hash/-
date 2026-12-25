@@ -3981,7 +3981,7 @@ func _skill_target(max_distance: float) -> TwilightMonster:
 	if _source_combat_targets_hidden(): return null
 	var locked: TwilightMonster = _equipment523_locked_target()
 	if locked != null:
-		if player.global_position.distance_squared_to(locked.global_position) <= max_distance*max_distance and _has_line_of_sight_world(player.global_position,locked.global_position): return locked
+		if player.global_position.distance_squared_to(locked.global_position) <= max_distance*max_distance and _sees_target(locked): return locked
 		return null
 	# Explicit target selection is authoritative. A spell may fail against a
 	# distant/obstructed target, but may never silently strike a different mob.
@@ -3993,7 +3993,7 @@ func _skill_target(max_distance: float) -> TwilightMonster:
 	if is_instance_valid(target) and not target.dead:
 		if not equipment523_can_detect(target): return null
 		if player.global_position.distance_squared_to(target.global_position) <= max_distance * max_distance:
-			if _has_line_of_sight_world(player.global_position, target.global_position):
+			if _sees_target(target):
 				return target
 		return null
 	if is_instance_valid(world_interactions) and not world_interactions.selections.is_empty():
@@ -4064,7 +4064,7 @@ func _attack(automatic_acquisition: bool = false) -> void:
 	if target_usable:
 		target_usable = _target_in_current_weapon_range(target)
 	if target_usable:
-		target_usable = _has_line_of_sight_world(player.global_position, target.global_position)
+		target_usable = _sees_target(target)
 	if not target_usable:
 		if is_instance_valid(world_interactions) and not world_interactions.selections.is_empty():
 			# Attack button with AUTO off: walk to the first selected target
@@ -4189,15 +4189,21 @@ func auto_hunting_destinations() -> Dictionary:
 	_ensure_hunting_schedule()
 	return {"entries": auto_hunting_schedule.list_destinations(), "reason": auto_hunting_schedule.problem}
 
-func auto_hunting_movement_assessment(schedule_id: int, landing_link_id: int) -> Dictionary:
+## `gem_consent`: the 다이아 accepted for this one move in the start review; a
+## higher price is refused as without it.
+func auto_hunting_movement_assessment(schedule_id: int, landing_link_id: int, gem_consent: int = -1) -> Dictionary:
 	_ensure_hunting_schedule()
 	var entry: Dictionary = auto_hunting_schedule.destination(schedule_id)
 	var gems: int = -1
 	if not entry.is_empty() and int(entry.currency.ID) == 4 and str(entry.currency.Name) == "Gem":
-		var wallet: Dictionary = auto_hunting_local.gem_wallet(self)
+		if gem_consent < int(entry.teleport.TeleportCost): gem_consent = -1
+		var wallet: Dictionary = auto_hunting_local.gem_wallet(self, gem_consent)
 		if not bool(wallet.ok): return wallet
 		gems = int(wallet.balance)
-	return auto_hunting_local.assess(self, auto_hunting_schedule.request_definition(schedule_id, landing_link_id, level, gold, gems))
+	var quote: Dictionary = auto_hunting_local.assess(self, auto_hunting_schedule.request_definition(schedule_id, landing_link_id, level, gold, gems))
+	# The save reads the same quote again (_save_game movement_override).
+	if gems >= 0 and gem_consent >= 0 and bool(quote.get("ok",false)): quote["gem_consent"] = gem_consent
+	return quote
 
 func auto_hunting_gem_wallet() -> Dictionary:
 	return auto_hunting_local.gem_wallet(self)
@@ -4214,10 +4220,10 @@ func auto_hunting_set_local_settings(value: Dictionary) -> Dictionary:
 	if auto_hunting_move_in_progress: return AUTO_HUNTING_LOCAL.fail("BUSY", "지역 이동 처리 중입니다")
 	return auto_hunting_local.update_settings(value)
 
-func auto_hunting_move(schedule_id: int, landing_link_id: int) -> Dictionary:
+func auto_hunting_move(schedule_id: int, landing_link_id: int, gem_consent: int = -1) -> Dictionary:
 	if auto_hunting_move_in_progress: return AUTO_HUNTING_LOCAL.fail("BUSY", "지역 이동 처리 중입니다")
 	auto_hunting_move_in_progress = true
-	var quote: Dictionary = auto_hunting_movement_assessment(schedule_id, landing_link_id)
+	var quote: Dictionary = auto_hunting_movement_assessment(schedule_id, landing_link_id, gem_consent)
 	if not bool(quote.ok):
 		auto_hunting_move_in_progress = false
 		return quote
@@ -4311,7 +4317,7 @@ func _auto_offense_ready(target: TwilightMonster) -> bool:
 
 func _auto_attack_position(target: TwilightMonster) -> bool:
 	return is_instance_valid(target) and not target.dead and _target_in_current_weapon_range(target) \
-		and _has_line_of_sight_world(player.global_position,target.global_position) and _auto_offense_ready(target)
+		and _sees_target(target) and _auto_offense_ready(target)
 
 func _run_auto_hunt(now_ms: int = -1) -> void:
 	if auto_range.tick(_world_to_cell(player.global_position), str(active_map_id), player.has_manual_movement()):
@@ -4428,7 +4434,7 @@ func _run_auto_hunt(now_ms: int = -1) -> void:
 	# yet. One the player chose is judged as ever.
 	var target_near: bool = not automatic or _near_auto_target(_world_to_cell(player.global_position), auto_target.global_position) \
 		or _target_in_current_weapon_range(auto_target)
-	var can_see: bool = target_near and _has_line_of_sight_world(player.global_position, auto_target.global_position)
+	var can_see: bool = target_near and _sees_target(auto_target)
 	auto_stage = FRAME_HITCH.detail_next("auto.sight", auto_stage)
 	# Re-evaluate position every step, including along a ranged approach.
 	# A target in a protected cell cannot be made legal by walking closer.
@@ -4861,6 +4867,10 @@ func _nearest_monster(max_distance: float) -> TwilightMonster:
 func _has_ray_sight_world(from_position: Vector2, to_position: Vector2) -> bool:
 	if _has_line_of_sight_world(from_position, to_position): return true
 	return field_map != null and field_map.has_method("ray_clear") and bool(field_map.call("ray_clear", from_position, to_position))
+
+## The player sees `target`, or reaches it round obstacles (피닉스 애로우).
+func _sees_target(target: TwilightMonster) -> bool:
+	return _has_line_of_sight_world(player.global_position, target.global_position) or original_skills != null and original_skills.elf_fire.reaches(target)
 
 func _has_line_of_sight_world(from_position: Vector2, to_position: Vector2) -> bool:
 	if field_map is OriginalPlayableField:
@@ -5946,7 +5956,7 @@ func _respawn_player(message_text: String) -> void:
 		combat_vfx.death_pose(death_position, death_texture, death_scale, death_offset, death_sprite.sprite_frames, death_animation, death_sprite.get_meta("base_scale", Vector2.ONE))
 
 func _on_player_poison_tick(damage_value: int) -> void:
-	if damage_value <= 0 or hp <= 0:
+	if damage_value <= 0 or hp <= 0 or original_skills != null and original_skills.elf_fire.dancing():
 		return
 	var poison_damage: int = growth.guardian_combat.poison_damage(card_collections.incoming_damage(half_elixir.incoming(_source_dot_damage(damage_value,"poison"), "poison", false, false, true),"poison"))
 	hp = maxi(0, hp - poison_damage)
@@ -11011,7 +11021,7 @@ func _save_game(quiet: bool, collection_override: Dictionary = {}, movement_over
 	if collection_override.has(HALPHAS_STAR.SAVE_KEY) and not halphas_star.check_load(collection_override).is_empty():return ERR_INVALID_DATA
 	if not movement_override.is_empty():
 		if not auto_hunting_move_in_progress or not pending_map_save_record.is_empty(): return ERR_UNAVAILABLE
-		var current: Dictionary = auto_hunting_movement_assessment(int(movement_override.get("schedule_id", -1)), int(movement_override.get("landing_link_id", -1)))
+		var current: Dictionary = auto_hunting_movement_assessment(int(movement_override.get("schedule_id", -1)), int(movement_override.get("landing_link_id", -1)), int(movement_override.get("gem_consent", -1)))
 		if not bool(current.ok) or current != movement_override: return ERR_UNAVAILABLE
 		if collection_override != AUTO_HUNTING_LOCAL.cost_override(self, current): return ERR_INVALID_PARAMETER
 	save_stage_usec = FRAME_HITCH.detail_next("save.check_policy_and_move", save_stage_usec)
@@ -13434,7 +13444,7 @@ func _run_auto_combat_quickslots() -> bool:
 			if not original_skills.auto_wants(skill, selected_monster): continue
 		elif not _skill_ready(skill):
 			continue
-		if not _has_line_of_sight_world(player.global_position, selected_monster.global_position):
+		if not _sees_target(selected_monster):
 			continue
 		if SKILL_RULES.effect_kind(skill) == "turnUndead" and not selected_monster.is_undead():
 			continue
@@ -17157,7 +17167,7 @@ func _release_player_attack_timed(id: int) -> void:
 	if not is_instance_valid(target) or target.dead or target.life_id != int(action.get("target_life_id", target.life_id)): return
 	# An original repeat (트리플 애로우 / 포우 슬레이어) keeps its range in cells.
 	var in_range: bool = _target_in_current_weapon_range(target) if action.normal else (_weapon_cell_distance(target) <= int(action.range_cells) if action.has("range_cells") else player.global_position.distance_to(target.global_position) <= float(action.range))
-	if not in_range or not _has_line_of_sight_world(player.global_position, target.global_position): return
+	if not in_range or not _sees_target(target): return
 	player.face_target(target.global_position)
 	if action.kind == "magic" and combat_vfx != null:
 		combat_vfx.ring(player.combat_projectile_origin(), 18.0, Color(0.45, 0.7, 1.0))
@@ -17198,7 +17208,7 @@ func _impact_player_attack_timed(action: Dictionary) -> void:
 	if int(action.generation) != combat_generation or hp <= 0: return
 	var target: TwilightMonster = action.target.get_ref() as TwilightMonster
 	if not is_instance_valid(target) or target.dead or target.life_id != int(action.get("target_life_id", target.life_id)): return
-	if not _has_line_of_sight_world(player.global_position, target.global_position): return
+	if not _sees_target(target): return
 	player_attacks_landed += 1
 	var callback: Callable = action.callback
 	if not callback.is_valid(): return

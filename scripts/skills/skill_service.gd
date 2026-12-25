@@ -30,6 +30,7 @@ const ORIGINAL_PROCS = preload("res://scripts/skills/original_procs523.gd")
 var original_procs := ORIGINAL_PROCS.new()
 const ELF523 = preload("res://scripts/skills/elf_original523.gd")
 var elf523 := ELF523.new()
+var elf_fire := preload("res://scripts/skills/elf_fire523.gd").new()
 var gunner := preload("res://scripts/skills/gunner_runtime523.gd").new()
 ## Points of the target's percent reduction the running original proc ignores.
 var hit_percent_ignore: float = 0.0
@@ -73,6 +74,7 @@ func configure(owner: Node) -> void:
 	ORIGINAL_PROCS.install(catalog)
 	ELF523.install(catalog)
 	elf523.configure(self)
+	elf_fire.configure(self)
 	var balances := Catalog.read_json("balance.json")
 	equipment_balance = balances.get("equipment", {})
 	runtime_defaults = balances.get("runtime_defaults", {})
@@ -94,6 +96,7 @@ func configure(owner: Node) -> void:
 
 func clear() -> void:
 	elf523.clear()
+	elf_fire.clear()
 	_urakan.clear()
 	_auto_area_targets.clear()
 	expire_spells.clear()
@@ -136,6 +139,7 @@ func tick(delta: float) -> void:
 	if not _waiting_chains.is_empty(): _tick_waiting_chains(delta)
 	stage = FRAME_HITCH.detail_next("skills.move", stage)
 	stackable.tick(delta)
+	elf_fire.tick(delta)
 	original_procs.tick(delta)
 	gunner.tick(delta)
 	stage = FRAME_HITCH.detail_next("skills.stackable", stage)
@@ -1082,7 +1086,7 @@ func _flight_clear(from: Vector2, to: Vector2, origin: Vector2, ground_start: Ve
 	# by its frame-sized pieces alone every such flight was retired with its MP
 	# spent, again and again from the same spot. Out of that sight, the pieces
 	# still decide where a wall stops the flight.
-	return world._has_line_of_sight_world(ground_start, ground_end)
+	return world._has_line_of_sight_world(ground_start, ground_end) or elf_fire.reaches(target)
 
 ## Spell 350 links to repeat 120712. Its action 0 is a non-looping
 ## eight-way burst with the motion already drawn relative to the shooter.
@@ -1385,6 +1389,7 @@ func _held_impact(skill: Dictionary, primary: TwilightMonster, expected_life: in
 	if expected_life >= 0 and (not is_instance_valid(primary) or primary.life_id != expected_life): return
 	combat_elapsed = 0
 	if skill.has("gunner523"): gunner.impact(skill, primary); return
+	skill = elf_fire.sunburst(skill, primary)
 	var victims: Array[TwilightMonster] = []
 	if not area_cast or not world._source_combat_targets_hidden():
 		victims = targets(skill, primary, direction)
@@ -1467,6 +1472,7 @@ func _held_impact(skill: Dictionary, primary: TwilightMonster, expected_life: in
 		else:
 			deal_damage(skill, target, Vector2.INF, area_cast, rolled)
 		_repeat_landed(skill, target)
+		elf_fire.landed(skill, target)
 		var landed: bool = true
 		if not is_instance_valid(target) or target.dead:
 			_open_change(skill, true)
@@ -1798,14 +1804,16 @@ static func spell_ignores(skill: Dictionary, flag: String) -> bool:
 	return flags is Dictionary and bool(flags.get(flag, false))
 
 func hit_chance(skill: Dictionary, target: TwilightMonster) -> float:
+	if skill.has("source_hit_chance"): return float(skill.source_hit_chance)
 	if str(skill.get("attack_type", "")) == "magic":
 		# Original IgnoreMagicResistance: the target's MR does not lower the hit.
 		var resistance: int = 0 if spell_ignores(skill, "magic_resistance") else world.card_collections.magic_resistance_after_pierce(maxi(0, target.magic_resistance + int(status.modifier(target, "mr"))))
 		return world._magic_hit_chance(world._magic_accuracy_stat() - world._pve_only_accuracy(target, "magic") + int(stat("magicPenetration")), resistance)*world.halphas_star.combat.hit_factor(world.player)
 	var accuracy: int = world._ranged_accuracy_stat() if str(skill.get("attack_type", "")) == "ranged" else world._melee_accuracy_stat()
-	return physical_hit_chance(accuracy, target,str(skill.get("attack_type","melee")))
+	accuracy += int(skill.get("source_addition_hit", 0))
+	return physical_hit_chance(accuracy, target,str(skill.get("attack_type","melee")), float(skill.get("source_ignore_dodge", 0.0)))
 
-func physical_hit_chance(accuracy: int, target: TwilightMonster,attack_kind: String="melee") -> float:
+func physical_hit_chance(accuracy: int, target: TwilightMonster,attack_kind: String="melee", ignore_dodge: float=0.0) -> float:
 	# Normal attacks and physical skills read the same live, life-scoped defense.
 	# Keep the shared formula's AC normalization and nonnegative DG floor.
 	var avoidance: float=status.modifier(target,"er" if attack_kind=="ranged" else "dg")
@@ -1814,6 +1822,8 @@ func physical_hit_chance(accuracy: int, target: TwilightMonster,attack_kind: Str
 	if bool(target.get_meta("is_player_combatant",false)):
 		avoidance-=world.pvp_evasion_ignore_stat(attack_kind)
 		accuracy-=world._pve_only_accuracy(target,attack_kind)
+	# IgnoreDodgeProb of the skill's own spell: that share of the evasion is passed by.
+	if ignore_dodge > 0.0 and avoidance > 0.0: avoidance *= 1.0 - ignore_dodge
 	# Original Pierce{Melee,Range}Evasion lowers the target's DG/ER at this
 	# avoidance step, never below 0, and is never accuracy (decision a-2,
 	# 2026-12-10): a target with no evasion is hit exactly as before.
@@ -1841,6 +1851,7 @@ func _roll_skill_damage(skill: Dictionary, target: TwilightMonster) -> Dictionar
 		# row's base + dice. TWILIGHT 근사: the tables give the weapon flag and
 		# the dice, not how the two combine; the sum is the reading used.
 		if bool(skill.get("source523_weapon_based", false)): amount += Catalog.SOURCE523.roll_power(skill, world.rng)
+		if skill.has("hp_share523"): amount += elf_fire.hp_share(skill.hp_share523, target, int(roll.damage))
 	elif bool(skill.get("weapon_large_max", false)):
 		# FixedWeaponMaxLargeDamage + IgnoreAttackTypeStatBonus: the weapon's
 		# large damage whatever the target's size, no stat bonus, plus the row.
@@ -3133,6 +3144,7 @@ func _finish_spell_move_effect() -> void:
 	if str(spell_move.last_event.get("state", "arrived")) not in ["arrived", ""]: return
 	if is_instance_valid(target) and not target.dead:
 		_emit_verified_source_effect(skill, "impact", target.combat_hit_position())
+		if elf_fire.arrived(skill, target): return
 		original_procs.on_dash(skill, target)
 		# The spells of its NextSpellClassID land on arrival (플래시 69391:
 		# 69401 150+1d1 weapon hit, 69411 silence).
@@ -3146,6 +3158,7 @@ func _finish_spell_move_effect() -> void:
 func _cast_spell_move(skill: Dictionary, manual: bool = true) -> bool:
 	var move: Dictionary = skill.spell_move523
 	var target: TwilightMonster = world._skill_target(float(move.cast_range_cells) * spell_move.cell_length())
+	if skill.has("path_cast523") and not is_instance_valid(target): target = elf_fire.path_target(float(move.cast_range_cells) * spell_move.cell_length())
 	if manual and not is_instance_valid(target) and not is_instance_valid(world.selected_monster) and world.world_interactions.selections.is_empty():
 		var forward: Dictionary = _forward_cast(skill)
 		if not forward.is_empty():
@@ -3168,6 +3181,7 @@ func _cast_spell_move(skill: Dictionary, manual: bool = true) -> bool:
 	if not spend(skill): return false
 	spell_move.commit(prepared)
 	_spell_move_effect = {"skill":skill, "target":weakref(target)}
+	if skill.has("path_cast523"): _emit_verified_source_effect(skill, "cast", world.player.global_position)
 	set_cooldown(skill, float(skill.get("cooldown", 0)) * world._skill_cooldown_factor())
 	world.skill_global_cooldown = float(skill.get("global_cooldown", .3))
 	world._break_invisibility()

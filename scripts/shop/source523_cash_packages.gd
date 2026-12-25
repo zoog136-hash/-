@@ -17,6 +17,7 @@ const ITEM_INVENTORY = preload("res://scripts/loot/patch523_item_inventory.gd")
 const LEGACY_REFS = preload("res://scripts/loot/legacy_item_migration523.gd")
 const EXACT_GRANT = preload("res://scripts/loot/exact523_grant_key.gd")
 const ITEM_EFFECTS = preload("res://scripts/loot/source523_item_effects.gd")
+const ORIGINAL_USES = preload("res://scripts/loot/original_item_uses523.gd")
 const ENCHANT_BOOK = preload("res://scripts/crafting/patch523_enhance_source_book.gd")
 const ADVANCED_POWDER_ID: int = 117544
 const MASTERY_TICKET_ID: int = 184652
@@ -497,6 +498,9 @@ static func _native_supply_matches(world, item_id: int, record: Dictionary) -> b
 	# 빛나는 장비 강화 주문서 #320802 left that list (user decision 2026-12-20)
 	# and is given here as its original stack.
 	if supply == "storage" and not BOX_REMOVED.item(item_id) and ENCHANT_BOOK.declares_scroll(record): return _native_variant_matches(world, record)
+	# Items used through original_item_uses523 (그랑카인의 신탁서 #352344):
+	# it takes their original stack only.
+	if supply == "storage" and not BOX_REMOVED.item(item_id) and not ORIGINAL_USES.profile(record).is_empty(): return _native_variant_matches(world, record)
 	if supply.is_empty() or (supply == "storage" and not item_id in [ADVANCED_POWDER_ID, KNIGHT_TOKEN_ID] and not item_id in ITEM_INVENTORY.SHARED_SHOP_MATERIAL_IDS): return false
 	return _native_variant_matches(world, record)
 

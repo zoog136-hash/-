@@ -122,6 +122,13 @@ func _entry(schedule_id: int) -> Dictionary:
 		if int(entry.schedule.ID)==schedule_id:return entry
 	return {}
 
+## The 다이아 price of a ground, -1 for an 아데나 one. The start review shows it
+## and its 시작 accepts that much for that move; the saved setting stays as is.
+static func _gem_price(entry: Dictionary) -> int:
+	var currency: Dictionary=entry.get("currency",{})
+	if int(currency.get("ID",0))!=MAP_TRAVEL.GEM or str(currency.get("Name",""))!="Gem":return -1
+	return int(entry.teleport.get("TeleportCost",0))
+
 ## The existing assessment for a ground's first landing.
 func _assess(entry: Dictionary) -> Dictionary:
 	var owner: Object=world()
@@ -129,7 +136,7 @@ func _assess(entry: Dictionary) -> Dictionary:
 	if owner==null or destinations.is_empty():return {"ok":false,"reason":"도착 지역 없음"}
 	var schedule_id: int=int(entry.schedule.ID)
 	var link_id: int=int(destinations[0].link.ID)
-	var found: Dictionary=owner.call("auto_hunting_movement_assessment",schedule_id,link_id)
+	var found: Dictionary=owner.call("auto_hunting_movement_assessment",schedule_id,link_id,_gem_price(entry))
 	if found.get("code")!="LOCAL_POLICY_DISABLED":return _refusal(found)
 	# The local movement is off until the first 스케줄 시작 is confirmed. Read
 	# the ground as that start will find it; nothing is saved here.
@@ -137,7 +144,12 @@ func _assess(entry: Dictionary) -> Dictionary:
 	policy.settings_loaded=true
 	policy.settings=owner.call("auto_hunting_local_settings")
 	policy.settings.enabled=true
-	found=policy.assess(owner,owner.auto_hunting_schedule.request_definition(schedule_id,link_id,int(owner.level),int(owner.gold)))
+	var gems: int=-1
+	if _gem_price(entry)>=0:
+		var wallet: Dictionary=policy.gem_wallet(owner,_gem_price(entry))
+		if not wallet.ok:return wallet
+		gems=int(wallet.balance)
+	found=policy.assess(owner,owner.auto_hunting_schedule.request_definition(schedule_id,link_id,int(owner.level),int(owner.gold),gems))
 	found["enable_policy"]=true
 	return _refusal(found)
 
@@ -554,7 +566,7 @@ func _start_ground() -> int:
 	if selected>=0 or not _editor:return selected
 	var ids: Array=_active_ids(_presets)
 	if ids.is_empty():return -1
-	var next: Dictionary=maintenance().schedule_next_ground()
+	var next: Dictionary=maintenance().schedule_next_ground(true)
 	if not next.is_empty():return int(next.id)
 	# Before the first confirmed start the movement owner refuses every ground:
 	# read them as that start will find them (_assess).
@@ -567,12 +579,20 @@ func _start_ground() -> int:
 
 ## The start review's lines about the route: no HP potion (UITextData 43941),
 ## the grounds that follow and the original cost notices.
-func _route_lines(host: Object,chosen: int,no_potion: bool) -> Array[String]:
+func _route_lines(host: Object,chosen: int,no_potion: bool,gems: Dictionary) -> Array[String]:
 	var lines: Array[String]=[]
 	if no_potion:lines.append(host.ui_text(43941,"체력 회복제 보유 개수가 0입니다. 이대로 스케줄을 시작하시겠습니까?"))
 	var following: Array=host.schedule_list().filter(func(id: Variant) -> bool:return int(id)!=chosen)
 	if following.is_empty():return lines
 	lines.append("이용 시간이 끝나면 스케줄 리스트의 사냥터 %d곳을 순위대로 이어서 진행합니다." % following.size())
+	if not gems.is_empty():
+		var names: Array[String]=[]
+		var total: int=0
+		for id: int in gems:
+			names.append("%s %s" % [entry_name(_entry(id)),_number(int(gems[id]))])
+			total+=int(gems[id])
+		lines.append("이어지는 사냥터 비용: 최대 %s 다이아" % _number(total))
+		lines.append(", ".join(names))
 	var notices: Array[String]=[SCHEDULE.schedule_text("SCHEDULE_POPUP_HELP\\LISTVIEW\\PANEL_COST\\LABEL_2").trim_prefix("2. ")]
 	if following.any(func(id: Variant) -> bool:return str(_entry(int(id)).get("currency",{}).get("Name",""))=="Gem"):
 		notices.append(SCHEDULE.schedule_text("SCHEDULE_POPUP_REGISTRATION\\ND_POPUP\\ND_NOTICE\\LABEL_NOTICE").replace("\r",""))
@@ -613,8 +633,15 @@ func _start() -> Dictionary:
 		var source=preload("res://scripts/resources/current523_definition_rows.gd")
 		title=str(source.row("UITextData_Korean",43951).get("Description","아이템 부족"))
 		message="자동 구매 설정 아이템 중 보유 개수 0인 항목이 %d개 있습니다.\n%s\n소모품 보충은 자동 구매 설정에 따릅니다." % [missing.size(),message]
+	# What this review shows is all it accepts: this move's 다이아 and one move to
+	# each following 다이아 ground of the list.
+	var gems: Dictionary={}
+	if route!=null:
+		for value: Variant in route.schedule_list():
+			var price: int=_gem_price(_entry(int(value)))
+			if int(value)!=schedule_id and price>=0:gems[int(value)]=price
 	var no_potion: bool=route!=null and not route.schedule_has_potion()
-	if route!=null:message="\n".join([message]+_route_lines(route,schedule_id,no_potion))
+	if route!=null:message="\n".join([message]+_route_lines(route,schedule_id,no_potion,gems))
 	FeatureReview.request(owner,title,message,"시작",func(_count: int) -> void:
 		if _scene!=reviewed_scene or selected!=tapped or _running():return
 		if _empty_supplies()!=missing:
@@ -635,11 +662,11 @@ func _start() -> Dictionary:
 			if is_open():_stage()
 			return
 		var before: int=int(world().gold) if host!=null else 0
-		var moved: Dictionary=world().call("auto_hunting_move",schedule_id,link_id)
+		var moved: Dictionary=world().call("auto_hunting_move",schedule_id,link_id,_gem_price(entry))
 		if moved.get("ok",false) and host!=null:
 			host.schedule_report_arrived(departure,MAP_TRAVEL._strip_tags(entry_name(entry)),moved,before-int(world().gold))
 		if moved.get("ok",false) and not _auto_on() and owner.has_signal("auto_pressed"):owner.emit_signal("auto_pressed")
-		if route!=null:route.schedule_begun(moved.get("ok",false) and _auto_on())
+		if route!=null:route.schedule_begun(moved.get("ok",false) and _auto_on(),gems)
 		elif moved.get("ok",false) and _auto_on() and maintenance()!=null:maintenance().schedule_started=true
 		_message(original_text(52633,"스케줄이 시작되었습니다.\n스케줄 진행 중 마을로 귀환 시, 켜져 있던 메뉴가 자동으로 꺼지게 됩니다.") if moved.get("ok",false) and _auto_on() else str(moved.get("reason","이동 결과 확인 실패")))
 		if is_open():_stage())
