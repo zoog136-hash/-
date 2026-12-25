@@ -246,6 +246,11 @@ version and the existing Android update preset are required. The final export
 must differ from the tested ordinary PCK by exactly the two authenticated
 metadata members. A rejected optional proof leaves an ordinary PCK.
 
+An archive baked before the commit is refused, with the names it lacks and
+the names whose contents differ: phones would compute those products
+themselves at the first start. Bake a new archive, or pass
+`--allow-older-seed` (also to `tools/android/reseal.sh`) to seal it anyway.
+
 On Android, the matching mounted OTA can download any missing authorized
 shard directly from the existing Twm release. The preparation screen can be
 skipped. The download uses the game's private directory and the same ZIP,
