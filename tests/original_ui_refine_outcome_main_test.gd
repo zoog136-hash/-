@@ -56,6 +56,7 @@ func current_outcome(window: RefCounted) -> Node2D:
 ## 연금 시작 asks with the client's sentence first; `accept` answers it.
 func attempt(world: Node, window: RefCounted, accept: bool = true) -> void:
 	var before: Array = [FileAccess.get_sha256(world.save_path()), world.gold, world.rng.state]
+	await preload("res://tests/support/touch_calm.gd").wait(self)
 	var button: Control = control_at(window._scene, window.node_keys(), ALCHEMY)
 	check(button != null and button.is_visible_in_tree(), "authored alchemy button is tappable")
 	if button != null: tap(button)
@@ -171,6 +172,7 @@ func confirm_outcome(world: Node, window: RefCounted, clip: String) -> void:
 		"original confirmation restores the controls and closes only the presentation")
 
 func select_target(window: RefCounted) -> void:
+	await preload("res://tests/support/touch_calm.gd").wait(self)
 	var button: Control = control_at(window._scene, window.node_keys(), REFINE.P_INV+"ScrollView/Inventory_Slot_Set/Nd_Slot/Slot_1/Btn")
 	check(button != null and button.is_visible_in_tree(), "authored inventory slot is visible")
 	if button != null: tap(button)
@@ -178,6 +180,7 @@ func select_target(window: RefCounted) -> void:
 	check(not window.selected().is_empty(), "authored slot selects the exact owned target")
 
 func request_preview(window: RefCounted) -> void:
+	await preload("res://tests/support/touch_calm.gd").wait(self)
 	var button: Control = control_at(window._scene, window.node_keys(), REFINE.P_ITEM+"Btn_Material")
 	check(button != null and button.is_visible_in_tree(), "the authored results list button is tappable")
 	if button != null: tap(button)

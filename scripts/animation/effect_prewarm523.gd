@@ -70,6 +70,17 @@ static func selections(world: Node) -> Array:
 	var given: Dictionary = world.original_skills.local_runtime.elemental_weapon()
 	if given.has("melee_reduction_ignore_pct"):
 		for row: Dictionary in EVENTS.swing_rows(str(given.element)): result.append(["elemental_swing_%d" % int(row.Order), EVENTS.swing_picture(world, str(given.element), int(row.Order))])
+	var groups: Dictionary = {}
+	var learned: Dictionary = world.original_skills.catalog.learned
+	if int(learned.get(EVENTS.PARRY, 0)) > 0:
+		for kind: String in EVENTS.PARRY_OPTIONS: groups[EVENTS.parry_group(kind)] = true
+	for id: String in PROCS.data():
+		if int(learned.get(id, 0)) <= 0: continue
+		for option: Dictionary in PROCS.data()[id].get("options", []):
+			for wave: Dictionary in option.get("waves", []):
+				if wave.has("caster_group"): groups[int(wave.caster_group)] = true
+	for group: int in groups:
+		for at: int in EVENTS.group(group).rows.size(): result.append(["group_%d_%d" % [group, at], EVENTS.group_picture(world, group, at)])
 	# The first use of a kind also builds its sprite -> Bonus row map (PC 19 to
 	# 24 ms): a counter shield does that inside the hit it stops.
 	var kinds: Array = ["BuffShieldEffectSpriteID", "BuffPierceShieldEffectSpriteID", "OnBuffRemovedEffectSpriteID"]

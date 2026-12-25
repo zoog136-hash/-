@@ -4,9 +4,10 @@
  "skills": {
   "lmref_45510acb4ca3620c": {
    "name": "네이쳐스 블레싱",
-   "rows": "342 -> 44942 (SpellHitProbabilityBase 490391, SpellBuffDuration 344622) -> BuffClass 64652 (BuffBonus 171232 HPHealIncreasePercent, IsEraseOnHealed)",
+   "rows": "342 -> 77891 (SuccessEffectSpriteID 20857), 44942 (SpellHitProbabilityBase 490391, SpellBuffDuration 344622) -> BuffClass 64652 (BuffBonus 171232 HPHealIncreasePercent, IsEraseOnHealed)",
    "estimates": "회복을 먼저 하고 버프를 건다(같은 시전의 회복은 늘지 않는다). 파티원은 게임에 없다.",
    "note": "20% 확률로 64초 동안 '워터 라이프'가 걸려, 다음에 쓰는 회복 마법 한 번의 회복량이 2배가 됩니다.",
+   "healed": 77891,
    "water_life": {"spell": 44942, "buff": 64652, "chance": 0.2, "seconds": 64, "scale": 2.0}
   },
   "lmref_59ea5986590d805d": {

@@ -55,7 +55,7 @@ func _show() -> void:
 	if _on_shown.is_valid():_on_shown.call()
 
 func _spin() -> void:
-	if _phase in ["start","spin"] or not is_instance_valid(scene) or scene.is_queued_for_deletion():return
+	if not _phase in ["","lead"] or not is_instance_valid(scene) or scene.is_queued_for_deletion():return
 	_show()
 	_phase="start"
 	scene.play(START,false)
@@ -68,6 +68,17 @@ func touch() -> Dictionary:
 		"stop":_reveal()
 		_:return {"ok":true,"ignored":true}
 	return {"ok":true,"phase":_phase}
+
+## Straight to the settled result: Roulette_Stop and the outcome clip at their
+## ends, whatever was playing.
+func skip() -> void:
+	if _phase in ["","settled"] or not is_instance_valid(scene):return
+	if _phase=="lead":_show()
+	_phase="stop"
+	for clip: String in [STOP,_outcome]:
+		if _phase!="settled" and not clip.is_empty():
+			scene.play(clip,false)
+			scene._advance_playback(1000.0)
 
 func settled() -> bool:
 	return _phase=="settled"

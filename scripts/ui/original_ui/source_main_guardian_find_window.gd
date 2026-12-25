@@ -18,6 +18,7 @@ extends "res://scripts/ui/original_ui/source_main_window_kit.gd"
 ##   another slot can be opened; the failed cards of this slot stay out.
 ## Left empty: the 수호성 강화 popup
 ## (SkillTree_Popup_SkillEnchant: the existing view keeps 강화).
+const Skip=preload("res://scripts/ui/presentation_skip.gd")
 const ROOT="UI/SkillTreeRandomOpenScene.csb"
 const PANEL="UI/SkillTree/SkillTree_RandomOpen.csb"
 const CARD="UI/SkillTree/SkillTree_Card_Default.csb"
@@ -395,6 +396,7 @@ func _choose(index: int, offer: Dictionary) -> Dictionary:
 
 func _touch_close(event: InputEvent) -> void:
 	if (event is InputEventScreenTouch or (event is InputEventMouseButton and event.button_index==MOUSE_BUTTON_LEFT)) and not event.pressed and Parts.result_seen(_result_at):
+		preload("res://scripts/ui/touch_guard.gd").hold(hud())
 		_back.call_deferred()
 
 ## 나가기 / the result's full-screen close: back to the 수호성 window.
@@ -409,3 +411,10 @@ func _back() -> Dictionary:
 		var opened: Dictionary=controller.try_open_feature_window("guardians",[group])
 		if opened.get("handled",false):return opened
 	return _close_requested()
+
+## Double tap (presentation_skip.gd).
+func skippable() -> bool:
+	return is_open() and stage=="result" and Skip.running(_scene)
+
+func skip_presentation() -> bool:
+	return Skip.finish(_scene)

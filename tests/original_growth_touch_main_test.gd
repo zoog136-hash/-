@@ -81,6 +81,7 @@ func _symbols(world: TwilightWorld, controller: Node) -> void:
 	check(window._scene.get_node_or_null(window.ENHANCEMENT_MOTION)==null and window._scene.get_node_or_null(window.ENHANCEMENT_PROMPT)==null
 		and window.last_result.filled.stage==first.stage,"an immediate touch during the charge reveals the committed stage")
 	check(FileAccess.get_sha256(world.save_path())==disk and growth.progress("eva")==first and growth.rng.state==rng_state,"skip cannot roll or charge again")
+	await preload("res://tests/support/touch_calm.gd").wait(self)
 	if not await _hit(_source_button(window._scene,"_ask_selected",["enhance",5]),"five enhancements"):return
 	if not await _confirm(world.hud):return
 	check(window._reveal_stages.size()==5,"all five committed stage steps wait for the charge")

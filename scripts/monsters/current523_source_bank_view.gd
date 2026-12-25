@@ -4,6 +4,15 @@ const PREVIEW = preload("res://scripts/animation/original_source_preview.gd")
 const SELECTION = preload("res://scripts/monsters/current523_source_bank_selection.gd")
 const PRESENTATION = preload("res://scripts/animation/source_presentation_policy.gd")
 const HITCH = preload("res://scripts/boot/frame_hitch_log.gd")
+const PICTURES_AHEAD = preload("res://scripts/monsters/boss_pictures_ahead.gd")
+## Set by the population around a boss spawn: its next actions are prepared
+## (_process below).
+static var boss_spawn: bool = false
+## ... and, where it can try again, a body whose first picture is not parsed yet
+## is refused (ROLE_DEFERRED) with that work in `first_picture`, instead of
+## parsing it in this frame.
+static var first_picture_ahead: bool = false
+static var first_picture: PICTURES_AHEAD = null
 var selection_status: Dictionary = {}
 var _preview: PREVIEW = null
 ## The body declares no idle action: its idle role is the walk, held on the
@@ -54,6 +63,13 @@ func configure_admitted(record: Dictionary, admission: Dictionary) -> bool:
 		selection_status["reason"] = candidate.reference_bank_status.get("error","current523_npc_core_source_action_unavailable")
 		candidate.free()
 		return false
+	if first_picture_ahead and first_picture_waits(candidate):
+		selection_status = selected.duplicate(true)
+		selection_status["ok"] = false
+		selection_status["status"] = "selection_pending"
+		selection_status["reason"] = PREVIEW.REFERENCE_BANK.ROLE_DEFERRED
+		candidate.free()
+		return false
 	started = HITCH.now()
 	_preview = candidate
 	_preview._reference_request_context = selected.get("source_bank_context",{}).duplicate(true)
@@ -91,6 +107,23 @@ func configure_admitted(record: Dictionary, admission: Dictionary) -> bool:
 		selection_status["status"] = "source_only_pending" if selected.get("source_only",false) else "selection_pending"
 		selection_status["reason"] = _preview.reference_bank_status.get("error","current523_npc_initial_source_frame_unavailable")
 		return false
+	_roles_wanted = boss_spawn
+	return true
+
+## True when this body's first picture (idle, facing 2), or the first step a boss
+## takes in its very next frame, is not parsed yet; the work, already started on
+## worker tasks, is left in `first_picture`.
+static func first_picture_waits(candidate: PREVIEW) -> bool:
+	if candidate.cooked_actor(): return false
+	var tracks: Dictionary = candidate._playback_tracks
+	var fixed: int = single_body_direction(tracks)
+	var direction: int = fixed if fixed >= 0 else posmod(2 + 3,8)
+	var members: Array[String] = PICTURES_AHEAD.members_of(tracks.idle, direction, true)
+	if tracks.has("walk"): members.append_array(PICTURES_AHEAD.members_of(tracks.walk, direction, true))
+	var ahead := PICTURES_AHEAD.new(candidate._reference_bank, members)
+	if ahead.step(): return false
+	HITCH.count("view.first_picture_ahead")
+	first_picture = ahead
 	return true
 
 ## The field actor already interpolates its world position. Remove the
@@ -214,6 +247,37 @@ func advance(delta: float, state: String, facing: int, sequence: int, attacking:
 	if _role == "attack":
 		var total: float = duration(_role)
 		if total <= 0.0 or _clock >= total: _source_attack = false
+
+## The files of a boss's next actions (original bank only; cooked pages:
+## look_ahead_cooked), parsed on worker tasks before the action is first shown:
+## its first step and its attack, then how it is hit. They are let go once the
+## attack has been shown, and stay within half of the store's idle budget, which
+## is itself halved on low memory.
+const ROLES_AHEAD_MAX_MSEC: int = 60000
+var _roles_wanted: bool = false
+var _roles_until: int = 0
+var _roles_shown: bool = false
+var _roles_pictures: PICTURES_AHEAD = null
+func _process(_delta: float) -> void:
+	# From the frame after its spawn on: a boss may strike in its first tick.
+	if _roles_wanted: _roles_ahead()
+	else: set_process(false)
+
+func _roles_ahead() -> void:
+	if _role == "attack": _roles_shown = true
+	var bank: Variant = _preview._reference_bank if is_instance_valid(_preview) else null
+	if bank == null or _preview.cooked_actor() or _role == "death" or not bank.LOADER.inputs_on() or _roles_pictures != null and Time.get_ticks_msec() >= _roles_until or _roles_shown and _role != "attack":
+		_roles_pictures = null
+		_roles_wanted = false
+		return
+	if _roles_pictures == null:
+		var members: Array[String] = []
+		for role: String in ["walk", "attack", "hit"]:
+			if _tracks.has(role): members.append_array(PICTURES_AHEAD.members_of(_tracks[role], stored_direction(2), role != "attack"))
+		_roles_until = Time.get_ticks_msec() + ROLES_AHEAD_MAX_MSEC
+		_roles_pictures = PICTURES_AHEAD.new(bank, members, PICTURES_AHEAD.ASSETS.idle_budget("parsed") / 2)
+	# Nothing can be added while every worker slot is taken.
+	if not bank.LOADER.full(): _roles_pictures.step()
 
 func source_frame_status() -> Dictionary:
 	return _preview.reference_source_frame_status() if is_instance_valid(_preview) else {}

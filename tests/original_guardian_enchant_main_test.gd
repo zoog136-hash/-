@@ -145,9 +145,11 @@ func _test_upgrade(world: TwilightWorld, fixture: Dictionary) -> void:
 		window._result_at = Time.get_ticks_msec()
 		await tap(root.get_visible_rect().size*Vector2(0.25,0.40))
 		check(controller.feature_window_is_open("guardian_enchant") and window.phase == WINDOW.Phase.RESULT,"the second tap of a double tap does not skip the result")
+		await preload("res://tests/support/touch_calm.gd").wait(self)
 		window._result_at = Time.get_ticks_msec()-WINDOW.Parts.RESULT_HOLD_MSEC
 		await tap(root.get_visible_rect().size*Vector2(0.25,0.40))
 		check(controller.feature_window_is_open("guardians") and FileAccess.get_sha256(world.save_path()) == saved,"result touch returns without another debit or write")
+		await preload("res://tests/support/touch_calm.gd").wait(self)
 	world._load_game(true)
 	check(runtime.guardian_level(id) == 1 and int(world.inventory["수호석"]) == 100-2*cost,"reloading preserves the successful level and the two paid attempts")
 

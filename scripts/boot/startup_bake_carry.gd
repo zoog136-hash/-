@@ -66,6 +66,13 @@ static func sealed_complete() -> bool:
 			if not STARTUP_BAKES._installed_reuse.has(name): return false
 	return true
 
+## The seeds of the add-on record (source523_pack.gd record_addon_sections).
+static func _recorded(base: String) -> Array:
+	var path: String = base.path_join("source523_addons.json")
+	if not FileAccess.file_exists(path): return []
+	var record: Variant = JSON.parse_string(FileAccess.get_file_as_string(path))
+	return record.startup if record is Dictionary and record.get("startup") is Array else []
+
 ## Call right after STARTUP_BAKES.select(). Returns the number of entries
 ## offered for exact-key reads. A sealed build uses its own entries first and
 ## is offered only the names it lacks; with all of its own data, none.
@@ -82,13 +89,17 @@ static func carry(base: String) -> int:
 	var folder := base.path_join(STARTUP_BAKES.FOLDER)
 	var dir := DirAccess.open(folder)
 	if dir == null: return 0
-	# Newest installation first: one entry per name, as for a build pin.
+	# Newest first: one entry per name, as for a build pin. The add-on record
+	# lists seeds in the order they were added, a seed's changes after the base
+	# they replace. Folder times do not tell: one add-on can unpack its base
+	# last. A folder without a record comes after those, youngest first.
+	var recorded: Array = _recorded(base)
 	var indexes: Array = []
 	for index: String in dir.get_directories():
 		if not STARTUP_BAKES._sha(index): continue
 		var marker := folder.path_join(index).path_join(STARTUP_BAKES.INDEX)
-		if FileAccess.file_exists(marker): indexes.append([FileAccess.get_modified_time(marker), index])
-	indexes.sort_custom(func(a: Array, b: Array) -> bool: return a[0] > b[0] or (a[0] == b[0] and a[1] < b[1]))
+		if FileAccess.file_exists(marker): indexes.append([FileAccess.get_modified_time(marker), index, recorded.find(index)])
+	indexes.sort_custom(func(a: Array, b: Array) -> bool: return a[2] > b[2] or (a[2] == b[2] and (a[0] > b[0] or (a[0] == b[0] and a[1] < b[1]))))
 	var prepared: Dictionary = STARTUP_BAKES._prepared_files
 	var count := 0
 	for row: Array in indexes.slice(0, STARTUP_BAKES.MAX_BUILD_PINS):

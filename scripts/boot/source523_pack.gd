@@ -895,6 +895,9 @@ func _open_part(path: String) -> void:
 				return
 			_fail_part("추가 리소스 정보가 다릅니다: " + _copy_name)
 			return
+		if addon.has("needs") and not needs_met(root, addon.needs):
+			_fail_part("필요한 추가 팩(%s)이 이 기기에 없어 설치하지 않았습니다.\n대신 전체 추가 팩을 받아 설치하세요: %s\n이미 설치된 리소스는 그대로입니다." % [addon.needs.name, addon.needs.full])
+			return
 		if addon.sections.has(SMELT.SECTION):
 			if not install_smelt_sidecar(path,root):
 				_fail_part("원본 제련 추가 리소스가 손상되었습니다. 기존 데이터는 보존합니다.")
@@ -1068,6 +1071,7 @@ static func read_addon_v2(value: Dictionary, index: Dictionary, installed_pack_i
 		if not section in ADDON_SECTIONS or section == SMELT.SECTION or not entry is Dictionary or not _safe_relative(entry.get("root")) or not _sha(entry.get("manifest_sha256")): return {}
 		if entry.get("manifest") != str(entry.root) + "/" + str(SECTIONS[section]) or not pinned.has(str(entry.manifest)): return {}
 		if section == "world_links" and str(entry.manifest_sha256).to_lower() != world_links_sha: return {}
+	if value.has("needs") and not _needs_valid(value.needs): return {}
 	var startup: Variant = value.get("startup", [])
 	if not startup is Array: return {}
 	for item: Variant in startup:
@@ -1076,6 +1080,21 @@ static func read_addon_v2(value: Dictionary, index: Dictionary, installed_pack_i
 	result["sections"] = sections
 	result["pinned"] = pinned
 	return result
+
+## "needs" of a small add-on (tools/pack/make_addon_pack.py --needs): the
+## earlier add-on it only adds to and the ZIP that installs without it.
+static func _needs_valid(needs: Variant) -> bool:
+	return needs is Dictionary and needs.get("name") is String and not str(needs.name).is_empty() and str(needs.name).length() <= 8 \
+		and needs.get("full") is String and str(needs.full).is_valid_filename() \
+		and needs.get("startup") is Array and not (needs.startup as Array).is_empty() and (needs.startup as Array).all(func(index: Variant) -> bool: return _sha(index))
+
+## True when the add-on `needs` names is installed in full: its seeds are
+## recorded only after its last file, and are still there.
+static func needs_met(base: String, needs: Dictionary) -> bool:
+	var recorded: Variant = JSON.parse_string(FileAccess.get_file_as_string(base.path_join(ADDONS))) if FileAccess.file_exists(base.path_join(ADDONS)) else {}
+	var installed: Variant = recorded.get("startup") if recorded is Dictionary else null
+	return installed is Array and (needs.startup as Array).all(func(index: Variant) -> bool:
+		return (installed as Array).has(index) and FileAccess.file_exists(base.path_join(STARTUP_BAKES.FOLDER).path_join(str(index)).path_join(STARTUP_BAKES.INDEX)))
 
 ## Shown when an add-on is picked before the pack's own install check ended.
 const ADDON_WAITS_FOR_PACK: String = "원본 리소스 팩 설치 확인이 아직 끝나지 않아 추가 리소스를 설치하지 않았습니다.\n확인을 이어서 진행합니다. \"설치 완료\" 뒤 앱을 다시 실행하고 추가 리소스를 선택하세요."

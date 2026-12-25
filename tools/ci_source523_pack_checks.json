@@ -168,6 +168,9 @@
    "args": ["--runtime"],
    "reason": "The original-table and actual Main part runs only with --runtime; without it the check reports SKIPPED."
   },
+  "skill_event_pictures_main_test": {
+   "reason": "패링·헤라클레스·네이쳐스 블레싱·엘리멘탈 가디언 스턴의 원본 그림은 원본 523 팩으로만 확인됩니다"
+  },
   "vanguard_weak_flying_main_test": {
    "reason": "뱅가드·위크 엘리멘탈·플라잉 소드의 원본 행 대조와 실제 Main 동작은 원본 팩이 필요"
   },
@@ -715,6 +718,12 @@
   "ui_pointer_transfer_test": {
    "reason": "With the original bag: real touches lift, cancel, register, move and clear items between the bag and the quick slots; the worn-slot and locked-gear checks need the original gear definitions. The pack-free bag runs the same gestures in core CI."
   },
+  "eight_interactions_test": {
+   "reason": "원본 가방과 원본 땅에서 손가락으로: 한 번 눌러 고르고 한 번 더 눌러 착용·사용, 강화한 장비를 바닥에 놓고 저장·다시 줍기, 끌어서 여러 대상 고르기, 직접 걷기가 AUTO보다 먼저인지 실제 Main에서 확인"
+  },
+  "character_equipment_refresh_main_test": {
+   "reason": "원본 캐릭터 창이 전투 중 갱신으로 다시 그려지거나 깜빡이지 않고, 장비를 바꿀 때 그 칸만 바뀌며, 다시 열 때만 여는 움직임을 한 번 재생하는지 실제 Main에서 확인"
+  },
   "quickslot_priority_switch_main_test": {
    "reason": "원본 523 UI와 표가 필요합니다: 설정의 '퀵 슬롯 우선 순위 사용'을 터치해 자동 스킬의 순서대로/섞기를 바꾸고, 누르지 않은 값은 켜짐으로 보이는지 실제 Main에서 봅니다."
   },
@@ -779,6 +788,12 @@
   "kept_diamond_conversion_accounts_main_test": {
     "reason": "Needs the original definitions and expedition catalog on actual Main with no account file yet: two characters of one account each convert their own bag stack on load, the account-shared warehouse stack converts exactly once, a stack one character keeps locked converts at the other's next load, and later loads convert nothing. Without the pack or with an existing account file it reports skipped."
   },
+  "counted_waters_main_test": {
+   "reason": "Older saves with one entry per 축복의 성수 are loaded, saved, reloaded, used, stored, dropped, deleted and granted on actual Main with the original items. Without the pack only the conversion rules run (partial)."
+  },
+  "counted_waters_accounts_main_test": {
+   "reason": "Two characters of one account file with 축복의 성수 in their bags and the shared warehouse need the original classes and items on actual Main."
+  },
   "kept_diamond_rewards_main_test": {
     "reason": "Needs the original definitions on actual Main: the kept 113892→549 / 113902→124342 substitutes (user decision 2026-12-08) at the shared supplier's grant call. 요정 숲 win rows pay 549 ×100 once and name it, a pre-fix claimed row and a second claim pay nothing, the (이벤트) row and other TestItems stay refused; expedition storage loot is shown and withdrawn as the kept item in the storage debit's save (failed save, refused stage and a second withdrawal pay nothing; 모두 받기 once); guard: no claimable quest or active pass tier pays these ids while those paths still refuse them. Without the pack it checks the pair mapping and reports skipped."
   },
@@ -840,6 +855,9 @@
   },
   "alchemy_redraw_main_test": {
    "reason": "Needs the original 523 tables and UI pack: after every tap the 질서의 연금 and 혼돈의 연금 pages, changed in place, equal pages built from nothing in the same state (places, colours, texts, pictures, button actions), and an old 혼돈 question starts nothing."
+  },
+  "double_tap_skip_main_test": {
+   "reason": "Needs the original UI pack: two quick real touches on actual Main bring the settled 강화 결과, 합성, 뽑기 and 제작 결과 at once, skip one round of 다중 강화, press nothing below them and change no saved state."
   },
   "enchant_multi_round_main_test": {
    "reason": "Needs the original 523 tables: one 다중 강화 round of 35 original rings on actual Main is one save and one HUD update with the results, scrolls, Adena and random state of 35 single rolls, a refused save takes the whole round back, and the 안전 구간 of original gloves runs through in one save."
@@ -1169,6 +1187,9 @@
   },
   "schedule_every_ground_main_test": {
    "reason": "원본 스케줄 사냥터 80개를 마을과 다른 땅에서 모두 견적하고, 땅마다 하나씩 실제로 이동해 사냥을 시작하며, 비용은 이동에 성공했을 때만 한 번 내고, 던전 시간이나 하루 이용 시간이 끝나면 귀환해 다음 사냥터로 가는지 실제 Main에서 확인"
+  },
+  "auto_target_behind_wall_main_test": {
+   "reason": "AUTO가 벽 너머 5칸(돌아서 130칸) 몬스터보다 바로 칠 수 있는 몬스터를 먼저 잡고, 돌아가는 길에 나타난 몬스터로 한 번만 바꾸며, 아무도 없으면 돌아가는지 원본 지형의 실제 Main에서 요정·기사·마법사로 확인"
   },
   "auto_hunting523_main_ui_test": {
    "timeout": 600,
