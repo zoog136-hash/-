@@ -7,6 +7,7 @@ extends "res://tests/orim_run_hud_main_test.gd"
 ## chapter opened by either mode, saves from before the lock.
 ## Without the pack: the rules of opening and of an old save.
 ## -- --capture-dir=<dir> saves screenshots (never commit them).
+const DOUBLE_TAP=preload("res://tests/support/double_tap.gd")
 const RESULT=preload("res://scripts/ui/original_ui/source_main_orim_result_window.gd")
 const PLAY=preload("res://scripts/dungeons/dungeon_play_service.gd")
 const ENTRY=preload("res://scripts/orim523/orim523_entry.gd")
@@ -361,6 +362,11 @@ func failed_screen(how: String, before: Dictionary, picture: String) -> void:
 		await tap_at(FREE)
 		ck(shown_result(),"an early touch does not close it")
 		if shown_result():window._scene.set_process(true)
+		await preload("res://tests/support/touch_calm.gd").wait(self)
+		if ck(not window.can_go_on(),"its clip still plays"):
+			var skipped: Dictionary=await DOUBLE_TAP.skip(self,w,window,FREE)
+			ck(DOUBLE_TAP.good(skipped) and shown_result(),"two quick taps end its clip and do not close it: "+str(skipped))
+			await preload("res://tests/support/touch_calm.gd").wait(self)
 	await until_touchable()
 	ck(seen(part("Nd_Title/Sp_MissionFailed")) and not seen(part("Nd_Title/Sp_MissionClear")),how+": the failed title")
 	if not picture.is_empty():await capture(picture)

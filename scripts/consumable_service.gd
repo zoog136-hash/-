@@ -952,6 +952,7 @@ func apply_bless_scroll(scroll_reference: String, target_reference: String, forc
 			item_name, gained if success else "주문서만 소모"
 		])
 	var line: String = "축복 부여 %s · %s" % ["성공" if success else "실패", item_name]
+	if success and not gained.is_empty(): line += " · " + gained
 	if world.hud.has_method("after_enhancement_reveal"): world.hud.after_enhancement_reveal(world.hud.append_log.bind(line))
 	else: world.hud.append_log(line)
 	world.hud.refresh_inventory(world.inventory)

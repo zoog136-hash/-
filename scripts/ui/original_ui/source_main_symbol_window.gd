@@ -558,7 +558,9 @@ func _reveal_input(event: InputEvent, scene: Node2D) -> void:
 		if _reveal_press==-2:_reveal_press=index
 	elif _reveal_press==index:
 		if event is InputEventScreenTouch and event.canceled:_reveal_press=-2
-		else:_finish_enhancement(scene)
+		else:
+			preload("res://scripts/ui/touch_guard.gd").hold(hud())
+			_finish_enhancement(scene)
 
 func handle_reveal_input(event: InputEvent) -> bool:
 	if not is_open() or _reveal_message.is_empty():return false

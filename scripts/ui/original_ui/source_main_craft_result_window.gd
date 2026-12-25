@@ -14,6 +14,7 @@ extends "res://scripts/ui/original_ui/source_main_window_kit.gd"
 ## the client places it: each Production_Result_List row holds the
 ## Fx_Production_Result stamp at its Fx_Point (row (418, 36), ProjectNode_1,
 ## authored hidden). The result and close button are usable without it.
+const Skip=preload("res://scripts/ui/presentation_skip.gd")
 const SourceImages=preload("res://scripts/ui/source523_image_assets.gd")
 const ROOT="UI/ProductionResultScene.csb"
 const RESULT="UI/Production/Production_Result.csb"
@@ -221,5 +222,13 @@ func _play_outcome(root: Node2D, row: Node2D, row_out: Dictionary) -> Dictionary
 
 ## 확 인: only this window closes (the 제작 window stays).
 func _close_requested() -> Dictionary:
+	preload("res://scripts/ui/touch_guard.gd").hold(hud())
 	close()
 	return {"ok":true,"closed":true}
+
+## Double tap (presentation_skip.gd).
+func skippable() -> bool:
+	return is_open() and Skip.running(_scene)
+
+func skip_presentation() -> bool:
+	return Skip.finish(_scene)

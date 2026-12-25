@@ -347,7 +347,10 @@ func _drain_retry() -> void:
 		slot.erase("background_wait")
 		slot.erase("retry_queued")
 		var occupant: Variant = slot.get("monster")
-		if (is_instance_valid(occupant) and not occupant.dead) or slot.has("patch523_spawn_hold") or not _zone_active(slot.region): continue
+		if (is_instance_valid(occupant) and not occupant.dead) or slot.has("patch523_spawn_hold") or not _zone_active(slot.region):
+			# The player left while a boss's first picture was read: let it go.
+			slot.erase("first_picture")
+			continue
 		# Retries (budget deferrals and the one-role-per-attempt original bank
 		# build) are spawn attempts too, so they share the steady respawn pace
 		# after the first fill: on the phone they bypassed it and ran ~5 setups

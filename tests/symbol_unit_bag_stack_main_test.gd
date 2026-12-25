@@ -1,7 +1,8 @@
 extends SceneTree
-## A 문양 재료 reward is one physical unit per piece; the bag shows identical
-## units as one slot per original stack cap (user report 2026-12-10: 20 holy
-## waters from the 보랏빛 성장 재화 선택 상자 lay as 20 slots of 1).
+## The bag shows identical 문양 재료 as one slot per original stack cap (user
+## report 2026-12-10: 20 holy waters from the 보랏빛 성장 재화 선택 상자 lay as
+## 20 slots of 1). A water reward is a count (counted_waters523.gd); entries of
+## an older save, one per piece, are still one slot.
 ##   godot --headless --path . --script res://tests/symbol_unit_bag_stack_main_test.gd -- --source523-pack=<root>
 const QA = preload("res://tests/qa_class_selection.gd")
 const GRANT = preload("res://tests/qa_native_grant.gd")
@@ -64,7 +65,8 @@ func _runtime() -> void:
 		if int(unit.get("record", {}).get("source_item_class_id", 0)) == WATER:
 			name = str(unit.name); units += 1
 	evidence["units"] = units
-	check(units == 20 and int(w.inventory.get(name, 0)) == 20, "20 physical units for the sigil service (%d)" % units)
+	name = str(w.growth.source523.item_record(WATER).name)
+	check(units == 0 and int(w.inventory.get(name, 0)) == 20, "20 are held as one count, without an entry (%d, %d entries)" % [int(w.inventory.get(name, 0)), units])
 	var bag: Node = w.hud.lineage_inventory_ui
 	var rows: Array = _rows(bag, name)
 	evidence["slots"] = rows.size()
@@ -76,5 +78,17 @@ func _runtime() -> void:
 	var after: Array = _rows(bag, name)
 	check(int(w.inventory.get(name, 0)) == 19 and int(w.growth.state.get("points", 0)) == points + 1000, "using the slot charges one unit (1,000 points)")
 	check(after.size() == 1 and bag._bag_display_amount(after[0].reference) == 19, "the slot stays one slot of 19")
+	# The same 19 as an older build kept them: one entry per piece.
+	w.mark_ownership_changed()
+	for piece: int in 19: w.item_instances["piece%d" % piece] = {"name":name,"level":0,"record":w.growth.source523.item_record(WATER)}
+	w.hud.refresh_inventory(w.inventory)
+	rows = _rows(bag, name)
+	check(rows.size() == 1 and rows[0].reference != name and bag._bag_display_amount(rows[0].reference) == 19, "19 entries are one slot too (%d slots)" % rows.size())
+	if not rows.is_empty():
+		w._on_inventory_item_activated(rows[0].reference)
+		for i: int in 30: await process_frame
+	after = _rows(bag, name)
+	check(int(w.inventory.get(name, 0)) == 18 and int(w.growth.state.get("points", 0)) == points + 2000, "using that slot charges one entry (1,000 points)")
+	check(after.size() == 1 and bag._bag_display_amount(after[0].reference) == 18, "and it stays one slot of 18")
 	w.queue_free()
 	await process_frame

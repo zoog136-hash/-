@@ -1,5 +1,6 @@
 extends "res://tests/chaos_menu_main_test.gd"
 ## Mounted 523/UI52, through the inherited runner; needs a profile without a save.
+const DOUBLE_TAP=preload("res://tests/support/double_tap.gd")
 const Trade=preload("res://scripts/refine523/chaos_trade523.gd")
 var ids: Array=[]
 var catalog: RefCounted
@@ -80,9 +81,20 @@ func _roulette(output_id: int) -> void:
 	await press("touch")
 	check(show.settled() and catalog._reel.playback_status().clip=="Roulette_Result_Loop","another touch goes to the result")
 	check(Trade.D.row("ItemClass",output_id).size()>0 and catalog._won.contains(CHAOS.Identity.original_name(output_id)),"it names the granted item: "+catalog._won)
+	await preload("res://tests/support/touch_calm.gd").wait(self)
 	await press("_finish_roulette")
 	check(catalog.roulette==null and catalog.member==CHAOS.ROOT and is_instance_valid(catalog.scene) and catalog.scene.is_visible_in_tree(),"확인 returns to the page")
 	check(world.rng.state==state and FileAccess.get_sha256(world.save_path())==file,"the sequence rolls and saves nothing")
+	# The same saved result once more, skipped by two quick taps where 확인 appears.
+	await preload("res://tests/support/touch_calm.gd").wait(self)
+	check(catalog._open_roulette({"item_class_id":output_id,"amount":1},[{"ItemClassID":output_id}]),"the reel opens again")
+	var found: Dictionary=preload("res://scripts/ui/original_ui/source_main_named_tree.gd").locate(catalog._reel,catalog.roulette.names,"Btn_Confirm")
+	var area: Control=found.player.source_nodes[found.offset].get_meta("source_button")._input_area
+	var skipped: Dictionary=await DOUBLE_TAP.skip(self,world,controller.refine_window(),area.get_global_transform_with_canvas()*(area.size*0.5))
+	check(DOUBLE_TAP.good(skipped) and catalog.roulette!=null and catalog.roulette.settled(),"two quick taps bring the result and do not press 확인: "+str(skipped))
+	await preload("res://tests/support/touch_calm.gd").wait(self)
+	await press("_finish_roulette")
+	check(catalog.roulette==null,"확인 then closes it")
 
 func exercise() -> void:
 	var grants: Array=[]

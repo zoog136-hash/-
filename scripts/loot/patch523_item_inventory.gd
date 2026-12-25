@@ -6,6 +6,7 @@ const NATIVE_FIELDS = preload("res://scripts/loot/current523_native_fields.gd")
 const SUPPLY=preload("res://scripts/cards/native_awakening_supply.gd")
 const D = preload("res://scripts/loot/patch523_monster_drops.gd")
 const KEPT = preload("res://scripts/shop/cash_box_removed523.gd")
+const WATERS = preload("res://scripts/loot/counted_waters523.gd")
 const MAX_EXACT_JSON_INTEGER: int = 9007199254740991
 ## Original craft materials once supplied under a name-only Inven shop key.
 ## These also have a registered 523 material stack and original cash rewards.
@@ -140,7 +141,8 @@ static func _prepare(world: Node, grants: Array, origin: Dictionary, issue: bool
 			# The symbol service consumes one explicitly selected physical ID.
 			# Reward UIDs use the supplier's existing UUID convention, keeping the
 			# floor owner's sequential ID allocator independent of a staged reward.
-			for unit: int in amount:
+			# A blessing water is a count, except where its name has entries.
+			for unit: int in (amount if WATERS.needs_entry(material,instances) else 0):
 				var uid: String = Crypto.new().generate_random_bytes(16).hex_encode()
 				while instances.has(uid): uid = Crypto.new().generate_random_bytes(16).hex_encode()
 				instances[uid] = {"name":key, "level":0, "record":material.duplicate()}

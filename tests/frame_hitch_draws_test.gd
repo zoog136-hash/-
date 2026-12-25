@@ -119,6 +119,9 @@ func run() -> void:
 	var sum: int = 0
 	for value: int in opening.phases: sum += value
 	check(sum == 70000, "the phases are the whole frame")
+	# Where the whole fight's time went, quick frames too.
+	check(fight.phases.size() == BANDS.PHASES.size() and fight.phases.reduce(func(total: int, value: int) -> int: return total + value, 0) == fight.usec, "the phases of the fight are its whole time: %s" % [fight.phases])
+	check(fight.phases[2] == 30000 + 90000 + 5 * 20000 + 726 * 3000 and fight.draw_calls == 250 + 260 + 5 * 220 + 726 * 200 and fight.has("nodes") and fight.sampled == 183, "its draws: %s" % [fight])
 	# A short gap is the same fight, a long one another.
 	for i: int in 10: frame(1000000)
 	frame(16000, 0, 200, 3000, true, world)
@@ -134,8 +137,36 @@ func run() -> void:
 	HITCH.enabled = true
 	check(DRAWS.summary().fights == fights, "a disabled record keeps nothing")
 
+	var told_fights: Dictionary = DRAWS.summary()
+	reset()
+	for i: int in 40:
+		HITCH.add("world", HITCH.now() - 5000)
+		HITCH.add("monsters", HITCH.now() - 9000)
+		HITCH.detail("cast.total", HITCH.now() - 2000)
+		frame(20000, 0, 300, 3000, true, world)
+	var shares: Dictionary = DRAWS.summary().fights[0]
+	check(shares.sections.map(func(row: Array) -> String: return row[0]) == ["monsters", "world"] and shares.sections[0][1] >= 360000 and shares.sections[0][1] < 400000, "its sections, the longest first: %s" % [shares.sections])
+	check(shares.sampled == 10 and shares.details.size() == 1 and shares.details[0][0] == "cast.total" and shares.details[0][1] >= 20000 and shares.details[0][1] < 30000, "its details in one frame of four: %s" % [shares.details])
+
+	# The slowest automatic steps name their casts and stages.
+	reset()
+	for usec: int in [30000, 45000, 90000, 50000, 70000]:
+		HITCH.count_untrailed("cast.%d" % usec)
+		HITCH.count_untrailed("save.run.sync")
+		HITCH.count_untrailed("map.object_ticks_skipped", 5)
+		HITCH.detail("cast.pay", HITCH.now() - usec / 2)
+		HITCH.detail("cast.total", HITCH.now() - usec + 1000)
+		HITCH.detail("world.auto_slots", HITCH.now() - usec)
+		frame(usec + 10000)
+	for i: int in 9: frame(16000)
+	var work: Array = DRAWS.summary().work
+	check(work.map(func(row: Dictionary) -> int: return int(row.usec) / 10000) == [9, 7, 5] and work.all(func(row: Dictionary) -> bool: return row.name == "world.auto_slots"), "the three slowest, slowest first: %s" % [work])
+	check(work[0].counts == [["cast.90000", 1], ["save.run.sync", 1]] and work[0].details.map(func(row: Array) -> String: return row[0]) == ["cast.total", "cast.pay"] and work[0].frame_usec == 100000, "what ran in its frame: %s" % [work[0]])
+	var kept_work: Array = REPORT.clean_snapshot({"session":"x", "hitch_log":{"draws":{"work":work + [{"name":"/sdcard/secret"}]}}}).hitch_log.draws.work
+	check(JSON.stringify(kept_work) == JSON.stringify(work) or kept_work.size() == 3 and kept_work[0].counts == work[0].counts and kept_work[0].details == work[0].details and not JSON.stringify(kept_work).contains("secret"), "in the report")
+
 	# The report.
-	var raw: Dictionary = {"draws":DRAWS.summary()}
+	var raw: Dictionary = {"draws":told_fights}
 	raw.draws["private"] = "secret"
 	raw.draws.fights[0]["name"] = "secret"
 	raw.draws.fights[0].first[0]["details"] = [["/sdcard/secret", 5], ["fine", "secret"], "secret"]
@@ -152,11 +183,19 @@ func run() -> void:
 	for i: int in 9: row.details.append(["m".repeat(48), 999999999])
 	var full: Dictionary = {"npc":999999, "at_s":999999, "frames":999999999, "usec":999999999999, "over_33ms":999999999, "over_100ms":999999999, "tex_kb":999999999, "first":[], "later":[]}
 	for i: int in 9: full.first.append(row); full.later.append(row)
-	var large: Dictionary = {"longest":[], "uploads":[], "fights":[]}
+	full.merge({"phases":phases, "draw_calls":999999999, "drawn":999999999, "nodes":999999999, "sampled":999999999, "sections":[], "details":[]})
+	for i: int in 40: full.sections.append(["m".repeat(48), 999999999999]); full.details.append(["m".repeat(48), 999999999999])
+	var busy: Dictionary = {"name":"world.auto_slots", "usec":999999999, "frame_usec":999999999, "at_s":999999, "details":[], "counts":[]}
+	for i: int in 40: busy.details.append(["m".repeat(48), 999999999, 999999]); busy.counts.append(["m".repeat(48), 999999])
+	var large: Dictionary = {"longest":[], "uploads":[], "fights":[], "work":[]}
+	for i: int in 40: large.work.append(busy)
 	for i: int in 40: large.longest.append([999999999, 999999999, 999999999, 999999]); large.uploads.append([999999999, 999999999999, 999999999999, 999999999, 999999999]); large.fights.append(full)
 	var cleaned: Dictionary = REPORT.clean_snapshot({"session":"x", "hitch_log":{"draws":large}})
 	evidence["largest_bytes"] = JSON.stringify(cleaned.hitch_log.draws).length()
-	check(evidence.largest_bytes < 16384, "bounded in the report: %d" % evidence.largest_bytes)
+	check(evidence.largest_bytes < 32768, "bounded in the report: %d" % evidence.largest_bytes)
+	# Too large with them: the shares and steps go first, then all of it.
+	var shorter: Dictionary = cleaned.hitch_log.draws.duplicate(true)
+	check(DRAWS.shorten(shorter) and not shorter.has("work") and not shorter.fights[0].has("sections") and shorter.fights[0].first.size() == DRAWS.FIRST_ROWS and not DRAWS.shorten(shorter), "the slow frames stay longest")
 	# A report that would be too large with them is written without them.
 	var directory: String = OS.get_user_data_dir().path_join("frame_hitch_draws_report")
 	var session: String = "2026-12-24T000000Z-" + "a".repeat(24)
@@ -176,6 +215,19 @@ func run() -> void:
 	times.sort()
 	evidence["ordinary_frame_usec"] = times[7]
 	check(times[7] < 50.0, "an ordinary frame costs microseconds: %s" % times[7])
+	# And a frame of a fight, with a busy frame's sections and details.
+	HITCH._details.clear()
+	for i: int in 16: HITCH.add("section%d" % i, HITCH.now())
+	for i: int in 90: HITCH.detail("detail%d" % i, HITCH.now())
+	HITCH.count_untrailed("boss.near")
+	times.clear()
+	for round: int in 15:
+		var started: int = Time.get_ticks_usec()
+		for i: int in 1000: DRAWS.close_frame(world)
+		times.append(float(Time.get_ticks_usec() - started) / 1000.0)
+	times.sort()
+	evidence["fight_frame_usec"] = times[7]
+	check(times[7] < 200.0, "a fight's frame too: %s" % times[7])
 	world.queue_free()
 	HITCH.reset_for_test("user://")
 	BANDS.reset_for_test()

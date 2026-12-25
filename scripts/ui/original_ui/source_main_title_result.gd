@@ -13,6 +13,7 @@ extends "res://scripts/ui/original_ui/source_main_window_kit.gd"
 ##   (Atlas_Z_Fx_Seet_Aura_Fire) is not on the phones yet, and the sounds.
 ## 미확인 (the client code is not in the data): which of the letters of a result
 ## the client picks (TitleLetterMessage gives both the same MessageProb).
+const Skip=preload("res://scripts/ui/presentation_skip.gd")
 const Records=preload("res://scripts/ui/original_ui/source_selected_scene_records.gd")
 const ROOT="UI/Title/Title_Result.csb"
 ## member -> [byte offset, length, SHA-256] in the complete manifest.
@@ -170,7 +171,9 @@ func current_clip() -> String:
 func _touched() -> Dictionary:
 	match current_clip():
 		"Fx_Loop":return _scene.play("Fx_Open_Down")
-		"Fx_SuccessLoop","Fx_FailLoop":return _close_requested()
+		"Fx_SuccessLoop","Fx_FailLoop":
+			preload("res://scripts/ui/touch_guard.gd").hold(hud())
+			return _close_requested()
 	return {"ok":true,"ignored":true}
 
 func cover(behind: CanvasItem) -> void:
@@ -186,3 +189,12 @@ func close() -> void:
 func _close_requested() -> Dictionary:
 	close()
 	return {"ok":true,"closed":true}
+
+## Double tap (presentation_skip.gd): the letter opens and its result stands.
+func skippable() -> bool:
+	return is_open() and not current_clip() in ["Fx_SuccessLoop","Fx_FailLoop"]
+
+func skip_presentation() -> bool:
+	if current_clip()=="Fx_Loop":_touched()
+	Skip.finish(_scene)
+	return true

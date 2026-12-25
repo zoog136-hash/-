@@ -4,6 +4,7 @@ const NATIVE_FIELDS = preload("res://scripts/loot/current523_native_fields.gd")
 const PATH = "res://data/growth/symbol_source523.json"
 const Combat = preload("res://scripts/growth/symbol_combat.gd")
 const CommonSource = preload("res://scripts/resources/current523_definition_rows.gd")
+const WATERS = preload("res://scripts/loot/counted_waters523.gd")
 ## DescData_Korean 1647413, the name of InvokeOption 15333.
 const VEIL_NAME = "실렌의 장막"
 ## UIBonusTypeView.ValuePrefixDescID -> DescData_Korean: 109832 is "-", 0 none,
@@ -370,6 +371,7 @@ func prepare_pickup(drop: Dictionary, instances: Dictionary, next_id: int) -> Di
 	if not material({"name":drop.get("item_name"),"record":record}): return unchanged
 	var quantity: Variant = drop.get("quantity",0)
 	if not (quantity is int or quantity is float) or float(quantity) != floorf(float(quantity)) or quantity < 1 or quantity > 10000: return unchanged
+	if not WATERS.needs_entry(record,instances): return unchanged
 	var result: Dictionary = instances.duplicate(true)
 	var candidate: int = maxi(1,next_id)
 	for index: int in range(int(quantity)):

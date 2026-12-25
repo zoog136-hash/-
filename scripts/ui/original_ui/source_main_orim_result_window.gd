@@ -16,6 +16,7 @@ extends "res://scripts/ui/original_ui/source_main_window_kit.gd"
 ## rewards stand at its empty Nd_Box, where the client plays a chest
 ## (Spine_Lucky_Reward_Box) this game has no player for. For the same reason
 ## the left of Mission_Result (Spine_Character) is empty.
+const Skip=preload("res://scripts/ui/presentation_skip.gd")
 const ExtendedPack=preload("res://scripts/ui/original_ui/source_extended_scene_pack.gd")
 const Pictures=preload("res://scripts/ui/original_ui/source_orim_pictures.gd")
 const SourceImages=preload("res://scripts/ui/source523_image_assets.gd")
@@ -225,3 +226,12 @@ func close_probability() -> bool:
 	if not is_open():return false
 	advance()
 	return true
+
+## Double tap (presentation_skip.gd): this screen's own opening; the box's
+## rewards still wait for their touch.
+func skippable() -> bool:
+	return is_open() and not can_go_on()
+
+func skip_presentation() -> bool:
+	Skip.finish(_scene)
+	return false

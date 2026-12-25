@@ -1,4 +1,5 @@
 extends "res://scripts/ui/original_ui/source_main_window_kit.gd"
+const Skip=preload("res://scripts/ui/presentation_skip.gd")
 const FeatureReview=preload("res://scripts/ui/original_ui/source_main_awakening_review.gd")
 ## The original 523 스킬카드 window over the existing skill card deck 41
 ## feature (#556: world.skill_card523_deck / _materials / _merge_quote /
@@ -499,6 +500,7 @@ static func spin_reel(host: Node2D, reel: Node2D, backs: Array, done: Callable) 
 	host.show()
 	var speed: float=maxf(0.01,float(reel.source_tree.get("action",{}).get("speed",1.0)))
 	var timer: Tween=reel.create_tween()
+	reel.set_meta(Skip.CLOCK,timer)
 	timer.tween_interval(float(REEL_SPINS)*float(lengths[REEL_SPIN_CLIP])/60.0/speed)
 	timer.tween_callback(func() -> void: reel.play(REEL_STOP_CLIP,false))
 	timer.tween_interval(float(lengths[REEL_STOP_CLIP])/60.0/speed)
@@ -519,6 +521,7 @@ static func reveal_intro(effect: Node2D, done: Callable, motion: bool) -> bool:
 		var speed: float=maxf(0.01,float(effect.source_tree.get("action",{}).get("speed",1.0)))
 		var length: float=float(clip.endIndex)-float(clip.startIndex)
 		var timer: Tween=effect.create_tween()
+		effect.set_meta(Skip.CLOCK,timer)
 		timer.tween_interval(length/60.0/speed)
 		timer.tween_callback(done)
 		return true
@@ -1468,3 +1471,11 @@ func _levelup() -> Dictionary:
 		if done.get("ok",false):feed.clear()
 		if is_open():_stage())
 	return {"ok":true,"quoted":"skill_card523_levelup"}
+
+## --- Double tap (presentation_skip.gd): the 합성 result's card ---------------
+
+func skippable() -> bool:
+	return is_open() and _fusion_opening
+
+func skip_presentation() -> bool:
+	return Skip.finish(_scene)

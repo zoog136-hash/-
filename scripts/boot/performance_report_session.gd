@@ -202,6 +202,8 @@ static func write_private(directory: String, report: Dictionary) -> bool:
 	var session: String = str(report.get("session", ""))
 	if not valid_session(session): return false
 	var bytes: PackedByteArray = JSON.stringify(report).to_utf8_buffer()
+	if bytes.size() > MAX_REPORT_BYTES and report.get("hitch_log") is Dictionary and report.hitch_log.get("draws") is Dictionary and DRAWS.shorten(report.hitch_log.draws):
+		bytes = JSON.stringify(report).to_utf8_buffer()
 	if bytes.size() > MAX_REPORT_BYTES and report.get("hitch_log") is Dictionary and report.hitch_log.erase("draws"):
 		# The rest of the report is worth more than its newest part.
 		bytes = JSON.stringify(report).to_utf8_buffer()

@@ -7,15 +7,26 @@ static func capture(owned: Dictionary, key: String, exported: Variant) -> Varian
 	owned[key] = exported
 	return exported
 
+## Their locked rows and records are the save's own copies already
+## (save_provenance_trim.for_file). Any other locked container is one of the
+## live game, which the worker must not even read (see _private there).
+const ROWS := ["item_instances", "warehouse"]
+
+## Exported roots that still hold containers of the live game: the AI rankings
+## hand out their locked lists (rank_users, exp_ranking).
+const KEEPS_LIVE := ["ai_users"]
+
 static func freeze(data: Dictionary, owned: Dictionary) -> Dictionary:
 	var result: Dictionary = data.duplicate(false)
 	for key: Variant in data:
 		var value: Variant = data[key]
-		if owned.has(key) and is_same(value, owned[key]): continue
+		if owned.has(key) and is_same(value, owned[key]) and not (key is String and key in KEEPS_LIVE): continue
 		if value is Dictionary and key is String and key == KEPT:
 			result[key] = _kept_slots(value)
-		elif value is Dictionary or value is Array:
+		elif key is String and key in ROWS and value is Dictionary:
 			result[key] = copy_sharing_locked(value)
+		elif value is Dictionary or value is Array:
+			result[key] = value.duplicate(true)
 		elif typeof(value) >= TYPE_PACKED_BYTE_ARRAY and typeof(value) <= TYPE_PACKED_VECTOR4_ARRAY:
 			result[key] = value.duplicate()
 	return result
@@ -78,8 +89,8 @@ static func _copy_child(child: Variant) -> Variant:
 	return copy_sharing_locked(child)
 
 ## A deep copy that shares read-only containers (locked item records and
-## their on-disk forms) instead of copying them: nothing can change them, so
-## the worker reads the same bytes the main thread saw.
+## their on-disk forms) instead of copying them: nothing can change them. For
+## the main thread; the worker gets only what freeze() lets it share.
 static func copy_sharing_locked(value: Variant) -> Variant:
 	if value is Dictionary:
 		if (value as Dictionary).is_read_only(): return value

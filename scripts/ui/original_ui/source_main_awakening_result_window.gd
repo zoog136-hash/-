@@ -279,7 +279,9 @@ func phase() -> Dictionary:
 ## One touch: prompt -> outcome, running outcome -> settled, settled -> close.
 func advance_or_dismiss() -> void:
 	if not is_open(): return
-	if _held: close()
+	if _held:
+		preload("res://scripts/ui/touch_guard.gd").hold(hud())
+		close()
 	elif _waiting: _reveal()
 	else: _hold()
 
@@ -311,3 +313,12 @@ func close() -> void:
 	_stop_checking()
 	_card = {}
 	super.close()
+
+## Double tap (presentation_skip.gd).
+func skippable() -> bool:
+	return is_open() and not _held
+
+func skip_presentation() -> bool:
+	if _waiting: _reveal()
+	else: _hold()
+	return true

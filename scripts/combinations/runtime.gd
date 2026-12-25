@@ -4,6 +4,7 @@ const Source=preload("res://scripts/resources/current523_definition_rows.gd")
 const Requirements=preload("res://scripts/combinations/requirements.gd")
 const Effects=preload("res://scripts/combinations/effects.gd")
 const Policy=preload("res://scripts/combinations/policy.gd")
+const ServerProfile=preload("res://scripts/loot/current523_server_profile.gd")
 const Writer=preload("res://scripts/skills/save_writer.gd")
 const SAVE_KEY: String="combination523"
 const PRIVATE_PATH: String="user://combination523/catalog.json"
@@ -88,9 +89,10 @@ func accept_load(data: Dictionary) -> bool:
 	progress=data.get(SAVE_KEY,fresh_state()).duplicate(true)
 	progress.version=1;progress.selected_id=int(progress.selected_id);progress.revision=int(progress.revision)
 	save_blocked=false;invalidate();return true
-func context() -> Dictionary:
-	var runtime: Variant=world.get("card_collections")
-	return runtime.source_server_context() if runtime!=null and runtime.has_method("source_server_context") else {}
+## The server a ServerLimitSetID is checked against: the declared one, else the
+## offline KR world 1 the items, shops, maps and card options already use. With
+## none, the 20 combinations with a server set could never be applied.
+func context() -> Dictionary:return ServerProfile.profile(world)
 func invalidate() -> void:_dirty=true
 func evaluate(id: int) -> Dictionary:
 	if save_blocked:return fail("save_blocked","조합 저장 보호 중")

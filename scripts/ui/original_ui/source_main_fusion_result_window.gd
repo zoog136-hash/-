@@ -23,6 +23,7 @@ extends "res://scripts/ui/original_ui/source_main_window_kit.gd"
 ##   down (Fx_Start, Img_SkillCard_Back); a tap spins its candidate reel until
 ##   it stops on the result (SkillCard.spin), then the original skill
 ##   grade light, the face (SkillCard_Slot_A) and the name.
+const Skip=preload("res://scripts/ui/presentation_skip.gd")
 const GradeFx=preload("res://scripts/ui/original_ui/source_main_card_grade_fx.gd")
 const Gacha=preload("res://scripts/ui/original_ui/source_main_card_gacha_window.gd")
 const FRAME_HITCH=preload("res://scripts/boot/frame_hitch_log.gd")
@@ -357,6 +358,7 @@ func _next() -> Dictionary:
 		GradeFx.set_visible(self,_scene,_out,"Nd_ButtonSet/Btn_Open",true)
 		last_result={"ok":true,"handled":true,"member":ROOT,"filled":filled}
 		return last_result
+	preload("res://scripts/ui/touch_guard.gd").hold(hud())
 	return _close_requested()
 
 func close() -> void:
@@ -411,3 +413,12 @@ func _open_collection() -> Dictionary:
 func _close_requested() -> Dictionary:
 	close()
 	return {"ok":true,"closed":true}
+
+## --- Double tap (presentation_skip.gd): every card of the page -----------------
+
+func skippable() -> bool:
+	return is_open() and (not _page_revealed() or Skip.running(_scene))
+
+func skip_presentation() -> bool:
+	if not _page_revealed():_open_all()
+	return Skip.finish(_scene) or skippable()

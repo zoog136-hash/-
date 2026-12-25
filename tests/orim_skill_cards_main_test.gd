@@ -6,6 +6,7 @@ extends SceneTree
 ## a popup but never the choice, and looking changes nothing. Without the pack
 ## only the pack-free rules run.
 ## -- --capture-dir=<dir> saves screenshots (never commit them).
+const DOUBLE_TAP=preload("res://tests/support/double_tap.gd")
 const QA=preload("res://tests/qa_class_selection.gd")
 const PRESENCE=preload("res://tests/pack_presence.gd")
 const ORIM=preload("res://scripts/orim523/orim523.gd")
@@ -457,16 +458,19 @@ func unseen_buttons() -> void:
 	for suffix: String in parts:
 		for frame: float in [54.0,float(WINDOW.SHOWN_AT[parts[suffix]]["Fx_On"])-1.0]:
 			scene.seek_frame(frame)
+			await preload("res://tests/support/touch_calm.gd").wait(self)
 			await touch(at(suffix),"%s at frame %d" % [suffix,frame])
 			ck(window()._scene==scene and not popup().is_open() and int(w.inventory["다이아"])==diamonds and JSON.stringify(play.state)==snapshot,"%s does nothing at frame %d" % [suffix,frame])
 			if popup().is_open():await back()
 			if window()._scene!=scene:return
 	for suffix: String in ["Panel_SlotGroup/Btn_SynergySystem","Nd_Probability/Btn_Probability"]:
 		scene.seek_frame(90.0)
+		await preload("res://tests/support/touch_calm.gd").wait(self)
 		await touch(at(suffix),suffix+" once shown")
 		ck(popup().is_open(),suffix+" opens at frame 90")
 		await back()
 	scene.seek_frame(73.0)
+	await preload("res://tests/support/touch_calm.gd").wait(self)
 	await touch(at("Nd_Refresh/Btn_Refresh"),"새로고침 once shown")
 	ck(int(play.state.active.rerolls)==1 and int(w.inventory["다이아"])==diamonds-10,"새로고침 pays from frame 73")
 	# A second blind press while the new cards still turn pays nothing.
@@ -476,6 +480,13 @@ func unseen_buttons() -> void:
 	await touch(at("Nd_Refresh/Btn_Refresh"),"새로고침 over turning cards")
 	ck(scene.playback_status().clip=="Fx_Refresh" and int(play.state.active.rerolls)==1 and int(w.inventory["다이아"])==diamonds-10,"no second payment before the new cards are seen")
 	scene.set_process(true)
+	# Two quick taps at the paid 새로고침 while they turn: shown, nothing paid.
+	await preload("res://tests/support/touch_calm.gd").wait(self)
+	scene.play("Fx_Refresh")
+	var pay: Control=at("Nd_Refresh/Btn_Refresh").get_meta("source_button")._input_area
+	var skipped: Dictionary=await DOUBLE_TAP.skip(self,w,window(),pay.get_global_transform_with_canvas()*(pay.size*0.5))
+	ck(DOUBLE_TAP.good(skipped) and window()._scene==scene and scene.playback_status().clip=="Fx_Loop" and int(play.state.active.rerolls)==1 and int(w.inventory["다이아"])==diamonds-10,"two quick taps turn the cards at once and pay nothing: "+str(skipped))
+	await preload("res://tests/support/touch_calm.gd").wait(self)
 	play.state.active.rerolls=0
 
 func reroll() -> void:

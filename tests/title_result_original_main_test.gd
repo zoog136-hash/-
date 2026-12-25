@@ -3,6 +3,7 @@ extends SceneTree
 ## through the 작위 window opens the original letter, a touch opens it, the
 ## result stands, a touch closes only that screen, and what was saved is what
 ## it showed. Needs an empty profile.
+const DOUBLE_TAP=preload("res://tests/support/double_tap.gd")
 const QA=preload("res://tests/qa_class_selection.gd")
 const PRESENCE=preload("res://tests/pack_presence.gd")
 const RESULT=preload("res://scripts/ui/original_ui/source_main_title_result.gd")
@@ -176,6 +177,16 @@ func exercise() -> void:
 		check(not window._scene.visible,"the covered window is not drawn")
 		check(screen.shown.success==success and titles.state.achieved.size()==before+int(success),"it shows the saved result")
 		check(str(stage.name) in screen.shown.result and world.character_display_name in screen.shown.letter,"its own title and character: "+str(screen.shown))
+		if not success:
+			# The same saved result once more, skipped from its first frame.
+			var skipped: Dictionary=await DOUBLE_TAP.skip(self,world,window,root.get_visible_rect().size*0.5)
+			check(DOUBLE_TAP.good(skipped) and screen.is_open() and screen.current_clip()=="Fx_FailLoop","two quick taps open the letter down to its result: %s %s" % [skipped,screen.current_clip()])
+			await preload("res://tests/support/touch_calm.gd").wait(self)
+			var shown: Dictionary=screen.shown
+			screen.close()
+			window._show_result(titles,stage)
+			screen=window._result_screen
+			check(screen.is_open() and screen.shown.result==shown.result,"the letter opens again")
 		check(await until("Fx_Loop"),"the closed letter waits for a touch")
 		await frames(20)
 		await seen("wait_%s" % success)

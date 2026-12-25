@@ -195,6 +195,7 @@ func _end_light(row: Dictionary) -> Node2D:
 	return built.scene if built.get("ok",false) else null
 
 func _skip() -> Dictionary:
+	preload("res://scripts/ui/touch_guard.gd").hold(touch)
 	_done.call()
 	return {"ok":true}
 

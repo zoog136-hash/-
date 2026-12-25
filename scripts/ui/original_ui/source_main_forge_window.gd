@@ -844,7 +844,7 @@ func _hone() -> Dictionary:
 
 func _show_result(uid: String, weapon: String, success: bool, option: String) -> Dictionary:
 	_close_result()
-	var spec: Dictionary={"Btn_Touch":{"activate":Callable(self,"_close_result")},"Nd_Option/Label":{"role":"source_text","text":weapon+"\n"+option},
+	var spec: Dictionary={"Btn_Touch":{"activate":Callable(self,"_touch_result")},"Nd_Option/Label":{"role":"source_text","text":weapon+"\n"+option},
 		"Fx_Message/Text_Item":{"role":"source_text","text":WindowTexts.original_text(TEXT_SUCCESS if success else TEXT_FAILURE)},"Fx_Start":{"exclude":true}}
 	_slot_spec(spec,"Nd_Slot/Common_Slot/")
 	_slot_spec(spec,"Common_Slot/")
@@ -870,6 +870,10 @@ func _action_shown(shown: bool) -> void:
 	for suffix: String in ["Nd_Btn_Sharpen","Nd_Notice"]:
 		var located: Dictionary=_locate(_scene,_out,suffix)
 		if located.get("ok",false):located.player.set_bound_visible(located.offset,shown)
+
+func _touch_result() -> Dictionary:
+	preload("res://scripts/ui/touch_guard.gd").hold(hud())
+	return _close_result()
 
 func _close_result() -> Dictionary:
 	if is_instance_valid(_result):

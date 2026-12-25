@@ -18,6 +18,14 @@ var failures: Array[String]=[]
 var pack_ran: bool=false
 var world: Node
 
+## A quest owner of its own is asked about every name whose catalog record is
+## looked up (World._find_catalog_item_record): it only notes the names.
+class LookupNotes extends "res://scripts/quests/quest_auto_runner.gd":
+	var asked: Array[String]=[]
+	func held_record(name_value: String, instances: Dictionary) -> Dictionary:
+		asked.append(name_value)
+		return super.held_record(name_value,instances)
+
 func _initialize() -> void:run.call_deferred()
 
 func ck(ok: bool, label: String) -> bool:
@@ -61,6 +69,20 @@ func reuse() -> void:
 func rows(scroll: String) -> Array:
 	return world._enhancement_candidates(world._scroll_kind(scroll),world._scroll_mode(scroll),scroll)
 
+## The list reads the scroll once and no item's catalog record: every item holds
+## its own.
+func lookups(scroll: String) -> void:
+	var owner: Variant=world.quest_auto
+	var notes:=LookupNotes.new()
+	var expected: String=var_to_str(rows(scroll))
+	world.quest_auto=notes
+	var listed: Array=rows(scroll)
+	world.quest_auto=owner
+	var of_scroll: int=notes.asked.count(scroll)
+	ck(var_to_str(listed)==expected and listed.size()>=14,"the noted list is the same list")
+	ck(of_scroll<listed.size(),"the scroll is looked up for the list, not for every item: %d of %d rows" % [of_scroll,listed.size()])
+	ck(notes.asked.count(str(listed[0].name))==0,"an item with a record of its own is not looked up by its name: %d" % notes.asked.count(str(listed[0].name)))
+
 func state() -> Array:
 	return [var_to_bytes(world.inventory),var_to_bytes(world.item_instances),var_to_bytes(world.equipped_items),world.gold,world.hp,world.mp,world.rng.state]
 
@@ -75,6 +97,7 @@ func rolls() -> void:
 	var listed: Array=rows(scroll).filter(func(row: Dictionary) -> bool:return int(row.level)==2)
 	if not ck(listed.size()==14,"the rings are listed (%d)" % listed.size()):return
 	pack_ran=true
+	lookups(scroll)
 	world.enhancement_series_quiet=true
 	# A refused save leaves everything as it was.
 	for seed_value: int in range(1,5):

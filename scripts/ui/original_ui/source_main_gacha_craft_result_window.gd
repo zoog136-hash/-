@@ -206,7 +206,9 @@ func _play(suffix: String, clip: String, repeat: bool) -> bool:
 
 func _touch(event: InputEvent) -> void:
 	if not (event is InputEventScreenTouch) or event.pressed:return
-	if not _held:_settle()
+	if _held:return
+	_settle()
+	preload("res://scripts/ui/touch_guard.gd").hold(hud())
 
 func _stop_checking() -> void:
 	var tree: Variant=_tree_ref.get_ref() if _tree_ref!=null else null

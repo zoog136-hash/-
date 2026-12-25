@@ -46,6 +46,7 @@ extends "res://scripts/ui/original_ui/source_main_window_kit.gd"
 ## Nd_Info/Icon_New. Which clips and light run for a draw and the NEW mark are
 ## TWILIGHT 근사 (the client code is not in the data); the scenes and clips
 ## are the client's.
+const Skip=preload("res://scripts/ui/presentation_skip.gd")
 const Page=preload("res://scripts/ui/original_ui/source_main_change_page.gd")
 const GradeFx=preload("res://scripts/ui/original_ui/source_main_card_grade_fx.gd")
 const Presentation=preload("res://scripts/ui/source_card_presentation.gd")
@@ -790,13 +791,14 @@ func _next() -> Dictionary:
 	# 자동 사용 turns the pages itself; only its stop button or X ends it.
 	if auto_running:return {"ok":true,"auto":true}
 	# The full-screen background is directly below Open All. Until the
-	# reels settle a second tap there must not dismiss the pending retry.
+	# reels settle a second tap there must not dismiss the unseen cards.
 	# The explicit top close button remains available throughout.
-	if not _retry_key.is_empty() and not _pending_faces.is_empty():
+	if not _pending_faces.is_empty():
 		return {"ok":true,"waiting_for_faces":true}
 	if page+1<pages():
 		page+=1
 		return _stage()
+	preload("res://scripts/ui/touch_guard.gd").hold(hud())
 	return _close_requested()
 
 func close() -> void:
@@ -821,3 +823,13 @@ func close() -> void:
 func _close_requested() -> Dictionary:
 	close()
 	return {"ok":true,"closed":true}
+
+## --- Double tap (presentation_skip.gd): every card of the page; 자동 사용 goes
+## on by itself, each pack is its own purchase -----------------------------------
+
+func skippable() -> bool:
+	return is_open() and not taps_wait_for_picture() and (not page_open() or not _pending_faces.is_empty() or Skip.running(_scene))
+
+func skip_presentation() -> bool:
+	if not page_open():open_all()
+	return Skip.finish(_scene) or skippable()

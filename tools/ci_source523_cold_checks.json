@@ -62,6 +62,7 @@
     "startup_seed_pack_adoption_test",
     "static_index_bake_test",
     "town_npc_regions_store_test",
+    "ui_scope_cache_test",
     "unconfirmed523_item_contracts_bake_test",
     "verified_stamps_test"
    ]

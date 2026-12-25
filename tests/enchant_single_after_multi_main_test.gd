@@ -64,6 +64,7 @@ func dismiss() -> void:
 		if window.result_screen()!=null and window.result_screen().is_open():await touch(Vector2(1000,450))
 		else:await process_frame
 	check(not window.is_presenting(),"the result can be left")
+	while not root.find_children("TouchGuard*","Node",true,false).is_empty():await process_frame
 	# The banner of a short result lies on the tab row while it plays.
 	for i: int in 1200:
 		if window._banner.is_empty() and window._banner_next.is_empty():break

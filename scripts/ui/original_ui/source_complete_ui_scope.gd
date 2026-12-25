@@ -29,7 +29,16 @@ static func read_installed(root: String, index_file: String) -> RefCounted:
 			if not value is Dictionary: return null
 			subset[section][member] = value
 	file.close()
-	if not Pack.MANIFEST.verify(subset, root).is_empty(): return null
+	# Every file as the main pack checks its own: a file this device already
+	# hashed is not read again while it is unchanged. MANIFEST.verify() hashes
+	# its "files" on every call (16 MB for the death popup, in the hit's frame),
+	# so it is given only the scene records it compares.
+	if not index.get("files") is Dictionary or not Pack._files_intact(root, index.files).is_empty(): return null
+	var checked: Dictionary = subset.duplicate(false)
+	checked.files = {}
+	for member: String in subset.scenes:
+		if index.files.has(member): checked.files[member] = index.files[member]
+	if not Pack.MANIFEST.verify(checked, root).is_empty(): return null
 	var result := Pack.new()
 	result._adopt(subset, root, FileAccess.get_sha256(index_file))
 	return result

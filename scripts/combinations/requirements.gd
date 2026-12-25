@@ -28,11 +28,20 @@ static func name_counts(instances: Dictionary) -> Dictionary:
 		var key: String=str(value)
 		counts[key]=int(counts.get(key,0))+1
 	return counts
+## An owned original item says its ItemClass in source_item_class_id. Its
+## sourceId is "m523:item:<id>" since every item is issued by its own number;
+## a stack of an older save can still say "m508:item:<id>".
+static func original_item(record: Dictionary,id: int) -> bool:
+	return integer(record.get("source_item_class_id")) and int(record.source_item_class_id)==id and record.get("source","") in ["lineagem_base508","lineagem_patch523"] \
+		and str(record.get("sourceId","")) in ["m523:item:%d" % id,"m508:item:%d" % id]
+static func numbered(source: String) -> bool:return source.begins_with("m523:item:") or source.begins_with("m508:item:")
 func candidate(req: Dictionary,owned: Dictionary,inventory: Dictionary,instances: Dictionary,context: Dictionary,used: Dictionary,counts: Variant=null) -> Dictionary:
 	var kind: int=int(req.kind);var id: int=int(req.class_id)
 	if kind in [14,4]:
 		var category: String="변신" if kind==14 else "마법인형"
-		var key: String="source:m508:"+str(1 if kind==14 else 2)+":"+str(id)
+		var suffix: String=":%d:%d" % [1 if kind==14 else 2,id]
+		var key: String="source:m508"+suffix
+		if not owned.get(category,{}).has(key) and owned.get(category,{}).has("source:m523"+suffix):key="source:m523"+suffix
 		var value: Variant=owned.get(category,{}).get(key,false)
 		var ok: bool=value is bool and value and server_allowed(int(req.target.ServerLimitSetID),context)
 		return {"ok":ok,"identity":key,"reason":"영구 보유 및 원본 서버 조건 필요" if not ok else "보유","name":req.name}
@@ -49,9 +58,9 @@ func candidate(req: Dictionary,owned: Dictionary,inventory: Dictionary,instances
 		if physical_count>int(count):continue
 		var pinned: Dictionary=physical.get("record",{}) if physical.get("record",{}) is Dictionary else {}
 		var source: String=str(pinned.get("sourceId",""))
-		var native: bool=source=="m508:item:"+str(id) and int(pinned.get("source_item_class_id",0))==id and pinned.get("source","") in ["lineagem_base508","lineagem_patch523"]
+		var native: bool=original_item(pinned,id)
 		var bridge: bool=false
-		if not native and bool(policy.get("legacy_exact_catalog_bridge",true)) and name_value==str(req.name) and not source.begins_with("m508:item:"):
+		if not native and bool(policy.get("legacy_exact_catalog_bridge",true)) and name_value==str(req.name) and not numbered(source):
 			var matches: Array=legacy_catalog.get(name_value,[])
 			# This is an explicit local compatibility policy. It neither equates
 			# unrelated numeric IDs nor writes a native ID onto old equipment.

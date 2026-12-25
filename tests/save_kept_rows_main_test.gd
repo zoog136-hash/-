@@ -9,6 +9,7 @@ extends SceneTree
 const QA = preload("res://tests/qa_class_selection.gd")
 const TRIM = preload("res://scripts/loot/save_provenance_trim.gd")
 const SNAPSHOT = preload("res://scripts/save/owned_snapshot.gd")
+const HANDOFF = preload("res://tests/save_worker_shared_record_test.gd")
 const NATIVE_FIELDS = preload("res://scripts/loot/current523_native_fields.gd")
 var checks: int = 0
 var failures: Array[String] = []
@@ -42,6 +43,7 @@ func same(data: Dictionary, label: String, reuse: bool = true) -> Dictionary:
 	var kept: Dictionary = SNAPSHOT.freeze(TRIM.for_file(data, {}, reuse, true), {})
 	check(text(kept) == plain, label + ": the same text")
 	check(var_to_str(data) == before, label + ": the live data is untouched")
+	check(HANDOFF.shared(data, kept).is_empty(), label + ": the worker holds nothing of the live game: %s" % [HANDOFF.shared(data, kept).slice(0, 5)])
 	return kept
 
 func rows() -> void:
@@ -220,6 +222,23 @@ func saves() -> void:
 		for key: String in ["item_instances", "equipped_items", "warehouse", "growth", "ai_users", "original_skill_state", "card_draw_fusion", "title523", "gold"]:
 			check(files[0].has(key) == files[1].has(key) and text(files[0].get(key)) == text(files[1].get(key)) and text(files[2].get(key)) == text(files[1].get(key)), "%s: %s is written the same" % [way, key])
 	switch(true)
+	# The worker reads beside the main thread: a container that is in two jobs
+	# belongs to somebody who stays, and only the save's own rows may.
+	var jobs: Array = []
+	var ranked: Dictionary = world.ai_users.state.rank_users.users.duplicate()
+	world.ai_users.state.rank_users.users["r1"] = {"name":"시험", "class_id":"elf", "level":80, "clan":"", "kills":1, "deaths":0}
+	for round: int in 2:
+		check(world._save_game(true, {}, {}, false, true) == OK, "save for the worker's data")
+		jobs.append(world._background_save_job.data)
+		written(world)
+	check(HANDOFF.shared(world.item_instances, jobs[1].item_instances).is_empty() and HANDOFF.shared(world.warehouse.instances, jobs[1].warehouse.instances).is_empty() \
+		and HANDOFF.shared(world.equipped_items, jobs[1].equipped_items).is_empty(), "the worker gets no container of the live bag, warehouse or worn items")
+	for key: Variant in jobs[1]:
+		if key in ["item_instances", "warehouse", "equipped_items"]: continue
+		var held: Array = HANDOFF.shared(jobs[0].get(key), jobs[1][key], str(key))
+		check(held.is_empty(), "the worker gets its own copy of %s: %s" % [key, held.slice(0, 4)])
+	check(jobs[1].ai_users.has("rank_users"), "the locked ranking list is among them")
+	world.ai_users.state.rank_users.users = ranked
 	# Exports handed over without a second copy must be the save's own.
 	check(world._save_game(true, {}, {}, false, true) == OK, "save before live edits")
 	var before: Dictionary = {}

@@ -27,13 +27,15 @@ static var _lock := Mutex.new()
 ## two threads that stringify the same locked item record crash the game (Godot
 ## 4.7.2, a save beside an automatic sale's preview). Away from the main thread
 ## the locked parts are therefore written from copies of its own. The main thread
-## may then stringify live records whenever it likes; copying, comparing, hashing
-## and plain reads beside it never touch that value.
+## may then stringify those whenever it likes. That is not enough for a record of
+## the live game: a shallow copy of an array on either thread shares its buffer,
+## and the next stringify moves the original's while the other thread reads it.
+## The world save therefore hands over none (save_provenance_trim._private).
 static func text_of(value: Variant) -> String:
 	return JSON.stringify(value if OS.get_thread_caller_id() == OS.get_main_thread_id() else _own(value), "", true, true)
 
 ## `value` with every read-only container replaced by a writable copy; what holds
-## none is shared, not copied.
+## none is shared, not copied. An array is rebuilt, never copied shallow (above).
 static func _own(value: Variant) -> Variant:
 	if value is Dictionary:
 		if (value as Dictionary).is_read_only(): return value.duplicate(true)
@@ -48,15 +50,13 @@ static func _own(value: Variant) -> Variant:
 		return out
 	if value is Array:
 		if (value as Array).is_read_only(): return value.duplicate(true)
-		var list: Array = value
-		for index: int in value.size():
-			var child: Variant = value[index]
-			if typeof(child) != TYPE_DICTIONARY and typeof(child) != TYPE_ARRAY: continue
-			var own: Variant = _own(child)
-			if is_same(own, child): continue
-			if is_same(list, value): list = value.duplicate(false)
-			list[index] = own
-		return list
+		var list: Array = []
+		var changed: bool = false
+		for child: Variant in value:
+			var own: Variant = _own(child) if typeof(child) == TYPE_DICTIONARY or typeof(child) == TYPE_ARRAY else child
+			changed = changed or not is_same(own, child)
+			list.append(own)
+		return list if changed else value
 	return value
 
 static func stringify(payload: Dictionary) -> String:

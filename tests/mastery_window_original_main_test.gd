@@ -169,6 +169,7 @@ func exercise() -> void:
 	# Ended while rows still wait for their reels, by a touch or by closing:
 	# every row then shows what was saved.
 	for close: bool in [false,true]:
+		await preload("res://tests/support/touch_calm.gd").wait(self)
 		await press(scene,window._out,"Btn_Change01")
 		world.hud.find_child("TwilightConfirmation",true,false)._accept()
 		check(window._roll!=null and window._roll._rows.any(func(row: Dictionary) -> bool:return row.get("waiting",false)),"rows still wait")

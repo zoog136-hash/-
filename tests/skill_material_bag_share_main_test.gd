@@ -59,6 +59,11 @@ func saved() -> Dictionary:
 	var disk: Variant = JSON.parse_string(FileAccess.get_file_as_string(world.save_path()))
 	return disk if disk is Dictionary else {}
 
+## Saved values as text. The two writes may fall on either side of a second:
+## the save's own clock mark (unconfirmed523 "latest_at") is not compared.
+func text(value: Variant) -> String:
+	return RegEx.create_from_string("\"latest_at\":[0-9.]+").sub(JSON.stringify(value, "", false, true), "\"latest_at\":0", true)
+
 ## The payment as it was: a full copy of the bag, and a full copy as its seal.
 func whole_bag_payment() -> Error:
 	var plan: Dictionary = world.original_skills.material_plan(skill)
@@ -104,7 +109,7 @@ func play() -> void:
 	check(world.original_skills.spend(skill), "the spell is paid")
 	var written: Dictionary = saved()
 	for key: Variant in wanted:
-		check(JSON.stringify(written.get(key), "", false, true) == JSON.stringify(wanted[key], "", false, true) or str(key) == "character_account", "the file says the same: " + str(key))
+		check(text(written.get(key)) == text(wanted[key]), "the file says the same: " + str(key))
 	check(written.size() == wanted.size() and held(stone) == 8 and world.mp == mp - int(skill.get("mp", 0)), "one unit and its MP once")
 	var expected: Dictionary = before.duplicate(true)
 	expected[stone][STACK.QUANTITY] = 8

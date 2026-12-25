@@ -458,3 +458,9 @@ func _help() -> Dictionary:
 
 func _close_requested() -> Dictionary:
 	return _close_popup() if _popup else super._close_requested()
+
+func skippable() -> bool:
+	return _result_screen!=null and _result_screen.skippable()
+
+func skip_presentation() -> bool:
+	return _result_screen.skip_presentation()

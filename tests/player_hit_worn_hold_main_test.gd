@@ -226,7 +226,57 @@ func behavior() -> void:
 	ck(world._worn_hold_depth == 1, "a nested hit keeps the outer hold")
 	world._worn_hold_end()
 	monster_hits()
+	rows_across_publish()
 	target.queue_free()
+
+## A full publish keeps the resolved row of a worn item whose worn and physical
+## entries are, compared in full, those it was made from. Every other row is
+## made again, and the whole published sheet is the one without kept rows.
+func rows_across_publish() -> void:
+	var sheet := func() -> Dictionary:
+		var out: Dictionary = {}
+		for key: Variant in world.hud.character_state: out[key] = var_to_bytes(world.hud.character_state[key])
+		return out
+	var compare := func(label: String) -> void:
+		world._update_hud()
+		var with_kept: Dictionary = sheet.call()
+		world.worn_rows_across_publish = false
+		world._update_hud()
+		var made_again: Dictionary = sheet.call()
+		world.worn_rows_across_publish = true
+		var different: Array = made_again.keys().filter(func(key: Variant) -> bool: return with_kept.get(key) != made_again[key])
+		ck(different.is_empty() and with_kept.size() == made_again.size(), "%s: the same sheet as with every row made again: %s" % [label, different])
+		world._update_hud()
+	restore(1)
+	compare.call("start")
+	var before: Dictionary = world._worn_stat_rows.duplicate()
+	world._update_hud()
+	var again: Array = before.keys().filter(func(slot: String) -> bool: return not is_same(before[slot], world._worn_stat_rows.get(slot)))
+	ck(before.size() >= 20 and again.is_empty(), "an unchanged publish resolves no worn item again: %d rows, %s" % [before.size(), again])
+	var body: Dictionary = world.equipped_items.body
+	var physical: Dictionary = world.item_instances[body.instance_id]
+	var edits: Dictionary = {
+		"a field":func() -> void: body["def"] = 31,
+		"a nested field":func() -> void: body.source_mapped_bonuses[1].value = 55,
+		"the rank":func() -> void: physical["level"] = int(physical.level) + 1,
+		"a physical value":func() -> void: physical["element"] = {"fire":[1]},
+		"a nested physical value":func() -> void: physical.element.fire[0] = 2,
+		"the physical record":func() -> void:
+			var record: Dictionary = physical.record.duplicate(true)
+			record["atk"] = 17
+			physical["record"] = record}
+	for label: String in edits:
+		before = world._worn_stat_rows.duplicate()
+		edits[label].call()
+		world._update_hud()
+		again = before.keys().filter(func(slot: String) -> bool: return not is_same(before[slot], world._worn_stat_rows.get(slot)))
+		ck(again == ["body"], "%s edited in place resolves that item alone again: %s" % [label, again])
+		compare.call(label)
+	physical.erase("element")
+	before = world._worn_stat_rows.duplicate()
+	world._invalidate_equipment_static()
+	ck(world._worn_stat_rows.is_empty(), "an announced equipment change still drops every row")
+	compare.call("announced change")
 
 func bench() -> void:
 	install_definitions()

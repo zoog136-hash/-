@@ -9,9 +9,10 @@ extends RefCounted
 ## confirmation: the original window has none, user request 2026-11-22),
 ## the world rolls and reopens this window.
 ## The result is the client's own 강화 결과 screen (Enchant_Result.csb,
-## source_main_enchant_result_window): "결과 확인 / 화면을 터치하세요." first,
-## a touch reveals the outcome (banner, stat lines), the next touch closes it
-## (user request 2026-11-27; nothing closes by itself). A UI pack without
+## source_main_enchant_result_window): it opens on the outcome and closes by
+## itself, or at once on a touch (user decision 2026-12-26 "강화확인창 없에라",
+## replacing the two touches of 2026-11-27). 축복 부여 has no such screen:
+## its words stand in the middle for a moment. A UI pack without
 ## Enchant_Result keeps the earlier in-window presentation: Enchant_All's
 ## Fx_Enchant_Start (slot glow) and Enchant_Popup_Message (Success / Fail
 ## banner, Text_Item) play over the window, then hold their legible result;
@@ -56,6 +57,7 @@ extends RefCounted
 ## (스킬 / 용해 / 삭제), 상세보기,
 ## tooltips and the other effect layers. The
 ## 제련 / 속성 제련 / 속성 세공 / 속성 변환 pages open from their bag materials.
+const Skip=preload("res://scripts/ui/presentation_skip.gd")
 const NamedTree=preload("res://scripts/ui/original_ui/source_main_named_tree.gd")
 const SourceImages=preload("res://scripts/ui/source523_image_assets.gd")
 const NativeIcons=preload("res://scripts/ui/original_ui/source_native_icon_scenes.gd")
@@ -83,6 +85,7 @@ const POPUP="UI/FloatingUi/Enchant_Popup_Message.csb"
 const PRESENTATION: Array[String]=[FX_START,POPUP]
 const P_FX="Enchant_All_Layout/Fx_Enchant_Start"
 const P_POPUP="Enchant_All_Layout/Enchant_Popup_Message"
+const TouchGuard=preload("res://scripts/ui/touch_guard.gd")
 const POPUP_SETS: Array[String]=["EnChant_Success","EnChant_Fail"]
 ## The tab row Enchant_Popup_Message's banner lies on: its texts are hidden
 ## while the banner plays, so no window text shows through the banner.
@@ -118,6 +121,9 @@ const MULTI_MAX: int=35
 ## Seconds per 다중 강화 round. TWILIGHT 근사: the tables have no 다중 value;
 ## this is ConstantData 55444 AutoEnchantRepeatInterval (800 ms).
 const ROLL_SECONDS: float=0.8
+## The same after a double tap: still one round and one save after the other,
+## slow enough for 강화 중지 between them.
+const FAST_ROLL_SECONDS: float=0.1
 ## ListView_Item (426 x 142) holds 6 x 2 cells of exactly 71. TWILIGHT 근사:
 ## the client fills the list in code, the pack has no row scene for it.
 const PICK_CELL: float=71.0
@@ -187,10 +193,13 @@ var _quote: Dictionary={}
 var _confirm: Dictionary={}
 var last_series: Dictionary={}
 ## The running 다중 강화 (scripts/enhancement_series.gd, one round per
-## ROLL_SECONDS) and its {before, goal, token, shown}.
+## ROLL_SECONDS) and its {before, goal, token, shown, fast}.
 var _series: RefCounted
 var _run: Dictionary={}
 var _gauge: Tween
+## Until then (ms) 강화 시작 starts nothing: it stands where 강화 중지 stood, and
+## a tap meant for that one may land after the series has ended.
+var _start_again_at: int=0
 ## What the drawn plain 단일 / 다중 page shows ({} on another page), so that
 ## _redraw changes only what differs: {scene, state, spec, slots: the
 ## references of the two slot pictures, picks: _pick_cells(), duplicates}.
@@ -538,7 +547,8 @@ func _redraw() -> bool:
 	_pool=_scroll_pool(hud)
 	var entry: Dictionary=_entry()
 	var listing: Array=_listing(hud)
-	_end_banner()
+	# The words of 축복 부여 stay while the next item is picked.
+	if not _banner.get("middle",false):_end_banner()
 	var rows: Array[Dictionary]=_stat_rows(entry)
 	var spec: Dictionary=_spec(hud,entry,listing,rows)
 	if not _apply(_scene,_last_out,_drawn.spec,spec,_drawn.duplicates):return false
@@ -1803,6 +1813,7 @@ func _multi_requested() -> Dictionary:
 	if _picked.is_empty() or _goal<=0:return _notice(multi_text(MULTI_PICK))
 	if is_presenting():return {"ok":true,"ignored_while_presenting":true}
 	if _series!=null:return {"ok":true,"ignored_while_running":true}
+	if Time.get_ticks_msec()<_start_again_at:return {"ok":true,"ignored_repeat":true}
 	if _goal_reached():return {"ok":true,"goal_reached":true}
 	var targets: Array[String]=_picked.duplicate()
 	var world: Node=hud.get_parent()
@@ -1843,8 +1854,11 @@ func _schedule_round() -> void:
 	_token+=1
 	_run["token"]=_token
 	_run["safe"]=_series.next_is_safe()
-	(_hud.get_ref() as Node).get_tree().create_timer(0.0 if _run.safe else ROLL_SECONDS,false).timeout.connect(_roll_round.bind(_token))
+	(_hud.get_ref() as Node).get_tree().create_timer(0.0 if _run.safe else _round_seconds(),false).timeout.connect(_roll_round.bind(_token))
 	_restage()
+
+func _round_seconds() -> float:
+	return FAST_ROLL_SECONDS if _run.get("fast",false) else ROLL_SECONDS
 
 ## The next round's own Nd_Gauge fills until its rolls.
 func _start_gauge() -> void:
@@ -1852,7 +1866,7 @@ func _start_gauge() -> void:
 	var located: Dictionary=NamedTree.locate(_scene,_last_out,P_MULTI+"Nd_Progress/Nd_Btn_%02d/Nd_Gauge/Sp_Gauge" % _rolling_level())
 	if not located.get("ok",false):return
 	_gauge=_scene.create_tween()
-	_gauge.tween_method(func(value: float) -> void: located.player.set_bound_percent(located.offset,value),0.0,100.0,ROLL_SECONDS)
+	_gauge.tween_method(func(value: float) -> void: located.player.set_bound_percent(located.offset,value),0.0,100.0,_round_seconds())
 
 func _roll_round(token: int) -> void:
 	if _series==null or token!=int(_run.get("token",-1)):return
@@ -1864,6 +1878,7 @@ func _roll_round(token: int) -> void:
 	_series.round_once()
 	if not _series.pending():
 		_end_series()
+		_hold_start()
 		return
 	_telling=false
 	_candidates=_series.candidates().filter(func(row: Dictionary) -> bool: return _bag_target.is_empty() or row.get("target_id","")==_bag_target)
@@ -1873,9 +1888,16 @@ func _roll_round(token: int) -> void:
 	_pool=_scroll_pool(_hud.get_ref())
 	_schedule_round()
 
+## After a series: no new touch lands on its result or on 강화 시작 (TouchGuard),
+## and a press from before the end starts nothing when it is let go.
+func _hold_start() -> void:
+	TouchGuard.hold(_hud.get_ref() if _hud!=null else null)
+	_start_again_at=Time.get_ticks_msec()+int(TouchGuard.SECONDS*1000.0)
+
 ## 강화 중지: the rounds made so far stay, no other one follows.
 func _stop_series() -> Dictionary:
 	_end_series()
+	_hold_start()
 	return {"ok":true,"stopped":true}
 
 func _end_series(closing: bool=false) -> void:
@@ -1973,8 +1995,6 @@ func _enchant_requested() -> Dictionary:
 		# plays, and BLESS_PAUSE_MS more after it.
 		if Time.get_ticks_msec()<_bless_again_at:return {"ok":true,"ignored_repeat":true}
 		_bless_again_at=Time.get_ticks_msec()+BLESS_PAUSE_MS
-		# The picture before the roll: the blessed one would tell the result early.
-		_bless_shown={"level":int(entry.get("level",0)),"title":str(entry.get("name","")).get_slice(" · 원본#",0),"record":_record_of(hud,entry)}
 		return {"ok":Forge.request_blessing(hud,_scroll,entry,Callable(self,"_finish_blessing").bind(_scroll_row.reference,_selected))}
 	# 강화 시작 rolls at once: the original window has no confirmation step.
 	return {"ok":Forge.request_target(hud,_scroll,entry),"request_owner":"renewal_forge.request_target"}
@@ -1995,7 +2015,7 @@ func _finish_blessing(reference: String, target: String) -> void:
 	var views: Variant=listed.get("views",[])
 	if views is Array and not (views as Array).is_empty():update(_scroll,views,true)
 	# The last one closes the window, after its result has been seen.
-	elif is_presenting():_pending_result_refresh={"close":true}
+	elif is_presenting() or not _banner_next.is_empty():_pending_result_refresh={"close":true}
 	else:_close_requested()
 
 const RESULT_TEXTS: Dictionary={"success":[409,"강화에 성공하였습니다."],"decrease":[410,"강화에 실패하여 강화 수치가 감소했습니다."],
@@ -2004,21 +2024,19 @@ const BLESS_PAUSE_MS: int=500
 ## The client's own words (UITextData_Korean 12871 / 12921).
 const BLESS_TEXTS: Dictionary={true:[12871,"축복 부여 성공"],false:[12921,"축복 부여 실패"]}
 var _bless_again_at: int=0
-var _bless_shown: Dictionary={}
 
-## The committed 축복 부여: the streak, then the 강화 결과 screen in the middle
-## (user request 2026-12-23 "화면중앙에 강화 내용 처럼"; which screen the client
-## uses for it is not in the tables). A failure keeps the item. False (nothing
-## shown) when the window cannot present.
+## The committed 축복 부여: the streak, then the client's words and the gained
+## effect for a moment in the middle of the screen, with no result screen and no
+## touch (user decision 2026-12-26 "축복부여 강화확인창 없에라"). A failure keeps the
+## item. False (nothing shown) when the window cannot present.
 func present_blessing(success: bool, effect: String) -> bool:
 	if not _blessing:return false
-	var level: int=int(_bless_shown.get("level",0))
-	var rows: Array=[{"label":"축복 상태","now":"일반","next":"축복" if success else "일반"}]
-	if success and not effect.is_empty():rows.append({"label":"축복 효과","now":"","next":effect})
 	var words: Array=BLESS_TEXTS[success]
 	var text: String="" if DEF.not_installed() else str(DEF.row("UITextData_Korean",int(words[0])).get("Description","")).strip_edges()
-	var shown: bool=present("success" if success else "fail",text if not text.is_empty() else str(words[1]),{"outcome":"success" if success else "maintain",
-		"from":level,"to":level,"title":_bless_shown.get("title",""),"record":_bless_shown.get("record",{}),"rows":rows})
+	if text.is_empty():text=str(words[1])
+	if success and not effect.is_empty():text+=" · "+effect
+	var shown: bool=present_banner("success" if success else "maintain",0,0,"",text)
+	if shown:_banner_next["middle"]=true
 	# The blessed item leaves the list: the next one is picked by the player.
 	_deselect=success
 	return shown
@@ -2040,10 +2058,10 @@ func is_presenting() -> bool:
 var _telling: bool=false
 
 ## A committed outcome the player has not seen yet: the streak runs, a banner
-## waits for it, or the 강화 결과 screen still asks for a touch.
+## waits for it.
 func revealing() -> bool:
 	if not is_open():return false
-	return _telling or _presentation.get("beam",false) or not _banner_next.is_empty() or (_screen!=null and _screen.is_waiting())
+	return _telling or _presentation.get("beam",false) or not _banner_next.is_empty()
 
 ## The committed result `result` (success / maintain / decrease / destroy)
 ## of a roll from +from_level to +to_level, shown by the window's own
@@ -2152,10 +2170,17 @@ func present_banner(result: String, from_level: int, to_level: int, message: Str
 
 func _start_banner() -> void:
 	if _banner_next.is_empty() or not is_open() or is_presenting():return
+	_show_banner()
+	# With nothing left to bless the window closes after its last words.
+	if not _pending_result_refresh.get("close",false):return
+	if _banner.is_empty():_close_requested()
+	else:_block()
+
+func _show_banner() -> void:
 	var next: Dictionary=_banner_next
 	_banner_next={}
 	if not str(next.message).is_empty():_notice(str(next.message))
-	_end_banner()
+	_hide_banner()
 	var success: bool=next.kind=="success"
 	var located: Dictionary=NamedTree.locate(_scene,_last_out,P_POPUP)
 	var label: Dictionary=NamedTree.locate(_scene,_last_out,P_POPUP+"/Set/"+("EnChant_Success" if success else "EnChant_Fail")+"/Text_Item")
@@ -2164,16 +2189,21 @@ func _start_banner() -> void:
 	var clip: String="Success" if success else "Fail"
 	if not projected.get("ok",false) or not label.player.set_bound_text(label.offset,str(next.text)).get("ok",false) or not projected.player.play(clip,false).get("ok",false):return
 	located.player.set_bound_visible(located.offset,true)
-	# The banner lies on the tab row.
-	var tab: Dictionary=NamedTree.locate(_scene,_last_out,P_TAB)
-	if tab.get("ok",false):tab.player.set_bound_visible(tab.offset,false)
+	var node: Node2D=located.player.source_nodes[located.offset]
+	var home: Vector2=node.position
+	if next.get("middle",false):
+		node.global_position=node.get_canvas_transform().affine_inverse()*node.get_viewport_rect().get_center()
+	else:
+		# The banner lies on the tab row.
+		var tab: Dictionary=NamedTree.locate(_scene,_last_out,P_TAB)
+		if tab.get("ok",false):tab.player.set_bound_visible(tab.offset,false)
 	var hud: Node=_hud.get_ref()
 	var settings: Variant=hud.get_parent().get("presentation_settings")
 	if settings is Dictionary and (settings.get("reduced_motion",false) or float(settings.get("impact_intensity",1.0))<=0.0):
 		projected.player.seek_frame(40.0 if success else 145.0)
 		projected.player.stop()
 	_token+=1
-	_banner={"scene":_scene,"token":_token,"text":next.text,"clip":clip}
+	_banner={"scene":_scene,"token":_token,"text":next.text,"clip":clip,"node":node,"home":home,"middle":next.get("middle",false)}
 	hud.get_tree().create_timer(BANNER_SECONDS,true).timeout.connect(_end_banner.bind(_token))
 
 func banner_text() -> String:
@@ -2181,7 +2211,13 @@ func banner_text() -> String:
 
 func _end_banner(token: int=-1) -> void:
 	if _banner.is_empty() or (token>=0 and token!=int(_banner.token)):return
+	_hide_banner()
+	if is_open() and not is_presenting() and _pending_result_refresh.get("close",false):_close_requested()
+
+func _hide_banner() -> void:
+	if _banner.is_empty():return
 	var scene: Variant=_banner.scene
+	if is_instance_valid(_banner.node):_banner.node.position=_banner.home
 	_banner={}
 	if not is_open() or scene!=_scene:return
 	for pair: Array in [[P_POPUP,false],[P_TAB,true]]:
@@ -2237,6 +2273,8 @@ func _hold_presentation(token: int) -> void:
 	banner.seek_frame(40.0 if _presentation.kind == "success" else 145.0)
 	banner.stop()
 	_presentation["held"] = true
+	var hud: Node=_hud.get_ref() if _hud!=null else null
+	if hud!=null and hud.is_inside_tree():hud.get_tree().create_timer(ResultScreen.SECONDS,true).timeout.connect(end_presentation.bind(token))
 
 ## Fx_Enchant_Start over the window, then the 강화 결과 screen. False (the
 ## screen opens at once) without the projected clip or under reduced motion.
@@ -2295,8 +2333,7 @@ func _finish_beam(token: int) -> void:
 	end_presentation(token)
 	if hud!=null and hud.has_method("show_message") and not text.is_empty():hud.call("show_message",text)
 
-## The 강화 결과 screen over this window: "결과 확인 / 화면을 터치하세요."
-## first; the screen's own touches reveal and close it (no timer).
+## The 강화 결과 screen over this window: it closes by itself, or on a touch.
 func _present_screen(detail: Dictionary) -> bool:
 	var parent: Object=_parent.get_ref() if _parent!=null else null
 	var hud: Node=_hud.get_ref() if _hud!=null else null
@@ -2317,6 +2354,8 @@ func _present_screen(detail: Dictionary) -> bool:
 	return true
 
 func _screen_finished() -> void:
+	# A touch meant for the closing screen must not press 강화 시작 below it.
+	TouchGuard.hold(_hud.get_ref() if _hud!=null else null)
 	if _presentation.get("screen",false):end_presentation(int(_presentation.get("token",-1)))
 
 ## Ends the presentation `token` (the latest when -1): restore the window.
@@ -2334,7 +2373,8 @@ func end_presentation(token: int=-1) -> void:
 		_pending_result_refresh={}
 		return
 	if _pending_result_refresh.get("close",false):
-		_close_requested()
+		if _banner_next.is_empty():_close_requested()
+		else:_start_banner()
 		return
 	for pair: Array in [[P_FX,false],[P_POPUP,false],[P_TAB,true]]:
 		var located: Dictionary=NamedTree.locate(_scene,_last_out,str(pair[0]))
@@ -2397,8 +2437,10 @@ func _block() -> void:
 		# window's buttons. Read the live state: the streak hands over to
 		# the screen without a new blocker.
 		var owned: bool=_presentation.get("screen",false) or _presentation.get("beam",false)
-		if event is InputEventScreenTouch and event.pressed and not owned:
-			end_presentation(token))
+		if not event is InputEventScreenTouch or not event.pressed or owned:return
+		TouchGuard.hold(_hud.get_ref())
+		if _pending_result_refresh.get("close",false) and not is_presenting():_end_banner()
+		else:end_presentation(token))
 	_scene.add_child(blocker)
 	_blocker=blocker
 
@@ -2417,3 +2459,28 @@ static func _number(value: int) -> String:
 
 static func _fail(code: String) -> Dictionary:
 	return {"ok":false,"handled":false,"code":code}
+
+## --- Double tap (presentation_skip.gd) -----------------------------------------
+## The streak and the result screen of a saved roll. 다중 강화 goes on to its end
+## without the waits (user decision 2026-12-26): every round still rolls, saves
+## and stops by its own rules, FAST_ROLL_SECONDS apart, and 강화 중지 still works.
+
+func skippable() -> bool:
+	return is_open() and (_presentation.get("beam",false) or (_screen!=null and _screen.skippable()) or _waits_for_round())
+
+## The rounds go on after the skip: 강화 중지 must take the next touch.
+func plays_on() -> bool:
+	return _waits_for_round()
+
+func _waits_for_round() -> bool:
+	return _series!=null and not _run.get("safe",true) and not _run.get("fast",false)
+
+func skip_presentation() -> bool:
+	if _waits_for_round():
+		_run["fast"]=true
+		_roll_round(int(_run.token))
+		return false
+	if _presentation.get("beam",false):
+		for player: Variant in _presentation.get("players",[]):Skip.finish(player)
+	else:_screen.skip_presentation()
+	return true

@@ -5,7 +5,8 @@ extends SceneTree
 ## and a count/marker/selection change over the same rows patches the built
 ## slots in place (no new scene, no icon re-applied, scroll kept). A changed
 ## row order, item or number of items builds only the lines it touches, and the
-## window then shows exactly what a full rebuild shows.
+## window then shows exactly what a full rebuild shows. An item whose +N alone
+## changed (a 강화 roll) keeps its line: only the badge is written.
 ## Synthetic geometry always; with TWILIGHT_SOURCE_UI_PACK=<pack root holding
 ## source523_addons.json> the real original CSB rows are staged and counted.
 ##   godot --headless --path <repo> --script res://tests/source_inventory_virtual_rows_test.gd
@@ -50,6 +51,14 @@ class FakeBag extends Control:
 	func _select_item(reference: String) -> void:selected_item=reference
 	func _activate_selected() -> void:pass
 	func _is_item_equipped(reference: String) -> bool:return character_state.equipped_items.values().has(reference)
+	func _enhance_level(reference: String) -> int:return int(character_state.item_instances.get(reference.get_slice("@@@",1),{}).get("level",0))
+
+## Counts the whole scene records read out of the pack.
+class CountingPack extends "res://scripts/ui/original_ui/source_pack.gd":
+	var scene_reads: int=0
+	func scene(member: String) -> Dictionary:
+		scene_reads+=1
+		return super.scene(member)
 
 class FakeHud extends Node:
 	var lineage_inventory_ui: Control
@@ -74,6 +83,7 @@ func _initialize() -> void:_run.call_deferred()
 
 func _run() -> void:
 	_geometry()
+	_worn_marks()
 	_cold_open_ranges()
 	var root_path: String=OS.get_environment("TWILIGHT_SOURCE_UI_PACK")
 	# Pack launch: the installed original UI the autoload selected, with its pin.
@@ -176,8 +186,10 @@ func _same_as_rebuilt(view: RefCounted, label: String) -> void:
 	var stages: int=int(view.stats.stages)
 	var builds: int=int(view.stats.line_builds)
 	var scene: Node2D=view._scene
+	var reads: int=view._pack.scene_reads
 	var result: Dictionary=view.refresh_rows()
 	check(result.get("rows_only",false) and int(view.stats.stages)==stages and view._scene==scene,label+": the window is kept")
+	check(view._pack.scene_reads==reads,label+": no scene record is read from the pack again (%d)" % (view._pack.scene_reads-reads))
 	samples["lines "+label]=int(view.stats.line_builds)-builds
 	var patched: Dictionary=_shown(view)
 	check(view.refresh().get("handled",false) and int(view.stats.stages)==stages+1,label+": reference rebuild")
@@ -190,6 +202,59 @@ func _same_as_rebuilt(view: RefCounted, label: String) -> void:
 	check(full.drawn.size()>50 and full.drawn.all(func(row: Array) -> bool:return patched.drawn.has(row)),label+": everything a rebuild draws is drawn (%d)" % full.drawn.size())
 	var order: Array=patched.drawn.filter(func(row: Array) -> bool:return full.drawn.has(row))
 	check(order==full.drawn,label+": in the same order")
+
+static func _locked(record: Dictionary) -> Dictionary:
+	record.make_read_only()
+	return record
+
+## The owner replaces the changed entry, as a roll does; `change` edits the copy.
+func _entry_change(bag: FakeBag, change: Callable) -> void:
+	var items: Dictionary=bag.character_state.item_instances.duplicate()
+	items["u1"]=(items.u1 as Dictionary).duplicate()
+	change.call(items.u1)
+	bag.character_state.item_instances=items
+
+func _enhanced(bag: FakeBag, view: RefCounted, at: int, place: String) -> void:
+	var reference: String="검@@@u1"
+	bag.character_state.item_instances={"u1":{"name":"검","level":0,"record":_locked({"name":"검","rows":[1]})}}
+	bag.offered.append({"name":"검","reference":reference,"amount":1})
+	bag.sorted_references.insert(at,reference)
+	_same_as_rebuilt(view,place+" a sword")
+	for level: int in [1,4,0]:
+		_entry_change(bag,func(entry: Dictionary) -> void:entry.level=level)
+		_same_as_rebuilt(view,"%s +%d" % [place,level])
+		check(samples["lines %s +%d" % [place,level]]==0,"%s +%d: the line is kept" % [place,level])
+		var badge: Node=view._hits[reference].native_slot_scene.source_nodes[SLOTS.AMOUNT]
+		check("+%d" % level in str(badge.get_meta("source_text").source_lines) if level>0 else not "+" in str(badge.get_meta("source_text").source_lines),"%s +%d is on the badge: %s" % [place,level,badge.get_meta("source_text").source_lines])
+	# What the slot draws besides count and +N still builds its line, and only that one.
+	var replaced: Array=[
+		["blessing",1,func(entry: Dictionary) -> void:entry["bless_state"]="blessed"],
+		["another record",1,func(entry: Dictionary) -> void:entry.record=_locked({"name":"검","rows":[2]})],
+		["an equal record",0,func(entry: Dictionary) -> void:entry.record=_locked({"name":"검","rows":[2]})],
+		["an unlocked record",0,func(entry: Dictionary) -> void:entry.record={"name":"검","rows":[2]}],
+		["an edit in place",1,func(entry: Dictionary) -> void:entry.record.rows[0]=3]]
+	for row: Array in replaced:
+		_entry_change(bag,row[2])
+		_same_as_rebuilt(view,place+" "+str(row[0]))
+		check(samples["lines %s %s" % [place,row[0]]]==row[1],"%s %s: %d line(s) built (%d)" % [place,row[0],row[1],samples["lines %s %s" % [place,row[0]]]])
+	bag.sorted_references.erase(reference)
+	bag.offered.pop_back()
+	bag.character_state.item_instances={}
+	view.refresh()
+
+## The worn marks: read from the records each time, so an edit in place counts.
+func _worn_marks() -> void:
+	var worn: Dictionary={"weapon":{"instance_id":"1","name":"검","record":{"name":"검"}},"ring1":{}}
+	var before: int=hash(VIEW.worn_marks(worn))
+	check(hash(VIEW.worn_marks(worn.duplicate(true)))==before,"equal worn items have equal marks")
+	worn.weapon.instance_id="2"
+	check(hash(VIEW.worn_marks(worn))!=before,"another physical item changes them")
+	worn.weapon.instance_id="1"
+	worn.weapon.name="활"
+	check(hash(VIEW.worn_marks(worn))!=before,"another name changes them")
+	worn.weapon.name="검"
+	worn.ring1=worn.weapon
+	check(hash(VIEW.worn_marks(worn))!=before,"another worn slot changes them")
 
 func _changed_lines(f: Dictionary, view: RefCounted) -> void:
 	var bag: FakeBag=f.bag
@@ -233,6 +298,8 @@ func _changed_lines(f: Dictionary, view: RefCounted) -> void:
 		var moved: String=bag.sorted_references.pop_back()
 		bag.sorted_references.insert(0,moved)
 		_same_as_rebuilt(view,place+" the order changes")
+		_enhanced(bag,view,0,place+" front")
+		_enhanced(bag,view,mid,place+" in view")
 	# Nothing left: the bag is built as before.
 	var kept: Array=[bag.offered.duplicate(),bag.sorted_references.duplicate()]
 	bag.offered.clear();bag.sorted_references.clear()
@@ -266,7 +333,7 @@ func _real(root_path: String) -> void:
 
 func _real_ui(ui_dir: String, manifest_sha256: String) -> void:
 	PACK.bake_enabled=false
-	var pack=PACK.new()
+	var pack=CountingPack.new()
 	var opened: Dictionary=pack.open(ui_dir,manifest_sha256)
 	check(opened.get("ok",false),"the real UI pack opens")
 	if not opened.get("ok",false):return

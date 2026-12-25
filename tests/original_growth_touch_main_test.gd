@@ -1,5 +1,6 @@
 extends "res://tests/quickslot_register523_main_test.gd"
 ## Run in a disposable profile with the installed original 523 definitions and UI.
+const DOUBLE_TAP=preload("res://tests/support/double_tap.gd")
 const REVIEW=preload("res://scripts/ui/original_ui/source_main_awakening_review.gd")
 
 func _source_button(node: Node, method: String, args: Array) -> Control:
@@ -81,6 +82,7 @@ func _symbols(world: TwilightWorld, controller: Node) -> void:
 	check(window._scene.get_node_or_null(window.ENHANCEMENT_MOTION)==null and window._scene.get_node_or_null(window.ENHANCEMENT_PROMPT)==null
 		and window.last_result.filled.stage==first.stage,"an immediate touch during the charge reveals the committed stage")
 	check(FileAccess.get_sha256(world.save_path())==disk and growth.progress("eva")==first and growth.rng.state==rng_state,"skip cannot roll or charge again")
+	await preload("res://tests/support/touch_calm.gd").wait(self)
 	if not await _hit(_source_button(window._scene,"_ask_selected",["enhance",5]),"five enhancements"):return
 	if not await _confirm(world.hud):return
 	check(window._reveal_stages.size()==5,"all five committed stage steps wait for the charge")
@@ -169,6 +171,10 @@ func _guardians(world: TwilightWorld, controller: Node) -> void:
 	check(window.stage=="result" and window.won and int(world.inventory["수호석"])==stock-cost and growth.state.pending.is_empty(),"authored result shows the one paid success")
 	var played: Node2D=window._project(window._scene,window._out,"SkillTree_RandomOpen_Layout")
 	check(played!=null and played.playback_status().clip in ["Fx_Open_End_Success","Fx_Success_Loop"],"original reveal clip is playing")
+	var paid: String=FileAccess.get_sha256(world.save_path())
+	var skipped: Dictionary=await DOUBLE_TAP.skip(self,world,window,root.get_visible_rect().size*Vector2(0.2,0.65))
+	check(DOUBLE_TAP.good(skipped) and window.stage=="result" and FileAccess.get_sha256(world.save_path())==paid,"two quick taps settle the found card and leave it open: "+str(skipped))
+	await preload("res://tests/support/touch_calm.gd").wait(self)
 	# The result stays for its first second (a double tap must not skip it).
 	window._result_at=Time.get_ticks_msec()-window.Parts.RESULT_HOLD_MSEC
 	await tap(root.get_visible_rect().size*Vector2(0.2,0.65))

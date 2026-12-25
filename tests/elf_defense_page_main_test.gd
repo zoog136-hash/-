@@ -165,6 +165,11 @@ func usage() -> Dictionary:
 	return {"nodes":int(Performance.get_monitor(Performance.OBJECT_NODE_COUNT)),"objects":int(Performance.get_monitor(Performance.OBJECT_COUNT)),
 		"static_kb":int(Performance.get_monitor(Performance.MEMORY_STATIC)/1024.0),"texture_kb":int(Performance.get_monitor(Performance.RENDER_TEXTURE_MEM_USED)/1024.0)}
 
+## Nodes outside the field: its people and ground blocks keep arriving while the
+## page is open and closed. Nodes in no tree are counted too.
+func screen_nodes() -> int:
+	return subtree(root)-subtree(world)+subtree(hud)+int(Performance.get_monitor(Performance.OBJECT_ORPHAN_NODE_COUNT))
+
 func subtree(node: Node) -> int:
 	var count: int=1
 	for child: Node in node.get_children():count+=subtree(child)
@@ -353,16 +358,21 @@ func field_buttons() -> void:
 func freed() -> void:
 	await frames(20)
 	var first: Dictionary=usage()
+	var screen: Array[int]=[screen_nodes()]
 	if not await open_original():return
 	await frames(20)
 	var scene: WeakRef=weakref(window()._scene)
 	evidence.memory["open_again"]=usage()
+	screen.append(screen_nodes())
 	window()._close_requested()
 	await frames(20)
 	var second: Dictionary=usage()
+	screen.append(screen_nodes())
+	evidence.memory["screen_nodes"]=screen
 	evidence.memory["closed"]=first
 	evidence.memory["closed_again"]=second
-	check(window()._scene==null and window()._content==null and scene.get_ref()==null and second.nodes-first.nodes<=10,"closing frees the page: %s" % str(evidence.memory))
+	check(screen[1]-screen[0]>=500,"the count sees the open page: %s" % str(screen))
+	check(window()._scene==null and window()._content==null and scene.get_ref()==null and screen[2]-screen[0]<=10,"closing frees the page: %s" % str(evidence.memory))
 	BACK.press_escape(root);await frames(10)
 	check(hud.workspace.visible and hud.active_section=="menu","back 4: the menu")
 	BACK.press_escape(root);await frames(10)

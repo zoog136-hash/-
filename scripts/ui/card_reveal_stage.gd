@@ -165,6 +165,7 @@ static func _mount_result_cell(host: Node2D, card: Control, settled: Callable, u
 	# Fusion assembles the entire page before it joins the SceneTree.
 	card.ready.connect(func() -> void:
 		var motion: Tween = card.create_tween()
+		card.set_meta(preload("res://scripts/ui/presentation_skip.gd").CLOCK,motion)
 		var duration: float = card.reveal_at()
 		motion.tween_method(card.seek.bind(upgraded), 0.0, duration, duration)
 		if lightning!=null:

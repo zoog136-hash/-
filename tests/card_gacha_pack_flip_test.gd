@@ -340,7 +340,7 @@ func skill_pack_from_bag(world: Node) -> void:
 	check(world.inventory==initial_bag,"revealing a skill card cannot debit or draw again")
 	await capture("skill_2_first_open")
 	if window.pages()>1:
-		window.open_all()
+		await settle(window)
 		window._next()
 		check(window.page==1 and not window.is_opened(WINDOW.PER_PAGE),"second page keeps the remaining results sealed")
 	evidence["skill"]={"count":window.results.size(),"pages":window.pages(),"skill_face":face!=null}
@@ -350,7 +350,7 @@ func skill_pack_from_bag(world: Node) -> void:
 	if records.size()>=WINDOW.PER_PAGE:
 		hud.present_skill_card_draw(records.slice(0,WINDOW.PER_PAGE)+[records[0]])
 		check(window.is_open() and window.pages()==2 and window.last_result.filled.shown==10,"ten skill slots fit on the first page")
-		window.open_all()
+		await settle(window)
 		window._next()
 		check(window.page==1 and not window.is_opened(WINDOW.PER_PAGE),"an eleventh skill result opens sealed on its own page")
 		window.close()
@@ -441,6 +441,15 @@ func face_shown(window: RefCounted, cell: String) -> bool:
 	var back: CanvasItem = node_of(window,cell+"/Fx_Glow/Card_Back")
 	var face: CanvasItem = node_of(window,cell+"/Panel")
 	return (back == null or not back.visible) and face != null and face.visible
+
+## Every card of the page open, as after a double tap.
+func settle(window: RefCounted) -> void:
+	await frames(3)
+	window.open_all()
+	for i: int in range(120):
+		if not window.skippable():return
+		window.skip_presentation()
+		await process_frame
 
 func wait_for_faces(window: RefCounted, set_name: String, count: int) -> bool:
 	var deadline: SceneTreeTimer=create_timer(10.0)
@@ -603,8 +612,12 @@ func shop_reveal(world: Node) -> void:
 	await capture("shop_1_backs")
 	window._next(); await frames(10)
 	check(window.page == 0 and window.page_open(), "the shop draw: the full-screen tap turns the page's cards")
+	window._next(); await frames(3)
+	check(window.page == 0, "the shop draw: no tap leaves cards whose reels still turn")
+	check(await wait_for_faces(window,"Nd_CardSet",10), "the shop draw: ten cards settle")
 	window._next(); await frames(10)
 	check(window.page == 1 and not window.page_open(), "the shop draw: the next page is dealt face down")
-	window.open_all(); await frames(4)
+	window.open_all()
+	check(await wait_for_faces(window,str(window._card_set()[0]),1), "the shop draw: the last card settles")
 	window._next(); await frames(10)
 	check(not window.is_open() and not hud.is_card_reveal_busy(), "the shop draw: closes after the last page")
