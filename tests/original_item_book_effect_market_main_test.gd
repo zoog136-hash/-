@@ -1,6 +1,9 @@
 extends "res://tests/original_item_book_controls_main_test.gd"
 ## Requires the original table archive and UI pack, in an isolated profile.
 func result_marker() -> String:return "ORIGINAL_ITEM_BOOK_EFFECT_MARKET_RESULT"
+func pack_part_ran(source: String) -> bool:return not source.is_empty()
+func pack_part() -> String:return "original item book effects, prices and presses on actual Main"
+func pack_part_other() -> String:return ""
 
 func exact(_archive: String) -> void:
 	controller=h.original_main_ui_controller
