@@ -56,10 +56,12 @@ static func reaches(world: Node, spell: Dictionary, target: Node) -> bool:
 	return spell.is_empty() or world._weapon_cell_distance(target) <= int(spell.range)
 
 ## Whether a worn item invokes a spell the buff replaces; looked up again only
-## when the worn items change.
+## when the worn items or their drawn slots change.
 static func useful(world: Node) -> bool:
 	world._all_equipped_records()
-	var stamp: Array = [world.get_instance_id(), world.equipment_record_rebuilds, SOURCE.cache_generation()]
+	# A drawn mythic slot changes the invokes without a rebuild of the records.
+	var mythic: Variant = world.get("item_invoke523")
+	var stamp: Array = [world.get_instance_id(), world.equipment_record_rebuilds, mythic.revision if mythic != null else 0, SOURCE.cache_generation()]
 	if _useful.get("stamp") != stamp:
 		var combat: Script = load("res://scripts/crafting/patch523_equipment_combat.gd")
 		_useful = {"stamp":stamp, "value":combat.active(world, "attack_source_spell").any(func(effect: Dictionary) -> bool: return int(effect.probability) > 0 and spells().has(int(effect.option.Param1)))}

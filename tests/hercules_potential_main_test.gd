@@ -365,6 +365,15 @@ func potential_auto() -> void:
 		check(skills.auto_wants(catalog.by_id[POTENTIAL]), "AUTO casts it for #%d" % id)
 		press(POTENTIAL)
 		check(not skills.auto_wants(catalog.by_id[POTENTIAL]), "once")
+	# A drawn mythic slot changes a weapon's invokes without a rebuild of its
+	# record: the kept answer is read again.
+	arrange("뇌신", "한손검", [POTENTIAL])
+	var swap: Script = (COMBAT as Script).get_script_constant_map().get("WEAPON_SPELLS")
+	if swap != null and wear(THUNDER_SWORD) and check(skills.auto_wants(catalog.by_id[POTENTIAL]), "AUTO wants it"):
+		swap._useful["value"] = false
+		check(not skills.auto_wants(catalog.by_id[POTENTIAL]), "the answer is kept")
+		world.item_invoke523.revision += 1
+		check(skills.auto_wants(catalog.by_id[POTENTIAL]), "and read again after a draw")
 	arrange("뇌신", "한손검", [POTENTIAL])
 	world.inventory["번개석"] = 74
 	check(not press(POTENTIAL) and said().contains("번개석"), "too few stones: %s" % said())
