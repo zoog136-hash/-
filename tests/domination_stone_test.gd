@@ -30,7 +30,8 @@ class FakeWorld:
 	var runtime
 	var next_id: int = 1
 	var next_item_instance_id: int = 1
-	var death_recovery = self
+	var death_recovery:
+		get: return self
 	var refuse_save: bool = false
 	## The runtime's state as the last save took it.
 	var saved: Variant = null
