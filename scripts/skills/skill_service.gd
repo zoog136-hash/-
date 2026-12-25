@@ -435,13 +435,9 @@ func spell_passes_counter(spell_id: int) -> bool:
 var _counter_pass: Dictionary[int, float] = {}
 var _counter_pass_generation: int = -1
 ## A spell that strikes nothing itself and only runs the one that does
-## (트리니티 97332 -> 96262) goes by that one's row. 데스 샷 44262 names its two
-## shots by MultipleSpellGroup 11 only, a table the pack lacks: 44292 "#1타" and
-## 44302 "#2타" are its by name (추정), with the same row.
-const NAMED_STRIKES: Dictionary[int, int] = {44262:44292}
+## (트리니티 97332 -> 96262) goes by that one's row.
 func _read_counter_pass(spell_id: int) -> float:
 	var source523 = catalog.source523
-	spell_id = NAMED_STRIKES.get(spell_id, spell_id)
 	if Catalog.SOURCE523.SOURCE_ROWS.not_installed(): return 0.0
 	var value: int = source523._spell_value(spell_id, "IgnoreCounterBarriorProb")
 	if value <= 0 and int(source523.spell_flag_values(spell_id).attack_type) == 0:
