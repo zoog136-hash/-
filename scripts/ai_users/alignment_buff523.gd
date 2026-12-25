@@ -43,6 +43,21 @@ const STAGES: Dictionary={
 	3:{"buff":63,"name":1280,"ac":[86,1098,2]},
 	8:{"buff":64,"name":1281,"ac":[87,1099,3]}}
 const ROWS=preload("res://scripts/resources/current523_definition_rows.gd")
+## AlignmentWeaponDamageBonus (BonusType 482, "성향 추가 대미지"): Value 1,
+## BonusApplicationType Value, target -6000, on the weapons below. TWILIGHT
+## reading, no original row states the formula: +1 weapon damage per full 6,000
+## chaotic points, at most +5 (user decision 2026-12-25). It rests on the item
+## text "카오틱 성향 일수록 ... 공격력이 강해짐"; 291682 and 292482 have the row
+## but no text. To change the rule change chaotic_steps() and the two numbers.
+## Left out: 303278 (retired event item) and 5881 (test item, target +1000).
+const WEAPON_POINTS_PER_STEP := -6000
+const WEAPON_STEPS_MAX := 5
+## ItemClass ID -> the flat stat its attack uses (460 and 30143 are bows).
+const WEAPONS: Dictionary={
+	446:"melee_damage",4741:"melee_damage",460:"ranged_damage",30143:"ranged_damage",
+	508:"melee_damage",30893:"melee_damage",185844:"melee_damage",185854:"melee_damage",
+	291682:"melee_damage",292482:"melee_damage"}
+const WEAPON_STATS: Array[String]=["melee_damage","ranged_damage"]
 
 var _world: WeakRef
 var _row_stage: int=-1
@@ -63,21 +78,52 @@ func stage() -> int:
 		if now>=int(section[1]) and now<=int(section[2]):return int(section[0])
 	return 1
 
-## What the held stage adds to an item-buff total (whole points).
+## What the held stage and the worn chaotic weapon add to an item-buff total
+## (whole points).
 func buff_value(key: String) -> int:
-	return int((STAGES[stage()].get("ac",[0,0,0]) as Array)[2]) if key=="def" else 0
+	if key=="def":return int((STAGES[stage()].get("ac",[0,0,0]) as Array)[2])
+	return weapon_damage(key) if key in WEAPON_STATS else 0
+
+## Full steps toward chaotic: 0 at -5999, 1 at -6000, 5 from -30000 down. A
+## lawful value gives 0 or less, so 0.
+static func chaotic_steps(points: int) -> int:
+	return clampi(points/WEAPON_POINTS_PER_STEP,0,WEAPON_STEPS_MAX)
+
+## The worn weapon's chaotic damage for one flat damage stat; "" asks for the
+## stat the weapon uses. Read from the worn entry's own ID, so nothing is kept
+## that could be out of date.
+func weapon_damage(key: String="") -> int:
+	var steps: int=chaotic_steps(value())
+	if steps==0:return 0
+	var world: Object=_world.get_ref() if _world!=null else null
+	var worn: Variant=world.get("equipped_items") if world!=null else null
+	var weapon: Variant=worn.get("weapon") if worn is Dictionary else null
+	if not weapon is Dictionary:return 0
+	var stat: String=str(WEAPONS.get(int(weapon.get("source_item_class_id",0)),""))
+	return steps if not stat.is_empty() and (key.is_empty() or key==stat) else 0
+
+## A 6,000 step usually lies inside one stage, where nothing else publishes the
+## stats: show the damage numbers again, only when the bonus really moved.
+func publish_weapon_step(before: int) -> void:
+	if weapon_damage()==before:return
+	var world: Object=_world.get_ref() if _world!=null else null
+	if world!=null and world.has_method("publish_debuff_stats"):world.publish_debuff_stats(WEAPON_STATS)
 
 ## HPPotionDecreasePercent of the held stage, per 1,000,000.
 func potion_decrease() -> int:
 	return int((STAGES[stage()].get("potion",[0,0,0]) as Array)[2])
 
-## The player killed `level`'s monster for experience. True when the stage changed.
+## The player killed `level`'s monster for experience. True when the stage changed
+## (the caller then publishes every stat).
 func on_player_kill(level: int) -> bool:
 	var world: Object=_world.get_ref() if _world!=null else null
 	if world==null or level<=0:return false
 	var before: int=stage()
+	var weapon: int=weapon_damage()
 	world.ai_users.state.set_alignment(PLAYER,value()+level)
-	return stage()!=before
+	if stage()!=before:return true
+	publish_weapon_step(weapon)
+	return false
 
 ## The held stage for the effect row and the 버프 정보 window; {} without an
 ## effect (neutral) or without the original tables. The original effect text of

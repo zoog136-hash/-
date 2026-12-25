@@ -37,8 +37,11 @@ func frames(count: int) -> void:
 func run() -> void:
 	var expected: Dictionary={-32768:-5,-30000:-5,-29999:-3,-20000:-3,-19999:-1,-1:-1,0:0,499:0,500:1,19999:1,20000:2,29999:2,30000:3,32767:3}
 	for value: int in expected:check(_def_at(value)==expected[value],"AC effect at %d is %+d" % [value,expected[value]])
+	for row: Array in [[32767,0],[6000,0],[0,0],[-5999,0],[-6000,1],[-11999,1],[-12000,2],[-18000,3],[-24000,4],[-29999,4],[-30000,5],[-32768,5]]:
+		check(BUFF.chaotic_steps(row[0])==row[1],"chaotic weapon steps at %d are %d" % row)
 	if PRESENCE.definitions():
 		tables()
+		weapon_rows()
 		potion_unit()
 		await main()
 	print("ALIGNMENT_BUFFS_RESULT ",JSON.stringify(PRESENCE.partial({"checks":checks,"failures":failures,"evidence":evidence},ran,"original rows and actual Main")))
@@ -90,6 +93,20 @@ func tables() -> void:
 			elif int(bonus.get("BonusTypeID",0))==potion_type:potion=[int(link.ID),int(bonus.ID),int(bonus.Value)]
 		check(potion==held.get("potion",[]),"section %d HPPotionDecreasePercent row: %s" % [id,str(potion)])
 		check(found==held.get("ac",[]),"section %d ArmorClassBonus row: %s" % [id,str(found)])
+
+## The ten written-out weapons against ItemBonus -> Bonus and their WeaponType.
+func weapon_rows() -> void:
+	for id: int in BUFF.WEAPONS:
+		var found: Array=[]
+		var weapon_type: int=0
+		for link: Dictionary in ROWS.related("ItemBonus","ItemClassID",id):
+			var bonus: Dictionary=ROWS.row("Bonus",int(link.BonusID))
+			var type_name: String=str(ROWS.row("BonusType",int(bonus.BonusTypeID)).get("Name",""))
+			if type_name=="AlignmentWeaponDamageBonus":found.append([int(bonus.Value),int(bonus.BonusApplicationTargetID)])
+			elif type_name=="WeaponType":weapon_type=int(bonus.Value)
+		check(found==[[1,BUFF.WEAPON_POINTS_PER_STEP]],"weapon %d row: %s" % [id,str(found)])
+		var ranged: bool=int(ROWS.row("WeaponType",weapon_type).get("AmmoItemCategoryID",0))>0
+		check(weapon_type>0 and BUFF.WEAPONS[id]==("ranged_damage" if ranged else "melee_damage"),"weapon %d attack kind (WeaponType %d)" % [id,weapon_type])
 
 ## The unit: rows of the same type whose own text states the percentage.
 func potion_unit() -> void:
@@ -173,6 +190,7 @@ func main() -> void:
 	hits()
 	potions()
 	await kills()
+	await chaotic_weapon()
 	await player_kill()
 	await saves()
 	w.queue_free()
@@ -272,6 +290,47 @@ func kills() -> void:
 	check(w.ai_users.state.alignment(PLAYER)==100,"an AI user's kill gives the player nothing")
 	await frames(2)
 
+## 붉은 기사의 대검 (446) worn by the knight.
+func chaotic_weapon() -> void:
+	set_value(0)
+	var supply: Script=preload("res://scripts/loot/patch523_item_inventory.gd")
+	check(supply.commit(w,[{"item_class_id":446,"amount":1,"bless_raw":1,"enchant":0}],{"kind":"twilight_debug_catalog","initial_level_origin":"twilight_debug_default_zero"}),"issue 446")
+	var uid: String=""
+	for key: String in w.item_instances:
+		if int(w.item_instances[key].get("record",{}).get("source_item_class_id",0))==446:uid=key
+	if not check(not uid.is_empty(),"a physical 446"):return
+	w._equip_reference_in_slot("%s@@@%s" % [w.item_instances[uid].name,uid],"weapon")
+	if not check(int(w.equipped_items.get("weapon",{}).get("source_item_class_id",0))==446,"446 is worn"):return
+	var melee: int=w._melee_damage_stat()
+	var ranged: int=w._ranged_damage_stat()
+	for row: Array in [[32767,0],[-5999,0],[-6000,1],[-29999,4],[-30000,5],[-32768,5]]:
+		set_value(row[0])
+		check(w._melee_damage_stat()==melee+row[1] and w._ranged_damage_stat()==ranged,"446 at %d gives melee +%d only" % row)
+	# One kill across -6000 and one across -12000, both inside chaotic 1.
+	for row: Array in [[-6010,1,0],[-12010,2,1]]:
+		set_value(row[0])
+		w._update_hud()
+		await frames(3)
+		var full: int=w.hud_publish_counts.full
+		var held: int=w.alignment_buff.stage()
+		check(int(w.hud.character_state.melee_damage)==melee+row[1],"the sheet shows +%d at %d" % [row[1],row[0]])
+		kill(50,1000)
+		check(w.alignment_buff.stage()==held and int(w.hud.character_state.melee_damage)==melee+row[2],"a step inside the stage reaches the sheet: +%d" % row[2])
+		check(w.hud_publish_counts.full==full,"without a full publish")
+	# Every weapon: only the worn entry's ID is read.
+	set_value(-30000)
+	var worn: Dictionary=w.equipped_items.weapon
+	for id: int in BUFF.WEAPONS.keys()+[303278,5881,248]:
+		w.equipped_items.weapon={"source_item_class_id":id}
+		var stat: String=BUFF.WEAPONS.get(id,"")
+		check(w.alignment_buff.buff_value("melee_damage")==(5 if stat=="melee_damage" else 0) and w.alignment_buff.buff_value("ranged_damage")==(5 if stat=="ranged_damage" else 0),"weapon %d" % id)
+	w.equipped_items.weapon={}
+	check(w.alignment_buff.weapon_damage()==0,"bare hands give nothing")
+	w.equipped_items.weapon=worn
+	set_value(0)
+	w._update_hud()
+	await frames(3)
+
 ## --abuff-shots=<absolute dir>: pictures with a display (never committed).
 func picture(name: String) -> void:
 	for arg: String in OS.get_cmdline_user_args():
@@ -365,6 +424,20 @@ func player_kill() -> void:
 	var info: Script=preload("res://scripts/ui/original_ui/source_main_buff_info_window.gd")
 	evidence["effect_text"]=[info._effect_description(rows.alignment_2),info._effect_description(w.hud.passive_buff_rows().values()[0])]
 	check(str(evidence.effect_text[0]).begins_with("AC -1") and str(evidence.effect_text[1]).begins_with("AC +1") and str(evidence.effect_text[1]).contains("물약 회복량 -2%"),"버프 정보 states the applied values: "+str(evidence.effect_text))
+	# A second PK inside chaotic 1: 446's new step is on the sheet at once.
+	set_value(0)
+	var plain: int=w._melee_damage_stat()
+	set_value(-11000)
+	w._update_hud()
+	await frames(3)
+	var again: Node=ai_user()
+	w.ai_users.state.set_alignment(again.user_id,0)
+	w.ai_users.state.purple.clear();w.ai_users.state.state.grudges.clear()
+	w.ai_users.state.member(again.user_id).clan=""
+	again.receive_damage(100000000,PLAYER)
+	var after: int=w.ai_users.state.alignment(PLAYER)
+	check(after==-11000-(1000+50*int(again.monster_level)) and w.alignment_buff.stage()==9,"a second PK stays in chaotic 1: %d" % after)
+	check(BUFF.chaotic_steps(after)>=2 and int(w.hud.character_state.melee_damage)==plain+BUFF.chaotic_steps(after),"and the weapon's new step shows at once")
 	await buff_window()
 	set_value(0)
 	check(not w.hud.passive_buff_rows().keys().any(func(key: Variant) -> bool:return str(key).begins_with("alignment")),"neutral shows no effect row")
