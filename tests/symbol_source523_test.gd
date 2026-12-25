@@ -202,7 +202,9 @@ func run() -> void:
 	var expired: Dictionary = rt.source523.item_record(155593)
 	check(rt.source523.recharge({"name":expired.name,"record":expired}).is_empty(),"expiry conditions not discarded")
 	var pickup: Dictionary = rt.source523.prepare_pickup({"item_name":charge_record.name,"item_record":charge_record,"quantity":2},{},1)
-	check(pickup.item_instances.is_empty() and pickup.next_item_instance_id==1,"a dropped water is a count, no entry (counted_waters523)")
+	# Without the original rows (pack) every piece keeps its own entry.
+	if preload("res://tests/pack_presence.gd").definitions(): check(pickup.item_instances.is_empty() and pickup.next_item_instance_id==1,"a dropped water is a count, no entry (counted_waters523)")
+	else: check(pickup.item_instances.size()==2 and pickup.next_item_instance_id==3,"real drop bridge preserves per-unit identity of a water")
 	pickup = rt.source523.prepare_pickup({"item_name":charge_record.name,"item_record":charge_record,"quantity":2},{"7":{"name":charge_record.name,"level":0,"record":charge_record}},1)
 	check(pickup.item_instances.size()==3 and pickup.next_item_instance_id==3,"beside an entry of its name each piece gets its own")
 	var scroll: Dictionary = rt.source523.item_record(231772)

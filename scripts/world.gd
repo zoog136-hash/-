@@ -5639,7 +5639,7 @@ func _collect_ground_drop_timed(drop: Button) -> bool:
 			var inventory_key: String=wallet_item if not wallet_item.is_empty() else str(record.item_name)
 			mark_ownership_changed()
 			inventory[inventory_key]=int(inventory.get(inventory_key,0))+int(record.quantity)
-			if record.has("physical_item"):COUNTED_WATERS.settle(self,inventory_key,inventory,item_instances,[str(record.physical_item.id)])
+			if record.has("physical_item"):COUNTED_WATERS.settle(self,inventory_key,inventory,item_instances,[str(record.physical_item.id)],int(record.quantity))
 	phase=FRAME_HITCH.detail_next("loot.pickup_grant",phase)
 	var item_name: String=str(record.item_name)
 	var quantity: int=int(record.quantity)
@@ -7789,9 +7789,6 @@ func _sync_item_instance_walk(only: Variant) -> void:
 			if item_instances[typed_id].has("source_native_stack_receipt"):has_native_stack=true;break
 		if has_native_stack:continue # No name-derived creation/pruning of quantity-managed ownership.
 		if not _needs_physical_item(record):
-			# A water given as a count (craft) beside entries of its name.
-			if name_value.begins_with(COUNTED_WATERS.LABEL):
-				_instance_walk_edits += COUNTED_WATERS.complete(self,name_value,int(inventory.get(name_value,0)),item_instances,ids_by_name.get(name_value,[]).size())
 			continue
 		var desired: int = maxi(0, int(inventory.get(name_value, 0)))
 		var ids: Array[String] = (ids_by_name.get(name_value, [] as Array[String]) as Array[String]).duplicate()
@@ -9971,7 +9968,7 @@ func _warehouse_transfer(item_name: String, quantity: int, direction: String, in
 		if moved==null:
 			hud.show_message("잠긴 아이템은 이동할 수 없습니다")
 			return
-		COUNTED_WATERS.settle(self,item_name,to[0],to[1],moved)
+		COUNTED_WATERS.settle(self,item_name,to[0],to[1],moved,quantity)
 	if _save_game(true,{"inventory":staged_inventory,"item_instances":staged_instances,"warehouse":staged_warehouse.snapshot()})!=OK:
 		hud.show_message("창고 저장 실패 · 소지품·창고 보존");return
 	inventory=staged_inventory;item_instances=staged_instances;warehouse.stacks=staged_warehouse.stacks;warehouse.instances=staged_warehouse.instances

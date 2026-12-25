@@ -246,10 +246,13 @@ func _save_native(payload: Dictionary, kind: String, parent: String) -> Error:
 
 func _settle_waters() -> void:
 	var waters: Script = world.COUNTED_WATERS
-	var ids: Dictionary = {}
+	var came: Dictionary = {}
 	for move: Dictionary in moves:
-		if str(move.name).begins_with(waters.LABEL): (ids.get_or_add(move.name,[]) as Array).append(str(move.id))
-	for item: String in ids: waters.settle(world,item,store.stacks if deposit else inventory,_target(),ids[item])
+		if not str(move.name).begins_with(waters.LABEL): continue
+		var sum: Array = came.get_or_add(move.name,[[],0])
+		sum[0].append(str(move.id))
+		sum[1] += int(move.quantity)
+	for item: String in came: waters.settle(world,item,store.stacks if deposit else inventory,_target(),came[item][0],came[item][1])
 
 func _adopt(payload: Dictionary) -> void:
 	world.inventory = payload.inventory

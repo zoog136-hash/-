@@ -177,12 +177,44 @@ func rules() -> void:
 	var counts: Dictionary = {name:6}
 	var bag: Dictionary = {}
 	var came: Array = old_entries(LARGE, 1, bag)
-	WATERS.settle(world, name, counts, bag, came)
+	WATERS.settle(world, name, counts, bag, came, 1)
 	check(bag.is_empty() and counts == {name:6}, "a piece that comes to a count joins it")
 	bag = {}
 	var own: Array = old_entries(LARGE, 2, bag)
-	WATERS.settle(world, name, counts, bag, [""])
+	WATERS.settle(world, name, counts, bag, [""], 4)
 	check(held(bag, LARGE) == 6 and bag.has(own[0]) and bag.values().all(func(entry: Dictionary) -> bool: return WATERS.plain(entry, symbols.item_record(LARGE))), "a count that comes to entries gets entries")
+	bag = {}
+	old_entries(LARGE, 2, bag)
+	WATERS.settle(world, name, {name:300}, bag, [""], 4)
+	check(held(bag, LARGE) == 6, "of a larger count only the 4 new pieces get entries (%d)" % held(bag, LARGE))
+	# A count larger than its entries is not filled up.
+	world = host()
+	var some: Array = old_entries(LARGE, 6, world.item_instances); world.inventory[name] = 296
+	world.ui_preferences.item_locks[name + "@@@" + str(some[0])] = true
+	check(WATERS.fold(world, path("larger.json"), bytes, REFS) == {"converted":0,"problem":"","surplus":[]} and held(world.item_instances, LARGE) == 6 and int(world.inventory[name]) == 296, "a larger count beside a locked entry stays")
+	no_rows(bytes)
+
+## Without the original ItemClass row a count cannot be used (plain_recharge).
+func no_rows(bytes: PackedByteArray) -> void:
+	var name: String = name_of(LARGE)
+	var rows_of: Callable = WATERS.test_row
+	for kind: String in ["missing","another version"]:
+		WATERS.test_row = func(id: int) -> Dictionary: return {} if kind == "missing" else symbols.data.items[str(id)].merged({"Weight":5.0}, true)
+		var world: Host = host()
+		old_entries(LARGE, 4, world.item_instances); world.inventory[name] = 4
+		old_entries(LARGE, 2, world.warehouse.instances); world.warehouse.stacks[name] = 2
+		world.inventory[name_of(118143)] = 10 # a count saved with the rows
+		var before: Array = [world.inventory.duplicate(), world.item_instances.duplicate(true), world.warehouse.instances.duplicate(true)]
+		var file: String = path("rows-%s.json" % kind.left(3))
+		check(WATERS.fold(world, file, bytes, REFS).converted == 0 and [world.inventory, world.item_instances, world.warehouse.instances] == before and copies(file).is_empty(), "original row %s: every entry stays, no copy" % kind)
+		# A new piece is picked up beside the count: it gets an entry.
+		var record: Dictionary = symbols.item_record(118143)
+		world.item_instances = symbols.prepare_pickup({"item_name":record.name,"item_record":record,"quantity":1}, world.item_instances, 1).item_instances
+		world.inventory[record.name] += 1
+		check(held(world.item_instances, 118143) == 1 and WATERS.needs_entry(symbols.item_record(163744), {}), "original row %s: a new piece gets an entry" % kind)
+		check(WATERS.complete(world, record.name, 11, world.item_instances, 1, 10) == 0 and WATERS.fold(world, file, bytes, REFS).converted == 0, "original row %s: the count is not filled up with entries" % kind)
+		WATERS.test_row = rows_of
+		check(WATERS.fold(world, file, bytes, REFS).converted == 7 and world.item_instances.is_empty() and world.warehouse.instances.is_empty() and int(world.inventory[name]) == 4 and int(world.warehouse.stacks[name]) == 2 and int(world.inventory[record.name]) == 11, "with the rows again all of them are counts, every piece is there")
 
 ## --- Actual Main ----------------------------------------------------------------
 
@@ -348,10 +380,8 @@ func play() -> void:
 	check(INVENTORY.commit(w, [{"item_class_id":LARGE,"amount":2,"bless_raw":1,"enchant":0}], {"kind":"counted_waters_test"}) and int(w.inventory[large]) == 3 and held(w.item_instances, LARGE) == 3, "beside a locked entry a grant makes entries")
 	w._warehouse_transfer(large, 2, "withdraw", "")
 	check(int(w.inventory[large]) == 5 and held(w.item_instances, LARGE) == 5 and int(w.warehouse.stacks[large]) == 1, "a count from the warehouse gets entries there")
-	w.mark_ownership_changed()
-	w.inventory[large] += 2 # a craft result is a count (join_craft_output)
-	w._sync_item_instances()
-	check(held(w.item_instances, LARGE) == 7 and rows(large).reduce(func(sum: int, amount: int) -> int: return sum + amount, 0) == 7, "and so does a crafted count: the bag shows all 7 (%s)" % str(rows(large)))
+	# (A recipe that gives a water held as entries is refused: patch523_rules.)
+	check(INVENTORY.commit(w, [{"item_class_id":LARGE,"amount":2,"bless_raw":1,"enchant":0}], {"kind":"counted_waters_test"}) and held(w.item_instances, LARGE) == 7 and rows(large).reduce(func(sum: int, amount: int) -> int: return sum + amount, 0) == 7, "the bag shows all 7 (%s)" % str(rows(large)))
 	var free: String = WATERS.entries(w.item_instances, large).filter(func(id: String) -> bool: return id != "kept")[0]
 	w._warehouse_transfer(large, 1, "deposit", free)
 	check(int(w.warehouse.stacks[large]) == 2 and held(w.warehouse.instances, LARGE) == 0 and held(w.item_instances, LARGE) == 6, "an entry joins the count of the warehouse")
@@ -386,6 +416,100 @@ func play() -> void:
 	check(int(w.warehouse.stacks[large]) == 3 and held(w.warehouse.instances, LARGE) == 0 and int(w.inventory[large]) == 8 and held(w.item_instances, LARGE) == 8, "모두 맡기기 of an entry joins the stored count (%d entries)" % held(w.warehouse.instances, LARGE))
 	w._set_item_locked(large + "@@@kept", false)
 	await left_behind()
+
+func file_size() -> int: return FileAccess.get_file_as_bytes(w.save_path()).size()
+
+func reload() -> void:
+	check(w._save_game(true) == OK, "saved")
+	w._load_game(true)
+	await settle_main()
+
+## A bag whose count is larger than its entries: nothing is made up for it.
+func larger_count() -> void:
+	var large: String = name_of(LARGE)
+	for total: int in [296, 9999]:
+		w.mark_ownership_changed()
+		w.item_instances = {}; w.warehouse.instances = {}; w.warehouse.stacks = {}
+		w.inventory = {large:total}
+		old_entries(LARGE, 6, w.item_instances)
+		# No copy can be made: an older copy is gone, the new one is blocked.
+		var file: String = w.save_path()
+		for found: String in copies(file): DirAccess.remove_absolute(file.get_base_dir().path_join(found))
+		check(w._save_game(true) == OK, "saved with 6 entries of %d" % total)
+		var size: int = file_size()
+		for turn: int in 2:
+			var blocked: String = file + WATERS.BACKUP + FileAccess.get_sha256(file) + ".part"
+			DirAccess.make_dir_absolute(blocked)
+			w._load_game(true)
+			await settle_main()
+			DirAccess.remove_absolute(blocked)
+			w._update_hud()
+			check(int(w.inventory[large]) == total and held(w.item_instances, LARGE) == 6 and copies(file).is_empty(), "no copy: still 6 entries of %d (%d)" % [total, held(w.item_instances, LARGE)])
+			check(w._save_game(true) == OK and file_size() < size + 2000, "and the file does not grow (%d -> %d)" % [size, file_size()])
+		check(rows(large) == [6], "the bag shows the 6 entries (%s)" % str(rows(large)))
+		var points: int = int(w.growth.state.points)
+		for uid: String in WATERS.entries(w.item_instances, large): w.growth.execute("recharge", uid, 1, int(w.growth.state.revision))
+		w._update_hud()
+		check(int(w.growth.state.points) == points + 6000 and rows(large) == [total - 6] and w.growth.execute("recharge_stack", large, 1, int(w.growth.state.revision)).get("ok") == true and int(w.inventory[large]) == total - 7, "after them the count is shown and used (%s)" % str(rows(large)))
+		# The same with a copy: all of it is a count.
+		w.mark_ownership_changed()
+		old_entries(LARGE, 6, w.item_instances)
+		await reload()
+		check(none_left() and int(w.inventory[large]) == total - 7 and rows(large) == [total - 7], "with a copy they become the count")
+	# One locked entry beside a larger count.
+	w.mark_ownership_changed()
+	w.item_instances = {"kept":{"name":large,"level":0,"record":symbols.item_record(LARGE)}}
+	w.inventory = {large:296}
+	w._set_item_locked(large + "@@@kept", true)
+	check(w._save_game(true) == OK, "saved with a locked entry of 296")
+	var before: int = file_size()
+	for turn: int in 2: await reload()
+	check(int(w.inventory[large]) == 296 and held(w.item_instances, LARGE) == 1 and file_size() < before + 2000, "a locked entry beside 296 stays one entry (%d, %d -> %d)" % [held(w.item_instances, LARGE), before, file_size()])
+	check(INVENTORY.commit(w, [{"item_class_id":LARGE,"amount":2,"bless_raw":1,"enchant":0}], {"kind":"counted_waters_test"}) and int(w.inventory[large]) == 298 and held(w.item_instances, LARGE) == 3, "two new pieces get their own entries")
+	w.warehouse.stacks[large] = 5
+	w._warehouse_transfer(large, 5, "withdraw", "")
+	check(int(w.inventory[large]) == 303 and held(w.item_instances, LARGE) == 8, "and so do five from the warehouse (%d)" % held(w.item_instances, LARGE))
+	w._set_item_locked(large + "@@@kept", false)
+	await reload()
+	check(int(w.inventory[large]) == 303 and none_left(), "unlocked, all 303 are the count")
+	# A save with counts, loaded where the original rows are missing.
+	WATERS.test_row = func(_id: int) -> Dictionary: return {}
+	before = file_size()
+	await reload()
+	check(int(w.inventory[large]) == 303 and none_left(), "without the rows a count stays a count")
+	check(INVENTORY.commit(w, [{"item_class_id":LARGE,"amount":1,"bless_raw":1,"enchant":0}], {"kind":"counted_waters_test"}) and held(w.item_instances, LARGE) == 1, "a new piece gets an entry there")
+	for turn: int in 2: await reload()
+	check(int(w.inventory[large]) == 304 and held(w.item_instances, LARGE) == 1 and file_size() < before + 4000, "304 in all, still one entry (%d, %d -> %d)" % [held(w.item_instances, LARGE), before, file_size()])
+	var had: int = int(w.growth.state.points)
+	check(w.growth.execute("recharge", WATERS.entries(w.item_instances, large)[0], 1, int(w.growth.state.revision)).get("ok") == true and int(w.growth.state.points) == had + 1000 and int(w.inventory[large]) == 303, "and that piece is used")
+	WATERS.test_row = Callable()
+	await reload()
+	check(int(w.inventory[large]) == 303 and none_left() and w.growth.execute("recharge_stack", large, 1, int(w.growth.state.revision)).get("ok") == true, "with the rows again the count is used")
+
+## Main without the original pack: entries as before this change.
+func main_without_rows() -> void:
+	var large: String = name_of(LARGE)
+	w = load("res://Main.tscn").instantiate()
+	root.add_child(w)
+	w.save_timer = -100000
+	if not check(QA.enter_game(w, "기사"), "Main without the pack"): return
+	await settle_main()
+	var uids: Array = older(LARGE, 4)
+	w.inventory[name_of(118143)] = 10 # a count saved with the pack
+	var record: Dictionary = symbols.item_record(118143)
+	w._equip_or_acquire_item(record)
+	check(int(w.inventory[record.name]) == 11 and held(w.item_instances, 118143) == 1, "a new piece beside a count gets an entry")
+	w._grant_playtest_catalog_variant("m523:item:117284", 2)
+	check(held(w.item_instances, 117284) == 2 and int(w.inventory[name_of(117284)]) == 2, "granted pieces get entries (%d)" % held(w.item_instances, 117284))
+	for turn: int in 2:
+		check(w._save_game(true) == OK, "saved")
+		w._load_game(true)
+		await settle_main()
+	check(held(w.item_instances, LARGE) == 4 and int(w.inventory[large]) == 4 and int(w.inventory[record.name]) == 11 and held(w.item_instances, 118143) == 1 and held(w.item_instances, 117284) == 2 and copies(w.save_path()).is_empty(), "saved and loaded twice: every entry and count is as it was, no copy is made")
+	var points: int = int(w.growth.state.points)
+	check(w.growth.execute("recharge", uids[0], 1, int(w.growth.state.revision)).get("ok") == true and int(w.growth.state.points) == points + 1000 and int(w.inventory[large]) == 3, "and an entry is used")
+	w.queue_free()
+	await frames(3)
 
 ## The entry as the save keeps it: numbers of JSON, the whole record.
 static func canonical(entry: Dictionary) -> PackedByteArray:
@@ -489,8 +613,11 @@ func left_behind() -> void:
 
 func run() -> void:
 	symbols = SYMBOLS.new()
+	WATERS.test_row = func(id: int) -> Dictionary: return symbols.data.items[str(id)]
 	rules()
+	WATERS.test_row = Callable()
 	if not PRESENCE.definitions():
+		await main_without_rows()
 		finish()
 		return
 	if DisplayServer.get_name() == "headless": root.size = Vector2i(1280, 720)
@@ -500,5 +627,6 @@ func run() -> void:
 	await older_save()
 	await play()
 	await own_data()
+	await larger_count()
 	ran = true
 	finish()

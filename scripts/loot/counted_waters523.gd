@@ -14,7 +14,16 @@ extends RefCounted
 ## fold() turns the entries of an older save into the count when it is loaded,
 ## in memory: the next save writes it. The count itself never changes. The file
 ## is copied once before the first change; without that copy nothing changes.
+##
+## A count can only be used with the original ItemClass row (symbol_source523
+## plain_recharge). Without the installed original definitions nothing is
+## counted: entries stay, and a new piece gets one, as before.
+##
+## A save can hold a larger count beside a few entries (an older app adds
+## entries to a count; or fold() was held back). Those entries are used first,
+## then the count; the missing entries are never made up for it.
 const FIELDS = preload("res://scripts/loot/current523_native_fields.gd")
+const SOURCE = preload("res://scripts/resources/current523_definition_rows.gd")
 const TOUCH = preload("res://scripts/loot/ownership_mark.gd")
 const LABEL := "축복의 성수"
 const IDS: Array[int] = [117284,117294,117304,118143,163724,163734,163744,197491,197501,197511]
@@ -22,8 +31,17 @@ const BACKUP := ".pre-counted-waters523-"
 ## The most entries one change may add (the supplier's own limit for a grant).
 const MOST_ENTRIES := 10000
 
+## Tests only: id -> original ItemClass row, instead of the installed ones.
+static var test_row: Callable = Callable()
+
+## A water whose count can be used: its original row is installed and is the
+## one its record holds.
 static func counted(record: Dictionary) -> bool:
-	return record.get("type") == "문양 재료" and record.get("source") == "lineagem_patch523" and int(record.get("source_item_class_id",0)) in IDS
+	if record.get("type") != "문양 재료" or record.get("source") != "lineagem_patch523": return false
+	var id: int = int(record.get("source_item_class_id",0))
+	if not id in IDS: return false
+	var row: Dictionary = test_row.call(id) if test_row.is_valid() else SOURCE.row("ItemClass",id)
+	return row.get("TestItem") == false and _same(row,FIELDS.full(record).get("source_original_item"))
 
 ## The registered water of exactly this name, or {}.
 static func registered(world: Object, name: String) -> Dictionary:
@@ -72,17 +90,18 @@ static func _foldable(world: Object, instances: Dictionary, uids: Array[String],
 static func needs_entry(record: Dictionary, instances: Dictionary) -> bool:
 	return not counted(record) or not entries(instances,str(record.name)).is_empty()
 
-## Entries for the pieces of `name` that have none, where others have one.
-## Returns how many were added; `instances` is edited.
-static func complete(world: Object, name: String, count: int, instances: Dictionary, held: int) -> int:
-	if held < 1 or count <= held or count - held > MOST_ENTRIES: return 0
+## Entries for up to `gained` new pieces of `name` that have none, where others
+## have one. Returns how many were added; `instances` is edited.
+static func complete(world: Object, name: String, count: int, instances: Dictionary, held: int, gained: int) -> int:
+	var added: int = mini(count - held,gained)
+	if held < 1 or added < 1 or added > MOST_ENTRIES: return 0
 	var record: Dictionary = registered(world,name)
 	if record.is_empty(): return 0
-	for index: int in count - held:
+	for index: int in added:
 		var uid: String = Crypto.new().generate_random_bytes(16).hex_encode()
 		while instances.has(uid): uid = Crypto.new().generate_random_bytes(16).hex_encode()
 		instances[uid] = {"name":name,"level":0,"record":record.duplicate(true)}
-	return count - held
+	return added
 
 ## The warehouse moved `quantity` of the count: as many entries go with it, the
 ## chosen one first, and a locked one never. False when only locked ones are
@@ -105,9 +124,10 @@ static func carry(world: Object, name: String, quantity: int, chosen: String, co
 		moved.append(uid)
 	return moved if moved.size() == most else null
 
-## `arrived` entries came to a container (floor, warehouse) that may hold the
-## count of the same name: they join it, or the count gets entries too.
-static func settle(world: Object, name: String, counts: Dictionary, instances: Dictionary, arrived: Array) -> void:
+## `quantity` pieces, of them the `arrived` entries, came to a container (floor,
+## warehouse) that may hold the count of the same name: they join it, or the
+## new pieces get entries too.
+static func settle(world: Object, name: String, counts: Dictionary, instances: Dictionary, arrived: Array, quantity: int) -> void:
 	if not name.begins_with(LABEL): return
 	var uids: Array[String] = entries(instances,name)
 	var count: int = int(counts.get(name,0))
@@ -115,7 +135,7 @@ static func settle(world: Object, name: String, counts: Dictionary, instances: D
 	var record: Dictionary = registered(world,name)
 	if uids.all(func(uid: String) -> bool: return uid in arrived) and _foldable(world,instances,uids,record):
 		for uid: String in uids: instances.erase(uid)
-	else: complete(world,name,count,instances,uids.size())
+	else: complete(world,name,count,instances,uids.size(),quantity - uids.filter(func(uid: String) -> bool: return uid in arrived).size())
 
 ## The loaded file, byte for byte, once. A readable older copy is enough; an
 ## existing file is never written again.
