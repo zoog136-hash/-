@@ -129,6 +129,7 @@ func action(kind: String, offset: int, currency: int, cost: int) -> bool:
 				if not await receipt(delta):return false
 			else:
 				ck(not h.has_node("Root/TwilightConfirmation"),"reset is not a purchase")
+				ck(win._roll!=null and win.close_probability() and win.is_open(),"the committed reset plays its roulette, which can be ended")
 				w._load_game(true)
 				ck(locked() and rt.balance(4)==funds-cost,"locked value and single charge restored after reset")
 				if not win.is_open():return await reopen()

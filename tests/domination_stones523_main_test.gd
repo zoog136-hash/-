@@ -103,7 +103,7 @@ func play() -> void:
 		await beat(slot)
 		var state: Dictionary=world.field_population.boss_director.state_for(str(world.field_map.data.map_id),region)
 		check(str(state.phase)=="cooldown" and float(state.ready_at)-Time.get_unix_time_from_system()>86000.0,"%s: a day until the next stone"%boss_name(npc))
-	weekly_quest()
+	await weekly_quest()
 	world.queue_free()
 	await frames(2)
 
@@ -165,8 +165,66 @@ func weekly_quest() -> void:
 	check(JSON.stringify(stones.state)==kept and not QUEST.claim(stones).get("ok",true),"a clock set back gives no second reward")
 	stones.now_override=stones._now()+14*86400
 	stones.board()
-	check(stones.state.accepted.is_empty() and QUEST.progress(stones)==0,"the next week starts anew")
+	check(stones.state.accepted.is_empty() and QUEST.progress(stones)==0 and QUEST.carried(stones).is_empty(),"the next week starts anew")
+	await late_reward(stones,floor_id,int(by_type[574].slot))
 	stones.now_override=-1
+
+## A reward not taken in its week waits through the next one (user decision
+## 2026-12-25): the window's own button gives it once, then this week's quest.
+func late_reward(stones: RefCounted, floor_id: int, slot: int) -> void:
+	stones.accept(floor_id,slot)
+	# As a save from before the met goal was marked.
+	stones.state.accepted["progress"]=int(QUEST.goal(stones).amount)
+	var quest: Dictionary=QUEST.accepted(stones)
+	var amount: int=int(quest.rewards[0].amount)
+	var item: String=str(world.source_item_record(int(quest.rewards[0].item_class_id)).name)
+	var held: int=int(world.inventory.get(item,0))
+	stones.now_override=stones._now()+7*86400
+	var ui: Variant=world.hud.original_main_ui_controller
+	if not check(ui.try_open_domination_window(world).get("ok",false),"the window opens in the next week"):return
+	var view: RefCounted=ui._domination_window
+	view._tab="quest"
+	view._floor=floor_id
+	view._tower=int(stones.contract().floors[floor_id].tower)
+	view._stage()
+	await process_frame
+	check(shown(view,"Btn_Reward") and not shown(view,"Btn_Quest") and stones.state.accepted.is_empty(),"last week's reward waits, its quest is over")
+	world.source_save_blocked=true
+	await press(view,"Btn_Reward")
+	check(int(world.inventory.get(item,0))==held and not QUEST.carried(stones).is_empty(),"a refused save keeps the reward")
+	world.source_save_blocked=false
+	check(world._save_game(true)==OK,"the waiting reward is saved")
+	world._load_game(true)
+	check(not QUEST.carried(stones).is_empty(),"and read back")
+	view._stage()
+	await process_frame
+	await press(view,"Btn_Reward")
+	check(int(world.inventory.get(item,0))==held+amount and QUEST.carried(stones).is_empty(),"one touch gives it: %d -> %d"%[held,int(world.inventory.get(item,0))])
+	check(shown(view,"Btn_Quest") and not shown(view,"Btn_Reward"),"then this week's quest can be taken")
+	world._load_game(true)
+	check(int(world.inventory.get(item,0))==held+amount and not QUEST.claim(stones).get("ok",true),"only once, also after a reload")
+	ui.close_domination_window()
+
+func quest_button(view: RefCounted, part: String) -> Node2D:
+	var at: Dictionary=view._locate(view._scene,view._last_out,view.P_QUEST+"Nd_List_Quest/"+part)
+	return at.player.source_nodes[at.offset] if at.get("ok",false) else null
+
+func shown(view: RefCounted, part: String) -> bool:
+	var node:=quest_button(view,part)
+	return node!=null and node.is_visible_in_tree()
+
+func press(view: RefCounted, part: String) -> void:
+	var node:=quest_button(view,part)
+	if not check(node!=null and node.has_meta("source_button"),part+" is a button"):return
+	var area: Control=node.get_meta("source_button")._input_area
+	var at: Vector2=area.get_global_transform_with_canvas()*(area.size*0.5)
+	for down: bool in [true,false]:
+		var event:=InputEventScreenTouch.new()
+		event.position=at
+		event.pressed=down
+		root.push_input(event,true)
+		await process_frame
+	for _i: int in 3:await process_frame
 
 ## The open 퀘스트 tab shows the count and 보상 받기 of a goal met meanwhile.
 func quest_tab_follows(stones: RefCounted, member: int) -> void:

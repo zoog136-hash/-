@@ -626,7 +626,7 @@ LuckyBag 8 · ScrollQuest 6 등), 지급 불가 178종. 혈맹은 온라인 전�
 | KarmaLife / KarmaDeath | 58 / 48 | 카르마 수치를 생명력·사망 손실로 바꾸는 공식 없음(`death/runtime.gd`도 원본 공식 없음으로 보존) |
 | ItemInvokeReplacementID | 48 | 10.2 그대로 — 교체 굴림 시점·소비 규칙 없음 |
 | IgnoreFarBarrior | 46 | "원거리 장벽 무시" 대상이 될 장벽(몬스터/스킬 상태)이 TWILIGHT에 없음 |
-| EnchantEquipGroupID(주문서 그룹 없음) / StorableOnEnchant / FixedDesc | 45 / 45 / 45 | 13.3 강화 규칙 미대응 45종, 창고 보관 강화 조건(온라인 창고 규칙), 설명 전용 |
+| EnchantEquipGroupID(주문서 그룹 없음) / StorableOnEnchant / FixedDesc | 45 / 45 / 45 | 13.3 강화 규칙 미대응 45종, 창고 보관 강화 조건(2026-12-25 연결: 표의 강화 단계부터 보관, 두 번째 숫자는 비용으로 보이나 원본 문구가 없어 받지 않음), 설명 전용 |
 | Life | 35 | Seconds 10800·36000 등 — 시계가 획득·착용·사용 중 언제 흐르는지 표에 없음(BM 유물·배지) |
 | PierceMagicShieldPercent | 31 | 대상 마법 방패(`magic_shield_reduction_percent`)를 가진 몬스터가 없음; 반엘릭서만 같은 값을 씀 |
 | Ignore*DamageReductionPercent / IgnorePVP* / PVPDamageReductionPercent / PiercePVPDamageReduction / PVPSpellByLevelAdditionLevel | 15+8+4+4+16+10+4+2 | 몬스터 쪽 % 리덕션 모델 없음, PVP 값은 강화 경로에서만 싱글 해석 정책으로 읽음(기본 행에 같은 정책을 넓히는 것은 사용자 결정 필요) |
@@ -962,7 +962,7 @@ TWILIGHT 근사(표에 없는 계산 단계):
 | 골렘 연구소 스톤 #175672/175682/175692/175702 | ValidLand 3곳에서만 사용, 이탈 시 삭제 | — |
 | 각성의 가루 #236622 | 알비노 분지 몬스터 선공 (NpcTendencyToAggressiveByLand) | StatusEffectID 2372 그림, DependOnBuff 의미 |
 | 기억의 섬 성장 강화 비약 #344681 | 경험치 +10% | DependOnBuff 의미 |
-| 선각자의 지침서 1~3부 | PVP 스킬 성공 가상 레벨 +1/+2/+3 (AI 유저 상대만), 캐릭터에 영구 저장 | — |
+| 선각자의 지침서 1~3부 | 사용을 거절하고 아이템을 남긴다(2026-12-25 결정). 예전에 저장된 단계는 지우지 않는다 | 스킬 성공 레벨을 확률로 바꾸는 계산식. 지금 원본 스킬의 확률은 레벨을 읽지 않는다 |
 | 영웅 변신 주문서 8종 | 600초 능력치, 같은 PolymorphSet 카드의 외형·무기 제한, 입던 변신 카드는 끝나면 복귀 | — (최대 공격 거리 MaxAttackRange도 주문서의 행으로 적용) |
 | 디텍션 #2972 · 카운터 디텍션 #128923/#302471 | 기존 탐지 스킬 실행(15칸), #302471은 소모 없음 | 재은신 차단 시간은 기존 스킬의 TWILIGHT 근사 |
 | 예배당 부적 선택 상자 #215222와 부적 5종 | 사용 지역 10672 안에서 선택, 부적은 해당 방으로 이동(5초 재사용, 수명까지 유지) | 제단 활성화(ActivateNagvasArtifact) |
