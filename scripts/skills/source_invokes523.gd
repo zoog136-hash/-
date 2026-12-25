@@ -505,11 +505,12 @@ func repeat_area(owner: String, name: String, area: Dictionary) -> void:
 		var timed: Dictionary = reader.plate(int(node.get("effect_spell", node.spell_id)))
 		if not timed.is_empty(): _plates.append({"owner":owner, "buff":name, "area":area, "effect":node, "node":{"spell_id":int(node.spell_id), "plate":timed}, "age":0.0, "done":1, "map":world.field_map})
 
-## Plates that stay at `at` (area_bundle523.ground, 칼립소). A cast lays them anew.
-func lay_plates(owner: String, child: Dictionary, at: Vector2) -> void:
+## Plates that stay where the target stands (area_bundle523.ground, 칼립소). A cast lays them anew.
+func lay_plates(owner: String, child: Dictionary, target: TwilightMonster) -> void:
+	var at: Vector2 = target.global_position
 	_plates = _plates.filter(func(plate: Dictionary) -> bool: return not (bool(plate.get("ground", false)) and str(plate.owner) == owner))
 	for node: Dictionary in child.plates:
-		var plate: Dictionary = {"owner":owner, "ground":true, "node":node, "at":at, "age":0.0, "done":1 if bool(node.late) else 0, "map":world.field_map}
+		var plate: Dictionary = {"owner":owner, "ground":true, "node":node, "at":at, "aimed":weakref(target), "life_id":target.life_id, "age":0.0, "done":1 if bool(node.late) else 0, "map":world.field_map}
 		if node.has("shown_spell"): service.show_row_effect(service.Catalog.SOURCE523.SOURCE_ROWS.row("SpellClass", int(node.shown_spell)), at)
 		_plates.append(plate)
 		if not bool(node.late): _pulse(plate)

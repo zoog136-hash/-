@@ -922,6 +922,8 @@ var stages: Dictionary = {}
 func stage_skill(record: Dictionary, auto: bool = false) -> Dictionary:
 	var stage: Dictionary = stages.get(str(record.get("id", "")), {})
 	if stage.is_empty() or auto and stage.by_hand or float(stage.warm) > 0.0 or stage.signature != catalog._projection_signature(): return {}
+	# Without its buff the slot is the buff's again (AUTO keeps 카운터 리벤지 up).
+	if stage.has("buff") and not world.active_skill_buffs.has(stage.buff): return {}
 	return stage.skill
 
 ## `seconds`: how long it stays open, when a row says so. A buff's own stage is
@@ -933,7 +935,8 @@ func _open_stage(skill: Dictionary, spell_id: int, rest: Array, by_hand: bool = 
 	if seconds <= 0.0: seconds = float(Catalog.SOURCE523.SOURCE_ROWS.row("SpellClass", spell_id).get("CastDelay", 0)) / 1000.0
 	if seconds <= 0.0: return
 	var next: Dictionary = catalog.resolve(catalog.by_id[id])
-	if str(next.mode) == "counter": next["mode"] = "attack"
+	var opened_by: String = str(next.name) if str(next.mode) == "counter" else ""
+	if not opened_by.is_empty(): next["mode"] = "attack"
 	spell_id = attack_forms.stage_cast(id, spell_id)
 	# Without an effect of its own it would repeat the base cast (a condition
 	# node). A stage can also be a buff on oneself
@@ -946,6 +949,7 @@ func _open_stage(skill: Dictionary, spell_id: int, rest: Array, by_hand: bool = 
 	if not rest.is_empty(): next["stages523"] = {"combo":rest}
 	next.erase("approx_transform")
 	stages[id] = {"skill":next, "left":seconds, "warm":source523.stage_warm_up(spell_id), "signature":catalog._projection_signature(), "by_hand":by_hand}
+	if not opened_by.is_empty(): stages[id]["buff"] = opened_by
 
 func _tick_stages(delta: float) -> void:
 	for id: String in stages.keys():
@@ -2992,7 +2996,7 @@ func approx_cast_child(owner: String, child: Dictionary, target: TwilightMonster
 	if bool(child.get("dash", false)) and str(child.get("effect","")) != "dash": _approx_dash(target, int(child.get("stop_cells",1)))
 	match str(child.get("effect","")):
 		"weapon_hit": class_extras.weapon_hit(record, child, target)
-		"ground": if is_instance_valid(target): invokes.lay_plates(owner, child, target.global_position)
+		"ground": if is_instance_valid(target): invokes.lay_plates(owner, child, target)
 		"damage":
 			# A self-cast child chain (approx_self_child) has no target to hit.
 			# Original SpellAttackMultiple (player_skills523 child "hits"): each

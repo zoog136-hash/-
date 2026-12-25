@@ -22,6 +22,7 @@ func buff_value(buff: int, name: String) -> float: return float(t.catalog.source
 func at(offset: Vector2, level: int = 90):
 	var enemy = t.spawn(offset)
 	enemy.monster_level = level
+	enemy.silence_resistance = 0 # a 100 % row then never fails by chance
 	return enemy
 
 func ground() -> void:
@@ -30,6 +31,7 @@ func ground() -> void:
 	var skill: Dictionary = t.resolved(CALYPSO)
 	t.check([float(skill.cooldown), int(skill.mp), float(skill.range), skill["items"]] == [float(row.CastDelay) / 1000.0, int(row.MPCost), float(row.CastRange) * 32.0, {"명예 코인":int(row.SpellMaterialItemAmount)}], "89152: cost, material, reuse and range of its row")
 	t.check(str(skill.desc).contains("3칸"), "the text names the area")
+	for slowed: int in [30, 15]: t.check(str(skill.desc).contains("공격 속도 %d%% 감소" % slowed), "and the attack speed: %d%%" % slowed)
 	var cells: float = float(t.SOURCE.row("SpellClass", 89312).TargetAreaRadius) * 48.0
 	var enemy = at(Vector2(64, 0))
 	var near = at(Vector2(64, 0) + Vector2(cells - 4.0, 0).rotated(0.4))
@@ -92,33 +94,59 @@ func level_and_boss() -> void:
 	t.cast(CALYPSO, immune)
 	t.check(immune.hp < immune.max_hp and immune.silence_remaining <= 0.0, "a silence immunity holds")
 
-## TargetKind 681 names enemy PCs: a user who is no enemy is left alone.
-func users() -> void:
-	t.arrange([CALYPSO], "한손검")
-	var world = t.world
-	var user: Variant = world.ai_users.spawn_one()
-	if not t.check(user != null, "an AI user"): return
+## An AI user who is no enemy of the player.
+func neutral(offset: Vector2) -> Variant:
+	var users = t.world.ai_users
+	var user: Variant = users.spawn_one()
+	if not t.check(user != null, "an AI user"): return null
 	user.set_physics_process(false)
-	world.ai_users.state.purple.clear()
-	world.ai_users.state.set_alignment(user.user_id, 0)
-	world.ai_users.state.state.roster[user.user_id].clan = ""
+	users.state.purple.clear()
+	users.state.set_alignment(user.user_id, 0)
+	users.state.state.roster[user.user_id].clan = ""
+	users.state.state.roster[user.user_id].personality = "defender" # a "justice" user turns on who attacks the innocent
+	users.state.clear_grudge(user.user_id, users.PLAYER)
+	users.state.clear_grudge(users.PLAYER, user.user_id)
 	user.foe = null
 	user.foe_kind = ""
 	user.max_hp = 1000000
 	user.hp = user.max_hp
 	user.silence_resistance = 0
 	user.monster_level = 60
-	user.global_position = world.player.global_position + Vector2(80, 0)
+	user.global_position = t.world.player.global_position + offset
+	t.check(users.excluded_from_nearest(user), "who is no enemy")
+	return user
+
+func leave(user: Variant) -> void:
+	t.world.ai_users.actors.erase(user.user_id)
+	t.world.ai_users.state.purple.clear()
+	user.free()
+
+## TargetKind 681 names enemy PCs: a user who is no enemy is left alone, unless
+## the player aims at that one.
+func users() -> void:
+	t.arrange([CALYPSO], "한손검")
+	var world = t.world
+	var user: Variant = neutral(Vector2(80, 0))
+	if user == null: return
 	var enemy = at(Vector2(64, 0))
-	t.check(world.ai_users.excluded_from_nearest(user), "who is no enemy")
 	t.cast(CALYPSO, enemy)
 	t.check(enemy.hp < enemy.max_hp and user.hp == user.max_hp and not user.is_silenced(), "is not struck")
 	world.ai_users.on_player_hits_ai(user)
 	t.pass_time(1.1)
 	t.check(user.hp < user.max_hp and user.is_silenced(), "an enemy user is, and is silenced")
-	world.ai_users.actors.erase(user.user_id)
-	world.ai_users.state.purple.clear()
-	user.free()
+	leave(user)
+	t.arrange([CALYPSO], "한손검")
+	user = neutral(Vector2(64, 0))
+	var other: Variant = neutral(Vector2(84, 0))
+	if user == null or other == null: return
+	world.inventory["명예 코인"] = 1000
+	t.check(t.cast(CALYPSO, user), "칼립소 on a user who is no enemy")
+	t.pass_time(4.0)
+	t.check(user.max_hp - user.hp >= int(value(89312, "SpellDamageBase")) * 3 + int(value(89322, "SpellDamageBase")) and not world.ai_users.excluded_from_nearest(user), "strikes him with every plate and makes him an enemy: %d" % (user.max_hp - user.hp))
+	t.check(1000 - int(world.inventory["명예 코인"]) == int(t.SOURCE.row("SpellClass", 89152).SpellMaterialItemAmount), "for its material, once")
+	t.check(other.hp == other.max_hp and world.ai_users.excluded_from_nearest(other), "the user beside him is left alone")
+	leave(user)
+	leave(other)
 
 func revenge() -> void:
 	t.arrange(TIERS, "한손검")
@@ -207,5 +235,11 @@ func revenge_auto() -> void:
 	world.inventory["흑마법 결정체"] = 0
 	t.skills.on_evaded(enemy, "melee")
 	t.check(not world._run_auto_combat_quickslots(), "not without its material")
+	# The open strike never keeps the buff from being cast again.
+	world.active_skill_buffs.erase(REVENGE)
+	t.check(not t.skills.stages.is_empty() and not t.skills.strikes_now(t.record(REVENGE)) and t.skills.auto_wants(t.record(REVENGE)), "the buff that ended is wanted again")
+	world.selected_monster = null
+	t.check(t.cast(REVENGE, null, true) and world.active_skill_buffs.has(REVENGE), "and cast, without a target")
+	t.check(t.skills.strikes_now(t.record(REVENGE)), "the strike is open again for what is left of its 5 s")
 	world.selected_monster = null
 	world.quickslots = slots

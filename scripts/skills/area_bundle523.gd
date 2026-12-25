@@ -67,10 +67,16 @@ static func _plate_text(plate: Dictionary) -> String:
 		int(plate.area.cells), str(low) if low == high else "%d~%d" % [low, high]]
 	for node: Dictionary in plate.follow:
 		if str(node.effect) != "debuff": continue
-		text += ", %d초간 이동 속도 %d%% 감소" % [int(node.duration[1]), roundi(float(node.modifiers.get("source_move_decrease_pct", 0.0)))]
+		text += ", %d초간 %s" % [int(node.duration[1]), _slows(node.modifiers)]
 		if node.has("status"): text += "·기술 사용 불가"
-		if node.has("on_expire"): text += "(이어서 %d초)" % int(node.on_expire.child.duration[1])
+		if node.has("on_expire"): text += "(이어서 %d초간 %s)" % [int(node.on_expire.child.duration[1]), _slows(node.on_expire.child.modifiers)]
 	return text
+
+static func _slows(modifiers: Dictionary) -> String:
+	var parts: Array[String] = []
+	for entry: Array in [["이동 속도", float(modifiers.get("source_move_decrease_pct", 0.0))], ["공격 속도", -float(modifiers.get("source_attack_speed_pct", 0.0))]]:
+		if entry[1] > 0.0: parts.append("%s %d%% 감소" % [entry[0], roundi(entry[1])])
+	return "·".join(parts)
 
 ## {field: 1.0} of the USER_ROWS in one BuffClass.
 static func user_rows(source523: Object, buff_id: int) -> Dictionary:
@@ -176,11 +182,13 @@ static func victims(service: Object, part: Dictionary) -> Array:
 
 ## One strike of a ground() plate at `at`. No TargetLimitCount row: everyone
 ## inside, a few a frame (original_procs523.line_up). An AI user who is no enemy
-## is left alone (TargetKind 681: enemy PCs).
+## is left alone (TargetKind 681: enemy PCs) unless the player aimed at that one,
+## which opens the fight as any other cast on a user does.
 static func strike(service: Object, plate: Dictionary) -> void:
 	var node: Dictionary = plate.node
 	var found: Array = service.original_procs._victims({"wave":node.area.merged({"targets":EVERYONE}), "at":plate.at, "direction":Vector2.RIGHT, "option":{"skill":service.catalog.record_for(str(plate.owner))}}, null)
-	service.original_procs.line_up(found.filter(func(actor: Variant) -> bool: return not service.world.ai_users.excluded_from_nearest(actor)), _strike_one.bind(service, str(plate.owner), node))
+	var aimed: Variant = plate.aimed.get_ref()
+	service.original_procs.line_up(found.filter(func(actor: Variant) -> bool: return (is_same(actor, aimed) and actor.life_id == int(plate.life_id)) or not service.world.ai_users.excluded_from_nearest(actor)), _strike_one.bind(service, str(plate.owner), node))
 
 static func _strike_one(actor: Node2D, service: Object, owner: String, node: Dictionary) -> void:
 	var outer: bool = service._approx_effects_deferred
