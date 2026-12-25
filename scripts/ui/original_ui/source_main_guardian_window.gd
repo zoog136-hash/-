@@ -344,6 +344,9 @@ func _run_late(run: int) -> void:
 	if tree==null:return
 	# As in _prebuild: the run holds the window until its next check.
 	var _held: RefCounted=self
+	# A touch opens the window before this frame's process step: the first wait
+	# ends in the same frame, only the second one after it was drawn.
+	await tree.process_frame
 	await tree.process_frame
 	while run==_late_run and is_open() and not _late_icons.is_empty():
 		_show_late_icons(Time.get_ticks_usec()+LATE_BUDGET_USEC)

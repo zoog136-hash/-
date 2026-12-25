@@ -189,6 +189,9 @@ func _fill_sides_late(root: Node2D) -> void:
 	if tree == null: return
 	# Keeps the window alive until the next check.
 	var _held: RefCounted = self
+	# A touch opens the window before this frame's process step: the first wait
+	# ends in the same frame, before the window was drawn.
+	await tree.process_frame
 	for side: String in ["Nd_Before","Nd_After"]:
 		await tree.process_frame
 		if not is_instance_valid(root) or root != _scene or phase != Phase.PREVIEW: return
