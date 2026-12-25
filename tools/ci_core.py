@@ -364,6 +364,7 @@ CHECKS = [
     ('receipt_verdict_memo_test', []),
     ('pickup_candidate_alias_test', []),
     ('full_disk_save_test', []),
+    ('full_disk_settings_test', []),
     ('save_background_test', []),
     ('background_writer_identity_test', []),
     ('warehouse_busy_retry_test', []),
@@ -1912,6 +1913,8 @@ ISOLATED_CHECKS = frozenset({
     'monster_quiet_frame_main_test',
     # Writes, cuts short and deletes the save.
     'full_disk_save_test',
+    # Replaces the stored settings.
+    'full_disk_settings_test',
     'save_kept_rows_main_test',
     'hit_skill_walks_main_test',
     'combat_skill_pass_main_test',
@@ -3148,6 +3151,7 @@ def main():
                       'receipt_verdict_memo_test':'RECEIPT_VERDICT_MEMO_RESULT',
                       'pickup_candidate_alias_test':'PICKUP_CANDIDATE_ALIAS_RESULT',
                       'full_disk_save_test':'FULL_DISK_SAVE_RESULT',
+                      'full_disk_settings_test':'FULL_DISK_SETTINGS_RESULT',
                       'save_background_test':'SAVE_BACKGROUND_RESULT',
                       'background_writer_identity_test':'BACKGROUND_WRITER_IDENTITY_RESULT',
                       'warehouse_busy_retry_test':'WAREHOUSE_BUSY_RETRY_RESULT',
