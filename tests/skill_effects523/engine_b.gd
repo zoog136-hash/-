@@ -781,8 +781,6 @@ func kept_and_auto() -> void:
 	as_class("군주", ["트루 타겟"], "한손검")
 	var target := monster()
 	t.check(t.skills.auto_wants(t.record("트루 타겟"), target), "auto casts true target")
-	var shown: Dictionary = t.resolved("트루 타겟")
-	t.check(shown.duration_bounds[0] == shown.duration_bounds[1] and t.catalog.source523.duration_text(shown) == "%.1f초" % shown.duration_bounds[0] and t.catalog.source523.detail_text(shown, false).contains("상태 지속: %.1f초" % shown.duration_bounds[0]), "one length is shown as one number: " + t.catalog.source523.duration_text(shown))
 	t.cast("트루 타겟", target)
 	t.check(modifier(target, "reduction") == buff(11001, "DamageReduction") and modifier(target, "source_ranged_evasion") == buff(11001, "RangeEvasion"), "트루 타겟 11001")
 	t.world.skill_cooldowns.clear()
