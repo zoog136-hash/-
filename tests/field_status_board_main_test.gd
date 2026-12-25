@@ -1,6 +1,7 @@
 extends "res://tests/original_ui_minimap_memory_main_test.gd"
 ## Run against installed UI52/523 in a disposable, empty profile.
 func run() -> void:
+	if preload("res://tests/pack_presence.gd").absent(self,"FIELD_STATUS_BOARD_RESULT","the original 현황판 on actual Main"): return
 	root.size=Vector2i(2048,919)
 	await examine()
 	if is_instance_valid(world):world.queue_free()

@@ -154,6 +154,23 @@ func by_touch(artifact: Dictionary, box_of: Dictionary) -> void:
 	moves._refresh()
 	check(not (button.get_node("Seconds") as Label).text.is_empty(), "the button counts the seconds")
 
+## What AUTO is doing now: its attack, its target and whether that can be hit.
+func _doing() -> String:
+	var target: Variant = world.auto_target
+	var held: bool = world.player.stun_remaining > 0.0 or world.player.hold_remaining > 0.0 or world.player.fear_remaining > 0.0
+	var at: String = "nobody"
+	if is_instance_valid(target): at = "%s in_range=%s sees=%s" % [target.monster_name, world._target_in_current_weapon_range(target), world._sees_target(target)]
+	return "attack=%d %s target=%s held=%s walking=%s roam=%s on=%s" % [int(world.pending_attack.get("id", 0)), world.player.motion.state, at, held,
+		world.player.path_index < world.player.click_path.size(), world.player.auto_roaming_navigation, world.player.auto_enabled]
+
+## Who is beside the player, and whether AUTO may choose them.
+func _beside() -> Array:
+	var near: Array = []
+	for monster: Node in world.monsters_root.get_children():
+		if monster is TwilightMonster and not monster.dead: near.append([roundi(monster.global_position.distance_to(world.player.global_position)), str(monster.monster_name), monster.permits_auto_selection()])
+	near.sort_custom(func(a: Array, b: Array) -> bool: return a[0] < b[0])
+	return near.slice(0, 8)
+
 ## AUTO stays on over the move and does not stand still or walk back.
 func with_auto(artifact: Dictionary, box_of: Dictionary) -> void:
 	world.player.set_auto_enabled(true)
@@ -170,6 +187,9 @@ func with_auto(artifact: Dictionary, box_of: Dictionary) -> void:
 	var began: int = Time.get_ticks_msec()
 	var since: int = began
 	var longest: int = 0
+	var stood: Dictionary = {}
+	var steps: Array[String] = []
+	var doing: String = ""
 	while Time.get_ticks_msec() - began < 15000:
 		world.hp = world.max_hp
 		await process_frame
@@ -177,7 +197,15 @@ func with_auto(artifact: Dictionary, box_of: Dictionary) -> void:
 			anchor = world.player.global_position
 			hits = world.player_attacks_landed
 			since = Time.get_ticks_msec()
-		longest = maxi(longest, Time.get_ticks_msec() - since)
-	evidence["auto"] = {"longest_still_ms":longest, "attacks":hits, "from_landing_px":roundi(world.player.global_position.distance_to(landed))}
-	check(longest < 5000, "AUTO goes on from there (still %d ms)" % longest)
+			steps.clear()
+			doing = ""
+		var now: String = _doing()
+		if now != doing and steps.size() < 40:
+			doing = now
+			steps.append("+%d ms %s" % [Time.get_ticks_msec() - since, now])
+		if Time.get_ticks_msec() - since > longest:
+			longest = Time.get_ticks_msec() - since
+			if longest > 1000: stood = {"until_ms":Time.get_ticks_msec() - began, "steps":steps.duplicate(), "beside":_beside()}
+	evidence["auto"] = {"longest_still_ms":longest, "stood":stood, "attacks":hits, "from_landing_px":roundi(world.player.global_position.distance_to(landed))}
+	check(longest < 5000, "AUTO goes on from there (still %d ms: %s)" % [longest, str(stood)])
 	world.player.set_auto_enabled(false)

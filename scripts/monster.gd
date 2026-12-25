@@ -285,6 +285,7 @@ func retire_for_pool() -> void:
 	path_index = 0
 	_forget_routes()
 	damage_hit_count = 0
+	ai_user_first = false
 	last_damage_amount = 0
 	special_attack.clear()
 	source_option_debuffs.clear()
@@ -474,6 +475,7 @@ func _setup_traced(record: Dictionary, player_ref: TwilightPlayer, world_ref: No
 	motion_connected = false
 	dead = false
 	damage_hit_count = 0
+	ai_user_first = false
 	last_damage_amount = 0
 	attack_cooldown = 0.
 	repath_cooldown = float(get_instance_id()%11)*.025
@@ -1080,6 +1082,8 @@ func _tick_ai(delta: float) -> void:
 ## 플레이어 대상 AI·보상 경로는 바뀌지 않으며, 반격 대상이 사라지거나 멀어지면
 ## 기존 판단으로 돌아갑니다.
 var ai_user_foe: Node = null
+## An AI user's hit was the first of this life (매너 모드).
+var ai_user_first: bool = false
 var _ai_user_strike_sequence: int = -1
 const BOSS_FOES = preload("res://scripts/monsters/boss_foes.gd")
 ## Who struck this boss lately and whom it turned to; null for other monsters.
@@ -1089,6 +1093,7 @@ const AI_USER_FOE_DROP_DISTANCE: float = 900.0
 ## An AI user's hit: an ordinary monster answers them at once, a boss by
 ## boss_foes.gd.
 func struck_by_ai_user(user: Node) -> void:
+	if damage_hit_count == 0: ai_user_first = true
 	if shows_boss_marker(): _note_boss_hit(user)
 	else: ai_user_foe = user
 

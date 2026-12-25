@@ -14,6 +14,7 @@ const EQUIPMENT523_COMBAT = preload("res://scripts/equipment523/combat.gd")
 const AMMO_FLIGHT = preload("res://scripts/animation/current523_ammo_flight.gd")
 const WEAPON_AMMO = preload("res://scripts/shop/source523_ammo.gd")
 const PATCH_AMMO = preload("res://scripts/loot/patch523_ammo.gd")
+const WEAPON_SPELLS = preload("res://scripts/crafting/weapon_spell_buff523.gd")
 const CURRENT523_EFFECT = preload("res://scripts/resources/current523_source_effect_selection.gd")
 const HEART_SEEKER := "lmref_8f924b6a5bd9ab0a"
 const PUBLIC_PROFILES = preload("res://scripts/skills/reference_profiles523.gd")
@@ -184,6 +185,7 @@ func tick(delta: float) -> void:
 		var target: Node = marks[key].target.get_ref()
 		if not Status.same_life(marks[key], target) or target.dead or float(marks[key].remaining) <= 0: marks.erase(key)
 	if _urakan.active: _urakan.tick(self,delta)
+	if not world.active_skill_buffs.is_empty() and hit_stat("moveAttack") > 0.0: move_attack.tick(world,delta)
 	_tick_buff_rules(delta)
 	var ended: bool = false
 	for name: String in world.active_skill_buffs.keys():
@@ -327,6 +329,7 @@ const HIT_STATS: Array[String] = ["reductionIgnore","meleeReductionIgnore","rang
 	"reductionIgnorePct","meleeReductionIgnorePct","rangedReductionIgnorePct","magicReductionIgnorePct",
 	"meleeCritDamage","rangedCritDamage","magicCritDamage","elementFlat_fire","elementFlat_water","elementFlat_wind","elementFlat_earth",
 	"undeadDamageMax","meleeDamageVsStunned","attackDrainHp","finalBlowChance","finalBlowScale","magicShieldPierce","potionDecreaseResistPct",
+	"moveAttack","cannotLoot",
 	"poisonDamageReductionPct","hitHealPct","counterEvadePct","voidEvasion_melee","voidEvasion_ranged","weaponRangeAll"]
 const HIT_STAT_FAMILIES: Array[String] = ["weaponRange","scytheDistanceDamage","counterIgnore"]
 var hit_stats_dirty: bool = true
@@ -647,6 +650,7 @@ func ready(skill: Dictionary, announce: bool = false, quote_materials: bool = tr
 	elif world.hp <= 0 or world.player.motion.dead: reason = "사망 상태"
 	elif not bool(skill.get("cast_while_disabled", false)) and _disabled_for(skill): reason = "상태이상으로 사용 불가"
 	elif world.skill_global_cooldown > 0 or (stage.is_empty() and not skill.has("attack_change523") and float(world.skill_cooldowns.get(str(skill.name), 0)) > 0): reason = "재사용 대기 중"
+	elif camouflage.refuses(skill): reason = "위장 중에는 버프 기술만 사용할 수 있습니다"
 	elif stackable.handles(skill):
 		var gate: Dictionary = stackable.admission(skill)
 		reason = str(gate.get("reason","")) if gate.result!="continue_next_validation" else cost_reason(stackable.cast_skill(skill))
@@ -842,6 +846,7 @@ func _cast_impl(record: Dictionary, manual: bool, loading: bool, area_only: bool
 		if not teleport_landing.is_finite():
 			world.hud.show_message("이동 가능한 위치가 없습니다")
 			return false
+	if not camouflage.rule(skill).is_empty(): return camouflage.cast(skill, manual, func() -> bool: return _commit_cast(skill,mode,target,dash_only,dash_end,teleport_landing))
 	if loading and mode == "teleport" and world.has_method("travel_map_point"):
 		var commit: Callable = func() -> Dictionary:
 			return {"ok":_commit_cast(skill,mode,target,dash_only,dash_end,teleport_landing)}
@@ -2813,6 +2818,8 @@ func _approx_dash(target: TwilightMonster, stop_cells: int = 1) -> void:
 ## child (플링 #이동 속도) refreshes speed, which may rebind the class body and
 ## clear the overlays it owns, so the AC 감소 sprite vanished the same frame.
 var _urakan := preload("res://scripts/skills/urakan523.gd").new()
+var move_attack := preload("res://scripts/skills/move_attack523.gd").new()
+var camouflage := preload("res://scripts/skills/camouflage523.gd").new(self)
 var _approx_effects_deferred: bool = false
 var _approx_effect_queue: Array = []
 
@@ -3132,7 +3139,7 @@ func auto_wants(skill: Dictionary, target: TwilightMonster = null) -> bool:
 	var stage: Dictionary = stage_skill(skill, true)
 	skill = stage if not stage.is_empty() else catalog._resolved_reference(skill)
 	# A buff that stops the automatic system is only pressed by hand.
-	if bool(skill.get("buff_flags", {}).get("no_auto", false)): return false
+	if bool(skill.get("buff_flags", {}).get("no_auto", false)) or not camouflage.rule(skill).is_empty(): return false
 	if skill.has("gunner523"): return gunner.auto_wants(skill, target)
 	# AUTO never flips a switch: it stays as the player left it.
 	if progression.is_toggle(skill) or str(skill.get("mode",""))=="source_toggle" or (bool(skill.get("reference_approx523",false)) and skill.mode=="toggle_proc"):return false
@@ -3155,6 +3162,8 @@ func auto_wants(skill: Dictionary, target: TwilightMonster = null) -> bool:
 		"buff", "counter":
 			# A bundle that heals (할루시네이션, 이머전시 케어) waits for a wound.
 			if _chain_heals(skill.get("approx_self_child",{})) and float(world.hp) / float(world._effective_max_hp()) > float(skill.get("auto_hp_threshold", .65)): return false
+			# 포텐셜 is only for the weapons whose magic it changes.
+			if skill.has("weapon_spells523") and not WEAPON_SPELLS.useful(world): return false
 			return not world.active_skill_buffs.has(str(skill.name))
 		"summon": return not summons.active() and not world.active_skill_buffs.has(str(skill.name))
 		"status":
@@ -3272,6 +3281,7 @@ func export_state() -> Dictionary:
 
 func import_state(data: Dictionary) -> void:
 	clear()
+	camouflage.drop()
 	original_procs.forget_weapon()
 	toggles = data.get("toggles", {}).duplicate(true)
 	progression.restore(data.get("source523_toggles",{}))
@@ -3304,10 +3314,11 @@ func import_state(data: Dictionary) -> void:
 	summons.restore_state(data.get("summon",{}))
 	for name: String in world.active_skill_buffs.keys():
 		var buff: Dictionary = world.active_skill_buffs[name]
+		if buff.has(camouflage.MARK): world.active_skill_buffs.erase(name); continue # the look is not saved
 		if name.contains(" (발동"): continue # a chain's own buff keeps its own stats
 		var base := catalog.record_for(str(buff.get("skill_id", name)))
-		# The timed buff an older version kept for a switch (슈팅 스타 ...).
-		if TOGGLE_MODES.has(str(base.get("mode", ""))) and bool(base.get("local_design", false)):
+		# The timed buff an older version kept for a switch (슈팅 스타, 헤라클레스 ...).
+		if TOGGLE_MODES.has(str(base.get("mode", ""))) and (bool(base.get("local_design", false)) or (base.get("stats", {}).is_empty() and not base.has("reference_self_buff"))):
 			world.active_skill_buffs.erase(name)
 			continue
 		if base.is_empty(): continue
@@ -3332,6 +3343,8 @@ func import_state(data: Dictionary) -> void:
 		if skill.has("reference_pulse"):
 			buff["reference_pulse"] = skill.reference_pulse
 			buff["pulse_clock"] = float(skill.reference_pulse.interval)
+		# A pulse the skill no longer has (포텐셜 of an older save).
+		elif not second: buff.erase("reference_pulse")
 		if skill.has("reference_hit_status"): buff["reference_hit_status"] = skill.reference_hit_status
 		if skill.has("reference_kill_stacks"): buff["reference_kill_stacks"] = skill.reference_kill_stacks
 		if skill.get("reference_stationary", false):

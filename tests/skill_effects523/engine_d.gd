@@ -352,7 +352,7 @@ func cast_buffs() -> void:
 		for row: Array in case[3]: near(float(stats.get(row[0], 0)), value(row[1], row[2]) * float(row[3]), "%s %s" % [case[1], row[0]])
 		if case[1] == "에이션트 레벨레이션": near(t.world.card_collections.magic_resistance_after_pierce(100), 100.0 - value(52991, "PierceMagicShieldPercent"), "and the target's MR counts that much less")
 	t.check(not t.world.active_skill_buffs["어쏘리티"].skill_stats.has("stunHit"), "어쏘리티 has no number of its own left")
-	# Kept until the length of a recovery round is decided (the row: 5 MP each).
+	# User decision 2026-12-25: 10 MP a second stays (the row: 5 MP a recovery round).
 	t.current_job = "마법사"
 	t.arrange(["메디테이션"], "지팡이")
 	t.check(t.cast("메디테이션") and not t.world.active_skill_buffs["메디테이션"].skill_stats.has("regenMp"), "메디테이션 is cast")
@@ -428,7 +428,7 @@ func states() -> void:
 	var camouflage: Dictionary = t.SOURCE.row("BuffClass", 79032)
 	t.current_job = "마검사"
 	t.arrange(["카므플라주"], "마검")
-	t.cast("카므플라주")
+	t.cast("카므플라주", t.spawn(Vector2(world.tile_size, 0)))
 	near(world.player.skill_speed_multiplier, 1.0 + value(79032, "FixedMoveSpeedBonus") / 1000000.0, "카므플라주 speed")
 	world.mp = 5000
 	t.pass_time(1.05)
@@ -438,7 +438,7 @@ func states() -> void:
 	t.check(world.mp == 0 and not world.active_skill_buffs.has("카므플라주") and is_equal_approx(world.player.skill_speed_multiplier, 1.0) and is_equal_approx(world.player.modulate.a, 1.0), "without MP it ends, at %s times the speed" % world.player.skill_speed_multiplier)
 	# A refused payment gives the buff its attack took off back, speed included.
 	t.arrange(["카므플라주"], "마검")
-	t.cast("카므플라주")
+	t.cast("카므플라주", t.spawn(Vector2(world.tile_size, 0)))
 	var kept: Dictionary = world._break_on_attack_buffs()
 	foe = t.spawn(Vector2(world.tile_size, 0))
 	t.check(kept.has("카므플라주") and world._queue_player_attack(foe, "melee", func() -> void: pass, 0.5) and is_equal_approx(world.player.skill_speed_multiplier, 1.0), "an attack ends 카므플라주 with its speed")

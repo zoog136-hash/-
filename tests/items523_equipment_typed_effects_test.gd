@@ -187,7 +187,10 @@ func drain_case(world: Node, pick: Dictionary) -> void:
 	monster.set_physics_process(false)
 	world.hp = maxi(1,world._effective_max_hp()-1000)
 	var before: int = world.hp
-	var stolen: int = preload("res://scripts/loot/patch523_passive_items.gd").drain(world,monster)
+	const DRAIN = preload("res://scripts/combat/attack_drain523.gd")
+	var stolen: int = DRAIN.passive(world,monster,0)
+	check(world.hp == before, "#%d gives no HP before the hit" % int(pick.id))
+	DRAIN.pay(world,monster,stolen)
 	check(stolen==mini(int(pick.value),monster.hp) and world.hp-before==stolen, "#%d AttackDrainHP %d on hit (HP %d -> %d)" % [int(pick.id),int(pick.value),before,world.hp])
 	monster.queue_free()
 	evidence["drain"] = {"id":pick.id,"stolen":stolen}

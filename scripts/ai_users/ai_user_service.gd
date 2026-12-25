@@ -192,6 +192,11 @@ func siege_war() -> RefCounted:
 	return war
 
 ## The siege whose people the AI users on this field are now, or null.
+## The player fights AI users: a fight of the last seconds, or a siege (its
+## fights are not counted by the state).
+func player_in_pvp() -> bool:
+	return state.player_in_pvp() or battle() != null
+
 func battle() -> Object:
 	return siege if siege.active() else (siege_war() if siege_war().active() else null)
 
@@ -729,11 +734,15 @@ func on_ai_died(actor: TwilightAiUser, killer_id: String) -> void:
 	if killer_id == PLAYER or (killer_id != "monster" and state.state.roster.has(killer_id)):
 		var stages: Variant = world.get("alignment_buff") if killer_id == PLAYER else null
 		var stage: int = stages.stage() if stages != null else 0
+		var weapon: int = stages.weapon_damage() if stages != null else 0
 		var need: int = STATE.exp_need(int(state.member(actor.user_id).get("level", actor.monster_level)))
 		var result: Dictionary = state.on_kill(killer_id, actor.user_id, actor.monster_level, {"x":roundi(1000.0 * lost / maxi(1, need))})
 		if killer_id == PLAYER:
-			# A new alignment stage changes AC: publish the stats once.
-			if stages != null and stages.stage() != stage and world.has_method("_update_hud"): world._update_hud()
+			# A new alignment stage changes AC: publish the stats once. A chaotic
+			# weapon's new step inside the stage publishes its damage only.
+			if stages != null:
+				if stages.stage() == stage: stages.publish_weapon_step(weapon)
+				elif world.has_method("_update_hud"): world._update_hud()
 			if world.get("original_skills") != null: world.original_skills.original_procs.on_player_kill(actor)
 			var text: String = "%s 처치(PvP)" % actor.monster_name
 			if result.innocent:

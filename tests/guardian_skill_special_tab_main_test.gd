@@ -197,6 +197,13 @@ func _cast(coins: int) -> void:
 	check(not world.death_recovery.blocked(),"the knight is alive")
 	world.hp = 1
 	world.mp = 0
+	if world.over_attack_weight():
+		# The suite's bag is above 82% of the weight: refused, nothing spent.
+		await _tap_slot()
+		check(int(world.inventory[COINS]) == coins and float(world.skill_cooldowns.get(KEY,0.0)) <= 0.0 and "82%" in str(hud.message_label.text),"over the weight limit the slot refuses and spends nothing: "+str(hud.message_label.text))
+	preload("res://tests/weightless_bag.gd").apply(world)
+	world.hp = 1
+	world.mp = 0
 	await _tap_slot()
 	check(world._save_game(true,{"growth":world.growth.state.duplicate(true),"inventory":world.inventory.duplicate(true),"hp":1505,"mp":50}) != OK,"the same fields outside a cast are still refused by the save")
 	var left: float = float(world.skill_cooldowns.get(KEY,0.0))
@@ -351,6 +358,7 @@ func _second_main() -> void:
 	saved[SLOT] = {}
 	_old_migrate(saved,{})
 	check(var_to_bytes(_others(world.quickslots)) == var_to_bytes(_others(saved)),"every other slot is as before")
+	preload("res://tests/weightless_bag.gd").apply(world)
 	var coins: int = int(world.inventory[COINS])
 	_leave_village()
 	world.hp = 1
@@ -385,6 +393,7 @@ func _ended_cooldown() -> void:
 	await frames(4)
 	await _main()
 	await frames(20)
+	preload("res://tests/weightless_bag.gd").apply(world)
 	check(float(world.skill_cooldowns.get(KEY,0.0)) == 0.0 and bool(world.growth.quote("guardian_cast",BODY).ok),"a cooldown that ended meanwhile is not shown: %.1f" % float(world.skill_cooldowns.get(KEY,0.0)))
 	if not pack_mode or not await _open_window(hud.original_main_ui_controller): return
 	await _tab("equip")

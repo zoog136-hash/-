@@ -606,8 +606,23 @@ func _strike(entry: Dictionary) -> void:
 	var waiting: bool = not _line.is_empty()
 	for victim: TwilightMonster in _victims(entry, target):
 		_line.append({"skill":skill, "wave":wave, "map":entry.map, "target":weakref(victim), "life_id":victim.life_id, "link":link})
+		if bool(wave.get("fixed", false)): _line.back()["hit"] = _fixed_hit.bind(skill, int(wave.base))
 		# A jump starts where the last one landed.
 		if wave.has("jumps"): link = victim.combat_hit_position()
+	if not waiting: _land(hits_per_frame)
+
+## A wave whose original damage is in no table (헤라클레스): its former fixed
+## amount, past the damage formula as before.
+func _fixed_hit(victim: TwilightMonster, skill: Dictionary, amount: int) -> void:
+	victim.take_damage(amount, false, "skill_pulse")
+	service._emit_verified_source_effect(skill, "impact", victim.combat_hit_position())
+
+## Hits of another owner's area (포텐셜) join the line: hit(victim) for each
+## that still lives on this map when its turn comes.
+func line_up(victims: Array, hit: Callable) -> void:
+	var waiting: bool = not _line.is_empty()
+	for victim: TwilightMonster in victims:
+		_line.append({"skill":{}, "map":service.world.field_map, "target":weakref(victim), "life_id":victim.life_id, "hit":hit})
 	if not waiting: _land(hits_per_frame)
 
 func _hits(part: Dictionary) -> int: return maxi(1, int(part.skill.get("hits", 1)))
@@ -624,6 +639,9 @@ func _land(budget: int) -> void:
 		var victim: TwilightMonster = part.target.get_ref()
 		if service.world.hp <= 0 or not is_same(part.map, service.world.field_map) or not is_instance_valid(victim) or victim.dead or victim.life_id != int(part.life_id): continue
 		budget -= _hits(part)
+		if part.has("hit"):
+			part.hit.call(victim)
+			continue
 		var wave: Dictionary = part.wave
 		service.hit_percent_ignore = float(wave.get("ignore_percent", 0))
 		if part.skill.has("hits"): service._reference_hit_series(part.skill, victim)

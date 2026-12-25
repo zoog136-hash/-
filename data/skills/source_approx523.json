@@ -106,6 +106,7 @@
     "PoisonDamageReductionPercent": {"stat": "poisonDamageReductionPct", "unit": "Percentage", "scale": 0.0001},
     "IgnoreDamageMotionDelay": {"stat": "ignoreDamageMotion", "unit": "TrueFalse", "scale": 1},
     "CannotLoot": {"stat": "cannotLoot", "unit": "TrueFalse", "scale": 1},
+    "MoveAttack": {"stat": "moveAttack", "unit": "TrueFalse", "scale": 1, "note": "걷는 동안에도 일반 공격을 한다(move_attack523.gd). 원본 표에서 이 행을 가진 버프는 우라칸 84823 하나."},
     "IgnorePercentOfMoveSpeedDecrease": {"stat": "slowResistPct", "unit": "Percentage", "scale": 0.0001},
     "CounterBarrierEvadePercent": {"stat": "counterEvadePct", "unit": "Percentage", "scale": 0.0001, "note": "대상의 반격(Defence_CounterBarrier)을 이 확률로 피한다."},
     "IgnoreCounterBarrierProbability": {"stat": "counterIgnore", "unit": "Percentage", "scale": 0.0001, "application_type": 10, "target_stat": true, "quiet": true, "note": "그 InvokeOption의 반격을 이 확률로 무시한다."},
@@ -113,6 +114,10 @@
     "VoidFieldEvasion": {"unit": "Percentage", "scale": 0.0001, "application_type": 20, "targets": {"1": "voidEvasion_melee", "2": "voidEvasion_ranged"}},
     "SubstitueHealForPercent": {"stat": "hitHealPct", "unit": "Percentage", "scale": 0.0001, "self_only": true},
     "SubstitueHealForMaxDamage": {"stat": "hitHealMax", "unit": "Value", "scale": 1, "self_only": true}
+  },
+  "child_needs": {
+    "note": "본체에는 선행이 없고 딸린 하위 주문만 RequiredSpellClassID를 가진 패시브. 그 선행을 배우지 않았으면 상세 창에 한 줄로 알린다(player_skills523.child_needs). 하위 효과가 게임에 적용된 것만 적는다.",
+    "skills": {"lmref_208924e5590c6fdb": "각성(안타라스)", "lmref_a4cf4d1fce276db3": "각성(파푸리온)", "lmref_bafcca9e047e2fd3": "각성(린드비오르)", "lmref_c03098fc8eec3823": "각성(발라카스)", "lmref_064df1adea03e71e": "타이탄(라이징)", "lmref_991edc118ba88506": "버닝 하트"}
   },
   "self_buffs": {
     "note": "시전하는 자기 버프의 능력치를 원본 BuffBonus 행으로 읽는다(player_skills523.self_buff). replaces_local: 자체 프로필을 쓰던 기록은 neutral 밖의 모르는 행이 하나도 없을 때만 원본으로 바꾼다.",
@@ -122,7 +127,7 @@
     "neutral_invokes_note": "18721: 버서커스의 매너 모드 타격 권한(이 게임에 대상 없음).",
     "keep_note": "원본 행을 읽은 뒤에도 남기는 지금 수치(2026-12-25 결정). drop은 그동안 쓰지 않는 원본 능력치.",
     "keep": {
-      "lmref_558f725f5e8c3350": {"name": "메디테이션", "stats": {"mpRegen": 10}, "drop": ["regenMp"], "why": "원본은 회복 주기마다 RegenMP 5(BuffClass 253). 주기 길이가 원본 표에 없어 사용자 결정 전까지 초당 10을 유지"}
+      "lmref_558f725f5e8c3350": {"name": "메디테이션", "stats": {"mpRegen": 10}, "drop": ["regenMp"], "why": "원본은 회복 주기마다 RegenMP 5(BuffClass 253). 주기 길이가 원본 표에 없어 초당 10을 유지(사용자 결정 2026-12-25)"}
     }
   },
   "basic_passives": {

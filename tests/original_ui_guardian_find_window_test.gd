@@ -14,13 +14,17 @@ var failures: Array[String]=[]
 class FakeSource extends RefCounted:
 	func has_node(_id: String) -> bool:
 		return true
+	func rewards(_id: String, _level: int) -> Array:
+		return []
+	func constant(name: String) -> float:
+		return 49541.0 if name=="BonusSlotIconID" else 0.0
 
 class FakeGrowth extends RefCounted:
 	var state: Dictionary={"nodes":[],"pending":{"node":"slot_a","cards":5},"searches":{"slot_a":{"cards":5,"winner":2,"failed":[1,3],"attempts":2}}}
 	var guardian_source=FakeSource.new()
 	var executed: Array=[]
 	func node(_id: String) -> Dictionary:
-		return {"name":"조우의 별"}
+		return {"name":"조우의 별","kind":"stat","category_id":222}
 	func quote(action: String, _id: String="", count: int=1) -> Dictionary:
 		if action=="choose" and state.searches.slot_a.failed.has(count):return {"ok":false,"message":"이미 실패한 카드입니다"}
 		return {"ok":true,"message":"수호석 1개 소모 · 선택한 카드 결과 확인","revision":7}
@@ -86,6 +90,7 @@ func _real_pack(pack_dir: String) -> void:
 	check(window.configure(pack,hud).get("ok",false),"window configures")
 	var opened: Dictionary=window.open(parent,"joe")
 	check(opened.get("handled",false) and int(opened.get("filled",{}).get("cards",0))==3,"SkillTreeRandomOpenScene mounts the three cards in play: "+str(opened).left(300))
+	check(not window._last_spec.has(WINDOW.P+"Fx_Start_Loop/Text_Select") and not window._last_spec[WINDOW.P+"Text_Title"].has("text"),"수호성 찾기 and 카드를 선택해주세요. stay the original's own texts")
 	var refused: Dictionary=window._pick(1)
 	check(not refused.get("ok",true) and world.growth.executed.is_empty(),"a failed card is refused by the existing quote")
 	var button: Node2D=_drag_button(window._scene,0)
@@ -110,8 +115,24 @@ func _real_pack(pack_dir: String) -> void:
 	var picked: Dictionary=window.last_result
 	check(hud.confirmed==["수호성 찾기"] and world.growth.executed==[["choose","",0,7,-1]],"an actual-layout drag to Sp_DragLine confirms and executes once: "+str(world.growth.executed))
 	check(window.stage=="result" and not window.won and window.is_open(),"the 실패 result shows: "+str(picked).left(200))
+	window._touch_close(up)
+	await process_frame
+	check(window.is_open(),"the second tap of a double tap does not skip the result")
 	var back: Dictionary=window._back()
-	check(back.get("closed",false) and not window.is_open(),"without the 수호성 window, the close closes")
+	check(back.get("closed",false) and not window.is_open() and world.growth.executed.size()==1,"without the 수호성 window, the close closes; a finished card leaves nothing to let go")
+	# The found card: 능력치 for an ability slot, the star's painting and icon.
+	world.growth.state={"nodes":[],"pending":{"node":"slot_a","cards":5},"searches":{"slot_a":{"cards":5,"winner":2,"failed":[1,3],"attempts":2}}}
+	check(window.open(parent,"joe").get("handled",false),"the choice opens again")
+	hud.messages.clear()
+	window._pick(2)
+	var found: Dictionary=window.last_result.get("filled",{})
+	check(window.won and window._last_spec[WINDOW.P+"SkillTree_Card_Result/Nd_Success/Text"].text=="능력치" and hud.messages.is_empty(),"성공 names the slot as the original does, without a second notice: "+str(hud.messages))
+	if WINDOW.Parts.Images.active()!=null and not WINDOW.Parts.Tables.not_installed():
+		check(found.get("original_painting")==true and found.get("original_skill_icon")==true,"CardAssetID and the ability icon are on the card: "+str(found))
+	window.stage="pick"
+	world.growth.executed.clear()
+	window._back()
+	check(world.growth.executed.size()==1 and world.growth.executed[0][0]=="guardian_leave","나가기 lets an unpaid choice go")
 	await process_frame
 	parent.queue_free()
 	world.queue_free()
