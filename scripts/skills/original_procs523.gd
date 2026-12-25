@@ -593,7 +593,7 @@ func _strike(entry: Dictionary) -> void:
 	for field: String in ["heal", "mana", "hits", "status", "source_spell_ignores"]: skill.erase(field)
 	skill.merge({"power":int(wave.base), "source_damage_dice":{"number":int(wave.get("dice", 0)), "sides":int(wave.get("sides", 1))},
 		"source523_weapon_based":bool(wave.get("weapon", false)), "proc523":true, "attack_type":str(wave.get("attack_type", "melee")), "element":str(wave.get("element", "physical")),
-		"shape":str(wave.get("shape", "single"))}, true)
+		"shape":str(wave.get("shape", "single")), "source_spell":int(wave.get("spell", 0))}, true)
 	if bool(wave.get("weapon_large_max", false)): skill["weapon_large_max"] = true
 	if bool(wave.get("no_percent_reduction", false)): skill["source_spell_ignores"] = {"reduction_percent":true}
 	# SpellAttackMultiple without damage rows: that many weapon attacks.

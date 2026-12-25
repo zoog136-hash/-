@@ -1,8 +1,8 @@
 extends "res://tests/item_sell_touch_main_test.gd"
-## Optional installed-pack test. Starts the unchanged release map at the
-## normal Giran spawn, and never creates or moves an NPC.
+## Starts the unchanged release map at the normal Giran spawn and never creates
+## or moves an NPC. The player is put beside each of them before the touch.
 const TOWN = preload("res://scripts/npc/source523_town_npcs.gd")
-const BUYER := "m523npc:24762"
+const BUYER := "m523npc:108"
 const KEEPER := "m523npc:144"
 const BOOTS := 230
 var ui: Node
@@ -25,6 +25,10 @@ func _tap_service(npc_id: String, by_name: bool) -> bool:
 	for frame: int in range(240):
 		if bodies.bodies.has(npc_id):break
 		await process_frame
+	var beside: Dictionary=world.field_map.nearest_clear_point(COORD.array_vector(record.position)+Vector2(160,60),6)
+	if not check(beside.get("ok",false),"a clear place beside "+str(record.name)):return false
+	world.player.global_position=beside.position
+	await frames(24)
 	var holder: Node2D=bodies.bodies.get(npc_id)
 	if not check(is_instance_valid(holder),"the original NPC is drawn: "+str(record.name)):return false
 	var label: Label=holder.get_child(1) as Label
@@ -134,13 +138,17 @@ func _refuse_save(stock: Dictionary) -> void:
 	world.source_save_blocked=true
 	var attempt: Dictionary=await _sell(ui._store_window,item,id,1)
 	world.source_save_blocked=false
-	check(attempt.has("last_sale") and not attempt.last_sale.get("ok",false) and world.source_shop.save_blocked
+	check(attempt.has("last_sale") and not attempt.last_sale.get("ok",false) and not world.source_shop.save_blocked
 		and [world.gold,_count(item),FileAccess.get_sha256(world.save_path())]==original,
-		"a refused write preserves the item, Adena and disk bytes and requires a trusted reload")
+		"a refused write preserves the item, Adena and disk bytes and leaves the shop open")
 	print("PLACED_SERVICE_SALE_REFUSED ",JSON.stringify(attempt))
 
 func run() -> void:
-	if OS.get_environment("TWILIGHT_PLACED_NPC_QA")!="1" or FileAccess.file_exists("user://twilight_v20_save.json"):quit(2);return
+	if OS.get_environment("TWILIGHT_SOURCE_UI").is_empty():
+		print("PLACED_NPC_SERVICES_RESULT ",JSON.stringify(preload("res://tests/pack_presence.gd").skipped({"checks":checks,"failures":failures},false,"the original Giran shop and warehouse keepers on actual Main")))
+		quit(0)
+		return
+	if not check(not FileAccess.file_exists("user://twilight_v20_save.json"),"a disposable profile"):quit(1);return
 	root.size=Vector2i(2408,1080)
 	Engine.max_fps=60
 	if await _enter_world():

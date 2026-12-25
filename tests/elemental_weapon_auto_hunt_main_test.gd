@@ -54,6 +54,13 @@ func run() -> void:
 	for link: Dictionary in EW_ROWS.related("ItemBonus","ItemClassID",240901):
 		var bonus: Dictionary = EW_ROWS.row("Bonus",int(link.BonusID))
 		if str(EW_ROWS.row("BonusType",int(bonus.BonusTypeID)).Name) == "AmmoEffectSpriteID": arrow_sprite = int(bonus.Value)
+	# 무형 화살 is drawn as the arrow of the chosen school where that picture is
+	# installed (a phone, CI), and as itself where it is not.
+	var school_sprite: int = int(c.record_for(EW_ID).weapon_effects[0].arrow.element_sprites["wind"])
+	var bank: Dictionary = preload("res://scripts/resources/current523_source_bank.gd").options().options
+	evidence_ew["school picture"] = EW_FLIGHT.SELECT._action(bank,school_sprite,0).get("ok",false)
+	ok(arrow_sprite > 0 and school_sprite > 0 and school_sprite != arrow_sprite,"both pictures are named: %d, %d" % [arrow_sprite,school_sprite])
+	if evidence_ew["school picture"]: arrow_sprite = school_sprite
 	if not ok(_field(w),"a hunting field"): return finish()
 	for i: int in 12: await process_frame
 	w._on_quickslot_assignment_requested(0,"skill",TRIPLE)

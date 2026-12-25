@@ -313,7 +313,7 @@ func _picture(bonus: int, point: Vector2) -> bool:
 
 ## One hit of a row's SpellDamageBase + dice; a miss shows as one.
 func _strike(skill: Dictionary, spell: int, target: TwilightMonster, kind: String, sure: bool = false) -> bool:
-	var hit: Dictionary = {"id":str(skill.id), "name":str(skill.name), "power":SPELLS.number(spell, "SpellDamageBase"), "attack_type":kind, "element":"physical", "shape":"single",
+	var hit: Dictionary = {"id":str(skill.id), "name":str(skill.name), "source_spell":spell, "power":SPELLS.number(spell, "SpellDamageBase"), "attack_type":kind, "element":"physical", "shape":"single",
 		"source_damage_dice":{"number":SPELLS.number(spell, "SpellDamageDiceNumber"), "sides":SPELLS.number(spell, "SpellDamageDiceSpotCount")},
 		"source523_weapon_based":SPELLS.number(spell, "SpellWeaponBasedDamage") == 1}
 	if not sure and service.world.rng.randf() >= service.hit_chance(hit, target):

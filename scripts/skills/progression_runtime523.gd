@@ -624,6 +624,7 @@ func on_normal_hit(target: TwilightMonster, source_skill: Dictionary) -> void:
 	skill = _apply_reviewed_child_element_input(skill,record,detail,effect)
 	# 기가 드라이브 replaces the effect: the same damage row, its own sprites and a field.
 	var original: Dictionary=STATIC_FIELD.spec(source().transformed_effect(STATIC_FIELD.EFFECT,_owns,service.catalog.possible_owned_records()))
+	skill["source_spell"]=int(original.get("id",STATIC_FIELD.EFFECT))
 	if int(original.get("id",STATIC_FIELD.EFFECT))!=STATIC_FIELD.EFFECT:skill["source523_effect_row"]=original.row
 	for victim: TwilightMonster in service.targets(skill,null):
 		service.deal_damage(skill,victim)
