@@ -23,6 +23,7 @@ const RECEIVERS := {
 	"MeleeHit":["melee_accuracy",1], "RangeHit":["ranged_accuracy",1], "MagicHit":["magic_accuracy",1], "SpellPower":["sp",1],
 	"AttackSpeedBonus":["attack_speed",10000], "MoveSpeedBonus":["move_speed",10000],
 	"CastSpeedBonus":["cast_speed",10000]}
+const RESISTANCES: Dictionary = preload("res://scripts/loot/equipment_original_defense523.gd").SPECIAL_RESISTANCE
 const FORM_ONLY_KEYS := ["attack_speed","move_speed","cast_speed","hp_flat"]
 ## BuffGroup Buff_AccelerationRank1 (1단 가속).
 const HASTE_GROUP := 27
@@ -68,6 +69,12 @@ func buff_of(record: Dictionary) -> Dictionary:
 						and source.get("BonusApplicationTargetID") == 0)
 					if unconditional and SOURCE.row("Unit", int(type.get("UnitID", 0))).get("Name") == "Value":
 						out.values["hp_flat"] = int(source.Value)
+						continue
+				# 암흑 면역 (발록의 핏빛 투구): Percentage, target SpecialResistanceType 5.
+				if kind == "SpecialResistance" and int(source.get("BonusApplicationTypeID",0)) == 2 and int(link.get("CharacterLevel",0)) == 0:
+					var status: String = str(SOURCE.row("SpecialResistanceType", int(source.get("BonusApplicationTargetID",0))).get("Name",""))
+					if RESISTANCES.has(status):
+						out.values[RESISTANCES[status]] = int(out.values.get(RESISTANCES[status],0)) + int(float(source.get("Value",0)) / 10000.0)
 						continue
 				if not RECEIVERS.has(kind) or int(source.get("BonusApplicationTypeID",0)) != 0 or int(link.get("CharacterLevel",0)) != 0:
 					if kind not in out.unmapped: out.unmapped.append(kind)
