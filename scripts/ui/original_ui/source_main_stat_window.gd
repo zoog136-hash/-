@@ -12,14 +12,19 @@ extends "res://scripts/ui/original_ui/source_main_elixir_window.gd"
 ## save rules stay where they are. 복 용 (or an 엘릭서 used from the bag) takes
 ## one held 엘릭서: its one point is staged the same way and 스탯 결정 uses that
 ## elixir on the chosen stat (consumable_service.apply_owned_elixir: its limit,
-## debit and save). Not connected: 스탯 초기화 (TWILIGHT has no stat reset) and
-## 확장 (no rule for more elixirs), so their original controls stay disabled or
-## hidden, as do the original's LFE / DTH rows.
+## debit and save). 확장 횟수 ("-" before the first success) and 확장 raise the
+## elixir limit: the button asks in the original two-button box and
+## consumable_service.extend_elixir_limit pays, rolls and saves.
+## 스탯 초기화 spends one 회상의 촛불 through stat_reset523.gd. Not connected: the
+## original's LFE / DTH rows, which stay hidden.
 const ROW="UI/Elixir/Elixir_List_Stat.csb"
 const G="Elixir_Tab_StatInfo/Nd_StatInfo_Group/Elixir_Tab_StatInfo_Group_Stat/"
 const LEFT: Array[String]=["STR","DEX","CON"]
 const RIGHT: Array[String]=["INT","WIS","CHA"]
 const CAP=preload("res://scripts/loot/source_bonus_stat_cap523.gd")
+const REVIEW=preload("res://scripts/ui/original_ui/source_main_awakening_review.gd")
+const AMOUNT=preload("res://scripts/ui/korean_amount.gd")
+const STAT_RESET=preload("res://scripts/growth/stat_reset523.gd")
 const ELIXIR_CLASS: int=4151
 const MAX_ROW_SHA="95138afc78987c6f0c83490013e78abe0ea3a50c3448176c661ae9f9c510b4bf"
 ## Points staged on this page, by stat name; cleared on close and commit.
@@ -61,7 +66,7 @@ func close() -> void:
 	_rows={}
 	super.close()
 
-## {points, cap, base:{STR:..}, total:{STR:..}} from the world and the HUD
+## {points, cap:{STR:..}, base:{STR:..}, total:{STR:..}} from the world and the HUD
 ## character state; empty when either is missing.
 func _values() -> Dictionary:
 	var owner: Object=world()
@@ -71,16 +76,20 @@ func _values() -> Dictionary:
 	if not state is Dictionary:return {}
 	var base: Dictionary={}
 	var total: Dictionary={}
+	var cap: Dictionary={}
+	var consumables: Object=_consumables()
 	for stat: String in LEFT+RIGHT:
 		var value: Variant=owner.get(stat.to_lower()+"_stat")
 		if typeof(value)!=TYPE_INT:return {}
 		base[stat]=value
+		# One stat's own limit (엘릭서 확장, 오버 파워: STR +10). An 엘릭서 has the
+		# limit without the skill and its own refusals: no room then.
+		if not _elixir.is_empty():cap[stat]=int(consumables.stat_cap(stat)) if consumables.elixir_refusal(stat).is_empty() else value
+		else:cap[stat]=int(owner.call("base_stat_limit",stat)) if owner.has_method("base_stat_limit") else CAP.BASE_LIMIT+int(owner.get("bonus_stat_cap_extension"))
 		total[stat]=int(state.get(stat.to_lower(),value))
 	var points: Variant=owner.get("stat_points")
 	if typeof(points)!=TYPE_INT:return {}
-	# An 엘릭서 gives one point under its own stat cap.
-	if not _elixir.is_empty():return {"points":1,"cap":_consumables().STAT_CAP,"base":base,"total":total}
-	return {"points":points,"cap":CAP.BASE_LIMIT+int(owner.get("bonus_stat_cap_extension")),"base":base,"total":total}
+	return {"points":points if _elixir.is_empty() else 1,"cap":cap,"base":base,"total":total}
 
 func _staged_total() -> int:
 	var sum: int=0
@@ -104,24 +113,60 @@ func _spec() -> Dictionary:
 	spec["Elixir_Tab_StatInfo_Group_Elixir"]={"visible":false}
 	spec[G+"Nd_StatInfo/Nd_Etc/Text_Bonus_Value"]={"role":"source_text","text":str(int(values.get("points",0))-pending)}
 	var consumables: Object=_consumables()
-	spec[G+"Nd_StatInfo/Nd_Etc/Text_Elixir"]={"visible":consumables!=null}
-	spec[G+"Nd_StatInfo/Nd_Etc/Text_Elixir_Value"]={"role":"source_text","visible":consumables!=null,"text":"%d / %d" % [int(consumables.elixirs_used),int(consumables.ELIXIR_LIMIT)] if consumables!=null else ""}
-	spec[G+"Nd_StatInfo/Nd_Etc/Nd_ElixirExtand"]={"visible":false}
-	spec[G+"Nd_StatInfo/Btn_Elixir_Extand"]={"visible":false}
+	_elixir_spec(spec)
 	var held: bool=not _take_rows().is_empty()
 	spec[G+"Nd_Amount_Elixir"]={"visible":consumables!=null and _extended()}
 	spec[G+"Nd_Amount_Elixir/Nd_Item_1/BTN_Plus"]={"activate":Callable(self,"_take_requested")}
 	spec[G+"Nd_Amount_Elixir/Nd_Item_1/BTN_Plus/Normal"]={"visible":held}
 	spec[G+"Nd_Amount_Elixir/Nd_Item_1/BTN_Plus/Disable"]={"visible":not held}
 	# The original swaps 스탯 초기화 for 스탯 결정 while points are staged.
-	spec[G+"Nd_StatInfo/Btn_Stat_Reset"]={"visible":pending==0,"displaystate":false,"activate":Callable(self,"_reset")}
-	spec[G+"Nd_StatInfo/Btn_Stat_Reset/Normal"]={"visible":false}
-	spec[G+"Nd_StatInfo/Btn_Stat_Reset/Disabled"]={"visible":true}
+	spec[G+"Nd_StatInfo/Btn_Stat_Reset"]={"visible":pending==0,"activate":Callable(self,"_reset")}
+	spec[G+"Nd_StatInfo/Btn_Stat_Reset/Normal"]={"visible":true}
+	spec[G+"Nd_StatInfo/Btn_Stat_Reset/Disabled"]={"visible":false}
 	spec[G+"Nd_StatInfo/Btn_Stat_Decision"]={"visible":pending>0,"activate":Callable(self,"_decide")}
 	spec[G+"Nd_StatInfo/Btn_Stat_Decision/Normal"]={"visible":true}
 	spec[G+"Nd_StatInfo/Btn_Stat_Decision/Disabled"]={"visible":false}
 	_shown=spec
 	return spec
+
+func _elixir_spec(spec: Dictionary) -> void:
+	var service: Object=_consumables()
+	var shown: bool=service!=null
+	var etc: String=G+"Nd_StatInfo/Nd_Etc/"
+	var button: String=G+"Nd_StatInfo/Btn_Elixir_Extand"
+	spec[etc+"Text_Elixir"]={"visible":shown}
+	spec[etc+"Nd_ElixirExtand"]={"visible":shown}
+	if not shown:
+		spec[etc+"Text_Elixir_Value"]={"visible":false}
+		spec[button]={"visible":false}
+		return
+	var step: int=service.elixir_extension
+	var last: int=service.ELIXIR_EXTENSION.MAX_STEPS
+	spec[etc+"Text_Elixir_Value"]={"role":"source_text","text":"%d / %d" % [service.elixirs_used,service.elixir_limit()]}
+	spec[etc+"Nd_ElixirExtand/Nd_Extand_On"]={"visible":step>0}
+	spec[etc+"Nd_ElixirExtand/Nd_Extand_Off"]={"visible":step==0}
+	spec[etc+"Nd_ElixirExtand/Nd_Extand_On/Text_Elixir_Value_0"]={"role":"source_text","text":"%d / %d" % [step,last]}
+	spec[button]={"visible":true,"activate":Callable(self,"_extend"),"displaystate":step<last}
+	spec[button+"/Normal"]={"visible":step<last}
+	spec[button+"/Disabled"]={"visible":step>=last}
+
+## 확장: the original question (UITextData 49464) with this step's payment.
+func _extend() -> Dictionary:
+	var service: Object=_consumables()
+	if service==null:return {"ok":false}
+	var refusal: String=service.elixir_extension_refusal()
+	if not refusal.is_empty():
+		_message(refusal)
+		return {"ok":false,"message":refusal}
+	var quote: Dictionary=service.elixir_extension_quote()
+	var step: int=service.elixir_extension
+	var body: String="엘릭서 복용 가능 수량을 확장하시겠습니까?\n성공 시 엘릭서 초과 복용 수량이 %d 증가하며\n실패 시 재화가 소모됩니다.(성공 확률:%s%%)\n지불 %s %s · 보유 %s" % [
+		int(quote.step.after)-step,String.num(100.0*float(quote.step.chance)/float(service.ELIXIR_EXTENSION.CHANCE_SCALE)).trim_suffix(".0"),
+		quote.price,AMOUNT.full(int(quote.step.cost)),AMOUNT.full(int(quote.held))]
+	REVIEW.request(hud(),"엘릭서 확장",body,"확인",func(_count: int=1) -> void:
+		service.extend_elixir_limit(step)
+		if is_open():refresh())
+	return {"ok":true,"quoted":body}
 
 func _fill(root: Node2D, out: Dictionary) -> Dictionary:
 	var values: Dictionary=_values()
@@ -144,7 +189,7 @@ func _fill(root: Node2D, out: Dictionary) -> Dictionary:
 	if _panel!="stats":
 		var achieved: Dictionary=_fill_achieved(root,out)
 		if not achieved.get("ok",false):return achieved
-	return {"ok":true,"points":int(values.points),"staged":staged.duplicate(),"cap":int(values.cap)}
+	return {"ok":true,"points":int(values.points),"staged":staged.duplicate(),"cap":values.cap}
 
 ## The two On clips occupy separate frame ranges and each resets the
 ## other face to transparent. Preserve both final opacities and DownMax's
@@ -164,7 +209,7 @@ func _row_spec(stat: String, values: Dictionary, has_max: bool=true) -> Dictiona
 	var added: int=int(staged.get(stat,0))
 	var base: int=int(values.base[stat])+added
 	var free: int=int(values.points)-_staged_total()
-	var can_up: bool=free>0 and base<int(values.cap)
+	var can_up: bool=free>0 and base<int(values.cap[stat])
 	var spec: Dictionary={"Panel_StatInfo/Text_Title":{"role":"source_text","text":stat},
 		"Panel_StatInfo/Text_Title_Value":{"role":"source_text","text":"%d (%d)" % [base,int(_projected.get(stat,int(values.total[stat])+added))]},
 		# Their disabledData is the Cocos Studio Default/Button_Disable.png
@@ -197,12 +242,12 @@ func _step(stat: String, delta: int, maximum: bool=false) -> Dictionary:
 	var next: int=added
 	if delta>0:
 		var free: int=int(values.points)-_staged_total()
-		var room: int=int(values.cap)-int(values.base[stat])-added
+		var room: int=int(values.cap[stat])-int(values.base[stat])-added
 		if free<=0:
 			_message("남은 스탯 포인트가 없습니다")
 			return {"ok":false,"code":"no_points"}
 		if room<=0:
-			_message("%s 기본 스탯 상한 %d에 도달했습니다" % [stat,int(values.cap)])
+			_message("%s 기본 스탯 상한 %d에 도달했습니다" % [stat,int(values.cap[stat])] if _elixir.is_empty() else _consumables().elixir_refusal(stat))
 			return {"ok":false,"code":"cap"}
 		next=added+(mini(free,room) if maximum else mini(delta,mini(free,room)))
 	else:
@@ -264,8 +309,8 @@ func _take_requested() -> Dictionary:
 
 func _choose(uid: String, owned: Dictionary) -> Dictionary:
 	var consumables: Object=_consumables()
-	if int(consumables.elixirs_used)>=int(consumables.ELIXIR_LIMIT):
-		_message("엘릭서는 최대 %d회까지 사용할 수 있습니다" % int(consumables.ELIXIR_LIMIT))
+	if int(consumables.elixirs_used)>=int(consumables.elixir_limit()):
+		_message(consumables.elixir_refusal(LEFT[0]))
 		return {"ok":false,"code":"elixir_limit"}
 	staged.clear()
 	_elixir={"uid":uid,"receipt":owned.receipt.duplicate(true),"remaining":int(owned.remaining)}
@@ -297,5 +342,7 @@ func _decide() -> Dictionary:
 	return {"ok":true,"applied":applied}
 
 func _reset() -> Dictionary:
-	_message("스탯 초기화는 지원하지 않습니다")
-	return {"ok":false,"code":"stat_reset_unavailable"}
+	var asked: Dictionary=STAT_RESET.open(world(),"",func() -> void:
+		if is_open():refresh())
+	if not asked.ok:_message(str(asked.reason))
+	return asked

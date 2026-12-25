@@ -13,6 +13,8 @@
 
 ## 실제 전역 합성 제한과 교환 범위
 
+> 2026-12-24 변경: IsNoMergeOut는 "합성에서 나오지 않는다"는 뜻이라 재료를 막지 않는다(`scripts/cards/card_fusion523.gd`). 퀘스트로 받은 보관 중복은 아래 보관 정책(`quest_reserved_spare`)으로 합성에서도 계속 뺀다. 아래 문단은 이전 구현의 기록이다.
+
 기존 CardDrawFusion.configure가 source_merge_out_disabled를 source_merge_blocked에 넣고, spare_count와 실제 fuse 후보가 이를 제외한다. 이 경로를 재사용한다. 단일/일괄 합성, world의 합성 요청 처리, 실제 합성 UI에서 네 종류가 재료로 들어가지 않는 것을 검사했다. UI도 같은 원본 플래그를 반영해 자동 등록과 합성 가능 수량에서 제외하고 보유 수량은 계속 표시한다.
 
 현재 소유자와 호출자를 검사했으며 소비형 카드 swap/exchange 진입점은 없다. 장착/선택은 원본 카드 교환과 같은 동작으로 해석하지 않는다. 새 교환 기능을 만들지 않았다. 향후 통합에서 교환 소비자를 도입하면 실제 같은 안정 ID의 source_swap_out_disabled와 원본 영수증을 그 소비 경계에서도 집행해야 한다.

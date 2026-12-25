@@ -13,6 +13,8 @@ const SLOT_NODES: Array=[15316,15012]
 const TYPES={"Attack":["Attack","A_Attack"],"Utility":["Utility","B_Utility"],"Synergy":["Synergy","C_Synergy"]}
 const FRAMES: Array[String]=["Attack","Utility","Synergy","Max","Max_Synergy"]
 const SETS={"Attack":["Nd_Skill_01","Nd_Skill_02","Nd_Skill_03","Nd_Skill_04","Nd_Skill_05"],"Utility":["Nd_Skill_01","Nd_Skill_02","Nd_Skill_03"],"Synergy":["Nd_Skill"]}
+## The frames a slot of the set can ever show.
+const STATES={"Attack":["Attack","Max"],"Utility":["Utility","Max"],"Synergy":["Synergy","Max_Synergy"]}
 const PANELS={"Attack":"Panel","Utility":"Panel_Orim_SkillSet_B","Synergy":"Panel_Orim_SkillSet_C"}
 const PICTURE="Panel_Slot/Common_Slot/Sp_IconSample"
 
@@ -47,8 +49,9 @@ static func slot_spec(slot: String, type: String, level: int, at_max: bool, capt
 	return spec
 
 ## Spec of Hud_Orim_SkillSlotGroup for the owned skills, in their own order.
-## `pictures` receives node suffix -> SpellClass ID.
-static func group_spec(skills: Array, pictures: Dictionary) -> Dictionary:
+## `pictures` receives node suffix -> SpellClass ID. `lasting`: every state of a
+## slot has its nodes, so that change_group can show another one.
+static func group_spec(skills: Array, pictures: Dictionary, lasting: bool=false) -> Dictionary:
 	var spec: Dictionary={}
 	var held: Dictionary={}
 	for skill: Dictionary in skills:
@@ -63,13 +66,64 @@ static func group_spec(skills: Array, pictures: Dictionary) -> Dictionary:
 			var at_max: bool=bool(view.get("max",false))
 			var frame: String="" if skill.is_empty() else frame_of(type,at_max)
 			for name: String in FRAMES:
-				spec[key+"/Nd_Skill_"+name]=only(name==frame)
+				var possible: bool=lasting and name in STATES[type]
+				spec[key+"/Nd_Skill_"+name]={"visible":name==frame} if possible else only(name==frame)
+				if possible:spec[key+"/Nd_Skill_"+name+"/Label_Level"]={"role":"source_text","text":""}
 				if name==frame:spec[key+"/Nd_Skill_"+name+"/Label_Level"]={"role":"source_text","text":level_text(int(skill.level),at_max)}
 			if not skill.is_empty():pictures[key+"/"+PICTURE]=int(view.get("spell",0))
 	var synergy: bool=held.has("Synergy")
-	spec["Panel_Orim_SkillSet_C/Nd_Skill_Off"]=only(not synergy)
-	spec["Panel_Orim_SkillSet_C/Nd_Skill"]=only(synergy)
+	spec["Panel_Orim_SkillSet_C/Nd_Skill_Off"]={"visible":not synergy} if lasting else only(not synergy)
+	spec["Panel_Orim_SkillSet_C/Nd_Skill"]={"visible":synergy} if lasting else only(synergy)
 	return spec
+
+## Shows `skills` in the group mounted for `shown` (group_spec lasting): only a
+## slot whose skill, level or frame changed is written. False: build it again.
+static func change_group(root: Node2D, out: Dictionary, shown: Array, skills: Array, still: bool) -> bool:
+	var before: Dictionary=_placed(shown)
+	var after: Dictionary=_placed(skills)
+	for type: String in SETS:
+		for index: int in (SETS[type] as Array).size():
+			var key: String="Orim_SkillSlot_%s/%s" % [TYPES[type][1],_node_path(type,index)]
+			var old: Dictionary=before.get(key,{})
+			var now: Dictionary=after.get(key,{})
+			if _state(old)==_state(now):continue
+			var frame: String="" if now.is_empty() else frame_of(type,bool(now.view.max))
+			for name: String in STATES[type]:
+				var node: Dictionary=NamedTree.locate(root,out,key+"/Nd_Skill_"+name)
+				if not node.get("ok",false) or not node.player.set_bound_visible(node.offset,name==frame).get("ok",false):return false
+			if frame.is_empty():
+				var empty: Dictionary=NamedTree.locate(root,out,key+"/"+PICTURE)
+				if empty.get("ok",false):empty.player.set_bound_visible(empty.offset,false)
+				continue
+			var label: Dictionary=NamedTree.locate(root,out,key+"/Nd_Skill_"+frame+"/Label_Level")
+			if not label.get("ok",false) or not label.player.set_bound_text(label.offset,level_text(int(now.level),bool(now.view.max))).get("ok",false):return false
+			if int(now.view.spell)!=int(old.get("view",{}).get("spell",0)):show_picture(root,out,key+"/"+PICTURE,int(now.view.spell))
+			if not still and bool(now.view.max):
+				var slot: Dictionary=NamedTree.locate(root,out,key)
+				if slot.get("ok",false):slot.player.play("Fx_Max_Synergy_Loop" if type=="Synergy" else "Fx_Max_Loop",true)
+	var had: bool=shown.any(func(skill: Dictionary) -> bool:return str(skill.type)=="Synergy")
+	var has: bool=skills.any(func(skill: Dictionary) -> bool:return str(skill.type)=="Synergy")
+	if had==has:return true
+	for part: Array in [["Nd_Skill_Off",not has],["Nd_Skill",has]]:
+		var node: Dictionary=NamedTree.locate(root,out,"Panel_Orim_SkillSet_C/"+str(part[0]))
+		if not node.get("ok",false) or not node.player.set_bound_visible(node.offset,part[1]).get("ok",false):return false
+		if part[0]=="Nd_Skill_Off" and has:node.player.stop()
+		elif part[0]=="Nd_Skill_Off" and not still:node.player.play("Fx_Loop",true)
+	return true
+
+## slot path -> the skill in it.
+static func _placed(skills: Array) -> Dictionary:
+	var placed: Dictionary={}
+	var counts: Dictionary={}
+	for skill: Dictionary in skills:
+		var type: String=str(skill.type)
+		var index: int=int(counts.get(type,0))
+		counts[type]=index+1
+		if SETS.has(type) and index<(SETS[type] as Array).size():placed["Orim_SkillSlot_%s/%s" % [TYPES[type][1],_node_path(type,index)]]=skill
+	return placed
+
+static func _state(skill: Dictionary) -> Array:
+	return [] if skill.is_empty() else [skill.group,skill.level,skill.view.max]
 
 static func _node_path(type: String, index: int) -> String:
 	return "%s/%s/Panel_Slot/Orim_SkillSlot/Panel_OrimSlot" % [PANELS[type],SETS[type][index]]

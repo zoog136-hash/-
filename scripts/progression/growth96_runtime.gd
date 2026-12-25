@@ -2,6 +2,12 @@ extends RefCounted
 ## Manual source rewards and item-consuming registration use the whole-save writer.
 const Source = preload("res://scripts/progression/growth96_source.gd")
 const SAVE_KEY := "growth96"
+## 영웅/전설/신화의 증표: rewards the item collections and crafts name by their
+## original ItemClass, so they are paid as that item. A growth key ("m523-growth-
+## item:<ID>") is one neither of them reads.
+const MEDALS: Array[int] = [95954, 123383, 146432, 245738, 328274]
+const SUPPLY = preload("res://scripts/loot/patch523_item_inventory.gd")
+const STACK = preload("res://scripts/loot/current523_native_stack.gd")
 var source = Source.new()
 var world
 var state: Dictionary = fresh()
@@ -11,7 +17,7 @@ var busy := false
 var totals: Dictionary = {}
 
 static func fresh() -> Dictionary:
-	return {"schema":1,"revision":0,"claims":{},"point_versions":{},"registrations":{},"policy":"latest_available","effects_policy":"source_only"}
+	return {"schema":1,"revision":0,"claims":{},"point_versions":{},"registrations":{},"policy":"latest_available","effects_policy":"twilight_estimates"}
 
 static func integer(value: Variant, minimum: int = 0, maximum: int = 1000000000) -> bool:
 	return (value is int or value is float) and is_finite(float(value)) and value == floor(value) and value >= minimum and value <= maximum
@@ -103,9 +109,14 @@ func check_load(data: Dictionary) -> String:
 
 func restore(value: Dictionary) -> void:
 	state = value.duplicate(true)
-	if not state.has("effects_policy"): state.effects_policy = "source_only"
 	problem = ""; save_blocked = not source.ready and not state.registrations.is_empty()
 	_rebuild()
+
+## A completed collection gives its effects at once, as the original does. The
+## saved "source_only" was the default until 2026-12-24, so on its own it is not
+## a choice; the player's own choice of it is marked (effects_policy_chosen).
+func effects_policy() -> String:
+	return "source_only" if state.get("effects_policy", "") == "source_only" and state.get("effects_policy_chosen") == true else "twilight_estimates"
 
 func fail(message: String) -> Dictionary:
 	return {"ok":false,"message":message,"revision":int(state.revision)}
@@ -197,13 +208,17 @@ func execute(action: String, id: String, expected_revision: int) -> Dictionary:
 	busy = true
 	var next: Dictionary = state.duplicate(true)
 	var inventory: Dictionary = world.inventory.duplicate(true)
+	var medals: Array = []
 	if action == "policy": next.policy = id
-	elif action == "effects_policy": next.effects_policy = id
+	elif action == "effects_policy":
+		next.effects_policy = id
+		next.effects_policy_chosen = true
 	elif action == "claim":
 		for rid: String in offer.ids:
 			var row: Dictionary = source.rewards[rid]
 			var key := Source.item_key(int(row.RewardClassID))
-			inventory[key] = int(inventory.get(key,0)) + int(row.Amount)
+			if int(row.RewardClassID) in MEDALS and world.has_method("_catalog_item_from_source_id"): medals.append(_medal_grant(int(row.RewardClassID),int(row.Amount)))
+			else: inventory[key] = int(inventory.get(key,0)) + int(row.Amount)
 			next.claims[rid] = {"point_id":id,"version":int(row.version),"item_id":int(row.RewardClassID),"amount":int(row.Amount)}
 			next.point_versions[id] = int(row.version)
 	elif action == "register":
@@ -214,12 +229,48 @@ func execute(action: String, id: String, expected_revision: int) -> Dictionary:
 	next.revision += 1
 	var error := validate(next)
 	if not error.is_empty(): busy = false; return fail(error)
-	var result: Error = world._save_game(true,{"growth96":next,"inventory":inventory})
+	var changes: Dictionary = {"growth96":next,"inventory":inventory}
+	if not medals.is_empty():
+		var staged: Dictionary = _stage_medals(inventory,medals)
+		if not staged.get("ok",false): busy = false; return fail(str(staged.get("error","증표를 받지 못했습니다")) + " · 수령하지 않았습니다.")
+		inventory = staged.overrides.inventory
+		changes.merge({"inventory":inventory,"item_instances":staged.overrides.item_instances},true)
+	var result: Error = world._save_game(true,changes)
 	if result != OK: busy = false; return fail("저장하지 못했습니다. 아이템은 그대로 있습니다.")
 	state = next; world.inventory = inventory
+	if changes.has("item_instances"): world.item_instances = changes.item_instances
 	_rebuild(); world._invalidate_equipment_static(); world._update_hud()
 	busy = false
 	return {"ok":true,"message":"적용했습니다.","revision":int(state.revision)}
+
+static func _medal_grant(id: int, amount: int) -> Dictionary:
+	return {"item_class_id":id,"amount":amount,"bless_raw":1,"enchant":0}
+
+## `inventory` with the medals added as original stacks (the shared supplier).
+func _stage_medals(inventory: Dictionary, grants: Array) -> Dictionary:
+	var view = STACK.SupplierView.new()
+	view.host = world; view.inventory = inventory; view.item_instances = world.item_instances; view.gold = world.gold
+	var staged: Dictionary = SUPPLY.stage(view,grants,{"kind":"growth96_level_reward"})
+	view.free()
+	return staged
+
+## Medals an older save still keeps under their growth key become the original
+## item, one for one. Called while a save is loaded; the next save writes it.
+func deliver_held_medals() -> void:
+	if world == null or save_blocked or not source.ready: return
+	var inventory: Dictionary = world.inventory.duplicate()
+	var grants: Array = []
+	for id: int in MEDALS:
+		var key: String = Source.item_key(id)
+		var count: Variant = inventory.get(key,0)
+		if not integer(count,1,mini(1000000000,proven_reward_amount(id))): continue
+		inventory.erase(key)
+		grants.append(_medal_grant(id,int(count)))
+	if grants.is_empty(): return
+	var staged: Dictionary = _stage_medals(inventory,grants)
+	if not staged.get("ok",false): return
+	world.inventory = staged.overrides.inventory
+	world.item_instances = staged.overrides.item_instances
 
 func _rebuild() -> void:
 	totals.clear()
@@ -231,8 +282,8 @@ func _rebuild() -> void:
 		if not complete: continue
 		for effect: Dictionary in row.effects:
 			var key: String = str({"MeleeHit":"melee_hit:flat","RangeHit":"ranged_hit:flat","MagicHit":"magic_hit:flat","PVPMeleeAdditionDamage":"pvp_melee_damage:flat","PVPRangeAdditionDamage":"pvp_ranged_damage:flat","PVPMagicAdditionDamage":"pvp_magic_damage:flat","CriticalMeleeDamage":"melee_critical_damage:flat","CriticalRangeDamage":"ranged_critical_damage:flat","CriticalMagicDamage":"magic_critical_damage:flat"}.get(effect.name,""))
-			if key.is_empty() and state.get("effects_policy","source_only") == "twilight_estimates":
-				key = str({"ResistIgnoreDamageReductionPercent":"local_reduction_efficiency:percent","IgnoreMeleeDamageReductionPercent":"local_melee_ignore:percent","IgnoreRangeDamageReductionPercent":"local_ranged_ignore:percent","IgnoreMagicDamageReductionPercent":"local_magic_ignore:percent","IgnorePVPDamageReductionPercent":"pvp_reduction_ignore:percent","PVPPierceDamageReductionPercent":"pvp_reduction_ignore:percent","HitSpecialResistanceScale":"local_status_scale:percent"}.get(effect.name,""))
+			if key.is_empty() and effects_policy() == "twilight_estimates":
+				key = str({"ResistIgnoreDamageReductionPercent":"local_reduction_efficiency:percent","IgnoreMeleeDamageReductionPercent":"local_melee_ignore:percent","IgnoreRangeDamageReductionPercent":"local_ranged_ignore:percent","IgnoreMagicDamageReductionPercent":"local_magic_ignore:percent","IgnorePVPDamageReductionPercent":"pvp_reduction_ignore:percent","PVPPierceDamageReductionPercent":"pvp_damage_amplification:percent","HitSpecialResistanceScale":"local_status_scale:percent"}.get(effect.name,""))
 			if not key.is_empty(): totals[key] = float(totals.get(key,0)) + float(effect.value)
 
 func bonus(key: String) -> float:
@@ -250,7 +301,7 @@ func payable_rewards(point: String) -> Array:
 		return not Source.is_test_item(source.items.get(Source.sid(source.rewards[id].RewardClassID),{})))
 
 func snapshot() -> Dictionary:
-	var out: Dictionary = {"ready":source.ready,"problem":problem if not problem.is_empty() else source.problem,"revision":int(state.revision),"level":int(world.level),"percent":float(world.experience)*100.0/maxi(1,int(world.exp_need)),"policy":state.policy,"effects_policy":state.get("effects_policy","source_only"),"points":[],"collections":[],"token_name":"유일의 증표 I","token_count":int(world.inventory.get(Source.item_key(Source.TOKEN),0))}
+	var out: Dictionary = {"ready":source.ready,"problem":problem if not problem.is_empty() else source.problem,"revision":int(state.revision),"level":int(world.level),"percent":float(world.experience)*100.0/maxi(1,int(world.exp_need)),"policy":state.policy,"effects_policy":effects_policy(),"points":[],"collections":[],"token_name":"유일의 증표 I","token_count":int(world.inventory.get(Source.item_key(Source.TOKEN),0))}
 	var all_points: Array = source.points.values()
 	all_points.sort_custom(func(a: Dictionary,b: Dictionary) -> bool:return int(a.Level)*100+int(a.Percent)<int(b.Level)*100+int(b.Percent))
 	for row: Dictionary in all_points:

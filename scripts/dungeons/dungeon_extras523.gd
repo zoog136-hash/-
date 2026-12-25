@@ -248,5 +248,6 @@ func orim_chapter_story(chapter: int) -> Dictionary:
 	var row: Dictionary = _chapter_row(chapter)
 	if row.is_empty() or chapter <= 0: return {}
 	var text: String = str(SOURCE.row("DescData_Korean", int(row.get("StoryDescID",0))).get("Description",""))
-	var unlocked: bool = chapter == 1 or state.orim_clears.has("%d:normal" % (chapter - 1))
+	# An open chapter's, and what a recorded clear had already opened.
+	var unlocked: bool = chapter <= world.dungeon_play.orim_open_chapter() or state.orim_clears.has("%d:normal" % (chapter - 1))
 	return {"title":str(row.get("StageName","")),"text":text,"unlocked":unlocked}

@@ -225,7 +225,6 @@ func _automatic() -> void:
 	world._index_catalog_item_sources()
 	if not check(SUPPLY.commit(world, [{"item_class_id":int(hero.source_item_class_id), "amount":1, "bless_raw":1, "enchant":0}, {"item_class_id":BOOTS, "amount":1, "bless_raw":1, "enchant":0}], {"kind":"shop_points_test", "initial_level_origin":"twilight_debug_default_zero"}), "stock: " + str(world.hud.message_label.text)): return
 	await _save_worker()
-	for item: String in [hero_name, boots_name]: world.loot_catalog.by_name[item] = world._find_catalog_item_record(item)
 	var piece: String = _ids(hero_name)[0]
 	var boot: String = _ids(boots_name)[0]
 	var row: Dictionary = {"name":hero_name, "instance_id":piece}

@@ -76,6 +76,9 @@ func _init() -> void:
 
 func _notification(what: int) -> void:
 	if what==NOTIFICATION_PREDELETE and not _page_leases.is_empty():
+		# The engine empties the cache's script first when the game quits with a
+		# pack still held; its pages are gone with it.
+		if not (PAGE_CACHE as Object).has_method(&"release"):return
 		PAGE_CACHE.release(_lease_owner,_page_leases.values())
 		_page_leases.clear()
 

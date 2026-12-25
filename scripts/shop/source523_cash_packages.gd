@@ -17,6 +17,7 @@ const ITEM_INVENTORY = preload("res://scripts/loot/patch523_item_inventory.gd")
 const LEGACY_REFS = preload("res://scripts/loot/legacy_item_migration523.gd")
 const EXACT_GRANT = preload("res://scripts/loot/exact523_grant_key.gd")
 const ITEM_EFFECTS = preload("res://scripts/loot/source523_item_effects.gd")
+const ORIGINAL_USES = preload("res://scripts/loot/original_item_uses523.gd")
 const ENCHANT_BOOK = preload("res://scripts/crafting/patch523_enhance_source_book.gd")
 const ADVANCED_POWDER_ID: int = 117544
 const MASTERY_TICKET_ID: int = 184652
@@ -497,6 +498,9 @@ static func _native_supply_matches(world, item_id: int, record: Dictionary) -> b
 	# 빛나는 장비 강화 주문서 #320802 left that list (user decision 2026-12-20)
 	# and is given here as its original stack.
 	if supply == "storage" and not BOX_REMOVED.item(item_id) and ENCHANT_BOOK.declares_scroll(record): return _native_variant_matches(world, record)
+	# Items used through original_item_uses523 (그랑카인의 신탁서 #352344):
+	# it takes their original stack only.
+	if supply == "storage" and not BOX_REMOVED.item(item_id) and not ORIGINAL_USES.profile(record).is_empty(): return _native_variant_matches(world, record)
 	if supply.is_empty() or (supply == "storage" and not item_id in [ADVANCED_POWDER_ID, KNIGHT_TOKEN_ID] and not item_id in ITEM_INVENTORY.SHARED_SHOP_MATERIAL_IDS): return false
 	return _native_variant_matches(world, record)
 
@@ -915,7 +919,14 @@ static func _eligible(entry: Dictionary, class_id: int, select: bool) -> bool:
 	if select: return int(entry.class_id) == 0 or int(entry.class_id) == class_id
 	return int(entry.limit_class) == ALL_CLASSES or int(entry.limit_class) == class_id
 
-## The rewards one opening of a bag yields for the player's class.
+## LuckyBagEntityView.Probability is out of this many.
+const WHOLE_CHANCE: int = 10000000
+
+## The rewards one opening of a bag yields for the player's class. The random
+## rows of 켄트 성의 전리품 add up to 5%: the rest gives only the fixed rows (user
+## decision 2026-12-24, as box_original_chance523 for the boxes monsters drop).
+## A box that only lacks removed rows still draws over the rows it has, and so
+## does one without a fixed row (none is sold): its opening always gives.
 static func roll_bag(spec: Dictionary, class_id: int, random: RandomNumberGenerator) -> Dictionary:
 	var rewards: Array = []
 	var weighted: Array = []
@@ -928,6 +939,11 @@ static func roll_bag(spec: Dictionary, class_id: int, random: RandomNumberGenera
 		elif int(entry.probability) > 0:
 			weighted.append(entry)
 			total += int(entry.probability)
+	if not weighted.is_empty() and not rewards.is_empty():
+		var original: int = total
+		for entry: Dictionary in spec.get("removed_entries", []):
+			if not entry.given and _eligible(entry, class_id, false): original += int(entry.probability)
+		if original < WHOLE_CHANCE: total = WHOLE_CHANCE
 	if not weighted.is_empty():
 		var pick: int = random.randi_range(1, total)
 		for entry: Dictionary in weighted:

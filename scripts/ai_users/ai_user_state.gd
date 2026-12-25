@@ -20,6 +20,8 @@ const PLAYER := "player"
 const PLAYER_CLAN := "player_clan"
 const RANKING := preload("res://scripts/ai_users/pvp_ranking.gd")
 const RANKING_KEY := "pvp_rank"
+const EXP_RANKING := preload("res://scripts/ai_users/exp_ranking.gd")
+const EXP_RANKING_KEY := "exp_rank"
 const RANK_USERS := preload("res://scripts/ai_users/rank_users.gd")
 const RANK_USERS_KEY := "rank_users"
 
@@ -33,6 +35,12 @@ var fights: Dictionary = {}
 ## Runtime only: victim -> {attacker: [damage, unix time of the last hit]}.
 var damage: Dictionary = {}
 var ranking := RANKING.new()
+## The 랭킹 window: experience, once a day.
+var exp_ranking := EXP_RANKING.new()
+## Set when the daily refresh is due (ai_user_service takes it).
+var exp_ranking_due: bool = false
+## The last refresh changed the player's own bonuses.
+var exp_ranking_changed: bool = false
 ## AI users who exist only in the PVP 랭킹 (never in state.roster).
 var rank_users := RANK_USERS.new()
 ## Set by ai_user_service: the player's level for the start score.
@@ -72,6 +80,10 @@ func reset() -> void:
 	damage.clear()
 	ranking.rules = rules().get("ranking", {})
 	ranking.reset()
+	exp_ranking.rules = rules().get("exp_ranking", {})
+	exp_ranking.reset()
+	exp_ranking_due = false
+	ranking.exp_ranking = exp_ranking
 	rank_users.reset()
 
 func now() -> int:
@@ -84,6 +96,8 @@ func export_state() -> Dictionary:
 	var saved: Dictionary = state.duplicate(true)
 	var ranked: Dictionary = ranking.export_state()
 	if not ranked.is_empty(): saved[RANKING_KEY] = ranked
+	var levels: Dictionary = exp_ranking.export_state()
+	if not levels.is_empty(): saved[EXP_RANKING_KEY] = levels
 	var others: Dictionary = rank_users.export_state()
 	if not others.is_empty(): saved[RANK_USERS_KEY] = others
 	return saved
@@ -133,11 +147,14 @@ func import_state(raw: Variant) -> void:
 				var entry: Dictionary = raw_entry
 				state.pvp_book.append({"at":maxi(0,int(_number(entry.get("at"),0))),"kind":str(entry.kind),"id":str(entry.id),"name":str(entry.get("name","")),
 					"class_id":str(entry.get("class_id","")),"level":clampi(int(_number(entry.get("level"),1)),1,99),"clan":str(entry.get("clan",""))})
+				if str(entry.kind) == "death": set_revenge_used(state.pvp_book[-1], revenge_used(entry))
 		while state.pvp_book.size() > BOOK_LIMIT: state.pvp_book.pop_front()
 	for key: Variant in state.requests.keys():
 		if not state.roster.has(key): state.requests.erase(key)
 	rank_users.import_state(data.get(RANK_USERS_KEY), self)
-	ranking.import_state(data.get(RANKING_KEY), rank_users.users.merged(state.roster))
+	var everyone: Dictionary = rank_users.users.merged(state.roster)
+	ranking.import_state(data.get(RANKING_KEY), everyone)
+	exp_ranking.import_state(data.get(EXP_RANKING_KEY), everyone)
 	ranking_changed = ranking.advance(now())
 	_prune_expired()
 
@@ -292,6 +309,7 @@ func tick(delta: float) -> void:
 	if _ranking_clock >= 1.0:
 		_ranking_clock = 0.0
 		refresh_ranking()
+		if exp_ranking.due(now()): exp_ranking_due = true
 
 ## The weekly boundary and the due sort (once a second, and when the PVP북
 ## opens). Nothing is read while nobody has a score or a held rank.
@@ -300,6 +318,25 @@ func refresh_ranking() -> void:
 	if not ranking.available(): return
 	if ranking.advance(now()): ranking_changed = true
 	ranking.refresh(now())
+
+## Original ClassID of the AI users' classes, for the class boards of the 랭킹.
+const CLASS_IDS := {"knight":1, "elf":2, "wizard":3, "darkelf":4, "prince":8}
+
+## The daily 랭킹 refresh over the population of the PVP 랭킹. The experience
+## numbers of the player and the AI users are not comparable: level, then the
+## share of the next level's experience. Waits (false) while there is nobody yet.
+func publish_exp_ranking(player_class: int, player_share: float) -> bool:
+	exp_ranking_due = false
+	if state.roster.is_empty() or rank_users.users.is_empty(): return false
+	var entries: Array = [[PLAYER, player_class, player_level, clampf(player_share, 0.0, 1.0)]]
+	for id: String in state.roster:
+		var who: Dictionary = state.roster[id]
+		entries.append([id, int(CLASS_IDS.get(who.class_id, 0)), int(who.level), clampf(float(who.exp) / exp_need(int(who.level)), 0.0, 1.0)])
+	for id: String in rank_users.users:
+		var who: Dictionary = rank_users.users[id]
+		entries.append([id, int(CLASS_IDS.get(who.class_id, 0)), int(who.level), rank_users.exp_share(id)])
+	exp_ranking_changed = exp_ranking.refresh(now(), entries)
+	return true
 
 # ---------------------------------------------------------------- relations
 
@@ -498,23 +535,57 @@ func pvp_records() -> Array:
 	result.reverse()
 	return result
 
-## PvP 도감 복수 대상: AI users the player holds a grudge against (killed by
-## them, grudge.kill_seconds), soonest expiry last, with the latest death record.
+## 복수 이동 of a death record: optional key, absent while unused.
+const REVENGE_USED := "revenge_used"
+
+## 다이아 of the first, second, ... use; their number is the limit.
+static func revenge_costs() -> Array:
+	return (rule("revenge","costs",[10, 20, 30]) as Array).map(func(cost: Variant) -> int: return int(cost))
+
+static func revenge_used(record: Dictionary) -> int:
+	return clampi(int(_number(record.get(REVENGE_USED), 0)), 0, revenge_costs().size())
+
+static func set_revenge_used(record: Dictionary, used: int) -> void:
+	if used > 0: record[REVENGE_USED] = used
+	else: record.erase(REVENGE_USED)
+
+## A death can be avenged for 12 hours. One that lies in the future (a clock set
+## back) waits until the clock has reached it again.
+func _revenge_open(record: Dictionary) -> bool:
+	var age: int = now() - int(record.at)
+	return str(record.kind) == "death" and age >= 0 and age < int(rule("revenge","window_seconds",43200))
+
+## The player's open death to `id` at `at` in the book itself, or {}.
+func revenge_record(id: String, at: int) -> Dictionary:
+	for record: Dictionary in state.pvp_book:
+		if str(record.id) == id and int(record.at) == at and _revenge_open(record): return record
+	return {}
+
+## PvP 도감 복수 대상, newest first: every death of the last 12 hours to an AI
+## user ("used" of "limit"), and who else the player holds a grudge against
+## (grudge.kill_seconds) without such a record ("limit" 0).
 func revenge_targets() -> Array:
 	var result: Array = []
+	var listed: Dictionary = {}
+	for record: Dictionary in state.pvp_book:
+		if not state.roster.has(record.id) or not _revenge_open(record): continue
+		listed[record.id] = true
+		result.append(_revenge_row(str(record.id), int(record.at), revenge_used(record), revenge_costs().size()))
 	var t: int = now()
 	for key: String in state.grudges:
-		if not key.begins_with(PLAYER + ">") or int(state.grudges[key]) <= t: continue
 		var id: String = key.trim_prefix(PLAYER + ">")
-		if not state.roster.has(id): continue
+		if not key.begins_with(PLAYER + ">") or int(state.grudges[key]) <= t or listed.has(id) or not state.roster.has(id): continue
 		var last: Dictionary = {}
 		for entry: Dictionary in state.pvp_book:
 			if str(entry.id) == id and str(entry.kind) == "death": last = entry
-		var who: Dictionary = member(id)
-		result.append({"id":id,"name":str(who.get("name","")),"class_id":str(who.get("class_id","")),"level":int(who.get("level",1)),
-			"clan":clan_of(id),"until":int(state.grudges[key]),"at":int(last.get("at",maxi(0,int(state.grudges[key]) - int(rule("grudge","kill_seconds",1800.0)))))})
+		result.append(_revenge_row(id, int(last.get("at",maxi(0,int(state.grudges[key]) - int(rule("grudge","kill_seconds",1800.0))))), 0, 0))
 	result.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return int(a.at) > int(b.at))
 	return result
+
+func _revenge_row(id: String, at: int, used: int, limit: int) -> Dictionary:
+	var who: Dictionary = member(id)
+	return {"id":id,"name":str(who.get("name","")),"class_id":str(who.get("class_id","")),"level":int(who.get("level",1)),
+		"clan":clan_of(id),"until":int(state.grudges.get(PLAYER + ">" + id, 0)),"at":at,"used":used,"limit":limit}
 
 func declare_war(clan: String, enabled: bool) -> bool:
 	if clan_record(clan).is_empty(): return false

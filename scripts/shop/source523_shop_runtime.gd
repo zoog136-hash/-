@@ -21,6 +21,7 @@ const EXACT_GRANT = preload("res://scripts/loot/exact523_grant_key.gd")
 const TownNpcInputs = preload("res://scripts/npc/source523_town_npc_inputs.gd")
 const GENERAL_STORE_TITLE: String = "잡화상인"
 const ITEM_CLASS_MISMATCH: String = "원본 아이템 직업 조건 불일치"
+const DragonJade = preload("res://scripts/shop/dragon_jade523.gd")
 const NpcResets = preload("res://scripts/shop/source523_npc_resets.gd")
 const Exact=preload("res://scripts/equipment523/native_catalog.gd")
 const Dummy=preload("res://scripts/quests/source_dummy523.gd")
@@ -280,6 +281,7 @@ func bind_source(source, during_boot: bool = false) -> void:
 	npc_definitions.configure(catalog)
 	_bindings.merge(_clan_merchant_goods())
 	if during_boot: BOOT_LOG.end("shop_npc_bind", npc_started)
+	if not catalog.record("ItemClass", DragonJade.ITEM).is_empty(): _bindings.merge(DragonJade.bindings(), true)
 	# A box the removal emptied (user decision 2026-12-08) is not sold through
 	# any other binding of its ItemClass either (e.g. its Inven name row).
 	for emptied: int in CashPackages.BOX_REMOVED.EMPTIED_BOXES:
@@ -710,7 +712,7 @@ func _resolve(token: Dictionary, giving: bool, inventory: Dictionary, gold: int,
 		if RETIRED_ITEMS.item(token.class_id):return fail(RETIRED_ITEMS.REASON)
 		var original: Dictionary=catalog.record("ItemClass",int(token.class_id))
 		var package: bool=giving and original.get("TestItem",false) and CashPackages.is_package(int(token.class_id))
-		if original.is_empty() or (original.get("TestItem",false) and not package) or not Dummy.item_evidence(original).is_empty():return fail("미확인·시험·원본 더미 품목은 상점 지급·차감 연결에서 제외")
+		if original.is_empty() or (original.get("TestItem",false) and not package and not (giving and DragonJade.gives(int(token.class_id)))) or not Dummy.item_evidence(original).is_empty():return fail("미확인·시험·원본 더미 품목은 상점 지급·차감 연결에서 제외")
 		if PERIOD.MAP.has(int(token.class_id)) or (giving and PERIOD.TARGETS.has(int(token.class_id))):
 			var consolidated: Dictionary = _native_supply_binding(int(token.class_id),1)
 			if consolidated.is_empty() or (not giving and consolidated.record.get("type")=="문양 재료"):
@@ -794,14 +796,16 @@ func _products(offer: Dictionary, quantity: int) -> Dictionary:
 			# opens through source523_cash_packages; its internal name carries the
 			# client's BM deletion note, which offline TWILIGHT keeps.
 			var package: bool = CashPackages.is_package(int(token.class_id)) and _bindings.has("4:%d" % int(token.class_id))
-			if identity.get("excluded") == true and not package: return fail("원본 아이템 선언으로 제외된 상품입니다")
+			# The live 용옥 offer sells a row marked TestItem (dragon_jade523.gd).
+			var jade: bool = DragonJade.gives(int(token.class_id), int(offer.purchase.get("ID", 0)))
+			if identity.get("excluded") == true and not package and not jade: return fail("원본 아이템 선언으로 제외된 상품입니다")
 			source_items[str(int(token.class_id))] = identity
 			var item: Dictionary = catalog.record("ItemClass", int(token.class_id))
 			var original_name: String = str(item.get("Name", ""))
 			# A native 523 item (no other binding) is admitted by the 523 supplier
 			# only with a resolved lifetime; its name note is no refusal of its own.
 			var native_goods: bool = not package and not _bindings.has("4:%d" % int(token.class_id)) and not _native_supply_binding(int(token.class_id), 1).is_empty()
-			if (item.get("TestItem", false) and not package) or (not package and not native_goods and (original_name.contains("삭제") or original_name.contains("기간") or original_name.contains("이벤트"))):
+			if (item.get("TestItem", false) and not package and not jade) or (not package and not native_goods and (original_name.contains("삭제") or original_name.contains("기간") or original_name.contains("이벤트"))):
 				return fail("테스트·기간제 상품의 사용·만료 조건 미확인")
 		var resolved: Dictionary = _resolve(token, true, world.inventory, int(world.gold))
 		if not resolved.ok: return resolved
@@ -1231,8 +1235,14 @@ func book_own_skill_problem(item_id: int) -> String:
 	if skill.get("id") != skill_id or catalog.original_spell_bound(skill): return ""
 	return preload("res://scripts/skills/current_official_skills.gd").blocked_reason(skill)
 
+## Goods not listed or sold: the item does nothing in this game (decision
+## 2026-12-24). MerchantGoods ID → why. An item already owned stays.
+const HIDDEN_USELESS_GOODS: Dictionary = {
+	51991:"마리엘라의 축복 #344221: underwater breathing, and there is no drowning rule",
+}
 func merchant_class_problem(sale: Dictionary, item: Dictionary) -> String:
 	if sale.get("DialogActionTypeID") != 1: return ""
+	if HIDDEN_USELESS_GOODS.has(int(sale.get("ID", 0))): return RETIRED_ITEMS.REASON
 	var merchant_id: int = int(sale.get("MerchantsID", 0))
 	var item_id: int = int(sale.get("ItemClassID", 0))
 	var book: bool = item.get("CategoryID") == SkillBooks.BOOK_CATEGORY_ID
