@@ -482,8 +482,7 @@ func quote(id: String, kind: String, mode: String) -> Dictionary:
 	if kind == "item":
 		var physical: Dictionary = entry.item.physical
 		if ownership({"item_instances":world.item_instances,"warehouse":world.warehouse.snapshot(),"equipment_collections":world.equipment_collections.export_state(),"ground_drops":world._ground_drops_snapshot()}).has(str(entry.item.id)): return fail("같은 물리 장비 ID가 이미 존재합니다")
-		var weight: int = int(world.item_weight_index.get(str(physical.name),3))
-		if world._inventory_total_weight()+weight > world._carrying_capacity(): return fail("소지품 무게가 초과됩니다")
+		if preload("res://scripts/loot/carried_weight523.gd").over(world,world.inventory,{str(physical.name):1}): return fail("소지품 무게가 초과됩니다")
 	var out: Dictionary = {"ok":true,"id":id,"kind":kind,"mode":mode,"cost":cost,"revision":state.revision,"age":age,"certificate":certificate,"message":""}
 	if kind == "exp": out.merge({"lost":int(entry.exp),"restored":restored_experience(int(entry.exp),mode)})
 	return out
