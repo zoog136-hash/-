@@ -390,6 +390,9 @@ static func _unavailable(detail: String = "") -> String:
 	if not detail.is_empty() and preload("res://scripts/boot/build_flags.gd").developer_ui(): return detail
 	return _original("UIErrorTextData_Korean",16572,"지금은 이용할 수 없습니다.")
 
+func _points_short(need: int) -> String:
+	return _original("UITextData_Korean",43094,"축복 포인트가 부족합니다.")+" (필요 %s / 보유 %s)" % [_number(need),_number(int(state.points))]
+
 static func _number(value: int) -> String:
 	return preload("res://scripts/ui/renewal_theme.gd").number_text(value)
 
@@ -417,7 +420,7 @@ func quote(action: String, id: String = "", count: int = 1) -> Dictionary:
 	var transaction_day: int = -1
 	if action in ["save_emblem","restore_emblem"]:
 		var offer: Dictionary=history.quote(action,id)
-		if offer.ok and int(offer.points)>int(state.points):return fail("축복 포인트 부족 · 필요 %d / 보유 %d" % [int(offer.points),int(state.points)])
+		if offer.ok and int(offer.points)>int(state.points):return fail(_points_short(int(offer.points)))
 		return offer
 	match action:
 		"enhance":
@@ -585,9 +588,10 @@ func quote(action: String, id: String = "", count: int = 1) -> Dictionary:
 				text = _original("UITextData_Korean",45784,"대표 수호성 지정")
 		_: return fail("지원하지 않는 요청")
 	if world == null: return fail("월드 연결 없음")
-	if points > int(state.points): return fail("축복 포인트 부족 · 필요 %d / 보유 %d" % [points,int(state.points)])
+	if points > int(state.points): return fail(_points_short(points))
 	for item: String in costs:
 		if action == "guardian_cast" and int(world.inventory.get(item,0)) < int(costs[item]): return fail(REFUSAL.material(item))
+		if item == "축복의 열쇠" and int(world.inventory.get(item,0)) < int(costs[item]): return fail(_original("UITextData_Korean",59374,"축복의 열쇠가 부족합니다.")+" (필요 %s / 보유 %s)" % [_number(int(costs[item])),_number(int(world.inventory.get(item,0)))])
 		if int(world.inventory.get(item,0)) < int(costs[item]): return fail("%s 부족 · 필요 %d / 보유 %d" % [item,int(costs[item]),int(world.inventory.get(item,0))])
 	var quoted := {"ok":true,"message":text,"costs":costs,"points":points,"revision":state.revision,"gold_cost":gold_cost,"debug_gem_cost":debug_gem_cost,"consume_instance":consume_instance,"day":transaction_day}
 	if recharge_amount > 0: quoted["recharge_amount"] = recharge_amount
