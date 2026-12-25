@@ -286,15 +286,15 @@ func overheat() -> void:
 		arrange([OVERHEAT], setup[0], "fire")
 		var fits: bool = catalog.source_weapon_type_id() in group
 		var target: TwilightMonster = spawn(Vector2(40, 0))
-		for i: int in 100: attack(target, setup[1])
-		var burns: bool = float(skills.status.modifier(target, "magic_taken")) > 0.0
+		for i: int in 400: attack(target, setup[1])
+		var burns: bool = fired(str(catalog.record_for(OVERHEAT).id) + ":0") > 0
 		check(burns == fits, "%s (original type %d) heats: %s" % [setup[0], catalog.source_weapon_type_id(), burns])
 	arrange([OVERHEAT], "한손검", "fire")
 	var struck: TwilightMonster = spawn(Vector2(40, 0))
-	for i: int in 100:
+	for i: int in 400:
 		world.skill_cooldowns.clear()
 		skills.trigger("on_hit", struck, {}, skills.attack_context("ranged", false, true))
-	check(float(skills.status.modifier(struck, "magic_taken")) == 0.0, "a ranged hit never does")
+	check(skills.elf_fire.heat_of(struck) == 0, "a ranged hit never does")
 
 func shoot(name: String, target: TwilightMonster) -> Array:
 	world.selected_monster = target
@@ -302,7 +302,9 @@ func shoot(name: String, target: TwilightMonster) -> Array:
 		var before: int = target.hp
 		for i: int in 40: # until one lands
 			if target.hp < before or not check(cast(name), "%s casts: %s" % [name, said]): return
-			preload("res://tests/combat_test_clock.gd").settle(world))
+			preload("res://tests/combat_test_clock.gd").settle(world)
+			# 피닉스 with a blade dashes first; its strokes come after.
+			for step: int in 40: if skills.spell_move.busy() or skills.elf_fire.dancing(): skills.tick(0.05))
 
 func burning_weapon() -> void:
 	arrange(["버닝 웨폰"], "한손검", "fire")

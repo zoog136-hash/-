@@ -96,13 +96,13 @@ func runtime() -> void:
 		world.inventory = staged.overrides.inventory; world.item_instances = staged.overrides.item_instances
 		var spec: Dictionary = FIELDS.full(D.definition_id(str(id)).get("native_record", {})).get("source_use_spec", {})
 		var speed_before: float = world._effective_move_speed_multiplier() if world.has_method("_effective_move_speed_multiplier") else 0.0
-		var xp_before: float = world._experience_multiplier()
+		var xp_before: float = world._experience_multiplier() + world._absolute_experience_bonus()
 		var name_value: String = str(D.variant_item(D.definition_id(str(id)).get("native_record", {}), 1).name)
 		check(int(world.inventory.get(name_value, 0)) == 1, "the bag holds the granted buff item " + str(id))
 		var result: Dictionary = STACK.try_use(world, name_value)
 		var ok: bool = result.get("ok", false) and int(world.inventory.get(name_value, 0)) == 0 and spec.get("typed_effects", {}).has_all(EXAMPLES[id])
 		for key: String in spec.get("typed_effects", {}): ok = ok and world._active_item_buff_total(key) == int(spec.typed_effects[key])
-		if spec.get("typed_effects", {}).has("xp"): ok = ok and is_equal_approx(world._experience_multiplier() - xp_before, float(spec.typed_effects.xp) / 100.0)
+		if spec.get("typed_effects", {}).has("xp"): ok = ok and is_equal_approx(world._experience_multiplier() + world._absolute_experience_bonus() - xp_before, float(spec.typed_effects.xp) / 100.0)
 		used[str(id)] = {"ok":ok,"effects":spec.get("typed_effects", {}),"duration":spec.get("duration_seconds"),"reason":str(result.get("reason",""))}
 		check(ok, "using original buff item applies its table values " + str(id))
 	evidence["runtime"] = used

@@ -373,7 +373,7 @@ func test_equipped_death_stat(world, service) -> void:
 	var entry: Dictionary = service.state.records[-1]
 	check(int(entry.exp) == expected and world.experience == xp-expected and int(entry.death_stat_policy.value) == 3,"actual lethal transaction takes the base loss and persists the snapshot of the equipped Death-stat")
 	check(service.resurrect().ok,"Death-stat death restarts through same resurrection service")
-	check(service.recover(service.quote(str(entry.id),"exp","adena")).ok and world.experience == xp,"recovery returns the exact escrow")
+	check(service.recover(service.quote(str(entry.id),"exp","adena")).ok and world.experience == xp-expected+expected*70/100,"adena recovery returns 70% (UITextData_Korean 10962) of the exact escrow")
 	world._load_game(true)
 	await process_frame
 	check(service.death_stats().value == 3 and int(service._entry(str(entry.id)).death_stat_policy.value) == 3,"owned equipped stat and applied death snapshot survive reconnect")
