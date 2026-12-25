@@ -216,7 +216,7 @@ func recovery_rows(id: String) -> Array:
 
 ## The option's own sprites: Attacker… on the attacker, Target… on the one hit.
 func show(option_id: int, attacker: Node2D, target: Node2D) -> void:
-	var row: Dictionary = ROWS.option_row(option_id)
+	var row: Dictionary = _shown_option(option_id)
 	if row.is_empty() or world.get("option_awakening") == null or service._triggered_fx_hidden(true): return
 	for field: String in ["AttackerEffectSpriteID", "TargetEffectSpriteID"]:
 		var at: Node2D = attacker if field.begins_with("Attacker") else target
@@ -230,6 +230,21 @@ func show(option_id: int, attacker: Node2D, target: Node2D) -> void:
 		service.reference_hit_counts["sprite_group:%d" % group] = turn + 1
 		var preview: Variant = world.player.original_source_preview
 		if preview.notify_current_source_invoke_effect(row, "AttackerEffectSpriteGroupID", attacker.global_position, world.player.motion.facing8, {"sprite_group_turn":turn}): _note_shown(-group)
+
+## The option's row, read once (never written to): a counter shows it in the
+## very hit it stops.
+var _option_rows: Dictionary[int, Dictionary] = {}
+var _option_rows_generation: int = -1
+func _shown_option(option_id: int) -> Dictionary:
+	var generation: int = service.Catalog.SOURCE523.SOURCE_ROWS.cache_generation()
+	if generation != _option_rows_generation:
+		_option_rows.clear()
+		_option_rows_generation = generation
+	if not _option_rows.has(option_id):
+		var row: Dictionary = ROWS.option_row(option_id)
+		if row.is_empty(): return row
+		_option_rows[option_id] = row
+	return _option_rows[option_id]
 
 func _note_shown(sprite: int) -> void:
 	var key: String = "invoke_effect:%d" % sprite

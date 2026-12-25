@@ -3198,7 +3198,7 @@ func on_evaded(attacker: TwilightMonster, missed_kind: String = "") -> void:
 	for name: String in world.active_skill_buffs:
 		var base := catalog.record_for(name)
 		if base.is_empty() or not catalog.enabled(base): continue
-		var skill := catalog.resolve(base)
+		var skill := catalog._resolved_reference(base) # copied below when it fires
 		var config: Dictionary = skill.get("evade_proc", {})
 		if invokes.buff_has(str(base.id), "evade_spell"): continue # its original Evade_Spell ran above
 		if not config.is_empty() and world.rng.randf() < float(config.get("chance", 0)):
@@ -3232,6 +3232,7 @@ func counter(attacker: TwilightMonster, kind: String, amount: int) -> bool:
 	if invokes.evades_next(): return true
 	var best: Dictionary = {}
 	var best_chance: float = 0.0
+	var worn: bool = false
 	# Original Defence_CounterBarrier / IllusionCounterEvasion rows first; a
 	# skill that has them no longer uses its own local chance.
 	var original: Dictionary = invokes.best_counter(attacker, kind)
@@ -3240,11 +3241,13 @@ func counter(attacker: TwilightMonster, kind: String, amount: int) -> bool:
 		if base.is_empty() or base.mode != "counter" or not catalog.enabled(base): continue
 		if invokes.pierces_counter_magic(str(base.id)): continue
 		if invokes.buff_has(str(base.id), "counter") or invokes.buff_has(str(base.id), "illusion"): continue
-		var skill := catalog.resolve(base)
+		# Only read here: the deep copy of resolve() waits until one answers.
+		var skill := catalog._resolved_reference(base)
 		if not skill.get("counter_kinds", ["melee"]).has(kind): continue
 		if counter_chance(skill, kind) > best_chance:
 			best = skill
 			best_chance = counter_chance(skill, kind)
+			worn = true
 	_index_proc_records()
 	var candidates: Array[Dictionary] = _counter_records
 	for base: Dictionary in candidates:
@@ -3254,11 +3257,13 @@ func counter(attacker: TwilightMonster, kind: String, amount: int) -> bool:
 		if counter_chance(skill, kind) > best_chance:
 			best = skill
 			best_chance = counter_chance(skill, kind)
+			worn = false
 	var chance: float = best_chance
 	if chance > 0 and world.job_class == "광전사": chance += stat("referenceCounterBonus") / 100.0
 	if not original.is_empty() and float(original.chance) >= chance:
 		return roll_counter(world.rng, float(original.chance)) and invokes.answer(original, attacker)
 	if best.is_empty() or not roll_counter(world.rng, chance): return false
+	if worn: best = best.duplicate(true)
 	counter_depth += 1
 	_emit_fx(presentation_id(best), "release", world.player.combat_projectile_origin(), Vector2.INF,
 		{"direction":world.player.global_position.direction_to(attacker.global_position)})
