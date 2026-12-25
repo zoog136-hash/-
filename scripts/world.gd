@@ -11576,7 +11576,8 @@ func _load_game_steps(quiet: bool, boot_frames: bool) -> void:
 	var original_save_bytes: PackedByteArray=FileAccess.get_file_as_bytes(save_path())
 	var loaded_save_file: String=save_path()
 	var save_hash_context:=HashingContext.new()
-	save_hash_context.start(HashingContext.HASH_SHA256);save_hash_context.update(original_save_bytes)
+	save_hash_context.start(HashingContext.HASH_SHA256)
+	if not original_save_bytes.is_empty():save_hash_context.update(original_save_bytes)
 	var loaded_save_sha: String=save_hash_context.finish().hex_encode()
 	var parse_error: Error = save_parser.parse(original_save_bytes.get_string_from_utf8())
 	if parse_error != OK or not save_parser.data is Dictionary:

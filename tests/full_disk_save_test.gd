@@ -137,5 +137,5 @@ func run() -> void:
 	await stop()
 	for name: String in DirAccess.get_files_at(path.get_base_dir()):
 		if name.begins_with(path.get_file()): DirAccess.remove_absolute(path.get_base_dir().path_join(name))
-	print("FULL_DISK_SAVE_RESULT=", JSON.stringify({"passed":failures.is_empty(), "checks":checks, "failures":failures}))
+	print("FULL_DISK_SAVE_RESULT ", JSON.stringify({"passed":failures.is_empty(), "checks":checks, "failures":failures}))
 	quit(0 if failures.is_empty() else 1)
