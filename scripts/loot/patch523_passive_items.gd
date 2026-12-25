@@ -31,7 +31,7 @@ static func tick(world: Node, delta: float) -> void:
 	var effects: Dictionary = world.equipment_effects.get("source_item_passives",{})
 	var permitted: bool = world._inventory_total_weight()*2 < world._carrying_capacity() or int(effects.get("HPMPRegenOverWeight",0)) > 0
 	# Original skill rows of the same types share the cycle: 보일링 블러드
-	# (AbsoluteRegenHP 64), 메디테이션 (RegenMP 5).
+	# (AbsoluteRegenHP 64).
 	var skills: Variant = world.get("original_skills")
 	var regen_hp: int = int(effects.get("RegenHP",0))+(int(skills.stat("regenHp")) if skills != null else 0)
 	var regen_mp: int = int(effects.get("RegenMP",0))+(int(skills.stat("regenMp")) if skills != null else 0)
