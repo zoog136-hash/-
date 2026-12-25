@@ -612,8 +612,10 @@ func elf_once() -> void:
 		t.cast("네이쳐스 블레싱")
 		var life: int = 1 if t.world.active_skill_buffs.has("워터 라이프") or t.world.active_skill_buffs.has("네이쳐스 블레싱") else 0
 		if seen("row_effect:44942:effect") != (life if rendering else 0): t.check(false, "15926 shows only with 워터 라이프: %d, %d" % [seen("row_effect:44942:effect"), life])
-	t.catalog.schools["요정"] = "water"
-	job("요정", ["아쿠아 애로우", "이글 아이", "이글 아이(스피릿)"], "활")
+	for school: String in ["water", "earth", "wind", "fire"]:
+		t.catalog.schools["요정"] = school
+		job("요정", ["아쿠아 애로우", "이글 아이", "이글 아이(스피릿)"], "활")
+		if not t.catalog.school_locked(t.record("아쿠아 애로우")) and not t.catalog.school_locked(t.record("이글 아이(스피릿)")): break
 	var base: int = t.skills.elf523.aqua_amount()
 	var most: int = 0
 	for i: int in 400:
