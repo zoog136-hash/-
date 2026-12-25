@@ -510,8 +510,13 @@ func _strip(option: Dictionary, target: TwilightMonster) -> void:
 ## its AC (easier to hit), like 썬더 마크. DamageReductionDecreasePercent: its
 ## reduction counts for that much less (status_service.cut_reduction).
 func _weaken(option: Dictionary, target: TwilightMonster) -> void:
-	var change: Dictionary = {"reduction_cut":float(option.weaken.reduction_percent)} if option.weaken.has("reduction_percent") else {"ac":int(absf(target.armor_class) * float(option.weaken.ac_percent) / 100.0)}
-	service.status.set_modifiers(target, option.key, float(option.weaken.seconds), change)
+	var change: Dictionary = {"source_reduction_decrease_pct":float(option.weaken.reduction_percent)} if option.weaken.has("reduction_percent") else {"ac":int(absf(target.armor_class) * float(option.weaken.ac_percent) / 100.0)}
+	# Its own BuffClass: it adds up with the skills' debuffs like any other.
+	var source523 = service.catalog.source523
+	var spell: int = int(option.spell) if option.has("spell") else int(source523.SOURCE_ROWS.row("InvokeOption", int(option.get("option", 0))).get("Param1", 0))
+	var buff: int = source523._spell_value(spell, "BuffClassID")
+	if buff > 0: service.status.set_source_debuff(target, option.key, float(option.weaken.seconds), change, source523._source_debuff(buff))
+	else: service.status.set_modifiers(target, option.key, float(option.weaken.seconds), change)
 	if option.has("spell"): service._emit_verified_source_effect(option.skill, "success", target.combat_hit_position())
 	service._emit_verified_source_effect(option.skill, "impact", target.combat_hit_position())
 

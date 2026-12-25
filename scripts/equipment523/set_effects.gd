@@ -467,7 +467,7 @@ func on_hit(world: Node, pack: Dictionary, targets: Array, policy: Dictionary, v
 		if world.rng.randi_range(0,999999) >= int(effect.probability): continue
 		var status: Variant = world.original_skills.status
 		if locks.has(key): _remove_lock(key)
-		status.set_modifiers(victim,key,float(effect.duration),{"reduction":int(effect.reduction)})
+		status.set_source_debuff(victim,key,float(effect.duration),{"reduction":int(effect.reduction)},status.buff_identity(int(effect.buff.ID)))
 		locks[key] = {"set_id":int(effect.set_id),"bonus_id":int(effect.bonus_id),"target":weakref(victim),"life_id":int(victim.get("life_id")),"remaining":float(effect.duration),"status":status,"buff_id":int(effect.buff.ID),"self_buff_id":int(effect.self_buff.ID),"enforce_lock":enforce_lock}
 		if world.has_method("equipment523_emit_spell"):
 			world.call("equipment523_emit_spell",effect.spell,victim)

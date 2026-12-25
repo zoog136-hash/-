@@ -2116,7 +2116,7 @@ func _deal_held_player_hit(target: TwilightMonster, normal_damage: int, critical
 			adjusted_damage+=rng.randi_range(minimum,maximum)
 	var before_reduction: int=adjusted_damage
 	if original_skills != null and not bool(context.get("ignore_damage_reduction", false)): adjusted_damage = original_skills.target_damage(adjusted_damage,target,attack_kind,float(context.get("reference_armor_pierce", 0)),PATCH523_EQUIPMENT_COMBAT.fear_reduction_ignore(self,target,by_spell)+(FULL_REDUCTION_IGNORE if bool(context.get("pass_reduction", false)) else 0),bool(context.get("ignore_reduction_percent", false)),bool(context.get("pass_reduction", false)))
-	if original_skills != null: adjusted_damage = original_skills.received_damage(adjusted_damage, target, attack_kind)
+	if original_skills != null: adjusted_damage = original_skills.received_damage(adjusted_damage, target, "dark" if bool(context.get("dark_attack", false)) else attack_kind, ordinary_attack)
 	after_reduction_scale *= float(context.get("after_reduction_scale", 1.0))
 	if after_reduction_scale != 1.0: adjusted_damage = maxi(1, int(adjusted_damage * after_reduction_scale))
 	var hit_context: Dictionary=context.duplicate(true)
@@ -5091,7 +5091,7 @@ func _acquire_auto_target(current: TwilightMonster = null) -> PackedVector2Array
 		if monster == null or monster.get_parent() != monsters_root or monster.life_id != int(candidate.life_id): continue
 		if monster.dead or monster.is_queued_for_deletion() or not monster.permits_auto_selection() or not equipment523_can_detect(monster): continue
 		if _auto_stall_watch.excluded(_auto_target_life_key(monster), now): continue
-		if monster != current and not _auto_may_hunt(monster): continue
+		if monster != current and (not _auto_may_hunt(monster) or auto_rules.leaves(monster)): continue
 		if walking_far and int(_auto_near_skipped.get(_auto_target_life_key(monster), 0)) > now: continue
 		if monster == current:
 			if field_map != null and field_map.is_safe(monster.global_position):continue
@@ -13081,7 +13081,7 @@ func _run_auto_item_quickslots(delta: float) -> bool:
 	if original_skills != null and original_skills.auto_paused(): return false
 	if MAP_LOADING.busy(self) or _option_awakening_busy() or patch523_npc_spells.blocks("CannotUseItem") or _manual_item_input_pending() or (is_instance_valid(hud) and hud.reward_choice_blocks_pointer()):
 		return false
-	var settings: Dictionary = get_consumable_auto_settings()
+	var settings: Dictionary = auto_rules.item_settings(self, get_consumable_auto_settings())
 	var candidates: Array[Dictionary] = []
 	var seen: Dictionary = {}
 	var active_source_items: Dictionary = {}
@@ -16917,10 +16917,10 @@ func _character_stats_snapshot() -> Dictionary:
 		"stun_resistance": _stun_resistance_stat(),
 		# Recorded and shown only: no roll uses these yet (user decision
 		# 2026-12-10, statuses after the game pack ships).
-		"ice_resistance": int(_equipment_original_defense_sum("ice_resistance")),
-		"stone_resistance": int(_equipment_original_defense_sum("stone_resistance")),
-		"sleep_resistance": int(_equipment_original_defense_sum("sleep_resistance")),
-		"dark_resistance": int(_equipment_original_defense_sum("dark_resistance") + half_elixir.value("SpecialResistance", "Dark")),
+		"ice_resistance": int(patch523_npc_spells.worn_resistance("ice")),
+		"stone_resistance": int(patch523_npc_spells.worn_resistance("lapidification")),
+		"sleep_resistance": int(patch523_npc_spells.worn_resistance("sleep")),
+		"dark_resistance": int(patch523_npc_spells.worn_resistance("dark")),
 		"silence_accuracy": _silence_accuracy_stat(),
 		"silence_resistance": _silence_resistance_stat(),
 		"hold_accuracy": _hold_accuracy_stat(),

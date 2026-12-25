@@ -369,7 +369,7 @@ func _magic_shot(skill: Dictionary, target: TwilightMonster) -> void:
 		var resistance: float = clampf(service.status.effective_resistance(target, STATUS[bullet]), 0.0, 100.0)
 		var ignored: float = minf(resistance, SPELLS.success(bullet, "ignore", at_stage) / 10000.0)
 		if ignored > 0.0 and resistance < 100.0: chance *= (100.0 - resistance + ignored) / (100.0 - resistance)
-		applied = service.status.apply({"id":str(series.id), "status":STATUS[bullet], "status_chance":chance, "debuff":debuff,
+		applied = service.status.apply({"id":str(series.id), "status":STATUS[bullet], "status_chance":chance, "debuff":debuff, "source_debuff":service.status.buff_identity(buff),
 			"duration_bounds":[SPELLS.number(spell, "SpellDebuffMinDuration"), SPELLS.number(spell, "SpellDebuffMaxDuration")]}, target, service.world)
 		if applied and bullet == SPELLS.HORROR:
 			var entry: Dictionary = _enemy(target)

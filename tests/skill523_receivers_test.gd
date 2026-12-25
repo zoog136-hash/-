@@ -43,7 +43,7 @@ func runtime() -> void:
 		if record.has("source_approx523_active"):
 			var active: Dictionary = record.source_approx523_active
 			var text: String = JSON.stringify(active)
-			if text.contains("\"taken\""): opened[name] = ["taken"]
+			if text.contains("\"source_melee_taken_pct\""): opened[name] = ["taken"]
 			elif text.contains("\"magicCrit\"") or text.contains("\"magicHit\""): opened[name] = ["magic"]
 			elif text.contains("\"speed\""): opened[name] = ["speed"]
 		# Pierce*Evasion: since 7d6c733c (2026-12-10) an evasion ignore at its
@@ -66,7 +66,7 @@ func runtime() -> void:
 	check(magic.size() >= 1, "MagicCritical / MagicHit open magic skills "+str(magic))
 	check(reduction.size() >= 2, "MeleeDamageReductionPercent opens 받는 피해 % 감소 skills "+str(reduction))
 	check(pierce.size() >= 1, "Pierce*Evasion opens accuracy skills "+str(pierce))
-	check(taken.size() >= 1, "AttackedMeleeDamageScale gives a 'taken' target debuff "+str(taken))
+	check(taken.size() >= 1, "AttackedMeleeDamageScale gives a source_melee_taken_pct target debuff "+str(taken))
 	world.queue_free()
 	for frame: int in 5: await process_frame
 
