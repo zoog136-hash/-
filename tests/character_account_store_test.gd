@@ -248,6 +248,7 @@ func run_v2_regressions(catalog: RefCounted) -> void:
 	var data: Dictionary=read(account.path)
 	check(data[STORE.KEY].schema==STORE.SCHEMA and data[STORE.KEY].shared is Dictionary,"v2: canonical shared namespace stored inside account")
 	data["growth"]={"nodes":[77]};data["gold"]=4321
+	data["elixir_craft_fails523"]=7
 	data["unknown_future"]={"preserve":"first"}
 	check(commit(account.path,data,"v2 canonical progress"),"v2: trusted owner snapshot seals")
 	data=read(account.path)
@@ -265,6 +266,7 @@ func run_v2_regressions(catalog: RefCounted) -> void:
 	check(STORE.validate(data).is_empty(),"v2: unknown canonical shared namespace remains readable")
 	check(WRITER.write(account.path,data)==OK and account.open().ok and account.select_character(second.id).ok,"v2: future shared state survives character selection")
 	data=read(account.path)
+	check(int(data.get("elixir_craft_fails523",0))==7,"v2: 엘릭서 제조 실패 횟수 belongs to the account, the second character reads it")
 	check(data.future_account_namespace.untouched and data[STORE.KEY].shared.future_account_namespace.untouched,"v2: future shared state preserved in projection and account")
 	check(not data.has("unknown_future"),"v2: original unknown private field does not leak to second character")
 	check(account.select_character(first.id).ok and read(account.path).unknown_future.preserve=="first","v2: original unknown private field restored")
