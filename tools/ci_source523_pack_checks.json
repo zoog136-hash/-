@@ -788,6 +788,12 @@
   "kept_diamond_conversion_accounts_main_test": {
     "reason": "Needs the original definitions and expedition catalog on actual Main with no account file yet: two characters of one account each convert their own bag stack on load, the account-shared warehouse stack converts exactly once, a stack one character keeps locked converts at the other's next load, and later loads convert nothing. Without the pack or with an existing account file it reports skipped."
   },
+  "counted_waters_main_test": {
+   "reason": "Older saves with one entry per 축복의 성수 are loaded, saved, reloaded, used, stored, dropped, deleted and granted on actual Main with the original items. Without the pack only the conversion rules run (partial)."
+  },
+  "counted_waters_accounts_main_test": {
+   "reason": "Two characters of one account file with 축복의 성수 in their bags and the shared warehouse need the original classes and items on actual Main."
+  },
   "kept_diamond_rewards_main_test": {
     "reason": "Needs the original definitions on actual Main: the kept 113892→549 / 113902→124342 substitutes (user decision 2026-12-08) at the shared supplier's grant call. 요정 숲 win rows pay 549 ×100 once and name it, a pre-fix claimed row and a second claim pay nothing, the (이벤트) row and other TestItems stay refused; expedition storage loot is shown and withdrawn as the kept item in the storage debit's save (failed save, refused stage and a second withdrawal pay nothing; 모두 받기 once); guard: no claimable quest or active pass tier pays these ids while those paths still refuse them. Without the pack it checks the pair mapping and reports skipped."
   },
@@ -849,6 +855,9 @@
   },
   "alchemy_redraw_main_test": {
    "reason": "Needs the original 523 tables and UI pack: after every tap the 질서의 연금 and 혼돈의 연금 pages, changed in place, equal pages built from nothing in the same state (places, colours, texts, pictures, button actions), and an old 혼돈 question starts nothing."
+  },
+  "double_tap_skip_main_test": {
+   "reason": "Needs the original UI pack: two quick real touches on actual Main bring the settled 강화 결과, 합성, 뽑기 and 제작 결과 at once, skip one round of 다중 강화, press nothing below them and change no saved state."
   },
   "enchant_multi_round_main_test": {
    "reason": "Needs the original 523 tables: one 다중 강화 round of 35 original rings on actual Main is one save and one HUD update with the results, scrolls, Adena and random state of 35 single rolls, a refused save takes the whole round back, and the 안전 구간 of original gloves runs through in one save."

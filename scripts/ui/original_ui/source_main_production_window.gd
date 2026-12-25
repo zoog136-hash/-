@@ -2023,3 +2023,11 @@ static func _number(value: int) -> String:
 
 static func _fail(code: String) -> Dictionary:
 	return {"ok":false,"handled":false,"code":code}
+
+## Double tap (presentation_skip.gd): the 제작 중 bar of a craft already saved.
+func skippable() -> bool:
+	return not _progress.is_empty()
+
+func skip_presentation() -> bool:
+	_end_progress()
+	return true

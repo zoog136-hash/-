@@ -86,11 +86,14 @@ static func install(catalog) -> void:
 	for id: String in data():
 		var record: Dictionary = catalog.by_id.get(id, {})
 		var local: bool = bool(record.get("local_design", false))
-		if record.is_empty() or (id.begins_with("lmref_") and not local and not bool(record.get("reference_approx523", false))): continue
 		var entry: Dictionary = data()[id]
+		var switched: bool = entry.has("switch") and record.has("source_approx523")
+		if record.is_empty() or (entry.has("switch") and not switched): continue
+		if id.begins_with("lmref_") and not local and not switched and not bool(record.get("reference_approx523", false)): continue
 		if bool(entry.get("needs_rows", false)) and SPELL_ROWS.not_installed(): continue # the local estimate stays
 		for field: String in entry.get("drop", []): record.erase(field)
 		record.merge(entry.get("set", {}).duplicate(true), true)
+		if switched: _install_switch(record, bool(entry.switch.first))
 		if entry.has("summary"):
 			record["desc"] = str(entry.summary) + ("" if local else " · 원본 523 수치, 일부 추정")
 			record["runtime_desc"] = record.desc
@@ -104,6 +107,22 @@ static func install(catalog) -> void:
 				catalog.relations[upgrade]["patch"] = entry.upgrades[upgrade].duplicate(true)
 				catalog.drop_replaced_stats(catalog.by_id.get(upgrade, {}))
 		catalog.drop_replaced_stats(record)
+
+## An original passive with an ON spell (ToggleOnSpellClassID): what only the
+## BuffClass of one state holds starts only in that state (`switch` of the
+## invoke); every other row of the skill counts in both. `first` is the state
+## until the player switches it: the tables name none.
+static func _install_switch(record: Dictionary, first: bool) -> void:
+	var spec: Dictionary = record.source_approx523.duplicate()
+	spec.invokes = spec.invokes.map(func(invoke: Dictionary) -> Dictionary:
+		var on: bool = not bool(invoke.get("toggle_off", false))
+		if on: record["switch_buff523"] = int(invoke.group.buff_id)
+		if on and invoke.has("items"): record["proc_items"] = invoke.items.duplicate()
+		invoke = invoke.merged({"switch":on})
+		invoke.erase("unless_items") # the stand-in rule of player_skills523 without a switch
+		return invoke)
+	record["source_approx523"] = spec
+	record["switch523"] = first
 
 ## Stats of a passive whose original BuffGroup keeps one tier only: the highest
 ## one whose other skill is learned. The caller has just read catalog.stat.
@@ -405,8 +424,11 @@ func _pay(id: String, items: Dictionary) -> bool:
 func _tell_missing(option: Dictionary, items: Dictionary) -> void:
 	var key: String = option.key + ":missing"
 	if float(service.world.skill_cooldowns.get(key, 0)) > 0: return
+	# Refused for another reason (saving is blocked): nothing is missing.
+	var reason: String = service.cost_reason({"id":str(option.record.id), "items":items})
+	if reason.is_empty(): return
 	service.world.skill_cooldowns[key] = 30.0
-	service.world.hud.show_message("%s · %s" % [option.record.name, service.cost_reason({"id":str(option.record.id), "items":items})])
+	service.world.hud.show_message("%s · %s" % [option.record.name, reason])
 
 ## Why a learned skill can never fire with the held weapon: "근거리 무기 착용
 ## 필요", the original skill texts' own words; "" when it can. `toggled`
@@ -497,7 +519,7 @@ func _watch_weapon() -> void:
 
 ## Whether an ON/OFF skill of any of the three owners is ON.
 func is_on(id: String) -> bool:
-	return bool(service.toggles.get(id, false)) or bool(service.progression.on.get(id, false))
+	return bool(service.toggles.get(id, service.catalog.by_id.get(id, {}).get("switch523", false))) or bool(service.progression.on.get(id, false))
 
 ## A loaded save starts over: what it was left in is not told.
 func forget_weapon() -> void:

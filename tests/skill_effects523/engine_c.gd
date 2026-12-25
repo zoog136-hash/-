@@ -25,7 +25,7 @@ func run(suite) -> void:
 		var index: Variant = bytes_to_var(COOKED.zstd_frame_bytes(FileAccess.get_file_as_bytes(arg.trim_prefix("--effect-index=")), 256 * 1024 * 1024))
 		rendering = index is Dictionary and index.has("domains")
 		if rendering: effect_index = index
-	var cases: Array[Callable] = [counter_barrier, other_weapon, authority, incarnation, titan, saint_counter, thunder_armor, imperial_armor, illusion, ghost_counter, counter_revenge, berserker, burning_heart, howl, urakan, saint_cast_effects, rune, lunatic_and_double, brave_mental, grim_reaper, aqua_arrow, magic_mirror, hand_only, counter_magic, upkeep, upkeep_after_load, recovery, enemy_counters, imperial_master, waves, proc_choices, seraphim_without_stones, triple_spirit, one_owner, leftovers, elf_once]
+	var cases: Array[Callable] = [counter_barrier, other_weapon, authority, incarnation, titan, saint_counter, thunder_armor, imperial_armor, illusion, ghost_counter, counter_revenge, berserker, burning_heart, howl, urakan, saint_cast_effects, rune, lunatic_and_double, brave_mental, grim_reaper, aqua_arrow, magic_mirror, hand_only, counter_magic, upkeep, upkeep_after_load, recovery, enemy_counters, imperial_master, waves, proc_choices, seraphim_without_stones, switches, saint_cross, triple_spirit, one_owner, hit_costs, prepared_pictures, leftovers, elf_once]
 	var only: String = ""
 	for arg: String in OS.get_cmdline_user_args():
 		if arg.begins_with("--case="): only = arg.trim_prefix("--case=")
@@ -185,7 +185,23 @@ func titan() -> void:
 		near(evaded, odds(row[1], row[2]), 2000, "타이탄 " + row[0])
 		t.check(stones - int(t.world.inventory["인장석"]) == evaded * int(option(row[2]).MaterialAmount), "one 인장석 each")
 	t.world.inventory.erase("인장석")
-	t.check(received(enemy, "melee", 400) == 0, "no 인장석, no counter")
+	t.world.hud.message_label.text = ""
+	for kind: String in ["melee", "ranged", "magic"]:
+		var hp: int = enemy.hp
+		var taken: int = 0
+		for i: int in 400:
+			t.world.hp = t.world._effective_max_hp()
+			if t.skills.incoming_damage(enemy, kind, HIT) == HIT and not t.skills.last_evaded: taken += 1
+		# The whole path of a monster's attack, missed ones too.
+		var fired: int = seen("invoke:5821") + seen("invoke:5841") + seen("invoke:5861")
+		var hurt: int = 0
+		for i: int in 200:
+			t.world.hp = t.world._effective_max_hp()
+			t.world._resolve_player_hit(enemy, HIT, kind)
+			if t.world.hp < t.world._effective_max_hp(): hurt += 1
+		t.check(hurt > 0 and fired == seen("invoke:5821") + seen("invoke:5841") + seen("invoke:5861"), "its %s attacks hurt and are not answered: %d of 200" % [kind, hurt])
+		t.check(taken == 400 and enemy.hp == hp, "no 인장석: only the %s counter stays away, %d of 400 land in full" % [kind, taken])
+	t.check(t.world.hud.message_label.text.is_empty(), "and no message at the hits: " + t.world.hud.message_label.text)
 	t.world.inventory["인장석"] = 100000
 	job("광전사", ["타이탄 : 락", "타이탄 : 블릿", "타이탄 : 매직", "타이탄(라이징)"], "도끼")
 	t.world.inventory["인장석"] = 100000
@@ -361,6 +377,8 @@ func rune() -> void:
 	job("마검사", ["룬 마스터리", "룬 마스터리(에이스)"], "마검")
 	added = t.skills.outgoing_damage(1000, t.skills.attack_context("melee", false, true)) - 1000
 	t.check(added == int(t.skills.stat("lfe") * 1.0), "에이스 × 1 replaces it: %d" % added)
+	var picked: Dictionary = EFFECT.select_invoke_effect(option(17142), "AttackerEffectSpriteGroupID", {"sprite_group_turn":0})
+	t.check(not str(picked.get("reason", picked.get("error", ""))).contains("table_not_supported"), "the group table of its pictures (26347, 26453) is read: %s" % [picked])
 	t.skills.stacks.erase("engine_c")
 	# 샌드 스톰: every enemy within 3 cells, 에테르 결정체 3.
 	job("마검사", ["샌드 스톰"], "마검")
@@ -371,7 +389,7 @@ func rune() -> void:
 		return seen("invoke:17342") > 0)
 	t.check(int(t.world.inventory["에테르 결정체"]) == 300 - int(option(17342).MaterialAmount), "샌드 스톰 pays 3")
 	t.check(enemies[1].hp < enemies[1].max_hp and enemies[2].hp == enemies[2].max_hp, "and hits its area")
-	# 슈퍼 소닉: ON or OFF, never both.
+	# 슈퍼 소닉: ON or OFF, never both; ON unless the player switched it.
 	job("마검사", ["소닉 블레이드", "슈퍼 소닉"], "마검")
 	enemies = [t.spawn(Vector2(32, 0)), t.spawn(Vector2(64, 0)), t.spawn(Vector2(96, 0))]
 	t.world.inventory["에테르 결정체"] = 100000
@@ -379,8 +397,13 @@ func rune() -> void:
 	near(seen("invoke:16982") + seen("invoke:16992"), odds(79062, 16982), 400, "슈퍼 소닉 once at 18%")
 	t.check(seen("invoke:16992") == 0 and enemies[1].hp < enemies[1].max_hp, "ON chains to the next enemy")
 	t.world.inventory.erase("에테르 결정체")
+	var chained: int = seen("invoke:16982")
 	for i: int in 200: t.attack(enemies[0])
-	t.check(seen("invoke:16992") > 0, "without the material the OFF hit answers")
+	t.check(seen("invoke:16992") == 0 and seen("invoke:16982") == chained, "ON without the material: neither (79062 removes 79072)")
+	switch("슈퍼 소닉", false)
+	for i: int in 400: t.attack(enemies[0])
+	near(seen("invoke:16992"), odds(79072, 16992), 400, "OFF strikes once, free")
+	t.check(seen("invoke:16982") == chained, "and never chains")
 
 func lunatic_and_double() -> void:
 	job("다크엘프", ["더블 브레이크"], "이도류")
@@ -568,11 +591,44 @@ func upkeep() -> void:
 	t.check(not t.skills.auto_wants(t.record("인카네이션")), "AUTO does not cast 인카네이션 for less than a second")
 	t.world.inventory["신성석"] = 1
 	t.check(t.skills.auto_wants(t.record("인카네이션")), "with one second's worth it does")
+	incarnation_without_stones()
 	job("다크엘프", ["쉐도우 하이딩"], "이도류")
 	t.cast("쉐도우 하이딩")
 	t.world.mp = 1000
 	t.pass_time(2.05)
 	t.check(1000 - t.world.mp == 2 * maxi(15, int(t.world._effective_max_mp() * 0.01)), "쉐도우 하이딩: 1%% of the maximum MP a second, at least 15: %d" % (1000 - t.world.mp))
+
+## Pressed without the 신성석 of its first second it says so and starts nothing;
+## AUTO goes on to the next slot.
+func incarnation_without_stones() -> void:
+	var world: Node = t.world
+	var skill: Dictionary = t.record("인카네이션")
+	t.check(int(t.SOURCE.row("SpellClass", 79442).SpellMaterialItemAmount) == 1, "79442 takes one a second")
+	world.inventory["신성석"] = 0
+	world.mp = world._effective_max_mp()
+	world.skill_global_cooldown = 0
+	world.skill_cooldowns.clear()
+	world.hud.message_label.text = ""
+	t.check(not t.skills.cast(skill, true) and world.hud.message_label.text == "신성석이 부족합니다.", "인카네이션 is refused: " + world.hud.message_label.text)
+	t.check(world.active_skill_buffs.is_empty() and world.mp == world._effective_max_mp() and t.reuse("인카네이션") == 0.0, "and nothing is used")
+	var next: Dictionary = {}
+	for record: Dictionary in t.catalog.records:
+		if not next.is_empty() or not t.catalog.permitted(record) or record.id == skill.id or not world._is_buff_skill(record): continue
+		t.catalog.learned[str(record.id)] = 1
+		t.catalog.revision += 1
+		if t.resolved(str(record.id)).get("items", {}).is_empty() and t.skills.auto_wants(record): next = record
+		else: t.catalog.learned.erase(str(record.id))
+	t.catalog.revision += 1
+	if not t.check(not next.is_empty(), "another buff for AUTO"): return
+	var slots: Array = world.quickslots.duplicate(true)
+	world.quickslots[0] = {"kind":"skill", "id":"인카네이션", "skill_id":str(skill.id), "auto":true}
+	world.quickslots[1] = {"kind":"skill", "id":str(next.name), "skill_id":str(next.id), "auto":true}
+	world.hud.message_label.text = ""
+	world.auto_buff_check_timer = 0.0
+	t.check(world._run_auto_buff_quickslots(1.0) and world.active_skill_buffs.has(str(next.name)) and not world.active_skill_buffs.has("인카네이션"), "AUTO casts %s behind it" % next.name)
+	t.check(not world.hud.message_label.text.contains("신성석"), "without a word: " + world.hud.message_label.text)
+	world.quickslots = slots
+	world.active_skill_buffs.clear()
 
 ## A save and a load as the game does them (JSON).
 func reload() -> void:
@@ -649,6 +705,7 @@ func triple_spirit() -> void:
 func proc_choices() -> void:
 	# The PC and monster options of one skill stay apart.
 	job("신성검사", ["세라핌"], "한손검")
+	switch("세라핌", true)
 	var enemy = t.spawn(Vector2(32, 0))
 	t.world.inventory["신성석"] = 100000
 	for i: int in 400: t.attack(enemy)
@@ -659,6 +716,7 @@ func proc_choices() -> void:
 func seraphim_without_stones() -> void:
 	for stones: int in [100000, 1]:
 		job("신성검사", ["세라핌", "세인트 카운터", "세인트 그레이스"], "한손검")
+		switch("세라핌", true)
 		var enemy = t.spawn(Vector2(32, 0))
 		t.world.inventory["신성석"] = stones
 		t.world.hud.message_label.text = ""
@@ -666,7 +724,10 @@ func seraphim_without_stones() -> void:
 		var wings: int = seen("invoke:20774")
 		if stones == 1:
 			t.check(wings == 0 and int(t.world.inventory["신성석"]) == 1, "no wings without 2 신성석, and the last one stays")
-			t.check(not t.world.skill_cooldowns.has("invoke_spell:118344") and t.world.hud.message_label.text.is_empty(), "no reuse time starts and nothing is said: " + t.world.hud.message_label.text)
+			t.check(not t.world.skill_cooldowns.has("invoke_spell:118344") and t.world.hud.message_label.text == "세라핌 · 신성석이 부족합니다.", "no reuse time starts, and it says why: " + t.world.hud.message_label.text)
+			t.world.hud.message_label.text = ""
+			for i: int in 300: t.attack(enemy, "melee", true)
+			t.check(t.world.hud.message_label.text.is_empty() and float(t.world.skill_cooldowns.get("invoke:20774:missing", 0)) == 30.0, "once in 30 s, not at each hit")
 			t.world.inventory["신성석"] = 3
 			for i: int in 600: t.attack(enemy, "melee", true)
 			t.check(seen("invoke:20774") == 1 and int(t.world.inventory["신성석"]) == 1, "with 3 it comes once")
@@ -678,6 +739,109 @@ func seraphim_without_stones() -> void:
 		t.world.inventory["신성석"] = 0
 		for i: int in 600: t.attack(pc)
 		near(seen("invoke:20784"), odds(91594, 20784), 600, "its PC option needs no 신성석")
+
+## 세인트 크로스 118154, the spell that summons the cross, takes 4 신성석: once
+## for each proc, not for the switch and not for each target.
+func saint_cross() -> void:
+	var row: Dictionary = t.SOURCE.row("SpellClass", int(option(14142).Param1))
+	t.check(int(row.ID) == 118154 and int(row.SpellMaterialItemAmount) == 4 and t.catalog.source523.bindings.material_inventory_keys[str(int(row.SpellMaterialTypeID))].inventory_key == "신성석", "118154 takes 4 신성석")
+	job("신성검사", ["세인트 크로스"], "한손검")
+	var id: String = str(t.record("세인트 크로스").id)
+	t.check(int(t.record("세인트 크로스").proc_items.get("신성석", 0)) == 4, "and the skill names them")
+	var enemy = t.spawn(Vector2(32, 0))
+	t.spawn(Vector2(48, 0))
+	t.world.inventory["신성석"] = 100000
+	t.check(t.cast("세인트 크로스") and int(t.world.inventory["신성석"]) == 100000, "switching it is free")
+	var procs: int = 0
+	for i: int in 400:
+		var before: int = enemy.hp
+		var stones: int = int(t.world.inventory["신성석"])
+		t.attack(enemy)
+		var paid: int = stones - int(t.world.inventory["신성석"])
+		if paid != 0: procs += 1
+		if paid not in [0, 4] or (paid == 0 and before - enemy.hp > 1): t.check(false, "a proc pays 4 once: paid %d, damage %d" % [paid, before - enemy.hp])
+	near(procs, float(t.resolved("세인트 크로스").proc_chance), 400, "세인트 크로스")
+	t.world.inventory["신성석"] = 3
+	t.world.skill_cooldowns.clear()
+	t.world.hud.message_label.text = ""
+	var hp: int = enemy.hp
+	for i: int in 200: t.attack(enemy, "melee", true)
+	t.check(int(t.world.inventory["신성석"]) == 3 and hp - enemy.hp == 200 and t.skills.toggles[id] == true, "without 4 no cross comes, nothing is taken and it stays ON")
+	t.check(t.world.hud.message_label.text == "세인트 크로스 · 신성석이 부족합니다.", "it says so: " + t.world.hud.message_label.text)
+	t.world.hud.message_label.text = ""
+	for i: int in 200: t.attack(enemy, "melee", true)
+	t.check(t.world.hud.message_label.text.is_empty(), "once, not at each hit")
+	t.world.inventory["신성석"] = 0
+	t.world.skill_cooldowns.clear()
+	t.world.skill_global_cooldown = 0
+	t.skills.cast(t.record("세인트 크로스"), true)
+	t.world.skill_cooldowns.clear()
+	t.world.skill_global_cooldown = 0
+	t.check(t.skills.cast(t.record("세인트 크로스"), true) and t.world.hud.message_label.text.begins_with("세인트 크로스 ON · 신성석"), "switched on without any it says what it lacks: " + t.world.hud.message_label.text)
+
+func switch(name: String, on: bool) -> void: t.skills.toggles[str(t.record(name).id)] = on
+
+## 세라핌, 샌드 스톰 and 슈퍼 소닉 are switched as the original does: which
+## options each state has, the first state, and what the player sees of it.
+func switches() -> void:
+	var world: Node = t.world
+	var slots: Array = world.quickslots.duplicate(true)
+	for row: Array in [["신성검사", "세라핌", "한손검", 117624, false, "신성석", 2], ["마검사", "샌드 스톰", "마검", 95162, true, "에테르 결정체", 3], ["마검사", "슈퍼 소닉", "마검", 94982, true, "에테르 결정체", 3]]:
+		var name: String = row[1]
+		var learned: Array = [name, "소닉 블레이드"] if name == "슈퍼 소닉" else [name, "세인트 그레이스"] if name == "세라핌" else [name]
+		job(row[0], learned, row[2])
+		var record: Dictionary = t.record(name)
+		if not t.check(record.has("switch523"), name + " has a switch"): continue
+		var id: String = str(record.id)
+		var on_spell: int = t.read_value(row[3], "ToggleOnSpellClassID")
+		var buffs: Dictionary = {false:t.read_value(row[3], "BuffClassID"), true:t.read_value(on_spell, "BuffClassID")}
+		for spell: int in [row[3], on_spell]:
+			var source: Dictionary = t.SOURCE.row("SpellClass", spell)
+			t.check([int(source.MPCost), int(source.HPCost), int(source.SpellMaterialItemAmount), int(source.CastDelay)] == [0, 0, 0, 0] and source.IsAuto == false, "%d: free, no reuse time, not for AUTO" % spell)
+		# The invokes of a state are the options its BuffClass alone holds.
+		var own: Dictionary = {}
+		for state: bool in buffs:
+			own[state] = t.catalog.source523.buff_data(buffs[state]).bonuses.filter(func(entry: Dictionary) -> bool: return str(entry.type.Name) == "InvokeOption").map(func(entry: Dictionary) -> int: return int(entry.bonus.BonusApplicationTargetID))
+		for state: bool in buffs:
+			var wanted: Array = own[state].filter(func(option_id: int) -> bool: return not own[not state].has(option_id))
+			var read: Array = t.skills.invokes.of("spell").filter(func(invoke: Dictionary) -> bool: return invoke.switch == state).map(func(invoke: Dictionary) -> int: return int(invoke.option_id))
+			wanted.sort(); read.sort()
+			t.check(read == wanted, "%s %s: %s of the rows %s" % [name, "ON" if state else "OFF", read, wanted])
+		t.check(record.proc_items == {row[5]:row[6]}, "%s names %s %d" % [name, row[5], row[6]])
+		t.check(t.procs.is_on(id) == row[4] and world._quickslot_toggle_state(record) == int(row[4]), "%s starts %s" % [name, "ON" if row[4] else "OFF"])
+		# The quick slot: a pull and a tap switch it, AUTO never does.
+		t.check(world._quickslot_registration_error("skill", name).is_empty() and world._quickslot_registration_error("skill_auto", name).is_empty(), name + " can be put on a quick slot")
+		world._on_quickslot_assignment_requested(0, "skill", name)
+		t.check(bool(world.effective_quickslots()[0].get("auto", false)) == row[4], name + ": the slot shows its state")
+		for on: bool in [not row[4], row[4]]:
+			world.skill_global_cooldown = 0
+			world.mp = world._effective_max_mp()
+			var before: Array = [world.mp, world.hp, int(world.inventory.get(row[5], 0))]
+			world._on_quickslot_edit_requested("auto_on" if on else "auto_off", 0, -1)
+			t.check(t.procs.is_on(id) == on and bool(world.effective_quickslots()[0].auto) == on and world.hud.message_label.text.begins_with(name + (" ON" if on else " OFF")), "%s: the pull switches it: %s" % [name, world.hud.message_label.text])
+			t.check([world.mp, world.hp, int(world.inventory.get(row[5], 0))] == before, "%s: free: %s, %s" % [name, before, [world.mp, world.hp]])
+			var shown: Array = DETAIL.proc_rows(record, t.resolved(name), t.skills, "")
+			t.check(shown.has(["상태", "ON" if on else "OFF"]) and shown.has(["재료", "%s %d개" % [row[5], row[6]]]) and shown.any(func(line: Array) -> bool: return line[0] == "전환"), "%s: its detail says so: %s" % [name, shown])
+			var icon: Dictionary = t.catalog.passive_buff_rows().get("passive:" + id, {})
+			t.check(icon.is_empty() if t.SOURCE.row("BuffClass", buffs[on]).IsHide else int(icon.get("source_buff_class", {}).get("ID", 0)) == buffs[on], "%s: the effect icon is BuffClass %d's" % [name, buffs[on]])
+			t.check(not t.skills.auto_wants(record, null), name + ": AUTO leaves it")
+			t.check(t.skills.export_state().toggles.get(id) == on, name + ": the state is saved")
+			reload()
+			t.check(t.procs.is_on(id) == on, name + ": and read back")
+			world._clear_combat_actions()
+			t.check(t.procs.is_on(id) == on, name + ": a death or a map change leaves it")
+		t.skills.import_state({})
+		t.check(t.procs.is_on(id) == row[4], name + ": a save without a state")
+		world.skill_global_cooldown = 0
+		t.check(t.skills.cast(record, true) and t.procs.is_on(id) != row[4], name + ": a tap too")
+		# OFF starts nothing that takes a material.
+		switch(name, false)
+		world.inventory[row[5]] = 100000
+		var enemy = t.spawn(Vector2(32, 0))
+		for i: int in 600: t.attack(enemy)
+		t.check(int(world.inventory[row[5]]) == 100000, name + " OFF takes nothing")
+		if name == "세라핌": t.check(enemy.hp == enemy.max_hp - 600 and float(t.resolved("세인트 그레이스").cooldown) == 300.0, "세라핌 OFF: no wings on anyone, its 세인트 그레이스 stays")
+	world.quickslots = slots
 
 ## No InvokeOption is run by both original_procs523 and source_invokes523, and
 ## none twice by the latter, for any class with everything learned.
@@ -698,6 +862,78 @@ func one_owner() -> void:
 		t.check(twice.is_empty(), "%s runs none twice: %s" % [entry[0], twice])
 	t.world.active_skill_buffs.clear()
 	t.skills.clear()
+
+## What a received hit costs, counted and not timed: once the first hits have
+## read what they need, a hit makes no list, reads no table row, selects no
+## picture and checks no learned skill's group anew, whatever answers it.
+func hit_costs() -> void:
+	draw(true)
+	for entry: Array in [["기사", "양손검"], ["광전사", "도끼"], ["뇌신", "창"], ["마검사", "마검"], ["암흑기사", "도끼"], ["신성검사", "한손검"]]:
+		job(entry[0], [], entry[1])
+		for record: Dictionary in t.catalog.records:
+			if t.catalog.permitted(record): t.catalog.learned[str(record.id)] = 1
+		t.catalog.revision += 1
+		for record: Dictionary in t.catalog.records:
+			if t.catalog.permitted(record) and str(record.mode) in ["buff", "counter"] and t.catalog.enabled(record): t.skills.apply_buff(t.catalog.resolve(record))
+		for item: String in ["인장석", "신성석", "흑마법 결정체", "번개석"]: t.world.inventory[item] = 1000000
+		var enemy = t.spawn(Vector2(32, 0))
+		var hits: int = 150
+		var strike := func() -> int:
+			var answered: int = 0
+			t.world.rng.seed = 77
+			for i: int in hits:
+				t.world.hp = 1000000
+				t.world.skill_cooldowns.clear()
+				enemy.hp = 2000000000
+				t.world._on_player_hit(enemy, HIT, "melee")
+				answered += int(t.skills.last_evaded)
+				if i % 10 == 9: free_pictures()
+			return answered
+		strike.call()
+		var before: Array = made()
+		var answered: int = strike.call()
+		var after: Array = made()
+		var names: Array = ["lists of options", "option rows", "effect rows", "group checks", "mastery sums", "picture selections"]
+		for index: int in names.size(): t.check(after[index] == before[index], "%s: %d hits make no new %s (%d)" % [entry[0], hits, names[index], after[index] - before[index]])
+		# Once in the hit's scope; what a hit runs outside of it adds a few.
+		t.check(after[-1] - before[-1] <= hits * 3, "%s: the awakening inputs are compared about once a hit (%d)" % [entry[0], after[-1] - before[-1]])
+		var log: RichTextLabel = t.world.hud.log_label
+		t.check(log.get_paragraph_count() == log.get_line_count(), "the combat log counts its lines as before (%d)" % log.get_line_count())
+		t.check(answered > 0 or entry[0] == "신성검사", "%s answers some of them (%d)" % [entry[0], answered])
+	draw(false)
+	# A worn buff is copied only once it answers: the walks over them read references.
+	var code: String = FileAccess.get_file_as_string("res://scripts/skills/skill_service.gd")
+	for name: String in ["func on_evaded(", "func counter("]:
+		var body: String = code.get_slice(name, 1).get_slice("\nfunc ", 0)
+		t.check(body.contains("_resolved_reference(") and not body.contains("catalog.resolve("), name + " copies no buff it only looks at")
+	t.world.active_skill_buffs.clear()
+	t.skills.clear()
+
+func free_pictures() -> void:
+	var shown: Array = t.world.player.original_source_preview._overlay_nodes
+	for node: Variant in shown: if is_instance_valid(node): node.free()
+	shown.clear()
+
+func made() -> Array:
+	return [t.skills.invokes.list_builds, t.skills.invokes._option_rows.size(), t.skills._effect_rows.size(), t.world.spell_group_conversion.bound_checks,
+		t.world.weapon_mastery.flat_builds, EFFECT.kept_selections if rendering else 0, t.world.option_awakening.bonus_checks]
+
+## The map entry reads the pictures of the learned counters and procs, worn or
+## not, and of nothing that is not learned.
+func prepared_pictures() -> void:
+	job("기사", [], "양손검")
+	var none: Array = t.skills.invokes.learned_pictures().options
+	job("기사", ["카운터 배리어"], "양손검")
+	var own: Array = t.skills.invokes.learned_pictures().options.filter(func(id: int) -> bool: return id not in none)
+	t.check(861 in own and own.all(func(id: int) -> bool: return not option(id).is_empty()), "카운터 배리어's options are prepared before it is cast: %s" % [own])
+	job("기사", [], "양손검")
+	t.check(t.skills.invokes.learned_pictures().options == none, "and not once it is unlearned")
+	draw(true)
+	job("기사", ["카운터 배리어"], "양손검")
+	var pictures: Array = preload("res://scripts/animation/effect_prewarm523.gd").option_selections(t.world)
+	t.check(pictures.size() > 0 and pictures.all(func(item: Array) -> bool: return item.size() == 3 and item[1].has("ok")), "each option names its picture: %d" % pictures.size())
+	if rendering: t.check(pictures.any(func(item: Array) -> bool: return item[1].ok), "and the installed pack has them")
+	draw(false)
 
 ## Death, another map and a load leave no plate, delayed hit or contract.
 func leftovers() -> void:

@@ -80,6 +80,7 @@ func _roulette(output_id: int) -> void:
 	await press("touch")
 	check(show.settled() and catalog._reel.playback_status().clip=="Roulette_Result_Loop","another touch goes to the result")
 	check(Trade.D.row("ItemClass",output_id).size()>0 and catalog._won.contains(CHAOS.Identity.original_name(output_id)),"it names the granted item: "+catalog._won)
+	await preload("res://tests/support/touch_calm.gd").wait(self)
 	await press("_finish_roulette")
 	check(catalog.roulette==null and catalog.member==CHAOS.ROOT and is_instance_valid(catalog.scene) and catalog.scene.is_visible_in_tree(),"확인 returns to the page")
 	check(world.rng.state==state and FileAccess.get_sha256(world.save_path())==file,"the sequence rolls and saves nothing")

@@ -205,7 +205,41 @@ func is_awakened(category: String, record_or_id: Variant) -> bool:
 func collections_view() -> Array:
 	return core.collection_views(progress, world.card_draw_fusion.export_state()) if world != null else []
 
+## Inside a stat scope (world._stat_memo_begin: one hit, one HUD publish) the
+## inputs below are compared once: cards, awakening and collections do not
+## change in it. The extra slots also follow the buffs, the level and the
+## clock, so their part is compared on every read.
+const SCOPE_MARK := "option_awakening_checked"
+var _bonus_subslots: Array = []
+## Full comparisons (test counter).
+var bonus_checks: int = 0
+
+func _subslot_key(ownership: Dictionary) -> Array:
+	var key: Array = []
+	if not core.native_mode: return key
+	var doll: String = str(progress.get(Subslot.FIELD, ""))
+	var relic: String = str(progress.get(RelicSubslot.FIELD, ""))
+	key.append(doll)
+	key.append(relic)
+	if not doll.is_empty() or not relic.is_empty():
+		var level: int = int(_world_property("level", 0))
+		var buffs: Dictionary = _world_property("active_skill_buffs", {})
+		if not doll.is_empty():
+			key.append(core.owned(ownership, "마법인형", doll))
+			key.append(Subslot.unlocked(level, buffs, progress))
+			key.append(_source_summon_time_active(SummonScroll.DOLL))
+		if not relic.is_empty():
+			key.append(core.owned(ownership, "성물", relic))
+			key.append(RelicSubslot.unlocked(level, buffs, progress))
+			key.append(not save_blocked and _source_summon_time_active(SummonScroll.RELIC))
+	return key
+
 func _ensure_bonus_cache() -> void:
+	var depth: Variant = world.get("_stat_memo_depth") if world != null else null
+	var scoped: bool = depth is int and depth > 0
+	if scoped and world._stat_memo.has(SCOPE_MARK) and not _bonus_signature.is_empty() and problem.is_empty() \
+		and _bonus_signature[0] == progress.get("revision", 0) and _subslot_key({"owned": world.card_draw_fusion.owned}) == _bonus_subslots: return
+	bonus_checks += 1
 	_sync_native_context()
 	if world == null or not problem.is_empty():
 		_bonus_records.clear()
@@ -221,25 +255,12 @@ func _ensure_bonus_cache() -> void:
 		var identity: String = Cards.card_id(record) if record is Dictionary else ""
 		key.append(identity)
 		key.append(not identity.is_empty() and core.owned(ownership, category, identity))
-	if core.native_mode:
-		var doll: String = str(progress.get(Subslot.FIELD, ""))
-		var relic: String = str(progress.get(RelicSubslot.FIELD, ""))
-		key.append(doll)
-		key.append(relic)
-		if not doll.is_empty() or not relic.is_empty():
-			var level: int = int(_world_property("level", 0))
-			var buffs: Dictionary = _world_property("active_skill_buffs", {})
-			if not doll.is_empty():
-				key.append(core.owned(ownership, "마법인형", doll))
-				key.append(Subslot.unlocked(level, buffs, progress))
-				key.append(_source_summon_time_active(SummonScroll.DOLL))
-			if not relic.is_empty():
-				key.append(core.owned(ownership, "성물", relic))
-				key.append(RelicSubslot.unlocked(level, buffs, progress))
-				key.append(not save_blocked and _source_summon_time_active(SummonScroll.RELIC))
+	_bonus_subslots = _subslot_key(ownership)
+	key.append_array(_bonus_subslots)
 	for collection: Dictionary in core.collections:
 		for requirement: Dictionary in collection.requirements:
 			key.append(core.owned(ownership, str(requirement.category), str(requirement.id)))
+	if scoped: world._stat_memo[SCOPE_MARK] = true
 	if key == _bonus_signature: return
 	_bonus_signature = key
 	_bonus_records.clear()

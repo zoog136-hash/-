@@ -164,7 +164,7 @@ func roll_once(key: String, aim: String, gain: int, seed_value: int, screen: boo
 		for i: int in 1200:
 			if window.result_screen()!=null and window.result_screen().is_open():break
 			await process_frame
-		check(window.result_screen()!=null and window.result_screen().is_open(),label+": the result screen waits for a touch")
+		check(window.result_screen()!=null and window.result_screen().is_open(),label+": the result screen opens")
 	await settle(label)
 
 ## Waits for the streak and leaves the result screen with real touches. The short

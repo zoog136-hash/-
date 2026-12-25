@@ -26,6 +26,9 @@ func audit_catalog() -> void:
 	var bindings: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(NATIVE.BINDINGS_PATH)).skills
 	var verified_source: bool = catalog.source523.source_identity.get("source_sha256") == NATIVE.SOURCE_SHA
 	var has_source: bool = not catalog.source523.profiles.is_empty()
+	# The map entry prepares the learned options' pictures; without the pack there are none.
+	var pictures: Array = preload("res://scripts/animation/effect_prewarm523.gd").option_selections(world)
+	check(has_source or pictures.is_empty() and service.invokes.learned_pictures().options.is_empty(), "no option is prepared without the original pack: %d" % pictures.size())
 	if "--require-native-source" in OS.get_cmdline_user_args():
 		check(verified_source and has_source, "the SHA-pinned original archive is mounted")
 	var direct_player_only := 0
