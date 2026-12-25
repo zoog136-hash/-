@@ -77,6 +77,7 @@ func run() -> void:
 			ranges()
 			live_cast()
 			timed_effects()
+			group_cleanse()
 			worn_resistances()
 			poison()
 			counter_magic()
@@ -423,6 +424,23 @@ func taken_hold(actor: TwilightMonster, spell: int) -> int:
 		if service.apply_status(actor, spell): count += 1
 		service.clear()
 	return count
+
+## A cleanse names the BuffGroup: it also ends 에스카로스's 하이드 stun 61924 and
+## 퍼포 hold 61984, which name no SpecialResistanceType.
+func group_cleanse() -> void:
+	var actor: TwilightMonster = spawn(GHOUL)
+	for npc: int in [71824, 71844]: check(service.catalog._admit_original_actor(DEF.row("NpcClass", npc)), "#%d's spells are known" % npc)
+	for row: Array in [[61924, 66584, "stun", "hold"], [61984, 66444, "hold", "stun"]]:
+		service.clear()
+		actor.monster_level = world.level + 20
+		check(land_status(actor, row[0]) and service.player_buffs.has(row[1]) and world.player.source_523_movement_blocked, "%d holds the player" % row[0])
+		STATUS.cleanse(world.player, [row[3]])
+		check(service.player_buffs.has(row[1]), "a %s cleanse leaves %d" % [row[3], row[1]])
+		check(STATUS.needs_cleanse(world.player, [row[2]]), "a %s cleanse sees %d" % [row[2], row[1]])
+		STATUS.cleanse(world.player, [row[2]])
+		check(service.player_buffs.is_empty() and not world.player.source_523_movement_blocked, "and ends it")
+	service.clear()
+	actor.free()
 
 ## 석화 / 암흑 내성 and 둔화 면역 of worn items against original monster spells.
 func worn_resistances() -> void:

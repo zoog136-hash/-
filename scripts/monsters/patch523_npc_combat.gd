@@ -568,9 +568,15 @@ func apply_status(actor: Node, spell_id: int) -> bool:
 	var seconds: float = world.rng.randf_range(plan.duration.x,plan.duration.y)
 	if kind == "stun" and world is TwilightWorld: seconds = DEBUFF_TIME.reduce(world,spell_id,seconds)
 	if seconds <= 0.0: return false
-	for buff: Dictionary in plan.buffs: apply_player_buff(int(buff.id),seconds,buff.values,kind,bool(plan.fear))
+	for buff: Dictionary in plan.buffs: apply_player_buff(int(buff.id),seconds,buff.values,kind if not kind.is_empty() else group_kind(int(buff.id)),bool(plan.fear))
 	if bool(plan.fear) and world.player.has_method("apply_fear"): world.player.apply_fear(seconds,actor.global_position,plan.buffs.any(func(buff: Dictionary) -> bool: return player_buffs.has(int(buff.id))))
 	return true
+
+## A cleanse names BuffGroups (SpellBuffGroup), so it also ends a stun, hold,
+## silence, sleep or fear whose spell names no SpecialResistanceType.
+const GROUP_KINDS := {4:"stun",17:"hold",22:"silence",32:"sleep",1862:"fear"}
+func group_kind(buff_id: int) -> String:
+	return str(GROUP_KINDS.get(int(catalog.row("BuffClass",buff_id).get("BuffGroupID",0)),""))
 
 ## Ends the monster debuffs of these kinds (stun, hold, fear, silence, poison,
 ## dark, ice, ...). True when one was there.
