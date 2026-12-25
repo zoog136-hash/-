@@ -329,7 +329,10 @@ func chance(skill: Dictionary, target: TwilightMonster, world: Node) -> float:
 	if halphas!=null:accuracy_bonus=float(halphas.status_hit_bonus(kind))/100.0
 	# Keep this service's existing resistance and boss formula. Only earned,
 	# equipped Halphas adds percentage points to the existing base chance.
-	var base: float=float(skill.get("status_chance",.6))+level_bonus(skill,target,world)
+	var base: float=float(skill.get("status_chance",.6))
+	# Base and levels first, within 0 and the original Max; the resistance then
+	# takes its share of that (TWILIGHT 해석, unofficial Lineage 1 rule).
+	if skill.has("status_level_step"):base=clampf(base+level_bonus(skill,target,world),0.0,maxf(float(skill.status_chance_bounds[1]),base))
 	if kind == "stun" and (skill.get("reference_approx523", false) or skill.get("reference_upgrade523", false)):
 		base += clampf(world.original_skills.stat("stunHit") / 100.0, 0.0, .20)
 	if accuracy_bonus>0.0:base=maxf(base,minf(1.0,base+accuracy_bonus))

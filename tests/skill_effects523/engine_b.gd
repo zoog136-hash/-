@@ -305,6 +305,9 @@ func levels_in_the_chance() -> void:
 	near(chance_at(shock, target, 90, 1), by_level(82, 0), "no step against level 1")
 	target.stun_resistance = 20
 	near(chance_at(shock, target, 80, 78), (0.55 + 0.10) * 0.8, "the resistance takes its share of base and step")
+	# The original Max holds before the resistance: more levels do not undo it.
+	target.stun_resistance = 50
+	near(chance_at(shock, target, 90, 50), by_level(82, 40) * 0.5, "쇼크 스턴 at +40 levels against a resistance of 50")
 	target.stun_resistance = 0
 	target.is_boss = true
 	near(chance_at(shock, target, 80, 75), by_level(82, 5) * float(t.skills.status.rules.boss_chance_factor), "the boss factor stays")
@@ -314,6 +317,7 @@ func levels_in_the_chance() -> void:
 	t.world.level = 80
 	target.monster_level = 75
 	t.success_rate("쇼크 스턴 +5", 0.80, 600, func() -> bool: return t.skills.status.apply(shock, target, t.world))
+	higher_targets_and_resistance()
 	# SpellHitProbabilityMin holds against a much higher target.
 	as_class("다크엘프", ["쉐도우 스턴"], "이도류")
 	near(chance_at(t.resolved("쉐도우 스턴"), monster(), 70, 90), spell(43312, "SpellHitProbabilityMin") / 1000000.0, "쉐도우 스턴 minimum at -20 levels")
@@ -322,6 +326,26 @@ func levels_in_the_chance() -> void:
 		target = monster()
 		var skill: Dictionary = control_row(entry[0])
 		t.check(is_nan(spell(entry[1], "SpellHitProbabilityByLevel")) and not skill.has("status_level_step") and chance_at(skill, target, 80, 95) == chance_at(skill, target, 80, 60), "%s %d has no level row" % entry)
+
+## Against a much higher target the base and levels stop at 0 before the
+## resistance: more resistance never makes a stun likelier, hit bonuses included.
+func higher_targets_and_resistance() -> void:
+	as_class("기사", t.catalog.records.filter(func(r: Dictionary) -> bool: return "기사" in r.get("classes", [])).map(func(r: Dictionary) -> String: return str(r.name)), "양손검")
+	var target := monster()
+	var shock: Dictionary = t.resolved("쇼크 스턴")
+	var ignored: float = float(shock.get("resist_ignore", 0))
+	t.world.level = 75
+	var accuracy: float = t.skills.stat("stunAccuracy") / 100.0
+	t.check(accuracy > 0.0, "the learned skills give a stun hit bonus: %s" % accuracy)
+	for difference: int in [-20, -17, -15, 0, 40]:
+		var last: float = 1.0
+		for resistance: int in [0, 30, 60, 90]:
+			target.stun_resistance = resistance
+			var now: float = chance_at(shock, target, 75, 75 - difference)
+			var met: float = clampf(float(shock.status_chance) + float(shock.status_level_step) * difference, 0.0, float(shock.status_chance_bounds[1]))
+			near(now, clampf(met * (1.0 - maxf(0.0, resistance - ignored) / 100.0) + accuracy, float(shock.status_chance_bounds[0]), float(shock.status_chance_bounds[1])), "쇼크 스턴 at %+d levels, resistance %d" % [difference, resistance])
+			t.check(now <= last, "no likelier than with less resistance")
+			last = now
 
 ## The success rolls that meet no status resistance.
 func levels_without_a_resistance() -> void:
