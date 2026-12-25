@@ -83,6 +83,8 @@ func run(test) -> void:
 	kept_and_auto()
 	original_debuffs_add_up()
 	one_slow_at_a_time()
+	dark_mirror_leaves_no_fear()
+	parrying_slow()
 	tier_patches_keep_the_original()
 	every_status_ends()
 	every_class_frees_its_targets()
@@ -696,6 +698,95 @@ func one_slow_at_a_time() -> void:
 	near(speed.call(), 0.4, "a 60 % and a 20 % decrease: 60 %")
 	target.apply_slow(9.0, 0.3)
 	near(speed.call(), 0.3, "a 60 % and a 70 % decrease: 70 %")
+
+## Magic or physical hits the active counter answers, until `count` of them.
+func countered(target: TwilightMonster, kind: String, count: int, each: Callable) -> int:
+	var seen: int = 0
+	for i: int in count * 40:
+		if seen >= count: break
+		target.hp = target.max_hp
+		if not t.skills.counter(target, kind, 100): continue
+		seen += 1
+		each.call()
+	return seen
+
+## 다크 미러 54422 / 67878 hold ReflectStunWithShield and ReflectFearWithShield
+## alone: no row puts a new fear on the attacker, least of all for the 300 s of
+## the buff. The counter's own chance and damage stay.
+func dark_mirror_leaves_no_fear() -> void:
+	for entry: Array in [[["다크 미러"], 34872, 54422, 0.2], [["다크 미러", "다크 미러(어벤져)"], 65618, 67878, 0.3]]:
+		as_class("암흑기사", entry[0], "한손검")
+		t.check(is_nan(spell(entry[1], "SpellDebuffMaxDuration")) and is_nan(spell(entry[1], "SpellHitProbabilityBase")) and buff(entry[2], "ReflectFearWithShield") > 0, "%d reflects, it has no debuff of its own" % entry[1])
+		var skill: Dictionary = t.resolved("다크 미러")
+		t.check(not skill.has("status") and not skill.has("status_chance") and not skill.has("counter_status"), "다크 미러 %d leaves no status" % entry[1])
+		cast_full("다크 미러", null)
+		near(float(t.world.active_skill_buffs.get("다크 미러", {}).get("remaining", 0)), spell(entry[1], "SpellBuffDuration"), "다크 미러 %d itself" % entry[1])
+		var target := monster()
+		t.success_rate("다크 미러 %d counters" % entry[1], entry[3], 1000, func() -> bool:
+			target.hp = target.max_hp
+			return t.skills.counter(target, "magic", 100))
+		var hurt: Array = [0]
+		var held: Array = [0]
+		var seen: int = countered(target, "magic", 60, func() -> void:
+			hurt[0] += int(target.max_hp - target.hp == maxi(1, int(t.world._effective_attack() * float(skill.counter_multiplier))))
+			held[0] += int(not free_of_status(target)))
+		t.check(seen == 60 and hurt[0] == 60 and held[0] == 0, "다크 미러 %d: %d counters, %d with its damage, %d with a status" % [entry[1], seen, hurt[0], held[0]])
+
+## 패링: the slow of a counter is 87298's (3 s, 100 % within 30 and 80 %, 4 %p a
+## level, half the speed), not one as long as the 32 s buff.
+func parrying_slow() -> void:
+	as_class("투사", ["패링"], "체인소드")
+	var skill: Dictionary = t.resolved("패링")
+	var slow: Dictionary = skill.get("counter_status", {})
+	if not t.check(not slow.is_empty() and not skill.has("status"), "패링 keeps the slow apart from its buff"): return
+	near(float(skill.counter_chance), 0.2, "패링 counter chance")
+	near(float(slow.slow), 1.0 - buff(76598, "MoveSpeedDecrease") / 1000000.0, "패링 87298 slow")
+	t.check(slow.duration_bounds == [spell(87298, "SpellDebuffMinDuration"), spell(87298, "SpellDebuffMaxDuration")], "패링 87298 length: %s" % [slow.duration_bounds])
+	# What the data file holds without the pack is the same row.
+	var held: Dictionary = t.record("패링").counter_status
+	for key: String in ["status", "status_chance", "status_chance_base", "status_level_step", "status_chance_bounds", "slow", "duration"]: t.check(JSON.stringify(held.get(key)) == JSON.stringify(slow.get(key)), "패링 data %s: %s, rows %s" % [key, held.get(key), slow.get(key)])
+	var target := monster()
+	for difference: int in [-30, -15, -10, -5, 0, 10]: near(chance_at(slow, target, 80, 80 - difference), by_level(87298, difference), "패링 87298 at %+d levels" % difference)
+	near(chance_at(slow, target, 80, 80), 0.8, "패링 stops at 80 %")
+	near(chance_at(slow, target, 60, 90), 0.3, "패링 at least 30 %")
+	t.world.level = 80
+	target.monster_level = 90
+	cast_full("패링", null)
+	near(float(t.world.active_skill_buffs["패링"].remaining), 32.0, "패링 itself")
+	var speed: float = target.move_speed
+	t.success_rate("패링 slow at -10 levels", by_level(87298, -10), 200, func() -> bool:
+		live(target, 3.2) # the last one is over
+		if target.slow_remaining > 0.0: return false
+		countered(target, "melee", 1, func() -> void: pass)
+		return target.slow_remaining > 0.0)
+	var longest_slow: Array = [0.0]
+	countered(target, "melee", 40, func() -> void: longest_slow[0] = maxf(longest_slow[0], target.slow_remaining))
+	near(longest_slow[0], spell(87298, "SpellDebuffMaxDuration"), "패링 slow seconds")
+	near(target.move_speed / speed, 1.0 - buff(76598, "MoveSpeedDecrease") / 1000000.0, "패링 87298 movement")
+	t.check(not target.is_stunned(), "no stun: 87308 belongs to the critical parry")
+	live(target, 3.2)
+	t.check(target.slow_remaining == 0.0 and is_equal_approx(target.move_speed, speed), "and it ends after 3 s")
+	target.is_boss = true
+	target.monster_level = 80
+	countered(target, "ranged", 40, func() -> void: longest_slow[0] = target.slow_remaining if target.slow_remaining > 0.0 else longest_slow[0])
+	near(longest_slow[0], 3.0 * float(t.skills.status.rules.boss_duration_factor), "패링 slow on a boss")
+	counters_keep_their_length_to_themselves()
+
+## No counter lends its buff's length to a status, alone or with every tier.
+func counters_keep_their_length_to_themselves() -> void:
+	var seen: Dictionary = {}
+	for job: String in CLASS_WEAPONS:
+		var own: Array = t.catalog.records.filter(func(r: Dictionary) -> bool: return job in r.get("classes", []))
+		var names: Array = own.map(func(r: Dictionary) -> String: return str(r.name))
+		for learned: Array in [[], names]:
+			as_class(job, learned, CLASS_WEAPONS[job])
+			for r: Dictionary in own:
+				var skill: Dictionary = t.catalog.resolve(r)
+				if str(skill.get("mode", "")) != "counter" and not bool(skill.get("reference_passive_counter", false)): continue
+				seen[str(r.name)] = true
+				t.check(not skill.has("status") and not skill.has("reference_debuff") and not bool(skill.get("reference_taunt", false)), "%s holds no status on the counter itself" % r.name)
+				if skill.has("counter_status"): t.check(float(skill.counter_status.duration) < float(skill.duration), "%s: its own seconds" % r.name)
+	t.check(seen.size() >= 10, "every counter is looked at: %s" % [seen.keys()])
 
 ## A learned tier runs the debuff rows of its own replacing spell, without the
 ## self-made numbers of its public patch.

@@ -1,7 +1,7 @@
 extends RefCounted
 ## Source card groups/effects, with explicit configurable party aggregation.
 static func plan(catalog: RefCounted, cards: Array, policy: Dictionary) -> Dictionary:
-	if cards.size()!=4: return {"ok":false,"error":"변신4장이 필요합니다."}
+	if cards.size()!=4: return {"ok":false,"error":"변신 카드 4장이 필요합니다."}
 	var ordered := cards.duplicate(true)
 	ordered.sort_custom(func(a:Dictionary,b:Dictionary)->bool:
 		var ca:Dictionary=catalog.record("BuffCard",int(a.source_id));var cb:Dictionary=catalog.record("BuffCard",int(b.source_id))
@@ -14,7 +14,7 @@ static func plan(catalog: RefCounted, cards: Array, policy: Dictionary) -> Dicti
 	var group_id:=0
 	for group:Dictionary in catalog.rows("MagicDollExpeditionGroup"):
 		if int(group.BuffCardDeckID)==1 and int(group.GradeID)==int(record.GradeID) and int(rep.skill_awaken_level)>=int(group.MinLevel) and int(rep.skill_awaken_level)<=int(group.MaxLevel):group_id=int(group.ID)
-	if group_id==0:return {"ok":false,"error":"대표 변신의 원본 그룹이 없습니다."}
+	if group_id==0:return {"ok":false,"error":"파견할 수 없는 변신 조합입니다."}
 	var effects:={"hp":0,"heal":0,"luck_seconds":0,"rest_hp_percent":0,"win_permyriad":0}
 	var synergies:Array=[]
 	for evidence:Dictionary in catalog.synergy_evidence():

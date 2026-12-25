@@ -139,12 +139,23 @@ func spawn_helpers(actor: Node, spell: Dictionary, action: Dictionary) -> void:
 	if space == 0: return
 	# Existing field API selects ordinary local actors and marks them no-reward.
 	# These are explicit TWILIGHT helpers, never claims about native pearl bodies.
-	var spawned: Array = population.summon_for(actor,mini(summon_count,space))
-	for monster: Node in spawned:
-		monster.set_meta("patch523_source_set_raw",int(service.catalog.scalar("SpellBonus",int(spell.ID),"NpcSummonSetID","NpcSummonSetID")))
-		monster.name_label.text = "TWILIGHT 자체 소환 · "+str(monster.monster_name)
-		summons.append({"owner_id":actor.get_instance_id(),"action":action.duplicate(),"monster":weakref(monster),"remaining":summon_seconds})
+	var source_set: int = int(service.catalog.scalar("SpellBonus",int(spell.ID),"NpcSummonSetID","NpcSummonSetID"))
+	var kept: Dictionary = action.duplicate()
+	var spawned: Array = population.summon_for(actor,mini(summon_count,space),helper_arrived.bind(kept,source_set))
+	for monster: Node in spawned: adopt_helper(monster,kept,source_set)
 	last_event = {"phase":"summon","source_spell":spell.ID,"source_set_raw":service.catalog.scalar("SpellBonus",int(spell.ID),"NpcSummonSetID","NpcSummonSetID"),"host_count":spawned.size(),"host_lifetime":summon_seconds,"native_membership_verified":false,"rewards":false}
+
+func adopt_helper(monster: Node, action: Dictionary, source_set: int) -> void:
+	monster.set_meta("patch523_source_set_raw",source_set)
+	monster.name_label.text = "TWILIGHT 자체 소환 · "+str(monster.monster_name)
+	summons.append({"owner_id":action.actor.get_ref().get_instance_id(),"action":action,"monster":weakref(monster),"remaining":summon_seconds})
+
+## A helper whose picture was still being read when the spell was cast.
+func helper_arrived(monster: Node, action: Dictionary, source_set: int) -> void:
+	if not enabled or not service.host_enabled or summons.size() >= 8 or not valid({"action":action}):
+		service.world.field_population.retire_summoned(monster)
+		return
+	adopt_helper(monster,action,source_set)
 
 func take_ready(actor: Node) -> Dictionary:
 	for entry: Dictionary in waiting:
