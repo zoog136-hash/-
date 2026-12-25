@@ -75,6 +75,7 @@ func knight() -> void:
 	use("기사", ["쇼크 스턴", "쇼크 스턴(베테랑)", "쇼크 스턴(마스터)", "그랜드 마스터: 스턴"], "양손검")
 	status_row(replaced("쇼크 스턴", 55434), 55434)
 	stages("쇼크 스턴", 55434)
+	stage_statuses()
 	phantom_blade()
 	use("기사", ["클리어", "클리어(베테랑)"], "양손검")
 	var clear: Dictionary = replaced("클리어", 56284)
@@ -116,7 +117,9 @@ func stages(name: String, from: int) -> void:
 		if i >= 60 and seen.has("struck") and seen.has(spell(from, "FailChangeSpellClassID")): break
 		var target = t.spawn(Vector2(40, 0))
 		t.skills.stages.clear()
-		t.cast(name, target)
+		# arrange() leaves more MP than the maximum, which any refresh takes back.
+		t.world.mp = t.world._effective_max_mp()
+		t.check(t.cast(name, target), "%s is cast" % name)
 		var stunned: bool = target.is_stunned()
 		var stage: Dictionary = t.skills.stage_skill(t.record(name))
 		if not stage.is_empty():
@@ -134,6 +137,33 @@ func stages(name: String, from: int) -> void:
 	t.check(seen.has(spell(from, "SuccessChangeSpellClassID")) and seen.has(spell(from, "FailChangeSpellClassID")), "both follow-ups open: %s" % [seen.keys()])
 	t.pass_time(3.2)
 	t.check(t.skills.stages.is_empty(), "and close after their own delay")
+
+## A stage carries its own spell's status or none: the success strikes of 쇼크
+## 스턴 (55264, 55644, 55664) have no BuffClass, chance or time row, so the stun
+## of the spell before them does not come along. The failures stun by their own.
+func stage_statuses() -> void:
+	var tiers: Array = ["쇼크 스턴", "그랜드 마스터: 스턴"]
+	for entry: Array in [["", 55444], ["쇼크 스턴(베테랑)", 55424], ["쇼크 스턴(마스터)", 55434]]:
+		if not entry[0].is_empty(): tiers.append(entry[0])
+		use("기사", tiers, "양손검")
+		var skill: Dictionary = replaced("쇼크 스턴", entry[1])
+		var to: Dictionary = {}
+		for way: String in ["Success", "Fail"]:
+			t.skills.stages.clear()
+			t.skills._open_stage(skill, spell(entry[1], way + "ChangeSpellClassID"), [])
+			to[way] = t.skills.stages["%s" % t.record("쇼크 스턴").id].skill
+		status_row(to.Fail, int(to.Fail.stage_spell523))
+		t.check(to.Success.mode == "attack" and not to.Success.has("status") and not to.Success.has("status_chance") and not to.Success.has("source_debuff"), "%d has no status: %s" % [to.Success.stage_spell523, to.Success.get("status", "")])
+		var target = t.spawn(Vector2(40, 0))
+		var struck: int = 0
+		var stunned: int = 0
+		for i: int in 60:
+			target.hp = target.max_hp
+			t.skills.impact(to.Success, target)
+			struck += int(target.hp < target.max_hp)
+			stunned += int(target.is_stunned())
+		t.check(struck > 40 and stunned == 0, "%d strikes %d of 60 and stuns %d" % [to.Success.stage_spell523, struck, stunned])
+	t.skills.stages.clear()
 
 ## A result stage with SpellClass.IsAuto false is left to the hand: AUTO waits
 ## for the skill itself and casts that, stage open or not. The others go on.

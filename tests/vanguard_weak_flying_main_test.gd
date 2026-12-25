@@ -265,7 +265,7 @@ func shout_riposte() -> void:
 		for i: int in count:
 			world.mp = 5000
 			skills.local_runtime.cooldowns.clear()
-			skills.local_runtime.incoming(foe, "melee", 100)
+			skills.incoming_damage(foe, "melee", 100)
 		return int(skills.local_runtime.proc_events.get(str(record.id), 0)) - before
 	world.rng.seed = 523
 	rate_near(ripostes.call(1000), 1000, own, "리포스트 alone")
