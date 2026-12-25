@@ -2422,7 +2422,7 @@ func _carrying_capacity_uncached() -> int:
 ## The original 82% weight penalty (weight_penalty523): from the published
 ## sheet, no bag sum here.
 func over_attack_weight() -> bool:
-	return WEIGHT_PENALTY.unable(hud.character_state)
+	return hud != null and WEIGHT_PENALTY.unable(hud.character_state)
 
 ## Why the weight refuses a spell cast ("" = allowed).
 func skill_weight_refusal(skill: Dictionary) -> String:
