@@ -359,9 +359,9 @@ func _physics_process(delta: float) -> void:
 
 func _think() -> void:
 	if retreating: return
-	# Forced on the caster: no other foe, no potion (CannotUseItem) and no way
+	# Forced on the caster (unless blind): no other foe, no potion (CannotUseItem) and no way
 	# home (CannotTeleport) until it ends.
-	if taunt_remaining > 0.0 and service.foe_valid(self, target_player, "player"):
+	if taunt_remaining > 0.0 and not source_option_cannot_see() and service.foe_valid(self, target_player, "player"):
 		if foe != target_player:
 			foe = target_player; foe_kind = "player"
 			path = PackedVector2Array(); path_index = 0; repath_cooldown = 0.0
@@ -372,6 +372,7 @@ func _think() -> void:
 		retreating = true
 		service.retreat(self)
 		return
+	if source_option_cannot_see(): return # no foe is seen: _act wanders
 	var choice: Dictionary = service.choose_foe(self)
 	var next: Node = choice.get("node", null)
 	if next != foe:
@@ -389,7 +390,9 @@ func _act(delta: float) -> void:
 		velocity = _fear_velocity() if is_feared() and not is_held() else Vector2.ZERO
 		if velocity != Vector2.ZERO: _move_on_map()
 		return
-	if foe == null or not is_instance_valid(foe) or not service.foe_valid(self, foe, foe_kind):
+	# 쉐도우 블라인드 (CannotSee): it loses its foe, also one that hits it meanwhile.
+	if foe == null or source_option_cannot_see() or not is_instance_valid(foe) or not service.foe_valid(self, foe, foe_kind):
+		if motion.active and source_option_cannot_see(): motion.cancel_attack()
 		foe = null; foe_kind = ""
 		_wander(delta)
 		return

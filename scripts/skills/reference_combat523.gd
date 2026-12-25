@@ -79,7 +79,7 @@ func contact(service, skill: Dictionary, target: TwilightMonster, damage: int) -
 	var modifiers: Dictionary = skill.get("reference_debuff", {})
 	if skill.has("source_debuff") and not skill.has("status"):
 		# The original debuff row of the skill's own spell (아머 브레이크 21643),
-		# with a public tier patch already joined (skill_catalog.patch_over_original).
+		# or of the tier that took its place (player_skills523.replace_cast).
 		var bounds: Array = skill.duration_bounds
 		service.status.set_source_debuff(target, id, world.rng.randf_range(float(bounds[0]), float(bounds[1])), modifiers, skill.source_debuff)
 	elif not modifiers.is_empty():

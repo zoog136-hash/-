@@ -603,9 +603,9 @@ const APPROX_TARGET_FIELDS := {"ArmorClass":["ac",1,-1.0],
 	"MoveSpeedDecrease":["source_move_decrease_pct",3,0.0001],"CannotSee":["source_cannot_see",20,1.0],
 	"ArmorClassDecreasePercent":["source_ac_decrease_pct",3,0.0001],"ArmorClassDecreaseMinimum":["source_ac_decrease_min",1,1.0]}
 ## SpecialResistanceType ID -> the host's status name (status_service).
-const RESISTANCE_KINDS := {4:"sleep", 5:"dark", 6:"stun", 7:"hold", 8:"fear", 22:"poison", 41:"silence"}
+const RESISTANCE_KINDS := {1:"ice", 4:"sleep", 5:"dark", 6:"stun", 7:"hold", 8:"fear", 22:"poison", 41:"silence"}
 ## Kinds the host monsters have a resistance value for.
-const HOST_RESISTANCES := ["dark", "stun", "hold", "fear", "poison", "silence"]
+const HOST_RESISTANCES := ["dark", "ice", "stun", "hold", "fear", "poison", "silence"]
 ## Spell rows of a target debuff beyond the policy's `read` list.
 const STATUS_SPELL_ROWS := ["SpecialResistanceTypeID", "SpellDebuffCastFear", "SpellDebuffInterval", "SpellDrainHP"]
 ## The spell that puts each AmmoAttackBuffOnDie BuffClass on a surviving
@@ -1015,10 +1015,12 @@ func _approx_buff_child(spell_id: int, buff_id: int, values: Dictionary, base: D
 	if control.has("ForceFixTarget"): base["taunt_reach"] = maxi(0, int(control.get("LimitMaxAttackRange",0)))
 	var debuff: Dictionary = _source_debuff(buff_id)
 	if modifiers.is_empty() and status_kind.is_empty() and not debuff.has("on_kill"): return {"reason":"대상 버프 %d 받는 곳 없음" % buff_id}
-	if not status_kind.is_empty():
-		base.merge({"status":status_kind,"tick_damage":tick})
-		var resisted: String = str(RESISTANCE_KINDS.get(int(values.get("SpecialResistanceTypeID",0)), ""))
-		if resisted != status_kind and resisted in HOST_RESISTANCES: base["resistance"] = resisted
+	if not status_kind.is_empty(): base.merge({"status":status_kind,"tick_damage":tick})
+	# A debuff that is no control still meets its SpecialResistanceTypeID
+	# (쉐도우 블라인드 6641 Dark, 아이스 런처 104561 Ice).
+	var resisted: String = str(RESISTANCE_KINDS.get(int(values.get("SpecialResistanceTypeID",0)), ""))
+	if resisted != status_kind and resisted in HOST_RESISTANCES: base["resistance"] = resisted
+	if not status_kind.is_empty() or base.has("resistance"):
 		var ignores: Dictionary = values.get("_ignore_resistance", {})
 		if ignores.has(int(values.get("SpecialResistanceTypeID",0))): base["resist_ignore"] = float(ignores[int(values.SpecialResistanceTypeID)]) * 0.0001
 		if control.has("AttackRandomCompany"): base["attack_company"] = maxf(0.25, float(values.get("SpellDebuffInterval",1)))
