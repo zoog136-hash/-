@@ -1020,3 +1020,6 @@ func skip_presentation() -> bool:
 	if chaos!=null:return chaos.skip_presentation()
 	_roulette.skip()
 	return true
+
+func presentation_scene() -> Variant:
+	return _scene if chaos==null else (chaos._reel if is_instance_valid(chaos._reel) and chaos._reel.visible else chaos.scene)

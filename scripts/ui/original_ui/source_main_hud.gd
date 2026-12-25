@@ -330,11 +330,40 @@ var _double_tap: RefCounted
 func _presenting_windows() -> Array:
 	return _feature_windows.values()+[_orim_result_window,_orim_skill_window,_enchant_window,_refine_window,_production_window,_domination_window]
 
+## False when a window, popup, keypad or question lies over `scene`: among the
+## original windows any that takes touches, elsewhere (HUD overlays, other
+## layers) one that takes them at `point`.
+func _lies_on_top(scene: Node, point: Vector2) -> bool:
+	var hud: Node=_hud.get_ref() if _hud!=null else null
+	if hud==null or not hud.is_inside_tree() or hud.get_node_or_null("Root/TwilightConfirmation")!=null:return false
+	var node: Node=scene
+	# The depth `scene` is drawn at, among the siblings of each ancestor: a
+	# window lies over the 이동 pad although their layer lies under it.
+	var depth: int=0
+	while node!=null and node!=hud and node.get_parent()!=null:
+		var parent: Node=node.get_parent()
+		if node is CanvasItem:depth+=node.z_index
+		for other: Node in parent.get_children():
+			if other==node or _passing_notice(other) or not other is CanvasItem or not node is CanvasItem or not other.is_visible_in_tree():continue
+			if other.z_index<depth or (other.z_index==depth and other.get_index()<node.get_index()):continue
+			if _takes_touches(other) if parent==_coordinates else _window_covers_point(other,point):return false
+		node=parent
+	var layer: int=hud.layer if hud is CanvasLayer else 0
+	for host: Node in [hud.get_parent(),hud.get_tree().root]:
+		for other: Node in host.get_children() if host!=null else []:
+			if other is CanvasLayer and other!=hud and other.visible and other.layer>=layer and _window_covers_point(other,point):return false
+	return true
+
+static func _takes_touches(node: Node) -> bool:
+	if node.is_queued_for_deletion() or node is Viewport or (node is CanvasItem and not node.is_visible_in_tree()):return false
+	if node is Control and node.mouse_filter==Control.MOUSE_FILTER_STOP:return true
+	return node.get_children().any(_takes_touches)
+
 func _input(event: InputEvent) -> void:
 	if _native_buttons==null or (not event is InputEventScreenTouch and not event is InputEventScreenDrag):return
 	var hud: Node=_hud.get_ref() if _hud!=null else null
 	if hud==null or not is_instance_valid(_coordinates):return
-	if _double_tap==null:_double_tap=DoubleTap.new(_presenting_windows)
+	if _double_tap==null:_double_tap=DoubleTap.new(_presenting_windows,_lies_on_top)
 	if _double_tap.tap(event,hud):
 		_cancel_native_buttons()
 		get_viewport().set_input_as_handled()
@@ -1393,6 +1422,9 @@ func inventory_covered_at(viewport_point: Vector2) -> bool:
 		if z>=CHROME_Z_LIMIT and (z>bag_z or (z==bag_z and after)) and (_window_covers_point(scene,viewport_point) or _window_fills_screen_at(scene,viewport_point)):return true
 	return false
 
+func _passing_notice(scene: Node) -> bool:
+	return is_same(scene,_system_message_scene) or is_same(scene,_message_band) or is_same(scene,_loot_notice) or is_same(scene,_collection_notice) or (_siege_hud!=null and is_same(scene,_siege_hud.notice()))
+
 ## True while no other original window lies above the open bag.
 func inventory_is_topmost() -> bool:
 	if not inventory_is_open() or not is_instance_valid(_coordinates):return false
@@ -1405,7 +1437,7 @@ func inventory_is_topmost() -> bool:
 			after=true
 			continue
 		# Passing notices are drawn over every window and are not windows.
-		if is_same(scene,_system_message_scene) or is_same(scene,_message_band) or is_same(scene,_loot_notice) or is_same(scene,_collection_notice) or (_siege_hud!=null and is_same(scene,_siege_hud.notice())):continue
+		if _passing_notice(scene):continue
 		if not scene is CanvasItem or scene.is_queued_for_deletion() or not (scene as CanvasItem).is_visible_in_tree():continue
 		var z: int=(scene as CanvasItem).z_index
 		if z>=CHROME_Z_LIMIT and (z>bag_z or (z==bag_z and after)):return false
