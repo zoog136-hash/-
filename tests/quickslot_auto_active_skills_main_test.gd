@@ -116,6 +116,7 @@ func _runtime() -> void:
 	check(casts > 0 and mp_before > w.mp, "AUTO casts the local area skills with their MP cost (%d casts)" % casts)
 	check(not w.death_recovery.blocked(), "the 마법사 lived through it")
 	await _older_save(w)
+	await _older_multi_shot(w)
 	await _switches(w)
 	w.queue_free()
 	await process_frame
@@ -144,6 +145,88 @@ func _older_save(w: Node) -> void:
 	w._on_job_class_selected("암흑기사")
 	check(w.quickslots[0] == slot.call("도펠겡어 킹", false), "and 도펠겡어 킹 on the 암흑기사's: %s" % w.quickslots[0])
 	check(w._save_game(true) == OK and _saved(w).quickslots[0] == slot.call("도펠겡어 킹", false), "the next save too")
+
+## 멀티 샷 was an attack without 정제석. A save from before its switch that has it
+## on AUTO reads as ON and is told once, any other one as OFF; from then on it is
+## the player's state that the file keeps.
+const CARRIED := "멀티 샷이 정제석을 쓰는 방식으로 바뀌었습니다. 퀵슬롯에서 끌 수 있습니다."
+func _older_multi_shot(w: Node) -> void:
+	if not check(QA.enter_game(w, "총사"), "총사 entry"): return
+	for i: int in 10: await process_frame
+	w.set_process(false)
+	_learn(w)
+	var service = w.original_skills
+	var catalog = service.catalog
+	var id: String = str(catalog.record_for("멀티 샷").id)
+	var record: Dictionary = w._skill_record("멀티 샷")
+	var slot: Callable = func(auto: bool) -> Dictionary: return {"kind":"skill", "id":"멀티 샷", "skill_id":id, "auto":auto}
+	# What the next frames in play show after a load.
+	var told: Callable = func() -> int:
+		var count: int = 0
+		for i: int in 3:
+			w.hud.message_label.text = ""
+			service.original_procs.tick(0.0)
+			count += int(w.hud.message_label.text == CARRIED)
+		return count
+	# `mine`: slot index -> AUTO on the class in play; `kept`: slots of a class.
+	var older: Callable = func(job: String, mine: Dictionary, kept: Dictionary) -> void:
+		w._on_job_class_selected(job)
+		_learn(w)
+		catalog.learned[id] = 1
+		w.ui_preferences.edited_quickslots[job] = true
+		for i: int in w.quickslots.size(): w.quickslots[i] = {}
+		for i: int in mine: w.quickslots[i] = slot.call(mine[i])
+		catalog.class_slots.clear()
+		for other: String in kept: catalog.class_slots[other] = [{}, slot.call(kept[other])]
+		service.toggles.erase(id)
+		check(w._save_game(true) == OK and not _saved(w).original_combat_state.toggles.has(id), "an older save names no state")
+	var last: int = w.quickslots.size() - 1
+	for case: Array in [
+			["on AUTO", "총사", {1:true}, {}, true],
+			["on AUTO on the last page", "총사", {1:false, last:true}, {}, true],
+			["on a slot, not on AUTO", "총사", {1:false}, {}, false],
+			["on no slot", "총사", {}, {}, false],
+			["on AUTO in an older copy of these slots", "총사", {1:false}, {"총사":true}, false],
+			["on AUTO on the slots of another class", "마법사", {}, {"총사":true, "요정":false}, true],
+			["on no AUTO of another class", "마법사", {}, {"총사":false}, false]]:
+		older.call(case[1], case[2], case[3])
+		await w._load_game(true)
+		check(w.job_class == case[1] and w._quickslot_toggle_state(record) == int(case[4]), "멀티 샷 %s: %s" % [case[0], "ON" if case[4] else "OFF"])
+		check(told.call() == int(case[4]), "%s: told %s" % [case[0], "once" if case[4] else "nothing"])
+		if case[4]: check(_saved(w).original_combat_state.toggles.get(id) == true, "%s: what was told is saved by itself" % case[0])
+		for i: int in case[2]: check(str(w.quickslots[i].get("skill_id", "")) == id and w.effective_quickslots()[i].auto == case[4], "%s: slot %d stays and shows it" % [case[0], i])
+		check(w._save_game(true) == OK and _saved(w).original_combat_state.toggles.get(id) == case[4], "%s: the next save names it" % case[0])
+		await w._load_game(true)
+		check(w._quickslot_toggle_state(record) == int(case[4]) and told.call() == 0, "%s: the same again, in silence" % case[0])
+	# Switched OFF by the player: OFF, though another slot still has its old mark.
+	older.call("총사", {1:true, last:true}, {})
+	await w._load_game(true)
+	var ground: Vector2 = preload("res://tests/active_source_test_positions.gd").combat(w, [Vector2(w.tile_size, 0)])
+	if not check(ground.is_finite(), "outside the town, where no skill is switched on"): return
+	w.player.global_position = ground
+	for on: bool in [false, true, false]:
+		w.skill_global_cooldown = 0
+		w._on_quickslot_edit_requested("auto_on" if on else "auto_off", 1, -1)
+		check(w._quickslot_toggle_state(record) == int(on), "pulled %s: %s" % ["ON" if on else "OFF", w.hud.message_label.text])
+		check(w._save_game(true) == OK and _saved(w).quickslots[last].auto == true, "saved, the other slot as it was")
+		await w._load_game(true)
+		check(w._quickslot_toggle_state(record) == int(on) and w.effective_quickslots()[last].auto == on and told.call() == 0, "read back as the player left it, in silence: %s, %s, %s" % [on, service.toggles.get(id), w.effective_quickslots()[last]])
+	# Learned with the switch: OFF, also when put on a slot as AUTO.
+	service.toggles.erase(id)
+	for i: int in w.quickslots.size(): w.quickslots[i] = {}
+	catalog.class_slots.clear()
+	w._on_quickslot_assignment_requested(2, "skill_auto", "멀티 샷")
+	check(w.quickslots[2].auto == false, "a slot takes the state, not a mark: %s" % w.quickslots[2])
+	check(w._save_game(true) == OK, "saved")
+	await w._load_game(true)
+	check(w._quickslot_toggle_state(record) == 0 and told.call() == 0, "newly learned it stays OFF")
+	# Not learned: no state is written.
+	older.call("총사", {}, {"마법사":true})
+	catalog.learned.erase(id)
+	catalog.revision += 1
+	check(w._save_game(true) == OK, "saved without the skill")
+	await w._load_game(true)
+	check(not service.toggles.has(id) and told.call() == 0, "a character without the skill has no state")
 
 ## 샌드 스톰 and 슈퍼 소닉 are ON and 세라핌 OFF until the player switches them:
 ## in a save older than the switch, after a class change, and once switched it is

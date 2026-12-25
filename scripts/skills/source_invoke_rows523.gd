@@ -20,13 +20,15 @@ var _nodes: Dictionary = {}
 var _buffs: Dictionary = {}
 var _skill_buffs: Dictionary = {}
 var _plates: Dictionary = {}
+var _evade_stages: Dictionary = {}
+var _unlinked: Dictionary = {}
 
 func configure(source: RefCounted) -> void: _owner = weakref(source)
 
 func _check() -> void:
 	if _generation == SOURCE_ROWS.cache_generation(): return
 	_generation = SOURCE_ROWS.cache_generation()
-	for memo: Dictionary in [_nodes, _buffs, _skill_buffs, _plates]: memo.clear()
+	for memo: Dictionary in [_nodes, _buffs, _skill_buffs, _plates, _evade_stages, _unlinked]: memo.clear()
 
 static func _integer(value: Variant) -> bool: return value is int or (value is float and value == floorf(value))
 
@@ -57,6 +59,11 @@ func fields(option: Dictionary, rule: Dictionary) -> Dictionary:
 				result["player_only"] = int(option.get("Param3", 0)) == 1
 				result["on_evade"] = bool(option.get("Param4", false))
 			if str(rule.kind) == "die_spell": result["left_hp"] = maxi(1, int(option.get("Param2", 0)))
+		"evade_critical":
+			# Param1 크리티컬 회피 확률, Param2 발동할 SpellClassID.
+			result.merge(_cast_fields(int(option.get("Param2", 0))))
+			if result.nodes.is_empty(): return {"reason":"발동 하위 주문 %d 효과 없음" % int(option.get("Param2", 0))}
+			result["chance"] = float(option.get("Param1", 0)) / MILLION
 		"spell":
 			result.merge(_cast_fields(int(option.get("Param1", 0))))
 			result["main_target_only"] = bool(option.get("Param4", false))
@@ -121,6 +128,17 @@ func buff_invokes(buff_id: int) -> Array:
 		invoke["group"] = group_of(buff.buff_class)
 		result.append(invoke)
 	return result
+
+## The options of a skill whose buff rows the tables lack (`invokes.unlinked`,
+## 패링 15378): theirs while the skill's own buff is on.
+func unlinked_invokes(id: String) -> Array:
+	_check()
+	if not _unlinked.has(id):
+		var source: RefCounted = _owner.get_ref()
+		_unlinked[id] = source.approx_rules().get("invokes", {}).get("unlinked", {}).get(id, {}).get("options", []) \
+			.map(func(option: Variant) -> Dictionary: return source._approx_invoke(int(option), MILLION, 0)) \
+			.filter(func(invoke: Dictionary) -> bool: return not invoke.has("reason"))
+	return _unlinked[id]
 
 ## {id, overlap, priority} of a BuffClass row's BuffGroup.
 static func group_of(row: Dictionary) -> Dictionary:
@@ -188,15 +206,37 @@ func expire_spell(buff_id: int) -> int:
 			"RemoveBuffAfterActionByTimeout": timeout = int(entry.bonus.Value) == 1
 	return spell if timeout else 0
 
+## The follow-up an evasion opens under a buff (PassiveCastSpellClassID, 카운터
+## 리벤지(다크로드) 56964 -> 88902): {spell, seconds it stays open, reuse}, from its
+## SpellCounterRevengeCategory row. Only one that leaves more than its damage: the
+## swords of the lower tiers (88882, 88892) grow with the evaded damage, and no
+## row says how.
+func evade_stage(spell: int) -> Dictionary:
+	_check()
+	if _evade_stages.has(spell): return _evade_stages[spell]
+	var result: Dictionary = {}
+	var values: Dictionary = {}
+	for entry: Dictionary in _plain(spell): values[str(entry.type.Name)] = int(entry.bonus.Value)
+	var cast: int = int(values.get("PassiveCastSpellClassID", 0))
+	var rule: Dictionary = SOURCE_ROWS.row("SpellCounterRevengeCategory", int(values.CounterRevenge)) if cast > 0 and values.has("CounterRevenge") else {}
+	if not rule.is_empty() and rule.get("AutoEmit") == false and _owner.get_ref()._chain_spells(cast).size() > 1:
+		result = {"spell":cast, "seconds":float(rule.EmitTimeout) / 1000.0, "reuse":float(rule.NextActivateCoolTime) / 1000.0}
+	_evade_stages[spell] = result
+	return result
+
 ## The ContractDamageLink of a SpellContract spell, {} for any other. The
 ## success chance is SpellHitProbabilityBase, before the level step (level_rows).
+## "cells" and "leave": its ContractDistanceCheck, the distance and the spell on a
+## target that goes farther (패러독스 62954: 8, 93233).
 func contract(spell: int) -> Dictionary:
 	var values: Dictionary = {}
 	for entry: Dictionary in _plain(spell): values[str(entry.type.Name)] = int(entry.bonus.Value)
 	if int(values.get("ContractID", 0)) <= 0: return {}
 	for link: Dictionary in SOURCE_ROWS.related("ContractDamageLink", "ContractID", int(values.ContractID)):
-		return {"chance":float(values.get("SpellHitProbabilityBase", MILLION)) / MILLION, "seconds":float(values.get("LifeDuration", 0)), "send":float(link.DamageSendPercent) / 100.0,
+		var result: Dictionary = {"chance":float(values.get("SpellHitProbabilityBase", MILLION)) / MILLION, "seconds":float(values.get("LifeDuration", 0)), "send":float(link.DamageSendPercent) / 100.0,
 			"reduction":float(link.DamageReductionPercent) / 100.0, "least":int(link.SendMinDamage), "most":int(link.SendMaxDamage)}
+		for check: Dictionary in SOURCE_ROWS.related("ContractDistanceCheck", "ContractID", int(values.ContractID)): result.merge({"cells":int(check.MaxDistance), "leave":int(check.SpellClassID)})
+		return result
 	return {}
 
 ## This SpellClass row and the self-targeted ones it bundles, not the ones for
@@ -260,7 +300,14 @@ func _walk(spell: int, delay: float, depth: int, result: Array) -> void:
 		var shown: Dictionary = {"effect_spell":spell} if source.has_effect_sprite(row) else {}
 		own.merge(shown.merged({"spell_id":spell, "delay":delay}), true)
 		if int(values.get("RequiredSpellClassID", 0)) > 0: own["requires"] = [int(values.RequiredSpellClassID)]
+		# A base above the Max (87298: 100 % and 80 %) meets the levels whole.
 		var rider: Dictionary = own.get("rider", {})
+		if int(values.get("SpellHitProbabilityBase", 0)) > int(values.get("SpellHitProbabilityMax", MILLION)):
+			for part: Dictionary in [own, rider]:
+				if part.has("status_level_step"): part["status_chance_base"] = float(values.SpellHitProbabilityBase) / MILLION
+		# What an AI user may not do meanwhile (76228 CannotUseItem, CannotTeleport).
+		for part: Dictionary in [own, rider]:
+			if str(part.get("effect", "")) == "debuff" and part.has("buff_id"): part["modifiers"] = part.get("modifiers", {}).merged(source.AREA_BUNDLE.user_rows(source, int(part.buff_id)), true)
 		own.erase("rider")
 		result.append(own)
 		if not rider.is_empty(): result.append(rider.merged(shown.merged({"spell_id":spell, "delay":delay, "area":own.get("area", {})}), true))

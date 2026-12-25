@@ -80,16 +80,30 @@ func restore_player() -> void:
 		var time: float=float(pending_player.get(kind,0))
 		if time>0:apply_status(world().player,kind,time)
 	pending_player.clear()
-func step_seconds(source_msec: float,more_percent: float=0.0) -> float:
+## DecreaseChargeStepTime (BonusType 7471, ValuePercent) in all: the star
+## enchant, the worn cards and the chosen combination. It walks the equipment, so
+## a charge reads it once, when it starts, and keeps it for shortened().
+func charge_reduction(more_percent: float=0.0) -> float:
 	var percent: float=more_percent+(float(owner.effects(int(owner.progress.level)).get("charge_time_reduction_pct",0)) if owner.active() else 0.0)
 	if world()!=null and world().has_method("_equipped_numeric_sum"):percent+=float(world()._equipped_numeric_sum("source_card_charge_reduction_pct"))
+	if world()!=null and world().get("combinations")!=null:percent+=world().combinations.amount("DecreaseChargeStepTime")
+	return percent
+func step_seconds(source_msec: float,more_percent: float=0.0) -> float:return shortened(source_msec,charge_reduction(more_percent))
+func shortened(source_msec: float,percent: float) -> float:
 	# Custom reciprocal rule remains positive above100%; source min100ms.
 	if owner.settings.get("custom_combat",{}).get("charge_time_formula")=="linear_percent_with_source_minimum":return maxf(.1,source_msec/1000.0*(1.0-maxf(0.0,percent)/100.0))
 	return maxf(.1,source_msec/1000.0/(1.0+maxf(0.0,percent)/100.0))
+## definition() hands out a copy of all its rows (1.4 ms), and the enchant window
+## reads the charge every frame.
+var _steps: Array=[]
+func charge_steps() -> Array:
+	if _steps.is_empty():_steps=owner.Native.definition().get("charge",{}).get("steps",[])
+	return _steps
 func charge_view() -> Dictionary:
 	var elapsed: float=float(charge.get("elapsed",0));var reached: int=0;var total: float=0.0
-	for step: Dictionary in owner.Native.definition().get("charge",{}).get("steps",[]):
-		total+=step_seconds(float(step.Time))
+	var percent: float=float(charge.faster) if charge.has("faster") else charge_reduction()
+	for step: Dictionary in charge_steps():
+		total+=shortened(float(step.Time),percent)
 		if elapsed>=total:reached=int(step.Step)
 	return {"active":not charge.is_empty(),"elapsed":elapsed,"stage":reached,"total":total}
 func start_charge() -> Dictionary:
@@ -100,7 +114,7 @@ func start_charge() -> Dictionary:
 	var skill: Dictionary=world().original_skills.catalog.resolve(record)
 	var target: TwilightMonster=world()._skill_target(float(skill.range)+3.0*number("charge_tile_pixels",48.0,1.0,128.0))
 	if not is_instance_valid(target):return owner.fail("target","차징 대상이 없습니다")
-	charge={"target":weakref(target),"life":target.life_id,"generation":world().combat_generation,"elapsed":0.0,"skill":skill}
+	charge={"target":weakref(target),"life":target.life_id,"generation":world().combat_generation,"elapsed":0.0,"skill":skill,"faster":charge_reduction()}
 	return {"ok":true}
 func release_charge() -> Dictionary:
 	var info: Dictionary=charge_view()
