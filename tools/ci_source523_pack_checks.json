@@ -274,6 +274,9 @@
   "source523_card_collection_completion_main_test": {
    "reason": "One original draw pack from the bag completes an original card collection: the notice waits for the reveal, stays unread and survives a reload; without the pack only the shared bag checks run."
   },
+  "urakan523_main_test": {
+   "reason": "우라칸 시전, 장판 표식·감전·감속을 원본 팩의 실제 Main에서 확인한다"
+  },
   "source523_combat_feedback_main_test": {
    "reason": "Original combat sprites, normal and critical attacks, a potion and a monster hit (HP falls, the hit motion starts) on actual Main; without the pack nothing runs."
   },
