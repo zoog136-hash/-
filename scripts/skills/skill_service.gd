@@ -1025,9 +1025,19 @@ func _commit_cast(skill: Dictionary, mode: String, target: TwilightMonster, dash
 	# cooldown, the HUD): like a hit, it compares them with their inputs once.
 	var hold: bool = world.has_method("_worn_hold_begin")
 	if hold: world._worn_hold_begin()
+	var started: int = FRAME_HITCH.now()
 	var cast: bool = _commit_held_cast(skill, mode, target, dash_only, dash_end, teleport_landing, area_quote)
+	# Which spell, for the slow automatic steps of the phone's report.
+	FRAME_HITCH.count_untrailed("cast." + cast_mark(skill))
+	FRAME_HITCH.detail("cast.total", started)
 	if hold: world._worn_hold_end()
 	return cast
+
+## The original SpellClass ID of a skill, or the skill's own id without one.
+func cast_mark(skill: Dictionary) -> String:
+	var id: String = str(skill.get("id", ""))
+	var spell: int = int(catalog.source523.profiles.get(id, {}).get("row", {}).get("ID", 0)) if catalog.source523 != null else 0
+	return str(spell) if spell > 0 else id
 
 ## The body's movement of a cast that strikes nothing by itself: the original
 ## SpellClass.CastingMotionType. Attack swings the weapon; None (shields, heals,
@@ -1088,7 +1098,9 @@ func _commit_held_cast(skill: Dictionary, mode: String, target: TwilightMonster,
 		and skill.get("source_next523",{}).is_empty() and not skill.has("approx_self_child") and world.has_method("_try_publish_skill_material_hud")
 	var self_has_materials: bool = self_vitals and not skill.get("items", {}).is_empty()
 	var spending: Variant = {} if area_has_materials or self_has_materials else null
+	var stage: int = FRAME_HITCH.now()
 	var paid: bool = spend(skill, spending, area_quote)
+	stage = FRAME_HITCH.detail_next("cast.pay", stage)
 	if timing != 0:
 		timing = FRAME_HITCH.detail_next("skill.area_cost_commit" if area else "skill.buff_cost_commit",timing)
 	if not paid:
@@ -1207,6 +1219,7 @@ func _commit_held_cast(skill: Dictionary, mode: String, target: TwilightMonster,
 	if skill.has("landing523"): original_procs.on_landing(skill, target)
 	if timing != 0:
 		timing = FRAME_HITCH.detail_next("skill.area_feedback" if area else "skill.buff_feedback",timing)
+	stage = FRAME_HITCH.detail_next("cast.effects", stage)
 	# A direct self effect can publish the live stats and paid materials
 	# without refolding the bag or refreshing unrelated card ownership.
 	if (light_area_hud or direct) and stacks_before == hash(stacks) and buffs_before == hash(world.active_skill_buffs):
@@ -1223,6 +1236,7 @@ func _commit_held_cast(skill: Dictionary, mode: String, target: TwilightMonster,
 		world._publish_timed_buff_hud()
 	else:
 		world._update_hud()
+	FRAME_HITCH.detail("cast.hud", stage)
 	if mode in ["buff","counter","stealth"]: _present_skill_buff(skill)
 	for row: Dictionary in recovery: show_row_effect(row, world.player.global_position, ["effect", "impact"])
 	if timing != 0:

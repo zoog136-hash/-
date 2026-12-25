@@ -15,6 +15,7 @@ extends SceneTree
 ## with Enchant_Result such as ui46): actual Main, real enchant transactions
 ## (single and 다중) and the actual awakening result scene, by real touches.
 ##   godot --headless --path <repo> --script res://tests/enchant_awakening_tap_reveal_test.gd
+const DOUBLE_TAP=preload("res://tests/support/double_tap.gd")
 const ENCHANT_WINDOW=preload("res://scripts/ui/original_ui/source_main_enchant_window.gd")
 const PRESENCE = preload("res://tests/pack_presence.gd")
 const RESULT_SCREEN=preload("res://scripts/ui/original_ui/source_main_enchant_result_window.gd")
@@ -585,6 +586,14 @@ func _awakening(world: Node, hud: Node, controller: Node, success: bool) -> void
 	await _frames(3)
 	check(not page.is_open(),tag+"the second touch closes it")
 	evidence["awakening_"+branch]=true
+	await _unguarded()
+	if not check(hud.present_source_awakening_result(card,outcome,world.presentation_settings),tag+"it opens again"):return
+	await _frames(4)
+	var skipped: Dictionary=await DOUBLE_TAP.skip(self,world,page,_center(page._scene.get_node("AwakeningResultTouch")))
+	text=_text(page,branch+"_Text")
+	check(DOUBLE_TAP.good(skipped) and page._held and text[1],tag+"two quick taps bring the outcome and leave it open: %s %s" % [skipped,text])
+	await _unguarded()
+	page.close()
 
 ## user:// as it was: later suites in the same run read the saved character.
 static func _snapshot(dir: String, into: Dictionary) -> void:

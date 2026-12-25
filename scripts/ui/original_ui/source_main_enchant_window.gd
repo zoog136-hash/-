@@ -121,6 +121,9 @@ const MULTI_MAX: int=35
 ## Seconds per 다중 강화 round. TWILIGHT 근사: the tables have no 다중 value;
 ## this is ConstantData 55444 AutoEnchantRepeatInterval (800 ms).
 const ROLL_SECONDS: float=0.8
+## The same after a double tap: still one round and one save after the other,
+## slow enough for 강화 중지 between them.
+const FAST_ROLL_SECONDS: float=0.1
 ## ListView_Item (426 x 142) holds 6 x 2 cells of exactly 71. TWILIGHT 근사:
 ## the client fills the list in code, the pack has no row scene for it.
 const PICK_CELL: float=71.0
@@ -190,10 +193,13 @@ var _quote: Dictionary={}
 var _confirm: Dictionary={}
 var last_series: Dictionary={}
 ## The running 다중 강화 (scripts/enhancement_series.gd, one round per
-## ROLL_SECONDS) and its {before, goal, token, shown}.
+## ROLL_SECONDS) and its {before, goal, token, shown, fast}.
 var _series: RefCounted
 var _run: Dictionary={}
 var _gauge: Tween
+## Until then (ms) 강화 시작 starts nothing: it stands where 강화 중지 stood, and
+## a tap meant for that one may land after the series has ended.
+var _start_again_at: int=0
 ## What the drawn plain 단일 / 다중 page shows ({} on another page), so that
 ## _redraw changes only what differs: {scene, state, spec, slots: the
 ## references of the two slot pictures, picks: _pick_cells(), duplicates}.
@@ -1807,6 +1813,7 @@ func _multi_requested() -> Dictionary:
 	if _picked.is_empty() or _goal<=0:return _notice(multi_text(MULTI_PICK))
 	if is_presenting():return {"ok":true,"ignored_while_presenting":true}
 	if _series!=null:return {"ok":true,"ignored_while_running":true}
+	if Time.get_ticks_msec()<_start_again_at:return {"ok":true,"ignored_repeat":true}
 	if _goal_reached():return {"ok":true,"goal_reached":true}
 	var targets: Array[String]=_picked.duplicate()
 	var world: Node=hud.get_parent()
@@ -1847,8 +1854,11 @@ func _schedule_round() -> void:
 	_token+=1
 	_run["token"]=_token
 	_run["safe"]=_series.next_is_safe()
-	(_hud.get_ref() as Node).get_tree().create_timer(0.0 if _run.safe else ROLL_SECONDS,false).timeout.connect(_roll_round.bind(_token))
+	(_hud.get_ref() as Node).get_tree().create_timer(0.0 if _run.safe else _round_seconds(),false).timeout.connect(_roll_round.bind(_token))
 	_restage()
+
+func _round_seconds() -> float:
+	return FAST_ROLL_SECONDS if _run.get("fast",false) else ROLL_SECONDS
 
 ## The next round's own Nd_Gauge fills until its rolls.
 func _start_gauge() -> void:
@@ -1856,7 +1866,7 @@ func _start_gauge() -> void:
 	var located: Dictionary=NamedTree.locate(_scene,_last_out,P_MULTI+"Nd_Progress/Nd_Btn_%02d/Nd_Gauge/Sp_Gauge" % _rolling_level())
 	if not located.get("ok",false):return
 	_gauge=_scene.create_tween()
-	_gauge.tween_method(func(value: float) -> void: located.player.set_bound_percent(located.offset,value),0.0,100.0,ROLL_SECONDS)
+	_gauge.tween_method(func(value: float) -> void: located.player.set_bound_percent(located.offset,value),0.0,100.0,_round_seconds())
 
 func _roll_round(token: int) -> void:
 	if _series==null or token!=int(_run.get("token",-1)):return
@@ -1868,6 +1878,7 @@ func _roll_round(token: int) -> void:
 	_series.round_once()
 	if not _series.pending():
 		_end_series()
+		_hold_start()
 		return
 	_telling=false
 	_candidates=_series.candidates().filter(func(row: Dictionary) -> bool: return _bag_target.is_empty() or row.get("target_id","")==_bag_target)
@@ -1877,9 +1888,16 @@ func _roll_round(token: int) -> void:
 	_pool=_scroll_pool(_hud.get_ref())
 	_schedule_round()
 
+## After a series: no new touch lands on its result or on 강화 시작 (TouchGuard),
+## and a press from before the end starts nothing when it is let go.
+func _hold_start() -> void:
+	TouchGuard.hold(_hud.get_ref() if _hud!=null else null)
+	_start_again_at=Time.get_ticks_msec()+int(TouchGuard.SECONDS*1000.0)
+
 ## 강화 중지: the rounds made so far stay, no other one follows.
 func _stop_series() -> Dictionary:
 	_end_series()
+	_hold_start()
 	return {"ok":true,"stopped":true}
 
 func _end_series(closing: bool=false) -> void:
@@ -2443,18 +2461,23 @@ static func _fail(code: String) -> Dictionary:
 	return {"ok":false,"handled":false,"code":code}
 
 ## --- Double tap (presentation_skip.gd) -----------------------------------------
-## The streak and the result screen of a saved roll. In 다중 강화 only the wait of
-## the current round: its rolls are made when it ends, and 강화 중지 must stay
-## possible before the next one.
+## The streak and the result screen of a saved roll. 다중 강화 goes on to its end
+## without the waits (user decision 2026-12-26): every round still rolls, saves
+## and stops by its own rules, FAST_ROLL_SECONDS apart, and 강화 중지 still works.
 
 func skippable() -> bool:
 	return is_open() and (_presentation.get("beam",false) or (_screen!=null and _screen.skippable()) or _waits_for_round())
 
+## The rounds go on after the skip: 강화 중지 must take the next touch.
+func plays_on() -> bool:
+	return _waits_for_round()
+
 func _waits_for_round() -> bool:
-	return _series!=null and not _run.get("safe",true)
+	return _series!=null and not _run.get("safe",true) and not _run.get("fast",false)
 
 func skip_presentation() -> bool:
 	if _waits_for_round():
+		_run["fast"]=true
 		_roll_round(int(_run.token))
 		return false
 	if _presentation.get("beam",false):

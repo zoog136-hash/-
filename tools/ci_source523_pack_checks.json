@@ -822,6 +822,10 @@
   "definitions_zip_sha_test": {
    "reason": "Needs the installed 523 definitions ZIP: readers reuse the shared reader's measured SHA only for its path and size, never after a reset; without the pack only the verified-stamps part for another path runs (reported as skipped)."
   },
+  "combination_owned_items_main_test": {
+   "timeout": 600,
+   "reason": "조합 62개가 게임이 실제로 주는 카드와 장비(원본 ItemClass 번호)로 모두 충족되고, 강화가 1 모자라거나 번호가 다르면 거절되며, 고르기 전에는 효과가 없고 저장 뒤에도 선택이 이어지는지 실제 Main에서 확인"
+  },
   "combination_archive_sha_test": {
    "reason": "Needs the installed 523 definitions ZIP: from_zip takes its SHA-256 from the shared reader for the same path and size, an install and a reset reader hash again; without the pack only the other-path part runs (reported as skipped)."
   },
@@ -857,7 +861,7 @@
    "reason": "Needs the original 523 tables and UI pack: after every tap the 질서의 연금 and 혼돈의 연금 pages, changed in place, equal pages built from nothing in the same state (places, colours, texts, pictures, button actions), and an old 혼돈 question starts nothing."
   },
   "double_tap_skip_main_test": {
-   "reason": "Needs the original UI pack: two quick real touches on actual Main bring the settled 강화 결과, 합성, 뽑기 and 제작 결과 at once, skip one round of 다중 강화, press nothing below them and change no saved state."
+   "reason": "Needs the original UI pack: two quick real touches on actual Main bring the settled 강화 결과, 합성, 뽑기 and 제작 결과 at once, run 다중 강화 to its end round by round with 강화 중지 alive, press nothing below them and change no saved state."
   },
   "enchant_multi_round_main_test": {
    "reason": "Needs the original 523 tables: one 다중 강화 round of 35 original rings on actual Main is one save and one HUD update with the results, scrolls, Adena and random state of 35 single rolls, a refused save takes the whole round back, and the 안전 구간 of original gloves runs through in one save."
@@ -960,6 +964,9 @@
   },
   "warehouse_batch_one_save_main_test": {
    "reason": "모두 맡기기/찾기를 원본 창고 창에서 터치해 한 번의 저장으로 끝나는지, 재접속 후 수량·개체가 같은지 원본 정의로 확인한다."
+  },
+  "warehouse_lines523_main_test": {
+   "reason": "창고가 보이는 줄만 그려도 모든 줄의 개수·착용 표시·그림이 드래그한 그 순간 맞게 나오는지, 옮긴 뒤와 저장 실패 뒤의 수와 목록 위치가 맞는지, 손가락 아래 줄이 바뀌면 다른 아이템이 눌리지 않는지, 닫은 뒤 남는 것이 없는지 원본 창 터치로 확인한다."
   },
   "bulk_quantity523_main_test": {
    "reason": "창고 맡기기·찾기와 상인 매입이 99개 제한 없이 보유 수량까지(약탈한 금화 99,999,999개) 원본 키패드 터치 한 번·저장 한 번으로 끝나는지, 무게·아데나 한도 초과와 저장 실패가 수량을 그대로 두는지, 재접속 후 수량이 같은지 원본 정의로 확인한다."
