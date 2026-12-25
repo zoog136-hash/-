@@ -687,6 +687,8 @@ func _resolve_uncached(record: Dictionary) -> Dictionary:
 	if result.get("reference_flexible_weapon", false) and world._current_weapon_type() == "활":
 		result["attack_type"] = "ranged"
 		result["range"] = maxf(314, float(result.get("range", 0)))
+	# 피닉스: its form for the held weapon, "0" for every other one.
+	if result.has("weapon_forms523"): result.merge(result.weapon_forms523.get(str(source_weapon_type_id()), result.weapon_forms523["0"]), true)
 	_replace_spell(result, job)
 	if str(result.get("progression523", {}).get("kind", "")) == "attack_change": source523.attack_change(result, int(result.source523.spell_id), source523.active_swap)
 	# Self-made name-matched boosts (reference_boost_skills, fairy master +25
