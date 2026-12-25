@@ -203,6 +203,14 @@
     "NagvasArtifact",
     "NagvasConstant"
    ]
+  },
+  {
+   "report": "pvp_message_source523.gd: the PVP message setting (emoticons) and the 조롱 prices",
+   "tables": [
+    "PVPBook",
+    "SpriteAnimation",
+    "SpriteAnimationAsset"
+   ]
   }
  ],
  "relations": [

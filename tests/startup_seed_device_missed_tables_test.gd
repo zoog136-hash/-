@@ -44,7 +44,9 @@ const REPORTED_TABLES: Array[String] = [
 	# not from a report: clan523.gd (clan window), clan523_raid.gd (raid list), original_item_uses523.gd (예배당 amulet)
 	"AttendanceType", "AttendanceVersion", "AttendanceReward",
 	"ClanRaidClass", "ClanBossRaidView", "ClanRaidRankReward", "ClanRaidRankGrade", "ClanRaidRankGradeReward",
-	"NagvasArtifact", "NagvasConstant"]
+	"NagvasArtifact", "NagvasConstant",
+	# not from a report: pvp_message_source523.gd (PVP message emoticons, 조롱 prices)
+	"PVPBook", "SpriteAnimation", "SpriteAnimationAsset"]
 const REPORTED_RELATIONS: Array = [["Icon", "ID"], ["ViewNpcSpellAttack", "ID"]]
 var checks: int = 0
 var failures: Array[String] = []
