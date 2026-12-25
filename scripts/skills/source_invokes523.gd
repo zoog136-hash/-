@@ -394,14 +394,15 @@ func run(owner: String, nodes: Array, target: TwilightMonster) -> void:
 	# As run_chain: the sprites wait until the last buff is on.
 	var outer: bool = service._approx_effects_deferred
 	service._approx_effects_deferred = true
+	var shared: Dictionary = {}
 	for node: Dictionary in nodes:
 		if not service._child_allowed(node): continue
 		if float(node.delay) > 0.0:
 			if _queue.size() < MAX_QUEUED: _queue.append({"owner":owner, "node":node, "due":float(node.delay), "target":weakref(target), "life_id":target.life_id if is_instance_valid(target) else -1, "map":world.field_map})
-		else: _execute(owner, node, target)
+		else: _execute(owner, node, target, shared)
 	if not outer: service._flush_approx_target_effects()
 
-func _execute(owner: String, node: Dictionary, target: TwilightMonster) -> void:
+func _execute(owner: String, node: Dictionary, target: TwilightMonster, shared: Dictionary = {}) -> void:
 	match str(node.effect):
 		"heal":
 			service.heal({"id":owner, "mode":"proc", "_late_effect":true}, int(node.amount))
@@ -418,15 +419,15 @@ func _execute(owner: String, node: Dictionary, target: TwilightMonster) -> void:
 		"plate_heal": start_plate(owner, node, world.player.global_position)
 		_:
 			if node.has("plate"): start_plate(owner, node, world.player.global_position)
-			else: _hit(owner, node, target)
+			else: _hit(owner, node, target, shared)
 
-func _hit(owner: String, node: Dictionary, target: TwilightMonster) -> void:
+func _hit(owner: String, node: Dictionary, target: TwilightMonster, shared: Dictionary = {}) -> void:
 	if str(node.effect) not in ["damage", "debuff"]:
-		service.approx_cast_child(owner, node, target)
+		service.approx_cast_child(owner, node, target, shared)
 		return
 	for victim: TwilightMonster in victims(owner, node, target):
 		if not is_instance_valid(victim) or victim.dead: continue
-		service.approx_cast_child(owner, node, victim)
+		service.approx_cast_child(owner, node, victim, shared)
 
 func victims(owner: String, node: Dictionary, target: TwilightMonster) -> Array[TwilightMonster]:
 	var result: Array[TwilightMonster] = []

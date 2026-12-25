@@ -2948,6 +2948,11 @@ func _child_effect_record(record: Dictionary, child: Dictionary) -> Dictionary:
 static func _child_key(owner: String, child: Dictionary) -> String:
 	return "approx523:%d:%s" % [int(child.get("buff_id",0)), owner]
 
+## A hit shows its row on the target; the debuff that the same row leaves does
+## not show it again (엘리멘탈 가디언 119862: 18794).
+static func _shown_key(child: Dictionary, target: TwilightMonster) -> String:
+	return "shown:%d:%d" % [int(child.get("effect_spell", 0)), target.get_instance_id()]
+
 func approx_cast_child(owner: String, child: Dictionary, target: TwilightMonster, shared: Dictionary = {}) -> void:
 	var record: Dictionary = catalog.record_for(owner)
 	var name: String = str(record.get("name", owner))
@@ -2985,6 +2990,7 @@ func approx_cast_child(owner: String, child: Dictionary, target: TwilightMonster
 					world.hp = mini(world._effective_max_hp(), world.hp + int(maxi(0, health - (target.hp if is_instance_valid(target) else 0)) * float(child.drain)))
 					world._refresh_combat_hud()
 				event_counts["approx_spell:"+owner] = int(event_counts.get("approx_spell:"+owner,0)) + 1
+			if is_instance_valid(target): shared[_shown_key(child, target)] = true
 		"debuff":
 			if not is_instance_valid(target) or target.dead: return
 			var span: Array = child.get("duration",[0,0])
@@ -3009,13 +3015,13 @@ func approx_cast_child(owner: String, child: Dictionary, target: TwilightMonster
 					# debuffed target with or without a TWILIGHT reference style
 					# (쉐도우 블라인드, 임페리얼 오더 ... showed nothing: user
 					# report 2026-12-07). Without either nothing is drawn.
-					_approx_target_effect(record, "success", target)
+					if not shared.has(_shown_key(child, target)): _approx_target_effect(record, "success", target)
 				return
 			if world.rng.randf() >= clampf(float(child.get("hit_chance",1)), 0, 1): return
 			if not status.set_source_debuff(target, key, world.rng.randf_range(float(span[0]), float(span[1])), child.get("modifiers",{}), debuff): return
 			event_counts["approx_spell:"+owner] = int(event_counts.get("approx_spell:"+owner,0)) + 1
 			source_status_landed(owner, child, target)
-			_approx_target_effect(record, "success", target)
+			if not shared.has(_shown_key(child, target)): _approx_target_effect(record, "success", target)
 		"heal_pct":
 			var amount: int = int(float(world._effective_max_hp()) * float(child.get("percent",0)) / 100.0)
 			if amount > 0: world.hp = mini(world._effective_max_hp(), world.hp + amount)
