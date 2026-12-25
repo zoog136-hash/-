@@ -73,6 +73,17 @@ def directory_members(root: Path, prefix: str):
     return found
 
 
+def decoded_scene(name, row, raw):
+    """One decoded record: `row` is [source .csb member, its SHA-256], `raw` that member's bytes."""
+    sys.path.insert(0, str(game.REPO / "tools/ui"))
+    import read_source_csb as csb  # Needed (and checked out) only for a list with scenes.
+    game.require(game.safe_relative(name) and name.startswith("ui_icons/extra_scenes/") and name.endswith(".json"), f"decoded scene {name!r}")
+    game.require(hashlib.sha256(raw).hexdigest() == row[1], f"{row[0]}: other bytes than the list names")
+    record = csb.Reader(raw).parse()
+    game.require(record["_decode_blockers"] == [], f"{row[0]}: {record['_decode_blockers'][:2]}")
+    return json.dumps(record, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+
+
 def decoded_scenes(rows, sources):
     """{output member: [source .csb member, its SHA-256]} -> decoded records.
 
@@ -82,22 +93,13 @@ def decoded_scenes(rows, sources):
     decoded originals may not be written inside the checkout. A record with
     anything the decoder does not know is refused.
     """
-    if not rows:
-        return []  # The decoder is needed (and checked out) only for a list with scenes.
-    sys.path.insert(0, str(game.REPO / "tools/ui"))
-    import read_source_csb as csb
     members = []
     for name, row in sorted(rows.items()):
-        game.require(game.safe_relative(name) and name.startswith("ui_icons/extra_scenes/") and name.endswith(".json"), f"decoded scene {name!r}")
         game.require(isinstance(row, list) and len(row) == 2 and row[0] in sources, f"{name}: source not in --from-zip")
         size, (kind, path, stored) = sources[row[0]]
         game.require(kind == "zip" and size < 64 << 20, f"{name}: source")
         with zipfile.ZipFile(path) as archive:
-            raw = archive.read(stored)
-        game.require(hashlib.sha256(raw).hexdigest() == row[1], f"{row[0]}: other bytes than the list names")
-        record = csb.Reader(raw).parse()
-        game.require(record["_decode_blockers"] == [], f"{row[0]}: {record['_decode_blockers'][:2]}")
-        data = json.dumps(record, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+            data = decoded_scene(name, row, archive.read(stored))
         members.append(game.Member(name, "addon", len(data), ("bytes", data)))
     return members
 
