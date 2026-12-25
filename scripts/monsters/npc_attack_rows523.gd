@@ -166,8 +166,19 @@ func _compile(service: RefCounted, attack: Dictionary) -> Dictionary:
 static func _row_of_weapon(id: int) -> Dictionary:
 	return DEFINITIONS.row("WeaponType",id) if id > 0 else {}
 
+## The spell's own landing chance (1000000 = 100 %): {"base","low","high",
+## "rate","by_level"}; {} without a SpellHitProbabilityBase row.
+func _chance(spell_id: int) -> Dictionary:
+	var base: Array = values("SpellBonus",spell_id,"SpellHitProbabilityBase")
+	if base.size() != 1: return {}
+	return {"base":float(base[0]),"low":scalar("SpellBonus",spell_id,"SpellHitProbabilityMin"),
+		"high":minf(1000000.0,scalar("SpellBonus",spell_id,"SpellHitProbabilityMax","",1000000.0)),
+		"rate":scalar("SpellBonus",spell_id,"SpellHitProbabilityMultiplier"),
+		"by_level":scalar("SpellBonus",spell_id,"SpellHitProbabilityByLevel") == 1.0,
+		"no_mr":scalar("SpellBonus",spell_id,"IgnoreMagicResistance","TrueFalse") == 1.0}
+
 ## What a landed spell does to the player, read once per SpellClass:
-## {"duration", "buffs":[{"id","values"}], "resist", "fear", "kind"}; {} for none.
+## {"duration", "buffs":[{"id","values"}], "resist", "fear", "kind", "chance"}; {} for none.
 func status(service: RefCounted, spell_id: int) -> Dictionary:
 	if _spells.has(spell_id): return _spells[spell_id]
 	var result: Dictionary = {}
@@ -182,6 +193,6 @@ func status(service: RefCounted, spell_id: int) -> Dictionary:
 			var type: int = int(scalar("SpellBonus",spell_id,"SpecialResistanceTypeID","SpecialResistanceTypeID"))
 			var kind: String = str(RESISTANCE_KINDS.get(type,"fear" if fear else ""))
 			if kind.is_empty() and buffs.any(func(buff: Dictionary) -> bool: return buff.values.has("PoisonDamageDiceNumber")): kind = "poison"
-			result = {"duration":time,"buffs":buffs,"resist":type,"kind":kind,"fear":fear}
+			result = {"duration":time,"buffs":buffs,"resist":type,"kind":kind,"fear":fear,"chance":_chance(spell_id)}
 	if _keeps(): _spells[spell_id] = result
 	return result
