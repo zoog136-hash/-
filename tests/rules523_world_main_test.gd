@@ -248,6 +248,7 @@ func clan_attendance() -> void:
 	check(clan.problem.is_empty() and clan.attended_today(), "the day is kept by a save")
 	clan.now_override += DAY
 	check(clan.attend(world).get("ok", false) and int(world.inventory.get("명예 코인", 0)) == coin + 200, "and again the next day")
+	member_steps(clan)
 	clan.now_override = -1
 	var controller: Object = world.hud.original_main_ui_controller
 	if controller == null: return
@@ -259,6 +260,44 @@ func clan_attendance() -> void:
 	check(int(world.inventory.get("명예 코인", 0)) == coin + 300, "opening it again pays nothing")
 	controller.close_clan_window()
 	world.hud.call("_close_workspace")
+
+## AttendanceVersion 28: the highest step yesterday's attending members reach.
+func member_steps(clan: Object) -> void:
+	var steps: Array = clan.definition().attendance_steps
+	check(steps.map(func(step: Dictionary) -> Array: return [int(step.goal), int(step.class_id), int(step.amount)]) == [[5, 3631, 5], [10, 3631, 10], [20, 3631, 20], [30, 3631, 30], [40, 3631, 40], [50, 3631, 50]], "the six original steps: %s" % [steps])
+	check([0, 4, 5, 9, 10, 49, 50, 80].map(func(count: int) -> int: return int(clan.attendance_step(steps, count).get("goal", 0))) == [0, 0, 5, 5, 10, 40, 50, 50], "one step, the highest")
+	var roster: Dictionary = world.ai_users.state.state.roster
+	var kept_roster: Dictionary = roster.duplicate(true)
+	var kept: Dictionary = clan.state.duplicate(true)
+	var coin: int = int(world.inventory.get("명예 코인", 0))
+	var today: int = clan.day_key(clan.now())
+	# [AI members, days since they joined, the player attended yesterday, paid step, counted]
+	for row: Array in [[4, 2, true, 5, 5], [4, 2, false, 0, 4], [9, 1, true, 10, 10], [9, 0, true, 0, 1], [49, 3, true, 50, 50]]:
+		for id: String in roster.keys():
+			if str(roster[id].get("clan", "")) == "player_clan": roster.erase(id)
+		for index: int in int(row[0]):
+			roster["step%d" % index] = {"name":"출석%d" % index, "class":"knight", "level":50, "clan":"player_clan", "rank":3, "joined_at":clan.now() - int(row[1]) * DAY}
+		clan.state.attended_day = today - (1 if row[2] else 2)
+		clan.state.erase("attended_yesterday")
+		world.inventory["명예 코인"] = coin
+		check(clan.yesterday_count(world) == row[4], "%s: yesterday %d" % [row, clan.yesterday_count(world)])
+		var done: Dictionary = clan.attend(world)
+		var got: int = int(world.inventory.get("명예 코인", 0)) - coin
+		check(done.get("ok", false) and got == 100 + int(row[3]), "%s pays 100 + %d: %d %s" % [row, row[3], got, done.get("reason")])
+		check(clan.yesterday_count(world) == row[4] and clan.attending_count(world, today) == int(row[0]) + 1 and clan.attending_count(world, today) == world.ai_users.society().member_count(), "the counts stay after attending and never pass the real members")
+		check(not clan.attend(world).get("ok", true) and int(world.inventory.get("명예 코인", 0)) == coin + got, "the step too is paid once a day")
+	check((clan.definition().attendance as Array).size() == 2, "the cached rewards of the day are unchanged")
+	var saved: Dictionary = JSON.parse_string(JSON.stringify(clan.export_state()))
+	clan.import_state(saved)
+	check(clan.problem.is_empty() and int(clan.state.attended_yesterday) == 50, "the count is kept by a save")
+	saved.erase("attended_yesterday")
+	clan.import_state(saved)
+	check(clan.problem.is_empty() and clan.yesterday_count(world) == 49, "a save of the earlier build opens")
+	saved.attended_yesterday = -1
+	check(not preload("res://scripts/clan523/clan523.gd").validate(saved).is_empty(), "a negative count is refused")
+	roster.clear(); roster.merge(kept_roster)
+	clan.import_state(kept)
+	world.inventory["명예 코인"] = coin
 
 func ended_pass() -> void:
 	var service: Object = world.unconfirmed523

@@ -328,6 +328,10 @@ func main_world() -> void:
 	check(int(after.exp) > ai_exp or int(after.level) > ai_level, "the AI user gains the monster's experience")
 	check(not monster.has_meta("ai_user_killing_blow") and monster.ai_user_foe == null, "kill credit is consumed")
 	check(monster.get_parent() != world.monsters_root, "the corpse leaves the live monster list")
+	_main = world; _users = service
+	var dice: int = world.rng.state
+	bosses(neutral)
+	world.rng.state = dice # The live hunt below meets the same draws as before.
 	# Monster retaliation reaches the AI user, not the player.
 	var biter: TwilightMonster = (load("res://scenes/Monster.tscn") as PackedScene).instantiate()
 	biter.position = neutral.global_position + Vector2(20, 0)
@@ -513,3 +517,75 @@ func main_world() -> void:
 	elif FileAccess.file_exists(save_file):
 		DirAccess.remove_absolute(ProjectSettings.globalize_path(save_file) if save_file.begins_with("user://") else save_file)
 	check(FileAccess.file_exists(save_file) == save_existed, "the test leaves the save profile as it found it")
+
+## 사용자 결정 2026-12-25: an AI user may strike a field boss, but the boss loses
+## what a player of its strength deals, not a share of its HP.
+var _main: Node
+var _users: Object
+func bosses(actor: TwilightAiUser) -> void:
+	var stats: Dictionary = _users.stats_for(_users.state.member(actor.user_id))
+	check(is_equal_approx(actor.boss_dps, float(stats.boss_dps)) or actor.boss_dps > 0.0, "an AI user on the field knows its damage a second")
+	var even: Dictionary = {"id":"even", "class_id":"knight", "gear":1.0, "level":int(_main.level)}
+	check(is_equal_approx(float(_users.stats_for(even).boss_dps), _users.player_basic_dps()), "same level, plain gear: the player's own basic damage a second")
+	var strong: Dictionary = even.duplicate()
+	strong.gear = 1.25
+	check(is_equal_approx(float(_users.stats_for(strong).boss_dps), _users.player_basic_dps() * 1.25), "better gear strikes harder by that much")
+	# The player's own rolls agree with the average it is built on.
+	var foe: TwilightMonster = target_monster(1000000000)
+	foe.set_meta("size_class", "large")
+	foe.critical_resistance = 1000000
+	var kind: String = _main._current_attack_kind()
+	var rolled: float = 0.0
+	for _i: int in range(2000):
+		var roll: Dictionary = _main._normal_hit_damage_roll(foe, kind, {}, 0)
+		rolled += float(roll.damage)
+	var own: float = rolled / 2000.0 / _main._normal_attack_interval()
+	check(absf(_users.player_basic_dps() / own - 1.0) < 0.1, "the average is that of the player's own hits: %.1f, rolled %.1f" % [_users.player_basic_dps(), own])
+	remove(foe)
+	var accuracy: int = actor.melee_accuracy
+	actor.melee_accuracy = 1000000
+	var blow: float = actor.boss_dps * actor.attack_interval
+	# 10 % of the strikes are criticals of 1.5: 1.05 on average.
+	for hp: int in [100000, 10000000]:
+		var boss: TwilightMonster = target_monster(hp)
+		boss.field_boss_presentation = true
+		var lost: float = average(actor, boss)
+		check(absf(lost / (blow * 1.05) - 1.0) < 0.06, "a boss of %d HP loses the same: %.1f of %.1f a strike" % [hp, lost, blow])
+		remove(boss)
+	var hits: float = float(_users.STATE.rule("combat","monster_hits_to_kill_base",6.0)) * clampf(1.0 + float(1 - actor.monster_level) * 0.08, 0.5, 3.0) / maxf(0.3, actor.gear * float(actor.class_record.get("damage_scale",1.0)))
+	var plain: TwilightMonster = target_monster(100000)
+	check(absf(average(actor, plain) / (100000.0 / maxf(1.0, hits) * 1.05) - 1.0) < 0.06, "an ordinary monster is hunted as before")
+	remove(plain)
+	var raid: TwilightMonster = target_monster(9000000)
+	raid.is_boss = true
+	raid.set_meta("clan523_raid", 1)
+	var share: float = 9000000.0 / float(_users.SOCIETY.society_rule("raid_member_hits_to_kill", 900.0)) * maxf(0.3, actor.gear * float(actor.class_record.get("damage_scale",1.0)))
+	check(absf(average(actor, raid) / (share * 1.05) - 1.0) < 0.06, "a clan raid boss as before")
+	remove(raid)
+	var weak: TwilightMonster = target_monster(60)
+	weak.field_boss_presentation = true
+	check(average(actor, weak) <= 60.0 / maxf(1.0, hits) * 1.05 * 1.1 + 1.0, "a weak boss falls no faster than before")
+	remove(weak)
+	actor.melee_accuracy = accuracy
+
+func target_monster(hp: int) -> TwilightMonster:
+	var monster: TwilightMonster = (load("res://scenes/Monster.tscn") as PackedScene).instantiate()
+	monster.position = Vector2(-5000, -5000)
+	_main.monsters_root.add_child(monster)
+	monster.set_physics_process(false)
+	monster.world_controller = _main; monster.target_player = _main.player
+	monster.max_hp = hp; monster.hp = hp; monster.monster_level = 1; monster.monster_name = "시험 대상"
+	return monster
+
+func remove(monster: TwilightMonster) -> void:
+	_main.monsters_root.remove_child(monster)
+	monster.queue_free()
+
+## HP a strike takes on average, with the HP full before each.
+func average(actor: TwilightAiUser, monster: TwilightMonster) -> float:
+	var lost: int = 0
+	for _i: int in range(1500):
+		monster.hp = monster.max_hp
+		_users._strike_monster(actor, monster)
+		lost += monster.max_hp - monster.hp
+	return lost / 1500.0

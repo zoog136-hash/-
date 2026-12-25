@@ -1,7 +1,8 @@
 extends RefCounted
 # TWILIGHT's existing formulas, made explicit and regression-safe.
 # This is NOT a wholesale replacement with L1J; the existing grade/gear/skill
-# balance remains unchanged. AC/MR participate in hit, not flat mitigation.
+# balance remains unchanged. AC/MR participate in hit, not flat mitigation;
+# MR also lowers a monster's magic damage (magic_resistance523.gd).
 static func physical_hit_chance(accuracy: int, target_ac: int, avoidance: int) -> float:
 	# Lower AC is better armor: AC -10 costs 10 accuracy and a positive AC
 	# (worse than none) gives that much accuracy back. absi() used to make a

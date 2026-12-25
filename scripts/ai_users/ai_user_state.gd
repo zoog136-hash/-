@@ -24,6 +24,7 @@ const EXP_RANKING := preload("res://scripts/ai_users/exp_ranking.gd")
 const EXP_RANKING_KEY := "exp_rank"
 const RANK_USERS := preload("res://scripts/ai_users/rank_users.gd")
 const RANK_USERS_KEY := "rank_users"
+const MESSAGES := preload("res://scripts/ai_users/pvp_message_settings.gd")
 
 static var _rules: Dictionary = {}
 
@@ -147,8 +148,11 @@ func import_state(raw: Variant) -> void:
 				var entry: Dictionary = raw_entry
 				state.pvp_book.append({"at":maxi(0,int(_number(entry.get("at"),0))),"kind":str(entry.kind),"id":str(entry.id),"name":str(entry.get("name","")),
 					"class_id":str(entry.get("class_id","")),"level":clampi(int(_number(entry.get("level"),1)),1,99),"clan":str(entry.get("clan",""))})
+				var detail: Dictionary = MESSAGES.detail(entry.get(MESSAGES.DETAIL))
+				if not detail.is_empty(): state.pvp_book[-1][MESSAGES.DETAIL] = detail
 				if str(entry.kind) == "death": set_revenge_used(state.pvp_book[-1], revenge_used(entry))
 		while state.pvp_book.size() > BOOK_LIMIT: state.pvp_book.pop_front()
+	set_message_settings(data.get(MESSAGES.KEY))
 	for key: Variant in state.requests.keys():
 		if not state.roster.has(key): state.requests.erase(key)
 	rank_users.import_state(data.get(RANK_USERS_KEY), self)
@@ -171,6 +175,15 @@ func _clean_member(raw: Dictionary) -> Dictionary:
 		member["rank"] = int(_number(raw.get("rank"),0))
 		member["joined_at"] = maxi(0,int(_number(raw.get("joined_at"),0)))
 	return member
+
+## PVP 메시지 설정 of this character; the key is absent while it is the default.
+func message_settings() -> Dictionary:
+	return MESSAGES.clean(state.get(MESSAGES.KEY), rules().get("pvp_messages", {}))
+
+func set_message_settings(value: Variant) -> void:
+	var kept: Dictionary = MESSAGES.stored(value, rules().get("pvp_messages", {}))
+	if kept.is_empty(): state.erase(MESSAGES.KEY)
+	else: state[MESSAGES.KEY] = kept
 
 func _prune_expired() -> void:
 	var t: int = now()
@@ -460,22 +473,22 @@ func assisters(killer: String, victim: String) -> Array:
 	found.sort_custom(func(a: Array, b: Array) -> bool: return a[1] > b[1] if a[1] != b[1] else a[2] < b[2])
 	return found.slice(0, (ranking.rules.get("assist_scores", []) as Array).size()).map(func(entry: Array) -> String: return entry[0])
 
-## The original PVP기록 rules and the score. Returns {"recorded","gains"};
+## The original PVP기록 rules and the score. Returns {"recorded","gains",
+## "helpers"} and "scored" when the score of each attacker is known;
 ## without the original rows every kill is recorded as before, unscored.
 func _rank_kill(killer: String, victim: String, victim_level: int) -> Dictionary:
 	if not (killer == PLAYER or state.roster.has(killer)) or not (victim == PLAYER or state.roster.has(victim)) or not ranking.available():
-		return {"recorded":true,"gains":{}}
+		return {"recorded":true,"gains":{},"helpers":[]}
 	if ranking.advance(now()): ranking_changed = true
-	if same_clan(killer, victim) or not ranking.count_death(victim, victim_level, now()): return {"recorded":false,"gains":{}}
-	if not in_mutual_combat(killer, victim): return {"recorded":true,"gains":{}}
+	if same_clan(killer, victim) or not ranking.count_death(victim, victim_level, now()): return {"recorded":false,"gains":{},"helpers":[]}
+	if not in_mutual_combat(killer, victim): return {"recorded":true,"gains":{},"helpers":[],"scored":true}
 	var helpers: Array = assisters(killer, victim)
 	for id: String in helpers:
 		var who: Dictionary = state.player if id == PLAYER else state.roster[id]
 		var field: String = "pvp_assists" if id == PLAYER else "assists"
 		who[field] = int(who.get(field, 0)) + 1
-		if id == PLAYER: _book("help", victim)
 	for id: String in [killer, victim] + helpers: ranking.enrol(id, victim_level if id == victim else level_of(id, player_level))
-	return {"recorded":true,"gains":ranking.award(killer, victim, helpers)}
+	return {"recorded":true,"gains":ranking.award(killer, victim, helpers),"helpers":helpers,"scored":true}
 
 ## A fight between two AI users who are not on the field (rank_users.gd): the
 ## same limits and score, and the 전적; nothing else about them changes. It does
@@ -496,7 +509,8 @@ func pvp_totals(id: String) -> Dictionary:
 	return {"kills":int(who.get("kills",0)),"deaths":int(who.get("deaths",0)),"assists":int(who.get("assists",0))}
 
 ## A kill. Returns {"innocent":bool,"penalty":int,"gains":{id: PVP points}}.
-func on_kill(killer: String, victim: String, victim_level: int) -> Dictionary:
+## `loss` {"x","e"}: the victim's lost experience for the record's 상세.
+func on_kill(killer: String, victim: String, victim_level: int, loss: Dictionary = {}) -> Dictionary:
 	var was_innocent: bool = innocent(killer, victim)
 	var penalty: int = 0
 	if was_innocent:
@@ -505,10 +519,11 @@ func on_kill(killer: String, victim: String, victim_level: int) -> Dictionary:
 		if killer == PLAYER: state.player.pk = int(state.player.pk) + 1
 		elif state.roster.has(killer): state.roster[killer].pk = int(state.roster[killer].pk) + 1
 	var ranked: Dictionary = _rank_kill(killer, victim, victim_level)
-	clear_damage(victim)
 	if ranked.recorded:
-		if killer == PLAYER and state.roster.has(victim): _book("kill", victim)
-		elif victim == PLAYER and state.roster.has(killer): _book("death", killer)
+		if killer == PLAYER and state.roster.has(victim): _book("kill", victim, _record_detail(killer, victim, ranked, loss))
+		elif victim == PLAYER and state.roster.has(killer): _book("death", killer, _record_detail(killer, victim, ranked, loss))
+		elif PLAYER in ranked.helpers: _book("help", victim, _record_detail(killer, victim, ranked, loss))
+	clear_damage(victim)
 	if killer == PLAYER: state.player.pvp_kills = int(state.player.pvp_kills) + 1
 	elif state.roster.has(killer): state.roster[killer].kills = int(state.roster[killer].kills) + 1
 	if victim == PLAYER: state.player.pvp_deaths = int(state.player.pvp_deaths) + 1
@@ -523,11 +538,21 @@ func on_kill(killer: String, victim: String, victim_level: int) -> Dictionary:
 
 ## PvP 도감 record of the player against AI user `id` (kind kill / death / help).
 const BOOK_LIMIT := 100
-func _book(kind: String, id: String) -> void:
+func _book(kind: String, id: String, detail: Dictionary = {}) -> void:
 	var who: Dictionary = member(id)
 	state.pvp_book.append({"at":now(),"kind":kind,"id":id,"name":str(who.get("name","")),"class_id":str(who.get("class_id","")),
 		"level":int(who.get("level",1)),"clan":clan_of(id)})
+	if not detail.is_empty(): state.pvp_book[-1][MESSAGES.DETAIL] = detail
 	while state.pvp_book.size() > BOOK_LIMIT: state.pvp_book.pop_front()
+
+## Who dealt how much and gained what, as this kill computed it (the damage is
+## the one the 도움 order uses). -1: not known.
+func _record_detail(killer: String, victim: String, ranked: Dictionary, loss: Dictionary) -> Dictionary:
+	var taken: Dictionary = damage.get(victim, {})
+	var rows: Array = []
+	for id: String in [killer] + ranked.helpers:
+		rows.append([id, int(taken[id][0]) if taken.has(id) else -1, maxi(0, int(ranked.gains.get(id, 0))) if ranked.get("scored", false) else -1])
+	return MESSAGES.detail({"a":rows}.merged(loss))
 
 ## PvP 도감 기록, newest first.
 func pvp_records() -> Array:
