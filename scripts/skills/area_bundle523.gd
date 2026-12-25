@@ -34,13 +34,12 @@ static func read(source523: Object, spell_id: int) -> Dictionary:
 			radius = maxf(radius, float(part.radius))
 			continue
 		if int(row.get("TargetAreaRadius", 0)) > 0: return {}
-		if str(child.get("effect", "")) == "self_buff":
-			if not buff.is_empty() or child.has("next"): return {}
-			buff = child.duplicate(true)
-			continue
 		var more: Dictionary = _reinforced(source523, id)
-		if more.is_empty(): return {}
-		added = more
+		if not more.is_empty():
+			added = more
+			continue
+		if str(child.get("effect", "")) != "self_buff" or not buff.is_empty() or child.has("next"): return {}
+		buff = child.duplicate(true)
 	if buff.is_empty() or parts.is_empty(): return {}
 	if not added.is_empty():
 		# 81191 is hidden and ends a second before 81011: it is kept in that buff.
