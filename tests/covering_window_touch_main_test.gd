@@ -3,8 +3,8 @@ extends "res://tests/restage_keeps_place_main_test.gd"
 ## (source_main_hud._collect_window_buttons), on actual Main with the original
 ## pack at 2000x897: 제작 결과, 강화 결과, 각성 결과, 가챠 제작 결과, 상품 상세, the
 ## card draw and the 오만의 탑 list, each over the window it opens from.
-## - every sampled place belongs to the upper window or to nobody, also on a
-##   16:9 and on a 4:3 screen;
+## - no sampled place belongs to a window below, with the wide screen option at
+##   2000x897, 1280x720 and 4:3, and with the normal 16:9 picture;
 ## - a real touch on each covered button changes nothing below; the upper window
 ##   stays, or goes on and closes where it does so at any other place;
 ## - a finger put down before the upper window opens keeps its button;
@@ -13,10 +13,14 @@ extends "res://tests/restage_keeps_place_main_test.gd"
 const HUD=preload("res://scripts/ui/original_ui/source_main_hud.gd")
 const GACHA=preload("res://scripts/crafting/patch523_gacha_craft.gd")
 const ISSUE=preload("res://scripts/loot/patch523_item_inventory.gd")
-const SIZES: Array[Vector2i]=[Vector2i(1280,720),Vector2i(1024,768)]
+const WIDE: int=Window.CONTENT_SCALE_ASPECT_EXPAND
+const NORMAL: int=Window.CONTENT_SCALE_ASPECT_KEEP
+## [window, picture, the area the game then draws]
+const SCREENS: Array=[[Vector2i(1280,720),WIDE,Vector2(1280,720)],[Vector2i(1024,768),WIDE,Vector2(1280,960)],[Vector2i(2000,897),NORMAL,Vector2(1280,720)],[Vector2i(2000,897),WIDE,Vector2(1605,720)]]
 
 func run() -> void:
 	root.size=Vector2i(2000,897)
+	root.content_scale_aspect=WIDE
 	await areas()
 	if PRESENCE.definitions():
 		w=load("res://Main.tscn").instantiate()
@@ -99,6 +103,10 @@ func offered(point: Vector2) -> Array:
 	else:controller._collect_native_buttons(controller._coordinates,found)
 	return found
 
+func window_of(node: Node) -> Node:
+	while node!=null and node.get_parent()!=controller._coordinates:node=node.get_parent()
+	return node
+
 ## Places of the screen owned by a button under `upper`, by its action.
 func below(upper: Node, step: int) -> Dictionary:
 	var size: Vector2=root.get_visible_rect().size
@@ -106,7 +114,9 @@ func below(upper: Node, step: int) -> Dictionary:
 	for y: int in range(step/2,int(size.y),step):
 		for x: int in range(step/2,int(size.x),step):
 			var hit: Object=first_at(offered(Vector2(x,y)),Vector2(x,y))
-			if hit!=null and not upper.is_ancestor_of(hit):
+			# The buttons of the HUD itself are switched off under a window
+			# (_sync_chrome_input_block), at the press.
+			if hit!=null and not upper.is_ancestor_of(hit) and not controller._is_chrome_layer(window_of(hit)):
 				var name: String=str(hit._activation.get_method())
 				found[name]=int(found.get(name,0))+1
 	return found
@@ -133,13 +143,13 @@ func check_window(name: String, upper: RefCounted, lower: RefCounted, open: Call
 	if not ck(scene_of(upper)!=null and scene_of(lower)!=null and over(scene_of(upper),scene_of(lower)),name+" lies over its window"):return
 	var wrong: Dictionary=below(scene_of(upper),20)
 	ck(wrong.is_empty(),name+": no place belongs to the window below: "+str(wrong))
-	for size: Vector2i in SIZES:
-		root.size=size
+	for screen: Array in SCREENS:
+		root.size=screen[0]
+		root.content_scale_aspect=screen[1]
 		await wait(4)
+		ck(root.get_visible_rect().size.distance_to(screen[2])<2.0,"the drawn area %s" % str(root.get_visible_rect().size))
 		wrong=below(scene_of(upper),40)
-		ck(wrong.is_empty(),"%s at %dx%d: %s" % [name,size.x,size.y,str(wrong)])
-	root.size=Vector2i(2000,897)
-	await wait(4)
+		ck(wrong.is_empty(),"%s, drawn %s: %s" % [name,str(screen[2]),str(wrong)])
 	var spots: Array[Dictionary]=covered_buttons(scene_of(upper),scene_of(lower))
 	evidence[name]=spots.size()
 	for spot: Dictionary in spots:
@@ -192,6 +202,7 @@ func craft() -> void:
 	var open: Callable=func() -> void:
 		controller.try_open_overlay_window("craft_result",[outcome])
 		await wait(20)
+	await open.call()
 	var state: Callable=func() -> Array:return production_state(lower)+[lower._ready_first,JSON.stringify(lower._favorites(w)),controller.acquisition_is_open(),controller.item_tooltip_is_open(),lower.search_is_open()]
 	await check_window("제작 결과",upper,lower,open,state,true)
 	if scene_of(upper)==null:return

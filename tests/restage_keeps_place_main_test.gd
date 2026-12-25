@@ -16,6 +16,8 @@ const CLOSING: Array[StringName]=[&"_close_requested",&"close"]
 
 func run() -> void:
 	root.size=Vector2i(2000,897)
+	# The wide screen option: the whole 2000x897 is drawn.
+	root.content_scale_aspect=Window.CONTENT_SCALE_ASPECT_EXPAND
 	if PRESENCE.definitions():
 		w=load("res://Main.tscn").instantiate()
 		root.add_child(w);current_scene=w
