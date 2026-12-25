@@ -1260,6 +1260,9 @@ func launch_at_marker(action: Dictionary, target: TwilightMonster) -> void:
 		if hits > 1:
 			hit_skill = landed_skill.duplicate(false)
 			hit_skill[COMBAT_LOG_HIT] = [hit + 1, hits]
+			# 데스 샷: only its second shot 44302 has the stun rows.
+			if bool(skill.get("status_on_last_hit", false)) and hit < hits - 1:
+				for field: String in ["status", "source_debuff"]: hit_skill.erase(field)
 		shot_action["callback"] = impact.bind(hit_skill, target, target_life)
 		var visual_id := presentation_id(skill)
 		var visual_options := AMMO_FLIGHT.spell_options(world,origin,target,heart) if not heart.is_empty() else {}

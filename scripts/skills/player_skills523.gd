@@ -1159,6 +1159,19 @@ func _read_status_child(spell_id: int) -> Dictionary:
 		result = main
 	return result
 
+## Spells whose effect the tables name only by a group they do not hold. 추정: the members are the rows of the same name and kind.
+## 44262 데스 샷 #메인 (MultipleSpellGroup 11) fires 44292 #1타 and 44302 #2타.
+const MULTIPLE_SPELLS: Dictionary = {11:[44292, 44302]}
+
+## The spells a MultipleSpellGroup row fires one after another, [] without one.
+func strike_spells(spell_id: int) -> Array:
+	return MULTIPLE_SPELLS.get(_spell_value(spell_id, "MultipleSpellGroup"), [])
+
+## The spell that holds the status rows of a cast: the last shot, else its own.
+func status_spell(spell_id: int) -> int:
+	var strikes: Array = strike_spells(spell_id)
+	return int(strikes[-1]) if not strikes.is_empty() else spell_id
+
 ## The original rows of the record's own spell in place of the self-made
 ## status numbers of balance.json / reference_profiles523: kind, chance
 ## (SpellHitProbabilityBase within Min and Max, and the level step of
@@ -1169,7 +1182,7 @@ func _apply_original_status_rows(record: Dictionary, spell_id: int) -> void:
 	if mode not in ["attack", "status"] or record.has("approx_child") or record.has("estimated523"): return
 	var debuff_only: bool = bool(record.get("reference_debuff_only", false))
 	if not debuff_only and not record.has("status"): return
-	var child: Dictionary = original_status_child(spell_id)
+	var child: Dictionary = original_status_child(status_spell(spell_id))
 	if child.has("reason"): return
 	if str(child.effect) == "extend":
 		if not debuff_only: return
@@ -3326,11 +3339,17 @@ func _apply_reference_row_values(record: Dictionary, row: Dictionary) -> void:
 	if mode not in ["attack", "status", "turn_undead"]: return
 	var applied: Array = []
 	if mode in ORIGINAL_DAMAGE_MODES and not bool(record.get("reference_debuff_only", false)):
-		var child: Dictionary = original_damage_values(int(row.ID))
+		# Each shot of a MultipleSpellGroup has the same damage rows.
+		var strikes: Array = strike_spells(int(row.ID))
+		var child: Dictionary = original_damage_values(int(strikes[0]) if not strikes.is_empty() else int(row.ID))
 		if not child.is_empty():
 			record["power"] = int(child.get("base", 0))
 			record["source_damage_dice"] = {"number":int(child.get("number", 0)), "sides":int(child.get("sides", 0)), "spell_id":int(row.ID), "damage_spell_id":int(child.get("spell_id", row.ID))}
-			record["hits"] = 1
+			record["hits"] = maxi(1, strikes.size())
+			if not strikes.is_empty():
+				record["status_on_last_hit"] = true
+				record["source_addition_hit"] = _spell_value(int(strikes[0]), "SpellPhysicalDamageAdditionHit")
+				record["source523_effect_row"] = SOURCE_ROWS.row("SpellClass", int(strikes[0]))
 			applied.append("damage_dice")
 		_apply_original_weapon_attack(record, mode, int(row.ID))
 	if int(row.get("TargettingTypeID", 0)) == 2 and _source_integer(row.get("CastRange")) and int(row.CastRange) > 0 \
@@ -3593,7 +3612,7 @@ static func _player_detail_text(skill: Dictionary) -> String:
 	if not str(skill.get("source523_block_reason", "")).is_empty(): lines.append(str(skill.source523_block_reason))
 	elif not source.get("applied", []).is_empty():
 		if not skill.get("items", {}).is_empty(): lines.append("시전 재료: " + material_text(skill))
-		if source.applied.has("duration_bounds") and skill.get("duration_bounds", []).size() == 2: lines.append("상태 지속: %.1f~%.1f초" % [float(skill.duration_bounds[0]), float(skill.duration_bounds[1])])
+		if (source.applied.has("duration_bounds") or source.applied.has("status_rows")) and skill.get("duration_bounds", []).size() == 2: lines.append("상태 지속: %.1f~%.1f초" % [float(skill.duration_bounds[0]), float(skill.duration_bounds[1])])
 		if source.applied.has("mana"): lines.append("MP 회복: %d (최대 MP까지)" % int(skill.mana))
 	return preload("res://scripts/ui/release_text.gd").body("\n".join(lines), false).insert(0, "\n\n")
 
@@ -3603,7 +3622,8 @@ static func _number(value: Variant) -> float:
 
 static func duration_text(skill: Dictionary) -> String:
 	if skill.has("recovery523") and _number(skill.get("duration"))<=0:return "즉시"
-	if skill.get("source523", {}).get("applied", []).has("duration_bounds") or (skill.has("estimated523") and str(skill.get("mode", "")) == "status"):
+	var applied: Array = skill.get("source523", {}).get("applied", [])
+	if applied.has("duration_bounds") or applied.has("status_rows") or (skill.has("estimated523") and str(skill.get("mode", "")) == "status"):
 		var bounds: Array = skill.get("duration_bounds", [])
 		if bounds.size() == 2: return "%.1f~%.1f초" % [float(bounds[0]), float(bounds[1])]
 	if skill.get("estimated523", {}).get("kind", "") == "damage": return "즉시"
