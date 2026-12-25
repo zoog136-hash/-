@@ -442,6 +442,7 @@ CHECKS = [
     ('field_status_board_main_test', []),
     ('riposte_original_main_test', []),
     ('original_item_book_effect_market_main_test', []),
+    ('original_item_book_controls_main_test', []),
     ('symbol_option_row_order_test', []),
     ('original_ui_card_collection_search_test', []),
     ('original_ui_card_grid_virtual_test', []),
@@ -1633,6 +1634,7 @@ ISOLATED_CHECKS = frozenset({
     'field_status_board_main_test',
     'riposte_original_main_test',
     'original_item_book_effect_market_main_test',
+    'original_item_book_controls_main_test',
     # Requires an empty profile and reloads its own save.
     'domination_dismantle_main_test',
     # The craft test requires an empty profile and reloads its own receipts.
@@ -3228,6 +3230,7 @@ def main():
                       'field_status_board_main_test':'FIELD_STATUS_BOARD_RESULT',
                       'riposte_original_main_test':'RIPOSTE_ORIGINAL_RESULT',
                       'original_item_book_effect_market_main_test':'ORIGINAL_ITEM_BOOK_EFFECT_MARKET_RESULT',
+                      'original_item_book_controls_main_test':'ORIGINAL_ITEM_BOOK_CONTROLS_MAIN_RESULT',
                       'symbol_option_row_order_test':'SYMBOL_OPTION_ROW_ORDER_RESULT',
                       'original_ui_card_collection_search_test':'ORIGINAL_UI_CARD_COLLECTION_SEARCH_RESULT',
                       'original_ui_card_grid_virtual_test':'ORIGINAL_UI_CARD_GRID_VIRTUAL_RESULT',
