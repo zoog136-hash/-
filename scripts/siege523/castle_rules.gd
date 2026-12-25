@@ -25,7 +25,8 @@ const PLACE_NAMES: Dictionary = {"left":"좌측","center":"중앙","right":"우�
 ## hit: what a landed hit takes (TWILIGHT, siege_object.gd). 아덴 성's own HP, 3200
 ## + 8000 + 4x800 + 1200 on the way to the crown, is for the clans of all servers:
 ## at the measured 5 hits a second of a player with four AI users 1 a hit is the
-## whole 50 minutes; with 4 it is about as long as 기란 성.
+## whole 50 minutes; with 4 it is about as long as 기란 성 (user decision
+## 2026-12-25 "추천대로 해": 4 stays).
 ## every_weeks / week: which Sundays (week 0: 1970-01-04). The original's own help
 ## (Siege_Popup_HelpBox): 기란 성 every other week in turn with 켄트 성, 아덴 성
 ## every five weeks; which weeks is TWILIGHT's. start: second of the day.

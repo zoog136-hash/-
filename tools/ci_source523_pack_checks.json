@@ -578,6 +578,14 @@
    "args": ["--hero-sale"],
    "reason": "Require real Store_All touch sales and price coverage on the private original inventory."
   },
+  "clan_raid_weekly_main_test": {
+   "timeout": 900,
+   "args": ["--clan-raid-weekly"],
+   "env": {
+    "TWILIGHT_CHARACTER_REGRESSION_ISOLATED": "1"
+   },
+   "reason": "혈맹 레이드 주 1회(계정당)를 실제 Main과 두 캐릭터로 확인한다: 실패 뒤 재도전, 클리어 뒤 거절, 월요일 05:10, 캐릭터 바꾸기, 다시 불러오기, 예전 저장."
+  },
   "clan_original_touch_main_test": {
    "timeout": 600,
    "reason": "혈맹원·신청자·임명 창은 원본 장면에만 있다. 실제 Main에서 창설, 승인, 거절, 임명, 추방을 터치하고 임명 창이 실제로 그려지는지 본다."

@@ -275,7 +275,7 @@ func _raids(owner_service: Object) -> void:
 	var controller: Variant=hud.get("original_main_ui_controller")
 	var native: bool=is_instance_valid(controller) and controller.has_method("feature_window_available") and controller.feature_window_available("clan_raid")
 	if native:_button("레이드 목록","ClanRaidList",_line(),hud.open_clan_raid523)
-	_label("보스는 지금 있는 사냥터에 나타나고 혈맹원(최대 %d명)이 함께 싸웁니다. 제한 시간 안에 처치하면 1위 보상과 S등급 보상을 받습니다. S등급 보상은 레이드마다 일주일에 한 번 받을 수 있으며, 매주 월요일 05:10에 초기화됩니다." % maxi(0, int(RAID.definition().get("party",1)) - 1), body, 12, UI.MUTED)
+	_label("보스는 지금 있는 사냥터에 나타나고 혈맹원(최대 %d명)이 함께 싸웁니다. 제한 시간 안에 처치하면 1위 보상과 S등급 보상을 받습니다. 레이드마다 계정당 일주일에 한 번 클리어할 수 있고(실패하면 열쇠로 다시 도전), 매주 월요일 05:10에 초기화됩니다." % maxi(0, int(RAID.definition().get("party",1)) - 1), body, 12, UI.MUTED)
 	for row: Dictionary in snap.raids:
 		# Another server group's raid (ServerLimitset) is never open here.
 		if int(row.pending)<=0 and not str(row.held).is_empty():continue

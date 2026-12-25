@@ -2,7 +2,9 @@ extends SceneTree
 ## Two rules built from original rows, on actual Main:
 ##  - 혈맹 레이드 등급 보상: ClanRaidRankGrade (MinPercent 0) ->
 ##    ClanRaidRankGradeReward -> the "토벌 상자 (S)" of each raid is given once
-##    a week and raid (Monday 05:10) beside the emblem of every clear, waits when it cannot be given, and opens.
+##    a week and raid (Monday 05:10) beside the emblem, waits when it cannot be
+##    given, and opens. A raid is cleared once a week (2026-12-25); the week of
+##    the box still holds in a save from before that (unmarked()).
 ##  - 회상의 촛불 #1122: one candle returns every invested point (elixir points
 ##    too) to 보너스 스탯 and restores Class.InitStat*, in one save, from the
 ##    bag and from 스탯 초기화 of the stat window; no point is ever lost.
@@ -143,7 +145,11 @@ func raid_boxes() -> void:
 	check(not CLAN.validate(state).is_empty(), "never more boxes than clears")
 	world.ai_users.state.now_override = -1
 
-## One box a week and raid, one emblem a clear.
+## A save from before 2026-12-25: it knows the week of the box, not of the clear.
+func unmarked() -> void:
+	world.clan_raid_account.import_state({})
+
+## One box a week and raid.
 func weekly_boxes(raid: Object) -> void:
 	var clock: Object = world.ai_users.state
 	var emblem: int = int(RAID._top(RAID.raid_row(1)).class_id)
@@ -163,10 +169,15 @@ func weekly_boxes(raid: Object) -> void:
 	check(first.ok and held(BOXES[1]) == 1 and held(emblem) == base + 1 and not str(first.reason).contains("이번 주"), "the first clear of the week gives the box to an older save: " + str(first.get("reason", "")))
 	# The last second of the same week.
 	clock.now_override = MONDAY + 7 * 86400 - 1
+	var refused: Dictionary = clear(raid, 1)
+	check(str(refused.get("reason", "")).contains("실패") and held(BOXES[1]) == 1 and held(emblem) == base + 1 and int(world.clan523.state.raid.clears["1"]) == int(old.raid.clears["1"]) + 1, "a second clear of the week counts for nothing: " + str(refused.get("reason", "")))
+	check(page.call(1).cleared and not page.call(32).cleared and page.call(1).box_notice == "" and str(page.call(1).reason).contains("1월 11일(월) 05:10"), "the raid page says when it opens again: " + str(page.call(1).reason))
+	unmarked()
 	var second: Dictionary = clear(raid, 1)
 	evidence["second_clear"] = second.get("reason", "")
-	check(second.ok and held(BOXES[1]) == 1 and held(emblem) == base + 2 and int(world.clan523.state.raid.clears["1"]) == int(old.raid.clears["1"]) + 2 and not world.clan523.state.raid.has("pending_rewards"), "a second clear in the week gives the emblem only")
+	check(second.ok and held(BOXES[1]) == 1 and held(emblem) == base + 2 and int(world.clan523.state.raid.clears["1"]) == int(old.raid.clears["1"]) + 2 and not world.clan523.state.raid.has("pending_rewards"), "after an older save the clear of the week gives the emblem only")
 	check(str(second.get("reason", "")).ends_with(" · 이번 주 S등급 보상은 이미 받았습니다"), "and says so: " + str(second.get("reason", "")))
+	unmarked()
 	check(page.call(1).box_notice == "이번 주 S등급 보상은 이미 받았습니다" and page.call(32).box_notice == "", "the raid page says it before the raid starts, for that raid only")
 	var panel: Control = preload("res://scripts/clan523/clan523_manage_panel.gd").new()
 	root.add_child(panel)
@@ -177,12 +188,14 @@ func weekly_boxes(raid: Object) -> void:
 	# Another raid has its own week.
 	check(clear(raid, 32).ok and held(BOXES[32]) == 1 and held(BOXES[1]) == 1, "another raid gives its own box in the same week")
 	world._load_game(true)
+	unmarked()
 	check(clear(raid, 1).ok and clear(raid, 32).ok and held(BOXES[1]) == 1 and held(BOXES[32]) == 1 and held(emblem) == base + 3, "a reload keeps the week of both raids")
 	# Next Monday 05:10, then the clock goes back.
 	clock.now_override = MONDAY + 7 * 86400
 	check(page.call(1).box_notice == "" and clear(raid, 1).ok and held(BOXES[1]) == 2, "next Monday gives the next box")
 	for back: int in [MONDAY + 7 * 86400 - 1, MONDAY, MONDAY - 30 * 86400]:
 		clock.now_override = back
+		unmarked()
 		check(clear(raid, 1).ok and held(BOXES[1]) == 2, "a clock set back to %d gives no second box" % back)
 	# A box that waits counts as this week's box.
 	var row: Dictionary = RAID.raid_row(42)
@@ -196,9 +209,11 @@ func weekly_boxes(raid: Object) -> void:
 	var owed: Dictionary = world.clan523.export_state()
 	owed.raid.pending_rewards = {key:1}
 	world.clan523.import_state(owed)
+	unmarked()
 	var again: Dictionary = clear(raid, 42)
 	check(again.ok and held(BOXES[42]) == 0 and world.clan523.state.raid.pending_rewards == {key:1} and str(again.reason).ends_with(" · 이번 주 S등급 보상은 수령 대기 중입니다"), "a waiting box is not owed twice in the week: " + str(again.get("reason", "")))
-	check(raid.claim_reward(42).ok and held(BOXES[42]) == 1 and clear(raid, 42).ok and held(BOXES[42]) == 1 and page.call(42).box_notice == "이번 주 S등급 보상은 이미 받았습니다", "received later, it is still this week's box")
+	unmarked()
+	check(raid.claim_reward(42).ok and held(BOXES[42]) == 1 and clear(raid, 42).ok and held(BOXES[42]) == 1 and page.call(42).cleared, "received later, it is still this week's box")
 	var broken: Dictionary = world.clan523.export_state()
 	broken.raid.box_weeks = {"1":"x"}
 	check(not CLAN.validate(broken).is_empty(), "a damaged week record is refused")
