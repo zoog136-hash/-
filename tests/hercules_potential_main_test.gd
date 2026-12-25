@@ -242,6 +242,11 @@ func wear(id: int, level: int = 0) -> bool:
 	catalog.revision += 1
 	return check(world._is_instance_equipped(physical), "#%d is worn" % id)
 
+## Any running buff makes a hit draw one more number: the runs that are
+## compared have one each.
+func other_buff(name: String = "검증") -> void:
+	world.active_skill_buffs = {name:{"remaining":300.0, "skill_id":POTENTIAL, "skill_stats":{}, "speed":1.0}}
+
 ## Seeds whose attack fires the weapon's magic: one roll each.
 func procs_of(target: TwilightMonster, count: int) -> Dictionary:
 	var out: Dictionary = {"fired":0, "spells":{}, "most":0, "damage":0, "low":1 << 40, "high":0, "seeds":[]}
@@ -272,9 +277,11 @@ func potential() -> void:
 		if not wear(part[0], 9): continue
 		var chance: int = int(COMBAT.active(world, "attack_source_spell").filter(func(effect: Dictionary) -> bool: return int(effect.option.Param1) == part[1])[0].probability)
 		var target: TwilightMonster = spawn(Vector2(32, 0))
+		other_buff()
 		procs_of(target, 5)
 		var plain: Dictionary = procs_of(target, 2000)
 		check(plain.spells.keys() == [part[1]], "%d without the buff: %s" % [part[0], plain.spells])
+		world.active_skill_buffs.clear()
 		check(press(POTENTIAL) and world.active_skill_buffs.has("포텐셜"), "포텐셜: %s" % said())
 		check(["meleeDamage", "meleeHit"].map(func(key: String) -> float: return skills.hit_stat(key)) == stats, "no numbers of its own")
 		check(lost([target], func() -> void: for i: int in 100: skills.tick(0.1)) == [0], "and no pulse")
@@ -289,7 +296,7 @@ func potential() -> void:
 		target.magic_resistance = 100000
 		var warded: Dictionary = procs_of(target, 2000)
 		check(warded.damage == strong.damage, "%d ignores the magic resistance: %d, %d" % [to, strong.damage, warded.damage])
-		world.active_skill_buffs.clear()
+		other_buff()
 		check(procs_of(target, 2000).damage < plain.damage or plain.damage == 0, "%d does not" % part[1])
 
 func fire(target: TwilightMonster) -> bool:
@@ -334,10 +341,12 @@ func potential_other_weapons() -> void:
 		seen += 1
 		for node: Node in world.monsters_root.get_children(): node.free()
 		var target: TwilightMonster = spawn(Vector2(32, 0))
+		other_buff()
 		procs_of(target, 5)
 		var plain: Dictionary = procs_of(target, 500)
-		world.active_skill_buffs["포텐셜"] = {"remaining":300.0, "skill_id":POTENTIAL, "skill_stats":{}, "speed":1.0}
-		check(procs_of(target, 500) == plain and not catalog.by_id.is_empty(), "%s stays as it is" % SOURCE.row("ItemClass", id).Name)
+		other_buff("포텐셜")
+		check(procs_of(target, 500) == plain, "%s stays as it is" % SOURCE.row("ItemClass", id).Name)
+		world.active_skill_buffs.clear()
 		check(not skills.auto_wants(catalog.by_id[POTENTIAL]), "and AUTO casts nothing for it")
 	evidence["other weapons with magic"] = seen
 	check(seen > 0, "at least one such weapon")
