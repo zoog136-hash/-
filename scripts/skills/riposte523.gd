@@ -74,7 +74,7 @@ func incoming(attacker: Node2D, kind: String, amount: int) -> int:
 	_start_answer()
 	_show(int(option[0]), world.player.global_position, attacker)
 	var result: int = maxi(0, amount - _flat - int(_share * _melee_damage()))
-	world.hud.append_log("리포스트 · 공격을 튕겨냄 · 받는 피해 -%d" % (amount - result))
+	world.hud.append_log("리포스트 · 공격을 튕겨냄" + (" · 받는 피해 -%d" % (amount - result) if amount > 0 else ""))
 	return result
 
 ## The stat window's number as last published: every change of gear, buff or
