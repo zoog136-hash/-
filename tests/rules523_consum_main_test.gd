@@ -319,6 +319,13 @@ func insights() -> void:
 	var state: Dictionary = world.consumable_service.export_state()
 	state.erase("source_original_item_uses")
 	world.consumable_service.import_state(state)
+	check(COMBAT.status_caster_level(world, 90, user) == 90, "no stage without the saved row")
+	# A stage of an earlier save stays.
+	var earlier: Dictionary = state.duplicate(true)
+	earlier["source_original_item_uses"] = {"insight":3}
+	world.consumable_service.import_state(earlier)
+	check(COMBAT.status_caster_level(world, 90, user) == 93 and COMBAT.status_caster_level(world, 90, monster) == 90, "an earlier save's stage is kept, against users only")
+	world.consumable_service.import_state(state)
 	var claims: Dictionary = world.growth96.state.claims.duplicate(true)
 	for reward_id: String in world.growth96.source.rewards:
 		if int(world.growth96.source.rewards[reward_id].get("RewardClassID", 0)) == 146562: world.growth96.state.claims[reward_id] = claims.values()[0] if not claims.is_empty() else true
