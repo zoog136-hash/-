@@ -185,7 +185,23 @@ func titan() -> void:
 		near(evaded, odds(row[1], row[2]), 2000, "타이탄 " + row[0])
 		t.check(stones - int(t.world.inventory["인장석"]) == evaded * int(option(row[2]).MaterialAmount), "one 인장석 each")
 	t.world.inventory.erase("인장석")
-	t.check(received(enemy, "melee", 400) == 0, "no 인장석, no counter")
+	t.world.hud.message_label.text = ""
+	for kind: String in ["melee", "ranged", "magic"]:
+		var hp: int = enemy.hp
+		var taken: int = 0
+		for i: int in 400:
+			t.world.hp = t.world._effective_max_hp()
+			if t.skills.incoming_damage(enemy, kind, HIT) == HIT and not t.skills.last_evaded: taken += 1
+		# The whole path of a monster's attack, missed ones too.
+		var fired: int = seen("invoke:5821") + seen("invoke:5841") + seen("invoke:5861")
+		var hurt: int = 0
+		for i: int in 200:
+			t.world.hp = t.world._effective_max_hp()
+			t.world._resolve_player_hit(enemy, HIT, kind)
+			if t.world.hp < t.world._effective_max_hp(): hurt += 1
+		t.check(hurt > 0 and fired == seen("invoke:5821") + seen("invoke:5841") + seen("invoke:5861"), "its %s attacks hurt and are not answered: %d of 200" % [kind, hurt])
+		t.check(taken == 400 and enemy.hp == hp, "no 인장석: only the %s counter stays away, %d of 400 land in full" % [kind, taken])
+	t.check(t.world.hud.message_label.text.is_empty(), "and no message at the hits: " + t.world.hud.message_label.text)
 	t.world.inventory["인장석"] = 100000
 	job("광전사", ["타이탄 : 락", "타이탄 : 블릿", "타이탄 : 매직", "타이탄(라이징)"], "도끼")
 	t.world.inventory["인장석"] = 100000
