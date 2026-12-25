@@ -679,12 +679,13 @@ func ready(skill: Dictionary, announce: bool = false, quote_materials: bool = tr
 		reason = str(gate.get("reason","")) if gate.result!="continue_next_validation" else cost_reason(stackable.cast_skill(skill))
 	else:
 		reason = "더 강한 버프가 적용 중" if buff_outranked(skill) else cost_reason(skill, quote_materials)
-		if reason.is_empty() and TwilightSkillRules.hand_only(skill): reason = _upkeep_problem(skill)
+		# AUTO polls a running buff too: its next second is not asked again.
+		if reason.is_empty() and str(skill.mode) == "buff" and not (auto and world.active_skill_buffs.has(str(skill.name))): reason = _upkeep_problem(skill)
 	if not reason.is_empty() and announce: world.hud.show_message(reason)
 	return reason.is_empty()
 
 ## Why a buff could not pay the materials of its first second (도펠겡어 킹 88912:
-## 흑마법 결정체 4); "" when it can or has none.
+## 흑마법 결정체 4, 인카네이션 79442: 신성석 1); "" when it can or has none.
 func _upkeep_problem(skill: Dictionary) -> String:
 	return str(material_plan({"id":skill.id, "mp":0, "hp":0, "items":invokes.upkeep(str(skill.id), str(skill.name)).get("items", {})}).reason)
 
@@ -3328,9 +3329,7 @@ func auto_wants(skill: Dictionary, target: TwilightMonster = null) -> bool:
 			# 포텐셜 is only for the weapons whose magic it changes.
 			if skill.has("weapon_spells523") and not WEAPON_SPELLS.useful(world): return false
 			if skill.get("approx_pc_area_after_buff", {}).has("parts") and not AREA_BUNDLE.auto_ready(self, skill): return false
-			if world.active_skill_buffs.has(str(skill.name)): return false
-			# A buff that ends without its materials of each second (인카네이션).
-			return _upkeep_problem(skill).is_empty()
+			return not world.active_skill_buffs.has(str(skill.name))
 		"summon": return not summons.active() and not world.active_skill_buffs.has(str(skill.name))
 		"status":
 			if _has_status_damage(skill): return is_instance_valid(target) and not target.dead

@@ -573,11 +573,44 @@ func upkeep() -> void:
 	t.check(not t.skills.auto_wants(t.record("인카네이션")), "AUTO does not cast 인카네이션 for less than a second")
 	t.world.inventory["신성석"] = 1
 	t.check(t.skills.auto_wants(t.record("인카네이션")), "with one second's worth it does")
+	incarnation_without_stones()
 	job("다크엘프", ["쉐도우 하이딩"], "이도류")
 	t.cast("쉐도우 하이딩")
 	t.world.mp = 1000
 	t.pass_time(2.05)
 	t.check(1000 - t.world.mp == 2 * maxi(15, int(t.world._effective_max_mp() * 0.01)), "쉐도우 하이딩: 1%% of the maximum MP a second, at least 15: %d" % (1000 - t.world.mp))
+
+## Pressed without the 신성석 of its first second it says so and starts nothing;
+## AUTO goes on to the next slot.
+func incarnation_without_stones() -> void:
+	var world: Node = t.world
+	var skill: Dictionary = t.record("인카네이션")
+	t.check(int(t.SOURCE.row("SpellClass", 79442).SpellMaterialItemAmount) == 1, "79442 takes one a second")
+	world.inventory["신성석"] = 0
+	world.mp = world._effective_max_mp()
+	world.skill_global_cooldown = 0
+	world.skill_cooldowns.clear()
+	world.hud.message_label.text = ""
+	t.check(not t.skills.cast(skill, true) and world.hud.message_label.text == "신성석이 부족합니다.", "인카네이션 is refused: " + world.hud.message_label.text)
+	t.check(world.active_skill_buffs.is_empty() and world.mp == world._effective_max_mp() and t.reuse("인카네이션") == 0.0, "and nothing is used")
+	var next: Dictionary = {}
+	for record: Dictionary in t.catalog.records:
+		if not next.is_empty() or not t.catalog.permitted(record) or record.id == skill.id or not world._is_buff_skill(record): continue
+		t.catalog.learned[str(record.id)] = 1
+		t.catalog.revision += 1
+		if t.resolved(str(record.id)).get("items", {}).is_empty() and t.skills.auto_wants(record): next = record
+		else: t.catalog.learned.erase(str(record.id))
+	t.catalog.revision += 1
+	if not t.check(not next.is_empty(), "another buff for AUTO"): return
+	var slots: Array = world.quickslots.duplicate(true)
+	world.quickslots[0] = {"kind":"skill", "id":"인카네이션", "skill_id":str(skill.id), "auto":true}
+	world.quickslots[1] = {"kind":"skill", "id":str(next.name), "skill_id":str(next.id), "auto":true}
+	world.hud.message_label.text = ""
+	world.auto_buff_check_timer = 0.0
+	t.check(world._run_auto_buff_quickslots(1.0) and world.active_skill_buffs.has(str(next.name)) and not world.active_skill_buffs.has("인카네이션"), "AUTO casts %s behind it" % next.name)
+	t.check(not world.hud.message_label.text.contains("신성석"), "without a word: " + world.hud.message_label.text)
+	world.quickslots = slots
+	world.active_skill_buffs.clear()
 
 ## A save and a load as the game does them (JSON).
 func reload() -> void:
