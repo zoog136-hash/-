@@ -121,6 +121,7 @@ static func group_event(world: Node, id: int, point: Vector2, facing: int) -> bo
 const PARRY := "lmref_2cb13ca603ee3b56"
 const PARRY_OPTIONS := {"melee":15368, "ranged":15398}
 static var _parry_groups: Dictionary = {} # kind -> group
+static var _parry_ask_at: int = 0
 static func parry_group(kind: String) -> int:
 	if not _parry_groups.has(kind):
 		var row: Dictionary = ROWS.row("InvokeOption", int(PARRY_OPTIONS.get(kind, 0)))
@@ -129,7 +130,12 @@ static func parry_group(kind: String) -> int:
 	return _parry_groups[kind]
 
 static func parried(world: Node, foe: Node2D, kind: String) -> bool:
-	return PARRY_OPTIONS.has(kind) and group_event(world, parry_group(kind), world.player.global_position, facing_to(world, foe.global_position))
+	if not PARRY_OPTIONS.has(kind) or Time.get_ticks_msec() < _parry_ask_at: return false
+	var id: int = parry_group(kind)
+	if id <= 0: # no pack: looking for it takes 0.4 ms, not at every parry
+		_parry_ask_at = Time.get_ticks_msec() + 10000
+		return false
+	return group_event(world, id, world.player.global_position, facing_to(world, foe.global_position))
 
 static func facing_to(world: Node, point: Vector2) -> int:
 	var way: Vector2 = point - world.player.global_position
