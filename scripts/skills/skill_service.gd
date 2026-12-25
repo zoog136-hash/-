@@ -1039,7 +1039,9 @@ func _commit_held_cast(skill: Dictionary, mode: String, target: TwilightMonster,
 	var local_effect: bool = PUBLIC_COMBAT.uses_local_effect(skill)
 	var id := str(skill.id)
 	if local_effect and mode == "toggle_proc" and bool(toggles.get(id, false)):
-		toggles.erase(id)
+		# A switch keeps its OFF: no state means an older save (carry_switches).
+		if skill.has("switch523"): toggles[id] = false
+		else: toggles.erase(id)
 		world.active_skill_buffs.erase(str(skill.name))
 		world.hud.show_message(str(skill.name) + " OFF")
 		world._update_hud()

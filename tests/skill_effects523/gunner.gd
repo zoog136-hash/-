@@ -19,6 +19,7 @@ func run(test) -> void:
 	multi_shot_material()
 
 const MULTI := "멀티 샷"
+const DETAIL = preload("res://scripts/ui/original_ui/source_main_skill_detail.gd")
 const STONE := "정제석"
 
 func multi_key() -> String: return str(t.record(MULTI).id) + ":0"
@@ -53,6 +54,8 @@ func multi_shot_switch() -> void:
 	var slots: Array = world.quickslots.duplicate(true)
 	var record: Dictionary = t.record(MULTI)
 	t.check(world._quickslot_toggle_state(record) == 0, "멀티 샷 starts OFF")
+	t.check(record.get("switch523") == false and int(record.get("switch_buff523", 0)) == rows.spell(rows.spell(17314, "ToggleOnSpellClassID"), "BuffClassID"), "one switch path with 세라핌: %s" % record.get("switch_buff523"))
+	t.check(DETAIL.proc_rows(record, t.resolved(MULTI), t.skills, "") == [["상태", "OFF"], ["전환", "퀵슬롯에 등록해 켜고 끄기"], ["재료", STONE + " 5개"]], "its detail: %s" % [DETAIL.proc_rows(record, t.resolved(MULTI), t.skills, "")])
 	# A slot of an older save that still holds the attack on AUTO.
 	world.quickslots[0] = {"kind":"skill", "id":MULTI, "skill_id":str(record.id), "auto":true}
 	world._sanitize_quickslots_for_current_job()
@@ -67,6 +70,8 @@ func multi_shot_switch() -> void:
 		world._on_quickslot_edit_requested("auto_on" if on else "auto_off", 0, -1)
 		t.check(t.procs.is_on(str(record.id)) == on and world.effective_quickslots()[0].auto == on and world.hud.message_label.text == MULTI + (" ON" if on else " OFF"), "the pull switches it: " + world.hud.message_label.text)
 		t.check([world.mp, world.hp, int(world.inventory[STONE])] == before, "for free")
+		var icon: Dictionary = t.catalog.passive_buff_rows().get("passive:" + str(record.id), {})
+		t.check(int(icon.get("source_buff_class", {}).get("ID", 0)) == (int(record.switch_buff523) if on else 0), "the effect icon only while ON (84291 is hidden): %s" % icon.get("source_buff_class", {}).get("ID"))
 	for on: bool in [true, false]:
 		world.skill_global_cooldown = 0
 		world._cast_job_skill(MULTI, true)

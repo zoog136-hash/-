@@ -12384,7 +12384,9 @@ func _load_game_steps(quiet: bool, boot_frames: bool) -> void:
 				player.global_position = saved_position
 				player.camera.reset_smoothing()
 	_update_job_skillbar()
-	if original_skills != null: original_skills.import_state(data.get("original_combat_state", {}))
+	if original_skills != null:
+		original_skills.import_state(data.get("original_combat_state", {}))
+		original_skills.original_procs.carry_switches()
 	if (source_dungeon_runs.has_experience_award() or dungeon_play.has_experience_award()) and experience >= exp_need: _check_level_up()
 	halphas_star.combat.restore_player()
 	titles.reconcile_powder_stock()
@@ -12782,6 +12784,9 @@ func _on_quickslot_assignment_requested(slot_index: int, entry_kind: String, ent
 		if slotted.get("origin", "") in ["LINEAGEM_20250617","LINEAGEM_CURRENT_LOCAL_20261029","OFFICIAL_REFERENCE_20261029"]:
 			quickslots[slot_index]["skill_id"] = str(slotted.id)
 			quickslots[slot_index]["id"] = str(slotted.name)
+		# An ON/OFF skill's mark is its state: carry_switches() reads it.
+		var state: int = _quickslot_toggle_state(slotted)
+		if state >= 0: quickslots[slot_index]["auto"] = state == 1
 	_publish_player_quickslot_hud()
 	_request_deferred_save("on_quickslot_assignment_requested")
 
