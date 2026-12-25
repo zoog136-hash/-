@@ -4210,15 +4210,21 @@ func auto_hunting_destinations() -> Dictionary:
 	_ensure_hunting_schedule()
 	return {"entries": auto_hunting_schedule.list_destinations(), "reason": auto_hunting_schedule.problem}
 
-func auto_hunting_movement_assessment(schedule_id: int, landing_link_id: int) -> Dictionary:
+## `gem_consent`: the 다이아 accepted for this one move in the start review; a
+## higher price is refused as without it.
+func auto_hunting_movement_assessment(schedule_id: int, landing_link_id: int, gem_consent: int = -1) -> Dictionary:
 	_ensure_hunting_schedule()
 	var entry: Dictionary = auto_hunting_schedule.destination(schedule_id)
 	var gems: int = -1
 	if not entry.is_empty() and int(entry.currency.ID) == 4 and str(entry.currency.Name) == "Gem":
-		var wallet: Dictionary = auto_hunting_local.gem_wallet(self)
+		if gem_consent < int(entry.teleport.TeleportCost): gem_consent = -1
+		var wallet: Dictionary = auto_hunting_local.gem_wallet(self, gem_consent)
 		if not bool(wallet.ok): return wallet
 		gems = int(wallet.balance)
-	return auto_hunting_local.assess(self, auto_hunting_schedule.request_definition(schedule_id, landing_link_id, level, gold, gems))
+	var quote: Dictionary = auto_hunting_local.assess(self, auto_hunting_schedule.request_definition(schedule_id, landing_link_id, level, gold, gems))
+	# The save reads the same quote again (_save_game movement_override).
+	if gems >= 0 and gem_consent >= 0 and bool(quote.get("ok",false)): quote["gem_consent"] = gem_consent
+	return quote
 
 func auto_hunting_gem_wallet() -> Dictionary:
 	return auto_hunting_local.gem_wallet(self)
@@ -4235,10 +4241,10 @@ func auto_hunting_set_local_settings(value: Dictionary) -> Dictionary:
 	if auto_hunting_move_in_progress: return AUTO_HUNTING_LOCAL.fail("BUSY", "지역 이동 처리 중입니다")
 	return auto_hunting_local.update_settings(value)
 
-func auto_hunting_move(schedule_id: int, landing_link_id: int) -> Dictionary:
+func auto_hunting_move(schedule_id: int, landing_link_id: int, gem_consent: int = -1) -> Dictionary:
 	if auto_hunting_move_in_progress: return AUTO_HUNTING_LOCAL.fail("BUSY", "지역 이동 처리 중입니다")
 	auto_hunting_move_in_progress = true
-	var quote: Dictionary = auto_hunting_movement_assessment(schedule_id, landing_link_id)
+	var quote: Dictionary = auto_hunting_movement_assessment(schedule_id, landing_link_id, gem_consent)
 	if not bool(quote.ok):
 		auto_hunting_move_in_progress = false
 		return quote
@@ -11042,7 +11048,7 @@ func _save_game(quiet: bool, collection_override: Dictionary = {}, movement_over
 	if collection_override.has(HALPHAS_STAR.SAVE_KEY) and not halphas_star.check_load(collection_override).is_empty():return ERR_INVALID_DATA
 	if not movement_override.is_empty():
 		if not auto_hunting_move_in_progress or not pending_map_save_record.is_empty(): return ERR_UNAVAILABLE
-		var current: Dictionary = auto_hunting_movement_assessment(int(movement_override.get("schedule_id", -1)), int(movement_override.get("landing_link_id", -1)))
+		var current: Dictionary = auto_hunting_movement_assessment(int(movement_override.get("schedule_id", -1)), int(movement_override.get("landing_link_id", -1)), int(movement_override.get("gem_consent", -1)))
 		if not bool(current.ok) or current != movement_override: return ERR_UNAVAILABLE
 		if collection_override != AUTO_HUNTING_LOCAL.cost_override(self, current): return ERR_INVALID_PARAMETER
 	save_stage_usec = FRAME_HITCH.detail_next("save.check_policy_and_move", save_stage_usec)
