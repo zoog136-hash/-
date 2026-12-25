@@ -1,13 +1,14 @@
 extends SceneTree
 ## 축복의 성수(대) #117304 of the 상점 (MarketPurchase 84211 for 명예 코인, 89634
-## for 고급 상점 주화): the symbol (문양) owner's material, given as its own units.
-## Always: the units are never a payment, and one purchase holds at most one
+## for 고급 상점 주화): the symbol (문양) owner's material, given as a count
+## (counted_waters523.gd), or as entries beside entries.
+## Always: a water is never a payment, and one purchase holds at most one
 ## original stack, refused before anything is paid.
 ## With the original pack, on actual Main: exactly these two offers became
 ## buyable; the keypad's MAX is what the purchase accepts; a refused or unsaved
 ## purchase keeps every coin; a full bag leaves an order that can be received;
-## a unit used from the bag adds the original 축복 포인트; a fresh Main reads the
-## points and the units left from the save.
+## a piece used from the bag adds the original 축복 포인트; a fresh Main reads the
+## points and the count left from the save.
 const QA = preload("res://tests/qa_class_selection.gd")
 const PRESENCE = preload("res://tests/pack_presence.gd")
 const RUNTIME = preload("res://scripts/shop/source523_shop_runtime.gd")
@@ -74,6 +75,9 @@ func rules() -> void:
 func units() -> Array:
 	return w.item_instances.keys().filter(func(id: Variant) -> bool: return w.item_instances[id].get("name") == key)
 
+## Nothing but the count: no entry per piece.
+func counted() -> bool: return units().is_empty()
+
 func held() -> int: return int(w.inventory.get(key, 0))
 
 ## Coins for `count` of the offer, through the owners of the coins.
@@ -139,7 +143,7 @@ func purchases() -> void:
 		var before: int = held()
 		var bought: Dictionary = shop.buy(offer, count, RUNTIME.Delivery.BAG_OR_BOX)
 		check(bought.get("ok") == true and bought.get("delivered") == true, "%d is bought (%s)" % [offer, str(bought.get("reason"))])
-		check(coins - int(w.inventory.get(coin, 0)) == price * count and held() - before == count and units().size() == held(), "%d ×%d: %d %s for %d units" % [offer, count, price * count, coin, count])
+		check(coins - int(w.inventory.get(coin, 0)) == price * count and held() - before == count and counted(), "%d ×%d: %d %s for %d counted waters" % [offer, count, price * count, coin, count])
 	refused(DAILY, 1, "a second one on the same day")
 
 func keypad() -> void:
@@ -188,31 +192,82 @@ func full_bag() -> void:
 		check(bought.get("ok") == true and bought.get("delivered") == false and held() == 0, "a full bag leaves the order in 보관함 (%s)" % str(bought.get("reason")))
 		check(shop.claim(str(bought.get("order_id"))).get("ok") == false and shop.state.orders[bought.order_id].status == "pending", "it waits while the bag is full")
 		for name: String in names: w.inventory.erase(name)
-		check(shop.claim(str(bought.get("order_id"))).get("ok") == true and held() == 1 and units().size() == 1, "and is received when there is room")
+		check(shop.claim(str(bought.get("order_id"))).get("ok") == true and held() == 1 and counted(), "and is received as a count when there is room")
 	# The most one purchase holds can be received from 보관함 as well.
 	fund(FREE, MOST)
 	var order: Dictionary = shop.buy(FREE, MOST, RUNTIME.Delivery.BOX)
 	var had: int = held()
-	check(order.get("ok") == true and shop.claim(str(order.get("order_id"))).get("ok") == true and held() - had == MOST and units().size() == held(), "%d units from 보관함 are received" % MOST)
+	check(order.get("ok") == true and shop.claim(str(order.get("order_id"))).get("ok") == true and held() - had == MOST and counted(), "%d from 보관함 are received as a count" % MOST)
+
+func file_size() -> int: return FileAccess.get_file_as_bytes(w.save_path()).size()
+
+## The most one purchase holds, too heavy a bag, and older entries.
+func many() -> void:
+	var coin: String = fund(FREE, MOST)
+	w._save_game(true)
+	var size: int = file_size()
+	var before: Array = [held(), int(w.inventory[coin])]
+	var started: int = Time.get_ticks_usec()
+	var bought: Dictionary = shop.buy(FREE, MOST, RUNTIME.Delivery.BAG_OR_BOX)
+	evidence["most_ms"] = snappedf((Time.get_ticks_usec() - started) / 1000.0, 0.1)
+	check(bought.get("delivered") == true and held() == int(before[0]) + MOST and int(before[1]) - int(w.inventory.get(coin, 0)) == 48 * MOST and counted(), "%d at once beside a count: %d coins, one count of %d" % [MOST, 48 * MOST, held()])
+	w._finish_background_save(true)
+	evidence["file_bytes"] = [size, file_size()]
+	check(file_size() < size + 4000, "the save hardly grows (%d -> %d)" % [size, file_size()])
+	refused(FREE, 1, "no coins left")
+	# Too heavy a bag: the order waits in 보관함, or is refused for the bag alone.
+	fund(FREE, 3)
+	var heavy: String = ""
+	for name: String in w.item_weight_index:
+		if int(w.item_weight_index[name]) > int(w.item_weight_index.get(heavy, 0)) and w._enhancement_kind_for_record(w._find_catalog_item_record(name)).is_empty(): heavy = name
+	@warning_ignore("integer_division")
+	w.inventory[heavy] = w._carrying_capacity() * int(w.carried_weight.scale) / int(w.carried_weight.unit(heavy, w.item_weight_index)) + 1
+	var full: Array = owned()
+	check(shop.buy(FREE, 1, RUNTIME.Delivery.BAG).get("ok") == false and owned() == full, "too heavy: nothing is paid for the bag alone")
+	var had: int = held()
+	var order: Dictionary = shop.buy(FREE, 1, RUNTIME.Delivery.BAG_OR_BOX)
+	check(order.get("ok") == true and order.get("delivered") == false and held() == had, "too heavy: the order waits in 보관함 (%s)" % str(order.get("reason")))
+	w.inventory.erase(heavy)
+	check(shop.claim(str(order.get("order_id"))).get("ok") == true and held() == had + 1 and counted(), "and is received afterwards")
+	# Entries of an older save, one of them locked: each new piece gets its own.
+	w.mark_ownership_changed()
+	w.inventory[key] = 2
+	for uid: String in ["older1", "older2"]: w.item_instances[uid] = {"name":key,"level":0,"record":w.growth.source523.item_record(HOLY)}
+	w._set_item_locked(key + "@@@older1", true)
+	check(shop.buy(FREE, 2, RUNTIME.Delivery.BAG_OR_BOX).get("delivered") == true and held() == 4 and units().size() == 4, "beside a locked entry the 2 bought ones get entries (%d, %d)" % [held(), units().size()])
+	var points: int = int(w.growth.state.points)
+	for uid: String in units():
+		if uid != "older1": w.growth.execute("recharge", uid, 1, int(w.growth.state.revision))
+	check(int(w.growth.state.points) == points + 3000 and held() == 1 and units() == ["older1"], "and all but the locked one are used")
+	w._set_item_locked(key + "@@@older1", false)
+	check(w._save_game(true) == OK, "saved")
+	w._load_game(true)
+	await frames(10)
+	w.set_process(false)
+	shop = w.source_shop
+	shop.test_clock = func() -> int: return 1798081200
+	check(held() == 1 and counted(), "unlocked it becomes the count at the next load")
+	fund(FREE, 5)
+	check(shop.buy(FREE, 5, RUNTIME.Delivery.BAG_OR_BOX).get("delivered") == true and held() == 6 and counted(), "5 more join the count")
 
 func use_and_reload() -> void:
-	var charge: Dictionary = w.growth.source523.recharge(w.item_instances[units()[0]])
+	var charge: Dictionary = w.growth.source523.plain_recharge(w, w._find_catalog_item_record(key))
 	var bag: Control = w.hud.lineage_inventory_ui
 	w.hud.refresh_inventory(w.inventory)
 	if not w.hud.original_inventory_is_open(): w.hud.toggle_inventory()
 	await frames(20)
 	var before: Array = [int(w.growth.state.points), held()]
-	bag._select_item(key + "@@@" + str(units()[0]))
+	bag._select_item(key)
 	bag._activate_selected()
 	await frames(20)
-	check(int(charge.amount) == 1000 and [int(w.growth.state.points), held()] == [int(before[0]) + 1000, int(before[1]) - 1] and units().size() == held(), "one unit from the bag adds 1000 축복 포인트 (%s -> %s)" % [str(before), str([w.growth.state.points, held()])])
+	check(int(charge.amount) == 1000 and [int(w.growth.state.points), held()] == [int(before[0]) + 1000, int(before[1]) - 1] and counted(), "one from the bag adds 1000 축복 포인트 (%s -> %s)" % [str(before), str([w.growth.state.points, held()])])
 	var left: Array = [int(w.growth.state.points), held()]
 	check(w._save_game(true) == OK, "saved")
 	w._finish_background_save(true)
 	w.queue_free()
 	await frames(4)
 	if not await enter(): return
-	check([int(w.growth.state.points), held()] == left and units().size() == held() and w.patch523_owner_state_problem.is_empty(), "a fresh Main has the points and the units (%s, %s)" % [str(left), str([w.growth.state.points, held()])])
+	check([int(w.growth.state.points), held()] == left and counted() and w.patch523_owner_state_problem.is_empty(), "a fresh Main has the points and the count (%s, %s)" % [str(left), str([w.growth.state.points, held()])])
 	check(shop.quote(DAILY, 1).get("ok") == false, "and the used-up day")
 
 func enter() -> bool:
@@ -245,6 +300,7 @@ func run() -> void:
 	purchases()
 	await keypad()
 	full_bag()
+	await many()
 	await use_and_reload()
 	ran = true
 	finish()
