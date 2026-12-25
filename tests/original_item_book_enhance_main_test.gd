@@ -28,6 +28,17 @@ func exact(_archive: String) -> void:
 	if not ck(int(book._detail.option.enchant)==5 and not book._detail.offer.get("ok",false),"requires +5, +0 cannot be registered"):return
 	var button:Control=_root_button(PATH_ENHANCE)
 	if not ck(is_instance_valid(button) and button.is_visible_in_tree(),"native enhancement button for a lower level owned copy"):return
+	# The 강화 part follows the detail: over the prices and to another slot.
+	var opened: Node2D=book._scene
+	book._toggle_market()
+	ck(not button.is_visible_in_tree(),"the prices lie on nothing else")
+	book._toggle_market()
+	ck(button.is_visible_in_tree(),"and closing them shows it again")
+	book._close_item_detail()
+	ck(is_instance_valid(button) and not button.is_visible_in_tree(),"no detail, no 강화")
+	book._card_pressed(BOOK_ID,HELM_CARD,false,HELM)
+	await _same_as_rebuilt(opened,"a slot with 강화")
+	button=_root_button(PATH_ENHANCE)
 	var before:Array=_ownership()
 	w.ui_preferences.item_locks[ref_key]=true
 	if not await tap(button,"lock changed after display"):return

@@ -708,6 +708,12 @@ func _mount_page(root: Node2D, out: Dictionary, path: String, spec: Dictionary) 
 	var bindings: Dictionary={}
 	_walk(node,TAB_MEMBER,"/"+path.get_base_dir(),[project.offset],rules,scope,bindings,
 		_pack.manifest.get("externally_bound_texture_nodes",{}).get(TAB_MEMBER,[]),out,"")
+	# The page keeps its ancestors' places; one that is authored hidden
+	# (ItemInfo, over the 강화 part) is only a place here.
+	var above: String=path.trim_prefix(T).get_base_dir()
+	while not above.is_empty():
+		bindings[int(_tab_node(above)._offset)]={"visible":true}
+		above=above.get_base_dir()
 	var page:=Scene.new()
 	var opened: Dictionary=page.configure_project(_pack,ROOT,int(project.offset),bindings,scope)
 	if not opened.get("ok",false):
