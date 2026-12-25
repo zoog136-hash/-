@@ -16894,10 +16894,10 @@ func _character_stats_snapshot() -> Dictionary:
 		"stun_resistance": _stun_resistance_stat(),
 		# Recorded and shown only: no roll uses these yet (user decision
 		# 2026-12-10, statuses after the game pack ships).
-		"ice_resistance": int(_equipment_original_defense_sum("ice_resistance")),
-		"stone_resistance": int(_equipment_original_defense_sum("stone_resistance")),
-		"sleep_resistance": int(_equipment_original_defense_sum("sleep_resistance")),
-		"dark_resistance": int(_equipment_original_defense_sum("dark_resistance") + half_elixir.value("SpecialResistance", "Dark")),
+		"ice_resistance": int(patch523_npc_spells.worn_resistance("ice")),
+		"stone_resistance": int(patch523_npc_spells.worn_resistance("lapidification")),
+		"sleep_resistance": int(patch523_npc_spells.worn_resistance("sleep")),
+		"dark_resistance": int(patch523_npc_spells.worn_resistance("dark")),
 		"silence_accuracy": _silence_accuracy_stat(),
 		"silence_resistance": _silence_resistance_stat(),
 		"hold_accuracy": _hold_accuracy_stat(),
