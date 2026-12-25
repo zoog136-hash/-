@@ -1370,8 +1370,11 @@ static func self_area_effect_pair(skill: Dictionary, row: Dictionary) -> bool:
 ## "effect" itself), show it once.
 var _hit_effect_key: String = ""
 var _hit_effect_shown: bool = false
+## The SpellClass row whose EffectSpriteID its caller has shown by itself.
+var hit_effect_done: int = 0
 
 func _emit_hit_effect(skill: Dictionary, row: Dictionary, point: Vector2) -> bool:
+	if hit_effect_done > 0 and int(row.get("ID",0)) == hit_effect_done: return true
 	var key: String = "%s|%d|%d|%d|%d" % [str(skill.get("id","")),int(row.get("ID",0)),Engine.get_process_frames(),roundi(point.x),roundi(point.y)]
 	if key == _hit_effect_key: return _hit_effect_shown
 	_hit_effect_key = key
@@ -3134,6 +3137,7 @@ func counter(attacker: TwilightMonster, kind: String, amount: int) -> bool:
 	_emit_fx(presentation_id(best), "release", world.player.combat_projectile_origin(), Vector2.INF,
 		{"direction":world.player.global_position.direction_to(attacker.global_position)})
 	var id := str(best.id)
+	if id == local_runtime.EVENT_PICTURES.PARRY and not _triggered_fx_hidden(): local_runtime.EVENT_PICTURES.parried(world, attacker, kind)
 	var count := int(counter_counts.get(id, 0)) + 1
 	if count >= int(best.get("counter_evades", 1)):
 		counter_counts[id] = 0

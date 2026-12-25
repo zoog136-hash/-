@@ -70,6 +70,7 @@ func healing(amount: int) -> int:
 
 func after_heal(skill: Dictionary) -> void:
 	if str(skill.get("id", "")) != NATURE: return
+	show(int(data()[NATURE].healed), "success", world.player.global_position)
 	var rule: Dictionary = data()[NATURE].water_life
 	if world.rng.randf() >= float(rule.chance): return
 	# Kept under the skill's own name: its icon, and it survives a reload.
@@ -169,9 +170,11 @@ func after_failed_status(skill: Dictionary, target: TwilightMonster) -> void:
 	service.triggered_fx += 1
 	show(int(rule.spell), "cast", service.summons.actor.global_position)
 	show(int(rule.spell), "effect", target.combat_hit_position())
+	service.hit_effect_done = int(rule.spell) # its damage and its stun are one hit
 	while not child.is_empty() and is_instance_valid(target) and not target.dead:
 		service.approx_cast_child(GUARDIAN, child, target)
 		child = child.get("next", {})
+	service.hit_effect_done = 0
 	service.triggered_fx -= 1
 
 # --- rows ------------------------------------------------------------------
