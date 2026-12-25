@@ -2500,6 +2500,10 @@ func show_orim_run(world: Node, info: Dictionary) -> Dictionary:
 func orim_run_is_shown() -> bool:
 	return _orim_run
 
+## True when the hero's cut-in says the entry's words a little later.
+func orim_cut_in_takes(words: String) -> bool:
+	return _orim_run and _orim_run_hud.cut_in.takes(words)
+
 ## The hero's own HP and SP in the HUD's gauges. SP is the constant of
 ## OrimsTrailCharacter.Sp: no table says what spends it.
 func _show_orim_vitals(info: Dictionary) -> void:
