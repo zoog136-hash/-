@@ -19,7 +19,7 @@ const Window523 = preload("res://scripts/ui/original_ui/source_main_shop_window.
 const MARK = "SHOP_CARD_DETAIL_RESULT"
 ## 2026-12-24 12:00 KST: the sales with an end are open.
 const NOW = 1798081200
-const DIAMONDS = "the text promises 다이아 a converted cash offer does not give"
+const DIAMONDS = "the text and the original rows give 다이아 (Unit 34 Class 2); CashMarket.strip leaves them out of converted cash offers (user decision 2026-11-09, docs/shop/CASH_MARKET523.md)"
 const SPELLING = "the same item, spelled another way in the text"
 ## Purchase id -> [kinds of difference, why].
 const KNOWN = {
@@ -31,7 +31,6 @@ const KNOWN = {
 	89754:[["good"], "our bag calls 상급 룬 변환석 #226368 룬 변환석"],
 	110993:[["content"], "the text repeats the item under itself"],
 	84211:[["refused"], "축복의 성수(대) has no shop delivery"], 89634:[["refused"], "축복의 성수(대) has no shop delivery"],
-	69682:[["refused"], "드래곤의 용옥 is marked TestItem"],
 }
 const PURCHASE = 111424 # 세계수의 주간 성장 재화 패키지, once a week, with 마일리지
 var checks: int = 0
