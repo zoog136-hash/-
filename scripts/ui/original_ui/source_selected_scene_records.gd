@@ -6,10 +6,20 @@ const Source=preload("res://scripts/ui/original_ui/source_pack.gd")
 const Scope=preload("res://scripts/ui/original_ui/source_complete_ui_scope.gd")
 const Images=preload("res://scripts/ui/source523_image_assets.gd")
 const INDEX_BYTES=193507654
+const BASE="5cfa18bb592e9aeacbf1a2ea2a6a79e706c006c4b6318a9b10cf38da980b5be2"
+
+## Whether the files selected() reads are installed, without reading them.
+static func present(base: RefCounted) -> bool:
+	if base==null or base.manifest_sha256!=BASE:return false
+	var choice: Dictionary=Images.original_ui_selection(OS.get_cmdline_user_args(),
+		OS.get_environment("TWILIGHT_SOURCE523_UI_ICONS"),OS.get_environment("TWILIGHT_SOURCE523_UI_ICONS_SHA256"))
+	if choice.get("sha256")!=Scope.SELECTION_SHA:return false
+	var index:=FileAccess.open(str(choice.path).get_base_dir().path_join("complete_pack/original_ui.json"),FileAccess.READ)
+	return index!=null and index.get_length()==INDEX_BYTES
 
 static func selected(base: RefCounted, spans: Dictionary, slots: Dictionary) -> RefCounted:
 	if base==null or spans.is_empty():return null
-	if base.manifest_sha256!="5cfa18bb592e9aeacbf1a2ea2a6a79e706c006c4b6318a9b10cf38da980b5be2":return null
+	if base.manifest_sha256!=BASE:return null
 	var choice: Dictionary=Images.original_ui_selection(OS.get_cmdline_user_args(),
 		OS.get_environment("TWILIGHT_SOURCE523_UI_ICONS"),OS.get_environment("TWILIGHT_SOURCE523_UI_ICONS_SHA256"))
 	if choice.get("sha256")!=Scope.SELECTION_SHA:return null

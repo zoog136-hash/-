@@ -35,7 +35,9 @@
 투영과 `native_item_templates` 시작 모델은 봉인되어 있어 바꾸지 않았습니다.
 기존 상세 능력치 창(`renewal_status.gd`)에는 원거리 리덕션이나 PvP 감소 같은 비교 가능한 항목이 없습니다. 그래서 UI에는 추가하지 않았습니다.
 
-### (a-2) 방어 계열: 동빙·석화·수면·암흑 내성 — 수치만 기록·표시
+### (a-2) 방어 계열: 동빙·석화·수면·암흑 내성
+
+**2026-12-25: 판정에 연결.** 원본 몬스터 주문이 거는 석화·암흑·수면·동빙이 이 내성으로도 굴립니다(`patch523_npc_combat.worn_resistance()`). 100% 이상이면 걸리지 않습니다. 발록의 핏빛 투구의 암흑 면역(BuffClass 79021)도 더합니다. 아래는 연결 전의 기록입니다.
 
 **사용자 결정(2026-12-10): 출시 후 상태이상 구현.** 지금은 아래 네 가지 내성 수치를 능력치로 기록하고 상세 능력치 창 "내성" 묶음에 표시합니다.
 - 키: `ice_resistance`(동빙 내성), `stone_resistance`(석화 내성), `sleep_resistance`(수면 내성), `dark_resistance`(암흑 내성).
@@ -73,7 +75,7 @@
 | DecreaseCasterSpellProb / SpellClass 47422·58892·104632 (Value 10000000) | 8 (271258 실렌의 완력 외) | 설명 문자열이 없고, 시전자 확률의 척도가 불분명 |
 | PierceMagicShieldPercent (Character / SpecialResistanceType 6) | 29 / 2 | 설명 없음. 값 1~10의 단위 불분명 |
 | ReinforceSpellHitProbabilityBaseIncludingTransformSpell / SpellClass 6223 | 20 | 특정 주문 적중 강화. 기준 확률 불분명 |
-| IgnorePercentOfMoveSpeedDecrease (1000000) | 16 | 설명 없음 |
+| IgnorePercentOfMoveSpeedDecrease (1000000) | 16 | 2026-12-25 연결: 몬스터의 이동 감속을 그 비율만큼 무시(원본 툴팁 "둔화 효과 면역") |
 | IgnoreFarBarrior ("관통 효과") | 46 | 원거리 방벽 판정이 게임에 없음 |
 | AlignmentWeaponDamageBonus (BonusApplicationType Value -6000) | 10 | 2026-12-25 사용자 결정으로 연결: 카오틱 성향 6,000마다 무기 대미지 +1, 최대 +5 (TWILIGHT 해석, `alignment_buff523.gd` `chaotic_steps()`). 식을 적은 원본 행은 없음 |
 | InfiniteBuff (522), CannotEquipItemIdentityGroup, MaxEquipCount, ChangeGradeID, ValidLand, VanishPercent / VanishMaxDamageHPPercent, KarmaLife, ItemEquipEffectSpriteID | 1~57 | 조건·시각 효과이거나 원본 서버 규칙이 필요 |

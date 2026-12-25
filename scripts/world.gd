@@ -13900,6 +13900,8 @@ func _player_element_resistance(element_name: String) -> float:
 		# Legacy host records retain their established wider channel scope.
 		if not bool(record.get("equipment523_synthetic",false)) or element_name in EQUIPMENT523_COMBAT.CHANNELS:
 			total += float(record.get("element_resist_all",0.0))
+	# ElementalResistance of a monster's debuff (1,000,000 = 100%).
+	total += patch523_npc_spells.modifier("ElementalResistance:" + element_name) / 10000.0
 	return clampf(total, -80.0, 85.0)
 
 ## What the learned 엘리멘탈 웨폰 gives with the worn weapon ({} = nothing).
@@ -16917,10 +16919,10 @@ func _character_stats_snapshot() -> Dictionary:
 		"stun_resistance": _stun_resistance_stat(),
 		# Recorded and shown only: no roll uses these yet (user decision
 		# 2026-12-10, statuses after the game pack ships).
-		"ice_resistance": int(_equipment_original_defense_sum("ice_resistance")),
-		"stone_resistance": int(_equipment_original_defense_sum("stone_resistance")),
-		"sleep_resistance": int(_equipment_original_defense_sum("sleep_resistance")),
-		"dark_resistance": int(_equipment_original_defense_sum("dark_resistance") + half_elixir.value("SpecialResistance", "Dark")),
+		"ice_resistance": int(patch523_npc_spells.worn_resistance("ice")),
+		"stone_resistance": int(patch523_npc_spells.worn_resistance("lapidification")),
+		"sleep_resistance": int(patch523_npc_spells.worn_resistance("sleep")),
+		"dark_resistance": int(patch523_npc_spells.worn_resistance("dark")),
 		"silence_accuracy": _silence_accuracy_stat(),
 		"silence_resistance": _silence_resistance_stat(),
 		"hold_accuracy": _hold_accuracy_stat(),
