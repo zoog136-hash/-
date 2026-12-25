@@ -38,6 +38,11 @@
 # --allow-older-seed seals it anyway.
 #
 # --seed-dir holds the published archive: source523_seed.json and zips/*.zip.
+# It may be a base seed that phones already have (its ZIPs unchanged, first)
+# followed by a ZIP of only the products that changed since: the later ZIP
+# replaces a name, and together they must hold every product of this commit.
+# --addon-name then names the add-on with all of those ZIPs: a phone without
+# the base needs it. The notice cannot name the small add-on beside it.
 # ANDROID_HOME and JAVA_HOME must point at the Android SDK (build-tools with
 # apksigner) and a JDK 17+. The checkout must be clean; every file the export
 # touches is restored on exit.

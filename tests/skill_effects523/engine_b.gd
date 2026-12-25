@@ -62,6 +62,10 @@ func run(test) -> void:
 	t = test
 	taken_by_kind()
 	chains_keep_every_debuff()
+	follow_ups_wait_for_the_landing()
+	auto_and_follow_ups()
+	only_these_follow_ups_wait()
+	elemental_stun_on_its_copy()
 	base_level_rows()
 	movement_and_sight()
 	sight_meets_the_dark_resistance()
@@ -146,6 +150,169 @@ func chains_keep_every_debuff() -> void:
 	target = monster()
 	t.check(cast_until("블레이드 스턴", target, func() -> bool: return target.stun_remaining > 0), "blade stun lands again")
 	t.check(cast_until("쇼크 스턴", target, func() -> bool: return modifier(target, "source_reduction_pct") == 0), "쇼크 스턴 82011 replaces 55581 of the same BuffGroup 4")
+
+## The parts of a chain, first to last.
+static func parts(chain: Dictionary) -> Array:
+	var result: Array = []
+	while not chain.is_empty():
+		result.append(chain)
+		chain = chain.get("next", {})
+	return result
+
+const SPIRIT_MAGIC := ["플레임 소드", "폴루트 워터", "어스 그랩", "스트라이커 게일"]
+
+## 해석: the 0/0 follow-up of a rolled status runs only on a target it landed on.
+func follow_ups_wait_for_the_landing() -> void:
+	for master: bool in [false, true]:
+		for name: String in SPIRIT_MAGIC:
+			as_class("요정", [name] + SPIRIT_MAGIC + (["엘리멘탈 마스터"] if master else []), "활")
+			var label: String = name + (" (엘리멘탈 마스터)" if master else "")
+			var chain: Array = parts(t.resolved(name).approx_child)
+			var buffs: Array = chain.map(func(part: Dictionary) -> int: return int(part.buff_id))
+			var target := monster()
+			target.monster_level = int(t.world.level)
+			t.world.rng.seed = 523
+			var main: int = 0
+			var stray: int = 0
+			var short: int = 0
+			for i: int in 200:
+				t.skills.status.clear()
+				target.hold_remaining = 0.0
+				cast_full(name, target)
+				var on: Array = buffs.map(func(id: int) -> bool: return t.skills.status.has_source_debuff(target, id))
+				main += int(on[0])
+				if on[0]: short += int(on.has(false))
+				else: stray += int(on.has(true) or target.is_held())
+			var base: float = spell(int(chain[0].spell_id), "SpellHitProbabilityBase") / 1000000.0
+			t.check(chain.size() == 4 and absf(main - 200.0 * base) <= 4.0 * sqrt(200.0 * base * (1.0 - base)), "%s lands %d of 200, original %s" % [label, main, base])
+			t.check(stray == 0 and short == 0, "%s: a miss brings no other spirit magic (%d did), a landing all three (%d did not)" % [label, stray, short])
+			# Still on from an earlier cast: a cast that misses renews nothing.
+			t.check(cast_until(name, target, func() -> bool: return t.skills.status.has_source_debuff(target, buffs[1])), "%s lands again" % label)
+			for source: String in t.skills.status.debuffs[target.get_instance_id()].sources.keys():
+				if int(t.skills.status.debuffs[target.get_instance_id()].sources[source].buff_id) != buffs[0]: t.skills.status.remove_modifiers(target, source)
+			target.monster_level = 250 # the level step leaves no chance (Min is 0 without the row)
+			for i: int in 20: cast_full(name, target)
+			t.check(t.skills.status.has_source_debuff(target, buffs[0]) and buffs.slice(1).all(func(id: int) -> bool: return not t.skills.status.has_source_debuff(target, id)), "%s: held already, a miss brings nothing" % label)
+			target.monster_level = int(t.world.level)
+			t.check(cast_until(name, target, func() -> bool: return t.skills.status.has_source_debuff(target, buffs[1])), "%s: held already, landing once more brings them back" % label)
+
+func auto_and_follow_ups() -> void:
+	as_class("요정", ["어스 그랩"] + SPIRIT_MAGIC, "활")
+	var immune := monster()
+	immune.status_immunities = ["hold"]
+	var chain: Array = parts(t.resolved("어스 그랩").approx_child)
+	for i: int in 60: cast_full("어스 그랩", immune)
+	t.check(not immune.is_held() and chain.all(func(part: Dictionary) -> bool: return not t.skills.status.has_source_debuff(immune, int(part.buff_id))), "어스 그랩 on a target immune to holds brings nothing after it")
+	t.check(not auto_ready("어스 그랩", immune), "so auto does not cast it there")
+	t.check(auto_ready("어스 그랩", monster(Vector2(60, 0))), "auto casts it on another target")
+	as_class("요정", ["폴루트 워터"] + SPIRIT_MAGIC, "활")
+	immune = monster()
+	immune.status_immunities = ["hold"]
+	chain = parts(t.resolved("폴루트 워터").approx_child)
+	t.check(auto_ready("폴루트 워터", immune), "auto casts 폴루트 워터 on the immune target")
+	t.check(cast_until("폴루트 워터", immune, func() -> bool: return t.skills.status.has_source_debuff(immune, int(chain[0].buff_id))), "it lands")
+	t.check(not immune.is_held() and chain.filter(func(part: Dictionary) -> bool: return str(part.get("status", "")) != "hold").all(func(part: Dictionary) -> bool: return t.skills.status.has_source_debuff(immune, int(part.buff_id))), "with all but the hold")
+	# The levels leave no chance: auto spends nothing there, with or without the
+	# other spirit magic learned. One level nearer it casts again.
+	for names: Array in [SPIRIT_MAGIC, []]:
+		for name: String in SPIRIT_MAGIC:
+			as_class("요정", [name] + names, "활")
+			var part: Dictionary = t.resolved(name).approx_child
+			t.check(float(part.status_chance_bounds[0]) == 0.0 and float(part.status_level_step) > 0.0, "%s: a level step and no Min" % name)
+			var far := monster()
+			far.monster_level = int(t.world.level) + ceili(float(part.hit_chance) / float(part.status_level_step) - 0.001)
+			t.check(not auto_ready(name, far), "auto does not cast %s where it cannot land" % name)
+			for i: int in 20: cast_full(name, far)
+			t.check(not t.skills.status.debuffs.has(far.get_instance_id()), "%s does not land there" % name)
+			far.monster_level -= 1
+			t.check(auto_ready(name, far), "auto casts %s one level nearer" % name)
+
+## Every record and stage of the 13 classes: whose follow-ups wait, by the mark.
+func only_these_follow_ups_wait() -> void:
+	var leads: Dictionary = {}
+	var walk := func(walk: Callable, value: Variant) -> void:
+		if value is Array:
+			for item: Variant in value: walk.call(walk, item)
+		elif value is Dictionary:
+			if value.has("landing") and value.has("next"): leads[int(value.landing)] = true
+			if value.has("after_landing"): t.check(value.effect not in ["self_buff", "heal_pct", "cleanse"], "what the caster puts on oneself does not wait: %s" % value.spell_id)
+			for key: Variant in value: walk.call(walk, value[key])
+	for job: String in CLASS_WEAPONS:
+		var names: Array = t.catalog.records.filter(func(record: Dictionary) -> bool: return job in record.get("classes", [])).map(func(record: Dictionary) -> String: return str(record.name))
+		for all: bool in [false, true]:
+			as_class(job, names if all else [], CLASS_WEAPONS[job])
+			for name: String in names:
+				var record: Dictionary = t.resolved(name)
+				walk.call(walk, record)
+				var stages: Dictionary = record.get("stages523", {})
+				for next: int in stages.get("combo", []) + stages.get("success", [0]).slice(0, 1) + stages.get("fail", [0]).slice(0, 1):
+					if next > 0: t.skills._open_stage(record, next, [])
+					walk.call(walk, t.skills.stages)
+					t.skills.stages.clear()
+	var found: Array = leads.keys()
+	found.sort()
+	t.check(found == [91, 337, 343, 45132, 77641, 77651, 77661, 77671], "only these wait: %s" % [found])
+
+## 엘리멘탈 스턴 45192 picks its effect by a condition node; 45302, the same stun
+## for 매직 미러, states it. Cost, reuse and range are 45192's own.
+func elemental_stun_on_its_copy() -> void:
+	as_class("요정", ["엘리멘탈 스턴"], "활")
+	var stun: Dictionary = t.resolved("엘리멘탈 스턴")
+	var own: Dictionary = SOURCE.row("SpellClass", 45192)
+	if not t.check(stun.has("status_level_step") and stun.has("source_damage_dice"), "엘리멘탈 스턴 has the level step and the damage of 45302"): return
+	t.check(near_all([stun.status_chance, stun.status_level_step] + stun.status_chance_bounds + stun.duration_bounds,
+		[spell(45302, "SpellHitProbabilityBase") / 1000000.0, spell(45302, "SpellHitProbabilityMultiplier") / 100.0, spell(45302, "SpellHitProbabilityMin") / 1000000.0, spell(45302, "SpellHitProbabilityMax") / 1000000.0, spell(45302, "SpellDebuffMinDuration"), spell(45302, "SpellDebuffMaxDuration")]), "엘리멘탈 스턴: chance, level step, bounds and seconds of 45302")
+	t.check(int(stun.power) == int(spell(45302, "SpellDamageBase")) and int(stun.source_damage_dice.number) == int(spell(45302, "SpellDamageDiceNumber")) and int(stun.source_damage_dice.sides) == int(spell(45302, "SpellDamageDiceSpotCount")) and stun.attack_type == "magic", "its damage")
+	t.check(float(stun.cooldown) == float(own.CastDelay) / 1000.0 and int(stun.mp) == int(own.MPCost) and int(stun.items["명예 코인"]) == int(own.SpellMaterialItemAmount) and float(stun.range) == (float(own.CastRange) + spell(45192, "SpellRangeByWeapon", 3)) * 32.0, "reuse, MP, coins and range of 45192: %s" % [[stun.cooldown, stun.mp, stun.items, stun.range]])
+	t.check(not str(stun.desc).contains("추정") and not str(stun.desc).contains("{") and str(stun.desc).contains("60%"), "its text: %s" % stun.desc)
+	var target := monster()
+	var accuracy: float = t.skills.stat("stunAccuracy") / 100.0
+	for gap: int in [20, 1, 0, -5, -30]:
+		target.monster_level = int(t.world.level) - gap
+		var expected: float = clampf(stun.status_chance + 0.05 * gap + accuracy, stun.status_chance_bounds[0], stun.status_chance_bounds[1])
+		near(t.skills.status.chance(stun, target, t.world), expected, "엘리멘탈 스턴 %+d levels" % gap)
+	target.monster_level = int(t.world.level)
+	target.magic_resistance = 150 # no magic hit roll before the row's own chance
+	t.world.rng.seed = 523
+	var seen: Array = [0, 0, 0] # no damage, damage alone, both
+	var lasted: Array = []
+	for i: int in 400:
+		t.skills.status.clear()
+		target.stun_remaining = 0.0
+		target.hp = target.max_hp
+		cast_full("엘리멘탈 스턴", target)
+		if target.is_stunned(): lasted.append(target.stun_remaining)
+		seen[0 if target.hp == target.max_hp else 2 if target.is_stunned() else 1] += 1
+	t.evidence["엘리멘탈 스턴"] = seen + [lasted.min(), lasted.max()]
+	t.check(seen[0] == 0 and absf(seen[2] - 400.0 * (stun.status_chance + accuracy)) < 40.0, "the damage always lands, the stun by its chance: %s" % [seen])
+	t.check(lasted.min() >= stun.duration_bounds[0] and lasted.max() <= stun.duration_bounds[1] and lasted.max() > 4.5, "2 to 6 s: %s to %s" % [lasted.min(), lasted.max()])
+	var immune := monster()
+	immune.status_immunities = ["stun"]
+	immune.is_boss = true
+	var hurt: int = 0
+	for i: int in 40:
+		immune.hp = immune.max_hp
+		cast_full("엘리멘탈 스턴", immune)
+		hurt += int(immune.hp < immune.max_hp)
+		if immune.is_stunned(): t.check(false, "an immune boss is not stunned")
+	t.check(hurt == 40, "a target immune to stuns takes the damage: %d of 40" % hurt)
+	# AUTO spends its coins for the stun, never for the damage alone.
+	t.check(not auto_ready("엘리멘탈 스턴", immune), "auto does not cast it on a target immune to stuns")
+	t.skills.status.clear()
+	target.stun_remaining = 0.0
+	t.check(auto_ready("엘리멘탈 스턴", target), "auto casts it on a target it can stun")
+	target.apply_stun(3.0)
+	t.check(not auto_ready("엘리멘탈 스턴", target), "nor on a target already stunned")
+
+## Whether AUTO would cast it now: nothing but the target keeps it.
+func auto_ready(name: String, target: TwilightMonster) -> bool:
+	t.world.skill_cooldowns.clear()
+	t.world.skill_global_cooldown = 0
+	t.world.mp = t.world._effective_max_mp()
+	return t.skills.auto_wants(t.record(name), target)
+
+static func near_all(actual: Array, expected: Array) -> bool:
+	return actual.size() == expected.size() and range(actual.size()).all(func(i: int) -> bool: return is_equal_approx(float(actual[i]), float(expected[i])))
 
 func base_level_rows() -> void:
 	as_class("요정", ["트리플 애로우", "트리플 애로우(스피릿)"], "활")
