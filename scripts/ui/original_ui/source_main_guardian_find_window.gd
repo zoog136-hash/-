@@ -35,6 +35,7 @@ var slot: String=""
 var group: String=""
 var picked: int=-1
 var won: bool=false
+var _result_at: int=0
 var _card_drag: Dictionary={}
 
 func required_members() -> Array[String]:
@@ -381,6 +382,7 @@ func _choose(index: int, offer: Dictionary) -> Dictionary:
 	picked=index
 	won=(runtime.state.get("nodes",[]) as Array).has(slot)
 	stage="result"
+	_result_at=Time.get_ticks_msec()
 	if not is_open():return {"ok":true,"handled":true,"won":won}
 	var phase: int=FRAME_HITCH_LOG.now()
 	var staged: Dictionary=_show_result_in_place()
@@ -392,7 +394,7 @@ func _choose(index: int, offer: Dictionary) -> Dictionary:
 	return staged
 
 func _touch_close(event: InputEvent) -> void:
-	if (event is InputEventScreenTouch or (event is InputEventMouseButton and event.button_index==MOUSE_BUTTON_LEFT)) and not event.pressed:
+	if (event is InputEventScreenTouch or (event is InputEventMouseButton and event.button_index==MOUSE_BUTTON_LEFT)) and not event.pressed and Parts.result_seen(_result_at):
 		_back.call_deferred()
 
 ## 나가기 / the result's full-screen close: back to the 수호성 window.

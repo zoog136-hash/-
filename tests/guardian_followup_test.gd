@@ -76,7 +76,7 @@ func _cards(rt,host) -> void:
  var lost: Dictionary=rt.execute("choose","",miss,offer.revision)
  expect(lost.message=="수호성 찾기 실패!" and host.inventory["수호석"]==4 and rt.state.searches["source523_2022"].failed==[miss] and not rt.quote("guardian_leave").ok,"a failed card pays one stone and stays out")
  host.inventory["수호석"]=0
- expect(rt.quote("activate","source523_2022").message=="수호석이 부족합니다.","no stones: the original's shortage sentence")
+ expect(rt.quote("activate","source523_2022").message=="수호석이 부족합니다. (필요 1 / 보유 0)","no stones: the original's shortage sentence and what the slot needs")
  host.inventory["수호석"]=100
  rt.restore(Runtime.fresh())
 func run() -> void:

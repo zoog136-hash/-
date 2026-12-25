@@ -216,3 +216,9 @@ static func show_symbol(host: Node2D, pack: RefCounted, star: String) -> bool:
 	face.material=SourceMaterial.original_default(texture)
 	face.show()
 	return true
+
+## A result closes on a touch only once its outcome was on screen: the second
+## tap of a double tap would skip what the 수호석 just paid for.
+const RESULT_HOLD_MSEC: int=1000
+static func result_seen(shown_at: int) -> bool:
+	return Time.get_ticks_msec()-shown_at>=RESULT_HOLD_MSEC

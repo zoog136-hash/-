@@ -24,6 +24,7 @@ var before_level: int
 var shown_level: int
 var won: bool
 var offer: Dictionary = {}
+var _result_at: int = 0
 
 func required_members() -> Array[String]:
 	return [ROOT, REVEAL, CARD, RESULT, ROW]
@@ -238,6 +239,7 @@ func _commit() -> Dictionary:
 	shown_level = runtime.guardian_level(slot)
 	won = shown_level > before_level
 	phase = Phase.RESULT
+	_result_at = Time.get_ticks_msec()
 	var started: int = FRAME_HITCH.now()
 	var built: Dictionary = _stage()
 	FRAME_HITCH.detail("growth.guardian_result",started)
@@ -249,7 +251,7 @@ func _commit() -> Dictionary:
 
 func _close_result(event: InputEvent) -> void:
 	if event is InputEventScreenTouch or (event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT):
-		if not event.pressed and phase == Phase.RESULT: _back()
+		if not event.pressed and phase == Phase.RESULT and Parts.result_seen(_result_at): _back()
 
 func _back() -> Dictionary:
 	offer = {}

@@ -518,7 +518,7 @@ func quote(action: String, id: String = "", count: int = 1) -> Dictionary:
 			var failed: Array = state.searches.get(id,{}).get("failed",[])
 			text = ("수호석 %d개 · 남은 카드 %d장\n카드 선택 시 매 시도 재료를 소모합니다." if guardian_source.has_node(id) else "수호석 %d개 · 남은 카드 %d장\n실패 카드는 제거되며 매 시도 재료를 소모합니다.") % [int(row.cost),int(row.cards)-failed.size()]
 			# Quote affordability now; actual source payment occurs on choose.
-			if world != null and guardian_source.has_node(id) and int(world.inventory.get("수호석",0)) < int(row.cost): return fail(REFUSAL.material("수호석"))
+			if world != null and guardian_source.has_node(id) and int(world.inventory.get("수호석",0)) < int(row.cost): return fail("%s (필요 %d / 보유 %d)" % [REFUSAL.material("수호석"),int(row.cost),int(world.inventory.get("수호석",0))])
 		"choose":
 			if state.pending.is_empty() or count < 0 or count >= int(state.pending.cards): return fail("유효하지 않은 카드 선택")
 			if state.searches[state.pending.node].failed.has(count): return fail("이미 실패한 카드입니다")
