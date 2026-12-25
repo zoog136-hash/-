@@ -192,6 +192,11 @@ func siege_war() -> RefCounted:
 	return war
 
 ## The siege whose people the AI users on this field are now, or null.
+## The player fights AI users: a fight of the last seconds, or a siege (its
+## fights are not counted by the state).
+func player_in_pvp() -> bool:
+	return state.player_in_pvp() or battle() != null
+
 func battle() -> Object:
 	return siege if siege.active() else (siege_war() if siege_war().active() else null)
 
