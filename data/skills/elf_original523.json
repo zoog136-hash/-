@@ -26,11 +26,33 @@
    "summary": "치유의 화살로 무기 공격력의 30%만큼 자신의 HP를 회복합니다. 활이 필요합니다.",
    "weapon_share": 0.3
   },
+  "lmref_55d14b18db11893e": {
+   "name": "피닉스",
+   "rows": "bow 119732 (SpellHitProbabilityBase 749152, SpellDamageBase 750392, LifeDuration 749182, PathBasedCastRange 750112); blade 119742 (CasterMoveLimitMaxRange 759132, SpellMoveLimitPathCount 750362, CastSpeedAlterMoveSpeedMultiplier 749222) -> 120822 (BladeWaltzCount 755472, BladeWaltzDelay 755452, BuffClass 94842) -> 120842 (755322, 755332, 755342, WeaponGroup 758942) -> 121502 -> 121412, 121492 (BuffStackUp 760032, RequiredSpellClassID 760072); pictures SpellMoveEffectSet 872",
+   "estimates": "무기에 따라 두 주문으로 갈리는 조건 표(ConditionChangeSpell 402)는 없어 각 주문의 무기 행으로 나눈다. SpellMoveMultiple 6은 자기 사거리 8칸에 못 미쳐 거리 제한으로 쓰지 않고 경로 16칸만 지킨다. 타격은 간격(350ms)이 지날 때마다 한 번이고 무적은 마지막 타격과 함께 끝난다. 주문의 명중 65%는 활 피해와 추적을 함께 정한다. HP 회복량(RestorationID 574)은 표가 없어 회복하지 않는다. 다른 플레이어에게만 쓰는 주문이며 기존 결정(2026-11-16)대로 몬스터에게도 쓴다.",
+   "drop": ["reference_flexible_weapon", "radius", "duration", "accuracy", "targets"],
+   "set": {"shape": "single", "attack_type": "melee", "element": "physical", "range": 256, "cooldown": 12, "power": 275, "source_damage_dice": {"number": 5, "sides": 20}, "source523_weapon_based": true, "hits": 8, "path_cast523": 16,
+    "weapon_forms523": {"0": {"spell_move523": {"ok": true, "spell_id": 119742, "kind": "caster_dash", "cast_range_cells": 8, "stop_cells": 1, "move_cells": 16, "path_limit_cells": 16, "speed_percent": 400, "missing": []}},
+     "3": {"attack_type": "ranged", "range": 320, "cooldown": 15, "power": 200, "source_damage_dice": {"number": 1, "sides": 1}, "source523_weapon_based": false, "hits": 1, "source_hit_chance": 0.65, "spell_move523": {}, "no_target523": 0}}},
+   "weapon_types": [1, 2, 3, 4, 6],
+   "summary": "착용한 무기에 따라 달라집니다. 활은 10칸 안의 대상을 맞히고, 맞은 대상은 4초 동안 장애물을 돌아서 공격할 수 있습니다(재사용 15초). 근거리 무기는 8칸 안의 대상에게 달려가 0.35초마다 여덟 번 베며, 그동안 피해를 받지 않습니다(재사용 12초). 오버 히트를 익혔으면 벨 때마다 과열이 2 쌓입니다.",
+   "arrow": {"spell": 119732, "seconds": 4, "path_cells": 20},
+   "waltz": {"spell": 120822, "hit": 120842, "count": 8, "delay": 0.35, "cells": 8, "buff": 94842, "weapons": [1, 2, 4, 6], "heat": 2, "heat_spell": 121492, "cancel": {"spell": 121412, "chance": 0.15, "groups": [5882, 4591]}}
+  },
   "lmref_5b10c791265516b1": {
    "name": "오버 히트",
-   "rows": "64043 (SpellBonus 752992 WeaponGroup 321); InvokeOption 24132 AttackTypeID 1",
+   "rows": "64043 (WeaponGroup 752992) -> BuffClass 94362 -> InvokeOption 24132 -> 119842 (BuffClass 94392, 5 s) or, with 피닉스, 120002 (BuffClass 94512); BuffStack 11 and 16 rows; stages UIBuffOverheadStackIcon 2-62; 선 버스트 120062-120082, 120092-120122, 121362",
+   "estimates": "선 버스트를 단계로 가르는 표(ConditionChangeSpell 392/412, SpellNode 952/962)는 없다. 중첩 수와 단계는 머리 위 표시 행(1-5, 6-10, 11-15, 16)으로 읽는다. 5초가 지날 때마다 1중첩씩 준다. 근거리 무기를 들고 있지 않으면 평소의 선 버스트가 나간다. 4단계는 무기 공격 + 799 + 1에 최대 HP 비례 피해를 더하며, 그 상한 650%는 그 타격의 근거리 무기 공격 피해에 대한 비율로 읽는다. HP 회복(RestorationID 584)은 어느 행도 부르지 않고 회복량도 없다.",
    "set": {"reference_attack_kind": "melee"},
-   "weapon_types": [1, 2, 4, 6]
+   "weapon_types": [1, 2, 4, 6],
+   "heat": {
+    "seconds": 5, "stack_spell": 119842, "phoenix_stack_spell": 120002,
+    "stages": [{"from": 1, "spell": 120062, "base": 99}, {"from": 6, "spell": 120072, "base": 149}, {"from": 11, "spell": 120082, "base": 399}],
+    "limit": 11,
+    "phoenix_stages": [{"from": 1, "spell": 120092, "base": 99}, {"from": 6, "spell": 120102, "base": 149}, {"from": 11, "spell": 120112, "base": 399},
+     {"from": 16, "spell": 120122, "base": 799, "hp_share": 0.125, "hp_min": 500, "hp_max_share": 6.5, "after": {"spell": 121362, "seconds": 1.2}}],
+    "phoenix_limit": 16, "phoenix_hit": 200
+   }
   },
   "lmref_c4d92d7699d410cd": {
    "name": "엘리멘탈 가디언",

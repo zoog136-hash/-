@@ -117,15 +117,15 @@ func run()->void:
  var cards: Dictionary=w.card_draw_fusion.export_state()
  for grade: String in ["고급","희귀","영웅","전설"]:
   var prior: String=FileAccess.get_sha256(path)
-  check(w.card_draw_fusion.spare_count("변신",grade)==0 and w.card_draw_fusion.fusion_batch_limit("변신",grade)==0,"source global NoMerge removes all four grade material counts")
-  check(not w.card_draw_fusion.fuse("변신",grade).ok and not w.card_draw_fusion.fuse_many("변신",grade,10).ok and w.card_draw_fusion.export_state()==cards and w.card_draw_fusion.rng.state==rng,"actual single/batch fusion cannot consume restricted native identity "+grade)
+  check(w.card_draw_fusion.spare_count("변신",grade)==0 and w.card_draw_fusion.fusion_batch_limit("변신",grade)==0,"copies held for a quest are no fusion material in all four grades")
+  check(not w.card_draw_fusion.fuse("변신",grade).ok and not w.card_draw_fusion.fuse_many("변신",grade,10).ok and w.card_draw_fusion.export_state()==cards and w.card_draw_fusion.rng.state==rng,"actual single/batch fusion cannot consume a held quest copy "+grade)
   w._on_card_fusion_requested("변신",grade,10)
   check(FileAccess.get_sha256(path)==prior and w.card_draw_fusion.export_state()==cards,"actual world fusion button receiver preserves all source copies "+grade)
  w.hud.open_card_fusion("변신");await process_frame;await RenderingServer.frame_post_draw
  var view: Node=w.hud.card_fusion_view
  for grade: String in ["고급","희귀","영웅","전설"]:
   view._select_grade(grade,false)
-  check(view._fuse.disabled and view.registered_materials.is_empty() and view._available(grade)==0,"actual fusion UI never registers original NoMerge stock "+grade)
+  check(view._fuse.disabled and view.registered_materials.is_empty() and view._available(grade)==0,"actual fusion UI never registers held quest stock "+grade)
  check(view._cards.item_count==4,"actual UI lists the four genuinely owned native identities")
  check(w.card_draw_fusion.get_method_list().filter(func(row: Dictionary)->bool:return str(row.name).contains("swap") or str(row.name).contains("exchange")).is_empty(),"current owner exposes no consuming card swap/exchange operation")
  # Isolated quote-only target/extra-spare fixture exercises the existing real

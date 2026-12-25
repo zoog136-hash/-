@@ -63,6 +63,9 @@ func _runtime() -> void:
 		if bool(w.get("current523_aden_play_active")): break
 		await process_frame
 	w.level = 90
+	# The HP this level really has: every level-up gives 45 (_check_level_up).
+	w.max_hp += 45 * 89
+	w.hp = w.max_hp
 	# ON/OFF skill: the pull switches it with the tap's cast; no bow keeps it OFF.
 	if check(QA.enter_game(w, "요정"), "요정 entry"):
 		for i: int in 10: await process_frame
@@ -90,6 +93,7 @@ func _runtime() -> void:
 	if not check(_field(w), "standing in a field territory"): return
 	var target: Node = null
 	for frame: int in 900:
+		w.hp = w._effective_max_hp()
 		for mob: Node in w.monsters_root.get_children():
 			if mob is TwilightMonster and not mob.dead and not mob.has_method("ai_user_id") and not str(mob.get_script().resource_path).contains("ai_user"): target = mob; break
 		if target != null: break
@@ -98,6 +102,7 @@ func _runtime() -> void:
 	var mp_before: int = w.mp
 	var casts: int = 0
 	for frame: int in 600:
+		w.hp = w._effective_max_hp()
 		if not is_instance_valid(target) or target.dead: break
 		if frame % 20 == 0: w.player.global_position = target.global_position + Vector2(24, 0)
 		if w.selected_monster != target: w._select_monster(target)
@@ -106,5 +111,6 @@ func _runtime() -> void:
 	evidence["casts"] = casts
 	evidence["mp_used"] = mp_before - w.mp
 	check(casts > 0 and mp_before > w.mp, "AUTO casts the local area skills with their MP cost (%d casts)" % casts)
+	check(not w.death_recovery.blocked(), "the 마법사 lived through it")
 	w.queue_free()
 	await process_frame

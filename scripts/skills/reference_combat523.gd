@@ -100,10 +100,10 @@ func status_applied(service, skill: Dictionary, target: TwilightMonster) -> void
 	if execute > 0 and service.world.rng.randf() < .25 and not target.dead:
 		target.take_damage(execute + mini(100, int(float(target.max_hp - target.hp) * .06)), false, "skill_status")
 
-static func _pull(world: Node, target: TwilightMonster) -> void:
+static func _pull(world: Node, target: TwilightMonster, reach: float = 135.0, stop: float = 30.0) -> void:
 	var start: Vector2 = target.global_position
 	var toward: Vector2 = world.player.global_position
-	var landing: Vector2 = start.move_toward(toward, clampf(start.distance_to(toward) - 30.0, 0, 135))
+	var landing: Vector2 = start.move_toward(toward, clampf(start.distance_to(toward) - stop, 0, reach))
 	if not world._is_walkable_world(landing) or (world.field_map != null and not world.field_map.point_clear(landing, 4.0)): return
 	if world._has_line_of_sight_world(start, landing): target.global_position = landing
 
@@ -143,12 +143,13 @@ static func pulse(service, name: String, buff: Dictionary, delta: float) -> void
 	var radius: float = float(config.get("radius", 0))
 	if radius <= 0: return
 	var skill: Dictionary = service.catalog.resolve(service.catalog.record_for(str(buff.skill_id)))
-	for target: TwilightMonster in service.targets({"shape":"self_circle","radius":radius,"targets":4},null):
+	for target: TwilightMonster in service.targets({"shape":"self_circle","radius":radius,"targets":int(config.get("targets",4))},null):
 		var amount: int = int(config.get("damage", 0))
 		if amount > 0: target.take_damage(amount, false, "skill_pulse")
 		if not target.dead:
-			service.status.set_modifiers(target, "reference:" + str(buff.skill_id), float(config.interval), config.get("modifiers", {}))
-			if config.has("slow"): target.apply_slow(float(config.interval), float(config.slow))
+			var lasting: float = float(config.get("duration", config.interval))
+			service.status.set_modifiers(target, "reference:" + str(buff.skill_id), lasting, config.get("modifiers", {}))
+			if config.has("slow"): target.apply_slow(lasting, float(config.slow))
 		service._emit_verified_source_effect(skill, "impact", target.combat_hit_position())
 
 static func proc_allowed(skill: Dictionary, target: TwilightMonster, source: Dictionary, attack: Dictionary, world: Node) -> bool:

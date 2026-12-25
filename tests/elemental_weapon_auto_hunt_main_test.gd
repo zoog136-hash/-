@@ -8,6 +8,7 @@ const EW_FLIGHT = preload("res://scripts/animation/current523_ammo_flight.gd")
 const EW_ROWS = preload("res://scripts/resources/current523_definition_rows.gd")
 const EW_AMMO = preload("res://scripts/shop/source523_ammo.gd")
 const EW_BOWS = preload("res://scripts/loot/patch523_ammo.gd")
+const USE_UP_SECONDS = 120.0
 var w: Node = null
 var arrow_sprite: int = -1
 var bad: Array[String] = []
@@ -33,6 +34,12 @@ func run() -> void:
 	await QA.wait_for_aden_source(self,w)
 	w.save_timer = -100000; w.background_transactions_enabled = false
 	w.level = 82
+	# The HP this level really has: every level-up gives 45 (_check_level_up).
+	# With the HP of level 1 one original strike killed the hunter: AUTO off.
+	w.max_hp += 45 * 81
+	# Their hits on the same monsters would count as this hunter's.
+	w.ui_preferences[w.ai_users.SETTING_ENABLED] = false
+	w.ai_users.clear_actors()
 	var c: RefCounted = w.original_skills.catalog
 	c.schools["요정"] = "wind"
 	c.learned[EW_ID] = 1
@@ -77,16 +84,22 @@ func hunt(setup: Array) -> void:
 	if not ok(is_instance_valid(w.selected_monster),label+": AUTO finds a target"): return
 	var start: Vector2 = w.player.global_position
 	var last: int = -1; var t: float = 0.0; var gone: float = 0.0 if int(setup[2]) == 0 or label.begins_with("carried") else -1.0
+	var used: float = 0.0
 	var seen: Dictionary = {"평타":0,TRIPLE:0,"hits":0,"off":0,"far":0.0}
 	var notes: Dictionary = {}; var sprites: Dictionary = {}; var stopped: Dictionary = {}; var hps: Dictionary = {}
 	while t < float(setup[3]):
 		await process_frame
-		var d: float = root.get_process_delta_time(); t += d
+		var d: float = root.get_process_delta_time()
+		# The measured time starts when the last arrow is gone: seven arrows once
+		# lasted 31 of 40 seconds, past the only part with MP for the skill.
+		if gone >= 0.0: t += d
+		else: used += d
+		if used > USE_UP_SECONDS: break
 		w.hp = w._effective_max_hp()
 		# Without MP only normal attacks: the first and the last quarter.
 		w.mp = w._effective_max_mp() if t > float(setup[3])*0.25 and t < float(setup[3])*0.75 else 0
 		if gone < 0.0 and int(w.inventory.get(setup[1],0)) <= 0:
-			gone = t; hps.clear()
+			gone = 0.0; hps.clear()
 			last = int(w.pending_attack.get("id",-1)) # paid with the last real arrow, flies as that
 		if not w.player.auto_enabled: seen.off += 1
 		seen.far = maxf(seen.far,start.distance_to(w.player.global_position))
@@ -115,7 +128,7 @@ func hunt(setup: Array) -> void:
 			var key: String = "%d:%s" % [mob.get_instance_id(),str(mob.life_id)]
 			if hps.has(key) and int(mob.hp) < int(hps[key]): seen.hits += 1
 			hps[key] = int(mob.hp)
-	evidence_ew[label] = {"seen":seen,"notes":notes.keys(),"sprites":sprites,"stopped":stopped,"gone_at":snappedf(gone,0.1),"left":int(w.inventory.get(setup[1],0))}
+	evidence_ew[label] = {"seen":seen,"notes":notes.keys(),"sprites":sprites,"stopped":stopped,"gone_at":snappedf(used,0.1) if gone >= 0.0 else -1.0,"died":w.death_recovery.blocked(),"left":int(w.inventory.get(setup[1],0))}
 	print("ELEMENTAL_AUTO ",label," ",JSON.stringify(evidence_ew[label]))
 	ok(gone >= 0.0,label+": the arrows are used up")
 	ok(seen["평타"] > 0,label+": normal attacks go on")

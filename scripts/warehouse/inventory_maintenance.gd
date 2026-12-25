@@ -85,25 +85,33 @@ func mode_changed(enabled: bool) -> void:
 	if not enabled:
 		var was_running: bool = schedule_started
 		schedule_started = false
+		potion_waived = false
 		if not is_instance_valid(world) or int(world.hp) > 0:
 			var schedule: Dictionary = schedule_settings()
+			var started: bool = schedule[SCHEDULE.STARTED]
+			gem_consent.clear()
 			# Explicitly stopping a paid hunt must not bill its remaining
 			# seconds to a later ordinary AUTO session. Keep time_used.
-			if was_running and schedule.phase == "idle" and int(schedule.hunt_category) > 0:
+			if schedule.phase == "idle" and (started or (was_running and int(schedule.hunt_category) > 0)):
 				schedule.hunt_category = 0
 				_time_last_unix = 0
-				_schedule_in_memory(schedule)
+				_schedule_in_memory(SCHEDULE.ended(schedule))
 			schedule_machine.user_stopped(schedule)
-			if was_running and schedule_report.active:
+			if (was_running or started) and schedule_report.active:
 				schedule_report.step(_now(),"cancel",{"report":SCHEDULE.CANCEL_USER_INPUT})
 	else:
 		schedule_machine.paused = false
 		schedule_machine.status = ""
+		# AUTO by hand is not the reviewed run (a start sets its own after this).
+		gem_consent.clear()
 		# 스케줄 시작 전 부족한 소모품 구매 먼저 시작 (schedule start = AUTO on).
 		if schedule_enabled() and not reconnect_wait:
 			var no_way_back: String = TOWER_RETURN.warning(world) if is_instance_valid(world) else ""
 			if not no_way_back.is_empty(): schedule_message(no_way_back)
 			schedule_machine.start_buy(schedule_settings())
+			# AUTO switched on by hand without an HP potion is the player's own
+			# answer to 43941: the settings screen's route hunts on without one.
+			if not schedule_has_potion(): potion_waived = true
 	if settings().armed:
 		_pause("자동 사냥을 직접 바꿔 정비를 멈췄습니다")
 	elif enabled:
@@ -143,8 +151,18 @@ func _now() -> int:
 func on_restore() -> void:
 	schedule_report.reset()
 	schedule_started = false
+	_before_start = null
+	_potion_key = ""
+	_potion_level = 0
+	_potion_revision = -1
 	reset_session()
 	if owner.state.has("maintenance") and strip_legacy(owner.state.maintenance): print("MAINTENANCE_LEGACY_AUTOMATIC_DROPPED")
+	# CancelByDisconnected: a schedule started in the 스케줄 window does not
+	# outlive its session. The settings screen's route keeps waiting for AUTO.
+	var schedule: Dictionary = schedule_settings()
+	if schedule[SCHEDULE.STARTED]:
+		schedule.merge({"phase":"idle","record":{},"hunt_category":0},true)
+		_schedule_in_memory(SCHEDULE.ended(schedule))
 	reconnect_wait = schedule_enabled()
 	if schedule_enabled() and schedule_settings().phase != "idle":
 		schedule_machine.paused = true
@@ -165,6 +183,8 @@ func reset_session() -> void:
 	schedule_machine.status = ""
 	schedule_machine.waiting_block = ""
 	_time_last_unix = 0
+	potion_waived = false
+	gem_consent.clear()
 
 func _stop_walk() -> void:
 	# Only stop a route that this controller actually started and still owns.
@@ -183,6 +203,7 @@ func _pause(message: String) -> void:
 	if world.get("hud") != null: world.hud.show_message(message)
 
 func tick() -> void:
+	owner.ask_in_town()
 	_time_tick()
 	_schedule_tick()
 	var local: Dictionary = owner.state.get("maintenance",{})
@@ -245,15 +266,17 @@ func preview(do_store: bool, do_sell: bool) -> Dictionary:
 	var cart: Array = []
 	var skipped: Array = []
 	var payment: int = 0
+	var splits: Array = []
 	for mode: String in ["deposit","sell"]:
 		if (mode == "deposit" and not do_store) or (mode == "sell" and not do_sell): continue
-		var plan: Dictionary = owner.preview(mode,base)
+		var plan: Dictionary = owner.preview(mode,base,{},splits)
 		if not plan.get("ok",false): return plan
 		base = plan.override
+		splits = plan.splits
 		cart.append_array(plan.cart)
 		skipped.append_array(plan.skipped)
 		payment += int(plan.payment)
-	return {"ok":true,"cart":cart,"skipped":skipped,"payment":payment,"override":base,"stamp":owner._stamp("maintenance")}
+	return {"ok":true,"cart":cart,"skipped":skipped,"payment":payment,"override":base,"splits":splits,"stamp":owner._stamp("maintenance")}
 
 ## "" when arm() can reach this contract-approved portal from the player's
 ## current position (inside its radius, or an authoritative path that ends at it
@@ -368,7 +391,7 @@ func enable_schedule(do_store: bool, do_sell: bool) -> Dictionary:
 	var next: Dictionary = owner.state.duplicate(true)
 	var local: Dictionary = settings()
 	var schedule: Dictionary = schedule_settings()
-	schedule.merge({"enabled":true,"deposit":do_store,"sell":do_sell,"phase":"idle","record":{},"report":""},true)
+	schedule.merge({"enabled":true,"deposit":do_store,"sell":do_sell,"phase":"idle","record":{},"report":"",SCHEDULE.STARTED:false},true)
 	local["schedule"] = schedule
 	# One maintenance owner at a time: a pending manual portal run stops.
 	local["armed"] = false
@@ -384,12 +407,160 @@ func disable_schedule() -> Dictionary:
 	var next: Dictionary = owner.state.duplicate(true)
 	var local: Dictionary = settings()
 	var schedule: Dictionary = schedule_settings()
-	schedule.merge({"enabled":false,"phase":"idle","record":{}},true)
+	schedule.merge({"enabled":false,"phase":"idle","record":{},SCHEDULE.STARTED:false},true)
 	local["schedule"] = schedule
 	next["maintenance"] = local
 	var saved: Dictionary = owner.save_settings(next,true)
 	if saved.get("ok",false): reset_session()
 	return saved
+
+# --- 스케줄 시작 (the original 스케줄 window) ---------------------------------------
+
+## The maintenance settings before the start in progress (null = none held).
+var _before_start: Variant = null
+## The player confirmed starting with no HP potion (UITextData 43941): there is
+## none to run out of until one is owned again.
+var potion_waived: bool = false
+## The 다이아 the start review showed for the grounds after the first one
+## ({schedule ID: price}). Each pays for one move of the started run; it is
+## never saved, and a stopped or restarted run has none.
+var gem_consent: Dictionary = {}
+
+## An original UITextData_Korean text, on one line.
+static func ui_text(id: int, fallback: String) -> String:
+	var text: String = str(SCHEDULE.SOURCE.row("UITextData_Korean",id).get("Description","")).strip_edges()
+	return fallback if text.is_empty() else " ".join(text.replace("\r","").split("\n",false))
+
+## Why 스케줄 시작 is refused now in category `category` ("" = allowed).
+func schedule_start_problem(category: int) -> String:
+	var definitions: Dictionary = schedule_definitions()
+	if not definitions.get("ok",false): return ""
+	if schedule_level() < int(definitions.limit_level): return ui_text(45104,SCHEDULE.unavailable_text(int(definitions.limit_level)))
+	var schedule: Dictionary = schedule_settings()
+	if SCHEDULE.time_left(schedule,definitions,schedule_day(),category) == 0: return SCHEDULE.schedule_text("SCHEDULE_LIST_HUNT\\PANEL\\ND_TIMEBAR\\LABEL_MESSAGE","이용 시간 만료")
+	if int(schedule.save_life_percent) > 0 and SCHEDULE.feature(definitions,"save_life") and schedule_hp_at_or_below(int(schedule.save_life_percent)):
+		return ui_text(45074,"자동 귀환 설정된 HP 보다 현재 HP가 부족합니다.")
+	# CancelByOverWeight would stop it right after the paid teleport.
+	if schedule_overweight(): return SCHEDULE.report_text(definitions,SCHEDULE.CANCEL_OVER_WEIGHT)+" · 소지 무게를 줄여 주세요"
+	return ""
+
+## 스케줄 시작: the schedule route runs with the saved options from here on.
+## `no_potion`: the player confirmed starting without an HP potion. 부족한
+## 소모품 구매 먼저 시작 buys before the teleport, as its original text says.
+## Without the original tables only the teleport and AUTO run, as before.
+func schedule_begin(category: int, no_potion: bool = false) -> Dictionary:
+	if not schedule_definitions().get("ok",false): return {"ok":true}
+	var problem: String = schedule_start_problem(category)
+	if not problem.is_empty(): return _fail(problem)
+	_before_start = owner.state.get("maintenance",{}).duplicate(true)
+	var schedule: Dictionary = schedule_settings()
+	if not schedule.enabled: schedule.merge({"enabled":true,SCHEDULE.STARTED:true},true)
+	schedule.merge({"phase":"idle","record":{},"report":"","hunt_category":0},true)
+	var local: Dictionary = settings()
+	# One maintenance owner at a time: a pending manual portal run stops.
+	local["armed"] = false
+	owner.state["maintenance"] = local
+	reset_session()
+	reconnect_wait = false
+	potion_waived = no_potion
+	_schedule_in_memory(schedule)
+	schedule_machine.start_buy(schedule_settings())
+	if schedule_machine.paused:
+		_before_start = null
+		return _fail(schedule_machine.status)
+	return {"ok":true}
+
+## The teleport of a begun schedule succeeded and AUTO is on (true), or it did
+## not start: the settings are as before.
+func schedule_begun(running: bool, gems: Dictionary = {}) -> void:
+	gem_consent = gems.duplicate() if running else {}
+	if running: schedule_started = true
+	elif _before_start is Dictionary:
+		owner.state["maintenance"] = _before_start
+		if _before_start.is_empty(): owner.state.erase("maintenance")
+		potion_waived = false
+	_before_start = null
+
+## 스케줄 중지 during a town visit, while AUTO is off.
+func schedule_stop() -> void:
+	schedule_machine.user_stopped(schedule_settings())
+
+## Assessment refusals that stop the list with their original report; every
+## other refusal leaves that ground out (UITextData 45054).
+const GROUND_STOPS: Dictionary = {"INSUFFICIENT_ADENA":SCHEDULE.CANCEL_LACK_COST,"INSUFFICIENT_GEM":SCHEDULE.CANCEL_LACK_COST,"GEM_LOCKED":SCHEDULE.CANCEL_LOCK_CURRENCY}
+const GROUND_WAITS: Array[String] = ["DEAD","MOVEMENT_STATE","SAVE_GUARD"]
+
+func schedule_list() -> Array:
+	var presets: Dictionary = schedule_settings().get("presets",{})
+	return [] if presets.is_empty() else presets.lists[int(presets.active)-1]
+
+## The highest-priority ground of the active list that may be hunted now:
+## {id, link, category, name}, with `report`/`reason` when its cost stops the
+## schedule and `wait` in a passing state; {} when none is left.
+## `asking`: for the start review, which shows each 다이아 price first.
+func schedule_next_ground(asking: bool = false) -> Dictionary:
+	if not world.has_method("auto_hunting_movement_assessment"): return {}
+	var definitions: Dictionary = schedule_definitions()
+	var schedule: Dictionary = schedule_settings()
+	for value: Variant in schedule_list():
+		var id: int = int(value)
+		world._ensure_hunting_schedule()
+		var entry: Dictionary = world.auto_hunting_schedule.destination(id)
+		if entry.is_empty() or SCHEDULE.time_left(schedule,definitions,schedule_day(),int(entry.category.ID)) == 0: continue
+		var link: int = int(entry.destinations[0].link.ID)
+		var assessed: Dictionary = world.auto_hunting_movement_assessment(id,link,int(entry.teleport.get("TeleportCost",0)) if asking else int(gem_consent.get(id,-1)))
+		var ground: Dictionary = {"id":id,"link":link,"category":int(entry.category.ID),"name":load("res://scripts/ui/original_ui/source_main_schedule_window.gd").entry_name(entry)}
+		var code: String = str(assessed.get("code",""))
+		if assessed.get("ok",false): return ground
+		if code in GROUND_WAITS: return ground.merged({"wait":true})
+		if GROUND_STOPS.has(code): return ground.merged({"report":GROUND_STOPS[code],"reason":str(assessed.get("reason",""))})
+	return {}
+
+## The existing paid teleport to a ground of the list, without the player's
+## CancelByUserInput.
+func schedule_enter_ground(ground: Dictionary) -> Dictionary:
+	var before: int = int(world.gold)
+	internal_mode_change = true
+	var moved: Dictionary = world.auto_hunting_move(int(ground.id),int(ground.link),int(gem_consent.get(int(ground.id),-1)))
+	internal_mode_change = false
+	if moved.get("ok",false) or moved.get("uncertain",false): gem_consent.erase(int(ground.id))
+	if moved.get("ok",false): schedule_report.entered(_now(),str(ground.name),moved,before-int(world.gold))
+	return moved
+
+## Whether an HP potion is left. Asked twice a second while AUTO hunts: the
+## last one found answers from its count. With none left the owned names are
+## compared only after the bag changed, and searched only when they differ. Off with 자동 HP 회복 (no potion is drunk then).
+var _potion_key: String = ""
+var _potion_names: int = 0
+var _potion_level: int = 0
+var _potion_revision: int = -1
+func schedule_has_potion() -> bool:
+	if not world.has_method("hud_potion_candidates") or not bool(world.ui_preferences.get("consumable_auto",{}).get("hp_enabled",true)): return true
+	if not _potion_key.is_empty() and int(world.inventory.get(_potion_key,0)) > 0:
+		potion_waived = false
+		_potion_revision = -1
+		return true
+	var revision: Variant = world.get("ownership_revision")
+	if revision is int and revision == _potion_revision and int(world.level) == _potion_level: return potion_waived
+	var owned: Array = []
+	for key: Variant in world.inventory:
+		if int(world.inventory[key]) > 0: owned.append(key)
+	var names: int = owned.hash()
+	if names != _potion_names or int(world.level) != _potion_level:
+		_potion_names = names
+		_potion_level = int(world.level)
+		_potion_key = ""
+		# A usable one first; one refused only by a passing state still counts.
+		var name_value: String = str(world.hud_potion_name())
+		if name_value.is_empty():
+			for row: Dictionary in world.hud_potion_candidates():
+				if world.PATCH523_ITEM_USE.reason(world._patch523_use_record(str(row.name)),world.level,world.BASE508.source_class_id(world.job_class)).is_empty(): name_value = str(row.name); break
+		_potion_key = name_value
+		if not name_value.is_empty():
+			potion_waived = false
+			return true
+	_potion_revision = int(revision) if revision is int else -1
+	return potion_waived
 
 func _schedule_tick() -> void:
 	var schedule: Dictionary = owner.state.get("maintenance",{}).get("schedule",{})
@@ -500,7 +671,7 @@ func schedule_stock(do_store: bool, do_sell: bool, next_schedule: Dictionary) ->
 	if not result.get("ok",false): return result
 	var deposited: Array = []
 	var sold: Array = []
-	for entry: Dictionary in plan.cart: (deposited if entry.mode == "deposit" else sold).append({"name":entry.name,"id":entry.id,"quantity":int(entry.quantity),"payment":int(entry.payment)})
+	for entry: Dictionary in result.cart: (deposited if entry.mode == "deposit" else sold).append({"name":entry.name,"id":entry.id,"quantity":int(entry.quantity),"payment":int(entry.payment)})
 	return {"ok":true,"deposit":deposited,"sell":sold,"payment":int(plan.payment)}
 
 ## A tower floor takes its scroll (tower_schedule_return523).
@@ -516,8 +687,8 @@ func schedule_reenter(record: Dictionary) -> Dictionary:
 
 func schedule_edit_locked() -> bool:
 	if schedule_machine.paused: return false
-	if schedule_started and world.player.auto_enabled: return true
 	var schedule: Dictionary = owner.state.get("maintenance",{}).get("schedule",{})
+	if (schedule_started or schedule.get(SCHEDULE.STARTED,false)) and world.player.auto_enabled: return true
 	return schedule.get("enabled",false) and schedule.get("phase","idle") != "idle"
 
 func schedule_save(next: Dictionary) -> bool:
@@ -575,11 +746,11 @@ func schedule_set_options(options: Dictionary) -> Dictionary:
 ## Town steps 2/3 of the schedule (자동 보관 / 자동 판매: schedule deposit /
 ## sell), set alone (the original 옵션 tab's PANEL_STORAGE / PANEL_SELL).
 ## Refused while a run is in progress, and while the schedule is on with both
-## off (enable_schedule's own rule).
+## off (enable_schedule's own rule; the window's start needs neither).
 func schedule_set_stock(do_store: bool, do_sell: bool) -> Dictionary:
 	var schedule: Dictionary = schedule_settings()
 	if schedule.phase != "idle": return _fail("스케줄 진행 중에는 옵션을 바꿀 수 없습니다")
-	if schedule.enabled and not do_store and not do_sell: return _fail("보관 또는 판매를 선택해 주세요")
+	if schedule.enabled and not schedule[SCHEDULE.STARTED] and not do_store and not do_sell: return _fail("보관 또는 판매를 선택해 주세요")
 	schedule["deposit"] = do_store
 	schedule["sell"] = do_sell
 	if not SCHEDULE.valid(schedule): return _fail("스케줄 옵션 값이 유효하지 않습니다")

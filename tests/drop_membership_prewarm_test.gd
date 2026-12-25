@@ -193,6 +193,8 @@ func run() -> void:
 	var evicted: Dictionary = kills(cat)
 	check(int(evicted.builds) == 1 and evicted.results == cold.results, "an evicted kind rebuilds once with the same results")
 
+	walked_in(cat, cold)
+
 	# Map-entry wiring.
 	var source: String = FileAccess.get_file_as_string("res://scripts/maps/field_population.gd")
 	var at: int = source.find("func _preadmit_active_kinds(")
@@ -204,6 +206,9 @@ func run() -> void:
 	check(warm_body.contains("PATCH523_DROPS.identity(kind.record, catalog)") and warm_body.contains("world.get(\"loot_catalog\")") and warm_body.contains("PATCH523_DROPS.prewarm(identity, loot_catalog)"), "monster.gd's identity path and the world's loot catalog")
 	check(warm_body.contains("DROP_PREWARM_LOADING_USEC") and warm_body.contains("PATCH523_DROPS.DOCUMENT_CACHE_LIMIT"), "bounded by a loading budget and the membership cache size")
 	check(not (warm_body + body).contains("rng") and not warm_body.contains("_spawn_slot"), "no RNG or spawn in the warm-up")
+	var spawn_at: int = source.find("func _spawn_slot_measured(")
+	var spawn_body: String = source.substr(spawn_at, source.find("\nfunc ", spawn_at + 10) - spawn_at)
+	check(spawn_body.find("_queue_spawned_drop(monster.loot_source_identity)") > spawn_body.find("PATCH523_DROPS.substitute_identity(monster.loot_source_identity"), "a spawned actor queues its own final drop identity")
 	check(source.contains("FRAME_HITCH.detail(\"drop.prewarm_entry\"") and source.contains("FRAME_HITCH.detail(\"drop.prewarm_ground\""), "recorded for the phone performance log")
 
 	OS.unset_environment("TWILIGHT_PATCH523_CONTENT")
@@ -212,6 +217,44 @@ func run() -> void:
 	await benchmark()
 	print("DROP_MEMBERSHIP_PREWARM_RESULT ", JSON.stringify({"checks": checks, "failures": failures, "synthetic_only": evidence}))
 	quit(0 if failures.is_empty() else 1)
+
+class CatalogOwner extends Node:
+	var loot_catalog: Dictionary = {}
+
+## A town entry prepares no kind; the player then walks into a field. The kinds
+## that start to live there are read in idle frames before their first kill.
+func walked_in(cat: Dictionary, cold: Dictionary) -> void:
+	cold_caches()
+	var pop := FieldPopulation.new()
+	var owner := CatalogOwner.new()
+	owner.loot_catalog = cat
+	pop.world = owner
+	var town: Array[Dictionary] = []
+	pop._prewarm_kind_drops(town, null, Vector2.ZERO)
+	check(DROPS._current_documents.is_empty() and not pop.idle_prewarm_pending(), "a town entry reads no kind")
+	check(not DROPS._indexes.is_empty(), "the shared catalog index is built at the town entry")
+	for npc: int in NPCS:
+		var carried: Dictionary = identity(npc)
+		var original: Dictionary = carried.duplicate(true)
+		pop._queue_spawned_drop(carried)
+		pop._queue_spawned_drop(carried)
+		check(carried == original and not is_same(pop._idle_drop_queue.back().identity, carried), "the actor's identity is left alone")
+	check(pop._idle_drop_queue.size() == NPCS.size(), "each kind that starts to live is queued once (%d)" % pop._idle_drop_queue.size())
+	pop._queue_spawned_drop({})
+	pop._queue_spawned_drop({"kind": DROPS.KIND, "source_npc_id": 999, "current_source_admitted": false})
+	check(pop._idle_drop_queue.size() == NPCS.size(), "an actor without an admitted original row is not queued")
+	var steps: int = 0
+	while not pop._idle_drop_queue.is_empty() and steps < 10000:
+		pop._idle_prewarm_step()
+		steps += 1
+	check(steps > NPCS.size() and NPCS.all(func(npc: int) -> bool: return DROPS.membership_cached(npc)), "read over several idle steps (%d)" % steps)
+	var walked: Dictionary = kills(cat)
+	check(int(walked.builds) == 0, "no first kill builds a membership (%d)" % int(walked.builds))
+	check(walked.results == cold.results, "loot, RNG state and diagnostics equal the unprepared path")
+	pop._queue_spawned_drop(identity(NPCS[0]))
+	check(pop._idle_drop_queue.is_empty(), "a later spawn of a known kind asks for nothing")
+	pop.free()
+	owner.free()
 
 const QA = preload("res://tests/qa_class_selection.gd")
 

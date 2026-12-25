@@ -52,6 +52,11 @@ func _level(state: Object) -> int:
 	var spread: int = int(state.rule("population", "level_spread", 6))
 	return clampi(state.player_level + _rng.randi_range(-spread, spread), 1, 99)
 
+## These users carry no experience: a fixed share of the next level per user,
+## the same in every save, orders equal levels in the 랭킹 (TWILIGHT 추정).
+func exp_share(id: String) -> float:
+	return float(("%s|%s" % [id, users[id].name]).hash() % 1000) / 1000.0
+
 ## Called every frame. `on_field`: ids that are on the field now.
 func tick(state: Object, on_field: Dictionary) -> void:
 	if _fights_left > 0:
