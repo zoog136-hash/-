@@ -83,6 +83,7 @@ func run(test) -> void:
 	kept_and_auto()
 	original_debuffs_add_up()
 	one_slow_at_a_time()
+	dark_mirror_leaves_no_fear()
 	tier_patches_keep_the_original()
 	every_status_ends()
 	every_class_frees_its_targets()
@@ -696,6 +697,39 @@ func one_slow_at_a_time() -> void:
 	near(speed.call(), 0.4, "a 60 % and a 20 % decrease: 60 %")
 	target.apply_slow(9.0, 0.3)
 	near(speed.call(), 0.3, "a 60 % and a 70 % decrease: 70 %")
+
+## Magic or physical hits the active counter answers, until `count` of them.
+func countered(target: TwilightMonster, kind: String, count: int, each: Callable) -> int:
+	var seen: int = 0
+	for i: int in count * 40:
+		if seen >= count: break
+		target.hp = target.max_hp
+		if not t.skills.counter(target, kind, 100): continue
+		seen += 1
+		each.call()
+	return seen
+
+## 다크 미러 54422 / 67878 hold ReflectStunWithShield and ReflectFearWithShield
+## alone: no row puts a new fear on the attacker, least of all for the 300 s of
+## the buff. The counter's own chance and damage stay.
+func dark_mirror_leaves_no_fear() -> void:
+	for entry: Array in [[["다크 미러"], 34872, 54422, 0.2], [["다크 미러", "다크 미러(어벤져)"], 65618, 67878, 0.3]]:
+		as_class("암흑기사", entry[0], "한손검")
+		t.check(is_nan(spell(entry[1], "SpellDebuffMaxDuration")) and is_nan(spell(entry[1], "SpellHitProbabilityBase")) and buff(entry[2], "ReflectFearWithShield") > 0, "%d reflects, it has no debuff of its own" % entry[1])
+		var skill: Dictionary = t.resolved("다크 미러")
+		t.check(not skill.has("status") and not skill.has("status_chance") and not skill.has("counter_status"), "다크 미러 %d leaves no status" % entry[1])
+		cast_full("다크 미러", null)
+		near(float(t.world.active_skill_buffs.get("다크 미러", {}).get("remaining", 0)), spell(entry[1], "SpellBuffDuration"), "다크 미러 %d itself" % entry[1])
+		var target := monster()
+		t.success_rate("다크 미러 %d counters" % entry[1], entry[3], 1000, func() -> bool:
+			target.hp = target.max_hp
+			return t.skills.counter(target, "magic", 100))
+		var hurt: Array = [0]
+		var held: Array = [0]
+		var seen: int = countered(target, "magic", 60, func() -> void:
+			hurt[0] += int(target.max_hp - target.hp == maxi(1, int(t.world._effective_attack() * float(skill.counter_multiplier))))
+			held[0] += int(not free_of_status(target)))
+		t.check(seen == 60 and hurt[0] == 60 and held[0] == 0, "다크 미러 %d: %d counters, %d with its damage, %d with a status" % [entry[1], seen, hurt[0], held[0]])
 
 ## A learned tier runs the debuff rows of its own replacing spell, without the
 ## self-made numbers of its public patch.
