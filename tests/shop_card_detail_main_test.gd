@@ -30,7 +30,6 @@ const KNOWN = {
 	110132:[["good"], SPELLING], 53984:[["good"], SPELLING], 92902:[["good"], SPELLING],
 	89754:[["good"], "our bag calls 상급 룬 변환석 #226368 룬 변환석"],
 	110993:[["content"], "the text repeats the item under itself"],
-	84211:[["refused"], "축복의 성수(대) has no shop delivery"], 89634:[["refused"], "축복의 성수(대) has no shop delivery"],
 }
 const PURCHASE = 111424 # 세계수의 주간 성장 재화 패키지, once a week, with 마일리지
 var checks: int = 0
