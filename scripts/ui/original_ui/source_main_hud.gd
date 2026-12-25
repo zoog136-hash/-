@@ -320,10 +320,23 @@ func configure(pack: RefCounted, hud: Node, canvas: Control) -> Dictionary:
 static func _warn_outdated_pack(hud: Node, pack_info: Dictionary) -> void:
 	PackVersion.warn_once(hud,pack_info)
 
+## Two quick taps skip a running result presentation (presentation_skip.gd).
+const DoubleTap=preload("res://scripts/ui/presentation_skip.gd")
+var _double_tap: RefCounted
+
+## The result screens lie over the windows that opened them.
+func _presenting_windows() -> Array:
+	return _feature_windows.values()+[_orim_result_window,_orim_skill_window,_enchant_window,_refine_window,_production_window,_domination_window]
+
 func _input(event: InputEvent) -> void:
 	if _native_buttons==null or (not event is InputEventScreenTouch and not event is InputEventScreenDrag):return
 	var hud: Node=_hud.get_ref() if _hud!=null else null
 	if hud==null or not is_instance_valid(_coordinates):return
+	if _double_tap==null:_double_tap=DoubleTap.new(_presenting_windows)
+	if _double_tap.tap(event,hud):
+		_cancel_native_buttons()
+		get_viewport().set_input_as_handled()
+		return
 	if character_is_open() and _character_view.personal_page!=null and is_instance_valid(_character_view.personal_page.popup):
 		var page:RefCounted=_character_view.personal_page
 		var modal_buttons:Array=[]

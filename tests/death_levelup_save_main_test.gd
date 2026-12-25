@@ -49,11 +49,28 @@ func death() -> void:
 	world.gold = 123456
 	world.inventory["시험 물건"] = 7
 	world.mark_ownership_changed()
+	# A saved bag: its item records are locked, and a death that loses no item
+	# leaves every one of them the same object.
+	for number: int in 6:
+		var id: String = str(900001 + number)
+		world.inventory["시험 검 %d" % number] = 1
+		world.item_instances[id] = {"name":"시험 검 %d" % number, "level":number, "opaque":{"keep":[number]}, "record":{"name":"시험 검 %d" % number, "slot":"weapon", "type":"한손검", "options":{"list":[number, 2]}}}
+	world.next_item_instance_id = 900010
+	world.mark_ownership_changed()
+	check(world._save_game(true) == OK, "the bag is saved")
+	var bag: Dictionary = world.item_instances
+	var before: String = JSON.stringify(bag, "", true, true)
+	var locked: Array = bag.keys().filter(func(id: String) -> bool: return bag[id].get("record", {}).is_read_only())
+	check(locked.size() >= 6, "its records are locked: %d" % locked.size())
 	world.experience = maxi(0, world.exp_need - 1)
 	world.hp = 1
 	world._on_player_poison_tick(2)
 	await frames()
 	if not check(world.hp == 0 and world.death_recovery.blocked(), "the player is dead"): return
+	var kept: Array = locked.filter(func(id: String) -> bool: return world.item_instances.has(id) and is_same(world.item_instances[id].record, bag[id].record))
+	evidence["records_kept"] = [kept.size(), locked.size()]
+	check(kept.size() == locked.size(), "the death copies no unchanged item record: %d of %d kept" % [kept.size(), locked.size()])
+	check(JSON.stringify(world.item_instances, "", true, true) == before and not is_same(world.item_instances["900001"].opaque, bag["900001"].opaque), "the bag's content is the same, its own fields are copies")
 	var level: int = world.level
 	world.experience = world.exp_need - 1
 	var monster: Node = null

@@ -572,15 +572,17 @@ func try_repeat(target: TwilightMonster) -> bool:
 		var concealed: bool=world.is_player_concealed()
 		if concealed:world._break_invisibility()
 		service.vfx.begin_cast(str(id),world.player,target)
-		if not kept.is_empty() or concealed or not (_publish_vitals(world,skill) or _publish_counted_arrows(world,skill,payment)):
+		if not kept.is_empty() or concealed or not (_publish_vitals(world,skill,payment) or _publish_counted_arrows(world,skill,payment)):
 			service.world._update_hud()
 		return true
 	return false
 
 ## A shot that costs MP alone changes nothing a stat or the bag reads: the bars
 ## are enough (the full publish took 10 ms a shot).
-static func _publish_vitals(world: Node,skill: Dictionary) -> bool:
-	if not skill.items.is_empty() or not world.has_method("_refresh_combat_hud"):return false
+## So it is with 무형 화살: the shot names arrows and spends none.
+static func _publish_vitals(world: Node,skill: Dictionary,payment: Dictionary) -> bool:
+	var unpaid: bool=skill.get("invisible_arrow",false)==true and payment.get("counted_debits") is Dictionary and payment.counted_debits.is_empty() and int(payment.get("revision_paid",-1))==int(world.get("ownership_revision")) and int(payment.revision_paid)==int(payment.get("revision_before",-1))+1
+	if (not skill.items.is_empty() and not unpaid) or not world.has_method("_refresh_combat_hud"):return false
 	world._refresh_combat_hud()
 	return true
 
@@ -638,6 +640,7 @@ func on_normal_hit(target: TwilightMonster, source_skill: Dictionary) -> void:
 	skill = _apply_reviewed_child_element_input(skill,record,detail,effect)
 	# 기가 드라이브 replaces the effect: the same damage row, its own sprites and a field.
 	var original: Dictionary=STATIC_FIELD.spec(source().transformed_effect(STATIC_FIELD.EFFECT,_owns,service.catalog.possible_owned_records()))
+	skill["source_spell"]=int(original.get("id",STATIC_FIELD.EFFECT))
 	if int(original.get("id",STATIC_FIELD.EFFECT))!=STATIC_FIELD.EFFECT:skill["source523_effect_row"]=original.row
 	for victim: TwilightMonster in service.targets(skill,null):
 		service.deal_damage(skill,victim)
