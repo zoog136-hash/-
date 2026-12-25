@@ -282,6 +282,9 @@ func _walk(spell: int, delay: float, depth: int, result: Array) -> void:
 		if int(values.get("SpellHitProbabilityBase", 0)) > int(values.get("SpellHitProbabilityMax", MILLION)):
 			for part: Dictionary in [own, rider]:
 				if part.has("status_level_step"): part["status_chance_base"] = float(values.SpellHitProbabilityBase) / MILLION
+		# What an AI user may not do meanwhile (76228 CannotUseItem, CannotTeleport).
+		for part: Dictionary in [own, rider]:
+			if str(part.get("effect", "")) == "debuff" and part.has("buff_id"): part["modifiers"] = part.get("modifiers", {}).merged(source.AREA_BUNDLE.user_rows(source, int(part.buff_id)), true)
 		own.erase("rider")
 		result.append(own)
 		if not rider.is_empty(): result.append(rider.merged(shown.merged({"spell_id":spell, "delay":delay, "area":own.get("area", {})}), true))

@@ -320,11 +320,19 @@ func critical_parry() -> void:
 	var ai = b.ai_user(Vector2(40, 0))
 	if ai == null: return
 	ai.monster_level = int(t.world.level)
+	ai.potions = 1000
 	var stunned: Array = [0]
+	var drank: Array = [0, 0]
 	var met: Array = parries(ai, "melee", 200, func(critical: bool) -> void:
-		stunned[0] += int(critical and ai.is_stunned())
-		ai.stun_remaining = 0.0)
-	t.check(met[1] > 5 and stunned[0] == met[1], "an AI user is stunned too: %s" % [met])
+		if not critical: return
+		stunned[0] += int(ai.is_stunned() and ai.source_equipment_modifier("source_cannot_teleport") > 0.0)
+		ai.potion_cooldown = 0.0
+		drank[0] += int(ai.drink_potion())
+		t.skills.status.clear()
+		ai.stun_remaining = 0.0
+		drank[1] += int(ai.drink_potion()))
+	t.check(met[1] > 5 and stunned[0] == met[1], "an AI user is stunned too, and cannot teleport: %s" % [met])
+	t.check(drank == [0, met[1]], "76228: no potion while it is stunned, one after: %s" % [drank])
 	b.leave(ai)
 
 func critical_parry_on_a_boss() -> void:
