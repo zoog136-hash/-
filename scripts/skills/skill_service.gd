@@ -2871,11 +2871,11 @@ func approx_attack_spells(target: TwilightMonster, attack: Dictionary, landed: b
 		if fired.has(owner) or (bool(invoke.get("main_target_only",false)) and not bool(attack.get("main_target",true))): continue
 		if invoke.has("against_player") and bool(invoke.against_player) != bool(target.get_meta("is_player_combatant", false)): continue
 		if invoke.has("learned") and int(catalog.learned.get(invoke.learned, 0)) <= 0: continue
-		# An #OFF invoke only while the #ON one cannot pay (player_skills523._settle_toggle_off).
-		if invoke.has("unless_items") and cost_reason({"id":owner,"items":invoke.unless_items}).is_empty(): continue
 		# Param3: not again on a target that still has it.
 		if bool(invoke.get("no_stack", false)) and _approx_debuffed(owner, target): continue
 		if not invokes.ready(invoke) or world.rng.randf() >= clampf(float(invoke.get("chance",0)), 0, 1): continue
+		# An #OFF invoke only while the #ON one cannot pay (player_skills523._settle_toggle_off).
+		if invoke.has("unless_items") and cost_reason({"id":owner,"items":invoke.unless_items}).is_empty(): continue
 		if invokes.cast(invoke, target): fired[owner] = true
 
 func _approx_debuffed(owner: String, target: TwilightMonster) -> bool:
