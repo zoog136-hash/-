@@ -8821,9 +8821,9 @@ func _buy_shop_bulk(item_name: String, quantity: int) -> void:
 		return
 	# Server-side item index is the source of truth for capacity and price;
 	# never use a total, discount or item count from the UI.
-	var unit_weight: int = maxi(0, int(item_weight_index.get(item_name, 3)))
+	var unit_weight: int = carried_weight.unit(item_name, item_weight_index)
 	var quote: Dictionary = SHOP_CATALOG.quote(
-		item_name, quantity, gold, _inventory_total_weight(), _carrying_capacity(), unit_weight
+		item_name, quantity, gold, _inventory_weight_units(), _carrying_capacity() * carried_weight.scale, unit_weight
 	)
 	if not bool(quote.get("ok", false)):
 		hud.show_message(str(quote.get("reason", "구매할 수 없습니다")))
@@ -9180,6 +9180,7 @@ func _patch523_craft_requested(recipe_id: String, batches: int) -> void:
 	var mark: int=FRAME_HITCH.now()
 	_sync_item_instances()
 	var context: Dictionary=_patch523_craft_context(recipe_id,batches)
+	context["carried_units"]=_inventory_weight_units()
 	mark=FRAME_HITCH.detail_next("craft.do_context",mark)
 	var previous_rng: int=rng.state
 	var outcome_roll: int=-1
@@ -9276,7 +9277,7 @@ func _patch523_open_box(source_id: String) -> void:
 	for reward: Variant in (patch523_equipment.data.get("guaranteed_boxes",{}).get(source_id,{}) as Dictionary).get("rewards",[]):
 		if reward is Dictionary and reward.has("ItemClassID"):box_ids.append(str(int(reward.ItemClassID)))
 	var transaction: Dictionary = PATCH523_SEAL_ACTIONS.open_box(patch523_equipment, source_id, inventory, item_instances,
-		next_item_instance_id, _inventory_total_weight(), _carrying_capacity(), _patch523_craft_items_for_ids(box_ids), _item_locked(box_name))
+		next_item_instance_id, _inventory_total_weight(), _carrying_capacity(), _patch523_craft_items_for_ids(box_ids), _item_locked(box_name), self)
 	if not bool(transaction.get("ok",false)):
 		hud.show_message(str(transaction.get("reason","상자를 열 수 없습니다")))
 		return
@@ -9479,8 +9480,7 @@ func totem_conversion_quote(recipe_id: int) -> Dictionary:
 		if int(inventory.get(from_name,0)) < 1: return {"ok":false,"reason":"일반 강화석이 부족합니다"}
 		var stack_limit := int(totems.row("ItemClass",int(output.ItemClassID)).get("MaxStackAmount",0))
 		if stack_limit > 0 and int(inventory.get(to_name,0)) >= stack_limit: return {"ok":false,"reason":"각인 강화석 보유 한도 초과"}
-		var weight := _inventory_total_weight() - int(item_weight_index.get(from_name,3)) + int(item_weight_index.get(to_name,3))
-		if weight > _carrying_capacity(): return {"ok":false,"reason":"인벤토리 무게 한도 초과"}
+		if carried_weight.over(self,inventory,{from_name:-1,to_name:1}): return {"ok":false,"reason":"인벤토리 무게 한도 초과"}
 		return {"ok":true,"input":from_name,"output":to_name}
 	return {"ok":false,"reason":"원본 제작·아이템 연결 확인 대기"}
 
@@ -9508,13 +9508,13 @@ func _totem_convert_requested(recipe_id: int) -> bool:
 func _craft_quote(recipe_id: String, batches: int) -> Dictionary:
 	_sync_item_instances()
 	var local_items: Dictionary = {} if recipe_id.begins_with("patch523:") else _craft_item_index()
-	return _quote_craft(recipe_id, batches, _inventory_total_weight(), _carrying_capacity(), local_items)
+	return _quote_craft(recipe_id, batches, _inventory_weight_units(), _carrying_capacity(), local_items)
 
 ## One synchronous production preview reads the same bag for all recipes.
 ## Confirmations and commits still take their own fresh quote.
 func production_preview_quote() -> Callable:
 	_sync_item_instances()
-	var weight: int = _inventory_total_weight()
+	var weight: int = _inventory_weight_units()
 	var capacity: int = _carrying_capacity()
 	var preview: Dictionary = {}
 	# Native recipes use exact definition IDs. Build the merged, name-keyed
@@ -9565,11 +9565,12 @@ static func _production_lacks_material(material: Dictionary, bag: Dictionary, is
 	var alternative: Variant = issued.get(PATCH523_EQUIPMENT.EXPEDITION_MATERIALS.tuple_key(material))
 	return not alternative is String or int(bag.get(alternative, 0)) < needed - owned
 
+## `weight` is the bag in carried_weight units, before its one rounding.
 func _quote_craft(recipe_id: String, batches: int, weight: int, capacity: int, local_items: Dictionary) -> Dictionary:
 	if recipe_id.begins_with("patch523:"):
 		return patch523_equipment.quote(recipe_id, batches, inventory, gold, _patch523_craft_items_for_recipe(recipe_id), item_instances,
-			equipped_items, weight, capacity, ui_preferences.get("item_locks", {}), patch523_material_choices.get(recipe_id, {}), _patch523_craft_context(recipe_id,batches))
-	return crafting.quote(recipe_id, batches, inventory, gold, local_items, item_instances, equipped_items, weight, capacity)
+			equipped_items, carried_weight.points(weight), capacity, ui_preferences.get("item_locks", {}), patch523_material_choices.get(recipe_id, {}), _patch523_craft_context(recipe_id,batches).merged({"carried_units":weight}))
+	return crafting.quote(recipe_id, batches, inventory, gold, local_items, item_instances, equipped_items, carried_weight.points(weight), capacity)
 
 func patch523_set_owned_materials(recipe_id: String,batches: int,selections: Array) -> Dictionary:
 	if not recipe_id.begins_with("patch523:") or not patch523_equipment.recipes.has(recipe_id) or _patch523_protection_recipe_item(recipe_id)>0:return {"ok":false,"reason":"기존 일반 원본 제작식의 선택 재료만 이 계약을 사용합니다"}

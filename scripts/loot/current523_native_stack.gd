@@ -2396,10 +2396,10 @@ static func collect_floor(world: Node,view: Button,record: Dictionary) -> Dictio
 	if not destination.is_finite() or world.player.global_position.distance_to(destination)>world._ground_pickup_radius() or Time.get_ticks_msec()-int(view.get("visible_since"))<world.ground_loot.MIN_VISIBLE_MS or not world._has_line_of_sight_world(world.player.global_position,destination):return _failure("기존 바닥 습득 거리·시간·시야 조건 미충족")
 	var name_value: String=str(source.physical.name)
 	var units: int=int(source.owned.remaining)
-	if world._inventory_total_weight()+maxi(0,int(world.item_weight_index.get(name_value,3)))*units>world._carrying_capacity():return _failure("기존 소지 무게 한도 초과")
 	var inventory: Dictionary=world.inventory.duplicate(true);var instances: Dictionary=world.item_instances.duplicate(true)
 	if not integer(inventory.get(name_value,0)) or int(inventory.get(name_value,0))>=9007199254740991-units:return _failure("원본 습득 수량 범위 초과")
 	inventory[name_value]=int(inventory.get(name_value,0))+units;instances[source.uid]=source.physical.duplicate(true)
+	if world.carried_weight.over(world,inventory):return _failure("기존 소지 무게 한도 초과")
 	var floor: Array=[];var found: bool=false
 	for previous: Dictionary in world._ground_drops_snapshot():
 		if previous.get("id")==record.get("id"):
@@ -2888,11 +2888,7 @@ static func commit_owned_rewards(world: Node,uid: String,owned: Dictionary,recor
 				card_outcomes.append({"category":category,"name":str(card.get("name","")),"exact_choice":exact})
 		payload["card_draw_fusion"]=scratch.export_state()
 	phase=FRAME_HITCH.detail_next("item.box_cards",phase)
-	var weight: int=world._inventory_total_weight();var keys: Dictionary={}
-	for key: String in world.inventory:keys[key]=true
-	for key: String in payload.inventory:keys[key]=true
-	for key: String in keys:weight+=(int(payload.inventory.get(key,0))-int(world.inventory.get(key,0)))*maxi(0,int(world.item_weight_index.get(key,3)))
-	if weight>world._carrying_capacity():return _failure("기존 소지 무게 한도 초과 · 상자와 전체 결과 보존")
+	if world.carried_weight.over(world,payload.inventory):return _failure("기존 소지 무게 한도 초과 · 상자와 전체 결과 보존")
 	var state: Dictionary=paid.overrides.consumable_state if paid.overrides.has("consumable_state") else world.consumable_service.export_state()
 	# One opening id for this result (visual commit key); the result itself is
 	# the granted items, not a kept journal row.
