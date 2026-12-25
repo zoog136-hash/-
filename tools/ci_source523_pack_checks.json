@@ -51,6 +51,9 @@
   "pvp_revenge_main_test": {
    "reason": "PVP북의 복수 이동을 실제 Main에서 터치로 확인: 확인 창, 취소, 10/20/30 다이아, 네 번째 거절, 12시간, 거절마다 비용 없음, 저장 실패, 필드에 없는 상대, 재시작"
   },
+  "exp_ranking_main_test": {
+   "reason": "랭킹 창의 혜택 표를 원본 행과 비교하고, 실제 Main의 메뉴에서 열어 매일 갱신·100위까지 스크롤·클래스 선택·혜택 설명을 터치하고 혜택의 적용과 해제, 저장과 재시작, 옛 저장과 손상된 저장을 확인"
+  },
   "skill_original_effects_main_test": {
    "reason": "13개 직업의 스킬 효과를 원본 523 행·설명문과 실제 Main에서 한 번에 대조 (tests/skill_effects523/)"
   },

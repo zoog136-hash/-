@@ -31,6 +31,7 @@ const MEMBERS: Dictionary={
 	"post":"UI/CsbFile/MainMenu/MainMenu_Post.csb",
 	"pass":"UI/CsbFile/MainMenu/MainMenu_Pass.csb",
 	"pvp_book":"UI/CsbFile/MainMenu/MainMenu_PvpBook.csb",
+	"ranking":"UI/CsbFile/MainMenu/MainMenu_Ranking.csb",
 	"exchange":"UI/CsbFile/MainMenu/MainMenu_Trade.csb",
 	"crafting":"UI/CsbFile/MainMenu/MainMenu_Production.csb",
 	"refine523":"UI/CsbFile/MainMenu/MainMenu_Alchemy.csb",
@@ -106,12 +107,13 @@ static func _ignore_input(node: Node) -> void:
 static func _fail(code: String) -> Dictionary:
 	return {"ok":false,"handled":false,"code":code}
 
-## UI52 contains the original normal and pressed frames of both live
-## actions. Read only their two small CSB records from the selected add-on.
+## UI52 contains the original normal and pressed frames of these live
+## actions. Read only their small CSB records from the selected add-on.
 ## Never install records into the pack manifest or share a rendered node.
 const EXTRA_TILES: Dictionary={
 	"UI/CsbFile/MainMenu/MainMenu_Restart.csb":[62466960,7108,"86d9744d0e6ae65639a53f6331fc9f7a616dd50e40728bd69d9edae41061caae"],
 	"UI/CsbFile/MainMenu/MainMenu_Schedule.csb":[62474113,8335,"e7a8dbce61337d5bf9ba7c7cda95fb72a7dc78d19ab913980386da08df673b24"],
+	"UI/CsbFile/MainMenu/MainMenu_Ranking.csb":[62450269,8319,"6020297cdefe4abc11e961aad69e94aa2a9f6312edde8fbfa9cc021dfb636e3d"],
 	"UI/CsbFile/MainMenu/MainMenu_SiegeManage.csb":[62482496,8295,"5e14b5ce6885a62dda13a1815193aad364eb9ecb50647b7f17838a7c9cac9858"],
 }
 var _selection: String=""
