@@ -3090,7 +3090,7 @@ func _debuff_held(skill: Dictionary, target: TwilightMonster) -> bool:
 	var child: Dictionary = skill.get("approx_child", {})
 	if child.is_empty() or skill.has("source_kill_debuff"): return false
 	while not child.is_empty():
-		if str(child.get("effect","")) != "debuff" or not status.has_source_debuff(target, int(child.get("buff_id",0))): return false
+		if str(child.get("effect","")) != "debuff" or _child_allowed(child) and not status.has_source_debuff(target, int(child.get("buff_id",0))): return false
 		child = child.get("next", {})
 	return true
 

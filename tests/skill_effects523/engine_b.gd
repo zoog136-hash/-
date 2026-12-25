@@ -20,6 +20,10 @@ func spell(id: int, name: String, target: int = 0) -> float: return row("SpellBo
 func as_class(job: String, names: Array, weapon: String) -> void:
 	t.current_job = job
 	t.arrange(names, weapon)
+	# The 속성 계열 the skill belongs to (another suite may have chosen one).
+	var group: int = int(SOURCE.row("SpellClass", int(t.resolved(names[0]).get("source523", {}).get("spell_id", 0))).get("SpellGroupID", 0)) if not names.is_empty() else 0
+	var conversion = t.world.spell_group_conversion
+	if conversion.settings.any(func(line: Dictionary) -> bool: return int(line.SpellGroupID) == group): conversion.restore({"schema":1, "source_snapshot":"patch523", "classes":{job:{"group":group, "count":0}}})
 	if job == "암흑기사": # 다크 스턴 34842 needs a shield
 		t.world.equipped_items["offhand"] = {"name":"검증 방패", "slot":"offhand", "type":"방패"}
 		t.world._invalidate_equipment_static()
@@ -76,6 +80,11 @@ func run(test) -> void:
 	every_class_frees_its_targets()
 	bosses_keep_their_rules()
 	bosses_are_not_chained()
+	# Nothing of the many targets that struck back stays on the character.
+	t.world.player.clear_status_effects()
+	t.world.patch523_npc_spells.player_buffs.clear()
+	t.world.rng.randomize()
+	t.arrange([], "한손검")
 
 func taken_by_kind() -> void:
 	as_class("기사", ["플링"], "한손검")
@@ -574,6 +583,22 @@ func longest(nodes: Array) -> float:
 
 func marked(target: TwilightMonster) -> bool: return target.taunt_remaining > 0.0 or target.bleed_remaining > 0.0 or not free_of_status(target)
 
+func free_reuse() -> void:
+	t.world.skill_cooldowns.clear()
+	t.world.skill_global_cooldown = 0
+	t.world.mp = 5000
+	t.world.pending_attack.clear()
+	t.world.player.cancel_attack()
+
+func only_debuffs(skill: Dictionary) -> bool:
+	if skill.has("approx_child"):
+		var child: Dictionary = skill.approx_child
+		while not child.is_empty():
+			if str(child.get("effect", "")) != "debuff": return false
+			child = child.get("next", {})
+		return not skill.has("source_kill_debuff")
+	return bool(skill.get("reference_debuff_only", false)) and skill.has("source_debuff") or (str(skill.mode) == "status" and not t.skills._has_status_damage(skill))
+
 ## The names of the class's own actives that leave something on a target.
 func debuff_skills(job: String) -> Array:
 	var names: Array = []
@@ -588,6 +613,7 @@ func debuff_skills(job: String) -> Array:
 func every_class_frees_its_targets() -> void:
 	var seen: Dictionary = {}
 	var never: Array = []
+	var waited: Array = []
 	for job: String in CLASS_WEAPONS:
 		as_class(job, [], CLASS_WEAPONS[job])
 		var everything: Array = t.catalog.records.filter(func(record: Dictionary) -> bool: return job in record.get("classes", [])).map(func(record: Dictionary) -> String: return str(record.name))
@@ -603,11 +629,15 @@ func every_class_frees_its_targets() -> void:
 					target.is_boss = kind == "boss"
 					var step := func(seconds: float) -> void:
 						for i: int in int(roundf(seconds * 10.0)):
+							t.world.hp = t.world._effective_max_hp()
+							target.attack_cooldown = 9.0 # it may not kill the character of the suites after this one
 							if kind == "user": target._physics_process(0.1)
 							else: target._physics_step(0.1)
 							t.skills.tick(0.1)
 					var label: String = "%s %s%s on a %s" % [job, name, " (all learned)" if full else "", kind]
 					var limit: float = longest(debuff_nodes(t.resolved(name)))
+					# 매지컬 샷 picks its bullet by itself: the longest of the three rows.
+					if name in GUNNER_CONTROLS: limit = [104681, 104691, 104701].map(func(id: int) -> float: return spell(id, "SpellDebuffMaxDuration")).max()
 					var landed: bool = false
 					for i: int in 60:
 						target.global_position = t.world.player.global_position + Vector2(30, 0)
@@ -621,16 +651,30 @@ func every_class_frees_its_targets() -> void:
 						if kind == "user": target.queue_free()
 						continue
 					seen[job] = int(seen.get(job, 0)) + 1
+					# AUTO: a skill without a hit of its own waits while its debuff is on.
+					var waits: bool = kind == "monster" and name not in GUNNER_CONTROLS and only_debuffs(t.resolved(name)) and not t.skills.is_area_cast(t.resolved(name))
+					if waits:
+						var own: Array = debuff_nodes(t.resolved(name)).filter(func(node: Dictionary) -> bool: return t.skills._child_allowed(node) and (node.has("buff_id") or node.has("source_debuff")))
+						for i: int in 200:
+							if own.all(func(node: Dictionary) -> bool: return t.skills.status.has_source_debuff(target, int(node.get("buff_id", node.get("source_debuff", {}).get("buff_id", 0))))): break
+							cast_full(name, target)
+						free_reuse()
+						t.check(not t.skills.auto_wants(t.record(name), target), "%s: AUTO waits while it is on" % label)
+						waited.append(name)
 					var held: float = 0.0
 					while marked(target) and held < 70.0:
 						step.call(0.5)
 						held += 0.5
 					t.check(not marked(target) and (limit <= 0.0 or held <= limit + 1.5), "%s: free after %.1f s of %.1f" % [label, held, limit])
+					if waits:
+						free_reuse()
+						t.check(t.skills.auto_wants(t.record(name), target), "%s: AUTO casts it again afterwards" % label)
 					if kind == "user":
 						t.world.ai_users.actors.clear()
 						target.queue_free()
 	t.evidence["debuffs that ended"] = seen
 	t.evidence["never landed in 60"] = never
+	t.evidence["AUTO waited"] = waited
 
 ## Two minutes of every control of the class on a boss as soon as its reuse
 ## ends: the boss is free most of the time.
