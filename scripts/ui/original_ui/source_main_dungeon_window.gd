@@ -22,7 +22,8 @@ const RETIRED=preload("res://scripts/loot/retired_runtime_items523.gd")
 ##   TrialTowerBuff offer, tower_buy_buff), 스피드 모드 (tower_speed_mode /
 ##   tower_set_speed_mode), 클리어 타임 랭킹 (Btn_Ranking -> Nd_Popup_Ranking,
 ##   Mission_List_TrialTower_Rank rows of tower_ranking; a tap outside the list
-##   closes it), 상점 (dungeon_shop: the HUD's own shop route; 오림 has none),
+##   closes it), 상점 (dungeon_shop: the HUD's own shop route; 오림: the original
+##   시즌 상점 over this page, source_main_season_shop_window),
 ##   오림 업적 (Nd_Achievement: Nd_New while one is claimable; a tap claims it
 ##   or names the progress) and the chapter story (Btn_Story_On / Off,
 ##   orim_chapter_story; a locked chapter says so).
@@ -41,8 +42,7 @@ const RETIRED=preload("res://scripts/loot/retired_runtime_items523.gd")
 ## out until a pack with them is installed.
 ## Left empty (no picture or rule in the original data here): the 시련의 탑
 ## help (Mission_Tooltip_TrialTower is the 2019 event text), the floor tower
-## art (no original floor picture), the rank class / medal icons, the 오림
-## shop (the original 시즌 상점 window, not wired), bookmarks, share and notices. The 오림의 흔적
+## art (no original floor picture), the rank class / medal icons, bookmarks, share and notices. The 오림의 흔적
 ## Btn_HelpBox opens the original HelpBox_Mission_TracesOrim.
 ## Party dungeons are excluded (user decision 2026-11-12).
 const NamedTree=preload("res://scripts/ui/original_ui/source_main_named_tree.gd")
@@ -137,6 +137,10 @@ var prepared: Array[int]=[]
 var _slide_from: int=-1
 ## The hero popup, made on its first use; null without its scenes.
 var _characters: RefCounted
+## The 시즌 상점, made on its first use; false without its scenes or rows.
+const SceneRecords=preload("res://scripts/ui/original_ui/source_selected_scene_records.gd")
+const SEASON_SHOP="res://scripts/ui/original_ui/source_main_season_shop_window.gd"
+var _season_shop: Variant=null
 ## 시간 충전석 popup open, and the special row's time group it shows (0: all).
 var time_open: bool=false
 var ranking_open: bool=false
@@ -269,6 +273,7 @@ func refresh() -> Dictionary:
 func close() -> void:
 	if _help_box!=null:_help_box.close()
 	if _characters!=null:_characters.close()
+	if _season_shop is RefCounted:_season_shop.close()
 	prepared.clear()
 	_slide_from=-1
 	var previous: Node2D=_scene
@@ -459,6 +464,7 @@ func _stage() -> Dictionary:
 	next.position=LAYOUT_POSITION
 	parent.add_child(next)
 	next.z_index=150
+	if _season_shop_open():_show_page(next,out,false)
 	_scene=next
 	_last_out=out
 	if is_instance_valid(previous) and not previous.is_queued_for_deletion():
@@ -895,7 +901,8 @@ func _orim_spec(world: Node) -> Dictionary:
 	var p: String=P_ORIM
 	var i: String=p+"Nd_OrimInfo_All/"
 	spec[p+"Btn_HelpBox"]={"activate":Callable(self,"_orim_help")}
-	for name: String in ["Btn_Shop","Btn_Back","Fx_Img_BG_Particle","Sp_Light"]:spec[p+name]={"exclude":true}
+	for name: String in ["Btn_Back","Fx_Img_BG_Particle","Sp_Light"]:spec[p+name]={"exclude":true}
+	spec[p+"Btn_Shop"]={"activate":Callable(self,"_open_season_shop")} if _season_shop_offered() else {"exclude":true}
 	spec[p+"Label_Notice"]={"role":"source_text","text":OrimEntry.notice(int(world.dungeon_play.state.get("settings",{}).get("attempts",1)))}
 	# 업적 and the chapter story (orim_achievements / orim_chapter_story).
 	if world.dungeon_play.has_method("orim_achievements"):
@@ -1437,12 +1444,53 @@ func _change_hero() -> Dictionary:
 	hero=-1
 	return _stage()
 
+## 오림의 흔적 Btn_Shop: the original 시즌 상점 over this window. The button is
+## there when the installed packs hold it; its scenes are read on the first tap.
+func _season_shop_offered() -> bool:
+	if _season_shop==null:
+		var hud: Node=_hud.get_ref() if _hud!=null else null
+		if hud==null or hud.get_parent().get("source_shop")==null or Rows.not_installed() or not SceneRecords.present(_pack):_season_shop=false
+	return not _season_shop is bool
+
+func _season_shop_closed() -> void:
+	if is_open():_show_page(_scene,_last_out,true)
+
+## The 시즌 상점 lets through what is under it: of this window only the dark
+## background stays while it is open.
+static func _show_page(scene: Node2D, out: Dictionary, shown: bool) -> void:
+	for suffix: String in ["BG/Nd_Title","ListView_Button",PAGES.orim]:
+		var located: Dictionary=NamedTree.locate(scene,out,suffix)
+		var node: Variant=located.player.source_nodes.get(located.offset) if located.get("ok",false) else null
+		if node is CanvasItem:(node as CanvasItem).visible=shown
+
+func _season_shop_open() -> bool:
+	return _season_shop is RefCounted and _season_shop.is_open()
+
+func _open_season_shop() -> Dictionary:
+	var hud: Node=_hud.get_ref() if _hud!=null else null
+	var parent: Object=_parent.get_ref() if _parent!=null else null
+	if hud==null or not parent is Node or not _season_shop_offered():return _fail("source_season_shop_unavailable")
+	if _season_shop==null:
+		var made: RefCounted=(load(SEASON_SHOP) as Script).new()
+		_season_shop=made if made.configure(_pack,hud).get("ok",false) else false
+		made.closed.connect(Callable(self,"_season_shop_closed"))
+	var opened: Dictionary=_season_shop.open(parent) if _season_shop is RefCounted else _fail("source_season_shop_unavailable")
+	if _season_shop_open():_show_page(_scene,_last_out,false)
+	else:
+		hud.show_message(str(Rows.row("UITextData_Korean",57682).get("Description",""))) # 이용할 수 있는 시즌 상점이 없습니다.
+		refresh()
+	return opened
+
 ## The popup over this window that takes every touch (null: none), and the
 ## back key's step out of it (source_main_hud.close_probability_popup).
 func probability_scene() -> Node2D:
+	if _season_shop_open():return _season_shop.input_scene()
 	return _characters.input_scene() if _characters!=null else null
 
 func close_probability() -> bool:
+	if _season_shop_open():
+		_season_shop._close_requested()
+		return true
 	if _characters==null or not _characters.is_open():return false
 	_characters._close_requested()
 	return true
