@@ -178,8 +178,9 @@ func buff_ran_out(buff: Dictionary) -> void:
 var contract: Dictionary = {}
 
 func start_contract(skill: Dictionary, target: TwilightMonster) -> bool:
-	var rule: Dictionary = reader.contract(int(service.catalog.source523.bindings.skills[str(skill.id)].spell_id))
-	if rule.is_empty() or world.rng.randf() >= float(rule.chance): return false
+	var spell: int = int(service.catalog.source523.bindings.skills[str(skill.id)].spell_id)
+	var rule: Dictionary = reader.contract(spell)
+	if rule.is_empty() or world.rng.randf() >= service.Status.row_chance(service.catalog.source523.level_rows(spell), float(rule.chance), target, world): return false
 	contract = rule.duplicate()
 	contract.merge({"target":weakref(target), "life_id":target.life_id, "remaining":float(rule.seconds)})
 	return true

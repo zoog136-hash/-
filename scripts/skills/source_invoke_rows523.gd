@@ -189,7 +189,7 @@ func expire_spell(buff_id: int) -> int:
 	return spell if timeout else 0
 
 ## The ContractDamageLink of a SpellContract spell, {} for any other. The
-## success chance is SpellHitProbabilityBase (its by-level part has no formula).
+## success chance is SpellHitProbabilityBase, before the level step (level_rows).
 func contract(spell: int) -> Dictionary:
 	var values: Dictionary = {}
 	for entry: Dictionary in _plain(spell): values[str(entry.type.Name)] = int(entry.bonus.Value)

@@ -457,6 +457,13 @@ func magic_mirror() -> void:
 		t.world.mp = 1000
 		t.cast("매직 미러", enemy)
 		return not t.skills.invokes.contract.is_empty())
+	# 41641 SpellHitProbabilityByLevel: 5 %p for each level above the target.
+	enemy.monster_level = int(t.world.level) - 4
+	t.success_rate("매직 미러, 4 levels above", 0.85, 200, func() -> bool:
+		t.skills.invokes.contract = {}
+		t.world.mp = 1000
+		t.cast("매직 미러", enemy)
+		return not t.skills.invokes.contract.is_empty())
 	eventually(func() -> bool:
 		t.world.mp = 1000
 		t.cast("매직 미러", enemy)

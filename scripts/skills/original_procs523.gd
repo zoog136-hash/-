@@ -536,7 +536,9 @@ func _imprison(option: Dictionary, target: TwilightMonster) -> void:
 	var id: String = str(option.record.id)
 	var hold: Dictionary = option.imprison
 	var seconds: float = world.rng.randf_range(float(hold.seconds[0]), float(hold.seconds[1]))
-	if not service.status.apply({"id":id, "status":"stun", "resistance":str(hold.resistance), "status_chance":float(hold.hit), "duration":seconds, "debuff":option.skill.get("debuff", {})}, target, world): return
+	var control: Dictionary = {"id":id, "status":"stun", "resistance":str(hold.resistance), "status_chance":float(hold.hit), "duration":seconds, "debuff":option.skill.get("debuff", {})}
+	control.merge(service.catalog.source523.level_rows(int(hold.spell)))
+	if not service.status.apply(control, target, world): return
 	service.event_counts[option.key + ":held"] = int(service.event_counts.get(option.key + ":held", 0)) + 1
 	var boss: float = float(service.status.rules.get("boss_duration_factor", .35)) if target.is_boss else 1.0
 	_queue.append({"option":option, "slow":{"seconds":float(hold.slow_seconds) * boss, "factor":1.0 - float(hold.slow_percent) / 100.0},

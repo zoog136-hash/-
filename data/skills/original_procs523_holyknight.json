@@ -5,7 +5,7 @@
   "lmref_8a6f583a9b442edd": {
    "name": "매직 미러",
    "rows": "41641 SpellContract; ContractID 44 -> ContractDamageLink 14 (30 %, 30 %, 100-1500), LifeDuration 7, CastRange 8, SpellHitProbabilityBase 650000",
-   "summary": "지정한 대상에게 7초 동안 거울을 겁니다. 그 대상이 주는 피해가 30% 줄고, 줄기 전 피해의 30%(100~1500)를 되돌려 줍니다. 성공 확률 65%. 원본 PC 전용 대상을 몬스터에게 적용.",
+   "summary": "지정한 대상에게 7초 동안 거울을 겁니다. 그 대상이 주는 피해가 30% 줄고, 줄기 전 피해의 30%(100~1500)를 되돌려 줍니다. 성공 확률 65%, 대상보다 레벨이 1 높거나 낮을 때마다 5%p씩 오르내립니다(20~99%). 원본 PC 전용 대상을 몬스터에게 적용.",
    "needs_rows": true,
    "keeps_proc": true,
    "drop": ["counter_chance", "counter_multiplier", "counter_kinds", "counter_evades", "counter_heal", "counter_heal_chance", "reference_counter_once", "stats"],
