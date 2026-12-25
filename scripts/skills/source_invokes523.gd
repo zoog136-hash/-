@@ -23,6 +23,13 @@ var reader: RefCounted:
 var _by_kind: Dictionary = {}
 var _kinds_of: Dictionary = {}
 var _version: int = -1
+## The lists of the buffs worn lately under one learning state, level and weapon:
+## a proc's buff that comes and goes in a fight finds its list again.
+var _lists: Dictionary = {}
+var _lists_of: Array = []
+const LISTS_KEPT := 16
+## Lists made from the rows (test counter).
+var list_builds: int = 0
 var _upkeep: Dictionary = {}
 ## Options whose effect the running hit shows, and the hit's target.
 var fired: Array[int] = []
@@ -78,41 +85,63 @@ func _refresh() -> void:
 	# read by the hit anyway: its rebuild is what makes this list again.
 	service.hit_stats()
 	if _version == service.hit_stats_version: return
+	var known: int = _version
 	_version = service.hit_stats_version
-	var catalog = service.catalog
+	var owner: RefCounted = service
+	var catalog = owner.catalog
 	var passive: Array = catalog.approx_invoke_list()
-	_kinds_of = {}
-	var entries: Array = passive.duplicate()
-	for name: String in world.active_skill_buffs:
-		var buff: Dictionary = world.active_skill_buffs[name]
+	var worn: Array = [] # skill id, whether it can be used, its BuffClass IDs
+	for name: String in owner.world.active_skill_buffs:
+		var buff: Dictionary = owner.world.active_skill_buffs[name]
 		var id: String = str(buff.get("skill_id", ""))
 		if id.is_empty(): continue
 		var ids: Array = [int(buff.invoke_buff)] if buff.has("invoke_buff") else _skill_buffs(id, name)
+		if ids.is_empty(): continue
 		# A cast buff waits while its skill cannot be used (weapon, level, prerequisite).
-		var usable: bool = buff.has("invoke_buff") or ids.is_empty() or catalog.enabled(catalog.record_for(id))
-		for buff_id: int in ids:
+		worn.append([id, buff.has("invoke_buff") or catalog.enabled(catalog.record_for(id)), ids])
+	var weapon: int = catalog.source_weapon_type_id()
+	# The passives' own list is made with the stat index; the signature holds the
+	# learned skills, the level and the weapon.
+	var state: Array = [catalog.stat_rebuild_count, catalog.stat_signature, passive.size(), int(owner.world.level), weapon, owner.Catalog.SOURCE523.SOURCE_ROWS.cache_generation()]
+	if known < 0 or state != _lists_of:
+		_lists_of = state
+		_lists.clear()
+	if not _lists.has(worn):
+		if _lists.size() >= LISTS_KEPT: _lists.clear()
+		_lists[worn] = _make_lists(passive, worn, weapon)
+	_kinds_of = _lists[worn][0]
+	_by_kind = _lists[worn][1]
+
+func _make_lists(passive: Array, worn: Array, weapon: int) -> Array:
+	list_builds += 1
+	var catalog = service.catalog
+	var kinds_of: Dictionary = {}
+	var entries: Array = passive.duplicate()
+	for row: Array in worn:
+		for buff_id: int in row[2]:
 			var rows: Array = reader.buff_invokes(buff_id)
-			for invoke: Dictionary in rows: _kinds_of.get_or_add(id, {})[str(invoke.kind)] = true
-			if not usable: continue
-			for invoke: Dictionary in catalog.source523.approx_level_rows(rows, int(world.level), catalog.source_weapon_type_id(), []): entries.append(invoke.merged({"skill_id":id}))
+			for invoke: Dictionary in rows: kinds_of.get_or_add(row[0], {})[str(invoke.kind)] = true
+			if not row[1]: continue
+			for invoke: Dictionary in catalog.source523.approx_level_rows(rows, int(world.level), weapon, []): entries.append(invoke.merged({"skill_id":row[0]}))
 	# A non-overlap BuffGroup keeps its highest priority, buffs and passives together.
 	var best: Dictionary = {}
 	for invoke: Dictionary in entries:
 		var group: Dictionary = invoke.get("group", {})
 		if not group.is_empty() and not bool(group.overlap): best[int(group.id)] = maxi(int(best.get(int(group.id), 0)), int(group.priority))
-	_by_kind = {}
+	var by_kind: Dictionary = {}
 	for invoke: Dictionary in entries:
 		var group: Dictionary = invoke.get("group", {})
 		if not group.is_empty() and not bool(group.overlap) and int(group.priority) < int(best[int(group.id)]): continue
-		if not _by_kind.has(str(invoke.kind)): _by_kind[str(invoke.kind)] = []
-		_by_kind[str(invoke.kind)].append(invoke)
+		if not by_kind.has(str(invoke.kind)): by_kind[str(invoke.kind)] = []
+		by_kind[str(invoke.kind)].append(invoke)
 	# A skill with one option for PCs (TargetKind 52) and one for the others
 	# keeps them apart; a lone PC option also hits monsters (decision 2026-11-16).
 	var kinds: Dictionary = {}
-	for invoke: Dictionary in _by_kind.get("spell", []): kinds.get_or_add(str(invoke.skill_id), {})[int(invoke.target_kind) == PLAYERS_ONLY] = true
-	for index: int in _by_kind.get("spell", []).size():
-		var invoke: Dictionary = _by_kind.spell[index]
-		if kinds[str(invoke.skill_id)].size() == 2: _by_kind.spell[index] = invoke.merged({"against_player":int(invoke.target_kind) == PLAYERS_ONLY})
+	for invoke: Dictionary in by_kind.get("spell", []): kinds.get_or_add(str(invoke.skill_id), {})[int(invoke.target_kind) == PLAYERS_ONLY] = true
+	for index: int in by_kind.get("spell", []).size():
+		var invoke: Dictionary = by_kind.spell[index]
+		if kinds[str(invoke.skill_id)].size() == 2: by_kind.spell[index] = invoke.merged({"against_player":int(invoke.target_kind) == PLAYERS_ONLY})
+	return [kinds_of, by_kind]
 
 ## BuffClass IDs of a skill's own buff, after the owned tiers replaced the
 ## spell (99841 → 55494 → 55514). Skills run by original_procs523 have theirs.
@@ -131,6 +160,7 @@ func current_spell(id: String) -> int:
 	# 그랜드 마스터: 카운터 replaces each of 99841, 55494 and 55514.
 	var transforms: Dictionary = source.source_transforms(service.catalog.possible_owned_records())
 	for _step: int in 8:
+		if not transforms.has(spell): break
 		var owned: Array = transforms.get(spell, []).filter(func(entry: Dictionary) -> bool: return service.progression._owns(str(entry.skill)))
 		if owned.is_empty(): break
 		var further: Array = owned.filter(func(entry: Dictionary) -> bool: return transforms.get(int(entry.to), []).any(func(next: Dictionary) -> bool: return service.progression._owns(str(next.skill))))
@@ -470,7 +500,7 @@ func victims(owner: String, node: Dictionary, target: TwilightMonster) -> Array[
 	return result
 
 func _show_row(node: Dictionary) -> void:
-	if node.has("effect_spell"): service.show_row_effect(service.Catalog.SOURCE523.SOURCE_ROWS.row("SpellClass", int(node.effect_spell)), world.player.global_position)
+	if node.has("effect_spell"): service.show_row_effect(service._effect_row(int(node.effect_spell)), world.player.global_position)
 
 # --- what stays ------------------------------------------------------------
 

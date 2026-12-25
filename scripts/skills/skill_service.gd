@@ -3000,11 +3000,27 @@ func show_row_effect(row: Dictionary, point: Vector2, stages: Array = ["cast", "
 			var key: String = "row_effect:%d:%s" % [int(row.ID), stage]
 			event_counts[key] = int(event_counts.get(key, 0)) + 1
 
+## SpellClass rows an effect is drawn with, read once (never written to): a proc
+## shows the same one at every hit.
+var _effect_rows: Dictionary[int, Dictionary] = {}
+var _effect_rows_generation: int = -1
+func _effect_row(spell: int) -> Dictionary:
+	var source: GDScript = Catalog.SOURCE523.SOURCE_ROWS
+	if _effect_rows_generation != source.cache_generation():
+		_effect_rows.clear()
+		_effect_rows_generation = source.cache_generation()
+	if not _effect_rows.has(spell):
+		var row: Dictionary = source.row("SpellClass", spell)
+		if row.is_empty(): return row
+		if _effect_rows.size() >= 64: _effect_rows.clear()
+		_effect_rows[spell] = row
+	return _effect_rows[spell]
+
 ## The record an effect of this child is drawn with: its own SpellClass row when
 ## that one selects sprites (쇼크 스턴(베테랑) 55344: 20599).
 func _child_effect_record(record: Dictionary, child: Dictionary) -> Dictionary:
 	# A replaced cast (approx_transform) without a row here shows the replacing one.
-	var row: Dictionary = Catalog.SOURCE523.SOURCE_ROWS.row("SpellClass", int(child.effect_spell)) if child.has("effect_spell") else (catalog._resolved_reference(record).get("source523_effect_row", {}) if record.has("id") else {})
+	var row: Dictionary = _effect_row(int(child.effect_spell)) if child.has("effect_spell") else (catalog._resolved_reference(record).get("source523_effect_row", {}) if record.has("id") else {})
 	if row.is_empty(): return record
 	var shown: Dictionary = record.duplicate(false)
 	shown["source523_effect_row"] = row
@@ -3197,11 +3213,13 @@ func on_evaded(attacker: TwilightMonster, missed_kind: String = "") -> void:
 		break
 	for name: String in world.active_skill_buffs:
 		var base := catalog.record_for(name)
-		if base.is_empty() or not catalog.enabled(base): continue
+		if base.is_empty(): continue
+		# Almost none has one, so that is asked before the full enabled() check.
 		var skill := catalog._resolved_reference(base) # copied below when it fires
 		var config: Dictionary = skill.get("evade_proc", {})
+		if config.is_empty() or not catalog.enabled(base): continue
 		if invokes.buff_has(str(base.id), "evade_spell"): continue # its original Evade_Spell ran above
-		if not config.is_empty() and world.rng.randf() < float(config.get("chance", 0)):
+		if world.rng.randf() < float(config.get("chance", 0)):
 			var proc := skill.duplicate(true)
 			proc["power"] = int(config.get("power", 25))
 			proc_depth += 1
@@ -3238,7 +3256,10 @@ func counter(attacker: TwilightMonster, kind: String, amount: int) -> bool:
 	var original: Dictionary = invokes.best_counter(attacker, kind)
 	for name: String in world.active_skill_buffs:
 		var base := catalog.record_for(name)
-		if base.is_empty() or base.mode != "counter" or not catalog.enabled(base): continue
+		if base.is_empty() or base.mode != "counter": continue
+		# 카운터 매직's own pierce shows a sprite, so it still comes after enabled().
+		if str(base.id) != invokes.COUNTER_MAGIC and (invokes.buff_has(str(base.id), "counter") or invokes.buff_has(str(base.id), "illusion")): continue
+		if not catalog.enabled(base): continue
 		if invokes.pierces_counter_magic(str(base.id)): continue
 		if invokes.buff_has(str(base.id), "counter") or invokes.buff_has(str(base.id), "illusion"): continue
 		# Only read here: the deep copy of resolve() waits until one answers.
