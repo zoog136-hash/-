@@ -13,6 +13,12 @@ extends RefCounted
 ## (warehouse_batch.gd) after one confirmation; locked rows stay, and it stops
 ## at the first row the world refuses (weight, storage rule): TWILIGHT 근사
 ## (one confirmation for the batch).
+## Only the lines in view are drawn, as in the merchant window
+## (source_main_store_window): 300 kinds on both sides built 19,000 nodes and
+## took seconds at every opening, tab change and move. A scroll draws what it
+## reveals inside its own event. Unlike there, a line out of view is freed and
+## nothing is kept for the next opening (memory). Tab changes and refreshes
+## redraw only the lines whose content differs.
 ## Left out (no rule here): the 1 / 10 / 100 / 직접 입력
 ## batch buttons, 자동 보관 and its settings, the cart (weight / cost), list
 ## mode, 이동 / 정렬, help, tooltips and every effect layer.
@@ -38,6 +44,8 @@ const SET_SLOTS: Array[String]=["Slot_1","Slot_2","Slot_3","Slot_4"]
 ## inventory, refine and enchant windows' rule).
 const ROW_PITCH: float=76.0
 const ROW_TAIL: float=40.0
+## Lines drawn above and below the view.
+const SPARE_LINES: int=1
 ## Storage_Inventory's SlotSet sits one unit right of the 창고 grid's.
 const BAG_ROW_SHIFT=Vector2(1.0,0.0)
 const BATCH_BUTTON_SPACING: float=224.0
@@ -57,6 +65,14 @@ var _scrollers: Dictionary={"bag":Scroller.new(),"store":Scroller.new()}
 var _rows: Dictionary={"bag":[],"store":[]}
 var _batch_active: bool=false
 var _last_out: Dictionary={}
+## side -> {line: {scene, out, key}}: the Inventory_Slot_Set lines now drawn.
+var _drawn: Dictionary={"bag":{},"store":{}}
+## The place of line 0 and the view's height in each list's content.
+var _origin: Dictionary={"bag":Vector2.ZERO,"store":Vector2.ZERO}
+var _view: Dictionary={"bag":0.0,"store":0.0}
+## The line the finger went down on: it is not freed before the finger is up.
+var _pressed_line: Dictionary={"bag":-1,"store":-1}
+var _failure_logged: bool=false
 var last_result: Dictionary={}
 
 ## Drag scrolling of one original ScrollView whose first line is extended by
@@ -73,8 +89,14 @@ class Scroller extends RefCounted:
 		content=list_content
 		if not is_instance_valid(content):return
 		top=content.position.y
+		resize(row_offset,lines)
+
+	## The end of the list for `lines` lines, drawn or not. A shorter list pulls
+	## the content back to its end.
+	func resize(row_offset: float, lines: int) -> void:
 		bottom=minf(top,-(row_offset+ROW_PITCH*float(lines-1)+ROW_TAIL))
-		if y!=null:content.position.y=clampf(float(y),bottom,top)
+		if y==null:return
+		content.position.y=clampf(float(y),bottom,top)
 
 	func keep() -> void:
 		if is_instance_valid(content):y=content.position.y
@@ -116,17 +138,22 @@ func open(parent: Node, screen: Object) -> Dictionary:
 	_screen=weakref(screen)
 	_tabs={"bag":"all","store":"all"}
 	for scroller: Scroller in _scrollers.values():scroller.y=null
+	_pressed_line={"bag":-1,"store":-1}
+	_failure_logged=false
 	return _stage()
 
 func refresh() -> Dictionary:
 	if not is_open() or _batch_active:return {"ok":true,"handled":false}
-	for scroller: Scroller in _scrollers.values():scroller.keep()
-	return _stage()
+	return _update(["bag","store"])
 
 func close() -> void:
 	var previous: Node2D=_scene
 	_scene=null
 	for scroller: Scroller in _scrollers.values():scroller.content=null
+	_pressed_line={"bag":-1,"store":-1}
+	_drawn={"bag":{},"store":{}}
+	_last_out={}
+	_rows={"bag":[],"store":[]}
 	if is_instance_valid(previous) and not previous.is_queued_for_deletion():
 		previous.hide()
 		previous.queue_free()
@@ -225,10 +252,11 @@ func _stage() -> Dictionary:
 			spec[p+"Tab/"+TAB_NODES[tab_name]+"_On"]={"visible":on}
 			spec[p+"Tab/"+TAB_NODES[tab_name]+"_Off"]={"visible":not on,"activate":Callable(self,"_set_tab").bind(side,tab_name)}
 		spec[p+"Nd_Number/Label_Count"]={"role":"source_text","text":_count_text(side)}
-		spec[p+"ScrollView"]={"role":"source_scroll","input":Callable(_scrollers[side],"input")}
-	# The 창고 grid's own first line; the 소지품 grid gets its lines below.
-	spec.merge(_row_spec("store",0,P_STORE+"ScrollView/SlotSet/Nd_Slot/"),true)
+		spec[p+"ScrollView"]={"role":"source_scroll","input":Callable(self,"_list_input").bind(side)}
+	# The 창고 grid's own first line only gives the place: every line, the first
+	# too, is drawn below from the same rows.
 	for name: String in ["Nd_Slot/Fx_Slot_UnLock","Nd_Slot_Extension","Nd_Slot_Extension_Lock"]:spec[P_STORE+"ScrollView/SlotSet/"+name]={"exclude":true}
+	for slot: String in SET_SLOTS:spec[P_STORE+"ScrollView/SlotSet/Nd_Slot/"+slot]={"exclude":true}
 	var out: Dictionary={}
 	var built: Dictionary=_tree.scene_of(ROOT,spec,out)
 	if not built.get("ok",false):
@@ -249,71 +277,178 @@ func _stage() -> Dictionary:
 		last_result=_fail("source_storage_window_slot_rows_missing")
 		return last_result
 	var row_position: Vector2=_offset_in(first,store_content)
-	var pictures: int=0
-	for index: int in range(SET_SLOTS.size()):
-		_forward(next,out,P_STORE+"ScrollView/SlotSet/Nd_Slot/"+SET_SLOTS[index]+"/Btn",_scrollers.store)
-		if index<_rows.store.size() and _picture(next,out,P_STORE+"ScrollView/SlotSet/Nd_Slot/"+SET_SLOTS[index]+"/Sp_IconSample",_record(_rows.store[index],"store"),str(_rows.store[index].get("name",""))):pictures+=1
-	var added: Dictionary=_add_lines("store",store_content,row_position,1)
-	if added.get("ok",false):added=_add_lines("bag",bag_content,row_position+BAG_ROW_SHIFT,0)
-	if not added.get("ok",false):
-		next.free()
-		last_result=added
-		return added
-	pictures+=int(added.get("pictures",0))
+	_origin={"bag":row_position+BAG_ROW_SHIFT,"store":row_position}
 	var previous: Node2D=_scene
 	next.position=LAYOUT_POSITION
 	parent.add_child(next)
 	next.z_index=150
 	_scene=next
 	_last_out=out
+	_drawn={"bag":{},"store":{}}
 	for side: String in ["bag","store"]:
 		_input_below_content(next,out,(P_BAG if side=="bag" else P_STORE)+"ScrollView")
 		var content: Variant=bag_content if side=="bag" else store_content
-		(_scrollers[side] as Scroller).bind(content,row_position.y,_lines(side))
+		_view[side]=float(_node(next,out,(P_BAG if side=="bag" else P_STORE)+"ScrollView").get_meta("source_size")[1])
+		(_scrollers[side] as Scroller).bind(content,_origin.store.y,_lines(side))
 	if is_instance_valid(previous) and not previous.is_queued_for_deletion():
 		previous.hide()
 		previous.queue_free()
+	for side: String in ["bag","store"]:
+		var drawn: Dictionary=_ensure_lines(side)
+		if not drawn.get("ok",false):
+			close()
+			last_result=drawn
+			return drawn
+	return _report()
+
+func _report() -> Dictionary:
+	var pictures: int=0
+	for side: String in ["bag","store"]:
+		for line: int in _drawn[side]:pictures+=int(_drawn[side][line].pictures)
 	last_result={"ok":true,"handled":true,"member":ROOT,"bag_rows":_rows.bag.size(),"store_rows":_rows.store.size(),"pictures":pictures,"bag_tab":_tabs.bag,"store_tab":_tabs.store}
 	return last_result
+
+## New rows for `sides` in the open window: the lines in view that show
+## something else now, the count and the tab marks. The list keeps its place.
+## If a line cannot be built, that side stays whole as it was, rows, tab and
+## all: what a player sees and taps still belongs together, and the world asks
+## its own state again at every move.
+func _update(sides: Array) -> Dictionary:
+	for side: String in sides:
+		var p: String=P_BAG if side=="bag" else P_STORE
+		var scroller: Scroller=_scrollers[side]
+		if not is_instance_valid(scroller.content):return _fail("source_storage_window_slot_rows_missing")
+		var before: Array=_rows[side]
+		_rows[side]=_side_rows(side)
+		scroller.keep()
+		scroller.resize(_origin.store.y,_lines(side))
+		var drawn: Dictionary=_ensure_lines(side,true)
+		if not drawn.get("ok",false):
+			_rows[side]=before
+			scroller.resize(_origin.store.y,_lines(side))
+			return drawn
+		_set_node_text(p+"Nd_Number/Label_Count",_count_text(side))
+		for tab_name: String in (BAG_TABS if side=="bag" else STORE_TABS):
+			_set_node_visible(p+"Tab/"+TAB_NODES[tab_name]+"_On",_tabs[side]==tab_name)
+			_set_node_visible(p+"Tab/"+TAB_NODES[tab_name]+"_Off",_tabs[side]!=tab_name)
+	return _report()
+
+func _set_node_text(suffix: String, text: String) -> void:
+	var located: Dictionary=NamedTree.locate(_scene,_last_out,suffix)
+	if located.get("ok",false):located.player.set_bound_text(located.offset,text)
+
+func _set_node_visible(suffix: String, shown: bool) -> void:
+	var located: Dictionary=NamedTree.locate(_scene,_last_out,suffix)
+	if located.get("ok",false):located.player.set_bound_visible(located.offset,shown)
 
 func _lines(side: String) -> int:
 	return maxi(1,ceili(float((_rows[side] as Array).size())/float(SET_SLOTS.size())))
 
-## Adds Inventory_Slot_Set lines `from`.. of one side under its list content.
-func _add_lines(side: String, content: Node2D, first_position: Vector2, from: int) -> Dictionary:
-	var pictures: int=0
-	var listing: Array=_rows[side]
-	for line: int in range(from,_lines(side)):
-		var row_out: Dictionary={}
-		var spec: Dictionary=_row_spec(side,line,"Nd_Slot/")
-		for name: String in ["Nd_Slot/Fx_Slot_UnLock","Nd_Slot_Extension","Nd_Slot_Extension_Lock"]:spec[name]={"exclude":true}
-		var built: Dictionary=_tree.scene_of(SET,spec,row_out)
-		if not built.get("ok",false):return built
-		var scene: Node2D=built.scene
-		scene.position=first_position+Vector2(0.0,ROW_PITCH*float(line))
-		content.add_child(scene)
-		for index: int in range(SET_SLOTS.size()):
-			_forward(scene,row_out,"Nd_Slot/"+SET_SLOTS[index]+"/Btn",_scrollers[side])
-			var at: int=line*SET_SLOTS.size()+index
-			if at<listing.size() and _picture(scene,row_out,"Nd_Slot/"+SET_SLOTS[index]+"/Sp_IconSample",_record(listing[at],side),str(listing[at].get("name",""))):pictures+=1
-	return {"ok":true,"pictures":pictures}
+## A drag or wheel, then the lines it reveals: before anything is drawn.
+func _list_input(event: InputEvent, side: String) -> void:
+	var scroller: Scroller=_scrollers[side]
+	if event is InputEventScreenTouch or event is InputEventMouseButton and event.button_index==MOUSE_BUTTON_LEFT:
+		_pressed_line[side]=-1
+		if event.pressed and is_instance_valid(scroller.content):
+			var at: float=(scroller.content.get_global_transform_with_canvas().affine_inverse()*event.position).y
+			_pressed_line[side]=roundi((at-float(_origin[side].y))/ROW_PITCH)
+	scroller.input(event)
+	_ensure_lines(side)
 
-## Spec of one Inventory_Slot_Set line (four slots from `line`*4).
-func _row_spec(side: String, line: int, prefix: String) -> Dictionary:
-	var spec: Dictionary={}
+## [first, end) of the lines in view. The content's origin is the list's lower
+## edge; line 0 stands at _origin.
+func _shown_lines(side: String) -> Vector2i:
+	var content: Node2D=(_scrollers[side] as Scroller).content
+	var first_at: float=content.position.y+float(_origin[side].y)
+	var first: int=floori((-float(_view[side])-ROW_PITCH*0.5-first_at)/ROW_PITCH)-SPARE_LINES
+	var end: int=ceili((ROW_PITCH*0.5-first_at)/ROW_PITCH)+SPARE_LINES
+	return Vector2i(clampi(first,0,_lines(side)),clampi(end,0,_lines(side)))
+
+## Draws the lines in view and frees the others. `compare`: the rows may have
+## changed, so a drawn line that shows something else is drawn again. A line
+## under the finger stays until the finger is up.
+## New lines are built before the old ones go. If one cannot be built, a scroll
+## leaves that place empty and tries again with its next event; with `compare`
+## every old line stays as it was.
+func _ensure_lines(side: String, compare: bool=false) -> Dictionary:
+	var scroller: Scroller=_scrollers[side]
+	if not is_instance_valid(scroller.content):return {"ok":true}
+	var shown: Vector2i=_shown_lines(side)
+	var drawn: Dictionary=_drawn[side]
+	var wanted: Array=range(shown.x,shown.y)
+	var held: int=_pressed_line[side]
+	if drawn.has(held) and not wanted.has(held) and held<_lines(side):wanted.append(held)
+	var fresh: Dictionary={}
+	var failed: Dictionary={"ok":true}
+	for line: int in wanted:
+		if drawn.has(line) and not compare:continue
+		var data: Array=_line_data(side,line)
+		var key: int=hash(data)
+		if drawn.has(line) and int(drawn[line].key)==key:continue
+		var built: Dictionary=_draw_line(side,line,data)
+		if built.get("ok",false):
+			built.key=key
+			fresh[line]=built
+			continue
+		failed=built
+		if compare:
+			for made: Dictionary in fresh.values():_free_line(made)
+			return _line_failed(side,line,failed)
+	for line: int in drawn.keys():
+		if fresh.has(line) or not wanted.has(line):
+			_free_line(drawn[line])
+			drawn.erase(line)
+	drawn.merge(fresh)
+	return failed if failed.ok else _line_failed(side,-1,failed)
+
+## Kept in last_result, and once per opening in the log.
+func _line_failed(side: String, line: int, problem: Dictionary) -> Dictionary:
+	last_result=problem.merged({"ok":false,"side":side,"line":line},true)
+	if not _failure_logged:
+		_failure_logged=true
+		print("WAREHOUSE_LINE_FAILED ",JSON.stringify(last_result))
+	return last_result
+
+## Everything line `line` is drawn from: each slot's row and record.
+func _line_data(side: String, line: int) -> Array:
 	var listing: Array=_rows[side]
-	for index: int in range(SET_SLOTS.size()):
-		var key: String=prefix+SET_SLOTS[index]+"/"
+	var data: Array=[]
+	for index: int in SET_SLOTS.size():
 		var at: int=line*SET_SLOTS.size()+index
-		var row: Dictionary=listing[at] if at<listing.size() else {}
+		data.append([listing[at],_record(listing[at],side)] if at<listing.size() else [])
+	return data
+
+func _draw_line(side: String, line: int, data: Array) -> Dictionary:
+	var row_out: Dictionary={}
+	var spec: Dictionary={}
+	for name: String in ["Nd_Slot/Fx_Slot_UnLock","Nd_Slot_Extension","Nd_Slot_Extension_Lock"]:spec[name]={"exclude":true}
+	for index: int in SET_SLOTS.size():
+		var key: String="Nd_Slot/"+SET_SLOTS[index]+"/"
+		var row: Dictionary=data[index][0] if not data[index].is_empty() else {}
 		spec[key+"Sp_IconSample"]={"role":"source_asset_slot","visible":false}
 		spec[key+"Sp_Select"]={"visible":false}
 		# Icn_Slot_Equip.png, the bag's own worn mark (source_main_inventory_markers).
 		spec[key+"Sp_Left_Top"]={"visible":bool(row.get("worn",false))}
 		var text: String=amount_text(row) if not row.is_empty() else ""
 		spec[key+"Text_Amount"]={"role":"source_text","text":text,"visible":not text.is_empty()}
-		spec[key+"Btn"]={"activate":Callable(self,"_slot_pressed").bind(side,at)}
-	return spec
+		spec[key+"Btn"]={"activate":Callable(self,"_slot_pressed").bind(side,line*SET_SLOTS.size()+index)}
+	var built: Dictionary=_tree.scene_of(SET,spec,row_out)
+	if not built.get("ok",false):return built
+	var scene: Node2D=built.scene
+	scene.position=_origin[side]+Vector2(0.0,ROW_PITCH*float(line))
+	(_scrollers[side] as Scroller).content.add_child(scene)
+	var pictures: int=0
+	for index: int in SET_SLOTS.size():
+		var key: String="Nd_Slot/"+SET_SLOTS[index]+"/"
+		_forward(scene,row_out,key+"Btn",Callable(self,"_list_input").bind(side))
+		if not data[index].is_empty() and _picture(scene,row_out,key+"Sp_IconSample",data[index][1],str(data[index][0].get("name",""))):pictures+=1
+	return {"ok":true,"scene":scene,"out":row_out,"pictures":pictures}
+
+## Out of the window at once, freed after the event that caused it.
+static func _free_line(entry: Dictionary) -> void:
+	if not is_instance_valid(entry.scene):return
+	entry.scene.hide()
+	entry.scene.queue_free()
 
 func _node(root: Node2D, out: Dictionary, suffix: String) -> Variant:
 	var located: Dictionary=NamedTree.locate(root,out,suffix)
@@ -350,15 +485,15 @@ static func _input_below_content(root: Node2D, out: Dictionary, suffix: String) 
 	var area: Variant=scroll.input_control() if is_instance_valid(scroll) else null
 	if area is Control and area.get_parent()==scroll:scroll.move_child(area,0)
 
-func _forward(root: Node2D, out: Dictionary, suffix: String, scroller: Scroller) -> void:
+func _forward(root: Node2D, out: Dictionary, suffix: String, input: Callable) -> void:
 	var node: Variant=_node(root,out,suffix)
 	var button: Variant=node.get_meta("source_button",null) if is_instance_valid(node) and node.has_meta("source_button") else null
 	var area: Variant=button.get("_input_area") if is_instance_valid(button) else null
 	if area is Control:
 		# The native router consumes screen touches before GUI input. Forward
 		# that same gesture so a drag scrolls and the next tap starts cleanly.
-		button.set_meta("source_drag_forward",Callable(scroller,"input"))
-		preload("res://scripts/ui/original_ui/source_button_router.gd").connect_list_input(area,scroller.input)
+		button.set_meta("source_drag_forward",input)
+		preload("res://scripts/ui/original_ui/source_button_router.gd").connect_list_input(area,input)
 
 ## The item picture the existing image owner resolves; none -> the slot stays empty.
 func _picture(root: Node2D, out: Dictionary, suffix: String, record: Dictionary, title: String) -> bool:
@@ -382,10 +517,19 @@ func _slot_pressed(side: String, index: int) -> Dictionary:
 	return {"ok":true,"requested":"deposit" if side=="bag" else "withdraw","reference":reference}
 
 func _set_tab(side: String, tab_name: String) -> Dictionary:
+	var before: String=_tabs[side]
 	_tabs[side]=tab_name
-	(_scrollers[side] as Scroller).y=null
-	(_scrollers[("store" if side=="bag" else "bag")] as Scroller).keep()
-	return _stage()
+	# A finger still down on this side belongs to the list before.
+	_pressed_line[side]=-1
+	var scroller: Scroller=_scrollers[side]
+	# The other list keeps its place; this one starts at its top.
+	var place: float=scroller.content.position.y if is_instance_valid(scroller.content) else 0.0
+	if is_instance_valid(scroller.content):scroller.content.position.y=scroller.top
+	var result: Dictionary=_update([side])
+	if not result.get("ok",false):
+		_tabs[side]=before
+		if is_instance_valid(scroller.content):scroller.content.position.y=place
+	return result
 
 ## ConstantData #54841 AccountStorageMaxCount. The warehouse guide's
 ## 일괄 찾기 selects the top 40 rows, not 40 units. Capture that same
