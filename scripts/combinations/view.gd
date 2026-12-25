@@ -8,6 +8,11 @@ const T_APPLY=["UITextData_Korean",49394,"조합 적용"]
 const T_APPLIED=["UITextData_Korean",49404,"조합 적용 중"]
 const T_ASK=["UITextData_Korean",49324,"{0} 조합을 적용 하시겠습니까?"]
 const T_DONE=["UITextData_Korean",49334,"{0} 조합 효과가 적용됩니다."]
+## UIStaticTextData of the original 조합 page (CharacterInfo_EquipSlotSet_E,
+## Nd_Help lines 1 and 4, and CharacterInfo_List_Combi), one line each here.
+const HELP="특정 조합의 변신, 마법인형, 아이템을 보유 중일 때, 조합 조건을 만족할 수 있습니다. 카드와 장비는 소모되지 않습니다."
+const CHOOSE="조건을 만족한 조합 중 하나를 선택하여 효과를 적용받을 수 있습니다."
+const APPLYING="적용중"
 const T_RELEASED=["UITextData_Korean",49344,"{0} 조합 효과가 해제되었습니다."]
 var hud: Node
 var runtime: RefCounted
@@ -41,7 +46,7 @@ func configure(controller: Node) -> void:
 	hud=controller;runtime=hud.get_parent().combinations
 	name="CombinationSelectionView";size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	add_theme_constant_override("separation",8)
-	var help: Label=UI.label("가지고 있는 변신·마법인형 카드와 장비로 조합 효과를 얻습니다. 카드와 장비는 소모되지 않습니다.",13,UI.MUTED)
+	var help: Label=UI.label(HELP,13,UI.MUTED)
 	help.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART;add_child(help)
 	# The combinations are read from the installed pack; choosing a file by
 	# hand is a developer tool.
@@ -58,12 +63,12 @@ func configure(controller: Node) -> void:
 	refresh()
 func refresh() -> void:
 	_snapshot=runtime.snapshot();entries.clear()
-	status.text="한 번에 한 조합만 적용됩니다."
+	status.text=CHOOSE
 	if not runtime.problem.is_empty():status.text=runtime.problem if BuildFlags.developer_ui() else Texts.IDENTITY.unavailable()
 	if runtime.save_blocked:status.text="조합 기록을 확인할 수 없어 지금은 바꿀 수 없습니다."
 	var selected_index: int=-1
 	for row: Dictionary in _snapshot:
-		var text: String=str(row.name)+(" · 적용 중" if row.active else " · 적용 대기 (조건 부족)" if row.selected else " · 적용 가능" if row.status.ok else " · 조건 부족")
+		var text: String=str(row.name)+(" · "+APPLYING if row.active else " · 적용 대기 (조건 부족)" if row.selected else " · 적용 가능" if row.status.ok else " · 조건 부족")
 		var index: int=entries.add_item(text);entries.set_item_metadata(index,int(row.id))
 		if int(row.id)==chosen:selected_index=index
 	if selected_index<0 and not _snapshot.is_empty():selected_index=0
