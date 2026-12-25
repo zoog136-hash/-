@@ -214,10 +214,33 @@ static func world_fields(world: Node) -> Dictionary:
 	if field is Object and is_instance_valid(field):
 		var chunks: Variant = (field as Object).get("chunk_table")
 		if chunks is Dictionary: fields["field_chunks"] = (chunks as Dictionary).size()
+	fields.merge(owned_rows(world))
 	# Critical effects: struck / spawned / undrawn / screen samples (phone report).
 	if world.has_method("critical_fields"): fields.merge(world.critical_fields(), true)
 	var hud: Variant = world.get("hud")
 	if hud is Object and is_instance_valid(hud): fields["ain_hud"] = ain_hud_field(hud)
+	return fields
+
+## How many rows the bag and the use journals hold: actions that copy or check
+## all of them get slower with them. Counts only, no row is read.
+## use_rows: stacks used since the save was loaded (loading drops most of them);
+## journal_rows: the other journals of consumable_service.gd.
+const JOURNALS: Array[String] = ["source_native_stack_merges", "source_native_stack_partitions", "source_alchemy_item_uses",
+	"source_quest_craft_receipts", "source_monsterbook_grants", "source_skill_book_receipts", "quest_equipment_receipts"]
+
+static func owned_rows(world: Node) -> Dictionary:
+	var fields: Dictionary = {}
+	var items: Variant = world.get("item_instances")
+	if items is Dictionary: fields["bag_rows"] = (items as Dictionary).size()
+	var service: Variant = world.get("consumable_service")
+	if not service is Object or not is_instance_valid(service): return fields
+	var uses: Variant = (service as Object).get("source_native_stack_uses")
+	if uses is Dictionary: fields["use_rows"] = (uses as Dictionary).size()
+	var rows: int = 0
+	for name: String in JOURNALS:
+		var journal: Variant = (service as Object).get(name)
+		if journal is Dictionary or journal is Array: rows += journal.size()
+	fields["journal_rows"] = rows
 	return fields
 
 ## The original HUD 아인하사드 slot (Hud_EinSlot) build result for the phone
