@@ -411,6 +411,12 @@ const CODE_EXTERNAL_TEXTURE_NODES := {
 	"UI/Shop/Shop_List_Slot.csb":[10376,11964],
 	# Original weapon icons (source_main_mastery_window): MasteryWeaponType.AssetID.
 	"UI/Mastery/Mastery_List_Weapon.csb":[3640],
+	# The authored gold coin beside each cost is a sample of Currency.AssetID.
+	"UI/Mastery/Mastery_All.csb":[15764,13980,11236,4112,1116],
+	# 작위: SubTitle.BadgeIconID, MainTitle.SymbolID and the donated currency.
+	"UI/Title/Title_List_Badge.csb":[680],
+	"UI/Title/Title_List_Symbol.csb":[228,984,1712,2060],
+	"UI/Title/Title_List_Upgrade_Donation.csb":[252],
 	# Original card pictures (source_main_change_window): CardSample sprites.
 	"UI/Change/Change_DetailView.csb":[38328],
 	# 용병 파견 buff icons and the pictures of the currencies they cost.

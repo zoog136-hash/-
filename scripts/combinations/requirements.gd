@@ -73,5 +73,5 @@ func evaluate(combo: Dictionary,owned: Dictionary,inventory: Dictionary,instance
 		if matched.is_empty():result.ok=false
 		elif matched.has("instance_id"):used[str(matched.instance_id)]=true
 		result.slots.append({"index":slot.index,"ok":not matched.is_empty(),"candidates":candidates,"matched":matched})
-	if not result.ok and str(result.reason).is_empty():result.reason="필요한 카드나 장비가 부족합니다."
+	if not result.ok and str(result.reason).is_empty():result.reason="조합 조건을 만족하지 않습니다." # UIErrorTextData 24274
 	return result

@@ -147,6 +147,7 @@ static func _inner(ui: Node, key: String, window: RefCounted) -> bool:
 		"titles": if window._popup: close = window._close_popup
 		"trade","card_dispatch","doll_explore","holy_altar","card_change":
 			if not str(window.popup).is_empty(): close = window._close_popup
+		"pvp_book": close = window.top_popup_close()
 		"siege": if window.page == "proclaim": close = window._back
 		"guardians": if not str(window.info).is_empty(): close = window._close_info
 		"schedule": if window._report_open: close = window._close_requested
@@ -173,7 +174,11 @@ static func _inner(ui: Node, key: String, window: RefCounted) -> bool:
 		"refine":
 			if window.chaos != null and window.chaos.roulette != null: close = window.chaos._finish_roulette
 			elif window.outcome_input_scene() != null: close = window._confirm_outcome
-		"shop","store": if window.calculator.is_open(): close = window.calculator.cancel
+		"store": if window.calculator.is_open(): close = window.calculator.cancel
+		"shop":
+			if window.calculator.is_open(): close = window.calculator.cancel
+			# 상품 상세 over the shop's cards (null until its first use).
+			elif window.detail != null and window.detail.is_open(): close = window.detail._close_requested
 		"dungeon": if window.time_open: close = window._close_time
 		"clan": if window.donate_is_open(): close = window._close_donate
 		"domination":

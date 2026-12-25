@@ -51,6 +51,9 @@
   "pvp_revenge_main_test": {
    "reason": "PVP북의 복수 이동을 실제 Main에서 터치로 확인: 확인 창, 취소, 10/20/30 다이아, 네 번째 거절, 12시간, 거절마다 비용 없음, 저장 실패, 필드에 없는 상대, 재시작"
   },
+  "pvp_messages_main_test": {
+   "reason": "PVP 메시지 설정과 기록 상세, 조롱을 원본 행과 비교하고 실제 Main에서 터치로 확인: 설정 변경·취소·저장, 처치와 사망 뒤의 표시, 처치·사망·옛 기록의 상세, 복수, 조롱의 비용·거절·저장 실패·두 번 누름, 뒤로 가기, 재시작"
+  },
   "exp_ranking_main_test": {
    "reason": "랭킹 창의 혜택 표를 원본 행과 비교하고, 실제 Main의 메뉴에서 열어 매일 갱신·100위까지 스크롤·클래스 선택·혜택 설명을 터치하고 혜택의 적용과 해제, 저장과 재시작, 옛 저장과 손상된 저장을 확인"
   },
@@ -581,6 +584,14 @@
    "args": ["--hero-sale"],
    "reason": "Require real Store_All touch sales and price coverage on the private original inventory."
   },
+  "clan_raid_weekly_main_test": {
+   "timeout": 900,
+   "args": ["--clan-raid-weekly"],
+   "env": {
+    "TWILIGHT_CHARACTER_REGRESSION_ISOLATED": "1"
+   },
+   "reason": "혈맹 레이드 주 1회(계정당)를 실제 Main과 두 캐릭터로 확인한다: 실패 뒤 재도전, 클리어 뒤 거절, 월요일 05:10, 캐릭터 바꾸기, 다시 불러오기, 예전 저장."
+  },
   "clan_original_touch_main_test": {
    "timeout": 600,
    "reason": "혈맹원·신청자·임명 창은 원본 장면에만 있다. 실제 Main에서 창설, 승인, 거절, 임명, 추방을 터치하고 임명 창이 실제로 그려지는지 본다."
@@ -637,6 +648,10 @@
    "timeout": 600,
    "reason": "원본 팩과 추가 팩 a9의 빛 그림이 필요하다: 실제 Main에서 기부 심사의 실패와 성공이 원본 편지 창으로 나오고, 터치로 펼치고 닫히며, 저장된 결과와 같은지 본다."
   },
+  "mastery_window_original_main_test": {
+   "timeout": 600,
+   "reason": "원본 팩이 필요하다: 실제 Main에서 터치로 숙련 창의 비용 그림, 옵션 확률 목록, 색상 매칭 목록을 보고, 옵션 획득과 변경의 룰렛이 저장된 결과 위에서 돌고 뒤로 가기와 터치로 룰렛만 끝나는지 본다."
+  },
   "domination_dismantle_main_test": {
    "timeout": 600,
    "reason": "원본 팩과 추가 팩 a9의 분해 탭 기록이 필요하다: 실제 Main에서 터치로 지배석을 등록·분해하고, 파편 수·저장·잠긴 지배석이 남는지 본다. 자기만의 빈 프로필(ISOLATED_CHECKS)에서 돌므로 그 표시를 켠다.",
@@ -681,6 +696,9 @@
   },
   "alignment_hud_main_test": {
    "reason": "The alignment icon and number are original Hud_CharInfo nodes of the complete pack; without it only the original ranges are checked."
+  },
+  "shop_card_detail_main_test": {
+   "reason": "The cards and the 상품 상세 popup of the original shop need the original products, limits, texts, draw pools and UI: every shown level, count, time, goods line and share is compared with the purchase rules on actual Main. Without the pack only the wording runs (partial)."
   },
   "player_body_redraw_main_test": {
    "reason": "Weapon changes, a held player, a dead save and the class window need the original player bodies, weapons and map on actual Main: the body must be drawn in every frame and an attack must go on. Without the pack only the pose hand-over runs (partial)."
@@ -1027,6 +1045,10 @@
    "reason": "Compares drawn frames of the original Fx_Item_Bless particles, drawn as one item and as one sprite each: needs the original pack and a display. Headless without the pack only the structure runs (partial).",
    "display": true
   },
+  "kaspa_elder_ground_main_test": {
+   "args": ["--kaspa-ground"],
+   "reason": "Require on actual Aden that exactly 장로밭 and the spot of 카스파 일당 are hunting ground inside village 1711: their monsters fight, the cells beside them stay safe, no return or restart leads in, and AUTO keeps going over the edge."
+  },
   "far_monsters_return_main_test": {
    "args": ["--far-monsters"],
    "reason": "Require that monsters and bosses keep coming over many far moves on actual Aden, that a boss left behind returns with its HP, and that nobody is taken back and built again while the player stands or hunts."
@@ -1056,6 +1078,18 @@
   },
   "rules523_statfx_main_test": {
    "reason": "죽음의 방향, CON 물약 회복, INT MP 소모 감소(일반·탄약·재료·토글·텔레포트), MP 자연 회복, 면역 대상의 상태이상 실패를 착용 장비와 저장 불러오기까지 실제 Main에서 확인"
+  },
+  "monsterbook523_local_game_test": {
+   "reason": "몬스터 도감의 실제 처치 집계, 등록·즉시 완료·보상과 저장 실패·다시 불러오기를 실제 Main에서 확인"
+  },
+  "auto_hunting523_gem_main_test": {
+   "reason": "다이아 사냥터 이동이 원본 금액만 한 번 내고 잠금·부족·저장 실패에서 그대로이며 다시 불러와도 같은지 실제 Main에서 확인"
+  },
+  "death523_main_test": {
+   "reason": "사망·부활·경험치와 옛 저장 장비의 복구, 복구 슬롯, 523 장비를 잃지 않는 규칙을 실제 Main에서 확인"
+  },
+  "rules523_weight_main_test": {
+   "reason": "무게 82% 초과 시 공격·마법 거절, 예외 스킬·컬렉션, AUTO·스케줄 중지, 이동 속도 유지를 원본 행과 실제 Main에서 확인"
   },
   "schedule_gem_start_main_test": {
    "reason": "원본 스케줄 창에서 다이아 사냥터를 터치로 시작·취소하고, 다이아 부족·잠금·저장 실패·중지 뒤에는 내지 않으며 확인창에 보인 금액만 한 번 내는지 실제 Main에서 확인"

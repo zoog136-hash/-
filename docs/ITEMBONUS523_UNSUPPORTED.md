@@ -110,7 +110,7 @@
 | MaxEquipCount | 야히의 반지는 1개만 착용 |
 | IgnorePVPDamageReductionPercent | PvP 전용 `pvp_reduction_ignore_pct`에 더한다. AI 유저에게는 PvP 피해 감소 %가 없어 지금은 피해가 달라지지 않는다 |
 
-RegenHP·RegenMP는 주는 곳(강화·세트·컬렉션·카드·도감·성장·조합)과 관계없이 무게 50%부터 멈춘다. AbsoluteRegenHP·AbsoluteRegenMP와 사용자 지정 30초 +5(`docs/TWILIGHT_UNIQUE_HP_MP_RULES.md`)는 계속된다(`scripts/loot/regen_weight523.gd`).
+RegenHP·RegenMP는 주는 곳(강화·세트·컬렉션·카드·도감·성장·조합, 음식·물약·주문서 버프)과 관계없이 무게 50%부터 멈춘다. 버프도 멈춘다고 적은 원본 문구는 없고, 같은 RegenHP·RegenMP 행이라 같게 본 추론이다(2026-12-25 결정, 되돌리는 곳은 `world._tick_item_buffs`). 마셔서 바로 차는 회복은 제한이 없다. AbsoluteRegenHP·AbsoluteRegenMP와 사용자 지정 30초 +5(`docs/TWILIGHT_UNIQUE_HP_MP_RULES.md`)는 계속된다(`scripts/loot/regen_weight523.gd`).
 
 여전히 미연결: HitSpecialResistanceScale(그룹 14의 구성원과 기준값이 표에 없음), DecreaseCasterSpellProb(셰이프 체인지 등 플레이어를 변신시키는 유저 주문 대상이며 그런 주문을 쓰는 상대가 없음).
 

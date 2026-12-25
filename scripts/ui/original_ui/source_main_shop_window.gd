@@ -62,10 +62,13 @@ const STORAGE_EMPTY=532
 ## Tab_2 / Shop_Tab_Recommend side list, 276 wide) is not mounted: this game
 ## has no side list, so the column was an empty space (user list 2026-11-21
 ## #14 "상점 탭 왼쪽 빈 공간 삭제"). The tab bar, line, frame and card list move
-## left by its width and the tab bar / card list use that width.
+## left by its width and the tab bar / card list use that width; the line and
+## the dark background grow by it, so every card column lies on them.
 const PAGE_SCOPE: Array[int]=[41516,32588,32156]
 const LEFT_COLUMN: float=276.0
 const SHIFTED: Array[int]=[41516,32588,32156,30896]
+## Img_Line_1 and Bg (scale-9), authored size + LEFT_COLUMN.
+const WIDENED: Dictionary={41516:Vector2(920.0+LEFT_COLUMN,19.0),32588:Vector2(904.0+LEFT_COLUMN,474.0)}
 const LIST=32156
 const LIST_SIZE:=Vector2(900.0+LEFT_COLUMN,470)
 ## The category tab bar (empty ListView) and the page's own tab button.
@@ -99,6 +102,24 @@ const SLOT_OFF=1168
 const SLOT_OFF_COUNT=1636
 const SLOT_OFF_TEXT=1232
 const PURCHASED_DESC: int=54752
+## What a shop card tells before the tap (market_card523.gd): Nd_Number the
+## purchase count, Nd_Mileage the 마일리지 it adds, Nd_Time the end of the sale,
+## Nd_Slot_Off a missing level or a used-up count, Btn_Tooltip the detail popup.
+## 미확인: that the client uses Nd_Slot_Off for a missing level.
+const CardInfo=preload("res://scripts/shop/market_card523.gd")
+const NUMBER=9708
+const NUMBER_TEXT=9760
+const MILEAGE=8172
+const CARD_MILEAGE_TEXT=8224
+const TIME=240
+const TIME_TEXT=296
+const TOOLTIP=2900
+const TITLE_WIDTH: float=270.0
+const LEVEL_REASON: String="구매 레벨이 부족합니다"
+const LIMIT_REASON: String="계정 구매 한도를 초과합니다"
+## Loaded on the first tap, so the shop itself does not wait for it.
+const DETAIL_SCRIPT: String="res://scripts/ui/original_ui/source_main_shop_detail_popup.gd"
+const REFRESH_SECONDS: float=60.0
 ## "구매 하겠습니까?"
 const ASK_TEXT: int=102
 ## Shop_List_SlotSet: column width and the two card centres (Cocos y up).
@@ -135,6 +156,11 @@ var _tab_scroll: float=0.0
 var _tab_scroll_min: float=0.0
 var _tab_moved: float=0.0
 var calculator: RefCounted=Calculator.new()
+## The 상품 상세 popup (source_main_shop_detail_popup.gd), null until used.
+var detail: RefCounted
+## Product index -> what its built card shows of the rules (_card_facts).
+var _shown_facts: Dictionary={}
+var _clock: Timer
 ## The current tab's products (every one; no cap) and the built cards
 ## (product index -> scene).
 var products: Array[Dictionary]=[]
@@ -212,6 +238,8 @@ func close() -> void:
 	_storage_reads.clear()
 	_storage_selection=""
 	calculator.close()
+	if detail!=null:detail.close()
+	_shown_facts.clear()
 	var previous: Node2D=_scene
 	_scene=null
 	_content=null
@@ -294,6 +322,9 @@ func _stage() -> Dictionary:
 	var page_tree: Dictionary=_pack.scene(TAB_LIST).get("nodeTree",{})
 	var page_scope: Array[int]=_subtree(page_tree,page_roots)
 	_consume_touch(page_tree,PAGE_SCOPE,page_bindings)
+	for offset: int in WIDENED:
+		page_bindings[offset]=page_bindings.get(offset,{})
+		page_bindings[offset]["size"]=WIDENED[offset]
 	bindings[TAB_PROJECT]={"role":"project","visible":true,"source_node_offsets":page_scope,"bindings":page_bindings}
 	var root_tree: Dictionary=_pack.scene(ROOT).get("nodeTree",{})
 	_consume_touch(root_tree,ROOT_SCOPE,bindings)
@@ -337,7 +368,9 @@ func _stage() -> Dictionary:
 	_scroll=clampf(_scroll,_scroll_min,0.0)
 	content.position.x=_scroll
 	_cards.clear()
+	_shown_facts.clear()
 	_sync_cards()
+	_start_clock()
 	if is_instance_valid(previous) and not previous.is_queued_for_deletion():
 		previous.hide()
 		previous.queue_free()
@@ -380,6 +413,7 @@ func _sync_cards() -> void:
 		if column>=keep.x and column<=keep.y:continue
 		var old: Variant=_cards[index]
 		_cards.erase(index)
+		_shown_facts.erase(index)
 		if is_instance_valid(old):
 			old.hide()
 			old.queue_free()
@@ -388,14 +422,93 @@ func _sync_cards() -> void:
 		for row: int in 2:
 			var index: int=column*2+row
 			if index>=products.size() or _cards.has(index):continue
-			var card: Dictionary=_card(products[index],panel)
-			if not card.get("ok",false):continue
-			# Cards are centred on (147 + column*294, 346|121) in the SlotSet's
-			# 294x466 panel; the panel's lower-left is the list's lower-left.
-			card.scene.position=Vector2(CARD_X+COLUMN_WIDTH*float(column),-CARD_Y[row])
-			_content.add_child(card.scene)
-			_cards[index]=card.scene
-			card_builds+=1
+			_place_card(index,panel)
+
+func _place_card(index: int, panel: Object) -> bool:
+	var card: Dictionary=_card(products[index],panel)
+	if not card.get("ok",false):return false
+	# Cards are centred on (147 + column*294, 346|121) in the SlotSet's
+	# 294x466 panel; the panel's lower-left is the list's lower-left.
+	@warning_ignore("integer_division")
+	card.scene.position=Vector2(CARD_X+COLUMN_WIDTH*float(index/2),-CARD_Y[index%2])
+	_content.add_child(card.scene)
+	_cards[index]=card.scene
+	_shown_facts[index]=card.get("facts",{})
+	card_builds+=1
+	return true
+
+func _runtime() -> Object:
+	var hud: Object=_hud.get_ref() if _hud!=null else null
+	return hud.get_parent().get("source_shop") if hud!=null and hud.get_parent()!=null else null
+
+## The texts of offer `id` that depend on the rules, the character and the
+## clock: {off, number, time, mileage}. `off` covers the card (Nd_Slot_Off).
+func _card_facts(id: int) -> Dictionary:
+	var runtime: Object=_runtime()
+	var off: String=purchased_label() if _purchased(id) else ""
+	if runtime==null:return {"off":off,"number":"","time":"","mileage":""}
+	var state: Dictionary=CardInfo.state(runtime,id)
+	if off.is_empty():
+		if state.blocked_level:off=CardInfo.level_text(state)
+		elif CardInfo.used_up(state):off=CardInfo.again_text(state) if int(state.again)>=0 else purchased_label()
+	return {"off":off,"number":CardInfo.count_text(state),"time":CardInfo.end_text(state) if off.is_empty() else "",
+		"mileage":"마일리지 "+Store.price_text(int(state.mileage)) if int(state.mileage)>0 else ""}
+
+## Once a minute, and as soon as the finger is up again after a missed one.
+func _start_clock() -> void:
+	_clock=Timer.new()
+	_clock.name="ShopCardClock"
+	_clock.wait_time=REFRESH_SECONDS
+	_clock.autostart=true
+	_clock.timeout.connect(refresh_times)
+	_scene.add_child(_clock)
+
+## Cards whose level, count or time text changed are built again; a product
+## whose sale ended leaves the list. The purchase still asks the rules itself.
+func refresh_times() -> void:
+	if not is_open() or storage:return
+	if _drag or calculator.is_open():
+		_clock.start(1.0)
+		return
+	if _clock.wait_time!=REFRESH_SECONDS:_clock.start(REFRESH_SECONDS)
+	var panel: Object=_panel.get_ref() if _panel!=null else null
+	if panel==null:return
+	var runtime: Object=_runtime()
+	if runtime!=null and products.any(func(entry: Dictionary) -> bool:return not runtime.served_here(int(entry.id))):
+		_reopen_tabs(panel)
+		return
+	for index: int in _cards.keys():
+		if _shown_facts.get(index)==_card_facts(int(products[index].id)):continue
+		var old: Variant=_cards[index]
+		if not _place_card(index,panel):continue
+		if is_instance_valid(old):
+			old.hide()
+			old.queue_free()
+
+func _reopen_tabs(panel: Object) -> void:
+	var current: int=int(tabs[tab].id) if tab<tabs.size() else 0
+	tabs=tabs_of(served_entries(panel.get("entries")))
+	tab=0
+	for index: int in tabs.size():
+		if int(tabs[index].id)==current:tab=index
+	_stage()
+
+## The magnifier: what the offer gives and its limits, also on a covered card.
+func open_detail(id: int) -> Dictionary:
+	if calculator.is_open():return {"ok":true,"ignored_under_keypad":true}
+	if absf(_moved)>12.0:return {"ok":true,"ignored_after_drag":true}
+	var hud: Object=_hud.get_ref() if _hud!=null else null
+	var parent: Object=_parent.get_ref() if _parent!=null else null
+	var runtime: Object=_runtime()
+	if hud==null or parent==null or runtime==null:return _fail("source_shop_window_host_unavailable")
+	if detail==null:
+		var made: RefCounted=(load(DETAIL_SCRIPT) as Script).new()
+		var ready: Dictionary=made.configure(_pack,hud)
+		if not ready.get("ok",false):
+			hud.call("_report_original_window_unavailable","상품 상세",ready)
+			return ready
+		detail=made
+	return detail.open(parent,runtime,id)
 
 ## One category tab: a copy of the page's original tab button (Panel_Recommend
 ## of Tab_2) placed in slot `index` of the Tab_1 bar.
@@ -476,7 +589,10 @@ func _card_for(entry: Dictionary, panel: Object, order: Dictionary={}) -> Dictio
 		var quote: Dictionary=catalog.payment_quote(id,1)
 		if quote.get("ok",false) and int(quote.get("total",0))>0:
 			payment=_payment_picture(payment_asset(int(quote.unit_id),int(quote.class_id)))
-			price="%s %s"%[str(panel.call("_value_name",int(quote.unit_id),int(quote.class_id))),preload("res://scripts/ui/korean_amount.gd").full(int(quote.total))]
+			# The original Text_KRW is a number; the picture names the currency.
+			price=preload("res://scripts/ui/korean_amount.gd").full(int(quote.total))
+			if not payment.get("texture") is Texture2D or not PAYMENT_ICON in _pack.manifest.get("externally_bound_texture_nodes",{}).get(CARD,[]):
+				price="%s %s"%[str(panel.call("_value_name",int(quote.unit_id),int(quote.class_id))),price]
 	var action: Callable=Callable(self,"_buy").bind(id)
 	if not order.is_empty():
 		if title.is_empty():title=str(order.get("display_name",""))
@@ -495,11 +611,19 @@ func _card_for(entry: Dictionary, panel: Object, order: Dictionary={}) -> Dictio
 	else:bindings[PAYMENT_ICON]={"visible":false}
 	var tree: Dictionary=_pack.scene(CARD).get("nodeTree",{})
 	var roots: Array[int]=CARD_SCOPE.duplicate()
-	if order.is_empty() and _purchased(id):
+	var facts: Dictionary=_card_facts(id) if order.is_empty() else {}
+	if not facts.is_empty():
+		roots.append(TOOLTIP)
+		bindings[TOOLTIP]={"role":"button","activate":Callable(self,"open_detail").bind(id)}
+		for part: Array in [[facts.number,NUMBER,NUMBER_TEXT],[facts.mileage,MILEAGE,CARD_MILEAGE_TEXT],[facts.time,TIME,TIME_TEXT]]:
+			if str(part[0]).is_empty():continue
+			roots.append(part[1])
+			bindings[part[2]]={"role":"source_text","text":part[0]}
+	if not str(facts.get("off","")).is_empty():
 		roots.append(SLOT_OFF)
 		bindings[SLOT_OFF]={"visible":true}
 		bindings[SLOT_OFF_COUNT]={"role":"static_source_text","visible":false}
-		bindings[SLOT_OFF_TEXT]={"role":"source_text","text":purchased_label()}
+		bindings[SLOT_OFF_TEXT]={"role":"source_text","text":facts.off}
 	var scope: Array[int]=_subtree(tree,roots)
 	_consume_touch(tree,scope,bindings)
 	var scene:=Scene.new()
@@ -512,8 +636,17 @@ func _card_for(entry: Dictionary, panel: Object, order: Dictionary={}) -> Dictio
 		owner["ok"]=true
 		var uploaded: Dictionary=scene.set_bound_source_visual_result(PICTURE,owner)
 		if uploaded.get("ok",false):scene.set_bound_visible(PICTURE,true)
-	_forward_drag(scene,BUY,Callable(self,"_list_input"))
-	return {"ok":true,"scene":scene}
+	for offset: int in [BUY,TOOLTIP]:_forward_drag(scene,offset,Callable(self,"_list_input"))
+	_fit_title(scene,title)
+	return {"ok":true,"scene":scene,"facts":facts}
+
+## A name longer than the original title box (270) is drawn smaller.
+static func _fit_title(scene: Node2D, title: String) -> void:
+	var node: Variant=scene.source_nodes.get(TITLE)
+	if not node is Node2D or not node.has_meta("source_text"):return
+	var label: Object=node.get_meta("source_text")
+	var width: float=(label.original_font as Font).get_string_size(title,HORIZONTAL_ALIGNMENT_LEFT,-1,int(label.original_options.fontSize)).x
+	if width>TITLE_WIDTH:(node as Node2D).scale*=TITLE_WIDTH/width
 
 ## The AssetView id of the picture the original gives payment (unit, class):
 ## Currency.AssetID (다이아 22192 Payment_Icn_Gem, 아데나 22162 Payment_Icn_Adena,
@@ -577,6 +710,7 @@ func _buy(id: int) -> Dictionary:
 	if not quote.get("ok",false):
 		var reason: String=str(quote.get("reason","구매할 수 없는 상품입니다"))
 		if reason==SHORT_REASON:reason=shortage_text(id)
+		elif reason in [LEVEL_REASON,LIMIT_REASON]:reason=_limit_text(runtime,id,reason)
 		hud.call("show_message",reason)
 		return {"ok":true,"refused":reason}
 	var limit: int=purchasable(runtime,id,Store.affordable(quote,hud.get_parent()))
@@ -590,6 +724,12 @@ func _buy(id: int) -> Dictionary:
 	if opened.get("handled",false):return {"ok":true,"requested":id,"calculator":true,"maximum":limit}
 	hud.call("_report_original_window_unavailable","구매 수량 입력",opened)
 	return opened
+
+## The rules' refusal with the level or the time it waits for.
+static func _limit_text(runtime: Object, id: int, reason: String) -> String:
+	var state: Dictionary=CardInfo.state(runtime,id)
+	var known: String=CardInfo.level_text(state) if reason==LEVEL_REASON and state.blocked_level else CardInfo.again_text(state) if reason==LIMIT_REASON else ""
+	return known if not known.is_empty() else reason
 
 ## How many of a draw offer one purchase may hold (`quote` is of one): MAX on
 ## the keypad entered what the wallet pays, which the draw owner then refused

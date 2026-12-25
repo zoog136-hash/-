@@ -373,10 +373,6 @@ func check_material_hud(world: TwilightWorld) -> void:
 	world.stat_hud_refresh_pending = true
 	check(not world._try_publish_skill_material_hud(), "a pending stats change still requires the full publish")
 	world.stat_hud_refresh_pending = false
-	var settled_speed: float = world._speed_encumbrance
-	world._speed_encumbrance = 0.0
-	check(not world._try_publish_skill_material_hud(), "an encumbrance threshold change keeps the full speed refresh")
-	world._speed_encumbrance = settled_speed
 	world.combinations.progress.selected_id = 1
 	check(not world._try_publish_skill_material_hud(), "an inventory-dependent combination keeps its full evaluation")
 

@@ -91,7 +91,7 @@ func _mount_source_art(world: Node) -> Dictionary:
 	var art := SOURCE_ART.new()
 	var status: Dictionary = art.mount(self, pack)
 	if not status.get("ok", false): art.free()
-	elif not str(status.get("world_layout", "")).is_empty(): _labels_at_bottom()
+	elif not str(status.get("world_layout", "")).is_empty(): _labels_at_bottom(art)
 	return status
 
 func _ready() -> void:
@@ -116,8 +116,12 @@ func _ready() -> void:
 	_column.add_child(_label)
 	draw.connect(func() -> void: painted = true)
 
-func _labels_at_bottom() -> void:
+## Under the original Loading... line: what is being prepared, small, in the
+## original font. The heading is not needed there.
+func _labels_at_bottom(art: Node2D) -> void:
+	_column.get_child(0).hide()
+	art.dress(_label, 18)
 	_column.anchor_top = 1.0
 	_column.anchor_bottom = 1.0
-	_column.offset_top = -102
+	_column.offset_top = -72
 	_column.offset_bottom = -18
