@@ -637,6 +637,8 @@ func every_class_frees_its_targets() -> void:
 					var label: String = "%s %s%s on a %s" % [job, name, " (all learned)" if full else "", kind]
 					var limit: float = longest(debuff_nodes(t.resolved(name)))
 					# 매지컬 샷 picks its bullet by itself: the longest of the three rows.
+					# With every tier learned a hit may also leave a proc's mark (썬더 마크 16 s).
+					if full: limit = maxf(limit, 16.0)
 					if name in GUNNER_CONTROLS: limit = [104681, 104691, 104701].map(func(id: int) -> float: return spell(id, "SpellDebuffMaxDuration")).max()
 					var landed: bool = false
 					for i: int in 60:
