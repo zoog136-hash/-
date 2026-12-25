@@ -70,6 +70,10 @@ var _scroll_content: Node2D
 var _scroll_top: float=0.0
 var _scroll_bottom: float=0.0
 var _scroll_view_height: float=-1.0
+## The pack and slot set that height was read for. It is the authored view's
+## own size: reading it decodes the whole Inventory_All scene record from the
+## pack, once per change of the bag before.
+var _scroll_height_key: Array=[]
 var _scroll_dragging: bool=false
 var _scroll_moved: float=0.0
 var _row_scenes: Array[Node2D]=[]
@@ -397,6 +401,7 @@ func _patch_counted_debit(inputs: Array) -> int:
 	var model: Dictionary={"ok":true,"owned_by_reference":{reference:row},"owned_reference_counts":unique,"displayed_reference_counts":unique}
 	if not _slots.refresh_slot(hit.native_slot_scene,reference,model).get("ok",false):return -1
 	hit.owned_row=row
+	hit["shown_badge"]=_slots.badge_text(row)
 	return 1
 
 ## Shared by a live refresh and a still-hidden eligible reopen. A failed
@@ -412,11 +417,12 @@ func _patch_current_rows(model: Dictionary) -> int:
 		var current: Variant=model.owned_by_reference.get(reference)
 		if not current is Dictionary:return -1
 		var was_selected: bool=bool(hit.get("shown_selected",false))
-		if not marker_changed and int((hit.owned_row as Dictionary).get("amount",-1))==int(current.get("amount",-2)) and was_selected==(selected==reference):continue
+		if not marker_changed and int((hit.owned_row as Dictionary).get("amount",-1))==int(current.get("amount",-2)) and was_selected==(selected==reference) and hit.get("shown_badge")==_slots.badge_text(current):continue
 		var patch: Dictionary=_slots.refresh_slot(hit.native_slot_scene,reference,model)
 		if not patch.get("ok",false):return -1
 		hit["owned_row"]=(current as Dictionary).duplicate(true)
 		hit["shown_selected"]=selected==reference
+		hit["shown_badge"]=_slots.badge_text(current)
 		patched+=1
 	_marker_key=markers
 	return patched
@@ -668,7 +674,7 @@ func _stage_impl(parent: Node, initial_open: bool) -> Dictionary:
 		var reference: String=assignments[offset]
 		var raw: Dictionary=(model.owned_by_reference[reference] as Dictionary).duplicate(true)
 		_show_missing_icon_tooltip(control,slot_contract.missing_icon_titles.get(offset,""))
-		hits[reference]={"from":"inventory","id":reference,"reference":reference,"entry":{"kind":"item","id":raw.get("name")},"owned_row":raw,"texture":accepted.get("texture"),"native_icon_scene":accepted.get("player"),"control":control,"button":control,"native_slot_scene":native_slot,"slot_project_offset":offset,"slot_set_project_offset":slot_set,"source_asset_evidence":accepted.get("evidence",{}),"use_on_single_click":false,"shown_selected":model.get("selected_reference")==reference}
+		hits[reference]={"from":"inventory","id":reference,"reference":reference,"entry":{"kind":"item","id":raw.get("name")},"owned_row":raw,"texture":accepted.get("texture"),"native_icon_scene":accepted.get("player"),"control":control,"button":control,"native_slot_scene":native_slot,"slot_project_offset":offset,"slot_set_project_offset":slot_set,"source_asset_evidence":accepted.get("evidence",{}),"use_on_single_click":false,"shown_selected":model.get("selected_reference")==reference,"shown_badge":_slots.badge_text(raw)}
 	for reference: String in hits:
 		var hit_control: Variant=hits[reference].get("control")
 		if hit_control is Control:preload("res://scripts/ui/original_ui/source_button_router.gd").connect_list_input(hit_control,_forward_scroll_input)
@@ -811,6 +817,7 @@ func _on_selection_changed(_reference: String) -> void:
 			_fallback(_unsupported_result(result))
 			return
 		_hits[reference]["shown_selected"]=bag!=null and bag.get("selected_item")==reference
+		_hits[reference]["shown_badge"]=_slots.badge_text(model.owned_by_reference[reference])
 	_marker_key=_marker_inputs()
 	_sync_glints()
 	if _chrome!=null and is_instance_valid(_inventory_scene):_chrome.refresh_selected_controls(_inventory_scene)
@@ -932,7 +939,11 @@ func scroll_by(screen_delta_y: float) -> Dictionary:
 ## content may move from its authored top position down to the last row.
 func _bind_scroll(inventory_scene: Node2D, slot_set: int, extra_lines: int) -> void:
 	_scroll_content=null
-	_scroll_view_height=-1.0
+	var height_key: Array=[_bound_asset_key,slot_set]
+	# A read that gave no height is tried again, as before.
+	if height_key!=_scroll_height_key or _scroll_view_height<=0.0:
+		_scroll_view_height=-1.0
+		_scroll_height_key=height_key.duplicate(true)
 	var row: Variant=inventory_scene.get("source_nodes").get(slot_set)
 	if not row is Node2D:return
 	var content: Node=row.get_parent()
@@ -1113,7 +1124,7 @@ func _build_line(line: int, model: Dictionary, reuse: Dictionary) -> Dictionary:
 			row_scene.free()
 			return {"ok":false,"code":"source_inventory_view_owner_reference_missing","reference":row_reference}
 		_show_missing_icon_tooltip(row_control,row_contract.missing_icon_titles.get(offset,""))
-		hits[row_reference]={"from":"inventory","id":row_reference,"reference":row_reference,"entry":{"kind":"item","id":row_raw.get("name")},"owned_row":(row_raw as Dictionary).duplicate(true),"texture":row_accepted.get("texture"),"native_icon_scene":row_accepted.get("player"),"control":row_control,"button":row_control,"native_slot_scene":row_native,"slot_project_offset":offset,"slot_set_project_offset":_line_slot_set,"row":line,"source_asset_evidence":row_accepted.get("evidence",{}),"use_on_single_click":false,"shown_selected":bag!=null and bag.get("selected_item")==row_reference}
+		hits[row_reference]={"from":"inventory","id":row_reference,"reference":row_reference,"entry":{"kind":"item","id":row_raw.get("name")},"owned_row":(row_raw as Dictionary).duplicate(true),"texture":row_accepted.get("texture"),"native_icon_scene":row_accepted.get("player"),"control":row_control,"button":row_control,"native_slot_scene":row_native,"slot_project_offset":offset,"slot_set_project_offset":_line_slot_set,"row":line,"source_asset_evidence":row_accepted.get("evidence",{}),"use_on_single_click":false,"shown_selected":bag!=null and bag.get("selected_item")==row_reference,"shown_badge":_slots.badge_text(row_raw)}
 	row_scene.position=authored_row.position+Vector2(0.0,ROW_PITCH*float(line))
 	authored_row.get_parent().add_child(row_scene)
 	# Lines are drawn in their order, also when one is replaced later.
@@ -1153,17 +1164,30 @@ func _character_state() -> Variant:
 static func _layout_global(model: Dictionary, state: Variant) -> Array:
 	return [model.get("expanded"),model.get("native_capacity"),state.get("enhancement_levels") if state is Dictionary else null]
 
-## One slot's identity besides its count (_layout_key's per-row part).
-static func _row_part(row: Dictionary, instances: Variant) -> Array:
+## physical ID -> [locked item record, its hash]. A locked record cannot change
+## in place, so the same record object has the same hash: a change of one item
+## does not read every other item's record again. An unlocked one is read.
+var _record_hashes: Dictionary={}
+
+## One slot's identity besides its count and +N, which refresh_slot writes in
+## place (_layout_key's per-row part).
+static func _row_part(row: Dictionary, instances: Variant, known: Dictionary={}, kept: Dictionary={}) -> Array:
 	var shown: Dictionary=row.duplicate()
 	shown.erase("amount")
 	var reference: String=str(row.get("reference",""))
 	var physical: Variant=null
 	if "@@@" in reference and instances is Dictionary:
-		physical=(instances as Dictionary).get(reference.get_slice("@@@",1))
+		var id: String=reference.get_slice("@@@",1)
+		physical=(instances as Dictionary).get(id)
 		if physical is Dictionary:
 			physical=(physical as Dictionary).duplicate()
 			for quantity: String in QUANTITY_FIELDS:(physical as Dictionary).erase(quantity)
+			var record: Variant=physical.get("record")
+			if record is Dictionary:
+				var before: Variant=known.get(id)
+				var value: int=before[1] if before is Array and record.is_read_only() and is_same(before[0],record) else hash(record)
+				if record.is_read_only():kept[id]=[record,value]
+				physical["record"]=value
 	return [shown,physical]
 
 ## {layout, global, rows: {reference: hash}} of `model`: `layout` is the
@@ -1174,10 +1198,12 @@ func _row_keys(model: Dictionary) -> Dictionary:
 	var instances: Variant=state.get("item_instances",{}) if state is Dictionary else {}
 	var rows: Dictionary={}
 	var ordered: Array=[]
+	var records: Dictionary={}
 	for row: Dictionary in model.get("current_display_rows",[]):
-		var part: int=hash(_row_part(row,instances))
+		var part: int=hash(_row_part(row,instances,_record_hashes,records))
 		rows[str(row.get("reference",""))]=part
 		ordered.append(part)
+	_record_hashes=records
 	var global: int=hash(_layout_global(model,state))
 	return {"layout":hash([global,ordered]),"global":global,"rows":rows}
 
@@ -1186,13 +1212,25 @@ func _row_keys(model: Dictionary) -> Dictionary:
 const QUANTITY_FIELDS: Array[String] = [
 	"source_native_stack_quantity", "source_native_stack_used_quantity",
 	"source_reward_quantity", "source_awakening_quantity", "source_card_currency_quantity",
+	"level", "source_native_event_enhance_rank", # the +N on the badge
 ]
+
+## What a slot reads from the worn items: which item is worn where
+## (lineage_inventory_ui._is_item_equipped: its physical ID and its name).
+## Read from the records themselves each time, so an edit in place is seen.
+static func worn_marks(equipped: Variant) -> Variant:
+	if not equipped is Dictionary:return equipped
+	var marks: Array=[]
+	for slot: Variant in equipped:
+		var worn: Variant=equipped[slot]
+		marks.append_array([slot,worn.get("instance_id"),worn.get("name")] if worn is Dictionary else [slot,worn])
+	return marks
 
 func _marker_inputs() -> int:
 	var bag: Object=_bag.get_ref() if _bag!=null else null
 	var state: Variant=bag.get("character_state") if bag!=null else null
 	if not state is Dictionary:return 0
-	return hash([state.get("equipped_items"),state.get("equipped_ammo"),state.get("item_locks"),bag.get("item_notice_revision"),bag.call("extra_worn") if bag.has_method("extra_worn") else null])
+	return hash([worn_marks(state.get("equipped_items")),state.get("equipped_ammo"),state.get("item_locks"),bag.get("item_notice_revision"),bag.call("extra_worn") if bag.has_method("extra_worn") else null])
 
 static func _source_consume_control(scene: Node2D, offset: int) -> Control:
 	var node: Variant=scene.get("source_nodes").get(offset)

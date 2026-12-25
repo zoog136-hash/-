@@ -690,7 +690,7 @@ func ready(skill: Dictionary, announce: bool = false, quote_materials: bool = tr
 	if base.has("gunner523") and gunner.admits(base): return true
 	var shot: Dictionary = progression.off_shot(skill)
 	if not shot.is_empty(): skill = shot
-	if bool(skill.get("reference_approx523", false)) and skill.mode == "toggle_proc" and bool(toggles.get(str(skill.id), false)):
+	if skill.mode == "toggle_proc" and (bool(skill.get("reference_approx523", false)) or skill.has("switch523")) and original_procs.is_on(str(skill.id)):
 		return (catalog.enabled(skill) or original_procs.switches_anyway(skill)) and world.hp > 0
 	# The disable paths above only turn an existing toggle off.
 	if world.has_method("_skill_zone_blocked") and world._skill_zone_blocked():
@@ -721,12 +721,13 @@ func ready(skill: Dictionary, announce: bool = false, quote_materials: bool = tr
 		reason = str(gate.get("reason","")) if gate.result!="continue_next_validation" else cost_reason(stackable.cast_skill(skill))
 	else:
 		reason = "더 강한 버프가 적용 중" if buff_outranked(skill) else cost_reason(skill, quote_materials)
-		if reason.is_empty() and TwilightSkillRules.hand_only(skill): reason = _upkeep_problem(skill)
+		# AUTO polls a running buff too: its next second is not asked again.
+		if reason.is_empty() and str(skill.mode) == "buff" and not (auto and world.active_skill_buffs.has(str(skill.name))): reason = _upkeep_problem(skill)
 	if not reason.is_empty() and announce: world.hud.show_message(reason)
 	return reason.is_empty()
 
 ## Why a buff could not pay the materials of its first second (도펠겡어 킹 88912:
-## 흑마법 결정체 4); "" when it can or has none.
+## 흑마법 결정체 4, 인카네이션 79442: 신성석 1); "" when it can or has none.
 func _upkeep_problem(skill: Dictionary) -> String:
 	return str(material_plan({"id":skill.id, "mp":0, "hp":0, "items":invokes.upkeep(str(skill.id), str(skill.name)).get("items", {})}).reason)
 
@@ -1020,9 +1021,19 @@ func _commit_cast(skill: Dictionary, mode: String, target: TwilightMonster, dash
 	# cooldown, the HUD): like a hit, it compares them with their inputs once.
 	var hold: bool = world.has_method("_worn_hold_begin")
 	if hold: world._worn_hold_begin()
+	var started: int = FRAME_HITCH.now()
 	var cast: bool = _commit_held_cast(skill, mode, target, dash_only, dash_end, teleport_landing, area_quote)
+	# Which spell, for the slow automatic steps of the phone's report.
+	FRAME_HITCH.count_untrailed("cast." + cast_mark(skill))
+	FRAME_HITCH.detail("cast.total", started)
 	if hold: world._worn_hold_end()
 	return cast
+
+## The original SpellClass ID of a skill, or the skill's own id without one.
+func cast_mark(skill: Dictionary) -> String:
+	var id: String = str(skill.get("id", ""))
+	var spell: int = int(catalog.source523.profiles.get(id, {}).get("row", {}).get("ID", 0)) if catalog.source523 != null else 0
+	return str(spell) if spell > 0 else id
 
 ## The body's movement of a cast that strikes nothing by itself: the original
 ## SpellClass.CastingMotionType. Attack swings the weapon; None (shields, heals,
@@ -1083,7 +1094,9 @@ func _commit_held_cast(skill: Dictionary, mode: String, target: TwilightMonster,
 		and skill.get("source_next523",{}).is_empty() and not skill.has("approx_self_child") and world.has_method("_try_publish_skill_material_hud")
 	var self_has_materials: bool = self_vitals and not skill.get("items", {}).is_empty()
 	var spending: Variant = {} if area_has_materials or self_has_materials else null
+	var stage: int = FRAME_HITCH.now()
 	var paid: bool = spend(skill, spending, area_quote)
+	stage = FRAME_HITCH.detail_next("cast.pay", stage)
 	if timing != 0:
 		timing = FRAME_HITCH.detail_next("skill.area_cost_commit" if area else "skill.buff_cost_commit",timing)
 	if not paid:
@@ -1176,7 +1189,7 @@ func _commit_held_cast(skill: Dictionary, mode: String, target: TwilightMonster,
 			_emit_fx(id, "impact", world.player.global_position)
 			_emit_verified_source_effect(skill, "impact", world.player.global_position)
 		"toggle_proc":
-			toggles[id] = not bool(toggles.get(id, false))
+			toggles[id] = not original_procs.is_on(id)
 			if bool(skill.get("reference_approx523", false)) and not skill.get("stats", {}).is_empty():
 				if bool(toggles[id]): apply_buff(skill)
 				else: world.active_skill_buffs.erase(str(skill.name))
@@ -1202,6 +1215,7 @@ func _commit_held_cast(skill: Dictionary, mode: String, target: TwilightMonster,
 	if skill.has("landing523"): original_procs.on_landing(skill, target)
 	if timing != 0:
 		timing = FRAME_HITCH.detail_next("skill.area_feedback" if area else "skill.buff_feedback",timing)
+	stage = FRAME_HITCH.detail_next("cast.effects", stage)
 	# A direct self effect can publish the live stats and paid materials
 	# without refolding the bag or refreshing unrelated card ownership.
 	if (light_area_hud or direct) and stacks_before == hash(stacks) and buffs_before == hash(world.active_skill_buffs):
@@ -1218,6 +1232,7 @@ func _commit_held_cast(skill: Dictionary, mode: String, target: TwilightMonster,
 		world._publish_timed_buff_hud()
 	else:
 		world._update_hud()
+	FRAME_HITCH.detail("cast.hud", stage)
 	if mode in ["buff","counter","stealth"]: _present_skill_buff(skill)
 	for row: Dictionary in recovery: show_row_effect(row, world.player.global_position, ["effect", "impact"])
 	if timing != 0:
@@ -2692,11 +2707,10 @@ func trigger(event: String, target: TwilightMonster, source_skill: Dictionary = 
 			"toggle_proc":
 				if not is_instance_valid(target) or target.dead: continue
 				if local_effect:
-					var cost := skill.duplicate(false)
-					cost["mp"] = 0
-					cost["hp"] = 0
-					cost["items"] = skill.get("proc_items", {})
-					if not spend(cost): continue
+					var items: Dictionary = skill.get("proc_items", {})
+					if not items.is_empty() and not original_procs._pay(id, items):
+						original_procs._tell_missing({"key":id, "record":base}, items)
+						continue
 					_reference_proc_impact(skill, target)
 				elif bool(toggles.get(id, false)):
 					var cost := skill.duplicate(true)
@@ -2992,14 +3006,14 @@ func approx_attack_spells(target: TwilightMonster, attack: Dictionary, landed: b
 		if not landed and not bool(invoke.on_miss): continue
 		var owner: String = str(invoke.get("skill_id",""))
 		if fired.has(owner) or (bool(invoke.get("main_target_only",false)) and not bool(attack.get("main_target",true))): continue
+		if invoke.has("switch") and bool(invoke.switch) != original_procs.is_on(owner): continue
 		if invoke.has("against_player") and bool(invoke.against_player) != bool(target.get_meta("is_player_combatant", false)): continue
 		if invoke.has("learned") and int(catalog.learned.get(invoke.learned, 0)) <= 0: continue
 		# Param3: not again on a target that still has it.
 		if bool(invoke.get("no_stack", false)) and _approx_debuffed(owner, target): continue
 		if not invokes.ready(invoke) or world.rng.randf() >= clampf(float(invoke.get("chance",0)), 0, 1): continue
-		# An #OFF invoke only while the #ON one cannot pay (player_skills523._settle_toggle_off).
-		if invoke.has("unless_items") and cost_reason({"id":owner,"items":invoke.unless_items}).is_empty(): continue
 		if invokes.cast(invoke, target): fired[owner] = true
+		elif invoke.has("switch"): original_procs._tell_missing({"key":"invoke:%d" % int(invoke.option_id), "record":catalog.record_for(owner)}, invoke.items)
 
 func _approx_debuffed(owner: String, target: TwilightMonster) -> bool:
 	var entry: Dictionary = status.debuffs.get(target.get_instance_id(), {})
@@ -3055,11 +3069,27 @@ func show_row_effect(row: Dictionary, point: Vector2, stages: Array = ["cast", "
 			var key: String = "row_effect:%d:%s" % [int(row.ID), stage]
 			event_counts[key] = int(event_counts.get(key, 0)) + 1
 
+## SpellClass rows an effect is drawn with, read once (never written to): a proc
+## shows the same one at every hit.
+var _effect_rows: Dictionary[int, Dictionary] = {}
+var _effect_rows_generation: int = -1
+func _effect_row(spell: int) -> Dictionary:
+	var source: GDScript = Catalog.SOURCE523.SOURCE_ROWS
+	if _effect_rows_generation != source.cache_generation():
+		_effect_rows.clear()
+		_effect_rows_generation = source.cache_generation()
+	if not _effect_rows.has(spell):
+		var row: Dictionary = source.row("SpellClass", spell)
+		if row.is_empty(): return row
+		if _effect_rows.size() >= 64: _effect_rows.clear()
+		_effect_rows[spell] = row
+	return _effect_rows[spell]
+
 ## The record an effect of this child is drawn with: its own SpellClass row when
 ## that one selects sprites (쇼크 스턴(베테랑) 55344: 20599).
 func _child_effect_record(record: Dictionary, child: Dictionary) -> Dictionary:
 	# A replaced cast (approx_transform) without a row here shows the replacing one.
-	var row: Dictionary = Catalog.SOURCE523.SOURCE_ROWS.row("SpellClass", int(child.effect_spell)) if child.has("effect_spell") else (catalog._resolved_reference(record).get("source523_effect_row", {}) if record.has("id") else {})
+	var row: Dictionary = _effect_row(int(child.effect_spell)) if child.has("effect_spell") else (catalog._resolved_reference(record).get("source523_effect_row", {}) if record.has("id") else {})
 	if row.is_empty(): return record
 	var shown: Dictionary = record.duplicate(false)
 	shown["source523_effect_row"] = row
@@ -3254,11 +3284,13 @@ func on_evaded(attacker: TwilightMonster, missed_kind: String = "") -> void:
 		break
 	for name: String in world.active_skill_buffs:
 		var base := catalog.record_for(name)
-		if base.is_empty() or not catalog.enabled(base): continue
-		var skill := catalog.resolve(base)
+		if base.is_empty(): continue
+		# Almost none has one, so that is asked before the full enabled() check.
+		var skill := catalog._resolved_reference(base) # copied below when it fires
 		var config: Dictionary = skill.get("evade_proc", {})
+		if config.is_empty() or not catalog.enabled(base): continue
 		if invokes.buff_has(str(base.id), "evade_spell"): continue # its original Evade_Spell ran above
-		if not config.is_empty() and world.rng.randf() < float(config.get("chance", 0)):
+		if world.rng.randf() < float(config.get("chance", 0)):
 			var proc := skill.duplicate(true)
 			proc["power"] = int(config.get("power", 25))
 			proc_depth += 1
@@ -3278,7 +3310,8 @@ func _index_proc_records() -> void:
 	var rolled: Array[Dictionary] = []
 	var counters: Array[Dictionary] = []
 	for base: Dictionary in records:
-		if not ORIGINAL_PROCS.replaces(str(base.id)): rolled.append(base)
+		# A switched passive (세라핌) runs in approx_attack_spells.
+		if not ORIGINAL_PROCS.replaces(str(base.id)) and not base.has("switch523"): rolled.append(base)
 		if bool(base.get("reference_passive_counter", false)): counters.append(base)
 	_proc_source = records
 	_trigger_records = rolled
@@ -3289,19 +3322,25 @@ func counter(attacker: TwilightMonster, kind: String, amount: int) -> bool:
 	if invokes.evades_next(): return true
 	var best: Dictionary = {}
 	var best_chance: float = 0.0
+	var worn: bool = false
 	# Original Defence_CounterBarrier / IllusionCounterEvasion rows first; a
 	# skill that has them no longer uses its own local chance.
 	var original: Dictionary = invokes.best_counter(attacker, kind)
 	for name: String in world.active_skill_buffs:
 		var base := catalog.record_for(name)
-		if base.is_empty() or base.mode != "counter" or not catalog.enabled(base): continue
+		if base.is_empty() or base.mode != "counter": continue
+		# 카운터 매직's own pierce shows a sprite, so it still comes after enabled().
+		if str(base.id) != invokes.COUNTER_MAGIC and (invokes.buff_has(str(base.id), "counter") or invokes.buff_has(str(base.id), "illusion")): continue
+		if not catalog.enabled(base): continue
 		if invokes.pierces_counter_magic(str(base.id)): continue
 		if invokes.buff_has(str(base.id), "counter") or invokes.buff_has(str(base.id), "illusion"): continue
-		var skill := catalog.resolve(base)
+		# Only read here: the deep copy of resolve() waits until one answers.
+		var skill := catalog._resolved_reference(base)
 		if not skill.get("counter_kinds", ["melee"]).has(kind): continue
 		if counter_chance(skill, kind) > best_chance:
 			best = skill
 			best_chance = counter_chance(skill, kind)
+			worn = true
 	_index_proc_records()
 	var candidates: Array[Dictionary] = _counter_records
 	for base: Dictionary in candidates:
@@ -3311,11 +3350,13 @@ func counter(attacker: TwilightMonster, kind: String, amount: int) -> bool:
 		if counter_chance(skill, kind) > best_chance:
 			best = skill
 			best_chance = counter_chance(skill, kind)
+			worn = false
 	var chance: float = best_chance
 	if chance > 0 and world.job_class == "광전사": chance += stat("referenceCounterBonus") / 100.0
 	if not original.is_empty() and float(original.chance) >= chance:
 		return roll_counter(world.rng, float(original.chance)) and invokes.answer(original, attacker)
 	if best.is_empty() or not roll_counter(world.rng, chance): return false
+	if worn: best = best.duplicate(true)
 	counter_depth += 1
 	_emit_fx(presentation_id(best), "release", world.player.combat_projectile_origin(), Vector2.INF,
 		{"direction":world.player.global_position.direction_to(attacker.global_position)})
@@ -3412,7 +3453,7 @@ func auto_wants(skill: Dictionary, target: TwilightMonster = null) -> bool:
 	if skill.has(WEAK_ELEMENTAL.KEY): return false # it only tells the player something
 	if skill.has("gunner523"): return gunner.auto_wants(skill, target)
 	# AUTO never flips a switch: it stays as the player left it.
-	if progression.is_toggle(skill) or str(skill.get("mode",""))=="source_toggle" or (bool(skill.get("reference_approx523",false)) and skill.mode=="toggle_proc"):return false
+	if progression.is_toggle(skill) or str(skill.get("mode",""))=="source_toggle" or (bool(skill.get("reference_approx523",false)) and skill.mode=="toggle_proc") or skill.has("switch523"):return false
 	if is_area_cast(skill) and not _targeted_area(skill): return _has_area_target(skill)
 	if str(skill.get("mode", "")) in ["attack", "status", "turn_undead"] and is_instance_valid(target) and not Catalog.SOURCE523.target_allowed(skill, target): return false
 	if bool(skill.get("local_design",false)) and str(skill.get("local_kind",""))!="generic": return local_runtime.auto_wants(skill)
@@ -3435,9 +3476,7 @@ func auto_wants(skill: Dictionary, target: TwilightMonster = null) -> bool:
 			# 포텐셜 is only for the weapons whose magic it changes.
 			if skill.has("weapon_spells523") and not WEAPON_SPELLS.useful(world): return false
 			if skill.get("approx_pc_area_after_buff", {}).has("parts") and not AREA_BUNDLE.auto_ready(self, skill): return false
-			if world.active_skill_buffs.has(str(skill.name)): return false
-			# A buff that ends without its materials of each second (인카네이션).
-			return _upkeep_problem(skill).is_empty()
+			return not world.active_skill_buffs.has(str(skill.name))
 		"summon": return not summons.active() and not world.active_skill_buffs.has(str(skill.name))
 		"status":
 			# "auto_status_only" (엘리멘탈 스턴) and "effect_spell523" (브레스 스턴): the

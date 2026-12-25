@@ -1,6 +1,7 @@
 extends SceneTree
 ## Exact-pack test. Two taps on the installed original slot, first on a box
-## and then on its selected physical holy water, exercise the player's path.
+## and then on its holy water (a count, counted_waters523.gd), exercise the
+## player's path.
 const QA = preload("res://tests/qa_class_selection.gd")
 const PRESENCE = preload("res://tests/pack_presence.gd")
 const SUPPLY = preload("res://scripts/loot/patch523_item_inventory.gd")
@@ -38,13 +39,14 @@ func use_slot(world: Node, item_id: int) -> bool:
 	var view: RefCounted = controller._inventory_view
 	var matches: Array[String] = []
 	for ref: String in view._hits:
-		var uid: String = ref.get_slice("@@@", 1)
-		if world.item_instances.get(uid, {}).get("record", {}).get("source_item_class_id") == item_id:
+		var uid: String = ref.get_slice("@@@", 1) if ref.contains("@@@") else ""
+		var record: Dictionary = world.item_instances.get(uid, {}).get("record", {}) if not uid.is_empty() else world._find_catalog_item_record(ref)
+		if record.get("source_item_class_id") == item_id:
 			matches.append(ref)
-	if not check(matches.size() == 1, "unique visible physical slot for original ID %d" % item_id): return false
+	if not check(matches.size() == 1, "unique visible slot for original ID %d" % item_id): return false
 	var control: Control = view._hits[matches[0]].control
 	await tap(control)
-	if not check(world.hud.lineage_inventory_ui.selected_item == matches[0], "real touch selected the physical UID"): return false
+	if not check(world.hud.lineage_inventory_ui.selected_item == matches[0], "real touch selected that slot"): return false
 	check(world.hud.lineage_inventory_ui.item_action_label(matches[0]) == "사용", "the actual original slot arms use")
 	await tap(view._hits[matches[0]].control)
 	await frames()
@@ -123,18 +125,18 @@ func actual() -> void:
 	var uid: String = ""
 	for ref: String in world.item_instances:
 		if world.item_instances[ref].get("record",{}).get("source_item_class_id") == WATER: uid = ref
-	if check(not uid.is_empty(), "physical reward exists"):
-		check(world.next_item_instance_id == next_id and world.growth.source523.recharge(world.item_instances[uid]).get("amount") == 1000, "original point amount and independent physical ID")
-		world._set_item_locked(str(water.name)+"@@@"+uid, true)
-		var locked: Dictionary = world.growth.execute("recharge", uid, 1, world.growth.state.revision)
-		check(not locked.ok and world.item_instances.has(uid) and world.growth.state.points == points, "locked holy water cannot be charged")
-		world._set_item_locked(str(water.name)+"@@@"+uid, false)
+	if check(uid.is_empty(), "the reward is a count without an entry"):
+		check(world.next_item_instance_id == next_id and world.growth.source523.plain_recharge(world,water).get("amount") == 1000, "original point amount and no physical ID taken")
+		world._set_item_locked(str(water.name), true)
+		var locked: Dictionary = world.growth.execute("recharge_stack", str(water.name), 1, world.growth.state.revision)
+		check(not locked.ok and world.inventory.get(water.name,0) == 1 and world.growth.state.points == points, "locked holy water cannot be charged")
+		world._set_item_locked(str(water.name), false)
 		await use_slot(world, WATER)
 		print("SYMBOL_BAG_USE ", world.hud.message_label.text, " points=", world.growth.state.points)
-		check(not world.item_instances.has(uid) and world.inventory.get(water.name,0) == 0 and world.growth.state.points == points+1000, "selected unit is consumed once for 1,000 points")
+		check(world.inventory.get(water.name,0) == 0 and world.growth.state.points == points+1000, "one piece is consumed once for 1,000 points")
 		world._load_game(true)
 		await frames()
-		check(not world.item_instances.has(uid) and world.growth.state.points == points+1000, "atomic recharge survives reload")
+		check(world.inventory.get(water.name,0) == 0 and world.growth.state.points == points+1000, "atomic recharge survives reload")
 	var raw: Dictionary = world.source_item_definition(WATER).get("original_item", {})
 	var foreign: Dictionary = water.duplicate()
 	foreign["sourceId"] = "m523:item:117284"
