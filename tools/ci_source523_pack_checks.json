@@ -1024,6 +1024,10 @@
    "reason": "Compares drawn frames of the original Fx_Item_Bless particles, drawn as one item and as one sprite each: needs the original pack and a display. Headless without the pack only the structure runs (partial).",
    "display": true
   },
+  "kaspa_elder_ground_main_test": {
+   "args": ["--kaspa-ground"],
+   "reason": "Require on actual Aden that exactly 장로밭 and the spot of 카스파 일당 are hunting ground inside village 1711: their monsters fight, the cells beside them stay safe, no return or restart leads in, and AUTO keeps going over the edge."
+  },
   "far_monsters_return_main_test": {
    "args": ["--far-monsters"],
    "reason": "Require that monsters and bosses keep coming over many far moves on actual Aden, that a boss left behind returns with its HP, and that nobody is taken back and built again while the player stands or hunts."
