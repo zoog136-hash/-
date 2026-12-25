@@ -5091,7 +5091,7 @@ func _acquire_auto_target(current: TwilightMonster = null) -> PackedVector2Array
 		if monster == null or monster.get_parent() != monsters_root or monster.life_id != int(candidate.life_id): continue
 		if monster.dead or monster.is_queued_for_deletion() or not monster.permits_auto_selection() or not equipment523_can_detect(monster): continue
 		if _auto_stall_watch.excluded(_auto_target_life_key(monster), now): continue
-		if monster != current and not _auto_may_hunt(monster): continue
+		if monster != current and (not _auto_may_hunt(monster) or auto_rules.leaves(monster)): continue
 		if walking_far and int(_auto_near_skipped.get(_auto_target_life_key(monster), 0)) > now: continue
 		if monster == current:
 			if field_map != null and field_map.is_safe(monster.global_position):continue
@@ -13081,7 +13081,7 @@ func _run_auto_item_quickslots(delta: float) -> bool:
 	if original_skills != null and original_skills.auto_paused(): return false
 	if MAP_LOADING.busy(self) or _option_awakening_busy() or patch523_npc_spells.blocks("CannotUseItem") or _manual_item_input_pending() or (is_instance_valid(hud) and hud.reward_choice_blocks_pointer()):
 		return false
-	var settings: Dictionary = get_consumable_auto_settings()
+	var settings: Dictionary = auto_rules.item_settings(self, get_consumable_auto_settings())
 	var candidates: Array[Dictionary] = []
 	var seen: Dictionary = {}
 	var active_source_items: Dictionary = {}

@@ -5,6 +5,10 @@ extends RefCounted
 const Prefs = preload("res://scripts/ui/original_ui/source_option_prefs.gd")
 ## 선공 몬스터 우선 탐색.
 var aggressive_first: bool = false
+## 매너 모드: 타 플레이어가 먼저 공격 중인 몬스터는 자동사냥 탐색 제외.
+var manner: bool = false
+## PVP 시 물약 자동 사용 조건 100%.
+var pvp_potion: bool = false
 ## 자동 사냥시 최소 잔여 HP / MP 설정, percent of the maximum (0: none).
 var hp_percent: int = 0
 var mp_percent: int = 0
@@ -18,10 +22,24 @@ func refresh() -> void:
 	if _revision == Prefs.revision: return
 	_revision = Prefs.revision
 	aggressive_first = Prefs.setting(Prefs.AGGRESSIVE_FIRST_KEY)
+	manner = Prefs.setting(Prefs.MANNER_KEY)
+	pvp_potion = Prefs.setting(Prefs.PVP_POTION_KEY)
 	hp_percent = Prefs.slider_amount(Prefs.HP_MIN_KEY) if Prefs.enabled(Prefs.HP_MIN_KEY, true) else 0
 	mp_percent = Prefs.slider_amount(Prefs.MP_MIN_KEY) if Prefs.enabled(Prefs.MP_MIN_KEY, true) else 0
 	buffs_ignore_mp = Prefs.enabled(Prefs.MP_BUFF_KEY, true)
 	safe_zone = str(Prefs.value(Prefs.SAFE_ZONE_KEY, "on"))
+
+## 매너 모드: an AI user attacked this monster first and still fights it. A clan
+## raid boss is everybody's.
+func leaves(monster: TwilightMonster) -> bool:
+	return manner and monster.ai_user_first and is_instance_valid(monster.ai_user_foe) and not monster.has_meta("clan523_raid")
+
+## The automatic item settings of this moment: in PvP the HP potions go by
+## 100%, whatever the slider says. 물약 자동 사용 Off stays Off.
+func item_settings(world: Node, settings: Dictionary) -> Dictionary:
+	refresh()
+	if pvp_potion and world.ai_users != null and world.ai_users.player_in_pvp(): settings["hp_percent"] = 100
+	return settings
 
 ## Around one automatic pass: what a cast in it must leave. A cast by hand
 ## never sees a reserve.

@@ -33,6 +33,8 @@ var state: Dictionary = {}
 var purple: Dictionary = {}
 ## Runtime only: "attacker>victim" -> unix time of the last attack.
 var fights: Dictionary = {}
+## When the player last attacked an AI user or was attacked by one.
+var player_fight_at: int = 0
 ## Runtime only: victim -> {attacker: [damage, unix time of the last hit]}.
 var damage: Dictionary = {}
 var ranking := RANKING.new()
@@ -78,6 +80,7 @@ func reset() -> void:
 		"pvp_book":[]}
 	purple.clear()
 	fights.clear()
+	player_fight_at = 0
 	damage.clear()
 	ranking.rules = rules().get("ranking", {})
 	ranking.reset()
@@ -422,6 +425,7 @@ func on_attack(attacker: String, victim: String) -> bool:
 	var turned: bool = false
 	if fights.size() > 256: fights.clear()
 	fights[attacker + ">" + victim] = now()
+	if attacker == PLAYER or victim == PLAYER: player_fight_at = now()
 	if innocent(attacker, victim):
 		turned = not is_purple(attacker)
 		purple[attacker] = float(rule("purple","duration_seconds",30.0))
@@ -444,6 +448,10 @@ func clear_damage(victim: String) -> void:
 ## A fight lasts as long as the purple name does.
 func _in_fight(at: int) -> bool:
 	return at > 0 and absi(now() - at) <= int(rule("purple","duration_seconds",30.0))
+
+## PVP 상태. The original does not say how long it lasts: as long as a fight here.
+func player_in_pvp() -> bool:
+	return _in_fight(player_fight_at)
 
 ## 쌍방 적대: both sides are at war. Toward the player's side this needs the
 ## player's own declaration, not only the other clan's hostility.
