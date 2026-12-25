@@ -50,7 +50,7 @@
    "set": {"mode": "toggle_proc", "trigger": "on_hit", "stats": {}, "items": {}, "proc_items": {"인장석": 5}, "power": 34, "proc_chance": 1, "duration": 0, "attack_type": "melee", "element": "physical", "shape": "cone", "radius": 96, "range": 144, "targets": 6},
    "drop": ["reference_pulse"],
    "options": [
-    {"toggle": true, "chance": 1.0, "weapons": [2, 4], "against": "monster", "reuse": 3.0, "items": {"인장석": 5}, "spell": 113902, "waves": [{"shape": "cone", "cells": 2, "angle": 90, "targets": 6, "always_target": true, "base": 34, "fixed": true, "spell": 113902}]}
+    {"toggle": true, "chance": 1.0, "weapons": [2, 4], "against": "monster", "reuse": 3.0, "items": {"인장석": 5}, "spell": 113902, "waves": [{"shape": "cone", "cells": 2, "angle": 90, "targets": 6, "always_target": true, "base": 34, "fixed": true, "spell": 113902, "caster_group": 322}]}
    ]
   }
  }

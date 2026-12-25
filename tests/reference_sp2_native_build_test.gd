@@ -116,6 +116,19 @@ func run() -> void:
 					check(first.layers[index].is_read_only() and is_same(first.layers[index].source_attribute_projection,next.layers[index].source_attribute_projection),scenario+" prepared body/null proof is frozen and shared")
 				for index: int in first.effect_layers.size():
 					check(first.effect_layers[index].is_read_only() and is_same(first.effect_layers[index].source_attribute_projection,next.effect_layers[index].source_attribute_projection) and first.effect_layers[index].source_attribute_projection.is_read_only(),scenario+" prepared clothes/stopped proof is shared read-only")
+				# One binding's reference evidence is the same in every direction and
+				# frame: the immutable result holds it once, not twice per layer.
+				var evidence: Dictionary = {}
+				var drawn: int = 0
+				var copies: int = 0
+				for frames: Array in result.tracks.selected.directions:
+					for frame: Dictionary in frames:
+						for layer: Dictionary in frame.layers+frame.effect_layers:
+							if not layer.has("source_reference_instances"): continue
+							drawn += 1
+							var kept: Array = evidence.get_or_add(layer.source_binding_id,layer.source_reference_instances)
+							for held: Array in [layer.source_reference_instances,layer.frame_provenance.source_reference_instances]: copies += int(not is_same(held,kept))
+				check(drawn > evidence.size() and copies == 0,"%s source evidence is held once: %d layers, %d bindings, %d more copies" % [scenario,drawn,evidence.size(),copies])
 			else: check_mutable(result,scenario)
 			check_sources(bank,scenario)
 		check(outputs.size() == 2 and outputs[0] == outputs[1],scenario+" mutable/prepared complete output bytes agree")
