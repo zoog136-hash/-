@@ -388,6 +388,20 @@ func left_behind() -> void:
 	w._load_game(true)
 	await settle_main()
 	check(none_left() and int(w.inventory[large]) == 2 and int(w.warehouse.stacks[large]) == 3, "loaded: 2 in the bag and 3 in the warehouse, as counted before (%s, %s)" % [str(w.inventory.get(large)), str(w.warehouse.stacks.get(large))])
+	# The same with every piece stored: the bag counts none, 5 entries are left.
+	# The bag shows nothing of them once it is refreshed (as before this change).
+	for load_first: bool in [false, true]:
+		w.mark_ownership_changed()
+		w.item_instances = {}; w.warehouse.instances = {}; w.warehouse.stacks = {}
+		w.inventory.erase(large)
+		uids = older(LARGE, 5)
+		check(w.warehouse.store(large, 5, uids[0], w.inventory, w.item_instances, w.equipped_items, false).get("ok") == true and int(w.inventory.get(large, 0)) == 0 and held(w.item_instances, LARGE) == 5, "all 5 stored the old way: none counted, 5 entries left")
+		if load_first:
+			check(w._save_game(true) == OK, "saved like that")
+			w._load_game(true)
+			await settle_main()
+		else: w._update_hud()
+		check(rows(large).is_empty() and held(w.item_instances, LARGE) == 0 and int(w.warehouse.stacks[large]) == 5 and int(w.inventory.get(large, 0)) == 0, "%s: the bag shows none, the warehouse has the 5 (%s)" % ["loaded" if load_first else "refreshed", str(rows(large))])
 
 func run() -> void:
 	symbols = SYMBOLS.new()
