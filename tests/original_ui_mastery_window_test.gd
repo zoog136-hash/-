@@ -100,6 +100,14 @@ func _run() -> void:
 	check(asked.get("ok",false) and host.hud.confirmations.size()==1 and runtime.executed==[["acquire",1,0,3,{"weapon":1,"payment":"currency"},"currency"]],"옵션 획득 confirms and executes the quoted plan: "+str(runtime.executed))
 	window._ask("reset",0,"ticket")
 	check(runtime.executed.size()==2 and runtime.executed[1][0]=="reset" and runtime.executed[1][5]=="ticket","변경 하기 (ticket) pays with the ticket")
+	window._press("acquire","currency")
+	check(runtime.executed.size()==3 and runtime.executed[2][3]==WINDOW.claimable_level(runtime,1),"옵션 획득 takes the level at the press")
+	runtime.executed.pop_back()
+	check(WINDOW.odds_text(970000)=="97%" and WINDOW.odds_text(3000)=="0.3%" and WINDOW.odds_text(1000000)=="100%","original odds as percent")
+	check(WINDOW.split_bonus("공격 속도 +1.0%")=={"name":"공격 속도","value":"+1.0%"},"a bonus splits into name and value")
+	window.picked=1
+	var values: Array=window._value_rows(runtime,1)
+	check(values.size()>0 and values[0].spec["Panel/Label_Num"].text.ends_with("%"),"a level's values come with their odds: "+str(values))
 	runtime.refuse={"purchase":"daily_purchase_limit"}
 	asked=window._ask("purchase",0,"currency")
 	check(not asked.get("ok",true) and host.hud.messages.has(runtime.reason_text("daily_purchase_limit")) and runtime.executed.size()==2,"a refused quote only shows its message")
