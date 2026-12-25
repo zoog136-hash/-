@@ -12,6 +12,13 @@
     {"attacked": true, "chance": 0.3, "reuse": 0.1, "stack": {"seconds": 5, "limits": {"1": 5, "60": 6, "70": 8, "80": 10}, "stats": {"damageReduction": 1, "receivedReductionPct": 1}}, "link": 268272, "option": 17152}
    ]
   },
+  "lmref_d9ef9654aaf2862c": {
+   "name": "소닉 블레이드",
+   "rows": "95072 ON / 95082 OFF (AttackChangeSpellToggleOff). ON 96462 -> 96472 -> 96842 -> 94882 (CasterMoveLimitMaxRange 2); OFF 96492 -> 96482 without a move. Neither form has a damage or debuff value row: the body damage stays TWILIGHT's own",
+   "set": {"desc": "대상을 공격합니다. ON이면 대상 곁으로 돌진합니다.", "runtime_desc": "대상을 공격합니다. ON이면 대상 곁으로 돌진합니다."},
+   "drop": ["reference_debuff", "reference_dash", "reference_dash_without_target", "dash_distance"],
+   "forms": {"on": 95072, "off": 95082, "move": 94882, "stop_cells": 2}
+  },
   "lm_21741c93e22e101f": {
    "name": "에테르 웨폰",
    "rows": "95852 -> 270912 -> 97222 (5 s, CastDelay 100) BuffClass 80512; levels 275832, 275842, 275892; 에이스 BuffClass 80522 (PierceMeleeEvasion 7032)",

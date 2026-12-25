@@ -201,9 +201,11 @@ func options_run() -> bool:
 	check(m.schedule_set_options({"save_life_percent":0}).ok, "자동 귀환 off")
 	# CancelByOverWeight (191): refused before the paid teleport.
 	give(potion, 10000000)
+	world._refresh_inventory_hud()
 	var before: int = world.gold
 	check(m.schedule_overweight() and (await start()).is_empty() and world.gold == before and not world.player.auto_enabled and shown(191), "over the carrying capacity: refused at no cost (%s)" % hud.message_label.text)
 	give(potion, 5)
+	world._refresh_inventory_hud()
 	return true
 
 ## Home, healed, no daily time used, `potions` HP potions held, `options` set.
