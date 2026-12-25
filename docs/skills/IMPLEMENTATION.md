@@ -126,7 +126,7 @@ Godot 4.7.2 `current_official_skill_supplement_test.gd`: 134검사 통과(12 보
 
 ## 플래시(미스틱) 2단 대시, 소닉 블레이드·리프 어택 ON/OFF (2026-12-24)
 
-`scripts/skills/attack_forms523.gd`가 실행하고 값은 `data/skills/original_procs523_thunder/_rune/_berserker.json`의 `second_dash`, `forms`, `kill_mark523`에 있다. 시험은 `tests/flash_sonic_leap_main_test.gd`이며 기대값을 원본 표에서 읽는다.
+`scripts/skills/attack_forms523.gd`가 실행하고 값은 `data/skills/original_procs523_thunder/_rune/_berserker.json`의 `second_dash`, `forms`에 있다. 처치 시 재사용 초기화 표시는 원본 행(리프 어택 71882 → 74052)을 읽어 공통 처리인 `scripts/skills/skill_service.gd`의 `_apply_kill_debuff`가 건다. 시험은 `tests/flash_sonic_leap_main_test.gd`이며 기대값을 원본 표에서 읽는다.
 
 | 스킬 | 원본 행 | 근사로 정한 것 |
 |---|---|---|

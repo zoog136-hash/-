@@ -334,7 +334,10 @@ func stacking() -> void:
 	var reads: Array = []
 	for count: int in 6:
 		check(not fire(7512, target).is_empty(), "그랑카인 stack %d" % (count + 1))
-		reads.append([modifier(target, "source_stun_resistance"), modifier(target, "pvp_damage_reduction")])
+		# This debuff alone: the sword's other procs land in the same 6000 hits and
+		# are debuffs of their own, which add up.
+		var own: Dictionary = skills.status.debuffs[target.get_instance_id()].sources["equipment523-buff-group|1952"].values
+		reads.append([float(own.source_stun_resistance), float(own.pvp_damage_reduction)])
 	check(str(reads) == str([[-2.0, -2.0], [-4.0, -4.0], [-6.0, -6.0], [-8.0, -8.0], [-10.0, -10.0], [-10.0, -10.0]]), "stun resistance and PvP reduction per stack, five at most: %s" % [reads])
 	skills.status.tick(11.0)
 	var sources: Dictionary = skills.status.debuffs[target.get_instance_id()].sources

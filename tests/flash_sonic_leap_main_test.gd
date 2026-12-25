@@ -114,7 +114,7 @@ func rows() -> void:
 		var other: Dictionary = SOURCE.row("SpellClass", part[2])
 		check(["CastDelay", "CastRange", "SpellMaterialTypeID", "SpellMaterialItemAmount", "MPCost", "CastGroupID"].all(func(name: String) -> bool: return one.get(name) == other.get(name)), "both cost the same")
 	check(read_value(94882, "CasterMoveLimitMaxRange") == int(PROCS.data()[SONIC].forms.stop_cells) and read_value(113562, "SkipCloseRangeDashEffects") == int(PROCS.data()[LEAP].forms.quiet_cells) and str(SOURCE.row("TargetKind", int(SOURCE.row("SpellClass", 113562).TargetKindID)).Name) == "Enemy", "their moves")
-	var rule: Dictionary = PROCS.data()[LEAP]["set"].kill_mark523
+	var rule: Dictionary = leap_mark()
 	check(read_value(74042, "AmmoAttackBuffOnDie") == int(rule.buff) and read_value(113622, "AmmoAttackBuffOnDie") == int(rule.buff) and read_value(113662, "BuffClassID") == int(rule.buff) and read_value(113662, "SpellDebuffMinDuration") == int(rule.seconds) and read_value(113662, "SpellDebuffMaxDuration") == int(rule.seconds), "the mark of 리프 어택")
 	check(read_value(int(rule.spell), "SpellCastGroupClear") == int(SOURCE.row("SpellClass", 74042).CastGroupID) and read_value(int(rule.spell), "SpellSuccessCooltime") == int(rule.throttle) * 1000, "and what its end does")
 
@@ -300,8 +300,14 @@ func leap_forms() -> void:
 	var other: TwilightMonster = spawn(Vector2(60, 0))
 	check(not use(LEAP, other) and not said().is_empty(), "the wrong weapon: %s" % said())
 
+## The kill debuff 리프 어택 runs on (skill_service._apply_kill_debuff).
+func leap_mark() -> Dictionary:
+	arrange("광전사", "도끼", [LEAP])
+	var child: Dictionary = catalog.resolve(catalog.by_id[LEAP]).source_kill_debuff
+	return {"buff":child.buff_id, "seconds":child.duration[1], "spell":child.source_debuff.on_kill.spell_id, "throttle":child.source_debuff.on_kill.throttle}
+
 func leap_marks() -> void:
-	var rule: Dictionary = PROCS.data()[LEAP]["set"].kill_mark523
+	var rule: Dictionary = leap_mark()
 	var cast_at: Callable = func(target: TwilightMonster) -> void:
 		for i: int in 60:
 			world.skill_cooldowns.erase("리프 어택")
@@ -475,6 +481,6 @@ func cost() -> void:
 			total += lost([target], func() -> void: use(part[3], target))[0]
 		evidence["100 casts " + str(catalog.by_id[part[3]].name)] = total
 		var started: int = Time.get_ticks_usec()
-		for i: int in 10000: skills.attack_forms.tick(0.0001)
+		for i: int in 10000: skills.status.tick(0.0001)
 		times[part[3]] = (Time.get_ticks_usec() - started) / 10000.0
 	evidence["tick, microseconds"] = times

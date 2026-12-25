@@ -1,11 +1,9 @@
 extends RefCounted
-## Three actives whose original rows do more than one strike.
+## Three actives whose original rows do more than one strike (the kill mark of
+## 리프 어택, 71882, is skill_service._apply_kill_debuff).
 ##  - ON/OFF attacks (AttackChangeSpellToggleOff): 소닉 블레이드 95072 / 95082 and
 ##    리프 어택 74042 / 113622. The state is one of skill_service.toggles; "forms"
 ##    of data/skills/original_procs523*.json holds the ON form's own move.
-##  - 리프 어택 leaves BuffClass 71882 on a target it struck, or killed
-##    (AmmoAttackBuffOnDie): when a marked target dies by any hand, 74052 ends
-##    the reuse time of the skill, at most once per SpellSuccessCooltime.
 ##  - the second dash of 플래시(미스틱) ("second_dash"): 107783 opens it for its
 ##    CastDelay. 107783 is a node without a rule in the tables; its two moves are
 ##    told apart by name (추정): 107793 with a target, 69831 without one.
@@ -15,10 +13,8 @@ const CELL := 32.0
 var owner_ref: WeakRef
 var service: RefCounted:
 	get: return owner_ref.get_ref() if owner_ref != null else null
-var _marks: Array = []
 
 func configure(owner: RefCounted) -> void: owner_ref = weakref(owner)
-func clear() -> void: _marks.clear()
 
 # ------------------------------------------------------------- ON / OFF
 
@@ -55,38 +51,6 @@ func advance(skill: Dictionary, target: TwilightMonster) -> bool:
 	if form.has("picture") and service.world.player.global_position.distance_to(target.global_position) > float(form.get("quiet_cells", 0)) * CELL:
 		skill["source523_effect_row"] = ROWS.row("SpellClass", int(form.picture))
 	return true
-
-# ------------------------------------------------------------- 리프 어택 71882
-
-func mark(skill: Dictionary, target: TwilightMonster) -> void:
-	# The target debuff engine runs the same rows for every skill that has them.
-	if skill.has("source_kill_debuff"): return
-	var rule: Dictionary = skill.kill_mark523
-	if target.dead: return _reset(str(skill.name), rule)
-	service.status.set_modifiers(target, "approx523:%d:%s" % [int(rule.buff), skill.id], float(rule.seconds), {"kill_mark":1.0})
-	for entry: Dictionary in _marks:
-		if entry.target.get_ref() == target and int(entry.life_id) == target.life_id:
-			entry.left = float(rule.seconds)
-			return
-	_marks.append({"target":weakref(target), "life_id":target.life_id, "left":float(rule.seconds), "name":str(skill.name), "rule":rule})
-
-func tick(delta: float) -> void:
-	for index: int in range(_marks.size() - 1, -1, -1):
-		var entry: Dictionary = _marks[index]
-		var target: TwilightMonster = entry.target.get_ref()
-		if is_instance_valid(target) and target.life_id == int(entry.life_id) and not target.dead:
-			entry.left -= delta
-			if float(entry.left) > 0.0: continue
-		elif is_instance_valid(target) and target.life_id == int(entry.life_id): _reset(entry.name, entry.rule)
-		_marks.remove_at(index)
-
-func _reset(skill_name: String, rule: Dictionary) -> void:
-	var cooldowns: Dictionary = service.world.skill_cooldowns
-	var throttle: String = "source_kill_reset:%d" % int(rule.spell)
-	if float(cooldowns.get(throttle, 0)) > 0.0: return
-	cooldowns.erase(skill_name)
-	cooldowns[throttle] = float(rule.throttle)
-	service.event_counts["source_kill_reset"] = int(service.event_counts.get("source_kill_reset", 0)) + 1
 
 # ------------------------------------------------------------- 플래시(미스틱)
 

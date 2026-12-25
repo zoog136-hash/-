@@ -165,8 +165,10 @@ func _allies(actor: Node, spell: Dictionary) -> Array:
 
 func heal_actor(target: Node, amount: int) -> int:
 	if not is_instance_valid(target) or bool(target.get("dead")) or amount <= 0: return 0
-	amount = target.source_option_healing(amount)
+	# A healing reversal reads the whole heal; the 0 floor of the healing decrease
+	# comes after it.
 	if service.world.original_skills != null: amount = service.world.original_skills.reference_npc_healing(target, amount)
+	amount = target.source_option_healing(amount)
 	target.hp = mini(target.max_hp,target.hp+amount); target.hp_bar.value = target.hp
 	return amount
 
@@ -253,14 +255,18 @@ func bind_current(attribute_id: int) -> bool:
 	own_attribute = attribute_id; own_map = str(service.world.active_map_id); own_center = service.world.player.global_position
 	return true
 
-## `groups`: only those original BuffGroups (세인트 퍼니셔 61234); [] all of them.
-func dispel_reference_target(actor: TwilightMonster, groups: Array = []) -> void:
+## `groups`: only those original BuffGroups (세인트 퍼니셔 61234), without the
+## buffs no cancellation ends; [] all of the good ones. The spell's own BuffClass
+## (`immunity_buff`) then holds its group for `seconds`: it cannot be raised again.
+func dispel_reference_target(actor: TwilightMonster, groups: Array = [], immunity_buff: int = 0, seconds: float = 0.0) -> void:
 	if not enabled or not is_instance_valid(actor) or actor.dead: return
 	var id := actor.get_instance_id()
-	if not actor_buffs.has(id): return
-	var kept: Array = actor_buffs[id].filter(func(entry: Dictionary) -> bool:
-		return int(entry.life) == actor.life_id and int(entry.generation) == service.world.combat_generation \
-			and not (bool(entry.source.get("IsGood", false)) and (groups.is_empty() or groups.has(int(entry.source.get("BuffGroupID", 0))))))
+	var kept: Array = actor_buffs.get(id, []).filter(func(entry: Dictionary) -> bool:
+		if int(entry.life) != actor.life_id or int(entry.generation) != service.world.combat_generation: return false
+		if groups.is_empty(): return not bool(entry.source.get("IsGood", false))
+		return not groups.has(int(entry.source.get("BuffGroupID", 0))) or bool(entry.source.get("IsImmuneToCancellation", false)))
+	var source: Dictionary = service.catalog.row("BuffClass", immunity_buff) if immunity_buff > 0 and seconds > 0.0 else {}
+	if not source.is_empty(): kept.append({"actor":weakref(actor),"life":actor.life_id,"generation":service.world.combat_generation,"source":source,"id":immunity_buff,"remaining":seconds})
 	if kept.is_empty(): actor_buffs.erase(id)
 	else: actor_buffs[id] = kept
 
