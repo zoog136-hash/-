@@ -203,6 +203,8 @@ func open(parent: Node, world: Node, focus_id: String="") -> Dictionary:
 	if focus:_prepare_recipe(world,focus_id)
 	elif SOURCE_TABS.has(_tab):_source_ids=source_tab_ids(world,_tab)
 	var kept: bool=_take_parked(parent)
+	# Opened again, or shown again from its old place: over every other window.
+	if is_open():_scene.move_to_front()
 	for scroll: ListScroll in _scrolls.values():
 		scroll.y=0.0
 		if kept and is_instance_valid(scroll.content):scroll.content.position.y=0.0
@@ -667,6 +669,9 @@ func _stage_built(quantity_only: bool) -> Dictionary:
 	var previous: Node2D=_scene
 	next.position=LAYOUT_POSITION
 	parent.add_child(next)
+	# Keeps its place: a window opened over this one stays over it (HUD touches
+	# follow the tree order, not z).
+	if is_instance_valid(previous) and not previous.is_queued_for_deletion() and previous.get_parent()==parent:parent.move_child(next,previous.get_index())
 	next.z_index=150
 	_scene=next
 	_last_out=out
@@ -1007,6 +1012,9 @@ func _stage_main(parent: Object, world: Node) -> Dictionary:
 	var previous: Node2D=_scene
 	next.position=LAYOUT_POSITION
 	parent.add_child(next)
+	# Keeps its place: a window opened over this one stays over it (HUD touches
+	# follow the tree order, not z).
+	if is_instance_valid(previous) and not previous.is_queued_for_deletion() and previous.get_parent()==parent:parent.move_child(next,previous.get_index())
 	next.z_index=150
 	_scene=next
 	_last_out=out
