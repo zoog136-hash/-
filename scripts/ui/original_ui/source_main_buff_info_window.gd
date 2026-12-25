@@ -33,15 +33,16 @@ const INVOKE_KINDS: Array=["attack_source_spell","attack_fixed_damage","attack_w
 ## The empty notices (the authored text is the 버프 one for all three tabs).
 const NOTICES={"buff":"","debuff":"적용 중인 디버프가 없습니다.","spell":"발동하는 마법이 없습니다."}
 
+const TARGET_SCOPE = preload("res://scripts/combat/original_target_scope523.gd")
 ## These are the values already consumed by the running character. Timers,
 ## icons, and source links are not ability modifiers.
 const ITEM_VALUES := {
 	"hp_flat":["최대 HP",""], "mp_flat":["최대 MP",""], "def":["AC","",-1.0], "mr":["MR",""],
-	"melee_damage":["근거리 대미지",""], "ranged_damage":["원거리 대미지",""],
+	"melee_damage":["근거리 대미지",""], "ranged_damage":["원거리 대미지",""], "magic_damage":["마법 대미지",""],
 	"melee_accuracy":["근거리 명중",""], "ranged_accuracy":["원거리 명중",""], "magic_accuracy":["마법 명중",""], "sp":["SP",""],
 	"damage_reduction":["대미지 리덕션",""], "pve_damage_reduction":["PVE 대미지 리덕션",""],
 	"pvp_damage_reduction":["PVP 대미지 리덕션",""], "pve_damage_reduction_pct":["PVE 대미지 감소","%"],
-	"pvp_damage_reduction_pct":["PVP 대미지 감소","%"], "stun_resistance":["스턴 내성","%"],
+	"pvp_damage_reduction_pct":["PVP 대미지 감소","%"], "pvp_damage_pct":["PVP 대미지 증가","%"], "stun_resistance":["스턴 내성","%"],
 	"melee_evasion_ignore":["근거리 회피력 무시",""], "ranged_evasion":["원거리 회피력",""],
 	"ranged_evasion_ignore":["원거리 회피력 무시",""], "move_speed":["이동 속도","%"], "attack_speed":["공격 속도","%"],
 	"cast_speed":["시전 속도","%"], "hp_regen_tick":["HP 회복 (1회)",""], "mp_regen_tick":["MP 회복 (1회)",""],
@@ -62,6 +63,13 @@ const SKILL_VALUES := {
 	"dualPotionPct":["물약 2개 사용 확률","%"], "potionCooldownPct":["물약 쿨타임 감소","%"], "mpRegenOverWeightPct":["과무게 MP 회복","%"],
 	"pvpDamageReduction":["PVP 대미지 리덕션",""], "pvpDamageReductionPct":["PVP 대미지 감소","%"],
 	"pvpDg":["PVP 근거리 회피력",""], "pvpEr":["PVP 원거리 회피력",""],
+	"receivedReductionPct":["대미지 감소","%"], "receivedPveReductionPct":["PVE 대미지 감소","%"],
+	"holdResistance":["홀드 내성","%"], "fearResistance":["공포 내성","%"], "silenceResistance":["침묵 내성","%"], "poisonResistance":["독 내성","%"],
+	"stunAccuracy":["스턴 적중","%"], "reductionIgnore":["대미지 리덕션 무시",""], "rangedReductionIgnore":["원거리 대미지 리덕션 무시",""],
+	"reductionIgnorePct":["대미지 감소 무시","%"], "meleeReductionIgnorePct":["근거리 대미지 감소 무시","%"],
+	"rangedCritDamage":["원거리 치명타 대미지",""],
+	"finalBlowChance":["결정타 확률","%"], "finalBlowScale":["결정타 증폭","%"], "undeadDamageMax":["언데드 추가 대미지",""],
+	"regenHp":["HP 회복 (1회)",""], "regenHpAbsolute":["HP 절대 회복 (1회)",""], "regenMp":["MP 회복 (1회)",""], "attackDrainHp":["공격 시 HP 흡수",""],
 }
 const NPC_VALUES := {
 	"ArmorClassBonus":["AC","",-1.0], "MagicResist":["MR",""], "MeleeHit":["근거리 명중",""],
@@ -185,7 +193,10 @@ static func _effect_description(effect: Dictionary, weapon_matches: bool = true)
 		if is_finite(multiplier) and multiplier > 1.0:
 			lines.append("이동 속도 +%s%%" % _value_text((multiplier - 1.0) * 100.0))
 	else:
-		_append_values(lines, effect, ITEM_VALUES)
+		var pvp_damage: float = TARGET_SCOPE.buff_pvp_damage(effect)
+		_append_values(lines, effect if pvp_damage == 0.0 else effect.merged({"pvp_damage_pct":pvp_damage}), ITEM_VALUES)
+	# The original bonus lines of a rank buff (ai_users/exp_ranking.gd).
+	lines.append_array(effect.get("value_lines", PackedStringArray()))
 	if not body.is_empty(): lines.append(body)
 	return "\n".join(lines)
 

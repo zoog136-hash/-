@@ -22,7 +22,7 @@ TABLES = ("SpellClass", "SpellLearnLimit", "Class", "SpellCost", "SpellBonus",
 RECOVERY_ROOTS = {54703, 35443, 69601, 95662}
 # Reviewed explicit edges only. No numeric SpellCompositionNode -> SpellNode join.
 EXECUTION_GRAPHS = {2: [], 2312: [], 332: [], 29142: [], 17324: [],
-    98871: [99181, 99231], 350: [119642, 120712],
+    98871: [99181, 99231], 350: [119642, 120712], 34822: [],
     29092: [122982, 122992], 69581: [70961, 107343, 107963, 71001]}
 
 

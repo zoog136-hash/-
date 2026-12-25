@@ -201,6 +201,7 @@ func real_main() -> void:
 	evidence["sale"] = window.get("last_sale")
 	check(int(world.inventory.get(name, 0)) == count_before - 2, "two items leave the bag (%d -> %d)" % [count_before, int(world.inventory.get(name, 0))])
 	check(int(world.gold) - gold_before == int(quote.payment), "the quoted adena arrives (%d)" % (int(world.gold) - gold_before))
+	check(world.hud.log_history.any(func(line: String) -> bool: return line.contains("판매 완료 · %s 아데나" % str(int(quote.payment)))), "the log keeps the amount the sentence does not name")
 	window.close()
 	# Another merchant: the same tap sells nothing.
 	if not other.is_empty():

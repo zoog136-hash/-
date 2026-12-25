@@ -381,6 +381,7 @@ static func readout(record: Dictionary,skill: Dictionary,learning: Array=[],mp_p
 	var job: String=str(skill.get("display_class",record.get("class","")))
 	if not job.is_empty():rows.append(["클래스",job])
 	if not passive:
+		if skill.has("attack_change523"):skill=skill.attack_change523.off
 		for field: Array in [["mp","MP"],["hp","HP"]]:
 			if skill.get(field[0]) is int or skill.get(field[0]) is float:rows.append([field[1],str(STAT_EFFECTS.reduced_mp(int(skill.mp),mp_percent) if field[0]=="mp" else int(skill[field[0]]))])
 		if skill.get("cooldown") is int or skill.get("cooldown") is float:rows.append(["재사용","%.1f초" % float(skill.cooldown)])

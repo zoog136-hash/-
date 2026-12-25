@@ -123,6 +123,18 @@ func release(actor: Node, spell: Dictionary, already_paid: bool = false) -> bool
 	last_event = {"kind":"cancel","spell":id,"removed":removed,"scope":"source-managed buffs only; source group/immunity respected"}
 	return true
 
+## A player cleanse takes the monster spells' buffs of these groups, by the
+## same rule as an original cancel spell.
+func cancel_player_groups(groups: Array) -> void:
+	if groups.is_empty(): return
+	var removed: bool = false
+	for buff_id: int in service.player_buffs.keys():
+		var source: Dictionary = service.catalog.row("BuffClass",buff_id)
+		if bool(source.get("IsImmuneToCancellation",false)) or not groups.has(int(source.get("BuffGroupID",0))): continue
+		service.player_buffs.erase(buff_id)
+		removed = true
+	if removed: service.sync_restrictions()
+
 ## The caster, and for a company spell the living monsters its area reaches
 ## (the attack's own range when the spell gives no area).
 func _allies(actor: Node, spell: Dictionary) -> Array:
@@ -188,6 +200,8 @@ func healing(amount: int, potion: bool) -> int:
 	# stated in the tables.
 	var alignment: Variant = service.world.get("alignment_buff") if potion and service.world != null else null
 	if alignment is Object: raw = minf(1000000.0, raw + alignment.potion_decrease())
+	# HPPotionDecreaseResist (리커버리 아머): that many points of the decrease are undone.
+	if potion and raw > 0 and service.world.get("original_skills") != null: raw = maxf(0,raw-service.world.original_skills.hit_stat("potionDecreaseResistPct")*10000.0)
 	if raw <= 0.0: return maxi(0,amount)
 	var result: int = (maxi(0,amount)*(1000000-int(raw)))/1000000
 	return result if enabled and reverse_healing and not potion else maxi(0,result)
@@ -225,13 +239,14 @@ func bind_current(attribute_id: int) -> bool:
 	own_attribute = attribute_id; own_map = str(service.world.active_map_id); own_center = service.world.player.global_position
 	return true
 
-func dispel_reference_target(actor: TwilightMonster) -> void:
+## `groups`: only those original BuffGroups (세인트 퍼니셔 61234); [] all of them.
+func dispel_reference_target(actor: TwilightMonster, groups: Array = []) -> void:
 	if not enabled or not is_instance_valid(actor) or actor.dead: return
 	var id := actor.get_instance_id()
 	if not actor_buffs.has(id): return
 	var kept: Array = actor_buffs[id].filter(func(entry: Dictionary) -> bool:
 		return int(entry.life) == actor.life_id and int(entry.generation) == service.world.combat_generation \
-			and not bool(entry.source.get("IsGood", false)))
+			and not (bool(entry.source.get("IsGood", false)) and (groups.is_empty() or groups.has(int(entry.source.get("BuffGroupID", 0))))))
 	if kept.is_empty(): actor_buffs.erase(id)
 	else: actor_buffs[id] = kept
 
@@ -379,9 +394,11 @@ func before_damage(actor: Node, amount: int, kind: String) -> int:
 			var chance: float = clampf(float(invoke.edge.bonus.Value)/1000000.0,0,1)
 			if service.world.rng.randf() >= chance: continue
 			if service.world.original_skills != null and service.world.original_skills.gunner.ignores_counter(actor,int(r.ID),packet): continue
+			var skills: Variant = service.world.get("original_skills")
+			if skills != null and skills.counter_avoided(int(r.ID)): return reduced
 			# Formula order/rounding is explicitly host policy, raw parameters retained.
 			reduced = maxi(0,int(float(reduced)*(1.0-clampf(float(r.Param2)/1000000.0,0,1))))
-			var reflection: int = maxi(0,int(float(amount)*float(r.Param1)/1000000.0*reaction_scale))
+			var reflection: int = maxi(0,int(float(amount)*float(r.Param1)/1000000.0*reaction_scale*(skills.counter_damage_left() if skills != null else 1.0)))
 			var generation: int = int(service.world.combat_generation)
 			reaction_depth += 1
 			if reflection > 0: service.world.apply_patch523_secondary_damage(reflection,"카운터 반사")

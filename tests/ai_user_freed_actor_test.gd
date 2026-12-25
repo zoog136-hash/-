@@ -40,6 +40,10 @@ func _initialize() -> void:
 	foe.free()
 	for kind: String in ["monster", "ai", "player"]:
 		ck(not service.foe_valid(live, live.get("foe"), kind), "a freed %s foe is not a valid foe" % kind)
-	live.queue_free()
+	# Loading a game or changing the map clears the list: the freed one (first
+	# here) stopped the loop, so the others stayed listed and on the field.
+	service.actors = {"gone": service.actors.gone, "live": live}
+	service.clear_actors()
+	ck(service.actors.is_empty() and live.is_queued_for_deletion() and live.get_parent() == null, "clear_actors goes past a freed actor")
 	print("AI_USER_FREED_ACTOR_RESULT ", JSON.stringify({"checks":checks, "failures":failures}))
 	quit(0 if failures.is_empty() else 1)

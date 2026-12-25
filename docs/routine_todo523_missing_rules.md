@@ -37,7 +37,7 @@
 6. **BuffCardBuy(카드 구매) 집계 시점:** 표에는 덱(1 변신, 2 마법인형, 98 성물)과 수량만 있다. TWILIGHT에서는 카드 뽑기권 사용 1회(뽑기 1회)를 구매 1회로 센다(연결 기준, 확인 필요).
 7. **RoutineCompleteCount의 "달성" 기준:** 목표 도달과 보상 수령 중 무엇을 세는지 표에 없다. 목표 도달(보상 수령 전 포함) 기준으로 센다.
 8. **초기화 시각:** 표에 없다. TWILIGHT 공통 달력(사용자 결정 2026-11-09)을 쓴다 — 일간 KST 05:00, 주간·월드 주간 수요일 05:00, 월간 매월 1일 05:00. 기기 시계를 되돌려도 다시 초기화하지 않는다.
-9. **Einasad 보상의 단위:** 표에 단위가 없다. 기존 출석·패스 보상(unconfirmed523)과 같이 아인하사드 축복 포인트로 지급한다(상한 999999).
+9. **Einasad 보상의 단위:** 표에 단위가 없다. 기존 출석·패스 보상(unconfirmed523)과 같이 아인하사드 축복 포인트로 지급한다(상한은 원본 충전 한도 99,999, EinasadLevel2 599,994,000 ÷ EinasadVariable 42; 이미 더 많은 저장은 유지).
 10. **지급할 수 없는 보상 아이템(미션 보상은 받지 않은 상태로 보존):** 아이템 소유자(공급 경로)가 아직 연결되지 않은 아이템이다. 변신 제작 코인(3242)·마법인형 제작 코인(3252)·성물 제작 코인(246058, CurrencyUnitClass ForGive false), 드래곤의 진주(887), 시간 충전석(202238·202308·265763·202318·202328), 드래곤의 사파이어·다이아몬드·고급 다이아몬드(113882·113892·113902, 원본 정의 확인 실패). 아데나·명예 코인·상급 축복의 가루·장비 강화 주문서 상자·아인하사드 축복은 지급된다.
 11. **혈맹 퀘스트(RoutineType 3, 490행)와 혈맹 전용 규칙:** RoutineDifficulty, RoutineRerollCost, RoutineReward.LevelRewardID/IgnorePercent, IsLucky, ConstantData Routine*(LevelRewardCondition, ClanSlotMaxCount, ExpandSlot*, RerollLuckyProbability) — 혈맹은 온라인 전용(사용자 범위 밖)이라 제외.
 12. **랜덤 미션(RoutineType 46·56·66):** ConstantData RandomMission*Count(3)만 있고 RoutineView 행·후보 목록이 없어 구현하지 않았다.

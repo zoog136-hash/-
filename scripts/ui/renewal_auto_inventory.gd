@@ -71,11 +71,17 @@ func configure(screen: Control, operation: String) -> void:
 	add_child(summary)
 	refresh()
 
+## A rule names a piece of gear by its ID and a stack by its name: which
+## receipted stack of a name holds the units changes with every pickup.
+func _rule_id() -> String:
+	var id: String = str(target.get("instance_id",""))
+	return "" if world.item_instances.get(id,{}).has(preload("res://scripts/loot/current523_native_stack.gd").RECEIPT) else id
+
 func refresh() -> void:
 	target = {}
 	if mode == "sell" and host.selected >= 0 and host.selected < host.entries.size(): target = host.entries[host.selected]
 	elif mode == "deposit" and host.mode.selected == 0 and host.selected_index >= 0 and host.selected_index < host.entries.size(): target = host.entries[host.selected_index]
-	var reference: String = str(target.get("name",""))+"@@@"+str(target.get("instance_id","")) if not target.is_empty() else ""
+	var reference: String = str(target.get("name",""))+"@@@"+_rule_id() if not target.is_empty() else ""
 	if reference != selection_reference:
 		selection_reference = reference
 		keep.value = 0
@@ -84,11 +90,11 @@ func refresh() -> void:
 	select_button.disabled = target.is_empty()
 	remove_button.disabled = target.is_empty()
 	_refresh_target_image()
-	keep.editable = not target.is_empty() and str(target.get("instance_id","")) == ""
+	keep.editable = not target.is_empty() and _rule_id() == ""
 	if not keep.editable: keep.value = 0
 	if not target.is_empty():
-		var chosen: bool = world.inventory_automation.contains(mode,str(target.name),str(target.get("instance_id","")))
-		selected_label.text = "%s%s · %s" % [str(target.name)," ["+str(target.instance_id)+"]" if str(target.get("instance_id","")) != "" else "", "자동 처리 중" if chosen else "미등록"]
+		var chosen: bool = world.inventory_automation.contains(mode,str(target.name),_rule_id())
+		selected_label.text = "%s%s · %s" % [str(target.name)," ["+_rule_id()+"]" if _rule_id() != "" else "", "자동 처리 중" if chosen else "미등록"]
 	else: selected_label.text = "소지품에서 자동 처리할 대상을 선택하세요."
 	var rules: Array = world.inventory_automation.state.get(mode,[])
 	var captions: Array[String] = []
@@ -124,14 +130,14 @@ func _report(result: Dictionary) -> void:
 func _select_target() -> void:
 	refresh()
 	if target.is_empty(): return
-	_report(world.inventory_automation.set_target(mode,str(target.name),str(target.get("instance_id","")),true,int(keep.value)))
+	_report(world.inventory_automation.set_target(mode,str(target.name),_rule_id(),true,int(keep.value)))
 	selection_reference = ""
 	refresh()
 
 func _remove_target() -> void:
 	refresh()
 	if target.is_empty(): return
-	_report(world.inventory_automation.set_target(mode,str(target.name),str(target.get("instance_id","")),false))
+	_report(world.inventory_automation.set_target(mode,str(target.name),_rule_id(),false))
 	selection_reference = ""
 	refresh()
 

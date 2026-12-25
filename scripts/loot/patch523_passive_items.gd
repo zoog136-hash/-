@@ -2,6 +2,7 @@ extends RefCounted
 ## Source amounts are exact. Tick interval, drain chance and normal-hit scope
 ## are explicit TWILIGHT policies because the source contains no full formula.
 const D = preload("res://scripts/loot/patch523_monster_drops.gd")
+const RANK_WEIGHT = preload("res://scripts/ai_users/rank_weight523.gd")
 const FIELDS: Array[String] = ["RegenHP","RegenMP","AbsoluteRegenHP","AbsoluteRegenMP","AttackDrainHP","AttackDrainMP","HPMPRegenOverWeight"]
 static var cache: Dictionary = {}
 
@@ -29,17 +30,24 @@ static func tick(world: Node, delta: float) -> void:
 	var cycles: int = int(floor(world.source_item_regen_elapsed/interval))
 	world.source_item_regen_elapsed = fmod(world.source_item_regen_elapsed,interval)
 	var effects: Dictionary = world.equipment_effects.get("source_item_passives",{})
-	var permitted: bool = world._inventory_total_weight()*2 < world._carrying_capacity() or int(effects.get("HPMPRegenOverWeight",0)) > 0
-	var hp_gain: int = int(effects.get("AbsoluteRegenHP",0))+(int(effects.get("RegenHP",0)) if permitted else 0)
-	var mp_gain: int = int(effects.get("AbsoluteRegenMP",0))+(int(effects.get("RegenMP",0)) if permitted else 0)
+	var permitted: bool = world._inventory_total_weight()*2 < world._carrying_capacity() or int(effects.get("HPMPRegenOverWeight",0)) > 0 or RANK_WEIGHT.keeps_recovery(world)
+	# Original skill rows of the same types share the cycle: 보일링 블러드
+	# (AbsoluteRegenHP 64).
+	var skills: Variant = world.get("original_skills")
+	var regen_hp: int = int(effects.get("RegenHP",0))+(int(skills.stat("regenHp")) if skills != null else 0)
+	var regen_mp: int = int(effects.get("RegenMP",0))+(int(skills.stat("regenMp")) if skills != null else 0)
+	var hp_gain: int = int(effects.get("AbsoluteRegenHP",0))+(int(skills.stat("regenHpAbsolute")) if skills != null else 0)+(regen_hp if permitted else 0)
+	var mp_gain: int = int(effects.get("AbsoluteRegenMP",0))+(regen_mp if permitted else 0)
 	# 멘탈 포커스 (MPRegenOverWeightProbability): this share of the MP the
 	# weight penalty takes away comes back.
 	var kept_mp: int = 0
-	if not permitted and world.get("original_skills") != null:
-		kept_mp = int(floor(cycles*maxi(0,int(effects.get("RegenMP",0)))*clampf(float(world.original_skills.stat("mpRegenOverWeightPct")),0.0,100.0)/100.0+0.0001))
+	var kept_hp: int = 0
+	if not permitted and skills != null:
+		kept_mp = int(floor(cycles*maxi(0,regen_mp)*clampf(float(skills.stat("mpRegenOverWeightPct")),0.0,100.0)/100.0+0.0001))
+		kept_hp = int(floor(cycles*maxi(0,regen_hp)*clampf(float(skills.stat("hpRegenOverWeightPct")),0.0,100.0)/100.0+0.0001))
 	var before_hp: int = world.hp
 	var before_mp: int = world.mp
-	world.hp = clampi(world.hp+cycles*hp_gain,0,world._effective_max_hp())
+	world.hp = clampi(world.hp+cycles*hp_gain+kept_hp,0,world._effective_max_hp())
 	world.mp = clampi(world.mp+cycles*mp_gain+kept_mp,0,world._effective_max_mp())
 	if world.hp != before_hp or world.mp != before_mp:
 		world.hud.append_log("원본 장비 회복 · HP %+d / MP %+d · 간격은 TWILIGHT 설정" % [world.hp-before_hp,world.mp-before_mp])

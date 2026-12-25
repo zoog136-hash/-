@@ -68,6 +68,11 @@ func _release_far() -> void:
 			# player it would be built there again at once and taken back again.
 			if _zone_active(slot.region): continue
 			boss_director.capture(str(field.data.map_id),slot.region,monster)
+		else:
+			# Nobody beat it: its next body is a first one, which may stand in
+			# view. Kept as a respawn, an area smaller than the screen stayed
+			# empty while the player stood in it.
+			slot.has_spawned=false
 		_clear_summons(monster.get_instance_id())
 		slot.monster=null
 		if world.selected_monster==monster: world.selected_monster=null

@@ -47,3 +47,21 @@ as completed**. They must be explicitly reviewed before being reintroduced.
 Importer caches are untrusted on PRs for publishing: only a successful trusted
 `main` Godot run can write the four PNG cache shards. Every PR still performs
 its own actual engine import, runtime assertions and failure reporting.
+
+## Phone-like pictures and measurements (2026-12-24)
+A PC run draws the original UI and the characters with screen copies and the
+world at full size; an Android phone does neither. Use `--phone-drawing` for
+every picture or drawing measurement that is meant to show the phone:
+
+```
+xvfb-run -a -s "-screen 0 2000x897x24" godot --path . --resolution 2000x897 \
+  --rendering-method gl_compatibility --script res://tests/<test>.gd -- \
+  --source523-pack=<pack> --phone-drawing
+```
+
+It works in every test that loads `tests/qa_class_selection.gd`; others call
+`tests/support/phone_drawing.gd` `apply()` before Main. The log then says
+`PHONE_DRAWING on`. `--android-blend` sets the UI blends alone: with it,
+names and damage numbers came out as solid boxes at 2000x897, which the full
+phone setup does not draw. Neither replaces a check on a real phone. What the
+switch does not cover is listed at the top of `phone_drawing.gd`.

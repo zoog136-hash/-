@@ -17,13 +17,9 @@ const FeatureReview=preload("res://scripts/ui/original_ui/source_main_awakening_
 ## and the buttons below; the currency and the tabs refill the list.
 ## Left empty (no rule here): the discount label, the war-zone mark and 상세보기.
 const Texts=preload("res://scripts/ui/use_refusal_text.gd")
-## The original question of each recovery (UITextData_Korean). Every way
-## gives the whole loss back, so the "100% 복구" sentences hold.
+## The original question of an item recovery (UITextData_Korean). The one of
+## an experience recovery is runtime.gd exp_confirm_text().
 const ASK_ITEM=["UITextData_Korean",10902,"선택된 아이템을 복구하시겠습니까?"]
-const ASK_EXP={"free":["UITextData_Korean",10952,"선택된 경험치를 무료복구 하시겠습니까?\n(손실된 경험치 100% 복구)"],
-	"certificate":["UITextData_Korean",10972,"선택된 경험치를 구호증서로 복구 하시겠습니까?\n(손실된 경험치 100% 복구)"],
-	"adena":["UITextData_Korean",10982,"선택된 경험치를 복구 하시겠습니까?\n(손실된 경험치 100% 복구)"],
-	"gem":["UITextData_Korean",10982,"선택된 경험치를 복구 하시겠습니까?\n(손실된 경험치 100% 복구)"]}
 const ASK_SLOT=["UITextData_Korean",44774,"복구 슬롯을 확장하시겠습니까?"]
 ## The authored label of a row that adena cannot pay (UIStaticTextData
 ## DEATHPENALTY_LIST_EXPRECOVERY\PANEL\BTN_DISABLED\ND_LOCK\LABEL).
@@ -270,7 +266,7 @@ func _fill() -> Dictionary:
 		empties+=1
 	var offer: Dictionary=_service.quote_slot(_tab)
 	var lock_text: String="복구 슬롯 +%d · 다이아 %d" % [int(offer.amount),int(offer.cost)] if offer.get("ok",false) else str(offer.get("message",""))
-	var lock: Dictionary=_tree.scene_of(ROW_LOCK,{"Panel":{"input":Callable(self,"_lock_input")},"Nd_Lock_Karma":{"visible":false},"Nd_Lock/Label":{"role":"source_text","text":lock_text}},{},reads)
+	var lock: Dictionary=_tree.scene_of(ROW_LOCK,{"Panel":{"input":Callable(self,"_lock_input")},"Nd_Lock_Karma":{"visible":false},"Panel/Nd_Lock":{"visible":true},"Nd_Lock/Label":{"role":"source_text","text":lock_text}},{},reads)
 	if lock.get("ok",false):height+=_tree.add_row(content,ROW_LOCK,lock.scene,placed+empties,list_size,0.0,reads)
 	_scroll_min=minf(0.0,list_size.y-height)
 	_scroll=clampf(_scroll,_scroll_min,0.0)
@@ -379,12 +375,23 @@ func _row_pressed(id: String) -> Dictionary:
 	var before: String=_selected
 	_selected=id
 	if not is_open():return _stage()
+	# Adena picked up or time passed since the last fill: refill the list.
+	var rows: Array[Dictionary]=_rows()
+	if _rows_changed(rows):return _fill()
 	# Only the two rows and the buttons under the list change.
 	if before!=id:_show_selected(before)
 	_show_selected(id)
-	_apply(_scene,_out,_tab_spec(_tab,_rows()))
+	_apply(_scene,_out,_tab_spec(_tab,rows))
 	last_result["selected"]=id
 	return {"ok":true,"handled":true,"selected":id}
+
+## Whether a loss came or went, or can (no longer) be recovered now.
+func _rows_changed(rows: Array[Dictionary]) -> bool:
+	if rows.size()!=_row_scenes.size():return true
+	for row: Dictionary in rows:
+		var held: Dictionary=_row_scenes.get(str(row.id),{})
+		if held.is_empty() or bool(held.ok)!=bool(_service.quote(str(row.id),_tab,_mode_for(row)).get("ok",false)):return true
+	return false
 
 ## The existing quote and transaction behind the HUD's confirmation.
 func _recover(mode: String) -> Dictionary:
@@ -403,7 +410,8 @@ func _recover(mode: String) -> Dictionary:
 		_message(str(response.get("message","")))
 		if is_open():_stage()
 	if hud!=null and hud.has_method("confirm_action"):
-		var question: String=Texts.original(ASK_EXP[mode] if _tab=="exp" else ASK_ITEM).replace("\\n","\n").replace("\r","")
+		# The adena recovery gives back 70%, so the original question names the exact share and amount.
+		var question: String=_service.exp_confirm_text(request) if _tab=="exp" else Texts.original(ASK_ITEM).replace("\\n","\n").replace("\r","")
 		FeatureReview.request(hud,"사망 복구 확인","%s\n소모: %s" % [question,currency_text],"복구",apply)
 		return {"ok":true,"confirmation":true,"request":request}
 	apply.call(0)
