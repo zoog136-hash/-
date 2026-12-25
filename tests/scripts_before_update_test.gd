@@ -35,8 +35,8 @@ func _initialize() -> void:
 		for name: String in _declared(FileAccess.get_file_as_string(path)):
 			check(name in DECLARED.get(path, []), "%s declares %s: an updated phone does not have it, put it into a new file" % [path, name])
 	for path: String in _scripts("res://scripts"):
-		if path in early or path.ends_with("current523_bake_producers.gd"): continue
-		check(not FileAccess.get_file_as_string(path).contains(LAZY), "%s uses the APK's save writer: use save_file_writer.gd" % path)
+		if path in early: continue
+		check(not FileAccess.get_file_as_string(path).contains("load(\"%s\"" % LAZY), "%s uses the APK's save writer: use save_file_writer.gd" % path)
 	print("SCRIPTS_BEFORE_UPDATE_RESULT ", JSON.stringify({"checks":checks, "early":early, "failures":failures}))
 	quit(0 if failures.is_empty() else 1)
 
