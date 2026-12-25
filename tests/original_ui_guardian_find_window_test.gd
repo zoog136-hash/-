@@ -115,6 +115,9 @@ func _real_pack(pack_dir: String) -> void:
 	var picked: Dictionary=window.last_result
 	check(hud.confirmed==["수호성 찾기"] and world.growth.executed==[["choose","",0,7,-1]],"an actual-layout drag to Sp_DragLine confirms and executes once: "+str(world.growth.executed))
 	check(window.stage=="result" and not window.won and window.is_open(),"the 실패 result shows: "+str(picked).left(200))
+	window._touch_close(up)
+	await process_frame
+	check(window.is_open(),"the second tap of a double tap does not skip the result")
 	var back: Dictionary=window._back()
 	check(back.get("closed",false) and not window.is_open() and world.growth.executed.size()==1,"without the 수호성 window, the close closes; a finished card leaves nothing to let go")
 	# The found card: 능력치 for an ability slot, the star's painting and icon.
