@@ -330,22 +330,24 @@ func levels_in_the_chance() -> void:
 ## Against a much higher target the base and levels stop at 0 before the
 ## resistance: more resistance never makes a stun likelier, hit bonuses included.
 func higher_targets_and_resistance() -> void:
+	as_class("기사", ["쇼크 스턴"], "양손검")
+	var first_tier: Dictionary = t.resolved("쇼크 스턴") # 82 has no Min row
 	as_class("기사", t.catalog.records.filter(func(r: Dictionary) -> bool: return "기사" in r.get("classes", [])).map(func(r: Dictionary) -> String: return str(r.name)), "양손검")
 	var target := monster()
-	var shock: Dictionary = t.resolved("쇼크 스턴")
-	var ignored: float = float(shock.get("resist_ignore", 0))
 	t.world.level = 75
 	var accuracy: float = t.skills.stat("stunAccuracy") / 100.0
 	t.check(accuracy > 0.0, "the learned skills give a stun hit bonus: %s" % accuracy)
-	for difference: int in [-20, -17, -15, 0, 40]:
-		var last: float = 1.0
-		for resistance: int in [0, 30, 60, 90]:
-			target.stun_resistance = resistance
-			var now: float = chance_at(shock, target, 75, 75 - difference)
-			var met: float = clampf(float(shock.status_chance) + float(shock.status_level_step) * difference, 0.0, float(shock.status_chance_bounds[1]))
-			near(now, clampf(met * (1.0 - maxf(0.0, resistance - ignored) / 100.0) + accuracy, float(shock.status_chance_bounds[0]), float(shock.status_chance_bounds[1])), "쇼크 스턴 at %+d levels, resistance %d" % [difference, resistance])
-			t.check(now <= last, "no likelier than with less resistance")
-			last = now
+	for shock: Dictionary in [first_tier, t.resolved("쇼크 스턴")]:
+		var ignored: float = float(shock.get("resist_ignore", 0))
+		for difference: int in [-20, -17, -12, 0, 40]:
+			var last: float = 1.0
+			for resistance: int in [0, 30, 60, 90]:
+				target.stun_resistance = resistance
+				var now: float = chance_at(shock, target, 75, 75 - difference)
+				var met: float = clampf(float(shock.status_chance) + float(shock.status_level_step) * difference, 0.0, float(shock.status_chance_bounds[1]))
+				near(now, clampf(met * (1.0 - maxf(0.0, resistance - ignored) / 100.0) + accuracy, float(shock.status_chance_bounds[0]), float(shock.status_chance_bounds[1])), "쇼크 스턴 at %+d levels, resistance %d" % [difference, resistance])
+				t.check(now <= last, "no likelier than with less resistance")
+				last = now
 
 ## The success rolls that meet no status resistance.
 func levels_without_a_resistance() -> void:
