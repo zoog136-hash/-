@@ -59,7 +59,7 @@ static func quote(book: Object, physical: Dictionary, scroll_id: String, invento
 		"economy_label":"통화: 자체 설정 아데나" + (" · 수량0: 자체 설정 %d장" % count if not protected else " · 수량: 원본"),
 		"official_version":settings.official_version}
 
-static func open_box(book: Object, source_id: String, inventory: Dictionary, physical: Dictionary, next_id: int, current_weight: int, capacity: int, items: Dictionary, locked: bool) -> Dictionary:
+static func open_box(book: Object, source_id: String, inventory: Dictionary, physical: Dictionary, next_id: int, current_weight: int, capacity: int, items: Dictionary, locked: bool, world: Object = null) -> Dictionary:
 	if locked: return RULES.denied("잠금을 해제하세요")
 	var definition: Dictionary = book.data.get("guaranteed_boxes",{}).get(source_id,{})
 	var box: Dictionary = book.record(source_id)
@@ -86,5 +86,6 @@ static func open_box(book: Object, source_id: String, inventory: Dictionary, phy
 			staged_physical[str(counter)] = {"name":item_name,"level":0,"element":"","element_level":0,
 				"sourceId":str(rec.get("sourceId",id)),"source_snapshot":"patch523","source_bless_code":1,"bless_state":"normal","record":rec}
 			counter+=1
-	if weight>capacity: return RULES.denied("상자 보상을 받을 무게가 부족합니다")
+	# With a World the staged bag is weighed as the bag itself is.
+	if (weight>capacity if world==null else preload("res://scripts/loot/carried_weight523.gd").over(world,staged_inventory)): return RULES.denied("상자 보상을 받을 무게가 부족합니다")
 	return {"ok":true,"inventory":staged_inventory,"item_instances":staged_physical,"next_item_instance_id":counter}

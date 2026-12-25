@@ -351,15 +351,16 @@ func cast_buffs() -> void:
 		var stats: Dictionary = t.world.active_skill_buffs[case[1]].skill_stats
 		for row: Array in case[3]: near(float(stats.get(row[0], 0)), value(row[1], row[2]) * float(row[3]), "%s %s" % [case[1], row[0]])
 		if case[1] == "에이션트 레벨레이션": near(t.world.card_collections.magic_resistance_after_pierce(100), 100.0 - value(52991, "PierceMagicShieldPercent"), "and the target's MR counts that much less")
-	near(float(t.world.active_skill_buffs["어쏘리티"].skill_stats.get("stunHit", 0)), 5.0, "어쏘리티 keeps its stun chance until 스턴 적중 is read")
-	# Kept until the length of a recovery round is decided (the row: 5 MP each).
+	t.check(not t.world.active_skill_buffs["어쏘리티"].skill_stats.has("stunHit"), "어쏘리티 has no number of its own left")
+	# User decision 2026-12-25: 10 MP a second stays (the row: 5 MP a recovery round).
 	t.current_job = "마법사"
 	t.arrange(["메디테이션"], "지팡이")
 	t.check(t.cast("메디테이션") and not t.world.active_skill_buffs["메디테이션"].skill_stats.has("regenMp"), "메디테이션 is cast")
 	near(t.skills.stat("mpRegen"), 10.0, "메디테이션 MP a second")
 	t.current_job = "투사"
 	t.arrange(["드래곤 마스터리", "드래곤 마스터리 (임팩트)"], "체인소드")
-	near(t.skills.stat("stunHit"), 6.0, "드래곤 마스터리 (임팩트) keeps its stun chance")
+	near(t.skills.stat("stunAccuracy"), value(69031, "HitSpecialResistance") / 10000.0, "드래곤 마스터리 (임팩트) 스턴 적중")
+	t.check(t.skills.stat("stunHit") == 0.0, "and no number of its own")
 	t.current_job = "군주"
 	t.arrange(["어쏘리티"], "한손검")
 	t.check(t.cast("어쏘리티"), "어쏘리티 again")
@@ -427,7 +428,7 @@ func states() -> void:
 	var camouflage: Dictionary = t.SOURCE.row("BuffClass", 79032)
 	t.current_job = "마검사"
 	t.arrange(["카므플라주"], "마검")
-	t.cast("카므플라주")
+	t.cast("카므플라주", t.spawn(Vector2(world.tile_size, 0)))
 	near(world.player.skill_speed_multiplier, 1.0 + value(79032, "FixedMoveSpeedBonus") / 1000000.0, "카므플라주 speed")
 	world.mp = 5000
 	t.pass_time(1.05)
@@ -437,7 +438,7 @@ func states() -> void:
 	t.check(world.mp == 0 and not world.active_skill_buffs.has("카므플라주") and is_equal_approx(world.player.skill_speed_multiplier, 1.0) and is_equal_approx(world.player.modulate.a, 1.0), "without MP it ends, at %s times the speed" % world.player.skill_speed_multiplier)
 	# A refused payment gives the buff its attack took off back, speed included.
 	t.arrange(["카므플라주"], "마검")
-	t.cast("카므플라주")
+	t.cast("카므플라주", t.spawn(Vector2(world.tile_size, 0)))
 	var kept: Dictionary = world._break_on_attack_buffs()
 	foe = t.spawn(Vector2(world.tile_size, 0))
 	t.check(kept.has("카므플라주") and world._queue_player_attack(foe, "melee", func() -> void: pass, 0.5) and is_equal_approx(world.player.skill_speed_multiplier, 1.0), "an attack ends 카므플라주 with its speed")

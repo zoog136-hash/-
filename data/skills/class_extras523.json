@@ -20,9 +20,5 @@
    "rows": "Bonus 1993483 ChargeID 183 -> ChargeBonus 603 (Time 500); ChargeEffectBonus 4953 (trigger 11, target 107863) -> Bonus 1984373 NextSpellClassID 107413 (SpellMove) -> 107433 (45%, 3초)",
    "basis": "추정: 107413에는 이동 속도 행이 없어 다른 이동기와 같이 바로 대상 옆에 선다. 107433은 원본에서 PC 전용이며 사용자 결정 2026-11-16대로 몬스터에게도 적용한다. 최대 3초(FinalStepMaxStepTime 3000) 대신 퀵슬롯을 집어 드는 2초 전까지 누를 수 있다."
   }
- },
- "taunts": {
-  "63584": {"name": "팬텀 블레이드", "spell": 55594, "rows": "ForceFixTarget 1 (Bonus 2321241)"},
-  "63784": {"name": "팬텀 블레이드(베테랑)", "spell": 55614, "reach": 1, "rows": "ForceFixTarget 1 (Bonus 957294), LimitMaxAttackRange 1 (Bonus 1142891)"}
  }
 }

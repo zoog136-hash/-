@@ -4,7 +4,8 @@ extends RefCounted
 ##  - 107963 "#대미지" runs 71001 "#디버프": BuffClass 70671 for 10 s. Its
 ##    BuffStack rows make the target take 3 / 6 / 9 % more melee damage
 ##    (AttackedMeleeDamageScale and AttackedSpellMeleeDamageScale) at 1 / 2 / 3
-##    stacks.
+##    stacks. It is an original debuff like the skills' own
+##    (status_service.set_source_debuff): it adds to theirs.
 ##  - 기가 드라이브 (SpellTransformID) puts 107313 in the place of 107963: the
 ##    same damage and debuff, and 107333 leaves a field on the ground where the
 ##    caster stood (SpellPlateDuration 1.5 s, SpellPlateInterval 1 s, gone when
@@ -76,7 +77,7 @@ static func _debuff(rows: Array) -> Dictionary:
 			if str(SOURCE.row("BonusType", int(bonus.get("BonusTypeID", -1))).get("Name", "")) == "AttackedMeleeDamageScale": steps[int(stack.StackCount)] = float(bonus.Value) / 10000.0
 	var percent: Array = []
 	while steps.has(percent.size() + 1): percent.append(steps[percent.size() + 1])
-	return {"buff":buff, "seconds":float(seconds), "percent":percent} if not percent.is_empty() else {}
+	return {"buff":buff, "seconds":float(seconds), "percent":percent, "source_debuff":preload("res://scripts/skills/player_skills523.gd").buff_identity(buff)} if not percent.is_empty() else {}
 
 func weaken(target: TwilightMonster, debuff: Dictionary) -> void:
 	if debuff.is_empty() or not is_instance_valid(target) or target.dead: return
@@ -85,8 +86,9 @@ func weaken(target: TwilightMonster, debuff: Dictionary) -> void:
 	var entry: Dictionary = status.debuffs.get(target.get_instance_id(), {})
 	var held: int = int(entry.sources.get(source, {}).get("stacks", 0)) if status.same_life(entry, target) else 0
 	var stacks: int = mini(held + 1, debuff.percent.size())
-	status.set_modifiers(target, source, float(debuff.seconds), {TAKEN:debuff.percent[stacks - 1]})
-	status.debuffs[target.get_instance_id()].sources[source]["stacks"] = stacks
+	var identity: Dictionary = debuff.source_debuff.duplicate()
+	identity["stacks"] = stacks
+	status.set_source_debuff(target, source, float(debuff.seconds), {TAKEN:debuff.percent[stacks - 1]}, identity)
 
 ## `skill` is the 스태틱 필드 hit that ran this effect.
 func open(skill: Dictionary, effect: Dictionary) -> void:

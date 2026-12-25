@@ -132,6 +132,14 @@ func replaces_a_cast_effect(id: String) -> bool:
 					or source523.passes_reduction(int(entry.to)) != source523.passes_reduction(from): return true
 	return false
 
+## 포텐셜 has no number of its own either: its buff changes what a worn weapon
+## invokes. It counts only for the buff its owner reads, and with the pack only
+## when the rows really replace a spell.
+func replaces_weapon_spells(res: Dictionary) -> bool:
+	const OWNER = preload("res://scripts/crafting/weapon_spell_buff523.gd")
+	if int(res.get("weapon_spells523",0)) != OWNER.BUFF_CLASS: return false
+	return OWNER.SOURCE.not_installed() or not OWNER.spells().is_empty()
+
 ## Whether the resolved row reaches an owner that does something.
 func effect_problem(record: Dictionary) -> String:
 	var c = service.catalog
@@ -157,7 +165,8 @@ func effect_problem(record: Dictionary) -> String:
 		"buff", "counter":
 			var any: bool = not res.get("stats",{}).is_empty() or int(res.get("reference_shield",0)) > 0 or float(res.get("counter_chance",0)) > 0 \
 				or res.has("approx_self_child") or res.has("source523") or res.has("reference_pulse") or res.has("skill_stats") \
-				or not res.get("reference_reset_skills",[]).is_empty() or not res.get("reference_cleanse",[]).is_empty() or res.has("reference_deck")
+				or not res.get("reference_reset_skills",[]).is_empty() or not res.get("reference_cleanse",[]).is_empty() or res.has("reference_deck") \
+				or replaces_weapon_spells(res)
 			if not any: return mode + " without stats"
 	return ""
 
@@ -351,6 +360,9 @@ func cast_once(record: Dictionary) -> Dictionary:
 	if target.undead: target.monster_type = "언데드"
 	if float(resolved.get("reference_execute_below",0)) > 0: target.hp = int(target.max_hp * float(resolved.reference_execute_below) * 0.5)
 	var thp: int = target.hp
+	# 세인트 컨퓨즈 only lengthens the stuns its rows list: one is on the target.
+	var listed: Array = resolved.get("reference_extend_buffs", [])
+	if not listed.is_empty(): service.status.set_source_debuff(target, "listed", 5.0, {}, service.status.buff_identity(int(listed[0])))
 	world.selected_monster = target
 	world.hp = int(world._effective_max_hp() * 0.5)
 	world.mp = 0 if str(resolved.get("mode","")) == "convert" else maxi(world._effective_max_mp(), 100000)
@@ -383,7 +395,10 @@ func cast_once(record: Dictionary) -> Dictionary:
 	var out := {"cast":cast,"msg":str(world.hud.message_label.text),"changed":[]}
 	if is_instance_valid(target):
 		if thp - target.hp > 0 or target.dead: out.changed.append("damage")
-		if not service.status.debuffs.get(target.get_instance_id(),{}).get("sources",{}).is_empty(): out.changed.append("debuff")
+		var sources: Dictionary = service.status.debuffs.get(target.get_instance_id(),{}).get("sources",{}).duplicate()
+		if float(sources.get("listed",{}).get("remaining",0)) > 5.0: out.changed.append("longer_debuff")
+		sources.erase("listed")
+		if not sources.is_empty(): out.changed.append("debuff")
 		if target.stun_remaining > 0 or target.hold_remaining > 0 or target.fear_remaining > 0 or target.slow_remaining > 0 or target.bleed_remaining > 0 or target.silence_remaining > 0 or target.poison_remaining > 0: out.changed.append("status")
 		if service.gunner.enemies.has(target.get_instance_id()): out.changed.append("cold_or_broken_buff")
 		if target.aggro_remaining > 2.0: out.changed.append("taunt")
@@ -446,7 +461,7 @@ func live_admitted() -> void:
 			for key: String in patch: applied = applied and patched.get(key) == patch[key]
 			# A base open on its original rows runs the replacing spell instead
 			# (데스페라도 48671 -> 115192).
-			applied = applied or (patched.has("approx_transform") and patched.has("source_approx523_active"))
+			applied = applied or (patched.has("approx_transform") and (patched.has("source_approx523_active") or patched.has("source_debuff") or patched.has("source_kill_debuff")))
 			check(applied, "upgrade patch reaches its base " + name + " -> " + str(base.name))
 			results[name] = "upgrade"
 			continue

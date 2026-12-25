@@ -98,6 +98,13 @@ func members() -> Array[String]:
 func member_count() -> int:
 	return members().size() + 1
 
+## AI members that attended on game day `day`: all that had joined by then.
+func attending(day: int) -> int:
+	var count: int = 0
+	for id: String in members():
+		if Clan.day_key(int(ai.member(id).get("joined_at",0))) <= day: count += 1
+	return count
+
 func rank_count(rank_id: int) -> int:
 	var count: int = 0
 	for id: String in members():

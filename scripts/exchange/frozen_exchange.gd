@@ -92,14 +92,7 @@ func _plan(id: String, bundles: int, internal: bool = false) -> Dictionary:
 	var inventory: Dictionary = staged.inventory
 	inventory[str(binding.name)] = int(inventory.get(str(binding.name),0)) - total
 	if int(inventory[str(binding.name)]) == 0: inventory.erase(str(binding.name))
-	var weight: int = 0
-	for item_name: String in inventory:
-		var amount: int = int(inventory[item_name])
-		var unit_weight: int = maxi(0,int(world.item_weight_index.get(item_name,3)))
-		if unit_weight > 0 and amount > Catalog.LIMIT / unit_weight: return _fail("무게 범위 초과")
-		if weight > Catalog.LIMIT - amount * unit_weight: return _fail("무게 범위 초과")
-		weight += amount * unit_weight
-	if weight > int(world._carrying_capacity()): return _fail("무게 한도 초과 · 구매하지 않았습니다")
+	if preload("res://scripts/loot/carried_weight523.gd").over(world,inventory): return _fail("무게 한도 초과 · 구매하지 않았습니다")
 	var grant: Dictionary = {"inventory":inventory,"gold":staged.gold,"instances":staged.item_instances,"next_id":int(world.next_item_instance_id)}
 	return {"ok":true,"row":row,"bundles":bundles,"total":total,"quantity":quantity,"grant":grant}
 

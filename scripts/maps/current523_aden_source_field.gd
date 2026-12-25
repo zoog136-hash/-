@@ -1075,9 +1075,17 @@ func _villages() -> Array[Rect2i]:
 		_village_rects.append(Rect2i(start, end - start + Vector2i.ONE))
 	return _village_rects
 
+## User decision 2026-12-25: the hunting ground 장로밭 (Territories 763) and the
+## spot of the field bosses 카스파 일당 (20131) are no village ground although
+## the Land 4 box of village 1711 "[글루디오] 마법사의 연구실" covers them, which
+## kept every monster of both away. The rest of that box stays safe.
+const HUNTING_GROUND_LAND: int = 4
+const HUNTING_GROUND := Rect2i(32896, 32743, 68, 103) # x 32896..32963, y 32743..32845
+
 func is_safe(point: Vector2) -> bool:
 	if not loaded or not point.is_finite(): return false
 	var source: Vector2i = coordinates.origin + world_to_cell(point)
+	if HUNTING_GROUND.has_point(source) and int(definition.get("source_land_id", -1)) == HUNTING_GROUND_LAND: return false
 	for rect: Rect2i in _villages():
 		if rect.has_point(source): return true
 	return false

@@ -311,6 +311,17 @@ func management() -> void:
 	if not await press("_select"):return
 	if not await press("_portal"):return
 	check(popup.selected==1 and world.clan523.state.get("raid",{}).get("active",{}).is_empty() and hud.message_label.text=="차원의 열쇠가 부족합니다.","포탈생성 without the key starts nothing")
+	world.clan_raid_account.weeks={"1":popup.RAID.week_key(service.raid.now())}
+	popup.refresh()
+	await frames()
+	if not await press("_cleared"):return
+	check(str(hud.message_label.text).begins_with("이미 클리어한 레이드입니다") and str(hud.message_label.text).contains("(월) 05:10"),"a raid cleared this week says when it opens: "+str(hud.message_label.text))
+	if not await press("_portal"):return
+	check(world.clan523.state.get("raid",{}).get("active",{}).is_empty() and str(hud.message_label.text).begins_with("이미 클리어한 레이드입니다"),"포탈생성 of a cleared raid gives that reason, not the missing key")
+	world.clan_raid_account.weeks={"1":popup.RAID.week_key(service.raid.now())-7}
+	if not await press("_cleared"):return
+	check(popup.selected==1 and popup.is_open() and not service.raid.cleared_this_week(1),"a window left open over the reset selects the raid again")
+	world.clan_raid_account.weeks={}
 	hud._close_workspace()
 	var town=preload("res://scripts/npc/source523_town_npcs.gd")
 	check(town.hideout_refusal(world,{"source523_category":"AgitTeleporter"})=="아지트가 없습니다." and town.hideout_refusal(world,{"source523_category":"AgitMerchant"})=="지금은 이용할 수 없습니다.","아지트 NPCs refuse with the original lines")

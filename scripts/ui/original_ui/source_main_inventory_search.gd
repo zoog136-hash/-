@@ -15,6 +15,9 @@ const ITEM_BOOK_SHA="2d772b4cfcd15ad8358c67e1b301f426015602cfc52c72835d210d33ef2
 const ITEM_BOOK_KEYPAD="UI/ItemBook/ItemBook_Popup_Keypad.csb"
 const ITEM_BOOK_KEYPAD_PROJECT=2060
 const ITEM_BOOK_KEYPAD_ROOT=172
+## The authored dark sheet under the input bar (black, alpha 217), down to the
+## foot of the screen.
+const ITEM_BOOK_KEYPAD_SHEET=9620
 const CARD_COLLECTION="UI/Change/Change_CollectionView.csb"
 const CARD_COLLECTION_SHA="934944d9ac2cd629755c2966912205b1f25bbb01b28a48b7456bc35a0dcd642c"
 const COLLECTION_PROJECT=308
@@ -121,6 +124,11 @@ func open(parent: Node) -> Dictionary:
 		scope.append_array([364,412])
 		bindings[364]={"role":"button","activate":Callable(self,"_clear_query_editor")}
 		bindings[ITEM_BOOK_KEYPAD_ROOT]={"visible":true}
+		# The item book draws the whole popup over its own list. A press on
+		# the sheet stays on it.
+		if _keypad_parent==ITEM_BOOK:
+			scope.append(ITEM_BOOK_KEYPAD_SHEET)
+			bindings[ITEM_BOOK_KEYPAD_SHEET]={"role":"consume"}
 		result=next.configure_project(_pack,_keypad_parent,_keypad_offset,bindings,scope)
 	elif _crafting:
 		var scope: Array[int]=SOURCE_OFFSETS.duplicate()
@@ -153,7 +161,8 @@ func open(parent: Node) -> Dictionary:
 	else:next.seek_frame(17.0)
 	if _item_book:next.position=Vector2(600.0,-337.5)
 	parent.add_child(next)
-	next.z_index=151
+	# Over every node of the item book: the zOrder of its tabs adds to its 150.
+	next.z_index=250 if _item_book and _keypad_parent==ITEM_BOOK else 151
 	_scene=next
 	_renderer=renderer
 	_field=field

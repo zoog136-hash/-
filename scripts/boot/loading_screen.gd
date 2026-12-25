@@ -60,6 +60,8 @@ var _status: Label
 var _ui_pack: Label
 var _ui_pack_sha: String = ""
 var _bar: ProgressBar
+## The world loading picture is shown: our lines sit under its Loading...
+var _slim: bool = false
 var _count: Label
 var _stage: Label
 var _cache_warning: Label
@@ -280,7 +282,8 @@ func _render(detail: String = "") -> void:
 	_refresh_ui_pack()
 	var value: Dictionary = snapshot()
 	_bar.value = value.percent
-	_status.text = value.status
+	# Beside the thin bar of the original picture the percentage is written out.
+	_status.text = "%s  %d%%" % [value.status, int(value.percent)] if _slim else value.status
 	_count.text = "완료 작업 %d/%d · 작업 수 기준" % [value.completed, value.total]
 	if int(value.scene_total) > 0:
 		_count.text += " · 월드 준비 %d/%d" % [value.scene_completed, value.scene_total]
@@ -470,7 +473,12 @@ func _boot() -> void:
 ## touches the screen; the ready scene stays paused behind it. The engine boot
 ## splash shows only the background color, so the title appears once, here.
 func _show_title() -> void:
-	_release_original_loading_fx()
+	# The loading picture stays as the title's (it goes with this screen);
+	# without the world picture the small indicator alone is taken away.
+	if is_instance_valid(_fx_loading) and _fx_loading.rest():
+		_incoming_loading_fx = null
+		_outgoing_loading_fx = null
+	else: _release_original_loading_fx()
 	if is_instance_valid(_column): _column.hide()
 	_title_prompt = STYLE.label("화면을 터치하세요", 24, STYLE.TEXT)
 	_title_prompt.autowrap_mode = TextServer.AUTOWRAP_OFF
@@ -479,6 +487,7 @@ func _show_title() -> void:
 	_title_prompt.offset_bottom = -48
 	_title_prompt.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_title_prompt.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	if is_instance_valid(_fx_loading): _fx_loading.dress(_title_prompt, 24)
 	add_child(_title_prompt)
 	var pack: Node = _source_pack()
 	if pack != null and pack.has_method("open_addon_installer"):
@@ -487,8 +496,12 @@ func _show_title() -> void:
 		_title_addon.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
 		_title_addon.offset_left = -420
 		_title_addon.offset_right = -24
-		_title_addon.offset_top = 24
-		_title_addon.offset_bottom = 76
+		# Under the version and the pack notice (top right), not over them.
+		var top: float = 40.0
+		if is_instance_valid(_ui_pack) and not _ui_pack.text.is_empty():
+			top = _ui_pack.offset_top + _ui_pack.get_line_count() * (_ui_pack.get_line_height() + _ui_pack.get_theme_constant("line_spacing")) + 8.0
+		_title_addon.offset_top = top
+		_title_addon.offset_bottom = top + 52.0
 		_title_addon.pressed.connect(func() -> void:
 			if is_instance_valid(pack): pack.call("open_addon_installer"))
 		add_child(_title_addon)
@@ -647,12 +660,36 @@ func _mount_original_loading_fx(selected: Dictionary) -> bool:
 		return false
 	var pack: RefCounted = selected.pack
 	var art := SOURCE_ART.new()
-	fx_loading_status = art.mount(self, pack)
+	fx_loading_status = art.mount(self, pack, not _dev())
 	if not fx_loading_status.get("ok", false):
 		art.free()
 		return false
 	_fx_loading = art
+	if not _dev() and not str(fx_loading_status.get("world_layout", "")).is_empty(): _slim_status(true)
 	return true
+
+## A thin bar and small lines in the original font below Loading..., or the
+## plain layout without the picture.
+func _slim_status(on: bool) -> void:
+	if not is_instance_valid(_column) or _slim == on: return
+	_slim = on
+	_bar.custom_minimum_size.y = 6 if on else 22
+	_bar.show_percentage = not on
+	for part: String in ["background", "fill"]:
+		var box: StyleBoxFlat = _bar.get_theme_stylebox(part)
+		box.content_margin_top = 0 if on else 12
+		box.content_margin_bottom = 0 if on else 12
+		box.set_corner_radius_all(3 if on else 9)
+	_column.offset_top = -84 if on else -200
+	_column.offset_bottom = -14 if on else -24
+	_column.add_theme_constant_override("separation", 4 if on else 7)
+	if on:
+		_fx_loading.dress(_status, 18)
+		_fx_loading.dress(_stage, 14)
+	else:
+		for label: Label in [_status, _stage]: label.remove_theme_font_override("font")
+		_status.add_theme_font_size_override("font_size", 22)
+	_render()
 
 func _release_original_loading_fx() -> void:
 	_incoming_loading_fx = null
@@ -661,6 +698,7 @@ func _release_original_loading_fx() -> void:
 		_fx_loading.queue_free()
 		fx_loading_status["released"] = true
 	_fx_loading = null
+	_slim_status(false)
 
 func _fail(message: String) -> void:
 	_release_original_loading_fx() # keep 다시 시도 / 오류 화면 보기 reachable

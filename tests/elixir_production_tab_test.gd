@@ -119,6 +119,95 @@ func give(world: Node, id: int, amount: int) -> bool:
 func held(world: Node, id: int) -> int:
 	return int(world.inventory.get(str(world.source_item_record(id).get("name", "")), 0))
 
+## 제조 실패 횟수: only a craft that gives nothing counts, a success keeps the
+## count, and 보상 받기 takes 10 for one 하프 엘릭서.
+func _failures(world: Node, page: RefCounted, sure: String) -> void:
+	const FAILS = preload("res://scripts/growth/elixir_craft_fails523.gd")
+	var risky: String = ""
+	for id: String in page._ids:
+		if page.Craft.recipe_of(world, id).has("outcomes"): risky = id
+	if not risky.is_empty() and FAILS.need() == 10: pass
+	else:
+		check(false, "the recipe that can fail and its 10 failures: %s" % [page._ids])
+		return
+	check(world.elixir_craft_fails == 0 and not FAILS.counts(page.Craft.recipe_of(world, sure)), "a sure recipe counts no failure")
+	page._select(risky)
+	await frames(3)
+	check(gauge(page) == "00 / 10" and not shown(page, "Btn_Reward/Normal"), "제조 실패 횟수 starts at 0: " + gauge(page))
+	var materials: Array = page._materials(world._craft_quote(risky, 1))
+	for row: Dictionary in materials: check(give(world, int(row.id), int(row.need) * 12), "materials of %s" % row.name)
+	page.refresh()
+	roll(world, risky, true)
+	page._confirmed(1, risky, 1)
+	await close_result(world)
+	check(world.elixir_craft_fails == 1 and gauge(page) == "01 / 10", "an empty craft counts one: " + gauge(page))
+	roll(world, risky, false)
+	page._confirmed(1, risky, 1)
+	await close_result(world)
+	check(world.elixir_craft_fails == 1, "a success keeps the count")
+	roll(world, risky, true)
+	world.source_save_blocked = true
+	page._confirmed(1, risky, 1)
+	await close_result(world)
+	check(world.elixir_craft_fails == 1, "a refused save counts nothing")
+	world.source_save_blocked = false
+	world.elixir_craft_fails = 9
+	var half: int = held(world, 185094)
+	page.refresh()
+	await press_reward(page)
+	check(world.elixir_craft_fails == 9 and held(world, 185094) == half, "nothing to take at 9")
+	roll(world, risky, true)
+	page._confirmed(1, risky, 1)
+	await close_result(world)
+	world.elixir_craft_fails += 1
+	page.refresh()
+	check(gauge(page) == "11 / 10" and shown(page, "Btn_Reward/Normal") and shown(page, "Fx_Gauge"), "보상 받기 lights up at 10: " + gauge(page))
+	world.source_save_blocked = true
+	await press_reward(page)
+	check(world.elixir_craft_fails == 11 and held(world, 185094) == half, "a refused save keeps the count and gives nothing")
+	world.source_save_blocked = false
+	await press_reward(page)
+	check(world.elixir_craft_fails == 1 and held(world, 185094) == half + 1 and gauge(page) == "01 / 10", "one touch: 10 failures for one 하프 엘릭서, the rest stays")
+	await press_reward(page)
+	check(world.elixir_craft_fails == 1 and held(world, 185094) == half + 1, "only once")
+	world.elixir_craft_fails = 0
+	world._load_game(true)
+	await frames(3)
+	check(world.elixir_craft_fails == 1 and held(world, 185094) == half + 1, "count and reward are read back")
+	page._select(sure)
+
+## Sets the draw of the next craft to an empty (or a giving) result.
+func roll(world: Node, recipe: String, empty: bool) -> void:
+	while true:
+		var state: int = world.rng.state
+		var at: int = world.rng.randi_range(0, 999999)
+		var sum: int = 0
+		for outcome: Dictionary in world.crafting.recipes[recipe].outcomes:
+			sum += int(outcome.probability)
+			if at < sum:
+				if bool(outcome.get("empty_result", false)) == empty:
+					world.rng.state = state
+					return
+				break
+
+func close_result(world: Node) -> void:
+	await frames(4)
+	world.hud.original_main_ui_controller.close_feature_windows("half_elixir")
+	await frames(2)
+
+func part(page: RefCounted, path: String) -> Node2D:
+	var at: Dictionary = page._locate(page._scene, page._out, page.FAILS + path)
+	return at.player.source_nodes[at.offset] if at.get("ok", false) else null
+
+func shown(page: RefCounted, path: String) -> bool:
+	return part(page, path).is_visible_in_tree()
+
+func gauge(page: RefCounted) -> String:
+	return "".join(part(page, "Label_Num_1").get_meta("source_text").source_lines) if shown(page, "Label_Num_1") else ""
+
+func press_reward(page: RefCounted) -> void:
+	await tap(center_of(part(page, "Btn_Reward").get_meta("source_button")))
+
 func _recipe_page(world: Node, controller: Node, window: RefCounted, page: RefCounted, ids: Array[String]) -> void:
 	world.level = 90
 	check(give(world, 4141, 30) and give(world, 185094, 40), "pure and half elixirs are held")
@@ -133,6 +222,8 @@ func _recipe_page(world: Node, controller: Node, window: RefCounted, page: RefCo
 	await frames(4)
 	check(held(world, 4141) == 20 and held(world, 185094) == half + 1, "the craft takes 10 퓨어 엘릭서 and gives one 하프 엘릭서")
 	check(window.is_open() and page.is_open() and not controller.production_window_is_open(), "the finished craft stays on the 제조 page")
+	await _failures(world, page, ids[0])
+	half = held(world, 185094) - 1
 	controller.close_feature_windows("half_elixir")
 	window._leave_recipe()
 	check(not window.crafts_in_place(), "엘릭서 leads back to the 능력치 page")

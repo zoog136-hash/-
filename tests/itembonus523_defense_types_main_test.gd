@@ -237,8 +237,8 @@ func stun_guard(world: Node) -> void:
 	check(world._stun_resistance_stat()==stun_before and world._damage_reduction_stat()==reduction_before, "#%d unequipped: back to %d / %d" % [STUN_GUARD,stun_before,reduction_before])
 	evidence["stun_guard"] = {"stun":[stun_before,stun_after],"reduction":[reduction_before,reduction_after],"hit":[hit_before,hit_after]}
 
-## User decision (2026-12-10): Ice/Lapidification/Sleep/Dark resistance is
-## recorded and shown now; the statuses come after the game pack ships.
+## Ice/Lapidification/Sleep/Dark resistance on the character sheet; its rolls
+## are in rules523_npcattack_main_test.
 ## [item, stat key, status]: 44812 마요 얼음 부츠 (Ice), 515 메두사 방패
 ## (Lapidification, read from its row only: not every class wears a shield),
 ## 658 심연의 반지 (Sleep), 215472 나그바스의 투구 (Dark).

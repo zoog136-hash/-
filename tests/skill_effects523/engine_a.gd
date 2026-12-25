@@ -110,7 +110,10 @@ func knight() -> void:
 ## Success / fail follow-ups of the replaced spell.
 func stages(name: String, from: int) -> void:
 	var seen: Dictionary = {}
-	for i: int in 60:
+	# 60 casts, and on until both were seen: with the learned 스턴 적중 in the
+	# chance a failure of 55434 is rarer.
+	for i: int in 600:
+		if i >= 60 and seen.has("struck") and seen.has(spell(from, "FailChangeSpellClassID")): break
 		var target = t.spawn(Vector2(40, 0))
 		t.skills.stages.clear()
 		t.cast(name, target)

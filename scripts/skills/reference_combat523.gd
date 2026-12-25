@@ -77,11 +77,17 @@ func contact(service, skill: Dictionary, target: TwilightMonster, damage: int) -
 		target.mp -= mana
 		world.mp += mana
 	var modifiers: Dictionary = skill.get("reference_debuff", {})
-	if not modifiers.is_empty():
+	if skill.has("source_debuff") and not skill.has("status"):
+		# The original debuff row of the skill's own spell (아머 브레이크 21643),
+		# or of the tier that took its place (player_skills523.replace_cast).
+		var bounds: Array = skill.duration_bounds
+		service.status.set_source_debuff(target, id, world.rng.randf_range(float(bounds[0]), float(bounds[1])), modifiers, skill.source_debuff)
+	elif not modifiers.is_empty():
 		service.status.set_reference_modifiers(target, id, duration, modifiers, int(skill.get("reference_debuff_stacks", 1)),
 			bool(skill.get("reference_one_magic", false)))
 	var extension: float = float(skill.get("reference_extend_debuff", 0))
-	if extension > 0: service.status.extend_reference_modifiers(target, extension)
+	if extension > 0 and skill.has("reference_extend_buffs"): service.status.extend_source_debuffs(target, extension, skill.reference_extend_buffs)
+	elif extension > 0: service.status.extend_reference_modifiers(target, extension)
 	var tick: int = int(skill.get("reference_dot", 0))
 	if tick > 0:
 		service.status.apply({"id":skill.id,"status":"bleed","status_chance":1.0,"duration":float(skill.get("reference_dot_seconds", 4)),
@@ -148,7 +154,8 @@ static func pulse(service, name: String, buff: Dictionary, delta: float) -> void
 		if amount > 0: target.take_damage(amount, false, "skill_pulse")
 		if not target.dead:
 			var lasting: float = float(config.get("duration", config.interval))
-			service.status.set_modifiers(target, "reference:" + str(buff.skill_id), lasting, config.get("modifiers", {}))
+			if config.has("source_debuff"): service.status.set_source_debuff(target, "reference:" + str(buff.skill_id), lasting, config.modifiers, config.source_debuff)
+			else: service.status.set_modifiers(target, "reference:" + str(buff.skill_id), lasting, config.get("modifiers", {}))
 			if config.has("slow"): target.apply_slow(lasting, float(config.slow))
 		service._emit_verified_source_effect(skill, "impact", target.combat_hit_position())
 

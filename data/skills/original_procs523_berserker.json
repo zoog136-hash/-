@@ -17,7 +17,6 @@
    "rows": "74042 ON / 113622 OFF (AttackChangeSpellToggleOff). ON 113632 -> 113642 -> 113672 (TargetKind 3, monsters) -> 113562 (SpellMoveMultiple 8, CasterEffectSpriteID 28200, SkipCloseRangeDashEffects 2). Both: 113662 (16 s) BuffClass 71882, AmmoAttackBuffOnDie 71882 -> 74052 (SpellCastGroupClear 742, SpellSuccessCooltime 2000)",
    "summary": "대상을 공격하고 16초 동안 표시를 남깁니다. 표시가 있는 적이 쓰러지면 재사용 시간이 초기화됩니다. ON이면 몬스터에게 도약합니다.",
    "drop": ["reference_debuff"],
-   "set": {"kill_mark523": {"buff": 71882, "seconds": 16, "spell": 74052, "throttle": 2}},
    "forms": {"on": 74042, "off": 113622, "move": 113562, "monsters_only": true, "picture": 113562, "quiet_cells": 2}
   },
   "lmref_651c26de0f8e3f68": {
@@ -42,6 +41,16 @@
    "options": [
     {"toggle": true, "chance": 0.05, "reuse": 2.0, "items": {"인장석": 7}, "spell": 113722, "waves": [{"shape": "self_circle", "cells": 2, "base": 150, "dice": 1, "sides": 1, "weapon": true, "monsters_only": true, "burst": true, "spell": 113722}], "link": 345342, "option": 19752},
     {"toggle": true, "chance": 1.0, "leap": [74042], "reuse_key": "landing", "spell": 113312, "waves": [{"shape": "self_circle", "cells": 2, "base": 150, "dice": 1, "sides": 1, "weapon": true, "monsters_only": true, "burst": true, "spell": 113312}], "link": 342652}
+   ]
+  },
+  "lmref_33161671bb022567": {
+   "name": "헤라클레스",
+   "rows": "113902 (SpellCategory 234 SpellAttackWeaponSplash): WeaponGroup 241, SpellMaterialItemAmount 5, TargetAreaRadius 2, AnotherTargettingTypeID 111 with ShiftedCircularSectorAngle 90, TargetLimitCount 6, IncludeTargettingTarget; text: a normal attack, NPC only. Always on while learned: 113962 -> BuffClass 89372 (source_active_passive523). 추정 (no row or column holds them): the wave's chance and damage (DamageScaleByHitTargetsGroup 32 is an ID without a table); the former 34 damage every 3 seconds stay (fixed, reuse). Not applied: 344622 -> InvokeOption 19722, 20 %, Formula 682 {1000000, 1100000, 5000000}, whose terms no table explains; 버닝 하트's 113922 / 114462 for the same reason",
+   "summary": "익히면 힘이 10 늘고 무게가 넘쳐도 HP와 MP가 회복됩니다. 켜면 도끼나 창의 일반 공격이 적중할 때 3초마다 인장석 5개를 쓰고 앞쪽 2칸 안의 몬스터 최대 6마리에게 충격파 피해를 줍니다.",
+   "set": {"mode": "toggle_proc", "trigger": "on_hit", "stats": {}, "items": {}, "proc_items": {"인장석": 5}, "power": 34, "proc_chance": 1, "duration": 0, "attack_type": "melee", "element": "physical", "shape": "cone", "radius": 96, "range": 144, "targets": 6},
+   "drop": ["reference_pulse"],
+   "options": [
+    {"toggle": true, "chance": 1.0, "weapons": [2, 4], "against": "monster", "reuse": 3.0, "items": {"인장석": 5}, "spell": 113902, "waves": [{"shape": "cone", "cells": 2, "angle": 90, "targets": 6, "always_target": true, "base": 34, "fixed": true, "spell": 113902}]}
    ]
   }
  }

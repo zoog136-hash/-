@@ -46,7 +46,10 @@ func _blocked_raw(field: Variant, cell: Vector2i) -> bool:
 ## The walk measures the ground alone: no monster of this place stands in the way
 ## or holds the player (a 바실리스크 of the northern desert petrifies for up to
 ## 7 s), and what one did during the wait before ends here.
+## AI users stay away too: cleared only, they come back during the walk and push
+## the walker aside.
 func quiet_field() -> void:
+	world.ui_preferences[world.ai_users.SETTING_ENABLED] = false
 	world.field_population.set_process(false)
 	world.ai_users.clear_actors()
 	world._clear_monsters()
@@ -104,9 +107,7 @@ func agree(name: String, spot: Array) -> void:
 	# The player stands where the walk ended; bodies do not pass each other.
 	world.player.global_position = start + finish.direction_to(start) * 100.0
 	# Nor do the monsters and AI users that live here.
-	world.field_population.set_process(false)
-	world.ai_users.clear_actors()
-	world._clear_monsters()
+	quiet_field()
 	await process_frame
 	var monster: Variant = MONSTER.instantiate()
 	world.add_child(monster)
@@ -121,7 +122,8 @@ func agree(name: String, spot: Array) -> void:
 		monster._move_toward(finish,1.0 / 60.0)
 		deviation = maxf(deviation, absf(start.direction_to(finish).cross(monster.global_position-start)))
 		if monster.global_position.distance_to(finish) <= 9: break
-	check(monster.global_position.distance_to(finish) <= 9 and deviation < 3.0, name + ": a monster walks through the obstacle (%.1f px left)" % monster.global_position.distance_to(finish))
+	check(world.ai_users.actors.is_empty(), name + ": nobody else came onto the walk")
+	check(monster.global_position.distance_to(finish) <= 9 and deviation < 3.0, name + ": a monster walks through the obstacle (%.1f px left, %.1f px aside)" % [monster.global_position.distance_to(finish), deviation])
 	monster.queue_free()
 	world.field_population.set_process(true)
 
