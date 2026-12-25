@@ -508,7 +508,8 @@ func domination_spares_users() -> void:
 	user.hp = user.max_hp
 	t.skills.dominated.clear()
 	t.check(cast_until("카이저", user, func() -> bool: return user.is_feared()), "카이저 fears an AI user")
-	t.check(t.skills.dominated.is_empty(), "which strikes nobody in the player's name")
+	# 87478 also fears up to 3 others beside the target: the monster may be dominated again.
+	t.check(t.skills.dominated.all(func(entry: Dictionary) -> bool: return entry.target.get_ref() != user), "which strikes nobody in the player's name")
 	leave(user)
 	state.purple.clear()
 
