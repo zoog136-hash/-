@@ -7340,8 +7340,9 @@ func _tick_item_buffs(delta: float, publish: bool = true) -> ItemBuffTick:
 			if ticks > 0:
 				var previous_mp: int = mp
 				var previous_hp: int = hp
-				mp = mini(_effective_max_mp(), mp + maxi(0, int(buff.get("mp_regen_tick", 0))) * ticks)
-				hp = mini(_effective_max_hp(), hp + maxi(0, int(buff.get("hp_regen_tick", 0))) * ticks)
+				# RegenMP / RegenHP rows: the 50% weight limit of every other source.
+				mp = mini(_effective_max_mp(), mp + REGEN_WEIGHT523.paid(self, maxi(0, int(buff.get("mp_regen_tick", 0))) * ticks, 0, true))
+				hp = mini(_effective_max_hp(), hp + REGEN_WEIGHT523.paid(self, maxi(0, int(buff.get("hp_regen_tick", 0))) * ticks, 0, false))
 				if (hp != previous_hp or mp != previous_mp) and change == ItemBuffTick.NONE: change = ItemBuffTick.VITALS
 		buff["remaining"] = maxf(0.0, remaining_before - delta)
 		# 원본 IsAbsoluteTimeBuff: real time, also while the game was closed.

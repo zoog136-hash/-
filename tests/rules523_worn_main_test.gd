@@ -49,6 +49,7 @@ func run() -> void:
 			growth_stone()
 			maximum_hp()
 			weight()
+			weight_buffs()
 			haste()
 			yahi()
 			kept_sums()
@@ -397,6 +398,48 @@ func weight() -> void:
 	world.equipment_effects.hp_tick_amount = 9
 	world.equipment_effects.mp_tick_amount = 7
 	check(recovered() == [9, 7], "below it all of it: %s" % [recovered()])
+
+## HP and MP ten recovery steps of the running item buff give.
+func buff_recovered(buff: Dictionary) -> Array:
+	world.hp = 1
+	world.mp = 0
+	buff.tick_elapsed = 0.0
+	buff.remaining = 100000.0
+	world._tick_item_buffs(float(buff.tick_interval) * 10.0)
+	return [world.hp - 1, world.mp]
+
+## The RegenHP / RegenMP rows of a running food, scroll and potion.
+func weight_buffs() -> void:
+	for case: Array in [[6431, 3, 4], [6451, 3, 3], [376, 0, 2]]:
+		bare("마법사")
+		world.max_mp = 10000
+		world.active_item_buffs = {}
+		load_to(0.3)
+		var used: int = drink(case[0])
+		var held: Array = world.active_item_buffs.values().filter(func(value: Dictionary) -> bool: return int(value.get("mp_regen_tick", 0)) > 0)
+		if not check(used == 1 and held.size() == 1, "#%d runs with its recovery: %s" % [case[0], held]): continue
+		var full: Array = [case[1] * 10, case[2] * 10]
+		check(buff_recovered(held[0]) == full, "#%d under half weight: %s, %s" % [case[0], full, [world.hp - 1, world.mp]])
+		load_to(0.6)
+		check(buff_recovered(held[0]) == [0, 0], "#%d stops above it: %s" % [case[0], [world.hp - 1, world.mp]])
+		check(not world.active_item_buffs.is_empty(), "#%d itself goes on" % case[0])
+		world.active_item_buffs = {}
+	# 리치 로브 keeps its share of the MP, as of every other RegenMP.
+	bare("마법사")
+	world.max_mp = 10000
+	wear(530)
+	load_to(0.3)
+	drink(6431)
+	load_to(0.6)
+	for buff: Dictionary in world.active_item_buffs.values():
+		if int(buff.get("mp_regen_tick", 0)) > 0:
+			check(buff_recovered(buff) == [0, int(floorf(40.0 * row(530, "MPRegenOverWeightProbability") / 1000000.0))], "리치 로브 keeps 20%% of the food's MP: %s" % [[world.hp - 1, world.mp]])
+	# A potion that heals at once has no weight limit.
+	world.active_item_buffs = {}
+	world.hp = 1
+	drink(236)
+	check(world.hp > 1 and world._inventory_total_weight() * 2 >= world._carrying_capacity(), "an HP potion heals above half weight: %d" % world.hp)
+	world.active_item_buffs = {}
 
 func speeds() -> Array:
 	world._invalidate_equipment_static()
