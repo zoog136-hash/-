@@ -74,8 +74,10 @@ func grab() -> void:
 	var whole: int = target.hp
 	binds(GRAB, target, b.spell(122872, "SpellHitProbabilityBase") / 1000000.0, "hold_remaining")
 	t.check(target.hp == whole and is_nan(b.spell(122872, "SpellDamageBase")), "썬더 그랩 does no damage")
+	auto_where_it_can_hold(GRAB, 122872)
 	learn([GRAB, IMPACT])
 	control(GRAB, 64961, "hold", 7)
+	auto_where_it_can_hold(GRAB, 64961)
 	target = foe("", 0, 60)
 	whole = target.hp
 	t.check(b.cast_until(GRAB, target, func() -> bool: return target.is_held()), "썬더 그랩(임팩트) holds")
@@ -91,6 +93,19 @@ func grab() -> void:
 		t.world.player.motion.direction = way
 		if t.cast(GRAB): moved = t.ground.distance_to(t.world.player.global_position); break
 	b.near(moved, float(b.SOURCE.row("SpellClass", int(b.spell(29152, "NoTargetTransformSpellClassID"))).CastRange) * 32.0, "without a target it still dashes forward")
+
+## No Min row: the chance is 0 from `base / step` levels above on. AUTO spends
+## nothing there; a cast by hand is still taken.
+func auto_where_it_can_hold(name: String, spell: int) -> void:
+	var gap: int = ceili(b.spell(spell, "SpellHitProbabilityBase") / 10000.0 / b.spell(spell, "SpellHitProbabilityMultiplier"))
+	var skill: Dictionary = t.resolved(name)
+	for item: String in skill.items: t.world.inventory[item] = 1000
+	for above: int in [0, gap - 1, gap, gap + 4]:
+		b.free_reuse()
+		var target: TwilightMonster = foe("", 0, -above)
+		t.check((t.skills.status.chance(skill, target, t.world) > 0.0) == (above < gap), "%s %d levels above: the chance" % [name, above])
+		t.check(t.skills.auto_wants(t.record(name), target) == (above < gap), "AUTO casts %s (%d) %d levels above: %s" % [name, spell, above, above < gap])
+	t.check(t.cast(name, foe("", 0, -gap)), "%s by hand on a target it cannot hold" % name)
 
 ## AttackedMelee / DarkDamageScale and CannotTeleport of `buff` on the target.
 func taken(target: TwilightMonster, buff: int, name: String) -> void:
@@ -118,6 +133,7 @@ func breath() -> void:
 	binds(BREATH, target, b.spell(123682, "SpellHitProbabilityBase") / 1000000.0, "stun_remaining")
 	t.check(b.cast_until(BREATH, target, func() -> bool: return target.stun_remaining > 0.0), "브레스 스턴 stuns")
 	taken(target, 61891, BREATH)
+	t.check(b.buff(61891, "CannotUseItem") == 1.0 and target.source_equipment_modifier("source_cannot_use_item") > 0.0 and str(skill.desc).contains("아이템 사용 불가"), "브레스 스턴: no items, and its text says so")
 	b.free_reuse()
 	t.world.inventory["명예 코인"] = 1000
 	t.check(not t.skills.auto_wants(t.record(BREATH), target), "AUTO spends no 명예 코인 on a stunned target")
@@ -137,6 +153,10 @@ func breath() -> void:
 		seen[1] += int(target.hp == before and target.is_stunned())
 	t.evidence["브레스 스턴 against evasion, hits and stuns without one"] = seen
 	t.check(b.spell(123682, "IgnoreAttackResult") == 1.0 and seen[0] < 40 and seen[1] > 110, "a missed hit still decides the stun: %s" % [seen])
+	learn([BREATH, GRAB, IMPACT])
+	var both: TwilightMonster = foe("", 0, 60)
+	t.check(b.cast_until(GRAB, both, func() -> bool: return both.is_held()) and b.cast_until(BREATH, both, func() -> bool: return both.stun_remaining > 0.0), "held and stunned")
+	b.near(t.skills.received_damage(1000, both, "melee"), 1000.0 * (1.0 + (b.buff(52962, "AttackedMeleeDamageScale") + b.buff(61891, "AttackedMeleeDamageScale")) / 1000000.0), "their BuffGroups differ: both raise the melee damage")
 
 func strike(others: Array) -> Array:
 	b.free_reuse()

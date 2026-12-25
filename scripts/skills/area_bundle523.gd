@@ -108,6 +108,7 @@ static func debuff_text(skill: Dictionary, chance: float, seconds: Array, values
 	var taken: float = float(values.get("source_melee_taken_pct", 0.0))
 	if taken > 0.0: text += ", 받는 근거리·암흑 피해 %d%% 증가" % roundi(taken) if taken == float(values.get("source_dark_taken_pct", 0.0)) else ", 받는 근거리 피해 %d%% 증가" % roundi(taken)
 	if float(values.get("source_cannot_teleport", 0.0)) > 0.0: text += ", 텔레포트 불가"
+	if float(values.get("source_cannot_use_item", 0.0)) > 0.0: text += ", 아이템 사용 불가"
 	return text
 
 static func _text(part: Dictionary) -> String:

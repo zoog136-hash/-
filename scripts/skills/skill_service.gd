@@ -3363,6 +3363,9 @@ func auto_wants(skill: Dictionary, target: TwilightMonster = null) -> bool:
 			# more often than it did for the stun alone.
 			if _has_status_damage(skill) and not skill.has("effect_spell523"): return is_instance_valid(target) and not target.dead
 			if not status.can_affect(skill, target): return false
+			# A row without a Min (썬더 그랩 122872) falls to 0 % on a target of a
+			# much higher level: only a cast by hand spends its materials there.
+			if skill.has("status_level_step") and status.chance(skill, target, world) <= 0.0: return false
 			if _control_held(str(skill.get("status", "")), target): return false
 	return true
 
