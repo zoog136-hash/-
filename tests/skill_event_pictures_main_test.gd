@@ -257,6 +257,7 @@ func guardian_once() -> void:
 	evidence["guardian stun pictures"] = results
 	check(results.get("guardian landed") == {1:true} and results.get("guardian resisted", {1:true}) == {1:true}, "%d once for each of its stuns: %s" % [own, results])
 	check(results.get("elf landed") == {0:true}, "and none when the elf's own landed")
+	check(not skills.get("hit_effect_done"), "nothing is left held back")
 	skills.summons.clear()
 
 # --- the pack, ends, saves -------------------------------------------------
@@ -289,7 +290,8 @@ func not_in_the_pack() -> void:
 		# One lacking picture does not stop the other two.
 		PICTURES._groups.clear()
 		EFFECT.raw_effects_in_play = true
-		PICTURES.group_picture(world, int(SOURCE.row("SpellClass", 113902).AdditionalEffectSpriteGroupID), 1)["ok"] = false
+		EFFECT.cooked_domain_index = whole
+		PICTURES.group(int(SOURCE.row("SpellClass", 113902).AdditionalEffectSpriteGroupID)).pictures[1] = {"ok":false}
 		var turns: Array = []
 		for i: int in 6: turns.append_array(ids(of(started(func() -> void: attack(target)), wave_group)))
 		check(turns == [wave_group[0], wave_group[2], wave_group[0], wave_group[2]], "its turn passes: %s" % [turns])
