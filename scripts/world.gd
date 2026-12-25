@@ -14849,6 +14849,7 @@ func _equip_or_acquire_item(record: Dictionary, add_to_inventory: bool = true, r
 		equipped_items[equip_slot] = record.duplicate(true)
 		equipped_items[equip_slot]["instance_id"] = selected_id
 		if equip_slot == "weapon":
+			equipped_items[equip_slot].erase("attackRangeCells") # an old record's own copy; the weapon type decides
 			_enforce_shield_weapon_compatibility(false)
 		_invalidate_equipment_static()
 		_refresh_speed_modifiers()
@@ -15230,18 +15231,21 @@ const RANGED_WEAPON_FAMILIES := {3:"활", 10:"건틀렛", 34:"라이플", 54:"�
 func _weapon_attack_kind_from_type(weapon_type: String) -> String:
 	return "ranged" if weapon_type in ["활", "건틀렛", "라이플", "핸드캐넌", "바주카"] else "melee"
 
+## Original WeaponType.AttackRange of a weapon family, from the committed copy
+## of those rows (the pack check compares it with the 523 table). Catalog
+## records carry no joined WeaponType row, so patch523_ammo.weapon_type() is
+## empty for them and this is their base range. Read once per family.
+var _weapon_type_ranges: Dictionary = {}
 func _weapon_range_cells_from_type(weapon_type: String) -> int:
-	match weapon_type:
-		"사이드", "창":
-			return 3
-		"체인소드":
-			return 5
-		"라이플", "핸드캐넌":
-			return 8
-		"활":
-			return 10
-		_:
-			return 1
+	if not _weapon_type_ranges.has(weapon_type):
+		var banks: Script = preload("res://scripts/animation/source_weapon_banks.gd")
+		var family: Variant = RANGED_WEAPON_FAMILIES.find_key(weapon_type)
+		var type_id: int = int(family) if family != null else banks.local_type(weapon_type)
+		var cells: int = 1
+		for row: Dictionary in banks.data().get("source_weapon_type_rows", []):
+			if int(row.get("ID", -1)) == type_id: cells = maxi(1, int(row.get("AttackRange", 1)))
+		_weapon_type_ranges[weapon_type] = cells
+	return _weapon_type_ranges[weapon_type]
 
 func _weapon_ammo_from_type(weapon_type: String) -> String:
 	if weapon_type == "활":
@@ -15407,6 +15411,8 @@ func _normalize_equipment_slots() -> void:
 		var direct_value: Variant = old_items.get(slot_name, {})
 		if direct_value is Dictionary and not (direct_value as Dictionary).is_empty():
 			normalized[slot_name] = (direct_value as Dictionary).duplicate(true)
+			# A range an old build wrote into the record: the weapon type decides.
+			if slot_name == "weapon": normalized[slot_name].erase("attackRangeCells")
 	for legacy_slot: String in ["shield", "armor", "accessory", "earring", "ring", "seal"]:
 		var legacy_value: Variant = old_items.get(legacy_slot, {})
 		if legacy_value is Dictionary and not (legacy_value as Dictionary).is_empty():
@@ -15844,7 +15850,17 @@ func _weapon_cell_distance(target: TwilightMonster) -> int:
 	return maxi(absi(delta.x), absi(delta.y))
 
 func _target_in_current_weapon_range(target: TwilightMonster) -> bool:
-	return target != null and _weapon_cell_distance(target) <= _current_attack_range_cells()
+	if target == null: return false
+	var cells: int = _weapon_cell_distance(target)
+	return cells <= _current_attack_range_cells() and _weapon_target_in_view(target, cells)
+
+## TWILIGHT: with the original 12 (활), 10 (라이플) and 9 cells (핸드캐넌) a
+## weapon reaches past the edge of the screen, so a far target must be drawn on
+## it; AUTO and the attack button walk on until it is. A target this near is on
+## the screen at every camera distance and is not asked, melee never is.
+const WEAPON_VIEW_FREE_CELLS: int = 4
+func _weapon_target_in_view(target: TwilightMonster, cells: int) -> bool:
+	return cells <= WEAPON_VIEW_FREE_CELLS or not is_instance_valid(world_interactions) or world_interactions.monster_in_view(target)
 
 func _nearest_visible_monster_in_weapon_range(automatic_acquisition: bool = false) -> TwilightMonster:
 	if _source_combat_targets_hidden(): return null
@@ -15855,7 +15871,8 @@ func _nearest_visible_monster_in_weapon_range(automatic_acquisition: bool = fals
 		if not (node is TwilightMonster):
 			continue
 		var monster: TwilightMonster = node
-		if monster.dead or _weapon_cell_distance(monster) > range_cells or ai_users.excluded_from_nearest(monster):
+		var cells: int = _weapon_cell_distance(monster)
+		if monster.dead or cells > range_cells or ai_users.excluded_from_nearest(monster) or not _weapon_target_in_view(monster, cells):
 			continue
 		if automatic_acquisition and not monster.permits_auto_selection(): continue
 		if not _has_line_of_sight_world(player.global_position, monster.global_position):
