@@ -147,5 +147,5 @@ func run() -> void:
 		check(FileAccess.file_exists(POOL.PATH) == (text != null) and (text == null or FileAccess.get_file_as_string(POOL.PATH) == text), "ledger %s: kept as it is" % [text])
 	wipe()
 	for host: Node in hosts: host.queue_free()
-	print("MAP_TIME_LOCK523_RESULT=", JSON.stringify({"passed":failures.is_empty(), "checks":checks, "failures":failures}))
+	print("MAP_TIME_LOCK523_RESULT ", JSON.stringify({"passed":failures.is_empty(), "checks":checks, "failures":failures}))
 	quit(0 if failures.is_empty() else 1)
