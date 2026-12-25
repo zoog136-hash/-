@@ -168,19 +168,69 @@ func strike(others: Array) -> Array:
 	t.world.active_skill_buffs.clear()
 	return t.lost(others, func() -> void: t.check(t.cast(ASURA) and t.world.active_skill_buffs.has(ASURA), "아수라 is cast"))
 
-## With monsters only: the caster's own buff, nothing on them.
+func drain_of(target: TwilightMonster) -> int:
+	return clampi(int(target.max_hp * b.buff(ASURA_HOLD, "PoisonDamageByMaxHP") / 1000000.0), int(b.buff(ASURA_HOLD, "MinPoisonDamage")), int(b.buff(ASURA_HOLD, "MaxPoisonDamage")))
+
+## 123542 on monsters, as every area for enemy users: four of them, its damage,
+## the hold and each second of it a share of their HP for the caster.
 func asura_and_monsters() -> void:
 	learn([ASURA])
-	var near: Array = [foe(), foe(), foe()]
-	var seen: Array = strike(near)
-	b.live(near[0], 2.0)
-	t.check(seen == [0, 0, 0] and near.all(func(one: TwilightMonster) -> bool: return not one.is_held() and one.hp == one.max_hp), "monsters are left alone: %s" % [seen])
-	t.check(t.skills.stat("damageReduction") >= 5 and int(t.world.active_skill_buffs[ASURA].skill_stats.get("atk", 0)) == 20, "the caster's own buff is as before")
-	t.world.active_skill_buffs.clear()
+	for item: String in t.resolved(ASURA).items: t.world.inventory[item] = 1000
+	t.check(not t.skills.auto_wants(t.record(ASURA)), "AUTO waits for an enemy within its reach")
+	var far: TwilightMonster = b.monster(Vector2(200, 0))
+	t.check(not t.skills.auto_wants(t.record(ASURA), far), "and within the weapon's, as for every area strike")
+	far.free()
+	var least: int = int(b.spell(123542, "SpellDamageBase") + b.spell(123542, "SpellDamageDiceNumber"))
+	var most: int = int(b.spell(123542, "SpellDamageBase") + b.spell(123542, "SpellDamageDiceNumber") * b.spell(123542, "SpellDamageDiceSpotCount"))
+	var near: Array = [foe(), foe(), foe(), foe(), foe()]
 	b.free_reuse()
 	for item: String in t.resolved(ASURA).items: t.world.inventory[item] = 1000
-	t.check(t.skills.auto_wants(t.record(ASURA), near[0]), "AUTO casts it for the buff as before")
-	t.check(str(t.resolved(ASURA).desc).contains("적 유저 4명") and not str(t.resolved(ASURA).desc).contains("추정"), "says whom it holds: %s" % t.resolved(ASURA).desc)
+	t.check(t.skills.auto_wants(t.record(ASURA), near[0]), "and casts it beside one")
+	t.world.rng.seed = 523
+	var hits: Array = []
+	var held: int = 0
+	for i: int in 60:
+		t.skills.status.clear()
+		for one: TwilightMonster in near: one.hold_remaining = 0.0
+		var seen: Array = strike(near).filter(func(lost: int) -> bool: return lost > 0)
+		if seen.size() > 4: hits.append(-1)
+		hits.append_array(seen)
+		held += near.filter(func(one: TwilightMonster) -> bool: return one.is_held()).size()
+	if not t.check(hits.size() > 200, "아수라 strikes monsters: %d hits" % hits.size()): return
+	t.evidence["아수라 on monsters: hits, held"] = [hits.size(), held, hits.reduce(func(sum: int, lost: int) -> int: return sum + lost, 0) / hits.size()]
+	var above: int = hits.filter(func(lost: int) -> bool: return lost > most).size() # criticals
+	t.check(hits.min() >= least and above < hits.size() / 5, "%d~%d on at most four monsters: %d~%d, %d hits, %d above" % [least, most, hits.min(), hits.max(), hits.size(), above])
+	t.check(absf(held - hits.size() * b.spell(123542, "SpellHitProbabilityBase") / 1000000.0) < 5.0 * sqrt(hits.size() * 0.09) + 1.0, "held at 90 %%: %d of %d" % [held, hits.size()])
+	t.check(t.skills.stat("damageReduction") >= 5 and int(t.world.active_skill_buffs[ASURA].skill_stats.get("atk", 0)) == 20, "the caster's own buff is as before")
+	t.check(str(t.resolved(ASURA).desc).contains("적 4명") and not str(t.resolved(ASURA).desc).contains("추정"), "says whom it holds: %s" % t.resolved(ASURA).desc)
+	for one: TwilightMonster in near: one.free()
+	for size: int in [1000, 20000, 1000000]:
+		var one: TwilightMonster = foe()
+		one.max_hp = size
+		one.hp = size
+		for i: int in 40:
+			if one.is_held(): break
+			one.hp = size
+			strike([one])
+		var seconds: float = one.hold_remaining
+		one.hp = size
+		t.world.hp = 1
+		t.skills.tick(1.0)
+		t.check(size - one.hp == drain_of(one) and t.world.hp == mini(t.world._effective_max_hp(), 1 + drain_of(one)), "%d HP: %d a second to the caster, %d" % [size, drain_of(one), size - one.hp])
+		one.hp = size
+		b.live(one, 6.0)
+		t.check((one.dead or not one.is_held()) and t.skills._drains.is_empty() and size - maxi(one.hp, 0) <= drain_of(one) * int(seconds), "%d HP: nothing after the hold" % size)
+		if is_instance_valid(one): one.free()
+	var boss: TwilightMonster = foe()
+	boss.is_boss = true
+	var node: Dictionary = t.resolved(ASURA).approx_pc_area_after_buff.parts[0].nodes[-1]
+	b.near(t.skills.status.chance(node.merged({"status_chance":node.hit_chance}), boss, t.world), b.spell(123542, "SpellHitProbabilityBase") / 1000000.0 * float(t.skills.status.rules.boss_chance_factor), "아수라 on a boss")
+	boss.status_immunities = ["hold"]
+	for i: int in 20: strike([boss])
+	var whole: int = boss.hp
+	t.skills.tick(1.0)
+	t.check(not boss.is_held() and boss.hp == whole, "an immune boss is neither held nor drained")
+	boss.free()
 
 func user(offset: Vector2) -> TwilightMonster:
 	var actor: TwilightMonster = b.monster(offset)

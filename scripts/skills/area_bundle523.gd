@@ -72,15 +72,14 @@ static func user_rows(source523: Object, buff_id: int) -> Dictionary:
 		if not field.is_empty() and int(entry.bonus.get("Value", 0)) == 1: result[field] = 1.0
 	return result
 
-## 아수라 123542: an area around the caster that only meets enemy users
-## (TargetKind 244), beside a buff that has no row. Unlike the other areas of
-## that kind it leaves monsters alone (decided 2026-12-25). {} without a hold.
+## 아수라 123542: an area around the caster for enemy users (TargetKind 244),
+## beside a buff that has no row. Like the other areas of that kind it meets
+## monsters too. {} without a hold.
 static func users_area(source523: Object, row: Dictionary) -> Dictionary:
 	var child: Dictionary = source523.approx_child_spell(int(row.ID))
 	if child.has("reason"): return {}
 	var part: Dictionary = _part(source523, row, child)
 	if part.is_empty(): return {}
-	part["users_only"] = true
 	for node: Dictionary in part.nodes:
 		if str(node.effect) != "debuff": continue
 		var drain: Dictionary = _drain(source523, int(node.buff_id))
@@ -121,8 +120,7 @@ static func _text(part: Dictionary) -> String:
 		else:
 			var slow: float = float(node.modifiers.get("source_move_decrease_pct", 0.0))
 			effects.append("%d%% 확률로 %d초간 %s" % [roundi(float(node.hit_chance) * 100.0), int(node.duration[1]), "이동 속도 %d%% 감소" % roundi(slow) if slow > 0.0 else "기술 사용 불가"])
-	var who: String = "적 유저" if bool(part.get("users_only", false)) else "적"
-	return "%d칸 내 %s: %s" % [roundi(float(part.radius) / CELL), "%s %d명" % [who, int(part.limit)] if int(part.limit) < EVERYONE else "모든 " + who, ", ".join(effects)]
+	return "%d칸 내 %s: %s" % [roundi(float(part.radius) / CELL), "적 %d명" % int(part.limit) if int(part.limit) < EVERYONE else "모든 적", ", ".join(effects)]
 
 ## {InvokeOption ID: chance 0..1, "seconds"} of a buff that only raises other
 ## options (InvokeOptionType Defence_Reinforce, Param1 the raised option).
@@ -152,7 +150,6 @@ static func victims(service: Object, part: Dictionary) -> Array:
 	var world: Node = service.world
 	var found: Array = []
 	for actor: Node2D in service.targets({"shape":"self_circle", "radius":float(part.radius), "targets":EVERYONE}, null):
-		if bool(part.get("users_only", false)) and not bool(actor.get_meta("is_player_combatant", false)): continue
 		if not world.ai_users.excluded_from_nearest(actor): found.append(actor)
 	var chosen: Variant = world.selected_monster
 	if bool(part.selected_first) and is_instance_valid(chosen) and chosen in found:
@@ -184,8 +181,6 @@ static func run(service: Object, skill: Dictionary) -> void:
 	service._flush_approx_target_effects()
 	service.world._end_area_hud_refresh()
 
-## AUTO waits for an enemy it may strike, as for every area strike. A buff
-## whose area only meets users is cast for the buff, as before.
+## AUTO waits for an enemy it may strike, as for every area strike.
 static func auto_ready(service: Object, skill: Dictionary) -> bool:
-	if skill.approx_pc_area_after_buff.parts.all(func(part: Dictionary) -> bool: return bool(part.get("users_only", false))): return true
 	return service._has_area_target({"shape":"self_circle", "radius":float(skill.approx_pc_area_after_buff.radius), "targets":EVERYONE, "mode":"attack"})
