@@ -698,10 +698,14 @@ func on_ai_died(actor: TwilightAiUser, killer_id: String) -> void:
 	if killer_id == PLAYER or (killer_id != "monster" and state.state.roster.has(killer_id)):
 		var stages: Variant = world.get("alignment_buff") if killer_id == PLAYER else null
 		var stage: int = stages.stage() if stages != null else 0
+		var weapon: int = stages.weapon_damage() if stages != null else 0
 		var result: Dictionary = state.on_kill(killer_id, actor.user_id, actor.monster_level)
 		if killer_id == PLAYER:
-			# A new alignment stage changes AC: publish the stats once.
-			if stages != null and stages.stage() != stage and world.has_method("_update_hud"): world._update_hud()
+			# A new alignment stage changes AC: publish the stats once. A chaotic
+			# weapon's new step inside the stage publishes its damage only.
+			if stages != null:
+				if stages.stage() == stage: stages.publish_weapon_step(weapon)
+				elif world.has_method("_update_hud"): world._update_hud()
 			if world.get("original_skills") != null: world.original_skills.original_procs.on_player_kill(actor)
 			var text: String = "%s 처치(PvP)" % actor.monster_name
 			if result.innocent:

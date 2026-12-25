@@ -75,7 +75,7 @@
 | ReinforceSpellHitProbabilityBaseIncludingTransformSpell / SpellClass 6223 | 20 | 특정 주문 적중 강화. 기준 확률 불분명 |
 | IgnorePercentOfMoveSpeedDecrease (1000000) | 16 | 설명 없음 |
 | IgnoreFarBarrior ("관통 효과") | 46 | 원거리 방벽 판정이 게임에 없음 |
-| AlignmentWeaponDamageBonus (BonusApplicationType Value -6000) | 10 | 성향 조건과 값의 관계 불분명 |
+| AlignmentWeaponDamageBonus (BonusApplicationType Value -6000) | 10 | 2026-12-25 사용자 결정으로 연결: 카오틱 성향 6,000마다 무기 대미지 +1, 최대 +5 (TWILIGHT 해석, `alignment_buff523.gd` `chaotic_steps()`). 식을 적은 원본 행은 없음 |
 | InfiniteBuff (522), CannotEquipItemIdentityGroup, MaxEquipCount, ChangeGradeID, ValidLand, VanishPercent / VanishMaxDamageHPPercent, KarmaLife, ItemEquipEffectSpriteID | 1~57 | 조건·시각 효과이거나 원본 서버 규칙이 필요 |
 
 정적 조사(테스트 아이템 제외 전체 장비)에서는 `IgnoreActiveVoidFieldEffect`(5)와 `IgnoreRefectAmmoAttack`(1)도 보였습니다. 이 둘은 실제 Main에 등록된 장비에는 없습니다.
