@@ -60,8 +60,6 @@ const REMAINING_ROWS: Dictionary = {
 	# asserts that refusal. Only a refusal matches here (a sale would fail).
 	"(MerchantGoods 10932)": "트루타겟 석판 상자 (혈맹상점): 공성 지역 콘텐츠, 판매하지 않음 (#1113)",
 	"(MerchantGoods 12612)": "신년 행운 상자: NPC 판매 상자는 원본 상자 규칙 연결 대상 밖",
-	"(MarketPurchase 84211)": "축복의 성수(대): 축복 포인트 충전(IntangibleItem) 사용 소유자 없음",
-	"(MarketPurchase 89634)": "축복의 성수(대): 축복 포인트 충전(IntangibleItem) 사용 소유자 없음",
 }
 var checks: int = 0
 var failures: Array[String] = []

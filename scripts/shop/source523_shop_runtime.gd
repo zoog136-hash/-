@@ -744,6 +744,11 @@ func _resolve(token: Dictionary, giving: bool, inventory: Dictionary, gold: int,
 			# receipts (current523_native_stack.stage_debit) or issued by the
 			# shared 523 supplier, as the NPC 상점 already issued native books.
 			var native: Dictionary = _native_supply_binding(int(token.class_id), 1)
+			if native.get("symbol_material", false):
+				# A water has no receipt to pay with. The supplier refuses more
+				# than one stack at once: say so before anything is paid.
+				if not giving: native = {}
+				elif int(token.amount) > int(native.stack_limit): return fail("한 번에 %d개까지 구매할 수 있습니다" % int(native.stack_limit))
 			if not native.is_empty() and not (not giving and native.get("native_equipment", false)):
 				if not giving: native["native_debit"] = true
 				return {"ok":true,"binding":native}
@@ -1927,6 +1932,12 @@ func _native_supply_binding(item_class_id: int, bless: int) -> Dictionary:
 	if catalog_row.is_empty() and bless in [2,3] and not record.is_empty() and not D.equipment(record):
 		var base_row: Dictionary=world._catalog_item_from_source_id(str(base.get("sourceId","")))
 		if D.matches(base_row,base):catalog_row=D.variant_item(base_row,bless)
+	# The symbol owner's material (축복의 성수) is registered under its own row:
+	# the 523 supplier gives it as that owner keeps it (counted_waters523.gd). A
+	# dated or event water is refused by the owner, as every other grant is.
+	if catalog_row.get("type")=="문양 재료" and world.has_method("source_symbol_reward_record"):
+		var unit: Dictionary=world.source_symbol_reward_record(item_class_id,catalog_row,summary.original_item) if bless==1 else {}
+		return {"name":str(unit.name),"record":unit,"native_supply":true,"symbol_material":true,"stack_limit":mini(10000,int(summary.original_item.get("MaxStackAmount",0)))} if not unit.is_empty() else {}
 	if record.is_empty() or not D.matches(catalog_row,record):return {}
 	# Original equipment (e.g. 무관의 장검, 몽둥이) is issued as +0 physical
 	# instances by the same 523 supplier; other items need a stack owner.
