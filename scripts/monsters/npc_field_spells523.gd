@@ -5,6 +5,8 @@ extends RefCounted
 ##   spells named "summon user"). The player lands on a free cell beside the caster.
 ## - 장판: SpellCategory 51 with SpellPlateInterval and SpellPlateDuration. It stays
 ##   where it was cast and strikes every interval.
+## - 묶음 시전: SpellCategory 184 whose every child is a plain damage spell around the
+##   caster, or a delay row (TestSpell) that names one. It goes with the caster.
 ## Any other row on the spell (CircularAngle, a debuff, a summon) refuses it.
 ## TWILIGHT readings, not in the rows: which cell the pull ends on, that it never
 ## misses, and that a zone's first strike comes after one interval.
@@ -13,8 +15,10 @@ const ROWS = preload("res://scripts/monsters/npc_attack_rows523.gd")
 const PULL: int = 61
 const PULL_TO_CASTER: int = 21
 const PLATE: int = 51
+const BUNDLE: int = 184
 const DICE: Array[String] = ["SpellDamageBase", "SpellDamageDiceNumber", "SpellDamageDiceSpotCount"]
 const PLATE_ROWS: Array[String] = ["SpellPlateInterval", "SpellPlateDuration"]
+const DELAY_ROWS: Array[String] = ["IgnoreCannotCastSpell", "NextSpellDelay", "NextSpellClassID"]
 const PULSE_LIMIT: int = 32
 
 var _owner: WeakRef
@@ -56,7 +60,7 @@ func _strike(at: float, spell: Dictionary, names: Dictionary, picture: Dictionar
 	return {"at":at, "spell":spell, "dice":_dice(names), "radius":float(spell.TargetAreaRadius) * service.attack_rows.cell(),
 		"drain":float(names.get("SpellDrainHP", [0])[0]) / 1000000.0, "picture":picture}
 
-## {"kind":"pull"} or {"kind":"plate","strikes":[...]}; {} for a spell
+## {"kind":"pull"} or {"kind":"plate"/"bundle","strikes":[...]}; {} for a spell
 ## this file does not run.
 func spec(spell: Dictionary) -> Dictionary:
 	var id: int = int(spell.get("ID", 0))
@@ -82,6 +86,24 @@ func _read(spell: Dictionary) -> Dictionary:
 			var strikes: Array = []
 			for index: int in count: strikes.append(_strike(interval * (index + 1), spell, names, spell))
 			return {"kind":"plate", "strikes":strikes}
+		BUNDLE:
+			if int(spell.get("TargettingTypeID", 0)) != 1 or not _only(names, ["SpellClassID"] as Array[String]) or names.SpellClassID.size() > PULSE_LIMIT: return {}
+			var strikes: Array = []
+			for child_id: int in names.SpellClassID:
+				var child: Dictionary = SOURCE.row("SpellClass", child_id)
+				var own: Dictionary = _names(child_id)
+				if not _damage(child, own).is_empty() and not bool(child.TestSpell):
+					strikes.append(_strike(0.0, child, own, child))
+					continue
+				if not _only(own, DELAY_ROWS) or not own.has_all(["NextSpellDelay", "NextSpellClassID"]) or own.NextSpellDelay[0] < 0: return {}
+				var next: Dictionary = SOURCE.row("SpellClass", own.NextSpellClassID[0])
+				var damage: Dictionary = _names(own.NextSpellClassID[0])
+				if next.is_empty() or bool(next.TestSpell) or _damage(next, damage).is_empty(): return {}
+				# A test spell's picture is never drawn; the bundle itself names the same one.
+				var same: bool = int(child.get("EffectSpriteID", 0)) == int(spell.get("EffectSpriteID", 0))
+				strikes.append(_strike(own.NextSpellDelay[0] / 1000.0, next, damage, spell if same else child))
+			strikes.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return a.at < b.at)
+			return {"kind":"bundle", "strikes":strikes}
 	return {}
 
 ## A zone of this monster still runs, or its row waits for FixedDelayTime: a

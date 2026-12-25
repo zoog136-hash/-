@@ -721,6 +721,7 @@ func field_spells() -> void:
 	evidence["field_spells"] = kinds
 	check([6501, 34884, 34983, 37391, 44553, 53062, 53312, 88642, 36684].all(func(id: int) -> bool: return kinds.pull.has(id)), "the nine pulls: %s" % [kinds.pull])
 	check(kinds.plate.has(43363) and not kinds.plate.has(107653) and not kinds.plate.has(101592), "a zone of plain damage only: %s" % [kinds.plate])
+	check(kinds.bundle.has(101562) and not kinds.bundle.has(101692) and not kinds.bundle.has(62524), "a bundle of plain damage only: %s" % [kinds.bundle])
 	for npc: int in [60643, 17172, 60963, 53683, 345]: check(service.catalog._admit_original_actor(DEF.row("NpcClass", npc)), "%d is known" % npc)
 	var kept: Array = [world.max_hp, world.player.global_position, world.level]
 	world.max_hp = 100000000
@@ -743,12 +744,54 @@ func field_spells() -> void:
 	evidence["plate_43363"] = lost
 	check(lost[0] == 0 and lost[1] > 0 and lost[2] == 0 and lost[3] > 0 and lost.slice(4) == [0, 0, 0, 0] and fields.zones.is_empty(), "every 2 s for 6 s, only inside: %s" % [lost])
 	world.player.global_position = kept[1]
+	# 공포의 뱀파이어: one strike a second for 8 s within 4 cells, around the boss itself.
+	var before_hp: int = actor.hp
+	world.hp = world.max_hp
+	fields.release(actor, DEF.row("SpellClass", 101562))
+	check(fields.waits(actor, {"spell":DEF.row("SpellClass", 101562), "id":324732}), "no second one while it runs")
+	lost = []
+	for second: int in 9:
+		var before: int = world.hp
+		fields.tick(1.0)
+		lost.append(before - world.hp)
+	evidence["bundle_101562"] = lost
+	check(lost.slice(0, 8).count(0) <= 2 and lost[8] == 0 and lost.max() < 9512 * 3 and fields.zones.is_empty(), "eight strikes: %s" % [lost])
+	var drained_hp: int = lost.reduce(func(sum: int, value: int) -> int: return sum + value, 0)
+	check(actor.hp - before_hp == drained_hp, "it heals by what the eight took: %d %d" % [actor.hp - before_hp, drained_hp])
+	# What the boss itself does with it to a player who stays, by MR.
+	var vampire: TwilightMonster = spawn(17172, SPAWNS.context_key(17172, 61932, 57712))
+	if check(vampire != null, "공포의 뱀파이어 stands"):
+		var table: Dictionary = {"level":vampire.monster_level, "accuracy":vampire.magic_accuracy}
+		for mr: int in [110, 155, 214]:
+			service.clear()
+			service.apply_player_buff(115, 6000.0, {"MagicResist":mr - world._effective_mr()})
+			var sum: int = 0
+			world.rng.seed = 523
+			for cast: int in 200:
+				world.hp = world.max_hp
+				fields.release(vampire, DEF.row("SpellClass", 101562))
+				for second: int in 8: fields.tick(1.0)
+				sum += world.max_hp - world.hp
+			table["mr%d" % mr] = sum / 200
+		evidence["bundle_per_cast"] = table
+		var pictures: Dictionary = {}
+		for key: String in service.effect_status:
+			if key.get_slice(":", 0) in ["101562", "101602", "101542", "101532"]: pictures[key] = service.effect_status[key].state
+		evidence["bundle_pictures"] = pictures
+		vampire.free()
+	service.clear()
+	service.apply_player_buff(115, 600.0, {"MagicResist":-world._effective_mr()})
+	# It ends with the boss, and on a map change.
+	fields.release(actor, DEF.row("SpellClass", 101562))
+	world.combat_generation += 1
+	fields.tick(1.0)
+	check(fields.zones.is_empty(), "a map change ends it")
 	fields.release(actor, DEF.row("SpellClass", 43363))
 	service.forget(actor)
 	check(fields.zones.is_empty(), "and so does the end of the monster")
 	# Costs: the material is not asked for, HP is paid and never kills.
 	service.clear()
-	check(service.supported(DEF.row("NpcAttack", 214603)) and service.supported(DEF.row("NpcAttack", 210473)), "their attacks run")
+	check(service.supported(DEF.row("NpcAttack", 214603)) and service.supported(DEF.row("NpcAttack", 210473)) and service.supported(DEF.row("NpcAttack", 324732)), "their attacks run")
 	for id: int in [38623, 1662, 34842]: check(service.extensions.flat_cost_supported(DEF.row("SpellClass", id)), "spell %d can be paid" % id)
 	check(not service.extensions.flat_cost_supported(DEF.row("SpellClass", 6203)), "a self buff without an effect here stays out")
 	# 이프리트: fire resistance -50% while the debuff lasts.
