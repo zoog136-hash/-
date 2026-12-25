@@ -120,6 +120,36 @@ func _presses_in_place() -> void:
 	book._select_tab("Btn_All");book._select_category(1);book._select_category(0)
 	await _same_as_rebuilt(mounted,"tabs, sort states and categories")
 	book._cycle_state();book._cycle_state();book._cycle_state();book._cycle_state()
+	# Items without a picture: a reused slot is empty, not the last card's.
+	mounted=book._scene
+	book._select_tab("Btn_Event")
+	var bare: bool=false
+	for index: int in book._shown.size():
+		if not str(book._shown[index].name).begins_with("조우의 증표 (HP)"):continue
+		for step: float in [0.5,1.0]:book._scroll_to("/"+WINDOW.COLLECTION_LIST,-step*float(index)*float(book._scrolls["/"+WINDOW.COLLECTION_LIST].pitch))
+		bare=await _same_as_rebuilt(mounted,"slots without a picture")
+		break
+	ck(bare,"a collection of items without a picture was compared")
+	# Rows that went away and came back still drag their own wide card list.
+	book._select_tab("Btn_All")
+	book._query="빛나는 용사의 장비"
+	book._restage()
+	for _state: int in WINDOW.STATES.size():book._cycle_state()
+	var wide: int=0
+	for scene: Node2D in book._scrolls["/"+WINDOW.COLLECTION_LIST].mounted.values():
+		var line: Dictionary=scene.get_meta(WINDOW.LINE_META)
+		if line.pitch*float(line.count)-(line.pitch-line.geometry.size.x)<=line.size.x:continue
+		wide+=1
+		ck(is_same(book._scrolls.get(line.key,{}).get("content"),line.content),"a wide card list drags after every sort state: "+str(line.key))
+	ck(wide==3,"three wide collections are shown: %d" % wide)
+	book._query=""
+	book._restage()
+	# The effect list starts at its top again after a detail.
+	book._scroll_to("/"+WINDOW.EFFECT_LIST,-300.0)
+	ck(book._scrolls["/"+WINDOW.EFFECT_LIST].value==-300.0,"the effect list scrolls")
+	book._effect_pressed(book._favorite_key(book._shown[2]))
+	book._close_effect_detail()
+	ck(book._scrolls["/"+WINDOW.EFFECT_LIST].value==0.0 and (book._scrolls["/"+WINDOW.EFFECT_LIST].content as Node2D).position.y==0.0,"the effect list is back at its top")
 	mounted=book._scene
 	book._open_effect_filter()
 	book.refresh()

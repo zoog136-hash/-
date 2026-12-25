@@ -737,10 +737,13 @@ func _page_icon(root: Node2D, out: Dictionary, path: String, item_class_id: int)
 ## The item's picture, or none (never the picture of the item before).
 func _show_or_clear_icon(player: Node2D, offset: int, info: Dictionary) -> bool:
 	if _show_item_icon(player,offset,info):return true
+	_clear_icon(player,offset)
+	return false
+
+func _clear_icon(player: Node2D, offset: int) -> void:
 	player.clear_bound_source_scene(offset)
 	var node: Variant=player.source_nodes.get(offset)
 	if is_instance_valid(node) and node.has_meta("source_sprite"):node.get_meta("source_sprite").texture=null
-	return false
 
 ## --- Lists ---------------------------------------------------------------------
 const VIEW_META="item_book_view"
@@ -759,6 +762,8 @@ func _show_lists(root: Node2D, out: Dictionary) -> Dictionary:
 	elif not showing_status and _detail.is_empty():
 		var lines: Dictionary=_show_list(root,out,EFFECT_LIST,_shown,_row_geometry(EFFECT_ROW).size,_build_effect)
 		if not lines.get("ok",false):return lines
+	# Behind a detail or 컬렉션 현황 the effect list returns to its top.
+	if not _effect_detail.is_empty() or showing_status or not _detail.is_empty():_scroll_reset(EFFECT_LIST)
 	if not _categories.is_empty():
 		var grades: Dictionary=_show_list(root,out,GRADE_LIST,_categories,Vector2(130,40),_build_category)
 		if not grades.get("ok",false):return grades
@@ -879,7 +884,13 @@ func _identity_of(key: String, row: Dictionary, index: int) -> String:
 
 ## A collection row that is no longer shown: its card list's scroll goes too.
 func _row_left(scene: Node2D) -> void:
-	if scene.has_meta("item_book_cards_scroll"):_scrolls.erase(scene.get_meta("item_book_cards_scroll"))
+	if scene.has_meta(LINE_META):_forget_cards_scroll(scene.get_meta(LINE_META))
+
+## Only this row's own entry: the collection it showed before may already be
+## on another row, whose cards must stay draggable.
+func _forget_cards_scroll(line: Dictionary) -> void:
+	var entry: Dictionary=_scrolls.get(line.get("key",""),{})
+	if not entry.is_empty() and line.has("content") and is_same(entry.get("content"),line.content):_scrolls.erase(line.key)
 
 func _category_of(row: Dictionary) -> int:
 	if row.owner=="growth96":
@@ -1130,9 +1141,8 @@ func _show_cells(line: Dictionary) -> Dictionary:
 		line["pitch"]=line.geometry.size.x+float(_node_options(line.mount.out,"Panel_Itembook/CardListView").get("itemMargin",0))
 	var key: String=_card_scroll_key(view)
 	if line.key!=key:
-		_scrolls.erase(line.key)
+		_forget_cards_scroll(line)
 		line.key=key
-		line.scene.set_meta("item_book_cards_scroll",key)
 	line.count=cards.size()
 	var shown: Array=[line.row,tokens]
 	if line.shown.is_empty() or not is_same(line.shown[0],line.row) or line.shown[1]!=tokens or line.cells.size()<cards.size():
@@ -1216,7 +1226,13 @@ func _cell_picture(line: Dictionary, index: int) -> void:
 	cell.dim=dim
 	var raw: Dictionary=_growth_item_row(str(card.id)) if growth else _item_row(int(card.get("item_class_id",0)))
 	cell.picture=_item_picture(cell.scene,cell.mount.out,raw)
+	# An item without a picture leaves its slot empty, not with the last one's.
+	if not cell.picture:_clear_cell_picture(cell.scene,cell.mount.out)
 	if cell.picture and dim:_dim_picture(cell.scene,cell.mount.out)
+
+func _clear_cell_picture(scene: Node2D, out: Dictionary) -> void:
+	var located: Dictionary=_locate(scene,out,"CommonSlot/Sp_IconSample")
+	if located.get("ok",false):_clear_icon(located.player,located.offset)
 
 func _build_effect(row: Dictionary,key: String) -> Dictionary:
 	var view: Dictionary=_row_detail(row)
