@@ -49,7 +49,7 @@ func open(parent: Node) -> Dictionary:
 
 func _spec() -> Dictionary:
 	var running: bool=not raid().active().is_empty()
-	var ready: bool=selected>0 and not running
+	var ready: bool=selected>0 and not running and not raid().cleared_this_week(selected)
 	return {"Btn_Close":{"activate":_close_requested},"Fx_Popup_LeftUp":{"exclude":true},"Fx_Popup_RightBottom":{"exclude":true},
 		"Btn_Portal":{"activate":_portal},"Btn_Portal/Normal":{"visible":ready},"Btn_Portal/Disabled":{"visible":not ready},
 		"Nd_Time/Text_Time":{"role":"source_text","visible":running,"text":_time_left()}}
@@ -68,10 +68,12 @@ func _fill(root: Node2D,out: Dictionary) -> Dictionary:
 	for entry: Dictionary in raids:
 		var id: int=int(entry.id)
 		var locked: bool=level<int(entry.min_level)
-		var on: bool=not locked and (id==selected or id==running)
+		var cleared: bool=not locked and id!=running and raid().cleared_this_week(id)
+		var on: bool=not locked and not cleared and (id==selected or id==running)
 		rows.append({"member":ROW,"spec":{"Label_Title":{"role":"source_text","text":str(entry.name)},"Label_Cost":{"role":"source_text","text":"x%d" % int(entry.cost)},
-			"Sp_Event":{"exclude":true},"Btn_Normal":{"visible":not on and not locked,"activate":_select.bind(id)},"Btn_Pressed":{"visible":on,"activate":_select.bind(id)},
-			"Btn_Disabled":{"visible":locked,"activate":_locked.bind(int(entry.min_level))},"Btn_Disabled/Label_State":{"role":"source_text","text":"혈맹레벨 %d필요" % int(entry.min_level)}}})
+			"Sp_Event":{"exclude":true},"Btn_Normal":{"visible":not on and not locked and not cleared,"activate":_select.bind(id)},"Btn_Pressed":{"visible":on,"activate":_select.bind(id)},
+			"Btn_Disabled":{"visible":locked or cleared,"activate":_cleared.bind(id) if cleared else _locked.bind(int(entry.min_level))},"Btn_Disabled/Sp_Lock":{"visible":not cleared},
+			"Btn_Disabled/Label_State":{"role":"source_text","text":"이번 주 클리어" if cleared else "혈맹레벨 %d필요" % int(entry.min_level)}}})
 	var listed: Dictionary=_fill_list(root,out,"ListView",rows)
 	if not listed.get("ok",false):return listed
 	var pictures: int=0
@@ -114,6 +116,14 @@ func _locked(level: int) -> Dictionary:
 	_message("혈맹레벨 %d필요" % level)
 	return {"ok":false}
 
+## Cleared this week by a character of the account: when it opens again.
+func _cleared(id: int) -> Dictionary:
+	if _dragged():return {"ok":true,"ignored_after_drag":true}
+	# The window was open when the new week began.
+	if not raid().cleared_this_week(id):return _select(id)
+	_message(raid().cleared_text(id))
+	return {"ok":false}
+
 func _portal() -> Dictionary:
 	if not raid().active().is_empty():
 		_message(_error_text(3441,"포탈이 존재합니다."))
@@ -122,7 +132,7 @@ func _portal() -> Dictionary:
 	var quote: Dictionary=raid().quote(selected)
 	var entry: Dictionary=RAID.raid_row(selected)
 	if not quote.get("ok",false):
-		var lacking: bool=RAID.key_count(world(),int(entry.cost_item))<int(entry.cost)
+		var lacking: bool=not quote.get("cleared",false) and not quote.get("busy",false) and RAID.key_count(world(),int(entry.cost_item))<int(entry.cost)
 		_message(_error_text(3431,"차원의 열쇠가 부족합니다.") if lacking else str(quote.get("reason","")))
 		return {"ok":false}
 	FeatureReview.request(hud(),"혈맹 레이드","%s · %s %d개\n보스는 지금 있는 사냥터에 나타나며 %d분 안에 처치해야 합니다." % [str(entry.name),str(entry.cost_name),int(entry.cost),int(entry.time_limit)/60],"생성",_start.bind(selected))
@@ -134,5 +144,4 @@ func _start(_count: int,id: int) -> void:
 	_stage()
 
 static func _error_text(id: int,fallback: String) -> String:
-	var text: String=str(SOURCE.row("UIErrorTextData_Korean",id).get("Description","")).strip_edges()
-	return text if not text.is_empty() else fallback
+	return RAID._error_text(id,fallback)

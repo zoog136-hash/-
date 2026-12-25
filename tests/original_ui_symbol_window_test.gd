@@ -87,6 +87,7 @@ func _run() -> void:
 	check(window.selected=="einhasad" and growth.rerolls.is_empty(),"changing the god restores base odds (rerolls cleared)")
 	var ranges: Dictionary=WINDOW.ProbabilityPopup.stage_ranges([{"DeltaEnchant":1,"MinProbability":0,"MaxProbability":0},{"DeltaEnchant":2,"MinProbability":5000,"MaxProbability":10000}])
 	check(ranges=={2:[5000,10000]},"a stage without a +3 row lists only its +2 range: "+str(ranges))
+	_state_specs(window,growth)
 	var renewal: String=FileAccess.get_file_as_string("res://scripts/ui/renewal_hud.gd")
 	check(renewal.contains("_open_original_feature(\"emblems\")"),"문양 opens the original window first")
 	var feature_paths: Dictionary=preload("res://scripts/ui/original_ui/source_main_hud.gd").FEATURE_WINDOW_PATHS
@@ -98,6 +99,30 @@ func _run() -> void:
 	host.world.queue_free()
 	print("ORIGINAL_UI_SYMBOL_WINDOW_RESULT ",JSON.stringify({"checks":checks,"failures":failures,"real_input_checked":not pack_dir.is_empty()}))
 	quit(0 if failures.is_empty() else 1)
+
+## What the shown state binds, without a pack.
+func _state_specs(window, growth: FakeGrowth) -> void:
+	window.selected="maphr"
+	for stage: int in [29,30]:
+		growth.state.emblems["maphr"]={"stage":stage,"attempts":9,"spent":10}
+		var spec: Dictionary=window._spec()
+		var done: bool=stage==30
+		check(spec["Nd_Clear"].visible==done and spec["Nd_Button/Btn_Reset"].visible==(not done) and not spec["Nd_Button/Btn_Reset/Disabled/Label_Complete"].visible,
+			"stage %d shows either 강화 초기화 or one 문양 강화 완료" % stage)
+	check(window._spec()["Nd_Button/Btn_Upgrade/Disabled/Label"].text=="문양 강화","the disabled 문양 강화 button keeps its name")
+	window.selected="paagrio"
+	var rows: Array=window._option_rows(growth,30,[1]).filter(func(row: Dictionary) -> bool:return int(row.get("grade",0))>0)
+	var second: Array=rows.filter(func(row: Dictionary) -> bool:return row.grade==2)
+	check(rows.size()==9 and second.size()==3,"each original 절대 옵션 has its own row: %d" % rows.size())
+	for row: Dictionary in rows:
+		var open: bool=row.grade==1
+		check(row.spec["Panel_List/Nd_On_MaxOption"].visible==open and row.spec["Panel_List/Nd_Off"].visible==(not open) \
+			and row.spec["Panel_List/Nd_Lock"].visible==(not open) and not row.spec["Panel_List/Nd_On"].visible,"a 절대 옵션 row is either opened or locked: "+str(row.grade))
+	check(second[0].spec["Panel_List/Btn_Open"].visible and second[0].spec["Panel_List/Btn_Open_Key"].displaystate and not second[1].spec["Panel_List/Btn_Open"].visible \
+		and not second[2].spec["Panel_List/Btn_Open_Key"].visible,"only the priced row of a grade has the point and key buttons")
+	growth.state.emblems.clear()
+	growth.quoted_absolute.clear()
+	window.selected="einhasad"
 
 func _real_pack(pack_dir: String) -> void:
 	var receipt: Variant=JSON.parse_string(FileAccess.get_file_as_string(pack_dir.path_join("receipt.json")))
@@ -160,6 +185,17 @@ func _real_pack(pack_dir: String) -> void:
 	check(window._refresh_progress().filled.clips==WINDOW.PARTS+1 and window._scene==mounted
 		and button.current_state=="normal","crossing into a new grade and restoring the button keep the page")
 	check(grade!=null and grade.playback_status().clip=="Grade_3","changing grade plays the new authored clip on the same layer")
+	growth.state.emblems["eva"]={"stage":30,"attempts":15,"spent":40}
+	window._refresh_progress()
+	var reset: Dictionary=window._locate(mounted,window._out,"Nd_Button/Btn_Reset")
+	var clear: Dictionary=window._locate(mounted,window._out,"Nd_Clear")
+	check(window._scene==mounted and not reset.player.source_nodes[reset.offset].is_visible_in_tree() and clear.player.source_nodes[clear.offset].is_visible_in_tree(),
+		"a finished symbol replaces 강화 초기화 with 문양 강화 완료 in place")
+	growth.state.emblems["eva"]={"stage":3,"attempts":2,"spent":40}
+	window._refresh_progress()
+	check(reset.player.source_nodes[reset.offset].is_visible_in_tree() and not clear.player.source_nodes[clear.offset].is_visible_in_tree(),"강화 초기화 returns on an unfinished symbol")
+	check(window._help().get("original_help",false) and window._help_box._texts==WINDOW.HELP_TEXTS,"the help shows the current client's lines")
+	window._help_box.close()
 	window._scroll_to(list_key,float(window._scrolls[list_key].min))
 	var last: Dictionary=window._option_views.get(int(filled.rows)-1,{})
 	check(not last.is_empty() and window._locate(last.scene,last.out,"Panel_List/Nd_On_MaxOption/Label_Buff").get("ok",false),

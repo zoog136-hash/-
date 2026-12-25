@@ -18,6 +18,8 @@ class FakeRuntime extends RefCounted:
 		return stones
 	func merge_quote(_ids: Array) -> Dictionary:
 		return {"ok":false,"error":"x"}
+	func merge_cost() -> int:
+		return 1000000
 	func _record_of(_id: String) -> Dictionary:
 		return {}
 	func active_set() -> Dictionary:

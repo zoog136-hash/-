@@ -23,6 +23,8 @@ var clan_id: String = ""
 var potions: int = 30
 var potion_cooldown: float = 0.0
 var pvp_damage: int = 0
+## Damage a second to a boss (ai_user_service.gd _strike_monster).
+var boss_dps: float = 1.0
 var pvp_reduction: int = 0
 ## 랭커 버프 'PVP 무기 크리티컬 확률': its weapon attacks on the player only.
 var pvp_weapon_critical: int = 0
@@ -71,6 +73,7 @@ func configure(owner_service: Object, world_ref: Node, entry: Dictionary, stats:
 	hp = max_hp
 	mp = 0; max_mp = 0
 	attack_power = int(stats.get("attack_power",10))
+	boss_dps = float(stats.get("boss_dps",1.0))
 	armor_class = int(stats.get("armor_class",-10))
 	defense_value = 0
 	magic_resistance = int(stats.get("magic_resistance",20))

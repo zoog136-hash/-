@@ -12,12 +12,25 @@ const FeatureReview=preload("res://scripts/ui/original_ui/source_main_awakening_
 ## one DeathPenalty_List_Lock row offers the slot expansion. The buttons run
 ## the existing scripts/death/runtime.gd quotes and transactions through the
 ## HUD's existing confirmation; every rule, cost and save stays there.
-## Left empty (no rule here): the grade icon of an experience row
-## (Icon_Exp_<grade>), the discount label, the war-zone mark and 상세보기.
+## The experience row's picture (Icon_Exp_<grade>) follows ConstantData
+## DeathPenaltyExpGrade1..4. A press on a row only swaps the two rows' states
+## and the buttons below; the currency and the tabs refill the list.
+## Left empty (no rule here): the discount label, the war-zone mark and 상세보기.
 const Texts=preload("res://scripts/ui/use_refusal_text.gd")
 ## The original question of an item recovery (UITextData_Korean). The one of
 ## an experience recovery is runtime.gd exp_confirm_text().
 const ASK_ITEM=["UITextData_Korean",10902,"선택된 아이템을 복구하시겠습니까?"]
+const ASK_SLOT=["UITextData_Korean",44774,"복구 슬롯을 확장하시겠습니까?"]
+## The authored label of a row that adena cannot pay (UIStaticTextData
+## DEATHPENALTY_LIST_EXPRECOVERY\PANEL\BTN_DISABLED\ND_LOCK\LABEL).
+const ADENA_REFUSED="아데나로 복구 불가"
+## Icon_Exp_<name>, lowest loss first; ConstantData ids of the four steps.
+const EXP_GRADES: Array[String]=["Common","Rare","Unique","Legend","Epic"]
+const EXP_GRADE_CONSTANTS: Array[int]=[42,52,62,72]
+const SELECT_FX="Btn_Pressed/Fx_DeathPenalty_Select"
+const SELECT_CLIP="Fx_Select_Active"
+const Tables=preload("res://scripts/resources/current523_definition_rows.gd")
+const RoutineTree=preload("res://scripts/ui/original_ui/source_main_routine_tree.gd")
 const NamedTree=preload("res://scripts/ui/original_ui/source_main_named_tree.gd")
 const NativeIcons=preload("res://scripts/ui/original_ui/source_native_icon_scenes.gd")
 const SourceImages=preload("res://scripts/ui/source523_image_assets.gd")
@@ -44,6 +57,9 @@ var _service: Object
 var _parent: WeakRef
 var _scene: Node2D
 var _content: Node2D
+var _out: Dictionary={}
+## Mounted loss rows: id -> {scene, out, ok}.
+var _row_scenes: Dictionary={}
 var _tab: String="exp"
 var _currency: String="adena"
 var _selected: String=""
@@ -82,6 +98,8 @@ func close() -> void:
 	var previous: Node2D=_scene
 	_scene=null
 	_content=null
+	_out={}
+	_row_scenes={}
 	if is_instance_valid(previous) and not previous.is_queued_for_deletion():
 		previous.hide()
 		previous.queue_free()
@@ -116,43 +134,67 @@ func _mode_for(row: Dictionary) -> String:
 func _stage() -> Dictionary:
 	var parent: Object=_parent.get_ref() if _parent!=null else null
 	if parent==null or _service==null:return _fail("source_death_window_host_unavailable")
+	if is_open():return _fill()
 	var rows: Array[Dictionary]=_rows()
+	_settle_selection(rows)
+	# Both tabs are mounted once; a tab press then shows the other one.
+	var spec: Dictionary=_tab_spec(_tab,rows)
+	spec.merge(_tab_spec("item" if _tab=="exp" else "exp",[]))
+	var out: Dictionary={}
+	var built: Dictionary=_tree.scene_of(ROOT,spec,out)
+	if not built.get("ok",false):
+		last_result=built
+		return built
+	var next: Node2D=built.scene
+	# DeathPenalty_All_Layout sits at (191.75, 345) in FloatingUiScene.
+	next.position=Vector2(191.75,-345.0)
+	parent.add_child(next)
+	next.z_index=150
+	_scene=next
+	_out=out
+	var filled: Dictionary=_fill()
+	if not filled.get("ok",false):close()
+	return filled
+
+func _settle_selection(rows: Array[Dictionary]) -> void:
 	var ids: Array=rows.map(func(r: Dictionary) -> String: return str(r.id))
 	if _selected not in ids:_selected=str(rows[0].id) if not rows.is_empty() else ""
-	var exp: bool=_tab=="exp"
+
+## Live values of the frame and one tab: what is shown, the amounts and the
+## states of the buttons under the list.
+func _tab_spec(kind: String, rows: Array[Dictionary]) -> Dictionary:
+	var exp: bool=kind=="exp"
+	var shown: bool=_tab=="exp"
 	var tab_key: String=P_EXP if exp else P_ITEM
 	var list_key: String=tab_key+("Nd_ExpRecoveryList/" if exp else "Nd_ItemRecoveryList/")
 	var spec: Dictionary={
 		"Btn_Close":{"activate":Callable(self,"_close_requested")},
-		"Tab/Btn_ExpRecovery_On":{"visible":exp,"activate":Callable(self,"_select_tab").bind("exp")},
-		"Tab/Btn_ExpRecovery_Off":{"visible":not exp,"activate":Callable(self,"_select_tab").bind("exp")},
-		"Tab/Btn_ItemRecovery_On":{"visible":not exp,"activate":Callable(self,"_select_tab").bind("item")},
-		"Tab/Btn_ItemRecovery_Off":{"visible":exp,"activate":Callable(self,"_select_tab").bind("item")},
-		"DeathPenalty_Tab_ExpRecovery":{"visible":exp},
-		"DeathPenalty_Tab_ItemRecovery":{"visible":not exp},
+		"Tab/Btn_ExpRecovery_On":{"visible":shown,"activate":Callable(self,"_select_tab").bind("exp")},
+		"Tab/Btn_ExpRecovery_Off":{"visible":not shown,"activate":Callable(self,"_select_tab").bind("exp")},
+		"Tab/Btn_ItemRecovery_On":{"visible":not shown,"activate":Callable(self,"_select_tab").bind("item")},
+		"Tab/Btn_ItemRecovery_Off":{"visible":shown,"activate":Callable(self,"_select_tab").bind("item")},
+		"DeathPenalty_Tab_ExpRecovery":{"visible":shown},
+		"DeathPenalty_Tab_ItemRecovery":{"visible":not shown},
 	}
-	for key: String in [P_EXP+"Nd_ExpRecoveryList/",P_ITEM+"Nd_ItemRecoveryList/"]:
-		var kind: String="exp" if key.begins_with(P_EXP) else "item"
-		spec[key+"ListView"]={"role":"source_list","row_offsets":[],"input":Callable(self,"_list_input")}
-		spec[key+"Nd_Amount/Text_Number"]={"role":"source_text","text":"(%d/%d)" % [(_service.active_losses(kind) as Array).size(),int(_service.slot_capacity(kind))]}
-		spec[key+"Nd_MoneyGemChange/Btn_MoneyGem"]={"activate":Callable(self,"_toggle_currency")}
-		# The amount beside the currency mark has no binding rule here.
-		spec[key+"Nd_MoneyGemChange/Nd_Money"]={"visible":_currency=="adena"}
-		spec[key+"Nd_MoneyGemChange/Nd_Gem"]={"visible":_currency=="gem"}
-		spec[key+"Nd_MoneyGemChange/Nd_Money/Label_Cost"]={"visible":false}
-		spec[key+"Nd_MoneyGemChange/Nd_Gem/Label_Cost"]={"visible":false}
-	var selected_row: Dictionary={}
-	for row: Dictionary in rows:
-		if str(row.id)==_selected:selected_row=row
-	var paid: Dictionary=_service.quote(_selected,_tab,_mode_for(selected_row)) if not _selected.is_empty() else {"ok":false}
+	spec[list_key+"ListView"]={"role":"source_list","row_offsets":[],"input":Callable(self,"_list_input")}
+	spec[list_key+"Nd_Amount/Text_Number"]={"role":"source_text","text":"(%d/%d)" % [(_service.active_losses(kind) as Array).size(),int(_service.slot_capacity(kind))]}
+	spec[list_key+"Nd_MoneyGemChange/Btn_MoneyGem"]={"activate":Callable(self,"_toggle_currency")}
+	spec[list_key+"Nd_MoneyGemChange/Nd_Money"]={"visible":_currency=="adena"}
+	spec[list_key+"Nd_MoneyGemChange/Nd_Gem"]={"visible":_currency=="gem"}
+	var selected: String=_selected if _tab==kind else ""
+	var mode: String=_mode_for({})
+	var paid: Dictionary=_service.quote(selected,kind,mode) if not selected.is_empty() else {"ok":false}
+	# Label_Cost beside the currency mark: what the picked loss costs.
+	for money: String in ["Nd_Money","Nd_Gem"]:
+		spec[list_key+"Nd_MoneyGemChange/"+money+"/Label_Cost"]={"role":"source_text","text":_number(int(paid.get("cost",0))),"visible":paid.get("ok",false)}
+	var menu: String=list_key+"Menu_Button/"
 	if exp:
 		var free: int=int(_service.free_remaining())
-		var free_quote: Dictionary=_service.quote(_selected,"exp","free") if not _selected.is_empty() and free>0 else {"ok":false}
+		var free_quote: Dictionary=_service.quote(selected,"exp","free") if not selected.is_empty() and free>0 else {"ok":false}
 		var certificate: Dictionary=_service.certificate_wallet()
-		var certificate_quote: Dictionary=_service.quote(_selected,"exp","certificate") if not _selected.is_empty() else {"ok":false}
-		var menu: String=list_key+"Menu_Button/"
+		var certificate_quote: Dictionary=_service.quote(selected,"exp","certificate") if not selected.is_empty() else {"ok":false}
 		spec[menu+"Btn_Recovery_Free"]={"visible":free>0,"activate":Callable(self,"_recover").bind("free"),"displaystate":free_quote.get("ok",false)}
-		spec[menu+"Btn_Recovery"]={"visible":free<=0,"activate":Callable(self,"_recover").bind(_mode_for(selected_row)),"displaystate":paid.get("ok",false)}
+		spec[menu+"Btn_Recovery"]={"visible":free<=0,"activate":Callable(self,"_recover").bind(""),"displaystate":paid.get("ok",false)}
 		for state: String in ["Normal","Disabled"]:
 			spec[menu+"Btn_Recovery_Free/"+state+"/Label"]={"role":"source_text","text":"일일무료복구(%d)" % free}
 			spec[menu+"Btn_Recovery_Free/"+state]={"visible":(state=="Normal")==free_quote.get("ok",false)}
@@ -161,81 +203,122 @@ func _stage() -> Dictionary:
 			spec[menu+"Btn_Rescue/"+state]={"visible":(state=="Normal")==certificate_quote.get("ok",false)}
 		spec[menu+"Btn_Rescue"]={"activate":Callable(self,"_recover").bind("certificate"),"displaystate":certificate_quote.get("ok",false)}
 	else:
-		var menu: String=list_key+"Menu_Button/"
 		var all_ok: bool=false
 		for row: Dictionary in rows:
-			if _service.quote(str(row.id),"item",_mode_for(row)).get("ok",false):all_ok=true
-		spec[menu+"Btn_Recovery"]={"activate":Callable(self,"_recover").bind(_mode_for(selected_row)),"displaystate":paid.get("ok",false)}
+			if _service.quote(str(row.id),"item",_mode_for(row)).get("ok",false):
+				all_ok=true
+				break
+		spec[menu+"Btn_Recovery"]={"activate":Callable(self,"_recover").bind(""),"displaystate":paid.get("ok",false)}
 		spec[menu+"Btn_Recovery_All"]={"activate":Callable(self,"_recover_all"),"displaystate":all_ok}
 		spec[menu+"Btn_ToolTip"]={"displaystate":false}
 		for state: String in ["Normal","Disabled"]:
 			spec[menu+"Btn_Recovery/"+state]={"visible":(state=="Normal")==paid.get("ok",false)}
 			spec[menu+"Btn_Recovery_All/"+state]={"visible":(state=="Normal")==all_ok}
 			spec[menu+"Btn_ToolTip/"+state]={"visible":state=="Disabled"}
-	var out: Dictionary={}
-	var built: Dictionary=_tree.scene_of(ROOT,spec,out)
-	if not built.get("ok",false):
-		last_result=built
-		return built
-	var next: Node2D=built.scene
-	var list: Dictionary=NamedTree.locate(next,out,list_key+"ListView")
+	return spec
+
+## Puts live values into mounted nodes (the keys the scene was bound with).
+static func _apply(root: Node2D, out: Dictionary, spec: Dictionary) -> void:
+	for pattern: String in spec:
+		var values: Dictionary=spec[pattern]
+		if not (values.has("visible") or values.has("text") or values.has("displaystate")):continue
+		for key: String in NamedTree.matches(out,pattern):
+			var player: Dictionary=root.project_player(out[key].chain)
+			if player.get("ok",false):RoutineTree.apply(player.player,int(out[key].offset),values)
+
+## Refills the open window: the frame in place, the list with new rows.
+func _fill() -> Dictionary:
+	var rows: Array[Dictionary]=_rows()
+	_settle_selection(rows)
+	var exp: bool=_tab=="exp"
+	_apply(_scene,_out,_tab_spec(_tab,rows))
+	var list_key: String=(P_EXP+"Nd_ExpRecoveryList/" if exp else P_ITEM+"Nd_ItemRecoveryList/")+"ListView"
+	var list: Dictionary=NamedTree.locate(_scene,_out,list_key)
 	var list_node: Variant=list.player.source_nodes.get(list.offset) if list.get("ok",false) else null
 	var content: Variant=(list_node.get_meta("source_list_content") if list_node.has_meta("source_list_content") else null) if is_instance_valid(list_node) else null
-	if not content is Node2D:
-		next.free()
-		return _fail("source_death_window_list_content_missing")
-	var list_size: Vector2=NamedTree.list_size(out,_pack,TAB_EXP if exp else TAB_ITEM,list_key+"ListView")
+	if not content is Node2D:return _fail("source_death_window_list_content_missing")
+	# The rows of the last fill (of either tab) go; their button may be the
+	# one being pressed, so they stay in the tree until the frame ends.
+	if is_instance_valid(_content):
+		for old: Node in _content.get_children():
+			(old as CanvasItem).hide()
+			old.queue_free()
+	_row_scenes={}
+	_content=content
+	var reads: Dictionary={}
+	var list_size: Vector2=NamedTree.list_size(_out,_pack,TAB_EXP if exp else TAB_ITEM,list_key)
 	var placed: int=0
 	var pictures: int=0
 	var height: float=0.0
 	for row: Dictionary in rows:
-		var scene: Dictionary=_row(row)
+		var scene: Dictionary=_row(row,reads)
 		if not scene.get("ok",false):continue
 		if scene.get("picture",false):pictures+=1
-		height+=_tree.add_row(content,ROW_EXP if exp else ROW_ITEM,scene.scene,placed,list_size)
+		height+=_tree.add_row(content,ROW_EXP if exp else ROW_ITEM,scene.scene,placed,list_size,0.0,reads)
 		placed+=1
 	# Free recovery slots, then the slot expansion row.
 	var capacity: int=int(_service.slot_capacity(_tab))
 	var empties: int=0
 	for index: int in range(maxi(0,mini(capacity,MAX_ROWS)-placed)):
-		var empty: Dictionary=_tree.scene_of(ROW_EMPTY,{"Panel":{"input":Callable(self,"_list_input")},"Btn_Normal":{"activate":Callable(self,"_ignore")}},{})
+		var empty: Dictionary=_tree.scene_of(ROW_EMPTY,{"Panel":{"input":Callable(self,"_list_input")},"Btn_Normal":{"activate":Callable(self,"_ignore")}},{},reads)
 		if not empty.get("ok",false):break
-		height+=_tree.add_row(content,ROW_EMPTY,empty.scene,placed+empties,list_size)
+		height+=_tree.add_row(content,ROW_EMPTY,empty.scene,placed+empties,list_size,0.0,reads)
 		empties+=1
 	var offer: Dictionary=_service.quote_slot(_tab)
-	var lock_text: String="복구 슬롯 +%d · 다이아 %d" % [int(offer.amount),int(offer.cost)] if offer.get("ok",false) else str(offer.get("message",""))
-	var lock: Dictionary=_tree.scene_of(ROW_LOCK,{"Panel":{"input":Callable(self,"_lock_input")},"Nd_Lock_Karma":{"visible":false},"Nd_Lock/Label":{"role":"source_text","text":lock_text}},{})
-	if lock.get("ok",false):height+=_tree.add_row(content,ROW_LOCK,lock.scene,placed+empties,list_size)
-	var previous: Node2D=_scene
-	# DeathPenalty_All_Layout sits at (191.75, 345) in FloatingUiScene.
-	next.position=Vector2(191.75,-345.0)
-	parent.add_child(next)
-	next.z_index=150
-	_scene=next
-	_content=content
+	var lock_text: String="복구 슬롯 +%d · 다이아 %d" % [int(offer.amount),int(offer.cost)] if offer.has("cost") else str(offer.get("message",""))
+	var lock: Dictionary=_tree.scene_of(ROW_LOCK,{"Panel":{"input":Callable(self,"_lock_input")},"Nd_Lock_Karma":{"visible":false},"Panel/Nd_Lock":{"visible":true},"Nd_Lock/Label":{"role":"source_text","text":lock_text}},{},reads)
+	if lock.get("ok",false):height+=_tree.add_row(content,ROW_LOCK,lock.scene,placed+empties,list_size,0.0,reads)
 	_scroll_min=minf(0.0,list_size.y-height)
 	_scroll=clampf(_scroll,_scroll_min,0.0)
 	content.position.y=_scroll
-	if is_instance_valid(previous) and not previous.is_queued_for_deletion():
-		previous.hide()
-		previous.queue_free()
+	_show_selected(_selected)
+	var paid: Dictionary=_service.quote(_selected,_tab,_mode_for({})) if not _selected.is_empty() else {"ok":false}
 	last_result={"ok":true,"handled":true,"member":ROOT,"tab":_tab,"currency":_currency,"rows":placed,"empty_rows":empties,"pictures":pictures,"selected":_selected,"paid_ok":paid.get("ok",false),"paid_reason":str(paid.get("message",""))}
 	return last_result
 
-func _row(row: Dictionary) -> Dictionary:
+## Btn_Pressed (with its Fx_DeathPenalty_Select) on the picked row,
+## Btn_Normal on the others; a row that cannot be recovered keeps Btn_Disabled.
+func _show_selected(id: String) -> void:
+	var entry: Dictionary=_row_scenes.get(id,{})
+	if entry.is_empty() or not bool(entry.ok):return
+	var picked: bool=id==_selected
+	_apply(entry.scene,entry.out,{"Panel/Btn_Normal":{"visible":not picked},"Panel/Btn_Pressed":{"visible":picked}})
+	if not picked:return
+	var glow: Dictionary=NamedTree.locate(entry.scene,entry.out,SELECT_FX)
+	if not glow.get("ok",false):return
+	var node: Node2D=glow.player.source_nodes.get(glow.offset)
+	if is_instance_valid(node) and node.has_meta("source_project_player"):node.get_meta("source_project_player").play(SELECT_CLIP,false)
+
+## The Icon_Exp_<grade> of a loss: one step up per ConstantData
+## DeathPenaltyExpGrade1..4 it reaches (99,999,999 each in 523).
+static func exp_grade(amount: int, steps: Array) -> String:
+	var at: int=0
+	for step: Variant in steps:
+		if int(step)>0 and amount>=int(step):at+=1
+	return EXP_GRADES[mini(at,EXP_GRADES.size()-1)]
+
+static func grade_steps() -> Array:
+	return EXP_GRADE_CONSTANTS.map(func(id: int) -> int: return str(Tables.row("ConstantData",id).get("Value","0")).to_int())
+
+func _row(row: Dictionary, reads: Dictionary) -> Dictionary:
 	var entry: Dictionary=row.entry
 	var exp: bool=_tab=="exp"
 	var member: String=ROW_EXP if exp else ROW_ITEM
 	var quote: Dictionary=_service.quote(str(row.id),_tab,_mode_for(row))
-	var selected: bool=str(row.id)==_selected
+	var ok: bool=quote.get("ok",false)
 	var extended: bool=int(row.age)>=DAY
 	var remain: int=maxi(0,(LIMIT if extended else DAY)-int(row.age))
 	var time: String="%d시간 %d분" % [remain/3600,(remain%3600)/60]
 	var text: String="경험치 %s" % _number(int(entry.get("exp",0))) if exp else str(entry.item.physical.get("name","")).get_slice(" · 원본#",0)
 	var spec: Dictionary={"Panel":{"input":Callable(self,"_list_input")}}
+	var grade: String=exp_grade(int(entry.get("exp",0)),grade_steps()) if exp else ""
+	var states: Array=["Btn_Normal","Btn_Pressed"] if ok else ["Btn_Disabled"]
 	for state: String in ["Btn_Normal","Btn_Pressed","Btn_Disabled"]:
-		var shown: bool=(state=="Btn_Disabled") if not quote.get("ok",false) else ((state=="Btn_Pressed")==selected)
-		spec[state]={"visible":shown,"activate":Callable(self,"_row_pressed").bind(str(row.id))}
+		# Only the states this row can take are mounted.
+		if state not in states:
+			spec["Panel/"+state]={"exclude":true}
+			continue
+		spec["Panel/"+state]={"visible":state!="Btn_Pressed","activate":Callable(self,"_row_pressed").bind(str(row.id))}
 		spec[state+"/Default"]={"visible":not extended}
 		spec[state+"/Default_Expension"]={"visible":extended}
 		spec[state+"/Label_Exp"]={"role":"source_text","text":text}
@@ -243,25 +326,31 @@ func _row(row: Dictionary) -> Dictionary:
 		spec[state+"/Lable_Info_Expension"]={"role":"source_text","text":time,"visible":extended}
 		spec[state+"/DeathPenalty_Text_Discount"]={"exclude":true}
 		spec[state+"/Fx_DeathPenalty_WarZone"]={"exclude":true}
-		spec[state+"/Fx_DeathPenalty_Select"]={"exclude":true}
-		spec[state+"/Label_Cost"]={"role":"source_text","text":_number(int(quote.get("cost",0))),"visible":quote.get("ok",false)}
-		spec[state+"/Img_Aden"]={"visible":quote.get("ok",false) and _currency=="adena"}
-		spec[state+"/Img_Gem"]={"visible":quote.get("ok",false) and _currency=="gem"}
+		spec[state+"/Label_Cost"]={"role":"source_text","text":_number(int(quote.get("cost",0))),"visible":ok}
+		spec[state+"/Img_Aden"]={"visible":ok and _currency=="adena"}
+		spec[state+"/Img_Gem"]={"visible":ok and _currency=="gem"}
 		if exp:
-			for grade: String in ["Common","Rare","Unique","Legend","Epic"]:spec[state+"/Img_ExpSlot/Icon_Exp_"+grade]={"visible":false}
+			for name: String in EXP_GRADES:
+				if name!=grade:spec[state+"/Img_ExpSlot/Icon_Exp_"+name]={"exclude":true}
 		else:
 			spec[state+"/Slot/Sp_IconSample"]={"role":"source_asset_slot","visible":false}
 			spec[state+"/Slot/Btn"]={"activate":Callable(self,"_row_pressed").bind(str(row.id))}
-	spec["Btn_Disabled/Nd_Lock/Label"]={"role":"source_text","text":str(quote.get("message",""))}
+	spec["Btn_Disabled/Nd_Lock/Label"]={"role":"source_text","text":_refusal(quote,extended)}
 	var out: Dictionary={}
-	var built: Dictionary=_tree.scene_of(member,spec,out)
+	var built: Dictionary=_tree.scene_of(member,spec,out,reads)
 	if not built.get("ok",false):return built
+	_row_scenes[str(row.id)]={"scene":built.scene,"out":out,"ok":ok}
 	var picture: bool=false
 	if not exp:
 		var source_id: String=str(entry.item.get("source_id",""))
-		var state: String="Btn_Disabled" if not quote.get("ok",false) else ("Btn_Pressed" if selected else "Btn_Normal")
-		if source_id.is_valid_int():picture=_slot_picture(built.scene,out,state+"/Slot/Sp_IconSample",int(source_id),text)
+		if source_id.is_valid_int():
+			for state: String in states:picture=_slot_picture(built.scene,out,state+"/Slot/Sp_IconSample",int(source_id),text) or picture
 	return {"ok":true,"scene":built.scene,"picture":picture}
+
+## The short reason on a row (184 px wide); the button says the whole one.
+func _refusal(quote: Dictionary, extended: bool) -> String:
+	if extended and _currency=="adena":return ADENA_REFUSED
+	return str(quote.get("message","")).get_slice(" · ",0)
 
 func _slot_picture(root: Node2D, out: Dictionary, suffix: String, item_class_id: int, title: String) -> bool:
 	var located: Dictionary=NamedTree.locate(root,out,suffix)
@@ -283,12 +372,32 @@ func _toggle_currency() -> Dictionary:
 
 func _row_pressed(id: String) -> Dictionary:
 	if absf(_moved)>12.0:return {"ok":true,"ignored_after_drag":true}
+	var before: String=_selected
 	_selected=id
-	return _stage()
+	if not is_open():return _stage()
+	# Adena picked up or time passed since the last fill: refill the list.
+	var rows: Array[Dictionary]=_rows()
+	if _rows_changed(rows):return _fill()
+	# Only the two rows and the buttons under the list change.
+	if before!=id:_show_selected(before)
+	_show_selected(id)
+	_apply(_scene,_out,_tab_spec(_tab,rows))
+	last_result["selected"]=id
+	return {"ok":true,"handled":true,"selected":id}
+
+## Whether a loss came or went, or can (no longer) be recovered now.
+func _rows_changed(rows: Array[Dictionary]) -> bool:
+	if rows.size()!=_row_scenes.size():return true
+	for row: Dictionary in rows:
+		var held: Dictionary=_row_scenes.get(str(row.id),{})
+		if held.is_empty() or bool(held.ok)!=bool(_service.quote(str(row.id),_tab,_mode_for(row)).get("ok",false)):return true
+	return false
 
 ## The existing quote and transaction behind the HUD's confirmation.
 func _recover(mode: String) -> Dictionary:
 	var hud: Object=_hud.get_ref() if _hud!=null else null
+	# "" is the paid button: the currency of 화폐 변경.
+	if mode.is_empty():mode=_mode_for({})
 	var request: Dictionary=_service.quote(_selected,_tab,mode)
 	if not request.get("ok",false):
 		var why: String=str(request.get("message",""))
@@ -354,7 +463,7 @@ func _expand_slot() -> Dictionary:
 		_message(str(response.get("message","")))
 		if is_open():_stage()
 	if hud!=null and hud.has_method("confirm_action"):
-		FeatureReview.request(hud,"복구 슬롯 확장 확인","%s 복구 슬롯을 %d칸 확장합니다.\n소모: 다이아 %d개" % ["경험치" if _tab=="exp" else "아이템",int(request.amount),int(request.cost)],"확장",apply)
+		FeatureReview.request(hud,"복구 슬롯 확장 확인","%s\n%s 복구 슬롯 +%d\n소모: 다이아 %d개" % [Texts.original(ASK_SLOT),"경험치" if _tab=="exp" else "아이템",int(request.amount),int(request.cost)],"확장",apply)
 		return {"ok":true,"confirmation":true}
 	apply.call(0)
 	return last_action
