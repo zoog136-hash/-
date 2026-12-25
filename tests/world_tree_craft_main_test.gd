@@ -128,6 +128,7 @@ func _one_craft(id: String) -> void:
 	if not ck(controller.feature_window_is_open("craft_result"),"original result appears"):return
 	var result: RefCounted=controller.feature_window("craft_result")
 	if not await tap(_real_button(result._scene,"_close_requested",[]),"accept result"):return
+	await preload("res://tests/support/touch_calm.gd").wait(self)
 	if not await tap(_button("Nd_TopMenu/Btn_Close"),"return from production"):return
 	w._load_game(true)
 	await frames()

@@ -22,7 +22,8 @@ const METRICS := ["fps", "frame_ms", "render_ms", "draw_calls", "max_fps", "node
 	"sp2_parsed_mb", "sp2_parsed_n", "sp2_texture_mb", "sp2_texture_n", "cook_mb", "uipage_mb",
 	"cook_read", "cook_ahead", "cook_ahead_late", "cook_ahead_unseen", "cook_ahead_again", "cook_ahead_stopped",
 	"inv_builds", "inv_tex_kb", "inv_tex_kb_max", "inv_nodes", "inv_nodes_max", "inv_uipage_kb", "inv_uipage_kb_max",
-	"field_chunks", "r_raw_chunks", "r_frame_atlases", "r_frame_commands", "r_static_tails", "r_chunk_rects", "r_blocks"]
+	"field_chunks", "r_raw_chunks", "r_frame_atlases", "r_frame_commands", "r_static_tails", "r_chunk_rects", "r_blocks",
+	"bag_rows", "use_rows", "journal_rows"]
 ## The heartbeat's busiest sections ("name:ms_per_s") and details
 ## ("name:ms_per_s*calls_per_s"): 523.1728's recovered report kept neither,
 ## so a 74% over-33 ms run could not be attributed (phone 2026-12-12).

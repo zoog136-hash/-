@@ -7961,6 +7961,15 @@ func _open_owned_native_enhancement(name: String, selected: String, record: Dict
 	return true
 
 func _enhancement_stock(scroll_name: String, count: int) -> Dictionary:
+	if not _enhancement_batch_open():return _enhancement_stock_now(scroll_name,count)
+	# Between two rolls of a 다중 강화 round nothing changes: the quotes, the
+	# ready check and the roll itself share one look at the scroll's stack.
+	var key: Array=["stock",scroll_name,count,_enhancement_scroll_selection.duplicate()]
+	var looked: Dictionary=_enhancement_batch.looked
+	if not looked.has(key):looked[key]=_enhancement_stock_now(scroll_name,count)
+	return looked[key]
+
+func _enhancement_stock_now(scroll_name: String, count: int) -> Dictionary:
 	var selected: Dictionary=_enhancement_scroll_selection if _enhancement_scroll_selection.get("name")==scroll_name else {}
 	if selected.get("seal_box_balance",false):
 		if PATCH523_ENHANCE_STOCK.owns_seal_box_balance(self,scroll_name,_find_catalog_item_record(scroll_name)):
@@ -8400,6 +8409,7 @@ func _attempt_enhancement(scroll_name: String, target_name: String) -> void:
 	var started: int=FRAME_HITCH.now()
 	_enhancement_batch_open() # drops a round an error cut short
 	_attempt_enhancement_timed(scroll_name,target_name)
+	if not _enhancement_batch.is_empty():_enhancement_batch.looked.clear()
 	FRAME_HITCH.detail("enhance.roll",started)
 
 func _attempt_enhancement_timed(scroll_name: String, target_name: String) -> void:
@@ -8438,9 +8448,10 @@ func _attempt_enhancement_timed(scroll_name: String, target_name: String) -> voi
 			return
 		_patch523_attempt_seal(item_id,seal_id,str(owned_scroll.get("uid","")),scroll_name)
 		return
-	var kind: String = _scroll_kind(scroll_name,physical_scroll)
+	var use: Array=_enhancement_scroll_use(scroll_name,physical_scroll)
+	var kind: String = use[0]
 	var elemental: bool=kind=="elemental"
-	var mode: String = _scroll_mode(scroll_name)
+	var mode: String = use[1]
 	if kind == "":
 		hud.show_message("강화 주문서가 올바르지 않습니다")
 		return
@@ -8466,7 +8477,7 @@ func _attempt_enhancement_timed(scroll_name: String, target_name: String) -> voi
 			hud.show_message("무기의 속성과 속성 강화 한도를 확인하세요")
 			return
 		current_level=int(receipt.get("element_level",0))
-	var source_rule: Dictionary=_source_enhancement_rule(target_record,current_level,mode,scroll_name,receipt,physical_scroll,token)
+	var source_rule: Dictionary=_source_enhancement_rule(target_record,current_level,mode,scroll_name,receipt,physical_scroll,token,_enhancement_scroll_facts(scroll_name))
 	if elemental and not _elemental_enhancement_rule_valid(source_rule):
 		hud.show_message("이 무기의 현재 속성 단계에 원본 강화 규칙이 없습니다")
 		return
@@ -8514,6 +8525,7 @@ func _attempt_enhancement_timed(scroll_name: String, target_name: String) -> voi
 		hud.open_enhancement(scroll_name,_enhancement_candidates(kind,mode,scroll_name))
 		return
 	var staged: Dictionary={}
+	var stack_use: Array=[]
 	var quest_step: Dictionary={}
 	if owned_scroll.get("ok",false):
 		var debited: int=FRAME_HITCH.now()
@@ -8523,6 +8535,7 @@ func _attempt_enhancement_timed(scroll_name: String, target_name: String) -> voi
 			hud.show_message(str(debit.get("reason","원본 강화 주문서를 사용할 수 없습니다")))
 			return
 		staged=debit.overrides
+		stack_use=debit.get("stack_use",[])
 		quest_step=debit.get("quest_step",{})
 		if not quest_step.is_empty():
 			# The quest debit must compare against its unmodified candidate.
@@ -8661,6 +8674,7 @@ func _attempt_enhancement_timed(scroll_name: String, target_name: String) -> voi
 		inventory=staged.inventory
 		item_instances=staged.item_instances
 		if staged.has("consumable_state"):consumable_service.import_state(staged.consumable_state)
+		if not stack_use.is_empty():consumable_service.publish_native_stack_use(stack_use[0],stack_use[1])
 	if result_type == "success" and not elemental:
 		if batched:_enhancement_batch.wins+=1
 		else:routines.record("enchant_success",{"amount":1})
@@ -8764,7 +8778,7 @@ func _tell_enhancement(line: String) -> void:
 func enhancement_batch_begin() -> bool:
 	if _enhancement_batch_open() or _save_game(true,{},{},true)!=OK:return false
 	_sync_item_instances()
-	_enhancement_batch={"frame":Engine.get_process_frames(),"after":[],"events":[],"wins":0,"worn":false,"inventory":inventory.duplicate(true),"instances":SAVE_SNAPSHOT.copy_sharing_locked(item_instances),
+	_enhancement_batch={"frame":Engine.get_process_frames(),"after":[],"events":[],"wins":0,"worn":false,"looked":{},"inventory":inventory.duplicate(true),"instances":SAVE_SNAPSHOT.copy_sharing_locked(item_instances),
 		"equipped":equipped_items.duplicate(true),"rng":rng.state,"hp":hp,"mp":mp,"next_id":next_item_instance_id,"gold":gold,
 		"content":unconfirmed523.state.duplicate(true),"consumable":consumable_service.export_state().duplicate(true),
 		"quest":quest_service.export_state().duplicate(true),"failures":enhancement_failures}
@@ -8837,23 +8851,24 @@ func enhancement_series_quote(scroll_name: String, targets: Array, goal: int) ->
 	if goal<=0 or targets.is_empty():return out
 	var stock: Dictionary=_enhancement_stock(scroll_name,1)
 	var physical_scroll: Dictionary=stock.proof.record if stock.get("ok",false) else {}
-	var kind: String=_scroll_kind(scroll_name,physical_scroll)
-	var mode: String=_scroll_mode(scroll_name)
+	var use: Array=_enhancement_scroll_use(scroll_name,physical_scroll)
+	var kind: String=use[0]
+	var mode: String=use[1]
 	var elemental: bool=kind=="elemental"
+	var scroll_facts: Dictionary=_enhancement_scroll_facts(scroll_name)
 	for raw: Variant in targets:
 		var target: Dictionary=_parse_enhancement_target(str(raw))
 		var id: String=str(target.get("id",""))
 		if not item_instances.has(id):continue
 		var receipt: Dictionary=item_instances[id]
 		var item_name: String=str(receipt.get("name",target.get("name","")))
-		var record: Dictionary=_find_catalog_item_record(item_name)
 		var pinned: Variant=receipt.get("record",{})
-		if pinned is Dictionary and not (pinned as Dictionary).is_empty():record=pinned
+		var record: Dictionary=pinned if pinned is Dictionary and not (pinned as Dictionary).is_empty() else _find_catalog_item_record(item_name)
 		var token: bool=stock.get("proof",{}).has("receipt") and receipt.has(PATCH523_TOKEN_STOCK.RECEIPT) and PATCH523_TOKEN_STOCK.is_enhancement_token(record)
 		var level: int=int(receipt.get(PATCH523_TOKEN_STOCK.TOKEN_RANK,0)) if token else _item_instance_level(id,item_name)
 		if elemental:level=int(receipt.get("element_level",0))
 		for at: int in range(level,goal):
-			var rule: Dictionary=_source_enhancement_rule(record,at,mode,scroll_name,receipt,physical_scroll,token)
+			var rule: Dictionary=_source_enhancement_rule(record,at,mode,scroll_name,receipt,physical_scroll,token,scroll_facts)
 			var chance: Dictionary=rule if not rule.is_empty() else _enhancement_chance(kind,at,mode,record)
 			if float(chance.get("success",0.0))+float(chance.get("decrease",0.0))<=0.0:
 				out.blocked.append(str(raw))
@@ -8863,6 +8878,21 @@ func enhancement_series_quote(scroll_name: String, targets: Array, goal: int) ->
 			out.rolls=int(out.rolls)+1
 			if at>=int(chance.get("safe_level",_safe_enhancement_level(kind))):out.unsafe=true
 	return out
+
+## [kind, mode] of the scroll; in a round looked up once per roll, like its stock.
+func _enhancement_scroll_use(scroll_name: String, physical_scroll: Dictionary) -> Array:
+	if not _enhancement_batch_open():return [_scroll_kind(scroll_name,physical_scroll),_scroll_mode(scroll_name)]
+	var looked: Dictionary=_enhancement_batch.looked
+	var kept: Array=looked.get_or_add(["use",scroll_name],[])
+	if kept.is_empty() or not is_same(kept[0],physical_scroll):
+		kept=[physical_scroll,[_scroll_kind(scroll_name,physical_scroll),_scroll_mode(scroll_name)]]
+		looked[["use",scroll_name]]=kept
+	return kept[1]
+
+## What _source_enhancement_rule keeps of one scroll: for one call, or in a
+## round until the next roll.
+func _enhancement_scroll_facts(scroll_name: String) -> Dictionary:
+	return _enhancement_batch.looked.get_or_add(["facts",scroll_name],{}) if _enhancement_batch_open() else {}
 
 static func _enhancement_powder_text(amount: int) -> String:
 	return preload("res://scripts/ui/korean_amount.gd").full(amount) if amount>=10000 else str(amount)
@@ -10965,7 +10995,7 @@ func _start_background_save(data: Dictionary, prior_hash: String, started_usec: 
 func _restart_autosave_clock() -> void:
 	save_timer = minf(save_timer, 0.0)
 
-const SAVE_WRITER = preload("res://scripts/skills/save_writer.gd")
+const SAVE_WRITER = preload("res://scripts/skills/save_file_writer.gd")
 const NO_SPACE_NOTICE: String = "저장하지 못했습니다 · 저장 공간을 비워 주세요"
 const NO_SPACE_NOTICE_MSEC: int = 300000
 var _no_space_notice_at: int = -NO_SPACE_NOTICE_MSEC
@@ -11011,7 +11041,7 @@ static func _run_background_save(job: Dictionary) -> void:
 			if payload.has(key): extras[key]=payload[key].duplicate(true)
 		job["extras"] = extras
 	else:job["payload"]=payload
-	job["error"] = preload("res://scripts/skills/save_writer.gd").write_text_if_unchanged(str(job.path), text, str(job.prior_hash))
+	job["error"] = preload("res://scripts/skills/save_file_writer.gd").write_text_if_unchanged(str(job.path), text, str(job.prior_hash))
 
 func _finish_background_save(wait: bool) -> void:
 	if _background_save_task < 0: return

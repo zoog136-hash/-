@@ -345,6 +345,7 @@ func _multi_enchant() -> void:
 	ck(multi_rolls>=1 and steps.size()==multi_rolls and 60-int(w.inventory.get(scroll,0))==steps.size(),"one scroll per roll: "+str(series).left(300))
 	ck(str(series.get("stop","?"))=="" and (int(series.reached)==1 or int(series.failed)==1),"the item reaches +9 or ends at its first failure: "+str(series).left(300))
 	ck(int(w.enhancement_failures)-failures_before==int(series.failed),"every failed roll is counted (%d)" % int(series.failed))
+	await preload("res://tests/support/touch_calm.gd").wait(self)
 	if enchant.is_presenting():enchant.end_presentation()
 	var screen: RefCounted=enchant.result_screen()
 	if screen!=null and screen.is_open():screen.close()
