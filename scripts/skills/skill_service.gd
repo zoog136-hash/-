@@ -109,6 +109,7 @@ func clear() -> void:
 	_auto_area_targets.clear()
 	expire_spells.clear()
 	dominated.clear()
+	_drains.clear()
 	estimated_nodes.clear()
 	spell_move.clear()
 	_spell_move_effect.clear()
@@ -141,6 +142,7 @@ func tick(delta: float) -> void:
 	local_runtime.tick(delta)
 	if not expire_spells.is_empty(): _tick_expire_spells(delta)
 	if not dominated.is_empty(): _tick_dominated(delta)
+	if not _drains.is_empty(): _tick_drains(delta)
 	stage = FRAME_HITCH.detail_next("skills.local", stage)
 	estimated_nodes.tick(delta)
 	stage = FRAME_HITCH.detail_next("skills.estimated", stage)
@@ -1680,7 +1682,9 @@ func _held_impact(skill: Dictionary, primary: TwilightMonster, expected_life: in
 			log_multi_hit(skill, target, 0, false, true)
 			_emit_fx(presentation_id(skill), "resist", target.combat_hit_position())
 			_emit_verified_source_effect(skill, "fail", target.combat_hit_position())
-			_open_change(skill, false)
+			# IgnoreAttackResult (브레스 스턴 123682): the control is decided on
+			# its own, whether the hit landed or missed.
+			_open_change(skill, bool(skill.get("ignore_attack_result", false)) and _land_status(skill, target, local_effect))
 			continue
 		if skill.has(WEAK_ELEMENTAL.KEY):
 			WEAK_ELEMENTAL.reveal(self, skill, target)
@@ -1702,17 +1706,7 @@ func _held_impact(skill: Dictionary, primary: TwilightMonster, expected_life: in
 			continue
 		if skill.has("status"):
 			# Resistance only rejects the rider. A miss never reaches this stage.
-			var applied: bool = status.apply(skill, target, world)
-			landed = applied
-			log_skill_effect(skill, target, applied)
-			if applied:
-				source_status_landed(str(skill.id), skill, target)
-				if local_effect: public_combat.status_applied(self, skill, target)
-				vfx.maintain_status(presentation_id(skill), target, Status.landed_kind(skill))
-				_emit_verified_source_effect(skill, "success", target.combat_hit_position())
-			else:
-				_emit_fx(presentation_id(skill), "resist", target.combat_hit_position())
-				_emit_verified_source_effect(skill, "fail", target.combat_hit_position())
+			landed = _land_status(skill, target, local_effect)
 		if skill.has("approx_tail523"): run_chain(str(skill.id), skill.approx_tail523, target, cast_shared, area_cast)
 		_open_change(skill, landed)
 		if is_instance_valid(target) and not target.dead: trigger("on_hit", target, skill)
@@ -1722,6 +1716,20 @@ func _held_impact(skill: Dictionary, primary: TwilightMonster, expected_life: in
 	if area_cast: world._end_area_hud_refresh()
 	else: world._refresh_combat_hud()
 	if area_started != 0: FRAME_HITCH.detail("skill.area_apply", area_started)
+
+## The control beside a hit: whether it took hold.
+func _land_status(skill: Dictionary, target: TwilightMonster, local_effect: bool) -> bool:
+	var applied: bool = status.apply(skill, target, world)
+	log_skill_effect(skill, target, applied)
+	if applied:
+		source_status_landed(str(skill.id), skill, target)
+		if local_effect: public_combat.status_applied(self, skill, target)
+		vfx.maintain_status(presentation_id(skill), target, Status.landed_kind(skill))
+		_emit_verified_source_effect(skill, "success", target.combat_hit_position())
+	else:
+		_emit_fx(presentation_id(skill), "resist", target.combat_hit_position())
+		_emit_verified_source_effect(skill, "fail", target.combat_hit_position())
+	return applied
 
 func _reference_hit_series(skill: Dictionary, target: TwilightMonster, area_cast: bool = false, count: int = 1) -> void:
 	var hits: int = 1 if skill.get("reference_hits_split", false) else clampi(source_reference_hits(skill), 1, Catalog.SOURCE523.MAX_SOURCE_HITS)
@@ -1849,10 +1857,35 @@ func source_status_landed(owner: String, spec: Dictionary, target: TwilightMonst
 		else:
 			if entry.has("remaining"): entry.remaining = maxf(entry.remaining, float(held[0].get("remaining", 0.0)))
 			held[0].merge(entry, true)
+	if spec.has("drain523"):
+		_drains = _drains.filter(func(entry: Dictionary) -> bool: return entry.target.get_ref() != target)
+		_drains.append({"target":weakref(target), "life_id":target.life_id, "spec":spec.drain523, "clock":1.0})
 	# An AI user's own side is no monster: it only fears.
 	if float(spec.get("attack_company", 0)) > 0.0 and not bool(target.get_meta("is_player_combatant", false)) and dominated.size() < MAX_EXPIRE_SPELLS:
 		dominated = dominated.filter(func(entry: Dictionary) -> bool: return entry.target.get_ref() != target)
 		dominated.append({"target":weakref(target), "life_id":target.life_id, "interval":float(spec.attack_company), "clock":float(spec.attack_company), "remaining":status.last_duration})
+
+## 아수라 76188: each second the hold is on, a share of the target's maximum HP;
+## the caster recovers what it really lost.
+var _drains: Array = []
+func _tick_drains(delta: float) -> void:
+	for index: int in range(_drains.size() - 1, -1, -1):
+		var entry: Dictionary = _drains[index]
+		var target: TwilightMonster = entry.target.get_ref() as TwilightMonster
+		if not is_instance_valid(target) or target.dead or target.life_id != int(entry.life_id) or not status.has_source_debuff(target, int(entry.spec.buff_id)):
+			_drains.remove_at(index)
+			continue
+		entry.clock -= delta
+		if float(entry.clock) > 0.0: continue
+		entry.clock += 1.0
+		var amount: int = int(float(target.max_hp) * float(entry.spec.rate))
+		if int(entry.spec.high) > 0: amount = mini(amount, int(entry.spec.high))
+		var before: int = target.hp
+		target.take_damage(maxi(amount, int(entry.spec.low)), false, "poison")
+		var healed: int = int(maxi(0, before - (target.hp if is_instance_valid(target) else 0)) * float(entry.spec.heal))
+		if healed <= 0 or world.hp <= 0: continue
+		world.hp = mini(world._effective_max_hp(), world.hp + healed)
+		world._refresh_combat_hud()
 
 ## 카이저 76238 AttackRandomCompany: every SpellDebuffInterval the afflicted
 ## monster strikes a random monster in its own attack reach. TWILIGHT: no row
@@ -3326,7 +3359,9 @@ func auto_wants(skill: Dictionary, target: TwilightMonster = null) -> bool:
 		"status":
 			# 매직 미러: one contract at a time, and each cast costs its materials.
 			if skill.has("source_contract"): return is_instance_valid(target) and not target.dead and not invokes.bound_to(target)
-			if _has_status_damage(skill): return is_instance_valid(target) and not target.dead
+			# 브레스 스턴 costs 명예 코인: its damage does not make AUTO cast it
+			# more often than it did for the stun alone.
+			if _has_status_damage(skill) and not skill.has("effect_spell523"): return is_instance_valid(target) and not target.dead
 			if not status.can_affect(skill, target): return false
 			if _control_held(str(skill.get("status", "")), target): return false
 	return true

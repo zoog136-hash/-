@@ -172,6 +172,38 @@ func prepare_estimate(record: Dictionary) -> void:
 	# Feed known native costs into the existing book/material UI as well as cast.
 	record.merge(apply_to(record.duplicate(true), str(record["class"]), false), true)
 
+## The spell that a condition node (SpellCompositionNode 1072, 1132, 1142) runs
+## as the skill's effect: 썬더 그랩 122872, with 임팩트 learned 64961; 브레스 스턴
+## 123682; 아수라 123542. "effect_spell523" names it, in estimated_nodes523.json
+## or in the upgrade's patch; its own rows give the range, the damage, the
+## control and the debuff. Cost, reuse and learning stay with the skill's row.
+## Its follow-up casts (Success / FailChangeSpellClassID) are not opened.
+func apply_effect_spell(record: Dictionary) -> void:
+	var spell_id: int = int(record.get("effect_spell523", 0))
+	if spell_id <= 0 or not record.has("estimated523") or not str(record.get("source523_block_reason", "")).is_empty(): return
+	var row: Dictionary = SOURCE_ROWS.row("SpellClass", spell_id)
+	if row.is_empty() or row.get("TestSpell") != false: return
+	var text: String = ""
+	if str(record.get("mode", "")) == "buff":
+		var area: Dictionary = AREA_BUNDLE.users_area(self, row)
+		if area.is_empty(): return
+		record["approx_pc_area_after_buff"] = area
+		text = str(area.text)
+	else:
+		var child: Dictionary = follow_chain(spell_id, 0, {})
+		if child.has("reason"): return
+		for key: String in STATUS_FIELDS: record.erase(key)
+		record["power"] = 0
+		_replace_hit(record, child, "status", row, {})
+		(record.debuff as Dictionary).merge(AREA_BUNDLE.user_rows(self, int(record.source_debuff.buff_id)), true)
+		if _spell_value(spell_id, "IgnoreAttackResult") == 1: record["ignore_attack_result"] = true
+		if int(row.get("CastRange", 0)) > 0: record["range"] = float(row.CastRange) * 32.0
+		text = AREA_BUNDLE.debuff_text(record, float(record.status_chance), record.duration_bounds, record.debuff)
+	if has_effect_sprite(row): record["source523_effect_row"] = row
+	record["desc"] = "%s %s" % [str(record.estimated523.summary), text]
+	record.estimated523["summary"] = record.desc
+	if record.get("source523", {}).has("estimated"): record.source523.estimated["summary"] = record.desc
+
 ## Table-direct passive contract (docs/skill523_source_hold_report.md).
 ## Original BuffBonus type -> [existing skill stat() key, required Unit.Name].
 ## Every key is a flat value already read through original_skills.stat().
@@ -3495,7 +3527,7 @@ static func monster_target_kind(kind: String) -> bool:
 static func target_text(source: Dictionary) -> String:
 	if source.get("applied", []).has("heal_dice"): return "자신"
 	if bool(source.get("recovery",{}).get("self_branch",false)):return "자신 (원본 허용 대상 중 자기 분기)"
-	if bool(source.get("estimated_self_only", false)): return "자신 강화 (추정 분기)"
+	if bool(source.get("estimated_self_only", false)): return "자신 · 주변 적 유저"
 	if str(source.target_kind) == "InvisibleAndMeButCompany": return "자신과 주변 은신 대상 (아군 제외)"
 	var kind: String = str(source.get("target_kind", ""))
 	var target: String = {"Me":"자신", "All":"모두", "AllButMe":"자신 제외", "Enemy":"적", "TargetNEnemy":"선택 대상과 적", "AttackableNPC":"공격 가능한 NPC", "Undead":"언데드", "PCButMe":"적 (원본 PvP 대상 · 몬스터에게 적용)", "PCButCompany":"적 (원본 PvP 대상 · 몬스터에게 적용)"}.get(kind, "")

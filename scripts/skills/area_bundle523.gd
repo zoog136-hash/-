@@ -56,10 +56,7 @@ static func _part(source523: Object, row: Dictionary, child: Dictionary) -> Dict
 		if str(cursor.get("effect", "")) not in ["damage", "debuff"]: return {}
 		var node: Dictionary = cursor.duplicate(true)
 		for key: String in ["next", "pc_area"]: node.erase(key)
-		if str(node.effect) == "debuff":
-			for entry: Dictionary in source523.buff_data(int(node.buff_id)).get("bonuses", []):
-				var field: String = str(USER_ROWS.get(str(entry.type.get("Name", "")), ""))
-				if not field.is_empty() and int(entry.bonus.get("Value", 0)) == 1: node.modifiers[field] = 1.0
+		if str(node.effect) == "debuff": node.modifiers.merge(user_rows(source523, int(node.buff_id)), true)
 		nodes.append(node)
 		cursor = cursor.get("next", {})
 	if nodes.is_empty(): return {}
@@ -68,14 +65,63 @@ static func _part(source523: Object, row: Dictionary, child: Dictionary) -> Dict
 	return {"radius":float(row.TargetAreaRadius) * CELL, "limit":limit if limit > 0 else EVERYONE, "nodes":nodes,
 		"selected_first":source523._spell_value(id, "PreferSelectedTarget") == 1, "ignore_result":source523._spell_value(id, "IgnoreAttackResult") == 1}
 
+static func user_rows(source523: Object, buff_id: int) -> Dictionary:
+	var result: Dictionary = {}
+	for entry: Dictionary in source523.buff_data(buff_id).get("bonuses", []):
+		var field: String = str(USER_ROWS.get(str(entry.type.get("Name", "")), ""))
+		if not field.is_empty() and int(entry.bonus.get("Value", 0)) == 1: result[field] = 1.0
+	return result
+
+## 아수라 123542: an area around the caster that only meets enemy users
+## (TargetKind 244), beside a buff that has no row. Unlike the other areas of
+## that kind it leaves monsters alone (decided 2026-12-25). {} without a hold.
+static func users_area(source523: Object, row: Dictionary) -> Dictionary:
+	var child: Dictionary = source523.approx_child_spell(int(row.ID))
+	if child.has("reason"): return {}
+	var part: Dictionary = _part(source523, row, child)
+	if part.is_empty(): return {}
+	part["users_only"] = true
+	for node: Dictionary in part.nodes:
+		if str(node.effect) != "debuff": continue
+		var drain: Dictionary = _drain(source523, int(node.buff_id))
+		if not drain.is_empty(): node["drain523"] = drain
+	return {"radius":part.radius, "limit":part.limit, "nodes":[], "parts":[part], "text":_text(part)}
+
+## PoisonDamageByMaxHP within Min and Max each second (no row gives another
+## interval), of which the caster takes DrainHPByPoisonDamage.
+static func _drain(source523: Object, buff_id: int) -> Dictionary:
+	var values: Dictionary = {}
+	for entry: Dictionary in source523.buff_data(buff_id).get("bonuses", []):
+		if int(entry.link.get("MinSpellLevel", 0)) == 0: values[str(entry.type.get("Name", ""))] = int(entry.bonus.get("Value", 0))
+	if int(values.get("PoisonDamageByMaxHP", 0)) <= 0: return {}
+	return {"buff_id":buff_id, "rate":float(values.PoisonDamageByMaxHP) / 1000000.0, "low":int(values.get("MinPoisonDamage", 1)),
+		"high":int(values.get("MaxPoisonDamage", 0)), "heal":float(values.get("DrainHPByPoisonDamage", 0)) / 1000000.0}
+
+const CONTROL_NAMES: Dictionary = {"stun":"기절", "hold":"속박"}
+
+## A control and what its debuff adds; `skill` has its "status" and level rows.
+static func debuff_text(skill: Dictionary, chance: float, seconds: Array, values: Dictionary) -> String:
+	var text: String = "%d%% 확률로 %d~%d초간 %s" % [roundi(chance * 100.0), int(seconds[0]), int(seconds[1]), str(CONTROL_NAMES.get(str(skill.get("status", "")), ""))]
+	if skill.has("status_level_step"):
+		var bounds: Array = skill.status_chance_bounds
+		text += "(대상보다 레벨이 1 높을 때마다 +%d%%, 낮을 때마다 -%d%%, %s최대 %d%%)" % [roundi(float(skill.status_level_step) * 100.0), roundi(float(skill.status_level_step) * 100.0), "최소 %d%%, " % roundi(float(bounds[0]) * 100.0) if float(bounds[0]) > 0.0 else "", roundi(float(bounds[1]) * 100.0)]
+	var taken: float = float(values.get("source_melee_taken_pct", 0.0))
+	if taken > 0.0: text += ", 받는 근거리·암흑 피해 %d%% 증가" % roundi(taken) if taken == float(values.get("source_dark_taken_pct", 0.0)) else ", 받는 근거리 피해 %d%% 증가" % roundi(taken)
+	if float(values.get("source_cannot_teleport", 0.0)) > 0.0: text += ", 텔레포트 불가"
+	return text
+
 static func _text(part: Dictionary) -> String:
 	var effects: PackedStringArray = []
 	for node: Dictionary in part.nodes:
-		if str(node.effect) == "damage": effects.append("무기 피해 +%d~%d" % [int(node.base) + int(node.number), int(node.base) + int(node.number) * int(node.sides)])
+		if str(node.effect) == "damage": effects.append("%s%d~%d" % ["무기 피해 +" if bool(node.get("weapon_based", false)) else "피해 ", int(node.base) + int(node.number), int(node.base) + int(node.number) * int(node.sides)])
+		elif str(node.get("status", "")) in CONTROL_NAMES:
+			effects.append(debuff_text(node, float(node.hit_chance), node.duration, node.modifiers))
+			if node.has("drain523"): effects.append("속박된 동안 초당 최대 HP의 %d%%(%d~%d)를 흡수" % [roundi(float(node.drain523.rate) * 100.0), int(node.drain523.low), int(node.drain523.high)])
 		else:
 			var slow: float = float(node.modifiers.get("source_move_decrease_pct", 0.0))
 			effects.append("%d%% 확률로 %d초간 %s" % [roundi(float(node.hit_chance) * 100.0), int(node.duration[1]), "이동 속도 %d%% 감소" % roundi(slow) if slow > 0.0 else "기술 사용 불가"])
-	return "%d칸 내 %s: %s" % [roundi(float(part.radius) / CELL), "적 %d명" % int(part.limit) if int(part.limit) < EVERYONE else "모든 적", ", ".join(effects)]
+	var who: String = "적 유저" if bool(part.get("users_only", false)) else "적"
+	return "%d칸 내 %s: %s" % [roundi(float(part.radius) / CELL), "%s %d명" % [who, int(part.limit)] if int(part.limit) < EVERYONE else "모든 " + who, ", ".join(effects)]
 
 ## {InvokeOption ID: chance 0..1, "seconds"} of a buff that only raises other
 ## options (InvokeOptionType Defence_Reinforce, Param1 the raised option).
@@ -105,6 +151,7 @@ static func victims(service: Object, part: Dictionary) -> Array:
 	var world: Node = service.world
 	var found: Array = []
 	for actor: Node2D in service.targets({"shape":"self_circle", "radius":float(part.radius), "targets":EVERYONE}, null):
+		if bool(part.get("users_only", false)) and not bool(actor.get_meta("is_player_combatant", false)): continue
 		if not world.ai_users.excluded_from_nearest(actor): found.append(actor)
 	var chosen: Variant = world.selected_monster
 	if bool(part.selected_first) and is_instance_valid(chosen) and chosen in found:
@@ -136,6 +183,8 @@ static func run(service: Object, skill: Dictionary) -> void:
 	service._flush_approx_target_effects()
 	service.world._end_area_hud_refresh()
 
-## AUTO waits for an enemy it may strike, as for every area strike.
+## AUTO waits for an enemy it may strike, as for every area strike. A buff
+## whose area only meets users is cast for the buff, as before.
 static func auto_ready(service: Object, skill: Dictionary) -> bool:
+	if skill.approx_pc_area_after_buff.parts.all(func(part: Dictionary) -> bool: return bool(part.get("users_only", false))): return true
 	return service._has_area_target({"shape":"self_circle", "radius":float(skill.approx_pc_area_after_buff.radius), "targets":EVERYONE, "mode":"attack"})

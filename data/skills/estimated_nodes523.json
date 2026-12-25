@@ -48,12 +48,8 @@
       "spell_id": 29152,
       "composition": 1072,
       "kind": "grab",
-      "summary": "대상 앞 접근 후 홀드3~6초 · 성공 확률60% · 무대상 전방 대시 (추정)",
+      "summary": "대상 앞으로 접근합니다. 대상이 없으면 앞으로 돌진합니다.",
       "estimated_fields": [
-        "duration_bounds",
-        "status_chance",
-        "cooldown",
-        "range",
         "dash_distance",
         "branch"
       ],
@@ -61,11 +57,7 @@
       "runtime": {
         "mode": "status",
         "status": "hold",
-        "duration_bounds": [
-          3,
-          6
-        ],
-        "status_chance": 0.6,
+        "effect_spell523": 122872,
         "dash_distance": 120,
         "cooldown": 8,
         "range": 180,
@@ -218,7 +210,7 @@
       "spell_id": 87228,
       "composition": 1132,
       "kind": "asura",
-      "summary": "자신 강화8초: 공격+20·근거리 명중+5·피해 경감5 (추정). 원본 PC 대상 제어를 몬스터에게 확대하지 않음",
+      "summary": "8초 동안 공격 +20, 근거리 명중 +5, 피해 감소 +5.",
       "estimated_fields": [
         "stats",
         "duration",
@@ -234,6 +226,7 @@
         "local_kind": "generic",
         "runtime_blocked": false,
         "origin": "LINEAGEM_CURRENT_LOCAL_20261029",
+        "effect_spell523": 123542,
         "power": 0,
         "mp": 0,
         "hp": 0,
@@ -265,12 +258,8 @@
       "spell_id": 49211,
       "composition": 1142,
       "kind": "breath",
-      "summary": "체인소드로 단일 대상 스턴2~4초 · 성공 확률60% (추정)",
+      "summary": "체인소드로 대상을 공격합니다.",
       "estimated_fields": [
-        "range",
-        "duration_bounds",
-        "status_chance",
-        "cooldown",
         "book_cost",
         "branch"
       ],
@@ -301,11 +290,7 @@
         ],
         "trigger": "always",
         "status": "stun",
-        "status_chance": 0.6,
-        "duration_bounds": [
-          2,
-          4
-        ],
+        "effect_spell523": 123682,
         "book_cost": 1000000,
         "book_name": "투사의 서판 (브레스 스턴)",
         "grade": "신화"
