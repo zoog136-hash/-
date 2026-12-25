@@ -152,7 +152,7 @@ func _tick_pictures(delta: float) -> void:
 
 ## Whether the bow reaches `target` round obstacles: the one 피닉스 애로우 hit,
 ## for its seconds, while the way to it is short enough.
-func reaches(target: TwilightMonster) -> bool:
+func reaches(target: Node2D) -> bool:
 	if _arrow.is_empty() or _alive(_arrow) != target or world._current_weapon_type() != "활": return false
 	var from: Vector2i = world._world_to_cell(world.player.global_position)
 	var to: Vector2i = world._world_to_cell(target.global_position)
