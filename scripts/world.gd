@@ -307,6 +307,7 @@ const SLOT_EXPANDERS = preload("res://scripts/loot/source_slot_expanders523.gd")
 const BANGLE_SLOT523 = preload("res://scripts/loot/bangle_slot523.gd")
 const EQUIP_GROUP_LIMIT523 = preload("res://scripts/loot/current523_equip_group_limit.gd")
 const EVA_AUTO_POTION = preload("res://scripts/loot/source_eva_auto_potion523.gd")
+const ELIXIR_CRAFT_FAILS = preload("res://scripts/growth/elixir_craft_fails523.gd")
 const EQUIPMENT_BLESSING = preload("res://scripts/equipment_blessing.gd")
 const PATCH523_ENHANCE = preload("res://scripts/crafting/patch523_enhancement.gd")
 const PATCH523_TOKEN_STOCK = preload("res://scripts/loot/current523_native_stack.gd")
@@ -752,6 +753,8 @@ var equipment_sets: Dictionary = EQUIPMENT_SETS.default_state()
 var equipment_sets_preserved_raw: Variant = null
 var rune_slot2_unlocked: bool = false
 var eva_auto_potion_unlocks: int = 0
+## 엘릭서 제조 실패 횟수 of the account.
+var elixir_craft_fails: int = 0
 
 ## A new character starts with no adena (user 2026-12-10 "검수 도구 다 빼");
 ## developer builds keep the old 1억 test funds. Saved funds load unchanged.
@@ -9231,6 +9234,8 @@ func _patch523_craft_requested(recipe_id: String, batches: int) -> void:
 		"patch523_crafting_usage":transaction.get("usage_after",patch523_crafting_usage).duplicate(true)}
 	if transaction.has("quest_state"):staged["quest_state"]=transaction.quest_state
 	if transaction.has("consumable_state"):staged["consumable_state"]=transaction.consumable_state
+	var elixir_fails: int=ELIXIR_CRAFT_FAILS.after(self,patch523_equipment.recipes.get(recipe_id,{}),transaction)
+	if elixir_fails!=elixir_craft_fails:staged[ELIXIR_CRAFT_FAILS.SAVE_KEY]=elixir_fails
 	if transaction.has("quest_step") and not PATCH523_QUEST_MATERIALS.Consume.matches_payload(self,transaction.quest_step,staged):
 		rng.state=previous_rng
 		hud.show_message("선택 재료와 최종 제작 저장 후보가 달라졌습니다 · 재료 보존")
@@ -9258,6 +9263,7 @@ func _patch523_craft_requested(recipe_id: String, batches: int) -> void:
 	next_item_instance_id = int(staged.next_item_instance_id)
 	crafting_log = staged_log
 	patch523_crafting_usage=staged.patch523_crafting_usage
+	elixir_craft_fails=elixir_fails
 	routines.record("craft_try",{"amount":batches})
 	patch523_owned_material_choices.erase(recipe_id)
 	mark=FRAME_HITCH.detail_next("craft.do_commit",mark)
@@ -11176,7 +11182,7 @@ func _save_game(quiet: bool, collection_override: Dictionary = {}, movement_over
 			if not (alchemy_held_items.authorizes(collection_override) or quest_item_provider.authorizes_held_save(collection_override) or preload("res://scripts/loot/current523_native_stack.gd").authorizes(collection_override)) or not owner_boundary.rng_error(collection_override[key]).is_empty():return ERR_INVALID_PARAMETER
 			continue
 		if key in [SLOT_EXPANDERS.RUNE_KEY, EVA_AUTO_POTION.SAVE_KEY]: continue # Validated by the exact native owner above.
-		if key not in ["inventory","item_instances","equipment_collections","gold","card_draw_fusion","card_option_awakening","card_skill_awakening","growth","source_dungeon523","ainhasad_state","experience","source_dungeon_play","hp","mp","warehouse","inventory_automation","halphas_star_enchant","source_visual_context","death_recovery523","level","exp_need","max_hp","max_mp","attack","defense","stat_points",BONUS_STAT_CAP.SAVE_KEY,"weapon_mastery523","growth96","combination523","half_elixir523","spell_group_conversion","original_skill_state","title523","totem_state","totem_combat_settings","monsterbook523","ground_drops","next_item_instance_id","equipped_items","patch523_crafting_usage","protection523","unconfirmed523","quest_state",EXPEDITION_LOCAL.KEY,"crafting_log",SOURCE_SHOP.SAVE_KEY,"active_item_buffs","item_use_cooldowns","consumable_state","equipped_ammo","ammo_unequipped","equipped_catalog",ROUTINE523.SAVE_KEY,DUNGEON_EXTRAS523.SAVE_KEY,ITEM_BOOK523.SAVE_KEY]: return ERR_INVALID_PARAMETER
+		if key not in ["inventory","item_instances","equipment_collections","gold","card_draw_fusion","card_option_awakening","card_skill_awakening","growth","source_dungeon523","ainhasad_state","experience","source_dungeon_play","hp","mp","warehouse","inventory_automation","halphas_star_enchant","source_visual_context","death_recovery523","level","exp_need","max_hp","max_mp","attack","defense","stat_points",BONUS_STAT_CAP.SAVE_KEY,"weapon_mastery523","growth96","combination523","half_elixir523","spell_group_conversion","original_skill_state","title523","totem_state","totem_combat_settings","monsterbook523","ground_drops","next_item_instance_id","equipped_items","patch523_crafting_usage","protection523","unconfirmed523","quest_state",EXPEDITION_LOCAL.KEY,"crafting_log",SOURCE_SHOP.SAVE_KEY,"active_item_buffs","item_use_cooldowns","consumable_state","equipped_ammo","ammo_unequipped","equipped_catalog",ELIXIR_CRAFT_FAILS.SAVE_KEY,ROUTINE523.SAVE_KEY,DUNGEON_EXTRAS523.SAVE_KEY,ITEM_BOOK523.SAVE_KEY]: return ERR_INVALID_PARAMETER
 	if collection_override.has("source_visual_context"):
 		var visual: Variant=collection_override.source_visual_context
 		if not visual is Dictionary or visual.get("snapshot")!="base508" or visual.get("gender_id")!=source_gender_id or not visual.get("active_card_options") is Dictionary:return ERR_INVALID_DATA
@@ -11233,6 +11239,7 @@ func _save_game(quiet: bool, collection_override: Dictionary = {}, movement_over
 		"cha": cha_stat,
 		"stat_points": stat_points,
 		BONUS_STAT_CAP.SAVE_KEY: bonus_stat_cap_extension,
+		ELIXIR_CRAFT_FAILS.SAVE_KEY: elixir_craft_fails,
 		"gold": gold,
 		"inventory": inventory,
 		"source_item_catalog": LOOT_DROP.PATCH523_DROPS.pack_identity(),
@@ -11958,6 +11965,7 @@ func _load_game_steps(quiet: bool, boot_frames: bool) -> void:
 		else: equipment_sets_preserved_raw = EQUIPMENT_SETS.copy(saved_sets)
 	rune_slot2_unlocked = data.get(SLOT_EXPANDERS.RUNE_KEY, false)
 	eva_auto_potion_unlocks = int(data.get(EVA_AUTO_POTION.SAVE_KEY, 0))
+	elixir_craft_fails = ELIXIR_CRAFT_FAILS.loaded(data.get(ELIXIR_CRAFT_FAILS.SAVE_KEY, 0))
 	gold = maxi(0, int(data.get("gold", gold)))
 	var inventory_value: Variant = data.get("inventory", inventory)
 	if inventory_value is Dictionary:
