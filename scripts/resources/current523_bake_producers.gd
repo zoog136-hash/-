@@ -600,6 +600,7 @@ const PRODUCERS := {
 			"res://data/skills/relic_spell_effect_policy.json",
 			"res://data/skills/source_approx523.json",
 			"res://data/ui/item_icon_identity.json",
+			"res://scripts/ai_users/rank_weight523.gd",
 			"res://scripts/ainhasad_service.gd",
 			"res://scripts/animation/source_weapon_banks.gd",
 			"res://scripts/boot/build_flags.gd",
