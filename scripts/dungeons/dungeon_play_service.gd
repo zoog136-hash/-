@@ -10,6 +10,7 @@ const ORIM_CAST = preload("res://scripts/orim523/orim523_cast.gd")
 const ORIM_RUN = preload("res://scripts/orim523/orim523_run.gd")
 const ORIM_ENTRY = preload("res://scripts/orim523/orim523_entry.gd")
 const ORIM_CARDS = preload("res://scripts/orim523/orim523_cards.gd")
+const ORIM_GOALS = preload("res://scripts/orim523/orim523_goals.gd")
 const ORIM_VIEW = preload("res://scripts/orim523/orim523_actor_view.gd")
 const FRAME_HITCH = preload("res://scripts/boot/frame_hitch_log.gd")
 const SOURCE_WALK = preload("res://scripts/maps/source_walk_speed.gd")
@@ -200,6 +201,7 @@ func restore(value: Dictionary) -> bool:
 	cleanup();state=value.duplicate(true);pending.clear()
 	_orim_drop_result()
 	if not state.has("orim_opened"):state.orim_opened=orim_opened_before(state)
+	ORIM_GOALS.restore(state)
 	compact_history(state)
 	# Dungeons are on by default now; saves from before that are switched on once.
 	if not state.get("default_on_v2",false):state.settings.enabled=true;state["default_on_v2"]=true
@@ -1557,6 +1559,7 @@ func finish_orim(success: bool, now: int, event_token: String = "") -> Dictionar
 						break
 	run.status="cleared" if (success if hero else not rows.is_empty()) else "failed";run.rewards=rows;run.success=success;run.completed_at=now
 	if success:next.orim_opened=maxi(orim_open_chapter(),mini(ORIM_CHAPTERS,int(stage.stage.StageIndex)+1))
+	ORIM_GOALS.record(next)
 	var result:=commit(next)
 	if result.get("ok",false):_after_orim_finish_saved()
 	else:defer_candidate(next,{})
@@ -2209,10 +2212,6 @@ func tower_ranking(floor_index: int, hard: bool = false) -> Dictionary:
 	return _extras().tower_ranking(floor_index, hard) if _extras() != null else {"rows":[],"mine":{}}
 func dungeon_shop(kind: String) -> Dictionary:
 	return _extras().dungeon_shop(kind) if _extras() != null else {}
-func orim_achievements(chapter: int) -> Array:
-	return _extras().orim_achievements(chapter) if _extras() != null else []
-func orim_claim_achievement(id: String) -> Dictionary:
-	return _extras().orim_claim_achievement(id) if _extras() != null else {"ok":false,"reason":"던전 데이터 소유자 없음","message":""}
 func orim_chapter_story(chapter: int) -> Dictionary:
 	return _extras().orim_chapter_story(chapter) if _extras() != null else {}
 
