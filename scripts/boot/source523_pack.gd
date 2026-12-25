@@ -122,6 +122,9 @@ var _hash_index: Dictionary = {}
 var _hash_path: String = ""
 var _cooked: bool = false
 var _startup_install: RefCounted
+## Files the part being extracted made where none was: a part that runs out of
+## storage takes them away again.
+var _created := PackedStringArray()
 ## Game pack parts: "path\tbytes\tsha256\n" rows of the verified cooked
 ## members of the part being extracted (see tools/pack/build_game_pack.py).
 var _rows := PackedByteArray()
@@ -296,7 +299,9 @@ static func apply(selected: Dictionary) -> Dictionary:
 		config.set_value("play","navigation_profile",GENERIC_MAP)
 		config.set_value("play","native_land_id",selected.start_land_id)
 		config.set_value("play","source_position",[])
-	if config.save(MAP_SETTINGS) != OK: return {"ok":false,"reason":"source523_pack_map_settings_unwritable"}
+	# Every start comes here: a file that says the same is not written again.
+	var map_text: String = config.encode_to_text()
+	if FileAccess.get_file_as_string(MAP_SETTINGS) != map_text and preload("res://scripts/skills/save_writer.gd").write_text(MAP_SETTINGS, map_text) != OK: return {"ok":false,"reason":"source523_pack_map_settings_unwritable"}
 	if selected.has("world_map"):
 		# A world map that cannot be selected leaves the rest of the pack working.
 		var written: Dictionary = write_world_map(selected.world_map)
@@ -641,11 +646,12 @@ func _state() -> Dictionary:
 		if (part is int or part is float) and not done.has(int(part)): done.append(int(part))
 	return {"pack_id":value.pack_id,"parts":int(value.get("parts",0)),"done":done}
 
-func _save_state(value: Dictionary) -> void:
-	var file := FileAccess.open(root.path_join("installed_parts.json"), FileAccess.WRITE)
-	if file != null:
-		file.store_string(JSON.stringify(value))
-		file.close()
+## False when it could not be stored: the parts recorded before stay recorded,
+## and the install stops instead of going on without its record.
+func _save_state(value: Dictionary) -> bool:
+	if preload("res://scripts/skills/save_writer.gd").write_text(root.path_join("installed_parts.json"), JSON.stringify(value)) == OK: return true
+	_fail_part("설치 기록을 저장하지 못했습니다.\n저장 공간을 비운 뒤 같은 파일을 다시 선택하세요. 이미 설치된 조각은 그대로입니다.")
+	return false
 
 func _waiting_text() -> String:
 	if addon_needed:
@@ -707,6 +713,73 @@ func _damaged_part_text(member: String, check: String) -> String:
 	if not _copy_name.is_empty(): which += " (%s)" % _copy_name
 	return "%s의 파일이 손상되었습니다 (%s): %s\n이 ZIP 파일을 다시 받아 선택하세요. 이미 설치된 조각은 그대로 유지됩니다." % [which, check, member]
 
+## Left free on top of what an install writes.
+const SPACE_MARGIN: int = 32 << 20
+const FILE_BLOCK: int = 4096
+## Tests set a limit here; -1 asks the device.
+var space_left_override: int = -1
+
+## Free bytes in the app's storage, -1 when the device does not tell (a full
+## one also answers 0: then the check after each write decides).
+func _space_left() -> int:
+	if space_left_override >= 0: return space_left_override
+	var directory := DirAccess.open(root)
+	var left: int = directory.get_space_left() if directory != null else 0
+	return left if left > 0 else -1
+
+static func _blocks(size: int) -> int:
+	return ceili(float(maxi(size, 0)) / FILE_BLOCK) * FILE_BLOCK
+
+## What a part's members (and a game pack part's copies) add to `base`. A file
+## that is there already gives its own space back; "" counts every file as new.
+static func install_bytes(base: String, index: Dictionary) -> int:
+	var total: int = 0
+	var sizes: Dictionary = {}
+	var copies: Array = index.copies if index.get("copies") is Array else []
+	for entry: Variant in index.members:
+		if not entry is Array or entry.size() < 2 or not (entry[1] is int or entry[1] is float): continue
+		if not copies.is_empty(): sizes[entry[0]] = int(entry[1])
+		total += _added_bytes(base, str(entry[0]), int(entry[1]))
+	for row: Variant in copies:
+		if row is Array and row.size() == 2 and sizes.has(row[1]): total += _added_bytes(base, str(row[0]), sizes[row[1]])
+	return total
+
+static func _added_bytes(base: String, member: String, size: int) -> int:
+	if base.is_empty() or not _safe_relative(member): return _blocks(size)
+	var path: String = base.path_join(member)
+	return _blocks(size) - (_blocks(FileAccess.get_size(path)) if FileAccess.file_exists(path) else 0)
+
+static func _size_text(bytes: int) -> String:
+	return "%.1f GB" % (ceilf(bytes / 1.0e8) / 10.0) if bytes >= 1_000_000_000 else "%d MB" % ceili(maxi(bytes, 0) / 1.0e6)
+
+func _undo_created() -> void:
+	for path: String in _created: DirAccess.remove_absolute(path)
+	_created.clear()
+
+func _fail_space(needed_bytes: int) -> void:
+	_release_part() # The picked copy gives its space back first.
+	var left: int = _space_left()
+	if left >= needed_bytes + SPACE_MARGIN:
+		_fail_part("앱 저장소에 쓸 수 없습니다: %s\n앱을 다시 실행한 뒤 같은 파일을 선택하세요. 이미 설치된 리소스는 그대로입니다." % _copy_name)
+		return
+	_fail_part("저장 공간이 부족해 설치하지 못했습니다: %s\n필요한 빈 공간: %s 이상%s\n공간을 비운 뒤 같은 파일을 다시 선택하세요. 이미 설치된 리소스는 그대로입니다." % [
+		_copy_name, _size_text(needed_bytes + SPACE_MARGIN), "" if left < 0 else " (지금 남은 공간: %s)" % _size_text(left)])
+
+## True when the whole file is in place. A write that runs out of storage is
+## seen only by the size after closing. A file that was there keeps its bytes
+## until the new one is complete.
+func _store_member(target: String, bytes: PackedByteArray) -> bool:
+	var existed: bool = FileAccess.file_exists(target)
+	var path: String = target + ".installing" if existed else target
+	var file := FileAccess.open(path, FileAccess.WRITE)
+	if file == null: return false
+	if not existed: _created.append(target)
+	var stored: bool = bytes.is_empty() or file.store_buffer(bytes)
+	file.close()
+	if stored and FileAccess.get_size(path) == bytes.size() and (not existed or DirAccess.rename_absolute(path, target) == OK): return true
+	if existed: DirAccess.remove_absolute(path)
+	return false
+
 func _fail_part(message: String) -> void:
 	_release_part()
 	_queue.clear()
@@ -721,6 +794,7 @@ func _release_part() -> void:
 	_mounted = false
 	_cooked = false
 	_rows = PackedByteArray()
+	_created.clear()
 	if _startup_install != null: _startup_install.close()
 	_startup_install = null
 	_hash_file = null
@@ -753,6 +827,10 @@ func _next_part() -> void:
 		return
 	_copy_total = int(_copy_source.get_length())
 	_copied = 0
+	var left: int = _space_left()
+	if left >= 0 and left < _copy_total + SPACE_MARGIN:
+		_fail_space(_copy_total)
+		return
 	set_process(true)
 
 func _copy_step() -> void:
@@ -762,10 +840,14 @@ func _copy_step() -> void:
 	_status.text = "조각 가져오는 중 (%s): %d / %d MB" % [_copy_name, _copied >> 20, _copy_total >> 20]
 	if not chunk.is_empty() and _copied < _copy_total: return
 	var complete: bool = _copied == _copy_total and _copy_target.get_error() == OK
+	var received: bool = _copied == _copy_total
 	_copy_source = null
 	_copy_target.close()
 	_copy_target = null
 	set_process(false)
+	if received and (not complete or FileAccess.get_size(_incoming) != _copy_total):
+		_fail_space(_copy_total)
+		return
 	if not complete:
 		_fail_part("조각을 가져오지 못했습니다. 저장 공간을 확인하세요: " + _copy_name)
 		return
@@ -834,7 +916,7 @@ func _open_part(path: String) -> void:
 		# A different pack replaces the active one; its descriptor goes first.
 		if FileAccess.file_exists(root.path_join(DESCRIPTOR_MEMBER)): DirAccess.remove_absolute(root.path_join(DESCRIPTOR_MEMBER))
 		state = {"pack_id":index.pack_id,"parts":int(index.parts),"done":[]}
-		_save_state(state)
+		if not _save_state(state): return
 	if state.done.has(int(index.part)):
 		_release_part()
 		_next_part()
@@ -875,6 +957,14 @@ func _process(_delta: float) -> void:
 	if not _mounted: return
 	var started: int = Time.get_ticks_msec()
 	var members: Array = _index.members
+	if _cursor == 0:
+		var left: int = _space_left()
+		# Looking at every installed file is needed only when it may not fit.
+		if left >= 0 and left < install_bytes("", _index) + SPACE_MARGIN:
+			var added: int = install_bytes(root, _index)
+			if left < added + SPACE_MARGIN:
+				_fail_space(added + _copy_total)
+				return
 	while _cursor < members.size() and Time.get_ticks_msec() - started < FRAME_BUDGET_MSEC:
 		var entry: Variant = members[_cursor]
 		var game: bool = _index.get("game") == true
@@ -899,12 +989,10 @@ func _process(_delta: float) -> void:
 			if str(entry[0]).begins_with(COOKED_PINS.COOKED_DIR + "/"): _rows.append_array(("%s\t%d\t%s\n" % [entry[0], int(entry[1]), entry[2]]).to_utf8_buffer())
 		var target: String = root.path_join(entry[0])
 		DirAccess.make_dir_recursive_absolute(target.get_base_dir())
-		var file := FileAccess.open(target, FileAccess.WRITE)
-		if file == null:
-			_fail_part("앱 저장소에 쓸 수 없습니다 (저장 공간을 확인하세요).")
+		if not _store_member(target, bytes):
+			_undo_created()
+			_fail_space(install_bytes(root, _index) + _copy_total)
 			return
-		file.store_buffer(bytes)
-		file.close()
 		_cursor += 1
 	_status.text = "%d / %d 조각 설치 중: %d / %d 파일" % [int(_index.part), int(_index.parts), _cursor, members.size()]
 	if _cursor < members.size(): return
@@ -935,7 +1023,7 @@ func _process(_delta: float) -> void:
 	_release_part()
 	var state: Dictionary = _state()
 	state.done.append(int(_index.part))
-	_save_state(state)
+	if not _save_state(state): return
 	_next_part()
 
 ## The add-on descriptor when it belongs to `index` and names only known,

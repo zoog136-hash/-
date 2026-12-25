@@ -21,7 +21,8 @@
 #
 #   tools/android/reseal.sh --godot <godot> --seed-dir <dir> --release-tag startup-523.N \
 #       --selection <source key>=<dir> --selection <source key>=<dir> --out <dir> \
-#       --apk-code <N> --candidate-code <N> [--addon-name aN --addon-report <addon_pack_report.json>]
+#       --apk-code <N> --candidate-code <N> [--addon-name aN --addon-report <addon_pack_report.json>] \
+#       [--allow-older-seed]
 #
 # --addon-name and --addon-report name the add-on that carries the archive, so
 # the loading screen can say which file to install while it is missing. Without
@@ -32,6 +33,10 @@
 # run number (e.g. 1548 and 1549 when main CI is at 1547): the main run that
 # builds the merged ticket must not be numbered below the candidate code.
 #
+# An archive baked before this commit is refused, with the names of what it
+# lacks: phones would compute those products themselves at the first start.
+# --allow-older-seed seals it anyway.
+#
 # --seed-dir holds the published archive: source523_seed.json and zips/*.zip.
 # ANDROID_HOME and JAVA_HOME must point at the Android SDK (build-tools with
 # apksigner) and a JDK 17+. The checkout must be clean; every file the export
@@ -40,7 +45,7 @@ set -euo pipefail
 
 usage() { awk 'NR == 1 { next } /^#/ { sub(/^# ?/, ""); print; next } { exit }' "$0"; exit 2; }
 GODOT="" SEED="" TAG="" OUT="" APK_CODE="" CANDIDATE_CODE=""
-SELECTIONS=() ADDON=() ADDON_NAME="" ADDON_REPORT=""
+SELECTIONS=() ADDON=() ADDON_NAME="" ADDON_REPORT="" OLDER=()
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --godot) GODOT=$2; shift 2 ;;
@@ -52,6 +57,7 @@ while [[ $# -gt 0 ]]; do
     --candidate-code) CANDIDATE_CODE=$2; shift 2 ;;
     --addon-name) ADDON_NAME=$2; shift 2 ;;
     --addon-report) ADDON_REPORT=$2; shift 2 ;;
+    --allow-older-seed) OLDER=(--allow-older-seed); shift ;;
     -h|--help) usage ;;
     *) echo "unknown argument: $1" >&2; usage ;;
   esac
@@ -158,9 +164,14 @@ mkdir -p "$OUT/res"
 python3 tools/android/published_startup.py --godot "$GODOT" --timeout 3600 \
   --prepared-apk "$APK" --prepared-apk-sha256 "$(sha256sum "$APK" | cut -c1-64)" \
   --android-shell "$OUT/shell.pck" --previous-feed "$OUT/feed.json" --previous-pack "$OUT/shell.pck" \
-  --archive-dir "$SEED/zips" --release-tag "$TAG" "${SELECTIONS[@]}" "${ADDON[@]}" \
+  --archive-dir "$SEED/zips" --release-tag "$TAG" "${SELECTIONS[@]}" "${ADDON[@]}" "${OLDER[@]}" \
   --output "$OUT/res/verified.pck" --status "$OUT/res/status.json" > "$OUT/run.log" 2>&1 \
   || { tail -30 "$OUT/run.log"; exit 1; }
+python3 - "$OUT/res/status.json" <<'PY'
+import json, sys
+status = json.load(open(sys.argv[1]))
+if status["status"] != "included": sys.exit(f"not sealed: {status.get('reason')}")
+PY
 log "published_startup done"
 
 # 4) the ticket

@@ -46,7 +46,7 @@ const MODEL=preload("res://scripts/expedition/estimated_simulation.gd")
 const SLOT="UI/CommonUi/Common_Slot.csb"
 const SLOT_EXCLUDED: Array[String]=["Nd_Grace","Nd_Properties","Nd_Properties_Smelt","Nd_Lock","Nd_Wrong","Sp_Select","Sp_Center","Sp_Left_Top","Sp_Left_Middle","Sp_Right_Top","Sp_Left_Bottom","Label_Center","Sp_Random","Sp_Choice","Sp_Infinity","Sp_Check","Img_Enchant","Sp_Pause","Btn_Probability","Btn_Detail","Nd_Collected"]
 const ItemImages=preload("res://scripts/ui/source523_image_assets.gd")
-const ItemIdentity=preload("res://scripts/ui/source523_item_identity.gd")
+const ExpeditionLocal=preload("res://scripts/expedition/local_runtime.gd")
 const DECK: int=1
 ## The MagicDollExpedition deck this window shows (2 in the 인형 탐험 subclass).
 var deck: int=DECK
@@ -568,8 +568,7 @@ func _reward_view(reward_id: int) -> Dictionary:
 	if int(reward.get("RewardTypeID",0))!=2:return {}
 	# The withdrawal gives the kept item of a substitute: show that one.
 	var id: int=preload("res://scripts/loot/patch523_item_inventory.gd").kept_id(int(reward.RewardClassID))
-	var title: String=ItemIdentity.original_name(id)
-	# A 523 TestItem has neither a name nor a picture for the player.
+	var title: String=ExpeditionLocal.reward_name(id)
 	return {} if title.is_empty() else {"class_id":id,"amount":int(reward.get("Amount",1)),"title":title}
 
 func _fill_rewards(scene: Node2D, out: Dictionary) -> int:
@@ -693,11 +692,12 @@ func loot_rows(job: Dictionary) -> Array:
 		# A kept substitute (expedition local_runtime.kept_id) is withdrawn as
 		# the kept item: show that one.
 		id=preload("res://scripts/loot/patch523_item_inventory.gd").kept_id(id)
-		rows.append({"class_id":id,"amount":int(loot[key]),"title":ItemIdentity.original_name(id)})
+		rows.append({"class_id":id,"amount":int(loot[key]),"title":ExpeditionLocal.reward_name(id)})
 	return rows
 
 func _loot_pressed(class_id: int) -> Dictionary:
-	return _open_item_info(class_id)
+	if _dragged():return {"ok":true,"ignored_after_drag":true}
+	return preload("res://scripts/ui/original_ui/source_reward_item_info.gd").toggle(hud(),class_id,ExpeditionLocal.reward_name(class_id))
 
 ## 발견 아이템: Common_Slot cells in the popup's item ListView.
 func _fill_loot(scene: Node2D, out: Dictionary, job: Dictionary) -> int:
@@ -721,7 +721,7 @@ func _fill_cells(scene: Node2D, out: Dictionary, suffix: String, views: Array, r
 	if not placed.get("ok",false):return 0
 	for index: int in range(rows.size()):
 		var icon: Dictionary=_locate(placed.scenes[index],placed.outs[index],"Sp_IconSample")
-		if icon.get("ok",false):_show_item_icon(icon.player,icon.offset,ItemImages.describe_item_class(int(views[index].class_id),str(views[index].title)))
+		if icon.get("ok",false):_show_item_icon(icon.player,icon.offset,ItemImages.describe_granted_item(int(views[index].class_id),str(views[index].title)))
 	return rows.size()
 
 ## The buffs bought for the run (Img_Disabled over one that was not).
@@ -844,7 +844,7 @@ func _close_popup() -> Dictionary:
 	return _stage()
 
 func _buff_unsupported() -> Dictionary:
-	_message("이 파견 버프는 TWILIGHT에서 지원하지 않습니다")
+	_message("이 파견 버프는 지원하지 않습니다")
 	return {"ok":false,"code":"card_dispatch_buff_unsupported"}
 
 func _buff_pressed(id: int) -> Dictionary:
@@ -1078,10 +1078,10 @@ func _dispatch_item(key: String) -> Dictionary:
 	var order:=_storage_order.duplicate()
 	var page:=_scene
 	var box: bool=not _catalogue().completion_box_candidates(id).is_empty()
-	var name_text:=str(_catalogue().record("ItemClass",id).get("Name",""))
+	var name_text:=ExpeditionLocal.reward_name(runtime.kept_id(key))
 	var body:=name_text+"\n"
 	if box:
-		body+="상자 1개를 소모해 원본 가중치로 %d회 추첨합니다. 개봉 횟수는 TWILIGHT 자체 규칙입니다." % int(runtime.rules_view().completion_box_draws)
+		body+="상자 1개를 열어 보상을 %d번 추첨합니다." % int(runtime.rules_view().completion_box_draws)
 	else:
 		body+="선택한 보상 %d개를 인벤토리로 옮깁니다." % amount
 	FeatureReview.request(hud(),"파견 보상",body,"상자 열기" if box else "수령",func(_count: int=1) -> void:
@@ -1148,7 +1148,7 @@ func _open_storage(root:Node2D)->Dictionary:
 		for pos in cells.size():
 			var entry:Dictionary=rows[first+pos]
 			var icon:=_locate(filled.scenes[pos],filled.outs[pos],"Sp_IconSample")
-			if icon.ok and _show_item_icon(icon.player,icon.offset,ItemImages.describe_item_class(int(entry.get("item_class_id",int(str(entry.key).get_slice(":",0)))),str(entry.item.get("Name","")))):pictures+=1
+			if icon.ok and _show_item_icon(icon.player,icon.offset,ItemImages.describe_granted_item(int(entry.get("item_class_id",int(str(entry.key).get_slice(":",0)))),str(entry.item.get("Name","")))):pictures+=1
 	return {"ok":true,"popup":"storage","items":rows.size(),"pictures":pictures}
 
 func _help() -> Dictionary:

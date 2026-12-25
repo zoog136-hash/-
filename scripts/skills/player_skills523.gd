@@ -1201,6 +1201,17 @@ func _apply_original_status_rows(record: Dictionary, spell_id: int) -> void:
 				else: record.erase(key)
 	if record.get("source523") is Dictionary and record.source523.get("applied") is Array: record.source523.applied.append("status_rows")
 
+## The status a counter leaves (패링 87298) has rows of its own: chance, levels,
+## length and slow. The record's duration is the counter buff's. The numbers of
+## the data file hold without the pack.
+func _apply_counter_status(record: Dictionary) -> void:
+	if not record.has("counter_status"): return
+	var status: Dictionary = record.counter_status
+	var spell_id: int = int(status.spell_id)
+	_apply_original_status_rows(status, spell_id)
+	# status_chance is cut to the Max already; the levels are added to the whole base.
+	if status.has("source_debuff"): status["status_chance_base"] = float(_spell_value(spell_id, "SpellHitProbabilityBase", 1000000)) / 1000000.0
+
 ## One original status child in the record's own fields: the base spell
 ## (_apply_original_status_rows) and the spell that replaces it (_replace_hit)
 ## are written alike.
@@ -1924,7 +1935,9 @@ const KEPT_REFERENCE_FIELDS: Array[String] = ["reference_visual523","reference_b
 ## to the end of the chain and the original sprite row. The record keeps its
 ## identity (id, name, class, learning). A spell whose effects have no receiver
 ## changes the row's own numbers only, leaves the base effect and returns false.
-func replace_cast(record: Dictionary, spell_id: int, swap: Dictionary, job: String) -> bool:
+## `stage`: a follow-up opened by the cast before it, not a tier in its place;
+## it has the status of its own rows or none (쇼크 스턴 55434 -> 55664).
+func replace_cast(record: Dictionary, spell_id: int, swap: Dictionary, job: String, stage: bool = false) -> bool:
 	var row: Dictionary = SOURCE_ROWS.row("SpellClass", spell_id)
 	if row.is_empty() or row.get("TestSpell") != false: return false
 	var spec: Dictionary = placed_cast(row, swap)
@@ -1974,7 +1987,7 @@ func replace_cast(record: Dictionary, spell_id: int, swap: Dictionary, job: Stri
 		return false
 	var host: bool = mode in ORIGINAL_DAMAGE_MODES and not record.has("source_approx523_active") and not record.has("approx_child") and not bool(record.get("reference_approx523",false)) and _host_replaceable(child, mode, record)
 	var kept_status: Dictionary = {}
-	if mode == "status":
+	if mode == "status" and not stage:
 		for key: String in STATUS_FIELDS:
 			if record.has(key): kept_status[key] = record[key]
 	# A buff whose InvokeOption rows are not run keeps the host numbers beside the
@@ -2038,7 +2051,7 @@ func _replace_hit(record: Dictionary, child: Dictionary, mode: String, row: Dict
 	if str(node.get("effect","")) == "debuff" and not str(node.get("status","")).is_empty() and not node.has("requires") and not node.has("wait") and not node.has("pc_area") and not node.has("on_expire"):
 		_write_status(record, node, node.get("modifiers",{}).duplicate(true))
 		node = node.get("next",{})
-	elif cursor.is_empty(): record.merge(kept_status, true) # no status in the whole chain: the base status stays
+	elif cursor.is_empty() and not kept_status.is_empty(): record.merge(kept_status, true) # no status in the whole chain: the base status stays
 	elif mode == "status": record["mode"] = "attack"
 	if not node.is_empty(): record["approx_tail523"] = node.duplicate(true)
 
@@ -3135,6 +3148,7 @@ func apply_to(record: Dictionary, job: String, upgraded: bool) -> Dictionary:
 			_apply_reference_cast_delay(record, timing)
 			_apply_reference_row_values(record, row)
 			_apply_original_status_rows(record, int(row.ID))
+			_apply_counter_status(record)
 			if str(record.get("activation","")) == "active" and not bool(record.get("runtime_blocked", false)): _apply_kill_debuff_row(record, int(row.ID))
 			# Coordinator decision 2026-12-10: the bound original spell's
 			# SpellBonus calculation flags are properties of that spell, so a

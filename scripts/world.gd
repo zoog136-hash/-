@@ -395,6 +395,10 @@ var original_maps: Array = []
 var legacy_population: FieldPopulation
 var original_population: OriginalSourcePopulation
 var source_save_blocked: bool = false
+## The save file is there but cannot be read: it is kept, and Loading stops
+## with this reason instead of opening the default character.
+const UNREADABLE_SAVE: String = "저장 파일이 손상되어 읽을 수 없습니다. 파일은 그대로 두었습니다."
+var save_file_unreadable: bool = false
 var portal_cooldown: float = 2.0
 var auto_repath_timer: float = 0.0
 var _stable_auto_route: Dictionary = {}
@@ -784,6 +788,7 @@ func loading_readiness() -> Dictionary:
 	var reason: String = ""
 	if not _boot_loading_problem.is_empty(): reason = _boot_loading_problem
 	elif map_bootstrap_blocked: reason = "원본 지도 팩을 확인해 주세요."
+	elif save_file_unreadable: reason = UNREADABLE_SAVE
 	elif source_save_blocked: reason = "저장 파일을 보존했습니다. 오류 내용을 확인해 주세요."
 	elif _boot_loading_finished and field_map == null and not current523_aden_review_active: reason = "원본 지도 팩이 설치되지 않았습니다."
 	elif _boot_loading_finished and _current523_source_restore_requested() and not current523_aden_play_active:
@@ -2042,6 +2047,7 @@ func _deal_held_player_hit(target: TwilightMonster, normal_damage: int, critical
 	_note_hit(target)
 	if ordinary_attack and job_class == "기사" and target.is_stunned() and original_skills != null:
 		normal_damage += int(float(normal_damage) * original_skills.stat("referenceVsStunned") / 100.0)
+	if ordinary_attack and original_skills != null: normal_damage += original_skills.local_runtime.riposte.strengthen(target, attack_kind)
 	var hit_stats: Dictionary = original_skills.hit_stats() if original_skills != null else {}
 	if attack_kind == "melee" and not hit_stats.is_empty(): normal_damage += original_skills.target_melee_damage(target, ordinary_attack)
 	var deal_stage: int = FRAME_HITCH.now()
@@ -2147,7 +2153,7 @@ func _deal_held_player_hit(target: TwilightMonster, normal_damage: int, critical
 	var elemental_criticals: Array = []
 	var equipment523_extra: int = EQUIPMENT523_COMBAT.elemental_extra(source_records+[element_weapon] if not element_weapon.is_empty() else source_records,source_resistance,rng,float(equipment523.policy.get("elemental_critical_multiplier",2.0)),float(target.get_meta("equipment523_element_critical_resistance",0.0)),_equipment_runtime_typed_sum("equipment523_element_crit_pct")+float(_elemental_weapon().get("element_crit_pct",0.0)),elemental_criticals)
 	equipment523_extra += EQUIPMENT523_COMBAT.death_extra(source_records,float(equipment523.policy.get("death_damage_per_point",0.0)))
-	patch523_npc_spells.extensions.begin_incoming(target,int(final.damage)+equipment523_extra+stolen,kind,by_spell)
+	patch523_npc_spells.extensions.begin_incoming(target,int(final.damage)+equipment523_extra+stolen,kind,by_spell,int(context.get("source_spell",0)))
 	target.set_meta("title523_direct_life",target.life_id)
 	deal_stage = FRAME_HITCH.detail_next("deal.damage_math", deal_stage)
 	var critical_weapon_type: int = int(context.get("critical_weapon_type",0)) if ordinary_attack and critical else 0
@@ -4185,7 +4191,7 @@ func _resolve_held_normal_attack(target: TwilightMonster, attack_kind: String, a
 	# Stage times inside one hit (523.800/804: one impact ~120-130 ms on the
 	# phone with no inner row in the record).
 	var hit_stage: int = FRAME_HITCH.now()
-	var hit_chance: float = _normal_attack_hit_chance(target, attack_kind)
+	var hit_chance: float = 1.0 if original_skills != null and original_skills.local_runtime.riposte.sure(attack_kind) else _normal_attack_hit_chance(target, attack_kind)
 	if rng.randf() >= hit_chance:
 		target.show_miss()
 		if original_skills != null: original_skills.trigger_relic_miss(target, attack_kind)
@@ -5454,9 +5460,30 @@ func _collect_ground_drop(drop: Button) -> bool:
 	FRAME_HITCH.detail("loot.pickup", pickup_started)
 	return collected
 
+## Pixels of one LootDistance cell: 마그네틱 핸드's original +2 is 70 here.
+const LOOT_CELL: float = 35.0
+var _relic_loot: Array = [-1000000, 0]
+## LootDistanceAbsolute of the worn relic or the relic in the extra slot, looked
+## up twice a second at most.
+func _relic_loot_cells() -> int:
+	var now: int = Time.get_ticks_msec()
+	if now - int(_relic_loot[0]) >= 500:
+		var cells: int = 0
+		var relic: Variant = equipped_catalog.get("성물", {})
+		if relic is Dictionary and not relic.is_empty(): cells = int(_verified_catalog_record("성물", relic).get("source_card_loot_cells", 0))
+		var extra: String = option_awakening.active_subslot_identity(true) if option_awakening != null else ""
+		if not extra.is_empty():
+			for effect: Dictionary in preload("res://scripts/cards/patch523_slot_data.gd").relic_subslot_buff(preload("res://scripts/cards/native_relic_subslot.gd").identity_key(extra)).get("effects", []):
+				if str(effect.type.Name) == "LootDistanceAbsolute": cells = maxi(cells, int(effect.bonus.Value))
+		_relic_loot = [now, cells]
+	return int(_relic_loot[1])
+
 ## The one pickup distance: every pickup path (AUTO, by hand, original drops,
 ## stacks put down by the player) reads it here.
 func _ground_pickup_radius() -> float:
+	# The relic's row hides 마그네틱 핸드 (HideBuff 70361): it replaces it.
+	var relic_cells: int = _relic_loot_cells()
+	if relic_cells > 0: return GROUND_PICKUP_RADIUS + relic_cells * LOOT_CELL
 	if job_class != "뇌신" or original_skills == null: return GROUND_PICKUP_RADIUS
 	return GROUND_PICKUP_RADIUS + clampf(original_skills.stat("pickupRange"), 0.0, 70.0)
 
@@ -6122,6 +6149,7 @@ func _resolve_player_hit(attacker: TwilightMonster, damage_value: int, attack_ty
 	# A typed source physical spell affects only the guard selector. Keep the
 	# established hit, damage, resistance and critical channel unchanged.
 	var source_spell: bool = by_spell or attacker.symbol_hit_context.has("boss_kind")
+	if original_skills != null: original_skills.local_runtime.riposte.spell_hit = source_spell
 	var guard_attack: String = guard_kind if guard_kind in ["melee","ranged","magic"] else normalized_type
 	var attacker_is_pc: bool = bool(attacker.get_meta("is_player_combatant",false))
 	if damage_value > 0: damage_value = maxi(1, int(round(float(damage_value) * monster_damage_multiplier(attacker))))
@@ -7437,6 +7465,7 @@ func _combined_active_buffs() -> Dictionary:
 	# 랭커 버프 of last week's PVP 랭킹 (ai_users/pvp_ranking.gd).
 	var ranker: Dictionary = ai_users.state.ranking.player_effect(ai_users.state.now())
 	if not ranker.is_empty(): result[ranker.name] = ranker
+	if original_skills != null and original_skills.local_runtime.riposte.left > 0.0: result["응수"] = original_skills.local_runtime.riposte.shown()
 	return result
 
 func _is_instance_equipped(id: String) -> bool:
@@ -10793,6 +10822,19 @@ func _start_background_save(data: Dictionary, prior_hash: String, started_usec: 
 func _restart_autosave_clock() -> void:
 	save_timer = minf(save_timer, 0.0)
 
+const SAVE_WRITER = preload("res://scripts/skills/save_writer.gd")
+const NO_SPACE_NOTICE: String = "저장하지 못했습니다 · 저장 공간을 비워 주세요"
+const NO_SPACE_NOTICE_MSEC: int = 300000
+var _no_space_notice_at: int = -NO_SPACE_NOTICE_MSEC
+
+## Told on screen once, then not again for a while: every autosave fails until
+## the player makes room. A finished save re-arms it.
+func _notice_no_space(error: int, asked: bool = false) -> void:
+	if not SAVE_WRITER.out_of_space(error): return
+	if not asked and Time.get_ticks_msec() - _no_space_notice_at < NO_SPACE_NOTICE_MSEC: return
+	_no_space_notice_at = Time.get_ticks_msec()
+	hud.show_message(NO_SPACE_NOTICE)
+
 ## Worker thread: no scene/HUD access, only the job's own data and files.
 static func _run_background_save(job: Dictionary) -> void:
 	var account: Script = preload("res://scripts/characters/account_store.gd")
@@ -10845,6 +10887,7 @@ func _finish_background_save(wait: bool) -> void:
 	if int(job.get("error",ERR_BUG)) == OK:
 		var completed: Error=equipment_collections.commit_written(path, job.get("payload",{}), str(job.payload_hash))
 		if completed == OK:
+			_no_space_notice_at = -NO_SPACE_NOTICE_MSEC
 			var verified_sha: String = equipment_collections.verified_payload_sha(path)
 			# Only these verified bytes can prove the previous file already has shop state.
 			_shop_key_saved_sha = verified_sha if job.get("has_source_shop", false) else ""
@@ -10867,10 +10910,13 @@ func _finish_background_save(wait: bool) -> void:
 	CHARACTER_ACCOUNT.forget_durable()
 	if not str(job.get("problem","")).is_empty(): hud.append_log(str(job.problem))
 	hud.append_log("저장 실패 · 이전 저장 파일 보존 · 오류 %d" % int(job.get("error",ERR_BUG)))
+	_notice_no_space(int(job.get("error",ERR_BUG)))
 	if FileAccess.file_exists(path) and FileAccess.get_sha256(path) != str(job.prior_hash):
 		patch523_owner_state_problem="원본 거래 저장 결과 확인 필요 · 다시 불러오기 전 소모/지급 중지"
-	else:
+	elif not SAVE_WRITER.out_of_space(int(job.get("error",ERR_BUG))):
 		deferred_save.request()
+	# With no room left the 60 s autosave, pause and quit try again: a retry
+	# every quiet window would only repeat the whole snapshot.
 
 ## Ask for a save after DEFERRED_SAVE_SECONDS of quiet. Use only for state that
 ## is consistent if the last few seconds are lost; RNG outcomes and item/skill
@@ -11491,7 +11537,9 @@ func _save_game(quiet: bool, collection_override: Dictionary = {}, movement_over
 	if result != OK:
 		hud.append_log("저장 실패 · 이전 저장 파일 보존 · 오류 %d" % result)
 		if not quiet: hud.show_message("저장 실패")
+		_notice_no_space(result, not quiet)
 		return result
+	_no_space_notice_at = -NO_SPACE_NOTICE_MSEC
 	if not CHARACTER_ACCOUNT.session.is_empty() and CHARACTER_ACCOUNT.session.get("path")==save_path(): CHARACTER_ACCOUNT.session["initialized"]=true
 	for key: String in ["protection523","expedition523_local","patch523_transaction_rng"]:
 		if data.has(key):equipment_collections.extra_save_fields[key]=data[key].duplicate(true)
@@ -11565,22 +11613,20 @@ func _load_game_steps(quiet: bool, boot_frames: bool) -> void:
 	var original_save_bytes: PackedByteArray=FileAccess.get_file_as_bytes(save_path())
 	var loaded_save_file: String=save_path()
 	var save_hash_context:=HashingContext.new()
-	save_hash_context.start(HashingContext.HASH_SHA256);save_hash_context.update(original_save_bytes)
+	save_hash_context.start(HashingContext.HASH_SHA256)
+	if not original_save_bytes.is_empty():save_hash_context.update(original_save_bytes)
 	var loaded_save_sha: String=save_hash_context.finish().hex_encode()
 	var parse_error: Error = save_parser.parse(original_save_bytes.get_string_from_utf8())
-	if parse_error != OK:
+	if parse_error != OK or not save_parser.data is Dictionary:
 		equipment_collections.save_blocked = true
-		if not quiet:
-			hud.show_message("저장 데이터가 손상되었습니다")
-			hud.append_log("저장 데이터 JSON 해석 실패")
-		return
-	var value: Variant = save_parser.data
-	if not (value is Dictionary):
-		equipment_collections.save_blocked = true
-		if not quiet:
-			hud.show_message("저장 데이터가 손상되었습니다")
+		source_save_blocked = true
+		save_file_unreadable = true
+		hud.show_message(UNREADABLE_SAVE)
 		hud.append_log("저장 데이터 JSON 해석 실패")
 		return
+	save_file_unreadable = false
+	var value: Variant = save_parser.data
+	SAVE_WRITER.drop_short_backups(loaded_save_file, loaded_save_sha, original_save_bytes.size())
 	CHARACTER_ACCOUNT.expand(value)
 	var account_error: String = CHARACTER_ACCOUNT.validate(value)
 	if not account_error.is_empty():

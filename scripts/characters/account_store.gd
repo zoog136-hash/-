@@ -462,6 +462,7 @@ func _commit(payload: Dictionary) -> Dictionary:
 		var actual: String=FileAccess.get_sha256(path) if FileAccess.file_exists(path) else ""
 		if actual!=expected:
 			if actual!=_hash: _opened=false
+			elif WRITER.out_of_space(result): return fail("저장하지 못했습니다. 저장 공간을 비운 뒤 다시 시도하세요. 이전 저장은 그대로 있습니다.")
 			return fail("저장 결과를 확인하지 못했습니다. 목록을 다시 불러오세요. 오류 %d"%result)
 	# Every caller hands off a sealed payload detached from the previous roster.
 	_loaded=payload

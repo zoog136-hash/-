@@ -49,6 +49,9 @@ func run() -> void:
 		for region: Dictionary in world.field_map.data.monster_spawn:
 			var key: String = str(region.get("source_m_key", ""))
 			if key.contains(":npc:"): keys[int(key.get_slice(":npc:", 1).get_slice(":", 0))] = key
+		# The checks above met the real field, which asks again for a body whose first
+		# picture is still being read (a phone's cooked pack). Those below ask once.
+		preload("res://scripts/resources/cooked_actor_store.gd").npc_page_prewarm = false
 		await every_class()
 		large_and_small()
 		undead()
