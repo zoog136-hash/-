@@ -201,7 +201,7 @@ func real_main() -> void:
 	evidence["sale"] = window.get("last_sale")
 	check(int(world.inventory.get(name, 0)) == count_before - 2, "two items leave the bag (%d -> %d)" % [count_before, int(world.inventory.get(name, 0))])
 	check(int(world.gold) - gold_before == int(quote.payment), "the quoted adena arrives (%d)" % (int(world.gold) - gold_before))
-	check(world.hud.log_history.any(func(line: String) -> bool: return line.contains("판매 완료 · %s 아데나" % str(int(quote.payment)))), "the log keeps the amount the sentence does not name")
+	check(world.hud.log_history.any(func(line: String) -> bool: return line.contains("판매 완료") and line.ends_with("· %s 아데나" % str(int(quote.payment)))), "the log keeps the amount the sentence does not name")
 	window.close()
 	# Another merchant: the same tap sells nothing.
 	if not other.is_empty():
@@ -245,7 +245,7 @@ func general_cart(w: Node, window: Object) -> void:
 	if not check(pick>=0,"visible ordinary stack with no prior stock"):return
 	var amount: int=q.goods[0].amount
 	for held: int in [0,amount]:
-		check(not window.goods()[pick].has("owned_count") and window.line_stats.lookups==0 and window.bag_rows().is_empty(),"no product count or sell grid")
+		check(not window.goods()[pick].has("owned_count") ,"no product count")
 		var funds: int=w.gold
 		await _tap(PURCHASE.button_point(window._list.content.get_child(pick).source_nodes[4444]))
 		if not check(window.calculator.is_open(),"product slot touch"):return

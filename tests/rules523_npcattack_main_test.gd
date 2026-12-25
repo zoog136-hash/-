@@ -77,15 +77,18 @@ func run() -> void:
 			ranges()
 			live_cast()
 			timed_effects()
+			group_cleanse()
 			worn_resistances()
 			poison()
 			counter_magic()
 			healing_and_haste()
 			fixed_bosses()
 			areas_and_ratio()
+			field_spells()
 			world.field_map = land
 			death_and_reload()
 			await prison_counter()
+			pulled_places()
 	world.queue_free()
 	for i: int in 4: await process_frame
 	print("RULES523_NPCATTACK_RESULT ", JSON.stringify({"checks":checks, "failures":failures, "evidence":evidence}))
@@ -422,6 +425,23 @@ func taken_hold(actor: TwilightMonster, spell: int) -> int:
 		service.clear()
 	return count
 
+## A cleanse names the BuffGroup: it also ends 에스카로스's 하이드 stun 61924 and
+## 퍼포 hold 61984, which name no SpecialResistanceType.
+func group_cleanse() -> void:
+	var actor: TwilightMonster = spawn(GHOUL)
+	for npc: int in [71824, 71844]: check(service.catalog._admit_original_actor(DEF.row("NpcClass", npc)), "#%d's spells are known" % npc)
+	for row: Array in [[61924, 66584, "stun", "hold"], [61984, 66444, "hold", "stun"]]:
+		service.clear()
+		actor.monster_level = world.level + 20
+		check(land_status(actor, row[0]) and service.player_buffs.has(row[1]) and world.player.source_523_movement_blocked, "%d holds the player" % row[0])
+		STATUS.cleanse(world.player, [row[3]])
+		check(service.player_buffs.has(row[1]), "a %s cleanse leaves %d" % [row[3], row[1]])
+		check(STATUS.needs_cleanse(world.player, [row[2]]), "a %s cleanse sees %d" % [row[2], row[1]])
+		STATUS.cleanse(world.player, [row[2]])
+		check(service.player_buffs.is_empty() and not world.player.source_523_movement_blocked, "and ends it")
+	service.clear()
+	actor.free()
+
 ## 석화 / 암흑 내성 and 둔화 면역 of worn items against original monster spells.
 func worn_resistances() -> void:
 	var actor: TwilightMonster = spawn(GHOUL)
@@ -708,6 +728,141 @@ func magic_resistance() -> void:
 	service.clear()
 	world.max_hp = kept_hp
 	world.hp = world._effective_max_hp()
+
+## 끌어당기기, 장판, 묶음 시전 and spells with a cost, from their own rows.
+func field_spells() -> void:
+	var fields: Object = service.fields
+	var kinds: Dictionary = {"pull":[], "plate":[], "bundle":[]}
+	for row: Dictionary in DEF.rows("SpellClass"):
+		var kind: String = str(fields.spec(row).get("kind", ""))
+		if not kind.is_empty(): kinds[kind].append(int(row.ID))
+	evidence["field_spells"] = kinds
+	check([6501, 34884, 34983, 37391, 44553, 53062, 53312, 88642, 36684].all(func(id: int) -> bool: return kinds.pull.has(id)), "the nine pulls: %s" % [kinds.pull])
+	check(kinds.plate.has(43363) and not kinds.plate.has(107653) and not kinds.plate.has(101592), "a zone of plain damage only: %s" % [kinds.plate])
+	check(kinds.bundle.has(101562) and not kinds.bundle.has(101692) and not kinds.bundle.has(62524), "a bundle of plain damage only: %s" % [kinds.bundle])
+	for npc: int in [60643, 17172, 60963, 53683, 345]: check(service.catalog._admit_original_actor(DEF.row("NpcClass", npc)), "%d is known" % npc)
+	var kept: Array = [world.max_hp, world.player.global_position, world.level]
+	world.max_hp = 100000000
+	var actor: TwilightMonster = spawn(WEREWOLF)
+	actor.max_hp = 100000000
+	actor.hp = 1000
+	actor.magic_accuracy = 100000
+	service.clear()
+	service.apply_player_buff(115, 600.0, {"MagicResist":-world._effective_mr()})
+	# 데몬: 5 cells, 6 s, a strike every 2 s; it stays where it was cast.
+	world.hp = world.max_hp
+	fields.release(actor, DEF.row("SpellClass", 43363))
+	var lost: Array = []
+	var centre: Vector2 = actor.global_position
+	for second: int in 8:
+		var before: int = world.hp
+		if second == 4: world.player.global_position = centre + Vector2(5.5 * CELL, 0)
+		fields.tick(1.0)
+		lost.append(before - world.hp)
+	evidence["plate_43363"] = lost
+	check(lost[0] == 0 and lost[1] > 0 and lost[2] == 0 and lost[3] > 0 and lost.slice(4) == [0, 0, 0, 0] and fields.zones.is_empty(), "every 2 s for 6 s, only inside: %s" % [lost])
+	world.player.global_position = kept[1]
+	# 공포의 뱀파이어: one strike a second for 8 s within 4 cells, around the boss itself.
+	var before_hp: int = actor.hp
+	world.hp = world.max_hp
+	fields.release(actor, DEF.row("SpellClass", 101562))
+	check(fields.waits(actor, {"spell":DEF.row("SpellClass", 101562), "id":324732}), "no second one while it runs")
+	lost = []
+	for second: int in 9:
+		var before: int = world.hp
+		fields.tick(1.0)
+		lost.append(before - world.hp)
+	evidence["bundle_101562"] = lost
+	check(lost.slice(0, 8).count(0) <= 2 and lost[8] == 0 and lost.max() < 9512 * 3 and fields.zones.is_empty(), "eight strikes: %s" % [lost])
+	var drained_hp: int = lost.reduce(func(sum: int, value: int) -> int: return sum + value, 0)
+	check(actor.hp - before_hp == drained_hp, "it heals by what the eight took: %d %d" % [actor.hp - before_hp, drained_hp])
+	# What the boss itself does with it to a player who stays, by MR.
+	var vampire: TwilightMonster = spawn(17172, SPAWNS.context_key(17172, 61932, 57712))
+	if check(vampire != null, "공포의 뱀파이어 stands"):
+		var table: Dictionary = {"level":vampire.monster_level, "accuracy":vampire.magic_accuracy}
+		for mr: int in [110, 155, 214]:
+			service.clear()
+			service.apply_player_buff(115, 6000.0, {"MagicResist":mr - world._effective_mr()})
+			var sum: int = 0
+			world.rng.seed = 523
+			for cast: int in 200:
+				world.hp = world.max_hp
+				fields.release(vampire, DEF.row("SpellClass", 101562))
+				for second: int in 8: fields.tick(1.0)
+				sum += world.max_hp - world.hp
+			table["mr%d" % mr] = sum / 200
+		evidence["bundle_per_cast"] = table
+		var pictures: Dictionary = {}
+		for key: String in service.effect_status:
+			if key.get_slice(":", 0) in ["101562", "101602", "101542", "101532"]: pictures[key] = service.effect_status[key].state
+		evidence["bundle_pictures"] = pictures
+		vampire.free()
+	service.clear()
+	service.apply_player_buff(115, 600.0, {"MagicResist":-world._effective_mr()})
+	# It ends with the boss, and on a map change.
+	fields.release(actor, DEF.row("SpellClass", 101562))
+	world.combat_generation += 1
+	fields.tick(1.0)
+	check(fields.zones.is_empty(), "a map change ends it")
+	fields.release(actor, DEF.row("SpellClass", 43363))
+	service.forget(actor)
+	check(fields.zones.is_empty(), "and so does the end of the monster")
+	# Costs: the material is not asked for, HP is paid and never kills.
+	service.clear()
+	check(service.supported(DEF.row("NpcAttack", 214603)) and service.supported(DEF.row("NpcAttack", 210473)) and service.supported(DEF.row("NpcAttack", 324732)), "their attacks run")
+	for id: int in [38623, 1662, 34842]: check(service.extensions.flat_cost_supported(DEF.row("SpellClass", id)), "spell %d can be paid" % id)
+	check(not service.extensions.flat_cost_supported(DEF.row("SpellClass", 6203)), "a self buff without an effect here stays out")
+	# 이프리트: fire resistance -50% while the debuff lasts.
+	var resist: float = world._player_element_resistance("fire")
+	var values: Dictionary = service.buff_values(11101)
+	service.apply_player_buff(11101, 64.0, values)
+	check(values.get("ElementalResistance:fire") == -500000 and is_equal_approx(world._player_element_resistance("fire"), maxf(-80.0, resist - 50.0)) and world._player_element_resistance("water") == world._player_element_resistance("water"), "3671 takes 50 fire resistance: %s" % values)
+	service.clear()
+	actor.free()
+	world.max_hp = kept[0]
+	world.hp = world._effective_max_hp()
+
+## Where a pull puts the player on a real map: never in a wall, always with a way
+## back, or nowhere.
+func pulled_places() -> void:
+	var fields: Object = service.fields
+	var field: Object = world.field_map
+	var home: Vector2 = world.player.global_position
+	var origin: Vector2i = world._world_to_cell(home)
+	var seeded := RandomNumberGenerator.new()
+	seeded.seed = 523
+	var landed: int = 0
+	var refused: int = 0
+	var bad: Array = []
+	var slowest: int = 0
+	for index: int in 4000:
+		var caster: Vector2 = world._cell_to_world(origin + Vector2i(seeded.randi_range(-10, 10), seeded.randi_range(-10, 10)))
+		if not field.walkable(caster) or not world._has_line_of_sight_world(caster, home): continue # It casts only at a player it sees.
+		var started: int = Time.get_ticks_usec()
+		var at: Vector2 = fields.landing_beside(caster, home)
+		slowest = maxi(slowest, Time.get_ticks_usec() - started)
+		if not at.is_finite():
+			refused += 1
+			continue
+		landed += 1
+		if not field.walkable(at) or field.path(at, home).is_empty() or field.path(home, at).is_empty() or at.distance_to(caster) > CELL * 2.5: bad.append([caster, at])
+	evidence["pull_landings"] = {"landed":landed, "refused":refused, "slowest_us":slowest}
+	check(landed > 50 and bad.is_empty(), "every landing is free ground with a way back: %d, refused %d, bad %s" % [landed, refused, bad.slice(0, 3)])
+	# The pull itself.
+	var actor: TwilightMonster = world.MONSTER_SCENE.instantiate()
+	world.monsters_root.add_child(actor)
+	actor.setup({"name":"검증 대상", "hp":1000, "lv":50}, world.player, world, null)
+	actor.set_physics_process(false)
+	for index: int in 4000:
+		var caster: Vector2 = world._cell_to_world(origin + Vector2i(seeded.randi_range(-8, 8), seeded.randi_range(-8, 8)))
+		if caster.distance_to(home) < CELL * 3.0 or not world._has_line_of_sight_world(caster, home) or not fields.landing_beside(caster, home).is_finite(): continue
+		actor.global_position = caster
+		break
+	world.player.movement_locked = false
+	check(fields.release(actor, DEF.row("SpellClass", 6501)) and world.player.global_position.distance_to(actor.global_position) <= CELL * 2.5 and world.player.global_position != home, "6501 brings the player beside the caster")
+	check(world.player.path_index >= world.player.click_path.size(), "and ends the walk")
+	world.player.global_position = home
+	actor.free()
 
 func boss_ratio() -> void:
 	var rows: RefCounted = service.attack_rows
