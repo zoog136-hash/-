@@ -21,7 +21,20 @@ func fail_save(_path: String, _data: Dictionary) -> Error:
 func spawn(npc_id: int) -> Node:
 	var actor: Node = load("res://scenes/Monster.tscn").instantiate()
 	world.monsters_root.add_child(actor)
-	actor.setup({"name":"source-monsterbook-test","source_m_npc_id":npc_id,"hp":1,"xp":0,"gold":0,"drop":[],"lv":1},world.player,world,null)
+	# Placed as hunt_adena523_main_test does: the catalog's record, no field spawn.
+	var record: Dictionary = world.patch523_npc_spells.catalog.project_actor_record(world.BASE508.npc_record(npc_id,{"source_m_spawn_npc_level":1}))
+	check(record.get("source_m_definition_snapshot") == "patch523","NPC %d is an original definition" % npc_id)
+	actor.target_player = world.player
+	actor.world_controller = world
+	actor.source_m_npc_id = npc_id
+	actor.source_m_original = record.source_m_original.duplicate(true)
+	actor.loot_source_identity = {}
+	actor.monster_level = 1
+	actor.max_hp = 1
+	actor.hp = 1
+	actor.gold_reward = 0
+	actor.exp_reward = 0
+	actor.drop_items.clear()
 	actor.global_position = world.player.global_position + Vector2(40,0)
 	actor.set_physics_process(false)
 	actor.died.connect(world._on_monster_died)
@@ -50,6 +63,7 @@ func run() -> void:
 	world.player.set_physics_process(false)
 	world.save_timer = -100000.0
 	check(QA.enter_game(world),"real Main entry")
+	await QA.wait_for_aden_source(self,world)
 	var runtime: RefCounted = world.monsterbook523_runtime
 	# Retain the original manual policy as a supported regression setting.
 	runtime.economy.settings.natural_counter_mode = "manual"
@@ -80,8 +94,12 @@ func run() -> void:
 	var expected_progress: Dictionary = runtime.economy.experience_state(runtime.economy.experience_amount(runtime.catalog.row("Reward",434143)))
 	var gold_before: int = world.gold
 	check(world.monsterbook_action_status("claim",6013,16423).is_empty(),"original item and explicitly configured EXP can be claimed")
-	world.hud.open_monsterbook523()
-	var panel: Control = world.hud.find_child("MonsterBook523Panel",true,false)
+	# With the original pack the game opens its own window (tested apart); this
+	# is the panel it falls back to.
+	world.hud._open_window("monsterbook523","몬스터 도감","")
+	var panel: Control = preload("res://scripts/monsterbook/monsterbook523_panel.gd").new()
+	world.hud.workspace.mount(panel)
+	panel.configure(world)
 	panel.search.text = "특수 던전 토벌자"
 	panel.search.text_changed.emit(panel.search.text)
 	var claim: Button = panel.find_child("MonsterBook_claim_16423",true,false)

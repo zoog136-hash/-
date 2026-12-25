@@ -16,8 +16,23 @@ func equal(a: Variant, b: Variant) -> bool:
 	# complete persisted values through the same normalization as the core gate.
 	return JSON.stringify(JSON.parse_string(JSON.stringify(a)),"",true,true) == JSON.stringify(JSON.parse_string(JSON.stringify(b)),"",true,true)
 
-func tap(button: Button) -> void:
-	check(button != null and button.is_visible_in_tree() and not button.disabled,"actual actionable button")
+var original_ui: Variant = null
+
+## Presses a panel button and answers its review. With the original pack the
+## game asks only through the original review, so its controller is there for it.
+func answer(world: Node, button: Button, accept: bool) -> void:
+	world.hud.original_main_ui_controller = original_ui
+	await tap(button)
+	var dialog: Node = world.hud.get_node("Root").get_node_or_null("TwilightConfirmation")
+	check(dialog != null,"real recovery confirmation opens")
+	if dialog != null:
+		if accept and "_pages" in dialog:
+			for page: int in dialog._pages.size()-1: await tap(dialog.confirm_button)
+		await tap(dialog.confirm_button if accept else dialog.cancel_button)
+	world.hud.original_main_ui_controller = null
+
+func tap(button: Control) -> void:
+	check(button != null and button.is_visible_in_tree() and not (button is Button and button.disabled),"actual actionable button")
 	if button == null: return
 	var parent: Node = button.get_parent()
 	while parent != null:
@@ -34,11 +49,25 @@ func tap(button: Button) -> void:
 		await process_frame
 	await process_frame
 
+## The nearest clear standing point outside the safe zone.
+func unsafe_ground(world: Node) -> Vector2:
+	var start: Vector2 = world.player.global_position
+	for step: int in range(1,400):
+		for turn: int in 16:
+			var point: Vector2 = start+Vector2.from_angle(TAU*turn/16.0)*step*48.0
+			if world.field_map.walkable(point) and not world.field_map.is_safe(point) and world.field_map.point_clear(point,4): return point
+	return Vector2.INF
+
 func run() -> void:
 	root.size = Vector2i(1280,720)
 	var world = load("res://Main.tscn").instantiate()
 	root.add_child(world)
 	check(QA.enter_game(world),"real Main class confirmation")
+	await QA.wait_for_aden_source(self,world)
+	# The ledger through the game's own panels. The original popup and window
+	# over it: source_death_popup_main_test, original_ui_death_window_test.
+	original_ui = world.hud.original_main_ui_controller
+	world.hud.original_main_ui_controller = null
 	world.set_process(false)
 	world.process_mode = Node.PROCESS_MODE_DISABLED
 	world.hud.process_mode = Node.PROCESS_MODE_ALWAYS
@@ -86,11 +115,17 @@ func run() -> void:
 	await process_frame
 	check(service.slot_capacity("exp") == 5 and service.slot_capacity("item") == 5 and FileAccess.get_sha256(path) == prior_sha,"old ledger defaults slots without rewriting save bytes")
 	var record: Dictionary = {}
+	var native_record: Dictionary = {}
 	for candidate: Dictionary in world.catalog_db.get("아이템",[]):
-		var sid: String = str(candidate.get("sourceId",""))
-		var item_name: String = str(candidate.get("name",""))
-		if service.source.matches_item(candidate,sid) and bool(service.source.items[sid].IsDroppable) and not bool(service.source.items[sid].TestItem) and not world._enhancement_kind_for_record(candidate).is_empty() and int(world.catalog_item_variant_count.get(item_name,0)) == 1 and not world.inventory.has(item_name): record = candidate; break
-	check(not record.is_empty(),"source-eligible exact-ID and original localized name equipment exists")
+		var number: String = service.source.death_stat_item_id(candidate,str(candidate.get("sourceId","")))
+		if number.is_empty() or world._enhancement_kind_for_record(candidate).is_empty(): continue
+		if not bool(service.source.items[number].IsDroppable) or bool(service.source.items[number].TestItem): continue
+		native_record = candidate
+		# Equipment of an old save: the original's bare number and name.
+		record = {"name":str(service.source.item_names[number][0]),"sourceId":number,"slot":candidate.get("slot",""),"type":candidate.get("type","")}
+		break
+	check(not record.is_empty() and service.source.matches_item(record,str(record.get("sourceId",""))) and not world._enhancement_kind_for_record(record).is_empty(),"an old save's exact-ID, original-name equipment")
+	check(native_record.get("sourceId") == "m523:item:"+str(record.get("sourceId","")),"the same item as the game gives it: "+str(native_record.get("name","")))
 	var wrong_identity: Dictionary = record.duplicate(true)
 	wrong_identity["name"] = "unrelated item with the same numeric ID"
 	check(not service.source.matches_item(wrong_identity,str(wrong_identity.get("sourceId",""))),"same numeric ID with wrong name is never source eligible")
@@ -101,11 +136,14 @@ func run() -> void:
 	world.inventory[name_value] = 1; world.item_instances["900001"] = physical.duplicate(true); world.next_item_instance_id = 900002
 	service.policy.item_loss_percent = 100.0 # Explicit deterministic QA fixture.
 	service.item_loss_override = 100.0 # Also over the original Experience.DropRate.
-	var danger: Vector2 = Vector2.INF
-	world.field_map._build_entry_reach()
-	for flat: int in world.field_map.entry_cells:
-		var point: Vector2 = world.field_map.cell_to_world(Vector2i(flat%world.field_map.width,flat/world.field_map.width))
-		if not world.field_map.is_safe(point) and world.field_map.point_clear(point,4): danger = point; break
+	# The user's rule: the game's own 523 equipment is never lost on death.
+	var held: Dictionary = world.item_instances
+	var instance: Dictionary = {"name":str(native_record.name),"record":native_record.duplicate(true),"level":0}
+	world.item_instances = {"900001":instance}
+	for attempt: int in 50: check(service._select_loss().is_empty(),"523 equipment is never chosen as a loss")
+	check(not world.catalog_db.get("아이템",[]).any(func(entry: Dictionary) -> bool: return str(entry.get("sourceId","")).begins_with("m523:item:") and service.source.matches_item(entry,str(entry.sourceId))),"no 523 item is eligible for loss")
+	world.item_instances = held
+	var danger: Vector2 = unsafe_ground(world)
 	check(danger.is_finite(),"real current source-map unsafe clear foot")
 	if not danger.is_finite(): world.queue_free(); quit(1); return
 	world.player.global_position = danger
@@ -148,7 +186,9 @@ func run() -> void:
 	check(service.blocked() and world.hp == 0 and FileAccess.get_sha256(path) == death_sha,"dead reload, no replay or overwrite")
 	# A genuine writer failure must leave the dead ledger and position unchanged.
 	world.equipment_collections.test_save_writer = func(_path: String,_data: Dictionary) -> Error: return ERR_CANT_CREATE
-	check(not service.resurrect().ok and service.blocked() and world.player.global_position == danger,"failed resurrection atomic rollback")
+	# The travel to the restart village is saved before the revival: a refused
+	# save after it leaves the dead character there (runtime.resurrect).
+	check(not service.resurrect().ok and service.blocked() and world.hp == 0 and not service.state.records[0].get("revived",false) and world.field_map.is_safe(world.player.global_position),"failed resurrection stays dead, in the restart village")
 	world.equipment_collections.test_save_writer = Callable()
 	var restart: Button = world.hud.get_node("Root").find_child("Death523Restart",true,false)
 	await tap(restart)
@@ -164,14 +204,9 @@ func run() -> void:
 	world.equipment_collections.test_save_writer = Callable()
 	service.open_ui()
 	await process_frame
-	await tap(service.view.find_child("Death523_%s_exp_free" % str(entry.id),true,false))
-	await process_frame
-	check(world.hud.get_node("Root").get_node_or_null("TwilightConfirmation") != null,"real recovery confirmation opens")
-	await tap(world.hud.get_node("Root").find_child("CancelTransaction",true,false))
+	await answer(world,service.view.find_child("Death523_%s_exp_free" % str(entry.id),true,false),false)
 	check(world.experience != experience_before and service.free_remaining() == 2,"confirmation cancel keeps EXP and quota")
-	await tap(service.view.find_child("Death523_%s_exp_free" % str(entry.id),true,false))
-	await process_frame
-	await tap(world.hud.get_node("Root").find_child("ConfirmTransaction",true,false))
+	await answer(world,service.view.find_child("Death523_%s_exp_free" % str(entry.id),true,false),true)
 	check(world.experience == experience_before and service.free_remaining() == 1,"actual free recovery UI commits once")
 	check(not service.recover(q).ok and service.free_remaining() == 1,"duplicate free request rejected")
 	var item_quote: Dictionary = service.quote(str(entry.id),"item","adena")
@@ -272,14 +307,9 @@ func test_consumers(world, service, id: String) -> String:
 	world.equipment_collections.test_save_writer = Callable()
 	service.open_ui()
 	await process_frame
-	await tap(service.view.find_child("Death523_%s_exp_certificate" % id,true,false))
-	if DisplayServer.get_name() != "headless":
-		await RenderingServer.frame_post_draw
-		root.get_texture().get_image().save_png("/workspace/death523-certificate-confirm-1280.png")
-	await tap(world.hud.get_node("Root").find_child("CancelTransaction",true,false))
+	await answer(world,service.view.find_child("Death523_%s_exp_certificate" % id,true,false),false)
 	check(int(world.inventory[certificate]) == 2 and world.experience == xp,"actual certificate confirmation cancel preserves stack and EXP")
-	await tap(service.view.find_child("Death523_%s_exp_certificate" % id,true,false))
-	await tap(world.hud.get_node("Root").find_child("ConfirmTransaction",true,false))
+	await answer(world,service.view.find_child("Death523_%s_exp_certificate" % id,true,false),true)
 	check(int(world.inventory[certificate]) == 1 and world.experience == xp+lost and world.gold == gold and int(world.inventory["다이아"]) == gems and service.free_remaining() == 0,"actual certificate UI consumes one exact stack and restores100percent once")
 	var receipt: Variant = service._entry(id).get("exp_receipt")
 	var receipt_certificate: Variant = receipt.get("certificate") if receipt is Dictionary else null
@@ -296,14 +326,9 @@ func test_consumers(world, service, id: String) -> String:
 	world.equipment_collections.test_save_writer = Callable()
 	service.open_ui()
 	await process_frame
-	await tap(service.view.find_child("Death523Slot_exp",true,false))
-	if DisplayServer.get_name() != "headless":
-		await RenderingServer.frame_post_draw
-		root.get_texture().get_image().save_png("/workspace/death523-slot-confirm-1280.png")
-	await tap(world.hud.get_node("Root").find_child("CancelTransaction",true,false))
+	await answer(world,service.view.find_child("Death523Slot_exp",true,false),false)
 	check(service.slot_capacity("exp") == 5 and int(world.inventory["다이아"]) == gems,"actual slot expansion cancel preserves wallet")
-	await tap(service.view.find_child("Death523Slot_exp",true,false))
-	await tap(world.hud.get_node("Root").find_child("ConfirmTransaction",true,false))
+	await answer(world,service.view.find_child("Death523Slot_exp",true,false),true)
 	check(service.slot_capacity("exp") == 6 and service.slot_capacity("item") == 5 and int(world.inventory["다이아"]) == gems-50,"actual expansion UI commits only chosen kind and50Gem")
 	check(not service.expand_slot(slot).ok and int(world.inventory["다이아"]) == gems-50,"stale duplicate expansion cannot charge again")
 	check(service.expand_slot(service.quote_slot("item")).ok and service.slot_capacity("item") == 6 and int(world.inventory["다이아"]) == gems-100,"item expansion resolves its different native currency namespace")
@@ -323,10 +348,7 @@ func test_consumers(world, service, id: String) -> String:
 	var physical: Dictionary = world.item_instances.duplicate(true)
 	var latest: String = ""
 	for index: int in range(3):
-		world.field_map._build_entry_reach()
-		for flat: int in world.field_map.entry_cells:
-			var point: Vector2 = world.field_map.cell_to_world(Vector2i(flat%world.field_map.width,flat/world.field_map.width))
-			if not world.field_map.is_safe(point) and world.field_map.point_clear(point,4): world.player.global_position = point; break
+		world.player.global_position = unsafe_ground(world)
 		world.hp = 1
 		world._on_player_poison_tick(2)
 		check(service.resurrect().ok,"overflow fixture actual death and restart")
@@ -343,7 +365,7 @@ func test_equipped_death_stat(world, service) -> void:
 	var record: Dictionary = {}
 	for candidate: Dictionary in world.catalog_db.get("아이템",[]):
 		var sid: String = str(candidate.get("sourceId",""))
-		if candidate.get("slot","") == "ring" and service.source.matches_item(candidate,sid) and int(service.source.item_death_stats.get(sid,0)) == 3: record = candidate; break
+		if candidate.get("slot","") == "ring" and int(service.source.item_death_stats.get(service.source.death_stat_item_id(candidate,sid),0)) == 3: record = candidate; break
 	check(not record.is_empty(),"existing catalog and native ItemBonus share exact Death-stat ring identity")
 	if record.is_empty(): return
 	var equipment: Dictionary = world.equipped_items.duplicate(true)
@@ -364,10 +386,7 @@ func test_equipped_death_stat(world, service) -> void:
 	check(not service.death_stats().has("exp_reduction") and not service.death_stats().has("item_reduction"),"the worn Death-stat lowers nothing of the wearer's own loss")
 	var xp: int = world.experience
 	var expected: int = int(service.source.exp_loss(world.level,xp,world.exp_need))
-	world.field_map._build_entry_reach()
-	for flat: int in world.field_map.entry_cells:
-		var point: Vector2 = world.field_map.cell_to_world(Vector2i(flat%world.field_map.width,flat/world.field_map.width))
-		if not world.field_map.is_safe(point) and world.field_map.point_clear(point,4): world.player.global_position = point; break
+	world.player.global_position = unsafe_ground(world)
 	world.hp = 1
 	world._on_player_poison_tick(2)
 	var entry: Dictionary = service.state.records[-1]
