@@ -33,6 +33,9 @@
   "gunner_spells523_main_test": {
    "reason": "총사 523 스킬 11개의 습득·비용·확률·효과·해제를 원본 행과 실제 Main에서 확인"
   },
+  "rules523_weaponrange_main_test": {
+   "reason": "무기 기본 사거리가 원본 WeaponType.AttackRange와 같은지, 탄약·공격 종류·대미지·스킬 거리는 그대로인지, 자동 사냥이 그 거리에서 멈춰 때리고 벽 너머나 화면 밖은 때리지 않는지 실제 Main에서 확인"
+  },
   "rules523_newrules_main_test": {
    "reason": "혈맹 레이드 S등급 토벌 상자의 지급·대기·개봉과 회상의 촛불 스탯 초기화(스탯 창·가방·저장 실패·재시작)를 원본 팩의 실제 Main에서 확인"
   },
@@ -395,6 +398,9 @@
   },
   "death_stat_native_items_main_test": {
    "reason": "Needs the original pack: worn 523 gear with the original KarmaDeath stat (ItemBonus BonusType 3103) is read and does not lower the wearer's own loss on a real death (same death with and without the gear), counts once per worn item, stays capped, keeps the plain-number match, shows no 손실 방어 in the original popup, and item loss stays off with the roll forced."
+  },
+  "rules523_growth_main_test": {
+   "reason": "엘릭서 35개·스탯 50·스탯별 20개 한도, 45개까지의 확장(비용·확률·스탯 최댓값·한 번의 저장)과 레벨별 스탯 포인트를 원본 행과 실제 Main에서 확인하고, 예전 저장의 사용 횟수가 줄지 않는지 봅니다."
   },
   "event_pictures523_main_test": {
    "reason": "순간이동·막기·터치·묘비·부활 등 한 번 나오는 원본 그림이 게임의 해당 사건에서 나오는지 실제 Main에서 확인"
@@ -1026,6 +1032,9 @@
   },
   "shop_points523_main_test": {
    "reason": "아무도 살 수 없는 세 상품이 목록에 없고 실제로도 거절되는지, 구매 전에 상품·개수·총액을 한 번 더 묻고 한 번만 결제되는지, 드래곤의 다이아몬드 (각인)이 하루 3개·60레벨로 팔리고 재접속·다음 날에도 맞는지, 다이아 매입 아이템이 자동 판매에서 빠지는지, 2번 칸 지배석에 착용 표시가 나오는지 원본 창 터치로 확인한다."
+  },
+  "rules523_shoplimit_main_test": {
+   "reason": "드래곤의 용옥(원본 69682 · 195112, 1,000,000 아데나)의 구매·사용·저장과 옛 용옥 보존을 실제 Main에서 확인"
   },
   "rules523_range_main_test": {
    "reason": "변신 카드의 원본 최대 공격 거리 제한(직업별 행 포함)과 변신 무관 패시브, 자동 사냥·공격 버튼이 줄어든 거리까지 걸어가 때리는지 실제 Main에서 확인"
