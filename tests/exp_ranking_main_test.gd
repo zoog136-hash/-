@@ -128,7 +128,7 @@ func _tables() -> void:
 	var texts: Array=[]
 	for id: int in [34,24,14,4]:texts.append_array(held[id].lines)
 	check(texts==["STR +1","PVP 대미지 리덕션 +2","무게 50% 이상일 때 HP/MP 자연 회복","PVP 근거리 추가 대미지 +2","PVP 원거리 추가 대미지 +2","PVP 마법 추가 대미지 +2","무게 82% 이상일 때 공격 가능","Max HP +100"],"the original names, signs and units: "+str(texts))
-	check(held[4].unapplied==["무게 82% 이상일 때 공격 가능"] and held[14].unapplied.is_empty(),"only the 82% row has no receiver")
+	check(held.values().all(func(view: Dictionary)->bool:return view.unapplied.is_empty()) and held[4].values=={"attack_over_weight":1,"hp_flat":100},"every row has a receiver, the 82% one too: "+str(held[4].values))
 	check(source.buffs.map(func(buff: Dictionary) -> Array:return [buff.max,buff.id,buff.name])==[[10,288,"랭크 4단계"],[30,285,"랭크 3단계"],[60,282,"랭크 2단계"],[100,279,"랭크 1단계"]] and [source.class_buff.id,source.class_buff.name]==[52684,"클래스 랭크"],"RankBuffClass")
 	check(STATE.rule("exp_ranking","refresh_hour",0)==int(ROWS.row("ConstantData",52253).Value) and STATE.rule("exp_ranking","refresh_minute",0)==int(ROWS.row("ConstantData",52263).Value),"05:01")
 	var fixed: Dictionary={}
@@ -248,7 +248,7 @@ func _window(state: Object) -> void:
 	check(window._help==behind and window.is_open(),"a touched row opens nothing")
 	await _tap(window,own[0],own[1],"Panel/Btn_Slot_4")
 	if check(window.probability_scene()!=null,"a touched slot opens its text"):
-		check(_said(window,window._help.scene,window._help.out,"Nd_Help/Text_Title")=="랭크 4단계" and _said(window,window._help.scene,window._help.out,"Nd_Help/Text_Line_1")=="무게 82% 이상일 때 공격 가능 (적용되지 않음)\nMax HP +100","the original text of rank 4: "+_said(window,window._help.scene,window._help.out,"Nd_Help/Text_Line_1"))
+		check(_said(window,window._help.scene,window._help.out,"Nd_Help/Text_Title")=="랭크 4단계" and _said(window,window._help.scene,window._help.out,"Nd_Help/Text_Line_1")=="무게 82% 이상일 때 공격 가능\nMax HP +100","the original text of rank 4: "+_said(window,window._help.scene,window._help.out,"Nd_Help/Text_Line_1"))
 		await _shot("4_slot_help")
 		var held: float=window._scrolls[window._list_key].value
 		await _tap(window,window._classes[1].scene,window._classes[1].out,"Panel/Btn_Off")
@@ -360,8 +360,17 @@ func _day_passes(level: int) -> bool:
 	return published
 
 func _numbers() -> Dictionary:
-	return {"str":world._effective_attribute("STR"),"hp":world._effective_max_hp(),"reduction":int(world._pvp_stat("pvp_damage_reduction")),
+	return {"free":world.hud.character_state.get("attack_over_weight"),"str":world._effective_attribute("STR"),"hp":world._effective_max_hp(),"reduction":int(world._pvp_stat("pvp_damage_reduction")),
 		"melee":world._pvp_outgoing_bonus("melee"),"ranged":world._pvp_outgoing_bonus("ranged"),"magic":world._pvp_outgoing_bonus("magic"),"monster":world._pve_damage_after_item_buffs(1000,0.0,"melee",false)}
+
+## [attack, skill] refused with nine tenths of the published capacity carried.
+func _over_weight() -> Array:
+	var sheet: Dictionary=world.hud.character_state
+	var carried: Variant=sheet.carried_points
+	sheet.carried_points=float(sheet.carrying_capacity)*0.9
+	var out: Array=[world.over_attack_weight(),not world.skill_weight_refusal({}).is_empty()]
+	sheet.carried_points=carried
+	return out
 
 func _bonuses(state: Object) -> void:
 	var ranking: Object=state.exp_ranking
@@ -370,6 +379,7 @@ func _bonuses(state: Object) -> void:
 	check(ranking.rank("player")==0,"level 40 is outside the hundred")
 	world.level=99
 	var plain: Dictionary=_numbers()
+	check(plain.free==false and _over_weight()==[true,true],"without the bonus more than 82% of the weight refuses attacks and skills")
 	var live: String=ranking.board()[0]
 	var other: String=state.state.roster.keys()[23]
 	world.ai_users._populate_pending=false
@@ -384,6 +394,7 @@ func _bonuses(state: Object) -> void:
 	check(ranked.str==plain.str+2 and ranked.hp>=plain.hp+100 and ranked.reduction==plain.reduction+4,"STR +1 twice, Max HP +100, PVP 대미지 리덕션 +2 twice: %s -> %s" % [str(plain),str(ranked)])
 	check(ranked.melee==plain.melee+2 and ranked.ranged==plain.ranged+2 and ranked.magic==plain.magic+2 and ranked.monster==plain.monster,"PVP 추가 대미지 +2 of each kind, nothing against monsters")
 	check(world.ai_users.state.ranking.buff_value("player","hpmp_regen_over_weight")==1,"half the weight no longer stops the recovery (exp_ranking_test has the rules)")
+	check(ranked.free==true and _over_weight()==[false,false],"rank 10 attacks and casts above 82% of the weight, from the publish of the refresh")
 	var info_rows: Dictionary=world.hud.passive_buff_rows()
 	check(info_rows.has("exp_rank_288") and info_rows.has("exp_rank_52684") and not info_rows.has("exp_rank_279"),"the effect row holds 랭크 4단계 and 클래스 랭크")
 	world.hud.open_buff_info("exp_rank_288")
@@ -391,7 +402,7 @@ func _bonuses(state: Object) -> void:
 	var info: Object=world.hud.original_main_ui_controller.feature_window("buff_info")
 	if check(info!=null and info.is_open() and "exp_rank_288" in info._shown_keys and "exp_rank_52684" in info._shown_keys and int(info.last_result.filled.icons)==int(info.last_result.filled.rows),"the 버프 정보 window lists them with their pictures: "+str(info.last_result.get("filled") if info!=null else null)):
 		var text: String=info._effect_description(info_rows.exp_rank_288)
-		check(text.contains("STR +1") and text.contains("Max HP +100") and text.contains("무게 82% 이상일 때 공격 가능 (적용되지 않음)") and text.contains("랭킹 1~10위에게 제공되는 혜택"),"their lines and the original text: "+text)
+		check(text.contains("STR +1") and text.contains("Max HP +100") and text.contains("무게 82% 이상일 때 공격 가능") and not text.contains("적용되지 않음") and text.contains("랭킹 1~10위에게 제공되는 혜택"),"their lines and the original text: "+text)
 		await _shot("9_buff_info")
 		info.close()
 	world.hud.call("_close_workspace")
@@ -405,6 +416,7 @@ func _bonuses(state: Object) -> void:
 	check(world.hp<=world._effective_max_hp(),"HP is not above the smaller Max HP")
 	world.level=99
 	check(_numbers()==plain and not world.hud.passive_buff_rows().has("exp_rank_288"),"every bonus is gone again: %s" % str(_numbers()))
+	check(_over_weight()==[true,true],"and the weight refuses attacks and skills again")
 	state.now_override-=DAY*3
 	world.ai_users.tick(1.0)
 	check(ranking.version==version+1 and ranking.rank("player")==0,"a clock set back refreshes nothing")
@@ -467,7 +479,7 @@ func _boots(state: Object) -> void:
 		var now: Object=world.ai_users.state.exp_ranking
 		check(world.level==99 and world.ai_users.state.state.roster.size()==24,"the %s save opens" % kind)
 		if kind=="same":
-			check(JSON.parse_string(JSON.stringify(now.order))==order and now.rank("player")==1 and world.hud.passive_buff_rows().has("exp_rank_288") and world.hp==hp,"the ranks, the bonuses and the full HP are back: %d %d" % [world.hp,hp])
+			check(JSON.parse_string(JSON.stringify(now.order))==order and now.rank("player")==1 and world.hud.passive_buff_rows().has("exp_rank_288") and _over_weight()==[false,false] and world.hp==hp,"the ranks, the bonuses and the full HP are back: %d %d" % [world.hp,hp])
 		else:check(now.board().is_empty() and now.buff_value("player","hp_flat")==0,"without a ranking until the next refresh")
 
 func _without_scenes() -> void:

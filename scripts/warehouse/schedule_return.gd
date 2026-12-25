@@ -48,6 +48,7 @@ extends RefCounted
 ## (inventory_maintenance.gd in the game, a fixture in tests), so the steps
 ## below are the whole policy.
 const SOURCE = preload("res://scripts/resources/current523_definition_rows.gd")
+const WEIGHT_PENALTY = preload("res://scripts/combat/weight_penalty523.gd")
 const MODE: String = "original_auto_schedule_return_v1"
 ## [ConstantData ID, expected original Name]. Values are read at runtime.
 const RETURN_SCROLL: Array = [51612,"PowerSavingModeReturnScrollItemClassID"]
@@ -577,8 +578,15 @@ func try_return(schedule: Dictionary) -> bool:
 	# used up (the host counts hunted time on the game calendar).
 	if feature(definitions,"time") and _time_left(definitions) == 0:
 		return _return(schedule,definitions,RETURN_TIME_EXPIRED)
-	# CancelByOverWeight: the original only cancels on weight; it never returns.
-	if host.schedule_overweight(): return _cancel(schedule,definitions,CANCEL_OVER_WEIGHT)
+	# CancelByOverWeight: no attack or spell above the original weight limit.
+	# With 자동 보관 / 자동 판매 on and something to store or sell, the run goes
+	# to town for it first (TWILIGHT; the original table has only the cancel).
+	if host.schedule_overweight(true):
+		if host.schedule_stock_pending(schedule):
+			var acted: bool = _return(schedule,definitions,RETURN_FULL,CANCEL_OVER_WEIGHT)
+			if acted and not paused: host.schedule_message(WEIGHT_PENALTY.unable_text())
+			return acted
+		return _cancel(schedule,definitions,CANCEL_OVER_WEIGHT)
 	# ReturnByLackItems: with 자동 구매 on, a registered item's count reaching 0
 	# returns (town → 자동 구매 → 사냥터 재입장).
 	if schedule.get("buy",false) and feature(definitions,"buy"):
@@ -712,6 +720,8 @@ func advance(schedule: Dictionary) -> bool:
 		# A full bag of which nothing was stored or sold would only return again.
 		if _stocked_nothing and str(schedule.get("report","")) == RETURN_FULL and feature(definitions,"full") and int(host.schedule_occupied_slots()) >= int(definitions.slot_capacity):
 			return _cancel(schedule,definitions,CANCEL_FULL)
+		# Still too heavy after storing and selling: the field would only end it.
+		if host.schedule_overweight(): return _cancel(schedule,definitions,CANCEL_OVER_WEIGHT)
 		# No potion and nothing left to buy: stop here, not back in the field.
 		if _lacks_potion(definitions) and not _buy_pending(schedule,definitions): return _cancel(schedule,definitions,CANCEL_LACK_POTION)
 		# TWILIGHT 근사 (원본 규칙 미해석): with 자동 귀환 on, re-entry waits in

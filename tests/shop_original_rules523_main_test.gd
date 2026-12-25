@@ -148,11 +148,11 @@ func weight_main() -> void:
 	var old_revision: int=auto._bag_revision
 	for tick: int in range(60):
 		if auto.schedule_occupied_slots()!=occupied:check(false,"idle schedule slot reuse")
-	check(auto._bag_revision==old_revision and auto._bag_weight==world._inventory_weight_units(),"unchanged AUTO observation retained")
+	check(auto._bag_revision==old_revision and auto._bag_slots==auto._occupied_slots(),"unchanged AUTO observation retained")
 	world.inventory[key]-=1
 	world.mark_ownership_changed()
 	auto.schedule_occupied_slots()
-	check(auto._bag_revision>old_revision and auto._bag_weight==world._inventory_weight_units(),"same-size debit invalidates AUTO observation")
+	check(auto._bag_revision>old_revision and auto._bag_slots==auto._occupied_slots(),"same-size debit invalidates AUTO observation")
 	var original_shop: RefCounted=world.source_shop
 	var previous_gold: int=world.gold
 	var fixture:=GoodsRuntime.new()

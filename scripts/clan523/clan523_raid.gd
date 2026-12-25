@@ -18,17 +18,20 @@ extends RefCounted
 ##    come to fight it.
 ##  - The ranking is between the server's clans; the local clan is the only
 ##    one, so a clear inside TimeLimit earns the Rank 1 reward and the grade S
-##    box at once. The box comes once a week per raid, as the original grade
-##    reward (UIStaticTextData_Korean CLANRAID_ALL\LABEL_EVENT,
-##    HELPPOPUP_CLANRAID\ND\ND_REWARD\LABEL_1: mailed every Monday 05:05, the
-##    raids start again at 05:10). The Rank 1 emblem comes with every clear;
-##    the original mails it once a week too.
+##    box at once. The original mails both every Monday 05:05 and starts the
+##    raids again at 05:10 (UIStaticTextData_Korean CLANRAID_ALL\LABEL_EVENT,
+##    HELPPOPUP_CLANRAID\ND\ND_REWARD\LABEL_1).
+##  - Each raid is cleared once a week by one of the account's characters
+##    (user decision 2026-12-25, clan523_raid_account.gd); a raid that failed
+##    or was given up can be started again for its keys. So the emblem and the
+##    box come once a week per raid as well.
 ##  - The original HP is sized for a 50-member clan: AI members hit it for
 ##    max HP / clan_society.raid_member_hits_to_kill each.
 const SOURCE = preload("res://scripts/resources/current523_definition_rows.gd")
 const Clan = preload("res://scripts/clan523/clan523.gd")
 const STACK = preload("res://scripts/loot/current523_native_stack.gd")
 const ORIM_VIEW = preload("res://scripts/orim523/orim523_actor_view.gd")
+const ACCOUNT = preload("res://scripts/clan523/clan523_raid_account.gd")
 const RETRY_MSEC := 30000
 ## The raids start again on Monday 05:10: ClanRaidPolicy
 ## Clanraid_Open_Block_After_Reset (600 s) after the 05:00 day boundary. The
@@ -147,6 +150,11 @@ func clan() -> Object:
 	var w: Node = world()
 	return w.get("clan523") if w != null else null
 
+## The record all characters of the account share (clan523_raid_account.gd).
+func account() -> ACCOUNT:
+	var w: Node = world()
+	return w.get("clan_raid_account") as ACCOUNT if w != null else null
+
 func now() -> int:
 	return service.state.now()
 
@@ -200,6 +208,11 @@ func _quote(raid_id: int, counts: Dictionary) -> Dictionary:
 	if raid.is_empty(): return {"ok":false,"reason":"레이드 없음"}
 	if not str(raid.held).is_empty(): return {"ok":false,"reason":str(raid.held)}
 	if not active().is_empty(): return {"ok":false,"reason":"이미 혈맹 레이드가 진행 중입니다"}
+	var shared: ACCOUNT = account()
+	if shared != null:
+		if cleared_this_week(raid_id): return {"ok":false,"cleared":true,"reason":cleared_text(raid_id)}
+		var left: int = shared.running_left(now())
+		if left > 0: return {"ok":false,"busy":true,"reason":"%s · 남은 시간 %s" % [_error_text(30908,"계정 내 레이드에 도전중인 캐릭터가 있어서 입장할 수 없습니다."),_clock_text(left)]}
 	if int(c.level()) < int(raid.min_level): return {"ok":false,"reason":"혈맹 레벨 %d 필요 · 현재 %d" % [int(raid.min_level), int(c.level())]}
 	var w: Node = world()
 	if w == null or not service.hunting_field(): return {"ok":false,"reason":"사냥터에서만 시작할 수 있습니다"}
@@ -233,8 +246,12 @@ func start(raid_id: int) -> Dictionary:
 	var next_record: Dictionary = record().duplicate(true)
 	next_record.active = {"id":raid_id,"started":now(),"deadline":now() + int(raid.time_limit)}
 	c.state["raid"] = next_record
+	var shared: ACCOUNT = account()
+	var shared_before: Dictionary = shared.export_state() if shared != null else {}
+	if shared != null: shared.begin(raid_id, int(next_record.active.started), int(next_record.active.deadline))
 	if w._save_game(true, debit.overrides) != OK:
 		c.state = previous
+		if shared != null: shared.import_state(shared_before)
 		return {"ok":false,"reason":"저장 실패 · 열쇠 보존"}
 	w.inventory = debit.overrides.inventory
 	w.item_instances = debit.overrides.item_instances
@@ -327,6 +344,31 @@ static func week_key(unix_time: int) -> int:
 	var day: int=Clan.day_key(unix_time-WEEK_DELAY)
 	return day-posmod(day+3,7) # day 0 (1970-01-01) is a Thursday
 
+## The moment (unix time) the raid week after this one starts.
+static func next_week_at(unix_time: int) -> int:
+	return _week_at(week_key(unix_time)+7)
+
+## The moment a raid week starts. A day number starts at 05:00 Korea time, 4
+## hours before its UTC midnight.
+static func _week_at(week: int) -> int:
+	return week*86400-4*3600+WEEK_DELAY
+
+## This account has cleared the raid in the current raid week.
+func cleared_this_week(raid_id: int) -> bool:
+	var shared: ACCOUNT=account()
+	return shared!=null and shared.cleared(raid_id,week_key(now()))
+
+## The original refusal, with the moment the raid opens again: the week after
+## the clear, also when the clock was ahead at the clear.
+func cleared_text(raid_id: int) -> String:
+	var week: int=maxi(week_key(now()),int(account().weeks.get(str(raid_id),0)))
+	var opens: Dictionary=Time.get_datetime_dict_from_unix_time(_week_at(week+7)+9*3600)
+	return "%s · %d월 %d일(월) %02d:%02d 초기화" % [_error_text(15693,"이미 클리어한 레이드입니다. 다음 주에 다시 이용해주세요."),int(opens.month),int(opens.day),int(opens.hour),int(opens.minute)]
+
+static func _error_text(id: int, fallback: String) -> String:
+	var text: String=str(SOURCE.row("UIErrorTextData_Korean",id).get("Description","")).strip_edges()
+	return text if not text.is_empty() else fallback
+
 ## This week's box of the raid is given or owed. raid.box_weeks keeps the week
 ## of the last box; a clock set back stays before it and gives no other.
 func _box_taken(raid: Dictionary, at: int) -> bool:
@@ -386,6 +428,12 @@ func _finish(cleared: bool, why: String, completed_at: int = -1) -> Dictionary:
 	var w: Node = world()
 	if c == null or w == null or run.is_empty() or (cleared and raid.is_empty()): return {"ok":false}
 	if completed_at<0:completed_at=now()
+	var shared: ACCOUNT = account()
+	var shared_before: Dictionary = shared.export_state() if shared != null else {}
+	# Two raids of the account can only run at once in a save from before
+	# 2026-12-25: the second clear of the week counts for nothing.
+	if cleared and shared != null and shared.cleared(int(raid.id),week_key(completed_at)):
+		cleared = false; why = _error_text(30898,"계정 내 해당 레이드의 클리어 기록이 있어 입장할 수 없습니다.")
 	var next_record: Dictionary = record().duplicate(true)
 	next_record.erase("active")
 	var message: String
@@ -422,8 +470,12 @@ func _finish(cleared: bool, why: String, completed_at: int = -1) -> Dictionary:
 		message = "혈맹 레이드 '%s' 실패 · %s" % [str(raid.get("name","")), why]
 	var previous: Dictionary = c.state.duplicate(true)
 	c.state["raid"] = next_record
+	if shared != null:
+		shared.end(run)
+		if cleared: shared.weeks[str(int(raid.id))] = week_key(completed_at)
 	if w._save_game(true, overrides) != OK:
 		c.state = previous
+		if shared != null: shared.import_state(shared_before)
 		_retry_run=active()
 		if _retry_result.is_empty() and w.hud != null:w.hud.show_message("혈맹 레이드 결과 저장 실패 · 다시 시도합니다")
 		_retry_result={"cleared":cleared,"why":why,"at":completed_at}
@@ -498,7 +550,7 @@ func snapshot() -> Dictionary:
 		var q: Dictionary = _quote(int(raid.id),counts) if c != null and c.has_clan() else {"ok":false,"reason":"혈맹이 없습니다"}
 		rows.append({"id":int(raid.id),"name":str(raid.name),"grade":str(raid.grade),"min_level":int(raid.min_level),"cost":int(raid.cost),
 			"cost_name":str(raid.cost_name),"have":int(counts[cost_id]),"pending":_pending_count(raid),"time_limit":int(raid.get("time_limit",0)),
-			"boss_hp":int(raid.get("boss",{}).get("hp",0)),"rewards":raid.rewards,"grade_box":raid.get("grade_box",{}),"box_notice":_box_notice(raid,now()),"held":str(raid.held),"ready":q.ok,"reason":str(q.get("reason","")),
+			"boss_hp":int(raid.get("boss",{}).get("hp",0)),"rewards":raid.rewards,"grade_box":raid.get("grade_box",{}),"cleared":cleared_this_week(int(raid.id)),"box_notice":"" if cleared_this_week(int(raid.id)) else _box_notice(raid,now()),"held":str(raid.held),"ready":q.ok,"reason":str(q.get("reason","")),
 			"clears":int(record().get("clears",{}).get(str(int(raid.id)),0)),"best":int(record().get("best",{}).get(str(int(raid.id)),-1))})
 	var result: Dictionary=status()
 	result.merge({"ok":data.get("ok",false),"problem":str(data.get("problem","")),"raids":rows})

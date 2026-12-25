@@ -1,5 +1,6 @@
 extends SceneTree
 const RESOLVE = preload("res://scripts/combat/physical_resolution.gd")
+const MAGIC = preload("res://scripts/combat/magic_resistance523.gd")
 var issues: Array[String] = []
 
 func _initialize() -> void:
@@ -38,6 +39,11 @@ func _run() -> void:
 	_check(damage == 90,"incoming raw 100 with reduction 8+2 -> 90")
 	_check(RESOLVE.physical_hit_chance(100,-70,10) < RESOLVE.physical_hit_chance(100,-10,10),"AC affects hit chance, not damage")
 	_check(damage == 90,"changing only AC must not double-deduct attack damage")
+	# A monster's magic damage by the target's MR: x 100/(100+MR), full stop at 160.
+	for row: Array in [[-10,1.0],[0,1.0],[50,2.0/3.0],[100,0.5],[150,0.4],[160,100.0/260.0],[200,100.0/260.0],[1000,100.0/260.0]]:
+		_check(is_equal_approx(MAGIC.share(row[0],100.0,160.0),row[1]),"magic damage left at MR %d" % row[0])
+	_check(MAGIC.share(100,0.0,160.0) == 1.0,"without the original constant nothing is reduced")
+	_check(MAGIC.taken(1,500) == 1 and MAGIC.taken(0,100) == 0,"a landed hit keeps at least 1, no damage stays none")
 	print("COMBAT_RESOLUTION_RESULT ", JSON.stringify({"checks":compared, "failures":issues}))
 	if issues.is_empty():
 		print("COMBAT_RESOLUTION_OK: %d exact formula comparisons, separate AC/MR hit and one reduction stage" % compared)

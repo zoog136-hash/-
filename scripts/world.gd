@@ -116,6 +116,7 @@ const ITEM_OPTIONS = preload("res://scripts/item_options.gd")
 const ITEM_WEIGHT_INDEX = preload("res://scripts/loot/item_weight_index523.gd")
 const ITEM_CATALOG_LOOKUP = preload("res://scripts/catalog_item_lookup.gd")
 const PHYSICAL_RESOLUTION = preload("res://scripts/combat/physical_resolution.gd")
+const MAGIC_RESISTANCE = preload("res://scripts/combat/magic_resistance523.gd")
 const CLASS_CAPS = preload("res://scripts/combat/original_class_caps523.gd")
 const HUNT_EXPERIENCE = preload("res://scripts/combat/hunt_experience523.gd")
 const EVENT_PICTURES = preload("res://scripts/animation/event_pictures523.gd")
@@ -149,6 +150,8 @@ const EMBLEM523 = preload("res://scripts/emblem523/emblem523.gd")
 var emblem523 = EMBLEM523.new()
 const CLAN523 = preload("res://scripts/clan523/clan523.gd")
 var clan523 = CLAN523.new()
+const CLAN_RAID_ACCOUNT = preload("res://scripts/clan523/clan523_raid_account.gd")
+var clan_raid_account = CLAN_RAID_ACCOUNT.new()
 ## TWILIGHT AI 유저 · PvP · 적대 (사용자 결정 2026-12-07, docs/ai_users.md).
 const AI_USERS = preload("res://scripts/ai_users/ai_user_service.gd")
 const AI_USER_STATE = preload("res://scripts/ai_users/ai_user_state.gd")
@@ -337,6 +340,7 @@ const PATCH523_EQUIPMENT = preload("res://scripts/crafting/patch523_rules.gd")
 var patch523_equipment = PATCH523_EQUIPMENT.new()
 const PATCH523_ITEM_USE = preload("res://scripts/crafting/patch523_item_use.gd")
 const POLYMORPH_WEAPON_LIMIT = preload("res://scripts/cards/polymorph_weapon_limit523.gd")
+const WEIGHT_PENALTY = preload("res://scripts/combat/weight_penalty523.gd")
 ## The equipped form's original attack-range cap (MaxAttackRange).
 var transform_range_limit := preload("res://scripts/cards/transform_range_limit523.gd").new(self)
 const PATCH523_SEAL_ACTIONS = preload("res://scripts/crafting/patch523_seal_actions.gd")
@@ -2422,14 +2426,27 @@ func _carrying_capacity_uncached() -> int:
 	var skill_capacity := int(original_skills.stat("weight")) if original_skills != null else 0
 	return skill_capacity + ITEM_OPTIONS.carrying_capacity(_effective_attribute("CON")) + _catalog_stat_sum("weightBonus") + int(_equipment_inven_sum("weightBonus")) + _enhancement_stat_for_slots(EQUIPMENT_SLOT_ORDER, "capacity") + _equipped_bless_bonus("capacity") + _active_item_buff_total("carry")
 
-func _inventory_encumbrance_multiplier() -> float:
-	if _stat_memo_depth == 0: return _read_in_stat_scope(_inventory_encumbrance_multiplier_uncached)
-	var memo_key: String = "encumbrance"
-	if not _stat_memo.has(memo_key): _stat_memo[memo_key] = _inventory_encumbrance_multiplier_uncached()
-	return _stat_memo[memo_key]
+## The original 82% weight penalty (weight_penalty523): from the published
+## sheet, no bag sum here.
+func over_attack_weight() -> bool:
+	return hud != null and WEIGHT_PENALTY.unable(hud.character_state)
 
-func _inventory_encumbrance_multiplier_uncached() -> float:
-	return ITEM_OPTIONS.encumbrance_multiplier(_inventory_weight_units(), _carrying_capacity()*carried_weight.scale)
+## Why the weight refuses a spell cast ("" = allowed).
+func skill_weight_refusal(skill: Dictionary) -> String:
+	return WEIGHT_PENALTY.TEXT.original(WEIGHT_PENALTY.SPELL) if over_attack_weight() and not WEIGHT_PENALTY.ignores_weight(self, skill) else ""
+
+## AUTO acts on the penalty only after this long, so that an ended 디크리즈
+## 웨이트 on an AUTO slot is cast again first (0.8 s buff pass, cooldowns).
+const AUTO_OVER_WEIGHT_WAIT_MS: int = 2000
+var _auto_over_weight_since_ms: int = -1
+
+func auto_over_weight(now_ms: int = -1) -> bool:
+	if not over_attack_weight():
+		_auto_over_weight_since_ms = -1
+		return false
+	var now: int = Time.get_ticks_msec() if now_ms < 0 else now_ms
+	if _auto_over_weight_since_ms < 0: _auto_over_weight_since_ms = now
+	return now - _auto_over_weight_since_ms >= AUTO_OVER_WEIGHT_WAIT_MS
 
 # Blessing is attached to one item_instances ID, not to a shared item name.
 # Only the exact equipped physical item contributes its blessing; never patch
@@ -4032,6 +4049,9 @@ func _cast_bleed_from_hud() -> void:
 func _cast_combat_skill_from_hud(skill_id: String) -> void:
 	if death_recovery.blocked(): return
 	if skill_id != "attack" and (_skill_zone_blocked(true) or patch523_npc_spells.blocks("CannotCastSkill")): return
+	if skill_id != "attack" and over_attack_weight():
+		hud.show_message(WEIGHT_PENALTY.TEXT.original(WEIGHT_PENALTY.SPELL))
+		return
 	match skill_id:
 		"attack":
 			_attack()
@@ -4071,6 +4091,10 @@ func _attack(automatic_acquisition: bool = false) -> void:
 	var weapon: Dictionary = _equipped_weapon_record()
 	var source_weapon: Dictionary = preload("res://scripts/loot/patch523_ammo.gd").weapon_type(weapon)
 	var attack_kind: String = _attack_kind_for_weapon(weapon,source_weapon)
+	if over_attack_weight():
+		hud.show_message(WEIGHT_PENALTY.TEXT.original(WEIGHT_PENALTY.RANGED_ATTACK if attack_kind == "ranged" else WEIGHT_PENALTY.ATTACK))
+		auto_attack_timer = 1.0
+		return
 	var target: TwilightMonster = selected_monster
 	var target_usable: bool = is_instance_valid(target) and not target.dead
 	if target_usable and automatic_acquisition: target_usable = target.permits_auto_selection()
@@ -4388,6 +4412,17 @@ func _run_auto_hunt(now_ms: int = -1) -> void:
 		_cancel_auto_roam()
 		return
 	auto_stage = FRAME_HITCH.detail_next("auto.maintenance", auto_stage)
+	# Over the 82% weight AUTO can do nothing. A running schedule stores, sells
+	# or ends above; AUTO alone stops with the reason.
+	if over_attack_weight():
+		_cancel_auto_roam()
+		player.clear_click_path()
+		if auto_over_weight(now_ms) and not inventory_automation.maintenance.schedule_handles_weight():
+			player.set_auto_enabled(false)
+			hud.show_message(WEIGHT_PENALTY.TEXT.original(WEIGHT_PENALTY.ATTACK))
+			hud.append_log("AUTO 중지 · " + WEIGHT_PENALTY.unable_text())
+		return
+	_auto_over_weight_since_ms = -1
 	var picked: bool = _run_auto_ground_pickup()
 	auto_stage = FRAME_HITCH.detail_next("auto.pickup", auto_stage)
 	if picked:
@@ -5583,10 +5618,6 @@ func _refresh_inventory_hud(refresh_bag: bool = false, blessing_charge: bool = f
 	var carried_points: float = float(weight_units) / carried_weight.scale
 	var capacity: int = _carrying_capacity()
 	_stat_memo_end()
-	var encumbrance: float = ITEM_OPTIONS.encumbrance_multiplier(weight_units, capacity*carried_weight.scale)
-	# Carried weight feeds the encumbrance movement multiplier; the bag changes
-	# nothing else of the speeds (I09), so the same multiplier needs no refresh.
-	if encumbrance != _speed_encumbrance: _refresh_speed_modifiers()
 	# 설정 > 알림 > 무게 알림 설정.
 	var weight_warning: String = OPTION_WARNINGS.weight(weight, capacity)
 	if not weight_warning.is_empty(): hud.show_message(weight_warning)
@@ -5596,7 +5627,7 @@ func _refresh_inventory_hud(refresh_bag: bool = false, blessing_charge: bool = f
 	var counted_name: String = ""
 	if state is Dictionary:
 		var updates: Dictionary = {"inventory_weight":weight, "current_weight":weight, "carried_points":carried_points, "carrying_capacity":capacity,
-			"max_weight":capacity, "encumbrance_multiplier":encumbrance,
+			"max_weight":capacity,
 			"item_instances":item_instances}
 		var ammo_key: String=str(state.get("weapon_ammo",""))
 		if not ammo_key.is_empty():updates["weapon_ammo_count"]=int(inventory.get(ammo_key,0))
@@ -6107,6 +6138,10 @@ func _resolve_player_hit(attacker: TwilightMonster, damage_value: int, attack_ty
 	var critical: bool = rng.randf() < critical_chance
 	var contextual_damage: int=maxi(1,damage_value+int(original_skills.status.modifier(attacker,"source_"+normalized_type+"_damage") if original_skills!=null else 0)+growth.guardian_combat.npc_damage_delta(attacker,normalized_type))
 	var incoming_damage: int = _critical_damage(contextual_damage) if critical else contextual_damage
+	# Before every other reduction and shield. guard_attack: a
+	# spell whose original SpellAttackType is Melee or Range is not magic here.
+	if normalized_type == "magic" and guard_attack == "magic" and not attacker_is_pc and not patch523_npc_spells.ignores_mr(original_spell):
+		incoming_damage = MAGIC_RESISTANCE.taken(incoming_damage, _effective_mr())
 	_ph = FRAME_HITCH.detail_next("pchit.critical", _ph)
 	var reduced: int = maxi(1, incoming_damage - _protection_title_reduction()) if normalized_type == "magic" else _physical_damage_after_reduction(incoming_damage)
 	# Original equipment RangeDamageReduction (Value, shown as is): flat, ranged
@@ -7312,8 +7347,9 @@ func _tick_item_buffs(delta: float, publish: bool = true) -> ItemBuffTick:
 			if ticks > 0:
 				var previous_mp: int = mp
 				var previous_hp: int = hp
-				mp = mini(_effective_max_mp(), mp + maxi(0, int(buff.get("mp_regen_tick", 0))) * ticks)
-				hp = mini(_effective_max_hp(), hp + maxi(0, int(buff.get("hp_regen_tick", 0))) * ticks)
+				# RegenMP / RegenHP rows: the 50% weight limit of every other source.
+				mp = mini(_effective_max_mp(), mp + REGEN_WEIGHT523.paid(self, maxi(0, int(buff.get("mp_regen_tick", 0))) * ticks, 0, true))
+				hp = mini(_effective_max_hp(), hp + REGEN_WEIGHT523.paid(self, maxi(0, int(buff.get("hp_regen_tick", 0))) * ticks, 0, false))
 				if (hp != previous_hp or mp != previous_mp) and change == ItemBuffTick.NONE: change = ItemBuffTick.VITALS
 		buff["remaining"] = maxf(0.0, remaining_before - delta)
 		# 원본 IsAbsoluteTimeBuff: real time, also while the game was closed.
@@ -9626,9 +9662,13 @@ func _npc_teleport_requested(map_id: String) -> void:
 
 
 func _warehouse_physical_deposit_blocked(entry: Dictionary) -> bool:
-	return _warehouse_record_deposit_blocked(entry.get("record"))
+	return _warehouse_record_deposit_blocked(entry.get("record"), int(entry.get("level",0)))
 
-func _warehouse_record_deposit_blocked(record: Variant) -> bool:
+const STORABLE_GATE = preload("res://scripts/warehouse/original_storable_gate.gd")
+
+## `level`: the enhancement of the physical item; some gear may be stored from
+## an original level on (original_storable_gate.from_level).
+func _warehouse_record_deposit_blocked(record: Variant, level: int = 0) -> bool:
 	if not record is Dictionary: return false
 	var item_id: int = 0
 	if record.get("source_m_native_item") == true:
@@ -9638,8 +9678,10 @@ func _warehouse_record_deposit_blocked(record: Variant) -> bool:
 	else:
 		# An original wallet record names its ItemClass in
 		# source_wallet_item_class_id; same original IsStorable gate.
-		return preload("res://scripts/warehouse/original_storable_gate.gd").deposit_blocked(record, func(id: int) -> Dictionary: return CURRENT523_DEFINITION_ROWS.row("ItemClass",id))
-	return item_id > 0 and CURRENT523_DEFINITION_ROWS.row("ItemClass",item_id).get("IsStorable") == false
+		return STORABLE_GATE.deposit_blocked(record, func(id: int) -> Dictionary: return CURRENT523_DEFINITION_ROWS.row("ItemClass",id))
+	if item_id <= 0 or CURRENT523_DEFINITION_ROWS.row("ItemClass",item_id).get("IsStorable") != false: return false
+	var from_level: int = STORABLE_GATE.from_level(item_id)
+	return from_level < 0 or level < from_level
 
 ## Why the warehouse does not take or give this row, or "". The single transfer
 ## and 모두 맡기기/찾기 (warehouse_batch.gd) both ask here.
@@ -9657,8 +9699,9 @@ func _warehouse_refusal(item_name: String, direction: String, instance_id: Strin
 	if item_name == "아데나" or item_name.is_empty() or (direction == "deposit" and item_name in inventory_automation.maintenance.WALLET_ONLY):
 		return "이 아이템은 창고에 보관할 수 없습니다"
 	var record: Dictionary = _warehouse_row_record(item_name,direction,instance_id)
-	if direction == "deposit" and _warehouse_record_deposit_blocked(record):
-		return "창고 보관이 제한된 아이템입니다"
+	if direction == "deposit" and _warehouse_record_deposit_blocked(record, int(held.get("level",0))):
+		var from_level: int = STORABLE_GATE.from_level(int(record.get("source_item_class_id",0)))
+		return "창고 보관이 제한된 아이템입니다" if from_level < 0 else "+%d부터 창고에 보관할 수 있습니다" % from_level
 	if direction == "deposit" and record.has("growth96_item_id") and not bool(record.get("storable",false)):
 		return "원본 성장 보상은 창고 보관이 제한되어 있습니다"
 	if record.get("monsterbook_source_item",false) and not record.get("storable",false):
@@ -10036,6 +10079,7 @@ func _return_to_spawn() -> void:
 
 func _on_auto_toggled(enabled: bool) -> void:
 	inventory_automation.maintenance.mode_changed(enabled)
+	_auto_over_weight_since_ms = -1
 	loot_pickup.cancel()
 	hud.set_auto(enabled)
 	_auto_target_was_explicit = false
@@ -10183,7 +10227,6 @@ func _try_publish_skill_material_hud() -> bool:
 	var exact: int = _inventory_weight_units()
 	var weight: int = carried_weight.points(exact)
 	var capacity: int = int(previous.carrying_capacity)
-	if ITEM_OPTIONS.encumbrance_multiplier(exact, capacity*carried_weight.scale) != _speed_encumbrance: return false
 	# Grail possession and timed rewards can affect stats independently of a
 	# skill buff. Retain their existing rebuild and fall back if its totals move.
 	var old_bonuses: Dictionary = unconfirmed523.totals.duplicate()
@@ -10243,7 +10286,7 @@ func _try_publish_speed_buff_hud(debited: bool) -> bool:
 	if debited:
 		var weight: int = _inventory_total_weight()
 		updates.merge({"inventory_weight":weight, "current_weight":weight,"carried_points":float(_inventory_weight_units())/carried_weight.scale,
-			"encumbrance_multiplier":_inventory_encumbrance_multiplier(), "item_instances":item_instances})
+			"item_instances":item_instances})
 		if not bag.publish_counted_debit(state, updates, inventory, change):
 			_stat_memo_end()
 			return false
@@ -10358,7 +10401,6 @@ func _try_publish_bag_change_hud() -> bool:
 	var exact: int = _inventory_weight_units()
 	var weight: int = carried_weight.points(exact)
 	var capacity: int = int(previous.carrying_capacity)
-	if ITEM_OPTIONS.encumbrance_multiplier(exact, capacity*carried_weight.scale) != _speed_encumbrance: return false
 	var state: Dictionary = previous.duplicate()
 	state.merge({"hp":hp, "mp":mp, "gold":gold, "inventory_weight":weight, "current_weight":weight, "carried_points":float(exact)/carried_weight.scale,
 		"item_instances":item_instances, "enhancement_levels":enhancement_levels, "item_locks":ui_preferences.get("item_locks",{})}, true)
@@ -11205,6 +11247,7 @@ func _save_game(quiet: bool, collection_override: Dictionary = {}, movement_over
 		ROUTINE523.SAVE_KEY: routines.export_state(),
 		EMBLEM523.SAVE_KEY: emblem523.export_state(),
 		CLAN523.SAVE_KEY: SAVE_SNAPSHOT.capture(owned_save_fields,CLAN523.SAVE_KEY,clan523.export_state()),
+		CLAN_RAID_ACCOUNT.SAVE_KEY: SAVE_SNAPSHOT.capture(owned_save_fields,CLAN_RAID_ACCOUNT.SAVE_KEY,clan_raid_account.export_state()),
 		AI_USER_STATE.SAVE_KEY: SAVE_SNAPSHOT.capture(owned_save_fields,AI_USER_STATE.SAVE_KEY,ai_users.export_state()),
 		CONTENT523.SAVE_KEY: SAVE_SNAPSHOT.capture(owned_save_fields,CONTENT523.SAVE_KEY,content523.export_state()),
 		CARD_SWAP523.SAVE_KEY: card_swap523.export_state(),
@@ -12015,6 +12058,7 @@ func _load_game_steps(quiet: bool, boot_frames: bool) -> void:
 	routines.import_state(data.get(ROUTINE523.SAVE_KEY, {}))
 	emblem523.import_state(data.get(EMBLEM523.SAVE_KEY, {}))
 	clan523.import_state(data.get(CLAN523.SAVE_KEY, {}))
+	clan_raid_account.import_state(data[CLAN_RAID_ACCOUNT.SAVE_KEY] if data.has(CLAN_RAID_ACCOUNT.SAVE_KEY) else CLAN_RAID_ACCOUNT.from_older(data))
 	ai_users.import_state(data.get(AI_USER_STATE.SAVE_KEY, {}), level)
 	content523.import_state(data.get(CONTENT523.SAVE_KEY, {}))
 	card_swap523.import_state(data.get(CARD_SWAP523.SAVE_KEY, {}))
@@ -12920,6 +12964,8 @@ func _on_quickslot_edit_requested(action: String, source_index: int, target: int
 			"auto_on", "auto_off":
 				if quickslots[source_index].is_empty(): return
 				var entry: Dictionary = quickslots[source_index]
+				# An attack with an ON and an OFF form: pulling up a slot without AUTO switches it.
+				if action == "auto_off" and not bool(entry.get("auto", false)) and entry.get("kind") == "skill" and original_skills != null: original_skills.attack_forms.switch_form(str(_skill_record(str(entry.get("skill_id", entry.get("id", "")))).get("id", "")))
 				if action == "auto_on" and not _quickslot_auto_allowed(entry):
 					var reason: String = "자동사용을 지원하지 않는 항목입니다"
 					if entry.get("kind") == "item":
@@ -12984,9 +13030,21 @@ func _remember_automatic_item_use(item: String, charge: bool) -> void:
 ## AUTO reads the next one 5 seconds before the running one ends.
 const AUTO_BUFF_OVERLAP_SECONDS := {NATIVE_MANUAL_SCROLLS.WEIGHT:5.0}
 
+## ConstantData 41143 DelayByAutoLuckyBag (ms): AUTO opens the next box this
+## long after the last one. Potions keep the 0.2-second clock; opening by hand
+## has no such wait.
+const AUTO_BOX_DELAY := [41143, 1000]
+var _auto_box_wait: float = 0.0
+
+static func auto_box_delay() -> float:
+	var row: Dictionary = {} if PRIMARY_CARD_SCROLL.SOURCE.not_installed() else PRIMARY_CARD_SCROLL.SOURCE.row("ConstantData", AUTO_BOX_DELAY[0])
+	var value: int = int(row.get("Value", 0))
+	return float(value if value > 0 else AUTO_BOX_DELAY[1]) / 1000.0
+
 ## Returns whether use already published a new timed buff and its live stats.
 func _run_auto_item_quickslots(delta: float) -> bool:
 	auto_item_clock -= delta
+	_auto_box_wait = maxf(0.0, _auto_box_wait - delta)
 	if auto_item_clock > 0 or hp <= 0 or player.is_stunned() or player.is_feared():
 		return false
 	auto_item_clock = 0.2
@@ -13060,6 +13118,7 @@ func _run_auto_item_quickslots(delta: float) -> bool:
 		var direct_use: bool = spec.get("kind") in ["direct_box","cure"]
 		var reusable_mp: bool = bool(spec.get("reusable_mp", false))
 		if direct_use:
+			if spec.get("kind") == "direct_box" and _auto_box_wait > 0.0: continue
 			if background_save_pending() or death_recovery.blocked() or hud.is_card_reveal_busy(): continue
 			if source_save_blocked or quest_service.save_blocked or not patch523_owner_state_problem.is_empty(): continue
 			if spec.get("kind") == "cure" and not player.is_poisoned(): continue
@@ -13086,7 +13145,7 @@ func _run_auto_item_quickslots(delta: float) -> bool:
 		seen[seen_key] = true
 		candidates.append({"item":item,"reference":reference,"priority":CONSUMABLE_AUTO.priority(record, spec),
 			"timed_buff":CONSUMABLE_AUTO.is_timed_buff(spec),"reusable_buff":spec.get("reusable_buff",false),"ain_charge":charge,
-			"direct_use":direct_use,"reusable_mp":reusable_mp})
+			"direct_use":direct_use,"box":spec.get("kind") == "direct_box","reusable_mp":reusable_mp})
 	# One successful use per interval. HP first; slot order within
 	# each class is preserved. A refused item cannot starve later slots.
 	for priority: int in range(3):
@@ -13109,6 +13168,7 @@ func _run_auto_item_quickslots(delta: float) -> bool:
 			if reused or (direct and outcome.get("used", false)) or int(inventory.get(item, 0)) < before or (candidate.get("reusable_mp", false) and mp > before_mp) \
 					or (candidate.get("secondary_summon_scroll",false) and int(option_awakening.progress.revision)!=before_revision):
 				_quickslot_direct_refusals.erase(reference)
+				if candidate.get("box", false): _auto_box_wait = auto_box_delay()
 				_remember_automatic_item_use(item, candidate.get("ain_charge",false))
 				return bool(candidate.get("timed_buff", false))
 			if direct:
@@ -13388,6 +13448,10 @@ func _skill_ready(skill: Dictionary, announce: bool = false) -> bool:
 	if required_ammo > 0 and (invalid_source or not _ammo_worn(skill_ammo, true) or int(inventory.get(skill_ammo, 0)) < required_ammo):
 		if announce:
 			hud.show_message("%s · 화살 %d개 필요" % [skill_name, required_ammo] if _is_item_equipped("화살") else "%s · 화살을 착용하세요" % skill_name)
+		return false
+	var weight_refusal: String = skill_weight_refusal(skill)
+	if not weight_refusal.is_empty():
+		if announce: hud.show_message(weight_refusal)
 		return false
 	if not charge_skill.is_empty() or player.is_stunned() or player.is_feared() or ((player.silence_remaining > 0 or (player.source_523_spell_blocked and _skill_attack_kind(skill) == "magic")) and int(skill.get("mp",0)) > 0):
 		if announce:
@@ -16211,12 +16275,11 @@ func _effective_move_speed_multiplier_uncached() -> float:
 	for record: Dictionary in _all_equipped_records():
 		multiplier *= _record_move_speed_multiplier(record)
 		awakening_percent += float(record.get("speedBonusPct", 0.0))
-	# Awakening adds percentage points before the existing buff/encumbrance factors.
+	# Awakening adds percentage points before the existing buff factors.
 	multiplier += awakening_percent / 100.0
 	multiplier *= _passive_skill_speed_multiplier()
 	multiplier *= 1.0 + _active_item_buff_percent("move_speed") / 100.0
 	multiplier *= 1.0+dungeon_play.modifier("move_speed")/100.0
-	multiplier *= _inventory_encumbrance_multiplier()
 	multiplier *= maxf(0.0,1.0-patch523_npc_spells.modifier("MoveSpeedDecrease")/1000000.0)
 	return clampf(multiplier, 0.5, 2.5)
 
@@ -16241,10 +16304,6 @@ func _effective_attack_speed_multiplier_uncached() -> float:
 func _normal_attack_interval() -> float:
 	return clampf(0.72 / _effective_attack_speed_multiplier(), 0.12, 1.50)
 
-## The encumbrance multiplier the player's speeds were last set with (NAN:
-## unknown); a bag-only publish with the same multiplier skips the refresh.
-var _speed_encumbrance: float = NAN
-
 func _refresh_speed_modifiers() -> void:
 	if player == null:
 		return
@@ -16256,7 +16315,6 @@ func _refresh_speed_modifiers() -> void:
 	player.set_equipment_speed_multipliers(_effective_move_speed_multiplier(), _effective_attack_speed_multiplier())
 	# A worn haste item changes whether the 헤이스트 spell's speed counts.
 	player.set_skill_speed_multiplier(_active_skill_speed_multiplier())
-	_speed_encumbrance = _inventory_encumbrance_multiplier()
 	_stat_memo_end()
 
 func _stat_step_bonus(value: int, baseline: int, divisor: float) -> int:
@@ -16809,7 +16867,7 @@ func _character_stats_snapshot() -> Dictionary:
 		"current_weight": _inventory_total_weight(),
 		"carried_points": float(_inventory_weight_units()) / carried_weight.scale,
 		"max_weight": _carrying_capacity(),
-		"encumbrance_multiplier": _inventory_encumbrance_multiplier(),
+		WEIGHT_PENALTY.FREE_KEY: WEIGHT_PENALTY.attacks_freely(self),
 		"melee_damage": _melee_damage_stat(),
 		"melee_accuracy": _melee_accuracy_stat(),
 		"ranged_damage": _ranged_damage_stat(),
@@ -17143,6 +17201,7 @@ func _player_attack_gate_refused(target: TwilightMonster, kind: String, normal: 
 	if _melee_blocked_by_weapon(kind): return true
 	if patch523_npc_spells.blocks("CannotAttack" if normal else "CannotCastSkill") or (kind == "magic" and patch523_npc_spells.blocks("CannotCastSpell")): return true
 	if halphas_star.combat.frozen(player) or not halphas_star.combat.charge.is_empty():return true
+	if normal and over_attack_weight(): return true
 	return not is_instance_valid(target) or target.dead or hp <= 0
 
 ## Cost after registration: the motion is registered first (cancellable),
@@ -18401,10 +18460,14 @@ func effective_quickslots() -> Array:
 		var shown: Dictionary = REGIONAL_RETURN.effective(value, land, get_regional_return_enabled(), inventory, _find_catalog_item_record) if value is Dictionary else {}
 		# An ON/OFF skill's AUTO icon is its real state (a tap switches it too).
 		if shown.get("kind") == "skill":
-			var state: int = _quickslot_toggle_state(_skill_record(str(shown.get("skill_id", shown.get("id", "")))))
+			var slotted: Dictionary = _skill_record(str(shown.get("skill_id", shown.get("id", ""))))
+			var state: int = _quickslot_toggle_state(slotted)
 			if state >= 0 and bool(shown.get("auto", false)) != (state == 1):
 				shown = shown.duplicate()
 				shown["auto"] = state == 1
+			if state < 0 and original_skills != null and original_skills.attack_forms.is_on(str(slotted.get("id", ""))):
+				shown = shown.duplicate()
+				shown["form_on"] = true
 		result.append(shown)
 	return result
 

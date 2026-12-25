@@ -53,6 +53,7 @@ func configure(host: Node) -> void:
 	# the first off-field step would read them in the middle of play.
 	state.ranking.rows()
 	state.exp_ranking.rows()
+	messages.prepare()
 
 func enabled() -> bool:
 	if world == null: return false
@@ -147,6 +148,8 @@ var raid: RefCounted = RAID.new(self)
 var siege:=preload("res://scripts/ai_users/kent_siege.gd").new(self)
 ## 복수 이동 of the PVP북.
 var revenge:=preload("res://scripts/ai_users/pvp_revenge.gd").new(self)
+## The messages of a PvP kill and the 조롱.
+var messages:=preload("res://scripts/ai_users/pvp_messages.gd").new(self)
 ## The Sunday sieges, one for each castle (scripts/siege523/castle_war.gd);
 ## `war` is 켄트 성's, `siege` is practice.
 const CASTLE_WAR=preload("res://scripts/siege523/castle_war.gd")
@@ -395,6 +398,7 @@ func stats_for(entry: Dictionary) -> Dictionary:
 	var stages: Variant = world.get("alignment_buff")
 	var player_ac: int = world._effective_ac() + (stages.buff_value("def") if stages is Object else 0)
 	return {"max_hp":max_hp,"attack_power":attack,
+		"boss_dps":player_basic_dps() * gear * level_factor * float(cls.get("damage_scale",1.0)),
 		"armor_class":int(player_ac * gear),"magic_resistance":int(world._effective_mr() * gear),
 		"accuracy":int(world._melee_accuracy_stat() * level_factor),
 		"damage_reduction":int(player_reduction * gear * 0.5),
@@ -403,6 +407,16 @@ func stats_for(entry: Dictionary) -> Dictionary:
 		"death_stat":int(cls.get("death_stat",0)),
 		"pvp_reduction":pvp_reduction_for(entry),"pvp_weapon_critical":pvp_weapon_critical_for(entry),
 		"move_speed":200.0 if str(cls.get("id","")) != "darkelf" else 215.0}
+
+## What the player's own normal attacks deal in a second on average, without
+## criticals, procs and skills (world.gd _normal_hit_damage_roll and
+## _normal_attack_interval). Read when an AI user appears or gains a level.
+func player_basic_dps() -> float:
+	var kind: String = world._current_attack_kind()
+	var hit: float = float(world._ranged_normal_damage_stat() if kind == "ranged" else world._spell_power_stat() if kind == "magic" else world._melee_damage_stat())
+	var die: int = world.ITEM_OPTIONS.weapon_size_damage(world._equipped_weapon_record(), true)
+	if die > 0: hit += (1.0 + die) / 2.0
+	return maxf(1.0, hit) / world._normal_attack_interval()
 
 ## The gear part and the user's own 랭킹 bonus for its kind of attack.
 func pvp_damage_for(entry: Dictionary) -> int:
@@ -627,8 +641,12 @@ func _strike_monster(actor: TwilightAiUser, monster: TwilightMonster) -> void:
 		# A raid boss's HP is sized for a whole clan (clan523_raid.gd).
 		hits = float(SOCIETY.society_rule("raid_member_hits_to_kill", 900.0))
 	hits /= maxf(0.3, actor.gear * float(actor.class_record.get("damage_scale",1.0)))
+	var blow: float = float(monster.max_hp) / maxf(1.0, hits)
+	# A boss loses what a player of this strength deals in the same time, not a
+	# share of its HP (user 2026-12-25): it takes as long as it takes a player.
+	if monster.shows_boss_marker() and not monster.has_meta("clan523_raid"): blow = minf(blow, actor.boss_dps * actor.attack_interval)
 	var critical: bool = world.rng.randf() < 0.1
-	var damage: int = _variance(float(monster.max_hp) / maxf(1.0, hits) * (1.5 if critical else 1.0))
+	var damage: int = _variance(blow * (1.5 if critical else 1.0))
 	monster.struck_by_ai_user(actor)
 	# An AI hit must not pull the monster's pack onto the player.
 	monster.social_alert_cooldown = maxf(monster.social_alert_cooldown, 5.0)
@@ -650,9 +668,22 @@ func _strike_player(actor: TwilightAiUser, attack_kind: String) -> void:
 	if battle()==null: state.add_damage(PLAYER, actor.user_id, before_hp - maxi(0, int(world.hp)))
 	world.death_recovery.pvp_killer_death = 0
 	if battle()==null and before_hp > 0 and int(world.hp) <= 0:
-		var result: Dictionary = state.on_kill(actor.user_id, PLAYER, player_level())
+		var result: Dictionary = state.on_kill(actor.user_id, PLAYER, player_level(), _player_loss())
 		actor.refresh_name()
 		_note("pvp_death", "%s에게 PvP로 사망 · 경험치만 손실%s" % [actor.monster_name, " · %s 성향 하락(PK)" % actor.monster_name if result.innocent else ""] + _score_text(result))
+		messages.on_death(actor.user_id)
+
+## What the death just recorded took, in 0.1 % of the level's requirement; {}
+## when it was not recorded (a failed save).
+func _player_loss() -> Dictionary:
+	var recovery: Variant = world.get("death_recovery")
+	if recovery == null or not recovery.has_method("_entry") or not recovery.get("state") is Dictionary or world.get("exp_need") == null: return {}
+	var entry: Dictionary = recovery._entry(str(recovery.state.get("dead_id", "")))
+	if entry.is_empty(): return {}
+	var loss: Dictionary = {"x":roundi(1000.0 * float(entry.get("exp", 0)) / maxf(1.0, float(world.exp_need)))}
+	var stats: Variant = entry.get("death_stat_policy")
+	if stats is Dictionary and float(stats.get("exp_extra", 0.0)) > 0.0: loss["e"] = roundi(10.0 * float(stats.exp_extra))
+	return loss
 
 func _strike_ai(actor: TwilightAiUser, other: TwilightAiUser) -> void:
 	if other == null or other.dead: return
@@ -698,7 +729,8 @@ func on_ai_died(actor: TwilightAiUser, killer_id: String) -> void:
 	if killer_id == PLAYER or (killer_id != "monster" and state.state.roster.has(killer_id)):
 		var stages: Variant = world.get("alignment_buff") if killer_id == PLAYER else null
 		var stage: int = stages.stage() if stages != null else 0
-		var result: Dictionary = state.on_kill(killer_id, actor.user_id, actor.monster_level)
+		var need: int = STATE.exp_need(int(state.member(actor.user_id).get("level", actor.monster_level)))
+		var result: Dictionary = state.on_kill(killer_id, actor.user_id, actor.monster_level, {"x":roundi(1000.0 * lost / maxi(1, need))})
 		if killer_id == PLAYER:
 			# A new alignment stage changes AC: publish the stats once.
 			if stages != null and stages.stage() != stage and world.has_method("_update_hud"): world._update_hud()
@@ -708,6 +740,7 @@ func on_ai_died(actor: TwilightAiUser, killer_id: String) -> void:
 				text += " · PK! 성향 -%d → %s" % [int(result.penalty), STATE.alignment_label(state.alignment(PLAYER))]
 				_message("PK: 성향이 떨어졌습니다 (%s)" % STATE.alignment_label(state.alignment(PLAYER)))
 			_note("pvp_kill", text + _score_text(result))
+			messages.on_kill(actor, actor.user_id)
 			if world.has_method("_request_deferred_save"): world._request_deferred_save()
 		else:
 			var killer: Variant = actors.get(killer_id)
@@ -786,7 +819,7 @@ func claim_monster_kill(monster: TwilightMonster) -> bool:
 		actor.monster_level = int(entry.level)
 		var stats: Dictionary = stats_for(entry)
 		var ratio: float = actor.hp_ratio()
-		actor.max_hp = int(stats.max_hp); actor.hp = maxi(1, int(actor.max_hp * ratio)); actor.attack_power = int(stats.attack_power)
+		actor.max_hp = int(stats.max_hp); actor.hp = maxi(1, int(actor.max_hp * ratio)); actor.attack_power = int(stats.attack_power); actor.boss_dps = float(stats.boss_dps)
 		actor.hp_bar.max_value = actor.max_hp; actor.hp_bar.value = actor.hp
 		actor.refresh_name()
 		actor.show_status_text("LEVEL UP")
