@@ -53,6 +53,7 @@ func configure(host: Node) -> void:
 	# the first off-field step would read them in the middle of play.
 	state.ranking.rows()
 	state.exp_ranking.rows()
+	messages.prepare()
 
 func enabled() -> bool:
 	if world == null: return false
@@ -147,6 +148,8 @@ var raid: RefCounted = RAID.new(self)
 var siege:=preload("res://scripts/ai_users/kent_siege.gd").new(self)
 ## 복수 이동 of the PVP북.
 var revenge:=preload("res://scripts/ai_users/pvp_revenge.gd").new(self)
+## The messages of a PvP kill and the 조롱.
+var messages:=preload("res://scripts/ai_users/pvp_messages.gd").new(self)
 ## The Sunday sieges, one for each castle (scripts/siege523/castle_war.gd);
 ## `war` is 켄트 성's, `siege` is practice.
 const CASTLE_WAR=preload("res://scripts/siege523/castle_war.gd")
@@ -665,9 +668,22 @@ func _strike_player(actor: TwilightAiUser, attack_kind: String) -> void:
 	if battle()==null: state.add_damage(PLAYER, actor.user_id, before_hp - maxi(0, int(world.hp)))
 	world.death_recovery.pvp_killer_death = 0
 	if battle()==null and before_hp > 0 and int(world.hp) <= 0:
-		var result: Dictionary = state.on_kill(actor.user_id, PLAYER, player_level())
+		var result: Dictionary = state.on_kill(actor.user_id, PLAYER, player_level(), _player_loss())
 		actor.refresh_name()
 		_note("pvp_death", "%s에게 PvP로 사망 · 경험치만 손실%s" % [actor.monster_name, " · %s 성향 하락(PK)" % actor.monster_name if result.innocent else ""] + _score_text(result))
+		messages.on_death(actor.user_id)
+
+## What the death just recorded took, in 0.1 % of the level's requirement; {}
+## when it was not recorded (a failed save).
+func _player_loss() -> Dictionary:
+	var recovery: Variant = world.get("death_recovery")
+	if recovery == null or not recovery.has_method("_entry") or not recovery.get("state") is Dictionary or world.get("exp_need") == null: return {}
+	var entry: Dictionary = recovery._entry(str(recovery.state.get("dead_id", "")))
+	if entry.is_empty(): return {}
+	var loss: Dictionary = {"x":roundi(1000.0 * float(entry.get("exp", 0)) / maxf(1.0, float(world.exp_need)))}
+	var stats: Variant = entry.get("death_stat_policy")
+	if stats is Dictionary and float(stats.get("exp_extra", 0.0)) > 0.0: loss["e"] = roundi(10.0 * float(stats.exp_extra))
+	return loss
 
 func _strike_ai(actor: TwilightAiUser, other: TwilightAiUser) -> void:
 	if other == null or other.dead: return
@@ -713,7 +729,8 @@ func on_ai_died(actor: TwilightAiUser, killer_id: String) -> void:
 	if killer_id == PLAYER or (killer_id != "monster" and state.state.roster.has(killer_id)):
 		var stages: Variant = world.get("alignment_buff") if killer_id == PLAYER else null
 		var stage: int = stages.stage() if stages != null else 0
-		var result: Dictionary = state.on_kill(killer_id, actor.user_id, actor.monster_level)
+		var need: int = STATE.exp_need(int(state.member(actor.user_id).get("level", actor.monster_level)))
+		var result: Dictionary = state.on_kill(killer_id, actor.user_id, actor.monster_level, {"x":roundi(1000.0 * lost / maxi(1, need))})
 		if killer_id == PLAYER:
 			# A new alignment stage changes AC: publish the stats once.
 			if stages != null and stages.stage() != stage and world.has_method("_update_hud"): world._update_hud()
@@ -723,6 +740,7 @@ func on_ai_died(actor: TwilightAiUser, killer_id: String) -> void:
 				text += " · PK! 성향 -%d → %s" % [int(result.penalty), STATE.alignment_label(state.alignment(PLAYER))]
 				_message("PK: 성향이 떨어졌습니다 (%s)" % STATE.alignment_label(state.alignment(PLAYER)))
 			_note("pvp_kill", text + _score_text(result))
+			messages.on_kill(actor, actor.user_id)
 			if world.has_method("_request_deferred_save"): world._request_deferred_save()
 		else:
 			var killer: Variant = actors.get(killer_id)
