@@ -77,6 +77,7 @@ func run() -> void:
 			ranges()
 			live_cast()
 			timed_effects()
+			worn_resistances()
 			poison()
 			counter_magic()
 			healing_and_haste()
@@ -392,6 +393,81 @@ func land_status(monster: TwilightMonster, spell: int) -> bool:
 	for i: int in 200:
 		if service.apply_status(monster, spell): return true
 	return false
+
+## Puts an original item on, whatever was in that slot; its slot, "" if refused.
+func wear(id: int) -> String:
+	var supply: Script = preload("res://scripts/loot/patch523_item_inventory.gd")
+	if not check(supply.commit(world, [{"item_class_id":id, "amount":1, "bless_raw":1, "enchant":0}], {"kind":"twilight_debug_catalog", "initial_level_origin":"twilight_debug_default_zero"}), "issue #%d" % id): return ""
+	for uid: String in world.item_instances:
+		if int(world.item_instances[uid].get("record", {}).get("source_item_class_id", 0)) != id: continue
+		world._equip_or_acquire_item(world.item_instances[uid].record, false, uid)
+		world._invalidate_equipment_static()
+		world.equipment_buff523.invalidate()
+		for slot: String in world.equipped_items:
+			if str(world.equipped_items[slot].get("instance_id", "")) == uid: return slot
+	check(false, "#%d is worn" % id)
+	return ""
+
+func strip(slot: String) -> void:
+	world.equipped_items.erase(slot)
+	world._invalidate_equipment_static()
+	world.equipment_buff523.invalidate()
+
+## How many of 1000 casts take hold.
+func taken_hold(actor: TwilightMonster, spell: int) -> int:
+	var count: int = 0
+	world.rng.seed = 523
+	for i: int in 1000:
+		if service.apply_status(actor, spell): count += 1
+		service.clear()
+	return count
+
+## 석화 / 암흑 내성 and 둔화 면역 of worn items against original monster spells.
+func worn_resistances() -> void:
+	var actor: TwilightMonster = spawn(GHOUL)
+	var arena: Object = world.field_map # Wearing an item saves, and that puts the real field back.
+	var kept: Array = [world.level, world.equipped_items.duplicate(true), world.inventory.duplicate(true), world.item_instances.duplicate(true)]
+	world.level = 95
+	world.equipped_items.clear()
+	world._invalidate_equipment_static()
+	check(service.catalog._admit_original_actor(DEF.row("NpcClass", 71884)), "로머's spells are known")
+	check(int(service.status_plan(272).resist) == 2 and int(service.status_plan(62374).resist) == 5, "272 rolls against 석화, 62374 against 암흑")
+	actor.monster_level = world.level
+	var counted: Dictionary = {}
+	for row: Array in [[515, 272, "lapidification", 30], [286661, 62374, "dark", 100]]:
+		actor.magic_accuracy = world._effective_mr() + 20 # 70% without a resistance
+		var bare: int = taken_hold(actor, row[1])
+		var slot: String = wear(row[0])
+		if slot.is_empty(): continue
+		check(service.worn_resistance(row[2]) == float(row[3]), "#%d gives %d%% %s: %s" % [row[0], row[3], row[2], service.worn_resistance(row[2])])
+		check(int(world._character_stats_snapshot()[service.WORN_RESISTANCE[row[2]]]) == row[3], "the sheet shows the same number")
+		actor.magic_accuracy = world._effective_mr() + 20 # the item's own MR is not what this checks
+		var chance: float = world._status_effect_chance(actor.magic_accuracy, actor.monster_level, world._effective_mr() + int(service.worn_resistance(row[2])), world.level)
+		counted[row[0]] = [bare, taken_hold(actor, row[1]), chance]
+		strip(slot)
+		var expected: int = 0 if row[3] >= 100 else 700 - row[3] * 10
+		check(absi(bare - 700) <= 75 and absi(counted[row[0]][1] - expected) <= (0 if expected == 0 else 80), "#%d: %s of 1000" % [row[0], counted[row[0]]])
+	# 린드비오르's armour: a monster's slow takes no speed. BuffClass 249: 30%.
+	var speed: float = world._effective_move_speed_multiplier()
+	service.apply_player_buff(249, 10.0, {"MoveSpeedDecrease":300000})
+	check(is_equal_approx(world._effective_move_speed_multiplier(), maxf(0.5, speed * 0.7)), "a slow takes 30%% of the speed")
+	service.clear()
+	var armour: String = wear(221301)
+	if not armour.is_empty():
+		speed = world._effective_move_speed_multiplier()
+		service.apply_player_buff(249, 10.0, {"MoveSpeedDecrease":300000})
+		check(service.player_buffs.has(249) and is_equal_approx(world._effective_move_speed_multiplier(), speed) and service.modifier("MoveSpeedDecrease") == 0.0, "and nothing from the wearer of #221301")
+		service.clear()
+		strip(armour)
+	evidence["worn_resistance_holds"] = counted
+	world.level = kept[0]
+	world.equipped_items = kept[1]
+	world.inventory = kept[2]
+	world.item_instances = kept[3]
+	world._invalidate_equipment_static()
+	world.equipment_buff523.invalidate()
+	world.field_map = arena
+	actor.free()
 
 func timed_effects() -> void:
 	var ghoul: TwilightMonster = spawn(GHOUL)

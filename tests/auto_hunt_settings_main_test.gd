@@ -53,6 +53,8 @@ func run() -> void:
 		open_floor()
 		untouched()
 		aggressive_first()
+		manner()
+		pvp_potion()
 		reserve()
 		safe_zone()
 		return_scroll()
@@ -81,11 +83,11 @@ func open_floor() -> void:
 func untouched() -> void:
 	var window: RefCounted = WINDOW.new()
 	window._hud = weakref(world.hud) if "_hud" in window else null
-	for row: Array in [[Prefs.AGGRESSIVE_FIRST_KEY, "off"], [Prefs.QUEST_FIRST_KEY, "off"], [Prefs.HP_MIN_KEY, "on"], [Prefs.MP_MIN_KEY, "on"], [Prefs.MP_BUFF_KEY, "on"], [Prefs.SAFE_ZONE_KEY, "on"], [WINDOW.RETURN_KEY, "off"]]:
+	for row: Array in [[Prefs.AGGRESSIVE_FIRST_KEY, "off"], [Prefs.MANNER_KEY, "off"], [Prefs.PVP_POTION_KEY, "off"], [Prefs.QUEST_FIRST_KEY, "off"], [Prefs.HP_MIN_KEY, "on"], [Prefs.MP_MIN_KEY, "on"], [Prefs.MP_BUFF_KEY, "on"], [Prefs.SAFE_ZONE_KEY, "on"], [WINDOW.RETURN_KEY, "off"]]:
 		check(window.row_value(row[0], "on") == row[1], "the window shows what the game does: %s" % str(row))
 	world.auto_rules.refresh()
 	var rules: RefCounted = world.auto_rules
-	check(not rules.aggressive_first and rules.hp_percent == 0 and rules.mp_percent == 0 and rules.buffs_ignore_mp and rules.safe_zone == "on", "untouched: no rule acts")
+	check(not rules.aggressive_first and not rules.manner and not rules.pvp_potion and rules.hp_percent == 0 and rules.mp_percent == 0 and rules.buffs_ignore_mp and rules.safe_zone == "on", "untouched: no rule acts")
 	check(not FileAccess.file_exists(Prefs.OPTION_PATH), "looking stores nothing")
 	# The row's 현재 / 최대 label reads the published maximum.
 	check(int(world.hud.character_state.get("max_hp", 0)) > 0, "the HUD publishes the maximum")
@@ -147,6 +149,67 @@ func aggressive_first() -> void:
 	world.auto_target = null
 	world.selected_monster = null
 	world.player.auto_enabled = false
+	reset()
+
+## 매너 모드: a monster an AI user attacked first is left alone.
+func manner() -> void:
+	var tile: float = world.tile_size
+	var near: TwilightMonster = monster(origin + Vector2(tile * 3.0, 0), true)
+	var free: TwilightMonster = monster(origin + Vector2(-tile * 6.0, 0), true)
+	var user := Node2D.new()
+	world.add_child(user)
+	near.struck_by_ai_user(user)
+	check(first_target() == near, "untouched: also a monster an AI user fights")
+	Prefs.store(Prefs.MANNER_KEY, "on")
+	check(first_target() == free, "On: the free monster, though it is farther")
+	near.ai_user_foe = null
+	check(first_target() == near, "On: once the AI user left, it is free again")
+	# The player's own hit came first: the AI user who joins takes nothing away.
+	free.free()
+	near.ai_user_first = false
+	near.damage_hit_count = 1
+	near.struck_by_ai_user(user)
+	check(first_target() == near, "On: a monster the player hit first stays the player's")
+	# An AI user joining at the target in hand does not drop it.
+	near.damage_hit_count = 0
+	near.struck_by_ai_user(user)
+	world.auto_target = near
+	world.selected_monster = near
+	for step: int in 10:
+		world._auto_target_refresh_ms = 0
+		world.auto_target_next_search_ms = 0
+		world.auto_attack_timer = 1.0
+		world._run_auto_hunt()
+	check(world.auto_target == near, "On: the target in hand stays")
+	near.set_meta("clan523_raid", 1)
+	check(first_target() == near, "On: a clan raid boss is everybody's")
+	near.free()
+	user.free()
+	world.auto_target = null
+	world.selected_monster = null
+	world.player.auto_enabled = false
+	reset()
+
+## PVP 시 물약 자동 사용 조건 100%.
+func pvp_potion() -> void:
+	var rules: RefCounted = world.auto_rules
+	var state: RefCounted = world.ai_users.state
+	var kept: int = state.player_fight_at
+	var slider: int = int(world.get_consumable_auto_settings().hp_percent)
+	state.on_attack("someone", state.PLAYER)
+	check(state.player_in_pvp() and rules.item_settings(world, world.get_consumable_auto_settings()).hp_percent == slider, "untouched: the slider also in PvP")
+	Prefs.store(Prefs.PVP_POTION_KEY, "on")
+	check(rules.item_settings(world, world.get_consumable_auto_settings()).hp_percent == 100, "On: 100%% while an AI user attacks")
+	check(int(world.get_consumable_auto_settings().hp_percent) == slider, "the slider itself is unchanged")
+	var full: int = world._effective_max_hp()
+	check(world.CONSUMABLE_AUTO.below_threshold(full - 1, full, 100) and not world.CONSUMABLE_AUTO.below_threshold(full, full, 100), "one HP missing drinks, full HP does not")
+	state.player_fight_at = state.now() - 31
+	check(rules.item_settings(world, world.get_consumable_auto_settings()).hp_percent == slider, "the slider again after the fight")
+	state.on_attack("one", "two")
+	check(not state.player_in_pvp(), "a fight between AI users is not the player's")
+	state.on_attack(state.PLAYER, "someone")
+	check(state.player_in_pvp(), "the player's own attack counts")
+	state.player_fight_at = kept
 	reset()
 
 func reserve() -> void:

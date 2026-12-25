@@ -599,6 +599,19 @@ func try_return(schedule: Dictionary) -> bool:
 	if int(host.schedule_occupied_slots()) < int(definitions.slot_capacity): return false
 	return _return(schedule,definitions,RETURN_FULL)
 
+## The hours of the hunted 특수 던전 are spent and the dungeon sent the player
+## home: ReturnByTimeExpired without a scroll. The town steps and the next
+## ground of the list follow (that dungeon now refuses its own entry).
+func land_closed(schedule: Dictionary, record: Dictionary) -> bool:
+	var definitions: Dictionary = host.schedule_definitions()
+	if not definitions.get("ok",false) or not valid_record(record,true): return _cancel(schedule,definitions,"","사냥 위치를 기록할 수 없어 스케줄을 중단했습니다")
+	var next: Dictionary = schedule.duplicate(true)
+	next.merge({"phase":"returned","run_id":int(schedule.run_id)+1,"report":RETURN_TIME_EXPIRED,"record":record},true)
+	if not host.schedule_save(next): _pause("스케줄 저장 실패 · 이전 상태 보존"); return false
+	waiting_block = ""
+	_step("return",{"report":RETURN_TIME_EXPIRED,"text":report_text(definitions,RETURN_TIME_EXPIRED),"scroll":"","record":record})
+	return true
+
 ## One return with `report`: the original return scroll (existing owner).
 ## Without a scroll the run stops with `lack_report`.
 func _return(schedule: Dictionary, definitions: Dictionary, report: String, lack_report: String = CANCEL_LACK_COST) -> bool:
