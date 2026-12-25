@@ -513,7 +513,7 @@ func _drain(actor: Node, spell_id: int, taken: int) -> void:
 ## 핏빛 투구) and the half elixir: what the character sheet shows.
 const WORN_RESISTANCE := {"ice":"ice_resistance","lapidification":"stone_resistance","sleep":"sleep_resistance","dark":"dark_resistance"}
 func worn_resistance(kind: String) -> float:
-	if not WORN_RESISTANCE.has(kind) or not world.has_method("_equipment_original_defense_sum"): return 0.0
+	if world == null or not WORN_RESISTANCE.has(kind) or not world.has_method("_equipment_original_defense_sum"): return 0.0
 	var key: String = WORN_RESISTANCE[kind]
 	var total: float = float(world._equipment_original_defense_sum(key))+float(world.equipment_buff523.buff_value(key))
 	if kind == "dark": total += float(world.half_elixir.value("SpecialResistance","Dark"))
@@ -612,7 +612,7 @@ func modifier(name: String) -> float:
 	var result: float = 0.0
 	for buff: Dictionary in player_buffs.values(): result += float(buff.values.get(name,0))
 	# IgnorePercentOfMoveSpeedDecrease ("둔화 효과 면역") of 린드비오르 / 실렌 armour.
-	if name == "MoveSpeedDecrease" and result > 0.0 and world.has_method("_equipment_original_defense_sum"):
+	if name == "MoveSpeedDecrease" and result > 0.0 and world != null and world.has_method("_equipment_original_defense_sum"):
 		result *= 1.0-minf(float(world._equipment_original_defense_sum("slow_ignore_pct")),100.0)/100.0
 	return result
 
