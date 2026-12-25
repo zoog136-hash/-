@@ -320,10 +320,23 @@ func configure(pack: RefCounted, hud: Node, canvas: Control) -> Dictionary:
 static func _warn_outdated_pack(hud: Node, pack_info: Dictionary) -> void:
 	PackVersion.warn_once(hud,pack_info)
 
+## Two quick taps skip a running result presentation (presentation_skip.gd).
+const DoubleTap=preload("res://scripts/ui/presentation_skip.gd")
+var _double_tap: RefCounted
+
+## The result screens lie over the windows that opened them.
+func _presenting_windows() -> Array:
+	return _feature_windows.values()+[_orim_result_window,_orim_skill_window,_enchant_window,_refine_window,_production_window,_domination_window]
+
 func _input(event: InputEvent) -> void:
 	if _native_buttons==null or (not event is InputEventScreenTouch and not event is InputEventScreenDrag):return
 	var hud: Node=_hud.get_ref() if _hud!=null else null
 	if hud==null or not is_instance_valid(_coordinates):return
+	if _double_tap==null:_double_tap=DoubleTap.new(_presenting_windows)
+	if _double_tap.tap(event,hud):
+		_cancel_native_buttons()
+		get_viewport().set_input_as_handled()
+		return
 	if character_is_open() and _character_view.personal_page!=null and is_instance_valid(_character_view.personal_page.popup):
 		var page:RefCounted=_character_view.personal_page
 		var modal_buttons:Array=[]
@@ -1517,6 +1530,29 @@ func open_board_mission(type_id: int) -> Dictionary:
 		return _fail("source_status_board_mission_failed")
 	return {"ok":true,"handled":true,"mission_type":type_id}
 
+## 오림의 흔적's 업적 button (source_main_dungeon_window): whether the quest
+## window can show its six original achievements, and whether one can be received.
+func orim_achievements(world: Node) -> Dictionary:
+	if _quest_window==null:_quest_window=_configure_workspace_window(QUEST_WINDOW_SCRIPT)
+	return _quest_window.orim_offer(world) if _quest_window!=null else {"offered":false,"claimable":false}
+
+func open_orim_achievements() -> Dictionary:
+	var hud: Node=_hud.get_ref() if _hud!=null else null
+	if hud==null or _quest_window==null or not dungeon_window_is_open():return _fail("source_orim_achievements_unavailable")
+	var back: Callable=_back_to_orim.bind(_dungeon_window.place())
+	if not _quest_window.prepare_orim(back):return _fail("source_orim_achievements_unavailable")
+	hud.open_quests()
+	if quest_window_is_open():return {"ok":true,"handled":true}
+	_quest_window.forget_orim()
+	back.call()
+	return _fail("source_orim_achievements_unavailable")
+
+func _back_to_orim(place: Dictionary) -> void:
+	var hud: Node=_hud.get_ref() if _hud!=null else null
+	if not is_instance_valid(hud):return
+	_dungeon_window.resume=place
+	hud._open_source_dungeons("orim",0,"source_dungeons","던전")
+
 func status_board_is_open() -> bool:
 	return _status_board!=null and _status_board.is_open()
 
@@ -2476,6 +2512,10 @@ func show_orim_run(world: Node, info: Dictionary) -> Dictionary:
 
 func orim_run_is_shown() -> bool:
 	return _orim_run
+
+## True when the hero's cut-in says the entry's words a little later.
+func orim_cut_in_takes(words: String) -> bool:
+	return _orim_run and _orim_run_hud.cut_in.takes(words)
 
 ## The hero's own HP and SP in the HUD's gauges. SP is the constant of
 ## OrimsTrailCharacter.Sp: no table says what spends it.

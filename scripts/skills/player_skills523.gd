@@ -19,6 +19,7 @@ const SPELL_MOVE = preload("res://scripts/skills/spell_move523.gd")
 const ELVEN_GRAVITY = preload("res://scripts/skills/elven_gravity523.gd")
 const CLAN_BOOK = preload("res://scripts/skills/clan_book_spells523.gd")
 const CLASS_EXTRAS = preload("res://scripts/skills/class_extra_rows523.gd")
+const AREA_BUNDLE = preload("res://scripts/skills/area_bundle523.gd")
 # Exact ordered node lists from build_player_skills523.py. No composition-node
 # traversal or unreviewed recursive expansion is performed by the reader.
 const REVIEWED_EXECUTION_GRAPHS := {
@@ -159,17 +160,41 @@ func prepare_estimate(record: Dictionary) -> void:
 	if rule.is_empty(): return
 	# The user explicitly authorized local estimates for these eight references.
 	# Mutate the existing dictionary so roster/UI/save identities remain shared.
-	record.merge(rule.runtime.duplicate(true), true)
-	record["estimated523"] = {"composition":rule.composition,"kind":rule.kind,"summary":rule.summary,"fields":rule.estimated_fields.duplicate()}
-	record["desc"] = str(rule.summary)
+	var runtime: Dictionary = rule.runtime.duplicate(true)
+	var summary: String = _estimate_rows(rule, runtime)
+	record.merge(runtime, true)
+	record["estimated523"] = {"composition":rule.composition,"kind":rule.kind,"summary":summary,"fields":rule.estimated_fields.duplicate()}
+	record["desc"] = summary
 	if bool(rule.new_reference_runtime):
 		var native_class := int(bindings.class_ids.get(str(record["class"]), -1))
 		for limit: Dictionary in profiles[str(record.id)].learn_limits:
 			if int(limit.ClassID) == native_class and not bool(limit.IsTutorialSpell): record["minimum_level"] = int(limit.CharacterMinLevel)
 		record["design_provenance"] = {}
-		for key: String in rule.runtime: record.design_provenance[key] = {"value":record[key],"status":"local_design","basis":"사용자 승인 · 누적523 8종 추정 구현"}
+		for key: String in runtime: record.design_provenance[key] = {"value":record[key],"status":"local_design","basis":"사용자 승인 · 누적523 8종 추정 구현"}
 	# Feed known native costs into the existing book/material UI as well as cast.
 	record.merge(apply_to(record.duplicate(true), str(record["class"]), false), true)
+
+## 추정: the spell a composition node picks is not in the tables, so its damage
+## and status are read from another original spell of the same effect
+## ("effect_spell": 엘리멘탈 스턴 45192 -> 45302, its copy for 매직 미러, the same
+## BuffClass 59742). Cost, reuse and range stay the record's own. Base step only.
+## Like 119862, the guardian's 엘리멘탈 스턴, it rolls the row's chance alone: the
+## damage always lands and no magic hit roll stands before the stun.
+## Without the original rows the rule's own numbers stay. Returns the summary.
+func _estimate_rows(rule: Dictionary, runtime: Dictionary) -> String:
+	var spell_id: int = int(rule.get("effect_spell", 0))
+	if spell_id <= 0 or SOURCE_ROWS.not_installed(): return str(rule.summary)
+	var child: Dictionary = original_status_child(spell_id)
+	var damage: Dictionary = original_damage_values(spell_id)
+	if not child.has("status_level_step") or damage.is_empty(): return str(rule.summary)
+	_write_status(runtime, child, child.modifiers.duplicate())
+	runtime["power"] = int(damage.base)
+	runtime["source_damage_dice"] = {"number":int(damage.number), "sides":int(damage.sides), "spell_id":spell_id, "damage_spell_id":int(damage.spell_id)}
+	runtime["source_hit_chance"] = 1.0
+	runtime["auto_status_only"] = true # skill_service.auto_wants
+	var percent := func(value: float) -> int: return roundi(value * 100.0)
+	return str(rule.effect_summary).format({"low":int(child.duration[0]), "high":int(child.duration[1]), "chance":percent.call(child.hit_chance), "step":percent.call(child.status_level_step),
+		"min":percent.call(child.status_chance_bounds[0]), "max":percent.call(child.status_chance_bounds[1])})
 
 ## Table-direct passive contract (docs/skill523_source_hold_report.md).
 ## Original BuffBonus type -> [existing skill stat() key, required Unit.Name].
@@ -625,7 +650,7 @@ const RESISTANCE_KINDS := {1:"ice", 4:"sleep", 5:"dark", 6:"stun", 7:"hold", 8:"
 ## Kinds the host monsters have a resistance value for.
 const HOST_RESISTANCES := ["dark", "ice", "stun", "hold", "fear", "poison", "silence"]
 ## Spell rows of a target debuff beyond the policy's `read` list.
-const STATUS_SPELL_ROWS := ["SpecialResistanceTypeID", "SpellDebuffCastFear", "SpellDebuffInterval", "SpellDrainHP"]
+const STATUS_SPELL_ROWS := ["SpecialResistanceTypeID", "SpellDebuffCastFear", "SpellDebuffInterval", "SpellDrainHP", "SpellHitProbabilityMultiplier", "SpellHitProbabilityByLevel"]
 ## The spell that puts each AmmoAttackBuffOnDie BuffClass on a surviving
 ## target (it names the BuffClass and holds its duration).
 const KILL_DEBUFF_SPELLS := {71882:113662, 84873:107393, 82421:101621, 78203:93663, 75671:86901, 82391:101551,
@@ -741,6 +766,7 @@ func approx_child_spell(spell_id: int, allow_next: int = 0, swap: Dictionary = {
 	var requires: Array[int] = []
 	var groups: Array[int] = []
 	var follow: Array = []
+	var follow_plain: Array = [] # of `follow`, those of application 0/0
 	for entry: Dictionary in bonuses:
 		if int(entry.link.get("MinSpellLevel",0)) != 0: continue
 		var name: String = str(entry.type.get("Name",""))
@@ -755,7 +781,9 @@ func approx_child_spell(spell_id: int, allow_next: int = 0, swap: Dictionary = {
 			# itself stays (임페리얼 배리어 88211 -> 87928).
 			var next := approx_child_spell(int(entry.bonus.Value), allow_next - 1, swap)
 			if next.has("reason"): ignored.append("후속 주문 %d 미적용(%s)" % [int(entry.bonus.Value), str(next.reason)])
-			else: follow.append(next)
+			else:
+				follow.append(next)
+				if at == [0, 0]: follow_plain.append(next)
 			continue
 		if at != [0, 0]:
 			if name not in ignored: ignored.append(name)
@@ -805,13 +833,16 @@ func approx_child_spell(spell_id: int, allow_next: int = 0, swap: Dictionary = {
 		# follow-up spell; it stops CasterMoveLimitMaxRange cells before it.
 		base["dash"] = true
 		if int(values.get("CasterMoveLimitMaxRange",1)) > 1: base["stop_cells"] = int(values.CasterMoveLimitMaxRange)
+	var own_damage: bool = values.has("SpellDamageBase") or values.has("SpellDamageDiceNumber")
+	var on_landing: bool = not follow_plain.is_empty() and _follows_landing(values, buff_ids, own_damage)
+	if on_landing:
+		for next: Dictionary in follow_plain: _after_landing(next, spell_id)
 	# The follow-up: the bundle's children in order, then its own next spell. A
 	# part that waits (NextSpellDelay) goes last, so it holds up no other child.
 	if not follow.is_empty() and int(values.get("NextSpellDelay",0)) > 0:
 		follow[0] = (follow[0] as Dictionary).duplicate(true)
 		follow[0]["wait"] = float(values.NextSpellDelay) / 1000.0
 	var next_chain: Dictionary = _join_chains(values.get("_children",[]) + follow)
-	var own_damage: bool = values.has("SpellDamageBase") or values.has("SpellDamageDiceNumber")
 	var dispels: bool = hostile and (not groups.is_empty() or int(row.get("SpellCategoryID",0)) == 3)
 	if not own_damage and buff_ids.is_empty() and not next_chain.is_empty() and not dispels and groups.is_empty() and not pulls and not values.has("HPRestorationPercent"):
 		if base.get("dash",false) and str(next_chain.effect) in SELF_EFFECTS:
@@ -848,7 +879,9 @@ func approx_child_spell(spell_id: int, allow_next: int = 0, swap: Dictionary = {
 			# A debuff on oneself (63864 #루팅 불가) is not one of the monster struck.
 			elif str(built.get("effect","")) == "debuff" and int(row.get("TargetKindID",0)) in FRIENDLY_TARGET_KINDS: rider_reason = "자기 대상 버프 %d 받는 곳 없음" % buff_id
 			elif str(built.get("effect","")) == "self_buff" and dispels: rider_reason = "대상 버프 %d 받는 곳 없음" % buff_id
-			else: riders.append(built)
+			else:
+				if on_landing and str(built.get("effect","")) == "debuff": built["landing"] = spell_id
+				riders.append(built)
 	if own_damage:
 		var number := int(values.get("SpellDamageDiceNumber",0)); var sides := int(values.get("SpellDamageDiceSpotCount",0))
 		if number < 0 or number > 100 or (number > 0 and sides < 1): return {"reason":"%d 주사위" % spell_id}
@@ -877,6 +910,7 @@ func approx_child_spell(spell_id: int, allow_next: int = 0, swap: Dictionary = {
 		# A cleanse aimed at an enemy (캔슬레이션 7, 세인트 퍼니셔 61234) takes the
 		# target's buffs, never the caster's own statuses.
 		base.merge({"effect":"dispel","groups":groups,"hit_chance":_child_hit_chance(values)})
+		base.merge(_level_rows(values))
 		# Its own BuffClass holds those groups off the target for SpellBuffDuration.
 		if not buff_ids.is_empty() and int(values.get("SpellBuffDuration",0)) > 0: base.merge({"immunity_buff":buff_ids[0],"immunity_seconds":float(values.SpellBuffDuration)})
 		if not riders.is_empty(): base["next"] = _join_chains(riders + ([base.next] if base.has("next") else []))
@@ -901,6 +935,22 @@ func approx_child_spell(spell_id: int, allow_next: int = 0, swap: Dictionary = {
 	riders[0]["ignored"] = ignored
 	if base.get("dash",false): riders[0]["dash"] = true
 	return _join_chains(riders + ([base.next] if base.has("next") else []))
+
+## TWILIGHT 해석: a 0/0 NextSpellClassID of a spell whose status is rolled runs
+## only on a target that status landed on. The tables name no condition; 쉐도우
+## 그랩 66261 -> 104101 "#홀드 이후" is told as "성공 시", and 78041 "#디버프 적중"
+## (33 %) -> 78071 has the same shape. What follows a damage row stays with the hit.
+static func _follows_landing(values: Dictionary, buff_ids: Array[int], own_damage: bool) -> bool:
+	return not own_damage and not buff_ids.is_empty() and _child_hit_chance(values) < 1.0
+
+## Marks the parts of a follow-up that act on the target (skill_service.run_chain
+## skips them when the node with that "landing" did not land); what the caster
+## puts on oneself follows as before.
+static func _after_landing(chain: Dictionary, spell_id: int) -> void:
+	var cursor: Dictionary = chain
+	while not cursor.is_empty():
+		if str(cursor.get("effect","")) not in SELF_EFFECTS: cursor["after_landing"] = cursor.get("after_landing",[]) + [spell_id]
+		cursor = cursor.get("next",{})
 
 ## Applications of NextSpellClassID read as a plain follow-up.
 const FOLLOW_UP_APPLICATIONS: Array = [[0, 0], [1, 1], [5, 1]]
@@ -944,6 +994,28 @@ static func _join_chains(parts: Array) -> Dictionary:
 static func _child_hit_chance(values: Dictionary) -> float:
 	if not values.has("SpellHitProbabilityBase"): return 1.0
 	return clampf(float(values.SpellHitProbabilityBase) / 1000000.0, float(values.get("SpellHitProbabilityMin",0)) / 1000000.0, float(values.get("SpellHitProbabilityMax",1000000)) / 1000000.0)
+
+## SpellHitProbabilityByLevel = 1: each level of the caster above the target adds
+## SpellHitProbabilityMultiplier %p to the base ("status_level_step"), within Min
+## (0 without the row) and Max. {} for a spell without the row (슬로우 47432,
+## 사일런스 71, 캔슬레이션 7) or without a multiplier (63164). TWILIGHT 해석: the
+## tables name the rows, not the sum; 쇼크 스턴 82 (55 %, 5, 99 %) reads as the
+## unofficial Lineage 1 rule does.
+static func _level_rows(values: Dictionary) -> Dictionary:
+	if int(values.get("SpellHitProbabilityByLevel",0)) != 1 or int(values.get("SpellHitProbabilityMultiplier",0)) <= 0 or not values.has("SpellHitProbabilityBase"): return {}
+	return {"status_level_step":float(values.SpellHitProbabilityMultiplier) / 100.0,
+		"status_chance_bounds":[float(values.get("SpellHitProbabilityMin",0)) / 1000000.0, float(values.get("SpellHitProbabilityMax",1000000)) / 1000000.0]}
+
+## _level_rows of a spell whose chance is kept in a data file.
+var _level_memo: Dictionary = {}
+func level_rows(spell_id: int) -> Dictionary:
+	_check_memos()
+	if not _level_memo.has(spell_id):
+		var values: Dictionary = {}
+		for entry: Dictionary in spell_rows(spell_id):
+			if int(entry.link.get("MinSpellLevel",0)) == 0 and int(entry.bonus.get("BonusApplicationTypeID",0)) == 0 and _source_integer(entry.bonus.get("Value")): values[str(entry.type.get("Name",""))] = int(entry.bonus.Value)
+		_level_memo[spell_id] = _level_rows(values)
+	return _level_memo[spell_id]
 
 ## A target debuff whose original buff casts a spell when it runs out
 ## (BuffBonus RemoveBuffAfterSpellClassID with RemoveBuffAfterActionByTimeout):
@@ -1044,6 +1116,7 @@ func _approx_buff_child(spell_id: int, buff_id: int, values: Dictionary, base: D
 		if control.has("AttackRandomCompany"): base["attack_company"] = maxf(0.25, float(values.get("SpellDebuffInterval",1)))
 		if values.has("SpellHitProbabilityBase"): base["status_chance_bounds"] = [float(values.get("SpellHitProbabilityMin",0)) / 1000000.0, float(values.get("SpellHitProbabilityMax",1000000)) / 1000000.0]
 	base.merge({"effect":"debuff","buff_id":buff_id,"duration":[float(low),float(high)],"modifiers":modifiers,"hit_chance":_child_hit_chance(values),"source_debuff":debuff})
+	base.merge(_level_rows(values))
 	return base
 
 const CONTROL_ROWS := ["ForceFixTarget","LimitMaxAttackRange","CannotMove","CannotAttack","CannotCastSpell","CannotCastSkill","Stunned","AttackRandomCompany","PoisonDamageDiceNumber","PoisonDamageDiceSpotCount","PoisonDamageBuffInterval"]
@@ -1143,9 +1216,8 @@ func _read_status_child(spell_id: int) -> Dictionary:
 
 ## The original rows of the record's own spell in place of the self-made
 ## status numbers of balance.json / reference_profiles523: kind, chance
-## (SpellHitProbabilityBase within Min and Max; how Multiplier and ByLevel
-## enter it is in no table, so they stay out), duration, resistance ignore and
-## every debuff row with a receiver. Card and relic steps and public tier
+## (SpellHitProbabilityBase within Min and Max, and the level step of
+## _level_rows), duration, resistance ignore and every debuff row with a receiver. Card and relic steps and public tier
 ## patches still come after this. A row without a debuff changes nothing.
 func _apply_original_status_rows(record: Dictionary, spell_id: int) -> void:
 	var mode: String = str(record.get("mode", ""))
@@ -1179,15 +1251,30 @@ func _apply_original_status_rows(record: Dictionary, spell_id: int) -> void:
 		else:
 			record["reference_debuff"] = values
 			record["reference_hit_chance"] = float(child.hit_chance)
+			for key: String in LEVEL_FIELDS:
+				if child.has(key): record[key] = child[key]
+				else: record.erase(key)
 	if record.get("source523") is Dictionary and record.source523.get("applied") is Array: record.source523.applied.append("status_rows")
+
+## The status a counter leaves (패링 87298) has rows of its own: chance, levels,
+## length and slow. The record's duration is the counter buff's. The numbers of
+## the data file hold without the pack.
+func _apply_counter_status(record: Dictionary) -> void:
+	if not record.has("counter_status"): return
+	var status: Dictionary = record.counter_status
+	var spell_id: int = int(status.spell_id)
+	_apply_original_status_rows(status, spell_id)
+	# status_chance is cut to the Max already; the levels are added to the whole base.
+	if status.has("source_debuff"): status["status_chance_base"] = float(_spell_value(spell_id, "SpellHitProbabilityBase", 1000000)) / 1000000.0
 
 ## One original status child in the record's own fields: the base spell
 ## (_apply_original_status_rows) and the spell that replaces it (_replace_hit)
 ## are written alike.
 static func _write_status(record: Dictionary, child: Dictionary, values: Dictionary) -> void:
 	record.merge({"debuff":values, "status_chance":float(child.hit_chance), "duration":float(child.duration[1]), "duration_bounds":[float(child.duration[0]), float(child.duration[1])]}, true)
-	for key: String in ["status", "source_debuff", "status_chance_bounds", "resistance", "resist_ignore", "tick_damage", "tick_interval", "on_expire", "attack_company", "taunt_reach"]:
+	for key: String in ["status", "source_debuff", "status_chance_bounds", "status_level_step", "resistance", "resist_ignore", "tick_damage", "tick_interval", "on_expire", "attack_company", "taunt_reach"]:
 		if child.has(key): record[key] = child[key]
+	if not child.has("status_level_step"): record.erase("status_level_step")
 
 ## AmmoAttackBuffOnDie of the record's spell (or of the spell its #SpellCastAll
 ## row runs): the debuff each hit leaves, and the reuse reset when the target
@@ -1608,7 +1695,11 @@ func _active_cast(row: Dictionary, swap: Dictionary = {}, placed: bool = false) 
 	var effect := str(child.get("effect",""))
 	# TWILIGHT 근사 (4): self heal / cleanse on oneself; an ally-targeted buff
 	# (TargettingType 2) has no party here, so it is cast on oneself (근거 약함).
-	if targeting == 1 and effect not in ["self_buff","heal_pct","cleanse"] and float(row.TargetAreaRadius) <= 0.0: return spec.merged({"reason":"자기 대상 %s" % effect})
+	if targeting == 1 and effect not in ["self_buff","heal_pct","cleanse"] and float(row.TargetAreaRadius) <= 0.0:
+		# 뱅가드 55454: enemy areas of their own beside the caster's buff.
+		child = AREA_BUNDLE.read(self, spell_id)
+		if child.is_empty(): return spec.merged({"reason":"자기 대상 %s" % effect})
+		effect = "self_buff"
 	if targeting == 2 and effect in ["self_buff","heal_pct","cleanse"] and not APPROX_EXTRA_EFFECTS: return spec.merged({"reason":"대상 지정 %s" % effect})
 	if targeting == 1 and float(row.TargetAreaRadius) > 0.0 and effect == "self_buff" and not placed: return spec.merged({"reason":"범위 자기 버프(파티 대상)"})
 	# 2026-11-30 (힐 올 SpellClass 72, TargetKind 5 Party): the dice of a spell
@@ -1640,7 +1731,7 @@ func _check_memos() -> void:
 	var sources: Array = [SOURCE_ROWS.cache_generation(), revision, material_holds.hash(), profiles.size()]
 	if sources == _cast_memo_key: return
 	_cast_memo_key = sources
-	for memo: Dictionary in [_cast_memo, _chain_memo, _buff_flags_memo, _skill_transforms]: memo.clear()
+	for memo: Dictionary in [_cast_memo, _chain_memo, _buff_flags_memo, _skill_transforms, _level_memo]: memo.clear()
 
 func placed_cast(row: Dictionary, swap: Dictionary) -> Dictionary:
 	return _kept("cast", int(row.ID), swap, func() -> Dictionary: return _active_cast(row, swap, true))
@@ -1885,7 +1976,8 @@ func cast_spell_of(spell_id: int) -> int:
 
 ## Record fields that belong to one spell's effect; replace_cast drops them all
 ## before the replacing spell writes its own.
-const STATUS_FIELDS: Array[String] = ["status","status_chance","duration_bounds","debuff","source_debuff","status_chance_bounds","resistance","resist_ignore","tick_damage","tick_interval","on_expire","attack_company","taunt_reach","slow"]
+const LEVEL_FIELDS: Array[String] = ["status_level_step", "status_chance_bounds"]
+const STATUS_FIELDS: Array[String] = ["status","status_chance","duration_bounds","debuff","source_debuff","status_chance_bounds","status_level_step","resistance","resist_ignore","tick_damage","tick_interval","on_expire","attack_company","taunt_reach","slow"]
 const EFFECT_FIELDS: Array[String] = STATUS_FIELDS + (["source_kill_debuff","source_dark_attack","power","hits","source_damage_dice","source523_weapon_based","source523_weapon_attack",
 	"approx_child","approx_self_child","approx_tail523","approx_pc_area_after_buff","source_next523","spell_move523","stats","self_stacks","heal","heal_percent","heal_dice","buff_flags","source_self_buff523",
 	"cast_while_disabled","cast_while_kinds","cast_while_buffs","remove_on_retry","range_by_weapon523","min_range","stages523","no_target523","break_on_attack","source_spell_ignores"] as Array[String])
@@ -1896,7 +1988,9 @@ const KEPT_REFERENCE_FIELDS: Array[String] = ["reference_visual523","reference_b
 ## to the end of the chain and the original sprite row. The record keeps its
 ## identity (id, name, class, learning). A spell whose effects have no receiver
 ## changes the row's own numbers only, leaves the base effect and returns false.
-func replace_cast(record: Dictionary, spell_id: int, swap: Dictionary, job: String) -> bool:
+## `stage`: a follow-up opened by the cast before it, not a tier in its place;
+## it has the status of its own rows or none (쇼크 스턴 55434 -> 55664).
+func replace_cast(record: Dictionary, spell_id: int, swap: Dictionary, job: String, stage: bool = false) -> bool:
 	var row: Dictionary = SOURCE_ROWS.row("SpellClass", spell_id)
 	if row.is_empty() or row.get("TestSpell") != false: return false
 	var spec: Dictionary = placed_cast(row, swap)
@@ -1946,7 +2040,7 @@ func replace_cast(record: Dictionary, spell_id: int, swap: Dictionary, job: Stri
 		return false
 	var host: bool = mode in ORIGINAL_DAMAGE_MODES and not record.has("source_approx523_active") and not record.has("approx_child") and not bool(record.get("reference_approx523",false)) and _host_replaceable(child, mode, record)
 	var kept_status: Dictionary = {}
-	if mode == "status":
+	if mode == "status" and not stage:
 		for key: String in STATUS_FIELDS:
 			if record.has(key): kept_status[key] = record[key]
 	# 썬더 아머 70141 -> 70161: its defence is in InvokeOption rows that are not
@@ -2009,7 +2103,7 @@ func _replace_hit(record: Dictionary, child: Dictionary, mode: String, row: Dict
 	if str(node.get("effect","")) == "debuff" and not str(node.get("status","")).is_empty() and not node.has("requires") and not node.has("wait") and not node.has("pc_area") and not node.has("on_expire"):
 		_write_status(record, node, node.get("modifiers",{}).duplicate(true))
 		node = node.get("next",{})
-	elif cursor.is_empty(): record.merge(kept_status, true) # no status in the whole chain: the base status stays
+	elif cursor.is_empty() and not kept_status.is_empty(): record.merge(kept_status, true) # no status in the whole chain: the base status stays
 	elif mode == "status": record["mode"] = "attack"
 	if not node.is_empty(): record["approx_tail523"] = node.duplicate(true)
 
@@ -2125,8 +2219,9 @@ func _open_approx_active(record: Dictionary, spec: Dictionary) -> void:
 			rest = rest.get("next",{})
 		var self_chain: Dictionary = _join_chains(others.map(func(node: Dictionary) -> Dictionary: var one := node.duplicate(true); one.erase("next"); return one))
 		if not self_chain.is_empty(): runtime["approx_self_child"] = self_chain
-		var area_after: Dictionary = _pc_area_after_buff(child)
+		var area_after: Dictionary = child.own_areas523 if child.has("own_areas523") else _pc_area_after_buff(child)
 		if not area_after.is_empty(): runtime["approx_pc_area_after_buff"] = area_after
+		if area_after.has("text"): runtime["desc"] = summary + " · " + str(area_after.text)
 	elif effect == "damage" and bool(spec.get("friendly",false)) and not child.has("next"):
 		# TWILIGHT 근사: the original dice heal the caster (no party here).
 		runtime.merge({"mode":"heal","shape":"self","heal":0,"heal_percent":0.0,
@@ -3105,6 +3200,7 @@ func apply_to(record: Dictionary, job: String, upgraded: bool) -> Dictionary:
 			_apply_reference_cast_delay(record, timing)
 			_apply_reference_row_values(record, row)
 			_apply_original_status_rows(record, int(row.ID))
+			_apply_counter_status(record)
 			if str(record.get("activation","")) == "active" and not bool(record.get("runtime_blocked", false)): _apply_kill_debuff_row(record, int(row.ID))
 			# Coordinator decision 2026-12-10: the bound original spell's
 			# SpellBonus calculation flags are properties of that spell, so a

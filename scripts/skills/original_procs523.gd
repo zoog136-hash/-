@@ -24,7 +24,9 @@ extends RefCounted
 ##    waves left stop on death, a map change or when the skill is turned off;
 ##  - procs land without a hit roll and start no other proc, as before;
 ##  - a spell of the caster's own area with a picture of its own ("burst")
-##    shows it once, at the caster.
+##    shows it once, at the caster;
+##  - "caster_group" (SpellClass.AdditionalEffectSpriteGroupID, a group named
+##    "..._Me") is drawn on the caster, one of its pictures for each wave.
 ## The first file holds the 투사 skills; each other class has its own.
 const PATH := "res://data/skills/original_procs523%s.json"
 const PARTS := ["", "_royal", "_elf", "_berserker", "_reaper", "_thunder", "_rune", "_darkelf", "_darkknight", "_holyknight", "_gunner"]
@@ -529,7 +531,9 @@ func _imprison(option: Dictionary, target: TwilightMonster) -> void:
 	var id: String = str(option.record.id)
 	var hold: Dictionary = option.imprison
 	var seconds: float = world.rng.randf_range(float(hold.seconds[0]), float(hold.seconds[1]))
-	if not service.status.apply({"id":id, "status":"stun", "resistance":str(hold.resistance), "status_chance":float(hold.hit), "duration":seconds, "debuff":option.skill.get("debuff", {})}, target, world): return
+	var control: Dictionary = {"id":id, "status":"stun", "resistance":str(hold.resistance), "status_chance":float(hold.hit), "duration":seconds, "debuff":option.skill.get("debuff", {})}
+	control.merge(service.catalog.source523.level_rows(int(hold.spell)))
+	if not service.status.apply(control, target, world): return
 	service.event_counts[option.key + ":held"] = int(service.event_counts.get(option.key + ":held", 0)) + 1
 	var boss: float = float(service.status.rules.get("boss_duration_factor", .35)) if target.is_boss else 1.0
 	_queue.append({"option":option, "slow":{"seconds":float(hold.slow_seconds) * boss, "factor":1.0 - float(hold.slow_percent) / 100.0},
@@ -589,7 +593,7 @@ func _strike(entry: Dictionary) -> void:
 	for field: String in ["heal", "mana", "hits", "status", "source_spell_ignores"]: skill.erase(field)
 	skill.merge({"power":int(wave.base), "source_damage_dice":{"number":int(wave.get("dice", 0)), "sides":int(wave.get("sides", 1))},
 		"source523_weapon_based":bool(wave.get("weapon", false)), "proc523":true, "attack_type":str(wave.get("attack_type", "melee")), "element":str(wave.get("element", "physical")),
-		"shape":str(wave.get("shape", "single"))}, true)
+		"shape":str(wave.get("shape", "single")), "source_spell":int(wave.get("spell", 0))}, true)
 	if bool(wave.get("weapon_large_max", false)): skill["weapon_large_max"] = true
 	if bool(wave.get("no_percent_reduction", false)): skill["source_spell_ignores"] = {"reduction_percent":true}
 	# SpellAttackMultiple without damage rows: that many weapon attacks.
@@ -600,6 +604,9 @@ func _strike(entry: Dictionary) -> void:
 	if bool(wave.get("burst", false)):
 		service._emit_verified_source_effect(skill, "impact", service.world.player.global_position)
 		skill["source523_effect_row"] = {}
+	if wave.has("caster_group") and not service._triggered_fx_hidden(true):
+		var pictures: GDScript = service.local_runtime.EVENT_PICTURES
+		pictures.group_event(service.world, int(wave.caster_group), service.world.player.global_position, pictures.facing_to(service.world, entry.at))
 	var link: Vector2 = service.world.player.combat_projectile_origin() if wave.has("jumps") else Vector2.INF
 	var waiting: bool = not _line.is_empty()
 	for victim: TwilightMonster in _victims(entry, target):

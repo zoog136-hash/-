@@ -1,6 +1,6 @@
 extends RefCounted
 ## 던전 창 세부 데이터 (UI 요청 2026-11-16) — 시련의 탑 버프·스피드 모드·클리어 타임 랭킹,
-## 던전 상점, 오림 업적·챕터 스토리. Original 523 values first; the rest is TWILIGHT 근사.
+## 던전 상점, 오림 챕터 스토리. Original 523 values first; the rest is TWILIGHT 근사.
 ## docs/SOURCE_DUNGEONS523.md "던전 창 세부 데이터". Own save key `dungeon_extras523`.
 ##  - 탑 버프: TrialTowerBuff rows (BuffClass, 화폐 152 시련의 증표 / 2734 하드, 비용) — 원본.
 ##    지속: TrialTowerConstant.BuffMaxTime 360초(원본 값, 지속으로 읽음 — 근거 약함). 한 번에 하나
@@ -9,9 +9,10 @@ extends RefCounted
 ##  - 스피드 모드: 표 없음 → 근사: 기존 로컬 탑 시간 배율(source_dungeon_runs.configure_local)을 2배로.
 ##  - 랭킹: 서버 랭킹 없음 → 근사: 이 기기의 클리어 기록(층마다 가장 빠른 10개, TrialTowerConstant.UIRank 100 상한 안).
 ##  - 상점: 시련의 증표 = MarketDisplayCategoryGroupEntity DisplayCurrencyId 152 (카테고리 122) → 기존 상점 열기.
-##    오림: 원본은 시즌 상점(UI/Mission/Mission_Dungeon_Season_Shop.csb, MerchantGoods MerchantsID 1622 28행) — 아직 미연결 → {}.
-##  - 오림 업적: 원본은 QuestView 99912~99962 6개(QuestGoal·QuestReward, 시즌16) — 아직 미연결. 지금은 근사:
-##    챕터(UIOrimsTrailStage)마다 일반 클리어·하드 클리어 2개, 보상 없음.
+##    오림: 원본 시즌 상점(MarketDisplayCategoryGroupType 12 → 탭 172·162, 증표 226862)은 HUD 경로가 아니라 던전 창이 자기 위에 연다
+##    (source_main_season_shop_window, orim_season_shop523) → {}. MerchantGoods MerchantsID 1622는 가격이 없는 옛 회차 목록이고 이 상점이 아니다.
+##  - 오림 업적: 원본 QuestView 99912~99962 6개를 퀘스트 창이 보인다(orim523_goals.gd). 여기에는 클리어 기록
+##    orim_clears(하드 = 업적 '오림 전문가'의 근거)와, 옛 저장의 임시 업적 표시 orim_claimed(더 쓰지 않고 보존)만 있다.
 ##  - 오림 스토리: UIOrimsTrailStage.StageName / StoryDescID (원본). 열림 = 그 챕터 일반 입장 가능(앞 챕터 일반 클리어, 1장은 항상).
 const SAVE_KEY := "dungeon_extras523"
 const SCHEMA := 1
@@ -215,34 +216,12 @@ func dungeon_shop(kind: String) -> Dictionary:
 				return {"open_method":"open_shop","args":[],"market_display_category":int(row.get("MarketDisplayCategoryType",0)),"currency":_currency_name(152)}
 	return {}
 
-# --- 오림 업적·스토리 ----------------------------------------------------------------
+# --- 오림 스토리 ----------------------------------------------------------------
 
 func _chapter_row(chapter: int) -> Dictionary:
 	for row: Dictionary in SOURCE.rows("UIOrimsTrailStage"):
 		if int(row.get("OrimsTrailStageIndex",-1)) == chapter: return row
 	return {}
-
-func orim_achievements(chapter: int) -> Array:
-	var out: Array = []
-	var row: Dictionary = _chapter_row(chapter)
-	if row.is_empty() or chapter <= 0: return out
-	var title: String = str(row.get("StageName",""))
-	for mode: String in ["normal","hard"]:
-		var id: String = "orim:%d:%s" % [chapter, mode]
-		var done: bool = state.orim_clears.has("%d:%s" % [chapter, mode])
-		var claimed: bool = state.orim_claimed.has(id)
-		out.append({"id":id,"name":"%s %s 클리어" % [title, "일반" if mode == "normal" else "하드"],"progress":1 if done else 0,"goal":1,"reward":[],"claimed":claimed,"can_claim":done and not claimed,
-			"basis":"TWILIGHT 근사: 원본 오림 업적(QuestView 99912~99962)은 아직 연결하지 않아 챕터 클리어 기록으로 만들었고 보상 없음"})
-	return out
-
-func orim_claim_achievement(id: String) -> Dictionary:
-	var parts: PackedStringArray = id.split(":")
-	if parts.size() != 3 or parts[0] != "orim" or not parts[1].is_valid_int(): return {"ok":false,"reason":"업적 ID 오류","message":""}
-	if not state.orim_clears.has("%s:%s" % [parts[1], parts[2]]): return {"ok":false,"reason":"아직 달성하지 않았습니다","message":""}
-	if state.orim_claimed.has(id): return {"ok":false,"reason":"이미 받은 업적입니다","message":""}
-	state.orim_claimed[id] = _now()
-	_save()
-	return {"ok":true,"reason":"","message":"업적 완료 표시 (보상 없음 · TWILIGHT 근사)"}
 
 func orim_chapter_story(chapter: int) -> Dictionary:
 	var row: Dictionary = _chapter_row(chapter)

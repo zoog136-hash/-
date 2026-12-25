@@ -70,6 +70,7 @@ func healing(amount: int) -> int:
 
 func after_heal(skill: Dictionary) -> void:
 	if str(skill.get("id", "")) != NATURE: return
+	show(int(data()[NATURE].healed), "success", world.player.global_position)
 	var rule: Dictionary = data()[NATURE].water_life
 	if world.rng.randf() >= float(rule.chance): return
 	# Kept under the skill's own name: its icon, and it survives a reload.
@@ -143,7 +144,7 @@ func guardian_strike(skill: Dictionary, primary: TwilightMonster, attack: Dictio
 	var kind: String = str(attack.get("kind", "melee" if attack.has("base") else "ranged"))
 	if kind == "spirit":
 		var magic: Dictionary = spirit_magic()
-		if not magic.is_empty() and world.rng.randf() < float(rule.spirit.chance): service.approx_cast_child(str(magic.owner), magic.magic, primary)
+		if not magic.is_empty() and world.rng.randf() < service.Status.row_chance(service.catalog.source523.level_rows(int(rule.spirit.spell)), float(rule.spirit.chance), primary, world): service.approx_cast_child(str(magic.owner), magic.magic, primary)
 	elif kind == "ranged":
 		var ranged: Dictionary = rule.ranged
 		var area: Dictionary = {"id":GUARDIAN, "shape":"area", "radius":float(skill.radius), "targets":int(skill.targets)}
@@ -169,9 +170,11 @@ func after_failed_status(skill: Dictionary, target: TwilightMonster) -> void:
 	service.triggered_fx += 1
 	show(int(rule.spell), "cast", service.summons.actor.global_position)
 	show(int(rule.spell), "effect", target.combat_hit_position())
+	service.hit_effect_done = int(rule.spell) # its damage and its stun are one hit
 	while not child.is_empty() and is_instance_valid(target) and not target.dead:
 		service.approx_cast_child(GUARDIAN, child, target)
 		child = child.get("next", {})
+	service.hit_effect_done = 0
 	service.triggered_fx -= 1
 
 # --- rows ------------------------------------------------------------------

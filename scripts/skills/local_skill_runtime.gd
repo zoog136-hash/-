@@ -4,6 +4,7 @@ extends RefCounted
 const OPTION_PREFS = preload("res://scripts/ui/original_ui/source_option_prefs.gd")
 const EVENT_PICTURES = preload("res://scripts/animation/event_pictures523.gd")
 const AMMO_FLIGHT = preload("res://scripts/animation/current523_ammo_flight.gd")
+const RIPOSTE = preload("res://scripts/skills/riposte523.gd")
 
 var owner_ref: WeakRef
 var service: RefCounted:
@@ -13,11 +14,13 @@ var cooldowns: Dictionary = {}
 var depth := 0
 var proc_events: Dictionary = {}
 var runtime_rows: Array = []
+var riposte: RefCounted = RIPOSTE.new()
 
 func configure(owner: RefCounted) -> void:
 	owner_ref = weakref(owner)
 	world = owner.world
 	runtime_rows = owner.catalog.current_official.records.filter(func(row: Dictionary) -> bool: return bool(row.get("local_design",false)))
+	riposte.configure(self)
 
 func rows() -> Array:
 	return runtime_rows
@@ -47,9 +50,11 @@ func tick(delta: float) -> void:
 	for id: String in cooldowns.keys():
 		cooldowns[id] = maxf(0,float(cooldowns[id])-delta)
 		if float(cooldowns[id]) <= 0: cooldowns.erase(id)
+	riposte.tick(delta)
 
 func suspend() -> void:
 	depth = 0
+	riposte.suspend()
 
 ## `manual`: a player's press says why it did nothing (no silent quick slot).
 func cast(row: Dictionary, manual: bool = false) -> bool:
@@ -209,11 +214,7 @@ func on_hit(target: TwilightMonster, source_skill: Dictionary) -> void:
 func incoming(attacker: TwilightMonster, kind: String, amount: int) -> int:
 	if depth > 0 or not is_instance_valid(attacker) or attacker.dead or amount <= 0: return amount
 	depth += 1
-	var riposte := row_named("리포스트")
-	if kind in ["melee","charge"] and attempt(riposte):
-		damage(riposte,attacker,maxi(1,int(amount*float(riposte.counter_multiplier))),world.player.global_position)
-		amount = maxi(0,int(amount*float(riposte.received_factor)))
-		if kind=="charge" and not attacker.dead: attacker.apply_stun(float(riposte.charge_stun))
+	if kind == "charge": riposte.dashed(attacker)
 	var wings := row_named("엘븐 윙 슈즈")
 	if attempt(wings,":wing"):
 		amount = maxi(0,amount-int(wings.wing_reduction))
@@ -233,7 +234,7 @@ func export_state() -> Dictionary:
 ## Older saves also hold "windows", the self-made ON time of four switches that
 ## now stay as the player left them (service.toggles).
 func restore(saved: Dictionary) -> void:
-	cooldowns.clear();depth=0
+	cooldowns.clear();depth=0;riposte.clear()
 	for row: Dictionary in rows():
 		var id := str(row.id)
 		for key: String in [id,id+":wing"]:

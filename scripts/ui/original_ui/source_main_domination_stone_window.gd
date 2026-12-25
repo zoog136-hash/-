@@ -20,6 +20,7 @@ extends RefCounted
 ## button and tooltip. UI52 lacks the two original projects of
 ## Tab_Dismantle: their records come from the complete manifest and the a9
 ## add-on (_dismantle_pack). Their absence does not disable other tabs.
+const Skip=preload("res://scripts/ui/presentation_skip.gd")
 const Scene=preload("res://scripts/ui/original_ui/sprite_scene.gd")
 const StageReads=preload("res://scripts/ui/original_ui/source_stage_tree_reads.gd")
 const InventoryImages=preload("res://scripts/ui/original_ui/source_main_inventory_images.gd")
@@ -121,6 +122,8 @@ var _fusion: Array[String]=[]
 var _merge_ticket: int=0
 var _grades: Dictionary={3:true,4:false,5:false}
 var _result: Dictionary={}
+## The merge's reel turns.
+var _rolling: bool=false
 var _tower: int=-1
 var _floor: int=-1
 var _quest_slot: int=1
@@ -780,6 +783,7 @@ func _fill_fusion(root: Node2D, out: Dictionary, runtime: Object) -> Dictionary:
 		var tab: Dictionary=_locate(root,out,"DominationStone_All_Layout/DominationStone_Tab_Fusion")
 		var holder: Node2D=tab.player.source_nodes.get(tab.offset) if tab.get("ok",false) else null
 		var player: Variant=(holder.get_meta("source_project_player") if holder.has_meta("source_project_player") else null) if is_instance_valid(holder) else null
+		_rolling=false
 		if player!=null and not _reel.is_empty() and _play_roulette(root,out,player):clip="Touch_On"
 		elif player!=null and player.play("Ok_On",false).get("ok",false):clip="Ok_On"
 	_reel=[]
@@ -802,7 +806,9 @@ func _play_roulette(root: Node2D, out: Dictionary, tab: Node2D) -> bool:
 	for index: int in _reel.size():
 		var icon: Dictionary=_locate(root,out,"Nd_Roulette/Common_Slot_%d/Sp_IconSample" % (index+1))
 		if icon.get("ok",false):preload("res://scripts/ui/original_ui/source_native_icon_scenes.gd").show_item(icon.player,icon.offset,SourceImages.describe_item_class(int(_reel[index]),""),_hud.get_ref())
+	_rolling=true
 	reel.player.clip_finished.connect(func(_name: String) -> void:
+		_rolling=false
 		if is_instance_valid(tab):tab.play("Ok_On",false)
 		if is_instance_valid(reel.player):reel.player.play("Stop_Loop",true),CONNECT_ONE_SHOT)
 	return true
@@ -1525,3 +1531,10 @@ func _close_requested() -> Dictionary:
 
 static func _fail(code: String) -> Dictionary:
 	return {"ok":false,"handled":false,"code":code}
+
+## Double tap (presentation_skip.gd): the reel of a merge already saved.
+func skippable() -> bool:
+	return is_open() and _rolling and not _result.is_empty()
+
+func skip_presentation() -> bool:
+	return Skip.finish(_scene)

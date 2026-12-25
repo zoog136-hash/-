@@ -107,6 +107,10 @@ func escaros() -> void:
 	refused = await moves.move(int(first.id))
 	check(refused.get("reason") == moves.UNUSABLE, "a dead player stays")
 	world.hp = kept
+	# From here the monsters may beat the player for minutes, also while a move
+	# waits for the ground. Dying is not what this test is about.
+	world.max_hp = 1000000
+	world.hp = world.max_hp
 	await under_windows(first)
 	await by_touch(first, box_of)
 	await with_auto(last, box_of)
@@ -139,6 +143,7 @@ func under_windows(artifact: Dictionary) -> void:
 
 func by_touch(artifact: Dictionary, box_of: Dictionary) -> void:
 	moves._ready_ms = 0
+	if not await _free_to_move(): return
 	moves._refresh()
 	await process_frame
 	var button: Control = moves.strip.get_node("Artifact_%d" % int(artifact.id))
@@ -160,8 +165,27 @@ func _doing() -> String:
 	var held: bool = world.player.stun_remaining > 0.0 or world.player.hold_remaining > 0.0 or world.player.fear_remaining > 0.0
 	var at: String = "nobody"
 	if is_instance_valid(target): at = "%s in_range=%s sees=%s" % [target.monster_name, world._target_in_current_weapon_range(target), world._sees_target(target)]
-	return "attack=%d %s target=%s held=%s walking=%s roam=%s on=%s" % [int(world.pending_attack.get("id", 0)), world.player.motion.state, at, held,
+	return "effects=%s attack=%d %s target=%s held=%s walking=%s roam=%s on=%s" % [str(world.patch523_npc_spells.player_buffs.keys()), int(world.pending_attack.get("id", 0)), world.player.motion.state, at, held,
 		world.player.path_index < world.player.click_path.size(), world.player.auto_roaming_navigation, world.player.auto_enabled]
+
+## The monsters' effects on the player that refuse every attack: the original
+## stuns of 하이드 (spell 61924 for 2 ~ 4 s, spell 63804 for 3 ~ 6 s).
+func _stuns() -> Array:
+	var ids: Array = []
+	var debuffs: Dictionary = world.patch523_npc_spells.player_buffs
+	for id: int in debuffs:
+		if float(debuffs[id].values.get("CannotAttack", 0)) > 0.0: ids.append(id)
+	return ids
+
+## Waits until a stun or hold of the monsters there is over: the artifact
+## refuses meanwhile, as it should. False when it never was.
+func _free_to_move() -> bool:
+	var began: int = Time.get_ticks_msec()
+	while Time.get_ticks_msec() - began < 20000:
+		world.hp = world.max_hp
+		if not moves._blocked(): return true
+		await process_frame
+	return check(false, "free to use an artifact within 20 s (dead %s, effects %s)" % [world.death_recovery.blocked(), str(world.patch523_npc_spells.player_buffs.keys())])
 
 ## Who is beside the player, and whether AUTO may choose them.
 func _beside() -> Array:
@@ -171,15 +195,21 @@ func _beside() -> Array:
 	near.sort_custom(func(a: Array, b: Array) -> bool: return a[0] < b[0])
 	return near.slice(0, 8)
 
-## AUTO stays on over the move and does not stand still or walk back.
+## The longest original stun there. A stop may be this long because of stuns.
+const LONGEST_STUN_MS: int = 6000
+
+## AUTO stays on over the move and does not stand still or walk back. The time
+## an original stun refuses every attack is counted apart, with its own limit:
+## stuns that follow one another without an end still fail.
 func with_auto(artifact: Dictionary, box_of: Dictionary) -> void:
 	world.player.set_auto_enabled(true)
 	for i: int in 60:
 		world.hp = world.max_hp
 		await process_frame
 	moves._ready_ms = 0
+	if not await _free_to_move(): return
 	var result: Dictionary = await moves.move(int(artifact.id))
-	if not check(result.get("ok", false), "moved with AUTO on"): return
+	if not check(result.get("ok", false), "moved with AUTO on (%s)" % str(result.get("reason", ""))): return
 	check(world.player.auto_enabled, "AUTO stays on")
 	var landed: Vector2 = world.player.global_position
 	var anchor: Vector2 = landed
@@ -188,24 +218,43 @@ func with_auto(artifact: Dictionary, box_of: Dictionary) -> void:
 	var since: int = began
 	var longest: int = 0
 	var stood: Dictionary = {}
+	var stunned: int = 0
+	var stuns: Dictionary = {}
+	var longest_stunned: int = 0
+	var longest_stuns: Dictionary = {}
+	var frame_ms: int = began
 	var steps: Array[String] = []
 	var doing: String = ""
 	while Time.get_ticks_msec() - began < 15000:
 		world.hp = world.max_hp
+		var by: Array = _stuns()
 		await process_frame
+		var passed: int = Time.get_ticks_msec() - frame_ms
+		frame_ms += passed
+		# Only a frame that began and ended under a stun counts as stunned.
+		if not by.is_empty() and not _stuns().is_empty():
+			stunned += passed
+			for id: int in by: stuns[id] = int(stuns.get(id, 0)) + passed
 		if world.player.global_position.distance_to(anchor) > 8.0 or world.player_attacks_landed != hits:
 			anchor = world.player.global_position
 			hits = world.player_attacks_landed
 			since = Time.get_ticks_msec()
 			steps.clear()
 			doing = ""
+			stunned = 0
+			stuns.clear()
 		var now: String = _doing()
 		if now != doing and steps.size() < 40:
 			doing = now
 			steps.append("+%d ms %s" % [Time.get_ticks_msec() - since, now])
-		if Time.get_ticks_msec() - since > longest:
-			longest = Time.get_ticks_msec() - since
-			if longest > 1000: stood = {"until_ms":Time.get_ticks_msec() - began, "steps":steps.duplicate(), "beside":_beside()}
-	evidence["auto"] = {"longest_still_ms":longest, "stood":stood, "attacks":hits, "from_landing_px":roundi(world.player.global_position.distance_to(landed))}
+		if stunned > longest_stunned:
+			longest_stunned = stunned
+			longest_stuns = stuns.duplicate()
+		var still_ms: int = Time.get_ticks_msec() - since - stunned
+		if still_ms > longest:
+			longest = still_ms
+			if longest > 1000: stood = {"stuns_ms":stuns.duplicate(), "until_ms":Time.get_ticks_msec() - began, "steps":steps.duplicate(), "beside":_beside()}
+	evidence["auto"] = {"longest_still_ms":longest, "longest_stunned_ms":longest_stunned, "stuns_ms":longest_stuns, "stood":stood, "attacks":hits, "from_landing_px":roundi(world.player.global_position.distance_to(landed))}
 	check(longest < 5000, "AUTO goes on from there (still %d ms: %s)" % [longest, str(stood)])
+	check(longest_stunned <= LONGEST_STUN_MS + 500, "no stop is longer stunned than the longest original stun (%d ms: %s)" % [longest_stunned, str(longest_stuns)])
 	world.player.set_auto_enabled(false)

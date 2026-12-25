@@ -12,6 +12,10 @@ const DEBUFF_VIEW = preload("res://scripts/ui/player_debuffs523.gd")
 const BUILD_FLAGS = preload("res://scripts/boot/build_flags.gd")
 const DEFAULT_MANIFEST_SHA = "ca260fc0481076fd9de0327cbb4b24df45d75d47d16b4fc6578713a44aff4a64"
 const CATALOG = preload("res://scripts/monsters/patch523_npc_catalog.gd")
+## Its mr_coefficient_unit_raw is the MR part of SpellHitProbabilityMultiplier.
+const MR_POLICY = preload("res://scripts/crafting/patch523_enhancement.gd")
+## Kinds with a resistance stat of their own on the character sheet.
+const RESISTED := ["stun","hold","fear","silence","poison"]
 const AURA = preload("res://scripts/crafting/enchant_aura523.gd")
 const DEFAULT_EFFECT_SHA = "507d5e16fe860ad38960adabc2673693fb9479adff3e4b5294561c78c73c54cf"
 const PREVIOUS_EFFECT_SHA = "f9e9ce484e45e83fa0cb98a60a3778dc0f482d59968bda4c7ac6a8a602b79f2d"
@@ -34,6 +38,8 @@ var _clock_msec: float = 0.0
 var source_effects = preload("res://scripts/monsters/patch523_effect_frames.gd").new()
 var compatibility = preload("res://scripts/monsters/patch523_boss_compat.gd").new()
 var extensions = preload("res://scripts/monsters/patch523_npc_extensions.gd").new()
+## 끌어당기기, 장판 and 묶음 시전.
+var fields = preload("res://scripts/monsters/npc_field_spells523.gd").new()
 var world: Node
 var host_enabled: bool = false
 var pending: Dictionary = {}
@@ -63,6 +69,7 @@ var input_status: Dictionary = {}
 
 func _init() -> void:
 	attack_rows.catalog = catalog
+	fields.configure(self)
 
 func configure(scene: Node) -> bool:
 	world = scene
@@ -92,6 +99,7 @@ func configure(scene: Node) -> bool:
 func clear() -> void:
 	extensions.clear()
 	compatibility.clear()
+	fields.clear()
 	if is_instance_valid(world) and is_instance_valid(world.get("player")):
 		world.player.set("source_523_movement_blocked",false)
 	var old_actions: Array = pending.values()
@@ -133,12 +141,14 @@ func tick(delta: float) -> void:
 	# engine refuses to hand a freed object to a typed parameter.
 	if not effects.is_empty(): effects = effects.filter(func(effect: Variant) -> bool: return is_instance_valid(effect) and not effect.is_queued_for_deletion())
 	compatibility.tick(delta)
+	fields.tick(delta)
 	sync_restrictions()
 	extensions.tick_environment(delta)
 
 func forget(actor: Node) -> void:
 	extensions.remaining.forget(actor)
 	compatibility.forget(actor)
+	fields.forget(actor)
 	var action: Dictionary = pending.get(actor.get_instance_id(),{})
 	pending.erase(actor.get_instance_id()); followups.erase(actor.get_instance_id())
 	choices.erase(actor.get_instance_id()); reuse.erase(actor.get_instance_id())
@@ -174,6 +184,7 @@ func _reach(actor: Node, row: Dictionary) -> float:
 func _usable(actor: Node, row: Dictionary) -> bool:
 	if not bool(row.native): return true
 	if actor.is_silenced() and not bool(row.through_silence): return false
+	if not fields.zones.is_empty() and fields.waits(actor,row): return false
 	return int(row.cost) == 0 or extensions.can_pay(actor,row.spell)
 
 ## One row by its Prob weight. `within` limits it to rows that reach that far; a
@@ -240,6 +251,7 @@ func valid_action(actor: Node, action: Dictionary) -> bool:
 func status_plan(spell_id: int) -> Dictionary:
 	return attack_rows.status(self,spell_id)
 
+const ELEMENTS := {1:"fire",2:"water",3:"wind",4:"earth"}
 const FLAGS := ["CannotMove","CannotUseItem","CannotAttack","CannotCastSpell","CannotCastSkill","CannotLoot","CannotTeleport","Stunned","Invulnerable","CannotHealed"]
 ## The player's own numbers a debuff changes. Every one has a reader in the game.
 const NUMBERS := ["MeleeHit","RangeHit","MagicHit","MeleeDamage","RangeDamage","ArmorClassBonus","ArmorClass","MagicResist","RangeEvasion","DamageReduction",
@@ -256,6 +268,9 @@ func buff_values(id: int) -> Dictionary:
 	# SpecialResistance names its SpecialResistanceType (application type 2).
 	for term: Array in attack_rows.terms("BuffBonus",id).get("SpecialResistance",[]):
 		if term[2] == 2: result["SpecialResistance:%d" % term[3]] = term[0]
+	# ElementalResistance names its ElementalType (application type 3).
+	for term: Array in attack_rows.terms("BuffBonus",id).get("ElementalResistance",[]):
+		if term[2] == 3 and ELEMENTS.has(int(term[3])): result["ElementalResistance:%s" % ELEMENTS[int(term[3])]] = term[0]
 	return result
 
 func sync_restrictions() -> void:
@@ -309,6 +324,7 @@ func support_reason(attack: Dictionary) -> String:
 	if spell.is_empty(): return "주문 정의 미확보"
 	if compatibility.handles(spell): return "사용 가능 · TWILIGHT 자체 후속/지면/소환 규칙"
 	if extensions.handles(spell): return "사용 가능 · 자체 대상/해제 계약"
+	if extensions.flat_cost_supported(spell) and not fields.spec(spell).is_empty(): return "사용 가능 · 끌어당기기/장판/묶음"
 	if bool(spell.get("TestSpell",false)): return "테스트 정의 · 실행 보류"
 	if int(spell.get("TargettingTypeID",0)) not in [1,2] or not ROWS.HOSTILE_KINDS.has(int(spell.get("TargetKindID",0))): return "대상·장판·소환 해석 필요"
 	if not extensions.flat_cost_supported(spell) or (int(spell.get("MPCost",0)) > 0 and not extensions.enabled): return "자원 소모 계약 필요"
@@ -352,7 +368,7 @@ func try_begin(actor: Node, line_of_sight: bool, explicit_attack_id: int = -1) -
 		var queued: Dictionary = followups[key]
 		if distance > float(queued.reach): return false
 		followups.erase(key)
-		if valid_action(actor,queued) and int(actor.motion.sequence) == int(queued.sequence):
+		if valid_action(actor,queued) and int(actor.motion.sequence) == int(queued.sequence) and not fields.waits(actor,queued.row):
 			attack = queued.attack; seen = queued.chain.duplicate()
 			selection = "exact_source_NextAttack_at_host_clock"
 	if attack.is_empty():
@@ -431,7 +447,15 @@ func _release_timed(actor: Node, sequence: int) -> bool:
 	if native_spell and int(spell.get("MPCost",0)) > 0:
 		if not extensions.enabled or not extensions.flat_cost_supported(spell) or not extensions.can_pay(actor,spell): return true
 		actor.mp -= int(spell.MPCost)
+	if native_spell and int(spell.get("HPCost",0)) > 0: # Its own HP; a cost never kills it.
+		actor.hp = maxi(1,int(actor.hp)-int(spell.HPCost))
+		actor.hp_bar.value = actor.hp
 	if native_spell and extensions.handles(spell): harmful = int(spell.SpellCategoryID) == 3
+	if native_spell and not fields.spec(spell).is_empty():
+		var landed: bool = fields.release(actor,spell)
+		last_event = {"phase":"impact","npc":int(actor.source_m_npc_id),"attack_id":attack.ID,"spell_id":id,"raw":0,"host_resolved":landed,"field":fields.spec(spell).kind}
+		if valid_action(actor,action): queue_next_attack(actor,action)
+		return true
 	if harmful and float(row.area) > 0.0 and not action.has("spell_override") and actor.global_position.distance_to(world.player.global_position) > float(row.area):
 		# Cast in the row's range, but the area around the caster ends before the player.
 		last_event = {"phase":"impact","npc":int(actor.source_m_npc_id),"attack_id":attack.ID,"spell_id":id,"raw":0,"host_resolved":false,"outside_area":true}
@@ -519,9 +543,28 @@ func worn_resistance(kind: String) -> float:
 	if kind == "dark": total += float(world.half_elixir.value("SpecialResistance","Dark"))
 	return total
 
+## Percentage points a level is worth per SpellHitProbabilityMultiplier of a
+## SpellHitProbabilityByLevel row, in the rows' scale (1000000 = 100 %).
+const LEVEL_UNIT := 10000.0
+
+## How likely a spell with its own SpellHitProbability rows lands (추정: how the
+## rows combine is in no table; the same reading as the player's skills and
+## equipment). Base, plus the multiplier in %p per level the monster stands above
+## the player for a ByLevel row, or less the player's MR times the multiplier for
+## the others, never above the row's Max; then the resistance (%) its
+## SpecialResistanceType names, never below the row's Min.
+func row_chance(actor: Node, row: Dictionary, resistance: float) -> float:
+	var value: float = float(row.base)
+	if bool(row.by_level):
+		if int(actor.monster_level) > 1: value += float(row.rate)*LEVEL_UNIT*float(int(actor.monster_level)-int(world.level))
+	elif float(row.rate) > 0.0 and not bool(row.no_mr): value -= float(row.rate)*maxf(0.0,float(world._effective_mr()))*float(MR_POLICY.policy().get("source_equipment_buff_mr_coefficient_unit_raw",0))
+	value = clampf(value,0.0,float(row.high))*(1.0-clampf(resistance/100.0,0.0,1.0))
+	return clampf(value,float(row.low),1000000.0)/1000000.0
+
 ## The timed effects of a spell that landed. A spell that names a
-## SpecialResistanceType rolls against that resistance of the player, any other
-## against MR; both with the game's one status formula.
+## SpecialResistanceType rolls against that resistance of the player. One without
+## SpellHitProbability rows uses the game's one status formula, against MR when
+## it names no type.
 func apply_status(actor: Node, spell_id: int) -> bool:
 	var plan: Dictionary = status_plan(spell_id)
 	if plan.is_empty() or int(world.hp) <= 0: return false
@@ -537,20 +580,29 @@ func apply_status(actor: Node, spell_id: int) -> bool:
 	var accuracy: int = int(actor.magic_accuracy)
 	var resistance: int
 	var reader: String = "_%s_resistance_stat" % kind
-	if kind in ["stun","hold","fear","silence","poison"] and world.has_method(reader):
+	if kind in RESISTED and world.has_method(reader):
 		accuracy = int(actor.stun_accuracy)
 		resistance = int(world.call(reader))
 	else: resistance = int(world._effective_mr())
 	resistance += int(extra/10000.0)
-	if world.rng.randf() >= float(world._status_effect_chance(accuracy,int(actor.monster_level),resistance,int(world.level))):
+	var chance: float
+	if plan.chance.is_empty(): chance = float(world._status_effect_chance(accuracy,int(actor.monster_level),resistance,int(world.level)))
+	else: chance = row_chance(actor,plan.chance,float(resistance) if kind in RESISTED else extra/10000.0)
+	if world.rng.randf() >= chance:
 		if is_instance_valid(world.player) and world.player.has_method("show_status_text"): world.player.show_status_text("RESIST")
 		return false
 	var seconds: float = world.rng.randf_range(plan.duration.x,plan.duration.y)
 	if kind == "stun" and world is TwilightWorld: seconds = DEBUFF_TIME.reduce(world,spell_id,seconds)
 	if seconds <= 0.0: return false
-	for buff: Dictionary in plan.buffs: apply_player_buff(int(buff.id),seconds,buff.values,kind,bool(plan.fear))
+	for buff: Dictionary in plan.buffs: apply_player_buff(int(buff.id),seconds,buff.values,kind if not kind.is_empty() else group_kind(int(buff.id)),bool(plan.fear))
 	if bool(plan.fear) and world.player.has_method("apply_fear"): world.player.apply_fear(seconds,actor.global_position,plan.buffs.any(func(buff: Dictionary) -> bool: return player_buffs.has(int(buff.id))))
 	return true
+
+## A cleanse names BuffGroups (SpellBuffGroup), so it also ends a stun, hold,
+## silence, sleep or fear whose spell names no SpecialResistanceType.
+const GROUP_KINDS := {4:"stun",17:"hold",22:"silence",32:"sleep",1862:"fear"}
+func group_kind(buff_id: int) -> String:
+	return str(GROUP_KINDS.get(int(catalog.row("BuffClass",buff_id).get("BuffGroupID",0)),""))
 
 ## Ends the monster debuffs of these kinds (stun, hold, fear, silence, poison,
 ## dark, ice, ...). True when one was there.

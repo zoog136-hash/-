@@ -981,8 +981,8 @@ static func _row_at(store: Dictionary, index: int) -> Dictionary:
 ## [store-format-end]
 
 ## TWILIGHT 근사 2026-11-17 (2026-11-17 지시, docs/PATCH523_CRAFTING_EQUIPMENT.md): the
-## TestItem=true ItemClass rows that are required by an original craft or quest
-## reward are read as ordinary items where explicitly verified — an allow list,
+## TestItem=true ItemClass rows that are required by an original craft, quest or
+## expedition reward are read as ordinary items where explicitly verified — an allow list,
 ## never a global TestItem pass. Their own rows (BuffCardID, LuckyBagClassID …) give
 ## the effect. Every other test item stays refused.
 const APPROX_TEST_ITEMS := {
@@ -997,7 +997,10 @@ const APPROX_TEST_ITEMS := {
 	124592:"[+9] 빛나는 완력의 티셔츠 상자",124602:"[+9] 빛나는 민첩의 티셔츠 상자",124612:"[+9] 빛나는 지식의 티셔츠 상자",
 	130631:"[+7] 회복의 인장 상자",130641:"[+8] 회복의 인장 상자",
 	97434:"빛나는 붉은빛 귀걸이 패키지",97444:"빛나는 보랏빛 귀걸이 패키지",97454:"빛나는 검은빛 귀걸이 패키지",
-	111654:"빛나는 용사 반지 패키지",111664:"빛나는 지혜 반지 패키지",111674:"빛나는 방어 반지 패키지"}
+	111654:"빛나는 용사 반지 패키지",111664:"빛나는 지혜 반지 패키지",111674:"빛나는 방어 반지 패키지",
+	# The most common find of every 마법인형 탐험 and 성물 제단. Their twin of the
+	# 용병 파견 (#341384, the same four chances) carries no TestItem mark.
+	116032:"[탐험] 마법인형 제작 코인 단지",268982:"[성물 제단] 성물 제작 코인 단지"}
 ## Off while a payload pinned to the unmodified original is projected (the
 ## quest pack: source_quest523.gd PAYLOAD_SHA); the approximation is a game
 ## rule, not original data (2026-11-17: it changed the quest payload bytes and

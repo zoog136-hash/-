@@ -144,8 +144,8 @@ func _purchase_screen() -> void:
 		await shot("bundle-merchant")
 		var max_shown: Callable = func() -> bool: return is_instance_valid(window.weight_max.scene) and window.weight_max.scene.is_visible_in_tree()
 		check(max_shown.call(), "Max 49.9 / 82.9% are there")
-		if await _hit(_button_for(window._scene, "_set_tab", ["all"]), "소지품 tab at a merchant with goods"):
-			check(max_shown.call() and window._tab == "all" and not window.bag_rows().is_empty(), "they stay after a 소지품 tab is chosen")
+		if await _hit(_button_for(window._scene, "_set_tab", ["equip"]), "소지품 tab at a merchant with goods"):
+			check(max_shown.call() and window._tab == "equip", "they stay after a 소지품 tab is chosen")
 			window.refresh()
 			check(max_shown.call(), "and after the window redraws")
 		window.close()

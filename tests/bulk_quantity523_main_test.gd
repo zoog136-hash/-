@@ -215,19 +215,27 @@ func _sell_amount(window: RefCounted, item: String, uid: String, amount: int, la
 	var kept: Array = [_count(item), world.gold]
 	await tap(select)
 	await tap(select)
-	# A double tap on the keypad's 확 인 must not also accept the total.
+	# A double tap on the keypad's 확 인 only lists the count.
+	# (Quest rewards are sold on their own and ask at once.)
+	var alone: bool = item.begins_with("[원본 보상] ")
+	if not alone and not check(world.hud.get_node_or_null("Root/TwilightConfirmation") == null and [_count(item), world.gold] == kept and window.sell_list.lines.size() == 1 and int(window.sell_list.lines[0].quantity) == amount, "%d are listed: %s" % [amount, window.sell_list.lines]): return false
+	if not label.is_empty(): await shot(label + "-list")
+	if not alone: await tap(center(window.sell_list.scene.source_nodes[33372].get_meta("source_button")._input_area))
+	await frames()
 	var asks: Node = world.hud.get_node_or_null("Root/TwilightConfirmation")
 	if not check(is_instance_valid(asks) and [_count(item), world.gold] == kept, "the total is asked before %d sell: %s" % [amount, world.hud.message_label.text]): return false
 	var unit: int = int(world.source_shop.sale_quote(item, 1, uid).unit)
 	var asked: String = "".join(asks._pages).replace("\n", "").replace(" ", "")
-	check(asked.contains("×" + STORE.price_text(amount)) and asked.contains("총" + STORE.price_text(amount * unit) + "아데나"), "the box names count and total: " + asked)
+	check(asked.contains("×" + STORE.price_text(amount)) and asked.contains(("총" if alone else "1건·총") + STORE.price_text(amount * unit) + "아데나") and (alone or asked.contains("판매하겠습니까?")), "the box names count and total: " + asked)
 	var entry: Dictionary = world.item_instances.get(uid, {}).get("record", {})
 	var shown: String = IDENTITY.display_name(entry if not entry.is_empty() else world._find_catalog_item_record(item), item)
-	check(asked.begins_with(shown.replace(" ", "") + "×") and not asked.contains("원본#") and not asked.contains("[원본") and not shown.is_empty(), "the box shows the item's own name: %s / %s" % [asked, shown])
+	check(asked.contains(shown.replace(" ", "") + "×") and not asked.contains("원본#") and not asked.contains("[원본") and not shown.is_empty(), "the box shows the item's own name: %s / %s" % [asked, shown])
 	evidence["box " + shown] = asked
 	if not label.is_empty(): await shot(label + "-review")
 	if cancel:
 		await SALE_REVIEW.confirm_sale(self, world.hud, false)
+		if not alone: window.sell_list.remove(0)
+		window._show_sell_list()
 		return check([_count(item), world.gold] == kept and not is_instance_valid(world.hud.get_node_or_null("Root/TwilightConfirmation")), "취소 sells nothing")
 	await SALE_REVIEW.confirm_sale(self, world.hud)
 	await frames()
@@ -351,7 +359,10 @@ func _merchant() -> void:
 	if await _hit(await _bag_slot(window, _exact_bag_index(window, coin, uid)), "merchant slot over the Adena limit"):
 		await _hit(_calc_button(window.calculator, "Nd_Keypad/Btn_Max"), "최대")
 		await _hit(_calc_button(window.calculator, "Btn_Select"), "확 인")
+		await _hit(window.sell_list.scene.source_nodes[33372].get_meta("source_button")._input_area, "모두 팔기")
 		check(_ledger(coin) == before and world.hud.get_node_or_null("Root/TwilightConfirmation") == null and str(world.hud.message_label.text).contains("범위 초과"), "a sale over the Adena limit is refused untouched: " + str(world.hud.message_label.text))
+		window.sell_list.clear()
+		window._show_sell_list()
 	world.gold = 7
 	world._save_game(true)
 	before = _ledger(coin)

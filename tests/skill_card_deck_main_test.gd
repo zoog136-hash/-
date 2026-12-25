@@ -507,6 +507,7 @@ func runtime() -> void:
 						await frames(3)
 						check(not page.is_open() and window.is_open() and window._scene.visible and window.tab == "compose", "the full-screen touch closes the page, the compose tab shows again")
 						await capture("8_back")
+						await preload("res://tests/support/touch_calm.gd").wait(self)
 						# A failed synthesis: 실패 이력 조회 (the TJ coupon failure records) was
 						# removed with the coupon system (2026-12-08); nothing records or shows it.
 						if cards.materials(1).reduce(func(sum: int, e: Dictionary) -> int: return sum + int(e.remaining), 0) >= int(rule.SourceAmount) and check(press(window, SKILL_WINDOW.COMPOSE_INFO + "Btn_Auto"), "카드 자동 등록 again"):

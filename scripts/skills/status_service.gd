@@ -305,6 +305,22 @@ func can_affect(skill: Dictionary, target: TwilightMonster) -> bool:
 	if kind != "slow" and roll_resistance(skill,target) >= 100: return false
 	return float(skill.get("status_chance", .6)) > 0
 
+## What the levels add to a success roll whose original row is by level
+## ("status_level_step", player_skills523._level_rows): the step for each level
+## of the caster above the target, less below it. status_caster_level holds the
+## PvP levels (선각자의 지침서), against AI users only. The original gives level 1
+## to flags, statues and stones that have no level of their own: no step there.
+static func level_bonus(skill: Dictionary, target: TwilightMonster, world: Node) -> float:
+	var step: float = float(skill.get("status_level_step", 0))
+	if step == 0.0 or target.monster_level <= 1: return 0.0
+	return step * float(world.PATCH523_EQUIPMENT_COMBAT.status_caster_level(world, int(world.level), target) - target.monster_level)
+
+## A success chance that meets no status resistance (아머 브레이크 6223, 캔슬레이션
+## 7): `base` with the level step, within the row's own Min and Max.
+static func row_chance(skill: Dictionary, base: float, target: TwilightMonster, world: Node) -> float:
+	if not skill.has("status_level_step"): return clampf(base, 0.0, 1.0)
+	return clampf(base + level_bonus(skill, target, world), float(skill.status_chance_bounds[0]), float(skill.status_chance_bounds[1]))
+
 func chance(skill: Dictionary, target: TwilightMonster, world: Node) -> float:
 	var kind: String=resisted_kind(skill)
 	var resistance: float=roll_resistance(skill,target)
@@ -314,6 +330,10 @@ func chance(skill: Dictionary, target: TwilightMonster, world: Node) -> float:
 	# Keep this service's existing resistance and boss formula. Only earned,
 	# equipped Halphas adds percentage points to the existing base chance.
 	var base: float=float(skill.get("status_chance",.6))
+	# Base and levels first, within 0 and the original Max; the resistance then
+	# takes its share of that (TWILIGHT 해석, unofficial Lineage 1 rule). A base row
+	# above the Max (패링 87298: 100 % and 80 %) meets the levels whole.
+	if skill.has("status_level_step"):base=clampf(float(skill.get("status_chance_base",base))+level_bonus(skill,target,world),0.0,maxf(float(skill.status_chance_bounds[1]),base))
 	if kind == "stun" and (skill.get("reference_approx523", false) or skill.get("reference_upgrade523", false)):
 		base += clampf(world.original_skills.stat("stunHit") / 100.0, 0.0, .20)
 	if accuracy_bonus>0.0:base=maxf(base,minf(1.0,base+accuracy_bonus))

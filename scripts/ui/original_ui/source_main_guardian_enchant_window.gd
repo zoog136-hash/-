@@ -5,6 +5,7 @@ extends "res://scripts/ui/original_ui/source_main_window_kit.gd"
 ## own tooltip lines at both stages on SkillTree_Text_EnchantInfo, the row as
 ## wide as that list (328); it is not in the main UI pack and is read from the
 ## installed complete one. Without it: SkillTree_Text_02, moved into the list.
+const Skip=preload("res://scripts/ui/presentation_skip.gd")
 const ROOT = "UI/SkillTree/SkillTree_Popup_SkillEnchant.csb"
 const REVEAL = "UI/SkillTree/SkillTree_RandomOpen_Enchant.csb"
 const CARD = "UI/SkillTree/SkillTree_Card_Enchant_Default.csb"
@@ -278,7 +279,9 @@ func _commit() -> Dictionary:
 
 func _close_result(event: InputEvent) -> void:
 	if event is InputEventScreenTouch or (event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT):
-		if not event.pressed and phase == Phase.RESULT and Parts.result_seen(_result_at): _back()
+		if not event.pressed and phase == Phase.RESULT and Parts.result_seen(_result_at):
+			preload("res://scripts/ui/touch_guard.gd").hold(hud())
+			_back()
 
 func _back() -> Dictionary:
 	offer = {}
@@ -288,3 +291,10 @@ func _back() -> Dictionary:
 		var opened: Dictionary = controller.try_open_feature_window("guardians",[group])
 		if opened.get("handled",false): return opened
 	return _close_requested()
+
+## Double tap (presentation_skip.gd).
+func skippable() -> bool:
+	return is_open() and phase == Phase.RESULT and Skip.running(_scene)
+
+func skip_presentation() -> bool:
+	return Skip.finish(_scene)

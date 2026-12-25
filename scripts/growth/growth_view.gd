@@ -128,6 +128,7 @@ func _action_image(action: String, id: String, offer: Dictionary = {}) -> Dictio
 		var instance: Dictionary = runtime.world.item_instances.get(id, {})
 		var recharge: Dictionary = runtime.source523.recharge(instance)
 		if not recharge.is_empty(): return _source_item_image(int(recharge.item_id))
+	elif action == "recharge_stack" and id.is_valid_int(): return _source_item_image(int(id))
 	elif action == "reset":
 		# The quote identifies the exact physical source material it will consume.
 		# A scroll name or a symbol/group ID cannot provide an ItemClass identity.
@@ -199,6 +200,15 @@ func _refresh() -> void:
 				var recharge_button: Button = _button("%s 사용 · 축복 포인트 +%d" % [str(recharge.name),int(recharge.amount)],func() -> void: _prepare("recharge",owned_id,1))
 				recharge_button.name = "GrowthRecharge_"+owned_id
 				_bind_action_image(recharge_button, "recharge", owned_id)
+				usable_recharges += 1
+			for water_id: int in runtime.source523.WATERS.IDS:
+				var water: Dictionary = runtime.world._catalog_item_from_source_id(runtime.source523.item_key(water_id)) if runtime.world.has_method("_catalog_item_from_source_id") else {}
+				var charge: Dictionary = runtime.source523.plain_recharge(runtime.world,water)
+				if charge.is_empty(): continue
+				var stack_name: String = str(charge.name)
+				var stack_button: Button = _button("%s 사용 · 축복 포인트 +%d" % [stack_name,int(charge.amount)],func() -> void: _prepare("recharge_stack",stack_name,1))
+				stack_button.name = "GrowthRechargeStack_%d" % water_id
+				_bind_action_image(stack_button,"recharge_stack",str(water_id))
 				usable_recharges += 1
 			if usable_recharges == 0: _label("사용 가능한 축복 포인트 충전 재료가 없습니다.")
 		_button("수호석 제작 · 일반 주문서",func() -> void: _prepare("craft_stone","",1))

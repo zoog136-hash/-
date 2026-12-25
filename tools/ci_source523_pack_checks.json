@@ -168,6 +168,12 @@
    "args": ["--runtime"],
    "reason": "The original-table and actual Main part runs only with --runtime; without it the check reports SKIPPED."
   },
+  "skill_event_pictures_main_test": {
+   "reason": "패링·헤라클레스·네이쳐스 블레싱·엘리멘탈 가디언 스턴의 원본 그림은 원본 523 팩으로만 확인됩니다"
+  },
+  "vanguard_weak_flying_main_test": {
+   "reason": "뱅가드·위크 엘리멘탈·플라잉 소드의 원본 행 대조와 실제 Main 동작은 원본 팩이 필요"
+  },
   "original_proc_rune_main_test": {
    "reason": "마검사 발동 패시브의 확률·위력·효과를 원본 행과 실제 Main에서 확인"
   },
@@ -375,6 +381,9 @@
   "toggle_skills_original_main_test": {
    "reason": "슈팅 스타, 디그니티, 블러디 크로우, 아쿠아 프리즌의 원본 표와 실제 Main 발동은 원본 팩이 있어야 읽을 수 있다"
   },
+  "coin_pot_touch_main_test": {
+   "reason": "실제 Main에서 터치로 탐험 보관함의 코인 단지 두 종류를 모두 받고, 가방에서 눌러 정식 아이템으로 바꾼 뒤 수량 창으로 모두 열어 코인이 들어오는지, 다시 불러와도 같은지 본다."
+  },
   "craft_bag_weight_main_test": {
    "reason": "실제 Main의 기본 가방에서 원본 제작식 전체를 대체 재료까지 바꿔 가며 제작해, 무게로 잘못 거절되지 않고 한도를 넘는 결과는 거절되며 견적의 무게가 가방을 다시 센 값과 같은지 본다."
   },
@@ -402,6 +411,9 @@
   "source523_cash_market_main_test": {
    "timeout": 1800,
    "reason": "Require the installed 523 tables on actual Main: every converted cash offer is bought and its boxes opened, zero weights hold under the original keys, and a skill card pack gives deck cards. It opens over 100 boxes, so it may take longer than the 900 s default."
+  },
+  "riposte_original_main_test": {
+   "reason": "리포스트의 확률·공격 종류·피해 감소와 응수의 적중·대미지·시간을 원본 행과 비교하므로 원본 팩이 필요합니다"
   },
   "world_load_split_states_main_test": {
    "timeout": 1800,
@@ -657,6 +669,14 @@
    "timeout": 600,
    "reason": "원본 팩과 추가 팩 a9의 빛 그림이 필요하다: 실제 Main에서 기부 심사의 실패와 성공이 원본 편지 창으로 나오고, 터치로 펼치고 닫히며, 저장된 결과와 같은지 본다."
   },
+  "original_item_book_controls_main_test": {
+   "timeout": 600,
+   "reason": "원본 팩이 필요하다: 실제 Main에서 터치로 컬렉션 창의 검색, 거르기, 교체 창, 가방에서 바로 등록하기를 확인한다."
+  },
+  "original_item_book_effect_market_main_test": {
+   "timeout": 600,
+   "reason": "원본 팩이 필요하다: 실제 Main에서 터치로 컬렉션 창의 칸, 시세, 효과, 현황, 탭, 정렬을 누르고, 바뀐 부분만 고친 창이 새로 만든 창과 같은지 비교한다."
+  },
   "field_status_board_main_test": {
    "timeout": 600,
    "reason": "원본 팩이 필요하다: 실제 Main에서 터치로 현황판의 분류 그림, 등록 표시, 화살표가 여는 창과 원본 글을 확인한다."
@@ -697,6 +717,12 @@
   },
   "ui_pointer_transfer_test": {
    "reason": "With the original bag: real touches lift, cancel, register, move and clear items between the bag and the quick slots; the worn-slot and locked-gear checks need the original gear definitions. The pack-free bag runs the same gestures in core CI."
+  },
+  "eight_interactions_test": {
+   "reason": "원본 가방과 원본 땅에서 손가락으로: 한 번 눌러 고르고 한 번 더 눌러 착용·사용, 강화한 장비를 바닥에 놓고 저장·다시 줍기, 끌어서 여러 대상 고르기, 직접 걷기가 AUTO보다 먼저인지 실제 Main에서 확인"
+  },
+  "character_equipment_refresh_main_test": {
+   "reason": "원본 캐릭터 창이 전투 중 갱신으로 다시 그려지거나 깜빡이지 않고, 장비를 바꿀 때 그 칸만 바뀌며, 다시 열 때만 여는 움직임을 한 번 재생하는지 실제 Main에서 확인"
   },
   "quickslot_priority_switch_main_test": {
    "reason": "원본 523 UI와 표가 필요합니다: 설정의 '퀵 슬롯 우선 순위 사용'을 터치해 자동 스킬의 순서대로/섞기를 바꾸고, 누르지 않은 값은 켜짐으로 보이는지 실제 Main에서 봅니다."
@@ -765,6 +791,12 @@
   "kept_diamond_conversion_accounts_main_test": {
     "reason": "Needs the original definitions and expedition catalog on actual Main with no account file yet: two characters of one account each convert their own bag stack on load, the account-shared warehouse stack converts exactly once, a stack one character keeps locked converts at the other's next load, and later loads convert nothing. Without the pack or with an existing account file it reports skipped."
   },
+  "counted_waters_main_test": {
+   "reason": "Older saves with one entry per 축복의 성수 are loaded, saved, reloaded, used, stored, dropped, deleted and granted on actual Main with the original items. Without the pack only the conversion rules run (partial)."
+  },
+  "counted_waters_accounts_main_test": {
+   "reason": "Two characters of one account file with 축복의 성수 in their bags and the shared warehouse need the original classes and items on actual Main."
+  },
   "kept_diamond_rewards_main_test": {
     "reason": "Needs the original definitions on actual Main: the kept 113892→549 / 113902→124342 substitutes (user decision 2026-12-08) at the shared supplier's grant call. 요정 숲 win rows pay 549 ×100 once and name it, a pre-fix claimed row and a second claim pay nothing, the (이벤트) row and other TestItems stay refused; expedition storage loot is shown and withdrawn as the kept item in the storage debit's save (failed save, refused stage and a second withdrawal pay nothing; 모두 받기 once); guard: no claimable quest or active pass tier pays these ids while those paths still refuse them. Without the pack it checks the pair mapping and reports skipped."
   },
@@ -827,6 +859,9 @@
   "alchemy_redraw_main_test": {
    "reason": "Needs the original 523 tables and UI pack: after every tap the 질서의 연금 and 혼돈의 연금 pages, changed in place, equal pages built from nothing in the same state (places, colours, texts, pictures, button actions), and an old 혼돈 question starts nothing."
   },
+  "double_tap_skip_main_test": {
+   "reason": "Needs the original UI pack: two quick real touches on actual Main bring the settled 강화 결과, 합성, 뽑기 and 제작 결과 at once, skip one round of 다중 강화, press nothing below them and change no saved state."
+  },
   "enchant_multi_round_main_test": {
    "reason": "Needs the original 523 tables: one 다중 강화 round of 35 original rings on actual Main is one save and one HUD update with the results, scrolls, Adena and random state of 35 single rolls, a refused save takes the whole round back, and the 안전 구간 of original gloves runs through in one save."
   },
@@ -863,9 +898,21 @@
    "timeout": 900,
    "reason": "오림의 흔적 진행 화면을 실제 Main에서 2000x897 터치로 확인한다: 경험치 막대·남은 시간·초상화와 HP·스킬 9칸·증표 연출·미니맵 표시, 진행 중 숨긴 HUD가 여섯 가지 끝과 불러오기 뒤에 그대로 돌아오는지, 새로고침 뒤 카드를 기다리는 동안 아무것도 움직이지 않는지. 원본 정의·UI·전체 UI 목록·그림·지도가 필요하다."
   },
+  "orim_cut_in_main_test": {
+   "timeout": 900,
+   "reason": "오림의 흔적 입장 15초 뒤의 영웅 대사 컷인을 실제 Main에서 2000x897로 확인한다: 120개 행과 장면·배너 자리·픽셀을 원본 표와 그림묶음에 대조, 남은 405초에 한 번, 터치 통과, 카드 창 아래, 불러오기, 움직임 줄이기, 그림이 없거나 다를 때의 입장 알림, 해독 중과 재생 중에 떠나기·사망·완료·종료. 원본 정의·UI·전체 UI 목록·추가 팩 그림묶음·지도가 필요하다."
+  },
   "orim_result_main_test": {
    "timeout": 900,
    "reason": "오림의 흔적이 끝난 뒤의 원본 결과 화면(행운 보상 상자, Mission_Result)과 장 잠금을 실제 Main에서 2000x897 터치로 확인한다: 보스·생존·사망·포기·30분, 닫을 때 한 번 지급, 불러오기와 저장 실패, 두 번 누르기, 일반·하드 어느 쪽으로도 열리는 다음 장, 옛 저장. 원본 정의·UI·전체 UI 목록·그림·지도가 필요하다."
+  },
+  "orim_achievements_main_test": {
+   "timeout": 600,
+   "reason": "원본 오림 업적 6개(QuestView 99912~99962)의 목표 기록, 업적 단추로 여는 원본 퀘스트 창, 보상 아이템의 실제 사용을 실제 Main에서 2000x897 터치로 확인한다. 원본 정의·UI·지도가 필요하다."
+  },
+  "orim_season_shop_main_test": {
+   "timeout": 900,
+   "reason": "오림의 흔적 시즌 상점을 실제 Main에서 2000x897 터치로 확인한다: 처치와 클리어로 얻은 증표로 결제, 상품 9가지가 원본 물품으로 와서 실제로 쓰이는지, 시즌 횟수와 21일 갱신·되돌린 시계, 저장 실패·두 번 누르기·가득 찬 가방·잠금, 옛 저장과 상한 저장, 일반 상점과 장면이 없는 팩. 원본 정의·UI·전체 UI 목록·그림·지도가 필요하다."
   },
   "orim_return_home_main_test": {
    "reason": "오림을 숨겨진 결계의 숲과 월드 던전 대기실에서 시작해 끝낸 뒤 원래 자리로 돌아오는지 실제 Main에서 확인하므로 원본 지도와 던전 정의가 필요하다."
@@ -895,6 +942,9 @@
   },
   "quest_gear_adena_only523_main_test": {
    "reason": "착용했던 영웅 등급 퀘스트 장비가 상인 창 터치로 원본 아데나 가격에만 팔리고 다이아로는 팔리지 않는지, 일반 영웅 장비는 그대로 다이아로 매입되는지 원본 정의로 확인한다."
+  },
+  "store_sale_list523_main_test": {
+   "reason": "원본 상점 화면과 아이템이 필요합니다: 상인에게 여러 아이템을 목록에 담아 한 번 확인하고 파는 과정을 실제 터치로 보고, 수량·합계·저장 실패·재접속, 전체 탭과 칸 수, 명예 코인 보유량을 확인합니다."
   },
   "sellable_list523_main_test": {
    "reason": "창고 소지품 쪽에 착용한 개체에만 원본 착용 표시가 나오는지, 상인 목록이 실제로 팔리는 것만 보이고 판매·자동 판매와 같은 판단을 쓰는지, 팔 것이 없을 때 원본 글이 나오는지 원본 창 터치로 확인한다."
@@ -1110,8 +1160,47 @@
   "schedule_gem_start_main_test": {
    "reason": "원본 스케줄 창에서 다이아 사냥터를 터치로 시작·취소하고, 다이아 부족·잠금·저장 실패·중지 뒤에는 내지 않으며 확인창에 보인 금액만 한 번 내는지 실제 Main에서 확인"
   },
+  "patch523_native_population_main_test": {
+   "timeout": 600,
+   "reason": "Needs the original bodies and definitions on actual Main: three kinds of ordinary monsters stand in their original 아덴 grounds with their original body and the checked latest523 definition, drawing them writes no save, and a beaten one leaves its place free until the same place brings its kind back."
+  },
+  "source_card_fusion_review_main_test": {
+   "timeout": 600,
+   "reason": "Needs the original fusion windows on actual Main: cards are registered, reviewed and fused by touch for all three kinds, a batch stops at the original goal of 20 points, nothing more is fused until the reward is received, and 40 unclaimed points pay two rewards that survive a refused save and a reload."
+  },
+  "patch523_equipment_invokes_main_test": {
+   "timeout": 900,
+   "reason": "Needs the original InvokeOption rows of worn equipment on actual Main: each of the 131 original attack and defence procs that worn equipment can start is hit against a real field monster, with its original chance and amount."
+  },
+  "field_ui52_main_test": {
+   "timeout": 600,
+   "reason": "Needs the original dungeon, map and teleport windows on actual Main: real touches open and close them, a special dungeon refuses with its exact reason, a place is chosen in the teleport window, and nothing is charged or moved."
+  },
+  "placed_npc_services_transaction_test": {
+   "timeout": 600,
+   "reason": "Needs the original Giran buyer and warehouse keeper on actual Main: a touch opens the right service, a sale, a deposit and a withdrawal move the exact item once, a refused write changes nothing, and a reload keeps it."
+  },
+  "patch523_spawn_main_test": {
+   "timeout": 600,
+   "reason": "Needs the original Aden spawn rows on actual Main: the field creates its own monsters, and an original row with IsSpawn 0 is refused by the field, a boss place, a respawn, a summon and a reused body, without loot, reward or save change."
+  },
+  "missing12_runtime_test": {
+   "timeout": 900,
+   "reason": "Needs the original Aden map on actual Main: the reviewed local skills are bought, learned, cast and saved with their exact costs, and the switches fire from a real flying arrow."
+  },
   "schedule_every_ground_main_test": {
    "reason": "원본 스케줄 사냥터 80개를 마을과 다른 땅에서 모두 견적하고, 땅마다 하나씩 실제로 이동해 사냥을 시작하며, 비용은 이동에 성공했을 때만 한 번 내고, 던전 시간이나 하루 이용 시간이 끝나면 귀환해 다음 사냥터로 가는지 실제 Main에서 확인"
+  },
+  "auto_target_behind_wall_main_test": {
+   "reason": "AUTO가 벽 너머 5칸(돌아서 130칸) 몬스터보다 바로 칠 수 있는 몬스터를 먼저 잡고, 돌아가는 길에 나타난 몬스터로 한 번만 바꾸며, 아무도 없으면 돌아가는지 원본 지형의 실제 Main에서 요정·기사·마법사로 확인"
+  },
+  "auto_hunting523_main_ui_test": {
+   "timeout": 600,
+   "reason": "Needs the original schedule and UI pack on actual Main: the 80 original hunting grounds in the AUTO information window, their original names, costs and landings, and that nothing moves or is paid while the movement setting is off."
+  },
+  "auto_hunting523_local_main_test": {
+   "timeout": 900,
+   "reason": "Needs the original schedule and terrain on actual Main: quotes all 80 grounds, moves to every ground of the open 아덴 that can be reached now with its original cost, and refuses without charge or saved change on stun, hold, fear, death, no money, an occupied landing and a failed save."
   }
  }
 }

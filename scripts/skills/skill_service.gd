@@ -6,6 +6,9 @@ const STAT_EFFECTS = preload("res://scripts/progression/stat_effects523.gd")
 const FRAME_HITCH = preload("res://scripts/boot/frame_hitch_log.gd")
 const ARCHIVED_ROWS = preload("res://scripts/skills/archived_rows523.gd")
 const LINKED_ROWS = preload("res://scripts/skills/linked_effect_rows523.gd")
+const AREA_BUNDLE = preload("res://scripts/skills/area_bundle523.gd")
+const WEAK_ELEMENTAL = preload("res://scripts/skills/weak_elemental523.gd")
+const MATERIAL_PAYMENT = preload("res://scripts/skills/skill_material_payment523.gd")
 const USE_REFUSAL = preload("res://scripts/ui/use_refusal_text.gd")
 const AUTO_AREA_TARGETS = preload("res://scripts/skills/auto_area_targets.gd")
 
@@ -386,9 +389,47 @@ const SCYTHE_TYPE := 84
 ## Whether this original counter (InvokeOption `option_id` of a monster) is
 ## avoided: CounterBarrierEvadePercent, IgnoreCounterBarrierProbability.
 func counter_avoided(option_id: int) -> bool:
+	if local_runtime.riposte.passes(option_id): return true
 	var worn: Dictionary = hit_stats()
 	var percent: float = float(worn.get("counterEvadePct", 0)) + float(worn.get("counterIgnore%d" % option_id, 0)) if not worn.is_empty() else 0.0
 	return percent > 0.0 and world.rng.randf() * 100.0 < percent
+
+## The SpellClass that strikes with this hit: the one its maker names, the one
+## a repeat or a shot runs, the one that holds the damage rows, the one in the
+## place of the cast, the record's own. 0 = no original spell.
+static func hit_spell(skill: Dictionary) -> int:
+	for key: String in ["source_spell", "source_transformed_effect_id", "execution_spell_id"]:
+		if skill.has(key): return int(skill[key])
+	var dice: Variant = skill.get("source_damage_dice")
+	if dice is Dictionary and dice.has("damage_spell_id"): return int(dice.damage_spell_id)
+	var own: Variant = skill.get("source523")
+	return int(own.get("replaced_by", own.get("spell_id", 0))) if own is Dictionary else 0
+
+## Whether this spell's hit passes a counter barrier that has just stopped it
+## (SpellBonus IgnoreCounterBarriorProb, BonusType 6964: 64 spells, 25 or 100 %).
+func spell_passes_counter(spell_id: int) -> bool:
+	if spell_id <= 0: return false
+	var generation: int = Catalog.SOURCE523.SOURCE_ROWS.cache_generation()
+	if generation != _counter_pass_generation: _counter_pass.clear(); _counter_pass_generation = generation
+	if not _counter_pass.has(spell_id): _counter_pass[spell_id] = _read_counter_pass(spell_id)
+	var chance: float = _counter_pass[spell_id]
+	return chance > 0.0 and (chance >= 1.0 or world.rng.randf() < chance)
+
+var _counter_pass: Dictionary[int, float] = {}
+var _counter_pass_generation: int = -1
+## A spell that strikes nothing itself and only runs the one that does
+## (트리니티 97332 -> 96262) goes by that one's row. 데스 샷 44262 names its two
+## shots by MultipleSpellGroup 11 only, a table the pack lacks: 44292 "#1타" and
+## 44302 "#2타" are its by name (추정), with the same row.
+const NAMED_STRIKES: Dictionary[int, int] = {44262:44292}
+func _read_counter_pass(spell_id: int) -> float:
+	var source523 = catalog.source523
+	spell_id = NAMED_STRIKES.get(spell_id, spell_id)
+	if Catalog.SOURCE523.SOURCE_ROWS.not_installed(): return 0.0
+	var value: int = source523._spell_value(spell_id, "IgnoreCounterBarriorProb")
+	if value <= 0 and int(source523.spell_flag_values(spell_id).attack_type) == 0:
+		value = source523._spell_value(int(source523.original_damage_values(spell_id).get("spell_id", 0)), "IgnoreCounterBarriorProb")
+	return clampf(float(value) / 1000000.0, 0.0, 1.0)
 
 ## The part of a counter's damage that is left (Defence_Decrease_Counter_Damage).
 func counter_damage_left() -> float:
@@ -562,7 +603,8 @@ func spend(skill: Dictionary, changed: Variant = null, area_quote: Dictionary = 
 		world._refresh_ammo_counters();return true
 	var materials: Array = plan.get("physical_materials", [])
 	if not materials.is_empty():
-		var paid: Dictionary=load("res://scripts/loot/current523_native_stack.gd").call("spend_original_skill_materials",world,skill.merged({"mp":final_mp},true),plan)
+		var priced: Dictionary=skill.merged({"mp":final_mp},true)
+		var paid: Dictionary=MATERIAL_PAYMENT.pay(world,priced,plan) if MATERIAL_PAYMENT.handles(plan) else load("res://scripts/loot/current523_native_stack.gd").call("spend_original_skill_materials",world,priced,plan)
 		if not paid.get("ok",false) or not paid.get("saved",false):world.hud.show_message(str(paid.get("reason","원문 스킬 재료 저장 연결 대기")));return false
 		if changed is Dictionary and plan.spent.is_empty():
 			changed["native_material_only"] = not materials.any(func(request: Dictionary) -> bool: return request.has("quest_reward_receipt"))
@@ -788,6 +830,7 @@ func _cast_impl(record: Dictionary, manual: bool, loading: bool, area_only: bool
 		if manual: world.hud.show_message("대상이 너무 가깝습니다")
 		return false
 	gunner.dress(skill, target)
+	WEAK_ELEMENTAL.dress(skill, target)
 	if attack_forms.refuses(skill):
 		if manual: world.hud.show_message("이동 불가 상태에서는 돌진할 수 없습니다")
 		return false
@@ -913,7 +956,7 @@ func _open_stage(skill: Dictionary, spell_id: int, rest: Array, by_hand: bool = 
 	# Without an effect of its own it would repeat the base cast (a condition
 	# node). A stage can also be a buff on oneself
 	# (팬텀 블레이드(베테랑) 55744).
-	if not source523.replace_cast(next, spell_id, catalog.spell_swaps(), str(world.job_class)): return
+	if not source523.replace_cast(next, spell_id, catalog.spell_swaps(), str(world.job_class), true): return
 	var acts: bool = next.has("approx_child") or next.has("source_damage_dice") if next.mode in ["attack", "status"] else next.mode == "buff" and next.has("duration")
 	if not acts: return
 	attack_forms.fill_stage(next, spell_id)
@@ -1329,8 +1372,11 @@ static func self_area_effect_pair(skill: Dictionary, row: Dictionary) -> bool:
 ## "effect" itself), show it once.
 var _hit_effect_key: String = ""
 var _hit_effect_shown: bool = false
+## The SpellClass row whose EffectSpriteID its caller has shown by itself.
+var hit_effect_done: int = 0
 
 func _emit_hit_effect(skill: Dictionary, row: Dictionary, point: Vector2) -> bool:
+	if hit_effect_done > 0 and int(row.get("ID",0)) == hit_effect_done: return true
 	var key: String = "%s|%d|%d|%d|%d" % [str(skill.get("id","")),int(row.get("ID",0)),Engine.get_process_frames(),roundi(point.x),roundi(point.y)]
 	if key == _hit_effect_key: return _hit_effect_shown
 	_hit_effect_key = key
@@ -1637,7 +1683,7 @@ func _held_impact(skill: Dictionary, primary: TwilightMonster, expected_life: in
 		var shared := not debuff_only and not series and not weapon_roll and world.has_method("_stat_memo_begin")
 		var rolled: Dictionary = {}
 		if shared: world._stat_memo_begin()
-		var hit := float(skill.reference_hit_chance) if debuff_only and skill.has("reference_hit_chance") else hit_chance(skill, target)
+		var hit := Status.row_chance(skill, float(skill.reference_hit_chance), target, world) if debuff_only and skill.has("reference_hit_chance") else hit_chance(skill, target)
 		var missed: bool = world.rng.randf() >= hit
 		if shared:
 			if not missed and not target.dead: rolled = _roll_skill_damage(skill, target)
@@ -1648,6 +1694,9 @@ func _held_impact(skill: Dictionary, primary: TwilightMonster, expected_life: in
 			_emit_fx(presentation_id(skill), "resist", target.combat_hit_position())
 			_emit_verified_source_effect(skill, "fail", target.combat_hit_position())
 			_open_change(skill, false)
+			continue
+		if skill.has(WEAK_ELEMENTAL.KEY):
+			WEAK_ELEMENTAL.reveal(self, skill, target)
 			continue
 		if debuff_only:
 			public_combat.contact(self, skill, target, 0)
@@ -1677,6 +1726,7 @@ func _held_impact(skill: Dictionary, primary: TwilightMonster, expected_life: in
 			else:
 				_emit_fx(presentation_id(skill), "resist", target.combat_hit_position())
 				_emit_verified_source_effect(skill, "fail", target.combat_hit_position())
+				elf523.after_failed_status(skill, target)
 		if skill.has("approx_tail523"): run_chain(str(skill.id), skill.approx_tail523, target, cast_shared, area_cast)
 		_open_change(skill, landed)
 		if is_instance_valid(target) and not target.dead: trigger("on_hit", target, skill)
@@ -1692,9 +1742,11 @@ func _reference_hit_series(skill: Dictionary, target: TwilightMonster, area_cast
 	if skill.has("reference_extra_hit_chance") and world.rng.randf() < float(skill.reference_extra_hit_chance):
 		hits = mini(Catalog.SOURCE523.MAX_SOURCE_HITS, hits + 1)
 	var focused: bool = skill.has("reference_focus_damage") and count < 3
-	var passes: bool = _transformed_passes_reduction(skill)
-	var attack: Dictionary = skill.duplicate(false) if focused or hits > 1 or passes else skill
-	if passes: attack["source_pass_reduction"] = true
+	var effect: int = _reference_effect(skill)
+	var attack: Dictionary = skill.duplicate(false) if focused or hits > 1 or effect > 0 else skill
+	if effect > 0:
+		attack["source_spell"] = effect
+		if _transformed_passes_reduction(skill, effect): attack["source_pass_reduction"] = true
 	if focused:
 		attack["power"] = int(float(skill.get("power", 20)) * (1 + float(skill.reference_focus_damage)))
 	for hit: int in hits:
@@ -1704,22 +1756,24 @@ func _reference_hit_series(skill: Dictionary, target: TwilightMonster, area_cast
 
 ## Whether the effect spell an owned passive puts in this skill's place passes
 ## the target's reduction (썬더 플릭 with 기가 드라이브: 107403).
-func _transformed_passes_reduction(skill: Dictionary) -> bool:
+func _transformed_passes_reduction(skill: Dictionary, cast: int = -1) -> bool:
+	if cast < 0: cast = _reference_effect(skill)
+	return cast > 0 and cast != int(catalog.source523.REFERENCE_SOURCE_EFFECTS[str(skill.id)]) and catalog.source523.passes_reduction(cast)
+
+## The effect spell a reference skill's hits run now, 0 when it has none.
+func _reference_effect(skill: Dictionary) -> int:
 	var source523 = catalog.source523
 	var effect: int = int(source523.REFERENCE_SOURCE_EFFECTS.get(str(skill.get("id", "")), 0))
-	if effect <= 0 or source523.profiles.is_empty() or Catalog.SOURCE523.SOURCE_ROWS.not_installed(): return false
-	var cast: int = source523.transformed_effect(effect, progression._owns, catalog.possible_owned_records())
-	return cast != effect and source523.passes_reduction(cast)
+	if effect <= 0 or source523.profiles.is_empty() or Catalog.SOURCE523.SOURCE_ROWS.not_installed(): return 0
+	return source523.transformed_effect(effect, progression._owns, catalog.possible_owned_records())
 
 ## Hit count of a reference skill: its own "hits", or, for a reference skill
 ## bound to an original effect spell (player_skills523 REFERENCE_SOURCE_EFFECTS)
 ## with the archive installed, that spell's SpellAttackMultiple after the
 ## caster's owned SpellTransformID rows (썬더 플릭 2, with 기가 드라이브 3).
 func source_reference_hits(skill: Dictionary) -> int:
-	var source523 = catalog.source523
-	var effect: int = int(source523.REFERENCE_SOURCE_EFFECTS.get(str(skill.get("id", "")), 0))
-	if effect <= 0 or source523.profiles.is_empty() or Catalog.SOURCE523.SOURCE_ROWS.not_installed(): return int(skill.get("hits", 1))
-	return source523.source_attack_multiple(source523.transformed_effect(effect, progression._owns, catalog.possible_owned_records()))
+	var effect: int = _reference_effect(skill)
+	return catalog.source523.source_attack_multiple(effect) if effect > 0 else int(skill.get("hits", 1))
 
 ## 제노사이드(레퀴엠) (passive 92943, buff 77603 SpellTransformID 62624 → 92953).
 ## Hits per bundle: 3 — basis "user confirmation 2026-12-10" (no 523 row holds
@@ -1880,8 +1934,8 @@ func _tick_expire_spells(delta: float = 0.0) -> void:
 ## 63164: damage = lost HP × SpellDamagePercentByHP (15 %), clamped to
 ## SpellDamageMin/MaxByHP (500..1500), fixed magic (no critical, no element)
 ## that skips the damage-reduction stage (IgnoreDamageReductionCalculation).
-## Hit = SpellHitProbabilityBase (55 %); the by-level rise to Max (70 %) has no
-## formula in the rows (미해석) and is not applied.
+## Hit = SpellHitProbabilityBase (55 %); its by-level row has no
+## SpellHitProbabilityMultiplier, so no level step is applied.
 func fire_expire_spell(owner: String, spec: Dictionary, target: TwilightMonster) -> void:
 	last_expire_spell = {"target":target.get_instance_id(), "hit":false, "damage":0}
 	if world.rng.randf() >= float(spec.get("hit_chance", 0.0)):
@@ -1901,7 +1955,7 @@ func fire_expire_spell(owner: String, spec: Dictionary, target: TwilightMonster)
 ## enemy-PC area row (player_skills523 `pc_area`) runs the rest of the chain on
 ## up to `limit` living monsters within `radius` of the struck target, nearest
 ## first (the target itself first). One pass each; no per-hit nodes.
-func approx_pc_area(owner: String, child: Dictionary, center: TwilightMonster, shared: Dictionary = {}) -> void:
+func approx_pc_area(owner: String, child: Dictionary, center: TwilightMonster, shared: Dictionary = {}, missed: Array = []) -> void:
 	var area: Dictionary = child.pc_area
 	# IncludeTargettingTarget=false (블레이드 스턴 99741, 카이저 87478): the
 	# monster the cast was aimed at has had its own hit; TargetLimitCount others.
@@ -1916,35 +1970,45 @@ func approx_pc_area(owner: String, child: Dictionary, center: TwilightMonster, s
 		victims = victims.filter(func(victim: Variant) -> bool: return victim == center or absf(ahead.angle_to(world.player.global_position.direction_to(victim.global_position))) <= angle / 2.0)
 	if victims.size() > limit: victims.resize(limit)
 	for victim: TwilightMonster in victims:
-		run_chain(owner, child, victim, shared, true)
+		run_chain(owner, child, victim, shared, true, missed.duplicate())
 	run_self_chain(owner, child, shared)
 
 ## Runs one chain on one target. `shared` belongs to the whole cast: effects on
 ## the caster run once in it, a TargetLimitCount inside an area counts down in
 ## it, and applied tells whether a status landed. `inside`: the targets were
-## already chosen by an area, so a node's own area is not searched again.
-func run_chain(owner: String, child: Dictionary, target: TwilightMonster, shared: Dictionary = {}, inside: bool = false) -> void:
+## already chosen by an area, so a node's own area is not searched again. `missed`:
+## the "landing" marks (player_skills523._follows_landing) that did not land on
+## this target; what waits for one of them ("after_landing") is left out.
+func run_chain(owner: String, child: Dictionary, target: TwilightMonster, shared: Dictionary = {}, inside: bool = false, missed: Array = []) -> void:
 	var outer: bool = _approx_effects_deferred
 	_approx_effects_deferred = true
 	var cursor: Dictionary = child
 	while not cursor.is_empty():
+		if not missed.is_empty() and _follows_miss(cursor, missed):
+			cursor = cursor.get("next", {})
+			continue
 		if float(cursor.get("wait", 0)) > 0.0:
 			# Original NextSpellDelay (룬 스트라이크 95752: 1.2 s).
 			var later: Dictionary = cursor.duplicate(false)
 			later.erase("wait")
-			_waiting_chains.append({"left":float(cursor.wait), "owner":owner, "child":later, "target":weakref(target) if is_instance_valid(target) else null, "life":target.life_id if is_instance_valid(target) else -1, "shared":shared, "inside":inside, "generation":world.combat_generation})
+			_waiting_chains.append({"left":float(cursor.wait), "owner":owner, "child":later, "target":weakref(target) if is_instance_valid(target) else null, "life":target.life_id if is_instance_valid(target) else -1, "shared":shared, "inside":inside, "missed":missed, "generation":world.combat_generation})
 			break
+		shared.erase("landed")
 		if _child_allowed(cursor):
 			if str(cursor.get("effect","")) in Catalog.SOURCE523.SELF_EFFECTS: _run_self_node(owner, cursor, shared)
 			elif not is_instance_valid(target) or target.dead: pass
 			elif not inside and cursor.has("pc_area"):
 				if bool(cursor.get("dash",false)): _approx_dash(target, int(cursor.get("stop_cells",1)))
-				approx_pc_area(owner, cursor, target, shared)
+				approx_pc_area(owner, cursor, target, shared, missed)
 				break
 			elif not (inside and cursor.has("limit") and not is_same(cursor, child)) or _count_down(cursor, shared):
 				approx_cast_child(owner, cursor, target, shared)
+		if cursor.has("landing") and not shared.has("landed"): missed.append(cursor.landing)
 		cursor = cursor.get("next", {})
 	if not outer: _flush_approx_target_effects()
+
+static func _follows_miss(child: Dictionary, missed: Array) -> bool:
+	return child.has("after_landing") and missed.any(func(spell: int) -> bool: return spell in child.after_landing)
 
 ## Only the parts of a chain that act on the caster.
 func run_self_chain(owner: String, child: Dictionary, shared: Dictionary = {}) -> void:
@@ -1980,11 +2044,12 @@ func _tick_waiting_chains(delta: float) -> void:
 		if int(entry.generation) != int(world.combat_generation) or world.hp <= 0: continue
 		var target: TwilightMonster = (entry.target as WeakRef).get_ref() as TwilightMonster if entry.target != null else null
 		if is_instance_valid(target) and target.life_id != int(entry.life): target = null
-		run_chain(str(entry.owner), entry.child, target, entry.shared, bool(entry.inside))
+		run_chain(str(entry.owner), entry.child, target, entry.shared, bool(entry.inside), entry.missed)
 
 ## 우라칸: the bundle's enemy-PC damage/debuff children on monsters around the caster.
 func approx_pc_area_after_buff(skill: Dictionary) -> void:
 	var area: Dictionary = skill.approx_pc_area_after_buff
+	if area.has("parts"): AREA_BUNDLE.run(self, skill); return
 	var id: String = str(skill.get("id", ""))
 	var victims := targets({"shape":"self_circle","radius":float(area.radius),"targets":int(area.limit)}, null)
 	_approx_effects_deferred = true
@@ -2060,7 +2125,7 @@ static func spell_ignores(skill: Dictionary, flag: String) -> bool:
 	return flags is Dictionary and bool(flags.get(flag, false))
 
 func hit_chance(skill: Dictionary, target: TwilightMonster) -> float:
-	if skill.has("source_hit_chance"): return float(skill.source_hit_chance)
+	if skill.has("source_hit_chance"): return Status.row_chance(catalog.source523.level_rows(int(skill.get("source_hit_spell",0))), float(skill.source_hit_chance), target, world)
 	if str(skill.get("attack_type", "")) == "magic":
 		# Original IgnoreMagicResistance: the target's MR does not lower the hit.
 		var resistance: int = 0 if spell_ignores(skill, "magic_resistance") else world.card_collections.magic_resistance_after_pierce(maxi(0, target.magic_resistance + int(status.modifier(target, "mr"))))
@@ -2158,7 +2223,7 @@ func _deal_held_damage(skill: Dictionary, target: TwilightMonster, link_from: Ve
 	gunner.begin_hit(skill)
 	if world.get("growth")!=null:
 		var main_target: bool = str(skill.get("shape","single")) != "area" or (not area_cast and target == world.selected_monster)
-		var context: Dictionary = {"skill_damage":0}
+		var context: Dictionary = {"skill_damage":0, "source_spell":hit_spell(skill)}
 		if skill.has("reference_armor_pierce"): context["reference_armor_pierce"] = skill.reference_armor_pierce
 		# Original IgnoreDamageReductionCalculation / IgnoreCalculateReductionPercent
 		# of the skill's own SpellClass skip the target's reduction stage(s).
@@ -2869,7 +2934,8 @@ func approx_cast_child(owner: String, child: Dictionary, target: TwilightMonster
 				if not is_instance_valid(target) or target.dead: return
 				var power: int = int(child.get("base",0))
 				for _die: int in int(child.get("number",0)): power += world.rng.randi_range(1, maxi(1,int(child.get("sides",1))))
-				var hit_skill: Dictionary = {"id":owner,"name":name,"power":power,"attack_type":str(child.get("attack_type","magic")),"shape":"single"}
+				var hit_skill: Dictionary = {"id":owner,"name":name,"power":power,"attack_type":str(child.get("attack_type","magic")),"shape":"single",
+					"source_spell":int(child.get("effect_spell", child.get("spell_id",0)))} # a carrier's spell_id covers the one it runs
 				if hits > 1: hit_skill[COMBAT_LOG_HIT] = [hit + 1, hits]
 				# Original SpellWeaponBasedDamage on the child: weapon attack + its dice.
 				if bool(child.get("weapon_based", false)): hit_skill["source523_weapon_based"] = true
@@ -2901,6 +2967,7 @@ func approx_cast_child(owner: String, child: Dictionary, target: TwilightMonster
 				shared["applied"] = bool(shared.get("applied", false)) or applied
 				if applied or not child.has("quiet_miss"): log_skill_effect({"name":name}, target, applied)
 				if applied:
+					shared["landed"] = true
 					event_counts["approx_spell:"+owner] = int(event_counts.get("approx_spell:"+owner,0)) + 1
 					source_status_landed(owner, child, target)
 					# The skill's own original SpellClass sprite shows on the
@@ -2909,8 +2976,9 @@ func approx_cast_child(owner: String, child: Dictionary, target: TwilightMonster
 					# report 2026-12-07). Without either nothing is drawn.
 					_approx_target_effect(record, "success", target)
 				return
-			if world.rng.randf() >= clampf(float(child.get("hit_chance",1)), 0, 1): return
+			if world.rng.randf() >= Status.row_chance(child, float(child.get("hit_chance",1)), target, world): return
 			if not status.set_source_debuff(target, key, world.rng.randf_range(float(span[0]), float(span[1])), child.get("modifiers",{}), debuff): return
+			shared["landed"] = true
 			event_counts["approx_spell:"+owner] = int(event_counts.get("approx_spell:"+owner,0)) + 1
 			source_status_landed(owner, child, target)
 			_approx_target_effect(record, "success", target)
@@ -2925,7 +2993,7 @@ func approx_cast_child(owner: String, child: Dictionary, target: TwilightMonster
 			event_counts["approx_spell:"+owner] = int(event_counts.get("approx_spell:"+owner,0)) + 1
 		"dispel":
 			# Its own success chance (캔슬레이션 61 %, 에이션트 70 %).
-			if not is_instance_valid(target) or world.rng.randf() >= clampf(float(child.get("hit_chance",1)), 0, 1): return
+			if not is_instance_valid(target) or world.rng.randf() >= Status.row_chance(child, float(child.get("hit_chance",1)), target, world): return
 			world.patch523_npc_spells.extensions.dispel_reference_target(target, child.get("groups",[]), int(child.get("immunity_buff",0)), float(child.get("immunity_seconds",0)))
 			event_counts["approx_spell:"+owner] = int(event_counts.get("approx_spell:"+owner,0)) + 1
 			_approx_target_effect(record, "success", target)
@@ -3071,6 +3139,7 @@ func counter(attacker: TwilightMonster, kind: String, amount: int) -> bool:
 	_emit_fx(presentation_id(best), "release", world.player.combat_projectile_origin(), Vector2.INF,
 		{"direction":world.player.global_position.direction_to(attacker.global_position)})
 	var id := str(best.id)
+	if id == local_runtime.EVENT_PICTURES.PARRY and not _triggered_fx_hidden(): local_runtime.EVENT_PICTURES.parried(world, attacker, kind)
 	var count := int(counter_counts.get(id, 0)) + 1
 	if count >= int(best.get("counter_evades", 1)):
 		counter_counts[id] = 0
@@ -3080,7 +3149,7 @@ func counter(attacker: TwilightMonster, kind: String, amount: int) -> bool:
 			attacker.take_damage(damage, false, "skill_counter")
 		if PUBLIC_COMBAT.uses_local_effect(best):
 			public_combat.contact(self, best, attacker, damage)
-			if best.has("status") and not attacker.dead: status.apply(best, attacker, world)
+			if best.has("counter_status") and not attacker.dead: status.apply(best.counter_status.merged({"id":id}), attacker, world)
 			if bool(best.get("reference_counter_once", false)): dispel_active_buff(str(best.name))
 		if world.rng.randf() < float(best.get("counter_heal_chance", .2)): heal(best, int(best.get("counter_heal", 0)))
 		_emit_fx(id, "impact", attacker.combat_hit_position(), world.player.global_position)
@@ -3110,16 +3179,31 @@ static func _cleanse_only(skill: Dictionary) -> bool:
 		and not skill.get("overflow_shield", false) and not skill.get("stealth_after", false)
 
 ## AUTO: a skill that only leaves original debuffs waits while the target has
-## them all or is immune to them.
+## them all, is immune to them or the levels leave them no chance (Min 0). What
+## waits for the landing of a debuff that cannot land is no reason to cast.
 func _debuff_held(skill: Dictionary, target: TwilightMonster) -> bool:
 	if bool(skill.get("reference_debuff_only", false)) and skill.has("source_debuff"): return status.has_source_debuff(target, int(skill.source_debuff.buff_id))
 	var child: Dictionary = skill.get("approx_child", {})
 	if child.is_empty() or skill.has("source_kill_debuff"): return false
+	var missed: Array = []
 	while not child.is_empty():
-		if str(child.get("effect","")) != "debuff" or _child_allowed(child) and not status.has_source_debuff(target, int(child.get("buff_id",0))) \
-			and not (child.has("resistance") and not status.can_affect(child, target)): return false
+		if child.has("landing") and not _can_land(child, target): missed.append(child.landing)
+		elif not missed.is_empty() and _follows_miss(child, missed): pass
+		elif str(child.get("effect","")) != "debuff" or _child_allowed(child) and not status.has_source_debuff(target, int(child.get("buff_id",0))) \
+			and not (child.has("resistance") and not status.can_affect(child, target)) and _has_chance(child, target): return false
 		child = child.get("next", {})
 	return true
+
+func _can_land(child: Dictionary, target: TwilightMonster) -> bool:
+	if (child.has("status") or child.has("resistance")) and not status.can_affect(child, target): return false
+	return status.source_debuff_allowed(target, child.source_debuff) and _has_chance(child, target)
+
+## Whether the roll of approx_cast_child can succeed: only a level step brings a
+## chance down to 0; a control's own hit bonuses may lift it again.
+func _has_chance(child: Dictionary, target: TwilightMonster) -> bool:
+	var base: float = float(child.get("hit_chance", 1))
+	if not child.has("status_level_step") or Status.row_chance(child, base, target, world) > 0.0: return true
+	return (child.has("status") or child.has("resistance")) and status.chance(child.merged({"status_chance":clampf(base, 0.0, 1.0)}, true), target, world) > 0.0
 
 ## A control the target already has; a sleep has its own timer.
 static func _control_held(kind: String, target: TwilightMonster) -> bool:
@@ -3140,6 +3224,7 @@ func auto_wants(skill: Dictionary, target: TwilightMonster = null) -> bool:
 	skill = stage if not stage.is_empty() else catalog._resolved_reference(skill)
 	# A buff that stops the automatic system is only pressed by hand.
 	if bool(skill.get("buff_flags", {}).get("no_auto", false)) or not camouflage.rule(skill).is_empty(): return false
+	if skill.has(WEAK_ELEMENTAL.KEY): return false # it only tells the player something
 	if skill.has("gunner523"): return gunner.auto_wants(skill, target)
 	# AUTO never flips a switch: it stays as the player left it.
 	if progression.is_toggle(skill) or str(skill.get("mode",""))=="source_toggle" or (bool(skill.get("reference_approx523",false)) and skill.mode=="toggle_proc"):return false
@@ -3164,10 +3249,12 @@ func auto_wants(skill: Dictionary, target: TwilightMonster = null) -> bool:
 			if _chain_heals(skill.get("approx_self_child",{})) and float(world.hp) / float(world._effective_max_hp()) > float(skill.get("auto_hp_threshold", .65)): return false
 			# 포텐셜 is only for the weapons whose magic it changes.
 			if skill.has("weapon_spells523") and not WEAPON_SPELLS.useful(world): return false
+			if skill.get("approx_pc_area_after_buff", {}).has("parts") and not AREA_BUNDLE.auto_ready(self, skill): return false
 			return not world.active_skill_buffs.has(str(skill.name))
 		"summon": return not summons.active() and not world.active_skill_buffs.has(str(skill.name))
 		"status":
-			if _has_status_damage(skill): return is_instance_valid(target) and not target.dead
+			# "auto_status_only" (엘리멘탈 스턴): the damage alone is no reason to spend its coins.
+			if _has_status_damage(skill) and not bool(skill.get("auto_status_only", false)): return is_instance_valid(target) and not target.dead
 			if not status.can_affect(skill, target): return false
 			if _control_held(str(skill.get("status", "")), target): return false
 	return true
@@ -3228,6 +3315,7 @@ func incoming_damage(attacker: TwilightMonster, kind: String, amount: int) -> in
 	if kind == "ranged": reduction += stat("rangedReduction")
 	var result := maxi(0, int(amount * multiplier) - int(reduction))
 	if kind != "magic": result = int(result * (1 - clampf(stat("physicalResistance") / 100.0,0,.8)))
+	result = local_runtime.riposte.incoming(attacker, kind, result)
 	estimated_nodes.incoming(result, attacker)
 	# Convert before the triggering hit is applied, including lethal damage.
 	summons.intercept(result)

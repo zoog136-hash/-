@@ -61,6 +61,14 @@ const AMULET_BOX_ROW := "NagvasArtifactAmuletBoxItem"
 const CHAPEL_AMULETS: Array[int] = [215232, 215242, 215252, 215262, 215272]
 const ARTIFACT_COOLDOWN := 62 # NagvasConstant NagvasArtifactUseCoolTime
 
+## 라우풀 회복 주문서 (각인): ChangeAlignment +20,000.
+const LAWFUL_SCROLL := 262498
+
+## 지배의 탑 지배 주문서: everyone on 지배의 탑 정상, the reader and the AI users,
+## is moved to 사신의 제단 (SpellClass 53763: TeleportToTerritory, IgnoreNoTeleport).
+const GATHER_SCROLL := 160223
+const GATHER_TRIES := 200
+
 const NO_HIDEOUT := "아지트가 없습니다." # UIErrorTextData 661
 const WRONG_AREA := "사용할 수 없는 지역입니다." # UIErrorTextData 29264
 
@@ -90,7 +98,7 @@ static func item_id(record: Dictionary) -> int:
 	return int(record.get("source_item_class_id", 0)) if record.get("source_m_native_item") == true else 0
 
 static func handles(id: int) -> bool:
-	return id in BUFFS or FORMS.has(id) or id == CURE or DETECTIONS.has(id) or INSIGHTS.has(id) or id in HIDEOUT_SCROLLS or id == AMULET_BOX or id in CHAPEL_AMULETS
+	return id in BUFFS or FORMS.has(id) or id == CURE or DETECTIONS.has(id) or INSIGHTS.has(id) or id in HIDEOUT_SCROLLS or id == AMULET_BOX or id in CHAPEL_AMULETS or id == GATHER_SCROLL or id == LAWFUL_SCROLL
 
 ## {"kind", ...} of an admitted item whose own rows still say what its reader
 ## expects, else {}. Read once per item and definition pack.
@@ -120,6 +128,10 @@ static func _build(id: int) -> Dictionary:
 		"infinite":_item_value(definition, "InfiniteAmount") == 1}
 	if id == AMULET_BOX: return _amulet_box(definition, base)
 	if id in CHAPEL_AMULETS: return _amulet(definition, base)
+	if id == LAWFUL_SCROLL:
+		var points: int = int(_item_value(definition, "ChangeAlignment"))
+		return base.merged({"kind":"alignment", "points":points}) if points > 0 else {}
+	if id == GATHER_SCROLL: return _gather(definition, base)
 	if id in HIDEOUT_SCROLLS:
 		if _item_value(definition, "TeleportTypeID") != 3: return {}
 		return base.merged({"kind":"hideout"})
@@ -254,12 +266,18 @@ static func try_use(world: Node, item_name: String, uid: String, record: Diction
 		"buff": return _use_buff(world, use)
 		"form": return _use_form(world, use)
 		"cure": return _use_cure(world, use)
+		"alignment": return _use_alignment(world, use)
 		"detection": return _use_detection(world, use)
 		"insight": return _use_insight(world, use)
 		"amulet_box": return _open_amulet_box(world, use)
 		"amulet":
 			problem = _amulet_problem(world, use)
 			return _amulet_result(world, use, world.content523_enter_land(int(rule.land_id), rule.bounds, world.MAP523_ARRIVAL_WAIVE)) if problem.is_empty() else _refuse(problem)
+		"gather":
+			problem = _gather_problem(world, use)
+			var altar: Vector2 = _gather_point(world, rule) if problem.is_empty() else Vector2.INF
+			if problem.is_empty() and not altar.is_finite(): problem = NO_LANDING
+			return _gather_all(world, use, altar) if problem.is_empty() else _refuse(problem)
 	return {}
 
 static func _common_problem(world: Node, use: Dictionary) -> String:
@@ -377,6 +395,28 @@ static func _use_cure(world: Node, use: Dictionary) -> Dictionary:
 	result["message"] = "원본 해독제 · 기존 플레이어 독 해제"
 	return result
 
+static func _use_alignment(world: Node, use: Dictionary) -> Dictionary:
+	var users: Variant = world.get("ai_users")
+	if users == null: return _refuse("원본 사용 효과 미지원 · 아이템 보존")
+	var stages: Variant = world.get("alignment_buff")
+	var held: Array = [stages.stage(), stages.weapon_damage()] if stages != null else []
+	var before: int = users.state.alignment(users.PLAYER)
+	users.state.set_alignment(users.PLAYER, before + int(use.rule.points))
+	var after: int = users.state.alignment(users.PLAYER)
+	if after == before: return _refuse("성향치가 이미 최대입니다 · 주문서 보존")
+	# Raised before the payment: one that saves at once saves both.
+	var result: Dictionary = _commit(world, use, {})
+	if not result.ok:
+		users.state.set_alignment(users.PLAYER, before)
+		return result
+	# As after a PvP kill: a new stage changes AC and potions, a chaotic weapon's
+	# step its damage only.
+	if stages != null:
+		if stages.stage() == held[0]: stages.publish_weapon_step(held[1])
+		else: world._update_hud()
+	result["message"] = "%s · 성향치 %+d (%s)" % [_named(use), after - before, users.STATE.alignment_label(after)]
+	return result
+
 static func _use_detection(world: Node, use: Dictionary) -> Dictionary:
 	var skills: Variant = world.original_skills
 	var learned: Dictionary = skills.catalog.record_for(use.rule.skill) if skills != null else {}
@@ -457,8 +497,9 @@ static func _first_stack(world: Node, item_name: String) -> String:
 		if entry.get("name") == item_name and entry.has(STACK.RECEIPT) and not world._item_locked(item_name, uid): return uid
 	return ""
 
-## An amulet's use moves through the map loader (world._item_requests_map_loading).
-static func travels(record: Dictionary) -> bool: return item_id(record) in CHAPEL_AMULETS
+## An amulet's and the 지배 주문서's use moves through the map loader
+## (world._item_requests_map_loading).
+static func travels(record: Dictionary) -> bool: return item_id(record) in CHAPEL_AMULETS or item_id(record) == GATHER_SCROLL
 
 static func _amulet_problem(world: Node, use: Dictionary) -> String:
 	if not _inside(world, int(use.rule.area)): return WRONG_AREA + " · 부적 보존"
@@ -478,9 +519,50 @@ static func try_use_loading(world: Node, item_name: String, uid: String, record:
 	var use: Dictionary = {"id":item_id(record), "name":item_name, "uid":uid, "record":record, "rule":rule}
 	if rule.is_empty(): return {}
 	var problem: String = _common_problem(world, use)
-	if problem.is_empty(): problem = _amulet_problem(world, use)
+	var gathers: bool = str(rule.kind) == "gather"
+	if problem.is_empty(): problem = _gather_problem(world, use) if gathers else _amulet_problem(world, use)
 	if not problem.is_empty(): return _refuse(problem)
+	if gathers:
+		var altar: Vector2 = _gather_point(world, rule)
+		if not altar.is_finite(): return _refuse(NO_LANDING)
+		var gathered: Dictionary = await world.travel_map_point(altar, _gather_all.bind(world, use, altar))
+		return gathered if gathered.has("handled") else _refuse(NO_LANDING)
 	return _amulet_result(world, use, await world.content523_enter_land_loading(int(rule.land_id), rule.bounds, world.MAP523_ARRIVAL_WAIVE, {"gold":world.gold}))
+
+# --- 지배의 탑 지배 주문서 ---------------------------------------------------
+
+const NO_LANDING := "이동할 자리를 찾지 못했습니다 · 주문서 보존"
+
+static func _gather(definition: Dictionary, base: Dictionary) -> Dictionary:
+	var to: Dictionary = {}
+	for link: Dictionary in SOURCE.related("SpellBonus", "SpellClassID", int(_item_value(definition, "SpellClassID"))):
+		var bonus: Dictionary = SOURCE.row("Bonus", int(link.get("BonusID", 0)))
+		to[str(SOURCE.row("BonusType", int(bonus.get("BonusTypeID", 0))).get("Name", ""))] = int(bonus.get("Value", 0))
+	var altar: Dictionary = SOURCE.row("Territories", int(to.get("TeleportToTerritory", 0)))
+	var area: int = int(_item_value(definition, "ConsumeTerritoryClassID"))
+	if altar.is_empty() or area <= 0 or int(altar.LandID) != int(to.get("TeleportTargetLand", 0)): return {}
+	return base.merged({"kind":"gather", "area":area, "land_id":int(altar.LandID), "bounds":[int(altar.StartX), int(altar.StartY), int(altar.EndX), int(altar.EndY)]})
+
+static func _gather_problem(world: Node, use: Dictionary) -> String:
+	if current_land(world) != int(use.rule.land_id) or not _inside(world, int(use.rule.area)): return WRONG_AREA + " · 주문서 보존"
+	if world.patch523_npc_spells.blocks("CannotTeleport") or world.player.is_stunned() or world.player.is_feared() or world.player.is_held() or world.player.movement_locked or not world.charge_skill.is_empty() or float(world.portal_cooldown) > 0.0: return "현재 상태에서는 순간이동할 수 없습니다 · 주문서 보존"
+	return ""
+
+## A free cell of the altar's rectangle; INF when none was drawn.
+static func _gather_point(world: Node, rule: Dictionary) -> Vector2:
+	for i: int in GATHER_TRIES:
+		var point: Vector2 = world.content523_cell_point(Vector2i(world.rng.randi_range(int(rule.bounds[0]), int(rule.bounds[2])), world.rng.randi_range(int(rule.bounds[1]), int(rule.bounds[3]))))
+		if point.is_finite() and world._is_walkable_world(point): return point
+	return Vector2.INF
+
+## Paid first: a refused payment moves nobody.
+static func _gather_all(world: Node, use: Dictionary, altar: Vector2) -> Dictionary:
+	var result: Dictionary = _commit(world, use, {})
+	if not result.ok: return result
+	world.consumable_service._teleport_player(altar)
+	if world.get("ai_users") != null: world.ai_users.gather(_gather_point.bind(world, use.rule))
+	result["message"] = "%s · 모두 사신의 제단으로 이동했습니다" % _named(use)
+	return result
 
 # --- 선각자의 깨달음 (permanent) ---------------------------------------------
 
@@ -504,11 +586,15 @@ static func pvp_status_levels(world: Node) -> int:
 		if int(INSIGHTS[id][0]) == stage: return int(profile_id(id).get("levels", 0))
 	return 0
 
-## Refused and kept: no original skill's success reads a caster level, and no
-## original row turns one into a chance, so a read book would only be lost
-## (2026-12-25). A stage saved before stays; status_caster_level still adds it.
-static func _use_insight(_world: Node, _use: Dictionary) -> Dictionary:
-	return _refuse("아직 사용할 수 없는 아이템입니다")
+static func _use_insight(world: Node, use: Dictionary) -> Dictionary:
+	var stage: int = int(state_of(world).get("insight", 0))
+	if stage >= int(use.rule.stage): return _refuse("선각자의 깨달음 %d단계 적용 중 · 아이템 보존" % stage)
+	if stage < int(use.rule.stage) - 1: return _refuse("선각자의 깨달음 %d단계 필요 · 아이템 보존" % (int(use.rule.stage) - 1))
+	var state: Dictionary = state_of(world).duplicate(true)
+	state["insight"] = int(use.rule.stage)
+	var result: Dictionary = _commit(world, use, {"item_state":state}, true)
+	if result.ok: result["message"] = "선각자의 깨달음 %d단계 · PVP 스킬 성공 가상 레벨 +%d" % [int(use.rule.stage), int(use.rule.levels)]
+	return result
 
 # --- 영웅 변신 주문서 --------------------------------------------------------
 
