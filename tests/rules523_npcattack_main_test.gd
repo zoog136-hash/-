@@ -96,10 +96,10 @@ func run() -> void:
 	quit(0 if failures.is_empty() else 1)
 
 ## Hits of `times` that the monster's area stops.
-func stopped_hits(target: Node, kind: String, spell: bool, packet: bool = true, times: int = 1000) -> int:
+func stopped_hits(target: Node, kind: String, spell: bool, packet: bool = true, times: int = 1000, spell_id: int = 0) -> int:
 	var count: int = 0
 	for i: int in times:
-		if packet: service.extensions.begin_incoming(target, 100000, kind, spell)
+		if packet: service.extensions.begin_incoming(target, 100000, kind, spell, spell_id)
 		if service.extensions.before_damage(target, 100000, kind) == 0: count += 1
 	return count
 
@@ -156,6 +156,10 @@ func prison_counter() -> void:
 	evidence["prison_stopped_of_1000"] = counted
 	for kind: String in counted: check(absi(int(counted[kind]) - 200) <= 64, "%s: %d of 1000 are stopped" % [kind, counted[kind]])
 	check(world.hp == world._effective_max_hp(), "nothing is reflected to the player")
+	# IgnoreCounterBarriorProb of the striking spell (SpellBonus, 100 % and 25 %).
+	var passed: Array = [stopped_hits(target, "melee", true, true, 1000, 62804), stopped_hits(target, "melee", true, true, 2000, 35372)]
+	evidence["prison_stopped_62804_of_1000_and_35372_of_2000"] = passed
+	check(passed[0] == 0 and absi(passed[1] - 300) <= 80, "파이널 데스 always passes, 다크 스턴(어벤져) by a quarter: %s" % [passed])
 	state = world.rng.state
 	for kind: String in ["poison", "bleed", "magic", "skill_counter", "skill_pulse"]: check(stopped_hits(target, kind, false, false, 100) == 0, "%s without a direct hit is never stopped" % kind)
 	check(world.rng.state == state, "and rolls nothing")
