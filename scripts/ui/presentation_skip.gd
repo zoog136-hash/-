@@ -7,7 +7,9 @@ extends RefCounted
 ## source_main_hud asks here first at every touch. A window takes part with
 ##   skippable() -> bool: something of it is still playing (or closed cards wait);
 ##   skip_presentation() -> bool: one step towards the end, called once a frame;
-##     false ends the skip even if more could follow (다중 강화: one round).
+##     false ends the skip;
+##   plays_on() -> bool (optional): it goes on by itself after the skip (다중
+##     강화, fast), so only the second tap itself is used up.
 ## Both taps must fall into the same presentation, so a double tap on 강화 시작
 ## does not skip what its first tap started. The second tap presses nothing, and
 ## no other touch does until TouchGuard.SECONDS after the final state. When the
@@ -50,7 +52,8 @@ func tap(event: InputEvent, host: Node) -> bool:
 		_pressed_at=now if window!=null else -GAP_MS
 		return false
 	_pressed_at=-GAP_MS
-	TouchGuard.hold(host,TouchGuard.SECONDS,step if same else Callable(),event.index)
+	var seconds: float=0.0 if same and window!=null and window.has_method("plays_on") and window.plays_on() else TouchGuard.SECONDS
+	TouchGuard.hold(host,seconds,step if same else Callable(),event.index)
 	return true
 
 static func _scene_id(window: RefCounted) -> int:

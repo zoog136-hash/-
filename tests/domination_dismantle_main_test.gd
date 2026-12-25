@@ -1,4 +1,5 @@
 extends SceneTree
+const DOUBLE_TAP=preload("res://tests/support/double_tap.gd")
 const Dismantle=preload("res://scripts/domination/domination_stone_dismantle.gd")
 ## Opt in only with a disposable XDG_DATA_HOME and private extended UI.
 const QA=preload("res://tests/qa_class_selection.gd")
@@ -246,7 +247,15 @@ func fuse_then_equip(r: RefCounted, h: Node, origin: Dictionary, stones: int=7) 
 	world.source_save_blocked=false
 	if not await click("_merge_requested"):return
 	if not await answer(h,"confirm_button"):return
-	await frames(10)
+	await frames(2)
+	var merged: Array=snapshot()
+	# Where 확인 comes in: a press on it would clear the result.
+	var ok: Dictionary=window._locate(window._scene,window._last_out,window.P_FUSION+"Nd_Btn_Ok/Btn_Ok")
+	var area: Control=ok.player.source_nodes[ok.offset].get_meta("source_button")._input_area
+	var below: Vector2=area.get_global_transform_with_canvas()*(area.size*0.5)
+	var skipped: Dictionary=await DOUBLE_TAP.skip(self,world,window,below)
+	check(DOUBLE_TAP.good(skipped) and not window._result.is_empty() and snapshot()==merged,"two quick taps stop the reel on the stone and do not press 확인: "+str(skipped))
+	await preload("res://tests/support/touch_calm.gd").wait(self)
 	check(world.gold==cost+7,"paid once: %d"%world.gold)
 	if not check(not window._result.is_empty() and r.bag_stones().size()==count-3,"four become one"):return
 	var made: String=str(window._result.instance_id)
