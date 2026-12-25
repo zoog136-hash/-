@@ -16,8 +16,9 @@ static func record_of(world: Object, item_class_id: int) -> Dictionary:
 	return record if record is Dictionary else {}
 
 ## Opens (or, for the reward already shown, closes) the popup of ItemClass
-## `item_class_id` through the HUD's original controller.
-static func toggle(hud: Object, item_class_id: int) -> Dictionary:
+## `item_class_id` through the HUD's original controller. `known_title` names
+## an item original_name() skips (a TestItem the expedition gives).
+static func toggle(hud: Object, item_class_id: int, known_title: String="") -> Dictionary:
 	if hud==null or item_class_id<=0 or RETIRED.item(item_class_id):return {"ok":false,"handled":false,"code":"reward_item_unknown"}
 	item_class_id=PERIOD.canonical(item_class_id)
 	var controller: Variant=hud.get("original_main_ui_controller")
@@ -29,6 +30,7 @@ static func toggle(hud: Object, item_class_id: int) -> Dictionary:
 		controller.call("close_item_tooltip")
 		return {"ok":true,"handled":true,"closed":true,"item_class_id":item_class_id}
 	var title: String=IDENTITY.display_name(record,reference) if not record.is_empty() else IDENTITY.original_name(item_class_id)
+	if title.is_empty():title=known_title
 	if title.is_empty():return {"ok":false,"handled":false,"code":"reward_item_name_unknown","item_class_id":item_class_id}
 	var opened: Variant=controller.call("try_open_item_tooltip",reference,title,item_class_id,IDENTITY.grade_id(record,reference) if not record.is_empty() else 0,record)
 	return opened if opened is Dictionary else {"ok":false,"handled":false,"code":"reward_item_popup_failed"}

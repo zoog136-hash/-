@@ -11,6 +11,8 @@ const MODEL = preload("res://scripts/expedition/estimated_simulation.gd")
 const ITEMS = preload("res://scripts/loot/patch523_item_inventory.gd")
 const STAGE_VIEW = preload("res://scripts/loot/patch523_stage_view.gd")
 const BOX_SLOTS = preload("res://scripts/loot/box_reward_slots.gd")
+const IDENTITY = preload("res://scripts/ui/source523_item_identity.gd")
+const ROWS = preload("res://scripts/resources/current523_definition_rows.gd")
 var random = RandomNumberGenerator.new()
 var clock: Callable
 var migration_backup_pending: bool = false
@@ -169,15 +171,15 @@ func diamond_balance()->int:
 	return int(state.get("local_diamonds",0))
 
 func exchange_diamonds(amount:int)->Dictionary:
-	if world==null or save_blocked or not validate(state).is_empty() or int(state.version)!=2 or not MODEL.valid_policy(MODEL.policy()):return _fail("유효한 탐험 저장·설정이 필요합니다.")
-	if amount<1 or amount>1000 or diamond_balance()+amount>1000000000:return _fail("로컬 다이아 교환 수량 오류")
+	if world==null or save_blocked or not validate(state).is_empty() or int(state.version)!=2 or not MODEL.valid_policy(MODEL.policy()):return _fail("지금은 이용할 수 없습니다.")
+	if amount<1 or amount>1000 or diamond_balance()+amount>1000000000:return _fail("교환할 다이아 수량이 올바르지 않습니다")
 	var cost:int=amount*int(MODEL.policy().local_diamond_adena_price)
-	if int(world.gold)<cost:return _fail("로컬 다이아 교환 아데나 부족")
-	if not _backup_before_first_start():return _fail("로컬 다이아 교환 전 저장 백업 실패")
+	if int(world.gold)<cost:return _fail("아데나가 부족합니다")
+	if not _backup_before_first_start():return _fail("저장하지 못해 교환하지 않았습니다")
 	var next:Dictionary=state.duplicate(true);next.local_diamonds=diamond_balance()+amount;next.revision=int(next.revision)+1
 	if not _commit(next,{"gold":int(world.gold)-cost}):return _fail(last_error)
 	world.gold-=cost;world.call_deferred("_update_hud")
-	return {"ok":true,"message":"TWILIGHT 탐험 로컬다이아%d개 교환 · 자체 교환비 아데나%d"%[amount,cost]}
+	return {"ok":true,"message":"다이아 %d개 교환 · 아데나 %d 소모"%[amount,cost]}
 
 func buff_options(deck: int) -> Array:
 	var options: Array = []
@@ -192,16 +194,16 @@ func buff_options(deck: int) -> Array:
 	return options
 
 func _buff_plan(deck: int, ids: Array) -> Dictionary:
-	if ids.size() > 3: return _fail("버프는 종류별1개씩 선택하세요.")
+	if ids.size() > 3: return _fail("버프는 종류별로 1개씩 선택하세요.")
 	var result := {"ok":true,"cost":0,"hp":0,"heal":0,"interval":0,"luck":0,"diamonds":0,"ids":[]}
 	var kinds := {}
 	for id in ids:
-		if not integer(id) or result.ids.has(int(id)): return _fail("잘못되거나 중복된 버프 ID")
+		if not integer(id) or result.ids.has(int(id)): return _fail("선택할 수 없는 버프입니다")
 		var matched := false
 		for option: Dictionary in buff_options(deck):
 			if int(option.buff.ID) != int(id): continue
 			var type := int(option.bonus.MagicDollExpeditionBonusTypeID)
-			if not option.supported or kinds.has(type): return _fail("현재 재화로 사용할 수 없는 버프 또는 중복 종류")
+			if not option.supported or kinds.has(type): return _fail("선택할 수 없는 버프입니다")
 			matched = true; kinds[type] = true; result.ids.append(int(id))
 			if int(option.buff.CostCurrencyID)==1:result.cost += int(option.buff.Cost)
 			else:result.diamonds += int(option.buff.Cost)
@@ -210,14 +212,14 @@ func _buff_plan(deck: int, ids: Array) -> Dictionary:
 			if type == 11:
 				result.heal = int(option.bonus.Value)
 				result.interval = 900 if deck==1 else _constant(world.get_expedition_catalog(),("MagicDoll" if deck == 2 else "HolyStuff")+"ExpeditionPotionInterval")
-		if not matched: return _fail("해당 계열 원본 버프가 없습니다.")
-	if result.heal > 0 and result.interval != 900: return _fail("원본 회복제 주기 확인 필요")
+		if not matched: return _fail("사용할 수 있는 버프가 없습니다.")
+	if result.heal > 0 and result.interval != 900: return _fail("지금은 이용할 수 없는 버프입니다")
 	return result
 
 func prepare(spot_id: int, identities: Array, buff_ids: Array = []) -> Dictionary:
 	var result := super.prepare(spot_id, identities)
 	if not result.ok: return result
-	if not MODEL.valid_policy(MODEL.policy()): return _fail("추정 규칙 설정이 잘못되었습니다.")
+	if not MODEL.valid_policy(MODEL.policy()): return _fail("지금은 출발할 수 없습니다.")
 	var rep:Dictionary=result.inspection.get("party",{}).get("representative",result.inspection.cards[0])
 	var profile:Dictionary=world.skill_awakening.core.profile(str(result.identity),int(rep.skill_awaken_level)).duplicate(true)
 	result.level=int(rep.skill_awaken_level)
@@ -225,27 +227,27 @@ func prepare(spot_id: int, identities: Array, buff_ids: Array = []) -> Dictionar
 		var hp_values:Array[int]=[]
 		for member:Dictionary in result.inspection.cards:
 			var member_profile:Dictionary=world.skill_awakening.core.profile(str(member.identity),int(member.skill_awaken_level))
-			if member_profile.is_empty():return _fail("변신 파견 카드 HP 프로필 누락")
+			if member_profile.is_empty():return _fail("파견할 수 없는 카드입니다")
 			hp_values.append(int(member_profile.hp))
 		profile.hp=hp_values.reduce(func(a:int,b:int)->int:return a+b,0) if MODEL.policy().get("dispatch_hp","sum")=="sum" else hp_values.min()
-	if profile.is_empty(): return _fail("카드의 원본 HP·경험치 연결이 없습니다.")
+	if profile.is_empty(): return _fail("보낼 수 없는 카드입니다.")
 	var buffs := _buff_plan(int(result.inspection.spot.BuffCardDeckID),buff_ids)
 	if not buffs.ok: return buffs
 	result.profile = profile; result.buffs = buffs; result.entry_cost = int(result.cost)
 	result.cost = int(result.cost)+int(buffs.cost)
-	if int(world.gold) < int(result.cost): return _fail("입장비·선택 버프 아데나 부족")
+	if int(world.gold) < int(result.cost): return _fail("아데나가 부족합니다")
 	if diamond_balance()<int(buffs.diamonds):return _fail("다이아가 부족합니다 (버프 비용 %d)" % int(buffs.diamonds)).merged({"diamonds_needed":int(buffs.diamonds)})
 	return result
 
 func _commit(next: Dictionary, overrides: Dictionary = {}) -> bool:
 	if world == null or not world.pending_map_save_record.is_empty(): last_error = "진행 중인 저장 이전을 먼저 완료하세요."; return false
 	if int(next.get("version", 0)) == 2 and str(next.rng_state).is_empty(): next.rng_state = str(random.state)
-	if busy or save_blocked or not validate(next).is_empty(): last_error = "탐험 저장 검증 또는 거래 처리 중"; return false
+	if busy or save_blocked or not validate(next).is_empty(): last_error = "지금은 저장할 수 없습니다. 잠시 후 다시 시도하세요."; return false
 	busy = true
 	overrides[KEY] = next
 	var error: Error = world._save_game(true, overrides)
 	busy = false
-	if error != OK: last_error = "저장 실패 · 보상·재화·난수 보존"; return false
+	if error != OK: last_error = "저장하지 못했습니다. 보상과 재화는 그대로입니다."; return false
 	state = next; namespace_present = true
 	if not str(state.rng_state).is_empty(): random.state = int(state.rng_state)
 	last_error = ""
@@ -254,7 +256,7 @@ func _commit(next: Dictionary, overrides: Dictionary = {}) -> bool:
 func start(spot_id: int, identities: Array, buff_ids: Array = []) -> Dictionary:
 	var p := prepare(spot_id, identities, buff_ids)
 	if not p.ok: return p
-	if not _backup_before_first_start(): return _fail("출발 전 저장 원본 백업 실패")
+	if not _backup_before_first_start(): return _fail("저장하지 못해 출발하지 않았습니다")
 	var next := state.duplicate(true)
 	if today() > int(next.day): next.day = today(); next.attempts = {}
 	next.revision = int(next.revision)+1
@@ -323,7 +325,7 @@ func _advance(seconds: int, timestamp: int) -> void:
 
 func resurrection_preview(job_id: int) -> Dictionary:
 	if world == null or save_blocked or not validate(state).is_empty() or int(state.version) != 2 or not world.get_expedition_catalog().ready():
-		return _fail("유효한 탐험 저장·원본 팩이 필요합니다.")
+		return _fail("지금은 이용할 수 없습니다.")
 	for job: Dictionary in state.jobs:
 		if int(job.id) != job_id: continue
 		var spot: Dictionary = world.get_expedition_catalog().record("MagicDollExpeditionSpot", int(job.spot_id))
@@ -332,7 +334,7 @@ func resurrection_preview(job_id: int) -> Dictionary:
 		var adena: int = 0 if dispatch else int(job.cost)*int(job.sim.policy.resurrection_cost_multiplier_permyriad)/10000
 		var diamonds: int = 50 if dispatch else 0
 		if diamond_balance() < diamonds: return _fail("다이아가 부족합니다 (부활 비용 50)").merged({"diamonds_needed":diamonds})
-		if int(world.gold) < adena: return _fail("부활 아데나 부족")
+		if int(world.gold) < adena: return _fail("아데나가 부족합니다")
 		return {"ok":true,"dispatch":dispatch,"adena":adena,"diamonds":diamonds,"max_hp":int(job.sim.max_hp),
 			"hp":maxi(1,int(job.sim.max_hp)*int(job.sim.policy.resurrection_hp_permyriad)/10000)}
 	return _fail("해당 탐험이 없습니다.")
@@ -353,7 +355,7 @@ func resurrect(job_id: int) -> Dictionary:
 	return _fail("해당 탐험이 없습니다.")
 
 func settlement_view(job_id: int) -> Dictionary:
-	if world == null or save_blocked or not validate(state).is_empty() or int(state.version) != 2: return _fail("유효한 탐험 저장 기록이 필요합니다.")
+	if world == null or save_blocked or not validate(state).is_empty() or int(state.version) != 2: return _fail("지금은 이용할 수 없습니다.")
 	var catalog: RefCounted = world.get_expedition_catalog()
 	if not catalog.ready(): return _fail(catalog.error)
 	for job: Dictionary in state.jobs:
@@ -361,7 +363,7 @@ func settlement_view(job_id: int) -> Dictionary:
 		var contract: Dictionary = catalog.completion_contract(int(job.spot_id), int(job.group_id), int(job.completion_reward_id))
 		if not contract.ok: return contract
 		contract.job = job.duplicate(true); contract.claimable = job.status == "completed"
-		contract.reason = "완주 성공 · 보상 수령 가능" if contract.claimable else ("사망 · 부활 또는 중단 후 일부 수령 가능" if job.status == "dead" else "탐험 진행 중 · 중단 시 추정 회수율%.1f%%" % (float(job.sim.policy.abort_recovery_permyriad)/100.0))
+		contract.reason = "완주 성공 · 보상 수령 가능" if contract.claimable else ("사망 · 부활 또는 중단 후 일부 수령 가능" if job.status == "dead" else "탐험 진행 중 · 중단 시 %.1f%% 수령" % (float(job.sim.policy.abort_recovery_permyriad)/100.0))
 		return contract
 	return _fail("수령했거나 존재하지 않는 탐험입니다.")
 
@@ -396,7 +398,7 @@ func claim(job_id: int, abort: bool = false) -> Dictionary:
 		if amount > 0:
 			_track_slot(next,k)
 			next.storage[k] = int(next.storage.get(k, 0))+amount
-	if next.storage.size() > 75: return _fail("탐험 보관함75칸이 가득 찼습니다. 먼저 인벤토리로 옮기세요.")
+	if next.storage.size() > 75: return _fail("보관함 75칸이 가득 찼습니다. 먼저 인벤토리로 옮기세요.")
 	var xp := int(job.sim.exp)*factor/10000
 	var skill:Dictionary={"state":world.skill_awakening.export_state(),"applied":0}
 	var recipients:Array=job.get("member_ids",[job.identity]).duplicate();recipients.sort()
@@ -404,7 +406,7 @@ func claim(job_id: int, abort: bool = false) -> Dictionary:
 		var gain:int=xp
 		if recipients.size()>1 and job.sim.policy.get("dispatch_experience","split_total")=="split_total":gain=xp/recipients.size()+(1 if index<xp%recipients.size() else 0)
 		skill=_skill_reward(str(recipients[index]),gain,skill.state)
-	if not world.skill_awakening.core.validate_state(skill.state).is_empty(): return _fail("카드 경험치 저장 검증 실패")
+	if not world.skill_awakening.core.validate_state(skill.state).is_empty(): return _fail("카드 경험치를 저장하지 못했습니다")
 	var receipt := {"job_id": job_id, "aborted": abort, "exp": xp, "claimed_at": now(), "policy": job.sim.policy.policy_id}
 	next.jobs = next.jobs.filter(func(r: Dictionary) -> bool: return int(r.id) != job_id)
 	next.receipts[str(job_id)] = receipt; next.revision = int(next.revision)+1
@@ -430,24 +432,24 @@ func storage_view(include_box_actions:bool=true) -> Array:
 	return result
 
 func open_box(key: String, expected_revision: int = -1, from_inventory: String = "") -> Dictionary:
-	if world == null or save_blocked or not validate(state).is_empty() or int(state.version) != 2 or not MODEL.valid_policy(MODEL.policy()) or not world.get_expedition_catalog().ready(): return _fail("유효한 탐험 저장·원본 팩·설정이 필요합니다.")
+	if world == null or save_blocked or not validate(state).is_empty() or int(state.version) != 2 or not MODEL.valid_policy(MODEL.policy()) or not world.get_expedition_catalog().ready(): return _fail("지금은 이용할 수 없습니다.")
 	if expected_revision >= 0 and expected_revision != int(state.revision): return _fail("보관함 상태가 변경되었습니다. 다시 선택하세요.")
-	if not _valid_loot({key: 1}): return _fail("잘못된 보관함 아이템 ID")
+	if not _valid_loot({key: 1}): return _fail("받을 수 없는 아이템입니다")
 	var catalog: RefCounted = world.get_expedition_catalog()
 	var candidates: Array = catalog.completion_box_candidates(int(key.split(":")[0]))
-	if candidates.is_empty(): return _fail("완료상자 원본 후보가 없습니다.")
+	if candidates.is_empty(): return _fail("열 수 없는 상자입니다.")
 	var total := 0
 	for row: Dictionary in candidates:
-		if int(row.LuckyBagEntityTypeID) != 0 or int(row.LimitClass) != 10000: return _fail("확인되지 않은 상자 분기")
+		if int(row.LuckyBagEntityTypeID) != 0 or int(row.LimitClass) != 10000: return _fail("열 수 없는 상자입니다.")
 		total += int(row.Probability)
-	if total != 10000000: return _fail("상자 원가중치 합 오류")
+	if total != 10000000: return _fail("열 수 없는 상자입니다.")
 	var next := state.duplicate(true)
 	var overrides := {}
 	if from_inventory.is_empty():
 		if int(next.storage.get(key, 0)) < 1: return _fail("보관함에 상자가 없습니다.")
 		_consume_slot(next,key,1)
 	else:
-		if next.issued.get(key) != from_inventory or int(world.inventory.get(from_inventory, 0)) < 1: return _fail("확인된 인벤토리 상자가 없습니다.")
+		if next.issued.get(key) != from_inventory or int(world.inventory.get(from_inventory, 0)) < 1: return _fail("가방에 상자가 없습니다.")
 		var bag: Dictionary = world.inventory.duplicate(true)
 		bag[from_inventory] = int(bag[from_inventory])-1
 		if bag[from_inventory] == 0: bag.erase(from_inventory)
@@ -465,7 +467,7 @@ func open_box(key: String, expected_revision: int = -1, from_inventory: String =
 	if not _commit(next, overrides): return _fail(last_error)
 	if overrides.has("inventory"): world.inventory = overrides.inventory
 	world.call_deferred("_update_hud")
-	return {"ok": true, "message": "상자1개 개봉 · 원본 가중치%d회 추첨" % draws, "candidate": outcomes[0], "candidates": outcomes}
+	return {"ok": true, "message": "상자 1개를 열었습니다 · 보상 %d번 추첨" % draws, "candidate": outcomes[0], "candidates": outcomes}
 
 func _reward_provider() -> Variant:
 	if reward_item_provider!=null:return reward_item_provider
@@ -536,11 +538,11 @@ func _inventory_handoff(key:String,item_name:String) -> Dictionary:
 		if not next.has("native_handoffs"):next.native_handoffs={}
 		next.native_handoffs[destination]=key
 	elif destination=="아데나":
-		if int(world.gold)>MAX_INTEGER-amount:return _fail("보상 재화의 저장 범위를 초과합니다.")
+		if int(world.gold)>MAX_INTEGER-amount:return _fail("더 이상 가질 수 없는 수량입니다.")
 		bag.erase(item_name)
 		overrides.gold=int(world.gold)+amount
 	else:
-		if int(bag.get(destination,0))>MAX_INTEGER-amount:return _fail("보상 수량의 저장 범위를 초과합니다.")
+		if int(bag.get(destination,0))>MAX_INTEGER-amount:return _fail("더 이상 가질 수 없는 수량입니다.")
 		bag.erase(item_name)
 		bag[destination]=int(bag.get(destination,0))+amount
 		if str(target.wallet).is_empty():
@@ -646,13 +648,24 @@ func transfer_restriction(item_name:String,operation:String)->String:
 	if key.is_empty():return ""
 	if not world.get_expedition_catalog().ready():return "원본 팩이 필요합니다 · 아이템 보존"
 	var item:Dictionary=world.get_expedition_catalog().record("ItemClass",int(key.split(":")[0]))
-	if operation=="deposit" and not bool(item.get("IsStorable",false)):return "원본 보관 제한 아이템입니다"
-	if operation=="sell" and (not bool(item.get("IsTradable",false)) or not REWARD_BRIDGE.protected_reason(item).is_empty()):return "원본 판매 제한 아이템입니다"
+	if operation=="deposit" and not bool(item.get("IsStorable",false)):return "창고에 맡길 수 없는 아이템입니다"
+	if operation=="sell" and (not bool(item.get("IsTradable",false)) or not REWARD_BRIDGE.protected_reason(item).is_empty()):return "판매할 수 없는 아이템입니다"
 	return ""
 
 func inventory_name(key: String) -> String:
 	var item: Dictionary = world.get_expedition_catalog().record("ItemClass", int(key.split(":")[0]))
 	return str(item.get("Name", "원본 아이템"))+" (탐험 "+key+")"
+
+## The name a player reads for ItemClass `id`. Ten items the runs bring (제작 코인
+## 단지, 드래곤의 루비, …) are TestItem rows, which original_name() skips: their own
+## DescData_Korean sentence names them.
+static func reward_name(id: int) -> String:
+	var name: String = IDENTITY.original_name(id)
+	if not name.is_empty() or ROWS.not_installed(): return name
+	var row: Dictionary = ROWS.row("ItemClass", id)
+	for field: String in ["IdentifiedDescID","DescID"]:
+		if name.is_empty(): name = str(ROWS.row("DescData_Korean", int(row.get(field, 0))).get("Description", "")).strip_edges()
+	return name
 
 func install_inventory_definitions() -> void:
 	if world == null or not world.get_expedition_catalog().ready() or int(state.get("version", 0)) != 2: return
@@ -668,7 +681,8 @@ func install_inventory_definitions() -> void:
 				if id in REWARD_BRIDGE.OWNED_TICKETS:r.desc=REWARD_BRIDGE.TICKET_POLICY_TEXT
 				found = true; break
 		if not found:
-			world.catalog_db["아이템"].append({"name": str(state.issued[key]), "source": "lineagem_patch523", "source_snapshot": "patch523", "sourceId": "m523:expedition:"+key, "source_item_class_id": id, "source_item": item, "expedition_key": key, "slot": "material", "type": "탐험 보상", "grade": {1:"일반",2:"고급",3:"희귀",4:"영웅",5:"전설",32:"신화",52:"유일"}.get(int(item.get("GradeID", 1)), "일반"), "stackable": true, "IsStorable":bool(item.IsStorable), "tradeable":bool(item.IsTradable), "bound":not bool(item.IsTradable), "droppable":bool(item.IsDroppable), "desc": REWARD_BRIDGE.TICKET_POLICY_TEXT if id in REWARD_BRIDGE.OWNED_TICKETS else "원본 ID·축복·강화를 보존한 탐험 보상"})
+			world.catalog_db["아이템"].append({"name": str(state.issued[key]), "source": "lineagem_patch523", "source_snapshot": "patch523", "sourceId": "m523:expedition:"+key, "source_item_class_id": id, "source_item": item, "expedition_key": key, "slot": "material", "type": "탐험 보상", "grade": {1:"일반",2:"고급",3:"희귀",4:"영웅",5:"전설",32:"신화",52:"유일"}.get(int(item.get("GradeID", 1)), "일반"), "stackable": true, "IsStorable":bool(item.IsStorable), "tradeable":bool(item.IsTradable), "bound":not bool(item.IsTradable), "droppable":bool(item.IsDroppable), "desc": REWARD_BRIDGE.TICKET_POLICY_TEXT if id in REWARD_BRIDGE.OWNED_TICKETS else "탐험 보상"})
+			if item.get("TestItem") == true: world.catalog_db["아이템"].back()["source_display_name"] = reward_name(id)
 	world._index_catalog_item_sources()
 
 func compatible_skill_book(key:String)->Dictionary:
@@ -724,7 +738,7 @@ func _stage_kept(next: Dictionary,overrides: Dictionary,key: String,amount: int)
 func _stage_withdraw(next: Dictionary,overrides: Dictionary,key: String,amount: int) -> String:
 	if amount<1 or int(next.storage.get(key,0))<amount:return "보관함 수량 부족"
 	if kept_id(key)!=int(key.get_slice(":",0)):return _stage_kept(next,overrides,key,amount)
-	if world.get_expedition_catalog().record("ItemClass",int(key.split(":")[0])).is_empty():return "원본 아이템 정의가 없습니다."
+	if world.get_expedition_catalog().record("ItemClass",int(key.split(":")[0])).is_empty():return "받을 수 없는 아이템입니다."
 	var name:=inventory_name(key)
 	var bag: Dictionary=overrides.inventory
 	bag[name]=int(bag.get(name,0))+amount
@@ -732,7 +746,7 @@ func _stage_withdraw(next: Dictionary,overrides: Dictionary,key: String,amount: 
 	next.issued[key]=name
 	var book: Dictionary=compatible_skill_book(key)
 	if not book.is_empty():
-		if amount>1000:return "각성서는 한 번에1000개까지 수령할 수 있습니다."
+		if amount>1000:return "각성서는 한 번에 1000개까지 받을 수 있습니다."
 		if not overrides.has("item_instances"):overrides.item_instances=world.item_instances.duplicate(true)
 		var physicals: Dictionary=overrides.item_instances
 		book.name=name
@@ -772,7 +786,7 @@ func _can_withdraw() -> bool:
 	return world!=null and not busy and not save_blocked and validate(state).is_empty() and int(state.version)==2 and world.get_expedition_catalog().ready()
 
 func withdraw(key: String,amount: int=1) -> Dictionary:
-	if not _can_withdraw() or not _valid_loot({key:1}):return _fail("유효한 탐험 저장·원본 팩이 필요합니다.")
+	if not _can_withdraw() or not _valid_loot({key:1}):return _fail("지금은 이용할 수 없습니다.")
 	var next:=state.duplicate(true)
 	next.revision=int(next.revision)+1
 	var overrides:Dictionary={"inventory":world.inventory.duplicate(true)}
@@ -826,7 +840,7 @@ func withdraw_all(displayed:Dictionary,order:Array) -> Dictionary:
 		# and record for the same bag grouping policy as the committed grant.
 		var book:Dictionary=compatible_skill_book(key)
 		if not book.is_empty():
-			if amount>1000:return _fail("각성서는 한 번에1000개까지 수령할 수 있습니다.")
+			if amount>1000:return _fail("각성서는 한 번에 1000개까지 받을 수 있습니다.")
 			if is_same(physicals,world.item_instances):physicals=physicals.duplicate()
 			book.name=name
 			book.expedition_key=key

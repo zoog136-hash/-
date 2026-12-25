@@ -660,6 +660,10 @@
    "timeout": 600,
    "reason": "원본 팩과 추가 팩 a9의 빛 그림이 필요하다: 실제 Main에서 기부 심사의 실패와 성공이 원본 편지 창으로 나오고, 터치로 펼치고 닫히며, 저장된 결과와 같은지 본다."
   },
+  "original_item_book_controls_main_test": {
+   "timeout": 600,
+   "reason": "원본 팩이 필요하다: 실제 Main에서 터치로 컬렉션 창의 검색, 거르기, 교체 창, 가방에서 바로 등록하기를 확인한다."
+  },
   "original_item_book_effect_market_main_test": {
    "timeout": 600,
    "reason": "원본 팩이 필요하다: 실제 Main에서 터치로 컬렉션 창의 칸, 시세, 효과, 현황, 탭, 정렬을 누르고, 바뀐 부분만 고친 창이 새로 만든 창과 같은지 비교한다."

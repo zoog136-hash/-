@@ -97,12 +97,12 @@ func assignment_problem(identities: Array) -> String:
 	if str(world.option_awakening.progress.get("native_subslot_identity", "")) in identities:
 		return "현재 추가 슬롯에 소환 중인 카드는 출발할 수 없습니다."
 	for identity: Variant in identities:
-		if reserved(str(identity)):return "이미 탐험 기록에 사용 중인 카드 또는 장소"
+		if reserved(str(identity)):return "이미 사용 중인 카드 또는 장소입니다"
 	return ""
 
 func prepare(spot_id: int, identities: Array, _buff_ids: Array = []) -> Dictionary:
 	if world == null or busy or save_blocked or not validate(state).is_empty():
-		return _fail("탐험 저장 보호 또는 거래 처리 중")
+		return _fail("지금은 저장할 수 없습니다. 잠시 후 다시 시도하세요.")
 	if not world.pending_map_save_record.is_empty():
 		return _fail("진행 중인 저장 이전을 먼저 완료한 뒤 출발하세요")
 	var catalog: RefCounted = world.get_expedition_catalog()
@@ -113,34 +113,34 @@ func prepare(spot_id: int, identities: Array, _buff_ids: Array = []) -> Dictiona
 		return _fail("%s 카드 %d장이 필요합니다 (스킬 각성 5레벨 이상, 장소 등급 조건)" % [{1:"변신",2:"마법인형",98:"성물"}.get(int(inspection.get("spot",{}).get("BuffCardDeckID",0)),""),int(inspection.get("spot",{}).get("CardCount",1))])
 	var spot: Dictionary = inspection.spot
 	if identities.size()!=int(spot.CardCount) or (int(spot.CardCount)==1 and int(spot.BuffCardDeckID) not in [2,98]) or (int(spot.CardCount)==4 and int(spot.BuffCardDeckID)!=1) or int(spot.CardCount) not in [1,4]:
-		return _fail("원본 장소의 계열·필요 카드 수를 확인하세요")
+		return _fail("이 장소에 필요한 카드의 종류와 수를 확인하세요")
 	var assignment := assignment_problem(identities)
 	if not assignment.is_empty(): return _fail(assignment)
-	if int(spot.ServerLimitsetID)!=0: return _fail("해당 장소의 서버 조건 확인 필요")
+	if int(spot.ServerLimitsetID)!=0: return _fail("지금은 이용할 수 없는 장소입니다")
 	for selected:Dictionary in inspection.cards:
 		var card:Dictionary=catalog.record("BuffCard",int(selected.source_id))
-		if int(card.ServerLimitSetID)!=0 or int(card.StartDateTimeID)!=0 or int(card.EndDateTimeID)!=0:return _fail("해당 카드의 서버·기간 조건 확인 필요")
+		if int(card.ServerLimitSetID)!=0 or int(card.StartDateTimeID)!=0 or int(card.EndDateTimeID)!=0:return _fail("보낼 수 없는 카드입니다")
 	if int(spot.ExpeditionCostCurrencyID) != 1 or int(spot.ExpeditionCost) < 1 or int(spot.TimeLimitSecond) != 28800:
-		return _fail("실행 가능한 원본 비용·시간 연결 없음")
+		return _fail("지금은 이용할 수 없는 장소입니다")
 	if inspection.completion.size() != 1 or int(inspection.completion[0].reward.get("RewardTypeID", 0)) != 2:
-		return _fail("완주 보상의 명시적 연결 없음")
+		return _fail("지금은 이용할 수 없는 장소입니다")
 	var deck := str(int(spot.BuffCardDeckID))
 	var prefix:String={1:"Polymorph",2:"MagicDoll",98:"HolyStuff"}.get(int(spot.BuffCardDeckID),"")
 	var concurrent := _constant(catalog, prefix+"ExpeditionMaxCount")
 	var limit := _constant(catalog, prefix+"ExpeditionDailyLimit")
 	if concurrent != 5 or limit != 15:
-		return _fail("원본 동시·횟수 상수 연결 없음")
+		return _fail("지금은 이용할 수 없는 장소입니다")
 	var count := 0
 	for job: Dictionary in state.jobs:
 		if int(job.spot_id) == spot_id:
-			return _fail("이미 탐험 기록에 사용 중인 카드 또는 장소")
+			return _fail("이미 사용 중인 카드 또는 장소입니다")
 		if str(int(job.deck_id)) == deck: count += 1
 	if count >= concurrent:
-		return _fail("해당 계열 동시5곳 한도 · 정산 대기 포함")
+		return _fail("동시에 5곳까지 보낼 수 있습니다 (보상을 받지 않은 곳 포함)")
 	if attempts_used(deck) >= limit:
-		return _fail("일일15회 탐험 상한")
+		return _fail("오늘은 더 보낼 수 없습니다 (하루 15회)")
 	if int(world.gold) < int(spot.ExpeditionCost):
-		return _fail("아데나 부족")
+		return _fail("아데나가 부족합니다")
 	return {"ok": true, "inspection": inspection, "cost": int(spot.ExpeditionCost), "identity": str(inspection.get("representative_identity",identities[0])), "deck": deck}
 
 func _backup_before_first_start() -> bool:

@@ -488,7 +488,7 @@ func _info_spec(spec: Dictionary) -> void:
 	var owner: Object=world()
 	var name: String=str(owner.get("character_display_name")) if owner!=null and owner.get("character_display_name") is String and not str(owner.get("character_display_name")).is_empty() else str(owner.get("job_class") if owner!=null else "")
 	spec[p+"LeftContents/CharacterName/Text_Desc"]={"role":"source_text","text":name}
-	spec[p+"LeftContents/Current_Account/Text_Desc"]={"role":"source_text","text":"이 기기 로컬 저장"}
+	spec[p+"LeftContents/Current_Account/Text_Desc"]={"role":"source_text","text":"이 기기에 저장"}
 	spec[p+"LeftContents/Login_Account"]={"exclude":true}
 	spec[p+"LeftContents/Btn_Withdrawal"]={"activate":Callable(self,"_details_requested")}
 	spec[p+"LeftContents/Btn_Withdrawal/Label"]={"role":"source_text","text":"세부 설정"}
