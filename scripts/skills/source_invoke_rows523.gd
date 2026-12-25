@@ -199,10 +199,11 @@ func contract(spell: int) -> Dictionary:
 			"reduction":float(link.DamageReductionPercent) / 100.0, "least":int(link.SendMinDamage), "most":int(link.SendMaxDamage)}
 	return {}
 
-## This SpellClass row and the self-targeted ones it bundles.
+## This SpellClass row and the self-targeted ones it bundles, not the ones for
+## party members (라이프 스트림 95682).
 func self_rows(spell: int, depth: int = 2) -> Array:
 	var row: Dictionary = SOURCE_ROWS.row("SpellClass", spell)
-	if row.is_empty() or int(row.get("TargettingTypeID", 0)) != 1: return []
+	if row.is_empty() or int(row.get("TargettingTypeID", 0)) != 1 or str(_owner.get_ref().row_target_kind(row)).ends_with("ButMe"): return []
 	var result: Array = [row]
 	if depth > 0:
 		for entry: Dictionary in _plain(spell):

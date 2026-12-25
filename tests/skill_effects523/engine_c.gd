@@ -619,7 +619,5 @@ func elf_once() -> void:
 		t.world.hp = 100
 		t.cast("아쿠아 애로우")
 		most = maxi(most, t.world.hp - 100)
-	t.evidence["aqua"] = [base, most]
-	var limit: int = int((t.world._ranged_normal_damage_stat() + t.world.ITEM_OPTIONS.weapon_size_damage(t.world._equipped_weapon_record(), false)) * 0.3 * 2.0) if "ITEM_OPTIONS" in t.world else 0
-	if limit > 0: t.check(most <= limit + 1, "이글 아이(스피릿) counts once: %d of at most %d" % [most, limit])
+	t.check(most == base * 2, "이글 아이(스피릿) counts once: %d of %d" % [most, base])
 	draw(false)

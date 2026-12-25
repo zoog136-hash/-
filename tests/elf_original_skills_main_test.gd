@@ -493,7 +493,7 @@ func guardian_stun() -> void:
 		skills.local_runtime.cooldowns.clear()
 		shown = pictures(strike)
 		if skills.local_runtime.cooldowns.has("guardian:stun"): break
-	check(shown.has(sprite(119862)) and shown.has(sprite(119862, "CasterEffectSpriteID")), "on the target and at the guardian: %s" % [shown])
+	check(shown.count(sprite(119862)) == 1 and shown.has(sprite(119862, "CasterEffectSpriteID")), "once on the target and at the guardian: %s" % [shown])
 	check(is_equal_approx(float(skills.local_runtime.cooldowns["guardian:stun"]), float(SOURCE.row("SpellClass", 119862).CastDelay) / 1000.0), "every 10 s")
 	var again: int = 0
 	for i: int in 50: again += strike.call()
