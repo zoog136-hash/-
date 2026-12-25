@@ -296,6 +296,7 @@ const POTION_LIGHT = preload("res://scripts/animation/potion_feedback.gd")
 @export var potion_feedback_enabled: bool = false
 var potion_feedback: TwilightPotionFeedback = null
 const BONUS_STAT_CAP = preload("res://scripts/loot/source_bonus_stat_cap523.gd")
+const LEVEL_STAT_POINTS = preload("res://scripts/growth/level_stat_points523.gd")
 const STAT_RESET523 = preload("res://scripts/growth/stat_reset523.gd")
 const EQUIPMENT_SETS = preload("res://scripts/loot/equipment_sets523.gd")
 const SLOT_EXPANDERS = preload("res://scripts/loot/source_slot_expanders523.gd")
@@ -978,6 +979,7 @@ func _ready() -> void:
 		if int(pending_attack.get("id", -1)) == cycle and bool(pending_attack.get("normal", false)):
 			presentation_audio.play_world("attack", player.global_position))
 	_flush_item_weight_index()
+	DRAGON_JADE.register(self)
 	_connect_signals()
 	if hud.has_signal("consumable_auto_settings_changed"):
 		hud.connect("consumable_auto_settings_changed", set_consumable_auto_settings)
@@ -5274,7 +5276,7 @@ func _on_monster_died_timed(monster: TwilightMonster) -> void:
 	# equipment, skill, collection and inventory surface here stalls the very
 	# frame in which loot appears. Level changes still publish all new stats.
 	if level != level_before or card_leveled or clan_leveled or alignment_stage_changed:
-		# A level-up with stat points already rebuilt every HUD surface this
+		# The level-up already rebuilt every HUD surface this
 		# frame (523.882: kill.level 615 ms + kill.hud 364 ms for one level).
 		if _level_up_hud_frame != Engine.get_process_frames() or card_leveled or clan_leveled or alignment_stage_changed: _update_hud()
 		else:
@@ -6237,9 +6239,7 @@ func _resolve_player_hit(attacker: TwilightMonster, damage_value: int, attack_ty
 	return true
 
 func _stat_points_for_level_up(new_level: int) -> int:
-	# Every level-up grants one allocatable point so the stat-growth screen is
-	# immediately useful and predictable in the offline RPG.
-	return 1 if new_level >= 2 else 0
+	return LEVEL_STAT_POINTS.points(new_level)
 
 func _on_stat_increase_requested(stat_name: String) -> void:
 	if stat_points <= 0:
@@ -6249,7 +6249,7 @@ func _on_stat_increase_requested(stat_name: String) -> void:
 		return
 	var property := stat_name.to_lower() + "_stat"
 	var base: int = get(property)
-	var limit := BONUS_STAT_CAP.BASE_LIMIT + bonus_stat_cap_extension
+	var limit: int = consumable_service.stat_cap(stat_name)
 	if base >= limit:
 		hud.show_message("%s 기본 스탯 상한 %d에 도달했습니다" % [stat_name, limit])
 		return
@@ -6276,7 +6276,6 @@ func prewarm_boss_overhead(npc_class_id: int) -> bool:
 	return is_instance_valid(controller) and controller.has_method("prewarm_boss_overhead") and controller.prewarm_boss_overhead(npc_class_id)
 
 func _check_level_up(quiet: bool=false, publish_hud: bool=true) -> void:
-	var gained_stat_points: bool = false
 	var reached: Array = []
 	while experience >= exp_need and LEVEL_CAP.open(level):
 		experience -= exp_need
@@ -6297,7 +6296,6 @@ func _check_level_up(quiet: bool=false, publish_hud: bool=true) -> void:
 		stat_points += awarded_points
 		if quiet: continue
 		if awarded_points > 0:
-			gained_stat_points = true
 			if not quiet:hud.show_message("레벨 업! Lv.%d · 스탯 포인트 +%d" % [level, awarded_points])
 			if not quiet:hud.append_log("Lv.%d 달성 · 스탯 포인트 +%d" % [level, awarded_points])
 		elif not quiet:
@@ -6305,14 +6303,13 @@ func _check_level_up(quiet: bool=false, publish_hud: bool=true) -> void:
 	# Held skill cards whose original learning level is now reached teach their skill.
 	if not reached.is_empty(): skill_cards523.learn_pending()
 	var level_stage: int = FRAME_HITCH.now()
-	# The new stat points show on the HUD and in the level-up message; the
-	# character window is no longer opened by itself on every such level-up
+	# The new level and stat points show on the HUD and in the level-up message; the
+	# character window is no longer opened by itself on a level-up
 	# (user decision 2026-12-08: it cost 27-29 ms per level-up, 92 ms the
 	# first time, and interrupted hunting).
-	if gained_stat_points and not quiet:
-		if publish_hud:
-			_update_hud()
-			_level_up_hud_frame = Engine.get_process_frames()
+	if publish_hud and not quiet and not reached.is_empty():
+		_update_hud()
+		_level_up_hud_frame = Engine.get_process_frames()
 	level_stage = FRAME_HITCH.detail_next("level.hud", level_stage)
 	if not quiet and not reached.is_empty():
 		var window_started: int = FRAME_HITCH.now()
@@ -6341,6 +6338,7 @@ var _level_up_hud_frame: int = -1
 var last_level_up_prewarm: Dictionary = {}
 
 func prewarm_level_up_presentation() -> void:
+	LEVEL_STAT_POINTS.prewarm()
 	var controller: Variant = hud.get("original_main_ui_controller") if hud != null else null
 	if not is_instance_valid(controller) or not controller.has_method("prewarm_level_up"): return
 	var started: int = FRAME_HITCH.now()
@@ -8631,18 +8629,15 @@ func _equipped_items_snapshot() -> Dictionary:
 		_published_worn[slot] = [copy, record, row]
 	return result
 
-## 2026-12-10: 드래곤의 용옥 is the original [월정액-아인하사드] ItemClass
-## 124662 (② lookup, source d5192c3c): no shop sells it; it comes from its
-## original LuckyBags. The Einasad panel uses that original stack.
-const DRAGON_ORB_ITEM_CLASS_ID: int = 124662
-
-func _dragon_orb_item_key() -> String:
-	return str(_catalog_item_from_source_id("m523:item:%d" % DRAGON_ORB_ITEM_CLASS_ID).get("name", ""))
+## The Einasad panel uses the 용옥 on sale, ItemClass 195112 (MarketPurchase
+## 69682, user decision 2026-12-24). The older 124662 had no use here; a held
+## one stays in the bag.
+const DRAGON_JADE = preload("res://scripts/shop/dragon_jade523.gd")
 
 func _on_ain_item_requested(_item_name: String) -> void:
-	var key: String = _dragon_orb_item_key()
+	var key: String = DRAGON_JADE.key()
 	if key.is_empty():
-		hud.show_message("원본 드래곤의 용옥(#124662) 정의가 설치되지 않았습니다")
+		hud.show_message("원본 드래곤의 용옥 정의가 설치되지 않았습니다")
 		return
 	_on_inventory_item_activated(key)
 
@@ -8653,7 +8648,7 @@ func _update_ain_hud() -> void:
 	if hud.has_method("set_ain_state"):
 		var state: Dictionary = ain_service.snapshot()
 		state["blessing_reduction_pct"] = _blessing_consumption_reduction_percent()
-		state["orb_item_key"] = _dragon_orb_item_key()
+		state["orb_item_key"] = DRAGON_JADE.key()
 		hud.call("set_ain_state", state, inventory)
 
 func _amount_with_ainhasad_charge_bonuses(amount:int)->int:
@@ -14777,6 +14772,7 @@ func _equip_or_acquire_item(record: Dictionary, add_to_inventory: bool = true, r
 		equipped_items[equip_slot] = record.duplicate(true)
 		equipped_items[equip_slot]["instance_id"] = selected_id
 		if equip_slot == "weapon":
+			equipped_items[equip_slot].erase("attackRangeCells") # an old record's own copy; the weapon type decides
 			_enforce_shield_weapon_compatibility(false)
 		_invalidate_equipment_static()
 		_refresh_speed_modifiers()
@@ -15158,18 +15154,21 @@ const RANGED_WEAPON_FAMILIES := {3:"활", 10:"건틀렛", 34:"라이플", 54:"�
 func _weapon_attack_kind_from_type(weapon_type: String) -> String:
 	return "ranged" if weapon_type in ["활", "건틀렛", "라이플", "핸드캐넌", "바주카"] else "melee"
 
+## Original WeaponType.AttackRange of a weapon family, from the committed copy
+## of those rows (the pack check compares it with the 523 table). Catalog
+## records carry no joined WeaponType row, so patch523_ammo.weapon_type() is
+## empty for them and this is their base range. Read once per family.
+var _weapon_type_ranges: Dictionary = {}
 func _weapon_range_cells_from_type(weapon_type: String) -> int:
-	match weapon_type:
-		"사이드", "창":
-			return 3
-		"체인소드":
-			return 5
-		"라이플", "핸드캐넌":
-			return 8
-		"활":
-			return 10
-		_:
-			return 1
+	if not _weapon_type_ranges.has(weapon_type):
+		var banks: Script = preload("res://scripts/animation/source_weapon_banks.gd")
+		var family: Variant = RANGED_WEAPON_FAMILIES.find_key(weapon_type)
+		var type_id: int = int(family) if family != null else banks.local_type(weapon_type)
+		var cells: int = 1
+		for row: Dictionary in banks.data().get("source_weapon_type_rows", []):
+			if int(row.get("ID", -1)) == type_id: cells = maxi(1, int(row.get("AttackRange", 1)))
+		_weapon_type_ranges[weapon_type] = cells
+	return _weapon_type_ranges[weapon_type]
 
 func _weapon_ammo_from_type(weapon_type: String) -> String:
 	if weapon_type == "활":
@@ -15335,6 +15334,8 @@ func _normalize_equipment_slots() -> void:
 		var direct_value: Variant = old_items.get(slot_name, {})
 		if direct_value is Dictionary and not (direct_value as Dictionary).is_empty():
 			normalized[slot_name] = (direct_value as Dictionary).duplicate(true)
+			# A range an old build wrote into the record: the weapon type decides.
+			if slot_name == "weapon": normalized[slot_name].erase("attackRangeCells")
 	for legacy_slot: String in ["shield", "armor", "accessory", "earring", "ring", "seal"]:
 		var legacy_value: Variant = old_items.get(legacy_slot, {})
 		if legacy_value is Dictionary and not (legacy_value as Dictionary).is_empty():
@@ -15766,7 +15767,17 @@ func _weapon_cell_distance(target: TwilightMonster) -> int:
 	return maxi(absi(delta.x), absi(delta.y))
 
 func _target_in_current_weapon_range(target: TwilightMonster) -> bool:
-	return target != null and _weapon_cell_distance(target) <= _current_attack_range_cells()
+	if target == null: return false
+	var cells: int = _weapon_cell_distance(target)
+	return cells <= _current_attack_range_cells() and _weapon_target_in_view(target, cells)
+
+## TWILIGHT: with the original 12 (활), 10 (라이플) and 9 cells (핸드캐넌) a
+## weapon reaches past the edge of the screen, so a far target must be drawn on
+## it; AUTO and the attack button walk on until it is. A target this near is on
+## the screen at every camera distance and is not asked, melee never is.
+const WEAPON_VIEW_FREE_CELLS: int = 4
+func _weapon_target_in_view(target: TwilightMonster, cells: int) -> bool:
+	return cells <= WEAPON_VIEW_FREE_CELLS or not is_instance_valid(world_interactions) or world_interactions.monster_in_view(target)
 
 func _nearest_visible_monster_in_weapon_range(automatic_acquisition: bool = false) -> TwilightMonster:
 	if _source_combat_targets_hidden(): return null
@@ -15777,7 +15788,8 @@ func _nearest_visible_monster_in_weapon_range(automatic_acquisition: bool = fals
 		if not (node is TwilightMonster):
 			continue
 		var monster: TwilightMonster = node
-		if monster.dead or _weapon_cell_distance(monster) > range_cells or ai_users.excluded_from_nearest(monster):
+		var cells: int = _weapon_cell_distance(monster)
+		if monster.dead or cells > range_cells or ai_users.excluded_from_nearest(monster) or not _weapon_target_in_view(monster, cells):
 			continue
 		if automatic_acquisition and not monster.permits_auto_selection(): continue
 		if not _has_line_of_sight_world(player.global_position, monster.global_position):
@@ -16696,7 +16708,7 @@ func _character_stats_snapshot() -> Dictionary:
 		"wis": _effective_attribute("WIS"),
 		"cha": _effective_attribute("CHA"),
 		"stat_points": stat_points,
-		"base_stat_allocation_cap": BONUS_STAT_CAP.BASE_LIMIT + bonus_stat_cap_extension,
+		"base_stat_allocation_cap": consumable_service.stat_cap("STR"),
 		"base_attributes":{"str":str_stat,"dex":dex_stat,"con":con_stat,"int":int_stat,"wis":wis_stat,"cha":cha_stat},
 		"potion_heal_percent": STAT_EFFECTS523.con_potion_percent(_effective_attribute("CON")),
 		"mp_cost_reduction": STAT_EFFECTS523.publish_mp_percent(self),
