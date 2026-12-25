@@ -394,6 +394,7 @@ func domination_spares_users() -> void:
 	t.check(not state.is_purple("player") and [state.alignment("player"), int(state.state.player.pk)] == before, "no purple name, alignment or PK")
 	user.hp = user.max_hp
 	t.skills.dominated.clear()
+	target.take_damage(1 << 30) # 87478 would reach the monster beside the user
 	t.check(cast_until("카이저", user, func() -> bool: return user.is_feared()), "카이저 fears an AI user")
 	t.check(t.skills.dominated.is_empty(), "which strikes nobody in the player's name")
 	leave(user)

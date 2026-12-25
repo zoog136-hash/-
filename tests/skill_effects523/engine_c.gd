@@ -476,6 +476,7 @@ func imperial_master() -> void:
 	job("군주", ["임페리얼 아머", "임페리얼 아머(마스터)"], "한손검")
 	var near_one = t.spawn(Vector2(60, 0))
 	var far = t.spawn(Vector2(200, 0))
+	near_one.poison_resistance = 0
 	t.cast("임페리얼 아머")
 	near(received(near_one, "melee"), odds(55661, 15628), 2000, "임페리얼 아머(마스터) melee")
 	t.check(near_one.is_poisoned() and not far.is_poisoned(), "103661 poisons within 2 cells")
@@ -612,10 +613,12 @@ func elf_once() -> void:
 		t.cast("네이쳐스 블레싱")
 		var life: int = 1 if t.world.active_skill_buffs.has("워터 라이프") or t.world.active_skill_buffs.has("네이쳐스 블레싱") else 0
 		if seen("row_effect:44942:effect") != (life if rendering else 0): t.check(false, "15926 shows only with 워터 라이프: %d, %d" % [seen("row_effect:44942:effect"), life])
-	for school: String in ["water", "earth", "wind", "fire"]:
-		t.catalog.schools["요정"] = school
-		job("요정", ["아쿠아 애로우", "이글 아이", "이글 아이(스피릿)"], "활")
-		if not t.catalog.school_locked(t.record("아쿠아 애로우")) and not t.catalog.school_locked(t.record("이글 아이(스피릿)")): break
+	# The element and spell group 아쿠아 애로우 belongs to.
+	var conversion = t.world.spell_group_conversion
+	var group: int = int(conversion.members[conversion._resolve_source_id(t.record("아쿠아 애로우"), true)].SpellGroupID)
+	conversion.state.classes.get_or_add("요정", {"count":0})["group"] = group
+	t.catalog.schools["요정"] = str(conversion.ELEMENTS.get(str(conversion.groups[group].Name), "water"))
+	job("요정", ["아쿠아 애로우", "이글 아이", "이글 아이(스피릿)"], "활")
 	var base: int = t.skills.elf523.aqua_amount()
 	var most: int = 0
 	for i: int in 400:
